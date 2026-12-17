@@ -911,12 +911,17 @@ async function inboundText(o){
   await loadOwners();   /* OWNERROLE */
   const who = o.who || {}, kind = who.kind === 'sub' ? 'subs' : 'cust';
   if (who.kind === 'staff') return { skipped: 'staff' };
+  /* patch LEADQUEUE (owner 12/16: "don't send a text to a pm or admin with their lead qualifying reply"): a qualify answer is on the lead only */
+  if (o.qual) return { skipped: 'qualify answer — saved on the lead only (📝 Notes & activity)' };
   /* LSAMSG (owner 11/10: "we can also answer these lead messages from CRM under Messages; they also go to the admins' phones for now"):
      a text from a Google LSA lead we texted → the owners' cells (any time), reply from the cell within 30 min */
   let lc = null; try { await _D.kvCas(SKEY, v => { lc = loadState(v).lsaCust[phone10(o.ph)] || null; return undefined; }); } catch (e) {}
   if (lc) {
     const shown = clip(s(who.name) || s(lc.name) || tidy(o.ph), 40) + ' ' + tidy(o.ph);
     const lcode = s(lc.code) || lsaCode(lc.leadId);   /* ONELEAD: a website lead has no code saved yet */
+    /* patch LEADQUEUE (owner 12/16): the admins see every lead's text in the CRM — 💬 Messages + a 🔔 (TEXTDIET); the text itself follows
+       the 📱 Texts & e-mails "Customer texts" row (a_cust: Text by default — a customer is waiting; an admin may set it to Bell) */
+    try { await require('./stafftext.js').bell(lsaAdmins(), { kind: 'a_cust', key: 'leadtxt:' + phone10(o.ph) + ':' + s(o.sid || _D.now()), title: (o.urgent ? '🚨 ' : '💬 ') + (lc.stage === 'web' ? 'Website lead ' : 'LSA lead ') + lcode + ' ' + shown + ' texted: ' + quote(o.body), link: '#leads&lead=' + encodeURIComponent(s(lc.leadId)) }); } catch (e) {}
     return notify({ type: 'cust', lsa: { leadId: lc.leadId, code: lcode, name: lc.name, phone: phone10(o.ph) }, text: (lc.stage === 'web' ? 'Website lead ' : 'LSA lead ') + lcode + ' ' + shown + ' texted' + (s(o.via) ? ' via ' + s(o.via) : '') + ': ' + quote(o.body) + ' Reply here within 30 min to answer them (or in CRM Messages).',
       link: site() + '/?jobmsg=' + encodeURIComponent(o.pid || 'unsorted'), thread: 'p:' + phone10(o.ph), only: lsaAdmins(), replyTo: { phone: o.ph, pid: o.pid || '', name: who.name || lc.name || '' } });
   }
@@ -1671,8 +1676,9 @@ async function lsaCustomer(ph, body){
   await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.lsaCust[ph]) { st.lsaCust[ph].stage = 'yes'; st.lsaCust[ph].yesAt = at; } return st; }).catch(() => {});
   let saved = null; try { saved = await _D.lsaVerified(rec.leadId); } catch (e) {}
   let ack = null; try { ack = await sendC(ph, 'Thank you' + (firstOf(rec.name) ? ', ' + firstOf(rec.name) : '') + ' — you\'re confirmed. A GrayCo project manager will reach out to you shortly.', 'customer'); } catch (e) {}
-  let told = null; try { told = await notify({ type: 'lead', lsa: { leadId: rec.leadId, code: rec.code, name: rec.name, phone: ph }, text: '✅ ' + rec.code + ' ' + clip(rec.name, 40) + ' ' + tidy(ph) + ' confirmed by text (YES). Reply GOOD ' + rec.code + ' or BAD ' + rec.code + ' + why.', link: site() + '/#leads', only: lsaAdmins(), thread: 'lsa:' + rec.leadId + ':yes', newLead: { assignees: [] }, lsaNew: true });   /* LSATEXT2: an LSA lead waiting on the admins' GOOD / BAD — the TEXTRULES exception */ } catch (e) {}
-  return { lsaVerified: rec.leadId, saved, acked: !!(ack && ack.ok), told: told && told.sent };
+  /* patch LEADQUEUE (owner 12/16: "don't send a text to a pm or admin with their lead qualifying reply, that's just for qualifying the lead so we
+     have some info on it"): their YES is a qualify answer — marked on the lead (lsaVerified) and in its 📝 Notes & activity; nobody is texted */
+  return { lsaVerified: rec.leadId, saved, acked: !!(ack && ack.ok), told: 0 };
 }
 /* the PM is set on an LSA lead (bid-alerts.js notifyAssigned) → the customer gets the PM's name and number, once */
 /* CUSTTEXT2 (owner 11/19): "if the lead is good, a PM will reach out shortly" — on GOOD / when a PM is given the lead (Google LSA or website
@@ -2448,7 +2454,8 @@ async function lsaAgeCheck(){
 
 /* LSAMM: helpers for _lib/lsarate.js */
 const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, officeEmails, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
-module.exports = { _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, reachReply, parseReach, fitFirst, REACH_ASK, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
+function isQualifyReply(lc, o){ return require('./leadqueue.js').isQualifyReply(lc, o); }   /* patch LEADQUEUE */
+module.exports = { isQualifyReply, _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, reachReply, parseReach, fitFirst, REACH_ASK, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
 module.exports.staffDirect = staffDirect;
 module.exports.nudgeText = nudgeText;   /* NUDGETEXT */

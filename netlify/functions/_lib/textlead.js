@@ -136,12 +136,13 @@ function fill(it, ex, ph){
   if (!phone10(it.contact.phone) && ph) it.contact.phone = tidy(ph);
   return done;
 }
-function logLine(e){ return '💬 ' + central(Date.parse(e.at)) + ' — ' + (e.dir === 'out' ? 'GrayCo' + (e.who ? ' (' + e.who + ')' : '') : e.dir === 'call' ? 'Caller said' : 'Customer') + ': ' + clip(e.text, 1000); }
+function logLine(e){ if (e.qual) return '📝 ' + central(Date.parse(e.at)) + ' — Qualifying answer (customer text): ' + clip(e.text, 1000);   /* patch LEADQUEUE: the reply to the qualify text */
+  return '💬 ' + central(Date.parse(e.at)) + ' — ' + (e.dir === 'out' ? 'GrayCo' + (e.who ? ' (' + e.who + ')' : '') : e.dir === 'call' ? 'Caller said' : 'Customer') + ': ' + clip(e.text, 1000); }
 function addLog(it, e){
   it.leadExtra = obj(it.leadExtra);
   const log = arr(it.leadExtra.textLog);
   if (e.id && log.some(x => x.id === e.id)) return false;
-  log.push({ id: s(e.id), at: e.at, dir: e.dir, who: clip(e.who, 60), text: clip(e.text, 2000) });
+  log.push(Object.assign({ id: s(e.id), at: e.at, dir: e.dir, who: clip(e.who, 60), text: clip(e.text, 2000) }, e.qual ? { qual: true } : {}));   /* patch LEADQUEUE: + qual */
   it.leadExtra.textLog = log.slice(-LOG_MAX);
   it.notes = arr(it.notes).concat([logLine(e)]).slice(-120);
   it.updatedAt = e.at; it.lastTextAt = e.at;
@@ -163,7 +164,7 @@ async function onInbound(o){
   let res = { ok: false };
   await _D.kvCasLeads(v => {
     const items = arr(v); const it = findLead(items, o); if (!it) { res = { ok: false, why: 'no lead' }; return undefined; }
-    const logged = addLog(it, { id: o.id || '', at, dir: 'in', who: '', text: o.body });
+    const logged = addLog(it, { id: o.id || '', at, dir: 'in', who: o.qual ? 'qualifying answer' : '', text: o.body, qual: !!o.qual });   /* patch LEADQUEUE */
     const done = fill(it, ex, ph);
     if (done.length) it.notes = arr(it.notes).concat(['📱 From text ' + central(Date.parse(at)) + ': ' + done.join(', ')]).slice(-120);
     res = { ok: true, id: it.id, filled: done, logged, item: JSON.parse(JSON.stringify(it)) };

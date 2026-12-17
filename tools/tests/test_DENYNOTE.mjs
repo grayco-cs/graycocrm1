@@ -91,13 +91,22 @@ const portal = async (sess, action, body) => { const r = await PA.handler({ http
 console.log('\nA. the words and the rules');
 {
   const sent = { mail: [], sms: [] };
-  const r = await SD.reject({ act: 'reject', ref: HEX('e'), subId: 'X1', kind: 'coi', reason: REASON, fileName: 'coi.jpg' }, { email: 'o@example.test' }, {
+  /* STALE: patch SUBQUIET — a denied paper is shown on the sub's portal ("Rejected: <reason>") and e-mailed / texted only when the Admin
+     marks "Paper not accepted" urgent. A1 default: portal only; A1b: marked urgent (quiet hours off) → the e-mail + text with the words */
+  const SN = require(FN + '/_lib/subnotify.js'), RS0 = SN.D.readSettings;
+  const r0 = await SD.reject({ act: 'reject', ref: HEX('e'), subId: 'X1', kind: 'coi', reason: REASON, fileName: 'coi.jpg' }, { email: 'o@example.test' }, {
+    readsUpdate: async fn => { const x = fn([]); return { ok: !!x && x.check(x.list) }; }, hub: null, crmSubs: async () => [{ id: 'X1', contact: 'Pat', email: 'pat@example.test', phone: '9015550101' }],
+    sendMail: async (to, subj, html) => { sent.mail.push(html); return true; }, sendSms: async (ph, t) => { sent.sms.push(t); return { ok: true }; }, optout: async () => ({}), portalLink: async () => 'https://portal.example.test/', bidsUrl: '' });
+  ok('A1 default: portal only — nothing e-mailed or texted, the reason is kept for the portal', r0.ok && !r0.mailed && !r0.texted && !sent.mail.length && !sent.sms.length && r0.why.some(w => /portal only/.test(w)), r0);
+  SN.D.readSettings = async () => ({ kinds: { paper_denied: true }, quietFrom: 7, quietTo: 7 }); await SN.settings(true);
+  const r = await SD.reject({ act: 'reject', ref: HEX('e'), subId: 'X1', kind: 'coi', reason: REASON, fileName: 'coi-b.jpg' /* a fresh notice ref */ }, { email: 'o@example.test' }, {
     readsUpdate: async fn => { const x = fn([]); return { ok: !!x && x.check(x.list) }; }, hub: null, crmSubs: async () => [{ id: 'X1', contact: 'Pat', email: 'pat@example.test', phone: '9015550101' }],
     sendMail: async (to, subj, html) => { sent.mail.push(html); return true; }, sendSms: async (ph, t) => { sent.sms.push(t); return { ok: true }; }, optout: async () => ({}), portalLink: async () => 'https://portal.example.test/', bidsUrl: '' });
   const txt = sent.sms[0] || '';
-  ok('A1 e-mail + text: the same reason, no doubled "please upload a new one", + "Sign in to your GrayCo portal to upload a clearer copy or enter it by hand."', r.ok && r.mailed && r.texted
+  ok('A1b marked urgent → e-mail + text: the same reason, no doubled "please upload a new one", + "Sign in to your GrayCo portal to upload a clearer copy or enter it by hand."', r.ok && r.mailed && r.texted
     && txt.indexOf('We couldn\'t read it — please enter the details by hand, or upload a clearer picture or the original PDF.') > -1 && !/please upload a new one/.test(txt) && txt.indexOf(SD.HOW) > -1
     && (sent.mail[0] || '').indexOf('Sign in to your GrayCo portal to upload a clearer copy or enter it by hand.') > -1, sent);
+  SN.D.readSettings = RS0; await SN.settings(true);
   ok('A2 another reason keeps the old words ("Rejected: Expired — please upload a new one")', SD.words('Expired') === 'Rejected: Expired — please upload a new one');
   const sub = { id: 'X1', files: [{ id: 'a', ref: 'r1', name: 'gl.pdf', cat: 'COI', at: ago(30), rejected: { reason: 'Expired', at: ago(10) } }] };
   const n0 = DN.notices({ sub, reads: [], events: [] });
@@ -135,6 +144,8 @@ try {
   ok('B2 Deny: "Can\'t read it" first, then Expired · GrayCo not listed as certificate holder / additional insured · Wrong document · Other', picks.join('|') === 'Can\'t read it|Expired|GrayCo not listed as certificate holder / additional insured|Wrong document|Other', picks);
   await C.ev(() => document.querySelector('#gc-coi-deny [data-dn="go"]').click()); await sleep(300);
   ok('B3 a reason is still required', await C.ev(() => !!document.getElementById('gc-coi-deny')));
+  /* STALE: patch SUBQUIET — the sub is e-mailed a denied paper only when "Paper not accepted" is marked urgent (quiet hours off here) */
+  W.H.cset('gc_sub_urgent', { kinds: { paper_denied: true }, quietFrom: 7, quietTo: 7 }); await require(FN + '/_lib/subnotify.js').settings(true);
   await C.page().click('#gc-coi-deny [data-why="unread"]'); await C.page().click('#gc-coi-deny [data-dn="go"]');
   const rC = await until(() => reads().find(x => x.ref === REF_C && x.status === 'rejected'), 20000);
   ok('B4 one tap + Deny: the server keeps the decision with the reason the sub sees', rC && rC.reason === REASON && rC.subId === 'S1', rC);

@@ -60,7 +60,7 @@ await t('ONE invoice to wjohnson@ + nthomas@ + invoices@ (invoices@ delivery, ro
   let r = await deliver(resend(Object.assign({}, base, { envelope: COPY })));
   assert.strictEqual(r.body.invmail, 'invoice', JSON.stringify(r.body));
   r = await deliver(resend(Object.assign({}, base, { envelope: ['invoices@in.grayco-cs.com'], headers: { 'list-id': '<invoices.grayco-cs.com>' }, midResend: 'rr4002@ridgeline.test' })));   /* Resend wrote the Message-ID without < > */
-  assert.strictEqual(r.body.inbox, 'sub-invoices'); assert.strictEqual(r.body.already, true, JSON.stringify(r.body));
+  assert.strictEqual(r.body.inbox, 'sub-invoices', JSON.stringify(r.body)); assert.strictEqual(r.body.already, true, JSON.stringify(r.body));
   r = await deliver(resend(Object.assign({}, base, { envelope: ['mail@in.grayco-cs.com'], headers: { 'x-grayco-journal': '1' } })));
   assert.ok(r.body.inbox === 'sub-invoices' || r.body.inbox === 'history', JSON.stringify(r.body));
   const w = await sync('wjohnson@grayco-cs.com', [gmail('wjohnson@grayco-cs.com', 'gw1', base)]);
@@ -138,9 +138,9 @@ await t('uncertain → 📥 Possible invoices; ✓ It\'s an invoice → the inta
   assert.strictEqual(kv(IM.KV_SENDERS, 'gc_lead_inbox_kv')['sam@othercrew.test'].a, 'not');
   g = await call('tok-office', 'GET'); assert.ok(!g.body.items.some(x => x.status === 'open'), 'nothing open');
   /* the next ones from the same senders: Jo → straight into the intake, Sam → ignored */
-  r = await deliver(resend({ envelope: COPY, from: 'Jo New <jo@newcrew.test>', toHdr: ['nthomas@grayco-cs.com'], subject: 'Hollis job paperwork wk 2', mid: '<jo2@newcrew.test>', text: 'week 2', files: [file('Hollis-0419.pdf', UNSURE2)] }));
+  r = await deliver(resend({ envelope: COPY, from: 'Jo New <jo@newcrew.test>', toHdr: ['nthomas@grayco-cs.com'], subject: 'Hollis job paperwork wk 2', mid: '<jo2@newcrew.test>', text: 'week 2', files: [file('Hollis-0419.pdf', pdf(['Hollis job - week 3', 'Labor 9 hrs', 'Amount due: $310.00']))] }));   /* its own paper: the 🛡 mail guard drops a file already received (UNSURE2 came from Sam) */
   assert.strictEqual(r.body.invmail, 'invoice', JSON.stringify(r.body));
-  r = await deliver(resend({ envelope: COPY, from: 'Sam Other <sam@othercrew.test>', toHdr: ['office@grayco-cs.com'], subject: 'More paperwork', mid: '<sam2@othercrew.test>', text: 'see attached', files: [file('senatobia2.pdf', UNSURE)] }));
+  r = await deliver(resend({ envelope: COPY, from: 'Sam Other <sam@othercrew.test>', toHdr: ['office@grayco-cs.com'], subject: 'More paperwork', mid: '<sam2@othercrew.test>', text: 'see attached', files: [file('senatobia2.pdf', pdf(['Senatobia job', 'Labor 6 hrs', 'Amount due: $220.00']))] }));   /* its own paper (the 🛡 mail guard drops a repeat file) */
   assert.strictEqual(r.body.invmail, 'ignore'); assert.match(r.body.ignored, /does not send invoices/);
   /* a PM cannot answer */
   assert.strictEqual((await call('tok-pm', 'POST', { op: 'yes', id: sam.id })).status, 403);

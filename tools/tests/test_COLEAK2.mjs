@@ -1,6 +1,6 @@
 // test_COLEAK2.mjs <build-dir> [shot-dir] — owner 11/12 (GRAYCO MITIGATION picked): every tab, badge and pick list shows only the picked
 // company's records; "All companies" shows both. Made-up data only: Conzz… = Construction, Mitzz… = Mitigation.
-import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const SHOTS = process.argv[3] || '';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
@@ -35,7 +35,9 @@ cset('gc_approval_queue', JSON.stringify([AQ('aq1', 'C1', 'Conzz Alpha'), AQ('aq
 cset('gc_sub_approvals', [{ id: 'SA1', jobId: 'C1', pid: 'C1', subName: 'Conzz Framing Sub', amt: 1717, status: 'pending_pm', pmName: 'Wesley Johnson', createdAt: at }]);
 const A = await computer('wjohnson@grayco-cs.com', { build: process.argv[2] });
 const errs = []; A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
-await signIn(A, 'wjohnson@grayco-cs.com', 15000); await sleep(5000);
+await signIn(A, 'wjohnson@grayco-cs.com', 15000);
+/* TIMING: the 26 MB page is still parsing after sign-in (window._gcCo comes from a late script); wait for it instead of a fixed 5 s */
+await waitFor(A, () => document.readyState !== 'loading' && !!window._gcCo, null, 120000); await sleep(3000);
 const pg = A.page(); await pg.setViewportSize({ width: 1400, height: 900 });
 if (SHOTS) { try { const cdp = await pg.context().newCDPSession(pg); await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 2, mobile: false }); } catch (e) {} }   /* sharp screenshots */
 const co = async c => { await A.ev(c => window._gcCo.setFilter(c), c); await sleep(1800); };

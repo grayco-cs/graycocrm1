@@ -72,6 +72,8 @@ ok('server index built: 5 projects, 327 photos, a feed of the newest (40 a proje
 
 /* ── the browser ── */
 const c = await computer('CCP', { build });
+/* MISSING: the old harness kept a request log (c.log); harness_N does not, so keep one here from the page's REST requests */
+c.log = []; c.ctx.on('request', r => { try { const u = new URL(r.url()); if (/\/rest\/v1\//.test(u.pathname)) c.log.push({ method: r.method(), path: u.pathname, q: decodeURIComponent(u.search.slice(1)) }); } catch (e) {} });
 const proxied = [], posts = [];
 await c.ctx.route(u => new URL(u).host === 'img.cc.test', r => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
 await c.ctx.route(u => /\/\.netlify\/functions\/companycam-webhook/.test(u), async r => {

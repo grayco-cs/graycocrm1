@@ -133,7 +133,7 @@ try {
   }), OWNER3);
   ok(dom.every(d => d && d.job === '__co' && d.jobOpt), 'each file\'s job pulldown offers and shows 🏢 Company documents (not a job)', dom);
   ok(dom.every(d => d && !d.portal && !/Show in the customer/.test(d.txt)), 'a company row has no "Show in the customer\'s portal" box', dom.map(d => d && d.txt));
-  ok(dom[0].cat === 'Certifications & approvals' && dom[2].cat === 'Brand & marketing' && dom[0].cats.join('|') === 'Certifications & approvals|Licenses|Insurance & bonding|Tax & W-9|Brand & marketing|Overhead (bills, contracts, leases, subscriptions)|Policies & safety|Other', 'the category pulldown switches to the company categories', dom.map(d => d && d.cat));
+  ok(dom[0].cat === 'Certifications & approvals' && dom[2].cat === 'Brand & marketing' && dom[0].cats.join('|') === 'Certifications & approvals|Licenses|Insurance & bonding|Tax & W-9|Brand & marketing|Overhead (bills, contracts, leases, subscriptions)|Policies & safety|Résumé / hiring|Other' /* STALE: patch DOCNAMES added Résumé / hiring (Admin / Owner + Office Manager) */, 'the category pulldown switches to the company categories', dom.map(d => d && d.cat));
   ok(/company document/.test(dom[0].how) && !/needs a job/.test(dom[0].how), 'the row says why (company document — …), not "needs a job"', dom[0].how);
   const fold = await a.ev(() => { const g = [...document.querySelectorAll('#gczi-ov .grp')].find(x => /top level/.test(x.querySelector('.gh b').textContent)); const sel = g && g.querySelector('[data-zi-fold]'); return sel && { v: sel.value, has: [...sel.options].some(o => o.value === '__co') }; });
   ok(fold && fold.v === '__co' && fold.has, 'the "(top level)" folder pulldown shows 🏢 Company documents', fold);

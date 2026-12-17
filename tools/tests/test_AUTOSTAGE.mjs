@@ -50,7 +50,7 @@ const PROJECTS = [
 const E = (id, pid, total, extra) => Object.assign({ id, pid, name: 'Demo estimate ' + id, num: id.slice(-3), status: 'Draft', estimator: 'Demo Owner AS', lines: [{ id: 'l1', desc: 'Demo roof', qty: 1, cost: Math.round(total * 0.7), charge: total }], totalCost: Math.round(total * 0.7), totalCharge: total, savedAt: ago(1), updatedAt: ago(1) }, extra || {});
 const SIGNED = { status: 'signed', customerSigned: true, signedAt: ago(0.2), contractSignedAt: ago(0.2) };
 const ESTIMATES = [
-  E('EAS1', 'PRJAS1', 8000),
+  E('EAS1', 'PRJAS1', 8000, { status: 'Sent', sentAt: ago(0.5) }),   /* ESTLOOP (owner 12/14): a POSTED estimate → Estimating */
   E('EAS2', 'PRJAS2', 12000, SIGNED),
   E('EAS5', 'PRJAS5', 31000),
   E('EAS6', 'PRJAS6', 7000, SIGNED),
@@ -93,13 +93,13 @@ try {
   await waitFor(A, () => { const g = id => (window._crm.projects.find(p => p.id === id) || {}).status; return g('PRJAS1') === 'estimating' && g('PRJAS2') === 'approved' && g('PRJAS3') === 'active' && +(window._crm.projects.find(p => p.id === 'PRJASS1') || {}).contract === 9000; }, null, 60000);
   await sleep(2500);
   const a1 = await job(A, 'PRJAS1'), a2 = await job(A, 'PRJAS2'), a3 = await job(A, 'PRJAS3');
-  ok(a1 && a1.status === 'estimating', '1 estimate → Estimating', a1);
+  ok(a1 && a1.status === 'estimating', '1 posted estimate → Estimating', a1);
   ok(a2 && a2.status === 'approved', '1 signed estimate → Approved (not Active: no work scheduled)', a2);
   ok(a2 && +a2.contract === 12000, '1 signed, no contract amount → the signed estimate\'s amount is the contract', a2);
   ok(a3 && a3.status === 'active', '1 work scheduled → Active', a3);
   const b2 = await waitFor(A, () => { const p = window._crm.projects.find(x => x.id === 'PRJASS2'); return p && p.status === 'approved' && +p.contract === 7500 ? { st: p.status, c: +p.contract, act: (p.activity || []).map(x => x.text), cl: (p.contractLog || []).map(x => x.how + ':' + (x.was && x.was.status)), cf: p.contractFrom && p.contractFrom.via } : null; }, null, 30000);
   ok(b2 && b2.act.some(t => /Contract set automatically to \$7,500\.00 — the customer signed estimate/.test(t)) && b2.cl.includes('signed:estimating') && b2.cf === 'autostage', '1 a signed estimate linked by estimateId (no pid): Approved, Contract $7,500.00 set automatically, logged with ↩ Undo', b2);
-  ok(a1 && a1.act.some(t => /Stage moved automatically: Bidding → Estimating — an estimate was saved/.test(t)), '3 the move is in the job\'s activity with its reason', a1 && a1.act);
+  ok(a1 && (a1.act.some(t => /Stage moved automatically: Bidding → Estimating — an estimate was posted/.test(t)) || a1.log.some(l => /^bidding>estimating:auto:.*estimate/.test(l))), '3 the move is logged with its reason (AUTOSTAGE activity, or ESTPIPE\'s statusLog when it saw the posted estimate first)', a1);
   ok(a3 && a3.act.some(t => /→ Active — work is scheduled: Demo crew/.test(t)) && a3.log.some(l => /^approved>active:auto:work is scheduled/.test(l)), '3 Active: activity + statusLog (by auto) say which work', a3);
   ok(a2 && (a2.act.some(t => /→ Approved/.test(t)) || a2.log.some(l => />approved:auto:/.test(l))), '3 Approved: logged with its reason', a2);
 
@@ -174,8 +174,13 @@ try {
   ok(s4 && /^\d{4}-\d\d-\d\d$/.test(s4.startDate || ''), '5 the start date comes from the scheduled work', s4 && s4.startDate);
   await A.ev(() => { const e = { id: 'EAS10', pid: 'PRJAS10', name: 'Demo estimate EAS10', num: 'S10', status: 'Draft', lines: [{ id: 'l1', desc: 'Demo', qty: 1, cost: 700, charge: 1000 }], totalCost: 700, totalCharge: 1000, savedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     const L = (window._crm.estimates || []).concat([e]); window._crm.estimates = L; try { if (window._gcSetEstimates) window._gcSetEstimates(L); } catch (x) {} window.idbSet('estimates', L); });
+  await sleep(4000);
+  const s10d = await A.ev(() => (window._crm.projects.find(x => x.id === 'PRJAS10') || {}).status);
+  ok(s10d === 'bidding', '5 a saved DRAFT estimate → still Bidding (ESTLOOP: Bidding until an estimate is posted)', s10d);
+  await A.ev(() => { const at = new Date().toISOString(), seen = new Set(); [].concat(window._gcEST && window._gcEST.all ? window._gcEST.all() : [], window._gcEstimatesState || [], window._crm.estimates || []).forEach(e => { if (e && e.id === 'EAS10' && !seen.has(e)) { seen.add(e); Object.assign(e, { status: 'Sent', sentAt: at, updatedAt: at }); } });
+    const L = (window._crm.estimates || []).slice(); window._crm.estimates = L; try { if (window._gcSetEstimates) window._gcSetEstimates(L); } catch (x) {} window.idbSet('estimates', L); });   /* the estimate is sent (every copy on the page) */
   const s10 = await waitFor(A, () => { const p = window._crm.projects.find(x => x.id === 'PRJAS10'); return p && p.status === 'estimating' ? p.status : null; }, null, 30000);
-  ok(s10 === 'estimating', '5 an estimate save → Estimating at once', s10);
+  ok(s10 === 'estimating', '5 the estimate posted → Estimating at once', s10 || await A.ev(() => { const w = window._gcAutoStage.why('PRJAS10'); const all = (window._gcEST && window._gcEST.all ? window._gcEST.all() : []).concat(window._gcEstimatesState || []).filter(e => e && e.id === 'EAS10').map(e => e.status); return { w, all }; }));
 
   /* 6 */
   ok(await A.ev(() => typeof window._gcStatusAuto.run === 'function' && /AutoStage/.test(String(window._gcStatusAuto.run))), '6 STATUSAUTO hands over: its run() is this rule');

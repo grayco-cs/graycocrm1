@@ -3,7 +3,7 @@
 //   Tuesday agenda). Now each company sees its own training and papers (+ the shared ones), All companies groups them by company,
 //   papers carry the right company, and Marketing for Mitigation / Environmental is off (own accounts, "Not connected") until activated.
 //   Offline harness, made-up data only.  COTRAIN_SHOTS=<dir> → screenshots + index.txt (owner-facing ones at device scale 2).
-import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from './lib/wN/harness_N.mjs';
 import { createRequire } from 'module'; import path from 'path'; import fs from 'fs';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.');
@@ -34,7 +34,7 @@ ok('server: a Construction job keeps Construction branding (cobrand.info → nul
 const mail = CB.apply({ from: 'GrayCo Construction Services Billing <billing@grayco-cs.com>', subject: 'Invoice #1 from GrayCo Construction Services', html: '<img src="https://crm.grayco-cs.com/portal-logo.png" alt="GrayCo Construction Services"><p>a check made out to GrayCo Construction Services</p><p>GrayCo Construction Services, LLC (construction and restoration), GrayCo Mitigation, LLC</p>' }, cbm);
 ok('server: a Mitigation job\'s e-mail — sender, subject, logo and "check made out to" are GrayCo Mitigation; the list of all three companies is kept', /^GrayCo Mitigation Billing/.test(mail.from) && /from GrayCo Mitigation$/.test(mail.subject) && /grayco-mitigation-logo\.png/.test(mail.html) && /made out to GrayCo Mitigation</.test(mail.html) && /GrayCo Construction Services, LLC \(construction and restoration\)/.test(mail.html), mail);
 const ph = fs.readFileSync(path.join(BUILD, 'portal.html'), 'utf8'), pj = fs.readFileSync(path.join(BUILD, 'netlify/functions/portal.js'), 'utf8');
-ok('portal: the job view carries its company; the header / footer / papers / "check made out to" / text consent use it; no promotional-text sign-up for Mitigation / Environmental', /company: require\('\.\/_lib\/cobrand\.js'\)\.info\(p, data\.gc_companies\)/.test(pj) && /coBrand\(V\.company\)/.test(ph) && (ph.match(/made out to ' \+ coName\(\)/g) || []).length === 2 && /if \(!\(V && V\.company\)\) mktBox/.test(ph) && /window\.__gcPortalCo/.test(ph));
+ok('portal: the job view carries its company; the header / footer / papers / "check made out to" / text consent use it; no promotional-text sign-up for Mitigation / Environmental', /company: require\('\.\/_lib\/cobrand\.js'\)\.info\(p, data\.gc_companies\)/.test(pj) && /coBrand\(V\.company\)/.test(ph) && (ph.match(/made out to ' \+ coName\(\)/g) || []).length === 3 /* STALE: patch MONEYSTRIP-P2 added a third "How to pay" line (also coName()) */ && /if \(!\(V && V\.company\)\) mktBox/.test(ph) && /window\.__gcPortalCo/.test(ph));
 
 /* ── Part B (browser) ── */
 resetCloud();
@@ -49,7 +49,9 @@ cset('projects', [{ id: 'J1', name: 'Demo Cole kitchen', client: 'Demo Cole', st
 const A = await computer('wjohnson@grayco-cs.com', { build: BUILD });
 const main = A.page(); const ev = (fn, arg) => main.evaluate(fn, arg);
 const errs = []; main.on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
-await signIn(A, 'wjohnson@grayco-cs.com', 15000); await sleep(8000);
+await signIn(A, 'wjohnson@grayco-cs.com', 15000); 
+/* TIMING: the 26 MB page is still parsing after sign-in (_gcTrain / _gcCo are late scripts); wait for them instead of a fixed 8 s */
+await waitFor(A, () => document.readyState !== 'loading' && !!window._gcTrain && !!window._gcCo, null, 120000); await sleep(3000);
 const cdp = await main.context().newCDPSession(main);
 const scale = async n => { await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: n, mobile: false }); await sleep(300); };
 /* owner shots at device scale 2: the CDP capture (Playwright's own screenshot keeps its 1× scale) */

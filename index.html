@@ -5415,6 +5415,7 @@ var ROWS = [
   ['call_transcribe', 'sync', 'D', 0, 1, 'server', 'Transcribe call recordings', 'A new call recording or voicemail is turned into text with a short summary on the lead (needs a transcription key).'],
   ['text_thread_copy', 'sync', 'D', 0, 1, 'server', 'Texted lead → job conversation copy', 'A texted lead that became a job gets its text conversation and notes copied onto the job.'],
   /* ── staff alerts ── */
+  ['lead_queue', 'staff', 'B', 0, 1, 'server', 'Lead ladder: office, then 🙋 Unclaimed leads', 'Owner 12/16 (LEADQUEUE): a new lead nobody has after 2 business hours (7 AM – 6 PM Central, weekdays) → a 🔔 + To-Do for the office to assign it; after 4 more business hours → "🙋 Unclaimed leads": every PM, APM and estimator gets a 🔔 and the first to press 🙋 Take this lead gets it (still a GrayCo lead). An admin who logs a call / note or presses 🙋 I\'m qualifying this gets the lead and the ladder stops. Bells only, never texts. The times are set below (admins).'],   /* patch LEADQUEUE */
   ['bid_alerts_staff', 'staff', 'B', 0, 1, 'server', 'Bid-due and speed-to-lead alerts', '"Bid due in 1 h / today / tomorrow", "assign this lead", "reach out", RoofScout lead mail.'],
   ['data_check', 'staff', 'B', 0, 1, 'server', 'Nightly data check', 'Keeps ONE Office To-Do of missing data; 7 AM alert to admins and office.'],
   ['onesource_check', 'staff', 'B', 0, 1, 'server', 'Daily 🧮 Data check (portal ↔ CRM, accounting)', 'Once a day: portal vs CRM invoices, totals that do not add up, duplicate bills, unpaid approved bills, payroll hours vs time clock … ONE Office To-Do + ⚙ Admin → 🧮 Data check. Never changes a record.'],   /* patch ONESOURCE */
@@ -11327,7 +11328,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.557-2026-12-16-r264 -->
+<!-- GrayCo CRM Build: 33.559-2026-12-17-r266 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -12305,7 +12306,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.557-2026-12-16-r264");
+  console.log("[GC] Build 33.559-2026-12-17-r266");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -12353,7 +12354,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.557-2026-12-16-r264"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.559-2026-12-17-r266"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -13974,7 +13975,7 @@ if(/plan|drawing|blueprint|arch|struct|mep|sheet/.test(_l))return"Plans/Drawings
 if(/spec|division|section/.test(_l))return"Specs";
 if(/receipt|expense|material/.test(_l))return"Receipts";
 if(/photo|img|pic|image|jpg|jpeg|png/.test(_l))return"Photos";
-return"Other"},[Gs,__i0]=ce.useState([]),_i=(v)=>__i0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[qi,_O0]=ce.useState([]),O=(v)=>_O0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[fe,_ae0]=ce.useState([]),ae=(v)=>_ae0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[oe,_he0]=ce.useState([]),he=(v)=>_he0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[me,lt]=ce.useState(xi),[gt,_nt0]=ce.useState([]),nt=(v)=>_nt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[st,_tt0]=ce.useState([]),tt=(v)=>_tt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Ot,_Jt0]=ce.useState([]),Jt=(v)=>_Jt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?(window.__gcCustKeep?window.__gcCustKeep(p,r):r):(Array.isArray(p)?p:[])})/*CUSTKEEP*/,[sn,Gt]=ce.useState(1),[Le,dn]=ce.useState({name:"",client:"",address:"",type:"",pm:"",soldBy:"",scope:"",ccamUrl:"",startDate:"",endDate:"",contract:"",source:"",clientPhone:"",clientEmail:"",notes:"",drawSchedule:""}),__gcLJfill=(window._gcLaunchPrefill=function(o){dn(function(q){return Object.assign({},q,o||{})})}),[qn,_ha0]=ce.useState([]),ha=(v)=>_ha0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Rn,_gi0]=ce.useState([]),gi=(v)=>_gi0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[ca,_ai0]=ce.useState([]),ai=(v)=>_ai0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[$n,mr]=ce.useState([]),[Na,fu]=ce.useState(!1),[Xr,Jl]=ce.useState("none"),[vi,dl]=ce.useState(null),[Qa,Ql]=ce.useState({createProject:!0,createEstimate:!0,createGoogleDoc:!0,createCalendar:!0,linkCompanyCam:!0,createChecklist:!0,pushToGmail:!1}),[hu,Of]=ce.useState(()=>ad(new Set)),[ul,_Es0]=ce.useState([]),Es=(v)=>_Es0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Zl,ss]=ce.useState(null),pu=ce.useRef(!1);ce.useEffect(function(){window._crm=(typeof window.__gcCrmBox==="function"?window.__gcCrmBox:function(o){return o;})({projects:Wt,invoices:Ba,changeOrders:hr,subs:kn,vendors:kn,expenses:Ea,users:An,customers:(window.__gcCustLive?window.__gcCustLive(Ot):window._graycoCustomers)/*CUSTKEEP*/,openProject:be,schedule:__gcLa0,candidates:Yn});try{if(ce&&ce.useState){window.__GC_APP_REACT__=ce;if(window.__GC_REACT_READY__)window.React=ce;}}catch(_re){}var __gcS=window.__gcSafeSetter||function(n,f){return f};window._setExpenses=__gcS("_setExpenses",Nn);window._setInvoices=__gcS("_setInvoices",Oa);window._setSchedule=__gcS("_setSchedule",rn);window._setProjects=__gcS("_setProjects",Wn);window._setLeads=__gcS("_setLeads",$r);window._gcSetBids=tt;window._setUsers=window._setUsers||Ya;window.__gcCoSetUsers=Ya;/* patch COLEAK2: the people list's own setter (Admin → 🏢 Companies) */window._setCustomers=window._setCustomers||Jt;window.__gcSetCustomersNow=Jt;/* patch CUSTALL */window._gcSetCOs=Gr;window._gcApprovedCOs=window._gcApprovedCOs||function(pid){var t=0;try{((window._crm&&window._crm.changeOrders)||[]).forEach(function(c){if(c&&c.pid===pid&&c.deleted!==true&&!c._filed&&/* patch CONTRACTREAD2 */String(c.status||"").toLowerCase()==="approved")t+=parseFloat(c.amt)||0;});}catch(e){}return Math.round(t*100)/100;};window._gcContractWithCOs=window._gcContractWithCOs||function(pid){var p=null;try{p=((window._crm&&window._crm.projects)||[]).find(function(x){return x&&x.id===pid;});}catch(e){}return Math.round(((p?(parseFloat(p.contract)||0):0)+window._gcApprovedCOs(pid))*100)/100;};window.__GC_SET_SUBLIST__=La;window.__GC_RAW_SETTERS__={_setExpenses:__gcS("_setExpenses",Nn),_setInvoices:__gcS("_setInvoices",Oa),_setSchedule:__gcS("_setSchedule",rn),_setProjects:__gcS("_setProjects",Wn),_setLeads:__gcS("_setLeads",$r),_setSubs:La,_setVendors:La};window._gcExpenses=Ea;try{window._setProjectDocs=(window.__gcSafeSetter?window.__gcSafeSetter("_setProjectDocs",_nt0):_nt0);window._gcProjectDocs=gt;}catch(e){}try{window._baseProducts=ll}catch(e){}},[Wt,Ba,hr,kn,Ea,An]);ce.useEffect(function(){try{window._gcOpenProject=be;if(be&&be.id){sessionStorage.setItem("grayco_openpid",be.id);}window.__GC_LAST_VIEW_CHANGE__=Date.now();}catch(e){}},[be]);ce.useEffect(function(){window._setView=function(_v){ try{ localStorage.setItem('grayco_view', _v); }catch(e){} try{ if(window._gcDeskToDo) window._gcDeskToDo.hide('screen: '+_v); }catch(_dt){} /* patch DESKTODO */ try{ if(_v!=='integrations'){ var _cc=document.getElementById('gc-cc-setup'); if(_cc) _cc.remove(); } }catch(e){} var _r=D(_v); try{ if(_v==='forms'&&window._gcOpenFormsNow){ [0,60,160,320,600].forEach(function(ms){ setTimeout(window._gcOpenFormsNow, ms); }); } }catch(e){} return _r; };window._openJobDetail=Pe;window._gcSetOpenItem=Pe;window._gcSetEstEditMode=Ae;window._gcOpenEstimateObj=function(_est){try{Pe(_est);Ae("edit");D("estimates");}catch(_e){}};window._gcSetEstimates=ga;window._gcEstimatesState=fa;window._gcReadOpenEstimate=function(){try{return be;}catch(_e){return null;}};window._gcRefreshOpenEstimate=function(_est){try{Pe(_est);}catch(_e){}};window._gcGetProducts=function(){return Da;};window._gcSetProducts=function(f){Ia(f);};window._gcAddToPriceList=function(_nm,_cost,_unit,_cat,_sku){try{var _norm=function(s){return String(s==null?"":s).toLowerCase().replace(/\s+/g," ").trim();};var _key=_norm(_nm);var _pc=parseFloat(_cost)||0;Ia(function(T){var _arr=Array.isArray(T)?T:[];var L=_arr.findIndex(function(Y){return Y&&Y.name&&_norm(Y.name)===_key;});if(L>=0){var Y2=_arr.slice();Y2[L]=Object.assign({},Y2[L],{cost:_pc,unit:_unit||Y2[L].unit||"ea",cat:_cat||Y2[L].cat||"Misc"});return Y2;}return _arr.concat([{id:$t("P"),name:String(_nm).trim(),sku:_sku||"",v:"V1",cat:_cat||"Misc",unit:_unit||"ea",cost:_pc}]);});try{ae(function(S){if(!Array.isArray(S))return S;var _ch=false;var S2=S.map(function(sheet){if(!sheet||!Array.isArray(sheet.items))return sheet;var _it=sheet.items.map(function(it){if(it&&it.name&&_norm(it.name)===_key&&(parseFloat(it.uc)||0)!==_pc){_ch=true;return Object.assign({},it,{uc:_pc});}return it;});return _ch?Object.assign({},sheet,{items:_it}):sheet;});return S2;});}catch(_se){}try{if(window._gcSetRatePrice)window._gcSetRatePrice(_nm,_pc,(_unit||"ea"),_cat);}catch(_re){}}catch(_e){console.warn("addToPriceList",_e);}};window._gcSetPriceSheets=ae;try{localStorage.setItem("grayco_view",P)}catch(e){}},[P]);ce.useEffect(function(){try{window._gcEstimatesState=fa;}catch(_e){}},[fa]);ce.useEffect(function(){try{be&&be.id?sessionStorage.setItem("grayco_openpid",be.id):sessionStorage.removeItem("grayco_openpid")}catch(e){}},[be]);ce.useEffect(function(){try{window._gcUx=window._gcUx||Ux}catch(_u){}try{if(P!=="dashboard"&&window.gcFeatureViewOk&&!window.gcFeatureViewOk(P)){window.gcFeatureRefused&&window.gcFeatureRefused(P);D("dashboard");return;}}catch(_gf){}/*FEATURES view*/try{if(window._gcViewAllowed&&!window._gcViewAllowed(P)){window._gcViewRefused&&window._gcViewRefused(P);D("dashboard");return;}}catch(_g){}if(!window._crmHistory)window._crmHistory={stack:[],future:[],current:"",ignoring:false};var h=window._crmHistory;var key=P+(s||"");if(key!==h.current&&!h.ignoring){if(h.current)h.stack.push(h.current);h.future=[];h.current=key;try{history.pushState({tab:P,sel:s},"","")}catch(e){}}},[P,s]);ce.useEffect(()=>{pu.current||(pu.current=!0,(async()=>{await O5();const g=async(ze,et)=>await sl(ze,et),te=await g("user",null);try{if(te&&window._gcMeIn)te=window._gcMeIn(te)}catch(_m){}te&&r(te);window._gcSec2SetMe=r;window._gcSetMeUser=r;const H=await g("navOrders",{});Ct(H);const _=await g("priceLog",[]);aa(_);const Q=await g("lastPriceSync",null);ta(Q);const y=await g("users",$x);window._uDef=$x;window._gcUsersRaw=Ya;Ya(window._healUsers?window._healUsers(y,$x):y);let T=await g("projects",[]);if(!Array.isArray(T))T=[];let L=!1;T.forEach(ze=>{ze.estFinish&&(ze.endDate||(ze.endDate=ze.estFinish),delete ze.estFinish,L=!0)});const Y=new Set;let We=!1;T.forEach(ze=>{if(ze.autoPO&&/^[A-Z]{1,2}\d{3,4}$/.test(ze.autoPO)){Y.add(ze.autoPO);return}We=!0,ze.autoPO=ad(Y),Y.add(ze.autoPO)}),Wn(T),(We||L)&&ma("projects",T);const B=await g("estimates",[]);ga(B);const U=await g("expenses",[]);Nn(U);const Z=await g("schedule",[]);rn(Z);const w=await g("candidates",[]);Ja(w);const E=await g("vendors",Xx);La(E);const q=await g("priceEdits",{}),ke=await g("customProducts",[]);if(Object.keys(q).length>0||ke.length>0){const ze=ll.map(et=>q[et.id]!==void 0?{...et,cost:q[et.id]}:et);Ia([...ze,...ke])}const z=await g("leads",[]);$r(z);const De=await g("cos",[]);Gr(De);const Ve=await g("logs",[]);pr(Ve);const xt=await g("punch",[]);Us(xt);const M=await g("invs",[]);Oa(M);const N=await g("warrs",[]);rs(N);const Ee=await g("tmpls",[]);qr(Ee);const Je=await g("inspections",[]);Ki(Je);const W=await g("photos",[]);_i(W);const F=await g("laborRates",[]);O(F);const xe=await g("priceSheets",[]);ae(xe);const X=await g("ccTrans",[]);he(X);const de=await g("ccCards",xi);lt(de);const Oe=await g("projectDocs",[]);nt(Oe);const Re=(function(L){/*DALEOUT*/try{var f={};try{f=JSON.parse(localStorage.getItem("gc_fired_users")||"{}")||{}}catch(x){}/* NONAMES: the let-go list is data */(Array.isArray(y)?y:[]).concat(((window._crm||{}).users)||[]).forEach(function(u){if(u&&u.active===false){if(u.name)f[String(u.name).trim().toLowerCase()]=1;if(u.email)f[String(u.email).trim().toLowerCase()]=1;}});var ch=0,out=(Array.isArray(L)?L:[]).map(function(b){if(!b)return b;var c=null;["assignedTo","pm","estimator","assignee"].forEach(function(k){var v=String(b[k]||"").trim().toLowerCase();if(v&&f[v]&&window._gcRoleHolders&&window._gcRoleHolders.holder("owner1")){c=c||Object.assign({},b);c[k]=(window._gcRoleHolders&&window._gcRoleHolders.holder("owner1")?window._gcRoleHolders.name("owner1"):"Unassigned");c.formerAssignee=b[k];c.reassignNote="Reassign — "+b[k]+" is no longer active";}});if(c){c.updatedAt=new Date().toISOString();ch++;return c}return b});if(ch){setTimeout(function(){try{window.idbSet&&window.idbSet("bidLists",out);var u=window._supaUpsertNow||window._supaUpsert;u&&u("bidLists",out)}catch(x){}},4000)}return out}catch(e){return L}})(await g("bidLists",[]));tt(Re);const K=await g("customers",[]);Jt(window._gcLoadKeep?window._gcLoadKeep("customers",K):K);/* patch CUSTSYNC */const $e=await g("scopes",[]);Es($e),a(!1)})())},[]),ce.useEffect(()=>{var _importHandler=function(ev){var _src=ev.detail;if(!_src)return;var _c=[];if(_src.projects&&_src.projects.length){Wn(_src.projects);Kx("projects",_src.projects);td("projects",_src.projects);_c.push(_src.projects.length+" projects")}if(_src.leads&&_src.leads.length){$r(function(p){var ids=new Set(p.map(function(x){return x.id}));var nL=_src.leads.filter(function(x){return!ids.has(x.id)});return p.concat(nL)});td("leads",_src.leads);_c.push(_src.leads.length+" leads")}if(_src.vendors&&_src.vendors.length){La(_src.vendors);Kx("vendors",_src.vendors);td("vendors",_src.vendors);_c.push(_src.vendors.length+" vendors")}if(_src.estimates&&_src.estimates.length){ga(function(_prev){var _pp=Array.isArray(_prev)?_prev:[];var _ids=new Set(_pp.map(function(x){return x&&x.id}));var _merged=_pp.concat(_src.estimates.filter(function(x){return x&&!_ids.has(x.id);}));Kx("estimates",_merged);td("estimates",_merged);return _merged;});_c.push(_src.estimates.length+" estimates")}if(_src.expenses&&_src.expenses.length){Nn(_src.expenses);Kx("expenses",_src.expenses);td("expenses",_src.expenses);_c.push(_src.expenses.length+" expenses")}if(_src.schedule&&_src.schedule.length){rn(_src.schedule);Kx("schedule",_src.schedule);td("schedule",_src.schedule);_c.push(_src.schedule.length+" schedule")}if(_src.invoices&&_src.invoices.length){Oa(_src.invoices);Kx("invs",_src.invoices);td("invs",_src.invoices);_c.push(_src.invoices.length+" invoices")}if(_src.bids&&_src.bids.length){Gr(_src.bids);Kx("cos",_src.bids);td("cos",_src.bids);_c.push(_src.bids.length+" COs")}if(_src.logs&&_src.logs.length){pr(_src.logs);Kx("logs",_src.logs);td("logs",_src.logs);_c.push(_src.logs.length+" logs")}if(_src.warranties&&_src.warranties.length){rs(_src.warranties);Kx("warrs",_src.warranties);td("warrs",_src.warranties);_c.push(_src.warranties.length+" warranties")}if(_src.templates&&_src.templates.length){qr(_src.templates);Kx("tmpls",_src.templates);td("tmpls",_src.templates);_c.push(_src.templates.length+" templates")}if(_src.inboundBids&&_src.inboundBids.length){_setIb(_src.inboundBids);Kx("inboundBids",_src.inboundBids);td("inboundBids",_src.inboundBids);_c.push(_src.inboundBids.length+" bids")}if(_c.length)se("\u2705 LOADED & PUSHED TO CLOUD: "+_c.join(", "));else se("No data found in file")};var _exportHandler=function(){var _data={projects:Wt,estimates:fa,expenses:Ea,schedule:__gcLa0,bids:hr,logs:Gi,invoices:Ba,warranties:Ts,templates:Kr,inboundBids:_ib,exportedBy:n.name,exportedAt:new Date().toISOString()};var _blob=new Blob([JSON.stringify(_data,null,2)],{type:"application/json"});var _a=document.createElement("a");_a.href=URL.createObjectURL(_blob);_a.download="GrayCo_Backup_"+new Date().toISOString().slice(0,10)+".json";_a.click();se("Backup downloaded")};window.addEventListener("importData",_importHandler);window.addEventListener("exportData",_exportHandler);return()=>{window.removeEventListener("importData",_importHandler);window.removeEventListener("exportData",_exportHandler)}});const ia=ce.useRef(!1);ce.useEffect(()=>{t||(ia.current=!0)},[t]),ce.useEffect(()=>{ia.current&&ma("user",n);window._gcMeNow=n;try{localStorage.setItem("grayco_user",(n&&n.name)||"")}catch(_e){}},[n]),ce.useEffect(()=>{ia.current&&ma("navOrders",wt)},[wt]),ce.useEffect(()=>{ia.current&&ma("priceLog",we)},[we]),ce.useEffect(()=>{ia.current&&ma("lastPriceSync",_n)},[_n]),ce.useEffect(()=>{ia.current&&ma("users",An)},[An]),ce.useEffect(()=>{ia.current&&ma("projects",Wt)},[Wt]),ce.useEffect(()=>{ia.current&&ma("estimates",fa)},[fa]),ce.useEffect(()=>{ia.current&&ma("expenses",Ea)},[Ea]),ce.useEffect(()=>{if(ia.current){ma("schedule",__gcLa0);try{if(window._supaUpsert)window._supaUpsert("schedule",__gcLa0);}catch(_su){}}},[__gcLa0]),ce.useEffect(()=>{ia.current&&ma("candidates",Yn)},[Yn]),ce.useEffect(()=>{ia.current&&ma("vendors",kn);try{if(window.__GC_SUBLIST_CHANGED__)window.__GC_SUBLIST_CHANGED__(kn)}catch(_sc){}},[kn]),ce.useEffect(()=>{if(!ia.current)return;const g=new Set(ll.map(_=>_.id)),te={};Da.forEach(_=>{if(g.has(_.id)){const Q=ll.find(y=>y.id===_.id);Q&&Q.cost!==_.cost&&(te[_.id]=_.cost)}});const H=Da.filter(_=>!g.has(_.id));ma("priceEdits",te),ma("customProducts",H);try{window._gcAllProducts=Da;}catch(_e){}},[Da]),ce.useEffect(()=>{try{if(Array.isArray(rr)&&(ia.current||rr.length))window.__gcLeadsLive=rr;}catch(_lv){}/* patch R17FIX2 */ia.current&&ma("leads",rr);try{window._gcLA&&window._gcLA.onLeads(rr)}catch(_la){}},[rr]),ce.useEffect(()=>{ia.current&&ma("cos",hr)},[hr]),ce.useEffect(()=>{ia.current&&ma("logs",Gi)},[Gi]),ce.useEffect(()=>{ia.current&&ma("punch",Er)},[Er]),ce.useEffect(()=>{ia.current&&ma("invs",Ba)},[Ba]),ce.useEffect(()=>{ia.current&&ma("warrs",Ts)},[Ts]),ce.useEffect(()=>{ia.current&&ma("tmpls",Kr)},[Kr]),ce.useEffect(()=>{ia.current&&ma("inspections",$s)},[$s]),ce.useEffect(()=>{ia.current&&ma("photos",Gs)},[Gs]),ce.useEffect(()=>{ia.current&&ma("laborRates",qi)},[qi]),ce.useEffect(()=>{ia.current&&ma("priceSheets",fe)},[fe]),ce.useEffect(()=>{ia.current&&ma("ccTrans",oe)},[oe]),ce.useEffect(()=>{ia.current&&ma("ccCards",me)},[me]),ce.useEffect(()=>{ia.current&&ma("projectDocs",gt)},[gt]),ce.useEffect(()=>{ia.current&&ma("bidLists",st)},[st]),ce.useEffect(()=>{ia.current&&ma("customers",Ot)},[Ot]),ce.useEffect(()=>{ia.current&&ma("scopes",ul)},[ul]),ce.useEffect(()=>{var __gcS2=window.__gcSafeSetter||function(n,f){return f};x.current={users:Ya,projects:__gcS2("_setProjects",Wn),estimates:ga,expenses:__gcS2("_setExpenses",Nn),schedule:__gcS2("_setSchedule",rn),candidates:Ja,vendors:La,leads:__gcS2("_setLeads",$r),cos:Gr,logs:pr,punch:Us,invs:__gcS2("_setInvoices",Oa),warrs:rs,tmpls:qr,inspections:Ki,photos:_i,laborRates:O,priceSheets:ae,ccTrans:he,ccCards:lt,projectDocs:__gcS2("_setProjectDocs",nt),bidLists:tt,scopes:Es,customers:Jt};try{window.__gcListSetterOf=function(k){var f=x.current&&x.current[k];return typeof f==="function"?function(v){du.add(k);f(v);setTimeout(function(){du.delete(k)},1000)}:null};/* patch SYNCALL: the list setters */window._gcApplySyncRaw=function(k,v){if(x.current[k]){du.add(k);x.current[k](v);setTimeout(function(){du.delete(k)},1000)}};window._gcApplySync=function(k,v){if(x.current[k]){
+return"Other"},[Gs,__i0]=ce.useState([]),_i=(v)=>__i0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[qi,_O0]=ce.useState([]),O=(v)=>_O0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[fe,_ae0]=ce.useState([]),ae=(v)=>_ae0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[oe,_he0]=ce.useState([]),he=(v)=>_he0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[me,lt]=ce.useState(xi),[gt,_nt0]=ce.useState([]),nt=(v)=>_nt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[st,_tt0]=ce.useState([]),tt=(v)=>_tt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Ot,_Jt0]=ce.useState([]),Jt=(v)=>_Jt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?(window.__gcCustKeep?window.__gcCustKeep(p,r):r):(Array.isArray(p)?p:[])})/*CUSTKEEP*/,[sn,Gt]=ce.useState(1),[Le,dn]=ce.useState({name:"",client:"",address:"",type:"",pm:"",soldBy:"",scope:"",ccamUrl:"",startDate:"",endDate:"",contract:"",source:"",clientPhone:"",clientEmail:"",notes:"",drawSchedule:""}),__gcLJfill=(window._gcLaunchPrefill=function(o){dn(function(q){return Object.assign({},q,o||{})})}),[qn,_ha0]=ce.useState([]),ha=(v)=>_ha0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Rn,_gi0]=ce.useState([]),gi=(v)=>_gi0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[ca,_ai0]=ce.useState([]),ai=(v)=>_ai0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[$n,mr]=ce.useState([]),[Na,fu]=ce.useState(!1),[Xr,Jl]=ce.useState("none"),[vi,dl]=ce.useState(null),[Qa,Ql]=ce.useState({createProject:!0,createEstimate:!0,createGoogleDoc:!0,createCalendar:!0,linkCompanyCam:!0,createChecklist:!0,pushToGmail:!1}),[hu,Of]=ce.useState(()=>ad(new Set)),[ul,_Es0]=ce.useState([]),Es=(v)=>_Es0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Zl,ss]=ce.useState(null),pu=ce.useRef(!1);ce.useEffect(function(){window._crm=(typeof window.__gcCrmBox==="function"?window.__gcCrmBox:function(o){return o;})({projects:Wt,invoices:Ba,changeOrders:hr,subs:kn,vendors:kn,expenses:Ea,users:An,customers:(window.__gcCustLive?window.__gcCustLive(Ot):window._graycoCustomers)/*CUSTKEEP*/,openProject:be,schedule:__gcLa0,candidates:Yn});try{if(ce&&ce.useState){window.__GC_APP_REACT__=ce;if(window.__GC_REACT_READY__)window.React=ce;}}catch(_re){}var __gcS=window.__gcSafeSetter||function(n,f){return f};window._setExpenses=__gcS("_setExpenses",Nn);window._setInvoices=__gcS("_setInvoices",Oa);window._setSchedule=__gcS("_setSchedule",rn);window._setProjects=__gcS("_setProjects",Wn);window._setLeads=__gcS("_setLeads",$r);window._gcSetBids=tt;window._setUsers=window._setUsers||Ya;window.__gcCoSetUsers=Ya;/* patch COLEAK2: the people list's own setter (Admin → 🏢 Companies) */window._setCustomers=window._setCustomers||Jt;window.__gcSetCustomersNow=Jt;/* patch CUSTALL */window._gcSetCOs=Gr;window._gcApprovedCOs=window._gcApprovedCOs||function(pid){var t=0;try{((window._crm&&window._crm.changeOrders)||[]).forEach(function(c){if(c&&c.pid===pid&&c.deleted!==true&&!c._filed&&/* patch CONTRACTREAD2 */String(c.status||"").toLowerCase()==="approved")t+=parseFloat(c.amt)||0;});}catch(e){}return Math.round(t*100)/100;};window._gcContractWithCOs=window._gcContractWithCOs||function(pid){var p=null;try{p=((window._crm&&window._crm.projects)||[]).find(function(x){return x&&x.id===pid;});}catch(e){}return Math.round(((p?(parseFloat(p.contract)||0):0)+window._gcApprovedCOs(pid))*100)/100;};window.__GC_SET_SUBLIST__=La;window.__GC_RAW_SETTERS__={_setExpenses:__gcS("_setExpenses",Nn),_setInvoices:__gcS("_setInvoices",Oa),_setSchedule:__gcS("_setSchedule",rn),_setProjects:__gcS("_setProjects",Wn),_setLeads:__gcS("_setLeads",$r),_setSubs:La,_setVendors:La};window._gcExpenses=Ea;try{window._setProjectDocs=(window.__gcSafeSetter?window.__gcSafeSetter("_setProjectDocs",_nt0):_nt0);window._gcProjectDocs=gt;}catch(e){}try{window._baseProducts=ll}catch(e){}},[Wt,Ba,hr,kn,Ea,An]);ce.useEffect(function(){try{window._gcOpenProject=be;if(be&&be.id){sessionStorage.setItem("grayco_openpid",be.id);}window.__GC_LAST_VIEW_CHANGE__=Date.now();}catch(e){}},[be]);ce.useEffect(function(){window._setView=function(_v){ try{ localStorage.setItem('grayco_view', _v); }catch(e){} try{ if(window._gcDeskToDo) window._gcDeskToDo.hide('screen: '+_v); }catch(_dt){} /* patch DESKTODO */ try{ if(_v!=='integrations'){ var _cc=document.getElementById('gc-cc-setup'); if(_cc) _cc.remove(); } }catch(e){} var _r=D(_v); try{ if(_v==='forms'&&window._gcOpenFormsNow){ [0,60,160,320,600].forEach(function(ms){ setTimeout(window._gcOpenFormsNow, ms); }); } }catch(e){} return _r; };window._openJobDetail=Pe;window._gcSetOpenItem=Pe;window._gcSetEstEditMode=Ae;window._gcOpenEstimateObj=function(_est){try{Pe(_est);Ae("edit");D("estimates");}catch(_e){}};window._gcSetEstimates=ga;window._gcEstimatesState=fa;window._gcReadOpenEstimate=function(){try{return be;}catch(_e){return null;}};window._gcRefreshOpenEstimate=function(_est){try{Pe(_est);}catch(_e){}};window._gcGetProducts=function(){return Da;};window._gcSetProducts=function(f){Ia(f);};window._gcAddToPriceList=function(_nm,_cost,_unit,_cat,_sku){try{var _norm=function(s){return String(s==null?"":s).toLowerCase().replace(/\s+/g," ").trim();};var _key=_norm(_nm);var _pc=parseFloat(_cost)||0;Ia(function(T){var _arr=Array.isArray(T)?T:[];var L=_arr.findIndex(function(Y){return Y&&Y.name&&_norm(Y.name)===_key;});if(L>=0){var Y2=_arr.slice();Y2[L]=Object.assign({},Y2[L],{cost:_pc,unit:_unit||Y2[L].unit||"ea",cat:_cat||Y2[L].cat||"Misc"});return Y2;}return _arr.concat([{id:$t("P"),name:String(_nm).trim(),sku:_sku||"",v:"V1",cat:_cat||"Misc",unit:_unit||"ea",cost:_pc}]);});try{ae(function(S){if(!Array.isArray(S))return S;var _ch=false;var S2=S.map(function(sheet){if(!sheet||!Array.isArray(sheet.items))return sheet;var _it=sheet.items.map(function(it){if(it&&it.name&&_norm(it.name)===_key&&(parseFloat(it.uc)||0)!==_pc){_ch=true;return Object.assign({},it,{uc:_pc});}return it;});return _ch?Object.assign({},sheet,{items:_it}):sheet;});return S2;});}catch(_se){}try{if(window._gcSetRatePrice)window._gcSetRatePrice(_nm,_pc,(_unit||"ea"),_cat);}catch(_re){}}catch(_e){console.warn("addToPriceList",_e);}};window._gcSetPriceSheets=ae;try{localStorage.setItem("grayco_view",P)}catch(e){}},[P]);ce.useEffect(function(){try{window._gcEstimatesState=fa;}catch(_e){}},[fa]);ce.useEffect(function(){try{be&&be.id?sessionStorage.setItem("grayco_openpid",be.id):sessionStorage.removeItem("grayco_openpid")}catch(e){}},[be]);ce.useEffect(function(){try{window._gcUx=window._gcUx||Ux}catch(_u){}try{if(P!=="dashboard"&&window.gcFeatureViewOk&&!window.gcFeatureViewOk(P)){window.gcFeatureRefused&&window.gcFeatureRefused(P);D("dashboard");return;}}catch(_gf){}/*FEATURES view*/try{if(window._gcViewAllowed&&!window._gcViewAllowed(P)){window._gcViewRefused&&window._gcViewRefused(P);D("dashboard");return;}}catch(_g){}if(!window._crmHistory)window._crmHistory={stack:[],future:[],current:"",ignoring:false};var h=window._crmHistory;var key=P+(s||"");if(key!==h.current&&!h.ignoring){if(h.current)h.stack.push(h.current);h.future=[];h.current=key;try{history.pushState({tab:P,sel:s},"","")}catch(e){}}},[P,s]);ce.useEffect(()=>{pu.current||(pu.current=!0,(async()=>{await O5();const g=async(ze,et)=>await sl(ze,et),te=await g("user",null);try{if(te&&window._gcMeIn)te=window._gcMeIn(te)}catch(_m){}te&&r(te);window._gcSec2SetMe=r;window._gcSetMeUser=r;const H=await g("navOrders",{});Ct(H);const _=await g("priceLog",[]);aa(_);const Q=await g("lastPriceSync",null);ta(Q);const y=await g("users",$x);window._uDef=$x;window._gcUsersRaw=Ya;Ya(window._healUsers?window._healUsers(y,$x):y);let T=await g("projects",[]);if(!Array.isArray(T))T=[];let L=!1;T.forEach(ze=>{ze.estFinish&&(ze.endDate||(ze.endDate=ze.estFinish),delete ze.estFinish,L=!0)});const Y=new Set;let We=!1;T.forEach(ze=>{if(ze.autoPO&&/^[A-Z]{1,2}\d{3,4}$/.test(ze.autoPO)){Y.add(ze.autoPO);return}We=!0,ze.autoPO=ad(Y),Y.add(ze.autoPO)}),Wn(T),(We||L)&&ma("projects",T);const B=await g("estimates",[]);ga(B);const U=await g("expenses",[]);Nn(U);const Z=await g("schedule",[]);rn(Z);const w=await g("candidates",[]);Ja(w);const E=await g("vendors",Xx);La(E);const q=await g("priceEdits",{}),ke=await g("customProducts",[]);if(Object.keys(q).length>0||ke.length>0){const ze=ll.map(et=>q[et.id]!==void 0?{...et,cost:q[et.id]}:et);Ia([...ze,...ke])}const z=await g("leads",[]);$r(z);const De=await g("cos",[]);Gr(De);const Ve=await g("logs",[]);pr(Ve);const xt=await g("punch",[]);Us(xt);const M=await g("invs",[]);Oa(M);const N=await g("warrs",[]);rs(N);const Ee=await g("tmpls",[]);qr(Ee);const Je=await g("inspections",[]);Ki(Je);const W=await g("photos",[]);_i(W);const F=await g("laborRates",[]);O(F);const xe=await g("priceSheets",[]);ae(xe);const X=await g("ccTrans",[]);he(X);const de=await g("ccCards",xi);lt(de);const Oe=await g("projectDocs",[]);nt(Oe);const Re=(function(L){/*DALEOUT*/try{var f={};try{f=JSON.parse(localStorage.getItem("gc_fired_users")||"{}")||{}}catch(x){}/* NONAMES: the let-go list is data */(Array.isArray(y)?y:[]).concat(((window._crm||{}).users)||[]).forEach(function(u){if(u&&u.active===false){if(u.name)f[String(u.name).trim().toLowerCase()]=1;if(u.email)f[String(u.email).trim().toLowerCase()]=1;}});var ch=0,out=(Array.isArray(L)?L:[]).map(function(b){if(!b)return b;var c=null;["assignedTo","pm","estimator","assignee"].forEach(function(k){var v=String(b[k]||"").trim().toLowerCase();if(v&&f[v]&&window._gcRoleHolders&&window._gcRoleHolders.holder("owner1")){c=c||Object.assign({},b);c[k]=(window._gcRoleHolders&&window._gcRoleHolders.holder("owner1")?window._gcRoleHolders.name("owner1"):"Unassigned");c.formerAssignee=b[k];c.reassignNote="Reassign — "+b[k]+" is no longer active";}});if(c){c.updatedAt=new Date().toISOString();ch++;return c}return b});if(ch){setTimeout(function(){try{window.idbSet&&window.idbSet("bidLists",out);var u=window._supaUpsertNow||window._supaUpsert;u&&u("bidLists",out)}catch(x){}},4000)}return out}catch(e){return L}})(await g("bidLists",[]));tt(Re);const K=await g("customers",[]);Jt(window._gcLoadKeep?window._gcLoadKeep("customers",K):K);/* patch CUSTSYNC */const $e=await g("scopes",[]);Es($e),a(!1)})())},[]),ce.useEffect(()=>{var _importHandler=function(ev){var _src=ev.detail;if(!_src)return;var _c=[];if(_src.projects&&_src.projects.length){Wn(_src.projects);Kx("projects",_src.projects);td("projects",_src.projects);_c.push(_src.projects.length+" projects")}if(_src.leads&&_src.leads.length){$r(function(p){var ids=new Set(p.map(function(x){return x.id}));var nL=_src.leads.filter(function(x){return!ids.has(x.id)});return p.concat(nL)});td("leads",_src.leads);_c.push(_src.leads.length+" leads")}if(_src.vendors&&_src.vendors.length){La(_src.vendors);Kx("vendors",_src.vendors);td("vendors",_src.vendors);_c.push(_src.vendors.length+" vendors")}if(_src.estimates&&_src.estimates.length){ga(function(_prev){var _pp=Array.isArray(_prev)?_prev:[];var _ids=new Set(_pp.map(function(x){return x&&x.id}));var _merged=_pp.concat(_src.estimates.filter(function(x){return x&&!_ids.has(x.id);}));Kx("estimates",_merged);td("estimates",_merged);return _merged;});_c.push(_src.estimates.length+" estimates")}if(_src.expenses&&_src.expenses.length){Nn(_src.expenses);Kx("expenses",_src.expenses);td("expenses",_src.expenses);_c.push(_src.expenses.length+" expenses")}if(_src.schedule&&_src.schedule.length){rn(_src.schedule);Kx("schedule",_src.schedule);td("schedule",_src.schedule);_c.push(_src.schedule.length+" schedule")}if(_src.invoices&&_src.invoices.length){Oa(_src.invoices);Kx("invs",_src.invoices);td("invs",_src.invoices);_c.push(_src.invoices.length+" invoices")}if(_src.bids&&_src.bids.length){Gr(_src.bids);Kx("cos",_src.bids);td("cos",_src.bids);_c.push(_src.bids.length+" COs")}if(_src.logs&&_src.logs.length){pr(_src.logs);Kx("logs",_src.logs);td("logs",_src.logs);_c.push(_src.logs.length+" logs")}if(_src.warranties&&_src.warranties.length){rs(_src.warranties);Kx("warrs",_src.warranties);td("warrs",_src.warranties);_c.push(_src.warranties.length+" warranties")}if(_src.templates&&_src.templates.length){qr(_src.templates);Kx("tmpls",_src.templates);td("tmpls",_src.templates);_c.push(_src.templates.length+" templates")}if(_src.inboundBids&&_src.inboundBids.length){_setIb(_src.inboundBids);Kx("inboundBids",_src.inboundBids);td("inboundBids",_src.inboundBids);_c.push(_src.inboundBids.length+" bids")}if(_c.length)se("\u2705 LOADED & PUSHED TO CLOUD: "+_c.join(", "));else se("No data found in file")};var _exportHandler=function(){var _data={projects:Wt,estimates:fa,expenses:Ea,schedule:__gcLa0,bids:hr,logs:Gi,invoices:Ba,warranties:Ts,templates:Kr,inboundBids:_ib,exportedBy:n.name,exportedAt:new Date().toISOString()};var _blob=new Blob([JSON.stringify(_data,null,2)],{type:"application/json"});var _a=document.createElement("a");_a.href=URL.createObjectURL(_blob);_a.download="GrayCo_Backup_"+new Date().toISOString().slice(0,10)+".json";_a.click();se("Backup downloaded")};window.addEventListener("importData",_importHandler);window.addEventListener("exportData",_exportHandler);return()=>{window.removeEventListener("importData",_importHandler);window.removeEventListener("exportData",_exportHandler)}});const ia=ce.useRef(!1);ce.useEffect(()=>{t||(ia.current=!0)},[t]),ce.useEffect(()=>{ia.current&&ma("user",n);window._gcMeNow=n;try{localStorage.setItem("grayco_user",(n&&n.name)||"")}catch(_e){}},[n]),ce.useEffect(()=>{ia.current&&ma("navOrders",wt)},[wt]),ce.useEffect(()=>{ia.current&&ma("priceLog",we)},[we]),ce.useEffect(()=>{ia.current&&ma("lastPriceSync",_n)},[_n]),ce.useEffect(()=>{ia.current&&ma("users",An)},[An]),ce.useEffect(()=>{ia.current&&ma("projects",Wt)},[Wt]),ce.useEffect(()=>{ia.current&&ma("estimates",fa)},[fa]),ce.useEffect(()=>{ia.current&&ma("expenses",Ea)},[Ea]),ce.useEffect(()=>{if(ia.current){ma("schedule",__gcLa0);try{if(window._supaUpsert)window._supaUpsert("schedule",__gcLa0);}catch(_su){}}},[__gcLa0]),ce.useEffect(()=>{ia.current&&ma("candidates",Yn)},[Yn]),ce.useEffect(()=>{ia.current&&ma("vendors",kn);try{if(window.__GC_SUBLIST_CHANGED__)window.__GC_SUBLIST_CHANGED__(kn)}catch(_sc){}},[kn]),ce.useEffect(()=>{if(!ia.current)return;const g=new Set(ll.map(_=>_.id)),te={};Da.forEach(_=>{if(g.has(_.id)){const Q=ll.find(y=>y.id===_.id);Q&&Q.cost!==_.cost&&(te[_.id]=_.cost)}});const H=Da.filter(_=>!g.has(_.id));ma("priceEdits",te),ma("customProducts",H);try{window._gcAllProducts=Da;}catch(_e){}},[Da]),ce.useEffect(()=>{try{if(Array.isArray(rr)&&(ia.current||rr.length))window.__gcLeadsLive=rr;}catch(_lv){}/* patch R17FIX2 */ia.current&&ma("leads",rr);try{window._gcLA&&window._gcLA.onLeads(rr)}catch(_la){}},[rr]),ce.useEffect(()=>{ia.current&&ma("cos",hr)},[hr]),ce.useEffect(()=>{ia.current&&ma("logs",Gi)},[Gi]),ce.useEffect(()=>{ia.current&&ma("punch",Er)},[Er]),ce.useEffect(()=>{ia.current&&ma("invs",Ba)},[Ba]),ce.useEffect(()=>{ia.current&&ma("warrs",Ts)},[Ts]),ce.useEffect(()=>{ia.current&&ma("tmpls",Kr)},[Kr]),ce.useEffect(()=>{ia.current&&ma("inspections",$s)},[$s]),ce.useEffect(()=>{ia.current&&ma("photos",Gs)},[Gs]),ce.useEffect(()=>{ia.current&&ma("laborRates",qi)},[qi]),ce.useEffect(()=>{ia.current&&ma("priceSheets",fe)},[fe]),ce.useEffect(()=>{ia.current&&ma("ccTrans",oe)},[oe]),ce.useEffect(()=>{ia.current&&ma("ccCards",me)},[me]),ce.useEffect(()=>{try{window._gcProjectDocs=gt}catch(_pd){}/* patch SIGNEDREPDRAW: the page's documents list is the current one */ia.current&&ma("projectDocs",gt)},[gt]),ce.useEffect(()=>{ia.current&&ma("bidLists",st)},[st]),ce.useEffect(()=>{ia.current&&ma("customers",Ot)},[Ot]),ce.useEffect(()=>{ia.current&&ma("scopes",ul)},[ul]),ce.useEffect(()=>{var __gcS2=window.__gcSafeSetter||function(n,f){return f};x.current={users:Ya,projects:__gcS2("_setProjects",Wn),estimates:ga,expenses:__gcS2("_setExpenses",Nn),schedule:__gcS2("_setSchedule",rn),candidates:Ja,vendors:La,leads:__gcS2("_setLeads",$r),cos:Gr,logs:pr,punch:Us,invs:__gcS2("_setInvoices",Oa),warrs:rs,tmpls:qr,inspections:Ki,photos:_i,laborRates:O,priceSheets:ae,ccTrans:he,ccCards:lt,projectDocs:__gcS2("_setProjectDocs",nt),bidLists:tt,scopes:Es,customers:Jt};try{window.__gcListSetterOf=function(k){var f=x.current&&x.current[k];return typeof f==="function"?function(v){du.add(k);f(v);setTimeout(function(){du.delete(k)},1000)}:null};/* patch SYNCALL: the list setters */window._gcApplySyncRaw=function(k,v){if(x.current[k]){du.add(k);x.current[k](v);setTimeout(function(){du.delete(k)},1000)}};window._gcApplySync=function(k,v){if(x.current[k]){
   // EDITING LOCK: if the user is actively editing a form (a field is focused, or an edit dialog is
   // open), NEVER let an incoming cloud/background sync overwrite the data they're working on. This
   // stops the "typed into a project, took a phone call, everything wiped" data loss.
@@ -114095,11 +114096,12 @@ document.addEventListener('keydown', function(e){
     if(!isField(a)) return;
     if(e && (e.key==='Enter'||e.key==='Escape')){ root=null; at=0; disarm(); return; }
     if(a.closest && a.closest('#_gcOnePicker,._gcSelPop')) return;   /* patch PICKCLOSE: a dropdown's search box is not a form */
+    if(a.closest && a.closest('[data-gc-selfdraw]')) return;   /* patch SIGNEDREPDRAW */
     root=rootOf(a); at=Date.now(); arm(root);
   }catch(err){}
 }, true);
 document.addEventListener('change', function(e){
-  try{ if(isField(e.target)){ root=rootOf(e.target); at=Date.now(); arm(root); } }catch(err){}
+  try{ if(e.target && e.target.closest && e.target.closest('[data-gc-selfdraw]')) return;   /* patch SIGNEDREPDRAW: a card drawn from its own state is not a form being typed in */ if(isField(e.target)){ root=rootOf(e.target); at=Date.now(); arm(root); } }catch(err){}
 }, true);
 document.addEventListener('pointerdown', function(e){
   try{
@@ -138218,6 +138220,7 @@ function stampEdits(list){
     /* a copy that arrived from elsewhere carries its own stamp (older than a minute) — that is not an edit made here */
     var u = String(r.updatedAt || '');
     if(!fw && u && u !== p.u && n - ts(u) > 60000) continue;
+    if(u && p.u && ts(u) && ts(p.u) && ts(u) < ts(p.u)) continue;      /* patch JOBNOTEKEEP: an OLDER copy than the disk's (the page's in-memory list saved after a job write) is no edit — never stamped "now" over a newer note */
     cand.push({ r:r, id:id, p:p, fs:fs });
   }
   if(!cand.length || (!fw && cand.length > 2)) return;                  /* patch STATUSFIX */ // one save of 3+ jobs is a sweep (the 11/04 old copies were 7 and 8)                 /* a sweep over the whole list is no person */
@@ -179912,7 +179915,7 @@ function fileSigned(r){
     if (all.concat(docsNow()).some(function(d){ return d && d.id === id; })) return false;
     var t = nowIso(), cat = r.kind === 'change_order' ? 'Change Orders' : (r.kind === 'estimate' || r.kind === 'contract' ? 'Contracts' : 'Customer portal');
     var doc = { id: id, pid: String(r.pid), name: s(sg.docName) || 'Signed ' + (KIND_LABEL[r.kind] || 'paper').toLowerCase() + '.pdf', cat: cat, type: 'application/pdf', ref: sg.docRef, hash: s(sg.docRef).slice(13, 77),
-      uploaded: s(sg.at).slice(0, 10), uploadedAt: s(sg.at), by: s(sg.name) + ' (customer portal)', portalShare: true, source: 'portal-signature', signedBy: s(sg.name), signedAt: s(sg.at), signRequestId: r.id, savedAt: t, updatedAt: t };
+      uploaded: s(sg.at).slice(0, 10), uploadedAt: s(sg.at), by: s(sg.name) + ' (customer portal)', portalShare: true, source: 'portal-signature', signedBy: s(sg.name), signedAt: s(sg.at), signRequestId: r.id, signedFromRef: s(r.docRef), savedAt: t, updatedAt: t };
     var next = all.concat([doc]); DOCS_IDB = next;
     try { W.idbSet('projectDocs', next); } catch (e) {}
     try { if (W._setProjectDocs) W._setProjectDocs(function(prev){ return Array.isArray(prev) ? (prev.some(function(d){ return d && d.id === id; }) ? prev : prev.concat([doc])) : next; }); } catch (e) {}
@@ -200053,6 +200056,7 @@ function lineFor(a, st, adm){
   return '<div class="gcap-row" data-gcap-key="' + esc(a.key) + '"><div class="gcap-main"><div class="gcap-name">' + (lock ? '🔒 ' : '') + esc(a.name) +
     '<span class="gcap-tag">' + esc(EFFECT[a.effect] || a.effect) + '</span>' + (a.where === 'page' ? '<span class="gcap-tag" style="background:#f1f5f9;color:#334155">in the CRM page</span>' : '') + '</div>' +
     '<div class="gcap-desc">' + esc(a.desc) + '</div>' +
+    (a.key === 'lead_queue' ? '<div data-gclq-times></div>' : '') +   /*LEADQUEUE*/ /* the ladder's two times (tools/leadqueue_ui.js fills it) */
     (a.key === 'companycam_new_jobs' ? '<div class="gcap-cc">📸 This is how PM jobs arrive from CompanyCam. While it is OFF, new CompanyCam projects wait on the 📸 CompanyCam review list (＋ Make it a new job). Reading, linking and photo copies keep running.</div>' : '') +
     '<div class="gcap-meta">' + meta.join(' · ') + '</div></div>' +
     '<label class="gcap-sw ' + (on ? 'gcap-on' : 'gcap-off') + '"><input type="checkbox" data-gcap-sw="' + esc(a.key) + '"' + (on ? ' checked' : '') + (ro ? ' disabled' : '') + '> ' + (a.retired ? 'Retired — owner 12/13' : a.fixed ? 'Always ON' : on ? 'ON' : 'OFF') + '</label></div>';
@@ -254337,7 +254341,7 @@ function pull(){
       var have = {}; all.forEach(function(d){ if (d && d.id) have[d.id] = 1; });
       var add = arr(j.items).filter(function(x){ return !have['ssd_' + x.id] && proj(x.pid); }).map(function(x){
         return { id: 'ssd_' + x.id, pid: s(x.pid), name: s(x.name) || 'Signed paper.pdf', cat: CAT[x.kind] || 'Sub Docs', type: 'application/pdf', ref: s(x.ref), uploaded: s(x.at).slice(0, 10), uploadedAt: s(x.at), by: 'Signed in the portal by ' + s(x.by),
-          source: 'portal-signature-sub', signedAt: s(x.at), signedBy: s(x.by), shareSubs: true, subOnly: s(x.subId), portalShare: false, docKind: x.kind, invId: s(x.invId), savedAt: nowIso(), updatedAt: nowIso() }; });
+          source: 'portal-signature-sub', signedAt: s(x.at), signedBy: s(x.by), signedFromRef: s(x.docRef), shareSubs: true, subOnly: s(x.subId), portalShare: false, docKind: x.kind, invId: s(x.invId), savedAt: nowIso(), updatedAt: nowIso() }; });
       if (!add.length) return 0;
       writeDocs(all.concat(add), add[add.length - 1]);
       return add.length;
@@ -255583,6 +255587,7 @@ W._gcDocNameParse = function(n){ var X = N(); try { return X ? X.parse(n) : null
 try { console.log('[GC] 🏷 Document names (patch DOCNAMES) — gcDocName({ job, type, … }), _gcDocNameFor(pid, type, o), _gcDocNameParse(name)'); } catch (e) {}
 })(window);
 </script>
+<script src="signedrep-core.js"></script>   <!-- patch SIGNEDREP: a signed copy replaces its unsigned twin -->
 <script src="docsuper-core.js"></script>
 <script src="docclass-core.js"></script>   <!-- patch DOCCLASS: who a paper is from / to (shared with netlify/functions/_lib/docpost.js) -->
 <script src="docclass-ui.js" defer></script>   <!-- patch DOCCLASS: 📂 Folder / Move to… / 🔎 Re-check filing / a sub's company papers -->   <!-- patch DOCSUPER: shared with netlify/functions/portal.js -->
@@ -295345,6 +295350,7 @@ function watch(){
   dsPaint();   /* patch DOCSUPER: 🗄 Show archived */
   rcPaint();   /* patch PORTALFIX */
   try { if (W._gcDocShare) W._gcDocShare.paintDocs(); } catch (e) { warn(e); }   /* patch DOCSHARE: who sees each document */
+  try { if (W._gcSignedRep) W._gcSignedRep.tick(); } catch (e) { warn(e); }   /* patch SIGNEDREP: a signed copy replaces its unsigned twin (local data) */
   wrapSet();
   try { var n = items().map(function(x){ return x.id + ':' + waitingFiles(x.b).length; }).join('|'); if (n !== sig) { sig = n; fresh(); } } catch (e) { warn(e); }
 }
@@ -295435,6 +295441,255 @@ W._gcZipImport = { open: open, openFor: dshOpenFor, ds: function(){ return S ? S
   state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', bs: r.bs || null, certPay: !!r.certPay, subMoney: !!r.subMoney, scopeSubs: !!r.scopeSubs, scopeSub: r.scopeSub || '', share: r.share || '', shareWhy: r.shareWhy || '', std: r.std ? r.std.key : '', stdRule: r.std ? r.std.rule : '', ds: S.dsIx && S.dsIx['row:' + r.id] ? S.dsIx['row:' + r.id].m.status : '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
 try { console.log('[GC] 📦 Import ZIP of job files (💎 menu) — _gcZipImport'); } catch (e) {}
 /* patch CODOCS: company library API */
+})();
+</script>
+<script id="gc-patch-signedrep">
+/* patch SIGNEDREP (owner 12/16): "When I send in documents that are now signed that replaces the ones that aren't in portals and our
+   documents and deleted the ones that are not signed because there is a signed to take its place. Don't delete the unsigned documents that
+   don't have a signed replacement." + (12/16) "So when I get signatures on documents in portal they always supersede non signed documents
+   keep unsigned paperwork in portals and in system. Delete unsigned paperwork if returned a different way and doubled up the document but
+   it has a signed twin keep that one".
+   The rule is /signedrep-core.js (window.GCSignedRep); the portals hide a replaced paper through /docver-core.js.
+   · Uploading files on a job (📎 Upload Files / a Docs folder's 📎 Upload / any file picker on the job page): a small card "✍ Signed
+     copies?" lists each file with a "✍ This is the signed copy" box — ticked by itself when the name says signed / executed /
+     countersigned. A ticked file replaces its ONE unsigned twin (archived: kept on the job, off the customer + sub portals, "Replaced by
+     signed copy on <date>"); ↩ Restore on the card. Two or more candidates → "Which unsigned copy does this replace?" + None.
+   · A paper signed in the portal (customer or sub) always supersedes the unsigned original — archived the same way.
+   · The job's Files & Docs / Docs tab: "✍ Replaced by signed copies" (recent, with ↩ Restore) and the questions waiting.
+   · Unsigned papers with no signed twin are never touched. Nothing is sent to anyone. Admins, the office and PMs (by role).
+   No new timer: the 📦 import script's 3-second local watch calls tick() (local data only; a save only when something changed). */
+(function(){
+'use strict';
+if (window.__GC_PATCH_SIGNEDREP__) return; window.__GC_PATCH_SIGNEDREP__ = true;
+var W = window, D = document;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC signed copies]', e && e.message || e); } catch (x) {} }
+function crm(){ return W._crm || {}; }
+function nowIso(){ return new Date().toISOString(); }
+function C(){ return W.GCSignedRep || null; }
+/* patch SIGNEDREPDRAW: the card is drawn from its state, one way, every time — through Element.prototype's own setter, so no
+   per-element hold (the typing guard) can freeze an old drawing on screen */
+var IH = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+function draw(el, html){ if (IH && IH.set) IH.set.call(el, html); else el.innerHTML = html; }
+
+/* ── who (by role: admins, the office, PMs / APMs) ── */
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function meU(){ var e = myEmail(); return arr(crm().users).filter(function(u){ return e && low(u.email) === e; })[0] || null; }
+function myName(){ var u = meU(); if (u && s(u.name)) return s(u.name); try { return s(localStorage.getItem('grayco_user')) || myEmail(); } catch (e) { return myEmail(); } }
+function role(){ try { if (W._gcRP && typeof W._gcRP.role === 'function') { var r = s(W._gcRP.role()); if (r) return r; } } catch (e) {} var u = meU(); return s(u && u.role); }
+function canUse(){
+  if (!myEmail()) return false;
+  var st = null; try { st = W._gcRP && W._gcRP.status ? W._gcRP.status() : null; } catch (e) {}
+  var RX = /^(office|admin)|project manager|^pm$|^apm$|assistant\s*(pm|project)/i;
+  if (st && st.admin && st.viewAs) return RX.test(s(st.viewAs));
+  var r = role(), u = meU();
+  if (r) return RX.test(r);
+  if (realAdmin()) return true;
+  return !!(u && (RX.test(s(u.role)) || low(u.payType) === 'owner'));
+}
+
+/* ── the job's documents (projectDocs) ── */
+function docsLocal(){ return arr(crm().projectDocs || W._gcProjectDocs); }
+/* what the boxes show: the list of the last run / action (saved), with any newer record the page has since */
+function docsView(){
+  var live = docsLocal(); if (!ST.docs) return live;
+  var m = {}, out = []; ST.docs.forEach(function(d){ if (d && d.id) { m[d.id] = out.length; out.push(d); } });
+  live.forEach(function(d){ if (!d || !d.id) return; if (m[d.id] == null) out.push(d); else if (s(d.updatedAt) > s(out[m[d.id]].updatedAt)) out[m[d.id]] = d; });
+  return out;
+}
+function docsNow(){
+  return Promise.resolve(typeof W.idbGet === 'function' ? W.idbGet('projectDocs') : null).catch(function(){ return null; }).then(function(all){
+    var loc = docsLocal();
+    if (!Array.isArray(all)) return loc;
+    var have = {}; all.forEach(function(d){ if (d && d.id) have[d.id] = 1; });   /* a record the page has that the disk does not yet (just uploaded) */
+    return all.concat(loc.filter(function(d){ return d && d.id && !have[d.id]; }));
+  });
+}
+function personWrote(keys){ try { var fg = W.__gcFG; if (fg && fg.dirty) keys.forEach(function(k){ fg.dirty[k] = Date.now(); }); } catch (e) {} }
+function save(next, ids){
+  if (!Object.keys(ids || {}).length) return Promise.resolve(0);
+  var disk = Promise.resolve(typeof W.idbSet === 'function' ? W.idbSet('projectDocs', next) : null).catch(function(){});
+  return Promise.race([disk, new Promise(function(r){ setTimeout(r, 3000); })]).then(function(){   /* a slow disk never holds the next step up */
+    var by = {}; next.forEach(function(d){ if (d && ids[d.id]) by[d.id] = d; });
+    try { if (W._setProjectDocs) W._setProjectDocs(function(prev){ if (!Array.isArray(prev)) return next; var seen = {}; var out = prev.map(function(d){ if (d && by[d.id]) { seen[d.id] = 1; return by[d.id]; } return d; }); Object.keys(by).forEach(function(k){ if (!seen[k]) out.push(by[k]); }); return out; }); } catch (e) {}
+    try { if (W._crm) W._crm.projectDocs = next; } catch (e) {}
+    personWrote(['projectDocs']);
+    try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {}
+    return Object.keys(by).length;
+  });
+}
+function reqsNow(){ return Promise.resolve(typeof W.idbGet === 'function' ? W.idbGet('gc_sign_requests') : null).catch(function(){ return null; }).then(function(l){ return arr(l); }); }
+function openPid(){ var j = W._gcOpenProject; return j && j.id != null ? String(j.id) : ''; }
+function subtab(){ try { return sessionStorage.getItem('grayco_subtab') || ''; } catch (e) { return ''; } }
+
+/* ── state ── */
+var ST = { cardN: 0, jobN: 0, log: [], pend: [], ask: [], docs: null, queued: null, again: false, sig: '', last: null, cardSig: '', jobSig: '', runs: 0, saved: 0 };
+function toast(m){ try { var t = D.createElement('div'); t.textContent = m; t.setAttribute('data-gc-keep', '1'); t.setAttribute('data-sr-toast', ''); t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#fff;color:#1f2937;border:1px solid #d6dbe3;box-shadow:0 8px 24px rgba(15,23,42,.16);padding:10px 18px;border-radius:10px;z-index:100071;font:600 14px Inter,Arial,sans-serif;max-width:92vw'; D.body.appendChild(t); setTimeout(function(){ t.remove(); }, 4200); } catch (e) {} }
+
+/* a file picked on a job page: remember it (name, size, the ✍ box) until its record lands */
+function onPick(ev){
+  try {
+    var inp = ev.target; if (!inp || inp.tagName !== 'INPUT' || inp.type !== 'file' || !inp.files || !inp.files.length) return;
+    if (inp.closest && (inp.closest('#gczi-ov') || inp.closest('#gcsr-up') || inp.hasAttribute('data-bp-pick'))) return;   /* the 📦 import has its own versions step; a plan set is not a signed paper */
+    var pid = openPid(); if (!pid || !canUse() || !C()) return;
+    var known = {}; docsLocal().forEach(function(d){ if (d && d.id) known[d.id] = 1; });
+    var files = [].slice.call(inp.files).filter(function(f){ return !/^image\//.test(s(f.type)); }).map(function(f){ return { name: s(f.name), size: +f.size || 0, tick: C().looksSigned(f.name), docId: '' }; });
+    if (!files.length) return;
+    ST.pend.push({ pid: pid, at: Date.now(), known: known, files: files }); note('picked ' + files.length + ' on ' + pid);
+    ST.pend = ST.pend.slice(-6);
+    paintCard(); setTimeout(function(){ tick(true); }, 1200);
+  } catch (e) { warn(e); }
+}
+
+/* ── the run: pending uploads → their records; then the sweep (portal signatures, ticked / signed uploads) ── */
+/* every read-change-save runs one at a time (two quick ticks of the box never overwrite each other) */
+var Q = Promise.resolve();
+function serial(fn){ var p = Q.then(fn, fn); Q = p.then(function(){}, function(){}); return p; }
+function tick(force){
+  if (!C() || D.hidden || !canUse()) { try { paintJob(); } catch (e) {} return Promise.resolve(null); }
+  if (!force && sigNow() === ST.sig && !ST.queued) { paintJob(); paintCard(); return Promise.resolve(null); }
+  if (ST.queued) { ST.again = true; return ST.queued; }
+  ST.queued = serial(run).then(function(r){ ST.queued = null; if (ST.again) { ST.again = false; return tick(true); } return r; }, function(e){ ST.queued = null; warn(e); return null; });
+  return ST.queued;
+}
+function run(){
+  ST.runs++;
+  var at = nowIso(), by = myName();
+  return Promise.all([docsNow(), reqsNow()]).then(function(v){
+    var list = v[0], reqs = v[1], ids = {}, SR = C();
+    /* 1. a picked file whose record is here now: the ✍ box goes on the record */
+    ST.pend.forEach(function(p){
+      p.files.forEach(function(f){
+        if (f.docId) {   /* the box is the person's word: put it back if an older copy of the record came over it */
+          var cur = list.filter(function(x){ return x && x.id === f.docId; })[0], rr = null;
+          if (cur && f.tick && cur.signedCopy !== true) rr = SR.mark(list, f.docId, { at: at, by: by });
+          else if (cur && !f.tick && cur.signedCopy === true) rr = SR.unmark(list, f.docId, { at: at, by: by });
+          if (rr) { list = rr.list; Object.assign(ids, rr.changed); }
+          return;
+        }
+        var d = list.filter(function(x){ return x && !p.known[x.id] && String(x.pid || x.projectId) === p.pid && s(x.name) === f.name && x.deleted !== true; }).pop();
+        if (!d) { if (Date.now() - p.at > 10 * 60e3) f.lost = true; return; }
+        f.docId = d.id;
+        var r = f.tick ? SR.mark(list, d.id, { at: at, by: by }) : (SR.isSigned(d) && !/^portal-signature/.test(s(d.source)) ? SR.unmark(list, d.id, { at: at, by: by }) : null);
+        if (r) { list = r.list; Object.assign(ids, r.changed); }
+      });
+    });
+    /* 2. every signed copy not handled yet */
+    var sw = SR.sweep(list, { reqs: reqs, at: at, by: by });
+    list = sw.list; Object.assign(ids, sw.changed);
+    ST.ask = sw.ask; ST.last = { at: at, replaced: sw.replaced.map(function(x){ return { signed: x.signed.id, targets: x.targets.map(function(t){ return t.id; }), linked: !!x.linked }; }), ask: sw.ask.length };
+    var mine = {}; ST.pend.forEach(function(p){ p.files.forEach(function(f){ if (f.docId) mine[f.docId] = 1; }); });
+    sw.replaced.forEach(function(x){ if (!mine[x.signed.id] && String(x.signed.pid) === openPid()) toast('✍ Signed copy in — the unsigned “' + s(x.targets[0].name) + '” is archived (off the portals). ↩ Restore is on the job’s documents.'); });
+    ST.docs = list; paintCard(); paintJob();
+    return save(list, ids).then(function(n){ ST.saved += n || 0; });
+  }).then(function(){ ST.sig = sigNow(); paintCard(); paintJob(); return ST.last; });
+}
+function sigNow(){ var loc = docsLocal(), mx = ''; loc.forEach(function(d){ var u = s(d.updatedAt || d.savedAt || d.uploadedAt); if (u > mx) mx = u; }); return loc.length + '|' + mx + '|' + ST.pend.map(function(p){ return p.files.map(function(f){ return f.docId + ':' + f.tick; }).join(','); }).join(';'); }
+
+/* ── actions (no confirm: every one can be undone) ── */
+function act(fn){
+  if (!C() || !canUse()) return Promise.resolve(0);
+  return serial(function(){ return docsNow().then(function(list){ var r = fn(list, { at: nowIso(), by: myName() }); ST.docs = r.list; return save(r.list, r.changed); }); }).then(function(n){ ST.sig = ''; return tick(true).then(function(){ return n; }); });
+}
+function restore(id){ return act(function(list, o){ return C().restore(list, id, o); }).then(function(n){ if (n) toast('↩ Restored — the unsigned copy is a current paper again (back on the portal if it was shared).'); return n; }); }
+function pick(sgId, choice){ return act(function(list, o){ return C().pick(list, sgId, choice, o); }); }
+function note(t){ ST.log.push(new Date().toISOString().slice(11, 19) + ' ' + t); ST.log = ST.log.slice(-30); }
+function setTick(fi, on){
+  var f = fileAt(fi); note('box ' + fi + ' ' + (on ? 'on' : 'off') + (f ? '' : ' (gone)')); if (!f) return Promise.resolve(0);
+  f.tick = !!on; ST.cardSig = ''; paintCard();
+  if (!f.docId) return Promise.resolve(0);
+  return act(function(list, o){ return on ? C().mark(list, f.docId, o) : C().unmark(list, f.docId, o); });
+}
+function fileAt(fi){ var p = fi.split(':'), q = ST.pend[+p[0]]; return q ? q.files[+p[1]] : null; }
+
+/* ── the card after a pick ── */
+function css(){
+  if (D.getElementById('gcsr-css')) return;
+  var cs = D.createElement('style'); cs.id = 'gcsr-css';
+  cs.textContent = '#gcsr-up{position:fixed;right:16px;bottom:16px;z-index:100060;width:380px;max-width:calc(100vw - 32px);max-height:70vh;overflow:auto;background:#fff;color:#1f2937;border:1px solid #d6dbe3;border-radius:12px;box-shadow:0 10px 30px rgba(15,23,42,.18);font:13.5px Inter,Arial,sans-serif;padding:10px 12px;box-sizing:border-box}' +
+    '#gcsr-up .h{display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:4px}#gcsr-up .h span{flex:1}#gcsr-up .x{border:1px solid #cbd5e1;background:#fff;border-radius:8px;min-width:36px;min-height:36px;cursor:pointer;font-size:16px;color:#334155}' +
+    '#gcsr-up .f,#gcsr-job .f{border-top:1px solid #e2e8f0;padding:8px 0}#gcsr-up .n,#gcsr-job .n{font-weight:700;overflow-wrap:anywhere}#gcsr-up label{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer;font-weight:600}#gcsr-up input[type=checkbox]{width:20px;height:20px;min-width:20px;min-height:0;flex:0 0 20px;margin:0;padding:0;-webkit-appearance:checkbox;appearance:auto;accent-color:#15803d}' +
+    '.gcsr-st{display:block;color:#64748b;font-size:12.5px;margin-top:2px;overflow-wrap:anywhere}.gcsr-st.ok{color:#166534}.gcsr-st.q{color:#92400e}' +
+    '.gcsr-b{border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:8px;padding:6px 10px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;margin:4px 6px 0 0;max-width:100%;text-align:left;overflow-wrap:anywhere}.gcsr-b.g{background:#dcfce7;border-color:#86efac;color:#166534}' +
+    '.gcsr-q{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;margin-top:6px}.gcsr-q b{display:block;margin-bottom:2px}' +
+    '#gcsr-job{margin:0 0 10px;font:13px Inter,Arial,sans-serif;color:#1f2937;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#gcsr-job .t{font-weight:800}#gcsr-job .mut{color:#64748b}';
+  D.head.appendChild(cs);
+}
+function byIdMap(){ var m = {}; docsView().forEach(function(d){ if (d && d.id) m[d.id] = d; }); return m; }
+function replacedOf(sgId){ return docsView().filter(function(d){ return d && d.docArchived === true && d.deleted !== true && s(d.signedReplacedBy) === s(sgId); }); }
+function askOf(sgId){ return ST.ask.filter(function(a){ return s(a.signed.id) === s(sgId); })[0] || null; }
+function choicesHtml(sg, a){
+  var h = '<div class="gcsr-q" data-sr-ask="' + esc(sg.id) + '"><b>Which unsigned copy does this replace?</b><span class="mut">“' + esc(sg.name) + '” — more than one unsigned copy looks the same.</span><div>';
+  a.choices.forEach(function(d){ var dt = C().fmt(C().postedAt(d)); h += '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="' + esc(d.id) + '">' + esc(d.name) + (dt ? ' · ' + esc(dt) : '') + '</button>'; });
+  return h + '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="none">None — keep them all</button></div></div>';
+}
+function repHtml(sg, L){ return L.map(function(d){ return '<span class="gcsr-st ok" data-sr-rep="' + esc(d.id) + '">✅ Replaced the unsigned “' + esc(d.name) + '” — archived (kept on the job, off the customer and sub portals) <button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></span>'; }).join(''); }
+function paintCard(){
+  try {
+    var host = D.getElementById('gcsr-up');
+    if (!ST.pend.length || !canUse()) { if (host) host.remove(); return; }
+    var by = byIdMap(), h = '<div class="h"><span>✍ Signed copies?</span><button type="button" class="x" data-sr-close aria-label="Close">×</button></div><div class="gcsr-st">Tick each file that is the signed copy — it replaces its unsigned twin on this job and on the portals. Unsigned papers with no signed copy stay.</div>';
+    ST.pend.forEach(function(p, pi){
+      p.files.forEach(function(f, fi){
+        var k = pi + ':' + fi, d = f.docId ? by[f.docId] : null, st = '';
+        if (!f.docId) st = f.lost ? '<span class="gcsr-st">The file was not saved on this job.</span>' : '<span class="gcsr-st">Saving…</span>';
+        else if (!f.tick) st = '<span class="gcsr-st">Not the signed copy — nothing replaced.</span>';
+        else {
+          var L = replacedOf(f.docId), a = askOf(f.docId);
+          st = L.length ? repHtml(d, L) : a && d ? choicesHtml(d, a) : '<span class="gcsr-st">No unsigned copy to replace — added as the signed copy.</span>';
+        }
+        h += '<div class="f" data-sr-file="' + k + '"><div class="n">' + esc(f.name) + '</div><label><input type="checkbox" data-sr-tick="' + k + '"' + (f.tick ? ' checked' : '') + (f.lost ? ' disabled' : '') + '> ✍ This is the signed copy</label>' + st + '</div>';
+      });
+    });
+    if (h === ST.cardSig && host && host.querySelector('[data-sr-n="' + ST.cardN + '"]')) return;   /* drawn and still as drawn */
+    ST.cardSig = h; css();
+    if (!host) {
+      host = D.createElement('div'); host.id = 'gcsr-up'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('role', 'region');   /* not a dialog: it never blocks the page (and the page's dialog helpers leave it alone) */ host.setAttribute('aria-label', 'Signed copies'); host.setAttribute('data-gc-selfdraw', '1');
+      host.addEventListener('click', click); host.addEventListener('change', function(e){ var t = e.target; if (t && t.hasAttribute && t.hasAttribute('data-sr-tick')) setTick(t.getAttribute('data-sr-tick'), t.checked); });
+      D.body.appendChild(host);
+    }
+    ST.cardN++; draw(host, '<i hidden data-sr-n="' + ST.cardN + '"></i>' + h);
+  } catch (e) { warn(e); }
+}
+function click(e){
+  var t = e.target && e.target.closest ? e.target : null; if (!t) return;
+  var b;
+  if (t.closest('[data-sr-close]')) { ST.pend = []; ST.cardSig = ''; paintCard(); return; }
+  if ((b = t.closest('[data-sr-restore]'))) { b.disabled = true; restore(b.getAttribute('data-sr-restore')); return; }
+  if ((b = t.closest('[data-sr-pick]'))) { b.disabled = true; pick(b.getAttribute('data-sr-pick'), b.getAttribute('data-sr-to')); return; }
+}
+
+/* ── the job's Files & Docs / Docs tab: recent replacements + the questions waiting ── */
+function paintJob(){
+  try {
+    var host = D.getElementById('gcsr-job'), pid = openPid(), tab = subtab();
+    var b = [].slice.call(D.querySelectorAll('main button')).filter(function(x){ return /^(Files & Docs|Docs) \(/.test(s(x.textContent)); })[0], st = b ? b.parentElement : null;
+    if (!st || !pid || (tab !== 'projfiles' && tab !== 'docs') || D.hidden || !canUse() || !C()) { if (host) host.remove(); return; }
+    var weekAgo = new Date(Date.now() - 14 * 864e5).toISOString(), by = byIdMap();
+    var rep = docsView().filter(function(d){ return d && String(d.pid || d.projectId) === pid && d.docArchived === true && d.deleted !== true && s(d.signedReplacedBy) && s(d.signedReplacedAt || d.archivedAt) >= weekAgo; });
+    var ask = ST.ask.filter(function(a){ return String(a.signed.pid || a.signed.projectId) === pid; });
+    if (!rep.length && !ask.length) { if (host) host.remove(); return; }
+    var h = '<div class="t">✍ Signed copies</div>';
+    ask.forEach(function(a){ h += choicesHtml(a.signed, a); });
+    if (rep.length) h += '<div class="mut">Replaced by signed copies (last 14 days) — the unsigned copies are archived: kept on the job (🗄 Show archived), off the customer and sub portals, never deleted.</div>';
+    rep.forEach(function(d){ var sg = by[s(d.signedReplacedBy)]; h += '<div class="f" data-sr-jrep="' + esc(d.id) + '"><div class="n">' + esc(d.name) + '</div><span class="gcsr-st ok">' + esc(C().line(d)) + (sg ? ' — “' + esc(sg.name) + '”' : '') + '</span><button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
+    if (host && h === ST.jobSig && host.parentElement && host.querySelector('[data-sr-n="j' + ST.jobN + '"]')) return;
+    ST.jobSig = h; css();
+    if (!host) { host = D.createElement('div'); host.id = 'gcsr-job'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('data-gc-selfdraw', '1'); host.addEventListener('click', click); }
+    var n = st.nextElementSibling, after = st; while (n && n !== host && n.getAttribute && n.getAttribute('data-gc-keep') === '1') { after = n; n = n.nextElementSibling; }
+    if (n !== host) after.parentElement.insertBefore(host, after.nextSibling);
+    ST.jobN++; draw(host, '<i hidden data-sr-n="j' + ST.jobN + '"></i>' + h);
+  } catch (e) { warn(e); }
+}
+
+D.addEventListener('change', onPick, true);
+W._gcSignedRep = { tick: tick, restore: restore, pick: pick, setTick: setTick, paint: function(){ paintCard(); paintJob(); },
+  state: function(){ return { pend: ST.pend.map(function(p){ return { pid: p.pid, files: p.files.map(function(f){ return { name: f.name, tick: f.tick, docId: f.docId, lost: !!f.lost }; }) }; }), ask: ST.ask.map(function(a){ return { signed: a.signed.id, choices: a.choices.map(function(d){ return d.id; }) }; }), last: ST.last, runs: ST.runs, saved: ST.saved, canUse: canUse(), log: ST.log.slice() }; } };
+try { console.log('[GC] ✍ signed copies replace their unsigned twins (patch SIGNEDREP) — _gcSignedRep'); } catch (e) {}
 })();
 </script>
 <script id="gc-patch-bulksign">
@@ -297961,7 +298216,7 @@ function plan(p){
     if (to === 'active' && hazBlocked(p)) { to = null; why = ''; }   /* DOCAUTO2: lead / asbestos / mold papers first */
   }
   if (!to && r < 2 && sg && !(manualAt(p) && !(ts(sg.at) > manualAt(p)))) { to = 'approved'; why = sg.why; }   /* patch STATUSKEEP: a person's status — only a signature after it */
-  if (!to && r < 1) { var L = linked(p); if (L.length) { L.sort(function(a, b){ return estAt(b).localeCompare(estAt(a)); }); to = 'estimating'; why = 'an estimate was saved for the job (' + estName(L[0]) + ')'; } }
+  if (!to && r < 1) { var _pe = W._gcEstLoop && W._gcEstLoop.postedEst, L = linked(p).filter(function(x){ return !!_pe && _pe(x.e); }); if (L.length) { L.sort(function(a, b){ return estAt(b).localeCompare(estAt(a)); }); to = 'estimating'; why = 'an estimate was posted for the job (' + estName(L[0]) + ')'; } }   /* patch ESTLOOPALL: Bidding until an estimate is POSTED (a saved draft is not enough) */
   var o = null;
   if (to && TO_RANK[to] > r) o = { pid: s(p.id), from: s(p.status || p.stage), to: to, why: why };
   /* patch NOAUTOACTIVE: the CRM moved it to Active from the schedule, every entry is gone now, progress 0 → back */
@@ -301512,7 +301767,7 @@ function autoEst(p){
   return !!(epOf(p).made || low(p.createdFrom) === 'estimate' || s(p.bidEstId));
 }
 function bidFix(){
-  if (!W._gcEstLoop || !who().desk || !arr(crm().estimates).length) return 0;
+  if (!W._gcEstLoop || !who().email || !arr(crm().estimates).length) return 0;   /* patch ESTLOOPALL: every device (phones / Field too) */
   var E = allEsts(), byPid = {}, byId = {}, n = 0, at = nowIso();
   E.forEach(function(e){ byId[s(e.id)] = e; var p = pidOf(e); if (p) (byPid[p] = byPid[p] || []).push(e); });
   projects().forEach(function(p){
@@ -302806,6 +303061,8 @@ function forEst(e, explicitId){
   if (!at) return null;
   var my = personalFor(e, at); if (my) return my.t;   /* ROOFTPL:mydef */
   if (at >= '2026-12-14' && W._gcEstShape) {   /* patch ESTREVIEW (owner decision 6): homeowner jobs → GrayCo Residential, commercial / new construction → GrayCo standard */
+    var _KL = list();   /* patch ESTKINDTERMS: decision 6 is the LAYOUT — the job kind's template (its own terms: bond, deductible / permit, license, dumpster) still wins */
+    for (var _k = 0; _k < _KL.length; _k++) { var _kt = _KL[_k]; if (_kt && _kt.kind && at >= s(_kt.since || _kt.createdAt) && isFor(_kt, e, p)) return _kt; }
     var lay = W._gcEstShape.layoutFor(W._gcEstShape.keyOf(e.jobType) || W._gcEstShape.typeOfRec(p) || 'Residential');
     return lay === 'std' ? null : (get(lay) || null);
   }   /* the creator's own default ('std' → the GrayCo standard) */
@@ -336616,6 +336873,7 @@ function clone(o){ return JSON.parse(JSON.stringify(o || {})); }
 var VERSION = 1, SIDE_KEY = 'gc_lead_origin';
 /* [key, icon, words, short chip] — GrayCo channels first; "PM's own" only with an admin's OK */
 var CHANNELS = [
+  ['admin_handoff', '📱', 'Owner / admin sent it to me (text or call)', 'Admin handoff'],   /* patch LEADQUEUE (owner 12/16): "we've been texting our personal numbers to pms for leads … they are grayco leads" */
   ['office_call', '☎️', 'Phone call to office', 'Office call'],
   ['website', '🌐', 'Website form', 'Website'],
   ['google', '🏷', 'Google (Ads / Business Profile)', 'Google'],
@@ -336632,7 +336890,7 @@ var CHANNELS = [
   ['other', '•', 'Other', 'Other']];
 var CH = {}; CHANNELS.forEach(function(c){ CH[c[0]] = c; });
 /* the channels that make a lead GrayCo's for sure when the CRM itself knows them */
-var LOCK_CH = { website: 1, office_call: 1, office_text: 1, google: 1, claims: 1, companycam: 1, bid: 1 };
+var LOCK_CH = { admin_handoff: 1, website: 1, office_call: 1, office_text: 1, google: 1, claims: 1, companycam: 1, bid: 1 };
 var OWN_FIELDS = ['commissionSource', 'pmSourced', 'selfGenerated', 'leadIsMine', 'ownLead', 'graycoOrigin', 'broughtInBy', 'leadOwner', 'leadSource', 'leadSourceTag', 'leadSourceWhy', 'ownLeadClaim', 'createdByPm', 'source'];
 var STAGE_AHEAD = /site ?visit|estimat|proposal|quote|bid sent|estimate sent|negotiat/i;
 var CLOSED = /^(won|lost|dead|deleted|converted|declined|not\s*bidding|no\s*bid|pass(ed)?|archived|cancell?ed|closed|dismissed|merged)$/i;
@@ -336706,6 +336964,7 @@ function born(r){ return ms(r && (r.createdAt || r.receivedAt || r.created || r.
 /* ── locked = GrayCo for sure → '' | the reason ─────────────────────────── */
 function lockReason(l, ctx){
   ctx = ctx || {}; if (!l) return '';
+  if (validCh(l.intakeChannel) === 'admin_handoff') return 'an owner / admin sent it' + (s(obj(l.handoffBy).name) ? ' (' + s(obj(l.handoffBy).name) + ')' : '') + ' — a GrayCo lead';   /* patch LEADQUEUE */
   var k = knownChannel(l); if (LOCK_CH[k]) return 'it came in through ' + CH[k][2];
   var ib = obj(l.intakeBy); if (ib.kind === 'office' || ib.kind === 'admin') return 'the ' + kindWord(ib.kind) + ' took it in';
   if (l.officeIntake) return 'the office took it in';
@@ -336761,16 +337020,20 @@ function atCreate(lead, actor, opts, ctx){
   else Object.assign(o, { leadOrigin: o.leadOrigin || 'grayco' });
   if (o.leadOrigin !== 'pm') o.leadOrigin = 'grayco';
   var known = knownChannel(o), pick = validCh(opts.channel) === 'pm_own' ? '' : validCh(opts.channel);
+  var direct = (kind === 'office' || kind === 'admin') && opts.route === 'direct' && !!s(opts.to);   /* patch LEADQUEUE: an admin may send it straight too */
+  if (kind === 'admin' && direct && !known) pick = 'admin_handoff';   /* patch LEADQUEUE: an admin's "Send straight to …" = 📱 admin handoff (GrayCo) */
   if (!validCh(o.intakeChannel)) { o.intakeChannel = known || pick || (kind === 'office' || kind === 'admin' ? 'office_call' : ''); o.intakeChannelBy = known ? 'auto' : pick ? name : o.intakeChannel ? 'default (' + kindWord(kind) + ')' : ''; }
   o.intakeBy = obj(o.intakeBy).name ? o.intakeBy : { name: name, kind: kind, at: at };
   addTrail(o, tline('created', at, name, 'Lead created by ' + (name || 'the CRM') + ' (' + kindWord(kind) + ') — ' + (o.intakeChannel ? 'came in: ' + CH[o.intakeChannel][2] : 'channel to confirm'), 'created'));
   var to = s(o.pm || o.estimator);
-  if (kind === 'office' && opts.route === 'direct' && s(opts.to)) {
+  if (o.intakeChannel === 'admin_handoff' && kind === 'pm' && s(opts.handoffBy)) { o.handoffBy = { name: s(opts.handoffBy).slice(0, 80), at: at }; addTrail(o, tline('handoff', at, s(opts.handoffBy), '📱 ' + s(opts.handoffBy) + ' sent it to ' + (name || 'the PM') + ' (text or call) — a GrayCo lead', 'handoff')); }   /* patch LEADQUEUE */
+  if (direct) {
     to = s(opts.to); if (opts.asEstimator) o.estimator = to; else o.pm = to;
     o.assignedBy = name; o.assignedAt = at; o.assignedByAdmin = true; o.officeIntake = { route: 'direct', by: name, at: at, to: to, state: 'done' };
-    addTrail(o, tline('assigned', at, name, 'Assigned to ' + to + ' by ' + name + ' — office intake', 'asg:' + low(to), to));
+    if (kind === 'admin') { o.handoffBy = { name: name, at: at, to: to }; o.adminHandoff = { by: name, to: to, at: at }; }   /* patch LEADQUEUE */
+    addTrail(o, tline('assigned', at, name, 'Assigned to ' + to + ' by ' + name + (kind === 'admin' ? ' — 📱 admin handoff (GrayCo lead)' : ' — office intake'), 'asg:' + low(to), to));
     o.intakeConfirm = { state: 'info', at: at };
-  } else if (kind === 'office') {
+  } else if (kind === 'office' || (kind === 'admin' && opts.route === 'admin')) {
     o.officeIntake = { route: 'admin', by: name, at: at, state: 'pending' };
     addTrail(o, tline('sent', at, name, 'Sent to admin for approval by ' + name + ' — office intake', 'office:admin'));
   } else if (to) {
@@ -336936,7 +337199,8 @@ function byId(id){ return leads().filter(function(l){ return s(l.id) === s(id); 
 
 /* ── who is signed in: by ROLE ── */
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
-function meUser(){ var e = myEmail(); return users().filter(function(u){ return low(u.email) === e; })[0] || null; }
+function meUser(){ var e = myEmail(), L = users().filter(function(u){ return low(u.email) === e; }), R = L.filter(function(u){ return !(s(u.id) === 'U5' && s(u.name) === 'Office'); });   /* the app's built-in "Office" (U5) shares the office e-mail: the real person's record wins, whichever loaded first */
+  return R[0] || L[0] || null; }
 function actor(){
   var u = meUser(), name = s(u && u.name), admin = false, office = false, vas = false;
   try { vas = !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) {}
@@ -336949,6 +337213,8 @@ function actor(){
 function ctx(){ return { leads: leads(), customers: arr(crm().customers), now: Date.now() }; }
 function recs(){ return { schedule: arr(crm().schedule), estimates: arr(crm().estimates) }; }
 /* everyone the office may send a lead to: PM / APM / estimator / superintendent / admin (active) */
+/* patch LEADQUEUE: the admins (by ROLE) for "📱 Owner / admin sent it to me" */
+function adminsList(){ return users().filter(function(u){ return u.active !== false && s(u.name) && GO.isAdmin(u); }).map(function(u){ return s(u.name); }); }
 function takers(){ return users().filter(function(u){ return u.active !== false && s(u.name) && (GO.isAdmin(u) || /project manager|\bpm\b|\bapm\b|assistant|estimat|superint|\bsuper\b/i.test([u.role, u.title, u.profile].map(s).join(' '))); })
   .map(function(u){ return { name: s(u.name), est: /estimat/i.test(s(u.role) + ' ' + s(u.title)) }; }); }
 
@@ -336969,10 +337235,10 @@ function onCreate(o){
   if (!o || typeof o !== 'object' || (o.intakeBy && o.intakeBy.name)) return o;
   var a = actor(), p = takePick(a), r = GO.atCreate(o, a, p, ctx()), L = r.lead;
   if (r.refused) toast('🏢 Saved as a GrayCo lead — ' + r.refused);
-  if (a.kind === 'office' && p.route === 'direct' && s(p.to)) {
+  if ((a.kind === 'office' || a.kind === 'admin') && p.route === 'direct' && s(p.to)) {   /* patch LEADQUEUE: an admin's "Send straight to …" too (📱 admin handoff) */
     try { if (W._gcAsgText) W._gcAsgText.stamp(L, p.to, a.name); } catch (e) {}   /* the normal assignment notice (urgent-only text rules) */
     var to = s(p.to), nm = s(L.name || L.title || 'Lead');
-    setTimeout(function(){ try { if (typeof W._gcNotify === 'function') W._gcNotify(to, { kind: 'lead', link: '#leads', title: '📥 New lead assigned to you: ' + nm, body: 'From the office (' + a.name + ') · ' + GO.chanWords(L.intakeChannel) }); } catch (e) {} }, 400);
+    setTimeout(function(){ try { if (typeof W._gcNotify === 'function') W._gcNotify(to, { kind: 'lead', link: '#leads', title: '📥 New lead assigned to you: ' + nm, body: (a.kind === 'admin' ? 'From ' + a.name + ' (admin)' : 'From the office (' + a.name + ')') + ' · ' + GO.chanWords(L.intakeChannel) }); } catch (e) {} }, 400);
   }
   return L;
 }
@@ -336994,8 +337260,9 @@ function mountForm(host, opts){
     + '<select data-lo="ch" style="min-height:36px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;max-width:100%">' + (a.kind === 'pm' ? '<option value="">— pick one —</option>' : '') + chanOptions(def, false) + '</select>';
   if (a.kind === 'pm') h += '<div data-lo="lockline" style="margin-top:8px"></div><label style="display:flex;gap:8px;align-items:center;margin-top:8px;min-height:32px"><input type="checkbox" data-lo="own"> <span>This is my own lead (I brought it in)</span></label>'
     + '<input data-lo="why" placeholder="How did you get it? (for example: my neighbor / personal referral)" style="display:none;width:100%;margin-top:6px;min-height:34px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;box-sizing:border-box">'
-    + '<div style="color:#55626F;font-size:12px;margin-top:4px">Unchecked = a 🏢 GrayCo lead. Checked = waits for an admin’s OK.</div>';
-  else if (a.kind === 'office') h += '<div style="margin-top:8px"><b>🏢 GrayCo lead</b> <span style="color:#55626F">(office intake)</span></div>'
+    + '<div style="color:#55626F;font-size:12px;margin-top:4px">Unchecked = a 🏢 GrayCo lead. Checked = waits for an admin’s OK.</div>'
+    + '<label data-lo="hbyrow" style="display:none;gap:8px;align-items:center;margin-top:8px;min-height:32px;flex-wrap:wrap">Which owner / admin? <select data-lo="hby" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px"><option value="">— optional —</option>' + adminsList().map(function(n){ return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</select></label>';   /* patch LEADQUEUE */
+  else if (a.kind === 'office' || a.kind === 'admin') h += '<div style="margin-top:8px"><b>🏢 GrayCo lead</b> <span style="color:#55626F">(' + (a.kind === 'admin' ? 'admin' : 'office') + ' intake)</span></div>'
     + '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;min-height:32px"><input type="radio" name="gc-lo-route" data-lo="route" value="admin" checked> 📋 Send to admin for approval</label>'
     + '<label style="display:flex;gap:8px;align-items:center;min-height:32px;flex-wrap:wrap"><input type="radio" name="gc-lo-route" data-lo="route" value="direct"> 👤 Send straight to <select data-lo="to" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px"><option value="">— pick —</option>'
     + takers().map(function(t){ return '<option value="' + esc(t.name) + '"' + (t.est ? ' data-est="1"' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select></label>';
@@ -337006,11 +337273,13 @@ function mountForm(host, opts){
     if (!box.isConnected) return;   /* a closed form never changes the pick */
     var p = { by: a.email, at: Date.now(), channel: s(q('ch') && q('ch').value) };
     if (a.kind === 'pm') {
-      var lk = GO.lockReason(formLead(box), ctx()), own = q('own'), line = q('lockline');
+      var fl = formLead(box); if (p.channel) fl.intakeChannel = p.channel; if (q('hby') && s(q('hby').value)) fl.handoffBy = { name: s(q('hby').value) };   /* patch LEADQUEUE: 📱 admin handoff locks the box */
+      var lk = GO.lockReason(fl, ctx()), own = q('own'), line = q('lockline');
+      if (q('hbyrow')) q('hbyrow').style.display = p.channel === 'admin_handoff' ? 'flex' : 'none'; p.handoffBy = p.channel === 'admin_handoff' && q('hby') ? s(q('hby').value) : '';
       if (lk) { own.checked = false; own.disabled = true; line.innerHTML = '<b>🏢 GrayCo lead</b> <span style="color:#55626F">— ' + esc(lk) + '</span>'; } else { own.disabled = false; line.innerHTML = ''; }
       q('why').style.display = own.checked ? '' : 'none';
       p.own = !!own.checked && !own.disabled; p.reason = s(q('why').value);
-    } else if (a.kind === 'office') {
+    } else if (a.kind === 'office' || a.kind === 'admin') {   /* patch LEADQUEUE: the admin gets the same routing */
       var r = box.querySelector('[data-lo="route"]:checked'), t = q('to');
       p.route = r ? r.value : 'admin'; p.to = p.route === 'direct' ? s(t.value) : ''; p.asEstimator = !!(t.selectedOptions && t.selectedOptions[0] && t.selectedOptions[0].getAttribute('data-est'));
       if (p.to && p.route !== 'direct') p.to = '';
@@ -337156,7 +337425,8 @@ function drawBar(){
   if (!hub || a.kind === 'pm') { if (bar && a.kind === 'pm') bar.remove(); return; }
   if (!bar) { bar = D.createElement('div'); bar.id = 'gc-lo-bar'; bar.setAttribute('data-gc-keep', '1'); bar.style.cssText = 'margin:0 0 8px;font:13px Arial,sans-serif;color:#1b1640'; hub.parentNode.insertBefore(bar, hub); bar.addEventListener('click', onBar); bar.addEventListener('change', function(ev){ var t = ev.target; if (t && t.hasAttribute('data-lo-to')) t.setAttribute('data-picked', t.value); }); }
   var n = count();
-  bar.innerHTML = '<button type="button" data-lo-a="toggle" style="min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid #d6d3ea;background:' + (n ? '#fffbeb' : '#fff') + ';font:600 13px Arial;cursor:pointer">🧭 Lead check' + (n ? ' (' + n + ')' : ' ✓') + '</button>'
+  bar.innerHTML = '<button type="button" data-lo-a="newlead" style="min-height:34px;padding:4px 14px;margin-right:8px;border-radius:999px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer" title="A call or a text came to you or the office — put it in the CRM now (admin approval or straight to a PM)">☎️ New lead</button>'   /* patch LEADQUEUE (owner 12/16) */
+    + '<button type="button" data-lo-a="toggle" style="min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid #d6d3ea;background:' + (n ? '#fffbeb' : '#fff') + ';font:600 13px Arial;cursor:pointer">🧭 Lead check' + (n ? ' (' + n + ')' : ' ✓') + '</button>'
     + (OPEN ? '<div id="gc-lo-panel" style="margin-top:6px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff">' + panelHtml() + '</div>' : '');
 }
 function drawAll(){ try { drawBar(); } catch (e) {} try { drawDrawer(); } catch (e) {} }
@@ -337165,6 +337435,7 @@ function onBar(ev){
   var b = ev.target && ev.target.closest ? ev.target.closest('[data-lo-a]') : null; if (!b) return;
   var a = b.getAttribute('data-lo-a'), id = b.getAttribute('data-lo-id'), bar = D.getElementById('gc-lo-bar');
   if (a === 'toggle') { OPEN = !OPEN; if (OPEN) pullSide(); return drawBar(); }
+  if (a === 'newlead') { var nb = D.querySelector('[data-gcl-new]'); if (nb) { nb.click(); setTimeout(tryMount, 300); } else toast('Open Leads first.'); return; }   /* patch LEADQUEUE: the existing ＋ New lead form (office / admin routing) */
   if (a === 'assign') { var sel = bar.querySelector('select[data-lo-to="' + id + '"]'), o = sel && sel.selectedOptions && sel.selectedOptions[0]; return assignTo(id, sel && sel.value, !!(o && o.getAttribute('data-est'))); }
   if (a === 'approve' || a === 'grayco') return decide(id, a === 'approve' ? 'approve' : 'grayco');
   if (a === 'confirm') { var cs = bar.querySelector('select[data-lo-ch="' + id + '"]'); return confirmNew(id, cs && cs.value); }
@@ -337216,3 +337487,169 @@ try { console.log('[GC] patch LEADORIGIN: leads are GrayCo’s unless an admin a
 })();
 
 </script><!-- /LEADORIGIN -->
+<script id="gc-patch-leadqueue">
+/* ═══ patch LEADQUEUE (__GC_PATCH_LEADQUEUE__) — owner 12/16: "we cant miss leads … unassigned leads stay in que for anyone, tell the pms
+   there is a lead unclaimed if you are interested and show the lead". The rules and the clock are on the server
+   (netlify/functions/_lib/leadqueue.js, the 10-minute sweep); this page part:
+     · Leads tab: "🙋 Unclaimed leads (N)" for every PM / APM / estimator ROLE, the office and admins — the list (name, area, job type,
+       source, waiting since) and "🙋 Take this lead" (the server gives it to the first one; a second person is told who has it);
+     · a 🔔 "A lead is unclaimed" opens it (#lq=<lead id>);
+     · the lead page (admins, an open lead nobody has): "🙋 I'm qualifying this" and "👤 Send to a PM" (PM / APM / estimator roles, or
+       "Office to assign") — stops the ladder; sent = a 📱 admin handoff (GrayCo lead) with the normal assignment notice;
+     · ⚙ Admin → ⚡ Automations: the ladder's two times (admins change them).
+   No alert / confirm / prompt. No timers that call the cloud: the list is read when Leads opens (at most every 5 min) or on a click.
+   API: window._gcLeadQueue = { load, open, take, render, times, drawer } */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W._gcLeadQueue) return;
+var FN = '/.netlify/functions/bid-inbox?leadqueue=1';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function toast(m){ try { var f = W.showToast || W._toast || W._gcToast; if (typeof f === 'function') return f(m); } catch (e) {} try { console.log('[GC] ' + m); } catch (e) {} }
+function F(){ return typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch; }
+function call(method, body, url){
+  var p; try { p = F().call(W, url || FN, method === 'GET' ? { method: 'GET', cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); } catch (e) { p = Promise.reject(e); }
+  return Promise.resolve(p).then(function(r){ return r.text().then(function(t){ var o = {}; try { o = JSON.parse(t); } catch (e) { o = { error: t.slice(0, 200) }; } o.__status = r.status; return o; }); }, function(){ return { error: 'Cannot reach the server right now.', __status: 0 }; });
+}
+function crm(){ return W._crm || {}; }
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function meUser(){ var e = myEmail(), L = arr(crm().users).filter(function(u){ return low(u.email) === e; }), R = L.filter(function(u){ return !(s(u.id) === 'U5' && s(u.name) === 'Office'); });   /* the built-in "Office" (U5) shares the office e-mail: the real person's record wins */
+  return R[0] || L[0] || null; }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function kinds(u){ try { return W._gcPickRoles && u ? W._gcPickRoles.kinds(u) : {}; } catch (e) { return {}; } }
+function roleText(u){ return u ? [u.role, u.title, u.profile, u.role2].map(s).join(' ') : ''; }
+/* who sees the queue: PM / APM / estimator ROLE, the office, admins */
+function taker(u){ var k = kinds(u); if (k && (k.pm || k.apm || k.est) && !k.office && !k.owner) return true; return !!u && !/office|reception|bookkeep|accounting|marketing/i.test(roleText(u)) && /project manager|\bpm\b|\bapm\b|assistant p|estimat/i.test(roleText(u)); }
+function isOffice(){ try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {} return /office/i.test(roleText(meUser())); }
+function canSee(){ return isAdmin() || isOffice() || taker(meUser()); }
+function leadsOpen(){ return !!D.getElementById('gc-leads-hub'); }
+
+/* ── the list ── */
+var S = { at: 0, busy: false, v: null, open: false, focus: '', msg: '', bad: false };
+function load(force){
+  if (S.busy || (!force && S.v && Date.now() - S.at < 300000)) return Promise.resolve(S.v);
+  S.busy = true;
+  return call('GET').then(function(o){ S.busy = false; S.at = Date.now(); if (o && o.__status === 200 && Array.isArray(o.items)) S.v = o; else if (o && o.__status === 403) S.v = { items: [], denied: true }; draw(); return S.v; });
+}
+function ago(iso){ var t = Date.parse(iso || ''); if (!t) return ''; var m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; }
+function rowHtml(x, can){
+  return '<div class="gclq-row" data-lq-id="' + esc(x.leadId) + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid #eee' + (S.focus === x.leadId ? ';background:#fef3c7' : '') + '">'
+    + '<div style="min-width:200px;flex:1"><b>' + esc(x.name) + '</b><div style="color:#55626F;font-size:12.5px">' + esc([x.area, x.job, x.source].filter(Boolean).join(' · ')) + (x.queuedAt ? ' · unclaimed ' + esc(ago(x.queuedAt)) : '') + '</div></div>'
+    + (can ? '<button type="button" data-lq-take="' + esc(x.id) + '" style="min-height:40px;padding:6px 14px;border-radius:8px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer">🙋 Take this lead</button>' : '<span style="color:#55626F;font-size:12px">PMs, APMs and estimators take these; you can assign it on the lead.</span>')
+    + '</div>';
+}
+function panelHtml(){
+  var v = S.v || { items: [] }, it = arr(v.items);
+  return '<div id="gclq-panel" style="margin-top:6px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff">'
+    + '<div style="color:#55626F;font-size:12.5px;margin:2px 0 4px">A lead nobody took or assigned in time waits here for anyone. The first person to press 🙋 Take this lead gets it — it stays a 🏢 GrayCo lead.</div>'
+    + (S.msg ? '<div data-lq-msg style="margin:6px 0;font-weight:700;color:' + (S.bad ? '#b91c1c' : '#166534') + '">' + esc(S.msg) + '</div>' : '')
+    + (it.length ? it.map(function(x){ return rowHtml(x, !!v.canTake); }).join('') : '<div style="color:#55626F;padding:8px 0">✓ No unclaimed leads right now.</div>') + '</div>';
+}
+function draw(){
+  var hub = D.getElementById('gc-leads-hub'), bar = D.getElementById('gclq-bar');
+  if (!hub || !canSee()) { if (bar) bar.remove(); return; }
+  if (!bar) { bar = D.createElement('div'); bar.id = 'gclq-bar'; bar.setAttribute('data-gc-keep', '1'); bar.style.cssText = 'margin:0 0 8px;font:13px Arial,sans-serif;color:#1b1640';
+    var lo = D.getElementById('gc-lo-bar'); hub.parentNode.insertBefore(bar, lo && lo.parentNode === hub.parentNode ? lo.nextSibling : hub); bar.addEventListener('click', onClick); }
+  var n = S.v ? arr(S.v.items).length : 0;
+  var h = '<button type="button" data-lq-a="toggle" style="min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid ' + (n ? '#f59e0b;background:#fffbeb' : '#d6d3ea;background:#fff') + ';font:600 13px Arial;cursor:pointer">🙋 Unclaimed leads' + (S.v ? ' (' + n + ')' : '') + '</button>' + (S.open ? panelHtml() : '');
+  if (bar.__h !== h) { bar.innerHTML = h; bar.__h = h; }
+}
+function take(id){
+  S.msg = 'Taking it…'; S.bad = false; draw();
+  return call('POST', { op: 'take', id: id }).then(function(o){
+    if (o && o.ok) { S.msg = '✓ It’s yours — ' + s(o.lead && o.lead.name) + ' (a GrayCo lead). It shows on your Leads in a moment.'; S.bad = false; if (S.v) S.v.items = arr(S.v.items).filter(function(x){ return x.id !== id && x.leadId !== id; }); toast('🙋 Lead taken — it is yours'); }
+    else { S.msg = s(o && o.error) || 'Could not take it — try again.'; S.bad = true; if (o && o.taken && S.v) S.v.items = arr(S.v.items).filter(function(x){ return x.id !== id; }); }
+    draw(); return o;
+  });
+}
+function onClick(ev){
+  var t = ev.target && ev.target.closest ? ev.target.closest('[data-lq-a],[data-lq-take]') : null; if (!t) return;
+  if (t.hasAttribute('data-lq-take')) { t.disabled = true; take(t.getAttribute('data-lq-take')); return; }
+  if (t.getAttribute('data-lq-a') === 'toggle') { S.open = !S.open; S.msg = ''; draw(); if (S.open) load(true); }
+}
+function open(id){
+  S.open = true; S.focus = s(id);
+  try { if (!leadsOpen() && W._setView) W._setView('leads'); } catch (e) {}
+  var n = 0; (function wait(){ if (leadsOpen() || ++n > 30) { draw(); load(true).then(function(){ var r = S.focus && D.querySelector('#gclq-panel [data-lq-id="' + (W.CSS && CSS.escape ? CSS.escape(S.focus) : S.focus) + '"]'); if (r && r.scrollIntoView) r.scrollIntoView({ block: 'center' }); }); return; } setTimeout(wait, 200); })();
+}
+function fromHash(){ var m = /[#&]lq=([^&]+)/.exec(s(W.location.hash)); if (!m) return; var id = decodeURIComponent(m[1]); try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} open(id); }
+W.addEventListener('hashchange', fromHash);
+
+/* ── the lead page (admins): 🙋 I'm qualifying this · 👤 Send to a PM ── */
+function pageTakers(){
+  var l = (S.v && arr(S.v.takers).length) ? arr(S.v.takers).map(function(t){ return { name: t.name, email: t.email }; }) : arr(crm().users).filter(function(u){ return u.active !== false && s(u.name) && taker(u); }).map(function(u){ return { name: s(u.name), email: low(u.email) }; });
+  return l;
+}
+function openLeadNow(){ try { var id = W._gcLeadsHub && W._gcLeadsHub.ui().open; return arr(crm().leads).filter(function(l){ return s(l.id) === s(id); })[0] || null; } catch (e) { return null; } }
+function unassigned(l){ return l && !s(l.pm || l.estimator || l.apm) && !l.deleted && !/^(won|lost|dead|deleted|converted|declined|archived|closed|merged)$/i.test(s(l.stage || l.status)); }
+function drawer(){
+  var d = D.getElementById('gcl-drawer'); if (!d) return;
+  var l = openLeadNow(), sec = d.querySelector('#gclq-sec');
+  if (!isAdmin() || !unassigned(l)) { if (sec) sec.remove(); return; }
+  var sig = s(l.id) + '|' + pageTakers().length;
+  if (sec && sec.getAttribute('data-sig') === sig) return;
+  if (!sec) { sec = D.createElement('section'); sec.id = 'gclq-sec'; sec.setAttribute('data-gc-keep', '1'); sec.style.cssText = 'padding:8px 10px;margin:0 0 8px;border:1px solid #fde68a;border-radius:10px;background:#fffbeb;font:13px Arial,sans-serif';
+    var hd = d.firstElementChild; d.insertBefore(sec, hd ? hd.nextSibling : null); sec.addEventListener('click', onDrawer); }
+  sec.setAttribute('data-sig', sig); sec.setAttribute('data-lead', s(l.id));
+  sec.innerHTML = '<div style="font-weight:700;margin-bottom:6px">Nobody has this lead yet</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+    + '<button type="button" data-lqd="work" style="min-height:38px;padding:6px 12px;border-radius:8px;border:1px solid #c9c4e6;background:#fff;font:700 13px Arial;cursor:pointer">🙋 I’m qualifying this</button>'
+    + '<span>👤 Send to a PM</span><select data-lqd-to style="min-height:38px;border:1px solid #c9c4e6;border-radius:8px;max-width:100%"><option value="">— pick —</option>' + pageTakers().map(function(t){ return '<option value="' + esc(t.email) + '" data-name="' + esc(t.name) + '">' + esc(t.name) + '</option>'; }).join('') + '<option value="__office__">🏢 Office to assign</option></select>'
+    + '<button type="button" data-lqd="send" style="min-height:38px;padding:6px 12px;border-radius:8px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer">Send</button></div><div data-lqd-say style="margin-top:6px;color:#55626F;font-size:12px">Either one stops the lead ladder (office at 2 business hours, then 🙋 Unclaimed leads).</div>';
+}
+function say(sec, m, bad){ var x = sec.querySelector('[data-lqd-say]'); if (x) { x.textContent = m; x.style.color = bad ? '#b91c1c' : '#166534'; } }
+function markLocal(id, fn){ var H = W._gcLeadsHub; try { if (H && typeof H.patchLead === 'function') return Promise.resolve(H.patchLead(id, fn)); } catch (e) {} return Promise.resolve(false); }
+function onDrawer(ev){
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-lqd]') : null; if (!b) return;
+  var sec = b.closest('#gclq-sec'), id = sec.getAttribute('data-lead'), l = arr(crm().leads).filter(function(x){ return s(x.id) === id; })[0]; if (!l) return;
+  var me = meUser() || {}, myName = s(me.name) || myEmail(), sid = s(l.inboxId) || id, UI = W.GCLeadOriginUI, at = new Date().toISOString();
+  if (b.getAttribute('data-lqd') === 'work') {
+    b.disabled = true; say(sec, 'Saving…');
+    call('POST', { op: 'work', id: sid });
+    markLocal(id, function(x){ x.lqWorking = { name: myName, email: myEmail(), at: at }; x.trail = arr(x.trail).concat([{ k: 'note', at: at, by: myName, text: '🙋 ' + myName + ' is qualifying this lead (admin)', ref: 'lqwork:' + at }]); });
+    (UI && UI.assign ? UI.assign(id, myName) : Promise.resolve(true)).then(function(){ say(sec, '🙋 It’s yours — the ladder stopped.'); toast('🙋 You are qualifying this lead'); });
+    return;
+  }
+  var sel = sec.querySelector('[data-lqd-to]'), v = s(sel && sel.value); if (!v) { say(sec, 'Pick who gets it.', true); return; }
+  b.disabled = true; say(sec, 'Sending…');
+  if (v === '__office__') { call('POST', { op: 'office', id: sid }).then(function(o){ say(sec, o && o.ok ? '🏢 The office has it to assign (🔔 + To-Do).' : (s(o && o.error) || 'Could not send — try again.'), !(o && o.ok)); b.disabled = false; }); return; }
+  var opt = sel.selectedOptions && sel.selectedOptions[0], name = s(opt && opt.getAttribute('data-name')) || v;
+  call('POST', { op: 'send', id: sid, to: { name: name, email: v } });
+  markLocal(id, function(x){ x.adminHandoff = { by: myName, to: name, at: at }; x.handoffBy = { name: myName, at: at, to: name }; if (!s(x.intakeChannel)) { x.intakeChannel = 'admin_handoff'; x.intakeChannelBy = myName; } });
+  (UI && UI.assign ? UI.assign(id, name) : Promise.resolve(true)).then(function(){
+    /* the PM is told by the normal assignment path (the Leads hub assign → ASGTEXT / the lead-handed notice) */
+    say(sec, '👤 Sent to ' + name + ' — a GrayCo lead (📱 admin handoff).'); toast('👤 Sent to ' + name);
+  });
+}
+
+/* ── ⚙ Admin → ⚡ Automations: the two times ── */
+function times(el){
+  if (!el) return;
+  el.innerHTML = '<div style="font-size:12px;color:#64748b">Loading the times…</div>';
+  call('POST', { op: 'leadqueue' }, '/.netlify/functions/automations').then(function(o){
+    if (!o || o.__status !== 200 || !o.cfg) { el.innerHTML = '<div style="font-size:12px;color:#991b1b">Could not read the times (' + esc((o && o.error) || (o && o.__status)) + ').</div>'; return; }
+    var adm = isAdmin() && o.admin !== false, dis = adm ? '' : ' disabled', c = o.cfg;
+    el.innerHTML = '<div data-gclq-t style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:6px;font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:6px 8px">'
+      + '<label>To the office after <input data-gclq-f="officeH" type="number" min="0.25" max="24" step="0.25" value="' + esc(c.officeH) + '"' + dis + ' style="width:64px;min-height:30px"> business h</label>'
+      + '<label>then 🙋 Unclaimed after <input data-gclq-f="queueH" type="number" min="0.25" max="40" step="0.25" value="' + esc(c.queueH) + '"' + dis + ' style="width:64px;min-height:30px"> more business h</label>'
+      + '<span style="color:#64748b">(7 AM – 6 PM Central, weekdays)</span>' + (adm ? '<button type="button" data-gclq-save style="border:none;border-radius:8px;padding:6px 12px;font:700 12px Inter,sans-serif;cursor:pointer;background:#16a34a;color:#fff">Save times</button>' : '<span style="color:#64748b">Only an admin changes these.</span>') + '<span data-gclq-st></span></div>';
+    var btn = el.querySelector('[data-gclq-save]'); if (!btn) return;
+    btn.onclick = function(ev){ ev.preventDefault(); ev.stopPropagation(); var f = function(k){ return parseFloat(el.querySelector('[data-gclq-f="' + k + '"]').value); }, st = el.querySelector('[data-gclq-st]');
+      btn.disabled = true; st.textContent = 'Saving…';
+      call('POST', { op: 'leadqueue', save: { officeH: f('officeH'), queueH: f('queueH') } }, '/.netlify/functions/automations').then(function(r){ btn.disabled = false; st.textContent = r && r.__status === 200 ? '✓ Saved (' + r.cfg.officeH + ' h, then ' + r.cfg.queueH + ' h)' : 'Not saved: ' + ((r && r.error) || (r && r.__status)); st.style.color = r && r.__status === 200 ? '#166534' : '#b91c1c'; }); };
+  });
+}
+
+/* ── wiring: the list is read when Leads opens; the drawer row when a lead page opens ── */
+var lastLeads = false;
+var mo = new MutationObserver(function(){ if (mo._q) return; mo._q = true; Promise.resolve().then(function(){ mo._q = false; try { var on = leadsOpen(); if (on && !lastLeads && canSee()) load(); lastLeads = on; if (on && !D.getElementById('gclq-bar')) draw(); drawer();
+    var tm = D.querySelector('[data-gclq-times]:not([data-gclq-done])'); if (tm) { tm.setAttribute('data-gclq-done', '1'); times(tm); } } catch (e) {} }); });
+function start(){ try { mo.observe(D.body, { childList: true, subtree: true }); } catch (e) {} fromHash(); }
+if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
+W._gcLeadQueue = { load: load, open: open, take: take, render: draw, times: times, drawer: drawer, state: function(){ return { open: S.open, n: S.v ? arr(S.v.items).length : null, canTake: !!(S.v && S.v.canTake), msg: S.msg }; } };
+try { console.log('[GC] 🙋 Unclaimed leads (patch LEADQUEUE): window._gcLeadQueue'); } catch (e) {}
+})();
+
+</script><!-- /LEADQUEUE -->

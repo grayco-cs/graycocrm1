@@ -109,7 +109,9 @@ await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-
 for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === email) break; }
 { const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
 await waitFor(c, () => !!(window.__GC_AUTH__ && window.__GC_AUTH__.email && window.__GC_AUTH__.email()), null, 90000, 500);
-await sleep(8000);
+/* TIMING: the CRM reloads once after sign-in and the 26 MB page then parses for a while; poll (surviving the reload) instead of a fixed 8 s */
+await waitFor(c, () => !document.getElementById('gc-auth-gate') && !!window._crm && !!window._setView && document.readyState !== 'loading', null, 150000, 500);
+await sleep(2000);
 await p.evaluate(() => window._setView('allphotos'));
 await waitFor(c, () => !!document.getElementById('gcu-sync'), null, 60000, 300);
 await sleep(1500);
