@@ -14,8 +14,9 @@
 --                     Derived kinds (only the fields their screen needs, never written by people):
 --                       leadq    the 🙋 Unclaimed leads card of an open, unassigned HOMEOWNER lead (never a commercial bid)
 --                       mktlead  a Google LSA lead for the Marketing Manager (money fields removed)
---                       mktjob   an active job for the Marketing Manager (money fields, customer phone / e-mail removed)
---                       mktdoc   a photo on such a job (the photo record, nothing else)
+--                       mktjob   every job (active, finished, closed) for the Marketing Manager (money fields — contract,
+--                                invoices, payments, pay — and customer phone / e-mail removed)
+--                       mktdoc   every photo on those jobs (the photo record, nothing else)
 --   gc_rec_kinds      which list each kind comes from and how a child finds its parent
 --   gc_people         name / e-mail → e-mail, from the people list ("users") and gc_staff
 --   gc_rec_alarm      what the copier refused (a list that suddenly lost many records is NOT copied as deletes)
@@ -26,7 +27,7 @@
 --   gc_rec_put / gc_rec_put_many   save records with base_rev (a conflict comes back instead of overwriting)
 --   gc_rec_find       duplicate / caller check for people who only hold their own records: answers exists / whose / id only.
 --   Rules (RLS): every staff member reads every gc_rec row of a class they may read (the same as gc_kv today); the marketing
---   kinds only admins and the Marketing Manager; writes only through the rules below; NO DELETE for anyone (archive, never
+--   kinds (LSA leads, all jobs, all photos — no money) only admins and the Marketing Manager; writes only through the rules below; NO DELETE for anyone (archive, never
 --   delete). The per-person scope is docs/storage-rec-scope.sql.
 -- UNDO: the block at the very bottom.
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -183,7 +184,7 @@ begin
     'queuedAt', coalesce(l->'lq'->>'queuedAt', l->>'createdAt', ''), 'stage', coalesce(l->>'stage', ''));
 end $$;
 
--- ── the Marketing Manager's view (owner 12/17): Google LSA leads, active jobs and their photos; no money, no payroll,
+-- ── the Marketing Manager's view (owner 12/17): Google LSA leads, all jobs and all their photos; no money, no payroll,
 --    no customer phone / e-mail on jobs (an LSA lead keeps what the LSA lead itself shows). scopestore-core.js has the same lists.
 create or replace function public.gc_rec_money_keys()
 returns text[] language sql immutable as $$
@@ -202,10 +203,10 @@ returns boolean language sql immutable as $$
   select (coalesce(l->>'source', '') || ' ' || coalesce(l->>'leadOrigin', '') || ' ' || coalesce(l->>'origin', '') || ' ' || coalesce(l->>'channel', ''))
          ~* '(\mlsa\M|local services|google guaranteed)';
 $$;
+-- which jobs the Marketing Manager sees (owner 12/17, corrected): ALL jobs — active, finished and closed (deleted ones never)
 create or replace function public.gc_rec_job_active(j jsonb)
 returns boolean language sql immutable as $$
-  select not public.gc_rec_archived(j) and coalesce(j->>'closedAt', '') = ''
-     and lower(coalesce(j->>'status', '')) !~ '(complete|closed|lost|cancel|archiv|bidding|dead)';
+  select coalesce(j->>'deleted', '') <> 'true';
 $$;
 create or replace function public.gc_rec_is_photo(d jsonb)
 returns boolean language sql immutable as $$

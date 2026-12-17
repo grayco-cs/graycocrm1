@@ -19,6 +19,9 @@
      explode(key, list)            → [{ kind, id, data, pid, pkind }]
      stamp(rows, idx)              who[] for every row, children inherit their parent's people (job → schedule / documents /
                                    estimates / invoices / change orders / expenses; lead → its estimates)
+     derive(rows)                  the derived rows: leadq, and for the Marketing Manager mktlead (Google LSA leads), mktjob (all
+                                   jobs) and mktdoc (all their photos) with money (and job customer phone / e-mail) removed
+     cold(rec, now)                closed (closedAt) more than 90 days ago: loaded only on demand
      queueCard(lead)               the 🙋 Unclaimed leads card (only the fields the card needs), or null (claimed, closed, a bid)
      scopeOf(access)               'all' | 'office' | 'scoped' | 'marketing' | 'none' — gate by ROLE / profile, never by a name
      canRead(scope, me, row)       the read rule of docs/storage-rec-scope.sql
@@ -146,6 +149,33 @@ function queueCard(l){
     source: s(l.source || 'Lead').slice(0, 40), queuedAt: s(lq.queuedAt || l.createdAt), stage: s(l.stage) };
 }
 
+/* ── the Marketing Manager's view (owner 12/17; mirror of storage-rec.sql gc_rec_money_keys / gc_rec_contact_keys …) ── */
+var MONEY_KEYS = ['contract', 'contractAmount', 'contractFrom', 'price', 'amount', 'amt', 'total', 'totalCharge', 'totalCost', 'cost', 'charge',
+  'margin', 'profit', 'budget', 'budgets', 'deposit', 'depositAmount', 'paid', 'balance', 'payments', 'invoices', 'draws', 'drawSchedule',
+  'commission', 'retainage', 'subs', 'lines', 'estimate', 'estimateTotal', 'value', 'revenue', 'jobCost', 'cos', 'changeOrders', 'payRate', 'pay'];
+var CONTACT_KEYS = ['clientPhone', 'clientEmail', 'phone', 'email', 'mobile', 'altPhone', 'contactPhone', 'contactEmail', 'clientPhone2', 'billingEmail'];
+function strip(d, keys){ var o = {}; for (var k in d) if (Object.prototype.hasOwnProperty.call(d, k) && keys.indexOf(k) < 0) o[k] = d[k]; return o; }
+function isLSA(l){ return /(\blsa\b|local services|google guaranteed)/i.test([l.source, l.leadOrigin, l.origin, l.channel].map(s).join(' ')); }
+/* the Marketing Manager sees ALL jobs (active, finished, closed — owner 12/17, corrected); deleted ones never */
+function jobActive(j){ return !!j && j.deleted !== true; }
+function isPhoto(d){ return /photo/i.test([d.cat, d.category, d.type, d.kind].map(s).join(' ')) || /\.(jpe?g|png|heic|webp)$/i.test(s(d.name || d.fileName)); }
+/* closed (the PM's ✅ Close out job → closedAt) more than 90 days ago */
+function cold(d, now){ var t = Date.parse(s(d && d.closedAt)); return isFinite(t) && t < (now || Date.now()) - 90 * 864e5; }
+/* the derived rows of stamped base rows (leadq / mktlead / mktjob / mktdoc) */
+function derive(rows){
+  var out = [], jobs = {};
+  rows.forEach(function(x){ if (x.kind === 'job') jobs[x.id] = x; });
+  rows.forEach(function(x){
+    if (x.deleted) return;
+    if (x.kind === 'lead') {
+      var c = queueCard(x.data); if (c) out.push({ kind: 'leadq', id: x.id, data: c, pid: x.id, who: [], cls: 'staff' });
+      if (isLSA(x.data)) out.push({ kind: 'mktlead', id: x.id, data: strip(x.data, MONEY_KEYS), pid: x.id, who: [], cls: 'mkt' });
+    } else if (x.kind === 'job' && jobActive(x.data)) out.push({ kind: 'mktjob', id: x.id, data: strip(x.data, MONEY_KEYS.concat(CONTACT_KEYS)), pid: x.id, who: [], cls: 'mkt' });
+    else if (x.kind === 'doc' && isPhoto(x.data) && jobs[x.pid] && !jobs[x.pid].deleted && jobActive(jobs[x.pid].data)) out.push({ kind: 'mktdoc', id: x.id, data: strip(x.data, MONEY_KEYS), pid: x.pid, who: [], cls: 'mkt' });
+  });
+  return out;
+}
+
 /* ── who may read what (mirror of docs/storage-rec-scope.sql gc_rec_can_read) ──
    access = { email, role: 'admin'|'staff', profile, payroll, active, scope_all, mkt } */
 var SCOPED_PROFILES = { estimator: 1, pm: 1, apm: 1, super: 1, field: 1, insurance: 1 };
@@ -160,12 +190,14 @@ function scopeOf(a){
   return 'office';   /* a role we do not know stays company-wide, as today (myscope.js: "staff" is never scoped) */
 }
 function clsOk(scope, a, cls){
+  if (cls === 'mkt') return scope === 'all' || scope === 'marketing';
   if (cls === 'admin') return scope === 'all';
   if (cls === 'payroll') return scope === 'all' || !!(a && a.payroll);
   return scope !== 'none' && scope !== 'marketing';
 }
 function canRead(scope, a, row){
   if (!row || !clsOk(scope, a, row.cls || 'staff')) return false;
+  if (row.cls === 'mkt') return true;
   if (scope === 'all' || scope === 'office') return true;
   if (scope !== 'scoped') return false;
   if (row.kind === 'leadq') return !!TAKER_PROFILES[low(a.profile)];
@@ -238,7 +270,8 @@ function findIn(rows, q){
 
 return { sig: sig, recSig: recSig, listSig: listSig, KINDS: KINDS, kindOfKey: kindOfKey, keyOfKind: keyOfKind, explodedKeys: explodedKeys,
   patchable: patchable, PEOPLE_FIELDS: PEOPLE_FIELDS, peopleIndex: peopleIndex, ownWho: ownWho, explode: explode, stamp: stamp,
-  isArchived: isArchived, queueCard: queueCard, isBid: isBid, scopeOf: scopeOf, canRead: canRead, clsOk: clsOk, rebuild: rebuild,
+  isArchived: isArchived, cold: cold, derive: derive, isLSA: isLSA, jobActive: jobActive, isPhoto: isPhoto, MONEY_KEYS: MONEY_KEYS, CONTACT_KEYS: CONTACT_KEYS,
+  queueCard: queueCard, isBid: isBid, scopeOf: scopeOf, canRead: canRead, clsOk: clsOk, rebuild: rebuild,
   diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
   SCOPED_PROFILES: SCOPED_PROFILES, TAKER_PROFILES: TAKER_PROFILES };
 });

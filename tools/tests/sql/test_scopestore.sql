@@ -59,8 +59,10 @@ select t_ok('leadq: never a claimed lead', not exists (select 1 from gc_rec wher
 select t_ok('mkt: LSA lead copied, money removed', (select not (data ? 'estimateTotal') and data ? 'phone' from gc_rec where kind = 'mktlead' and id = 'L4'));
 select t_ok('mkt: not a non-LSA lead', not exists (select 1 from gc_rec where kind = 'mktlead' and id = 'L1'));
 select t_ok('mkt: active job, no contract / phone', (select not (data ? 'contract') and not (data ? 'clientPhone') and data->>'name' = 'Job one' from gc_rec where kind = 'mktjob' and id = 'J1'));
-select t_ok('mkt: not a completed job', not exists (select 1 from gc_rec where kind = 'mktjob' and id = 'J3'));
-select t_ok('mkt: the photo of an active job', exists (select 1 from gc_rec where kind = 'mktdoc' and id = 'D1' and not deleted));
+select t_ok('mkt: a closed job too (all jobs), no contract', (select not (data ? 'contract') from gc_rec where kind = 'mktjob' and id = 'J3'));
+select t_ok('mkt: the photo of a job', exists (select 1 from gc_rec where kind = 'mktdoc' and id = 'D1' and not deleted));
+insert into gc_kv (key, value) values ('projectDocs', (select value || '[{"id":"D4","pid":"J3","name":"before.jpg","cat":"Photos"}]' from gc_kv where key = 'projectDocs')) on conflict (key) do update set value = excluded.value;
+select t_ok('mkt: a photo of a closed job too', exists (select 1 from gc_rec where kind = 'mktdoc' and id = 'D4' and not deleted));
 select t_ok('mkt: not a contract pdf', not exists (select 1 from gc_rec where kind = 'mktdoc' and id = 'D2'));
 select t_ok('cold: closed 90+ days ago is archived', (select archived from gc_rec where kind = 'job' and id = 'J3'));
 select t_ok('cold: open job is not', not (select archived from gc_rec where kind = 'job' and id = 'J1'));

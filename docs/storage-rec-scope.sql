@@ -16,8 +16,9 @@
 --                                            estimates / invoices / change orders / expenses with it, PLUS the 🙋 Unclaimed leads
 --                                            cards (kind leadq: open, unassigned HOMEOWNER leads, never commercial bids) for
 --                                            PM / APM / estimator / insurance profiles, so anyone can claim one.
---   Marketing Manager (profile marketing)    only the marketing kinds: Google LSA leads, active jobs and their photos, with money
---                                            fields (and customer phone / e-mail on jobs) removed. His gc_kv read rule
+--   Marketing Manager (profile marketing)    only the marketing kinds: all Google LSA leads, ALL jobs (active, finished, closed)
+--                                            and ALL their photos, with money fields (contract amounts, invoices, payments, pay)
+--                                            and customer phone / e-mail on jobs removed. His gc_kv read rule
 --                                            (gc_mm_read: gc_company_address, gc_epoch, gc_mkt_admin, gc_automation_pause, customers)
 --                                            is unchanged.
 --   Anyone whose profile we do not know      company-wide, as today (never scoped by accident).
