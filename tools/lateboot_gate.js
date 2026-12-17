@@ -13,6 +13,7 @@
 var W = window, D = document, L = W.__gcLate;
 if (!L || !L.on || L.gate) return;
 L.gate = 1; L.t0 = Date.now();
+L.readyP = new Promise(function(r){ L.readyR = r; });   /* the LOADSPLIT block's worker request waits for this (patch_LATEBOOT.py) */
 var released = false, gotLoad = false, started = false, taps = [];
 var MC = new MessageChannel(), mq = [];
 MC.port1.onmessage = function(){ var f = mq.shift(); if (f) f(); };
@@ -60,16 +61,23 @@ function start(){
       var it = { ph: ph, el: n }; if (/^\/gcb\/[0-9a-f]{20}\.js$/.test(s)) it.gcb = s; items.push(it);
     } else mark.parentNode.insertBefore(n, mark);   /* the page's own HTML and styles: in place now */
   });
-  items.forEach(function(it){ if (it.gcb) it.p = get(it.gcb); else if (it.el.getAttribute('src')) preload(it.el); });   /* every download starts now, side by side */
-  /* a document.write from a script that now runs after the page was read inserts in place instead of replacing the page */
-  D.write = D.writeln = function(){ var h = [].join.call(arguments, ''), cs = D.currentScript, t = D.createElement('template'); t.innerHTML = h;
+  /* a document.write from a script that now runs after the page was read inserts in place instead of replacing the page;
+     a build file's one write hands its markup to the run below */
+  D.write = D.writeln = function(){ var h = [].join.call(arguments, ''), cs = D.currentScript;
+    if (cs && cs.__gcLateRes) { cs.__gcLateGot = 1; cs.__gcLateRes(h); return; }
+    var t = D.createElement('template'); t.innerHTML = h;
     [].slice.call(t.content.childNodes).forEach(function(n){ var x = n.nodeName === 'SCRIPT' ? clone(n) : n; if (cs && cs.parentNode) cs.parentNode.insertBefore(x, cs.nextSibling); else mark.parentNode.insertBefore(x, mark); }); };
+  items.forEach(function(it){ if (it.gcb) it.p = get(it.gcb); else if (it.el.getAttribute('src')) preload(it.el); });   /* every download starts now, side by side */
   painted().then(function(){ return run(items); }).then(finish, function(e){ try { console.error('[GC] LATEBOOT', e); } catch (x) {} finish(); });
 }
+/* a build file is loaded as the script it is (the same request as with this off: the browser's look-ahead download, the service
+   worker's copy) and its one document.write is caught: it hands back the markup instead of writing it */
 function get(u){
   return new Promise(function(res, rej){
-    var to = L.st(function(){ rej(new Error('timeout ' + u)); }, 30000);
-    L.fetch(u, { credentials: 'same-origin' }).then(function(r){ if (!r.ok) throw new Error(r.status + ' ' + u); return r.text(); }).then(function(t){ clearTimeout(to); res(t); }, function(e){ clearTimeout(to); rej(e); });
+    var s = D.createElement('script'); s.src = u; s.async = false; s.__gcLateRes = res;
+    s.onload = function(){ if (!s.__gcLateGot) rej(new Error('empty ' + u)); s.remove(); };
+    s.onerror = function(){ rej(new Error('load ' + u)); s.remove(); };
+    (D.head || D.documentElement).appendChild(s);
   });
 }
 function preload(n){
@@ -96,8 +104,8 @@ function run(items){
   function next(){
     if (i >= items.length) return later(0);
     var it = items[i++];
-    if (it.gcb) return it.p.then(function(txt){
-      var m = /^document\.write\(([\s\S]*)\);\n?$/.exec(txt), t = D.createElement('template'); t.innerHTML = m ? JSON.parse(m[1]) : '';
+    if (it.gcb) return it.p.then(function(markup){
+      var t = D.createElement('template'); t.innerHTML = markup;
       var nodes = [].slice.call(t.content.childNodes), j = 0;
       function one(){ if (j >= nodes.length) { it.ph.remove(); return next(); } var n = nodes[j++];
         if (n.nodeName === 'SCRIPT') return exec(n, it.ph).then(one); it.ph.parentNode.insertBefore(n, it.ph); return one(); }
@@ -119,6 +127,7 @@ function finish(){
   L.ready = true; L.doneAt = Date.now(); try { L.doneP = Math.round(performance.now()); } catch (e) {}
   try { bar.remove(); } catch (e) {}
   try { L.release(); } catch (e) {}
+  try { L.readyR(); } catch (e) {}
   taps.forEach(function(t){ try { if (t.isConnected && t.click) t.click(); } catch (e) {} });
 }
 })();

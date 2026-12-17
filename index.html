@@ -13498,7 +13498,7 @@ W.__gcbKept = function(build){
   if (!mine().length || !build) return;
   (build === W.__gcbBuild ? Promise.resolve(mine()) : list(build)).then(function(f){ if (f.length) post({ gcbPrefetch: f, gcbKeep: mine().concat(f) }); });
 };
-if (mine().length && NAV.serviceWorker) { try { NAV.serviceWorker.ready.then(function(){ post({ gcbPrefetch: mine() }); }).catch(function(){}); } catch (e) {} }
+if (mine().length && NAV.serviceWorker) { try { NAV.serviceWorker.ready.then(function(){ return W.__gcLate && W.__gcLate.readyP; }).then(function(){ post({ gcbPrefetch: mine() }); }).catch(function(){}); } catch (e) {} }   /* patch LATEBOOT */ /* with run-after-first-paint on, after the page has fetched the files itself */
 })();
 </script>
 <script id="gc-patch-regfix-stalegate">

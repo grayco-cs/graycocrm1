@@ -79,7 +79,7 @@ try {
     ok(on.W.__gcLate.on === true && JSON.stringify(early) === JSON.stringify(['/gcb/0123456789abcdef0123.js', 'https://x.supabase.co/auth/v1/token']) && JSON.stringify(on.sent.slice(2)) === JSON.stringify(['https://x.supabase.co/rest/v1/gc_kv?k=1', '/.netlify/functions/upload', 'https://x.supabase.co/storage/v1/object/a']) && on.W.__gcLate.held === 3,
       'LATEBOOT hold ON (gc_late = 1): own files and sign-in pass; the cloud, uploads and functions wait in memory and go once, in order, on release', { early, sent: on.sent });
     await on.W.fetch('/.netlify/functions/b'); ok(on.sent[on.sent.length - 1] === '/.netlify/functions/b', 'LATEBOOT hold: after release nothing waits');
-    ok(!/setInterval|setTimeout\(/.test(HOLDSRC) && !/setInterval/.test(fs.readFileSync(path.join(repo, 'tools/lateboot_gate.js'), 'utf8')), 'LATEBOOT: no new timers (no setInterval; the only timeouts are the 250 ms paint fallback and the 30 s file wait)'); }
+    ok(!/setInterval|setTimeout\(/.test(HOLDSRC) && !/setInterval/.test(fs.readFileSync(path.join(repo, 'tools/lateboot_gate.js'), 'utf8')), 'LATEBOOT: no new timers (no setInterval; the only timeout is the 250 ms first-paint fallback)'); }
   const man = JSON.parse(fs.readFileSync(path.join(o1, 'gcb', 'build-' + ver + '.json'), 'utf8'));
   ok(man.build === ver && man.files.length === files.length && man.files.every(f => files.includes(path.basename(f))), 'gcb/build-<BUILD>.json lists this build\'s files');
   /* a split page is not split again; a wrong build id stops the build; no in-place write without --deploy */
