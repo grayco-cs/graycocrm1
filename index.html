@@ -6175,8 +6175,8 @@ var ROWS = [
   ['appt_confirmations', 'cust', 'A', 0, 0, 'server', 'Appointment confirmations', 'SCHEDREVIEW (owner 12/13, approved): a customer appointment made or moved (14 days out or less) gets a confirmation, and a reminder at 4 PM the day before. OFF until data-entry mode ends Jan 1 2027 (the go-live turns it on), then automatic — never in the customer quiet hours (waits for 7 AM), never a sub / crew name or a price, never a sub work day, commercial jobs only when turned on for the job. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand.'],   /* patch SCHEDREVIEW */
   ['thank_you_queue', 'cust', 'A', 0, 1, 'server', '🙏 Text: thank-you + Google review (paid completion)', 'ONE text when a job becomes Completed (a job can only be Completed once every customer invoice is paid and the contract is fully billed): thank you + the Google review link (the review-link setting). Text: “Hi Sample, thank you for choosing GrayCo for Roof & Kitchen! It was a pleasure working with you. If you have a minute, a Google review helps us a lot: https://g.page/… — Dana. Reply STOP to opt out.” Once per job (never again on a re-open / re-complete); 7 AM–6 PM only; mobile number + STOP / caps apply; none for a commercial job, a customer with an open warranty claim, or when no review link is set. Before 12/17 it was an ✅ Approvals card when a job was paid off (OFF; go-live kept it off). Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],   /* patch CUSTTEXT3 (was: page, a card when paid off) */
   ['proposal_maker', 'cust', 'C', 0, 0, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
-  ['expense_job_autofill', 'rec', 'C', 0, 0, 'page', 'Put card charges on a job by PO in the memo', 'Every minute (every 5 s while the CRM loads) an expense on no job whose memo carries exactly one job\'s PO is put on that job. OFF: nothing moves; the job\'s Expenses tab lists it under "🔗 Unmatched expenses" to link with one tap.'],
-  ['supplier_po_drafts', 'rec', 'C', 0, 0, 'page', 'Supplier order drafts', 'After an estimate or its job is signed, drafts one purchase order per supplier from its material lines and puts each PO e-mail on ✅ Approvals. OFF: nothing in the background; "🚚 Draft supplier orders" still makes them.'],
+  ['expense_job_autofill', 'rec', 'C', 0, 1, 'server', 'Put card charges on a job by PO in the memo', 'Owner 12/17 (CLOSEOUT2): ON — the server sweep (every 15 min, no browser timer) puts a card charge on no job whose memo carries exactly ONE job\'s PO on that job. Never twice, never a charge someone already put on a job by hand. Two POs or none → it waits in 🔗 Unmatched expenses.'],   /* patch CLOSEOUT2 */
+  ['supplier_po_drafts', 'rec', 'C', 0, 1, 'server', 'Supplier order drafts', 'Owner 12/17 (CLOSEOUT2): ON, no approval. When an estimate is finished or its job is signed, the server drafts the supplier material list — one DRAFT purchase order per supplier — from the material lines wherever they are (estimate items, the job\'s takeoff, plan builder materials). The drafts sit on the job\'s 🚚 Supplier orders. Nothing is e-mailed to a supplier until a person taps 📨 Send on the draft; that tap e-mails the supplier right away with the PO PDF (no ✅ Approvals card; 7 PM–7 AM it goes at 7 AM) and the PO records who sent it.'],   /* patch CLOSEOUT2, CLOSEOUT2b */
   /* ── sub sends (A) ── */
   ['sub_schedule_texts', 'sub', 'A', 0, 1, 'server', 'Sub schedule texts', 'SCHEDREVIEW (owner 12/13): about 1 h before each start — ONLY to a sub who turned “Text me schedule reminders” on in their portal, and only once texting (Twilio) is set up; never 6 PM–7 AM, never in data-entry mode, STOP always wins. No evening text any more: the sub portal shows “📅 Tomorrow” instead.'],   /* patch SCHEDREVIEW */
   ['sub_firstday_text', 'sub', 'A', 0, 0, 'server', 'Sub first-day text', 'A sub’s first-day text with the portal link. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only unless “Schedule reminder” is ticked there.'],
@@ -6189,7 +6189,7 @@ var ROWS = [
   ['price_index_monthly', 'rec', 'C', 0, 0, 'server', 'Monthly price update (PPI) — retired, replaced by 💲 Price check', 'Stays OFF (owner 12/17: not the whole catalog by an index). It would move every Products price by the national Producer Price Index change; the 💲 Price check proposes real supplier prices for the tracked materials instead, and a person accepts each one.'],
   ['code_watch_monthly', 'rec', 'C', 0, 1, 'server', 'Monthly building-code check', 'On the 2nd, reads each county / city / state code page once; a clearly adopted new edition switches on its start date (one info card), anything unclear waits in Approvals (owner 12/15: always update new codes).'],
   ['store_prices_monthly', 'rec', 'C', 0, 1, 'server', 'Monthly supplier prices (Home Depot, Lowe\'s …)', 'On the 1st, reads each linked supplier product page once; changes over 10% wait in Approvals, smaller ones apply and are logged (owner 12/15: yes).'],
-  ['companycam_new_jobs', 'rec', 'C', 0, 0, 'both', 'CompanyCam "make new jobs"', 'A new 2026+ CompanyCam project becomes a Bidding job with its PM. This is how PM jobs arrive from CompanyCam — while it is OFF, new projects wait on the review list.'],
+  ['companycam_new_jobs', 'rec', 'C', 0, 1, 'both', 'New photo projects → PM jobs (GrayCo Photos + CompanyCam)', 'Owner 12/17 (CLOSEOUT2): a new GrayCo Photos project or a new 2026+ CompanyCam project that is not in the CRM becomes a Bidding job counted as that PM\'s own job (lead origin rules: own lead only when it was never in the CRM before) and goes to review — a ✅ Approvals card for the admins; if no admin acts in 24 hours the office can approve it too. Approve = own lead confirmed; Not approved = a GrayCo lead. A project with no customer phone / e-mail still waits on the review list.'],   /* patch CLOSEOUT2 */
   ['approval_escalation', 'rec', 'C', 0, 0, 'server', 'Approval escalation', 'An admin-step approval waiting 24 h becomes approvable by the office.'],
   /* CUSTTEXT2 (owner 11/19, later the same day — replaces NOCUSTTEXT's one OFF switch "lead_customer_autotext"): "if the lead is good, a PM will
      reach out shortly" from the GrayCo number, and the qualify texts ("they'll vet our calls better"). Both still wait for data-entry mode to
@@ -6206,18 +6206,18 @@ var ROWS = [
   ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal). Owner decision 12/13: stays OFF — it sends to a customer without a person approving it. Never part of “turn on everything”.', 0, 1],
   ['expense_autopost', 'rec', 'C', 0, 0, 'page', 'Expense 5-day auto-post', 'Matched expenses are posted to the job P&L after 5 days; unmatched ones escalated.'],
   ['progress_autodraw', 'rec', 'C', 0, 1, 'page', 'Progress-slider auto-draw', 'A person dragging a job\'s progress past a draw milestone makes that draw\'s invoice (several at once: one invoice). Pay on completion or no schedule: only 100% makes the final invoice, due on completion + the job\'s 15 / 30 days. It reaches the customer portal 2 minutes later (Undo until then). No e-mail or text; a past job and automatic % changes are never billed this way.'],   /* patch PAYTERMS2 (owner 12/17): ON by default */
-  ['cc_pct_sync', 'rec', 'C', 0, 0, 'page', 'CompanyCam % -> job %', 'Every 2 minutes copies the progress % read from CompanyCam notes into the job % of each active job (a draw then still needs "Progress-slider auto-draw"). OFF: the job % is left alone.'],
-  ['auto_mark_paid', 'rec', 'C', 0, 0, 'page', 'Invoice auto-mark-paid (amount match)', 'Every 2 minutes marks an open client invoice PAID (and puts it on the books) when a payment recorded on the same job has the same amount. A guess: the payment names no invoice and the match is not saved. OFF: nothing is marked; mark invoices paid by hand.'],
+  /* patch CLOSEOUT2 (owner 12/17: "take it off"): 'cc_pct_sync' (CompanyCam % -> job %) is retired — removed from this list; the page's code path is archived (tools/archive/cc_pct_sync_page.js). */
+  ['auto_mark_paid', 'rec', 'C', 0, 1, 'server', 'Invoice auto-mark-paid (smart match)', 'Owner 12/17 (CLOSEOUT2): the server sweep (every 15 min) matches each recorded payment to an open customer invoice by customer name, address, job name, PO, the invoice number in the memo / reference, the amount (exact or the remaining balance) and the date. A strong match with the amount agreeing and no other candidate → marked paid (a part payment lowers the balance), with a note of how it matched. Anything less certain → an office card "Which invoice is this payment for?" with the top 3. Never on the amount alone when 2+ open invoices have that amount.'],   /* patch CLOSEOUT2 */
   ['legacy_progress_billing', 'rec', 'C', 0, 0, 'page', 'Legacy progress-billing timer', 'Schedule milestone passed + % reached → a draft client invoice.'],
   ['legacy_autoflag_notes', 'rec', 'C', 0, 0, 'page', 'AUTO-FLAG job notes', 'Writes "⚠️ AUTO-FLAG …", "[PM] …", "🔴 CRITICAL …" lines into job notes.'],
   ['legacy_po_route', 'rec', 'C', 0, 0, 'page', 'Invoice PO auto-route', 'An invoice with a PO and no job gets its job set.'],
   ['job_stages', 'rec', 'C', 0, 0, 'page', 'AUT3 job stages', 'Kickoff (deposit draft, welcome), stage changes, schedule shifts and the % from the schedule, the final invoice at Complete, Certificate of Completion, check-ups. A draw because the % moved also needs "Progress-slider auto-draw" ON.'],
   ['auto_100', 'rec', 'C', 0, 0, 'page', 'Auto-100 %', 'A completed job or a sent final invoice sets progress to 100 %.'],
-  ['closeout_autopilot', 'rec', 'C', 0, 0, 'page', 'Closeout autopilot', 'Final invoice fully paid → job completed and archived, warranty certificate, check-up.'],
-  ['commission_sweep', 'rec', 'C', 0, 0, 'page', 'Commission sweep', 'A fully collected job gets its commission worked out and a check queued on the pay run.'],
+  ['closeout_autopilot', 'staff', 'B', 0, 1, 'server', 'Closeout checklist notice', 'Owner 12/17 (CLOSEOUT2): when a job\'s work is done (100 %, the final invoice sent, or the PM marks the work complete) the job\'s PM gets a 🔔 + To-Do with the closeout papers checklist (warranty certificate, certificate of completion, final photos, lien waivers, permit final, the closeout list). The papers are encouraged, not required. The PM taps ✅ Close out job once the job is fully paid: that completes the job, starts the PM\'s commission and sends the "job closed out" event the customer portal hooks for its thank-you. It never completes or archives a job by itself.'],   /* patch CLOSEOUT2 */
+  ['commission_sweep', 'rec', 'C', 0, 0, 'page', 'Commission sweep (timer)', 'Keep OFF (owner 12/17): a PM\'s commission starts only when the PM taps ✅ Close out job on a fully paid job — that works it out and queues it on the pay run. This switch is only the old background sweep.'],
   ['mailed_invoice_booking', 'rec', 'C', 0, 0, 'page', 'E-mailed invoice auto-booking', 'E-mailed sub invoices, supplier bills, receipts and QuickBooks copies are booked by themselves. OFF: they wait in 📥 Needs a job / review.'],
   ['dup_invoice_delete', 'rec', 'C', 0, 0, 'page', 'Duplicate sub invoice / $0 row delete', 'Deletes duplicate sub invoices and $0 rows. OFF: they are only flagged.'],
-  ['ms_tax_add', 'rec', 'C', 0, 0, 'page', 'Mississippi tax auto-add', 'Adds 3.5 % MS contractor’s tax to Mississippi estimates.']
+  ['ms_tax_add', 'rec', 'C', 0, 1, 'page', 'Mississippi tax auto-add', 'Owner 12/17 (CLOSEOUT2): adds the 3.5 % MS contractor\'s tax to a Mississippi estimate ONLY when it does not have it already (a tax line or tax percent of 3.5 %, a line named like "MS contractor tax", "3.5%" or "Mississippi tax"). Never twice; never on a non-Mississippi estimate.']   /* patch CLOSEOUT2 */
 ];
 var LIST = ROWS.map(function(r){ return { key: r[0], group: r[1], effect: r[2], critical: !!r[3], defaultOn: !!r[4], where: r[5], name: r[6], desc: r[7], fixed: !!r[8], optIn: !!r[9], retired: !!r[10] }; });   /* LSAREC: optIn — only ever turned on by hand (call recording / voicemail) */
 var BY = {}; LIST.forEach(function(a){ BY[a.key] = a; });
@@ -6250,7 +6250,29 @@ function ranMerge(heldRow, key, nowIso){
   return out;
 }
 
-var API = { V: 1, KEY: KEY, HELD_KEY: HELD_KEY, GROUPS: GROUPS, LIST: LIST, BY: BY, valueOf: valueOf, defaults: defaults, before: before, all: all, heldMerge: heldMerge, ranMerge: ranMerge, parse: parse };
+/* patch CLOSEOUT2b: one-time, versioned owner-default changes applied to the STORED switches (a stored value beats a default, so a new
+   default alone changes nothing for a CRM that already saved its switches). Each runs exactly once: its flag (row[id]) is written with
+   it, and from then on whatever a person switches is kept — the pass never runs again. Add a new entry (new id) for a later decision. */
+var MIGRATIONS = [
+  { id: '_gcAutoMig_closeout1', why: 'Owner 12/17 (CLOSEOUT2): MS tax add, new photo projects → jobs, smart mark-paid, supplier PO drafts and expense job autofill ON; CompanyCam % sync removed',
+    set: { ms_tax_add: true, companycam_new_jobs: true, auto_mark_paid: true, supplier_po_drafts: true, expense_job_autofill: true }, drop: ['cc_pct_sync'] }
+];
+/* → { row (a copy, the pending passes applied), applied: [ids] }; a row that already has every flag comes back unchanged (applied []) */
+function migrate(row, nowIso){
+  var r = Object.assign({}, parse(row)), applied = [], at = nowIso || new Date().toISOString();
+  MIGRATIONS.forEach(function(m){
+    if (r[m.id]) return;
+    var log = Array.isArray(r._log) ? r._log.slice() : [];
+    Object.keys(m.set || {}).forEach(function(k){ if (!BY[k]) return; var was = valueOf(r, k); r[k] = m.set[k]; if (was !== m.set[k]) log.unshift({ key: k, on: m.set[k], by: 'owner defaults', byName: m.why, at: at, op: m.id }); });
+    (m.drop || []).forEach(function(k){ if (k in r) delete r[k]; });
+    r._log = log.slice(0, 200);
+    r[m.id] = { at: at, set: Object.keys(m.set || {}), drop: (m.drop || []).slice() };
+    applied.push(m.id);
+  });
+  return { row: r, applied: applied };
+}
+
+var API = { V: 1, KEY: KEY, HELD_KEY: HELD_KEY, GROUPS: GROUPS, LIST: LIST, BY: BY, valueOf: valueOf, defaults: defaults, before: before, all: all, heldMerge: heldMerge, ranMerge: ranMerge, parse: parse, MIGRATIONS: MIGRATIONS, migrate: migrate };
 
 /* ── server only (Netlify functions): read the switches, record "held" / "ran" ── */
 if (typeof module !== 'undefined' && module.exports) {
@@ -6290,6 +6312,16 @@ if (typeof module !== 'undefined' && module.exports) {
     return on;
   };
   API.row = function(fresh){ return readRow(fresh); };
+  /* patch CLOSEOUT2b: write the pending one-time passes (MIGRATIONS) to the stored row — once; called by the server sweep and the
+     automations function. Unreadable row → nothing written (tried again next time). */
+  API.migrateNow = async function(nowIso){
+    var cur; try { cur = await kv.get(KEY); } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+    var m = migrate(cur, nowIso); if (!m.applied.length) return { ok: true, applied: [] };
+    try { await kv.put(KEY, m.row); } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+    cache = { at: Date.now(), row: m.row, ok: true };
+    try { console.log('[automations] one-time owner defaults applied: ' + m.applied.join(', ')); } catch (e) {}
+    return { ok: true, applied: m.applied, row: m.row };
+  };
   /* "held: would have done N" — n = how many it would have done (null when unknown), sample = a few short labels */
   API.held = async function(key, n, sample){
     var now = new Date().toISOString();
@@ -6408,10 +6440,13 @@ function srvApplyOne(a){
   }
   if (a.op === 'set_billing') { return W._gcBillMethods && W._gcBillMethods.applyApproved ? W._gcBillMethods.applyApproved(a) : null; }   /* patch BILLMETHODS-A1: a suggested billing setup a person approved */
   if (a.op === 'set_expense_job') { var x = srvRec(c.expenses, d.expenseId); if (!x) return null; if (String(x.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
+    if (d.onlyIfNoJob && (String(x.pid || '') || String(x.jobId || '') || x.overhead)) return { ok: true, note: 'left alone — someone already put it on a job' };   /* patch CLOSEOUT2 */
     return srvPatch(W._setExpenses, d.expenseId, { pid: d.pid, jobLinkedAt: at, jobLinkedBy: by, jobLinkedHow: String(d.how || 'approved card'), updatedAt: at }) ? { ok: true } : null; }
   if (a.op === 'post_expense' || a.op === 'escalate_expense') return srvExpense(a, c, d, at, by);   /* round 3 */
   if (a.op === 'sched_from_template') return srvSched(a, c, d);   /* patch ESTREVIEW: the signed job's draft schedule, approved */
+  if (a.op === 'own_lead_decide') return srvOwnLead(c, d, at);   /* patch CLOSEOUT2 */
   var iv = srvRec(c.invoices, d.invoiceId); if (!iv) return null;
+  if (a.op === 'apply_payment') return srvPayment(iv, d, at, by);   /* patch CLOSEOUT2 */
   if (a.op === 'mark_paid') { if (/paid/i.test(String(iv.status || ''))) return { ok: true, note: 'already paid' };
     return srvPatch(W._setInvoices, iv.id, { status: 'paid', paidDate: d.paidDate || at.slice(0, 10), _autoPaid: true, paidVia: 'payment of the same amount — ' + by, paymentId: d.paymentId || '', updatedAt: at }) ? { ok: true } : null; }
   if (a.op === 'set_invoice_job') { if (String(iv.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
@@ -6419,6 +6454,26 @@ function srvApplyOne(a){
   if (a.op === 'archive_invoice') { if (iv.archived) return { ok: true, note: 'already archived' };   /* archive, never delete */
     return srvPatch(W._setInvoices, iv.id, { archived: true, archivedAt: at, archivedBy: by, archivedWhy: String(d.why || ''), statusBeforeArchive: iv.status || '', status: 'void', updatedAt: at }) ? { ok: true } : null; }
   return null;
+}
+/* patch CLOSEOUT2: a payment the server matched (or the office picked) → on its invoice: the payment listed once (by its id), amountPaid /
+   openBalance, and paid in full when nothing is left (with how it matched). A part payment only lowers the balance. */
+function srvPayment(iv, d, at, by){
+  var pys = Array.isArray(iv.payments) ? iv.payments : [], pid = String(d.paymentId || '');
+  if (!pid) return { ok: false, note: 'no payment id' };
+  if (String(iv.paymentId || '') === pid || pys.some(function(y){ return y && String(y.id || y.paymentId || '') === pid; })) return { ok: true, note: 'already recorded' };
+  var r2 = function(n){ return Math.round((+n || 0) * 100) / 100; }, tot = r2(iv.amt != null ? iv.amt : iv.amount);
+  var before = +iv.amountPaid > 0 ? r2(iv.amountPaid) : r2(pys.reduce(function(t, y){ return t + (+(y && y.amount) || 0); }, 0));
+  var amt = r2(d.amount), paid = r2(before + amt), bal = r2(Math.max(0, tot - paid)), how = String(d.how || 'matched');
+  var f = { payments: pys.concat([{ id: pid, paymentId: pid, amount: amt, date: d.paidDate || at.slice(0, 10), how: how, by: by, at: at }]), amountPaid: paid, openBalance: bal, paidVia: how + ' — ' + by, updatedAt: at };
+  if (bal <= 0.005) { f.status = 'paid'; f.paid = true; f.paidDate = d.paidDate || at.slice(0, 10); f._autoPaid = true; f.paymentId = pid; }
+  return srvPatch(W._setInvoices, iv.id, f) ? { ok: true, note: bal <= 0.005 ? 'paid in full' : 'part payment — ' + bal + ' left' } : null;
+}
+/* patch CLOSEOUT2: a new photo job's own-lead decision (the ✅ Approvals card: an admin, or the office after 24 h) */
+function srvOwnLead(c, d, at){
+  var p = srvRec(c.projects, d.pid), PT = W.GCPmTrackCore; if (!p || !PT || typeof W._setProjects !== 'function') return null;
+  var cl = p.ownLeadClaim; if (!cl || cl.state !== 'pending') return { ok: true, note: 'already decided' };
+  var f = d.decision === 'confirm' ? PT.confirmFields(String(cl.pm || d.pm || p.pm || ''), String(d.by || 'an admin'), at, cl) : PT.rejectFields(String(d.by || 'an admin'), at, cl);
+  return srvPatch(W._setProjects, p.id, Object.assign({}, f, { updatedAt: at })) ? { ok: true, note: d.decision === 'confirm' ? 'own lead confirmed' : 'a GrayCo lead' } : null;
 }
 /* patch ESTREVIEW: an approved "🗓 Draft schedule" card → the job type's template (the CRM's own picker first) on the job's schedule */
 function srvSched(a, c, d){
@@ -6450,7 +6505,7 @@ function srvApply(list){
   if (!signedIn() || !Array.isArray(list) || !list.length || !W._crm) return;
   list.slice(0, 10).forEach(function(a){
     if (!a || !a.id || APPLYING[a.id]) return;
-    var probe = a.op === 'sched_from_template' ? srvRec((W._crm || {}).projects, (a.data || {}).pid || a.pid) : a.op === 'set_billing' ? srvRec((W._crm || {}).projects, (a.data || {}).pid || a.pid) : /* patch BILLMETHODS-A2 */ a.op === 'create_invoice' ? (a.data && a.data.invoice) : (/^(set_expense_job|post_expense|escalate_expense)$/.test(a.op) ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
+    var probe = a.op === 'own_lead_decide' ? srvRec((W._crm || {}).projects, (a.data || {}).pid) : /* patch CLOSEOUT2 */ a.op === 'sched_from_template' ? srvRec((W._crm || {}).projects, (a.data || {}).pid || a.pid) : a.op === 'set_billing' ? srvRec((W._crm || {}).projects, (a.data || {}).pid || a.pid) : /* patch BILLMETHODS-A2 */ a.op === 'create_invoice' ? (a.data && a.data.invoice) : (/^(set_expense_job|post_expense|escalate_expense)$/.test(a.op) ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
     if (a.op === 'create_payroll_run') probe = (typeof W._gcPayReviewApply === 'function' && W.__GC_PAY && W.__GC_PAY.canSee && W.__GC_PAY.canSee()) ? a : null;   /* patch PAYREVIEW: payroll computers only */
     if (!probe || (a.op === 'create_invoice' && typeof W._setInvoices !== 'function')) return;   /* not on this computer yet */
     APPLYING[a.id] = 1;
@@ -17611,7 +17666,7 @@ e.jsxs("div",{style:{fontSize:12,color:u.tx,marginTop:4},children:[
       } else if(z.payType==="revenue_pct"){
         line+=(z.revenuePct!=null?z.revenuePct:0)+"% of revenue";
       } else if(z.payType==="overhead_split"){
-        var _oOH=(z.ownOverhead!=null?z.ownOverhead:12.5), _oSP=(z.ownSplit!=null?z.ownSplit:50);
+        var _oOH=(z.ownOverhead!=null?z.ownOverhead:15), _oSP=(z.ownSplit!=null?z.ownSplit:50);
         var _gOH=(z.overhead!=null?z.overhead:15), _gSP=(z.split!=null?z.split:40);
         line+="own leads "+_oOH+"% OH + "+_oSP+"/"+(100-_oSP)+" · GrayCo leads "+_gOH+"% OH + "+_gSP+"/"+(100-_gSP);
       } else if(z.payType==="salary"){ line+="salary"; }
@@ -17632,7 +17687,7 @@ e.jsxs("div",{style:{fontSize:12,color:u.tx,marginTop:4},children:[
 ].map(function(x){return e.jsxs("div",{key:x.l,style:{background:u.card||"#1a2e45",borderRadius:6,padding:"12px 14px",borderTop:"3px solid "+x.c},children:[
 e.jsx("div",{style:{fontSize:18,fontWeight:800,color:x.c},children:x.v}),
 e.jsx("div",{style:{fontSize:10,color:u.tx2,textTransform:"uppercase"},children:x.l})]})})})
-,e.jsx("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16},children:(An||[]).filter(function(_pm){return _pm&&_pm.active&&!_pm.tombstoned&&String(_pm.payType||"").toLowerCase()!=="owner"&&!/office/i.test(_pm.role||"");}).map(function(_pm){var _sal=parseFloat(_pm.salary||_pm.baseSalary||0)||0;var _bi=_sal?Math.round(_sal/26):0;var _hasRules=Array.isArray(_pm.payRules)&&_pm.payRules.length>0;var _isSplit=String(_pm.payType||"").toLowerCase()==="overhead_split"||_pm.multiPay;var _line2;if(_hasRules){_line2=_pm.payRules.length+" pay rule"+(_pm.payRules.length>1?"s":"")+" (commission per lead source \u2014 see Pay Rules).";}else if(_isSplit){var _oh=(_pm.overhead!=null?_pm.overhead:(_pm.ownOverhead!=null?_pm.ownOverhead:12.5));var _sp=(_pm.split!=null?_pm.split:(_pm.ownSplit!=null?_pm.ownSplit:50));var _goh=(_pm.overhead!=null?_pm.overhead:15), _gsp=(_pm.split!=null?_pm.split:40);var _ooh=(_pm.ownOverhead!=null?_pm.ownOverhead:_oh), _osp=(_pm.ownSplit!=null?_pm.ownSplit:_sp);_line2="Own leads: "+_ooh+"% overhead \u2192 "+_osp+"% to them. GrayCo leads: "+_goh+"% overhead \u2192 "+_gsp+"% to them.";}else if(_sal){_line2="Base: $"+_sal.toLocaleString()+"/yr | Bi-weekly: $"+_bi.toLocaleString();}else{_line2="Commission set in PM Commission Setup (paid after job paid in full).";}return e.jsxs("div",{key:_pm.id,style:{background:u.card||"#1a2e45",borderRadius:6,padding:"12px 14px",borderLeft:"4px solid #22c55e"},children:[e.jsx("div",{style:{fontWeight:700,fontSize:13},children:(_pm.name||"")+(_pm.title||_pm.role?(" \u2014 "+(_pm.title||_pm.role)):"")}),e.jsxs("div",{style:{fontSize:11,color:u.tx2,marginTop:4,lineHeight:1.6},children:[_line2,e.jsx("br",{}),"Commission earned only after a job is paid in full.",e.jsx("br",{}),"Pay: per their pay structure"]})]});})})
+,e.jsx("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:16},children:(An||[]).filter(function(_pm){return _pm&&_pm.active&&!_pm.tombstoned&&String(_pm.payType||"").toLowerCase()!=="owner"&&!/office/i.test(_pm.role||"");}).map(function(_pm){var _sal=parseFloat(_pm.salary||_pm.baseSalary||0)||0;var _bi=_sal?Math.round(_sal/26):0;var _hasRules=Array.isArray(_pm.payRules)&&_pm.payRules.length>0;var _isSplit=String(_pm.payType||"").toLowerCase()==="overhead_split"||_pm.multiPay;var _line2;if(_hasRules){_line2=_pm.payRules.length+" pay rule"+(_pm.payRules.length>1?"s":"")+" (commission per lead source \u2014 see Pay Rules).";}else if(_isSplit){var _oh=(_pm.overhead!=null?_pm.overhead:(_pm.ownOverhead!=null?_pm.ownOverhead:15));var _sp=(_pm.split!=null?_pm.split:(_pm.ownSplit!=null?_pm.ownSplit:50));var _goh=(_pm.overhead!=null?_pm.overhead:15), _gsp=(_pm.split!=null?_pm.split:40);var _ooh=(_pm.ownOverhead!=null?_pm.ownOverhead:_oh), _osp=(_pm.ownSplit!=null?_pm.ownSplit:_sp);_line2="Own leads: "+_ooh+"% overhead \u2192 "+_osp+"% to them. GrayCo leads: "+_goh+"% overhead \u2192 "+_gsp+"% to them.";}else if(_sal){_line2="Base: $"+_sal.toLocaleString()+"/yr | Bi-weekly: $"+_bi.toLocaleString();}else{_line2="Commission set in PM Commission Setup (paid after job paid in full).";}return e.jsxs("div",{key:_pm.id,style:{background:u.card||"#1a2e45",borderRadius:6,padding:"12px 14px",borderLeft:"4px solid #22c55e"},children:[e.jsx("div",{style:{fontWeight:700,fontSize:13},children:(_pm.name||"")+(_pm.title||_pm.role?(" \u2014 "+(_pm.title||_pm.role)):"")}),e.jsxs("div",{style:{fontSize:11,color:u.tx2,marginTop:4,lineHeight:1.6},children:[_line2,e.jsx("br",{}),"Commission earned only after a job is paid in full.",e.jsx("br",{}),"Pay: per their pay structure"]})]});})})
 ,_owedP.length>0&&e.jsxs("div",{style:{marginBottom:16},children:[
 e.jsxs("div",{style:{fontSize:14,fontWeight:700,marginBottom:8},children:["Active Jobs — Money Owed (",_owedP.length,")"]}),
 e.jsx("div",{style:{border:"1px solid "+(u.bdr||"#1e3a5f"),borderRadius:6,overflow:"hidden"},children:
@@ -65392,7 +65447,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
         +'</div>'
         +'<div style="border:1px solid #bbf7d0;border-radius:8px;padding:8px;background:#f0fdf4">'
         +'<div style="font-size:11px;font-weight:700;color:#15803d;margin-bottom:4px">Jobs they bring in</div>'
-        +'<label style="font-size:10px;color:#475569">Overhead %</label><input type="number" step="0.5" data-uid="'+esc(u.id)+'" data-f="ownOverhead" value="'+(u.ownOverhead!=null?u.ownOverhead:12.5)+'" style="width:100%;padding:5px;border:1px solid #cdd8e3;border-radius:5px;font-size:12px;box-sizing:border-box;margin-bottom:4px">'
+        +'<label style="font-size:10px;color:#475569">Overhead %</label><input type="number" step="0.5" data-uid="'+esc(u.id)+'" data-f="ownOverhead" value="'+(u.ownOverhead!=null?u.ownOverhead:15)+'" style="width:100%;padding:5px;border:1px solid #cdd8e3;border-radius:5px;font-size:12px;box-sizing:border-box;margin-bottom:4px">'
         +'<label style="font-size:10px;color:#475569">PM split %</label><input type="number" step="0.5" data-uid="'+esc(u.id)+'" data-f="ownSplit" value="'+(u.ownSplit!=null?u.ownSplit:50)+'" style="width:100%;padding:5px;border:1px solid #cdd8e3;border-radius:5px;font-size:12px;box-sizing:border-box">'
         +'</div>'
         +'</div></div></details>';
@@ -71472,7 +71527,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     u=u||{};
     var own = u.ownPayStructure || {
       model: (u.ownModel|| (u.ownCommPct!=null?'commission':'split')),
-      overhead: (u.ownOverhead!=null?u.ownOverhead:12.5),
+      overhead: (u.ownOverhead!=null?u.ownOverhead:15),
       split: (u.ownSplit!=null?u.ownSplit:50),
       commPct: (u.ownCommPct!=null?u.ownCommPct:u.commPct),
       baseSalary: (u.ownBaseSalary!=null?u.ownBaseSalary:u.baseSalary),
@@ -71571,7 +71626,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     var users=crm().users||[];
     var u=users.find(function(x){return x&&(x.name===userNameOrId||x.id===userNameOrId||x.email===userNameOrId);});
     if(!u){ alert('User not found: '+userNameOrId); return; }
-    var own=u.ownPayStructure||{model:(u.ownOverhead!=null?'split':'split'),overhead:(u.ownOverhead!=null?u.ownOverhead:12.5),split:(u.ownSplit!=null?u.ownSplit:50),commPct:u.ownCommPct,baseSalary:u.ownBaseSalary,threshold:u.ownThreshold};
+    var own=u.ownPayStructure||{model:(u.ownOverhead!=null?'split':'split'),overhead:(u.ownOverhead!=null?u.ownOverhead:15),split:(u.ownSplit!=null?u.ownSplit:50),commPct:u.ownCommPct,baseSalary:u.ownBaseSalary,threshold:u.ownThreshold};
     var gray=u.grayPayStructure||{model:(u.payType==='revenue_pct'?'commission':'split'),overhead:(u.overhead!=null?u.overhead:15),split:(u.split!=null?u.split:40),commPct:(u.commPct!=null?u.commPct:5),baseSalary:(u.baseSalary!=null?u.baseSalary:20000),threshold:(u.threshold!=null?u.threshold:400000)};
     var ov=document.createElement('div');
     ov.style.cssText='position:fixed;inset:0;z-index:100290;background:rgba(6,12,20,.92);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto';
@@ -71981,7 +72036,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
   function defaultCell(source,type){
     // own leads reward the PM more; GrayCo leads pay the PM less (company sourced the work)
     if(source==='self'){
-      return { model:'split', overhead:12.5, split:50, commPct:'', baseSalary:'', threshold:'' };
+      return { model:'split', overhead:15, split:50, commPct:'', baseSalary:'', threshold:'' };   /* patch COMMDEF15 */
     }
     return { model:'split', overhead:15, split:40, commPct:'', baseSalary:'', threshold:'' };
   }
@@ -75622,7 +75677,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
   };
   console.log('[GC] GrayCo proposal generator ready: _gcOpenGrayCoProposal(est)');
 })();
-</script><script>
+</script><script src="mstax-core.js"></script><script>
 /* ===== MS Contractors Tax (3.5%) auto-check: flag + add for PM review on Mississippi jobs ===== */
 (function(){
   'use strict';
@@ -75637,6 +75692,11 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
   }
   function estIsMS(e){
     if(!e) return false;
+    /* __GC_PATCH_CLOSEOUT2__ (owner 12/17): the state field, then a written state / zip decide (a TN / AR address is never MS) */
+    if(window.GCMsTax){ var _j=null; try{ _j = window._gcEstTpl && window._gcEstTpl.jobOfEst ? window._gcEstTpl.jobOfEst(e) : null; }catch(x){}
+      var _r = window.GCMsTax.isMS(e, _j); if(_r !== null) return _r;
+      try{ if(_j && window.GCLegal && window.GCLegal.stateOf(_j) === 'MS') return true; }catch(x){}
+      return false; }
     if(String(e.jobState||'').toUpperCase()==='MS') return true;
     if(e.settings && String(e.settings.jobState||'').toUpperCase()==='MS') return true;
     if(isMSAddress(e.address) || isMSAddress(e.projAddress) || isMSAddress(e.name)) return true;
@@ -75645,6 +75705,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     return false;
   }
   function taxApplied(e){
+    if(window.GCMsTax) return !!window.GCMsTax.taxPresent(e);   /* patch CLOSEOUT2: a tax line, a 3.5 % tax percent or the MS switch — never twice */
     // Tax is applied when the estimate's job state is MS (the builder adds 3.5% then).
     if(String(e.jobState||'').toUpperCase()==='MS') return true;
     if(e.settings && String(e.settings.jobState||'').toUpperCase()==='MS') return true;
@@ -79849,78 +79910,13 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
 })();
 </script>
 <script>
-/* ===== GrayCo Accounting Automation — hands-off money flow ===== */
+/* ===== GrayCo Accounting Automation — patch CLOSEOUT2 (owner 12/17) =====
+   "CompanyCam % -> job %" (cc_pct_sync) is removed; payments are matched to invoices by the server (netlify/functions/_lib/paymatch.js,
+   the 15-minute server sweep: a sure match is recorded by itself, anything else asks the office "Which invoice is this payment for?").
+   The old page code (and its 2-minute timer): tools/archive/cc_pct_sync_page.js. */
 (function(){
-  // 1) AUTO-INVOICE FROM PROGRESS: when a job's progress % changes (e.g. from CompanyCam
-  //    notes "job at 50%"), auto-generate the matching draw invoice as a DRAFT for review.
-  window._gcAutoInvoiceFromProgress = function(){
-    try{
-      var projs = (window._crm && window._crm.projects) || [];
-      /* __GC_PATCH_AUTOPANEL3__ */ /* "CompanyCam % -> job %" (cc_pct_sync, default OFF): OFF → the job % is left alone, "held" */
-      var _ccDue = projs.filter(function(p){ return p && p.status==='active' && typeof p.ccProgressPct==='number' && (p.pct||0) < p.ccProgressPct; });
-      if(!_ccDue.length) return;
-      if(!(window._gcAutoGate ? window._gcAutoGate('cc_pct_sync', { n: _ccDue.length, sample: _ccDue.slice(0,3).map(function(p){ return (p.name||p.id) + ' ' + (p.pct||0) + '% -> ' + p.ccProgressPct + '%'; }) }) : false)) return;
-      projs.forEach(function(p){
-        if(!p || p.status!=='active') return;
-        var prog = (typeof p.ccProgressPct==='number') ? p.ccProgressPct : null;
-        if(prog==null) return;
-        // if progress advanced past a draw milestone not yet invoiced, generate it
-        if(window._gcSetProjectPct && (p.pct||0) < prog){
-          window._gcSetProjectPct(p.id, prog); // this creates the draft draw invoice(s)
-        }
-      });
-    }catch(e){ console.warn('[GC] auto-invoice from progress failed', e); }
-  };
-
-  // 2) AUTO-MARK-PAID: when a payment in the register matches an open invoice
-  //    (same job + amount), mark that invoice paid automatically.
-  window._gcAutoMarkPaid = function(){
-    try{
-      var invs = (window._crm && window._crm.invoices) || [];
-      var reg = (window._gcAc ? null : null); // register read is async elsewhere; use payments if present
-      var payments = (window._crm && window._crm.projectPayments) || [];
-      if(!payments.length) return;
-      var changed = [];
-      invs.forEach(function(iv){
-        if(!iv || iv.type!=='client') return;
-        var st=(iv.status||'').toLowerCase();
-        if(st==='paid' || iv.paid) return;
-        var amt = Math.round((parseFloat(iv.amt||iv.amount)||0)*100)/100;
-        // find a payment for this job with matching amount not yet linked
-        var match = payments.find(function(pm){
-          return pm && pm.pid===iv.pid && !pm._linkedInv &&
-                 Math.round((parseFloat(pm.amount)||0)*100)/100 === amt;
-        });
-        if(match){ changed.push({iv:iv, pm:match}); }
-      });
-      /* patch AUTOPANEL3: "Invoice auto-mark-paid (amount match)" (auto_mark_paid, default OFF): a guess → OFF, "held" */
-      if(changed.length && !(window._gcAutoGate ? window._gcAutoGate('auto_mark_paid', { n: changed.length, sample: changed.slice(0,3).map(function(c){ return (c.iv.desc||c.iv.id) + ' $' + (parseFloat(c.iv.amt||c.iv.amount)||0); }) }) : false)) return;
-      if(changed.length && window._setInvoices){
-        window._setInvoices(function(list){
-          return (list||[]).map(function(iv){
-            var hit = changed.find(function(c){ return c.iv.id===iv.id; });
-            if(hit){ return Object.assign({}, iv, {status:'paid', paidDate:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10), _autoPaid:true}); }
-            return iv;
-          });
-        });
-        // mark payments linked
-        changed.forEach(function(c){ c.pm._linkedInv = c.iv.id; });
-        try{ if(window.__GC_ALERT_BAR__ && window.__GC_ALERT_BAR__.addAlert) window.__GC_ALERT_BAR__.addAlert(); }catch(e){}
-        console.log('[GC] Auto-marked '+changed.length+' invoice(s) paid from matching payments.');
-      }
-    }catch(e){ console.warn('[GC] auto-mark-paid failed', e); }
-  };
-
-  // Run both periodically but gently (not while the user is typing)
-  function tick(){
-    if(window.__GC_IS_TYPING__) return;
-    window._gcAutoInvoiceFromProgress();
-    window._gcAutoMarkPaid();
-  }
-  setTimeout(tick, 15000);
-  setInterval(tick, 120000); // every 2 min
-
-  console.log('[GC] Accounting automation active (auto-invoice + auto-mark-paid).');
+  window._gcAutoInvoiceFromProgress = function(){ return 0; };
+  window._gcAutoMarkPaid = function(){ return 0; };
 })();
 </script>
 <script>
@@ -81579,7 +81575,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   // Determine the pay structure for a given job + PM.
   // Rule (two-structure overhead_split PMs):
   //   - PM's OWN lead (from their CompanyCam, or they created/are the source)
-  //       -> 12.5% overhead, 50/50 split
+  //       -> 15% overhead, 50/50 split (the company default — patch COMMDEF15; a PM's own saved rate wins)
   //   - GrayCo/TPA lead (created by Owner 1/Owner 2/admin, then assigned to the PM)
   //       -> 15% overhead, 60/40 (GrayCo 60 / PM 40)
   // Falls back to the PM's configured overhead/split if set to something custom.
@@ -81669,7 +81665,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     }
 
     if(ownLead && !isTPAorAssigned){
-      overhead = (cfg.ownOverhead!=null?cfg.ownOverhead:12.5);
+      overhead = (cfg.ownOverhead!=null?cfg.ownOverhead:15);
       split    = (cfg.ownSplit!=null?cfg.ownSplit:50);
       splitLabel = overhead+'/'+(100-split)+'/'+split+' (OH/GrayCo/PM)';
       basis = 'Your lead';
@@ -86740,7 +86736,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     // Use the CRM-defined pay structure (Employee Pay editor) instead of hardcoded defaults.
     var _ps = window._gcResolvePayStructure ? window._gcResolvePayStructure(job, pmUser) : null;
     var ownLead = _ps ? _ps.ownLead : (job.leadSource ? /own|self|pm/i.test(job.leadSource) : false);
-    var overheadPct = _ps ? _ps.overhead : (ownLead ? (pmUser.ownOverhead!=null?pmUser.ownOverhead:12.5) : (pmUser.overhead!=null?pmUser.overhead:15));
+    var overheadPct = _ps ? _ps.overhead : (ownLead ? (pmUser.ownOverhead!=null?pmUser.ownOverhead:15) : (pmUser.overhead!=null?pmUser.overhead:15));
     var splitPct    = _ps ? _ps.split    : (ownLead ? (pmUser.ownSplit!=null?pmUser.ownSplit:50) : (pmUser.split!=null?pmUser.split:40));
     var revenue = window._gcRevenueFor ? window._gcRevenueFor(job, parseFloat(job.contract||job.contractAmount)||collected||0) : (parseFloat(job.contract||job.contractAmount)||collected||0);
     var overhead = revenue * (overheadPct/100);
@@ -87127,7 +87123,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
         '</div>';
 
         // OWN WORK rates
-        var ownOH=(u.ownOverhead!=null?u.ownOverhead:12.5), ownSp=(u.ownSplit!=null?u.ownSplit:50);
+        var ownOH=(u.ownOverhead!=null?u.ownOverhead:15), ownSp=(u.ownSplit!=null?u.ownSplit:50);
         html+='<div style="background:#0a1628;border:1px solid #16a34a;border-radius:14px;padding:16px;margin-bottom:14px;">'+
           '<div style="color:#86efac;font-size:12px;font-weight:800;margin-bottom:4px;">OWN WORK (leads they bring)</div>'+
           '<div style="color:#64748b;font-size:11px;margin-bottom:12px;">e.g. 12.5% overhead, 50/50 split</div>'+
@@ -89796,7 +89792,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
     { id:'own_book_1m', name:'$1M Own-Book Producer',
       desc:'Salary + TWO splits. Better split on their own leads, standard split on GrayCo/insurance work. For a producer who brings ~$1M of their own book.',
       payType:'salary_commission', salary:70000, multiPay:true,
-      overhead:15, split:40, ownOverhead:12.5, ownSplit:50,
+      overhead:15, split:40, ownOverhead:15, ownSplit:50,   /* patch COMMDEF15 */
       ownThreshold:1000000, graycoThreshold:0 },
 
     { id:'split_15_50_50', name:'15% OH / 50 GrayCo / 50 PM',
@@ -89885,7 +89881,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       if(u.multiPay){
         h+='<div style="margin-top:10px;color:#f0c451;font-weight:700;font-size:12px;">Their OWN leads</div>';
         h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;">'
-          + row('Overhead %','_psOwnOH',u.ownOverhead!=null?u.ownOverhead:12.5,'%')
+          + row('Overhead %','_psOwnOH',u.ownOverhead!=null?u.ownOverhead:15,'%')
           + row('PM profit split %','_psOwnSplit',u.ownSplit!=null?u.ownSplit:50,'%')
           +'</div>';
       }
@@ -89939,7 +89935,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
     function readInputs(){
       function set(cls, key, def){ Array.prototype.forEach.call(card.querySelectorAll(cls),function(el){ var i=+el.getAttribute('data-i'); if(el.type==='checkbox'){ list[i][key]=el.checked; } else if(el.value!==''){ list[i][key]=num(el.value,def); } }); }
       set('._psSal','salary'); set('._psOH','overhead',15); set('._psSplit','split',40);
-      set('._psOwnOH','ownOverhead',12.5); set('._psOwnSplit','ownSplit',50);
+      set('._psOwnOH','ownOverhead',15); set('._psOwnSplit','ownSplit',50);   /* patch COMMDEF15 */
       set('._psRev','revenuePct',10); set('._psRate','hourlyRate',20); set('._psFT','ftHours',40);
       set('._psBen','benefits'); set('._psOwnThr','ownThreshold',0); set('._psGcThr','graycoThreshold',0);
     }
@@ -103616,7 +103612,8 @@ window._gcPayApprove = function(day){
    The rules, as given:
 
      PM-SOURCED JOB (the PM brought the lead)
-        12.5% overhead to GrayCo, then a 50/50 split of what is left.
+        15% overhead to GrayCo, then a 50/50 split of what is left (the company default — patch COMMDEF15, owner 12/17;
+        a PM can carry their own rate, e.g. 12.5%).
 
      GRAYCO LEAD
         15% overhead to GrayCo, then 60% GrayCo / 40% the PM.
@@ -103641,10 +103638,39 @@ window._gcPayApprove = function(day){
   function money(v){ return '$'+n(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-  // Default structure — what applies unless a PM is set up differently.
+  /* patch CLOSEOUT2d: the company default is a settings record (gc_commission_structures._companyDefault, admin-only); the code
+     numbers below are only the fallback when nothing is saved */
+  function companyRec(){ var c=loadAll()._companyDefault; return c && typeof c==='object' ? c : null; }
   function defaults(){
+    var d=codeDefaults(), c=companyRec(), ok=function(v){ return v!=null && v!=='' && isFinite(+v) && +v>=0 && +v<=100; };
+    if(c){ ['self','gray'].forEach(function(k){ var x=c[k]||{}; if(ok(x.overhead)) d[k].overhead=+x.overhead; if(ok(x.pmShare)) d[k].pmShare=+x.pmShare; }); }
+    return d;
+  }
+  window._gcCompanyCommissionDefault = function(){ return { rates: defaults(), saved: companyRec() }; };
+  function isAdminNow(){   /* by role, never by name */
+    try{ if(window.__GC_AUTH__ && window.__GC_AUTH__.isAdmin && window.__GC_AUTH__.isAdmin()) return true; }catch(e){}
+    var em=''; try{ em=String(localStorage.getItem('grayco_user')||'').toLowerCase(); }catch(e){}
+    var u=((window._crm&&window._crm.users)||[]).filter(function(x){ return x && em && String(x.email||'').toLowerCase()===em; })[0]||{};
+    return u.admin===true || /^(admin|administrator|owner)/i.test(String(u.role||''));
+  }
+  function myLabel(){ var em=''; try{ em=String(localStorage.getItem('grayco_user')||'').toLowerCase(); }catch(e){} var u=((window._crm&&window._crm.users)||[]).filter(function(x){ return x && em && String(x.email||'').toLowerCase()===em; })[0]||{}; return { name: String(u.name||em||'admin'), email: em }; }
+  /* → { ok, msg }; admins only; logs who / when / from / to */
+  window._gcSaveCompanyCommissionDefault = async function(v){
+    if(!isAdminNow()) return { ok:false, msg:'Only an admin can change the company default.' };
+    var r=function(x){ var y=parseFloat(x); return isFinite(y) && y>=0 && y<=100 ? Math.round(y*100)/100 : null; };
+    var to={ self:{ overhead:r(v&&v.self&&v.self.overhead), pmShare:r(v&&v.self&&v.self.pmShare) }, gray:{ overhead:r(v&&v.gray&&v.gray.overhead), pmShare:r(v&&v.gray&&v.gray.pmShare) } };
+    if([to.self.overhead,to.self.pmShare,to.gray.overhead,to.gray.pmShare].some(function(x){ return x==null; })) return { ok:false, msg:'Type each rate as a number from 0 to 100.' };
+    var all=loadAll(), was=defaults(), me=myLabel(), at=new Date().toISOString();
+    var prev=all._companyDefault||{}, log=(Array.isArray(prev.log)?prev.log:[]).slice(0,49);
+    log.unshift({ at:at, by:me.name, byEmail:me.email, from:{ self:was.self, gray:was.gray }, to:to });
+    all._companyDefault={ self:to.self, gray:to.gray, updatedAt:at, updatedBy:me.name, updatedByEmail:me.email, log:log };
+    await saveAll(all);
+    return { ok:true, msg:'Company default saved — PMs on the company default use it now.' };
+  };
+  // Default structure (code) — the fallback when no company default is saved.
+  function codeDefaults(){
     return {
-      self:  { overhead:12.5, pmShare:50 },              // PM brought the lead
+      self:  { overhead:15,   pmShare:50 },              // PM brought the lead (patch COMMDEF15: the company default is 15 / 50) __GC_PATCH_COMMDEF15__
       gray:  { overhead:15,   pmShare:40 },              // GrayCo lead
       insuranceThreshold: 350000,                        // gate on GrayCo insurance jobs
       thresholdAppliesTo: 'insurance',                   // 'insurance' | 'all' | 'none'
@@ -103665,7 +103691,7 @@ window._gcPayApprove = function(day){
   window._gcStructureFor = function(pmName){
     var all=loadAll();
     var s=all[pmName];
-    if(!s) return defaults();
+    if(!s || s.useDefault) return defaults();   /* patch COMMDEF15: "Use company default" (CLOSEOUT2d: the saved company default) */
     var d=defaults();
     return {
       self:  { overhead: s.self&&s.self.overhead!=null ? n(s.self.overhead) : d.self.overhead,
@@ -103792,6 +103818,41 @@ window._gcPayApprove = function(day){
   };
 
   // ── Per-PM structure editor ──────────────────────────────────────────────
+  /* patch COMMDEF15: "Uses company default" vs "Own rate" (by the saved record, never by name) */
+  function rateKind(name){
+    var s=loadAll()[name];
+    if(!s || s.useDefault) return { own:false, label:'Uses company default' };
+    return { own:true, label: s.seeded ? 'Own rate (copied when hired)' : 'Own rate' };
+  }
+  window._gcCommissionRateKind = rateKind;
+  function chip(k){ return '<span data-cs-kind="'+(k.own?'own':'default')+'" style="display:inline-block;padding:2px 7px;border-radius:10px;font-size:10.5px;font-weight:700;'+(k.own?'background:#fef3c7;color:#92400e;':'background:#ecfdf5;color:#065f46;')+'">'+esc(k.label)+'</span>'; }
+  function ratesTable(users){
+    var all=loadAll(), d=defaults(), seen={}, names=[];
+    users.forEach(function(u){ if(u && u.name && (/\b(pm|apm)\b|project manager|manager|admin|owner/i.test(String(u.role||'')+' '+String(u.title||'')) || all[u.name]) && !seen[u.name]){ seen[u.name]=1; names.push(u.name); } });
+    Object.keys(all).forEach(function(k){ if(!seen[k] && k.charAt(0)!=='_'){ seen[k]=1; names.push(k); } });
+    /* patch CLOSEOUT2d: the company default — editable by admins (by role), read-only for everyone else; last change shown */
+    var cr=companyRec(), last=cr && Array.isArray(cr.log) && cr.log[0], inp=function(id,v,st){ return '<input id="'+id+'" type="number" step="'+st+'" value="'+v+'" style="width:100%;padding:7px;border:1px solid #ccd;border-radius:6px">'; };
+    var cd='<div data-cs-company="1" style="border:1px solid #dde;border-radius:9px;padding:10px 12px;margin-bottom:12px">'
+      +'<div style="font-weight:800;font-size:13px">Company default'+(cr?'':' <span style="font-weight:600;color:#667;font-size:11px">(built-in — nothing saved yet)</span>')+'</div>'
+      +(isAdminNow()
+        ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:6px">'
+          +'<div><label style="font-size:11px">Own leads — overhead %</label>'+inp('_cs_cd_so',d.self.overhead,'0.1')+'</div>'
+          +'<div><label style="font-size:11px">Own leads — PM share %</label>'+inp('_cs_cd_ss',d.self.pmShare,'1')+'</div>'
+          +'<div><label style="font-size:11px">GrayCo leads — overhead %</label>'+inp('_cs_cd_go',d.gray.overhead,'0.1')+'</div>'
+          +'<div><label style="font-size:11px">GrayCo leads — PM share %</label>'+inp('_cs_cd_gs',d.gray.pmShare,'1')+'</div></div>'
+          +'<button id="_cs_cd_save" style="margin-top:8px;background:#166534;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer">Save company default</button>'
+        : '<div style="font-size:12px;margin-top:4px">Own leads '+d.self.overhead+'% / '+d.self.pmShare+'% · GrayCo leads '+d.gray.overhead+'% / '+d.gray.pmShare+'% <span style="color:#667">(admins change this)</span></div>')
+      +(last?'<div data-cs-company-last="1" style="font-size:11px;color:#667;margin-top:6px">Last changed by '+esc(last.by)+' on '+esc(String(last.at).slice(0,10))+'</div>':'')
+      +'<div id="_cs_cd_msg" style="font-size:12px;margin-top:4px"></div></div>';
+    var td='padding:5px 6px;border-bottom:1px solid #eee;';
+    return cd+'<div style="border:1px solid #dde;border-radius:9px;padding:10px 12px;margin-bottom:12px">'
+      +'<div style="font-weight:800;font-size:13px">Every PM’s rates</div>'
+      +'<div style="font-size:11px;color:#667;margin:2px 0 6px">Company default: own leads '+d.self.overhead+'% overhead / '+d.self.pmShare+'% to the PM · GrayCo leads '+d.gray.overhead+'% / '+d.gray.pmShare+'%.</div>'
+      +'<div style="overflow-x:auto"><table data-cs-rates="1" style="width:100%;border-collapse:collapse;font-size:12px"><tr style="text-align:left;color:#556"><th style="'+td+'">PM</th><th style="'+td+'">Own leads</th><th style="'+td+'">GrayCo leads</th><th style="'+td+'"></th></tr>'
+      +names.map(function(nm){ var st=window._gcStructureFor(nm), k=rateKind(nm);
+        return '<tr data-cs-row="'+esc(nm)+'"><td style="'+td+'">'+esc(nm)+'</td><td style="'+td+'white-space:nowrap">'+st.self.overhead+'% / '+st.self.pmShare+'%</td><td style="'+td+'white-space:nowrap">'+st.gray.overhead+'% / '+st.gray.pmShare+'%</td><td style="'+td+'">'+chip(k)+'</td></tr>'; }).join('')
+      +'</table></div></div>';
+  }
   window._gcEditCommissionStructure = async function(pmName){
     var users=window.__GC_LIVE('users',window.__GC_NE(window._crm&&window._crm.users)||await window.idbGet('users')||[]);
     var pms=users.filter(function(u){ return u && u.name; }).map(function(u){ return u.name; });
@@ -103807,6 +103868,8 @@ window._gcPayApprove = function(day){
       +'<select id="_cs_pm" style="width:100%;padding:9px;margin:3px 0 14px;border:1px solid #ccd;border-radius:7px;font-size:13px">'
         +pms.map(function(p){ return '<option'+(p===who?' selected':'')+'>'+esc(p)+'</option>'; }).join('')
       +'</select>'
+      +'<div style="margin:-8px 0 12px;font-size:12px">'+esc(who)+': '+chip(rateKind(who))+'</div>'   /* patch COMMDEF15 */
+      +ratesTable(users)
       +'<div style="border:1px solid #dde;border-radius:9px;padding:13px;margin-bottom:12px">'
         +'<div style="font-weight:800;font-size:13px;margin-bottom:8px">Jobs the PM brought in</div>'
         +'<div style="display:flex;gap:10px">'
@@ -103837,6 +103900,7 @@ window._gcPayApprove = function(day){
         +'On Mississippi jobs the 3.5% contractor’s tax always comes off before overhead and before the split. That is fixed and applies to everyone.</div>'
       +'<div style="display:flex;gap:8px">'
         +'<button id="_cs_save" style="flex:1;background:#166534;color:#fff;border:none;border-radius:8px;padding:11px;font-weight:800;cursor:pointer">Save structure</button>'
+        +(rateKind(who).own ? '<button id="_cs_def" style="background:#fff;border:1px solid #d1d5db;border-radius:8px;padding:11px 14px;font-weight:700;cursor:pointer">Use company default</button>' : '')   /* patch COMMDEF15 */
         +'<button id="_cs_cancel" style="background:#e5e7eb;border:none;border-radius:8px;padding:11px 18px;font-weight:700;cursor:pointer">Cancel</button>'
       +'</div><div id="_cs_msg" style="font-size:12.5px;margin-top:10px;color:#556"></div></div>';
     document.body.appendChild(ov);
@@ -103845,6 +103909,22 @@ window._gcPayApprove = function(day){
       ov.remove(); window._gcEditCommissionStructure(this.value);
     };
     document.getElementById('_cs_cancel').onclick=function(){ ov.remove(); };
+    /* patch COMMDEF15: back to the company default — the old structure stays on the record (archived, never deleted) */
+    /* patch CLOSEOUT2d: save the company default (admins; the core checks again) */
+    var _csCd=document.getElementById('_cs_cd_save');
+    if(_csCd) _csCd.onclick=async function(){
+      var g=function(id){ return (document.getElementById(id)||{}).value; };
+      var r=await window._gcSaveCompanyCommissionDefault({ self:{ overhead:g('_cs_cd_so'), pmShare:g('_cs_cd_ss') }, gray:{ overhead:g('_cs_cd_go'), pmShare:g('_cs_cd_gs') } });
+      var m=document.getElementById('_cs_cd_msg'); if(m){ m.style.color=r.ok?'#166534':'#b45309'; m.textContent=r.msg; }
+      if(r.ok){ var nm=(document.getElementById('_cs_pm')||{}).value; setTimeout(function(){ try{ ov.remove(); }catch(e){} window._gcEditCommissionStructure(nm); }, 700); }
+    };
+    var _csDef=document.getElementById('_cs_def');
+    if(_csDef) _csDef.onclick=async function(){
+      var name=document.getElementById('_cs_pm').value, all=loadAll(), was=all[name];
+      all[name]={ useDefault:true, archived: was ? [Object.assign({ archivedAt:new Date().toISOString() }, was)].concat((was && was.archived) || []).slice(0,10) : [], updatedAt:new Date().toISOString() };
+      await saveAll(all);
+      ov.remove(); window._gcEditCommissionStructure(name);
+    };
     document.getElementById('_cs_save').onclick=async function(){
       var name=document.getElementById('_cs_pm').value;
       var all=loadAll();
@@ -114529,7 +114609,7 @@ var SRCK='gc_source_structures';
 function defaultSources(){
   return {
     grayco:    {label:'GrayCo lead',          overhead:15,   pmShare:40, threshold:false},
-    pm:        {label:'PM brought it in',     overhead:12.5, pmShare:50, threshold:false},
+    pm:        {label:'PM brought it in',     overhead:15,   pmShare:50, threshold:false},   /* patch COMMDEF15 */
     insurance: {label:'Insurance job (GrayCo)',overhead:15,  pmShare:40, threshold:true},
     referral:  {label:'Referral',             overhead:15,   pmShare:40, threshold:false},
     companycam:{label:'Came in from CompanyCam', overhead:15, pmShare:40, threshold:false}
@@ -180859,26 +180939,10 @@ function closeoutTick(){
   return n;
 }
 function closeout(pid, paid){
-  var p = A.proj(pid); if (!p || p.closeout) return Promise.resolve(null);
-  if (!(window._gcAutoGate ? window._gcAutoGate('closeout_autopilot', 1, [s(p.name || pid)]) : false)) return Promise.resolve(null);   /* patch AUTOPANEL: no complete + archive by itself */
-  var due = addMonths(paid, 11), year = s(paid).slice(0, 4) || today().slice(0, 4);
-  return A.saveProject(pid, function(q){
-    if (q.closeout) return false;
-    q.closeout = { at: nowIso(), paid: paid, year: year, by: 'Automations' };
-    q.checkup11Due = due;
-    if (!s(q.checkupDue) || s(q.checkupDue) > due) q.checkupDue = due;   /* AUT3's checkup e-mail (approval) at 11 months */
-    if (!DONE_RX.test(s(q.status))) { q.status = 'completed'; q.statusChangedAt = nowIso(); }
-    q.completedAt = q.completedAt || q.completionDate || paid;
-    q.closedAt = q.closedAt || nowIso(); q.archived = true; q.archivedAt = nowIso(); q.archiveYear = year;
-    A.jobNote(q, '🏁 Final invoice paid (' + paid + ') — closeout: warranty certificate to the portal, thank-you + review request to ✅ Approvals, 11-month checkup on ' + due + ', job closed and archived for ' + year + '.');
-  }).then(function(saved){
-    if (!saved) return null;
-    stats.closeouts++;
-    try { if (W._gcAut3) { W._gcAut3.markLive(pid); ST(function(){ try { W._gcAut3.closeoutWarranty(pid); } catch (e) {} }, 1500); } } catch (e) {}
-    try { if (W._gcQueueCustomerEmail && s(saved.clientEmail || saved.customerEmail)) W._gcQueueCustomerEmail({ kind: 'thank_you', projectId: pid }); } catch (e) {}
-    A.emit('gc:closeout', { pid: pid, paid: paid, checkup: due });
-    return saved;
-  });
+  /* patch CLOSEOUT2 (owner 12/17): nothing completes or archives a job by itself. The server sends the job's PM the closeout checklist
+     notice (srvjobs closeout_autopilot); the PM (or an admin / the office) taps ✅ Close out job once it is fully paid (pmcloseout.js),
+     which also sets the 11-month check-up date below. The old code: tools/archive/closeout_autopilot_page.js. */
+  return Promise.resolve(null);
 }
 function checkupTick(){
   if (!signedIn()) return 0;
@@ -188723,7 +188787,7 @@ function migrate(){
       jobs.push(kvGet('gc_commission_structures').then(function(cloud){
         var cs = Object.assign({}, (cloud && typeof cloud === 'object') ? cloud : {}, lsJ('gc_commission_structures', {}) || {});
         if (Object.keys(cs).some(function(k){ return norm(k) === norm(one.name); })) return;
-        cs[s(one.name)] = { self: { overhead: 12.5, pmShare: 50 }, gray: { overhead: 15, pmShare: 40 }, insuranceThreshold: 350000, thresholdAppliesTo: 'insurance', minMargin: 0, seeded: true };
+        cs[s(one.name)] = { self: { overhead: 15, pmShare: 50 }, gray: { overhead: 15, pmShare: 40 }, insuranceThreshold: 350000, thresholdAppliesTo: 'insurance', minMargin: 0, seeded: true };
         try { localStorage.setItem('gc_commission_structures', JSON.stringify(cs)); } catch (e) {}
         return kvPut('gc_commission_structures', cs);
       }, function(){}));
@@ -200727,7 +200791,7 @@ function when(iso){ var t = Date.parse(iso || ''); if (!t) return ''; try { retu
 /* patch AUTOPANEL (coordinator 11/02): automations that act on what is waiting NOW when switched on (not on a clock) — the
    switch-on asks first and says how many items are waiting: the page counts the draws itself; otherwise the last
    "would have done N" the automation recorded while it was OFF */
-var STATE = { expense_job_autofill: 'expenses to put on jobs', proposal_maker: 'estimates (proposal PDFs)', supplier_po_drafts: 'signed estimates (supplier orders)', cc_pct_sync: 'job % updates from CompanyCam', auto_mark_paid: 'invoices marked paid', job_stages: 'draw invoices / stage steps', legacy_progress_billing: 'progress draws', progress_autodraw: 'draw invoices', appt_confirmations: 'appointment messages', bid_result_emails: 'bid-result e-mails to GCs',
+var STATE = { expense_job_autofill: 'expenses to put on jobs', proposal_maker: 'estimates (proposal PDFs)', supplier_po_drafts: 'signed estimates (supplier orders)', auto_mark_paid: 'invoices marked paid', job_stages: 'draw invoices / stage steps', legacy_progress_billing: 'progress draws', progress_autodraw: 'draw invoices', appt_confirmations: 'appointment messages', bid_result_emails: 'bid-result e-mails to GCs',
   auto_100: 'jobs set to 100 %', closeout_autopilot: 'job closeouts', mailed_invoice_booking: 'e-mailed invoices / receipts', ms_tax_add: 'Mississippi estimates', lead_auto_assign: 'held leads', companycam_new_jobs: 'new CompanyCam projects' };
 function drawsWaiting(){
   try {
@@ -200876,7 +200940,7 @@ function render(box){
   };
   box.onclick = function(ev){
     var t = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-gcap'); if (!t || !adm) return;
-    var pile = Object.keys(STATE).filter(function(k){ return !st.settings[k]; }).map(function(k){ return '• ' + R.BY[k].name + ': ' + waitingText(waiting(k, st)); });
+    var pile = Object.keys(STATE).filter(function(k){ return R.BY[k] && !st.settings[k]; })   /* patch CLOSEOUT2: only keys still on the list */.map(function(k){ return '• ' + R.BY[k].name + ': ' + waitingText(waiting(k, st)); });
     if (t === 'before' && confirm('Turn on EVERYTHING the CRM did before this panel?\n\nEvery automation goes back ON: invoice and expense auto-posts, draws, job stages, closeout, reminders, sub texts, the monthly price update, CompanyCam new jobs …' + (pile.length ? '\n\n⚠ These will act NOW on what is waiting:\n' + pile.join('\n') : ''))) {
       A.before().then(function(o){ toast(o && o.__status === 200 ? '↺ Everything is ON again, as before.' : 'Could not change it: ' + ((o && o.error) || (o && o.__status)), !(o && o.__status === 200)); render(box); });
     }
@@ -209422,8 +209486,8 @@ function autofill(){
   });
   /* an unlinked expense whose memo carries exactly ONE job's PO → that job — patch AUTOPANEL5: only while ⚡ "Put card
      charges on a job by PO in the memo" (expense_job_autofill) is ON; OFF → "held", it waits in 🔗 Unmatched expenses */
-  var dueE = [];
-  expenses().forEach(function(x){
+  var dueE = [];   /* patch CLOSEOUT2 (owner 12/17): the server's sweep puts these on the job now (srvjobs expense_job_autofill) — not this timer */
+  [].forEach(function(x){
     if (s(x.pid) || x.overhead || (FILLED['e' + x.id] || 0) >= 12) return;
     var hits = posIn(textOf(x)); if (hits.length !== 1) return;
     dueE.push({ x: x, job: hits[0] });
@@ -220076,11 +220140,11 @@ function phonePO(pid, o){
   if (!v) return Promise.resolve({ ok: false, error: 'Pick the supplier.' });
   var email = low(v.orderEmail || v.email || v.contactEmail), n = S.pos.filter(function(x){ return x && s(x.pid) === s(p.id); }).length + 1;
   var po = { id: 'PO_PH_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: p.id, estimateId: s(r.est.id), poNo: s(p.autoPO || 'PO') + '-' + n, supplier: s(v.name || v.company), supplierEmail: email, vendorId: s(v.id), items: items,
-    cost: r2(items.reduce(function(a, i){ return a + i.qty * i.cost; }, 0)), status: email ? 'waiting' : 'needs-supplier', createdAt: nowIso(), updatedAt: nowIso(), by: (s(o.by) || 'PM') + ' (phone order)', source: 'phone' };
-  return savePos([po]).then(function(){ return email ? queuePo(po, p) : null; }).then(function(){
+    cost: r2(items.reduce(function(a, i){ return a + i.qty * i.cost; }, 0)), status: email ? 'draft' : 'needs-supplier', createdAt: nowIso(), updatedAt: nowIso(), by: (s(o.by) || 'PM') + ' (phone order)', source: 'phone' };
+  return savePos([po]).then(function(){ return null; /* patch CLOSEOUT2d: a draft — the phone's 📨 Send step sends it (no ✅ Approvals card) */ }).then(function(){
     if (!email) officeTodo('estin_po_' + po.id, '🚚 Pick the supplier e-mail for PO ' + po.poNo + ' — ' + s(p.name), 'A phone order for ' + po.supplier + ' has no order e-mail (Vendors). Open 📨 Proposals → POs.', p.id);
     note('phone PO ' + po.poNo + ' for ' + po.supplier);
-    return { ok: true, po: { id: po.id, poNo: po.poNo, supplier: po.supplier, status: po.status, pid: po.pid, items: items.map(function(i){ return { desc: i.desc, qty: i.qty, unit: i.unit }; }) } };
+    return { ok: true, po: { id: po.id, poNo: po.poNo, supplier: po.supplier, status: po.status, pid: po.pid, canSend: !!email, items: items.map(function(i){ return { desc: i.desc, qty: i.qty, unit: i.unit }; }) } };
   });
 }
 function makePOs(e, opts){
@@ -220095,17 +220159,33 @@ function makePOs(e, opts){
   var n = 0, list = Object.keys(groups).map(function(k){
     var g = groups[k]; n++;
     return { id: 'PO_' + e.id + '_' + k, pid: p.id, estimateId: e.id, poNo: s(p.autoPO || 'PO') + '-' + n, supplier: g.v.name, supplierEmail: g.v.email, vendorId: g.v.id, items: g.items,
-      cost: r2(g.items.reduce(function(a, i){ return a + i.qty * i.cost; }, 0)), status: g.v.email ? 'waiting' : 'needs-supplier', createdAt: nowIso(), updatedAt: nowIso(), by: 'CRM (signed estimate)' };
+      cost: r2(g.items.reduce(function(a, i){ return a + i.qty * i.cost; }, 0)), status: 'draft', needsSupplier: !g.v.email || undefined, createdAt: nowIso(), updatedAt: nowIso(), by: 'CRM (signed estimate)' };   /* patch CLOSEOUT2: a draft — nothing e-mailed until a person taps 📨 Send */
   });
   var have = S.pos.filter(function(x){ return s(x.estimateId) === s(e.id); }).map(function(x){ return x.id; });
   list = list.filter(function(x){ return have.indexOf(x.id) < 0; });
   return savePos(list).then(function(){
-    return Promise.all(list.filter(function(po){ return po.supplierEmail; }).map(function(po){ return queuePo(po, p); }));   /* patch PMFIELD2: one queuePo() */
+    return null;   /* patch CLOSEOUT2 (owner 12/17): drafts only — no ✅ Approvals card here; 📨 Send on the draft puts the e-mail there */
   }).then(function(){
     setEst(e.id, { estinPO: { at: nowIso(), count: list.length } });
     if (list.some(function(x){ return !x.supplierEmail; })) officeTodo('estin_po_' + e.id, '🚚 Pick the supplier for the material orders — ' + s(p.name), 'Signed estimate "' + s(e.name) + '": some materials have no supplier with an e-mail (Vendors). Open 📨 Proposals → POs.', p.id);
     note(list.length + ' draft purchase order(s) for "' + s(e.name) + '"');
     return { ok: true, count: list.length };
+  });
+}
+/* patch CLOSEOUT2b (owner 12/17: "drafts automatic, a person sends, no approval"): 📨 Send on a draft PO e-mails the supplier now —
+   the server's send (popaper.js 'send': the PO PDF, every send guard, quiet hours → 7 AM), recorded as sent by the person who tapped.
+   No ✅ Approvals card. __GC_PATCH_CLOSEOUT2b__ */
+var POPAPER_FN = '/.netlify/functions/popaper';
+function sendDraftPo(id){
+  var po = S.pos.filter(function(x){ return x && s(x.id) === s(id); })[0]; if (!po) return Promise.resolve({ ok: false, error: 'That order is gone.' });
+  if (s(po.status) !== 'draft') return Promise.resolve({ ok: true, already: true, msg: 'Already sent.' });
+  if (!proj(po.pid)) return Promise.resolve({ ok: false, error: 'No job.' });
+  if (!po.supplierEmail) return Promise.resolve({ ok: false, error: 'Pick the supplier first — ' + s(po.supplier) + ' has no order e-mail (Vendors).' });
+  return savePos([Object.assign({}, po, { sendTappedAt: nowIso() })]).then(function(){ return call(POPAPER_FN, { action: 'send', poId: po.id }); }).then(function(r){
+    r = r || {};
+    if (r.ok && r.po) { var sv = r.po, keep = {}; ['status', 'sentAt', 'sentBy', 'sentTo', 'sentVia', 'sentNote', 'sentHeldFor7am', 'paperNo', 'paper', 'history'].forEach(function(k){ if (sv[k] !== undefined) keep[k] = sv[k]; });
+      S.pos = S.pos.map(function(x){ return x && s(x.id) === s(po.id) ? Object.assign({}, x, keep, { updatedAt: nowIso() }) : x; }); jset(PO_KEY, S.pos); }
+    return r.ok ? { ok: true, msg: s(r.msg) || ('✅ Sent to ' + s(po.supplier)) } : { ok: false, error: s(r.error) || 'Not sent — try again.' };
   });
 }
 function officeTodo(key, label, noteTxt, pid){
@@ -220642,7 +220722,7 @@ function paint(){
   var tabs = '<div class="gces-tabs"><button class="gces-b' + (TAB === 'all' ? ' on' : '') + '" data-es="tab" data-v="all">All (' + list.length + ')</button><button class="gces-b' + (TAB === 'review' ? ' on' : '') + '" data-es="tab" data-v="review">Needs a look (' + review.length + ')</button><button class="gces-b' + (TAB === 'pos' ? ' on' : '') + '" data-es="tab" data-v="pos">🚚 Supplier orders (' + S.pos.length + ')</button>' +
     '<span style="flex:1"></span><button class="gces-b pri" data-es="upload">📤 Upload estimate</button><button class="gces-b" data-es="draft">✨ Draft estimate</button>' + (isAdmin() ? '<button class="gces-b" data-es="tpl">⚙ Proposal template</button>' : '') + (isAdmin() && W._gcEstTpl ? '<button class="gces-b" data-gcpt-open>📄 Estimate templates</button>' : '') + '</div>';
   var body;
-  if (TAB === 'pos') body = S.pos.length ? S.pos.slice().reverse().map(function(po){ var p = proj(po.pid) || {}; return '<div class="gces-row"><div class="t"><b>' + esc(po.poNo) + ' · ' + esc(po.supplier) + '</b><span>' + esc(p.name || po.pid) + ' · ' + po.items.length + ' item(s)' + (isAdmin() || isOffice() ? ' · cost ' + esc(money(po.cost)) : '') + '</span></div><span class="gces-chip ' + (po.status === 'needs-supplier' ? 'bad' : 'w') + '">' + (po.status === 'needs-supplier' ? 'Pick the supplier (Vendors e-mail)' : (W.GCPoPaper && W.GCPoPaper.status(po) !== 'draft') ? W.GCPoPaper.label(po) : 'Draft — e-mail waits on ✅ Approvals') + '</span><button class="gces-b" data-popaper="open" data-id="' + esc(po.id) + '">📄 PO paper</button></div>'; }).join('')   /* patch POPAPER */ : '<div class="gces-note">No supplier orders yet. They are drafted when an estimate is signed.</div>';
+  if (TAB === 'pos') body = S.pos.length ? S.pos.slice().reverse().map(function(po){ var p = proj(po.pid) || {}; return '<div class="gces-row"><div class="t"><b>' + esc(po.poNo) + ' · ' + esc(po.supplier) + '</b><span>' + esc(p.name || po.pid) + ' · ' + po.items.length + ' item(s)' + (isAdmin() || isOffice() ? ' · cost ' + esc(money(po.cost)) : '') + '</span></div><span class="gces-chip ' + (po.status === 'needs-supplier' ? 'bad' : 'w') + '">' + (po.status === 'needs-supplier' ? 'Pick the supplier (Vendors e-mail)' : (W.GCPoPaper && W.GCPoPaper.status(po) !== 'draft') ? W.GCPoPaper.label(po) : s(po.status) === 'waiting' ? 'Waiting on ✅ Approvals' : 'Draft — not sent') + '</span>' + (po.sentNote ? '<span class="gces-chip" data-po-sent="1">' + esc(po.sentNote) + '</span>' : '') + '<button class="gces-b" data-popaper="open" data-id="' + esc(po.id) + '">📄 PO paper</button>' + (s(po.status) === 'draft' ? '<button class="gces-b" data-es="posend" data-id="' + esc(po.id) + '">📨 Send</button>' : '') + '</div>'; }).join('')   /* patch CLOSEOUT2 */   /* patch POPAPER */ : '<div class="gces-note">No supplier orders yet. They are drafted when an estimate is signed.</div>';
   else {
     var rows = (TAB === 'review' ? review : list);
     body = rows.length ? rows.map(function(e){ var st = stateOf(e), p = jobOf(e);
@@ -220750,7 +220830,8 @@ D.addEventListener('click', function(ev){
   if (k === 'now' && e) { setEst(e.id, { estinNow: true }); t.disabled = true; t.textContent = 'Making the proposal…'; return process(Object.assign({}, e, { estinNow: true }), true).then(function(r){ toast(r && r.ok ? 'Proposal made — waiting for approval (not in portal)' : (r && (r.error || r.skip)) || 'Could not make it', !(r && r.ok)); paint(); }); }
   if (k === 'accept' && e) { if (!(e.pid || e.leadId)) { toast('Pick its job first: ✎ Fix lines opens it in the builder, where you link the job.', true); return; } setEst(e.id, { estinReview: false, estinNow: true }); later(function(){ process(estById(e.id)); }, 300); return paint(); }
   if (k === 'fix' && e) { close(); try { if (W._gcOpenEstimateInBuilder) W._gcOpenEstimateInBuilder(Object.assign({}, e, { estinReview: false })); } catch (x) {} return; }
-  if (k === 'pos' && e) return makePOs(e).then(function(r){ toast(r.ok ? r.count + ' supplier order draft(s) — the e-mails wait on ✅ Approvals' : r.error, !r.ok); TAB = 'pos'; open('pos'); });
+  if (k === 'pos' && e) return makePOs(e).then(function(r){ toast(r.ok ? r.count + ' supplier order draft(s) — tap 📨 Send on each to e-mail the supplier' : r.error, !r.ok); TAB = 'pos'; open('pos'); });
+  if (k === 'posend' && id) { t.disabled = true; return sendDraftPo(id).then(function(r){ toast(r.ok ? r.msg : r.error, !r.ok); paint(); }); }   /* patch CLOSEOUT2 */   /* patch CLOSEOUT2b: "✅ Sent to <supplier>" */
   if (k === 'save') return savePending(false);
   if (k === 'savefix') return savePending(true);
   if (k === 'draftsave') { var o2 = OV.__o || {}, kk = OV.querySelector('[data-es="task"]').value, est = draftSave(o2, kk, draftMeas()); if (!est) { toast('Type the measurements first.', true); return; } close(); try { if (W._gcOpenEstimateInBuilder) W._gcOpenEstimateInBuilder(est); } catch (x) {} toast('Draft saved — review and save it in the builder'); return; }
@@ -220885,7 +220966,7 @@ function scan(){
   return loadLists().then(function(){
     var w = pick(estList()), jobs = [];
     hold(w);
-    if (poOn) w.po.forEach(function(e){ jobs.push(function(){ return makePOs(e); }); });
+    if (poOn) w.po.forEach(function(e){ jobs.push(function(){ return makePOs(e, { auto: true }); }); });   /* patch CLOSEOUT2: drafts */
     if (pmOn) w.pm.forEach(function(e){ jobs.push(function(){ return process(e); }); });
     return jobs.slice(0, 6).reduce(function(pr, f){ return pr.then(function(){ return f().catch(function(){}); }); }, Promise.resolve());
   });
@@ -221064,7 +221145,7 @@ function intakeNewDoc(o){
 W._gcEstimateIntake = { upload: intakeUpload, draft: intakeDraft, newGoogleDoc: intakeNewDoc, tasks: function(){ return Object.keys(TASKS).map(function(k){ return { key: k, label: TASKS[k].label, inputs: TASKS[k].inputs.map(function(x){ return { key: x[0], label: x[1] }; }) }; }); },
   prefill: function(task, o){ o = o || {}; return prefill(task, lead(o.leadId), proj(o.jobId || o.pid)); }, openBuilder: function(estId){ var e = estById(estId); try { if (e && W._gcOpenEstimateInBuilder) W._gcOpenEstimateInBuilder(e); } catch (x) {} return !!e; } };
 
-W._gcEstin = { orderLines: orderLines, suppliers: suppliers, phonePO: phonePO /* patch PMFIELD2 */, measure: measureFor, saveMeasure: saveMeasure, open: open, scan: scan, process: process, upload: uploadUi, draft: draftUi, draftLines: draftLines, draftSave: draftSave, proposalHtml: proposalHtml, template: tpl, saveTemplate: saveTpl, pos: function(pid){ return S.pos.filter(function(x){ return !pid || x.pid === pid; }); },
+W._gcEstin = { orderLines: orderLines, suppliers: suppliers, phonePO: phonePO /* patch PMFIELD2 */, sendPo: sendDraftPo /* patch CLOSEOUT2d */, measure: measureFor, saveMeasure: saveMeasure, open: open, scan: scan, process: process, upload: uploadUi, draft: draftUi, draftLines: draftLines, draftSave: draftSave, proposalHtml: proposalHtml, template: tpl, saveTemplate: saveTpl, pos: function(pid){ return S.pos.filter(function(x){ return !pid || x.pid === pid; }); },
   signed: function(est, g){ return markSignedEst(est, g || { signed: true, why: 'marked signed' }, false); }, signBackfill: signBackfill, srcDoc: srcDoc,   /* patch FIELDPASTE */
   makePOs: makePOs, pullInbox: pullInbox, state: function(){ return { runs: S.runs, made: S.made, errors: S.errors, last: S.last, log: S.log.slice(0, 20), pos: S.pos.length, inbox: S.inbox.length }; },
   _t: { readEstimate: readEstimate, fromText: fromText, fromRows: fromRows, csvRows: csvRows, docxText: docxText, xlsxRows: xlsxRows, simplePdfText: simplePdfText, fileText: fileText, ingest: ingest, estimateFrom: estimateFrom, eligible: eligible, sigOf: sigOf, sellLines: sellLines, applyTpl: applyTpl, matchTarget: matchTarget, mailOne: mailOne, stateOf: stateOf, loadLists: loadLists, BOOT: BOOT } };
@@ -327498,13 +327579,14 @@ function paint(){
     h += '<button class="b' + (V.copy === 'supplier' ? ' on' : '') + '" data-po="copy" data-v="supplier">Supplier copy</button>' + (d.internal ? '<button class="b' + (V.copy === 'internal' ? ' on' : '') + '" data-po="copy" data-v="internal">Internal copy (costs)</button>' : '');
     h += '<button class="b" data-po="pdf">⬇ PDF</button><button class="b" data-po="print">🖨 Print</button>';
     if (can.edit && st !== 'closed' && st !== 'void') h += '<button class="b" data-po="edit">✎ Edit</button>';
+    if (can.edit && st === 'draft') h += '<button class="b go" data-po="send">📨 Send to ' + esc(m.supplier.name) + '</button>';   /* patch CLOSEOUT2c __GC_PATCH_CLOSEOUT2c__ */
     if (/^(sent|confirmed|partial|delivered)$/.test(st) && can.receive) h += '<button class="b go" data-po="recv">📦 Mark received</button>';
     if (can.edit) (P.MOVES[st] || []).forEach(function(k){ if (k === 'partial') return; h += '<button class="b' + (k === 'void' ? ' no' : '') + '" data-po="move" data-v="' + k + '">' + (k === 'void' ? 'Void' : 'Mark ' + esc(P.LABEL[k].toLowerCase())) + '</button>'; });
     if (can.owner) h += '<label style="display:flex;gap:6px;align-items:center;font-weight:600;font-size:12.5px;width:auto"><input type="checkbox" data-po="prices" style="width:auto"' + (po.includePrices ? ' checked' : '') + '> Include agreed unit prices on the supplier copy</label>';
   }
   h += '</div><div class="msg ' + (V.bad ? 'bad' : 'ok') + '">' + esc(V.msg) + '</div>';
   if (V.mode === 'paper') {
-    if (st === 'draft') h += '<div style="padding:8px 14px 0;font-size:12.5px;color:#374151">Draft — the supplier gets this copy as a PDF when it is approved in ✅ Approvals' + (po.blockers.length ? ' — <b class="need">' + esc(po.blockers.join(' ')) + '</b>' : '.') + '</div>';
+    if (st === 'draft') h += '<div style="padding:8px 14px 0;font-size:12.5px;color:#374151">Draft — nothing goes to the supplier until someone taps 📨 Send; then they get this copy as a PDF right away (no approval)' + (po.blockers.length ? ' — <b class="need">' + esc(po.blockers.join(' ')) + '</b>' : '.') + '</div>';
     h += '<div class="pv">' + P.html(m, { received: st !== 'draft' }) + '</div>';
   } else if (V.mode === 'edit') h += editHtml(d);
   else if (V.mode === 'recv') h += recvHtml(d);
@@ -327567,7 +327649,7 @@ function list(pid){
     var vs = []; try { vs = arr(W._gcEstin && W._gcEstin.suppliers && W._gcEstin.suppliers()); } catch (e) {}
     var h = '<div class="frm">' + (j.pos.length ? j.pos.slice().reverse().map(function(po){ var c = po.committed;
       return '<div class="row"><div class="t"><b>' + esc(po.paperNo || po.poNo) + ' · ' + esc(po.supplier) + '</b><div class="m">' + arr(po.items).length + ' line(s)' + (po.blockers.length && po.statusNow === 'draft' ? ' · <span class="need">' + esc(po.blockers[0]) + '</span>' : '') + (c && j.can.cost ? ' · internal ' + esc(P.money(c.amount)) + (c.missingCost ? ' (' + c.missingCost + ' line(s) no cost)' : '') : '') + '</div></div><span class="chip ' + esc(po.statusNow) + '">' + esc(po.label) + '</span><button class="b" data-popaper="open" data-id="' + esc(po.id) + '">📄 PO paper</button></div>'; }).join('') : '<div class="row">No purchase orders on this job yet.</div>');
-    if (j.can.edit) h += '<div style="font-weight:800;margin-top:6px">＋ New PO (a draft — it waits in ✅ Approvals)</div><div class="two"><div><label>From</label><select data-n="src"><option value="estimate">The estimate\'s material lines</option><option value="takeoff">The takeoff material list (PlanBuilder / ⚡ Auto takeoff)</option></select></div>' +
+    if (j.can.edit) h += '<div style="font-weight:800;margin-top:6px">＋ New PO (a draft — nothing is sent until you tap 📨 Send)</div><div class="two"><div><label>From</label><select data-n="src"><option value="estimate">The estimate\'s material lines</option><option value="takeoff">The takeoff material list (PlanBuilder / ⚡ Auto takeoff)</option></select></div>' +
       '<div><label>Estimate</label><select data-n="est">' + ests.map(function(e){ return '<option value="' + esc(e.id) + '">' + esc(s(e.name || e.title) || 'Estimate') + '</option>'; }).join('') + '</select></div>' +
       '<div><label>Supplier</label><select data-n="sup"><option value="">— pick the supplier —</option>' + vs.map(function(v){ return '<option value="' + esc(v.id) + '">' + esc(v.name) + (v.email ? '' : ' (no order e-mail)') + '</option>'; }).join('') + '</select></div><div style="display:flex;align-items:end"><button class="b go" data-po="new" data-pid="' + esc(pid) + '">🚚 Make the PO draft</button></div></div>';
     o.querySelector('.pv').innerHTML = h + '<div class="msg"></div></div>';
@@ -327640,6 +327722,7 @@ D.addEventListener('click', function(ev){
   if (a === 'edit') { V.mode = 'edit'; V.msg = ''; return paint(); }
   if (a === 'recv') { V.mode = 'recv'; V.msg = ''; return paint(); }
   if (a === 'back') { V.mode = 'paper'; V.msg = ''; return paint(); }
+  if (a === 'send') { t.disabled = true; return call({ action: 'send', poId: V.d.po.id }).then(function(j){ after(j, (j && j.msg) || ('✅ Sent to ' + s(V.d.po.supplier))); }); }   /* patch CLOSEOUT2c */
   if (a === 'move') { var to = t.getAttribute('data-v'); t.disabled = true; return call({ action: 'status', poId: V.d.po.id, to: to }).then(function(j){ after(j, 'PO marked ' + P.LABEL[to].toLowerCase()); }); }
   if (a === 'save') {
     var q = function(sel){ var x = o.querySelector(sel); return x ? x.value : ''; }, patch = { neededBy: q('[data-e="neededBy"]'), shipTo: q('[data-e="shipTo"]'), notes: q('[data-e="notes"]'), siteContact: { name: q('[data-e="scName"]'), phone: q('[data-e="scPhone"]') } };
@@ -327658,7 +327741,7 @@ D.addEventListener('click', function(ev){
     t.disabled = true; var pid = t.getAttribute('data-pid');
     return call({ action: 'create', pid: pid, source: v('src'), estimateId: v('est'), vendorId: v('sup') }).then(function(j){
       if (!j || !j.ok) { t.disabled = false; m.className = 'msg bad'; m.textContent = (j && j.error) || 'Not made — try again.'; return; }
-      toast('🚚 PO ' + s(j.po.paperNo || j.po.poNo) + ' draft made' + (j.noEmail ? ' — the supplier has no order e-mail (Vendors)' : ' — it waits in ✅ Approvals')); open(j.po.id);
+      toast('🚚 PO ' + s(j.po.paperNo || j.po.poNo) + ' draft made' + (j.noEmail ? ' — the supplier has no order e-mail (Vendors)' : ' — tap 📨 Send when it is ready')); open(j.po.id);
     });
   }
 }, true);
@@ -336071,7 +336154,7 @@ SHEETS.order = function(p){
     ol.lines.map(function(l){ return '<div class="gc-pj-card" data-ol="' + l.i + '" style="display:flex;align-items:center;gap:10px"><input type="checkbox" data-ol-on aria-label="Order ' + esc(l.desc) + '" style="width:26px;height:26px;flex:none;-webkit-appearance:checkbox;appearance:auto;accent-color:#2563eb;padding:0;margin:0"><div style="flex:1;min-width:0"><b>' + esc(l.desc) + '</b><div class="m">' + esc([l.cat, l.sup].filter(Boolean).join(' · ')) + '</div></div>' +
       '<input data-ol-q inputmode="decimal" placeholder="enter qty" oninput="var c=this.parentNode.querySelector(\'[data-ol-on]\');if(c&&this.value.trim())c.checked=true" value="' + esc(l.qty) + '" style="width:92px;flex:none"><span class="m" style="width:36px;flex:none">' + esc(l.unit) + '</span></div>'; }).join('') +
     '<label for="gc-pj-sup">Supplier</label><select id="gc-pj-sup" data-ol-sup><option value="">— pick the supplier —</option>' + SUP.map(function(v){ return '<option value="' + esc(v.id || v.name) + '"' + (low(v.name) === low(pre) ? ' selected' : '') + '>' + esc(v.name) + (v.email ? '' : ' (no order e-mail yet)') + '</option>'; }).join('') + '</select>' +
-    '<div class="note">This makes a PO DRAFT. It waits in ✅ Approvals — nothing goes to the supplier until it is approved, and the supplier sees items and quantities only.</div><div class="gc-pj-st" role="status"></div></div>';
+    '<div class="note">This makes a PO DRAFT. Next you see what goes out and tap 📨 Send — nothing goes to the supplier before that tap (no approval), and the supplier sees items and quantities only.</div><div class="gc-pj-st" role="status"></div></div>';
   var o = frame('🚚 Order materials', p.name, h, btn('sheet:subs', '‹ Back', pid) + '<button type="button" class="gc-pj-b pri" data-pj-po>🚚 Make the PO draft</button>');
   o.querySelector('[data-pj-po]').addEventListener('click', function(){
     var picks = [], noQty = 0;
@@ -336082,7 +336165,19 @@ SHEETS.order = function(p){
     var b = this; b.disabled = true; b.textContent = 'Saving…';
     Promise.resolve(E.phonePO(pid, { estimateId: ol.est.id, picks: picks, supplier: sv, by: myName() })).then(function(r){
       if (!r || !r.ok) { b.disabled = false; b.textContent = '🚚 Make the PO draft'; stat(o, (r && r.error) || 'Not saved — try again.', true); return; }
-      ST.saves.push('po'); toast('🚚 PO ' + r.po.poNo + ' draft made — it waits in ✅ Approvals.'); SHEETS.subs(proj(pid) || p, [r.po]); repaintSoon();
+      ST.saves.push('po'); repaintSoon();
+      if (!r.po.canSend || !E.sendPo) { toast('🚚 PO ' + r.po.poNo + ' draft made — the supplier has no order e-mail yet (Vendors).'); SHEETS.subs(proj(pid) || p, [r.po]); return; }
+      /* patch CLOSEOUT2d __GC_PATCH_CLOSEOUT2d__: the send step — what goes out, then the person's tap sends it */
+      var po1 = r.po, sh = frame('🚚 Send the order', p.name, '<div class="gc-pj-card" data-pj-sendpo="' + esc(po1.id) + '"><b>PO ' + esc(po1.poNo) + ' · ' + esc(po1.supplier) + '</b><div class="m" style="margin-top:6px;line-height:1.6">' +
+        arr(po1.items).map(function(i){ return '• ' + esc(i.desc) + ' — ' + esc(i.qty) + ' ' + esc(i.unit); }).join('<br>') + '</div></div><div class="note">Tap 📨 Send and ' + esc(po1.supplier) + ' gets it now as a PDF (items and quantities only — no prices, no approval). Later keeps it a draft on Supplier orders.</div><div class="gc-pj-st" role="status"></div>',
+        btn('sheet:subs', 'Later', pid) + '<button type="button" class="gc-pj-b pri" data-pj-send>📨 Send to ' + esc(po1.supplier) + '</button>');
+      sh.querySelector('[data-pj-send]').addEventListener('click', function(){
+        var b2 = this; b2.disabled = true; b2.textContent = 'Sending…';
+        Promise.resolve(E.sendPo(po1.id)).then(function(r2){
+          if (!r2 || !r2.ok) { b2.disabled = false; b2.textContent = '📨 Send to ' + po1.supplier; stat(sh, (r2 && r2.error) || 'Not sent — try again.', true); return; }
+          toast(s(r2.msg) || ('✅ Sent to ' + po1.supplier)); SHEETS.subs(proj(pid) || p, [Object.assign({}, po1, { status: 'sent' })]); repaintSoon();
+        }, function(e){ warn(e); b2.disabled = false; b2.textContent = '📨 Send to ' + po1.supplier; stat(sh, 'Not sent — try again.', true); });
+      });
     }, function(e){ warn(e); b.disabled = false; b.textContent = '🚚 Make the PO draft'; stat(o, 'Not saved — try again.', true); });
   });
   return o;
@@ -336704,7 +336799,8 @@ W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, roles
 <script src="payreview-core.js"></script>   <!-- PAYREVIEW: the payroll rules (the server requires the same file) -->
 <script src="payreview-ui.js" id="gc-patch-payreview"></script>   <!-- PAYREVIEW: every 2 weeks, ADP gross + hours from the approved run, one file per company -->
 <script src="contractadmin.js" id="gc-patch-contractadmin"></script>   <!-- CONTRACTADMIN (owner 12/14): pay contracts are admin only; the office sees the pay -->
-<script src="pmcloseout.js" id="gc-patch-pmcloseout"></script>   <!-- PMCLOSEOUT (owner 12/14): the PM's own closeout makes a job Complete and releases the PM's job pay -->
+<script src="pmcloseout.js" id="gc-patch-pmcloseout"></script>
+<script src="paymatch-ui.js" id="gc-patch-closeout2"></script>   <!-- __GC_PATCH_CLOSEOUT2__ (owner 12/17): "💵 Which invoice is this payment for?" sheet -->   <!-- PMCLOSEOUT (owner 12/14): the PM's own closeout makes a job Complete and releases the PM's job pay -->
 <script src="moneyreview.js"></script>   <!-- patch MONEYREVIEW: pay app = the invoice, the Retainage tile, the bank payment file -->
 <script src="moneystrip.js"></script>   <!-- patch MONEYSTRIP: Contract first, costs waiting for approval (tap to approve), needs contract amount -->
 <script src="onesource-core.js"></script>   <!-- patch ONESOURCE: the shared rules (netlify/functions/portal.js uses the same file) -->

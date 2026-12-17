@@ -136,8 +136,8 @@ var ROWS = [
   ['appt_confirmations', 'cust', 'A', 0, 0, 'server', 'Appointment confirmations', 'SCHEDREVIEW (owner 12/13, approved): a customer appointment made or moved (14 days out or less) gets a confirmation, and a reminder at 4 PM the day before. OFF until data-entry mode ends Jan 1 2027 (the go-live turns it on), then automatic — never in the customer quiet hours (waits for 7 AM), never a sub / crew name or a price, never a sub work day, commercial jobs only when turned on for the job. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand.'],   /* patch SCHEDREVIEW */
   ['thank_you_queue', 'cust', 'A', 0, 1, 'server', '🙏 Text: thank-you + Google review (paid completion)', 'ONE text when a job becomes Completed (a job can only be Completed once every customer invoice is paid and the contract is fully billed): thank you + the Google review link (the review-link setting). Text: “Hi Sample, thank you for choosing GrayCo for Roof & Kitchen! It was a pleasure working with you. If you have a minute, a Google review helps us a lot: https://g.page/… — Dana. Reply STOP to opt out.” Once per job (never again on a re-open / re-complete); 7 AM–6 PM only; mobile number + STOP / caps apply; none for a commercial job, a customer with an open warranty claim, or when no review link is set. Before 12/17 it was an ✅ Approvals card when a job was paid off (OFF; go-live kept it off). Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],   /* patch CUSTTEXT3 (was: page, a card when paid off) */
   ['proposal_maker', 'cust', 'C', 0, 0, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
-  ['expense_job_autofill', 'rec', 'C', 0, 0, 'page', 'Put card charges on a job by PO in the memo', 'Every minute (every 5 s while the CRM loads) an expense on no job whose memo carries exactly one job\'s PO is put on that job. OFF: nothing moves; the job\'s Expenses tab lists it under "🔗 Unmatched expenses" to link with one tap.'],
-  ['supplier_po_drafts', 'rec', 'C', 0, 0, 'page', 'Supplier order drafts', 'After an estimate or its job is signed, drafts one purchase order per supplier from its material lines and puts each PO e-mail on ✅ Approvals. OFF: nothing in the background; "🚚 Draft supplier orders" still makes them.'],
+  ['expense_job_autofill', 'rec', 'C', 0, 1, 'server', 'Put card charges on a job by PO in the memo', 'Owner 12/17 (CLOSEOUT2): ON — the server sweep (every 15 min, no browser timer) puts a card charge on no job whose memo carries exactly ONE job\'s PO on that job. Never twice, never a charge someone already put on a job by hand. Two POs or none → it waits in 🔗 Unmatched expenses.'],   /* patch CLOSEOUT2 */
+  ['supplier_po_drafts', 'rec', 'C', 0, 1, 'server', 'Supplier order drafts', 'Owner 12/17 (CLOSEOUT2): ON, no approval. When an estimate is finished or its job is signed, the server drafts the supplier material list — one DRAFT purchase order per supplier — from the material lines wherever they are (estimate items, the job\'s takeoff, plan builder materials). The drafts sit on the job\'s 🚚 Supplier orders. Nothing is e-mailed to a supplier until a person taps 📨 Send on the draft; that tap e-mails the supplier right away with the PO PDF (no ✅ Approvals card; 7 PM–7 AM it goes at 7 AM) and the PO records who sent it.'],   /* patch CLOSEOUT2, CLOSEOUT2b */
   /* ── sub sends (A) ── */
   ['sub_schedule_texts', 'sub', 'A', 0, 1, 'server', 'Sub schedule texts', 'SCHEDREVIEW (owner 12/13): about 1 h before each start — ONLY to a sub who turned “Text me schedule reminders” on in their portal, and only once texting (Twilio) is set up; never 6 PM–7 AM, never in data-entry mode, STOP always wins. No evening text any more: the sub portal shows “📅 Tomorrow” instead.'],   /* patch SCHEDREVIEW */
   ['sub_firstday_text', 'sub', 'A', 0, 0, 'server', 'Sub first-day text', 'A sub’s first-day text with the portal link. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only unless “Schedule reminder” is ticked there.'],
@@ -150,7 +150,7 @@ var ROWS = [
   ['price_index_monthly', 'rec', 'C', 0, 0, 'server', 'Monthly price update (PPI) — retired, replaced by 💲 Price check', 'Stays OFF (owner 12/17: not the whole catalog by an index). It would move every Products price by the national Producer Price Index change; the 💲 Price check proposes real supplier prices for the tracked materials instead, and a person accepts each one.'],
   ['code_watch_monthly', 'rec', 'C', 0, 1, 'server', 'Monthly building-code check', 'On the 2nd, reads each county / city / state code page once; a clearly adopted new edition switches on its start date (one info card), anything unclear waits in Approvals (owner 12/15: always update new codes).'],
   ['store_prices_monthly', 'rec', 'C', 0, 1, 'server', 'Monthly supplier prices (Home Depot, Lowe\'s …)', 'On the 1st, reads each linked supplier product page once; changes over 10% wait in Approvals, smaller ones apply and are logged (owner 12/15: yes).'],
-  ['companycam_new_jobs', 'rec', 'C', 0, 0, 'both', 'CompanyCam "make new jobs"', 'A new 2026+ CompanyCam project becomes a Bidding job with its PM. This is how PM jobs arrive from CompanyCam — while it is OFF, new projects wait on the review list.'],
+  ['companycam_new_jobs', 'rec', 'C', 0, 1, 'both', 'New photo projects → PM jobs (GrayCo Photos + CompanyCam)', 'Owner 12/17 (CLOSEOUT2): a new GrayCo Photos project or a new 2026+ CompanyCam project that is not in the CRM becomes a Bidding job counted as that PM\'s own job (lead origin rules: own lead only when it was never in the CRM before) and goes to review — a ✅ Approvals card for the admins; if no admin acts in 24 hours the office can approve it too. Approve = own lead confirmed; Not approved = a GrayCo lead. A project with no customer phone / e-mail still waits on the review list.'],   /* patch CLOSEOUT2 */
   ['approval_escalation', 'rec', 'C', 0, 0, 'server', 'Approval escalation', 'An admin-step approval waiting 24 h becomes approvable by the office.'],
   /* CUSTTEXT2 (owner 11/19, later the same day — replaces NOCUSTTEXT's one OFF switch "lead_customer_autotext"): "if the lead is good, a PM will
      reach out shortly" from the GrayCo number, and the qualify texts ("they'll vet our calls better"). Both still wait for data-entry mode to
@@ -167,18 +167,18 @@ var ROWS = [
   ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal). Owner decision 12/13: stays OFF — it sends to a customer without a person approving it. Never part of “turn on everything”.', 0, 1],
   ['expense_autopost', 'rec', 'C', 0, 0, 'page', 'Expense 5-day auto-post', 'Matched expenses are posted to the job P&L after 5 days; unmatched ones escalated.'],
   ['progress_autodraw', 'rec', 'C', 0, 1, 'page', 'Progress-slider auto-draw', 'A person dragging a job\'s progress past a draw milestone makes that draw\'s invoice (several at once: one invoice). Pay on completion or no schedule: only 100% makes the final invoice, due on completion + the job\'s 15 / 30 days. It reaches the customer portal 2 minutes later (Undo until then). No e-mail or text; a past job and automatic % changes are never billed this way.'],   /* patch PAYTERMS2 (owner 12/17): ON by default */
-  ['cc_pct_sync', 'rec', 'C', 0, 0, 'page', 'CompanyCam % -> job %', 'Every 2 minutes copies the progress % read from CompanyCam notes into the job % of each active job (a draw then still needs "Progress-slider auto-draw"). OFF: the job % is left alone.'],
-  ['auto_mark_paid', 'rec', 'C', 0, 0, 'page', 'Invoice auto-mark-paid (amount match)', 'Every 2 minutes marks an open client invoice PAID (and puts it on the books) when a payment recorded on the same job has the same amount. A guess: the payment names no invoice and the match is not saved. OFF: nothing is marked; mark invoices paid by hand.'],
+  /* patch CLOSEOUT2 (owner 12/17: "take it off"): 'cc_pct_sync' (CompanyCam % -> job %) is retired — removed from this list; the page's code path is archived (tools/archive/cc_pct_sync_page.js). */
+  ['auto_mark_paid', 'rec', 'C', 0, 1, 'server', 'Invoice auto-mark-paid (smart match)', 'Owner 12/17 (CLOSEOUT2): the server sweep (every 15 min) matches each recorded payment to an open customer invoice by customer name, address, job name, PO, the invoice number in the memo / reference, the amount (exact or the remaining balance) and the date. A strong match with the amount agreeing and no other candidate → marked paid (a part payment lowers the balance), with a note of how it matched. Anything less certain → an office card "Which invoice is this payment for?" with the top 3. Never on the amount alone when 2+ open invoices have that amount.'],   /* patch CLOSEOUT2 */
   ['legacy_progress_billing', 'rec', 'C', 0, 0, 'page', 'Legacy progress-billing timer', 'Schedule milestone passed + % reached → a draft client invoice.'],
   ['legacy_autoflag_notes', 'rec', 'C', 0, 0, 'page', 'AUTO-FLAG job notes', 'Writes "⚠️ AUTO-FLAG …", "[PM] …", "🔴 CRITICAL …" lines into job notes.'],
   ['legacy_po_route', 'rec', 'C', 0, 0, 'page', 'Invoice PO auto-route', 'An invoice with a PO and no job gets its job set.'],
   ['job_stages', 'rec', 'C', 0, 0, 'page', 'AUT3 job stages', 'Kickoff (deposit draft, welcome), stage changes, schedule shifts and the % from the schedule, the final invoice at Complete, Certificate of Completion, check-ups. A draw because the % moved also needs "Progress-slider auto-draw" ON.'],
   ['auto_100', 'rec', 'C', 0, 0, 'page', 'Auto-100 %', 'A completed job or a sent final invoice sets progress to 100 %.'],
-  ['closeout_autopilot', 'rec', 'C', 0, 0, 'page', 'Closeout autopilot', 'Final invoice fully paid → job completed and archived, warranty certificate, check-up.'],
-  ['commission_sweep', 'rec', 'C', 0, 0, 'page', 'Commission sweep', 'A fully collected job gets its commission worked out and a check queued on the pay run.'],
+  ['closeout_autopilot', 'staff', 'B', 0, 1, 'server', 'Closeout checklist notice', 'Owner 12/17 (CLOSEOUT2): when a job\'s work is done (100 %, the final invoice sent, or the PM marks the work complete) the job\'s PM gets a 🔔 + To-Do with the closeout papers checklist (warranty certificate, certificate of completion, final photos, lien waivers, permit final, the closeout list). The papers are encouraged, not required. The PM taps ✅ Close out job once the job is fully paid: that completes the job, starts the PM\'s commission and sends the "job closed out" event the customer portal hooks for its thank-you. It never completes or archives a job by itself.'],   /* patch CLOSEOUT2 */
+  ['commission_sweep', 'rec', 'C', 0, 0, 'page', 'Commission sweep (timer)', 'Keep OFF (owner 12/17): a PM\'s commission starts only when the PM taps ✅ Close out job on a fully paid job — that works it out and queues it on the pay run. This switch is only the old background sweep.'],
   ['mailed_invoice_booking', 'rec', 'C', 0, 0, 'page', 'E-mailed invoice auto-booking', 'E-mailed sub invoices, supplier bills, receipts and QuickBooks copies are booked by themselves. OFF: they wait in 📥 Needs a job / review.'],
   ['dup_invoice_delete', 'rec', 'C', 0, 0, 'page', 'Duplicate sub invoice / $0 row delete', 'Deletes duplicate sub invoices and $0 rows. OFF: they are only flagged.'],
-  ['ms_tax_add', 'rec', 'C', 0, 0, 'page', 'Mississippi tax auto-add', 'Adds 3.5 % MS contractor’s tax to Mississippi estimates.']
+  ['ms_tax_add', 'rec', 'C', 0, 1, 'page', 'Mississippi tax auto-add', 'Owner 12/17 (CLOSEOUT2): adds the 3.5 % MS contractor\'s tax to a Mississippi estimate ONLY when it does not have it already (a tax line or tax percent of 3.5 %, a line named like "MS contractor tax", "3.5%" or "Mississippi tax"). Never twice; never on a non-Mississippi estimate.']   /* patch CLOSEOUT2 */
 ];
 var LIST = ROWS.map(function(r){ return { key: r[0], group: r[1], effect: r[2], critical: !!r[3], defaultOn: !!r[4], where: r[5], name: r[6], desc: r[7], fixed: !!r[8], optIn: !!r[9], retired: !!r[10] }; });   /* LSAREC: optIn — only ever turned on by hand (call recording / voicemail) */
 var BY = {}; LIST.forEach(function(a){ BY[a.key] = a; });
@@ -211,7 +211,29 @@ function ranMerge(heldRow, key, nowIso){
   return out;
 }
 
-var API = { V: 1, KEY: KEY, HELD_KEY: HELD_KEY, GROUPS: GROUPS, LIST: LIST, BY: BY, valueOf: valueOf, defaults: defaults, before: before, all: all, heldMerge: heldMerge, ranMerge: ranMerge, parse: parse };
+/* patch CLOSEOUT2b: one-time, versioned owner-default changes applied to the STORED switches (a stored value beats a default, so a new
+   default alone changes nothing for a CRM that already saved its switches). Each runs exactly once: its flag (row[id]) is written with
+   it, and from then on whatever a person switches is kept — the pass never runs again. Add a new entry (new id) for a later decision. */
+var MIGRATIONS = [
+  { id: '_gcAutoMig_closeout1', why: 'Owner 12/17 (CLOSEOUT2): MS tax add, new photo projects → jobs, smart mark-paid, supplier PO drafts and expense job autofill ON; CompanyCam % sync removed',
+    set: { ms_tax_add: true, companycam_new_jobs: true, auto_mark_paid: true, supplier_po_drafts: true, expense_job_autofill: true }, drop: ['cc_pct_sync'] }
+];
+/* → { row (a copy, the pending passes applied), applied: [ids] }; a row that already has every flag comes back unchanged (applied []) */
+function migrate(row, nowIso){
+  var r = Object.assign({}, parse(row)), applied = [], at = nowIso || new Date().toISOString();
+  MIGRATIONS.forEach(function(m){
+    if (r[m.id]) return;
+    var log = Array.isArray(r._log) ? r._log.slice() : [];
+    Object.keys(m.set || {}).forEach(function(k){ if (!BY[k]) return; var was = valueOf(r, k); r[k] = m.set[k]; if (was !== m.set[k]) log.unshift({ key: k, on: m.set[k], by: 'owner defaults', byName: m.why, at: at, op: m.id }); });
+    (m.drop || []).forEach(function(k){ if (k in r) delete r[k]; });
+    r._log = log.slice(0, 200);
+    r[m.id] = { at: at, set: Object.keys(m.set || {}), drop: (m.drop || []).slice() };
+    applied.push(m.id);
+  });
+  return { row: r, applied: applied };
+}
+
+var API = { V: 1, KEY: KEY, HELD_KEY: HELD_KEY, GROUPS: GROUPS, LIST: LIST, BY: BY, valueOf: valueOf, defaults: defaults, before: before, all: all, heldMerge: heldMerge, ranMerge: ranMerge, parse: parse, MIGRATIONS: MIGRATIONS, migrate: migrate };
 
 /* ── server only (Netlify functions): read the switches, record "held" / "ran" ── */
 if (typeof module !== 'undefined' && module.exports) {
@@ -251,6 +273,16 @@ if (typeof module !== 'undefined' && module.exports) {
     return on;
   };
   API.row = function(fresh){ return readRow(fresh); };
+  /* patch CLOSEOUT2b: write the pending one-time passes (MIGRATIONS) to the stored row — once; called by the server sweep and the
+     automations function. Unreadable row → nothing written (tried again next time). */
+  API.migrateNow = async function(nowIso){
+    var cur; try { cur = await kv.get(KEY); } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+    var m = migrate(cur, nowIso); if (!m.applied.length) return { ok: true, applied: [] };
+    try { await kv.put(KEY, m.row); } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+    cache = { at: Date.now(), row: m.row, ok: true };
+    try { console.log('[automations] one-time owner defaults applied: ' + m.applied.join(', ')); } catch (e) {}
+    return { ok: true, applied: m.applied, row: m.row };
+  };
   /* "held: would have done N" — n = how many it would have done (null when unknown), sample = a few short labels */
   API.held = async function(key, n, sample){
     var now = new Date().toISOString();

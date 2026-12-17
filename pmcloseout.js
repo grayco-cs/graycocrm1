@@ -17,6 +17,14 @@
       dropdowns, bulk edits, 100 %, automations, stage sync) is put back and marked "asked" — the PM's to-do; nothing auto-completes.
    3. Payroll: a PM's job pay for a job the PM has not closed out shows "⏳ Waiting on PM closeout" (Run Payroll, the PM's My Pay) and
       is not on the check / ADP file; once closed out it rides on the next pay period. Estimators / sales keep their rule.
+   4. CLOSEOUT2 (owner 12/17): only the money stops a closeout (every customer invoice paid, retainage collected). Everything else —
+      warranty certificate, certificate of completion, final photos, lien waivers, permit final and the rest of the list — is
+      encouraged and shown as ticks, never required. The button reads "✅ Close out job". The PM's tap (or an admin's / the office's):
+        (a) marks the job Completed (status → completed through the same jobs save; the lifecycle's gc:job-complete fires),
+        (b) starts the PM's commission for this job (window._gcQueueCommissionForJob — the pay run picks it up),
+        (c) sends the "job closed out" event (window 'gc:job-closed-out' { pid, by, how, at }) the customer portal hooks — nothing
+            here texts or e-mails a customer.
+      The "paid in full" heartbeat only marks a job paid in full now — it no longer starts the commission (the closeout does).
    By role and job assignment, never by name. No timers that reach the cloud, nothing sent to a customer, no pop-up dialogs.
    ============================================================================ */
 (function(){
@@ -87,7 +95,10 @@ function facts(p){
     lienNeeded: !!p.needsLienWaiver, lienOnFile: hasK(/lien|waiver/),
     closeoutDocs: hasK(/closeout|warranty/),
     inspectionTracked: permits.length > 0, inspectionClosed: permits.length > 0 && permits.every(function(x){ return /closed|final|passed|approved|complete/i.test(s(x.status)); }),
-    punchOpen: punchOf(pid).filter(punchOpen).length
+    punchOpen: punchOf(pid).filter(punchOpen).length,
+    /* CLOSEOUT2: the encouraged closeout papers (ticks, never required) */
+    papers: { warranty: hasK(/warranty/), completion: hasK(/completion|substantial/), photos: hasK(/photo/) || !!(p.finalPhotosAt || p.finalPhotos),
+      lien: hasK(/lien|waiver/), permit: (permits.length > 0 && permits.every(function(x){ return /closed|final|passed|approved|complete/i.test(s(x.status)); })) || hasK(/permit.*final|final.*(inspection|permit)/) }
   };
 }
 
@@ -191,18 +202,21 @@ function cardHtml(pid){
     + (st.note ? '<div style="font-size:12px;margin-top:2px;">' + esc(st.note) + '</div>' : '')
     + (st.k === 'legacy' && p.completedBy ? '<div data-pmco-note="1" style="font-size:12px;margin-top:2px;">Marked complete by ' + esc(p.completedBy) + ' — ' + esc(pmN) + ' still needs to confirm closeout to be paid.</div>' : '')
     + (p.closeoutAsk && !fin ? '<div style="font-size:11px;margin-top:2px;">' + esc(p.closeoutAsk.by) + ' tried to set it to “' + esc(p.closeoutAsk.wanted) + '” ' + esc(ymd(p.closeoutAsk.at)) + ' — it stays in Closeout until ' + esc(pmN) + ' closes it out.</div>' : '');
-  if (!fin) h += '<ul data-pmco-list="1" style="list-style:none;padding:0;margin:6px 0;font-size:12px;columns:2 260px;">' + list.map(function(x){ return '<li data-pmco-item="' + x.k + '" data-ok="' + (x.ok ? 1 : 0) + '" style="margin:2px 0;break-inside:avoid;">' + (x.ok ? '✓ ' : '✗ ') + '<b>' + esc(x.l) + '</b>' + (x.why ? ' <span style="color:#b45309;">— ' + esc(x.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>';
+  /* CLOSEOUT2: the money (needed) first, then the encouraged ticks (closeout papers + the rest of the list) */
+  var li = function(x){ var need = x.req === true; return '<li data-pmco-item="' + x.k + '" data-ok="' + (x.ok ? 1 : 0) + '"' + (need ? ' data-pmco-req="1"' : ' data-pmco-enc="1"') + ' style="margin:2px 0;break-inside:avoid;">' + (x.ok ? '✓ ' : need ? '✗ ' : '○ ') + '<b>' + esc(x.l) + '</b>' + (x.why && (need || !x.ok) ? ' <span style="color:' + (need ? '#b45309' : '#6b7280') + ';">— ' + esc(x.why) + '</span>' : '') + '</li>'; };
+  if (!fin) h += '<div style="font-size:11px;font-weight:700;margin-top:6px;">Needed to close out</div><ul data-pmco-list="1" style="list-style:none;padding:0;margin:2px 0 4px;font-size:12px;columns:2 260px;">' + list.filter(function(x){ return x.req === true; }).map(li).join('') + '</ul>'
+    + '<div style="font-size:11px;font-weight:700;">Closeout papers — encouraged, not required</div><ul data-pmco-papers="1" style="list-style:none;padding:0;margin:2px 0 4px;font-size:12px;columns:2 260px;">' + (CORE.closeoutPapers ? CORE.closeoutPapers(f) : []).concat(list.filter(function(x){ return x.req !== true; })).map(li).join('') + '</ul>';
   h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">';
   var mo = CORE.isDone(p.status) ? null : f.money;   /* COMPLETE GATE (a job already Completed stays as it is): money open → say so; paid + work done → "✅ Mark completed" */
   if (!fin && mo && mo.ok === false) h += '<div data-pmco-moneymsg="1" style="font-size:12px;font-weight:700;color:#92400e;margin:2px 0 4px;">' + esc(mo.msg) + '.</div>';
-  else if (!fin && may) h += btn('complete', n2(p.pct || p.progress) >= 100 && mo && mo.ok ? '✅ Mark completed' : '✅ Complete', 'go');
-  if (!fin && !isPm && (m.admin || m.office) && p.closeoutWaiting && list.some(function(x){ return !x.ok; }) && !(mo && mo.ok === false)) h += btn('force', 'Close out anyway', 'warn');   /* STAFFCLOSE */
+  else if (!fin && may) h += btn('complete', '✅ Close out job', 'go');   /* CLOSEOUT2 (money paid → the PM closes out the job) */
+  if (!fin && !isPm && (m.admin || m.office) && p.closeoutWaiting && list.some(function(x){ return !x.ok && x.req === true; }) && !(mo && mo.ok === false)) h += btn('force', 'Close out anyway', 'warn');   /* STAFFCLOSE */
   if (!fin && isPm && (st.k === 'waiting_pm' || st.k === 'legacy' || p.closeoutAsk)) h += btn('confirm', '✅ Confirm my closeout', 'go');
   if (!fin && !isPm && (m.admin || m.office)) h += btn('ask', '📨 Ask ' + esc(pmN) + ' to close out');
   if (!fin && m.admin && !act) h += btn('waive', 'PM closeout waived…', 'warn');
   h += '</div><div data-pmco-msg="1" style="font-size:12px;margin-top:6px;"></div>'
     + '<div data-pmco-waive="1" style="display:none;margin-top:6px;font-size:12px;">' + esc(pmN) + ' is no longer active. Why is the PM closeout waived? (logged on the job)<br><input data-pmco-reason="1" style="width:min(420px,100%);padding:6px;border:1px solid #d1d5db;border-radius:6px;margin:4px 0;"> ' + btn('waiveok', 'Waive and complete', 'warn') + '</div>'
-    + (fin || !may ? '' : '<div style="font-size:10px;color:#6b7280;margin-top:4px;">100 % progress means the work is done — the job is Complete (final) when this list is done and ' + esc(pmN) + ', an admin or the office closes it out (that also releases the PM’s pay for it).</div>')
+    + (fin || !may ? '' : '<div style="font-size:10px;color:#6b7280;margin-top:4px;">100 % progress means the work is done. Once the job is fully paid, ' + esc(pmN) + ' (or an admin / the office) taps ✅ Close out job: the job is Complete (final) and the PM’s commission for it starts. The papers are encouraged, not required.</div>')
     + '</div>';
   return h;
 }
@@ -216,11 +230,21 @@ function act(box, pid, a){
   else if (a === 'waiveok') { var why = s((box.querySelector('[data-pmco-reason]') || {}).value); r = CORE.waiveCloseout(p, m, f, pmActive(p), why); }
   if (!r) return;
   if (r.patch) saveJob(pid, r.patch);
-  if (r.ok && r.final) closeTask(pid);
+  if (r.ok && r.final) { closeTask(pid); closedOut(pid, m, r); }
   if (r.ok && !r.final && r.patch && !(m.admin || m.office)) askPm(p, 'The closeout checklist passed (' + (m.name || 'office') + ').');
   if (msg) { msg.textContent = r.msg; msg.style.color = r.ok ? '#065f46' : '#92400e'; }
   toast(r.msg, !r.ok);
   ST.call(W, function(){ paint(true); if (msg && !r.ok) { var b2 = D.querySelector('[data-pmco-card="' + pid + '"] [data-pmco-msg]'); if (b2) { b2.textContent = r.msg; b2.style.color = '#92400e'; } } }, 60);
+}
+/* CLOSEOUT2: what the close-out tap starts — the PM's commission for the job (queued for the pay run; the payroll gate releases it now
+   that the closeout is on file), the 11-month check-up date and the "job closed out" event the customer portal hooks. Once per job. */
+var CLOSED = {};
+function closedOut(pid, m, r){
+  if (CLOSED[s(pid)]) return; CLOSED[s(pid)] = 1;
+  var p = proj(pid) || { id: pid }, at = new Date().toISOString(), day = at.slice(0, 10), how = (r && r.patch && r.patch.pmCloseout && r.patch.pmCloseout.how) || 'pm';
+  try { var d = new Date(day + 'T12:00:00'); d.setMonth(d.getMonth() + 11); if (!p.checkup11Due) saveJob(pid, { checkup11Due: d.toISOString().slice(0, 10), closedOutAt: at }); } catch (e) {}
+  try { if (typeof W._gcQueueCommissionForJob === 'function') Promise.resolve(W._gcQueueCommissionForJob(pid, { turnedIn: day, by: m && m.name, via: 'closeout' })).then(function(q){ try { saveJob(pid, { commissionStartedAt: at, commissionQueued: !!(q && q.ok !== false) }); } catch (e) {} }, function(){}); } catch (e) {}
+  try { W.dispatchEvent(new CustomEvent('gc:job-closed-out', { detail: { pid: s(pid), by: (m && m.name) || '', how: how, at: at } })); } catch (e) {}
 }
 function fill(sp, force){
   var pid = sp.getAttribute('data-pmco-pid'); if (!pid) return; loadDocs();
@@ -285,8 +309,8 @@ function wrapMyPay(){
   w.__pmco = true; W._gcMyPayRow = w;
 }
 /* the "paid in full" heartbeat (window._gcAutoCompletePaidJobs) used to set a paid job to Completed by itself. Owner 12/14: no automation
-   completes a job — it now only marks the job paid in full (paidInFull / paidInFullAt) and still works out the PM's commission
-   (it waits on his closeout in payroll). */
+   completes a job — it now only marks the job paid in full (paidInFull / paidInFullAt). CLOSEOUT2 (owner 12/17): it no longer starts the
+   PM's commission either — the PM's ✅ Close out job does (closedOut above). */
 function replaceAutoComplete(){
   var f = W._gcAutoCompletePaidJobs; if (typeof f !== 'function' || f.__pmco) return;
   var w = async function(){
@@ -295,7 +319,7 @@ function replaceAutoComplete(){
     if (!L.length) return { completed: [], queued: 0, paidInFull: [] };
     var day = new Date().toISOString().slice(0, 10), ids = {}; L.forEach(function(p){ ids[s(p.id)] = 1; });
     saveMany(ids, { paidInFull: true, paidInFullAt: day });
-    var q = 0; for (var i = 0; i < L.length; i++) { try { if (W._gcQueueCommissionForJob) { var r = await W._gcQueueCommissionForJob(L[i].id); if (r && r.ok !== false) q++; } } catch (e) {} }
+    var q = 0;   /* CLOSEOUT2: the commission starts at the PM's close-out tap, not here */
     return { completed: [], queued: q, paidInFull: L.map(function(p){ return s(p.name || p.id); }), note: 'Paid in full — the job stays open until its PM closes it out (✅ Complete).' };
   };
   w.__pmco = true; w.__orig = f; W._gcAutoCompletePaidJobs = w;
@@ -311,6 +335,6 @@ replaceAutoComplete();
 function wrapPay(){ wrapComm(); wrapMyPay(); replaceAutoComplete(); }
 wrapPay(); ST.call(W, wrapPay, 4000); ST.call(W, wrapPay, 9000);   /* after PAYREVIEW's own wrap (2.5 s) */
 
-W._gcPmCloseout = { facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, core: CORE };
+W._gcPmCloseout = { closedOut: closedOut, facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, core: CORE };
 try { console.log('[GC] ✅ PM closeout: the PM’s own closeout makes a job Complete and releases the PM’s job pay (patch PMCLOSEOUT)'); } catch (e) {}
 })();

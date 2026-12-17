@@ -181,7 +181,8 @@ function withCompanyRule(versions){
 /* job pay structure (no confirmed contract): (billed − overhead % − costs) × split %, default 15 / 40, PAYABLE when the customer has paid
    (every client invoice paid and the contract fully billed) — being 100% complete is no longer required (owner 12/14, decision 7) */
 function jobStructure(o){
-  var revenue = n2(o.revenue), costs = n2(o.costs), oh = o.overhead != null && o.overhead !== '' ? n2(o.overhead) : 15, sp = o.split != null && o.split !== '' ? n2(o.split) : 40;
+  /* patch COMMDEF15 (owner 12/17): nothing saved → the company default — own leads (o.own) 15 % overhead / 50 % to the PM, GrayCo leads 15 / 40 */
+  var revenue = n2(o.revenue), costs = n2(o.costs), oh = o.overhead != null && o.overhead !== '' ? n2(o.overhead) : 15, sp = o.split != null && o.split !== '' ? n2(o.split) : (o.own === true ? 50 : 40);
   var profit = revenue - revenue * oh / 100 - costs, pay = r2(Math.max(0, profit * sp / 100));
   var ready = commissionPayable(o);
   return { pay: pay, profit: r2(profit), ready: ready, overhead: oh, split: sp,
@@ -246,8 +247,8 @@ function closeoutChecklist(f){
   f = f || {}; var un = arr(f.unpaid && f.unpaid.map ? f.unpaid.map(function(x){ return typeof x === 'object' ? x : { name: x }; }) : []).map(function(x){ return s(x.name); });
   var bills = (Array.isArray(f.billsUnpaid) ? f.billsUnpaid : []).map(s), cos = (Array.isArray(f.cosUnsigned) ? f.cosUnsigned : []).map(s);
   var L = [
-    { k: 'paid', l: 'Every customer invoice paid in full', ok: n2(f.invoices) > 0 && !un.length, why: !(n2(f.invoices) > 0) ? 'no customer invoice on the job yet' : un.length ? un.length + ' not paid: ' + un.slice(0, 4).join(', ') : '' },
-    { k: 'retainage', l: 'Retainage released and collected', ok: !(n2(f.retainageHeld) > 0.005), why: n2(f.retainageHeld) > 0.005 ? money(f.retainageHeld) + ' retainage still held' : '' },
+    { k: 'paid', req: true, l: 'Every customer invoice paid in full', ok: n2(f.invoices) > 0 && !un.length, why: !(n2(f.invoices) > 0) ? 'no customer invoice on the job yet' : un.length ? un.length + ' not paid: ' + un.slice(0, 4).join(', ') : '' },
+    { k: 'retainage', req: true, l: 'Retainage released and collected', ok: !(n2(f.retainageHeld) > 0.005), why: n2(f.retainageHeld) > 0.005 ? money(f.retainageHeld) + ' retainage still held' : '' },
     { k: 'bills', l: 'Every sub / vendor bill paid', ok: !bills.length, why: bills.length ? bills.length + ' not paid: ' + bills.slice(0, 4).join(', ') : '' },
     { k: 'contract', l: 'Signed contract on file', ok: !!f.contractSigned, why: f.contractSigned ? '' : 'no signed contract on the job' },
     { k: 'cos', l: 'Every change order signed', ok: !cos.length, why: cos.length ? cos.length + ' not signed: ' + cos.slice(0, 4).join(', ') : '' }
@@ -287,13 +288,20 @@ function moneyOpen(p, invs, cos){
   return { ok: !parts.length, unpaidAmt: unpaidAmt, unpaidCount: unpaidCount, unbilled: unbilled, contractTotal: r2(total), billed: r2(billed), msg: parts.length ? 'Can\u2019t complete yet \u2014 ' + parts.join(' and ') : '' };
 }
 function closeoutMissing(f){ return closeoutChecklist(f).filter(function(x){ return !x.ok; }); }
+/* CLOSEOUT2 (owner 12/17): only the money stops a closeout — every customer invoice paid and retainage collected (req). Everything
+   else on the list is encouraged, shown as ticks, never required. */
+function closeoutBlocking(f){ return closeoutMissing(f).filter(function(x){ return x.req === true; }); }
+/* the closeout papers the PM is encouraged to get (ticks, never required). f.papers: { warranty, completion, photos, lien, permit } (true = on file) */
+var CO_PAPERS = [['warranty', 'Warranty certificate'], ['completion', 'Certificate of completion'], ['photos', 'Final photos'], ['lien', 'Lien waivers'], ['permit', 'Permit final']];
+function closeoutPapers(f){ var pp = (f && f.papers) || {}; return CO_PAPERS.map(function(x){ return { k: x[0], l: x[1], ok: !!pp[x[0]], enc: true }; }); }
 /* the job's closeout stage (status names the owner uses) */
 function jobStage(p, f){
   p = p || {}; var miss = f ? closeoutMissing(f) : [], pc = pmCloseoutAt(p), pm = pmNameOf(p) || 'the PM';
   if (pc && isDone(p.status)) return { k: 'final', label: 'Complete (final)', note: p.pmCloseout.how === 'waived' ? 'PM closeout waived by ' + s(p.pmCloseout.by) + ' ' + pc + (p.pmCloseout.reason ? ' — ' + s(p.pmCloseout.reason) : '') : 'Closed out by ' + s(p.pmCloseout.by || pm) + ' ' + pc, missing: [] };
   if (isDone(p.status) && !pc) return { k: 'legacy', label: 'Complete (no PM closeout on file)', note: pm + ' has not confirmed the closeout — the PM’s pay for this job waits on it', missing: miss };
-  if (miss.length && (p.closeoutReady || p.closeoutWaiting || n2(p.pct) >= 100)) return { k: 'waiting', label: 'Closeout — waiting on: ' + miss.map(function(x){ return x.l; }).join(' · '), missing: miss };
-  if (p.closeoutReady && !miss.length) return { k: 'waiting_pm', label: 'Closeout — waiting on ' + pm + ' to close out', note: 'Checked by ' + s(p.closeoutReady.by) + ' ' + d10(p.closeoutReady.at) + ' — ' + pm + ' still needs to confirm the closeout to be paid', missing: [] };
+  var blk = miss.filter(function(x){ return x.req === true; });   /* CLOSEOUT2: only the money holds the closeout */
+  if (blk.length && (p.closeoutReady || p.closeoutWaiting || n2(p.pct) >= 100)) return { k: 'waiting', label: 'Closeout — waiting on: ' + blk.map(function(x){ return x.l; }).join(' · '), missing: miss };
+  if (p.closeoutReady && !blk.length) return { k: 'waiting_pm', label: 'Closeout — waiting on ' + pm + ' to close out', note: 'Checked by ' + s(p.closeoutReady.by) + ' ' + d10(p.closeoutReady.at) + ' — ' + pm + ' still needs to confirm the closeout to be paid', missing: [] };
   if (n2(p.pct) >= 100) return { k: 'work_done', label: 'Work done (100 %) — not Complete', missing: miss };
   return { k: 'open', label: s(p.status) || 'Open', missing: miss };
 }
@@ -307,22 +315,22 @@ function pressComplete(p, who, f, now, force){
   if (!may) return { ok: false, refused: true, msg: 'Only the job’s PM, an admin or the office can press ✅ Complete.' };
   if (pmCloseoutAt(p) && isDone(p.status)) return { ok: true, final: true, already: true, patch: null, msg: 'Already Complete (final).' };
   if (f && f.money && f.money.ok === false && !isDone(p.status)) return { ok: false, money: f.money, msg: f.money.msg };   /* COMPLETE GATE: never while money is open — not even "Close out anyway" (a job already Completed keeps its status; its PM may still confirm the closeout) */
-  var miss = closeoutMissing(f), staff = !pm && (who.admin === true || who.office === true);
+  var miss = closeoutMissing(f), blk = miss.filter(function(x){ return x.req === true; }), staff = !pm && (who.admin === true || who.office === true);   /* CLOSEOUT2: blk = what stops it (the money) */
   /* STAFFCLOSE (owner 12/15: "admin can closeout anything they want … office can closeout too"): an admin / the office closes out any
      job — the checklist passing, or "Close out anyway" (force) with what was still open logged; the PM closes out their own */
-  if (staff && (!miss.length || force === true)) {
+  if (staff && (!blk.length || force === true)) {
     var dayS = now.slice(0, 10), roleS = who.admin ? 'admin' : 'office', openS = miss.map(function(x){ return x.l; });
     return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || dayS, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: roleS,
-      pmCloseout: { how: 'staff', role: roleS, at: now, by: by, byId: s(who.id), byEmail: low(who.email), forced: miss.length ? true : undefined, open: miss.length ? openS : undefined }, closeoutWaiting: null, closeoutAsk: null,
+      pmCloseout: { how: 'staff', role: roleS, at: now, by: by, byId: s(who.id), byEmail: low(who.email), forced: blk.length ? true : undefined, open: miss.length ? openS : undefined }, closeoutWaiting: null, closeoutAsk: null,
       closeoutLog: logLine(p, { at: now, by: by, what: 'closed out by ' + roleS + ' — ✅ Complete (final)' + (miss.length ? '; still open: ' + openS.join(', ') : '') }) },
       msg: '✅ Complete — closed out by ' + by + (miss.length ? ' (still open: ' + openS.join(', ') + ')' : '') + '.' };
   }
-  if (miss.length) return { ok: false, missing: miss, patch: { closeoutWaiting: { at: now, by: by, missing: miss.map(function(x){ return x.l; }) }, closeoutLog: logLine(p, { at: now, by: by, what: 'pressed ✅ Complete — waiting on: ' + miss.map(function(x){ return x.l; }).join(', ') }) },
-    msg: 'Not complete yet — waiting on: ' + miss.map(function(x){ return x.l + (x.why ? ' (' + x.why + ')' : ''); }).join('; ') };
+  if (blk.length) return { ok: false, missing: miss, blocking: blk, patch: { closeoutWaiting: { at: now, by: by, missing: miss.map(function(x){ return x.l; }) }, closeoutLog: logLine(p, { at: now, by: by, what: 'pressed ✅ Close out job — waiting on: ' + blk.map(function(x){ return x.l; }).join(', ') }) },
+    msg: 'Not complete yet — waiting on: ' + blk.map(function(x){ return x.l + (x.why ? ' (' + x.why + ')' : ''); }).join('; ') };
   if (pm) {
     var day = now.slice(0, 10);
     return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: 'pm',
-      pmCloseout: { how: 'pm', at: now, by: by, byId: s(who.id), byEmail: low(who.email) }, closeoutWaiting: null, closeoutLog: logLine(p, { at: now, by: by, what: 'PM closed out the job — ✅ Complete (final)' }) }, msg: '✅ Complete — closed out by ' + by + '.' };
+      pmCloseout: { how: 'pm', at: now, by: by, byId: s(who.id), byEmail: low(who.email), open: miss.length ? miss.map(function(x){ return x.l; }) : undefined }, closeoutWaiting: null, closeoutLog: logLine(p, { at: now, by: by, what: 'PM closed out the job — ✅ Complete (final)' + (miss.length ? '; not on file (encouraged): ' + miss.map(function(x){ return x.l; }).join(', ') : '') }) }, msg: '✅ Complete — closed out by ' + by + '.' };
   }
   return { ok: true, final: false, patch: { closeoutReady: { at: now, by: by, byId: s(who.id), role: who.admin ? 'admin' : 'office' }, closeoutWaiting: null,
     closeoutLog: logLine(p, { at: now, by: by, what: 'checklist passed — waiting on ' + (pmNameOf(p) || 'the PM') + ' to close out' }) },
@@ -340,7 +348,7 @@ function waiveCloseout(p, who, f, pmActive, reason, now){
   if (pmActive) return { ok: false, refused: true, msg: (pmNameOf(p) || 'The PM') + ' is still active — the PM closes out the job.' };
   if (!s(reason)) return { ok: false, msg: 'Say why the PM closeout is waived (for the log).' };
   if (f && f.money && f.money.ok === false && !isDone(p.status)) return { ok: false, money: f.money, msg: f.money.msg };   /* COMPLETE GATE */
-  var miss = closeoutMissing(f); if (miss.length) return { ok: false, missing: miss, msg: 'Not complete yet — waiting on: ' + miss.map(function(x){ return x.l; }).join('; ') };
+  var miss = closeoutBlocking(f); if (miss.length) return { ok: false, missing: miss, msg: 'Not complete yet — waiting on: ' + miss.map(function(x){ return x.l; }).join('; ') };   /* CLOSEOUT2: the money only */
   var by = s(who.name) || low(who.email), day = now.slice(0, 10);
   return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: 'admin',
     pmCloseout: { how: 'waived', at: now, by: by, byId: s(who.id), pm: pmNameOf(p), reason: s(reason).slice(0, 300) }, closeoutLog: logLine(p, { at: now, by: by, what: 'PM closeout waived (' + (pmNameOf(p) || 'PM') + ' no longer active): ' + s(reason).slice(0, 300) }) },
@@ -469,7 +477,7 @@ var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN:
   jobStructure: jobStructure, commissionPayable: commissionPayable, commissionPlan: commissionPlan, payOnly: payOnly, CONTRACT_HIDDEN: CONTRACT_HIDDEN,
   snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
   addDays: addDays, dow: dow, money: money,
-  PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing,
+  PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
   jobStage: jobStage, pressComplete: pressComplete, confirmCloseout: confirmCloseout, waiveCloseout: waiveCloseout, guardSave: guardSave, gateJobs: gateJobs, moneyOpen: moneyOpen };
 if (root) root._gcPayReviewCore = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;

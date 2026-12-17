@@ -93,7 +93,7 @@ function structureJobs(prof, u, data, paidLog){
     const costs = exps.filter(function(e){ return s(e.pid) === s(p.id) && s(e.status) !== 'denied' && e.type !== 'mpo'; }).reduce(function(t, e){ return t + n2(e.amt || e.amount); }, 0);
     const paidDates = ci.map(function(iv){ return s(iv.paidDate).slice(0, 10); }).filter(Boolean).sort();
     const log = obj(paidLog)[p.id];
-    return { id: s(p.id), name: s(p.name), revenue: billed, costs: costs, overhead: u && u.ownOverhead, split: u && u.ownSplit, allPaid: ci.length > 0 && ci.every(function(iv){ return low(iv.status) === 'paid'; }),
+    return { id: s(p.id), name: s(p.name), revenue: billed, costs: costs, overhead: u && u.ownOverhead, split: u && u.ownSplit, own: s(p.commissionSource) === 'self' || p.ownLead === true || p.selfGenerated === true || p.pmSourced === true /* COMMDEF15: a PM's own lead → the own-lead default (15 / 50) when nothing is saved */, allPaid: ci.length > 0 && ci.every(function(iv){ return low(iv.status) === 'paid'; }),
       fullyBilled: contract > 0 && billed >= contract - 1, unlocked: p._commissionUnlocked !== false, paidInFullAt: paidDates[paidDates.length - 1] || '', alreadyPaid: !!(log && n2(log.amount != null ? log.amount : log.amt) > 0),
       pmCloseoutAt: PR.pmCloseoutAt(p) };   /* PMCLOSEOUT */
   });
