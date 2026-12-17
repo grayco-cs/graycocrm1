@@ -199,6 +199,9 @@ async function jobProposals(ctx){
 /* ════ thank_you_queue ══════════════════════════════════════════════════════════════════════════════ */
 const COMMERCIAL = ['Commercial Reno', 'Commercial TI'];
 async function jobThanks(ctx){
+  /* patch CUSTTEXT3 (owner 12/17): the thank-you + review is ONE automatic text on paid completion (_lib/custtext3.js, run by
+     portal-reminders) — no "paid off" card from here any more */
+  return { queued: 0, stop: 0, skipped: [], moved: 'custtext3 (the text on paid completion)' };
   const C = ctx.C, L = ctx.L, key = 'thank_you_queue', out = { queued: 0, stop: 0, skipped: [] };
   const since = Date.parse(L.since[key]) || 0, data = ctx.data;
   const aq = await C.kvListRead(C.AQ_KEY || 'gc_approval_queue');

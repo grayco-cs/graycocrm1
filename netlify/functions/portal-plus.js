@@ -158,7 +158,7 @@ function plansVis(A, p, SH){
   const pp = SH.commercial && M.groupOf(p) !== 'commercial' && M.groupOf(p) !== 'insurance' ? Object.assign({}, p, { type: 'Commercial ' + s(p.type) }) : p;
   const forced = SH.mode && SH.mode.plans === 'on';
   const offered = SH.plans === true && (forced ? M.plansFor(pp, st).length > 0 : M.eligible(pp, st));
-  const visible = SH.plans === true ? true : (SH.mode && SH.mode.plans === 'off' ? false : active.length > 0);
+  const visible = SH.homeOff && SH.homeOff.plans ? false : SH.plans === true ? true : (SH.mode && SH.mode.plans === 'off' ? false : active.length > 0);   /* patch CUSTHOME: hidden company-wide = never shown */
   return { pp: pp, offered: offered, visible: visible };
 }
 /* ── the customer's view ── */

@@ -595,7 +595,7 @@ function PS(){ return require('./_lib/portalshow.js'); }
 async function portalShowFor(data, p){
   const st = await settingsGet();
   p = await require('./_lib/portalcfg.js').jobView(data, p);   /* patch PORTALJOB: the job's own pick > the customer's pick > Automatic */
-  return PS().resolve(p, { gc: portalStyle(data, p).gc, commercial: PS().commercial(p, custRecOf(data, p)), plansOn: st.plans === true });
+  return PS().resolve(p, { gc: portalStyle(data, p).gc, commercial: PS().commercial(p, custRecOf(data, p)), plansOn: st.plans === true, homeOff: CHOME().hiddenMap(st) });   /* patch CUSTHOME: a card the company hides is never shown */
 }
 /* takes a hidden section out of the customer's view (never sent), and tells the page what to show */
 /* patch PORTALSEE (owner 11/27: "dont have lead in these"): the customer's "Where your job is" never lists GrayCo's own sales steps
@@ -2836,6 +2836,9 @@ async function approvalAction(body, who){
     if (s(body.kind) === 'portal_post' || s(body.kind) === 'announcement') return autaiQueue(body, who);   /* patch AUTAI */
     if (require('./_lib/auto-queue.js').handles(body.kind)) return require('./_lib/auto-queue.js').queue(body, who, { crmData: crmData, findProject: findProject, pmOf: pmOf, queueApproval: queueApproval, kvListRead: kvListRead, kvListUpdate: kvListUpdate, aqSend: aqSend, aqSendHold: aqSendHold, pauseHoldOn: pauseHoldOn, AQ_KEY: AQ_KEY });   /* patch AUT2 */   /* WELCOMEAPPR item 4: aqSendHold */
     if (s(body.kind) !== 'thank_you') return { status: 400, out: { ok: false, error: 'Only the thank-you and invoice e-mails are queued from the CRM.' } };
+    /* patch CUSTTEXT3 (owner 12/17): the thank-you + Google review is now ONE automatic text when the job becomes Completed (which needs it
+       paid in full) — _lib/custtext3.js, ⚡ thank_you_queue. No card any more (that would be a second thank-you). */
+    return { status: 200, out: { ok: true, queued: false, auto: 'thank_you_text', error: 'The thank-you + review text goes by itself when the job is Completed (⚡ Automations → Text: thank-you + Google review).' } };
     const pid = s(body.projectId);
     const data = await crmData(true); const p = pid && findProject(data, pid);
     if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet.' } };
@@ -3568,17 +3571,20 @@ async function runReminders(opts){
 const SETTINGS_KEY = 'gc_portal_settings';
 /* patch PAYCARD: the credit-card pay link (https only) + how-to words; empty = GrayCo takes no cards yet */
 function cardOf(c){ c = c && typeof c === 'object' ? c : {}; const url = s(c.url).trim(); return { url: /^https:\/\/[^\s<>"']{4,300}$/.test(url) ? url : '', note: clip(s(c.note).replace(/[<>]/g, ''), 240), by: clip(c.by, 120), at: s(c.at) }; }
+function CHOME(){ return require('../../custhome-core.js'); }   /* patch CUSTHOME: ⚙ Admin → 🏠 Customer portal home */
 async function settingsGet(){
   try {
     const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value&key=eq.' + SETTINGS_KEY, { headers: H() });
     if (r.ok) { const rows = await r.json(); let v = rows && rows[0] && rows[0].value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
-      if (v && typeof v === 'object') return { autoSend: v.autoSend !== false, text: v.text === true, by: s(v.by), at: s(v.at), card: cardOf(v.card), plans: v.plans === true }; }
+      if (v && typeof v === 'object') return { autoSend: v.autoSend !== false, text: v.text === true, by: s(v.by), at: s(v.at), card: cardOf(v.card), plans: v.plans === true, home: CHOME().clean(v.home) }; }   /* patch CUSTHOME: + home */
   } catch (e) {}
-  return { autoSend: true, text: false, by: '', at: '', card: cardOf(null), plans: false };   /* patch PORTALSEE: GrayCo Care plans OFF until the owner turns them on */   /* the owner asked for ON */
+  return { autoSend: true, text: false, by: '', at: '', card: cardOf(null), plans: false, home: {} };   /* patch PORTALSEE: GrayCo Care plans OFF until the owner turns them on */   /* the owner asked for ON */
 }
 async function settingsSet(patch, by){
   const cur = await settingsGet();
-  const next = { autoSend: patch.autoSend == null ? cur.autoSend : !!patch.autoSend, text: patch.text == null ? cur.text : !!patch.text, card: patch.card == null ? cur.card : cardOf(patch.card), plans: patch.plans == null ? cur.plans === true : patch.plans === true, by: clip(by, 120), at: new Date().toISOString() };
+  const next = { autoSend: patch.autoSend == null ? cur.autoSend : !!patch.autoSend, text: patch.text == null ? cur.text : !!patch.text, card: patch.card == null ? cur.card : cardOf(patch.card), plans: patch.plans == null ? cur.plans === true : patch.plans === true, home: patch.home == null ? CHOME().clean(cur.home) : Object.keys(CHOME().clean(patch.home)).reduce(function(h, k){ return CHOME().setOne(h, k, CHOME().clean(patch.home)[k]); }, CHOME().clean(cur.home)), by: clip(by, 120), at: new Date().toISOString() };
+  /* patch CUSTHOME: the maintenance-plans card keeps the older company switch in step (one truth: plans) */
+  if (next.home.plans) { next.plans = next.home.plans === 'on'; delete next.home.plans; }
   const r = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
     body: JSON.stringify({ key: SETTINGS_KEY, value: next, updated_at: next.at }) });
   if (!r.ok) throw new Error('settings write ' + r.status);
@@ -3639,6 +3645,10 @@ function linkMailHtml(v, link, first){
     '<p style="font-size:13px;color:#55626F">Keep this e-mail — the button is your personal link and always opens your portal (' + PORTAL_HOST + '). Questions? Call us at ' + OFFICE_PHONE + '.</p></div></div>';
 }
 async function sendLink(pid, event, who){
+  /* patch CUSTTEXT3 (owner 12/17: "I don't want to put them in our system and it automatically do a welcome text … only once we make an
+     appointment or add photos"): entering / importing a job never sends anything, and there is no separate portal-link message — the ONE
+     welcome (_lib/welcome.js: first appointment / first photos / signing) carries the portal link. PORTAL_INVITE_ON_ENTRY=1 restores the old path. */
+  if (!/^(1|true|yes|on)$/i.test(s(process.env.PORTAL_INVITE_ON_ENTRY))) return { ok: true, skipped: 'no portal-link message on entry — the welcome (first appointment / photos / signing) carries the link' };
   const st = await settingsGet();
   if (!st.autoSend) return { ok: true, skipped: 'auto-send is turned off' };
   try { await require('./_lib/golive.js').loadCutoff(); } catch (e) {}
@@ -4191,6 +4201,10 @@ exports.handler = async function (event) {
             if (!require('./_lib/staff-role.js').isAdmin(who)) return reply(403, headers, { ok: false, error: 'Only an admin turns the maintenance plans on or off for customer portals.' });
             if (typeof body.set.plans !== 'boolean') return reply(400, headers, { ok: false, error: 'Bad request' });
           }
+          if (body.set.home != null) {   /* patch CUSTHOME: ⚙ Admin → 🏠 Customer portal home — admins / owners only (by role) */
+            if (!require('./_lib/staff-role.js').isAdmin(who)) return reply(403, headers, { ok: false, error: 'Only an owner or an admin changes what customers see on their portal Home.' });
+            const hs = body.set.home; if (!hs || typeof hs !== 'object' || Array.isArray(hs) || !Object.keys(hs).length || Object.keys(hs).some(function(k){ return CHOME().KEYS.indexOf(k) < 0 || ['on', 'hidden'].indexOf(hs[k]) < 0; })) return reply(400, headers, { ok: false, error: 'Bad request' });
+          }
           return reply(200, headers, Object.assign({ ok: true }, await settingsSet(body.set, who.email)));
         }
         return reply(200, headers, Object.assign({ ok: true }, await settingsGet()));
@@ -4517,6 +4531,7 @@ Object.assign(exports._core, { cpreviewRow: cpreviewRow,   /* patch PORTALFIX2 *
   gcStaffAuth: gcStaffAuth, signRefs: signRefs, tokenRow: tokenRow, sessionRow: sessionRow, ccPhotos: ccPhotos, ccHidden: ccHidden, ccCustomerPhotos: ccCustomerPhotos, grayCoRecords: grayCoRecords, withJob: withJob, jobTag: jobTag, pushTo: pushTo, ipOf: ipOf, limited: limited, noteBad: noteBad, gcCors: gcCors, gcHeader: gcHeader, adminEmails: adminEmails, officeEmails: officeEmails, listOf: listOf, TOKEN_RE: TOKEN_RE, OFFICE_PHONE: OFFICE_PHONE, MIN_FAIL_MS: MIN_FAIL_MS, SIGN_SECS: SIGN_SECS });
 /* patch INSP */
 Object.assign(exports._core, { esc: esc, isOffice: isOffice, kvListUpdate: kvListUpdate, queueApproval: queueApproval, AQ_KEY: AQ_KEY, approvalAction: approvalAction });   /* patch SUBCONTACT */
+exports._core.reviewLinkFor = function(data, p){ try { return JA.reviewLinkFor(p, jaAdmin(data), REVIEW_URL) || ''; } catch (e) { return ''; } };   /* patch CUSTTEXT3: the thank-you text's Google review link */
 exports._core.photoRecAdd = photoRecAdd;   /* patch PMTEXT: a photo a PM texted in → GrayCo Photos (gc_photos), the same read-add-check as a portal photo */
 Object.assign(exports._core, { sendMail: sendMail, reachSend: reachSend, sendLink: sendLink });   /* patch CUSTREACH (sendLink: tests) */
 Object.assign(exports._core, { autoApproveDue: autoApproveDue, autoRemind: autoRemind, autoCfgState: autoCfgState });

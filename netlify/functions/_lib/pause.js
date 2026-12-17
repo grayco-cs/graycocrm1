@@ -72,6 +72,18 @@ function welcomeApprPass(){
   try { const c = require('./custquiet.js').ctx(); return !!(c && c.meta && c.meta.welcomeAppr); } catch (e) { return false; }
 }
 
+/* patch CUSTTEXT3 (owner 12/17: "the main 5" — "we can turn those on"): THE automatic customer messages that go now, with no wait for the
+   go-live, no January card and no approval card: the ONE welcome with the portal link (_lib/welcome.js: first appointment / first photos /
+   signing), the unsigned-paper-at-7-days text, the invoice-sent text, the due-in-3 / 1-days texts and the thank-you + review text on paid
+   completion (_lib/custtext3.js). Each marks exactly its own send with custquiet meta { mainFive: <key> }; it passes data-entry mode.
+   Everything after this guard still applies (STOP, consent, 🔕, customer quiet hours: 7 PM–7 AM held for 7 AM, caps). MAIN5_AUTO_OFF=1 →
+   back to held (data-entry mode) / approval cards. */
+function portalInviteAutoOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.MAIN5_AUTO_OFF).trim()); }
+function mainFiveMeta(){ try { const c = require('./custquiet.js').ctx(); return c && c.meta && c.meta.mainFive ? s(c.meta.mainFive) : ''; } catch (e) { return ''; } }
+function portalInvitePass(){
+  if (portalInviteAutoOff() || !(_clock.now() < ENDS_AT)) return false;
+  return !!mainFiveMeta();
+}
 function s(v){ return v == null ? '' : String(v); }
 function envHosts(){
   return ['URL', 'DEPLOY_URL', 'DEPLOY_PRIME_URL', 'CRM_URL', 'PORTAL_BASE_URL', 'SUPABASE_URL', 'SITE_URL'].map(function(k){
@@ -236,6 +248,7 @@ async function guardedFetch(raw, url, opts){
   if (c && (c.mail || c.twilio) && safetyTag() === 'trade' && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (sub / supplier invite)'); } catch (e) {} c = null; }
   if (c && (c.mail || c.twilio) && apptWelcomePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (first-appointment welcome, owner 12/10)'); } catch (e) {} c = null; }   /* patch APPTWELCOME */
   if (c && (c.mail || c.twilio) && welcomeApprPass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (admin-approved welcome / portal invite card, owner 12/15)'); } catch (e) {} c = null; }   /* patch WELCOMEAPPR */
+  if (c && (c.mail || c.twilio) && portalInvitePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (the main 5: ' + mainFiveMeta() + ', owner 12/17)'); } catch (e) {} c = null; }   /* patch CUSTTEXT3 */
   if (c && c.push && safetyTag() === 'staff') c = null;   /* AWAY: a staff phone push */
   if (c && c.twilio && PASS_TAGS[safetyTag()] && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (tagged ' + safetyTag() + ')'); } catch (e) {} c = null; }
   if (c && await isPaused()) {
@@ -305,7 +318,7 @@ async function guardedFetch(raw, url, opts){
     if (ac && !PASS_TAGS[safetyTag()] && safetyTag() !== 'trade') {
       try { await GL.loadCutoff(); } catch (e) {}
       const staffMailOnly = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
-      if (!staffMailOnly && (GL.inJanuary() || (GL.alwaysCardOf && GL.alwaysCardOf(ac.kind)))) {   /* APPRINBOX (owner 12/13): lead_good_text + every customer welcome → always a card */
+      if (!staffMailOnly && !(mainFiveMeta() && !portalInviteAutoOff()) && (GL.inJanuary() || (GL.alwaysCardOf && GL.alwaysCardOf(ac.kind)))) {   /* CUSTTEXT3: the main 5 are never a card */   /* APPRINBOX (owner 12/13): lead_good_text + every customer welcome → always a card */
         let ids = null; try { ids = await GL.januaryCard(lk, bodyText(o), ac); } catch (e) { ids = null; try { console.log('[golive] January card failed: ' + s(e && e.message)); } catch (e2) {} }
         if (ids) {
           try { console.log('[golive] January: ' + ac.kind + ' ' + (lk === 'sms' ? 'text' : 'e-mail') + ' → ✅ Approvals card ' + ids.join(', ')); } catch (e) {}
@@ -355,4 +368,4 @@ async function trackSkips(fn){ const box = { skipped: [] }; const result = await
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, portalInviteAutoOff, mainFiveMeta, portalInvitePass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };

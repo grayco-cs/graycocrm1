@@ -244,6 +244,9 @@ function pausedOf(r){ try { return !!(r && r.headers && r.headers.get && (s(r.he
 let sender = sendItem;
 let afterSend = null;   /* hook (cust-release.js): a released text's Job Messages line loses its "Scheduled" label */
 
+/* patch INVITEAUTO: the new-job portal invite held overnight keeps its data-entry pass (meta.portalInvite) when it is released at 7 AM —
+   without it the release ran with no pass and data-entry mode skipped it. Only that key; nothing else of the stored meta is carried. */
+function passMeta(m){ return m && typeof m === 'object' && m.mainFive ? { mainFive: m.mainFive } : undefined; }   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
 /* claim → send → mark. Only items this run claimed are sent; a claimed item is never sent by anyone else. */
 async function sendClaimed(claimed, how){
   const out = [];
@@ -251,7 +254,7 @@ async function sendClaimed(claimed, how){
     /* patch GOLIVE2: a send held before the go-live cutoff is never released after it (pause.js refuses it: "skipped: before go-live") */
     let GLs = null; try { GLs = require('./golive.js'); } catch (e) { GLs = null; }
     const how1 = how === 'release' && x.meta && x.meta.manual ? 'manual' : how;   /* patch PHONETEXT: a person's own scheduled text is still theirs at release (data-entry mode lets it go) */
-    let r; try { r = await run(how1, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
+    let r; try { r = await run(how1, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x), passMeta(x.meta)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
     await cas(st => {
       const y = st.items.find(z => z.id === x.id); if (!y || y.claim !== x.claim) return false;
       y.tries = (y.tries || 0) + 1;
