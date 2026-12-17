@@ -70,7 +70,8 @@ const MOCK = () => {
   const si = Storage.prototype.setItem; Storage.prototype.setItem = function(k, v){ if (k === 'grayco_view') rec('view', v); return si.apply(this, arguments); };
   addEventListener('hashchange', () => rec('hash', location.hash));
   addEventListener('popstate', () => rec('pop', location.href));
-  let sv; Object.defineProperty(window, '_setView', { configurable: true, get(){ return sv; }, set(f){ if (typeof f !== 'function') { sv = f; return; } const w = function(v){ rec('setView', v); return f.apply(this, arguments); }; Object.keys(f).forEach(k => { try { w[k] = f[k]; } catch (e) {} }); sv = w; } });
+  /* (no wrapper on window._setView: a recorder over it fights the CRM's own wrapper marks and stacks layers) — the view is grayco_view */
+  const ps = history.pushState; history.pushState = function(st, t, u){ if (!(st && st.gcNav)) rec('push', u); return ps.apply(this, arguments); };
   document.addEventListener('DOMContentLoaded', () => new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1 && n.id !== '_gcMicOv' && (n.matches('.gc-ra-sheet,.gc-fh-sheet,.gc-pmf-sheet,.gcji-page,#gcja-job,#_gcJobDash,.gc-fs-sheet,._gcSheetOv'))) rec('screen', n.id || n.className); }))).observe(document.body, { childList: true }));
 };
 const OPEN = [];
@@ -124,9 +125,16 @@ try {
 
   /* a real finger tap on the Drive mode tile */
   await c.ev(() => { window.__nav = []; window.__navOn = true; });
-  await c.ev(() => { window._gcAUTAI.closeMic(); window.__sr.starts = 0; });
-  await H.waitFor(c, () => { const b = document.querySelector('#_gcJobPick .gc-fs-drive [data-fs-dr="voice"]'); return !!(b && b.getClientRects().length); }, null, 20000); await sleep(800);
-  await tapSel(c, '#_gcJobPick .gc-fs-drive [data-fs-dr="voice"]'); await sleep(500);
+  await c.ev(() => { window._gcAUTAI.closeMic(); window.__sr.starts = 0; try { if (window._gcDriveMode && !window._gcDriveMode.on()) window._gcDriveMode.set(true); } catch (e) {} });
+  /* the 🚗 Drive mode tile, or the 🎤 Speak tile when this person's Drive mode is off (a cloud copy of the prefs can turn it off) */
+  await H.waitFor(c, () => [...document.querySelectorAll('#_gcJobPick .gc-fs-drive [data-fs-dr="voice"], #_gcJobPick [data-ra-a="speak"]')].some(b => b.getClientRects().length), null, 20000); await sleep(800);
+  /* the Home is drawn again now and then: find the tile and tap its spot at once (again if the tap landed on a redrawn tile) */
+  for (let k = 0; k < 12 && !(await c.ev(() => !!document.getElementById('_gcMicOv'))); k++) {
+    const pt = await c.ev(() => { const b = [...document.querySelectorAll('#_gcJobPick .gc-fs-drive [data-fs-dr="voice"], #_gcJobPick [data-ra-a="speak"]')].find(x => { const r = x.getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; });
+      if (!b) { const x = [...document.querySelectorAll('#_gcJobPick .gc-fs-drive [data-fs-dr="voice"], #_gcJobPick [data-ra-a="speak"]')].find(y => y.getClientRects().length); if (x) x.scrollIntoView({ block: 'center' }); return null; } const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x, y); return h && (h === b || b.contains(h)) ? { x, y } : null; });
+    if (pt) await c.page().touchscreen.tap(pt.x, pt.y);
+    await sleep(500);
+  }
   const t1 = await c.ev(() => ({ open: !!document.getElementById('_gcMicOv'), starts: window.__sr.starts, nav: window.__nav.slice(), taps: window._gcVoiceNote.state().taps }));
   ok(t1.open && t1.starts === 1 && t1.nav.length === 0, 'a finger tap: the voice note at once, listening, nothing else on the way', t1);
   await c.ev(() => { window.__navOn = false; });
@@ -143,10 +151,12 @@ try {
   await c.page().screenshot({ path: SHOTS + 'listening_390.png', scale: 'css' });
   await c.ev(() => window.__say('post'));
   const posted = await until(() => c.ev(() => window.__spoken.find(t => /^Posted/.test(t)) || null), 12000);
-  ok(!!posted && posted.indexOf('Posted to ' + jn0) === 0, '"post" → "Posted to ' + jn0 + '" said out loud', { posted, spoken: await c.ev(() => window.__spoken) });
+  const diag = posted ? null : await c.ev(() => { Error.stackTraceLimit = 60; try { window._setProjects(L => (L || []).map(p => p && p.id === 'PD1' ? Object.assign({}, p, { updates: [{ text: 'diag', at: new Date().toISOString() }].concat(p.updates || []), updatedAt: new Date().toISOString() }) : p)); return 'setProjects ok'; } catch (e) { return String(e && e.stack).split('\n').slice(0, 60).join('\n'); } });
+  ok(!!posted && posted.indexOf('Posted to ' + jn0) === 0, '"post" → "Posted to ' + jn0 + '" said out loud', { posted, spoken: await c.ev(() => window.__spoken), diag });
+  await until(async () => { const p = await proj(c, job0); return p && (p.updates || []).some(u => /Tile is set in the main bath/.test(u.text)); }, 8000);
   const p0 = await proj(c, job0);
   const u0 = p0 && (p0.updates || [])[0];
-  ok(!!u0 && /Tile is set in the main bath/.test(u0.text) && !/post\b/i.test(u0.text) && u0.source === 'voice', 'saved in the job\'s notes, without the word "post"', u0);
+  ok(!!u0 && /Tile is set in the main bath/.test(u0.text) && !/post\b/i.test(u0.text) && u0.source === 'voice', 'saved in the job\'s notes, without the word "post"', { u0, job0, other: await proj(c, job0 === 'PD1' ? 'PD2' : 'PD1').then(p => p && p.updates) });
   await sleep(1800);
   ok(!(await c.ev(() => !!document.getElementById('_gcMicOv'))), 'the sheet closes by itself after posting');
 
@@ -167,8 +177,9 @@ try {
   ok((await c.ev(() => window.__spoken.slice(-1)[0] || '')).indexOf('This note goes to Druluck') === 0, '"which job" → it says which job the note goes to');
   await c.ev(() => window.__say('post to Brinkley'));
   const p2s = await until(() => c.ev(() => window.__spoken.find(t => /^Posted/.test(t)) || null), 12000);
+  await until(async () => { const p = await proj(c, 'PD2'); return p && (p.updates || []).some(u => /Drywall delivered/.test(u.text)); }, 8000);
   const pb = await proj(c, 'PD2'), ub = pb && (pb.updates || [])[0];
-  ok(/^Posted to Brinkley - Kitchen/.test(p2s || ''), '"post to Brinkley" → "Posted to Brinkley - Kitchen"', p2s);
+  ok(/^Posted to Brinkley - Kitchen/.test(p2s || ''), '"post to Brinkley" → "Posted to Brinkley - Kitchen"', { p2s, spoken: await c.ev(() => window.__spoken), res: await c.ev(() => [...document.querySelectorAll('._gcARes, #_gcVnLive [data-vn="msg"]')].map(x => x.textContent)), job: await c.ev(() => document.getElementById('_gcMicJob') && document.getElementById('_gcMicJob').value) });
   ok(!!ub && /^(🎤 )?Drywall delivered to the garage$/.test(ub.text.trim()) && !/which job|post to/i.test(ub.text), 'the note is on the Brinkley job, without the command words', ub);
   ok(!((await proj(c, 'PD1')).updates || []).some(u => /Drywall delivered/.test(u.text)), 'and not on the job that was picked before');
 
@@ -218,6 +229,9 @@ try {
     const st = window.matchMedia('(display-mode: standalone)').matches; window.__sr.starts = 0; const b = document.querySelector('#_gcJobPick .gc-fs-drive [data-fs-dr="voice"]'); if (b) b.click(); else window._gcAUTAI.speak(); return { st, starts: window.__sr.starts, panel: !!document.getElementById('_gcVnLive'), focused: document.activeElement && document.activeElement.id }; });
   ok(sa.st && sa.starts === 1 && sa.panel && sa.focused !== '_gcMicText', 'the installed iPhone app (standalone): it listens at once (no keyboard focus instead)', sa);
   await c2.page().screenshot({ path: SHOTS + 'standalone_390.png', scale: 'css' });
+  /* the recorder itself: a real view change is seen */
+  const rc = await c.ev(async () => { window._gcAUTAI.closeMic(); window.__nav = []; window.__navOn = true; try { window._setView('leads'); } catch (e) {} await new Promise(r => setTimeout(r, 800)); window.__navOn = false; return window.__nav.slice(); });
+  ok(rc.some(x => /^view:leads/.test(x)), 'the page/view recorder sees a real view change (so "nothing visited" above means nothing)', rc);
 } catch (e) {
   fail++; console.log('  ✗ FAIL exception: ' + (e && e.stack || e));
 } finally {
