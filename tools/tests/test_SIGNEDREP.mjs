@@ -203,8 +203,10 @@ try {
   ok(!navy, 'no navy');
   /* phone */
   const p = await computer(PM, 'pm', true);
+  const box = () => H.waitFor(p, () => { const h = document.getElementById('gcsr-job'); return h ? { t: h.innerText, wide: document.documentElement.scrollWidth <= innerWidth + 1 } : null; }, null, 15000).catch(() => null);
   await toFiles(p);
-  const pj = await H.waitFor(p, () => { const h = document.getElementById('gcsr-job'); return h ? { t: h.innerText, wide: document.documentElement.scrollWidth <= innerWidth + 1 } : null; }, null, 15000);
+  let pj = await box();
+  if (!pj) { await toFiles(p); pj = await box(); }   /* the late-match reload can land after the first visit */
   ok(pj && /Replaced by signed copy/.test(pj.t) && pj.wide, 'a PM on a phone sees the job\'s "✍ Signed copies" box; no sideways scrolling', pj);
   await p.page().evaluate(() => document.getElementById('gcsr-job').scrollIntoView({ block: 'center' }));
   await p.page().screenshot({ path: path.join(SHOTS, '3_phone_job_signed_copies.png') });

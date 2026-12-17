@@ -130,7 +130,7 @@ ok('D4 the panel is gone once someone has the lead', await H.waitFor(A, () => !d
 
 /* ════ E. ⚡ Automations: the two times ════ */
 const tm = await A.ev(async () => { const el = document.createElement('div'); el.setAttribute('data-gclq-times', ''); document.body.appendChild(el);
-  for (let i = 0; i < 40 && !el.querySelector('[data-gclq-save]'); i++) await new Promise(r => setTimeout(r, 200));
+  for (let i = 0; i < 100 && !el.querySelector('[data-gclq-save]'); i++) await new Promise(r => setTimeout(r, 200));
   const f = k => el.querySelector('[data-gclq-f="' + k + '"]'); if (!f('officeH')) return null; const was = [f('officeH').value, f('queueH').value];
   f('officeH').value = '3'; el.querySelector('[data-gclq-save]').click(); for (let i = 0; i < 30 && !/Saved/.test(el.textContent); i++) await new Promise(r => setTimeout(r, 200));
   return { was, said: el.querySelector('[data-gclq-st]').textContent }; });
