@@ -142,7 +142,7 @@ let REQ1;
   resetPA();
   const h = await sub('p-home', {}, S3), j = await sub('p-job', { projectId: JOBX.id }, S3);
   const hj = (h.d.jobs || []).find(x => x.id === JOBX.id);
-  ok('2 the sub now has the job — shown by its ADDRESS (no customer name / phone, no other subs, no money)', h.st === 200 && hj && hj.name === JOBX.address && j.st === 200 && j.d.job.customer === null && j.d.job.name === JOBX.address, { hj, cust: j.d.job && j.d.job.customer });
+  ok('2 the sub now has the job — shown by its ADDRESS (no customer name / phone, no other subs, no money)', h.st === 200 && hj && hj.name === '77 Oak Ln · Tile' && j.st === 200 && j.d.job.customer === null && j.d.job.name === hj.name, { hj, cust: j.d.job && j.d.job.customer });
   ok('2 PRIVACY: home + job page carry none of the customer / other sub / price words', leak(h.d, SECRET).length === 0 && leak(j.d, SECRET).length === 0, { h: leak(h.d, SECRET), j: leak(j.d, SECRET) });
   const ev = T.gc_sub_event.filter(x => x.kind === 'selfjob');
   ok('2 a gc_sub_event "selfjob" for the CRM (attached)', ev.length === 1 && ev[0].project_id === JOBX.id && ev[0].data.op === 'attached', ev);
@@ -169,7 +169,7 @@ let REQ0, REQM, REQD;
   const pl = await st({ action: 's-selfjob', op: 'place', id: REQM.id, pid: JOBE2.id }, 'sbiffle@grayco-cs.com');
   resetPA();
   const h2 = await sub('p-home', {}, S6);
-  ok('3 the PM picks Elmwood Deck → placed: the sub has that job (address only) with their days; the card is closed', pl.st === 200 && pl.d.request.status === 'placed' && (h2.d.jobs || []).length === 1 && h2.d.jobs[0].id === JOBE2.id && h2.d.jobs[0].name === JOBE2.address && Object.values(store()).some(e => e.subId === SUB6.id && e.pid === JOBE2.id) && cards().find(c => c.key === 'card:selfjob:' + REQM.id).status === 'approved', { pl: pl.d, jobs: h2.d.jobs });
+  ok('3 the PM picks Elmwood Deck → placed: the sub has that job (address only) with their days; the card is closed', pl.st === 200 && pl.d.request.status === 'placed' && (h2.d.jobs || []).length === 1 && h2.d.jobs[0].id === JOBE2.id && h2.d.jobs[0].name === '500 Elm Street · Fence' && Object.values(store()).some(e => e.subId === SUB6.id && e.pid === JOBE2.id) && cards().find(c => c.key === 'card:selfjob:' + REQM.id).status === 'approved', { pl: pl.d, jobs: h2.d.jobs });
   const dc = await st({ action: 's-selfjob', op: 'decline', id: REQ0.id });
   ok('3 ✖ decline the no-match one → declined (archived), card rejected', dc.st === 200 && sjList()[REQ0.id].status === 'declined' && cards().find(c => c.key === 'card:selfjob:' + REQ0.id).status === 'rejected', dc.d);
   const bad = await st({ action: 's-selfjob', op: 'place', id: REQD.id, pid: JOBD.id });
@@ -191,6 +191,20 @@ let REQ0, REQM, REQD;
   let n = 0, first429 = -1;
   for (let i = 0; i < 12; i++) { const r = await sub('p-selfjob', { op: 'add', address: (1000 + i) + ' Probe Ave, Memphis, TN 38117', start: WED }, S3, '10.9.' + i + '.1'); if (r.st === 200) n++; if (r.st === 429 && first429 < 0) first429 = i; }
   ok('5 rate limit: Nova Tile already sent 1 today → 9 more go through, then 429 "try again tomorrow"', n === 9 && first429 === 9, { n, first429 });
+}
+
+/* 7. patch SUBNOCUST: the customer's name never reaches a sub — home, job page, schedule, papers (the sub ON the job, not self-added) */
+{
+  resetPA();
+  const CUST = ['Pat Demo'];
+  const h = await sub('p-home', {}), j = await sub('p-job', { projectId: JOB.id }), sc = await sub('p-sched', { projectId: JOB.id, op: 'list' });
+  const hj = (h.d.jobs || []).find(x => x.id === JOB.id);
+  ok('7 the job shows as "<address> · <scope>" ("123 Demo St · Zedd Kitchen Remodel"), not the customer\'s name', hj && hj.name === '123 Demo St · Zedd Kitchen Remodel' && j.d.job.name === hj.name, hj);
+  ok('7 no customer name anywhere in the sub\'s home, job page (customer card has no name) or schedule', leak([h.d, j.d, sc.d], CUST).length === 0 && j.d.job.customer && j.d.job.customer.name === '', { h: leak(h.d, CUST), j: leak(j.d, CUST), s: leak(sc.d, CUST) });
+  const N = require(path.join(BUILD, 'netlify/functions/_lib/subnocust.js'));
+  const P = { name: 'Sample Customer — Roof & Kitchen', client: 'Sample Customer', address: '123 Sample St, Memphis, TN 38117' };
+  const sc2 = N.scrub({ toSign: [{ title: 'Sub agreement — Sample Customer — Roof' }], url: 'https://x.test/Sample%20Customer.pdf' }, N.list([P]));
+  ok('7 "Sample Customer — Roof & Kitchen" → "123 Sample St · Roof & Kitchen"; a paper title with the name baked in shows the address; file links untouched', N.title(P, P, {}, {}) === '123 Sample St · Roof & Kitchen' && sc2.toSign[0].title === 'Sub agreement — 123 Sample St — Roof' && /Sample%20Customer/.test(sc2.url), sc2);
 }
 
 /* 6. PM ✖ remove → off the job and off the schedule */

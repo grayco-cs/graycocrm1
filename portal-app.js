@@ -916,6 +916,7 @@ function home(){
     .concat(loose.length || pgN.length ? [h('div', { class: 'ss-needs', 'data-needs': '1' }, pgN.concat(loose.map(function(n){ return needRow(n); })))] : [])));
   var tmc = tomorrowCard(); if (tmc) out.push(tmc);   /* patch SCHEDREVIEW: the evening reminder is this portal notice now */
   var G = jobGroups(v.jobs || []), cur = G.now.concat(G.next);
+  out.push(s3Top());   /* patch SUBSIMPLE3: ➕ I'm working at a job not listed · 📅 My schedule · 💵 My pay & invoices */
   out.push(h('section', { class: 'card myjobs', 'data-myjobs': '1' }, [h('h2', { text: t('ssMyJobs') + (cur.length ? ' (' + cur.length + ')' : '') })]
     .concat(cur.length ? cur.map(myJobRow) : [h('div', { class: 'empty', text: t('noJobs') })])
     .concat(G.done.length ? [h('div', { class: 'ss-doneh', 'data-jobs-done': String(G.done.length), text: t('jobsDone') + ' (' + G.done.length + ')' })].concat(G.done.map(myJobRow)) : [])));
@@ -1361,7 +1362,8 @@ function myJobRow(j){
   if (!tags.length) tags.push(pill(statusWord(j.status), 'ok'));
   return h('div', { class: 'ssrow', 'data-myjob': j.id }, [
     h('div', { class: 'grow' }, [h('b', { text: j.name }), j.address ? h('span', { class: 'muted', text: j.address }) : null, h('span', { class: 'tags', 'data-myjob-tags': j.id }, tags)]),
-    h('button', { type: 'button', class: 'btn sm', 'data-myjob-open': j.id, 'aria-label': t('open') + ' — ' + j.name, text: t('shOpen'), on: { click: function(){ openJob(j.id, 'scope'); } } })]);
+    h('button', { type: 'button', class: 'btn sm', 'data-myjob-open': j.id, 'aria-label': t('open') + ' — ' + j.name, text: t('shOpen'), on: { click: function(){ openJob(j.id, 'scope'); } } }),
+    s3Acts(j.id, j.status)]);   /* patch SUBSIMPLE3: 📅 Schedule · 📷 Add photos · 🧾 Send invoice on every job */
 }
 Object.assign(L.en, { wcP: 'Workers’ comp certificate', licP: 'Contractor license' });   /* patch PAPERS1 */
 Object.assign(L.es, { wcP: 'Certificado de compensación al trabajador', licP: 'Licencia de contratista' });
@@ -1475,7 +1477,7 @@ function paperSheet(k, label, needsExp){
 function papersTab(){
   var p = HOME.papers || {};
   var langBox = h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn' + (LANG === 'en' ? ' navy' : ''), 'aria-pressed': LANG === 'en' ? 'true' : 'false', disabled: LANG === 'en', text: 'English', on: { click: function(){ setLang('en', true); } } }), h('button', { type: 'button', class: 'btn' + (LANG === 'es' ? ' navy' : ''), 'aria-pressed': LANG === 'es' ? 'true' : 'false', disabled: LANG === 'es', text: 'Español', on: { click: function(){ setLang('es', true); } } })]);
-  return [card(t('papers'), [paperRow('w9', t('w9'), p.w9 || {}), paperRow('coi', t('coi'), p.coi || {}, true), paperRow('wc', t('wcP'), p.wc || {}, true), paperRow('license', t('licP'), p.license || {}, true), paperRow('agreement', t('agreement'), p.agreement || {}), paperRow('lien', t('lienW'), { onFile: false, sent: (p.lien || {}).sent })]),
+  return [s3Profile(), card(t('papers'), [paperRow('w9', t('w9'), p.w9 || {}), paperRow('coi', t('coi'), p.coi || {}, true), paperRow('wc', t('wcP'), p.wc || {}, true), paperRow('license', t('licP'), p.license || {}, true), paperRow('agreement', t('agreement'), p.agreement || {}), paperRow('lien', t('lienW'), { onFile: false, sent: (p.lien || {}).sent })]),
     teamCard(), card(t('language'), [langBox]), scoreCard()];   /* patch PORTALTEAM: + 👥 My team */
 }
 
@@ -1985,11 +1987,12 @@ function drawJob(){
   var bar = h('div', { class: 'jobbar' }, [h('button', { type: 'button', class: 'back', id: 'jobBack', text: t('back'), on: { click: function(){ JOB = null; draw(); } } }), h('b', { text: JOB.job.name })]);
   main.appendChild(bar);
   if (wide) {
-    var left = h('aside', { class: 'col-l' }, [jobHead(true)].concat(jobDetails()));
+    var left = h('aside', { class: 'col-l' }, [jobHead(true), s3Acts(JOB.job.id, JOB.job.status, true)].concat(jobDetails()));   /* patch SUBSIMPLE3 */
     var right = h('section', { class: 'col-r' }, [jtabs()].concat(paneFor(JTAB, true)));
     main.appendChild(h('div', { class: 'two' }, [left, right]));
   } else {
     main.appendChild(jobHead(false));
+    main.appendChild(s3Acts(JOB.job.id, JOB.job.status, true));   /* patch SUBSIMPLE3 */
     main.appendChild(jtabs());
     paneFor(JTAB, false).forEach(function(p){ if (p) main.appendChild(p); });
   }
@@ -2023,7 +2026,7 @@ function viewer(f){
 }
 
 /* ── frame ── */
-function markTabs(){ var k = TAB === 'jobs' ? 'home' : TAB; Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function(b){ b.setAttribute('aria-selected', b.getAttribute('data-tab') === k ? 'true' : 'false'); }); }
+function markTabs(){ var k = TAB === 'jobs' || TAB === 'sched' || TAB === 'pay' ? 'home' : TAB;   /* patch SUBSIMPLE3: Schedule / Pay live under My jobs */ Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function(b){ b.setAttribute('aria-selected', b.getAttribute('data-tab') === k ? 'true' : 'false'); }); }
 function goTab(k){ TAB = k; JOB = null; draw(); window.scrollTo(0, 0); }
 function draw(){
   if (JOB) return drawJob();
@@ -2054,9 +2057,9 @@ function setLang(l, tell){
 function buildTabs(){
   var nav = document.getElementById('tabs'); if (!nav) return;
   var inner = nav.querySelector('.in'); inner.innerHTML = '';
-  inner.style.gridTemplateColumns = 'repeat(5,minmax(0,1fr))';   /* patch SUBSIMPLE: Jobs · Schedule · Bids · Pay · Papers */
-  [['home', t('jobs')], ['sched', t('ssSched')], ['bids', t('ssBids')], ['pay', t('pay')], ['papers', t('papers')]].forEach(function(x){
-    inner.appendChild(h('button', { type: 'button', role: 'tab', 'data-tab': x[0], 'aria-selected': TAB === x[0] ? 'true' : 'false', text: x[1], on: { click: function(){ goTab(x[0]); } } }));
+  inner.style.gridTemplateColumns = 'repeat(3,minmax(0,1fr))';   /* patch SUBSIMPLE3 (owner 12/17: "make it VERY simple"): 📢 Bids · 🧰 My jobs · 👤 Profile — Schedule and Pay open from My jobs */
+  [['bids', t('s3Bids')], ['home', t('s3Jobs')], ['papers', t('s3Prof')]].forEach(function(x){
+    inner.appendChild(h('button', { type: 'button', role: 'tab', class: 's3-tab', 'data-tab': x[0], 'aria-selected': TAB === x[0] || (x[0] === 'home' && (TAB === 'sched' || TAB === 'pay')) ? 'true' : 'false', text: x[1], on: { click: function(){ goTab(x[0]); } } }));
   });
   nav.hidden = false;
 }
@@ -2809,6 +2812,104 @@ function hashJob(){
   if (pg) return openJob(pid, 'progress');
   return openJob(pid, JT_MAP[tab] ? tab : 'scope');
 }
+/* ═══ patch SUBSIMPLE3 + SUBSCHED2 (owner 12/17: "I want subs to schedule themselves, upload photos and post invoices in their portal, and see
+   public bids and their own jobs. Make it VERY simple. Their profile has their data and documents, and that's really it." · "If they aren't on
+   a job, let them write the address in and then schedule themselves, and it automatically puts them on the job.")
+   Three areas: 📢 Bids · 🧰 My jobs · 👤 Profile. Each job: 📅 Schedule (the "When I'm working here" card) · 📷 Add photos (GrayCo Photos,
+   tagged with the sub — the existing upload) · 🧾 Send invoice (the existing ⚡ quick invoice). "➕ I'm working at a job not listed" → the address
+   + their days (portal-access p-selfjob): "Added to the job" or "Sent to GrayCo to confirm" — nothing else is said about the address. ═══ */
+Object.assign(L.en, { s3Bids: '📢 Bids', s3Jobs: '🧰 My jobs', s3Prof: '👤 Profile', s3Sched: '📅 Schedule', s3Photos: '📷 Add photos', s3Inv: '🧾 Send invoice', s3MySched: '📅 My schedule', s3Pay: '💵 My pay & invoices',
+  sjBtn: '➕ I\'m working at a job not listed', sjT: 'A job not listed', sjHow: 'Type the job\'s address and your days. If it is a GrayCo job you\'re added to it; if not, GrayCo checks it and puts you on the right job.',
+  sjAddr: 'Job address — number, street, city, ZIP', sjAddrPh: '123 Main St, Memphis, TN 38117', sjNeed: 'Type the address with the ZIP.', sjSend: 'Send', sjAdded: '✅ Added to the job — your days wait for the PM to approve',
+  sjSent: '📨 Sent to GrayCo to confirm — you\'ll see the job here once they place you', sjMine: 'Addresses I sent', sjStAdded: '✅ Added', sjStSent: '⏳ Sent to GrayCo to confirm', sjStDeclined: '✖ Not placed — call GrayCo', sjStRemoved: '✖ Taken off by GrayCo',
+  s3Company: '🏢 My company', s3Contact: 'Contact', s3Trades: 'Trades', s3Area: 'Service area', s3Phone: 'Phone', s3Email: 'E-mail', s3Change: 'To change these, edit your profile on the bid site or call GrayCo ' + OFFICE + '.', s3EditBids: '✏️ Edit on the bid site' });
+Object.assign(L.es, { s3Bids: '📢 Ofertas', s3Jobs: '🧰 Mis trabajos', s3Prof: '👤 Perfil', s3Sched: '📅 Horario', s3Photos: '📷 Subir fotos', s3Inv: '🧾 Mandar factura', s3MySched: '📅 Mi horario', s3Pay: '💵 Mis pagos y facturas',
+  sjBtn: '➕ Estoy trabajando en un trabajo que no aparece', sjT: 'Un trabajo que no aparece', sjHow: 'Escriba la dirección del trabajo y sus días. Si es un trabajo de GrayCo lo agregan; si no, GrayCo lo revisa y lo pone en el trabajo correcto.',
+  sjAddr: 'Dirección — número, calle, ciudad, código postal', sjAddrPh: '123 Main St, Memphis, TN 38117', sjNeed: 'Escriba la dirección con el código postal.', sjSend: 'Enviar', sjAdded: '✅ Agregado al trabajo — sus días esperan la aprobación del PM',
+  sjSent: '📨 Enviado a GrayCo para confirmar — verá el trabajo aquí cuando lo pongan', sjMine: 'Direcciones que mandé', sjStAdded: '✅ Agregado', sjStSent: '⏳ Enviado a GrayCo para confirmar', sjStDeclined: '✖ No se puso — llame a GrayCo', sjStRemoved: '✖ GrayCo lo quitó',
+  s3Company: '🏢 Mi compañía', s3Contact: 'Contacto', s3Trades: 'Oficios', s3Area: 'Área de servicio', s3Phone: 'Teléfono', s3Email: 'Correo', s3Change: 'Para cambiar esto, edite su perfil en el sitio de ofertas o llame a GrayCo ' + OFFICE + '.', s3EditBids: '✏️ Editar en el sitio de ofertas' });
+Object.assign(L.en, { msT: '📅 When I\'m working here', msHow: 'Your days on this job: first day, last day (or number of days), start time, how many workers, a note. Your PM approves them; then they are on GrayCo\'s schedule.', msCrew: 'How many workers (optional)', msCrewN: '{n} workers' });
+Object.assign(L.es, { msT: '📅 Cuándo trabajo aquí', msHow: 'Sus días en este trabajo: primer día, último día (o número de días), hora de inicio, cuántos trabajadores, una nota. Su PM los aprueba; luego entran al calendario de GrayCo.', msCrew: 'Cuántos trabajadores (opcional)', msCrewN: '{n} trabajadores' });
+var SJ_MINE = null;
+function s3Css(){
+  if (document.getElementById('s3-css')) return;
+  var st = document.createElement('style'); st.id = 's3-css';
+  st.textContent = '#tabs .s3-tab{min-height:54px;font-size:16px;font-weight:700}.s3-acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px;flex-basis:100%;width:100%}' +
+    '.s3-acts .btn{min-height:56px;font-size:15px;flex-direction:column;gap:2px;padding:4px 6px;line-height:1.15}.s3-top{display:flex;flex-direction:column;gap:8px}.s3-top .btn{min-height:56px;font-size:16px}' +
+    '.s3-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ssrow{flex-wrap:wrap}';
+  document.head.appendChild(st);
+}
+function s3Acts(pid, status, onPage){
+  s3Css();
+  var go = function(what){ return function(ev){ if (ev && ev.stopPropagation) ev.stopPropagation(); s3Do(pid, what); }; };
+  return h('div', { class: 's3-acts', 'data-s3-acts': pid }, [
+    h('button', { type: 'button', class: 'btn gold', 'data-s3': 'sched', text: t('s3Sched'), on: { click: go('sched') } }),
+    h('button', { type: 'button', class: 'btn gold', 'data-s3': 'photos', text: t('s3Photos'), on: { click: go('photos') } }),
+    h('button', { type: 'button', class: 'btn gold', 'data-s3': 'invoice', text: t('s3Inv'), on: { click: go('invoice') } })]);
+}
+function s3Do(pid, what){
+  var act = function(){
+    if (what === 'photos') return addPhotos(pid);
+    if (what === 'invoice') return quickInvoiceSheet(pid);
+    var c = document.getElementById('mySched'); if (c && c.scrollIntoView) try { c.scrollIntoView({ block: 'start' }); } catch (e) {}
+    return msForm(null);
+  };
+  if (JOB && JOB.job && JOB.job.id === pid && (what !== 'sched' || document.getElementById('mySched'))) return act();
+  return openJob(pid, 'scope').then(function(){ if (JOB && JOB.job && JOB.job.id === pid) act(); });
+}
+function s3Top(){
+  s3Css();
+  var kids = [h('button', { type: 'button', class: 'btn', id: 'sjBtn', text: t('sjBtn'), on: { click: function(){ sjForm(); } } }),
+    h('div', { class: 's3-two' }, [h('button', { type: 'button', class: 'btn', 'data-tab': 'sched', text: t('s3MySched'), on: { click: function(){ goTab('sched'); } } }),
+      h('button', { type: 'button', class: 'btn', 'data-tab': 'pay', text: t('s3Pay'), on: { click: function(){ goTab('pay'); } } })])];
+  var mine = (SJ_MINE || []).filter(function(r){ return r.state !== 'added' || !(HOME.jobs || []).some(function(j){ return j.id === r.pid; }); }).slice(0, 5);
+  if (mine.length) kids.push(h('div', { id: 'sjMine' }, [h('div', { class: 'muted', text: t('sjMine') })].concat(mine.map(function(r){
+    return h('div', { class: 'line', 'data-sj-req': r.id, 'data-sj-state': r.state }, [h('span', { text: r.address + (r.start ? ' · ' + dts(r.start) : '') }), h('span', { text: t(r.state === 'added' ? 'sjStAdded' : r.state === 'declined' ? 'sjStDeclined' : r.state === 'removed' ? 'sjStRemoved' : 'sjStSent') })]);
+  }))));
+  if (SJ_MINE === null) { SJ_MINE = []; api('p-selfjob', { op: 'list' }).then(function(r){ SJ_MINE = r.requests || []; if (!JOB && TAB === 'home' && SJ_MINE.length) draw(); }, function(){}); }
+  return h('section', { class: 'card s3-top', id: 's3Top' }, kids);
+}
+function sjForm(){
+  var ad = h('input', { type: 'text', class: 'inp', id: 'sjAddr', maxlength: '200', autocomplete: 'street-address', placeholder: t('sjAddrPh') });
+  var today = todayYmd();
+  var st = h('input', { type: 'date', class: 'inp', id: 'sjStart', min: today });
+  var en = h('input', { type: 'date', class: 'inp', id: 'sjEnd', min: today });
+  var nd = h('input', { type: 'number', class: 'inp', id: 'sjDays', min: '1', max: '60', inputmode: 'numeric', placeholder: '1' });
+  var tm = h('input', { type: 'time', class: 'inp', id: 'sjTime' });
+  var cr = h('input', { type: 'number', class: 'inp', id: 'sjCrew', min: '1', max: '99', inputmode: 'numeric' });
+  var tk = h('input', { type: 'text', class: 'inp', id: 'sjTask', maxlength: '120', value: (HOME && HOME.me && HOME.me.trade) || '' });
+  var nt = h('textarea', { class: 'inp', id: 'sjNote', rows: '2', maxlength: '500' });
+  var err = h('div', { class: 'err', role: 'alert', id: 'sjErr' });
+  st.addEventListener('change', function(){ if (!en.value || en.value < st.value) en.value = st.value; en.min = st.value || today; });
+  nd.addEventListener('input', function(){ if (nd.value) en.value = ''; });
+  var go = h('button', { type: 'button', class: 'btn gold', id: 'sjSend', text: t('sjSend') });
+  var sh = sheet(t('sjT'), [h('div', { class: 'how', text: t('sjHow') }), field(t('sjAddr'), ad), field(t('msStart'), st), field(t('msEnd'), en), field(t('msOr'), nd), field(t('msTime'), tm), field(t('msCrew'), cr), field(t('msTask'), tk), field(t('msNotes'), nt), err, go]);
+  go.addEventListener('click', function(){
+    err.textContent = '';
+    if (!/\b\d{5}\b/.test(ad.value) || !/^\s*\d+/.test(ad.value)) { err.textContent = t('sjNeed'); return; }
+    if (!st.value) { err.textContent = t('msPick'); return; }
+    busy(go, true);
+    api('p-selfjob', { op: 'add', address: ad.value, start: st.value, end: nd.value ? '' : (en.value || st.value), days: nd.value || undefined, time: tm.value, crew: cr.value, task: tk.value, notes: nt.value, lang: LANG }).then(function(r){
+      sh.close(); SJ_MINE = null; toast(t(r.result === 'added' ? 'sjAdded' : 'sjSent'));
+      if (r.result === 'added' && r.request && r.request.pid) { var pid = r.request.pid; reloadHome().then(function(){ openJob(pid, 'scope'); }); } else reloadHome();
+    }, function(x){ busy(go, false); err.textContent = x.message; });
+  });
+  return sh;
+}
+function s3Profile(){
+  var me = (HOME && HOME.me) || {}, row = function(k, v, key){ return v ? [h('dt', { text: t(k) }), h('dd', { 'data-prof': key, text: v })] : []; };
+  return h('section', { class: 'card', id: 's3Profile' }, [h('h2', { text: t('s3Company') }), h('div', { class: 'big', text: me.company || me.name || '' }),
+    h('dl', { class: 'kv' }, [].concat(row('s3Contact', me.name, 'contact'), row('s3Phone', me.phone, 'phone'), row('s3Email', me.email, 'email'), row('s3Trades', me.trade, 'trades'), row('s3Area', me.area, 'area'))),
+    h('div', { class: 'muted', text: t('s3Change') }), HOME && HOME.bids && HOME.bids.state === 'approved' ? h('a', { class: 'lnk', href: 'https://bids.grayco-cs.com/?view=mySettings', target: '_blank', rel: 'noopener', text: t('s3EditBids') }) : null]);
+}
+/* a link from the bid site: #job=<id>&do=sched|photos|invoice, or #selfjob (kept through the sign-in hand-off by portal.html) */
+function s3Deep(){
+  var hs = location.hash || ''; try { var kept = sessionStorage.getItem('gc_deep'); if (kept) { sessionStorage.removeItem('gc_deep'); hs = hs + '&' + kept; } } catch (e) {}
+  if (/(?:^#|&)selfjob(?:&|$)/.test(hs)) { goTab('home'); sjForm(); return true; }
+  var mj = /(?:^#|&)job=([A-Za-z0-9_.:-]{1,80})/.exec(hs), md = /(?:^#|&)do=(sched|photos|invoice)(?:&|$)/.exec(hs);
+  if (mj && md) { s3Do(decodeURIComponent(mj[1]), md[1]); return true; }
+  return false;
+}
 window.GCPartner = {
   a2hs: true,   /* patch A2HS: portal.html's GCP bar leaves subs to this file */
   start: function(opts){
@@ -2823,7 +2924,7 @@ window.GCPartner = {
       paintHello(); draw();
       a2Btn(); setTimeout(a2Card, 2500);   /* patch A2HS */
       if (/[#&]sign=/.test(location.hash || '') || (function(){ try { return !!sessionStorage.getItem('gc_sign_go'); } catch (e) { return false; } })()) hashSign(); else   /* patch PORTALDOCS2 */
-      hashJob();   /* patch SUBHOME2: #job=<id>[&tab=…][&co=<id>] */
+      if (!s3Deep()) hashJob();   /* patch SUBHOME2: #job=<id>[&tab=…][&co=<id>] · patch SUBSIMPLE3: &do=sched|photos|invoice, #selfjob */
       try { if (sessionStorage.getItem('gc_go') === 'papers' || /[#&]go=papers/.test(location.hash || '')) { sessionStorage.removeItem('gc_go'); goTab('papers'); } } catch (e) {}   /* patch PAPERS1 */
       setInterval(function(){ if (!document.hidden && !document.querySelector('.sheet')) reloadHome(); }, 60000);
       document.addEventListener('visibilitychange', function(){ if (!document.hidden && !document.querySelector('.sheet')) reloadHome(); });   /* patch SUBSESS: phone awake again → fresh */

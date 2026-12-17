@@ -1293,8 +1293,9 @@ async function partnerCtx(sess){
   const selfPids = await selfPidsOf(sub);   /* patch SUBSCHED2: jobs the sub put themselves on (➕ job not listed) — the address-only view */
   const jobs = liveProjects(data).filter(function(p){
     return subOnJob(p, sub, scopePids) || staffJob(p, sub) || schedOnJob(p, sub, schedPids) || (selfPids.has(s(p.id)) && SJ().activeJob(p));   /* patch SUP1099 · patch SUBJOBS: subOnJob (a Removed row takes the job off) */
-  }).map(function(p){ return selfPids.has(s(p.id)) && !subOnJob(p, sub, scopePids) && !staffJob(p, sub) ? SJ().subView(SS().job(p), sub) : SS().job(p); });   /* patch SUBPORTAL3: the job's name / address as a sub sees them — never the carrier or a claim number */   /* patch SUBSCHED2: self-added → no customer, no other subs */
-  return { data: data, sub: sub, jobs: jobs, scopes: scopes };
+  }).map(function(p){ const o = selfPids.has(s(p.id)) && !subOnJob(p, sub, scopePids) && !staffJob(p, sub) ? SJ().subView(SS().job(p), sub) : SS().job(p); o.name = NC().title(p, o, rowFor(p, sub), sub); return o; });   /* patch SUBNOCUST: "<address> · <scope / trade>" — never the customer's name */
+  const custList = NC().list(liveProjects(data).filter(function(p){ return jobs.some(function(j){ return s(j.id) === s(p.id); }); }));   /* patch SUBPORTAL3: the job's name / address as a sub sees them — never the carrier or a claim number */   /* patch SUBSCHED2: self-added → no customer, no other subs */
+  return { data: data, sub: sub, jobs: jobs, scopes: scopes, custList: custList };
 }
 /* patch SUBSCHED2: "➕ I'm working at a job not listed" (_lib/subselfjob.js) — the jobs a sub added themselves to (cached 15 s per instance) */
 function SJ(){ return require('./_lib/subselfjob.js'); }
@@ -1567,7 +1568,7 @@ async function pHome(ctx){
   if (!sub.bidOnly && ctx.jobs.some(function(p){ return !/complete|closed|done|warrant|archiv|void/i.test(s(p.status)); })) ['coi', 'wc'].forEach(function(k){ const x = papers[k] || {}; if (!x.onFile && !x.sent) needs.push({ kind: 'paper-missing', paper: k }); });
   return {
     ok: true, kind: 'partner', lang: lang(sub.lang),
-    me: { name: s(sub.contact) || s(sub.name), company: s(sub.company || sub.name), trade: s(sub.trade || sub.cat) },
+    me: { name: s(sub.contact) || s(sub.name), company: s(sub.company || sub.name), trade: s(sub.trade || sub.cat), phone: s(sub.phone || sub.cell), email: low(sub.email), area: clip([].concat(sub.serviceArea || sub.serviceAreas || sub.area || sub.areas || []).join(', '), 200) },   /* patch SUBSIMPLE3: 👤 Profile — their own details only */
     office: { phone: OFFICE_PHONE, email: OFFICE_EMAIL },
     jobs: ctx.jobs.map(function(p){ const r = rowFor(p, sub); const pm = pmGate(pmOf(data, p));   /* patch SUBPLANS */
       return { id: s(p.id), name: s(p.name), address: s(JL().siteOf(p)), maps: SW().mapsOf(JL().siteOf(p)) /* patch JOBLOC */, po: SW().poOf(p), status: s(r.status) || 'Awarded', start: ymd(r.startDate || p.startDate), end: ymd(r.endDate || p.endDate),
@@ -1656,7 +1657,7 @@ async function pJob(ctx, pid){
       po: SW().poOf(p), status: s(r.status) || 'Awarded', start: ymd(r.startDate || p.startDate), end: ymd(r.endDate || p.endDate), pct: num(r.pct),
       site: { gate: clip(site.gate, 200), parking: clip(site.parking, 300), hours: clip(site.hours, 200), dumpster: clip(site.dumpster, 300), power: clip(site.power, 300), water: clip(site.water, 300), notes: clip(site.notes, 2000) },
       /* patch SUBPHOTOS (owner 10/30): the customer's name and phone on every job the sub is on (ctx.jobs = assigned only); e-mail still needs the PM's switch */
-      customer: { name: s(p.client), phone: s(p.clientPhone || p.phone), email: showCust ? low(p.clientEmail || p.email) : '' } },
+      customer: { name: '', phone: s(p.clientPhone || p.phone),   /* patch SUBNOCUST (owner 12/17): never the customer's name */ email: showCust ? low(p.clientEmail || p.email) : '' } },
     photoRule: await photoState(ctx, p).then(function(g){ return { need: g.need, have: g.have, days: g.days, invoiceOk: g.ok, message: g.message || '', afterNeed: g.afterNeed, afterHave: g.afterHave }; }, function(){ return null; }),
     insurance: p.isInsurance === true || /insurance|claim|mitigation|water|fire|storm/i.test(s(p.type || p.jobType || p.projectType)),   /* SUBAFTER: only a yes/no (never the carrier or the claim) — for the "video before you start" tip */
     care: p.companyId === 'mitigation' || /fire|smoke|water|flood|mitigat|board|tarp|storm|sewage|emergency/i.test(s(p.type || p.jobType || p.projectType) + ' ' + s(p.name)),   /* CARE (owner 11/11): an emergency loss — the "how we treat this customer" card (a yes/no only) */
@@ -1872,7 +1873,15 @@ async function pTextOpt(ctx, body){
   return { ok: true, textOpt: await textOptOf(ctx.sub) };
 }
 const DLE_N = {};   /* patch DLFIX: p-dl-error — at most 20 a sub an hour (per warm function) */
+/* patch SUBNOCUST (owner 12/17): a sub never sees the customer's name — the home, job, schedule and document views go through one scrub
+   (_lib/subnocust.js: the name, or a job title / paper title with it baked in, becomes the job's address) */
+function NC(){ return require('./_lib/subnocust.js'); }
+const NOCUST_ACTIONS = new Set(['p-home', 'p-job', 'p-sched', 'p-selfjob', 'p-sign-list', 'p-papers-sign', 'p-sched-req', 'p-avail']);
 async function partnerAction(action, body, ctx){
+  const out = await partnerAction0(action, body, ctx);
+  return NOCUST_ACTIONS.has(action) && ctx && ctx.custList ? NC().scrub(out, ctx.custList) : out;
+}
+async function partnerAction0(action, body, ctx){
   const sub = ctx.sub;
   if (action === 'p-home') return pHome(ctx);
   if (/^p-team/.test(action)) return pTeam(ctx, action, body);   /* patch PORTALTEAM: 👥 My team */
