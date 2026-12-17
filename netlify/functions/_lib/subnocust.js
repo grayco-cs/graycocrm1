@@ -14,7 +14,7 @@ function names(p){
     n = s(n).replace(/\s+/g, ' '); if (n.length < 3) return;
     out.push(n);
     const w = n.split(' ').filter(function(x){ return /^[A-Za-z'’-]{4,}$/.test(x) && !/^(family|residence|house|home|llc|inc|corp|company|trust|the|and)$/i.test(x); });
-    if (w.length > 1) out.push(w[w.length - 1]);
+    if (n.indexOf(' ') > 0 && w.length) out.push(w[w.length - 1]);   /* the last name ("Pat Quillon" → "Quillon", "Smith Family LLC" → "Smith"), 4+ letters */
   });
   return out.filter(function(n, i, a){ return a.indexOf(n) === i; });
 }
