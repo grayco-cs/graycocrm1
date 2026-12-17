@@ -105,11 +105,14 @@ async function boot(who, email, o){
    Recorded once as a FAIL (a release problem in the build under test), then this copy is told it is current so the walk
    can go on and test the rest. */
 let STALE = null;
+/* the build under test: index.html's BUILD_ID and version.txt, read from the repo (r266 hotfix keeps them equal). Recorded once:
+   PASS when they match, FAIL when they do not. The page is never forced "current" — a held job list is a real failure the rest shows. */
+const REPO_BUILD = (() => { try { return (/var BUILD_ID = "([^"]{1,60})"/.exec(fs.readFileSync(path.join(REPO, 'index.html'), 'utf8')) || [])[1] || ''; } catch (e) { return ''; } })();
+const REPO_VER = (() => { try { return fs.readFileSync(path.join(REPO, 'version.txt'), 'utf8').trim(); } catch (e) { return ''; } })();
 async function staleCheck(A){
+  if (STALE) return; STALE = true;
   const sg = await A.ev(async () => { const G = window._gcStaleGate; if (!G) return null; try { await G.check(); } catch (e) {} const i = G.info(); return { st: G.state(), mine: i.mine, live: i.live }; }).catch(() => null);
-  if (!sg || sg.st !== 'stale') return;
-  if (!STALE) { STALE = sg; rec('FAIL', '0.S', 'the build is not "out of date" by its own check (index.html BUILD_ID = version.txt)', '', 'this copy says ' + sg.mine + ', version.txt says ' + sg.live + ' → STALEGATE/CTRFIX2 hold every upload of the job list (projects): a job a PM makes never reaches the cloud. The test marks the copy current and goes on.'); }
-  await A.ev(live => { try { window.__GC_BUILD_ID__ = live; } catch (e) {} try { window._gcStaleGate._set('current'); } catch (e) {} }, sg.live);
+  rec(REPO_BUILD && REPO_BUILD === REPO_VER ? 'PASS' : 'FAIL', '0.S', 'the build is not "out of date" by its own check (index.html BUILD_ID = version.txt)', '', 'index.html ' + REPO_BUILD + ', version.txt ' + REPO_VER + ' · the page says ' + JSON.stringify(sg));
 }
 async function close(A){ try { await A.close(); } catch (e) {} const i = OPEN.indexOf(A); if (i >= 0) OPEN.splice(i, 1); }
 const shot = async (A, n, full) => { try { await A.page().screenshot({ path: path.join(SHOTS, n), fullPage: !!full }); } catch (e) {} return n; };
