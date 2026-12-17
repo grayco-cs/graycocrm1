@@ -58,9 +58,11 @@ function TC(){ return require('./trades.js'); }
 function TG(){ return require('./tradeguess.js'); }
 function EF(){ return require('../../../estfix-core.js'); }
 function E6(){ return require('../../../estfix6-core.js'); }   /* patch ESTFIX6: cited scope lines, GC only when prime */   /* patch ESTFIX5: stated quantities, templates, readability, the scope book */
+function SA(){ return require('../../../scopeacc-core.js'); }   /* patch SCOPEACC: the honest % + evidence per trade */
 
 /* ── never a price, never labor (the scope a sub sees; the draft too) ── */
-const PRICE_RX = /[$€£]\s?-?\d|\b\d[\d,]*(\.\d+)?\s*(dollars|usd)\b|\b(unit\s*(price|cost)s?|prices?|pricing|costs?|budget|allowance\s*of\s*\d|markup|margin|overhead|profit|o\s?&\s?p|labor\s*(rates?|hours?|costs?)|man[- ]?hours?|crew[- ]?hours?|hourly|per\s*hour|\/\s?hr\b|wages?)\b/i;
+const PRICE_RX = /[$€£]\s?-?\d|\b\d[\d,]*(\.\d+)?\s*(dollars|usd)\b|\b(unit\s*(price|cost)s?|prices?|pricing|costs?|budget|allowance\s*of\s*\d|markup|margin|overhead(?!\s+(?:coiling\s+|sectional\s+|rolling\s+)?doors?)|profit|o\s?&\s?p|labor\s*(rates?|hours?|costs?)|man[- ]?hours?|crew[- ]?hours?|hourly|per\s*hour|\/\s?hr\b|wages?)\b/i;
+/* patch SCOPEACC: "OVERHEAD DOORS" is a door, not overhead & profit (the line used to be dropped from the scope) */
 function hasPrice(t){ return PRICE_RX.test(s(t)); }
 function scrub(t){ return s(t).split('\n').map(x => x.trim()).filter(x => x && !hasPrice(x)).join('\n'); }   /* a line that names a price / labor is dropped whole (never half a price) */
 
@@ -154,7 +156,21 @@ function schedules(pageText, sheet){
 }
 /* patch ESTFIX6: a section title names ONE kind of work — "CONCRETE UNIT MASONRY" is masonry (not concrete), "TILE CARPETING" / "CARPET
    TILE" is carpet, "RESILIENT TILE FLOORING" is flooring (not tile) */
-function specWords(t){ return s(t).replace(/CONCRETE\s+(UNIT\s+)?MASONRY/ig, 'MASONRY').replace(/TILE\s+CARPET(ING)?|CARPET\s+TILE/ig, 'CARPET').replace(/(VINYL|RESILIENT|RUBBER|VINYL\s+COMPOSITION|LUXURY\s+VINYL)\s+TILE(\s+FLOORING)?/ig, 'RESILIENT FLOORING').replace(/CONCRETE\s+FLOOR\s+(SEALER|FINISH(ES)?)/ig, 'FLOOR FINISH'); }
+function specWords(t){ return s(t).replace(/CONCRETE\s+(UNIT\s+)?MASONRY/ig, 'MASONRY').replace(/TILE\s+CARPET(ING)?|CARPET\s+TILE/ig, 'CARPET').replace(/(VINYL|RESILIENT|RUBBER|VINYL\s+COMPOSITION|LUXURY\s+VINYL)\s+TILE(\s+FLOORING)?/ig, 'RESILIENT FLOORING').replace(/CONCRETE\s+FLOOR\s+(SEALER|FINISH(ES)?)/ig, 'FLOOR FINISH').replace(/ASPHALT\s+(SHINGLES?|ROOF(ING)?)/ig, 'ROOF SHINGLES').replace(/ACOUSTICAL?\s+CEILING\s+TILES?/ig, 'ACOUSTICAL CEILING'); }   /* patch SCOPEACC: "ASPHALT SHINGLES" is roofing, not paving */
+/* patch SCOPEACC: a spec SECTION NUMBER belongs to one trade (MasterFormat level 2) — "09 65 13 RESILIENT BASE" is flooring, "23 05 93
+   TESTING ADJUSTING AND BALANCING" is HVAC, "26 51 00 INTERIOR LIGHTING" is electrical; '' = a section that is no bid trade of its own
+   (07 92 joint sealants, 05 50 metal fabrications, Division 01) → no trade, not even a weak one. null = not known → the division's guess. */
+const SPEC2 = { '06 1': 'Framing', '06 2': 'Cabinets', '06 4': 'Cabinets', '07 1': '', '07 2': 'Insulation', '07 3': 'Roofing', '07 4': 'Siding', '07 41': 'Roofing', '07 5': 'Roofing', '07 6': 'Roofing', '07 7': 'Roofing', '07 8': '', '07 9': '',
+  '08 1': 'Windows & doors', '08 3': 'Windows & doors', '08 4': 'Windows & doors', '08 5': 'Windows & doors', '08 6': 'Windows & doors', '08 7': 'Windows & doors', '08 8': 'Windows & doors', '08 9': '',
+  '09 2': 'Drywall', '09 3': 'Tile', '09 5': 'Acoustic ceilings', '09 6': 'Flooring', '09 7': 'Paint', '09 8': 'Acoustic ceilings', '09 9': 'Paint', '12 3': 'Cabinets', '13 34': 'Metal buildings (pre-engineered)',
+  '32 1': 'Paving & asphalt', '32 3': '', '32 8': 'Landscaping', '32 9': 'Landscaping', '01': '', '05': '', '10': '', '11': '', '14': '' };
+const ONE_TRADE = { '03': 'Concrete', '04': 'Masonry (CMU / brick)', '21': 'Fire protection', '22': 'Plumbing', '23': 'HVAC', '26': 'Electrical', '27': 'Electrical', '28': 'Electrical', '31': 'Sitework & earthwork', '33': 'Sitework & earthwork' };
+function specTrade(code){
+  const m = /^(\d{2}) (\d)(\d)/.exec(s(code)); if (!m) return null;
+  const k4 = m[1] + ' ' + m[2] + m[3], k3 = m[1] + ' ' + m[2];
+  if (k4 in SPEC2) return SPEC2[k4]; if (k3 in SPEC2) return SPEC2[k3]; if (m[1] in SPEC2) return SPEC2[m[1]];
+  return ONE_TRADE[m[1]] || null;
+}
 /* files [{ name, pages: [text] }] → what the rules read */
 /* patch ESTFIX6 (owner 12/14, accuracy): a trade is CALLED FOR only by strong evidence — a schedule, a spec section whose own title
    names it, a quantity printed on the plans, a stated wall system / template, a sheet whose TITLE names the work. A sheet-number prefix
@@ -162,59 +178,83 @@ function specWords(t){ return s(t).replace(/CONCRETE\s+(UNIT\s+)?MASONRY/ig, 'MA
 function ruleRead(files, opt){
   opt = opt || {};
   const sheets = [], index = [], sections = [], scheds = [], tradeRefs = {}, strong = {}, kinds = {}, incl = {};
+  /* patch SCOPEACC: the evidence behind each trade — { kind, quote, sheet, file, page, ocr } — for the % and the jump-to-page; a scanned
+     file's OCR words are cleaned first (B0ARD → BOARD) */
+  const ev = {};
+  files = arr(files).map(f => f && f.ocr ? Object.assign({}, f, { pages: arr(f.pages).map(pg => SA().ocrClean(pg)) }) : f);
   /* kind: 'prefix' | 'division' (weak) · 'title' | 'spec' | 'schedule' | 'callout' | 'scope' | 'stated' | 'template' (strong); inc = a cited inclusion line */
-  const addT = (tr, ref, weak, kind, inc) => { tr = master(tr); if (!tr) return; const k0 = Object.keys(tradeRefs).find(x => tmatch(x, tr)); if (k0) tr = k0;
+  const addT = (tr, ref, weak, kind, inc, at0) => { tr = master(tr); if (!tr) return; const k0 = Object.keys(tradeRefs).find(x => tmatch(x, tr)); if (k0) tr = k0;
     const l = tradeRefs[tr] || (tradeRefs[tr] = []); if (ref && l.indexOf(ref) < 0 && l.length < 20) l.push(ref); if (!weak) strong[tr] = true;
     (kinds[tr] || (kinds[tr] = {}))[kind || (weak ? 'prefix' : 'title')] = 1;
-    if (inc && s(inc.text)) { const L = incl[tr] || (incl[tr] = []); if (L.length < 25 && !L.some(x => squash(x.text) === squash(inc.text))) L.push({ text: clip(inc.text, 240), ref: clip(inc.ref, 80) }); } };
+    if (inc && s(inc.text)) { const L = incl[tr] || (incl[tr] = []); if (L.length < 25 && !L.some(x => squash(x.text) === squash(inc.text))) L.push({ text: clip(inc.text, 240), ref: clip(inc.ref, 80) }); }
+    const at = at0; if (at) { const E = ev[tr] || (ev[tr] = []), q = clip(scrub(at.quote || (inc && inc.text) || ref), 160);
+      if (q && E.length < 12 && !E.some(x => x.kind === (kind || 'prefix') && x.quote === q)) E.push({ kind: kind || (weak ? 'prefix' : 'title'), quote: q, sheet: clip(at.sheet, 40), file: clip(at.file, 120), page: at.page || 0, ocr: !!at.ocr }); } };
   arr(files).forEach(f => {
     arr(f.pages).forEach((pg, i) => {
       const sh = sheetOf(pg); sh.file = f.name; sh.page = i + 1;
       if (sh.no || sh.title) sheets.push(sh);
+      const here = q => ({ quote: q, sheet: sh.no, file: f.name, page: i + 1, ocr: !!f.ocr });
       sheetIndex(pg).forEach(x => index.push(x));
-      schedules(pg, sh).forEach(sc => { scheds.push(sc); addT(sc.trade, sc.ref, false, 'schedule', { text: 'Per the ' + sc.ref + ' (' + sc.rows.length + ' rows)', ref: sc.ref }); arr(sc.alsoTrades).forEach(t => addT(t, sc.ref, false, 'schedule', { text: 'Finishes per the ' + sc.ref, ref: sc.ref })); });
+      schedules(pg, sh).forEach(sc => { scheds.push(sc); addT(sc.trade, sc.ref, false, 'schedule', { text: 'Per the ' + sc.ref + ' (' + sc.rows.length + ' rows)', ref: sc.ref }, here(sc.ref)); arr(sc.alsoTrades).forEach(t => addT(t, sc.ref, false, 'schedule', { text: 'Finishes per the ' + sc.ref, ref: sc.ref }, here(sc.ref))); });
       /* patch ESTFIX6: explicit callouts and a SCOPE OF WORK block name the work in words — strong, each line cited to its sheet / page */
       const pref = sh.no || (f.name + ' p' + (i + 1));
       try { const E = E6(), sow = E.scopeOfWork(pg);
-        sow.forEach(line => { if (E.negated(line) || hasPrice(line)) return; const ts = TG().tradesIn(line).concat(E.callouts(line)); ts.forEach(t => addT(t, pref + ' scope of work', false, 'scope', { text: line, ref: pref + ' scope of work' })); });
-        s(pg).split('\n').forEach(line => { const L = line.replace(/\s+/g, ' ').trim(); if (L.length < 6 || sow.indexOf(L) > -1) return; E.callouts(L).forEach(t => addT(t, pref, false, 'callout', { text: L, ref: pref })); });
+        /* patch SCOPEACC: a scope-of-work line names ONE kind of work — its lead trade ("PAINT ALL WALLS AND DOOR FRAMES" is paint, not doors;
+           "CARPET TILE" is carpet) — plus the explicit callouts in it */
+        sow.forEach(line => { if (E.negated(line) || E.notOurs(line) || hasPrice(line)) return; const ts = TG().tradesIn(specWords(line)).slice(0, 1).concat(E.callouts(line)); ts.forEach(t => addT(t, pref + ' scope of work', false, 'scope', { text: line, ref: pref + ' scope of work' }, here(line))); });
+        s(pg).split('\n').forEach(line => { const L = line.replace(/\s+/g, ' ').trim(); if (L.length < 6 || sow.indexOf(L) > -1 || E.notOurs(L)) return; E.callouts(L).forEach(t => addT(t, pref, false, 'callout', { text: L, ref: pref }, here(L))); });
       } catch (e) {}
-      if (sh.no) { try { TG().sheetTrades(sh.no).forEach(t => { const titled = TG().tradesIn(sh.title).some(x => tmatch(x, t)); addT(t, sh.no + (sh.title ? ' ' + clip(sh.title, 40) : ''), !titled, titled ? 'title' : 'prefix', titled ? { text: 'Per ' + sh.no + ' ' + clip(sh.title, 60).toLowerCase(), ref: sh.no } : null); }); } catch (e) {} }   /* patch ESTFIX6: the prefix alone is weak */
+      if (sh.no) { try { TG().sheetTrades(sh.no).forEach(t => { const titled = TG().tradesIn(sh.title).some(x => tmatch(x, t)); addT(t, sh.no + (sh.title ? ' ' + clip(sh.title, 40) : ''), !titled, titled ? 'title' : 'prefix', titled ? { text: 'Per ' + sh.no + ' ' + clip(sh.title, 60).toLowerCase(), ref: sh.no } : null, here(sh.no + (sh.title ? ' ' + sh.title : ''))); }); } catch (e) {} }   /* patch ESTFIX6: the prefix alone is weak */
     });
-    specSections(arr(f.pages).join('\n')).forEach(sec => { sections.push(Object.assign({ file: f.name }, sec)); let tl = []; try { tl = TG().tradesIn(specWords(sec.title)); } catch (e) { tl = []; } (tl.length ? tl : arr(TG().CSI[sec.div]).slice(0, 1)).forEach(t => addT(t, sec.code + ' ' + sec.title, !tl.length, tl.length ? 'spec' : 'division', tl.length ? { text: 'Per spec section ' + sec.code + ' ' + sec.title, ref: sec.code } : null)); });   /* patch ESTFIX6: a division guess is weak */   /* the section's own title first ("GYPSUM BOARD" → Drywall), else the division's first trade — never the whole division */
+    specSections(arr(f.pages).join('\n')).forEach(sec => { sections.push(Object.assign({ file: f.name }, sec)); let tl = []; try { tl = TG().tradesIn(specWords(sec.title)); } catch (e) { tl = []; }
+      /* patch SCOPEACC: the page the section sits on (jump to it); the section NUMBER names its trade when the title's words do not */
+      const pi = arr(f.pages).findIndex(pg => s(pg).indexOf(sec.code) > -1 || s(pg).replace(/\s+/g, ' ').indexOf(sec.code) > -1), at = { quote: sec.code + ' ' + sec.title, sheet: '', file: f.name, page: pi + 1 || 1, ocr: !!f.ocr };
+      const st = specTrade(sec.code);
+      if (st === '' && !tl.length) return;
+      const num = !tl.length && st ? [st] : [];
+      (tl.length ? tl : num.length ? num : arr(TG().CSI[sec.div]).slice(0, 1)).forEach(t => addT(t, sec.code + ' ' + sec.title, !tl.length && !num.length, tl.length ? 'spec' : num.length ? 'specnum' : 'division', tl.length || num.length ? { text: 'Per spec section ' + sec.code + ' ' + sec.title, ref: sec.code } : null, at)); });   /* patch ESTFIX6: a division guess is weak */   /* the section's own title first ("GYPSUM BOARD" → Drywall), else the division's first trade — never the whole division */
   });
   const counts = []; scheds.forEach(sc => sc.counts.forEach(c => counts.push(c)));
   /* patch ESTFIX5: quantities PRINTED on the plans (building SF, parking SF / acres, "100 SF EIFS") — 🔵 stated, the sheet the source;
      C-sheets → Site / civil; the templates the plans call for (site / civil, metal building, CMU, EIFS, the GC block) name their trades */
   const pages = []; arr(files).forEach(f => arr(f.pages).forEach((pg, i) => { const sh = sheets.find(x => x.file === f.name && x.page === i + 1); pages.push({ sheet: (sh && sh.no) || (f.name + ' p' + (i + 1)), text: s(pg) }); }));
   let stated = [], templates = [];
+  const atSheet = (ref, quote) => { const no = s(ref).split(' ')[0], sh = sheets.find(x => x.no && x.no === no) || null, pg = sh ? null : pages.findIndex(p => p.sheet === s(ref));
+    if (sh) return { quote, sheet: sh.no, file: sh.file, page: sh.page, ocr: !!(arr(files).find(f => f.name === sh.file) || {}).ocr };
+    const m = /^(.*) p(\d+)$/.exec(s(ref)); return m ? { quote, sheet: '', file: m[1], page: +m[2], ocr: !!(arr(files).find(f => f.name === m[1]) || {}).ocr } : pg > -1 ? { quote, sheet: '', file: arr(files)[0] && arr(files)[0].name, page: pg + 1 } : null; };   /* patch SCOPEACC */
   try {
     const E = EF(); stated = E.statedQuantities(pages);
     const TR = { gc: '', site: 'Sitework & earthwork', paving: 'Paving & asphalt', metal: 'Metal buildings (pre-engineered)', masonry: 'Masonry (CMU / brick)', eifs: 'EIFS & stucco' };
     stated.forEach(q => { const sc = q.scope && E.SCOPE[q.scope]; const tr = q.kind === 'parking' ? TR.paving : q.kind === 'building' ? (q.scope === 'metal-kit' ? TR.metal : '') : sc ? sc.master : '';
-      if (tr) { addT(tr, q.ref, false, 'stated', { text: q.item.replace(/ \((stated on the plans|noted quantity)\)$/, '') + ': ' + q.qty + ' ' + q.unit + ' — stated', ref: q.ref }); counts.push({ trade: master(tr), item: q.item.replace(/ \((stated on the plans|noted quantity)\)$/, ''), qty: q.qty, unit: q.unit, source: q.ref, conf: 'stated', quote: q.quote }); } });
+      if (tr) { addT(tr, q.ref, false, 'stated', { text: q.item.replace(/ \((stated on the plans|noted quantity)\)$/, '') + ': ' + q.qty + ' ' + q.unit + ' — stated', ref: q.ref }, atSheet(q.ref, q.quote || q.item)); counts.push({ trade: master(tr), item: q.item.replace(/ \((stated on the plans|noted quantity)\)$/, ''), qty: q.qty, unit: q.unit, source: q.ref, conf: 'stated', quote: q.quote }); } });
     templates = E.templatesFor({ text: pages.map(p => p.text).join('\n'), sheets: sheets.map(x => ({ number: x.no, disc: /^C/.test(x.no) ? 'C' : '', title: x.title })), stated, role: opt.role });   /* patch ESTFIX6: GC only when prime */
     /* patch ESTFIX6: a template line cites the sheet whose words call for it */
     const W1 = { metal: 'metal', masonry: 'cmu', eifs: 'eifs' };
     templates.forEach(k => { if (!TR[k]) return; let ref = '';
       if (W1[k]) { const pg = pages.find(p => E.wallSystems(p.text)[W1[k]]); ref = pg ? pg.sheet : ''; }
       else if (k === 'site') { const c = sheets.find(x => /^C/.test(x.no)); const pk = stated.find(q => q.kind === 'parking'); ref = c ? c.no + (c.title ? ' ' + clip(c.title, 40) : '') : pk ? pk.ref : ''; }
-      addT(TR[k], ref || 'plans (' + E.TEMPLATE_NAME[k] + ')', !ref, ref ? 'template' : 'prefix', ref ? { text: E.TEMPLATE_NAME[k] + ' — called for on ' + ref, ref } : null); });
+      addT(TR[k], ref || 'plans (' + E.TEMPLATE_NAME[k] + ')', !ref, ref ? 'template' : 'prefix', ref ? { text: E.TEMPLATE_NAME[k] + ' — called for on ' + ref, ref } : null, ref ? atSheet(ref, E.TEMPLATE_NAME[k] + ' — called for on ' + ref) : null); });
   } catch (e) { stated = []; templates = []; }
   /* patch ESTFIX6: the wall system the set states rules out stud + drywall unless the documents name gypsum / studs (the blind test's
      metal building + CMU wash building got a drywall line from a "09" division and a slab line from an S-sheet prefix) */
   let walls = {}, gyp = true; try { const all = pages.map(p => p.text).join('\n'); walls = EF().wallSystems(all); gyp = E6().statesGyp(all); } catch (e) { walls = {}; }
   const questions = [];
   /* patch ESTFIX6: work the documents give to others ("CONCRETE SLAB AND FOUNDATIONS BY OTHERS") outweighs a sheet title / template */
-  const negT = {}; pages.forEach(p => s(p.text).split('\n').forEach(l => { if (!E6().NEG_RX.test(l)) return; TG().tradesIn(l).concat(E6().callouts(l.replace(E6().NEG_RX, ''))).forEach(t => { const m = master(t); negT[m] = negT[m] || { line: clip(l.trim(), 100), ref: p.sheet }; }); }));
-  Object.keys(tradeRefs).forEach(t => { const nk = Object.keys(negT).find(x => tmatch(x, t)); if (!nk || !strong[t]) return;
-    const K = obj(kinds[t]); if (K.spec || K.schedule || K.callout || K.scope || K.stated) return;
-    delete strong[t]; questions.push({ trade: t, text: t + ': ' + negT[nk].ref + ' says “' + negT[nk].line + '” — not taken as our scope. Confirm.' }); });
+  /* patch SCOPEACC: + "existing … to remain" / "no … work" lines (E6 notOurs); the callouts are read from the line with the giving-away words
+     taken out; the line is kept as the trade's 🚫 evidence (the review shows it) */
+  const negT = {}; pages.forEach((p, pi) => s(p.text).split('\n').forEach(l => { if (!E6().notOurs(l)) return; const bare = l.replace(E6().NEG_RX, ' ').replace(E6().REMAIN_RX, ' ').replace(/\b(existing|\(e\)|to\s+remain)\b/ig, ' ');
+    TG().tradesIn(l).concat(arr(E6().CALLOUTS).filter(c => c[1].test(bare)).map(c => c[0])).forEach(t => { const m = master(t); negT[m] = negT[m] || { line: clip(l.trim(), 100), ref: p.sheet, at: atSheet(p.sheet, l.trim()) }; }); }));
+  const negQ = {};
+  Object.keys(tradeRefs).forEach(t => { const nk = Object.keys(negT).find(x => tmatch(x, t)); if (!nk) return;
+    const K = obj(kinds[t]); if (K.spec || K.specnum || K.schedule || K.callout || K.scope || K.stated) return;
+    negQ[t] = negT[nk]; const at = negT[nk].at; (ev[t] = ev[t] || []).unshift({ kind: 'neg', quote: clip(negT[nk].line, 160), sheet: clip(negT[nk].ref, 40), file: clip(at && at.file, 120), page: (at && at.page) || 0, ocr: !!(at && at.ocr) });
+    if (!strong[t]) return;
+    delete strong[t]; questions.push({ trade: t, neg: true, text: t + ': ' + negT[nk].ref + ' says “' + negT[nk].line + '” — not taken as our scope. Confirm.' }); });
   Object.keys(tradeRefs).forEach(t => { if (questions.some(q => q.trade === t)) return;
     if (walls.notStud && !gyp && /drywall|framing/i.test(t) && !arr(scheds).some(sc => tmatch(sc.trade, t))) { delete strong[t]; questions.push({ trade: t, text: t + ': the plans state ' + (walls.metal ? 'a metal building' : 'CMU') + (walls.metal && walls.cmu ? ' + CMU' : '') + ' and never call for gypsum board / studs — is any ' + low(t) + ' in our scope?' }); return; }
     if (!strong[t]) questions.push({ trade: t, text: t + ': only ' + tradeRefs[t].slice(0, 3).join(', ') + ' points to it (a sheet number / spec division, no words calling for the work) — is it in our scope?' });
   });
-  return { sheets: sheets.slice(0, 600), index: index.slice(0, 300), sections: sections.slice(0, 200), schedules: scheds.map(x => ({ kind: x.kind, ref: x.ref, trade: x.trade, rows: x.rows.length })), counts, tradeRefs, stated, templates, strong, questions, walls, gyp, kinds, inclusions: incl };
+  return { sheets: sheets.slice(0, 600), index: index.slice(0, 300), sections: sections.slice(0, 200), schedules: scheds.map(x => ({ kind: x.kind, ref: x.ref, trade: x.trade, rows: x.rows.length })), counts, tradeRefs, stated, templates, strong, questions, walls, gyp, kinds, inclusions: incl, evidence: ev, negs: negQ };
 }
 
 /* ════════════ A. the AI part ════════════ */
@@ -302,6 +342,17 @@ function mergeDrafts(rule, ai, jobTrades, set, corpus){
     const called = d.src.indexOf('job') > -1 || d.src.indexOf('plans') > -1 || statedCt > 0 || citedInc > 0;
     if (hasStrong && (!called || (q && /never call for gypsum/.test(q.text) && d.src.indexOf('job') < 0 && !statedCt))) { out.question = true; out.skip = true; out.why = q ? q.text.replace(/^[^:]+:\s*/, '') : 'not called for clearly by the documents — is it in our scope?'; }
     out.mark = !out.question && (citedInc || statedCt) && out.inclusions.every(x => s(x.ref)) ? '✅' : '⚠';
+    /* patch SCOPEACC: the honest % — the evidence tier's hit rate on the labelled benchmark (scopeacc-core.js TIERS) — and WHY */
+    try { const A = SA(), rk = Object.keys(obj(rule && rule.kinds)).filter(x => tmatch(x, d.trade)), K = {}, E = [];
+      rk.forEach(x => { Object.assign(K, obj(rule.kinds[x])); arr(obj(rule && rule.evidence)[x]).forEach(e => E.push(e)); });
+      const negd = Object.keys(obj(rule && rule.negs)).some(x => tmatch(x, d.trade)), sE = E.filter(e => e.kind !== 'neg' && e.kind !== 'prefix' && e.kind !== 'division');
+      if (d.src.indexOf('ai') > -1 && !sE.length && citedInc) K.ai = 1;
+      const pagesN = new Set(sE.map(e => e.file + '#' + e.page)).size;
+      const r = A.rate({ kinds: K, neg: negd && !!out.question, ocr: sE.length > 0 && sE.every(e => e.ocr), pages: pagesN, job: d.src.indexOf('job') > -1, question: !!out.question });
+      out.conf = r.pct; out.tier = r.tier; out.confLabel = r.label; out.confRule = r.rule; out.confBasis = r.basis;
+      out.evidence = E.filter(e => s(e.quote)).sort((a, b) => (a.kind === 'neg' ? -1 : 0) - (b.kind === 'neg' ? -1 : 0)).slice(0, 8);
+      out.confWhy = A.evidenceText(out.evidence, 3) || (out.why ? clip(out.why, 160) : '');
+    } catch (e) {}
     return applyRules(out, R);
   });
 }
@@ -337,7 +388,20 @@ function cleanDraft(x, old, who, at){
   return { id: s(x.id) || s(old.id) || uid('psd'), trade: master(x.trade || old.trade), mode: 'claude', status: 'draft', selfPerform: !!old.selfPerform,
     inclusions: lines(x.inclusions, 60), exclusions: lines(x.exclusions, 40), refs: arr(x.refs).map(r => ({ ref: clip(scrub(r && r.ref), 80), what: clip(scrub(r && r.what), 120) })).filter(r => r.ref).slice(0, 30),
     counts, checklist: arr(x.checklist).map(c => ({ text: clip(scrub(typeof c === 'string' ? c : c && c.text), 200), rule: !!(c && c.rule) })).filter(c => c.text).slice(0, 40), from: arr(old.from),
-    editedAt: at, editedBy: who, publishedAt: s(old.publishedAt), skip: x.skip === true };
+    editedAt: at, editedBy: who, publishedAt: s(old.publishedAt), skip: x.skip === true, ...keepConf(x, old) };
+}
+/* patch SCOPEACC: a saved draft keeps the reader's %, tier, why and evidence (staff only — never published) and the reviewer's decision */
+const TIER_IDS = /^(multi|doc|words|title|ocr|ai|job|weak|neg)$/;
+function keepConf(x, old){
+  const src = typeof x.conf === 'number' ? x : old, o = {};
+  if (typeof src.conf === 'number' && isFinite(src.conf)) { o.conf = Math.max(0, Math.min(100, Math.round(src.conf))); o.tier = TIER_IDS.test(s(src.tier)) ? s(src.tier) : '';
+    o.confLabel = clip(scrub(src.confLabel), 60); o.confRule = clip(scrub(src.confRule), 160); o.confBasis = clip(scrub(src.confBasis), 60); o.confWhy = clip(scrub(src.confWhy), 300);
+    o.evidence = arr(src.evidence).map(e => obj(e)).filter(e => s(e.quote) && !hasPrice(e.quote)).slice(0, 8).map(e => ({ kind: clip(e.kind, 12), quote: clip(e.quote, 160), sheet: clip(e.sheet, 40), file: clip(e.file, 120), page: Math.max(0, Math.min(5000, Math.round(+e.page || 0))), ocr: !!e.ocr })); }
+  const q = 'question' in x ? x.question : old.question; if (q) { o.question = true; o.why = clip(scrub(x.why || old.why), 300); }
+  const rv = obj(x.review); if (/^(keep|no|rename)$/.test(s(rv.decision))) { const w = obj(rv.was);
+    o.review = { decision: s(rv.decision), to: clip(scrub(rv.to), 60), at: clip(rv.at, 30), by: clip(scrub(rv.by), 80), was: { trade: clip(scrub(w.trade), 60), conf: Math.max(0, Math.min(100, Math.round(+w.conf || 0))), tier: TIER_IDS.test(s(w.tier)) ? s(w.tier) : '', question: !!w.question } };
+    if (o.review.decision !== 'no') delete o.question; }
+  return o;
 }
 /* PUBLISH: the drafts → the job's tradeScopes (mode 'claude'); a trade already on the job keeps its id / files / closed state */
 function publish(job, ps, ids, who, at){
@@ -602,5 +666,5 @@ function reviewTotals(subtotal, gc, mult, tax){
 }
 
 module.exports = { stateOf, stateTax, reviewTotals, roleOf, isInsurance, oursOf, GC_DEFAULT, GC_ITEMS, gcApplies, monthsOf, superMonthly, generalConditions, LIMITS, KIND, SET_ID, ALERT_KEY, DEFAULTS, s, low, arr, obj, clip, norm, scrub, hasPrice, master, masterList, tmatch, selfPerf, ruleFor,
-  specWords, sheetOf, sheetIndex, specSections, schedules, ruleRead, TOOL, PROMPT, chunksOf, verifyCount, squash, checklistFor, mergeDrafts, applyRules, scopeText, cleanDraft, publish,
+  specWords, sheetOf, sheetIndex, specSections, schedules, ruleRead, TOOL, PROMPT, chunksOf, verifyCount, squash, checklistFor, mergeDrafts, applyRules, scopeText, cleanDraft, keepConf, specTrade, publish,
   keyWords, overlap, checkBid, coverage, latestAddendum, flags, alertContent, autoDraft, ourDueAt, subDueAt, dayOf, money, keyOf };
