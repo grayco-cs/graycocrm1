@@ -147,49 +147,24 @@ console.log('4. missed-call text-back: one default, asks both ways');
   ok(w._gcAutomations.state().settings.missed_call_textback === true, 'the panel\'s switch state with no row → ON');
   ok(/if \(want && a\.group === 'safety' && !confirm\('Turn ON "'/.test(html) && /if \(!want && a\.critical && !confirm\('Turn OFF "'/.test(html), 'the panel confirms a safety switch before ON and before OFF');
 }
-/* ══ 5. AUTOPANEL3: the two timers that had no switch ══ */
-console.log('5. AUTOPANEL3: CompanyCam % -> job % and invoice auto-mark-paid have switches (default OFF)');
+/* ══ 5. AUTOPANEL3 → CLOSEOUT2 (owner 12/17): cc_pct_sync removed; payments matched on the server ══ */
+console.log('5. CLOSEOUT2: CompanyCam % -> job % is gone; invoice auto-mark-paid is the server\'s smart match (no page timer)');
 {
-  const cc = AUTO.BY.cc_pct_sync, mp = AUTO.BY.auto_mark_paid, js = AUTO.BY.job_stages;
-  ok(cc && cc.defaultOn === false && cc.effect === 'C' && cc.group === 'rec' && cc.where === 'page' && !cc.critical, 'registry: cc_pct_sync — record change, page, OFF by default', cc);
-  ok(mp && mp.defaultOn === false && mp.effect === 'C' && mp.group === 'rec' && mp.where === 'page' && !mp.critical && /guess/i.test(mp.desc), 'registry: auto_mark_paid — record change (a guess), OFF by default', mp);
+  const mp = AUTO.BY.auto_mark_paid, js = AUTO.BY.job_stages;
+  ok(!AUTO.BY.cc_pct_sync, 'registry: cc_pct_sync is removed (no switch left)');
+  ok(mp && mp.defaultOn === true && mp.effect === 'C' && mp.group === 'rec' && mp.where === 'server' && !mp.critical && /Which invoice is this payment for/.test(mp.desc) && /Never on the amount alone/.test(mp.desc), 'registry: auto_mark_paid — ON, server, smart match (never the amount alone)', mp);
   ok(/Progress-slider auto-draw/.test(js.desc) && !/milestone \/ final draws/.test(js.desc), 'job_stages says a draw because the % moved also needs progress auto-draw', js.desc);
   const mm = /\/\* AUTOREG-BEGIN \*\/\n([\s\S]*?)\/\* AUTOREG-END \*\//.exec(html);
   ok(!!mm && mm[1] === fs.readFileSync(path.join(BUILD, 'netlify', 'functions', '_lib', 'automations.js'), 'utf8'), 'the page still carries _lib/automations.js word for word');
-  ok(/var STATE = \{[^}]*cc_pct_sync: [^}]*auto_mark_paid: /.test(html), 'the panel warns how many are waiting before either is switched ON');
-  const CCF = between('window._gcAutoInvoiceFromProgress = function(){', '\n  };\n') + '\n  };\n';
-  const MPF = between('window._gcAutoMarkPaid = function(){', '\n  };\n') + '\n  };\n';
-  async function acct(row){
-    const w = page(new Map(), { row }); await w._gcAutomations.load();
-    const pctCalls = [], invSets = [];
-    w._crm = { projects: [{ id: 'P1', name: 'Smith roof', status: 'active', pct: 10, ccProgressPct: 60 }, { id: 'P2', name: 'Done', status: 'active', pct: 50, ccProgressPct: 50 }],
-      invoices: [{ id: 'I1', pid: 'P1', type: 'client', status: 'sent', amt: 5000, desc: 'Draw 1' }, { id: 'I2', pid: 'P1', type: 'client', status: 'sent', amt: 1234 }],
-      projectPayments: [{ id: 'PAY1', pid: 'P1', amount: 5000, method: 'check' }] };
-    w._gcSetProjectPct = (pid, v) => pctCalls.push([pid, v]);
-    w._setInvoices = f => { invSets.push(f(w._crm.invoices)); };
-    w.__GC_ALERT_BAR__ = null;
-    vm.runInContext(CCF + MPF, w);
-    w._gcAutoInvoiceFromProgress(); w._gcAutoMarkPaid();
-    return { w, pctCalls, invSets, lh: w._gcAutomations.state().localHeld };
-  }
-  const off = await acct({});
-  ok(off.pctCalls.length === 0 && (off.lh.cc_pct_sync || {}).would === 1 && /Smith roof 10% -> 60%/.test((off.lh.cc_pct_sync || {}).sample[0]), 'OFF: the job % is left alone, held "would have done 1" (Smith roof 10% -> 60%)', [off.pctCalls, off.lh.cc_pct_sync]);
-  ok(off.invSets.length === 0 && !off.w._crm.projectPayments[0]._linkedInv && (off.lh.auto_mark_paid || {}).would === 1, 'OFF: no invoice marked paid, payment not linked, held "would have done 1"', [off.invSets, off.lh.auto_mark_paid]);
-  const on = await acct({ cc_pct_sync: true, auto_mark_paid: true });
-  ok(on.pctCalls.length === 1 && on.pctCalls[0][0] === 'P1' && on.pctCalls[0][1] === 60 && !on.lh.cc_pct_sync, 'ON: the CompanyCam % is copied to the job (P1 → 60)', on.pctCalls);
-  const paid = on.invSets[0] || [];
-  ok(paid.length === 2 && paid.find(i => i.id === 'I1').status === 'paid' && paid.find(i => i.id === 'I1')._autoPaid && paid.find(i => i.id === 'I2').status === 'sent', 'ON: the same-job, same-amount invoice is marked paid (as before)', paid);
-  const none = page(new Map(), { row: {} }); await none._gcAutomations.load();
-  none._crm = { projects: [{ id: 'P1', status: 'active', pct: 60, ccProgressPct: 60 }], invoices: [], projectPayments: [] };
-  vm.runInContext(CCF + MPF, none); none._gcAutoInvoiceFromProgress(); none._gcAutoMarkPaid();
-  ok(!none._gcAutomations.state().localHeld.cc_pct_sync && !none._gcAutomations.state().localHeld.auto_mark_paid, 'nothing waiting → nothing held');
+  ok(/window\._gcAutoInvoiceFromProgress = function\(\)\{ return 0; \};/.test(html) && /window\._gcAutoMarkPaid = function\(\)\{ return 0; \};/.test(html) && !/setInterval\(tick, 120000\)/.test(html), 'the page: both old functions do nothing and their 2-minute timer is gone (archived in tools/archive/cc_pct_sync_page.js)');
+  ok(fs.existsSync(path.join(BUILD, 'tools', 'archive', 'cc_pct_sync_page.js')), 'the old page code is archived, not deleted');
 }
 /* ══ 6. AUTOPANEL4: the ESTIN background proposal maker / supplier-order drafter ══ */
 console.log('6. AUTOPANEL4: the background proposal maker does nothing while OFF; on demand still works');
 {
   const pm = AUTO.BY.proposal_maker, po = AUTO.BY.supplier_po_drafts;
   ok(pm && pm.defaultOn === false && /Sends nothing by itself/.test(pm.desc) && /Send for approval now/.test(pm.desc), 'registry: proposal_maker OFF by default, says it sends nothing and how to make one by hand', pm);
-  ok(po && po.defaultOn === false && po.effect === 'C' && /Draft supplier orders/.test(po.desc), 'registry: supplier_po_drafts (new) OFF by default', po);
+  ok(po && po.defaultOn === true && po.effect === 'C' && /DRAFT purchase order/.test(po.desc) && /Nothing is e-mailed/.test(po.desc), 'registry: supplier_po_drafts ON (CLOSEOUT2) — drafts only, nothing e-mailed', po);
   const mm = /\/\* AUTOREG-BEGIN \*\/\n([\s\S]*?)\/\* AUTOREG-END \*\//.exec(html);
   ok(!!mm && mm[1] === fs.readFileSync(path.join(BUILD, 'netlify', 'functions', '_lib', 'automations.js'), 'utf8'), 'the page still carries _lib/automations.js word for word');
   const i0 = html.indexOf('/* __GC_PATCH_ESTIN__'), i1 = html.indexOf('</script>', i0), EST = html.slice(i0, i1);
@@ -217,14 +192,14 @@ console.log('6. AUTOPANEL4: the background proposal maker does nothing while OFF
     { id: 'E2', name: 'Upload that failed', createdAt: '2026-11-02', total: 500, estinNow: true, estin: { sig: 'sig-E2', state: 'error', reason: 'PDF failed' } },
     { id: 'E3', name: 'Signed job', createdAt: '2026-11-02', total: 700, signedAt: '2026-11-02', estin: { sig: 'sig-E3', state: 'waiting' } },
     { id: 'E4', name: 'Old', createdAt: '2026-10-01', total: 100 }];
-  const off = await estScan({}, L);
+  const off = await estScan({ supplier_po_drafts: false }, L);
   ok(off.lists === 0 && off.proc.length === 0 && off.pos.length === 0, 'both OFF: the background run reads no lists, makes no PDF / proposal / PO (not even the retry of a failed upload)', off);
   ok((off.lh.proposal_maker || {}).would === 2 && (off.lh.supplier_po_drafts || {}).would === 1, 'both OFF: "held: would have done 2" (proposals) and "1" (supplier orders)', off.lh);
-  const on = await estScan({ proposal_maker: true }, L);
+  const on = await estScan({ proposal_maker: true, supplier_po_drafts: false }, L);
   ok(on.lists === 1 && on.proc.join() === 'E1,E2' && on.pos.length === 0 && (on.lh.supplier_po_drafts || {}).would === 1, 'proposal maker ON only: proposals made (and the failed one retried), supplier orders still held', on);
   const both = await estScan({ proposal_maker: true, supplier_po_drafts: true }, L);
   ok(both.pos.join() === 'E3' && both.proc.join() === 'E1,E2' && !both.lh.proposal_maker, 'both ON: as before (orders for the signed one, proposals for the rest)', both);
-  const many = await estScan({ proposal_maker: true }, Array.from({ length: 9 }, (_, i) => ({ id: 'M' + i, createdAt: '2026-11-02', total: 1 })));
+  const many = await estScan({ proposal_maker: true, supplier_po_drafts: false }, Array.from({ length: 9 }, (_, i) => ({ id: 'M' + i, createdAt: '2026-11-02', total: 1 })));
   ok(many.proc.length === 6, 'ON: still at most 6 a run', many.proc.length);
   ok(/Automatic proposals are OFF \(⚡ Automations\) — 📨 Send for approval now/.test(html) && /var STATE = \{[^}]*proposal_maker: [^}]*supplier_po_drafts: /.test(html), 'the estimate chip says automatic proposals are OFF; the panel warns how many are waiting before switching ON');
 }
@@ -232,7 +207,7 @@ console.log('6. AUTOPANEL4: the background proposal maker does nothing while OFF
 console.log('7. AUTOPANEL5: expense → job by the PO in its memo has a switch (default OFF); a link sticks');
 {
   const a = AUTO.BY.expense_job_autofill;
-  ok(a && a.name === 'Put card charges on a job by PO in the memo' && a.group === 'rec' && a.effect === 'C' && a.where === 'page' && a.defaultOn === false && !a.critical, 'registry: expense_job_autofill — record change, page, OFF by default', a);
+  ok(a && a.name === 'Put card charges on a job by PO in the memo' && a.group === 'rec' && a.effect === 'C' && a.where === 'server' && a.defaultOn === true && !a.critical, 'registry: expense_job_autofill — record change, ON, the server sweep (CLOSEOUT2)', a);
   const mm = /\/\* AUTOREG-BEGIN \*\/\n([\s\S]*?)\/\* AUTOREG-END \*\//.exec(html);
   ok(!!mm && mm[1] === fs.readFileSync(path.join(BUILD, 'netlify', 'functions', '_lib', 'automations.js'), 'utf8'), 'the page still carries _lib/automations.js word for word');
   ok(/var STATE = \{ expense_job_autofill: /.test(html), 'the panel warns how many are waiting before it is switched ON');
@@ -253,12 +228,12 @@ console.log('7. AUTOPANEL5: expense → job by the PO in its memo has a switch (
     return w;
   }
   const ex = (w, id) => w._crm.expenses.find(x => x.id === id);
-  const off = await jobfill({});
+  const off = await jobfill({ expense_job_autofill: false });
   const before = JSON.stringify(off._crm.expenses);
   off._gcJobFill.autofill(); await off.__run();
   const lh = off._gcAutomations.state().localHeld.expense_job_autofill || {};
   ok(JSON.stringify(off._crm.expenses) === before, 'OFF: no expense moves', off._crm.expenses);
-  ok(lh.would === 1 && /^Lowes \$412\.50 → PO 24117$/.test(lh.sample[0]), 'OFF: held "would have done 1" with an example (Lowes $412.50 → PO 24117)', lh);
+  ok(!lh.would, 'the page no longer counts or moves card charges (the server sweep does — CLOSEOUT2)', lh);
   const sug = off._gcJobFill.suggest(off._crm.projects[0], 'expenses');
   ok(sug.some(r => r.item.id === 'X1' && r.score >= 60), 'OFF: the job\'s 🔗 Unmatched expenses still suggests it (PO in the memo)', sug.map(r => [r.item.id, r.score]));
   off._gcJobFill.link('expenses', 'X1', 'P1', 'suggested'); await off.__run();
@@ -266,7 +241,7 @@ console.log('7. AUTOPANEL5: expense → job by the PO in its memo has a switch (
   ok(m.pid === 'P1' && m.jobLinkedHow === 'suggested' && m.updatedAt > '2026-11-01T10:00:00.000Z' && m.updatedAt === m.jobLinkedAt, 'by hand (OFF): Link puts it on the job and stamps updatedAt', m);
   const on = await jobfill({ expense_job_autofill: true });
   const n = on._gcJobFill.autofill(); await on.__run();
-  ok(n === 1 && ex(on, 'X1').pid === 'P1' && /^auto: PO 24117$/.test(ex(on, 'X1').jobLinkedHow) && !!ex(on, 'X1').updatedAt && !ex(on, 'X2').pid && !ex(on, 'X3').pid && !ex(on, 'X4').pid, 'ON: only the expense with exactly one job\'s PO moves (two POs, none, overhead stay)', on._crm.expenses);
+  ok(n === 0 && !ex(on, 'X1').pid && !ex(on, 'X2').pid, 'ON: the page timer moves nothing — the server sweep puts it on the job (test_SRVJOBS / test_CLOSEOUT2)', on._crm.expenses);
   ok(!on._gcAutomations.state().localHeld.expense_job_autofill, 'ON: nothing held');
   const pm = await jobfill({ expense_job_autofill: true }, 'PM');
   ok(pm._gcJobFill.autofill() === 0 && !ex(pm, 'X1').pid && !pm._gcAutomations.state().localHeld.expense_job_autofill, 'a non-admin computer does nothing (as before)');

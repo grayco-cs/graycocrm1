@@ -40,10 +40,11 @@ const CAP = 10;                         /* items per job per run */
 const PROP_QUIET = 10 * 60e3;           /* the page waits 10 quiet minutes after the last edit */
 const BOOT = '2026-10-24';              /* the page's proposal-maker start (estimates started before it never get one) */
 const WHO = { ok: true, email: 'automation@grayco-cs.com', name: 'CRM (server job)', role: 'system', server: true };
-const KEYS = ['supplier_po_drafts', 'proposal_maker', 'thank_you_queue', 'appt_confirmations',
+const KEYS = ['closeout_autopilot', 'companycam_new_jobs',   /* patch CLOSEOUT2 */
+  'supplier_po_drafts', 'proposal_maker', 'thank_you_queue', 'appt_confirmations',
   'progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete', 'expense_autopost',   /* round 2/3: record changes → draft cards */
   'onesource_check'];   /* patch ONESOURCE: the daily 🧮 Data check (_lib/onesource.js) — staff To-Do + report only */
-const NOT_CUSTOMER = { onesource_check: 1, progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 };   /* internal cards: built in data-entry mode too */
+const NOT_CUSTOMER = { closeout_autopilot: 1, companycam_new_jobs: 1, onesource_check: 1, progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 };   /* internal cards: built in data-entry mode too */
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -72,6 +73,9 @@ const D = {
   paused: async function(){ return require('./pause.js').isPaused(); },
   optouts: async function(){ try { return await require('./smsalert.js')._D.optouts(); } catch (e) { return {}; } },
   hi: function(p){ try { return require('./greetname.js').hi(p); } catch (e) { return 'there'; } },
+  sa: function(){ return require('./srvapply.js'); },   /* patch CLOSEOUT2 */
+  ib: function(){ return require('./apprinbox.js'); },
+  bell: function(emails, o){ return require('./stafftext.js').bell(emails, o); },
   kv: {
     get: async function(key){ const v = await D.core().kvRead([key]); return v ? v[key] : null; },
     put: async function(key, value){
@@ -120,6 +124,21 @@ function poHtml(po, p){
     '<p>Deliver to: <b>' + esc(p.address || '') + '</b><br>Job: ' + esc(p.name || '') + ' (PO ' + esc(p.autoPO || '') + ')</p><p>Questions: ' + esc(p.pm || 'GrayCo') + ' · (901) 585-0944</p>' +
     '<p><b>Bill to: invoices@grayco-cs.com</b> (put the PO number on every invoice). Send order confirmations to orders@grayco-cs.com.</p>';
 }
+/* patch CLOSEOUT2 (owner 12/17: "if there is a way to get materials from estimate anywhere in our system and draft this supplier material list
+   yes we want to do it but office doesn't need to approve that just do it"): a FINISHED estimate (or a signed one / a signed job) → one
+   DRAFT PO per supplier from its material lines; an estimate with no material lines → the job's takeoff material list (⚡ Auto takeoff /
+   PlanBuilder, gc_kv gc_autotakeoff_<job>). DRAFTS ONLY: no ✅ Approvals card, nothing e-mailed — a person opens the PO and sends it. */
+function estFinished(e){
+  if (e._isDraft === true || /draft|working|in progress/i.test(s(e.status))) return false;
+  return !!(e.finishedAt || e.sentAt || e.finalAt || /sent|final|finish|complete|ready|approv|accept|won|signed/i.test(s(e.status)));
+}
+function finishedWhen(e){ return Date.parse(s(e.finishedAt || e.sentAt || e.finalAt || e.savedAt || e.updatedAt || e.createdAt)) || 0; }
+function takeoffLines(rec){
+  const out = [];
+  Object.keys(obj(rec && rec.trades)).forEach(function(k){ arr(rec.trades[k].materials).forEach(function(m){
+    const d = s(m.item || m.desc || m.name); if (d) out.push({ desc: d, qty: num(m.qty) > 0 ? num(m.qty) : null, unit: s(m.unit), cat: k, supplier: s(m.supplier || m.vendor) }); }); });
+  return out;
+}
 async function jobPOs(ctx){
   const C = ctx.C, L = ctx.L, key = 'supplier_po_drafts', out = { made: 0, cards: 0, todos: 0, skipped: [] };
   const kv = await C.kvRead(['estimates', 'vendors', 'gc_sign_requests', 'gc_supplier_pos']);
@@ -130,27 +149,25 @@ async function jobPOs(ctx){
     if (!s(e.id) || e.deleted || e.isTemplate || e.recordOnly || e.noSend || e.estinPO) continue;
     if (isDone(L, key, e.id) || have.some(function(x){ return s(x.estimateId) === s(e.id); })) continue;
     const p = jobOf(ctx.data, e); if (!p || p.importedHistory || p.noSend) continue;
-    if (!estSigned(e, reqs) && !jobSigned(p)) continue;                     /* nothing is ordered before the contract is signed */
-    if (signedWhen(e, p, reqs) < since) continue;                            /* no burst: only what was signed after the switch went ON */
-    const mats = matLines(e); n++;
+    const signed = estSigned(e, reqs) || jobSigned(p), fin = estFinished(e);
+    if (!signed && !fin) continue;                                           /* a draft estimate we are still working on: nothing */
+    if ((signed ? signedWhen(e, p, reqs) : finishedWhen(e)) < since) continue;   /* no burst: only what was finished / signed after the switch went ON */
+    let mats = matLines(e), src = 'estimate';
+    if (!mats.length) { const tk = await C.kvRead(['gc_autotakeoff_' + s(p.id).replace(/[^A-Za-z0-9_.-]/g, '')]); mats = takeoffLines(tk['gc_autotakeoff_' + s(p.id).replace(/[^A-Za-z0-9_.-]/g, '')]); src = 'takeoff'; }
+    n++;
     if (!mats.length) { markDone(L, key, e.id, ctx.iso); continue; }
     const groups = {};
     mats.forEach(function(l){ const v = vendorFor(l, vendors), k = slug(v.name); (groups[k] = groups[k] || { v: v, items: [] }).items.push({ desc: l.desc, qty: l.qty, unit: l.unit, cat: l.cat }); });
-    let i = 0;
+    let i = have.filter(function(x){ return s(x.pid) === s(p.id); }).length;
     const list = Object.keys(groups).map(function(k){ const g = groups[k]; i++;
       return { id: 'PO_' + e.id + '_' + k, pid: p.id, estimateId: e.id, poNo: s(p.autoPO || 'PO') + '-' + i, supplier: g.v.name, supplierEmail: g.v.email, vendorId: g.v.id, items: g.items,
-        missingQty: g.items.filter(function(x){ return x.qty == null; }).length, status: g.v.email ? 'waiting' : 'needs-supplier', createdAt: ctx.iso, updatedAt: ctx.iso, by: 'CRM (server job, signed estimate)' }; });
-    const has = function(l){ return list.every(function(po){ return l.some(function(x){ return s(x.id) === po.id; }); }); };
-    const w = await C.kvListUpdate('gc_supplier_pos', function(l){ const add = list.filter(function(po){ return !l.some(function(x){ return s(x.id) === po.id; }); }); return add.length ? { list: l.concat(add), check: has } : null; });
+        missingQty: g.items.filter(function(x){ return x.qty == null; }).length, status: 'draft', needsSupplier: !g.v.email || undefined, source: src, createdAt: ctx.iso, updatedAt: ctx.iso,
+        by: 'CRM (server job, ' + (signed ? 'signed' : 'finished') + ' estimate' + (src === 'takeoff' ? ', takeoff materials' : '') + ')' }; });
+    const hasAll = function(l){ return list.every(function(po){ return l.some(function(x){ return s(x.id) === po.id; }); }); };
+    const w = await C.kvListUpdate('gc_supplier_pos', function(l){ const add = list.filter(function(po){ return !l.some(function(x){ return s(x.id) === po.id; }); }); return add.length ? { list: l.concat(add), check: hasAll } : null; });
     if (!w || !w.ok) { out.skipped.push(s(e.name || e.id) + ': PO list busy'); continue; }
     out.made += list.length;
-    for (const po of list.filter(function(x){ return x.supplierEmail; })) {
-      const r = await C.approvalAction({ op: 'queue', kind: 'supplier_po', projectId: p.id, poId: po.id, to: po.supplierEmail, supplier: po.supplier, priority: 'normal',
-        title: ('🚚 Purchase order ' + po.poNo + ' — ' + po.supplier + (po.missingQty ? ' — ⚠ enter qty on ' + po.missingQty + ' line(s)' : '')).slice(0, 120),
-        subject: 'Purchase order ' + po.poNo + ' — GrayCo Construction Services', html: poHtml(po, p) }, WHO);
-      if (r && r.out && r.out.ok) out.cards++;
-    }
-    if (list.some(function(x){ return !x.supplierEmail; }) && await C.officeTodo('estin_po_' + e.id, '🚚 Pick the supplier for the material orders — ' + s(p.name), 'Signed estimate "' + s(e.name) + '": some materials have no supplier with an e-mail (Vendors). Open 📨 Proposals → POs.', { pid: p.id, kind: 'srvjobs' })) out.todos++;
+    if (list.some(function(x){ return !x.supplierEmail; }) && await C.officeTodo('estin_po_' + e.id, '🚚 Pick the supplier for the material orders — ' + s(p.name), 'Estimate "' + s(e.name) + '": some materials have no supplier with an e-mail (Vendors). The draft POs are on the job\'s 🚚 Supplier orders.', { pid: p.id, kind: 'srvjobs' })) out.todos++;
     markDone(L, key, e.id, ctx.iso);
   }
   return out;
@@ -347,21 +364,39 @@ async function jobDraws(ctx){
   return out;
 }
 /* auto_mark_paid: an open client invoice + a payment on the same job with the same amount (not linked yet) → a card */
+/* auto_mark_paid — patch CLOSEOUT2 (owner 12/17): each recorded payment not tied to an invoice yet → _lib/paymatch.js. A sure match →
+   recorded on its invoice by itself (srvapply apply_payment: paid, or the balance lowered for a part payment) with how it matched;
+   anything less sure → ONE office card "💵 Which invoice is this payment for?" with the top 3 (closeout2.js decides it). Only payments
+   recorded after the switch was first seen ON here (no burst over old payments). */
 async function jobMarkPaid(ctx){
-  const data = ctx.data, L = ctx.L, key = 'auto_mark_paid', out = { cards: 0 };
-  const pays = arr(data.projectPayments), used = {}; let n = 0;
-  for (const iv of invList(data)) {
+  const data = ctx.data, L = ctx.L, key = 'auto_mark_paid', out = { auto: 0, cards: 0, none: 0 }, since = Date.parse(L.since[key]) || 0;
+  const PM = require('./paymatch.js'), invs = invList(data), used = {};
+  invs.forEach(function(iv){ arr(iv.payments).forEach(function(x){ if (s(x.id || x.paymentId)) used[s(x.id || x.paymentId)] = 1; }); if (s(iv.paymentId)) used[s(iv.paymentId)] = 1; });
+  let n = 0;
+  for (const pay of arr(data.projectPayments)) {
     if (n >= CAP) break;
-    if (iv.type !== 'client' || deadInv(iv) || iv.paid || /paid/i.test(s(iv.status)) || /draft/i.test(s(iv.status))) continue;
-    const amt = Math.round(num(iv.amt || iv.amount) * 100) / 100; if (!(amt > 0)) continue;
-    const pm = pays.find(function(x){ return s(x.pid) === s(iv.pid) && !x._linkedInv && !used[s(x.id)] && Math.round(num(x.amount) * 100) / 100 === amt; });
-    if (!pm) continue;
-    const cid = 'appr_record_fix_paid_' + s(iv.id); if (isDone(L, key, cid)) continue;
-    used[s(pm.id)] = 1; n++;
-    if (await fixCard(ctx, { id: cid, kind: 'record_fix', pid: iv.pid, title: '💵 Mark invoice paid? ' + money(amt) + ' — payment of the same amount on the job', meta: { payment: true },
-      html: cardHtml(['Invoice: ' + s(iv.invNum || iv.number || iv.desc || iv.id) + ' · ' + money(amt), 'Payment on the same job: ' + money(pm.amount) + ' (' + s(pm.date || pm.at).slice(0, 10) + ')', 'A guess: the payment names no invoice. Approve only if this payment is for this invoice.']),
-      apply: { op: 'mark_paid', target: s(iv.id), pid: s(iv.pid), data: { invoiceId: s(iv.id), paymentId: s(pm.id), paidDate: s(pm.date || '').slice(0, 10) } } })) out.cards++;
-    markDone(L, key, cid, ctx.iso);
+    const pid = s(pay.id); if (!pid || used[pid] || pay._linkedInv || pay.invoiceId || pay.invId || pay.deleted || pay.void) continue;
+    if (isDone(L, key, 'pay_' + pid)) continue;
+    const when = Date.parse(s(pay.createdAt || pay.at || pay.recordedAt)) || Date.parse(s(pay.date).slice(0, 10) + 'T23:59:59Z') || 0;
+    if (when < since) continue;
+    const m = PM.match(pay, { invoices: invs, projects: data.projects });
+    n++;
+    if (m.decision === 'auto') {
+      const c = m.pick, amt = Math.round(num(pay.amount != null ? pay.amount : pay.amt) * 100) / 100;
+      const r = await D.sa().queueAuto({ id: 'apply_paymatch_' + pid, op: 'apply_payment', target: c.invoiceId, pid: c.pid,
+        data: { invoiceId: c.invoiceId, paymentId: pid, amount: amt, paidDate: s(pay.date).slice(0, 10), how: m.how }, why: 'payment ' + money(amt) + ' ' + m.how });
+      if (r && r.ok) { out.auto++; markDone(L, key, 'pay_' + pid, ctx.iso); }
+      continue;
+    }
+    if (m.decision === 'none') { out.none++; markDone(L, key, 'pay_' + pid, ctx.iso); continue; }
+    const amt = Math.round(num(pay.amount != null ? pay.amount : pay.amt) * 100) / 100, who = s(pay.payer || pay.customer || pay.client || pay.from || pay.method);
+    const r = await D.ib().addCard({ key: 'paymatch_' + pid.replace(/[^A-Za-z0-9_.:|@-]/g, ''), kind: 'payment_match', roles: ['office', 'admin'], risk: 'medium', handler: 'closeout2.js',
+      title: '💵 Which invoice is this payment for? ' + money(amt) + (who ? ' — ' + who : ''), sub: m.top.map(function(c, i){ return (i + 1) + '. ' + c.label; }).join(' · ').slice(0, 120),
+      onApprove: 'Records the payment on choice 1 (open it to pick another, or None of these)', where: 'Which invoice? (the payment)', link: '#paymatch=' + pid.replace(/[^A-Za-z0-9_.:-]/g, ''),
+      jobId: s(pay.pid), amount: amt,
+      meta: { payment: { id: pid, amount: amt, date: s(pay.date).slice(0, 10), payer: who, memo: s(pay.memo || pay.ref || pay.reference || pay.note).slice(0, 160), pid: s(pay.pid), method: s(pay.method) },
+        choices: m.top.map(function(c){ return { invoiceId: c.invoiceId, pid: c.pid, label: c.label, amount: c.amount, balance: c.balance, why: c.why }; }), why: s(m.why) } });
+    if (r && r.ok) { out.cards++; markDone(L, key, 'pay_' + pid, ctx.iso); }
   }
   return out;
 }
@@ -372,19 +407,97 @@ function posIn(projects, text){
 }
 function textOf(x){ return [x.desc, x.description, x.memo, x.note, x.notes, x.vendor, x.payee, x.client, x.customer, x.name, x.projName, x.po, x.projPO, x.ref, x.invNum, x.address, x.jobAddress].map(s).join(' | '); }
 /* expense_job_autofill: an expense on no job whose memo carries exactly ONE job's PO → a card */
+/* expense_job_autofill — patch CLOSEOUT2 (owner 12/17: ON): a charge on no job whose memo carries exactly ONE job's PO → put on that job by
+   itself (srvapply set_expense_job, already approved — the page applies it; a charge someone has put on a job by hand is never moved:
+   the page checks again). Each charge once (fixed change id + the ledger). */
 async function jobExpenseJob(ctx){
-  const L = ctx.L, key = 'expense_job_autofill', out = { cards: 0 }, kv = await ctx.C.kvRead(['expenses']), projects = arr(ctx.data.projects);
+  const L = ctx.L, key = 'expense_job_autofill', out = { moved: 0 }, kv = await ctx.C.kvRead(['expenses']), projects = arr(ctx.data.projects);
   let n = 0;
   for (const x of arr(kv.expenses)) {
     if (n >= CAP) break;
-    if (!s(x.id) || s(x.pid) || x.overhead || x.deleted) continue;
+    if (!s(x.id) || s(x.pid) || s(x.jobId) || x.overhead || x.deleted || x.jobLinkedBy || x.unlinkedBy) continue;
     const hits = posIn(projects, textOf(x)); if (hits.length !== 1) continue;
-    const p = hits[0], cid = 'appr_record_fix_exp_' + s(x.id); if (isDone(L, key, cid)) continue;
+    const p = hits[0], item = 'exp_' + s(x.id); if (isDone(L, key, item)) continue;
     n++;
-    if (await fixCard(ctx, { id: cid, kind: 'record_fix', pid: p.id, title: '🔗 Put expense on ' + s(p.name) + '? (PO ' + s(p.autoPO) + ' in the memo)',
-      html: cardHtml(['Expense: ' + s(x.vendor || x.payee || x.desc || x.id) + ' · ' + money(x.amt != null ? x.amt : x.amount) + ' · ' + s(x.date).slice(0, 10), 'The memo carries PO ' + s(p.autoPO) + ' (only this job).']),
-      apply: { op: 'set_expense_job', target: s(x.id), pid: p.id, data: { expenseId: s(x.id), pid: p.id, how: 'PO ' + s(p.autoPO) + ' in the memo (approved)' } } })) out.cards++;
-    markDone(L, key, cid, ctx.iso);
+    const r = await D.sa().queueAuto({ id: 'apply_expjob_' + s(x.id), op: 'set_expense_job', target: s(x.id), pid: p.id,
+      data: { expenseId: s(x.id), pid: p.id, how: 'PO ' + s(p.autoPO) + ' in the memo (automatic)', onlyIfNoJob: true }, why: 'PO ' + s(p.autoPO) + ' in the memo' });
+    if (r && r.ok) { out.moved++; markDone(L, key, item, ctx.iso); }
+  }
+  return out;
+}
+
+/* ════ closeout_autopilot — patch CLOSEOUT2 (owner 12/17) ════════════════════════════════════════════════════════════════════
+   The job's work is done (100 %, the final invoice sent, or the PM marked the work complete) → the job's PM gets ONE 🔔 + To-Do with
+   the closeout papers checklist. The papers are encouraged, not required. Nothing is completed or archived here: the PM taps
+   ✅ Close out job (Punch & Closeout) once the job is fully paid. The first run only learns which jobs are done already (no burst). */
+const CO_PAPERS = ['Warranty certificate', 'Certificate of completion', 'Final photos', 'Lien waivers', 'Permit final', 'The 📦 Closeout list'];
+function workDone(p, invs){
+  if (num(p.pct) >= 100) return 'the work is at 100 %';
+  if (p.workCompleteAt || p.workDone === true || /^(complete|work_?complete|work_?done)$/i.test(s(p.jobStage))) return 'the PM marked the work complete';
+  if (invs.some(function(iv){ return s(iv.pid) === s(p.id) && (iv.type === 'client' || !iv.type) && !deadInv(iv) && !/draft/i.test(s(iv.status)) && (iv.isFinal === true || /final/i.test(s(iv.drawType || iv.kind || iv.desc))); })) return 'the final invoice was sent';
+  return '';
+}
+function pmUserOf(data, p){
+  const U = arr(data.users), e = low(p.pmEmail), id = low(p.pmId || p.pmUserId), nm = low(p.pm || p.pmName);
+  return U.find(function(u){ return (e && low(u.email) === e) || (id && low(u.id) === id); }) || U.find(function(u){ return nm && low(u.name) === nm; }) || null;
+}
+async function jobCloseout(ctx){
+  const C = ctx.C, L = ctx.L, data = ctx.data, out = { notices: 0, learned: 0 }, invs = invList(data);
+  const first = !L.seen.closeout, seen = obj(L.seen.closeout);
+  let n = 0;
+  for (const p of arr(data.projects)) {
+    const pid = s(p.id); if (!pid || seen[pid] || p.deleted || p.importedHistory || p.historyOnly || p.noAutomations) continue;
+    if (/lost|dead|cancel|declin|bid|lead|archiv|^complete|^closed|^done/i.test(s(p.status)) || (p.pmCloseout && p.pmCloseout.at)) continue;
+    const why = workDone(p, invs); if (!why) continue;
+    if (first) { seen[pid] = ctx.iso; out.learned++; continue; }
+    if (n >= CAP) break;
+    n++;
+    const pm = pmUserOf(data, p), email = low(pm && pm.email), name = s(p.name || pid);
+    const body = 'Closeout papers (encouraged, not required): ' + CO_PAPERS.join(' · ') + '. Once the job is paid in full: Punch & Closeout → ✅ Close out job (that starts your commission).';
+    const at = ctx.iso, todo = { id: 'PMCO_' + pid, kind: 'assigned', pmCloseoutFor: pid, pid: pid, closeoutList: CO_PAPERS, label: '🏁 Close out ' + name + ' — ' + why,
+      note: body, assignees: email ? [email] : [], assignee: s(pm && pm.name), personal: !!email, shared: !email, prio: 'normal', addedBy: 'GrayCo CRM', addedAt: at, updatedAt: at, done: false };
+    const has = function(l){ return l.some(function(x){ return x && s(x.id) === todo.id; }); };
+    try { await C.kvListUpdate('gc_office_tasks', function(l){ const x = l.find(function(y){ return y && s(y.id) === todo.id; }); if (x && !x.done) return null; return { list: x ? l.map(function(y){ return y === x ? todo : y; }) : l.concat([todo]), check: has }; }); } catch (e) {}
+    try { if (email) await D.bell([email], { kind: 'n_job', key: 'closeout:' + pid, title: '🏁 ' + name + ': ' + why + ' — tick the closeout papers', body: body, link: '#job=' + encodeURIComponent(pid) }); } catch (e) {}
+    seen[pid] = ctx.iso; out.notices++;
+  }
+  L.seen.closeout = seen;
+  return out;
+}
+
+/* ════ companycam_new_jobs: the review of a new photo project's job — patch CLOSEOUT2 (owner 12/17) ═════════════════════════
+   A job made from a NEW GrayCo Photos project (＋ New project) or a new CompanyCam project whose own-lead claim is still pending →
+   ONE ✅ Approvals card for the admins ("📸 New PM job from photos — confirm it is <PM>'s own job"); waiting 24 h → the office may
+   approve it too. Approve → own lead confirmed; not approved → a GrayCo lead (closeout2.js). Decided on the job another way → the card
+   is closed. Only jobs made after the switch was first seen ON here. */
+function photoJob(p){ return /grayco photos|companycam/i.test(s(p.createdVia) + ' ' + s(p.source)) || /^(PRJcc_|LCC_|LCCR_)/.test(s(p.id)) || p._ccServer === true; }
+async function jobPhotoReview(ctx){
+  const L = ctx.L, key = 'companycam_new_jobs', out = { cards: 0, office: 0, closed: 0 }, since = Date.parse(L.since[key]) || 0, IB = D.ib();
+  const cur = await IB.D.kvListRead(IB.CARDS), cards = {}; (cur ? cur.list : []).forEach(function(c){ if (c && c.key) cards[c.key] = c; });
+  let n = 0;
+  for (const p of arr(ctx.data.projects)) {
+    const pid = s(p.id), claim = obj(p.ownLeadClaim), ck = 'card:photojob_' + pid.replace(/[^A-Za-z0-9_.:|@-]/g, ''), c = cards[ck];
+    if (!pid || !photoJob(p)) continue;
+    if (c && c.status === 'waiting' && claim.state && claim.state !== 'pending') { await IB.resolveCard(ck, 'done', 'Decided on the job (' + s(claim.state) + ')', s(claim.decidedBy) || 'GrayCo'); out.closed++; continue; }
+    if (claim.state !== 'pending' || p.deleted || /lost|dead|cancel/i.test(s(p.status))) continue;
+    const made = Date.parse(s(claim.at || p.createdAt || p.created)) || 0;
+    if (made < since) continue;
+    const pm = s(claim.pm || p.pm) || 'the PM', name = s(p.name || p.client || p.address || pid);
+    const via = /companycam/i.test(s(p.createdVia) + s(p.source) + pid) ? 'CompanyCam' : 'GrayCo Photos';
+    const card = function(office){ return { key: ck, kind: 'photo_new_job', roles: office ? ['admin', 'office'] : ['admin'], risk: 'medium', handler: 'closeout2.js', jobId: pid,
+      title: '📸 New PM job from photos — ' + name + ': confirm it is ' + pm + '’s own job',
+      sub: ((s(p.address) ? s(p.address) + ' · ' : '') + 'Bidding · made in ' + via + ' by ' + pm + (office ? ' · no admin in 24 h — the office may approve' : '')).slice(0, 120),
+      onApprove: 'Confirms it as ' + pm + '’s own job (Not approved = a GrayCo lead)', where: 'The job', link: '#job=' + pid.replace(/[^A-Za-z0-9_.:-]/g, ''), meta: { pid: pid, pm: pm, why: s(claim.why).slice(0, 300) } }; };
+    if (!c) {
+      if (n >= CAP) break; n++;
+      const r = await IB.addCard(card(false));
+      if (r && r.ok) out.cards++;
+      continue;
+    }
+    if (c.status === 'waiting' && arr(c.roles).indexOf('office') < 0 && ctx.now - (Date.parse(s(c.createdAt)) || ctx.now) >= 24 * 3600e3) {
+      const r = await IB.addCard(card(true));
+      if (r && r.ok) out.office++;
+    }
   }
   return out;
 }
@@ -464,7 +577,7 @@ async function jobOneSource(ctx){
   if (out && out.ok) markDone(ctx.L, key, c.ymd, ctx.iso);
   return out;
 }
-const JOBS = { onesource_check: jobOneSource, supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts,
+const JOBS = { closeout_autopilot: jobCloseout, companycam_new_jobs: jobPhotoReview, onesource_check: jobOneSource, supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts,
   progress_autodraw: jobDraws, auto_mark_paid: jobMarkPaid, expense_job_autofill: jobExpenseJob, legacy_po_route: jobInvoiceJob, dup_invoice_delete: jobDupInvoices, expense_autopost: jobExpensePost };
 
 /* one run of every job: OFF → held; data-entry mode → nothing; else the job; then the ledger once */
@@ -496,4 +609,4 @@ async function run(opts){
   return res;
 }
 
-module.exports = { run, fresh, NOT_CUSTOMER, LEDGER, FRESH_MS, KEYS, WHO, D, _t: { milestones, posIn, matLines, vendorFor, poHtml, propEligible, ownPdf, isCustomerItem, central, ledgerOf, apptHtml } };
+module.exports = { run, fresh, NOT_CUSTOMER, LEDGER, FRESH_MS, KEYS, WHO, D, _t: { workDone, photoJob, takeoffLines, estFinished, milestones, posIn, matLines, vendorFor, poHtml, propEligible, ownPdf, isCustomerItem, central, ledgerOf, apptHtml } };

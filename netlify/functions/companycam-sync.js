@@ -398,6 +398,7 @@ async function run(opts){
   const AUTO = require('./_lib/automations.js');
   if (!opts.person) { const h = await AUTO.gate('companycam_read'); if (h) return Object.assign({ ok: true, skipped: 'CompanyCam read / link is switched off in ⚡ Automations' }, h); }
   const newJobsOn = !!opts.person || await AUTO.isOn('companycam_new_jobs'), heldNew = [];
+  const autoNew = await AUTO.isOn('companycam_new_jobs', { noRan: !!opts.person });   /* patch CLOSEOUT2: the switch itself (not a person's sync) */
   DIAG.whoami = await CCA.whoami(token);   /* is the token accepted at all (separate from the projects list)? */
   await CCA.saveWhoami(DIAG.whoami);
   const nowIso = new Date().toISOString();
@@ -521,7 +522,12 @@ async function run(opts){
     /* patch CCMATCH (owner 12/3): no match is never a CRM job by itself — the office / PM To-Do "New CompanyCam project — link to a job"
        (pick its job, or ＋ Create job = "make"). "Make new jobs" in ⚡ Automations no longer makes one without a person. */
     if (!makeIds[p.id] && !ccHasContact(p.contact) && !ccHasContact(obj(obj(req.contact)[p.id]))) { R.review.push(revOf(p, 'contact', 'New CompanyCam project — link to a job. It has no customer phone or e-mail: type one here to make it a job.')); R.needContact = (R.needContact || 0) + 1; continue; }   /* patch CCMATCH + CCCONTACT2 */
-    if (!makeIds[p.id]) { if (!newJobsOn) heldNew.push(p); R.review.push(revOf(p, 'new', 'New CompanyCam project — link to a job: ' + (d.why || 'no CRM job matches') + '. Pick its job, or ＋ Create job.')); continue; }
+    /* patch CLOSEOUT2 (owner 12/17): with "New photo projects → PM jobs" ON, a new project that matches no CRM job and has a customer
+       phone / e-mail BECOMES a Bidding job (the PM's own lead by the lead-origin rules, still "own lead — confirm") and goes to review:
+       the server sweep (srvjobs companycam_new_jobs) puts the ✅ Approvals card up for the admins, the office after 24 h. */
+    const unlinkedByPerson = Object.keys(st.unlinkDone).concat(Object.keys(obj(req.unlink))).some(k => k.split('|')[0] === String(p.id));   /* a person's Undo: it waits for a person */
+    if (!makeIds[p.id] && autoNew && !unlinkedByPerson) d = { kind: 'new', note: 'new CompanyCam project — waiting on review in ✅ Approvals' };
+    else if (!makeIds[p.id]) { if (!newJobsOn) heldNew.push(p); R.review.push(revOf(p, 'new', 'New CompanyCam project — link to a job: ' + (d.why || 'no CRM job matches') + '. Pick its job, or ＋ Create job.')); continue; }
     /* patch CCCONTACT2: no customer phone / e-mail → "📷 Needs contact info" (not a job) until one is typed on the list or added in CompanyCam */
     { const addC = obj(obj(req.contact)[p.id]);
       if (!ccHasContact(p.contact) && !ccHasContact(addC)) { R.review.push(revOf(p, 'contact', 'no customer phone or e-mail in CompanyCam. Type one here (or add it in CompanyCam) and it becomes a job on the next sync.')); R.needContact = (R.needContact || 0) + 1; continue; }

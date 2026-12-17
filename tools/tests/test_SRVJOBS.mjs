@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HTML = process.argv[2] || path.join(ROOT, 'index.html');
 let pass = 0, fail = 0;
-function ok(c, m){ if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } }
+function ok(c, m, info){ if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 400) : '')); } }
 
 const AUTO = require(path.join(ROOT, 'netlify/functions/_lib/automations.js'));
 const SJ = require(path.join(ROOT, 'netlify/functions/_lib/srvjobs.js'));
@@ -79,6 +79,17 @@ function world(){
   SJ.D.hi = () => 'there';
   SJ.D.kv = { get: async k => kv[k], put: async (k, v) => { kv[k] = JSON.parse(JSON.stringify(v)); return true; } };
   AUTO._t.setStore({ get: async k => kv[k], put: async (k, v) => { kv[k] = v; return true; } });
+  /* patch CLOSEOUT2: the approved-change list (srvapply), the ✅ Approvals generic cards and the bell — in memory */
+  const SA0 = require(path.join(ROOT, 'netlify/functions/_lib/srvapply.js'));
+  kv.gc_srv_apply = []; kv.gc_appr_cards = []; calls.bell = [];
+  SA0.D.now = () => NOW;
+  SA0.D.read = async k => ({ list: kv[k] || [], at: 'x' });
+  SA0.D.update = async (k, fn) => { const m = fn(JSON.parse(JSON.stringify(kv[k] || []))); if (m && m.list) kv[k] = m.list; return { ok: true }; };
+  SJ.D.sa = () => SA0;
+  SJ.D.ib = () => ({ CARDS: 'gc_appr_cards', D: { kvListRead: async k => ({ list: kv[k] || [], at: 'x' }) },
+    addCard: async c => { const key = /^card:/.test(c.key) ? c.key : 'card:' + c.key; const o = kv.gc_appr_cards.find(x => x.key === key); if (o && o.status !== 'waiting') return { ok: true, already: true }; const rec = Object.assign({ status: 'waiting', createdAt: (o && o.createdAt) || new Date(NOW).toISOString() }, c, { key }); kv.gc_appr_cards = kv.gc_appr_cards.filter(x => x.key !== key).concat([rec]); return { ok: true }; },
+    resolveCard: async (key, status, why, by) => { const o = kv.gc_appr_cards.find(x => x.key === key); if (o) Object.assign(o, { status, why, by }); return { ok: true }; } });
+  SJ.D.bell = async (emails, o) => { calls.bell.push({ emails, o }); return true; };
   return { kv, data, calls };
 }
 world.paused = false;
@@ -87,10 +98,12 @@ console.log('SRVJOBS — server jobs');
 /* 1. defaults: everything OFF → nothing made, held recorded */
 let W1 = world();
 let r = await SJ.run();
-ok(SJ.KEYS.every(k => r.jobs[k] && r.jobs[k].off), 'all four switches OFF by default → every job is off');
-ok(W1.kv.gc_approval_queue.length === 0 && W1.kv.gc_supplier_pos.length === 0, 'OFF: no card, no PO');
-ok(SJ.KEYS.every(k => W1.kv.gc_auto_held[k] && W1.kv.gc_auto_held[k].n >= 1), 'OFF: "held" recorded for each key');
-ok(!W1.kv.gc_srvjobs.ran.supplier_po_drafts, 'OFF: no server-run marker (the page is not told to stand down)');
+const OFFK = SJ.KEYS.filter(k => !AUTO.BY[k].defaultOn), ONK = ['supplier_po_drafts', 'closeout_autopilot', 'companycam_new_jobs'];
+ok(OFFK.length >= 3 && OFFK.every(k => r.jobs[k] && r.jobs[k].off), 'switches OFF by default → those jobs are off');
+ok(ONK.every(k => AUTO.BY[k].defaultOn && SJ.KEYS.includes(k) && r.jobs[k] && !r.jobs[k].off), 'CLOSEOUT2: supplier PO drafts, the closeout notice and the photo-job review are ON by default');
+ok(W1.kv.gc_approval_queue.length === 0 && W1.kv.gc_supplier_pos.length === 0, 'first run: no card, no PO (since = now — nothing old picked up)');
+ok(OFFK.every(k => W1.kv.gc_auto_held[k] && W1.kv.gc_auto_held[k].n >= 1), 'OFF: "held" recorded for each OFF key');
+ok(SJ.fresh(W1.kv.gc_srvjobs.ran, 'supplier_po_drafts', NOW), 'ON by default: server-run marker (the page stands down)');
 
 /* 2. switches ON, first run stamps "since" (no burst) */
 W1.kv.gc_automations = { supplier_po_drafts: true, proposal_maker: true, thank_you_queue: true, appt_confirmations: true };
@@ -102,10 +115,8 @@ ok(pos.length === 2 && pos.every(p => p.estimateId === 'E1'), 'POs: one per supp
 const abc = pos.find(p => p.supplier === 'ABC Supply');
 ok(abc && abc.items.length === 2 && abc.items.find(i => i.desc === 'Drip edge').qty === null, 'POs: a blank quantity stays blank (never a made-up 1)');
 ok(abc && !('cost' in abc.items[0]), 'POs: no costs carried on the supplier lines');
-const poCard = W1.calls.queue.find(c => c.body.kind === 'supplier_po');
-ok(poCard && /enter qty/.test(poCard.body.html) && /enter qty on 1 line/.test(poCard.body.title), 'PO card: "enter qty" shown and flagged in the title');
-ok(poCard && !/\$|99/.test(poCard.body.html), 'PO card: no price in the supplier e-mail');
-ok(W1.calls.queue.filter(c => c.body.kind === 'supplier_po').length === 1, 'PO card only for the supplier with a Vendors e-mail');
+ok(pos.every(p => p.status === 'draft') && abc.missingQty === 1 && pos.find(p => p.supplier !== 'ABC Supply').needsSupplier === true, 'POs: drafts (CLOSEOUT2) — the blank quantity counted, the supplier with no e-mail flagged');
+ok(!W1.calls.queue.some(c => c.body.kind === 'supplier_po') && !W1.kv.gc_approval_queue.some(x => x.kind === 'supplier_po'), 'POs: no ✅ Approvals card, nothing e-mailed (a person taps 📨 Send)');
 ok(W1.calls.todo.includes('estin_po_E1'), 'supplier without an e-mail → one office To-Do');
 ok(W1.calls.sign.length === 1 && W1.calls.sign[0].refId === 'E2' && W1.calls.sign[0].docRef.endsWith('.pdf'), 'proposal: own-PDF estimate requested once; template estimate left for the page');
 ok(W1.calls.sign[0].amount === null, 'proposal: no amount invented on the request');
@@ -153,8 +164,9 @@ console.log('SRVJOBS — round 2 (record changes as draft cards)');
 const R2 = ['progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete'];
 let W5 = world();
 r = await SJ.run({ only: R2 });
-ok(R2.every(k => r.jobs[k].off) && W5.kv.gc_approval_queue.length === 0, 'round 2: all OFF by default → no cards');
+ok(R2.filter(k => !AUTO.BY[k].defaultOn).every(k => r.jobs[k].off) && W5.kv.gc_approval_queue.length === 0 && !W5.kv.gc_srv_apply.some(x => x.op === 'apply_payment'), 'round 2: OFF ones off; auto_mark_paid (ON) leaves payments recorded before it was first seen ON alone');
 W5.kv.gc_automations = Object.fromEntries(R2.map(k => [k, true])); AUTO._t.reset();
+W5.kv.gc_srvjobs.since.auto_mark_paid = '2026-12-01T00:00:00Z';
 world.paused = true;   /* internal cards are still built in data-entry mode */
 r = await SJ.run({ only: R2 });
 world.paused = false;
@@ -162,15 +174,15 @@ const card = id => W5.kv.gc_approval_queue.find(x => x.id === id);
 const dd = card('appr_draw_draft_P1_50');
 ok(dd && dd.kind === 'draw_draft' && dd.meta.apply.op === 'create_invoice' && dd.meta.apply.data.invoice.amt === 5000, 'draw: 60% on 25/25/25/25 → draft to 50%: $20,000 × 50% − $5,000 billed = $5,000');
 ok(dd && dd.meta.apply.data.invoice.id === 'INV_AUTO_P1_50' && dd.meta.apply.data.invoice.status === 'draft' && dd.channel === 'crm', 'draw: the page\'s own invoice id, status draft, staff-only card');
-const mp = card('appr_record_fix_paid_I2');
-ok(mp && mp.meta.apply.op === 'mark_paid' && mp.meta.apply.data.paymentId === 'PAY1' && !card('appr_record_fix_paid_I1'), 'mark paid: amount match → card; no match → none');
-const ex = card('appr_record_fix_exp_X1');
-ok(ex && ex.meta.apply.data.pid === 'P2' && !card('appr_record_fix_exp_X2'), 'expense: one PO in the memo → card; two POs → none');
+const mp = W5.kv.gc_srv_apply.find(x => x.id === 'apply_paymatch_PAY1');
+ok(mp && mp.op === 'apply_payment' && mp.data.invoiceId === 'I2' && mp.data.amount === 1200 && mp.status === 'approved' && /automatic/.test(mp.approvedBy) && !card('appr_record_fix_paid_I2'), 'mark paid (CLOSEOUT2): recorded on its job + the amount, one invoice → recorded by itself, with how it matched', mp);
+const ex = W5.kv.gc_srv_apply.find(x => x.id === 'apply_expjob_X1');
+ok(ex && ex.op === 'set_expense_job' && ex.data.pid === 'P2' && ex.data.onlyIfNoJob === true && !W5.kv.gc_srv_apply.some(x => x.id === 'apply_expjob_X2') && !card('appr_record_fix_exp_X1'), 'expense (CLOSEOUT2): one PO in the memo → put on the job by itself; two POs → nothing');
 ok(card('appr_record_fix_inv_I9') && card('appr_record_fix_inv_I9').meta.apply.data.pid === 'P2', 'invoice PO route: PO matches one job (any case) → card');
 ok(card('appr_record_fix_dup_S1b') && !card('appr_record_fix_dup_S1a') && card('appr_record_fix_dup_S0'), 'duplicates: the newer copy and the $0 row → archive cards; the oldest is kept');
 ok(card('appr_record_fix_dup_S1b').meta.apply.op === 'archive_invoice', 'duplicates: approve ARCHIVES (never deletes)');
-const n1 = W5.kv.gc_approval_queue.length; await SJ.run({ only: R2 });
-ok(W5.kv.gc_approval_queue.length === n1, 'round 2: run twice → nothing twice');
+const n1 = W5.kv.gc_approval_queue.length, n1a = W5.kv.gc_srv_apply.length; await SJ.run({ only: R2 });
+ok(W5.kv.gc_approval_queue.length === n1 && W5.kv.gc_srv_apply.length === n1a, 'round 2: run twice → nothing twice');
 const AA = require(path.join(ROOT, 'netlify/functions/_lib/autoappr.js'));
 ok(typeof AA.excluded !== 'function' || AA.excluded({ kind: 'record_fix' }) === 'record', 'Feb 1 auto-approve never takes a record change');
 ok(AUTO.before().invoice_autopost === false && AUTO.BY.invoice_autopost.optIn === true, 'invoice_autopost: never part of "turn on everything"');

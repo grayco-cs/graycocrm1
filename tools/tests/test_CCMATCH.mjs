@@ -113,7 +113,8 @@ ok('…"📸 Linked to Henderson Kitchen (matched by PO…)" waits on the list w
 const q = rev.find(x => x.cc === '8002');
 ok('a loose name alone → one question, nothing linked', q && q.kind === 'link' && q.jobs[0].id === 'J2' && !P('J2').ccProjectId, JSON.stringify(q));
 const nw = rev.find(x => x.cc === '8003');
-ok('no match → the To-Do "New CompanyCam project — link to a job", no job made (even with Make new jobs ON)', nw && nw.kind === 'new' && /link to a job/.test(nw.why) && !KV.projects.some(p => /^PRJcc_/.test(p.id)), JSON.stringify(nw));
+/* CLOSEOUT2 (owner 12/17): with "New photo projects → PM jobs" ON, a new unmatched project with a contact becomes a Bidding job (reviewed in ✅ Approvals) */
+ok('no match, the switch ON → a Bidding job (CLOSEOUT2), on the review list for its PM', KV.projects.some(p => p.id === 'PRJcc_8003' && p.status === 'bidding') && !!nw, JSON.stringify(nw));
 ok('a job already linked to another project → asked, not added', rev.some(x => x.cc === '8004' && x.kind === 'link') && JSON.stringify(P('J4').ccMoreIds || []) === '[]');
 /* Undo (the webhook) then the next sync */
 const WH = require(path.join(FN, 'companycam-webhook.js'));
