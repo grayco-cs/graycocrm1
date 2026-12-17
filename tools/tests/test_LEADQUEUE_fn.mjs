@@ -175,7 +175,10 @@ function depsFor(st, o){
   ok(!offTake.ok && offTake.code === 403, 'the office cannot take from the queue (it assigns)', offTake);
   const estSt = casStore([web('LI-2', WED10, { lq: { queuedAt: iso(WED10) } })]);
   const et = await Q.take(depsFor(estSt).d, 'LI-2', EM.eddie);
-  ok(et.ok && estSt.val()[0].estimator === 'Eddie Est' && !estSt.val()[0].pm, 'an estimator takes it as the estimator', estSt.val()[0]);
+  ok(!et.ok && /commercial/i.test(et.error || '') && !estSt.val()[0].estimator, 'NOAUTO2: an estimator cannot take a residential lead (Estimator only does commercial)', et);
+  const estSt2 = casStore([web('LI-2b', WED10, { type: 'Commercial', title: 'Sample office remodel', origin: 'email', source: 'BuildingConnected', websiteLead: false, lq: { queuedAt: iso(WED10) } })]);
+  const et2 = await Q.take(depsFor(estSt2).d, 'LI-2b', EM.eddie);
+  ok(et2.ok && estSt2.val()[0].estimator === 'Eddie Est' && !estSt2.val()[0].pm, 'an estimator takes a commercial lead as the estimator', estSt2.val()[0]);
   const notQ = casStore([web('LI-3', WED10)]);
   const nq = await Q.take(depsFor(notQ).d, 'LI-3', EM.pat);
   ok(!nq.ok && /not in 🙋 Unclaimed/.test(nq.error), 'a lead not in the queue cannot be grabbed', nq);

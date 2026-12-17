@@ -94,19 +94,19 @@ const held = (id, o) => web(id, Object.assign({ type: 'Commercial', title: 'Offi
   ok(nobody(h1) && h1.hold && h1.hold.state === 'held', '5:01 PM: the commercial lead held for the lead estimator is not given to him — it stays "Suggested"', { h1, r: r.dflt });
   ok(nobody(w1), '5:01 PM: the website lead nobody has stays unassigned', w1);
 
-  console.log('3. an admin turns the switches back on → they assign as before');
+  console.log('3. NOAUTO2 (owner 12/17: "No one gets auto assigned now"): a stored ON no longer assigns — both switches are retired');
   AUTO_ON = Object.assign({}, AUTO_ON, { lead_auto48: true, lead_auto_assign: true }); AUTO._t.reset();
   fresh(); T = Date.parse('2026-12-10T16:00:00Z');
   setKv('gc_lead_inbox', [web('LI-b1', { receivedAt: iso(T - 49 * H) })]);
   r = await BI._lib.releaseHolds([]);
   const b1 = item('LI-b1');
-  ok(!!(b1 && b1.auto48 && (b1.estimatorEmail === EM.est || b1.pmEmail === EM.est)), 'lead_auto48 ON → the 49 h lead goes to the head estimator', { b1, r: r.auto48 });
+  ok(nobody(b1), 'lead_auto48 stored ON → the 49 h lead still goes to nobody (retired)', { b1, r: r.auto48 });
   fresh(); T = Date.parse('2026-12-10T16:00:00Z');
   setKv('gc_lead_inbox', [held('LI-h2')]);
   T = Date.parse('2026-12-10T23:01:00Z');
   r = await BI._lib.releaseHolds([]);
   const h2 = item('LI-h2');
-  ok(!!(h2 && h2.estimatorEmail === EM.est), 'lead_auto_assign ON → the held lead goes to the lead estimator at 5 PM', { h2 });
+  ok(nobody(h2), 'lead_auto_assign stored ON → the held lead still goes to nobody at 5 PM (retired)', { h2 });
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

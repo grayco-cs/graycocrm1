@@ -123,7 +123,7 @@ function atCreate(rec, kind, via){
     else if (mu && PT.isPmRole(mu)) {
       var c = PT.creditRule(o, { users: users(), creator: m.name, records: W._gcPmTrack ? W._gcPmTrack.records() : [], via: /appoint|sched/i.test(s(via)) ? 'appointment' : '' });
       if (c.source === 'self') { Object.assign(o, PT.pendingFields(m.name, c.why, c.rule, at)); o.createdByPm = m.name; o.createdByKind = o.createdByKind || 'pm'; if (kind === 'lead' && !s(o.pm)) o.pm = m.name; }
-      else Object.assign(o, PT.companyFields(c.why, at));
+      else { Object.assign(o, PT.companyFields(c.why, at)); if (kind === 'lead' && !s(o.pm)) { o.pm = m.name; o.createdByPm = m.name; o.holdSkip = true; } }   /* patch NOAUTO2: a PM's own entry is his to run (the credit stays GrayCo's) */
     } else Object.assign(o, PT.companyFields('GrayCo lead — entered by ' + m.name + ', who is not a PM', at));
     if (kind === 'lead' && W.GCLeadOriginUI) { try { o = W.GCLeadOriginUI.onCreate(o); } catch (e) {} }   /*LEADORIGIN*/
     o.createdBy = o.createdBy || m.name; o.leadSrcMade = s(via || kind) || 'made';

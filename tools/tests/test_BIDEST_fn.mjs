@@ -61,14 +61,14 @@ ok('A0 admin load 200', r.code === 200, r);
 const AJ = id => r.b.data.jobs.find(j => j.id === id);
 const se = r.b.data.users.filter(u => u.seniorEstimator);
 ok('A1 the Senior Estimator (the CRM setting, of two estimators) is marked: Est Beta', se.length === 1 && se[0].id === 'st_estb', se);
-ok('A2 a commercial job with no estimator → Est Beta, _estAuto', AJ('J1').estimatorId === 'st_estb' && AJ('J1')._estAuto === true, AJ('J1'));
-ok('A3 residential job left alone; a picked estimator kept; a stale id → the Senior Estimator', AJ('J2').estimatorId === '' && AJ('J3').estimatorId === 'st_esta' && !AJ('J3')._estAuto && AJ('J4').estimatorId === 'st_estb');
+ok('A2 NOAUTO2: a commercial job with no estimator shows none (no Senior Estimator by default, no _estAuto)', AJ('J1').estimatorId === '' && !AJ('J1')._estAuto, AJ('J1'));
+ok('A3 residential job left alone; a picked estimator kept; a stale id is never replaced by the Senior Estimator (NOAUTO2)', AJ('J2').estimatorId === '' && AJ('J3').estimatorId === 'st_esta' && !AJ('J3')._estAuto && AJ('J4').estimatorId !== 'st_estb' && !AJ('J4')._estAuto);
 ok('A4 admins see everything: 3 links, 5 plans, 2 spec docs, the source link, all 5 plan files', AJ('J1').plansLinks.length === 3 && AJ('J1').plans.length === 5 && AJ('J1').specDocs.length === 2 && AJ('J1').sourceLink === SOL && r.b.data['plans:J1'].length === 5);
 /* a save that did not pick the estimator keeps it unset; an explicit pick (✎ Edit Job Details: _estAuto false) is kept */
 let sv = await call('tk-owner', { action: 'save', key: 'jobs', upsert: [Object.assign({}, AJ('J1'), { notes: AJ('J1').notes + '\nmore' })] });
 ok('A5 a save with the shown default does not store it (estimatorId stays "")', sv.code === 200 && rowData('jobs/J1').estimatorId === '' && !('_estAuto' in rowData('jobs/J1')), rowData('jobs/J1'));
 sv = await call('tk-owner', { action: 'save', key: 'jobs', upsert: [Object.assign({}, AJ('J4'), { _estAuto: false, _detailsSave: true })] });
-ok('A6 ✎ Edit Job Details save (explicit) stores the Senior Estimator on the job', sv.code === 200 && rowData('jobs/J4').estimatorId === 'st_estb' && !('_estAuto' in rowData('jobs/J4')), rowData('jobs/J4'));
+ok('A6 NOAUTO2: ✎ Edit Job Details save never stores the Senior Estimator by itself', sv.code === 200 && rowData('jobs/J4').estimatorId !== 'st_estb' && !('_estAuto' in rowData('jobs/J4')), rowData('jobs/J4'));
 
 /* ═══ the sub ═══ */
 r = await call('tk-sub', { action: 'load', keys: ['users', 'jobs', 'plans:J1'] });
