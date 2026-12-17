@@ -25,6 +25,10 @@ const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NM = process.env.NODE_PATH || '/opt/node22/lib/node_modules';
 const { chromium } = require(path.join(NM, 'playwright'));
+/* patch SCOPESTORE: the storage SQL's stand-in (gc_rec, gc_kv_patch, gc_rec_put …) — off unless a test sets SS.on */
+import * as SSF from './scopestore_fake.mjs';
+export const SS = SSF.SS;
+export function ssBackfill(){ SSF.backfill(cloud, ACCOUNTS); }
 
 export const SBH = 'ieeonhpfahmwwecizdut.supabase.co';
 export const cloud = new Map();
@@ -33,7 +37,7 @@ const iso = () => new Date().toISOString();
 const clone = v => v === undefined ? null : JSON.parse(JSON.stringify(v));
 export const adminCloud = new Map();
 export const storage = new Map();   // 'bucket/path' → { body: Buffer, type, at }
-export function resetCloud(){ cloud.clear(); adminCloud.clear(); storage.clear(); tables.gc_lead_inbox_kv.clear(); tables.other = {}; writes.length = 0; reads.length = 0; FAULTS.length = 0; }
+export function resetCloud(){ SSF.ssReset(); cloud.clear(); adminCloud.clear(); storage.clear(); tables.gc_lead_inbox_kv.clear(); tables.other = {}; writes.length = 0; reads.length = 0; FAULTS.length = 0; }
 /* SAVES: fault injection — the next matching write(s) fail */
 export const FAULTS = [];
 export const faultLog = [];
@@ -103,19 +107,23 @@ export const tables = { gc_lead_inbox_kv: new Map(), other: {} };
 export const calls = [];
 export const writes = [];   // every gc_kv / lead-inbox write { table, key, at, len }
 export const reads = [];    // every gc_kv read { q, at }
-function staffRows(email){ const a = ACCOUNTS[email]; return a ? [{ email, name: a.name, role: a.role, active: true, profile: '' }] : []; }
+function staffRows(email){ const a = ACCOUNTS[email]; const st = SS.staff[email] || {}; return a ? [{ email, name: a.name, role: a.role, active: !st.mkt, profile: st.profile || '', scope_all: !!st.scope_all }] : []; }
 function rest(table, method, q, body, email){
+  if (table.startsWith('rpc/')) { let b = {}; try { b = JSON.parse(body || '{}'); } catch (e) {} const r = SSF.rpc(table.slice(4), b, email, cloud, ACCOUNTS);
+    if (r) { writes.push({ table: 'rpc:' + table.slice(4), key: String(b.p_key || b.p_kind || ''), at: Date.now(), len: String(body || '').length, who: email }); return r; } }
+  if (table === 'gc_rec') { if (method !== 'GET') return { status: 403, body: { message: 'use gc_rec_put' } }; const rows = SSF.getRec(q, email, ACCOUNTS); reads.push({ table, q: String(q), at: Date.now(), n: rows.length, who: email, len: JSON.stringify(rows).length }); return { status: 200, body: rows }; }
   if (table === 'gc_staff') return { status: 200, body: filterRows(Object.keys(ACCOUNTS).flatMap(staffRows), q) };
   if (table === 'gc_kv' || table === 'gc_lead_inbox_kv' || table === 'gc_admin_kv') {
     const M = table === 'gc_kv' ? cloud : table === 'gc_admin_kv' ? adminCloud : tables.gc_lead_inbox_kv;
     if (method === 'POST' || method === 'PATCH' || method === 'PUT') {
       let b = body; try { b = JSON.parse(body); } catch (e) { b = null; }
       const list = Array.isArray(b) ? b : [b];
-      list.forEach(r => { if (!r) return; const k = r.key || dec((q.get('key') || '').slice(3)); if (!k) return; { const js = JSON.stringify(r.value === undefined ? null : r.value); const prev = M.get(k); writes.push({ table, key: k, at: Date.now(), len: js.length, same: !!prev && JSON.stringify(prev.value) === js, prev: prev && prev.value, value: r.value }); } const prev = M.get(k); M.set(k, { key: k, value: 'value' in r ? r.value : (prev && prev.value), updated_at: iso() }); });
+      if (table === 'gc_kv' && list.some(r => r && SSF.kvLocked(email, r.key || dec((q.get('key') || '').slice(3)), ACCOUNTS))) return { status: 403, body: { message: 'new row violates row-level security policy "gc_scope_kv_lock"' } };   /* SCOPESTORE 2d */
+      list.forEach(r => { if (!r) return; const k = r.key || dec((q.get('key') || '').slice(3)); if (!k) return; { const js = JSON.stringify(r.value === undefined ? null : r.value); const prev = M.get(k); writes.push({ table, key: k, at: Date.now(), len: js.length, same: !!prev && JSON.stringify(prev.value) === js, prev: prev && prev.value, value: r.value }); } const prev = M.get(k); M.set(k, { key: k, value: 'value' in r ? r.value : (prev && prev.value), updated_at: iso() }); if (table === 'gc_kv') SSF.afterKv(cloud, k, ACCOUNTS); });
       return { status: method === 'POST' ? 201 : 200, body: method === 'PATCH' ? list.map(r => ({ key: (r && r.key) || 'x' })) : [] };
     }
     if (method === 'DELETE') { filterRows([...M.values()], q).forEach(r => M.delete(r.key)); return { status: 204, body: '' }; }
-    const rows = filterRows([...M.values()], q); reads.push({ table, q: String(q), at: Date.now(), n: rows.length });
+    const rows = filterRows([...M.values()], q).filter(r => table !== 'gc_kv' || !SSF.kvLocked(email, r.key, ACCOUNTS)); reads.push({ table, q: String(q), at: Date.now(), n: rows.length, who: email, len: JSON.stringify(rows).length });
     return { status: 200, body: project(rows, q.get('select')) };
   }
   /* SAVES: every other table keeps its rows (upsert on id when there is one) */
