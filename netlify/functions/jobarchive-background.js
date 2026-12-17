@@ -10,6 +10,7 @@ exports.handler = async function(event){
   if (!/^(tick|build)$/.test(op) || !L.bgOk(op, pids, b.ts, b.sig)) return { statusCode: 403, body: '' };
   const D = exports._deps || L.realDeps();
   let out; try { out = op === 'tick' ? await L.tick(D) : await L.build(D, pids, { name: 'Admin approval' }); } catch (e) { out = { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+  if (op === 'tick') { try { const Q = require('./_lib/qarchive.js'); const q = await Q.tick(exports._qdeps || Q.realDeps()); out = Object.assign({}, out, { qarchive: q }); } catch (e) { out = Object.assign({}, out, { qarchiveError: String(e && e.message || e).slice(0, 200) }); } }   /* patch QARCHIVE: the quarterly archive rides the same daily sweep */
   try { console.log('[jobarchive] ' + op + ' ' + JSON.stringify(out).slice(0, 900)); } catch (e) {}
   return { statusCode: 200, body: '' };
 };
