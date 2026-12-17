@@ -140,7 +140,8 @@ async function customerView(pid){
   for (const k of Object.keys(W.TABLES)) delete W.TABLES[k];
   ['users', 'projects', 'schedule', 'projectDocs', 'subs', 'estimates', 'customers', 'invs', 'cos', 'punch', 'leads', 'vendors'].forEach(k => W.put(k, cloudArr(k)));
   W.put('changeOrders', []); W.put('gc_photos', []); W.put('gc_sign_requests', []); W.put('gc_claims', []); W.put('gc_automation_pause', { on: false });
-  const gate = cloudArr('gc_portal_gate'); W.put('gc_portal_gate', gate.length ? gate : [{ id: '_meta', since: ago(30), gf: {} }].concat(GATE_OK));
+  const gate = cloudArr('gc_portal_gate'), okIds = GATE_OK.map(g => g.id);   /* the cloud's gate rows (the CRM writes them) + the ones a person approved on ✅ Approvals (those win) */
+  W.put('gc_portal_gate', (gate.length ? gate.filter(g => g && okIds.indexOf(g.id) < 0) : [{ id: '_meta', since: ago(30), gf: {} }]).concat(GATE_OK));
   const tok = W.tok(); (W.TABLES.gc_portal = W.TABLES.gc_portal || []).push({ token: tok, project_id: pid, revoked: false, created_at: ago(0) });
   W.resetCaches();
   const v = await W.handlerCall('portal', { action: 'view' }, { 'x-portal-token': tok });
@@ -525,6 +526,10 @@ try {
   ok('8.1', b8.okIn && b8.ready && ph1.sw <= ph1.vw + 1, 'phone: he signs in, the home opens, no sideways scroll', s8a, J(ph1));
   const welcomeP = await waitFor(P, () => !!document.getElementById('_gcHelpWelcome') || !!document.querySelector('[data-fh-help], #gc-fh-help, .gc-fh-help'), null, 12000);
   if (!welcomeP) note('8.1n', 'no first-time welcome on the phone either (GrayCo Field has a ❓ How do I…? sheet, not shown by itself)', '');
+  else { await sleep(800); await shot(P, 's8_phone_welcome.png');
+    if (await P.ev(() => !!document.getElementById('_hwTour'))) { await P.ev(() => document.getElementById('_hwTour').click()); await sleep(700); await shot(P, 's8_phone_tour.png');
+      await P.ev(() => { const n = document.getElementById('_tourNext'); if (n) n.click(); }); await sleep(400); await shot(P, 's8_phone_tour2.png');
+      await P.ev(() => { const b = document.getElementById('gc-tour-bg'); if (b) b.remove(); }); } }
   await view(P, 'leads'); await sleep(3000);
   const ph2 = await P.ev(() => ({ sw: document.documentElement.scrollWidth, vw: innerWidth, lead: /Sample Porch Repair|Sample Fence Gate/.test(document.body.innerText), other: /Lee Private Lead/.test(document.body.innerText) }));
   const s8b = await shot(P, 's8_phone_leads.png');
