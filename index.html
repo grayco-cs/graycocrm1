@@ -5706,6 +5706,7 @@ function srvApplyOne(a){
     return { ok: true, note: 'draft invoice made' };
   }
   if (a.op === 'set_billing') { return W._gcBillMethods && W._gcBillMethods.applyApproved ? W._gcBillMethods.applyApproved(a) : null; }   /* patch BILLMETHODS-A1: a suggested billing setup a person approved */
+  if (a.op === 'dup_merge') return W._gcNoDupes ? W._gcNoDupes.applyMerge(a) : null;   /* patch NODUPES */ /* the older record kept, the other archived, links moved */
   if (a.op === 'set_expense_job') { var x = srvRec(c.expenses, d.expenseId); if (!x) return null; if (String(x.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
     return srvPatch(W._setExpenses, d.expenseId, { pid: d.pid, jobLinkedAt: at, jobLinkedBy: by, jobLinkedHow: String(d.how || 'approved card'), updatedAt: at }) ? { ok: true } : null; }
   if (a.op === 'post_expense' || a.op === 'escalate_expense') return srvExpense(a, c, d, at, by);   /* round 3 */
@@ -5750,6 +5751,7 @@ function srvApply(list){
   list.slice(0, 10).forEach(function(a){
     if (!a || !a.id || APPLYING[a.id]) return;
     var probe = a.op === 'sched_from_template' ? srvRec((W._crm || {}).projects, (a.data || {}).pid || a.pid) : a.op === 'set_billing' ? srvRec((W._crm || {}).projects, (a.data || {}).pid || a.pid) : /* patch BILLMETHODS-A2 */ a.op === 'create_invoice' ? (a.data && a.data.invoice) : (/^(set_expense_job|post_expense|escalate_expense)$/.test(a.op) ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
+    if (a.op === 'dup_merge') probe = (W._gcNoDupes && W._gcNoDupes.has(a)) ? a : null;   /* patch NODUPES */
     if (a.op === 'create_payroll_run') probe = (typeof W._gcPayReviewApply === 'function' && W.__GC_PAY && W.__GC_PAY.canSee && W.__GC_PAY.canSee()) ? a : null;   /* patch PAYREVIEW: payroll computers only */
     if (!probe || (a.op === 'create_invoice' && typeof W._setInvoices !== 'function')) return;   /* not on this computer yet */
     APPLYING[a.id] = 1;
@@ -9669,7 +9671,10 @@ window.__gcSafeSetter = function(name, raw){
   var have = made.get(raw); if(have) return have;
   var w = function(v){
     var G = name === '_setProjects' && typeof window.__gcJobGuard === 'function' ? window.__gcJobGuard : null;   /* patch CCMATCH: never a second copy of a job */
-    if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); return w2.call(this, v); }
+    var N = typeof window.__gcNoDupes === 'function' ? window.__gcNoDupes : null;   /* patch NODUPES */ /* never a second copy of any record, after the job guard */
+    if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); }
+    if(N){ if(typeof v === 'function'){ var nv = v; v = function(prev){ return N(name, nv(prev), prev); }; } else if(Array.isArray(v)) v = N(name, v, null); }
+    if(G || N) return w2.call(this, v);
     return w2.apply(this, arguments);
   };
   var w2 = function(v){
@@ -140312,7 +140317,7 @@ function officeMe(){ if(isAdmin()) return false; var u = myUser(); return myEmai
 window._gcApOfficeMe = officeMe;
 /* patch APOFFICE4 (owner 10/30): every customer / outside-facing approval is the office's own at once, at any step, and her
    approval is final; owner money / permission kinds never are. Same lists as netlify/functions/_lib/office-kinds.js. */
-var AP4K_OFFICE = ["pchoice_submit","portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup","w9_reply","lead_good_text","customer_welcome","pay_draft","clockout_review"];   /* patch PAYREVIEW */   /* patch OFFFIX1: lead assignment is office work */
+var AP4K_OFFICE = ["pchoice_submit","portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup","w9_reply","lead_good_text","customer_welcome","pay_draft","clockout_review","dup_review"];   /* patch PAYREVIEW */   /* patch OFFFIX1: lead assignment is office work */
 var AP4K_ADMIN = ["lead_source","lead_source_adj","offer_letter","refcredit","refgift","mkt_payout","mkt_ad","mkt_addraft","mkt_experiment","mkt_feature"];
 var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|pay_?rate|raise|wage|bank|cash|owner_?draw|^draw|delete|merge|staff|access|permission|role|override/, AP4K_PREFIX = /^sign_[a-z0-9_]+$/;
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
@@ -150439,6 +150444,7 @@ window._gcAp2Items = function(){ return items().slice(); };
 var KIND = { pchoice_submit:'Customer submitted choices' /*PORTALCHOICES*/, portal_signup:'Portal sign-up: match a job', portal_publish:'Put in customer portal', portal_link:'Portal link', portal_docs:'New papers notice', final_invoice:'Final invoice e-mail', final_reminder:'Invoice reminder', lien_waiver:'Lien waiver', contract:'Contract', thank_you:'Thank-you e-mail', lead_first_contact:'First e-mail to a new lead', invoice:'Invoice e-mail', selection_sign:'Selections to sign', pay_app:'Pay application', offer_letter:'Offer letter', walkthrough_sign:'Final walkthrough to sign' };
 var ICON = { pchoice_submit:'🎨' /*PORTALCHOICES*/, bid_review:'📨' /*BIDPDF2*/, portal_publish:'📄', invoice:'🧾', final_invoice:'🧾', final_reminder:'⏰', thank_you:'🎉', portal_link:'🔗', portal_docs:'📄', lien_waiver:'📜', contract:'✍️', selection_sign:'🎨', pay_app:'🏗', offer_letter:'🤝', walkthrough_sign:'🏁' };
 KIND.bid_review = 'Bid with no PDF — include it?';   /* patch BIDPDF2 */
+KIND.dup_review = 'Possible duplicate'; ICON.dup_review = '⧉';   /* patch NODUPES */
 function titleOf(x){
   if(x.title) return x.title;
   return (KIND[x.kind] || s(x.kind).replace(/_/g, ' ')) + ' — ' + (x.jobName || x.jobId || '') + (x.to ? ' to ' + x.to : '');
@@ -150448,6 +150454,7 @@ function card(x){
   var id = esc(x.id), b = busy[x.id], last = lastStep(x);
   var done = !b && kept[x.id] && /^(\u2705|\u2716|\u2713)/.test(notes[x.id] || '');   /* patch APPRCLEAR: ✓ Already handled */   /* patch APDONE: owner tapped Don't approve and "nothing happened" — the card looked the same */
   var who = x.step === 'admin' ? 'Needs an admin (Owner 1 or Owner 2)' : 'Needs PM ' + (x.pm ? esc(x.pm) + ' ' : '') + 'or the office';
+  if (x.kind === 'dup_review') { var dq = (x.meta && x.meta.dup) || {}; who = 'For the office or an admin' + (dq.aLine || dq.bLine ? '<div style="color:#334155;font-size:13px;margin-top:4px;line-height:1.4;overflow-wrap:anywhere">1. ' + esc(dq.aLine) + '<br>2. ' + esc(dq.bLine) + '</div>' : ''); }   /* patch NODUPES */
   if (x.kind === 'bid_review') who = 'Waits for ' + (x.pm ? esc(x.pm) : 'the estimator') + ' — never goes by itself';   /* patch BIDPDF2 */   /* patch APOFFICE */
   var chain = (x.steps || []).length > 1 ? ' · ' + x.steps.map(function(t){ return t === 'pm' ? 'PM' : 'admin'; }).join(' → ') : '';
   return '<div class="_ap2Card" data-id="' + id + '" style="background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-left:5px solid #16a34a;border-radius:12px;padding:12px;margin-bottom:10px;text-align:left;font-family:Inter,-apple-system,Arial,sans-serif">' +
@@ -150462,12 +150469,12 @@ function card(x){
     (notes[x.id] ? '<div class="_ap2Note" style="font-size:' + (done ? '15px' : '13px') + ';font-weight:800;margin-top:6px;color:' + (/^\u2716/.test(notes[x.id]) ? '#b91c1c' : '#0f766e') + '">' + esc(notes[x.id]) + (done ? ' <span style="font-weight:600;color:#64748b;font-size:12px">\u00b7 off your list</span>' : '') + '</div>' : '') +
     (x.kind === 'bid_review' && !done ? '<input type="text" class="_ap2Why" maxlength="500" placeholder="Reason (optional — only with Don\'t include)" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px">' : '') +   /* patch BIDPDF2 */
     '<div style="display:' + (done ? 'none' : 'flex') + ';gap:8px;margin-top:10px">' +
-      '<button type="button" class="_ap2Yes" ' + (b ? 'disabled ' : '') + 'style="flex:1;min-height:48px;padding:12px 8px;border:none;border-radius:10px;background:#16a34a;color:#fff;font-weight:800;font-size:16px;cursor:pointer">' + (x.kind === 'bid_review' ? '✅ Include' : '✅ Approve') + '</button>' +
-      '<button type="button" class="_ap2No" ' + (b ? 'disabled ' : '') + 'style="flex:1;min-height:48px;padding:12px 8px;border:2px solid #dc2626;border-radius:10px;background:#fff;color:#dc2626;font-weight:800;font-size:16px;cursor:pointer">' + (x.kind === 'bid_review' ? '✖ Don\'t include' : '✖ Don\'t approve') + '</button>' +
+      '<button type="button" class="_ap2Yes" ' + (b ? 'disabled ' : '') + 'style="flex:1;min-height:48px;padding:12px 8px;border:none;border-radius:10px;background:#16a34a;color:#fff;font-weight:800;font-size:16px;cursor:pointer">' + (x.kind === 'bid_review' ? '✅ Include' : x.kind === 'dup_review' ? '🔗 Merge' : '✅ Approve') + '</button>' +
+      '<button type="button" class="_ap2No" ' + (b ? 'disabled ' : '') + 'style="flex:1;min-height:48px;padding:12px 8px;border:2px solid #dc2626;border-radius:10px;background:#fff;color:#dc2626;font-weight:800;font-size:16px;cursor:pointer">' + (x.kind === 'bid_review' ? '✖ Don\'t include' : x.kind === 'dup_review' ? '✋ Not a duplicate' : '✖ Don\'t approve') + '</button>' +
     '</div>' +
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px">' +
       '<button type="button" class="_ap2Prev" style="background:none;border:none;color:#2563eb;font-size:13px;font-weight:700;cursor:pointer;padding:4px 0;text-decoration:underline">Preview / Edit</button>' +
-      '<span style="font-size:11px;color:#64748b">' + ((x.kind === 'portal_publish' || last) && window._gcCQ && window._gcCQ.quiet() ? '⏰ Approve now — it goes out at 7:00 AM' /* patch CUSTQUIET */ : x.kind === 'bid_review' ? 'Include counts it in the bid leveling' : x.kind === 'portal_publish' ? 'Approve puts it in the customer’s portal' : last ? 'Approve sends it now' : 'Approve passes it to Owner 1 or Owner 2') + '</span>' +   /* patch APPTCONF: the plain sentence is above the buttons */
+      '<span style="font-size:11px;color:#64748b">' + (x.kind === 'dup_review' ? 'Merge keeps the older one, archives the other (never deleted)' : (x.kind === 'portal_publish' || last) && window._gcCQ && window._gcCQ.quiet() ? '⏰ Approve now — it goes out at 7:00 AM' /* patch CUSTQUIET */ : x.kind === 'bid_review' ? 'Include counts it in the bid leveling' : x.kind === 'portal_publish' ? 'Approve puts it in the customer’s portal' : last ? 'Approve sends it now' : 'Approve passes it to Owner 1 or Owner 2') + '</span>' +   /* patch APPTCONF: the plain sentence is above the buttons */
     '</div></div>';
 }
 function act(id, op, extra){
@@ -150476,7 +150483,7 @@ function act(id, op, extra){
   return Promise.resolve(window._gcApprovalAct(id, op, extra)).then(function(j){
     delete busy[id]; kept[id] = Date.now();
     j = j || {};
-    if(j.ok) notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET */ : j.sent ? (j.item && j.item.kind === 'bid_review' ? '✅ Included — it counts in the bid leveling' : j.item && j.item.kind === 'portal_publish' ? '✅ Approved — now in the customer’s portal' : '✅ Sent to ' + s(j.item && j.item.to)) : (op === 'reject' ? (j.item && j.item.kind === 'bid_review' ? '✖ Not included — archived (kept)' : '✖ Not approved — it will not be sent.') : (j.next === 'admin' ? '✅ Approved — now waiting on Owner 1 or Owner 2.' : '✅ Done.'));
+    if(j.ok) notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET */ : j.sent ? (j.item && j.item.kind === 'bid_review' ? '✅ Included — it counts in the bid leveling' : j.item && j.item.kind === 'portal_publish' ? '✅ Approved — now in the customer’s portal' : '✅ Sent to ' + s(j.item && j.item.to)) : (op === 'reject' ? (j.item && j.item.kind === 'bid_review' ? '✖ Not included — archived (kept)' : j.item && j.item.kind === 'dup_review' ? '✓ Not a duplicate — remembered, never asked again' : '✖ Not approved — it will not be sent.') : (j.next === 'admin' ? '✅ Approved — now waiting on Owner 1 or Owner 2.' : '✅ Done.'));
     else notes[id] = j.alreadySay ? j.alreadySay : j.queuedSay ? j.queuedSay : '⚠ ' + (j.error || 'Try again.');   /* patch APPRCLEAR */
     paintAll(true);
     try{ if(window._gcApprovalsRefresh) window._gcApprovalsRefresh().then(function(){ paintAll(true); }); }catch(e){}
@@ -334833,6 +334840,8 @@ W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, roles
 <script src="onesource.js"></script>   <!-- patch ONESOURCE: job folders list the CRM papers, 🧮 Data check -->
 <script src="dupjob-core.js"></script>   <!-- patch DUPJOB5: one job per customer — the shared rules (onesource-core.js, website-intake.js) -->
 <script src="dupjob.js"></script>   <!-- patch DUPJOB5: phone / e-mail / address check before a job is made, Data check → Merge -->
+<script src="dupes-core.js"></script>   <!-- patch NODUPES: one duplicate guard — the rules (shared with netlify/functions/_lib/dupes.js) -->
+<script src="nodupes.js"></script>   <!-- patch NODUPES: exact copies merged at create time, possible ones carded, approved merges applied -->
 <script src="billmethods-core.js"></script><script src="billmethods.js"></script>   <!-- patch BILLMETHODS: every billing method per job, payments in, contract billing terms -->
 <script src="opencoappr.js" defer></script>   <!-- patch OPENCOAPPR: Approvals "Open change order" opens the change order + its PDF -->
 <!-- __GC_PATCH_STAGESYNC__: the progress % moves the customer portal's stage — ONE rule with the portal (netlify/functions/portal.js) -->
