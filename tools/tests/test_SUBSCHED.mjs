@@ -240,7 +240,7 @@ await P.fill('#sjAddr', '77 Oak Lane, Memphis, TN 38111'); await P.fill('#sjStar
 await shot('07_job_not_listed');
 await P.click('#sjSend');
 const sj = await waitFor(() => Object.values(sjList()).find(r => r.subId === SUB.id), 10000);
-const sjToast = await waitFor(() => P.evaluate(() => [...document.querySelectorAll('.toast')].map(x => x.textContent).join(' ')), 5000);
+const sjToast = await waitFor(() => P.evaluate(() => { const t = [...document.querySelectorAll('.toast')].map(x => x.textContent).join(' '); return /Added to the job|Sent to GrayCo to confirm/.test(t) ? t : null; }), 15000);   /* r267b: wait for THIS answer's toast (the record lands before the page reads the reply; older toasts may still show) */
 ok('B7 ➕ job not listed: the address matches one active job → "✅ Added to the job" (nothing else said about the address); the sub is on it by themselves',
   !!sj && sj.status === 'attached' && sj.pid === JOBX.id && /Added to the job/.test(sjToast || ''), { sj, sjToast });
 await waitFor(() => P.evaluate(() => !!document.querySelector('[data-jobhead]')), 10000);
