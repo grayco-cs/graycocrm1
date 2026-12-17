@@ -16,7 +16,12 @@ seconds of waiting and megabytes for every save.
 
 - **One row per record.** Each job, lead, schedule item, document, estimate, invoice, change order and expense becomes its own row
   in a new table (`gc_rec`). Each row lists who is on it: the PM, APM, estimator, super, assignee, author and co-assignees. A job's
-  schedule, documents, estimates, invoices and change orders count as that job's people's too.
+  schedule, documents, estimates, invoices and change orders count as that job's people's too. Customers, subs and vendors are
+  records as well; they are company directories, so everyone on staff keeps all of them, as today.
+- **Nothing waits for the next save.** An edit made in the few seconds while a device opens its copy goes into an outbox (kept on
+  the device's disk) and is sent by itself as soon as the copy is open.
+- **Reads of the old lists are answered at home.** With the store open, the app's start-up reads leave the record lists out, and any
+  screen that asks for a whole list by name gets it from the device's own copy instead of downloading it.
 - **Each device keeps its own copy ("its arm").** A device asks only "what changed since last time" and downloads just those rows.
   A note on one job sends that one job, a few KB.
 - **Who gets what** (by role, never by name):
@@ -78,29 +83,33 @@ before. Optional nightly jobs (if pg_cron is on): `select gc_rec_shadow_check();
 
 ### What the tests measured (made-up company, offline harness; open times are noisy on a loaded test machine)
 
-| Company size | Who | Today: first open | Today: re-open | Record store: first open | Record store: re-open | Holds (store) |
+| Size | Who | Store off: first open | Store off: re-open | Store on: first open | Store on: re-open | Holds (store on) |
 |---|---|---|---|---|---|---|
-| 1× (75 jobs, 110 leads) | Admin | 3.2 MB | 3.7 MB | 6.8 MB (one time: lists + records) | 1.1 MB | everything |
-| 1× | Office | 4.4 MB | 2.7 MB | 3.7 MB | 0.36 MB | everything but payroll |
-| 1× | PM (phone) | 5.7 MB, all 75 jobs | 2.4 MB | 0.52 MB, his 15 jobs / 16 leads + 10 cards | 0.17 MB | his own work |
+| 1× (75 jobs, 110 leads) | Admin | 3.9 MB, 51 s | 9.0 MB, 31 s | 4.3 MB, 16 s | 0.14 MB, 6.8 s | everything |
+| 1× | Office | 7.2 MB, 68 s | 2.6 MB, 14 s | 6.8 MB, 24 s | 0.28 MB, 5.4 s | everything but payroll |
+| 1× | PM (phone) | 7.7 MB, 25 s, all 75 jobs | 2.7 MB, 8.3 s | 0.77 MB, 22 s | 0.18 MB, 7.3 s | his 15 jobs / 16 leads + 10 cards |
+| 5× (375 jobs, 510 leads) | Admin | 27.7 MB, 44 s | 27.2 MB, 27 s | 29.9 MB, 23 s | 0.80 MB, 8.7 s | everything |
+| 5× | Office | 28.0 MB, 39 s | 22.9 MB, 37 s | 23.9 MB, 22 s | 0.60 MB, 7.4 s | everything but payroll |
+| 5× | PM (phone) | never finished loading the job list (206 s, 0 jobs) | — | 1.3 MB, 11 s | 0.46 MB, 6.0 s | his 75 jobs / 83 leads |
+
+All figures come from one run on a heavily loaded test machine. Bytes are reliable; times are only useful compared within this table.
+On a quieter run the 5× admin re-open with the store on took 6.5 s and 1.3 MB. The first open with the store on is a one-time
+download of both the lists and the records.
 
 - Idle device for 30 s with switches off: an admin sends the job list again (1 upload, ~136 KB) every half minute; with stage 1 on: 0–1 uploads.
-- One job note with switches off: the whole job list (~57 KB at 1×, grows with every job). With `gc_kvpatch_on`: the note's job record, about 1.2 KB
+- One job note with switches off: the whole job list (57–127 KB at 1×, grows with every job). With `gc_kvpatch_on`: the note's job record, about 1.2 KB
   (plus any records the app itself re-stamped in the same save).
-- Admin sync with nothing new: 0 KB of records (only "kind, id, rev" of rows that changed; rows this device saved itself are not downloaded again).
-- 5× (375 jobs, 510 leads): today, admin 29.5 MB first open / 21.5 MB re-open, office 18.3 MB / up to 100 MB on a re-open that
-  re-read the chunked job list, and a PM phone did not finish loading the job list within 3 minutes. Record store: PM 5.8 MB first
-  open / 0.58 MB re-open holding only his 75 jobs; admin 20.9 MB / 16.0 MB (the batched start-up pull still downloads the record
-  lists before skipping them — next fix); a sync with nothing new is 0 KB.
+- Admin sync with nothing new: 0 KB of records at 1× and 5× (only "kind, id, rev" of rows that changed; rows this device saved itself are not downloaded again).
 
-**Still downloaded whole on re-open** (not part of the record store yet): the schedule's own live-feed path, `projectDocs` through
-the documents loader, customers / subs / vendors, and the per-document `doc:` rows. These are the next candidates.
+**Still downloaded on re-open:** the "everything except…" read of the small settings rows (0.15–0.4 MB), the per-document `doc:` rows,
+and the day's estimate backup row.
 
 ## Where this touches other work in progress
 
 - **fix-pmjan** (note merge, idle-upload stop): the same three uploaders (`_gcPushAll`, `pushChanged1`, `pushKey`) get one hook line
   each; `_gcxPatchJob` is unchanged but its saves now go up as records.
-- **feat-localsafe** (per-record outbox, device backup): overlaps `push()` / record patches and the IndexedDB database `gc_scopestore`.
+- **feat-localsafe** (per-record outbox, device backup): overlaps `push()` / record patches, this branch's own opening outbox
+  (`outbox:<list>` rows in the `meta` store of the IndexedDB database `gc_scopestore`), and the `window.fetch` wrapper in `scopestore-sync.js`.
 - **perf-load** (index.html split): all 17 anchors in `tools/patch_SCOPESTORE.py` must be found again after a split.
 - **feat-nodupes**: duplicate checks should call `gc_rec_find` for people who only see their own work (scopestore-sync.js `find()`).
 
