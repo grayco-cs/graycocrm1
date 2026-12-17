@@ -330,6 +330,7 @@ async function grayCoPhotos(pid, recs, also){
   list.forEach(function(r){
     if (r.deleted === true || r.source === 'ccflag' || !ids[s(r.jobId)]) return;
     if (!gcSharedOf(r)) return;
+    if (QAR().portalHidden(r, qarToday())) return;   /* patch QARCHIVE: in the photo archive ZIP (removed from storage) */
     if (VP().staffOnly(r)) return;   /* patch VISITPORTAL: 🔒 internal / staff only / private — never, whatever else says */
     if (r.source === 'sub' && !(r.shared === true && s(r.custOkBy))) return;   /* patch SUBPHOTOS: a sub's photo only after an admin / the office turned it on */
     if (r.source !== 'customer' && [r.at, r.visAt, r.custOkAt, r.sharedAt].some(function(t){ return CQ().heldNow(t); })) return;   /* patch CUSTQUIET: added / shown 7 PM–7 AM → on the portal from 7 AM (patch CUSTPORTAL: not the customer's own photo — it shows at once) */
@@ -1028,6 +1029,8 @@ async function gateState(pid){
 function DV(){ return require('../../docver-core.js'); }
 /* patch PORTALFIX3: the document list's sections, clean titles, the job line, signed / needs-signature, 1-2-3 (portalsec-core.js) */
 function PSEC(){ return require('../../portalsec-core.js'); }
+function QAR(){ return require('../../qarchive-core.js'); }   /* patch QARCHIVE: a file moved to the quarterly archive ZIP (removed from storage) is not offered */
+function qarToday(){ try { return require('./_lib/qarchive.js').centralDay(Date.now()); } catch (e) { return new Date().toISOString().slice(0, 10); } }
 function secHides(d){ try { return PSEC().unsorted(d) || PSEC().isIndex(d.name) || PSEC().isIndex(d.zipPath) || PSEC().isSchedule(d); } catch (e) { return false; } }   /* + a schedule PDF: the customer sees 📅 Your job schedule instead */
 async function signReqsList(data){
   let l = data && data.gc_sign_requests;
@@ -1074,7 +1077,8 @@ async function buildView(data, p, opts){
   const dver = await docVerOf(data, pdocs0);   /* patch PORTALDOCS: a newer posted version replaces an unsigned one; a signed one stays beside it */
   let sreqs = []; try { sreqs = arr(await signReqsList(data)).filter(function(q){ return s(q.pid) === pid; }); } catch (e) { sreqs = []; }   /* patch PORTALFIX3 */
   let exHide = {}; try { exHide = PSEC().execHidden(pdocs0, { reqs: sreqs, slot: function(d){ const sl = DV().slotOf(d); return sl ? sl.key : ''; } }); } catch (e) { exHide = {}; }   /* the signed-together version only */
-  const pdocs = pdocs0.filter(function(d){ return !DV().hidden(dver, d.id) && !exHide[s(d.id)]; });
+  const qToday = qarToday();   /* patch QARCHIVE */
+  const pdocs = pdocs0.filter(function(d){ return !DV().hidden(dver, d.id) && !exHide[s(d.id)] && !QAR().portalHidden(d, qToday); });
   const openPunch = require('../../stagesync-core.js').punchOpen(data.punch, pid);   /* patch STAGESYNC: the shared rule (a ticked item is done) */
   const lead = arr(data.leads).find(function(l){ return s(l.fromProjectId) === pid || pidOf(l) === pid; }) || null;
 
