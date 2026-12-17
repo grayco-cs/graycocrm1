@@ -365,6 +365,6 @@ return { sig: sig, recSig: recSig, listSig: listSig, KINDS: KINDS, kindOfKey: ki
   patchable: patchable, PEOPLE_FIELDS: PEOPLE_FIELDS, peopleIndex: peopleIndex, ownWho: ownWho, explode: explode, stamp: stamp,
   isArchived: isArchived, cold: cold, derive: derive, isLSA: isLSA, jobActive: jobActive, isPhoto: isPhoto, MONEY_KEYS: MONEY_KEYS, CONTACT_KEYS: CONTACT_KEYS,
   queueCard: queueCard, isBid: isBid, scopeOf: scopeOf, canRead: canRead, clsOk: clsOk, rebuild: rebuild,
-  custKeys: custKeys, mergeRec: mergeRec, changedFields: changedFields, wasOf: wasOf, diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
+  custKeys: custKeys, mergeRec: mergeRec, changedFields: changedFields, wasOf: wasOf, stableStr: stableStr, diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
   SCOPED_PROFILES: SCOPED_PROFILES, TAKER_PROFILES: TAKER_PROFILES };
 });

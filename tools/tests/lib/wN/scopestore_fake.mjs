@@ -225,6 +225,6 @@ function put(kind, id, data, baseRev, email, cloud, ACCOUNTS, fields, was){
   const res = upsert(kind, id, merged, false, email);
   const row = SS.rec.get(kind + '|' + id);
   if (res && res.changedData) writeback(cloud, row);
-  if (cur && J(merged) !== J(data)) return { ok: true, id, rev: row.rev, merged: true, rec: clone(merged) };
+  if (cur && J(merged) !== J(data)) return { ok: true, id, rev: row.rev, rec: clone(merged), merged: !fields || fields.some(f => J(merged[f]) !== J(data[f])) };
   return { ok: true, id, rev: row.rev };
 }

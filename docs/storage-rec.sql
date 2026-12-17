@@ -695,8 +695,9 @@ begin
     merged := public.gc_rec_merge(cur.data, p_data, p_fields, case when p_fields is not null then p_was end);
     update public.gc_rec set data = merged, deleted = false where kind = p_kind and id = p_id returning rev into nrev;
     if nrev is null then nrev := cur.rev; end if;    -- unchanged
-    if merged is distinct from p_data then            -- something newer was kept: the device takes the merged copy
-      return jsonb_build_object('ok', true, 'id', p_id, 'rev', nrev, 'merged', true, 'rec', merged);
+    if merged is distinct from p_data then            -- the stored row has more: the device takes it (rec); merged = a value it sent was kept out
+      return jsonb_build_object('ok', true, 'id', p_id, 'rev', nrev, 'rec', merged,
+        'merged', p_fields is null or exists (select 1 from unnest(p_fields) f where merged->f is distinct from p_data->f));
     end if;
   else
     if p_base_rev is not null and p_base_rev <> 0 then

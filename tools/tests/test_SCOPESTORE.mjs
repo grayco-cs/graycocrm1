@@ -316,31 +316,46 @@ try {
     console.log('\nr · robot saves on two devices');
     world(1); storeOn({ writeback: true, scope2d: true });
     const A1 = await boot(ADM, ALL2), B1 = await boot(OFF, ALL2);
-    const jid = W.jobs[3].id;
+    const jid = W.jobs[70].id;   /* a job with no estimate: the page's own contract / estimate robots leave it alone, so only the two test robots write these fields */
     /* the automatic save the page's robots make: a few fields of a job in the whole list, no field stamps, no new updatedAt */
     const robot = (b, vals, entry) => b.A.ev(async ([id, v, e]) => { const S = window._gcScope;
-      const L = ((await window.idbGet('projects')) || []).map(p => p && p.id === id ? Object.assign({}, p, v, { statusLog: (Array.isArray(p.statusLog) ? p.statusLog : []).concat([e]) }) : p);
-      try { await window.idbSet('projects', L); } catch (er) {} try { window._gcApplySync('projects', L); } catch (er) {}   /* the page's own copy changes, as a robot's save does */
-      await S.push('projects', L); await new Promise(r => setTimeout(r, 1500)); const x = S._R.recs['job|' + id]; return x ? { contract: x.data.contract, leadSource: x.data.leadSource, estValue: x.data.estValue, log: (x.data.statusLog || []).length } : null; }, [jid, vals, entry]);
+      /* as the page's robots save: the page's own copy (disk, screen state) changed and synced — no field stamps, no new updatedAt */
+      const raw = window._gcProjectsRaw ? await window._gcProjectsRaw() : await window.idbGet('projects');
+      const L = (raw || []).map(p => p && p.id === id ? Object.assign({}, p, v, { statusLog: (Array.isArray(p.statusLog) ? p.statusLog : []).concat([e]) }) : p);
+      const rec = L.find(p => p && p.id === id);
+      try { await window.idbSet('projects', L); } catch (er) {}
+      try { if (window._setProjects) window._setProjects(prev => Array.isArray(prev) ? prev.map(p => p && p.id === id ? Object.assign({}, p, rec) : p) : prev); } catch (er) {}
+      try { if (window._crm && Array.isArray(window._crm.projects)) window._crm.projects = window._crm.projects.map(p => p && p.id === id ? Object.assign({}, p, rec) : p); } catch (er) {}
+      try { await S.push('projects', L); } catch (er) {}   /* what the uploaders hand to the store for this list */
+      await new Promise(r => setTimeout(r, 3000)); const x = S._R.recs['job|' + id];
+      return x ? { contract: x.data.contract, leadSource: x.data.leadSource, estValue: x.data.estValue, log: (x.data.statusLog || []).length } : null; }, [jid, vals, entry]);
     const recOf = () => (H.SS.rec.get('job|' + jid) || {}).data || {}, listOf = () => cloudArr('projects').find(p => p.id === jid) || {};
     const log0 = (recOf().statusLog || []).length;
-    /* device B does not hear of A's save (its live updates are held back): an older copy */
-    await B1.A.ev(() => { const R = window._gcScope._R; R.busy = new Promise(() => {}); });
+    /* device B does not hear of A's save: its record downloads fail for a while (a phone with a bad signal); its saves still go up.
+       (With the store on, the page's own list reads are answered by the store, so they bring nothing newer either.) */
+    await B1.A.ev(() => { const f0 = window.fetch; window.__gcTestFetch = f0;
+      window.fetch = function(input, init){ const u = typeof input === 'string' ? input : (input && input.url) || '', m = (init && init.method) || (input && input.method) || 'GET';
+        if (/^GET$/i.test(m) && /\/rest\/v1\/gc_rec\b/.test(u)) return Promise.reject(new TypeError('offline (test)'));
+        return f0.apply(this, arguments); }; });
     /* device A (fresh copy) first */
     await robot(A1, { contract: 41000, leadSource: 'Google LSA', estValue: 42000 }, { at: new Date().toISOString(), by: 'auto', from: 'lead', to: 'active' });
-    let up = false; for (let i = 0; i < 40 && !up; i++) { up = recOf().contract === 41000; if (!up) await sleep(500); }
+    let up = false; for (let i = 0; i < 40 && !up; i++) { up = recOf().estValue === 42000; if (!up) await sleep(500); }
+    await sleep(3000);
+    const afterA = { contract: recOf().contract, leadSource: recOf().leadSource, estValue: recOf().estValue };   /* what A's page finally saved (its own rules may change a robot's value) */
     /* device B has not seen it (an older copy); its robot runs later with what it computed from that copy */
     await sleep(1500);
     const bBefore = await B1.A.ev(async id => { const x = window._gcScope._R.recs['job|' + id]; const L = (await window.idbGet('projects')) || []; const p = L.find(q => q && q.id === id) || {}; return { rec: x && x.data.contract, rev: x && x.rev, list: p.contract, st: window._gcScope.stats().lastSync }; }, jid);
     if (process.env.SS_DEBUG) console.log('   B before its robot', J(bBefore), 'cloud rev', (H.SS.rec.get('job|' + jid) || {}).rev);
     const bSees = await robot(B1, { contract: 39000, leadSource: 'Web', estValue: 38000 }, { at: new Date().toISOString(), by: 'auto', from: 'active', to: 'on hold' });
     await sleep(2000);
+    if (process.env.SS_DEBUG) console.log('   B stats after its robot', J(await B1.A.ev(() => { const s = window._gcScope.stats(); return { pushes: s.pushes, recPuts: s.recPuts, merged: s.recMerged, outboxed: s.outboxed, same: s.sameSkipped, errs: s.errors || s.oops || s.lastError }; })));
     const r1 = recOf(), l1 = listOf();
-    ok('r1', up && r1.contract === 41000 && r1.leadSource === 'Google LSA' && r1.estValue === 42000 && l1.contract === 41000 && l1.estValue === 42000 && l1.leadSource === 'Google LSA',
-      'robot on an older copy, later: contract, lead source and estimate value keep the newer values (record and company list)', J({ rec: { c: r1.contract, ls: r1.leadSource, ev: r1.estValue }, list: { c: l1.contract, ls: l1.leadSource, ev: l1.estValue } }));
+    const same = o => o.contract === afterA.contract && o.leadSource === afterA.leadSource && o.estValue === afterA.estValue;
+    ok('r1', afterA.estValue === 42000 && same(r1) && same(l1),
+      'robot on an older copy, later: contract, lead source and estimate value keep the newer values (record and company list)', J({ afterA, rec: { c: r1.contract, ls: r1.leadSource, ev: r1.estValue }, list: { c: l1.contract, ls: l1.leadSource, ev: l1.estValue } }));
     ok('r2', (r1.statusLog || []).length === log0 + 2 && (l1.statusLog || []).length === log0 + 2, 'both robots\' status log entries are kept', J({ before: log0, rec: (r1.statusLog || []).length, list: (l1.statusLog || []).length }));
-    ok('r3', bSees && bSees.contract === 41000 && bSees.estValue === 42000, 'the older device took the merged copy (its robot now starts from the newer values)', J(bSees));
-    await B1.A.ev(() => { window._gcScope._R.busy = null; });
+    ok('r3', bSees && same(bSees), 'the older device took the merged copy (its robot now starts from the newer values)', J(bSees));
+    await B1.A.ev(() => { if (window.__gcTestFetch) window.fetch = window.__gcTestFetch; });
     /* B again, now from the caught-up copy: its new value lands */
     await robot(B1, { contract: 43000 }, { at: new Date().toISOString(), by: 'auto', from: 'on hold', to: 'active' });
     let up2 = false; for (let i = 0; i < 40 && !up2; i++) { up2 = recOf().contract === 43000 && listOf().contract === 43000; if (!up2) await sleep(500); }
