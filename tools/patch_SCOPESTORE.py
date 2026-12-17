@@ -14,7 +14,8 @@ OFF by default — docs/STORAGE.md). This script only adds the small hooks in in
      from gc_rec (_gcScope.pullSkip; window._gcPullSkip asks it too);
   5. the live feed listens to gc_kv_ping instead of gc_kv with gc_ping_on (_gcScope.realtimeTable());
   6. _sv (the server's record version) is a bookkeeping field like updatedAt: VOL (STATUSFIX) and _GCSV_META (3-way merge) skip it;
-  7. the end of each company pull tells the storage side the app is up (_gcScope.appUp) — no timers of its own.
+  7. the end of each company pull tells the storage side the app is up (_gcScope.appUp) — no timers of its own;
+  8. the estimates disk list treats copies that differ only in _sv as the same estimate.
 
   python3 tools/patch_SCOPESTORE.py [index.html]      (a re-run prints "already patched")
 """
@@ -85,6 +86,10 @@ EDITS = [
   ("var _GCSV_META = { updatedAt: 1, savedAt: 1, updatedBy: 1, modified: 1, updated_at: 1, _fe: 1 };",
    "var _GCSV_META = { updatedAt: 1, savedAt: 1, updatedBy: 1, modified: 1, updated_at: 1, _fe: 1, _sv: 1 /* patch SCOPESTORE */ };"),
   # 7. the app is up
+  # 18. the estimates disk list (patch EST): a copy that differs only in _sv is the same estimate — no "edit that kept the old
+  #     stamps" re-stamp (that re-stamp sent every estimate up again after each record patch)
+  ("function same(a, b){ if(a === b) return true; var x = js(a), y = js(b); if(x === y) return true; if(x.length !== y.length) return false; return canon(a) === canon(b); }\n",
+   "function same(a, b){ if(a === b) return true; var x = js(a), y = js(b); if(x === y) return true; if(a && b && typeof a === 'object' && typeof b === 'object' && a._sv !== b._sv){ var a2 = Object.assign({}, a), b2 = Object.assign({}, b); delete a2._sv; delete b2._sv; return canon(a2) === canon(b2); }   /* patch SCOPESTORE: _sv is bookkeeping */\n  if(x.length !== y.length) return false; return canon(a) === canon(b); }\n"),
   ("  __gcPullDoneN++;   /* patch RESUME: pulls done (for _gcFastOpen.marks.info()) */\n",
    "  __gcPullDoneN++;   /* patch RESUME: pulls done (for _gcFastOpen.marks.info()) */\n"
    "  try{ if(" + S + " && " + S + ".appUp) " + S + ".appUp(); }catch(_su){}   /* patch SCOPESTORE */\n"),

@@ -118,7 +118,8 @@ async function kvPatch(key, list, again){
   if (o.fallback) { noPatch[key] = 1; stats.patchFallback++; return false; }
   if (o.ok) {
     stats.patches++; stats.patchRecs += d.changed.length; stats.patchBytes += res.sent;
-    d.changed.forEach(function(r){ b[s(r.id)] = { s: C.recSig(r), sv: +(o.sv || {})[s(r.id)] || 0, at: s(r.updatedAt) }; });
+    var svs = o.sv || {};
+    d.changed.forEach(function(r){ var nv = +svs[s(r.id)] || 0; b[s(r.id)] = { s: C.recSig(r), sv: nv, at: s(r.updatedAt) }; try { if (nv) r._sv = nv; } catch (e) {} });
     known[key] = C.listSig(list);
     return true;
   }

@@ -148010,7 +148010,8 @@ function canon(v){
 /* JSON of a record, remembered per object (the same object is compared many times; the full list is ~3 MB) */
 var JS = typeof WeakMap === 'function' ? new WeakMap() : null;
 function js(o){ if(!o || typeof o !== 'object' || !JS) return JSON.stringify(o); var v = JS.get(o); if(v === undefined){ v = JSON.stringify(o); JS.set(o, v); } return v; }
-function same(a, b){ if(a === b) return true; var x = js(a), y = js(b); if(x === y) return true; if(x.length !== y.length) return false; return canon(a) === canon(b); }
+function same(a, b){ if(a === b) return true; var x = js(a), y = js(b); if(x === y) return true; if(a && b && typeof a === 'object' && typeof b === 'object' && a._sv !== b._sv){ var a2 = Object.assign({}, a), b2 = Object.assign({}, b); delete a2._sv; delete b2._sv; return canon(a2) === canon(b2); }   /* patch SCOPESTORE: _sv is bookkeeping */
+  if(x.length !== y.length) return false; return canon(a) === canon(b); }
 function deadMap(){
   var d = {};
   try{ if(window._gcxDeadIds){ var m = window._gcxDeadIds('estimates') || {}; for(var k in m) d[k] = 1; } }catch(e){}
