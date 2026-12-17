@@ -231,6 +231,38 @@ select t_ok('chunked: patched in its chunk', (select value->0->>'amt' from gc_kv
 select t_ok('chunked: new one in last chunk', (select jsonb_array_length(value) from gc_kv where key = 'invs__chunk1') = 2);
 select t_ok('chunked: manifest sig dropped', (select not (value ? 'sig') from gc_kv where key = 'invs__manifest'));
 
+-- 7b. field stamps: a save from an older copy never puts back an older value ------------------------------
+-- the office changes J1's status (stamped); then PM Two (J1 is his now) saves his older copy with a new note
+select t_as('t.off1@example.test'); set role authenticated;
+select t_ok('office: status saved', (select (gc_rec_put('job', 'J1', (select data from gc_rec where kind = 'job' and id = 'J1')
+  || '{"status":"on hold","updatedAt":"2026-12-10T10:00:00Z","_fe":{"status":{"v":"on hold","at":"2026-12-10T10:00:00Z","by":"T Office"}}}'::jsonb, null)->>'ok')::boolean));
+reset role;
+select t_as('t.pm2@example.test'); set role authenticated;
+select t_ok('PM: older copy + new note, fields named', (select (gc_rec_put('job', 'J1',
+  '{"id":"J1","name":"Job one","pm":"T PM Two","status":"active","contract":12345,"client":"Alpha Client","notes":"pm note","updatedAt":"2026-12-10T11:00:00Z","_fe":{"notes":{"v":"pm note","at":"2026-12-10T11:00:00Z","by":"T PM Two"}}}',
+  null, array['status', 'notes'])->>'merged')::boolean));
+reset role;
+select t_ok('merge: the newer status stays, the note lands', (select data->>'status' = 'on hold' and data->>'notes' = 'pm note' from gc_rec where kind = 'job' and id = 'J1'), (select (data->>'status') || ' / ' || coalesce(data->>'notes', '') from gc_rec where kind = 'job' and id = 'J1'));
+select t_ok('merge: the old list got the merged job too (write-back)', (select e->>'status' = 'on hold' and e->>'notes' = 'pm note' from gc_kv, jsonb_array_elements(value) e where key = 'projects' and e->>'id' = 'J1'));
+-- an old build saves the whole list with its older copy of J1 (no stamp for status): the newer status still stays, and the list is put right
+update gc_kv set value = (select jsonb_agg(case when e->>'id' = 'J1' then e || '{"status":"active","notes":"pm note","crew":"Blue","updatedAt":"2026-12-10T12:00:00Z","_fe":{"crew":{"at":"2026-12-10T12:00:00Z"}}}'::jsonb else e end) from jsonb_array_elements(value) e) where key = 'projects';
+select t_ok('whole-list save from an older copy: status kept, its own new field lands', (select data->>'status' = 'on hold' and data->>'crew' = 'Blue' from gc_rec where kind = 'job' and id = 'J1'), (select data::text from gc_rec where kind = 'job' and id = 'J1'));
+select t_ok('…and the old list is corrected', (select e->>'status' = 'on hold' from gc_kv, jsonb_array_elements(value) e where key = 'projects' and e->>'id' = 'J1'));
+-- lists of entries with ids (notes / logs): an older copy's entries are added, never dropped
+select t_ok('merge: entry lists keep both sides', jsonb_array_length(gc_rec_merge('{"id":"X","log":[{"id":"a"},{"id":"b"}],"_fe":{"log":{"at":"2026-12-02"}}}', '{"id":"X","log":[{"id":"a"},{"id":"c"}],"updatedAt":"2026-12-01"}')->'log') = 3);
+
+-- 7c. a customer a PM types in stays with him until a job names it ----------------------------------------
+select t_as('t.pm1@example.test'); set role authenticated;
+select t_ok('PM: new customer saved', (select (gc_rec_put('cust', 'C9', '{"id":"C9","name":"Gamma Walk-in"}', 0)->>'ok')::boolean));
+select t_ok('PM: his new customer is his (created by him)', exists (select 1 from gc_rec where kind = 'cust' and id = 'C9'));
+reset role;
+select t_ok('created_by recorded', (select created_by from gc_rec where kind = 'cust' and id = 'C9') = 't.pm1@example.test');
+update gc_kv set value = (select jsonb_agg(case when e->>'id' = 'J2' then e || '{"client":"Gamma Walk-in"}'::jsonb else e end) from jsonb_array_elements(value) e) where key = 'projects';
+select t_ok('a job names it: the normal rule (that job''s people)', (select who from gc_rec where kind = 'cust' and id = 'C9') = '{t.pm2@example.test,t.sup1@example.test}', (select who::text from gc_rec where kind = 'cust' and id = 'C9'));
+select t_as('t.pm1@example.test'); set role authenticated;
+select t_ok('PM One: no longer his', not exists (select 1 from gc_rec where kind = 'cust' and id = 'C9'));
+reset role;
+
 -- 8. shadow comparison + idempotent re-run --------------------------------------------------------------
 select t_ok('shadow: everything matches', (select bool_and(ok) from gc_rec_shadow_check()), (select string_agg(kind || ':' || missing_in_rec || '/' || extra_in_rec || '/' || differ, ' ') from gc_rec_shadow_report where not ok));
 

@@ -56,6 +56,9 @@ create index if not exists gc_rec_who_i on public.gc_rec using gin (who);
 -- belongs to the people of every job / lead that names it (scopestore-core.js custKeys has the same rule)
 alter table public.gc_rec add column if not exists ck text[] not null default '{}';
 create index if not exists gc_rec_ck_i on public.gc_rec using gin (ck);
+-- created_by: who first saved the record (the signed-in person; for a copy of a whole list, whoever saved the list). A customer
+-- nobody's job or lead names yet belongs to the person who typed it in, so it stays on their device.
+alter table public.gc_rec add column if not exists created_by text not null default '';
 
 create table if not exists public.gc_rec_kinds (
   kind        text primary key,
@@ -297,9 +300,13 @@ begin
       end loop;
     end if;
     new.ck := case when new.kind in ('job', 'lead', 'cust') then public.gc_rec_cust_keys(new.kind, new.data) else '{}' end;
-    if new.kind = 'cust' then   -- the people of every job / lead that names this customer
+    if tg_op = 'INSERT' and coalesce(new.created_by, '') = '' and coalesce(current_setting('gc.from_kv', true), '') <> '1' then   -- a record saved on its own, not a copy of a whole list
+      new.created_by := lower(coalesce(nullif(current_setting('gc.by', true), ''), public.gc_my_email(), ''));
+    end if;
+    if new.kind = 'cust' then   -- the people of every job / lead that names this customer; until one does, whoever typed it in
       select coalesce(array_agg(distinct e), '{}') into pwho from public.gc_rec g, unnest(g.who) e
         where g.kind in ('job', 'lead') and not g.deleted and g.ck && new.ck;
+      if coalesce(array_length(pwho, 1), 0) = 0 and coalesce(new.created_by, '') like '%@%' then pwho := array[new.created_by]; end if;
     end if;
     new.who := (select coalesce(array_agg(distinct e order by e), '{}') from unnest(public.gc_rec_own_who(new.data) || coalesce(pwho, '{}')) e);
     new.cls := public.gc_kv_class(src);
@@ -383,7 +390,7 @@ grant execute on function public.gc_rec_cold_sweep() to service_role;
 -- 5. the copier: gc_kv → gc_rec -----------------------------------------------------------------
 create or replace function public.gc_rec_copy_list(p_kind text, p_key text, p_list jsonb)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
-declare n_before int; n_after int; missing text[]; lim int; out jsonb; nmiss int;
+declare n_before int; n_after int; missing text[]; lim int; out jsonb; nmiss int; r record; m jsonb; kept int := 0;
 begin
   perform set_config('gc.from_kv', '1', true);
   select count(*) into n_before from public.gc_rec where kind = p_kind and not deleted;
@@ -399,14 +406,31 @@ begin
   elsif nmiss > 0 then
     update public.gc_rec set deleted = true where kind = p_kind and id = any (missing);
   end if;
-  insert into public.gc_rec (kind, id, data, deleted)
-    select distinct on (e->>'id') p_kind, e->>'id', e, false
+  -- the changed rows only; each is merged field by field onto what is stored (an older copy never puts back an older value)
+  for r in
+    select distinct on (e->>'id') e->>'id' as id, e as inc, g.data as cur, g.deleted as was_del, (g.id is null) as fresh
     from jsonb_array_elements(p_list) with ordinality t(e, o)
+    left join public.gc_rec g on g.kind = p_kind and g.id = e->>'id'
     where jsonb_typeof(e) = 'object' and coalesce(e->>'id', '') <> ''
     order by e->>'id', o desc
-  on conflict (kind, id) do update set data = excluded.data, deleted = false
-    where public.gc_rec.hash is distinct from md5(excluded.data::text) or public.gc_rec.deleted;
-  out := jsonb_build_object('kind', p_kind, 'before', n_before, 'after', n_after, 'missing', nmiss, 'refused', nmiss > lim);
+  loop
+    continue when not r.fresh and not r.was_del and md5(r.inc::text) = (select hash from public.gc_rec where kind = p_kind and id = r.id);
+    if r.fresh then
+      insert into public.gc_rec (kind, id, data, deleted) values (p_kind, r.id, r.inc, false) on conflict (kind, id) do nothing;
+      continue;
+    end if;
+    m := public.gc_rec_merge(r.cur, r.inc, null);
+    if m = r.inc then
+      update public.gc_rec set data = r.inc, deleted = false where kind = p_kind and id = r.id;
+    else
+      -- newer fields were kept: this row goes back into the list too (the write-back, when installed), so the list is corrected
+      kept := kept + 1;
+      perform set_config('gc.from_kv', '', true);
+      update public.gc_rec set data = m, deleted = false where kind = p_kind and id = r.id;
+      perform set_config('gc.from_kv', '1', true);
+    end if;
+  end loop;
+  out := jsonb_build_object('kind', p_kind, 'before', n_before, 'after', n_after, 'missing', nmiss, 'refused', nmiss > lim, 'kept_newer', kept);
   perform set_config('gc.from_kv', '', true);
   return out;
 end $$;
@@ -550,9 +574,80 @@ end $$;
 --    One record: base_rev = the rev this computer last saw (null = "I don't know": no check; 0 = "new"). A different rev in the
 --    cloud = conflict, nothing saved. security definer, with the checks done here: the caller must be able to read the row as it
 --    is (or it is new) and to write the kind; so a scoped person may hand his own job to someone else.
-create or replace function public.gc_rec_put(p_kind text, p_id text, p_data jsonb, p_base_rev bigint default null)
+-- field-by-field merge with field stamps (the rule of localsafe-core.js guardList / scopestore-core.js mergeRec):
+--   a field's time is its own stamp _fe[f].at (or .t), else the record's stamp (updatedAt / updated_at / savedAt / modified) —
+--   except that an incoming copy which stamps fields but not this one counts as older than a stored stamp for it;
+--   for each field considered (p_fields, or every field when null) the incoming value lands unless the stored one is NEWER —
+--   then the stored value stays (lists of entries with ids — notes, logs — keep both sides' entries);
+--   bookkeeping fields: updatedAt / savedAt = the newer, _fe = the newer stamp per field, _sv = the higher.
+-- A save from an older copy can never put back an older value of any field.
+create or replace function public.gc_rec_stamp_of(r jsonb)
+returns text language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(nullif(r->>'updatedAt', ''), nullif(r->>'updated_at', ''), nullif(r->>'savedAt', ''), nullif(r->>'modified', ''), '');
+$$;
+-- a stamp as milliseconds (ISO text or epoch digits; like localsafe-core.js ms), so different spellings compare right
+create or replace function public.gc_rec_ms(v text)
+returns double precision language plpgsql immutable set search_path = public, pg_temp as $$
+begin
+  if coalesce(v, '') = '' then return 0; end if;
+  if v ~ '^\d{10,}$' then return v::double precision; end if;
+  return extract(epoch from v::timestamptz) * 1000;
+exception when others then return 0;
+end $$;
+create or replace function public.gc_rec_field_at(r jsonb, f text)
+returns text language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(nullif(r->'_fe'->f->>'at', ''), nullif(r->'_fe'->f->>'t', ''), public.gc_rec_stamp_of(r));
+$$;
+create or replace function public.gc_rec_is_id_list(v jsonb)
+returns boolean language sql immutable set search_path = public, pg_temp as $$
+  select jsonb_typeof(v) = 'array' and jsonb_array_length(v) > 0
+     and not exists (select 1 from jsonb_array_elements(v) e where jsonb_typeof(e) <> 'object' or coalesce(e->>'id', '') = '');
+$$;
+create or replace function public.gc_rec_merge(cur jsonb, inc jsonb, p_fields text[] default null)
+returns jsonb language plpgsql immutable set search_path = public, pg_temp as $$
+declare out jsonb := cur; f text; tc text; ti text; fe jsonb; k text; meta text[] := array['updatedAt', 'updated_at', 'savedAt', 'updatedBy', 'modified', '_fe', '_ls', '_sv'];
+begin
+  if cur is null or jsonb_typeof(cur) <> 'object' then return inc; end if;
+  if inc is null or jsonb_typeof(inc) <> 'object' then return cur; end if;
+  for f in select x from unnest(coalesce(p_fields, array(select jsonb_object_keys(cur) union select jsonb_object_keys(inc)))) x loop
+    continue when f = any (meta) or f = 'id';
+    tc := public.gc_rec_field_at(cur, f);
+    -- a copy that stamps its fields (_fe) but has no stamp for this one never changed it on purpose: it is older than a stamped value
+    ti := coalesce(nullif(inc->'_fe'->f->>'at', ''), nullif(inc->'_fe'->f->>'t', ''),
+                   case when jsonb_typeof(inc->'_fe') = 'object' and jsonb_typeof(cur->'_fe') = 'object' and (cur->'_fe') ? f then '' else public.gc_rec_stamp_of(inc) end);
+    if public.gc_rec_ms(tc) > public.gc_rec_ms(ti) then
+      if cur ? f and inc ? f and public.gc_rec_is_id_list(cur->f) and public.gc_rec_is_id_list(inc->f) then   -- both sides' entries
+        out := jsonb_set(out, array[f], (cur->f) || coalesce((select jsonb_agg(e) from jsonb_array_elements(inc->f) e
+                 where not exists (select 1 from jsonb_array_elements(cur->f) c where c->>'id' = e->>'id')), '[]'::jsonb));
+      end if;
+      continue;                                                   -- the stored value is newer: it stays
+    end if;
+    if inc ? f then out := jsonb_set(out, array[f], inc->f); else out := out - f; end if;
+  end loop;
+  -- bookkeeping
+  foreach k in array array['updatedAt', 'savedAt'] loop
+    if public.gc_rec_ms(inc->>k) > public.gc_rec_ms(cur->>k) then out := jsonb_set(out, array[k], inc->k); end if;
+  end loop;
+  if coalesce(inc->>'_sv', '') ~ '^\d+$' and (coalesce(cur->>'_sv', '') !~ '^\d+$' or (inc->>'_sv')::bigint > (cur->>'_sv')::bigint) then out := jsonb_set(out, '{_sv}', inc->'_sv'); end if;
+  if public.gc_rec_ms(public.gc_rec_stamp_of(inc)) > public.gc_rec_ms(public.gc_rec_stamp_of(cur)) and inc ? 'updatedBy' then out := jsonb_set(out, '{updatedBy}', inc->'updatedBy'); end if;
+  if jsonb_typeof(cur->'_fe') = 'object' or jsonb_typeof(inc->'_fe') = 'object' then
+    fe := case when jsonb_typeof(cur->'_fe') = 'object' then cur->'_fe' else '{}'::jsonb end;
+    if jsonb_typeof(inc->'_fe') = 'object' then
+      for k in select jsonb_object_keys(inc->'_fe') loop
+        if not (fe ? k) or public.gc_rec_ms(coalesce(inc->'_fe'->k->>'at', inc->'_fe'->k->>'t')) > public.gc_rec_ms(coalesce(fe->k->>'at', fe->k->>'t')) then fe := jsonb_set(fe, array[k], inc->'_fe'->k); end if;
+      end loop;
+    end if;
+    out := jsonb_set(out, '{_fe}', fe);
+  end if;
+  return out;
+end $$;
+
+-- p_fields: the fields this device changed against the copy it started from. With them the save is merged field by field onto what
+-- is stored (no conflict round trip); without them (an older build) a stale base_rev is still a conflict, and the merge guard applies.
+drop function if exists public.gc_rec_put(text, text, jsonb, bigint);
+create or replace function public.gc_rec_put(p_kind text, p_id text, p_data jsonb, p_base_rev bigint default null, p_fields text[] default null)
 returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
-declare cur record; nrev bigint; src text;
+declare cur record; nrev bigint; src text; merged jsonb;
 begin
   if not public.gc_is_staff() and coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'role', '') <> 'service_role' then
     return jsonb_build_object('ok', false, 'error', 'not staff');
@@ -567,11 +662,15 @@ begin
     if not public.gc_rec_can_read(cur.kind, cur.who, cur.cls) or not public.gc_rec_can_write(cur.kind, cur.who, cur.cls) then
       return jsonb_build_object('ok', false, 'error', 'not yours');
     end if;
-    if p_base_rev is not null and p_base_rev <> cur.rev then
+    if p_fields is null and p_base_rev is not null and p_base_rev <> cur.rev then
       return jsonb_build_object('ok', false, 'conflict', true, 'id', p_id, 'rev', cur.rev, 'rec', cur.data, 'deleted', cur.deleted);
     end if;
-    update public.gc_rec set data = p_data, deleted = false where kind = p_kind and id = p_id returning rev into nrev;
+    merged := public.gc_rec_merge(cur.data, p_data, p_fields);
+    update public.gc_rec set data = merged, deleted = false where kind = p_kind and id = p_id returning rev into nrev;
     if nrev is null then nrev := cur.rev; end if;    -- unchanged
+    if merged is distinct from p_data then            -- something newer was kept: the device takes the merged copy
+      return jsonb_build_object('ok', true, 'id', p_id, 'rev', nrev, 'merged', true, 'rec', merged);
+    end if;
   else
     if p_base_rev is not null and p_base_rev <> 0 then
       return jsonb_build_object('ok', false, 'conflict', true, 'id', p_id, 'rev', 0, 'rec', null, 'gone', true);
@@ -583,8 +682,8 @@ begin
   end if;
   return jsonb_build_object('ok', true, 'id', p_id, 'rev', nrev);
 end $$;
-revoke all on function public.gc_rec_put(text, text, jsonb, bigint) from public, anon;
-grant execute on function public.gc_rec_put(text, text, jsonb, bigint) to authenticated, service_role;
+revoke all on function public.gc_rec_put(text, text, jsonb, bigint, text[]) from public, anon;
+grant execute on function public.gc_rec_put(text, text, jsonb, bigint, text[]) to authenticated, service_role;
 
 -- many at once: [{kind, id, data, base_rev}] → [{ok, id, rev | conflict…}] (each on its own; one conflict does not stop the rest)
 create or replace function public.gc_rec_put_many(p_items jsonb)
@@ -592,7 +691,8 @@ returns jsonb language plpgsql volatile security definer set search_path = publi
 declare it jsonb; out jsonb := '[]'::jsonb;
 begin
   for it in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
-    out := out || jsonb_build_array(public.gc_rec_put(it->>'kind', it->>'id', it->'data', nullif(it->>'base_rev', '')::bigint));
+    out := out || jsonb_build_array(public.gc_rec_put(it->>'kind', it->>'id', it->'data', nullif(it->>'base_rev', '')::bigint,
+                     case when jsonb_typeof(it->'fields') = 'array' then array(select jsonb_array_elements_text(it->'fields')) end));
   end loop;
   return out;
 end $$;
