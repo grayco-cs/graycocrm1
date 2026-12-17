@@ -331,7 +331,8 @@ async function request(body, who){
     title: body.estin === true && s(body.apprTitle) ? T(clip(body.apprTitle, 120)) : '✍️ ' + label + ' to sign — ' + T(title),
     subject: 'Please review and sign: ' + T(title), html: html, attachments: [{ name: label + ' (in the customer portal)', kind: 'portal' }],
     meta: { signRequestId: r.id, kind: kind, amount: r.amount, refId: refId, fromPm: true, by: who.email } });
-  return { status: q ? 200 : 502, out: { ok: !!q, id: r.id, queued: !!q } };
+  let oc = {}; if (q && core().aqOutcome) { try { oc = await core().aqOutcome(apprId(r)); } catch (e) { oc = {}; } }   /* owner 12/17: the page says what really happened */
+  return { status: q ? 200 : 502, out: Object.assign({ ok: !!q, id: r.id, queued: !!q, to: T(p.client) }, oc) };
 }
 /* patch PORTALFIX2: the customer portal's "✍️ Papers to sign (N)" — how many papers wait for this customer's signature on each job
    (pending, visible to the customer, the current version only: a replaced one never counts). Customer sign requests only — a sub's

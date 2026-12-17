@@ -441,6 +441,8 @@ const mail = (id, kind, pid, extra) => Object.assign({ id, kind, pid, jobName: '
   const waiting = Q().filter(x => x && x.status === 'waiting' && !x.byClick);
   ok('N1 every manual send (' + manual.length + ' paths: lien notice, closeout, warranty text, contract, insurance update, voice post, lien papers, CO, invoice, sub waiver, portal papers) → 0 approval cards', waiting.length === 0 && Q().length >= manual.length, { waiting: waiting.map(x => [x.kind, x.trust]), res });
   ok('N2 each one is logged as the person\'s send (who, when)', Q().every(x => x.byClick && x.byClick.email && x.byClick.at), Q().map(x => [x.kind, x.byClick]));
+  const said = res.slice(0, 6).filter(r => r && r.ok);
+  ok('N2b the page is told what really happened (sent / after quiet hours / held) — never "waiting for approval"', said.length === 6 && said.every(r => (r.sent || r.scheduled || r.held) && !r.card && r.to === 'Pat Sample'), said);
   ok('N3 … and none of them made an approval To-Do', !TD().some(t => /^appr_todo_/.test(t.id)), TD().map(t => t.id));
   await C.queueApproval(mail('mn_big', 'change_order', 'J1', { clickBy: clk(WHO.pm), meta: { amount: 12500 } }));
   ok('N4 the one exception: a CO over the $10k limit sent by a non-admin still waits for an admin', qi('mn_big').status === 'waiting' && qi('mn_big').step === 'admin' && !qi('mn_big').byClick, qi('mn_big'));

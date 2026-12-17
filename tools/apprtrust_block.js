@@ -220,6 +220,20 @@ function mktTodoHidden(t){
 }
 if (typeof W._gcTaskHidden === 'function' && !W._gcTaskHidden.__gcMk) { W._gcTaskHidden0 = W._gcTaskHidden;
   W._gcTaskHidden = function(t){ if (mktTodoHidden(t)) return true; return W._gcTaskHidden0.apply(this, arguments); }; W._gcTaskHidden.__gcMk = true; }
+/* owner 12/17: after a person's Send the page says what really happened (the server answers sent / scheduled / held / failed / card) —
+   "✅ Sent to Pat Sample — in their portal", never "waiting for approval" when nothing waits. */
+function sendWhen(iso){ try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }); } catch (e) { return '7 AM'; } }
+function sendSay(j, what, to){
+  j = j || {}; what = s(what) || 'It'; to = s(to) || s(j.to) || 'the customer';
+  if (j.sent) return '✅ Sent to ' + to + (j.portal ? ' — in their portal' : '');
+  if (j.scheduled) return '🕖 ' + what + ' goes to ' + to + ' ' + (j.releaseAt ? sendWhen(j.releaseAt) : 'at 7 AM') + ' (quiet hours)';
+  if (j.held) return '⏸ Saved — data-entry mode is on, so nothing went to ' + to + ' yet';
+  if (j.failed) return '⚠ ' + what + ' did not go to ' + to + ': ' + s(j.error) + ' — it is on ✅ Approvals to try again';
+  if (j.card) return what + ' is waiting in ✅ Approvals — it goes to ' + to + ' once approved';
+  return '✅ Sent to ' + to;
+}
+function sendVia(j, base){ j = j || {}; return s(base) + (j.sent ? '' : j.scheduled ? ' — goes out after quiet hours' : j.held ? ' — held (data-entry mode)' : j.failed ? ' — did not go' : j.card ? ' — waiting in ✅ Approvals' : ''); }
+W._gcSendSay = { say: sendSay, via: sendVia };
 W._gcApprTrust = { mktTodoHidden: mktTodoHidden, panel: panel, openMine: openMine, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
   state: function(){ return { loads: S.loads, sets: S.sets, undos: S.undos, rows: S.rows.length, testing: S.testing, admin: S.admin, err: S.err, msg: S.msg }; } };
 try { console.log('[GC] 🤝 Trust + the approval chain (patch APPRTRUST): _gcApprTrust.state()'); } catch (e) {}

@@ -2824,6 +2824,18 @@ async function apprTodo(item){
   try { const cur = await kvListRead('gc_office_tasks'); if (cur && cur.list.some(function(t){ return t && !t.done && !t.completed && (s(t.id) === 'appr_esc_' + id || s(t.apprId) === id); })) return false; } catch (e) {}
   return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(title, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
 }
+/* owner 12/17: what really happened to a card just queued (a person's Send → the page says "✅ Sent to …", not "waiting for approval"):
+   { sent } | { scheduled, releaseAt } (quiet hours) | { held } (data-entry mode — nothing sent) | { failed, error } | { card } (waits on ✅ Approvals) */
+async function aqOutcome(id){
+  const cur = await kvListRead(AQ_KEY); const x = cur && cur.list.find(function(y){ return y && s(y.id) === s(id); });
+  if (!x) return {};
+  const portal = s(x.channel) === 'portal';
+  if (x.status === 'sent' || x.status === 'recorded') return { sent: true, portal: portal, status: x.status };
+  if (x.status === 'scheduled') return x.pauseHeld ? { held: true, portal: portal, status: x.status } : { scheduled: true, releaseAt: s(x.releaseAt), portal: portal, status: x.status };
+  if (x.status === 'waiting' && x.byClick) return { failed: true, error: clip(x.lastError || 'the send did not go', 160), status: x.status };
+  if (x.status === 'waiting') return { card: true, status: x.status };
+  return { status: s(x.status) };
+}
 async function apprCloseCopies(items){
   const done = {}; (items || []).forEach(function(x){ const d = apprDecidedInfo(x); if (d) done[s(x.id)] = d; });
   const ids = Object.keys(done); if (!ids.length) return { tasks: 0, notices: 0 };
@@ -2983,7 +2995,7 @@ async function approvalAction(body, who){
     if (s(body.kind) === 'invoice') return queueInvoiceMail(s(body.invoiceId), who);   /* patch AP2 */
     if (s(body.kind) === 'supplier_po') return supplierPoQueue(body, who);   /* patch ESTIN */
     if (s(body.kind) === 'portal_post' || s(body.kind) === 'announcement') return autaiQueue(body, who);   /* patch AUTAI */
-    if (require('./_lib/auto-queue.js').handles(body.kind)) return require('./_lib/auto-queue.js').queue(body, who, { crmData: crmData, findProject: findProject, pmOf: pmOf, queueApproval: queueApproval, kvListRead: kvListRead, kvListUpdate: kvListUpdate, aqSend: aqSend, aqSendHold: aqSendHold, pauseHoldOn: pauseHoldOn, AQ_KEY: AQ_KEY });   /* patch AUT2 */   /* WELCOMEAPPR item 4: aqSendHold */
+    if (require('./_lib/auto-queue.js').handles(body.kind)) return require('./_lib/auto-queue.js').queue(body, who, { aqOutcome: aqOutcome, crmData: crmData, findProject: findProject, pmOf: pmOf, queueApproval: queueApproval, kvListRead: kvListRead, kvListUpdate: kvListUpdate, aqSend: aqSend, aqSendHold: aqSendHold, pauseHoldOn: pauseHoldOn, AQ_KEY: AQ_KEY });   /* patch AUT2 */   /* WELCOMEAPPR item 4: aqSendHold */
     if (s(body.kind) !== 'thank_you') return { status: 400, out: { ok: false, error: 'Only the thank-you and invoice e-mails are queued from the CRM.' } };
     const pid = s(body.projectId);
     const data = await crmData(true); const p = pid && findProject(data, pid);
@@ -4247,7 +4259,8 @@ async function autaiQueue(body, who){
     id: qid, kind: 'portal_post', pid: pid, jobName: p.name, pm: pmOf(data, p), to: 'Customer portal — ' + (s(p.client) || 'customer'), channel: 'portal',
     title: '📣 Portal post — ' + s(p.name), subject: 'Update on ' + s(p.name), html: textHtml(text),
     meta: { postText: text, photos: autaiRefs(body.photos), by: s(body.by) || who.name || who.email, source: s(body.source) || 'voice' } });
-  return { status: q ? 200 : 502, out: { ok: !!q, id: qid, queued: !!q } };
+  let oc = {}; if (q) { try { oc = await aqOutcome(qid); } catch (e) { oc = {}; } }   /* owner 12/17: say what really happened */
+  return { status: q ? 200 : 502, out: Object.assign({ ok: !!q, id: qid, queued: !!q, to: s(p.client) }, oc) };
 }
 function autaiReceiptHtml(doc, amt, date, method){   /* the body: _lib/brand.js puts the GrayCo shell around it */
   return '<p style="margin:0 0 4px;font-size:12px;font-weight:bold;letter-spacing:.06em;color:#D4A017">PAYMENT RECEIVED — THANK YOU</p>' +
@@ -4729,7 +4742,7 @@ async function payAppsView(data, p){
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
 exports._core = { verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
-  newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprTodo: apprTodo, mktTodoSweep: mktTodoSweep, isMktTodo: isMktTodo, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
+  newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprTodo: apprTodo, aqOutcome: aqOutcome, mktTodoSweep: mktTodoSweep, isMktTodo: isMktTodo, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
   queueInvoiceMail: queueInvoiceMail, queueNewInvoices: queueNewInvoices, invMailWanted: invMailWanted, news: function(){ return newsLib(); }, STAGES: STAGES, NOT_ACTIVE: NOT_ACTIVE, _reset: function(){ kvCache = null; photoCache.clear(); hits.clear(); GATE_LAST = null; GATE_AT = 0; } };
 Object.assign(exports._core, { docShown: docShown, staffLiveDoc: staffLiveDoc, insDocShown: insDocShown, sizeOnlyReview: sizeOnlyReview, reviewHides: reviewHides });   /* patch PORTALFIX */
 /* patch AUTAI */

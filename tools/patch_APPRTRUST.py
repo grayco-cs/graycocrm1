@@ -154,6 +154,45 @@ while i4 >= 0:   # only the 🏠 Homeowner update modal (its Send calls queueHom
     i4 = src.find(I4, i4 + 1)
 print('MANUALSEND: patched' if P5 else 'MANUALSEND: already patched')
 
+# ─── PART 6: SENDSAY (owner 12/17) — after a person's Send, say what really happened, not "waiting for approval" ───
+# window._gcSendSay (tools/apprtrust_block.js) reads the server's answer (sent / scheduled / held / failed / card). The 📤 Send… sheet
+# lives in tools/epahud_tail.js too: the same lines change there (kept word for word with the page).
+SS = "(window._gcSendSay ? window._gcSendSay"
+P6 = [
+  ("return { ok: true, where: 'Customer portal post — waiting for approval' };",
+   "return { ok: true, where: " + SS + ".say(j, 'The portal post') : 'Customer portal post — waiting for approval') };"),
+  ("toast('📤 Sent for approval — it goes to the customer once approved (✅ Approvals).');",
+   "toast(" + SS + ".say(j, 'The estimate') : '📤 Sent for approval — it goes to the customer once approved (✅ Approvals).'));"),
+  ("toast('✓ \"' + r.t.name + '\" is waiting in ✅ Approvals — it goes to the customer when approved.');",
+   "toast(" + SS + ".say(j, '“' + r.t.name + '”') : '✓ \"' + r.t.name + '\" is waiting in ✅ Approvals — it goes to the customer when approved.'));"),
+  ("logOn(x, '🏠', 'Homeowner update sent to ✅ Approvals'); }).then(function(){ return j; });",
+   "logOn(x, '🏠', j && j.sent ? 'Homeowner update sent' + (j.to ? ' to ' + j.to : '') : j && j.card ? 'Homeowner update waiting in ✅ Approvals' : 'Homeowner update — ' + " + SS + ".say(j, 'The update') : 'queued')); }).then(function(){ return j; });"),
+  ("}).then(function(){ ov.remove(); toastA(A, '✓ In ✅ Approvals — the PM, then an admin'); }",
+   "}).then(function(j){ ov.remove(); toastA(A, " + SS + ".say(j, 'The homeowner update') : '✓ Sent')); }"),
+  ("done('✓ Sent for approval (' + esc(money(tot)) + ') — it shows in ' + esc(s(p && p.client) || 'the customer') + '\\'s portal once it is approved on ✅ Approvals.', 'ok', '✓ Sent for approval');",
+   "var say = " + SS + ".say(r, 'The proposal (' + money(tot) + ')', s(p && p.client)) : '✓ Sent for approval'); done(esc(say), 'ok', r.card ? '✓ Sent for approval' : '✓ Sent');"),
+]
+EP = [
+  ("log(pid, k, { act: 'sent', via: 'portal + e-mail — waiting in ✅ Approvals', to: recipient || 'customer', sentVia: 'portal + e-mail (approval)' }); toast('✓ Waiting in ✅ Approvals — it goes to the ' + (recipient || 'customer') + '\\'s portal / e-mail when approved.');",
+   "log(pid, k, { act: 'sent', via: " + SS + ".via(j, 'portal + e-mail') : 'portal + e-mail — waiting in ✅ Approvals'), to: recipient || 'customer', sentVia: 'portal + e-mail' }); toast(" + SS + ".say(j, 'It', recipient === 'occupant' ? 'the occupant' : '') : '✓ Waiting in ✅ Approvals — it goes to the ' + (recipient || 'customer') + '\\'s portal / e-mail when approved.'));"),
+  ("var via = ch === 'sms' ? 'text with the portal link (approval)' : 'e-mail (approval)'; log(pid, k, { act: 'sent', via: via + ' — waiting in ✅ Approvals', to: recipient || 'customer', sentVia: via }); toast('✓ ' + (ch === 'sms' ? 'Text' : 'E-mail') + ' waiting in ✅ Approvals — it goes when approved.');",
+   "var via = ch === 'sms' ? 'text with the portal link' : 'e-mail'; log(pid, k, { act: 'sent', via: " + SS + ".via(j, via) : via + ' — waiting in ✅ Approvals'), to: recipient || 'customer', sentVia: via }); toast(" + SS + ".say(j, ch === 'sms' ? 'The text' : 'The e-mail', recipient === 'occupant' ? 'the occupant' : '') : '✓ ' + (ch === 'sms' ? 'Text' : 'E-mail') + ' waiting in ✅ Approvals — it goes when approved.'));"),
+  ("h += opt('email', '✉️', 'E-mail', 'to ' + to + ' — waits in ✅ Approvals');", "h += opt('email', '✉️', 'E-mail', 'to ' + to + ' — goes when you tap it');"),
+  ("h += opt('sms', '📱', 'Text a link', 'a secure link to the GrayCo portal — waits in ✅ Approvals');", "h += opt('sms', '📱', 'Text a link', 'a secure link to the GrayCo portal — goes when you tap it');"),
+]
+n6 = 0
+for old, new in P6 + EP:
+    if new in src: continue
+    src = rep(src, old, new, 'sendsay ' + old[:40]); n6 += 1
+epath = os.path.join(HERE, 'epahud_tail.js')
+ep = open(epath, encoding='utf-8').read(); ep0 = ep
+for old, new in EP:
+    if new in ep: continue
+    assert ep.count(old) == 1, ('epahud_tail', old[:40]); ep = ep.replace(old, new)
+if ep != ep0:
+    open(epath, 'w', encoding='utf-8').write(ep); print('epahud_tail.js: SENDSAY lines')
+print('SENDSAY: patched' if n6 else 'SENDSAY: already patched')
+
 # tools/autopanel_ui.js — the same 🤝 Trust host (kept in step with the page)
 apath = os.path.join(HERE, 'autopanel_ui.js')
 au = open(apath, encoding='utf-8').read()

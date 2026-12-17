@@ -170992,7 +170992,7 @@ function apply(a, pid, st){
     if (a.dest === 'portal') {
       if (needJob(pid)) return Promise.resolve(needJob(pid));
       return fn('portal', { action: 'approval', op: 'queue', kind: 'portal_post', projectId: pid, text: t, by: st.by, source: 'voice' }).then(function(j){
-        if (j.ok) { try { W._gcApprovalsRefresh && W._gcApprovalsRefresh(); } catch (e) {} return { ok: true, where: 'Customer portal post — waiting for approval' }; }
+        if (j.ok) { try { W._gcApprovalsRefresh && W._gcApprovalsRefresh(); } catch (e) {} return { ok: true, where: (window._gcSendSay ? window._gcSendSay.say(j, 'The portal post') : 'Customer portal post — waiting for approval') }; }
         return { ok: false, error: j.error || 'Could not queue it' };
       });
     }
@@ -186671,7 +186671,7 @@ function send(){
     var html = '<p>Hello' + (p.client ? ' ' + esc(window.gcGreetName.hi(p)) : '') + ',</p><p>Your estimate from GrayCo Construction Services for <b>' + esc(nm) + '</b> is ready' + (sellOf(rec) ? ' (' + money2(sellOf(rec)) + ')' : '') + '. You can review it and sign it in your GrayCo portal:</p><p><a href="{{PORTAL_LINK}}">Open my GrayCo portal</a></p><p>Questions? Just reply to this e-mail or call us at 901-585-0944.</p><p>Thank you,<br>GrayCo Construction Services</p>';
     return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'queue', manual: true /* MANUALSEND: his Send IS the approval */, kind: 'contract', projectId: pid, ref: s(rec.id).replace(/[^A-Za-z0-9_.:-]/g, ''), subject: 'Your GrayCo estimate — ' + nm, html: html, title: '📤 Estimate for signature — ' + nm }) })
       .then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(j){
-        if (j && (j.ok || j.queued || j.id)) { setStatus('Submitted'); toast('📤 Sent for approval — it goes to the customer once approved (✅ Approvals).'); }
+        if (j && (j.ok || j.queued || j.id)) { setStatus('Submitted'); toast((window._gcSendSay ? window._gcSendSay.say(j, 'The estimate') : '📤 Sent for approval — it goes to the customer once approved (✅ Approvals).')); }
         else if (j && j.noEmail) toast('No customer e-mail on the job — add it on the job, then Send again.', true);
         else if (j && j.off) toast('Contract e-mails are turned off for this job (job automations).', true);
         else toast('Could not send: ' + s(j && j.error || 'try again'), true);
@@ -200814,7 +200814,7 @@ function send(id, pid){
     return W.fetch(PORTAL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function(x){ return x.json().catch(function(){ return {}; }); }, function(){ return { ok: false, error: 'Cannot reach the server.' }; })
       .then(function(j){
-        if (j && j.ok) { toast('✓ "' + r.t.name + '" is waiting in ✅ Approvals — it goes to the customer when approved.'); try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} }
+        if (j && j.ok) { toast((window._gcSendSay ? window._gcSendSay.say(j, '“' + r.t.name + '”') : '✓ "' + r.t.name + '" is waiting in ✅ Approvals — it goes to the customer when approved.')); try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} }
         else toast('Not queued: ' + ((j && j.error) || 'try again'), true);
         return j || { ok: false };
       });
@@ -210126,7 +210126,7 @@ function queueHomeowner(c, o){
   var body = { action: 'approval', op: 'queue', manual: true /* MANUALSEND */, kind: 'progress_update', projectId: s(c.projectId), ref: 'ins4-' + today(), subject: s(o.subject), html: o.html, title: '🛡 Insurance update — ' + claimTitle(c) };
   return W.fetch(PORTAL_FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(function(r){ return r.json().catch(function(){ return {}; }); })
-    .then(function(j){ if (j && j.ok === false && j.error) throw new Error(j.error); return mutate(c.id, function(x){ logOn(x, '🏠', 'Homeowner update sent to ✅ Approvals'); }).then(function(){ return j; }); });
+    .then(function(j){ if (j && j.ok === false && j.error) throw new Error(j.error); return mutate(c.id, function(x){ logOn(x, '🏠', j && j.sent ? 'Homeowner update sent' + (j.to ? ' to ' + j.to : '') : j && j.card ? 'Homeowner update waiting in ✅ Approvals' : 'Homeowner update — ' + (window._gcSendSay ? window._gcSendSay.say(j, 'The update') : 'queued')); }).then(function(){ return j; }); });
 }
 
 /* ══ UI ═════════════════════════════════════════════════════════════════════════════════════════════ */
@@ -210343,7 +210343,7 @@ function openDraft(A, id, kind){
         var subj = ov.querySelector('[data-i4m="subject"]').value, txt = ov.querySelector('[data-i4m="text"]').value;
         var H2 = homeownerUpdate(c); /* re-scrub what the person typed */
         [s(c.carrier), s((c.adjuster || {}).company), s(c.policyNumber)].filter(function(w){ return w.length > 2; }).forEach(function(w){ txt = txt.split(w).join('your insurance company'); subj = subj.split(w).join('your insurance company'); });
-        queueHomeowner(c, { subject: subj, html: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#0f172a">' + esc(txt).replace(/\n/g, '<br>') + '</div>' }).then(function(){ ov.remove(); toastA(A, '✓ In ✅ Approvals — the PM, then an admin'); }, function(e){ toastA(A, s(e && e.message)); });
+        queueHomeowner(c, { subject: subj, html: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#0f172a">' + esc(txt).replace(/\n/g, '<br>') + '</div>' }).then(function(j){ ov.remove(); toastA(A, (window._gcSendSay ? window._gcSendSay.say(j, 'The homeowner update') : '✓ Sent')); }, function(e){ toastA(A, s(e && e.message)); });
       };
     });
   }
@@ -279663,14 +279663,14 @@ function sendVia(pid, k, ch){
   if (paused()) { log(pid, k, { act: 'held', via: ch === 'portal' ? 'customer portal' : ch === 'sms' ? 'text' : 'e-mail', note: 'data-entry mode' }); toast(pauseNote(), true); return Promise.resolve({ ok: false, held: true }); }
   if (ch === 'portal') {
     var A = W._gcDocAuto;
-    var viaQueue = function(){ return render(x.doc, pid).then(function(r){ if (!r) return { ok: false }; return queue(p, x, 'email', r, recipient).then(function(j){ if (j && j.ok) { log(pid, k, { act: 'sent', via: 'portal + e-mail — waiting in ✅ Approvals', to: recipient || 'customer', sentVia: 'portal + e-mail (approval)' }); toast('✓ Waiting in ✅ Approvals — it goes to the ' + (recipient || 'customer') + '\'s portal / e-mail when approved.'); } else toast('Not queued: ' + s(j && j.error || 'try again'), true); return j || { ok: false }; }); }); };
+    var viaQueue = function(){ return render(x.doc, pid).then(function(r){ if (!r) return { ok: false }; return queue(p, x, 'email', r, recipient).then(function(j){ if (j && j.ok) { log(pid, k, { act: 'sent', via: (window._gcSendSay ? window._gcSendSay.via(j, 'portal + e-mail') : 'portal + e-mail — waiting in ✅ Approvals'), to: recipient || 'customer', sentVia: 'portal + e-mail' }); toast((window._gcSendSay ? window._gcSendSay.say(j, 'It', recipient === 'occupant' ? 'the occupant' : '') : '✓ Waiting in ✅ Approvals — it goes to the ' + (recipient || 'customer') + '\'s portal / e-mail when approved.')); } else toast('Not queued: ' + s(j && j.error || 'try again'), true); return j || { ok: false }; }); }); };
     if (!recipient && T.sign && A && typeof A.run === 'function' && A.active && A.active(p)) return Promise.resolve(A.run(pid, { force: true, ids: [x.doc] })).then(function(r){ if (r && r.ok && r.made) { log(pid, k, { act: 'sent', via: 'customer portal — to e-sign', to: 'customer', sentVia: 'portal e-sign' }); toast('✍️ In the customer\'s portal to sign.'); return r; } return viaQueue(); }, viaQueue);
     return viaQueue();
   }
   return render(x.doc, pid).then(function(r){
     if (!r) { toast('Could not make that paper.', true); return { ok: false }; }
     return queue(p, x, ch, r, recipient).then(function(j){
-      if (j && j.ok) { var via = ch === 'sms' ? 'text with the portal link (approval)' : 'e-mail (approval)'; log(pid, k, { act: 'sent', via: via + ' — waiting in ✅ Approvals', to: recipient || 'customer', sentVia: via }); toast('✓ ' + (ch === 'sms' ? 'Text' : 'E-mail') + ' waiting in ✅ Approvals — it goes when approved.'); }
+      if (j && j.ok) { var via = ch === 'sms' ? 'text with the portal link' : 'e-mail'; log(pid, k, { act: 'sent', via: (window._gcSendSay ? window._gcSendSay.via(j, via) : via + ' — waiting in ✅ Approvals'), to: recipient || 'customer', sentVia: via }); toast((window._gcSendSay ? window._gcSendSay.say(j, ch === 'sms' ? 'The text' : 'The e-mail', recipient === 'occupant' ? 'the occupant' : '') : '✓ ' + (ch === 'sms' ? 'Text' : 'E-mail') + ' waiting in ✅ Approvals — it goes when approved.')); }
       else toast('Not queued: ' + s(j && j.error || 'try again'), true);
       return j || { ok: false };
     });
@@ -279700,8 +279700,8 @@ function menu(pid, k){
   if (paused()) h += '<div data-ep-paused="1" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:8px 10px;font-size:13px">' + esc(pauseNote()) + '</div>';
   var opt = function(ch, ic, lab, sub){ return '<button type="button" data-ep-ch="' + ch + '" style="' + B + '"><span style="font-size:22px">' + ic + '</span><span>' + esc(lab) + '<br><span style="font-weight:500;font-size:12.5px;color:#64748b">' + esc(sub) + '</span></span></button>'; };
   if (chs.indexOf('portal') > -1) h += opt('portal', '👤', M.to === 'occupant' ? 'Occupant\'s copy — portal / e-mail' : 'Customer portal' + (T.sign ? ' (e-sign)' : ''), M.to === 'occupant' ? 'to ' + to + (s(occ.email) ? ' · ' + s(occ.email) : ' — add the occupant\'s e-mail in 🏛 facts') : 'to ' + to + (T.sign ? ' — they read and sign it in the portal' : ''));
-  if (chs.indexOf('email') > -1) h += opt('email', '✉️', 'E-mail', 'to ' + to + ' — waits in ✅ Approvals');
-  if (chs.indexOf('text') > -1) h += opt('sms', '📱', 'Text a link', 'a secure link to the GrayCo portal — waits in ✅ Approvals');
+  if (chs.indexOf('email') > -1) h += opt('email', '✉️', 'E-mail', 'to ' + to + ' — goes when you tap it');
+  if (chs.indexOf('text') > -1) h += opt('sms', '📱', 'Text a link', 'a secure link to the GrayCo portal — goes when you tap it');
   if (chs.indexOf('share') > -1) h += opt('share', '📤', 'Share from this phone', 'PDF to text, e-mail, AirDrop or print — works in data-entry mode');
   if (chs.indexOf('filed') > -1) h += opt('filed', '🏛', 'Filed with the agency', 'date + confirmation # — a filing, not a send (the abatement sub files the asbestos notice)');
   if (chs.indexOf('done') > -1) h += opt('done', '✓', 'Mark it done', T.internal ? 'filled out / signed by ' + T.label.replace(/ fills it out.*$/, '').toLowerCase() : 'signed / handed back');   /* JOBREQ */
@@ -308644,7 +308644,7 @@ function send(o){
     if (!r.ok) { done('Saved, but not in the portal yet — ' + esc(r.why || r.error || 'no answer') + '. It is on the job (📄 Paperwork → 📤 Put in portal).', 'warn'); return; }
     var cur = estById(e.id) || e; put(Object.assign({}, cur, { portalPostedAt: nowIso(), portalPostedBy: meName(), sentVia: 'portal', estinHold: false }));
     var p = proj(st.pid);
-    done('✓ Sent for approval (' + esc(money(tot)) + ') — it shows in ' + esc(s(p && p.client) || 'the customer') + '\'s portal once it is approved on ✅ Approvals.', 'ok', '✓ Sent for approval');
+    var say = (window._gcSendSay ? window._gcSendSay.say(r, 'The proposal (' + money(tot) + ')', s(p && p.client)) : '✓ Sent for approval'); done(esc(say), 'ok', r.card ? '✓ Sent for approval' : '✓ Sent');
   }, function(x){ done('Saved, but the portal did not answer — ' + esc(s(x && x.message) || 'try again') + '.', 'warn'); });
 }
 function onClick(ev){
@@ -338239,6 +338239,20 @@ function mktTodoHidden(t){
 }
 if (typeof W._gcTaskHidden === 'function' && !W._gcTaskHidden.__gcMk) { W._gcTaskHidden0 = W._gcTaskHidden;
   W._gcTaskHidden = function(t){ if (mktTodoHidden(t)) return true; return W._gcTaskHidden0.apply(this, arguments); }; W._gcTaskHidden.__gcMk = true; }
+/* owner 12/17: after a person's Send the page says what really happened (the server answers sent / scheduled / held / failed / card) —
+   "✅ Sent to Pat Sample — in their portal", never "waiting for approval" when nothing waits. */
+function sendWhen(iso){ try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }); } catch (e) { return '7 AM'; } }
+function sendSay(j, what, to){
+  j = j || {}; what = s(what) || 'It'; to = s(to) || s(j.to) || 'the customer';
+  if (j.sent) return '✅ Sent to ' + to + (j.portal ? ' — in their portal' : '');
+  if (j.scheduled) return '🕖 ' + what + ' goes to ' + to + ' ' + (j.releaseAt ? sendWhen(j.releaseAt) : 'at 7 AM') + ' (quiet hours)';
+  if (j.held) return '⏸ Saved — data-entry mode is on, so nothing went to ' + to + ' yet';
+  if (j.failed) return '⚠ ' + what + ' did not go to ' + to + ': ' + s(j.error) + ' — it is on ✅ Approvals to try again';
+  if (j.card) return what + ' is waiting in ✅ Approvals — it goes to ' + to + ' once approved';
+  return '✅ Sent to ' + to;
+}
+function sendVia(j, base){ j = j || {}; return s(base) + (j.sent ? '' : j.scheduled ? ' — goes out after quiet hours' : j.held ? ' — held (data-entry mode)' : j.failed ? ' — did not go' : j.card ? ' — waiting in ✅ Approvals' : ''); }
+W._gcSendSay = { say: sendSay, via: sendVia };
 W._gcApprTrust = { mktTodoHidden: mktTodoHidden, panel: panel, openMine: openMine, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
   state: function(){ return { loads: S.loads, sets: S.sets, undos: S.undos, rows: S.rows.length, testing: S.testing, admin: S.admin, err: S.err, msg: S.msg }; } };
 try { console.log('[GC] 🤝 Trust + the approval chain (patch APPRTRUST): _gcApprTrust.state()'); } catch (e) {}
