@@ -117,10 +117,12 @@ const A = await H.computer('admin', { build: BUILD }); WHO.admin = ADMIN;
 ok('D0 signed in as an admin', await H.signIn(A, ADMIN, 25000) && await ready(A)); await H.sleep(1500);
 await A.ev(() => window._setView('leads')); await H.sleep(2000);
 await A.ev(() => window._gcLeadsHub.open('LNEW1'));
-const sec = await H.waitFor(A, () => { const s = document.querySelector('#gcl-drawer #gclq-sec'); if (!s) return null; return { work: !!s.querySelector('[data-lqd="work"]'), opts: [...s.querySelectorAll('[data-lqd-to] option')].map(o => o.textContent) }; }, null, 15000);
+/* patch GCP's PM workload (every 2.5 s) writes "— 0 jobs · 0 leads · $0" after each PM name in any Assign / PM pick-list and keeps
+   the bare name in data-gcwl: compare that, or the check depends on whether it has run yet */
+const sec = await H.waitFor(A, () => { const s = document.querySelector('#gcl-drawer #gclq-sec'); if (!s) return null; return { work: !!s.querySelector('[data-lqd="work"]'), opts: [...s.querySelectorAll('[data-lqd-to] option')].map(o => o.getAttribute('data-gcwl') || o.textContent) }; }, null, 15000);
 ok('D1 the lead page: "🙋 I’m qualifying this" and "👤 Send to a PM" with the PM / APM / estimator roles and Office to assign (not the office or admin)', sec && sec.work && ['Demo PM', 'Demo PM Two', 'Demo Estimator'].every(n => sec.opts.includes(n)) && sec.opts.some(o => /Office to assign/.test(o)) && !sec.opts.includes('Office Demo') && !sec.opts.includes('Demo Owner'), sec);
 ok('D1b the admin has the ☎️ New lead button', await A.ev(() => [...document.querySelectorAll('#gc-lo-bar button')].some(b => /☎️ New lead/.test(b.textContent))));
-await A.ev(() => { const s = document.querySelector('#gclq-sec [data-lqd-to]'); s.value = [...s.options].find(o => o.textContent === 'Demo PM Two').value; document.querySelector('#gclq-sec [data-lqd="send"]').click(); });
+await A.ev(() => { const s = document.querySelector('#gclq-sec [data-lqd-to]'); s.value = [...s.options].find(o => (o.getAttribute('data-gcwl') || o.textContent) === 'Demo PM Two').value; document.querySelector('#gclq-sec [data-lqd="send"]').click(); });
 const sent = await H.waitFor(A, () => { const l = (window._crm.leads || []).find(x => x.id === 'LNEW1'); return l && l.pm === 'Demo PM Two' ? { pm: l.pm, ch: l.intakeChannel, ho: !!l.adminHandoff } : null; }, null, 15000);
 ok('D2 Send → the lead is Demo PM Two’s, a 📱 admin handoff (GrayCo lead)', sent && sent.ch === 'admin_handoff' && sent.ho, sent);
 ok('D3 the server was told (stops the ladder)', OPS.some(o => o.op === 'send' && o.to && o.to.name === 'Demo PM Two'), OPS);

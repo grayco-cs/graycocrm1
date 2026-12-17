@@ -108,11 +108,20 @@ async function computer(email, who, mobile){
 }
 const docs = c => c.ev(async () => (await window.idbGet('projectDocs')) || []);
 async function toFiles(c){
-  for (let i = 0; i < 4; i++) {
-    await c.ev(() => { window._setView('projects'); setTimeout(() => window._navToJob('P1'), 700); });
-    if (await H.waitFor(c, () => [...document.querySelectorAll('main button, #root button')].some(x => /^Files & Docs \(/.test(x.textContent.trim())) || null, null, 6000)) break;
+  /* a fresh phone: patch SIGNIN's late match reloads the tab once ("Opening the CRM as …") a moment after the company
+     sign-in — an evaluate that lands on that reload is lost, so wait for the CRM again and try again */
+  const ready = () => H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 2 && typeof window._navToJob === 'function' && typeof window._setView === 'function' || null, null, 30000).catch(() => null);
+  const lost = e => /context was destroyed|navigation|Target closed/i.test(String(e && e.message));
+  for (let i = 0; i < 6; i++) {
+    try {
+      await c.ev(() => { window._setView('projects'); setTimeout(() => window._navToJob('P1'), 700); });
+      if (await H.waitFor(c, () => [...document.querySelectorAll('main button, #root button')].some(x => /^Files & Docs \(/.test(x.textContent.trim())) || null, null, 6000)) break;
+    } catch (e) { if (!lost(e)) throw e; await H.sleep(1500); await ready(); }
   }
-  await c.ev(() => { const b = [...document.querySelectorAll('main button')].find(x => /^Files & Docs \(/.test(x.textContent.trim())); if (b) b.click(); });
+  for (let i = 0; i < 3; i++) {
+    try { await c.ev(() => { const b = [...document.querySelectorAll('main button')].find(x => /^Files & Docs \(/.test(x.textContent.trim())); if (b) b.click(); }); break; }
+    catch (e) { if (!lost(e)) throw e; await H.sleep(1500); await ready(); }
+  }
 }
 try {
   const a = await computer(NICK, 'nick');
@@ -180,7 +189,9 @@ try {
   ok(cu('u4').docArchived === true && cu('o1').docArchived === true && cu('m1').docArchived === true && cu('u1').docArchived === false && CL.length >= OLD.length + 3 && OLD.every(o => CL.some(d => d.id === o.id && d.deleted !== true)), 'saved to the cloud: archived, never deleted (every paper still there)', CL.map(d => d.id + ':' + d.docArchived));
   const res = DV.resolve(CL.filter(d => d.pid === 'P1' && d.portalShare === true));
   ok(DV.hidden(res, 'u4') && DV.hidden(res, 'o1') && DV.hidden(res, 'm1') && !DV.hidden(res, 'u1') && !DV.hidden(res, 'u2') && !DV.hidden(res, 'u5') && !DV.hidden(res, 'm2') && !DV.hidden(res, sid(N.cPhS)), 'the portal rule on those records: the replaced ones off, the restored one + the unsigned ones without a twin on');
-  const allArch = await a.ev(() => (window._crm.projectDocs || window._gcProjectDocs || []).filter(d => d.pid === 'P1' && d.docArchived === true).map(d => window.GCDocSuper.archLine(d)));
+  /* the screen's copy of the list catches up with the save a moment later (a sync can redraw it in between) — wait for it */
+  const archNow = () => (window._crm.projectDocs || window._gcProjectDocs || []).filter(d => d.pid === 'P1' && d.docArchived === true).map(d => window.GCDocSuper.archLine(d));
+  const allArch = (await H.waitFor(a, () => { const l = (window._crm.projectDocs || window._gcProjectDocs || []).filter(d => d.pid === 'P1' && d.docArchived === true).map(d => window.GCDocSuper.archLine(d)); return l.length === 3 && l.every(t => /^🗄 Replaced by signed copy on /.test(t)) ? l : null; }, null, 20000).catch(() => null)) || await a.ev(archNow);
   ok(allArch.length === 3 && allArch.every(t => /^🗄 Replaced by signed copy on /.test(t)), '🗄 Show archived lines: "🗄 Replaced by signed copy on <date> · <signed copy>"', allArch);
   const sent = a.fn.slice(fn0).filter(x => x.method !== 'GET' && /mail|sms|text|notify|comms|portal-sign|resend|push/i.test(x.name) && !/^(list|view|status)$/.test(String(x.body && x.body.action))).map(x => x.name + ' ' + x.method + ' ' + JSON.stringify(x.body).slice(0, 160));
   ok(!sent.length, 'nothing is sent to anyone', sent);
