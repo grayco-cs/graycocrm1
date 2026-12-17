@@ -173,7 +173,7 @@ async function reply(who, b, event){
     const p = arr(d.projects).filter(x => s(x.id) === k.pid)[0] || null;
     let body = text; if (k.channel === 'sms') { try { body = require('./smsroute.js').sign(text, me.name); } catch (e) {} }
     const qid = 'msgreply_' + hash(id + '|' + text + '|' + at);
-    const ok = await _D.queueApproval({ id: qid, kind: 'msg_reply', pid: p ? s(p.id) : '', jobName: p ? s(p.name) : '', pm: p ? _D.pmOf(d, p) : null, to: k.to, channel: k.channel, officeOk: true,
+    const ok = await _D.queueApproval({ clickBy: me && (me.email || me.name) ? { name: s(me.name), email: s(me.email) } : undefined, id: qid, kind: 'msg_reply', pid: p ? s(p.id) : '', jobName: p ? s(p.name) : '', pm: p ? _D.pmOf(d, p) : null, to: k.to, channel: k.channel, officeOk: true,
       title: '↩ Reply to ' + (k.channel === 'sms' ? 'a text from ' : 'an e-mail from ') + k.to + (p ? ' — ' + clip(p.name, 60) : ''), subject: k.channel === 'email' ? (/^re:/i.test(k.subject) ? k.subject : 'Re: ' + (k.subject || (p ? p.name : 'your message'))) : '',
       html: '<div style="white-space:pre-wrap">' + esc(k.channel === 'sms' ? body : text) + '</div>', meta: { msgId: id, by: me.email, byName: me.name, from: '💬 Messages', original: clip(m.text, 300) } });
     if (!ok) return { code: 502, error: 'Could not put it on ✅ Approvals — try again.' };

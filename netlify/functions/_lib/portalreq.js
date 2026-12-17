@@ -493,7 +493,7 @@ async function staff(body, who){
     });
     if (!ch.ok) return out(503, { ok: false, error: 'Could not save — try again.' });
     const who0 = s(req.by) || 'the customer';
-    const q = await C.queueApproval({ id: aqId, kind: decline ? 'preq_decline' : 'preq_reply', title: (decline ? '✖ Not possible — note to ' : '💬 Reply to ') + clip(who0, 50) + ' (portal request)', pid: s(p.id), jobName: s(p.name), pm: C.pmOf(data, p),
+    const q = await C.queueApproval({ clickBy: who && (who.email || me) ? { name: s(me), email: s(who.email) } : undefined, id: aqId, kind: decline ? 'preq_decline' : 'preq_reply', title: (decline ? '✖ Not possible — note to ' : '💬 Reply to ') + clip(who0, 50) + ' (portal request)', pid: s(p.id), jobName: s(p.name), pm: C.pmOf(data, p),
       to: '', channel: 'portal', subject: (decline ? 'Not possible: ' : 'Reply: ') + clip(req.text, 90), html: '<p>' + esc(text).replace(/\n/g, '<br>') + '</p>', attachments: [], meta: { preq: req.id, reply: rid, decline: decline } });
     if (!q) return out(503, { ok: false, error: 'Could not put it on ✅ Approvals — try again.' });
     if (decline || req.kind === 'project') await closeCard(req.id, me, decline ? 'Declined with a note' : 'Replied');

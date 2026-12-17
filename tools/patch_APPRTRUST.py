@@ -11,6 +11,13 @@ daily notes tab in projects when it's a job with apm and supers"):
   · the job page gets a "🗒 Daily notes" tab (window._gcMyDay.tabFor(job): jobs with an APM / superintendent or with logs; the job's team,
     the office and admins) whose body is drawn by window._gcMyDay.mountNotes;
   · <script id="gc-patch-myday"> (tools/myday_block.js, word for word) at the end of the page.
+PART 2 — APPRTRUST (the approval chain + 🤝 Trust):
+  · loads /apprtrust-core.js (window._gcApprTrustCore — word for word netlify/functions/_lib/apprtrust.js);
+  · ✅ Approvals (AP2 / APX): anyone in a card's chain (Super → APM → PM, the estimator) sees it and may act; "waiting on me" = the holder
+    (and the APM for a super's card); the office takes step 'office'; a PM's own job cards first; admins see PM cards only in a collapsed
+    "👀 PM approvals (N)"; each card says "For: Super → APM → PM · now: …" (and ↩ Undo for a held automatic run);
+  · ⚙ Admin → ⚡ Automations gets the 🤝 Trust panel (also in tools/autopanel_ui.js);
+  · <script id="gc-patch-apprtrust"> (tools/apprtrust_block.js, word for word) at the end of the page.
 Every anchor must occur exactly once.
 """
 import os, sys
@@ -56,6 +63,56 @@ else:
     part = block('myday_block.js', MARK1, '')
     src = src.rstrip('\n') + '\n<script id="gc-patch-myday">\n' + part + '\n</script><!-- /MYDAY -->\n'
     print('MYDAY: patched')
+
+# ─── PART 2: APPRTRUST (routing + 🤝 Trust on the page) ───
+MARK2 = '__GC_PATCH_APPRTRUST__'
+TR = 'window._gcApprTrust'
+if MARK2 in src:
+    a = src.index('<script id="gc-patch-apprtrust">\n') + len('<script id="gc-patch-apprtrust">\n')
+    b = src.index('\n</script><!-- /APPRTRUST -->', a)
+    part = block('apprtrust_block.js', MARK2, '')
+    if src[a:b] != part:
+        src = src[:a] + part + src[b:]
+        print('APPRTRUST: block refreshed from tools/apprtrust_block.js')
+    else:
+        print('APPRTRUST: already patched')
+else:
+    MD = '<script src="myday-core.js"></script>'
+    src = rep(src, MD, '<script src="apprtrust-core.js"></script>   <!-- patch APPRTRUST: the approval chain + 🤝 Trust rules (window._gcApprTrustCore, = netlify/functions/_lib/apprtrust.js) -->\n' + MD, 'trust core')
+    # AP2: the chain counts as "the job's PM"; the holder is who it waits on; the office takes step 'office'
+    PMI = "function pmIsMe(x){ var e = myEmail(), n = low(myName()); return !!((x.pmEmail && low(x.pmEmail) === e) || (x.pm && n && low(x.pm) === n)); }"
+    src = rep(src, PMI, "function pmIsMe(x){ var e = myEmail(), n = low(myName()); return !!((x.pmEmail && low(x.pmEmail) === e) || (x.pm && n && low(x.pm) === n)) || !!(" + TR + " && " + TR + ".inChain(x)); }   /* patch APPRTRUST: Super / APM / estimator in the card's chain */", 'ap2 pmIsMe')
+    WA = "  if(isAdmin()) return (x.step === 'admin' && !(window._gcOwnRulesCore && window._gcOwnRulesCore.isCoKind(x))) || pmIsMe(x);"
+    src = rep(src, WA, "  if(isAdmin()) return (x.step === 'admin' && !(window._gcOwnRulesCore && window._gcOwnRulesCore.isCoKind(x))) || (x.holder && " + TR + " ? (x.step === 'pm' && " + TR + ".waitsOnMe(x)) : pmIsMe(x));   /* patch APPRTRUST: an admin who is the job's PM — unless an APM / super holds it */", 'ap2 waiting admin')
+    WP = "  return (x.step === 'pm' && pmIsMe(x)) || officeTakes(x);"
+    src = rep(src, WP, "  return (x.step === 'pm' && (x.holder && " + TR + " ? " + TR + ".waitsOnMe(x) : pmIsMe(x))) || (x.step === 'office' && officeMe()) || officeTakes(x);   /* patch APPRTRUST: the holder (Super → APM → PM); step office */", 'ap2 waiting')
+    CA = "function canAct(x){ return x.status === 'waiting' && (isAdmin() || officeTakes(x) || (x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x))))); }"
+    src = rep(src, CA, "function canAct(x){ return x.status === 'waiting' && (isAdmin() || officeTakes(x) || (x.step === 'office' && officeMe()) || (x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x))))); }   /* patch APPRTRUST: + step office */", 'ap2 canAct')
+    # APX: a chain member sees the card; the chain line; his own jobs first; admins: PM cards collapsed
+    VIS = "sc.kind === 'pm' ? (samePerson(x.pm, who) || (!sc.preview && x.pmEmail && low(x.pmEmail) === myEmail()) || samePerson(jobPm(x.jobId), who)) : false;"
+    src = rep(src, VIS, "sc.kind === 'pm' ? (samePerson(x.pm, who) || (!sc.preview && x.pmEmail && low(x.pmEmail) === myEmail()) || samePerson(jobPm(x.jobId), who) || (!sc.preview && !!(W._gcApprTrust && W._gcApprTrust.inChain(x)))) : false;   /* patch APPRTRUST */", 'apx vis')
+    RL = "    + apmLine(r)   /* patch APPRPM */"
+    src = rep(src, RL, RL + "\n    + (W._gcApprTrust ? W._gcApprTrust.rowLine(r) : '')   /* patch APPRTRUST: For: Super → APM → PM · now: … · ↩ Undo */", 'apx rowLine')
+    SR = "  return sortRows(l);\n}\nfunction opt(v, l, cur){"
+    src = rep(src, SR, "  l = sortRows(l);\n  if (sc.kind === 'pm' && !sc.preview) { var mj = function(r){ var x = r.src === 'queue' ? queue().filter(function(y){ return s(y.id) === s(r.id); })[0] : null; return !!(r.mine || (x && W._gcApprTrust && W._gcApprTrust.holderMe(x)) || samePerson(r.pm, myName())); }; l = l.filter(mj).concat(l.filter(function(r){ return !mj(r); })); }   /* patch APPRTRUST: his own job / lead cards first */\n  return l;\n}\nfunction opt(v, l, cur){", 'apx own first')
+    CW = "  if (B.coWait && B.coWait.length && W._gcCardSrc) h += W._gcCardSrc.coWaitGroup("
+    src = rep(src, CW, "  if (sc.kind === 'admin' && !sc.preview && !UI.f) { var pmc = sortRows(rows.filter(function(r){ return r.step === 'pm' && !r.mine && !r.pmOpt && !PEND[r.key]; })); if (pmc.length) h += '<details class=\"apx-pmc\" data-apx-pmc=\"1\"><summary>👀 PM approvals (' + pmc.length + ') <span style=\"font-weight:400;font-size:12.5px\">— waiting on the job’s PM / APM / super; you may act on any</span></summary>' + pmc.slice(0, 40).map(function(r){ return rowHtml(r, now, 'tab'); }).join('') + '</details>'; }   /* patch APPRTRUST: owners see PM cards only here, collapsed */\n" + CW, 'apx pm collapsed')
+    # ⚙ Admin → ⚡ Automations → 🤝 Trust (tools/autopanel_ui.js gets the same line)
+    AP = "  html += '</div>';\n  box.innerHTML = html;\n  goLive(box.querySelector('[data-gcap-golive]'), adm, box);"
+    src = rep(src, AP, "  html += '<div data-gc-trust-host=\"1\"></div></div>';   /* patch APPRTRUST: 🤝 Trust */\n  box.innerHTML = html;\n  try { if (W._gcApprTrust) W._gcApprTrust.panel(box.querySelector('[data-gc-trust-host]')); } catch (eTr) {}\n  goLive(box.querySelector('[data-gcap-golive]'), adm, box);", 'autopanel trust')
+    part = block('apprtrust_block.js', MARK2, '')
+    src = src.rstrip('\n') + '\n<script id="gc-patch-apprtrust">\n' + part + '\n</script><!-- /APPRTRUST -->\n'
+    print('APPRTRUST: patched')
+
+# tools/autopanel_ui.js — the same 🤝 Trust host (kept in step with the page)
+apath = os.path.join(HERE, 'autopanel_ui.js')
+au = open(apath, encoding='utf-8').read()
+AU = "  html += '</div>';\n  box.innerHTML = html;\n  box.onchange = function(ev){"
+if 'data-gc-trust-host' not in au:
+    assert au.count(AU) == 1, 'autopanel_ui anchor'
+    au = au.replace(AU, "  html += '<div data-gc-trust-host=\"1\"></div></div>';   /* patch APPRTRUST: 🤝 Trust */\n  box.innerHTML = html;\n  try { if (W._gcApprTrust) W._gcApprTrust.panel(box.querySelector('[data-gc-trust-host]')); } catch (eTr) {}\n  box.onchange = function(ev){")
+    open(apath, 'w', encoding='utf-8').write(au)
+    print('autopanel_ui.js: Trust host added')
 
 if src != orig:
     open(path, 'w', encoding='utf-8').write(src)
