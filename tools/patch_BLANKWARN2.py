@@ -5,6 +5,8 @@ patch BLANKWARN hides a floating toast / notice whose text is only an icon, chec
 A toast that is added empty and gets its words + buttons right after (PAYTERMS2's "🧾 Draw … → customer portal in 2 min
 ↩ Undo" note) was hidden for good: nothing looked at it again. Now a hidden one is watched, and it shows the moment it
 carries words or a button (and hides again if it goes back to only an icon).
+Step b: an EMPTY toast is never hidden (it is being filled; it is watched instead). The page's MutationObserver governor holds
+watcher callbacks while the mouse / finger moves, so a toast hidden while empty stayed hidden while someone reached for its ↩ Undo.
 
 index.html and tools/patch_BLANKWARN.py (so a fresh BLANKWARN run carries the same code).
 Usage: python3 tools/patch_BLANKWARN2.py   (idempotent; run after patch_BLANKWARN.py)
@@ -33,3 +35,19 @@ for rel in ('index.html', 'tools/patch_BLANKWARN.py'):
     open(p, 'w', encoding='utf-8').write(s.replace(OLD, NEW, 1))
     print(rel + ': patched (BLANKWARN2)')
     n += 1
+
+# step b: an empty toast is not hidden (watched instead)
+OLD_B = "    var t = String(el.textContent || '');\n"
+NEW_B = (OLD_B + "    if (!t.replace(/\\s+/g, '').length && !el.children.length) { watch(el); return false; }   "
+         "/* patch BLANKWARN2b: an empty toast is being filled — never hidden (the page's watcher governor waits while the mouse moves) */\n")
+for rel in ('index.html', 'tools/patch_BLANKWARN.py'):
+    p = os.path.join(ROOT, rel)
+    s = open(p, encoding='utf-8').read()
+    if 'patch BLANKWARN2b:' in s:
+        print(rel + ': already patched (BLANKWARN2b)')
+        continue
+    c = s.count(OLD_B)
+    if c != 1:
+        sys.exit(rel + ': step b anchor found %d times (expected 1)' % c)
+    open(p, 'w', encoding='utf-8').write(s.replace(OLD_B, NEW_B, 1))
+    print(rel + ': patched (BLANKWARN2b)')

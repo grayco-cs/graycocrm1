@@ -340474,6 +340474,7 @@ function blank(el){
     if (!/toast|note|notice|warn|banner|alert|status|pill|snack/i.test(tag)) return false;
     if (el.querySelector('button,a,input,select,textarea,img,svg,video,canvas,iframe')) return false;
     var t = String(el.textContent || '');
+    if (!t.replace(/\s+/g, '').length && !el.children.length) { watch(el); return false; }   /* patch BLANKWARN2b: an empty toast is being filled — never hidden (the page's watcher governor waits while the mouse moves) */
     if (t.replace(ICONS, '').length) return false;
     var cs = W.getComputedStyle(el); return cs.position === 'fixed' || cs.position === 'absolute' || cs.position === 'sticky';
   } catch (e) { return false; }
