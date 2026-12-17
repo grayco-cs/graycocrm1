@@ -59,10 +59,14 @@ function seed(){
 const INIT = phone => `(() => {
   const M = window.__lp = { lt: [], usableAt: 0, dcl: 0 };
   try { new PerformanceObserver(l => { for (const e of l.getEntries()) M.lt.push([Math.round(e.startTime), Math.round(e.duration)]); }).observe({ type: 'longtask', buffered: true }); } catch (e) {}
-  document.addEventListener('DOMContentLoaded', () => { M.dcl = Math.round(performance.now()); });
+  ${process.env.LATE === '1' ? "try { localStorage.setItem('gc_late', '1'); } catch (e) {}" : process.env.LATE === '0' ? "try { localStorage.setItem('gc_late', '0'); } catch (e) {}" : ''}
+  /* the page's own "read" moment (the navigation entry) — with LATEBOOT on, DOMContentLoaded listeners wait for the late scripts */
+  const dclNow = () => { try { const n = performance.getEntriesByType('navigation')[0]; if (n && n.domContentLoadedEventStart) M.dcl = Math.round(n.domContentLoadedEventStart); } catch (e) {} return M.dcl; };
+  M.dclNow = dclNow;
+  document.addEventListener('DOMContentLoaded', () => { M.dcl = M.dcl || Math.round(performance.now()); });
   const phone = ${phone ? 'true' : 'false'};
   const usable = () => {
-    if (phone) return !!(M.dcl && document.querySelector('#_gcJobPick, [data-ra-bar], #gc-fh-tabs'));
+    if (phone) return !!((M.dcl || dclNow()) && document.querySelector('#_gcJobPick, [data-ra-bar], #gc-fh-tabs'));
     if (document.getElementById('gc-boot-cover')) return false;
     if (!document.querySelector('nav button, nav a')) return false;
     return !![].some.call(document.querySelectorAll('h1'), h => h.getClientRects().length);
@@ -101,19 +105,24 @@ async function profile(kind){
     net.on = mode !== 'cpu'; net.warm = mode === 'warm'; net.free = 0; net.log = []; net.t0 = Date.now();
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU });
     const m0 = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(x => [x.name, x.value]));
+    const prof = process.env.LOADPERF_PROFILE && k === 0 && mode === MODES[0];   /* LOADPERF_PROFILE=<dir>: a CPU profile of the first open */
+    if (prof) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
     await p.reload({ waitUntil: 'commit', timeout: 300000 }).catch(() => {});
     const t0 = Date.now();
     const u = await waitFor(A, () => window.__lp && window.__lp.usableAt, null, 300000);
     const wall = Date.now() - t0;
+    /* main-thread CPU counts every start-up script: with LATEBOOT on, wait until the late ones have run too */
+    await waitFor(A, () => !window.__gcLate || window.__gcLate.ready, null, 300000);
+    if (prof) { const { profile: cp } = await cdp.send('Profiler.stop'); fs.mkdirSync(process.env.LOADPERF_PROFILE, { recursive: true }); fs.writeFileSync(path.join(process.env.LOADPERF_PROFILE, kind + '-' + mode + (process.env.LATE === '1' ? '-late' : '') + '.cpuprofile'), JSON.stringify(cp)); }
     const m1 = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(x => [x.name, x.value]));
-    const st = await A.ev(() => { const M = window.__lp; return { dcl: M.dcl, usable: M.usableAt, ltN: M.lt.filter(x => x[0] < M.usableAt).length, ltMs: M.lt.filter(x => x[0] < M.usableAt).reduce((a, x) => a + x[1], 0), scripts: document.scripts.length, gcb: document.querySelectorAll('script[src^="/gcb/"]').length, who: !!(window._crm && !document.getElementById('gc-auth-gate')) }; }).catch(e => ({ err: String(e) }));
+    const st = await A.ev(() => { const M = window.__lp; M.dclNow(); return { ready: (window.__gcLate && window.__gcLate.doneP) || 0, late: !!(window.__gcLate && window.__gcLate.on), lateN: (window.__gcLate && window.__gcLate.n) || 0, batches: (window.__gcLate && window.__gcLate.batches) || 0, held: (window.__gcLate && window.__gcLate.held) || 0, dcl: M.dcl, usable: M.usableAt, ltN: M.lt.filter(x => x[0] < M.usableAt).length, ltMs: M.lt.filter(x => x[0] < M.usableAt).reduce((a, x) => a + x[1], 0), scripts: document.scripts.length, gcb: document.querySelectorAll('script[src^="/gcb/"]').length, who: !!(window._crm && !document.getElementById('gc-auth-gate')) }; }).catch(e => ({ err: String(e) }));
     await sleep(4000);   /* the rest arrives */
     const bUsable = net.log.filter(x => x.at <= (st.usable || 0) + 50).reduce((a, x) => a + x.bytes, 0);
     const bAll = net.log.reduce((a, x) => a + x.bytes, 0);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     net.on = false;
-    const r = { kind, mode, usable: st.usable || 0, dcl: st.dcl || 0, wall, scriptMs: Math.round((m1.ScriptDuration < m0.ScriptDuration ? m1.ScriptDuration : m1.ScriptDuration - m0.ScriptDuration) * 1000), taskMs: Math.round((m1.TaskDuration < m0.TaskDuration ? m1.TaskDuration : m1.TaskDuration - m0.TaskDuration) * 1000), threadMs: Math.round(((m1.ThreadTime || 0) < (m0.ThreadTime || 0) ? (m1.ThreadTime || 0) : (m1.ThreadTime || 0) - (m0.ThreadTime || 0)) * 1000), longN: st.ltN, longMs: st.ltMs, scripts: st.scripts, gcb: st.gcb, files: net.log.length, bytesUsable: bUsable, bytesAll: bAll, who: !!st.who };
-    console.log('  [' + kind + ' ' + mode + '] usable ' + r.usable + ' ms · DCL ' + r.dcl + ' ms · link ' + (bUsable / 1e6).toFixed(2) + ' MB before usable / ' + (bAll / 1e6).toFixed(2) + ' MB all (' + r.files + ' files) · scripts ' + r.scripts + ' (' + r.gcb + ' split) · script time ' + r.scriptMs + ' ms (task ' + r.taskMs + ', main-thread CPU ' + r.threadMs + ') · long tasks ' + r.longN + ' / ' + r.longMs + ' ms');
+    const r = { kind, mode, usable: st.usable || 0, ready: st.ready || st.usable || 0, late: !!st.late, dcl: st.dcl || 0, wall, scriptMs: Math.round((m1.ScriptDuration < m0.ScriptDuration ? m1.ScriptDuration : m1.ScriptDuration - m0.ScriptDuration) * 1000), taskMs: Math.round((m1.TaskDuration < m0.TaskDuration ? m1.TaskDuration : m1.TaskDuration - m0.TaskDuration) * 1000), threadMs: Math.round(((m1.ThreadTime || 0) < (m0.ThreadTime || 0) ? (m1.ThreadTime || 0) : (m1.ThreadTime || 0) - (m0.ThreadTime || 0)) * 1000), longN: st.ltN, longMs: st.ltMs, scripts: st.scripts, gcb: st.gcb, files: net.log.length, bytesUsable: bUsable, bytesAll: bAll, who: !!st.who };
+    console.log('  [' + kind + ' ' + mode + '] usable ' + r.usable + ' ms' + (r.late ? ' · ready ' + r.ready + ' ms (late on: ' + st.lateN + ' scripts in ' + st.batches + ' batches, ' + st.held + ' requests held)' : '') + ' · DCL ' + r.dcl + ' ms · link ' + (bUsable / 1e6).toFixed(2) + ' MB before usable / ' + (bAll / 1e6).toFixed(2) + ' MB all (' + r.files + ' files) · scripts ' + r.scripts + ' (' + r.gcb + ' split) · script time ' + r.scriptMs + ' ms (task ' + r.taskMs + ', main-thread CPU ' + r.threadMs + ') · long tasks ' + r.longN + ' / ' + r.longMs + ' ms');
     res.push(r);
     ok(!!u && r.who, kind + ' ' + mode + ': the CRM opens usable as the signed-in person', st);
   }
@@ -140,7 +149,7 @@ finally { try { if (H.closeAll) await H.closeAll(); } catch (e) {} }
 const med = (k, m, f) => { const v = all.filter(r => r.kind === k && r.mode === m).map(r => r[f]).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : null; };
 console.log('\n  summary (median of ' + RUNS + '; load average ' + os.loadavg().map(x => x.toFixed(1)).join(' ') + ')');
 for (const k of ['desk', 'phone']) for (const m of ['cpu', 'cold', 'warm']) if (med(k, m, 'usable') != null)
-  console.log('   ' + (k + ' ' + m).padEnd(11) + ' usable ' + String(med(k, m, 'usable')).padStart(6) + ' ms   link before usable ' + (med(k, m, 'bytesUsable') / 1e6).toFixed(2) + ' MB   scripts ' + med(k, m, 'scripts') + '   script time ' + med(k, m, 'scriptMs') + ' ms   main-thread CPU ' + med(k, m, 'threadMs') + ' ms');
+  console.log('   ' + (k + ' ' + m).padEnd(11) + ' usable ' + String(med(k, m, 'usable')).padStart(6) + ' ms   link before usable ' + (med(k, m, 'bytesUsable') / 1e6).toFixed(2) + ' MB   scripts ' + med(k, m, 'scripts') + '   script time ' + med(k, m, 'scriptMs') + ' ms   main-thread CPU ' + med(k, m, 'threadMs') + ' ms   ready ' + med(k, m, 'ready') + ' ms');
 // split: a repeat open (build files already kept) only fetches the small page — under 2 MB over the link before usable.
 if (split) for (const k of ['desk', 'phone']) if (med(k, 'warm', 'bytesUsable') != null) ok(med(k, 'warm', 'bytesUsable') < 2e6, k + ': repeat open needs under 2 MB over the link before usable (split files kept)', med(k, 'warm', 'bytesUsable'));
 if (process.env.LOADPERF_BUDGET === '1') {
