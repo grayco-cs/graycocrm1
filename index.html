@@ -12655,7 +12655,7 @@ function refresh(why){
     return mark.then(function(){ return fetchBuild(live); }).then(function(r){
       var len = +(r.headers.get('content-length') || 0);
       return c.put(PAGE, r).then(function(){ ST.kept++; ST.bytes = len; return writeMeta(c, { build: live, at: Date.now(), mode: ST.mode, stale: false }); })
-        .then(function(){ log('kept build ' + live + (newer ? ' (newer than this page: the next open / update is instant)' : '')); return true; });
+        .then(function(){ try { if (W.__gcbKept) W.__gcbKept(live); } catch (e) {} log('kept build ' + live + (newer ? ' (newer than this page: the next open / update is instant)' : '')); return true; });
     });
   }).catch(function(e){ ST.err = s(e && e.message || e).slice(0, 160); log('not kept: ' + ST.err); return false; })
     .then(function(v){ busy = false; return v; });
@@ -12708,6 +12708,30 @@ if (W.document.readyState === 'complete') whenSettled(); else W.addEventListener
 /* back from the background after a while: look again (a release may have gone out) */
 var lastVis = Date.now();
 try { W.document.addEventListener('visibilitychange', function(){ if (W.document.visibilityState === 'visible' && started && Date.now() - lastVis > 10 * 60e3) { lastVis = Date.now(); NST.call(W, function(){ refresh('back'); }, 20000); } }); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-loadsplit">
+/* __GC_PATCH_LOADSPLIT__ (tools/patch_LOADSPLIT.py, tools/build_split.mjs) — the published page's scripts live in /gcb/<hash>.js
+   files (window.__gcbFiles). Once the service worker is ready it keeps them (gcbPrefetch: fetched from the browser's cache when
+   they are there); when FASTOPEN keeps a newer build's page (window.__gcbKept), that build's files are fetched as well and the
+   files of other builds are dropped (gcbKeep). Nothing here on a page that is not split. */
+(function(){
+'use strict';
+var W = window, NAV = W.navigator || {};
+if (W.__gcbKeepOn) return; W.__gcbKeepOn = 1;
+var NF = W.fetch;
+function mine(){ return (W.__gcbFiles || []).slice(); }
+function worker(){ try { return NAV.serviceWorker ? NAV.serviceWorker.ready.then(function(r){ return r && r.active; }) : Promise.resolve(null); } catch (e) { return Promise.resolve(null); } }
+function post(m){ return worker().then(function(a){ if (a) a.postMessage(m); }).catch(function(){}); }
+function list(build){
+  return NF.call(W, '/gcb/build-' + encodeURIComponent(build) + '.json', { cache: 'no-cache', credentials: 'same-origin' })
+    .then(function(r){ return r && r.ok ? r.json() : null; }).then(function(j){ return j && Array.isArray(j.files) ? j.files : []; }, function(){ return []; });
+}
+W.__gcbKept = function(build){
+  if (!mine().length || !build) return;
+  (build === W.__gcbBuild ? Promise.resolve(mine()) : list(build)).then(function(f){ if (f.length) post({ gcbPrefetch: f, gcbKeep: mine().concat(f) }); });
+};
+if (mine().length && NAV.serviceWorker) { try { NAV.serviceWorker.ready.then(function(){ post({ gcbPrefetch: mine() }); }).catch(function(){}); } catch (e) {} }
 })();
 </script>
 <script id="gc-patch-regfix-stalegate">

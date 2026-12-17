@@ -82,6 +82,26 @@ function netFirst(req, wait){
     fresh(req).then(function(r){ if (done) return; done = true; clearTimeout(t); res(r); }, function(e){ if (done) return; done = true; clearTimeout(t); rej(e); });
   });
 }
+/* patch LOADSPLIT: the page's script files (/gcb/<content hash>.js — a published file never changes) come from this worker's own
+   cache first, else the network (and are kept). The page asks for a list to be fetched (gcbPrefetch) and for every file not
+   in a list to be dropped (gcbKeep). Nothing else is touched. */
+var GCB = 'gc-crm-gcb-v1', GCBRX = /^\/gcb\/[0-9a-f]{20}\.js$/;
+function gcbGet(c, p){ return fetch(p, { credentials: 'same-origin' }).then(function(r){ if (r && r.ok && r.status === 200) return c.put(p, r.clone()).then(function(){ return r; }, function(){ return r; }); return r; }); }
+self.addEventListener('fetch', function(e){
+  var req = e.request; if (req.method !== 'GET') return;
+  var u; try { u = new URL(req.url); } catch (x) { return; }
+  if (u.origin !== self.location.origin || u.search || !GCBRX.test(u.pathname)) return;
+  e.respondWith(caches.open(GCB).then(function(c){ return c.match(u.pathname).then(function(hit){ return hit || gcbGet(c, u.pathname); }); }).catch(function(){ return fetch(req); }));
+});
+function gcbMsg(d){
+  var want = (d.gcbPrefetch || []).filter(function(p){ return GCBRX.test(String(p)); }), keep = d.gcbKeep ? d.gcbKeep.map(String) : null;
+  return caches.open(GCB).then(function(c){
+    return Promise.all(want.map(function(p){ return c.match(p).then(function(h){ return h || gcbGet(c, p).catch(function(){}); }); })).then(function(){
+      if (!keep || !keep.length) return;
+      return c.keys().then(function(ks){ return Promise.all(ks.map(function(k){ var p = ''; try { p = new URL(k.url).pathname; } catch (x) {} if (keep.indexOf(p) < 0) return c.delete(k); })); });
+    });
+  }).catch(function(){});
+}
 self.addEventListener('fetch', function(e){
   var req = e.request;
   if (req.method !== 'GET' || req.mode !== 'navigate') return;               /* data, scripts, functions, uploads: never touched */
@@ -118,6 +138,7 @@ self.addEventListener('fetch', function(e){
 self.addEventListener('message', function(e){
   var d = e.data || {}, src = e.source;
   if (d.gcBuildA !== undefined) { try { if (src && src.id) answered[src.id] = String(d.gcBuildA || '?'); } catch (x) {} return; }   /* patch STALEAPP */
+  if (d.gcbPrefetch || d.gcbKeep) { e.waitUntil(gcbMsg(d)); return; }   /* patch LOADSPLIT */
   if (d.gcShellQ) { try { src && src.postMessage({ gcShellA: served[src.id] || { from: 'unknown' } }); } catch (x) {} return; }
   if (d.gcShellOff) {   /* this device turned the saved copy off: empty it, remember "off" */
     e.waitUntil(caches.delete(SHELL).then(function(){ return caches.open(SHELL); }).then(function(c){
