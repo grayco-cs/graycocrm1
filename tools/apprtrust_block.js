@@ -140,7 +140,24 @@ function rowLine(r){
   var h = '';
   if (x.chainSay) h += '<div class="gtr-for" data-gtr-for="1">' + esc(x.chainSay) + (x.holder && x.status === 'waiting' ? ' · now: ' + esc(holderMe(x) ? 'you' : x.holder.name) : '') + (x.watch ? ' · 👀 on the watch list' : '') + '</div>';
   if ((x.trustAuto || x.byClick || x.trustRun) && x.status === 'scheduled') h += '<div class="gtr-for">' + (x.byClick ? '✋ Sent by ' + esc(x.byClick.name || x.byClick.email) + ' (their own click)' : '🤝 Ran by itself (trusted)') + ' — held until it may go. <button type="button" class="gtr-b" data-gtr-undo="' + esc(x.id) + '">↩ Undo</button></div>';
+  /* patch DOCBATCH: a batch card lists its files — each with its own pick (✕ Leave out / ↩ Put back); ✅ Approve = "Use these for all" */
+  var bm = x.meta || {};
+  if (x.kind === 'portal_publish' && Array.isArray(bm.rows) && bm.rows.length > 1) {
+    var sk = Array.isArray(bm.gateSkip) ? bm.gateSkip : [], wt = x.status === 'waiting';
+    h += '<div class="gtr-rows" data-gtr-rows="' + esc(x.id) + '"><div class="gtr-m">' + bm.rows.length + ' files from one upload — ✅ Approve puts every file not left out in the portal (use these for all)</div>'
+      + bm.rows.slice(0, 60).map(function(rw){ var off = sk.indexOf(rw.key) >= 0;
+        return '<div class="gtr-rw' + (off ? ' off' : '') + '"><span>📄 ' + esc(rw.title) + (off ? ' — left out (CRM only)' : '') + '</span>'
+          + (wt ? '<button type="button" class="gtr-b" data-gtr-skip="' + esc(x.id) + '" data-gtr-key="' + esc(rw.key) + '" data-gtr-on="' + (off ? '0' : '1') + '">' + (off ? '↩ Put back' : '✕ Leave out') + '</button>' : '') + '</div>'; }).join('') + '</div>';
+  }
   return h;
+}
+function skipRow(id, key, on){
+  return post({ op: 'gate_skip', id: id, key: key, skip: on }).then(function(j){
+    try { if (W._gcToast && !(j && j.ok)) W._gcToast('⚠ ' + s(j && j.error)); } catch (e) {}
+    try { if (j && j.ok && j.item && W._gcApprovalsApply) W._gcApprovalsApply(j.item); } catch (e) {}
+    try { if (W._gcCustApprovalsRefresh) W._gcCustApprovalsRefresh(); } catch (e) {}
+    return j;
+  });
 }
 function undo(id){
   S.undos++;
@@ -155,6 +172,7 @@ function undo(id){
 D.addEventListener('click', function(ev){
   var t = ev.target; if (!t || !t.closest) return;
   var u = t.closest('[data-gtr-undo]'); if (u) { ev.preventDefault(); u.disabled = true; undo(u.getAttribute('data-gtr-undo')); return; }
+  var sb = t.closest('[data-gtr-skip]'); if (sb) { ev.preventDefault(); sb.disabled = true; skipRow(sb.getAttribute('data-gtr-skip'), sb.getAttribute('data-gtr-key'), sb.getAttribute('data-gtr-on') === '1'); return; }
   if (t.closest('[data-gtr-close]')) { var sh = D.getElementById('gc-gtr-sheet'); if (sh) sh.remove(); return; }
   if (!S.host || !S.host.contains(t)) return;
   var mm = t.closest('[data-gtr-mmode]');
@@ -185,6 +203,7 @@ function css(){
     + '.gtr-b{border:1px solid var(--gtr-bd);background:var(--gtr-bg);color:var(--gtr-tx);border-radius:8px;padding:6px 11px;font:700 12.5px Arial,sans-serif;cursor:pointer;min-height:32px}.gtr-b.on{background:var(--gtr-ac);color:#fff}.gtr-b.pri{background:var(--gtr-ac);color:#fff;border-color:var(--gtr-ac)}.gtr-b[disabled]{opacity:.55;cursor:default}'
     + '.gtr-chip{border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700}.gtr-chip.sg{background:var(--gtr-acb);color:var(--gtr-ac)}.gtr-chip.lk{background:var(--gtr-soft);color:var(--gtr-mu);border:1px solid var(--gtr-bd)}'
     + '.gtr select,.gtr input{padding:5px 7px;border:1px solid var(--gtr-bd);border-radius:7px;background:var(--gtr-bg);color:var(--gtr-tx);font:13px Arial,sans-serif;max-width:100%}.gtr-lim{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0}.gtr-lim input{width:96px}'
+    + '.gtr-rows{margin:6px 0;font-size:13px}.gtr-rw{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;border-top:1px solid var(--gtr-bd)}.gtr-rw span{min-width:0;overflow-wrap:anywhere}.gtr-rw.off span{opacity:.6;text-decoration:line-through}'
     + '.gtr-msg{margin:6px 0;font-weight:700}.gtr-for{font-size:12.5px;color:var(--gtr-mu);margin:3px 0}'
     + '.apx-pmc{border:1px dashed var(--gtr-bd);border-radius:10px;margin:10px 0;padding:0 8px}.apx-pmc>summary{cursor:pointer;padding:10px 4px;font-weight:700}'
     + '#gc-gtr-sheet{position:fixed;inset:0;z-index:2147482500;background:rgba(15,23,42,.45);display:flex;justify-content:center;align-items:flex-start;padding:24px 16px;overflow:auto}.gtr-sp{background:var(--gtr-bg);color:var(--gtr-tx);width:100%;max-width:760px;border-radius:14px;padding:12px 14px}.gtr-sh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}'

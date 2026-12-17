@@ -836,6 +836,23 @@ function gateExempt(p, key, rec){
    live at once: no "⏳ Waiting for approval". Never an estimate's paper (ESTIN / ESTPDF keep their own rules), never an internal
    one, never one the customer may not have (portalShare must be true). One a person rejected on ✅ Approvals AFTER it was
    shared stays out. The e-mail telling the customer about it is unchanged (✅ Approvals). */
+/* patch DOCBATCH (owner 12/16): "If I put them on the correct job already, there is nothing to approve. We only approve when we are unsure."
+   A file a PERSON put on the job (📄 Post job files, a field upload, 📦 Import files, closeout, GrayCo Photos — never the automatic intake,
+   a customer / sub upload, crm@, an internal / sub paper, an estimate's paper, one waiting for review) is the person's own action: no
+   ✅ Approvals card; whether the customer sees it follows the per-type rules and the person's own choice at upload (portalShare). Files
+   from before this rule keep their waiting cards (merged per job + hour by gateMerge — never approved for anyone). A person's ✕ wins. */
+const DOCBATCH_FROM = '2026-12-17';
+function strs(v){ return Array.isArray(v) ? v.filter(function(x){ return typeof x === 'string' && x; }) : []; }
+function personUp(key, rec){
+  if (!rec || key.slice(0, 2) !== 'd:' || rec.deleted === true || reviewHides(rec)) return false;
+  if (rec.internal === true || rec.portalNever === true || rec.hideFromCustomer === true || s(rec.subOnly) || s(rec.estimateId) || estinDocHidden(rec) || rec.estinWaiting === true || rec.confirmed === false || rec.needsReview === true) return false;
+  if (s(rec.uploadedAt || rec.savedAt || rec.uploaded).slice(0, 10) < DOCBATCH_FROM) return false;
+  const by = s(rec.by || rec.uploadedBy);
+  if (!by || /\((customer portal|sub)\)|^(grayco|quick upload|google docs)$/i.test(by)) return false;
+  const src = s(rec.source);
+  if (src === 'post-job-files') return !(rec.docRead && rec.docRead.via === 'intake');
+  return /^(field|zip-import|upload|closeout-[a-z-]+|grayco-photos)$/.test(src);
+}
 function staffLiveDoc(key, rec){
   if (rec && key.slice(0, 2) === 'l:' && s(rec.docKind) === 'selection' && rec.portalLive === true && rec.hidden !== true) return true;   /* patch PORTALFIX3: 🎨 material choices a person added — live at once, like a staff-posted paper */
   if (!rec || key.slice(0, 2) !== 'd:' || rec.portalShare !== true || rec.deleted === true || reviewHides(rec)) return false;   /* patch PORTALFIX: a ref-stored file flagged only for size still goes live */
@@ -863,6 +880,7 @@ function gateAllows(G, p, key, rec, pending, info){
     if (!e0 || !/rejected|recorded/.test(s(e0.st)) || s(e0.decidedAt || e0.at) < s(rec.portalLiveAt || '')) return true;
     return false;
   }
+  if (personUp(key, rec)) { const g2 = G || GATE_LAST, e2 = g2 && g2.ok ? g2.map[key] : null; if (!(e2 && /rejected|recorded/.test(s(e2.st)))) return true; }   /* patch DOCBATCH */
   G = G || GATE_LAST;
   if (!G || !G.ok) return false;
   const e = G.map[key];
@@ -889,7 +907,28 @@ async function gateQueue(data, p, pending){
   if (made.length) GATE_AT = 0;
   const pm = pmOf(data, p), cust = s(p.client || p.customer || p.clientName) || 'the customer';
   let n = 0;
+  /* patch DOCBATCH: the files of ONE batch (same job, same hour) → ONE card listing them (each with its own pick); a sub's paper keeps its own */
+  const docOf = function(g){ return arr(data.projectDocs).find(function(d){ return d && s(d.id) === s(g.refId); }) || null; };
+  const isSubP = function(g){ try { const d0 = docOf(g); return !!(d0 && SGC().classify(d0, p, data).sub); } catch (e) { return false; } };
+  const hourOf = function(g){ const d0 = docOf(g); return s(d0 && (d0.uploadedAt || d0.savedAt || d0.uploaded)).slice(0, 13) || s(g.at).slice(0, 13); };
+  const byHour = {};
+  made.forEach(function(g){ if (g.type === 'd' && !isSubP(g)) (byHour[hourOf(g)] = byHour[hourOf(g)] || []).push(g); });
+  const grouped = {};
+  for (const h of Object.keys(byHour)) {
+    const gs = byHour[h]; if (gs.length < 2) continue;
+    const gid = 'aq_gateb_' + gHash(pid + '|' + gs.map(function(g){ return g.id; }).sort().join('|'));
+    gs.forEach(function(g){ grouped[g.id] = 1; });
+    await kvListUpdate(GATE_KEY, function(l){ let c = 0; l.forEach(function(y){ if (y && gs.some(function(g){ return g.id === y.id; }) && y.aq !== gid) { y.aq = gid; c++; } }); return c ? { list: l, check: function(){ return true; } } : null; });
+    const rows = gs.map(function(g){ return { key: g.id, title: clip(g.title || 'Document', 120), refId: s(g.refId) }; });
+    const okB = await queueApproval({ id: gid, kind: 'portal_publish', pid: pid, jobName: s(p.name), pm: pm, to: '', channel: 'portal',
+      title: '📄 Put in the customer portal — ' + gs.length + ' documents on ' + clip(s(p.name), 60),
+      subject: 'Show in ' + cust + '’s portal: ' + gs.length + ' documents',
+      html: '<p><b>' + gs.length + ' documents</b> on ' + esc(jobTag(p) || s(p.name)) + ':</p><ul>' + rows.map(function(r){ return '<li>' + esc(r.title) + '</li>'; }).join('') + '</ul><p>Approve to show them on ' + esc(cust) + '’s GrayCo Portal page (✕ leave out any one first). Nothing is e-mailed by this approval. Until then they stay in the CRM only.</p>', attachments: [],
+      meta: { gateKey: rows[0].key, gateKeys: rows.map(function(r){ return r.key; }), rows: rows, type: 'd', refId: rows[0].refId, urgency: 'soon', batch: true }, madeBy: { kind: 'automation', name: 'Customer portal check', auto: 'portal_publish' } });
+    if (okB) n++;
+  }
   for (const g of made) {
+    if (grouped[g.id]) continue;
     const label = gateLabel(g.type);
     /* patch SUBSIGN: a sub's paper says so on its card ("Put in <sub>’s portal") — approving puts it there, never in the customer's */
     let sc = null; if (g.type === 'd') { try { if (!arr(data.subs).length) { try { const ex = await kvRead(['subs', 'vendors']); data = Object.assign({}, data, { subs: ex.subs, vendors: ex.vendors }); } catch (e) {} } const d0 = arr(data.projectDocs).find(function(d){ return d && s(d.id) === s(g.refId); }); const c0 = d0 ? SGC().classify(d0, p, data) : null; if (c0 && c0.sub) sc = c0; } catch (e) { sc = null; } }
@@ -935,6 +974,15 @@ async function gateSet(key, st, me, why, extra){
 async function gateOnApproved(item, now){
   const m = item.meta || {}, key = s(m.gateKey);
   if (!key) return { ok: false, error: 'This approval has no portal item.' };
+  if (Array.isArray(m.gateKeys) && m.gateKeys.length) {   /* patch DOCBATCH: the batch card — every file but the ones a person left out */
+    const apB = (item.approvals || []).slice(-1)[0] || {}, skip = strs(m.gateSkip);
+    let good = 0, inN = 0;
+    for (const k of m.gateKeys.map(s)) {
+      if (skip.indexOf(k) >= 0) { if (await gateSet(k, 'rejected', { by: apB.by, email: apB.email }, 'left out when the batch was approved')) good++; continue; }
+      inN++; if (await gateSet(k, 'approved', { by: apB.by, email: apB.email }, 'its approval (one card for the batch)')) good++;
+    }
+    return good === m.gateKeys.length ? { ok: true, posted: true, files: inN, left: skip.length } : { ok: false, error: 'Could not save all of them just now — try again.' };
+  }
   /* patch PORTALPAUSE (owner 12/16: "keep clicking put in portal and it says it can't"): a person's approval puts the paper in the portal
      even in data-entry mode — it is not a message (no e-mail, no text; those stay paused) */
   const ap = (item.approvals || []).slice(-1)[0] || {};
@@ -998,7 +1046,42 @@ async function gateScan(opts){
     gateCandidates(data, p).forEach(function(c){ gateAllows(G, p, c.key, c.rec, pending, c.info); });
     if (pending.length) { jobs++; queued += await gateQueue(data, p, pending); }
   }
-  return { ok: true, queued: queued, jobs: jobs };
+  let merged = null; try { merged = await gateMerge(G); } catch (e) { merged = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch DOCBATCH */
+  return { ok: true, queued: queued, jobs: jobs, merged: merged && merged.merged || 0 };
+}
+/* patch DOCBATCH: tidy — the per-file "Put in the customer portal" cards still open from the same job and the same hour → ONE card listing
+   the files (the earliest card carries them); the others are archived (kept, never deleted) with mergedInto. Nothing is approved, nothing
+   goes in the portal, nothing is sent: every file still waits for a person on the one card. A sub's paper keeps its own card. */
+async function gateMerge(G){
+  const at = new Date().toISOString();
+  const r = await kvListUpdate(AQ_KEY, function(l){
+    const byG = {};
+    l.forEach(function(x){ const m = x && x.meta || {};
+      if (!x || x.kind !== 'portal_publish' || x.status !== 'waiting' || x.archived || !m.gateKey || m.subPaper || s(m.gateKey).slice(0, 2) !== 'd:') return;
+      const g = s(x.jobId || x.pid) + '|' + s(x.createdAt).slice(0, 13); (byG[g] = byG[g] || []).push(x); });
+    let n = 0;
+    Object.keys(byG).forEach(function(g){
+      const xs = byG[g].sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? -1 : 1; }); if (xs.length < 2) return;
+      const head = xs[0], rowsOf = function(x){ const m = x.meta || {}; return Array.isArray(m.rows) && m.rows.length ? m.rows : [{ key: s(m.gateKey), title: clip(((G && G.map[s(m.gateKey)]) || {}).title || s(x.title).replace(/^📄 Put in the customer portal — Document: /, ''), 120), refId: s(m.refId) }]; };
+      let rows = []; xs.forEach(function(x){ rows = rows.concat(rowsOf(x)); });
+      rows = rows.filter(function(r, i, a){ return r.key && a.findIndex(function(z){ return z.key === r.key; }) === i; });
+      head.meta = Object.assign({}, head.meta, { gateKey: rows[0].key, gateKeys: rows.map(function(r){ return r.key; }), rows: rows, batch: true, gateSkip: strs(head.meta && head.meta.gateSkip) });
+      head.title = '📄 Put in the customer portal — ' + rows.length + ' documents on ' + clip(s(head.jobName) || 'the job', 60);
+      head.subject = 'Show in the customer’s portal: ' + rows.length + ' documents';
+      head.log = arr(head.log).concat([{ at: at, by: 'GrayCo', what: 'One card for ' + rows.length + ' files posted together (was ' + xs.length + ' cards) — nothing approved' }]).slice(-30); head.updatedAt = at;
+      xs.slice(1).forEach(function(x){ x.status = 'recorded'; x.archived = true; x.archivedAt = at; x.mergedInto = s(head.id); x.note = 'Merged into one card with the other files of this upload (nothing approved, nothing sent)'; x.updatedAt = at; });
+      n += xs.length - 1;
+    });
+    return n ? { list: l, check: function(){ return true; }, result: n } : null;
+  });
+  const n = r && r.ok && typeof r.result === 'number' ? r.result : 0;
+  if (n) {   /* the gate rows point at the one card (the CRM's ⏳ link) */
+    const cur = await kvListRead(AQ_KEY), to = {};
+    arr(cur && cur.list).forEach(function(x){ if (x && x.kind === 'portal_publish' && x.status === 'waiting' && Array.isArray((x.meta || {}).gateKeys)) x.meta.gateKeys.forEach(function(k){ to[s(k)] = s(x.id); }); });
+    await kvListUpdate(GATE_KEY, function(l){ let c = 0; l.forEach(function(y){ if (y && to[s(y.id)] && y.aq !== to[s(y.id)]) { y.aq = to[s(y.id)]; c++; } }); return c ? { list: l, check: function(){ return true; } } : null; });
+    GATE_AT = 0;
+  }
+  return { ok: true, merged: n };
 }
 function gateCandidates(data, p){
   const pid = s(p.id), out = [];
@@ -2899,6 +2982,24 @@ async function approvalAction(body, who){
     return { status: q ? 200 : 502, out: { ok: !!q, id: qid, queued: !!q, channel: cell ? 'sms' : 'email' } };
   }
   /* patch APPRTRUST: 🤝 Trust — anyone on staff may read it; only the admin ROLE switches a kind, changes a route or a limit (logged) */
+  /* patch DOCBATCH: one file of a batch card — ✕ leave it out / ↩ put it back (the people who may act on the card) */
+  if (op === 'gate_skip') {
+    const x0 = cur.list.find(function(x){ return s(x.id) === id; });
+    if (!x0 || s(x0.kind) !== 'portal_publish' || !Array.isArray((x0.meta || {}).gateKeys)) return { status: 404, out: { ok: false, error: 'That card is not on the list any more.' } };
+    if (x0.status !== 'waiting') return { status: 409, out: { ok: false, error: 'It was already decided.' } };
+    const k = s(body.key); if (x0.meta.gateKeys.map(s).indexOf(k) < 0) return { status: 400, out: { ok: false, error: 'That file is not on this card.' } };
+    const mayS = admin || (await isOffice(who)) || AT().inChain(x0, { email: who.email, name: myName }) || low(x0.pmEmail) === low(who.email);
+    if (!mayS) return { status: 403, out: { ok: false, error: 'Only the job\'s people, the office or an admin can change it.' } };
+    const on = body.skip !== false, atS = new Date().toISOString();
+    const rs = await kvListUpdate(AQ_KEY, function(l){ const it = l.find(function(y){ return y && s(y.id) === id; }); if (!it || it.status !== 'waiting') return null;
+      const sk = strs(it.meta.gateSkip).map(s).filter(function(z){ return z !== k; }); if (on) sk.push(k);
+      if (sk.length >= it.meta.gateKeys.length) return { list: null, result: { all: true } };
+      it.meta = Object.assign({}, it.meta, { gateSkip: sk }); it.updatedAt = atS; it.log = arr(it.log).concat([{ at: atS, by: myName || low(who.email), what: (on ? 'Left out: ' : 'Put back: ') + clip(((it.meta.rows || []).find(function(r){ return s(r.key) === k; }) || {}).title || k, 80) }]).slice(-30);
+      return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === id; }); return !!z && (strs((z.meta || {}).gateSkip).indexOf(k) >= 0) === on; }, result: it }; });
+    if (rs && rs.result && rs.result.all) return { status: 400, out: { ok: false, error: 'That would leave out every file — use ✕ Deny instead.' } };
+    if (!rs || !rs.ok || !rs.result) return { status: 409, out: { ok: false, error: 'Could not save it — try again.' } };
+    return { status: 200, out: { ok: true, item: rs.result } };
+  }
   if (op === 'trust_cfg') {
     const tc = await trustCfgRead(), je = await trustJanEnd(), nw = Date.now();
     const myE = low(who.email);
@@ -3129,7 +3230,7 @@ async function approvalAction(body, who){
     if (!r.ok || !r.result || r.result.status !== 'rejected') return { status: 409, out: { ok: false, error: 'Could not record it — try again.', item: r.result } };
     const m = it0.meta || {};
     if (mktLib().isMktKind(it0.kind)) { try { await mktLib().onRejected(r.result, me); } catch (e) {} }   /* patch MKT */
-    if (s(it0.kind) === 'portal_publish' && (it0.meta || {}).gateKey) { try { await gateSet(it0.meta.gateKey, 'rejected', me, clip(body.reason, 100)); } catch (e) {} }
+    if (s(it0.kind) === 'portal_publish' && (it0.meta || {}).gateKey) { try { const ks = Array.isArray(it0.meta.gateKeys) && it0.meta.gateKeys.length ? it0.meta.gateKeys : [it0.meta.gateKey]; for (const k of ks) await gateSet(k, 'rejected', me, clip(body.reason, 100)); } catch (e) {} }   /* + patch DOCBATCH: every file of a batch card */
     if (s(it0.kind) === 'sub_contact') { try { await subcLib().onRejected(exports._core, it0, me); } catch (e) {} }
     if (s(it0.kind) === 'bid_review') { try { await require('./_lib/bidreview.js').onRejected(Object.assign({}, it0, { reason: clip(body.reason, 500) }), me); } catch (e) {} }   /* patch BIDPDF2: ✖ Don't include → archived as excluded (never deleted) */
     if (s(it0.kind) === 'portal_signup') { try { await require('./portal-access.js')._signup.onRejected(it0, me); } catch (e) {} }   /* patch PORTALSIGNUP: no access, nothing sent */
@@ -3155,7 +3256,7 @@ async function approvalAction(body, who){
     const m = it0.meta || {};
     try {
       if (/final/.test(it0.kind) && m.invoiceId) await patchMail(m.invoiceId, { last_reminder_at: now, last_result: 'recorded' });
-      if (s(it0.kind) === 'portal_publish' && m.gateKey) await gateSet(m.gateKey, 'recorded', me, 'record-only');   /* patch PORTALGATE: recorded, never shown */
+      if (s(it0.kind) === 'portal_publish' && m.gateKey) { const ks = Array.isArray(m.gateKeys) && m.gateKeys.length ? m.gateKeys : [m.gateKey]; for (const k of ks) await gateSet(k, 'recorded', me, 'record-only'); }   /* patch PORTALGATE: recorded, never shown (+ DOCBATCH: every file of a batch card) */
       if (it0.kind === 'portal_docs' && m.batch) await fetch(sbUrl() + '/rest/v1/gc_portal_notice?batch_id=eq.' + encodeURIComponent(m.batch), { method: 'PATCH', headers: H({ Prefer: 'return=minimal' }), body: JSON.stringify({ result: 'recorded' }) });
     } catch (e) {}
     await auditIt('recorded');   /* AWAY */

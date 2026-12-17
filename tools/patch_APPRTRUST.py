@@ -126,6 +126,17 @@ for old, new in AUTOS:
         src = rep(src, old, new, 'automations page copy'); P3 += 1
 print('APPRTRUST part 3: ' + ('patched (%d)' % P3 if P3 else 'already patched'))
 
+# ─── PART 4: DOCBATCH (owner 12/16) — "If I put them on the correct job already, there is nothing to approve" ───
+# 📄 Post job files: a person's own customer-portal post is live at once (the automatic intake — it.quiet — still goes through the gate,
+# where the server makes ONE card per batch: netlify/functions/portal.js gateQueue / gateMerge)
+PJ = "  if (rec && m.dest.customer) Object.assign(rec, { portalShare: true });   /* the customer portal: through the portal's own gate (⏳ ✅ Approvals) — never live by itself */\n"
+PJN = PJ + "  if (rec && m.dest.customer && !it.quiet) Object.assign(rec, { portalLive: true, portalLiveAt: now, portalLiveBy: me() });   /* patch DOCBATCH (owner 12/16): a person's own post on the job they picked — no approval; the intake still asks */\n"
+if PJN not in src:
+    src = rep(src, PJ, PJN, 'post job files live')
+    print('DOCBATCH: patched')
+else:
+    print('DOCBATCH: already patched')
+
 # tools/autopanel_ui.js — the same 🤝 Trust host (kept in step with the page)
 apath = os.path.join(HERE, 'autopanel_ui.js')
 au = open(apath, encoding='utf-8').read()
