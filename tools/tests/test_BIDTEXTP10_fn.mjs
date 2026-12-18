@@ -111,7 +111,8 @@ const D7 = addDays(DUE, -7), D3 = addDays(DUE, -3);
       people: async () => ({ users: USERS, staff: STAFF }), textLog: async () => true });
     return { kv, sent }; };
   await SA.loadOwners({ users: USERS, staff: STAFF });
-  const bid = (id, prio) => Object.assign({ id, key: id, title: 'City Hall ' + id, bidRole: 'prime', bidDue: '2026-12-08T17:00', estimatorEmail: PPL.est1[0], assigneeEmail: PPL.est1[0] }, prio == null ? {} : { prio });
+  const bid = (id, prio) => Object.assign({ id, key: id, title: 'City Hall ' + id, bidRole: 'prime', bidDue: '2026-12-08T17:00', estimatorEmail: PPL.est1[0], assigneeEmail: PPL.est1[0],
+    assignedBy: 'Person own1' /* PMLSA (owner 12/18): the estimator was put on it by an admin (no record / automation → no text) */ }, prio == null ? {} : { prio });
   let r = rig(), res = await SA.bidDueText('today', bid('B10', 10));
   ok(r.sent.length === 1 && r.sent[0].to === PPL.est1[3] && /^GrayCo ⏰ BID DUE TODAY: City Hall B10/.test(r.sent[0].body) && eq(res.to, [PPL.est1[0]]), 'priority 10 → the estimator\'s text', { sent: r.sent, res });
   r = rig(); const sk0 = JSON.stringify(r.kv[SA.SKEY] || null); res = await SA.bidDueText('today', bid('B9', 9));

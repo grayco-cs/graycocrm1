@@ -34,6 +34,14 @@
      the Owners' 4 h / 1 h steps send nothing; the 1 h step texts the PM + the Marketing Manager only (not the office); with no Marketing
      Manager the 24 h turn is the office's LSARATE_ To-Do (raised to high), never an admin text. Not handled in 48 h → the Owners'
      once-a-day "N items stuck 48 h" text (ownweek.js stuckTick).
+   PMLSA (owner 12/18: "Steven is getting too many texts from Lsa and he shouldn't get any leads to him unless they are assigned directly
+     from admin or office … all Lsa need to have phone numbers or they need to automatically be marked not good lead"; _lib/pmlsa.js):
+     · the PM's deadline text only when an admin / office person (by role) gave him the lead, or it is his own (pmlsa.verdict) — a PM set by
+       automation (Auto · …, the 5 PM rule, a released hold, no record) gets none;
+     · at most ONE deadline text per lead to the PM: the first due step (lsaDue.pmTx), never repeated — the later steps are in the CRM only
+       (his ⭐ To-Do); rating is the Marketing Manager's job (the 24 h turn + the 1 h step, unchanged);
+     · an LSA lead with no caller number is marked "⚠ Not a good lead — no phone number" (pmlsa.sweep, first in the tick) with a To-Do for the
+       Marketing Manager role (else the office): no rating text to anyone (no 24 h turn, no deadline step) while it has no number.
    ========================================================================== */
 'use strict';
 const TURN_MS = 24 * 3600e3, LATE_MS = 120 * 3600e3, KEY = 'gc_lsa_rate', TODO = 'LSARATE_';
@@ -44,6 +52,9 @@ function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (
 function clip(v, n){ v = s(v).replace(/\s+/g, ' '); return v.length > n ? v.slice(0, Math.max(0, n - 1)) + '…' : v; }
 function d10(v){ const d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
 function SA(){ return require('./smsalert.js'); }
+function PL(){ return require('./pmlsa.js'); }   /* patch PMLSA */
+/* PMLSA: an LSA lead with no caller number gets no rating text (the Marketing Manager's 📞 To-Do covers it) */
+function noNumber(x){ try { return PL().noPhone(x); } catch (e) { return false; } }
 function R(){ return SA()._r; }
 
 /* tests swap these */
@@ -90,7 +101,7 @@ function turnText(x, c, who){
   return 'GrayCo: ⭐ ' + (who === 'admins' ? 'Rate' : 'Your turn: rate') + ' Google LSA lead ' + b.code + ' in the Google LSA app (not rated in 24 h). '
     + [b.when ? 'Call ' + b.when : '', b.job, b.city, 'caller ' + b.caller].filter(Boolean).join(' · ') + '. '
     + 'Verdict: ' + v.verdict + (v.pm ? ' (PM ' + v.pm + ')' : unassigned ? ' — no PM yet' : '') + (v.note ? ': "' + v.note + '"' : '') + '. '
-    + 'Rate it in Google LSA — reply RATED ' + b.code + ' when done.' + (unassigned && who !== 'admins' ? ' To assign it reply ' + b.code + ' <first name>.' : '');
+    + 'Rate it in Google LSA — reply RATED ' + b.code + ' when done.' + (unassigned && who !== 'admins' ? ' The office or an admin assigns it.' : '');   /* PMLSA (owner 12/18): only the office / an admin gives a PM a lead */
 }
 
 /* ── the To-Do: the office + the lead's PM (never an admin) ── */
@@ -143,12 +154,13 @@ async function tick(){
   if (s(process.env.SMS_ALERTS_OFF) === '1') return Object.assign(out, { off: true });
   const items = (await SA()._D.inboxAll()).filter(x => x && !x.stub && R().isLsaLead(x, x));
   out.checked = items.length;
+  try { out.noPhone = await PL().sweep(items); } catch (e) { out.noPhone = { error: s(e && e.message) }; }   /* PMLSA: before any rating step */
   await turnTick(t, items, out);
   try { out.deadline = await dueTick(t, items); } catch (e) { out.deadline = { error: s(e && e.message) }; }   /* LSADUE */
   return out;
 }
 async function turnTick(t, items, out){
-  const due = items.filter(x => { const a = R().arrivedOf(x); return a && t - a >= TURN_MS && t - a < LATE_MS && !isRated(x) && !closedLead(x) && !obj(x.lsaRateTurn).at; });
+  const due = items.filter(x => { const a = R().arrivedOf(x); return a && t - a >= TURN_MS && t - a < LATE_MS && !isRated(x) && !closedLead(x) && !obj(x.lsaRateTurn).at && !noNumber(x); });   /* PMLSA: no number → no turn text */
   out.due = due.length; if (!due.length) return out;
   if (!(await openNow(t))) return Object.assign(out, { waits: 'daytime hours (night → 7 AM Central, weekends included)' });
   const pp = await SA()._D.people(), mgrs = await managers(pp), c = await cfg(), to = mgrs.length ? 'mm' : 'admins';
@@ -207,34 +219,43 @@ function dueOf(x){ const a = R().arrivedOf(x); return a ? a + SA().LSA_DISPUTE_W
 function duePick(x, aud, t){ const due = dueOf(x); if (!due || t >= due) return null; let p = null;
   DUE_STEPS[aud].forEach((st, i) => { const at = sendAtOf(due - st[1] * H, DUE_QUIET[aud]); if (at <= t) p = { i, id: st[0], left: st[1], due, at }; }); return p; }
 function dueSentIdx(x, aud){ const v = obj(obj(obj(x).lsaDue)[aud]); return DUE_STEPS[aud].findIndex(st => st[0] === s(v.step)); }
-function dueNeed(x, t){ if (isRated(x) || closedLead(x)) return null; const o = {};
+function dueNeed(x, t){ if (isRated(x) || closedLead(x) || noNumber(x)) return null; const o = {};   /* PMLSA: no number → no deadline text to anyone */
   ['emp', 'own'].forEach(aud => { const p = duePick(x, aud, t); if (p && p.i > dueSentIdx(x, aud)) o[aud] = p; }); return Object.keys(o).length ? o : null; }
-function dueText(x, p, aud){
+function dueText(x, p, aud, one){   /* one: the PM's one text ({ by: who gave him the lead }) */
+  const asgBy = one ? s(one.by) : '';
   const b = leadBits(x, { fullPhone: false }), pm = s(x.pm).split(/\s+/)[0];
   return 'GrayCo: ⏰ ' + (p.id === 'h1' ? 'LAST REMINDER — ' : '') + 'Google LSA lead ' + b.code + ' is not rated yet (' + [b.when ? 'call ' + b.when : '', 'caller ' + b.caller].filter(Boolean).join(' · ')
-    + (aud === 'own' ? (pm ? ' · PM ' + pm : ' · no PM yet') : '') + '): ⭐ rate it in Google LSA — due ' + R().mdhOf(p.due) + '. Reply RATED ' + b.code + ' when done.';
+    + (aud === 'own' ? (pm ? ' · PM ' + pm : ' · no PM yet') : '') + (asgBy ? ' · assigned to you by ' + clip(asgBy, 24) : '') + '): ⭐ rate it in Google LSA — due ' + R().mdhOf(p.due) + '. Reply RATED ' + b.code + ' when done.'
+    + (one ? ' (The only text for this lead — the rest is in the CRM.)' : '');   /* PMLSA: the PM's one text says who gave him the lead */
 }
 async function dueTick(t, items){
   const out = { sent: [] };
   const want = {}; items.forEach(x => { if (dueNeed(x, t)) want[s(x.id)] = 1; });
   if (!Object.keys(want).length) return out;
   const mine = [];
+  const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {}
+  let pc = null; try { pc = await PL().ctx(pp); } catch (e) { pc = null; }
+  /* PMLSA: may the lead's PM get his ONE deadline text? (given to him by an admin / the office, or his own; not had it yet) */
+  const pmMay = x => { const e = low(x.pmEmail); if (!e || s(obj(obj(x.lsaDue).pmTx).at)) return null; const v = pc ? PL().verdict(x, e, pc) : { ok: false, why: 'people not read' }; return v; };
   await SA()._D.kvCas('gc_lead_inbox', v => { const l = arr(v); mine.length = 0; const at = new Date(t).toISOString();
     l.forEach(x => { if (!x || !want[s(x.id)]) return; const n = dueNeed(x, t); if (!n) return; x.lsaDue = Object.assign({}, obj(x.lsaDue));
-      Object.keys(n).forEach(aud => { x.lsaDue[aud] = { step: n[aud].id, at }; }); mine.push({ x: Object.assign({}, x), n }); });
+      Object.keys(n).forEach(aud => { x.lsaDue[aud] = { step: n[aud].id, at }; });
+      if (n.emp) { const pv = pmMay(x); n.pmV = pv; if (pv && pv.ok) { x.lsaDue.pmTx = { step: n.emp.id, at, email: low(x.pmEmail) }; n.pmGo = true; } }
+      mine.push({ x: Object.assign({}, x), n }); });
     return mine.length ? l : undefined; }).catch(() => {});
   if (!mine.length) return out;
-  const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {}
   const owners = SA().lsaAdmins().map(low), sl = {}; R().staffList(pp).forEach(p => { sl[p.email] = p; });
   const mgrs = await managers(pp);
   for (const { x, n } of mine) {
-    for (const aud of Object.keys(n)) {
+    for (const aud of Object.keys(n).filter(k => k === 'emp' || k === 'own')) {
       const p = n[aud], r = { id: s(x.id), code: R().lsaCode(x.id), aud, step: p.id, to: [] }, ppl = [], seenE = {}, seenP = {};
       const add = (e, phone, role) => { e = low(e); const ph = d10(phone); if (e && seenE[e]) return; if (aud === 'emp' && e && owners.indexOf(e) >= 0) return;   /* an Owner gets the Owners' step (their own hours) */
         if (ph.length === 10 && seenP[ph]) return;
         if (e) seenE[e] = 1; if (ph.length === 10) seenP[ph] = 1; ppl.push({ email: e, phone: ph, role }); };
       if (aud === 'emp') {
-        const pmE = low(x.pmEmail); if (pmE && sl[pmE]) add(pmE, sl[pmE].phone, 'pm');   /* staff only: customer data never to a sub */
+        const pmE = low(x.pmEmail);
+        if (pmE && sl[pmE] && n.pmGo) add(pmE, sl[pmE].phone, 'pm');   /* staff only: customer data never to a sub; PMLSA: his one text */
+        else if (pmE) r.pmSkipped = n.pmV ? (n.pmV.ok ? '' : 'not texted: ' + n.pmV.why) : 'his one deadline text was already sent — the rest is in the CRM (his ⭐ To-Do)';
         if (p.id === 'h1') { mgrs.forEach(m => add(m.email, m.cell, 'marketing')); }   /* OWNWEEK (owner 12/9): the office gets no text — it has the LSARATE_ To-Do */
       } else {
         /* an Owner's own work still reaches them: the lead's PM is an Owner → that Owner only (the Owners' hours) */
@@ -242,8 +263,9 @@ async function dueTick(t, items){
         else r.skipped = 'the Owners get no LSA reminder text (OWNWEEK 12/9) — the office To-Do; the 48 h stuck text if nobody handles it';
       }
       if (!ppl.length && !r.skipped) r.nobody = true;
-      const text = dueText(x, p, aud);
-      for (const q of ppl) r.to.push(Object.assign({ role: q.role, email: q.email }, await sendTo(q, text, x, q.role === 'pm' ? 'PM' : q.role, 'lsa_due', '⏰ Rate Google LSA lead ' + r.code + ' — due ' + R().mdhOf(p.due))));
+      const text = dueText(x, p, aud), pmBy = n.pmV && n.pmV.ok && n.pmV.by && n.pmV.role !== 'self' && n.pmV.role !== 'own' ? s(n.pmV.by).split(/\s+/)[0] : '';
+      for (const q of ppl) { const tx = q.role === 'pm' ? dueText(x, p, aud, { by: pmBy }) : text;
+        r.to.push(Object.assign({ role: q.role, email: q.email }, await sendTo(q, tx, x, q.role === 'pm' ? 'PM' : q.role, 'lsa_due', '⏰ Rate Google LSA lead ' + r.code + ' — due ' + R().mdhOf(p.due)))); }
       out.sent.push(r);
     }
   }
@@ -251,6 +273,7 @@ async function dueTick(t, items){
 }
 
 /* ── a text from the Marketing Manager's cell (smsalert staffInbound, first) → null when it is not about an LSA lead ── */
+const MM_ASSIGN = false;   /* PMLSA: the Marketing Manager's "<code> <name>" assign is retired (kept, off) */
 const NOPE = /^\s*(bad|b|junk|spam|no|na|n\/a|no\s*answer|noanswer|vm|voice\s*mail|dispute[sd]?|delete|remove|dismiss|close|👎)\b/i;
 async function mmInbound(ph, body, claim){
   ph = d10(ph); if (ph.length !== 10) return null;
@@ -273,7 +296,7 @@ async function mmInbound(ph, body, claim){
   if (NOPE.test(txt)) {
     if (!known && !(mine.length && txt.split(/\s+/).length <= 4)) return null;   /* "no problem, see you then" to an admin's message is not about a lead */
     if (!(await once())) return Object.assign(base, { skipped: 'already handled' });
-    await say('GrayCo: read-only — nothing changed. The Marketing Manager can mark a lead RATED <code> or assign an unassigned lead (<code> <first name>); good / bad / disputes are for the PM, the office and the owners.');
+    await say('GrayCo: read-only — nothing changed. The Marketing Manager can mark a lead RATED <code>; the office or an admin assigns leads; good / bad / disputes are for the PM, the office and the owners.');
     return Object.assign(base, { refused: true, readOnly: true });
   }
   if (!known) return null;   /* not about his LSA leads: the normal path goes on */
@@ -281,6 +304,9 @@ async function mmInbound(ph, body, claim){
   const rest = txt.replace(/^\s*(good|g|assign|send)\b[\s:.,!-]*/i, '').replace(new RegExp('\\b' + known.code + '\\b[\\s:.,!-]*', 'i'), '').trim().replace(/^(to\s+)/i, '');
   const x = obj(await SA()._D.inboxLead(known.leadId));
   if (s(x.pm) || s(x.estimator)) { await say('GrayCo: ' + known.code + ' already has a PM — nothing changed. Rate it in Google LSA, then reply RATED ' + known.code + '.'); return Object.assign(base, { lsa: known.leadId, refused: true, why: 'already assigned' }); }
+  /* PMLSA (owner 12/18: "he shouldn't get any leads to him unless they are assigned directly from admin or office"): the Marketing Manager
+     rates leads; he no longer assigns them (was LSAMM "<code> <name>") */
+  if (!MM_ASSIGN) { await say('GrayCo: only the office or an admin gives a lead to a PM now — nothing changed. Rate ' + known.code + ' in Google LSA, then reply RATED ' + known.code + '.'); return Object.assign(base, { lsa: known.leadId, refused: true, why: 'only the office or an admin assigns (PMLSA)' }); }
   const w = rest.split(/\s+/).filter(Boolean); let pm = null, notes = '';
   for (let k = Math.min(3, w.length); k >= 1 && !pm; k--) { const hit = await R().pmByName(w.slice(0, k).join(' ').replace(/[,.;:!-]+$/, '')); if (hit) { pm = hit; notes = w.slice(k).join(' '); } }
   if (!pm) { await say('GrayCo: who should get ' + known.code + '? Reply ' + known.code + ' <first name>. Nothing changed.'); return Object.assign(base, { lsa: known.leadId, assign: 'no person found' }); }
@@ -295,7 +321,7 @@ function redactRow(x, c){
   x = obj(x); const ph = d10(x.phone), i = obj(x.info), who = { contact: { name: x.name }, name: x.name };
   const out = { id: s(x.id), code: s(x.code), title: clip(noNames(x.title, who), 80), name: '', phone: c && c.fullPhone && ph.length === 10 ? ph : '', last4: ph.length === 10 ? ph.slice(-4) : '', at: s(x.at), status: s(x.status), check: s(x.check),
     reason: clip(noNames(x.reason, who), 160), reasonBy: s(x.reasonBy), reasonAt: s(x.reasonAt), decidedBy: s(x.decidedBy), disputed: s(x.disputed), disputedBy: s(x.disputedBy), rated: s(x.rated), ratedBy: s(x.ratedBy), rateTurn: s(x.rateTurn),
-    pm: s(x.pm), pmEmail: s(x.pmEmail), call: !!x.call, emergency: !!x.emergency, link: s(x.link), repeats: +x.repeats || 0, merged: s(x.merged), dismissed: !!x.dismissed, redacted: true,
+    pm: s(x.pm), pmEmail: s(x.pmEmail), noPhone: x.noPhone || null, pmBy: s(x.pmBy), call: !!x.call, emergency: !!x.emergency, link: s(x.link), repeats: +x.repeats || 0, merged: s(x.merged), dismissed: !!x.dismissed, redacted: true,
     info: { id: s(i.id), lsa: !!i.lsa, callAt: s(i.callAt), callAtLabel: s(i.callAtLabel), durSec: +i.durSec || 0, dur: s(i.dur), job: s(i.job), leadType: s(i.leadType), status: s(i.status), outcome: s(i.outcome), recs: [], texts: [], google: null, transcript: null },
     intake: x.intake ? { rating: s(obj(x.intake).rating), by: s(obj(x.intake).by), at: s(obj(x.intake).at), action: s(obj(x.intake).action), pm: s(obj(x.intake).pm) } : null };
   return out;
