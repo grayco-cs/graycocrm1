@@ -286777,7 +286777,7 @@ function api(method, q, body){
     .then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return { ok: false, error: 'No signal — try again.' }; });
 }
 
-var S = { items: [], owed: null, loaded: false, busy: null, cb: {}, opened: {}, prompt: null, promptSeen: false, fold: false, msg: '', err: {} };
+var S = { items: [], owed: null, loaded: false, busy: null, cb: {}, opened: {}, prompt: null, promptSeen: false, fold: (W.innerWidth || 1024) < 700, msg: '', err: {} };
 function load(){
   if (!myEmail() || vas()) return Promise.resolve(S);
   if (S.busy) return S.busy;
