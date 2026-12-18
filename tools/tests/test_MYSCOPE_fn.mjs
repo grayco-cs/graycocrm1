@@ -85,12 +85,16 @@ const SCOPED = ['est1', 'est2', 'pm1', 'pm2', 'sup', 'fore', 'crew'];
   let r = rig(); let o = await SA.notify({ type: 'lead', text: 'new website lead', link: 'https://crm.test/#leads', thread: 'lead:L1' });
   ok(eq(who(r), ['exec', 'mit', 'office', 'own1', 'own2']), 'a company-wide new lead (no one on it): Owners, Executive, office, Mitigation Manager — no Estimator / PM / field', who(r));
   ok(SCOPED.every(k => (o.skipped.scope || []).indexOf(E(k)) >= 0), 'the scoped people are reported as skipped: scope', o.skipped);
-  r = rig(); await SA.notify({ type: 'lead', text: 'lead for est1', thread: 'lead:L2', mine: [E('est1')] });
-  ok(who(r).indexOf('est1') >= 0 && who(r).indexOf('est2') < 0 && who(r).indexOf('pm1') < 0, 'a lead assigned to Estimator 1: he gets it, Estimator 2 / PMs do not', who(r));
+  /* BEFORE: a lead / bid / "assigned" alert that named an Estimator / PM / field person texted him. AFTER (PMTEXTONLY, owner 12/18 "He should only
+     be getting texts if we assign them to him only … I do not want to bombard my team"): his ONE lead text is the admin / office assignment
+     text (smsalert teamAssignText, test_PMTEXTONLY); any other lead alert to him stays in the CRM (skipped.pmTextOnly) — and still never
+     reaches anyone else's (the MYSCOPE part, kept). */
+  r = rig(); let oL = await SA.notify({ type: 'lead', text: 'lead for est1', thread: 'lead:L2', mine: [E('est1')] });
+  ok(who(r).indexOf('est1') < 0 && (oL.skipped.pmTextOnly || []).indexOf(E('est1')) >= 0 && who(r).indexOf('est2') < 0 && who(r).indexOf('pm1') < 0, 'a lead alert naming Estimator 1: CRM only for him (PMTEXTONLY); Estimator 2 / PMs get nothing', { who: who(r), sk: oL.skipped });
   r = rig(); await SA.notify({ type: 'lead', kind: 'bids', text: 'PRIME BID', thread: 'bid:B1', only: SA.lsaAdmins() });
   ok(who(r).indexOf('own1') >= 0 && eq(who(r).filter(k => SCOPED.indexOf(k) >= 0), []), 'a prime bid to the Owners: the "Commercial bids" switch adds no Estimator / PM', who(r));
-  r = rig(); await SA.notify({ type: 'lead', kind: 'bids', text: 'bid for est2', thread: 'bid:B2', only: [E('est2')] });
-  ok(who(r).indexOf('est2') >= 0 && who(r).indexOf('est1') < 0, 'a bid sent to Estimator 2 (only): he gets it; Estimator 1 does not (his switch is on)', who(r));
+  r = rig(); oL = await SA.notify({ type: 'lead', kind: 'bids', text: 'bid for est2', thread: 'bid:B2', only: [E('est2')] });
+  ok(who(r).indexOf('est2') < 0 && (oL.skipped.pmTextOnly || []).indexOf(E('est2')) >= 0 && who(r).indexOf('est1') < 0, 'a bid sent to Estimator 2 (only): CRM only for him (PMTEXTONLY); Estimator 1 gets nothing (his switch is on)', { who: who(r), sk: oL.skipped });
   r = rig(); await SA.notify({ type: 'cust', text: 'customer texted', thread: 'p:9015557001', mine: [E('pm1'), E('est1')] });
   ok(who(r).indexOf('pm1') >= 0 && who(r).indexOf('est1') >= 0 && ['pm2', 'est2', 'sup', 'fore', 'crew'].every(k => who(r).indexOf(k) < 0) && who(r).indexOf('office') >= 0,
     'a customer text on PM 1 / Estimator 1\'s job: those two + the office / Owners ("all customer texts"); not PM 2, Estimator 2, field', who(r));
@@ -102,16 +106,20 @@ const SCOPED = ['est1', 'est2', 'pm1', 'pm2', 'sup', 'fore', 'crew'];
   ok(['pm1', 'pm2', 'sup', 'fore', 'crew'].every(k => who(r).indexOf(k) >= 0) && who(r).indexOf('est1') < 0 && who(r).indexOf('est2') < 0, 'an emergency: PMs / field (may be on call) still get it; Estimators do not', who(r));
   r = rig(); await SA.approvals(E('est1'), 2);
   ok(eq(who(r), ['est1']), 'their own approvals: only that person', who(r));
-  r = rig(); await SA.notify({ type: 'assigned', text: 'lead assigned to you', thread: 'lead:L9', only: [E('fore')], mine: [E('fore')] });
-  ok(eq(who(r), ['fore']), 'a lead assigned to the foreman: only him', who(r));
-  r = rig(); await SA.notify({ type: 'lead', text: 'new job lead', thread: 'lead:L5', mine: [E('pm2')] });
-  ok(who(r).indexOf('pm2') >= 0 && who(r).indexOf('pm1') < 0 && who(r).indexOf('crew') < 0, 'PM 2\'s lead: PM 2, not PM 1 / crew', who(r));
+  r = rig(); oL = await SA.notify({ type: 'assigned', text: 'lead assigned to you', thread: 'lead:L9', only: [E('fore')], mine: [E('fore')] });
+  ok(eq(who(r), []) && (oL.skipped.pmTextOnly || []).indexOf(E('fore')) >= 0, 'an "assigned" alert to the foreman (not the admin / office assignment text): CRM only, nobody else texted (PMTEXTONLY)', { who: who(r), sk: oL.skipped });
+  r = rig(); oL = await SA.notify({ type: 'assigned', pmAsg: true, force: true, text: 'GrayCo: Ann assigned you a lead: Sam Sample · (901) 555-0102 · CRM: https://crm.test/#leads&lead=L9', thread: 'lead:L9:pm:' + E('fore'), only: [E('fore')], mine: [E('fore')] });
+  ok(eq(who(r), ['fore']), 'the admin / office assignment text to the foreman: only him', who(r));
+  r = rig(); oL = await SA.notify({ type: 'lead', text: 'new job lead', thread: 'lead:L5', mine: [E('pm2')] });
+  ok(who(r).indexOf('pm2') < 0 && (oL.skipped.pmTextOnly || []).indexOf(E('pm2')) >= 0 && who(r).indexOf('pm1') < 0 && who(r).indexOf('crew') < 0, 'PM 2\'s lead alert: CRM only for PM 2 (PMTEXTONLY); not PM 1 / crew', { who: who(r), sk: oL.skipped });
 
   console.log('C. bidDueText (a prime bid\'s due reminder)');
-  r = rig(); await SA.bidDueText('today', { id: 'B7', key: 'B7', title: 'City Hall', bidRole: 'prime', prio: 10 /* BIDTEXTP10 */, bidDue: '2026-12-08T17:00', estimatorEmail: E('est1'), assigneeEmail: E('est1') });
-  ok(eq(who(r), ['est1']), 'the bid\'s own estimator only (not every estimator)', who(r));
-  r = rig(); await SA.bidDueText('today', { id: 'B8', key: 'B8', title: 'School', bidRole: 'prime', prio: 10, bidDue: '2026-12-08T17:00', assigneeEmail: E('pm1') });
-  ok(eq(who(r), ['pm1']), 'a PM bidding it → that PM', who(r));
+  /* BEFORE: the bid's own estimator / PM got the P10 morning text. AFTER (PMTEXTONLY, owner 12/18): a PM / estimator gets bid reminders in
+     the CRM only (🔔) — still only the bid's own person, never every estimator */
+  r = rig(); const r7 = await SA.bidDueText('today', { id: 'B7', key: 'B7', title: 'City Hall', bidRole: 'prime', prio: 10 /* BIDTEXTP10 */, bidDue: '2026-12-08T17:00', estimatorEmail: E('est1'), assigneeEmail: E('est1') });
+  ok(eq(who(r), []) && r7 && r7.bell === true && r7.pmTextOnly === 1, 'the bid\'s own estimator only, in the CRM (🔔, PMTEXTONLY) — not every estimator, no text', { who: who(r), r7 });
+  r = rig(); const r8 = await SA.bidDueText('today', { id: 'B8', key: 'B8', title: 'School', bidRole: 'prime', prio: 10, bidDue: '2026-12-08T17:00', assigneeEmail: E('pm1') });
+  ok(eq(who(r), []) && r8 && r8.bell === true && r8.pmTextOnly === 1, 'a PM bidding it → that PM, in the CRM (🔔, PMTEXTONLY)', { who: who(r), r8 });
   r = rig(); const r9 = await SA.bidDueText('today', { id: 'B9', key: 'B9', title: 'County', bidRole: 'prime', prio: 10, bidDue: '2026-12-08T17:00' });
   ok(eq(who(r), []) && r9 && r9.bell === true, 'TEXTRULES: nobody on it → no text (the Owners see it as a 🔔 and assign it), never every estimator', { who: who(r), r9 });
 

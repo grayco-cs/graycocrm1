@@ -176,14 +176,14 @@ async function send(d, who){
     const html = '<p>' + esc(byName) + ' sent you this lead' + (isLsa ? ' (Google LSA ' + esc(code) + ')' : '') + ':</p><p><b>' + esc(nm) + '</b>' + (addr ? '<br>' + esc(addr) : '') + (ph ? '<br>📞 <a href="tel:' + ph + '">' + esc(tidy(ph)) + '</a>' : '') + '</p>'
       + (note ? '<p>Note: ' + esc(note) + '</p>' : '') + '<p><a href="' + esc(link) + '">Open the lead</a> — call them, set the appointment and put it in the CRM from there.</p>'
       + (deep ? '<p><a href="' + esc(deep) + '">The lead in the CRM</a> — the customer’s message, contact and every document, photo and plan link that came with it.</p>' : '');   /* APPRPM2 */
-    const r = await AA.deliver({ subject, html, text: subject + '\n\n' + (note ? 'Note: ' + note + '\n' : '') + link + (deep ? '\nThe lead in the CRM (message, contact, documents): ' + deep : ''), push: { title: subject.slice(0, 100), body: clip(nm + (note ? ' — ' + note : ''), 170), tag: 'sendpm-' + sid, url: link } }, null, [em], sms === 'sent' || sms === 'held' ? [em] : [], { kind: 'assigned', assigned: [em] });
+    const r = await AA.deliver({ subject, html, text: subject + '\n\n' + (note ? 'Note: ' + note + '\n' : '') + link + (deep ? '\nThe lead in the CRM (message, contact, documents): ' + deep : ''), push: { title: subject.slice(0, 100), body: clip(nm + (note ? ' — ' + note : ''), 170), tag: 'sendpm-' + sid, url: link } }, null, [em], sms === 'sent' || sms === 'held' ? [em] : [], { kind: 'assigned', assigned: [em], asgOk: !!(who.admin || who.office) && !/^(sent|held|already)$/.test(sms) });   /* PMTEXTONLY: an admin / office assignment that could not be texted (no cell, STOP…) → the e-mail (bid-alerts deliver) */
     mail = { sent: !!(r && r.ok && Array.isArray(r.to) && r.to.length && !r.why), why: s(r && r.why) };
   } } catch (e) { mail = { sent: false, why: s(e && e.message) }; }
 
   const ev = { kind: 'sent', sid, leadId: crmId, inboxId, name: nm, by: byName, byEmail: low(who.email), to: x.name, toEmail: em, role: field, note, sms, smsWhy: SMS_SAY[sms] || '', mail: mail && mail.sent ? 'sent' : '',
     isLsa, code: isLsa ? code : '', lsaOpen, recUrl, lsaLink, at, resend: !!prev, deep: deep || undefined, prevTo: prev ? s(prev.to) : '', prevToEmail: prev ? low(prev.toEmail) : '' };
   const saved = await addEvent(ev);
-  return { ok: true, sid, leadId: crmId, inboxId, to: x.name, toEmail: em, role: field, noCell, noCellName: noCell ? x.name : undefined, sms, say: SMS_SAY[sms] || '', text: noCell ? '' : text,
+  return { ok: true, sid, leadId: crmId, inboxId, to: x.name, toEmail: em, role: field, noCell, noCellName: noCell ? x.name : undefined, sms, say: SMS_SAY[sms] || '', text: noCell ? '' : (team && team.text ? team.text : text),   /* PMTEXTONLY: the text that really went (the one assignment text) */
     mail, inbox: inboxOk, resend: !!prev, prevTo: ev.prevTo, event: ev, saved, at, atLabel: memphis(ts(at)) };
 }
 

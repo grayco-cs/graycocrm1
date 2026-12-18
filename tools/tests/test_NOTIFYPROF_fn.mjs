@@ -90,7 +90,8 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   world(); T = TUE10;
   setKv('gc_lead_inbox', [WEB('LI-w1', 1, { status: 'imported', pm: 'Pat Miller', pmEmail: EM.pat, assignedBy: 'Ann Owner', assignedAt: iso(T) })]);
   let r = await asg(Object.assign({}, item('LI-w1'), { id: 'LEADIN-w1', name: 'Website lead — Cus Tomer1' }), EM.o1);
-  ok(toPh(PAT).some(x => /for you/.test(x.Body) && /Cus Tomer1/.test(x.Body)), 'no text-alert settings saved at all → Pat (Project Manager) gets the lead text on his CRM cell', toPh(PAT).map(x => x.Body));
+  /* PMTEXTONLY (owner 12/18): BEFORE "Lead for you …"; AFTER the one PM lead text "GrayCo: <first> assigned you a lead: <name> · <phone> · CRM: <link>" */
+  ok(toPh(PAT).some(x => /^GrayCo: Ann assigned you a lead: Cus Tomer1 · /.test(x.Body)), 'no text-alert settings saved at all → Pat (Project Manager) gets the lead text on his CRM cell (PMTEXTONLY format)', toPh(PAT).map(x => x.Body));
   ok(!r.noCell, 'Pat has a cell → no "no cell" note', r);
   /* a card saved before this change: every row written, Pat's "off" (that was not a choice) */
   world(); T = TUE10 + H;
@@ -120,7 +121,7 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   SMS.length = 0; T += 5 * 60e3;
   const g = await txt(O1, 'GOOD ' + code + ' Pat');
   ok(item('LI-g1').pm === 'Pat Miller', 'GOOD <code> Pat by text → Pat is the PM', g);
-  ok(toPh(PAT).some(x => /^GrayCo: Google LSA lead [A-Z0-9]{4} for you/.test(x.Body)), 'Pat gets the lead text on his cell', toPh(PAT).map(x => x.Body));
+  ok(toPh(PAT).some(x => /^GrayCo: Ann assigned you a lead: Lisa Caller · /.test(x.Body)), 'Pat gets the lead text on his cell (PMTEXTONLY format)', toPh(PAT).map(x => x.Body));
   /* automatic: a held website lead released at 5 PM → its PM */
   world(); T = Date.parse('2026-12-01T20:00:00Z');
   setKv('gc_lead_inbox', [WEB('LI-h1', 4, { hold: { state: 'held', name: 'Pat Miller', email: EM.pat, field: 'pm', label: 'Roofing PM', k: 'roofing', until: '2026-12-01T23:00:00Z', at: iso(T) } })]);
@@ -163,7 +164,8 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   await patch(EM.sam, { mail: { bids: true } });
   MAIL.length = 0; setKv('gc_lead_inbox', [BID('LI-b2', 'Office roof — Elm St')]);
   await A4.notifyNew([item('LI-b2')]);
-  ok(mailTo(EM.sam).length === 1, 'switch "Commercial leads / bid invitations" e-mail ON in his profile → he gets them', MAIL.map(x => [x.to, x.subject]));
+  /* BEFORE: his profile switch ON → the new-bid e-mail. AFTER (PMTEXTONLY, owner 12/18: every other PM lead or bid notice stays in the CRM): none */
+  ok(mailTo(EM.sam).length === 0, 'switch "Commercial leads / bid invitations" e-mail ON in his profile → still CRM only for a PM (PMTEXTONLY)', MAIL.map(x => [x.to, x.subject]));
   ok(NP.roleOf(USERS[1]) === 'pm' && NP.roleOf(USERS[5]) === 'estimator' && NP.roleOf({ role: 'Estimator', title: 'Commercial Estimator' }) === 'estimator' && NP.defaults('pm').mail.bids !== true && NP.defaults('pm').text.newMine === true
     && !NP.defaults('estimator').mail.bids && !NP.defaults('estimator').mail.assigned && !NP.defaults('estimator').mail.newAll && NP.defaults('estimator').text.newMine === true, 'role defaults: PM assigned-to-me only; Estimator (any title) no lead / bid e-mails, the assigned text stays (by role, never by name)');
   /* an estimator assigned a bid in the CRM: the CRM notice (the lead list + the assignment recorded), no e-mail; his e-mail switch ON → it goes */
@@ -174,7 +176,7 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   await patch(EM.est, { mail: { assigned: true, bids: true }, text: { newMine: false } }, { email: EM.est });   /* (texted → no e-mail too: TEXTFIRST; his text is off here so the e-mail shows) */
   await A4.notifyAssigned(Object.assign({}, item('LI-b4'), { id: 'LEADIN-b4', name: 'Clinic roof', assignedBy: 'Ann Owner' }), { by: EM.o1 });
   await A4.notifyNew([Object.assign({}, item('LI-b4'), { id: 'LI-b5' })]);
-  ok(mailTo(EM.est).some(x => /Assigned to you/.test(x.subject)) && mailTo(EM.est).some(x => /New lead/i.test(x.subject)), 'his profile e-mail switches ON → the "Assigned to you" and new-bid e-mails go', MAIL.map(x => [x.to, x.subject]));
+  ok(mailTo(EM.est).some(x => /Assigned to you/.test(x.subject)) && !mailTo(EM.est).some(x => /New lead/i.test(x.subject)), 'his profile e-mail switches ON → the "Assigned to you" e-mail (an admin\'s assignment) goes; the new-bid e-mail stays in the CRM (PMTEXTONLY)', MAIL.map(x => [x.to, x.subject]));
 
   console.log('5. profile switches change who gets lead texts');
   world(); T = TUE10;
@@ -233,28 +235,34 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   const sv2 = getKv('gc_sms_alerts').people;
   ok(sv2[EM.pat] && sv2[EM.pat].mail && sv2[EM.pat].mail.bids === true && sv2[EM.est].cust === 'mine' && sv2[EM.est].bids === true, 'a card save with one row keeps every other row and the fields it did not send', sv2[EM.est]);
 
-  console.log('9. Google LSA lead texts: the number to tap + the recording / Google LSA link, ≤ 300 characters');
+  console.log('9. Google LSA lead texts: the number to tap + the recording / Google LSA link, ≤ 3 SMS segments');
+  /* BEFORE→AFTER: ≤ 300 characters → LEADINFO (_lib/leadinfo.js MAX): a lead text may run to 3 SMS segments */
+  const LI_MAX = require(path.join(SRC, '_lib/leadinfo.js')).MAX;
   world(); T = TUE10;
   const REC = 'RE' + 'a'.repeat(32), LONG = 'My roof is leaking over the kitchen and the den, water is coming through the ceiling light, we had hail last week and the shingles are missing on the back side, please call me as soon as you can today';
   setKv('gc_lead_inbox', [LSA('LI-c1', { leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaJob: 'Roofing', callRecs: [{ rsid: REC, kind: 'call' }], callTranscript: { summary: 'Caller has a roof leak after hail and wants an inspection this week; asked about insurance and how soon someone can come out.' }, said: { message: LONG } } }),
     LSA('LI-c2', { contact: { name: 'Google LSA caller' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: 'https://ads.google.com/localservices/lead/1234567890?cid=42', said: { message: LONG } } })]);
   for (const id of ['LI-c1', 'LI-c2']) await SA.leads([{ id, key: id, title: 'Google LSA call', source: 'Google LSA', contact: item(id).contact }], { [id]: item(id) }, () => false);
   const lt1 = toPh(O1).find(x => x.Body.indexOf(SA._lsaCode('LI-c1')) > 0), lt2 = toPh(O1).find(x => x.Body.indexOf(SA._lsaCode('LI-c2')) > 0);
-  ok(lt1 && /\(901\) 555-7001/.test(lt1.Body) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-c1&rec=1/.test(lt1.Body) && !/twilio/i.test(lt1.Body) && lt1.Body.length <= 300, 'the owners\' LSA text: "(901) 555-7001" (tap to call) + our recording on the CRM lead page (never a Twilio URL), ≤ 300', lt1 && [lt1.Body.length, lt1.Body]);
+  ok(lt1 && /\(901\) 555-7001/.test(lt1.Body) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-c1&rec=1/.test(lt1.Body) && !/twilio/i.test(lt1.Body) && lt1.Body.length <= LI_MAX, 'the owners\' LSA text: "(901) 555-7001" (tap to call) + our recording on the CRM lead page (never a Twilio URL), ≤ 300', lt1 && [lt1.Body.length, lt1.Body]);
   ok(lt1 && lt1.Body.indexOf(SA._lsaCode('LI-c1')) > 0 && /Reply GOOD/.test(lt1.Body), 'the code and the GOOD / BAD hint stay (the excerpt is what gets shortened)', lt1 && lt1.Body);
-  ok(lt2 && /no number yet — open lead/.test(lt2.Body) && /▶ Google LSA: https:\/\/ads\.google\.com\/localservices\/lead\/1234567890/.test(lt2.Body) && lt2.Body.length <= 300, 'no number → "no number yet — open lead" + the lead\'s Google LSA page, ≤ 300', lt2 && [lt2.Body.length, lt2.Body]);
+  ok(lt2 && /no number yet — open lead/.test(lt2.Body) && /▶ Google LSA: https:\/\/ads\.google\.com\/localservices\/lead\/1234567890/.test(lt2.Body) && lt2.Body.length <= LI_MAX, 'no number → "no number yet — open lead" + the lead\'s Google LSA page, ≤ 300', lt2 && [lt2.Body.length, lt2.Body]);
   SMS.length = 0;
   /* OWNWEEK (owner 12/9: "LSA reminders → in-CRM only"): the 5 PM "not marked yet" reminder was a text to the Owners (number + recording
      link); it is now the office's "⭐ Mark Google call" To-Do (LSAUNM_<lead>) with the number and the CRM lead link — no text */
   const un = await SA.lsaUnmarkedText(item('LI-c1')); const ut = (getKv('gc_office_tasks') || []).find(x => x.id === 'LSAUNM_LI-c1') || {};
   ok(!SMS.length && un.crmOnly && /\(901\) 555-7001/.test(ut.label || '') && /#leads&lead=\w/.test(ut.note || ''), 'the 5 PM "not marked yet" reminder: no text — the office To-Do with the number + the CRM lead link', [un, ut]);
   SMS.length = 0;
+  /* PMTEXTONLY (owner 12/18 "assigned you lead with phone number and link to lsa"): BEFORE "Google LSA lead <code> for you … no number yet
+     … ▶ recording"; AFTER "GrayCo: <first> assigned you a lead: <name>[ · <phone>] · CRM: <link>[ · LSA: <Google link>]". The leads carry
+     Ann's assignment record (what her assignment stamps), the only way a PM gets a lead text */
+  setKv('gc_lead_inbox', (getKv('gc_lead_inbox') || []).map(x => Object.assign({}, x, { pm: 'Pat Miller', pmEmail: EM.pat, assignedBy: 'Ann Owner' })));
   await SA.pmAssignText({ name: 'Pat Miller', email: EM.pat }, { leadId: 'LI-c2', by: 'Ann Owner', notes: LONG });
   const pb = (toPh(PAT)[0] || {}).Body || '';
-  ok(/no number yet — open lead/.test(pb) && /ads\.google\.com\/localservices\/lead\/1234567890/.test(pb) && pb.indexOf(SA._lsaCode('LI-c2')) > 0 && pb.length <= 300, 'the PM\'s Google LSA lead text: "no number yet — open lead" + the Google LSA link + the code, ≤ 300 (notes shortened)', [pb.length, pb]);
+  ok(/^GrayCo: Ann assigned you a lead: New caller · no phone number yet · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-c2 · LSA: https:\/\/ads\.google\.com\/localservices\/lead\/1234567890/.test(pb) && pb.length <= 300, 'the PM\'s Google LSA lead text, no number yet: the CRM link + the Google LSA link, ≤ 300', [pb.length, pb]);
   await SA.pmAssignText({ name: 'Pat Miller', email: EM.pat }, { leadId: 'LI-c1', by: 'Ann Owner', notes: LONG });
-  const pb1 = (toPh(PAT).find(x => x.Body.indexOf(SA._lsaCode('LI-c1')) > 0) || {}).Body || '';
-  ok(/📞 \(901\) 555-7001/.test(pb1) && /&rec=1/.test(pb1) && pb1.length <= 300, 'with a number and our recording: both, ≤ 300', [pb1.length, pb1]);
+  const pb1 = (toPh(PAT).find(x => /LEADIN-c1/.test(x.Body)) || {}).Body || '';
+  ok(/^GrayCo: Ann assigned you a lead: .* · \(901\) 555-7001 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-c1/.test(pb1) && !/twilio/i.test(pb1) && pb1.length <= 300, 'with a number: the number + the CRM link (the recording is on the CRM lead), ≤ 300', [pb1.length, pb1]);
 
   console.log('8. 📨 Send welcome text');
   world(); T = TUE10;

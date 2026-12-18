@@ -93,8 +93,12 @@ let sid0 = 0; const txt = (ph, body) => SA.staffInbound(ph, body, 'SMT' + (++sid
   let r = await SP.send({ leadId: 'L-w1', to: EM.pat, note: 'Wants a roof inspection Thursday', lead: WEBL }, OFFICE);
   const pt = (toPh(PAT)[0] || {}).Body || '';
   ok(r.ok && r.sms === 'sent' && r.to === 'Pat Miller' && r.role === 'pm' && /^[A-Z0-9]{7}$/.test(r.sid), 'sent: Pat Miller (PM), the text went', r);
-  ok(/^GrayCo: Lead for you from Olive: Cora Tomer · 12 Oak St, Bartlett 📞 \(901\) 555-7001/.test(pt), 'the text: "Lead for you from Olive", the name, the address, the number to tap', pt);
-  ok(pt.indexOf('Note: "Wants a roof inspection Thursday"') > 0 && pt.indexOf('Open: crm.grayco-cs.com/#sp=' + r.sid) > 0 && !/👍|GOOD/.test(pt) && pt.length <= 460, 'the note + the link to the lead (#sp=<id>); no Google links on a website lead; ≤ 460', [pt.length, pt]);
+  /* BEFORE: "Lead for you from <first>: <name> · <address> 📞 <number> Note: … Open: #sp=<id>" (LSA: + 👍 / 👎 links, GOOD / BAD hint,
+     recording). AFTER (PMTEXTONLY, owner 12/18 "admin with my name - assigned you lead with phone number and link to lsa or whatever the lead
+     is"): the one PM lead text "GrayCo: <first> assigned you a lead: <name> · <phone> · CRM: <link>[ · LSA: <Google link>]"; the note,
+     the address, the Good / Bad marking and the recording are on the CRM lead (the rating text / To-Do follow, test_LSAFLOW2_fn). */
+  ok(/^GrayCo: Olive assigned you a lead: Cora Tomer · \(901\) 555-7001 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=L-w1$/.test(pt) && r.text === pt, 'the text: "Olive assigned you a lead", the name, the number, the CRM link (r.text is the text that went)', [pt, r.text]);
+  ok(!/👍|GOOD|LSA:/.test(pt) && pt.length <= 460, 'no Google links on a website lead; ≤ 460', [pt.length, pt]);
   ok(['+19015550000', '+19015550099'].indexOf(toPh(PAT)[0] && toPh(PAT)[0].From) >= 0 && toPh(PAT).length === 1 && SMS.length === 1, 'one text, from a GrayCo number, only to Pat', SMS.map(x => [x.To, x.From]));
   const t1 = trailOf('L-w1');
   ok(t1.length === 1 && t1[0].kind === 'sent' && t1[0].by === 'Olive Office' && t1[0].toEmail === EM.pat && t1[0].sms === 'sent' && t1[0].sid === r.sid, 'the trail: "sent by Olive Office to Pat Miller · text sent"', t1);
@@ -109,9 +113,9 @@ let sid0 = 0; const txt = (ph, body) => SA.staffInbound(ph, body, 'SMT' + (++sid
   SMS.length = 0; T += 5 * 60e3;
   r = await SP.send({ leadId: 'LEADIN-g1', to: EM.pat, note: 'Leak over the kitchen', lead: LSAL }, OFFICE);
   const code = SA._lsaCode('LI-g1'), gb = (toPh(PAT)[0] || {}).Body || '';
-  ok(r.ok && r.sms === 'sent' && gb.indexOf('GrayCo: Google LSA lead ' + code + ' for you from Olive: Lisa Caller · 9 Elm Cv 📞 (901) 555-7002') === 0, 'the text: "Google LSA lead <code> for you", name, address, number', gb);
-  ok(gb.indexOf('👍 Good: crm.grayco-cs.com/#sp=' + r.sid + '&v=g') > 0 && gb.indexOf('👎 Bad: crm.grayco-cs.com/#sp=' + r.sid + '&v=b') > 0, 'the 👍 Good / 👎 Bad links (the landing page marks it, as ?lsamark)', gb);
-  ok(gb.indexOf('reply GOOD ' + code + ' / BAD ' + code) > 0 && /▶ crm\.grayco-cs\.com\/#leads&lead=(LI|LEADIN)-g1&rec=1/.test(gb) && !/twilio/i.test(gb) && gb.length <= 460, 'the GOOD / BAD <code> reply hint + our recording link (never Twilio), ≤ 460', [gb.length, gb]);
+  /* PMTEXTONLY (as part 1): the LSA lead's one text; this lead has no Google lead link saved, so no "LSA:" part */
+  ok(r.ok && r.sms === 'sent' && /^GrayCo: Olive assigned you a lead: Lisa Caller · \(901\) 555-7002 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-g1$/.test(gb), 'the text: "Olive assigned you a lead", name, number, the CRM link', gb);
+  ok(!/twilio/i.test(gb) && toPh(PAT).length === 1 && gb.length <= 460, 'one text, never a Twilio link, ≤ 460', [gb.length, gb]);
   const it = item('LI-g1');
   ok(it.pm === 'Pat Miller' && it.pmEmail === EM.pat && /Olive Office \(📤 Send to PM\)/.test(it.assignedBy) && it.lwMade && it.lwMade.at && it.sentPm.sid === r.sid, 'the inbox item: Pat\'s, assigned by Olive (📤 Send to PM), a lead (lwMade) — not waiting', it);
   ok(require(path.join(SRC, '_lib/lead-watch.js')).waitState(Object.assign({}, LSAL, { pm: 'Pat Miller', pmEmail: EM.pat, assignedBy: 'Olive Office', lwMade: it.lwMade })) === '', 'LEADMAKE: not "waiting" (a person sent it)');
@@ -130,7 +134,7 @@ let sid0 = 0; const txt = (ph, body) => SA.staffInbound(ph, body, 'SMT' + (++sid
   console.log('4. sent again to someone else');
   SMS.length = 0; T += H;
   r = await SP.send({ leadId: 'L-w1', to: EM.est, note: 'Commercial side — please look', lead: WEBL }, ADMIN);
-  ok(r.ok && r.resend && r.prevTo === 'Sam Roofer' && r.role === 'estimator' && toPh(EST).length === 1 && /from Ann/.test(toPh(EST)[0].Body), 'allowed (an admin), the estimator texted; logged with who had it before', r);
+  ok(r.ok && r.resend && r.prevTo === 'Sam Roofer' && r.role === 'estimator' && toPh(EST).length === 1 && /^GrayCo: Ann assigned you a lead: /.test(toPh(EST)[0].Body), 'allowed (an admin), the estimator texted (PMTEXTONLY format); logged with who had it before', r);
   ok(trailOf('L-w1').filter(e => e.kind === 'sent').map(e => e.to).join(' → ') === 'Pat Miller → Sam Roofer → Eddie Est', 'the trail: Pat → Sam → Eddie', trailOf('L-w1').map(e => e.kind + ':' + e.to));
 
   console.log('5. who may send');
