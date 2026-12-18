@@ -2,6 +2,10 @@
 // head estimator / senior PM (TEXTRULES 2, switch lead_auto48) and not the 5 PM lead auto-assign (lead_auto_assign). An unclaimed lead
 // stays unassigned and stays in the 🙋 Unclaimed leads queue (PMs / APMs / estimators claim it); the office's lead ladder is unchanged.
 // Both stay admin switches (⚡ Automations): ON again → they assign as before. Made-up people; Supabase / Twilio / Resend mocked.
+// PMTEXTONLY (owner 12/18) replaced part of this: "Lead estimator gets auto assigned after 48 hours to jobs admin didn't set estimator
+// or pm for … If no lead estimator no one gets assigned" (_lib/roleassign.js rule C / D). BEFORE: a 49 h lead always stayed with nobody.
+// AFTER: it goes to the Lead Estimator role (the one person with the Estimator role) with ONE "Nobody assigned this lead in 48 h" text;
+// with nobody in that role it still stays with nobody, in the 🙋 queue, no text (the original checks, kept). The two old switches stay retired.
 // Usage: node tools/tests/test_NOAUTOASSIGN.mjs
 import { createRequire } from 'module'; import path from 'path';
 const require = createRequire(import.meta.url);
@@ -65,7 +69,10 @@ const USERS = [U.ann, U.ben, U.off, U.pat, U.est];
 const iso = ms => new Date(ms).toISOString(), H = 3600e3;
 const item = id => (getKv('gc_lead_inbox') || []).find(x => x.id === id);
 const nobody = x => !!x && !x.pm && !x.pmEmail && !x.estimator && !x.estimatorEmail && !x.apm && !x.assignee && !x.assigneeEmail && !x.auto48 && !(x.hold && x.hold.state === 'auto');
-function fresh(){ KV.clear(); SMS.length = 0; MAIL.length = 0; ESTR._reset && ESTR._reset(); ST._reset(); setKv('users', USERS); setKv('leads', []); setKv('gc_office_tasks', []); setKv('gc_lead_inbox', []); }
+/* noLeadEst: nobody in the Lead Estimator role (Eddie moved to PM, owner 12/18 "If no lead estimator no one gets assigned") */
+function fresh(noLeadEst){ KV.clear(); SMS.length = 0; MAIL.length = 0; ESTR._reset && ESTR._reset(); ST._reset();
+  const est2 = Object.assign({}, U.est, noLeadEst ? { role: 'Project Manager', title: 'Project Manager' } : {}); STAFF[EM.est] = [noLeadEst ? 'Project Manager' : 'Estimator', 'Eddie Est'];
+  setKv('users', USERS.map(u => u === U.est ? est2 : u)); setKv('leads', []); setKv('gc_office_tasks', []); setKv('gc_lead_inbox', []); }
 const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 'Website', origin: 'website', websiteLead: true, type: 'Residential', status: 'new', receivedAt: iso(T), contact: { name: 'Sam Sample ' + id, phone: '9015550101' } }, o || {});
 /* the one lead the clock may still give at 5 PM (LEADSADM autoOk): a commercial lead held for the lead estimator, 24 h old */
 const held = (id, o) => web(id, Object.assign({ type: 'Commercial', title: 'Office build-out at ' + id, receivedAt: iso(T - 30 * H), hold: { state: 'held', name: 'Eddie Est', email: EM.est, field: 'estimator', autoEst: true, label: 'Lead estimator', k: 'autoest', until: iso(Date.parse('2026-12-10T23:00:00Z')), at: iso(T - 30 * H) } }, o || {}));
@@ -76,14 +83,25 @@ const held = (id, o) => web(id, Object.assign({ type: 'Commercial', title: 'Offi
   ok(DEFAULTS.lead_auto48 === false, '"48-hour auto-assign to the head estimator" (lead_auto48) is OFF by default', DEFAULTS.lead_auto48);
   ok(!!AUTO.LIST.find(a => a.key === 'lead_auto48') && !!AUTO.LIST.find(a => a.key === 'lead_auto_assign'), 'both are still switches an admin can turn on (⚡ Automations)');
 
-  console.log('1. an unclaimed lead older than 48 hours stays unassigned and in the 🙋 queue');
-  fresh(); T = Date.parse('2026-12-10T16:00:00Z');
+  console.log('1. rule D: nobody holds the Lead Estimator role → an unclaimed lead older than 48 hours stays unassigned and in the 🙋 queue');
+  fresh(true); T = Date.parse('2026-12-10T16:00:00Z');
   setKv('gc_lead_inbox', [web('LI-a1', { receivedAt: iso(T - 49 * H) })]);
   let r = await BI._lib.releaseHolds([]);
   let a1 = item('LI-a1');
   ok(nobody(a1), '49 h old, nobody has it → still nobody (no head estimator / senior PM)', { a1, auto48: r.auto48 });
   ok(!!(a1 && a1.lq && a1.lq.queuedAt) && LQ.queueOf(getKv('gc_lead_inbox'), []).some(x => s(x.id) === 'LI-a1' || s(x.inboxId) === 'LI-a1' || /LI-a1|a1/.test(JSON.stringify(x))), 'it is in the 🙋 Unclaimed leads queue (PMs / APMs / estimators can claim it)', { lq: a1 && a1.lq, q: LQ.queueOf(getKv('gc_lead_inbox'), []) });
   ok(!SMS.some(x => /yours|assigned/i.test(String(x.Body))), 'no "now yours" assign text to anyone', SMS);
+
+  console.log('1b. rule C (PMTEXTONLY, owner 12/18): someone holds the Lead Estimator role → the 49 h lead is his, ONE text');
+  fresh(); T = Date.parse('2026-12-10T16:00:00Z');
+  setKv('gc_lead_inbox', [web('LI-c1', { receivedAt: iso(T - 49 * H) })]);
+  r = await BI._lib.releaseHolds([]);
+  const c1 = item('LI-c1'), toEst = SMS.filter(x => x.To === '+1' + U.est.cell);
+  ok(c1 && c1.estimator === 'Eddie Est' && c1.estimatorEmail === EM.est && !c1.pm && !c1.pmEmail, 'the 49 h lead goes to the Lead Estimator (Eddie, the one Estimator) — no PM set', c1);
+  ok(toEst.length === 1 && /^GrayCo: Nobody assigned this lead in 48 h — it's yours: Sam Sample LI-c1 · \(901\) 555-0101 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=/.test(toEst[0].Body), 'he gets ONE text: "Nobody assigned this lead in 48 h — it\'s yours" with the number and the CRM link', toEst);
+  ok(SMS.length === toEst.length, 'nobody else is texted (no PM, no Owner)', SMS.map(x => x.To));
+  r = await BI._lib.releaseHolds([]);
+  ok(SMS.length === 1 && item('LI-c1').estimator === 'Eddie Est', 'the next run changes nothing and texts nobody again', SMS.length);
 
   console.log('2. a held lead past 5 PM stays unassigned');
   fresh(); T = Date.parse('2026-12-10T16:00:00Z');
@@ -94,9 +112,9 @@ const held = (id, o) => web(id, Object.assign({ type: 'Commercial', title: 'Offi
   ok(nobody(h1) && h1.hold && h1.hold.state === 'held', '5:01 PM: the commercial lead held for the lead estimator is not given to him — it stays "Suggested"', { h1, r: r.dflt });
   ok(nobody(w1), '5:01 PM: the website lead nobody has stays unassigned', w1);
 
-  console.log('3. NOAUTO2 (owner 12/17: "No one gets auto assigned now"): a stored ON no longer assigns — both switches are retired');
+  console.log('3. NOAUTO2 (owner 12/17: "No one gets auto assigned now"): a stored ON no longer assigns — both switches are retired (no Lead Estimator, so rule C cannot take it)');
   AUTO_ON = Object.assign({}, AUTO_ON, { lead_auto48: true, lead_auto_assign: true }); AUTO._t.reset();
-  fresh(); T = Date.parse('2026-12-10T16:00:00Z');
+  fresh(true); T = Date.parse('2026-12-10T16:00:00Z');
   setKv('gc_lead_inbox', [web('LI-b1', { receivedAt: iso(T - 49 * H) })]);
   r = await BI._lib.releaseHolds([]);
   const b1 = item('LI-b1');

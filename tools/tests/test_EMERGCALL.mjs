@@ -184,14 +184,17 @@ console.log('EMERGCALL — signatures');
   ok((await post(SITE + '?event=ecallkey&id=EC-LI-1&step=0', { CallSid: 'CAout', Digits: '1' }, { signUrl: SITE + '?event=ecallkey&id=EC-OTHER&step=0' })).statusCode === 403, 'ecallkey signed for another id → 403');
   ok((await post(c.StatusCallback, { CallSid: 'CAout', CallStatus: 'no-answer' }, { noSig: true })).statusCode === 403 && CALLS.length === 1, 'ecallstatus without signature → 403, no next call');
 }
-console.log('EMERGCALL — the lead alert registers it');
+console.log('EMERGCALL — the lead alert no longer registers it (PMTEXTONLY)');
 {
   world();
   const E = require(path.join(SRC, '_lib/emergency.js'));
   ok(E.isEmergency({ title: 'Tree fell on my house', detail: '' }) && require(path.join(SRC, '_lib/emergcall.js')).kindOf({ title: 'Tree fell on my house' }) === 'a tree on the house', 'a tree on the house is an emergency and is said as "a tree on the house"');
   ok(require(path.join(SRC, '_lib/emergcall.js')).kindOf({ title: 'Kitchen fire, smoke everywhere' }) === 'a fire', 'fire → "a fire"');
   const src = require('fs').readFileSync(path.join(SRC, '_lib/bid-alerts.js'), 'utf8');
-  ok(/require\('\.\/emergcall\.js'\)\.make\(\{ env, now, kvGet, kvCas \}\)\.register\(x, raw\[x\.id\]\)/.test(src), 'bid-alerts emergency() registers each emergency lead (once per lead, after its claim)');
+  /* BEFORE: bid-alerts emergency() registered every keyword emergency for the automated calls. AFTER (PMTEXTONLY, owner 12/18: "a fake
+     emergency must never ring anyone, not even once"): nothing at intake rings anyone — only a vetted emergency starts the chain
+     (_lib/emergladder.js canStartEmergency; covered by test_PMTEXTONLY). The calls above (emergcall.js) still run for ones already registered. */
+  ok(!/require\('\.\/emergcall\.js'\)\.make\([^)]*\)\.register\(/.test(src) && /emergladder\.js canStartEmergency|only a VETTED emergency/.test(src), 'bid-alerts never registers a keyword emergency for calls (only a vetted emergency rings anyone)');
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
