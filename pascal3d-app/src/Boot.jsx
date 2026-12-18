@@ -58,6 +58,7 @@ export function Boot() {
         <span className="p3d-job" data-p3d-job>{jobName || id}</span>
         <span className="p3d-sp" />
         {st.phase === 'open' ? <span className={'p3d-pill ' + save.kind} data-p3d-save={save.kind} role="status" aria-live="polite">{save.text}</span> : null}
+        {st.phase === 'open' ? <button type="button" className="p3d-btn" onClick={() => window.dispatchEvent(new CustomEvent('p3d:elec'))} data-p3d-elec title="Panels, devices, circuits, panel schedule, load calc and quantities">⚡ Electrical</button> : null}
         <button type="button" className="p3d-btn" onClick={() => setAbout(true)} data-p3d-about>About</button>
         <button type="button" className="p3d-btn" onClick={close} data-p3d-close>{inCrm() ? 'Close' : 'Back to the CRM'}</button>
       </div>

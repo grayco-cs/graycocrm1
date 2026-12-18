@@ -1,1 +1,0 @@
-import{Am as e,Mm as t}from"./EditorHost-DfkG2D7h.js";import{n}from"./index-DUCrz70r.js";var r=n(),i=()=>r.jsxs(r.Fragment,{children:[r.jsx(t,{}),r.jsx(e,{})]});export{i as default};

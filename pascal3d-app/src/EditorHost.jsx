@@ -10,6 +10,18 @@ import { CATALOG_ITEMS } from '@pascal-app/editor/catalog';
 import { api } from './api.js';
 import { findPlan, planToScene } from './fromPlan.mjs';
 import { applyPlan, addOneWall, wallsNow, levelIds } from './apply.js';
+/* patch P3DELEC: the ⚡ Electrical layer — saved inside this job's scene as "gcElectrical" (same save, same version archive) */
+import { elec } from './elec/store.js';
+import { ElecDrawer } from './elec/ElecPanel.jsx';
+import { Elec3D } from './elec/Elec3D.jsx';
+
+/* the scene as saved: Pascal's graph + the electrical model; an older scene (r274) simply has no gcElectrical */
+function splitScene(text) {
+  let j = null; try { j = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { j = null; }
+  if (!j || typeof j !== 'object') return { graph: null, electrical: null };
+  const electrical = j.gcElectrical || null; const graph = Object.assign({}, j); delete graph.gcElectrical;
+  return { graph, electrical };
+}
 
 /* everything Pascal would fetch comes from our own site (or is not fetched at all) */
 configureViewer({
@@ -34,6 +46,10 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
   const conv = useRef(null);
   const status = useRef({ kind: 'mut', text: 'Opening…' });
   const say = (kind, text) => { status.current = { kind, text }; onStatus({ kind, text }); };
+  const opened = useRef(null);
+  if (!opened.current) { opened.current = splitScene(loaded.scene); elec.load(opened.current.electrical); }
+  const lastGraph = useRef(opened.current.graph);
+  const withElec = (graph) => JSON.stringify(Object.assign({}, graph, { gcElectrical: elec.get() }));
 
   useEffect(() => { ready().then(() => setOk(true), (e) => setErr(String((e && e.message) || e))); }, []);
   /* on a phone the model gets the screen: Pascal's side panel starts folded away */
@@ -51,7 +67,7 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
       if (!Q.pending) say('', '✓ All saved');
     } else if (r.status === 409) {
       const l = await api('load', { id });
-      if (l.ok && l.scene) { rev.current = l.rev; try { applySceneGraphToEditor(JSON.parse(l.scene)); } catch (e) { /* ignore */ } }
+      if (l.ok && l.scene) { rev.current = l.rev; try { const sp = splitScene(l.scene); lastGraph.current = sp.graph; applySceneGraphToEditor(sp.graph); elec.load(sp.electrical); } catch (e) { /* ignore */ } }
       Q.pending = null;
       say('warn', 'A newer copy was opened');
       return;
@@ -71,14 +87,31 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
   /* Pascal's autosave hands over the whole scene graph (debounced) after every change */
   const handleSave = useCallback(async (graph) => {
     if (!graph || !graph.nodes) return;
-    q.current.pending = { json: JSON.stringify(graph), at: new Date().toISOString(), count: Object.keys(graph.nodes).length };
+    lastGraph.current = graph;
+    q.current.pending = { json: withElec(graph), at: new Date().toISOString(), count: Object.keys(graph.nodes).length };
     await flush();
   }, [flush]);
 
-  const handleLoad = useCallback(async () => {
-    if (!loaded.scene) return null;
-    try { return JSON.parse(loaded.scene); } catch (e) { return null; }
-  }, []);
+  const handleLoad = useCallback(async () => opened.current.graph, []);
+
+  /* an electrical edit saves the scene too (Pascal's autosave only sees its own changes); a short pause gathers quick edits */
+  useEffect(() => {
+    let t = 0;
+    elec.onEdit(() => {
+      clearTimeout(t);
+      say('warn', 'Saving…');
+      t = setTimeout(() => {
+        const s = useScene.getState();
+        const graph = lastGraph.current || { nodes: s.nodes, rootNodeIds: s.rootNodeIds };
+        if (!graph || !graph.nodes) return;
+        q.current.pending = { json: withElec(graph), at: new Date().toISOString(), count: Object.keys(graph.nodes).length };
+        flush();
+      }, 500);
+    });
+    const toggle = () => elec.setUi((u) => ({ open: !u.open }));
+    window.addEventListener('p3d:elec', toggle);
+    return () => { elec.onEdit(null); clearTimeout(t); window.removeEventListener('p3d:elec', toggle); };
+  }, [flush]);
 
   /* a new model: start it from the PlanBuilder plan once the editor's empty scene is there */
   useEffect(() => {
@@ -127,7 +160,9 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
         onSave={handleSave}
         guardAgainstSceneWipe
         layoutVersion="v1"
+        viewerSceneSlot={<Elec3D />}
       />
+      <ElecDrawer />
     </div>
   );
 }

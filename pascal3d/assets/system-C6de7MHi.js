@@ -1,1 +1,0 @@
-import{h as e,hh as t}from"./EditorHost-DfkG2D7h.js";import{n}from"./index-DUCrz70r.js";var r=n();function i(){return r.jsx(t,{geometryAdapter:e})}export{i as default};

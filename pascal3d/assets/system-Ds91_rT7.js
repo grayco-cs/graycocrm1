@@ -1,0 +1,1 @@
+import{Am as e,Mm as t}from"./EditorHost-17Pbidcl.js";import{n}from"./index-YJ5ltPnU.js";var r=n(),i=()=>r.jsxs(r.Fragment,{children:[r.jsx(t,{}),r.jsx(e,{})]});export{i as default};

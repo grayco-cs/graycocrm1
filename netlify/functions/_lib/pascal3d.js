@@ -73,6 +73,19 @@ async function save(D, who, id, b){
   return { ok: true, id, rev: next.rev, at: now, by: next.by, kept: history.length };
 }
 
+/* patch P3DELEC: handoff — only the ⚡ Electrical "Send to estimate" payload saved with the current model (quantities and
+   units, never prices), for the CRM's "⚡ Electrical → estimate" button. An older model with no electrical gives null. */
+async function handoff(D, id){
+  const cur = rec(await D.get(curPath(id)));
+  if (!cur || typeof cur.scene !== 'string') return { ok: true, id, handoff: null, rev: cur ? +cur.rev || 0 : 0 };
+  let h = null;
+  try { const j = JSON.parse(cur.scene); h = j && j.gcElectrical && j.gcElectrical.handoff; } catch (e) { h = null; }
+  const lines = h && Array.isArray(h.lines) ? h.lines.filter(function(l){ return l && s(l.desc) && +l.qty > 0; }).map(function(l){
+    return { key: s(l.key).slice(0, 200), desc: s(l.desc).slice(0, 200), qty: +l.qty, unit: s(l.unit).slice(0, 8) || 'EA', group: s(l.group).slice(0, 40), cat: 'Electrical' };
+  }) : [];
+  return { ok: true, id, rev: +cur.rev || 0, handoff: h ? { at: s(h.at), trade: 'Electrical', allowancePct: +h.allowancePct || 0, lines } : null };
+}
+
 /* versions: the archive list; version: one archived copy (to look at / restore by saving it again from the page) */
 async function version(D, id, rev){
   const cur = rec(await D.get(curPath(id))); if (!cur) return { ok: false, code: 404, error: 'No model saved for this job yet.' };
@@ -91,6 +104,7 @@ async function act(D, who, body){
   if (op === 'load') return load(D, id);
   if (op === 'save') return save(D, who, id, body);
   if (op === 'version') return version(D, id, body.rev);
+  if (op === 'handoff') return handoff(D, id);
   return { ok: false, code: 400, error: 'Unknown request.' };
 }
 
@@ -131,4 +145,4 @@ function realDeps(){
   };
 }
 
-module.exports = { BUCKET, KEEP, safeId, allowed, act, load, save, version, realDeps, _t: { curPath, verPath } };
+module.exports = { BUCKET, KEEP, safeId, allowed, act, load, save, version, handoff, realDeps, _t: { curPath, verPath } };
