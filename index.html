@@ -266473,7 +266473,7 @@ function planbuilder(el){
   if (!el || el.__pb) return; el.__pb = 1; css();
   var pid = ''; try { pid = s(sessionStorage.getItem('grayco_openpid')); } catch (e) {}
   var url = '/planbuilder/' + (pid ? '?job=' + encodeURIComponent(pid) : '');   /* patch PBEST: the open job's plan (or a new plan tied to it); none → PlanBuilder's own 📁 Projects */
-  var head = '<div class="mws-pb"><div class="mws-pbh"><b>📐 PlanBuilder</b><span class="mws-sub">Floor plans, 3D and a priced estimate from the drawing — the same sign-in as the CRM.</span><span class="mws-sp"></span><a class="mws-btn" href="' + url + '" target="_blank" rel="noopener" data-mws-pbx>Open in a new window ↗</a></div>';
+  var head = '<div class="mws-pb"><div class="mws-pbh"><b>📐 PlanBuilder</b><span class="mws-sub">Floor plans, 3D and a priced estimate from the drawing — the same sign-in as the CRM.</span><span class="mws-sp"></span>' + (pid && W._gcP3D ? W._gcP3D.btn(pid) : '') + '<a class="mws-btn" href="' + url + '" target="_blank" rel="noopener" data-mws-pbx>Open in a new window ↗</a></div>';
   var mount = function(){ el.innerHTML = head + '<iframe src="' + url + '" title="PlanBuilder" allow="clipboard-write; fullscreen" data-pid="' + esc(pid) + '"></iframe></div>'; };
   if (!pbPrepNeeded()) return mount();   /* JOBBTNS */
   el.innerHTML = head + '<div class="mws-empty" data-pb-prep>Getting PlanBuilder ready in this browser (the first time only: its products are matched to the CRM prices)…</div></div>';
@@ -336050,6 +336050,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="subreview.js" defer></script>   <!-- patch SUBREVIEW: sub & bid portal decisions (owner 12/14) -->
 <script src="invonce-ui.js" defer></script>   <!-- patch INVONCE: one invite per sub per job · Who to invite · approved subs only -->
 <script src="schedreview.js" defer></script>   <!-- __GC_PATCH_SCHEDREVIEW__: forecast, weather-day note, sub picks wait for the PM, remembered schedule view -->
+<script src="pascal3d-crm.js"></script>   <!-- patch PASCAL3D --> <!-- 🧊 3D model button on PlanBuilder; the editor is /pascal3d/ -->
 <script src="estloop.js"></script>   <!-- patch ESTLOOP: estimate → Pipeline only through ✅ Approvals; Bidding until an estimate is posted -->
 <script src="rowfix.js"></script>   <!-- patch ROWFIX: Projects rows, their decorations and clicks resolve by job id -->
 <script src="lowbid-core.js"></script>   <!-- patch LOWBID: low-bid rules + the thresholds block (pure; the test uses the same file) -->

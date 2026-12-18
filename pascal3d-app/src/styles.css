@@ -1,0 +1,78 @@
+/* patch PASCAL3D: the 3D page's styles. Tailwind builds the classes Pascal's editor uses (its code ships as source / dist in
+   node_modules, scanned below at build time); the GrayCo bar on top is plain CSS (.p3d-*). No navy. */
+@import "tailwindcss";
+@import "@pascal-app/viewer/ui/theme.css";
+@source "../node_modules/@pascal-app/viewer/dist";
+@source "../node_modules/@pascal-app/editor/src";
+@source "../node_modules/@pascal-app/nodes/dist";
+@source "./";
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-pixel: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-barlow: ui-sans-serif, system-ui, sans-serif;
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --sidebar: #f6f6f5;
+  --sidebar-foreground: #292524;
+  --sidebar-primary: #0e7490;
+  --sidebar-primary-foreground: #fafaf9;
+  --sidebar-accent: #ecebe9;
+  --sidebar-accent-foreground: #0c0a09;
+  --sidebar-border: rgba(0, 0, 0, 0.08);
+  --sidebar-ring: #0e7490;
+  --p3d-bg: #fafaf9; --p3d-card: #ffffff; --p3d-line: #e7e5e4; --p3d-ink: #1c1917; --p3d-mut: #78716c; --p3d-pri: #0e7490;
+  --p3d-ok: #166534; --p3d-okb: #dcfce7; --p3d-warn: #92400e; --p3d-warnb: #fef3c7; --p3d-bad: #991b1b; --p3d-badb: #fee2e2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --p3d-bg: #1c1917; --p3d-card: #292524; --p3d-line: #44403c; --p3d-ink: #f5f5f4; --p3d-mut: #a8a29e; --p3d-pri: #22d3ee;
+    --p3d-okb: #14532d; --p3d-ok: #bbf7d0; --p3d-warnb: #78350f; --p3d-warn: #fde68a; --p3d-badb: #7f1d1d; --p3d-bad: #fecaca; }
+}
+:root[data-theme="dark"] { --p3d-bg: #1c1917; --p3d-card: #292524; --p3d-line: #44403c; --p3d-ink: #f5f5f4; --p3d-mut: #a8a29e; --p3d-pri: #22d3ee;
+  --p3d-okb: #14532d; --p3d-ok: #bbf7d0; --p3d-warnb: #78350f; --p3d-warn: #fde68a; --p3d-badb: #7f1d1d; --p3d-bad: #fecaca; }
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  button, [role="button"], a { cursor: pointer; }
+}
+
+html, body, #root { margin: 0; height: 100%; }
+body { background: var(--p3d-bg); color: var(--p3d-ink); font: 13px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; overflow: hidden; }
+
+.p3d-shell { position: fixed; inset: 0; display: flex; flex-direction: column; }
+.p3d-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 6px 12px; box-sizing: border-box;
+  background: var(--p3d-card); border-bottom: 1px solid var(--p3d-line); color: var(--p3d-ink); z-index: 50; flex-wrap: wrap; }
+.p3d-bar b { font-size: 15px; white-space: nowrap; }
+.p3d-job { color: var(--p3d-mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 40vw; }
+.p3d-sp { flex: 1; }
+.p3d-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-weight: 700; font-size: 12px; white-space: nowrap;
+  background: var(--p3d-okb); color: var(--p3d-ok); }
+.p3d-pill.warn { background: var(--p3d-warnb); color: var(--p3d-warn); }
+.p3d-pill.bad { background: var(--p3d-badb); color: var(--p3d-bad); }
+.p3d-pill.mut { background: transparent; color: var(--p3d-mut); border: 1px solid var(--p3d-line); }
+.p3d-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--p3d-line); background: var(--p3d-card); color: var(--p3d-ink);
+  border-radius: 10px; padding: 6px 11px; font-weight: 700; font-size: 13px; font-family: inherit; min-height: 34px; text-decoration: none; white-space: nowrap; }
+.p3d-btn.pri { background: var(--p3d-pri); border-color: var(--p3d-pri); color: #fff; }
+.p3d-note { flex: 0 0 auto; padding: 7px 12px; background: var(--p3d-warnb); color: var(--p3d-warn); font-size: 13px; border-bottom: 1px solid var(--p3d-line); }
+.p3d-stage { position: relative; flex: 1 1 auto; min-height: 0; }
+.p3d-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+.p3d-card { max-width: 520px; width: 100%; background: var(--p3d-card); border: 1px solid var(--p3d-line); border-radius: 16px; padding: 20px; box-sizing: border-box; line-height: 1.5; }
+.p3d-card h1 { font-size: 19px; margin: 0 0 8px; }
+.p3d-card p { margin: 0 0 10px; color: var(--p3d-mut); }
+.p3d-sheet { position: fixed; inset: 0; background: rgba(12, 10, 9, .45); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 16px; box-sizing: border-box; }
+.p3d-sheet .p3d-card { max-height: 86vh; overflow: auto; }
+.p3d-lic { white-space: pre-wrap; font: 11px ui-monospace, Menlo, Consolas, monospace; background: var(--p3d-bg); border: 1px solid var(--p3d-line); border-radius: 10px; padding: 10px; color: var(--p3d-ink); }
+@media (max-width: 640px) { .p3d-job { max-width: 52vw; } .p3d-bar { gap: 6px; padding: 6px 10px; } .p3d-hide-sm { display: none; } }

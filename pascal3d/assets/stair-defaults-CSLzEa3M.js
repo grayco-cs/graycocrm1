@@ -1,0 +1,1 @@
+var e=`straight`,t=`front`,n=.25,r=.9,i=Math.PI/2,a=400*Math.PI/180,o=`none`,s=.9,c=`both`,l=.92;export{o as a,c,s as i,n as l,i as n,t as o,a as r,l as s,r as t,e as u};

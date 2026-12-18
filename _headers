@@ -49,3 +49,10 @@
 # patch LOADSPLIT: the page's script files are named by their content hash (tools/build_split.mjs): a published file never changes
 /gcb/*
   Cache-Control: public, max-age=31536000, immutable
+
+# patch PASCAL3D: the 🧊 3D model page (/pascal3d/, built from pascal3d-app/). Its script files are named by their content hash: kept a year.
+# The page talks to our own site and the CRM's Supabase project only (no Pascal account, AI, CDN or telemetry) — the browser enforces it.
+/pascal3d/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/pascal3d/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' data: blob: https://ieeonhpfahmwwecizdut.supabase.co; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'

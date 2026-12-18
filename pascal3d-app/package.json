@@ -1,0 +1,33 @@
+{
+  "name": "grayco-pascal3d",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "GrayCo CRM 3D model editor (Pascal Editor, MIT) for a lead's or job's PlanBuilder. Built by build.sh into ../pascal3d/.",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@pascal-app/core": "1.1.6",
+    "@pascal-app/editor": "1.1.6",
+    "@pascal-app/nodes": "1.1.6",
+    "@pascal-app/viewer": "1.1.6",
+    "@react-three/drei": "10.7.9",
+    "@react-three/fiber": "9.8.2",
+    "lucide-react": "1.91.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0",
+    "zustand": "5.0.8"
+  },
+  "devDependencies": {
+    "@iconify-json/carbon": "1.2.30",
+    "@iconify-json/lucide": "1.2.167",
+    "@iconify-json/mdi": "1.2.3",
+    "@iconify-json/ph": "1.2.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-react": "6.3.1",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.4"
+  }
+}

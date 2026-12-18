@@ -1,0 +1,17 @@
+// patch PASCAL3D: About — what this is, what it never does, and Pascal Editor's MIT licence notice (kept with the app as the licence asks).
+import LICENSE from '../LICENSE-PASCAL.txt?raw';
+
+export function About({ onClose }) {
+  return (
+    <div className="p3d-sheet" role="dialog" aria-modal="true" aria-label="About the 3D model" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="p3d-card" data-p3d-aboutbox>
+        <h1>About the 3D model</h1>
+        <p>An editable 3D model of this lead or job: walls, rooms, doors and windows, roofs, slabs, stairs and kitchen cabinets. It starts from the job's PlanBuilder drawing when there is one (only measured walls, openings and rooms are brought over) and is saved on GrayCo's site for this job, with the last 10 versions kept.</p>
+        <p>It runs on GrayCo's own site only: no Pascal account, no AI or "Architect" runs, no credits, nothing sent to Pascal or anyone else. Pascal's online furniture catalog is not included (its models are not licensed for us to copy). There are no prices in the 3D model.</p>
+        <p>Built with Pascal Editor (open source, MIT licence):</p>
+        <div className="p3d-lic">{LICENSE}</div>
+        <p style={{ marginTop: 12 }}><button type="button" className="p3d-btn pri" onClick={onClose}>Close</button></p>
+      </div>
+    </div>
+  );
+}

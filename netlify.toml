@@ -462,6 +462,12 @@
   to = "/404-not-public"
   status = 404
   force = true
+# patch PASCAL3D: the 3D model page's source (pascal3d-app/) is not served; the built page is /pascal3d/ (headers in _headers)
+[[redirects]]
+  from = "/pascal3d-app/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
 
 # ── 33.151: the portals ──────────────────────────────────────────────────────────────────────────────
 # portal.grayco-cs.com — "GrayCo Portal", ONE address for customers and subs (docs/SUB-PORTAL.md). It shows
