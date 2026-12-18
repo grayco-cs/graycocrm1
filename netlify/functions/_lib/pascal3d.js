@@ -166,6 +166,35 @@ async function version(D, id, rev){
   return { ok: true, id, rev: +old.rev, at: s(old.at), by: s(old.by), scene: typeof old.scene === 'string' ? old.scene : null };
 }
 
+/* patch P3DSPECREAD: specRead — read the finish specs for review (nothing is applied or saved here): the words of this job's plan
+   sets (the 🗂 Layers uploads' text.json), the bid job(s) linked to this lead / job (their plan / spec PDFs and trade scopes), and the
+   3D model's rooms / doors sent by the page. _lib/specread.js: rules first, then the AI only when its key is set. Staff only (the
+   role rule above); no prices come back. */
+function cleanModel(m){
+  m = rec(m) || {};
+  const one = function(x){ x = rec(x) || {}; return { id: s(x.id).slice(0, 80), name: s(x.name).slice(0, 120), number: s(x.number).slice(0, 32), mark: s(x.mark).slice(0, 32) }; };
+  return { rooms: arr(m.rooms).slice(0, 500).map(one).filter(function(x){ return x.id; }), doors: arr(m.doors).slice(0, 800).map(one).filter(function(x){ return x.id; }), windows: arr(m.windows).slice(0, 800).map(one).filter(function(x){ return x.id; }) };
+}
+async function specRead(D, id, b){
+  const SR = require('./specread.js');
+  const docs = [];
+  for (const u of arr(b.uploads).slice(0, 40)) {
+    const up = safeUpload(u); if (!up) continue;
+    const t = rec(await D.get(planDir(id, up) + 'text.json').catch(function(){ return null; }));
+    if (t && arr(t.pages).length) docs.push({ name: s(t.name) || 'Plan set', kind: 'plan', pages: arr(t.pages).map(function(pg){ return { page: +pg.page || null, text: s(pg.text) }; }) });
+  }
+  let jobs = [];
+  try { jobs = D.bidJobs ? arr(await D.bidJobs(id)) : []; } catch (e) { jobs = []; }
+  jobs.slice(0, 3).forEach(function(j){
+    arr(j.files).slice(0, 6).forEach(function(f){ if (f && f.buf) { const pages = SR.pdfPages(f.buf); if (pages.length) docs.push({ name: s(f.name) || 'Spec book', kind: 'spec', pages }); } });
+    SR.scopeDocs(j.tradeScopes).forEach(function(d){ docs.push(d); });
+    const sm = arr(j.specMats).map(function(x){ return s(x && (x.text || x.line || x.spec)); }).filter(Boolean);
+    if (sm.length) docs.push({ name: 'Specified materials', kind: 'scope', pages: [{ page: null, text: sm.join('\n').slice(0, 20000) }] });
+  });
+  const out = await SR.read(docs, cleanModel(b.model), { aiReady: D.aiReady, ask: D.ask });
+  return Object.assign({ ok: true, id }, out);
+}
+
 async function act(D, who, body){
   body = body && typeof body === 'object' ? body : {};
   const id = safeId(body.id);
@@ -178,6 +207,7 @@ async function act(D, who, body){
   if (op === 'version') return version(D, id, body.rev);
   if (op === 'handoff') return handoff(D, id);
   if (op === 'specHandoff') return specHandoff(D, id);   /* patch P3DSPECS */
+  if (op === 'specRead') return specRead(D, id, body);   /* patch P3DSPECREAD */
   if (op === 'planUpload') return planUpload(D, id, body);   /* patch P3DLAYERS */
   if (op === 'planCommit') return planCommit(D, id, body);
   if (op === 'planText') return planText(D, id, body);
@@ -222,6 +252,25 @@ function realDeps(){
       const j = await r.json().catch(function(){ return {}; }); const u = s(j && (j.signedURL || j.signedUrl || j.url));
       return u ? (/^https:\/\//.test(u) ? u : sbUrl() + '/storage/v1' + (u[0] === '/' ? '' : '/') + u) : '';
     },
+    /* patch P3DSPECREAD: the bid job(s) linked to this lead / job (sp_rows jobs: crmProjectId / crmLeadId) — their spec / plan PDFs
+       (≤ 4 files, ≤ 30 MB each, spec books first) and trade scopes; the AI reader (only with its key) */
+    bidJobs: async function(pid){
+      const IO = require('./planscope-io.js'), X = IO._D;
+      let rows = [];
+      for (const col of ['data->>crmProjectId', 'data->>crmLeadId']) { try { rows = rows.concat(await X.listRows([X.eq('collection', 'jobs'), X.eq(col, pid)])); } catch (e) { /* none */ } }
+      const seen = {}; const jobs = rows.map(function(r){ return r && r.data ? r.data : null; }).filter(function(j){ if (!j || !s(j.id) || seen[j.id]) return false; seen[j.id] = 1; return !/archived|deleted/i.test(s(j.status)); }).slice(0, 2);
+      const out = [];
+      for (const j of jobs) {
+        let items = []; try { items = IO.planFiles(await X.plansOf(j.id)); } catch (e) { items = []; }
+        items.sort(function(a, b2){ return (/spec|finish|project manual/i.test(s(b2.name) + ' ' + s(b2.category)) - /spec|finish|project manual/i.test(s(a.name) + ' ' + s(a.category))); });
+        const files = [];
+        for (const f of items.slice(0, 4)) { if (+f.size > 30 * 1048576) continue; const buf = await X.fileBytes(f.fileRef).catch(function(){ return null; }); if (Buffer.isBuffer(buf)) files.push({ name: s(f.name), buf }); }
+        out.push({ id: s(j.id), title: s(j.title), files, tradeScopes: arr(j.tradeScopes), specMats: [] });
+      }
+      return out;
+    },
+    aiReady: function(){ return require('./ai.js').ready(); },
+    ask: function(o){ return require('./ai.js').ask(o); },
     info: async function(p){
       const u = sbUrl() + '/storage/v1/object/' + BUCKET + '/' + enc(p);
       let r = await fetch(u, { method: 'HEAD', headers: SH() }).catch(function(){ return null; });

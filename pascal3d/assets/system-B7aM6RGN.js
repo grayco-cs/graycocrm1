@@ -1,1 +1,0 @@
-import{Im as e}from"./EditorHost-DWp5pWTL.js";import{n as t}from"./index-CB-FNln7.js";var n=t(),r=()=>n.jsx(e,{});export{r as default};

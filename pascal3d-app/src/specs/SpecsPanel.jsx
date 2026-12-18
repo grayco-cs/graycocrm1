@@ -12,8 +12,9 @@ import {
   specs, sync3d, geoNow, levelsNow, gridNow, makeGrid, glazing, assemblyIds, wallType, roof, addLevel, setLevelHeight, setElevation,
   saveFinish, archiveFinish, saveSpec, colorNow, faceColorNow, editSpecs,
 } from './specsStore.js';
+import { Read } from './ReadPanel.jsx';   /* patch P3DSPECREAD */
 
-const TABS = [['building', '🏢 Building'], ['finishes', '🎨 Finishes'], ['edit', '✏️ Edit'], ['schedules', '📋 Schedules'], ['qty', '🔢 Qty']];
+const TABS = [['building', '🏢 Building'], ['finishes', '🎨 Finishes'], ['edit', '✏️ Edit'], ['schedules', '📋 Schedules'], ['qty', '🔢 Qty'], ['read', '📖 Read specs']];
 export const say = (msg) => specs.setUi({ msg: msg || '' });
 
 export function useGeo() {
@@ -49,6 +50,7 @@ export function SpecsDrawer({ jobId }) {
         {ui.tab === 'edit' ? <Edit model={model} ui={ui} /> : null}
         {ui.tab === 'schedules' ? <Schedules model={model} /> : null}
         {ui.tab === 'qty' ? <Qty model={model} /> : null}
+        {ui.tab === 'read' ? <Read model={model} ui={ui} jobId={jobId} /> : null}
       </div>
     </aside>
   );
@@ -225,7 +227,8 @@ function Edit({ model, ui }) {
 /* ------------------------------------------------------------------ Schedules */
 function download(name, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = name;
-  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  document.body.appendChild(a); a.click(); a.remove();
+  const href = a.href; setTimeout(() => URL.revokeObjectURL(href), 60000);   /* freed after the browser has saved it (a local timer, no network) */
 }
 function SchedTable({ kind, title, sch }) {
   return (

@@ -1,0 +1,1 @@
+import{Qc as e}from"./EditorHost-C9w1Tj1x.js";import{ElevatorRenderer as t}from"./renderer-SX4faD22.js";import{n}from"./index-gsyCqJaj.js";var r=n();function i({node:n}){let i=e(e=>e.mode===`select`||e.isPreviewMode);return r.jsx(t,{node:n,interactionEnabled:i})}export{i as default};
