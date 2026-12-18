@@ -1,1 +1,0 @@
-import{BE as e,vx as t}from"./EditorHost-17Pbidcl.js";var n=()=>{let n=e(t);return{commitStep(r){n();try{return r()}finally{n=e(t)}},end(){n()}}};export{n as t};

@@ -136,3 +136,33 @@ body { background: var(--p3d-bg); color: var(--p3d-ink); font: 13px ui-sans-seri
   body.p3e-printing .noprint { display: none !important; }
   body, html, #root { overflow: visible !important; height: auto !important; }
 }
+
+/* patch P3DLAYERS: the 🗂 Plan layers drawer (.p3l-*). No navy. */
+.p3l-drawer { width: min(520px, 100%); }
+.p3l-up, .p3l-filter, .p3l-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; margin: 6px 0; }
+.p3l-up .p3e-f { flex: 1 1 180px; }
+.p3l-filter .p3e-f { flex: 0 1 200px; }
+.p3l-file { cursor: pointer; }
+.p3l-list { list-style: none; padding: 0; margin: 8px 0; }
+.p3l-row { border: 1px solid var(--p3d-line); border-radius: 12px; padding: 6px 8px; margin: 6px 0; background: var(--p3d-card); }
+.p3l-row.locked { background: var(--p3d-bg); }
+.p3l-row.arch { display: flex; align-items: center; gap: 6px; }
+.p3l-line .p3e-in { width: auto; flex: 1 1 110px; min-width: 0; }
+.p3l-name { font-weight: 700; }
+.p3l-lbl { font-size: 11.5px; color: var(--p3d-mut); margin: 0 0 2px 24px; }
+.p3l-op { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--p3d-mut); flex: 1 1 120px; }
+.p3l-op input { width: 100%; }
+.p3d-btn.on { background: var(--p3d-warnb); border-color: var(--p3d-warn); }
+.p3l-badge { font-size: 11px; font-weight: 800; border-radius: 999px; padding: 2px 8px; }
+.p3l-badge.ok { background: var(--p3d-okb); color: var(--p3d-ok); }
+.p3l-badge.warn { background: var(--p3d-warnb); color: var(--p3d-warn); }
+.p3l-tool { border: 2px solid var(--p3d-pri); border-radius: 12px; padding: 8px 10px; margin: 8px 0; background: var(--p3d-card); }
+.p3l-tool h3 { margin: 0 0 4px; font-size: 14px; }
+.p3l-pick { position: relative; border: 1px solid var(--p3d-line); border-radius: 8px; overflow: hidden; background: #fff; margin: 6px 0; }
+.p3l-pick img { display: block; width: 100%; height: auto; cursor: crosshair; user-select: none; }
+.p3l-noimg { padding: 30px 10px; text-align: center; }
+.p3l-pt { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #c2410c; border-radius: 50%; background: rgba(255,255,255,.7); font-size: 10px; font-weight: 800; line-height: 12px; text-align: center; pointer-events: none; color: #1c1917; }
+.p3l-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.p3l-prev { font-weight: 700; margin: 6px 0; }
+.p3l-arch summary { cursor: pointer; font-weight: 700; color: var(--p3d-mut); }
+@media (max-width: 640px) { .p3l-two { grid-template-columns: 1fr; } }

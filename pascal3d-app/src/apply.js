@@ -60,3 +60,14 @@ export function addOneWall(start, end, height) {
 export function wallsNow() {
   return Object.values(nodesNow()).filter((n) => n && n.type === 'wall').map((n) => ({ id: n.id, start: n.start, end: n.end, height: n.height }));
 }
+
+/* patch P3DLAYERS / P3DSPECS: one more level on top (floor-to-floor height in metres, optional) — Pascal's own add-level operation */
+export function addLevelAbove(height, name) {
+  const host = createAgentHost(liveSceneRuntime);
+  const ids = levelIds(); const lv = Object.values(nodesNow()).filter((n) => n && n.type === 'level').sort((a, b) => (+a.level || 0) - (+b.level || 0));
+  const top = lv.length ? lv[lv.length - 1].id : null;
+  const before = new Set(ids);
+  const r = run(host, () => addLevel(host.getNodes(), Object.assign({ position: 'above' }, name ? { name } : {}, height ? { height } : {}), { activeLevelId: top }));
+  const made = levelIds().filter((id) => !before.has(id));
+  return Object.assign({}, r, { levelId: r.levelId || made[0] || null });
+}

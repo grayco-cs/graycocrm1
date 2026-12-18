@@ -14,14 +14,19 @@ import { applyPlan, addOneWall, wallsNow, levelIds } from './apply.js';
 import { elec } from './elec/store.js';
 import { ElecDrawer } from './elec/ElecPanel.jsx';
 import { Elec3D } from './elec/Elec3D.jsx';
+/* patch P3DLAYERS: 🗂 Plan layers — saved inside the scene as "gcLayers"; each sheet is a Pascal guide underlay on a level */
+import { layers, prefetch } from './specs/layersStore.js';
+import { LayersDrawer } from './specs/LayersPanel.jsx';
 
-/* the scene as saved: Pascal's graph + the electrical model; an older scene (r274) simply has no gcElectrical */
+/* the scene as saved: Pascal's graph + GrayCo's layers (electrical, plan layers); an older scene simply has none of them */
+const EXTRA = ['gcElectrical', 'gcLayers'];
 function splitScene(text) {
   let j = null; try { j = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { j = null; }
-  if (!j || typeof j !== 'object') return { graph: null, electrical: null };
-  const electrical = j.gcElectrical || null; const graph = Object.assign({}, j); delete graph.gcElectrical;
-  return { graph, electrical };
+  if (!j || typeof j !== 'object') return { graph: null, electrical: null, layers: null };
+  const graph = Object.assign({}, j); EXTRA.forEach((k) => { delete graph[k]; });
+  return { graph, electrical: j.gcElectrical || null, layers: j.gcLayers || null };
 }
+function loadExtras(sp) { elec.load(sp.electrical); layers.load(sp.layers); }
 
 /* everything Pascal would fetch comes from our own site (or is not fetched at all) */
 configureViewer({
@@ -47,11 +52,12 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
   const status = useRef({ kind: 'mut', text: 'Opening…' });
   const say = (kind, text) => { status.current = { kind, text }; onStatus({ kind, text }); };
   const opened = useRef(null);
-  if (!opened.current) { opened.current = splitScene(loaded.scene); elec.load(opened.current.electrical); }
+  if (!opened.current) { opened.current = splitScene(loaded.scene); loadExtras(opened.current); }
   const lastGraph = useRef(opened.current.graph);
-  const withElec = (graph) => JSON.stringify(Object.assign({}, graph, { gcElectrical: elec.get() }));
+  const withElec = (graph) => JSON.stringify(Object.assign({}, graph, { gcElectrical: elec.get(), gcLayers: layers.get() }));
 
-  useEffect(() => { ready().then(() => setOk(true), (e) => setErr(String((e && e.message) || e))); }, []);
+  /* the sheet pictures are put in this browser's store before the editor draws its underlays (one signed link each, once) */
+  useEffect(() => { Promise.all([ready(), prefetch(layers.get(), id).catch(() => null)]).then(() => setOk(true), (e) => setErr(String((e && e.message) || e))); }, []);
   /* on a phone the model gets the screen: Pascal's side panel starts folded away */
   useEffect(() => { if (phone) { try { useSidebarStore.getState().setIsCollapsed(true); } catch (e) { /* ignore */ } } }, [phone, ok]);
 
@@ -67,7 +73,7 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
       if (!Q.pending) say('', '✓ All saved');
     } else if (r.status === 409) {
       const l = await api('load', { id });
-      if (l.ok && l.scene) { rev.current = l.rev; try { const sp = splitScene(l.scene); lastGraph.current = sp.graph; applySceneGraphToEditor(sp.graph); elec.load(sp.electrical); } catch (e) { /* ignore */ } }
+      if (l.ok && l.scene) { rev.current = l.rev; try { const sp = splitScene(l.scene); lastGraph.current = sp.graph; applySceneGraphToEditor(sp.graph); loadExtras(sp); } catch (e) { /* ignore */ } }
       Q.pending = null;
       say('warn', 'A newer copy was opened');
       return;
@@ -94,10 +100,10 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
 
   const handleLoad = useCallback(async () => opened.current.graph, []);
 
-  /* an electrical edit saves the scene too (Pascal's autosave only sees its own changes); a short pause gathers quick edits */
+  /* an electrical / layers edit saves the scene too (Pascal's autosave only sees its own changes); a short pause gathers quick edits */
   useEffect(() => {
     let t = 0;
-    elec.onEdit(() => {
+    const onEdit = () => {
       clearTimeout(t);
       say('warn', 'Saving…');
       t = setTimeout(() => {
@@ -107,10 +113,13 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
         q.current.pending = { json: withElec(graph), at: new Date().toISOString(), count: Object.keys(graph.nodes).length };
         flush();
       }, 500);
-    });
-    const toggle = () => elec.setUi((u) => ({ open: !u.open }));
-    window.addEventListener('p3d:elec', toggle);
-    return () => { elec.onEdit(null); clearTimeout(t); window.removeEventListener('p3d:elec', toggle); };
+    };
+    elec.onEdit(onEdit); layers.onEdit(onEdit);
+    /* one drawer at a time on the right */
+    const toggle = () => { layers.setUi({ open: false }); elec.setUi((u) => ({ open: !u.open })); };
+    const toggleL = () => { elec.setUi({ open: false }); layers.setUi((u) => ({ open: !u.open })); };
+    window.addEventListener('p3d:elec', toggle); window.addEventListener('p3d:layers', toggleL);
+    return () => { elec.onEdit(null); layers.onEdit(null); clearTimeout(t); window.removeEventListener('p3d:elec', toggle); window.removeEventListener('p3d:layers', toggleL); };
   }, [flush]);
 
   /* a new model: start it from the PlanBuilder plan once the editor's empty scene is there */
@@ -163,6 +172,7 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
         viewerSceneSlot={<Elec3D />}
       />
       <ElecDrawer />
+      <LayersDrawer jobId={id} />
     </div>
   );
 }

@@ -86,6 +86,65 @@ async function handoff(D, id){
   return { ok: true, id, rev: +cur.rev || 0, handoff: h ? { at: s(h.at), trade: 'Electrical', allowancePct: +h.allowancePct || 0, lines } : null };
 }
 
+/* patch P3DLAYERS: PLAN LAYERS — the plan sets and pictures a person lays under the model. The files live in this same private
+   bucket under the job, never on Pascal's hosted upload:
+     jobs/<id>/plans/<uploadId>/<safe name>.pdf|png|jpg|webp   the file as uploaded (a PDF up to 60 MB, a picture up to 25 MB)
+     jobs/<id>/plans/<uploadId>/<sheet>.jpg|png               each PDF page drawn as a sheet picture (up to 15 MB each)
+     jobs/<id>/plans/<uploadId>/text.json                     the words of each page (for the sheet labels and the spec reading)
+   The page uploads straight to the bucket through a one-time signed upload address made here (after the role check, the size cap
+   and the safe name), then "planCommit" checks the stored size. It reads the pictures back through signed links that last 10
+   minutes. A file over its cap is refused and never used; nothing here deletes a plan file (archive, never purge). */
+const PLAN_TYPES = { 'application/pdf': { ext: 'pdf', max: 60 * 1048576 }, 'image/png': { ext: 'png', max: 25 * 1048576 }, 'image/jpeg': { ext: 'jpg', max: 25 * 1048576 }, 'image/webp': { ext: 'webp', max: 25 * 1048576 } };
+const SHEET_MAX = 15 * 1048576, TEXT_MAX = 3 * 1048576, SIGN_SECS = 600, URLS_MAX = 120;
+function safeUpload(v){ v = s(v); return /^up[a-z0-9]{6,30}$/.test(v) ? v : ''; }
+/** a file name that is safe in a storage path: letters, digits, - _ . only, at most 80, the right extension */
+function safeName(name, ext){
+  let b = s(name).replace(/\.[A-Za-z0-9]{1,5}$/, '').normalize('NFKD').replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/\.+/g, '.').replace(/^[-.]+|[-.]+$/g, '').slice(0, 72);
+  if (!b) b = 'plan';
+  return b + '.' + ext;
+}
+function planDir(id, up){ return 'jobs/' + id + '/plans/' + up + '/'; }
+/* a path the page names must be one of this job's plan files (no climbing out, no other job) */
+function planPathOk(id, p){ p = s(p); const pre = 'jobs/' + id + '/plans/'; return p.indexOf(pre) === 0 && /^[A-Za-z0-9_.\/-]+$/.test(p) && p.indexOf('..') < 0 && p.split('/').length === 5 && /^up[a-z0-9]{6,30}$/.test(p.split('/')[3]) ? p : ''; }
+function capOf(p, role){ const ext = (/\.([a-z0-9]+)$/i.exec(p) || [])[1] || ''; if (role === 'sheet') return SHEET_MAX; if (ext === 'json') return TEXT_MAX; const t = Object.keys(PLAN_TYPES).find(function(k){ return PLAN_TYPES[k].ext === low(ext); }); return t ? PLAN_TYPES[t].max : 0; }
+async function planUpload(D, id, b){
+  const up = safeUpload(b.uploadId); if (!up) return { ok: false, code: 400, error: 'Which upload?' };
+  const type = low(b.type), T = PLAN_TYPES[type];
+  if (!T) return { ok: false, code: 415, error: 'Plans can be a PDF or a picture (PNG, JPG, WebP).' };
+  const role = b.role === 'sheet' ? 'sheet' : 'source';
+  if (role === 'sheet' && T.ext === 'pdf') return { ok: false, code: 415, error: 'A sheet is a picture.' };
+  const size = +b.size || 0, max = role === 'sheet' ? SHEET_MAX : T.max;
+  if (!(size > 0)) return { ok: false, code: 400, error: 'The file is empty.' };
+  if (size > max) return { ok: false, code: 413, error: 'Too big: ' + (role === 'sheet' ? 'a sheet picture' : T.ext === 'pdf' ? 'a plan PDF' : 'a picture') + ' can be up to ' + Math.round(max / 1048576) + ' MB.' };
+  const path = planDir(id, up) + safeName(b.name, T.ext);
+  const url = await D.signUpload(path);
+  if (!url) return { ok: false, code: 502, error: 'The plan store did not give an upload address.' };
+  return { ok: true, id, uploadId: up, path, url, max };
+}
+async function planCommit(D, id, b){
+  const p = planPathOk(id, b.path); if (!p) return { ok: false, code: 400, error: 'Not a plan file of this job.' };
+  const inf = await D.info(p); if (!inf) return { ok: false, code: 404, error: 'The upload did not arrive.' };
+  const cap = capOf(p, b.role === 'sheet' ? 'sheet' : 'source');
+  if (!cap || +inf.size > cap) return { ok: false, code: 413, error: 'Too big — not used.', size: +inf.size };
+  return { ok: true, id, path: p, size: +inf.size };
+}
+async function planText(D, id, b){
+  const up = safeUpload(b.uploadId); if (!up) return { ok: false, code: 400, error: 'Which upload?' };
+  const pages = arr(b.pages).slice(0, 400).map(function(pg, i){ return { page: +(pg && pg.page) || i + 1, text: s(pg && pg.text).slice(0, 40000) }; });
+  const doc = { v: 1, uploadId: up, name: s(b.name).slice(0, 160), at: new Date(D.now()).toISOString(), pages };
+  if (JSON.stringify(doc).length > TEXT_MAX) return { ok: false, code: 413, error: 'Too much text.' };
+  const path = planDir(id, up) + 'text.json';
+  await D.put(path, doc);
+  return { ok: true, id, path, pages: pages.length };
+}
+async function planUrls(D, id, b){
+  const paths = arr(b.paths).slice(0, URLS_MAX).map(function(p){ return planPathOk(id, p); });
+  if (paths.some(function(p){ return !p; })) return { ok: false, code: 400, error: 'Not a plan file of this job.' };
+  const urls = {};
+  for (const p of paths) { const u = await D.sign(p, SIGN_SECS); if (u) urls[p] = u; }
+  return { ok: true, id, urls, expiresIn: SIGN_SECS };
+}
+
 /* versions: the archive list; version: one archived copy (to look at / restore by saving it again from the page) */
 async function version(D, id, rev){
   const cur = rec(await D.get(curPath(id))); if (!cur) return { ok: false, code: 404, error: 'No model saved for this job yet.' };
@@ -105,6 +164,10 @@ async function act(D, who, body){
   if (op === 'save') return save(D, who, id, body);
   if (op === 'version') return version(D, id, body.rev);
   if (op === 'handoff') return handoff(D, id);
+  if (op === 'planUpload') return planUpload(D, id, body);   /* patch P3DLAYERS */
+  if (op === 'planCommit') return planCommit(D, id, body);
+  if (op === 'planText') return planText(D, id, body);
+  if (op === 'planUrls') return planUrls(D, id, body);
   return { ok: false, code: 400, error: 'Unknown request.' };
 }
 
@@ -132,6 +195,27 @@ function realDeps(){
       const r = await fetch(sbUrl() + '/storage/v1/object/' + BUCKET, { method: 'DELETE', headers: SH({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefixes: paths }) });
       return r.ok ? paths.length : 0;
     },
+    /* patch P3DLAYERS: a one-time signed upload address (the page PUTs the file to it), a 10-minute read link, the stored size */
+    signUpload: async function(p){
+      const r = await fetch(sbUrl() + '/storage/v1/object/upload/sign/' + BUCKET + '/' + enc(p), { method: 'POST', headers: SH({ 'Content-Type': 'application/json' }), body: '{}' });
+      if (!r.ok) return '';
+      const j = await r.json().catch(function(){ return {}; }); const u = s(j && (j.url || j.signedURL || j.signedUrl));
+      return u ? (/^https:\/\//.test(u) ? u : sbUrl() + '/storage/v1' + (u[0] === '/' ? '' : '/') + u) : '';
+    },
+    sign: async function(p, secs){
+      const r = await fetch(sbUrl() + '/storage/v1/object/sign/' + BUCKET + '/' + enc(p), { method: 'POST', headers: SH({ 'Content-Type': 'application/json' }), body: JSON.stringify({ expiresIn: secs || 600 }) });
+      if (!r.ok) return '';
+      const j = await r.json().catch(function(){ return {}; }); const u = s(j && (j.signedURL || j.signedUrl || j.url));
+      return u ? (/^https:\/\//.test(u) ? u : sbUrl() + '/storage/v1' + (u[0] === '/' ? '' : '/') + u) : '';
+    },
+    info: async function(p){
+      const u = sbUrl() + '/storage/v1/object/' + BUCKET + '/' + enc(p);
+      let r = await fetch(u, { method: 'HEAD', headers: SH() }).catch(function(){ return null; });
+      let n = r && r.ok ? +(r.headers.get('content-length') || 0) : 0;
+      if (!n) { r = await fetch(u, { headers: SH({ Range: 'bytes=0-0' }) }).catch(function(){ return null; }); if (!r || !(r.ok || r.status === 206)) return null;
+        const cr = s(r.headers.get('content-range')); n = +((/\/(\d+)$/.exec(cr) || [])[1] || r.headers.get('content-length') || 0); try { await r.arrayBuffer(); } catch (e) {} }
+      return { size: n };
+    },
     /* the CRM people record (gc_kv "users"), for the role */
     user: async function(email){
       try {
@@ -145,4 +229,4 @@ function realDeps(){
   };
 }
 
-module.exports = { BUCKET, KEEP, safeId, allowed, act, load, save, version, handoff, realDeps, _t: { curPath, verPath } };
+module.exports = { BUCKET, KEEP, safeId, allowed, act, load, save, version, handoff, realDeps, PLAN_TYPES, safeName, planPathOk, _t: { curPath, verPath } };
