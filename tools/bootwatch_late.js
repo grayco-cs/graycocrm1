@@ -171,7 +171,7 @@
   var autoT = null, lastType = 0, autoN = 0, autoT0 = 0, pill = null;
   var CFG = U.cfg;
   var HOME_V = /^(dashboard|projects|leads|invoices|expenses|estimates|schedule|approvals|subs|payments|files|customers|vendors|todo|allphotos|documents|changeorders|insurance|bidportal|mastercrm|list)$/;
-  var OK_ID = /^(gc-bw-|gc-upd-pill$|gc-boot-cover$|gc-bootsafe$|_gcFieldHomeOv$|_gcJobPick$|_gcJobDash$|_gcReloadAsk$|gc-auth-gate$)/;
+  var OK_ID = /^(gc-bw-|gc-upd-pill$|gc-boot-cover$|gc-bootsafe$|_gcFieldHomeOv$|_gcJobPick$|_gcJobDash$|_gcReloadAsk$|gc-auth-gate$|_gcHelpWelcome$)/;   /* patch OLDTESTS: the 👋 Welcome card holds no work (its boxes still count as unsaved) */
   var seen = function(e){ try { if (!e || !e.isConnected) return null; var r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 ? r : null; } catch (x) { return null; } };
   var mine = function(e){ for (var k = e, i = 0; k && k.nodeType === 1 && i < 30; k = k.parentNode, i++) if (k.id && OK_ID.test(k.id)) return true; return false; };
   var nameOf = function(e){ return s(e.id || e.getAttribute('aria-label') || e.className || e.tagName).slice(0, 40); };

@@ -4716,7 +4716,7 @@ try {
   var autoT = null, lastType = 0, autoN = 0, autoT0 = 0, pill = null;
   var CFG = U.cfg;
   var HOME_V = /^(dashboard|projects|leads|invoices|expenses|estimates|schedule|approvals|subs|payments|files|customers|vendors|todo|allphotos|documents|changeorders|insurance|bidportal|mastercrm|list)$/;
-  var OK_ID = /^(gc-bw-|gc-upd-pill$|gc-boot-cover$|gc-bootsafe$|_gcFieldHomeOv$|_gcJobPick$|_gcJobDash$|_gcReloadAsk$|gc-auth-gate$)/;
+  var OK_ID = /^(gc-bw-|gc-upd-pill$|gc-boot-cover$|gc-bootsafe$|_gcFieldHomeOv$|_gcJobPick$|_gcJobDash$|_gcReloadAsk$|gc-auth-gate$|_gcHelpWelcome$)/;   /* patch OLDTESTS: the 👋 Welcome card holds no work (its boxes still count as unsaved) */
   var seen = function(e){ try { if (!e || !e.isConnected) return null; var r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 ? r : null; } catch (x) { return null; } };
   var mine = function(e){ for (var k = e, i = 0; k && k.nodeType === 1 && i < 30; k = k.parentNode, i++) if (k.id && OK_ID.test(k.id)) return true; return false; };
   var nameOf = function(e){ return s(e.id || e.getAttribute('aria-label') || e.className || e.tagName).slice(0, 40); };
@@ -12103,7 +12103,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.572-2026-12-18-r279 -->
+<!-- GrayCo CRM Build: 33.573-2026-12-18-r280 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13081,7 +13081,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.572-2026-12-18-r279");
+  console.log("[GC] Build 33.573-2026-12-18-r280");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13129,7 +13129,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.572-2026-12-18-r279"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.573-2026-12-18-r280"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -343030,7 +343030,8 @@ W._gcMyAuto = { open: maOpen, load: maLoad, resolve: maResolve, custOn: maCustOn
 function welcome(force){
   var tk = tourKind(), u = meRec(); if (!tk || !u) return false;
   var key = 'gc_pmj_welcomed:' + low(u.email || u.name);
-  if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }
+  var reopen = false; try { reopen = s(sessionStorage.getItem('gc_pmj_welcome_open')) === key; } catch (e) {}   /* patch OLDTESTS: still open when the page reloaded (an update) → back */
+  if (!force && !reopen) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }
   try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {}
   var old = D.getElementById('_gcHelpWelcome'); if (old) { try { if (old.__close) old.__close(); } catch (e) {} old.remove(); }
   var first = s(u.name).trim().split(/\s+/)[0], phone = (W.innerWidth || 1024) < 700;
@@ -343056,7 +343057,8 @@ function welcome(force){
   lift0(); setTimeout(lift0, 2500);
   var shut = false;   /* the phone app's first draw can take the card away: on a phone it is put back (checked twice, 3 s and 8 s in — no observer) until the person closes it */
   if (phone) [3000, 8000].forEach(function(ms){ setTimeout(function(){ try { if (!shut && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); } catch (e) {} }, ms); });
-  var close = function(){ shut = true; t.remove(); };
+  try { sessionStorage.setItem('gc_pmj_welcome_open', key); } catch (e) {}   /* patch OLDTESTS */
+  var close = function(){ shut = true; t.remove(); try { sessionStorage.removeItem('gc_pmj_welcome_open'); } catch (e) {} };
   /* untouched for 30 s it folds into a small "👋 Start here" tab (it never sits over the page's own buttons for long); a tap opens it again */
   var touched = false, full = t.style.cssText, html = null;
   t.addEventListener('pointerdown', function(){ touched = true; }, true);
