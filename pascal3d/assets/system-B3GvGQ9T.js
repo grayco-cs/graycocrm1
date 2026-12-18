@@ -1,1 +1,0 @@
-import{n as e}from"./index-ChWvZQdK.js";import{Lv as t,Rv as n,qh as r,qp as i}from"./EditorHost-DZBmfjUJ.js";var a=e();function o(){return r(({clock:e},n)=>{t(e.getElapsedTime()*1e3,n)},2),null}function s(){return a.jsxs(a.Fragment,{children:[a.jsx(o,{}),a.jsx(i,{}),a.jsx(n,{})]})}export{s as default};

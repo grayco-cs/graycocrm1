@@ -1,1 +1,0 @@
-import{d as e,n as t,s as n}from"./index-ChWvZQdK.js";import{Qm as r,Yb as i,eh as a}from"./EditorHost-DZBmfjUJ.js";var o=t(),s=e(n(),1),c=({node:e})=>{let t=s.useRef(null);i(e.id,e.type,t);let n=a(e,`level`);return o.jsx(`group`,{ref:t,visible:e.visible!==!1,...n,children:e.children.map(e=>o.jsx(r,{nodeId:e},e))})};export{c as LevelRenderer,c as default};

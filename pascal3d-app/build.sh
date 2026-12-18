@@ -11,9 +11,11 @@ OUT="$REPO/pascal3d"
 B="${P3D_BUILD_DIR:-$(mktemp -d -t p3dbuild.XXXXXX)}"
 mkdir -p "$B"
 # the source (never node_modules / dist) into the scratch folder
+# (vendor/pascal is GrayCo's own copy of Pascal's MIT source — patch P3DELEC; it is refreshed whole, so the old copy goes first)
+rm -rf "$B/vendor"
 ( cd "$APP" && tar --exclude=node_modules --exclude=dist -cf - . ) | ( cd "$B" && tar -xf - )
 cd "$B"
-if [ ! -d node_modules/@pascal-app/editor ]; then
+if [ ! -d node_modules/three ] || [ ! -d node_modules/@react-three/fiber ]; then
   if [ -f package-lock.json ]; then npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund; else npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund; fi
 fi
 # Pascal's own fixes to three.js and three-bvh-csg (MIT, from the Pascal repo's patches/), applied once

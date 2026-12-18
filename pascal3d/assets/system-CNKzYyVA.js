@@ -1,1 +1,0 @@
-import{n as e}from"./index-ChWvZQdK.js";import{Jp as t,Xp as n}from"./EditorHost-DZBmfjUJ.js";var r=e(),i=()=>r.jsxs(r.Fragment,{children:[r.jsx(n,{}),r.jsx(t,{})]});export{i as default};

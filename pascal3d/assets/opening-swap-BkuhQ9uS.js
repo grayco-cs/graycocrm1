@@ -1,1 +1,0 @@
-import{US as e,bx as t,zf as n}from"./EditorHost-DZBmfjUJ.js";function r(r,i,a){let o=t.getState();o.updateNode(r.id,i),o.dirtyNodes.add(r.id),r.parentId&&o.dirtyNodes.add(r.parentId),n(`sfx:item-rotate`);let s=t.getState().nodes[r.id];s&&!a.isOn(s,e.getState())&&a.set(s,!0)}export{r as t};

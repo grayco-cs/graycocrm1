@@ -1,1 +1,0 @@
-import{ay as e,ey as t,oy as n}from"./EditorHost-DZBmfjUJ.js";var r=.08;function i(e,n,r){return t(e,n,r)}function a(t,i,a){let o=e(t,i.minX,i.minZ,i.maxX,i.maxZ),s=n({moving:o,candidates:a,threshold:r});return{dx:s.snap?.dx??0,dz:s.snap?.dz??0,guides:s.guides}}export{a as n,i as t};

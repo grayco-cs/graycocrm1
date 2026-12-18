@@ -1,1 +1,0 @@
-import{d as e,n as t,s as n}from"./index-ChWvZQdK.js";import{$h as r,Jb as i,qh as a}from"./EditorHost-DZBmfjUJ.js";var o=t(),s=e(n(),1);function c({children:e}){let t=r(e=>e.selection.levelId),n=s.useRef(null);return a(()=>{let e=n.current;if(!e)return;let r=t?i.nodes.get(t):null;e.position.y=r?r.position.y:0}),o.jsx(`group`,{ref:n,children:e})}export{c as t};

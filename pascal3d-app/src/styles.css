@@ -1,10 +1,11 @@
 /* patch PASCAL3D: the 3D page's styles. Tailwind builds the classes Pascal's editor uses (its code ships as source / dist in
    node_modules, scanned below at build time); the GrayCo bar on top is plain CSS (.p3d-*). No navy. */
 @import "tailwindcss";
-@import "@pascal-app/viewer/ui/theme.css";
-@source "../node_modules/@pascal-app/viewer/dist";
-@source "../node_modules/@pascal-app/editor/src";
-@source "../node_modules/@pascal-app/nodes/dist";
+@import "../vendor/pascal/packages/viewer/src/ui/theme.css";
+/* patch P3DELEC: the classes come from GrayCo's vendored copy of Pascal's source (vendor/pascal) */
+@source "../vendor/pascal/packages/viewer/src";
+@source "../vendor/pascal/packages/editor/src";
+@source "../vendor/pascal/packages/nodes/src";
 @source "./";
 
 @theme inline {

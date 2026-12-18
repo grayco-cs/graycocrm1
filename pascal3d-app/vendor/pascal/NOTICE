@@ -1,0 +1,13 @@
+Pascal Editor — vendored source (MIT licence, see LICENSE in this folder)
+
+Upstream:  https://github.com/pascalorg/editor
+Release:   @pascal-app/* 1.1.6
+Commit:    8b6c30a28a4e965a53b365dd855cc06a7ab46417 (2026-11-17)
+Packages:  core viewer editor nodes geometry-script ifc-converter  (packages/<name>/src + package.json + LICENSE)
+
+Left out on purpose: Pascal's apps, docs, wiki, fixtures, tests, benches, translation catalogs (.po), CLAUDE.md, GEMINI.md,
+AGENTS.md, skills, and every picture / model / sound under assets/ and public/ (Pascal's ASSETS.md does not license them).
+
+GrayCo's changes are in pascal3d-app/src (GrayCo defaults: feet and inches, US wall types, ceiling heights, doors and windows,
+roof pitch as rise over 12; and the Electrical layer). Where a vendored file itself had to change, the line says "GrayCo".
+Refreshed with pascal3d-app/vendor-pascal.sh.

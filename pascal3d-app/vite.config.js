@@ -1,5 +1,7 @@
 // patch PASCAL3D: the 🧊 3D model page (crm.grayco-cs.com/pascal3d/). Built by build.sh in a scratch folder (node_modules never
 // live in the repo); only the built page and its hashed files are copied into ../pascal3d/ — vite never empties that folder.
+// patch P3DELEC: Pascal Editor is no longer taken from npm. GrayCo owns a copy of its MIT source in vendor/pascal/ (NOTICE there
+// names the upstream commit) and every "@pascal-app/…" import is resolved to that source (pascalSource below).
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -10,6 +12,47 @@ import { iconDataUri, CURSOR_URI } from './src/icons.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const shim = (f) => path.join(HERE, 'src/shims', f);
+const VENDOR = path.join(HERE, 'vendor/pascal/packages');
+const PASCAL_RX = /[\\/](@pascal-app|vendor[\\/]pascal)[\\/]/;
+
+/* patch P3DELEC: "@pascal-app/<pkg>[/<sub>]" → GrayCo's vendored source. Each package's own "exports" map says which file a subpath
+   is; a published build path (./dist/x.js) is the same file in src (src/x.ts / .tsx / x/index.ts). @pascal-app/lingo (a separate
+   tiny npm package, not in Pascal's repo) still comes from npm. */
+const VENDORED = ['core', 'viewer', 'editor', 'nodes', 'geometry-script', 'ifc-converter'];
+function pascalSource() {
+  const maps = {};
+  for (const p of VENDORED) { try { maps[p] = JSON.parse(fs.readFileSync(path.join(VENDOR, p, 'package.json'), 'utf8')).exports || {}; } catch (e) { maps[p] = {}; } }
+  const pick = (e) => (typeof e === 'string' ? e : e && (e.import || e.style || e.default));
+  function srcFile(pkg, rel) {
+    const base = path.join(VENDOR, pkg, rel.replace(/^\.\/dist\//, './src/').replace(/\.d\.ts$/, '').replace(/\.js$/, ''));
+    for (const c of [base, base + '.ts', base + '.tsx', path.join(base, 'index.ts'), path.join(base, 'index.tsx')]) { try { if (fs.statSync(c).isFile()) return c; } catch (e) { /* next */ } }
+    return null;
+  }
+  const SANDBOX = '\0p3d-geometry-sandbox';
+  return {
+    name: 'grayco-pascal-source',
+    enforce: 'pre',
+    /* Pascal's own build bundles the geometry-script compile worker into a string module (scripts/build-sandbox.ts, Bun);
+       here the same is done with the bundler vite already uses, from the vendored source */
+    async load(id) {
+      if (id !== SANDBOX) return null;
+      const { build } = await import('rolldown');
+      const out = await build({ input: path.join(VENDOR, 'geometry-script/src/sandbox-worker.ts'), platform: 'browser', write: false,
+        plugins: [pascalSource(), localOnly()], transform: { define: { 'process.env.NODE_ENV': '"production"', 'import.meta': '{}' } },
+        output: { format: 'iife', minify: true, codeSplitting: false } });
+      const code = out.output[0].code;
+      return 'export const sandboxWorkerSource = ' + JSON.stringify(code) + ';';
+    },
+    resolveId(id) {
+      if (id === '@pascal-app/geometry-script/sandbox') return SANDBOX;
+      const m = /^@pascal-app\/([a-z-]+)(\/.*)?$/.exec(id); if (!m || !maps[m[1]]) return null;
+      const sub = '.' + (m[2] || ''); const e = pick(maps[m[1]][sub]);
+      const f = e ? srcFile(m[1], e) : srcFile(m[1], './src' + (m[2] || '/index'));
+      if (!f) throw new Error('vendored Pascal: no file for ' + id);
+      return f;
+    },
+  };
+}
 
 /* Pascal's own UI icons (/icons/*.webp, /cursor.svg) are not licensed for us to copy (Pascal's ASSETS.md). Each fixed icon path in
    Pascal's code is swapped at build time for a small drawing of our own (src/icons.mjs), so the page asks nobody for them. */
@@ -19,7 +62,7 @@ function ownIcons() {
     name: 'grayco-own-icons',
     enforce: 'pre',
     transform(code, id) {
-      if (!/[\\/]@pascal-app[\\/]/.test(id)) return null;
+      if (!PASCAL_RX.test(id)) return null;
       if (code.indexOf('/icons/') < 0 && code.indexOf('/cursor.svg') < 0) return null;
       const out = code.replace(rx, (m, q, name) => q + iconDataUri(name) + q).replace(/(['"`])\/cursor\.svg\1/g, (m, q) => q + CURSOR_URI + q).replace(/url\('\/cursor\.svg'\)/g, "url('" + CURSOR_URI + "')");
       return out === code ? null : { code: out, map: null };
@@ -45,7 +88,7 @@ function localOnly() {
     name: 'grayco-local-only',
     enforce: 'pre',
     transform(code, id) {
-      if (!/[\\/]node_modules[\\/]/.test(id)) return null;
+      if (!/[\\/]node_modules[\\/]/.test(id) && !PASCAL_RX.test(id)) return null;
       if (!/https:\/\//.test(code)) return null;
       let out = code; REMOTE.forEach(([rx, to]) => { out = out.replace(rx, to); });
       return out === code ? null : { code: out, map: null };
@@ -77,7 +120,8 @@ function offlineIcons() {
       if (id !== RID) return null;
       const nm = path.join(HERE, 'node_modules');
       const names = new Set();
-      ['editor', 'nodes', 'viewer', 'core'].forEach((p) => scan(path.join(nm, '@pascal-app', p), names));
+      VENDORED.forEach((p) => scan(path.join(VENDOR, p, 'src'), names));
+      scan(path.join(HERE, 'src'), names);
       const out = [];
       for (const pre of ICON_SETS) {
         const set = JSON.parse(fs.readFileSync(path.join(nm, '@iconify-json', pre, 'icons.json'), 'utf8'));
@@ -96,8 +140,8 @@ function offlineIcons() {
 
 export default defineConfig({
   base: '/pascal3d/',
-  plugins: [offlineIcons(), ownIcons(), localOnly(), react(), tailwindcss()],
-  worker: { plugins: () => [localOnly()] },
+  plugins: [pascalSource(), offlineIcons(), ownIcons(), localOnly(), react(), tailwindcss()],
+  worker: { plugins: () => [pascalSource(), localOnly()] },
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
     'process.env': '({})',
