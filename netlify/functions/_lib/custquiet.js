@@ -122,8 +122,8 @@ function classify(url, opts){
   if (s((opts && opts.method) || 'GET').toUpperCase() !== 'POST') return null;
   const host = u.hostname.toLowerCase();
   if (host === 'api.twilio.com' && /\/Messages(\.json)?$/i.test(u.pathname)) {
-    const p = {}; try { new URLSearchParams(bodyText(opts)).forEach((v, k) => { p[k] = v; }); } catch (e) {}
-    return { kind: 'sms', to: s(p.To), from: s(p.From), body: s(p.Body) };
+    const p = {}, media = []; try { new URLSearchParams(bodyText(opts)).forEach((v, k) => { p[k] = v; if (k === 'MediaUrl') media.push(s(v)); }); } catch (e) {}
+    return media.length ? { kind: 'sms', to: s(p.To), from: s(p.From), body: s(p.Body), media: media.slice(0, 3) } : { kind: 'sms', to: s(p.To), from: s(p.From), body: s(p.Body) };   /* patch ESTSEND: the PDF (MMS) waits with its text */
   }
   if (host === 'api.resend.com' && /^\/emails(\/batch)?\/?$/.test(u.pathname)) {
     if (tag() !== 'customer') return null;   /* only e-mails marked as customer notices are held (sign-in links, staff mail … go) */
@@ -200,7 +200,7 @@ function newId(){ return 'cq_' + now().toString(36) + Math.random().toString(36)
 /* store a held send; → { id, releaseAt } (throws when it cannot be stored — the caller then does NOT send) */
 async function hold(c, extra){
   const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}, (extra && extra.meta) || {});
-  const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined,
+  const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined, media: c.kind === 'sms' && Array.isArray(c.media) && c.media.length ? c.media.slice(0, 3) : undefined,
     payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(Math.max(quietFor(c, t) ? nextRelease(t) : 0, Date.parse(s(meta.holdUntil)) || 0) || nextRelease(t)), status: 'held', tries: 0, meta: meta };   /* patch PHONETEXT: holdUntil (never before 7 AM Central) */
   await cas(st => { st.items.push(item); return true; });
   return { id: item.id, releaseAt: item.releaseAt };
@@ -240,7 +240,7 @@ async function sendItem(x){
     if (!sid || !tok) return { ok: false, retry: false, error: 'texting is not set up' };
     const r = await f('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
       headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ To: x.to, From: x.from || s(process.env.TWILIO_FROM), Body: s(x.body) }).toString() });
+      body: (function(){ const fm = new URLSearchParams({ To: x.to, From: x.from || s(process.env.TWILIO_FROM), Body: s(x.body) }); (Array.isArray(x.media) ? x.media : []).forEach(u => fm.append('MediaUrl', s(u))); return fm.toString(); })() });   /* patch ESTSEND: + the held PDF (MMS) */
     return { ok: !!r.ok, retry: !r.ok && r.status >= 500, status: r.status, paused: pausedOf(r) };
   }
   const key = s(process.env.RESEND_API_KEY);

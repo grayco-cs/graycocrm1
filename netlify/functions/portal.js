@@ -2392,6 +2392,23 @@ async function leadSpamWhy(o){
     return held || '';
   } catch (e) { return ''; }
 }
+/* patch ESTSEND (owner 12/18): "they can mark they want texts and emails on portal when they first get in instead of only portal".
+   op 'state' → { set, ch, canText, canEmail } (never the number or address); op 'save' { ch: [] | ['text'] | ['email'] | both } →
+   the customer's own choice, saved on the SAME setting staff use (📣 How they want to hear from us, _lib/contactpref.js reach) —
+   [] = "Portal only is fine" (saved as Portal, so the question is not asked again). Who / when go on the person's history. */
+async function reachPortal(data, p, body){
+  const CRL = CR(), CPL = require('./_lib/contactpref.js'), keys = CRL.keysFor(data, p), ct = CRL.contactOf(data, p);
+  let reach = {}; try { reach = await CRL._D.prefs(); } catch (e) { reach = {}; }
+  const k = keys.find(function(x){ return reach[x] && CRL.normPref(reach[x].ch).length; }) || '';
+  const cur = k ? CRL.normPref(reach[k].ch) : [];
+  if (s(body.op) !== 'save') return { code: 200, body: { ok: true, set: cur.length > 0, ch: cur, canText: !!ct.phone, canEmail: !!ct.email } };
+  const want = (Array.isArray(body.ch) ? body.ch : []).map(low).filter(function(c, i, a){ return (c === 'text' || c === 'email') && a.indexOf(c) === i; });
+  const key0 = keys[0] || ''; if (!key0) return { code: 400, body: { ok: false, error: 'We could not find your job just now.' } };
+  const i0 = key0.indexOf(':'), kind = key0.slice(0, i0), id = key0.slice(i0 + 1);
+  const r = await CPL.setReach({ kind: kind, id: id, name: s(p.client), emails: ct.email ? [ct.email] : [], phones: ct.phone ? [ct.phone] : [], what: 'reach', ch: want.length ? want : ['portal'] },
+    { email: 'customer-portal', name: (s(p.client) || 'The customer') + ' (in their portal)' });
+  return { code: r.ok ? 200 : 400, body: r.ok ? { ok: true, set: true, ch: want.length ? want : ['portal'] } : { ok: false, error: s(r.error) || 'Not saved.' } };
+}
 async function queueApproval(o){
   { const sw = await leadSpamWhy(o); if (sw) { try { console.log('[portal] not queued (lead_first_contact): sales pitch / spam'); } catch (e) {} return true; } }   /* patch LEADSPAM */
   if (o && o.pid && JA.KIND_KEY[s(o.kind)]) {   /* patch JA: the job's automations, checked once more here */
@@ -4558,7 +4575,7 @@ exports.handler = async function (event) {
   }
 
   /* PUBLIC */
-  if (action !== 'view' && action !== 'photos' && action !== 'invoice' && action !== 'referral' && action !== 'crew' && action !== 'app' && action !== 'est-viewed' && action !== 'photo-add' && action !== 'payapp-file' && action !== 'payapp-approve') return reply(400, headers, { ok: false, error: 'Bad request' });   /* patch ESTPDF: est-viewed; patch CUSTPORTAL: photo-add */
+  if (action !== 'view' && action !== 'photos' && action !== 'invoice' && action !== 'referral' && action !== 'crew' && action !== 'app' && action !== 'est-viewed' && action !== 'photo-add' && action !== 'payapp-file' && action !== 'payapp-approve' && action !== 'reach') return reply(400, headers, { ok: false, error: 'Bad request' });   /* patch ESTPDF: est-viewed; patch CUSTPORTAL: photo-add */
   const ip = ipOf(event);
   if (limited(ip)) { await sleep(MIN_FAIL_MS); return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' }); }
   const token = s(gcHeader(event, 'x-portal-token') || body.t);
@@ -4578,6 +4595,11 @@ exports.handler = async function (event) {
   let data, p;
   try { data = await crmData(false); p = findProject(data, row.project_id); } catch (e) { return reply(503, headers, { ok: false, error: 'We could not load your job just now. Please try again in a minute, or call GrayCo ' + OFFICE_PHONE + '.' }); }
   if (!p) return notActive(headers, t0);
+  if (action === 'reach') {   /* patch ESTSEND (owner 12/18): the first sign-in "Send me texts / e-mails too" — portal only is the default */
+    if (body.preview === true && s(body.op) === 'save') return reply(403, headers, { ok: false, preview: true, error: 'This is a preview — only the customer can choose this.' });
+    try { const rr = await reachPortal(data, p, body); return reply(rr.code, headers, rr.body); }
+    catch (e) { return reply(503, headers, { ok: false, error: 'We could not save that just now. Please try again, or call GrayCo ' + OFFICE_PHONE + '.' }); }
+  }
   if (action === 'est-viewed') {   /* patch ESTPDF: the customer opened the estimate's PDF → "Viewed" (a staff preview never counts) */
     if (body.preview === true) return reply(200, headers, { ok: true, preview: true });
     const shown = arr(data.estimates).some(function(e){ return e && s(e.id) === s(body.estId) && proposalShown(e, s(p.id), p); });

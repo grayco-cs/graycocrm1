@@ -189,7 +189,10 @@ function propEligible(e){
   if (!ownPdf(e)) return 'template proposal (the CRM page draws the PDF)';
   return 'ok';
 }
+const SAVE_NEVER_POSTS = true;   /* patch ESTSEND (owner 12/18): "sometimes we save and still have to edit" — saving an estimate never posts it
+   or sends it; 📋 Post to portal / 📲 Text / ✉️ E-mail / 📤 Send on the estimate do, when a person taps them */
 async function jobProposals(ctx){
+  if (SAVE_NEVER_POSTS) return { requested: 0, skipped: [], off: 'saving an estimate never posts it (owner 12/18) — the buttons on the estimate do' };
   const C = ctx.C, L = ctx.L, key = 'proposal_maker', out = { requested: 0, skipped: [] };
   const kv = await C.kvRead(['estimates', 'gc_proposal_template']);
   if (obj(kv.gc_proposal_template).autoSend === false) return { off: 'proposal template: automatic proposals are off' };

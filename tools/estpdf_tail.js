@@ -207,7 +207,7 @@ function current(e){ var v = versions(e); return v.length ? v[v.length - 1] : nu
 function hasSend(e){ return !!current(e); }
 /* went to the portal by one of the two paths (a CRM send / an upload; the older proposal / e-sign / portal sends count; a
    back-filled copy of a send from before this build counts too — those jobs keep moving as before) */
-function inPortal(e){ return versions(e).some(function(v){ return /^(crm-email|upload|esign|proposal|portal|compose|bid|backfill)$/.test(s(v.via)) && /^(sent|held)$/.test(s(v.status)); }); }
+function inPortal(e){ return versions(e).some(function(v){ return /^(crm-email|crm-text|upload|esign|proposal|portal|compose|bid|backfill)$/.test(s(v.via)) && /^(sent|held)$/.test(s(v.status)); }); }
 function verLine(v){
   if (!v) return '';
   var who = s(v.sentTo).split(/[,;]\s*/)[0];
@@ -678,11 +678,13 @@ function openSend(estId, opts){
     '<label for="gcep-cc">CC</label><input id="gcep-cc" type="email" inputmode="email" data-cc placeholder="(optional)">' +
     '<label for="gcep-subj">Subject</label><input id="gcep-subj" type="text" data-subj value="' + esc('Your GrayCo estimate — ' + scrub(s(e.name || (p && p.name) || 'your project'), wordsFor(e, p))) + '">' +
     '<label for="gcep-body">Message</label><textarea id="gcep-body" rows="7" data-body>' + esc(defaultBody(e, p, v)) + '</textarea>' +
+    '<label for="gcep-ph">Mobile for 📲 Text</label><input id="gcep-ph" type="tel" inputmode="tel" autocomplete="off" data-ph value="' + esc(s(prof.phone || v.phone)) + '">' +   /* patch ESTSEND */
+    '<label for="gcep-tx">Text message (the PDF and the portal link are added)</label><input id="gcep-tx" type="text" data-tx maxlength="300" value="' + esc(textDefault(e, p, v)) + '">' +
     '<div class="sub" style="margin-top:12px">📄 The same PDF goes into ' + esc(cust || 'the customer') + '’s portal to accept / e-sign (after the portal approval; 7 PM–7 AM it waits for 7:00 AM).</div>' +
     designHtml(p, e) +
     feat +
     '<div class="sub" style="margin-top:10px">The PDF you pick is made from this estimate (the customer copy), saved in the CRM first and published to the portal; if it cannot be saved, nothing is sent.</div>' +
-    '<div class="gcep-msg" data-m aria-live="polite"></div><div class="row"><button type="button" class="gcep-b" data-x>Cancel</button><button type="button" class="gcep-b pri" data-send>📤 Send estimate</button></div>');
+    '<div class="gcep-msg" data-m aria-live="polite"></div>' + howHtml(opts) + '<div class="row"><button type="button" class="gcep-b" data-x>Cancel</button></div>');   /* patch ESTSEND: the ways to send */
   wireFeatures(ov);
   var q = function(sel){ return ov.querySelector(sel); }, msg = function(t, bad){ var m = q('[data-m]'); m.textContent = t; m.className = 'gcep-msg ' + (bad ? 'bad' : 'ok'); };
   q('[data-x]').onclick = function(){ ov.remove(); };
@@ -699,11 +701,15 @@ function openSend(estId, opts){
 function send(estId, o, msg){
   msg = msg || function(){};
   var e = estById(estId); if (!e) return Promise.resolve({ ok: false, error: 'Estimate not found.' });
-  if (!/^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$/i.test(s(o.to).split(/[,;\s]+/)[0] || '')) { msg('Check the "To" address.', true); return Promise.resolve({ ok: false, error: 'to' }); }
-  if (!s(o.subject) || !s(o.body)) { msg('Add a subject and a message.', true); return Promise.resolve({ ok: false, error: 'subject' }); }
+  /* patch ESTSEND: which ways — o.channels ⊂ ['email','text'] (none = 📋 portal only); no channels given = e-mail (as before) */
+  var ch = Array.isArray(o.channels) ? o.channels.filter(function(x){ return x === 'email' || x === 'text'; }) : ['email'], wantMail = ch.indexOf('email') >= 0, wantText = ch.indexOf('text') >= 0;
+  var ph = s(o.phone).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  if (wantMail && !/^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$/i.test(s(o.to).split(/[,;\s]+/)[0] || '')) { msg('Check the "To" address.', true); return Promise.resolve({ ok: false, error: 'to' }); }
+  if (wantMail && (!s(o.subject) || !s(o.body))) { msg('Add a subject and a message.', true); return Promise.resolve({ ok: false, error: 'subject' }); }
+  if (wantText && ph.length !== 10) { msg('Add the customer\'s 10-digit mobile number for the text.', true); return Promise.resolve({ ok: false, error: 'phone' }); }
   if (S.busy) return Promise.resolve({ ok: false, error: 'busy' });
   S.busy = true;
-  var p = ensureJob(e), l = leadOf(e, p), file = null, pdfHow = '';
+  var p = ensureJob(e), l = leadOf(e, p), file = null, pdfHow = '', mj = null, tj = null, csig = contentSig(e);
   msg('Making the PDF…');
   return saveFeatures(p, o.features, e).then(function(){ return makePdf(e, o.design); }).then(function(r){
     if (!r || !r.blob) { var er = new Error('The PDF could not be made — not sent. Try again.'); er.block = true; throw er; }
@@ -835,7 +841,7 @@ function paintSlot(el, estId, pid){
     } else if (wasSent(e)) {
       h += '<span class="w">Sent before PDF saving started — no copy on file</span><button type="button" class="gcep-sm" data-ep="attach">📎 Attach the sent PDF</button>';
     } else {
-      h += '<span class="gcep-ns">Not sent yet</span><button type="button" class="gcep-sm" data-ep="send">📤 Send estimate</button><button type="button" class="gcep-sm" data-ep="upsent">📎 Upload the estimate I sent</button>';
+      h += '<span class="gcep-ns">Not sent yet</span>' + sendBtns(false) + '<button type="button" class="gcep-sm" data-ep="upsent">📎 Upload the estimate I sent</button>';   /* patch ESTSEND */
       if (isUploadPdf(e)) h += '<button type="button" class="gcep-sm" data-ep="upl">📄 Uploaded PDF</button>';
     }
     h += '<button type="button" class="gcep-sm" data-ep="edit">✏ Open estimate</button>';   /* patch ESTREVIEW: 📘 Make proposal (the 5-page layout) retired */
@@ -847,7 +853,7 @@ function paintSlot(el, estId, pid){
     el.onclick = function(ev){
       var b = ev.target.closest('[data-ep]'); ev.stopPropagation(); if (!b) return;
       var a = b.getAttribute('data-ep');
-      if (a === 'pdf') view(estId); else if (a === 'all') versionsList(estId); else if (a === 'attach') attach(estId, { backfill: true }); else if (a === 'send') openSend(estId); else if (a === 'upsent') openUpload(estId); else if (a === 'p5') makeProposal(estId, pid);
+      if (a === 'pdf') view(estId); else if (a === 'all') versionsList(estId); else if (a === 'attach') attach(estId, { backfill: true }); else if (a === 'send') openSend(estId, { only: s(b.getAttribute('data-only')) }); else if (a === 'upsent') openUpload(estId); else if (a === 'p5') makeProposal(estId, pid);
       else if (a === 'edit') openEditor(estId, pid); else if (a === 'upl') { var x = estById(estId); if (x && W._gcFileUrl) W._gcFileUrl(x.sourceRef).then(function(u){ W.open(u, '_blank'); }); }
       else if (a === 'dopen') openEditor(b.getAttribute('data-d'), pid); else if (a === 'ddisc') discardDraft(b.getAttribute('data-d'), estId);
     };

@@ -130,13 +130,15 @@ async function stateGet(){ return loadState(await L().kvGet(KS)); }
 async function stateCas(fn){ return L().kvCas(KS, v => { const st = loadState(v); const r = fn(st); return r === undefined ? undefined : st; }); }
 
 /* ── Twilio REST: one text ── */
-async function sendSms(to10, body, from){   /* patch SMSROUTE: from = one of our numbers (default TWILIO_FROM) */
+async function sendSms(to10, body, from, media){   /* patch SMSROUTE: from = one of our numbers (default TWILIO_FROM) · patch ESTSEND: media = https links Twilio attaches (MMS) */
   if (!ready()) return { ok: false, why: 'not set up' };
   const sid = env('TWILIO_ACCOUNT_SID');
   try {
+    const form = new URLSearchParams({ To: '+1' + to10, From: s(from) || env('TWILIO_FROM'), Body: clip(body, Array.isArray(media) && media.length ? 900 : 600) });
+    (Array.isArray(media) ? media : []).filter(function(u){ return /^https:\/\/[^\s"'<>]{4,400}$/.test(s(u)); }).slice(0, 3).forEach(function(u){ form.append('MediaUrl', s(u)); });
     const r = await fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
       headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + env('TWILIO_AUTH_TOKEN')).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ To: '+1' + to10, From: s(from) || env('TWILIO_FROM'), Body: clip(body, 600) }).toString() });
+      body: form.toString() });
     let held = null; try { held = require('./_lib/custquiet.js').heldOf(r); } catch (e) {}   /* patch CUSTQUIET: queued for 7 AM (customer quiet hours) */
     return held ? { ok: r.ok, status: r.status, held } : { ok: r.ok, status: r.status };
   } catch (e) { return { ok: false, why: 'Twilio unreachable' }; }

@@ -6181,7 +6181,7 @@ var ROWS = [
   ['welcome_profile', 'staff', 'B', 0, 1, 'server', '👋 New-hire profile link in the welcome text', 'Owner 12/10 (preview): the staff welcome text (📱 Send welcome text, admins and the office) carries “Finish your profile (2 min): <link>” — a signed link for that one person, 7 days, the newest only. Not done in 3 days → one Office To-Do (no text). Never SSN, bank, tax or W-4.', 0, 1],   /* patch WELCOMEPROFILE: owner 12/10 wants to send it now — ON by default */
   ['appt_confirmations', 'cust', 'A', 0, 0, 'server', 'Appointment confirmations', 'SCHEDREVIEW (owner 12/13, approved): a customer appointment made or moved (14 days out or less) gets a confirmation, and a reminder at 4 PM the day before. OFF until data-entry mode ends Jan 1 2027 (the go-live turns it on), then automatic — never in the customer quiet hours (waits for 7 AM), never a sub / crew name or a price, never a sub work day, commercial jobs only when turned on for the job. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand.'],   /* patch SCHEDREVIEW */
   ['thank_you_queue', 'cust', 'A', 0, 1, 'server', '🙏 Text: thank-you + Google review (paid completion)', 'ONE text when a job becomes Completed (a job can only be Completed once every customer invoice is paid and the contract is fully billed): thank you + the Google review link (the review-link setting). Text: “Hi Sample, thank you for choosing GrayCo for Roof & Kitchen! It was a pleasure working with you. If you have a minute, a Google review helps us a lot: https://g.page/… — Dana. Reply STOP to opt out.” Once per job (never again on a re-open / re-complete); 7 AM–6 PM only; mobile number + STOP / caps apply; none for a commercial job, a customer with an open warranty claim, or when no review link is set. Before 12/17 it was an ✅ Approvals card when a job was paid off (OFF; go-live kept it off). Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],   /* patch CUSTTEXT3 (was: page, a card when paid off) */
-  ['proposal_maker', 'cust', 'C', 0, 1, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
+  ['proposal_maker', 'cust', 'C', 0, 1, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none). A save never posts it or sends it (owner 12/18: "sometimes we save and still have to edit") — 📋 Post to portal, 📲 Text customer, ✉️ E-mail customer or 📤 Send on the estimate do. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now" (ONE "Put proposal in customer portal + send" item on ✅ Approvals), uploads and 📤 Send estimate still make it.'],
   ['expense_job_autofill', 'rec', 'C', 0, 1, 'server', 'Put card charges on a job by PO in the memo', 'Owner 12/17 (CLOSEOUT2): ON — the server sweep (every 15 min, no browser timer) puts a card charge on no job whose memo carries exactly ONE job\'s PO on that job. Never twice, never a charge someone already put on a job by hand. Two POs or none → it waits in 🔗 Unmatched expenses.'],   /* patch CLOSEOUT2 */
   ['supplier_po_drafts', 'rec', 'C', 0, 1, 'server', 'Supplier order drafts', 'Owner 12/17 (CLOSEOUT2): ON, no approval. When an estimate is finished or its job is signed, the server drafts the supplier material list — one DRAFT purchase order per supplier — from the material lines wherever they are (estimate items, the job\'s takeoff, plan builder materials). The drafts sit on the job\'s 🚚 Supplier orders. Nothing is e-mailed to a supplier until a person taps 📨 Send on the draft; that tap e-mails the supplier right away with the PO PDF (no ✅ Approvals card; 7 PM–7 AM it goes at 7 AM) and the PO records who sent it.'],   /* patch CLOSEOUT2, CLOSEOUT2b */
   /* ── sub sends (A) ── */
@@ -221037,9 +221037,13 @@ function process(e, force){
     if (!f.ref) throw new Error("Couldn't save the PDF to the CRM — not sent. Try again.");   /* patch ESTPDF */
     var docId = 'DPROP_' + e.id;
     upsertDoc({ id: docId, pid: p.id, projectId: p.id, estimateId: e.id, cat: 'Proposals', name: f.name, ref: f.ref, type: f.type, uploadedAt: nowIso(), uploaded: today(), by: 'CRM (GrayCo template)', source: 'estin',
-      portalShare: false, estinWaiting: true, internalNote: 'Waiting for approval — not in portal', noNotice: true, confirmed: true });
+      portalShare: false, estinWaiting: true, internalNote: (force || e.estinNow === true) ? 'Waiting for approval — not in portal' : 'Saved — not in the portal, not sent', noNotice: true, confirmed: true });
     /* the original file of an upload / e-mail goes with the job (internal) */
     if (s(e.sourceRef) && !docs().some(function(d){ return d.id === 'DESRC_' + e.id; })) upsertDoc({ id: 'DESRC_' + e.id, pid: p.id, projectId: p.id, estimateId: e.id, cat: 'Estimates', name: 'Estimate source — ' + (s(e.sourceName) || 'file'), ref: e.sourceRef, type: s(e.sourceType), uploadedAt: nowIso(), uploaded: today(), by: s(e.by) || 'Upload', source: 'estin-source', portalShare: false, noNotice: true, confirmed: true });
+    /* patch ESTSEND (owner 12/18: "sometimes we save and still have to edit"): a SAVE only makes the PDF on the job (inside the CRM) — never
+       the portal, never a send. 📋 Post to portal / 📲 Text / ✉️ E-mail / 📤 Send on the estimate do (a person's tap); "📨 Send for approval
+       now" (estinNow / force) still makes its ONE approval card. */
+    if (!force && e.estinNow !== true) { setEst(e.id, { estin: { sig: sig, state: 'ready', reason: 'PDF saved on the job — not in the portal, not sent (use the send buttons on the estimate)', at: nowIso(), pid: p.id, docId: docId, ref: f.ref, reqId: st.reqId || '' } }); S.made++; note('Proposal PDF for "' + s(e.name) + '" saved on the job (not posted, not sent)'); delete S.busy[e.id]; return { ok: true, state: 'ready', pid: p.id }; }   /* patch ESTSEND */
     var old = st.reqId && st.sig !== sig && st.state === 'waiting' ? call(SIGN_FN, { action: 'void', id: st.reqId }) : Promise.resolve(null);
     return old.then(function(){
       return signReq({ action: 'request', projectId: String(p.id), kind: 'estimate', refId: s(e.id), title: ((usePdf ? 'Estimate — ' : 'Proposal — ') + s(e.name || p.name)).slice(0, 120), amount: usePdf ? null : (totalOf(e) || null), lines: usePdf ? [] : scopeWords(e),   /* patch CUSTPORTAL */
@@ -221697,7 +221701,7 @@ function stateOf(e){
   if (st.state === 'needs-email') return ['bad', 'No customer e-mail — not in portal'];
   if (st.state === 'error') return ['bad', 'Problem: ' + s(st.reason)];
   if (st.state === 'skipped' || st.state === 'manual') return ['', s(st.reason)];
-  var why = eligible(e); return ['', why === 'ok' ? (W._gcAutoOn && W._gcAutoOn('proposal_maker') ? 'Proposal comes after 10 quiet minutes' : 'Automatic proposals are OFF (⚡ Automations) — 📨 Send for approval now') : why];   /* patch AUTOPANEL4 */
+  var why = eligible(e); return ['', why === 'ok' ? (W._gcAutoOn && W._gcAutoOn('proposal_maker') ? 'The PDF is saved on the job after 10 quiet minutes — nothing goes to the customer until a send button is tapped' : 'Automatic proposals are OFF (⚡ Automations) — 📨 Send for approval now') : why];   /* patch AUTOPANEL4 */
 }
 function recent(){ return estList().filter(function(e){ return e && !e.deleted && !e.isTemplate && startedAt(e) >= BOOT; }).sort(function(a, b){ return s(b.createdAt || b.savedAt || b.date) < s(a.createdAt || a.savedAt || a.date) ? -1 : 1; }).slice(0, 80); }
 var TAB = 'all';
@@ -232356,7 +232360,7 @@ function current(e){ var v = versions(e); return v.length ? v[v.length - 1] : nu
 function hasSend(e){ return !!current(e); }
 /* went to the portal by one of the two paths (a CRM send / an upload; the older proposal / e-sign / portal sends count; a
    back-filled copy of a send from before this build counts too — those jobs keep moving as before) */
-function inPortal(e){ return versions(e).some(function(v){ return /^(crm-email|upload|esign|proposal|portal|compose|bid|backfill)$/.test(s(v.via)) && /^(sent|held)$/.test(s(v.status)); }); }
+function inPortal(e){ return versions(e).some(function(v){ return /^(crm-email|crm-text|upload|esign|proposal|portal|compose|bid|backfill)$/.test(s(v.via)) && /^(sent|held)$/.test(s(v.status)); }); }
 function verLine(v){
   if (!v) return '';
   var who = s(v.sentTo).split(/[,;]\s*/)[0];
@@ -233013,7 +233017,7 @@ function pickEstimate(then, onlyPid, withUpload){
   var np = ov.querySelector('[data-newpdf]'); if (np) np.onclick = function(){ ov.remove(); openNewPdf(withUpload); };   /* SENDEST2 */
   ov.querySelector('[data-rows]').onclick = function(ev){ var b = ev.target.closest('[data-id]'); if (!b) return; ov.remove(); then(b.getAttribute('data-id')); };
 }
-function openSend(estId, opts){
+function openSend(estId, opts){   /* patch ESTSEND */
   opts = opts || {};
   if (!estId) { pickEstimate(function(id){ openSend(id, opts); }, opts.pid, opts); return; }   /* SENDEST2: 📎 Upload a PDF estimate on top */
   var e = estById(estId);
@@ -233030,22 +233034,69 @@ function openSend(estId, opts){
     '<label for="gcep-cc">CC</label><input id="gcep-cc" type="email" inputmode="email" data-cc placeholder="(optional)">' +
     '<label for="gcep-subj">Subject</label><input id="gcep-subj" type="text" data-subj value="' + esc('Your GrayCo estimate — ' + scrub(s(e.name || (p && p.name) || 'your project'), wordsFor(e, p))) + '">' +
     '<label for="gcep-body">Message</label><textarea id="gcep-body" rows="7" data-body>' + esc(defaultBody(e, p, v)) + '</textarea>' +
+    '<label for="gcep-ph">Mobile for 📲 Text</label><input id="gcep-ph" type="tel" inputmode="tel" autocomplete="off" data-ph value="' + esc(s(prof.phone || v.phone)) + '">' +   /* patch ESTSEND */
+    '<label for="gcep-tx">Text message (the PDF and the portal link are added)</label><input id="gcep-tx" type="text" data-tx maxlength="300" value="' + esc(textDefault(e, p, v)) + '">' +
     '<div class="sub" style="margin-top:12px">📄 The same PDF goes into ' + esc(cust || 'the customer') + '’s portal to accept / e-sign (after the portal approval; 7 PM–7 AM it waits for 7:00 AM).</div>' +
     designHtml(p, e) +
     feat +
     '<div class="sub" style="margin-top:10px">The PDF you pick is made from this estimate (the customer copy), saved in the CRM first and published to the portal; if it cannot be saved, nothing is sent.</div>' +
-    '<div class="gcep-msg" data-m aria-live="polite"></div><div class="row"><button type="button" class="gcep-b" data-x>Cancel</button><button type="button" class="gcep-b pri" data-send>📤 Send estimate</button></div>');
+    '<div class="gcep-msg" data-m aria-live="polite"></div>' + howHtml(opts) + '<div class="row"><button type="button" class="gcep-b" data-x>Cancel</button></div>');   /* patch ESTSEND: the ways to send */
   wireFeatures(ov);
   var q = function(sel){ return ov.querySelector(sel); }, msg = function(t, bad){ var m = q('[data-m]'); m.textContent = t; m.className = 'gcep-msg ' + (bad ? 'bad' : 'ok'); };
   q('[data-x]').onclick = function(){ ov.remove(); };
   wireDesign(ov, p, e, function(){ ov.remove(); openUpload(estId, opts); });
-  q('[data-send]').onclick = function(){
-    if (W._gcLowBid && W._gcLowBid.gate && !ov.__lbOk) { var _lbSync = true, _lbNow = false; W._gcLowBid.gate({ est: e, action: 'send' }, function(){ if (_lbSync) { _lbNow = true; return; } ov.__lbOk = true; q('[data-send]').click(); }); _lbSync = false; if (!_lbNow) return; }   /* patch LOWBID: a low bid is warned about first (never blocked); no flags → sends straight on */
-    var b = q('[data-send]'); b.disabled = true;
-    var o = { to: s(q('[data-to]').value), cc: s(q('[data-cc]').value), subject: s(q('[data-subj]').value), body: String(q('[data-body]').value || ''), portal: true, features: readFeatures(ov), design: s(q('[data-design]').value) || 'simple', fromEmail: q('[data-from]') ? s(q('[data-from]').value) : '' };
-    send(e.id, o, msg).then(function(r){ if (r && r.ok) { later(function(){ ov.remove(); }, 1200); if (typeof opts.after === 'function') opts.after(r); } else b.disabled = false; }, function(err){ b.disabled = false; msg(s(err && err.message) || 'Not sent — try again.', true); });
+  /* patch ESTSEND: 📤 Send (their choice) · 📋 Post to portal · 📲 Text · ✉️ E-mail ([data-send], as before) · 📲 + ✉️ both */
+  var autoCh = function(){ return reachOf(p); };
+  var allBtns = function(on){ Array.prototype.forEach.call(ov.querySelectorAll('[data-send],[data-ch],[data-auto]'), function(x){ x.disabled = !on; }); };
+  var goSend = function(how){
+    if (W._gcLowBid && W._gcLowBid.gate && !ov.__lbOk) { var _lbSync = true, _lbNow = false; W._gcLowBid.gate({ est: e, action: 'send' }, function(){ if (_lbSync) { _lbNow = true; return; } ov.__lbOk = true; goSend(how); }); _lbSync = false; if (!_lbNow) return; }   /* patch LOWBID: a low bid is warned about first (never blocked); no flags → sends straight on */
+    var ch = how === 'auto' ? autoCh() : how === 'both' ? ['email', 'text'] : how === 'portal' ? [] : [how];
+    allBtns(false);
+    var o = { to: s(q('[data-to]').value), cc: s(q('[data-cc]').value), subject: s(q('[data-subj]').value), body: String(q('[data-body]').value || ''), portal: true, features: readFeatures(ov), design: s(q('[data-design]').value) || 'simple', fromEmail: q('[data-from]') ? s(q('[data-from]').value) : '',
+      channels: ch, auto: how === 'auto', phone: q('[data-ph]') ? s(q('[data-ph]').value) : '', text: q('[data-tx]') ? s(q('[data-tx]').value) : '' };
+    send(e.id, o, msg).then(function(r){ if (r && r.ok) { later(function(){ ov.remove(); }, 1600); if (typeof opts.after === 'function') opts.after(r); } else allBtns(true); }, function(err){ allBtns(true); msg(s(err && err.message) || 'Not sent — try again.', true); });
   };
+  q('[data-send]').onclick = function(){ goSend('email'); };
+  Array.prototype.forEach.call(ov.querySelectorAll('[data-ch]'), function(x){ x.onclick = function(){ goSend(x.getAttribute('data-ch')); }; });
+  q('[data-auto]').onclick = function(){ goSend('auto'); };
+  var paintAuto = function(){ var l = q('[data-auto-l]'); if (l) l.textContent = reachLabel(autoCh()); };
+  paintAuto(); try { if (W._gcContactPref && W._gcContactPref.load) Promise.resolve(W._gcContactPref.load()).then(paintAuto, function(){}); } catch (x) {}
+  if (opts.only) { var f0 = ov.querySelector(opts.only === 'email' ? '[data-send]' : opts.only === 'auto' ? '[data-auto]' : '[data-ch="' + opts.only + '"]'); if (f0) { try { f0.focus(); f0.scrollIntoView({ block: 'nearest' }); } catch (x) {} } }
   return ov;
+}
+/* patch ESTSEND helpers: the customer's delivery choice (the SAME setting as 📣 How they want to hear from us on the job — the server reads
+   it the same way, _lib/custreach.js keysFor): [] = Portal only (the default) · ['text'] · ['email'] · both */
+function reachOf(p){
+  try {
+    var CPx = W._gcContactPref, ppl = (CPx && CPx._cp && CPx._cp.people) || {}; if (!p || !CPx) return [];
+    var nm = low(p.client || p.customer || p.clientName), c = arr(crm().customers).filter(function(x){ return x.deleted !== true && ((s(x.id) && s(x.id) === s(p.customerId)) || (nm && low(x.name || x.company) === nm)); })[0] || null, keys = [];
+    if (c) { if (s(c.id)) keys.push(CPx.pkey('customer', c.id)); if (s(c.name || c.company)) keys.push(CPx.pkey('customer', c.name || c.company)); }
+    if (s(p.client)) keys.push(CPx.pkey('customer', p.client)); keys.push(CPx.pkey('job', p.id));
+    for (var i = 0; i < keys.length; i++) { var rc = ppl[keys[i]] && ppl[keys[i]].reach, l = rc && Array.isArray(rc.ch) ? rc.ch : []; if (l.length) return ['text', 'email'].filter(function(x){ return l.indexOf(x) >= 0; }); }
+  } catch (x) { warn(x); }
+  return [];
+}
+function reachLabel(ch){ return 'their choice: ' + (!ch.length ? 'Portal only' : ch.length === 2 ? 'Text + e-mail (+ portal)' : ch[0] === 'text' ? 'Text (+ portal)' : 'E-mail (+ portal)'); }
+function howHtml(opts){
+  var on = s(opts && opts.only), b = function(attr, lab, k){ return '<button type="button" class="gcep-b' + (on === k ? ' pri' : '') + '" ' + attr + '>' + lab + '</button>'; };
+  return '<div class="gcep-how" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:12px">' +
+    '<button type="button" class="gcep-b' + (!on || on === 'auto' ? ' pri' : '') + '" data-auto style="grid-column:1/-1">📤 Send — <span data-auto-l>their choice: Portal only</span></button>' +
+    b('data-ch="portal"', '📋 Post to portal', 'portal') + b('data-ch="text"', '📲 Text customer', 'text') + b('data-send', '✉️ E-mail customer', 'email') + b('data-ch="both"', '📲 + ✉️ Text + e-mail', 'both') + '</div>' +
+    '<div class="sub" style="margin-top:6px">📤 Send follows how this customer wants to hear from us (📣 on the job: Portal only unless staff or the customer turned texts / e-mails on). 📲 Text and ✉️ E-mail carry the PDF and the link to it in their portal. Every way puts the same PDF in their portal.</div>';
+}
+function textDefault(e, p, v){ var first = s(v.contact || v.name).split(/\s+/)[0]; return 'Hi' + (first ? ' ' + first : '') + ', here is your GrayCo estimate for ' + scrub(s(e.name || (p && p.name) || 'your project'), wordsFor(e, p)) + '.'; }
+/* what the customer was sent, as one fingerprint (lines, totals, scope, the PDF they see) — a later change shows "older version" */
+function contentSig(e){
+  try {
+    var L = (Array.isArray(e && e.lines) ? e.lines : Array.isArray(e && e.mats) ? e.mats : []).map(function(x){ x = x || {}; return [s(x.desc || x.name || x.description), num(x.qty), num(x.charge || x.price || x.total || x.sell), s(x.unit)].join('~'); });
+    var t = JSON.stringify([s(e.name), num(e.totalCharge), L, s(e.scopeText || (e.scope && e.scope.text)), s(e.sourceRef), s(e.customerSees)]), h = 5381;
+    for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+    return 'c' + (h >>> 0).toString(36) + '.' + t.length;
+  } catch (x) { return ''; }
+}
+function sendBtns(again){
+  return '<button type="button" class="gcep-sm" data-ep="send" data-only="auto" style="font-weight:700">📤 Send' + (again ? ' again' : '') + '</button><button type="button" class="gcep-sm" data-ep="send" data-only="portal">📋 Post to portal</button>' +
+    '<button type="button" class="gcep-sm" data-ep="send" data-only="text">📲 Text customer</button><button type="button" class="gcep-sm" data-ep="send" data-only="email">✉️ E-mail customer</button><button type="button" class="gcep-sm" data-ep="send" data-only="both">📲 + ✉️ Both</button>';
 }
 /* the send itself: PDF → stored + confirmed → e-mail (exact bytes) → recorded everywhere. msg(t, bad) shows progress */
 function send(estId, o, msg){
@@ -233053,11 +233104,15 @@ function send(estId, o, msg){
   var e = estById(estId); if (!e) return Promise.resolve({ ok: false, error: 'Estimate not found.' });
   try { if (o && o.design && W._gcEstTpl) W._gcEstTpl.chosen(estId, o.design, setEst); } catch (x) {}   /* patch FIELDDOCS: the template picked at Send stays the estimate's */
   try { if (o && o.design && o.design !== 'upload') { var csNew = (o.design === 'uploaded' || /^file:/.test(o.design)) ? 'pdf' : 'template'; if (s(e.customerSees) !== csNew && !(csNew === 'pdf' && !s(e.customerSees))) setEst(estId, { customerSees: csNew, customerSeesBy: meName(), customerSeesAt: nowIso() }); } } catch (x) {}   /* patch CUSTPORTAL: what was sent is what the customer sees */
-  if (!/^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$/i.test(s(o.to).split(/[,;\s]+/)[0] || '')) { msg('Check the "To" address.', true); return Promise.resolve({ ok: false, error: 'to' }); }
-  if (!s(o.subject) || !s(o.body)) { msg('Add a subject and a message.', true); return Promise.resolve({ ok: false, error: 'subject' }); }
+  /* patch ESTSEND: which ways — o.channels ⊂ ['email','text'] (none = 📋 portal only); no channels given = e-mail (as before) */
+  var ch = Array.isArray(o.channels) ? o.channels.filter(function(x){ return x === 'email' || x === 'text'; }) : ['email'], wantMail = ch.indexOf('email') >= 0, wantText = ch.indexOf('text') >= 0;
+  var ph = s(o.phone).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  if (wantMail && !/^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$/i.test(s(o.to).split(/[,;\s]+/)[0] || '')) { msg('Check the "To" address.', true); return Promise.resolve({ ok: false, error: 'to' }); }
+  if (wantMail && (!s(o.subject) || !s(o.body))) { msg('Add a subject and a message.', true); return Promise.resolve({ ok: false, error: 'subject' }); }
+  if (wantText && ph.length !== 10) { msg('Add the customer\'s 10-digit mobile number for the text.', true); return Promise.resolve({ ok: false, error: 'phone' }); }
   if (S.busy) return Promise.resolve({ ok: false, error: 'busy' });
   S.busy = true;
-  var p = ensureJob(e), l = leadOf(e, p), file = null, pdfHow = '';
+  var p = ensureJob(e), l = leadOf(e, p), file = null, pdfHow = '', mj = null, tj = null, csig = contentSig(e);
   msg('Making the PDF…');
   return saveFeatures(p, o.features, e).then(function(){ return makePdf(e, o.design); }).then(function(r){
     if (!r || !r.blob) { var er = new Error('The PDF could not be made — not sent. Try again.'); er.block = true; throw er; }
@@ -233067,22 +233122,43 @@ function send(estId, o, msg){
     return storeConfirmed(r.blob, nm).catch(function(err){ warn(err); S.blocked++; var x = new Error(BLOCK); x.block = true; throw x; });
   }).then(function(f){
     file = f;
+    if (!wantMail) return null;   /* patch ESTSEND */
     msg('Sending from ' + (s(o.fromEmail) || myEmail()) + '…');
     var html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14202E;white-space:pre-wrap">' + esc(o.body) + '</div>';
     return call('send-email', { mode: 'estimate', estId: e.id, pid: p ? p.id : '', leadId: l ? l.id : '', to: o.to, cc: o.cc, subject: o.subject, html: html, fromName: meName(), customer: s(p && p.client), fromEmail: s(o.fromEmail), estimator: s(e.estimator || e.by),
-      pdf: { ref: f.ref, sha256: f.sha256, name: f.name } });
-  }).then(function(j){
-    if (!j || !j.ok) { var er = new Error(j && j.blocked ? BLOCK : ('Not sent: ' + s(j && j.error || 'try again'))); er.block = !!(j && j.blocked); throw er; }
-    if (j.paused) { var ep = new Error('Data-entry mode is on — nothing goes to customers, so it was not sent.'); throw ep; }
-    var rec = j.sent || {}, ver = +rec.version || ((versions(e).slice(-1)[0] || {}).version || 0) + 1, at = nowIso();
-    var row = { id: s(rec.id) || uid('es_'), ref: file.ref, sha256: file.sha256, size: file.size, version: ver, status: j.held ? 'held' : 'sent', sentAt: j.held ? '' : at, heldAt: j.held ? at : '', releaseAt: s(j.releaseAt),
-      sentTo: s(o.to), cc: s(o.cc), sentBy: meName(), sentByEmail: myEmail(), from: s(j.from), via: 'crm-email', method: 'crm-email', name: file.name, how: pdfHow, design: s(o.design) || 'simple' };
-    S.sends++; note('sent ' + s(e.name) + ' v' + ver + (j.held ? ' (held)' : ''));
-    return afterSent(e, p, l, row, o, '📤 Estimate "' + s(e.name) + '" e-mailed from the CRM to ' + s(o.to) + ' (PDF v' + ver + (j.held ? ', goes out 7:00 AM' : '') + ')').then(function(pr){
-      msg(j.held ? '⏰ Saved in the CRM — it goes to ' + s(o.to) + ' at 7:00 AM (v' + ver + ').' : '✅ Sent to ' + s(o.to) + ' — PDF v' + ver + ' is in the CRM.' + (pr && pr.ok ? ' Waiting for the portal approval.' : ''));
-      toast(j.held ? '⏰ Estimate saved — goes out 7:00 AM (customer quiet hours).' : '📤 Estimate sent — the PDF is on the job.');
+      pdf: { ref: f.ref, sha256: f.sha256, name: f.name } }).then(function(j){
+      if (!j || !j.ok) { var er = new Error(j && j.blocked ? BLOCK : ('Not sent: ' + s(j && j.error || 'try again'))); er.block = !!(j && j.blocked); throw er; }
+      if (j.paused) { var ep = new Error('Data-entry mode is on — nothing goes to customers, so it was not sent.'); throw ep; }
+      mj = j; return j;
+    });
+  }).then(function(){
+    /* patch ESTSEND: 📲 the exact stored PDF (MMS + a signed 30-day link) and the portal link, from the GrayCo number (texts.js ?estsend=1) */
+    if (!wantText) return null;
+    if (!p) { var er1 = new Error('A text needs the job — not texted.'); throw er1; }
+    msg('Texting the PDF and the portal link…');
+    return call('texts?estsend=1', { estId: e.id, pid: p.id, leadId: l ? l.id : '', to: ph, text: s(o.text), auto: o.auto === true, pdf: { ref: file.ref, sha256: file.sha256, name: file.name } }).then(function(j){
+      if (j && j.ok) { tj = j; return j; }
+      if (mj) { tj = { ok: false, error: s(j && j.error) || 'not texted' }; return tj; }   /* the e-mail went: say the text did not */
+      var er = new Error(j && j.blocked ? BLOCK : (j && j.paused ? 'Data-entry mode is on — the text was not sent.' : 'Not texted: ' + s(j && j.error || 'try again'))); er.block = !!(j && j.blocked); throw er;
+    });
+  }).then(function(){
+    var j = mj || (tj && tj.ok ? tj : null) || {}, rec = (mj && mj.sent) || (tj && tj.ok && tj.sent) || {}, held = !!((mj && mj.held) || (tj && tj.ok && tj.held));
+    var sentCh = [mj ? 'email' : '', tj && tj.ok ? 'text' : ''].filter(Boolean), via = mj ? 'crm-email' : sentCh.length ? 'crm-text' : 'portal';
+    var ver = +rec.version || ((versions(e).slice(-1)[0] || {}).version || 0) + 1, at = nowIso(), textTo = tj && tj.ok ? 'text (…' + ph.slice(-4) + ')' : '';
+    var row = { id: s(rec.id) || uid('es_'), ref: file.ref, sha256: file.sha256, size: file.size, version: ver, status: held ? 'held' : 'sent', sentAt: held ? '' : at, heldAt: held ? at : '', releaseAt: s(j.releaseAt),
+      sentTo: mj ? s(o.to) : textTo, cc: mj ? s(o.cc) : '', sentBy: meName(), sentByEmail: myEmail(), from: s(mj && mj.from), via: via, method: via, name: file.name, how: pdfHow, design: s(o.design) || 'simple',
+      channels: sentCh.concat(['portal']), textTo: textTo, auto: o.auto === true, contentSig: csig };   /* patch ESTSEND */
+    S.sends++; note('sent ' + s(e.name) + ' v' + ver + ' by ' + (sentCh.join(' + ') || 'portal') + (held ? ' (held)' : ''));
+    var line = via === 'crm-email' && !textTo ? '📤 Estimate "' + s(e.name) + '" e-mailed from the CRM to ' + s(o.to) + ' (PDF v' + ver + (held ? ', goes out 7:00 AM' : '') + ')'
+      : '📤 Estimate "' + s(e.name) + '" ' + (sentCh.length ? 'sent from the CRM by ' + sentCh.map(function(c){ return c === 'email' ? 'e-mail to ' + s(o.to) : 'text (PDF + portal link)'; }).join(' and ') : 'put in the customer portal from the CRM') + ' (PDF v' + ver + (held ? ', goes out 7:00 AM' : '') + ')';
+    return afterSent(e, p, l, row, o, line).then(function(pr){
+      var tw = tj && tj.ok ? (tj.held ? '⏰ The text goes at 7:00 AM (automatic texts go 7 AM–6 PM).' : '📲 Texted the PDF' + (tj.mms === false ? ' link' : '') + ' + the portal link.') : '', tbad = wantText && !(tj && tj.ok);
+      if (via === 'crm-email' && !wantText) msg(held ? '⏰ Saved in the CRM — it goes to ' + s(o.to) + ' at 7:00 AM (v' + ver + ').' : '✅ Sent to ' + s(o.to) + ' — PDF v' + ver + ' is in the CRM.' + (pr && pr.ok ? ' Waiting for the portal approval.' : ''));
+      else if (via === 'portal') msg('📋 Posted for the customer portal — PDF v' + ver + ' is in the CRM.' + (pr && pr.ok ? ' It shows once the portal approval is given.' : '') + ' Nothing was e-mailed or texted.');
+      else msg([mj ? (mj.held ? '⏰ The e-mail goes at 7:00 AM.' : '✅ E-mailed to ' + s(o.to) + '.') : '', tw, tbad ? '⚠ The text did not go: ' + s(tj && tj.error) : '', 'PDF v' + ver + ' is in the CRM.'].filter(Boolean).join(' '), tbad);
+      toast(via === 'portal' ? '📋 Estimate posted for the portal — nothing e-mailed or texted.' : held ? '⏰ Estimate saved — goes out 7:00 AM (customer quiet hours).' : '📤 Estimate sent — the PDF is on the job.');
       S.busy = false;
-      return { ok: true, version: ver, held: !!j.held, ref: file.ref, sha256: file.sha256, docId: s(S.lastDocId), portal: pr };   /* WKSTALE2: send's answer reads the job-file id afterSent kept (it was a ReferenceError after the e-mail went) */
+      return { ok: true, version: ver, held: held, ref: file.ref, sha256: file.sha256, docId: s(S.lastDocId), portal: pr, channels: sentCh, via: via, text: tj, mail: mj };   /* WKSTALE2: send's answer reads the job-file id afterSent kept (it was a ReferenceError after the e-mail went) */
     });
   }).catch(function(err){
     S.busy = false; S.errors = s(err && err.message);
@@ -233195,11 +233271,12 @@ function paintSlot(el, estId, pid){
       var seen = arr(S.views).filter(function(x){ return s(x.estId) === s(e.id) && s(x.at) >= s(c.sentAt || c.heldAt); }).map(function(x){ return s(x.at); }).sort()[0];
       h += '<button type="button" class="gcep-pdf" data-ep="pdf">📄 Sent PDF</button><span class="m" data-ep-line>' + esc(verLine(c)) + (seen ? ' · 👁 Viewed in the portal ' + esc(fmtDay(seen)) : '') + '</span>';
       if (v.length > 1) h += '<button type="button" class="gcep-sm" data-ep="all">All versions (' + v.length + ')</button>';
-      h += '<button type="button" class="gcep-sm" data-ep="send">📤 Send again</button>';   /* ESTSEND2 */
+      h += sendBtns(true);   /* ESTSEND2 · patch ESTSEND: the ways to send, right on the estimate */
+      if (c.contentSig && contentSig(e) !== c.contentSig) h += '<div class="w" data-ep-old style="flex-basis:100%">⚠ Changed since v' + esc(c.version) + ' went out (' + esc(fmtDay(c.sentAt || c.heldAt)) + ') — the customer has the older version. <button type="button" class="gcep-sm" data-ep="send" data-only="' + (Array.isArray(c.channels) && c.channels.indexOf('text') >= 0 && c.channels.indexOf('email') < 0 ? 'text' : Array.isArray(c.channels) && c.channels.length === 1 ? 'portal' : 'auto') + '">🔁 Re-send / re-post</button></div>';   /* never re-sent by itself */
     } else if (wasSent(e)) {
       h += '<span class="w">Sent before PDF saving started — no copy on file</span><button type="button" class="gcep-sm" data-ep="attach">📎 Attach the sent PDF</button>';
     } else {
-      h += '<span class="gcep-ns">Not sent yet</span><button type="button" class="gcep-sm" data-ep="send">📤 Send estimate</button><button type="button" class="gcep-sm" data-ep="upsent">📎 Upload the estimate I sent</button>';
+      h += '<span class="gcep-ns">Not sent yet</span>' + sendBtns(false) + '<button type="button" class="gcep-sm" data-ep="upsent">📎 Upload the estimate I sent</button>';   /* patch ESTSEND */
       if (isUploadPdf(e)) h += '<button type="button" class="gcep-sm" data-ep="upl">📄 Uploaded PDF</button>';
     }
     /* patch CUSTPORTAL: "Customer sees: ◉ My PDF ○ Template version" — switchable until it is sent or signed */
@@ -233215,7 +233292,7 @@ function paintSlot(el, estId, pid){
     el.onclick = function(ev){
       var b = ev.target.closest('[data-ep]'); ev.stopPropagation(); if (!b) return;
       var a = b.getAttribute('data-ep');
-      if (a === 'pdf') view(estId); else if (a === 'all') versionsList(estId); else if (a === 'attach') attach(estId, { backfill: true }); else if (a === 'send') openSend(estId); else if (a === 'upsent') openUpload(estId); else if (a === 'p5') { try { setEst(estId, { customerSees: 'template', customerSeesBy: meName(), customerSeesAt: nowIso() }); } catch (x) {} makeProposal(estId, pid); }   /* patch CUSTPORTAL: 📘 Make proposal = the Template version */
+      if (a === 'pdf') view(estId); else if (a === 'all') versionsList(estId); else if (a === 'attach') attach(estId, { backfill: true }); else if (a === 'send') openSend(estId, { only: s(b.getAttribute('data-only')) }); else if (a === 'upsent') openUpload(estId); else if (a === 'p5') { try { setEst(estId, { customerSees: 'template', customerSeesBy: meName(), customerSeesAt: nowIso() }); } catch (x) {} makeProposal(estId, pid); }   /* patch CUSTPORTAL: 📘 Make proposal = the Template version */
       else if (a === 'cs') { var cv = b.getAttribute('data-v') === 'template' ? 'template' : 'pdf'; setEst(estId, { customerSees: cv, customerSeesBy: meName(), customerSeesAt: nowIso() }); el.__h = ''; later(function(){ paintSlot(el, estId, pid); }, 50); toast('Customer sees: ' + (cv === 'template' ? 'the Template version' : 'your PDF') + '.'); }
       else if (a === 'edit') openEditor(estId, pid); else if (a === 'upl') { var x = estById(estId); if (x) showPdf({ ref: x.sourceRef, name: s(x.name || 'Estimate') + '.pdf' }); }   /* SENDEST2 */
       else if (a === 'dopen') openEditor(b.getAttribute('data-d'), pid); else if (a === 'ddisc') discardDraft(b.getAttribute('data-d'), estId);

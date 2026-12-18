@@ -397,7 +397,14 @@ async function sendEstimate(body, who, key, headers){
   } else if (pick && pick === me && snd.sig && String(snd.sig.email || '').toLowerCase() !== me) {
     snd = { from: name + ' <' + me + '>', replyTo: me, bcc: [me], sig: who, how: 'sender' };
   }
-  const payload = { from: snd.from, reply_to: snd.replyTo, to: to, subject: subject, html: await shellOut(html, snd.sig, body), bcc: snd.bcc.filter(function(b){ return to.indexOf(b) < 0; }),
+  /* patch ESTSEND (owner 12/18): the e-mail carries the PDF AND the link to it in the customer's portal (the job's one portal link —
+     made if the job has none; the link only, nothing else is sent). body.portalLink === false leaves it out. */
+  let portalLine = '';
+  if (body.portalLink !== false && /^[A-Za-z0-9_.:-]{1,80}$/.test(String(body.pid || ''))) {
+    let pl = ''; try { pl = await require('./_lib/custreach.js').linkFor(String(body.pid), 'estimate e-mail'); } catch (e) { pl = ''; }
+    if (/^https:\/\//.test(pl)) portalLine = '<p style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14202E">Review and sign it in your GrayCo portal: <a href="' + escH(pl + (/#t=/.test(pl) ? '&go=papers' : '')) + '">Open my GrayCo portal</a></p>';
+  }
+  const payload = { from: snd.from, reply_to: snd.replyTo, to: to, subject: subject, html: await shellOut(html + portalLine, snd.sig, body), bcc: snd.bcc.filter(function(b){ return to.indexOf(b) < 0; }),
     headers: { 'X-GrayCo-CRM': 'estimate' }, attachments: [{ filename: fname, content: got.buf.toString('base64'), content_type: 'application/pdf' }] };
   if (cc.length) payload.cc = cc;
   const sentId = EP().newId();
@@ -424,7 +431,7 @@ async function sendEstimate(body, who, key, headers){
     attachments: [fname], pdfRef: ref, held: held ? String(held.releaseAt || '') : '', resendId: data && data.id || '' };
   let logged = false; try { logged = await logSent(entry); } catch (e) {}
   return J(200, { ok: true, id: data && data.id, from: payload.from, replyTo: snd.replyTo, fromHow: snd.how, held: !!held, releaseAt: held ? String(held.releaseAt || '') : '', paused: paused,
-    sha256: got.sha256, sent: rec, logged: logged, entry: entry });
+    sha256: got.sha256, sent: rec, logged: logged, entry: entry, portalLink: !!portalLine });   /* patch ESTSEND */
 }
 
 /* patch ESTPDF — "📎 Upload the estimate I sent" (owner 11/01: "they can send estimates in text or from Google Docs, they just

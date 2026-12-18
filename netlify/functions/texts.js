@@ -46,7 +46,7 @@ async function send(who, b){
   const to = S.phone10(b.to), pid = s(b.pid).slice(0, 80);
   /* patch SMSROUTE: signed with the sender's first name ("— Mike, GrayCo"); sent from the number for the purpose */
   const RT = require('./_lib/smsroute.js');
-  const text = (b.noSign ? s(b.text) : RT.sign(s(b.text), who.name || '')).slice(0, 600);
+  const text = (b.noSign ? s(b.text) : RT.sign(s(b.text), who.name || '')).slice(0, Array.isArray(b.media) && b.media.length ? 900 : 600);   /* patch ESTSEND: a text with the estimate PDF may run longer (its links) */
   let purpose = s(b.purpose) ? RT.normPurpose(b.purpose) : '';
   let CD = null; try { CD = await core().kvRead(['subs', 'vendors', 'projects', 'customers', 'leads', 'users']); } catch (e) {}   /* patch SMSCONSENT: read once — the line and the consent check both use it */
   if (!purpose) { try { purpose = CD ? RT.purposeFor(CD, to) : 'customers'; } catch (e) { purpose = 'customers'; } }   /* a sub → the subs number, a customer → the customers number */
@@ -56,7 +56,7 @@ async function send(who, b){
   if (!MC().ready()) return { code: 409, body: { ok: false, error: 'Texting is not set up yet (Netlify TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM).' } };
   /* patch PHONETEXT: a person tapped 💬 Text from GrayCo number on a phone link and Send — a manual text, not an automation, so
      data-entry mode does not stop it (owner 12/14); STOP / consent / quiet hours below still apply. */
-  const manual = b.manual === true && !b.marketing;
+  const manual = b.manual === true && !b.marketing && b.auto !== true;
   let paused = true; try { paused = await require('./_lib/pause').isPaused(); } catch (e) {}
   if (paused && !manual) return { code: 409, body: { ok: false, paused: true, error: '⏸ Data-entry mode is on — no texts go out until an admin turns it off.' } };
   const st = await MC().stateGet();
@@ -89,7 +89,9 @@ async function send(who, b){
   /* patch OWNERANS (owner 12/15: "Manual texts can go after 7, yes, but we do most auto"): every send here is a person's own typed text
      (📱 Text them on a job thread, 💬 Text on a lead, the phone-link 💬 Text box) — tagged 'manual', so the 7 PM–7 AM customer hold lets it go
      now (custquiet ALLOW); it is logged as always. Data-entry mode still stops all but the phone-link text (b.manual), as before. */
-  const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : 'manual', () => MC().sendSms(to, text, from), cqMeta);
+  /* patch ESTSEND: b.auto — the estimate's "Send" that follows the customer's delivery choice is an automatic customer text (7 AM–6 PM
+     Central, custquiet TEXTWINDOW); every other send here is a person's own click (manual). b.media — the PDF link Twilio attaches (MMS). */
+  const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : (b.auto === true ? 'customer' : 'manual'), () => MC().sendSms(to, text, from, Array.isArray(b.media) ? b.media : null), cqMeta);
   if (!r.ok) return { code: 502, body: { ok: false, error: 'Twilio did not send it' + (r.status ? ' (' + r.status + ')' : r.why ? ' (' + r.why + ')' : '') + '.' } };
   try { await LNS().afterSend(to, pk); } catch (e) {}   /* patch LOCALNUMS: this customer stays on this number */
   const held = r.held || null;
@@ -156,7 +158,7 @@ async function shareText(who, b, deps){
   const aud = JS.audienceOf(data, p, to, s(b.audience));
   const chk = JS.check(data, pid, b.items, aud);
   if (!chk.ok) return { code: 403, body: { ok: false, audience: aud, blocked: chk.blocked, error: chk.blocked.length ? 'Not sent — ' + chk.blocked.map(x => x.name + ': ' + x.why).join('; ') + '.' : 'Pick the files first.' } };
-  let tail = '';
+  let tail = ''; const media = [];
   if (aud === 'sub') {
     const refs = chk.docs.map(f => f.ref).filter(Boolean), miss = chk.docs.filter(f => !f.ref);
     if (miss.length) return { code: 409, body: { ok: false, error: 'No stored file to link for: ' + miss.map(JS.fileName).join(', ') + ' — ✉️ E-mail it instead.' } };
@@ -169,10 +171,15 @@ async function shareText(who, b, deps){
     if (!link) return { code: 409, body: { ok: false, error: 'This job has no customer portal link yet — open 🌐 Customer portal and make it first, or ✉️ E-mail the files.' } };
     const notIn = chk.docs.filter(f => !f.shown);
     if (notIn.length) return { code: 409, body: { ok: false, notInPortal: notIn.map(JS.fileName), error: 'Not in the customer\'s portal yet: ' + notIn.map(JS.fileName).join(', ') + ' — tap 👁 Show to customer on it first, or ✉️ E-mail it (attached).' } };
-    tail = '\n' + chk.docs.map(JS.fileName).slice(0, 6).join(', ') + (chk.docs.length > 6 ? ' …' : '') + '\nIn your portal: ' + link;
+    /* patch ESTSEND (owner 12/18: "it should be sent as a pdf in the text and a portal link"): each stored PDF (the estimate the PM
+       picked, at most 3) also goes as its own signed link that runs out in 30 days (_lib/estlink.js — the file stays private), and the
+       first one as the MMS attachment */
+    const EL = require('./_lib/estlink.js'), pdfs = chk.docs.filter(f => /^sb:crm-files\/[0-9a-f]{64}\.pdf$/i.test(s(f.ref))).slice(0, 3), pl = [];
+    for (const f of pdfs) { const l = await EL.create(cr, { ref: f.ref, estId: f.k === 'est' ? f.id : s(f.meta && f.meta.estimateId), pid: pid, name: JS.fileName(f), by: low(who.email), via: 'share' }); if (l.ok) pl.push(JS.fileName(f) + ': ' + l.url); if (l.ok && !media.length) media.push(l.url); }
+    tail = '\n' + chk.docs.map(JS.fileName).slice(0, 6).join(', ') + (chk.docs.length > 6 ? ' …' : '') + (pl.length ? '\n' + pl.join('\n') + '\n(PDF links work for 30 days)' : '') + '\nIn your portal: ' + link;
   }
   const text = (s(b.text).slice(0, 400) + tail).trim();
-  const r = await ((deps && deps.send) || send)(who, { to: to, pid: pid, text: text, purpose: aud === 'sub' ? 'subs' : 'customers' });
+  const r = await ((deps && deps.send) || send)(who, Object.assign({ to: to, pid: pid, text: text, purpose: aud === 'sub' ? 'subs' : 'customers' }, media.length ? { media: media } : {}));
   if (r.code === 200 && r.body && r.body.ok) {
     const entry = { id: 'sh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: nowIso(), via: 'text', pid: pid, by: s(who.name || who.email), byEmail: low(who.email),
       to: S.tidy(to), audience: aud, docs: chk.docs.map(f => ({ k: f.k, id: f.id, name: JS.fileName(f) })), smsId: s(r.body.id) };
@@ -180,6 +187,46 @@ async function shareText(who, b, deps){
     r.body.share = entry; r.body.audience = aud;
   }
   return r;
+}
+
+/* patch ESTSEND (owner 12/18) — 📲 Text customer on an estimate: the EXACT PDF the CRM stored for this send (fingerprint checked) as a
+   signed 30-day link + the MMS attachment, and the customer's portal link to it. To the job's customer only (never a sub). A person's
+   click (manual: 7 PM–7 AM exempt, as every typed text); b.auto = the estimate's "Send" following the customer's delivery choice
+   (an automatic customer text: 7 AM–6 PM Central, held after). No price in the words — the numbers stay in the PDF the PM chose. */
+async function estSend(who, b, deps){
+  deps = deps || {};
+  const JS = require('./_lib/jobshare.js'), EL = require('./_lib/estlink.js'), EP = require('./_lib/estpdf.js'), cr = deps.core || core();
+  const to = S.phone10(b.to), pid = s(b.pid).slice(0, 80), estId = s(b.estId).slice(0, 90), pdf = b.pdf && typeof b.pdf === 'object' ? b.pdf : {};
+  if (!/@grayco-cs\.com$/i.test(s(who.email))) return { code: 403, body: { ok: false, error: 'Sign in with your @grayco-cs.com account to send from the CRM.' } };
+  if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { code: 400, body: { ok: false, error: 'Which job?' } };
+  if (!/^[A-Za-z0-9_.:-]{1,90}$/.test(estId)) return { code: 400, body: { ok: false, error: 'Pick the estimate first.' } };
+  if (to.length !== 10) return { code: 400, body: { ok: false, error: 'A 10-digit mobile number is needed.' } };
+  let data; try { data = await cr.kvRead(JS.KEYS); } catch (e) { return { code: 503, body: { ok: false, error: 'The CRM could not be read — try again in a moment.' } }; }
+  const p = (Array.isArray(data.projects) ? data.projects : []).find(x => x && s(x.id) === pid);
+  if (!p) return { code: 404, body: { ok: false, error: 'That job is not in the CRM yet — try again in a minute.' } };
+  const e = (Array.isArray(data.estimates) ? data.estimates : []).find(x => x && (s(x.id) === estId || s(x.estBuilderId) === estId)) || null;
+  if (e && s(e.pid) && s(e.pid) !== pid) return { code: 403, body: { ok: false, error: 'That estimate is on another job.' } };
+  if (JS.audienceOf(data, p, to, 'customer') === 'sub') return { code: 403, body: { ok: false, error: 'That number is a sub\'s — an estimate goes to the customer only.' } };
+  const got = EP.isPdfRef(pdf.ref) ? await EP.readPdf(pdf.ref) : { ok: false };
+  if (!got.ok || (s(pdf.sha256) && got.sha256 !== s(pdf.sha256).toLowerCase())) return { code: 409, body: { ok: false, blocked: true, error: EP.BLOCK } };
+  const name = (s(pdf.name) || 'Estimate.pdf').replace(/[\\/\r\n\0"]/g, ' ').slice(0, 140);
+  const lk = await EL.create(cr, { ref: pdf.ref, sha256: got.sha256, estId: estId, pid: pid, name: name, by: low(who.email), via: 'text' });
+  if (!lk.ok) return { code: 502, body: { ok: false, error: lk.error || 'The PDF link could not be made — not sent.' } };
+  let portal = '';
+  try { portal = await (deps.portalLink || (async function(id){ return require('./_lib/custreach.js').linkFor(id, 'estimate text'); }))(pid); } catch (x) { portal = ''; }
+  if (portal && /#t=/.test(portal) && !/go=papers/.test(portal)) portal += '&go=papers';
+  const text = EL.smsText({ text: b.text, job: s(p.name), pdfUrl: lk.url, portal: portal });
+  const auto = b.auto === true, sendFn = deps.send || send;
+  const base0 = { to: to, pid: pid, text: text, purpose: 'customers', manual: !auto, auto: auto, anyway: true, rec: { kind: 'job', id: pid, name: s(p.name) } };
+  let r = await sendFn(who, Object.assign({ media: b.mms === false ? [] : [lk.url] }, base0)), mms = b.mms !== false;
+  if (!(r && r.code === 200 && r.body && r.body.ok) && mms && r && r.code === 502) { r = await sendFn(who, Object.assign({ media: [] }, base0)); mms = false; }   /* the number cannot send MMS: the link alone */
+  if (!(r && r.code === 200 && r.body && r.body.ok)) return r;
+  const held = !!r.body.held, at = nowIso();
+  let rec = null;
+  try { rec = await EP.record(cr, { estId: estId, pid: pid, leadId: s(b.leadId).slice(0, 80), name: name, ref: s(pdf.ref), sha256: got.sha256, size: got.size, status: held ? 'held' : 'sent', sentAt: held ? '' : at, heldAt: held ? at : '', releaseAt: held ? s(r.body.releaseAt) : '',
+    sentTo: S.tidy(to), sentBy: s(who.name || who.email), sentByEmail: low(who.email), via: 'crm-text' }); } catch (x) { rec = null; }
+  try { await JS.log(cr, { id: 'sh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: at, via: 'text', kind: 'estimate', pid: pid, by: s(who.name || who.email), byEmail: low(who.email), to: S.tidy(to), audience: 'customer', docs: [{ k: 'est', id: estId, name: name }], smsId: s(r.body.id), auto: auto, mms: mms, linkId: lk.id }); } catch (x) {}
+  return { code: 200, body: Object.assign({}, r.body, { ok: true, estSend: true, mms: mms, portal: !!portal, pdfLinkExpiresAt: lk.expiresAt, sent: rec, version: rec ? rec.version : null }) };
 }
 
 exports.handler = async function(event){
@@ -226,6 +273,10 @@ exports.handler = async function(event){
         return out(v);
       }
       return J(405, { ok: false, error: 'Method not allowed.' }, C);
+    }
+    if (m === 'POST' && qs.estsend) {   /* patch ESTSEND: 📲 Text customer — the estimate PDF + the portal link */
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      const r = await estSend(who, b); return J(r.code, r.body, C);
     }
     if (m === 'POST' && qs.share) {   /* patch FIELDSIMPLE: 📄 Documents / 📸 Photos → 💬 Text (the job's rules, _lib/jobshare.js) */
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
@@ -467,13 +518,13 @@ exports.handler = async function(event){
     return J(400, { ok: false, error: 'Bad request.' }, C);
   } catch (e) { return J(503, { ok: false, error: 'Texting is busy — try again (' + s(e && e.message) + ').' }, C); }
 };
-exports._t = { send, number, staffPhone, pickFrom, shareText, phoneTextInfo };   /* patch PHONETEXT: + phoneTextInfo */   /* patch FIELDSIMPLE: + shareText */
+exports._t = { send, number, staffPhone, pickFrom, shareText, phoneTextInfo, estSend };   /* patch ESTSEND: + estSend */   /* patch PHONETEXT: + phoneTextInfo */   /* patch FIELDSIMPLE: + shareText */
 /* patch OWNERDEC C: a text to a person whose texts are switched off → 409 "send anyway?" (inline on the page); "Yes" sends again with
    contactOffOk: true and goes through (logged) */
 { const _handler = exports.handler, CP = require('./_lib/contactpref.js');
   exports.handler = function(event){
     const qs = (event && event.queryStringParameters) || {};
-    if (!qs.send && !qs.share) return _handler(event);   /* patch FIELDSIMPLE: a 💬 Text of papers is a text too */
+    if (!qs.send && !qs.share && !qs.estsend) return _handler(event);   /* patch ESTSEND: 📲 Text customer on an estimate too */   /* patch FIELDSIMPLE: a 💬 Text of papers is a text too */
     return CP.gate(event, _handler, { auth: function(ev){ return T().staffAuth(ev); }, headers: function(ev){ return cors(ev); },
       collect: function(b){ return { phones: [b.to] }; } });
   }; }

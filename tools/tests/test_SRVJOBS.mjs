@@ -118,8 +118,8 @@ ok(abc && !('cost' in abc.items[0]), 'POs: no costs carried on the supplier line
 ok(pos.every(p => p.status === 'draft') && abc.missingQty === 1 && pos.find(p => p.supplier !== 'ABC Supply').needsSupplier === true, 'POs: drafts (CLOSEOUT2) — the blank quantity counted, the supplier with no e-mail flagged');
 ok(!W1.calls.queue.some(c => c.body.kind === 'supplier_po') && !W1.kv.gc_approval_queue.some(x => x.kind === 'supplier_po'), 'POs: no ✅ Approvals card, nothing e-mailed (a person taps 📨 Send)');
 ok(W1.calls.todo.includes('estin_po_E1'), 'supplier without an e-mail → one office To-Do');
-ok(W1.calls.sign.length === 1 && W1.calls.sign[0].refId === 'E2' && W1.calls.sign[0].docRef.endsWith('.pdf'), 'proposal: own-PDF estimate requested once; template estimate left for the page');
-ok(W1.calls.sign[0].amount === null, 'proposal: no amount invented on the request');
+/* patch ESTSEND (owner 12/18): saving an estimate never posts or sends it — the server proposal maker makes no portal / send card */
+ok(W1.calls.sign.length === 0 && /never posts/.test(String(r.jobs.proposal_maker && r.jobs.proposal_maker.off)), 'proposal (ESTSEND, owner 12/18): a saved estimate is NOT put in the portal / sent — no "Put proposal in customer portal + send" card', { sign: W1.calls.sign.length, pm: r.jobs.proposal_maker });
 const ty = W1.calls.queue.filter(c => c.body.kind === 'thank_you').map(c => c.body.projectId);
 ok(ty.length === 0 && /custtext3/.test(String(r.jobs.thank_you_queue.moved)), 'CUSTTEXT3 (owner 12/17): no thank-you card from here — the thank-you + review is ONE automatic text on paid completion (_lib/custtext3.js)', r.jobs.thank_you_queue);
 const appt = W1.calls.queue.filter(c => /^appt_/.test(c.body.kind));
