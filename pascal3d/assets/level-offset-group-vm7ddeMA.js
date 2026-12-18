@@ -1,0 +1,1 @@
+import{Kb as e,s_ as t,xg as n}from"./EditorHost-DWp5pWTL.js";import{d as r,n as i,s as a}from"./index-CB-FNln7.js";var o=r(a(),1),s=i();function c({children:r}){let i=n(e=>e.selection.levelId),a=o.useRef(null);return t(()=>{let t=a.current;if(!t)return;let n=i?e.nodes.get(i):null;t.position.y=n?n.position.y:0}),s.jsx(`group`,{ref:a,children:r})}export{c as t};

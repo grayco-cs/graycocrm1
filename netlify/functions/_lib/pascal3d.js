@@ -86,6 +86,19 @@ async function handoff(D, id){
   return { ok: true, id, rev: +cur.rev || 0, handoff: h ? { at: s(h.at), trade: 'Electrical', allowancePct: +h.allowancePct || 0, lines } : null };
 }
 
+/* patch P3DSPECS: specHandoff — only the 🎨 Specs "Send to estimate" payload saved with the current model (finish quantities and
+   units; the 3D page has no prices and none is passed on) */
+async function specHandoff(D, id){
+  const cur = rec(await D.get(curPath(id)));
+  if (!cur || typeof cur.scene !== 'string') return { ok: true, id, handoff: null, rev: cur ? +cur.rev || 0 : 0 };
+  let h = null;
+  try { const j = JSON.parse(cur.scene); h = j && j.gcSpecs && j.gcSpecs.handoff; } catch (e) { h = null; }
+  const lines = h && Array.isArray(h.lines) ? h.lines.filter(function(l){ return l && s(l.desc) && +l.qty > 0; }).slice(0, 400).map(function(l){
+    return { key: s(l.key).slice(0, 200), desc: s(l.desc).slice(0, 240), qty: +l.qty, unit: s(l.unit).slice(0, 8) || 'EA', group: s(l.group).slice(0, 40), trade: s(l.trade).slice(0, 40) || 'Finishes' };
+  }) : [];
+  return { ok: true, id, rev: +cur.rev || 0, handoff: h ? { at: s(h.at), kind: 'specs', lines } : null };
+}
+
 /* patch P3DLAYERS: PLAN LAYERS — the plan sets and pictures a person lays under the model. The files live in this same private
    bucket under the job, never on Pascal's hosted upload:
      jobs/<id>/plans/<uploadId>/<safe name>.pdf|png|jpg|webp   the file as uploaded (a PDF up to 60 MB, a picture up to 25 MB)
@@ -164,6 +177,7 @@ async function act(D, who, body){
   if (op === 'save') return save(D, who, id, body);
   if (op === 'version') return version(D, id, body.rev);
   if (op === 'handoff') return handoff(D, id);
+  if (op === 'specHandoff') return specHandoff(D, id);   /* patch P3DSPECS */
   if (op === 'planUpload') return planUpload(D, id, body);   /* patch P3DLAYERS */
   if (op === 'planCommit') return planCommit(D, id, body);
   if (op === 'planText') return planText(D, id, body);
@@ -229,4 +243,4 @@ function realDeps(){
   };
 }
 
-module.exports = { BUCKET, KEEP, safeId, allowed, act, load, save, version, handoff, realDeps, PLAN_TYPES, safeName, planPathOk, _t: { curPath, verPath } };
+module.exports = { BUCKET, KEEP, safeId, allowed, act, load, save, version, handoff, specHandoff, realDeps, PLAN_TYPES, safeName, planPathOk, _t: { curPath, verPath } };

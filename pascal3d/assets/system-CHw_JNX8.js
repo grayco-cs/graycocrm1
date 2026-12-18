@@ -1,1 +1,0 @@
-import{Fv as e,Iv as t,km as n,s_ as r}from"./EditorHost-B3SzSmsj.js";import{n as i}from"./index-B9w-MNhi.js";var a=i();function o(){return r(({clock:t},n)=>{e(t.getElapsedTime()*1e3,n)},2),null}function s(){return a.jsxs(a.Fragment,{children:[a.jsx(o,{}),a.jsx(n,{}),a.jsx(t,{})]})}export{s as default};

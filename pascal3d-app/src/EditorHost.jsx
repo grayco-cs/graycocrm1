@@ -17,16 +17,19 @@ import { Elec3D } from './elec/Elec3D.jsx';
 /* patch P3DLAYERS: 🗂 Plan layers — saved inside the scene as "gcLayers"; each sheet is a Pascal guide underlay on a level */
 import { layers, prefetch } from './specs/layersStore.js';
 import { LayersDrawer } from './specs/LayersPanel.jsx';
+/* patch P3DSPECS: 🎨 Specs — the finish library + spec records, saved inside the scene as "gcSpecs"; the colours go on Pascal's surfaces */
+import { specs, sync3d } from './specs/specsStore.js';
+import { SpecsDrawer } from './specs/SpecsPanel.jsx';
 
 /* the scene as saved: Pascal's graph + GrayCo's layers (electrical, plan layers); an older scene simply has none of them */
-const EXTRA = ['gcElectrical', 'gcLayers'];
+const EXTRA = ['gcElectrical', 'gcLayers', 'gcSpecs'];
 function splitScene(text) {
   let j = null; try { j = typeof text === 'string' ? JSON.parse(text) : text; } catch (e) { j = null; }
-  if (!j || typeof j !== 'object') return { graph: null, electrical: null, layers: null };
+  if (!j || typeof j !== 'object') return { graph: null, electrical: null, layers: null, specs: null };
   const graph = Object.assign({}, j); EXTRA.forEach((k) => { delete graph[k]; });
-  return { graph, electrical: j.gcElectrical || null, layers: j.gcLayers || null };
+  return { graph, electrical: j.gcElectrical || null, layers: j.gcLayers || null, specs: j.gcSpecs || null };
 }
-function loadExtras(sp) { elec.load(sp.electrical); layers.load(sp.layers); }
+function loadExtras(sp) { elec.load(sp.electrical); layers.load(sp.layers); specs.load(sp.specs); }
 
 /* everything Pascal would fetch comes from our own site (or is not fetched at all) */
 configureViewer({
@@ -54,7 +57,7 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
   const opened = useRef(null);
   if (!opened.current) { opened.current = splitScene(loaded.scene); loadExtras(opened.current); }
   const lastGraph = useRef(opened.current.graph);
-  const withElec = (graph) => JSON.stringify(Object.assign({}, graph, { gcElectrical: elec.get(), gcLayers: layers.get() }));
+  const withElec = (graph) => JSON.stringify(Object.assign({}, graph, { gcElectrical: elec.get(), gcLayers: layers.get(), gcSpecs: specs.get() }));
 
   /* the sheet pictures are put in this browser's store before the editor draws its underlays (one signed link each, once) */
   useEffect(() => { Promise.all([ready(), prefetch(layers.get(), id).catch(() => null)]).then(() => setOk(true), (e) => setErr(String((e && e.message) || e))); }, []);
@@ -73,7 +76,7 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
       if (!Q.pending) say('', '✓ All saved');
     } else if (r.status === 409) {
       const l = await api('load', { id });
-      if (l.ok && l.scene) { rev.current = l.rev; try { const sp = splitScene(l.scene); lastGraph.current = sp.graph; applySceneGraphToEditor(sp.graph); loadExtras(sp); } catch (e) { /* ignore */ } }
+      if (l.ok && l.scene) { rev.current = l.rev; try { const sp = splitScene(l.scene); lastGraph.current = sp.graph; applySceneGraphToEditor(sp.graph); loadExtras(sp); sync3d(); } catch (e) { /* ignore */ } }
       Q.pending = null;
       say('warn', 'A newer copy was opened');
       return;
@@ -114,12 +117,13 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
         flush();
       }, 500);
     };
-    elec.onEdit(onEdit); layers.onEdit(onEdit);
+    elec.onEdit(onEdit); layers.onEdit(onEdit); specs.onEdit(onEdit);
     /* one drawer at a time on the right */
-    const toggle = () => { layers.setUi({ open: false }); elec.setUi((u) => ({ open: !u.open })); };
-    const toggleL = () => { elec.setUi({ open: false }); layers.setUi((u) => ({ open: !u.open })); };
-    window.addEventListener('p3d:elec', toggle); window.addEventListener('p3d:layers', toggleL);
-    return () => { elec.onEdit(null); layers.onEdit(null); clearTimeout(t); window.removeEventListener('p3d:elec', toggle); window.removeEventListener('p3d:layers', toggleL); };
+    const toggle = () => { layers.setUi({ open: false }); specs.setUi({ open: false }); elec.setUi((u) => ({ open: !u.open })); };
+    const toggleL = () => { elec.setUi({ open: false }); specs.setUi({ open: false }); layers.setUi((u) => ({ open: !u.open })); };
+    const toggleS = () => { elec.setUi({ open: false }); layers.setUi({ open: false }); specs.setUi((u) => ({ open: !u.open })); };
+    window.addEventListener('p3d:elec', toggle); window.addEventListener('p3d:layers', toggleL); window.addEventListener('p3d:specs', toggleS);
+    return () => { elec.onEdit(null); layers.onEdit(null); specs.onEdit(null); clearTimeout(t); window.removeEventListener('p3d:elec', toggle); window.removeEventListener('p3d:layers', toggleL); window.removeEventListener('p3d:specs', toggleS); };
   }, [flush]);
 
   /* a new model: start it from the PlanBuilder plan once the editor's empty scene is there */
@@ -173,6 +177,7 @@ export default function EditorHost({ id, name, loaded, onStatus, phone }) {
       />
       <ElecDrawer />
       <LayersDrawer jobId={id} />
+      <SpecsDrawer jobId={id} />
     </div>
   );
 }

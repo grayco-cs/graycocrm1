@@ -1,6 +1,6 @@
 // patch PASCAL3D: put a converted plan (fromPlan.mjs) into the open editor with Pascal's own local editing operations (the same
 // rules as its wall / door / window / room tools). Runs in this browser only. Each piece that Pascal refuses is skipped and counted.
-import { addWall, addWallOpening, createRoom, addLevel, applyAgentOutcome } from '@pascal-app/core/agent-operations';
+import { addWall, addWallOpening, createRoom, addLevel, addColumn, createRoof, applyAgentOutcome } from '@pascal-app/core/agent-operations';
 import { createAgentHost, liveSceneRuntime } from '@pascal-app/core/runtime';
 import { useScene } from '@pascal-app/core';
 
@@ -70,4 +70,24 @@ export function addLevelAbove(height, name) {
   const r = run(host, () => addLevel(host.getNodes(), Object.assign({ position: 'above' }, name ? { name } : {}, height ? { height } : {}), { activeLevelId: top }));
   const made = levelIds().filter((id) => !before.has(id));
   return Object.assign({}, r, { levelId: r.levelId || made[0] || null });
+}
+
+/* patch P3DSPECS: columns at the grid crossings (square 12" steel columns, one storey tall) and a flat / low-slope roof — Pascal's
+   own add-column / create-roof operations; a piece Pascal refuses is skipped and counted */
+export function addColumnsAt(points, height, levelId) {
+  const host = createAgentHost(liveSceneRuntime);
+  const out = { made: 0, skipped: 0 };
+  points.forEach((p) => {
+    const before = new Set(Object.values(nodesNow()).filter((n) => n && n.type === 'column').map((n) => n.id));
+    const r = run(host, () => addColumn(host.getNodes(), Object.assign({ x: p[0], z: p[1] }, height ? { height } : {}), { activeLevelId: levelId }));
+    const id = Object.values(nodesNow()).filter((n) => n && n.type === 'column' && !before.has(n.id)).map((n) => n.id)[0];
+    if (r.error || !id) { out.skipped++; return; }
+    try { useScene.getState().updateNode(id, { crossSection: 'square', width: 0.3048, depth: 0.3048, style: 'plain' }); } catch (e) { /* keep Pascal's column */ }
+    out.made++;
+  });
+  return out;
+}
+export function addRoofOn(levelId, roofType, pitchDeg) {
+  const host = createAgentHost(liveSceneRuntime);
+  return run(host, () => createRoof(host.getNodes(), Object.assign({ roofType }, levelId ? { levelId } : {}, pitchDeg > 0 ? { pitch: pitchDeg } : {}), { activeLevelId: levelId }));
 }

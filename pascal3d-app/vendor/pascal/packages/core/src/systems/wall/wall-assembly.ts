@@ -632,6 +632,52 @@ const LEGACY_WALL_ASSEMBLY_PRESETS: readonly LegacyWallAssemblyPreset[] = [
       interior: { finish: 'none', thickness: 0 },
     },
   },
+  // GrayCo (P3DSPECS): US commercial assemblies — light-gauge steel studs with 5/8" type X board, brick on steel studs, 12" block
+  {
+    id: 'steel-stud-358-gwb',
+    label: 'Steel stud 3-5/8" — 5/8" gyp. board both sides',
+    category: 'interior',
+    assembly: {
+      preset: 'steel-stud-358-gwb',
+      framing: { kind: 'lgs', depth: inches(3.625) },
+      interior: { finish: 'drywall', thickness: GYPSUM_FIVE_EIGHTHS },
+    },
+  },
+  {
+    id: 'steel-stud-6-gwb',
+    label: 'Steel stud 6" — 5/8" gyp. board both sides',
+    category: 'interior',
+    assembly: {
+      preset: 'steel-stud-6-gwb',
+      framing: { kind: 'lgs', depth: inches(6) },
+      interior: { finish: 'drywall', thickness: GYPSUM_FIVE_EIGHTHS },
+    },
+  },
+  {
+    id: 'exterior-steel-stud-6-brick',
+    label: 'Exterior steel stud 6" — brick veneer',
+    category: 'exterior',
+    assembly: {
+      preset: 'exterior-steel-stud-6-brick',
+      exterior: { finish: 'brick', thickness: BRICK_VENEER + BRICK_AIR_SPACE },
+      sheathing: { material: 'gypsum', thickness: GYPSUM_SHEATHING },
+      framing: { kind: 'lgs', depth: inches(6) },
+      interior: { finish: 'drywall', thickness: GYPSUM_FIVE_EIGHTHS },
+      cavityInsulation: 'batt or continuous insulation per the energy code',
+    },
+  },
+  {
+    id: 'cmu-12-bare',
+    label: 'CMU 12" — bare block',
+    category: 'masonry',
+    assembly: {
+      preset: 'cmu-12-bare',
+      framing: { kind: 'cmu', depth: inches(11.625) },
+      sheathing: { material: 'none', thickness: 0 },
+      exterior: { finish: 'none', thickness: 0 },
+      interior: { finish: 'none', thickness: 0 },
+    },
+  },
 ] as const
 
 export type WallAssemblyPreset = Omit<LegacyWallAssemblyPreset, 'assembly'> & {
