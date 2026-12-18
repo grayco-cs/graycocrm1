@@ -218,10 +218,13 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   x7 = inbox().find(x => x.id === 'LI-in1');
   ok(r.__code === 200 && r.ok && r.pm === 'Pat Miller' && x7.pm === 'Pat Miller' && x7.lsaCheck === 'good', 'LEADWATCH: the office assigns Pat in the CRM', { r, x7 });
   const dec = getKv('gc_lsa_decisions') || []; ok(dec.some(d => d.id === 'LI-in1' && d.good && d.pm === 'Pat Miller'), 'gc_lsa_decisions has it (the CRM page marks the lead)', dec);
-  const pt = toPh(PAT); ok(pt.length === 1 && /Google LSA lead [A-Z0-9]{4} for you/.test(pt[0].Body) && /\(901\) 555-0777/.test(pt[0].Body) && /roof leak over the kitchen/.test(pt[0].Body) && /Reply BAD [A-Z0-9]{4} <reason> if it's not a real lead/.test(pt[0].Body), 'Pat gets ONE lead text: the number, the notes, "Reply BAD …"', pt.map(x => x.Body));
+  /* BEFORE: "Google LSA lead <code> for you from <who>: <number>, <notes> … Reply BAD <code> …". AFTER (PMTEXTONLY, owner 12/18 "admin with my
+     name - assigned you lead with phone number and link to lsa"): the one PM lead text "GrayCo: <first> assigned you a lead: <name> · <phone> ·
+     CRM: <link>[ · LSA: <link>]" — the notes are on the CRM link (the good / bad filing is the CRM LSA To-Do + rating text) */
+  const pt = toPh(PAT); ok(pt.length === 1 && /^GrayCo: Office assigned you a lead: Kim Lee · \(901\) 555-0777 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-in1/.test(pt[0].Body), 'Pat gets ONE lead text: who, the name, the number, the CRM link (PMTEXTONLY)', pt.map(x => x.Body));
   const cu = SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith('9015550777'));
   ok(cu.length === 1 && /A project manager will reach out to you shortly\./.test(cu[0].Body) && !/Pat|555-0/.test(cu[0].Body.replace(/^Hi [^,]*,/, '')), 'CUSTTEXT2: the customer gets "a PM will reach out shortly" — no PM name or number (switch off)', cu.map(x => x.Body));
-  ok(/for you from Olive:|for you from Office|for you from/.test(toPh(PAT)[0].Body), 'the PM text names who assigned it (the person, not an address)', toPh(PAT).map(x => x.Body));
+  ok(/^GrayCo: Office assigned you/.test(toPh(PAT)[0].Body) && !/@/.test(toPh(PAT)[0].Body), 'the PM text names who assigned it (the person\'s first name, not an address)', toPh(PAT).map(x => x.Body));
   /* send to admin */
   world(); T = Date.parse('2026-11-19T17:10:00Z'); setKv('gc_lead_inbox', [L7()]);
   r = await api('tok-office', 'POST', { lsaintake: '1' }, { leadId: 'LI-in1', rating: 'good', desc: 'wants a full re-roof quote', action: 'admin' });
@@ -229,7 +232,7 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   ok(r.ok && ad && /^GrayCo: Office: GOOD — [A-Z0-9]{4} .*wants a full re-roof quote.*sent to you to assign\. Reply GOOD [A-Z0-9]{4} <PM>/.test(ad.Body) && toPh(NICK).length === 1, '"Send to admin" → "Office: GOOD — … — sent to you to assign"', staffSms().map(x => x.Body));
   r = await SA.staffInbound(WES, 'GOOD ' + SA._lsaCode('LI-in1') + ' Pat', 'SMadm1');
   ok(r && r.good === true && inbox().find(x => x.id === 'LI-in1').pm === 'Pat Miller', 'Wesley answers GOOD <code> Pat to that text → assigned');
-  ok(toPh(PAT).length === 1 && /for you from Wesley/.test(toPh(PAT)[0].Body), 'GOOD <code> Pat by text → Pat\'s GrayCo text (once — the assignment notice does not text him twice)', toPh(PAT).map(x => x.Body));
+  ok(toPh(PAT).length === 1 && /^GrayCo: Wesley assigned you a lead: .* · \(901\) 555-0777 · CRM: /.test(toPh(PAT)[0].Body),   /* PMTEXTONLY format ("just say Wesley") */ 'GOOD <code> Pat by text → Pat\'s GrayCo text (once — the assignment notice does not text him twice)', toPh(PAT).map(x => x.Body));
   /* LSAFLOW2: the office's 👎 → BAD now, the owners get the dispute link, the office's To-Do to confirm and dispute */
   world(); T = Date.parse('2026-11-19T17:20:00Z'); setKv('gc_lead_inbox', [L7()]);
   r = await api('tok-office', 'POST', { lsaintake: '1' }, { leadId: 'LI-in1', rating: 'bad', desc: 'selling SEO', action: 'pm', pmEmail: 'pat@grayco-cs.com' });
