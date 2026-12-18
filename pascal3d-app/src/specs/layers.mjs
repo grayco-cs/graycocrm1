@@ -9,7 +9,7 @@ import { FT, IN, fmtFtIn } from './units.mjs';
 
 export const DISCIPLINES = ['Arch', 'Structural', 'MEP', 'Civil', 'Site', 'Other'];
 export const SHEET_MAX_PAGES = 60;          // pages made into sheets from one PDF
-export const LIMITS = { pdfBytes: 60 * 1048576, imageBytes: 25 * 1048576, sheetBytes: 15 * 1048576 };
+export const LIMITS = { pdfBytes: 50 * 1048576, imageBytes: 25 * 1048576, sheetBytes: 15 * 1048576 };
 
 let seq = 0;
 /** a sheet id that is also its picture's handle in the editor (asset://<id>): 16 letters / digits */

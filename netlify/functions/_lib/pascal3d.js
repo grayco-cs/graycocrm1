@@ -101,13 +101,13 @@ async function specHandoff(D, id){
 
 /* patch P3DLAYERS: PLAN LAYERS — the plan sets and pictures a person lays under the model. The files live in this same private
    bucket under the job, never on Pascal's hosted upload:
-     jobs/<id>/plans/<uploadId>/<safe name>.pdf|png|jpg|webp   the file as uploaded (a PDF up to 60 MB, a picture up to 25 MB)
+     jobs/<id>/plans/<uploadId>/<safe name>.pdf|png|jpg|webp   the file as uploaded (a PDF up to 50 MB — the bucket's own limit in docs/pascal3d.sql, a picture up to 25 MB)
      jobs/<id>/plans/<uploadId>/<sheet>.jpg|png               each PDF page drawn as a sheet picture (up to 15 MB each)
      jobs/<id>/plans/<uploadId>/text.json                     the words of each page (for the sheet labels and the spec reading)
    The page uploads straight to the bucket through a one-time signed upload address made here (after the role check, the size cap
    and the safe name), then "planCommit" checks the stored size. It reads the pictures back through signed links that last 10
    minutes. A file over its cap is refused and never used; nothing here deletes a plan file (archive, never purge). */
-const PLAN_TYPES = { 'application/pdf': { ext: 'pdf', max: 60 * 1048576 }, 'image/png': { ext: 'png', max: 25 * 1048576 }, 'image/jpeg': { ext: 'jpg', max: 25 * 1048576 }, 'image/webp': { ext: 'webp', max: 25 * 1048576 } };
+const PLAN_TYPES = { 'application/pdf': { ext: 'pdf', max: 50 * 1048576 }, 'image/png': { ext: 'png', max: 25 * 1048576 }, 'image/jpeg': { ext: 'jpg', max: 25 * 1048576 }, 'image/webp': { ext: 'webp', max: 25 * 1048576 } };
 const SHEET_MAX = 15 * 1048576, TEXT_MAX = 3 * 1048576, SIGN_SECS = 600, URLS_MAX = 120;
 function safeUpload(v){ v = s(v); return /^up[a-z0-9]{6,30}$/.test(v) ? v : ''; }
 /** a file name that is safe in a storage path: letters, digits, - _ . only, at most 80, the right extension */

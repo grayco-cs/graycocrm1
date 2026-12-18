@@ -22,8 +22,8 @@
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('crm-3d', 'crm-3d', false, 20971520, array['application/json'])
-on conflict (id) do update set public = false, file_size_limit = 20971520, allowed_mime_types = array['application/json'];
+values ('crm-3d', 'crm-3d', false, 52428800, array['application/json','application/pdf','image/png','image/jpeg','image/webp'])
+on conflict (id) do update set public = false, file_size_limit = 52428800, allowed_mime_types = array['application/json','application/pdf','image/png','image/jpeg','image/webp'];
 
 alter table storage.objects enable row level security;
 
@@ -37,5 +37,6 @@ begin
 end $$;
 
 select 'OK bucket crm-3d exists' as check, count(*) = 1 as ok from storage.buckets where id = 'crm-3d';
+select 'OK bucket crm-3d takes plan PDFs and pictures (patch P3DLAYERS)' as check, bool_and(allowed_mime_types @> array['application/pdf','image/png','image/jpeg','image/webp'] and file_size_limit >= 52428800) as ok from storage.buckets where id = 'crm-3d';
 select 'OK bucket crm-3d is private' as check, bool_and(not public) as ok from storage.buckets where id = 'crm-3d';
 select 'OK no policy opens crm-3d' as check, count(*) = 0 as ok from pg_policies where schemaname = 'storage' and tablename = 'objects' and (coalesce(qual, '') ilike '%crm-3d%' or coalesce(with_check, '') ilike '%crm-3d%');

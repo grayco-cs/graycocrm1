@@ -148,8 +148,8 @@ function memDeps(users){
   const D = memDeps([{ email: 'pm@demo.test', role: 'Project Manager' }]), pm = { ok: true, email: 'pm@demo.test', role: 'staff' }, crew = { ok: true, email: 'crew@demo.test', role: 'staff' };
   let r = await LIB.act(D, pm, { op: 'planUpload', id: 'P7', uploadId: 'upabc123', name: '../../etc/Plan Set (rev 2).pdf', type: 'application/pdf', size: 1000 });
   ok(r.ok && r.path === 'jobs/P7/plans/upabc123/etc-Plan-Set-rev-2.pdf' && /upload\/sign\/crm-3d\/jobs\/P7\/plans\/upabc123\//.test(r.url), 'planUpload: a safe name under the job (no ../), a one-time signed upload address into crm-3d', r);
-  r = await LIB.act(D, pm, { op: 'planUpload', id: 'P7', uploadId: 'upabc123', name: 'big.pdf', type: 'application/pdf', size: 61 * 1048576 });
-  ok(!r.ok && r.code === 413, 'a PDF over 60 MB is refused (413)');
+  r = await LIB.act(D, pm, { op: 'planUpload', id: 'P7', uploadId: 'upabc123', name: 'big.pdf', type: 'application/pdf', size: 51 * 1048576 });
+  ok(!r.ok && r.code === 413, 'a PDF over 50 MB is refused (413)');
   r = await LIB.act(D, pm, { op: 'planUpload', id: 'P7', uploadId: 'upabc123', name: 'x.exe', type: 'application/x-msdownload', size: 10 });
   ok(!r.ok && r.code === 415, 'only PDFs and pictures (415 otherwise)');
   r = await LIB.act(D, pm, { op: 'planUpload', id: 'P7', uploadId: 'upabc123', name: 's.jpg', type: 'image/jpeg', size: 16 * 1048576, role: 'sheet' });
