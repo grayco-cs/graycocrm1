@@ -131,8 +131,8 @@ exports.handler = async function(event){
   if (!svcKey()) return send(503, { ok: false, error: 'The server is not set up yet (no service key).' });
   let body = {}; try { body = JSON.parse(event.body || '{}') || {}; } catch (e) {}
   try {
-    const d = await kv(['users', 'users_private', 'payrollProfiles', 'timesheets', 'projects', 'gc_cost_codes']);
-    const a = answer(who, body, { users: d.users, usersPrivate: d.users_private, payrollProfiles: d.payrollProfiles, timesheets: d.timesheets, ownLists: await ownLists(), projects: d.projects, costCodes: d.gc_cost_codes });
+    const d = await kv(['users', 'users_private', 'payrollProfiles', 'payrollSettings', 'timesheets', 'projects', 'gc_cost_codes']);
+    const a = answer(who, body, { users: d.users, usersPrivate: d.users_private, payrollProfiles: d.payrollProfiles, payrollSettings: d.payrollSettings || {},   /* PAYBIWEEKLY: payroll's work weeks for overtime */ timesheets: d.timesheets, ownLists: await ownLists(), projects: d.projects, costCodes: d.gc_cost_codes });
     return send(a.statusCode, a.body);
   } catch (e) {
     return send(500, { ok: false, error: 'Could not work out the labor costs right now. Try again.' });

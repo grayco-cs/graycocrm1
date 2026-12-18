@@ -129,7 +129,8 @@ function compute(o){
       if(!lines.length && !(setup && expC)) return;
       var paidC = r2(lines.reduce(function(a, L){ return a + lineComm(L); }, 0));
       var paidS = r2(lines.reduce(function(a, L){ return a + n2(L.gross) - lineComm(L) - n2(L.bonus); }, 0));
-      var per = PERIODS[low((lines[0] && lines[0].period) || p.period) || 'weekly'] || 52;
+      var _rp = 0; runs.forEach(function(x){ if(x.d !== d || _rp) return; var a = ymd(x.r.from), b = ymd(x.r.to); if(a && b && b >= a){ var n = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1; _rp = n >= 6 && n <= 8 ? 52 : n >= 13 && n <= 15 ? 26 : 0; } });   /* PAYBIWEEKLY: the run's own length first */
+      var per = _rp || PERIODS[low((lines[0] && lines[0].period) || p.period) || 'biweekly'] || 26;
       var expS = salaried && lines.length ? r2(n2(p.annualSalary) / per) : null;
       var row = { empId:pm.key, name:pm.name, payDate:d, quarter:quarterOf(d), known:isKnown(d), expComm:setup ? expC : null, paidComm:paidC, expSal:expS, paidSal:paidS, runs:runIds, jobs:due };
       rows.push(row);
