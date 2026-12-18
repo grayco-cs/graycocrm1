@@ -2,7 +2,7 @@
 //  1 one margin source by job type (Commercial 25 / 20 over $500k, Residential 40, Insurance 40, Roofing 50, New construction 25),
 //  2 every multiplier reads "20% margin (1.25×)", 3 signed estimate → three kickoff cards (nothing sent), 4 the portal shows a
 //  proposal only after Send is approved, 5 every start lands in one estimate shape, 6 default layout per job type / no 5-page layout,
-//  7 estimate follow-ups are never auto-approved, 8 the background proposal maker stays off. Made-up data only; nothing leaves.
+//  7 estimate follow-ups are never auto-approved, 8 the background proposal maker (ON since APPRTRUST 12/16) never posts or sends. Made-up data only; nothing leaves.
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module'; import { execFileSync } from 'child_process';
 import { computer, signIn, sleep, cset, resetCloud, waitFor, ACCOUNTS } from './lib/wN/harness_ER.mjs';
 const require = createRequire(import.meta.url);
@@ -36,7 +36,10 @@ ok('auto-approve never takes a kickoff card', AA.excluded({ kind: 'welcome', met
 ok('estimate follow-ups are always a card (golive.alwaysCardOf)', L('_lib/golive.js').alwaysCardOf('estimate_followup') === 'estimate_followup');
 const AU = L('_lib/automations.js'); const rows = AU.ROWS || AU.rows || [];
 const src = fs.readFileSync(path.join(build, 'netlify/functions/_lib/automations.js'), 'utf8');
-ok('the background proposal maker stays OFF (default 0)', /\['proposal_maker', 'cust', 'C', 0, 0,/.test(src));
+/* APPRTRUST (owner 12/16, d99c665d): "proposal_maker and approval_escalation are ON by default" — it only MAKES the PDF and stores it
+   on the job; ESTSEND (r279, 46eb0d9f): a save never posts it or sends it, only 📋 Post / 📲 Text / ✉️ E-mail / 📤 Send do */
+const pmRow = (/\['proposal_maker',[^\n]*/.exec(src) || [''])[0];
+ok('the background proposal maker is ON by default (APPRTRUST) and sends nothing by itself; a save never posts it (ESTSEND)', /^\['proposal_maker', 'cust', 'C', 0, 1, 'page',/.test(pmRow) && /Sends nothing by itself/.test(pmRow) && /A save never posts it or sends it/.test(pmRow), pmRow.slice(0, 200));
 ok('follow-up notes say day 3 and 7 (no day 2 / 5 / 10 left in the docs)', !/day 2, 5 and 10|day 2 \/ 5 \/ 10|days 2, 5/i.test(fs.readFileSync(path.join(build, 'docs/PORTAL-SIGNATURES.md'), 'utf8')));
 
 const K = L('_lib/estkickoff.js'); const Q = [];

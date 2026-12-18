@@ -9,7 +9,7 @@
    · Rate: hourly → the hourly rate in effect that day (payrollProfiles.hourlyRate + rateHistory, else users_private.hourlyRate);
      day rate → the day rate shared over that day's segments by hours; salaried / owner / commission / no rate → hours shown,
      not costed ("not costed" hours on the job).
-   · Weekly overtime (over 40 h, Monday–Sunday, hourly people): the half-time premium at the person's average rate that week,
+   · Weekly overtime (over 40 h in payroll's work week — Monday–Sunday only when no payroll settings are passed — hourly people): the half-time premium at the person's average rate that week,
      shared over the jobs worked that week by hours ("OT premium"). $ per person only for company-wide viewers (strip).
    · Code: the PM's pick on the job (job.ccMap['lab:<punch id>:<n>']) › the segment's own code (set at clock-in from the
      scheduled entry's trade or the person's default) › the person's default (gc_cost_codes.people) › Unassigned ('').
@@ -87,12 +87,16 @@ function compute(d, opt){
   function job(pid){ if (!jobs[pid]) jobs[pid] = { cost: 0, hours: 0, notCostedHours: 0, otPremium: 0, byCode: {}, segs: [] }; return jobs[pid]; }
   /* pass 1: every segment of every closed punch (all jobs — a week's overtime needs the whole week), + each hourly person's week */
   const recs = [], wk = {};
+  /* PAYBIWEEKLY: overtime weeks are payroll's own work weeks (the first period start decides them: Thursday–Wednesday by default) when the
+     payroll settings are passed — the same weeks the paycheck uses; without them, Monday–Sunday as before */
+  const PR = d.payrollSettings !== undefined ? require('./payreview.js') : null, SC = PR ? PR.sched(obj(d.payrollSettings)) : null;
+  const wkOf = SC ? function(x){ const t = s(x).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? PR.workweekOf(SC, t) : ''; } : weekOf;
   punches(d.timesheets, d.ownLists).forEach(function(p){
     const sg = segsOf(p); if (!sg) return;
     noJobHours += sg.noJob / 60;
     const u = personOf(p.user, people), prof = profileOf(u, profiles), pay = payOf(u, prof, u ? obj(priv[s(u.id)]) : null, p.date);
     const dayMins = sg.segs.reduce(function(t, x){ return t + x.mins; }, 0) + sg.noJob;
-    const wkey = pay.kind === 'hourly' ? low((u && u.id) || p.user) + '|' + weekOf(p.date) : '';
+    const wkey = pay.kind === 'hourly' ? low((u && u.id) || p.user) + '|' + wkOf(p.date) : '';
     if (wkey) { const W = wk[wkey] || (wk[wkey] = { hours: 0, rateSum: 0, rateH: 0, jobH: 0 }); W.hours += dayMins / 60; if (!p.emergency) { W.rateSum += pay.rate * dayMins / 60; W.rateH += dayMins / 60; } }
     sg.segs.forEach(function(x){ recs.push({ p: p, u: u, pay: pay, x: x, dayMins: dayMins, wkey: wkey }); if (wkey && !p.emergency) wk[wkey].jobH += x.mins / 60; });
   });

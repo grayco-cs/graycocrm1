@@ -206,7 +206,8 @@ async function log(d, who){
   if (s(d.notes)) ev.notes = clip(d.notes, 500);
   if (kind === 'bad' && s(d.reason)) ev.notes = clip(d.reason, 300);
   const ok = await addEvent(ev);
-  return { ok, event: ev };
+  let lsaCall = null; if (kind === 'call' || kind === 'appt') { try { lsaCall = await require('./lsacall.js').onTrail(ev); } catch (e) { lsaCall = null; } }   /* patch LSACALLRATE: an LSA lead called / booked → rate it in Google LSA */
+  return lsaCall ? { ok, event: ev, lsaCall } : { ok, event: ev };
 }
 
 /* ── 🧭 the report (pure): events = the trail, leads = the CRM leads, nowMs, o = { days } ──

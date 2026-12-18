@@ -17,7 +17,7 @@
      • Money out: sub bills on their pay Friday (the company's pay rule, _gcSubPayDate), the part held back as
        retainage owed to the sub (undated); supplier bills on the pay date the CRM set on them, else their due date; payroll runs already made (gross and
        the employer taxes on their own lines); for the weeks with no run yet, the payroll estimate from each person's
-       pay profile on the weekly payday (approve Thursday, pay Friday — the CRM's own pay calendar); card payments on
+       pay profile on the biweekly payday (every 2 weeks for W-2 — weekly only for a 1099 contractor; the CRM's own pay calendar); card payments on
        the card's due day; the staff-entered recurring expenses; one-off manual items.
      • Past due (a date before today, still open) is counted in this week and marked "past due".
      • What-ifs change only the forecast on screen: delay an item N days, move it to a date, leave it out, or
@@ -44,6 +44,9 @@ function addDays(v, n){ var d = dt(v); if (!d) return ''; d.setDate(d.getDate() 
 function daysBetween(a, b){ var x = dt(a), y = dt(b); if (!x || !y) return 0; return Math.round((y - x) / 864e5); }
 function mondayOf(v){ var d = dt(v); if (!d) return ''; d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymdD(d); }
 function fridayOnOrAfter(v){ var d = dt(v); if (!d) return ''; d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7)); return ymdD(d); }
+/* PAYBIWEEKLY (owner 12/18): W-2 employees are always paid every 2 weeks; only a 1099 contractor may be weekly (the worker type decides) */
+function is1099(p){ p = p || {}; var pt = low(p.payType); return pt === 'contractor_1099' || pt === '1099' || (pt === 'day_rate' && low(p.dayTax) !== 'w2') || low(p.employment) === '1099' || /1099/.test(low(p.workerType)) || low(p.taxType) === '1099'; }
+function payFreq(p){ var f = low((p && (p.period || p.frequency || p.payFreq)) || '').replace(/[^a-z]/g, ''); return f === 'weekly' && is1099(p) ? 'weekly' : 'biweekly'; }
 function amtOf(x){ return n2(x && (x.amt != null ? x.amt : x.amount)); }
 function median(a){ if (!a.length) return 0; var b = a.slice().sort(function(x, y){ return x - y; }), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
 
@@ -200,7 +203,7 @@ function collect(raw, hooks){
     }
   });
 
-  /* 6. payroll: runs that exist, then the estimate for the weekly paydays with no run yet */
+  /* 6. payroll: runs that exist, then the estimate for the paydays (every 2 weeks; a weekly 1099 every week) with no run yet */
   var runPay = {};
   arr(raw.payrollRuns).forEach(function(r){
     if (!r) return; var st = low(r.status);
@@ -220,8 +223,8 @@ function collect(raw, hooks){
   if (!anchor) anchor = fridayOnOrAfter(t);
   arr(raw.payrollProfiles).forEach(function(p){
     if (!p || p.active === false) return;
-    var pt = low(p.payType), per = low(p.period) || 'weekly';
-    var ppy = per === 'weekly' ? 52 : per === 'semimonthly' ? 24 : per === 'monthly' ? 12 : 26;
+    var pt = low(p.payType), per = payFreq(p);   /* PAYBIWEEKLY: W-2 every 2 weeks (ADP); weekly only for a 1099 contractor */
+    var ppy = per === 'weekly' ? 52 : 26;
     var amt = 0;
     if (pt === 'salary' || pt === 'salary_commission' || pt === 'contractor_1099') amt = n2(p.annualSalary) / ppy;
     else if (pt === 'hourly') amt = n2(p.hourlyRate) * 40 * (52 / ppy);

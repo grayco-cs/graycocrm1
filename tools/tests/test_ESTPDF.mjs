@@ -536,18 +536,22 @@ async function browser(build){
   await p.evaluate(() => { window._gcEstPdf._S.busy = false; window._gcEstPdf.openSend('ESTTEST1'); });
   await waitFor(C, () => !!document.querySelector('#gc-estpdf-send [data-design]'), null, 8000);
   const dz = await p.evaluate(() => { const s = document.querySelector('#gc-estpdf-send [data-design]'); return { v: s.value, opts: [...s.options].map(o => o.value + '|' + o.textContent) }; });
-  ok(dz.opts.some(o => /^p5\|.*5-page/.test(o)) && dz.opts.some(o => /^simple\|.*Simple estimate/.test(o)) && dz.opts.some(o => /^upload\|.*Upload the one I sent/.test(o)) && dz.v === 'simple', 'PDF design: GrayCo 5-page proposal · Simple estimate · Upload the one I sent (default simple)', dz);
+  /* patch ESTREVIEW 13 (owner 12/13 decision 6, r233 e7b430de): the 5-page layout leaves the picker (old sent copies stay viewable);
+     the simple design is now "GrayCo standard proposal", beside the job-type templates */
+  ok(!dz.opts.some(o => /^p5\|/.test(o) || /5-page/.test(o)) && dz.opts.some(o => /^simple\|.*GrayCo standard proposal/.test(o)) && dz.opts.some(o => /^tpl:/.test(o)) && dz.opts.some(o => /^upload\|.*Upload the one I sent/.test(o)) && dz.v === 'simple', 'PDF design: GrayCo standard proposal · the job-type templates · Upload the one I sent (default the standard; no 5-page)', dz);
   await p.evaluate(() => { const b = document.querySelector('#gc-estpdf-send'); b.scrollTop = 0; const s = b.querySelector('[data-design]'); s.scrollIntoView({ block: 'center' }); });
   await sleep(300);
   await p.locator('#gc-estpdf-send .gcep-box').screenshot({ path: path.join(SHOTS, 'send_dialog_pdf_design.png') }).catch(() => {});
   /* the admin's default for commercial jobs → 5-page */
   const kv0 = (H.writes || []).length;   /* the harness's record of every gc_kv write (it has no posts() list) */
-  await p.evaluate(() => { const s = document.querySelector('#gc-estpdf-send [data-design]'); s.value = 'p5'; const b = document.querySelector('#gc-estpdf-send [data-ddef]'); if (b) b.click(); });
+  /* ESTREVIEW 13: only the GrayCo standard proposal can be a job type's default ("Pick the GrayCo standard proposal first.") */
+  await p.evaluate(() => { const s = document.querySelector('#gc-estpdf-send [data-design]'); s.value = 'simple'; const b = document.querySelector('#gc-estpdf-send [data-ddef]'); if (b) b.click(); });
   await sleep(800);
-  ok((H.writes || []).slice(kv0).some(x => x.key === 'gc_estpdf_design' && x.value && x.value.commercial === 'p5') && cget('gc_estpdf_design') && (cget('gc_estpdf_design').commercial === 'p5'), 'an admin sets the default design for commercial jobs (gc_kv gc_estpdf_design)', cget('gc_estpdf_design'));
-  await p.evaluate(() => { const o = document.getElementById('gc-estpdf-send'); if (o) o.remove(); window._gcEstPdf.openSend('ESTTEST1'); });
+  ok((H.writes || []).slice(kv0).some(x => x.key === 'gc_estpdf_design' && x.value && x.value.commercial === 'simple') && cget('gc_estpdf_design') && (cget('gc_estpdf_design').commercial === 'simple'), 'an admin sets the default design for commercial jobs (gc_kv gc_estpdf_design): the GrayCo standard proposal', cget('gc_estpdf_design'));
+  /* an older saved "p5" group default reads as the standard ("a saved p5 group default reads as the standard") */
+  await p.evaluate(() => { const o = document.getElementById('gc-estpdf-send'); if (o) o.remove(); window._gcEstPdf._S.designs = Object.assign({}, window._gcEstPdf._S.designs || {}, { commercial: 'p5' }); window._gcEstPdf.openSend('ESTTEST1'); });
   await waitFor(C, () => !!document.querySelector('#gc-estpdf-send [data-design]'), null, 8000);
-  ok(await p.evaluate(() => document.querySelector('#gc-estpdf-send [data-design]').value) === 'p5', 'the next send of a commercial job opens on the 5-page proposal');
+  ok(await p.evaluate(() => document.querySelector('#gc-estpdf-send [data-design]').value) === 'simple', 'the next send of a commercial job opens on the GrayCo standard proposal, even with an old saved 5-page default');
   await p.evaluate(() => { const o = document.getElementById('gc-estpdf-send'); if (o) o.remove(); });
   allowH2P = true;
   const p5 = await p.evaluate(async () => { const e = (window._gcEstimatesState || window._crm.estimates).find(x => x.id === 'ESTTEST1'); const html = window._gcEstPdf.proposal5Html(e);
@@ -576,10 +580,10 @@ async function browser(build){
   const b5 = c5 && STORE.get(String(c5.body.pdf.ref).replace('sb:crm-files/', ''));
   ok(s5 && s5.ok && b5 && (b5.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length >= 5, 'sending with "GrayCo 5-page proposal": that 5-page PDF is the one stored and e-mailed', s5);
   allowH2P = false;
-  /* the card: 📘 Make proposal opens the same generator for this job + estimate */
+  /* the card: ESTREVIEW 13 retired "📘 Make proposal" (the 5-page layout); ✏ Open estimate stays */
   await sleep(4500);
-  const mk = await p.evaluate(async () => { const b = document.querySelector('.gcep-slot[data-est="ESTTEST1"] [data-ep="p5"]'); if (!b) return { btn: false }; b.click(); await new Promise(r => setTimeout(r, 1200)); return { btn: true, open: /Project Info/.test(document.body.innerText) && /Generate/.test(document.body.innerText) }; });
-  ok(mk.btn && mk.open, 'the card\'s "📘 Make proposal" opens the Customer Proposal Generator for this job', mk);
+  const mk = await p.evaluate(() => { const c = document.querySelector('.gcep-slot[data-est="ESTTEST1"]'); return { card: !!c, p5: !!(c && c.querySelector('[data-ep="p5"]')), edit: !!(c && c.querySelector('[data-ep="edit"]')) }; });
+  ok(mk.card && !mk.p5 && mk.edit, 'the card has no "📘 Make proposal" (5-page retired, ESTREVIEW); ✏ Open estimate is there', mk);
   await p.keyboard.press('Escape').catch(() => {});
   await p.evaluate(() => { [...document.querySelectorAll('button')].filter(b => /^(✕|Close|Cancel)$/.test((b.textContent || '').trim()) && b.offsetParent).slice(0, 1).forEach(b => b.click()); });
 
