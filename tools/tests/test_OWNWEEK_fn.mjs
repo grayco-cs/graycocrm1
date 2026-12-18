@@ -166,7 +166,8 @@ const NAVY = /#0f1d2f|#241968|#1b1640|navy/i;
   ok(toPh(PAT).length >= 1, 'the PM still gets his 4 h reminder', SMS.map(x => x.To));
   T = THU10 + 47 * H + 5 * 60e3; SMS.length = 0; k = await LR.tick();
   ok(!ownersTexted().length && !toPh(OFF).length, 'BEFORE (1 h before due): everyone incl. the office + the Owners → AFTER: not the office, not the Owners', { sms: SMS.map(x => [x.To, x.Body.slice(0, 40)]) });
-  ok(toPh(PAT).filter(x => /LAST REMINDER/.test(x.Body)).length === 1 && toPh(MMC).filter(x => /LAST REMINDER/.test(x.Body)).length === 1 && SMS.filter(x => /LAST REMINDER/.test(x.Body)).length === 2, 'the 1 h "LAST REMINDER": the PM + the Marketing Manager only (his 24 h turn text is separate)', SMS.map(x => [x.To, x.Body.slice(0, 60)]));
+  /* PMLSA (owner 12/18): the PM gets ONE deadline text per lead — he had it at 4 h — so BEFORE the PM + the Marketing Manager → AFTER the Marketing Manager only */
+  ok(toPh(PAT).filter(x => /LAST REMINDER/.test(x.Body)).length === 0 && toPh(MMC).filter(x => /LAST REMINDER/.test(x.Body)).length === 1 && SMS.filter(x => /LAST REMINDER/.test(x.Body)).length === 1, 'the 1 h "LAST REMINDER": the Marketing Manager only (PMLSA: the PM had his one text at 4 h; his 24 h turn text is separate)', SMS.map(x => [x.To, x.Body.slice(0, 60)]));
   void c7;
 
   console.log('8. lsarate 24 h turn with no Marketing Manager → the office To-Do (high), no admin text');

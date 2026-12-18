@@ -237,7 +237,7 @@ exports.handler = async function(event){
   let who = await T().staffAuth(event);
   /* LSAMM: the Marketing Manager (gc_staff profile 'marketing' + mkt_active — never active staff) reaches ONLY the Google calls list (redacted), assign an
      unassigned lead, and ⭐ rated / qualified in Google */
-  if (!who.ok && (qs.lsaleads || qs.lsaassign || qs.lsamark)) { try { const mw = await require('./_lib/mm.js').orStaff(Object.assign({ statusCode: who.code }, who), event); if (mw && mw.ok && mw.marketing) who = mw; } catch (e) {} }
+  if (!who.ok && (qs.lsaleads || qs.lsaassign || qs.lsamark || qs.lsaphone)) { try { const mw = await require('./_lib/mm.js').orStaff(Object.assign({ statusCode: who.code }, who), event); if (mw && mw.ok && mw.marketing) who = mw; } catch (e) {} }
   if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }, C);
   { const xg = await require('./_lib/exec.js').textsGate(who, qs, m); if (xg) return J(xg.status, { ok: false, error: xg.error }, C); }   /* patch EXEC: owner alert routing is the Owners' */
   try {
@@ -425,6 +425,26 @@ exports.handler = async function(event){
       const v = await SAF.seat();
       return J(200, { ok: true, holder: v ? { email: v.email, name: v.name || (staffL.find(x => low(x.email) === v.email) || {}).name || '' } : null }, C);
     }
+    /* patch PMLSA (owner 12/18): 📞 add the caller's number to an LSA lead marked "⚠ Not a good lead — no phone number" (the office, an admin,
+       the Marketing Manager — by role) → the mark clears, its To-Do closes, it is a normal unassigned lead */
+    if (qs.lsaphone && m === 'POST') {
+      const mk = who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || '')));
+      if (!(who.admin || who.office || mk)) return J(403, { ok: false, error: 'Only an admin, the office or the Marketing Manager can do this.' }, C);
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      const r = await require('./_lib/pmlsa.js').addPhone(s(b.leadId), s(b.phone), { name: s(who.name), email: low(who.email) }); return J(r.ok ? 200 : 400, r, C);
+    }
+    /* patch PMLSA: ⚙ Settings → 🧹 Remove automatic PM assignments — admins only (by role). GET = preview; POST { op: 'apply', keys } / { op: 'undo' } */
+    if (qs.pmclean) {
+      if (!who.admin) return J(403, { ok: false, error: 'Admins only.' }, C);
+      const PL = require('./_lib/pmlsa.js');
+      if (m === 'GET') return J(200, await PL.preview(), C);
+      if (m !== 'POST') return J(405, { ok: false, error: 'Method not allowed.' }, C);
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      const me = { name: s(who.name), email: low(who.email) };
+      if (s(b.op) === 'apply') { const r = await PL.apply(Array.isArray(b.keys) ? b.keys.slice(0, 2000) : [], me); return J(r.ok ? 200 : 400, r, C); }
+      if (s(b.op) === 'undo') { const r = await PL.undo(me); return J(r.ok ? 200 : 400, r, C); }
+      return J(400, { ok: false, error: 'op: apply or undo' }, C);
+    }
     if (qs.lsaleads || qs.lsaintake || qs.lsaassign || qs.lsapm) {
       const mktLsa = (who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || ''))));   /* patch LSAMKTMARK: marketing marks Good / Bad like the office */
       if (!(who.admin || who.office || mktLsa)) return J(403, { ok: false, error: 'Only an admin, the office or marketing can do this.' }, C);
@@ -435,6 +455,7 @@ exports.handler = async function(event){
       if (mktOnly && (qs.lsaintake || qs.lsapm)) return J(403, { ok: false, error: 'The Marketing Manager can assign an unassigned lead or mark it ⭐ rated in Google.' }, C);
       if (mktOnly && qs.lsaassign && m === 'POST') { if (s(b.verdict) === 'bad') return J(403, { ok: false, error: 'The Marketing Manager cannot mark a lead bad — the PM, the office and the owners do.' }, C);
         const x0 = await SA._D.inboxLead(s(b.leadId)); if (x0 && (s(x0.pm) || s(x0.estimator))) return J(409, { ok: false, error: 'This lead already has a PM.' }, C);
+        if (s(b.pmEmail)) return J(403, { ok: false, error: 'Only the office or an admin gives a lead to a PM (owner 12/18). Rate it in Google LSA — ⭐ Rated in Google ✓.' }, C);   /* patch PMLSA */
         const r = await SA.lsaAssign(b, { name: 'Marketing Manager', email: low(who.email), marketing: true }); return J(r.ok ? 200 : 400, r, C); }
       if (qs.lsaleads && m === 'GET') {
         const [items0, pms, dpm, own] = await Promise.all([SA.lsaList(+qs.days || 30), SA.lsaPms(), SA.lsaDefaultPm(), SA.loadOwners()]);

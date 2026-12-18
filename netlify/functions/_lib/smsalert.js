@@ -116,6 +116,7 @@ const _D = {
       else if (!d.good) { x.lsaReason = d.reason; x.lsaReasonBy = s(d.by); x.lsaReasonByEmail = low(d.byEmail); x.lsaReasonAt = at; x.leadExtra = Object.assign({}, obj(x.leadExtra), { badReason: { text: s(d.reason), by: s(d.by), byEmail: low(d.byEmail), at } }); /* patch BADWHY: the reason with who and when */ x.lostReason = (d.isLsa === false ? 'Not a real lead (' : 'LSA — not a real lead (') + d.reason + ')'; }
       if (d.good && d.pm && d.pm.name && !(d.keepPm && s(x.pm) && low(x.pmEmail) === low(d.pm.email))) {   /* LSAPM: the PM texted with GOOD (LSASEND: a PM's own GOOD on his lead changes nothing here) */
         x.pm = d.pm.name; x.pmEmail = low(d.pm.email); x.assignedBy = s(d.by) + ' (text)'; x.assignedAt = at; x.assignConfirmed = true; x.leadRole = x.leadRole || 'insurance';
+        if (d.pmAssign) x.pmAssign = Object.assign({}, d.pmAssign, { at }); delete x.autoAssignedAt;   /* patch PMLSA: who gave it (name + role) */
         if (x.hold) x.hold = Object.assign({}, x.hold, { state: 'approved', name: d.pm.name, email: low(d.pm.email), doneAt: at, doneBy: s(d.by) + ' (text)' });
         if (x.status === 'new') x.status = 'imported';
         x.rev = (x.rev || 1) + 1; x.updatedAt = at; out.assigned = Object.assign({}, x);
@@ -137,9 +138,10 @@ const _D = {
   /* LSASEND: the lead is the PM's (not yet good) → inbox + gc_lsa_decisions (the CRM page) + the normal "assigned" notice */
   lsaSend: async d => {
     const at = new Date(_D.now()).toISOString(), out = { inbox: false, list: false };
+    let pa = null; try { const PL = require('./pmlsa.js'); pa = PL.stamp(d.pm, { name: d.by, email: d.byEmail }, d.byRole || await PL.roleOf(d.byEmail, d.pm && d.pm.email), at); } catch (e) { pa = null; }   /* patch PMLSA */
     let it = null;
     try { await _D.kvCas('gc_lead_inbox', v => { const l = arr(v); const x = l.find(y => y && s(y.id) === s(d.leadId)); if (!x) return undefined;
-      x.pm = d.pm.name; x.pmEmail = low(d.pm.email); x.assignedBy = s(d.by) + ' (text: send to PM)'; x.assignedAt = at; x.lsaSentTo = d.pm.name; x.lsaSentAt = at;
+      x.pm = d.pm.name; x.pmEmail = low(d.pm.email); x.assignedBy = s(d.by) + ' (text: send to PM)'; x.assignedAt = at; x.lsaSentTo = d.pm.name; x.lsaSentAt = at; if (pa) x.pmAssign = pa; delete x.autoAssignedAt;
       if (x.hold) x.hold = Object.assign({}, x.hold, { state: 'approved', name: d.pm.name, email: low(d.pm.email), doneAt: at, doneBy: s(d.by) + ' (text)' });
       if (s(d.notes)) { const dt = new Date(_D.now()), line = '[' + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + s(d.by) + '] ' + s(d.notes); if (Array.isArray(x.notes)) x.notes = x.notes.concat([line]); else x.notes = (s(x.notes) ? s(x.notes) + '\n' : '') + line; }
       if (x.status === 'new') x.status = 'imported';
@@ -152,9 +154,10 @@ const _D = {
   /* LEADSADM (owner 12/9): an Owner's assign reply ("K7Q2 2") → the Lead Inbox item + gc_lsa_decisions (the CRM page) + "assigned to you" */
   textAssign: async d => {
     const at = new Date(_D.now()).toISOString(), f = d.field === 'estimator' ? 'estimator' : 'pm', out = { inbox: false, list: false }; let it = null;
+    let pa = null; try { const PL = require('./pmlsa.js'); pa = PL.stamp({ name: d.name, email: d.email }, { name: d.by, email: d.byEmail }, d.byRole || await PL.roleOf(d.byEmail, d.email), at); } catch (e) { pa = null; }   /* patch PMLSA */
     try { await _D.kvCas('gc_lead_inbox', v => { const l = arr(v); const x = l.find(y => y && s(y.id) === s(d.leadId)); if (!x) return undefined; out.inbox = true;
       if (s(x[f]) && low(x[f + 'Email']) === low(d.email)) { out.already = true; return undefined; }
-      x[f] = s(d.name); x[f + 'Email'] = low(d.email); x.assignedBy = s(d.by) + ' (text)'; x.assignedAt = at; x.assignConfirmed = true; delete x.autoAssignedAt;
+      x[f] = s(d.name); x[f + 'Email'] = low(d.email); x.assignedBy = s(d.by) + ' (text)'; x.assignedAt = at; x.assignConfirmed = true; delete x.autoAssignedAt; if (pa) x.pmAssign = Object.assign({ field: f }, pa);
       if (x.hold && x.hold.state) x.hold = Object.assign({}, x.hold, { state: 'approved', name: s(d.name), email: low(d.email), field: f, doneAt: at, doneBy: s(d.by) + ' (text)' });
       if (x.status === 'new') x.status = 'imported';
       x.rev = (x.rev || 1) + 1; x.updatedAt = at; it = Object.assign({}, x); return l; }); } catch (e) {}
@@ -249,7 +252,10 @@ const _D = {
 };
 function now(){ return _D.now(); }
 /* LSAMM: every GOOD / BAD / assignment goes through here — a lead given to a PM puts him on the "⭐ Rate it in Google LSA" To-Do (never an admin) */
-async function decide(d){ const r = await _D.lsaDecide(d); if (d && d.good && d.pm && low(d.pm.email) && d.isLsa !== false) { try { let x = await _D.inboxLead(d.leadId); if (x && !RATE().isRated(x)) await RATE().todo(d.leadId, Object.assign({}, x, { pmEmail: low(d.pm.email) })); } catch (e) {} } return r; }
+async function decide(d){
+  /* patch PMLSA (owner 12/18): every assignment records who gave it — name + ROLE (admin / office / self / marketing / staff) */
+  if (d && d.good && d.pm && low(d.pm.email) && !(d.keepPm && !d.pmAssign)) { try { const PL = require('./pmlsa.js'); d = Object.assign({}, d, { pmAssign: PL.stamp(d.pm, { name: d.by, email: d.byEmail }, d.byRole || await PL.roleOf(d.byEmail, d.pm.email)) }); } catch (e) {} }
+  const r = await _D.lsaDecide(d); if (d && d.good && d.pm && low(d.pm.email) && d.isLsa !== false) { try { let x = await _D.inboxLead(d.leadId); if (x && !RATE().isRated(x)) await RATE().todo(d.leadId, Object.assign({}, x, { pmEmail: low(d.pm.email) })); } catch (e) {} } return r; }
 function RATE(){ return require('./lsarate.js'); }
 function PTX(){ return require('./portaltext.js'); }   /* patch PORTALTEXT */
 
@@ -1896,6 +1902,8 @@ async function speedText(kind, x){
     return { sent: 0, to: [], todo, crmOnly: true };
   }
   if (kind === 'pm24') {
+    /* patch PMLSA (owner 12/18): the reach-out reminder only for a lead an admin / the office gave him (or his own) */
+    try { const PL = require('./pmlsa.js'), v = PL.verdict(Object.assign({}, l, PL.asgOf(l)), low(x.assigneeEmail), await PL.ctx()); if (!v.ok) return { skipped: 'not texted — ' + v.why + ' (owner 12/18: only leads the office or an admin assigned)' }; } catch (e) {}
     text = 'GrayCo: ⏰ reach out — ' + label + (code ? ' ' + code : '') + ' ' + w.line + ' was given to you ' + ago + ' ago and is not marked contacted. Call them, then tap ✅ Contacted' + (LWc().isLsa(l) && code ? ' (or reply BAD ' + code + ' <why> if it is not a real lead)' : '') + ': ' + link;
     only = [low(x.assigneeEmail)];
   } else if (kind === 'pm48') {
@@ -1922,11 +1930,14 @@ async function bidDueText(kind, x){
   /* TEXTRULES 4 (owner 12/11): ONE text, the morning a Priority 10 bid is due (7 AM on), to the person assigned on it (its estimator, else
      whoever has it — an Owner when it is theirs). "Due tomorrow" / "due in 1 hour" / below Priority 10 → a 🔔 only (the e-mail as before).
      Nobody assigned → the 🔔 goes to the people it would have gone to (estimatorsFor: the Owners), no text. */
-  const TR = require('./textrules.js'), mine = TR.assigneesOf(x).filter(e => staffEmail(e));
+  const TR = require('./textrules.js'); let mine = TR.assigneesOf(x).filter(e => staffEmail(e));
+  /* patch PMLSA (owner 12/18): a PM / estimator only for a lead an admin / the office gave him (or his own); the admins' own alerts unchanged */
+  let pmlsaOff = []; try { const PL = require('./pmlsa.js'), c = await PL.ctx(), rec = Object.assign({}, x, obj(x.asg)), ok2 = PL.allowed(rec, mine, c); pmlsaOff = mine.filter(e => ok2.indexOf(e) < 0); mine = ok2; } catch (e) {}
   const dayText = TR.bidDayText({ prio: x.prio, due: s(x.bidDue), step: kind, now: now() }) && mine.length > 0;
   const stKey = 'biddue:' + s(x.key || x.id) + ':' + s(x.bidDue).slice(0, 10);
   if (!dayText) {
-    try { await require('./stafftext.js').bell(mine.length ? mine : est, { kind: 'a_bidreq', key: stKey + ':' + kind, title: text.replace(/^GrayCo\s*/, ''), link: lwLink(s(x.key || x.id)) }); } catch (e) {}
+    try { await require('./stafftext.js').bell(mine.length ? mine : (est.filter(e => pmlsaOff.indexOf(low(e)) < 0).length ? est.filter(e => pmlsaOff.indexOf(low(e)) < 0) : ownerEmails()), { kind: 'a_bidreq', key: stKey + ':' + kind, title: text.replace(/^GrayCo\s*/, ''), link: lwLink(s(x.key || x.id)) }); } catch (e) {}
+    if (pmlsaOff.length && !mine.length && TR.bidDayText({ prio: x.prio, due: s(x.bidDue), step: kind, now: now() })) return { sent: 0, to: [], bell: true, pmlsa: pmlsaOff.length, noText: 'the person on it was set by automation, not by the office or an admin (owner 12/18)' };
     return { sent: 0, to: [], bell: true, noText: p10 ? 'bid reminders: a text only the morning a Priority 10 bid is due' : 'priority ' + (+x.prio || 'not set') + ' (texts: Priority 10, the morning it is due)' };
   }
   return notify({ type: 'lead', stKind: 'a_bidreq', stKey, bidDay: true, text, body: () => text, link: site() + '/#leads', only: mine, thread: 'biddue:' + kind + ':' + s(x.key || x.id), leadId: s(x.key || x.id), hold: true, sqOnly: true });
@@ -2113,7 +2124,8 @@ async function lsaAssign(d, who){
     return { ok: true, code, good: false, saved: rb.saved, link: rb.link };
   }
   const pm = await pmByEmail(d.pmEmail); if (!pm) return { ok: false, error: 'Pick the PM first.' };
-  const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: clip(d.notes, 300), by: byName, byEmail: low(who.email), pm, link: s(obj(x.leadExtra).lsaLink) || LSA_LEADS_URL, isLsa: isLsaLead(x, x) });
+  const byRole = low(pm.email) === low(who.email) ? 'self' : who.admin ? 'admin' : who.office && !who.marketing ? 'office' : who.marketing ? 'marketing' : '';   /* patch PMLSA: the role the CRM checked */
+  const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: clip(d.notes, 300), by: byName, byEmail: low(who.email), byRole, pm, link: s(obj(x.leadExtra).lsaLink) || LSA_LEADS_URL, isLsa: isLsaLead(x, x) });
   const it = obj(obj(x.leadExtra).intake), sum = obj(obj(x.leadExtra).callTranscript).summary;
   let pmTx = null; if (low(pm.email) !== low(who.email)) { try { pmTx = await pmAssignText(pm, { leadId, code, name: nm, phone: ph, notes: s(d.notes) || s(it.desc), by: byName, item: x }); } catch (e) {} }   /* LSAFLOW2 */
   await _D.kvCas(SKEY, v => { const st = loadState(v); lsaMarkDone(st, leadId, 'good'); return st; }).catch(() => {});
@@ -2162,7 +2174,9 @@ async function lsaList(days){
     const chk = low(x.lsaCheck || ex.lsaCheck) || 'pending';
     return { id: s(x.id), code: lsaCode(x.id), title: s(x.title), name: s(obj(x.contact).name), phone: phone10(obj(x.contact).phone), at: isFinite(t) ? new Date(t).toISOString() : '', status: s(x.status), check: chk,
       reason: s(x.lsaReason), reasonBy: s(x.lsaReasonBy || x.lsaDecidedBy), reasonAt: s(x.lsaReasonAt || (s(x.lsaReason) ? x.lsaDecidedAt : '')), decidedBy: s(x.lsaDecidedBy),   /* patch BADWHY */ disputed: s(x.lsaDisputedAt || ex.lsaDisputedAt), disputedBy: s(x.lsaDisputedBy), rated: s(x.lsaRatedAt || x.lsaGoogleOkAt || x.lsaDisputedAt || ex.lsaDisputedAt), ratedBy: s(x.lsaRatedBy || x.lsaGoogleOkBy || x.lsaDisputedBy), rateTurn: s(obj(x.lsaRateTurn).to),   /* LSAMM */ pm: s(x.pm), pmEmail: low(x.pmEmail), call: !!(ex.lsaCall || x.lsaCall), emergency: !!(x.emergency || ex.emergency), link: s(ex.lsaLink),
-      info, intake: ex.intake || null, repeats: +ex.lsaRepeats || 0, merged: s(x.mergedInto), dismissed: x.status === 'dismissed' };
+      info, intake: ex.intake || null, repeats: +ex.lsaRepeats || 0, merged: s(x.mergedInto), dismissed: x.status === 'dismissed',
+      noPhone: s(obj(x.noPhone).at) && !phone10(obj(x.contact).phone) ? { at: s(x.noPhone.at), auto: x.noPhone.auto === true, label: s(x.noPhone.label), why: s(x.noPhone.why) } : null,   /* patch PMLSA */
+      pmBy: s(obj(x.pmAssign).by) && low(obj(x.pmAssign).email) === low(x.pmEmail) ? s(x.pmAssign.by) : '' };
   }).filter(Boolean).sort((a, b) => s(b.at).localeCompare(s(a.at)));
 }
 
@@ -2262,6 +2276,8 @@ async function escSend(leadId, step, e){
      (an Office To-Do nobody handled for 48 h reaches the Owners as the once-a-day "N items stuck 48 h" text, ownweek.js). The PM's own
      step is still his text. */
   if (step === 'owners') return { nobody: true, why: 'the Owners get no ladder text (OWNWEEK 12/9) — the 48 h stuck text covers it' };
+  /* patch PMLSA (owner 12/18): the PM's ladder step only for a lead an admin / the office gave him (or his own) — never one automation set */
+  if (step === 'pm' && low(obj(e.item).pmEmail)) { try { const PL = require('./pmlsa.js'), v = PL.verdict(e.item, low(e.item.pmEmail), await PL.ctx()); if (!v.ok) return { nobody: true, why: 'the PM was not given this lead by the office or an admin — ' + v.why }; } catch (er) {} }
   if (step === 'office') {
     const kind0 = obj(e).kind || 'bad', who0 = clip(s(e.name), 40) + (phone10(e.phone).length === 10 ? ' ' + tidy(e.phone) : ''), pmN0 = clip(s(obj(e.item).pm) || s(e.pmName) || 'the PM', 24);
     const label = kind0 === 'good' ? '⭐ Rate GOOD lead ' + s(e.code) + ' ' + who0 + ' in Google LSA' : kind0 === 'reply' ? '⏰ ' + pmN0 + ' has not answered the lead text for ' + s(e.code) + ' ' + who0 : '⚖️ Dispute BAD lead ' + s(e.code) + ' ' + who0 + ' in Google' + (e.dueS ? ' by ' + s(e.dueS) : '');

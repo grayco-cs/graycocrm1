@@ -212,7 +212,8 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   console.log('4. a bid invite\'s due reminder');
   world(); T = Date.parse('2026-12-03T19:00:00Z');   /* Thu Dec 3, 1:00 PM Central — the bid is due 2:00 PM */
   const A5 = BI._lib.alertsApi(); await A5.loadPeople(USERS);
-  const BD1 = Object.assign({}, BARTLETT, { id: 'LEADIN-b1', name: BARTLETT.title, createdAt: iso(T - 20 * 864e5), estimator: 'Eddie Est', estimatorEmail: EM.est, dueToCompany: 'City of Bartlett', submitMethod: 'sealed', priority: 10 /* BIDTEXTP10: texts are Priority 10 only */ });
+  const BD1 = Object.assign({}, BARTLETT, { id: 'LEADIN-b1', name: BARTLETT.title, createdAt: iso(T - 20 * 864e5), estimator: 'Eddie Est', estimatorEmail: EM.est, dueToCompany: 'City of Bartlett', submitMethod: 'sealed', priority: 10 /* BIDTEXTP10: texts are Priority 10 only */,
+    assignedBy: 'Ann Owner', assignedAt: iso(T - 19 * 864e5) /* PMLSA (owner 12/18): a lead alert only to a person an admin / the office assigned */ });
   const rr = await A5.remind({ leads: [BD1], items: [], tombs: {}, users: USERS });
   const bt = (toPh(EST)[0] || {}).Body || '';
   /* TEXTRULES (owner 12/11): "due in 1 hour" is a 🔔 only — the one bid text is the morning a Priority 10 bid is due */

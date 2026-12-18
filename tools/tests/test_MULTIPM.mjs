@@ -185,7 +185,7 @@ async function scalePhase(x){
     const tv = {};
     tv.leads = await timeView(a.A, 'leads', () => document.querySelectorAll('#gc-leads-hub tr.gcl-lr[data-gcl-id], #gc-leads-hub .gcl-card[data-gcl-id]').length >= 20);
     tv.projects = await timeView(a.A, 'projects', () => /Mpm Job \d+/.test((document.querySelector('#root main') || document.body).innerText));
-    tv.schedule = await timeView(a.A, 'schedule', () => /Seed task \d+|Mpm Job \d+/.test((document.querySelector('#root main') || document.body).innerText));
+    tv.schedule = await timeView(a.A, 'schedule', () => /Seed task \d+|Mpm Job \d+|Active Company \([1-9]\d*\)/.test((document.querySelector('#root main') || document.body).innerText));   /* CRMWATCH: an admin's Schedule opens on "👤 My Schedule" (View As: Myself, empty here); drawn = the company's rows counted */
     tv.leads2 = await timeView(a.A, 'leads', () => document.querySelectorAll('#gc-leads-hub tr.gcl-lr[data-gcl-id], #gc-leads-hub .gcl-card[data-gcl-id]').length >= 20);
     num(P + '2', 'desktop tab switch: Leads ' + tv.leads.ms + ' ms, Projects ' + tv.projects.ms + ' ms, Schedule ' + tv.schedule.ms + ' ms, Leads again ' + tv.leads2.ms + ' ms', J(tv));
     ok(P + '2ok', tv.leads.ok && tv.projects.ok && tv.schedule.ok && Math.max(tv.leads.ms, tv.projects.ms, tv.schedule.ms) < 10000, 'every tab draws within 10 s with ' + X + '× data', J(tv));
