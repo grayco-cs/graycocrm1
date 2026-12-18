@@ -89,9 +89,12 @@ const IPHONE = () => { const d = (o, k, v) => { try { Object.defineProperty(o, k
 /* the Desk's own clock on Tue Dec 15 2026 (time still runs): the 🆘 item is pinned on top until 2026-12-16, so its "first item"
    check needs a day inside the pin (the test's own clock instead of the calendar's) */
 const PRE_PIN = () => { const R = Date, off = R.parse('2026-12-15T16:00:00Z') - R.now(); class FD extends R { constructor(...a){ if (a.length) super(...a); else super(R.now() + off); } static now(){ return R.now() + off; } } window.Date = FD; };
+/* the new person's 👋 Welcome card (patch PMJAN, dcfa5506, 12/17 — after this test was written) opens by itself on a first sign-in and,
+   on a phone, sits over the bottom of the screen until tapped away; these made-up people have seen it already (as in PMDAILY / CRMWATCH) */
+const SEEN = () => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(k => localStorage.setItem(k, '1')); } catch (e) {} };
 const CLEAN = [];
 async function phone(who, email){
-  const c = await computer(who, { build, mobile: true, init: [IPHONE] }); CLEAN.push(c); await wireFn(c);
+  const c = await computer(who, { build, mobile: true, init: [IPHONE, SEEN] }); CLEAN.push(c); await wireFn(c);
   if (email) {
     await signIn(c, email, 15000);
     ok(!!(await waitFor(c, () => !!document.querySelector('#_gcJobPick.gc-fh') && !!document.querySelector('#gc-fh-tabs[data-ra-bar] [data-t="more"]'), null, 45000)), who + ': the phone opens GrayCo Field');
@@ -100,7 +103,7 @@ async function phone(who, email){
   return c;
 }
 async function desk(who, email){
-  const c = await computer(who, { build, init: [PRE_PIN] }); CLEAN.push(c); await wireFn(c);
+  const c = await computer(who, { build, init: [PRE_PIN, SEEN] }); CLEAN.push(c); await wireFn(c);
   await signIn(c, email, 15000);
   ok(!!(await waitFor(c, () => !!window._gcReportProb && !!document.getElementById('gc-hub-btn') && (window._crm && window._crm.users || []).length >= 4, null, 60000)), who + ': the Desk is open');
   await sleep(2500);
