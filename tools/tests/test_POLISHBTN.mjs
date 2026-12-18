@@ -83,9 +83,9 @@ const AUDIT = () => {
   const tok = b => (b.getAttribute('data-gcbtn') || '').split(/\s+/).filter(Boolean);
   const vis = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const name = b => (b.getAttribute('aria-label') || b.title || (b.textContent || '').replace(/\s+/g, ' ').trim() || (b.querySelector('img[alt],svg title') ? 'img' : '')).slice(0, 40);
-  const inScope = () => [...document.querySelectorAll('button, [role=button]')].filter(b => b.tagName !== 'INPUT' && b.closest(SCOPE) && !b.closest(SKIP) && vis(b));
+  const inScope = () => [...document.querySelectorAll(P && P.sel ? P.sel : 'button, [role=button], label.gc-bp-topbtn')].filter(b => b.tagName !== 'INPUT' && b.closest(SCOPE) && !b.closest(SKIP) && vis(b));
   const all = inScope();
-  const out = { n: all.length, untagged: [], multi: [], shapes: {}, priRows: [], look: [], noname: [], hidden: [] };
+  const out = { n: all.length, untagged: [], wrongNo: [], multi: [], shapes: {}, priRows: [], look: [], noname: [], hidden: [] };
   const tagged = all.filter(b => b.hasAttribute('data-gcbtn'));
   /* no CSS transitions while the family is switched off and on for the checks (a "transition: all" button would read half-way) */
   const still = document.createElement('style'); still.textContent = '[data-gcbtn],[data-gcbtn-off]{transition:none!important}'; document.head.appendChild(still);
@@ -102,7 +102,11 @@ const AUDIT = () => {
   const namesOn = all.map(name).sort().join('\n');
   if (namesOff !== namesOn) { const a = namesOff.split('\n'), b = namesOn.split('\n'); out.hidden = a.filter(x => b.indexOf(x) < 0).concat(b.filter(x => a.indexOf(x) < 0).map(x => '+' + x)).slice(0, 8); }
   for (const b of all) {
-    if (b.hasAttribute('data-gcbtn-no')) continue;   /* a square tab / a big tile: left alone on purpose */
+    if (b.hasAttribute('data-gcbtn-no')) {   /* a square tab / a big tile: left alone on purpose — but only if it still is one now the page has settled */
+      let now = null; try { now = P && P.tierOf(b); } catch (e) {}
+      if (now && out.wrongNo.length < 8) out.wrongNo.push(name(b) + ' → ' + now.tier);
+      continue;
+    }
     const t = TIERS.filter(x => tok(b).indexOf(x) > -1);
     if (!b.hasAttribute('data-gcbtn') || !t.length) { if (out.untagged.length < 12) out.untagged.push((name(b) || b.className) + ' [' + [...b.attributes].map(x => x.name).filter(x => /gcb|class|role/.test(x)).join(' ') + ']'); continue; }
     if (t.length > 1) out.multi.push(name(b));
@@ -138,7 +142,7 @@ for (const [role, vw] of RUNS) {
       viewed++;
       const id = key + ' ' + s;
       try { await A.page().screenshot({ path: path.join(SHOTS, key + '_' + s + '.png') }); } catch (e) {}
-      ok(id + ' B1', !a.untagged.length && !a.multi.length, a.n + ' buttons, every one in the family with one tier', { untagged: a.untagged, multi: a.multi });
+      ok(id + ' B1', !a.untagged.length && !a.multi.length && !a.wrongNo.length, a.n + ' buttons, every one in the family with one tier (only real tabs / tiles left alone)', { untagged: a.untagged, multi: a.multi, wrongNo: a.wrongNo });
       const bad = Object.keys(a.shapes).filter(t => Object.keys(a.shapes[t]).length > 1);
       ok(id + ' B2', !bad.length, 'one shape per tier ' + J(Object.fromEntries(Object.keys(a.shapes).map(t => [t, Object.keys(a.shapes[t])[0]]))), bad.map(t => t + ' ' + J(a.shapes[t])));
       ok(id + ' B3', !a.priRows.length, 'at most one primary per row', a.priRows);

@@ -11,7 +11,8 @@
                                     chip   pill filters / chips      32 px (36 px on a phone) · pill   · 12.5 px / 700
                                     icon   icon-only buttons         32 px square (40 px on a phone) · radius 8 · 15 px / 600
      kind (meaning only, no new colors): pri (the first solid-colored action in its row) · sec · quiet (no fill, no border) · danger
-   Left alone: the left menu, the top bar, tab strips (square tabs), big tiles (over 52 px tall, e.g. the field Clock in/out tiles), inputs,
+   Left alone: the left menu, the top bar, tab strips (square tabs), big tiles (over 52 px tall and built of blocks, e.g. the field Clock
+   in/out tiles, stat cards), inputs,
    the simple phone app's own 44 px buttons (FIELDSIMPLE .gcfp-shell), the compact list-row icons (.gc-rowicons), anything marked data-gcb-skip. No timers, no cloud calls, no pop-ups;
    a MutationObserver tags new buttons once (one animation frame). */
 (function(){
@@ -22,6 +23,7 @@
   var SCOPE = '#root main, #gc-md, #gcl-drawer, #_gcJobDash, #gc-leads-hub, #gc-est-wrap';
   var SKIP = 'nav, aside, #gc-topbar, [role=tablist], [data-gcb-skip], .gcfp-shell, .gcfp-grid, .gc-rowicons';
   var TIERS = ['act', 'sm', 'chip', 'icon'];
+  var BTN = 'button,[role=button],label.gc-bp-topbtn';   /* + the job page's ⬆ Upload plan set (a file-picker label dressed as a button) */
   /* an id in the selector: the family's shape wins over older per-screen button rules (it never sets a color) */
   var IN = ':is(#root,#gc-md,#gcl-drawer,#_gcJobDash,#gc-leads-hub,#gc-est-wrap) ';
   function sel(t, pre){ return (pre || '') + IN + '[data-gcbtn][data-gcbtn][data-gcbtn~="' + t + '"]'; }   /* id + 3 attributes: above per-screen rules like 'html.x #y .z > .w' */
@@ -74,7 +76,9 @@
     var fsz = parseFloat(cs.fontSize) || 13;
     if (!h) { h = parseFloat(cs.height); if (!isFinite(h)) h = fsz * 1.25 + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0); }
     if (isTab(b, cs)) return null;
-    if (h > 52) return null;                       /* big tiles keep their size */
+    /* a big tile (a stat card, a Settings hub card, the field Clock in/out tiles) keeps its size: tall AND built of blocks. A short label
+       that happens to wrap while the page is still laying out is NOT a tile (the height alone is not trusted) */
+    if (h > 52 && (b.querySelector('div,p,br,small,ul,table,h1,h2,h3,h4') || /\n/.test(String(b.innerText || '').trim()))) return null;
     var rad = parseFloat(cs.borderTopLeftRadius) || 0;
     var tier = iconOnly(t) ? 'icon' : (h < 24 || fsz <= 10.5) ? 'sm' : (rad >= 14 && rad >= h / 2 - 1) ? 'chip' : h < 26 ? 'sm' : 'act';   /* a tiny pill in a table cell is a small button, not a 32 px chip */
     var kind = 'sec';
@@ -112,8 +116,8 @@
     queued = false; var roots = Q.splice(0), done = [];
     roots.forEach(function(r){
       if (!r || !r.isConnected) return;
-      var list = (r.matches && r.matches('button,[role=button]')) ? [r] : [];
-      list = list.concat([].slice.call(r.querySelectorAll ? r.querySelectorAll('button,[role=button]') : []));
+      var list = (r.matches && r.matches(BTN)) ? [r] : [];
+      list = list.concat([].slice.call(r.querySelectorAll ? r.querySelectorAll(BTN) : []));
       list.forEach(function(b){ if (tag(b)) done.push(b); });
     });
     if (done.length) {
@@ -125,7 +129,7 @@
     }
   }
   function want(n){ Q.push(n); if (!queued) { queued = true; (W.requestAnimationFrame || function(f){ return f(); })(run); } }
-  W._gcPolishBtn = { css: CSS, tiers: TIERS, scope: SCOPE, skip: SKIP, attr: 'data-gcbtn', scan: function(root){ want(root || D.documentElement); run(); }, tierOf: tierOf };
+  W._gcPolishBtn = { css: CSS, tiers: TIERS, scope: SCOPE, skip: SKIP, sel: BTN, attr: 'data-gcbtn', scan: function(root){ want(root || D.documentElement); run(); }, tierOf: tierOf };
   /* it sits early in <head> (the page is large and the screens draw long before its end is read): the style goes in now and the
      observer watches the whole document, so every button is tagged the moment it is drawn */
   function start(){
