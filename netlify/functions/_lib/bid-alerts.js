@@ -85,7 +85,8 @@ function make(d){
       /* patch WEB: a lead from the website form / instant roof price (no bid due date, no "due to") */
       website: isWebsite(it), partner: isPartner(it), lsa: /google\s*lsa|local\s*services/i.test([it.source, it.leadSource, it.leadExtra && it.leadExtra.leadSource].map(s).join(' ')) || s(it.leadExtra && it.leadExtra.lsaCheck) === 'pending', lsaCall: !!(it.lsaCall || (it.leadExtra && it.leadExtra.lsaCall)),   /* LSAOFFICE */ form: s(it.websiteForm || (it.leadExtra && it.leadExtra.websiteForm)), contact: it.contact && typeof it.contact === 'object' ? it.contact : null,
       said: LM().collect(it), call: LM().contactOf(it),   /* patch LEADMAILMSG */
-      said2: (() => { try { return require('./leadinfo.js').short(it, 170); } catch (e) { return ''; } })() };   /* LEADINFO: what they said, for the phone push */
+      said2: (() => { try { return require('./leadinfo.js').short(it, 170); } catch (e) { return ''; } })(),   /* LEADINFO: what they said, for the phone push */
+      asg: (() => { try { return require('./pmlsa.js').asgOf(it); } catch (e) { return {}; } })() };   /* patch PMLSA: who gave the lead to its PM (the alerts ask pmlsa.verdict) */
   }
   /* LEADINFO: one lead's push body = its title + what they said (≤ 240) */
   function pb(list, body){ const x = list.length === 1 ? list[0] : null; return x && s(x.said2) ? (s(x.title).slice(0, 70) + '\n' + s(x.said2)).slice(0, 240) : s(body).slice(0, 180); }
@@ -579,12 +580,15 @@ function make(d){
       return mine.length ? st : undefined;
     });
     const out = { sent: 0, failed: 0, list: [] };
+    let pmc = null; if (mine.length) { try { pmc = await require('./pmlsa.js').ctx(); } catch (e) { pmc = null; } }
     for (const x of mine) {
       /* 1 hour / today: the admins and the assigned person; the day before: the assigned person */
-      const who = [x.assigneeEmail].concat(x.coEmails || []).filter(Boolean);   /* patch HOT2: + coAssignees */
+      let who = [x.assigneeEmail].concat(x.coEmails || []).filter(Boolean);   /* patch HOT2: + coAssignees */
+      if (pmc) { try { const ok2 = require('./pmlsa.js').allowed(Object.assign({}, x, x.asg), who, pmc); if (ok2.length < who.length) { x.pmlsaOff = who.filter(e => ok2.indexOf(low(e)) < 0); who = who.filter(e => ok2.indexOf(low(e)) >= 0); } } catch (e) {} }   /* patch PMLSA: no e-mail to a PM automation put on it */
       /* LEADWATCH: a bid invite's own due reminder by text to the Estimator role (the e-mail as before; whoever got the text gets no e-mail) */
       if (x.kind === 'p10day') { let bt = null; try { bt = await require('./smsalert.js').bidDueText('today', x); } catch (e) { bt = { error: s(e && e.message) }; } out.list.push({ key: x.key, kind: x.kind, ok: true, text: bt && bt.sent, to: bt && bt.to }); continue; }   /* TEXTRULES 4: the text only */
       let bc = null; if (x.lwBid) { try { bc = await require('./smsalert.js').bidDueText(x.kind, x); } catch (e) { bc = null; } }
+      if (x.kind === 'eve' && !who.length && x.pmlsaOff) { out.list.push({ key: x.key, kind: x.kind, ok: true, why: 'the person on it was set by automation (PMLSA)', to: [] }); continue; }   /* patch PMLSA */
       const btx = bc && Array.isArray(bc.to) ? bc.to : [];
       const rpk = { kind: 'bids', assigned: [x.assigneeEmail].filter(Boolean) };   /* NOTIFYPROF: the second person (coEmails) only with their commercial-bid e-mails on */
       const r = x.kind === 'eve' ? await deliver(mailRemind(x, x.kind), null, who, btx, rpk) : await deliver(mailRemind(x, x.kind), who, null, btx, rpk);
@@ -781,6 +785,8 @@ function make(d){
     if (o.by && low(o.by) === x.assigneeEmail) return { sent: 0, why: 'assigned to themselves' };
     if (lead && lead.lsaVia === 'text' && low(lead.lsaDecidedBy || '').replace(/\s*\(text[^)]*\)\s*$/, '') === low(x.assignee)) return { sent: 0, why: 'assigned to themselves (by text)' };   /* NODUP */
     if (closed(lead)) return { sent: 0, why: 'closed' };
+    /* patch PMLSA (owner 12/18: "no pms get automatic leads"): automation put him on it (Auto · …, the 5 PM rule, a released hold) → no "assigned to you" */
+    if (!o.manual) { try { const PL = require('./pmlsa.js'), v = PL.verdict(Object.assign({}, lead, x.asg), x.assigneeEmail, await PL.ctx()); if (!v.ok && v.auto) return { sent: 0, why: 'set by automation — ' + v.why }; } catch (e) {} }
     const k = x.key + '|' + x.assigneeEmail; let claim = false;
     /* ASGTEXT (owner 12/8: "when I assign leads to people the PM should get a text"): a person's own assignment (o.manual — the CRM's
        assign / approve / Lead Inbox / co-assign, a text command) texts the assignee whoever it is, once per lead and assignee: st.asgText[lead]
