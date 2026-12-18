@@ -125,6 +125,10 @@ const PRIV = /9015557\d{3}|555-7\d{3}|Zelda|Quixote/;
   world(); MM_ON = false; T = CALL + H; setKv('gc_lead_inbox', [lsaLead('LI-s3')]); await LR.tick();
   ok(task('LSANOPH_LI-s3') && JSON.stringify(task('LSANOPH_LI-s3').assignees) === '["office"]' && !task('LSANOPH_LI-s3').forRole, 'no active Marketing Manager → the office role\'s To-Do', task('LSANOPH_LI-s3'));
   MM_ON = true;
+  /* older than Google's 30-day dispute window, or already disputed / marked bad → nothing new raised */
+  world(); T = CALL + H; setKv('gc_lead_inbox', [lsaLead('LI-s6', { lsaDisputedAt: iso(CALL + 2 * H) }), lsaLead('LI-s7', { lsaCheck: 'bad' })]); await LR.tick();
+  T = CALL + 45 * 864e5; setKv('gc_lead_inbox', getKv('gc_lead_inbox').concat([lsaLead('LI-s5')])); await LR.tick();
+  ok(!task('LSANOPH_LI-s5') && !item('LI-s5').noPhone && !task('LSANOPH_LI-s6') && !task('LSANOPH_LI-s7'), 'no To-Do for a call older than 30 days, one already disputed, or one a person already marked bad', tasks().map(x => x.id));
 
   console.log('2. a lead an admin assigned, with a number → exactly ONE deadline text to the PM');
   world(); T = CALL;

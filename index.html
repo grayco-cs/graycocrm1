@@ -144850,9 +144850,9 @@ function stamp(l, name){
 function chip(x){
   var h = '';
   if (x && x.noPhone) h += '<span data-pmlsa-flag title="' + esc(s(x.noPhone.why) || 'Google gave no caller number') + ' — set by the CRM by itself" style="display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;color:#9a3412;background:#ffedd5;border:1px solid #fdba74">⚠ Not a good lead — no phone number</span>';
-  if (x && x.pm && x.pmBy) h += '<span style="font-size:12px;color:#475569">assigned by ' + esc(s(x.pmBy).split(' ')[0]) + '</span>';
   return h;
 }
+function by(x){ return x && x.pm && x.pmBy ? '<span style="font-size:12px;color:#475569">· assigned by ' + esc(s(x.pmBy).split(' ')[0]) + '</span>' : ''; }
 function phoneBox(x){
   if (!x || !x.noPhone || !(isAdmin() || isOffice() || isMkt())) return '';
   return '<span data-pmlsa-ph-row style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><input data-pmlsa-ph-in="' + esc(x.id) + '" type="tel" inputmode="tel" placeholder="Caller\'s number" aria-label="Caller\'s number" style="min-height:40px;width:150px;border:1px solid #cbd5e1;border-radius:9px;padding:0 10px;font:14px Inter,Arial,sans-serif">'
@@ -144898,7 +144898,7 @@ function render(box){
 }
 var SEC = { id: 'pmlsa', after: 'leadname', ic: '🧹', t: 'Remove automatic PM assignments', d: 'Open leads an automation gave to a PM → back to 🙋 Unclaimed (admins only; preview, apply, undo)', render: render,
   count: function(){ return P.rows && P.rows.length ? P.rows.length + ' to check' : ''; } };
-W._gcPmlsa = { stamp: stamp, chip: chip, phoneBox: phoneBox, section: SEC, render: render, _state: P };
+W._gcPmlsa = { stamp: stamp, chip: chip, by: by, phoneBox: phoneBox, section: SEC, render: render, _state: P };
 (function(){ var tries = 0; function add(){ if (typeof W._gcAdmAddSection !== 'function') return false; W._gcAdmAddSection(SEC); return true; } if (!add()) { var iv = setInterval(function(){ if (add() || ++tries > 120) clearInterval(iv); }, 500); } })();
 })();
 </script>
@@ -287455,7 +287455,7 @@ function rowHtml(x, o){
   var when = s(i.callAtLabel) || (x.at ? new Date(x.at).toLocaleString('en-US', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
   var head = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><b style="font-size:15px">' + (x.emergency ? '🚨 ' : '') + esc(nm) + '</b>'
     + (ph ? '<a href="tel:' + esc(ph) + '" style="color:#1d4ed8;font-weight:800">📞 ' + esc(tidy(ph)) + '</a>' : '<span style="color:#64748b">no number yet</span>')
-    + codeChip(x) + chkChip(x) + (W._gcPmlsa ? W._gcPmlsa.chip(x) : '') /* patch PMLSA */ + (x.pm ? '<span style="font-size:12.5px;color:#334155">PM <b>' + esc(x.pm) + '</b></span>' : '') + '</div>';
+    + codeChip(x) + chkChip(x) + (W._gcPmlsa ? W._gcPmlsa.chip(x) : '') /* patch PMLSA */ + (x.pm ? '<span style="font-size:12.5px;color:#334155">PM <b>' + esc(x.pm) + '</b></span>' : '') + (W._gcPmlsa ? W._gcPmlsa.by(x) : '') /* patch PMLSA */ + '</div>';
   var bits = [when ? '🕒 ' + esc(when) : '', i.dur ? '⏱ ' + esc(i.dur) : '', i.job ? '🔧 ' + esc(i.job) : '', i.outcome ? esc(i.outcome) : '', x.call ? '' : '💬 message lead', x.repeats ? '🔁 ' + x.repeats + ' more time' + (x.repeats === 1 ? '' : 's') : ''].filter(Boolean);
   var rec = ''; if (!o.noRec) try { rec = W._gcCallRec && W._gcCallRec.html ? W._gcCallRec.html({ ok: true, info: Object.assign({}, i, { phone: '', callAtLabel: '', dur: '', job: '', outcome: '' }), status: { recording: true, googleApi: { connected: true }, transcribe: true } }) : ''; } catch (e) { rec = ''; }
   var intake = x.intake ? '<div style="font-size:13px;color:#334155;margin-top:4px">📝 Office (' + esc(x.intake.by) + '): ' + (x.intake.rating === 'good' ? '👍' : x.intake.rating === 'bad' ? '👎' : '❓') + ' ' + esc(x.intake.desc) + (x.intake.pm ? ' → PM ' + esc(x.intake.pm) : '') + '</div>' : '';

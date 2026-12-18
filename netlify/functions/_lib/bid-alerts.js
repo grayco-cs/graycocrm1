@@ -786,7 +786,8 @@ function make(d){
     if (lead && lead.lsaVia === 'text' && low(lead.lsaDecidedBy || '').replace(/\s*\(text[^)]*\)\s*$/, '') === low(x.assignee)) return { sent: 0, why: 'assigned to themselves (by text)' };   /* NODUP */
     if (closed(lead)) return { sent: 0, why: 'closed' };
     /* patch PMLSA (owner 12/18: "no pms get automatic leads"): automation put him on it (Auto · …, the 5 PM rule, a released hold) → no "assigned to you" */
-    if (!o.manual) { try { const PL = require('./pmlsa.js'), v = PL.verdict(Object.assign({}, lead, x.asg), x.assigneeEmail, await PL.ctx()); if (!v.ok && v.auto) return { sent: 0, why: 'set by automation — ' + v.why }; } catch (e) {} }
+    if (!o.manual) { try { const PL = require('./pmlsa.js'), rec = Object.assign({}, lead, x.asg); if (!s(rec.assignedBy) && /@/.test(s(o.by)) && low(o.by) !== 'auto') rec.assignedBy = s(o.by);   /* the caller says who assigned it */
+      if (PL.autoMarks(rec).length) { const v = PL.verdict(rec, x.assigneeEmail, await PL.ctx()); if (!v.ok) return { sent: 0, why: 'set by automation — ' + v.why }; } } catch (e) {} }
     const k = x.key + '|' + x.assigneeEmail; let claim = false;
     /* ASGTEXT (owner 12/8: "when I assign leads to people the PM should get a text"): a person's own assignment (o.manual — the CRM's
        assign / approve / Lead Inbox / co-assign, a text command) texts the assignee whoever it is, once per lead and assignee: st.asgText[lead]

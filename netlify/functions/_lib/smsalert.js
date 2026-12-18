@@ -1937,7 +1937,7 @@ async function bidDueText(kind, x){
   const stKey = 'biddue:' + s(x.key || x.id) + ':' + s(x.bidDue).slice(0, 10);
   if (!dayText) {
     try { await require('./stafftext.js').bell(mine.length ? mine : (est.filter(e => pmlsaOff.indexOf(low(e)) < 0).length ? est.filter(e => pmlsaOff.indexOf(low(e)) < 0) : ownerEmails()), { kind: 'a_bidreq', key: stKey + ':' + kind, title: text.replace(/^GrayCo\s*/, ''), link: lwLink(s(x.key || x.id)) }); } catch (e) {}
-    if (pmlsaOff.length && !mine.length) return { sent: 0, to: [], bell: true, pmlsa: pmlsaOff.length, noText: 'the person on it was set by automation, not by the office or an admin (owner 12/18)' };
+    if (pmlsaOff.length && !mine.length && TR.bidDayText({ prio: x.prio, due: s(x.bidDue), step: kind, now: now() })) return { sent: 0, to: [], bell: true, pmlsa: pmlsaOff.length, noText: 'the person on it was set by automation, not by the office or an admin (owner 12/18)' };
     return { sent: 0, to: [], bell: true, noText: p10 ? 'bid reminders: a text only the morning a Priority 10 bid is due' : 'priority ' + (+x.prio || 'not set') + ' (texts: Priority 10, the morning it is due)' };
   }
   return notify({ type: 'lead', stKind: 'a_bidreq', stKey, bidDay: true, text, body: () => text, link: site() + '/#leads', only: mine, thread: 'biddue:' + kind + ':' + s(x.key || x.id), leadId: s(x.key || x.id), hold: true, sqOnly: true });
@@ -2276,6 +2276,8 @@ async function escSend(leadId, step, e){
      (an Office To-Do nobody handled for 48 h reaches the Owners as the once-a-day "N items stuck 48 h" text, ownweek.js). The PM's own
      step is still his text. */
   if (step === 'owners') return { nobody: true, why: 'the Owners get no ladder text (OWNWEEK 12/9) — the 48 h stuck text covers it' };
+  /* patch PMLSA (owner 12/18): the PM's ladder step only for a lead an admin / the office gave him (or his own) — never one automation set */
+  if (step === 'pm' && low(obj(e.item).pmEmail)) { try { const PL = require('./pmlsa.js'), v = PL.verdict(e.item, low(e.item.pmEmail), await PL.ctx()); if (!v.ok) return { nobody: true, why: 'the PM was not given this lead by the office or an admin — ' + v.why }; } catch (er) {} }
   if (step === 'office') {
     const kind0 = obj(e).kind || 'bad', who0 = clip(s(e.name), 40) + (phone10(e.phone).length === 10 ? ' ' + tidy(e.phone) : ''), pmN0 = clip(s(obj(e.item).pm) || s(e.pmName) || 'the PM', 24);
     const label = kind0 === 'good' ? '⭐ Rate GOOD lead ' + s(e.code) + ' ' + who0 + ' in Google LSA' : kind0 === 'reply' ? '⏰ ' + pmN0 + ' has not answered the lead text for ' + s(e.code) + ' ' + who0 : '⚖️ Dispute BAD lead ' + s(e.code) + ' ' + who0 + ' in Google' + (e.dueS ? ' by ' + s(e.dueS) : '');

@@ -43,9 +43,9 @@ function stamp(l, name){
 function chip(x){
   var h = '';
   if (x && x.noPhone) h += '<span data-pmlsa-flag title="' + esc(s(x.noPhone.why) || 'Google gave no caller number') + ' — set by the CRM by itself" style="display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;color:#9a3412;background:#ffedd5;border:1px solid #fdba74">⚠ Not a good lead — no phone number</span>';
-  if (x && x.pm && x.pmBy) h += '<span style="font-size:12px;color:#475569">assigned by ' + esc(s(x.pmBy).split(' ')[0]) + '</span>';
   return h;
 }
+function by(x){ return x && x.pm && x.pmBy ? '<span style="font-size:12px;color:#475569">· assigned by ' + esc(s(x.pmBy).split(' ')[0]) + '</span>' : ''; }
 function phoneBox(x){
   if (!x || !x.noPhone || !(isAdmin() || isOffice() || isMkt())) return '';
   return '<span data-pmlsa-ph-row style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><input data-pmlsa-ph-in="' + esc(x.id) + '" type="tel" inputmode="tel" placeholder="Caller\'s number" aria-label="Caller\'s number" style="min-height:40px;width:150px;border:1px solid #cbd5e1;border-radius:9px;padding:0 10px;font:14px Inter,Arial,sans-serif">'
@@ -91,6 +91,6 @@ function render(box){
 }
 var SEC = { id: 'pmlsa', after: 'leadname', ic: '🧹', t: 'Remove automatic PM assignments', d: 'Open leads an automation gave to a PM → back to 🙋 Unclaimed (admins only; preview, apply, undo)', render: render,
   count: function(){ return P.rows && P.rows.length ? P.rows.length + ' to check' : ''; } };
-W._gcPmlsa = { stamp: stamp, chip: chip, phoneBox: phoneBox, section: SEC, render: render, _state: P };
+W._gcPmlsa = { stamp: stamp, chip: chip, by: by, phoneBox: phoneBox, section: SEC, render: render, _state: P };
 (function(){ var tries = 0; function add(){ if (typeof W._gcAdmAddSection !== 'function') return false; W._gcAdmAddSection(SEC); return true; } if (!add()) { var iv = setInterval(function(){ if (add() || ++tries > 120) clearInterval(iv); }, 500); } })();
 })();

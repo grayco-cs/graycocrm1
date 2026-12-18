@@ -158,7 +158,7 @@ const PRIV = /Zelda|Quixote|zelda\.q|12 Elm|555-7\d{3}|9015557\d{3}/;
   T = Date.parse('2026-11-22T12:00:00Z'); k = await LR.tick();   /* Sun 6 AM */
   ok(!toPh(MMC).length, 'Sunday 6 AM: still waits', k);
   T = Date.parse('2026-11-22T14:00:00Z'); k = await LR.tick();   /* Sun 8 AM */
-  ok(toPh(MMC).length === 1 && /Verdict: Not marked yet — no PM yet/.test(toPh(MMC)[0].Body) && /To assign it reply [A-Z0-9]{4} <first name>/.test(toPh(MMC)[0].Body), 'Sunday 8 AM: sent on the weekend (unassigned → he may assign it)', toPh(MMC).map(x => x.Body));
+  ok(toPh(MMC).length === 1 && /Verdict: Not marked yet — no PM yet/.test(toPh(MMC)[0].Body) && /The office or an admin assigns it\./.test(toPh(MMC)[0].Body) && !/To assign it reply/.test(toPh(MMC)[0].Body), 'Sunday 8 AM: sent on the weekend (PMLSA 12/18: BEFORE "To assign it reply <code> <first name>" → AFTER "The office or an admin assigns it.")', toPh(MMC).map(x => x.Body));
 
   console.log('5. his replies');
   T = Date.parse('2026-11-23T14:00:00Z');   /* Mon 8 AM: the PM's own lead text is a weekday text */
@@ -169,12 +169,15 @@ const PRIV = /Zelda|Quixote|zelda\.q|12 Elm|555-7\d{3}|9015557\d{3}/;
   r = await txt(MMC, 'junk');
   ok(r && r.readOnly && chk('LI-m5') === 'pending', '"junk" → refused too');
   SMS.length = 0;
+  /* PMLSA (owner 12/18: "he shouldn't get any leads to him unless they are assigned directly from admin or office"): BEFORE "<code> Pat" from
+     the Marketing Manager assigned the lead → AFTER refused, nothing changed (only the office / an admin gives a PM a lead) */
   r = await txt(MMC, c5 + ' Pat');
-  ok(r && r.assigned && item('LI-m5').pm === 'Pat Miller' && /Marketing Manager/.test(item('LI-m5').assignedBy || ''), '"<code> Pat" → assigned to the PM, logged as by the Marketing Manager', { r, x: item('LI-m5') });
-  ok(toPh(PAT).length === 1 && /Google LSA lead/.test(toPh(PAT)[0].Body), 'the PM gets his lead text as with an admin\'s assign', SMS.map(x => [x.To, x.Body]));
+  ok(r && r.refused && !item('LI-m5').pm && /only the office or an admin/.test((toPh(MMC)[0] || {}).Body || ''), '"<code> Pat" → refused (PMLSA: only the office or an admin assigns), nothing changed', { r, x: item('LI-m5') });
+  ok(!toPh(PAT).length, 'the PM gets no lead text', SMS.map(x => [x.To, x.Body]));
   SMS.length = 0;
+  await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-m5', pmEmail: EM.pat }); SMS.length = 0;
   r = await txt(MMC, c5 + ' Olive');
-  ok(r && r.refused && item('LI-m5').pm === 'Pat Miller', 'already assigned → he cannot re-assign it', r);
+  ok(r && r.refused && item('LI-m5').pm === 'Pat Miller', 'already assigned (by an admin) → he cannot re-assign it', r);
   r = await txt(MMC, 'RATED ' + c5);
   ok(r && r.rated === true && item('LI-m5').lsaRatedBy === 'Marketing Manager', 'RATED <code> from him → rated (by the Marketing Manager)', { r, x: item('LI-m5') });
   r = await txt(MMC, 'see you at the meeting tomorrow');
@@ -191,7 +194,8 @@ const PRIV = /Zelda|Quixote|zelda\.q|12 Elm|555-7\d{3}|9015557\d{3}/;
   r = await api('tok-mm', 'POST', { lsamark: '1' }, { leadId: 'LI-m6', verdict: 'good' });
   ok(r.__code === 403, 'in the CRM: 👍 good (not an assignment) → 403', r);
   r = await api('tok-mm', 'POST', { lsaassign: '1' }, { leadId: 'LI-m6', pmEmail: EM.pat });
-  ok(r.__code === 200 && item('LI-m6').pm === 'Pat Miller' && /Marketing Manager/.test(item('LI-m6').assignedBy || ''), 'in the CRM: he assigns an unassigned lead', r);
+  ok(r.__code === 403 && !item('LI-m6').pm, 'in the CRM: BEFORE he assigned an unassigned lead → AFTER 403 (PMLSA: only the office or an admin)', r);
+  await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-m6', pmEmail: EM.pat });
   r = await api('tok-mm', 'POST', { lsaassign: '1' }, { leadId: 'LI-m6', pmEmail: EM.o1 });
   ok(r.__code === 409 && item('LI-m6').pm === 'Pat Miller', 'an assigned lead: refused', r);
   r = await api('tok-mm', 'POST', { lsamark: '1' }, { leadId: 'LI-m6', verdict: 'rated' });
@@ -269,17 +273,18 @@ const PRIV = /Zelda|Quixote|zelda\.q|12 Elm|555-7\d{3}|9015557\d{3}/;
   T += 600e3; await LR.tick();
   ok(counts() === '1,0,0,0,0', 'the next sweep: not repeated', counts());
   T = DUE1 - 6 * H + 300e3; await LR.tick();
-  ok(counts() === '2,0,0,0,0', '6 h left → the PM', counts());
+  /* PMLSA (owner 12/18: "Steven is getting too many texts from Lsa"): BEFORE the PM at 8 / 6 / 4 / 2 / 1 h → AFTER his ONE text (the first step); the rest is in the CRM */
+  ok(counts() === '1,0,0,0,0', '6 h left → no second PM text (PMLSA: one per lead)', counts());
   T = DUE1 - 4 * H + 300e3; SMS.length = 0; k = await LR.tick(); a = await SA.lsaAgeCheck();
   /* OWNWEEK (owner 12/9: "LSA reminders → in-CRM only; Owners get no text for them"): BEFORE the PM + the Owners → AFTER the PM only */
-  ok(counts() === '1,0,0,0,0' && k.deadline.sent.some(x => x.aud === 'own' && /OWNWEEK/.test(x.skipped || '')), '4 h left → the PM only; the Owners\' step is CRM-only (OWNWEEK)', { c: counts(), d: k.deadline });
+  ok(counts() === '0,0,0,0,0' && k.deadline.sent.some(x => x.aud === 'own' && /OWNWEEK/.test(x.skipped || '')) && k.deadline.sent.some(x => x.aud === 'emp' && /already sent/.test(x.pmSkipped || '')), '4 h left → no text (PMLSA: the PM had his one; the Owners\' step CRM-only, OWNWEEK)', { c: counts(), d: k.deadline });
   ok(!PRIV.test(dueAll().map(x => x.Body).join(' ')), 'no customer data', dueAll());
   ok(a.alerted.some(x => x.id === 'LI-d1' && x.text && /CRM only/.test(x.text.skipped || '')) && task('LSA25_LI-d1') && !SMS.some(x => /URGENT/.test(x.Body)), 'LEADWATCH at 4 h: its To-Do stays, no owners\' text', { a, sms: SMS.map(x => [x.To, x.Body.slice(0, 60)]) });
   T = DUE1 - 2 * H + 300e3; SMS.length = 0; await LR.tick();
-  ok(counts() === '1,0,0,0,0', '2 h left → the PM only', counts());
+  ok(counts() === '0,0,0,0,0', '2 h left → no text (PMLSA)', counts());
   T = DUE1 - 1 * H + 300e3; SMS.length = 0; await LR.tick();
   /* OWNWEEK: BEFORE PM, office, Marketing Manager, Owners → AFTER the PM + the Marketing Manager (the office: its To-Do; the Owners: none) */
-  ok(counts() === '1,0,1,0,0' && dueAll().every(x => /LAST REMINDER/.test(x.Body)), '1 h left → the PM + the Marketing Manager — one each (OWNWEEK: not the office, not the Owners)', { c: counts(), sms: dueAll().map(x => [x.To, x.Body]) });
+  ok(counts() === '0,0,1,0,0' && dueAll().every(x => /LAST REMINDER/.test(x.Body)), '1 h left → the Marketing Manager only (PMLSA: the PM had his one; OWNWEEK: not the office, not the Owners)', { c: counts(), sms: dueAll().map(x => [x.To, x.Body]) });
   ok(!PRIV.test(dueAll().map(x => x.Body).join(' ')), 'no customer name / address / e-mail / full number in any of them');
   T = DUE1 + 300e3; SMS.length = 0; await LR.tick();
   ok(!dueAll().length, 'after the deadline: nothing', dueAll());
@@ -311,18 +316,18 @@ const PRIV = /Zelda|Quixote|zelda\.q|12 Elm|555-7\d{3}|9015557\d{3}/;
   T = ct('15:05'); await LR.tick();
   ok(counts() === '1,0,0,0,0', 'Saturday 3 PM (8 h left): the PM — weekends count', counts());
   T = ct('17:05'); await LR.tick();
-  ok(counts() === '2,0,0,0,0', 'Saturday 5 PM (6 h left): the PM', counts());
+  ok(counts() === '1,0,0,0,0', 'Saturday 5 PM (6 h left): no second PM text (PMLSA)', counts());
   T = ct('17:25'); await LR.tick();
-  ok(counts() === '2,0,0,0,0', '5:25 PM: nothing yet', counts());
+  ok(counts() === '1,0,0,0,0', '5:25 PM: nothing yet', counts());
   T = ct('17:31'); k = await LR.tick();
-  ok(counts() === '3,0,1,0,0' && /LAST REMINDER/.test(due(PAT)[2].Body) && /due 11\/21, 11:0\d PM/.test(due(PAT)[2].Body), 'employees\' 4/2/1-h steps would land after 6 PM → at 5:30 PM, only the latest (the 1-h one: PM, Marketing Manager — OWNWEEK: not the office)', { c: counts(), d: k.deadline, b: due(PAT).map(x => x.Body) });
+  ok(counts() === '1,0,1,0,0' && /LAST REMINDER/.test(due(MMC)[0].Body) && /due 11\/21, 11:0\d PM/.test(due(MMC)[0].Body), 'employees\' 4/2/1-h steps would land after 6 PM → at 5:30 PM, only the latest (the 1-h one: PM, Marketing Manager — OWNWEEK: not the office)', { c: counts(), d: k.deadline, b: due(PAT).map(x => x.Body) });
   T = ct('19:05'); await LR.tick();
   /* OWNWEEK: BEFORE the Owners' 4-h (~7 PM) and 1-h (8:30 PM) texts → AFTER none */
-  ok(counts() === '3,0,1,0,0', '~7 PM (4 h left): no Owners\' text (OWNWEEK)', counts());
+  ok(counts() === '1,0,1,0,0', '~7 PM (4 h left): no Owners\' text (OWNWEEK)', counts());
   T = ct('20:31'); await LR.tick();
-  ok(counts() === '3,0,1,0,0', 'the Owners\' 1-h step (~10 PM, was 8:30 PM): none (OWNWEEK)', counts());
+  ok(counts() === '1,0,1,0,0', 'the Owners\' 1-h step (~10 PM, was 8:30 PM): none (OWNWEEK)', counts());
   T = ct('22:05'); await LR.tick(); T = DUE4 - 600e3; await LR.tick();
-  ok(counts() === '3,0,1,0,0', 'nothing after that (no night texts)', counts());
+  ok(counts() === '1,0,1,0,0', 'nothing after that (no night texts)', counts());
   ok(LR.sendAtOf(Date.parse('2026-11-21T03:00:00-06:00'), LR.DUE_QUIET.emp) === Date.parse('2026-11-20T17:30:00-06:00') && LR.sendAtOf(Date.parse('2026-11-21T06:59:00-06:00'), LR.DUE_QUIET.own) === Date.parse('2026-11-20T20:30:00-06:00')
     && LR.sendAtOf(Date.parse('2026-11-21T07:00:00-06:00'), LR.DUE_QUIET.emp) === Date.parse('2026-11-21T07:00:00-06:00') && LR.sendAtOf(Date.parse('2026-11-21T18:00:00-06:00'), LR.DUE_QUIET.emp) === Date.parse('2026-11-21T17:30:00-06:00')
     && LR.sendAtOf(Date.parse('2026-11-01T03:00:00-06:00'), LR.DUE_QUIET.emp) === Date.parse('2026-10-31T17:30:00-05:00'), 'night rule: an early-morning step → 5:30 PM (8:30 PM Owners) the evening before; 7 AM stays; across the DST change too');

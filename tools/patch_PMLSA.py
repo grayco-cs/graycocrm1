@@ -43,6 +43,8 @@ src = once(src, "/*LEADSRC2*/ z.assignedBy = who; z.assignedAt = at;",
 
 # 4. the 📞 Google calls row
 src = once(src, "+ codeChip(x) + chkChip(x) + (x.pm ?", "+ codeChip(x) + chkChip(x) + (W._gcPmlsa ? W._gcPmlsa.chip(x) : '') /* patch PMLSA */ + (x.pm ?", 'lc chip')
+src = once(src, "(x.pm ? '<span style=\"font-size:12.5px;color:#334155\">PM <b>' + esc(x.pm) + '</b></span>' : '') + '</div>';",
+    "(x.pm ? '<span style=\"font-size:12.5px;color:#334155\">PM <b>' + esc(x.pm) + '</b></span>' : '') + (W._gcPmlsa ? W._gcPmlsa.by(x) : '') /* patch PMLSA */ + '</div>';", 'lc by')
 src = once(src, """  var acts = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">'""",
     """  var acts = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">' + (W._gcPmlsa ? W._gcPmlsa.phoneBox(x) : '') /* patch PMLSA */""", 'lc phone box')
 

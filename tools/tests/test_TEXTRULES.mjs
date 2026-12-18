@@ -181,7 +181,7 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
     ok(!calls.length && bells.length >= 1, 'P10 due TOMORROW → 🔔 only', { calls: calls.length, bells: bells.map(b => b.o.title) });
     /* bid-alerts' own "today" reminder (date-only bid, 8 AM) through smsalert */
     SMS.length = 0; T = Date.parse('2026-12-10T14:05:00Z');
-    const x = { key: 'LEADIN-p10', title: 'City hall reroof', bidDue: day, bidRole: 'prime', prio: 10, assigneeEmail: EM.est, assignee: 'Eddie Est' };
+    const x = { key: 'LEADIN-p10', title: 'City hall reroof', bidDue: day, bidRole: 'prime', prio: 10, assigneeEmail: EM.est, assignee: 'Eddie Est', assignedBy: 'Ann Owner' /* PMLSA (owner 12/18): assigned by an admin */ };
     r = await SA.bidDueText('today', x);
     ok(toPh(EST).length === 1, 'bidDueText today, P10 → one text to the estimator', r);
     r = await SA.bidDueText('today', x);

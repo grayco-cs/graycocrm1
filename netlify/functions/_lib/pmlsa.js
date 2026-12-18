@@ -118,7 +118,8 @@ function verdict(x, email, c){
     const r = s(pa.role) || roleOfEmail(c, pa.byEmail);
     return OK_ROLES[r] ? { ok: true, role: r, by: s(pa.by), why: r === 'self' ? 'he took it himself' : 'assigned by the ' + r } : { ok: false, role: r, by: s(pa.by), why: 'assigned by ' + (r || 'someone') + ' — only the office or an admin assigns leads' };
   }
-  const by = s(x.assignedBy), auto = autoMarks(x);
+  /* the GOOD that assigned it (an owner's "GOOD <code> <PM>" text) when the record has no "assigned by" of its own */
+  const by = s(x.assignedBy) || (/^(good|pm_good)$/.test(low(x.lsaCheck || obj(x.leadExtra).lsaCheck)) ? s(x.lsaDecidedBy) : ''), auto = autoMarks(x);
   const byE = by && !AUTO_BY.test(by) ? emailOfBy(c, by) : '';
   if (byE) {
     if (byE === email) return { ok: true, role: 'self', by: c.nameOf[byE] || by, why: 'he took it himself' };
@@ -133,7 +134,7 @@ function verdict(x, email, c){
 /* the same for a bid-alerts entry (it carries the lead's assignment record in .asg) */
 function asgOf(it){
   it = obj(it); const o = {};
-  ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy', 'assignedAt', 'assignedByAdmin', 'autoAssignedAt', 'auto48', 'hold', 'lwSent', 'pmAssign', 'pmOwn', 'ownLeadClaim', 'leadSrcCheck', 'ownLead', 'leadIsMine', 'selfGenerated', 'pmSourced', 'commissionSource', 'source', 'leadSource', 'leadSourceTag', 'leadOwner', 'broughtInBy', 'createdByPm', 'holdSkip']
+  ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy', 'lsaCheck', 'lsaDecidedBy', 'assignedAt', 'assignedByAdmin', 'autoAssignedAt', 'auto48', 'hold', 'lwSent', 'pmAssign', 'pmOwn', 'ownLeadClaim', 'leadSrcCheck', 'ownLead', 'leadIsMine', 'selfGenerated', 'pmSourced', 'commissionSource', 'source', 'leadSource', 'leadSourceTag', 'leadOwner', 'broughtInBy', 'createdByPm', 'holdSkip']
     .forEach(k => { if (it[k] !== undefined && it[k] !== null && it[k] !== '') o[k] = it[k]; });
   return o;
 }
@@ -153,12 +154,21 @@ function todoText(x){
   return { code, label: '📞 Find the caller\'s number for LSA lead ' + code + ' — or dispute it in Google LSA',
     note: [at ? 'Call ' + r.mdhOf(at) : '', job].filter(Boolean).join(' · ') + '. Google did not give the caller\'s number, so the CRM marked it "' + NOPH_LABEL + '" by itself. Find the number in the Google LSA app (or the call recording) and add it on the lead in 📞 Google calls — the mark clears and it becomes a normal unassigned lead. No number → dispute it in Google LSA. Nobody gets rating texts for it meanwhile.' };
 }
+const NEW_MS = 30 * 864e5;
+/* already handled in Google / marked bad by a person → nothing to raise */
+function handled(x){ x = obj(x); const ex = obj(x.leadExtra), c = low(x.lsaCheck || ex.lsaCheck);
+  return /^(bad|pm_bad)$/.test(c) || !!s(x.lsaDisputedAt || ex.lsaDisputedAt || x.lsaRatedAt || ex.lsaRatedAt || x.lsaGoogleOkAt || ex.lsaGoogleOkAt); }
 /* every 10 minutes (lsarate tick, first): mark the new ones, clear the ones that got a number. Never a text. */
 async function sweep(items, o){
   o = o || {}; const out = { marked: [], cleared: [] };
   items = (items || []).filter(x => x && !x.stub && isLsa(x));
   const want = {}, clear = {};
-  items.forEach(x => { if (!openLead(x)) return; const f = obj(x.noPhone); if (!s(f.at) && !phoneOf(x) && !s(x.lsaDisputedAt) && !s(obj(x.leadExtra).lsaDisputedAt)) want[s(x.id)] = 1; else if (s(f.at) && phoneOf(x)) clear[s(x.id)] = 1; });
+  const t = _D.now();
+  items.forEach(x => { if (!openLead(x)) return; const f = obj(x.noPhone);
+    if (s(f.at) && phoneOf(x)) { clear[s(x.id)] = 1; return; }
+    if (s(f.at) || phoneOf(x) || handled(x)) return;
+    const a = SA()._r.arrivedOf(x); if (!a || t - a > NEW_MS) return;   /* Google's 30-day dispute window: older calls are not raised now */
+    want[s(x.id)] = 1; });
   if (!Object.keys(want).length && !Object.keys(clear).length) return out;
   const at = nowIso(), mk = [], cl = [];
   await _D.inboxCas(v => { const l = arr(v); mk.length = 0; cl.length = 0;
