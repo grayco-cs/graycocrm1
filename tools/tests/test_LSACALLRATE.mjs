@@ -262,64 +262,136 @@ function wiring(){
   ok(blk && !/navy|#1e3a8a|#172554|#1e40af|#0b1f4d|#001f3f/i.test(blk), 'no navy');
   ok(blk && !/setInterval|setTimeout[^;]*fetch/.test(blk), 'no browser timers that call the cloud');
   ok(blk && /LSA rating required/.test(blk) && /This was an LSA lead — mark it GOOD in Google LSA/.test(blk) && /I marked it good/.test(blk) && /Will call back tomorrow/.test(blk) && /LSA ratings owed/.test(blk), 'the banner, the good prompt, the callback button, the owed list');
+  ok(blk && !/position\s*:\s*(fixed|sticky)/.test(blk) && !/gc-lsacall-top/.test(blk), 'no fixed / floating LSA bar or card anywhere');
+  ok(blk && /#root:has\(#gc-leads-tabs:not\(\[data-tab="leads"\]\)\)/.test(blk) && /_gcLeadsChips/.test(blk), 'Leads tab only (the Leads header chip slot; hidden on the other Leads tabs)');
   ok(/W\._gcLsaCall && lsa \? W\._gcLsaCall\.cbBtn\(l\)/.test(html), 'the PM\'s lead page has the 📞 Will call back tomorrow button next to the appointment');
   ok(/gc-spm-logged/.test(html), 'the lead page tells the block when a call / appointment was logged');
 }
 
-/* ── the browser: the PM's banner (persists until rated), the good prompt, the callback button once, Admin's owed list ── */
+/* ── the browser (owner 12/18: "rating LSA leads is on leads tab — don't blare it all over every screen or my Home Screen"):
+   nothing on Home / other tabs, the chip + list on the Leads tab only, nothing fixed, no pop-up on opening, the open lead's buttons,
+   the appointment prompt inline on the PM's lead page, the callback button once, Admin's owed list on the Leads tab ── */
 async function browserPart(){
   const H = await import('./lib/wN/harness_N.mjs');
   const { computer, signIn, sleep, cset, resetCloud, onFn } = H;
+  const SHOTS = (process.argv.find(a => a.startsWith('--shots=')) || '').slice(8);
   resetCloud();
   const now = Date.now(), iso = t => new Date(t).toISOString();
   const PMB = 'pm@grayco-cs.com';
-  cset('leads', [{ id: 'LEADIN-Q1', inboxId: 'LI-Q1', name: 'Quinn Banner', phone: '9015550401', source: 'Google LSA', leadSource: 'Google LSA', lsaCheck: 'pending', pm: 'Demo PM', pmEmail: PMB, stage: 'New Lead', createdAt: iso(now - 3 * 3600e3), leadExtra: { leadSource: 'Google LSA', lsaLink: 'https://c.gle/DEMO-Q1' } }]);
-  let items = [
+  const L = (id, name, ph) => ({ id: 'LEADIN-' + id, inboxId: 'LI-' + id, name, phone: ph, source: 'Google LSA', leadSource: 'Google LSA', lsaCheck: 'pending', pm: 'Demo PM', pmEmail: PMB, stage: 'New Lead', createdAt: iso(now - 3 * 3600e3), leadExtra: { leadSource: 'Google LSA', lsaLink: 'https://c.gle/DEMO-' + id } });
+  cset('users', [{ id: 'u-nick', name: 'Nick Gray', email: 'ngray@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }, { id: 'u-pm', name: 'Demo PM', email: PMB, role: 'Project Manager', active: true }]);
+  cset('leads', [L('Q1', 'Quinn Banner', '9015550401'), L('Q2', 'Rae Flagged', '9015550402')]);
+  const ITEMS = () => [
     { leadId: 'LI-Q1', crmId: 'LEADIN-Q1', name: 'Quinn Banner', first: 'Quinn', arrivedAt: now - 17 * 3600e3, deadline: now + 31 * 3600e3, leftH: 31, verdict: '', link: 'https://crm.grayco-cs.com/lsa/demo.tok1', cbUsed: false },
     { leadId: 'LI-Q2', crmId: 'LEADIN-Q2', name: 'Rae Flagged', first: 'Rae', arrivedAt: now - 20 * 3600e3, deadline: now + 28 * 3600e3, leftH: 28, verdict: 'bad', src: 'noappt', badLabel: 'Bad lead (no appointment)', link: 'https://crm.grayco-cs.com/lsa/demo.tok2', cbUsed: false }];
+  let items = ITEMS();
+  const OWED = [{ email: PMB, name: 'Demo PM', n: 2, oldest: { leadId: 'LI-Q2', name: 'Rae Flagged', leftH: 28 } }];
   const seen = [];
   onFn('texts', ({ query, method, body }) => {
+    if (query.sendpm && query.open) return { ok: true, sid: 'SIDQ1', leadId: 'LEADIN-Q1', inboxId: 'LI-Q1', mine: true, isLsa: true, code: 'Q1Q1', lsaLink: 'https://c.gle/DEMO-Q1', name: 'Quinn Banner', to: 'Demo PM', toEmail: PMB };
+    if (query.sendpm) return { ok: true, events: [] };
     if (!query.lsacall) return { ok: true };
     seen.push({ q: query, m: method, b: body });
-    if (method === 'GET') return { ok: true, items: items.slice(), owed: query.owed ? [{ email: PMB, name: 'Demo PM', n: 2, oldest: { leadId: 'LI-Q2', name: 'Rae Flagged', leftH: 28 } }] : undefined };
+    if (method === 'GET') return { ok: true, items: items.slice(), owed: query.owed ? OWED : undefined };
     if (body && body.op === 'rate') { items = items.filter(x => x.leadId !== body.leadId); return { ok: true, rated: { v: body.v } }; }
     if (body && body.op === 'tomorrow') { items = items.map(x => x.leadId === body.leadId ? Object.assign({}, x, { cbUsed: true, cbAt: now + 15 * 3600e3 }) : x); return { ok: true, cbAt: now + 15 * 3600e3, cbLabel: 'Tue 9:00 AM' }; }
     if (body && body.op === 'tap') return { ok: true };
     return { ok: false };
   });
+  const lsaUi = P => P.ev(() => { const out = []; document.querySelectorAll('[id^="gc-lsacall"]').forEach(e => { if (e.id === 'gc-lsacall-css') return; const cs = getComputedStyle(e); out.push({ id: e.id, vis: e.getClientRects().length > 0 && cs.display !== 'none' && cs.visibility !== 'hidden', fixed: cs.position === 'fixed' || cs.position === 'sticky' }); });
+    return { els: out, text: /LSA to rate|LSA rating required|LSA ratings owed|LSA owed/.test(document.body.innerText) }; });
+  const goLeads = async P => { await P.ev(() => window._setView('leads')); await sleep(3500); await P.ev(() => { const t = document.querySelector('#gc-leads-tabs [data-tab="leads"],#gc-leads-tabs button'); if (t && document.getElementById('gc-leads-tabs').getAttribute('data-tab') !== 'leads') t.click(); }); await sleep(1500); };
+  const chip = P => P.ev(() => { const c = document.getElementById('gc-lsacall-chip'); return c ? { t: c.innerText, inSlot: !!c.closest('#gc-leads-chips'), vis: c.getClientRects().length > 0 } : null; });
+  const list = P => P.ev(() => { const b = document.getElementById('gc-lsacall-list'); if (!b) return null; const hub = document.getElementById('gc-leads-hub');
+    return { t: b.innerText, vis: b.getClientRects().length > 0, beforeHub: b.parentNode === hub.parentNode && !!(b.compareDocumentPosition(hub) & 4), links: [...b.querySelectorAll('a[data-lsac-link]')].map(a => a.href), good: b.querySelectorAll('[data-lsac-rate="good"]').length, x: !!b.querySelector('[aria-label="Close"],[aria-label="Dismiss"],[data-lsac-x]') }; });
+
+  items = ITEMS();
   const A = await computer(PMB, { build: WT });
   const errs = []; A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
-  await signIn(A, PMB, 15000); await sleep(8000);
-  await A.ev(() => window._gcLsaCall && window._gcLsaCall.load()); await sleep(2500);
-  const ban = () => A.ev(() => { const b = document.getElementById('gc-lsacall-ban'); return b ? { t: b.innerText, x: !!b.querySelector('[data-lsac-x],[aria-label="Close"],[aria-label="Dismiss"]'), links: [...b.querySelectorAll('a[data-lsac-link]')].map(a => a.href), good: b.querySelectorAll('[data-lsac-rate="good"]').length, vis: b.offsetHeight > 0 } : null; });
-  let b = await ban();
-  ok(b && b.vis && /⚠ LSA rating required/.test(b.t) && /Quinn/.test(b.t) && /Rae/.test(b.t) && /rate within 31 h/.test(b.t), 'the PM\'s banner: "⚠ LSA rating required", each lead, "rate within 31 h"', b);
-  ok(b && !b.x && b.links.length === 2 && b.links.every(u => /\/lsa\//.test(u)) && b.good >= 2, 'no dismiss; each lead has the LSA link and GOOD / BAD', b);
+  if (process.env.LSAC_DBG) { A.page().on('framenavigated', f => { if (f === A.page().mainFrame()) console.log('  NAV', f.url().slice(0, 120), new Date().toISOString()); }); A.page().on('console', m => { if (/reload|boot|version|sign/i.test(m.text())) console.log('  CON', m.text().slice(0, 160)); }); }
+  ok(await signIn(A, PMB, 20000), 'the PM signs in'); await sleep(8000);
+  await A.ev(() => window._gcLsaCall && window._gcLsaCall.load()); await sleep(1500);
+  ok(!(await A.ev(() => !!document.getElementById('gc-lsacall-prompt'))), 'no pop-up when the CRM opens (even with a bad-flagged lead)');
+  await A.ev(() => window._setView('dashboard')); await sleep(3000);
+  let u = await lsaUi(A);
+  ok(!u.els.some(e => e.vis) && !u.text, 'Home: nothing LSA renders', u);
+  await A.ev(() => window._setView('projects')); await sleep(2500);
+  u = await lsaUi(A);
+  ok(!u.els.some(e => e.vis) && !u.text, 'Jobs: nothing LSA renders', u);
+  await A.ev(() => window._setView('schedule')); await sleep(2500);
+  u = await lsaUi(A);
+  ok(!u.els.some(e => e.vis) && !u.text, 'Schedule: nothing LSA renders', u);
+  await goLeads(A);
+  let c = await chip(A);
+  ok(c && c.inSlot && c.vis && /⚠ 2 LSA to rate/.test(c.t), 'the Leads tab: "⚠ 2 LSA to rate" chip in the Leads header row', c);
+  ok(!(await list(A)), 'the list stays folded until the chip is tapped');
+  await A.ev(() => document.getElementById('gc-lsacall-chip').click()); await sleep(1000);
+  let b = await list(A);
+  ok(b && b.vis && b.beforeHub && /Quinn/.test(b.t) && /Rae/.test(b.t) && /rate within 31 h/.test(b.t), 'tap → the list just above the Leads list: each lead, "rate within 31 h"', b);
+  ok(b && !b.x && b.links.length === 2 && b.links.every(x => /\/lsa\//.test(x)) && b.good >= 2, 'each lead has the LSA link and GOOD / BAD; no dismiss', b);
   ok(b && /Bad lead \(no appointment\)/.test(b.t) && /mark it BAD/i.test(b.t), 'the bad-flagged lead asks to mark it BAD in LSA', b);
-  await A.ev(() => { const x = document.querySelector('#gc-lsacall-ban [data-lsac-rate="bad"][data-id="LI-Q2"]'); if (x) x.click(); }); await sleep(1800);
-  b = await ban();
-  ok(b && !/Rae/.test(b.t) && /Quinn/.test(b.t) && seen.some(x => x.b && x.b.op === 'rate' && x.b.leadId === 'LI-Q2' && x.b.v === 'bad'), 'rated → that lead leaves; the banner stays for the rest', b);
-  /* the good prompt after an appointment on an LSA lead */
-  await A.ev(() => window.dispatchEvent(new CustomEvent('gc-spm-logged', { detail: { lead: { id: 'LEADIN-Q1', inboxId: 'LI-Q1' }, body: { kind: 'appt' }, res: { ok: true, lsaCall: { prompt: 'good', leadId: 'LI-Q1', link: 'https://crm.grayco-cs.com/lsa/demo.tok1', name: 'Quinn' } } } }))); await sleep(1200);
-  const pr = await A.ev(() => { const p = document.getElementById('gc-lsacall-prompt'); return p ? { t: p.innerText, link: (p.querySelector('a[data-lsac-link]') || {}).href || '', btn: !!p.querySelector('[data-lsac-rate="good"]') } : null; });
-  ok(pr && /This was an LSA lead — mark it GOOD in Google LSA/.test(pr.t) && /\/lsa\//.test(pr.link) && /I marked it good/.test(pr.t) && pr.btn, 'appointment on an LSA lead → the in-page good prompt (LSA link + "✅ I marked it good")', pr);
+  u = await lsaUi(A);
+  ok(!u.els.some(e => e.fixed), 'nothing LSA is fixed / floating', u);
+  const n0 = (await A.ev(() => window._gcLsaCall.state().n)); await sleep(3000); const n1 = (await A.ev(() => window._gcLsaCall.state().n));
+  ok(n1 - n0 < 30, 'the Leads tab sits still (no redraw loop: ' + (n1 - n0) + ' checks in 3 s)', { n0, n1 });
+  if (SHOTS) {   /* screenshots: the Leads tab with 2 owed leads (list open) + Home with nothing LSA — 1280 px desk, 390 px phone */
+    const later = P => P.ev(() => { [...document.querySelectorAll('button')].filter(x => /^Later$/.test(x.innerText.trim()) && x.getClientRects().length && x.parentElement && /Take the tour/.test(x.parentElement.innerText)).forEach(x => x.click()); });
+    const snap = async (P, w) => {
+      await later(P); await sleep(800);
+      if (!(await list(P))) { await P.ev(() => { const c = document.getElementById('gc-lsacall-chip'); if (c) c.click(); }); await sleep(800); }
+      await P.page().screenshot({ path: path.join(SHOTS, 'lsacall-leads-' + w + '.png') });
+      await P.ev(() => window._setView('dashboard')); await sleep(2500); await later(P); await sleep(500);
+      await P.page().screenshot({ path: path.join(SHOTS, 'lsacall-home-' + w + '.png') });
+      console.log('  shot ' + path.join(SHOTS, 'lsacall-leads-' + w + '.png') + ' / lsacall-home-' + w + '.png');
+    };
+    await A.page().setViewportSize({ width: 1280, height: 860 }); await sleep(1500);
+    await snap(A, 1280);
+    await A.page().setViewportSize({ width: 1440, height: 900 }); await goLeads(A);
+    if (!(await list(A))) { await A.ev(() => { const c = document.getElementById('gc-lsacall-chip'); if (c) c.click(); }); await sleep(800); }
+    const M = await computer('PM-phone', { build: WT, mobile: true });
+    await signIn(M, PMB, 20000); await sleep(8000);
+    for (let i = 0; i < 4; i++) { try { await M.ev(() => window._gcLsaCall.load()); break; } catch (e) { await sleep(5000); } }   /* the phone build may reload once after sign-in */
+    await sleep(1500);
+    await goLeads(M); await snap(M, 390);
+    await M.ctx.close();
+  }
+  await A.ev(() => document.getElementById('gc-lsacall-chip').click()); await sleep(600);
+  c = await chip(A);
+  ok(c && c.vis && !(await list(A)), 'the chip folds the list but stays (cannot be dismissed)', c);
+  await A.ev(() => document.getElementById('gc-lsacall-chip').click()); await sleep(600);
+  await A.ev(() => { const x = document.querySelector('#gc-lsacall-list [data-lsac-rate="bad"][data-id="LI-Q2"]'); if (x) x.click(); }); await sleep(1800);
+  b = await list(A); c = await chip(A);
+  ok(b && !/Rae/.test(b.t) && /Quinn/.test(b.t) && c && /⚠ 1 LSA to rate/.test(c.t) && seen.some(x => x.b && x.b.op === 'rate' && x.b.leadId === 'LI-Q2' && x.b.v === 'bad'), 'rated → that lead leaves; the chip counts the rest', { b, c });
+  /* the open lead: its own buttons */
+  await A.ev(() => window._gcLeadsHub && window._gcLeadsHub.open('LEADIN-Q1')); await sleep(2500);
+  const lb = await A.ev(() => { const x = document.getElementById('gc-lsacall-lead'); return x ? { t: x.innerText, inDrawer: !!x.closest('#gcl-drawer'), link: !!x.querySelector('a[data-lsac-link]'), good: !!x.querySelector('[data-lsac-rate="good"]'), bad: !!x.querySelector('[data-lsac-rate="bad"]'), cb: !!x.querySelector('[data-lsac-cb]') } : null; });
+  ok(lb && lb.inDrawer && lb.link && lb.good && lb.bad && lb.cb && /Will call back tomorrow/.test(lb.t), 'the open lead shows Open in Google LSA / GOOD / BAD / Will call back tomorrow', lb);
+  await A.ev(() => { const x = document.getElementById('gcl-drawer'); const k = x && x.querySelector('[aria-label="Close"],.gcl-x,[data-close]'); if (k) k.click(); }); await sleep(800);
+  /* the PM's lead page: the callback button, then the appointment prompt inline */
+  await A.ev(() => window._gcSendPm.land('SIDQ1')); await sleep(3500);
+  let ld = await A.ev(() => { const o = document.getElementById('gc-spm-land'); return o ? { cb: !!o.querySelector('[data-lsac-cb]'), t: o.innerText } : null; });
+  ok(ld && ld.cb, 'the PM\'s lead page has "📞 Will call back tomorrow"', ld && ld.t.slice(0, 300));
+  await A.ev(() => window.dispatchEvent(new CustomEvent('gc-spm-logged', { detail: { lead: { id: 'LEADIN-Q1', inboxId: 'LI-Q1' }, body: { kind: 'appt' }, res: { ok: true, lsaCall: { lsa: true, prompt: 'good', leadId: 'LI-Q1', link: 'https://crm.grayco-cs.com/lsa/demo.tok1', name: 'Quinn' } } } }))); await sleep(1500);
+  const pr = await A.ev(() => { const p = document.getElementById('gc-lsacall-prompt'); if (!p) return null; const cs = getComputedStyle(p); return { t: p.innerText, inLand: !!p.closest('#gc-spm-land'), fixed: cs.position === 'fixed', link: (p.querySelector('a[data-lsac-link]') || {}).href || '', btn: !!p.querySelector('[data-lsac-rate="good"]') }; });
+  ok(pr && pr.inLand && !pr.fixed && /This was an LSA lead — mark it GOOD in Google LSA/.test(pr.t) && /\/lsa\//.test(pr.link) && /I marked it good/.test(pr.t) && pr.btn, 'appointment saved → the good prompt INLINE on the lead page (link + "✅ I marked it good")', pr);
   await A.ev(() => document.querySelector('#gc-lsacall-prompt [data-lsac-rate="good"]').click()); await sleep(1800);
-  b = await ban(); const pr2 = await A.ev(() => !!document.getElementById('gc-lsacall-prompt'));
-  ok(!pr2 && (!b || !b.vis) && seen.some(x => x.b && x.b.op === 'rate' && x.b.leadId === 'LI-Q1' && x.b.v === 'good'), '"✅ I marked it good" → saved; nothing left owed → the banner goes', { b, pr2 });
-  /* the callback button: once */
-  const cb = await A.ev(() => { const L = window._gcLsaCall; const h0 = L.cbBtn({ id: 'LEADIN-Q1', inboxId: 'LI-Q1' }); return { h0 }; });
-  ok(/Will call back tomorrow/.test(cb.h0), 'the 📞 Will call back tomorrow button renders for an LSA lead', cb);
-  await A.ev(() => { const d = document.createElement('div'); d.id = 'lsac-test'; d.innerHTML = window._gcLsaCall.cbBtn({ id: 'LEADIN-Q1', inboxId: 'LI-Q1' }); document.body.appendChild(d); d.querySelector('[data-lsac-cb]').click(); }); await sleep(1800);
-  const cb2 = await A.ev(() => ({ h: window._gcLsaCall.cbBtn({ id: 'LEADIN-Q1', inboxId: 'LI-Q1' }), t: (document.getElementById('lsac-test') || {}).innerText || '' }));
-  ok(seen.some(x => x.b && x.b.op === 'tomorrow' && x.b.leadId === 'LI-Q1') && !/data-lsac-cb data-id/.test(cb2.h) && /call back/i.test(cb2.t), 'tapping it saves the callback; then the button is gone (once per lead)', cb2);
+  ok(!(await A.ev(() => !!document.getElementById('gc-lsacall-prompt'))) && seen.some(x => x.b && x.b.op === 'rate' && x.b.leadId === 'LI-Q1' && x.b.v === 'good'), '"✅ I marked it good" → saved; the prompt goes');
+  await A.ev(() => { const x = document.querySelector('#gc-spm-land [data-lsac-cb]'); if (x) x.click(); }); await sleep(1800);
+  ld = await A.ev(() => { const o = document.getElementById('gc-spm-land'); return o ? { cb: !!o.querySelector('[data-lsac-cb]'), done: !!o.querySelector('[data-lsac-cbdone]') } : null; });
+  ok(seen.some(x => x.b && x.b.op === 'tomorrow' && x.b.leadId === 'LI-Q1') && ld && !ld.cb && ld.done, 'tapping it saves the callback; then the button is gone (once per lead)', ld);
   ok(!A.dialogs.length && !errs.length, 'no pop-up dialogs, no page errors', { d: A.dialogs, errs });
-  /* Admin: the owed list */
-  const AD = await computer('ngray@grayco-cs.com', { build: WT });
-  await signIn(AD, 'ngray@grayco-cs.com', 15000); await sleep(8000);
+  /* Admin: the owed list, on the Leads tab only */
   items = [];
-  await AD.ev(() => window._gcLsaCall && window._gcLsaCall.load()); await sleep(2500);
-  const ow = await AD.ev(() => { const b = document.getElementById('gc-lsacall-owed'); return b ? b.innerText : ''; });
-  ok(/LSA ratings owed/.test(ow) && /Demo PM/.test(ow) && /2/.test(ow) && /Rae/.test(ow), 'Admin sees "LSA ratings owed": the PM, how many, the oldest', ow);
+  const AD = await computer('ngray@grayco-cs.com', { build: WT });
+  ok(await signIn(AD, 'ngray@grayco-cs.com', 20000), 'the admin signs in'); await sleep(8000);
+  await AD.ev(() => window._gcLsaCall && window._gcLsaCall.load()); await sleep(1500);
+  await AD.ev(() => window._setView('dashboard')); await sleep(2500);
+  u = await lsaUi(AD);
+  ok(!u.els.some(e => e.vis) && !u.text, 'Admin\'s Home: nothing LSA', u);
+  await goLeads(AD);
+  await AD.ev(() => { const c = document.getElementById('gc-lsacall-chip'); if (c) c.click(); }); await sleep(1000);
+  const ow = await AD.ev(() => { const b = document.getElementById('gc-lsacall-owed'); return b ? { t: b.innerText, inList: !!b.closest('#gc-lsacall-list') } : null; });
+  ok(ow && ow.inList && /LSA ratings owed/.test(ow.t) && /Demo PM/.test(ow.t) && /2/.test(ow.t) && /Rae/.test(ow.t), 'Admin, Leads tab: "LSA ratings owed" — the PM, how many, the oldest', { ow, st: await AD.ev(() => window._gcLsaCall.state()), chip: await chip(AD), q: seen.filter(x => x.m === 'GET').map(x => x.q), hub: await AD.ev(() => !!document.getElementById('gc-leads-hub')) });
 }
 
 await node();

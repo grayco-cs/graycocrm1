@@ -3,16 +3,19 @@
    Owner: "After our pm clicks a lsa lead and calls them they have to enter appointment in the system and since it's an lsa lead they need to
    imediatly be asked to fill in that it was a good lead on lsa. If they click on the lead and then don't add an appointment then the job is
    considered a bad lead and they will be asked to put that on lsa" + "they need to file these leads we give them" + "we have 48 hours".
-   1. "⚠ LSA rating required" bar at the top of the CRM for the person whose LSA leads are not rated in Google yet: each lead, "rate within
-      N h" (Google's 48 h), the LSA link (through crm…/lsa/ — the open is logged), 👍 GOOD / 👎 BAD ("I marked it … in LSA"). It cannot be
-      dismissed (the list folds, the bar stays); a lead leaves only once it is rated (here, by a GOOD / BAD text, or in the CRM).
-   2. An appointment saved on an LSA lead (the PM's lead page, _gcSendPm → texts ?sendpm log → _lib/lsacall.js) → right away, in the page:
-      "This was an LSA lead — mark it GOOD in Google LSA" + the link + "✅ I marked it good". A lead flagged "Bad lead (no appointment)" →
-      the same card asks to mark it BAD the next time the CRM opens.
-   3. "📞 Will call back tomorrow" next to 📅 Set appointment on the PM's lead page (once per lead; then it shows when).
-   4. Admins: "LSA ratings owed" — each PM, how many, the oldest.
+   Owner 12/18 (before release): "Don't have any flags in that home page … rating LSA leads is on leads tab don't blare it all over every
+   screen or my Home Screen". So everything here lives on the LEADS tab only (nothing fixed, nothing on Home or other tabs):
+   1. a chip in the Leads header row (the BARSTILL2 chip slot, #gc-leads-chips): "⚠ 2 LSA to rate" — it cannot be dismissed; it stays
+      until each lead is rated in Google (here, by a GOOD / BAD text, or in the CRM). Tapping it opens the list just above the Leads list
+      (in the flow, BARSTILL's slot): each lead, "rate within N h" (Google's 48 h), 🔗 Open in Google LSA (crm…/lsa/ — the open is logged),
+      👍 GOOD / 👎 BAD ("I marked it … in LSA"). Admins also see "LSA ratings owed" there — each PM, how many, the oldest.
+   2. the open lead (the Leads drawer): the same buttons for that lead + "📞 Will call back tomorrow".
+   3. the PM's lead page (#sp=, _gcSendPm): "📞 Will call back tomorrow" next to 📅 Set appointment (once per lead), and right after an
+      appointment is saved on an LSA lead, inline on that page: "This was an LSA lead — mark it GOOD in Google LSA" + the link +
+      "✅ I marked it good". No pop-up when the CRM opens.
    The 📞 Call tap on the PM's lead page is recorded as the call. Reads the server once when the lists arrive and after a button press —
-   no timers. No pop-ups (inline only). API: window._gcLsaCall = { load(), cbBtn(lead), rate(id, v), tomorrow(id), state() } */
+   no timers (the chip / list / drawer box are put back by a MutationObserver, never by a timer). No pop-ups.
+   API: window._gcLsaCall = { load(), cbBtn(lead), rate(id, v), tomorrow(id), state() } */
 (function(W){
 'use strict';
 if (W.__GC_PATCH_LSACALLRATE__) return; W.__GC_PATCH_LSACALLRATE__ = true;
@@ -36,67 +39,99 @@ function api(method, q, body){
     .then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return { ok: false, error: 'No signal — try again.' }; });
 }
 
-var S = { items: [], owed: null, loaded: false, busy: null, cb: {}, opened: {}, prompt: null, promptSeen: false, fold: (W.innerWidth || 1024) < 700, msg: '', err: {} };
+var S = { items: [], owed: null, loaded: false, busy: null, cb: {}, opened: {}, prompt: null, open: false, msg: '', err: {} };
 function load(){
   if (!myEmail() || vas()) return Promise.resolve(S);
   if (S.busy) return S.busy;
   S.busy = api('GET', 'lsacall=1' + (isAdmin() ? '&owed=1' : '')).then(function(j){
     S.busy = null;
-    if (j && j.ok) {
-      S.items = arr(j.items); S.owed = j.owed ? arr(j.owed) : null; S.loaded = true;
-      S.items.forEach(function(x){ if (x.cbUsed) S.cb[x.leadId] = { at: x.cbAt }; });
-      if (!S.promptSeen) { S.promptSeen = true; var b = S.items.filter(function(x){ return x.verdict === 'bad' && x.src === 'noappt'; })[0]; if (b && !S.prompt) S.prompt = { leadId: b.leadId, v: 'bad', link: b.link, name: b.first, label: b.badLabel }; }
-    }
+    if (j && j.ok) { S.items = arr(j.items); S.owed = j.owed ? arr(j.owed) : null; S.loaded = true; S.items.forEach(function(x){ if (x.cbUsed) S.cb[x.leadId] = { at: x.cbAt }; }); }
     paint(); return S;
   }, function(){ S.busy = null; return S; });
   return S.busy;
 }
+function itemOf(id){ id = s(id); return S.items.filter(function(x){ return x.leadId === id || x.crmId === id; })[0] || null; }
 
-/* ── the bar at the top ── */
-var BTN = 'display:inline-block;padding:6px 10px;border-radius:8px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;text-decoration:none;margin:2px 4px 2px 0;';
-function rowHtml(x){
-  var left = x.late ? '<b style="color:#b91c1c">Google deadline passed</b>' : 'rate within ' + (+x.leftH || 0) + ' h' + (x.deadline ? ' (by ' + esc(when(x.deadline)) + ')' : '');
-  var ask = x.verdict === 'bad' ? '<b style="color:#b91c1c">' + esc(x.badLabel || 'Bad lead') + '</b> — mark it BAD in Google LSA'
-    : x.verdict === 'good' ? '<b style="color:#166534">Booked</b> — mark it GOOD in Google LSA' : 'rate it GOOD or BAD in Google LSA';
-  return '<div data-lsac-row="' + esc(x.leadId) + '" style="padding:6px 0;border-top:1px solid #fcd34d">'
-    + '<div><b>' + esc(x.name || x.first || 'LSA lead') + '</b> · ' + left + ' · ' + ask + (S.cb[x.leadId] ? ' · 📞 call back ' + esc(when(S.cb[x.leadId].at)) : '') + '</div>'
-    + '<div><a data-lsac-link data-id="' + esc(x.leadId) + '" href="' + esc(x.link) + '" target="_blank" rel="noopener" style="' + BTN + 'background:#fff;border:1px solid #d97706;color:#92400e">🔗 Open in Google LSA</a>'
-    + '<button type="button" data-lsac-rate="good" data-id="' + esc(x.leadId) + '" style="' + BTN + 'border:1px solid #166534;background:#dcfce7;color:#14532d">👍 GOOD — I marked it in LSA</button>'
-    + '<button type="button" data-lsac-rate="bad" data-id="' + esc(x.leadId) + '" style="' + BTN + 'border:1px solid #fca5a5;background:#fee2e2;color:#991b1b">👎 BAD — I marked it in LSA</button>'
-    + (S.err[x.leadId] ? '<span style="color:#b91c1c;font-weight:700"> ' + esc(S.err[x.leadId]) + '</span>' : '') + '</div></div>';
+/* ── the CRM's own button look (uniform, plain) ── */
+function css(){
+  if (D.getElementById('gc-lsacall-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-lsacall-css';
+  st.textContent = '#root:has(#gc-leads-tabs:not([data-tab="leads"])) :is(#gc-lsacall-chip,#gc-lsacall-list){display:none!important}'
+    + '#gc-lsacall-chip{margin:0;border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:999px;padding:4px 10px;font:700 12px Inter,Arial,sans-serif;cursor:pointer;white-space:nowrap}'
+    + '#gc-lsacall-list,#gc-lsacall-lead{margin:0 0 10px;padding:8px 12px;border-radius:10px;border:1px solid #e2e8f0;background:#fff;color:#0f172a;font:13px/1.4 Inter,Arial,sans-serif}'
+    + '#gc-lsacall-lead{margin:0 0 10px}#gc-lsacall-prompt{margin-top:8px;padding:10px 12px;border-radius:10px;border:1px solid #86efac;background:#f0fdf4;color:#14532d;font:14px/1.4 Inter,Arial,sans-serif}'
+    + '.gc-lsac-row{padding:6px 0;border-top:1px solid #f1f5f9}.gc-lsac-row:first-of-type{border-top:0}.gc-lsac-h{font-weight:700;color:#92400e;margin-bottom:2px}'
+    + '.gc-lsac-b{display:inline-flex;align-items:center;gap:4px;margin:4px 6px 0 0;padding:5px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font:600 13px Inter,Arial,sans-serif;cursor:pointer;text-decoration:none}'
+    + '.gc-lsac-b.g{border-color:#86efac;color:#166534}.gc-lsac-b.r{border-color:#fca5a5;color:#991b1b}.gc-lsac-err{color:#b91c1c;font-weight:600}.gc-lsac-ok{color:#166534;font-weight:600}';
+  (D.head || D.documentElement).appendChild(st);
 }
-function owedHtml(){
-  if (!S.owed || !S.owed.length || !isAdmin()) return '';
-  return '<div id="gc-lsacall-owed" style="padding:6px 12px;background:#fff7ed;border-bottom:1px solid #fdba74;color:#7c2d12;font:13px Inter,Arial,sans-serif"><b>📋 LSA ratings owed</b>'
-    + S.owed.map(function(p){ var o = obj(p.oldest); return '<div style="padding:2px 0">' + esc(p.name || p.email) + ': <b>' + (+p.n || 0) + '</b> owed · oldest ' + esc(o.name || '') + (o.leftH != null ? ' (' + (+o.leftH || 0) + ' h left)' : '') + '</div>'; }).join('') + '</div>';
+function btns(x, withCb){
+  var id = esc(x.leadId);
+  return '<a class="gc-lsac-b" data-lsac-link data-id="' + id + '" href="' + esc(x.link) + '" target="_blank" rel="noopener">🔗 Open in Google LSA</a>'
+    + '<button type="button" class="gc-lsac-b g" data-lsac-rate="good" data-id="' + id + '">👍 GOOD — marked in LSA</button>'
+    + '<button type="button" class="gc-lsac-b r" data-lsac-rate="bad" data-id="' + id + '">👎 BAD — marked in LSA</button>'
+    + (withCb && !S.cb[x.leadId] ? '<button type="button" class="gc-lsac-b" data-lsac-cb data-id="' + id + '">📞 Will call back tomorrow</button>' : '')
+    + (S.err[x.leadId] ? ' <span class="gc-lsac-err">' + esc(S.err[x.leadId]) + '</span>' : '');
 }
-function paint(){
+function lineOf(x){
+  var left = x.late ? '<b class="gc-lsac-err">Google deadline passed</b>' : 'rate within ' + (+x.leftH || 0) + ' h' + (x.deadline ? ' (by ' + esc(when(x.deadline)) + ')' : '');
+  var ask = x.verdict === 'bad' ? '<b class="gc-lsac-err">' + esc(x.badLabel || 'Bad lead') + '</b> — mark it BAD in Google LSA'
+    : x.verdict === 'good' ? '<b class="gc-lsac-ok">Booked</b> — mark it GOOD in Google LSA' : 'rate it GOOD or BAD in Google LSA';
+  return left + ' · ' + ask + (S.cb[x.leadId] ? ' · 📞 call back ' + esc(when(S.cb[x.leadId].at)) : '');
+}
+function listHtml(){
+  var h = '';
+  if (S.items.length) h += '<div class="gc-lsac-h">⚠ LSA rating required — rate each one in Google LSA</div>' + S.items.map(function(x){
+    return '<div class="gc-lsac-row" data-lsac-row="' + esc(x.leadId) + '"><div><b>' + esc(x.name || x.first || 'LSA lead') + '</b> · ' + lineOf(x) + '</div><div>' + btns(x, false) + '</div></div>'; }).join('');
+  if (S.owed && S.owed.length && isAdmin()) h += '<div id="gc-lsacall-owed"' + (S.items.length ? ' style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0"' : '') + '><div class="gc-lsac-h">📋 LSA ratings owed</div>'
+    + S.owed.map(function(p){ var o = obj(p.oldest); return '<div>' + esc(p.name || p.email) + ': <b>' + (+p.n || 0) + '</b> owed · oldest ' + esc(o.name || '') + (o.leftH != null ? ' (' + (+o.leftH || 0) + ' h left)' : '') + '</div>'; }).join('') + '</div>';
+  if (S.msg) h += '<div class="gc-lsac-ok" style="padding-top:4px">' + esc(S.msg) + '</div>';
+  return h;
+}
+function chipText(){
+  if (S.items.length) return '⚠ ' + S.items.length + ' LSA to rate ' + (S.open ? '▴' : '▾');
+  var n = 0; arr(S.owed).forEach(function(p){ n += +p.n || 0; });
+  return n && isAdmin() ? '📋 LSA owed: ' + n + ' ' + (S.open ? '▴' : '▾') : '';
+}
+
+/* ── put the chip / list / lead box where they belong (Leads tab only); nothing anywhere else ── */
+var CHIP = null, LIST = null;
+function ensure(){
   if (!D.body) return;
-  var top = D.getElementById('gc-lsacall-top'), items = S.items, soon = items.length ? Math.min.apply(null, items.map(function(x){ return +x.leftH || 0; })) : 0;
-  var ban = !items.length ? '' : '<div id="gc-lsacall-ban" role="region" aria-label="LSA rating required" style="padding:8px 12px;background:#fef3c7;border-bottom:2px solid #f59e0b;color:#78350f;font:14px Inter,Arial,sans-serif;max-height:45vh;overflow-y:auto">'
-    + '<button type="button" data-lsac-fold style="all:unset;cursor:pointer;font-weight:800;display:block">⚠ LSA rating required — ' + items.length + ' lead' + (items.length > 1 ? 's' : '') + ' · rate within ' + soon + ' h ' + (S.fold ? '▸' : '▾') + '</button>'
-    + (S.fold ? '' : items.map(rowHtml).join('')) + (S.msg ? '<div style="font-weight:700;color:#166534;padding-top:4px">' + esc(S.msg) + '</div>' : '') + '</div>';
-  var h = ban + owedHtml();
-  if (!h) { if (top) top.remove(); } else {
-    if (!top) { top = D.createElement('div'); top.id = 'gc-lsacall-top'; top.setAttribute('data-gc-keep', '1'); top.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483000;box-shadow:0 2px 8px rgba(0,0,0,.15)'; D.body.appendChild(top); }
-    if (top.__h !== h) { top.__h = h; top.innerHTML = h; }
-  }
-  paintPrompt();
+  S.n = (S.n || 0) + 1;
+  css();
+  var hub = D.getElementById('gc-leads-hub'), C = W._gcLeadsChips, txt = chipText();
+  if (txt && hub && C) {
+    if (!CHIP) { CHIP = D.createElement('button'); CHIP.type = 'button'; CHIP.id = 'gc-lsacall-chip'; CHIP.setAttribute('data-lsac-chip', '1'); CHIP.title = 'Google LSA leads to rate (Google gives 48 hours)'; }
+    if (CHIP.textContent !== txt) CHIP.textContent = txt;
+    C.on(CHIP, hub);
+  } else if (CHIP && CHIP.parentNode) CHIP.remove();
+  var lh = txt && S.open ? listHtml() : '';
+  if (lh && hub && hub.parentNode) {
+    if (!LIST) { LIST = D.createElement('div'); LIST.id = 'gc-lsacall-list'; LIST.setAttribute('role', 'region'); LIST.setAttribute('aria-label', 'LSA rating required'); }
+    if (LIST.__h !== lh) { LIST.__h = lh; LIST.innerHTML = lh; }
+    if (LIST.parentNode !== hub.parentNode || !(LIST.compareDocumentPosition(hub) & 4)) hub.parentNode.insertBefore(LIST, hub);   /* anywhere above the list is fine: never moved again (no tug-of-war with the other bars) */
+  } else if (LIST && LIST.parentNode) LIST.remove();
+  leadBox();
 }
-/* ── the card right after the appointment (or a bad-flagged lead on opening the CRM) ── */
-function paintPrompt(){
-  var p = S.prompt, o = D.getElementById('gc-lsacall-prompt');
-  if (!p) { if (o) o.remove(); return; }
-  var good = p.v === 'good';
-  var h = '<div style="font-weight:800;font-size:15px;margin-bottom:6px">' + (good ? 'This was an LSA lead — mark it GOOD in Google LSA' : esc(p.name || 'This lead') + ': ' + esc(p.label || 'Bad lead (no appointment)') + ' — mark it BAD in Google LSA') + '</div>'
-    + '<a data-lsac-link data-id="' + esc(p.leadId) + '" href="' + esc(p.link) + '" target="_blank" rel="noopener" style="' + BTN + 'background:#fff;border:1px solid #d97706;color:#92400e">🔗 Open it in Google LSA</a>'
-    + '<button type="button" data-lsac-rate="' + (good ? 'good' : 'bad') + '" data-id="' + esc(p.leadId) + '" style="' + BTN + (good ? 'border:1px solid #166534;background:#166534;color:#fff' : 'border:1px solid #991b1b;background:#991b1b;color:#fff') + '">✅ I marked it ' + (good ? 'good' : 'bad') + '</button>'
-    + '<button type="button" data-lsac-later style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#334155">Later</button>'
-    + (S.err[p.leadId] ? '<div style="color:#b91c1c;font-weight:700">' + esc(S.err[p.leadId]) + '</div>' : '');
-  if (!o) { o = D.createElement('div'); o.id = 'gc-lsacall-prompt'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Rate it in Google LSA'); o.setAttribute('data-gc-keep', '1');
-    o.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;margin:0 auto;max-width:520px;z-index:2147483647;background:#fffbeb;border:2px solid #f59e0b;border-radius:14px;padding:12px 14px;color:#451a03;font:14px Inter,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25)'; D.body.appendChild(o); }
-  if (o.__h !== h) { o.__h = h; o.innerHTML = h; }
+/* the open lead in the Leads drawer */
+function leadBox(){
+  var d = D.getElementById('gcl-drawer'), have = D.getElementById('gc-lsacall-lead');
+  var H = W._gcLeadsHub, id = ''; try { id = s(H && H.ui && H.ui().open); } catch (e) { id = ''; }
+  var l = id && leadById(id), x = l && (itemOf(inboxIdOf(l)) || itemOf(l.id));
+  if (!d || !d.getClientRects().length || !x) { if (have) have.remove(); return; }
+  var h = '<div class="gc-lsac-h">⚠ LSA rating required · ' + lineOf(x) + '</div>' + btns(x, true);
+  if (!have) { have = D.createElement('div'); have.id = 'gc-lsacall-lead'; }
+  if (have.__h !== h) { have.__h = h; have.innerHTML = h; }
+  /* below the last of the Google LSA bars, so they keep their own order (the call recording stays right under the LSA bar) */
+  var a = null; ['gc-lsa-dispute', 'gc-call-rec', 'gc-lc-bar'].forEach(function(k){ var e = D.getElementById(k); if (e && e.parentElement === d && (!a || (a.compareDocumentPosition(e) & 4))) a = e; });
+  if (a) { if (have.previousElementSibling !== a) a.insertAdjacentElement('afterend', have); }
+  else if (have.parentNode !== d) d.insertBefore(have, d.firstChild);
 }
+var RAF = 0;
+function soon(){ if (RAF) return; RAF = (W.requestAnimationFrame || function(f){ return f(); })(function(){ RAF = 0; try { ensure(); } catch (e) {} }); }
+function paint(){ try { ensure(); } catch (e) {} try { if (W._gcSendPm && W._gcSendPm.paint) W._gcSendPm.paint(); } catch (e) {} }
+try { new MutationObserver(function(){ if (S.items.length || S.owed || CHIP || LIST || D.getElementById('gc-lsacall-lead')) soon(); }).observe(D.documentElement, { childList: true, subtree: true }); } catch (e) {}
 
 /* ── the buttons ── */
 function rate(id, v){
@@ -116,15 +151,21 @@ function tomorrow(id){
     paint(); return j || {};
   });
 }
+/* the PM's lead page (#sp=): the good prompt right after the appointment (inline), then the callback button / note */
 function cbBtn(l){
   var id = inboxIdOf(l); if (!id) return '';
+  var p = S.prompt && (S.prompt.leadId === id || S.prompt.leadId === s(l && l.id)) ? S.prompt : null;
+  var h = p ? '<div id="gc-lsacall-prompt" role="status"><div style="font-weight:800;margin-bottom:4px">This was an LSA lead — mark it GOOD in Google LSA</div>'
+    + '<a class="gc-lsac-b" data-lsac-link data-id="' + esc(p.leadId) + '" href="' + esc(p.link) + '" target="_blank" rel="noopener">🔗 Open it in Google LSA</a>'
+    + '<button type="button" class="gc-lsac-b g" data-lsac-rate="good" data-id="' + esc(p.leadId) + '">✅ I marked it good</button>'
+    + (S.err[p.leadId] ? '<div class="gc-lsac-err">' + esc(S.err[p.leadId]) + '</div>' : '') + '</div>' : '';
   var box = 'margin-top:8px;padding:8px 10px;border-radius:10px;font:700 14px Inter,Arial,sans-serif;';
-  if (S.cb[id]) return '<div data-lsac-cbdone="' + esc(id) + '" style="' + box + 'background:#ecfdf5;color:#065f46">📞 Call back set for ' + esc(when(S.cb[id].at) || 'tomorrow') + ' — that day: appointment, GOOD or BAD.</div>';
-  return '<button type="button" data-lsac-cb data-id="' + esc(id) + '" style="' + box + 'display:block;width:100%;border:1px solid #d97706;background:#fffbeb;color:#92400e;cursor:pointer">📞 Will call back tomorrow</button>'
-    + (S.err[id] ? '<div style="color:#b91c1c;font-weight:700;font-size:13px">' + esc(S.err[id]) + '</div>' : '');
+  if (S.cb[id]) return h + '<div data-lsac-cbdone="' + esc(id) + '" style="' + box + 'background:#f8fafc;border:1px solid #e2e8f0;color:#334155">📞 Call back set for ' + esc(when(S.cb[id].at) || 'tomorrow') + ' — that day: appointment, GOOD or BAD.</div>';
+  return h + '<button type="button" data-lsac-cb data-id="' + esc(id) + '" style="' + box + 'display:block;width:100%;border:1px solid #cbd5e1;background:#fff;color:#334155;cursor:pointer">📞 Will call back tomorrow</button>'
+    + (S.err[id] ? '<div class="gc-lsac-err" style="font-size:13px">' + esc(S.err[id]) + '</div>' : '');
 }
 D.addEventListener('click', function(e){
-  var t = e.target && e.target.closest ? e.target.closest('[data-lsac-rate],[data-lsac-link],[data-lsac-cb],[data-lsac-later],[data-lsac-fold],#gc-spm-land [data-spm-call]') : null;
+  var t = e.target && e.target.closest ? e.target.closest('[data-lsac-rate],[data-lsac-link],[data-lsac-cb],[data-lsac-chip],#gc-spm-land [data-spm-call]') : null;
   if (!t) return;
   if (t.hasAttribute('data-spm-call')) {   /* the 📞 Call tap on the PM's lead page = the call (only an LSA lead) */
     var st = {}; try { st = W._gcSendPm.state().land || {}; } catch (x) {} var l = leadById(st.id);
@@ -132,11 +173,10 @@ D.addEventListener('click', function(e){
     return;
   }
   if (t.hasAttribute('data-lsac-link')) { S.opened[s(t.getAttribute('data-id'))] = 1; return; }   /* the link opens (logged by the redirect) */
-  e.preventDefault();
-  if (t.hasAttribute('data-lsac-fold')) { S.fold = !S.fold; paint(); return; }
-  if (t.hasAttribute('data-lsac-later')) { S.prompt = null; paint(); return; }   /* the card goes; the bar stays until it is rated */
+  e.preventDefault(); e.stopPropagation();
+  if (t.hasAttribute('data-lsac-chip')) { S.open = !S.open; S.msg = ''; ensure(); return; }   /* folds the list; the chip itself stays until all are rated */
   if (t.hasAttribute('data-lsac-rate')) { t.disabled = true; rate(t.getAttribute('data-id'), t.getAttribute('data-lsac-rate')); return; }
-  if (t.hasAttribute('data-lsac-cb')) { var id = s(t.getAttribute('data-id')); t.disabled = true; tomorrow(id).then(function(){ try { var w = D.createElement('div'); w.innerHTML = cbBtn({ id: id, inboxId: id }); t.replaceWith.apply(t, [].slice.call(w.childNodes)); } catch (x) {} }); }
+  if (t.hasAttribute('data-lsac-cb')) { var id = s(t.getAttribute('data-id')); t.disabled = true; tomorrow(id).then(function(){ try { if (!t.isConnected) return; var w = D.createElement('div'); w.innerHTML = cbBtn({ id: id, inboxId: id }); t.replaceWith.apply(t, [].slice.call(w.childNodes)); } catch (x) {} }); }
 }, true);
 /* the PM's lead page logged a call / an appointment (sendpm logT) */
 W.addEventListener('gc-spm-logged', function(e){
@@ -147,6 +187,6 @@ W.addEventListener('gc-spm-logged', function(e){
 /* once the lists are here (never on a timer) */
 var first = function(){ if (!S.loaded && !S.busy) load(); };
 ['gc-sync-updated', 'gc-boot-lists'].forEach(function(n){ try { W.addEventListener(n, first); } catch (e) {} });
-W._gcLsaCall = { load: load, cbBtn: cbBtn, rate: rate, tomorrow: tomorrow, paint: paint, state: function(){ return { items: S.items.slice(), owed: S.owed, prompt: S.prompt, cb: S.cb }; } };
+W._gcLsaCall = { load: load, cbBtn: cbBtn, rate: rate, tomorrow: tomorrow, paint: paint, state: function(){ return { items: S.items.slice(), owed: S.owed, prompt: S.prompt, cb: S.cb, open: S.open, n: S.n || 0 }; } };
 })(window);
 </script>

@@ -28,9 +28,14 @@ def apply_sendpm(t, where):
 
 done = []
 s = open(INDEX, encoding='utf-8').read()
-if MARK not in s:
+blk = open(os.path.join(H, 'patch_LSACALLRATE_block.html'), encoding='utf-8').read().rstrip('\n') + '\n'
+if MARK in s:   # an earlier LSACALLRATE block (the fixed top bar; owner 12/18: "not on my Home Screen") is replaced by today's block
+  a0 = s.index('<script id="gc-patch-lsacallrate">'); a1 = s.index('</script>\n', a0) + len('</script>\n')
+  if s[a0:a1] != blk:
+    s = s[:a0] + blk + s[a1:]
+    open(INDEX, 'w', encoding='utf-8').write(s); done.append('index.html (block updated)')
+else:
   s = apply_sendpm(s, 'index.html')
-  blk = open(os.path.join(H, 'patch_LSACALLRATE_block.html'), encoding='utf-8').read().rstrip('\n') + '\n'
   a = '<script id="gc-patch-leadmake">'
   if s.count(a) != 1: print('anchor count', s.count(a), 'for', a); sys.exit(1)
   s = s.replace(a, blk + a)
