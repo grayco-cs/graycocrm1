@@ -18,6 +18,7 @@ import { applyStandards, mergeStandards, defaultStandards, SLOTS, sourceOf, SOUR
 import { attachRefs, refPanel, exportFiles, importFiles } from './refmodel.js';
 import { installCmd } from './cmdline.js';
 import { installCRM } from './crmui.js';
+import { installPhotoMatch } from './photomatch.js';
 import { installEB } from './ebsync.js';
 import { installPlanSet } from './planset.js';
 import { requireSignIn, signOut, signedInEmail, gateNeeded } from './auth.js';
@@ -77,6 +78,7 @@ const app = {
     if (p) this.open(p); else this.open(fromTemplate('ranch', this.catalog), false);   // the sample is kept only once you change it
     this.renderPicker();
     installCRM(this);   // reads the CRM's prices (on the CRM's own site) and keeps linked products in step
+    installPhotoMatch(this);   // 📷 Match photo: Google Earth / aerial / street photos over the 3D model
     installEB(this);    // patch PBEST: the plan's estimate in the CRM's Estimate Builder, plans in the CRM's cloud
     installPlanSet(this);   // plan sets: sheets, layers, questions (after installEB: it wraps the estimate panel)
     installLayersUI(this);   // ▤ Layers (show / hide, opacity, X-ray) and 💲 Pricing by layer (layersui.js)
@@ -107,6 +109,7 @@ const app = {
     this.project = normalize(p);
     this.level = this.project.levels[0];
     this.selection = null; this.undo = []; this.redo = [];
+    if (this.photoMatchReset) this.photoMatchReset();
     this.lastSaved = JSON.stringify(this.project);
     if (isNew) store.saveProject(this.project);
     store.markOpened(this.project.id);
@@ -863,6 +866,7 @@ const app = {
       u ? h('button', { class: 'btn small', onclick: () => { this.setTool('ucal'); this.status('Set scale: click one end of a wall or dimension you know on the picture.'); } }, '📏 Set scale') : null,
       u ? h('button', { class: 'btn small', onclick: () => { this.setTool('umove'); this.status('Drag the picture to line it up. Press V when done.'); } }, '✥ Move picture') : null));
     if (u) el.append(field('Picture', h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: u.hidden ? 0 : (u.opacity ?? 0.5), oninput: e => { u.opacity = +e.target.value; u.hidden = u.opacity === 0; this.plan.draw(); }, onchange: () => this.commit('Picture opacity') })),
+      field('Turn picture', h('input', { type: 'range', min: '-45', max: '45', step: '0.5', value: u.rot || 0, title: 'Turn an aerial photo so the house sits square to the grid', oninput: e => { u.rot = +e.target.value; this.plan.draw(); }, onchange: () => this.commit('Picture turned') })),
       h('div', { class: 'row' }, h('button', { class: 'btn small danger', onclick: () => { delete L.underlay; this.commit('Picture removed'); } }, 'Remove picture')));
     this.renderExteriorProps(el);
     el.append(h('hr', { class: 'sep' }), h('h3', {}, 'Defaults'));

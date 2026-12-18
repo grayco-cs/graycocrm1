@@ -223,6 +223,7 @@ export function normalize(p) {
   out.extraLines = p.extraLines || [];
   out.renditions = p.renditions || [];
   out.refModels = p.refModels || [];
+  out.refPhotos = p.refPhotos || [];   // 📷 Match photo: Google Earth / aerial / street photos of the building, with the 3D view saved for each
   // what was already on the plan keeps its materials: build standards only fill in pieces drawn from now on
   out.levels.forEach(l => ['rooms', 'openings', 'items'].forEach(k => l[k].forEach(o => { if (!o.std) o.std = {}; })));
   restack(out);

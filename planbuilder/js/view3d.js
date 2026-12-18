@@ -158,10 +158,12 @@ export class View3D {
   }
 
   resize() {
-    const r = this.el.getBoundingClientRect();
+    const r0 = this.el.getBoundingClientRect(), sp = this.splitLeft || 0;   // splitLeft: share of the width given to a photo on the left (📷 Match photo, side by side)
+    const r = { width: r0.width * (1 - sp), height: r0.height };
     if (r.width < 2 || r.height < 2) return;
     this.renderer.setSize(r.width, r.height, false);
     this.renderer.domElement.style.width = r.width + 'px'; this.renderer.domElement.style.height = r.height + 'px';
+    this.renderer.domElement.style.marginLeft = sp ? (r0.width * sp) + 'px' : '';
     if (this.camera.isOrthographicCamera) { const h = this.camera.userData.h || 40, a = r.width / r.height; Object.assign(this.camera, { left: -h * a, right: h * a, top: h, bottom: -h }); }
     else this.camera.aspect = r.width / r.height;
     this.camera.updateProjectionMatrix();

@@ -571,8 +571,9 @@ export class Plan2D {
     const u = this.level.underlay; if (!u || !u.src || u.hidden) return;
     if (!this._uimg || this._uimg.src !== u.src) { this._uimg = new Image(); this._uimg.onload = () => this.draw(); this._uimg.src = u.src; return; }
     if (!this._uimg.complete) return;
-    const s0 = this.toScreen({ x: u.x, y: u.y }), k = u.scale * this.view.scale;
-    this.ctx.globalAlpha = u.opacity ?? 0.5; this.ctx.drawImage(this._uimg, s0.x, s0.y, this._uimg.width * k, this._uimg.height * k); this.ctx.globalAlpha = 1;
+    const s0 = this.toScreen({ x: u.x, y: u.y }), k = u.scale * this.view.scale, c = this.ctx;
+    c.save(); c.globalAlpha = u.opacity ?? 0.5; c.translate(s0.x, s0.y); if (u.rot) c.rotate(u.rot * Math.PI / 180);   // turned about its top-left corner (aerial photos are rarely square to the house)
+    c.drawImage(this._uimg, 0, 0, this._uimg.width * k, this._uimg.height * k); c.restore();
   }
   drawGrid() {
     const c = this.ctx, s = this.view.scale, C = this.colors;
