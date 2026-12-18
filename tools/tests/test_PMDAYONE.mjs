@@ -92,7 +92,8 @@ const OPEN = [];
 async function boot(who, email, o){
   o = o || {};
   const t0 = Date.now();
-  const A = await H.computer(who, Object.assign({ build: REPO, init: [NOLINK, NOWRONG].concat(o.fresh ? [] : [SEEN]).concat(o.phone ? [PHONEUA] : []) }, o.phone ? { mobile: true, viewport: { width: 390, height: 844 } } : { viewport: { width: 1440, height: 900 } }));
+  /* SETV is an init script too: the page can reload itself on its first open (an update); the helpers must still be there after it */
+  const A = await H.computer(who, Object.assign({ build: REPO, init: [NOLINK, NOWRONG, SETV].concat(o.fresh ? [] : [SEEN]).concat(o.phone ? [PHONEUA] : []) }, o.phone ? { mobile: true, viewport: { width: 390, height: 844 } } : { viewport: { width: 1440, height: 900 } }));
   OPEN.push(A);
   const okIn = await H.signIn(A, email, 30000);
   const ready = await waitFor(A, n => !!(window._setView && window._crm && (window._crm.users || []).length >= n && (window._crm.leads || []).length >= 1
@@ -248,7 +249,7 @@ try {
     const r = { name: f('NAME', 'Sample Fence Gate'), phone: f('PHONE', '901-555-0222'), heard: f('HOW DID YOU HEAR', 'Phone call'), type: f('TYPE', 'Residential Reno'), addr: f('ADDRESS', '22 Sample Ave, Memphis, TN 38104'), notes: f('NOTES', 'Gate sags; wants a quote. (owner texted it to me)') };
     const s = document.querySelector('#gc-lo-form select[data-lo="ch"]'); if (s) { s.value = ch; s.dispatchEvent(new Event('change', { bubbles: true })); } r.ch = s && s.value;
     const own = document.querySelector('#gc-lo-form input[data-lo="own"]'); r.ownBox = own ? { checked: own.checked, disabled: own.disabled } : null;
-    const asg = __byLabel('ASSIGNED PM'); r.assignOpts = asg ? [...asg.options].map(o => o.text).filter(Boolean) : null; r.assignVal = asg && asg.value;
+    const asg = __byLabel('ASSIGNED PM'); r.assignOpts = asg ? [...asg.options].filter(o => !o.hidden && !o.disabled).map(o => o.text).filter(Boolean) : null; r.assignVal = asg && asg.value; r.assignLocked = !!(asg && asg.disabled);   /* hidden / disabled names are not offered (patch PMLEAD + ROLEDAY2 lock it to him) */
     return r; }, ownerSent ? ownerSent.split('=')[0] : 'office_call');
   const s2b = await shot(P, 's2_pm_new_lead_form.png');
   const saveLead = () => P.ev(() => { const b = [...document.querySelectorAll('#root main button')].find(b => __vis(b) && b.innerText.trim() === 'Save'); if (b) b.click(); return !!b; });
@@ -269,7 +270,7 @@ try {
   ok('2.2', !!formUp && !!NEWLEAD, 'Leads → ＋ New lead: the form opens with "Where did this lead come from?" and saves the lead', s2b, J({ formUp, nl }));
   ok('2.3', !!NEWLEAD && NEWLEAD.leadOrigin === 'grayco' && !own(NEWLEAD), 'the lead he typed in is a 🏢 GrayCo lead (not his own)', s2c, J(NEWLEAD && { origin: NEWLEAD.leadOrigin, originKeys: Object.keys(NEWLEAD).filter(k => /origin|channel|intake|own/i.test(k)), ch: NEWLEAD.intakeChannel, pmOwn: NEWLEAD.pmOwn, src: NEWLEAD.source, cs: NEWLEAD.commissionSource }));
   ok('2.4', !!NEWLEAD && /Casey Newpm/.test(J([NEWLEAD.pm, NEWLEAD.assignedTo, NEWLEAD.estimator])), 'the lead he added is his (assigned to him) so he can work it', s2c, J(NEWLEAD && { pm: NEWLEAD.pm, at: NEWLEAD.assignedTo, by: NEWLEAD.createdBy || NEWLEAD.addedBy, sel: nl.assignVal, opts: nl.assignOpts }));
-  if (nl.assignOpts && nl.assignOpts.length > 1) note('2.4n', 'the PM\'s add-lead form shows an "ASSIGNED PM / ESTIMATOR" list with every PM and the owner (the assign rule is office / admin only)', nl.assignOpts.join(' | '));
+  if (nl.assignOpts && nl.assignOpts.length > 1 && !nl.assignLocked) note('2.4n', 'the PM\'s add-lead form shows an "ASSIGNED PM / ESTIMATOR" list with every PM and the owner (the assign rule is office / admin only)', nl.assignOpts.join(' | '));
   /* 📞 Call → ✅ Contacted */
   await P.ev(() => { try { window._gcLeadsHub.close && window._gcLeadsHub.close(); } catch (e) {} window._gcLeadsHub.open('LC1'); });
   await waitFor(P, () => !!document.querySelector('#gcl-drawer a[data-d="log"][data-k="call"]'), null, 15000);
@@ -498,6 +499,8 @@ try {
   await kit(A); await sleep(3000);
   await view(A, 'leads'); await waitFor(A, () => !!window._gcLeadsHub && !!document.getElementById('gc-leads-hub'), null, 20000);
   await A.ev(() => window._gcLeadsHub.open('LC1')); await sleep(1500);
+  /* the 📌 button is painted by patch NUDGE's 1.5 s tick (not by the drawer itself): on a busy machine it can take a few ticks */
+  await waitFor(A, () => !!document.querySelector('#gcl-drawer [data-gcn-open^="lead|"]'), null, 15000);
   const fu = await A.ev(async () => { const b = document.querySelector('#gcl-drawer [data-gcn-open^="lead|"]') || document.querySelector('[data-gcn-open="lead|LC1"]'); if (!b) return { err: 'no 📌 Follow up button on the lead' }; const t = b.innerText; b.click(); await new Promise(z => setTimeout(z, 600));
     const m = document.getElementById('gcn-menu'); if (!m) return { t, err: 'no menu' }; const r = m.querySelector('[data-gcn-r="Call the customer"]'); if (r) r.click(); const n = m.querySelector('[data-gcn-note]'); if (n) { n.value = 'Call Pat back about the porch estimate'; } const go = m.querySelector('[data-gcn-go]'); const gt = go && go.innerText; if (go) go.click(); return { t, go: gt }; });
   const s7a = await shot(A, 's7_admin_follow_up.png');

@@ -551,7 +551,7 @@ function welcome(force){
   var tk = tourKind(), u = meRec(); if (!tk || !u) return false;
   var key = 'gc_pmj_welcomed:' + low(u.email || u.name);
   if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }
-  try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {}
+  var markSeen = function(){ try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {} };   /* patch ROLEDAY2: seen when he taps the tour or Later — a reload right after the card is drawn (the first open after an update) no longer hides it for good */
   var old = D.getElementById('_gcHelpWelcome'); if (old) { try { if (old.__close) old.__close(); } catch (e) {} old.remove(); }
   var first = s(u.name).trim().split(/\s+/)[0], phone = (W.innerWidth || 1024) < 700;
   var t = D.createElement('div'); t.id = '_gcHelpWelcome'; t.setAttribute('data-gc-keep', '1'); t.setAttribute('role', 'dialog'); t.setAttribute('aria-label', 'Welcome');
@@ -564,6 +564,7 @@ function welcome(force){
     + '<div style="font-size:14px;color:' + SUB + ';line-height:1.45;margin:0 0 10px">Here is where your work lives. The tour takes about a minute.</div>'
     + '<div style="display:grid;gap:6px;margin:0 0 14px">' + rows.map(function(r){ return '<div style="display:flex;gap:8px;align-items:baseline;font-size:14px"><span aria-hidden="true" style="width:22px;text-align:center">' + r[0] + '</span><span><b>' + r[1] + '</b> <span style="color:' + SUB + '">— ' + r[2] + '</span></span></div>'; }).join('') + '</div>'
     + (W._gcMyAuto && W._gcMyAuto.firstDay() ? W._gcMyAuto.stepHtml() : '')
+    + (pm && W._gcRdStart ? W._gcRdStart.html(u) : '')   /* patch ROLEDAY2: your first days */
     + '<div style="display:flex;gap:8px"><button type="button" id="_hwTour" style="flex:1;padding:12px;border-radius:10px;border:0;background:' + GREEN + ';color:#fff;font:800 14px Inter,Arial,sans-serif;cursor:pointer">▶ Take the tour</button>'
     + '<button type="button" id="_hwDismiss" style="padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">Later</button></div>';
   D.body.appendChild(t);
@@ -576,7 +577,7 @@ function welcome(force){
   lift0(); setTimeout(lift0, 2500);
   var shut = false;   /* the phone app's first draw can take the card away: on a phone it is put back (checked twice, 3 s and 8 s in — no observer) until the person closes it */
   if (phone) [3000, 8000].forEach(function(ms){ setTimeout(function(){ try { if (!shut && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); } catch (e) {} }, ms); });
-  var close = function(){ shut = true; t.remove(); };
+  var close = function(){ shut = true; markSeen(); t.remove(); };
   /* untouched for 30 s it folds into a small "👋 Start here" tab (it never sits over the page's own buttons for long); a tap opens it again */
   var touched = false, full = t.style.cssText, html = null;
   t.addEventListener('pointerdown', function(){ touched = true; }, true);
@@ -591,6 +592,7 @@ function welcome(force){
   function wire(){
     t.querySelector('#_hwTour').onclick = function(){ close(); W.gcGuidedTour(); };
     t.querySelector('#_hwDismiss').onclick = function(){ close(); };
+    if (W._gcRdStart) W._gcRdStart.wire(t);   /* patch ROLEDAY2 */
     if (W._gcMyAuto && W._gcMyAuto.firstDay()) W._gcMyAuto.stepWire(t);
   }
   wire();
