@@ -350,6 +350,14 @@ exports.handler = async function(event){
       if (!s(b.leadId) || !s(b.pid)) return J(400, { ok: false, error: 'Which lead and job?' }, C);
       const r = await require('./_lib/smsalert.js').jobReady(s(b.leadId), s(b.pid)); return J(200, Object.assign({ ok: true }, r || {}), C);
     }
+    /* patch LSACALLRATE (owner 12/18): the PM's "⚠ LSA rating required" banner + Admin's "LSA ratings owed" (_lib/lsacall.js)
+       GET  ?lsacall=1[&owed=1]                         → my LSA leads not rated yet (+ admins: who owes what)
+       POST ?lsacall=1 { op: 'rate' | 'tomorrow' | 'tap', leadId, v } → rated / call back tomorrow (once) / the 📞 Call tap */
+    if (qs.lsacall) {
+      let b = {}; if (m === 'POST') { try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); } }
+      const r = await require('./_lib/lsacall.js').api(m, qs, b, { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office });
+      return J(r.code || 200, r.body, C);
+    }
     if (qs.lsamine && m === 'GET') { const items = await require('./_lib/smsalert.js').lsaMine(who.email, who.name); return J(200, { ok: true, items }, C); }
     /* SENDPM (owner 12/1): 📤 Send to PM / estimator + 🧭 the Lead trail (_lib/sendpm.js).
        POST ?sendpm=1 { leadId, to, note, lead }   → the office / admins: assign + the PM's GrayCo text + the e-mail per their settings

@@ -269,7 +269,7 @@ function landHtml(l){
     + '<div style="display:grid;gap:8px;margin-top:12px">'
     + (ph ? '<a href="tel:' + ph + '" data-spm-call style="' + LB + 'border:1px solid #166534;background:#166534;color:#fff">📞 Call ' + esc(tidy(ph)) + '</a>' : '<button type="button" data-spm-call style="' + LB + 'border:1px solid #cbd5e1;background:#f1f5f9;color:#334155">📞 No number yet — log a call</button>')
     + '<div style="display:flex;gap:8px"><button type="button" data-spm-appt style="' + LB + 'border:1px solid #1d4ed8;background:#1d4ed8;color:#fff">📅 Set appointment</button><button type="button" data-spm-note style="' + LB + 'border:1px solid #cbd5e1;background:#fff;color:#0f172a">📝 Note</button></div>'
-    + lsaRow + made + '</div>'
+    + lsaRow + (W._gcLsaCall && lsa ? W._gcLsaCall.cbBtn(l) : '') + made + '</div>'   /* patch LSACALLRATE: 📞 Will call back tomorrow */
     + form + '<div data-spm-lmsg role="status" style="margin-top:8px;font-size:14px;font-weight:700;color:' + (/^✗|^Could/.test(LAND.msg) ? '#b91c1c' : '#166534') + '">' + esc(LAND.msg) + '</div>'
     + '<div style="margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0">' + trailHtml(l, 30) + '</div></div>';
 }
@@ -292,7 +292,7 @@ function toast(msg){ var t = D.createElement('div'); t.setAttribute('role', 'sta
 
 /* ── what the PM does (the lead's activity + the trail) ── */
 function sidFor(l){ return LAND.sid && s(LAND.id) === s(l.id) ? LAND.sid : s(obj(l.sentToPm).sid); }
-function logT(l, body){ return api('POST', 'sendpm=1&log=1', Object.assign({ leadId: l.id, sid: sidFor(l) }, body)).then(function(j){ delete S.trailAt[s(l.id)]; trail(l.id, true); return j; }); }
+function logT(l, body){ return api('POST', 'sendpm=1&log=1', Object.assign({ leadId: l.id, sid: sidFor(l) }, body)).then(function(j){ delete S.trailAt[s(l.id)]; trail(l.id, true); try { W.dispatchEvent(new CustomEvent('gc-spm-logged', { detail: { lead: { id: l.id, inboxId: inboxIdOf(l) }, body: body, res: j } })); } catch (e) {} return j; }); }   /* patch LSACALLRATE: gc-spm-logged */
 function call(id, outcome, notes){
   var l = byId(id); if (!l) return Promise.resolve(note0({ id: id, error: 'no lead' }));
   outcome = OUT[outcome] ? outcome : 'reached'; notes = s(notes).slice(0, 500); var at = nowIso();
