@@ -37,6 +37,20 @@ if 'id="gc-patch-crmwatch"' not in out:
     else:
         k = out.rindex('</body>'); out = out[:k] + TAGS + out[k:]
 
+# 3. found by test_PMDAYONE 2.7 (a PM's appointment missing from his home "📅 My schedule"): window._crm is rebuilt only when the jobs,
+#    invoices, COs, subs, expenses or people change — not the schedule. A row added through the schedule setter (📅 Set appointment,
+#    Add to Schedule) left window._crm.schedule stale, and the home schedule card (DASHSCHED reads window._crm.schedule) missed it.
+#    The schedule state is added to that effect's list, so window._crm follows the schedule too.
+DEP0 = '},[Wt,Ba,hr,kn,Ea,An])'
+DEP1 = '},[Wt,Ba,hr,kn,Ea,An,__gcLa0])'
+CRMB = 'schedule:__gcLa0,candidates:Yn});'
+if DEP1 not in out:
+    k = out.find(CRMB)
+    assert k > -1, 'the window._crm box was not found'
+    e = out.find(DEP0, k)
+    assert e > -1 and e - k < 4000, 'the window._crm effect list was not found right after the box'
+    out = out[:e] + DEP1 + out[e + len(DEP0):]
+
 if out == src:
     print('CRMWATCH: already patched ' + os.path.basename(path))
 else:
