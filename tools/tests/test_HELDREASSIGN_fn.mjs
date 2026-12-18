@@ -73,7 +73,9 @@ const web = (id, n, o) => Object.assign({ id, name: 'Website lead — Cus Tomer'
 const strip = () => { const st = getKv('gc_sms_alerts_state') || {}; Object.keys(st.held || {}).forEach(e => (st.held[e] || []).forEach(x => { if (/Cus Tomer1\b/.test(x.text || '')) delete x.asgLead; })); setKv('gc_sms_alerts_state', st); };
 (async () => {
   world(); T = Date.parse('2026-12-15T00:19:00Z');   /* Mon 6:19 PM Central — Pat (an employee) is in quiet hours */
-  const L1 = web('W1', 1, { pm: 'Pat Miller', pmEmail: EM.pat }), L2 = web('W2', 2, { pm: 'Pat Miller', pmEmail: EM.pat }), L3 = web('W3', 3, { pm: 'Pat Miller', pmEmail: EM.pat });
+  /* PMTEXTONLY (owner 12/18): a PM gets his lead text only when the lead's record shows the office / an admin assigned it — BEFORE the
+     fixture had no "assigned by"; AFTER it carries Ann's record (what her CRM save stamps: assignedBy) */
+  const L1 = web('W1', 1, { pm: 'Pat Miller', pmEmail: EM.pat, assignedBy: 'Ann Owner' }), L2 = web('W2', 2, { pm: 'Pat Miller', pmEmail: EM.pat, assignedBy: 'Ann Owner' }), L3 = web('W3', 3, { pm: 'Pat Miller', pmEmail: EM.pat, assignedBy: 'Ann Owner' });
   setKv('leads', [L1, L2, L3]);
   for (const L of [L1, L2, L3]) await SA.pmLeadText({ name: 'Pat Miller', email: EM.pat }, L, { by: 'Ann Owner' });
   const st0 = getKv('gc_sms_alerts_state') || {}, h0 = (st0.held || {})[EM.pat] || [];
@@ -92,7 +94,7 @@ const strip = () => { const st = getKv('gc_sms_alerts_state') || {}; Object.keys
   const st1 = getKv('gc_sms_alerts_state') || {};
   ok(!((st1.held || {})[EM.pat] || []).length, 'nothing left held for Pat');
   /* a lead not found → the old behavior (sent) */
-  world(); T = Date.parse('2026-12-15T00:19:00Z'); const L4 = web('W4', 4, { pm: 'Pat Miller', pmEmail: EM.pat }); setKv('leads', [L4]);
+  world(); T = Date.parse('2026-12-15T00:19:00Z'); const L4 = web('W4', 4, { pm: 'Pat Miller', pmEmail: EM.pat, assignedBy: 'Ann Owner' });   /* PMTEXTONLY: Ann's record, as above */ setKv('leads', [L4]);
   await SA.pmLeadText({ name: 'Pat Miller', email: EM.pat }, L4, { by: 'Ann Owner' }); setKv('leads', []);
   T = Date.parse('2026-12-15T13:10:00Z'); await SA.flushHeld();
   ok(toPh(PAT).some(x => /Cus Tomer4/.test(x.Body)), 'a held text whose lead is not found goes as before', toPh(PAT).map(x => x.Body));
