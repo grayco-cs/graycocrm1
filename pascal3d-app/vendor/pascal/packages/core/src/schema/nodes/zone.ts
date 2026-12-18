@@ -107,7 +107,7 @@ export const ZoneNode = BaseNode.extend({
   floorFinish: z.string().trim().max(120).default(''),
   wallFinish: z.string().trim().max(120).default(''),
   ceilingFinish: z.string().trim().max(120).default(''),
-  ceilingHeight: z.number().min(0.1).default(2.7),
+  ceilingHeight: z.number().min(0.1).default(2.4384), // GrayCo: 8 ft
   occupancy: z.string().trim().max(80).default(''),
   clearDimensionPolicy: z.enum(['none', 'inside-faces', 'finish-faces']).default('none'),
   // Visual styling

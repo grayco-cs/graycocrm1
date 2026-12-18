@@ -8,7 +8,8 @@ export function About({ onClose }) {
         <h1>About the 3D model</h1>
         <p>An editable 3D model of this lead or job: walls, rooms, doors and windows, roofs, slabs, stairs and kitchen cabinets. It starts from the job's PlanBuilder drawing when there is one (only measured walls, openings and rooms are brought over) and is saved on GrayCo's site for this job, with the last 10 versions kept.</p>
         <p>It runs on GrayCo's own site only: no Pascal account, no AI or "Architect" runs, no credits, nothing sent to Pascal or anyone else. Pascal's online furniture catalog is not included (its models are not licensed for us to copy). There are no prices in the 3D model.</p>
-        <p>Built with Pascal Editor (open source, MIT licence):</p>
+        <p data-p3d-grayco>GrayCo's own version: measurements in feet and inches; wall types 2×4 + ½" drywall each side (4½"), 2×6 (6½") and 8" CMU; ceilings 8, 9 and 10 ft; standard US door and window sizes; roof pitch as rise over 12.</p>
+        <p>Built from GrayCo's own copy of Pascal Editor's source (open source, MIT licence):</p>
         <div className="p3d-lic">{LICENSE}</div>
         <p style={{ marginTop: 12 }}><button type="button" className="p3d-btn pri" onClick={onClose}>Close</button></p>
       </div>

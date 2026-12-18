@@ -91,12 +91,13 @@ const EAVE_CUT_ROOF_TYPES: ReadonlySet<RoofType> = new Set(['gable', 'hip', 'she
 
 // Carpenter / roofer convention: rise over a 12" run, converted to degrees.
 // atan(3/12) ≈ 14.04°, atan(6/12) ≈ 26.57°, atan(9/12) ≈ 36.87°, atan(12/12) = 45°.
-const PITCH_PRESETS: { label: string; deg: number }[] = [
-  { label: '3/12', deg: 14.04 },
-  { label: '6/12', deg: 26.57 },
-  { label: '9/12', deg: 36.87 },
-  { label: '12/12', deg: 45 },
-]
+// GrayCo: pitch is entered as rise over 12 (the roof stores degrees; these convert both ways)
+const PITCH_PRESETS: { label: string; deg: number }[] = [3, 4, 5, 6, 8, 10, 12].map((rise) => ({
+  label: rise + '/12',
+  deg: (Math.atan(rise / 12) * 180) / Math.PI,
+}))
+const riseFromDeg = (deg: number) => Math.round(Math.tan((deg * Math.PI) / 180) * 12 * 4) / 4
+const degFromRise = (rise: number) => (Math.atan(Math.max(0, rise) / 12) * 180) / Math.PI
 
 const EMPTY_TRIM: RoofSegmentTrim = {
   left: 0,
@@ -603,16 +604,19 @@ export default function RoofSegmentPanel() {
       ) : (
         <PanelSection title={i18n._({ id: 'node.roofSegment.panel.pitch', message: 'Pitch' })}>
           <SliderControl
-            label={i18n._({ id: 'node.roofSegment.panel.angle', message: 'Angle' })}
-            max={MAX_ROOF_PITCH}
+            label="Rise (in 12)"
+            max={Math.min(36, riseFromDeg(MAX_ROOF_PITCH))}
             min={0}
-            onChange={(v) => handleUpdate({ pitch: v })}
-            precision={0}
-            step={1}
-            unit="°"
-            value={Math.round(node.pitch)}
+            onChange={(v) => handleUpdate({ pitch: Math.min(MAX_ROOF_PITCH, degFromRise(v)) })}
+            precision={2}
+            step={0.25}
+            unit="/12"
+            value={riseFromDeg(node.pitch)}
           />
-          <div className="flex gap-1.5 px-1 pt-2 pb-1">
+          <div className="px-1 text-[11px] text-muted-foreground" data-gc-pitch>
+            {riseFromDeg(node.pitch) + '/12 pitch (' + node.pitch.toFixed(1) + '°)'}
+          </div>
+          <div className="grid grid-cols-4 gap-1.5 px-1 pt-2 pb-1">
             {PITCH_PRESETS.map((preset) => (
               <ActionButton
                 key={preset.label}

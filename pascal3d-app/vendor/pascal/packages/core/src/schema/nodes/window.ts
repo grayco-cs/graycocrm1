@@ -54,8 +54,8 @@ export const WindowNode = BaseNode.extend({
   roofFace: z.enum(['front', 'back', 'right', 'left']).optional(),
 
   // Overall dimensions
-  width: z.number().default(1.5),
-  height: z.number().default(1.5),
+  width: z.number().default(0.9144), // GrayCo: 3'0" (a 3050)
+  height: z.number().default(1.524), // GrayCo: 5'0"
 
   // Construction-document identity and optional manufacturer rough opening.
   // Legacy scenes omit these fields and continue to parse unchanged.

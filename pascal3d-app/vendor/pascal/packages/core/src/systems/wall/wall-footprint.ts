@@ -12,8 +12,9 @@ export { faceOnLine, justificationForFaceOnLine } from './wall-frame'
 export { calculateLevelMiters, type Point2D, type WallMiterData } from './wall-mitering'
 export { roomSideFaces } from './wall-room-sides'
 
-export const DEFAULT_WALL_THICKNESS = 0.1
-export const DEFAULT_WALL_HEIGHT = 2.5
+// GrayCo: a 2x4 stud wall with 1/2" drywall each side (4-1/2" = 0.1143 m), 8 ft tall (2.4384 m)
+export const DEFAULT_WALL_THICKNESS = 0.1143
+export const DEFAULT_WALL_HEIGHT = 2.4384
 export const CURVED_WALL_SURFACE_SEGMENTS = 24
 
 export function getWallThickness(wallNode: WallNode): number {

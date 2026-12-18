@@ -59,6 +59,12 @@ import { createOpeningPropertyPreview } from '../shared/opening-property-preview
 import { openingPropertyPreviewHost } from '../shared/opening-property-preview-host'
 import { windowTypeOptions } from './placement'
 
+/** GrayCo: common US window sizes (metres) */
+const US_WINDOW_SIZES: [string, number, number][] = [
+  ['2030', 0.6096, 0.9144], ['2040', 0.6096, 1.2192], ['3030', 0.9144, 0.9144], ['3040', 0.9144, 1.2192],
+  ['3050', 0.9144, 1.524], ['3060', 0.9144, 1.8288], ['4040', 1.2192, 1.2192], ['6040', 1.8288, 1.2192],
+]
+
 function isSameWindowValue(current: unknown, next: unknown): boolean {
   if (typeof current === 'number' && typeof next === 'number') {
     return Math.abs(current - next) < 1e-6
@@ -642,6 +648,14 @@ export default function WindowPanel() {
             unit="m"
             value={node.height}
           />
+          {/* GrayCo: standard US window sizes (width then height, feet+inches: 3050 = 3'0" x 5'0") */}
+          {!corner?.paired && (
+            <div className="grid grid-cols-4 gap-1.5 px-1 pt-1 pb-1" data-gc-window-sizes>
+              {US_WINDOW_SIZES.map(([label, w, h]) => (
+                <ActionButton key={label} label={label} onClick={() => commitPreview(getDimensionUpdates({ width: Math.min(w, limits?.width ?? w), height: Math.min(h, limits?.height ?? h) }))} />
+              ))}
+            </div>
+          )}
         </PanelSection>
       )}
 

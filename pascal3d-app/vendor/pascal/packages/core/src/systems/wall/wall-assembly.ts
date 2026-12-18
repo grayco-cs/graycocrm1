@@ -619,6 +619,19 @@ const LEGACY_WALL_ASSEMBLY_PRESETS: readonly LegacyWallAssemblyPreset[] = [
     unverified:
       '1x3 furring at 3/4 in is nominal-lumber practice, not a code-cited assembly layer; the furring and the 1/2 in board are drawn as one 1-1/4 in interior finish.',
   },
+  {
+    // GrayCo: plain 8" block (7-5/8" actual), no finish either side
+    id: 'cmu-8-bare',
+    label: 'CMU 8" — bare block',
+    category: 'masonry',
+    assembly: {
+      preset: 'cmu-8-bare',
+      framing: { kind: 'cmu', depth: CMU_8_ACTUAL },
+      sheathing: { material: 'none', thickness: 0 },
+      exterior: { finish: 'none', thickness: 0 },
+      interior: { finish: 'none', thickness: 0 },
+    },
+  },
 ] as const
 
 export type WallAssemblyPreset = Omit<LegacyWallAssemblyPreset, 'assembly'> & {

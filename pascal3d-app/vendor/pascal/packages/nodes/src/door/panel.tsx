@@ -105,6 +105,12 @@ const garageDoorTypeOptions = [
   available: boolean
 }[]
 
+/** GrayCo: standard US door leaves (metres): 2'0"-3'0" wide x 6'8", a 3'0" x 8'0", and pairs */
+const US_DOOR_SIZES: [string, number, number][] = [
+  ['2068', 0.6096, 2.032], ['2468', 0.7112, 2.032], ['2668', 0.762, 2.032], ['2868', 0.8128, 2.032],
+  ['3068', 0.9144, 2.032], ['3080', 0.9144, 2.4384], ['5068', 1.524, 2.032], ['6068', 1.8288, 2.032],
+]
+
 function isSameDoorValue(current: unknown, next: unknown): boolean {
   if (typeof current === 'number' && typeof next === 'number') {
     return Math.abs(current - next) < 1e-6
@@ -472,6 +478,12 @@ export default function DoorPanel() {
             unit="m"
             value={node.height}
           />
+          {/* GrayCo: standard US door sizes (width x 6'8") */}
+          <div className="grid grid-cols-4 gap-1.5 px-1 pt-1 pb-1" data-gc-door-sizes>
+            {US_DOOR_SIZES.map(([label, w, h]) => (
+              <ActionButton key={label} label={label} onClick={() => preview?.commit({ width: Math.min(w, limits?.width ?? w), ...heightUpdates(Math.min(h, limits?.height ?? h)) })} />
+            ))}
+          </div>
           {showSidelights && (
             <div className="mt-1 flex flex-col gap-1 border-border/50 border-t pt-1">
               <SliderControl

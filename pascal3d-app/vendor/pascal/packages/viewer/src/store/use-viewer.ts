@@ -483,6 +483,8 @@ const IMPERIAL_TIMEZONES = new Set([
 ])
 
 function detectDefaultUnit(): ViewerState['unit'] {
+  // GrayCo: feet and inches everywhere (GrayCo builds in the US); a person can still switch in Settings.
+  return 'imperial'
   if (typeof navigator === 'undefined') return 'metric'
   try {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -1108,6 +1110,7 @@ export function applyCountryUnitDefault(country: string | null | undefined) {
   if (!country) return
   const state = useViewer.getState()
   if (state.unitExplicit) return
+  return // GrayCo: stays in feet and inches
   const unit = IMPERIAL_REGIONS.includes(country.toUpperCase()) ? 'imperial' : 'metric'
   if (state.unit !== unit) useViewer.setState({ unit })
 }

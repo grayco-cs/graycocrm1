@@ -94,8 +94,8 @@ export const DoorNode = BaseNode.extend({
   roofFace: z.enum(['front', 'back', 'right', 'left']).optional(),
 
   // Leaf opening dimensions
-  width: z.number().default(0.9),
-  height: z.number().default(2.1),
+  width: z.number().default(0.9144), // GrayCo: 3'0"
+  height: z.number().default(2.032), // GrayCo: 6'8"
   sidelightLeft: z.number().min(0).optional(),
   sidelightRight: z.number().min(0).optional(),
   transomHeight: z.number().min(0).optional(),

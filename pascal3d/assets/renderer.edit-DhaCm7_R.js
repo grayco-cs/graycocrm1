@@ -1,0 +1,1 @@
+import{Qc as e}from"./EditorHost-DfkG2D7h.js";import t from"./renderer-O33FYsq4.js";import{n}from"./index-DUCrz70r.js";var r=n();function i({node:n}){let i=e(e=>e.room?.zoneId);return r.jsx(t,{node:n,focusedZoneId:i})}export{i as default};

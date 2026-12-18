@@ -259,17 +259,12 @@ export function CeilingPanel() {
     unit === 'imperial'
       ? [
           {
-            label: i18n._({ id: 'node.ceiling.panel.low80', message: 'Low (8\'0")' }),
+            label: "8'0\"",
             height: 2.4384,
           },
-          {
-            label: i18n._({ id: 'node.ceiling.panel.standard86', message: 'Standard (8\'6")' }),
-            height: 2.5908,
-          },
-          {
-            label: i18n._({ id: 'node.ceiling.panel.high90', message: 'High (9\'0")' }),
-            height: 2.7432,
-          },
+          // GrayCo: the three ceiling heights GrayCo builds — 8, 9 and 10 ft
+          { label: "9'0\"", height: 2.7432 },
+          { label: "10'0\"", height: 3.048 },
         ]
       : [
           {

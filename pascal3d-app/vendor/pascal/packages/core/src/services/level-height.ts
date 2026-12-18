@@ -6,7 +6,7 @@ import { DEFAULT_WALL_HEIGHT } from '../systems/wall/wall-footprint'
 // both sides only reference the other inside function bodies.
 import { CEILING_CLAMP_MARGIN, getCeilingClampBound } from './storey'
 
-export const DEFAULT_LEVEL_HEIGHT = 2.5
+export const DEFAULT_LEVEL_HEIGHT = 2.4384 // GrayCo: 8 ft
 
 /**
  * Effective ceiling height in level-local meters. An explicit stored
