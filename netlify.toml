@@ -310,6 +310,13 @@
   status = 200
   force = true
 
+# patch LSACALLRATE: crm.grayco-cs.com/lsa/<token> → the lsago function (logs the open, then on to the lead in Google LSA)
+[[redirects]]
+  from = "/lsa/*"
+  to = "/.netlify/functions/lsago?t=:splat"
+  status = 200
+  force = true
+
 # patch PHOTOSHARE (owner 12/17): a job's 📷 Photos → "📱 Share link" — crm.grayco-cs.com/ps/<code> is the view-only page
 # (netlify/functions/photo-share.js: the picked photos + notes, no prices, no customer name / e-mail; runs out, can be turned off).
 [[redirects]]
