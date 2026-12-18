@@ -65,12 +65,16 @@ const save = async (id, patch) => sp(OT, { action: 'save', key: 'jobs', upsert: 
   console.log('A. the bid site: PM moved to another person');
   let r = await hub(OT, { op: 'postjob', title: 'Demo Aspen Clinic', address: '10 Demo Aspen Way, Memphis, TN', due: '2026-12-18', dueTime: '14:00', visibility: 'private', trades: ['Roofing'], pmEmail: PM, pmName: 'Demo PM' });
   const J1 = r.j.jobId;
-  ok('A0 posted with a PM → that PM gets the new-lead text ("You\'re the PM")', r.code === 200 && to(PM).length === 1 && /^GrayCo: new lead assigned to you — You're the PM — Demo Aspen Clinic/.test(to(PM)[0].Body), { r, SMS });
+  /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): "GrayCo: new lead assigned to you — You're the PM — <job> · bid due …" → a staff PM /
+     estimator's only lead text is the assignment text: "GrayCo: <first name> assigned you a lead: <name> · <phone> · <link>". */
+  const PTFMT = /^GrayCo: Demo assigned you a lead: Demo Aspen Clinic · no phone number yet · Bid portal: https:\/\/bids\.grayco-cs\.com\/\?open=/;
+  ok('A0 posted with a PM → that PM gets the assignment text (PMTEXTONLY format)', r.code === 200 && to(PM).length === 1 && PTFMT.test(to(PM)[0].Body), { r, SMS });
   const n0 = SMS.length;
   r = await save(J1, { pmId: SID(PM2), pmEmail: PM2, pmName: 'Demo PM Two' });
   const b = (to(PM2)[0] || {}).Body || '';
-  ok('A1 the save texts the NEW PM once, the CRM\'s new-lead wording, role, job, bid due date/time, the job\'s link', r.code === 200 && to(PM2).length === 1 && SMS.length === n0 + 1
-    && /^GrayCo: new lead assigned to you — You're the PM — Demo Aspen Clinic/.test(b) && /bid due Fri Dec 18 2:00 PM/.test(b) && b.indexOf('?open=' + J1) > 0 && b.length <= 300, { r, b, SMS: SMS.slice(n0) });
+  /* BEFORE→AFTER (PMTEXTONLY): role + bid due date in the text → the owner's assignment format (who, job, phone, link). */
+  ok('A1 the save texts the NEW PM once, the assignment format, job, the job\'s link', r.code === 200 && to(PM2).length === 1 && SMS.length === n0 + 1
+    && PTFMT.test(b) && b.indexOf('?open=' + J1) > 0 && b.length <= 300, { r, b, SMS: SMS.slice(n0) });
   ok('A2 not the old "you are the Project Manager on" text', !SMS.some(x => /you are the Project Manager on/.test(x.Body)), SMS.map(x => x.Body));
   ok('A3 🗂 Activity "📱 Texted Demo PM Two — new lead (PM)" and job.assignTexted["pm:' + PM2 + '"]', logs(J1).some(w => w === '📱 Texted Demo PM Two — new lead (PM)') && !!(job(J1).assignTexted || {})['pm:' + PM2], { log: logs(J1), at: job(J1).assignTexted });
   ok('A4 the Owner who made the change is not texted; nobody else either', !to(OWN).length && !to(OWN2).length, SMS.map(x => x.To));
@@ -90,11 +94,11 @@ const save = async (id, patch) => sp(OT, { action: 'save', key: 'jobs', upsert: 
   T = CT(10, '18:30');
   r = await hub(OT, { op: 'details', jobId: J1, contacts: { estName: 'Demo Estimator', estEmail: EST, estPhone: '' } });
   const hE = await heldOf(EST);
-  ok('D1 nothing sent at 6:30 PM; held for 7 AM; 🗂 Activity says so', r.code === 200 && !to(EST).length && hE.length === 1 && /You're the estimator/.test(hE[0].body) && logs(J1).some(w => /^📱 Texted Demo Estimator — new lead \(estimator\) · quiet hours: it goes at 7 AM/.test(w)), { r, held: hE, log: logs(J1) });
+  ok('D1 nothing sent at 6:30 PM; held for 7 AM; 🗂 Activity says so', r.code === 200 && !to(EST).length && hE.length === 1 && PTFMT.test(hE[0].body) /* BEFORE→AFTER (PMTEXTONLY): was /You're the estimator/ */ && logs(J1).some(w => /^📱 Texted Demo Estimator — new lead \(estimator\) · quiet hours: it goes at 7 AM/.test(w)), { r, held: hE, log: logs(J1) });
   T = CT(11, '06:30'); await SA.flushHeld();
   ok('D2 still held at 6:30 AM', !to(EST).length, to(EST));
   T = CT(11, '07:05'); await SA.flushHeld();
-  ok('D3 sent at 7 AM, as the same new-lead text', to(EST).length === 1 && /^GrayCo: new lead assigned to you — You're the estimator — Demo Aspen Clinic/.test(to(EST)[0].Body), to(EST));
+  ok('D3 sent at 7 AM, as the same assignment text', to(EST).length === 1 && PTFMT.test(to(EST)[0].Body), to(EST));   /* BEFORE→AFTER (PMTEXTONLY): was "new lead assigned to you — You're the estimator" */
 
   console.log('E. an Assistant PM on the bid site only');
   T = CT(11, '10:00');

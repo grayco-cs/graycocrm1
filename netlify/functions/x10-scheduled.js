@@ -152,6 +152,8 @@ async function run(){
   } catch (e) { out.oncallError = s(e && e.message); }
   /* patch EMERGCALL: an emergency nobody acknowledged in 15 min → the CRM phones on call, then the 📞 Call order */
   try { out.emergcall = (await AUTO.gate('emergency_line')) || await require('./missed-call.js')._test.EC().tick(); } catch (e) { out.emergcallError = s(e && e.message); }
+  /* PMTEXTONLY (owner 12/18): the emergency chain of command — text, 2 min, 2 calls a person (VETTED emergencies only; bid-inbox emergTick2 is idle otherwise) */
+  try { out.emergChain = (await AUTO.gate('emergency_line')) || await require('./bid-inbox.js')._lib.emergTick2(); } catch (e) { out.emergChainError = s(e && e.message); }
   /* patch PORTALTEXT: customer portal messages → the PM's coded text (~2-minute bundle; held for the quiet hours, out after 7 AM) */
   try { out.portalText = await require('./_lib/portaltext.js').flush(); } catch (e) { out.portalTextError = s(e && e.message); }
   /* patch STAYIN (owner 12/9): an hourly person still clocked in after 5 PM Central with no CRM activity for N minutes

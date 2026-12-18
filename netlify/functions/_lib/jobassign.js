@@ -351,6 +351,11 @@ async function assignTexts(old, job, actor, opts){
     if (by && (by === p.email || who(ix, by) === p.email)) { rec.why = 'made the change themselves'; out.list.push(rec); continue; }
     if (opts.skip && opts.skip[p.email] === 'texted') { rec.why = 'texted by the same save\'s admin-post text'; out.list.push(rec); continue; }   /* patch ADMINPOST: one text */
     const k = role + ':' + p.email, roleTxt = role === 'pm' ? "You're the PM" : "You're the estimator";
+    /* PMTEXTONLY (owner 12/18: "No PMs get leads unless it says 'admin with my name - assigned you lead …'"): a PM / APM / estimator (by
+       position) is texted only when the person who made the change has the ADMIN or OFFICE role — and the text is the one assignment text */
+    let pto = null; if (p.staff) { try { const PT = require('./pmtextonly.js'), PL = require('./pmlsa.js'), pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {}
+      if (PT.isTeam(pp, SA().ownerEmails(), p.email)) { const c = await PL.ctx(pp), r = by ? PL.roleOfEmail(c, by) : ''; pto = { role: r, first: PT.firstOf(c, s(c.nameOf[by]) || s(actor && actor.name)) }; } } catch (e) { pto = null; } }
+    if (pto && !(pto.role === 'admin' || pto.role === 'office')) { rec.why = 'not texted — a PM / estimator gets a lead text only when the office or an admin assigns it (owner 12/18); the 🔔 notice is in the CRM'; out.list.push(rec); continue; }
     if (obj(job.assignTexted)[k]) { rec.why = 'already texted'; out.list.push(rec); continue; }
     if (s(job.crmLeadId) && await leadAsgTexted(job.crmLeadId, role, p.email)) { rec.why = 'already texted the new-lead text for the linked CRM lead'; out.list.push(rec); continue; }   /* ASSIGNTEXT2: one text */
     let ph = '';
@@ -367,7 +372,8 @@ async function assignTexts(old, job, actor, opts){
     let tg = 'assignee'; try { tg = (await _D.target()) || 'assignee'; } catch (e) {} if (tg === 'crm') { rec.why = 'in the CRM only (⚙ 🔔 Who gets alerts)'; out.list.push(rec); continue; }
     let claim = false; try { claim = await onceFor('bid:' + jid + '|asgtext|' + k, p.email); } catch (e) { claim = false; rec.why = 'the ledger could not be written'; }
     if (!claim) { rec.why = rec.why || 'already texted'; out.list.push(rec); continue; }
-    const body = SA().asgLine({ title: s(job.title) || 'Bid portal job', city: s(job.city), bidDue: opts.dueIso || dueIsoOf(job), key: jid, link: bare(opts.link), roleTxt }, { address: s(job.address || job.location) });
+    const body = pto ? require('./pmtextonly.js').line({ first: pto.first, role: pto.role, name: s(job.title) || 'Bid portal job', phone: s(job.phone || job.contactPhone || obj(job.contacts).phone), link: s(job.crmLeadId) ? require('./pmtextonly.js').crmLink(s(job.crmLeadId)) : bare(opts.link), src: s(job.crmLeadId) ? s(opts.link) : '', rec: {} })   /* PMTEXTONLY */
+      : SA().asgLine({ title: s(job.title) || 'Bid portal job', city: s(job.city), bidDue: opts.dueIso || dueIsoOf(job), key: jid, link: bare(opts.link), roleTxt }, { address: s(job.address || job.location) });
     let r = null; try { r = await _D.send(ph.replace(/\D/g, '').slice(-10), body, { email: p.email, link: s(opts.link), ctx: { type: 'job_assigned', bidJobId: jid, role } }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
     const at = new Date(_D.now()).toISOString();
     if (r && r.ok) {

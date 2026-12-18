@@ -142,7 +142,8 @@ const crmCopy = it => Object.assign({ id: 'LEADIN-' + it.id.slice(3), inboxId: i
   const g = await SA.lsaAssign({ leadId: 'LI-a62a91ac75182360', pmEmail: EM.pat }, { name: 'Ann Owner', email: EM.o1, admin: true });
   const a62g = item('LI-a62a91ac75182360');
   ok(g && g.ok && a62g.lsaCheck === 'good' && a62g.pm === 'Pat Miller', 'GOOD → marked good, Pat is the PM', { g, a62g: { pm: a62g.pm, chk: a62g.lsaCheck } });
-  ok(toPh(PAT).some(x => /^GrayCo: Google LSA lead [A-Z0-9]{4} for you/.test(x.Body)), 'Pat gets the Google LSA lead text (as today)', toPh(PAT).map(x => x.Body));
+  /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): "GrayCo: Google LSA lead <code> for you …" → the ONE assignment text "GrayCo: <first> assigned you a lead: …" */
+  ok(toPh(PAT).length === 1 && /^GrayCo: Ann assigned you a lead: Lisa Caller · \(901\) 555-7001 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=\S+/.test(toPh(PAT)[0].Body), 'Pat gets ONE assignment text (PMTEXTONLY format)', toPh(PAT).map(x => x.Body));
   ok(LW.waitState(Object.assign({}, a62g.leadExtra, a62g)) === '' && LW.waitState(Object.assign({}, OLD, { lsaCheck: 'good', leadExtra: { lsaCheck: 'good' }, pm: 'Pat Miller' })) === '', 'after GOOD it is a lead (GOODJOB: a job in Pipeline as Bidding) — no "Make it a lead" step after a GOOD');
   const n4 = SMS.length; await BI._lib.defaultAssign([]);
   ok(SMS.length === n4 && item('LI-a62a91ac75182360').pm === 'Pat Miller', 'the 5 PM rule leaves it alone afterwards');
@@ -178,7 +179,7 @@ const crmCopy = it => Object.assign({ id: 'LEADIN-' + it.id.slice(3), inboxId: i
   const P1 = WEB('LI-p1', 4, iso(T), { status: 'imported', pm: 'Pat Miller', pmEmail: EM.pat, assignedBy: 'Ann Owner', assignedAt: iso(T) });
   setKv('gc_lead_inbox', [P1]);
   await A7.notifyAssigned(Object.assign({}, P1, { id: 'LEADIN-p1', name: P1.title }), { by: EM.o1 });
-  ok(/^GrayCo: GrayCo website lead [A-Z0-9]{4} for you/.test((toPh(PAT)[0] || {}).Body || '') && LW.waitState(crmCopy(P1)) === '', 'assigned by an owner → the usual "lead for you" text, and it is a lead', toPh(PAT).map(x => x.Body));
+  ok(toPh(PAT).length === 1 && /^GrayCo: Ann assigned you a lead: Cus Tomer4 · \(901\) 555-7005 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-p1$/.test(toPh(PAT)[0].Body) && LW.waitState(crmCopy(P1)) === '', 'assigned by an owner → the ONE assignment text (BEFORE→AFTER PMTEXTONLY: was "GrayCo website lead <code> for you"), and it is a lead', toPh(PAT).map(x => x.Body));
 
   console.log('8. nobody outside GrayCo');
   ok(!custOther().length, 'no text to a customer except the switched ones that exist today (the qualify ask / "a PM will reach out")', custOther().map(x => x.Body));

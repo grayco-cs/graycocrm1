@@ -163,7 +163,9 @@ const NAVY = /#0f1d2f|#241968|#1b1640|navy/i;
   await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-w7', pmEmail: EM.pat });
   T = THU10 + 44 * H + 5 * 60e3; SMS.length = 0; let k = await LR.tick();
   ok(!ownersTexted().length, 'BEFORE (4 h before due): a text to Owner 1 / Owner 2 → AFTER: none', { k, sms: SMS.map(x => [x.To, x.Body.slice(0, 40)]) });
-  ok(toPh(PAT).length >= 1, 'the PM still gets his 4 h reminder', SMS.map(x => x.To));
+  /* PMTEXTONLY (owner 12/18: "He should only be getting texts if we assign them to him only"): BEFORE the PM still got his 4 h reminder
+     text → AFTER none — his ⭐ "Rate it in Google LSA" To-Do is in the CRM */
+  ok(!toPh(PAT).length && (task('LSARATE_LI-w7') || {}).assignees && task('LSARATE_LI-w7').assignees.indexOf(EM.pat) >= 0, 'the PM gets no 4 h reminder text (PMTEXTONLY) — his ⭐ To-Do is in the CRM', { sms: SMS.map(x => x.To), td: task('LSARATE_LI-w7') });
   T = THU10 + 47 * H + 5 * 60e3; SMS.length = 0; k = await LR.tick();
   ok(!ownersTexted().length && !toPh(OFF).length, 'BEFORE (1 h before due): everyone incl. the office + the Owners → AFTER: not the office, not the Owners', { sms: SMS.map(x => [x.To, x.Body.slice(0, 40)]) });
   /* PMLSA (owner 12/18): the PM gets ONE deadline text per lead — he had it at 4 h — so BEFORE the PM + the Marketing Manager → AFTER the Marketing Manager only */

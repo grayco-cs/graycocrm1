@@ -200,7 +200,9 @@ const emailed = () => ({ id: 'LI-mail-1', title: 'Website lead — Google LSA ca
     people: async () => ({ users: USERS, staff: [] }), vetTodo: async () => true, textLog: async () => true, lsaVerified: async () => true, jobs: async () => ({ projects: [], gc_deleted_projects: [] }), postReply: async m => ({ id: m.id }) });
   await SA.leads([{ id: 'LSAX', key: 'LSAX', title: 'Roof', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSAX: { id: 'LSAX', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaDurSec: 134, lsaJob: 'Roofer — roof repair' } } }, () => false);
   const wb = (sent.find(x => x.to === '9015550002') || {}).body || '';
-  ok(/from \(901\) 555-0211 Pat Smith \(2m 14s call, Roofer — roof repair\)/.test(wb) && wb.length <= 300, 'the Google LSA lead text to Wesley has the number, length and job type (≤ 300)', wb);
+  /* BEFORE→AFTER: LSAREC capped this text at 300 characters → LEADINFO (_lib/leadinfo.js MAX) lets a lead text run to 3 SMS segments
+     (459) so the source / facts and "Listen / read all: <the lead>" fit; the number, length and job type are still checked */
+  ok(/from \(901\) 555-0211 Pat Smith \(2m 14s call, Roofer — roof repair\)/.test(wb) && /Listen \/ read all: crm\.test\/#leads&lead=LSAX/.test(wb) && wb.length <= require(path.join(WT, 'netlify/functions/_lib/leadinfo.js')).MAX, 'the Google LSA lead text to Wesley has the number, length and job type (≤ 3 segments, LEADINFO)', wb);
   sent.length = 0;
   await SA.leads([{ id: 'LSAY', key: 'LSAY', title: 'Roof', source: 'Google LSA', contact: { name: 'Jo Doe', phone: '(901) 555-0212' } }], { LSAY: { id: 'LSAY', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false);
   const wb2 = (sent.find(x => x.to === '9015550002') || {}).body || '';

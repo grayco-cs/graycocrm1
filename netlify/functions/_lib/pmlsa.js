@@ -113,6 +113,10 @@ function verdict(x, email, c){
   if (!email) return { ok: false, why: 'no PM' };
   if (c.admin[email]) return { ok: true, role: 'admin', why: 'an admin (their own alerts are unchanged)' };
   if (ownLead(x, email, c)) return { ok: true, role: 'own', why: 'his own lead' };
+  /* PMTEXTONLY (owner 12/18): the role rules he chose (roleassign.js: Mitigation Manager at once, Lead Insurance PM at 2 h, Lead
+     Estimator at 48 h) count as assigned — every other automation still does not */
+  { const rr = obj(x.roleRule); let RB = null; try { RB = require('./roleassign.js').RULE_BY; } catch (e) { RB = null; }
+    if ((s(rr.rule) && low(rr.to) === email) || (RB && RB.test(s(x.assignedBy)) && low(x.pmEmail || x.estimatorEmail) === email)) return { ok: true, role: 'rule', rule: s(rr.rule), why: 'given by the ' + (s(rr.label) || 'role') + ' rule' }; }
   const pa = obj(x.pmAssign);
   if (s(pa.at) && (low(pa.email) === email || (!s(pa.email) && s(pa.name) && emailOfBy(c, pa.name) === email))) {
     const r = s(pa.role) || roleOfEmail(c, pa.byEmail);
@@ -134,7 +138,7 @@ function verdict(x, email, c){
 /* the same for a bid-alerts entry (it carries the lead's assignment record in .asg) */
 function asgOf(it){
   it = obj(it); const o = {};
-  ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy', 'lsaCheck', 'lsaDecidedBy', 'assignedAt', 'assignedByAdmin', 'autoAssignedAt', 'auto48', 'hold', 'lwSent', 'pmAssign', 'pmOwn', 'ownLeadClaim', 'leadSrcCheck', 'ownLead', 'leadIsMine', 'selfGenerated', 'pmSourced', 'commissionSource', 'source', 'leadSource', 'leadSourceTag', 'leadOwner', 'broughtInBy', 'createdByPm', 'holdSkip']
+  ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy', 'lsaCheck', 'lsaDecidedBy', 'assignedAt', 'assignedByAdmin', 'autoAssignedAt', 'auto48', 'hold', 'lwSent', 'pmAssign', 'roleRule', 'pmOwn', 'ownLeadClaim', 'leadSrcCheck', 'ownLead', 'leadIsMine', 'selfGenerated', 'pmSourced', 'commissionSource', 'source', 'leadSource', 'leadSourceTag', 'leadOwner', 'broughtInBy', 'createdByPm', 'holdSkip']
     .forEach(k => { if (it[k] !== undefined && it[k] !== null && it[k] !== '') o[k] = it[k]; });
   return o;
 }

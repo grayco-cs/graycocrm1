@@ -291,6 +291,12 @@ function make(d){
     const tx = (Array.isArray(texted) ? texted : []).map(low);
     let to = (only ? Array.from(new Set(arr(only).map(low).filter(Boolean))) : (await recipients(extra)).filter(x => x !== 'office@grayco-cs.com')).filter(x => tx.indexOf(x) < 0);   /* LEADROUTE2 (owner 11/9): lead / bid e-mails never go to office@ — the routed estimator / PM gets them */   /* TEXTFIRST */
     let prefDropped = [];
+    /* PMTEXTONLY (owner 12/18: "He should only be getting texts if we assign them to him only … I do not want to bombard my team"): a PM /
+       APM / estimator / field person (by position, _lib/pmtextonly.js) gets no lead / bid e-mail or push — new lead, bid due in 1 hour /
+       today / tomorrow, missing due date, reach out, "assigned to you" for an automatic assignment: the CRM has them (To-Do, 🔔). The one
+       exception: a person's admin / office assignment that could not be texted (pk.asgOk). The 🚨 emergency alert is unchanged (safety). */
+    if (to.length && !(pk && (pk.kind === 'emerg' || pk.asgOk))) { try { const SA = require('./smsalert.js'), pp = await SA._D.people(); try { await SA.loadOwners(pp); } catch (e) {}
+      const tm = require('./pmtextonly.js').teamOf(pp, SA.ownerEmails(), to); if (tm.length) { to = to.filter(e => tm.indexOf(low(e)) < 0); prefDropped = prefDropped.concat(tm); } } catch (e) {} }
     /* MYSCOPE (owner 12/8): an Estimator / PM / field person on the lead-alert list gets only the leads / bids that are theirs — the people
        this call names (extra / only: the assignee, the co-assignee, the on-call list); never the company-wide copy */
     const theirs = [].concat(arr(extra), arr(only), arr(pk && pk.theirs)).map(low).filter(Boolean);
@@ -361,7 +367,10 @@ function make(d){
       if (!claim) continue;
       /* patch EMERGCALL: nobody acknowledges in 15 min → the CRM phones on call, then the 📞 Call order (_lib/emergcall.js, x10-scheduled) */
       const pri = PRI[x.id] || null; if (pri) x = Object.assign({}, x, { title: STAR + x.title, priorityCustomer: true });
-      try { await require('./emergcall.js').make({ env, now, kvGet, kvCas }).register(x, raw[x.id]); } catch (e) {}
+      /* PMTEXTONLY (owner 12/18: "a fake emergency must NEVER ring anyone, not even once"): BEFORE: every keyword emergency was registered
+         here for the automated EMERGCALL phone calls. AFTER: nothing at intake rings anyone — only a VETTED emergency (emergladder.js
+         canStartEmergency: TPA-flagged, staff-verified, LSA-screened) is called, by the emergency chain of command itself. An unvetted one
+         keeps the e-mail / push / To-Do below and the CRM's "⚠ Possible emergency — verify". (emergcall.js stays for calls already registered.) */
       const px = planFor(x); out.byLead[x.id] = px.to;
       const c = x.contact || {}, who = plan.lead ? plan.lead.name || plan.lead.email : 'the office';
       const m = mailNew([x]);
@@ -812,12 +821,13 @@ function make(d){
     /* ASSIGNTEXT2: the linked bid portal job's new-lead text already reached this person in this role → no second text (nor the e-mail) */
     let viaBid = false; if (manual && !coBid) { try { viaBid = await require('./jobassign.js').bidTextedLead(x.key, asgRole, x.assigneeEmail); } catch (e) { viaBid = false; } }
     if (viaBid) cell = { sent: 0, already: true, viaBidJob: true, to: [x.assigneeEmail] };
-    else { try { cell = await require('./smsalert.js').assigned(x, lead, { coBid, manual }); } catch (e) {} }
+    else { try { cell = await require('./smsalert.js').assigned(x, lead, { coBid, manual, by: o.by, byName: o.byName });   /* PMTEXTONLY: who did it (a person's own save) */ } catch (e) {} }
     try { await require('./jobassign.js').leadNotice(lead, x.assigneeEmail, { by: o.by, byName: o.byName || x.assignedBy }); } catch (e) {}   /* patch ASSIGNNOTE: the 🔔 For you notice too (every assignment; the text stays ASGTEXT's above) */
     /* ASGTEXT: what the text did (sent / held to 7 AM / not) — a manual assignment that could not text (no cell) may be tried again */
     { const texted = !!(cell && (cell.sent > 0 || (cell.skipped && arr(cell.skipped.held).length) || cell.already || cell.held));
       if (texted !== manual) await kvCas(KA, v => { const st = loadState(v); const r0 = st.asgText && st.asgText[ak]; if (!r0 || r0.e !== x.assigneeEmail) return undefined; r0.texted = texted; return st; }).catch(() => {}); }   /* patch SMSALERT */   /* LEADWATCH: + the lead, for the PM's GrayCo lead text */   /* TEXTFIRST: the text first — texted → no e-mail too */
-    const r = await deliver(mailAssigned(x), null, [x.assigneeEmail], cell && Array.isArray(cell.to) ? cell.to : [], coBid ? { kind: 'bids' } : { kind: 'assigned', assigned: [x.assigneeEmail] });   /* NOTIFYPROF */
+    const asgOk = !!(cell && cell.pmTextOnly && !cell.crmOnly);   /* PMTEXTONLY: an admin / office assignment — the e-mail only when the text could not go (no cell) */
+    const r = await deliver(mailAssigned(x), null, [x.assigneeEmail], cell && Array.isArray(cell.to) ? cell.to : [], coBid ? { kind: 'bids', asgOk } : { kind: 'assigned', assigned: [x.assigneeEmail], asgOk });   /* NOTIFYPROF */
     if (!r.ok) await kvCas(KA, v => { const st = loadState(v); if (st.assigned) delete st.assigned[k]; return st; }).catch(() => {});
     try { await require('./smsalert.js').lsaPmText(lead, x); } catch (e) {}   /* CUSTTEXT2: "a PM will reach out shortly" (lead_good_text, ON; the PM's name only with lead_good_text_pm) */   /* NOCUSTTEXT (owner 11/19): off unless switched on */   /* patch LSAFLOW: the LSA customer gets the PM's name and number */
     return { sent: r.ok ? 1 : 0, to: r.to, why: r.why || '', cell, noCell: !!(cell && cell.noCell), noCellName: cell && cell.noCell ? x.assignee : undefined, coBid: coBid || undefined };

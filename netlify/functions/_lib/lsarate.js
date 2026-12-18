@@ -236,7 +236,11 @@ async function dueTick(t, items){
   const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {}
   let pc = null; try { pc = await PL().ctx(pp); } catch (e) { pc = null; }
   /* PMLSA: may the lead's PM get his ONE deadline text? (given to him by an admin / the office, or his own; not had it yet) */
-  const pmMay = x => { const e = low(x.pmEmail); if (!e || s(obj(obj(x.lsaDue).pmTx).at)) return null; const v = pc ? PL().verdict(x, e, pc) : { ok: false, why: 'people not read' }; return v; };
+  const pmMay = x => { const e = low(x.pmEmail); if (!e || s(obj(obj(x.lsaDue).pmTx).at)) return null;
+    /* PMTEXTONLY (owner 12/18: "He should only be getting texts if we assign them to him only"): a PM / APM / estimator (by position) gets NO
+       deadline text — not even PMLSA's one; his ⭐ To-Do is in the CRM. The rating job is the Marketing Manager's (the turn + the 1 h step). */
+    try { if (require('./pmtextonly.js').isTeam(pp, SA().ownerEmails(), e)) return { ok: false, why: 'a PM / estimator gets no LSA rating text — his ⭐ To-Do is in the CRM (owner 12/18)' }; } catch (er) {}
+    const v = pc ? PL().verdict(x, e, pc) : { ok: false, why: 'people not read' }; return v; };
   await SA()._D.kvCas('gc_lead_inbox', v => { const l = arr(v); mine.length = 0; const at = new Date(t).toISOString();
     l.forEach(x => { if (!x || !want[s(x.id)]) return; const n = dueNeed(x, t); if (!n) return; x.lsaDue = Object.assign({}, obj(x.lsaDue));
       Object.keys(n).forEach(aud => { x.lsaDue[aud] = { step: n[aud].id, at }; });

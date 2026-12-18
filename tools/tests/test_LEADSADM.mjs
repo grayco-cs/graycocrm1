@@ -9,8 +9,8 @@
 //   C. the Owners' new-lead text offers "Assign: reply <code> + number — 1 = <title initial> (suggested), …" (a bid: the estimators);
 //      the Owner's reply "<code> 2" assigns it (the Lead Inbox, gc_lsa_decisions for the CRM) and fires "assigned to you"; "GOOD <code> 1"
 //      works for a Google LSA lead; a PM's "<code> 2" does nothing; a wrong number saves nothing
-//   D. 5 PM (AUTOASG: 24 h after it came in, then 5 PM that work day): an unassigned commercial lead / bid → the lead estimator; one an Owner assigned before 5 PM is left as is; a residential
-//      lead stays unassigned (no default PM); several estimators and no seat → nobody
+//   D. BEFORE→AFTER: the 5 PM lead-estimator release (AUTOASG) is retired (NOAUTO2); PMTEXTONLY rule C: a lead nobody has at 48 h → the
+//      Lead Estimator role + one text; one an Owner assigned is left as is; several estimators and no seat → nobody
 //   E. the speed-to-lead "not assigned" nudge is a CRM To-Do for the Owners (no text)
 //   F. the CRM page (offline harness; GC_NO_BROWSER=1 skips): the Leads list shows "Unassigned — Assign ▾" to an Owner, the picker
 //      puts the suggestion first (⭐, highlighted) without applying it, Assign saves it and reports it with manual: true (the server
@@ -113,9 +113,11 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     ok(sugOnly(h) && h.email === EM.pat && h.field === 'pm' && h.name === 'Pat Miller', 'a suggestion: hold "held", adminOnly, no deadline (the clock never releases it)', h);
     ok(!LH.isDue(Object.assign({ hold: h }), T + 400 * 864e5) && LH.dueItems([{ id: 'x', hold: h }], [], T + 400 * 864e5).assign.length === 0, 'lead-hold never finds a suggestion due (a year later)');
     const e = LA.estHold({ name: 'Eddie Est', email: EM.est, label: 'Senior Estimator' }, T, 'bid', LH.holdUntil(T));
-    ok(LA.autoOk(e) && e.field === 'estimator' && e.adminOnly === false && e.until && !LA.autoOk(h), 'the one exception: the lead-estimator hold has the 5 PM deadline; a PM suggestion never does', e);
-    ok(LA.plan({ id: 'L', pm: 'Pat Miller' }, { name: 'X' }, {}, true) === null && LA.plan({ id: 'L', hold: e }, null, {}, false) === undefined && JSON.stringify(LA.plan({ id: 'L', hold: h }, null, {}, false)) === '{"r":null}',
-      'the CRM routing pass: an assigned lead → null; the lead-estimator hold → its own 5 PM release; a suggestion → never assigned');
+    /* BEFORE→AFTER (NOAUTO2, owner 12/17: "No one gets auto assigned now"): the one exception — the lead-estimator hold with its 5 PM
+       deadline — is gone: it is a suggestion like the rest; a lead nobody has goes to the Lead Estimator ROLE at 48 h (PMTEXTONLY rule C) */
+    ok(!LA.autoOk(e) && e.field === 'estimator' && sugOnly(e) && !LA.autoOk(h), 'NOAUTO2: the lead-estimator hold is a suggestion too (no deadline, autoOk false)', e);
+    ok(LA.plan({ id: 'L', pm: 'Pat Miller' }, { name: 'X' }, {}, true) === null && JSON.stringify(LA.plan({ id: 'L', hold: e }, null, {}, false)) === '{"r":null}' && JSON.stringify(LA.plan({ id: 'L', hold: h }, null, {}, false)) === '{"r":null}',
+      'the CRM routing pass: an assigned lead → null; the lead-estimator suggestion and a PM suggestion → never assigned');
     const p = LA.plan({ id: 'L2' }, { field: 'pm', name: 'Pat Miller', email: EM.pat, label: 'Senior Roofing PM', k: 'roofing' }, {}, true);
     ok(p && p.r === null && sugOnly(p.hold), 'the CRM routing pass on a fresh lead: { r: null, hold: suggestion } — no person', p);
     const m = LA.menu({ hold: h }, USERS, { field: 'pm', owners: [EM.o1, EM.o2] });
@@ -123,7 +125,8 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     const mt = LA.menuText('K7Q2', m);
     ok(/^ Assign: reply K7Q2 \+ number — 1 = Sr Roof PM P \(suggested\), 2 = PM [A-Z]/.test(mt) && !/Miller|Quinn|Otto/.test(mt), 'the text names titles + first initials only: ' + mt, mt);
     const me = LA.menu({}, USERS.concat([U.est2]), { field: 'estimator', owners: [EM.o1, EM.o2] });
-    ok(me.map(x => x.t).join('|') === 'Sr Est E.E|Est E.E' || (me[0].t.indexOf('Sr Est') === 0 && me.length === 2), 'the estimator choices: the Senior Estimator first', me.map(x => x.t));
+    /* BEFORE→AFTER (PICKROLES, leadsadm.js canTake → canEstimate): PMs may estimate too, so the list is longer; the Senior Estimator is still first */
+    ok(me[0].t.indexOf('Sr Est') === 0 && me.some(x => /^Est E/.test(x.t)) && me.every(x => !/Ann|Ben|Olive/.test(x.name)), 'the estimator choices: the Senior Estimator first (never an Owner or the office)', me.map(x => x.t));
     ok(JSON.stringify([LA.parseAssign('k7q2 2'), LA.parseAssign('2 K7Q2'), LA.parseAssign('assign K7Q2 #3'), LA.parseAssign('GOOD 2'), LA.parseAssign('1234 2'), LA.parseAssign('K7Q2')]) === JSON.stringify([{ code: 'K7Q2', n: 2 }, { code: 'K7Q2', n: 2 }, { code: 'K7Q2', n: 3 }, { code: 'GOOD', n: 2 }, null, null]),
       'the reply parser: "K7Q2 2", "2 K7Q2", "assign K7Q2 #3" (a code has a letter; "GOOD 2" never matches a real code — codes have no O)');
     ok(!/O/.test(SA._lsaCode('LI-anything')) && !/O/.test(SA._lsaCode('LI-other-1')), 'lead codes never hold an O');
@@ -160,7 +163,7 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     /* a bid: the one Senior Estimator → the 5 PM lead-estimator hold (unassigned until then) */
     const pb = await add(bid('LI-bid1'));
     const b1 = item('LI-bid1');
-    ok(unassigned(b1, EM.est) && LA.autoOk(b1.hold) && b1.hold.until === LH.autoDue(b1, T) && b1.hold.until === '2026-12-09T23:00:00.000Z', 'commercial bid (Tue 2 PM) → unassigned; the lead estimator held for Wed 5 PM (AUTOASG: 24 h, then 5 PM; autoEst)', { pb, hold: b1.hold });
+    ok(unassigned(b1, EM.est) && sugOnly(b1.hold) && b1.hold.email === EM.est && /48 h/.test(b1.hold.why), 'commercial bid (Tue 2 PM) → unassigned; the lead estimator only suggested (BEFORE→AFTER NOAUTO2: was held for Wed 5 PM)', { pb, hold: b1.hold });
     /* the past-customer offers, the event sign-up, claims@: suggested by their code (no person set) */
     const rd = f => fs.readFileSync(path.join(SRC, f), 'utf8');
     const care = rd('_lib/care11.js'), gcp = rd('_lib/gcp.js'), mkt = rd('_lib/mkt2.js'), clm = rd('_lib/claim-lead.js'), alr = rd('_lib/bid-alerts.js');
@@ -186,7 +189,9 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     const r = await A.notifyNew([it], { source: 'Website' });
     const x = item('LI-em1'), calls = getKv('gc_emerg_calls');
     ok(x && !x.pm && !x.pmEmail && x.hold && x.hold.state === 'held' && x.hold.email === EM.oc && x.hold.label === 'On call' && sugOnly(x.hold), 'the on-call PM is suggested on the lead, not assigned', x && { pm: x.pm, hold: x.hold });
-    ok(calls && JSON.stringify(calls).indexOf('LI-em1') >= 0, 'the emergency call chain is registered (emergcall — unchanged)', calls && Object.keys(calls));
+    /* BEFORE→AFTER (PMTEXTONLY, owner 12/18: "we cannot call it emergencies for no reason"): a keyword "emergency" at intake registered the
+       EMERGCALL call chain → nothing rings at intake; only a VETTED emergency starts the chain (_lib/emergladder.js) */
+    ok(!(calls && JSON.stringify(calls).indexOf('LI-em1') >= 0), 'no call chain is registered for an unvetted (keyword) emergency', calls && Object.keys(calls));
     ok(toPh(O1).some(m => /EMERGENCY/.test(m.Body)) && toPh(O2).some(m => /EMERGENCY/.test(m.Body)), 'the 🚨 texts still go out (the Owners)', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 50)]));
     ok(r && r.emergency !== undefined ? JSON.stringify(r.emergency).indexOf(EM.oc) >= 0 : JSON.stringify(r).indexOf(EM.oc) >= 0, 'the on-call PM is still on the 🚨 alert (e-mail / push / call chain)', r);
     ok(!asgYou().length, 'nobody is told "assigned to you"', asgYou().map(m => m.Body));
@@ -204,37 +209,39 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     await A.notifyNew([item('LI-w1')], { source: 'Website' });
     const code = SA._lsaCode('LI-w1'), t1 = (toPh(O1)[0] || {}).Body || '';
     ex = t1;
-    ok(new RegExp(' Assign: reply ' + code + ' \\+ number — 1 = Sr Roof PM P \\(suggested\\), 2 = PM [A-Z.]+, 3 = PM [A-Z.]+\\.').test(t1) && t1.length <= 480, 'Owner 1\'s text: "Assign: reply ' + code + ' + number — 1 = Sr Roof PM P (suggested), 2 = PM …"', t1);
-    ok(toPh(O2).some(m => m.Body.indexOf('Assign: reply ' + code) > 0), 'Owner 2 gets the same choices', toPh(O2).map(m => m.Body));
+    /* BEFORE→AFTER (TEXTRULES, owner 12/11: an Owner gets a lead TEXT only when it is assigned to him): the Owners' new-lead text with
+       "Assign: reply <code> + number — 1 = …" → a 🔔 in the CRM; an Owner assigns in the CRM (or from a Google LSA text, below), and the
+       person gets PMTEXTONLY's ONE assignment text (owner 12/18) */
+    const bellL = e => (getKv('gc_staff_bell') || []).filter(b => b && b.to === e && b.kind === 'a_lead');
+    ok(!toPh(O1).length && !toPh(O2).length && bellL(EM.o1).some(b => b.title.indexOf(code) >= 0) && bellL(EM.o2).some(b => b.title.indexOf(code) >= 0), 'the Owners get the new website lead as a 🔔 (no text — TEXTRULES 12/11)', { sms: SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 60)]), bell: bellL(EM.o1) });
     ok(!toPh(OFF).some(m => /Assign: reply/.test(m.Body)) && !toPh(PAT).length && !toPh(PAUL).length, 'the office gets no assign text; the suggested PM gets nothing yet', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 60)]));
     /* a PM cannot assign by text */
     SMS.length = 0; await reply(PAT, code + ' 2');
     ok(!item('LI-w1').pm && !toPh(PAUL).length, 'a PM\'s "' + code + ' 2" does nothing', item('LI-w1').pm);
-    /* a choice that is not on the list */
-    SMS.length = 0; await reply(O1, code + ' 9');
-    ok(!item('LI-w1').pm && /has no choice 9/.test((toPh(O1)[0] || {}).Body || '') && /Nothing saved/.test((toPh(O1)[0] || {}).Body || ''), '"' + code + ' 9" → "has no choice 9 … Nothing saved."', toPh(O1).map(m => m.Body));
-    /* the Owner's "<code> 2" */
-    const second = (/2 = (PM [A-Z.]+)/.exec(t1) || [])[1];
-    SMS.length = 0; const rr = await reply(O1, code + ' 2');
-    const w = item('LI-w1'), dec = getKv('gc_lsa_decisions') || [];
-    const who = w && w.pm, whoEm = w && w.pmEmail, whoPh = whoEm === EM.paul ? PAUL : whoEm === EM.oc ? OC : '';
-    ok(w && (w.pm === 'Paul Quinn' || w.pm === 'Otto Call') && w.assignedBy === 'Ann Owner (text)' && w.hold.state === 'approved' && w.assignConfirmed, '"' + code + ' 2" → the lead is ' + second + '\'s (the Lead Inbox: PM, by "Ann Owner (text)", the suggestion closed)', w && { pm: w.pm, by: w.assignedBy, hold: w.hold && w.hold.state, rr });
-    ok(dec.some(d => d.id === 'LI-w1' && d.assign && d.field === 'pm' && d.pmEmail === whoEm), 'gc_lsa_decisions row for the CRM page (field pm)', dec);
-    ok(whoPh && toPh(whoPh).some(m => /assigned to you|lead [A-Z0-9]{4} for you/i.test(m.Body)), 'ASGTEXT: ' + who + ' gets "assigned to you"', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 80)]));
-    ok(toPh(O1).some(m => new RegExp('^GrayCo: ' + code + ' .* assigned to ' + second.replace(/\./g, '\\.') + ' — they are told\\.$').test(m.Body)), 'Owner 1 is told "GrayCo: ' + code + ' … assigned to ' + second + ' — they are told."', toPh(O1).map(m => m.Body));
+    /* an Owner's text with no lead text to answer: nothing saved */
+    SMS.length = 0; await reply(O1, code + ' 2');
+    ok(!item('LI-w1').pm && !toPh(PAUL).length && !toPh(PAT).length, '"' + code + ' 2" from an Owner with no lead text to answer → nothing saved, nobody texted', toPh(O1).map(m => m.Body));
+    /* the Owner assigns in the CRM (what the Leads list writes + its manual report) */
+    SMS.length = 0; T += 60e3;
+    { const l = getKv('gc_lead_inbox'), x = l.find(y => y.id === 'LI-w1'); Object.assign(x, { pm: 'Paul Quinn', pmEmail: EM.paul, assignedBy: 'Ann Owner', assignedAt: iso(T), pmAssign: { email: EM.paul, name: 'Paul Quinn', by: 'Ann Owner', byEmail: EM.o1, role: 'admin', at: iso(T) } }); setKv('gc_lead_inbox', l); }
+    await A.notifyAssigned(Object.assign({}, item('LI-w1'), { id: 'LEADIN-w1', inboxId: 'LI-w1' }), { by: EM.o1, byName: 'Ann Owner', manual: true });
+    ok(toPh(PAUL).length === 1 && /^GrayCo: Ann assigned you a lead: Pat Customer · \(901\) 555-0100 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-w1$/.test(toPh(PAUL)[0].Body), 'the Owner assigns Paul in the CRM → Paul\'s ONE assignment text (PMTEXTONLY)', SMS.map(m => [m.To.slice(-4), m.Body]));
     ok(!toPh(PAT).length, 'the suggested PM (not picked) gets nothing', toPh(PAT).map(m => m.Body));
     /* the bid: the choices are estimators */
     world(); T = Date.parse('2026-12-08T20:00:00Z');
     await add(bid('LI-b2'));
     const A2 = BI._lib.alertsApi(); await A2.loadPeople(USERS);
     await A2.notifyNew([item('LI-b2')], { source: 'BuildingConnected' });
-    const bc = SA._lsaCode('LI-b2'), bt = (toPh(O1).find(m => /PRIME BID/.test(m.Body)) || {}).Body || '';
-    ok(new RegExp('Assign: reply ' + bc + ' \\+ number — 1 = Sr Est E \\(suggested\\)\\.').test(bt), 'a prime bid text offers the estimators: "1 = Sr Est E (suggested)"', bt);
-    ok(!toPh(EST).some(m => /assigned to you/.test(m.Body)), 'the estimator is not told before an Owner assigns it', toPh(EST).map(m => m.Body));
-    SMS.length = 0; await reply(O2, bc + ' 1');
+    const bc = SA._lsaCode('LI-b2');
+    /* BEFORE→AFTER (TEXTRULES 12/11): the PRIME BID text to the Owners with "1 = Sr Est E (suggested)" → nothing by text to the Owners */
+    ok(!toPh(O1).some(m => /Assign: reply/.test(m.Body)) && !toPh(O2).some(m => /Assign: reply/.test(m.Body)), 'a prime bid: no "Assign: reply" text to the Owners', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 60)]));
+    ok(!toPh(EST).some(m => /assigned to you|assigned you/.test(m.Body)), 'the estimator is not told before an Owner assigns it', toPh(EST).map(m => m.Body));
+    SMS.length = 0; T += 60e3;
+    { const l = getKv('gc_lead_inbox'), x = l.find(y => y.id === 'LI-b2'); Object.assign(x, { estimator: 'Eddie Est', estimatorEmail: EM.est, assignedBy: 'Ben Owner', assignedAt: iso(T) }); setKv('gc_lead_inbox', l); }
+    await A2.notifyAssigned(Object.assign({}, item('LI-b2'), { id: 'LEADIN-b2', inboxId: 'LI-b2' }), { by: EM.o2, byName: 'Ben Owner', manual: true });
     const b2 = item('LI-b2');
-    ok(b2.estimator === 'Eddie Est' && b2.estimatorEmail === EM.est && !b2.pm && b2.hold.state === 'approved', '"' + bc + ' 1" → the bid is the Senior Estimator\'s (estimator field)', b2 && { est: b2.estimator, pm: b2.pm, hold: b2.hold });
-    ok(toPh(EST).some(m => /assigned to you/i.test(m.Body)), 'he gets "assigned to you"', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 80)]));
+    ok(b2.estimator === 'Eddie Est' && !b2.pm, 'an Owner gives the bid to the Senior Estimator in the CRM (estimator field)', b2 && { est: b2.estimator, pm: b2.pm });
+    ok(toPh(EST).length === 1 && /^GrayCo: Ben assigned you a lead: Clinic interior renovation · /.test(toPh(EST)[0].Body), 'he gets ONE assignment text (PMTEXTONLY)', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 80)]));
     /* Google LSA: "GOOD <code> 1" marks it good and assigns choice 1 */
     world(); T = Date.parse('2026-12-08T20:00:00Z');
     await add(lead('LI-g1', { title: 'Google LSA call', source: 'Google LSA', origin: '', contact: { name: 'Lisa Caller', phone: '(901) 555-7301' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaJob: 'Roofing', lsaCall: true } }));
@@ -245,7 +252,7 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     SMS.length = 0; await reply(O1, 'GOOD ' + gc + ' 1');
     const g1 = item('LI-g1');
     ok(g1 && g1.lsaCheck === 'good' && g1.pm === 'Pat Miller', '"GOOD ' + gc + ' 1" → marked good, the lead is Pat\'s', g1 && { chk: g1.lsaCheck, pm: g1.pm });
-    ok(toPh(PAT).some(m => /Google LSA lead [A-Z0-9]{4} for you|assigned to you/.test(m.Body)), 'Pat gets his lead text', toPh(PAT).map(m => m.Body));
+    ok(toPh(PAT).length === 1 && /^GrayCo: Ann assigned you a lead: Lisa Caller · \(901\) 555-7301 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=\S+/.test(toPh(PAT)[0].Body), 'Pat gets ONE assignment text (BEFORE→AFTER PMTEXTONLY: was "Google LSA lead <code> for you")', toPh(PAT).map(m => m.Body));
   }
 
   console.log('D. 5 PM: only a commercial lead goes to the lead estimator');
@@ -255,41 +262,41 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     await add(bid('LI-c2', { title: 'Office build-out' }));      /* an Owner assigns it before 5 PM */
     await add(lead('LI-r1', { contact: { name: 'Res Idential', phone: '(901) 555-7401' } }));
     await add(lead('LI-r2', { title: 'Website lead — no roof', leadExtra: { websiteLead: true, said: { message: 'Need a quote for a deck' } } }));
-    ok(unassigned(item('LI-c1'), EM.est) && LA.autoOk(item('LI-c1').hold), 'before 5 PM: the commercial bid is unassigned (lead-estimator hold)', item('LI-c1').hold);
-    const A = BI._lib.alertsApi(); await A.loadPeople(USERS);
-    await A.notifyNew([item('LI-c2')], { source: 'BuildingConnected' });
-    const c2c = SA._lsaCode('LI-c2'); await reply(O1, c2c + ' 1');   /* Owner 1 gives it to the Senior Estimator before 5 */
+    /* BEFORE→AFTER: AUTOASG / LEADSADM D (24 h, then 5 PM: an unassigned commercial lead → the lead estimator) → NOAUTO2 (nothing by the
+       clock) + PMTEXTONLY rule C (owner 12/18, _lib/roleassign.js): a lead nobody has 48 h after it came in → the Lead Estimator ROLE + ONE
+       text; no clear Lead Estimator → nobody (🙋 Unclaimed); a lead a person assigned is never touched */
+    ok(unassigned(item('LI-c1'), EM.est) && sugOnly(item('LI-c1').hold), 'before 48 h: the commercial bid is unassigned (the lead estimator only suggested)', item('LI-c1').hold);
+    { const l = getKv('gc_lead_inbox'), x = l.find(y => y.id === 'LI-c2'); Object.assign(x, { estimator: 'Eddie Est', estimatorEmail: EM.est, assignedBy: 'Ann Owner', assignedAt: iso(T + 3600e3), pmAssign: undefined }); setKv('gc_lead_inbox', l); }   /* Owner 1 gives it to the Senior Estimator in the CRM */
     const before = JSON.stringify(item('LI-c2'));
-    T = Date.parse('2026-12-08T23:01:00Z');   /* AUTOASG: Tue 5:01 PM — the old rule's time, now nothing */
-    let r00 = await BI._lib.releaseHolds([]);
-    ok(!item('LI-c1').estimator && !(r00.assigned || []).length, 'Tue 5:01 PM (the old same-day 5 PM): still unassigned (AUTOASG)', r00);
-    T = Date.parse('2026-12-09T22:30:00Z');   /* Wed 4:30 PM */
-    let r0 = await BI._lib.releaseHolds([]);
-    ok(!item('LI-c1').estimator && !(r0.assigned || []).length, 'Wed 4:30 PM: still unassigned', r0);
-    SMS.length = 0; T = Date.parse('2026-12-09T23:01:00Z');   /* Wed 5:01 PM (AUTOASG: 24 h after Tue 2 PM, then 5 PM) */
+    SMS.length = 0;
+    for (const at of ['2026-12-08T23:01:00Z', '2026-12-09T22:30:00Z', '2026-12-09T23:01:00Z', '2026-12-10T19:55:00Z']) {   /* Tue 5:01 PM, Wed 4:30 / 5:01 PM (AUTOASG's times), Thu 1:55 PM (47 h 55) */
+      T = Date.parse(at); const r0 = await BI._lib.releaseHolds([]);
+      ok(!item('LI-c1').estimator && !item('LI-r1').pm && !item('LI-r1').estimator && !((r0.roleRules || {}).assigned) && !toPh(EST).length, at + ': still unassigned, no text (nothing by the clock before 48 h)', r0.roleRules);
+    }
+    T = Date.parse('2026-12-10T20:01:00Z');   /* Thu 2:01 PM — 48 h after Tue 2 PM */
     const r1 = await BI._lib.releaseHolds([]);
     const c1 = item('LI-c1');
-    ok(c1.estimator === 'Eddie Est' && c1.estimatorEmail === EM.est && !c1.pm && c1.hold.state === 'auto', '5:01 PM: the unassigned commercial bid → the lead estimator (never a PM)', { r1, c1: { est: c1.estimator, pm: c1.pm, hold: c1.hold } });
-    ok(toPh(EST).length >= 1 && toPh(EST).some(m => /assigned to you|bid/i.test(m.Body)), 'he is told it is his', toPh(EST).map(m => m.Body));
-    const c2 = item('LI-c2');
-    ok(c2.estimator === 'Eddie Est' && c2.assignedBy === 'Ann Owner (text)' && c2.hold.state === 'approved' && JSON.stringify(c2) === before, 'the bid an Owner assigned before 5 PM is left as is', { by: c2.assignedBy, hold: c2.hold && c2.hold.state });
-    const r1i = item('LI-r1'), r2i = item('LI-r2');
-    ok(unassigned(r1i, EM.pat) && !r1i.lwSent && !r2i.pm && !r2i.estimator && !r2i.lwSent, 'the residential leads stay unassigned after 5 PM (no suggested PM, no default PM)', { r1: r1i.pm, r2: r2i.pm, h: r1i.hold });
-    ok(!toPh(PAT).length && !toPh(O2).some(m => /sent to you|assigned to you/.test(m.Body)), 'no PM / Owner 2 "sent to you" text', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 60)]));
-    T = Date.parse('2026-12-10T23:05:00Z'); await BI._lib.releaseHolds([]);
-    ok(!item('LI-r1').pm && !item('LI-r2').pm, 'the next day at 5 PM: still nobody', [item('LI-r1').pm, item('LI-r2').pm]);
-    /* the CRM's own commercial lead (no inbox item): its 5 PM release is the CRM's; the server only sends the notice */
-    const crmL = [{ id: 'L-crm1', name: 'Warehouse reroof', leadKind: 'Commercial', hold: LA.estHold({ name: 'Eddie Est', email: EM.est, label: 'Senior Estimator' }, T - 30 * 3600e3, 'bid', iso(T - 60e3)) },   /* AUTOASG: held 30 h ago → due */
+    ok(c1.estimator === 'Eddie Est' && c1.estimatorEmail === EM.est && !c1.pm && (c1.roleRule || {}).rule === 'est', '48 h: the bid nobody assigned → the Lead Estimator (rule C, never a PM)', { rr: r1.roleRules, c1: { est: c1.estimator, pm: c1.pm, rule: c1.roleRule } });
+    ok(toPh(EST).some(m => /^GrayCo: Nobody assigned this lead in 48 h — it's yours: Clinic interior renovation /.test(m.Body)), 'he gets ONE text that it is his', toPh(EST).map(m => m.Body));
+    { const c2 = item('LI-c2'), b0 = JSON.parse(before); ok(c2.estimator === 'Eddie Est' && c2.assignedBy === 'Ann Owner' && c2.assignedAt === b0.assignedAt && !c2.roleRule && !c2.pm, 'the bid an Owner assigned is left as is (no rule; its old suggestion just closes)', c2); }
+    /* owner 12/18 (rule C): "Lead estimator gets auto assigned after 48 hours to jobs admin didn't set estimator or pm for" — residential too
+       (BEFORE: the residential leads stayed unassigned for good) */
+    ok(['LI-r1', 'LI-r2'].every(id => item(id).estimator === 'Eddie Est' && !item(id).pm && (item(id).roleRule || {}).rule === 'est'), 'the residential leads nobody assigned → the Lead Estimator at 48 h too (rule C), never a PM', ['LI-r1', 'LI-r2'].map(id => [item(id).pm, item(id).estimator]));
+    ok(!toPh(PAT).length && !toPh(O1).length && !toPh(O2).some(m => /sent to you|assigned to you/.test(m.Body)), 'no PM / Owner text', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 60)]));
+    T = Date.parse('2026-12-10T20:11:00Z'); const n1 = toPh(EST).length; await BI._lib.releaseHolds([]);
+    ok(toPh(EST).length === n1, 'the next run: no second text', toPh(EST).map(m => m.Body));
+    /* the CRM's own lead (no inbox item): the clock never sends a notice for a suggestion */
+    const crmL = [{ id: 'L-crm1', name: 'Warehouse reroof', leadKind: 'Commercial', hold: LA.estHold({ name: 'Eddie Est', email: EM.est, label: 'Senior Estimator' }, T - 30 * 3600e3, 'bid', iso(T - 60e3)) },
       { id: 'L-crm2', name: 'Kitchen', hold: LA.suggestion({ field: 'pm', name: 'Pat Miller', email: EM.pat, label: 'Senior Roofing PM' }, T - 3600e3, 'x') }];
     const r2 = await BI._lib.releaseHolds(crmL);
-    ok(r2.crmOnly === 1 && r2.notified === 1, 'a CRM-only lead: the lead-estimator hold is released (its notice), the PM suggestion is never due', r2);
-    /* several estimators and no seat → nobody at 5 PM */
+    ok(!r2.crmOnly && !r2.notified, 'a CRM-only lead: neither suggestion is released by the clock (NOAUTO2)', r2);
+    /* several estimators and no seat → nobody (🙋 Unclaimed at 48 h) */
     world(true); T = Date.parse('2026-12-08T20:00:00Z');
     await add(bid('LI-c3'));
     const c3 = item('LI-c3');
-    ok(!c3.estimator && !c3.pm && (!c3.hold || !LA.autoOk(c3.hold)), 'two estimators, no seat: the bid gets no 5 PM hold (a suggestion at most)', c3.hold);
-    T = Date.parse('2026-12-08T23:05:00Z'); await BI._lib.releaseHolds([]);
-    ok(!item('LI-c3').estimator && !item('LI-c3').pm, '5 PM: still unassigned (never spread among estimators)', item('LI-c3'));
+    ok(!c3.estimator && !c3.pm && (!c3.hold || !LA.autoOk(c3.hold)), 'two estimators, no seat: the bid gets no hold that the clock releases (a suggestion at most)', c3.hold);
+    T = Date.parse('2026-12-10T20:05:00Z'); const r3 = await BI._lib.releaseHolds([]);
+    ok(!item('LI-c3').estimator && !item('LI-c3').pm, '48 h, no clear Lead Estimator: still unassigned (rule D — never spread among estimators)', { it: item('LI-c3'), rr: r3.roleRules });
   }
 
   console.log('E. speed to lead: "not assigned" is a CRM To-Do for the Owners, never a text');
@@ -332,8 +339,11 @@ async function crm(){
     base('L_off', 'Demo gutter job', { hold: Object.assign({}, sug, { at: ago(20) }) }),
     base('L_none', 'Demo siding question'),
     base('L_bid', 'Demo clinic renovation', { leadKind: 'Commercial', type: 'Commercial', source: 'BuildingConnected', hold: LA.estHold({ name: ESTN, email: ESTE, label: 'Senior Estimator' }, Date.now() - 60e3, 'bid', later(240)) }),
-    base('L_pmA', 'Demo warehouse reroof', { leadKind: 'Commercial', type: 'Commercial', estimator: ESTN, estimatorEmail: ESTE, assignedBy: OWNN, assignedAt: ago(60) }),
-    base('L_pmD', 'Demo office build-out', { leadKind: 'Commercial', type: 'Commercial', estimator: ESTN, estimatorEmail: ESTE, assignedBy: OWNN, assignedAt: ago(60) })]);
+    /* BEFORE→AFTER (PMADMIN, owner 12/17): a lead an Owner gave the estimator needs no second approval for his PM pick → the approval
+       flow is tested on the estimator's OWN leads (assignedBy him); L_pmO (an Owner gave it to him) checks the direct pick */
+    base('L_pmA', 'Demo warehouse reroof', { leadKind: 'Commercial', type: 'Commercial', estimator: ESTN, estimatorEmail: ESTE, assignedBy: ESTN, assignedAt: ago(60) }),
+    base('L_pmD', 'Demo office build-out', { leadKind: 'Commercial', type: 'Commercial', estimator: ESTN, estimatorEmail: ESTE, assignedBy: ESTN, assignedAt: ago(60) }),
+    base('L_pmO', 'Demo school reroof', { leadKind: 'Commercial', type: 'Commercial', estimator: ESTN, estimatorEmail: ESTE, assignedBy: OWNN, assignedAt: ago(60) })]);
   const lead = id => { let v = cget('leads'); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return (Array.isArray(v) ? v : []).find(l => l && l.id === id) || null; };
   const NOT = [];
   onFn('bid-inbox', rq => { if (rq.query && rq.query.notify) NOT.push(rq.body); return { ok: true, items: [], settings: {}, notices: [] }; });
@@ -405,6 +415,9 @@ async function crm(){
     ok(a && !a.pm && a.pmPending && a.pmPending.name === PMN && a.pmPending.by === ESTN && /estimat/i.test(a.pmPending.byRole), 'the estimator\'s PM pick is NOT applied: pmPending (by the estimator)', { r1, r2, pm: a && a.pm, pd: a && a.pmPending });
     await sleep(1500);
     ok(!NOT.slice(n0).some(b => b && b.lead && low(b.lead.pm) === low(PMN)), 'the PM is told nothing yet', NOT.slice(n0).map(b => b.lead && b.lead.id));
+    const r3 = await p.evaluate(n => window._gcPortForm.saveWho({ kind: 'L', id: 'L_pmO' }, '', n), PMN);
+    let o3 = null; for (let i = 0; i < 40 && !(o3 && o3.pm === PMN); i++) { await sleep(300); o3 = lead('L_pmO'); }
+    ok(o3 && o3.pm === PMN && !o3.pmPending, 'PMADMIN (owner 12/17): on a lead an Owner gave him, the estimator\'s PM pick is applied (no second approval)', { r3, pm: o3 && o3.pm, pd: o3 && o3.pmPending });
     await p.evaluate(() => { window._setView && window._setView('leads'); }); await sleep(800);
     let pend = null;
     for (let i = 0; i < 12 && !pend; i++) { await p.evaluate(() => window._gcLeadsHub && window._gcLeadsHub.open('L_pmA')); await sleep(1000);

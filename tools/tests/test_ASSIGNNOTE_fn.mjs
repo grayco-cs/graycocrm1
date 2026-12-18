@@ -70,7 +70,9 @@ const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
   ok('A0 the job is posted', r.code === 200 && !!J1, r);
   let m = forE(PM);
   ok('A1 ONE 🔔 notice to the PM: the job, "Project Manager", the bid due date, a link to open it, by whom', m.length === 1 && /Project Manager/.test(m[0].text) && /Demo Aspen Clinic/.test(m[0].text) && /bid due Fri 12\/18\/2026 2:00 PM/.test(m[0].text) && m[0].text.indexOf('?open=' + J1) > 0 && /Demo Owner/.test(m[0].text) && m[0].pid === 'bidjob:' + J1, msgs());
-  ok('A2 ONE text to the PM\'s cell in work hours — the new-lead text (job, role, due, link) (patch ASSIGNTEXT)', to(PM).length === 1 && /new lead assigned to you — You're the PM — Demo Aspen Clinic/.test(to(PM)[0].Body) && /bid due Fri Dec 18 2:00 PM/.test(to(PM)[0].Body) && /open: .*\?open=/.test(to(PM)[0].Body) && to(PM)[0].Body.length <= 300, SMS);
+  /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): "new lead assigned to you — You're the PM — <job> — bid due … — open: <link>" → the ONE
+     assignment text "GrayCo: <first> assigned you a lead: <job> · <phone | no phone number yet> · Bid portal: <link>" (role / due are in the CRM) */
+  ok('A2 ONE text to the PM\'s cell in work hours — the assignment text (who, job, phone, link)', to(PM).length === 1 && /^GrayCo: Demo assigned you a lead: Demo Aspen Clinic · no phone number yet · Bid portal: https:\/\/bids\.grayco-cs\.com\/\?open=\S+$/.test(to(PM)[0].Body) && to(PM)[0].Body.length <= 300, SMS);
   ok('A3 the Owner who posted it gets nothing; nobody else is texted', !forE(OWN).length && SMS.length === 1, { m: msgs().length, SMS });
 
   console.log('B. saved again — nothing new');
@@ -85,7 +87,7 @@ const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
   ok('C1 the estimator gets the 🔔 notice ("Estimator")', r.code === 200 && forE(EST).length === 1 && /you are the Estimator/.test(forE(EST)[0].text), { r, m: msgs() });
   { const h = await held(EST); ok('C2 … NO text at 6:30 PM; the new-lead text is held for 7 AM (patch ASSIGNTEXT)', !to(EST).length && h === 1, { SMS, held: h }); }
   T = CT(11, '07:30'); try { await SA.flushHeld(); } catch (e) {}
-  ok('C3 … sent at 7:30 AM the next day, as the new-lead text', to(EST).length === 1 && /You're the estimator/.test(to(EST)[0].Body), to(EST));
+  ok('C3 … sent at 7:30 AM the next day, as the assignment text (BEFORE→AFTER PMTEXTONLY: was "You\'re the estimator …")', to(EST).length === 1 && /^GrayCo: Demo assigned you a lead: Demo Aspen Clinic · /.test(to(EST)[0].Body), to(EST));
   r = await hub(OT, { op: 'details', jobId: J1, contacts: { estName: 'Demo Estimator', estEmail: EST, estPhone: '' } });
   ok('C4 the same contacts saved again → nothing', forE(EST).length === 1 && to(EST).length === 1, msgs().length);
 

@@ -195,7 +195,11 @@ async function after(old, job, poster, opts){
       mentions: [{ id: uid, e, n: name }], notify: [{ id: uid, e, n: name, why: 'mention' }], at: new Date(t).toISOString(), source: 'admin-post', link, bidJobId: s(job.id), priority: PRIO };
     try { rec.notice = await _D.post(msg); } catch (er) { rec.notice = false; }
     if (rec.notice) { out.told++; out.skip[e] = true; }
-    if (target === 'crm') rec.text = 'in the CRM only (⚙ 🔔 Who gets alerts)';
+    /* PMTEXTONLY (owner 12/18): a PM / APM / estimator (by position) gets no lead text but his assignment text — the 🔔 notice above only;
+       made the estimator / PM in the same save → jobassign.js sends the one assignment text ("<first> (Admin) assigned you a lead: …") */
+    let team = false; try { const SA = require('./smsalert.js'), pp = await SA._D.people(); try { await SA.loadOwners(pp); } catch (er) {} team = require('./pmtextonly.js').isTeam(pp, SA.ownerEmails(), e); } catch (er) { team = false; }
+    if (team) rec.text = 'in the CRM only — a PM / estimator is texted only for his assignment (owner 12/18)';
+    else if (target === 'crm') rec.text = 'in the CRM only (⚙ 🔔 Who gets alerts)';
     else if (!(await _D.textsOn())) rec.text = 'staff texts are off';
     else if (await _D.quiet(e, t)) rec.text = 'outside work hours — the 🔔 notice only';
     else if (!(await _D.once('adminpost|' + s(job.id) + '|' + ap.at + '|' + e))) rec.text = 'already texted';

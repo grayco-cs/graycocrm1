@@ -170,7 +170,9 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   T = THU10 + 25 * H; W1 = Object.assign({}, W1, { pm: 'Pat Miller', pmEmail: EM.pat, assignedAt: iso(T), assignedBy: 'Ann Owner' }); PH1 = Object.assign({}, PH1, { contactedAt: iso(T), stage: 'Contacted' });
   const n1 = await A.notifyAssigned(W1, { by: EM.o1 });
   const pt = (toPh(PAT)[0] || {}).Body || '';
-  ok(/^GrayCo: GrayCo website lead [A-Z0-9]{4} for you from Ann: Cus Tomer1 📞 \(901\) 555-7002/.test(pt) && /(CRM|Listen \/ read all): crm\.grayco-cs\.com\/#leads&lead=LEADIN-w1/.test(pt) && /Roof leak over the kitchen/.test(pt), 'assigned → Pat gets the GrayCo lead text: name, 📞 number, what they asked, the CRM link', { pt, n1 });
+  /* PMTEXTONLY (owner 12/18): BEFORE "GrayCo website lead <code> for you from Ann: <name> 📞 <number> … what they asked … CRM: <link>"
+     → AFTER the one assignment text: "GrayCo: Ann assigned you a lead: <name> · <number> · CRM: <link>" (what they asked is on the lead) */
+  ok(pt === 'GrayCo: Ann assigned you a lead: Cus Tomer1 · (901) 555-7002 · CRM: https://crm.grayco-cs.com/#leads&lead=LEADIN-w1', 'assigned → Pat gets the GrayCo lead text: name, 📞 number, the CRM link', { pt, n1 });
   ok(!MAIL.some(m => (m.to || []).concat(m.to).includes(EM.pat)), 'texted → no e-mail to Pat for it (TEXTFIRST)', MAIL.map(m => m.to));
   SMS.length = 0; await A.notifyAssigned(W1, { by: EM.o1 }); await SA.assigned({ key: 'LEADIN-w1', assignee: 'Pat Miller', assigneeEmail: EM.pat, title: W1.name }, W1);
   ok(!toPh(PAT).length, 'once per lead and PM');
@@ -201,7 +203,7 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   const lp = toPh(PAT).map(x => x.Body);
   /* TEXTDIET (owner 12/16): the next-day speed-to-lead reminder is a follow-up → Pat's 🔔, no text */
   const lpB = (getKv('gc_staff_bell') || []).filter(x => x.to === EM.pat).map(x => x.title);
-  ok(!lp.length && lpB.filter(t => /reach out — Google LSA lead [A-Z0-9]{4} Lou Sa/.test(t)).length === 1 && !lpB.some(t => /Lia Sb/.test(t)), 'LSA: the owner\'s GOOD (assigning) → Pat is still reminded in the 🔔; his own 👍 → no reminder', { lp, lpB });
+  ok(!lp.length && lpB.filter(t => /reach out — Google LSA lead [A-Z0-9]{4} Lou Sa/i.test(t)).length === 1 /* PMTEXTONLY: the 🔔 is "⏰ Reach out — …" (capital R) */ && !lpB.some(t => /Lia Sb/.test(t)), 'LSA: the owner\'s GOOD (assigning) → Pat is still reminded in the 🔔; his own 👍 → no reminder', { lp, lpB });
   /* data-entry mode does not stop the staff texts */
   world(); T = THU10; setKv('gc_automation_pause', { on: true, at: iso(T) }); const A4 = BI._lib.alertsApi(); await A4.loadPeople(USERS);
   const D1 = web('LEADIN-d1', 4, { inboxId: 'LI-d1' });
@@ -217,7 +219,8 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   const rr = await A5.remind({ leads: [BD1], items: [], tombs: {}, users: USERS });
   const bt = (toPh(EST)[0] || {}).Body || '';
   /* TEXTRULES (owner 12/11): "due in 1 hour" is a 🔔 only — the one bid text is the morning a Priority 10 bid is due */
-  ok(toPh(EST).length === 1 && /^GrayCo ⏰ BID DUE TODAY: Generator-Animal Shelter — .* to City of Bartlett/.test(bt) && !toPh(O1).length && !toPh(O2).length, 'TEXTRULES: the Priority 10 bid due today → its ONE due-day text to the estimator, not the owners', { bt, rr: rr && rr.list, sms: SMS });
+  /* PMTEXTONLY (owner 12/18): BEFORE the estimator got "GrayCo ⏰ BID DUE TODAY: …" by text → AFTER an estimator (by position) gets it as a 🔔 in the CRM only; still nothing to the owners */
+  ok(!toPh(EST).length && (getKv('gc_staff_bell') || []).some(x => x.to === EM.est && /⏰ BID DUE TODAY: Generator-Animal Shelter — .* to City of Bartlett/.test(x.title)) && !toPh(O1).length && !toPh(O2).length, 'TEXTRULES: the Priority 10 bid due today → the estimator\'s 🔔 (PMTEXTONLY: no text), not the owners', { bt, rr: rr && rr.list, sms: SMS });
   ok(!SMS.some(x => /BID DUE IN 1 HOUR/.test(x.Body)) && (getKv('gc_staff_bell') || []).some(x => x.to === EM.est && /BID DUE IN 1 HOUR/.test(x.title)), 'TEXTRULES: "due in 1 hour" → a 🔔 only', getKv('gc_staff_bell'));
 
   console.log('5. the 5 PM default assign');
@@ -236,7 +239,10 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   AUTO_ON = Object.assign({}, AUTO_ON, { lead_auto_assign: true }); AUTO._t.reset();
   let d2 = await BI._lib.defaultAssign(crm);
   const ib = getKv('gc_lead_inbox'), it5 = ib.find(x => x.id === 'LI-d5'), it9 = ib.find(x => x.id === 'LI-ls9');
-  ok(!d2.assigned && d2.adminOnly && !it5.pm && !it5.pmEmail && !(it5.hold && it5.hold.state === 'auto'), 'LEADSADM (owner 12/9): 5:01 PM → the website lead nobody assigned stays unassigned (no default PM any more)', { d2, it5 });
+  /* BEFORE→AFTER (NOAUTO2, owner 12/17 "No one gets auto assigned now"): ⚡ "5 PM lead auto-assign" is retired — locked OFF even when the
+     stored switch says on — so the 5 PM run gives nobody anything; a lead nobody has is PMTEXTONLY rule C's at 48 h. The Google "not marked
+     yet" reminder still runs (under ⚡ Lead ladder since PMTEXTONLY) */
+  ok(!d2.assigned && !it5.pm && !it5.pmEmail && !(it5.hold && it5.hold.state === 'auto'), 'LEADSADM / NOAUTO2: 5:01 PM → the website lead nobody assigned stays unassigned (the 5 PM rule is retired)', { d2, it5 });
   /* patch LEADMAKE (owner 11/30: "yes good Google lsa until marked good or bad"): an unmarked Google lead is never given to a PM at 5 PM — one reminder instead */
   ok(!it9.pm && it9.hold.state === 'held' && it9.lwRemind && it9.lwRemind.at, 'LEADMAKE: the held Google lead (not marked) → nobody; one "not marked yet" reminder', it9);
   ok(!ib.find(x => x.id === BARTLETT.id).pm && !ib.find(x => x.id === 'LI-em1').pm && !ib.find(x => x.id === 'LI-crm1').pm, 'the bid, the emergency and the lead the CRM already assigned are left alone', ib.map(x => [x.id, x.pm]));
@@ -260,8 +266,10 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   world(); T = THU10; const A8 = BI._lib.alertsApi(); await A8.loadPeople(USERS);
   const P1 = { id: 'LI-p1', title: 'Website lead — Hal Roof', source: 'Website (grayco-cs.com)', origin: 'website', websiteLead: true, status: 'imported', receivedAt: iso(T), contact: { name: 'Hal Roof', phone: '(901) 555-7005' }, pm: 'Pat Miller', pmEmail: EM.pat, notes: [] };
   setKv('gc_lead_inbox', [P1]);
-  await A8.notifyAssigned(Object.assign({}, P1, { id: 'LEADIN-p1', name: P1.title }), { by: EM.o1 });
-  ok(/^GrayCo: GrayCo website lead [A-Z0-9]{4} for you/.test((toPh(PAT)[0] || {}).Body || '') && /#leads&lead=LEADIN-p1/.test(toPh(PAT)[0].Body), 'Pat\'s lead text links the lead (no job yet)', toPh(PAT).map(x => x.Body));
+  /* PMTEXTONLY (owner 12/18): BEFORE an assignment with no record of who did it still texted the PM ("GrayCo website lead <code> for you …")
+     → AFTER only a person with the admin / office role assigning it texts him (manual: Ann's own save), in the one assignment-text format */
+  await A8.notifyAssigned(Object.assign({}, P1, { id: 'LEADIN-p1', name: P1.title }), { by: EM.o1, manual: true });
+  ok(/^GrayCo: Ann assigned you a lead: Hal Roof · \(901\) 555-7005 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-p1$/.test((toPh(PAT)[0] || {}).Body || ''), 'Pat\'s lead text links the lead (no job yet)', toPh(PAT).map(x => x.Body));
   SA._D.portalLink = async pid => pid === 'PRJp1' ? 'https://portal.test/#t=tokp1' : '';   /* the portal-link maker (gc_portal) — stubbed */
   SMS.length = 0; T += 61 * 60e3; await SA.lsaEscTick();
   /* OWNWEEK (owner 12/9: "Office gets NO texts"): BEFORE a text to the office role → AFTER the office To-Do */
@@ -294,9 +302,11 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   console.log('9. a GOOD Google lead: "mark it qualified in Google" (PM → office → marketing → owners)');
   world(); T = THU10;
   const G1 = { id: 'LI-g1', title: 'Google LSA call', source: 'Google LSA', status: 'imported', receivedAt: iso(T), contact: { name: 'Gus Good', phone: '(901) 555-7006' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: 'https://c.gle/DEMOG1' }, pm: 'Pat Miller', pmEmail: EM.pat };
-  setKv('gc_lead_inbox', [G1]); await SA.pmAssignText({ name: 'Pat Miller', email: EM.pat }, { leadId: 'LI-g1', item: G1 }); SMS.length = 0;
+  /* PMTEXTONLY (owner 12/18): the assignment is Ann's (byEmail) — a PM is texted only for an admin / office assignment */
+  setKv('gc_lead_inbox', [G1]); await SA.pmAssignText({ name: 'Pat Miller', email: EM.pat }, { leadId: 'LI-g1', item: G1, by: 'Ann Owner', byEmail: EM.o1 }); SMS.length = 0;
   pn = await SA.staffInbound(PAT, 'called him, real roof leak, he wants a quote', 'SMg1');
-  ok(toPh(PAT).some(x => /✅ GOOD lead: Gus Good .*mark it qualified in Google: https:\/\/c\.gle\/DEMOG1 Then tap crm\.grayco-cs\.com\/#leads&lead=LEADIN-g1&gq=1 or reply QUALIFIED/.test(x.Body)) && ![O1, O2].some(ph => toPh(ph).some(x => /GOOD lead: Gus Good/.test(x.Body))), 'LSAMM (12/7): his reply = GOOD → Pat (not the owners) gets "GOOD lead … mark it qualified in Google" + the Google link + the tap link', SMS.map(x => [x.To, x.Body.slice(0, 90)]));
+  /* PMTEXTONLY: BEFORE Pat got the "✅ GOOD lead … mark it qualified in Google" text → AFTER the ladder's PM step is his 🔔 in the CRM (no text) */
+  ok(!toPh(PAT).some(x => /✅ GOOD lead: Gus Good/.test(x.Body)) && (getKv('gc_staff_bell') || []).some(x => x.to === EM.pat && /⭐ Rate GOOD lead [A-Z0-9]{4} Gus Good/.test(x.title)) && ![O1, O2].some(ph => toPh(ph).some(x => /GOOD lead: Gus Good/.test(x.Body))), 'LSAMM (12/7): his reply = GOOD → Pat (not the owners) gets "GOOD lead … mark it qualified in Google" + the Google link + the tap link', SMS.map(x => [x.To, x.Body.slice(0, 90)]));
   SMS.length = 0; T += 61 * 60e3; await SA.lsaEscTick();
   /* OWNWEEK: BEFORE a text to the office role → AFTER the office To-Do */
   ok(!toPh(OFF).length && (getKv('gc_office_tasks') || []).some(x => x.id === 'LSAESC_good_LI-g1' && /Rate GOOD lead [A-Z0-9]{4} Gus Good/.test(x.label)), '1 hour later, not marked → the office role (its To-Do, OWNWEEK — no text)', { sms: SMS.map(x => [x.To, x.Body.slice(0, 80)]) });

@@ -26,6 +26,13 @@
    Runs in the 10-minute bid-alerts sweep (bid-inbox releaseHolds) — no browser timer. Gated by ROLE, never by a person's name.
    Leads that came in more than 7 days before the first sweep that sees them are never announced (no backlog burst).
 
+   PMTEXTONLY (owner 12/18: "If there is a lead that goes unassigned for 48 hours then it becomes a lead in the CRM for anyone to
+   pickup as unclaimed lead"): step c now opens at 48 HOURS after the lead came in (clock hours, OPEN_H), not cfg.queueH business
+   hours — and only when the Lead Estimator role is empty (filled → the 48-hour rule gives it to him: _lib/roleassign.js, which runs
+   first in the same sweep). Before that only the admins and the office see unassigned leads in 🙋 Unclaimed (view: pending rows)
+   and only they assign. The opening is a 🔔 "🙋 New unclaimed lead open to everyone" — never a text. A PM's / APM's / estimator's
+   claim is "took it himself" (pmAssign role 'self'), logged; the lead's notices are his from then on.
+
    QUALIFY ANSWERS (owner 12/16: "lead qualifying text doesn't show reply to pm it puts it under notes … don't send a text to a pm or
    admin with their lead qualifying reply"): isQualifyReply() — a customer's reply within 72 h of the lead's qualify text, before any
    staff member texted them, and not an emergency, is saved on the lead only (📝 Notes & activity, "Qualifying answer"); no staff
@@ -34,6 +41,7 @@
 'use strict';
 const H = 3600e3, DAY = 864e5, BIZ_START = 7, BIZ_END = 18;
 const DEF = { officeH: 2, queueH: 4 };
+const OPEN_H = 48;   /* PMTEXTONLY: 🙋 Unclaimed opens to every PM / APM / estimator 48 h after the lead came in */
 const CFG_KEY = 'gc_lead_queue_cfg', INBOX = 'gc_lead_inbox', AUTO_KEY = 'lead_queue', MAX_DAYS = 7, QUAL_MS = 72 * H;
 const TAKE_HOW = '🙋 Took it from Unclaimed leads', WORK_HOW = '🙋 Qualifying it (admin)';
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -133,14 +141,14 @@ function plan(items, crm, now, cfg, admins){
     const fresh = now - born <= MAX_DAYS * DAY, b = bizMs(born, now);
     if (!fresh && !lq.officeAt && !lq.queuedAt) return;   /* leads from before the ladder (or older than a week) are left as they are */
     const w = workingBy(it, c, admins); if (w) { out.work.push({ it, who: w }); return; }
-    if (b >= (cfg.officeH + cfg.queueH) * H && !lq.queuedAt && (fresh || lq.officeAt) && !LW().lsaUnmarked(merged(it))) { if (!lq.officeAt) out.office.push(it); out.queue.push(it); }
+    if (now - born >= OPEN_H * H && !lq.queuedAt && (fresh || lq.officeAt) && !LW().lsaUnmarked(merged(it))) { if (!lq.officeAt) out.office.push(it); out.queue.push(it); }   /* PMTEXTONLY: 48 h (was cfg.officeH + cfg.queueH business hours) */
     else if (b >= cfg.officeH * H && !lq.officeAt && fresh) out.office.push(it);
   });
   return out;
 }
 /* stage words for a lead (the page / tests) */
-function stageOf(it, now, cfg){ cfg = cleanCfg(cfg); const born = LW().bornAt(merged(it)); if (!isFinite(born)) return 'new'; const b = bizMs(born, now); return b >= (cfg.officeH + cfg.queueH) * H ? 'queue' : b >= cfg.officeH * H ? 'office' : 'new'; }
-function dueTimes(it, cfg){ cfg = cleanCfg(cfg); const born = LW().bornAt(merged(it)); return { office: addBiz(born, cfg.officeH), queue: addBiz(born, cfg.officeH + cfg.queueH) }; }
+function stageOf(it, now, cfg){ cfg = cleanCfg(cfg); const born = LW().bornAt(merged(it)); if (!isFinite(born)) return 'new'; const b = bizMs(born, now); return now - born >= OPEN_H * H ? 'queue' : b >= cfg.officeH * H ? 'office' : 'new'; }   /* PMTEXTONLY: the queue at 48 h */
+function dueTimes(it, cfg){ cfg = cleanCfg(cfg); const born = LW().bornAt(merged(it)); return { office: addBiz(born, cfg.officeH), queue: born + OPEN_H * H }; }
 
 /* the fields that give item x to `who` ({ name, email }) — the CRM copies them onto its lead (LEADHOLD fromItem: hold 'auto') */
 function asgFields(x, who, field, how, now){
@@ -163,6 +171,7 @@ function claimIn(list, id, who, kind, now, crm){
   if (!openLead(x, c)) return { ok: false, error: 'That lead is closed.' };
   if (kind === 'estimator' && !LW().isBid(merged(x))) return { ok: false, error: 'Estimator only does commercial — a PM or an admin takes this residential lead.' };   /* patch NOAUTO2: the Estimator role is commercial only (an admin may still give it: giveIn) */
   Object.assign(x, asgFields(x, who, fieldFor(x, kind), TAKE_HOW, now)); x.rev = (x.rev || 1) + 1; x.updatedAt = iso(now);
+  x.pmAssign = { email: low(who.email), name: s(who.name), by: s(who.name), byEmail: low(who.email), role: 'self', at: iso(now) };   /* PMTEXTONLY: "took it himself" — his (pmlsa.verdict), no text */
   return { ok: true, item: JSON.parse(JSON.stringify(x)) };
 }
 /* an admin gives it to someone / works it himself (the lead page's 👤 Send to a PM / 🙋 I'm qualifying this) */
@@ -174,6 +183,10 @@ function giveIn(list, id, who, kind, how, now, crm){
   x.adminHandoff = { by: s(how), to: s(who.name), at: iso(now) }; x.rev = (x.rev || 1) + 1; x.updatedAt = iso(now);
   return { ok: true, item: JSON.parse(JSON.stringify(x)) };
 }
+/* PMTEXTONLY: unassigned open leads not in the queue yet (admins / office only) — when they open to everyone */
+function pendingOf(items, crm, now){ const idx = crmIndex(crm), t = typeof now === 'number' ? now : Date.now();
+  return arr(items).filter(it => { const b = LW().bornAt(merged(it)); return isFinite(b) && t - b <= MAX_DAYS * DAY && !obj(it.lq).queuedAt && openLead(it, idx[s(it.id)]); })
+    .map(it => Object.assign(summary(it), { pending: true, opensAt: iso(LW().bornAt(merged(it)) + OPEN_H * H) })); }
 function queueOf(items, crm){ const idx = crmIndex(crm); return arr(items).filter(it => obj(it.lq).queuedAt && !obj(it.lq).doneAt && openLead(it, idx[s(it.id)])).map(summary).sort((a, b) => s(a.queuedAt).localeCompare(s(b.queuedAt))); }
 
 /* ── qualify answers ── */
@@ -206,7 +219,7 @@ async function queueStep(deps, items, pp){
   const aud = audienceOf(pp), out = [];
   for (const it of items) {
     const sm = summary(it);
-    let b = null; try { b = await deps.bell(aud, { kind: 'n_lead', key: 'lq:queue:' + sm.leadId, title: '🙋 A lead is unclaimed — take it if you\'re interested: ' + sm.name, body: line(sm) + ' — 🙋 Take this lead', link: '#lq=' + encodeURIComponent(sm.leadId) }); } catch (e) {}
+    let b = null; try { b = await deps.bell(aud, { kind: 'n_lead', key: 'lq:queue:' + sm.leadId, title: '🙋 New unclaimed lead open to everyone: ' + sm.name,   /* PMTEXTONLY (owner 12/18): 48 h, the Lead Estimator role empty — a 🔔 only */ body: line(sm) + ' — 🙋 Take this lead', link: '#lq=' + encodeURIComponent(sm.leadId) }); } catch (e) {}
     out.push({ id: sm.id, people: aud.length, bell: !!(b && b.added && b.added.length) });
   }
   return out;
@@ -258,7 +271,9 @@ async function give(deps, id, actorEmail, to, how){
   const who = to && /@/.test(s(to.email)) ? { name: s(to.name) || low(to.email), email: low(to.email) } : { name: s(me.name) || low(actorEmail), email: low(actorEmail) };
   const p = personOf(pp, who.email), kind = takeKind(p) || 'pm';
   let r = { ok: false, error: 'Could not save — try again.' };
-  await deps.kvCas(INBOX, v => { const list = arr(v); r = giveIn(list, id, who, kind, how || (to ? '👤 Sent by an admin' : WORK_HOW), deps.now(), deps.crmLeads); return r.ok && !r.same ? list : undefined; });
+  await deps.kvCas(INBOX, v => { const list = arr(v); r = giveIn(list, id, who, kind, how || (to ? '👤 Sent by an admin' : WORK_HOW), deps.now(), deps.crmLeads);
+    if (r.ok && !r.same) { const x = list.find(y => s(y.id) === s(r.item.id)); if (x) { x.pmAssign = { email: who.email, name: who.name, by: s(me.name) || low(actorEmail), byEmail: low(actorEmail), role: 'admin', at: iso(deps.now()) }; r.item.pmAssign = x.pmAssign; } }   /* PMTEXTONLY: who gave it (pmlsa.verdict) */
+    return r.ok && !r.same ? list : undefined; });
   if (r.ok && deps.tasksDone) { try { await deps.tasksDone(['LQOFF_' + s(r.item.id)], 'assigned'); } catch (e) {} }
   return r.ok ? { ok: true, lead: summary(r.item), to: who.name } : Object.assign({ code: 400 }, r);
 }
@@ -297,9 +312,12 @@ async function view(deps, email){
   let pp = {}; try { pp = await deps.people(); } catch (e) { pp = {}; }
   const p = personOf(pp, email), me = arr(pp.users).find(u => low(u.email) === low(email)) || { email };
   const items = arr(await deps.kvGet(INBOX));
-  return { ok: true, items: queueOf(items, deps.crmLeads), canTake: !!takeKind(p), admin: isAdminP(pp, me), cfg: await cfgOf(deps),
+  const adm = isAdminP(pp, me), off = !adm && officeOf(pp).some(o => low(o.email || o) === low(email));
+  /* PMTEXTONLY: before 48 h an unassigned lead is the admins' / office's only — they also see the ones not open yet (pending, opensAt) */
+  const pend = adm || off ? pendingOf(items, deps.crmLeads, deps.now()) : [];
+  return { ok: true, items: queueOf(items, deps.crmLeads).concat(pend), canTake: !!takeKind(p), admin: adm, office: off, cfg: await cfgOf(deps),
     takers: arr(pp.users).filter(u => active(u) && /@/.test(s(u.email)) && takeKind(personOf(pp, u.email))).map(u => ({ name: s(u.name) || low(u.email), email: low(u.email), kind: takeKind(personOf(pp, u.email)) })) };
 }
 
 module.exports = { DEF, CFG_KEY, AUTO_KEY, INBOX, MAX_DAYS, QUAL_MS, TAKE_HOW, WORK_HOW, bizMs, addBiz, cleanCfg, adminsOf, officeOf, audienceOf, takeKind, personOf,
-  openLead, summary, line, workingBy, plan, stageOf, dueTimes, asgFields, claimIn, giveIn, queueOf, isQualifyReply, sweep, take, give, toOffice, view, cfgOf, leadIdOf, ASG_KEY, assignIn, assign };
+  openLead, summary, line, workingBy, plan, pendingOf, OPEN_H, stageOf, dueTimes, asgFields, claimIn, giveIn, queueOf, isQualifyReply, sweep, take, give, toOffice, view, cfgOf, leadIdOf, ASG_KEY, assignIn, assign };

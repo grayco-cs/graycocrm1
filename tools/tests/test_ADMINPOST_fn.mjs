@@ -2,7 +2,8 @@
 // estimator"). Offline: the REAL netlify functions (bid-hub.js, subportal.js) on qaa_world's in-memory Supabase, the real smsalert /
 // staffquiet / route / jobassign / adminpost; Twilio answered here (recorded, never sent). Made-up people, numbers and jobs; roles only.
 //   A. an Owner posts a CRM lead (📢 Put on the bid portal) → the lead's priority 10 (gc_lead_keep, "Auto: posted by an Owner/admin"),
-//      the lead's estimator: ONE 🔔 notice ("📢 Owner put … — priority 10 · bid due …") + ONE text in work hours; the Owner hears nothing
+//      the lead's estimator: ONE 🔔 notice ("📢 Owner put … — priority 10 · bid due …") — BEFORE→AFTER PMTEXTONLY (owner 12/18): no text any
+//      more (an estimator's only lead text is the assignment text); the Owner hears nothing
 //   B. a PM posts → nothing (no priority, no admin-post notice)
 //   C. saved again / a bid-site re-save → nothing new, the priority not forced again
 //   D. a person's later manual priority is kept; taken off + put back on by an Owner → 10 again (a re-post)
@@ -93,8 +94,10 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   ok('A3 the bid job keeps the stamp (no priority field of its own) and a log line', j1.adminPost && j1.adminPost.prio === 10 && j1.adminPost.at && (j1.log || []).some(x => /Priority 10/.test(x.what)), j1 && j1.adminPost);
   let m = forE(apMsgs(), EST);
   ok('A4 ONE 🔔 notice to the lead\'s estimator: "📢 Owner put “job” on the bid portal — priority 10 · bid due …", a link', m.length === 1 && /📢 Owner put “Demo Aspen Clinic” on the bid portal — priority 10 · bid due Fri 12\/18\/2026/.test(m[0].text) && m[0].text.indexOf('?open=' + J1) > 0, apMsgs());
-  ok('A5 ONE text to the estimator\'s cell in work hours', to(EST).length === 1 && /Owner put Demo Aspen Clinic on the bid portal — priority 10/.test(to(EST)[0].Body) && to(EST)[0].Body.length <= 300, SMS);
-  ok('A6 the Owner who posted it hears nothing; nobody else is told', !forE(msgs(), OWN).length && SMS.length === 1 && apMsgs().length === 1, { SMS, m: msgs().map(x => x.text) });
+  /* BEFORE→AFTER (PMTEXTONLY, owner 12/18: an estimator's only lead text is the assignment text an admin / the office sends): the 📢 notice
+     + ONE text → the 🔔 notice only (A4); no text */
+  ok('A5 no text to the estimator — the 🔔 notice is his (PMTEXTONLY)', to(EST).length === 0, SMS);
+  ok('A6 the Owner who posted it hears nothing; nobody else is told', !forE(msgs(), OWN).length && SMS.length === 0 && apMsgs().length === 1, { SMS, m: msgs().map(x => x.text) });
 
   console.log('B. a PM posts → nothing new');
   const n0 = msgs().length, s0 = SMS.length;
@@ -106,7 +109,7 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   const at1 = k1.f.prio.at; T = CT(10, '11:00');
   r = await post(OT, LEADS[0], { jobId: J1 });
   fresh(); const r2 = await sp(OT, { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/' + J1))], del: [] });
-  ok('C1 the same 📢 again and a bid-site re-save → no new notice, no text, the priority stamp unchanged', r.code === 200 && r2.code === 200 && !r.j.adminPost && forE(apMsgs(), EST).length === 1 && to(EST).length === 1 && keepOf('L1').f.prio.at === at1, { r: r.j, r2: r2.code, k: keepOf('L1') });
+  ok('C1 the same 📢 again and a bid-site re-save → no new notice, no text, the priority stamp unchanged', r.code === 200 && r2.code === 200 && !r.j.adminPost && forE(apMsgs(), EST).length === 1 && to(EST).length === 0 && keepOf('L1').f.prio.at === at1, { r: r.j, r2: r2.code, k: keepOf('L1') });
 
   console.log('D. a person\'s manual priority wins; a re-post after it was taken off');
   /* a person sets 4 on the Leads table (the page writes its record with the person's newer time) */
@@ -120,7 +123,7 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   ok('D2 taken off the bid portal', r.code === 200 && /archived/i.test((rowData('jobs/' + J1) || {}).status), r);
   T = CT(10, '12:00');
   r = await post(OT, LEADS[0], { jobId: J1 });
-  ok('D3 an Owner puts it back on → 10 again (newer than the 4) + the estimator told again', r.code === 200 && r.j.adminPost && keepOf('L1').f.prio.v === 10 && keepOf('L1').f.prio.at === r.j.adminPost.at && forE(apMsgs(), EST).length === 2 && to(EST).length === 2, { notices: forE(apMsgs(), EST).length, texts: to(EST).length, r: r.j, k: keepOf('L1') });
+  ok('D3 an Owner puts it back on → 10 again (newer than the 4) + the estimator told again (🔔; BEFORE→AFTER PMTEXTONLY: no text)', r.code === 200 && r.j.adminPost && keepOf('L1').f.prio.v === 10 && keepOf('L1').f.prio.at === r.j.adminPost.at && forE(apMsgs(), EST).length === 2 && to(EST).length === 0, { notices: forE(apMsgs(), EST).length, texts: to(EST).length, r: r.j, k: keepOf('L1') });
 
   console.log('E. no estimator anywhere → nobody told (open to all)');
   const sE = SMS.length;
@@ -159,7 +162,7 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   W.H.cset('leads', LEADS.concat(BL)); await new Promise(r0 => setTimeout(r0, 30)); T += 31000;
   const sH = SMS.length;
   for (const l of BL) { r = await hub(OT, { op: 'postjob', leadId: l.id, title: l.name, address: l.address, visibility: 'private', trades: [], due: '2026-12-20', ourDue: l.bidDue, pmName: '', pmEmail: '', files: [], links: [] }); ok('H0 ' + l.name + ' posted', r.code === 200 && r.j.adminPost, r.j); }
-  ok('H1 each lead → 10; each lead\'s estimator → its notice + a text', keepOf('L10').f.prio.v === 10 && keepOf('L11').f.prio.v === 10 && apMsgs().some(x => /Ivy Court/.test(x.text) && forE([x], EST).length) && apMsgs().some(x => /Juniper Row/.test(x.text) && forE([x], EST2).length) && SMS.length === sH + 2, { k: [keepOf('L10'), keepOf('L11')], SMS: SMS.slice(sH) });
+  ok('H1 each lead → 10; each lead\'s estimator → its notice (BEFORE→AFTER PMTEXTONLY: no text)', keepOf('L10').f.prio.v === 10 && keepOf('L11').f.prio.v === 10 && apMsgs().some(x => /Ivy Court/.test(x.text) && forE([x], EST).length) && apMsgs().some(x => /Juniper Row/.test(x.text) && forE([x], EST2).length) && SMS.length === sH, { k: [keepOf('L10'), keepOf('L11')], SMS: SMS.slice(sH) });
 
   console.log('I. the bid site\'s own publish');
   const draft = (id, title, extra) => putRow('jobs', id, Object.assign({ id, title, address: title + ' St', status: 'draft', draft: true, visibility: 'private', bidDueDate: '2026-12-23', tradesSought: 'Roofing', createdAt: new Date(T).toISOString(), updatedAt: new Date(T).toISOString() }, extra || {}));
@@ -170,9 +173,9 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   T += 60000;
   fresh(); r = await sp(OT, { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/jb_k'), { _publish: true })], del: [] });
   const ik = apMsgs().filter(x => x.bidJobId === 'jb_k');
-  ok('I2 an Owner ▶ Publishes a draft on the bid site → the lead 10 + its estimator: notice + text', r.code === 200 && (rowData('jobs/jb_k') || {}).adminPost && keepOf('L6').f.prio.at === j1a('jb_k') && ik.length === 1 && forE(ik, EST).length === 1 && SMS.length === sI + 1, { r: r.code, j: rowData('jobs/jb_k'), ik, k: keepOf('L6') });
+  ok('I2 an Owner ▶ Publishes a draft on the bid site → the lead 10 + its estimator: the notice (BEFORE→AFTER PMTEXTONLY: no text)', r.code === 200 && (rowData('jobs/jb_k') || {}).adminPost && keepOf('L6').f.prio.at === j1a('jb_k') && ik.length === 1 && forE(ik, EST).length === 1 && SMS.length === sI, { r: r.code, j: rowData('jobs/jb_k'), ik, k: keepOf('L6') });
   fresh(); r = await sp(OT, { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/jb_k'), { scope: 'edited' })], del: [] });
-  ok('I3 … edited afterwards → nothing again', apMsgs().filter(x => x.bidJobId === 'jb_k').length === 1 && SMS.length === sI + 1);
+  ok('I3 … edited afterwards → nothing again', apMsgs().filter(x => x.bidJobId === 'jb_k').length === 1 && SMS.length === sI);
   T += 60000;
   fresh(); r = await sp(XT, { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/jb_m'), { _publish: true })], del: [] });
   const im = apMsgs().filter(x => x.bidJobId === 'jb_m');

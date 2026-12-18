@@ -98,7 +98,9 @@ function depsFor(st, o){
   ok(c0.officeH === 2 && c0.queueH === 4, 'the owner’s defaults: 2 business h to the office, then 4 more to 🙋 Unclaimed', c0);
   ok(c1.officeH === 1.25 && c1.queueH === 4, 'an admin’s times are rounded to a quarter hour; a wild value falls back', c1);
   const L1 = web('LI-1', WED10);
-  ok(Q.stageOf(L1, WED10 + 1.9 * H) === 'new' && Q.stageOf(L1, WED10 + 2 * H) === 'office' && Q.stageOf(L1, Date.parse('2026-12-16T21:59:00Z')) === 'office' && Q.stageOf(L1, Date.parse('2026-12-16T22:00:00Z')) === 'queue', 'stage: new → office at 2 h → queue at 2 + 4 business h');
+  /* BEFORE→AFTER (PMTEXTONLY, owner 12/18: "a lead that goes unassigned for 48 hours … becomes a lead in the CRM for anyone to pickup"):
+     the queue opened at 2 + 4 business h → it opens 48 clock hours after the lead came in */
+  ok(Q.stageOf(L1, WED10 + 1.9 * H) === 'new' && Q.stageOf(L1, WED10 + 2 * H) === 'office' && Q.stageOf(L1, WED10 + 47.9 * H) === 'office' && Q.stageOf(L1, WED10 + 48 * H) === 'queue', 'stage: new → office at 2 h → queue at 48 h (PMTEXTONLY)');
 
   console.log('2. who: by ROLE, never by name');
   ok(ADM.map(a => a.email).sort().join() === [EM.ann, EM.ben].sort().join(), 'admins = the Admin role', ADM);
@@ -123,11 +125,12 @@ function depsFor(st, o){
   const after = items.map(x => (x.id === 'LI-1' || x.id === 'LI-5') ? Object.assign({}, x, { lq: { officeAt: iso(WED10 + 2 * H) } }) : x);
   p = Q.plan(after, crm, WED10 + 3 * H, {}, ADM);
   ok(!p.office.length && !p.queue.length, 'once the office was told it is not told again', p);
-  ok(!Q.plan(after, crm, Date.parse('2026-12-16T21:59:00Z'), {}, ADM).queue.length, 'Wed 3:59 PM: not yet in the queue');
-  p = Q.plan(after, crm, Date.parse('2026-12-16T22:00:00Z'), {}, ADM);
-  ok(ids(p.queue).join() === 'LI-1', '2 + 4 business h later: the website lead goes to 🙋 Unclaimed leads', ids(p.queue));
+  /* BEFORE→AFTER (PMTEXTONLY): Wed 4 PM (2 + 4 business h) → 48 h (Fri 10 AM) */
+  ok(!Q.plan(after, crm, Date.parse('2026-12-16T22:00:00Z'), {}, ADM).queue.length && !Q.plan(after, crm, WED10 + 47.9 * H, {}, ADM).queue.length, 'Wed 4 PM and 47.9 h: not yet in the queue');
+  p = Q.plan(after, crm, WED10 + 48 * H, {}, ADM);
+  ok(ids(p.queue).join() === 'LI-1', '48 h later: the website lead goes to 🙋 Unclaimed leads', ids(p.queue));
   ok(!ids(p.queue).includes('LI-5'), 'a Google LSA lead nobody marked 👍 / 👎 waits for the mark before the queue');
-  const both = Q.plan([web('LI-9', WED10)], [], Date.parse('2026-12-17T15:00:00Z'), {}, ADM);
+  const both = Q.plan([web('LI-9', WED10)], [], WED10 + 49 * H, {}, ADM);   /* BEFORE→AFTER (PMTEXTONLY): Thu 9 AM → 49 h */
   ok(ids(both.office).join() === 'LI-9' && ids(both.queue).join() === 'LI-9', 'a sweep that first sees it late does both steps');
   const wk = Q.plan([web('LI-8', WED10)], [{ id: 'LEADIN-8', inboxId: 'LI-8', lqWorking: { name: 'Ann Owner', email: EM.ann, at: iso(WED10 + H) } }], WED10 + 3 * H, {}, ADM);
   ok(ids(wk.work).join() === 'LI-8' && wk.work[0].who.email === EM.ann && !wk.office.length, '"🙋 I’m qualifying this" → assigned to that admin, no office step', wk);
@@ -151,9 +154,11 @@ function depsFor(st, o){
   T = WED10 + 3 * H; r = await Q.sweep(d);
   ok(!rec.bells.length && !rec.todos.length, 'the next sweep: nothing again', { r, b: rec.bells });
   T = Date.parse('2026-12-17T14:00:00Z'); r = await Q.sweep(d);
+  ok(!rec.bells.filter(b => /^lq:queue:/.test(b.key)).length, 'PMTEXTONLY: Thu 8 AM (2 + 4 business h, under 48 h) → not open to everyone yet', rec.bells);
+  T = WED10 + 48 * H + 60e3; r = await Q.sweep(d);   /* BEFORE→AFTER (PMTEXTONLY): the queue 🔔 at 2 + 4 business h → at 48 h */
   const qb = rec.bells.filter(b => /^lq:queue:/.test(b.key));
-  ok(qb.length === 1 && qb[0].to.slice().sort().join() === aud.join(), '2 + 4 business h: one 🔔 to every PM, APM and estimator', rec.bells);
-  ok(/A lead is unclaimed — take it if you're interested: Sam Sample/.test(qb[0].title) && /Bartlett, TN/.test(qb[0].body) && /Roof repair/.test(qb[0].body) && /Website/.test(qb[0].body) && qb[0].link === '#lq=LEADIN-1', 'the 🔔 shows the lead: name, area, job type, source, and opens it', qb[0]);
+  ok(qb.length === 1 && qb[0].to.slice().sort().join() === aud.join(), '48 h: one 🔔 to every PM, APM and estimator', rec.bells);
+  ok(qb[0] && /New unclaimed lead open to everyone: Sam Sample/.test(qb[0].title)   /* BEFORE→AFTER (PMTEXTONLY): "🙋 A lead is unclaimed — take it if you're interested" */ && /Bartlett, TN/.test(qb[0].body) && /Roof repair/.test(qb[0].body) && /Website/.test(qb[0].body) && qb[0].link === '#lq=LEADIN-1', 'the 🔔 shows the lead: name, area, job type, source, and opens it', qb[0]);
   ok(!rec.bells.some(b => b.to.includes(EM.olive) || b.to.includes(EM.ann)), 'the office and admins are not in the queue 🔔');
   ok(!SMS.length, 'bells only — never a text');
   const off = depsFor(casStore([web('LI-1', WED10)]), { isOn: async () => false });

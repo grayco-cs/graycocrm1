@@ -254,7 +254,7 @@ function guardClaim(st, email, o, now, cap){
   if (o.emergency || k.fixed) return { ok: true };
   const g = guardPrune(st, now), at = new Date(now).toISOString(), today = centralDay(now);
   const keys = [];
-  if (!k.convo) { const nt = normText(o.text); if (nt) keys.push('m:' + nt); if (s(o.key)) keys.push('k:' + k.id + ':' + s(o.key)); }
+  if (!k.convo) { const nt = normText(o.text); if (nt && !(o.keyOnly && s(o.key))) keys.push('m:' + nt); if (s(o.key)) keys.push('k:' + k.id + ':' + s(o.key)); }   /* PMTEXTONLY: keyOnly — the caller's own once-rule (one text per assignment: given back = a new one) */
   const log = why => { g.log.push({ at, to: e, kind: k.id, why, text: clip(o.text, 120) }); if (g.log.length > 200) g.log = g.log.slice(-200); return { ok: false, why }; };
   if (keys.some(x => g.k24[e + '|' + x])) return log('dup');
   if (!k.convo && !k.uncapped) {
