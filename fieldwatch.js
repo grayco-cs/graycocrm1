@@ -136,7 +136,7 @@ try {
   var host = s(LOC.hostname).toLowerCase(), pth = s(LOC.pathname);
   var KIND0 = /(^|\.)portal\.grayco-cs\.com$/.test(host) || /\/portal\.html$/i.test(pth) ? 'portal' : /(^|\.)bids\.grayco-cs\.com$/.test(host) || /\/subportal(\/|$)/i.test(pth) ? 'bids' : 'crm';
   var CTX = { app: '', role: '', view: '' };   /* what the page tells us (_gcFieldWatch.set) */
-  var Q = {}, QN = 0, sentN = 0, lastSend = 0, hiddenSeen = !!D.hidden, usableAt = 0, loadAt = 0, blankDone = false, slowDone = false, log = [];
+  var Q = {}, QN = 0, sentN = 0, lastSend = 0, hiddenSeen = !!D.hidden, usableAt = 0, loadAt = 0, blankDone = false, slowDone = false, log = [], LIS = [];   /* LIS: patch CRMWATCH — listeners fed every problem (the CRM's 🩺 App problems) */
   var PAGE = 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   var FAM = CORE.family(NAV.userAgent);
 
@@ -192,6 +192,7 @@ try {
     try {
       if (!it || CORE.KINDS.indexOf(it.k) < 0) return;
       it.m = CORE.scrub(it.m, 160); it.f = CORE.fileOk(it.f) || ''; it.s = view();
+      for (var li = 0; li < LIS.length; li++) { try { LIS[li]({ k: it.k, m: it.m, s: it.s }, !!fromTimer); } catch (e) {} }   /* patch CRMWATCH: the same hooks feed 🩺 App problems (no second handler) */
       var key = [it.k, it.m, it.f, it.l || 0].join('|');
       var q = Q[key];
       if (q) { q.n++; if (it.ms && it.ms > (q.ms || 0)) q.ms = it.ms; }
@@ -260,7 +261,7 @@ try {
   }); } catch (e) {}
 
   /* ── 2. failed calls to our functions and Supabase (the answer is passed through untouched) ── */
-  var SKIP = /\/\.netlify\/functions\/(fieldwatch|bootwatch|portalwatch|problem-report)\b/;
+  var SKIP = /\/\.netlify\/functions\/(fieldwatch|bootwatch|portalwatch|problem-report|crm-errlog)\b/;   /* patch CRMWATCH: + crm-errlog (its own reports never loop back) */
   function callName(u, m, body){
     var x = s(u), hostPart = '', p = x;
     var mm = /^https?:\/\/([^\/?#]+)([^?#]*)/i.exec(x); if (mm) { hostPart = mm[1].toLowerCase(); p = mm[2]; }
@@ -389,6 +390,7 @@ try {
   W._gcFieldWatch = {
     set: function(o){ try { if (o && typeof o === 'object') { if (o.app) CTX.app = s(o.app); if (o.role) CTX.role = s(o.role); if (o.view != null) CTX.view = s(o.view); if (o.ready) CTX.ready = true; } } catch (e) {} },
     state: function(){ return { app: app(), role: role(), view: view(), build: build(), queued: QN, sent: sentN, usableAt: usableAt, log: log.slice() }; },
+    on: function(fn){ try { if (typeof fn === 'function' && LIS.length < 5) LIS.push(fn); } catch (e) {} },   /* patch CRMWATCH: fn({ k, m, s }, fromTimer) for every problem */
     queue: function(){ return Object.keys(Q).map(function(k){ var q = Q[k]; return { k: q.k, m: q.m, n: q.n }; }); },
     core: CORE
   };

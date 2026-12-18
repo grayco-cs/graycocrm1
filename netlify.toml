@@ -104,6 +104,11 @@
 [functions."planpick-scheduled"]
   schedule = "15 10,11 * * *"
 
+# patch CRMWATCH: 🩺 the app watch e-mail — 8:40 AM and 8:20 PM Central. UTC cron for both CST and CDT (01:20 / 02:20 and 13:40 / 14:40 UTC);
+# only the run at 8:40 AM / 8:20 PM Central acts, and only when App problems has something new or growing (subject "[GrayCo app watch] N problems")
+[functions."crm-errwatch-scheduled"]
+  schedule = "20,40 1,2,13,14 * * *"
+
 # 🏛 Planning pipeline (patch PLANSCAN, plan-scan.js): Sundays 08:23–12:23 UTC (about 2–7 AM Central) — five passes of the weekly
 # planning-commission / zoning / council agenda scan (each hands ≤ 13 min to plan-scan-background); the last one sends the in-CRM notice.
 [functions."plan-scan-scheduled"]
