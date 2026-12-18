@@ -868,3 +868,8 @@ body.mit-off .mit-only { display: none !important; }
 .show-btns { display: flex; gap: 6px; padding: 6px 4px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
 .show-btns button { flex: 1; font-size: 12px; }
 #v-show.on { color: #fff; }
+
+/* Match photo: guess the inside */
+.pm-guess { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.pm-guess select { flex: 1; min-width: 0; }
+.pm-chk { display: flex; align-items: center; gap: 8px; font-size: 13px; }

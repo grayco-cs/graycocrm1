@@ -339,7 +339,7 @@ const app = {
     this.tourCaption = t => { const c = $('#tour-cap'); c.textContent = t; c.hidden = !t; };
     this.onTourEnd = () => { $('#v-tour').classList.remove('on'); $('#v-tour').textContent = '🎬 Tour'; };
     $('#v-tour').addEventListener('click', e => { const L = live(); if (!L) return; if (L.touring) { L.stopTour(); return; } e.currentTarget.classList.add('on'); e.currentTarget.textContent = '■ Stop tour'; L.tour({ record: false }); });
-    this.onRecord = (on, blob) => { $('#v-rec').classList.toggle('rec', on); $('#v-rec').textContent = on ? '■ Stop recording' : '⏺ Record'; if (!on && blob) this.toast(`Video saved to your computer (${(blob.size / 1048576).toFixed(1)} MB).`); };
+    this.onRecord = (on, blob) => { $('#v-rec').classList.toggle('rec', on); $('#v-rec').textContent = on ? '■ Stop video' : '⏺ Video'; if (!on && blob) this.toast(`Video saved to your computer (${(blob.size / 1048576).toFixed(1)} MB).`); };
     $('#v-rec').addEventListener('click', () => { const L = live(); if (!L) return; L.record(!L.recorder); });
     // Show ▾: turn furniture, art, rugs … on and off in 3D (the estimate is not changed)
     const drawShow = () => {

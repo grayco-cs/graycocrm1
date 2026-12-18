@@ -8,6 +8,12 @@
 //     square it with "Turn picture").
 //   • Google Earth / satellite: opens the job address there, to take the screenshots. (PlanBuilder can't pull Google's
 //     imagery itself: that needs Google's own app or a paid key.)
+//   • 🏠 Guess the inside: once the outside walls are traced over the satellite photo, lay out the rooms a house that
+//     shape and size usually has (guessrooms.js). Everything it adds is marked unverified with a plan question.
+
+import { guessInside, clearGuess } from './guessrooms.js';
+import { autoFurnish } from './styles.js';
+import { autoRoof } from './model.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => 'ph' + Math.random().toString(36).slice(2, 9);
@@ -42,7 +48,7 @@ function shrink(file, max = 1600) {
 export function installPhotoMatch(app) {
   const pane = document.getElementById('view-pane');
   if (!pane) return;
-  const S = { open: false, cur: null, mode: 'overlay', opacity: 0.5 };
+  const S = { open: false, cur: null, mode: 'overlay', opacity: 0.5, street: 'bottom', garage: 'none', beds: 0, furnish: true, last: null };
   const photos = () => (app.project.refPhotos = app.project.refPhotos || []);
 
   // the toolbar button
@@ -122,7 +128,17 @@ export function installPhotoMatch(app) {
         <button class="btn small" id="pm-plan" title="For a straight-down satellite photo: trace over it on the 2D plan">Use on 2D plan</button>
         <button class="btn small danger" id="pm-del">Remove</button>
       </div>
-      <p class="pm-hint">${p.cam ? 'The model lines up to this photo when you pick it.' : 'Turn and zoom the model (drag, scroll) until it sits over the photo, then save the view.'}</p>` : ''}`;
+      <p class="pm-hint">${p.cam ? 'The model lines up to this photo when you pick it.' : 'Turn and zoom the model (drag, scroll) until it sits over the photo, then save the view.'}</p>` : ''}
+      <div class="pm-guess">
+        <b>🏠 Guess the inside</b>
+        <p class="pm-hint">Trace the outside walls over the satellite photo on the 2D plan, then let PlanBuilder lay out the rooms a house this shape and size usually has. It is a guess: every room is marked to check on site.</p>
+        <label class="pm-row">Street side<select id="pm-street">${[['bottom', 'Bottom of the plan'], ['top', 'Top of the plan'], ['left', 'Left of the plan'], ['right', 'Right of the plan']].map(([v, t]) => `<option value="${v}"${S.street === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="pm-row">Garage<select id="pm-garage">${[['none', 'No garage'], ['left', 'On the left (from the street)'], ['right', 'On the right (from the street)']].map(([v, t]) => `<option value="${v}"${S.garage === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="pm-row">Bedrooms<select id="pm-beds">${[[0, 'By the size'], [2, '2'], [3, '3'], [4, '4'], [5, '5']].map(([v, t]) => `<option value="${v}"${S.beds === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="pm-chk"><input type="checkbox" id="pm-furn"${S.furnish ? ' checked' : ''}> Furnish the rooms</label>
+        <div class="pm-btns"><button class="btn small primary" id="pm-guess">Guess the rooms</button>${app.level && app.level.rooms.some(r => r.guess) ? '<button class="btn small" id="pm-unguess">Take the guess out</button>' : ''}</div>
+        ${S.last ? `<p class="pm-hint" id="pm-guess-msg">${esc(S.last)}</p>` : ''}
+      </div>`;
     panel.querySelector('#pm-close').onclick = () => toggle(false);
     const drop = panel.querySelector('#pm-drop');
     drop.onclick = pick; drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
@@ -130,6 +146,12 @@ export function installPhotoMatch(app) {
     drop.ondragleave = () => drop.classList.remove('over');
     drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); add([...(e.dataTransfer.files || [])]); };
     panel.querySelectorAll('.pm-thumb').forEach(b => { b.onclick = () => choose(b.dataset.id); });
+    panel.querySelector('#pm-street').onchange = e => { S.street = e.target.value; };
+    panel.querySelector('#pm-garage').onchange = e => { S.garage = e.target.value; };
+    panel.querySelector('#pm-beds').onchange = e => { S.beds = +e.target.value; };
+    panel.querySelector('#pm-furn').onchange = e => { S.furnish = e.target.checked; };
+    panel.querySelector('#pm-guess').onclick = () => guess();
+    const ug = panel.querySelector('#pm-unguess'); if (ug) ug.onclick = () => unguess();
     if (!p) return;
     panel.querySelectorAll('.pm-seg button').forEach(b => { b.onclick = () => { S.mode = b.dataset.m; layout(); draw(); }; });
     const op = panel.querySelector('#pm-op'); if (op) op.oninput = () => { S.opacity = +op.value; layout(); };
@@ -148,6 +170,39 @@ export function installPhotoMatch(app) {
     };
   }
 
+  // ---------- 🏠 guess the inside ----------
+  const qid = L => 'guess-' + L.id;
+  function guess() {
+    const P = app.project, L = app.level; if (!L) return null;
+    const had = L.items.filter(it => it.guess).map(it => it.id);
+    L.items = L.items.filter(it => !it.guess);
+    const r = guessInside(L, { street: S.street, garage: S.garage, bedrooms: S.beds, catalog: app.catalog, questionId: qid(L) });
+    if (!r.ok) { if (had.length) app.commit('Guess taken out'); S.last = r.why; app.toast(r.why); draw(); return r; }
+    // the plan question that keeps it marked "check on site" (2D, 3D and the estimate) until someone answers it
+    P.planQuestions = (P.planQuestions || []).filter(q => q.id !== qid(L));
+    P.planQuestions.push({ id: qid(L), kind: 'guess', sheet: '', text: `${L.name || 'This floor'}: the rooms, inside walls, doors, windows (and the roof, if it had none) were GUESSED from the outside of the house (Google Earth). Walk it and fix the plan, then mark it checked.`, choices: [{ label: 'Checked on site', value: 'checked' }] });
+    if (!(P.roofs || []).some(x => x.levelId === L.id) && L === P.levels[P.levels.length - 1]) { try { const rf = autoRoof(P, L); if (rf) rf.guess = true; } catch (e) { console.warn(e); } }   // no roof yet: a plain one over the outline
+    let n = 0;
+    if (S.furnish) {
+      const before = new Set(L.items.map(it => it.id));
+      try { n = autoFurnish(L, r.rooms.filter(x => !x.garage), P.style || 'farmhouse', app.catalog); } catch (e) { console.warn(e); }
+      L.items.forEach(it => { if (!before.has(it.id)) it.guess = true; });
+    }
+    const rooms = r.rooms.filter(x => !x.garage).length;
+    S.last = `Guessed ${rooms} rooms with ${r.bedrooms} bedroom${r.bedrooms === 1 ? '' : 's'} in about ${r.sf.toLocaleString()} SF${n ? `, furnished with ${n} pieces` : ''}. ${r.notes.join(' ')}`.trim();
+    app.commit(`Rooms guessed from the outside (${r.bedrooms} bedrooms)`);
+    app.toast(S.last);
+    draw();
+    return r;
+  }
+  function unguess() {
+    const P = app.project, L = app.level; if (!L) return;
+    clearGuess(L); L.items = L.items.filter(it => !it.guess);
+    P.roofs = (P.roofs || []).filter(x => !x.guess);
+    P.planQuestions = (P.planQuestions || []).filter(q => q.id !== qid(L));
+    S.last = null; app.commit('Guess taken out'); draw();
+  }
+
   function toggle(on) {
     S.open = on == null ? !S.open : !!on;
     btn.classList.toggle('on', S.open);
@@ -161,5 +216,5 @@ export function installPhotoMatch(app) {
 
   // a different job: close the photo
   app.photoMatchReset = () => { S.cur = null; layout(); draw(); };
-  app.photoMatch = { add, choose, toggle, state: S, lineUp };
+  app.photoMatch = { add, choose, toggle, state: S, lineUp, guess, unguess };
 }
