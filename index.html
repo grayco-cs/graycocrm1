@@ -94044,6 +94044,7 @@ window._gcForceFixSchedule = async function(silent){
   };
 
   // Compute the pay DATE for a commission period, per the PM's schedule rule.
+  /* COMMPAYDAY: an old copy — the Pay structures one (turnedIn, who) further down the page replaces it at load; no caller uses (pmName, periodEnd). */
   window._gcCommissionPayDate = async function(pmName, periodEnd){
     var sch=await idbGet(SKEY); sch=(sch&&typeof sch==='object')?sch:{};
     var rule = sch[pmName] || { type:'followingFriday', cutoffDay:3 };
@@ -103573,7 +103574,7 @@ window._gcPayApprove = function(day){
     var closedOn = opts.closedOn || proj.completionDate || proj.endDate || ymd(new Date());
     var earnedPeriod = window._gcPayPeriodContaining(closedOn);
     // Paid by the commission rule (Wednesday cut-off, that Friday); a week later without it.
-    var _when = null; try{ _when = window._gcCommissionPayDate ? window._gcCommissionPayDate(closedOn, proj.pm||'') : null; }catch(e){}
+    var _when = null; try{ _when = (window._gcStaffCommissionPayDate||window._gcCommissionPayDate) ? (window._gcStaffCommissionPayDate||window._gcCommissionPayDate)(closedOn, proj.pm||'') : null; /* COMMPAYDAY */ }catch(e){}
     var payEnd = (_when && typeof _when.then!=='function' && _when.payDate) ? d(_when.payDate) : new Date(d(earnedPeriod.payday).getTime()+7*86400000);
     var payPeriod = window._gcPayPeriodFor(ymd(payEnd));
 
@@ -107498,7 +107499,8 @@ window._gcQueueCommissionForJob = async function(pid, opts){
   var _bring=(_sh && _sh.bringer && _sh.bringerAmt>0) ? _sh : null;
   if(!(amt>0) && !_bring) return {ok:false, why:(_sh&&_sh.method==='unbilled')?'nothing billed yet — no commission':'no commission owed on this job', calc:calc, costs:costs, pay:_sh};
 
-  var payDate=window._gcCommissionPayDate ? window._gcCommissionPayDate(opts.turnedIn||today(), pm).payDate : window._gcNextPayrollDate(today());
+  var _cpd=window._gcStaffCommissionPayDate||window._gcCommissionPayDate;   /* COMMPAYDAY: a staff commission → the next payday */
+  var payDate=_cpd ? _cpd(opts.turnedIn||today(), pm).payDate : window._gcNextPayrollDate(today());
 
   /* ONE commission check per job, ever. Re-working a commission (a cost turns
      up late, someone forces a recalculation) must REPLACE the check that is
@@ -107526,7 +107528,7 @@ window._gcQueueCommissionForJob = async function(pid, opts){
   var rec2=null;
   try{
     if(_bring && window._gcDraftCheck){
-      var _pd2=window._gcCommissionPayDate ? window._gcCommissionPayDate(opts.turnedIn||today(), _bring.bringer).payDate : payDate;
+      var _pd2=_cpd ? _cpd(opts.turnedIn||today(), _bring.bringer).payDate : payDate;
       rec2=window._gcDraftCheck({ dir:'out', emp:_bring.bringer, amount:r2(_bring.bringerAmt), type:'commission',
         ref:(job.name||job.address||pid)+' — handoff, brought in', jobId:pid, payDate:_pd2 });
     }
@@ -114625,13 +114627,25 @@ window._gcAlwaysThisFriday = function(who){ var k=low(who); return !!(k && alway
 window._gcSetAlwaysThisFriday = function(who, on){ var k=low(who); if(!k) return false; var m=alwaysMap(); if(on) m[k]=true; else delete m[k]; lsPut('gc_always_this_friday', m); return !!on; };
 /* __GC_NOPAYFRIDAY__ (owner 12/18): the per-person "always this Friday" is not read for staff any more (W-2 pay goes out every 2 weeks);
    the stored list is kept. A staff member's date → the payday on or after the weekly Friday; no person (a sub's bill) → the weekly Friday. */
+/* __GC_COMMPAYDAY__ (owner: "Commission comes on the next real payday for adp turn in by Wednesday paid next Friday if that falls
+   on the same week and the following if it's the next week"): a staff commission starts from THAT week's Friday (weeks after = 0,
+   whatever the shared check-run setting says — sub check runs may keep weeks after = 1) and goes to the payday on or after it.
+   A 1099 keeps that week's Friday. No person = a sub's bill: the saved check-run timing, unchanged. */
 window._gcCommissionPayDate = function(turnedIn, who){
-  var _r=weekPayDate(turnedIn);
-  try{ if(who && window._gcNoPayFri) return window._gcNoPayFri.snap(_r, who); }catch(_np){}
+  if(!who) return weekPayDate(turnedIn);
+  var _r=weekPayDate(turnedIn, true);
+  try{ if(window._gcNoPayFri) return window._gcNoPayFri.snap(_r, who); }catch(_np){}
   return _r;
 };
-function weekPayDate(turnedIn){
+/* a staff commission's date, also when no person is known (staff screens): the next payday */
+window._gcStaffCommissionPayDate = function(turnedIn, who){
+  var _r=weekPayDate(turnedIn, true);
+  try{ if(window._gcNoPayFri) return who ? window._gcNoPayFri.snap(_r, who) : window._gcNoPayFri.forStaff(_r); }catch(_np){}
+  return _r;
+};
+function weekPayDate(turnedIn, staff){
   var s=ruleSettings();
+  if(staff) s.weeksAfter=0;
   var d=dt(turnedIn)||new Date();
   var day=d.getDay();
   var made = day<=s.cutoffDay;                 // Sun–Wed makes this week's cut-off
@@ -114643,8 +114657,8 @@ function weekPayDate(turnedIn){
   return {
     turnedIn: iso(d), cutoff: iso(cut), payDate: iso(pay), madeCutoff: made,
     rule: made
-      ? 'Turned in '+iso(d)+' — made the Wednesday '+iso(cut)+', so it pays the following Friday, '+iso(pay)+'.'
-      : 'Turned in '+iso(d)+' — after Wednesday, so it waits for the '+iso(cut)+' cut-off and pays Friday '+iso(pay)+'.'
+      ? 'Turned in '+iso(d)+' — made the Wednesday '+iso(cut)+' cut-off, so it\'s paid Friday '+iso(pay)+'.'
+      : 'Turned in '+iso(d)+' — after the Wednesday cut-off, so it counts for the '+iso(cut)+' cut-off and is paid Friday '+iso(pay)+'.'
   };
 };
 
@@ -114656,7 +114670,7 @@ function weekPayDate(turnedIn){
     var w=async function(pid, opts){
       opts=opts||{};
       var turnedIn=opts.turnedIn||today();
-      var when=window._gcCommissionPayDate(turnedIn, (function(){ try{ var j=((window._crm&&window._crm.projects)||[]).find(function(x){ return x&&x.id===pid; }); return (j&&(j.pm||j.soldBy))||''; }catch(e){ return ''; } })());
+      var when=(window._gcStaffCommissionPayDate||window._gcCommissionPayDate)(turnedIn, (function(){ try{ var j=((window._crm&&window._crm.projects)||[]).find(function(x){ return x&&x.id===pid; }); return (j&&(j.pm||j.soldBy))||''; }catch(e){ return ''; } })());
       var out=await f.call(this, pid, opts);
       try{
         if(out && out.ok){
@@ -114827,7 +114841,7 @@ window._gcCommissionForJob = function(job, opts){
   steps.push({label:(pm||'PM')+' share ('+n2(rule.pmShare)+'%)', amount:pmShare, bold:true});
   steps.push({label:'GrayCo share ('+r2(100-n2(rule.pmShare))+'%)', amount:gcShare});
 
-  var when=window._gcCommissionPayDate(opts.turnedIn||today());
+  var when=window._gcStaffCommissionPayDate(opts.turnedIn||today(), pm);   /* COMMPAYDAY: staff → the next payday */
 
   return { pm:pm, sourceKey:key, sourceLabel:rule.label, overheadPct:n2(rule.overhead),
            pmPct:n2(rule.pmShare), revenue:revenue, msTax:msTax, overhead:overhead,
@@ -114850,8 +114864,7 @@ window._gcOpenPayRules = async function(){
   ov.style.cssText='position:fixed;inset:0;z-index:2147483500;background:rgba(6,12,20,.86);display:flex;'
     +'align-items:flex-start;justify-content:center;padding:18px;overflow:auto;font-family:Arial,sans-serif';
 
-  var sample=window._gcCommissionPayDate(today());
-  try{ if(window._gcNoPayFri) sample=window._gcNoPayFri.forStaff(sample); }catch(_np){}   /* NOPAYFRIDAY: staff are paid on the payday (every 2 weeks) */
+  var sample=window._gcStaffCommissionPayDate(today());   /* NOPAYFRIDAY + COMMPAYDAY: staff are paid on the next payday (every 2 weeks) */
 
   function srcRow(k){
     var r=all[k];
@@ -114986,19 +114999,22 @@ function is1099(p){ try { var C = W._gcPayReviewCore; return !!(C && p && C.is10
 function isAdmin(){ try { if (W.__GC_PAY && typeof W.__GC_PAY.isAdmin === 'function') return !!W.__GC_PAY.isAdmin(); } catch (e) {} try { return !!(W._gcPayrollIsAdmin && W._gcPayrollIsAdmin()); } catch (e2) { return false; } }
 /* the payday (every 2 weeks) on or after a day; '' when the pay calendar is not loaded */
 function paydayOn(d){ try { var p = W._gcPayPeriodFor ? W._gcPayPeriodFor(s(d).slice(0, 10)) : null; return p && p.payday ? s(p.payday).slice(0, 10) : ''; } catch (e) { return ''; } }
+function dayName(d){ var x = new Date(s(d).slice(0, 10) + 'T12:00:00Z'); return isNaN(x) ? '' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][x.getUTCDay()]; }
+/* COMMPAYDAY (owner: "turn in by Wednesday paid next Friday if that falls on the same week and the following if it's the next week") */
 function moved(res, pd){
   return Object.assign({}, res, { payDate: pd, weekFriday: res.payDate, biweekly: true,
-    rule: 'Turned in ' + res.turnedIn + ' — ' + (res.madeCutoff ? 'made the Wednesday ' + res.cutoff : 'after Wednesday, so it waits for the ' + res.cutoff + ' cut-off') + '; W-2 pay goes out every 2 weeks, so it is paid on the payday, ' + pd + '.' });
+    rule: 'Turned in ' + res.turnedIn + ' — ' + (res.madeCutoff ? 'made the Wednesday ' + res.cutoff + ' cut-off, so it\'s paid' : 'after the Wednesday cut-off, so it counts for the ' + res.cutoff + ' cut-off and is paid')
+      + ' ' + dayName(pd) + ' ' + pd + ' — the next payday (W-2 pay goes out every 2 weeks).' });
 }
 /* a staff member's commission date (the weekly rule's Friday → the payday on or after it). No person = a sub's bill: unchanged. */
 function snap(res, who){
   if (!res || !res.payDate || !s(who)) return res;
   var u = staffUser(who); if (u && is1099(u)) return res;   /* a 1099 contractor may be paid weekly */
   var pd = paydayOn(res.payDate);
-  return pd && pd !== res.payDate ? moved(res, pd) : res;
+  return pd ? moved(res, pd) : res;   /* COMMPAYDAY: the payday words also when that week's Friday is the payday */
 }
 /* the same for the Pay structures screen's "turned in today" sample (staff, every 2 weeks) */
-function forStaff(res){ if (!res || !res.payDate) return res; var pd = paydayOn(res.payDate); return pd && pd !== res.payDate ? moved(res, pd) : res; }
+function forStaff(res){ if (!res || !res.payDate) return res; var pd = paydayOn(res.payDate); return pd ? moved(res, pd) : res; }
 /* how many staff had the old setting on (subs that share the stored list are not counted) */
 function count(){
   var m = lsGet(OLD_KEY); if (!m || typeof m !== 'object') return 0;
@@ -223692,7 +223708,7 @@ function commissionLine(){
 /* the payroll engine's own rule (patch AUTO-PAY: Wednesday cut-off, that Friday) — never recomputed here */
 var PAYC = { k: '', v: null };
 function payDate(){
-  var f = W._gcCommissionPayDate; if (typeof f !== 'function') return null;
+  var f = W._gcStaffCommissionPayDate || W._gcCommissionPayDate; if (typeof f !== 'function') return null;   /* COMMPAYDAY */
   var k = today() + '|' + myName(); if (PAYC.k === k) return PAYC.v;
   PAYC.k = k; PAYC.v = null;
   try {

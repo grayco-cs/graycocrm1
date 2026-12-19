@@ -24,19 +24,22 @@ function is1099(p){ try { var C = W._gcPayReviewCore; return !!(C && p && C.is10
 function isAdmin(){ try { if (W.__GC_PAY && typeof W.__GC_PAY.isAdmin === 'function') return !!W.__GC_PAY.isAdmin(); } catch (e) {} try { return !!(W._gcPayrollIsAdmin && W._gcPayrollIsAdmin()); } catch (e2) { return false; } }
 /* the payday (every 2 weeks) on or after a day; '' when the pay calendar is not loaded */
 function paydayOn(d){ try { var p = W._gcPayPeriodFor ? W._gcPayPeriodFor(s(d).slice(0, 10)) : null; return p && p.payday ? s(p.payday).slice(0, 10) : ''; } catch (e) { return ''; } }
+function dayName(d){ var x = new Date(s(d).slice(0, 10) + 'T12:00:00Z'); return isNaN(x) ? '' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][x.getUTCDay()]; }
+/* COMMPAYDAY (owner: "turn in by Wednesday paid next Friday if that falls on the same week and the following if it's the next week") */
 function moved(res, pd){
   return Object.assign({}, res, { payDate: pd, weekFriday: res.payDate, biweekly: true,
-    rule: 'Turned in ' + res.turnedIn + ' — ' + (res.madeCutoff ? 'made the Wednesday ' + res.cutoff : 'after Wednesday, so it waits for the ' + res.cutoff + ' cut-off') + '; W-2 pay goes out every 2 weeks, so it is paid on the payday, ' + pd + '.' });
+    rule: 'Turned in ' + res.turnedIn + ' — ' + (res.madeCutoff ? 'made the Wednesday ' + res.cutoff + ' cut-off, so it\'s paid' : 'after the Wednesday cut-off, so it counts for the ' + res.cutoff + ' cut-off and is paid')
+      + ' ' + dayName(pd) + ' ' + pd + ' — the next payday (W-2 pay goes out every 2 weeks).' });
 }
 /* a staff member's commission date (the weekly rule's Friday → the payday on or after it). No person = a sub's bill: unchanged. */
 function snap(res, who){
   if (!res || !res.payDate || !s(who)) return res;
   var u = staffUser(who); if (u && is1099(u)) return res;   /* a 1099 contractor may be paid weekly */
   var pd = paydayOn(res.payDate);
-  return pd && pd !== res.payDate ? moved(res, pd) : res;
+  return pd ? moved(res, pd) : res;   /* COMMPAYDAY: the payday words also when that week's Friday is the payday */
 }
 /* the same for the Pay structures screen's "turned in today" sample (staff, every 2 weeks) */
-function forStaff(res){ if (!res || !res.payDate) return res; var pd = paydayOn(res.payDate); return pd && pd !== res.payDate ? moved(res, pd) : res; }
+function forStaff(res){ if (!res || !res.payDate) return res; var pd = paydayOn(res.payDate); return pd ? moved(res, pd) : res; }
 /* how many staff had the old setting on (subs that share the stored list are not counted) */
 function count(){
   var m = lsGet(OLD_KEY); if (!m || typeof m !== 'object') return 0;
