@@ -13,10 +13,14 @@ The fixes found by the role-by-role full-day walk (tools/tests/test_ROLEDAY.mjs)
   4. 👋 The ONE welcome card (patch PMJAN, #_gcHelpWelcome) — no second card:
      a. it was marked "seen" the moment it was drawn, so when the page reloaded right after (the first open after an update reloads
         the page), a brand-new PM never saw it again (PMDAYONE 1.5 on a busy machine). It is now marked seen when the person taps
-        ▶ Take the tour or Later; until then it comes back on the next open (still folding into "👋 Start here" after 30 s).
-     b. for the PM tour, while the person's start date is in the last 14 days (or not set), it carries a short "Your first days" list
-        (📱 mobile number, 🪪 ID photo, ⏱ clock in, 🙋 Unclaimed leads, how an estimate is sent), by ROLE, never an admin.
-        tools/roleday2_block.js is carried word for word; index.html's PMJAN block and tools/pmjan_block.js get the same edits.
+        ▶ Take the tour, Later or a screen button; until then it comes back on the next open.
+     b. GETTING STARTED for the PM tour: "Your first days", "⚙ Your automations" (opens the person's own My automations panel) and
+        "How do I…" for every main area, each with a button to its screen (tools/roleday2_block.js, word for word).
+     c. it shows by itself only for staff in their first 14 days (by ROLE + start date; never an admin); any time from
+        💎 → ❓ Help Center → 👋 Getting started, or the phone's ☰ More → ❓ Help (index.html + tools/fieldportal.js).
+     index.html's PMJAN block and tools/pmjan_block.js get the same edits.
+  6. The Project Manager role's left menu (by ROLE; an APM and an admin's 👁 View as PM too) leaves out 📣 Marketing, 🏠 RoofScout,
+     🏢 Cordova Club, 📧 Gmail, 🧠 Business Brain, ▦ Products and 🏗 Large Job CRMs. Admins and other roles keep them.
 Usage: python3 tools/patch_ROLEDAY2.py [index.html]      Run twice: the second run prints "already patched".
 """
 import sys, pathlib
@@ -74,7 +78,9 @@ if LOJS.exists():
         LOJS.write_text(t.replace(PL_OLD, PL_NEW), encoding='utf-8')
 
 # 6. 👋 the PMJAN welcome card: marked seen on ▶ Take the tour / Later (not when drawn); the "Your first days" rows (W._gcRdStart)
-PJ = [("  try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {}\n",
+PJ = [("  if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }",
+       "  if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; if (W._gcRdStart && !W._gcRdStart.auto(u)) return false; }   /* patch ROLEDAY2: by itself only for staff in their first 14 days (role + start date); any time from ❓ Help */"),
+      ("  try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {}\n",
        "  var markSeen = function(){ try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {} };   /* patch ROLEDAY2: seen when he taps the tour or Later — a reload right after the card is drawn (the first open after an update) no longer hides it for good */\n"),
       ("  var close = function(){ shut = true; t.remove(); };",
        "  var close = function(){ shut = true; markSeen(); t.remove(); };"),
@@ -94,6 +100,18 @@ if PJJS.exists():
             t2 = t2.replace(a, b)
         PJJS.write_text(t2, encoding='utf-8')
 
+# 7. the phone's ☰ More → ❓ Help: 👋 Getting started (opens the Welcome card) — index.html and tools/fieldportal.js
+FP_OLD = "'<a class=\"gcfp-sm\" data-g=\"guide\" href=\"' + GUIDE + '\" target=\"_blank\" rel=\"noopener\">📘 Getting started for '"
+FP_NEW = "'<button type=\"button\" class=\"gcfp-sm\" data-rd-welcome=\"phone\">👋 Getting started (how do I…)</button>' + /* patch ROLEDAY2 */ " + FP_OLD
+rep(FP_OLD, FP_NEW)
+FPJS = ROOT / 'tools' / 'fieldportal.js'
+if FPJS.exists():
+    t3 = FPJS.read_text(encoding='utf-8')
+    if 'patch ROLEDAY2' not in t3:
+        if t3.count(FP_OLD) != 1:
+            sys.exit('fieldportal.js anchor not found once')
+        FPJS.write_text(t3.replace(FP_OLD, FP_NEW), encoding='utf-8')
+
 # 4. the block (W._gcRdStart rows, W._gcRdPay) (the block, word for word)
 BLOCK = (ROOT / 'tools' / 'roleday2_block.js').read_text(encoding='utf-8')
 ANCHOR = '<script id="gc-patch-myday">'
@@ -102,4 +120,4 @@ if src.count(ANCHOR) != 1:
 src = src.replace(ANCHOR, '<script id="gc-patch-roleday2">\n' + BLOCK.strip() + '\n</script>\n' + ANCHOR)
 
 PATH.write_text(src, encoding='utf-8')
-print('patched ROLEDAY2: estimate phone prefill, My day empty state, draw payment sheet (no prompt), welcome card seen-on-tap + first-days rows, PM add-lead assign box locked')
+print('patched ROLEDAY2: estimate phone prefill, My day empty state, draw payment sheet (no prompt), Getting started in the welcome card (+ Help entries), PM day-one menu, PM add-lead assign box locked')

@@ -159,6 +159,9 @@ try {
   console.log('\n1 · the admin adds a new PM; his first sign-in');
   ({ A } = await boot('admin', ADM, { users: 3 }));
   await kit(A); await sleep(3000);
+  const navA = await navOf(A);
+  const keepA = ['RoofScout', 'Cordova Club', 'Gmail', 'Business Brain', 'Products', 'Large Job CRMs'].filter(w => !navA.some(n => n.indexOf(w) >= 0));
+  ok('1.0', keepA.length === 0, 'the admin\'s sidebar keeps RoofScout, Cordova Club, Gmail, Business Brain, Products and Large Job CRMs (only the PM role\'s day-one menu leaves them out)', '', 'missing: ' + keepA.join(', '));
   await view(A, 'admin'); await sleep(2500);
   const addBtn = await A.ev(() => { const b = [...document.querySelectorAll('button')].find(b => __vis(b) && /^\+ Add Employee$/.test(b.innerText.trim())); if (b) b.click(); return !!b; });
   await sleep(1500);
@@ -212,7 +215,7 @@ try {
   const adminOnly = ['Payroll', 'Accounting', '⚙ Admin', 'Invoices', 'Payments', 'Integrations', 'Office'].filter(w => nav.some(n => n === w || n.endsWith(' ' + w) || n.indexOf(w) >= 0 && /Payroll|Accounting|Admin|Integrations/.test(w)));
   ok('1.8', adminOnly.length === 0, 'no admin-only tab in his sidebar (Payroll, Accounting, ⚙ Admin, ▥ Invoices, 💵 Payments, Integrations, 🏢 Office)', s1e, adminOnly.join(', '));
   const odd = nav.filter(n => /Marketing|Business Brain|Cordova Club|Large Job CRMs|RoofScout|Gmail|Products/.test(n));
-  if (odd.length) note('1.8n', 'tabs a day-one PM may not need are in his sidebar', odd.join(' | '));
+  ok('1.8d', odd.length === 0, 'the PM role\'s day-one sidebar leaves out 📣 Marketing, 🏠 RoofScout, 🏢 Cordova Club, 📧 Gmail, 🧠 Business Brain, ▦ Products, 🏗 Large Job CRMs (owner 12/18; by role)', s1e, odd.join(' | '));
   const bud = await P.ev(() => ({ see: !!(window._gcBudgets && window._gcBudgets.canSee && window._gcBudgets.canSee()), open: window._gcBudgets && window._gcBudgets.open ? window._gcBudgets.open() : null }));
   await P.ev(() => { try { window._setView('taxcenter'); } catch (e) {} }); await sleep(2500);
   const budTab = await P.ev(() => !!document.querySelector('#gck-tabs [data-tab="k_bud"], [data-acu-go="bud"], #gbud-root'));

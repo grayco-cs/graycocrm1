@@ -550,7 +550,7 @@ W._gcMyAuto = { open: maOpen, load: maLoad, resolve: maResolve, custOn: maCustOn
 function welcome(force){
   var tk = tourKind(), u = meRec(); if (!tk || !u) return false;
   var key = 'gc_pmj_welcomed:' + low(u.email || u.name);
-  if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }
+  if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; if (W._gcRdStart && !W._gcRdStart.auto(u)) return false; }   /* patch ROLEDAY2: by itself only for staff in their first 14 days (role + start date); any time from ❓ Help */
   var markSeen = function(){ try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {} };   /* patch ROLEDAY2: seen when he taps the tour or Later — a reload right after the card is drawn (the first open after an update) no longer hides it for good */
   var old = D.getElementById('_gcHelpWelcome'); if (old) { try { if (old.__close) old.__close(); } catch (e) {} old.remove(); }
   var first = s(u.name).trim().split(/\s+/)[0], phone = (W.innerWidth || 1024) < 700;

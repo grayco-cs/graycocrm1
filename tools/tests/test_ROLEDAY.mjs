@@ -143,6 +143,8 @@ async function shot(A, name){
   return f;
 }
 /* both widths of the same screen: 1280 px, then 390 px (the same page, resized), then back */
+const NAVTXT = A => A.ev(() => [...document.querySelectorAll('nav button, aside button, nav a, aside a')].filter(b => b.getClientRects().length).map(b => (b.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean));
+const PMHIDE = /Marketing|RoofScout|Cordova Club|Gmail|Business Brain|Products|Large Job CRMs/;
 async function shots2(A, name){ await shot(A, name + '_1280'); await A.page().setViewportSize({ width: 390, height: 844 }); await sleep(900); const w = await A.ev(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth })); await shot(A, name + '_390'); await A.page().setViewportSize({ width: 1280, height: 900 }); await sleep(500); return w; }
 const mainText = A => A.ev(() => ((document.querySelector('#root main') || document.body).innerText || '').replace(/\s+/g, ' '));
 const bodyText = A => A.ev(() => (document.body.innerText || '').replace(/\s+/g, ' '));
@@ -487,6 +489,9 @@ async function newHire(){
     return { roles, role: o && o.text, phoneBox: !!ph, startBox: !!sd, req, saved: sv ? sv.innerText.trim() : false };
   }, [NEWNAME, NEWPM]);
   await shot(A, 'nh01_admin_add_1280');
+  const navA = await NAVTXT(A);
+  const keepA = ['RoofScout', 'Cordova Club', 'Gmail', 'Business Brain', 'Products', 'Large Job CRMs'].filter(w => !navA.some(n => n.indexOf(w) >= 0));
+  ok('NEW', '7a', keepA.length === 0, 'the admin\'s left menu keeps RoofScout, Cordova Club, Gmail, Business Brain, Products, Large Job CRMs', 'missing: ' + keepA.join(', '));
   const urec = await cloudWait('users', u => u && String(u.email || '').toLowerCase() === NEWPM, 20000);
   ok('NEW', '1', !!addBtn && filled.saved && urec.length === 1 && /Project Manager/.test(urec[0].role), '⚙ Admin → + Add Employee: name, e-mail, role Project Manager → saved', { addBtn, filled: Object.assign({}, filled, { roles: (filled.roles || []).join(' | ') }), rec: urec[0] && { role: urec[0].role, phone: urec[0].phone, active: urec[0].active } });
   fr('NEW', '1b', (filled.req || []).length > 0, 'the form marks what is required (name, e-mail, role)', 'no * / "required" mark on any label; labels: ' + labels.join(' | ').slice(0, 300));
@@ -516,17 +521,39 @@ async function newHire(){
   /* the ONE welcome (patch PMJAN 👋 Welcome card) with ROLEDAY2's "Your first days" rows; it survives a reload until he taps Later */
   const WEL = () => { const w = document.getElementById('_gcHelpWelcome'); return w && __vis(w) ? w.innerText.replace(/\s+/g, ' ') : null; };
   const gs = await waitFor(P, WEL, null, 25000);
-  ok('NEW', '5', !!gs && /Your first days/.test(gs) && /mobile/i.test(gs) && /clock/i.test(gs) && /Unclaimed/.test(gs) && !/LSA/.test(gs), '👋 the Welcome card greets him with "Your first days" (mobile number, ID photo, clock in, 🙋 Unclaimed leads, how to send; no LSA row — LSA rating stays on the Leads tab)', gs && gs.slice(0, 400));
+  const gsT = await P.ev(() => (document.getElementById('_gcHelpWelcome') || {}).textContent || '');   /* the parts are folded: their words, not only what shows */
+  const gsH0 = await P.ev(() => { const w = document.getElementById('_gcHelpWelcome'); return w ? Math.round(w.getBoundingClientRect().height) : 0; });
+  ok('NEW', '5', !!gs && /Your first days/.test(gsT) && /mobile/i.test(gsT) && /clock/i.test(gsT) && /Unclaimed/.test(gsT) && /Your automations/.test(gsT) && /How do I/.test(gsT), '👋 the Welcome card = Getting started: "Your first days", "⚙ Your automations", "How do I…" (each folded: one tap opens it)', { h: gsH0, t: gs && gs.slice(0, 300) });
+  ok('NEW', '5s', gsH0 > 0 && gsH0 <= 720, 'the card stays a short sheet (folded parts) — not a full page', { h: gsH0 });
+  const hw = await P.ev(() => [...document.querySelectorAll('#_gcHelpWelcome [data-rd-q]')].map(d => ({ q: d.querySelector('summary').textContent.trim(), b: !!d.querySelector('[data-rd-go]') })));
+  const needQ = [/day/i, /lead/i, /LSA/, /estimate/i, /Send/, /jobs/i, /visit|schedule/i, /asked|To-Do/i, /Clock/i, /photo|daily log/i, /change order/i, /invoice/i, /Messages/i];
+  const missQ = needQ.filter(r => !hw.some(h => r.test(h.q))).map(String);
+  ok('NEW', '5q', hw.length >= 12 && missQ.length === 0 && hw.every(h => h.b), '"How do I…" covers My day, Leads, LSA rating (on the Leads tab), estimates, sending, jobs, schedule, To-Do, clock in, photos + daily logs, change orders, invoices, messages — each with a button to its screen', { n: hw.length, missQ });
   await shots2(P, 'nh05_welcome');
+  await P.ev(() => { const d = document.querySelector('#_gcHelpWelcome [data-rd-first]'); if (d) d.open = true; });
   const fd = await P.ev(() => { const b = document.querySelector('#_gcHelpWelcome [data-rd-go="phone"]'); if (!b) return null; const cs = getComputedStyle(b); return { r: cs.borderRadius, bg: cs.backgroundColor, h: Math.round(b.getBoundingClientRect().height) }; });
   fr('NEW', '5b', !!fd && fd.h <= 40, 'the first-days buttons are plain and uniform (one style, small)', fd);
   /* a reload before he taps anything (the first open after an update reloads the page): the card comes back */
   try { await P.page().reload({ waitUntil: 'domcontentloaded' }); } catch (e) {}
   const gsR = await waitFor(P, WEL, null, 40000);
   ok('NEW', '5r', !!gsR, 'a reload before he taps Later / the tour does not lose the Welcome card (PMDAYONE 1.5 on a busy machine)', gsR && gsR.slice(0, 80));
+  const au = await P.ev(() => { const b = document.querySelector('#_gcHelpWelcome [data-rd-go="auto"]'); if (b) b.click(); return !!b; });
+  const auP = await waitFor(P, () => { const m = document.getElementById('gc-myauto'); return m && __vis(m) ? m.querySelectorAll('input[type=checkbox]').length : null; }, null, 15000);
+  await shot(P, 'nh05_automations_1280');
+  ok('NEW', '5a', au && auP > 0, '⚙ Your automations → "Turn on / off" opens his own My automations switches over the card', { au, switches: auP });
+  await P.ev(() => { const m = document.getElementById('gc-myauto'); if (m) { const x = [...m.querySelectorAll('button')].find(b => /^(✕|Close|Later|Cancel)$/.test(b.innerText.trim())); if (x) x.click(); else m.remove(); } });
+  await sleep(500);
   const later = await P.ev(() => { const b = document.querySelector('#_gcHelpWelcome #_hwDismiss'); if (b) b.click(); return !!b; });
   await sleep(600);
   ok('NEW', '5x', later && !(await P.ev(WEL)), 'Later closes the Welcome card', { later });
+  const hb = await P.ev(async () => { if (!window._gcOpenHelp) return { err: 'no Help Center' }; window._gcOpenHelp(); await new Promise(z => setTimeout(z, 500)); const b = document.querySelector('[data-rd-welcome="help"]'); if (!b) return { err: 'no 👋 Getting started in the Help Center' }; b.click(); return { ok: true }; });
+  const gsH = await waitFor(P, WEL, null, 8000);
+  ok('NEW', '5h', !!gsH && /How do I/.test(gsH), '💎 → ❓ Help Center → 👋 Getting started opens the card again any time', hb);
+  await P.ev(() => { const w = document.getElementById('_gcHelpWelcome'); if (w && w.__close) w.__close(); });
+  const navP = await NAVTXT(P);
+  const odd = navP.filter(n => PMHIDE.test(n));
+  await shot(P, 'nh07_pm_sidebar_1280');
+  ok('NEW', '7', odd.length === 0 && navP.some(n => /Leads/.test(n)), 'the PM role\'s left menu leaves out 📣 Marketing, 🏠 RoofScout, 🏢 Cordova Club, 📧 Gmail, 🧠 Business Brain, ▦ Products, 🏗 Large Job CRMs', odd.join(' | '));
   await shots2(P, 'nh02_first_home');
   const screens = [['dashboard', 'Dashboard'], ['leads', 'Leads'], ['projects', 'Jobs'], ['schedule', 'Schedule'], ['todo', 'To-Do'], ['estimates', 'Estimates']];
   for (const [v, nm] of screens) {
@@ -582,12 +609,28 @@ async function newHire(){
   const gs3 = (await waitFor(b3.A, () => { const g = document.getElementById('_gcHelpWelcome'); return g && __vis(g) && g.querySelector('[data-rd-first]') ? g.getBoundingClientRect().width : null; }, null, 25000)) || 0;
   await shot(b3.A, 'nh06_phone_home_390');
   ok('NEW', '6', b3.inOk && b3.ready && pw <= 1, 'the new PM on a phone (390 px): signs in, home drawn, no sideways scroll', { pw });
-  fr('NEW', '6g', gs3 > 0 && gs3 <= 390, 'the Welcome card with his first days fits the phone', { gs3 });
+  fr('NEW', '6g', gs3 > 0 && gs3 <= 390, 'the Getting started card fits the phone', { gs3 });
+  await shot(b3.A, 'nh06_phone_getting_started_390');
+  const ph3 = await b3.A.ev(() => { const w = document.getElementById('_gcHelpWelcome'); if (!w) return null; const r = w.getBoundingClientRect(); return { h: Math.round(r.height), bottom: Math.round(r.bottom), vh: innerHeight }; });
+  fr('NEW', '6s', !!ph3 && ph3.h <= ph3.vh * 0.86, 'on the phone the card is a short bottom sheet (its parts folded), its ▶ tour / Later buttons in reach', ph3);
+  await b3.A.ev(() => { const d = document.querySelector('#_gcHelpWelcome [data-rd-first]'); if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); } });
+  await sleep(400);
+  await shot(b3.A, 'nh06_phone_first_days_390');
+  await b3.A.ev(() => { const d = document.querySelector('#_gcHelpWelcome [data-rd-first]'); if (d) d.open = false; const h = document.querySelector('#_gcHelpWelcome [data-rd-how]'); if (h) h.open = true; });
+  await b3.A.ev(() => { const w = document.getElementById('_gcHelpWelcome'); const d = w && w.querySelector('[data-rd-how]'); if (d) { d.scrollIntoView({ block: 'start' }); const q = d.querySelector('[data-rd-q="lsa"]'); if (q) q.open = true; } });
+  await sleep(400);
+  await shot(b3.A, 'nh06_phone_how_do_i_390');
+  await b3.A.ev(() => { const w = document.getElementById('_gcHelpWelcome'); const d = w && w.querySelector('[data-rd-auto]'); const h = w && w.querySelector('[data-rd-how]'); if (h) h.open = false; if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); } });
+  await sleep(300);
+  await shot(b3.A, 'nh06_phone_automations_row_390');
   await close(b3.A);
   /* the first-days rows are NOT shown to a PM who started long ago (he still gets the plain welcome on a new browser) */
   const b4 = await boot('pm-old', PM, { fresh: true });
-  const ow = await waitFor(b4.A, () => { const w = document.getElementById('_gcHelpWelcome'); return w ? { first: !!w.querySelector('[data-rd-first]') } : null; }, null, 25000);
-  ok('NEW', '5o', !!ow && !ow.first, 'a PM who started last year: the welcome has no "Your first days" list', ow);
+  await sleep(9000);
+  const ow0 = await b4.A.ev(() => !!document.getElementById('_gcHelpWelcome'));
+  ok('NEW', '5o', !ow0, 'a PM who started last year: the card does not open by itself (first 14 days only)', ow0);
+  const ow = await b4.A.ev(async () => { window._gcRdStart && window._gcRdStart.open(); await new Promise(z => setTimeout(z, 500)); const w = document.getElementById('_gcHelpWelcome'); return w ? { first: !!w.querySelector('[data-rd-first]'), how: !!w.querySelector('[data-rd-how]') } : null; });
+  ok('NEW', '5p', !!ow && !ow.first && ow.how, 'opened from Help, his card has "How do I…" but no "Your first days" list', ow);
   await close(b4.A);
 }
 
@@ -604,7 +647,16 @@ async function phonePass(){
       await shot(A, 'ph_' + who + '_' + v + '_390');
       fr('PH', who + '/' + v, sw <= 1, who + ' on a phone: ' + v + ' fits (no sideways scroll)', { sideways: sw });
     }
-    if (who === 'pm') { await openJob(A, 'PJD1'); await sleep(3000); const sw = await sideways(A); await shot(A, 'ph_pm_job_390'); fr('PH', 'pm/job', sw <= 1, 'pm on a phone: the job page fits', { sideways: sw }); }
+    if (who === 'pm') {
+      await view(A, 'projects'); await sleep(800); await openJob(A, 'PJD1'); await sleep(3000);
+      /* the job page's tab strip: no two tab labels on top of each other, each label fits its tab (it scrolls sideways) */
+      const tabs = await A.ev(() => { const ov = [...document.querySelectorAll('button')].find(b => /^Overview$/.test((b.textContent || '').trim()) && b.getClientRects().length); if (!ov) return null; const strip = ov.parentElement;
+        const R = [...strip.children].filter(c => c.getClientRects().length).map(c => { const r = c.getBoundingClientRect(); return { t: (c.textContent || '').trim().slice(0, 24), l: r.left, r: r.right, fit: c.scrollWidth <= c.clientWidth + 1 }; });
+        const over = []; for (let i = 1; i < R.length; i++) if (R[i].l < R[i - 1].r - 1) over.push(R[i - 1].t + ' / ' + R[i].t);
+        return { n: R.length, over: over.slice(0, 5), cut: R.filter(x => !x.fit).map(x => x.t).slice(0, 5), scrolls: strip.scrollWidth > strip.clientWidth }; });
+      await shot(A, 'ph_pm_job_tabs_390');
+      ok('PH', 'pm/jobtabs', !!tabs && tabs.n > 3 && !tabs.over.length && !tabs.cut.length, 'pm on a phone: the job page tabs (Overview · Schedule · Scope · Files & Docs …) do not overlap; the strip scrolls sideways with readable labels', tabs);
+ const sw = await sideways(A); await shot(A, 'ph_pm_job_390'); fr('PH', 'pm/job', sw <= 1, 'pm on a phone: the job page fits', { sideways: sw }); }
     ok('PH', who + 'Z', inOk && !errsOf(A, e0).length && !A.dialogs.length, who + ' phone screens: no page errors, no pop-ups', errsOf(A, e0).slice(0, 4));
     await close(A);
   }
@@ -622,6 +674,8 @@ function files(){
   const md = fs.readFileSync(path.join(REPO, 'tools/myday_block.js'), 'utf8');
   ok('FILE', '2m', html.indexOf(md.trim()) >= 0 && !/not the superintendent or APM on any job yet/.test(html), 'index.html still carries tools/myday_block.js word for word (the new My day words in both)');
   for (const f of ['pmjan_block.js', 'leadorigin_ui.js']) { const c = fs.readFileSync(path.join(REPO, 'tools', f), 'utf8'); ok('FILE', '2' + f.slice(0, 2), html.indexOf(c.trim()) >= 0 && /patch ROLEDAY2/.test(c), 'index.html carries tools/' + f + ' word for word (with the ROLEDAY2 edit)'); }
+  const fpj = fs.readFileSync(path.join(REPO, 'tools/fieldportal.js'), 'utf8');
+  ok('FILE', '2fp', /data-rd-welcome="phone"/.test(html) && /data-rd-welcome="phone"/.test(fpj), 'the phone\'s ❓ Help has 👋 Getting started (index.html and tools/fieldportal.js)');
   ok('FILE', '2w', (html.match(/id = '_gcHelpWelcome'|id='_gcHelpWelcome'/g) || []).length <= 2 && !/gc-rd-start/.test(html), 'one welcome card: no second "Getting started" card');
   ok('FILE', '2p', !/prompt\("Payment amount for Draw/.test(html), 'no prompt() box left on + Pay (the draws table)');
   ok('FILE', '3', !/setInterval|alert\(|confirm\(|prompt\(|navy|#1e3a8a|#0f172a|fetch\(/i.test(blk), 'the new block: no timers, no browser dialogs, no navy, no network calls');
