@@ -1912,6 +1912,7 @@ function elDeps(crmLeads, items){
 async function emergLadder(crmLeads, o){
   const EL = require('./_lib/emergladder.js'), items = arr(await kvGet(KV)), d = elDeps(crmLeads, items);
   const P = await require('./_lib/smsalert.js')._D.people().catch(() => ({})); d.who = e => { const u = arr(P && P.users).find(x => low(x.email) === low(e)); return u ? s(u.name).split(/\s+/)[0] : ''; };
+  d.whoFull = e => { const u = arr(P && P.users).find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; };   /* the timeline: full names */
   return EL.tick(d, o || undefined);
 }
 /* the 2-minute sweep (x10-scheduled): only when a chain is running or a vetted lead may start one — cheap otherwise */
@@ -2944,6 +2945,7 @@ exports.handler = async function(event){
     const role = who.admin ? 'admin' : who.office ? 'office' : mitMgr ? 'mitigation manager' : '';
     const iid = v => { v = s(v).slice(0, 120); return /^LEADIN-/.test(v) ? 'LI-' + v.slice(7) : v; };
     const d = elDeps(await lqCrm(), arr(await kvGet(KV))); d.who = e => { const u = users.find(x => low(x.email) === low(e)); return u ? s(u.name).split(/\s+/)[0] : ''; };
+    d.whoFull = e => { const u = users.find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; };   /* the timeline: full names (coordinator 12/19) */
     const cfg = EL.cfgOf(await kvGet(EL.CFG_KEY));
     try {
       if (event.httpMethod === 'GET' && qs.oncall) {
@@ -2957,7 +2959,7 @@ exports.handler = async function(event){
         const id = iid(qs.id); const it = arr(await kvGet(KV)).find(x => x && s(x.id) === id); if (!it) return J(404, { error: 'No such lead.' }, C);
         const led = (await kvGet(EL.KEY)) || {}, r = led[id] || null, g = EL.gate(it, cfg);
         return J(200, { ok: true, possible: EL.possible(it, cfg), vetted: g, verified: EL.verifiedOf(it), screen: it.emergScreen || null, canVerify: !!role, canStop: !!who.admin,
-          chain: r ? { running: !r.doneAt, endWhy: s(r.endWhy), how: s(r.vetted), onIt: !!(r.texted && r.texted[me]), timeline: EL.timeline(r, d.who) } : null }, C);
+          chain: r ? { running: !r.doneAt, endWhy: s(r.endWhy), how: s(r.vetted), onIt: !!(r.texted && r.texted[me]), timeline: EL.timeline(r, d.whoFull) } : null }, C);
       }
       let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
       const op = s(b.op), id = iid(b.id), at = new Date(d.now()).toISOString();
@@ -2991,6 +2993,7 @@ exports.handler = async function(event){
     if (event.httpMethod === 'GET') return { statusCode: EL.checkToken(qs.emopen) ? 200 : 400, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }, body: EL.checkToken(qs.emopen) ? EL.page(qs.emopen) : '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>GrayCo</title><body style="font:17px Arial,sans-serif;padding:24px">This link is not valid (or was changed). Open the lead in the CRM instead.</body>' };
     if (event.httpMethod === 'POST') { let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { b = {}; }
       const d = elDeps([], []), P = await require('./_lib/smsalert.js')._D.people().catch(() => ({})); d.who = e => { const u = arr(P && P.users).find(x => low(x.email) === low(e)); return u ? s(u.name).split(/\s+/)[0] : ''; };
+      d.whoFull = e => { const u = arr(P && P.users).find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; };   /* the timeline: full names */
       let r = null; try { r = await EL.act(d, s(qs.emopen), s(b.op)); } catch (e) { r = { ok: false, code: 503, error: 'Could not save — try again.' }; }
       return { statusCode: r.ok ? 200 : (r.code || 400), headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(r) }; }
     return { statusCode: 405, headers: { 'Content-Type': 'text/plain' }, body: 'GET or POST' };

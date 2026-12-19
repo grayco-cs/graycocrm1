@@ -373,7 +373,7 @@ async function crm(){
     ok(pk && pk.first === PMN && pk.sug && /⭐ suggested/.test(pk.txt) && /254, 243, 199|fef3c7/i.test(pk.bg), 'Assign ▾: the suggestion is first, ⭐ highlighted', pk);
     await sleep(1500);
     ok(!lead('L_un').pm && !told('L_un').length, '…and not applied by itself (no PM, nobody told)', { pm: lead('L_un').pm, n: told('L_un').length });
-    await p.click('#gcl-asgpick [data-asg-to="' + PMN + '"]');
+    await p.evaluate(n => document.querySelector('#gcl-asgpick [data-asg-to="' + n + '"]').click(), PMN);   /* a DOM tap: the r287 👋 Welcome card can sit over the picker */
     let x = null; for (let i = 0; i < 60 && !(x && x.pm === PMN && x.hold.state !== 'held'); i++) { await sleep(400); x = lead('L_un'); }
     ok(x && x.pm === PMN && low(x.pmEmail) === PMEM && x.hold.state !== 'held', 'picking him assigns it (PM + e-mail, the suggestion closed)', x && { pm: x.pm, e: x.pmEmail, h: x.hold });
     for (let i = 0; i < 30 && !told('L_un', PMN).some(b => b.manual === true); i++) await sleep(400);
@@ -397,7 +397,7 @@ async function crm(){
     await p.evaluate(() => { const b = document.querySelector('#gc-leads-hub [data-gcl-asg="L_off"]'); if (b) b.click(); });
     const has = await waitFor(cpu, n => !!document.querySelector('#gcl-asgpick [data-asg-to="' + n + '"]'), PMN, 10000);
     ok(has, 'the office gets the Assign ▾ picker');
-    if (has) await p.click('#gcl-asgpick [data-asg-to="' + PMN + '"]');
+    if (has) await p.evaluate(n => document.querySelector('#gcl-asgpick [data-asg-to="' + n + '"]').click(), PMN);   /* a DOM tap: the r287 👋 Welcome card can sit over the picker */
     let x = null; for (let i = 0; i < 60 && !(x && x.pm === PMN); i++) { await sleep(400); x = lead('L_off'); }
     ok(x && x.pm === PMN, 'the office assigns it', x && { pm: x.pm, h: x.hold });
     ok(!cpu.errs.length, 'no page errors (office)', cpu.errs.slice(0, 5));

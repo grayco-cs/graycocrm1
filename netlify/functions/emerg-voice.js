@@ -32,6 +32,7 @@ exports.handler = async function(event){
   const d = BI.elDeps([], Array.isArray(items) ? items : []);
   let P = {}; try { P = await SA._D.people(); } catch (e) { P = {}; }
   d.who = e => { const u = (Array.isArray(P.users) ? P.users : []).find(x => s(x.email).toLowerCase() === s(e).toLowerCase()); return u ? s(u.name).split(/\s+/)[0] : ''; };
+  d.whoFull = e => { const u = (Array.isArray(P.users) ? P.users : []).find(x => s(x.email).toLowerCase() === s(e).toLowerCase()); return u ? s(u.name) : ''; };   /* the timeline: full names */
   let out = ''; try { out = await EL.voice(d, q, p); } catch (e) { out = s(q.op) === 'status' ? '' : '<Say voice="Polly.Joanna">Sorry, something went wrong. Please open the GrayCo text.</Say><Hangup/>'; }
   if (s(q.op) === 'status') return { statusCode: 204, headers: { 'Cache-Control': 'no-store' }, body: '' };
   return twiml(out);

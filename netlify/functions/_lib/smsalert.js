@@ -1876,6 +1876,7 @@ async function emergReply(ph, body, sid){
   let fresh = true; if (sid) await _D.kvCas(SKEY, v => { const st = loadState(v), k = 'em:' + sid; if (st.seen[k]) { fresh = false; return undefined; } st.seen[k] = new Date(now()).toISOString(); return st; }).catch(() => {});
   if (!fresh) return { handled: true, emergency: true, skipped: 'already handled' };   /* Twilio sent it twice */
   let pp = {}; try { pp = await _D.people(); } catch (e) {} d.who = e => { const u = arr(pp.users).find(x => low(x.email) === low(e)); return u ? s(u.name).split(/\s+/)[0] : ''; };
+  d.whoFull = e => { const u = arr(pp.users).find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; };   /* the timeline: full names */
   const r = await EL.reply(d, ph, body); if (!r) return null;
   if (r.reply) { try { r.sent = await sendL(phone10(ph), r.reply, fromNum(), 'staff', { leadId: s(arr(r.leads)[0]), type: 'emergency' }); } catch (e) { r.sent = { ok: false }; } }
   if (r.reply && !EL.ACKISH.test(s(body)) && !EL.ADMINISH.test(s(body)) && !EL.NOTISH.test(s(body))) return null;   /* acknowledged + answered; his words were something else too (GOOD …, a note) → the normal staff paths still get them */

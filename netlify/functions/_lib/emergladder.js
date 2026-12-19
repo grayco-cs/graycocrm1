@@ -198,11 +198,21 @@ function detailLine(it, id, email){ const p = phoneOf(it); return nameOf(it) + '
 function hm(iso){ try { return new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }); } catch (e) { return s(iso).slice(11, 16); } }
 function callBit(c, n){ if (!c || c.state === 'placing') return ''; if (c.state === 'unavailable') return ' · voice unavailable';
   return ' · called (auto) #' + n + ' ' + hm(c.at) + (c.key ? ' · pressed ' + c.key : c.result ? ' · ' + c.result : c.answeredAt ? ' · answered' : ''); }
+/* one person's steps, oldest first (coordinator 12/19); the same moment → texted, seen, called, pressed, acknowledged, brought Admin in.
+   A call's "pressed n" / result stays with its call. */
+function steps1(e, r, p, a){
+  const ev = [], add = (at, k, txt) => { if (txt) ev.push({ t: Date.parse(at) || 0, k, txt }); };
+  add(obj(r.texted)[e] && r.texted[e].at, 0, 'texted ' + hm(obj(r.texted)[e] && r.texted[e].at));
+  if (obj(r.seen)[e]) add(r.seen[e], 1, 'seen ' + hm(r.seen[e]));
+  [[p.c1, 1], [p.c2, 2]].forEach(([c, n]) => { const b = callBit(c, n); if (b) add(c.at || (obj(r.texted)[e] || {}).at, 2 + n / 10, b.replace(/^ · /, '')); });
+  if (a.at) add(a.at, 4, 'acknowledged ' + hm(a.at) + ' (' + s(a.via) + ')');
+  if (obj(r.esc)[e]) add(r.esc[e].at, 5, 'brought Admin in ' + hm(r.esc[e].at));
+  return ev.sort((x, y) => x.t - y.t || x.k - y.k).map(x => x.txt).join(' · ');
+}
 function timeline(r, who){
   r = obj(r); const ppl = {}; Object.keys(obj(r.steps)).forEach(k => Object.keys(obj(r.steps[k].ppl)).forEach(e => { ppl[e] = r.steps[k].ppl[e]; }));
-  const name = e => who(e) || first(e);
-  const parts = Object.keys(obj(r.texted)).map(e => { const a = obj(obj(r.acked)[e]), p = obj(ppl[e]);
-    return name(e) + ' texted ' + hm(r.texted[e].at) + callBit(p.c1, 1) + callBit(p.c2, 2) + (obj(r.seen)[e] ? ' · seen ' + hm(r.seen[e]) : '') + (a.at ? ' · acknowledged ' + hm(a.at) + ' (' + s(a.via) + ')' : '') + (obj(r.esc)[e] ? ' · brought Admin in ' + hm(r.esc[e].at) : ''); });
+  const name = e => who(e) || first(e);   /* who(e) = the person's FULL name (coordinator 12/19: two people can share a first name) */
+  const parts = Object.keys(obj(r.texted)).map(e => name(e) + ' ' + steps1(e, r, obj(ppl[e]), obj(obj(r.acked)[e])));
   let out = '🚨 Emergency ' + (r.water ? 'water' : s(r.kind)) + ' ladder (' + ({ verified: 'verified', tpa: 'TPA', lsa: 'LSA screened' })[s(r.vetted)] + '): ' + (parts.join(' | ') || 'started') + (r.doneAt && !Object.keys(obj(r.acked)).length && !r.acceptedAt ? ' · ' + s(r.endWhy || 'ended') : '');
   if (r.falseScreen) out += ' · ❌ not a real emergency (' + (who(r.falseScreen.by) || first(r.falseScreen.by)) + ')';
   if (r.stoppedBy) out += ' · 🛑 stopped by ' + (who(r.stoppedBy) || first(r.stoppedBy));
@@ -334,7 +344,7 @@ async function tick(deps, o){
   return out;
 }
 async function notes(deps, ids){
-  const led = obj(await deps.kvGet(KEY)), who = e => { try { return s(deps.who && deps.who(e)); } catch (x) { return ''; } };
+  const led = obj(await deps.kvGet(KEY)), who = e => { try { return s((deps.whoFull || deps.who) && (deps.whoFull || deps.who)(e)); } catch (x) { return ''; } };   /* full names on the timeline */
   const want = {}; arr(ids).forEach(id => { if (led[id]) want[id] = timeline(led[id], who); });
   if (!Object.keys(want).length || !deps.inboxCas) return;
   await deps.inboxCas(v => { const l = arr(v); let ch = false; l.forEach(x => { if (x && want[x.id]) { noteOn(x, want[x.id]); x.updatedAt = new Date(deps.now()).toISOString(); ch = true; } }); return ch ? l : undefined; }).catch(() => {});

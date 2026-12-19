@@ -406,6 +406,15 @@ const FMT = /^GrayCo: (\S+) assigned you a lead: (.+?) · (\(\d{3}\) \d{3}-\d{4}
     await go(B0 + 20 * 60e3); await go(B0 + 40 * 60e3);
     ok(callsTo(CREWC).length === 1 && callsTo(MITC).length === 3 && callsTo(O1).length === 2, 'h2. it never escalates further', CALLS.length);
     ok((item('LI-t1').notes || []).some(x => /🚨 Emergency water ladder \(TPA\)/.test(x) && /called \(auto\) #2/.test(x) && /Final round \(nobody answered\)/.test(x)), 'h2. the lead\'s timeline: texted → called (auto) #1 / #2 → the final round', item('LI-t1').notes);
+    /* coordinator 12/19 (screenshot review): the timeline shows FULL names (two people can share a first name) … */
+    { const ln = (item('LI-t1').notes || []).filter(x => /🚨 Emergency water ladder/.test(x)).slice(-1)[0] || '', g = await api('tok-off', 'GET', null, { id: 'LI-t1' }), tl = String(((g || {}).chain || {}).timeline || '');
+      ok(/Mia Mitig texted /.test(ln) && /Ivy Insure texted /.test(ln) && /Finn Foreman texted /.test(ln) && /Mia Mitig texted /.test(tl) && /Ivy Insure texted /.test(tl), 'h2. the timeline (lead note + the lead page) shows full names — "Mia Mitig texted …", never just "Mia"', { ln: ln.slice(0, 160), tl: tl.slice(0, 160) }); }
+    /* … and each person's steps in time order (oldest first; same minute → texted, seen, called, pressed, acknowledged) */
+    { const at = m => iso(CENT('2026-12-21', '07:' + String(m).padStart(2, '0'))), full = e => e === R.mit ? 'Mia Mitig' : e === R.ins ? 'Ivy Insure' : '';
+      const rec = { water: true, kind: 'water', vetted: 'verified', texted: { [R.mit]: { at: at(38) }, [R.ins]: { at: at(44) } }, seen: { [R.mit]: at(39) }, acked: { [R.mit]: { at: at(42), via: 'call, pressed 1' } },
+        steps: { mit: { at: at(38), ppl: { [R.mit]: { textAt: at(38), c1: { state: 'done', at: at(40), result: 'no-answer' }, c2: { state: 'done', at: at(42), answeredAt: at(42), key: '1' } } } }, ins: { at: at(44), ppl: { [R.ins]: { textAt: at(44) } } } } };
+      const tl = EL.timeline(rec, full), mia = tl.split(' | ')[0], pos = ['texted 7:38', 'seen 7:39', 'called (auto) #1 7:40', 'called (auto) #2 7:42', 'pressed 1', 'acknowledged 7:42'].map(k => mia.indexOf(k));
+      ok(pos.every((x, i) => x >= 0 && (i === 0 || x > pos[i - 1])) && /^🚨 Emergency water ladder \(verified\): Mia Mitig texted 7:38/.test(tl) && / \| Ivy Insure texted 7:44/.test(tl), 'h2. each person\'s steps are in time order: texted 7:38 · seen 7:39 · called #1 7:40 · called #2 7:42 · pressed 1 · acknowledged 7:42', { mia, pos }); }
 
     /* 3. a text back at 1 min → stopped before any call */
     eworld(); setKv('gc_lead_inbox', [tpa('LI-t2', B0)]); await go(B0 + 60e3); T = B0 + 2 * 60e3;
@@ -441,7 +450,7 @@ const FMT = /^GrayCo: (\S+) assigned you a lead: (.+?) · (\(\d{3}\) \d{3}-\d{4}
     T = N0 + 9 * 60e3; await SA.staffInbound(FOREC, 'ok', 'SMem-n1b');
     const fp = (LED('LI-n1').final || {}).people || {};
     ok((fp[CREWU.email] || {}).confirmedAt && (fp['finn.fore@grayco-cs.com'] || {}).confirmedAt && !(fp[R.mit] || {}).confirmedAt, 'h5. who confirmed is logged (the crew pressed 1, the Foreman replied)', fp);
-    ok((item('LI-n1').notes || []).some(x => /Final round \(admin Ann handling\)/.test(x) && /confirmed/.test(x)), 'h5. admins see the list on the lead timeline', item('LI-n1').notes);
+    ok((item('LI-n1').notes || []).some(x => /Final round \(admin Ann Owner handling\)/.test(x) && /confirmed/.test(x)), 'h5. admins see the list on the lead timeline (full names — BEFORE 12/19: "admin Ann handling")', item('LI-n1').notes);
     await go(N0 + 20 * 60e3); await go(N0 + 40 * 60e3);
     ok(callsTo(CREWC).length === 1 && callsTo(O2).length <= 2, 'h5. the final round never escalates further', CALLS.length);
     /* nobody on call → only the non-answerers */
