@@ -235,6 +235,7 @@ async function pmDay(){
     await new Promise(z => setTimeout(z, 1500)); return { clicked: t, msg: (document.getElementById('save-msg') || {}).textContent }; });
   const estC = await cloudWait('estimates', e => e && /Mine Sample Porch/.test(e.name || '') && !e._isDraft, 25000);
   ESTID = estC[0] && estC[0].id;
+  if (!ESTID) sv.after = await A.ev(() => ({ msg: (document.getElementById('save-msg') || {}).textContent, local: (typeof estimates !== 'undefined' ? estimates : []).filter(e => e && /Porch/.test(e.name || '')).map(e => [e.id, e._isDraft, e.leadId]), errs: (window.__gcErrs || []).slice(-3) }));
   ok('PM', '6', !!ESTID && estC[0].leadId === 'LMY1', 'a line → 💾 Save: the estimate is saved, linked to the lead, in the cloud', { sv, est: estC.map(e => [e.id, e.leadId, e.pid, e.status, e.clientPhone]) });
   fr('PM', '6b', !!(estC[0] && String(estC[0].clientPhone || estC[0].phone || '').replace(/\D/g, '') === '9015550112'), 'the saved estimate carries the customer\'s phone (the text send needs it)', estC[0] && { clientPhone: estC[0].clientPhone, phone: estC[0].phone });
 
