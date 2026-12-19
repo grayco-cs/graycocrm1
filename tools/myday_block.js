@@ -83,7 +83,7 @@ function myApprovals(pid){
 }
 function homeHtml(){
   var jobs = myJobs(), t = today(), all = recs();
-  if (!jobs.length) return '<div class="md-empty">You are not the superintendent or APM on any job yet. The PM or an admin sets that on the job (👷 Team).</div>';
+  if (!jobs.length) return '<div class="md-empty">No jobs on your list yet. A job shows here when you are its PM, APM or superintendent (an admin or the PM sets that on the job → 👷 Team). New to the CRM? Start with ◈ Leads → 🙋 Unclaimed leads, or the leads given to you.</div>';
   if (!UI.pid || !jobs.some(function(j){ return s(j.id) === UI.pid; })) UI.pid = s(jobs[0].id);
   var p = proj(UI.pid), r = all[UI.pid] || {}, lg = M().logOf(r, t), past = M().pastList(p, r, t), miss = past.filter(function(x){ return x.state === 'missing'; }).length;
   var procs = M().procFor(UI.proc || M().PROC_DEFAULT, p), ticks = (lg && lg.procTicks) || {}, ap = myApprovals(UI.pid);

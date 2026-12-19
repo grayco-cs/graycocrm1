@@ -135,7 +135,7 @@ function pmForm(host, a){
     if (sel && has) {
       try { var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(sel), 'value'); d.set.call(sel, a.name); sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { sel.value = a.name; }
       Array.prototype.forEach.call(sel.options, function(o){ if (s(o.value) !== s(a.name)) o.hidden = true; });
-      sel.setAttribute('data-gc-pmself', '1'); sel.title = 'Your lead — the office or an admin can reassign it';
+      sel.setAttribute('data-gc-pmself', '1'); sel.title = 'Your lead — the office or an admin can reassign it'; Array.prototype.forEach.call(sel.options, function(o){ if (s(o.value) !== s(a.name)) o.disabled = true; }); sel.disabled = true; sel.style.opacity = '1'; sel.style.background = '#f3f4f6';   /* patch ROLEDAY2: locked for a PM */
     }
   }
   var before = {}; leadsNow().forEach(function(l){ if (l && l.id) before[s(l.id)] = 1; });
