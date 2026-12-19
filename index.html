@@ -96447,7 +96447,8 @@ window._gcRenderEmployeeList = async function(body, S, render){
       +'<td style="'+CSS.td+'"><button data-emp2="'+esc(p.userId||p.name)+'" style="'+CSS.btn2+'padding:4px 9px;font-size:11px;">Open profile</button></td>'
       +'</tr>';
   }).join('');
-  body.innerHTML=((window._gcPayReview&&window._gcPayReview.w2NoticeHtml)?window._gcPayReview.w2NoticeHtml():'')   /* PAYBIWEEKLY: the one-time notice (admins) */
+  body.innerHTML=((window._gcNoPayFri)?window._gcNoPayFri.noticeHtml():'')   /* NOPAYFRIDAY: the one-time notice (admins) */
+    +((window._gcPayReview&&window._gcPayReview.w2NoticeHtml)?window._gcPayReview.w2NoticeHtml():'')   /* PAYBIWEEKLY: the one-time notice (admins) */
     +'<div style="'+CSS.card+'padding:0;overflow:hidden;">'
     +'<div style="padding:12px 16px;border-bottom:1px solid #e2e8f0;"><b style="font-size:13px;">Employees</b>'
     +'<div style="'+CSS.sub+'">Everything about a person — pay setup, W-4, hours, every check and their year-to-date — lives on their profile.</div></div>'
@@ -114622,9 +114623,14 @@ function ruleSettings(){
 function alwaysMap(){ return lsJSON('gc_always_this_friday', {})||{}; }
 window._gcAlwaysThisFriday = function(who){ var k=low(who); return !!(k && alwaysMap()[k]); };
 window._gcSetAlwaysThisFriday = function(who, on){ var k=low(who); if(!k) return false; var m=alwaysMap(); if(on) m[k]=true; else delete m[k]; lsPut('gc_always_this_friday', m); return !!on; };
+/* __GC_NOPAYFRIDAY__ (owner 12/18): the per-person "always this Friday" is not read for staff any more (W-2 pay goes out every 2 weeks);
+   the stored list is kept. A staff member's date → the payday on or after the weekly Friday; no person (a sub's bill) → the weekly Friday. */
 window._gcCommissionPayDate = function(turnedIn, who){
-  if(who && window._gcAlwaysThisFriday(who)){ var _d=dt(turnedIn)||new Date(), _p=new Date(_d); _p.setDate(_d.getDate()+((5-_d.getDay()+7)%7));
-    return { turnedIn:iso(_d), cutoff:iso(_d), payDate:iso(_p), madeCutoff:true, rule:'Turned in '+iso(_d)+' — '+who+' is always paid this Friday, '+iso(_p)+'.' }; }
+  var _r=weekPayDate(turnedIn);
+  try{ if(who && window._gcNoPayFri) return window._gcNoPayFri.snap(_r, who); }catch(_np){}
+  return _r;
+};
+function weekPayDate(turnedIn){
   var s=ruleSettings();
   var d=dt(turnedIn)||new Date();
   var day=d.getDay();
@@ -114845,6 +114851,7 @@ window._gcOpenPayRules = async function(){
     +'align-items:flex-start;justify-content:center;padding:18px;overflow:auto;font-family:Arial,sans-serif';
 
   var sample=window._gcCommissionPayDate(today());
+  try{ if(window._gcNoPayFri) sample=window._gcNoPayFri.forStaff(sample); }catch(_np){}   /* NOPAYFRIDAY: staff are paid on the payday (every 2 weeks) */
 
   function srcRow(k){
     var r=all[k];
@@ -114870,8 +114877,7 @@ window._gcOpenPayRules = async function(){
         +'<option value="weekly"'+(f.frequency==='weekly'?' selected':'')+(f.w2?' disabled':'')+'>Every week'+(f.w2?' — 1099 only':'')+'</option>'   /* PAYBIWEEKLY */
         +'<option value="biweekly"'+(f.frequency==='biweekly'?' selected':'')+'>Every 2 weeks</option>'
         +'</select></td>'
-      +'<td style="padding:7px 9px;font-size:11.5px;color:#667">'+f.periods+' pay periods a year'
-      +' <label style="margin-left:10px;white-space:nowrap"><input type="checkbox" class="_prFri" data-name="'+esc(nm)+'"'+(window._gcAlwaysThisFriday(nm)?' checked':'')+'> Always pay this Friday</label></td></tr>';
+      +'<td style="padding:7px 9px;font-size:11.5px;color:#667">'+f.periods+' pay periods a year</td></tr>';   /* NOPAYFRIDAY: no "always this Friday" (W-2 every 2 weeks) */
   }
 
   ov.innerHTML='<div style="background:#fff;color:#111;border-radius:13px;width:min(880px,98vw);padding:22px;margin:auto">'
@@ -114879,10 +114885,12 @@ window._gcOpenPayRules = async function(){
       +'<div style="font-size:19px;font-weight:800;flex:1">Pay structures</div>'
       +'<button id="_prX" style="background:#e5e7eb;border:none;border-radius:8px;padding:9px 15px;font-weight:700;cursor:pointer">Close</button>'
     +'</div>'
+    +((window._gcNoPayFri)?'<div style="margin-top:12px">'+window._gcNoPayFri.noticeHtml()+'</div>':'')   /* NOPAYFRIDAY: the admins' one-time notice */
 
     +'<div style="margin:12px 0 6px;padding:11px 13px;border-radius:9px;background:#f0f6ff;border:1px solid #cfe0f7;font-size:12.5px">'
       +'<b>When commission is paid.</b> Turned in by Wednesday, it pays on that Friday — not two days later. '
-      +'After Wednesday it waits for the next Wednesday, so it lands the following Friday.<br>'
+      +'After Wednesday it waits for the next Wednesday, so it lands the following Friday. '
+      +'W-2 pay goes out every 2 weeks, so staff are paid on the payday on or after that Friday.<br>'
       +'<span style="color:#556">Something turned in today would be paid <b>'+esc(sample.payDate)+'</b>.</span>'
     +'</div>'
 
@@ -114945,19 +114953,74 @@ window._gcOpenPayRules = async function(){
       ov.querySelector('#_prMsg').textContent=(_pbOk===false && this.value==='weekly') ? (nm+' is a W-2 employee — paid every 2 weeks. Weekly is for 1099 contractors only.') : (nm+' is now '+window._gcPayFrequency(nm).words+'.');   /* PAYBIWEEKLY */
     };
   }
-  var fris=ov.querySelectorAll('._prFri');
-  for(var j=0;j<fris.length;j++){
-    fris[j].onchange=function(){
-      var nm=this.getAttribute('data-name');
-      window._gcSetAlwaysThisFriday(nm, this.checked);
-      ov.querySelector('#_prMsg').textContent=nm+(this.checked?' is always paid this Friday.':' follows the Wednesday cut-off.');
-    };
-  }
   return true;
 };
 
 console.log('[GC] Pay rules: 💎 → Pay Structures. Commission pays the Friday after the Wednesday cut-off.');
 })();
+</script>
+<script id="gc-patch-nopayfriday">
+/* __GC_NOPAYFRIDAY__ — patch NOPAYFRIDAY (owner 12/18: "Remove that pay on Fridays").
+   W-2 pay goes out every 2 weeks through ADP (patch PAYBIWEEKLY), so the old per-person "Always pay this Friday" choice on the
+   Pay structures screen could never happen. It is gone:
+     · the checkbox is off the Pay structures screen;
+     · a staff member's commission pay date never reads the old setting (gc_always_this_friday is kept, never deleted — it is
+       just not read for staff). Turned in by Wednesday counts for that Friday, and a W-2 person is paid on the payday (every
+       2 weeks) on or after it — never on an off-week Friday. A 1099 contractor keeps the weekly Friday;
+     · the 🔎 PM pay check reads a commission's stored date as the payday it lands on (old dates are not rewritten);
+     · subs are not touched: their weekly Friday rule, their own "always this Friday" and their terms stay as they were.
+   Admins (by role) see a one-time notice with the count of staff who had it on, until they tap "Got it".
+   API: window._gcNoPayFri = { snap, forStaff, count, noticeText, noticeHtml, done } */
+(function(W){
+'use strict';
+if (W.__GC_NOPAYFRIDAY__) return; W.__GC_NOPAYFRIDAY__ = true;
+var NOTICE_KEY = 'gc_nopayfri_notice', OLD_KEY = 'gc_always_this_friday';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function lsGet(k){ try { return JSON.parse(W.localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+function lsSet(k, v){ try { W.localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function users(){ try { var u = W._crm && W._crm.users; return Array.isArray(u) ? u.filter(function(x){ return x && x.name; }) : []; } catch (e) { return []; } }
+function staffUser(nm){ var k = low(nm); return k ? (users().filter(function(u){ return low(u.name) === k && !/\bsub|vendor|customer|client/i.test(s(u.role)); })[0] || null) : null; }
+function is1099(p){ try { var C = W._gcPayReviewCore; return !!(C && p && C.is1099(p)); } catch (e) { return false; } }
+function isAdmin(){ try { if (W.__GC_PAY && typeof W.__GC_PAY.isAdmin === 'function') return !!W.__GC_PAY.isAdmin(); } catch (e) {} try { return !!(W._gcPayrollIsAdmin && W._gcPayrollIsAdmin()); } catch (e2) { return false; } }
+/* the payday (every 2 weeks) on or after a day; '' when the pay calendar is not loaded */
+function paydayOn(d){ try { var p = W._gcPayPeriodFor ? W._gcPayPeriodFor(s(d).slice(0, 10)) : null; return p && p.payday ? s(p.payday).slice(0, 10) : ''; } catch (e) { return ''; } }
+function moved(res, pd){
+  return Object.assign({}, res, { payDate: pd, weekFriday: res.payDate, biweekly: true,
+    rule: 'Turned in ' + res.turnedIn + ' — ' + (res.madeCutoff ? 'made the Wednesday ' + res.cutoff : 'after Wednesday, so it waits for the ' + res.cutoff + ' cut-off') + '; W-2 pay goes out every 2 weeks, so it is paid on the payday, ' + pd + '.' });
+}
+/* a staff member's commission date (the weekly rule's Friday → the payday on or after it). No person = a sub's bill: unchanged. */
+function snap(res, who){
+  if (!res || !res.payDate || !s(who)) return res;
+  var u = staffUser(who); if (u && is1099(u)) return res;   /* a 1099 contractor may be paid weekly */
+  var pd = paydayOn(res.payDate);
+  return pd && pd !== res.payDate ? moved(res, pd) : res;
+}
+/* the same for the Pay structures screen's "turned in today" sample (staff, every 2 weeks) */
+function forStaff(res){ if (!res || !res.payDate) return res; var pd = paydayOn(res.payDate); return pd && pd !== res.payDate ? moved(res, pd) : res; }
+/* how many staff had the old setting on (subs that share the stored list are not counted) */
+function count(){
+  var m = lsGet(OLD_KEY); if (!m || typeof m !== 'object') return 0;
+  return Object.keys(m).filter(function(k){ return m[k] && staffUser(k); }).length;
+}
+function noticeText(n){ return '\u2018Pay this Friday\u2019 was removed \u2014 ' + n + ' PM' + (n === 1 ? ' is' : 's are') + ' now paid on the regular payday.'; }
+/* the one-time notice: admins only (by role), shown until one taps "Got it" */
+function noticeHtml(){
+  if (!isAdmin()) return '';
+  var o = lsGet(NOTICE_KEY); if (o && o.shown) return '';
+  var n = count(); if (!(n > 0)) return '';
+  return '<div data-nopayfri="' + n + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;font-size:12px;margin:0 0 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
+    + '<span>' + esc(noticeText(n)) + ' W-2 pay goes out every 2 weeks.</span>'
+    + '<button type="button" onclick="window._gcNoPayFri.done(this)" style="padding:5px 10px;border-radius:7px;border:1px solid #d1d5db;background:#fff;color:#111;font-size:12px;cursor:pointer;">Got it</button></div>';
+}
+function done(btn){
+  lsSet(NOTICE_KEY, { shown: true, n: count(), at: new Date().toISOString() });
+  try { var d = W.document; var all = d && d.querySelectorAll ? d.querySelectorAll('[data-nopayfri]') : []; for (var i = 0; i < all.length; i++) all[i].remove(); } catch (e) {}
+  try { var b = btn && btn.closest && btn.closest('[data-nopayfri]'); if (b) b.remove(); } catch (e2) {}
+}
+W._gcNoPayFri = { snap: snap, forStaff: forStaff, paydayOn: paydayOn, count: count, noticeText: noticeText, noticeHtml: noticeHtml, done: done };
+})(window);
 </script>
 <script>
 
@@ -247241,6 +247304,7 @@ function compute(o){
     var p = pm.prof || {}, pt = low(p.payType), setup = hasPaySetup(pm.user);
     var mine = function(L){ return L && (s(L.empId) === pm.key || (pm.user && s(L.empId) === s(pm.user.id)) || low(L.name) === low(pm.name)); };
     var led = ledgerFor(o.ledger, pm.name, o.projects), sepPaid = [];
+    if(typeof o.payday === 'function') led.forEach(function(e){ try{ var _pd = ymd(o.payday(e.payDate, pm.prof)); if(_pd && e.payDate) e.payDate = _pd; }catch(_np){} });   /* NOPAYFRIDAY: a commission is due on the payday it lands on (every 2 weeks) — an old off-week Friday date is not "late" early */
     led = led.filter(function(e){ var c = writtenCheck(o.checkQueue, pm.name, e.pid); if(c){ sepPaid.push({ entry:e, check:c }); return false; } return true; });
     var anyCommLine = runs.some(function(x){ return arr(x.r.lines).some(function(L){ return mine(L) && lineComm(L) > 0; }); });
     var needsComm = /commission/.test(pt) || led.length > 0 || anyCommLine || isPmUser(pm.user);
@@ -247329,7 +247393,8 @@ async function refresh(){
       var runs = await p.runs(), profs = await p.profiles(), pj = [];
       try{ pj = (W._crm && W._crm.projects) || []; }catch(e){}
       var before = LAST ? LAST.alerts.map(function(f){ return f.id + f.sig; }).join(',') : null;
-      LAST = compute({ runs:runs, profiles:profs, users:(p.users && p.users()) || [], ledger:lsJ('gc_commission_paid', {}), checkQueue:lsJ('gc_check_queue', []), projects:pj, checks:readA() });
+      LAST = compute({ runs:runs, profiles:profs, users:(p.users && p.users()) || [], ledger:lsJ('gc_commission_paid', {}), checkQueue:lsJ('gc_check_queue', []), projects:pj, checks:readA(),
+        payday: function(d, prof){ try{ var C = W._gcPayReviewCore; if(C && prof && C.is1099(prof)) return ''; var pp = W._gcPayPeriodFor ? W._gcPayPeriodFor(String(d || '').slice(0, 10)) : null; return pp && pp.payday ? pp.payday : ''; }catch(e){ return ''; } } });   /* NOPAYFRIDAY: the biweekly pay calendar */
       LAST.at = Date.now();
       if(before !== LAST.alerts.map(function(f){ return f.id + f.sig; }).join(',')){ try{ if(W._gcApprovalSetFresh) W._gcApprovalSetFresh(); }catch(e){} }
     }catch(e){ try{ console.warn('PM pay check', e); }catch(_e){} }
