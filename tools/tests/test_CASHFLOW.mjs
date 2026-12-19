@@ -74,7 +74,9 @@ console.log('A. cashflow-core.js');
   ok(it('dep:P3').amount === 10000 && it('dep:P3').date === '' && !it('dep:P1'), 'signed job with no deposit invoice: the 10,000 deposit, undated');
   ok(it('pay:RUN1').amount === 4000 && it('paytax:RUN1').amount === 306 && it('pay:RUN1').date === fri, 'payroll run: gross 4,000 and employer taxes 306 on its own line, this Friday');
   const est = col.items.filter(x => x.key.indexOf('payest:pp1:') === 0), estTax = col.items.filter(x => x.key.indexOf('paytaxest:pp1:') === 0), est1099 = col.items.filter(x => x.key.indexOf('paytaxest:pp2:') === 0);
-  ok(est.length === 12 && est.every(x => x.amount === 1000 && x.est && x.date !== fri) && estTax.length === 12 && estTax[0].amount === 76.5 && !est1099.length, 'payroll estimate: 1,000 every Friday with no run (12 more), employer tax 76.50 each; none for the 1099; the run Friday not doubled', { n: est.length, first: est[0] });
+  /* PAYBIWEEKLY (owner 12/18): a W-2 is paid every 2 weeks even when its old profile says weekly ($25 × 80 h); weekly is for a 1099 only */
+  const pay1099 = col.items.filter(x => x.key.indexOf('payest:pp2:') === 0), gap = l => l.length > 1 ? Math.round((Date.parse(l[1].date) - Date.parse(l[0].date)) / 864e5) : 0;
+  ok(est.length === 6 && gap(est) === 14 && est.every(x => x.amount === 2000 && x.est && x.date !== fri) && estTax.length === 6 && estTax[0].amount === 153 && !est1099.length && gap(pay1099) === 7, 'payroll estimate: W-2 2,000 every 2 weeks with no run (6 more), employer tax 153 each; the weekly 1099 every week with no tax; the run Friday not doubled', { n: est.length, first: est[0] });
   ok(col.unknown.some(u => /NoRate/.test(u.label)) && col.unknown.some(u => /loan/.test(u.label)), 'a pay profile with no rate and a recurring line with no amount are listed as "amount unknown", not counted');
   const rent = col.items.filter(x => x.key.indexOf('rec:r1:') === 0);
   ok(rent.length === 3 && rent.every(x => x.date.slice(8) === '01'), 'recurring rent on the 1st: 3 in the next 90 days', rent.map(x => x.date));

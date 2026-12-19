@@ -155,7 +155,7 @@ function runExists(runs, per){
 /* build the draft for a period (pure over the loaded data) */
 function buildDraft(L, per, iso){
   const sc = PR.sched(L.settings), ctx = { sc: sc, per: per, users: L.users, lists: L.lists, data: L.data, pays: L.pays, plans: L.plans, tba: L.tba, paidLog: L.paidLog, payplan: D.payplan() };
-  const profs = L.profiles.filter(function(p){ return p && p.active !== false && low(p.payType) !== 'owner_draw' && low(p.employment) !== '1099' && low(p.payType) !== 'contractor_1099'; });
+  const profs = L.profiles.filter(function(p){ return p && p.active !== false && low(p.payType) !== 'owner_draw' && !PR.is1099(p); });   /* PAYBIWEEKLY: every 1099 (a day-rate 1099 too) is a vendor — never on the W-2 draft / ADP file */
   const lines = profs.map(function(p){ return lineFor(p, ctx); }).filter(function(l){ return l.gross > 0 || l.flags.length; });
   const id = 'PRsrv_' + per.payday;
   return { id: id, from: per.start, to: per.end, payDate: per.payday, frequency: 'biweekly', lines: lines, createdBy: WHO.name, createdAt: iso, auto: true, server: true, grossOnly: true,
