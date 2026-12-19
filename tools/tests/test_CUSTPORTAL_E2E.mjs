@@ -60,6 +60,9 @@ await t('1 first sign-in: e-mail + starter password (first name) → a customer 
   const bad = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'nope' }); assert.ok(!bad.data.ok && bad.status === 401, JSON.stringify(bad.data));
   const r = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample' });
   assert.ok(r.data.ok && r.data.kind === 'customer' && r.data.starter === true && r.data.mustChange === true && r.data.session, JSON.stringify(r.data)); SESS = r.data.session;   /* OWNANS: GrayCo's starting password → set your own first */
+  /* PORTALREVIEW (owner 12/13, Review 4 decision 1): the starter session opens NOTHING until they save their own password (c-password) */
+  const j0 = await call('portal-access', { action: 'c-jobs' }, { 'x-portal-session': SESS }); assert.ok(!j0.data.ok, 'the starter session opens nothing yet: ' + JSON.stringify(j0.data));
+  const pw = await call('portal-access', { action: 'c-password', password: 'Oak-Hollow-42' }, { 'x-portal-session': SESS }); assert.ok(pw.data.ok, JSON.stringify(pw.data));
   const j = await call('portal-access', { action: 'c-jobs' }, { 'x-portal-session': SESS }); assert.deepStrictEqual(j.data.jobs.map(x => x.id), [S.pid]);
 });
 await t('1 remembered: a browser sign-in lasts 30 days on that phone; the installed app (owner: "keeps password and sign in") a year, renewed at every open', async () => {
@@ -97,6 +100,8 @@ await t('1 the invite says the starter password plainly (owner 11/02): the porta
   if (AUTO && gated) {
     autoSet(false);
     const off = await call('portal', { action: 'send-link', projectId: S.pid }, PM);
+    /* CUSTTEXT3 (owner 12/17): entering a job sends no portal-link message at all — the ONE welcome (first appointment / photos / signing) carries the link (test_CUSTTEXT3) */
+    if (/no portal-link message on entry/.test(String(off.data.skipped))) { assert.ok(!(W.get(C.AQ_KEY) || []).some(a => a.id === 'appr_link_' + S.pid), 'nothing queued by itself'); return; }
     assert.ok(off.data.held === 'portal_invite_email' || /switched off/.test(String(off.data.skipped)), 'the automatic invite is held while the switch is OFF: ' + JSON.stringify(off.data));
     assert.ok(!(W.get(C.AQ_KEY) || []).some(a => a.id === 'appr_link_' + S.pid), 'nothing queued by itself');
     autoSet(true);
@@ -250,7 +255,7 @@ await t('5 the signed copy the CRM files on the job (source portal-signature) is
   const sr = W.get('gc_sign_requests').find(x => x.id === CO2);
   const docs = W.get('projectDocs'); docs.push({ id: 'esdoc_' + sr.signed.sigId, pid: S.pid, name: sr.signed.docName, cat: 'Change Orders', type: 'application/pdf', ref: sr.signed.docRef, uploadedAt: sr.signed.at, portalShare: true, source: 'portal-signature', signedBy: 'Sample Customer', signedAt: sr.signed.at, signRequestId: CO2 });
   W.put('projectDocs', docs); W.resetCaches();
-  const v = (await call('portal', { action: 'view' }, L())).data; assert.ok(v.docs.some(d => /Signed change order/.test(d.title)), v.docs.map(d => d.title).join(' | '));
+  const v = (await call('portal', { action: 'view' }, L())).data; assert.ok(v.docs.some(d => /Signed change order|Change Order \d+ - SIGNED/i.test(d.title)), v.docs.map(d => d.title).join(' | '));   /* DOCNAMES (owner 12/11): "S1001 Sample - Change Order 2 - SIGNED - date" */
   assert.ok(!(W.get(C.AQ_KEY) || []).some(a => a.kind === 'portal_publish' && /Signed change order/.test(a.title)), 'no approval for the customer\'s own signed copy');
   const crm = fs.readFileSync(path.join(W.ROOT, 'index.html'), 'utf8');
   assert.ok(/source: 'portal-signature', signedBy/.test(crm) && /function applyCO\(r\)/.test(crm), 'the CRM files the signed copy on the job and approves the change order (patch AUTO5)');

@@ -125,6 +125,8 @@ else {
   await H.waitFor(A, () => !!document.getElementById('gck-root') && document.readyState !== 'loading' && document.querySelectorAll('#acu-nav .acu-t').length > 0, null, 120000); await H.sleep(2500);
   const tabs = await A.ev(() => ({ acu: [...document.querySelectorAll('#acu-nav .acu-t')].map(b => b.textContent.trim()), k: [...document.querySelectorAll('#gck-tabs .gck-tab')].map(b => b.getAttribute('data-tab')) }));
   ok(tabs.acu.some(t => /Cash forecast/.test(t)) && tabs.k.includes('k_cf'), 'admin: 📈 Cash forecast in the desktop tab bar (after Next 8 weeks)', tabs);
+  /* the "📋 New To-Do from GrayCo" toast (top right) can sit over the end of the tab bar for a few seconds — a person taps ✓ Got it first */
+  await A.ev(() => { document.querySelectorAll('#gcn-card, #_gcTodoToast').forEach(x => { x.style.display = 'none'; }); });
   await A.page().click('#acu-nav [data-acu-go="cf"]').catch(() => {});
   await H.waitFor(A, () => !!document.querySelector('#gccf-root .gccf-svg'), null, 15000); await H.sleep(1500);
   const p1 = await A.ev(() => { const r = document.getElementById('gccf-root'); return { kpi: [...r.querySelectorAll('[data-kpi]')].map(e => e.getAttribute('data-kpi')), ban: [...r.querySelectorAll('.gccf-ban')].map(e => e.textContent), rows: r.querySelectorAll('[data-cf-list] tbody tr[data-key]').length, keys: [...r.querySelectorAll('[data-cf-list] tr[data-key]')].map(e => e.getAttribute('data-key')), bars: r.querySelectorAll('.gccf-in,.gccf-out').length, st: window._gcCashflow.state() }; });
