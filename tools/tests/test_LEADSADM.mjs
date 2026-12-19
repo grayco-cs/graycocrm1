@@ -192,7 +192,11 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     /* BEFORE→AFTER (PMTEXTONLY, owner 12/18: "we cannot call it emergencies for no reason"): a keyword "emergency" at intake registered the
        EMERGCALL call chain → nothing rings at intake; only a VETTED emergency starts the chain (_lib/emergladder.js) */
     ok(!(calls && JSON.stringify(calls).indexOf('LI-em1') >= 0), 'no call chain is registered for an unvetted (keyword) emergency', calls && Object.keys(calls));
-    ok(toPh(O1).some(m => /EMERGENCY/.test(m.Body)) && toPh(O2).some(m => /EMERGENCY/.test(m.Body)), 'the 🚨 texts still go out (the Owners)', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 50)]));
+    /* owner 12/19: "emergency text we aren't sure are actual emergencies still texts me and nick so we can qualify it" — KEEP the Owners' 🚨 text
+       for an unvetted keyword emergency; still no phone call and no chain until a person verifies it */
+    ok(toPh(O1).some(m => /EMERGENCY/.test(m.Body)) && toPh(O2).some(m => /EMERGENCY/.test(m.Body)), 'the 🚨 texts still go out to both Owners (so they can qualify it)', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 50)]));
+    { const T0 = T; await BI._lib.releaseHolds([]); T += 15 * 60e3; await BI._lib.releaseHolds([]); T = T0; }   /* put the clock back for the later steps */
+    ok(!SMS.some(m => m.Url || m.Twiml) && !JSON.stringify(getKv('gc_emerg_ladder') || {}).includes('LI-em1') && !JSON.stringify(getKv('gc_emerg_calls') || {}).includes('LI-em1'), '…and no phone call is placed and no emergency chain starts (15 min later too) — only a vetted emergency calls', { calls: SMS.filter(m => m.Url || m.Twiml), ladder: getKv('gc_emerg_ladder') });
     ok(r && r.emergency !== undefined ? JSON.stringify(r.emergency).indexOf(EM.oc) >= 0 : JSON.stringify(r).indexOf(EM.oc) >= 0, 'the on-call PM is still on the 🚨 alert (e-mail / push / call chain)', r);
     ok(!asgYou().length, 'nobody is told "assigned to you"', asgYou().map(m => m.Body));
     const tasks = getKv('gc_office_tasks') || [];
@@ -279,9 +283,9 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
     ok(c1.estimator === 'Eddie Est' && c1.estimatorEmail === EM.est && !c1.pm && (c1.roleRule || {}).rule === 'est', '48 h: the bid nobody assigned → the Lead Estimator (rule C, never a PM)', { rr: r1.roleRules, c1: { est: c1.estimator, pm: c1.pm, rule: c1.roleRule } });
     ok(toPh(EST).some(m => /^GrayCo: Nobody assigned this lead in 48 h — it's yours: Clinic interior renovation /.test(m.Body)), 'he gets ONE text that it is his', toPh(EST).map(m => m.Body));
     { const c2 = item('LI-c2'), b0 = JSON.parse(before); ok(c2.estimator === 'Eddie Est' && c2.assignedBy === 'Ann Owner' && c2.assignedAt === b0.assignedAt && !c2.roleRule && !c2.pm, 'the bid an Owner assigned is left as is (no rule; its old suggestion just closes)', c2); }
-    /* owner 12/18 (rule C): "Lead estimator gets auto assigned after 48 hours to jobs admin didn't set estimator or pm for" — residential too
-       (BEFORE: the residential leads stayed unassigned for good) */
-    ok(['LI-r1', 'LI-r2'].every(id => item(id).estimator === 'Eddie Est' && !item(id).pm && (item(id).roleRule || {}).rule === 'est'), 'the residential leads nobody assigned → the Lead Estimator at 48 h too (rule C), never a PM', ['LI-r1', 'LI-r2'].map(id => [item(id).pm, item(id).estimator]));
+    /* rule C is COMMERCIAL only — owner 12/19: "Just commercial [for] 48 hours. Residential jobs go to unassigned where anyone can get it"
+       (BEFORE, 12/18 reading: residential leads went to the Lead Estimator too) */
+    ok(['LI-r1', 'LI-r2'].every(id => !item(id).estimator && !item(id).pm && !(item(id).roleRule || {}).rule) && !toPh(EST).some(m => /LI-r|Residential/i.test(m.Body)), 'the residential leads nobody assigned stay unassigned at 48 h (🙋 Unclaimed — never the Lead Estimator, never a PM)', ['LI-r1', 'LI-r2'].map(id => [item(id).pm, item(id).estimator]));
     ok(!toPh(PAT).length && !toPh(O1).length && !toPh(O2).some(m => /sent to you|assigned to you/.test(m.Body)), 'no PM / Owner text', SMS.map(m => [m.To.slice(-4), m.Body.slice(0, 60)]));
     T = Date.parse('2026-12-10T20:11:00Z'); const n1 = toPh(EST).length; await BI._lib.releaseHolds([]);
     ok(toPh(EST).length === n1, 'the next run: no second text', toPh(EST).map(m => m.Body));

@@ -28,8 +28,9 @@
 
    PMTEXTONLY (owner 12/18: "If there is a lead that goes unassigned for 48 hours then it becomes a lead in the CRM for anyone to
    pickup as unclaimed lead"): step c now opens at 48 HOURS after the lead came in (clock hours, OPEN_H), not cfg.queueH business
-   hours — and only when the Lead Estimator role is empty (filled → the 48-hour rule gives it to him: _lib/roleassign.js, which runs
-   first in the same sweep). Before that only the admins and the office see unassigned leads in 🙋 Unclaimed (view: pending rows)
+   hours. A COMMERCIAL lead goes to the Lead Estimator instead when that role is filled (the 48-hour rule, _lib/roleassign.js, runs
+   first in the same sweep); a RESIDENTIAL lead always opens here (owner 12/19: "Residential jobs go to unassigned where anyone can
+   get it"). Before that only the admins and the office see unassigned leads in 🙋 Unclaimed (view: pending rows)
    and only they assign. The opening is a 🔔 "🙋 New unclaimed lead open to everyone" — never a text. A PM's / APM's / estimator's
    claim is "took it himself" (pmAssign role 'self'), logged; the lead's notices are his from then on.
 

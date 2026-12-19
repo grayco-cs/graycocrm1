@@ -4,7 +4,8 @@
 // Both stay admin switches (⚡ Automations): ON again → they assign as before. Made-up people; Supabase / Twilio / Resend mocked.
 // PMTEXTONLY (owner 12/18) replaced part of this: "Lead estimator gets auto assigned after 48 hours to jobs admin didn't set estimator
 // or pm for … If no lead estimator no one gets assigned" (_lib/roleassign.js rule C / D). BEFORE: a 49 h lead always stayed with nobody.
-// AFTER: it goes to the Lead Estimator role (the one person with the Estimator role) with ONE "Nobody assigned this lead in 48 h" text;
+// AFTER: a COMMERCIAL one goes to the Lead Estimator role (the one person with the Estimator role) with ONE "Nobody assigned this lead in 48 h" text
+// (owner 12/19: "Just commercial [for] 48 hours. Residential jobs go to unassigned where anyone can get it" — a residential one stays in 🙋 Unclaimed);
 // with nobody in that role it still stays with nobody, in the 🙋 queue, no text (the original checks, kept). The two old switches stay retired.
 // Usage: node tools/tests/test_NOAUTOASSIGN.mjs
 import { createRequire } from 'module'; import path from 'path';
@@ -92,9 +93,9 @@ const held = (id, o) => web(id, Object.assign({ type: 'Commercial', title: 'Offi
   ok(!!(a1 && a1.lq && a1.lq.queuedAt) && LQ.queueOf(getKv('gc_lead_inbox'), []).some(x => s(x.id) === 'LI-a1' || s(x.inboxId) === 'LI-a1' || /LI-a1|a1/.test(JSON.stringify(x))), 'it is in the 🙋 Unclaimed leads queue (PMs / APMs / estimators can claim it)', { lq: a1 && a1.lq, q: LQ.queueOf(getKv('gc_lead_inbox'), []) });
   ok(!SMS.some(x => /yours|assigned/i.test(String(x.Body))), 'no "now yours" assign text to anyone', SMS);
 
-  console.log('1b. rule C (PMTEXTONLY, owner 12/18): someone holds the Lead Estimator role → the 49 h lead is his, ONE text');
+  console.log('1b. rule C (PMTEXTONLY, owner 12/18 + 12/19 commercial only): someone holds the Lead Estimator role → the 49 h COMMERCIAL lead is his, ONE text');
   fresh(); T = Date.parse('2026-12-10T16:00:00Z');
-  setKv('gc_lead_inbox', [web('LI-c1', { receivedAt: iso(T - 49 * H) })]);
+  setKv('gc_lead_inbox', [web('LI-c1', { type: 'Commercial', receivedAt: iso(T - 49 * H) })]);
   r = await BI._lib.releaseHolds([]);
   const c1 = item('LI-c1'), toEst = SMS.filter(x => x.To === '+1' + U.est.cell);
   ok(c1 && c1.estimator === 'Eddie Est' && c1.estimatorEmail === EM.est && !c1.pm && !c1.pmEmail, 'the 49 h lead goes to the Lead Estimator (Eddie, the one Estimator) — no PM set', c1);
@@ -102,6 +103,17 @@ const held = (id, o) => web(id, Object.assign({ type: 'Commercial', title: 'Offi
   ok(SMS.length === toEst.length, 'nobody else is texted (no PM, no Owner)', SMS.map(x => x.To));
   r = await BI._lib.releaseHolds([]);
   ok(SMS.length === 1 && item('LI-c1').estimator === 'Eddie Est', 'the next run changes nothing and texts nobody again', SMS.length);
+
+  console.log('1c. owner 12/19 ("Residential jobs go to unassigned where anyone can get it"): a RESIDENTIAL lead 49 h unassigned never goes to the Lead Estimator');
+  fresh(); T = Date.parse('2026-12-10T16:00:00Z');
+  setKv('gc_lead_inbox', [web('LI-r1', { type: 'Residential', receivedAt: iso(T - 49 * H) })]);
+  r = await BI._lib.releaseHolds([]);
+  const r1 = item('LI-r1');
+  ok(nobody(r1), 'a 49 h residential lead stays with nobody — even with a Lead Estimator in the role', r1);
+  ok(!SMS.some(x => x.To === '+1' + U.est.cell) && !SMS.some(x => /yours|assigned/i.test(String(x.Body))), 'no Lead Estimator text, no "now yours" text to anyone', SMS);
+  ok(!!(r1 && r1.lq && r1.lq.queuedAt) && LQ.queueOf(getKv('gc_lead_inbox'), []).some(x => /LI-r1/.test(JSON.stringify(x))), 'it is in the 🙋 Unclaimed leads queue (anyone can claim it)', { lq: r1 && r1.lq, q: LQ.queueOf(getKv('gc_lead_inbox'), []) });
+  T += 3 * H; r = await BI._lib.releaseHolds([]);
+  ok(nobody(item('LI-r1')) && !SMS.some(x => x.To === '+1' + U.est.cell), '3 h later (51 h) still nobody, still no text', SMS.length);
 
   console.log('2. a held lead past 5 PM stays unassigned');
   fresh(); T = Date.parse('2026-12-10T16:00:00Z');

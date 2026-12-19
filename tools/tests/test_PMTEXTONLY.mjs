@@ -262,9 +262,10 @@ const FMT = /^GrayCo: (\S+) assigned you a lead: (.+?) · (\(\d{3}\) \d{3}-\d{4}
     await go(B0 + 3 * H);
     ok(!item('LI-i3').pm && !SMS.length, 'D. no Lead Insurance PM → nobody', { pm: item('LI-i3').pm, n: SMS.length });
 
-    /* C. 48 h → the Lead Estimator */
+    /* C. 48 h → the Lead Estimator — COMMERCIAL leads only (owner 12/19: "Just commercial [for] 48 hours. Residential jobs go to unassigned
+       where anyone can get it"); LI-r9 is residential and stays with nobody */
     world(); roles();
-    setKv('gc_lead_inbox', [web('LI-c1', { title: 'Kitchen remodel' }), web('LI-c2', { title: 'Bathroom remodel', contact: { name: 'Wanda Demo', phone: '(901) 555-7022' } }),
+    setKv('gc_lead_inbox', [web('LI-c1', { title: 'Office build-out', type: 'Commercial' }), web('LI-r9', { title: 'Kitchen remodel', contact: { name: 'Rory Demo', phone: '(901) 555-7029' } }), web('LI-c2', { title: 'Bathroom remodel', contact: { name: 'Wanda Demo', phone: '(901) 555-7022' } }),
       lsaLead('LI-c3', { createdAt: iso(B0), receivedAt: iso(B0), leadExtra: { leadSource: 'Google LSA', lsaCheck: 'good', receivedAt: iso(B0), lsaJob: 'Roofing' } })]);
     { const l = getKv('gc_lead_inbox'); const x = l.find(y => y.id === 'LI-c2'); Object.assign(x, { pm: 'Sam Pmtest', pmEmail: EM.pm, assignedBy: 'Ann Owner', assignedAt: iso(B0 + 10 * H), pmAssign: { email: EM.pm, name: 'Sam Pmtest', by: 'Ann Owner', byEmail: EM.o1, role: 'admin', at: iso(B0 + 10 * H) } }); setKv('gc_lead_inbox', l); }
     await go(B0 + 47 * H);
@@ -273,6 +274,7 @@ const FMT = /^GrayCo: (\S+) assigned you a lead: (.+?) · (\(\d{3}\) \d{3}-\d{4}
     const ct = toPh(ESTC).map(x => x.Body);
     ok(item('LI-c1').estimatorEmail === R.est && /48-hour rule/.test(item('LI-c1').assignedBy || ''), 'C. 48 h with nobody assigned → the Lead Estimator role ("assigned by: 48-hour rule (nobody assigned it)")', { g, e: item('LI-c1').estimatorEmail, by: item('LI-c1').assignedBy });
     ok(ct.length === 1 && /^GrayCo: Nobody assigned this lead in 48 h — it's yours: Yara Testcase · \(901\) 555-7020 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-c1$/.test(ct[0]), 'C. ONE text: "GrayCo: Nobody assigned this lead in 48 h — it\'s yours: …"', ct);
+    ok(!item('LI-r9').estimator && !item('LI-r9').pm && !ct.some(x => /Rory Demo/.test(x)), 'C. a RESIDENTIAL lead 48 h unassigned → never the Lead Estimator, no text (it opens in 🙋 Unclaimed)', { e: item('LI-r9').estimator, ct });
     ok(item('LI-c2').pmEmail === EM.pm && !item('LI-c2').estimator, 'C. an admin assigned someone at 10 h → no 48-hour action', { pm: item('LI-c2').pmEmail, e: item('LI-c2').estimator });
     ok(!item('LI-c3').estimator && !item('LI-c3').pm, 'C. a Google LSA lead with no phone number → never', item('LI-c3').estimator);
     await go(B0 + 60 * H);

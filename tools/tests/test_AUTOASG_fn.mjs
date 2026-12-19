@@ -1,7 +1,8 @@
 // test_AUTOASG_fn.mjs [worktree] — patch AUTOASG (owner 12/10: "auto assign to estimator after 24 hours and then the end of that day — it
 // used to be end of day, now I want to have more time to give it to another PM or estimator").
 // BEFORE→AFTER: the 24 h / 5 PM auto-assign was retired by NOAUTO2 (owner 12/17: "No one gets auto assigned now") and replaced by PMTEXTONLY
-// rule C (owner 12/18, _lib/roleassign.js): a lead nobody has 48 h after it came in → the Lead Estimator ROLE + one text (empty role → nobody,
+// rule C (owner 12/18 + 12/19 "Just commercial [for] 48 hours", _lib/roleassign.js): a COMMERCIAL lead nobody has 48 h after it came in → the Lead
+// Estimator ROLE + one text; a residential one never (it stays in 🙋 Unclaimed) (empty role → nobody,
 // 🙋 Unclaimed). A keeps the autoUntil math (the page's pick-up clock reads it); A3 / C / D now check that the clock never assigns and rule C does.
 // Node only; everything is mocked (Supabase REST: an in-memory gc_kv; Twilio / Resend: recorded, never sent). Made-up people and leads.
 //   A. the rule (_lib/lead-hold.js autoUntil / autoDue / dueAt): 24 h after it came in, then 5:00 PM Central that work day; past 5 PM → the
@@ -207,6 +208,8 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     ok(item('LI-a2').hold && !item('LI-a2').hold.until && !item('LI-a2').estimator, 'Mon 6 PM bid → suggested, unassigned', item('LI-a2').hold);
     /* a hold stored by the old rule (autoEst, until Mon 5 PM) */
     { const l = getKv('gc_lead_inbox'); l.push(bid('LI-a5', { receivedAt: '2026-12-07T16:00:00.000Z', hold: { state: 'held', autoEst: true, field: 'estimator', name: 'Eddie Est', email: EM.est, label: 'Senior Estimator', k: 'bid', until: '2026-12-07T23:00:00.000Z', at: '2026-12-07T16:00:00.000Z' } })); setKv('gc_lead_inbox', l); }
+    /* owner 12/19: a RESIDENTIAL website lead that came in at the same time — rule C never takes it */
+    { const l = getKv('gc_lead_inbox'); l.push({ id: 'LI-ar', title: 'Roof leak at 4 Elm', source: 'Website', origin: 'website', websiteLead: true, type: 'Residential', leadKind: 'Residential', status: 'imported', receivedAt: '2026-12-07T16:00:00.000Z', contact: { name: 'Res Sample', phone: '(901) 555-0177' } }); setKv('gc_lead_inbox', l); }
     SMS.length = 0;
     const crm = [{ id: 'LEADIN-a3', inboxId: 'LI-a3', name: 'a3', estimator: 'Pat Miller', estimatorEmail: EM.pat, assignedBy: 'Ann Owner', hold: item('LI-a3').hold },
       { id: 'LEADIN-a4', inboxId: 'LI-a4', name: 'a4', hold: item('LI-a4').hold, estGive: { name: 'Pat Miller', email: EM.pat, by: 'Olive Office', at: iso(T) } }];
@@ -219,6 +222,7 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     r = await BI._lib.releaseHolds(crm);
     const ids = (obj(r.roleRules).ids || []).map(x => x.id).sort();
     ok(JSON.stringify(ids) === JSON.stringify(['LI-a1', 'LI-a5']) && (r.roleRules.ids || []).every(x => x.rule === 'est'), 'Wed 10:01 AM (48 h): rule C gives the Mon 10 AM bid and the old-rule one to the Lead Estimator', r.roleRules);
+    ok(!item('LI-ar').estimator && !item('LI-ar').pm && !obj(item('LI-ar').roleRule).rule && !toPh(EST).some(x => /Res Sample/.test(x.Body)), 'Wed 10:01 AM (48 h): the residential website lead from Mon 10 AM is NOT given to the Lead Estimator, no text (owner 12/19: commercial only)', item('LI-ar'));
     ok(item('LI-a1').estimator === 'Eddie Est' && !item('LI-a1').pm && obj(item('LI-a1').roleRule).rule === 'est', 'the item: estimator Eddie Est (rule C, logged on the lead)', item('LI-a1'));
     ok(item('LI-a3').estimator === 'Pat Miller', 'the bid an admin gave to Pat in the CRM: stays Pat\'s', item('LI-a3'));
     ok(!item('LI-a4').estimator, 'the bid the office asked to give: no rule while it waits for an admin', item('LI-a4'));

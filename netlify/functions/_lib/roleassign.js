@@ -14,9 +14,11 @@
      B. 'ins' — an insurance claim / TPA / insurance program lead (lead-roles.js classify → 'insurance') nobody (a person) has
         2 hours after it came in → the Lead Insurance PM role (⚙ Team roles "Senior Insurance PM", lead-roles.js holder). He keeps
         it or gives it to another PM — his hand-off is a person's assignment (pmtextonly.assigner), the normal assignment text.
-     C. 'est' — ANY lead still with no PM / estimator set by a person 48 hours after it came in → the Lead Estimator role
-        (_lib/estimator.js: the one person with the Estimator role, else the Leads ⚙ "Senior Estimator" pick — never the admins).
-   A role nobody holds → nobody is assigned; the lead stays in 🙋 Unclaimed (a mitigation / insurance lead then waits for C).
+     C. 'est' — a COMMERCIAL lead (a bid invitation, or a commercial / industrial / government lead) still with no PM / estimator set
+        by a person 48 hours after it came in → the Lead Estimator role (_lib/estimator.js: the one person with the Estimator role, else
+        the Leads ⚙ "Senior Estimator" pick — never the admins). Owner 12/19: "Just commercial [for] 48 hours. Residential jobs go to
+        unassigned where anyone can get it" — a residential lead is never given by C: it stays in 🙋 Unclaimed (leadqueue.js).
+   A role nobody holds → nobody is assigned; the lead stays in 🙋 Unclaimed (a commercial mitigation / insurance lead then waits for C).
    Never: a closed / dismissed / not-good lead, a Google LSA lead with no phone number, a PM's own lead (LEADORIGIN), a sub /
    supplier looking for work, a soft lead, a lead a person already assigned (in the Lead Inbox or the CRM), a lead a rule already
    assigned once (item.roleRule). Leads older than 7 days are left alone (no backlog burst).
@@ -74,13 +76,22 @@ function skipWhy(it, c){
   if ((c && s(obj(c.estGive).name)) || s(obj(it.estGive).name)) return 'an office pick is waiting for an admin';
   return '';
 }
+/* rule C is commercial only (owner 12/19): a bid invitation, a prime / sub bid, or a commercial / industrial / government lead —
+   never one marked residential */
+const COMM = /commerc|industr|government|municipal|federal|public works/i;
+function commercial(l){
+  l = merged(l); const ty = [l.leadKind, l.type, l.projectType, l.jobType, l.kind].map(s).join(' ');
+  if (/residential|homeowner/i.test(ty)) return false;
+  if (l.isCommercial === true || l.commercial === true || COMM.test(ty) || /^(prime|sub)$/i.test(s(l.bidRole))) return true;
+  let k = ''; try { k = LW().kindOf(l); } catch (e) { k = ''; } return k === 'bid';
+}
 /* the rules due now for this item, in order (the first whose role is held wins; an empty role → the next, e.g. C at 48 h) */
 function rulesFor(it, c, now){
   if (skipWhy(it, c)) return [];
   const born = LW().bornAt(merged(it)); if (!isFinite(born)) return [];
   const age = now - born, k = kindOf(Object.assign({}, obj(c), it)), out = [];
   if (RULES[k] && age >= RULES[k].after && age <= RULES[k].max) out.push(k);
-  if (age >= RULES.est.after && age <= RULES.est.max) out.push('est');
+  if (age >= RULES.est.after && age <= RULES.est.max && commercial(Object.assign({}, obj(c), it))) out.push('est');   /* owner 12/19: commercial only */
   return out;
 }
 /* [{ it, rules }] for the Lead Inbox items (crmLeads: the CRM's leads, read only) */
@@ -127,4 +138,4 @@ function fields(x, rule, h, now){
   if (s(x.status) === 'new') o.status = 'imported';
   return o;
 }
-module.exports = { RULES, RULE_BY, kindOf, skipWhy, rulesFor, due, holder, fields, personHas };
+module.exports = { RULES, RULE_BY, kindOf, commercial, skipWhy, rulesFor, due, holder, fields, personHas };
