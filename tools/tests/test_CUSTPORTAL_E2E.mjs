@@ -62,6 +62,27 @@ await t('1 first sign-in: e-mail + starter password (first name) → a customer 
   assert.ok(r.data.ok && r.data.kind === 'customer' && r.data.starter === true && r.data.mustChange === true && r.data.session, JSON.stringify(r.data)); SESS = r.data.session;   /* OWNANS: GrayCo's starting password → set your own first */
   /* PORTALREVIEW (owner 12/13, Review 4 decision 1): the starter session opens NOTHING until they save their own password (c-password) */
   const j0 = await call('portal-access', { action: 'c-jobs' }, { 'x-portal-session': SESS }); assert.ok(!j0.data.ok, 'the starter session opens nothing yet: ' + JSON.stringify(j0.data));
+  /* patch HEALTH2 (owner: the "set your own password" step comes back after a reload until it is saved): whoami says the session is
+     still good but only for that step — mustChangePassword, nothing about the job */
+  const wh = await call('portal-access', { action: 'whoami' }, { 'x-portal-session': SESS });
+  assert.ok(wh.status === 200 && wh.data.ok === true && wh.data.mustChangePassword === true, 'whoami keeps the starter session for the set-password step: ' + wh.status + ' ' + JSON.stringify(wh.data));
+  assert.deepStrictEqual(Object.keys(wh.data).sort(), ['kind', 'mustChangePassword', 'ok'], 'whoami gives the set-password step only what it needs');
+  /* …and every data door refuses it exactly as it refuses a made-up session (same status, nothing of the job) */
+  const FAKE = W.tok(), JOBW = ['Sample Customer', '123 Sample St', 'Dana Rivers', 'Roof tear-off', 'INV-S1001'];
+  const doors = [['portal-access', { action: 'c-jobs' }], ['portal-access', { action: 'c-msgs', projectId: S.pid }], ['portal-access', { action: 'c-send', projectId: S.pid, text: 'hi' }],
+    ['portal-access', { action: 'c-team' }], ['portal-access', { action: 'c-lang', lang: 'es' }], ['portal-access', { action: 'c-sched-req', projectId: S.pid }], ['portal-access', { action: 'c-app' }],
+    ['portal-access', { action: 'keep-set' }], ['portal-access', { action: 'p-jobs' }], ['portal-access', { action: 'pend-me' }],
+    ['portal', { action: 'view', projectId: S.pid }], ['portal', { action: 'photos', projectId: S.pid }], ['portal', { action: 'invoice', id: 'INVS2', projectId: S.pid }],
+    ['portal-sign', { action: 'list', projectId: S.pid }], ['portal-sign', { action: 'view', projectId: S.pid }], ['portal-home', { action: 'home', projectId: S.pid }],
+    ['portal-plus', { action: 'view', projectId: S.pid }], ['cust-care', { action: 'needs', projectId: S.pid }], ['portal-pay', { action: 'status', projectId: S.pid }],
+    ['portal-extra', { action: 'info', projectId: S.pid }], ['walkthrough', { action: 'view', projectId: S.pid }], ['selections', { action: 'pc-view', projectId: S.pid }]];
+  for (const [fn, b] of doors) {
+    const a = await call(fn, b, { 'x-portal-session': SESS }), f = await call(fn, b, { 'x-portal-session': FAKE });
+    assert.ok(a.data.ok !== true, fn + ' ' + b.action + ' refuses the starter session: ' + a.status + ' ' + JSON.stringify(a.data).slice(0, 160));
+    assert.strictEqual(a.status, f.status, fn + ' ' + b.action + ': the same answer as a made-up session (' + a.status + ' vs ' + f.status + ')');
+    assert.deepStrictEqual(JOBW.filter(w => a.raw.includes(w)), [], fn + ' ' + b.action + ': nothing of the job');
+  }
+  W.resetCaches();
   const pw = await call('portal-access', { action: 'c-password', password: 'Oak-Hollow-42' }, { 'x-portal-session': SESS }); assert.ok(pw.data.ok, JSON.stringify(pw.data));
   const j = await call('portal-access', { action: 'c-jobs' }, { 'x-portal-session': SESS }); assert.deepStrictEqual(j.data.jobs.map(x => x.id), [S.pid]);
 });

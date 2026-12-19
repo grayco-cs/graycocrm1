@@ -614,6 +614,10 @@ async function newHire(){
   await shot(b3.A, 'nh06_phone_getting_started_390');
   const ph3 = await b3.A.ev(() => { const w = document.getElementById('_gcHelpWelcome'); if (!w) return null; const r = w.getBoundingClientRect(); return { h: Math.round(r.height), bottom: Math.round(r.bottom), vh: innerHeight }; });
   fr('NEW', '6s', !!ph3 && ph3.h <= ph3.vh * 0.86, 'on the phone the card is a short bottom sheet (its parts folded), its ▶ tour / Later buttons in reach', ph3);
+  /* patch HEALTH2: the card never covers the bottom tab bar — every tab (🏠 Home …) is tappable while it is open (elementFromPoint at its centre) */
+  await sleep(6500);
+  const tb3 = await b3.A.ev(() => { const bar = document.getElementById('gc-fh-tabs'); if (!bar || !bar.getClientRects().length) return null; return [...bar.querySelectorAll('button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { t: b.getAttribute('data-t') || '', ok: !!at && (at === b || b.contains(at)) }; }); });
+  ok('NEW', '6t', !!tb3 && tb3.length >= 3 && tb3.every(x => x.ok) && await b3.A.ev(() => !!document.getElementById('_gcHelpWelcome')), 'on the phone (390 px) every bottom tab is tappable while the 👋 Welcome card is open', tb3);
   await b3.A.ev(() => { const d = document.querySelector('#_gcHelpWelcome [data-rd-first]'); if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); } });
   await sleep(400);
   await shot(b3.A, 'nh06_phone_first_days_390');

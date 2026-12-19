@@ -109,5 +109,6 @@ function add(){
 }
 function wait(){ if (add() || ++tries > 180) return; ST.call(W, wait, 1000); }   /* local only: waits for ⚙ Admin settings and the sign-in */
 wait();
+W.addEventListener('gc-signed-in', function(){ add(); });   /* patch HEALTH2: an admin who signs in after the 3 minutes above still gets the card (the page's own sign-in event; no timer, no cloud call) */
 W._gcCrmWatchUI = { render: render, load: load, added: function(){ return added; } };
 })(typeof window !== 'undefined' ? window : null);

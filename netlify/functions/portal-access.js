@@ -3162,6 +3162,7 @@ exports.handler = async function (event) {
     }
     if (action === 'whoami') {
       const sess = await sessionOf(gcHeader(event, 'x-portal-session'));
+      if (!sess && await pwChangeSession(gcHeader(event, 'x-portal-session'))) return reply(200, { ok: true, kind: 'customer', mustChangePassword: true });   /* patch HEALTH2 (owner rule: the "set your own password" step comes back after a reload until it is saved): a starter sign-in's 'pwchange' session is still good — say so, and nothing else (no jobs, no names); every other door still refuses it (sessionOf) and c-password is its only way in */
       if (!sess) { const pend = await pendAction(event, 'whoami', body); if (pend) return reply(200, pend); }   /* patch SUBPEND: waiting for approval (or just approved → partner) */
       if (!sess) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       return reply(200, { ok: true, kind: sess.kind });

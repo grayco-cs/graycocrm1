@@ -570,7 +570,13 @@ function welcome(force){
     + '<div style="display:flex;gap:8px"><button type="button" id="_hwTour" style="flex:1;padding:12px;border-radius:10px;border:0;background:' + GREEN + ';color:#fff;font:800 14px Inter,Arial,sans-serif;cursor:pointer">▶ Take the tour</button>'
     + '<button type="button" id="_hwDismiss" style="padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">Later</button></div>';
   D.body.appendChild(t);
-  var lift0 = function(){ if (phone || !t.parentNode) return; try {   /* sit above a full-width bar fixed at the bottom (the Connect Google bar …), never under it (again once, 2.5 s in: such a bar can come later) */
+  var lift0 = function(){ if (!t.parentNode || t.hasAttribute('data-gc-welcome-folded')) return; try {   /* sit above a full-width bar fixed at the bottom (the Connect Google bar …), never under it (again once, 2.5 s in: such a bar can come later) */
+    if (phone) {   /* patch HEALTH2: on a phone the sheet sits ABOVE the bottom tab bar (#gc-fh-tabs) — it never covers 🏠 Home or any other tab */
+      var bar = D.getElementById('gc-fh-tabs'), up = 0, vh0 = W.innerHeight || 800;
+      if (bar && bar.getClientRects().length) { var bs = getComputedStyle(bar), br = bar.getBoundingClientRect(); if (bs.display !== 'none' && bs.visibility !== 'hidden' && br.height > 0 && br.top < vh0 && br.bottom >= vh0 - 4) up = Math.max(0, Math.round(vh0 - br.top)); }
+      t.style.bottom = up + 'px'; t.style.maxHeight = Math.round(Math.min(vh0 * 0.85, vh0 - up - 16)) + 'px'; if (up) t.style.paddingBottom = '16px';
+      return;
+    }
     var lift = 0, vw = W.innerWidth || 1024, vh = W.innerHeight || 800;
     Array.prototype.forEach.call(D.body.children, function(el){ if (el === t) return; var cs = getComputedStyle(el); if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') return;
       var r = el.getBoundingClientRect(); if (r.width > vw * 0.5 && r.height > 0 && r.height < vh * 0.4 && Math.abs(r.bottom - vh) < 4) lift = Math.max(lift, r.height); });
@@ -578,7 +584,8 @@ function welcome(force){
   } catch (e) {} };
   lift0(); setTimeout(lift0, 2500);
   var shut = false;   /* the phone app's first draw can take the card away: on a phone it is put back (checked twice, 3 s and 8 s in — no observer) until the person closes it */
-  if (phone) [3000, 8000].forEach(function(ms){ setTimeout(function(){ try { if (!shut && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); } catch (e) {} }, ms); });
+  if (phone) [3000, 8000].forEach(function(ms){ setTimeout(function(){ try { if (!shut && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); if (!shut) lift0(); } catch (e) {} }, ms); });   /* patch HEALTH2: + above the tab bar (it can be drawn after the card) */
+  if (phone) W.addEventListener('resize', function(){ if (!shut) lift0(); });   /* patch HEALTH2: turned / resized → still above the tab bar */
   try { sessionStorage.setItem('gc_pmj_welcome_open', key); } catch (e) {}   /* patch OLDTESTS */
   var close = function(){ shut = true; t.remove(); try { sessionStorage.removeItem('gc_pmj_welcome_open'); } catch (e) {} };
   var close0 = close; close = function(){ markSeen(); close0(); };   /* patch ROLEDAY2: closing it (tour / Later / a screen button) is what marks it seen */
@@ -590,7 +597,7 @@ function welcome(force){
     html = t.innerHTML; t.setAttribute('data-gc-welcome-folded', '1');
     t.style.cssText = 'position:fixed;z-index:2147482900;' + (phone ? 'top:78px;right:10px' : 'right:24px;bottom:' + (s(t.style.bottom) || '24px')) + ';background:#fff;color:' + GREEN + ';border:2px solid ' + GREEN + ';border-radius:999px;padding:8px 14px;font:800 13px Inter,Arial,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer';
     t.innerHTML = '👋 Start here';
-    t.onclick = function(){ if (!html) return; t.onclick = null; t.removeAttribute('data-gc-welcome-folded'); t.style.cssText = full; t.innerHTML = html; html = null; touched = true; wire(); };
+    t.onclick = function(){ if (!html) return; t.onclick = null; t.removeAttribute('data-gc-welcome-folded'); t.style.cssText = full; t.innerHTML = html; html = null; touched = true; lift0(); wire(); };   /* patch HEALTH2: lift0 — opened again: above the tab bar */
   } catch (e) {} }, 30000);
   t.__close = close;
   function wire(){

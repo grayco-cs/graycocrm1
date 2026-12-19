@@ -1884,6 +1884,7 @@ function reconnect(again){
 function sessionBoot(){
   whoami(session, 2).then(function(x){
     var r = x.r;
+    if (r.data && r.data.ok && r.data.mustChangePassword === true) { store('gc_portal_must', '1'); return route('customer'); }   /* patch HEALTH2: signed in with GrayCo's starting password, not saved their own yet → that step again after a reload (the session is kept; it opens nothing else) */
     if (r.data && r.data.ok) { keepSlide(); return route(r.data.kind); }   /* patch STAYSIGNEDIN */
     if (!ended(r)) return reconnect(sessionBoot);   /* patch SUBSESS: a hiccup, not a sign-out */
     var disk = ''; try { disk = localStorage.getItem('gc_portal_s') || ''; } catch (e) {}
