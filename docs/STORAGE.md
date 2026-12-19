@@ -63,36 +63,66 @@ seconds of waiting and megabytes for every save.
   working. If a list suddenly loses a lot of records, those deletes are refused and you get an alarm. Records are flagged, never
   removed. Each night a comparison checks that the new rows and the old lists match.
 
-Everything ships **switched off** and is turned on one step at a time. Every step can be undone.
+## Turning it on: ONE paste, then the CRM does the rest (owner 12/19: "that is a code not a switch")
 
-## The order: SQL steps and switches
+**What you do:** Supabase → SQL Editor → New query → paste all of **`docs/pm-own-work.sql`** → Run. Once. Pasting it again is safe.
+The last result is a check list; every line should say OK, except "per-person rule active", which says **WAITING — switches on by
+itself at …** on the first day.
 
-Run each SQL file in Supabase → SQL Editor → New query → paste all → Run. Each one ends with a check list where every line should
-say OK. The switches live in one company setting, the `gc_kv` row `gc_storage_switches`, for example
-`{"gc_senthash_on": true}`. Every computer reads it when someone signs in and when the app comes back on screen. To try a switch on
-one device first, set `localStorage.gc_storage_sw` on that device, for example `{"gc_kvpatch_on": true}`. To turn a switch off,
-set it to `false` (or remove it). It takes effect the next time each device opens or comes back to the app.
+**What that one paste does:** it puts in every database piece the old step-by-step list had — the faster saving pieces
+(stage 1), the record store and its copy of every list, the copy of every save back into the old lists, the per-person rule — and it
+re-applies `security-lockdown.sql` and `security-data.sql` so they keep the new pieces. Then it adds a small "ready" layer:
 
-| # | Step | What it does | Undo |
-|---|------|--------------|------|
-| 0 | `docs/storage-probe.sql` | Read-only report: list sizes, recent changes, rules, staff counts. Changes nothing. | (nothing to undo) |
-| 1 | `docs/storage-stage1.sql` | Adds `gc_kv_list`, `gc_kv_patch` and `gc_kv_ping`. The CRM uses none of them until a switch is on. | The UNDO block at the end of the file |
-| 2 | switch `gc_senthash_on` | Stops a device from re-sending a list the cloud already has (idle uploads drop to about zero). | Set it to `false` |
-| 3 | switch `gc_kvpatch_on` | A changed list sends only its changed records. | Set it to `false` (whole lists again) |
-| 4 | switch `gc_ping_on` | The live feed sends "list X changed" instead of the whole list. | Set it to `false` |
-| 5 | `docs/storage-rec.sql` | Creates `gc_rec`, copies every list into it (backfill) and keeps copying on every save. Shadow only: nothing reads it yet. Check `select * from gc_rec_shadow_check();`, where every line should say ok = true, and `select * from gc_rec_alarm where not resolved;`. | The UNDO block (gc_rec is renamed, not deleted) |
-| 6 | switch `gc_rec_read` (one device, then everyone) | Devices read jobs and leads from `gc_rec`: open from their own copy, then download only what changed. Screens look the same. | Set it to `false`. The device goes back to the whole lists at its next open. |
-| 7 | `docs/storage-rec-writeback.sql` | Every record saved through `gc_rec` is copied straight back into the old lists. | The UNDO block (turn off step 8 first) |
-| 8 | switch `gc_rec_write` (needs `gc_rec_read`) | Devices save one record at a time through `gc_rec`. | Set it to `false` |
-| 9 | Release a build, then wait | The out-of-date check (version.txt) makes every open CRM reload to the new build. Wait at least a day with steps 6 to 8 on for everyone and a clean shadow report. | — |
-| 10 | `docs/storage-rec-scope.sql` (**only after step 9**) | Each person gets only their own work, the office keeps the whole company (`gc_staff.scope_all`), and scoped people can no longer read or overwrite the old company lists. | The UNDO block (everyone reads everything again) |
-| 11 | switch `gc_bigscreen_on` | Long admin screens draw only the rows on screen. | Set it to `false` |
+- `gc_rollout` remembers when the record store first went in (a second paste never moves that time).
+- `gc_scope_ready()` is true once **a full day** has passed since then, no copy alarm raised during that day is still open, and
+  nobody set the emergency OFF.
+- The per-person rule (`gc_me_scoped`) only applies when `gc_scope_ready()` is true. So **the safety day is still there, but you do
+  not have to come back**: during the first day everybody's CRM already saves through the record store, and the next day PMs, APMs,
+  estimators, supers and field staff get only their own work by themselves. Admins (by role) and the office (`scope_all`) keep everything.
+- `gc_pm_own_work_status()` tells the CRM what is installed, and a marker row (`gc_kv` key `gc_pm_own_work`) tells it the paste was run.
+
+**What the CRM does by itself** (`scopestore-sync.js`, when someone signs in and when the app comes back on screen, no timers): it
+reads its emergency switches and the marker row in one read; only when the marker row is there does it ask
+`gc_pm_own_work_status()` and turns each piece on: the faster saving pieces (`gc_senthash_on`, `gc_kvpatch_on`, `gc_ping_on`)
+once stage 1 is there; reading and saving through the record store (`gc_rec_read`, `gc_rec_write`) once the store and its write-back
+are there; the long-list speed-up (`gc_bigscreen_on`) for admins and the office (by role). A piece that is not in the database stays
+off without a word, exactly as before the paste. Nothing is chosen by a person's name.
+
+**Is any wait still needed?** Only the built-in day, and the database counts it, not you. A copy alarm during that day holds the
+per-person rule back until it is resolved (`select * from gc_rec_alarm where not resolved;`, then `update gc_rec_alarm set resolved = true where id = …;`).
+The new build must be released first (the CRM reloads open copies by itself when version.txt changes).
+
+**Emergency OFF:**
+- Everyone sees everything again at once: `insert into public.gc_rollout (step) values ('scope_off') on conflict do nothing;`
+  (back on: `delete from public.gc_rollout where step = 'scope_off';`).
+- One CRM feature off for everyone: the old company switch row still works, but only as an OFF (or a forced ON): `gc_kv` row
+  `gc_storage_switches`, e.g. `{"gc_rec_write": false}`. A switch that is not set means automatic. One device: `localStorage.gc_storage_sw`.
+- The UNDO blocks at the bottom of each storage file still undo that piece.
+
+`docs/pm-own-work.sql` is built from the pieces by `python3 tools/build_pmownwork.py` (run it after changing any of them). The pieces,
+in the order the paste runs them, for reference:
+
+| # | Piece (inside the one paste) | What it does |
+|---|------|--------------|
+| 1 | `docs/storage-stage1.sql` | `gc_kv_list`, `gc_kv_patch`, `gc_kv_ping`: a changed list sends only its changed records; the live feed sends "list X changed". |
+| 2 | `docs/storage-rec.sql` | Creates `gc_rec`, copies every list into it (backfill) and keeps copying on every save. Check `select * from gc_rec_shadow_check();`. |
+| 3 | `docs/storage-rec-writeback.sql` | Every record saved through `gc_rec` is copied straight back into the old lists. |
+| 4 | `docs/storage-rec-scope.sql` | Who reads what (by role / `gc_staff` profile), the office's `scope_all`, the lock on the old company lists for scoped people. |
+| 5 | `docs/security-lockdown.sql`, `docs/security-data.sql` | Re-applied; they keep the storage rules. |
+| 6 | the ready layer | `gc_rollout`, `gc_scope_ready()`, the gated `gc_me_scoped()`, `gc_pm_own_work_status()`, the check list. |
+
+`docs/storage-probe.sql` (a read-only report) and `docs/storage-usage.sql` stay separate; neither is needed.
 
 **Also:** `docs/security-lockdown.sql` now keeps these new rules when it is run again. Run `docs/security-data.sql` after it, as
 before. Optional nightly jobs (if pg_cron is on): `select gc_rec_shadow_check(); select gc_rec_cold_sweep();`.
 
 ## Tests
 
+- `tools/tests/sql/run_pmownwork_sql.sh`: runs `docs/pm-own-work.sql` twice on a throw-away local database, checks the first day
+  (everything installed, the per-person rule WAITING), moves the made-up clock a day on (the rule is active by itself), runs the
+  122 storage checks of `test_scopestore.sql`, then the emergency OFF. 12/19: all OK, 122 of 122.
+- `tools/tests/test_MULTIPM.mjs` now starts with the paste simulated in the harness and no switch set (C3s: every browser turned
+  the pieces on by itself; C3: a PM's browser holds only his own jobs). `MPM_STORE=0` runs it without the paste.
 - `tools/tests/sql/run_scopestore_sql.sh`: runs all the storage SQL twice on a throw-away local database, then the lockdown and
   security-data again, then 122 checks (copying, who is on what, unclaimed cards, marketing view, cold jobs, mass-delete guard, a
   broken copier or ping never blocks a save, patch conflicts, each role's read rule, the old-list lock, put / write-back / chunked

@@ -25,6 +25,14 @@
         (c) sends the "job closed out" event (window 'gc:job-closed-out' { pid, by, how, at }) the customer portal hooks — nothing
             here texts or e-mails a customer.
       The "paid in full" heartbeat only marks a job paid in full now — it no longer starts the commission (the closeout does).
+   5. PAIDCHECKS (owner 12/19: "If jobs are paid in full then job is immediately changed to completed and no close out tabs need to be
+      clicked"): this REPLACES the PM's tap as the trigger. The moment a job's customer invoices are paid in full (a recorded check, an
+      online payment, Record payment …) the job is Completed — closed out by "Paid in full" (the core's paidCloseout) — and what the tap
+      used to start starts here: the PM's commission (turned in = the paid-in-full day), the 11-month check-up date, the PM's closeout
+      to-do closed and the "job closed out" event. ONE code path (paidRule) runs after every invoice save, after an online payment is
+      booked, on load and on the "paid in full" heartbeat (which only ever calls this version). Never touched: archived / cancelled /
+      lost / bid / lead jobs, and a status a person picked by hand after the last payment (until a newer payment comes in).
+      ✅ Close out job stays for a job with nothing billed (warranty / no-charge work).
    By role and job assignment, never by name. No timers that reach the cloud, nothing sent to a customer, no pop-up dialogs.
    ============================================================================ */
 (function(){
@@ -64,7 +72,7 @@ function proj(pid){ pid = s(pid); return arr(C().projects).filter(function(x){ r
 /* ── the checklist facts for one job, from what the CRM already has ── */
 var PAID = /^(paid|paid in full|closed)$/i, VOID = /void|cancel|deleted|declin|reject|archiv/i;
 var LATEST = { invs: null, at: 0 };   /* patch CUSTTEXT3: the newest invoice list a save just carried (a "mark paid" saves invoices right before the job) */
-function invs(){ var c = C(), a = arr(c.invoices), b = arr(c.invs), seen = {}, out = []; if (LATEST.invs && Date.now() - LATEST.at < 60000) a = arr(LATEST.invs).concat(a); a.concat(b).forEach(function(i){ var k = s(i.id) || JSON.stringify(i).slice(0, 80); if (seen[k]) return; seen[k] = 1; out.push(i); }); return out; }
+function invs(){ var c = C(), a = arr(c.invoices), b = arr(c.invs), seen = {}, out = []; if (LATEST.invs && Date.now() - LATEST.at < 60000) a = arr(LATEST.invs).concat(a); a.concat(b).forEach(function(i){ var k = s(i.id) || JSON.stringify(i).slice(0, 80); if (seen[k] !== undefined) { if (s(i.updatedAt) > s(out[seen[k]].updatedAt)) out[seen[k]] = i; return; } seen[k] = out.length; out.push(i); }); return out; }   /* PAIDCHECKS: the newer copy of an invoice wins (an online payment booked after a save) */
 var DOCS = { list: [], at: 0, busy: false };
 function loadDocs(){ if (DOCS.busy || Date.now() - DOCS.at < 5000 || !W.idbGet) return; DOCS.busy = true;
   Promise.resolve(W.idbGet('projectDocs')).then(function(l){ DOCS.list = arr(l); DOCS.at = Date.now(); DOCS.busy = false; paint(true); }, function(){ DOCS.busy = false; DOCS.at = Date.now(); }); }
@@ -134,7 +142,7 @@ function toast(msg, bad){
 }
 
 /* ── 2. the guard on every jobs-list save ── */
-var PREV = {}, SEEDED = false;
+var PREV = {}, SEEDED = false, PICKED = {};
 function seed(list){ arr(list).forEach(function(p){ if (p.id != null) PREV[s(p.id)] = s(p.status); }); SEEDED = true; }
 try { if (W.idbGet) Promise.resolve(W.idbGet('projects')).then(function(l){ if (!SEEDED) seed(l); }, function(){}); } catch (e) {}
 var REVERTED = [], LASTIN = 0;
@@ -167,6 +175,11 @@ function guardValue(value, via){
     try { arr(C().projects).forEach(function(x){ if (ids[s(x.id)] !== undefined && CORE.isDone(x.status) && !CORE.pmCloseoutAt(x)) x.status = ids[s(x.id)]; }); } catch (e) {}
     ST.call(W, function(){ try { if (W._setProjects) W._setProjects(function(l){ return (l || []).map(function(x){ return x && ids[s(x.id)] !== undefined && CORE.isDone(x.status) && !CORE.pmCloseoutAt(x) ? Object.assign({}, x, { status: ids[s(x.id)] }) : x; }); }); } catch (e) {} }, 0);
   }
+  /* PAIDCHECKS: a person's own status pick (a click / typing in the last 3 s) is remembered — the paid-in-full rule never undoes it
+     unless a payment comes in after it */
+  if (human) { var atP = new Date().toISOString(); g.list = g.list.map(function(p){ if (!p || p.id == null) return p; var was = PREV[s(p.id)];
+    if (was === undefined || s(was) === s(p.status) || (p.pmCloseout && p.pmCloseout.how === 'paid' && CORE.isDone(p.status))) return p;
+    PICKED[s(p.id)] = atP; return Object.assign({}, p, { statusPickedAt: atP, statusPickedBy: m.name || m.email || 'staff' }); }); }
   g.list.forEach(function(p){ if (p && p.id != null) PREV[s(p.id)] = s(p.status); });
   return isStr ? JSON.stringify(g.list) : g.list;
 }
@@ -181,7 +194,7 @@ function moneyToast(b){
 }
 function wrapKey(name){
   var f = W[name]; if (typeof f !== 'function' || f.__pmco) return;
-  var w = function(key, value){ if (key === 'invs' || key === 'invoices') { try { LATEST.invs = typeof value === 'string' ? JSON.parse(value) : value; LATEST.at = Date.now(); } catch (e) {} }
+  var w = function(key, value){ if (key === 'invs' || key === 'invoices') { try { LATEST.invs = typeof value === 'string' ? JSON.parse(value) : value; LATEST.at = Date.now(); } catch (e) {} soon(); }
     if (key === 'projects') { try { value = guardValue(value, name); } catch (e) {} } return f.apply(this, [key, value].concat([].slice.call(arguments, 2))); };
   Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });
   w.__pmco = true; w.__orig = f; W[name] = w;
@@ -216,7 +229,7 @@ function cardHtml(pid){
   if (!fin && m.admin && !act) h += btn('waive', 'PM closeout waived…', 'warn');
   h += '</div><div data-pmco-msg="1" style="font-size:12px;margin-top:6px;"></div>'
     + '<div data-pmco-waive="1" style="display:none;margin-top:6px;font-size:12px;">' + esc(pmN) + ' is no longer active. Why is the PM closeout waived? (logged on the job)<br><input data-pmco-reason="1" style="width:min(420px,100%);padding:6px;border:1px solid #d1d5db;border-radius:6px;margin:4px 0;"> ' + btn('waiveok', 'Waive and complete', 'warn') + '</div>'
-    + (fin || !may ? '' : '<div style="font-size:10px;color:#6b7280;margin-top:4px;">100 % progress means the work is done. Once the job is fully paid, ' + esc(pmN) + ' (or an admin / the office) taps ✅ Close out job: the job is Complete (final) and the PM’s commission for it starts. The papers are encouraged, not required.</div>')
+    + (fin || !may ? '' : '<div data-pmco-paidnote="1" style="font-size:10px;color:#6b7280;margin-top:4px;">100 % progress means the work is done. The moment every customer invoice is paid in full the job is Completed by itself and ' + esc(pmN) + '’s commission for it starts — no tap needed. ✅ Close out job is only for a job with nothing billed. The papers are encouraged, not required.</div>')
     + '</div>';
   return h;
 }
@@ -241,9 +254,10 @@ function act(box, pid, a){
 var CLOSED = {};
 function closedOut(pid, m, r){
   if (CLOSED[s(pid)]) return; CLOSED[s(pid)] = 1;
-  var p = proj(pid) || { id: pid }, at = new Date().toISOString(), day = at.slice(0, 10), how = (r && r.patch && r.patch.pmCloseout && r.patch.pmCloseout.how) || 'pm';
+  var p = proj(pid) || { id: pid }, at = new Date().toISOString(), how = (r && r.patch && r.patch.pmCloseout && r.patch.pmCloseout.how) || 'pm';
+  var day = (r && r.paidDay) || at.slice(0, 10);   /* PAIDCHECKS: paid in full → turned in on the paid-in-full day */
   try { var d = new Date(day + 'T12:00:00'); d.setMonth(d.getMonth() + 11); if (!p.checkup11Due) saveJob(pid, { checkup11Due: d.toISOString().slice(0, 10), closedOutAt: at }); } catch (e) {}
-  try { if (typeof W._gcQueueCommissionForJob === 'function') Promise.resolve(W._gcQueueCommissionForJob(pid, { turnedIn: day, by: m && m.name, via: 'closeout' })).then(function(q){ try { saveJob(pid, { commissionStartedAt: at, commissionQueued: !!(q && q.ok !== false) }); } catch (e) {} }, function(){}); } catch (e) {}
+  try { if (how === 'paid' && day < CORE.PM_GATE_START) { /* paid before the PM-closeout rule began: paid under the old rule — never twice */ } else if (typeof W._gcQueueCommissionForJob === 'function') Promise.resolve(W._gcQueueCommissionForJob(pid, { turnedIn: day, by: (m && m.name) || 'Paid in full', via: how === 'paid' ? 'paid in full' : 'closeout' })).then(function(q){ try { saveJob(pid, { commissionStartedAt: at, commissionQueued: !!(q && q.ok !== false) }); } catch (e) {} }, function(){}); } catch (e) {}
   try { W.dispatchEvent(new CustomEvent('gc:job-closed-out', { detail: { pid: s(pid), by: (m && m.name) || '', how: how, at: at } })); } catch (e) {}
 }
 function fill(sp, force){
@@ -308,21 +322,67 @@ function wrapMyPay(){
   } catch (e) {} return r; };
   w.__pmco = true; W._gcMyPayRow = w;
 }
-/* the "paid in full" heartbeat (window._gcAutoCompletePaidJobs) used to set a paid job to Completed by itself. Owner 12/14: no automation
-   completes a job — it now only marks the job paid in full (paidInFull / paidInFullAt). CLOSEOUT2 (owner 12/17): it no longer starts the
-   PM's commission either — the PM's ✅ Close out job does (closedOut above). */
-function replaceAutoComplete(){
-  var f = W._gcAutoCompletePaidJobs; if (typeof f !== 'function' || f.__pmco) return;
-  var w = async function(){
-    var L = []; try { L = W._gcJobsPaidInFull ? arr(W._gcJobsPaidInFull()) : []; } catch (e) {}
-    L = L.filter(function(p){ return !CORE.isDone(p.status) && !/bid|lead|lost|cancel/i.test(s(p.status)) && p.paidInFull !== true; });
-    if (!L.length) return { completed: [], queued: 0, paidInFull: [] };
-    var day = new Date().toISOString().slice(0, 10), ids = {}; L.forEach(function(p){ ids[s(p.id)] = 1; });
-    saveMany(ids, { paidInFull: true, paidInFullAt: day });
-    var q = 0;   /* CLOSEOUT2: the commission starts at the PM's close-out tap, not here */
-    return { completed: [], queued: q, paidInFull: L.map(function(p){ return s(p.name || p.id); }), note: 'Paid in full — the job stays open until its PM closes it out (✅ Complete).' };
+/* PAIDCHECKS (owner 12/19): the ONE paid-in-full path. window._gcAutoCompletePaidJobs is this function (the "paid in full" heartbeat
+   only calls it once it carries __pmco — HEALTH_PAIDBEAT); it also runs right after every invoice save (soon), after an online payment
+   is booked (gc:portal-paid) and when a check is recorded (paidchecks.js). A job whose customer invoices are paid in full → Completed
+   by "Paid in full" + closedOut (commission once, turned in on the paid-in-full day). */
+function lastPayOf(pid){
+  var t = '';
+  invs().forEach(function(i){ if (s(i.pid || i.projectId || i.jobId) !== s(pid)) return;
+    [i.paidAt, i.paidDate, i.lastPaidDate].forEach(function(v){ if (s(v) > t) t = s(v); });
+    arr(i.payments).forEach(function(x){ [x.receivedAt, x.at, x.recordedAt, x.date].forEach(function(v){ if (s(v) > t) t = s(v); }); }); });
+  return t;
+}
+var RUNNING = false;
+function paidRule(){
+  if (RUNNING) return Promise.resolve({ completed: [], queued: 0, paidInFull: [], busy: true });
+  RUNNING = true;
+  var out = { completed: [], queued: 0, paidInFull: [], skipped: [] };
+  try {
+    var cos = arr(C().changeOrders).concat(arr(C().cos)), now = new Date().toISOString();
+    arr(C().projects).forEach(function(p){
+      if (!p || p.id == null || CORE.isDone(p.status)) return;
+      var mo = CORE.moneyOpen ? CORE.moneyOpen(p, invs(), cos) : null; if (!mo || !mo.ok || !(mo.billed > 0)) return;
+      var f = facts(p), pk = s(PICKED[s(p.id)]) > s(p.statusPickedAt) ? s(PICKED[s(p.id)]) : s(p.statusPickedAt);
+      if (s(p.reopenedAt) > pk) pk = s(p.reopenedAt);
+      var r = CORE.paidCloseout(p, mo, f, lastPayOf(p.id), pk, now);
+      if (!r.ok) { out.skipped.push({ id: s(p.id), why: r.why }); return; }
+      saveJob(p.id, r.patch); closeTask(p.id);
+      out.completed.push(s(p.name || p.id)); out.paidInFull.push(s(p.name || p.id));
+      if (!CLOSED[s(p.id)]) out.queued++;
+      closedOut(p.id, { name: 'Paid in full' }, r);
+      try { W.dispatchEvent(new CustomEvent('gc:job-paid-complete', { detail: { pid: s(p.id), day: r.paidDay } })); } catch (e) {}
+    });
+    if (out.completed.length) { try { toast('✅ Paid in full → Completed: ' + out.completed.join(', ') + '. The PM’s commission started.'); } catch (e) {} ST.call(W, function(){ paint(true); }, 60); }
+  } catch (e) { try { console.warn('[GC] PAIDCHECKS paid rule', e); } catch (x) {} }
+  RUNNING = false;
+  out.note = out.completed.length ? 'Paid in full → Completed (no closeout tap needed).' : '';
+  return Promise.resolve(out);
+}
+paidRule.__pmco = true; paidRule.__paid = true;
+var SOON = false;
+function soon(){ if (SOON) return; SOON = true; ST.call(W, function(){ SOON = false; try { paidRule(); } catch (e) {} }, 400); }   /* after an invoice save (local, one shot — no cloud request of its own) */
+try { W.addEventListener('gc:portal-paid', soon); W.addEventListener('gc-sync-updated', soon); } catch (e) {}
+/* PAIDCHECKS: paid in full now sets the job Completed, so the "turned in" sweep may ask for the same job's commission while the
+   paid-in-full call is still working it out. One call per job at a time: a second call for the same job waits for the first one's
+   answer (the queue's own "already worked out" check then holds), never a second queue. */
+var QIN = {};
+function wrapQueue(){
+  var f = W._gcQueueCommissionForJob; if (typeof f !== 'function' || f.__pmcoOne) return;
+  var w = function(pid){
+    var k = s(pid), self = this, args = arguments;
+    var run = function(){ return Promise.resolve().then(function(){ return f.apply(self, args); }); };
+    var p = (QIN[k] || Promise.resolve()).then(run, run);
+    var mine = QIN[k] = p.then(function(){}, function(){});
+    mine.then(function(){ if (QIN[k] === mine) delete QIN[k]; });
+    return p;
   };
-  w.__pmco = true; w.__orig = f; W._gcAutoCompletePaidJobs = w;
+  Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });
+  w.__pmcoOne = true; W._gcQueueCommissionForJob = w;
+}
+function replaceAutoComplete(){
+  var f = W._gcAutoCompletePaidJobs; if (f === paidRule) return;
+  paidRule.__orig = typeof f === 'function' && !f.__pmco ? f : paidRule.__orig; W._gcAutoCompletePaidJobs = paidRule;
 }
 function saveMany(ids, patch){
   var apply = function(list){ return (list || []).map(function(x){ return x && ids[s(x.id)] ? Object.assign({}, x, patch, { updatedAt: new Date().toISOString() }) : x; }); };
@@ -332,9 +392,9 @@ function saveMany(ids, patch){
   try { arr(C().projects).forEach(function(x){ if (ids[s(x.id)]) Object.assign(x, patch); }); } catch (e) {}
 }
 replaceAutoComplete();
-function wrapPay(){ wrapComm(); wrapMyPay(); replaceAutoComplete(); }
+function wrapPay(){ wrapComm(); wrapMyPay(); wrapQueue(); replaceAutoComplete(); }
 wrapPay(); ST.call(W, wrapPay, 4000); ST.call(W, wrapPay, 9000);   /* after PAYREVIEW's own wrap (2.5 s) */
 
-W._gcPmCloseout = { closedOut: closedOut, facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, core: CORE };
+W._gcPmCloseout = { paidRule: paidRule, lastPayOf: lastPayOf, picked: PICKED, closedOut: closedOut, facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, core: CORE };
 try { console.log('[GC] ✅ PM closeout: the PM’s own closeout makes a job Complete and releases the PM’s job pay (patch PMCLOSEOUT)'); } catch (e) {}
 })();

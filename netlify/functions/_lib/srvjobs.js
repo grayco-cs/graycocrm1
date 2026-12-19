@@ -439,8 +439,8 @@ async function jobExpenseJob(ctx){
 
 /* ════ closeout_autopilot — patch CLOSEOUT2 (owner 12/17) ════════════════════════════════════════════════════════════════════
    The job's work is done (100 %, the final invoice sent, or the PM marked the work complete) → the job's PM gets ONE 🔔 + To-Do with
-   the closeout papers checklist. The papers are encouraged, not required. Nothing is completed or archived here: the PM taps
-   ✅ Close out job (Punch & Closeout) once the job is fully paid. The first run only learns which jobs are done already (no burst). */
+   the closeout papers checklist. The papers are encouraged, not required. Nothing is completed or archived here: the page completes
+   the job by itself the moment it is paid in full (pmcloseout.js paidRule, PAIDCHECKS owner 12/19). The first run only learns which jobs are done already (no burst). */
 const CO_PAPERS = ['Warranty certificate', 'Certificate of completion', 'Final photos', 'Lien waivers', 'Permit final', 'The 📦 Closeout list'];
 function workDone(p, invs){
   if (num(p.pct) >= 100) return 'the work is at 100 %';
@@ -464,7 +464,7 @@ async function jobCloseout(ctx){
     if (n >= CAP) break;
     n++;
     const pm = pmUserOf(data, p), email = low(pm && pm.email), name = s(p.name || pid);
-    const body = 'Closeout papers (encouraged, not required): ' + CO_PAPERS.join(' · ') + '. Once the job is paid in full: Punch & Closeout → ✅ Close out job (that starts your commission).';
+    const body = 'Closeout papers (encouraged, not required): ' + CO_PAPERS.join(' · ') + '. Once every customer invoice is paid in full the job is Completed by itself and your commission starts — no tap needed. ✅ Close out job is only for a job with nothing billed (PAIDCHECKS, owner 12/19).';
     const at = ctx.iso, todo = { id: 'PMCO_' + pid, kind: 'assigned', pmCloseoutFor: pid, pid: pid, closeoutList: CO_PAPERS, label: '🏁 Close out ' + name + ' — ' + why,
       note: body, assignees: email ? [email] : [], assignee: s(pm && pm.name), personal: !!email, shared: !email, prio: 'normal', addedBy: 'GrayCo CRM', addedAt: at, updatedAt: at, done: false };
     const has = function(l){ return l.some(function(x){ return x && s(x.id) === todo.id; }); };

@@ -22,8 +22,16 @@
      gc_bigscreen_on admin     very long lists on a screen (thousands of rows) are drawn only where they are on the screen
                                (content-visibility) — the admin's jobs / leads / schedule stay fast with the whole company in them.
 
-   Where the switches live: the company row gc_kv "gc_storage_switches" ({ "gc_kvpatch_on": true, … }), read when signing in and when
-   the app comes back to the screen; a device can override with localStorage "gc_storage_sw" (one device first, then everyone).
+   AUTOMATIC (patch PAIDCHECKS part C, owner 12/19: "Pms not named admin only see their work — that is a code not a switch"): when
+   someone signs in and when the app comes back to the screen (no timers) the CRM asks the database what is installed
+   (rpc gc_pm_own_work_status, from the one paste docs/pm-own-work.sql) and turns each piece on by itself:
+     stage1 (gc_kv_patch + gc_kv_ping)           → gc_senthash_on, gc_kvpatch_on, gc_ping_on
+     rec + writeback (gc_rec, copied back)       → gc_rec_read, gc_rec_write
+     rec, for an admin or the office (by role)  → gc_bigscreen_on
+   A piece that is not there stays off, silently, exactly as before. Who sees what is the database's rule (gc_me_scoped), which
+   switches itself on a day after the paste (gc_scope_ready) — nothing here is by name.
+   The old switches still work as an EMERGENCY OFF (and a forced ON): the company row gc_kv "gc_storage_switches"
+   ({ "gc_rec_write": false, … }) and, on one device, localStorage "gc_storage_sw". A switch that is not set = automatic.
    No new timers that call the cloud. Console: _gcScope.stats(), _gcScope.switches(). */
 (function(W, D){
 'use strict';
@@ -32,7 +40,7 @@ var C = W.GCScopeCore;
 var OFF = { on: function(){ return false; }, push: function(){ return Promise.resolve(false); }, seen: function(){}, sent: function(){}, unknown: function(){}, pullSkip: function(){ return false; }, realtimeTable: function(){ return 'gc_kv'; } };
 if (!C) { W._gcScope = OFF; return; }
 var SW = ['gc_senthash_on', 'gc_kvpatch_on', 'gc_ping_on', 'gc_rec_read', 'gc_rec_write', 'gc_bigscreen_on'];
-var LS_DEV = 'gc_storage_sw', LS_CO = 'gc_storage_sw_co', CO_KEY = 'gc_storage_switches';
+var LS_DEV = 'gc_storage_sw', LS_CO = 'gc_storage_sw_co', CO_KEY = 'gc_storage_switches', MARK_KEY = 'gc_pm_own_work';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -46,7 +54,17 @@ function oops(where, e){ try { stats.errors.push(where + ': ' + s(e && e.message
 /* ── switches ── */
 var coSw = jget(LS_CO) || {};
 var devSw = null, devAt = 0;
-function on(name){ if (Date.now() - devAt > 1000) { devSw = jget(LS_DEV); devAt = Date.now(); } if (devSw && name in devSw) return devSw[name] === true; return coSw[name] === true; }
+var LS_AUTO = 'gc_storage_auto', auto = jget(LS_AUTO) || {};   /* PAIDCHECKS part C: what the database has (the last answer, kept for the next open) */
+function autoOn(name){
+  var a = auto || {};
+  if (name === 'gc_senthash_on' || name === 'gc_kvpatch_on' || name === 'gc_ping_on') return a.stage1 === true;
+  if (name === 'gc_rec_read' || name === 'gc_rec_write') return a.rec === true && a.writeback === true;
+  if (name === 'gc_bigscreen_on') return a.rec === true && (isAdmin() || isOfficeWide());
+  return false;
+}
+function on(name){ if (Date.now() - devAt > 1000) { devSw = jget(LS_DEV); devAt = Date.now(); } if (devSw && name in devSw && typeof devSw[name] === 'boolean') return devSw[name] === true;
+  if (typeof coSw[name] === 'boolean') return coSw[name] === true;   /* a switch someone set: false = emergency OFF, true = forced on */
+  return autoOn(name); }
 function switches(){ var o = {}; SW.forEach(function(n){ o[n] = on(n); }); return o; }
 function anyOn(){ for (var i = 0; i < SW.length; i++) if (on(SW[i])) return true; return false; }
 
@@ -74,9 +92,28 @@ async function loadSwitches(force){
   if (!force && Date.now() - coAt < 10 * 60000) return;
   coAt = Date.now();
   try {
-    var r = await rget('gc_kv?key=eq.' + CO_KEY + '&select=value');
-    if (r && r.ok && Array.isArray(r.body)) { var v = r.body[0] && r.body[0].value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } coSw = v && typeof v === 'object' ? v : {}; jset(LS_CO, coSw); }
-  } catch (e) { oops('switches', e); }
+    /* one read: the emergency switches + the marker row docs/pm-own-work.sql leaves (gc_pm_own_work) */
+    var r = await rget('gc_kv?key=in.(' + CO_KEY + ',' + MARK_KEY + ')&select=key,value');
+    if (r && r.ok && Array.isArray(r.body)) {
+      var row = function(k){ var x = r.body.filter(function(o){ return o && o.key === k; })[0]; var v = x && x.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' ? v : null; };
+      coSw = row(CO_KEY) || {}; jset(LS_CO, coSw);
+      if (!row(MARK_KEY)) { auto = { at: Date.now(), missing: true }; jset(LS_AUTO, auto); return; }   /* never pasted: ask nothing more */
+    } else return;   /* no answer (offline): the last answer stands */
+  } catch (e) { oops('switches', e); return; }
+  await probe();
+}
+/* PAIDCHECKS part C: which database pieces are there (docs/pm-own-work.sql). Asked only once the paste's marker row is there.
+   Odd answer → all off, as before; no answer at all (offline) → the last answer stands. */
+async function probe(){
+  try {
+    var r = await rpc('gc_pm_own_work_status', {});
+    if (!r) return;
+    var b = r.body;
+    if (r.ok && b && typeof b === 'object' && !Array.isArray(b) && b.v === 1) auto = { stage1: b.stage1 === true, rec: b.rec === true, writeback: b.writeback === true, scope: b.scope === true, scopeReady: b.scope_ready === true, meScoped: b.me_scoped === true, at: Date.now() };
+    else if (r.status >= 400 && r.status < 500 || r.ok) auto = { at: Date.now(), missing: true };
+    else return;
+    jset(LS_AUTO, auto);
+  } catch (e) { oops('probe', e); }
 }
 
 /* ── stage 1: what the cloud holds, per list (fingerprint + per-record base) ── */
@@ -496,6 +533,7 @@ function bigscreen(){
 /* ── when: the app is up and signed in, and when it comes back to the screen — never on a repeating timer ── */
 function whenUp(){
   if (!me() || typeof W._gcApplySync !== 'function') return false;
+  var cr = creds(); if (!cr.u || !cr.k) return false;   /* the database address is not there yet: the next pull asks again */
   loadSwitches(true).then(function(){ bigscreen(); return start(); });
   return true;
 }
@@ -607,7 +645,7 @@ function listResponse(k1, kind, rows, U){
   W.fetch = f;
 })();
 
-W._gcScope = { fetchTrim: fetchTrim, _flush: function(){ return flushOutbox(); }, appUp: appUp, on: on, switches: switches, push: push, seen: seen, sent: sent, away: away, echo: echo, unknown: unknown, same: same, pullSkip: pullSkip, realtimeTable: realtimeTable,
+W._gcScope = { auto: function(){ return auto; }, probe: probe, fetchTrim: fetchTrim, _flush: function(){ return flushOutbox(); }, appUp: appUp, on: on, switches: switches, push: push, seen: seen, sent: sent, away: away, echo: echo, unknown: unknown, same: same, pullSkip: pullSkip, realtimeTable: realtimeTable,
   start: start, sync: function(){ return sync('manual'); }, foreground: function(){ return sync('visible'); }, scopeCheck: scopeCheck, find: find, loadCold: loadCold,
   queue: function(){ return R.queue.slice(); }, loadSwitches: loadSwitches,
   stats: function(){ var o = Object.assign({}, stats); o.records = Object.keys(R.recs).length; o.cursor = R.cursor; o.ready = R.ready; o.switches = switches(); return o; },

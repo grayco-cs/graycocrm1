@@ -345,7 +345,9 @@ OFF = _offA;
 console.log('F. PM closeout (page)');
 const PMEM = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === 'u-pm'), PMID = ACCOUNTS[PMEM].id, PMNAME = ACCOUNTS[PMEM].name;
 const TD = TODAY;
-const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', client: 'Demo Customer' });
+/* PAIDCHECKS (owner 12/19): a paid job is Completed by itself — these jobs had their status put back to "active" by a person AFTER the
+   payment (statusPickedAt), so the paid-in-full rule leaves them and the manual closeout buttons below can still be checked */
+const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', client: 'Demo Customer', statusPickedAt: TD + 'T23:59:00.000Z', statusPickedBy: 'Tess Owner' });
 cset('users', [{ id: ACCOUNTS[ADMIN].id, name: 'Tess Owner', email: ADMIN, role: 'Admin', payType: 'owner', active: true },
   { id: 'u-office', name: 'Office Demo', email: OFFICE, role: 'Office', active: true },
   { id: PMID, name: PMNAME, email: PMEM, role: 'PM', active: true }, { id: 'u-gone', name: 'Gone PM', email: 'gone.pm@example.test', role: 'PM', active: false, departed: true }]);
@@ -370,7 +372,7 @@ const card = (C, pid) => C.ev(id => { const c = document.querySelector('[data-pm
 const press = (C, pid, a) => C.ev(o => { const b = document.querySelector('[data-pmco-pid="' + o.id + '"] [data-pmco="' + o.a + '"]'); if (!b) return false; b.click(); return true; }, { id: pid, a });
 const projOf = (C, pid) => C.ev(id => JSON.parse(JSON.stringify((window._crm.projects || []).find(x => x.id === id) || {})), pid);
 const auto = await AD.ev(async () => { const r = await window._gcAutoCompletePaidJobs(); return { r, st: (window._crm.projects || []).map(p => p.id + ':' + p.status + ':' + !!p.paidInFull) }; });
-ok(auto.st.every(x => !/:completed:/.test(x)) && auto.st.some(x => /^JF:active:true$/.test(x)), 'F22b the "paid in full" automation marks jobs paid in full — it never completes them', auto);
+ok(auto.st.every(x => !/:completed:/.test(x)) && auto.st.some(x => /^JF:active:/.test(x)) && (auto.r.skipped || []).some(x => x.id === 'JF' && /picked/.test(x.why)), 'F22b PAIDCHECKS: the paid-in-full rule never undoes a status a person picked after the last payment', auto);
 const realTab = await openJob(AD, 'JF');
 await sleep(1500);
 const factsF = await AD.ev(() => window._gcPmCloseout.facts((window._crm.projects || []).find(x => x.id === 'JF')));
