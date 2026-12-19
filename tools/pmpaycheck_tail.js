@@ -113,6 +113,7 @@ function compute(o){
     var p = pm.prof || {}, pt = low(p.payType), setup = hasPaySetup(pm.user);
     var mine = function(L){ return L && (s(L.empId) === pm.key || (pm.user && s(L.empId) === s(pm.user.id)) || low(L.name) === low(pm.name)); };
     var led = ledgerFor(o.ledger, pm.name, o.projects), sepPaid = [];
+    if(typeof o.payday === 'function') led.forEach(function(e){ try{ var _pd = ymd(o.payday(e.payDate, pm.prof)); if(_pd && e.payDate) e.payDate = _pd; }catch(_np){} });   /* NOPAYFRIDAY: a commission is due on the payday it lands on (every 2 weeks) — an old off-week Friday date is not "late" early */
     led = led.filter(function(e){ var c = writtenCheck(o.checkQueue, pm.name, e.pid); if(c){ sepPaid.push({ entry:e, check:c }); return false; } return true; });
     var anyCommLine = runs.some(function(x){ return arr(x.r.lines).some(function(L){ return mine(L) && lineComm(L) > 0; }); });
     var needsComm = /commission/.test(pt) || led.length > 0 || anyCommLine || isPmUser(pm.user);
@@ -129,7 +130,8 @@ function compute(o){
       if(!lines.length && !(setup && expC)) return;
       var paidC = r2(lines.reduce(function(a, L){ return a + lineComm(L); }, 0));
       var paidS = r2(lines.reduce(function(a, L){ return a + n2(L.gross) - lineComm(L) - n2(L.bonus); }, 0));
-      var per = PERIODS[low((lines[0] && lines[0].period) || p.period) || 'weekly'] || 52;
+      var _rp = 0; runs.forEach(function(x){ if(x.d !== d || _rp) return; var a = ymd(x.r.from), b = ymd(x.r.to); if(a && b && b >= a){ var n = Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1; _rp = n >= 6 && n <= 8 ? 52 : n >= 13 && n <= 15 ? 26 : 0; } });   /* PAYBIWEEKLY: the run's own length first */
+      var per = _rp || PERIODS[low((lines[0] && lines[0].period) || p.period) || 'biweekly'] || 26;
       var expS = salaried && lines.length ? r2(n2(p.annualSalary) / per) : null;
       var row = { empId:pm.key, name:pm.name, payDate:d, quarter:quarterOf(d), known:isKnown(d), expComm:setup ? expC : null, paidComm:paidC, expSal:expS, paidSal:paidS, runs:runIds, jobs:due };
       rows.push(row);
@@ -200,7 +202,8 @@ async function refresh(){
       var runs = await p.runs(), profs = await p.profiles(), pj = [];
       try{ pj = (W._crm && W._crm.projects) || []; }catch(e){}
       var before = LAST ? LAST.alerts.map(function(f){ return f.id + f.sig; }).join(',') : null;
-      LAST = compute({ runs:runs, profiles:profs, users:(p.users && p.users()) || [], ledger:lsJ('gc_commission_paid', {}), checkQueue:lsJ('gc_check_queue', []), projects:pj, checks:readA() });
+      LAST = compute({ runs:runs, profiles:profs, users:(p.users && p.users()) || [], ledger:lsJ('gc_commission_paid', {}), checkQueue:lsJ('gc_check_queue', []), projects:pj, checks:readA(),
+        payday: function(d, prof){ try{ var C = W._gcPayReviewCore; if(C && prof && C.is1099(prof)) return ''; var pp = W._gcPayPeriodFor ? W._gcPayPeriodFor(String(d || '').slice(0, 10)) : null; return pp && pp.payday ? pp.payday : ''; }catch(e){ return ''; } } });   /* NOPAYFRIDAY: the biweekly pay calendar */
       LAST.at = Date.now();
       if(before !== LAST.alerts.map(function(f){ return f.id + f.sig; }).join(',')){ try{ if(W._gcApprovalSetFresh) W._gcApprovalSetFresh(); }catch(e){} }
     }catch(e){ try{ console.warn('PM pay check', e); }catch(_e){} }

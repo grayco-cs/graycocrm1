@@ -54,10 +54,79 @@ W._gcSetPayrollAnchor = function(){ try { console.log('[GC] Payroll is every 2 w
 /* the copy of the anchor this computer keeps, refreshed when payroll settings load (once, like the schedule's own copy) */
 (W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ try { if (P() && P().settings) P().settings().then(remember, function(){}); } catch (e) {} }, 1800);
 
+/* ── PAYBIWEEKLY (owner 12/18): the schedule words, the work-week cut-off and who may be paid weekly ─────────────────────────────
+   · _gcPaySchedule / _gcPayHoursCutoff answer from the biweekly schedule (the first period start decides the work week), so Run Payroll's
+     words, overtime weeks (weekKey) and the contract run view agree with the server's draft.
+   · W-2 employees are ALWAYS every 2 weeks; only 1099 contractors may be weekly (by worker type, never a name). An old W-2 record set to
+     weekly is read as every 2 weeks (payFreqOf) and stored that way on the next payroll-profile save; admins get a one-time notice with the count. */
+var DN7 = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+W._gcPaySchedule = function(){ var sc = sched(); return { weekStartDay: sc.weekStartDay, payLagDays: sc.payLagDays, endDay: sc.endDay, payDay: sc.payDay, label: sc.label, freq: 'biweekly', anchor: sc.anchor }; };
+W._gcPayHoursCutoff = function(){ return sched().endDay; };
+var NOTICE_KEY = 'gc_pay_w2weekly_notice';
+function freqOf(p){ return CORE.payFreqOf(p || {}); }
+function freqLabel(p){ return freqOf(p) === 'weekly' ? 'Every week (1099)' : 'Every 2 weeks (26/yr)'; }
+function freqOptionsHtml(p){
+  var cur = freqOf(p || {});
+  return CORE.allowedFreqs(p || {}).map(function(v){ return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + (v === 'weekly' ? 'Every week — 1099 contractors only' : 'Every 2 weeks (26/yr)') + '</option>'; }).join('');
+}
+/* the profile editor: the "How often paid" choices follow the pay type picked on the same card */
+function wireFreq(body){
+  if (!body) return;
+  var per = body.querySelector('select[data-p="period"]'), pt = body.querySelector('select[data-p="payType"]'), dt = body.querySelector('select[data-p="dayTax"]');
+  if (!per || !pt) return;
+  var redo = function(){ var p = { payType: pt.value, dayTax: dt ? dt.value : '', period: per.value }; per.innerHTML = freqOptionsHtml(p); per.title = CORE.is1099(p) ? '' : 'W-2 employees are paid every 2 weeks (ADP). Weekly is for 1099 contractors only.'; };
+  pt.addEventListener('change', redo); if (dt) dt.addEventListener('change', redo); redo();
+}
+function noticeGet(){ return lsGet(NOTICE_KEY) || null; }
+function noteFixed(n){ n = parseInt(n, 10) || 0; if (n <= 0) return; var o = noticeGet(); if (o && o.shown) return; lsSet(NOTICE_KEY, { n: Math.max(n, (o && o.n) || 0), at: new Date().toISOString(), shown: false }); }
+function noticeText(n){ return n + ' W-2 employee' + (n === 1 ? ' was' : 's were') + ' set to weekly; payroll is biweekly for W-2.'; }
+/* the one-time notice (admins): shown until an admin taps "Got it" */
+function w2NoticeHtml(){
+  if (!isAdmin()) return ''; var o = noticeGet(); if (!o || o.shown || !(o.n > 0)) return '';
+  return '<div data-pr-w2notice="' + o.n + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;font-size:12px;margin-bottom:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
+    + '<span>⚠ ' + esc(noticeText(o.n)) + ' They are paid every 2 weeks now (weekly is for 1099 contractors only).</span>'
+    + '<button type="button" onclick="window._gcPayReview.w2NoticeDone(this)" style="padding:5px 10px;border-radius:7px;border:1px solid #d1d5db;background:#fff;font-size:12px;cursor:pointer;">Got it</button></div>';
+}
+function w2NoticeDone(btn){ var o = noticeGet() || {}; o.shown = true; o.shownAt = new Date().toISOString(); lsSet(NOTICE_KEY, o); try { var b = btn && btn.closest && btn.closest('[data-pr-w2notice]'); if (b) b.remove(); } catch (e) {} }
+/* the payroll page's profile list: read W-2 weekly as every 2 weeks; saved lists never carry a W-2 weekly */
+function wrapPay(){
+  var p = P(); if (!p || p.__pbwWrapped) return !!p;
+  if (typeof p.profiles === 'function') { var rd = p.profiles; p.profiles = function(){ return Promise.resolve(rd.apply(this, arguments)).then(function(list){ if (!Array.isArray(list)) return list; var n = CORE.normalizeFreqs(list); noteFixed(n.fixed.length); return list;   /* counted, never changed in place (no sync write); every screen reads a W-2 as every 2 weeks */ }); }; }
+  if (typeof p.saveProfiles === 'function') { var sv = p.saveProfiles; p.saveProfiles = function(list){ var n = 0; if (Array.isArray(list)) list.forEach(function(x){ var was = x && String(x.period || x.frequency || '').toLowerCase(); if (CORE.fixFreq(x) && was === 'weekly') n++; }); noteFixed(n); return sv.apply(this, arguments); }; }
+  p.__pbwWrapped = true; return true;
+}
+/* the Pay structures screen (one frequency per person): W-2 → every 2 weeks; weekly is refused for a W-2 */
+function wrapFreqFns(){
+  var gf = W._gcPayFrequency;
+  if (typeof gf === 'function' && !gf.__pbw) {
+    var nf = function(x){
+      var p = (x && typeof x === 'object') ? x : null, nm = p ? String(p.name || '') : String(x || ''), map = lsGet('gc_pay_frequency') || {};
+      try { gf.apply(this, arguments); } catch (e) {}
+      var w2 = !CORE.is1099(p || {}), f = w2 ? 'biweekly' : CORE.payFreqOf(Object.assign({}, p || {}, { period: (p && (p.frequency || p.period)) || map[nm] || 'biweekly' }));
+      return { frequency: f, periods: f === 'weekly' ? 52 : 26, w2: w2, words: f === 'weekly' ? 'paid every week (1099)' : 'paid every two weeks' }; };
+    nf.__pbw = true; W._gcPayFrequency = nf;
+  }
+  var sf = W._gcSetPayFrequency;
+  if (typeof sf === 'function' && !sf.__pbw) {
+    var ns = async function(name, freq){
+      if (String(freq || '').toLowerCase() === 'weekly') {
+        var profs = []; try { profs = (P() && P().profiles) ? await P().profiles() : []; } catch (e) { profs = []; }
+        var pr = (profs || []).filter(function(x){ return x && String(x.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase(); })[0] || {};
+        if (!CORE.is1099(pr)) return false;   /* W-2 → never weekly */
+      }
+      return sf.apply(this, arguments);
+    };
+    ns.__pbw = true; W._gcSetPayFrequency = ns;
+  }
+}
+wrapPay(); wrapFreqFns();
+(W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ wrapPay(); wrapFreqFns(); }, 2600);
+
 /* Payroll → Settings: the first period start (admin) */
 function settingsRowHtml(set, CSS){
   var sc = CORE.sched(set || {}), td = (CSS && CSS.td) || 'padding:6px 8px;', inp = (CSS && CSS.inp) || '';
   return '<tr data-pr-anchor-row="1"><td style="' + td + '"><b>Pay period — first period start date</b><div style="font-size:10px;color:#94a3b8;">Payroll is every 2 weeks (owner 12/14). Periods run 14 days from this date (two work weeks; overtime is per work week). ' + esc(sc.label) + '.</div>'
+    + (function(){ var w = CORE.weekly(set || {}); return (sc.anchorSet && w.weekStartDay !== sc.weekStartDay) ? '<div data-pr-anchor-wd="1" style="font-size:11px;color:#b45309;font-weight:700;margin-top:3px;">⚠ The first period start is a ' + DN7[sc.weekStartDay] + ', so work weeks (and overtime) run ' + DN7[sc.weekStartDay] + '–' + DN7[sc.endDay] + ' — not the ' + DN7[w.weekStartDay] + ' week picked above. Pick a start date on a ' + DN7[w.weekStartDay] + ' to keep that week.</div>' : ''; })()
     + (sc.note ? '<div data-pr-anchor-note="1" style="font-size:11px;color:#b45309;font-weight:700;margin-top:3px;">⚠ ' + esc(sc.note) + '</div>' : '') + '</td>'
     + '<td style="' + td + '"><input type="date" data-pr-anchor="1" value="' + esc(sc.anchor) + '" style="' + inp + '"' + (isAdmin() ? '' : ' disabled') + '>'
     + ' <label style="font-size:11px;"><input type="checkbox" data-pr-anchor-ok="1"' + (sc.confirmed ? ' checked' : '') + (isAdmin() ? '' : ' disabled') + '> Confirmed with ADP</label>'
@@ -231,7 +300,8 @@ function wrapComm(){
 wrapPlan(); wrapComm();
 (W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ wrapPlan(); wrapComm(); }, 2500);   /* once more after late scripts wrap it */
 
-W._gcPayReview = { sched: sched, settingsRowHtml: settingsRowHtml, readSettings: readSettings, grossOnly: grossOnly, grossOnlyNote: grossOnlyNote, freeze: freeze,
+W._gcPayReview = { freqOf: freqOf, freqLabel: freqLabel, freqOptionsHtml: freqOptionsHtml, wireFreq: wireFreq, fixFreq: function(p){ return CORE.fixFreq(p); }, noteFixed: noteFixed, noticeText: noticeText, w2NoticeHtml: w2NoticeHtml, w2NoticeDone: w2NoticeDone,   /* PAYBIWEEKLY */
+  sched: sched, settingsRowHtml: settingsRowHtml, readSettings: readSettings, grossOnly: grossOnly, grossOnlyNote: grossOnlyNote, freeze: freeze,
   adpBuild: adpBuild, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
   draftsHtml: draftsHtml, draftsMount: draftsMount, _dr: DR, core: CORE };
 try { console.log('[GC] 💵 Payroll every 2 weeks; ADP gets gross + hours from the approved run (patch PAYREVIEW)'); } catch (e) {}

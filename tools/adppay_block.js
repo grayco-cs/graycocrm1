@@ -61,7 +61,7 @@ function cfgOf(set){
   c.fileNos = Object.assign({}, a.fileNos || {});
   c.periods = Object.assign({}, a.periods || {});
   c.sendLog = Array.isArray(a.sendLog) ? a.sendLog.slice() : [];
-  c.freq = a.freq === 'weekly' ? 'weekly' : 'biweekly';
+  c.freq = 'biweekly';   /* PAYBIWEEKLY (owner 12/18): W-2 payroll is every 2 weeks — no weekly ADP file */
   c.lagDays = (a.lagDays != null && a.lagDays !== '' && n2(a.lagDays) >= 0 && n2(a.lagDays) <= 13) ? Math.round(n2(a.lagDays)) : DEFAULTS.lagDays;
   c.includeBank = a.includeBank === true;
   return c;
@@ -333,7 +333,7 @@ function scheduleCard(cfg){
     + '<div style="' + C.sub + '">' + (cfg.freq === 'weekly' ? 'Every week' : 'Every 2 weeks') + ', paid by ADP direct deposit. '
     + (s(cfg.anchorPayDate) ? 'Anchor pay date ' + esc(cfg.anchorPayDate) + '.' : '<b style="color:#b45309;">An admin needs to set the anchor pay date (any real payday).</b>') + ' The hours period ends ' + cfg.lagDays + ' days before the pay date, so ADP has time to run it.</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;">'
-    + '<label style="font-size:11px;color:#6b7280;">How often<br><select id="_adpFreq" style="' + C.inp + '"' + dis + '><option value="biweekly"' + (cfg.freq !== 'weekly' ? ' selected' : '') + '>Every 2 weeks</option><option value="weekly"' + (cfg.freq === 'weekly' ? ' selected' : '') + '>Every week</option></select></label>'
+    + '<label style="font-size:11px;color:#6b7280;">How often<br><select id="_adpFreq" style="' + C.inp + '"' + dis + '><option value="biweekly"' + (cfg.freq !== 'weekly' ? ' selected' : '') + '>Every 2 weeks</option></select></label>'
     + '<label style="font-size:11px;color:#6b7280;">Anchor pay date<br><input id="_adpAnchor" type="date" value="' + esc(cfg.anchorPayDate) + '" style="' + C.inp + '"' + dis + '></label>'
     + '<label style="font-size:11px;color:#6b7280;">Days from period end to pay date<br><input id="_adpLag" type="number" min="0" max="13" value="' + cfg.lagDays + '" style="' + C.inp + 'width:70px;"' + dis + '></label>'
     + (a ? '<button data-adp="saveSched" style="' + C.btn + '">Save schedule</button>' : '<span style="font-size:11px;color:#6b7280;">Only an admin changes the schedule.</span>')
@@ -471,7 +471,7 @@ async function act(a, b, body, cfg){
     if (a === 'saveSched') {
       if (!isAdmin()) return;
       cfg = await loadCfg();
-      cfg.freq = body.querySelector('#_adpFreq').value === 'weekly' ? 'weekly' : 'biweekly';
+      cfg.freq = 'biweekly';   /* PAYBIWEEKLY */
       cfg.anchorPayDate = s(body.querySelector('#_adpAnchor').value);
       cfg.lagDays = Math.max(0, Math.min(13, Math.round(n2(body.querySelector('#_adpLag').value))));
       await saveCfg(cfg); say('Pay schedule saved.'); return render(body);

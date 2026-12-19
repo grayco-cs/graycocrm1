@@ -861,6 +861,7 @@ async function staffInbound0(ph, body, sid){
   /* LSAMM: the Marketing Manager's cell — RATED <code> / assign an unassigned lead; BAD / junk refused (read-only); anything else goes on as before */
   try { const claim = async () => { let fresh = true; if (sid) await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.seen[sid]) { fresh = false; return undefined; } st.seen[sid] = new Date(now()).toISOString(); return st; }).catch(() => {}); return fresh; };
     const mr = await RATE().mmInbound(ph, body, claim); if (mr) return mr; } catch (e) {}
+  try { const lc = await require('./lsacall.js').reply(ph, body, sid); if (lc) return lc; } catch (e) {}   /* patch LSACALLRATE: a bare GOOD / BAD / TOMORROW for an LSA lead this cell was texted to rate (else the paths below) */
   const set = await load();
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   /* a phone in the table: on or off (an "off" staff phone still never becomes a lead) */
