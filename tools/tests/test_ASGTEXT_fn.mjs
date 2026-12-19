@@ -8,6 +8,8 @@
 //   B. quiet hours: assigned at 7 PM to an employee → held, logged "held", sent at 7 AM (and logged on the lead); to an Owner → now
 //   C. reassign → the new person is texted; a re-import re-stamping assignedAt for the same person → nothing; back to the first → texted
 //   D. the person's own ✗ "Assigned to me" is respected; an automatic assignment keeps the old rule (no text for an Owner)
+//   BEFORE→AFTER: an Owner-tier assignee now gets ONE 🔔, not a text (STAFFTEXT 12/16: a_assigned is bell only unless it is a customer to
+//   call); a PM / APM / estimator gets the PMTEXTONLY assignment text "GrayCo: <first> assigned you a lead: …" (owner 12/18)
 // Usage: node tools/tests/test_ASGTEXT_fn.mjs [worktree]
 import { createRequire } from 'module';
 import path from 'path';
@@ -85,18 +87,22 @@ const BID = (id, o) => Object.assign({ id, title: 'Clinic interior reno — plan
   const lead = Object.assign({}, item('LI-b1'), { id: 'LEADIN-b1', inboxId: 'LI-b1', name: 'Clinic interior reno', stage: 'New Lead', estimator: 'Ben Owner', estimatorEmail: EM.est, pm: '', assignedBy: 'Ann Owner', assignedAt: iso(T), hold: HOLD(CT('08', '06:17')) });
   let r = await notify(lead);
   ok(r.status === 200 && r.ok, 'bid-inbox ?notify=1 { manual: true } answers ok', r);
-  ok(toPh(O2).length === 1 && /^GrayCo: new lead assigned to you — Clinic interior reno, Bartlett — bid due .+ — open: crm\.grayco-cs\.com\/#leads&lead=LEADIN-b1$/.test(toPh(O2)[0].Body), 'ONE text to the Owner-tier assignee: "GrayCo: new lead assigned to you — <title, city> — bid due … — open: <link>"', toPh(O2).map(x => x.Body));
+  /* BEFORE→AFTER (STAFFTEXT 12/16, stafftext.js a_assigned "Bell only; a customer lead to call still texts"): an Owner-tier assignee of a
+     bid with no customer number got a text → ONE 🔔 with the same words, no text (PMTEXTONLY's assignment text is for PM / APM /
+     estimator roles; the Owners keep the 12/16 rule) */
+  const bellsTo = e => (getKv('gc_staff_bell') || []).filter(b => b && b.to === e && b.kind === 'a_assigned');
+  ok(!toPh(O2).length && bellsTo(EM.o2).length === 1 && /^GrayCo: new lead assigned to you — Clinic interior reno, Bartlett — bid due .+ — open: crm\.grayco-cs\.com\/#leads&lead=LEADIN-b1$/.test(bellsTo(EM.o2)[0].title), 'ONE 🔔 to the Owner-tier assignee (no text): "GrayCo: new lead assigned to you — <title, city> — bid due … — open: <link>"', { sms: toPh(O2).map(x => x.Body), bell: bellsTo(EM.o2) });
   ok(!toPh(EST).length, 'not to the suggested estimator whose e-mail was left on the lead', toPh(EST).map(x => x.Body));
   ok(!toPh(O1).length, 'not to the Owner who assigned it', toPh(O1).map(x => x.Body));
   const h = item('LI-b1').hold;
   ok(h.state === 'released by assignment' && h.to === 'Ben Owner' && h.doneBy === 'Ann Owner' && h.doneAt && item('LI-b1').estimator === 'Ben Owner', 'the Lead Inbox hold is released by the assignment (to, who, when) and the item carries the assignee', item('LI-b1'));
-  ok(tlog().some(x => x.leadId === 'LEADIN-b1' && x.type === 'assigned' && x.dir === 'out' && !x.held && /new lead assigned to you/.test(x.text)), 'logged for the lead\'s activity ("📱 texted <name> (lead assigned)")', tlog());
+  ok(!tlog().some(x => x.leadId === 'LEADIN-b1' && x.dir === 'out' && x.email === EM.o2), 'the lead\'s activity does not claim a text that was not sent (🔔 only)', tlog());
   r = await notify(lead);
-  ok(toPh(O2).length === 1, 'the same assignment reported again (a re-render) → no second text', r);
+  ok(!toPh(O2).length && bellsTo(EM.o2).length === 1, 'the same assignment reported again (a re-render) → no second 🔔, no text', r);
   r = await notify(lead, 'tok-o1', false);
-  ok(toPh(O2).length === 1, '…nor the page\'s older report without manual (the LA badge), nor the 10-minute sweep', r);
+  ok(!toPh(O2).length && bellsTo(EM.o2).length === 1, '…nor the page\'s older report without manual (the LA badge), nor the 10-minute sweep', r);
   r = await notify(Object.assign({}, lead, { assignedAt: iso(T + 60e3) }), 'tok-off');
-  ok(toPh(O2).length === 1, 'a second computer / a re-import re-stamping assignedAt for the same person → nothing', r);
+  ok(!toPh(O2).length && bellsTo(EM.o2).length === 1, 'a second computer / a re-import re-stamping assignedAt for the same person → nothing', r);
 
   console.log('B. quiet hours');
   world(); T = CT('08', '19:00');
@@ -108,14 +114,15 @@ const BID = (id, o) => Object.assign({ id, title: 'Clinic interior reno — plan
   T = CT('08', '23:00'); await SA.flushHeld();
   ok(!toPh(PAT).length, 'still held at 11 PM');
   T = CT('09', '07:00'); await SA.flushHeld();
-  ok(toPh(PAT).length === 1 && /new lead assigned to you — Church reroof/.test(toPh(PAT)[0].Body) && !/GrayCo: GrayCo/.test(toPh(PAT)[0].Body), 'sent at 7:00 AM as itself', toPh(PAT).map(x => x.Body));
+  /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): "new lead assigned to you — Church reroof" → "GrayCo: Ann assigned you a lead: Church reroof · …" */
+  ok(toPh(PAT).length === 1 && /^GrayCo: Ann assigned you a lead: Church reroof · /.test(toPh(PAT)[0].Body) && !/GrayCo: GrayCo/.test(toPh(PAT)[0].Body), 'sent at 7:00 AM as itself', toPh(PAT).map(x => x.Body));
   ok(tlog().some(x => x.leadId === 'LEADIN-q1' && !x.held && x.type === 'assigned' && x.overnight), 'the 7 AM send is on the lead\'s activity too', tlog().filter(x => x.leadId === 'LEADIN-q1'));
   T = CT('09', '07:30'); r = await notify(q1);
   ok(toPh(PAT).length === 1, 'reported again in the morning → still one text', r);
   world(); T = CT('08', '19:00');
   setKv('gc_lead_inbox', [BID('LI-q2')]);
   r = await notify(Object.assign({}, item('LI-q2'), { id: 'LEADIN-q2', inboxId: 'LI-q2', name: 'School gym roof', estimator: 'Ann Owner', estimatorEmail: EM.o1, assignedBy: 'Olive Office', assignedAt: iso(T) }), 'tok-off');
-  ok(toPh(O1).length === 1 && /School gym roof/.test(toPh(O1)[0].Body), 'assigned to an Owner at 7 PM → sent now (Owners quiet from 9 PM)', toPh(O1).map(x => x.Body));
+  ok(!toPh(O1).length && bellsTo(EM.o1).length === 1 && /School gym roof/.test(bellsTo(EM.o1)[0].title), 'assigned to an Owner at 7 PM → the 🔔 now (BEFORE→AFTER STAFFTEXT 12/16: was a text, Owners quiet from 9 PM)', { sms: toPh(O1).map(x => x.Body), bell: bellsTo(EM.o1) });
 
   console.log('C. reassign');
   world(); T = CT('08', '10:00');
@@ -125,10 +132,10 @@ const BID = (id, o) => Object.assign({ id, title: 'Clinic interior reno — plan
   ok(toPh(PAT).length === 1, 'first: Pat texted');
   T += 20 * 60e3;
   await notify(Object.assign({}, base, { estimator: 'Ben Owner', estimatorEmail: EM.pat, assignedAt: iso(T) }));
-  ok(toPh(O2).length === 1 && toPh(PAT).length === 1, 'reassigned to an Owner → the new person is texted (not Pat again)', SMS.map(x => [x.To, x.Body]));
+  ok(bellsTo(EM.o2).length === 1 && !toPh(O2).length && toPh(PAT).length === 1, 'reassigned to an Owner → the new person gets the 🔔 (STAFFTEXT 12/16), not Pat again', { sms: SMS.map(x => [x.To, x.Body]), bell: bellsTo(EM.o2) });
   T += 60e3;
   await notify(Object.assign({}, base, { estimator: 'Ben Owner', estimatorEmail: EM.o2, assignedAt: iso(T) }));
-  ok(toPh(O2).length === 1, 'a re-import re-stamping the same person → no second text');
+  ok(bellsTo(EM.o2).length === 1 && !toPh(O2).length, 'a re-import re-stamping the same person → nothing new');
   T += 20 * 60e3;
   await notify(Object.assign({}, base, { estimator: 'Pat Miller', estimatorEmail: EM.pat, assignedAt: iso(T) }));
   ok(toPh(PAT).length === 2, 'given back to Pat → Pat is texted again (a new assignment)', toPh(PAT).map(x => x.Body));
@@ -161,7 +168,8 @@ const BID = (id, o) => Object.assign({ id, title: 'Clinic interior reno — plan
   const co = { name: 'Pat Miller', email: EM.pat, role: 'roofing', label: 'Senior Roofing PM', at: iso(T), by: 'Ann Owner' };
   const e1l = Object.assign({}, e1, { id: 'LEADIN-e1', inboxId: 'LI-e1', name: 'Office building reroof', estimator: 'Eddie Est', estimatorEmail: EM.est, coAssignees: [co] });
   r = await notify(Object.assign({}, e1l, { pm: 'Pat Miller', pmEmail: EM.pat, estimator: '', estimatorEmail: '', assignedAt: co.at, assignedBy: 'Ann Owner' }));
-  ok(toPh(PAT).length === 1 && /new lead assigned to you \(you are the second person on it\) — Office building reroof/.test(toPh(PAT)[0].Body), 'sent via the suggestion → the roofing manager is texted (as the second person)', toPh(PAT).map(x => x.Body));
+  /* BEFORE→AFTER (PMTEXTONLY): "(you are the second person on it)" wording → the one assignment text format */
+  ok(toPh(PAT).length === 1 && /^GrayCo: Ann assigned you a lead: Office building reroof · /.test(toPh(PAT)[0].Body), 'sent via the suggestion → the roofing manager is texted (as the second person)', toPh(PAT).map(x => x.Body));
   r = await notify(Object.assign({}, e1l, { assignedAt: iso(T), assignedBy: 'Ann Owner' }));
   ok(!toPh(EST).length || toPh(EST).length === 1, 'the estimator\'s own record is separate from the second person\'s', toPh(EST).map(x => x.Body));
   r = await notify(Object.assign({}, e1l, { pm: 'Pat Miller', pmEmail: EM.pat, estimator: '', estimatorEmail: '', assignedAt: co.at, assignedBy: 'Ann Owner' }));

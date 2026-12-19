@@ -60,7 +60,7 @@ function plan(l, r, C, fresh){
   if (C && ((C.ccWhy && C.ccWhy(l)) || (C.storedSource && C.storedSource(l) === 'self'))) return { r: null };
   if (!r || r.release || (l.hold && l.hold.state) || !fresh) return { r: null };
   var t = Date.now(), why = r.why || (r.label ? 'the ' + r.label + ' for this kind of lead' : '');
-  if (r.k === 'bid' && r.field === 'estimator' && C && C.holdUntil) return { r: null, hold: estHold(r, t, 'commercial bid → the lead estimator (theirs 24 h after it came in, at 5 PM that work day, unless an Owner assigns it first)', C.autoDue ? C.autoDue(l, t) : C.holdUntil(t)) };   /* patch AUTOASG */
+  if (r.k === 'bid' && r.field === 'estimator' && C && C.holdUntil) return { r: null, hold: estHold(r, t, 'commercial bid → the lead estimator (suggested — an Owner assigns it; nobody by 48 h → the Lead Estimator role)', C.autoDue ? C.autoDue(l, t) : C.holdUntil(t)) };   /* patch AUTOASG */
   return { r: null, hold: suggestion(r, t, why) };
 }
 /* ── the assign choices for the Owner's lead text ── */

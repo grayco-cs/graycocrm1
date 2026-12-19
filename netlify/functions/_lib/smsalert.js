@@ -652,6 +652,12 @@ async function notify(o){
      direct) or an emergency (not estimators). What a switch added company-wide (All new leads, the bids / resi / LSA kinds, every
      customer text, sub texts, missed calls) is dropped for them. Owners, Executives, the office: as before. */
   try { const MS = require('./myscope.js'), f = MS.filterWant(want, o, MS.index(pp, ownerEmails())); if (f.dropped.length) { want = f.keep; out.skipped.scope = f.dropped; } } catch (e) {}
+  /* PMTEXTONLY (owner 12/18: "He should only be getting texts if we assign them to him only … I do not want to bombard my team like that"):
+     a PM / APM / estimator / field person (by position, _lib/pmtextonly.js) gets NO lead-kind text except the assignment text (o.pmAsg) —
+     the rating steps, ladders, bid reminders, reach-out, nudges, new-lead / bid texts, an automatic "assigned to you" → a 🔔 in the CRM.
+     Emergencies (on call — safety) and what is not a lead (o.nonLead: a job, a reply to his own command) are unchanged. */
+  if (want.length && PT().leadAlert(o)) { try { const tm = PT().teamOf(pp, ownerEmails(), want.filter(e => /@/.test(e))); if (tm.length) { want = want.filter(e => tm.indexOf(low(e)) < 0); out.skipped.pmTextOnly = tm;
+    if (!o.dry) { try { await require('./stafftext.js').bell(tm, { kind: 'a_lead', key: 'pmto:' + s(o.stKey || o.thread || o.leadId), title: s(o.text).replace(/^GrayCo:?\s*/, ''), link: /^https?:/.test(s(o.link)) ? s(o.link) : 'https://' + s(o.link) }); } catch (e) {} } } } catch (e) {} }
   /* TEXTRULES 1 (owner 12/11): a NEW-LEAD text reaches an Owner (Owner 1 / Owner 2, by role) only when the lead is assigned to that
      Owner — otherwise they see it in the CRM (Leads list / bell). An emergency still texts (safety). o.newLead = { assignees: [e-mails] } */
   /* LSATEXT2 (owner 12/16, a real miss: "I thought admin get texts for LSA leads"): a NEW Google LSA lead (o.lsaNew — a customer who just
@@ -713,14 +719,14 @@ async function notify(o){
       const sqNow = sqFor(e);   /* QUIET6 */
       if (!o.emergency && !lsaNow && (sqNow || (quietNow(p, t, hours) && !(morning && (o.type === 'lead' || o.lsa) && !(!p.qOff && inQuiet(p, t)))))) {
         if (o.hold || o.type === 'lead' || sqNow) { const l = Array.isArray(st.held[e]) ? st.held[e] : []; const body0 = typeof o.body === 'function' ? o.body(0, { newbie: true, email: e }) : o.text;
-          if (l.length < 25 && !l.some(x => x.text === o.text)) l.push({ at, text: clip(o.text, 200), body: clip(body0, 600), link: s(o.link), kind: s(o.type), lsa: o.lsa || null, from: (o.type === 'lead' || o.lsa) ? 'lead' : 'alert', sq: o.sqOnly ? true : undefined, asgLead: o.type === 'assigned' && s(o.leadId) ? s(o.leadId) : undefined /* HELDREASSIGN */, leadId: o.force && !o.lsa ? s(o.leadId) || undefined : undefined });   /* ASGTEXT: leadId — the 7 AM send goes on the lead too */   /* patch JOBMSG: sq = sent once the staff quiet hours end (7 AM) */ st.held[e] = l; skip.held.push(e); }
+          if (l.length < 25 && !l.some(x => x.text === o.text)) l.push({ at, text: clip(o.text, 200), body: clip(body0, 600), link: s(o.link), kind: s(o.type), lsa: o.lsa || null, from: (o.type === 'lead' || o.lsa) ? 'lead' : 'alert', sq: o.sqOnly ? true : undefined, asgLead: o.type === 'assigned' && s(o.leadId) ? s(o.leadId) : undefined /* HELDREASSIGN */, leadId: o.force && !o.lsa ? s(o.leadId) || undefined : undefined, pmAsg: o.pmAsg ? true : undefined, pmLog: o.pmAsg ? s(o.logLead || o.leadId) || undefined : undefined, nonLead: o.nonLead ? true : undefined /* PMTEXTONLY */ });   /* ASGTEXT: leadId — the 7 AM send goes on the lead too */   /* patch JOBMSG: sq = sent once the staff quiet hours end (7 AM) */ st.held[e] = l; skip.held.push(e); }
         else skip.quiet.push(e);
         return;
       }
       if (o.daily) { const dk = e + '|' + thread; if (st.daily[dk] === day) { skip.daily.push(e); return; } st.daily[dk] = day; }
       if (o.isDigest) { /* the daily digest itself: no guard */ } else
       /* QUIETTEXT guard: the same person + the same message (or kind + job) once in 24 h; at most stCap automated texts a day (the rest → 🔔) */
-      { let gd = { ok: true }; try { gd = require('./stafftext.js').guardClaim(st, e, { kindId: stKid, key: o.stKey, text: o.text, emergency: !!o.emergency }, t, stCap); } catch (er) { gd = { ok: true }; }
+      { let gd = { ok: true }; try { gd = require('./stafftext.js').guardClaim(st, e, { kindId: stKid, key: o.stKey, keyOnly: !!o.stKeyOnly, text: o.text, emergency: !!o.emergency }, t, stCap); } catch (er) { gd = { ok: true }; }
         if (!gd.ok) { (gd.why === 'cap' ? skip.cap : skip.dup).push(e); return; } }
       const k = e + '|' + thread, last = st.last[k];
       if (last && t - Date.parse(last.at || 0) < RATE_MS) { last.more = (last.more || 0) + 1; skip.rate.push(e); return; }
@@ -802,16 +808,18 @@ async function flushHeld(){
   const out = { sent: 0 };
   if (!Object.keys(held).length) return out;
   if (!(await require('./automations.js').isOn('staff_text_alerts'))) return Object.assign(out, { held: 'staff_text_alerts' });   /* patch AUTOPANEL (staff texts go in data-entry mode) */
-  const opt = await _D.optouts();
+  const opt = await _D.optouts(); let PTIX = null;
   for (const e of Object.keys(held)) {
     /* HELDREASSIGN: a held "assigned to you" text goes only to someone still on that lead */
     try { const keep = []; for (const x of arr(held[e])) { const lid = x && (x.asgLead || (x.kind === 'assigned' && x.lsa && x.lsa.staffEmail && s(x.lsa.leadId)) || ''); if (!lid || (await _D.onLead(lid, e, pp)) !== false) keep.push(x);   /* texts held before this release carry lsa.leadId */ else out.dropped = (out.dropped || 0) + 1; } held[e] = keep; } catch (er) {}
+    /* PMTEXTONLY: a lead text held before the rule (a team member's reminder) is not sent at 7 AM — only his assignment text */
+    try { if (!PTIX) PTIX = PT().index(pp, ownerEmails()); if (PT().isTeam(null, null, e, PTIX)) { const n0 = arr(held[e]).length; held[e] = arr(held[e]).filter(x => !x || x.ph || x.pmAsg || x.nonLead || !(x.from === 'lead' || x.kind === 'lead' || x.kind === 'assigned')); if (held[e].length < n0) out.pmTextOnly = (out.pmTextOnly || 0) + n0 - held[e].length; } } catch (er) {}
     if (!arr(held[e]).length) continue;
     const p = R[e];
     for (const x of arr(held[e]).filter(y => y.ph)) {   /* QUIET6: staffDirect — the same text, to the number it was meant for */
       if (opt[x.ph]) continue; try { const r = await sendL(x.ph, s(x.body || x.text).slice(0, 600), s(x.fromN) || fromNum(), 'staff', { kind: 'staff', email: e, overnight: true }); if (r && r.ok) out.sent++; } catch (e2) {} }
     if (!p.phone || opt[p.phone]) continue;
-    const all = arr(held[e]).filter(y => !y.ph), leadsH = all.filter(x => x.from === 'lead'), sys = all.filter(x => x.from !== 'lead');
+    const all = arr(held[e]).filter(y => !y.ph), pmA = all.filter(x => x.pmAsg && x.from === 'lead'), leadsH = all.filter(x => x.from === 'lead' && !x.pmAsg), sys = all.filter(x => x.from !== 'lead');   /* PMTEXTONLY: each held assignment text goes as itself (never bundled) */
     /* OVERNIGHT: each overnight lead as its own text (the same text it would have been, with its reply code), oldest first
        LSAHOLD (owner 11/19): several → ONE bundled text (a line per lead with its code; one reply answers them all: "BAD K7Q2, GOOD ABCD Pat") */
     const bundles = leadsH.length > 1 ? bundleTexts(leadsH) : null;
@@ -820,6 +828,10 @@ async function flushHeld(){
       for (const b of bundles) { let r = null; try { r = await sendL(p.phone, b, leadNum(), undefined, { who: p.name, type: 'lead', overnight: true, bundle: leadsH.length }); } catch (e2) {} if (r && r.ok) { out.sent++; ok1 = true; } }
       if (ok1) { const ph = p.phone; const mine = leadsH.filter(x => x.lsa && (!x.lsa.adminsOnly || lsaAdmins().indexOf(low(e)) >= 0)); if (mine.length) await _D.kvCas(SKEY, v => { const st = loadState(v); let l = arr(st.lsa[ph]);
         mine.forEach(x => { const was = l.find(y => y.leadId === x.lsa.leadId); l = l.filter(y => y.leadId !== x.lsa.leadId); l.push(Object.assign({}, x.lsa, { at: new Date(now()).toISOString() }, was && was.done && !('done' in x.lsa) ? { done: was.done } : {})); }); st.lsa[ph] = l.slice(-12); return st; }).catch(() => {}); }
+    }
+    for (const x of pmA) {   /* PMTEXTONLY: the held assignment text, as itself, on the lead's activity ("assigned", overnight) */
+      let r = null; try { r = await sendL(p.phone, s(x.body || x.text).slice(0, 600), leadNum(), undefined, { who: p.name, leadId: s(x.pmLog) || s(x.lsa && x.lsa.leadId), code: s(x.lsa && x.lsa.code), type: 'assigned', overnight: true }); } catch (e2) {}
+      if (r && r.ok) { out.sent++; if (x.lsa) { const ph = p.phone; await _D.kvCas(SKEY, v => { const st = loadState(v); const l0 = arr(st.lsa[ph]), was = l0.find(y => y.leadId === x.lsa.leadId), l = l0.filter(y => y.leadId !== x.lsa.leadId); l.push(Object.assign({}, x.lsa, { at: new Date(now()).toISOString() }, was && was.done && !('done' in x.lsa) ? { done: was.done } : {})); st.lsa[ph] = l.slice(-12); return st; }).catch(() => {}); } }
     }
     for (const x of (bundles ? [] : leadsH)) {
       let r = null; try { r = await sendL(p.phone, s(x.body || x.text).slice(0, 600), leadNum(), undefined, { who: p.name, leadId: s(x.lsa && x.lsa.leadId), code: s(x.lsa && x.lsa.code), type: 'lead', overnight: true }); } catch (e2) {}
@@ -845,6 +857,7 @@ async function staffInbound(ph, body, sid){   /* TEXTLOG: a staff text in (that 
 }
 async function staffInbound0(ph, body, sid){
   ph = phone10(ph); if (ph.length !== 10) return null;
+  try { const er = await emergReply(ph, body, sid); if (er) return er; } catch (e) {}   /* PMTEXTONLY: a text back to an emergency ladder text — first */
   /* LSAMM: the Marketing Manager's cell — RATED <code> / assign an unassigned lead; BAD / junk refused (read-only); anything else goes on as before */
   try { const claim = async () => { let fresh = true; if (sid) await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.seen[sid]) { fresh = false; return undefined; } st.seen[sid] = new Date(now()).toISOString(); return st; }).catch(() => {}); return fresh; };
     const mr = await RATE().mmInbound(ph, body, claim); if (mr) return mr; } catch (e) {}
@@ -1279,7 +1292,7 @@ async function lsaApply(ph, who, isAdm, verb, rec, reason, o){
   if (mPick && mPick.field === 'estimator') { try { await asgByText(ph, who, rec, mPick.n, { quiet: true }); } catch (e) {} pm = { name: mPick.name, email: mPick.email }; }   /* LEADSADM: an estimator choice */
   let gc = null; if (good) { try { gc = await goodCust(rec.leadId, pm); } catch (e) {} }
   if (good && selfPm) { try { await pmReplied(rec.leadId); await goodLadder(rec.leadId); } catch (e) {} }   /* LEADWATCH: an owner who takes it himself has answered as its PM; an owner's GOOD <code> <PM> waits for that PM's reply */   /* CUSTTEXT2: "a PM will reach out shortly" · LEADWATCH: the GOOD ladder */
-  let pmTx = null; if (good && pm && rec.isLsa !== false && low(pm.email) !== low(who.email)) { try { pmTx = await pmAssignText(pm, { leadId: rec.leadId, code: rec.code, name: rec.name, phone: rec.phone, notes, by: who.name || who.email, em: !!rec.em }); } catch (e) {} }   /* LSAFLOW2: the PM's GrayCo text */
+  let pmTx = null; if (good && pm && rec.isLsa !== false && low(pm.email) !== low(who.email)) { try { pmTx = await pmAssignText(pm, { leadId: rec.leadId, code: rec.code, name: rec.name, phone: rec.phone, notes, by: who.name || who.email, byEmail: low(who.email) /* PMTEXTONLY */, em: !!rec.em }); } catch (e) {} }   /* LSAFLOW2: the PM's GrayCo text */
   let pmNoCell = false; if (good && pm && !selfPm && low(pm.email)) { try { pmNoCell = !(await cellOf(pm.email)); } catch (e) {} }   /* NOTIFYPROF */
   const gTxt = selfPm ? 'GOOD — it\'s yours (you answered it). To give it to someone else reply GOOD ' + rec.code + ' <PM>.' + (gc && gc.sent ? ' The customer is told a PM will reach out shortly.' : '') : (pm ? 'GOOD — PM ' + pm.name + ' assigned; ' + pm.name.split(' ')[0] + ' is told' + (gc && (gc.sent || gc.skipped === 'already sent') ? ' and the customer is told a PM will reach out shortly.' : ' (nothing goes to the customer).') : 'GOOD — no PM set: pick the PM in CRM Approvals (or reply GOOD ' + rec.code + ' <PM name>).') + (notes ? ' Notes saved on the lead.' : '') + (pmNoCell ? ' ' + pm.name + ' has no cell number — add it in their profile to text them.' : '');
   let conf = null; if (!o.quiet) { try { conf = await sendL(ph, 'GrayCo: ' + rec.code + ' ' + clip(rec.name, 40) + ' marked ' + (good ? gTxt : 'BAD (' + clip(reason || 'no reason given', 50) + ') — closed, no PM.' + (rec.isLsa !== false ? ' Dispute it in Google: ' + (await lsaAcct(rec.link)) : '')) + more, leadNum()); } catch (e) {} }
@@ -1399,7 +1412,7 @@ async function jobReady(leadId, pid){
   if (!claim) return { already: true };
   const plink = await pmPortal(pid), name = clip(s(job.name) || s(obj(obj(x).contact).name) || 'the lead', 50);
   const text = 'GrayCo: ' + name + ' is a job now (bidding). Job: ' + site().replace(/^https?:\/\//, '') + '/#job=' + encodeURIComponent(pid) + (plink ? ' · Customer portal (for you — nothing was sent to the customer): ' + plink : '');
-  return notify({ type: 'assigned', text, body: () => text, link: site() + '/#projects', only: [low(pm.email)], thread: 'lwjob:' + leadId, leadId, hold: true, sqOnly: true });
+  return notify({ type: 'assigned', nonLead: true /* PMTEXTONLY: a job now, not a lead */, text, body: () => text, link: site() + '/#projects', only: [low(pm.email)], thread: 'lwjob:' + leadId, leadId, hold: true, sqOnly: true });
 }
 async function lsaReply(ph, body, who){
   const isAdm = lsaAdmins().indexOf(low(who.email)) >= 0;
@@ -1775,10 +1788,109 @@ async function lsaVetted(o){
    before (pmAssignText / pmLeadText / the "assigned" alert — the PM / Estimator roles have "New leads assigned to me" on by default);
    + noCell when that person has no cell anywhere (the CRM says so where the lead is assigned). ctx.coBid: the second person on a
    commercial bid (the Senior Roofing PM) — not their lead: a text only when their "Commercial leads / bid invitations" text is on. */
+/* PMTEXTONLY (owner 12/18, _lib/pmtextonly.js): a PM / APM / estimator / field person (by position) gets ONE lead text — this one — when a
+   person with the ADMIN or OFFICE role gives him the lead: "GrayCo: <first> assigned you a lead: <name> · <phone> · CRM:
+   <CRM link>[ · LSA: <link>]". Automation / no record / he took it himself → no text (the 🔔 For you notice stays). Once per
+   assignment: st.pmAsg[lead] = the last person texted (a re-save is nothing). The staff quiet-hours hold as the assignment text had it.
+   → null when the person is not on the team (an owner / admin, the office: the old text, unchanged). */
+function PT(){ return require('./pmtextonly.js'); }
+async function teamAssignText(pm, leadId, rec, o){
+  pm = obj(pm); o = obj(o); rec = obj(rec); const em = low(pm.email); if (!em) return null;
+  let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
+  try { await loadOwners(pp); } catch (e) {}
+  const key = PT().canon(leadId, rec), ck = key + (o.coBid ? '|co' : '');   /* one record a lead (the second person on a bid: his own), as bid-alerts asgText */
+  if (!PT().isTeam(pp, ownerEmails(), em)) {   /* given to someone not on the team (an Owner…) → remember it moved, so given back = a new assignment */
+    await _D.kvCas(SKEY, v => { const st = loadState(v); const r0 = obj(obj(st.pmAsg)[ck]); if (!r0.e || low(r0.e) === em) return undefined; st.pmAsg[ck] = Object.assign({}, r0, { e: em, at: new Date(now()).toISOString(), other: true }); return st; }).catch(() => {});
+    return null;
+  }
+  let c = null; try { c = await require('./pmlsa.js').ctx(pp); } catch (e) { c = null; }
+  const a = await PT().assigner(rec, em, { c, byEmail: o.byEmail, byName: o.byName, manual: !!o.manual });
+  if (!a.ok) return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, why: a.why };
+  const at = new Date(now()).toISOString(); let claim = false;
+  await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; st.pmAsg = obj(st.pmAsg); if (low(obj(st.pmAsg[ck]).e) === em) return undefined;
+    st.pmAsg[ck] = { e: em, at, by: a.byEmail || '', role: a.role }; claim = true;
+    const cut = now() - 120 * 864e5; Object.keys(st.pmAsg).forEach(k => { if (!(Date.parse(obj(st.pmAsg[k]).at) > cut)) delete st.pmAsg[k]; }); return st; }).catch(() => { claim = true; });
+  if (!claim) return { sent: 0, already: true, to: [em], pmTextOnly: true };
+  const text = PT().line({ first: a.first, role: a.role, rec, key }), inb = /^LI-/.test(key), lsaL = !!isLsaLead(rec, rec), ph = PT().phoneOf(rec), nm = PT().nameOf(rec);
+  const res = await notify({ type: 'assigned', pmAsg: true, logLead: s(leadId) || key, stKey: 'pmasg:' + ck + ':' + em + ':' + at, stKeyOnly: true, text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], force: true, thread: 'lead:' + key + ':pm:' + em /* a lead given to him to call: QUIETTEXT texts it (stafftext URGENT a_assigned) */, leadId: key, hold: true, sqOnly: true, emergency: !!o.emergency,
+    lsa: { leadId: key, code: lsaCode(key), name: nm, phone: ph, link: lsaL ? PT().lsaLinkOf(rec) : '', said: '', em: !!o.emergency, isLsa: lsaL, fu: true, label: lsaL ? 'Google LSA lead' : 'lead', staffEmail: em, staffName: s(pm.name), codeOnly: false, adminsOnly: false, done: '' } });   /* his replies (notes / BAD) stay his */
+  const held = !!(res && res.skipped && Array.isArray(res.skipped.held) && res.skipped.held.indexOf(em) >= 0);
+  if (held) await tlog({ dir: 'out', held: true, who: s(pm.name), email: em, leadId: s(leadId) || key, type: 'assigned', text, kind: 'staff' });   /* the lead's activity: "⏳ text held until 7 AM" */
+  if (inb && (held || (res && res.sent))) { try { await escStart(key, 'reply', { code: lsaCode(key), name: nm, phone: ph, link: lsaL ? lsaLinkOf(rec) : '', pmName: s(pm.name), item: { pm: s(pm.name), pmEmail: em } }, { sent0: true, again: true }); } catch (e) {} }   /* the reply ladder: its later steps are the office's To-Do (CRM) */
+  return Object.assign({}, res, { pmTextOnly: true, text, by: a.first, role: a.role });
+}
+/* PMTEXTONLY (owner 12/18): a role rule gave the lead to its holder (_lib/roleassign.js: A mitigation at once, B insurance at 2 h,
+   C 48 h) → ONE text in the assignment-text format with the rule's opening ("GrayCo: 🚨 Mitigation lead — it's yours: <name> · <phone> ·
+   CRM: <link> · LSA: <link>"). Once per lead (the same st.pmAsg claim as teamAssignText, so the CRM's copy of it never texts again).
+   A (an emergency): sent now, the emergency way (no hold added); B / C: the staff quiet hours hold it to 7 AM. */
+async function ruleText(h, leadId, rec, rule){
+  h = obj(h); rec = obj(rec); const em = low(h.email); let R = null; try { R = require('./roleassign.js').RULES[rule]; } catch (e) { R = null; }
+  if (!em || !R) return { sent: 0, to: [], why: 'no role holder' };
+  const key = PT().canon(leadId, rec), at = new Date(now()).toISOString(); let claim = false;
+  await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; st.pmAsg = obj(st.pmAsg); if (low(obj(st.pmAsg[key]).e) === em) return undefined;
+    st.pmAsg[key] = { e: em, at, by: R.by, role: 'rule:' + rule }; claim = true; return st; }).catch(() => { claim = true; });
+  if (!claim) return { sent: 0, already: true, to: [em], rule };
+  const text = PT().line({ head: R.head, rec, key }), lsaL = !!isLsaLead(rec, rec), ph = PT().phoneOf(rec), nm = PT().nameOf(rec);
+  const res = await notify(Object.assign({ type: 'assigned', pmAsg: true, stKey: 'rule:' + rule + ':' + key + ':' + em, stKeyOnly: true, text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], force: true, thread: 'lead:' + key + ':pm:' + em, leadId: key,
+    lsa: { leadId: key, code: lsaCode(key), name: nm, phone: ph, link: lsaL ? PT().lsaLinkOf(rec) : '', said: '', em: !!R.emergency, isLsa: lsaL, fu: true, label: lsaL ? 'Google LSA lead' : 'lead', staffEmail: em, staffName: s(h.name), codeOnly: false, adminsOnly: false, done: '' } },
+    R.emergency ? { emergency: true } : { hold: true, sqOnly: true }));
+  const held = !!(res && res.skipped && Array.isArray(res.skipped.held) && res.skipped.held.indexOf(em) >= 0);
+  if (held) await tlog({ dir: 'out', held: true, who: s(h.name), email: em, leadId: s(leadId) || key, type: 'assigned', text, kind: 'staff' });
+  return Object.assign({}, res, { rule, text });
+}
+/* PMTEXTONLY (owner 12/18): one emergency-chain text (_lib/emergladder.js — no customer phone in it) to one person; the emergency way
+   (no quiet-hours hold: only VETTED emergencies ever get here — emergladder.canStartEmergency) → { sent, held, phone } */
+async function emergText(email, text, it, step){
+  const em = low(email); if (!em) return { sent: 0 };
+  let ph = ''; try { ph = phone10(await cellOf(em)); } catch (e) { ph = ''; }
+  const key = PT().canon(s(obj(it).id), it);
+  const res = await notify({ type: 'assigned', pmAsg: true, stKey: 'emerg:' + key + ':' + s(step) + ':' + em, stKeyOnly: true, text, body: () => text, link: '', only: [em], mine: [em], force: true, thread: 'lead:' + key + ':pm:emerg:' + em, leadId: key, nonLead: false, emergency: true });
+  const held = !!(res && res.skipped && Array.isArray(res.skipped.held) && res.skipped.held.indexOf(em) >= 0);
+  if (held) await tlog({ dir: 'out', held: true, email: em, leadId: key, type: 'emergency', text, kind: 'staff' });
+  return Object.assign({}, res, { held, phone: ph });
+}
+/* PMTEXTONLY: one automated VOICE call of the emergency chain (Twilio Calls API; TwiML + status at emerg-voice.js, signed) → { ok, sid, why, phone } */
+async function emergCall(email, it, step, n){
+  const EL = require('./emergladder.js'); if (!EL.voiceReady()) return { ok: false, why: 'voice not set up' };
+  let ph = ''; try { ph = phone10(await cellOf(low(email))); } catch (e) { ph = ''; } if (ph.length !== 10) return { ok: false, why: 'no cell on file' };
+  const id = s(obj(it).id);
+  try { const r = await _D.call(ph, EL.voiceUrl('call', id, email, step, n), EL.voiceUrl('status', id, email, step, n));
+    return r && r.ok ? { ok: true, sid: s(r.sid), phone: ph } : { ok: false, why: 'Twilio said ' + s(r && (r.status || r.why)), phone: ph }; }
+  catch (e) { return { ok: false, why: 'Twilio unreachable', phone: ph }; }
+}
+_D.call = async (to10, url, statusUrl) => {   /* tagged 'emergency' (goes in data-entry mode, like emergcall.js) */
+  const sid = env('TWILIO_ACCOUNT_SID'), tok = env('TWILIO_AUTH_TOKEN'), from = env('TWILIO_FROM'); if (!sid || !tok || !from) return { ok: false, why: 'not set up' };
+  const r = await require('./custquiet.js').run('emergency', () => fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Calls.json', { method: 'POST',
+    headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ To: '+1' + to10, From: from, Url: url, Method: 'POST', Timeout: '25', MachineDetection: 'Enable', StatusCallback: statusUrl, StatusCallbackMethod: 'POST', StatusCallbackEvent: 'completed' }).toString() }));
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  return { ok: !!(r && r.ok), sid: s(j.sid), status: r && r.status };
+};
+/* PMTEXTONLY: a staff text from the emergency chain (the number answer for press 2) */
+async function emergSms(ph, text, leadId){ ph = phone10(ph); if (ph.length !== 10) return { ok: false }; return sendL(ph, text, fromNum(), 'staff', { leadId: s(leadId), type: 'emergency' }); }
+/* PMTEXTONLY: a text back from a cell the emergency ladder texted → every open lead's number, one answer (a staff reply: no hold) */
+async function emergReply(ph, body, sid){
+  const EL = require('./emergladder.js');
+  let d = null; try { d = require('../bid-inbox.js')._lib.elDeps([], []); } catch (e) { d = null; } if (!d) return null;
+  if (!(await EL.has(d, ph))) return null;   /* not a cell the ladder texted: the normal staff paths, untouched (no claim of this message) */
+  let fresh = true; if (sid) await _D.kvCas(SKEY, v => { const st = loadState(v), k = 'em:' + sid; if (st.seen[k]) { fresh = false; return undefined; } st.seen[k] = new Date(now()).toISOString(); return st; }).catch(() => {});
+  if (!fresh) return { handled: true, emergency: true, skipped: 'already handled' };   /* Twilio sent it twice */
+  let pp = {}; try { pp = await _D.people(); } catch (e) {} d.who = e => { const u = arr(pp.users).find(x => low(x.email) === low(e)); return u ? s(u.name).split(/\s+/)[0] : ''; };
+  d.whoFull = e => { const u = arr(pp.users).find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; };   /* the timeline: full names */
+  const r = await EL.reply(d, ph, body); if (!r) return null;
+  if (r.reply) { try { r.sent = await sendL(phone10(ph), r.reply, fromNum(), 'staff', { leadId: s(arr(r.leads)[0]), type: 'emergency' }); } catch (e) { r.sent = { ok: false }; } }
+  if (r.reply && !EL.ACKISH.test(s(body)) && !EL.ADMINISH.test(s(body)) && !EL.NOTISH.test(s(body))) return null;   /* acknowledged + answered; his words were something else too (GOOD …, a note) → the normal staff paths still get them */
+  return r;
+}
 async function assigned(x, raw, ctx){
   ctx = ctx || {}; const em = low(x && x.assigneeEmail);
   let noCell = false; if (em) { try { noCell = !(await cellOf(em)); } catch (e) { noCell = false; } }
   let r;
+  /* PMTEXTONLY: a team member — the assignment text (admin / office) or nothing; the coBid second person the same */
+  { let y = null; try { const key = s(x.key || x.id), iid = /^LEADIN-/.test(key) ? 'LI-' + key.slice(7) : key; y = arr(await _D.kvGet('gc_lead_inbox')).find(z => z && (s(z.id) === iid || s(z.id) === key)) || null; } catch (e) { y = null; }
+    const rec = Object.assign({}, obj(y), obj(raw), obj(x.asg)); if (!s(rec.id)) rec.id = s(x.key || x.id);
+    const ta = await teamAssignText({ email: em, name: s(x.assignee) }, s(x.key || x.id), rec, { byEmail: low(ctx.by) === 'auto' ? '' : low(ctx.by), byName: ctx.byName, manual: !!ctx.manual, coBid: !!ctx.coBid, emergency: !!(rec.emergency || obj(rec.leadExtra).emergency) });
+    if (ta) return noCell ? Object.assign({}, ta, { noCell: true, noCellName: s(x.assignee) }) : ta; }
   if (ctx.manual) r = await asgText(x, raw, ctx);   /* ASGTEXT: a person's assignment — the assignee's text, whoever it is */
   else if (ctx.coBid) {
     let on = false; try { const set = await load(), pp = await _D.people(), sx = staffList(pp).find(y => y.email === em); on = !!(sx && effOf(set, sx).on && effOf(set, sx).bids); } catch (e) { on = false; }
@@ -1850,6 +1962,7 @@ function lwWho(l){ l = obj(l); const c = obj(l.contact), ex = obj(l.leadExtra); 
 async function pmLeadText(pm, lead, o){
   pm = pm || {}; o = o || {}; const em = low(pm.email), l = obj(lead), leadId = s(l.id); if (!em || !leadId) return { skipped: 'no PM' };
   if (LWc().kindOf(Object.assign({}, obj(l.leadExtra), l)) === 'sub') return { skipped: 'a sub / supplier looking for work (🤝 Subs & suppliers)' };   /* patch SUBSEEK */
+  { const ta = await teamAssignText(pm, leadId, l, { byName: o.by, manual: false }); if (ta) return ta; }   /* PMTEXTONLY */
   const ex = obj(l.leadExtra), w = lwWho(l), code = lsaCode(s(l.inboxId) || leadId), label = leadLabel(l, l);
   let msg = ''; try { msg = require('./leadmsg.js').collect(Object.assign({}, l, { leadExtra: Object.assign({ said: obj(l.said) }, ex) })).message; } catch (e) {}   /* a CRM lead keeps "said" on itself */
   const job = clip(s(ex.service || l.service || l.websiteForm || ex.websiteForm), 34), addr = clip(s(l.address), 50), emg = !!(l.emergency || ex.emergency);
@@ -1903,6 +2016,9 @@ async function speedText(kind, x){
     return { sent: 0, to: [], todo, crmOnly: true };
   }
   if (kind === 'pm24') {
+    /* PMTEXTONLY (owner 12/18): a PM / APM / estimator gets no "⏰ reach out" text — a 🔔 in the CRM (the lead's ✅ Contacted is there) */
+    { let pp0 = {}; try { pp0 = await _D.people(); } catch (e) {} if (PT().isTeam(pp0, ownerEmails(), x.assigneeEmail)) { let b = null; try { b = await require('./stafftext.js').bell([low(x.assigneeEmail)], { kind: 'a_lead', key: 'stl:pm24:' + id, title: '⏰ Reach out — ' + label + (code ? ' ' + code : '') + ' ' + w.nm + ' is not marked contacted', link: 'https://' + link }); } catch (e) {}
+      return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, bell: !!(b && b.added && b.added.length) }; } }
     /* patch PMLSA (owner 12/18): the reach-out reminder only for a lead an admin / the office gave him (or his own) */
     try { const PL = require('./pmlsa.js'), v = PL.verdict(Object.assign({}, l, PL.asgOf(l)), low(x.assigneeEmail), await PL.ctx()); if (!v.ok) return { skipped: 'not texted — ' + v.why + ' (owner 12/18: only leads the office or an admin assigned)' }; } catch (e) {}
     text = 'GrayCo: ⏰ reach out — ' + label + (code ? ' ' + code : '') + ' ' + w.line + ' was given to you ' + ago + ' ago and is not marked contacted. Call them, then tap ✅ Contacted' + (LWc().isLsa(l) && code ? ' (or reply BAD ' + code + ' <why> if it is not a real lead)' : '') + ': ' + link;
@@ -1932,11 +2048,15 @@ async function bidDueText(kind, x){
      whoever has it — an Owner when it is theirs). "Due tomorrow" / "due in 1 hour" / below Priority 10 → a 🔔 only (the e-mail as before).
      Nobody assigned → the 🔔 goes to the people it would have gone to (estimatorsFor: the Owners), no text. */
   const TR = require('./textrules.js'); let mine = TR.assigneesOf(x).filter(e => staffEmail(e));
+  /* PMTEXTONLY (owner 12/18): a PM / APM / estimator on the bid gets its reminders in the CRM only (🔔) — never "⏰ BID DUE …" by text */
+  let teamOn = []; try { teamOn = PT().teamOf(await _D.people(), ownerEmails(), mine); mine = mine.filter(e => teamOn.indexOf(low(e)) < 0); } catch (e) { teamOn = []; }
   /* patch PMLSA (owner 12/18): a PM / estimator only for a lead an admin / the office gave him (or his own); the admins' own alerts unchanged */
   let pmlsaOff = []; try { const PL = require('./pmlsa.js'), c = await PL.ctx(), rec = Object.assign({}, x, obj(x.asg)), ok2 = PL.allowed(rec, mine, c); pmlsaOff = mine.filter(e => ok2.indexOf(e) < 0); mine = ok2; } catch (e) {}
   const dayText = TR.bidDayText({ prio: x.prio, due: s(x.bidDue), step: kind, now: now() }) && mine.length > 0;
   const stKey = 'biddue:' + s(x.key || x.id) + ':' + s(x.bidDue).slice(0, 10);
+  if (teamOn.length) { try { await require('./stafftext.js').bell(teamOn, { kind: 'a_bidreq', key: stKey + ':' + kind, title: text.replace(/^GrayCo\s*/, ''), link: lwLink(s(x.key || x.id)) }); } catch (e) {} }   /* PMTEXTONLY */
   if (!dayText) {
+    if (teamOn.length && !mine.length) return { sent: 0, to: [], bell: true, pmTextOnly: teamOn.length, noText: 'a PM / estimator gets bid reminders in the CRM only (owner 12/18)' };   /* PMTEXTONLY */
     try { await require('./stafftext.js').bell(mine.length ? mine : (est.filter(e => pmlsaOff.indexOf(low(e)) < 0).length ? est.filter(e => pmlsaOff.indexOf(low(e)) < 0) : ownerEmails()), { kind: 'a_bidreq', key: stKey + ':' + kind, title: text.replace(/^GrayCo\s*/, ''), link: lwLink(s(x.key || x.id)) }); } catch (e) {}
     if (pmlsaOff.length && !mine.length && TR.bidDayText({ prio: x.prio, due: s(x.bidDue), step: kind, now: now() })) return { sent: 0, to: [], bell: true, pmlsa: pmlsaOff.length, noText: 'the person on it was set by automation, not by the office or an admin (owner 12/18)' };
     return { sent: 0, to: [], bell: true, noText: p10 ? 'bid reminders: a text only the morning a Priority 10 bid is due' : 'priority ' + (+x.prio || 'not set') + ' (texts: Priority 10, the morning it is due)' };
@@ -2100,7 +2220,7 @@ async function lsaIntake(d, who){
   }
   if (intake.action === 'pm') {
     out.saved = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: desc ? 'Office: ' + desc : '', by: byName, byEmail, pm, link: s(obj(x.leadExtra).lsaLink) || LSA_LEADS_URL, isLsa: true });
-    out.pmText = low(pm.email) !== byEmail ? await pmAssignText(pm, { leadId, code, name: nm, phone: ph, notes: desc, by: byName, item: x }) : null;   /* LSAFLOW2 */
+    out.pmText = low(pm.email) !== byEmail ? await pmAssignText(pm, { leadId, code, name: nm, phone: ph, notes: desc, by: byName, byEmail /* PMTEXTONLY */, item: x }) : null;   /* LSAFLOW2 */
     await _D.kvCas(SKEY, v => { const st = loadState(v); lsaMarkDone(st, leadId, 'good'); return st; }).catch(() => {});
     try { await goodCust(leadId, pm); } catch (e) {}   /* CUSTTEXT2 */
     try { out.text = await notify({ type: 'lead', text: 'Office (' + clip(byName, 20) + ') sent ' + code + ' ' + nm + ' to PM ' + pm.name + (desc ? ' — "' + clip(desc, 90) + '"' : '') + '. ' + link, link: site() + '/#leads', only: lsaAdmins(), thread: 'lsa:' + leadId + ':officepm', newLead: { assignees: [low(pm && pm.email)] } }); } catch (e) {}
@@ -2128,7 +2248,7 @@ async function lsaAssign(d, who){
   const byRole = low(pm.email) === low(who.email) ? 'self' : who.admin ? 'admin' : who.office && !who.marketing ? 'office' : who.marketing ? 'marketing' : '';   /* patch PMLSA: the role the CRM checked */
   const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: clip(d.notes, 300), by: byName, byEmail: low(who.email), byRole, pm, link: s(obj(x.leadExtra).lsaLink) || LSA_LEADS_URL, isLsa: isLsaLead(x, x) });
   const it = obj(obj(x.leadExtra).intake), sum = obj(obj(x.leadExtra).callTranscript).summary;
-  let pmTx = null; if (low(pm.email) !== low(who.email)) { try { pmTx = await pmAssignText(pm, { leadId, code, name: nm, phone: ph, notes: s(d.notes) || s(it.desc), by: byName, item: x }); } catch (e) {} }   /* LSAFLOW2 */
+  let pmTx = null; if (low(pm.email) !== low(who.email)) { try { pmTx = await pmAssignText(pm, { leadId, code, name: nm, phone: ph, notes: s(d.notes) || s(it.desc), by: byName, byEmail: low(who.email) /* PMTEXTONLY */, item: x }); } catch (e) {} }   /* LSAFLOW2 */
   await _D.kvCas(SKEY, v => { const st = loadState(v); lsaMarkDone(st, leadId, 'good'); return st; }).catch(() => {});
   try { await goodCust(leadId, pm); } catch (e) {}   /* CUSTTEXT2 */
   try { await _D.intakeDone(leadId, 'assigned to ' + pm.name + ' by ' + byName); } catch (e) {}
@@ -2215,6 +2335,7 @@ async function pmAssignText(pm, o){
   const cb = lsaCallBits(x, x), job = clip(s(ex.lsaJob) || s(ex.service) || s(x.service), 40);
   const notes = clip(s(o.notes) || s(obj(ex.intake).desc) || lastNote(x) || cb.sum, 160);
   const emg = !!o.em || !!x.emergency || !!ex.emergency;   /* an emergency goes at once, day or night */
+  { let fx = null; try { fx = await _D.inboxLead(leadId); } catch (e) { fx = null; } const ta = await teamAssignText(pm, leadId, Object.assign({}, x, obj(fx), { id: s(obj(fx).id || x.id) || leadId }), { byEmail: o.byEmail, byName: o.by, manual: o.manual !== false, emergency: emg }); if (ta) return ta; }   /* PMTEXTONLY */
   let byN = s(o.by); if (/@/.test(byN)) { try { const u = arr((await _D.people()).users).find(z => low(z.email) === low(byN)); byN = u && s(u.name) ? s(u.name) : ''; } catch (e) { byN = ''; } }
   let claim = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (low(obj(st.lsaPmTx[leadId]).pm) === em) return undefined; st.lsaPmTx[leadId] = { pm: em, at: new Date(now()).toISOString() }; claim = true; return st; }).catch(() => { claim = true; });
@@ -2279,6 +2400,10 @@ async function escSend(leadId, step, e){
   if (step === 'owners') return { nobody: true, why: 'the Owners get no ladder text (OWNWEEK 12/9) — the 48 h stuck text covers it' };
   /* patch PMLSA (owner 12/18): the PM's ladder step only for a lead an admin / the office gave him (or his own) — never one automation set */
   if (step === 'pm' && low(obj(e.item).pmEmail)) { try { const PL = require('./pmlsa.js'), v = PL.verdict(e.item, low(e.item.pmEmail), await PL.ctx()); if (!v.ok) return { nobody: true, why: 'the PM was not given this lead by the office or an admin — ' + v.why }; } catch (er) {} }
+  /* PMTEXTONLY (owner 12/18): the PM's own ladder step (reply / ⭐ rate it / ⚖️ dispute it) is a 🔔 in the CRM for a PM / APM / estimator — no text */
+  if (step === 'pm' && low(obj(e.item).pmEmail)) { let pp0 = {}; try { pp0 = await _D.people(); } catch (er) {} if (PT().isTeam(pp0, ownerEmails(), e.item.pmEmail)) { const k0 = obj(e).kind || 'bad';
+    try { await require('./stafftext.js').bell([low(e.item.pmEmail)], { kind: 'a_lead', key: 'esc:' + s(leadId) + ':' + k0, title: (k0 === 'good' ? '⭐ Rate GOOD lead ' : k0 === 'reply' ? '⏰ Tell the CRM what happened with ' : '⚖️ Dispute BAD lead ') + s(e.code) + ' ' + clip(s(e.name), 40), link: 'https://' + lwLink(leadId) }); } catch (er) {}
+    return { inapp: true, sent: 0, to: [], pmTextOnly: true }; } }
   if (step === 'office') {
     const kind0 = obj(e).kind || 'bad', who0 = clip(s(e.name), 40) + (phone10(e.phone).length === 10 ? ' ' + tidy(e.phone) : ''), pmN0 = clip(s(obj(e.item).pm) || s(e.pmName) || 'the PM', 24);
     const label = kind0 === 'good' ? '⭐ Rate GOOD lead ' + s(e.code) + ' ' + who0 + ' in Google LSA' : kind0 === 'reply' ? '⏰ ' + pmN0 + ' has not answered the lead text for ' + s(e.code) + ' ' + who0 : '⚖️ Dispute BAD lead ' + s(e.code) + ' ' + who0 + ' in Google' + (e.dueS ? ' by ' + s(e.dueS) : '');
@@ -2376,7 +2501,7 @@ async function lsaBad(o){
   const pmTxt = 'GrayCo: ' + code + ' ' + nm + ' marked BAD (' + clip(why, 60) + '). Dispute it in Google, pick the reason: ' + link + ' Then reply DISPUTED ' + code + ' (or tap ✓ Disputed in Google on the lead).' + s(o.more);
   if (o.role === 'pm' && !o.quiet) {
     if (o.via === 'text' && phone10(o.ph).length === 10) { try { out.pmText = await sendL(o.ph, pmTxt, leadNum(), undefined, { who: byName, leadId, code, type: 'lead' }); } catch (e) {} }
-    else if (byEmail) { try { const r = await notify({ type: 'assigned', text: pmTxt, body: () => pmTxt, link: site() + '/#leads', only: [byEmail], thread: 'lsa:' + leadId + ':badlink', leadId, hold: true, sqOnly: true,
+    else if (byEmail) { try { const r = await notify({ type: 'assigned', nonLead: true /* PMTEXTONLY: the answer to his own BAD */, text: pmTxt, body: () => pmTxt, link: site() + '/#leads', only: [byEmail], thread: 'lsa:' + leadId + ':badlink', leadId, hold: true, sqOnly: true,
       lsa: { leadId, code, name: nm, phone: ph, link, said: '', em: false, isLsa: true, fu: true, label: 'Google LSA lead', staffEmail: byEmail, staffName: byName, codeOnly: false, adminsOnly: false, done: 'bad' } }); out.pmText = { ok: !!(r && (r.sent || (r.skipped && r.skipped.held))), r }; } catch (e) {} }
   }
   /* (b) LEADWATCH: the dispute ladder — the PM first (now, unless he said BAD himself and just got the link above), then 1 hour apart the office,
@@ -2483,3 +2608,8 @@ module.exports.nudgeText = nudgeText;   /* NUDGETEXT */
 module.exports.asgLine = asgLine;   /* patch ASSIGNTEXT: the bid portal's PM / estimator text (jobassign.js) is the same new-lead text */
 module.exports.usersPhone = usersPhone;
 module.exports._stEmail = stEmail; module.exports.digestRun = digestRun;   /* QUIETTEXT step B */   /* PHONESAVE */   /* QUIET6 (kept off the export line above: other patches edit it) */
+module.exports.teamAssignText = teamAssignText;
+module.exports.ruleText = ruleText;
+module.exports.emergText = emergText;
+module.exports.emergReply = emergReply;
+module.exports.emergCall = emergCall; module.exports.emergSms = emergSms;   /* PMTEXTONLY: sendpm.js / jobassign.js use the same one assignment text */

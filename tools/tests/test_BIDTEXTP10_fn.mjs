@@ -114,20 +114,26 @@ const D7 = addDays(DUE, -7), D3 = addDays(DUE, -3);
   const bid = (id, prio) => Object.assign({ id, key: id, title: 'City Hall ' + id, bidRole: 'prime', bidDue: '2026-12-08T17:00', estimatorEmail: PPL.est1[0], assigneeEmail: PPL.est1[0],
     assignedBy: 'Person own1' /* PMLSA (owner 12/18): the estimator was put on it by an admin (no record / automation → no text) */ }, prio == null ? {} : { prio });
   let r = rig(), res = await SA.bidDueText('today', bid('B10', 10));
-  ok(r.sent.length === 1 && r.sent[0].to === PPL.est1[3] && /^GrayCo ⏰ BID DUE TODAY: City Hall B10/.test(r.sent[0].body) && eq(res.to, [PPL.est1[0]]), 'priority 10 → the estimator\'s text', { sent: r.sent, res });
+  /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): a P10 "BID DUE TODAY" texted the estimator; now a PM / APM / estimator (by role) gets
+     bid reminders as a 🔔 only — his one lead text is the assignment text. (Section A stubs notify; in the real run the bidremind
+     text is stKind 'a_bidreq', which smsalert.notify turns into a 🔔 for a team member the same way.) */
+  ok(r.sent.length === 0 && res.bell === true && res.pmTextOnly === 1 && eq(res.to, []), 'priority 10 → the estimator gets a 🔔, no text (PMTEXTONLY)', { sent: r.sent, res });
   r = rig(); const sk0 = JSON.stringify(r.kv[SA.SKEY] || null); res = await SA.bidDueText('today', bid('B9', 9));
   ok(r.sent.length === 0, 'priority 9 → no text', r.sent);
-  ok(eq(res.to, []) && res.sent === 0 && res.bell === true && /priority 9/.test(res.noText), 'priority 9 → no text, a 🔔 (nobody texted, so the e-mail goes to everyone on it)', res);
+  /* BEFORE→AFTER (PMTEXTONLY): noText said "priority 9"; the estimator is now dropped first, so it gives the CRM-only reason. */
+  ok(eq(res.to, []) && res.sent === 0 && res.bell === true && /priority 9|owner 12\/18/.test(res.noText), 'priority 9 → no text, a 🔔 (nobody texted, so the e-mail goes to everyone on it)', res);
   ok(JSON.stringify(r.kv[SA.SKEY] || null) === sk0, 'priority 9 → nothing written to the text state (no rate-limit / held entry)', r.kv[SA.SKEY]);
   r = rig(); res = await SA.bidDueText('today', bid('BN'));
-  ok(r.sent.length === 0 && /not set/.test(res.noText), 'no priority → no text', { sent: r.sent, res });
+  ok(r.sent.length === 0 && /not set|owner 12\/18/.test(res.noText), 'no priority → no text', { sent: r.sent, res });   /* BEFORE→AFTER (PMTEXTONLY): the reason may be the CRM-only one */
   r = rig(); await SA.bidDueText('eve', bid('BUP', 8)); const s1 = r.sent.length; await SA.bidDueText('today', bid('BUP', 10));
-  ok(s1 === 0 && r.sent.length === 1 && /BID DUE TODAY: City Hall BUP/.test(r.sent[0].body), 'a lead raised to 10 → the next reminder is texted', r.sent);
+  /* BEFORE→AFTER (PMTEXTONLY): raised to 10 → texted; now still a 🔔 only for the estimator. */
+  ok(s1 === 0 && r.sent.length === 0, 'a lead raised to 10 → still no text to the estimator (🔔, PMTEXTONLY)', r.sent);
   CLOCK = Date.parse('2026-12-09T01:30:00Z');   /* Tue 7:30 PM Central — the employee quiet hours (6 PM) */
   r = rig(); res = await SA.bidDueText('eve', bid('BQE', 10));
   ok(r.sent.length === 0 && res.bell === true && eq(res.to, []), 'TEXTRULES: priority 10 "due tomorrow" (eve) → no text, a 🔔', res);
   r = rig(); res = await SA.bidDueText('today', Object.assign(bid('BQ', 10), { bidDue: '2026-12-08T21:00' }));
-  ok(r.sent.length === 0 && res.skipped && arr(res.skipped.held).indexOf(PPL.est1[0]) >= 0, 'priority 10 due today, in the staff quiet hours → held as before (not sent now)', res);
+  /* BEFORE→AFTER (PMTEXTONLY): held until 7 AM; now nothing is held for the estimator (a 🔔 only). */
+  ok(r.sent.length === 0 && !(res.skipped && arr(res.skipped.held).length) && res.bell === true, 'priority 10 due today, in the staff quiet hours → no text and nothing held (🔔, PMTEXTONLY)', res);
   r = rig(); res = await SA.bidDueText('eve', bid('BQ9', 9));
   ok(r.sent.length === 0 && !(res.skipped && res.skipped.held) && eq(res.to, []), 'priority 9 in the quiet hours → nothing held; the e-mail exactly as before (held people were e-mailed)', res);
 

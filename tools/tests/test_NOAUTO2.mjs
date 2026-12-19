@@ -121,7 +121,7 @@ const flush = () => new Promise(r => setImmediate(r));
   ok(nobody(lsa), 'nobody is on the LSA lead (no PM, no estimator, no co-assignee)', lsa && { pm: lsa.pm, est: lsa.estimator, co: lsa.coAssignees, hold: lsa.hold });
   ok(!(lsa && lsa.hold && lsa.hold.autoEst), 'no automatic clock on it', lsa && lsa.hold);
   const lsaGood = lsa && Object.assign({}, lsa, { lsaCheck: 'good', leadExtra: Object.assign({}, lsa.leadExtra, { lsaCheck: 'good' }) });
-  const lqp = lsaGood ? LQ.plan([lsaGood], [], Date.parse(lsa.receivedAt || iso(T)) + 30 * H, null, []) : { queue: [] };
+  const lqp = lsaGood ? LQ.plan([lsaGood], [], Date.parse(lsa.receivedAt || iso(T)) + 48 * H + 60e3, null, []) : { queue: [] };   /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): 🙋 Unclaimed opens to everyone at 48 h (was 30 h: past 2 + 4 business h) */
   ok(lqp.queue.some(x => x.id === lsa.id), 'once marked 👍 it lands in 🙋 Unclaimed (nobody took it)', lqp);
 
   console.log('B. a commercial bid invite (bid-inbox afterStore), the old switches stored ON');
@@ -135,7 +135,7 @@ const flush = () => new Promise(r => setImmediate(r));
   let rt = null; try { rt = await BI._lib.routeLead(bid.id); } catch (e) { rt = { error: String(e && e.message) }; }
   b1 = inbox().find(x => x.id === bid.id);
   ok(!(b1 && b1.hold && b1.hold.autoEst), 'routeLead gives no automatic estimator clock either', b1 && b1.hold);
-  ok(LQ.plan([b1], [], T + 30 * H, null, []).queue.some(x => x.id === bid.id), 'the bid lands in 🙋 Unclaimed', b1 && b1.hold);
+  ok(!LQ.plan([b1], [], T + 30 * H, null, []).queue.some(x => x.id === bid.id) && LQ.plan([b1], [], T + 48 * H + 60e3, null, []).queue.some(x => x.id === bid.id), 'the bid lands in 🙋 Unclaimed at 48 h (BEFORE→AFTER PMTEXTONLY: was 30 h)', b1 && b1.hold);
   T = Date.parse('2026-12-16T00:30:00Z');   /* past 5 PM the next work day */
   let rel = null; try { rel = await BI._lib.releaseHolds([]); } catch (e) { rel = { error: String(e && e.message) }; }
   try { await BI._lib.defaultAssign([]); } catch (e) {}

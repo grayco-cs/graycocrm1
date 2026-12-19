@@ -238,6 +238,10 @@ async function sweep(src, opts){
     ['told', 'tx', 'todo', 'seen'].forEach(f => { const o = st[f]; Object.keys(o).forEach(k => { if (s(o[k]) < cut) delete o[k]; }); const ks = Object.keys(o); if (ks.length > 6000) ks.sort((a, b) => s(o[a]).localeCompare(s(o[b]))).slice(0, ks.length - 6000).forEach(k => { delete o[k]; }); });
     return mine.length ? st : undefined;
   });
+  /* PMTEXTONLY (owner 12/18: "No PMs get leads unless it says 'admin with my name - assigned you lead …'"; bid reminders are in the CRM):
+     a PM / APM / estimator (by position) gets the 🔔 notice, the ✅ To-Do and the 📅 schedule row — no pre-bid text */
+  let ptIx = null; try { const pp0 = await _D.people(); try { await SA().loadOwners(pp0); } catch (e) {} ptIx = require('./pmtextonly.js').index(pp0, SA().ownerEmails()); } catch (e) { ptIx = null; }
+  const ptTeam = e => { try { return !!ptIx && require('./pmtextonly.js').isTeam(null, null, e, ptIx); } catch (er) { return false; } };
   for (const r of mine) {
     if (r.todoFor) {   /* ✅ To-Do: the estimator, else the admins */
       const g = r.todoFor, to = (g.est || g.jobEst) ? [g.est || g.jobEst] : admins;
@@ -257,7 +261,8 @@ async function sweep(src, opts){
       try { rec.notice = await _D.post(msg) ? r.notice : false; } catch (er) { rec.notice = false; }
       if (rec.notice) out.told++;
     }
-    if (r.text) { let res = null; try { res = await _D.text(e, textOf(g, r.text), linkFor(g)); } catch (er) { res = { sent: 0, why: s(er && er.message) }; } rec.text = res && res.sent ? r.text : (res && res.why) || 'not sent'; if (res && res.sent) out.texted++; }
+    if (r.text && ptTeam(e)) rec.text = 'in the CRM only — a PM / estimator gets no bid reminder text (owner 12/18)';   /* PMTEXTONLY */
+    else if (r.text) { let res = null; try { res = await _D.text(e, textOf(g, r.text), linkFor(g)); } catch (er) { res = { sent: 0, why: s(er && er.message) }; } rec.text = res && res.sent ? r.text : (res && res.why) || 'not sent'; if (res && res.sent) out.texted++; }
     else if (g.m.mandatory) rec.text = target === 'crm' ? 'in the CRM only (⚙ 🔔 Who gets alerts)' : !textsOn ? 'staff texts are off' : x.quiet ? 'outside work hours — waits for work hours' : 'already texted';
     out.list.push(rec);
   }

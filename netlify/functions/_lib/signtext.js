@@ -60,7 +60,7 @@ function textOf(o){
 }
 function send(row){
   const text = row.text;
-  return _deps.notify({ type: 'assigned', text, link: site() + '/#job=' + encodeURIComponent(row.pid), only: [row.email], mine: [row.email], thread: 'signed:' + row.id, hold: true, sqOnly: true });
+  return _deps.notify({ type: 'assigned', nonLead: true /* PMTEXTONLY: a job, not a lead */, text, link: site() + '/#job=' + encodeURIComponent(row.pid), only: [row.email], mine: [row.email], thread: 'signed:' + row.id, hold: true, sqOnly: true });
 }
 /* o = { id (the signature's reference), pid, job, customer, kind, label, title, amount, contract, pm: { name, email } } */
 async function pmSigned(o){

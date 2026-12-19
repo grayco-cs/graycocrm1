@@ -138,8 +138,11 @@ const PRIV = /9015557\d{3}|555-7\d{3}|Zelda|Quixote/;
   ok(r.ok && pa.email === EM.pm && pa.role === 'admin' && pa.by === 'Ann Owner' && pa.byEmail === EM.o1 && pa.at, 'the assignment records who gave it: name + role (admin)', pa);
   SMS.length = 0; await ticks(CALL + 10 * 60e3, CALL + 48 * H + 600e3);
   const g = due(PMC);
-  ok(g.length === 1, 'BEFORE: 8 / 6 / 4 / 2 / 1 h → 5 texts to the PM → AFTER: exactly 1 (' + g.length + ')', g.map(x => x.Body.slice(0, 100)));
-  ok(g.length && /assigned to you by Ann/.test(g[0].Body) && /The only text for this lead/.test(g[0].Body) && !PRIV.test(g[0].Body), 'his one text says who gave it ("assigned to you by Ann") and that it is the only one', g[0] && g[0].Body);
+  /* PMTEXTONLY (owner 12/18, later: "He should only be getting texts if we assign them to him only"): BEFORE (PMLSA) exactly ONE deadline
+     text to the PM ("… assigned to you by Ann … The only text for this lead") → AFTER none: his ⭐ To-Do is in the CRM; his one text is the
+     assignment text ("GrayCo: Ann assigned you a lead: …", sent when Ann assigned it — test_PMTEXTONLY) */
+  ok(g.length === 0, 'BEFORE: 8 / 6 / 4 / 2 / 1 h → 5 texts to the PM → PMLSA: 1 → PMTEXTONLY: 0 deadline texts (' + g.length + ')', g.map(x => x.Body.slice(0, 100)));
+  ok(toPh(PMC).length === 0 && (task('LSARATE_LI-g1') || {}).assignees && task('LSARATE_LI-g1').assignees.indexOf(EM.pm) >= 0, 'the rating reminder is his ⭐ To-Do in the CRM (no text)', { sms: toPh(PMC).map(x => x.Body.slice(0, 80)), td: task('LSARATE_LI-g1') });
   ok(!item('LI-g1').noPhone && !task('LSANOPH_LI-g1'), 'a lead with a number is never marked', item('LI-g1').noPhone);
   ok(due(MMC).length === 1 && toPh(MMC).filter(x => /Your turn: rate/.test(x.Body)).length === 1, 'the Marketing Manager keeps the rating job (the 24 h turn + the last 1 h step)', toPh(MMC).map(x => x.Body.slice(0, 60)));
   ok(!toPh(O1).length && !toPh(O2).length && !toPh(OFF).length, 'the owners and the office get no LSA reminder text (unchanged)', SMS.map(x => x.To));
@@ -168,7 +171,8 @@ const PRIV = /9015557\d{3}|555-7\d{3}|Zelda|Quixote/;
   SMS.length = 0; r = await SA.bidDueText('today', bid('B-auto', { assignedBy: 'Auto · Senior Roofing PM', autoAssignedAt: iso(T - 864e5) }));
   ok(!toPh(PMC).some(x => /BID DUE TODAY/.test(x.Body)), 'BEFORE: "GrayCo ⏰ BID DUE TODAY: …" at 7:00 AM to the PM automation put on the bid → AFTER: no text', { r, sms: SMS.map(x => [x.To.slice(-4), x.Body.slice(0, 60)]) });
   SMS.length = 0; r = await SA.bidDueText('today', bid('B-adm', { assignedBy: 'Ann Owner', assignedAt: iso(T - 864e5) }));
-  ok(toPh(PMC).filter(x => /BID DUE TODAY: Demo Armory/.test(x.Body)).length === 1, 'the same bid assigned by an admin → the PM\'s one morning text (unchanged)', { r, sms: SMS.map(x => [x.To.slice(-4), x.Body.slice(0, 60)]) });
+  /* PMTEXTONLY (owner 12/18): BEFORE the PM an admin put on the bid got the one morning text → AFTER a 🔔 in the CRM only (no text) */
+  ok(!toPh(PMC).length && (getKv('gc_staff_bell') || []).some(x => x.to === EM.pm && /BID DUE TODAY: Demo Armory/.test(x.title)), 'the same bid assigned by an admin → the PM\'s 🔔 in the CRM (PMTEXTONLY: no text)', { r, sms: SMS.map(x => [x.To.slice(-4), x.Body.slice(0, 60)]) });
   SMS.length = 0; r = await SA.bidDueText('today', Object.assign(bid('B-own', {}), { assignee: 'Ann Owner', assigneeEmail: EM.o1, asg: { pm: 'Ann Owner', pmEmail: EM.o1, assignedBy: 'Auto · Owner' } }));
   ok(toPh(O1).filter(x => /BID DUE TODAY/.test(x.Body)).length === 1, 'an owner / admin on the bid → their own alert unchanged', { r, sms: SMS.map(x => [x.To.slice(-4), x.Body.slice(0, 60)]) });
   /* the bid-alerts entry carries the lead's assignment record */

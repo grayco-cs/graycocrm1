@@ -116,7 +116,8 @@ const ALL_CUST = [];
   await arrive(L1);
   ok(toPh(O1).length === 1 && toPh(O2).length === 1 && toPh(PAT).length === 0 && toPh(OFF).length === 0, 'Owner 1 and Owner 2 get it (by role), nobody else', SMS.map(x => [x.To, x.Body]));
   const b0 = toPh(O1)[0].Body;
-  ok(b0.includes(c1) && /\(901\) 555-7001/.test(b0) && /Roofing — roof repair/.test(b0) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-f1&rec=1/.test(b0) && new RegExp('Reply GOOD ' + c1 + ' / BAD ' + c1).test(b0) && b0.length <= 300, 'the text: number, job type, ▶ recording, code, "GOOD <code>" — ≤ 300 characters (LSACALLLINK, owner 12/1: the first-month how-to is the first thing left out when it would not fit)', b0);
+    /* BEFORE→AFTER: ≤ 300 characters (LSACALLLINK) → ≤ 3 SMS segments (LEADINFO: the source / facts + "Listen / read all" fit) */
+  ok(b0.includes(c1) && /\(901\) 555-7001/.test(b0) && /Roofing — roof repair/.test(b0) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-f1&rec=1/.test(b0) && new RegExp('Reply GOOD ' + c1 + ' / BAD ' + c1).test(b0) && b0.length <= require(path.join(SRC, '_lib/leadinfo.js')).MAX, 'the text: number, job type, ▶ recording, code, "GOOD <code>" — ≤ 3 segments (LEADINFO MAX; LSACALLLINK, owner 12/1: the first-month how-to is the first thing left out when it would not fit)', b0);
   ok(task('LSAIN_LI-f1') && task('LSAIN_LI-f1').prio !== 'high' && /optional/.test(task('LSAIN_LI-f1').label), 'the office gets an optional notes To-Do (not required, not high)', task('LSAIN_LI-f1'));
 
   console.log('2. assign by text → the PM\'s GrayCo text');
@@ -126,9 +127,14 @@ const ALL_CUST = [];
   const pt = toPh(PAT);
   ok(pt.length === 1, 'Pat gets ONE text (the assignment notice does not double it)', pt.map(x => x.Body));
   const pb = pt[0] ? pt[0].Body : '';
-  ok(new RegExp('^GrayCo: Google LSA lead ' + c1 + ' for you from Ann: Cus Tomer0 📞 \\(901\\) 555-7001 · Roofing — roof repair ▶ crm\\.grayco-cs\\.com/#leads&lead=LI-f1&rec=1 Notes: needs it before the rain CRM: crm\\.grayco-cs\\.com/#leads&lead=LEADIN-f1 Reply BAD ' + c1 + ' <reason> if it\'s not a real lead\\.$').test(pb), 'Pat\'s text: name, 📞 number, job type, ▶ recording, notes, CRM link, "Reply BAD <code> <reason>"', pb);
+  /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): the long LSA hand-off text (📞, job type, ▶, notes, "Reply BAD …") → the ONE assignment text
+     "GrayCo: <first> assigned you a lead: <name> · <phone> · CRM: <link> · LSA: <link>"; the notes stay on the lead in the CRM */
+  ok(/^GrayCo: Ann assigned you a lead: Cus Tomer0 · \(901\) 555-7001 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-f1 · LSA: https:\/\/c\.gle\/DEMOLINK0$/.test(pb), 'Pat\'s text: the assignment text — Ann (first name), name, number, CRM link, LSA link (PMTEXTONLY)', pb);
   ok(toPh(O1).some(x => /GOOD — PM Pat Miller assigned; Pat is told and the customer is told a PM will reach out shortly\./.test(x.Body)), 'Owner 1\'s confirmation: Pat is told, the customer is told a PM will reach out (CUSTTEXT2)', toPh(O1).map(x => x.Body));
-  ok(custSms().length === 1 && /A project manager will reach out to you shortly\.$/.test(custSms()[0].Body) && !/Pat|555-2003/.test(custSms()[0].Body), 'CUSTTEXT2: the customer gets ONE "a PM will reach out shortly" — no PM name or number', custSms());
+  /* BEFORE→AFTER: CUSTTEXT2 (the customer got "a PM will reach out shortly" at once) → APPRINBOX (owner 12/13, golive.js alwaysCardOf):
+     lead_good_text is ALWAYS a ✅ Approvals card — no text to the customer until a person approves; never a PM's name or number */
+  { const cards = (getKv('gc_approval_queue') || []).filter(c => c && c.kind === 'lead_good_text' && c.channel === 'sms');
+    ok(custSms().length === 0 && cards.length === 1 && /A project manager will reach out to you shortly\.$/.test(cards[0].text) && !/Pat|555-2003/.test(cards[0].text), 'APPRINBOX: "a PM will reach out shortly" waits as ONE ✅ Approvals card (no text yet) — no PM name or number', { sms: custSms(), cards }); }
 
   console.log('3. Pat replies BAD by text');
   SMS.length = 0; T += 3600e3;
@@ -167,13 +173,15 @@ const ALL_CUST = [];
   world(); T = DAY + 7200e3; SMS.length = 0;
   const L2 = lead('LI-f2', 1); const c2 = SA._lsaCode('LI-f2'); await arrive(L2); SMS.length = 0;
   r = await api('tok-o2', 'POST', { lsaassign: '1' }, { leadId: 'LI-f2', pmEmail: EM.pat, notes: 'gate code 1234' });
-  ok(r.ok && r.pm === 'Pat Miller' && toPh(PAT).length === 1 && /for you from Ben: Cus Tomer1 📞 \(901\) 555-7002 .*Notes: gate code 1234 .*Reply BAD [A-Z0-9]{4} <reason>/.test(toPh(PAT)[0].Body), 'Owner 2 assigns Pat in the CRM → Pat\'s GrayCo text', { r, sms: SMS.map(x => [x.To, x.Body]) });
+  ok(r.ok && r.pm === 'Pat Miller' && toPh(PAT).length === 1 && /^GrayCo: Ben assigned you a lead: Cus Tomer1 · \(901\) 555-7002 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-f2 · LSA: https:\/\/c\.gle\/DEMOLINK1$/.test(toPh(PAT)[0].Body), 'Owner 2 assigns Pat in the CRM → Pat\'s ONE assignment text (BEFORE→AFTER PMTEXTONLY: was the long text with notes / "Reply BAD")', { r, sms: SMS.map(x => [x.To, x.Body]) });
   g = await api('tok-pat', 'GET', { lsamine: '1' });
   ok(g.__code === 200 && g.items.length === 1 && g.items[0].id === 'LI-f2' && g.items[0].code === c2, 'Pat\'s ?lsamine lists his Google lead (the Leads page buttons)', g);
   SMS.length = 0;
   r = await api('tok-pat', 'POST', { lsamark: '1' }, { leadId: 'LEADIN-f2', verdict: 'bad', reason: 'wrong number, never called' });
   ok(r.__code === 200 && r.ok && item('LI-f2').lsaCheck === 'bad', 'Pat taps 👎 Bad in the app', r);
-  ok(toPh(PAT).length === 1 && /marked BAD \(wrong number, never called\)\. Dispute it in Google, pick the reason: https:\/\/ads\.google\.com\/lsa\/DEMOLINK1\?authuser=ann\.owner/.test(toPh(PAT)[0].Body), '(a) Pat gets the dispute link by text', toPh(PAT).map(x => x.Body));
+  /* BEFORE→AFTER (PMTEXTONLY): Pat tapped 👎 in the app → the dispute link by text → in the CRM: his 🔔 with the dispute link, no text
+     (a BAD he texts in still gets the link back by text, section 3 — the answer to his own command) */
+  ok(toPh(PAT).length === 0 && (getKv('gc_staff_bell') || []).some(b => b.to === EM.pat && /marked BAD \(wrong number, never called\)\. Dispute it in Google, pick the reason: https:\/\/ads\.google\.com\/lsa\/DEMOLINK/.test(b.title)), '(a) Pat gets the dispute link in the CRM (🔔), not by text (PMTEXTONLY)', { sms: toPh(PAT).map(x => x.Body), bell: getKv('gc_staff_bell') });
   ok([O1, O2].every(ph => !toPh(ph).some(x => /DEMOLINK1/.test(x.Body))), '(b) the ladder starts with Pat (the owners not at once)', SMS.map(x => [x.To, x.Body]));
   ok(task('LSADISPUTE_LI-f2') && !task('LSADISPUTE_LI-f2').done && /Bad lead per Pat Miller — confirm and dispute by/.test(task('LSADISPUTE_LI-f2').label), '(c) the office To-Do', tasks());
   SMS.length = 0;
@@ -196,7 +204,10 @@ const ALL_CUST = [];
   SMS.length = 0; T = DAY + 24 * 3600e3;   /* Fri 10 AM: in hours (the 48-hour check above ran at 2 AM Sat on the clock; the mocks keep no order) */
   r = await api('tok-pat', 'POST', { lsamark: '1' }, { leadId: 'LI-f3', verdict: 'good' });
   ok(r.ok && item('LI-f3').lsaCheck === 'good' && item('LI-f3').pm === 'Pat Miller' && item('LI-f3').pmReplyAt, 'Pat\'s 👍 Good in the app: saved, he stays the PM, it counts as his reply', { r, x: item('LI-f3') });
-  ok(toPh(PAT).some(x => new RegExp('✅ GOOD lead: Cus Tomer2 .*mark it qualified in Google: https://c\\.gle/DEMOLINK2 .*&gq=1 or reply QUALIFIED ' + SA._lsaCode('LI-f3')).test(x.Body)) && ![O1, O2].some(ph => toPh(ph).some(x => /GOOD lead: Cus Tomer2/.test(x.Body))), 'GOOD → Pat gets "GOOD lead … ⭐ rate it / mark it qualified in Google" with the Google link and the tap link; the owners do not (LSAMM 12/7: the rating step is never the admins\' — after 24 h the Marketing Manager)', SMS.map(x => [x.To, x.Body]));
+  /* BEFORE→AFTER (PMTEXTONLY): "✅ GOOD lead … mark it qualified in Google" by text to Pat → in the CRM: his 🔔 "⭐ Rate GOOD lead" + the
+     ⭐ Rate it To-Do (Google link in the lead); no text to Pat; still never the owners (LSAMM 12/7) */
+  ok(!toPh(PAT).some(x => /GOOD lead/.test(x.Body)) && (getKv('gc_staff_bell') || []).some(b => b.to === EM.pat && new RegExp('Rate GOOD lead ' + SA._lsaCode('LI-f3')).test(b.title)) && tasks().some(t => t.id === 'LSARATE_LI-f3' && (t.assignees || []).includes(EM.pat))
+    && ![O1, O2].some(ph => toPh(ph).some(x => /GOOD lead: Cus Tomer2/.test(x.Body))), 'GOOD → Pat gets "⭐ Rate GOOD lead" in the CRM (🔔 + To-Do), not by text; the owners do not (LSAMM 12/7)', { sms: SMS.map(x => [x.To, x.Body]), bell: getKv('gc_staff_bell') });
   SMS.length = 0; r = await txt(O2, 'QUALIFIED ' + SA._lsaCode('LI-f3'));
   ok(r && r.qualified && item('LI-f3').lsaGoogleOkAt && SA._lsaQualified(item('LI-f3')), 'Owner 2 texts QUALIFIED <code> → marked qualified in Google (qualified now)', { r, x: item('LI-f3') });
   SMS.length = 0; T += 2 * 3600e3; await SA.lsaEscTick();
@@ -275,7 +286,7 @@ const ALL_CUST = [];
   r = await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-f5', pmEmail: EM.pat });
   ok(r.ok && toPh(PAT).length === 0, '10 PM: Pat\'s text waits (staff quiet hours)', SMS.map(x => [x.To, x.Body]));
   T = Date.parse('2026-11-20T13:00:30Z'); await SA.flushHeld();
-  ok(toPh(PAT).length === 1 && /for you from Ann/.test(toPh(PAT)[0].Body), '7:00 AM: Pat gets it', SMS.map(x => [x.To, x.Body]));
+  ok(toPh(PAT).length === 1 && /^GrayCo: Ann assigned you a lead: /.test(toPh(PAT)[0].Body), '7:00 AM: Pat gets it (BEFORE→AFTER PMTEXTONLY: the assignment text format)', SMS.map(x => [x.To, x.Body]));
   SMS.length = 0; r = await txt(PAT, 'bad ' + SA._lsaCode('LI-f5') + ' duplicate of another call');
   ok(r && r.good === false && toPh(PAT).length === 1, 'Pat can answer BAD to the 7 AM text', { r, sms: SMS });
   world(); T = Date.parse('2026-11-20T04:30:00Z');

@@ -99,6 +99,7 @@ function smsState(res, noCell){
   res = res || {}; const sk = obj(res.skipped);
   if (noCell) return 'nocell';
   if (res.sent) return 'sent';
+  if (res.already && res.pmTextOnly) return 'already';   /* PMTEXTONLY */
   if (Array.isArray(sk.held) && sk.held.length) return 'held';
   if (Array.isArray(sk.optout) && sk.optout.length) return 'optout';
   if (Array.isArray(sk.off) && sk.off.length) return 'off';
@@ -107,7 +108,7 @@ function smsState(res, noCell){
   if (res.failed) return 'failed';
   return 'failed';
 }
-const SMS_SAY = { sent: 'text sent', held: 'text waits for 7:00 AM (staff quiet hours)', optout: 'their phone texted STOP — no text', off: 'their texts for assigned leads are off (their profile)', rate: 'texted them a minute ago — wait a moment to send again', paused: 'staff texts are switched off', failed: 'the text did not go (Twilio)', nocell: 'no cell number on file' };
+const SMS_SAY = { sent: 'text sent', held: 'text waits for 7:00 AM (staff quiet hours)', optout: 'their phone texted STOP — no text', off: 'their texts for assigned leads are off (their profile)', rate: 'texted them a minute ago — wait a moment to send again', paused: 'staff texts are switched off', failed: 'the text did not go (Twilio)', nocell: 'no cell number on file', already: 'already texted them this lead — one text per assignment' };
 
 /* ── 📤 send ── d = { leadId, to (e-mail), note, lead: { the page's copy } }, who = { name, email, admin, office } */
 async function send(d, who){
@@ -139,6 +140,7 @@ async function send(d, who){
   if (item) { try { await A._D.kvCas('gc_lead_inbox', v => { const l = arr(v); const it = l.find(y => y && s(y.id) === inboxId); if (!it) return undefined;
     it[field] = x.name; it[field + 'Email'] = em; it.assignedBy = byName + ' (📤 Send to PM)'; it.assignedAt = at; it.assignConfirmed = true;
     it.sentPm = { sid, to: x.name, toEmail: em, by: byName, byEmail: low(who.email), at, note };
+    try { it.pmAssign = Object.assign({ field }, require('./pmlsa.js').stamp({ name: x.name, email: em }, { name: byName, email: low(who.email) }, low(who.email) === em ? 'self' : who.admin ? 'admin' : 'office', at)); } catch (e) {}   /* PMTEXTONLY / PMLSA: who gave it (name + role) */
     if (!s(obj(it.lwMade).at)) it.lwMade = { at, by: byName, byEmail: low(who.email), was: 'sent to PM' };
     if (it.hold) it.hold = Object.assign({}, it.hold, { state: 'approved', name: x.name, email: em, doneAt: at, doneBy: byName + ' (📤 Send to PM)' });
     if (it.status === 'new') it.status = 'imported';
@@ -153,7 +155,11 @@ async function send(d, who){
   const deep = d.deep ? deepOf(crmId) : '';   /* APPRPM2 */
   const text = textOf({ sid, isLsa, code, byFirst: low(who.email) === em ? '' : byFirst, nm, addr, ph, note, lsaOpen, rec, deep, scope: deep ? scopeOf(m) : '' });
   let res = null;
-  if (!noCell) {
+  /* PMTEXTONLY (owner 12/18): a PM / APM / estimator gets the ONE assignment text — "GrayCo: <first> assigned you a lead:
+     <name> · <phone> · CRM: <CRM link>[ · LSA: <link>]" — once per assignment (sent again to the same person → nothing new) */
+  let team = null; if (!noCell) { try { team = await A.teamAssignText({ email: em, name: x.name }, inboxId || crmId, Object.assign({}, m, { id: inboxId || crmId }), { byEmail: low(who.email), byName, manual: true }); } catch (e) { team = null; } }
+  if (team) res = team.already ? Object.assign({}, team, { sent: 0 }) : team;
+  else if (!noCell) {
     try { res = await A.notify({ type: 'assigned', text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], thread: 'sendpm:' + crmId + ':' + em, leadId: inboxId || crmId, hold: true, sqOnly: true,
       lsa: { leadId: inboxId || crmId, code, name: nm, phone: ph, link: lsaLink, said: '', em: false, isLsa, fu: true, label: isLsa ? 'Google LSA lead' : 'lead', staffEmail: em, staffName: x.name, codeOnly: false, adminsOnly: false, done: '' } }); }
     catch (e) { res = { sent: 0, failed: 1, why: s(e && e.message) }; }
@@ -170,14 +176,14 @@ async function send(d, who){
     const html = '<p>' + esc(byName) + ' sent you this lead' + (isLsa ? ' (Google LSA ' + esc(code) + ')' : '') + ':</p><p><b>' + esc(nm) + '</b>' + (addr ? '<br>' + esc(addr) : '') + (ph ? '<br>📞 <a href="tel:' + ph + '">' + esc(tidy(ph)) + '</a>' : '') + '</p>'
       + (note ? '<p>Note: ' + esc(note) + '</p>' : '') + '<p><a href="' + esc(link) + '">Open the lead</a> — call them, set the appointment and put it in the CRM from there.</p>'
       + (deep ? '<p><a href="' + esc(deep) + '">The lead in the CRM</a> — the customer’s message, contact and every document, photo and plan link that came with it.</p>' : '');   /* APPRPM2 */
-    const r = await AA.deliver({ subject, html, text: subject + '\n\n' + (note ? 'Note: ' + note + '\n' : '') + link + (deep ? '\nThe lead in the CRM (message, contact, documents): ' + deep : ''), push: { title: subject.slice(0, 100), body: clip(nm + (note ? ' — ' + note : ''), 170), tag: 'sendpm-' + sid, url: link } }, null, [em], sms === 'sent' || sms === 'held' ? [em] : [], { kind: 'assigned', assigned: [em] });
+    const r = await AA.deliver({ subject, html, text: subject + '\n\n' + (note ? 'Note: ' + note + '\n' : '') + link + (deep ? '\nThe lead in the CRM (message, contact, documents): ' + deep : ''), push: { title: subject.slice(0, 100), body: clip(nm + (note ? ' — ' + note : ''), 170), tag: 'sendpm-' + sid, url: link } }, null, [em], sms === 'sent' || sms === 'held' ? [em] : [], { kind: 'assigned', assigned: [em], asgOk: !!(who.admin || who.office) && !/^(sent|held|already)$/.test(sms) });   /* PMTEXTONLY: an admin / office assignment that could not be texted (no cell, STOP…) → the e-mail (bid-alerts deliver) */
     mail = { sent: !!(r && r.ok && Array.isArray(r.to) && r.to.length && !r.why), why: s(r && r.why) };
   } } catch (e) { mail = { sent: false, why: s(e && e.message) }; }
 
   const ev = { kind: 'sent', sid, leadId: crmId, inboxId, name: nm, by: byName, byEmail: low(who.email), to: x.name, toEmail: em, role: field, note, sms, smsWhy: SMS_SAY[sms] || '', mail: mail && mail.sent ? 'sent' : '',
     isLsa, code: isLsa ? code : '', lsaOpen, recUrl, lsaLink, at, resend: !!prev, deep: deep || undefined, prevTo: prev ? s(prev.to) : '', prevToEmail: prev ? low(prev.toEmail) : '' };
   const saved = await addEvent(ev);
-  return { ok: true, sid, leadId: crmId, inboxId, to: x.name, toEmail: em, role: field, noCell, noCellName: noCell ? x.name : undefined, sms, say: SMS_SAY[sms] || '', text: noCell ? '' : text,
+  return { ok: true, sid, leadId: crmId, inboxId, to: x.name, toEmail: em, role: field, noCell, noCellName: noCell ? x.name : undefined, sms, say: SMS_SAY[sms] || '', text: noCell ? '' : (team && team.text ? team.text : text),   /* PMTEXTONLY: the text that really went (the one assignment text) */
     mail, inbox: inboxOk, resend: !!prev, prevTo: ev.prevTo, event: ev, saved, at, atLabel: memphis(ts(at)) };
 }
 

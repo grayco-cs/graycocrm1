@@ -95,30 +95,33 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
     setKv('gc_lead_inbox', [web('LI-a1', { receivedAt: iso(T - 49 * H) }), web('LI-a2', { receivedAt: iso(T - 47 * H) }), web('LI-a3', { receivedAt: iso(T - 50 * H), pm: 'Pat Miller', pmEmail: EM.pat }),
       web('LI-a4', { receivedAt: iso(T - 30 * 864e5) })]);
     SMS.length = 0;
+    /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): the old lead_auto48 switch (default OFF, held) is gone. The 48-hour rule now always runs in the 10-minute tick
+       (out.roleRules): a lead nobody assigned in 48 h → the Lead Estimator ROLE, logged "48-hour rule (nobody assigned it)", one 🔔 key rule:est:<id>; no estimator → nobody (it opens in 🙋 Unclaimed), never Owner 1. */
+    const RA = require(path.join(SRC, '_lib/roleassign.js'));
     let r = await BI._lib.releaseHolds([]);
     const a1 = item('LI-a1');
-    ok(r.auto48 && r.auto48.assigned === 1, 'one lead auto-assigned', r.auto48);
+    ok(r.roleRules && r.roleRules.assigned === 1, 'one lead auto-assigned', r.roleRules);
     ok(a1.estimator === 'Eddie Est' && a1.estimatorEmail === EM.est && a1.hold && a1.hold.state === 'auto', 'the 49 h lead → the Senior Estimator (hold "auto": the CRM copies it)', { est: a1.estimator, hold: a1.hold });
-    ok(a1.assignedBy === TR.LOG && (a1.notes || []).some(n => n.indexOf(TR.LOG) >= 0) && a1.auto48 && a1.auto48.to === EM.est, 'logged on the lead: "' + TR.LOG + '"', { by: a1.assignedBy, notes: a1.notes });
+    ok(a1.assignedBy === RA.RULES.est.by && (a1.notes || []).some(n => n.indexOf(RA.RULES.est.by) >= 0) && a1.roleRule && a1.roleRule.to === EM.est, 'logged on the lead: "' + RA.RULES.est.by + '"', { by: a1.assignedBy, notes: a1.notes });
     ok(!item('LI-a2').estimator && !item('LI-a2').pm, 'the 47 h lead: not yet');
     ok(item('LI-a3').pm === 'Pat Miller' && !item('LI-a3').estimator, 'a lead a person has: left alone');
     ok(!item('LI-a4').estimator, 'a 30-day-old lead: left alone (no backlog burst)');
-    ok(bellOf(EM.est).some(b => b.key === 'auto48:LEADIN-a1' && b.title.indexOf(TR.LOG) >= 0), 'the estimator gets a 🔔', bellOf(EM.est));
+    ok(bellOf(EM.est).some(b => b.key === 'rule:est:LEADIN-a1'), 'the estimator gets a 🔔', bellOf(EM.est));
     ok(!toPh(O1).length && !toPh(O2).length, 'no text to the Owners about it', SMS.map(x => x.To));
     const n0 = SMS.length;
     T += 10 * 60e3; r = await BI._lib.releaseHolds([]);
-    ok(r.auto48.assigned === 0 && SMS.length === n0 && bellOf(EM.est).filter(b => b.key === 'auto48:LEADIN-a1').length === 1, 'the next run: nothing again (once)', r.auto48);
+    ok(!(r.roleRules && r.roleRules.assigned) && SMS.length === n0 && bellOf(EM.est).filter(b => b.key === 'rule:est:LEADIN-a1').length === 1, 'the next run: nothing again (once)', r.roleRules);
     /* the CRM copy has a person → never */
     setKv('gc_lead_inbox', (getKv('gc_lead_inbox') || []).concat([web('LI-a5', { receivedAt: iso(T - 60 * H) })]));
     r = await BI._lib.releaseHolds([{ id: 'LEADIN-a5', inboxId: 'LI-a5', name: 'a5', pm: 'Pat Miller', pmEmail: EM.pat }]);
-    ok(!item('LI-a5').estimator && !item('LI-a5').auto48, 'assigned in the CRM → left alone', item('LI-a5'));
-    /* no estimator at all → Owner 1 */
+    ok(!item('LI-a5').estimator && !item('LI-a5').roleRule, 'assigned in the CRM → left alone', item('LI-a5'));
+    /* no estimator at all → BEFORE: Owner 1. AFTER: nobody (the lead opens in 🙋 Unclaimed) */
     USERS = [U.ann, U.ben, U.off, U.pat]; STAFF = { [EM.o1]: ['admin', 'Ann Owner'], [EM.o2]: ['admin', 'Ben Owner'], [EM.off]: ['office', 'Olive Office'], [EM.pat]: ['Project Manager', 'Pat Miller'] };
     fresh(); setKv('gc_lead_inbox', [web('LI-b1', { receivedAt: iso(T - 49 * H) })]); SMS.length = 0;
     r = await BI._lib.releaseHolds([]);
     const b1 = item('LI-b1');
-    ok(b1.pm === 'Ann Owner' && b1.pmEmail === EM.o1 && /Owner 1/.test(b1.auto48.how), 'no estimator → Owner 1', { pm: b1.pm, how: b1.auto48 && b1.auto48.how });
-    ok(bellOf(EM.o1).some(b => b.key === 'auto48:LEADIN-b1'), 'Owner 1 gets the 🔔');
+    ok(!b1.pm && !b1.estimator && !b1.roleRule, 'no estimator → nobody is assigned (not Owner 1)', { pm: b1.pm, est: b1.estimator });
+    ok(!bellOf(EM.o1).some(b => /^rule:/.test(b.key)) && !toPh(O1).length, 'Owner 1 gets no assignment 🔔 / text');
     USERS = [U.ann, U.ben, U.off, U.pat, U.est]; STAFF[EM.est] = ['Estimator', 'Eddie Est'];
     /* role order: the higher estimator role first when two estimators and no Senior Estimator is saved */
     const R = require(path.join(SRC, '_lib/roles.js'));
@@ -183,15 +186,16 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
     SMS.length = 0; T = Date.parse('2026-12-10T14:05:00Z');
     const x = { key: 'LEADIN-p10', title: 'City hall reroof', bidDue: day, bidRole: 'prime', prio: 10, assigneeEmail: EM.est, assignee: 'Eddie Est', assignedBy: 'Ann Owner' /* PMLSA (owner 12/18): assigned by an admin */ };
     r = await SA.bidDueText('today', x);
-    ok(toPh(EST).length === 1, 'bidDueText today, P10 → one text to the estimator', r);
+    // BEFORE→AFTER (PMTEXTONLY, owner 12/18): a P10 "due today" texted the estimator; now an estimator gets bid reminders as a 🔔 only.
+    ok(toPh(EST).length === 0 && r.bell, 'bidDueText today, P10 → 🔔 only for the estimator (no text)', r);
     r = await SA.bidDueText('today', x);
-    ok(toPh(EST).length === 1, 'asked again the same morning → no second text (guard)', r);
+    ok(toPh(EST).length === 0, 'asked again the same morning → still no text', r);
     r = await SA.bidDueText('eve', Object.assign({}, x, { bidDue: '2026-12-11' }));
-    ok(toPh(EST).length === 1 && r.bell, '"due tomorrow" for a P10 → 🔔 only', r);
+    ok(toPh(EST).length === 0 && r.bell, '"due tomorrow" for a P10 → 🔔 only', r);
     r = await SA.bidDueText('today', Object.assign({}, x, { key: 'LEADIN-p9', prio: 9 }));
-    ok(toPh(EST).length === 1 && r.bell, 'P9 due today → 🔔 only', r);
+    ok(toPh(EST).length === 0 && r.bell, 'P9 due today → 🔔 only', r);
     r = await SA.staffDirect(EST, 'GrayCo: ⚠ MANDATORY pre-bid meeting — Clinic — Fri 9 AM', { email: EM.est, link: 'https://crm.grayco-cs.com/#leads', ctx: { type: 'prebid' } });
-    ok(toPh(EST).length === 1 && r.bell, 'a pre-bid meeting reminder → 🔔 only', r);
+    ok(toPh(EST).length === 0 && r.bell, 'a pre-bid meeting reminder → 🔔 only', r);
     ok(TR.bidDayText({ prio: 10, due: day, step: 'day', now: Date.parse('2026-12-10T12:30:00Z') }) === false, 'before 7 AM → no text yet');
   }
 

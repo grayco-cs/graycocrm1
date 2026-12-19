@@ -1,5 +1,9 @@
 // test_AUTOASG_fn.mjs [worktree] — patch AUTOASG (owner 12/10: "auto assign to estimator after 24 hours and then the end of that day — it
 // used to be end of day, now I want to have more time to give it to another PM or estimator").
+// BEFORE→AFTER: the 24 h / 5 PM auto-assign was retired by NOAUTO2 (owner 12/17: "No one gets auto assigned now") and replaced by PMTEXTONLY
+// rule C (owner 12/18 + 12/19 "Just commercial [for] 48 hours", _lib/roleassign.js): a COMMERCIAL lead nobody has 48 h after it came in → the Lead
+// Estimator ROLE + one text; a residential one never (it stays in 🙋 Unclaimed) (empty role → nobody,
+// 🙋 Unclaimed). A keeps the autoUntil math (the page's pick-up clock reads it); A3 / C / D now check that the clock never assigns and rule C does.
 // Node only; everything is mocked (Supabase REST: an in-memory gc_kv; Twilio / Resend: recorded, never sent). Made-up people and leads.
 //   A. the rule (_lib/lead-hold.js autoUntil / autoDue / dueAt): 24 h after it came in, then 5:00 PM Central that work day; past 5 PM → the
 //      next work day; a Saturday / Sunday → Monday 5 PM; daylight saving (fall back 11/1/2026, spring forward 3/14/2027); holds stored
@@ -73,8 +77,9 @@ const U = {
   pat: { id: 'u-pat', name: 'Pat Miller', email: EM.pat, role: 'Project Manager', title: 'Senior Roofing PM', cell: PAT, active: true },
   est: { id: 'u-est', name: 'Eddie Est', email: EM.est, role: 'Estimator', title: 'Senior Estimator', cell: EST, active: true } };
 const USERS = [U.ann, U.ben, U.off, U.pat, U.est];
-const iso = ms => new Date(ms).toISOString();
+const iso = ms => isFinite(ms) ? new Date(ms).toISOString() : String(ms);   /* a NaN (never due) prints as NaN instead of throwing */
 const Z = s => Date.parse(s);
+const obj = v => v && typeof v === 'object' ? v : {};
 const H = 3600e3;
 const toPh = d => SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith(d));
 const item = id => (getKv('gc_lead_inbox') || []).find(x => x.id === id);
@@ -125,15 +130,20 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     const MON10 = Z('2026-12-07T16:00:00Z'), TUE5 = Z('2026-12-08T23:00:00Z');
     /* a hold stored before this release: until = Mon 5 PM (the old rule) */
     const old = { id: 'L-old', name: 'Old hold', createdAt: iso(MON10), hold: estH(MON10) };
-    ok(old.hold.until === '2026-12-07T23:00:00.000Z' && LH.dueAt(old) === TUE5, 'a hold stored before the release (until Mon 5 PM) is re-timed to Tue 5:00 PM', { until: old.hold.until, due: iso(LH.dueAt(old)) });
-    ok(!LH.isDue(old, Z('2026-12-07T23:05:00Z')) && !LH.isDue(old, TUE5 - 60e3) && LH.isDue(old, TUE5) && LH.isDue(old, TUE5 + 10 * 60e3), 'isDue: not at the old Mon 5:05 PM, not at Tue 4:59 PM; at Tue 5:00 PM');
+    /* BEFORE→AFTER: AUTOASG (the lead estimator's hold released 24 h after, at 5 PM) → NOAUTO2 (leadsadm.js estHold = a ⭐ suggestion only,
+       autoOk false: the clock never releases a hold) + PMTEXTONLY rule C (_lib/roleassign.js: nobody has it at 48 h → the Lead Estimator
+       ROLE, section C below). The pure autoUntil / autoLabel math above stays (the page's pick-up clock still reads it). */
+    ok(old.hold.until === '' && !old.hold.autoEst && !LA.autoOk(old.hold) && !isFinite(LH.dueAt(old)), 'NOAUTO2: the lead estimator hold is a ⭐ suggestion — no until, not autoEst, autoOk false, never due', { hold: old.hold, due: iso(LH.dueAt(old)) });
+    ok(!LH.isDue(old, Z('2026-12-07T23:05:00Z')) && !LH.isDue(old, TUE5) && !LH.isDue(old, TUE5 + 400 * 864e5), 'isDue: never (not at the old Mon 5:05 PM, not at Tue 5:00 PM, not a year later)');
+    const stored = { id: 'L-st', createdAt: iso(MON10), hold: { state: 'held', autoEst: true, field: 'estimator', name: 'Eddie Est', email: EM.est, k: 'bid', until: '2026-12-07T23:00:00.000Z', at: iso(MON10) } };
+    ok(!LA.autoOk(stored.hold), 'an autoEst hold stored before NOAUTO2: autoOk false too — the server never releases it (releaseHolds filters on autoOk)', stored.hold);
     const fresh = { id: 'L-new', createdAt: iso(MON10) }; fresh.hold = estH(MON10, LH.autoDue(fresh, MON10));
-    ok(fresh.hold.until === iso(TUE5) && LH.dueAt(fresh) === TUE5 && LA.autoOk(fresh.hold), 'a new lead-estimator hold stores until = Tue 5:00 PM (autoDue)', fresh.hold);
+    ok(fresh.hold.until === '' && !LA.autoOk(fresh.hold), 'a new lead-estimator suggestion stores no auto-assign time', fresh.hold);
     const inbox = { id: 'LI-x', receivedAt: iso(MON10) }; inbox.hold = estH(MON10 + 5 * 60e3, LH.autoDue(inbox, MON10 + 5 * 60e3));
-    ok(LH.dueAt(inbox) === TUE5, 'a Lead Inbox item counts from receivedAt (the hold was set 5 minutes later)', iso(LH.dueAt(inbox)));
+    ok(!isFinite(LH.dueAt(inbox)), 'a Lead Inbox item\'s suggestion: never due by the clock', iso(LH.dueAt(inbox)));
     /* a lead that came in days ago and is only held now: never earlier than the old same-day 5 PM */
     const WED10 = Z('2026-12-09T16:00:00Z'), lateL = { id: 'L-late', createdAt: '2026-12-01T16:00:00Z', hold: estH(WED10) };
-    ok(LH.dueAt(lateL) === Z('2026-12-09T23:00:00Z') && !LH.isDue(lateL, WED10 + H), 'an old lead held only now (Wed 10 AM): Wed 5:00 PM, not at once', iso(LH.dueAt(lateL)));
+    ok(!isFinite(LH.dueAt(lateL)) && !LH.isDue(lateL, WED10 + 30 * 864e5), 'an old lead held only now (Wed 10 AM): never due by the clock (NOAUTO2)', iso(LH.dueAt(lateL)));
     /* only the lead-estimator hold runs on the clock */
     const sug = { id: 'L-sug', createdAt: iso(MON10), hold: LA.suggestion({ field: 'pm', name: 'Pat Miller', email: EM.pat, label: 'Senior Roofing PM', k: 'roofing' }, MON10, 'roofing') };
     ok(!LH.isDue(sug, MON10 + 400 * 864e5) && !isFinite(LH.dueAt(sug)), 'a PM / office suggestion is never assigned by the clock (LEADSADM unchanged)');
@@ -153,8 +163,8 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     ok(LH.giveWait(gw) && !LH.isDue(gw, TUE5 + H), 'an office "Give to…" waiting for an admin: the auto-assign waits');
     const dg = LH.dueItems([itm], [{ id: 'LEADIN-m', inboxId: 'LI-m', hold: itm.hold, estGive: gw.estGive }], TUE5 + H);
     ok(!dg.assign.length && !dg.drop.length, 'the server: paused (not assigned, not let go) while the office pick waits', dg);
-    ok(LH.dueItems([itm], [{ id: 'LEADIN-m', inboxId: 'LI-m', hold: itm.hold }], TUE5 + H).assign.length === 1, 'denied (estGive gone) → the next run assigns it');
-    ok(LH.dueItems([itm], [], TUE5 - 60e3).assign.length === 0 && LH.dueItems([itm], [], TUE5).assign.length === 1, 'the server: dueItems at Tue 4:59 PM nothing, at 5:00 PM the item');
+    ok(LH.dueItems([itm], [{ id: 'LEADIN-m', inboxId: 'LI-m', hold: itm.hold }], TUE5 + H).assign.length === 0, 'denied (estGive gone) → still nothing by the clock (NOAUTO2; rule C takes it at 48 h)');
+    ok(LH.dueItems([itm], [], TUE5 - 60e3).assign.length === 0 && LH.dueItems([itm], [], TUE5).assign.length === 0 && LH.dueItems([itm], [], TUE5 + 30 * 864e5).assign.length === 0, 'the server: dueItems never returns a suggestion (Tue 4:59 PM, 5:00 PM, a month later)');
   }
 
   console.log('B. 🙋 Pick up never opens before the auto-assign');
@@ -164,7 +174,7 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     let l = P(MON10, true);
     ok(LH.pickAt(l, ps48(MON10)) === Z('2026-12-09T16:00:00Z'), 'Mon 10 AM with the lead estimator suggested: auto Tue 5 PM, pick-up stays Wed 10 AM (48 h)', iso(LH.pickAt(l, ps48(MON10))));
     const THU6 = Z('2026-12-11T00:00:00Z'); l = P(THU6, true);
-    ok(ps48(THU6) === Z('2026-12-14T23:00:00Z') && LH.dueAt(l) === Z('2026-12-14T23:00:00Z') && LH.pickAt(l, ps48(THU6)) === Z('2026-12-15T00:00:00Z'), 'Thu 6 PM, suggested: both clocks say Mon 5 PM → pick-up Mon 6 PM (an hour after the auto-assign)', iso(LH.pickAt(l, ps48(THU6))));
+    ok(ps48(THU6) === Z('2026-12-14T23:00:00Z') && LH.pickAt(l, ps48(THU6)) === Z('2026-12-15T00:00:00Z'), 'Thu 6 PM, suggested: the 48-hour clock says Mon 5 PM → pick-up Mon 6 PM (an hour after it)', iso(LH.pickAt(l, ps48(THU6))));
     l = P(THU6, false);
     ok(LH.pickAt(l, ps48(THU6)) === Z('2026-12-14T23:00:00Z'), 'Thu 6 PM, nobody suggested: pick-up Mon 5 PM (the same time at most)', iso(LH.pickAt(l, ps48(THU6))));
     const SAT10 = Z('2026-12-12T16:00:00Z');
@@ -173,11 +183,11 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     let bad = [];
     for (let b = Z('2026-12-04T06:00:00Z'); b < Z('2026-12-21T06:00:00Z'); b += 17 * 60e3) {
       const s = P(b, true), n = P(b, false), a = LH.dueAt(s), base = ps48(b);
-      if (!(LH.pickAt(s, base) > a)) bad.push(['sug', iso(b)]);
+      if (!(LH.pickAt(s, base) > Date.parse(LH.autoUntil(b)))) bad.push(['sug', iso(b)]);   /* BEFORE→AFTER: was "> dueAt" — a suggestion has no due time any more (NOAUTO2) */
       if (!(LH.pickAt(n, base) >= Date.parse(LH.autoUntil(b)))) bad.push(['none', iso(b)]);
       if (LH.pickAt(n, base) < base || LH.pickAt(s, base) < base) bad.push(['earlier than 48h', iso(b)]);
     }
-    ok(!bad.length, 'two weeks of arrival times every 17 minutes: suggested → pick-up after the auto-assign; nobody → never before it; never earlier than PORTALSTAGE\'s own 48 h', bad.slice(0, 5));
+    ok(!bad.length, 'two weeks of arrival times every 17 minutes: suggested → pick-up after the 24 h mark; nobody → never before it; never earlier than PORTALSTAGE\'s own 48 h', bad.slice(0, 5));
   }
 
   console.log('C. the server sweep (bid-alerts → bid-inbox releaseHolds)');
@@ -187,47 +197,52 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     setKv('gc_team_settings', { leadRoles: { roofingMgr: { email: EM.pat, name: 'Pat Miller' } } });
     T = Z('2026-12-07T16:00:00Z');   /* Mon 10 AM */
     await add(bid('LI-a1')); await add(bid('LI-a3')); await add(bid('LI-a4'));
+    /* BEFORE→AFTER: the hold released to the lead estimator Tue 5:00 PM (24 h, then 5 PM) → NOAUTO2: nothing by the clock; PMTEXTONLY
+       rule C (_lib/roleassign.js, run by the same 10-minute releaseHolds): nobody has it 48 h after it came in → the Lead Estimator ROLE
+       (here Eddie, the Estimator) + ONE text; a person's assignment or an office pick waiting for an admin → no rule */
     const a1 = item('LI-a1');
-    ok(a1 && !a1.estimator && !a1.pm && LA.autoOk(a1.hold) && a1.hold.until === '2026-12-08T23:00:00.000Z', 'Mon 10 AM bid → unassigned, the lead estimator suggested, auto-assign Tue 5:00 PM', a1 && a1.hold);
-    ok(/24 h after it came in/.test(a1.hold.why), 'its reason says the new timing', a1.hold.why);
+    ok(a1 && !a1.estimator && !a1.pm && a1.hold && a1.hold.state === 'held' && a1.hold.name === 'Eddie Est' && !LA.autoOk(a1.hold) && !a1.hold.until, 'Mon 10 AM bid → unassigned, the lead estimator ⭐ suggested (no auto-assign time)', a1 && a1.hold);
+    ok(/48 h/.test(a1.hold.why) && !/24 h after it came in|5 PM that work day/.test(a1.hold.why), 'its reason says the 48-hour rule (not the retired 24 h / 5 PM)', a1.hold.why);
     T = Z('2026-12-08T00:00:00Z');   /* Mon 6 PM */
     await add(bid('LI-a2'));
-    ok(item('LI-a2').hold.until === '2026-12-09T23:00:00.000Z', 'Mon 6 PM bid → auto-assign Wed 5:00 PM', item('LI-a2').hold);
-    /* a hold stored by the old rule (until Mon 5 PM) */
-    { const l = getKv('gc_lead_inbox'); l.push(bid('LI-a5', { receivedAt: '2026-12-07T16:00:00.000Z', hold: estH(Z('2026-12-07T16:00:00Z')) })); setKv('gc_lead_inbox', l); }
+    ok(item('LI-a2').hold && !item('LI-a2').hold.until && !item('LI-a2').estimator, 'Mon 6 PM bid → suggested, unassigned', item('LI-a2').hold);
+    /* a hold stored by the old rule (autoEst, until Mon 5 PM) */
+    { const l = getKv('gc_lead_inbox'); l.push(bid('LI-a5', { receivedAt: '2026-12-07T16:00:00.000Z', hold: { state: 'held', autoEst: true, field: 'estimator', name: 'Eddie Est', email: EM.est, label: 'Senior Estimator', k: 'bid', until: '2026-12-07T23:00:00.000Z', at: '2026-12-07T16:00:00.000Z' } })); setKv('gc_lead_inbox', l); }
+    /* owner 12/19: a RESIDENTIAL website lead that came in at the same time — rule C never takes it */
+    { const l = getKv('gc_lead_inbox'); l.push({ id: 'LI-ar', title: 'Roof leak at 4 Elm', source: 'Website', origin: 'website', websiteLead: true, type: 'Residential', leadKind: 'Residential', status: 'imported', receivedAt: '2026-12-07T16:00:00.000Z', contact: { name: 'Res Sample', phone: '(901) 555-0177' } }); setKv('gc_lead_inbox', l); }
     SMS.length = 0;
-    T = Z('2026-12-07T23:05:00Z');   /* Mon 5:05 PM — the old time */
-    let r = await BI._lib.releaseHolds([]);
-    ok(!(r.assigned || []).length && ['LI-a1', 'LI-a3', 'LI-a4', 'LI-a5'].every(id => !item(id).estimator), 'Mon 5:05 PM (the old rule\'s time): nothing assigned — the old-rule hold too', r);
-    T = Z('2026-12-08T22:55:00Z');   /* Tue 4:55 PM */
-    r = await BI._lib.releaseHolds([]);
-    ok(!(r.assigned || []).length, 'Tue 4:55 PM: nothing yet', r);
-    ok(!toPh(EST).length, 'no text to the estimator before then', toPh(EST).map(x => x.Body));
-    /* meanwhile: an admin gives a3 to Pat in the CRM; the office asks to give a4 to Pat (waits for an admin) */
     const crm = [{ id: 'LEADIN-a3', inboxId: 'LI-a3', name: 'a3', estimator: 'Pat Miller', estimatorEmail: EM.pat, assignedBy: 'Ann Owner', hold: item('LI-a3').hold },
       { id: 'LEADIN-a4', inboxId: 'LI-a4', name: 'a4', hold: item('LI-a4').hold, estGive: { name: 'Pat Miller', email: EM.pat, by: 'Olive Office', at: iso(T) } }];
-    T = Z('2026-12-08T23:01:00Z');   /* Tue 5:01 PM */
+    let r = null;
+    for (const at of ['2026-12-07T23:05:00Z', '2026-12-08T22:55:00Z', '2026-12-08T23:01:00Z', '2026-12-09T15:55:00Z']) {   /* Mon 5:05 PM (the old time), Tue 4:55 / 5:01 PM (AUTOASG's time), Wed 9:55 AM (47 h 55) */
+      T = Z(at); r = await BI._lib.releaseHolds(crm);
+      ok(!(r.assigned || []).length && !obj(r.roleRules).assigned && ['LI-a1', 'LI-a2', 'LI-a4', 'LI-a5'].every(id => !item(id).estimator) && !toPh(EST).length, iso(T) + ': nothing assigned by the clock, no text (the old-rule hold too)', { r, sms: SMS.map(x => x.Body) });
+    }
+    T = Z('2026-12-09T16:01:00Z');   /* Wed 10:01 AM — 48 h after Mon 10 AM */
     r = await BI._lib.releaseHolds(crm);
-    const ids = (r.assigned || []).map(x => x.id).sort();
-    ok(JSON.stringify(ids) === JSON.stringify(['LI-a1', 'LI-a5']), 'Tue 5:01 PM: the Mon 10 AM bid and the old-rule hold go to the lead estimator', r);
-    ok(item('LI-a1').estimator === 'Eddie Est' && !item('LI-a1').pm && item('LI-a1').hold.state === 'auto' && item('LI-a1').autoAssignedAt, 'the item: estimator Eddie Est, hold "auto"', item('LI-a1'));
-    ok(item('LI-a3').estimator === 'Pat Miller' && item('LI-a3').hold.state === 'manual', 'the bid an admin gave to Pat in the CRM: cancelled, stays Pat\'s', item('LI-a3').hold);
-    ok(!item('LI-a4').estimator && item('LI-a4').hold.state === 'held', 'the bid the office asked to give: paused while it waits for an admin', item('LI-a4').hold);
-    ok(!item('LI-a2').estimator, 'the Mon 6 PM bid: not yet (Wed)', item('LI-a2').hold);
-    ok(toPh(EST).length >= 1 && toPh(EST).every(x => /a1|a5/.test(x.Body) || !/a3|a4/.test(x.Body)), 'the estimator gets the normal assigned text (not for the cancelled / paused ones)', toPh(EST).map(x => x.Body));
-    T = Z('2026-12-08T23:11:00Z');
+    const ids = (obj(r.roleRules).ids || []).map(x => x.id).sort();
+    ok(JSON.stringify(ids) === JSON.stringify(['LI-a1', 'LI-a5']) && (r.roleRules.ids || []).every(x => x.rule === 'est'), 'Wed 10:01 AM (48 h): rule C gives the Mon 10 AM bid and the old-rule one to the Lead Estimator', r.roleRules);
+    ok(!item('LI-ar').estimator && !item('LI-ar').pm && !obj(item('LI-ar').roleRule).rule && !toPh(EST).some(x => /Res Sample/.test(x.Body)), 'Wed 10:01 AM (48 h): the residential website lead from Mon 10 AM is NOT given to the Lead Estimator, no text (owner 12/19: commercial only)', item('LI-ar'));
+    ok(item('LI-a1').estimator === 'Eddie Est' && !item('LI-a1').pm && obj(item('LI-a1').roleRule).rule === 'est', 'the item: estimator Eddie Est (rule C, logged on the lead)', item('LI-a1'));
+    ok(item('LI-a3').estimator === 'Pat Miller', 'the bid an admin gave to Pat in the CRM: stays Pat\'s', item('LI-a3'));
+    ok(!item('LI-a4').estimator, 'the bid the office asked to give: no rule while it waits for an admin', item('LI-a4'));
+    ok(!item('LI-a2').estimator, 'the Mon 6 PM bid: not yet (48 h = Wed 6 PM)', item('LI-a2'));
+    ok(toPh(EST).length === 2 && toPh(EST).every(x => /^GrayCo: Nobody assigned this lead in 48 h — it's yours: Clinic interior renovation LI-a[15] /.test(x.Body)), 'the Lead Estimator gets ONE text per lead (not for the cancelled / waiting ones)', toPh(EST).map(x => x.Body));
+    T = Z('2026-12-09T16:11:00Z'); r = await BI._lib.releaseHolds(crm);
+    ok(toPh(EST).length === 2, 'the next run: no second text', toPh(EST).map(x => x.Body));
+    T = Z('2026-12-09T16:21:00Z');
     r = await BI._lib.releaseHolds([crm[0], { id: 'LEADIN-a4', inboxId: 'LI-a4', name: 'a4', hold: item('LI-a4').hold, estGiveLog: [{ state: 'denied' }] }]);
-    ok(item('LI-a4').estimator === 'Eddie Est', 'the admin denied the office pick → the next 10-minute run assigns it', r);
-    T = Z('2026-12-09T22:55:00Z'); r = await BI._lib.releaseHolds([]);
-    ok(!item('LI-a2').estimator, 'Wed 4:55 PM: the Mon 6 PM bid still waits');
-    T = Z('2026-12-09T23:01:00Z'); r = await BI._lib.releaseHolds([]);
-    ok(item('LI-a2').estimator === 'Eddie Est', 'Wed 5:01 PM: the Mon 6 PM bid goes to the lead estimator', r);
-    /* a CRM-only lead (no inbox item): the server sends the notice at its new time only */
+    ok(item('LI-a4').estimator === 'Eddie Est', 'the admin denied the office pick (past 48 h) → the next 10-minute run gives it to the Lead Estimator', r.roleRules);
+    T = Z('2026-12-09T23:55:00Z'); r = await BI._lib.releaseHolds([]);
+    ok(!item('LI-a2').estimator, 'Wed 5:55 PM: the Mon 6 PM bid still waits');
+    T = Z('2026-12-10T00:01:00Z'); r = await BI._lib.releaseHolds([]);
+    ok(item('LI-a2').estimator === 'Eddie Est', 'Wed 6:01 PM (48 h): the Mon 6 PM bid goes to the Lead Estimator', r.roleRules);
+    /* a CRM-only lead (no inbox item): the clock never sends a notice for its suggestion */
     const only = { id: 'L-crm1', name: 'Warehouse reroof', leadKind: 'Commercial', createdAt: '2026-12-09T16:00:00.000Z' }; only.hold = estH(Z('2026-12-09T16:00:00Z'), LH.autoDue(only, Z('2026-12-09T16:00:00Z')));
     T = Z('2026-12-09T23:05:00Z'); r = await BI._lib.releaseHolds([only]);
     ok(!r.crmOnly, 'a CRM-only lead in Wed 10 AM: nothing at Wed 5:05 PM', r);
     T = Z('2026-12-10T23:05:00Z'); r = await BI._lib.releaseHolds([only]);
-    ok(r.crmOnly === 1, '… its notice goes Thu 5:05 PM', r);
+    ok(!r.crmOnly, '… nor Thu 5:05 PM (BEFORE→AFTER: AUTOASG sent its notice then; NOAUTO2 never)', r);
     ok(SMS.every(x => STAFF_PH.some(p => String(x.To).replace(/\D/g, '').endsWith(p))) && !MAIL.some(m => [].concat(m.to || []).some(a => !/@grayco-cs\.com$/i.test(String(a)))), 'nothing to a customer: every text / e-mail went to staff', SMS.map(x => x.To.slice(-4)));
   }
 
@@ -241,12 +256,13 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     const samples = ['2026-12-07T16:00:00Z', '2026-12-08T00:00:00Z', '2026-12-12T16:00:00Z', '2027-03-13T00:00:00Z', '2026-10-31T15:00:00Z'];
     ok(!!PG && samples.every(b => PG.autoUntil(Z(b)) === LH.autoUntil(Z(b))), 'the page\'s copy of lead-hold.js answers the same (autoUntil)');
     const o2 = { id: 'L', createdAt: '2026-12-07T16:00:00Z', hold: estH(Z('2026-12-07T16:00:00Z')) };
-    ok(!!PG && PG.dueAt(o2) === LH.dueAt(o2) && PG.isDue(o2, Z('2026-12-07T23:30:00Z')) === false && PG.pickAt(o2, 0) === LH.pickAt(o2, 0), 'the page: dueAt / isDue / pickAt the same (its routing pass never releases at the old 5 PM)');
+    ok(!!PG && Object.is(PG.dueAt(o2), LH.dueAt(o2)) && PG.isDue(o2, Z('2026-12-07T23:30:00Z')) === false && PG.pickAt(o2, 0) === LH.pickAt(o2, 0), 'the page: dueAt / isDue / pickAt the same (its routing pass never releases at the old 5 PM)');
     const lib = fs.readFileSync(path.join(SRC, '_lib/leadsadm.js'), 'utf8').replace(/\n+$/, '');
     ok(html.indexOf('/* ── leadsadm.js (begin) ── */\n' + lib + '\n/* ── leadsadm.js (end) ── */') >= 0, 'the page carries _lib/leadsadm.js word for word');
     ok(html.split('/* __GC_PATCH_AUTOASG__ */').length === 2, 'one AUTOASG marker');
     ok(/function seOpenAt\(l\)\{ var b0 = seOpenAt0\(l\), C = W\._gcLeadHoldCore;[^\n]*C\.pickAt\(l, b0\)/.test(html) && /function seOpenAt0\(l\)\{\n  var b = born\(l\)/.test(html), 'PORTALSTAGE\'s pick-up clock goes through pickAt');
-    ok(/W\._gcLeadHoldCore\.autoDue \? W\._gcLeadHoldCore\.autoDue\(z, Date\.now\(\)\)/.test(html), 'the lead form\'s commercial-bid hold uses autoDue');
+    /* BEFORE→AFTER (NOAUTO2 item 6): the lead form put a lead-estimator clock (autoDue) on a commercial lead → no clock at all */
+    ok(!/W\._gcLeadHoldCore\.autoDue \? W\._gcLeadHoldCore\.autoDue\(z, Date\.now\(\)\)/.test(html), 'the lead form puts no lead-estimator clock on a commercial lead (NOAUTO2)');
     ok(!/theirs at 5 PM unless/.test(html), 'no "theirs at 5 PM" left on the page');
     /* the chip: run the LEADSADM block with a stub hub */
     const blk = /<script id="gc-patch-leadsadm">([\s\S]*?)<\/script>/.exec(html);
@@ -257,11 +273,12 @@ function ps48(born){ const t = born + 48 * H, w = LH.ct(t); if (w.dow !== 0 && w
     vm.runInContext('(function(){ var window = this; ' + (blk ? blk[1] : '') + '}).call(window)', b2);
     const L1 = { id: 'L1', name: 'Clinic', createdAt: '2026-12-07T16:00:00.000Z' }; L1.hold = W._gcLeadsAdm.estHold({ name: 'Eddie Est', email: EM.est, label: 'Senior Estimator' }, Z(L1.createdAt), 'commercial bid', PG.autoDue(L1, Z(L1.createdAt)));
     const chip = W._gcLeadHold.chip(L1);
-    ok(/⏳ Auto-assigns to Eddie Est Tue 5:00 PM/.test(chip) && /data-autoasg="1"/.test(chip), 'the chip on the lead: "⏳ Auto-assigns to Eddie Est Tue 5:00 PM"', chip);
+    /* BEFORE→AFTER (NOAUTO2): "⏳ Auto-assigns to Eddie Est Tue 5:00 PM" → "⭐ Suggested: Eddie Est" — a person assigns it */
+    ok(/⭐ Suggested: Eddie Est/.test(chip) && !/Auto-assigns/.test(chip), 'the chip on the lead: "⭐ Suggested: Eddie Est" (no auto-assign time)', chip);
     const dr = W._gcLeadHold.drawer(L1);
-    ok(/Auto-assigns to Eddie Est Tue 5:00 PM/.test(dr) && /unless someone assigns it first/.test(dr), 'the panel says the same', dr.slice(0, 600));
+    ok(/Suggested: <b>Eddie Est<\/b>/.test(dr) && /not assigned<\/b>: an Owner \(or the office\) assigns it/.test(dr) && !/Auto-assigns/.test(dr), 'the panel says the same: suggested, not assigned — a person assigns it', dr.slice(0, 600));
     const chipW = W._gcLeadHold.chip(Object.assign({}, L1, { estGive: { name: 'Pat Miller', by: 'Olive Office' } }));
-    ok(/Auto-assign waits/.test(chipW), 'an office pick waiting for an admin: "⏸ Auto-assign waits"', chipW);
+    ok(/⭐ Suggested: Eddie Est/.test(chipW) && !/Auto-assign/.test(chipW), 'an office pick waiting for an admin: still "⭐ Suggested" (BEFORE→AFTER: "⏸ Auto-assign waits" — nothing auto-assigns now)', chipW);
     const chipS = W._gcLeadHold.chip({ id: 'L2', hold: W._gcLeadsAdm.suggestion({ field: 'pm', name: 'Pat Miller', email: EM.pat, label: 'Senior Roofing PM' }, FIX, 'x') });
     ok(/⭐ Suggested: Pat Miller/.test(chipS) && !/Auto-assigns/.test(chipS), 'a PM suggestion keeps "⭐ Suggested" (never auto-assigned)', chipS);
     ok(W._gcLeadHold.chip(Object.assign({}, L1, { estimator: 'Pat Miller' })) === '', 'assigned → no auto-assign chip');

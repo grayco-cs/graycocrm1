@@ -148,7 +148,9 @@ MAILS.length = 0; SMS.length = 0;
 let sp = await SPM.send({ leadId: 'LEADIN-e1', to: 'pm@grayco-cs.com', note: 'Their first e-mail is approved: it says you will call them.', deep: true }, { name: 'Office Demo', email: 'office@grayco-cs.com', office: true });
 const tx = (smsTo(PMCELL)[0] || {}).Body || '';
 const pmMail = MAILS.find(mm => JSON.stringify(mm.to).indexOf('pm@grayco-cs.com') >= 0);
-ok('2b. 📤 Send to PM (deep): his GrayCo text "New lead to call: Eason Sample, (901) 555-0188, 4 Sample Cv, Bartlett" with the CRM link to the lead', sp.ok && /New lead to call \(from Office\): Eason Sample, \(901\) 555-0188, 4 Sample Cv, Bartlett/.test(tx) && tx.indexOf(DEEP1) > 0 && tx.length <= 460, { sp: { ok: sp.ok, sms: sp.sms }, tx });
+/* BEFORE: "New lead to call (from Office): <name>, <phone>, <address>". AFTER (PMTEXTONLY, owner 12/18 "admin with my name - assigned you lead with
+   phone number and link"): the one PM lead text "GrayCo: <first> assigned you a lead: <name> · <phone> · CRM: <link>" */
+ok('2b. 📤 Send to PM (deep): his GrayCo text "Office assigned you a lead: Eason Sample · (901) 555-0188" with the CRM link to the lead', sp.ok && /^GrayCo: Office assigned you a lead: Eason Sample · \(901\) 555-0188 · CRM: /.test(tx) && tx.indexOf(DEEP1) > 0 && tx.length <= 460, { sp: { ok: sp.ok, sms: sp.sms }, tx });
 ok('2c. …and the e-mail (when it goes) carries the link too; the plain 📤 Send to PM text is unchanged (no link)', (!pmMail || String(pmMail.html).indexOf('https://' + DEEP1) > 0)
   && SPM.textOf({ sid: 'ABC', nm: 'X', addr: '', ph: '', note: '' }).indexOf('#leads&lead=') < 0, { mail: pmMail && pmMail.html });
 /* 3. data-entry mode */
@@ -219,8 +221,8 @@ for (let i = 0; i < 80 && !(item('LF1').status === 'sent' && smsTo(PMCELL).lengt
 const c1 = custMail()[0] || {}, t1 = (smsTo(PMCELL)[0] || {}).Body || '';
 ok('4f. Yes, approve → ONE customer e-mail, with the line', item('LF1').status === 'sent' && custMail().length === 1 && String(c1.html).indexOf(LINE1) > 0 && custSms().length === 0, { st: item('LF1').status, n: custMail().length });
 const spc = CALLS.find(c => c.fn === 'texts' && c.method === 'POST' && !c.query.open);
-ok('4g. …then the lead goes to Demo PM through 📤 Send to PM (deep): his GrayCo text "New lead to call: Eason Sample, (901) 555-0188 …" + ' + DEEP1, spc && spc.body.leadId === 'LEADIN-e1' && spc.body.to === 'pm@grayco-cs.com' && spc.body.deep === true
-  && /New lead to call \(from Office\): Eason Sample, \(901\) 555-0188/.test(t1) && t1.indexOf(DEEP1) > 0 && CALLS.indexOf(spc) > CALLS.findIndex(c => c.op === 'approve'), { spc: spc && spc.body, t1 });
+ok('4g. …then the lead goes to Demo PM through 📤 Send to PM (deep): his GrayCo text "Office assigned you a lead: Eason Sample · (901) 555-0188 …" + ' + DEEP1, spc && spc.body.leadId === 'LEADIN-e1' && spc.body.to === 'pm@grayco-cs.com' && spc.body.deep === true
+  && /^GrayCo: Office assigned you a lead: Eason Sample · \(901\) 555-0188 · CRM: /.test(t1)   /* PMTEXTONLY format, as 2b */ && t1.indexOf(DEEP1) > 0 && CALLS.indexOf(spc) > CALLS.findIndex(c => c.op === 'approve'), { spc: spc && spc.body, t1 });
 const ld = await H.waitFor(O, () => { const l = (window._crm.leads || []).find(x => x.id === 'LEADIN-e1'); return l && l.pm === 'Demo PM' && (l.activity || []).some(a => /📤 Sent to Demo PM/.test(a.text)) ? { pm: l.pm, act: (l.activity || []).map(a => a.text) } : null; }, null, 20000);
 ok('4h. the lead is Demo PM\'s (Notes & activity: "📤 Sent to Demo PM")', !!ld, ld);
 /* 5. Approve — don't send, the lead's own PM preselected */

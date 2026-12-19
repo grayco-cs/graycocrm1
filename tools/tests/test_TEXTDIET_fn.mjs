@@ -108,7 +108,13 @@ const ROUTINE = [
     ok(toPh(O1).length === 1, 'a new customer lead to the person it is assigned to → a text (a customer is waiting on a call)', r);
     fresh();
     r = await SA.notify({ type: 'assigned', only: [EM.pat], mine: [EM.pat], text: 'lead for you: Sam Sample (901) 555-0102 — roof leak, call them', thread: 'lead:x9:pm' });
-    ok(toPh(PAT).length === 1, 'a lead given to a PM with the customer\'s number to call → a text', r);
+    /* BEFORE: any "assigned" alert to a PM with the customer's number was a text. AFTER (PMTEXTONLY, owner 12/18: "He should only be getting
+       texts if we assign them to him only … I do not want to bombard my team"): a PM's ONE lead text is the admin / office assignment text
+       (smsalert teamAssignText, pmAsg — who assigned it is checked there; test_PMTEXTONLY); any other lead alert to him stays in the CRM. */
+    ok(toPh(PAT).length === 0 && r && r.skipped && (r.skipped.pmTextOnly || []).indexOf(EM.pat) >= 0, 'any other "assigned" lead alert to a PM → no text (CRM only, PMTEXTONLY)', r);
+    fresh();
+    r = await SA.notify({ type: 'assigned', pmAsg: true, force: true, only: [EM.pat], mine: [EM.pat], text: 'GrayCo: Ann assigned you a lead: Sam Sample · (901) 555-0102 · CRM: https://crm.grayco-cs.com/#leads&lead=x9', thread: 'lead:x9:pm:' + EM.pat });
+    ok(toPh(PAT).length === 1, 'the admin / office assignment text ("<first> assigned you a lead", with the customer\'s number to call) → a text', r);
     fresh();
     r = await SA.notify({ type: 'approvals', stKind: 'a_approvals', only: [EM.pat], mine: [EM.pat], text: 'URGENT approval: payment reminder due in 2 h', thread: 'appr:u1' });
     ok(toPh(PAT).length === 1, 'an urgent approval → a text', r);

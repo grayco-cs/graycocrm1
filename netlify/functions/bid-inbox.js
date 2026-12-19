@@ -1695,7 +1695,7 @@ async function afterStore(results, items, opt){
     const mine = added.filter(it => !it.pm && !it.estimator && est.email && isCommercial(it) && !require('./_lib/lead-roles.js').insProgram(it));   /* LEADROUTE2: an insurance program bid → the Senior Insurance PM below */
     if (mine.length) {
       const ids = {}, hl = {}, at = nowIso();
-      mine.forEach(it => { ids[it.id] = 1; const h = holdPick(it, { field: 'estimator', name: est.name, email: est.email, label: 'Senior Estimator', k: 'bid', why: 'commercial / government bid → the lead estimator (theirs 24 h after it came in, at 5 PM that work day, unless an Owner assigns it first)', autoEst: !!(est.found && !est.ambiguous && !est.none) }); if (h) { hl[it.id] = h; it.hold = h; it.leadRole = 'bid'; } });   /* LEADSADM (owner 12/9): only suggested — an Owner assigns it (text or CRM) */
+      mine.forEach(it => { ids[it.id] = 1; const h = holdPick(it, { field: 'estimator', name: est.name, email: est.email, label: 'Senior Estimator', k: 'bid', why: 'commercial / government bid → the lead estimator (suggested — an Owner assigns it; nobody by 48 h → the Lead Estimator role)', autoEst: !!(est.found && !est.ambiguous && !est.none) }); if (h) { hl[it.id] = h; it.hold = h; it.leadRole = 'bid'; } });   /* LEADSADM (owner 12/9): only suggested — an Owner assigns it (text or CRM) */
       await kvCas(KV, v => { const list = arr(v); let ch = false; list.forEach(x => { if (x && ids[x.id] && !x.estimator) { if (hl[x.id] && !x.hold) { x.hold = hl[x.id]; x.leadRole = 'bid'; ch = true; } } }); return ch ? list : undefined; });   /* LEADSADM: never assigned here */
       out.estimator = { name: est.name, email: est.email, n: mine.length, held: Object.keys(hl).length };
     }
@@ -1849,9 +1849,79 @@ async function releaseHolds(crmLeads){
   for (const l of plan.crmOnly) { try { const r = await A.notifyAssigned(Object.assign({}, l, LH.releaseFields(l, 'auto', '', now)), { by: 'auto' }); out.crmOnly++; if (r && r.sent) out.notified++; } catch (e) {} }
   out.assigned = out.assigned.map(x => ({ id: x.id, to: s(x.pm || x.estimator) }));
   try { out.dflt = await defaultAssign(crmLeads); } catch (e) { out.dflt = { error: s(e && e.message) }; }   /* patch LEADWATCH */
-  try { out.leadQueue = await require('./_lib/leadqueue.js').sweep(lqDeps(crmLeads)); } catch (e) { out.leadQueue = { error: s(e && e.message) }; }   /* patch LEADQUEUE: office at 2 business hours, then 🙋 Unclaimed leads */
-  try { out.auto48 = await auto48(crmLeads); } catch (e) { out.auto48 = { error: s(e && e.message) }; }   /* patch TEXTRULES 2 */
+  try { out.roleRules = await roleRules(crmLeads); } catch (e) { out.roleRules = { error: s(e && e.message) }; }   /* PMTEXTONLY (owner 12/18): the only automatic assignments — by role (before the queue: a filled Lead Estimator role takes the 48 h lead) */
+  try { out.leadQueue = await require('./_lib/leadqueue.js').sweep(lqDeps(crmLeads)); } catch (e) { out.leadQueue = { error: s(e && e.message) }; }   /* patch LEADQUEUE: office at 2 business hours, then 🙋 Unclaimed leads (PMTEXTONLY: open to everyone at 48 h) */
+  /* PMTEXTONLY: the old TEXTRULES 2 head-estimator rule (auto48: estimator → Owner 1 → an admin) no longer runs — roleRules' C replaces it */
   return out;
+}
+/* PMTEXTONLY (owner 12/18): the only automatic lead assignments — _lib/roleassign.js (A: a mitigation lead → the Mitigation Manager role
+   at once · B: an insurance claim / TPA lead nobody has at 2 h → the Lead Insurance PM role · C: any lead nobody has at 48 h → the Lead
+   Estimator role). A role nobody holds → nobody (the lead stays in 🙋 Unclaimed; at 48 h it opens to everyone there). The holder gets
+   ONE text (smsalert.ruleText) and a 🔔. onlyId: one new lead (routeLead — rule A when it is filed). Netlify LEAD_ROLE_RULES=0 → off. */
+async function roleRules(crmLeads, onlyId){
+  if (env('LEAD_ROLE_RULES') === '0') return { off: true };
+  const RA = require('./_lib/roleassign.js'), now = typeof exports._now === 'function' ? exports._now() : Date.now();
+  let ladder = null; try { ladder = await emergLadder(crmLeads, onlyId ? { only: onlyId } : null); } catch (e) { ladder = { error: s(e && e.message) }; }   /* PMTEXTONLY: the emergency chain of command (VETTED emergencies only — emergladder.canStartEmergency) */
+  let inChain = {}; try { inChain = (await kvGet(require('./_lib/emergladder.js').KEY)) || {}; } catch (e) { inChain = {}; }
+  let due = RA.due(arr(await kvGet(KV)), arr(crmLeads), now).filter(d => !(inChain && typeof inChain === 'object' && inChain[s(d.it.id)]));   /* a lead the emergency chain has: not A / B / C */
+  if (onlyId) due = due.filter(d => s(d.it.id) === s(onlyId) && d.rules[0] === 'mit');
+  if (!due.length) return ladder ? { assigned: 0, ladder } : { assigned: 0 };
+  const SA = require('./_lib/smsalert.js'), LR = require('./_lib/lead-roles.js'); let pp = {}; try { pp = await SA._D.people(); } catch (e) { pp = {}; }
+  let team = null; try { team = await kvGet(LR.TEAM_KEY); } catch (e) { team = null; }
+  let users = arr(pp.users); try { const u2 = arr(await kvGet('users')); u2.forEach(u => { if (u && /@/.test(s(u.email)) && !users.some(x => low(x.email) === low(u.email))) users = users.concat([u]); }); } catch (e) {}
+  let est = {}; if (due.some(d => d.rules.indexOf('est') >= 0)) { try { est = await estimatorOf(); } catch (e) { est = {}; } }
+  const cx = { users, team, est }, H = {}; ['mit', 'ins', 'est'].forEach(r => { H[r] = RA.holder(r, cx); });
+  const pick = {}, empty = {}; due.forEach(d => { const r = d.rules.find(x => H[x]); if (r) pick[d.it.id] = r; else d.rules.forEach(x => { empty[x] = (empty[x] || 0) + 1; }); });
+  const done = [];
+  if (Object.keys(pick).length) await kvCas(KV, v => { const list = arr(v), idx = {}; done.length = 0; arr(crmLeads).forEach(l => { if (l && l.inboxId) idx[s(l.inboxId)] = l; });
+    list.forEach(x => { const r = x && pick[x.id]; if (!r || RA.rulesFor(x, idx[s(x.id)], now).indexOf(r) < 0) return;   /* recomputed on every retry: a person who took it meanwhile wins */
+      Object.assign(x, RA.fields(x, r, H[r], now)); x.rev = (x.rev || 1) + 1; x.updatedAt = new Date(now).toISOString(); done.push({ x: JSON.parse(JSON.stringify(x)), r }); });
+    return done.length ? list : undefined; });
+  const ST = require('./_lib/stafftext.js'), out = { assigned: done.length, texted: 0, held: 0, ids: [], empty };
+  for (const d of done) {
+    const id = s(d.x.leadId) || ('LEADIN-' + s(d.x.id).replace(/^LI-/, '')), h = H[d.r], R = RA.RULES[d.r];
+    out.ids.push({ id: d.x.id, rule: d.r, to: R.label });
+    try { await ST.bell([h.email], { kind: 'a_assigned', key: 'rule:' + d.r + ':' + id, title: '👤 ' + R.head + ': ' + (s(d.x.title) || 'new lead').slice(0, 90), body: R.by + ' (' + R.label + ').', link: '#leads&lead=' + encodeURIComponent(id) }); } catch (e) {}
+    try { const t = await SA.ruleText(h, d.x.id, d.x, d.r); if (t && t.sent) out.texted++; if (t && t.skipped && arr(t.skipped.held).length) out.held++; } catch (e) {}
+  }
+  if (ladder) out.ladder = ladder;
+  return out;
+}
+/* PMTEXTONLY (owner 12/18): the emergency chain of command's I/O (_lib/emergladder.js) — by role: the Mitigation Manager, the Lead
+   Insurance PM, the Foreman, Admin (Owner 1 / Owner 2), the office (FYI, day), everyone ON CALL (gc_kv gc_emerg_oncall); the settings
+   (gc_kv gc_emerg_cfg: the approved TPAs, LSA emergency screening); texts (smsalert.emergText), voice calls (smsalert.emergCall) */
+function elDeps(crmLeads, items){
+  const SA = require('./_lib/smsalert.js'); let ppC = null; const pp = async () => { if (!ppC) { try { ppC = await SA._D.people(); } catch (e) { ppC = {}; } } return ppC; };
+  return { kvGet: k => kvGet(k), kvCas: (k, f) => kvCas(k, f), inboxCas: f => kvCas(KV, f), now: () => (typeof exports._now === 'function' ? exports._now() : Date.now()),
+    items: arr(items), crmLeads: arr(crmLeads), item: async id => arr(await kvGet(KV)).find(x => x && s(x.id) === s(id)) || null,
+    nameOfEmail: async e => { const u = arr((await pp()).users).find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; },
+    who: null,
+    holders: async () => { const P = await pp(), LR = require('./_lib/lead-roles.js'), RA = require('./_lib/roleassign.js'); let team = null; try { team = await kvGet(LR.TEAM_KEY); } catch (e) {}
+      let users = arr(P.users); try { arr(await kvGet('users')).forEach(u => { if (u && /@/.test(s(u.email)) && !users.some(x => low(x.email) === low(u.email))) users = users.concat([u]); }); } catch (e) {}
+      const mit = RA.holder('mit', { users }), ins = RA.holder('ins', { users, team }), fore = RA.holder('foreman', { users, team }); let own = []; try { await SA.loadOwners(P); own = SA.ownerEmails(); } catch (e) { own = []; }
+      let office = []; try { office = require('./_lib/leadqueue.js').officeOf(P); } catch (e) { office = []; }
+      let oncall = []; try { oncall = require('./_lib/emergladder.js').onCallOf(await kvGet(require('./_lib/emergladder.js').ONCALL_KEY), users); } catch (e) { oncall = []; }
+      return { mit: mit ? [mit.email] : [], ins: ins ? [ins.email] : [], foreman: fore ? [fore.email] : [], admin: own, office, oncall }; },
+    cfg: async () => require('./_lib/emergladder.js').cfgOf(await kvGet(require('./_lib/emergladder.js').CFG_KEY)),
+    classify: text => (typeof exports._classify === 'function' ? exports._classify(text) : require('./_lib/emergladder.js').classifyAI(text)),
+    send: (email, text, it, step) => SA.emergText(email, text, it, step),
+    call: (email, it, step, n) => SA.emergCall(email, it, step, n),
+    sms: (ph, text, id) => SA.emergSms(ph, text, id),
+    cell: e => SA.cellOf(e) };
+}
+async function emergLadder(crmLeads, o){
+  const EL = require('./_lib/emergladder.js'), items = arr(await kvGet(KV)), d = elDeps(crmLeads, items);
+  const P = await require('./_lib/smsalert.js')._D.people().catch(() => ({})); d.who = e => { const u = arr(P && P.users).find(x => low(x.email) === low(e)); return u ? s(u.name).split(/\s+/)[0] : ''; };
+  d.whoFull = e => { const u = arr(P && P.users).find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; };   /* the timeline: full names */
+  return EL.tick(d, o || undefined);
+}
+/* the 2-minute sweep (x10-scheduled): only when a chain is running or a vetted lead may start one — cheap otherwise */
+async function emergTick2(){
+  const EL = require('./_lib/emergladder.js'); let led = {}; try { led = (await kvGet(EL.KEY)) || {}; } catch (e) { led = {}; }
+  const running = Object.keys(led).some(k => led[k] && !led[k].doneAt);
+  let cand = false; if (!running) { const cfg = EL.cfgOf(await kvGet(EL.CFG_KEY)); cand = arr(await kvGet(KV)).some(x => x && !led[x.id] && (EL.canStartEmergency(x, cfg) || (cfg.lsaOn && EL.isLsa(x) && !(x.emergScreen && x.emergScreen.at)))); }
+  if (!running && !cand) return { idle: true };
+  return emergLadder(await lqCrm());
 }
 /* patch LEADQUEUE (owner 12/16): the ladder's I/O — the Lead Inbox (compare-and-set), the CRM's leads (read only), people by role,
    the 🔔 (stafftext.bell), the office To-Do (portal core), the ⚡ switch, the times (gc_kv gc_lead_queue_cfg) */
@@ -1917,9 +1987,12 @@ async function defaultAssign(crmLeads){
      PM here — ONE "not marked yet" reminder to the people who mark them (the owners + the office), on a work day (a weekend → Monday) */
   if (!due0.length) return { assigned: 0 };
   const AUTO = require('./_lib/automations.js');
-  if (!(await AUTO.isOn('lead_auto_assign'))) return { assigned: 0, held: await AUTO.held('lead_auto_assign', due0.length, due0.map(x => s(x.title || x.id)).slice(0, 3)) };   /* ⚡ OFF: the 5 PM rule does nothing (no reminder either) */
   const unm = due0.filter(it => LW.lsaUnmarked(Object.assign({}, it.leadExtra, it))), due = due0.filter(it => unm.indexOf(it) < 0);
-  let remind = null; if (unm.length) { try { remind = await lsaRemind(unm, now); } catch (e) { remind = { error: s(e && e.message) }; } }
+  /* PMTEXTONLY (owner 12/18: "They need to file these leads we give them"): the Google "not marked yet" reminder (LEADMAKE, the office's
+     To-Do) is not an assignment — NOAUTO2 retired ⚡ "5 PM lead auto-assign" and that switch had silenced the reminder too. It now runs
+     under ⚡ "Lead ladder" (lead_queue), the switch for leads nobody has handled. */
+  let remind = null; if (unm.length && (await AUTO.isOn('lead_queue'))) { try { remind = await lsaRemind(unm, now); } catch (e) { remind = { error: s(e && e.message) }; } }
+  if (!(await AUTO.isOn('lead_auto_assign'))) return Object.assign({ assigned: 0, held: due.length ? await AUTO.held('lead_auto_assign', due.length, due.map(x => s(x.title || x.id)).slice(0, 3)) : undefined }, remind ? { remind } : {});   /* ⚡ OFF (retired, NOAUTO2): the 5 PM rule gives nobody anything */
   if (!due.length) return remind ? { assigned: 0, remind } : { assigned: 0 };
   /* LEADSADM (owner 12/9): the 5 PM default PM is gone — nobody gets a lead by the clock; it stays unassigned for an Owner (the CRM's
      "waiting to be assigned" card and To-Do; the default PM is only a suggestion on the Owners' screen) */
@@ -1970,12 +2043,12 @@ async function routeLead(id){
   const SE = require('./_lib/seats.js');
   if (k === 'bid') { const est = await estimatorOf(); const c = await SE.ctx('bid').catch(() => ({ mode: 'seat' })); const p = SE.bidPick(est, all, c.mode, Date.now()); if (p) { h = { name: p.name, email: p.email, label: p.label, autoEst: p.how === 'seat' && !!est.found && !est.ambiguous }; field = 'estimator'; } }   /* LEADSADM: only the lead estimator (never "spread") goes at 5 PM */
   else if (k === 'insurance' || k === 'roofing') { await roles(); const c = await SE.ctx(k).catch(() => ({ mode: 'seat', holders: [] })); h = SE.rolePick(k, LR.holder(k, team, users), c.holders, all, c.mode, Date.now()); if (h) h = { name: h.name, email: h.email, label: h.label }; }
-  const at = nowIso(), hd = h ? holdPick(it, { field, name: h.name, email: h.email, label: h.label, k, autoEst: !!h.autoEst && k === 'bid', why: h.autoEst ? 'commercial bid → the lead estimator (theirs 24 h after it came in, at 5 PM that work day, unless an Owner assigns it first)' : h.why || (k === 'bid' ? 'bid → ' : k + ' lead → ') + (/least/i.test(s(h.label)) ? 'the least-busy ' + (field === 'estimator' ? 'estimator' : 'holder of the position') : 'the ' + s(h.label)) }) : null;
+  const at = nowIso(), hd = h ? holdPick(it, { field, name: h.name, email: h.email, label: h.label, k, autoEst: !!h.autoEst && k === 'bid', why: h.autoEst ? 'commercial bid → the lead estimator (suggested — an Owner assigns it; nobody by 48 h → the Lead Estimator role)' : h.why || (k === 'bid' ? 'bid → ' : k + ' lead → ') + (/least/i.test(s(h.label)) ? 'the least-busy ' + (field === 'estimator' ? 'estimator' : 'holder of the position') : 'the ' + s(h.label)) }) : null;
   const patch = hd ? { hold: hd, leadRole: k } : {};   /* LEADSADM (owner 12/9): the seat / "spread" pick is only a suggestion — an Owner assigns */
   if (false && LR.coRole(it, k) === 'roofing') { await roles();   /* patch NOAUTO2: no automatic second person */ const r = LR.holder('roofing', team, users); if (r && r.email !== low(h ? h.email : '')) patch.coAssignees = [{ name: r.name, email: r.email, role: 'roofing', label: r.label, at }]; }   /* the Senior Roofing PM too: a commercial roofing bid, a storm / water lead about a roof */
   let done = false;
-  if (!Object.keys(patch).length) return null;
-  await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === id); if (!x || x.pm || x.estimator) return undefined; if (patch.hold && x.hold && x.hold.state) delete patch.hold; Object.assign(x, patch); done = true; return list; });
+  if (Object.keys(patch).length) await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === id); if (!x || x.pm || x.estimator) return undefined; if (patch.hold && x.hold && x.hold.state) delete patch.hold; Object.assign(x, patch); done = true; return list; });
+  try { const rr = await roleRules(await lqCrm(), id); if (rr && rr.assigned) { const y = arr(await kvGet(KV)).find(z => z && z.id === id); if (y) return Object.assign({}, patch, { pm: y.pm, pmEmail: y.pmEmail, assignedBy: y.assignedBy, assignedAt: y.assignedAt, roleRule: y.roleRule, hold: y.hold }); } } catch (e) {}   /* PMTEXTONLY: rule A at once */
   return done ? patch : null;
 }
 /* the Senior Estimator (patch EST4): worked out from the people's roles (_lib/estimator.js) — the one active
@@ -2857,6 +2930,74 @@ exports.handler = async function(event){
   const qs = event.queryStringParameters || {};
   const C = cors(event);
   if (event.httpMethod === 'OPTIONS') return J(200, {}, C);
+  /* PMTEXTONLY (owner 12/18): the emergency ladder's link — GET the page (no customer data in it), POST { op: seen | called | accept }
+     with the person's own signed token (the one the ladder texted him) */
+  /* PMTEXTONLY (owner 12/18): the emergency chain from the CRM — GET ?emerg=1&id= (the lead: ⚠ Possible emergency / vetted / the chain);
+     GET ?emerg=1&oncall=1 (⚙ Team roles: On call + the settings); POST { op: verify (Office / Admin / Mitigation Manager ROLE + a one-line
+     note) | stop (Admin) | notreal (Admin or a person on the chain) | oncall (Admin / Office) | cfg (Admin: lsaScreen, tpas) } */
+  if (qs.emerg && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) {
+    const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
+    if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+    const EL = require('./_lib/emergladder.js'), SA = require('./_lib/smsalert.js');
+    let P = {}; try { P = await SA._D.people(); } catch (e) { P = {}; }
+    const users = arr(P.users), me = low(who.email);
+    let mitMgr = false; try { mitMgr = require('./_lib/emergency.js').mitigationMgrs(users).indexOf(me) >= 0; } catch (e) { mitMgr = false; }
+    const role = who.admin ? 'admin' : who.office ? 'office' : mitMgr ? 'mitigation manager' : '';
+    const iid = v => { v = s(v).slice(0, 120); return /^LEADIN-/.test(v) ? 'LI-' + v.slice(7) : v; };
+    const d = elDeps(await lqCrm(), arr(await kvGet(KV))); d.who = e => { const u = users.find(x => low(x.email) === low(e)); return u ? s(u.name).split(/\s+/)[0] : ''; };
+    d.whoFull = e => { const u = users.find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; };   /* the timeline: full names (coordinator 12/19) */
+    const cfg = EL.cfgOf(await kvGet(EL.CFG_KEY));
+    try {
+      if (event.httpMethod === 'GET' && qs.oncall) {
+        const oc = (await kvGet(EL.ONCALL_KEY)) || {}, on = EL.onCallOf(oc, users), st = (await kvGet(EL.STATS_KEY)) || {};
+        const list = users.filter(u => u && /@/.test(s(u.email)) && u.active !== false && !/disabled|inactive|offboard/i.test(s(u.status))).map(u => ({ email: low(u.email), name: s(u.name), role: s(u.title || u.role), on: on.indexOf(low(u.email)) >= 0 }));
+        const L = (st && st.lsa) || {};
+        return J(200, { ok: true, people: list, canEdit: !!(who.admin || who.office), admin: !!who.admin, cfg: who.admin ? { lsaScreen: cfg.lsaOn, tpas: cfg.tpas } : undefined,
+          stats: who.admin ? { screened: +L.screened || 0, false: +L.false || 0, rate: (+L.screened || 0) ? Math.round(100 * (+L.false || 0) / (+L.screened || 0)) : null } : undefined }, C);
+      }
+      if (event.httpMethod === 'GET') {
+        const id = iid(qs.id); const it = arr(await kvGet(KV)).find(x => x && s(x.id) === id); if (!it) return J(404, { error: 'No such lead.' }, C);
+        const led = (await kvGet(EL.KEY)) || {}, r = led[id] || null, g = EL.gate(it, cfg);
+        return J(200, { ok: true, possible: EL.possible(it, cfg), vetted: g, verified: EL.verifiedOf(it), screen: it.emergScreen || null, canVerify: !!role, canStop: !!who.admin,
+          chain: r ? { running: !r.doneAt, endWhy: s(r.endWhy), how: s(r.vetted), onIt: !!(r.texted && r.texted[me]), timeline: EL.timeline(r, d.whoFull) } : null }, C);
+      }
+      let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+      const op = s(b.op), id = iid(b.id), at = new Date(d.now()).toISOString();
+      if (op === 'verify') {
+        if (!role) return J(403, { error: 'Only the Office, an Admin or the Mitigation Manager can verify an emergency.' }, C);
+        const note = s(b.note).replace(/\s+/g, ' ').slice(0, 200); if (note.length < 3) return J(400, { error: 'Write one line on what you confirmed with the customer (e.g. "active water, spoke to homeowner").' }, C);
+        const nm = s(who.name) || (users.find(u => low(u.email) === me) || {}).name || me; let hit = false;
+        await kvCas(KV, v => { const l = arr(v), x = l.find(y => y && s(y.id) === id); if (!x) return undefined; if (x.emergVerified && x.emergVerified.at) { hit = 'already'; return undefined; } hit = true;
+          x.emergVerified = { email: me, name: nm, role, note, at }; x.notes = arr(x.notes).concat(['✅ Verified emergency — ' + nm + ' (' + role + '): ' + note]).slice(-8); x.updatedAt = at; return l; });
+        if (!hit) return J(404, { error: 'No such lead.' }, C);
+        let t = null; try { t = await emergLadder(await lqCrm(), { only: id }); } catch (e) { t = { error: s(e && e.message) }; }
+        return J(200, { ok: true, already: hit === 'already', started: !!(t && t.started), tick: t }, C);
+      }
+      if (op === 'stop') { if (!who.admin) return J(403, { error: 'Only an Admin can stop an emergency.' }, C); const r = await EL.stop(d, id, me); return J(r.ok ? 200 : (r.code || 400), r, C); }
+      if (op === 'notreal') { const led = (await kvGet(EL.KEY)) || {}, r0 = led[id]; if (!who.admin && !(r0 && r0.texted && r0.texted[me])) return J(403, { error: 'Only an Admin or a person on this emergency can mark it.' }, C);
+        const r = await EL.notReal(d, id, me, 'CRM ❌'); return J(r.ok ? 200 : (r.code || 400), r, C); }
+      if (op === 'calladmin') { const led = (await kvGet(EL.KEY)) || {}, r0 = led[id]; if (!(r0 && r0.texted && r0.texted[me])) return J(403, { error: 'Only a person on this emergency can bring Admin in.' }, C);
+        const e = await EL.escalate(d, id, me, 'CRM 📞 Call admin'); return J(200, { ok: true, tel: e && e.phone ? 'tel:+1' + e.phone : '', error: e && e.phone ? undefined : 'No owner cell on file — the owners were texted.' }, C); }
+      if (op === 'oncall') { if (!(who.admin || who.office)) return J(403, { error: 'Only an Admin or the Office can set who is on call.' }, C);
+        const e = low(b.email); if (!users.some(u => low(u.email) === e)) return J(400, { error: 'Pick a person on the team.' }, C);
+        await kvCas(EL.ONCALL_KEY, v => { const o = v && typeof v === 'object' ? v : {}; o.people = o.people && typeof o.people === 'object' ? o.people : {}; o.people[e] = { on: b.on === true, by: me, at }; return o; });
+        return J(200, { ok: true, email: e, on: b.on === true }, C); }
+      if (op === 'cfg') { if (!who.admin) return J(403, { error: 'Admins only.' }, C);
+        let out = null; await kvCas(EL.CFG_KEY, v => { const o = v && typeof v === 'object' ? Object.assign({}, v) : {}; if (typeof b.lsaScreen === 'boolean') o.lsaScreen = b.lsaScreen; if (Array.isArray(b.tpas)) o.tpas = EL.cleanTpas(b.tpas).slice(0, 60); o.by = me; o.at = at; out = o; return o; });
+        return J(200, { ok: true, cfg: EL.cfgOf(out) }, C); }
+      return J(400, { error: 'Unknown op.' }, C);
+    } catch (e) { return J(503, { error: 'Could not reach the lead list just now — try again.' }, C); }
+  }
+  if (qs.emopen) {
+    const EL = require('./_lib/emergladder.js');
+    if (event.httpMethod === 'GET') return { statusCode: EL.checkToken(qs.emopen) ? 200 : 400, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }, body: EL.checkToken(qs.emopen) ? EL.page(qs.emopen) : '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>GrayCo</title><body style="font:17px Arial,sans-serif;padding:24px">This link is not valid (or was changed). Open the lead in the CRM instead.</body>' };
+    if (event.httpMethod === 'POST') { let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { b = {}; }
+      const d = elDeps([], []), P = await require('./_lib/smsalert.js')._D.people().catch(() => ({})); d.who = e => { const u = arr(P && P.users).find(x => low(x.email) === low(e)); return u ? s(u.name).split(/\s+/)[0] : ''; };
+      d.whoFull = e => { const u = arr(P && P.users).find(x => low(x.email) === low(e)); return u ? s(u.name) : ''; };   /* the timeline: full names */
+      let r = null; try { r = await EL.act(d, s(qs.emopen), s(b.op)); } catch (e) { r = { ok: false, code: 503, error: 'Could not save — try again.' }; }
+      return { statusCode: r.ok ? 200 : (r.code || 400), headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(r) }; }
+    return { statusCode: 405, headers: { 'Content-Type': 'text/plain' }, body: 'GET or POST' };
+  }
   if (event.httpMethod === 'GET' && qs.ping)
     return J(200, { ok: true, service: 'GrayCo bid inbox', signed: !!(env('BID_INBOUND_SECRET') || env('RESEND_INBOUND_SECRET')), resendApi: !!env('RESEND_API_KEY'), ai: !!env('ANTHROPIC_API_KEY'), database: dbReady(), to: inboxAddrs(), leadsTo: leadAddrs(), ordersTo: orderAddrs(),
       buildingConnectedApi: !!(env('BC_CLIENT_ID') && env('BC_CLIENT_SECRET') && env('BC_REFRESH_TOKEN')), samApi: !!env('SAM_API_KEY') || !!(dbReady() && (await require('./bid-watch.js').samKey().catch(() => ({}))).key),
@@ -3408,7 +3549,7 @@ exports.backgroundHandler = async function(event){
 };
 
 /* shared with bid-watch.js, and the test harness */
-exports._lib = { lqDeps, auto48, planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
+exports._lib = { lqDeps, auto48, roleRules, emergLadder, emergTick2, elDeps, planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
   decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET, dbReady, sbKey, estimatorOf, isCommercial };
 exports._test = { bfUpsert, bfApi, bfRole, bfAdmin, rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */
