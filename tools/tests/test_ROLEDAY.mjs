@@ -654,6 +654,8 @@ async function phonePass(){
     }
     if (who === 'pm') {
       await view(A, 'projects'); await sleep(800); await openJob(A, 'PJD1'); await sleep(3000);
+      /* patch PHONEJOB (r288): a phone opens the simple job screen; the full job page (with this tab strip) opens on purpose from "🖥 Open the full job page" */
+      await A.ev(() => { try { if (window._gcPhoneJob && window._gcPhoneJob.phoneApp()) window._gcPhoneJob.openFull('PJD1'); } catch (e) {} }); await sleep(3000);
       /* the job page's tab strip: no two tab labels on top of each other, each label fits its tab (it scrolls sideways) */
       const tabs = await A.ev(() => { const ov = [...document.querySelectorAll('button')].find(b => /^Overview$/.test((b.textContent || '').trim()) && b.getClientRects().length); if (!ov) return null; const strip = ov.parentElement;
         const R = [...strip.children].filter(c => c.getClientRects().length).map(c => { const r = c.getBoundingClientRect(); return { t: (c.textContent || '').trim().slice(0, 24), l: r.left, r: r.right, fit: c.scrollWidth <= c.clientWidth + 1 }; });
