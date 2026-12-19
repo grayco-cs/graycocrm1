@@ -293,6 +293,14 @@ function calc(versions, inp, opts){
   var freq = termsFreq || freqKey(opts.frequency) || '';
   var perYear = FREQ[freq] || 0;
   var freqWhy = termsFreq ? 'paid ' + freq + ' (contract)' : freq ? 'paid ' + freq + ' (Payroll setup — the contract does not say)' : '';
+  /* PAYBIWEEKLY (owner 12/18): W-2 pay goes out every 2 weeks (ADP). A run's own length decides the share of a yearly amount: a 14-day run is
+     1/26 of the year even when the contract or an old profile says "weekly" (that used to pay half the salary). */
+  var runFreq = periodDays >= 13 && periodDays <= 15 ? 'biweekly' : periodDays >= 6 && periodDays <= 8 ? 'weekly' : '';
+  if (runFreq && (!freq || freq === 'weekly' || freq === 'biweekly') && freq !== runFreq) {
+    if (termsFreq === 'weekly' && runFreq === 'biweekly') info.push('The contract says paid weekly; W-2 payroll is every 2 weeks (ADP), so this ' + periodDays + '-day check carries two weeks of pay.');
+    freqWhy = 'this check covers ' + periodDays + ' days — paid ' + (runFreq === 'biweekly' ? 'every 2 weeks' : 'weekly') + (termsFreq ? ' (the contract says ' + termsFreq + ')' : '');
+    freq = runFreq; perYear = FREQ[freq];
+  }
   /* OWNER ANSWER 3 (12/13): a monthly item (allowance, monthly bonus, monthly draw) is paid ONCE a month, in full, on the first payroll of the
      month — never split across checks. The first payroll of the month: this check's pay date, when the check before it (one pay frequency
      earlier) was paid in an earlier month. The caller may say it outright (inp.firstOfMonth). */
@@ -348,6 +356,7 @@ function calc(versions, inp, opts){
   }
   Object.keys(salBy).forEach(function(k){
     var b = salBy[k], c = b.c, share = b.days / periodDays, rw = b.raise ? ' (raise: ' + cite(b.raise) + ')' : '';
+    if (b.pp && termsFreq === 'weekly' && runFreq === 'biweekly') note(c, 'the contract states a weekly per-period salary but this check covers 2 weeks — confirm the amount per 2-week check (owner)');   /* PAYBIWEEKLY */
     if (b.pp) { line(c, num(c.params.per_period) * share, money(c.params.per_period) + ' a pay period' + (share < 1 ? ' × ' + b.days + '/' + periodDays + ' days in effect' : '') + rw); return; }
     if (!perYear) { note(c, 'how often pay goes out is not in the contract or Payroll setup — salary not figured'); return; }
     line(c, b.rate / perYear * share, money(b.rate) + ' a year ÷ ' + perYear + ' (' + freqWhy + ')' + (share < 1 ? ' × ' + b.days + '/' + periodDays + ' days in effect' : '') + rw);

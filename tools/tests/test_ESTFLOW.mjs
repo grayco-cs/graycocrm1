@@ -106,7 +106,8 @@ try {
   const roof = await A.ev(() => { const P = window._gcPropTerms, E = (window._gcEstimatesState || window._crm.estimates).find(x => x.id === 'EV1'), on = e => P.state(e).items.filter(x => x.on && x.addon === 'Roofing').map(x => x.id);
     return { roof: on(E), bath: on(Object.assign({}, E, { lines: [{ cat: 'Tile', desc: 'Tile shower walls', qty: 1, unit: 'LS', unitPrice: 4200, charge: 4200 }], totalCharge: 4200 })) }; });
   ok(roof.roof.length >= 3 && roof.roof.includes('rf_x_deck') && !roof.roof.includes('rf_x_drip') && roof.bath.length === 0, 'the Roofing add-on: ticked on a roofing estimate (drip edge priced → its line unticked), not on a bathroom', roof);
-  ok(/TN License #85034 BCB/.test(h1) && !/License #TEST/.test(h1), 'patch ESTFIX (owner 12/4: "license numbers are already in here"): the TN job prints the TN license from the company setup', (h1.match(/[A-Z]{2} License #[^<]{0,20}/g) || []));
+  /* patch STATELIC (owner 12/11, e44cc524): the job's state license first, spelled out and bold ("Tennessee License #85034 BCB"), then the other two */
+  ok(/data-gc-statelic="TN"><b[^>]*>Tennessee License #85034 BCB<\/b> · AR #0486990627 · MS #27769/.test(h1) && !/License #TEST/.test(h1), 'patch ESTFIX (owner 12/4: "license numbers are already in here") + STATELIC: the TN job prints the TN license from the company setup first', (h1.match(/[A-Za-z]+ License #[^<]{0,20}/g) || []));
   ok(!/\bcost\b[^.]*\$75/i.test(txt1) && !/data-pr-cost/.test(h1), 'no staff cost on the customer\'s paper');
 
   console.log('3. ONE portal + review strip');
@@ -190,9 +191,12 @@ try {
     const one = (window._crm.invoices || []).slice(before); const b = mk('electrical'), c = mk('plumbing'), mid = (window._crm.invoices || []).length;
     await Promise.all([I.result('P6', b.id, { result: 'pass' }), I.result('P6', c.id, { result: 'pass' })]); await new Promise(r => setTimeout(r, 400));
     const two = (window._crm.invoices || []).slice(mid);
-    return { ra: ra && ra.ok, one: one.map(v => ({ ids: v.drawIds, st: v.status, amt: v.amt })), two: two.map(v => ({ ids: v.drawIds, st: v.status, amt: v.amt, due: v.due })) }; });
+    const drafts = (window._crm.invoices || []).filter(v => v.pid === 'P6' && v.createdBy === 'draw-plan' && /^draft$/i.test(String(v.status || '')));
+    return { ra: ra && ra.ok, one: one.map(v => ({ ids: v.drawIds, st: v.status, amt: v.amt })), two: two.map(v => ({ ids: v.drawIds, st: v.status, amt: v.amt, due: v.due })), drafts: drafts.map(v => ({ id: v.id, ids: v.drawIds, st: v.status, lines: (v.drawLines || []).length })) }; });
   ok(ins.ra && ins.one.length === 1 && JSON.stringify(ins.one[0].ids) === '["i_framing"]' && ins.one[0].st === 'draft', 'framing inspection passed → its draw card (a draft)', ins.one);
-  ok(ins.two.length === 1 && ins.two[0].ids.includes('i_electrical') && ins.two[0].ids.includes('i_plumbing') && ins.two[0].st === 'draft', 'two inspections passed together → ONE combined invoice', ins.two);
+  /* patch ESTPAYFIX 14 (owner 12/10, c6734352: "don't make multiple invoices for each draw, just group all together"): draws reached
+     while the job's draw invoice is still an unsent draft are added to THAT draft (a labelled line each), not a second invoice */
+  ok(ins.two.length === 0 && ins.drafts.length === 1 && ['i_framing', 'i_electrical', 'i_plumbing'].every(i => ins.drafts[0].ids.includes(i)) && ins.drafts[0].lines === 3, 'two inspections passed together → ONE combined invoice (added to the job\'s unsent draw draft, ESTPAYFIX)', ins);
   /* stop-work */
   const sw = await A.ev(() => { window.__GC_PT_TODAY__ = '2026-12-10'; const P = window._gcPropTerms; window._crm.invoices = (window._crm.invoices || []).map(v => v.id === 'INVD8' ? Object.assign({}, v, { due: '2026-11-16' }) : v); P.scanStopWork(); const g = id => window._crm.projects.find(x => x.id === id); return { p8: g('P8').stopWork && { draw: g('P8').stopWork.draw, st: g('P8').stopWork.state }, p3: !!g('P3').stopWork, dbg: { pd: !!P.pastDue(g('P8')), iv: (window._crm.invoices || []).filter(v => v.pid === 'P8').map(v => [v.id, v.status, v.due, v.type, v.amt]), pr: [g('P8').status, g('P8').pct, !!g('P8').drawPlan] } }; });
   ok(sw.p8 && sw.p8.st === 'admin' && !sw.p3, 'a draw past due → the admin\'s stop-work card (mitigation: never)', sw);
@@ -230,16 +234,23 @@ try {
   ok(up.ice[0] === 200 && up.ice[1] === 'square' && /confirm unit/.test(up.ice[2]) && up.labor === 90 && JSON.stringify(up.dry) === '[100,65]' && JSON.stringify(up.paint) === '[0.5,1,2,true]' && JSON.stringify(up.gut) === '[11,14,150]' && up.co === 20 && up.after === null && /Xactimate/.test(up.mit), 'the owner\'s unit prices (ice & water marked "confirm unit", paint with material "confirm", after-hours per job, mitigation from Xactimate)', up);
   ok(!up.rem, 'patch ESTFIX: the licenses come from the company setup → no "not entered" reminder', up.rem);
   await A.ev(() => window._gcPropTerms.editor()); await sleep(500);
-  const ed = await A.ev(() => { const o = document.querySelector('.gcpr-ov'); return o && { osb: !!o.querySelector('[data-pr-price="osbSheet"]:not([disabled])'), cost: !!o.querySelector('[data-pr-cost="osbSheet"]'), lic: !!o.querySelector('[data-pr-lic="TN"]'), rem: !!o.querySelector('[data-pr-lic-remind]'), conf: o.querySelectorAll('[data-pr-confirm]').length, nc: !!o.querySelector('[data-pr-nc-owner]') }; });
-  ok(ed && ed.osb && ed.cost && ed.lic && !ed.rem && ed.conf === 2 && ed.nc, 'the admin\'s editor: unit prices with cost, licenses by state (filled from the company setup, no reminder), "confirm" marks, "needs owner\'s percentages"', ed);
-  await A.ev(() => { const o = document.querySelector('.gcpr-ov'), set = (sel, v) => { const i = o.querySelector(sel); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }; set('[data-pr-price="osbSheet"]', '110'); set('[data-pr-lic="TN"]', 'TEST-LIC-1'); o.querySelector('[data-pr-save]').click(); });
+  /* patch STATELIC (owner 12/11, e44cc524): the licenses by state moved to ONE table (⚙ Admin settings → 🪪 Licenses by state, gc_kv
+     gc_state_licenses); ⚙ Proposal rules shows them read-only with the way there */
+  const ed = await A.ev(() => { const o = document.querySelector('.gcpr-ov'); const mv = o && o.querySelector('[data-pr-lics-moved]'); return o && { osb: !!o.querySelector('[data-pr-price="osbSheet"]:not([disabled])'), cost: !!o.querySelector('[data-pr-cost="osbSheet"]'), lic: !!mv && /TN #85034 BCB/.test(mv.textContent) && /Licenses by state/.test(mv.textContent), rem: !!o.querySelector('[data-pr-lic-remind]'), conf: o.querySelectorAll('[data-pr-confirm]').length, nc: !!o.querySelector('[data-pr-nc-owner]') }; });
+  ok(ed && ed.osb && ed.cost && ed.lic && !ed.rem && ed.conf === 2 && ed.nc, 'the admin\'s editor: unit prices with cost, licenses by state (from the company setup, edited in 🪪 Licenses by state, no reminder), "confirm" marks, "needs owner\'s percentages"', ed);
+  await A.ev(() => { const o = document.querySelector('.gcpr-ov'), set = (sel, v) => { const i = o.querySelector(sel); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }; set('[data-pr-price="osbSheet"]', '110'); o.querySelector('[data-pr-save]').click(); });
   await H.waitFor(A, () => /Saved/.test((document.querySelector('.gcpr-ov [data-pr-msg]') || {}).textContent || ''), null, 8000);
   const kv = H.cget('gc_prop_terms');
-  ok(kv && kv.prices && kv.prices.osbSheet === 110 && kv.licenses && kv.licenses.TN === 'TEST-LIC-1' && kv.costs && kv.costs.osbSheet === 75, 'saved in gc_kv gc_prop_terms (price, cost, license)', kv && { p: kv.prices && kv.prices.osbSheet, l: kv.licenses, c: kv.costs });
+  ok(kv && kv.prices && kv.prices.osbSheet === 110 && kv.costs && kv.costs.osbSheet === 75, 'saved in gc_kv gc_prop_terms (price, cost)', kv && { p: kv.prices && kv.prices.osbSheet, c: kv.costs });
   await A.ev(() => document.querySelectorAll('.gcpr-ov').forEach(o => o.remove()));
+  /* the admin changes the TN number in 🪪 Licenses by state (the one table) */
+  const sl = await A.ev(async () => { const L = window._gcStateLic, t = JSON.parse(JSON.stringify(L.table())); t.companies.construction = t.companies.construction.map(r => r.state === 'TN' ? Object.assign({}, r, { number: 'TEST-LIC-1', cls: '' }) : r); return L.save(t); });
+  const slkv = H.cget('gc_state_licenses');
+  ok(sl && sl.ok && slkv && (slkv.companies.construction || []).some(r => r.state === 'TN' && r.number === 'TEST-LIC-1'), 'saved in gc_kv gc_state_licenses (🪪 Licenses by state, STATELIC)', { sl, rows: slkv && slkv.companies && slkv.companies.construction });
   const h1b = await paper(A, 'EV1');
   ok((await A.ev(() => window._gcPropTerms.unitPrice('osbSheet').charge)) === 110 && !/per sheet of OSB/.test(h1b), 'the decking unit price changed to $110 in the setting (never printed in the exclusions)');
-  ok(/TN License #TEST-LIC-1/.test(h1b) && !/AR #0486990627/.test(h1b), 'a Tennessee job → only the Tennessee license from the admin list', (/Licensed:[^<]*<\/b>[^<]*/.exec(h1b) || [])[0]);
+  /* STATELIC (owner 12/11: "the template in CRM will have all 3"): the job's state first, from the admin's table, then the other two */
+  ok(/<b>Licensed:<\/b> Tennessee License #TEST-LIC-1 · AR #0486990627 · MS #27769/.test(h1b) && !/85034/.test(h1b), 'a Tennessee job → the Tennessee license from the admin list first (then AR, MS)', (/Licensed:[^<]*<\/b>[^<]*/.exec(h1b) || [])[0]);
   ok(!A.errs.length && !A.dialogs.length, 'desk: no page errors, no dialogs', [A.errs.slice(0, 3), A.dialogs]);
 
   console.log('8. another PM on an iPhone');

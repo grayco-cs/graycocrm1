@@ -78,12 +78,16 @@ if LOJS.exists():
         LOJS.write_text(t.replace(PL_OLD, PL_NEW), encoding='utf-8')
 
 # 6. 👋 the PMJAN welcome card: marked seen on ▶ Take the tour / Later (not when drawn); the "Your first days" rows (W._gcRdStart)
-PJ = [("  if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }",
-       "  if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; if (W._gcRdStart && !W._gcRdStart.auto(u)) return false; }   /* patch ROLEDAY2: by itself only for staff in their first 14 days (role + start date); any time from ❓ Help */"),
+# (patch OLDTESTS, r280, keeps the card through a reload with sessionStorage gc_pmj_welcome_open; its lines stay word for word —
+#  patch_OLDTESTS.py finds them to say "already patched" — so these edits only ADD lines after them)
+OT_SEEN = "  if (!force && !reopen) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }\n"
+OT_CLOSE = "  var close = function(){ shut = true; t.remove(); try { sessionStorage.removeItem('gc_pmj_welcome_open'); } catch (e) {} };\n"
+PJ = [(OT_SEEN,
+       OT_SEEN + "  if (!force && !reopen && W._gcRdStart && !W._gcRdStart.auto(u)) return false;   /* patch ROLEDAY2: by itself only for staff in their first 14 days (role + start date); any time from ❓ Help */\n"),
       ("  try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {}\n",
-       "  var markSeen = function(){ try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {} };   /* patch ROLEDAY2: seen when he taps the tour or Later — a reload right after the card is drawn (the first open after an update) no longer hides it for good */\n"),
-      ("  var close = function(){ shut = true; t.remove(); };",
-       "  var close = function(){ shut = true; markSeen(); t.remove(); };"),
+       "  var markSeen = function(){ try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {} };   /* patch ROLEDAY2: seen when he taps the tour, Later or a screen button — not the moment it is drawn */\n"),
+      (OT_CLOSE,
+       OT_CLOSE + "  var close0 = close; close = function(){ markSeen(); close0(); };   /* patch ROLEDAY2: closing it (tour / Later / a screen button) is what marks it seen */\n"),
       ("    + (W._gcMyAuto && W._gcMyAuto.firstDay() ? W._gcMyAuto.stepHtml() : '')",
        "    + (W._gcMyAuto && W._gcMyAuto.firstDay() ? W._gcMyAuto.stepHtml() : '')\n    + (pm && W._gcRdStart ? W._gcRdStart.html(u) : '')   /* patch ROLEDAY2: your first days */"),
       ("    t.querySelector('#_hwDismiss').onclick = function(){ close(); };",

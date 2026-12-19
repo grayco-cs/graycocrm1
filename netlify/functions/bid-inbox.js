@@ -14,6 +14,10 @@
    bid) → matched to the bid-portal job, the estimator is told (subBidFromEmail); (c) an INVITATION to bid → the bid
    path, so nothing is lost; anything else → "Unsorted bids@ mail" (the estimator says what it is). A GC's reply
    that reaches the e-mail history (mail@in, X9) is filed on its lead as well (the same e-mail once).
+   patch SUPQUOTE (owner 12/18): a 4th kind, looked at FIRST — a VENDOR's quote / order / invoice for materials (QUOTE #, Job / P.O.,
+   unit cost / units, ship to job site, letterhead, terms) → read and matched to the CRM job (_lib/supquote.js, _lib/supquote-box.js;
+   one certain job → filed with the reason · a close call → the top 3 · none → the supplier list with suggestions · not sure → also
+   Unsorted bids@ mail with the suggested kind). A job still being bid on the bid site keeps the material-quote path. ?supquotes.
 
    For every e-mail this function:
      1. checks Resend's signature (Svix, RESEND_INBOUND_SECRET), or ?token=BID_INBOX_TOKEN;
@@ -1059,6 +1063,21 @@ async function staffThread(mail, m2, x0){
   if (out && out.jobId && notes.length) { try { await require('./bid-hub.js')._test.noteToJob(out.jobId, notes, x0); } catch (e) {} }
   return Object.assign({ ok: true, thread: true }, out || {});
 }
+/* ── patch SUPQUOTE: the supplier-quote box's tools (its rows stay in this inbox's private table; To-Dos through the CRM's list write) ── */
+function SQB(){ return require('./_lib/supquote-box.js'); }
+function sqDeps(extra){
+  const core = () => require('./portal.js')._core;
+  return Object.assign({ kvGet, kvCas, storeFile, portalJobs, now: exports._now,
+    crmData: () => core().crmData(true), kvListUpdate: (k, f) => core().kvListUpdate(k, f),
+    supAccounts: async () => { try { return ((await core().kvRead(['gc_supplier_accounts'])) || {}).gc_supplier_accounts || {}; } catch (e) { return {}; } },
+    markBidsRow: async (rowId, by, sqId) => { if (!rowId) return; await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === rowId); if (!x || x.status === 'handled') return undefined; x.status = 'handled'; x.kind = 'supplier_quote'; x.handledBy = by; x.handledAt = nowIso(); x.sq = sqId; return l; }); } }, extra || {});
+}
+/* the Unsorted bids@ row of a 'maybe': the suggested kind + the supplier-quote row it points to (no prices on this row) */
+async function sqSuggest(rowId, r, lk){
+  if (!rowId || !r) return;
+  await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === rowId); if (!x) return undefined;
+    x.suggest = { kind: 'supplier_quote', label: '🧾 Looks like a supplier quote / order (materials)', why: s(lk && lk.cls && lk.cls.why).slice(0, 300), sq: r.id, jobs: arr(r.top).slice(0, 3) }; return l; });
+}
 function ansReq(subj){ return /\b(?:bid|quote|pricing|price)\s+request\b/i.test(s(subj)) && /^\s*(?:(?:re|aw|rv|fwd?|fw)\s*:\s*)+/i.test(s(subj)) && /^\s*(?:(?:fwd?|fw)\s*:\s*)*(?:re|aw|rv)\s*:/i.test(s(subj)); }   /* patch MAILQUOTE: "RE: Bid Request – …" answers OUR request */
 async function bidsKind(mail){
   const SB = require('./_lib/subbids.js'), R = repliesApi();
@@ -1164,6 +1183,7 @@ function outcomeOf(r){
     if (b.status === 'dup') return { stored: true, what: 'kept once: ' + s(b.dupOf && b.dupOf.why).slice(0, 120) };
     return { stored: true, what: 'waiting for review: an ✅ Approvals card (crm@) — looks like ' + s(b.cat) };   /* patch CRMATAPPR */
   }
+  if (b.inbox === 'supplier-quote') return { stored: true, what: b.already ? 'already in the CRM (supplier quote ' + s(b.id) + ')' : b.state === 'filed' ? 'saved: supplier quote on job ' + s(b.job) : 'waiting: supplier quote — pick its job (Leads → 📨 Sub bids → 🧾 Supplier quotes)' };   /* patch SUPQUOTE */
   if (b.inbox === 'leads') return { stored: true, what: 'saved: lead' };
   if (b.inbox) return { stored: true, what: 'saved: ' + s(b.inbox) };
   if (b.results) return { stored: true, what: 'saved: bid results answer' };
@@ -1389,6 +1409,21 @@ async function processEventCore(evt, opts){
   let bidDocsOut = null;   /* patch BIDPDF */
   if (toBids && !viaLeads) {   /* patch BIDSEND (+ LEADROUTE) */
     { let bn = null; try { bn = await require('./_lib/bidnote.js').fromMail(mail); } catch (e) { bn = null; } if (bn && bn.ok) return { status: 200, body: Object.assign({ inbox: 'bid-note' }, bn) }; }   /* patch BIDNOTE: a sub's e-mail reply to GrayCo's note ("[Bid #…]") → their answer on that bid */
+    /* patch SUPQUOTE (owner 12/18: a window maker's quote "-Job / P.O. #- Bell Tower Cabins" → the Bell Tower Cabins job): a VENDOR's
+       quote / order / invoice for materials is the 4th kind — read and matched to the CRM job (_lib/supquote-box.js); not sure → it also
+       waits in Unsorted bids@ mail with the suggested kind. Nobody is texted or e-mailed; the vendor is never contacted. */
+    { let lk = null; try { lk = await SQB().look(mail, sqDeps()); } catch (e) { lk = null; }
+      if (lk && lk.kind === 'sure') {
+        let r = null;
+        try { r = await SQB().file(mail, lk, sqDeps()); } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not keep this supplier quote yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; }
+        if (!(r && r.skip)) return { status: 200, body: Object.assign({ inbox: 'supplier-quote' }, r) };   /* r.skip 'bidjob': a material quote for a job we are bidding → the sort below, as before */
+      }
+      if (lk && lk.kind === 'maybe') {
+        try { const ur = await unsortedBidsMail(mail); let r = null;
+          if (!ur.already) { r = await SQB().file(mail, lk, sqDeps({ bidsRowId: ur.id })); await sqSuggest(ur.id, r, lk); }
+          return { status: 200, body: Object.assign({ inbox: 'unsorted', suggested: 'supplier_quote' }, ur, r ? { supq: { id: r.id, state: r.state, top: r.top } } : {}) }; }
+        catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not keep this bids@ e-mail yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; }
+      } }
     let k;
     try { k = await bidsKind(mail); } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not sort this bids@ e-mail yet (' + (e && e.message) + ') — retry.' } }; }
     if (k.kind === 'reply') return { status: 200, body: Object.assign({ inbox: 'bid-replies' }, k.r) };
@@ -3128,6 +3163,15 @@ exports.handler = async function(event){
     let out = null;
     await kvCas(KV_BIDDOCS, v => { const l = arr(v); const y = l.find(z => z && z.id === x.id); if (!y) return undefined; Object.assign(y, { jobId, jobTitle: s(a.jobTitle) || s(b.jobTitle).slice(0, 200), status: 'attached', match: 'attached by ' + who.email, attachedBy: who.email, attachedAt: nowIso(), attached: { files: a.files, already: a.already, notCopied: a.notCopied } }); out = y; return l; });
     return J(200, { ok: true, item: out, attached: a }, C);
+  }
+  /* patch SUPQUOTE: 🧾 supplier quotes / orders / invoices from bids@ — GET ?supquotes=1[&pid=] · POST { op: confirm | move | status | archive }.
+     Staff by ROLE only (never marketing, crew, subs, customers): the rows carry vendor prices. */
+  if (qs.supquotes && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) {
+    const who = await (exports._test.staffAuth || staffAuth)(event); if (!who.ok) return J(who.code, { error: who.error }, C);
+    if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+    let b = {}; if (event.httpMethod === 'POST') { try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); } }
+    try { const r = await SQB().api(who, event.httpMethod, qs, b, sqDeps()); return J(r.code, r.body, C); }
+    catch (e) { return J(503, { error: 'Could not reach the supplier quotes just now (' + s(e && e.message).slice(0, 120) + ') — try again.' }, C); }
   }
   if (qs.subbids) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);

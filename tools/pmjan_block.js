@@ -550,8 +550,10 @@ W._gcMyAuto = { open: maOpen, load: maLoad, resolve: maResolve, custOn: maCustOn
 function welcome(force){
   var tk = tourKind(), u = meRec(); if (!tk || !u) return false;
   var key = 'gc_pmj_welcomed:' + low(u.email || u.name);
-  if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; if (W._gcRdStart && !W._gcRdStart.auto(u)) return false; }   /* patch ROLEDAY2: by itself only for staff in their first 14 days (role + start date); any time from ❓ Help */
-  var markSeen = function(){ try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {} };   /* patch ROLEDAY2: seen when he taps the tour or Later — a reload right after the card is drawn (the first open after an update) no longer hides it for good */
+  var reopen = false; try { reopen = s(sessionStorage.getItem('gc_pmj_welcome_open')) === key; } catch (e) {}   /* patch OLDTESTS: still open when the page reloaded (an update) → back */
+  if (!force && !reopen) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }
+  if (!force && !reopen && W._gcRdStart && !W._gcRdStart.auto(u)) return false;   /* patch ROLEDAY2: by itself only for staff in their first 14 days (role + start date); any time from ❓ Help */
+  var markSeen = function(){ try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {} };   /* patch ROLEDAY2: seen when he taps the tour, Later or a screen button — not the moment it is drawn */
   var old = D.getElementById('_gcHelpWelcome'); if (old) { try { if (old.__close) old.__close(); } catch (e) {} old.remove(); }
   var first = s(u.name).trim().split(/\s+/)[0], phone = (W.innerWidth || 1024) < 700;
   var t = D.createElement('div'); t.id = '_gcHelpWelcome'; t.setAttribute('data-gc-keep', '1'); t.setAttribute('role', 'dialog'); t.setAttribute('aria-label', 'Welcome');
@@ -577,7 +579,9 @@ function welcome(force){
   lift0(); setTimeout(lift0, 2500);
   var shut = false;   /* the phone app's first draw can take the card away: on a phone it is put back (checked twice, 3 s and 8 s in — no observer) until the person closes it */
   if (phone) [3000, 8000].forEach(function(ms){ setTimeout(function(){ try { if (!shut && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); } catch (e) {} }, ms); });
-  var close = function(){ shut = true; markSeen(); t.remove(); };
+  try { sessionStorage.setItem('gc_pmj_welcome_open', key); } catch (e) {}   /* patch OLDTESTS */
+  var close = function(){ shut = true; t.remove(); try { sessionStorage.removeItem('gc_pmj_welcome_open'); } catch (e) {} };
+  var close0 = close; close = function(){ markSeen(); close0(); };   /* patch ROLEDAY2: closing it (tour / Later / a screen button) is what marks it seen */
   /* untouched for 30 s it folds into a small "👋 Start here" tab (it never sits over the page's own buttons for long); a tap opens it again */
   var touched = false, full = t.style.cssText, html = null;
   t.addEventListener('pointerdown', function(){ touched = true; }, true);

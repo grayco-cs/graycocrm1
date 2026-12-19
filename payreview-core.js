@@ -101,6 +101,40 @@ function draftDue(sc, today, hour, adjust){
   return p.end === addDays(today, -1) && hour >= 6 ? p : null;
 }
 
+/* ── PAYBIWEEKLY (owner 12/18): W-2 employees are ALWAYS paid every 2 weeks; weekly pay is for 1099 contractors only ─────────
+   The worker type decides (never a name): a 1099 is payType contractor_1099 / 1099, a day-rate person whose day-rate tax is not W-2,
+   or employment / workerType / taxType "1099". Everyone else (hourly, salary, commission, owner draw …) is W-2 for this rule.
+   payFreqOf(profile) → 'biweekly' | 'weekly' (1099 only); an old W-2 record set to weekly is treated as every 2 weeks. */
+function is1099(p){
+  p = p || {}; var pt = low(p.payType);
+  if (pt === 'contractor_1099' || pt === '1099') return true;
+  if (pt === 'day_rate' && low(p.dayTax) !== 'w2') return true;
+  return low(p.employment) === '1099' || /1099/.test(low(p.workerType)) || low(p.taxType) === '1099';
+}
+function rawFreq(p){ p = p || {}; return low(p.period || p.frequency || p.payFreq).replace(/[^a-z]/g, ''); }
+function allowedFreqs(p){ return is1099(p) ? ['weekly', 'biweekly'] : ['biweekly']; }
+function payFreqOf(p){ var f = rawFreq(p); return (f === 'weekly' && is1099(p)) ? 'weekly' : 'biweekly'; }
+/* a W-2 record that says weekly (or anything but every 2 weeks) → every 2 weeks. Returns true when it changed the record. */
+function fixFreq(p){
+  if (!p || typeof p !== 'object' || is1099(p)) return false;
+  var ch = false;
+  ['period', 'frequency'].forEach(function(k){ if (p[k] != null && s(p[k]) !== '' && low(p[k]) !== 'biweekly') { p[k] = 'biweekly'; ch = true; } });
+  if (!s(p.period)) { p.period = 'biweekly'; }
+  if (ch) p.w2WeeklyFixed = true;
+  return ch;
+}
+/* the whole list: { list (copies), fixed: [names of W-2 records that were weekly] } — the stored list is not touched */
+function normalizeFreqs(list){
+  var fixed = [];
+  var out = arr(list).map(function(p){ var c = Object.assign({}, p), was = rawFreq(p); if (fixFreq(c) && was === 'weekly') fixed.push(s(p.name) || s(p.userId) || s(p.id)); return c; });
+  return { list: out, fixed: fixed };
+}
+/* pay periods a year from a run's own dates (7 days → 52, 14 → 26), else 0 */
+function runPerYear(from, to){
+  var a = d10(from), b = d10(to); if (!a || !b || b < a) return 0;
+  var n = between(a, b) + 1; return n >= 6 && n <= 8 ? 52 : n >= 13 && n <= 15 ? 26 : 0;
+}
+
 /* ── hours: regular vs overtime per work week (the page's hoursFor / weekSplit rules, PAYEM + CERTROLE) ─────────────── */
 function minutes(t){ var a = s(t).split(':'); return (+a[0] || 0) * 60 + (+a[1] || 0); }
 function rowHours(r){
@@ -477,6 +511,7 @@ var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN:
   jobStructure: jobStructure, commissionPayable: commissionPayable, commissionPlan: commissionPlan, payOnly: payOnly, CONTRACT_HIDDEN: CONTRACT_HIDDEN,
   snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
   addDays: addDays, dow: dow, money: money,
+  is1099: is1099, payFreqOf: payFreqOf, allowedFreqs: allowedFreqs, fixFreq: fixFreq, normalizeFreqs: normalizeFreqs, runPerYear: runPerYear,   /* PAYBIWEEKLY */
   PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
   jobStage: jobStage, pressComplete: pressComplete, confirmCloseout: confirmCloseout, waiveCloseout: waiveCloseout, guardSave: guardSave, gateJobs: gateJobs, moneyOpen: moneyOpen };
 if (root) root._gcPayReviewCore = API;
