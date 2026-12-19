@@ -56,7 +56,9 @@ ok(LK.list.some((x) => x.id === 'look:billtotal:Z') && LK.list.some((x) => x.id 
 const TK = (id, rec, qb, note) => ({ id, kind: 'qb_home', cat: 'QuickBooks import — needs a home', recordId: rec, done: false, label: '📜 History (recorded, not sent) — Bill — x', note: note || 'new bill from Central Roofing — created with NO job', qb, candidates: [] });
 await A.ev((l) => { localStorage.setItem('gc_office_tasks', JSON.stringify(l)); }, [TK('T_FREE', 'QB_FREE', { kind: 'bill', num: '237', name: 'Central Demo Roofing', amount: 1170, date: '2026-10-26' }), TK('T_ON', 'INVmw3s43wden8b8', { kind: 'bill', num: '1250', name: 'Demo Plumbing', amount: 2300, date: '2026-04-11' }), TK('T_LOOK', 'INVf553lfs611z', { kind: 'bill', num: '', name: 'Demo Garfias', amount: 3000, date: '2026-07-10' })]);
 const qt = await A.ev(() => (window._gcAcctModel().match.items || []).filter((x) => x.kind === 'qbtodo').map((x) => ({ what: x.what, amount: x.amount, date: x.date })));
-ok(qt.length === 1 && /^Bill #237 from Central Demo Roofing, \$1,170, Oct 26 — no job yet\./.test(qt[0].what) && qt[0].amount === 1170 && qt[0].date === '2026-10-26', 'To match: one import to-do left, in plain English with its amount and date (the one now on a job and the one in Needs a look are gone)', qt);
+/* POPAPER / QBRETIRE (owner 12/13: "QuickBooks sync we won't need from now on"): QuickBooks import to-dos are hidden — none listed */
+if (await A.ev(() => !!window.__GC_QB_RETIRED__)) ok(qt.length === 0, 'To match: QuickBooks import to-dos are hidden now (QuickBooks retired, owner 12/13)', qt);
+else ok(qt.length === 1 && /^Bill #237 from Central Demo Roofing, \$1,170, Oct 26 — no job yet\./.test(qt[0].what) && qt[0].amount === 1170 && qt[0].date === '2026-10-26', 'To match: one import to-do left, in plain English with its amount and date (the one now on a job and the one in Needs a look are gone)', qt);
 
 /* 2. one tap */
 await A.ev(() => window._setView('taxcenter')); await sleep(6000);

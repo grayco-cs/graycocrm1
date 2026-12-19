@@ -88,7 +88,7 @@ async function crawlDesktop(key, cfg){
   A.page().on('console', m => { if (m.type() === 'error') { const t = m.text(); if (!/net::ERR|Failed to load resource|blockedbyclient|favicon/i.test(t)) rec.cons.push(t.slice(0, 220)); } });
   A.page().on('request', r => { const u = r.url(); const m = u.match(/\/\.netlify\/functions\/([^?#/]+)/); if (m) rec.fns[m[1]] = (rec.fns[m[1]] || 0) + 1; });
   const MAIN = A.page(); A.page = () => MAIN; A.ev = (fn, arg) => MAIN.evaluate(fn, arg);   /* a button that opens a new window (a printable paper) must not steal the crawl */
-  const popups = async () => { let n = 0; for (const p of A.pages) if (p !== MAIN && !p.isClosed()) { n++; await p.close().catch(() => {}); } return n; };
+  const popups = async () => { let n = 0; for (const p of A.ctx.pages()) if (p !== MAIN && !p.isClosed()) { n++; await p.close().catch(() => {}); } return n; };
   const errAt = () => A.errs.length;
   const shot = async name => { const f = SHOTS + '/' + key + '_' + name.replace(/[^a-z0-9_-]+/gi, '_').slice(0, 60) + '.png'; await A.page().screenshot({ path: f }).catch(() => {}); return f.split('/').pop(); };
   await signIn(A, cfg.email, 14000); await sleep(6000);

@@ -135,7 +135,9 @@ try {
 
   // 2. the plan set
   await A.ev(() => document.querySelector('[data-view="plan"]').click());
-  ok((await tap(A, '#btn-import')).hit, 'A2. ⤒ Import answers');
+  /* PlanBuilder's simple start page (owner 12/15, commit 44e21d27) opens first and sits over the tool panel: a person taps 📄 Upload plans there */
+  const easy = await A.ev(() => { const b = document.querySelector('#pbe-start [data-go="upload"]'); if (b) { b.click(); return true; } return false; });
+  ok(easy || (await tap(A, '#btn-import')).hit, 'A2. ⤒ Import answers' + (easy ? ' (📄 Upload plans on the start page)' : ''));
   await step(p, 'reading the set');
   await p.setInputFiles('#imp-file', HOUSE);
   await p.waitForSelector('#ps-build', { timeout: 60000 });
@@ -169,6 +171,7 @@ try {
 
   // 4. measure
   await step(p, 'after the views');
+  await A.ev(() => { const b = document.querySelector('#pbe-setup [data-later]'); if (b) b.click(); });   /* the setup questions sheet (owner 12/15, 44e21d27) pops up after a build: 'Answer later' */
   const X = await extent(p);
   const m1 = await measure(A, p, X.x0, X.x1, X.y0, false);
   ok(Math.abs(ft(m1) - (X.x1 - X.x0)) < 0.1 && Math.abs(X.x1 - X.x0 - 56) < 1, 'A4. 📏 measure along the long wall reads ~56\'', m1);
@@ -180,6 +183,7 @@ try {
   ok(E0.need && E0.grand === 0, 'A5. starting-catalog prices are placeholders: "price needed", $0 — no made-up number', { grand: E0.grand });
   const floor = await A.ev(() => { const l = PlanBuilder.takeoffNow().lines.find(l => l.category === 'flooring' && l.unit === 'SF' && l.qty > 0); return l && { id: l.productId, name: (PlanBuilder.catalog.find(p => p.id === l.productId) || {}).name, qty: l.qty }; });
   ok(!!floor, 'A5. a floor line is taken off', floor);
+  await A.ev(() => { const b = document.querySelector('#pbe-setup [data-later]'); if (b) b.click(); });   /* the setup questions sheet (owner 12/15, 44e21d27) pops up after a build: 'Answer later' */
   ok((await tap(A, '#btn-catalog')).hit, 'A5. 📦 Catalog answers');
   await p.waitForSelector('.cat-table tbody tr', { timeout: 20000 });
   await p.fill('#modal input[type="search"]', floor.name);
@@ -347,7 +351,8 @@ try {
   ok(await gateIn(A, mail('u-wesley')), 'D. the admin signs in on the phone');
   await sleep(1500);
   ok(await docOver(p) <= 1, 'D. no sideways scroll at open', await docOver(p));
-  await A.ev(() => document.querySelector('#btn-import').click());
+  /* the simple start page (owner 12/15, 44e21d27) opens first on the phone too: a person taps 📄 Upload plans there */
+  await A.ev(() => { const b = document.querySelector('#pbe-start [data-go="upload"]'); if (b) b.click(); else document.querySelector('#btn-import').click(); });
   await p.setInputFiles('#imp-file', HOUSE);
   await p.waitForSelector('#ps-build', { timeout: 60000 });
   await p.waitForFunction(() => window.__pbPlanSet && window.__pbPlanSet.done, null, { timeout: 180000 });
@@ -355,6 +360,7 @@ try {
   await p.waitForFunction(() => !document.querySelector('#ps-build') && PlanBuilder.level.walls.length > 0, null, { timeout: 120000 }).catch(() => {});
   await sleep(1500);
   ok(await A.ev(() => PlanBuilder.level.walls.length) >= 11, 'D. the plan is built on the phone');
+  await A.ev(() => { const b = document.querySelector('#pbe-setup [data-later]'); if (b) b.click(); });   /* the setup questions sheet after a build: 'Answer later' */
   const tb = await A.ev(() => [...document.querySelectorAll('.topbar button, .topbar [data-view]')].filter(b => !b.hidden && b.offsetParent && !b.closest('.menu')).map(b => { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { id: b.id || b.dataset.view || b.textContent.trim().slice(0, 12), out: r.right > innerWidth + 1 || r.left < -1 || r.width < 1 || !(hit === b || b.contains(hit)) }; }));
   await A.ev(() => scrollTo(0, 0));
   ok(tb.length >= 8 && tb.every(b => !b.out), 'D. every top-bar button can be reached (on screen, or by swiping its row) and is not covered', tb.filter(b => b.out));
@@ -372,7 +378,7 @@ try {
   }
   for (const v of ['estimate', 'plan']) {
     const t = await tap(A, `[data-view="${v}"]`); await sleep(1200);
-    ok(t.hit && await A.ev(() => PlanBuilder.view) === v && await docOver(p) <= 1, 'D. the ' + v + ' view takes a tap, no sideways scroll', { t, over: await docOver(p) });
+    ok(t.hit && await A.ev(() => PlanBuilder.view) === v && await docOver(p) <= 1, 'D. the ' + v + ' view takes a tap, no sideways scroll', { t, over: await docOver(p) });    await A.ev(() => { const b = document.querySelector('#pbe-setup [data-later]'); if (b) b.click(); });   /* the first estimate asks the setup questions once (pbeasy.js): 'Answer later' */
   }
   const X2 = await extent(p);
   const m2 = await measure(A, p, X2.x0, X2.x1, X2.y0, true);

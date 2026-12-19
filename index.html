@@ -112684,7 +112684,8 @@ window.__GC_BEAT('paid in full', function(){
     if(window.__GC_IS_TYPING__) return;
     if(Date.now()-lastAuto < 120000) return;
     lastAuto=Date.now();
-    window._gcAutoCompletePaidJobs();
+    /* patch HEALTH_PAIDBEAT */ /* only the PM-closeout version (pmcloseout.js: marks paid in full, never completes) — the old one completed paid jobs on a slow phone */
+    if(window._gcAutoCompletePaidJobs && window._gcAutoCompletePaidJobs.__pmco) window._gcAutoCompletePaidJobs();
     window._gcSyncStateRates();
   }catch(e){}
 });

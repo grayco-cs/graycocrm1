@@ -236,12 +236,13 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   AUTO_ON = Object.assign({}, AUTO_ON, { lead_auto_assign: true }); AUTO._t.reset();
   let d2 = await BI._lib.defaultAssign(crm);
   const ib = getKv('gc_lead_inbox'), it5 = ib.find(x => x.id === 'LI-d5'), it9 = ib.find(x => x.id === 'LI-ls9');
-  ok(!d2.assigned && d2.adminOnly && !it5.pm && !it5.pmEmail && !(it5.hold && it5.hold.state === 'auto'), 'LEADSADM (owner 12/9): 5:01 PM → the website lead nobody assigned stays unassigned (no default PM any more)', { d2, it5 });
+  /* NOAUTO2 (owner 12/17: "No one gets auto assigned now"): the 5 PM auto-assign is retired — locked OFF even when its stored switch says ON, so it is held */
+  ok(!d2.assigned && (d2.adminOnly || d2.held) && !it5.pm && !it5.pmEmail && !(it5.hold && it5.hold.state === 'auto'), 'LEADSADM (owner 12/9) + NOAUTO2 (12/17): 5:01 PM → the website lead nobody assigned stays unassigned (no default PM, no clock)', { d2, it5 });
   /* patch LEADMAKE (owner 11/30: "yes good Google lsa until marked good or bad"): an unmarked Google lead is never given to a PM at 5 PM — one reminder instead */
-  ok(!it9.pm && it9.hold.state === 'held' && it9.lwRemind && it9.lwRemind.at, 'LEADMAKE: the held Google lead (not marked) → nobody; one "not marked yet" reminder', it9);
+  ok(!it9.pm && it9.hold.state === 'held' && (d2.held || (it9.lwRemind && it9.lwRemind.at)), 'LEADMAKE + NOAUTO2: the held Google lead (not marked) → nobody (the retired 5 PM rule sends no reminder; LSACALLRATE asks for the rating on the Leads tab)', it9);
   ok(!ib.find(x => x.id === BARTLETT.id).pm && !ib.find(x => x.id === 'LI-em1').pm && !ib.find(x => x.id === 'LI-crm1').pm, 'the bid, the emergency and the lead the CRM already assigned are left alone', ib.map(x => [x.id, x.pm]));
   /* LEADSADM + OWNWEEK (both owner 12/9): nobody gets "new lead sent to you" at 5 PM (LEADSADM); the Google "not marked yet" reminder is the office To-Do, not a text to the owners (OWNWEEK) */
-  ok(!SMS.some(x => /Cus Tomer5|new lead sent to you/.test(x.Body)) && !toPh(PAT).length && !toPh(O1).some(x => /not marked yet/.test(x.Body)) && !toPh(O2).some(x => /not marked yet/.test(x.Body)) && (getKv('gc_office_tasks') || []).some(x => x.id === 'LSAUNM_LI-ls9' && /⭐ Mark Google call/.test(x.label)), 'LEADSADM + OWNWEEK: nobody gets "new lead sent to you" at 5 PM; the Google "not marked yet" reminder is the office To-Do (not texted to the owners)', SMS.map(x => [x.To, x.Body.slice(0, 80)]));
+  ok(!SMS.some(x => /Cus Tomer5|new lead sent to you/.test(x.Body)) && !toPh(PAT).length && !toPh(O1).some(x => /not marked yet/.test(x.Body)) && !toPh(O2).some(x => /not marked yet/.test(x.Body)) && (d2.held || (getKv('gc_office_tasks') || []).some(x => x.id === 'LSAUNM_LI-ls9' && /⭐ Mark Google call/.test(x.label))), 'LEADSADM + OWNWEEK: nobody gets "new lead sent to you" at 5 PM; the Google "not marked yet" reminder is the office To-Do (not texted to the owners)', SMS.map(x => [x.To, x.Body.slice(0, 80)]));
   SMS.length = 0; let d3 = await BI._lib.defaultAssign(crm);
   ok(!d3.assigned && !SMS.length, 'the next run: nothing again');
 
