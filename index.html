@@ -12115,7 +12115,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.586-2026-12-20-r293 -->
+<!-- GrayCo CRM Build: 33.587-2026-12-20-r294 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13093,7 +13093,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.586-2026-12-20-r293");
+  console.log("[GC] Build 33.587-2026-12-20-r294");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13141,7 +13141,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.586-2026-12-20-r293"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.587-2026-12-20-r294"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -47200,7 +47200,7 @@ var _currentInv = null;
 var _allPayments = {};
 
 async function loadPayments(){ _allPayments = await _gcPLIDB(PAYMENTS_KEY) || {}; }
-async function savePayments(){ await _gcPLSet(PAYMENTS_KEY, _allPayments); }
+async function savePayments(){ await _gcPLSet(PAYMENTS_KEY, _allPayments); /*__GC_PAIDCHECKS_CLOUD__*/try{ window.__GC_MANUAL_SAVE__ = true; if(window.idbSet) window.idbSet(PAYMENTS_KEY, _allPayments); if(window._supaUpsert) window._supaUpsert(PAYMENTS_KEY, _allPayments); if(window._gcManualNow) window._gcManualNow('payment recorded'); }catch(e){} setTimeout(function(){ try{ window.__GC_MANUAL_SAVE__ = false; }catch(e){} }, 1500); }
 
 function closePL(){ overlay.classList.remove('visible'); }
 
@@ -47330,7 +47330,7 @@ window.gcPaymentLedger = {
       return;
     }
 
-    var payment = {id:_gcPLUid(), type:type, amount:amount, date:date, method:method, note:note};
+    var payment = {id:_gcPLUid(), type:type, amount:amount, date:date, method:method, note:note, /*__GC_PAIDCHECKS_WHO__*/by:(function(){try{var e=String((window.__GC_AUTH__&&window.__GC_AUTH__.email&&window.__GC_AUTH__.email())||localStorage.getItem('grayco_user')||'').toLowerCase();var u=(((window._crm||{}).users)||[]).filter(function(x){return x&&String(x.email||'').toLowerCase()===e;})[0];return (u&&u.name)||e||'staff';}catch(x){return 'staff';}})(), at:new Date().toISOString()};
     if(!_allPayments[_currentInv.id]) _allPayments[_currentInv.id] = [];
     _allPayments[_currentInv.id].push(payment);
     await savePayments();

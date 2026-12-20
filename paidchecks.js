@@ -80,10 +80,14 @@ function loadPays(force){
     PAYS = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; PAYS_AT = Date.now(); return PAYS; }, function(){ PAYS = PAYS || {}; return PAYS; });
 }
 function paysOfInv(i){ var seen = {}, out = [];
-  arr((PAYS || {})[s(i.id)]).concat(arr(i.payments)).forEach(function(x){ var k = s(x.id) || JSON.stringify(x).slice(0, 60); if (seen[k]) { var o = out.filter(function(y){ return (s(y.id) || '') === k; })[0]; if (o && x.depositedAt && !o.depositedAt) Object.assign(o, x); return; } seen[k] = 1; out.push(Object.assign({}, x)); });
+  arr((PAYS || {})[s(i.id)]).concat(arr(i.payments)).forEach(function(x){ var k = s(x.id) || JSON.stringify(x).slice(0, 60); if (seen[k]) { var o = out.filter(function(y){ return (s(y.id) || '') === k; })[0]; if (o && x.depositedAt && !o.depositedAt) Object.assign(o, x);
+    if (o) Object.keys(x).forEach(function(f){ if (o[f] == null || o[f] === '') o[f] = x[f]; });   /* the two copies of one payment: fill what one of them left out (who recorded it, when) */
+    return; } seen[k] = 1; out.push(Object.assign({}, x)); });
   return out; }
 function isCheck(x){ return low(x.method) === 'check' && !!s(x.receivedBy); }
-function isOnline(x){ return /online|stripe|portal/i.test(s(x.method)) || /^PMT-/.test(s(x.id)) && !/confirmed by the office/i.test(s(x.method)); }
+function isOnline(x){ if (/confirmed by the office/i.test(s(x.method))) return false; return !!s(x.portalPay) || /online|stripe/i.test(s(x.method)); }   /* r294: by the portal's own mark, not the PMT- id (a payment read from a file has one too) */
+function whoOf(x){ var n = function(v){ return v && typeof v === 'object' ? s(v.name || v.email) : s(v); }; return n(x.recordedBy) || n(x.by) || n(x.receivedBy); }
+function receiptOf(x){ var m = /processor ref\s+(\S+)/i.exec(s(x.note)); return s(x.pi) || (m ? m[1] : ''); }
 
 /* ── saving (the same paths as 💵 Record payment) ── */
 function manual(on){ try { W.__GC_MANUAL_SAVE__ = on; } catch (e) {} }
@@ -301,9 +305,14 @@ function timeline(pid){
   var p = proj(pid) || {}, m = me(), money2 = seesMoney(), rows = [];
   invsOf(pid).forEach(function(i){ paysOfInv(i).forEach(function(x){
     var mine = low(x.receivedByEmail) === m.email && !!m.email, amt = money2 || mine ? ' · ' + money(x.amount) : '', d = d10(x.date);
-    if (isCheck(x)) rows.push({ k: 'check', at: s(x.receivedAt) || d, t: '🧾 Check #' + s(x.checkNo) + ' received by ' + s(x.receivedBy) + ' on ' + d10(x.receivedOn || x.receivedAt) + (x.depositedAt ? ', deposited on ' + d10(x.depositedAt) : ' — not deposited yet') + amt + ' · ' + invLabel(i) });
-    else if (isOnline(x)) rows.push({ k: 'online', at: d, t: '💳 Paid online ' + d + (money2 ? ' · ' + money(x.amount) : '') + ' · ' + invLabel(i) + ' — recorded by itself (customer portal)' });
-    else rows.push({ k: 'pay', at: d, t: '💵 Payment recorded ' + d + (s(x.method) ? ' (' + s(x.method) + ')' : '') + (money2 ? ' · ' + money(x.amount) : '') + ' · ' + invLabel(i) });
+    /* r294 (owner: "record and document all payments"): every row says how it was paid, how much (money roles), the date, who wrote it
+       down, and the proof when there is one (the check's photo, the online receipt number, the file it was read from) */
+    if (isCheck(x)) rows.push({ k: 'check', at: s(x.receivedAt) || d, t: '🧾 Check #' + s(x.checkNo) + ' received by ' + s(x.receivedBy) + ' on ' + d10(x.receivedOn || x.receivedAt) + (x.depositedAt ? ', deposited on ' + d10(x.depositedAt) : ' — not deposited yet') + amt + ' · ' + invLabel(i)
+      + (s(x.photoDocId) || s(x.photoRef) ? ' · 📷 photo of the check in the job\'s files' : ' · no photo') });
+    else if (isOnline(x)) { var rc = receiptOf(x); rows.push({ k: 'online', at: d, t: '💳 Paid online ' + d + ' · ' + (s(x.method) || 'Online') + (money2 ? ' · ' + money(x.amount) : '') + ' · ' + invLabel(i) + ' — recorded by itself (customer portal)' + (rc ? ' · receipt ' + rc : '') }); }
+    else { var who = whoOf(x), at2 = d10(x.at || x.recordedAt), pf = x.fromDoc ? s(x.note) : (/confirmed received by/i.test(s(x.note)) ? s(x.note) : '');
+      rows.push({ k: 'pay', at: d, t: '💵 Payment recorded ' + d + ' · ' + (s(x.method) || 'method not written down') + (s(x.checkNo) ? ' #' + s(x.checkNo) : '') + (money2 ? ' · ' + money(x.amount) : '') + ' · ' + invLabel(i)
+        + (who ? ' · recorded by ' + who + (at2 ? ' on ' + at2 : '') : ' · who recorded it was not written down (older entry)') + (pf ? ' · ' + pf : '') }); }
   }); });
   var c = CORE(), pc = p.pmCloseout || {};
   if (c && c.isDone(p.status) && pc.how === 'paid') rows.push({ k: 'paid', at: s(pc.at) + 'T23:59', t: '✅ Paid in full ' + d10(pc.at) + ' — the job is Completed (no closeout tap needed); the PM’s commission started' });

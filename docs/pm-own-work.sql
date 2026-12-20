@@ -1,3 +1,4 @@
+-- HOLD (r294): NOT IN USE YET. Do not paste this file. The CRM code that goes with it is not released.
 -- ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 -- GrayCo CRM — EACH PM SEES ONLY THEIR OWN WORK (admins and the office see everything)      docs/pm-own-work.sql
 -- Owner 12/19: "Pms not named admin only see their work — that is a code not a switch."

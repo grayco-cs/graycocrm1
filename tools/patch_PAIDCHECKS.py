@@ -17,12 +17,30 @@ if os.path.exists(lib):
     if not os.path.exists(dst) or open(dst, encoding='utf-8').read() != core:
         open(dst, 'w', encoding='utf-8').write(core); print('payreview-core.js refreshed')
 src = open(path, encoding='utf-8').read()
+changed = False
 MARK = 'id="gc-patch-paidchecks"'
-if MARK in src:
+if MARK not in src:
+    OLD = '<script src="pmcloseout.js" id="gc-patch-pmcloseout"></script>'
+    NEW = OLD + '\n<script src="paidchecks.js" ' + MARK + '></script>   <!-- PAIDCHECKS (owner 12/19): 🧾 Got a check (PM / APM / Admin), Checks to deposit (office), the job\'s payments timeline -->'
+    assert src.count(OLD) == 1, ('anchor count != 1', src.count(OLD))
+    src = src.replace(OLD, NEW, 1); changed = True
+# r294: 💵 Record Payment (the office's ledger: check / ACH / wire / cash / Zelle) writes down WHO recorded it and WHEN, like every other payment
+MARK2 = '/*__GC_PAIDCHECKS_WHO__*/'
+if MARK2 not in src:
+    OLD2 = "var payment = {id:_gcPLUid(), type:type, amount:amount, date:date, method:method, note:note};"
+    NEW2 = ("var payment = {id:_gcPLUid(), type:type, amount:amount, date:date, method:method, note:note, " + MARK2 + "by:(function(){try{var e=String((window.__GC_AUTH__&&window.__GC_AUTH__.email&&window.__GC_AUTH__.email())||localStorage.getItem('grayco_user')||'').toLowerCase();"
+            "var u=(((window._crm||{}).users)||[]).filter(function(x){return x&&String(x.email||'').toLowerCase()===e;})[0];return (u&&u.name)||e||'staff';}catch(x){return 'staff';}})(), at:new Date().toISOString()};")
+    assert src.count(OLD2) == 1, ('ledger anchor count != 1', src.count(OLD2))
+    src = src.replace(OLD2, NEW2, 1); changed = True
+# r294: and it reaches the cloud (it was saved on that one computer only), the same way an online payment is booked
+MARK3 = '/*__GC_PAIDCHECKS_CLOUD__*/'
+if MARK3 not in src:
+    OLD3 = "async function savePayments(){ await _gcPLSet(PAYMENTS_KEY, _allPayments); }"
+    NEW3 = ("async function savePayments(){ await _gcPLSet(PAYMENTS_KEY, _allPayments); " + MARK3 + "try{ window.__GC_MANUAL_SAVE__ = true; if(window.idbSet) window.idbSet(PAYMENTS_KEY, _allPayments); if(window._supaUpsert) window._supaUpsert(PAYMENTS_KEY, _allPayments); if(window._gcManualNow) window._gcManualNow('payment recorded'); }catch(e){} "
+            "setTimeout(function(){ try{ window.__GC_MANUAL_SAVE__ = false; }catch(e){} }, 1500); }")
+    assert src.count(OLD3) == 1, ('savePayments anchor count != 1', src.count(OLD3))
+    src = src.replace(OLD3, NEW3, 1); changed = True
+if not changed:
     print('already patched'); sys.exit(0)
-OLD = '<script src="pmcloseout.js" id="gc-patch-pmcloseout"></script>'
-NEW = OLD + '\n<script src="paidchecks.js" ' + MARK + '></script>   <!-- PAIDCHECKS (owner 12/19): 🧾 Got a check (PM / APM / Admin), Checks to deposit (office), the job\'s payments timeline -->'
-assert src.count(OLD) == 1, ('anchor count != 1', src.count(OLD))
-src = src.replace(OLD, NEW, 1)
 open(path, 'w', encoding='utf-8').write(src)
 print('patched')

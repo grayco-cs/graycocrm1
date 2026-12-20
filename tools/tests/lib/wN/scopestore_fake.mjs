@@ -5,7 +5,6 @@
 //   SS.writeback storage-rec-writeback.sql is installed (2c)
 //   SS.scope2d   storage-rec-scope.sql is installed (2d: per-person read rule + the gc_kv lock)
 //   SS.staff     e-mail → { profile, scope_all, payroll, mkt } (the gc_staff columns)
-//   (PAIDCHECKS part C: all three = docs/pm-own-work.sql pasted; gc_pm_own_work_status answers what is installed, 404 when SS.on is false)
 import path from 'path'; import { createRequire } from 'module'; import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -197,13 +196,6 @@ export function rpc(name, body, email, cloud, ACCOUNTS){
     return { status: 200, body: { ok: true, sv: r.sv, updated_at: at } };
   }
   if (name === 'gc_kv_list') { const cur = cloud.get(s(b.p_key)); return { status: 200, body: (Array.isArray(cur && cur.value) ? cur.value : []).filter(x => x && x.id != null).map(x => ({ id: s(x.id), sv: +x._sv || 0, at: s(x.updatedAt) })) }; }
-  /* PAIDCHECKS part C: docs/pm-own-work.sql's status call — what is installed (the CRM turns each piece on by itself). Not pasted → 404,
-     as Supabase answers for a function that is not there. SS.ready=false simulates the first day (the per-person rule waiting). */
-  if (name === 'gc_pm_own_work_status') {
-    if (!SS.on) return { status: 404, body: { code: 'PGRST202', message: 'Could not find the function public.gc_pm_own_work_status without parameters in the schema cache' } };
-    const ready = SS.scope2d && SS.ready !== false;
-    return { status: 200, body: { v: 1, stage1: true, rec: true, writeback: !!SS.writeback, scope: !!SS.scope2d, scope_ready: ready, me_scoped: ready && scoped(email, ACCOUNTS) } };
-  }
   if (name === 'gc_rec_put') return { status: 200, body: put(b.p_kind, b.p_id, b.p_data, b.p_base_rev, email, cloud, ACCOUNTS, b.p_fields, b.p_was) };
   if (name === 'gc_rec_put_many') return { status: 200, body: (b.p_items || []).map(it => put(it.kind, it.id, it.data, it.base_rev == null ? null : +it.base_rev, email, cloud, ACCOUNTS, Array.isArray(it.fields) ? it.fields : null, it.was && typeof it.was === 'object' ? it.was : null)) };
   if (name === 'gc_rec_find') {

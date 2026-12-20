@@ -53,17 +53,17 @@ const H = await import(pathToFileURL(process.env.GC_HARNESS_N || path.join(REPO,
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } = H;
 const byId = id => Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === id);
 const ADMIN = byId('u-wesley'), OFFICE = byId('u-office'), PMEM = byId('u-pm'), SUPER = byId('u-crew');
-const TD = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' })).toISOString().slice(0, 10);
+const TD = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });   /* the Central day (the old toISOString form jumped a day after 6 PM) */
 const ago = n => { const d = new Date(TD + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 function world(){
   resetCloud();
   cset('users', [{ id: 'u-wesley', name: 'Tess Owner', email: ADMIN, role: 'Admin', payType: 'owner', active: true }, { id: 'u-office', name: 'Office Demo', email: OFFICE, role: 'Office', active: true },
     { id: 'u-pm', name: 'Demo PM', email: PMEM, role: 'PM', payType: 'commission', active: true }, { id: 'u-crew', name: 'Demo Super', email: SUPER, role: 'Superintendent', active: true }]);
   const job = (id, name, contract, client) => ({ id, name, status: 'active', pct: 100, pm: 'Demo PM', pmEmail: PMEM, super: 'Demo Super', contract, contractStatus: 'signed', client, address: id + ' Demo Ln', createdAt: ago(40) });
-  cset('projects', [job('P1', 'Demo Check Job', 10000, 'Demo Customer A'), job('P2', 'Demo Online Job', 5000, 'Demo Customer B'), job('P3', 'Demo Two Invoice Job', 10000, 'Demo Customer C')]);
+  cset('projects', [job('P1', 'Demo Check Job', 10000, 'Demo Customer A'), job('P2', 'Demo Online Job', 5000, 'Demo Customer B'), job('P3', 'Demo Two Invoice Job', 10000, 'Demo Customer C'), job('P4', 'Demo Office Payment Job', 3000, 'Demo Customer D')]);
   const old = { id: 'CHK-OLD1', type: 'Payment', amount: 1500, date: ago(4), method: 'check', checkNo: '777', payer: 'Demo Customer C', receivedBy: 'Demo PM', receivedByEmail: PMEM, receivedAt: ago(4) + 'T15:00:00Z', receivedOn: ago(4), deposited: false, depositedAt: '', status: 'received by Demo PM — not deposited yet', invId: 'I3b', pid: 'P3' };
   const invs = [{ id: 'I1', pid: 'P1', type: 'client', num: '1001', amt: 10000, status: 'sent', date: ago(20) }, { id: 'I2', pid: 'P2', type: 'client', num: '1002', amt: 5000, status: 'sent', date: ago(15) },
-    { id: 'I3a', pid: 'P3', type: 'client', num: '1003', amt: 4000, status: 'sent', date: ago(30) }, { id: 'I3b', pid: 'P3', type: 'client', num: '1004', amt: 6000, status: 'partial', partialPaid: 1500, amountPaid: 1500, payments: [old], date: ago(10) }];
+    { id: 'I3a', pid: 'P3', type: 'client', num: '1003', amt: 4000, status: 'sent', date: ago(30) }, { id: 'I3b', pid: 'P3', type: 'client', num: '1004', amt: 6000, status: 'partial', partialPaid: 1500, amountPaid: 1500, payments: [old], date: ago(10) }, { id: 'I4', pid: 'P4', type: 'client', num: '1005', amt: 3000, status: 'sent', date: ago(12) }];
   cset('invs', invs); cset('invoices', invs); cset('invoicePayments', { I3b: [old] });
   cset('gc_office_tasks', []); cset('projectDocs', []); cset('gc_commission_paid', {});
 }
@@ -187,7 +187,7 @@ try {
 
   /* ── E. an online payment ── */
   console.log('E. an online payment (customer portal) — no PM action');
-  cset('gc_portal_payments', [{ id: 'pp_demo_1', status: 'paid', invId: 'I2', invNum: '1002', pid: 'P2', amount: 5000, method: 'card', paidAt: new Date().toISOString() }]);
+  cset('gc_portal_payments', [{ id: 'pp_demo_1', status: 'paid', invId: 'I2', invNum: '1002', pid: 'P2', amount: 5000, method: 'card', pi: 'pi_demo_123', paidAt: new Date().toISOString() }]);
   await O.ev(() => { window.__q = window.__q || []; return window._gcAuto5 && window._gcAuto5.pullPays ? window._gcAuto5.pullPays(true) : null; }); await sleep(4000);
   const i2 = await invOf(O, 'I2'), j2 = await projOf(O, 'P2');
   ok(i2.status === 'paid' && /^complet/i.test(j2.status) && j2.pmCloseout && j2.pmCloseout.how === 'paid', 'the online payment books itself → invoice paid → the job Completed, no tap', { inv: i2.status, job: j2.status, co: j2.pmCloseout });
@@ -195,6 +195,25 @@ try {
   await O.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(1500); await openDesk(O, 'P2', 'Demo Online Job'); await sleep(1500);
   const tl2 = await O.ev(() => (document.querySelector('[data-chk-desk="P2"]') || {}).innerText || window._gcPaidChecks.timeline('P2').map(r => r.t).join('\n'));
   ok(/💳 Paid online/.test(tl2), 'the job\'s money timeline: "💳 Paid online …" (recorded by itself)', tl2);
+
+  /* ── E2. a payment the office types in (💵 Record Payment: ACH / cash / card) ── */
+  console.log('E2. the office records an ACH payment (💵 Record Payment)');
+  await O.ev(() => window.gcPaymentLedger.open('I4')); await sleep(1500);
+  await O.ev(() => { document.getElementById('gc-pl-amount').value = '3000'; document.getElementById('gc-pl-method').value = 'ACH'; });
+  await O.ev(() => window.gcPaymentLedger.addPayment()); await sleep(5000);
+  const p4 = ((await O.ev(() => window.idbGet('invoicePayments'))) || {}).I4 || [], p4c = ((cget('invoicePayments') || {}).I4 || []);
+  const e4 = p4.find(x => Math.abs(+x.amount - 3000) < 0.01) || {};
+  ok(e4.method === 'ACH' && /Office Demo/.test(e4.by || '') && /^\d{4}-\d{2}-\d{2}T/.test(e4.at || '') && /^\d{4}-\d{2}-\d{2}$/.test(e4.date || ''), 'the payment is in the payments store with the method, the amount, the date, who recorded it and when', e4);
+  ok(p4c.some(x => Math.abs(+x.amount - 3000) < 0.01 && x.method === 'ACH' && /Office Demo/.test(x.by || '')), '…and in the cloud', { p4c, cloudInv: ((cget('invs') || []).find(x => x.id === 'I4') || {}).status });
+  await O.ev(() => { try { window.gcPaymentLedger.close(); } catch (e) {} }); await sleep(2500);
+  const i4 = await invOf(O, 'I4'), j4 = await projOf(O, 'P4');
+  ok(/^paid$/i.test(i4.status) && /^complet/i.test(j4.status) && j4.pmCloseout && j4.pmCloseout.how === 'paid', 'paid in full by the recorded payment → the invoice paid, the job Completed', { inv: i4.status, job: j4.status, co: j4.pmCloseout || null, by: j4.completedBy || null, cloud: ((cget('projects') || []).find(x => x.id === 'P4') || {}).pmCloseout || null });
+  ok((await O.ev(() => (window.__q || []).filter(x => x.pid === 'P4' && x.o.via === 'paid in full').length)) === 1, 'the commission for it is queued once');
+  const tl4 = await O.ev(() => window._gcPaidChecks.timeline('P4').map(r => r.t).join('\n'));
+  ok(/Payment recorded \d{4}-\d{2}-\d{2} · ACH · \$3,000\.00 .*recorded by Office Demo/.test(tl4), 'the job\'s money panel: method, amount, date and who recorded it', tl4);
+  ok(/Paid online .*Stripe card \(online\).*\$5,000\.00.*customer portal.*receipt pi_demo_123/.test(tl2) || /Paid online .*Stripe card \(online\).*\$5,000\.00.*customer portal.*receipt pi_demo_123/.test(await O.ev(() => window._gcPaidChecks.timeline('P2').map(r => r.t).join('\n'))), 'the online payment\'s row: method, amount, date, recorded by the customer portal', tl2);
+  const tl1 = await O.ev(() => window._gcPaidChecks.timeline('P1').map(r => r.t).join('\n'));
+  ok(/Check #1042 received by Demo PM on \d{4}-\d{2}-\d{2}.* · \$10,000\.00 · .*📷 photo of the check in the job's files/.test(tl1), 'the check\'s row: amount, who, date and the photo (proof)', tl1);
 
   /* ── F. a role without money access ── */
   console.log('F. a superintendent');

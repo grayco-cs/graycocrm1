@@ -404,7 +404,10 @@ function paidCloseout(p, mo, f, lastPay, picked, now){
   if (f && n2(f.retainageHeld) > 0.005) return { ok: false, why: money(f.retainageHeld) + ' retainage still held' };
   var lp = s(lastPay), pk = s(picked);
   if (pk && !(lp && lp > pk)) return { ok: false, why: 'a person picked the status after the last payment', picked: pk };
-  var day = d10(lp) || now.slice(0, 10);
+  /* r294: the Central day of the last payment (a payment at 8 PM Chicago is that day's money, not tomorrow's UTC day) */
+  var ct = function(v){ v = s(v); if (!/T\d/.test(v)) return d10(v); var t = Date.parse(v); if (!isFinite(t)) return d10(v);
+    try { var c = new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); if (/^\d{4}-\d{2}-\d{2}$/.test(c)) return c; } catch (e) {} return d10(v); };
+  var day = ct(lp) || ct(now);
   return { ok: true, paidDay: day, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: 'Paid in full', completedByRole: 'paid',
     paidInFull: true, paidInFullAt: day, pmCloseout: { how: 'paid', at: day, by: 'Paid in full', pm: pmNameOf(p), stampedAt: now }, closeoutWaiting: null, closeoutAsk: null, closeoutReady: null,
     closeoutLog: logLine(p, { at: now, by: 'Paid in full', what: 'every customer invoice paid in full (' + day + ') — Completed, no closeout tap needed' }) } };
