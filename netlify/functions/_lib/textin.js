@@ -159,6 +159,7 @@ async function whoIs(ph){
 /* ── where: exact evidence only ── */
 const DOCWORDS = /\b(plans?|drawings?|specs?|specifications?|addend(?:um|a)|bid (?:form|documents?|set)|blueprints?)\b/i;
 const RECEIPT = /\b(receipts?|rcpts?)\b/i;
+const SPEND = /\b(expens(?:e|es|ed)|spent|bought|purchased)\b/i;   /* patch TEXTRECEIPT: a photo with these words is a receipt too */
 const GENERAL = /(^|\s)(general|for general|general files?|general docs?)(\s|$|[.!])/i;
 const SUF = /^(st|street|rd|road|dr|drive|ave|avenue|ln|lane|ct|court|blvd|boulevard|way|pl|place|pkwy|parkway|hwy|highway|cir|circle|trl|trail|cv|cove|ter|terrace|loop|pike)$/i;
 function streetKey(a){ const m = /^\s*(\d{1,6})\s+(?:(?:n|s|e|w|north|south|east|west)\.?\s+)?([A-Za-z0-9]+)(?:\s+([A-Za-z]+))?/.exec(s(a)); if (!m || /^\d+$/.test(m[2]) || SUF.test(m[2])) return ''; return norm(m[1] + ' ' + m[2]); }
@@ -210,7 +211,7 @@ function decide(text, ctx){
   if (hits.length === 1) { const h = hits[0]; return { kind: h.kind, id: h.id, title: h.title, why: h.why.join(' + ') }; }
   return { unsure: true, why: hits.length + ' places named', cands: hits.slice(0, 6).map(h => ({ kind: h.kind, id: h.id, title: h.title, why: h.why.join(' + ') })) };
 }
-function intent(text){ if (RECEIPT.test(text)) return 'receipt'; if (GENERAL.test(' ' + text + ' ')) return 'general'; return ''; }
+function intent(text){ if (RECEIPT.test(text) || SPEND.test(text)) return 'receipt'; if (GENERAL.test(' ' + text + ' ')) return 'general'; return ''; }
 
 /* ── context (last 10 minutes, by e-mail) ── */
 async function ctxRead(email){
@@ -245,6 +246,8 @@ async function inbound(p, opt){
     /* files they texted in the last 10 minutes still waiting → this text may name their place */
     /* (patch PMTEXT: items held for a PO wait 48 hours) */
     const waiting = (await listOf()).filter(x => x && x.status === 'unfiled' && low(x.by && x.by.email) === who.email && Date.parse(x.at || 0) >= _D.now() - (x.held && !x.held.done ? HOLD_MS : WINDOW_MS) && (x.words || arr0(x.heldWords).length || !arr(x.files).every(f => !f.ref)));   /* PMTEXT3: + held words */
+    /* patch TEXTRECEIPT: a texted expense with no photo (a lost receipt) → that job's expense, or one ask */
+    if (!waiting.length && TX().isExpenseText(body)) { const ex = await textExpense(p, who, body, at, sid); if (ex) return ex; }
     await ctxAdd(who.email, { at, body: clip(body, 500), sid });
     if (!waiting.length) return null;
     const ctx = await placesCtx();
@@ -327,6 +330,12 @@ async function processMms(p, who){
   const recent = (await listOf()).filter(x => x && x.id !== id && low(x.by && x.by.email) === who.email && Date.parse(x.at || 0) >= _D.now() - WINDOW_MS).sort((a, b) => s(b.at).localeCompare(s(a.at)));
   const ctx = await placesCtx();
   if (body) await ctxAdd(who.email, { at, body: clip(body, 500), sid });
+  /* patch TEXTRECEIPT: a photo / PDF within 10 minutes of the expense they texted → that expense's receipt (unless the words name another job) */
+  const pend = prev.slice().reverse().find(x => x && x.exp && x.exp.mail && !x.exp.got);
+  if (pend && files.length && files.every(f => /^image\/|^application\/pdf$/.test(f.type))) {
+    const d0 = said ? decide(said, ctx) : null;
+    if (!d0 || (!d0.unsure && d0.kind === 'job' && s(d0.id) === s(pend.exp.pid))) { const r0 = await expenseReceipt(p, who, pend, { id, at, body, files, skipped, prev }); if (r0) return r0; }
+  }
   /* where: this text's words → the last 10 minutes' texts (newest first) → where their previous files went */
   let target = null, how = '', unsure = null, it = intent(said);
   const tries = [{ t: said, how: 'this text' }].concat(prev.slice().reverse().map(x => ({ t: s(x.body), how: 'their text at ' + hm(x.at) })));
@@ -342,6 +351,11 @@ async function processMms(p, who){
   /* patch PMTEXT: a PM / APM / super / estimator / the office / an admin (by role) — the PO anywhere ("PO 3797" too); each item is read
      and goes to its own spot on the job. No job → "Which PO?" once and the items wait in 📥 Unsorted (PMTEXT4, owner 12/10: never the
      sender's "only open job", however many jobs they have). */
+  /* patch TEXTRECEIPT: no receipt words, but every picture (up to 3) reads clearly as a store receipt → the receipts intake; unsure → as before */
+  if (!who.pm && !it && target && target.kind === 'job' && files.length && files.length <= 3 && files.every(f => /^image\//.test(f.type)) && !PT().keywords(said).length) {
+    let all = true; for (const f of files) { if (!(await readsAsReceipt(f))) { all = false; break; } }
+    if (all) it = 'receipt';
+  }
   let pmGo = false, pmHold = false;
   if (who.pm && files.length && it !== 'general' && !(target && (target.kind === 'bid' || target.kind === 'lead'))) {
     const pj = PT().poJobs(said, ctx.jobs);
@@ -355,6 +369,8 @@ async function processMms(p, who){
         try { read = await _D.readText(f.buf, EXT[f.type] || 'bin', f.type); } catch (e) { read = null; }
       }
       f.cls = PT().classify(f, said, read);
+      /* patch TEXTRECEIPT: a picture with no words that reads clearly as a store receipt → Receipts (unsure → a photo, as before) */
+      if (pmGo && files.length <= 3 && f.cls.kind === 'photo' && f.cls.by === 'type' && await readsAsReceipt(f)) f.cls = { kind: 'receipt', by: 'read', why: 'the picture reads as a store receipt', signed: false };
     }
   }
   if (it === 'receipt' && files.length && !pmGo && !pmHold) target = { kind: 'receipt', id: 'receipt', title: '', why: 'the word receipt', job: target && target.kind === 'job' ? target : null };
@@ -614,6 +630,87 @@ async function fileTo(rec, t, o){
   return { ok: true, target, files: files.length };
 }
 
+/* ── patch TEXTRECEIPT: texted receipts and texted expenses (lost receipts) ── */
+function TX(){ return require('./textexpense.js'); }
+/* the existing reader (doc-post textOf) says, clearly, a store receipt: the receipt kind only, a total with cents, and tax / tender / thanks */
+function receiptWords(t){
+  t = s(t); if (t.length < 20) return false;
+  let P = null; try { P = require('./docpost.js').parse(t, ''); } catch (e) { return false; }
+  if (!P || P.kind !== 'receipt' || arr0(P.kinds).some(k => k !== 'receipt' && k !== 'invoice')) return false;
+  return /\btotal\b[^\n]{0,40}\d+\.\d{2}/i.test(t) && /\b(sub\s*-?\s*total|tax|change\s+due|visa|mastercard|amex|discover|debit|cash|thank\s+you)\b/i.test(t);
+}
+async function readsAsReceipt(f){
+  if (!f || !f.buf || !/^image\//.test(s(f.type))) return false;
+  let r = null; try { r = await _D.readText(f.buf, EXT[f.type] || 'jpg', f.type); } catch (e) { r = null; }
+  return receiptWords(r && r.text);
+}
+/* the ONE job a texted expense names: PO / job number, street, customer full name, full job name — two or none → null (+ why) */
+function expenseJob(body, ctx){
+  const ids = {}, why = {};
+  const d = decide(body, ctx);
+  if (d && d.unsure) { arr(d.cands).forEach(c => { ids[c.kind + ':' + c.id] = 1; }); }
+  else if (d) { ids[d.kind + ':' + d.id] = 1; why[d.kind + ':' + d.id] = d.why; }
+  PT().poJobs(body, ctx.jobs).forEach(x => { const k = 'job:' + s(x.p.id); ids[k] = 1; if (!why[k]) why[k] = x.why; });
+  const keys = Object.keys(ids);
+  if (keys.length !== 1 || keys[0].indexOf('job:') !== 0) return { p: null, n: keys.length };
+  const p = ctx.jobs.find(x => 'job:' + s(x.id) === keys[0]);
+  return p ? { p, why: s(why[keys[0]]) || 'exact match', n: 1 } : { p: null, n: 0 };
+}
+async function textExpense(p, who, body, at, sid){
+  const ph = phone10(p.From), key = sid || hash(ph + '|' + body + '|' + at.slice(0, 16)), tiId = 'TX_' + key;
+  if ((await listOf()).some(x => x && x.id === tiId)) return { handled: true, staff: who.email, skipped: 'already handled' };
+  const ctx = await placesCtx(), J = expenseJob(body, ctx), p0 = J.p;
+  const remove = p0 ? [jobPO(p0), s(p0.client || p0.customer || p0.clientName), s(p0.name)] : [];
+  const P = TX().parse(body, _D.now(), { remove });
+  const name = s(who.name) || who.email;
+  if (!p0 || P.amount == null) {
+    /* nothing recorded: one ask, the text in 📱 Texted in + ONE Office To-Do */
+    const why = P.amount == null ? (P.amounts.length > 1 ? 'more than one amount' : 'no amount') : (J.n > 1 ? 'more than one job named' : 'no job named exactly');
+    const rec = { id: tiId, at, by: { email: who.email, name }, text: clip(body, 1500), ctx: [], files: [], skipped: [], status: 'unfiled', target: null, cands: [], kind: 'expense', expense: { why, amount: P.amount, vendor: P.vendor, what: P.what, date: P.date } };
+    const saved = await save(rec);
+    if (saved === 'dup') return { handled: true, staff: who.email, skipped: 'already handled' };
+    try { await _D.officeTodo('textin_' + tiId, '📱 ' + clip(name, 40) + ' texted an expense — not logged (' + why + ')', '"' + clip(body, 160) + '" — It needs the amount and ONE job (PO or street address). CRM → 📱 Texted in (' + site() + '/?textin=1). Nothing was booked.', { kind: 'textin', textinId: tiId }); } catch (e) {}
+    await ctxAdd(who.email, { at, body: clip(body, 500), sid });
+    const reply = 'GrayCo: Not logged — ' + (P.amount == null ? 'I need the amount' : 'not sure which job') + '. Text the amount and the job\'s PO or street address together (like "expense $45.20 Home Depot PO T601").';
+    const sent = await answer(ph, reply, p.To, who, at);
+    return { handled: true, kind: 'expense ask', staff: who.email, id: tiId, recorded: false, why, reply, sent };
+  }
+  const title = jobTitle(p0), po = jobPO(p0), label = P.vendor || P.what || 'expense', mid = 'MM-' + hash('textexpense|' + key);
+  const job = { pid: s(p0.id), name: title, address: s(p0.address || p0.jobAddress), po, pm: s(p0.pm || p0.projectManager), conf: 100, why: J.why + ' (texted by ' + name + ')' };
+  /* the expense (the same fields as an expense on the job; lostReceipt: true like the CRM's "Lost receipt — post the expense") */
+  const exp = { amount: P.amount, amt: P.amount, vendor: P.vendor, what: P.what, desc: clip((P.vendor ? P.vendor + (P.what ? ' — ' + P.what : '') : P.what) || 'Texted expense', 120), date: P.date,
+    paidWith: P.paidWith, cardLast4: P.cardLast4, pid: job.pid, po, job: title, lostReceipt: true, source: 'text', who: { email: who.email, name }, when: at, text: clip(body, 300) };
+  const mrec = { id: mid, kind: 'receipt', at, from: who.email, fromName: name, subject: clip('Lost receipt — ' + TX().money(P.amount) + ' ' + label + ' — texted in by ' + name, 200), text: clip(body, 1500),
+    files: [], skipped: [], via: '📱 text', vias: ['📱 text'], cameTo: [], mids: [], textin: tiId, textExpense: true, lostReceipt: true, source: 'text', po, exp,
+    si: { v: 1, route: 'book', why: job.why, placedBy: job.why, job, top: [job], read: { vendor: P.vendor || P.what, total: P.amount, invoiceDate: P.date, po }, at } };
+  let w = null; try { w = await _D.listUpdate('gc_mail_money', l => l.some(x => x && x.id === mid) ? null : { list: l.concat([mrec]).slice(-800), check: l2 => l2.some(x => x && x.id === mid) }); } catch (e) { w = null; }
+  if (!w || w.ok === false) return null;   /* not kept: the text goes on as before */
+  const target = { kind: 'job', id: job.pid, title, why: J.why, expense: true, moneyId: mid }; if (po) target.po = po;
+  await save({ id: tiId, at, by: { email: who.email, name }, text: clip(body, 1500), ctx: [], files: [], skipped: [], status: 'filed', target, cands: [], kind: 'expense', expense: exp, filedAt: at, filedBy: 'text (exact match)' });
+  await ctxAdd(who.email, { at, body: clip(body, 500), sid, exp: { mail: mid, ti: tiId, pid: job.pid, title, amount: P.amount, label } });
+  const reply = 'GrayCo: Logged ' + TX().money(P.amount) + ' ' + label + ' → ' + title + ' (no receipt). Text a photo if you find it.';
+  const sent = await answer(ph, reply, p.To, who, at);
+  return { handled: true, kind: 'expense', staff: who.email, id: tiId, recorded: true, moneyId: mid, target, expense: exp, reply, sent };
+}
+/* the photo that follows a texted expense: it becomes that expense's receipt (gc_mail_money: files + lostReceipt false) */
+async function expenseReceipt(p, who, pend, o){
+  const e = pend.exp, at = o.at, name = s(who.name) || who.email, ph = phone10(p.From);
+  const fl = o.files.map(f => ({ name: f.name, type: f.type, size: f.size, ref: f.ref, sha: f.sha }));
+  let found = false;
+  try { await _D.listUpdate('gc_mail_money', l => { const r = l.find(x => x && x.id === e.mail); if (!r) return null; found = true; if (arr(r.files).length) return null;
+    r.files = fl; r.lostReceipt = false; r.receiptFound = at; r.receiptBy = name; if (r.exp) { r.exp.lostReceipt = false; r.exp.receiptFound = at; }
+    return { list: l, check: l2 => l2.some(x => x && x.id === e.mail && arr(x.files).length) }; }); } catch (err) { found = false; }
+  if (!found) return null;
+  const target = { kind: 'receipt', id: 'receipt', title: s(e.title), why: 'the expense they texted at ' + hm(pend.at), moneyId: e.mail, expense: true };
+  const saved = await save({ id: o.id, at, by: { email: who.email, name }, text: clip(o.body, 1500), ctx: o.prev.slice(-4).map(x => ({ at: x.at, body: clip(x.body, 300) })), files: fl, skipped: o.skipped.slice(0, 10), status: 'filed', target, cands: [], filedAt: at, filedBy: 'text (' + target.why + ')' });
+  if (saved === 'dup') return { handled: true, staff: who.email, skipped: 'already handled' };
+  try { await _D.kvCas(CTX, v => { const c = obj(v), l = arr(c[low(who.email)]), row = l.find(x => x.exp && x.exp.mail === e.mail); if (!row) return undefined; row.exp.got = at; return c; }); } catch (err) {}
+  let reply = 'GrayCo: Receipt attached → ' + TX().money(e.amount) + ' ' + s(e.label) + ' (' + s(e.title) + ').';
+  if (o.skipped.length) reply += ' ' + o.skipped.length + ' file' + (o.skipped.length === 1 ? '' : 's') + ' did not come through. ' + LIMIT_TEXT;
+  const sent = await answer(ph, reply, p.To, who, at);
+  return { handled: true, kind: 'expense receipt', staff: who.email, id: o.id, files: fl.length, target, reply, sent };
+}
+
 /* ── the CRM's 📱 Texted in (textin.js) ── */
 async function list(o){
   o = o || {};
@@ -646,4 +743,4 @@ async function act(who, b){
   return { ok: true, item: (await listOf()).find(y => y && y.id === x.id) || null, target: r.target };
 }
 
-module.exports = { wordsOnly, whoIs, pmFile, HOLD_MS, KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };
+module.exports = { textExpense, expenseReceipt, receiptWords, expenseJob, wordsOnly, whoIs, pmFile, HOLD_MS, KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };

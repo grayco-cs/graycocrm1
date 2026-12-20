@@ -66,7 +66,7 @@ const KW = [
   ['estimate', /\b(?:estimates?|proposals?|quotes?|bids?)\b/i],
   ['contract', /\b(?:contracts?|agreements?)\b/i],
   ['bill', /\b(?:invoices?|bills?)\b/i],
-  ['receipt', /\b(?:receipts?|rcpts?)\b/i],
+  ['receipt', /\b(?:receipts?|rcpts?|expens(?:e|es|ed)|spent|bought|purchased)\b/i],   /* patch TEXTRECEIPT: "expense T601" + a photo is a receipt */
   ['permit', /\bpermits?\b/i],
   ['coi', /\bcoi\b|\bcertificates?\s+of\s+insurance\b|\binsurance\b/i],
   ['w9', /\bw-?9s?\b/i],
