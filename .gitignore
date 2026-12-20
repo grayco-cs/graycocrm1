@@ -1,2 +1,9 @@
 # patch LOADSPLIT: written by tools/build_split.mjs at deploy time
 /gcb/
+
+# Stripe coding guides installed for Claude sessions (not part of the CRM)
+/.agents/
+/.claude/skills/
+/skills-lock.json
+# Claude session worktrees
+/.claude/worktrees/
