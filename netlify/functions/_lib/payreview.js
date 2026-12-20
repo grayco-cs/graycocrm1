@@ -271,7 +271,7 @@ function isJobPm(u, p){
 /* the PM's closeout date ('' = not closed out). Only a PM press / confirm, or an Admin's waiver, counts — never an automation. */
 function pmCloseoutAt(p){
   var c = p && p.pmCloseout; if (!c || typeof c !== 'object' || c.auto === true || c.undone) return '';
-  if (c.how !== 'pm' && c.how !== 'waived' && c.how !== 'staff') return '';   /* STAFFCLOSE (owner 12/15): an admin / the office may close out any job */
+  if (c.how !== 'pm' && c.how !== 'waived' && c.how !== 'staff' && c.how !== 'paid') return '';   /* STAFFCLOSE (owner 12/15): an admin / the office may close out any job; PAIDCHECKS (owner 12/19): paid in full closes it out */
   return d10(c.at);
 }
 /* the closeout checklist from facts the page / server gathers about one job:
@@ -387,6 +387,27 @@ function waiveCloseout(p, who, f, pmActive, reason, now){
   return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: 'admin',
     pmCloseout: { how: 'waived', at: now, by: by, byId: s(who.id), pm: pmNameOf(p), reason: s(reason).slice(0, 300) }, closeoutLog: logLine(p, { at: now, by: by, what: 'PM closeout waived (' + (pmNameOf(p) || 'PM') + ' no longer active): ' + s(reason).slice(0, 300) }) },
     msg: 'PM closeout waived by ' + by + ' — the job is Complete (final).' };
+}
+/* PAIDCHECKS (owner 12/19: "If jobs are paid in full then job is immediately changed to completed and no close out tabs need to be
+   clicked"): the job's customer invoices paid in full → Completed, closed out by "Paid in full" (how 'paid'), on the day the last
+   payment came in. One rule for every computer (pmcloseout.js runs it after every invoice save, on load and on the heartbeat).
+   p: the job; mo: moneyOpen(p, …); f: { retainageHeld } (optional); lastPay: the newest payment time on its invoices (ISO / day);
+   picked: when a person last picked the job's status by hand (ISO, '' = never). → { ok, why, patch, paidDay }.
+   Never: archived / cancelled / lost / bid / lead / history jobs, a job already Complete, money still open (or nothing billed), or a
+   status a person picked AFTER the last payment (a person's pick is undone only when a new payment comes in after it). */
+var PAID_SKIP = /archiv|cancel|lost|dead|declin|^bid|bidding|^lead|estimate|prospect/i;
+function paidCloseout(p, mo, f, lastPay, picked, now){
+  p = p || {}; now = s(now) || new Date().toISOString();
+  if (!p.id || p.archived || p.deleted || p.importedHistory || p.historyOnly || PAID_SKIP.test(s(p.status))) return { ok: false, why: 'not a job this rule touches' };
+  if (isDone(p.status)) return { ok: false, why: 'already complete' };
+  if (!mo || mo.ok !== true || !(n2(mo.billed) > 0.005)) return { ok: false, why: mo && mo.msg ? mo.msg : 'nothing billed yet' };
+  if (f && n2(f.retainageHeld) > 0.005) return { ok: false, why: money(f.retainageHeld) + ' retainage still held' };
+  var lp = s(lastPay), pk = s(picked);
+  if (pk && !(lp && lp > pk)) return { ok: false, why: 'a person picked the status after the last payment', picked: pk };
+  var day = d10(lp) || now.slice(0, 10);
+  return { ok: true, paidDay: day, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: 'Paid in full', completedByRole: 'paid',
+    paidInFull: true, paidInFullAt: day, pmCloseout: { how: 'paid', at: day, by: 'Paid in full', pm: pmNameOf(p), stampedAt: now }, closeoutWaiting: null, closeoutAsk: null, closeoutReady: null,
+    closeoutLog: logLine(p, { at: now, by: 'Paid in full', what: 'every customer invoice paid in full (' + day + ') — Completed, no closeout tap needed' }) } };
 }
 /* every save of the jobs list: a job newly set to Complete / Completed / Closed WITHOUT the PM's closeout is put back to what it was
    (pipeline drag, status dropdowns, bulk edits, 100 %, automations, stage sync) and marked closeoutAsk — the PM's to-do.
@@ -513,7 +534,7 @@ var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN:
   addDays: addDays, dow: dow, money: money,
   is1099: is1099, payFreqOf: payFreqOf, allowedFreqs: allowedFreqs, fixFreq: fixFreq, normalizeFreqs: normalizeFreqs, runPerYear: runPerYear,   /* PAYBIWEEKLY */
   PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
-  jobStage: jobStage, pressComplete: pressComplete, confirmCloseout: confirmCloseout, waiveCloseout: waiveCloseout, guardSave: guardSave, gateJobs: gateJobs, moneyOpen: moneyOpen };
+  jobStage: jobStage, pressComplete: pressComplete, confirmCloseout: confirmCloseout, waiveCloseout: waiveCloseout, guardSave: guardSave, gateJobs: gateJobs, moneyOpen: moneyOpen, paidCloseout: paidCloseout };
 if (root) root._gcPayReviewCore = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : null);

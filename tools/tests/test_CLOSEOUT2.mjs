@@ -6,7 +6,7 @@
 //   D. the card handler (closeout2.js) and the approved-change list: one change per decision
 //   E. the closeout rules: only the money stops a closeout; the papers are ticks
 //   F. the page: applying a payment (part / full), an own-lead decision, a charge never moved; ✅ Close out job starts the commission and
-//      sends "job closed out"; the paid-in-full heartbeat no longer queues commission; the payment sheet; no page timers added
+//      sends "job closed out"; PAIDCHECKS (12/19): paid in full → Completed with no tap, commission queued once; the payment sheet; no page timers added
 //   G. (CLOSEOUT2b) 📨 Send on a draft PO e-mails the supplier directly — 1 e-mail, 0 approval cards; a draft alone → 0 e-mails
 //   H. (CLOSEOUT2b) the one-time owner-default pass on the stored switches — applied once, a person's later change kept
 //   J. (CLOSEOUT2d) the phone's 🚚 Order: a draft, then 📨 Send → 1 e-mail, 0 cards  ·  K. (CLOSEOUT2d) the company default commission record
@@ -468,14 +468,15 @@ else {
     const card = await D.p.evaluate(() => { const c = document.querySelector('[data-pmco-card]'); return c ? { txt: c.innerText, req: c.querySelectorAll('[data-pmco-req]').length, enc: c.querySelectorAll('[data-pmco-enc]').length, btn: (c.querySelector('[data-pmco="complete"]') || {}).textContent } : null; });
     ok(card && card.btn === '✅ Close out job' && card.req === 2 && card.enc >= 5 && /encouraged, not required/.test(card.txt) && /✓ Final photos/.test(card.txt) && /○ Lien waivers/.test(card.txt), 'F14 the closeout card: the money (needed) and the papers as ticks (encouraged), "✅ Close out job"', card);
     if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await D.p.screenshot({ path: path.join(SHOTS, 'closeout_checklist_desktop.png'), fullPage: true }); }
-    await D.p.evaluate(() => window._gcAutoCompletePaidJobs());
-    const q0 = await D.p.evaluate(() => window.__q.length);
-    ok(q0 === 0, 'F15 the paid-in-full heartbeat no longer starts the commission');
-    await D.p.click('[data-pmco="complete"]'); await D.p.waitForTimeout(500);
+    /* PAIDCHECKS (owner 12/19): paid in full → Completed at once, no closeout tap; what the tap started starts here (replaces F15–F18 of 12/17) */
+    await D.p.evaluate(() => window._gcAutoCompletePaidJobs()); await D.p.waitForTimeout(500);
     const after = await D.p.evaluate(() => ({ q: window.__q, ev: window.__ev, p: window._crm.projects[0] }));
-    ok(after.p.status === 'completed' && after.p.pmCloseout.how === 'pm' && /^\d{4}-\d{2}-\d{2}$/.test(after.p.checkup11Due || ''), 'F16 the PM\'s tap → Completed (final), closed out by the PM, the 11-month check-up date set', after.p);
-    ok(after.q.length === 1 && after.q[0].pid === 'JC' && after.q[0].o.via === 'closeout', 'F17 the tap starts the PM\'s commission for that job (queued for the pay run)', after.q);
-    ok(after.ev.length === 1 && after.ev[0].pid === 'JC' && after.ev[0].how === 'pm', 'F18 the tap sends "job closed out" (gc:job-closed-out) for the customer portal — no text sent here', after.ev);
+    ok(after.p.status === 'completed' && after.p.pmCloseout && after.p.pmCloseout.how === 'paid' && after.p.completedBy === 'Paid in full' && /^\d{4}-\d{2}-\d{2}$/.test(after.p.checkup11Due || ''), 'F15 paid in full → Completed (final) with no tap, closed out by "Paid in full", the 11-month check-up date set', after.p);
+    ok(after.q.length === 1 && after.q[0].pid === 'JC' && after.q[0].o.via === 'paid in full' && /^\d{4}-\d{2}-\d{2}$/.test(after.q[0].o.turnedIn), 'F16 the PM\'s commission for that job is queued (turned in on the paid-in-full day)', after.q);
+    ok(after.ev.length === 1 && after.ev[0].pid === 'JC' && after.ev[0].how === 'paid', 'F17 "job closed out" (gc:job-closed-out) is sent for the customer portal — no text sent here', after.ev);
+    await D.p.evaluate(() => window._gcAutoCompletePaidJobs()); await D.p.waitForTimeout(300);
+    const again = await D.p.evaluate(() => ({ q: window.__q.length, ev: window.__ev.length, btn: !!document.querySelector('[data-pmco="complete"]'), stage: (document.querySelector('[data-pmco-card]') || {}).getAttribute ? document.querySelector('[data-pmco-card]').getAttribute('data-pmco-stage') : '' }));
+    ok(again.q === 1 && again.ev === 1 && !again.btn && again.stage === 'final', 'F18 once only (the rule runs again: nothing more); the card says Complete (final) — no ✅ Close out job to tap', again);
     /* the payment sheet */
     await D.p.evaluate(() => { location.hash = '#paymatch=PAYb'; }); await D.p.waitForTimeout(600);
     const sh = await D.p.evaluate(() => { const o = document.getElementById('gc-pmx-ov'); return o ? { txt: o.innerText, n: o.querySelectorAll('[data-pmx-pick]').length } : null; });

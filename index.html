@@ -338723,6 +338723,7 @@ W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, roles
 <script src="payreview-ui.js" id="gc-patch-payreview"></script>   <!-- PAYREVIEW: every 2 weeks, ADP gross + hours from the approved run, one file per company -->
 <script src="contractadmin.js" id="gc-patch-contractadmin"></script>   <!-- CONTRACTADMIN (owner 12/14): pay contracts are admin only; the office sees the pay -->
 <script src="pmcloseout.js" id="gc-patch-pmcloseout"></script>
+<script src="paidchecks.js" id="gc-patch-paidchecks"></script>   <!-- PAIDCHECKS (owner 12/19): 🧾 Got a check (PM / APM / Admin), Checks to deposit (office), the job's payments timeline -->
 <script src="paymatch-ui.js" id="gc-patch-closeout2"></script>   <!-- __GC_PATCH_CLOSEOUT2__ (owner 12/17): "💵 Which invoice is this payment for?" sheet -->   <!-- PMCLOSEOUT (owner 12/14): the PM's own closeout makes a job Complete and releases the PM's job pay -->
 <script src="moneyreview.js"></script>   <!-- patch MONEYREVIEW: pay app = the invoice, the Retainage tile, the bank payment file -->
 <script src="moneystrip.js"></script>   <!-- patch MONEYSTRIP: Contract first, costs waiting for approval (tap to approve), needs contract amount -->

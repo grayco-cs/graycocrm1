@@ -18,6 +18,9 @@
 //   E. ROLE CHANGE: an Estimator becomes the Superintendent — his open bids / estimates handed over? his screens?
 //   F. THE ADMIN WHO IS ALSO THE MAIN ESTIMATOR: 40 open bids — his home and Leads stay fast and clear.
 //        MPM_SKIP=A,B,… skips phases (C–F need B); MPM_X=5 the team-run size.
+//   PAIDCHECKS part C (owner 12/19 "a code not a switch"): by default the harness has docs/pm-own-work.sql "pasted" (record store,
+//        write-back, the per-person rule) and NO storage switch is set: C3 (a PM's browser holds only his own jobs) must pass with the
+//        CRM turning the pieces on by itself; C3s checks it did (its _gcScope.switches() all on, by itself). MPM_STORE=0 = nothing pasted.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const REPO = path.resolve(process.argv[2] || '.');
 const SHOTS = process.argv[3] || process.env.MPM_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/multipm';
@@ -27,6 +30,7 @@ const { sleep, cset, cget, waitFor } = H;
 /* the harness keeps every write's whole value (and the one before): with whole lists from 12 browsers that is gigabytes — only sizes are kept */
 setInterval(() => { for (const w of H.writes) { if (w.value !== undefined) { delete w.value; delete w.prev; } } }, 2000).unref();
 const SKIP = new Set(String(process.env.MPM_SKIP || '').split(',').filter(Boolean));
+const STORE = process.env.MPM_STORE !== '0';   /* PAIDCHECKS part C: the one paste (docs/pm-own-work.sql) is in; no switches */
 
 /* ── the report ── */
 const ROWS = [];
@@ -94,6 +98,14 @@ function world(x){
   ['vendors', 'invs', 'timesheets', 'punch', 'expenses', 'dailyLogs', 'gc_office_tasks'].forEach(k => cset(k, []));
   cset('gc_automation_pause', { on: false });
   Object.assign(WORLD, { users, jobs, leads });
+  /* PAIDCHECKS part C: the owner has pasted docs/pm-own-work.sql once (the harness's stand-in for the database pieces: record store,
+     write-back, per-person rule, a day later). NO switches are set anywhere — the CRM must turn each piece on by itself.
+     MPM_STORE=0 runs the old way (nothing pasted: everything off, as before). */
+  if (STORE) {
+    const prof = r => /^assistant project manager$/i.test(r) ? 'apm' : /^project manager$/i.test(r) ? 'pm' : /^estimator$/i.test(r) ? 'estimator' : /superintendent/i.test(r) ? 'super' : /crew|field/i.test(r) ? 'field' : /^insurance$/i.test(r) ? 'insurance' : /office/i.test(r) ? 'office' : '';
+    H.SS.staff = {}; STAFF.concat(EXTRA).forEach(p => { if (/admin/i.test(p.role)) return; H.SS.staff[p.email] = { profile: prof(p.role), scope_all: /office/i.test(p.role), payroll: /office/i.test(p.role), mkt: /marketing/i.test(p.role) }; });
+    H.SS.on = true; H.SS.writeback = true; H.SS.scope2d = true; H.SS.ready = true; H.ssBackfill(); cset('gc_pm_own_work', { v: 1, installed_at: '2026-12-01T12:00:00Z' });
+  }
   const bytes = ['projects', 'leads', 'schedule', 'projectDocs', 'estimates'].map(k => k + ' ' + (JSON.stringify(cget(k)).length / 1024).toFixed(0) + ' KB');
   num('W' + X, 'the made-up ' + X + '× store (' + users.length + ' staff, ' + leads.length + ' leads, ' + jobs.length + ' jobs, ' + sched.length + ' schedule rows, ' + docs.length + ' documents, ' + ests.length + ' estimates): ' + bytes.join(', '));
 }
@@ -272,6 +284,7 @@ try {
         out.nudge = !!(window._gcNudge && window._gcNudge.canNudge && window._gcNudge.canNudge());
         out.give = !!(window._gcNudge && window._gcNudge.canGive && window._gcNudge.canGive());
         out.assignAny = !!(window._gcLeadsHub && window._gcLeadsHub.canAssign && window._gcLeadsHub.canAssign());
+        try { out.sw = window._gcScope && window._gcScope.switches ? window._gcScope.switches() : null; out.swSet = localStorage.getItem('gc_storage_sw'); out.auto = window._gcScope && window._gcScope.auto ? window._gcScope.auto() : null; } catch (e) {}   /* PAIDCHECKS part C */
         return out; }, PAYRATE).catch(e => ({ err: String(e).slice(0, 200) }));
       const m = mine(p);
       r.ownLeadsSeen = m.leads.filter(id => (r.leads || []).includes(id)).length; r.ownLeads = m.leads.length;
@@ -294,6 +307,8 @@ try {
     }
     const leaky = staffRoles.filter(p => ROLEDATA[p.key] && ROLEDATA[p.key].idbJobs >= N.jobs);
     ok('C3', leaky.length === 0, 'other people\'s jobs (contract amounts, customers) never reach a PM / APM / estimator\'s browser (IndexedDB)', 'full job list on disk for: ' + leaky.map(p => p.key + ' (' + ROLEDATA[p.key].idbJobs + ' jobs, ' + ROLEDATA[p.key].idbLeads + ' leads)').join(', ') + ' — MYSCOPE hides on screen only (index.html:314801)');
+    if (STORE) { const notAuto = SIGNED.filter(p => ROLEDATA[p.key] && !(ROLEDATA[p.key].sw && ROLEDATA[p.key].sw.gc_rec_read && ROLEDATA[p.key].sw.gc_rec_write && ROLEDATA[p.key].sw.gc_kvpatch_on && !ROLEDATA[p.key].swSet && !(cget('gc_storage_switches'))));
+      ok('C3s', notAuto.length === 0, 'with docs/pm-own-work.sql pasted and NO switch set, every browser turned the storage pieces on by itself (gc_rec read / write, list patch)', notAuto.map(p => p.key + ' ' + J({ sw: ROLEDATA[p.key].sw, set: ROLEDATA[p.key].swSet, auto: ROLEDATA[p.key].auto })).join(' · ')); }
     const payLeak = staffRoles.filter(p => ROLEDATA[p.key] && (ROLEDATA[p.key].payInMem || ROLEDATA[p.key].idbPay));
     ok('C4', payLeak.length === 0, 'pay rates never reach a non-admin\'s browser', payLeak.map(p => p.key + (ROLEDATA[p.key].payInMem ? ' memory' : '') + (ROLEDATA[p.key].idbPay ? ' disk' : '')).join(', '));
     const scr = staffRoles.filter(p => { const r = ROLEDATA[p.key]; return r && (r.budgets || (r.v_payroll || {}).pay || (r.v_admin || {}).addEmp || (r.nav || []).some(n => /Payroll|Accounting|⚙ Admin|Integrations/.test(n))); });

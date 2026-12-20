@@ -1,8 +1,10 @@
-// test_HEALTH_PAIDBEAT — a fully paid job is never set to Completed by the "paid in full" heartbeat, even on a slow phone.
-//   Owner 12/14 (PMCLOSEOUT) + 12/17 (CLOSEOUT2): no automation completes a job; the job's PM (or an admin / the office) closes it out,
-//   and the PM's commission starts at that tap. pmcloseout.js replaces the old heartbeat, but on a slow phone / busy computer the old
-//   one ran first (seen in the health sweep 12/19: three paid jobs "Marked complete by paid in full" before pmcloseout.js was in).
-//   Here pmcloseout.js arrives 3 minutes late (a slow connection) while the CRM is open and signed in: the paid job must stay open.
+// test_HEALTH_PAIDBEAT — the "paid in full" heartbeat completes a job through ONE code path only, even on a slow phone.
+//   PAIDCHECKS (owner 12/19, replaces 12/14 + 12/17): "If jobs are paid in full then job is immediately changed to completed and no
+//   close out tabs need to be clicked." The one path is pmcloseout.js paidRule (Completed by "Paid in full", the PM's commission queued
+//   once, turned in on the paid-in-full day). The OLD heartbeat function in the page (completedBy "paid in full", its own commission
+//   call) must never run — on a slow phone it ran before pmcloseout.js was in (health sweep 12/19).
+//   Here pmcloseout.js arrives 3 minutes late (a slow connection): before it is in the paid job is left alone (the old function never
+//   runs); once it is in, the job is Completed by the one path, closed out by "Paid in full".
 //   Made-up data only.   node tools/tests/test_HEALTH_PAIDBEAT.mjs <repo>
 import path from 'path';
 const BUILD = path.resolve(process.argv[2] || '.');
@@ -35,12 +37,16 @@ try {
   if (process.env.HEALTH_SHOTS) { await A.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(2500); await A.page().screenshot({ path: process.env.HEALTH_SHOTS + '/paidbeat_projects_before_closeout_rules.png' }).catch(() => {}); }
   console.log('   (the "paid in full" heartbeat ran ' + early.beatRuns + ' time(s) before the closeout rules were in: ' + !early.closeoutLoaded + ')');
   const cloud = (cget('projects') || []).find(p => p.id === 'JPAID') || {};
-  ok(!/complet|closed/i.test(String(early.status)) && !early.completedBy, 'before the closeout rules are in: the paid job is still open on the screen (not "Marked complete by paid in full")', early);
+  ok(!/complet|closed/i.test(String(early.status)) && !early.completedBy, 'before the closeout rules are in: the old heartbeat function never runs (not "Marked complete by paid in full")', early);
   ok(!/complet|closed/i.test(String(cloud.status)) && !cloud.completedBy, '…and in the cloud', { status: cloud.status, completedBy: cloud.completedBy });
-  /* once pmcloseout.js is in, the heartbeat only marks it paid in full (no completion) */
+  /* once pmcloseout.js is in: the ONE path completes it (on load / the heartbeat), no closeout tap */
   await waitFor(A, () => !!window._gcPmCloseout, null, 60000);
-  const r = await A.ev(async () => { const x = await window._gcAutoCompletePaidJobs(); const p = (window._crm.projects || []).find(y => y.id === 'JPAID') || {}; return { r: x, status: p.status, paidInFull: !!p.paidInFull }; });
-  ok(!/complet|closed/i.test(String(r.status)) && (!r.r.completed || !r.r.completed.length), 'after: the heartbeat marks it paid in full and leaves it open for the PM to close out', r);
+  const r = await A.ev(async () => { const x = await window._gcAutoCompletePaidJobs(); const p = (window._crm.projects || []).find(y => y.id === 'JPAID') || {}; return { r: x, one: !!(window._gcAutoCompletePaidJobs && window._gcAutoCompletePaidJobs.__paid), status: p.status, by: p.completedBy, co: p.pmCloseout, paidInFull: !!p.paidInFull, closedOutAt: p.closedOutAt || '' }; });
+  ok(/^complet/i.test(String(r.status)) && r.by === 'Paid in full' && r.co && r.co.how === 'paid' && r.paidInFull && r.one, 'after: paid in full → Completed by the one path ("Paid in full"), no closeout tap', r);
+  ok(!!r.closedOutAt, '…and what the closeout tap used to start ran (closed out, the PM\'s commission queued)', r.closedOutAt);
+  await sleep(3000);
+  const cloud2 = (cget('projects') || []).find(p => p.id === 'JPAID') || {};
+  ok(/^complet/i.test(String(cloud2.status)) && cloud2.pmCloseout && cloud2.pmCloseout.how === 'paid', '…saved to the cloud', { status: cloud2.status, co: cloud2.pmCloseout });
   ok(A.dialogs.length === 0, 'no pop-up dialogs', A.dialogs);
 } catch (e) { ok(false, 'the run stopped: ' + String(e && e.message || e).slice(0, 300)); }
 try { await A.ctx.close(); } catch (e) {} try { await A.b.close(); } catch (e) {}
