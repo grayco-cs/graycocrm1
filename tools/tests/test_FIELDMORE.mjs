@@ -144,7 +144,7 @@ async function account(email, who){
     const extras = await c.ev(() => [...document.querySelectorAll('#_gcJobDash .gcfp-grid [data-fm]')].map(b => b.getAttribute('data-fm')));
     const eres = [];
     for (const k of extras) {
-      const r = await tryTap(c, `#_gcJobDash .gcfp-grid [data-fm="${k}"]`, async () => { await c.ev(id => { document.querySelectorAll('.gc-a8-ov,#gc-a8-payapps').forEach(o => o.remove()); if (!document.getElementById('_gcJobDash')) window._gcJobDashboard(id); const g = document.querySelector('#_gcJobDash .gcfp-grid'); if (g && !g.classList.contains('gcfm-open')) { const m = g.querySelector('[data-fm-more]'); if (m) m.click(); } }, pid); await sleep(400); });
+      const r = await tryTap(c, `#_gcJobDash .gcfp-grid [data-fm="${k}"]`, async () => { await c.ev(id => { document.querySelectorAll('.gc-a8-ov,#gc-a8-payapps,#gc-pf-ov').forEach(o => o.remove()); if (!document.getElementById('_gcJobDash')) window._gcJobDashboard(id); const g = document.querySelector('#_gcJobDash .gcfp-grid'); if (g && !g.classList.contains('gcfm-open')) { const m = g.querySelector('[data-fm-more]'); if (m) m.click(); } }, pid); await sleep(400); });
       eres.push([k, r.opened, r]);
     }
     ok(eres.every(x => x[1]), `${who} ${pid}: the added tiles open their action (${extras.join(', ') || 'none'})`, eres.filter(x => !x[1]));

@@ -128,7 +128,7 @@ function saveDoc(p, file, cat){
 
 /* ── 📷 Add Photo/File ── */
 /* the job's "✍ Signed copies?" card (patch SIGNREPLACE) asks about every non-image pick; a picture named .HEIC has no type in some browsers: not a signed paper */
-W.addEventListener('change', function(e){ try { var t = e.target; if (t && t.getAttribute && t.getAttribute('data-gc-pf') && t.files && t.files.length && Array.prototype.every.call(t.files, isImg)) t.setAttribute('data-bp-pick', '1'); } catch (x) {} }, true);
+W.addEventListener('change', function(e){ try { var t = e.target; if (t && t.getAttribute && t.type === 'file' && t.files && t.files.length && Array.prototype.every.call(t.files, isImg)) t.setAttribute('data-bp-pick', '1'); } catch (x) {} }, true);
 var ACCEPT = 'image/*,.heic,.heif,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt';
 function pick(p, opt){
   if (!p || !p.id) return null;
@@ -156,6 +156,43 @@ function chooseKind(p, files, opt){
     else if (k === 'doc') docs(p, files);
   });
 }
+/* ── 🧾 Receipt on the job screen: 📷 Take photo · 🖼 Choose photo · 📄 Choose file (several at once) → read onto THIS job ── */
+var RC_SRC = { cam: { accept: 'image/*', capture: 1, multi: 0 }, lib: { accept: 'image/*,.heic,.heif', multi: 1 }, file: { accept: 'application/pdf,.pdf,image/*,.heic,.heif', multi: 1 } };
+function receiptInput(p, k){
+  var o = RC_SRC[k]; if (!o || !p) return null;
+  var i = D.createElement('input'); i.type = 'file'; i.accept = o.accept; if (o.multi) i.multiple = true; if (o.capture) i.setAttribute('capture', 'environment');
+  i.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'; i.setAttribute('data-gc-keep', '1'); i.setAttribute('data-bp-pick', '1'); i.setAttribute('data-gc-rc', k);
+  i.onchange = function(){ var all = Array.prototype.slice.call(i.files || []); try { i.remove(); } catch (e) {} if (all.length) receipts(p, all); };
+  D.body.appendChild(i); i.click();
+  return i;
+}
+function receiptMenu(p){
+  if (!p || !p.id) return null;
+  var h = '<h3>🧾 Add a receipt</h3><div class="pf-sub">It is read and added to ' + esc(p.name) + '\'s expenses; the picture or file goes in this job\'s files. You can pick several.</div>' +
+    '<button type="button" class="pf-btn pick" data-rc-src="cam">📷 <span>Take photo<small>Use the camera</small></span></button>' +
+    '<button type="button" class="pf-btn" data-rc-src="lib">🖼 <span>Choose photo<small>From your photos (one or more)</small></span></button>' +
+    '<button type="button" class="pf-btn" data-rc-src="file">📄 <span>Choose file<small>A PDF or picture, like an e-mailed receipt</small></span></button>' +
+    (typeof W._gcFieldLogExpense === 'function' ? '<button type="button" class="pf-btn" data-rc-src="type">✏️ <span>Type it in<small>No picture</small></span></button>' : '') +
+    '<button type="button" class="pf-btn ghost" data-rc-src="x">Cancel</button>';
+  var sh = sheet(h); sh.ov.setAttribute('data-gc-rcmenu', s(p.id));
+  sh.ov.addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('[data-rc-src]'); if (!b) { if (e.target === sh.ov) closeSheet(); return; }
+    var k = b.getAttribute('data-rc-src'); closeSheet();
+    if (k === 'type') { try { W._gcFieldLogExpense(p); } catch (x) { warn(x); } }
+    else if (k !== 'x') receiptInput(p, k);
+  });
+  return sh;
+}
+function jobNow(){ var cj = W._gcCurrentJob, pid = cj && typeof cj === 'object' ? s(cj.id) : s(cj); if (!pid) { var d = D.getElementById('_gcJobDash'), e = d && (d.querySelector('.gcfp-body [data-pid]') || d.querySelector('[data-pid]')); pid = e ? s(e.getAttribute('data-pid')) : ''; } return proj(pid); }
+/* the job screen's 🧾 Snap a receipt tile (and the PM layout's 🧾 Receipt button) opens the menu above */
+W.addEventListener('click', function(e){
+  try {
+    var b = e.target && e.target.closest && e.target.closest('#_gcJobDash [data-pmf-a="receipt"],#_gcJobDash [data-fs-j="receipt"],#_gcJobDash [data-fm="receipt"]'); if (!b) return;
+    var p = proj(b.getAttribute('data-pid')) || jobNow(); if (!p) return;
+    e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+    receiptMenu(p);
+  } catch (x) { warn(x); }
+}, true);
 function photos(p, files){
   var P = W._gcPhotos;
   if (!(P && typeof P.capture === 'function')) return docs(p, files);
@@ -177,7 +214,7 @@ function docs(p, files){
 }
 
 /* ── 🧾 a receipt → the job's Documents + a job expense ── */
-var READ_MS = 40000, CATS = ['Materials', 'Fuel', 'Equipment', 'Tools', 'Permits & fees', 'Dump / disposal', 'Meals', 'Other'];
+var PDF_MAX = 8 * 1048576, READ_MS = 40000, CATS = ['Materials', 'Fuel', 'Equipment', 'Tools', 'Permits & fees', 'Dump / disposal', 'Meals', 'Other'];
 var R = null;   /* the receipt on the sheet: { p, file, small, doc, state, at, out, err } */
 function receipts(p, files){
   var list = files.slice();
@@ -207,7 +244,10 @@ function read(r){
   var A = W._gcAUTAI;
   if (!A || typeof A.readReceipt !== 'function') return Promise.reject(new Error('the receipt reader is not loaded on this phone'));
   if (W.navigator && W.navigator.onLine === false) return Promise.reject(new Error('no signal right now'));
-  return timeout(A.readReceipt(r.small || r.file), READ_MS, 'reading took longer than ' + Math.round(READ_MS / 1000) + ' seconds');
+  var f = r.small || r.file;
+  if (/\.pdf$/i.test(s(f.name)) && !/pdf/i.test(s(f.type))) { try { f = new File([f], s(f.name), { type: 'application/pdf' }); } catch (e) {} }   /* a PDF the phone gave no type: still read as a PDF */
+  if (/pdf/i.test(s(f.type)) && f.size > PDF_MAX) return Promise.reject(new Error('this PDF is too big to read (' + Math.round(f.size / 1048576) + ' MB) — type in the store and total'));
+  return timeout(A.readReceipt(f), READ_MS, 'reading took longer than ' + Math.round(READ_MS / 1000) + ' seconds');
 }
 function head(r, t){ return '<h3>' + t + '</h3><div class="pf-sub">' + esc(s(r.file.name) || 'Receipt') + ' · ' + esc(r.p.name) + (r.more ? ' · ' + r.more + ' more after this' : '') + '</div>'; }
 function paintReading(r){
@@ -397,7 +437,7 @@ function stuckSheet(){
 W.addEventListener('gc-photos-stuck', stuckSoon);
 later(stuckPaint, 9000);
 
-W._gcPhoneFile = { pick: pick, choose: chooseKind, shrink: shrink, receipt: receipt, photos: photos, docs: docs, heal: heal, stuck: stuckPaint,
+W._gcPhoneFile = { pick: pick, choose: chooseKind, receiptMenu: receiptMenu, receiptInput: receiptInput, receipts: receipts, shrink: shrink, receipt: receipt, photos: photos, docs: docs, heal: heal, stuck: stuckPaint,
   stats: function(){ return { shrinks: STATS.n, last: STATS.last, heals: HEALS.slice(-10), receipt: R ? { state: R.state, err: R.err, doc: R.doc ? R.doc.id : '' } : null }; } };
 try { console.log('[GC] 📷 PHONEFILE: Add Photo/File reads receipts into job expenses, makes big photos small, and nothing is left covering the screen'); } catch (e) {}
 })();

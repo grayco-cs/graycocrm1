@@ -332,7 +332,10 @@ try {
   const jp1 = await jobPage(pm, 'P1');
   ok(jp1.top.includes('receipt'), 'the job page has 🧾 Snap a receipt', jp1.top);
   await tap(pm, '#_gcJobDash .gcfp-grid > [data-fm="receipt"]');
-  ok(await H.waitFor(pm, () => { const o = document.getElementById('_gcLogExpOv'); return !!o && o.querySelector('#_leJob').value === 'P1'; }, null, 6000), 'the job page\'s 🧾 opens the expense form on THIS job');
+  /* patch PHONEFILE (owner 12/19): the job page's 🧾 first asks 📷 Take photo / 🖼 Choose photo / 📄 Choose file / ✏️ Type it in for THIS job */
+  ok(await H.waitFor(pm, () => { const o = document.querySelector('#gc-pf-ov[data-gc-rcmenu]'); return !!o && o.getAttribute('data-gc-rcmenu') === 'P1' && /Take photo/.test(o.textContent) && /Choose file/.test(o.textContent); }, null, 6000), 'the job page\'s 🧾 offers Take photo / Choose photo / Choose file for THIS job');
+  await tap(pm, '#gc-pf-ov [data-rc-src="type"]');
+  ok(await H.waitFor(pm, () => { const o = document.getElementById('_gcLogExpOv'); return !!o && o.querySelector('#_leJob').value === 'P1'; }, null, 6000), 'the job page\'s 🧾 → ✏️ Type it in opens the expense form on THIS job');
   await pm.ev(() => document.querySelectorAll('#_gcLogExpOv,#_gcJobDash').forEach(o => o.remove()));
   // every quick tile and bar button opens something; Home brings the dashboard back
   const tryOpen = async (sel) => {

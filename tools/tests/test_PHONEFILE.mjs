@@ -55,6 +55,9 @@ for i, t in enumerate(['SAMPLE HARDWARE CO', '12/18/2026', '2x4 STUDS 48.00', 'S
 im.save(d + '/receipt.jpg', quality=92)
 h = im.copy(); ImageDraw.Draw(h).text((900, 2500), 'SAMPLE LUMBER YARD 12.34', fill=(10, 10, 10)); h = h.rotate(1); h.save(d + '/IMG_0001.HEIC', format='JPEG', quality=92)
 im.rotate(3).save(d + '/receipt2.jpg', quality=92)
+for nm, txt, sz in (('lib_a.jpg', 'SAMPLE PAINT STORE 31.25', (1200, 1700)), ('lib_b.jpg', 'SAMPLE FUEL STOP 18.40', (1300, 1800))):
+    x = Image.new('RGB', sz, (240, 236, 226)); ImageDraw.Draw(x).text((150, 300), txt, fill=(20, 20, 20)); x.save(d + '/' + nm, quality=90)
+open(d + '/emailed_receipt.pdf', 'wb').write(b'%PDF-1.4\\n% SAMPLE SUPPLY HOUSE receipt 219.50\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n')
 open(d + '/sample.pdf', 'wb').write(b'%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF\\n')
 `, FX]);
 const BIG = fs.statSync(path.join(FX, 'receipt.jpg')).size;
@@ -77,10 +80,12 @@ function world(){
 /* the receipt reader's answer (the server's AI proxy), mocked */
 let MODE = 'ok', DELAY = 2500;
 const READ_OK = { vendor: 'SAMPLE HARDWARE CO', date: '2026-12-18', subtotal: 60.5, tax: 4.85, total: 65.35, lineItems: [{ name: '2x4 STUDS', price: 48, qty: 1 }, { name: 'SCREWS', price: 12.5, qty: 1 }], tenderLines: 'VISA ****1234' };
-H.onFn('claude-proxy', async () => {
+const SENT = [], NEXT = [];   /* what was sent to the reader; replies queued for step 7 */
+H.onFn('claude-proxy', async ({ body }) => {
+  SENT.push(body);
   await sleep(DELAY);
   if (MODE === 'nokey') return { status: 500, body: { error: { message: 'AI key not set on the server. Add it in the site environment variables.' } } };
-  return { content: [{ type: 'text', text: JSON.stringify(READ_OK) }] };
+  return { content: [{ type: 'text', text: JSON.stringify(NEXT.length ? NEXT.shift() : READ_OK) }] };
 });
 const NOLINK = `document.addEventListener('click', e => { const a = e.target && e.target.closest && e.target.closest('a[href^="tel:"],a[href^="sms:"],a[href^="mailto:"]'); if (a) e.preventDefault(); }, true);`;
 const NOWRONG = `addEventListener('DOMContentLoaded',()=>{new MutationObserver(()=>{if(document.body)for(const n of [...document.body.children]){if(n.tagName==='DIV'&&/^\\u26D4 WRONG SITE/.test(n.textContent||''))n.remove();}}).observe(document.documentElement,{childList:true,subtree:true});});`;
@@ -266,6 +271,47 @@ try {
   const camBack = await A.ev(() => { const r = document.getElementById('gcuOv'); const d = r && [...r.querySelectorAll('button')].filter(b => b.getClientRects().length && /Done/.test(b.textContent)); return { open: !!r, done: !!(d && d.length) }; });
   ok(!s.dark.length && camBack.open && camBack.done, '6. came back with the camera open: its controls are there (not a black screen) [' + sh6 + ']', { s, camBack });
   await A.ev(() => { if (window._gcPhotos && window._gcPhotos.state && window._gcPhotos.state.open) window._gcPhotos.close(); });
+  /* 7. 🧾 Receipt on the job screen (owner: "should take photos and files for the receipts that get put on that specific job") */
+  MODE = 'ok'; DELAY = 800;
+  await A.ev(() => { if (window._gcPhotos && window._gcPhotos.state && window._gcPhotos.state.open) window._gcPhotos.close(); const o = document.getElementById('gc-pf-ov'); if (o) o.remove(); window._gcJobDashboard('PJ2'); }); await sleep(2500);
+  const pj1Before = (await expOf(A, 'PJ1')).length;
+  const RBTN = '#_gcJobDash [data-fm="receipt"],#_gcJobDash [data-pmf-a="receipt"],#_gcJobDash [data-fs-j="receipt"]';
+  /* the job screen's 🧾 Snap a receipt tile (or the PM layout's 🧾 Receipt button) */
+  const VIA = [];
+  const openMenu = async () => { await gotIt(A); await A.ev(() => { const u = document.getElementById('gcsr-up'); if (u) u.remove(); });
+    if (await tapUntil(A, /receipt/i, RBTN, () => !!document.querySelector('#gc-pf-ov[data-gc-rcmenu]'))) { VIA.push('button'); return true; }
+    VIA.push('none'); console.log('    (no receipt menu: ' + JSON.stringify(await A.ev(() => [...document.querySelectorAll('#_gcJobDash *')].filter(e => /Snap a receipt/.test(e.textContent || '') && e.children.length < 4).slice(0, 3).map(e => { const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + 10); return e.outerHTML.slice(0, 220) + ' hit=' + (t ? t.tagName + '.' + t.className : '-'); }))) + ')'); return false; };
+  const pickFrom = async (re, files) => { const fc = A.page().waitForEvent('filechooser', { timeout: 8000 }).catch(() => null); await tap(A, re, '#gc-pf-ov button'); const ch = await fc; if (ch && files) await ch.setFiles(files.map(f => path.join(FX, f))); return ch; };
+  const saveForm = async () => { await waitFor(A, () => !!document.querySelector('#gc-pf-ov [data-pf-state="form"]'), null, 20000).catch(() => 0); const f = await A.ev(() => { const g = id => document.getElementById(id); const tot = g('gc-pf-total'); return { sub: ((document.querySelector('#gc-pf-ov .pf-sub') || {}).textContent || ''), vendor: (g('gc-pf-vendor') || {}).value, total: tot ? tot.value : null, totalCheck: !!tot && tot.classList.contains('pf-check') }; }); await A.ev(() => { const o = document.getElementById('gc-pf-ov'); window.__t_rc = o ? o.getAttribute('data-rc') : ''; }); await tapUntil(A, /^💾 Save expense/, '#gc-pf-ov button', () => { const o = document.getElementById('gc-pf-ov'); return !o || !o.querySelector('[data-pf-state="form"]') || o.getAttribute('data-rc') !== window.__t_rc; }); await sleep(1200); return f; };
+  let opened = await openMenu();
+  const menu = await A.ev(() => { const o = document.querySelector('#gc-pf-ov[data-gc-rcmenu]'); return o ? { pid: o.getAttribute('data-gc-rcmenu'), txt: o.innerText.replace(/\s+/g, ' ') } : null; });
+  const shM = await shot(A, '7_receipt_menu.png');
+  ok(opened && !!menu && menu.pid === 'PJ2' && /Take photo/.test(menu.txt) && /Choose photo/.test(menu.txt) && /Choose file/.test(menu.txt), '7. 🧾 Snap a receipt on the job screen offers 📷 Take photo · 🖼 Choose photo · 📄 Choose file [' + shM + ']', menu);
+  const camCh = await pickFrom(/^📷 Take photo/, null);
+  const camIn = await A.ev(() => { const i = document.querySelector('input[data-gc-rc="cam"]'); const o = i ? { cap: i.getAttribute('capture'), acc: i.accept } : null; if (i) i.remove(); return o; });
+  ok(!!camCh && !!camIn && camIn.cap === 'environment' && /image/.test(camIn.acc), '7. 📷 Take photo opens the camera', camIn);
+  /* 📄 Choose file: an e-mailed PDF receipt */
+  NEXT.length = 0; NEXT.push({ vendor: 'SAMPLE SUPPLY HOUSE', date: '2026-12-17', subtotal: 200, tax: 19.5, total: 219.5, confidence: { vendor: 'high', date: 'high', total: 'low', tax: 'high' } });
+  const n7 = SENT.length;
+  opened = await openMenu();
+  const pdfCh = await pickFrom(/^📄 Choose file/, ['emailed_receipt.pdf']);
+  const fPdf = await saveForm();
+  const sentPdf = SENT.slice(n7).some(b => JSON.stringify(b).includes('"application/pdf"'));
+  ok(opened && !!pdfCh && sentPdf && fPdf.total === '219.50' && fPdf.totalCheck, '7. 📄 Choose file with an e-mailed PDF → read as a PDF, the form filled in, the unsure total in yellow', { pdfCh: !!pdfCh, sentPdf, fPdf });
+  /* 🖼 Choose photo: two at once */
+  NEXT.length = 0; NEXT.push({ vendor: 'SAMPLE PAINT STORE', date: '2026-12-16', tax: 2.25, total: 31.25 }, { vendor: 'SAMPLE FUEL STOP', date: '2026-12-15', tax: 0, total: 18.4 });
+  opened = await openMenu();
+  const libCh = await pickFrom(/^🖼 Choose photo/, ['lib_a.jpg', 'lib_b.jpg']);
+  const fA = await saveForm();
+  const fB = await saveForm();
+  ok(opened && !!libCh && /1 more after this/.test(fA.sub) && fA.vendor === 'SAMPLE PAINT STORE' && fB.vendor === 'SAMPLE FUEL STOP', '7. 🖼 Choose photo with two photos at once → read one after the other', { fA, fB });
+  await waitFor(A, () => (window._crm.expenses || []).filter(e => e && e.pid === 'PJ2' && !e.deleted).length >= 3 ? 1 : 0, null, 15000).catch(() => 0);
+  const e7 = await expOf(A, 'PJ2'), d7 = await docsOf(A, 'PJ2'), pj1After = (await expOf(A, 'PJ1')).length;
+  const want = [219.5, 31.25, 18.4];
+  ok(want.every(a => e7.some(x => x.amt === a && x.receipt === true && !!x.ref)) && pj1After === pj1Before, '7. each receipt is an expense on THAT job (Sample Deck Job) with its file attached; nothing went to the other job', { e7, pj1Before, pj1After });
+  ok(d7.filter(d => d.cat === 'receipt' && !!d.ref).length >= 3 && d7.some(d => d.name === 'emailed_receipt.pdf'), '7. the PDF and both photos are in that job\'s files', d7);
+  const sh7 = await shot(A, '7_after_receipts.png');
+  ok(!(await A.ev(() => !!document.getElementById('gc-pf-ov'))) && fine(await look(A)), '7. afterwards nothing covers the screen [' + sh7 + ']');
   ok(errsOf(A).length === 0 && !A.dialogs.length, 'B: no page errors, no pop-ups', [errsOf(A).slice(0, 4), A.dialogs]);
   await A.close();
  }
