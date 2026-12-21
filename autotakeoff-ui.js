@@ -146,11 +146,24 @@ function pick(jobId, opts){
 function testUpload(){ fn({ action: 'sandbox' }).then(function(r){ if (!r.ok) return toast(r.error || 'Not allowed.'); var j = r.jobId; S.sandbox = j; open(j, { title: '🧪 Test plans (sandbox — only you see it)' }); pick(j, { source: 'test upload', jobName: 'Test plans' }); }); }
 
 /* ── the queue runner: the automatic runs (prime / Priority 8+) the server queued, read here when nobody else has ── */
+/* FWR296: the runner asks only when the server's own rule (autotakeoff-core canRun, by role) lets this person claim — an APM got a 403;
+   role not known yet → wait; one refusal → stop for this page */
+function queueMay(){
+  if (S.qNo) return false;
+  try {
+    var m = W._gcMeNow || {}, a = W.__GC_SEC2 && typeof W.__GC_SEC2.access === 'function' ? W.__GC_SEC2.access() : null, r = '';
+    try { r = typeof W._gcRoleOf === 'function' ? s(W._gcRoleOf(m)) : s(m.role); } catch (e) { r = s(m.role); }
+    var adm = !!(a && a.known && a.admin), off = !!(a && a.known && (a.office || a.officeDb));
+    if (!r && !adm && !off) return false;
+    return !!(C && C.canRun && C.canRun({ ok: true, role: r || s(m.role), profile: s(m.profile), admin: adm, office: off }));
+  } catch (e) { return false; }
+}
 function queueTick(){
-  if (S.qBusy || !token() || !staffish() || D.hidden) return;
+  if (S.qBusy || !token() || !staffish() || D.hidden || !queueMay()) return;
   if (Date.now() - S.queueAt < 120000) return; S.queueAt = Date.now();
   S.qBusy = 1;
   fn({ action: 'queue-claim' }).then(function(r){
+    if (r && r.ok === false && r.code === 403) { S.qNo = 1; return; }
     var it = r && r.item; if (!it) return;
     var BP = W._gcBigPlans; var p = BP && BP.load ? Promise.resolve(BP.load(it.jobId)).catch(function(){}) : Promise.resolve();
     return p.then(function(){ return runNewest(it.jobId, { source: 'auto (' + it.reason + ')', quiet: true }); }).then(function(x){ return fn({ action: 'queue-done', id: it.id, failed: !(x && x.ok), why: x && x.error }); });

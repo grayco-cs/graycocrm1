@@ -142,6 +142,7 @@ function toCard(it, now, viewerRole){
     const hd = src === 'ap2' ? CS.holdFor(null, raw) : null;
     if (hd) { c.hold = { active: hd.active, type: hd.type, reason: hd.reason, needsPerson: hd.needsPerson, released: hd.released, until: hd.until }; if (hd.active) c.batchable = false; }
   } catch (e) {}
+  if (c.kind === 'notices' && raw.meta && raw.meta.notice) { const m = raw.meta; c.notice = { text: clip(m.text, 1400), by: clip(m.by, 60), at: s(m.at), photo: /^https:\/\//.test(s(m.photo)) ? s(m.photo) : '' }; }   /* patch COMPNOTICE: 📣 a company notice — the words, ✓ Got it */
   if (c.kind === 'lead_nudge' && raw.meta && staff) { const m = raw.meta; c.nudge = { leadId: s(m.leadId), lead: clip(m.lead, 60), phone: s(m.phone).replace(/\D/g, '').slice(0, 11), note: clip(m.note, 120), by: clip(m.by, 60), age: clip(m.age, 20) }; }   /* NUDGEPM: 📞 Call / ✓ Mark contacted on the card */
   return c;
 }
@@ -270,7 +271,7 @@ async function inbox(who, opts){
   let all = null;
   if (role === 'admin' && opts.all) {
     all = []; const s2 = {};
-    Object.keys(g.all || g.box || {}).forEach(function(e){ arr((g.all || g.box)[e]).forEach(function(it){ const c = toCard(it, now, role); if (s2[c.key]) return; s2[c.key] = 1; c.mine = !!seen[c.key]; all.push(c); }); });
+    Object.keys(g.all || g.box || {}).forEach(function(e){ arr((g.all || g.box)[e]).forEach(function(it){ const c = toCard(it, now, role); if (s2[c.key]) return; if (c.kind === 'notices' && !seen[c.key]) return;   /* patch COMPNOTICE: everyone's copy of a notice is not "Everything" (the history shows it once) */ s2[c.key] = 1; c.mine = !!seen[c.key]; all.push(c); }); });
   }
   const order = function(a, b){ const r = { high: 0, medium: 1, low: 2 }; return (r[a.risk] - r[b.risk]) || s(b.createdAt).localeCompare(s(a.createdAt)); };
   mine.sort(order); if (all) all.sort(order);

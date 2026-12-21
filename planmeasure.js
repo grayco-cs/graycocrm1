@@ -198,9 +198,9 @@
     function rot(n) { return ((+pageInfo(n).rot || 0) % 360 + 360) % 360; }
 
     /* ── coordinates: page units (unrotated) ↔ the screen ── */
-    function R(p) { var W = S.size.w, H = S.size.h, r = rot(); return r === 90 ? [H - p[1], p[0]] : r === 180 ? [W - p[0], H - p[1]] : r === 270 ? [p[1], W - p[0]] : [p[0], p[1]]; }
-    function Rinv(q) { var W = S.size.w, H = S.size.h, r = rot(); return r === 90 ? [q[1], H - q[0]] : r === 180 ? [W - q[0], H - q[1]] : r === 270 ? [W - q[1], q[0]] : [q[0], q[1]]; }
-    function rsize() { var r = rot(); return r === 90 || r === 270 ? { w: S.size.h, h: S.size.w } : S.size; }
+    function R(p) { var Z = S.size || { w: 0, h: 0 }, W = Z.w, H = Z.h, r = rot(); return r === 90 ? [H - p[1], p[0]] : r === 180 ? [W - p[0], H - p[1]] : r === 270 ? [p[1], W - p[0]] : [p[0], p[1]]; }
+    function Rinv(q) { var Z = S.size || { w: 0, h: 0 }, W = Z.w, H = Z.h, r = rot(); return r === 90 ? [q[1], H - q[0]] : r === 180 ? [W - q[0], H - q[1]] : r === 270 ? [W - q[1], q[0]] : [q[0], q[1]]; }
+    function rsize() { var r = rot(), Z = S.size || { w: 0, h: 0 }; return r === 90 || r === 270 ? { w: Z.h, h: Z.w } : Z; }   /* FWR296: no page error while a page is still loading (S.size null) */
     function toScreen(p) { var q = R(p); return [S.view.x + q[0] * S.view.z, S.view.y + q[1] * S.view.z]; }
     function toPage(cx, cy) { var b = vp.getBoundingClientRect(); return Rinv([(cx - b.left - S.view.x) / S.view.z, (cy - b.top - S.view.y) / S.view.z]); }
     function toClient(p) { var b = vp.getBoundingClientRect(), s = toScreen(p); return [b.left + s[0], b.top + s[1]]; }
@@ -454,7 +454,7 @@
       else if (P.length === 1) gest = { start: [e.clientX, e.clientY], v0: Object.assign({}, S.view), moved: false, pan: e.button === 1 || S.tool === 'pan' && e.pointerType === 'mouse', edit: editTarget(e.clientX, e.clientY) };
     });
     vp.addEventListener('pointermove', function (e) {
-      if (!ptrs[e.pointerId]) { if (S.pend.length || S.calibPts && S.calibPts.length) { var p = toPage(e.clientX, e.clientY), last = S.pend[S.pend.length - 1]; S.hover = (e.shiftKey || S.ortho) && last ? C().ortho(last, p) : p; draw(); } return; }
+      if (!ptrs[e.pointerId]) { if (S.size && (S.pend.length || S.calibPts && S.calibPts.length)) { var p = toPage(e.clientX, e.clientY), last = S.pend[S.pend.length - 1]; S.hover = (e.shiftKey || S.ortho) && last ? C().ortho(last, p) : p; draw(); } return; }
       ptrs[e.pointerId] = [e.clientX, e.clientY]; var g = gest, P = pts(), b = vp.getBoundingClientRect(); if (!g) return;
       if (g.pinch && P.length >= 2) {
         var d = C().dist(P[0], P[1]), mid = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2], z = Math.min(40, Math.max(0.03, g.v0.z * d / (g.d0 || 1)));
@@ -469,7 +469,7 @@
     });
     function up(e) {
       var g = gest; delete ptrs[e.pointerId];
-      if (!pts().length) { gest = null; if (g && g.edit && g.edit.snap) { S.dirty = true; queueSave(); renderPanel(); renderTop(); draw(); return; } if (g && !g.moved && !g.pinch && e.type === 'pointerup') tap(toPage(e.clientX, e.clientY), e.shiftKey); }
+      if (!pts().length) { gest = null; if (g && g.edit && g.edit.snap) { S.dirty = true; queueSave(); renderPanel(); renderTop(); draw(); return; } if (g && !g.moved && !g.pinch && e.type === 'pointerup' && S.size) tap(toPage(e.clientX, e.clientY), e.shiftKey); }
       else if (g && g.pinch) gest = { pinch: true, moved: true, v0: Object.assign({}, S.view), d0: 1, mid0: [0, 0] };
     }
     /* patch PLANTAKEOFF: a selected measurement (✋ tool): drag one of its points, or drag it to move the whole thing */
