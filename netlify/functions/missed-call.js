@@ -469,6 +469,10 @@ async function inboundSms(p){
      from ONE active staff phone (by role) → the files are kept and filed on the job / bid / lead / receipts the words name exactly, else
      📱 Texted in (_lib/textin.js); one answer to the sender. A staff text without files is only remembered as context (10 min) — unless
      it names the place for files they just texted. Customers, subs and unknown numbers: nothing changes. */
+  /* patch STAFFLEAD (owner 12/21: "I need to be able to add leads into the system as admin" · appointments / schedule by PO, address, job name):
+     a staff text (admin / office / PM / APM / estimator / marketing, by role) that adds a lead, an appointment or schedules work → done here,
+     ONE answer to the sender only (_lib/stafflead.js). Never relayed to a customer, never sent to the lead. Anyone else / any other text → as before. */
+  try { const sl = await require('./_lib/stafflead.js').inbound(p); if (sl && sl.handled) return Object.assign({ staffLead: true }, sl); } catch (e) {}
   try { const ti = await require('./_lib/textin.js').inbound(p); if (ti && ti.handled) return Object.assign({ textIn: true }, ti); } catch (e) {}
   /* patch TEXTOUT (owner 12/9): an HOURLY employee (pay record) texting "out" / "out 5" / "clock out at 4:45" from their own
      phone on file → clocked out at that exact time (replaces an auto clock-out); ONE answer back to them, nothing else sent.
