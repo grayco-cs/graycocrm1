@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idempotent release bump r274 (PASCAL3D): the three BUILD_ID places in index.html (version.txt carries the same)."""
+"""Idempotent release bump r298 (APPRSLIM): the three BUILD_ID places in index.html (version.txt carries the same)."""
 import sys
 p = sys.argv[1] if len(sys.argv) > 1 else 'index.html'
 t = open(p, encoding='utf-8').read()
