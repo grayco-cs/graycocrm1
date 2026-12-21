@@ -15,6 +15,7 @@ process.env.SUPABASE_URL = 'https://sb.test';
 process.env.SUPABASE_SERVICE_KEY = 'svc-key-test';
 process.env.SUPABASE_ANON_KEY = 'anon-test';
 delete process.env.PORTALWATCH_UNTIL; delete process.env.PORTALWATCH_OFF;
+process.env.PORTALWATCH_PUSH = '1';   /* patch WATCHQUIET: the push is off by default now; these checks cover the quiet-hour rules when it is on */
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 600) : '')); } };
 
 /* gc_kv (with updated_at compare-and-set), sp_rows, /auth/v1/user — in memory */

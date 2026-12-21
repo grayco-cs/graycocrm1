@@ -158,7 +158,9 @@ exports.handler = async function(event){
   try { await kvPut(CW.LOG, log); await kvPut(CW.DIG, dig); } catch (e) { return out(502, { error: 'Could not save: ' + s(e && e.message).slice(0, 80) }); }
   MEM.set(u, now); if (MEM.size > 5000) MEM.clear();
   let told = 0;
-  if (tell.length) {
+  /* patch WATCHQUIET (owner 12/21: alerts are "made known and then fixed through this chat", not e-mail / text): the push is OFF by
+     default — the group stays in ⚙ Admin → 🩺 App problems (and the chat's app watch). Netlify CRM_ERRLOG_PUSH=1 brings it back. */
+  if (tell.length && s(process.env.CRM_ERRLOG_PUSH).trim() === '1') {
     try {
       const to = (await D.owner1()).map(low).filter(Boolean);
       if (to.length) for (const g of tell.slice(0, 3)) { const t = CW.noticeText(g); await D.push(to, { title: t.title, body: t.body, url: '/?view=admin', tag: 'gc-crmwatch-' + g.sig }); told++; }

@@ -144,6 +144,11 @@ const D = {
   /* the digest's delivery: an Approvals card + phone push + e-mail to every Admin (by role) */
   async deliver(admins, d){
     const out = { card: false, push: 0, mail: 0 };
+    /* patch WATCHQUIET (owner 12/21: "I don't want these security alerts to my email or text. They should be made known and then fixed
+       through this chat"): a 🛡 security watch notice (digest, weekly summary, critical "now", sub-ceiling) no longer e-mails, pushes or
+       makes an Approvals card (the approvals ping would push / text that card). It stays in ⚙ Admin → 🛡 Security; the chat reads the
+       scrubbed GET mailguard?digest=1. Netlify MAILGUARD_NOTIFY=1 brings the old notices back. */
+    if (d.watch && !notifyOn()) return Object.assign(out, { silent: true });
     try { const r = await require('./apprinbox.js').addCard({ key: d.key, kind: d.kind || 'security_digest', title: d.title, sub: d.sub, roles: ['admin'], risk: 'high', link: '#gcadm=mailguard', where: '⚙ Admin → 🛡 Security', onApprove: 'Marks it reviewed' }); out.card = !!(r && r.ok); } catch (e) {}
     if (d.push !== false && admins.length) {
       try { const p = await require('./staffpush.js').send(admins, { title: d.title, body: d.sub, url: '/#gcadm=mailguard', tag: 'gc-security' }, { noQuiet: !!d.noQuiet }); out.push = p && Array.isArray(p.to) ? p.to.length : 0; } catch (e) {}
@@ -153,6 +158,7 @@ const D = {
   }
 };
 
+function notifyOn(){ return s(process.env.MAILGUARD_NOTIFY).trim() === '1'; }   /* patch WATCHQUIET */
 /* ── settings ── */
 function clean(v){
   const o = obj(v), m = obj(o.mail), r = obj(o.reader), ou = obj(o.out), p = obj(o.pub), a = obj(o.alerts), bx = obj(m.boxes);
@@ -214,7 +220,7 @@ async function incident(kind, key, label, sev, extra){
   try { console.log('[mailguard] ' + JSON.stringify({ incident: kind, sev: sev || 'medium' })); } catch (e) {}
   if (sev === 'critical') { const st = await settings(); if (st.alerts.breakQuiet) { try { await alertNow(label); } catch (e) {} } }
 }
-async function alertNow(label){ const a = await adminEmails(); if (a.length) await D.deliver(a, { key: 'sec:now:' + chicago(D.now()).day + ':' + h(label).slice(0, 8), kind: 'security_alert', title: '🛡 Security: ' + s(label).slice(0, 90), sub: 'Open ⚙ Admin → 🛡 Security', noQuiet: true }); }
+async function alertNow(label){ const a = await adminEmails(); if (a.length) await D.deliver(a, { key: 'sec:now:' + chicago(D.now()).day + ':' + h(label).slice(0, 8), kind: 'security_alert', title: '🛡 Security: ' + s(label).slice(0, 90), sub: 'Open ⚙ Admin → 🛡 Security', noQuiet: true, watch: true }); }
 
 /* ── who ── */
 let PPL = null, PPL_AT = 0;
@@ -463,7 +469,7 @@ async function subGuard(lk, o, info, addrs){
       const n = await D.hit('sday:' + h(a), 86400);
       if (n === SUB_CEIL + 1) {
         await incident('sub-ceiling', h(a), SUB_CEIL + ' sign-in codes to one sub address today — a loop? (they still go)', 'high');
-        try { const ad = await adminEmails(); if (ad.length) await D.deliver(ad, { key: 'sec:subceil:' + chicago(D.now()).day + ':' + h(a).slice(0, 10), kind: 'security_alert', title: '🔔 ' + SUB_CEIL + ' sign-in codes to one sub today — check for a loop', sub: 'Open ⚙ Admin → 🛡 Security (incidents). The codes still go — a sub can always sign in.', noQuiet: true }); } catch (e) {}
+        try { const ad = await adminEmails(); if (ad.length) await D.deliver(ad, { key: 'sec:subceil:' + chicago(D.now()).day + ':' + h(a).slice(0, 10), kind: 'security_alert', title: '🔔 ' + SUB_CEIL + ' sign-in codes to one sub today — check for a loop', sub: 'Open ⚙ Admin → 🛡 Security (incidents). The codes still go — a sub can always sign in.', noQuiet: true, watch: true }); } catch (e) {}
       }
     }
   }
@@ -545,7 +551,7 @@ async function tick(opts){
       const crit = fresh.filter(x => x.sev === 'critical' || x.sev === 'high').length;
       const title = '🛡 Security: ' + fresh.length + ' incident' + (fresh.length === 1 ? '' : 's') + ' overnight' + (crit ? ' (' + crit + ' serious)' : '');
       const sub = fresh.slice(0, 3).map(x => x.label.slice(0, 60) + (x.count > 1 ? ' ×' + x.count : '')).join(' · ') + ' · ' + nBlk + ' blocked · ' + held + ' in quarantine';
-      out.digest = await D.deliver(a, { key: 'sec:digest:' + c.day, kind: 'security_digest', title: title, sub: sub, html: digestHtml(fresh, nBlk, held) });
+      out.digest = await D.deliver(a, { key: 'sec:digest:' + c.day, kind: 'security_digest', title: title, sub: sub, html: digestHtml(fresh, nBlk, held), watch: true });
       out.digest.incidents = fresh.length;
     } else out.digest = { incidents: 0, sent: false };
   }
@@ -554,7 +560,7 @@ async function tick(opts){
     await setState(o => { o.lastWeekly = c.day; });
     const a = await adminEmails();
     out.weekly = await D.deliver(a, { key: 'sec:weekly:' + c.day, kind: 'security_summary', title: '🛡 Security summary — ' + wk.length + ' incident' + (wk.length === 1 ? '' : 's') + ' this week',
-      sub: (wk.length ? wk.slice(0, 4).map(x => x.label.slice(0, 50)).join(' · ') + ' · ' : 'Nothing got through. ') + nBlk + ' blocked · ' + held + ' in quarantine', push: false });
+      sub: (wk.length ? wk.slice(0, 4).map(x => x.label.slice(0, 50)).join(' · ') + ' · ' : 'Nothing got through. ') + nBlk + ' blocked · ' + held + ' in quarantine', push: false, watch: true });
     out.weekly.incidents = wk.length;
   }
   return out;
@@ -571,6 +577,30 @@ async function view(){
     blocks: act.slice(0, 500), quarantine: q.filter(x => x.status === 'held').slice(-400).reverse().map(x => { const y = Object.assign({}, x); delete y.evt; return y; }),
     reviewed: q.filter(x => x.status !== 'held').slice(-60).reverse().map(x => ({ id: x.id, at: x.at, box: x.box, from: x.from, subject: x.subject, status: x.status, by: x.by })),
     incidents: incs.filter(x => Date.parse(x.last) > D.now() - 14 * 864e5).reverse().slice(0, 200), known: kn.length };
+}
+/* patch WATCHQUIET: the scrubbed, read-only digest the chat reads (GET mailguard?digest=1, no sign-in). Incidents (kind, label, severity,
+   count, first / last) and COUNTS of active blocks and quarantined mail — never an address, phone, IP, subject, block key or id:
+   nothing in it can unblock anything or open a held e-mail. A mailbox alias with no domain ("leads@") is kept. */
+function scrubLabel(t){
+  return s(t)
+    .replace(/[^\s@"'<>()]+@[^\s@"'<>()]+\.[a-z]{2,}/gi, '[e-mail]')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '[ip]')
+    .replace(/[0-9a-f]{0,4}(?::{1,2}[0-9a-f]{0,4}){2,8}/gi, m => (m.indexOf('::') > -1 || m.split(':').length >= 5) ? '[ip]' : m)
+    .replace(/\$\s?\d[\d,]*(?:\.\d+)?/g, '$[n]')
+    .replace(/\+?\d[\d ().-]{6,}\d/g, '[n]')
+    .replace(/[A-Za-z0-9+/_-]{32,}={0,2}/g, '[removed]')
+    .replace(/[\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+async function digest(){
+  const now = D.now(), b = await blocks(true), S = await state(true);
+  const q = list((await D.read(KEYS.q).catch(() => ({ v: [] }))).v), incs = list((await D.read(KEYS.inc).catch(() => ({ v: [] }))).v);
+  const act = Object.keys(b).filter(k => !/^_lifted_/.test(k)).map(k => obj(b[k])), byKind = {};
+  act.forEach(x => { const k = s(x.kind).replace(/[^a-z]/g, '').slice(0, 12) || 'other'; byKind[k] = (byKind[k] || 0) + 1; });
+  return { ok: true, at: new Date(now).toISOString(), days: 14,
+    incidents: incs.filter(x => Date.parse(x.last) > now - 14 * 864e5).reverse().slice(0, 200).map(x => ({ kind: s(x.kind).replace(/[^a-z0-9-]/gi, '').slice(0, 30), label: scrubLabel(x.label), sev: s(x.sev).slice(0, 10) || 'medium',
+      count: +x.count || 1, first: s(x.first), last: s(x.last), reviewed: !!x.reviewed })),
+    blocks: { active: act.length, byKind }, quarantined: q.filter(x => x.status === 'held').length,
+    outPaused: !!S.outPaused, autoPaused: Object.keys(obj(S.autoPaused)).length, boxesPaused: Object.keys(obj(S.paused)).length };
 }
 async function qTake(id, status, by){
   let rec = null;
@@ -637,4 +667,4 @@ async function unlockFinish(email, code, ip){
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
 module.exports = { codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, act, chicago, h, emailOf, _reset };
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };

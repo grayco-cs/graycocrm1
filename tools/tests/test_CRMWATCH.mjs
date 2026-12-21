@@ -31,6 +31,7 @@ const PRIVATE = /Jane|Doe|jane\.doe|@demo\.test|901-555|555-0144|1,250|48213|Smi
 
 /* ═════ the in-memory Supabase the real functions talk to ═════ */
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.crmw', SUPABASE_SERVICE_KEY: 'svc-test-crmw', SUPABASE_ANON_KEY: 'anon-test', SITE_ORIGIN: 'http://app.local', RESEND_API_KEY: 're_test_dummy' });
+process.env.CRM_ERRLOG_PUSH = '1';   /* patch WATCHQUIET: the push is off by default now (tools/tests/test_WATCHQUIET.mjs); these checks cover it when on */
 delete process.env.CRM_ERRWATCH_OFF; delete process.env.OWNER_EMAILS; delete process.env.ADMIN_EMAILS;
 const KV = new Map(); const MAILS = [];
 let PEOPLE = { staff: [], users: [] }; const TOK = {};   /* token → { id, email } */

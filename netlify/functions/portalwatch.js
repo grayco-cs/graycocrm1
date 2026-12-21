@@ -25,6 +25,7 @@
 //   that ≥ 2 different devices hit in 24 h — each once a day. Quiet hours (_lib/staffquiet.js): employees from 6 PM, everyone until 7 AM
 //   (a held push goes in the 7 AM bundle); "the portal is down" (the page did not open / sign-in failed for ≥ 2 devices) reaches the Owners
 //   in the Owners' hours (until 9 PM). Never a text; never a sub or a customer.
+//   patch WATCHQUIET (owner 12/21): the push is OFF by default (PORTALWATCH_PUSH=1 turns it on) — the chat reads GET ?digest=1 instead.
 // Ends by itself: active through PORTALWATCH_UNTIL (YYYY-MM-DD, Central), default 2027-01-15; after that nothing is stored and the page is
 //   told to stop sending (the list and ✓ Fixed keep working). PORTALWATCH_OFF=1 stops it at once.
 // Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (already set). Tests: tools/tests/test_PORTALWATCH_fn.mjs
@@ -246,6 +247,11 @@ async function notify(g, why, now){
     notify: ppl.map(p => ({ id: p.id, e: p.e, n: p.n, why: 'mention' })), at: new Date(now).toISOString(), source: 'portalwatch', link };
   try { out.notice = await D.post(msg); } catch (e) { out.notice = false; }
   out.to = ppl.map(p => p.e);
+  out.urgent = urg;
+  /* patch WATCHQUIET (owner 12/21: "I don't want these … alerts to my email or text. They should be made known and then fixed through
+     this chat"): no phone push and nothing held for the 7 AM bundle. The problem stays in ⚙ Admin → 🌐 Portal health (and the 🔔 above);
+     the chat reads the scrubbed GET portalwatch?digest=1. Netlify PORTALWATCH_PUSH=1 brings the push back. */
+  if (s(process.env.PORTALWATCH_PUSH).trim() !== '1') return Object.assign(out, { silent: true });
   /* the push: quiet hours by tier — an ordinary portal problem keeps the employees' hours (6 PM) for everyone; "portal down" reaches the
      Owners in the Owners' hours (9 PM). Held pushes go in the 7 AM bundle. */
   try {
@@ -256,11 +262,36 @@ async function notify(g, why, now){
     if (held.length) { await SQ.hold(held, { kind: 'push', title: payload.title + ' — ' + clip(text, 100), body: payload.body, url: link }); out.held = held; }
     if (go.length) { const r = await D.push(go, payload); out.pushed = go; out.push = r && { sent: r.sent, none: arr(r.none).length }; }
   } catch (e) { out.pushError = clip(e && e.message, 80); }
-  out.urgent = urg;
   return out;
 }
 
 const MEM = new Map();
+/* patch WATCHQUIET: GET ?digest=1 — no sign-in, read-only, scrubbed (as fieldwatch?digest=1: 30 an hour per connection, cached 5 minutes).
+   Per group: app, kind, where, status list, devices (all / 24 h), count, first / last, resolved flag, the scrubbed messages, the job id.
+   Never a company / sub name, e-mail, phone, job title or the summary line (it names the sub and the job). */
+const DIGEST_HOUR_MAX = 30, DIGEST_CACHE_MS = 5 * 60e3, DIG = new Map(); let DCACHE = null;
+function digestView(g, now){
+  return { sig: s(g.sig), app: g.app === 'portal' ? 'portal' : 'bids', kind: s(g.kind), label: KIND_LABEL[g.kind] || s(g.kind), where: cleanWhere(g.where), build: s(g.build).replace(/[^\w.-]/g, '').slice(0, 40),
+    status: arr(g.status).map(x => +x || 0), count: +g.count || 0, devices: arr(g.devs).length, devices24: devs24(g, now), first: s(g.first), last: s(g.last),
+    resolved: !!g.resolved, resolvedAt: g.resolved ? s(g.resolved.at) : '', msg: arr(g.msgs).map(m => scrub(m, 160)).filter(Boolean).join(' | ').slice(0, 400),
+    job: g.job && cleanId(g.job.id) ? cleanId(g.job.id) : '', path: cleanWhere(g.path || '').slice(0, 60), offline: +g.offline || 0, rounds: arr(g.arch).length };
+}
+async function digest(event, headers, now){
+  const plain = Object.assign({}, headers, { 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Content-Type-Options': 'nosniff' });
+  const ip = (hdr(event, 'x-nf-client-connection-ip') || hdr(event, 'x-forwarded-for').split(',')[0] || hdr(event, 'client-ip') || '').trim().slice(0, 64) || 'unknown', k = hash('pwd|' + ip).slice(0, 16);
+  const l = arr(DIG.get(k)).filter(t => now - t < 3600e3); DIG.set(k, l); if (DIG.size > 5000) DIG.clear();
+  if (l.length >= DIGEST_HOUR_MAX) return J(plain, 429, { error: '30 an hour at most' });
+  l.push(now);
+  const cache = Object.assign({}, plain, { 'Cache-Control': 'public, max-age=300' });
+  if (DCACHE && now - DCACHE.at < DIGEST_CACHE_MS) return { statusCode: 200, headers: cache, body: DCACHE.body };
+  if (!svcKey()) return J(plain, 500, { ok: false, error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
+  const since = new Date(now - KEEP_DAYS * DAY_MS).toISOString();
+  const groups = (await kvList(PRE, since)).filter(g => now - Date.parse(s(g.last)) <= KEEP_DAYS * DAY_MS || !g.resolved).map(g => digestView(g, now))
+    .sort((x, y) => (x.resolved ? 1 : 0) - (y.resolved ? 1 : 0) || y.last.localeCompare(x.last));
+  const body = JSON.stringify({ ok: true, at: new Date(now).toISOString(), active: active(now), until: until(), days: KEEP_DAYS, groups });
+  DCACHE = { at: now, body };
+  return { statusCode: 200, headers: cache, body };
+}
 function J(headers, code, body){ return { statusCode: code, headers, body: JSON.stringify(body) }; }
 
 async function report(r, event, now){
@@ -366,6 +397,7 @@ exports.handler = async function(event){
     const q = event.queryStringParameters || {};
     if (event.httpMethod === 'GET') {
       if (q.ping === '1') return J(headers, 200, { ok: true, active: active(now), until: until() });
+      if (s(q.digest) === '1') return await digest(event, headers, now);   /* patch WATCHQUIET */
       if (q.op !== 'list') return J(headers, 400, { ok: false, error: 'Unknown request.' });
       const a = await admin(event); if (!a.who) return J(headers, a.code, a.body);
       if (!svcKey()) return J(headers, 500, { ok: false, error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
@@ -404,4 +436,4 @@ exports.handler = async function(event){
     return J(headers, out.code, out.body);
   } catch (e) { return J(headers, 500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message, 100) }); }
 };
-exports._test = { D, MEM, cleanReport, scrub, sigOf, hard, quiet, urgent, summary, originOk, until, active, uaLabel, notify, LIMITS: { MAX_BYTES, DEV_BURST, DEV_WIN, DEV_DAY, ALL_DAY, NEW_G_DAY, DEFAULT_UNTIL } };
+exports._test = { D, MEM, DIG, resetDigest: () => { DCACHE = null; DIG.clear(); }, digestView, cleanReport, scrub, sigOf, hard, quiet, urgent, summary, originOk, until, active, uaLabel, notify, LIMITS: { MAX_BYTES, DEV_BURST, DEV_WIN, DEV_DAY, ALL_DAY, NEW_G_DAY, DEFAULT_UNTIL } };
