@@ -17,7 +17,7 @@
 import path from 'path'; import fs from 'fs'; import os from 'os'; import { createRequire } from 'module'; import { pathToFileURL } from 'url';
 import { execFileSync } from 'child_process';
 const BUILD = path.resolve(process.argv[2] || '.');
-const SHOTS = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/pmpost';
+const SHOTS = process.argv[3] || path.join(os.tmpdir(), 'pmpostall-shots');
 try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
 const require = createRequire(import.meta.url);
 const FN = path.join(BUILD, 'netlify/functions');
