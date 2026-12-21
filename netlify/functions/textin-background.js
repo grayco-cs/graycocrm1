@@ -10,6 +10,10 @@ exports.handler = async function(event){
   const raw = event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : String(event.body || '');
   if (!TI.handoffOk(event.headers, raw)) return { statusCode: 401, body: 'Not from the text webhook.' };
   let evt = {}; try { evt = JSON.parse(raw || '{}'); } catch (e) { return { statusCode: 400, body: 'Not JSON.' }; }
+  if (evt && evt.type === 'compnotice' && evt.id) {   /* patch COMPNOTICE: a confirmed company notice → every active employee (texts + cards) */
+    try { const r = await require('./_lib/compnotice.js').deliver(String(evt.id)); console.log('[compnotice] ' + JSON.stringify({ n: r.n || 0, texted: r.texted || 0, failed: r.failed || 0, skipped: r.skipped || undefined })); } catch (e) { console.error('[compnotice] ' + String(e && e.message).slice(0, 160)); }
+    return { statusCode: 202, body: '' };
+  }
   if (!evt || evt.type !== 'textin' || !evt.p) return { statusCode: 400, body: 'Nothing to do.' };
   try {
     const p = evt.p, who = await TI.whoIs(p.From);   /* patch PMTEXT: + every number on the record and the 🔔 cell */
