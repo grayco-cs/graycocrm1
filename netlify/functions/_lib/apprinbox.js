@@ -411,7 +411,7 @@ async function slimSweep(opts){
   const ctx = { projects: list(data && data.projects).map(function(p){ return gone[s(p.id)] ? Object.assign({}, p, { deleted: true }) : p; }) };
   let out = { ok: true, dup: 0, done: 0 };
   const r = await D.kvListUpdate(CARDS, function(l){
-    const w = l.filter(function(y){ return y && y.status === 'waiting'; }).map(function(y){ return { key: y.key, kind: y.kind, title: y.title, pid: y.jobId, to: arr(y.emails).join(','), since: Date.parse(y.createdAt) || 0 }; });
+    const w = l.filter(function(y){ return y && y.status === 'waiting'; }).map(function(y){ return { key: y.key, kind: y.kind, title: y.title, pid: y.jobId, to: arr(y.emails).join(',') + '|' + JSON.stringify(y.meta || {}) + '|' + s(y.sub) + '|' + s(y.amount), since: Date.parse(y.createdAt) || 0 }; });
     const why = {};
     w.forEach(function(c){ const d = SL.doneWhy({ pid: c.pid, title: c.title }, ctx); if (d) why[c.key] = d; });
     SL.dedupe(w.filter(function(c){ return !why[c.key]; })).dups.forEach(function(c){ why[c.key] = 'same as ' + c.dupOf; });
