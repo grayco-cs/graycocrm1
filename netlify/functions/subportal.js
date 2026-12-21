@@ -295,6 +295,27 @@ async function scopePack(who, body, ctx){
   if (trades.length > 1) trades.forEach(function(ts){ pdfs.push({ name: 'Scope - ' + safeN(ts.trade) + ' - ' + safeN(title) + '.pdf', label: ts.trade, pdf: b64(PM.makePdf(lines([ts], false))) }); });
   return { ok: true, jobId: jobId, title: title, jobScope: jobScope, trades: trades.map(function(ts){ return { trade: ts.trade, text: ts.text, files: ts.files, materials: (ts.mats || SMP.forTrade(ts.trade)).filter(function(x){ return !x[0]; }).map(function(x){ return x[1]; }) }; }), docs: docs, pdfs: pdfs };
 }
+/* patch STAFFDL (owner 12/21: "I am the admin, admin, PM and estimators can open their stuff"): a file attached to a ROW on the job — a
+   supplier's material quote, a sub's bid, a message, a question, a request — or a sub's paper. fileUrl's list only knew the job's own files,
+   so staff tapping "📎 <file>" under a quote got 404. Staff (by role — every GrayCo account the bid site shows these rows to) open any of them
+   on the job; a sub / supplier only its OWN rows on that job (their bid, quote, thread, question …), the answered public Q&A files every
+   bidder sees (bid forms kept back) and its own papers — never another sub's file, never a staff-only file. */
+const STAFF_MISSING = 'This file is missing from storage — re-upload it on this job.';
+const RF_STAFF = ['bids', 'mquotes', 'messages', 'questions', 'acks', 'planreqs', 'matreqs', 'intents', 'estimates', 'activity'];
+const RF_SUB = ['bids', 'mquotes', 'messages', 'questions', 'acks', 'matreqs'];
+async function rowFile(who, jobId, ref){
+  const find = function(rows){ let hit = null; arr(rows).forEach(function(r){ if (!hit && r) walkFiles(r.data, function(o){ if (!hit && s(o.fileRef) === ref) hit = o; }); }); return hit; };
+  const owner = (/^u\/([A-Za-z0-9_.:-]+)\//.exec(ref) || [])[1] || '';
+  const paper = async function(uid){ const d = uid ? await getRow('subdocs', uid).catch(function(){ return null; }) : null; return find(d ? [d] : []); };
+  if (who.isAdmin) return find(await listRows([inList('collection', RF_STAFF), eq('job_id', jobId)])) || (owner ? await paper(owner) : null);
+  const me = s(who.profile && who.profile.id); if (!me) return null;
+  const hit = find((await listRows([inList('collection', RF_SUB), eq('job_id', jobId), eq('user_id', me)])).map(function(r){   /* their own question: a bid form on GrayCo's answer stays GrayCo's */
+    return r.collection === 'questions' && r.data ? { data: { attachments: r.data.attachments, answerAttachments: BFL().forSubs(arr(r.data.answerAttachments), '') } } : r; }));
+  if (hit) return hit;
+  const pub = (await listRows([eq('collection', 'questions'), eq('job_id', jobId)])).filter(function(r){ return r.data && r.data.visibility === 'public' && s(r.data.answer); })
+    .map(function(r){ return { data: BFL().forSubs(arr(r.data.answerAttachments), '') }; });
+  return find(pub) || (owner === me ? await paper(me) : null);
+}
 async function fileUrl(who, body, ctx){
   const jobId = s(body.jobId), ref = s(body.fileRef);
   if (!okId(jobId) || !ref || /\.\./.test(ref)) throw Fail(404, 'No such file.');
@@ -310,14 +331,14 @@ async function fileUrl(who, body, ctx){
   if (who.isAdmin) list = (await staffSeesForms(who, job, ctx)) ? BFL().filesOf(job, items).map(function(x){ return x.f; }) : BFL().filesOf(noStaffFiles(job), planItemsNoStaff(items, job)).filter(function(x){ return !BFL().staffOnly(x.f, x.kind); }).map(function(x){ return x.f; });
   else { const tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : []; const v = who.isSupplier ? supplierJobView(job) : subJobView(job, tr);
     list = subPlans(await plansOf(jobId), job).concat(BFL().filesOf(Object.assign({}, v, { plans: [] }), []).map(function(x){ return x.f; })); }
-  const f = list.find(function(x){ return x && s(x.fileRef) === ref; });
+  const f = list.find(function(x){ return x && s(x.fileRef) === ref; }) || await rowFile(who, jobId, ref);   /* patch STAFFDL */
   if (!f) throw Fail(404, 'No such file.');
   /* patch PLANDL: is the file really in the store, what is it? (first 16 bytes: its size, stored type and real kind) → the download
      name always ends in the real extension, the type is a real MIME type, and a missing / empty file says so (410) instead of
      handing out a link that downloads an error page under the plan's name. A fresh link on every click (the bid app asks each time). */
   const pr = await probeFile(ref);
-  if (pr.missing) throw Fail(410, PDL().MISSING);
-  const one = { name: s(f.name), type: s(f.type), fileRef: ref };
+  if (pr.missing) throw Fail(410, who.isAdmin ? STAFF_MISSING : PDL().MISSING);   /* patch STAFFDL: staff are told to re-upload */
+  const one = { name: s(f.name) || s(f.fileName), type: s(f.type), fileRef: ref };
   await signAll(one);
   if (!/^https:\/\//.test(s(one.dataUrl))) throw Fail(404, 'No such file.');
   const ext = PDL().extOf(one.name) && PDL().TYPES[PDL().extOf(one.name)] ? '' : (PDL().refExt(ref) || PDL().extFromType(one.type) || pr.sniff || PDL().extFromType(pr.type));

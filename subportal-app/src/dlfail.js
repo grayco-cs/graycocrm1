@@ -9,8 +9,9 @@
 const str = v => (v == null ? '' : String(v).trim());
 const low = v => str(v).toLowerCase();
 
-/** The estimator's and PM's names a sub may see on this job ({ est, pm }; '' when not set). The office line is never a person. */
-export function dlContacts(job, users) {
+/** The estimator's and PM's names a sub may see on this job ({ est, pm }; '' when not set). The office line is never a person.
+ *  me: the viewer's own name — never named (patch STAFFDL: the bar never tells someone to message themselves). */
+export function dlContacts(job, users, me) {
   const j = job || {}, c = (j.contacts && typeof j.contacts === 'object') ? j.contacts : {}, U = Array.isArray(users) ? users : [];
   const byId = id => (id ? U.find(u => u && u.id === id) : null);
   const pc = j.planContact && typeof j.planContact === 'object' ? j.planContact : null;
@@ -19,6 +20,7 @@ export function dlContacts(job, users) {
   let pm = '';
   if (j.pmId || j.pmName || j.pmEmail) { const u = byId(j.pmId); pm = str(u && u.name) || str(j.pmName) || str(c.pmName); }
   if (est && pm && low(est) === low(pm)) pm = '';   /* one person doing both → named once */
+  if (str(me)) { if (low(est) === low(me)) est = ''; if (low(pm) === low(me)) pm = ''; }
   return { est, pm };
 }
 
@@ -34,6 +36,14 @@ export function dlMessage(names, es) {
   return es
     ? 'No pudimos descargar este archivo. Por favor envíe un mensaje a ' + dlWho(names, true) + ' para los planos o cualquier pregunta.'
     : "We couldn't download this file. Please message " + dlWho(names, false) + ' for the plans or any questions.';
+}
+/* patch STAFFDL (owner 12/21): GrayCo staff never get "message the estimator / PM" — a plain staff line: a file missing from storage says
+   so (re-upload it), anything else shows the real error. */
+export function staffDlMessage(info, es) {
+  const i = info || {}, why = str(i.reason);
+  if (i.status === 410) return /storage/i.test(why) ? why : (es ? 'Este archivo falta en el almacenamiento — vuelva a subirlo en este trabajo.' : 'This file is missing from storage — re-upload it on this job.');
+  if (i.drive) return es ? 'Este enlace de Google Drive todavía no está compartido — compártalo con cualquiera que tenga el enlace.' : "This Google Drive link isn't shared yet — share it with anyone who has the link.";
+  return (es ? 'El archivo no se descargó' : "The file didn't download") + (why ? ' (' + why + ')' : '') + (es ? '. Intente otra vez.' : '. Try again.');
 }
 export function dlDraft(fileName, es) {
   const f = str(fileName) || (es ? 'el archivo' : 'the file');

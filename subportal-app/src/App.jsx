@@ -29,7 +29,7 @@ import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';
 import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch PSOFFER: GrayCo's 💲 offer to THIS sub for one trade (Accept / Counter / Decline)   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
 import { setFileJob, zipInBrowser, saveBlob } from './plandl.js';
-import { onDownloadFail, setDownloadReporter, downloadFailed, retryOnce, dlContacts, dlMessage, dlDraft, dlWho } from './dlfail.js';   // patch DLFIX: a failed download names the estimator / PM, 💬 Message them, Try again   // patch PLANDL: fresh, named, typed plan downloads
+import { onDownloadFail, setDownloadReporter, downloadFailed, retryOnce, dlContacts, dlMessage, dlDraft, dlWho, staffDlMessage } from './dlfail.js';   // patch DLFIX: a failed download names the estimator / PM, 💬 Message them, Try again   // patch PLANDL: fresh, named, typed plan downloads
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
@@ -1808,7 +1808,7 @@ function BidApp() {
           showToast={showToast}
         />
         {toastEl}
-        <DlFailBar t={t} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
+        <DlFailBar t={t} user={user} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </>
     );
   }
@@ -1826,7 +1826,7 @@ function BidApp() {
           }}
           onSignOut={async () => { await authSignOut(); setUser(null); setImpersonatedFrom(null); setView('jobs'); setActiveJob(null); }} />
         {toastEl}
-        <DlFailBar t={t} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
+        <DlFailBar t={t} user={user} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </>
     );
   }
@@ -2173,7 +2173,7 @@ function BidApp() {
 
         {/* TOAST */}
         {toastEl}
-        <DlFailBar t={t} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
+        <DlFailBar t={t} user={user} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </div>
     </>
   );
@@ -9110,14 +9110,15 @@ function spThreadWho(key, thread, users) {
    Please message <estimator> (estimator) and <PM> (project manager) for the plans or any questions." with 💬 Message them (the job's own
    message thread, prefilled with the file name — sent only when the sub presses Send; it reaches GrayCo like every bid-site message) and
    Try again. Only GrayCo staff names the sub's job view already carries; nobody set → "message GrayCo". Nothing is e-mailed or texted. */
-function DlFailBar({ t, jobs, users, activeJob, setActiveJob, setView }) {
+function DlFailBar({ t, user, jobs, users, activeJob, setActiveJob, setView }) {   /* patch STAFFDL: + user (staff get the staff line) */
   const [f, setF] = useState(null);
   useEffect(() => { onDownloadFail(info => { setF({ ...info, at: Date.now() }); }); return () => onDownloadFail(null); }, []);
   if (!f) return null;
   const es = curLang() === 'es';
   const job = (activeJob && activeJob.id === f.jobId ? activeJob : null) || (jobs || []).find(j => j && j.id === f.jobId) || activeJob || null;
-  const names = dlContacts(job, users);
-  const msg = f.drive
+  const staff = !!(user && user.role === 'admin');   /* patch STAFFDL: GrayCo staff (by role) — never "message the estimator / PM" */
+  const names = dlContacts(job, users, user && user.name);
+  const msg = staff ? staffDlMessage(f, es) : f.drive
     ? (es ? 'Este archivo es un enlace de Google Drive que todavía no está compartido — envíe un mensaje a ' + dlWho(names, true) + ' para los planos.'
           : "This file is a Google Drive link that isn't shared yet — message " + dlWho(names, false) + ' for the plans.')
     : dlMessage(names, es);
@@ -9153,7 +9154,7 @@ function DlFailBar({ t, jobs, users, activeJob, setActiveJob, setView }) {
         <button type="button" aria-label={es ? 'Cerrar' : 'Close'} data-dlfail-x="1" onClick={() => setF(null)} style={{ background: 'none', border: 0, fontSize: 18, cursor: 'pointer', padding: 2, color: styles.text2 }}>✕</button>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-        <button type="button" data-dlfail-msgbtn="1" onClick={messageThem} style={{ ...btn, background: styles.accent, color: styles.navy, border: 'none' }}>💬 {es ? 'Enviarles un mensaje' : 'Message them'}</button>
+        {!staff && <button type="button" data-dlfail-msgbtn="1" onClick={messageThem} style={{ ...btn, background: styles.accent, color: styles.navy, border: 'none' }}>💬 {es ? 'Enviarles un mensaje' : 'Message them'}</button>}
         {typeof f.retry === 'function' && <button type="button" data-dlfail-retry="1" onClick={tryAgain} style={{ ...btn, background: '#fff', color: styles.text || '#111', border: '1px solid ' + styles.border }}>↻ {es ? 'Intentar otra vez' : 'Try again'}</button>}
       </div>
     </div>
