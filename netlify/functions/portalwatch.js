@@ -107,6 +107,14 @@ function cleanReport(b){
 }
 function sigOf(r){ return hash([r.app, r.kind, r.where, r.build].join('|')).slice(0, 16); }
 function noteKey(r){ return [r.app, r.kind, r.where].join('|'); }
+/* patch PWQUIET (owner 12/21: "This cannot keep happening … don't let this happen again"): kept in the list, never an alert —
+   the background "stay signed in" backup (staykeep: the person sees nothing, the next try works), the browser's detail-free
+   "Script error." (another site's script) and the Android in-app browser bridge ("Error invoking postMessage: Java object is gone") */
+function quiet(r){
+  if (/^staykeep(:|$)/.test(s(r && r.where))) return true;
+  if (r && r.kind === 'js' && (/^\s*(uncaught\s+)?script error\.?\s*$/i.test(s(r.msg)) || /error invoking postmessage: java object|java bridge|java object is gone/i.test(s(r.msg)))) return true;
+  return false;
+}
 /* a hard failure: told the first time it is seen in 24 h (the rest only when ≥ 2 devices hit it) */
 function hard(r){
   if (r.kind === 'signin-denied') return false;
@@ -301,7 +309,7 @@ async function report(r, event, now){
   }
   /* 4. tell the CRM? (claimed in gc_pw_state first, so it goes once) */
   let why = '';
-  if (r.kind !== 'signin-denied' && !tooMany) {
+  if (r.kind !== 'signin-denied' && !tooMany && !quiet(r)) {   /* patch PWQUIET */
     const nk = noteKey(r), n = devs24(g, now);
     await kvCas(STATE, cur => {
       const v = obj(cur); v.notes = obj(v.notes); const nt = obj(v.notes[nk]);
@@ -396,4 +404,4 @@ exports.handler = async function(event){
     return J(headers, out.code, out.body);
   } catch (e) { return J(headers, 500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message, 100) }); }
 };
-exports._test = { D, MEM, cleanReport, scrub, sigOf, hard, urgent, summary, originOk, until, active, uaLabel, notify, LIMITS: { MAX_BYTES, DEV_BURST, DEV_WIN, DEV_DAY, ALL_DAY, NEW_G_DAY, DEFAULT_UNTIL } };
+exports._test = { D, MEM, cleanReport, scrub, sigOf, hard, quiet, urgent, summary, originOk, until, active, uaLabel, notify, LIMITS: { MAX_BYTES, DEV_BURST, DEV_WIN, DEV_DAY, ALL_DAY, NEW_G_DAY, DEFAULT_UNTIL } };
