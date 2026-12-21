@@ -2617,6 +2617,7 @@ async function aqSend0(item, now){
   if (item && s(item.kind) === 'pchoice_submit') return require('./_lib/portalchoices.js').onApproved(item, now);   /* patch PORTALCHOICES: ✅ = lock the customer's submitted choices — nothing is sent */
   if (item && /^code_watch/.test(s(item.kind))) return { ok: true, sent: false, recorded: true, note: 'Reviewed — nothing is sent; confirm new values in 📘 ⚙ Code profiles (calculators change only then).' };   /* patch ELECCALC: the monthly code-page watch card */
   if (item && s(item.kind) === 'bid_review') return require('./_lib/bidreview.js').onApproved(item, now);   /* patch BIDPDF2: ✅ Include a bid with no PDF — nothing is sent to anyone */
+  if (item && s(item.kind) === 'welcome_text') return require('./_lib/welcome.js').cardSend(item, s((arr(item.approvals).slice(-1)[0] || {}).by) || 'Approvals');   /* patch WELCOMEAUTO (owner 12/21): Send on a held "Welcome texts" card → that welcome, once */
   if (item && item.meta && (item.meta.january === true || item.meta.autoCard) && item.meta.replay) return janReplay(item, now);   /* patch GOLIVE2 JANUARY; APPRINBOX: the always-card customer messages */
   /* patch OWNERDEC C: the person's e-mail / texts are switched off on the customer (_lib/contactpref.js) → not sent, says why
      patch GOLIVE2: never for a portal-only item — 🔕 stops e-mail / text, never the portal (a portal post is posted; its e-mail
