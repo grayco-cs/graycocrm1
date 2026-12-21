@@ -399,6 +399,28 @@ async function runRules(opts){
   }
   return out;
 }
+/* patch APPRSLIM: the generic cards (gc_appr_cards) tidy themselves in the 15-minute sweep — two waiting cards for the same thing collapse
+   into one (the newest stays) and a card whose job is closed / archived / deleted clears; both are ARCHIVED with the reason (status
+   'archived', why), never deleted. Customer sends, money and sign-ins are untouched: nothing is approved or sent here. */
+async function slimSweep(opts){
+  opts = opts || {};
+  const SL = require('./apprslim.js'), now = opts.now || D.now(), at = new Date(now).toISOString();
+  let data = opts.data; if (!data) { try { data = await D.kvRead(['projects', 'gc_deleted_projects']); } catch (e) { data = {}; } }
+  const gone = {}; list(data && data.gc_deleted_projects).forEach(function(p){ if (p && p.id) gone[s(p.id)] = 1; });
+  const ctx = { projects: list(data && data.projects).map(function(p){ return gone[s(p.id)] ? Object.assign({}, p, { deleted: true }) : p; }) };
+  let out = { ok: true, dup: 0, done: 0 };
+  const r = await D.kvListUpdate(CARDS, function(l){
+    const w = l.filter(function(y){ return y && y.status === 'waiting'; }).map(function(y){ return { key: y.key, kind: y.kind, title: y.title, pid: y.jobId, to: arr(y.emails).join(','), since: Date.parse(y.createdAt) || 0 }; });
+    const why = {};
+    w.forEach(function(c){ const d = SL.doneWhy({ pid: c.pid, title: c.title }, ctx); if (d) why[c.key] = d; });
+    SL.dedupe(w.filter(function(c){ return !why[c.key]; })).dups.forEach(function(c){ why[c.key] = 'same as ' + c.dupOf; });
+    let ch = false;
+    l.forEach(function(y){ if (!y || y.status !== 'waiting' || !why[y.key]) return; const dup = /^same as /.test(why[y.key]); y.status = 'archived'; y.doneAt = at; y.doneBy = 'GrayCo (tidy)'; y.why = clip(why[y.key], 200); y.updatedAt = at; ch = true; if (dup) out.dup++; else out.done++; });
+    return ch ? { list: l, check: function(){ return true; } } : null;
+  });
+  if (r && r.ok === false) out.ok = false;
+  return out;
+}
 /* the kinds an admin may pick a rule for (everything known that is not High) */
 function ruleKinds(seen){
   const ks = {}; arr(seen).forEach(function(k){ ks[low(k)] = 1; });
@@ -408,4 +430,4 @@ function ruleKinds(seen){
 }
 
 module.exports = { CARDS, RULES, RLOG, ROLES, ROLE_LABEL, D, roleOf, toCard, cleanCard, addCard, cardStatus, resolveCard, report, extraItems, routeCard, peopleByRole, inbox, act, batch,
-  rulesOf, rulesGet, rulesSet, ruleFits, runRules, ruleKinds, ruleProblem };
+  rulesOf, rulesGet, rulesSet, ruleFits, runRules, ruleKinds, ruleProblem, slimSweep };
