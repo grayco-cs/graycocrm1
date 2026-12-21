@@ -67,10 +67,10 @@ console.log('1 · the owner\'s iPhone (home-screen app)');
 const A = await computer(WES, { build, mobile: true, init: phoneInit });
 await signIn(A, WES, 15000);
 ok(!!(await waitFor(A, () => !!document.querySelector('#_gcJobPick.gc-fh'), null, 45000)), 'the phone opens GrayCo Field');
-ok(!!(await waitFor(A, () => !!document.getElementById('gc-away-pushcard'), null, 20000)), 'the green 🔔 "Get your approvals on this phone" card is on the Field home');
-const card = await A.ev(() => (document.getElementById('gc-away-pushcard') || {}).textContent || '');
-ok(/Turn on/.test(card) && /approvals on this phone/i.test(card), 'the card says what it does and has Turn on', card);
-await A.page().locator('#gc-away-pushcard [data-gcaway-card="on"]').click();
+await sleep(6000);   /* LAUNCHQUIET (owner 12/21): no 🔔 card on Home any more — Turn on is in ⚙ Settings → 🔔 Phone notifications */
+ok(!(await A.ev(() => { const c = document.getElementById('gc-away-pushcard'); return !!(c && c.getClientRects().length); })), 'no 🔔 card on the Field home (LAUNCHQUIET); not allowed yet → nothing asked on open');
+ok((await A.ev(() => window.__push.asked)) === 0, 'no permission prompt on open');
+await A.ev(() => { window._gcAway.pushOn(); });   /* = ⚙ Settings → 🔔 Phone notifications → Turn on */
 ok(!!(await waitFor(A, () => !!(window.__push.subscribed), null, 10000)), 'Turn on: permission asked once, then this phone is subscribed with the server key');
 const p0 = await A.ev(() => window.__push);
 ok(p0.asked === 1 && p0.registered === '/crm-push-sw.js' && p0.subscribed.key === 65 && p0.subscribed.uvo === true, 'the push service worker /crm-push-sw.js, userVisibleOnly, the 65-byte key', p0);
