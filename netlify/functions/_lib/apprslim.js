@@ -94,7 +94,8 @@ function classOf(c){
 }
 
 /* ── business days (Mon–Fri, Chicago) between two times ── */
-function ymd(ms){ try { return new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ }); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
+var YMD = {};   /* one Intl call per hour of time, not per card */
+function ymd(ms){ var h = Math.floor(ms / 36e5); if (YMD[h]) return YMD[h]; var v; try { v = new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ }); } catch (e) { v = new Date(ms).toISOString().slice(0, 10); } if (Object.keys(YMD).length > 2000) YMD = {}; YMD[h] = v; return v; }
 function businessDays(fromMs, toMs){
   if (!(fromMs > 0) || !(toMs > fromMs)) return 0;
   var a = ymd(fromMs), b = ymd(toMs), d = new Date(a + 'T12:00:00Z'), n = 0, guard = 0;
@@ -108,7 +109,9 @@ function roleIs(u, r){ var x = low(u && u.role); if (r === 'office') return /off
 function job(ctx, pid){ pid = s(pid); if (!pid || !ctx) return null; var l = ctx.projects;
   if (!ctx.__ix || ctx.__ix.l !== l || ctx.__ix.n !== (l && l.length)) { var m = {}; arr(l).forEach(function(p){ m[s(p.id)] = p; }); ctx.__ix = { l: l, n: l && l.length, m: m }; }
   return ctx.__ix.m[pid] || null; }
-function userByName(ctx, n){ var k = norm(n); if (!k) return null; return activeUsers(ctx).filter(function(u){ return norm(u.name) === k; })[0] || null; }
+function userByName(ctx, n){ var k = norm(n); if (!k || !ctx) return null; var l = ctx.users;
+  if (!ctx.__ux || ctx.__ux.l !== l || ctx.__ux.n !== (l && l.length)) { var m = {}; activeUsers(ctx).forEach(function(u){ var x = norm(u.name); if (x && !m[x]) m[x] = u; }); ctx.__ux = { l: l, n: l && l.length, m: m }; }
+  return ctx.__ux.m[k] || null; }
 function routeFor(c, ctx){
   var k = classOf(c); if (k.cls !== 'route') return null;
   if (k.role === 'pm') { var p = job(ctx, c.pid), n = s(c.pm) || s(p && (p.pm || p.projectManager)), u = userByName(ctx, n); return u ? { role: 'pm', name: s(u.name), email: low(u.email) } : null; }
@@ -149,9 +152,9 @@ function slim(cards, who, ctx, now, opt){
   else arr(cards).forEach(function(c){ var w = doneWhy(c, ctx); if (w) out.archived.push(Object.assign({}, c, { archived: true, archivedWhy: w })); else live.push(c); });
   var d = opt.noTidy ? { cards: live, dups: [] } : dedupe(live); out.archived = out.archived.concat(d.dups);
   d.cards.forEach(function(c){
-    var k = classOf(c), to = routeFor(c, ctx), age = businessDays(+c.since || 0, now);
+    var k = classOf(c), to = routeFor(c, ctx);
     var routed = admin && !c.noRoute && k.cls === 'route' && to && !(to.name && isMe(to, who)) && !(to.role === 'admin');
-    if (routed) { var r = Object.assign({}, c, { routedTo: to, ageBd: age }); if (age >= bd) out.overdue.push(r); else out.routedAway.push(r); return; }
+    if (routed) { var age = businessDays(+c.since || 0, now), r = Object.assign({}, c, { routedTo: to, ageBd: age }); if (age >= bd) out.overdue.push(r); else out.routedAway.push(r); return; }
     out.kept.push(c);
     var also = k.cls === 'owner' ? (k.also || []) : (to ? [to.role] : []);
     var shared = c.shared === true || also.filter(function(r){ return r !== who.role; }).length > 0 || (!admin && k.cls === 'owner' && who.role !== 'admin' && !/office/.test(who.role));

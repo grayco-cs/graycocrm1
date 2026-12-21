@@ -187120,6 +187120,7 @@ function patchMount(m, h, rows){
   for (var i = 0; i < nk.length; i++) {
     var a = ok[i], b = nk[i];
     if (a.tagName !== b.tagName || a.className !== b.className) { full(); return; }
+    if (b.classList.contains('apx-slim') && W._gcApprSlim && W._gcApprSlim.patch && W._gcApprSlim.patch(a, b)) continue;   /* patch APPRSLIM: only the changed cards */
     if (b.classList.contains('apx-list') && rows) { patchList(a, b, rows); continue; }
     var src = b.outerHTML; if (a.__src !== src) { b.__src = src; or.replaceChild(b, a); }
   }
@@ -345501,6 +345502,7 @@ function trim(r){
   var C = K(); if (!C || !r || !r.groups) return r;
   var w = who(); S.who = w;
   if (w.preview) return r;
+  var sig = memoSig(r, w); if (MEMO && MEMO.sig === sig && Date.now() - MEMO.at < 4000) return copy(MEMO.out);   /* the tab's 1-s tick reads the set: the same input → the same answer */
   var M = maps(), cx = ctx(), now = Date.now(), all = [];
   Object.keys(r.groups).forEach(function(g){ arr(r.groups[g]).forEach(function(e){ if (s(e && e.id) === OVK) return; var d = descOf(e, M); d.__g = g; d.__e = e; all.push(d); }); });
   var out = C.slim(all, { name: w.name, email: w.email, role: w.role }, cx, now);
@@ -345511,7 +345513,18 @@ function trim(r){
   Object.keys(r.groups).forEach(function(g){ g2[g] = arr(r.groups[g]).filter(function(e){ var k = s(e && e.id) + '|' + g; if (s(e && e.id) === OVK) return false; if (drop[k]) { drop[k]--; return false; } return true; }); });
   if (out.overdue.length) { g2.other = arr(g2.other).concat([{ id: OVK, title: '⏰ ' + C.overdueLine(out.overdue), sub: 'Tap to see them — they wait on the people listed', act: { l: 'See them', f: function(){ S.open['sh:over'] = true; try { W._gcAPX.open(''); } catch (e) {} } } }]); }
   Object.keys(g2).forEach(function(g){ total += g2[g].length; });
-  return Object.assign({}, r, { groups: g2, total: total, slim: { overdue: out.overdue.length, away: out.routedAway.length, archived: out.archived.length } });
+  var res = Object.assign({}, r, { groups: g2, total: total, slim: { overdue: out.overdue.length, away: out.routedAway.length, archived: out.archived.length } });
+  MEMO = { sig: sig, at: Date.now(), out: copy(res) };
+  return res;
+}
+var MEMO = null;
+function copy(o){ var g = {}; Object.keys(o.groups).forEach(function(k){ g[k] = o.groups[k].slice(); }); return Object.assign({}, o, { groups: g }); }   /* callers may trim the lists in place */
+function lsLen(k){ try { var v = localStorage.getItem(k) || ''; return v.length + ':' + v.slice(-48); } catch (e) { return ''; } }
+function memoSig(r, w){
+  var p = [w.role, w.email], c = crm(), q = null; try { q = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {}
+  Object.keys(r.groups).forEach(function(g){ p.push(g); arr(r.groups[g]).forEach(function(e){ p.push(s(e && e.id)); }); });
+  p.push(q && q.loadedAt, arr(q && q.all).length, arr(c.projects).length, arr(c.users).length, arr(c.invoices).length, arr(c.leads).length, td2().length, lsLen('gc_sub_approvals'), lsLen('gc_expense_approvals'), lsLen('gc_email_queue'));
+  return p.join('|');
 }
 function wrap(){
   var f = W._gcApprovalSet; if (typeof f !== 'function' || f.__gcSlim || S.wraps > 30) return;
@@ -345522,6 +345535,19 @@ function wrap(){
 }
 /* ── the tab: Only you / Shared, a group per type ── */
 function rowCard(r){ return { key: s(r.key).replace(/#\d+$/, ''), kind: s(r.kind) === 'todo' ? '' : s(r.kind), title: s(r.title) + ' ' + s(r.kindL), pid: s(r.pid), pm: s(r.pm), since: +r.since || 0, shared: !!(r.escalated || r.pmOpt || (r.chain && /→/.test(r.chain))), noRoute: true, row: r }; }
+/* each card in its own wrapper: the skeleton (sections, groups, counts) and the cards are kept apart so a redraw replaces only the
+   cards that changed (a Note being typed keeps its box) — the tab's own card-by-card patching, for the sections */
+var CARDS = {}, NEXT = null;
+function ri(r, rowFn){ var k = s(r.key), n = 0; while (CARDS[k + (n ? '~' + n : '')] != null) n++; k += n ? '~' + n : ''; CARDS[k] = rowFn(r); return '<div class="apx-ri" data-slim-ri="' + esc(k) + '" style="display:contents">\u0000' + esc(k) + '\u0000</div>'; }
+function fill(skel, cards){ return skel.replace(/\u0000([^\u0000]*)\u0000/g, function(m, k){ var x = k.replace(/&(amp|lt|gt|quot|#39);/g, function(q, e){ return { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[e]; }); return cards[x] != null ? cards[x] : ''; }); }
+function patch(a, b){
+  var nx = NEXT; if (!nx || !a || !b) return false;
+  var old = a.__slim; b.__slim = nx;
+  if (!old || old.skel !== nx.skel) return false;   /* the sections / groups / counts changed: the caller swaps the block */
+  var els = {}; Array.prototype.forEach.call(a.querySelectorAll('[data-slim-ri]'), function(e){ els[e.getAttribute('data-slim-ri')] = e; });
+  for (var k in nx.cards) { if (!els[k]) return false; if (old.cards[k] !== nx.cards[k]) els[k].innerHTML = nx.cards[k]; }
+  a.__slim = nx; return true;
+}
 /* at most `lim` cards drawn in all (the tab's own 25, then "Show more"); a group past that shows its header and count only */
 var LEFT = 0;
 function groupsH(sec, list, rowFn){
@@ -345530,12 +345556,12 @@ function groupsH(sec, list, rowFn){
     var id = sec + ':' + g.type, op = S.open[id] !== false, n = op ? Math.min(g.rows.length, Math.max(0, LEFT)) : 0;
     LEFT -= n;
     return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b></summary>'
-      + (n ? '<div class="apx-list">' + g.rows.slice(0, n).map(function(c){ return rowFn(c.row); }).join('') + '</div>' : '') + (op && g.rows.length > n ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (g.rows.length - n) + ')</button>' : '') + '</details>';
+      + (n ? '<div class="apx-list">' + g.rows.slice(0, n).map(function(c){ return ri(c.row, rowFn); }).join('') + '</div>' : '') + (op && g.rows.length > n ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (g.rows.length - n) + ')</button>' : '') + '</details>';
   }).join('');
 }
 function tabHtml(sc, rows, list, now, rowFn, lim){
   var C = K(); if (!C || !sc || sc.preview) return '';
-  var w = who(); lim = lim || 25; LEFT = lim;
+  var w = who(); lim = lim || 25; LEFT = lim; CARDS = {};
   var cards = arr(list).filter(function(r){ return r && !/slim:overdue/.test(s(r.key)); }).map(rowCard);
   var out = C.slim(cards, { name: w.name, email: w.email, role: w.role }, { users: [], projects: [] }, now, { noTidy: true });
   var only = out.only, shared = out.shared;
@@ -345545,11 +345571,13 @@ function tabHtml(sc, rows, list, now, rowFn, lim){
   h += '<div class="slim-sec" data-slim-sec="only"><div class="slim-h">Only you <b>' + only.length + '</b><span> — only you' + (w.role === 'admin' ? ' (an owner / admin)' : '') + ' can decide these</span></div>'
     + (only.length ? groupsH('only', only, rowFn) : '<div class="apx-empty sm">✓ Nothing waits only on you.</div>') + '</div>';
   h += '<div class="slim-sec" data-slim-sec="shared"><div class="slim-h">Shared <b>' + (shared.length + (ov.length ? 1 : 0)) + '</b><span> — others may decide these too; whoever acts first wins</span></div>';
-  if (ov.length) { var op = !!S.open['sh:over']; h += '<details class="slim-g slim-over" data-slim-g="sh:over"' + (op ? ' open' : '') + '><summary>⏰ ' + esc(C.overdueLine(S.overdue)) + '</summary>' + groupsH('over', ov, rowFn) + '</details>'; }
+  if (ov.length) { var op = !!S.open['sh:over']; h += '<details class="slim-g slim-over" data-slim-g="sh:over"' + (op ? ' open' : '') + '><summary>⏰ ' + esc(C.overdueLine(S.overdue)) + '</summary>' + (op ? groupsH('over', ov, rowFn) : '') + '</details>'; }   /* closed: no hidden cards */
   h += shared.length ? groupsH('shared', shared, rowFn) : (ov.length ? '' : '<div class="apx-empty sm">Nothing shared is waiting.</div>');
   h += '</div>';
   if (w.role === 'admin' && S.away.length) h += '<div class="slim-away">' + S.away.length + ' more ' + (S.away.length === 1 ? 'is' : 'are') + ' with the job’s PM or the office (not overdue) — under <button type="button" class="apx-lnk" data-apx-f="all">All</button>.</div>';
-  return h + '</div>';
+  h += '</div>';
+  NEXT = { skel: h, cards: CARDS };
+  return fill(h, CARDS);
 }
 function css(){
   if (D.getElementById('gc-slim-css')) return;
@@ -345565,10 +345593,13 @@ function css(){
     + '.slim-away{font:12.5px Inter,sans-serif;color:#64748b;padding:0 4px}';
   D.head.appendChild(st);
 }
-D.addEventListener('toggle', function(ev){ var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-slim-g')) S.open[t.getAttribute('data-slim-g')] = t.open; }, true);
+D.addEventListener('toggle', function(ev){ var t = ev.target, id = t && t.getAttribute && t.getAttribute('data-slim-g'); if (!id) return; var was = S.open[id] !== undefined ? !!S.open[id] : id !== 'sh:over'; S.open[id] = t.open;
+  if (t.open && !was) { try { setTimeout(function(){ try { W._gcAPX.draw(); } catch (e) {} }, 0); } catch (e) {} } }, true);   /* opened: draw its cards */
 W._gcApprSlim = {
   on: function(){ return !!K(); },
   tabHtml: function(sc, rows, list, now, rowFn, lim){ try { css(); return tabHtml(sc, rows, list, now, rowFn, lim); } catch (e) { warn(e); return ''; } },
+  patch: function(a, b){ try { return patch(a, b); } catch (e) { warn(e); return false; } },
+  openGroup: function(id, on){ S.open[s(id)] = on !== false; },
   trim: trim, archived: function(){ return S.archived.slice(); }, overdue: function(){ return S.overdue.slice(); }, away: function(){ return S.away.slice(); },
   state: function(){ return { who: S.who, overdue: S.overdue.length, away: S.away.length, archived: S.archived.length, wraps: S.wraps, at: S.at }; }
 };

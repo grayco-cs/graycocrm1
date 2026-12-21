@@ -114,7 +114,10 @@ const iO = h.indexOf('data-slim-sec="only"'), iS = h.indexOf('data-slim-sec="sha
 ok(iO > 0 && iS > iO, 'the tab: "Only you" first, "Shared" second', h.slice(0, 200));
 const onlyH = h.slice(iO, iS), sharedH = h.slice(iS);
 ok(/Payments &amp; money <b>1<\/b>/.test(onlyH) && /Bills &amp; receipts <b>1<\/b>/.test(onlyH) && /data-k="td:pay:R1"/.test(onlyH) && /data-k="sub:S3"/.test(onlyH), 'Only you: a group per type with its count (payroll under Payments & money, the bill under Bills & receipts)', onlyH.replace(/<style[\s\S]*?<\/style>/, '').slice(0, 700));
-ok(/data-k="ap2:W1"/.test(sharedH) && /Customer messages <b>1<\/b>/.test(sharedH) && /⏰ 2 approvals overdue with others/.test(sharedH) && /data-k="exp:E1"/.test(sharedH), 'Shared: the welcome card (admins + office) and the one overdue line with its card', sharedH.slice(0, 900));
+W._gcApprSlim.openGroup('sh:over', true);
+const h2 = W._gcApprSlim.tabHtml({ kind: 'admin' }, rows, list, Date.now(), r => '<div class="apx-r" data-k="' + r.key + '">' + r.title + '</div>', 25);
+ok(!/data-k="exp:E1"/.test(sharedH) && /data-k="exp:E1"/.test(h2.slice(h2.indexOf('data-slim-sec="shared"'))), 'the overdue line is closed (no hidden cards); opened, it shows its card', h2.slice(h2.indexOf('sh:over'), h2.indexOf('sh:over') + 400));
+ok(/data-k="ap2:W1"/.test(sharedH) && /Customer messages <b>1<\/b>/.test(sharedH) && /⏰ 2 approvals overdue with others/.test(sharedH), 'Shared: the welcome card (admins + office) and the one overdue line with its card', sharedH.slice(0, 900));
 ok(!/data-k="td:slim:overdue"/.test(h) && !/navy|#000080|alert\(|confirm\(|prompt\(/.test(h + BLK), 'the synthetic line is not drawn as a card; no navy, no pop-ups');
 console.log(`APPRSLIM ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);
