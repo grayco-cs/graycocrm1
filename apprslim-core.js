@@ -134,6 +134,7 @@ function dedupe(cards){
 var CLOSED = /^(closed|complete|completed|lost|cancel+ed|archived|void|dead)$/;
 function doneWhy(c, ctx){
   if (!c) return '';
+  if (low(c.kind) === 'dup_review') return 'not an exact copy, so not a duplicate';   /* owner 12/21: never asked */
   if (c.status && !/^(waiting|pending|pending_pm|escalated|draft|pm_review|sending|open|)$/.test(low(c.status))) return 'already ' + low(c.status);
   var p = job(ctx, c.pid);
   if (p && (p.deleted || p.archived || p.archivedAt || CLOSED.test(low(p.status)))) return 'the job is ' + (p.deleted ? 'deleted' : p.archived || p.archivedAt ? 'archived' : low(p.status));

@@ -147,24 +147,10 @@ const pairs = [{ kind: 'job', listKey: 'projects', a: { id: 'J1', line: 'Kitchen
 const q1 = await C.approvalAction({ op: 'queue', kind: 'dup_review', pairs }, ADM);
 let aq = kvGet('gc_approval_queue') || [];
 const card = aq.find(x => x.kind === 'dup_review');
-ok(q1.status === 200 && q1.out.queued === 1 && card && card.channel === 'crm' && /^Possible duplicate job — same customer, address, differs in contract amount/.test(card.title), 'E1 the page\'s possible duplicate → ONE ✅ Approvals card "Possible duplicate job — same …, differs in …" (staff only, nothing sent)', q1.out);
-ok(card && card.meta.apply.op === 'dup_merge' && card.meta.apply.data.keepId === 'J1' && card.meta.apply.data.dupId === 'J5' && card.meta.neverAuto === true, 'E2 🔗 Merge keeps the older record (J1); never auto-approved');
-await C.approvalAction({ op: 'queue', kind: 'dup_review', pairs }, ADM);
-ok((kvGet('gc_approval_queue') || []).filter(x => x.kind === 'dup_review').length === 1, 'E3 asked again → still one card (fixed id per pair)');
-const OK4 = require(FN + '/_lib/office-kinds.js');
-ok(OK4.isOfficeKind({ kind: 'dup_review' }) && !OK4.isAdminOnly({ kind: 'dup_review' }), 'E4 the office may decide it (by role)');
-const rj = await C.approvalAction({ op: 'reject', id: card.id }, ADM);
-const nd = kvGet('gc_dup_notdup') || [];
-ok(rj.status === 200 && nd.length === 1 && nd[0].pairKey === G.pairKey('job', 'J1', 'J5'), 'E5 ✋ Not a duplicate → remembered for the pair', { st: rj.status, nd });
-const q3 = await C.approvalAction({ op: 'queue', kind: 'dup_review', pairs: pairs.map(p => Object.assign({}, p, { a: Object.assign({}, p.a) })) }, ADM);
-ok(q3.out.queued === 0 && q3.out.skipped === 1, 'E6 "Not a duplicate" is remembered: the same pair is never carded again', q3.out);
-const pairs2 = [{ kind: 'invoice', listKey: 'invs', a: { id: 'I1', line: 'Invoice 1042 · $2,500.00', createdAt: INV.createdAt }, b: { id: 'I3', line: 'Invoice 1042 · $2,600.00', createdAt: now }, same: ['job', 'number'], differs: ['amount'] }];
-await C.approvalAction({ op: 'queue', kind: 'dup_review', pairs: pairs2 }, ADM);
-const card2 = (kvGet('gc_approval_queue') || []).find(x => x.kind === 'dup_review' && x.meta.dup.kind === 'invoice');
-const ap = await C.approvalAction({ op: 'approve', id: card2.id }, ADM);
-const sa = kvGet('gc_srv_apply') || [];
-ok(ap.status === 200 && sa.some(x => x.op === 'dup_merge' && x.data.keepId === 'I1' && x.data.dupId === 'I3' && x.status === 'approved'), 'E7 🔗 Merge → an approved dup_merge change for the CRM page (the server never writes the record lists)', { st: ap.status, out: ap.out, sa: sa.map(x => x.op) });
-
+ok(q1.status === 200 && q1.out.queued === 0 && !card, 'E1 owner 12/21 "it\'s either a duplicate or it\'s not, I don\'t want to approve these at all": a possible duplicate makes NO card, both stay', q1.out);
+const docs2 = [{ kind: 'document', listKey: 'projectDocs', a: { id: 'D1', pid: 'J1', line: 'Demo form.pdf' }, b: { id: 'D2', pid: 'J2', line: 'Demo form.pdf' }, same: ['file (same contents)'], differs: ['job'] }];
+const qd = await C.approvalAction({ op: 'queue', kind: 'dup_review', pairs: docs2 }, ADM);
+ok(qd.out.queued === 0 && !(kvGet('gc_approval_queue') || []).length, 'E1b the screenshot: the same file on two jobs → no card', qd.out);
 /* ══ F ══ */
 console.log('F the nightly sweep');
 const many = [];
@@ -180,9 +166,9 @@ DUP.D.core = () => ({ AQ_KEY: 'gc_approval_queue',
   queueApproval: async c => { if (fake.aq.some(x => x.id === c.id)) return false; fake.aq.push(c); return true; } });
 const r1 = await DUP.run();
 ok(r1.merges === 3 && fake.apply.every(x => x.op === 'dup_merge' && x.status === 'approved') && fake.apply.some(x => x.data.keepId === 'J1' && x.data.dupId === 'J7') && fake.apply.some(x => x.data.keepId === 'I1' && x.data.dupId === 'I11') && fake.apply.some(x => x.data.keepId === 'X1' && x.data.dupId === 'X12'), 'F1 exact copies → automatic merges (job, invoice, expense), the older kept', fake.apply.map(x => x.data));
-ok(r1.cards === 20 && fake.aq.length === 20 && fake.aq[0].meta.dup.aId === 'JA24' && !fake.aq.some(x => x.meta.dup.aId === 'JA0') && r1.moreCards === 4, 'F2 at most 20 cards a night, the most money first; a "Not a duplicate" pair is skipped', { cards: r1.cards, first: fake.aq[0] && fake.aq[0].meta.dup, more: r1.moreCards });
+ok(r1.cards === 0 && fake.aq.length === 0, 'F2 the nightly sweep makes no cards either', { cards: r1.cards, first: fake.aq[0] && fake.aq[0].meta.dup, more: r1.moreCards });
 const r2 = await DUP.run();
-ok(r2.merges === 0 && fake.apply.length === 3 && r2.cards === 4 && fake.aq.length === 24, 'F3 the next night: nothing twice (merges once, carded pairs skipped), the rest carded', { m: r2.merges, c: r2.cards });
+ok(r2.merges === 0 && fake.apply.length === 3 && r2.cards === 0 && fake.aq.length === 0, 'F3 the next night: nothing twice, still no cards', { m: r2.merges, c: r2.cards });
 
 /* the scripts are wired */
 const TOML = fs.readFileSync(path.join(BUILD, 'netlify.toml'), 'utf8');

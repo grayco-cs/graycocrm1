@@ -119,7 +119,7 @@ try {
   ok(e1 && e1.f.indexOf('endDate') > -1 && e1.f.indexOf('client') < 0, 'only the changed field is queued (not the whole job)', e1);
   ok(!(job('P1') || {}).endDate, 'the cloud does not have it (held)');
   const c1 = await waitFor(A, () => { const c = document.getElementById('gc-ls-chip'); return c ? c.textContent : ''; }, null, 20000);
-  ok(/^📴 \d+ changes? saved on this device — will send when the connection is fixed$/.test(c1 || ''), 'the 📴 chip shows (non-blocking)', [c1, await pending(A)]);   /* the job list was held whole: whatever else this copy changed is counted too */
+  ok(/^📴 \d+ changes? saved on this device — refresh this page to send them$/.test(c1 || ''), 'the 📴 chip shows (non-blocking)', [c1, await pending(A)]);   /* the job list was held whole: whatever else this copy changed is counted too */
   const pe = await A.ev(() => getComputedStyle(document.getElementById('gc-ls-chip')).pointerEvents);
   ok(pe === 'none', 'the chip never blocks a tap');
   try { const bx = await A.page().locator('#gc-ls-chip').boundingBox(); await A.page().screenshot({ path: path.join(SHOTS, 'chip.png'), clip: { x: 0, y: Math.max(0, bx.y - 260), width: 900, height: Math.min(900 - Math.max(0, bx.y - 260), bx.height + 300) } }); } catch (e) { await A.page().screenshot({ path: path.join(SHOTS, 'chip.png') }); }

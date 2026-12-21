@@ -120,7 +120,10 @@ async function page(width){
     return new Promise(r => setTimeout(() => r({ ids: window._crm.projects.map(x => x.id), sent: window.__SENT.slice() }), 50)); });
   const q = (r5.sent[0] || {}).body || {};
   ok(r5.ids.join() === 'J1,J9', 'P5a both jobs kept (a person decides — no merge)', r5.ids);
-  ok(r5.sent.length === 1 && q.op === 'queue' && q.kind === 'dup_review' && q.pairs.length === 1 && q.pairs[0].a.id === 'J1' && q.pairs[0].b.id === 'J9' && q.pairs[0].differs.includes('contract amount') && !JSON.stringify(q).includes('"notes"'), 'P5b ONE "Possible duplicate" card sent to ✅ Approvals (the short form of each record only)', q);
+  ok(!r5.sent.length, 'P5b owner 12/21: no "Possible duplicate" card is made, nobody is asked', q);
+  const rx = await pg.evaluate(() => { window._gcSetProjectDocs ? 0 : 0; const l = window._crm.projectDocs || []; l.push({ id: 'DX1', pid: 'J1', name: 'Demo form.pdf', createdAt: '2026-12-01' }, { id: 'DX2', pid: 'J9', name: 'Demo form.pdf', createdAt: '2026-12-02' });
+    return window._gcNoDupes.applyMerge({ op: 'dup_merge', data: { kind: 'document', listKey: 'projectDocs', keepId: 'DX1', dupId: 'DX2' } }); });
+  ok(rx && rx.ok === false && /two different jobs/.test(rx.note), 'P5c the same file on two jobs is never merged off a job, even from an older approval', rx);
   /* ══ P6 ══ */
   console.log('P6 an approved merge');
   const r6 = await pg.evaluate(() => { const a = { id: 'apply_dupx_1', op: 'dup_merge', approvedBy: 'Duplicate guard — exact copy', data: { kind: 'invoice', listKey: 'invs', keepId: 'I5', dupId: 'I6', why: 'exact duplicate' } };

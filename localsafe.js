@@ -242,12 +242,21 @@ function flush(why){
       try { if (W._gcPushAll) await wait(W._gcPushAll(), 180000); } catch (e) {}
       await verify(keys);
     })().catch(function(){}).then(function(){ flushing = null; after(); });
+    paint();   /* the chip says it is sending */
     return flushing;
   });
 }
 
 /* ── 3. the chip and the admins' alert ── */
 var CHIP = 'gc-ls-chip';
+/* owner 12/21 ("why isn't this working"): it said "when the connection is fixed" whatever the reason was — now it says what to do */
+function nextStep(sm){
+  if (navigator.onLine === false || sm.reasons.offline) return 'will send when the connection is fixed';
+  if (stale()) return 'refresh this page to send them';
+  if (flushing) return 'sending now, keep this page open';
+  var w = Object.keys(sm.reasons).sort(function(x, y){ return sm.reasons[y].n - sm.reasons[x].n; })[0];
+  return w === 'auth' ? 'sign in again to send them' : w === 'refused' ? 'the cloud did not take them, tell the office' : w === 'held' ? 'refresh this page to send them' : 'the cloud is slow to answer, they send by themselves';
+}
 function paint(){
   try {
     if (!D || !D.body) return;
@@ -258,7 +267,7 @@ function paint(){
     if (!el) { el = D.createElement('div'); el.id = CHIP; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); el.setAttribute('data-gc-keep', '1'); el.setAttribute('data-gcnav-ignore', '1');
       el.style.cssText = 'position:fixed;left:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:2147481000;max-width:min(360px,calc(100vw - 24px));background:#7c2d12;color:#fff;padding:6px 12px;border-radius:999px;font:600 12.5px/1.3 -apple-system,Segoe UI,Inter,Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.22);pointer-events:none;opacity:.95';
       D.body.appendChild(el); }
-    var t = '📴 ' + sm.n + ' change' + (sm.n === 1 ? '' : 's') + ' saved on this device — will send when the connection is fixed';
+    var t = '📴 ' + sm.n + ' change' + (sm.n === 1 ? '' : 's') + ' saved on this device — ' + nextStep(sm);
     if (el.textContent !== t) el.textContent = t;
     var why = Object.keys(sm.reasons).map(function(w){ return C.REASON_WORDS[w] || w; }).join('; ');
     el.title = t + ' (' + why + '). Nothing is lost: it is kept on this device and sent by itself.';

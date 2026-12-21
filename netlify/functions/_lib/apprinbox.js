@@ -420,6 +420,16 @@ async function slimSweep(opts){
     return ch ? { list: l, check: function(){ return true; } } : null;
   });
   if (r && r.ok === false) out.ok = false;
+  /* owner 12/21: a "possible duplicate" is never asked — the ones still waiting are archived with the reason (nothing merged, nothing deleted) */
+  const isDup = function(y){ return !!y && y.kind === 'dup_review' && y.status === 'waiting'; };
+  let n = 0;
+  const r2 = await D.kvListUpdate('gc_approval_queue', function(l){
+    n = l.filter(isDup).length; if (!n) return null;
+    l.forEach(function(y){ if (!isDup(y)) return; y.status = 'archived'; y.archivedAt = at; y.archivedBy = 'GrayCo (tidy)'; y.why = SL.doneWhy(y, ctx); y.updatedAt = at; });
+    return { list: l, check: function(l2){ return !l2.some(isDup); } };
+  });
+  if (n && r2 && r2.ok !== false) out.done += n;
+  if (r2 && r2.ok === false) out.ok = false;
   return out;
 }
 /* the kinds an admin may pick a rule for (everything known that is not High) */

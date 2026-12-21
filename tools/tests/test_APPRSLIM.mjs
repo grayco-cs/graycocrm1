@@ -78,6 +78,12 @@ ok(store.length === 4, 'nothing removed from the store', store.length);
 ok(st['card:a1'].status === 'archived' && /same as card:a2/.test(st['card:a1'].why) && st['card:a2'].status === 'waiting', 'the older duplicate is archived, the newest waits', st['card:a1']);
 ok(st['card:b1'].status === 'archived' && /closed/.test(st['card:b1'].why) && st['card:c1'].status === 'waiting', 'the closed job’s card is archived; the open job’s card waits', [st['card:b1'], st['card:c1'].status]);
 ok(sw.dup === 1 && sw.done === 1, 'the sweep reports 1 duplicate, 1 done', sw);
+/* owner 12/21, a screenshot of "Possible duplicate document — same file (same contents), differs in job": "I don't want to approve these at all" */
+let aqs = [{ id: 'appr_dup_1', kind: 'dup_review', status: 'waiting', title: 'Possible duplicate document — same file (same contents), differs in job', jobId: 'J1' }, { id: 'keep1', kind: 'weekly_update', status: 'waiting', title: 'Weekly update', jobId: 'J1' }];
+IB.D.kvListUpdate = async (k, f) => { const mine = k === 'gc_approval_queue', r = f(JSON.parse(JSON.stringify(mine ? aqs : store))); if (r && r.list) { if (mine) aqs = r.list; else store = r.list; } return { ok: true }; };
+await IB.slimSweep({ data: { projects, gc_deleted_projects: [] } }); Object.assign(IB.D, D0);
+ok(aqs.length === 2 && aqs[0].status === 'archived' && /not a duplicate/.test(aqs[0].why) && aqs[1].status === 'waiting', 'waiting "possible duplicate" cards clear themselves (archived with the reason); other cards wait', aqs);
+ok(SL.slim([{ key: 'ap2:appr_dup_1', kind: 'dup_review', title: 'Possible duplicate document', pid: 'J1', noRoute: true }], { role: 'admin' }, { projects, users: [] }, NOW).kept.length === 0, 'and the page does not show them meanwhile');
 
 console.log('C. the page');
 const T = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
