@@ -20,7 +20,8 @@ tax IDs, bank/card numbers or live amounts in this file.
 ## Product rules (never break)
 - Gate by ROLE, never by a person's name. Archive, never purge or delete.
 - Never contact customers automatically or in a new way unless the owner approved it. Data-entry mode pauses customer
-  automations until 2027-01-01 (welcome texts and portal invites go out only as admin/office approval cards).
+  automations until 2027-01-01, except the welcome text with the portal link, which sends automatically while the portal is
+  live (owner 12/21); portal invites by other means stay admin/office approval cards.
 - Quiet hours: employees 6 PM–7 AM, owners until 9 PM. Manual texts are exempt.
 - Prices, margins and all takeoff data are staff-only. Never show sub data to customers or to other subs.
   Bid info is for the company only (never how or where we bid).

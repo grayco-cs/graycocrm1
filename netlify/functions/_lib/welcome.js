@@ -147,7 +147,17 @@ const _D = {
   schedMove: (id, patch) => schedPatch(id, patch),
   asks: async fn => { const C = core(); if (!fn) { const l = await C.kvListRead('gc_appt_asks'); return l ? l.list : []; } const r = await C.kvListUpdate('gc_appt_asks', l => ({ list: fn(l) })); return r; },
   bell: async (emails, o) => { try { return await require('./stafftext.js').bell(emails, o); } catch (e) { return { added: [] }; } },
-  officePhone: () => { try { return s(core().OFFICE_PHONE) || '901-585-0944'; } catch (e) { return '901-585-0944'; } }
+  officePhone: () => { try { return s(core().OFFICE_PHONE) || '901-585-0944'; } catch (e) { return '901-585-0944'; } },
+  /* patch WELCOMEAUTO: is the customer portal answering? (one HEAD of the portal page, 6 s; a server error or no answer = not live) */
+  portalUp: async () => {
+    const ac = typeof AbortController === 'function' ? new AbortController() : null, tm = ac ? setTimeout(() => { try { ac.abort(); } catch (e) {} }, 6000) : null;
+    try { const r = await rawFetch()(PORTAL + '/', { method: 'HEAD', redirect: 'follow', headers: { 'Cache-Control': 'no-cache' }, signal: ac ? ac.signal : undefined });
+      return r && r.status < 500 ? { up: true, status: r.status } : { up: false, status: r && r.status, why: 'the portal answered ' + s(r && r.status) }; }
+    catch (e) { return { up: false, why: 'the portal did not answer' }; }
+    finally { if (tm) clearTimeout(tm); }
+  },
+  apprList: async () => { const r = await core().kvListRead(core().AQ_KEY); return r ? arr(r.list) : null; },
+  apprUpdate: fn => core().kvListUpdate(core().AQ_KEY, fn)
 };
 function now(){ return _D.now(); }
 async function schedPatch(id, patch){ try { return await core().kvListUpdate('schedule', l => { const i = l.findIndex(r => r && s(r.id) === s(id)); if (i < 0) return null; l[i] = Object.assign({}, l[i], patch, { updatedAt: patch.updatedAt || iso(now()) }); return { list: l, check: l2 => l2.some(r => r && s(r.id) === s(id) && Object.keys(patch).every(k => JSON.stringify(r[k]) === JSON.stringify(patch[k]))) }; }); } catch (e) { return { ok: false }; } }
@@ -483,7 +493,12 @@ function logC(e, what, extra){ e.log = e.log.concat([Object.assign({ at: iso(now
 function queue(st, it){ st.items.push(Object.assign({ id: newId(st, 'wi'), status: 'held', createdAt: iso(now()) }, it)); return st.items[st.items.length - 1]; }
 
 /* ── the sweep (cust-release every 10 minutes, and a nudge right after a 📅 appointment is logged) ── */
-async function tick(opts){
+async function tick(opts){   /* patch WELCOMEAUTO: + the "Welcome texts" cards / records on ✅ Approvals after every sweep */
+  const out = await tick0(opts);
+  try { const c = await syncCards(); if (c && (c.added || c.updated || c.cleared)) out.cards = c; } catch (e) { out.cardsError = s(e && e.message); }
+  return out;
+}
+async function tick0(opts){
   opts = opts || {};
   const t = now(), out = { ok: true, queued: [], sent: [] };
   { const h = await _D.gate(); if (h && !(await cmAnyOn())) return Object.assign({ ok: true }, h); }   /* CUSTMSG: a job / PM that turned a notice on keeps it going */
@@ -959,16 +974,35 @@ async function sendDue(o){
   const data = o.data || await _D.data().catch(() => ({})) || {};
   const res = [];
   let apS = {}; try { apS = (await readState()).st.appts || {}; } catch (e) { apS = {}; }
+  let cardsL; const cardsLazy = async () => { if (cardsL === undefined) { try { cardsL = await _D.apprList(); } catch (e) { cardsL = null; } } return cardsL; };   /* WELCOMEAUTO: read once, only when needed */
   for (const it of claimed) {
     /* patch GOLIVE2 JANUARY: in January the text / e-mail becomes a ✅ Approvals card; an appointment notice and the 1-hour reminder
        carry the appointment time as their deadline (not approved by then → expired, never sent late) */
     const ap = it.apptId ? apS[it.apptId] : null, apMs = ap && ap.startMs ? +ap.startMs : NaN;
     const jinfo = { pid: it.pid, jobName: it.jobName || it.name, sourceAt: it.createdAt, key: it.id,
       expiresAt: isFinite(apMs) && it.kind !== 'welcome' && it.kind !== 'newproj' ? apMs : undefined, expireWhy: isFinite(apMs) ? 'the appointment time passed' : '' };
-    let r; try { r = await require('./golive.js').auto('welcome_' + it.kind, () => require('./golive.js').withSource(it.createdAt, () => deliver(it, data), 'welcome item'), jinfo); } catch (e) { r = { ok: false, why: s(e && e.message) }; }   /* patch GOLIVE2: an item queued before the go-live cutoff never goes */
-    res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email, january: r.january || undefined });
+    /* patch WELCOMEAUTO (owner 12/21): the automatic welcome with the portal link goes only while the customer portal answers (else it is
+       held and tried again on the next run, a "Welcome texts" card meanwhile); a card someone already sent / dismissed wins */
+    let r = null;
+    if (it.kind === 'welcome' && it.auto) {
+      const cs = it.cardId ? cardStatus(await cardsLazy(), it.cardId) : '';
+      if (cs === 'rejected') r = { ok: false, skip: true, why: 'not sent — "Don\'t send" on ✅ Approvals (Welcome texts)' };
+      else if (cs === 'done') r = { ok: false, skip: true, why: 'already sent from ✅ Approvals (Welcome texts)' };
+      else { const pl = await portalLive(); if (!pl.up) r = { ok: false, hold: true, why: 'the customer portal is not answering (' + s(pl.why || 'no answer') + ') — held, tried again on the next run' }; }
+    }
+    if (!r) { try { r = await require('./golive.js').auto('welcome_' + it.kind, () => require('./golive.js').withSource(it.createdAt, () => deliver(it, data), 'welcome item'), jinfo); } catch (e) { r = { ok: false, why: s(e && e.message) }; } }   /* patch GOLIVE2: an item queued before the go-live cutoff never goes */
+    res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email, january: r.january || undefined, held: r.hold || undefined });
+    await finishItem(it, claim, r);
+    if (r.ok || r.skip) await logJob(it, r).catch(() => {});
+  }
+  return res;
+}
+/* the claimed item → its outcome (sent / skipped / failed; WELCOMEAUTO: held again when the portal is not answering) */
+async function finishItem(it, claim, r, by){
     await change(st => {
       const y = st.items.find(z => z.id === it.id); if (!y || y.claim !== claim) return undefined;
+      if (r.hold) { delete y.claim; delete y.claimAt; y.status = 'held'; if (!y.portalDown) { y.portalDown = iso(now()); const e0 = st.cust[y.custId]; if (e0) { e0.log = Array.isArray(e0.log) ? e0.log : []; logC(e0, SAY[y.kind] + ' held — ' + r.why); } } y.holdWhy = r.why; return true; }   /* WELCOMEAUTO */
+      delete y.portalDown; delete y.holdWhy; if (by) y.sentBy = by;
       delete y.claim; y.doneAt = iso(now()); y.result = r; y.status = r.ok ? 'sent' : r.skip ? 'skipped' : 'failed'; if (r.ok && r.january) y.january = true;
       if (r.body) y.sms = r.body; if (r.subject) y.subject = r.subject;
       const e = st.cust[y.custId];
@@ -980,9 +1014,6 @@ async function sendDue(o){
       if (y.apptId && st.appts[y.apptId] && r.ok) { st.appts[y.apptId].notifiedAt = y.doneAt; if (y.kind === 'reminder') st.appts[y.apptId].reminderAt = y.doneAt; }
       return true;
     }).catch(() => {});
-    if (r.ok || r.skip) await logJob(it, r).catch(() => {});
-  }
-  return res;
 }
 function archiveOld(st, t, o){
   const old = st.items.filter(i => /^(sent|skipped|failed)$/.test(i.status) && t - Date.parse(i.doneAt || i.createdAt || 0) > KEEP_DONE_DAYS * DAY);
@@ -1075,6 +1106,123 @@ async function logJob(it, r){
   if (!s(it.pid) && !s(it.leadId)) return;
   await _D.jobMsg({ id: 'WELCOME_' + it.id, pid: s(it.pid), leadId: s(it.leadId) || undefined, authorId: 'gc:welcome', authorName: '👋 GrayCo (automatic)', text, at: iso(now()), source: 'welcome', channel: 'sms', dir: 'out', tags: [] });
   if (r.ok && r.body && s(it.pid)) await _D.comms(s(it.pid), { id: 'welcome_' + it.id, kind: 'text', dir: 'out', at: iso(now()), from: 'GrayCo', text: r.body });
+}
+
+/* ── patch WELCOMEAUTO (owner 12/21, a yes/no answer: "we can turn that on right now, welcome texts with portal goes out. As long as our
+   portal is live it should go out" — "make sure it's in its own approval category"). Data-entry mode keeps pausing every other customer
+   automation until 2027-01-01; the ONE automatic welcome with the portal link (the triggers above: first appointment from a lead, first
+   photos, signing) goes by itself — through the same sender, wording, "one welcome per customer ever", STOP / 🔕 / consent and the customer
+   quiet hours (7 AM–6 PM; held for the morning) — and only while the customer portal answers (portalLive: one HEAD of the portal page,
+   remembered 5 minutes; not answering / a server error → held, tried again on the next cust-release run, nothing in the browser).
+   ✅ Approvals, its own type "👋 Welcome texts" (kind welcome_text, type welcome_texts; admins + the office decide):
+     · sent by itself → a record "👋 Welcome text sent ✓ — <name>" (status sent, the time; no action) that leaves the list a day later
+       (moved to gc_welcome_archive_<year> — archive, never purge);
+     · held (portal not answering / customer quiet hours or the weekend / no mobile number and no e-mail went) → a waiting card with
+       Send (cardSend: the same delivery, once — a card sent or "Don't send" is never sent again by the sweep; a STOP / GC / cancelled
+       one closes its card by itself).
+   Never a phone number in a card's words. Only welcomes queued from this change on get cards (older cards stay as they are). ── */
+const CARD_KIND = 'welcome_text', CARD_TYPE = 'welcome_texts', CARD_GROUP = '👋 Welcome texts', CARD_FROM = Date.parse('2026-12-21T06:00:00Z'), PORTAL_CACHE_MS = 5 * MIN;
+let portalSeen = { at: 0, up: false, why: '' };
+async function portalLive(){
+  const t = now(); if (portalSeen.at && t >= portalSeen.at && t - portalSeen.at < PORTAL_CACHE_MS) return portalSeen;
+  let r; try { r = await _D.portalUp(); } catch (e) { r = { up: false, why: 'the portal did not answer' }; }
+  portalSeen = { at: t, up: !!(r && r.up), why: s(r && r.why) };
+  return portalSeen;
+}
+function cardId(it){ return 'appr_wel_' + s(it.id).replace(/[^A-Za-z0-9_.:-]/g, '_'); }
+/* a card's state for the sweep: '' (none / waiting / its own record) · 'rejected' (Don't send) · 'done' (a person sent it) */
+function cardStatus(list, id){
+  const c = Array.isArray(list) ? list.find(x => x && s(x.id) === s(id)) : null; if (!c) return '';
+  if (c.status === 'rejected' || c.status === 'dismissed') return (c.meta && c.meta.autoClosed) ? '' : 'rejected';
+  if (c.status === 'waiting') return '';
+  return c.meta && c.meta.autoSent ? '' : 'done';
+}
+function hhmm(ms){ const p = parts(ms); return String(p.h).padStart(2, '0') + ':' + String(p.mi || 0).padStart(2, '0'); }
+/* what the card should show for this item now: { state: held | sent | closed | keep, why, say } or null */
+function cardWant(it, t){
+  if (it.kind !== 'welcome' || !it.auto || !(Date.parse(it.createdAt || 0) >= CARD_FROM)) return null;
+  if (it.status === 'held') {
+    if (it.portalDown) return { state: 'held', why: 'portal', short: 'portal not answering', say: 'the customer portal is not answering — it goes by itself when the portal is back' };
+    const rel = Date.parse(it.releaseAt || 0);
+    if (rel > t) { const wk = parts(rel).h === 8, when = whenLabel(ymdC(rel), hhmm(rel)); return { state: 'held', why: 'quiet:' + it.releaseAt, short: (wk ? 'weekend' : 'quiet hours') + ', goes ' + when, say: (wk ? 'the weekend' : 'customer quiet hours') + ' — it goes by itself ' + when }; }
+    return null;
+  }
+  if (it.status === 'sent') return it.viaCard ? null : { state: 'sent', why: 'sent', say: s(it.result && it.result.why) };
+  if (it.status === 'skipped' || it.status === 'failed') {
+    const res = obj(it.result), noMob = /no mobile/.test(s(res.text)) && s(res.email) !== 'sent';
+    if (noMob && !it.viaCard) return { state: 'held', why: 'nomobile', short: 'no mobile number', say: 'no mobile number on file (and no e-mail went) — add a mobile number on the customer, then Send' };
+    return it.cardId ? { state: 'closed', why: 'closed', say: 'Not sent — ' + (s(res.why) || 'it could not go') } : null;
+  }
+  return null;
+}
+function cardBody(it, w, t, old){
+  const at = iso(t), who = clip(s(it.name) || 'a new customer', 40), job = clip(s(it.jobName), 60), sent = w.state === 'sent';
+  const title = (sent ? '👋 Welcome text sent ✓ — ' : '👋 Welcome text waiting — ') + who + (job ? ' · ' + job : '') + (sent ? '' : ' (' + w.short + ')');
+  const text = sent ? 'Sent by itself (owner 12/21: the welcome text with the portal link goes automatically while the portal is live)' + (w.say ? ' · ' + w.say : '') + '. Nothing to do — this clears itself after a day.'
+    : 'Held: ' + w.say + '. Send sends the welcome text (and e-mail) with their portal link now — customer quiet hours still wait for 7 AM. Don\'t send keeps it from going.';
+  const c = Object.assign({}, old || { id: cardId(it), createdAt: at, adminSince: at, approvals: [], attachments: [], log: [] }, {
+    kind: CARD_KIND, type: CARD_TYPE, group: CARD_GROUP, typeLabel: CARD_GROUP, title, subject: '👋 Welcome text with the portal link', text, html: '<p>' + esc(text) + '</p>',
+    jobId: s(it.pid), pid: s(it.pid), jobName: job, pm: '', pmEmail: '', channel: 'sms', to: '', steps: ['admin'], step: 'admin', officeOk: true, priority: 'normal', urgency: 'normal', updatedAt: at,
+    meta: Object.assign({}, old && old.meta, { welcomeItem: s(it.id), welcomeAppr: true, audience: 'customer', risk: 'low', custId: s(it.custId), leadId: s(it.leadId) || undefined, heldWhy: sent ? undefined : w.why }) });
+  if (sent) { c.status = 'sent'; c.sentAt = s(it.doneAt) || at; c.sentVia = s(it.result && it.result.how) || 'text'; c.meta.autoSent = true; c.log = arr(c.log).concat([{ at, by: 'Automatic', what: 'Sent by itself' }]).slice(-20); }
+  else c.status = 'waiting';
+  return c;
+}
+async function syncCards(){
+  const t = now(), st = (await readState()).st, want = [];
+  st.items.forEach(it => {
+    const w = cardWant(it, t);
+    if (w) { const key = w.state + ':' + w.why; if (s(it.cardSync) !== key) want.push({ it, w, key }); }
+    if (/^sent/.test(s(it.cardSync)) && !it.cardCleared && t - Date.parse(it.doneAt || 0) >= DAY) want.push({ it, w: { state: 'clear' }, key: 'cleared' });
+  });
+  if (!want.length) return { ok: true };
+  const out = { ok: true, added: 0, updated: 0, cleared: 0 }, done = {}, arch = [];
+  const r = await _D.apprUpdate(l => {
+    out.added = out.updated = out.cleared = 0; arch.length = 0; Object.keys(done).forEach(k => { delete done[k]; });
+    const list = l.slice();
+    for (const x of want) {
+      const id = x.it.cardId || cardId(x.it), i = list.findIndex(c => c && s(c.id) === id), old = i >= 0 ? list[i] : null;
+      if (x.w.state === 'clear') {
+        if (old && old.status === 'sent' && old.meta && old.meta.autoSent) { arch.push(Object.assign({}, old, { type: 'card', cardType: old.type, clearedAt: iso(t) })); list.splice(i, 1); out.cleared++; }
+        done[x.it.id] = { cardCleared: iso(t) }; continue;
+      }
+      if (old && old.status !== 'waiting' && !(old.status === 'sent' && old.meta && old.meta.autoSent)) { done[x.it.id] = { cardId: id, cardSync: x.key }; continue; }   /* a person decided it: leave it */
+      if (x.w.state === 'closed') {
+        if (old && old.status === 'waiting') { list[i] = Object.assign({}, old, { status: 'rejected', rejectedBy: 'Automatic', rejectedAt: iso(t), updatedAt: iso(t), reason: x.w.say, meta: Object.assign({}, old.meta, { autoClosed: true }) }); out.updated++; }
+        done[x.it.id] = { cardId: id, cardSync: x.key }; continue;
+      }
+      const c = cardBody(x.it, x.w, t, old);
+      if (old) { list[i] = c; out.updated++; } else { list.push(c); out.added++; }
+      done[x.it.id] = { cardId: id, cardSync: x.key };
+    }
+    if (!out.added && !out.updated && !out.cleared) return null;
+    return { list, check: l2 => Object.keys(done).every(k => { const d = done[k]; return d.cardCleared ? !l2.some(c => c && s(c.id) === s(st.items.find(y => y.id === k) && st.items.find(y => y.id === k).cardId) && c.meta && c.meta.autoSent && c.status === 'sent') : l2.some(c => c && s(c.id) === d.cardId) || !(out.added || out.updated); }) };
+  });
+  if (r && r.ok === false) return { ok: false, error: 'the approvals list could not be written' };
+  if (arch.length) { try { await _D.archive(iso(t).slice(0, 4), arch); } catch (e) {} }
+  await change(st2 => { let n = 0; st2.items.forEach(y => { const d = done[y.id]; if (!d) return; Object.keys(d).forEach(k => { if (y[k] !== d[k]) { y[k] = d[k]; n++; } }); }); return n ? true : undefined; }).catch(() => {});
+  return out;
+}
+/* portal.js aqSend0: Send on a "Welcome texts" card (an admin / the office; the approval flow already checked who) → that welcome, once */
+async function cardSend(card, by){
+  const wid = s(card && card.meta && card.meta.welcomeItem);
+  if (!wid) return { ok: false, error: 'This welcome card has no welcome behind it.' };
+  const t = now(), claim = 'k' + t.toString(36) + Math.random().toString(36).slice(2, 6);
+  let it = null, why = '';
+  await change(st => {
+    const y = st.items.find(z => z.id === wid); if (!y) { why = 'gone'; return undefined; }
+    if (y.status === 'sent') { why = 'sent'; return undefined; }
+    if (y.status === 'sending' && t - Date.parse(y.claimAt || 0) < 10 * MIN) { why = 'sending'; return undefined; }
+    y.status = 'sending'; y.claim = claim; y.claimAt = iso(t); y.viaCard = true; delete y.portalDown; it = JSON.parse(JSON.stringify(y)); return true;
+  });
+  if (why === 'sent') return { ok: true, already: true, via: 'text', note: 'The welcome had already gone.' };
+  if (!it) return { ok: false, error: why === 'sending' ? 'The welcome is being sent right now.' : 'The welcome behind this card is no longer on the list (archived).' };
+  let data = {}; try { data = (await _D.data()) || {}; } catch (e) { data = {}; }
+  let r; try { r = await deliver(it, data); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
+  if (!r.ok && !r.skip) r = Object.assign({}, r, { skip: true });   /* a failed card send is not retried by the sweep (the card says why) */
+  await finishItem(it, claim, r, s(by) || 'Approvals');
+  if (r.ok || r.skip) await logJob(it, r).catch(() => {});
+  return r.ok ? { ok: true, via: r.how || 'text', heldTo: r.heldTo || undefined } : { ok: false, error: 'Not sent — ' + (s(r.why) || 'nothing to send it to') + '.' };
 }
 
 /* ── ⏰ the 1-hour reminder (sub-texts-scheduled every 15 minutes: 45–75 minutes out, each once) ── */
@@ -1295,6 +1443,6 @@ async function covers(pid){ try { const st = (await readState()).st; return Obje
 
 /* patch CUSTMSG: the appointments this file notifies (srvjobs' separate confirmation card stands down for them — one confirmation, never two) */
 async function trackedAppts(){ try { const st = (await readState()).st; const o = {}; Object.keys(st.appts).forEach(k => { o[k] = 1; }); Object.keys(st.base.appts).forEach(k => { o[k] = 1; }); return o; } catch (e) { return null; } }
-module.exports = { trackedAppts, askMove, replyIntent, KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
+module.exports = { cardSend, syncCards, CARD_KIND, CARD_TYPE, trackedAppts, askMove, replyIntent, KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
   compose, mailHtml, subjectOf, custKind, WORDS, sendAt, whenLabel, timeLabel, startOf, custType, pmCard, officeCard, isApptRow, isEstimating, isGreen, CONFIRM, linkOf, _D,
-  _t: { load, knownBefore, customerOf, weekend, mondayAt8, importRec, apptNotNew, apptWelcomeOff, jobNotNew, jobWelcomePaused, waOn } };
+  _t: { load, knownBefore, customerOf, weekend, mondayAt8, importRec, apptNotNew, apptWelcomeOff, jobNotNew, jobWelcomePaused, waOn, portalLive, portalReset: () => { portalSeen = { at: 0, up: false, why: '' }; }, cardWant } };
