@@ -342,7 +342,7 @@ var OFFICE = '901-585-0944';
 function payCardH(){ if (V && V.payNow && V.payNow.on) return [h('span', { style: 'display:block;margin-top:8px', 'data-pp-online': '1' }, [h('b', { text: '💳 Pay online: ' }), 'card or bank account (ACH) — tap ', h('b', { text: 'Pay now' }), (V.payNow.cardFee && V.payNow.cardFee.card ? ' on an invoice below. Bank account: no fee. Card: a ' + V.payNow.cardFee.card.pct + '% card fee is added — you see it before you pay.' : ' on an invoice below. You pay the amount due, no extra fee.')])];   /* patch PORTALREVIEW: the card fee, said up front */   /* patch PORTALPAY */
   var c = V && V.payCard; if (!(c && /^https:\/\//.test(c.url || ''))) return [h('span', { class: 'muted', style: 'display:block;margin-top:6px', text: 'We do not take credit cards yet.' })];
   return [h('span', { style: 'display:block;margin-top:8px' }, [h('b', { text: 'We accept credit cards. ' }), c.note ? c.note + ' ' : '']), h('a', { class: 'btn', href: c.url, target: '_blank', rel: 'noopener', style: 'display:inline-block;margin-top:6px', text: '💳 Pay by credit card' })]; }
-var V = null, PHOTOS = null, TAB = 'home', token = '', session = '', JOBS = null, PID = '', MSGS = null, UNREAD = 0, UNREADQ = 0;
+var V = null, PHOTOS = null, TAB = 'home', token = '', session = '', JOBS = null, PID = '', MSGS = null, UNREAD = 0, UNREADQ = 0, PMMODE = false;   /* patch PROPMGR: 🏢 a property manager's Home */
 var S = {
   en: { title: 'GrayCo Portal', welcome: 'Welcome to your GrayCo Portal', openLink: 'Sign in with your e-mail (or mobile number) and password — or just open the link we sent you.', who: 'E-mail or mobile number', sendCode: 'Send me a code',
     codeNote: 'We send a 6-digit code to the e-mail we have for you (texting is coming soon). It works for 10 minutes.', codeSent: 'If that is on file with GrayCo, a 6-digit code (or, for a new sub account, a "Choose a new password" link) is on its way. Check your e-mail.',
@@ -775,9 +775,10 @@ function startCustomer(){
       if (!r.data.ok && transient(r)) return reconnect(startCustomer);   /* patch STAYSIGNEDIN: a 429 / 5xx / no answer kept the sign-in? it signed the customer out */
       if (!r.data.ok) { store('gc_portal_s', ''); session = ''; return notActive(r.data.error); }
       JOBS = r.data.jobs || []; SCHED2W = r.data.sched2w || null;   /* patch SCHEDSYNC */
+      PMMODE = r.data.pm === true;   /* patch PROPMGR */
       var want = /[#&]job=([A-Za-z0-9_.:-]{1,80})/.exec(location.hash || '');
       if (want && JOBS.some(function(j){ return j.id === want[1]; })) { PID = want[1]; return loadView(); }
-      if (JOBS.length === 1) { PID = JOBS[0].id; return loadView(); }
+      if (JOBS.length === 1) { PID = JOBS[0].id; return loadView(); }   /* patch PROPMGR: one job opens it; a property manager reaches the 🏢 Home with ‹ All projects */
       picker();
     }, function(){ reconnect(startCustomer); });   /* patch STAYSIGNEDIN: no signal → still signed in, tried again (was a dead end) */
   }
@@ -786,6 +787,8 @@ function startCustomer(){
 function picker(){
   V = null; $('tabs').hidden = true; $('hello').hidden = true;
   var main = $('main'); main.innerHTML = '';
+  /* patch PROPMGR: a property manager's Home — every project by property, ＋ Request work / ＋ Unit turn, the boards, the profile (portal-pm.js) */
+  if (PMMODE && window.GCPM && window.GCPM.home) { try { window.GCPM.home(main, { jobs: JOBS, lang: LANG, preview: !!PREVIEW, open: function(pid, tab){ PID = pid; PHOTOS = null; MSGS = null; TAB = /^(home|pay|photos|docs|msgs)$/.test(tab || '') ? tab : 'home'; loadView(); } }); return; } catch (e) { main.innerHTML = ''; } }
   var s2w = sched2wCard(); if (s2w) main.appendChild(s2w);   /* patch SCHEDSYNC: one combined 2-week schedule for every job */
   main.appendChild(card(tr('pick'), [h('p', { class: 'muted', text: tr('pickNote') })].concat(JOBS.map(function(j){
     return h('button', { type: 'button', class: 'jobrow', 'data-job': j.id, on: { click: function(){ PID = j.id; PHOTOS = null; MSGS = null; TAB = 'home'; loadView(); } } },
@@ -1832,7 +1835,7 @@ function draw(){
   var parts = TAB === 'photos' ? photos() : TAB === 'docs' ? docs() : TAB === 'pay' ? pay() : TAB === 'msgs' ? msgs() : home();
   var top = [];
   var otherSign = JOBS ? JOBS.reduce(function(a, j){ return a + (j.id !== PID ? Number(j.toSign) || 0 : 0); }, 0) : 0;   /* patch PORTALFIX2: papers to sign on the customer's other jobs */
-  if (JOBS && JOBS.length > 1) top.push(h('div', { class: 'jobbar' }, [h('button', { type: 'button', class: 'back', id: 'allJobs', text: tr('allProjects'), on: { click: function(){ V = null; PID = ''; picker(); } } }, [otherSign ? h('span', { class: 'badge sign', 'data-gc-tosign': String(otherSign), title: otherSign + ' to sign on your other jobs', text: '✍️ ' + otherSign }) : null])]));
+  if (JOBS && (JOBS.length > 1 || PMMODE)) top.push(h('div', { class: 'jobbar' }, [h('button', { type: 'button', class: 'back', id: 'allJobs', text: tr('allProjects'), on: { click: function(){ V = null; PID = ''; picker(); } } }, [otherSign ? h('span', { class: 'badge sign', 'data-gc-tosign': String(otherSign), title: otherSign + ' to sign on your other jobs', text: '✍️ ' + otherSign }) : null])]));
   if (wide()) {
     var left = h('aside', { class: 'col-l' }, [V.insurance ? null : tracker(), pmCard(), superCard(), infoCard()].filter(Boolean));   /* PORTALSEE: + 👷 Superintendent */
     var right = h('section', { class: 'col-r' }, []);
@@ -2658,6 +2661,7 @@ window._gcPortalWt = { reload: load, data: function(){ return D; } };
 <script src="/portal-needs.js" defer></script>
 <script src="/portal-welcome.js" defer></script>   <!-- patch PORTALWELCOME: 👋 Welcome to your GrayCo portal (worded by customer kind) -->
 <script src="/portal-reach.js" defer></script>   <!-- patch ESTSEND: 📲 How should we keep you updated? (first sign-in: texts / e-mails too) -->
+<script src="/portal-pm.js"></script>   <!-- patch PROPMGR: 🏢 the property manager's Home, ＋ Request work / ＋ Unit turn, message boards, profile & yearly budget -->
 <script src="/portal-req.js" defer></script>   <!-- patch PORTALREQ: ➕ Request a change · 🏗 Request a new project · My requests (customers, property managers, GCs) -->
 <script src="/portalchoices-core.js" defer></script>   <!-- patch PORTALCHOICES: the shared rules (no prices to customers) -->
 <script src="/portal-choices.js" defer></script>   <!-- patch PORTALCHOICES: 🎨 Choices for your project (roofing, paint per room, siding, tile, flooring, fixtures, cabinets…) -->

@@ -35,6 +35,7 @@ const OFFICE_PHONE = '901-585-0944';
 const SHORTLY = 'Someone from our team will be with you shortly.';
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'application/pdf': 'pdf' };
 const URGENCY = { normal: 'Normal', soon: 'Soon', emergency: 'Emergency' };
+const VIDEO = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' }, MAX_FILES_PM = 8;   /* patch PROPMGR */
 const CONTACT = { call: 'Call me', text: 'Text me', email: 'E-mail me', portal: 'Message me in the portal' };
 /* the work GrayCo offers from here — HVAC and pressure washing are never offered */
 const WORK = {
@@ -143,10 +144,14 @@ function portfolioOf(data, jobs, portfolios){
 async function context(who){
   const C = core();
   const data = await C.crmData(false);
-  let extra = {}; try { extra = await C.kvRead(['subs', 'gc_maint_portfolios']); } catch (e) { extra = {}; }
+  let extra = {}; try { extra = await C.kvRead(['subs', 'gc_maint_portfolios', 'gc_pm_profiles']); } catch (e) { extra = {}; }
   const jobs = who.pids.map(function(pid){ return C.findProject(data, pid); }).filter(Boolean);
   const pf = who.portal === 'customer' ? portfolioOf(data, jobs, extra.gc_maint_portfolios) : null;
-  return { data: data, subs: arr(extra.subs), jobs: jobs, portfolio: pf, kind: who.portal === 'gc' ? 'gc' : pf ? 'pm' : 'customer' };
+  /* patch PROPMGR: a customer whose CRM record is Type "Property Manager" is a property manager too; their 🏢 profile's properties */
+  let pmc = false; try { pmc = who.portal === 'customer' && jobs.some(function(p){ return require('./propmgr.js').isPmCustomer(custRec(data, p)); }); } catch (e) { pmc = false; }
+  const kind = who.portal === 'gc' ? 'gc' : (pf || pmc) ? 'pm' : 'customer';
+  let pmProfile = null; if (kind === 'pm' && jobs[0]) { try { pmProfile = require('./propmgr.js').profileOf(arr(extra.gc_pm_profiles), customerIdOf(data, jobs[0])); } catch (e) { pmProfile = null; } }
+  return { data: data, subs: arr(extra.subs), jobs: jobs, portfolio: pf, kind: kind, pmProfile: pmProfile };
 }
 function properties(ctx){
   const C = core(), out = [], seen = {};
@@ -154,6 +159,14 @@ function properties(ctx){
     const k = streetKey(address || label); if (!k || seen[k]) return; seen[k] = 1;
     out.push({ id: id, label: clip(label, 140), address: clip(address, 200), pid: s(pid) });
   }
+  /* patch PROPMGR: the property manager's own properties first (each building's address belongs to its property) */
+  if (ctx.pmProfile) arr(ctx.pmProfile.properties).forEach(function(pp){
+    const a0 = s(arr(pp.addresses)[0]); const job = ctx.jobs.find(function(p){ return arr(pp.addresses).some(function(a){ return streetKey(a) === streetKey(p.address); }); });
+    if (!s(pp.name) && !a0) return;
+    const k = streetKey(a0 || pp.name); if (seen[k]) return;
+    out.push({ id: 'pm:' + s(pp.id), label: clip(s(pp.name) + (a0 && low(a0) !== low(pp.name) ? ' — ' + a0 : ''), 140), address: clip(a0 || s(pp.name), 200), pid: job ? s(job.id) : '' });
+    arr(pp.addresses).forEach(function(a){ const k2 = streetKey(a); if (k2) seen[k2] = 1; }); seen[k] = 1;
+  });
   ctx.jobs.forEach(function(p){ add('j:' + s(p.id), s(p.address) || s(p.name), s(p.address) || s(p.name), p.id); });
   if (ctx.portfolio) arr(ctx.portfolio.pids).forEach(function(pid){ const q = C.findProject(ctx.data, pid); if (q && s(q.address)) add('pf:' + s(ctx.portfolio.id) + ':' + s(q.id), s(q.address), s(q.address), q.id); });
   ctx.jobs.forEach(function(p){
@@ -223,11 +236,17 @@ const NEXT = {
   reviewing: 'Our team has your request.',
   declined: ''
 };
+/* patch PROPMGR: a property manager's request reads "Unit turn — Pine Apartments, Unit 204" / "Painting — Oak Court, Unit 3" */
+function pmTitle(req){
+  const x = req.pmx || {}, what = x.type === 'turn' ? 'Unit turn' : (x.need ? (require('./propmgr.js').NEEDS[x.need] || 'Work request') : 'Work request');
+  const prop = s(req.property && req.property.label).split(' — ')[0];
+  return clip(what + (prop ? ' — ' + prop : '') + (x.unit ? ', Unit ' + s(x.unit).replace(/^(unit|apt|#)\s*/i, '') : ''), 120);
+}
 /* what the portal gets: a strict whitelist */
 function custOut(req, sc, clean, gc){
   const st = statusOf(req, sc), labels = STATUS[req.kind] || STATUS.change;
   const replies = arr(req.replies).filter(function(x){ return x && x.state === 'shown'; }).map(function(x){ return { at: s(x.shownAt || x.at), by: (firstName(x.by) ? firstName(x.by) + ' · ' : '') + 'GrayCo', text: clean(x.text) }; });
-  return { id: s(req.id), kind: req.kind, at: s(req.createdAt), title: clean(req.kind === 'project' ? (WORK[req.workType] || WORK.other).label + ' — ' + s(req.property && req.property.label) : clip(s(req.text).split('\n')[0], 90)),
+  return { id: s(req.id), kind: req.kind, at: s(req.createdAt), title: clean(req.pmx ? pmTitle(req) : req.kind === 'project' ? (WORK[req.workType] || WORK.other).label + ' — ' + s(req.property && req.property.label) : clip(s(req.text).split('\n')[0], 90)),
     text: clean(req.text), where: clean(req.where), urgency: req.urgency, urgencyLabel: URGENCY[req.urgency] || 'Normal', contact: CONTACT[req.contact] || '', job: req.kind === 'change' ? clean(req.jobName) : '',
     workTypeId: req.kind === 'project' ? (WORK[req.workType] ? req.workType : 'other') : '', property: req.kind === 'project' ? clean(s(req.property && req.property.label)) : '', newAddress: !!(req.kind === 'project' && req.property && req.property.isNew), workType: req.kind === 'project' ? (WORK[req.workType] || WORK.other).label : '',
     files: arr(req.files).length, status: st, statusLabel: labels[st] || labels.received,
@@ -242,11 +261,12 @@ function inScope(req, who){
 function rkOf(portal, p){ return (portal === 'gc' ? 'gc:' : 'c:') + (s(p.customerId) || low(p.clientEmail || p.customerEmail || p.email) || 'job:' + s(p.id)); }
 
 /* ── files (images / PDF, the portal's limits) ────────────────────────────────────────────────────────────── */
-async function storeFile(f){
+async function storeFile(f, video){
   const C = core();
   const d = f && typeof f === 'object' ? s(f.data) : s(f), name = f && typeof f === 'object' ? clip(s(f.name).replace(/[<>"\\/]/g, ''), 120) : '';
   const m = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/.exec(d);
-  if (!m || !TYPES[m[1]]) return { error: 'Send a photo (JPG, PNG, HEIC) or a PDF.' };
+  if (m && video === true && VIDEO[m[1]]) TYPES[m[1]] = TYPES[m[1]] || VIDEO[m[1]];   /* patch PROPMGR: a short video from the phone (4 MB) */
+  if (!m || !TYPES[m[1]] || (VIDEO[m[1]] && video !== true)) return { error: 'Send a photo (JPG, PNG, HEIC) or a PDF.' };
   const buf = Buffer.from(m[2], 'base64'); if (!buf.length) return { error: 'That file is empty.' };
   if (buf.length > MAX_FILE) return { error: 'That file is over 4 MB — send a smaller one.' };
   if (m[1] === 'application/pdf' && buf.slice(0, 4).toString('latin1') !== '%PDF') return { error: 'That PDF could not be read.' };
@@ -270,6 +290,7 @@ async function signRefs(refs){
 /* ── the staff card ───────────────────────────────────────────────────────────────────────────────────────── */
 function cardHtml(req, p){
   const rows = [['Job', s(p.name) + (p.address ? ' · ' + s(p.address) : '')], ['From', s(req.by) + ' (' + (req.portal === 'gc' ? 'GC project page' : req.portal === 'pm' ? 'property manager, customer portal' : 'customer portal') + ')'],
+    req.tags && req.tags.length ? ['Tags', arr(req.tags).join(' · ')] : null,   /* patch PROPMGR */
     req.kind === 'project' ? ['Property', s(req.property && req.property.label) + (req.property && req.property.isNew ? ' (NEW ADDRESS FROM THE PORTAL — not on file; confirm it with them)' : '')] : null, req.kind === 'project' ? ['Work', (WORK[req.workType] || WORK.other).label] : null,
     ['What', s(req.text)], req.where ? ['Where', s(req.where)] : null, ['Urgency', URGENCY[req.urgency]], ['Reach them', (CONTACT[req.contact] || '') + (req.contactNote ? ' — ' + s(req.contactNote) : '')]].filter(Boolean);
   return rows.map(function(r){ return '<p><b>' + esc(r[0]) + ':</b> ' + esc(r[1]).replace(/\n/g, '<br>') + '</p>'; }).join('')
@@ -277,7 +298,7 @@ function cardHtml(req, p){
 }
 async function queueCard(req, p, data){
   const C = core(), pm = C.pmOf(data, p), em = req.urgency === 'emergency';
-  const title = (em ? '🚨 ' : '') + (req.kind === 'project' ? '🏗 New project request — ' + clip(req.by, 50) + ' — ' + (WORK[req.workType] || WORK.other).label : '➕ Change requested — ' + clip(p.name, 70));
+  const title = (em ? '🚨 ' : '') + (req.pmx ? '🏢 ' + pmTitle(req) + ' — ' + clip(req.by, 50) /* patch PROPMGR */ : req.kind === 'project' ? '🏗 New project request — ' + clip(req.by, 50) + ' — ' + (WORK[req.workType] || WORK.other).label : '➕ Change requested — ' + clip(p.name, 70));
   const ok = await C.queueApproval({ id: 'appr_preq_' + req.id, kind: req.kind === 'project' ? 'preq_project' : 'preq_change', title: title, pid: s(p.id), jobName: s(p.name), pm: pm, to: '', channel: 'portal',
     subject: (req.kind === 'project' ? 'New project request: ' : 'Change request: ') + clip(req.text, 100), html: cardHtml(req, p), attachments: [], pmEsc: true,
     priority: em ? 'urgent' : req.urgency === 'soon' ? 'high' : 'normal', meta: { preq: req.id, kind: req.kind, urgency: req.urgency, portal: req.portal, leadId: s(req.leadId) || undefined } });
@@ -378,15 +399,21 @@ async function requestProject(who, body){
     prop = known || { id: 'new', label: a, address: a, pid: '', isNew: true };
   }
   if (!prop) return out(400, { ok: false, field: 'property', error: 'Pick one of your properties.' });
+  /* patch PROPMGR: "＋ Request work" / "＋ Unit turn" from a property manager — building / unit, what is needed, access, PO, the turn */
+  const pmx = ctx.kind === 'pm' && body.pm && typeof body.pm === 'object' ? require('./propmgr.js').reqExtras(body.pm, ctx, prop) : null;
+  if (pmx) { body = Object.assign({}, body, { workType: pmx.workType }); if (pmx.where && !s(body.where)) body.where = pmx.where;
+    if (pmx.pmx.type === 'turn' && s(body.text).length < 5) body.text = 'Unit turn' + (pmx.pmx.unit ? ' — Unit ' + pmx.pmx.unit : '') + '.'; }
   const wt = s(body.workType); if (!WORK[wt]) return out(400, { ok: false, field: 'workType', error: 'Pick the type of work.' });
   const f = common(body); if (f.text.length < 5) return out(400, { ok: false, field: 'text', error: 'Tell us what you need (a few words is fine).' });
+  if (pmx && pmx.addText && f.text.indexOf(pmx.addText) < 0) f.text = cleanText(f.text + '\n\n' + pmx.addText, 3600);
   /* the customer behind it: the property's own job, else the job they asked from */
   const from = pickJob(who, ctx, body) || ctx.jobs[0]; if (!from) return out(404, { ok: false, error: 'That job is not in your portal.' });
   const base = (prop.pid && core().findProject(ctx.data, prop.pid)) || from;
   const now = nowIso(), by = cleanName(body.name) || s(base.client) || (who.portal === 'gc' ? 'The GC' : 'Customer');
   const req = Object.assign({ id: 'PRQ-' + hex(6), kind: 'project', portal: ctx.kind, pid: s(prop.pid), fromPid: s(from.id), rk: rkOf(who.portal, from), jobName: clip(base.name, 120), by: by,
     property: { id: prop.id, label: prop.label, address: prop.address, isNew: prop.isNew === true }, workType: wt, files: [], status: 'received', replies: [], createdAt: now, updatedAt: now,
-    history: [{ at: now, by: by, what: 'asked for a new project' }] }, f);
+    history: [{ at: now, by: by, what: pmx ? (pmx.pmx.type === 'turn' ? 'asked for a unit turn' : 'asked for work') : 'asked for a new project' }] }, f);
+  if (pmx) { req.pmx = pmx.pmx; req.tags = pmx.tags; req.maxFiles = MAX_FILES_PM; req.cid = customerIdOf(ctx.data, base); }   /* patch PROPMGR */
   const w = await add(req);
   if (w === 'limit') return out(429, { ok: false, error: LIMIT_MSG });
   if (w !== 'ok') return out(503, { ok: false, error: 'We could not save it just now — please try again, or call ' + OFFICE_PHONE + '.' });
@@ -399,7 +426,8 @@ async function requestProject(who, body){
       email: (jobEmails(ctx.data, base)[0]) || (ctx.portfolio ? low(ctx.portfolio.email) : ''), phone: s(base.clientPhone || base.phone || c.phone) || (ctx.portfolio ? s(ctx.portfolio.phone) : ''),
       address: prop.address, workType: wt, workLabel: WORK[wt].label, leadKind: wt === 'roofing' || wt === 'other' ? (ctx.kind === 'customer' ? 'residential' : 'commercial') : WORK[wt].kind,
       text: req.text, urgency: req.urgency, contact: CONTACT[req.contact], contactNote: req.contactNote, customerId: customerIdOf(ctx.data, base),
-      customerPid: s(base.id), customerJob: s(base.name), pm: pm, newAddress: prop.isNew === true, portfolio: ctx.portfolio ? { id: s(ctx.portfolio.id), name: s(ctx.portfolio.name) } : null });
+      customerPid: s(base.id), customerJob: s(base.name), pm: pm, newAddress: prop.isNew === true, portfolio: ctx.portfolio ? { id: s(ctx.portfolio.id), name: s(ctx.portfolio.name) } : null,
+      pmx: req.pmx ? { type: req.pmx.type, property: s(prop.label), propId: s(req.pmx.propId), unit: s(req.pmx.unit), building: s(req.pmx.building), po: s(req.pmx.po), tags: arr(req.tags) } : null });   /* patch PROPMGR */
   } catch (e) { try { console.log('[portalreq] lead failed: ' + (e && e.message || e)); } catch (x) {} }
   if (lead && lead.id) { const ch = await change(req.id, function(x){ x.leadId = lead.id; }); if (ch.req) Object.assign(req, ch.req); }
   await queueCard(req, base, ctx.data);
@@ -410,9 +438,10 @@ async function attach(who, body){
   const list = (await readAll()) || [], req = list.find(function(r){ return r && s(r.id) === s(body.id); });
   if (!req || !inScope(req, who)) return out(404, { ok: false, error: 'That request is not in your portal.' });
   if (Date.now() - Date.parse(req.createdAt) > ATTACH_MS) return out(409, { ok: false, error: 'Add photos to a new request, or send them in Messages.' });
-  if (arr(req.files).length >= MAX_FILES) return out(409, { ok: false, error: 'At most ' + MAX_FILES + ' photos or files on one request.' });
-  const st = await storeFile(body.file); if (!st.file) return out(400, { ok: false, error: st.error });
-  const ch = await change(req.id, function(x){ if (arr(x.files).length >= MAX_FILES || arr(x.files).some(function(y){ return y.ref === st.file.ref; })) return false; x.files = arr(x.files).concat([Object.assign({ at: nowIso() }, st.file)]); });
+  const maxF = Number(req.maxFiles) > MAX_FILES ? Math.min(MAX_FILES_PM, Number(req.maxFiles)) : MAX_FILES;   /* patch PROPMGR: a property manager's request takes 8 photos / short videos */
+  if (arr(req.files).length >= maxF) return out(409, { ok: false, error: 'At most ' + maxF + ' photos or files on one request.' });
+  const st = await storeFile(body.file, maxF > MAX_FILES); if (!st.file) return out(400, { ok: false, error: st.error });
+  const ch = await change(req.id, function(x){ if (arr(x.files).length >= maxF || arr(x.files).some(function(y){ return y.ref === st.file.ref; })) return false; x.files = arr(x.files).concat([Object.assign({ at: nowIso() }, st.file)]); });
   return out(200, { ok: true, files: arr((ch.req || req).files).length });
 }
 /* the portal's Spanish (the page sends lang 'es' when its EN / ES button says so): every message a customer can get here */
@@ -536,4 +565,4 @@ async function onRejected(item){
   });
 }
 
-module.exports = { ES, esOf, KEY, DAY_LIMIT, MAX_FILE, MAX_FILES, WORK, URGENCY, CONTACT, STATUS, SHORTLY, NOT_OFFERED, portal, staff, onApproved, onRejected, whoOf, properties, context, statusOf, custOut, inScope, storeFile, centralDay };
+module.exports = { custRec, portfolioOf, customerIdOf, cleaner, readAll, signRefs, MAX_FILES_PM, ES, esOf, KEY, DAY_LIMIT, MAX_FILE, MAX_FILES, WORK, URGENCY, CONTACT, STATUS, SHORTLY, NOT_OFFERED, portal, staff, onApproved, onRejected, whoOf, properties, context, statusOf, custOut, inScope, storeFile, centralDay };
