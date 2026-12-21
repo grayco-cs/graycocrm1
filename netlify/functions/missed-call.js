@@ -472,6 +472,9 @@ async function inboundSms(p){
   /* patch STAFFLEAD (owner 12/21: "I need to be able to add leads into the system as admin" · appointments / schedule by PO, address, job name):
      a staff text (admin / office / PM / APM / estimator / marketing, by role) that adds a lead, an appointment or schedules work → done here,
      ONE answer to the sender only (_lib/stafflead.js). Never relayed to a customer, never sent to the lead. Anyone else / any other text → as before. */
+  /* patch COMPNOTICE (owner 12/21): an admin / the Office Manager texts "company notice: …" → asked YES within 10 min → every active
+     employee gets one text + a 📣 Notices card (_lib/compnotice.js). Other staff are refused; anyone else's text goes on as before. */
+  try { const cn = await require('./_lib/compnotice.js').inbound(p); if (cn && cn.handled) return Object.assign({ companyNotice: true }, cn); } catch (e) {}
   try { const sl = await require('./_lib/stafflead.js').inbound(p); if (sl && sl.handled) return Object.assign({ staffLead: true }, sl); } catch (e) {}
   try { const ti = await require('./_lib/textin.js').inbound(p); if (ti && ti.handled) return Object.assign({ textIn: true }, ti); } catch (e) {}
   /* patch TEXTOUT (owner 12/9): an HOURLY employee (pay record) texting "out" / "out 5" / "clock out at 4:45" from their own

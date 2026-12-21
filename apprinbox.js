@@ -129,7 +129,7 @@ function decide(c, op){
   if (op === 'approve' && c.hold && c.hold.active) { toast('On hold: ' + s(c.hold.reason)); return; }   /* patch CARDSRC */
   var rec = { key: c.key, op: op, at: Date.now(), device: device() };
   S.pending[c.key] = rec; S.gone[c.key] = true; saveOut(outbox().concat([rec])); paint();
-  var word = op === 'approve' ? 'Approved' : op === 'reject' ? 'Not approved' : op === 'nosend' ? 'Approved — not sent' : 'On hold';
+  var word = c.notice && op === 'approve' ? 'Marked read' /* patch COMPNOTICE */ : op === 'approve' ? 'Approved' : op === 'reject' ? 'Not approved' : op === 'nosend' ? 'Approved — not sent' : 'On hold';
   var timer = later(function(){ send(rec); }, UNDO_MS);
   rec.timer = timer;
   toast(word + ': ' + s(c.title).slice(0, 60), function(){
@@ -199,6 +199,7 @@ function cardHtml(c){
   h += '<div class="ib-ct">' + esc(c.title) + '</div>' + (c.sub ? '<div class="ib-cs">' + esc(c.sub) + '</div>' : '');
   h += '<div class="ib-m">' + riskChip(c.risk) + (c.riskWhy ? '<span class="ib-g">' + esc(c.riskWhy) + '</span>' : '') + (c.amount ? '<span class="ib-g">' + esc(money(c.amount)) + '</span>' : '') + (c.waitH != null ? '<span class="ib-g">' + esc(waited(c.waitH)) + '</span>' : '') + (c.held ? '<span class="ib-g">⏸ on hold</span>' : '') + (c.coverFor ? '<span class="ib-g">covering for ' + esc(c.coverFor) + '</span>' : '') + (S.tab === 'all' && c.mine === false ? '<span class="ib-g">waits on someone else</span>' : '') + '</div>';
   if (c.nudge) return h + nudgeBtns(c) + '</div>';   /* NUDGEPM */
+  if (c.notice) return h + noticeHtml(c) + '</div>';   /* patch COMPNOTICE */
   h += '<div class="ib-on"><b>On approve:</b> ' + esc(c.onApprove) + (c.where ? ' · <span style="color:#6b7280">in ' + esc(c.where) + '</span>' : '') + '</div>';
   h += holdHtml(c) + (c.madeBy ? '<div class="ib-made" data-ib-made>' + esc(c.madeBy) + '</div>' : '');   /* patch CARDSRC */
   var held = !!(c.hold && c.hold.active);
@@ -211,6 +212,26 @@ function cardHtml(c){
   if (c.act === 'server' && c.risk !== 'high') h += (c.src === 'ap2' && c.audience !== 'internal' ? '<button type="button" class="ib-btn" data-ib-nosend="' + esc(c.key) + '">Approve — don\'t send</button>' : '') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
   return h + '</div></div>';
 }
+/* patch COMPNOTICE: 📣 a company notice (texted by an admin / the Office Manager) — the words, the photo, ✓ Got it (marks it read) */
+function noticeHtml(c){
+  var n = c.notice || {};
+  return '<div class="ib-on" style="white-space:pre-wrap">' + esc(n.text || '') + '</div>' + (n.photo ? '<div class="ib-made"><a href="' + esc(n.photo) + '" target="_blank" rel="noopener">📷 Open the photo</a></div>' : '')
+    + '<div class="ib-bs"><button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✓ Got it</button></div>';
+}
+function noticesHtml(){
+  var r = S.notices;
+  if (!r) return '<div class="ib-empty">Loading…</div>';
+  if (!r.ok) return '<div class="ib-empty">' + esc(r.error || 'Could not load the notices.') + '</div>';
+  var h = '<p class="ib-note">Text the GrayCo number <b>company notice: your words</b> (a photo can go with it), then reply <b>YES</b> within 10 minutes. Every active employee gets one text and a 📣 Notices card here. The same words are not sent twice within an hour.</p>';
+  if (!arr(r.notices).length) return h + '<div class="ib-empty">No company notices yet.</div>';
+  var ST = { sent: 'Sent', sending: 'Sending…', confirmed: 'Sending…', waiting: 'Waiting for YES', cancelled: 'Not sent (NO)', expired: 'Not sent (no YES in 10 min)' };
+  return h + arr(r.notices).map(function(x){
+    var when = s(x.sentAt || x.at); try { when = new Date(when).toLocaleString('en-US', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) {}
+    return '<div class="ib-c r-low"><div class="ib-ct">📣 ' + esc(x.text || '(photo)') + (x.photo ? ' 📷' : '') + '</div><div class="ib-cs">' + esc(x.by) + ' · ' + esc(when) + ' · ' + esc(ST[x.status] || x.status) + '</div>'
+      + (x.status === 'sent' ? '<div class="ib-made">Texted ' + esc(x.texted) + ' of ' + esc(x.n) + ' employees' + (arr(x.failed).length ? ' · couldn\'t text: ' + esc(arr(x.failed).map(function(f){ return s(f.name) + (f.why ? ' (' + s(f.why) + ')' : ''); }).join(', ')) + ' — they have the card' : '') + '</div>' : '') + '</div>';
+  }).join('');
+}
+function loadNotices(){ S.notices = null; call({ op: 'notices' }).then(function(j){ S.notices = j || { ok: false }; paint(); }); }
 /* patch CARDSRC: the hold banner (red: HOLD / DO NOT SEND, a person releases it; amber: SEND AFTER <date>, waits for the day) */
 function holdHtml(c){
   var hd = c.hold; if (!hd) return '';
@@ -288,9 +309,10 @@ function paint(){
   var h = '<div class="ib-w" role="dialog" aria-label="Approvals inbox"><div class="ib-h"><div class="ib-t"><h2>📥 Approvals inbox</h2><button type="button" class="ib-x" data-ib-close>Close</button></div>';
   h += '<div class="ib-role">' + (d.roleLabel ? 'Your screen: <b>' + esc(d.roleLabel) + '</b> · ' : '') + 'Everything that needs a person, in one place.</div>';
   h += '<div class="ib-tabs"><button type="button" class="ib-tab' + (S.tab === 'mine' ? ' on' : '') + '" data-ib-tab="mine">Waiting on me' + (d.counts ? ' (' + arr(d.cards).filter(function(c){ return !S.gone[c.key]; }).length + ')' : '') + '</button>'
-    + (admin ? '<button type="button" class="ib-tab' + (S.tab === 'all' ? ' on' : '') + '" data-ib-tab="all">Everything</button><button type="button" class="ib-tab' + (S.tab === 'rules' ? ' on' : '') + '" data-ib-tab="rules">⚙ Auto-approve rules</button>' : '') + '</div></div><div class="ib-b">';
-  if (S.job && S.tab !== 'rules') h += '<div class="ib-batch" data-ib-jobf="' + esc(S.job.pid) + '"><span>Only this job: <b>' + esc(S.job.name || 'this job') + '</b></span><button type="button" class="ib-btn" data-ib-alljobs>Show every job</button></div>';   /* patch MONEYSTRIP */
-  if (S.tab === 'rules') h += rulesHtml();
+    + (admin ? '<button type="button" class="ib-tab' + (S.tab === 'all' ? ' on' : '') + '" data-ib-tab="all">Everything</button><button type="button" class="ib-tab' + (S.tab === 'rules' ? ' on' : '') + '" data-ib-tab="rules">⚙ Auto-approve rules</button>' : '') + (admin || d.role === 'office' ? '<button type="button" class="ib-tab' + (S.tab === 'notices' ? ' on' : '') + '" data-ib-tab="notices">📣 Company notices</button>' : '') /* patch COMPNOTICE */ + '</div></div><div class="ib-b">';
+  if (S.job && S.tab !== 'rules' && S.tab !== 'notices') h += '<div class="ib-batch" data-ib-jobf="' + esc(S.job.pid) + '"><span>Only this job: <b>' + esc(S.job.name || 'this job') + '</b></span><button type="button" class="ib-btn" data-ib-alljobs>Show every job</button></div>';   /* patch MONEYSTRIP */
+  if (S.tab === 'notices') h += noticesHtml();   /* patch COMPNOTICE */
+  else if (S.tab === 'rules') h += rulesHtml();
   else if (S.loading && !S.data) h += '<div class="ib-empty">Loading…</div>';
   else if (S.err) h += '<div class="ib-empty" style="color:#b91c1c">' + esc(S.err) + '</div>';
   else {
@@ -307,7 +329,7 @@ function onClick(e){
   var g = function(a){ return t.getAttribute(a); };
   if (t.hasAttribute('data-ib-close')) return close();
   if (t.hasAttribute('data-ib-alljobs')) { S.job = null; paint(); return; }   /* patch MONEYSTRIP */
-  if (g('data-ib-tab')) { S.tab = g('data-ib-tab'); if (S.tab === 'rules') loadRules(); else load(); paint(); return; }
+  if (g('data-ib-tab')) { S.tab = g('data-ib-tab'); if (S.tab === 'rules') loadRules(); else if (S.tab === 'notices') loadNotices(); else load(); paint(); return; }
   if (g('data-ib-risk')) { S.risk = g('data-ib-risk'); paint(); return; }
   if (t.hasAttribute('data-ib-batch')) return batchOpen();
   if (t.hasAttribute('data-ib-batchgo')) return batchGo();
@@ -328,7 +350,7 @@ function onClick(e){
 function loadRules(){ S.rules = null; call({ op: 'rules' }).then(function(j){ S.rules = j && j.ok ? j : { admin: false }; paint(); }); }
 function saveRule(b){ call(Object.assign({ op: 'rules_set' }, b)).then(function(j){ if (!j || !j.ok) { toast('Not saved: ' + s(j && j.error)); return; } toast('Saved.'); loadRules(); }); }
 
-function open(key, opt){ S.job = opt && opt.job && typeof opt.job === 'object' ? { pid: s(opt.job.pid), name: s(opt.job.name), keys: arr(opt.job.keys).map(s), ids: arr(opt.job.ids).map(s) } : null; S.open = true; if (key) S.want = key; if (S.tab === 'rules') S.tab = 'mine'; paint(); load(); report(); flush(); }
+function open(key, opt){ S.job = opt && opt.job && typeof opt.job === 'object' ? { pid: s(opt.job.pid), name: s(opt.job.name), keys: arr(opt.job.keys).map(s), ids: arr(opt.job.ids).map(s) } : null; S.open = true; if (key) S.want = key; if (S.tab === 'rules' || S.tab === 'notices') S.tab = 'mine'; paint(); load(); report(); flush(); }
 function close(){ S.job = null; S.open = false; S.sheet = null; var b = D.getElementById('gc-inbox'); if (b) b.remove(); if (/^#inbox/.test(location.hash || '')) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} } }
 
 /* the CRM page's own approvals → kept on the server (event-driven, at most every 5 minutes; no timer) */
