@@ -1340,7 +1340,7 @@ function hashSign(){
 }
 try { var m0 = /[#&]sign=([A-Za-z0-9_.:%-]{3,120})/.exec(location.hash || ''); if (m0) sessionStorage.setItem('gc_sign_go', decodeURIComponent(m0[1])); } catch (e) {}
 function tsCard(){
-  var L2 = HOME.toSign || []; if (!L2.length) return null;
+  var L2 = (HOME || {}).toSign || []; if (!L2.length) return null;
   return h('section', { class: 'card tosign', 'data-tosign': String(L2.length) }, [h('h2', { text: t('ssToSign') + ' (' + L2.length + ')' })].concat(L2.map(function(x){
     return h('button', { type: 'button', class: 'need', 'data-tosign-item': x.id, on: { click: function(){ openJob(x.pid, x.kind === 'co' ? 'cos' : 'scope', x.id); } } }, [h('span', { class: 'dotg', 'aria-hidden': 'true' }),
       h('span', { class: 'grow', text: (x.kind === 'co' ? t('ssSignCo') : t('ssSignScope')) + ': ' + x.title + ' — ' + x.job + (x.question ? ' (' + t('ssSignQ') + ')' : '') }), h('span', { class: 'chev', text: t('ssSignBtn') })]); })));
@@ -1352,7 +1352,7 @@ Object.assign(L.en, { shSign: '✍ {n} to sign', shMsg: '💬 {n} new', shPunch:
 Object.assign(L.es, { shSign: '✍ {n} para firmar', shMsg: '💬 {n} sin leer', shPunch: '🔨 {n} pendiente(s)', shOpen: 'Abrir ›',
   shInfo: '📂 Todo de este trabajo', shNoCo: 'No hay órdenes de cambio en este trabajo.', shTabsLbl: 'Este trabajo' });
 function myJobRow(j){
-  var sign = (HOME.toSign || []).filter(function(x){ return x.pid === j.id; }).length;
+  var sign = ((HOME || {}).toSign || []).filter(function(x){ return x.pid === j.id; }).length;
   var punch = (HOME.needs || []).filter(function(n){ return n.kind === 'punch' && n.pid === j.id; }).length;
   var tags = [];
   if (sign) tags.push(pill(t('shSign', { n: sign }), 'now'));
@@ -1392,10 +1392,10 @@ function bidButtonCard(b){
   setTimeout(bidCountPaint, 0);
   return h('section', { class: 'card', 'data-bidbtncard': '1' }, [btn, panel]);
 }
-function bidsTab(){ ssCss(); var c = bidsCard(HOME.bids); return [c || card(t('ssBidsTitle'), [h('div', { class: 'empty', text: t('bidsOff') })])]; }
+function bidsTab(){ ssCss(); var c = bidsCard((HOME || {}).bids); return [c || card(t('ssBidsTitle'), [h('div', { class: 'empty', text: t('bidsOff') })])]; }
 function schedTab(){
   ssCss();
-  var wk = HOME.week || [], out = [];
+  var wk = (HOME || {}).week || [], out = [];
   out.push(card(t('week'), wk.length ? wk.map(function(x){ return lateRow(x, h('div', { class: 'line' }, [h('span', { text: dts(x.date) + (x.time ? ' · ' + x.time : '') }), h('span', { text: x.job + (x.title ? ' — ' + x.title : '') })])); }) : [h('div', { class: 'empty', text: t('noWeek') })]));
   var more = h('div', { 'data-sched60': '1' }, [h('div', { class: 'muted', text: t('sending') })]);
   out.push(card(t('ssComing'), [more]));
@@ -1475,7 +1475,7 @@ function paperSheet(k, label, needsExp){
   });
 }
 function papersTab(){
-  var p = HOME.papers || {};
+  var p = (HOME || {}).papers || {};
   var langBox = h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn' + (LANG === 'en' ? ' navy' : ''), 'aria-pressed': LANG === 'en' ? 'true' : 'false', disabled: LANG === 'en', text: 'English', on: { click: function(){ setLang('en', true); } } }), h('button', { type: 'button', class: 'btn' + (LANG === 'es' ? ' navy' : ''), 'aria-pressed': LANG === 'es' ? 'true' : 'false', disabled: LANG === 'es', text: 'Español', on: { click: function(){ setLang('es', true); } } })]);
   return [s3Profile(), card(t('papers'), [paperRow('w9', t('w9'), p.w9 || {}), paperRow('coi', t('coi'), p.coi || {}, true), paperRow('wc', t('wcP'), p.wc || {}, true), paperRow('license', t('licP'), p.license || {}, true), paperRow('agreement', t('agreement'), p.agreement || {}), paperRow('lien', t('lienW'), { onFile: false, sent: (p.lien || {}).sent })]),
     ];   /* patch SUBSIMPLE3: 👥 My team, Language and the scorecard moved to ☰ More (moreTab) */
@@ -2817,7 +2817,7 @@ function a2Card(){
 function hashJob(){
   var hs = location.hash || '', g = function(k){ var m = new RegExp('[#&]' + k + '=([A-Za-z0-9_.:-]{1,80})').exec(hs); return m ? decodeURIComponent(m[1]) : ''; };
   var pid = g('job'), co = g('co'), tab = g('tab').toLowerCase(), pu = /[#&]punch(?:=|&|$)/.test(hs), pg = /[#&]progress(?:=|&|$)/.test(hs);
-  if (!pid && co) { var hit = (HOME.toSign || []).filter(function(x){ return x.id === co; })[0]; if (hit) pid = hit.pid;
+  if (!pid && co) { var hit = ((HOME || {}).toSign || []).filter(function(x){ return x.id === co; })[0]; if (hit) pid = hit.pid;
     if (!pid) (HOME.jobs || []).forEach(function(j){ if (!pid && (j.scopes || []).some(function(x){ return x.id === co; })) pid = j.id; }); }
   if (!pid) return;
   if (co) return openJob(pid, 'cos', co);
@@ -2852,9 +2852,9 @@ function dTile(key, title, sub, onClick, hot, attrs){
 function dashTab(){
   s3Css(); ssCss();
   var me = (HOME && HOME.me) || {}, first = String(me.name || '').split(/\s+/)[0] || '';
-  var signN = (HOME.toSign || []).length + (HOME.signPapers || []).filter(function(x){ return x && !x.signed; }).length, weekN = (HOME.week || []).length;
-  var p = HOME.papers || {}, need = ['w9', 'coi'].filter(function(k){ var x = p[k] || {}; return !x.onFile && !x.sent; }).map(function(k){ return k === 'w9' ? 'W-9' : 'COI'; });
-  var bids = HOME.bids && HOME.bids.state === 'approved', bidsN = BIDS && !BIDS.err ? (BIDS.jobs || []).filter(function(j){ return !(j.myBid || j.mine || j.bid); }).length : 0;
+  var signN = ((HOME || {}).toSign || []).length + ((HOME || {}).signPapers || []).filter(function(x){ return x && !x.signed; }).length, weekN = ((HOME || {}).week || []).length;
+  var p = (HOME || {}).papers || {}, need = ['w9', 'coi'].filter(function(k){ var x = p[k] || {}; return !x.onFile && !x.sent; }).map(function(k){ return k === 'w9' ? 'W-9' : 'COI'; });
+  var bids = (HOME || {}).bids && HOME.bids.state === 'approved', bidsN = BIDS && !BIDS.err ? (BIDS.jobs || []).filter(function(j){ return !(j.myBid || j.mine || j.bid); }).length : 0;
   if (bids && !BIDS) loadBids().then(function(){ if (!JOB && TAB === 'dash') draw(); }, function(){});   /* once, for the (N) */
   var tiles = [];
   if (need.length) tiles.push(dTile('need', t('dNeed', { p: need.join(' / ') }), t('dNeedSub'), function(){ goTab('papers'); }, true));
