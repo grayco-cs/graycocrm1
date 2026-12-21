@@ -12115,7 +12115,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.588-2026-12-20-r295 -->
+<!-- GrayCo CRM Build: 33.589-2026-12-21-r296 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13093,7 +13093,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.588-2026-12-20-r295");
+  console.log("[GC] Build 33.589-2026-12-21-r296");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13141,7 +13141,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.588-2026-12-20-r295"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.589-2026-12-21-r296"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -291254,14 +291254,11 @@ var tries = 0;
 /* ── To-Do: "which lead?" for the office / estimators, plan-holder notes for the Owners ── */
 W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
 function ppMayRead(){ /* PPTODO: only the roles the server lets read the plan-room list ask for it */
+  /* FWR296: the plan-room admin list is for the Admin role only (server R.adm) */
   try {
     var S2 = W.__GC_SEC2, a = S2 && typeof S2.access === 'function' ? S2.access() : null;
-    if (!a || !a.known) return true;   /* role not known yet: the server decides */
-    if (a.admin || a.office || a.officeDb) return true;
-    var m = W._gcMeNow || {}, r = '';
-    try { r = typeof W._gcRoleOf === 'function' ? s(W._gcRoleOf(m)) : s(m.role); } catch (e) { r = s(m.role); }
-    return [r, m.role, m.profile, m.title].some(function(x){ x = s(x).trim(); return /estimat|project ?manager/i.test(x) || /^(a|senior ?)?pm\b/i.test(x); });
-  } catch (e) { return true; }
+    return !!(a && a.known && a.admin);   /* role not known yet: ask on a later redraw */
+  } catch (e) { return false; }
 }
 W._gcTodoExt.push(function(){ try { if (!ADM.v) { if (ppMayRead()) admLoad(); return []; } var out = [];
   arr(ADM.v.questions).forEach(function(q){ out.push({ key: 'planpick:q:' + q.id, cat: 'leads', prio: 'med', due: s(q.at).slice(0, 10), pid: '', title: '📐 Which lead are these plans for? ' + s(q.subject), sub: 'Pick it in ⚙ Admin settings → 📐 Plan rooms', vis: 'company', act: { l: 'Pick the lead', f: function(){ try { W._gcAdmOpen ? W._gcAdmOpen('planpick') : W.location.hash = '#gc-adm-hub'; } catch (e) {} } } }); });
@@ -291486,7 +291483,7 @@ var RDY = { v: null, t: 0, loading: false, busy: {} };
 function rdyMayRead(){ /* PPTODO: only the roles the server lets read Ready to post ask for it */
   try {
     var S2 = W.__GC_SEC2, a = S2 && typeof S2.access === 'function' ? S2.access() : null;
-    if (!a || !a.known) return true;   /* role not known yet: the server decides */
+    if (!a || !a.known) return false;   /* FWR296: role not known yet → ask on a later redraw (it was a 403 for PMs) */
     if (a.admin || a.office || a.officeDb) return true;
     var m = W._gcMeNow || {}, r = '';
     try { r = typeof W._gcRoleOf === 'function' ? s(W._gcRoleOf(m)) : s(m.role); } catch (e) { r = s(m.role); }
