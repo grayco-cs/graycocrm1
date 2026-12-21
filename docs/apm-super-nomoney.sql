@@ -1,0 +1,41 @@
+-- docs/apm-super-nomoney.sql — patch PMPOSTALL (owner 12/21). NOT RUN. A decision for the owner before anyone pastes it.
+--
+-- What shipped in code: the CRM page hides GrayCo's customer-side money, the customer portal and priced papers from APMs and
+-- Superintendents (tools/pmpostall.js), and the server refuses them the customer-portal calls (portal.js staff actions except
+-- sub sharing, portal-cfg.js, gc-portal.js gcp-*, gc-docs.js) and sends them the customer message thread without amounts or
+-- priced attachments (portal-access.js s-thread). netlify/functions/_lib/nomoney.js holds the one rule (by role).
+--
+-- What code alone cannot do: the CRM page reads the shared store (gc_kv rows such as projects, invoices, invs, estimates,
+-- changeOrders, cos, expenses, projectDocs) straight from the database with the signed-in person's token, and the job files
+-- straight from the crm-files bucket. Any signed-in staff member can therefore still pull those rows / files with their own
+-- token outside the page. Making it impossible (not just hidden) needs row-level rules in the database, like the held
+-- "PMs see only their own work" paste (docs/pm-own-work.sql — still ON HOLD; this file does not turn it on).
+--
+-- Sketch (review with the store layout before use; test on a copy first):
+--
+-- 1) a helper that answers "is the caller an APM or a super" from the staff list + the CRM people role:
+--
+-- create or replace function public.gc_no_cust_money() returns boolean
+-- language sql stable security definer set search_path = public as $$
+--   select exists (
+--     select 1
+--       from gc_kv k, jsonb_array_elements(case when jsonb_typeof(k.value) = 'array' then k.value else '[]'::jsonb end) u
+--      where k.key = 'users'
+--        and lower(u->>'email') = lower(auth.jwt()->>'email')
+--        and coalesce(u->>'active', 'true') <> 'false'
+--        and (u->>'role') ~* '(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m|project\s*manager)|^superintendent$|^field supervisor$'
+--        and (u->>'role') !~* 'admin|owner|office'
+--   );
+-- $$;
+--
+-- 2) the money rows: an APM / super may not read them (the page already works without them for those roles):
+--
+-- create policy gc_kv_no_cust_money on gc_kv as restrictive for select to authenticated
+--   using (not (key in ('invoices','invs','estimates','changeOrders','cos','expenses','gcAcctRegister','payrollRuns','projectPayments')
+--               and public.gc_no_cust_money()));
+--
+-- 3) the projects row carries contract / draw / payment fields; stripping fields needs a view or a server read path for
+--    APMs / supers (a later project — the page hides them today).
+--
+-- 4) crm-files: priced papers (estimates, proposals, invoices, the customer contract, customer COs, receipts) would need their
+--    own folder prefix to be refused by a storage policy; today they share one bucket with the plans and photos.

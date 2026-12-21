@@ -4448,6 +4448,7 @@ exports.handler = async function (event) {
     if (!who.ok && who.statusCode === 403 && !svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (without it the staff list cannot be read).' });
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
     if (!svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (Netlify → Environment variables).' });
+    if (action !== 'subshare') { let nmD = null; try { nmD = await crmData(false); } catch (e) {} if (require('./_lib/nomoney.js').noMoney(who, nmD)) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE }); }   /* patch PMPOSTALL: no customer portal for an APM / super */
     if (action === 'settings') {
       try {
         if (body.set && typeof body.set === 'object') {

@@ -33,6 +33,7 @@ exports.handler = async function(event){
   const op = s(b.op), pid = s(b.pid), by = s(who.name || who.email);
   try {
     const lvl = await _A.level(who);
+    try { if (require('./_lib/nomoney.js').noMoney(who, await core().crmData(false))) return J(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE }); } catch (e) {}   /* patch PMPOSTALL: the SOV has GrayCo's prices */
     if (lvl === 'staff') return J(403, headers, { ok: false, error: 'The GC paperwork is for admins, the office, estimators and project managers.' });
     if (op === 'w9sign') {
       if (lvl !== 'admin') return J(403, headers, { ok: false, error: 'Only an admin signs GrayCo’s W-9.' });

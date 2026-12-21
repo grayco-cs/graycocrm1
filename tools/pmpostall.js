@@ -1,0 +1,200 @@
+/* __GC_PATCH_PMPOSTALL__ — patch PMPOSTALL (tools/patch_PMPOSTALL.py; this file is its word-for-word source).
+   Owner 12/21: "I want PMs to be able to post on every job; APMs and supers don't see any money things with these jobs."
+   + "They can see sub bids and sub signed contracts but not final bids numbers etc."
+   + "APMs don't have to be assigned to a job officially to add info or help run the project (our hybrid role, training to be a PM)."
+   + "APMs and supers don't see or edit any customer portal info and they only have access to the documents without pricing on them."
+   By ROLE, never a name (an admin's 👁 View as follows the role viewed):
+     • PM / APM: every job opens and takes posts (notes, photos / files, daily logs, job messages, receipts, tasks, schedule work) —
+       window._gcProjVisible / window._gcCanSeeProject say yes for them on every job. Admins / office: as before.
+     • APM / Superintendent / Field Supervisor (window._gcNoCustMoney()): none of GrayCo's customer-side money on any screen — contract,
+       estimate / proposal totals and prices, invoices, payments, customer change-order amounts, P&L, profit, margins, commissions,
+       budgets, expense totals — and no customer portal (sections, buttons, the 👤 Customer portals tab). Subs' bids and signed sub
+       contracts (with the sub's amounts) stay: the Subs / Vendors and Plans & Bidding tabs are not scrubbed. Documents: only the
+       ones without pricing (estimates, proposals, invoices, the customer contract, customer COs, receipts, pay apps, P&L are hidden).
+   No timers, no cloud calls: one MutationObserver repaints what the CRM draws. Server side: netlify/functions/_lib/nomoney.js. */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W.__GC_PATCH_PMPOSTALL__) return; W.__GC_PATCH_PMPOSTALL__ = true;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function warn(e){ try { console.warn('[GC PMPOSTALL]', e && e.message || e); } catch (x) {} }
+
+/* ── who (by role) ── */
+function seesAll(){ try { if (typeof W._gcProjSeesAll === 'function') return !!W._gcProjSeesAll(); } catch (e) {} return false; }
+function meU(){ try { if (typeof W._gcProjViewer === 'function') { var v = W._gcProjViewer(); if (v) return v; } } catch (e) {} try { if (W._gcMeUser) return W._gcMeUser() || {}; } catch (e) {} return {}; }
+function roleTxt(){
+  var r = ''; try { if (W._gcRP && typeof W._gcRP.role === 'function') r = s(W._gcRP.role()); } catch (e) {}
+  return r || s(meU().role);
+}
+function isApm(r){
+  try { if (W._gcApmRole && r && W._gcApmRole(r)) return true; } catch (e) {}
+  return /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\b|project\s*manager)/i.test(r);
+}
+function isSuperTxt(r){ return /^(superintendent|field supervisor)$/i.test(r) || (/super/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
+function adminish(r){ return /admin|owner|office|book|account/i.test(r); }
+function apmNow(){ var r = roleTxt(); if (isApm(r)) return true; try { return !!(W._gcIAmApm && W._gcIAmApm() && !(W._gcVAS && W._gcVAS.active())); } catch (e) { return false; } }
+/* APM / super: no customer-side money, no customer portal */
+function noCust(){
+  if (seesAll()) return false;
+  var r = roleTxt(); if (adminish(r)) return false;
+  return apmNow() || isSuperTxt(r);
+}
+/* PM / APM: every job opens and takes posts */
+function postAll(u){
+  var r = u ? s(u.role) : roleTxt();
+  if (!r || adminish(r)) return false;
+  if (u ? isApm(r) : apmNow()) return true;
+  return /project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(r) && !isSuperTxt(r);
+}
+W._gcNoCustMoney = noCust;
+W._gcPostAllJobs = function(u){ return postAll(u); };
+
+/* ── 1. every job for a PM / APM ── */
+function wrapVis(){
+  var f = W._gcProjVisible;
+  if (typeof f === 'function' && !f.__ppa) {
+    var w = function(j, me){ try { if (j && !j.deleted && postAll()) return true; } catch (e) {} return f.apply(this, arguments); };
+    w.__ppa = true; W._gcProjVisibleOwn = f; W._gcProjVisible = w;
+  }
+  var g = W._gcCanSeeProject;
+  if (typeof g === 'function' && !g.__ppa) {
+    var w2 = function(u, p){ try { if (p && postAll(u && u.role ? u : null)) return true; } catch (e) {} return g.apply(this, arguments); };
+    w2.__ppa = true; W._gcCanSeeProject = w2;
+  }
+}
+wrapVis();
+
+/* ── 2. no customer money / no customer portal for an APM / super ── */
+var MONEY_RE = /\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?/;
+var MONEY_G = /-?\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?/g;
+var NAV_HIDE = /^(customer portals?|estimates?|invoices?|payments?|accounting|change orders|expenses|quickbooks|templates|products|payroll|budgets?)$/i;
+var VIEW_HIDE = { custportals: 1, estimates: 1, estbuilder: 1, invoices: 1, payments: 1, taxcenter: 1, changeorders: 1, expenses: 1, qbimport: 1, templates: 1, products: 1, payroll: 1 };
+var TAB_HIDE = /^cos?$|^change orders?$|invoice|payment|estimate|expense|financ|budget|p\s*&\s*l|profit|change order|customer portal|proposal|^\W*contract\b|commission|job cost/i;
+var TAB_SUB = /subs?\b|vendor|bidding|bids?\b/i;
+var BTN_HIDE = /portal documents|who sees this job.s documents|customer billing portal|generate proposal|proposal|customer portal|make portal|portal invite|post to (the )?customer|invoice|request payment|send estimate|record payment|financials/i;
+var TILE_HIDE = /^(estimates?|change orders?|contract|contract value|spent|profit|margin|gross profit|net profit|invoiced|paid|collected|balance|balance due|budget|estimate total|estimates? total|revenue|commission|change orders total|retainage|deposit)$/i;
+var CARD_HIDE = /^(financial summary|financials?|profit( & loss)?|p\s*&\s*l|budgets?|commissions?|job costing|draw payment tracker|payment tracker|payments? received|invoices?|customer portal|proposals?|estimates? total)$/i;
+var DOC_PRICED = /estimate|proposal|invoice|contract|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
+var DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|sub's|lien waiver|plan|spec|permit|photo|scope of work|drawing|w-?9|coi\b|insurance cert/i;
+
+function vis(e){ return !!e && !!e.offsetParent; }
+function txt(e){ return s(e && (e.innerText || e.textContent)).replace(/\s+/g, ' '); }
+function bare(t){ return s(String(t || '').replace(/^[^A-Za-z0-9$]+/, '').replace(/\s*\(\d+(\/\d+)?\)\s*$/, '')); }
+function hide(e, why){ if (!e || e.getAttribute('data-gc-nm')) return; e.setAttribute('data-gc-nm', why || '1'); e.style.setProperty('display', 'none', 'important'); }
+function mainEl(){ return D.querySelector('main') || D.body; }
+function deskJobPage(m){ var bs = m.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 80; i++) if (/^\s*←\s*All Projects\s*$/.test(bs[i].textContent || '')) return true; return false; }
+function activeTab(m){
+  var best = '';
+  [].forEach.call(m.querySelectorAll('button'), function(b){
+    if (best) return; var t = bare(txt(b)); if (!t || t.length > 40) return;
+    var cs; try { cs = getComputedStyle(b); } catch (e) { return; }
+    if ((parseInt(cs.fontWeight, 10) || 400) >= 700 && /solid/.test(cs.borderBottomStyle) && parseFloat(cs.borderBottomWidth) >= 2 && cs.borderBottomColor !== 'rgba(0, 0, 0, 0)' && !/transparent/.test(cs.borderBottomColor)) best = t;
+  });
+  return best;
+}
+function scrubText(root){
+  var tw = D.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n, hit = [];
+  while ((n = tw.nextNode())) { if (MONEY_RE.test(n.nodeValue || '')) hit.push(n); }
+  hit.forEach(function(t){
+    var p = t.parentElement; if (!p || p.closest('[data-gc-nm-keep],input,textarea,select,script,style')) return;
+    t.nodeValue = t.nodeValue.replace(MONEY_G, '—');
+  });
+}
+function hideByLabel(root){
+  var els = root.querySelectorAll('div,span,b,strong,label,h1,h2,h3,h4,p,td,th');
+  for (var i = 0; i < els.length; i++) {
+    var e = els[i]; if (e.children.length > 1) continue;
+    var t = bare(txt(e)); if (!t || t.length > 40) continue;
+    if (/^(📄\s*)?portal documents$|^👁?\s*who sees this job.s documents|^customer billing portal$|^🔗?\s*portals$/i.test(t.replace(/^[▸▾▶▼\s]+/, ''))) { var pr = e.parentElement; hide(pr && pr !== root && txt(pr).length < 300 ? pr : e, 'portal'); continue; }
+    if (TILE_HIDE.test(t)) { var tile = e.parentElement; if (tile && tile !== root && txt(tile).length < 160) hide(tile, 'tile'); continue; }
+    if (CARD_HIDE.test(t) && /^(b|strong|h1|h2|h3|h4|div|span)$/i.test(e.tagName)) {
+      /* the card: the first ancestor holding more than the heading (never the page, the tab strip or the back button) */
+      var c = e, up = 0; while (c.parentElement && c.parentElement !== root && up < 4 && txt(c).length <= t.length + 4) { c = c.parentElement; up++; }
+      if (c !== root && txt(c).length > t.length + 4 && txt(c).length < 3000 && !/←\s*All Projects/.test(txt(c)) && !c.querySelector('[data-gc-pmtabs]')) hide(c, 'card');
+    }
+  }
+}
+var FOLDER_HIDE = /^(contracts?|customer contracts?|receipts?|change orders?|estimates?|invoices?|proposals?|payments?|pay apps?|draw requests?)$/i;
+var FOLDER_ANY = /^(plans\/drawings|contracts?|permits|sub docs|receipts?|change orders?|insurance certs|bid responses|warranty docs|specs|other|estimates?|invoices?|proposals?)$/i;
+function folders(root){
+  var els = root.querySelectorAll('div,span,b,strong,button');
+  for (var i = 0; i < els.length; i++) {
+    var e = els[i], whole = txt(e);
+    /* a folder row: "▶ Contracts 1 📎 Upload" */
+    if (whole.length < 400 && /missing from the company file storage/i.test(whole) && DOC_PRICED.test(whole) && ![].some.call(e.children, function(k){ return /missing from the company file storage/i.test(txt(k)); })) { hide(e, 'docmiss'); continue; }
+    if (whole.length < 60) { var mm = /^[▶▼▸▾\s]*([A-Za-z\/ ]+?)\s*\d*\s*📎\s*Upload$/.exec(whole); if (mm && FOLDER_HIDE.test(s(mm[1]))) { hide(e, 'folder'); continue; } }
+    if (e.children.length > 1) continue; var t = bare(whole);
+    if (t.length < 400 && /missing from the company file storage/i.test(t) && DOC_PRICED.test(t)) { hide(e.closest('div') || e, 'docmiss'); continue; }
+    t = t.replace(/\s*\d+$/, '');
+    if (t.length > 40 || !FOLDER_HIDE.test(t)) continue;
+    /* the folder: the smallest ancestor holding its 📎 Upload, never one holding another folder */
+    var c = e, up = 0; while (c.parentElement && c.parentElement !== root && up < 4 && !c.querySelector('button,input[type=file]')) { c = c.parentElement; up++; }
+    var others = [].filter.call(c.querySelectorAll('div,span,b,strong,button'), function(x){ return x !== e && !e.contains(x) && !x.contains(e) && x.children.length <= 1 && FOLDER_ANY.test(bare(txt(x)).replace(/\s*\d+$/, '')); });
+    if (c !== root && !others.length && txt(c).length < 2500) hide(c, 'folder');
+  }
+}
+function docRows(root){
+  folders(root);
+  var rows = root.querySelectorAll('tr,li,[data-doc-id],[data-docid],[data-gc-doc],[data-pdoc]');
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i], t = txt(r); if (!t || r.querySelector('th') || t.length > 600) continue;
+    if (DOC_PRICED.test(t) && !DOC_OK.test(t)) hide(r, 'doc');
+  }
+}
+function projectsTable(m){
+  [].forEach.call(m.querySelectorAll('table'), function(tb){
+    var ths = [].slice.call(tb.querySelectorAll('thead th, tr:first-child th')); if (!ths.length) return;
+    var idx = []; ths.forEach(function(th, i){ if (/^(contract|profit|margin|revenue|balance|invoiced|paid|budget|total|amount|value)$/i.test(bare(txt(th)))) idx.push(i); });
+    if (!idx.length) return;
+    idx.forEach(function(i){ hide(ths[i], 'col'); });
+    [].forEach.call(tb.querySelectorAll('tbody tr'), function(tr){ idx.forEach(function(i){ var td = tr.children[i]; if (td) hide(td, 'col'); }); });
+  });
+}
+function navHide(){
+  [].forEach.call(D.querySelectorAll('nav button, aside button, nav a, aside a, [data-gc-navid]'), function(b){
+    var t = bare(txt(b)).replace(/\s*\d+$/, ''); if (NAV_HIDE.test(t)) hide(b, 'nav');
+  });
+}
+var BUSY = false;
+function paint(){
+  if (BUSY) return; if (!noCust()) return;
+  BUSY = true;
+  try {
+    navHide();
+    var m = mainEl(); if (!m) return;
+    var v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {}
+    if (VIEW_HIDE[v] && W._setView) { try { W._setView('projects'); } catch (e) {} return; }
+    if (deskJobPage(m)) {
+      var tabs = [].slice.call(m.querySelectorAll('button'));
+      tabs.forEach(function(b){ var t = bare(txt(b)); if (!t || t.length > 40) return; if (TAB_HIDE.test(t) && !TAB_SUB.test(t)) hide(b, 'tab'); else if (BTN_HIDE.test(t) && !/sub/i.test(t)) hide(b, 'btn'); });
+      var at = activeTab(m);
+      if (at && TAB_HIDE.test(at) && !TAB_SUB.test(at)) { var ov = tabs.filter(function(b){ return /^overview$/i.test(bare(txt(b))); })[0]; if (ov) { try { ov.click(); } catch (e) {} } }
+      hideByLabel(m); docRows(m);
+      if (!(at && TAB_SUB.test(at))) scrubText(m);
+    } else {
+      projectsTable(m);
+      /* 💬 Messages: the customer's questions stay (reply right there) — no way into the portal itself */
+      [].forEach.call(m.querySelectorAll('a[href*="portal.html"], a[href*="portal.grayco"], button, a'), function(b){
+        var t = bare(txt(b)), h = s(b.getAttribute && b.getAttribute('href'));
+        if (/portal\.html|portal\.grayco/i.test(h) && !/sub/i.test(t)) { hide(b, 'portal'); return; }
+        if (t && t.length < 50 && /customer portal|open (the )?portal|view as (the )?customer|portal preview|see (it )?in the portal|^🏠?\s*portal$/i.test(txt(b)) && !/sub/i.test(t)) hide(b, 'portal');
+      });
+      if (/^(forms|docs|projects|dashboard|sitebook|schedule|dailylogs|punchlist|messages|todo|allphotos)$/.test(v) || !v) { hideByLabel(m); docRows(m); }
+      if (v !== 'subs' && v !== 'vendors' && v !== 'subportal' && v !== 'bidportal') scrubText(m);
+    }
+    /* the phone job screen and its sheets (outside main) */
+    ['_gcJobDash', '_gcFieldHomeOv'].forEach(function(id){ var o = D.getElementById(id); if (o) { hideByLabel(o); docRows(o); [].forEach.call(o.querySelectorAll('button'), function(b){ var t = bare(txt(b)); if (t && t.length < 50 && (BTN_HIDE.test(t) || /^(customer portal|financials, invoices & cos|💰)/i.test(t)) && !/sub/i.test(t)) hide(b, 'btn'); }); scrubText(o); } });
+  } catch (e) { warn(e); } finally { BUSY = false; }
+}
+var QUEUED = false;
+function queue(){ if (QUEUED) return; QUEUED = true; Promise.resolve().then(function(){ QUEUED = false; paint(); }); }
+function start(){
+  try { new MutationObserver(function(){ if (!BUSY) queue(); }).observe(D.body || D.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) { warn(e); }
+  queue();
+}
+if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
+/* the screens an APM / super never opens (estimates, invoices, payments, accounting, customer portals …): paint() sends them to Projects */
+W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(t); } };
+try { console.log('[GC] PMPOSTALL: PMs / APMs post on every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
+})();

@@ -50,7 +50,7 @@ function scoped(p){ try { return typeof W._gcProjScope === 'function' && arr(W._
 /* his jobs: the jobs where he is the superintendent, the PM or the APM (myJobsOf's rule) and the jobs the Projects list gives him */
 function hisJob(p){ return !!p && !p.deleted && (superOn(p) || teamOn(p) || scoped(p)); }
 function can(p){ return isSuper() && !seesAll() && hisJob(p); }
-function canTab(){ return seesAll() || isPm() || isSuper(); }
+function canTab(){ return seesAll() || ((isPm() || isSuper()) && !(W._gcNoCustMoney && W._gcNoCustMoney())); }   /*PMPOSTALL*/
 
 /* ── the paperwork To-Dos: the job's superintendent (an active person on the team), else the PM ── */
 function activeUser(n){

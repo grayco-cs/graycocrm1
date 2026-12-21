@@ -2679,6 +2679,7 @@ async function staffAction(action, body, who){
   }
   if (action === 's-thread') {
     if (!okId(body.projectId) || !/^(c|s:[A-Za-z0-9_.:-]{1,80})$/.test(s(body.party))) throw Fail(400, 'Bad request');
+    if (s(body.party) === 'c' && require('./_lib/nomoney.js').noMoney(who, data)) return require('./_lib/nomoney.js').thread(await threadOut(s(body.projectId), s(body.party), 'gc'));   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
     return threadOut(s(body.projectId), s(body.party), 'gc');
   }
   if (action === 's-send') {

@@ -122,6 +122,7 @@ exports.handler = async function(event){
       if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return reply(400, headers, { ok: false, error: 'Open a job first.' });
       const p = C.findProject(data, pid);
       if (!p) return reply(404, headers, { ok: false, error: 'That job is not in the cloud yet — wait a minute and try again.' });
+      if (require('./_lib/nomoney.js').noMoney(who, data)) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });   /* patch PMPOSTALL: pay apps / CO amounts — not for an APM / super */
       if (action === 'gcp-state') {
         const link = await G.linkFor(pid);
         const view = await G.gcView(data, p, { staff: true });

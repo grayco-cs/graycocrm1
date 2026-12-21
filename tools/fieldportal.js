@@ -84,7 +84,7 @@ function superRole(){ var r = role(); if (pmRole() || (W._gcIAmApm && W._gcIAmAp
   return /^(superintendent|field supervisor)$/i.test(r) || (/super/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
 function perms(p){
   var all = seesAll(), mine = all || own(p), pm = !all && mine && pmRole();
-  return { cust: all || pm, sub: all || pm, photos: mine, msg: mine, money: mine && (all || !superRole()) };   /*SUPERNOMONEY*/
+  return { cust: all || (pm && !(W._gcNoCustMoney && W._gcNoCustMoney())), sub: all || pm, photos: mine, msg: mine, money: mine && (all || (!superRole() && !(W._gcNoCustMoney && W._gcNoCustMoney()))) };   /*SUPERNOMONEY*/ /*PMPOSTALL*/
 }
 
 /* ── the customer portal (patch Q's link: /portal.html#t=<43>; the staff preview adds &p=1) ── */
@@ -260,7 +260,7 @@ function addPhotoFile(p){
 /* ── 💰 Financials, Invoices & COs ── */
 function num(v){ if (typeof v === 'number') return isFinite(v) ? v : 0; var n = parseFloat(s(v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
 function usd(n){ return (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US'); }
-function canProfit(p){ try { if (W._gcFieldSimple && W._gcFieldSimple.noProfit && W._gcFieldSimple.noProfit()) return false; } catch (e) {} /*FIELDSIMPLE*/ try { if (typeof W._gcCanSeeMoney === 'function' && W._gcCanSeeMoney()) return true; } catch (e) {} return own(p) && pmRole(); }
+function canProfit(p){ try { if (W._gcFieldSimple && W._gcFieldSimple.noProfit && W._gcFieldSimple.noProfit()) return false; } catch (e) {} /*FIELDSIMPLE*/ try { if (typeof W._gcCanSeeMoney === 'function' && W._gcCanSeeMoney()) return true; } catch (e) {} return own(p) && pmRole() && !(W._gcNoCustMoney && W._gcNoCustMoney()); } /*PMPOSTALL*/
 function isPaid(iv){ return iv.paid === true || /^paid$/i.test(s(iv.status)); }
 function moneyOf(p){
   var c = C(), pid = s(p.id), on = function(x){ return x && !x.deleted && (s(x.pid) === pid || s(x.jobId) === pid || s(x.projectId) === pid); };

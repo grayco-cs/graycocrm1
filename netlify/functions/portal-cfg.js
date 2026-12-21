@@ -75,6 +75,7 @@ exports.handler = async function(event){
   try { data = await C.crmData(true); } catch (e) { return reply(502, headers, { ok: false, error: 'Could not read the CRM. Try again.' }); }
   const p = C.findProject(data, pid);
   if (!p) return reply(404, headers, { ok: false, error: 'That job is not in the CRM.' });
+  if (require('./_lib/nomoney.js').noMoney(who, data)) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });   /* patch PMPOSTALL */
   const R = await rights(who, data, p);
   if (!R.see) return reply(403, headers, { ok: false, error: 'Only an admin, the office or the job’s PM changes what the customer sees.' });
   const ckey = PC.custKey(data, p), cname = PC.custName(data, p);
