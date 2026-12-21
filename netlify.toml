@@ -669,6 +669,13 @@
   status = 200
   force = true
 
+# patch PROPMGR: portal.html loads portal-pm.js (🏢 the property manager's Home) — before the catch-all below
+[[redirects]]
+  from = "https://portal.grayco-cs.com/portal-pm.js"
+  to = "/portal-pm.js"
+  status = 200
+  force = true
+
 # patch PORTALCHOICES: portal.html loads portalchoices-core.js + portal-choices.js (🎨 Choices for your project) — before the catch-all below
 [[redirects]]
   from = "https://portal.grayco-cs.com/portalchoices-core.js"

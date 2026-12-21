@@ -2562,7 +2562,7 @@ async function customerAction(action, body, pids, event){
     let schedP = projects; try { const ok = []; for (const p of projects) { if ((await pdAllows(data, p, event, body)).a.schedule) ok.push(p); } schedP = ok; } catch (e) { schedP = projects; }   /* patch PORTALDEF: a job whose schedule this person may not see is left out of the 2-week list */
     const unread = await unreadFor(projects.map(function(p){ return s(p.id); }), 'c');
     let qs = {}; try { qs = await questionsFor(projects.map(function(p){ return s(p.id); })); } catch (e) { qs = {}; }   /* patch PORTALPOL: "💬 1 new question from GrayCo" */
-    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(JL().siteOf(p)), place: JL().placeOf(p) /* patch JOBLOC */, unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, schedP) };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's color */
+    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(JL().siteOf(p)), place: JL().placeOf(p) /* patch JOBLOC */, unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, schedP), pm: await (async function(){ try { return await require('./_lib/propmgr.js').isPmJobs(data, projects); } catch (e) { return false; } })() /* patch PROPMGR: 🏢 a property manager's Home */ };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's color */
   }
   const pid = s(body.projectId) || (projects.length === 1 ? s(projects[0].id) : '');
   const p = projects.find(function(x){ return s(x.id) === pid; });

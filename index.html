@@ -12115,7 +12115,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.591-2026-12-21-r298 -->
+<!-- GrayCo CRM Build: 33.592-2026-12-21-r299 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13093,7 +13093,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.591-2026-12-21-r298");
+  console.log("[GC] Build 33.592-2026-12-21-r299");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13141,7 +13141,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.591-2026-12-21-r298"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.592-2026-12-21-r299"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -178033,6 +178033,7 @@ function drawMessages(){
   var html = list.slice(0, 80).map(function(p){ var n = un(p); return '<button type="button" class="row" data-pid="' + esc(p.id) + '"><span>' + (W._gcJobLabel ? W._gcJobLabel(p, { html: true }) : '<b>' + esc(p.name || p.address) + '</b>') + '<div class="m">' + esc([p.client ? 'Customer: ' + p.client : '', p.pm ? 'PM ' + p.pm : ''].filter(Boolean).join(' · ')) + '</div></span>' + (n ? '<span class="un">' + n + '</span>' : '') + '</button>'; }).join('') || '<div class="gc-rp-empty">No jobs match.</div>';
   if (W._gcBidDate && W._gcBidDate.leadThreadsHtml && !q) { try { html = W._gcBidDate.leadThreadsHtml(!W._gcMsgOwn ? function(){ return false; } : W._gcMsgOwn.owner1() ? null : W._gcMsgOwn.leadKeep) + html; } catch (e) {} }   /* patch MSGCLEAR: a lead's thread — Owner 1, or its own people */   /* BIDDATE: 📋 Lead threads */
   if (W._gcMsgUnsortedHtml && !q && (!W._gcCo || /^(all|construction)$/.test(W._gcCo.filter()))) html = W._gcMsgUnsortedHtml() + html;   /* patch COLEAK2: texts not on a job yet are Construction's (the main line) */
+  if (W._gcPmBoardHtml && !q) { try { html = W._gcPmBoardHtml() + html; } catch (e) {} }   /* patch PROPMGR: 🏢 Property boards */
   if (W._gcJobMsgForYouHtml && !q) html = W._gcJobMsgForYouHtml() + html;   /* patch JOBMENTION: 🔔 For you */
   if (W._gcMsgClr && !q) { try { html += W._gcMsgClr.deletedHtml(); } catch (e) {} }   /* patch MSGCLEAR: 🗑 Deleted (n) */
   var l = box.querySelector('.list'); if (l.getAttribute('data-sig') !== html) { l.innerHTML = html; l.setAttribute('data-sig', html); }
@@ -336732,6 +336733,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="rowfix.js"></script>   <!-- patch ROWFIX: Projects rows, their decorations and clicks resolve by job id -->
 <script src="lowbid-core.js"></script>   <!-- patch LOWBID: low-bid rules + the thresholds block (pure; the test uses the same file) -->
 <script src="welcomeappr-ui.js"></script>   <!-- patch WELCOMEAPPR (__GC_PATCH_WELCOMEAPPR__): 👷 PM portal panel on jobs whose customer uses the portal + the To-Do nudge -->
+<script src="propmgr-crm.js"></script>   <!-- patch PROPMGR (__GC_PATCH_PROPMGR__): 🏢 property manager card on Customer 360 + 🏢 Property boards in Messages -->
 <script src="lowbid-ui.js"></script>   <!-- patch LOWBID (__GC_PATCH_LOWBID__): 📉 Low-bid check in the builder, the warning sheet before send / submit / a typed bid amount, 🔎 Check past bids -->
 <script src="storeprices-core.js"></script><script src="choices-catalog.js"></script><script src="storeprices-ui.js" defer></script>   <!-- patch STOREPRICES (__GC_PATCH_STOREPRICES__): 🏬 supplier prices (source + date, monthly, >10% → ✅ Approvals), the choices catalog, supplier-account To-Dos — staff only, by role -->
 <script src="pricecheck-core.js"></script><script src="pricecheck-ui.js" defer></script>   <!-- patch PRICEUPD (__GC_PATCH_PRICEUPD__): 💲 Price check — tracked materials, real supplier prices only, ✅ Use / ✖ Keep old, one shared To-Do for estimators, PMs and the office -->
