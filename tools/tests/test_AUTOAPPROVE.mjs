@@ -140,7 +140,7 @@ const A = await H.computer('wjohnson@grayco-cs.com', { build: BUILD });
 await H.signIn(A, 'wjohnson@grayco-cs.com', 20000);
 await H.waitFor(A, () => !!(window._gcAutoAp && window._gcAutoAp.load && window._gcApprRisk), null, 120000);   /* TIMING: the big page is still parsing after sign-in — poll for the block and apprrisk-core.js (APPRINBOX) instead of a fixed 5 s */
 await A.ev(() => window._gcAutoAp.load(true));
-await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
+await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); try { window._gcAPX.open('all'); } catch (e) {} });   /* APPRSLIM (owner 12/21): a PM's card is under "Waiting on a PM", not on the owner's own list */
 const ban = await H.waitFor(A, () => { const b = document.querySelector('[data-autoap-banner]'); return b ? b.textContent.trim() : null; }, null, 40000);
 ok('8a. before the start date: the banner "From Feb 1, items go out after 24 h without an answer (only items that come in from then on)."', /From Feb 1, items go out after 24 h without an answer \(only items that come in from then on\)\./.test(ban || ''), ban);
 const rowsB = await H.waitFor(A, () => document.querySelector('.apx-row[data-k="ap2:BT1"]') ? { line: document.querySelectorAll('.gc-autoap').length } : null, null, 30000);
@@ -173,7 +173,7 @@ ok('10b. Save → the server keeps it (hours 30, saved by the admin)', sv && sv.
 /* 11. from the start date (an admin set it to an earlier day) */
 cset(AA.KEY, JSON.stringify(Object.assign({}, sv, { start: '2026-11-01', hours: 24 })));
 await A.ev(() => window._gcAutoAp.load(true));
-await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
+await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); try { window._gcAPX.open('all'); } catch (e) {} });   /* APPRSLIM (owner 12/21): a PM's card is under "Waiting on a PM", not on the owner's own list */
 const expect = AA.whenL(AA.dueAt(item('BT1'), AA.cfgOf(cget(AA.KEY))), Date.now());
 const line = await H.waitFor(A, () => { const r = document.querySelector('.apx-row[data-k="ap2:BT1"] .gc-autoap'); return r ? { t: r.textContent.trim(), hold: !!r.querySelector('[data-autoap-hold="BT1"]') } : null; }, null, 30000);
 ok('11a. an e-mail row: "⏰ Goes out automatically ' + expect + '" + ⏸ Hold', line && line.t.indexOf('Goes out automatically ' + expect) >= 0 && line.hold && /^(Mon|Tue|Wed|Thu|Fri) \d{1,2}:\d\d (AM|PM)$/.test(expect), { line, expect });

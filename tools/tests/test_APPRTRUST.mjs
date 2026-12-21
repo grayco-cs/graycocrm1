@@ -147,9 +147,10 @@ const allErrs = [];
   ok('D0 the admin signs in', await signIn(D, ADMIN_EMAIL, 30000));
   await ready(D);
   await waitFor(D, () => { window._setView && window._setView('approvals'); return !!document.querySelector('.apx'); }, null, 30000);
-  const pmc = await waitFor(D, () => { const d = document.querySelector('.apx [data-apx-pmc]'); return d ? { open: d.open, sum: d.querySelector('summary').textContent, n: d.querySelectorAll('.apx-row').length } : null; }, null, 30000);
+  /* owner 12/21 (patch APPRSLIM): a PM card is not on the owner's list at all — "Waiting on a PM" holds it; past 3 business days it is one ⏰ line */
+  const pmc = await waitFor(D, () => { const c = Array.from(document.querySelectorAll('.apx [data-apx-f="pm"]')).map(b => b.textContent)[0] || ''; return /^\s*[1-9]/.test(c) && document.querySelector('.apx [data-slim-sec="only"]') ? { chip: c } : null; }, null, 30000);
   const main = await D.ev(() => Array.from(document.querySelectorAll('.apx .apx-list .apx-row')).map(r => r.textContent).join(' | '));
-  ok('D1 owners see PM cards only in the collapsed "👀 PM approvals (N)"', !!pmc && pmc.open === false && /👀 PM approvals \(\d+\)/.test(pmc.sum) && !/Demo Alpha Kitchen|Demo Beta Bath/.test(main), { pmc, main: main.slice(0, 300) });
+  ok('D1 owners do not get PM cards on their list ("Waiting on a PM" holds them; overdue = one line)', !!pmc && !/Demo Alpha Kitchen|Demo Beta Bath/.test(main), { pmc, main: main.slice(0, 300) });
   await D.ev(() => window._gcAutoPanel && window._gcAutoPanel.open());
   /* the offline harness has no automations function sign-in: when the list cannot load, the same 🤝 Trust host is mounted where the panel puts it */
   const mount = `(() => { if (document.querySelector('[data-gc-trust-host]')) return 'panel'; const g = document.querySelector('.gcap'); const box = document.createElement('div'); box.setAttribute('data-gc-trust-host', '1'); (g ? g.parentNode : document.body).appendChild(box); if (!g) { box.style.cssText = 'position:fixed;inset:0;overflow:auto;background:#fff;z-index:2147482000;padding:16px'; } window._gcApprTrust.panel(box); return 'mounted'; })()`;
