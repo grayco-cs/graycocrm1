@@ -55,6 +55,9 @@ tax IDs, bank/card numbers or live amounts in this file.
 - Store prices (Home Depot, Lowe's and listed suppliers) are checked monthly; changes over 10% wait in Approvals.
 - Electrical calculator defaults OK'd: 20 A general receptacles, a 20 A circuit per bathroom, smoke alarms on their own circuit.
 - Plan builder "Send to Estimate Builder": one estimate with a section per trade.
+- Property manager portal (12/22): colors & options are kept per complex; every request is a lead. Only the portal's own 🚨 Emergency
+  button starts the emergency chain and texts + e-mails the complex's maintenance contact (a sub or our tech, set on the CRM's 🏢 card);
+  the manager never sees who, a sub never sees the customer. Rules: _lib/pmcare.js; run test_PMCARE + test_PROPMGR.
 - Marketing tab tools are for the Marketing Manager and admins; nothing posts by itself.
 - Setup list (owner to-dos) lives in the claude.ai artifact the owner uses each morning; one-time CRM clicks become ✅ Approvals cards.
 

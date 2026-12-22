@@ -24,7 +24,7 @@ const crypto = require('crypto');
 
 const PROF_KEY = 'gc_pm_profiles', BOARD_KEY = 'gc_pm_board';
 const MAX_PROPS = 40, MAX_ADDR = 12, MAX_BUDGET = 200, MAX_POST = 2000, BOARD_CAP = 6000;
-const NEEDS = { repair: 'Repair / handyman', paint: 'Painting', flooring: 'Flooring', drywall: 'Drywall', doors: 'Doors & windows', plumbing: 'Plumbing repair',
+const NEEDS = { hvac: 'Heating & air (HVAC)', repair: 'Repair / handyman', paint: 'Painting', flooring: 'Flooring', drywall: 'Drywall', doors: 'Doors & windows', plumbing: 'Plumbing repair',
   roof: 'Roof / leak', water: 'Water damage', cleaning: 'Cleaning', makeready: 'Make-ready', other: 'Other' };
 const NEED_WORK = { roof: 'roofing', water: 'restoration' };   /* every other need → commercial maintenance */
 const CHECK = { paint: 'Paint', flooring: 'Flooring', cleaning: 'Cleaning', repairs: 'Repairs', appliances: 'Appliances', doors: 'Doors & locks',
@@ -47,6 +47,7 @@ function ymd(v){ const t = s(v); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0
 function streetKey(a){ try { const k = require('./custall.js').street(a); if (k) return k; } catch (e) {} return low(a).split(',')[0].replace(/[^a-z0-9]+/g, ' ').trim(); }
 let CORE = null, PRL = null;
 function core(){ if (!CORE) CORE = require('../portal.js')._core; return CORE; }
+function PC(){ return require('./pmcare.js'); }   /* patch PMCARE: 🎨 colors & options, 🧰 maintenance contacts, 🚨 emergencies */
 function PR(){ if (!PRL) PRL = require('./portalreq.js'); return PRL; }
 
 /* ── is this customer a property manager ────────────────────────────────────────────────────────────────────── */
@@ -80,7 +81,10 @@ function clean(inp, prev){
     const addrs = (Array.isArray(p.addresses) ? p.addresses : s(p.addresses || p.address).split(/\n|;/)).map(function(a){ return line(a, 160); }).filter(Boolean).slice(0, MAX_ADDR);
     const units = Math.max(0, Math.min(100000, Math.round(Number(p.units) || 0)));
     const nm = line(p.name, 100) || (addrs[0] ? addrs[0].split(',')[0] : '');
-    return nm || addrs.length ? { id: id, name: nm, addresses: addrs, units: units, notes: line(p.notes, 240) } : null;
+    if (!nm && !addrs.length) return null;
+    const o = { id: id, name: nm, addresses: addrs, units: units, notes: line(p.notes, 240) }, was = arr(prev.properties).find(function(y){ return y && s(y.id) === id; });
+    if (was) ['specs', 'specsAt', 'specsBy'].forEach(function(k){ if (was[k]) o[k] = was[k]; });   /* patch PMCARE: the colors have their own save — an older page never wipes them */
+    return o;
   }).filter(Boolean);
   const pids = out.properties.map(function(p){ return p.id; });
   out.budget = arr(inp.budget).slice(0, MAX_BUDGET).map(function(x){
@@ -89,6 +93,7 @@ function clean(inp, prev){
     return { id: okId(x.id) ? s(x.id) : 'b' + hex(4), propId: pids.indexOf(s(x.propId)) >= 0 ? s(x.propId) : '', item: item, when: line(x.when, 30),
       amount: money2(x.amount), status: BSTATUS[s(x.status)] ? s(x.status) : 'planned', note: line(x.note, 200) };
   }).filter(Boolean);
+  ['maint', 'maintAt', 'maintBy'].forEach(function(k){ if (prev[k]) out[k] = prev[k]; });   /* patch PMCARE: staff only, saved on its own */
   out.cid = s(prev.cid); out.createdAt = s(prev.createdAt) || nowIso();
   return out;
 }
@@ -215,9 +220,10 @@ async function home(ctx){
     return { id: pid, name: clean(clip(p.name, 120)), address: clean(clip(site, 160)), unit: clean(line(p.unit || p.unitNo, 30)), propId: propId, status: st.status, next: st.next, nextWhat: st.nextWhat, done: st.done, openReq: open };
   });
   /* the board: how many of OUR posts they have not read, per thread */
+  const care = await PC().all(); rOut.forEach(function(o){ const r = reqs.find(function(x){ return s(x.id) === o.id; }); if (r && r.pmx && r.pmx.type === 'emergency') { o.emergency = true; o.trade = s(r.pmx.trade); o.emState = PC().stateFor(care, o.id) || 'alerted'; } });   /* patch PMCARE */
   const board = await boardAll(), unread = {};
   board.forEach(function(m){ if (m && s(m.cid) === s(ctx.cid) && m.side === 'us' && !m.readAt) unread[m.propId] = (unread[m.propId] || 0) + 1; });
-  return out(200, { ok: true, pm: true, profile: profileOut(profile, true), jobs: jobs, requests: rOut, unread: unread,
+  return out(200, { ok: true, pm: true, profile: await withSpecs(profileOut(profile, true), profile), jobs: jobs, specRows: PC().SPECS, trades: Object.keys(PC().TRADES).map(function(k){ const t = PC().TRADES[k]; return { id: k, label: t.label, es: t.es, icon: t.icon }; }), requests: rOut, unread: unread,
     reqProps: PR().properties(ctx).map(function(x){ return { id: x.id, label: clean(x.label), propId: /^pm:/.test(x.id) ? x.id.slice(3) : '' }; }),
     needs: needTypes(), checklist: checklist(), contacts: Object.keys(CONTACT).map(function(k){ return { id: k, label: CONTACT[k] }; }), budgetStatus: Object.keys(BSTATUS).map(function(k){ return { id: k, label: BSTATUS[k] }; }),
     office: C.OFFICE_PHONE });
@@ -225,10 +231,12 @@ async function home(ctx){
 /* the profile as the page / the CRM gets it (money: the budget amounts — the customer's own numbers; a staff role that sees no money gets none) */
 function profileOut(p, money){
   const o = JSON.parse(JSON.stringify(p || {}));
-  delete o.updatedBy; delete o.archived;
+  delete o.updatedBy; delete o.archived; ['maint', 'maintAt', 'maintBy'].forEach(function(k){ delete o[k]; });   /* patch PMCARE: who maintains it is staff only */
+  arr(o.properties).forEach(function(p){ delete p.specsBy; p.specs = arr(p.specs).map(function(x){ return { id: x.id, label: x.label, value: x.value, hasPhoto: !!x.photo }; }); });
   if (!money) o.budget = arr(o.budget).map(function(b){ const x = Object.assign({}, b); delete x.amount; return x; });
   return o;
 }
+async function withSpecs(o, profile){ for (const p of arr(o.properties)) { const w = PC().propOf(profile, p.id); if (w && arr(w.specs).some(function(x){ return x.photo; })) p.specs = await PC().specsOut(w.specs); } return o; }   /* patch PMCARE */
 async function publicAction(event, body){
   const action = s(body.action || 'home');
   const g = await pmCtx(event, body); if (g.err) return g.err;
@@ -247,8 +255,9 @@ async function publicAction(event, body){
     const by = s(ctx.who.signedIn ? 'portal sign-in' : 'portal link');
     const rec = await saveProfile(ctx.cid, body.profile, by);
     if (!rec) return out(503, { ok: false, error: 'We could not save it just now — please try again.' });
-    return out(200, { ok: true, profile: profileOut(rec, true), say: '✓ Saved' });
+    return out(200, { ok: true, profile: await withSpecs(profileOut(rec, true), rec), say: '✓ Saved' });
   }
+  if (action === 'specs-save' || action === 'spec-photo') return specsAction(ctx.cid, body, ctx.who.signedIn ? 'portal sign-in' : 'portal link', action === 'spec-photo');   /* patch PMCARE */
   if (action === 'board-post') {
     const profile = ctx.pmProfile || seed(ctx.data, ctx.cid, ctx.jobs, ctx.portfolio), propId = s(body.propId) || GEN;
     if (!threadOk(profile, propId)) return out(404, { ok: false, error: 'That board is not in your portal.' });
@@ -267,6 +276,12 @@ async function publicAction(event, body){
   }
   return out(400, { ok: false, error: 'Bad request' });
 }
+/* patch PMCARE: 🎨 colors & options of ONE of their properties — the manager's page and the CRM card use the same two saves */
+async function specsAction(cid, body, by, photo){
+  const pid = s(body.propId), prof = profileOf(await profiles(), cid); if (!PC().propOf(prof, pid)) return out(404, { ok: false, error: 'Add the property first.' });
+  if (photo) { const r = await PC().saveSpecPhoto(cid, pid, s(body.id), body.label, body.file, by); return r.error ? out(400, { ok: false, error: r.error }) : out(200, { ok: true, specs: await PC().specsOut(r.specs) }); }
+  const l = await PC().saveSpecs(cid, pid, body.specs, by); return l ? out(200, { ok: true, specs: await PC().specsOut(l) }) : out(503, { ok: false, error: 'We could not save it just now — please try again.' });
+}
 /* staff hear about a post the usual way: a phone push to the account's PM and the office (best effort; nothing to the customer) */
 async function tellStaff(ctx, profile, propId, msg){
   try {
@@ -279,6 +294,7 @@ async function tellStaff(ctx, profile, propId, msg){
 /* ── what a work request / unit turn adds to the portal request (portalreq.js requestProject asks this) ─────── */
 function reqExtras(inp, ctx, prop){
   inp = inp && typeof inp === 'object' ? inp : {};
+  if (inp.type === 'emergency') return emExtras(inp, prop);   /* patch PMCARE */
   const type = inp.type === 'turn' ? 'turn' : 'work';
   const x = { type: type, propId: prop && /^pm:/.test(s(prop.id)) ? s(prop.id).slice(3) : '', building: line(inp.building, 60), unit: line(inp.unit, 30),
     need: type === 'work' && NEEDS[s(inp.need)] ? s(inp.need) : '', access: line(inp.access, 200), po: line(inp.po, 40) };
@@ -296,6 +312,15 @@ function reqExtras(inp, ctx, prop){
     tags: ['Property manager'].concat(prop && prop.label ? [clip(prop.label, 60)] : []).concat(x.unit ? ['Unit ' + x.unit] : []).concat(type === 'turn' ? ['Unit turn'] : []) };
 }
 
+/* patch PMCARE: the manager's 🚨 button */
+function emExtras(inp, prop){
+  const T = PC().TRADES, tr = T[s(inp.trade)] ? s(inp.trade) : 'other';
+  const x = { type: 'emergency', trade: tr, propId: prop && /^pm:/.test(s(prop.id)) ? s(prop.id).slice(3) : '', building: line(inp.building, 60), unit: line(inp.unit, 30), need: '', access: line(inp.access, 200), po: '', phone: line(inp.phone, 40) };
+  const where = [x.building ? 'Building ' + x.building.replace(/^(bldg|building)\s*/i, '') : '', x.unit ? 'Unit ' + x.unit.replace(/^(unit|apt|#)\s*/i, '') : ''].filter(Boolean).join(', ');
+  return { pmx: x, where: where, workType: T[tr].work, addText: ['EMERGENCY: ' + T[tr].label, x.phone ? 'Call back: ' + x.phone : '', x.access ? 'Access: ' + x.access : ''].filter(Boolean).join('\n'),
+    tags: ['Property manager', '🚨 ' + T[tr].label].concat(prop && prop.label ? [clip(prop.label, 60)] : []).concat(x.unit ? ['Unit ' + x.unit] : []) };
+}
+
 /* ── STAFF (the CRM) ────────────────────────────────────────────────────────────────────────────────────────── */
 function roleOf(data, who){ const u = arr(data.users).find(function(x){ return low(x.email) === low(who.email); }); return s(u && (u.role || u.profile)) || s(who.role); }
 function seesMoney(data, who){ try { if (require('./staff-role.js').isAdmin(who)) return true; } catch (e) {} return !/super|crew|field|labor|tech|helper|marketing/i.test(roleOf(data, who)); }
@@ -303,9 +328,14 @@ function custJobs(data, cid){
   const del = {}; arr(data.gc_deleted_projects).forEach(function(x){ del[s(x)] = 1; });
   return arr(data.projects).filter(function(p){ return p && !del[s(p.id)] && p.deleted !== true && PR().customerIdOf(data, p) === s(cid); });
 }
+async function maintNames(prof){
+  const m = (prof && prof.maint) || {}; if (!Object.keys(m).length) return {};
+  const o = await PC().options(), nm = {}; o.subs.forEach(function(x){ nm['sub:' + x.id] = x.name; }); o.staff.forEach(function(x){ nm['staff:' + x.id] = x.name + ' (our tech)'; });
+  const out2 = {}; Object.keys(m).forEach(function(k){ Object.keys(m[k] || {}).forEach(function(t){ const v = m[k][t], id = v.kind + ':' + v.id; out2[id] = nm[id] || '⚠ no longer on file'; }); }); return out2;
+}
 function staffReq(r){
   const pm = r.pmx || {};
-  return { id: s(r.id), at: s(r.createdAt), kind: r.kind, turn: pm.type === 'turn', title: clip(s(r.text).split('\n')[0], 120), text: s(r.text), where: s(r.where), urgency: s(r.urgency), status: s(r.status),
+  return { id: s(r.id), at: s(r.createdAt), kind: r.kind, turn: pm.type === 'turn', em: pm.type === 'emergency', trade: s(pm.trade), title: clip(s(r.text).split('\n')[0], 120), text: s(r.text), where: s(r.where), urgency: s(r.urgency), status: s(r.status),
     property: s(r.property && r.property.label), propId: s(pm.propId), unit: s(pm.unit), building: s(pm.building), need: pm.need ? NEEDS[pm.need] || '' : '', access: s(pm.access), po: s(pm.po),
     moveOut: s(pm.moveOut), readyBy: s(pm.readyBy), checklist: arr(pm.checklist).map(function(k){ return CHECK[k] || k; }), files: arr(r.files).length, leadId: s(r.leadId), by: s(r.by) };
 }
@@ -330,9 +360,17 @@ async function staffAction(body, who){
       .sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; }).slice(0, 80).map(staffReq);
     const profile = prof || seed(data, cid, jobs, null), idx = propIndex(profile), board = await boardAll(), unread = {};
     board.forEach(function(m){ if (m && s(m.cid) === cid && m.side === 'them' && !m.readAt) unread[m.propId] = (unread[m.propId] || 0) + 1; });
-    return out(200, { ok: true, pm: isPmCustomer(c) || !!prof, money: money, profile: profileOut(profile, money), requests: reqs, unread: unread,
+    const care = (await PC().all()).filter(function(x){ return x && s(x.cid) === cid; }).slice(-20).reverse().map(PC().staffRow), may = PC().maySet(who, roleOf(data, who));   /* patch PMCARE */
+    return out(200, { ok: true, pm: isPmCustomer(c) || !!prof, money: money, care: care, maint: (prof && prof.maint) || {}, maintNames: await maintNames(prof), mayMaint: may, specRows: PC().SPECS, trades: Object.keys(PC().TRADES).map(function(k){ return { id: k, label: PC().TRADES[k].label, icon: PC().TRADES[k].icon }; }), profile: await withSpecs(profileOut(profile, money), profile), requests: reqs, unread: unread,
       jobs: jobs.map(function(p){ const st = jobState(p); return { id: s(p.id), name: s(p.name), address: s(p.address), status: st.status, next: st.next, propId: propOfJob(profile, idx, p), po: s(p.autoPO) }; }),
       needs: needTypes(), checklist: checklist(), budgetStatus: Object.keys(BSTATUS).map(function(k){ return { id: k, label: BSTATUS[k] }; }) });
+  }
+  if (action === 'staff-specs-save' || action === 'staff-spec-photo') return specsAction(cid, body, me, action === 'staff-spec-photo');   /* patch PMCARE */
+  if (action === 'staff-maint-options' || action === 'staff-maint-save') {
+    if (!PC().maySet(who, roleOf(data, who))) return out(403, { ok: false, error: 'The office, a PM or an admin sets the maintenance contacts.' });
+    if (action === 'staff-maint-options') return out(200, Object.assign({ ok: true }, await PC().options()));
+    const r = await PC().saveMaint(cid, s(body.propId) || '*', body.picks, me, seed(data, cid, custJobs(data, cid), null));
+    return r.error ? out(400, { ok: false, error: r.error }) : out(200, { ok: true });
   }
   if (action === 'staff-profile-save') {
     let inp = body.profile;

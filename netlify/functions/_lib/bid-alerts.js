@@ -437,7 +437,7 @@ function make(d){
     const groups = !normalL.length ? [] : o.group ? [normalL] : normalL.map(x => [x]);
     const out = { sent: 0, messages: 0, failed: 0, to: [] }; if (sgDrop) out.salesblock = sgDrop;
     /* TEXTFIRST: the lead texts go out FIRST; whoever got the text gets no lead e-mail / push for it (the 🚨 emergency path keeps its e-mail + calls) */
-    try { out.cell = await require('./smsalert.js').leads(mine, raw0, isEm); } catch (e) { out.cell = { error: s(e && e.message) }; }   /* patch SMSALERT: text alerts to staff cells */
+    try { out.cell = await require('./smsalert.js').leads(mine.filter(x => !(raw0[x.id] && raw0[x.id].emergPortal)) /* patch PMCARE: a property manager's 🚨 is texted by the emergency chain (emergladder), never a second time here */, raw0, isEm); } catch (e) { out.cell = { error: s(e && e.message) }; }   /* patch SMSALERT: text alerts to staff cells */
     const texted = Array.from(new Set([].concat.apply([], arr(out.cell).map(c => Array.isArray(c && c.to) ? c.to : [])).map(low)));
     for (const g of groups) {
       /* patch LSAMAIL (owner 11/10: "LSA e-mails need to go to Nick and Wesley, both admins, so they can state whether it's a good lead or

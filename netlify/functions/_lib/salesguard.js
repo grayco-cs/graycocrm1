@@ -274,7 +274,8 @@ function senderOf(it){
   const le = obj(it.leadExtra), c = obj(it.contact), said = obj(it.said), lsaid = obj(le.said);
   return { phone: phone10(le.smsFrom || it.smsFrom || c.phone || it.phone), email: low(c.email || it.email), company: s(said.company || lsaid.company || it.company), name: s(c.name || it.name || le.contactName) };
 }
-function pressed1(it){ const le = obj(it && it.leadExtra); return !!(it && (it.pressed1 === true || le.pressed1 === true)); }
+function pressed1(it){ const le = obj(it && it.leadExtra); if (it && it.emergPortal && it.emergPortal.at) return true;   /* patch PMCARE: a signed-in property manager tapped 🚨 — as deliberate as pressing 1 */
+  return !!(it && (it.pressed1 === true || le.pressed1 === true)); }
 /* the night rule's "emergency words": the customer's own words, without "24/7" / "24 hours" / "urgent" */
 function realWords(t){
   t = s(t).replace(/\b24\s*\/\s*7\b|\b24\s*(hours?|hrs?)\b|\baround\s+the\s+clock\b|\burgent(ly)?\b/ig, ' ');

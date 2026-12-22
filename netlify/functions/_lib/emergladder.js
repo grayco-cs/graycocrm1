@@ -17,7 +17,10 @@
          for the property, they want service now — AND the call came after hours (7 PM–7 AM Central or a weekend; decided here, not by the
          classifier). Not: "had a leak last week", price shopping, mold inspection, insurance questions, "it's urgent" with no active damage,
          anything ambiguous. The lead keeps { emergency, confidence, reason, quote } (lead.emergScreen).
-   Never: keywords, LSA calls that were not screened, ads, web / contact forms, the customer portal, inbound texts. Those only get the CRM badge
+     (d) PROPERTY MANAGER (patch PMCARE, owner 12/22: "if they have an emergency we get the emergency text"): a signed-in property manager
+         tapped the 🚨 Emergency button in the portal (lead.emergPortal, written only by _lib/portalreq.js). The word "emergency" in an
+         ordinary portal request is still not enough. The property's own maintenance person saying "on my way" (lead.emergHandled) stops it.
+   Never: keywords, LSA calls that were not screened, ads, web / contact forms, ordinary customer-portal requests, inbound texts. Those only get the CRM badge
    "⚠ Possible emergency — verify" (possible()); the normal lead rules apply.
 
    ONE CHAIN OF COMMAND (owner: "admin doesn't want to answer these — we want to make everyone answer them in chains of command"), every
@@ -119,10 +122,12 @@ function tpaCheck(l, tpas){
 }
 function verifiedOf(l){ const v = obj(merged(l).emergVerified); return s(v.at) && /@/.test(s(v.email)) && VERIFY_ROLES.indexOf(low(v.role)) >= 0 && s(v.note).length >= 3 ? v : null; }
 function screenOf(l){ const v = obj(merged(l).emergScreen); return v.emergency === true && low(v.confidence) === 'high' && v.afterHours === true && s(v.reason) ? v : null; }
+function portalOf(l){ const v = obj(obj(l).emergPortal); return s(v.at) && /^PRQ-/.test(s(v.reqId)) && s(obj(merged(l).leadExtra).portalKind || merged(l).portalKind) === 'pm' ? v : null; }   /* patch PMCARE */
 /* THE single gate. ctx = { tpas, lsaOn } (from gc_emerg_cfg) → { ok, how, why } */
 function gate(l, ctx){
   ctx = obj(ctx); l = merged(l);
   if (verifiedOf(l)) return { ok: true, how: 'verified' };
+  if (portalOf(l)) return { ok: true, how: 'portal' };   /* patch PMCARE */
   if (isLsa(l)) return ctx.lsaOn === true && screenOf(l) ? { ok: true, how: 'lsa' } : { ok: false, why: ctx.lsaOn === true ? 'LSA call not screened as an emergency' : 'LSA emergency screening is off' };
   const t = tpaCheck(l, ctx.tpas); return t.ok ? { ok: true, how: 'tpa', tpa: t.tpa } : { ok: false, why: t.why };
 }
@@ -155,11 +160,12 @@ function ruleOnly(x){ x = obj(x); if (obj(x.pmAssign).role !== 'rule' && !obj(x.
   return Object.assign({}, x, { pm: '', pmEmail: '', estimator: '', estimatorEmail: '', assignedBy: '', pmAssign: undefined, roleRule: undefined, hold: undefined }); }   /* a rule's assignment is not a person's */
 function answered(r, it, c){
   r = obj(r); if (s(r.acceptedAt)) return 'accepted';
+  const eh = obj(obj(it).emergHandled); if (s(eh.at)) return s(eh.by) + ' is on the way';   /* patch PMCARE */
   const ak = Object.keys(obj(r.acked)); if (ak.length) return 'acknowledged (' + s(obj(r.acked[ak[0]]).via) + ')';
   const has = x => !!x && (RA() ? RA().personHas(ruleOnly(x)) : !!s(ruleOnly(x).pm));
   return has(it) ? 'a person assigned it' : has(c) ? 'a person assigned it in the CRM' : '';
 }
-function bornOf(it){ const v = verifiedOf(it) || screenOf(it); if (v && s(v.at)) return Date.parse(v.at); let b = NaN; try { b = require('./lead-watch.js').bornAt(merged(it)); } catch (e) { b = NaN; } return b; }
+function bornOf(it){ const v = verifiedOf(it) || portalOf(it) || screenOf(it); if (v && s(v.at)) return Date.parse(v.at); let b = NaN; try { b = require('./lead-watch.js').bornAt(merged(it)); } catch (e) { b = NaN; } return b; }
 function startable(it, c, now, ctx){
   if (!it || !it.id || it.stub) return false;
   if (!canStartEmergency(Object.assign({}, obj(c), it), ctx)) return false;   /* THE gate — nothing else starts it */
@@ -342,6 +348,13 @@ async function tick(deps, o){
   out.texted = rr.out.texted; out.called = rr.out.called;
   const ids = touched.concat(rr.res.map(x => x.id)).filter((x, i, a) => a.indexOf(x) === i); if (ids.length) await notes(deps, ids);
   return out;
+}
+/* patch PMCARE: the maintenance person said "on my way" and then "can't go" — the chain that stopped for them starts over (its log is kept) */
+async function reopen(deps, id, why){
+  const at = new Date(deps.now()).toISOString(); let hit = false;
+  await deps.kvCas(KEY, v => { const led = obj(v), r = led[id]; if (!r || !r.doneAt || !/is on the way$/.test(s(r.endWhy))) return undefined; hit = true;
+    delete r.doneAt; delete r.endWhy; r.start = at; r.steps = {}; r.texted = {}; r.seen = {}; r.acked = {}; r.log = arr(r.log).concat([{ at, what: 'started again — ' + s(why) }]); return led; });
+  return hit;
 }
 async function notes(deps, ids){
   const led = obj(await deps.kvGet(KEY)), who = e => { try { return s((deps.whoFull || deps.who) && (deps.whoFull || deps.who)(e)); } catch (x) { return ''; } };   /* full names on the timeline */
@@ -568,6 +581,6 @@ function page(tok){
 function onCallOf(v, users){ const p = obj(obj(v).people), act = e => { const u = arr(users).find(x => x && low(x.email) === e); return !u || (u.active !== false && !/disabled|inactive|offboard/i.test(s(u.status))); };
   return Object.keys(p).map(low).filter(e => /@/.test(e) && obj(p[e]).on === true && act(e)).sort(); }
 function cfgOf(v){ v = obj(v); return { lsaOn: v.lsaScreen === true, tpas: cleanTpas(v.tpas) }; }
-module.exports = { spoken, KEY, ONCALL_KEY, CFG_KEY, STATS_KEY, EMERG_CHAINS, EMERG_FINAL, ROLE_LABEL, VERIFY_ROLES, periodOf, afterHours, voiceReady, isWater, kindWord, isEmerg, isLsa,
+module.exports = { reopen, spoken, KEY, ONCALL_KEY, CFG_KEY, STATS_KEY, EMERG_CHAINS, EMERG_FINAL, ROLE_LABEL, VERIFY_ROLES, periodOf, afterHours, voiceReady, isWater, kindWord, isEmerg, isLsa,
   gate, canStartEmergency, tpaCheck, tpaField, cleanTpas, verifiedOf, screenOf, screen, classifyAI, transcriptOf, possible, answered, startable, cfgOf,
   token, openLink, voiceUrl, checkToken, crmLink, line, finalLine, timeline, tick, act, voice, reply, has, page, mark, escalate, notReal, stop, onCallOf, voiceMsg, HANDS_MSG, ACKISH, ADMINISH, NOTISH };
