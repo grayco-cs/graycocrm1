@@ -90,7 +90,7 @@ function rulesFor(it, c, now){
   if (skipWhy(it, c)) return [];
   const born = LW().bornAt(merged(it)); if (!isFinite(born)) return [];
   const age = now - born, k = kindOf(Object.assign({}, obj(c), it)), out = [];
-  if (RULES[k] && age >= RULES[k].after && age <= RULES[k].max) out.push(k);
+  if (k !== 'ins' /* PMTEXTSTRICT (owner 12/22: "PMs get leads only from admin or office"): rule B is off — an insurance lead waits for the office / an admin */ && RULES[k] && age >= RULES[k].after && age <= RULES[k].max) out.push(k);
   if (age >= RULES.est.after && age <= RULES.est.max && commercial(Object.assign({}, obj(c), it))) out.push('est');   /* owner 12/19: commercial only */
   return out;
 }

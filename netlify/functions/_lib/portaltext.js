@@ -106,6 +106,8 @@ const _D = {
   noticeDrop: async ids => { if (!ids.length) return true; const C = require('../portal.js')._core, want = {}; ids.forEach(i => { want[i] = 1; });
     const r = await C.kvListUpdate('gc_adm_msgs', l => l.some(x => x && want[s(x.id)]) ? { list: l.filter(x => !(x && want[s(x.id)])), check: l2 => !l2.some(x => x && want[s(x.id)]) } : null); return !!(r && r.ok); },
   push: (emails, payload) => require('./staffpush.js').send(emails, payload, { noAway: true }),
+  team: async email => { try { const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {} return require('./pmtextonly.js').isTeam(pp, SA().ownerEmails(), email); } catch (e) { return false; } },   /* PMTEXTSTRICT */
+  bell: async (email, o) => require('./stafftext.js').bell([email], o),
   answeredSince: async (pid, iso) => { try { return !!(await require('../portal-access.js')._core.gcSince(pid, iso)); } catch (e) { return false; } }
 };
 
@@ -315,7 +317,10 @@ async function flush(){
   let opt = {}; try { opt = (await _D.optouts()) || {}; } catch (e) { opt = {}; }
   const sentCodes = [], back = [];
   for (const e of Object.keys(go)) {
-    const g = go[e], all = g.held.concat(g.now); if (!all.length) continue;
+    const g = go[e]; let all = g.held.concat(g.now); if (!all.length) continue;
+    /* PMTEXTSTRICT (owner 12/22): a PM / APM / estimator / field person gets a customer's portal message in 💬 Messages + a 🔔, not a text (an emergency texts) */
+    if (await _D.team(e)) { const quietOnes = all.filter(x => !x.emergency); for (const x of quietOnes) { try { await _D.bell(e, { kind: 'a_cust', key: 'portaltext:' + x.pid + ':' + s(x.at), title: '💬 ' + s(x.cust || 'Customer') + ' wrote in the portal — ' + s(x.job), link: site() + '/?jobmsg=' + encodeURIComponent(s(x.pid)) }); } catch (er) {} }
+      out.bell = (out.bell || 0) + quietOnes.length; all = all.filter(x => x.emergency); g.held = g.held.filter(x => x.emergency); if (!all.length) continue; }
     const ph2 = phone10(all[all.length - 1].phone || (peek.codes[all[0].ck || all[0].code] || {}).phone); if (ph2.length !== 10 || opt[ph2]) continue;
     const bodies = all.length === 1 ? [textOne(all[0])] : textBundle(all, !!g.held.length);
     let ok = false;

@@ -117,7 +117,7 @@ const ROUTINE = [
     ok(toPh(PAT).length === 1, 'the admin / office assignment text ("<first> assigned you a lead", with the customer\'s number to call) → a text', r);
     fresh();
     r = await SA.notify({ type: 'approvals', stKind: 'a_approvals', only: [EM.pat], mine: [EM.pat], text: 'URGENT approval: payment reminder due in 2 h', thread: 'appr:u1' });
-    ok(toPh(PAT).length === 1, 'an urgent approval → a text', r);
+    ok(toPh(PAT).length === 0, 'an urgent approval for a PM → a 🔔, no text', r);   /* BEFORE→AFTER (PMTEXTSTRICT, owner 12/22) */
     fresh();
     r = await SA.notify({ type: 'cust', only: [EM.o1], mine: [EM.o1], text: 'Sam Sample (901) 555-0101: is someone coming today?', thread: 'p:9015550101' });
     ok(toPh(O1).length === 1, 'a customer text-in → a text', r);
@@ -127,7 +127,7 @@ const ROUTINE = [
     ok(ST.modeFor({}, 'n_inspection', { title: '📋 Inspection partly passed: Final — 12 Oak' }) === 'bell', 'a partly passed inspection → 🔔');
     fresh();
     r = await SA.staffDirect(PAT, "GrayCo: Sam Sample replied about the 10 AM Thu appointment: 'running late' — call them: (901) 555-0101", { email: EM.pat, text: 'Sam Sample replied about the appointment', stKind: 'a_direct' });
-    ok(toPh(PAT).length === 1, 'a customer answering an appointment → a text to the person coming', r);
+    ok(toPh(PAT).length === 0, 'a customer answering an appointment → a 🔔 to the PM coming, no text', r);   /* BEFORE→AFTER (PMTEXTSTRICT, owner 12/22) */
     fresh();
     r = await SA.staffDirect(PAT, 'GrayCo: you are the PM on the bid portal job Clinic reroof — open: bids.example/j1', { email: EM.pat, ctx: { type: 'job_assigned' } });
     ok(!toPh(PAT).length && bellOf(EM.pat).length === 1, 'a bid-portal job assignment → 🔔, no text', r);

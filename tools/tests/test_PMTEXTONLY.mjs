@@ -246,15 +246,15 @@ const FMT = /^GrayCo: (\S+) assigned you a lead: (.+?) · (\(\d{3}\) \d{3}-\d{4}
     ok(!item('LI-i1').pm && !toPh(INSC).length, 'B. an insurance claim lead at 1 h 59 → nobody yet', { pm: item('LI-i1').pm, sms: toPh(INSC).length });
     g = await go(B0 + 2 * H + 60e3);
     const it1 = toPh(INSC).map(x => x.Body);
-    ok(item('LI-i1').pmEmail === R.ins && (item('LI-i1').roleRule || {}).rule === 'ins', 'B. at 2 h with nobody assigned → the Lead Insurance PM role', { g, pm: item('LI-i1').pmEmail });
-    ok(it1.length === 1 && /^GrayCo: Insurance lead not assigned in 2 h — it's yours: Yara Testcase · \(901\) 555-7020 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-i1$/.test(it1[0]), 'B. ONE text: "GrayCo: Insurance lead not assigned in 2 h — it\'s yours: …"', it1);
+    ok(!item('LI-i1').pm && !(item('LI-i1').roleRule || {}).rule, 'B. at 2 h with nobody assigned → still nobody: the office / an admin gives it (rule B is off, owner 12/22)', { g, pm: item('LI-i1').pmEmail });
+    ok(it1.length === 0, 'B. no text to the Lead Insurance PM', it1);
     ok(item('LI-i2').pmEmail === EM.pm && !(item('LI-i2').roleRule || {}).rule, 'B. the TPA lead an admin assigned at 30 min → no rule (stays the admin\'s choice)', item('LI-i2').pmEmail);
     /* the Lead Insurance PM gives it to another PM (the CRM's save, reported with manual) */
     SMS.length = 0; await alerts();
     const hand = Object.assign({}, item('LI-i1'), { id: 'LEADIN-i1', inboxId: 'LI-i1', pm: 'Sam Pmtest', pmEmail: EM.pm, assignedBy: 'Ivy Insure', assignedAt: iso(T) });
     await A.notifyAssigned(hand, { by: R.ins, byName: 'Ivy Insure', manual: true });
     const hp = pmTexts();
-    ok(hp.length === 1 && /^GrayCo: Ivy assigned you a lead: Yara Testcase · \(901\) 555-7020 · CRM: /.test(hp[0]), 'B. the Lead Insurance PM hands it to a PM → the normal "GrayCo: Ivy assigned you a lead: …" text', hp);
+    ok(hp.length === 0, 'B. a PM passing it on is not an assignment by an admin or the office → no text', hp);
     const other = Object.assign({}, item('LI-i2'), { id: 'LEADIN-i2', inboxId: 'LI-i2', pm: 'Eli Estim', pmEmail: R.est, assignedBy: 'Ivy Insure' });
     await A.notifyAssigned(other, { by: R.ins, byName: 'Ivy Insure', manual: true });
     ok(!toPh(ESTC).length, 'B. …but only for a lead the 2-hour rule gave HIM (another lead: no text)', toPh(ESTC).map(x => x.Body));
@@ -292,10 +292,10 @@ const FMT = /^GrayCo: (\S+) assigned you a lead: (.+?) · (\(\d{3}\) \d{3}-\d{4}
     ok(!tk0.ok, 'D. …and the PM cannot take it yet', tk0);
     SMS.length = 0; T = B0 + 48 * H + 60e3; await go(T); await LQ.sweep(deps());
     const pm48 = await seen(EM.pm);
-    ok(!item('LI-u1').estimator && !item('LI-u1').pm && pm48.length === 1, 'D. 48 h → nobody assigned; it opens to every PM / APM / estimator in 🙋 Unclaimed', { pm48, it: item('LI-u1').lq });
-    ok(bells(EM.pm).some(x => /New unclaimed lead open to everyone/.test(x.title)), 'D. a 🔔 "🙋 New unclaimed lead open to everyone" (in the CRM only)', bells(EM.pm).map(x => x.title));
+    ok(!item('LI-u1').estimator && !item('LI-u1').pm && pm48.length === 0, 'D. 48 h → nobody assigned; a PM still does not see it (owner 12/22)', { pm48, it: item('LI-u1').lq });
+    ok(!bells(EM.pm).some(x => /New unclaimed lead/.test(x.title)), 'D. no 🔔 to a PM about it', bells(EM.pm).map(x => x.title));
     const tk = await LQ.take(deps(), 'LI-u1', EM.pm);
-    ok(tk.ok && item('LI-u1').pmEmail === EM.pm && (item('LI-u1').pmAssign || {}).role === 'self', 'D. the PM takes it → his ("took it himself", logged)', { tk, pa: item('LI-u1').pmAssign });
+    ok(!tk.ok && !item('LI-u1').pm, 'D. the PM cannot take it', { tk, pa: item('LI-u1').pmAssign });
     await alerts(); await A.notifyAssigned(Object.assign({}, item('LI-u1'), { id: 'LEADIN-u1', inboxId: 'LI-u1' }), { by: EM.pm, byName: 'Sam Pmtest', manual: true });
     ok(SMS.length === 0, 'D. 0 texts about the opening or the claim (' + SMS.length + ')', SMS.map(x => [x.To.slice(-4), x.Body.slice(0, 60)]));
     world(); roles({ est: false }); setKv('gc_lead_inbox', [web('LI-u2', { title: 'Gutter repair' })]); T = B0 + 3 * H;

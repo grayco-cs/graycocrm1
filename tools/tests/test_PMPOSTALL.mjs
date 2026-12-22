@@ -121,9 +121,11 @@ try {
   for (const k of ['pm', 'apm']) {
     console.log((k === 'pm' ? 'A. a PM' : 'B. an APM') + ' not on the job');
     const c = await boot(k);
+    /* BEFORE→AFTER (PMOWNWORK, owner 12/22): the job is not in a PM's list any more; he picks it with ＋ Post on another job, then it opens */
+    if (k === 'pm') { ok('PM0 another PM\'s job is not in the PM\'s list', await c.ev(() => !(window._gcProjScope(window._crm.projects) || []).some(x => x.id === 'P1'))); await c.ev(() => window._gcPostOther.pick('P1')); await H.sleep(1500); }
     const g = await c.ev(() => { const me = window._gcProjViewer ? window._gcProjViewer() : null; const P1 = window._crm.projects.find(x => x.id === 'P1');
       return { list: (window._gcProjScope(window._crm.projects) || []).some(x => x.id === 'P1'), can: !!window._gcCanSeeProject(me || window._gcMeUser(), P1), perms: window._gcFP ? window._gcFP.perms('P1') : null }; });
-    ok(k.toUpperCase() + '1 the job someone else runs is in the Projects list and opens (by role)', g.list && g.can, g);
+    ok(k.toUpperCase() + '1 the job someone else runs opens (an APM: also in the Projects list; by role)', (k === 'pm' || g.list) && g.can, g);
     ok(k.toUpperCase() + '1 the phone job screen gives photos + messages on it', !!g.perms && g.perms.photos && g.perms.msg, g.perms);
     await openJob(c);
     const op = await c.ev(() => [...document.querySelectorAll('main button')].some(b => /^\s*←\s*All Projects\s*$/.test(b.textContent || '')) && document.querySelector('main').innerText.includes('Demo Clinic TI'));
@@ -180,7 +182,7 @@ try {
     const c = await H.computer(k + '-phone', { build: BUILD, mobile: true, deviceScaleFactor: 2, init: [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(x => localStorage.setItem(x, '1')); } catch (e) {} }] }); OPEN.push(c);
     await H.signIn(c, P[k] + D, 9000);
     await H.waitFor(c, () => !!(window._crm && (window._crm.projects || []).length >= 1 && typeof window._gcJobDashboard === 'function'), null, 90000); await H.sleep(3000);
-    await c.ev(() => { try { window._gcJobDashboard('P1'); } catch (e) {} }); await H.sleep(2500);
+    await c.ev(kk => { try { if (kk === 'pm') window._gcPostOther.pick('P1'); else window._gcJobDashboard('P1'); } catch (e) {} }, k); await H.sleep(2500);
     const pm = await bodyMoney(c);
     if (k !== 'pm') ok('P-' + k + ' the phone job screen: no customer money (contract, invoices, COs)', pm.length === 0, pm);
     else {

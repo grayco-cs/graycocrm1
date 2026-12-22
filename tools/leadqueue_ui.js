@@ -34,7 +34,8 @@ function roleText(u){ return u ? [u.role, u.title, u.profile, u.role2].map(s).jo
 /* who sees the queue: PM / APM / estimator ROLE, the office, admins */
 function taker(u){ var k = kinds(u); if (k && (k.pm || k.apm || k.est) && !k.office && !k.owner) return true; return !!u && !/office|reception|bookkeep|accounting|marketing/i.test(roleText(u)) && /project manager|\bpm\b|\bapm\b|assistant p|estimat/i.test(roleText(u)); }
 function isOffice(){ try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {} return /office/i.test(roleText(meUser())); }
-function canSee(){ return isAdmin() || isOffice() || taker(meUser()); }
+/* patch PMOWNWORK (owner 12/22: "PMs get leads only from admin or office"): not a PM / APM; an estimator as before */
+function canSee(){ if (isAdmin() || isOffice()) return true; var u = meUser(); return !!u && taker(u) && /estimat/i.test(roleText(u)) && !/project manager|\bpm\b|\bapm\b|assistant p/i.test(roleText(u)); }
 function leadsOpen(){ return !!D.getElementById('gc-leads-hub'); }
 
 /* ── the list ── */
@@ -48,7 +49,7 @@ function ago(iso){ var t = Date.parse(iso || ''); if (!t) return ''; var m = Mat
 function rowHtml(x, can){
   return '<div class="gclq-row" data-lq-id="' + esc(x.leadId) + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid #eee' + (S.focus === x.leadId ? ';background:#fef3c7' : '') + '">'
     + '<div style="min-width:200px;flex:1"><b>' + esc(x.name) + '</b><div style="color:#55626F;font-size:12.5px">' + esc([x.area, x.job, x.source].filter(Boolean).join(' · ')) + (x.queuedAt ? ' · unclaimed ' + esc(ago(x.queuedAt)) : '') + '</div></div>'
-    + (can ? '<button type="button" data-lq-take="' + esc(x.id) + '" style="min-height:40px;padding:6px 14px;border-radius:8px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer">🙋 Take this lead</button>' : '<span style="color:#55626F;font-size:12px">PMs, APMs and estimators take these; you can assign it on the lead.</span>')
+    + (can ? '<button type="button" data-lq-take="' + esc(x.id) + '" style="min-height:40px;padding:6px 14px;border-radius:8px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer">🙋 Take this lead</button>' : '<span style="color:#55626F;font-size:12px">Estimators can take these; you can assign it on the lead.</span>')
     + '</div>';
 }
 function panelHtml(){

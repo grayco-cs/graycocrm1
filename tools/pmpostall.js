@@ -4,8 +4,9 @@
    + "APMs don't have to be assigned to a job officially to add info or help run the project (our hybrid role, training to be a PM)."
    + "APMs and supers don't see or edit any customer portal info and they only have access to the documents without pricing on them."
    By ROLE, never a name (an admin's 👁 View as follows the role viewed):
-     • PM / APM: every job opens and takes posts (notes, photos / files, daily logs, job messages, receipts, tasks, schedule work) —
-       window._gcProjVisible / window._gcCanSeeProject say yes for them on every job. Admins / office: as before.
+     • PM / APM: every job takes posts (notes, photos / files, daily logs, job messages, receipts, tasks, schedule work). Admins / office: as before.
+       patch PMOWNWORK (owner 12/22): an APM has every job in his lists; a PM has his OWN jobs only, and opens another one to post on it
+       with ＋ Post on another job (it never joins his lists).
      • APM / Superintendent / Field Supervisor (window._gcNoCustMoney()): none of GrayCo's customer-side money on any screen — contract,
        estimate / proposal totals and prices, invoices, payments, customer change-order amounts, P&L, profit, margins, commissions,
        budgets, expense totals — and no customer portal (sections, buttons, the 👤 Customer portals tab). Subs' bids and signed sub
@@ -50,20 +51,59 @@ function postAll(u){
 W._gcNoCustMoney = noCust;
 W._gcPostAllJobs = function(u){ return postAll(u); };
 
-/* ── 1. every job for a PM / APM ── */
+/* ── 1. an APM: every job. A PM: his own, plus one he picked with ＋ Post on another job (asked about one job at a time — never in a list) ── */
+/* __GC_PATCH_PMOWNWORK__ */
+var PICKED = {};
+function pmOnly(u){ return postAll(u) && !(u ? isApm(s(u.role)) : apmNow()); }
+function picked(p){ return !!p && PICKED[s(p.id)] === 1; }
 function wrapVis(){
   var f = W._gcProjVisible;
   if (typeof f === 'function' && !f.__ppa) {
-    var w = function(j, me){ try { if (j && !j.deleted && postAll()) return true; } catch (e) {} return f.apply(this, arguments); };
+    var w = function(j, me){ try { if (j && !j.deleted && apmNow() && postAll()) return true; } catch (e) {} return f.apply(this, arguments); };
     w.__ppa = true; W._gcProjVisibleOwn = f; W._gcProjVisible = w;
   }
   var g = W._gcCanSeeProject;
   if (typeof g === 'function' && !g.__ppa) {
-    var w2 = function(u, p){ try { if (p && postAll(u && u.role ? u : null)) return true; } catch (e) {} return g.apply(this, arguments); };
+    var w2 = function(u, p){ try { var me = u && u.role ? u : null; if (p && postAll(me)) { if (!pmOnly(me) || picked(p)) return true; if (!s(p.pm)) return !!(W._gcProjVisibleOwn && W._gcProjVisibleOwn(p, u)); } } catch (e) {} return g.apply(this, arguments); };
     w2.__ppa = true; W._gcCanSeeProject = w2;
+  }
+  var h = W._gcProjScope;
+  if (typeof h === 'function' && !h.__ppa) {
+    var w3 = function(list){ var r = h.apply(this, arguments); try { if (Array.isArray(list) && list.length === 1 && !r.length && picked(list[0]) && pmOnly()) return list; } catch (e) {} return r; };
+    w3.__ppa = true; W._gcProjScope = w3;
   }
 }
 wrapVis();
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function openOther(pid){
+  PICKED[s(pid)] = 1; var o = D.getElementById('gc-postother'); if (o) o.remove();
+  try { if (D.documentElement.classList.contains('_fieldmode') && typeof W._gcJobDashboard === 'function') W._gcJobDashboard(pid); else W._navToJob(pid); } catch (e) { warn(e); }
+}
+function postOther(){
+  if (!pmOnly()) return; var o = D.getElementById('gc-postother'); if (o) o.remove();
+  o = D.createElement('div'); o.id = 'gc-postother'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Post on another job');
+  o.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(27,22,64,.45);display:flex;align-items:flex-start;justify-content:center;padding:8vh 14px 14px;font:15px Arial,sans-serif;color:#1b1640';
+  o.innerHTML = '<div style="background:#fff;border-radius:14px;width:100%;max-width:460px;padding:16px;box-sizing:border-box"><div style="display:flex;justify-content:space-between;align-items:center"><b>Post on another job</b><button type="button" data-po-x aria-label="Close" style="border:0;background:none;font-size:20px;min-width:44px;min-height:44px;cursor:pointer">✕</button></div>'
+    + '<input data-po-q type="search" placeholder="Job name, PO or address" aria-label="Job name, PO or address" style="width:100%;box-sizing:border-box;min-height:44px;padding:8px 12px;border:1px solid #c9c4e6;border-radius:10px;font-size:16px"><div data-po-l style="margin-top:8px;max-height:50vh;overflow:auto;color:#55626F">Type at least 3 letters.</div></div>';
+  D.body.appendChild(o); var q = o.querySelector('[data-po-q]'), l = o.querySelector('[data-po-l]');
+  q.addEventListener('input', function(){
+    var v = low(q.value); if (v.length < 3) { l.textContent = 'Type at least 3 letters.'; return; }
+    var hit = ((W._crm && W._crm.projects) || []).filter(function(p){ return p && p.id && !p.deleted && !p.tombstoned && [p.name, p.po, p.autoPO, p.address].some(function(x){ return low(x).indexOf(v) >= 0; }); }).slice(0, 8);
+    l.innerHTML = hit.length ? hit.map(function(p){ return '<button type="button" data-po-id="' + esc(p.id) + '" style="display:block;width:100%;text-align:left;min-height:48px;padding:8px 10px;margin:0 0 6px;border:1px solid #d6d3ea;border-radius:10px;background:#fff;color:#1b1640;font:15px Arial;cursor:pointer"><b>' + esc(p.name) + '</b><br><span style="color:#55626F;font-size:13px">' + esc([p.po || p.autoPO, p.address].filter(Boolean).join(' · ')) + '</span></button>'; }).join('') : 'No job matches that.';
+  });
+  o.addEventListener('click', function(e){ var b = e.target.closest ? e.target.closest('[data-po-id]') : null; if (b) return openOther(b.getAttribute('data-po-id')); if (e.target === o || (e.target.closest && e.target.closest('[data-po-x]'))) o.remove(); });
+  try { q.focus(); } catch (e) {}
+}
+/* the button: under the Projects heading, and in the phone's Pick a Job */
+function postBtn(){
+  var on = pmOnly(), pick = D.getElementById('_gcJobPick'), h1 = [].filter.call(D.querySelectorAll('#root h1'), function(h){ return s(h.textContent) === 'Projects'; })[0];
+  [['gc-postother-desk', h1 && h1.parentElement], ['gc-postother-phone', pick && pick.firstElementChild]].forEach(function(x){
+    var b = D.getElementById(x[0]); if (!on || !x[1]) { if (b) b.remove(); return; } if (b && b.parentElement === x[1]) return; if (b) b.remove();
+    b = D.createElement('button'); b.id = x[0]; b.type = 'button'; b.setAttribute('data-gc-keep', '1'); b.textContent = '＋ Post on another job'; b.onclick = postOther;
+    b.style.cssText = 'display:block;margin:8px 0 0;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid #c9c4e6;background:#fff;color:#1b1640;font:600 14px Arial;cursor:pointer'; x[1].appendChild(b);
+  });
+}
+W._gcPostOther = { open: postOther, pick: openOther };
 
 /* ── 2. no customer money / no customer portal for an APM / super ── */
 var MONEY_RE = /\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?/;
@@ -158,7 +198,7 @@ function navHide(){
 }
 var BUSY = false;
 function paint(){
-  if (BUSY) return; if (!noCust()) return;
+  if (BUSY) return; try { postBtn(); } catch (e) { warn(e); } if (!noCust()) return;
   BUSY = true;
   try {
     navHide();
@@ -196,5 +236,5 @@ function start(){
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 /* the screens an APM / super never opens (estimates, invoices, payments, accounting, customer portals …): paint() sends them to Projects */
 W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(t); } };
-try { console.log('[GC] PMPOSTALL: PMs / APMs post on every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
+try { console.log('[GC] PMPOSTALL: a PM sees his own jobs and can post on any job; an APM sees every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
 })();

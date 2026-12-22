@@ -106,7 +106,7 @@ function depsFor(st, o){
   ok(ADM.map(a => a.email).sort().join() === [EM.ann, EM.ben].sort().join(), 'admins = the Admin role', ADM);
   ok(Q.officeOf(PP).join() === EM.olive, 'office = the Office role', Q.officeOf(PP));
   const aud = Q.audienceOf(PP).sort();
-  ok(aud.join() === [EM.al, EM.eddie, EM.pat, EM.paula].sort().join(), 'the queue’s people = every PM, APM and estimator role (not the office, not admins, not an inactive person)', aud);
+  ok(aud.join() === EM.eddie, 'the queue’s people = the estimators only (PMOWNWORK, owner 12/22: PMs get leads only from an admin or the office)', aud);
   ok(Q.takeKind(Q.personOf(PP, EM.al)) === 'pm' && Q.takeKind(Q.personOf(PP, EM.eddie)) === 'estimator' && !Q.takeKind(Q.personOf(PP, EM.olive)) && !Q.takeKind(Q.personOf(PP, EM.ann)), 'APM takes as PM, an estimator as estimator; office / admin do not take');
 
   console.log('3. the plan: office at 2 business h, the queue 4 later; what stops it');
@@ -157,25 +157,27 @@ function depsFor(st, o){
   ok(!rec.bells.filter(b => /^lq:queue:/.test(b.key)).length, 'PMTEXTONLY: Thu 8 AM (2 + 4 business h, under 48 h) → not open to everyone yet', rec.bells);
   T = WED10 + 48 * H + 60e3; r = await Q.sweep(d);   /* BEFORE→AFTER (PMTEXTONLY): the queue 🔔 at 2 + 4 business h → at 48 h */
   const qb = rec.bells.filter(b => /^lq:queue:/.test(b.key));
-  ok(qb.length === 1 && qb[0].to.slice().sort().join() === aud.join(), '48 h: one 🔔 to every PM, APM and estimator', rec.bells);
+  ok(qb.length === 1 && qb[0].to.slice().sort().join() === aud.join(), '48 h: one 🔔 to the estimators, none to a PM / APM', rec.bells);
   ok(qb[0] && /New unclaimed lead open to everyone: Sam Sample/.test(qb[0].title)   /* BEFORE→AFTER (PMTEXTONLY): "🙋 A lead is unclaimed — take it if you're interested" */ && /Bartlett, TN/.test(qb[0].body) && /Roof repair/.test(qb[0].body) && /Website/.test(qb[0].body) && qb[0].link === '#lq=LEADIN-1', 'the 🔔 shows the lead: name, area, job type, source, and opens it', qb[0]);
   ok(!rec.bells.some(b => b.to.includes(EM.olive) || b.to.includes(EM.ann)), 'the office and admins are not in the queue 🔔');
   ok(!SMS.length, 'bells only — never a text');
   const off = depsFor(casStore([web('LI-1', WED10)]), { isOn: async () => false });
   ok((await Q.sweep(off.d)).off === true && !off.rec.bells.length, '⚡ Lead ladder switched off → nothing');
 
-  console.log('5. the claim race: two PMs press 🙋 Take this lead at once → one gets it');
-  const raceSt = casStore([web('LI-1', WED10, { lq: { officeAt: iso(WED10 + 2 * H), queuedAt: iso(WED10 + 6 * H) } })]);
+  console.log('5. the claim race: 🙋 Take this lead pressed twice at once → one gets it (PMOWNWORK, owner 12/22: an estimator; a PM / APM is refused)');
+  const raceSt = casStore([web('LI-1', WED10, { type: 'Commercial', title: 'Sample office remodel', origin: 'email', source: 'BuildingConnected', websiteLead: false, lq: { officeAt: iso(WED10 + 2 * H), queuedAt: iso(WED10 + 6 * H) } })]);
   const rd = depsFor(raceSt).d;
-  const [ra, rb] = await Promise.all([Q.take(rd, 'LEADIN-1', EM.pat), Q.take(rd, 'LEADIN-1', EM.paula)]);
+  const pmTry = await Q.take(rd, 'LEADIN-1', EM.pat), apmTry = await Q.take(rd, 'LEADIN-1', EM.al);
+  ok(!pmTry.ok && pmTry.code === 403 && !apmTry.ok && apmTry.code === 403 && !raceSt.val()[0].pm, 'a PM / an APM cannot take a lead', { pmTry, apmTry });
+  const [ra, rb] = await Promise.all([Q.take(rd, 'LEADIN-1', EM.eddie), Q.take(rd, 'LEADIN-1', EM.eddie)]);
   const wins = [ra, rb].filter(x => x.ok), lost = [ra, rb].filter(x => !x.ok);
   ok(wins.length === 1 && lost.length === 1, 'exactly one wins', [ra, rb]);
   ok(lost[0] && lost[0].taken && /Already taken/.test(lost[0].error) && lost[0].code === 409, 'the other is told it is taken and who has it', lost[0]);
   const won = raceSt.val()[0];
-  ok(won.pm === wins[0].to && won.leadOrigin === 'grayco' && /Took it from Unclaimed leads/.test(won.assignedBy) && won.lq.doneAt, 'the lead is the winner’s — still a GrayCo lead', won);
+  ok(won.estimator === wins[0].to && won.leadOrigin === 'grayco' && /Took it from Unclaimed leads/.test(won.assignedBy) && won.lq.doneAt, 'the lead is the winner’s — still a GrayCo lead', won);
   ok(Q.queueOf(raceSt.val(), []).length === 0, 'it left the queue');
-  const third = await Q.take(rd, 'LEADIN-1', EM.al);
-  ok(!third.ok && third.taken, 'a later APM: taken');
+  const third = await Q.take(rd, 'LEADIN-1', EM.eddie);
+  ok(!third.ok && third.taken, 'a later press: taken');
   const offTake = await Q.take(rd, 'LEADIN-1', EM.olive);
   ok(!offTake.ok && offTake.code === 403, 'the office cannot take from the queue (it assigns)', offTake);
   const estSt = casStore([web('LI-2', WED10, { lq: { queuedAt: iso(WED10) } })]);
@@ -185,7 +187,7 @@ function depsFor(st, o){
   const et2 = await Q.take(depsFor(estSt2).d, 'LI-2b', EM.eddie);
   ok(et2.ok && estSt2.val()[0].estimator === 'Eddie Est' && !estSt2.val()[0].pm, 'an estimator takes a commercial lead as the estimator', estSt2.val()[0]);
   const notQ = casStore([web('LI-3', WED10)]);
-  const nq = await Q.take(depsFor(notQ).d, 'LI-3', EM.pat);
+  const nq = await Q.take(depsFor(notQ).d, 'LI-3', EM.eddie);
   ok(!nq.ok && /not in 🙋 Unclaimed/.test(nq.error), 'a lead not in the queue cannot be grabbed', nq);
   const crmTaken = Q.claimIn([web('LI-4', WED10, { lq: { queuedAt: iso(WED10) } })], 'LI-4', { name: 'Pat Miller', email: EM.pat }, 'pm', T, [{ id: 'LEADIN-4', inboxId: 'LI-4', pm: 'Paula Park' }]);
   ok(!crmTaken.ok && crmTaken.taken === 'Paula Park', 'assigned on the CRM lead meanwhile → taken', crmTaken);
@@ -206,7 +208,7 @@ function depsFor(st, o){
   const ot = await Q.toOffice(od.d, 'LI-3', EM.ann);
   ok(ot.ok && od.rec.bells.length === 1 && od.rec.todos.length === 1 && oSt.val()[0].lq.officeAt, 'Office to assign → the office 🔔 + To-Do now', od.rec);
   const vw = await Q.view(depsFor(casStore([web('LI-1', WED10, { lq: { queuedAt: iso(WED10) } })])).d, EM.pat);
-  ok(vw.items.length === 1 && vw.canTake && !vw.admin && vw.takers.length === 4, 'the list a PM sees: the lead, Take allowed', vw);
+  ok(vw.items.length === 0 && !vw.canTake && !vw.admin, 'the list a PM gets: nothing, no Take (PMOWNWORK, owner 12/22)', vw);
   const vo = await Q.view(depsFor(casStore([])).d, EM.olive);
   ok(!vo.canTake, 'the office sees it but does not take');
 

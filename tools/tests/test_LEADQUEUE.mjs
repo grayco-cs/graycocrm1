@@ -68,39 +68,19 @@ const msg = A => H.waitFor(A, () => { const m = document.querySelector('#gclq-pa
 const P1 = await H.computer('pm1', { build: BUILD }); WHO.pm1 = PM1;
 ok('A0 signed in as a PM', await H.signIn(P1, PM1, 25000));
 ok('A0b the page is ready', await ready(P1)); await H.sleep(1500);
-/* B's PM opens his list now too (before PM 1 takes) */
-const P2 = await H.computer('pm2', { build: BUILD }); WHO.pm2 = PM2;
-ok('B0 signed in as the second PM', await H.signIn(P2, PM2, 25000) && await ready(P2)); await H.sleep(1500);
-const q1 = await openQueue(P1);
-ok('A1 Leads shows "🙋 Unclaimed leads (2)" and the list: name, area, job type, source; a 🙋 Take this lead button each', q1 && /Unclaimed leads \(2\)/.test(q1.btn) && q1.rows.length === 2 && q1.takes === 2 && q1.rows.some(r => /Quill Sample Roof/.test(r) && /Bartlett, TN/.test(r) && /Roof repair/.test(r) && /Website/.test(r)), q1);
+/* BEFORE→AFTER (PMOWNWORK, owner 12/22: "PMs get leads only from admin or office"): a PM had the list and 🙋 Take → no list, no button, and the server
+   refuses him (the race for one lead is in test_LEADQUEUE_fn.mjs, with an estimator) */
+await P1.ev(() => window._setView('leads')); await H.sleep(4000);
+ok('A1 a PM: no "🙋 Unclaimed leads" button and no list on the Leads screen', await P1.ev(() => !document.querySelector('#gclq-bar [data-lq-a="toggle"]') && !document.getElementById('gclq-panel') && !/Quill Sample|Rhea Sample/.test((document.querySelector('main') || document.body).innerText)));
 await P1.page().screenshot({ path: path.join(SHOTS, 'leadqueue-desktop.png') }).catch(() => {});
-const q2 = await openQueue(P2);
-ok('B1 the second PM sees the same two', q2 && q2.rows.length === 2, q2);
-await P1.ev(() => { const b = [...document.querySelectorAll('#gclq-panel .gclq-row')].find(r => /Quill/.test(r.innerText)); b && b.querySelector('[data-lq-take]').click(); });
-const m1 = await msg(P1);
-ok('A2 🙋 Take this lead → "It’s yours" (a GrayCo lead)', /It’s yours — Quill Sample Roof/.test(m1 || '') && /GrayCo lead/.test(m1 || ''), m1);
-const in1 = INBOX.find(x => x.id === 'LI-q1');
-ok('A3 on the server the lead is Demo PM’s, a GrayCo lead, out of the queue', in1.pm === 'Demo PM' && in1.leadOrigin === 'grayco' && in1.lq.doneAt && /Took it from Unclaimed/.test(in1.assignedBy), in1);
-ok('A4 his list now shows one', await H.waitFor(P1, () => document.querySelectorAll('#gclq-panel .gclq-row').length === 1 && /\(1\)/.test(document.querySelector('#gclq-bar [data-lq-a="toggle"]').textContent), null, 8000));
-
-/* ════ B. PM 2 presses Take on the same lead ════ */
-await P2.ev(() => { const b = [...document.querySelectorAll('#gclq-panel .gclq-row')].find(r => /Quill/.test(r.innerText)); b && b.querySelector('[data-lq-take]').click(); });
-const m2 = await msg(P2);
-ok('B2 the second PM: "Already taken — Demo PM has it"', /Already taken — Demo PM has it/.test(m2 || ''), m2);
-ok('B3 the lead is still Demo PM’s (never two)', INBOX.find(x => x.id === 'LI-q1').pm === 'Demo PM' && OPS.filter(o => o.op === 'take' && o.id === 'LI-q1').length === 2);
-ok('B4 the taken lead left his list too', await H.waitFor(P2, () => ![...document.querySelectorAll('#gclq-panel .gclq-row')].some(r => /Quill/.test(r.innerText)), null, 5000));
-/* no timer calling the cloud: idle for 15 s → no more list reads */
-/* the sub-bid board's own poll (bid-inbox?subbids=1, another patch) is not a lead-list read */
-const lqReads = () => P2.fn.filter(f => f.name === 'bid-inbox' && !(f.query && f.query.subbids)).length;
-const n0 = lqReads(); await H.sleep(15000);
-ok('B5 no timer reads the list while the page sits (only on open / click)', lqReads() === n0, lqReads() - n0);
-await P2.close();
+const t1 = await Q.take(deps(), 'LI-q1', PM1), v1 = await Q.view(deps(), PM1);
+ok('A2 the server refuses a PM who asks anyway, and lists nothing', !t1.ok && t1.code === 403 && !v1.items.length && !INBOX.find(x => x.id === 'LI-q1').pm, { t1, v1 });
 
 /* ════ C. an estimator on a phone; the office ════ */
 const E = await H.computer('est', { build: BUILD, mobile: true }); WHO.est = ESTM;
 ok('C0 signed in as the estimator (phone)', await H.signIn(E, ESTM, 25000) && await ready(E)); await H.sleep(1500);
 const qe = await openQueue(E);
-ok('C1 the estimator sees the one still unclaimed, with Take', qe && qe.rows.length === 1 && /Rhea Sample Deck/.test(qe.rows[0]) && qe.takes === 1, qe);
+ok('C1 the estimator sees both unclaimed leads, with Take', qe && qe.rows.length === 2 && qe.rows.some(r => /Rhea Sample Deck/.test(r)) && qe.takes === 2, qe);
 await E.ev(() => { const p = document.getElementById('gclq-bar'); if (p) p.scrollIntoView({ block: 'start' }); });
 await E.page().screenshot({ path: path.join(SHOTS, 'leadqueue-phone.png') }).catch(() => {});
 ok('C2 no sideways scroll on the phone', await E.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
@@ -108,7 +88,7 @@ await E.close();
 const O = await H.computer('office', { build: BUILD }); WHO.office = OFFICE;
 ok('C3 signed in as the office', await H.signIn(O, OFFICE, 25000) && await ready(O)); await H.sleep(1500);
 const qo = await openQueue(O);
-ok('C4 the office sees the queue but has no Take button (it assigns)', qo && qo.rows.length === 1 && qo.takes === 0, qo);
+ok('C4 the office sees the queue but has no Take button (it assigns)', qo && qo.rows.length === 2 && qo.takes === 0, qo);
 ok('C5 the office has the ☎️ New lead button', await O.ev(() => [...document.querySelectorAll('#gc-lo-bar button')].some(b => /☎️ New lead/.test(b.textContent))));
 await O.close();
 

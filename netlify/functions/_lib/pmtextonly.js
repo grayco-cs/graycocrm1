@@ -45,6 +45,16 @@ function teamOf(pp, owners, emails){ const ix = index(pp, owners); return (email
 /* ── which alerts are lead alerts (smsalert.notify options) ── */
 function leadAlert(o){ o = obj(o); return (o.type === 'lead' || o.type === 'assigned' || s(o.stKind) === 'a_bidreq') && !o.pmAsg && !o.nonLead && !o.emergency; }
 
+/* ── patch PMTEXTSTRICT (owner 12/22: "still getting way too many texts"; "PMs get leads only from admin or office. We text them the lead or
+   assign on CRM and it texts them"): the ONLY automated texts a team member gets are the assignment text (o.pmAsg), an admin's typed 📌
+   Follow up (nudge) and an emergency that names him (on call / his job). Everything else — customer / sub texts, missed calls, approvals,
+   job notices, LSA rating steps — is a 🔔 in the CRM. Every sender to a staff cell asks this. ── */
+function mayText(o, email){
+  o = obj(o); const e = low(email), has = l => (Array.isArray(l) ? l : []).some(x => low(x && typeof x === 'object' ? x.email : x) === e);
+  if (o.pmAsg || o.nudge === true || [o.type, o.stKind, o.kind].some(x => low(x) === 'nudge')) return true;
+  return !!o.emergency && (o.direct1 === true || has(o.only) || has(o.mine) || has(o.direct));
+}
+
 /* ── the assignment text ── */
 function canon(id, rec){ id = s(id) || s(obj(rec).id); const inb = s(obj(rec).inboxId); if (/^LEADIN-/.test(id)) return 'LI-' + id.slice(7); if (!/^LI-/.test(id) && /^LI-/.test(inb)) return inb; return id; }
 function crmLink(key){ key = s(key); return site().replace(/^https?:\/\//, '') + '/#leads&lead=' + encodeURIComponent(/^LI-/.test(key) ? 'LEADIN-' + key.slice(3) : key); }
@@ -88,4 +98,4 @@ async function assigner(rec, email, o){
   return { ok: false, auto: !!v.auto, why: v.role === 'self' || v.role === 'own' ? 'he took it himself / his own lead (no text)' : 'not assigned by the office or an admin — ' + s(v.why || 'no record') };
 }
 
-module.exports = { isTeam, teamOf, index, leadAlert, canon, crmLink, nameOf, phoneOf, lsaLinkOf, srcLinkOf, line, assigner, firstOf };
+module.exports = { isTeam, teamOf, index, leadAlert, mayText, canon, crmLink, nameOf, phoneOf, lsaLinkOf, srcLinkOf, line, assigner, firstOf };

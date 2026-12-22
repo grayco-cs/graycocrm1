@@ -56,6 +56,8 @@ const _D = {
   staff: async () => { const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {} return { list: SA()._r.staffList(pp), owners: SA().lsaAdmins() }; },
   send: (ph, text) => SA()._D.send(ph, text, s(process.env.TWILIO_FROM_ALERTS) || s(process.env.TWILIO_FROM), 'staff'),
   optouts: async () => SA()._D.optouts(),
+  team: async email => { try { const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {} return require('./pmtextonly.js').isTeam(pp, SA().ownerEmails(), email); } catch (e) { return false; } },   /* PMTEXTSTRICT */
+  bell: async (email, o) => require('./stafftext.js').bell([email], o),
   textLog: r => SA()._D.textLog(r),
   todo: o => SA()._D.officeTask(o),
   done: (ids, why) => SA()._D.tasksDone(ids, why),
@@ -116,6 +118,9 @@ async function who2(email){ let st = { list: [], owners: [] }; try { st = await 
 async function sendStaff(email, text, x, type){
   const w = await who2(email), ph = d10(w.p && w.p.phone);
   if (!w.p) return { ok: false, skipped: 'not on the staff list' };
+  /* PMTEXTSTRICT (owner 12/22): these rating steps started when a PM CALLED his lead and skipped the 12/18 rule — up to six texts a lead.
+     A PM / APM / estimator (by position): one 🔔 per lead in the CRM (his ⭐ To-Do is there), no text */
+  if (await _D.team(low(email))) { try { await _D.bell(low(email), { kind: 'a_lead', key: 'lsacall:' + s(x.id), title: s(text).replace(/^GrayCo:\s*/, '').replace(/ · Reply GOOD or BAD when done\.?/, ''), link: crmLink(x.id) }); } catch (e) {} return { ok: true, bell: true, ph: '' }; }
   if (ph.length !== 10) return { ok: false, skipped: 'no cell on their CRM record' };
   let opt = {}; try { opt = obj(await _D.optouts()); } catch (e) {}
   if (opt[ph]) return { ok: false, skipped: 'texted STOP' };
@@ -261,7 +266,7 @@ async function reply(ph, body, sid){
   let text, r;
   if (word === 'tomorrow') {
     r = await tomorrow(x.id, who, 'text', sid);
-    text = r.ok ? 'GrayCo: OK — call back ' + firstOf(x) + ' (LSA) ' + r.cbLabel + '. You\'ll get a text then; that day it needs an appointment, GOOD or BAD (Google deadline ' + when(r.deadline) + ').' + (more ? ' ' + more + ' more LSA lead' + (more > 1 ? 's' : '') + ' waiting.' : '')
+    text = r.ok ? 'GrayCo: OK — call back ' + firstOf(x) + ' (LSA) ' + r.cbLabel + '. It is on your To-Do; that day it needs an appointment, GOOD or BAD (Google deadline ' + when(r.deadline) + ').' + (more ? ' ' + more + ' more LSA lead' + (more > 1 ? 's' : '') + ' waiting.' : '')
       : 'GrayCo: ' + firstOf(x) + ' (LSA): ' + r.error;
   } else {
     r = await rate(x.id, word, who, 'text', sid);

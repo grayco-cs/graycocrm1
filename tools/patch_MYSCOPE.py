@@ -41,7 +41,7 @@ NEW1 = """  var R = W._gcLeadRoles || {}, is = function(h){ return !!h && ((emai
   if (/insur/.test(x)) { try { if (R.holder && is(R.holder('insurance'))) return { kind: 'insurance', why: 'Senior Insurance PM' }; } catch (e) {} return { kind: 'mine', why: 'insurance PM — assigned to me' }; }
   if (/roof/.test(x)) return { kind: 'roofing', why: 'roofing profile' };
 """
-edit(OLD1, NEW1, 'leads scopeForLabel')
+if '__GC_PATCH_PMOWNWORK__' not in src: edit(OLD1, NEW1, 'leads scopeForLabel')   # patch PMOWNWORK (12/22) took the Senior seats out of it
 
 # 2. 💬 Messages: an Estimator / field person — their own jobs
 OLD2 = "  if (role === 'Project Manager') list = list.filter(samePM);\n"

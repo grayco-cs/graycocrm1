@@ -27,6 +27,9 @@ tax IDs, bank/card numbers or live amounts in this file.
   Bid info is for the company only (never how or where we bid).
 - Never invent labor, prices or quantities: unknown = "Needs info", labor = "Sub needed", prices only from the Rate Book /
   Products (else "price needed"). Past job prices are NOT our prices.
+- PMs see only their own jobs and leads, and get a lead only when an admin or the office gives it to them (owner 12/22): no Unclaimed list, no
+  automatic hand-offs. Texts to a PM: an assignment, an admin's follow-up, an emergency that names them; all else is a 🔔. APMs see every job.
+  Before any change to leads, jobs lists or texts, run test_PMONLYMINE, test_PMSTRICT_fn, test_PMDAYONE and test_MYSCOPE.
 - Supers see no money (contract, invoices, COs). Admins and office close out any job; PMs close their own.
 - Licensed trades (Electrical, HVAC, new-construction Plumbing): never block sign-up; block the AWARD until the license is on file.
 - Staff UI: no navy, no alert()/confirm()/prompt(). No new browser timers that call the cloud (server scheduled functions are fine).

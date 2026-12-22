@@ -99,7 +99,10 @@ function officeOf(pp){
 }
 /* the queue's people: PM, APM or estimator ROLE (never the office; admins assign anyway) → 'pm' | 'estimator' | '' */
 function takeKind(p){ if (!p || p.active === false) return ''; const k = PR().kinds(p); if (k.office || k.owner) return ''; return k.pm || k.apm ? 'pm' : k.est ? 'estimator' : ''; }
-function audienceOf(pp){ return arr(pp && pp.users).filter(u => active(u) && /@/.test(s(u.email))).filter(u => takeKind(personOf(pp, u.email))).map(u => low(u.email)).filter((e, i, l) => l.indexOf(e) === i); }
+/* PMOWNWORK (owner 12/22: "PMs get leads only from admin or office"): a PM / APM neither sees nor takes an unclaimed lead — the office / an admin
+   gives it to him (takeKind still lists him as someone it can be given to). Estimators as before. */
+function selfTake(p){ const k = takeKind(p); return k === 'pm' ? '' : k; }
+function audienceOf(pp){ return arr(pp && pp.users).filter(u => active(u) && /@/.test(s(u.email))).filter(u => selfTake(personOf(pp, u.email))).map(u => low(u.email)).filter((e, i, l) => l.indexOf(e) === i); }
 
 /* ── the lead ── */
 function leadIdOf(it){ return s(it.leadId) || ('LEADIN-' + s(it.id).replace(/^LI-/, '')); }
@@ -257,8 +260,8 @@ async function sweep(deps){
 }
 async function take(deps, id, email){
   let pp = {}; try { pp = await deps.people(); } catch (e) { pp = {}; }
-  const p = personOf(pp, email), kind = takeKind(p);
-  if (!kind) return { ok: false, code: 403, error: 'The 🙋 Unclaimed leads are for PMs, APMs and estimators.' };
+  const p = personOf(pp, email), kind = selfTake(p);
+  if (!kind) return { ok: false, code: 403, error: 'Leads come from the office or an admin.' };
   const who = { name: s(p.name) || low(email), email: low(email) };
   let r = { ok: false, error: 'Could not save — try again.' };
   await deps.kvCas(INBOX, v => { const list = arr(v); r = claimIn(list, id, who, kind, deps.now(), deps.crmLeads); return r.ok ? list : undefined; });
@@ -316,9 +319,9 @@ async function view(deps, email){
   const adm = isAdminP(pp, me), off = !adm && officeOf(pp).some(o => low(o.email || o) === low(email));
   /* PMTEXTONLY: before 48 h an unassigned lead is the admins' / office's only — they also see the ones not open yet (pending, opensAt) */
   const pend = adm || off ? pendingOf(items, deps.crmLeads, deps.now()) : [];
-  return { ok: true, items: queueOf(items, deps.crmLeads).concat(pend), canTake: !!takeKind(p), admin: adm, office: off, cfg: await cfgOf(deps),
+  return { ok: true, items: adm || off || selfTake(p) ? queueOf(items, deps.crmLeads).concat(pend) : [], canTake: !!selfTake(p), admin: adm, office: off, cfg: await cfgOf(deps),
     takers: arr(pp.users).filter(u => active(u) && /@/.test(s(u.email)) && takeKind(personOf(pp, u.email))).map(u => ({ name: s(u.name) || low(u.email), email: low(u.email), kind: takeKind(personOf(pp, u.email)) })) };
 }
 
-module.exports = { DEF, CFG_KEY, AUTO_KEY, INBOX, MAX_DAYS, QUAL_MS, TAKE_HOW, WORK_HOW, bizMs, addBiz, cleanCfg, adminsOf, officeOf, audienceOf, takeKind, personOf,
+module.exports = { DEF, CFG_KEY, AUTO_KEY, INBOX, MAX_DAYS, QUAL_MS, TAKE_HOW, WORK_HOW, bizMs, addBiz, cleanCfg, adminsOf, officeOf, audienceOf, takeKind, selfTake, personOf,
   openLead, summary, line, workingBy, plan, pendingOf, OPEN_H, stageOf, dueTimes, asgFields, claimIn, giveIn, queueOf, isQualifyReply, sweep, take, give, toOffice, view, cfgOf, leadIdOf, ASG_KEY, assignIn, assign };

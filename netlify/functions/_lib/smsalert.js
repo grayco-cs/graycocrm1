@@ -472,6 +472,9 @@ async function welcome(email, by, o){
    here (sendL) — they texted us, we answer at any hour. */
 async function staffDirect(ph, body, o){
   o = o || {}; const e = low(o.email), t = now();
+  /* PMTEXTSTRICT (owner 12/22): a PM / APM / estimator / field person — a 🔔 in the CRM, never a text (an emergency / an admin's 📌 Follow up goes) */
+  if (e && !PT().mayText({ emergency: o.emergency, direct1: true, pmAsg: s(o.ctx && o.ctx.type) === 'job_assigned' /* jobassign.js: only when an admin / the office assigned it */, nudge: o.nudge, stKind: o.stKind, type: s(o.ctx && o.ctx.type) }, e)) { try { const pt = await _D.people(); try { await loadOwners(pt); } catch (er) {}
+    if (PT().isTeam(pt, ownerEmails(), e)) { const ST = require('./stafftext.js'), kd = s(o.stKind) && ST.BY[s(o.stKind)] ? s(o.stKind) : 'a_other'; await ST.bell([e], { kind: kd, key: o.stKey, title: s(o.text) || s(body).replace(/^GrayCo:\s*/, ''), link: o.link }); return { ok: true, bell: true, pmTextOnly: true }; } } catch (er) {} }
   /* TEXTRULES 4 (owner 12/11): a bid reminder (pre-bid meetings, sub bids missing — planscope) is a 🔔 only; the one bid text is the
      morning a Priority 10 bid is due (o.bidDay) */
   if (!o.emergency && e && !o.bidDay && (s(o.stKind) === 'a_bidreq' || /^(prebid|planscope)$/.test(s(o.ctx && o.ctx.type)))) {
@@ -658,6 +661,9 @@ async function notify(o){
      Emergencies (on call — safety) and what is not a lead (o.nonLead: a job, a reply to his own command) are unchanged. */
   if (want.length && PT().leadAlert(o)) { try { const tm = PT().teamOf(pp, ownerEmails(), want.filter(e => /@/.test(e))); if (tm.length) { want = want.filter(e => tm.indexOf(low(e)) < 0); out.skipped.pmTextOnly = tm;
     if (!o.dry) { try { await require('./stafftext.js').bell(tm, { kind: 'a_lead', key: 'pmto:' + s(o.stKey || o.thread || o.leadId), title: s(o.text).replace(/^GrayCo:?\s*/, ''), link: /^https?:/.test(s(o.link)) ? s(o.link) : 'https://' + s(o.link) }); } catch (e) {} } } } catch (e) {} }
+  /* PMTEXTSTRICT (owner 12/22): …and every other automated text too — a 🔔 instead (pmtextonly.mayText: assignment, 📌 Follow up, an emergency naming him) */
+  if (want.length) { try { const tm = PT().teamOf(pp, ownerEmails(), want.filter(e => /@/.test(e))).filter(e => !PT().mayText(o, e)); if (tm.length) { want = want.filter(e => tm.indexOf(low(e)) < 0); out.skipped.pmTextOnly = (out.skipped.pmTextOnly || []).concat(tm);
+    if (!o.dry) { try { const ST = require('./stafftext.js'), kd = ST.kindOfAlert(o); if (ST.modeOf(await ST.settings(), kd) !== 'off') await ST.bell(tm, { kind: kd, key: o.stKey, title: s(o.text).replace(/^GrayCo:?\s*/, ''), link: o.link }); } catch (e) {} } } } catch (e) {} }
   /* TEXTRULES 1 (owner 12/11): a NEW-LEAD text reaches an Owner (Owner 1 / Owner 2, by role) only when the lead is assigned to that
      Owner — otherwise they see it in the CRM (Leads list / bell). An emergency still texts (safety). o.newLead = { assignees: [e-mails] } */
   /* LSATEXT2 (owner 12/16, a real miss: "I thought admin get texts for LSA leads"): a NEW Google LSA lead (o.lsaNew — a customer who just
@@ -813,7 +819,7 @@ async function flushHeld(){
     /* HELDREASSIGN: a held "assigned to you" text goes only to someone still on that lead */
     try { const keep = []; for (const x of arr(held[e])) { const lid = x && (x.asgLead || (x.kind === 'assigned' && x.lsa && x.lsa.staffEmail && s(x.lsa.leadId)) || ''); if (!lid || (await _D.onLead(lid, e, pp)) !== false) keep.push(x);   /* texts held before this release carry lsa.leadId */ else out.dropped = (out.dropped || 0) + 1; } held[e] = keep; } catch (er) {}
     /* PMTEXTONLY: a lead text held before the rule (a team member's reminder) is not sent at 7 AM — only his assignment text */
-    try { if (!PTIX) PTIX = PT().index(pp, ownerEmails()); if (PT().isTeam(null, null, e, PTIX)) { const n0 = arr(held[e]).length; held[e] = arr(held[e]).filter(x => !x || x.ph || x.pmAsg || x.nonLead || !(x.from === 'lead' || x.kind === 'lead' || x.kind === 'assigned')); if (held[e].length < n0) out.pmTextOnly = (out.pmTextOnly || 0) + n0 - held[e].length; } } catch (er) {}
+    try { if (!PTIX) PTIX = PT().index(pp, ownerEmails()); if (PT().isTeam(null, null, e, PTIX)) { const n0 = arr(held[e]).length; held[e] = arr(held[e]).filter(x => !x || x.ph || x.pmAsg || x.nonLead === 'keep')   /* PMTEXTSTRICT */; if (held[e].length < n0) out.pmTextOnly = (out.pmTextOnly || 0) + n0 - held[e].length; } } catch (er) {}
     if (!arr(held[e]).length) continue;
     const p = R[e];
     for (const x of arr(held[e]).filter(y => y.ph)) {   /* QUIET6: staffDirect — the same text, to the number it was meant for */

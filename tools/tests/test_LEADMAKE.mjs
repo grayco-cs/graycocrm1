@@ -73,19 +73,12 @@ try {
   const P = await boot('PM', 'u-pm'); OPEN.push(P);
   const pr = await rows(P), ps = await strip(P);
   ok(pr.includes('L-plain') && !pr.includes('LEADIN-w1') && !pr.includes('LEADIN-a62a91ac75182360'), 'the auto-sent leads are not on his Leads list (his own assigned lead is)', pr);
-  ok(ps && ps.ids.includes('LEADIN-w1') && ps.ids.includes('LEADIN-a62a91ac75182360') && !ps.ids.includes('LEADIN-w2') && /Sent to Demo PM — waiting for them/.test(ps.text) && /Google LSA — not marked yet/.test(ps.text), 'the 📨 Waiting strip lists the two sent to him (not the other PM\'s)', ps);
-  await P.page().locator('#gc-lm-strip [data-lm-open="LEADIN-w1"]').click(); await sleep(1500);
-  const pb = await box(P);
-  ok(pb && pb.kind === 'pm' && /Sent to Demo PM — waiting for them/.test(pb.text) && /not a lead yet/.test(pb.text) && pb.btns.includes('✅ Make it a lead') && pb.btns.includes('✕ Not a lead'), 'his lead\'s page: "📨 Sent to Demo PM — waiting for them" + ✅ Make it a lead / ✕ Not a lead', pb);
-  await P.ev(() => window._gcLeadsHub.open('LEADIN-w2')); await sleep(1200);
-  const pb2 = await box(P);
-  ok(!pb2 || !pb2.btns.some(b => /Make it a lead|Not a lead/.test(b)), 'another PM\'s waiting lead: no buttons for him (by role: the PM it was sent to, an admin, the office)', pb2);
+  /* BEFORE→AFTER (PMOWNWORK, owner 12/22: "PMs get leads only from admin or office"): the strip listed the two the 5 PM rule had put on him → nothing;
+     the office / an admin decides them (part 2: the same buttons, and ✕ Not a lead) */
+  ok(!ps || !ps.ids.length, 'no 📨 Waiting strip for a PM: a lead an automation put on him waits for the office / an admin', ps);
   await P.ev(() => window._gcLeadsHub.open('LEADIN-w1')); await sleep(1200);
-  await P.page().locator('#gc-lm-box [data-lm-not]').click(); await sleep(400);
-  await P.page().locator('#gc-lm-box [data-lm-pick="Only had a question"]').click(); await sleep(200);
-  await P.page().locator('#gc-lm-box [data-lm-save]').click(); await sleep(2500);
-  const w1n = await lead(P, 'LEADIN-w1');
-  ok(w1n && w1n.archived === true && !w1n.deleted && /not a lead — Only had a question/.test(w1n.archivedWhy || '') && w1n.lwNot && w1n._fe && w1n._fe.lwNot, '✕ Not a lead → the reason inline → archived with it, never deleted (a person\'s value, in _fe)', w1n && { a: w1n.archived, why: w1n.archivedWhy, fe: w1n._fe });
+  const pb = await box(P);
+  ok(!pb || !pb.btns.some(b => /Make it a lead|Not a lead/.test(b)), 'no ✅ / ✕ buttons for him on it', pb);
   ok(!P.dialogs.length, 'no pop-ups', P.dialogs);
   ok(!P.errs.length, 'PM: no page errors', P.errs);
   await P.close(); OPEN.length = 0;
@@ -101,6 +94,12 @@ try {
   ok(as && as.ids.length === 3, 'the strip lists all three for an admin', as);
   const gj = await A.ev(() => ['LEADIN-w1', 'LEADIN-a62a91ac75182360'].map(id => window._gcLeadWatch.goodLead((window._crm.leads || []).find(l => l.id === id))));
   ok(gj.every(x => x === false), 'GOODJOB makes no job of a waiting lead', gj);
+  await A.ev(() => window._gcLeadsHub.open('LEADIN-w2')); await sleep(1500);
+  await A.page().locator('#gc-lm-box [data-lm-not]').click(); await sleep(400);
+  await A.page().locator('#gc-lm-box [data-lm-pick="Only had a question"]').click(); await sleep(200);
+  await A.page().locator('#gc-lm-box [data-lm-save]').click(); await sleep(2500);
+  const w1n = await lead(A, 'LEADIN-w2');
+  ok(w1n && w1n.archived === true && !w1n.deleted && /not a lead — Only had a question/.test(w1n.archivedWhy || '') && w1n.lwNot && w1n._fe && w1n._fe.lwNot, '✕ Not a lead (an admin) → archived with the reason, never deleted', w1n && { a: w1n.archived, why: w1n.archivedWhy });
   await A.ev(() => window._gcLeadsHub.open('LEADIN-a62a91ac75182360')); await sleep(2500);
   const ab = await box(A), bar = await A.ev(() => { const b = document.getElementById('gc-lc-bar'); return b ? b.innerText : ''; });
   ok(ab && ab.kind === 'lsa' && /Google LSA — waiting, not marked yet/.test(ab.text) && ab.btns.includes('👍 Good — make it a lead') && ab.btns.includes('👎 Bad — not a lead'), 'the Google lead\'s page: "⏳ Google LSA — waiting, not marked yet" with 👍 Good / 👎 Bad', ab);

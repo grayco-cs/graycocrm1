@@ -40,7 +40,8 @@ Object.assign(SA._D, { now: () => T, kvGet: async k => kv[k], kvCas: (k, f) => c
   paused: async () => false, optouts: async () => ({}), consentNo: async () => false, hours: async () => null, people: async () => ({ users: W.get('users'), staff: [] }), textLog: async () => true,
   jobs: async () => ({ projects: W.get('projects'), gc_deleted_projects: [] }), textNote: async () => true });
 const ownersMap = () => { const m = {}; require(FN + '/_lib/owners.js').admins(W.get('users'), []).forEach(x => { m[x.email] = true; }); return m; };
-Object.assign(PT._D, { now: () => T, kvCas: cas('gc_portal_text'), autoOn: async () => true, lsaCodes: async () => ({}), lsaFor: async () => lsa, projects: async () => W.get('projects'),
+/* PMTEXTSTRICT (owner 12/22): a PM gets a 🔔 instead (test_PORTALTEXT_fn.mjs part 0); off here: this file runs the text + code mechanics */
+Object.assign(PT._D, { team: async () => false, now: () => T, kvCas: cas('gc_portal_text'), autoOn: async () => true, lsaCodes: async () => ({}), lsaFor: async () => lsa, projects: async () => W.get('projects'),
   quietFn: async () => (e, ms) => SQ.quietFor(ms, SQ.DEF, e, ownersMap()),
   todo: async (id, label, note, extra) => { if (todos.some(x => x.id === id)) return false; todos.push({ id, label, note, extra }); return true; },
   todoDone: async (ids, why) => { done.push({ ids, why }); return { ok: true }; },

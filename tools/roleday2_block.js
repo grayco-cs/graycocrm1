@@ -48,13 +48,13 @@ function rows(u){
     { k: 'phone', t: '📱 Your mobile number', d: hasPhone ? 'Set — new leads and jobs are texted to it.' : 'Add it so new leads and jobs reach you.', b: 'My profile', done: hasPhone },
     { k: 'id', t: '🪪 A photo of your ID', d: 'Driver\'s license, in My profile.', b: 'My profile' },
     { k: 'clock', t: '⏱ Clock in', d: 'Hourly: clock in when you start, out when you leave.', b: 'Clock in' },
-    { k: 'leads', t: '🙋 Unclaimed leads', d: 'In ◈ Leads: the leads given to you, and open leads you can take.', b: 'Open Leads' }
+    { k: 'leads', t: '◈ Your leads', d: 'In ◈ Leads: the leads the office or an admin gave you.', b: 'Open Leads' }
   ];
 }
 /* "How do I…" — [key, icon, question, answer, screen, button] */
 var HOW = [
   ['myday', '☀️', 'Start my day', 'Your home (▣ Dashboard): 📅 My schedule, your To-Do and the leads waiting on you. 📋 My day has today\'s log for each of your jobs.', 'dashboard', 'Home'],
-  ['leads', '◈', 'Work a lead', 'Tap the lead → 📞 Call or 💬 Text (logged with your name) → 📅 Set appointment. 🙋 Unclaimed leads are open for you to take.', 'leads', 'Leads'],
+  ['leads', '◈', 'Work a lead', 'Tap the lead → 📞 Call or 💬 Text (logged with your name) → 📅 Set appointment. The office or an admin gives you leads and you get a text.', 'leads', 'Leads'],
   ['lsa', '⭐', 'Rate a Google LSA lead', 'On the ◈ Leads tab: after you call an LSA lead it asks good or bad — answer it there.', 'leads', 'Leads'],
   ['est', '📐', 'Price an estimate', 'Open the lead → 📐 Start estimate. Name, customer, address and phone come from the lead. 💾 Save never sends anything.', 'estimates', 'Estimates'],
   ['send', '📤', 'Send an estimate', 'In the estimate: 📤 Send → 📲 Text customer. They get the PDF and their portal link to sign.', 'estimates', 'Estimates'],

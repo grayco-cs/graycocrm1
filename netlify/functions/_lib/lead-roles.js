@@ -126,13 +126,9 @@ function scopeFor(person, team, users){
      bids assigned to him (a held / unassigned bid is for the owners / office to assign; a LEADHOLD suggestion is not an assignment).
      An insurance PM: his own leads unless he holds the Senior Insurance PM seat. The Mitigation Manager keeps the insurance /
      restoration leads (jobs: company). */
-  const is = h => !!h && ((me && low(h.email) === me) || (nm && low(h.name) === nm));
   if (roles.estimator || /estimat/.test(x)) return 'mine';
   if (roles.mitigation || /mitig/.test(x)) return 'insurance';
-  if (roles.insurance || /insur/.test(x)) return is(holder('insurance', team, users)) ? 'insurance' : 'mine';
-  if (/roof/.test(x)) return 'roofing';
-  if (is(holder('insurance', team, users))) return 'insurance';
-  if (is(holder('roofing', team, users))) return 'roofing';
+  /* PMOWNWORK (owner 12/19 "PMs not named admin only see their work", 12/22): a Senior Insurance / Roofing PM seat no longer shows a PM everyone's leads of that kind */
   return 'mine';
 }
 function assignedTo(l, p){

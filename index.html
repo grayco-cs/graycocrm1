@@ -12114,7 +12114,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.594-2026-12-21-r301 -->
+<!-- GrayCo CRM Build: 33.595-2026-12-22-r302 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13092,7 +13092,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.594-2026-12-21-r301");
+  console.log("[GC] Build 33.595-2026-12-22-r302");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13140,7 +13140,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.594-2026-12-21-r301"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.595-2026-12-22-r302"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -99569,7 +99569,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
           var pid = (arg && typeof arg==='object') ? arg.id : arg;
           var proj = findProject(pid);
           var u = meUser();
-          if(proj && !canSee(u, proj)){
+          if(proj && !canSee(u, proj) && !window._gcCanSeeProject(u, proj)){   /* patch PMOWNWORK */
             toast('⛔ That job belongs to another PM — request sent for approval.', '#b91c1c');
             requestAccess(proj, u||{});
             return; // block — do not open the job
@@ -194466,10 +194466,7 @@ function scopeForLabel(label, name, email){
      Insurance PM seat. The Mitigation profile keeps the insurance / restoration leads. (_lib/lead-roles.js scopeFor: the same.) */
   if (/estimat/.test(x)) return { kind: 'mine', why: 'estimator — assigned to me' };
   if (/mitig/.test(x)) return { kind: 'insurance', why: 'mitigation profile' };
-  if (/insur/.test(x)) { try { if (R.holder && is(R.holder('insurance'))) return { kind: 'insurance', why: 'Senior Insurance PM' }; } catch (e) {} return { kind: 'mine', why: 'insurance PM — assigned to me' }; }
-  if (/roof/.test(x)) return { kind: 'roofing', why: 'roofing profile' };
-  try { if (R.holder && is(R.holder('insurance'))) return { kind: 'insurance', why: 'Senior Insurance PM' }; } catch (e) {}
-  try { if (R.holder && is(R.holder('roofing'))) return { kind: 'roofing', why: 'Senior Roofing PM' }; } catch (e) {}
+  /* patch PMOWNWORK (owner 12/19, 12/22): the Senior Insurance / Roofing PM seats and profiles see their own leads, like every PM */
   return { kind: 'mine', why: 'assigned to me' };
 }
 function myScope(){
@@ -194479,7 +194476,21 @@ function myScope(){
   if (SCOPE_MEMO.v && SCOPE_MEMO.key === key && Date.now() - SCOPE_MEMO.at < 3000) return SCOPE_MEMO.v;
   var v = scopeForLabel(label, myName(), myEmail()); v.label = label; SCOPE_MEMO = { at: Date.now(), key: key, v: v }; return v;
 }
-function mineL(l){ var me = low(myName()), em = myEmail(), hit = function(v){ v = low(v); return !!v && (v === me || v === em); };
+/* patch PMOWNWORK (owner 12/22: "PMs get leads only from admin or office"): a lead an automation put on a PM — the 5 PM / 48 h / lead-role rules, a hold
+   the clock released — is not his until a person gives it to him or he works it (the same marks as the server's _lib/pmlsa.js autoMarks). */
+var AUTO_BY_P = /^(auto\b|automatic|lead inbox|system|crm\b|server|grayco text|lead ?watch|routing|default|google docs|5 ?pm|48|2-hour insurance rule)/i;
+function pmFam(){ try { if (isAdmin() && !(W._gcVAS && W._gcVAS.active && W._gcVAS.active())) return false; var f = W._gcMyScope && W._gcMyScope.family(); if (f) return f === 'pm'; } catch (e) {} var x = low(myScope().label); return !/admin|owner|office|estimat|mitig/.test(x) && /project manager|\bpm\b|\bapm\b|assistant p|insur|roof/.test(x); }
+function autoGiven(l){
+  var h = l.hold && typeof l.hold === 'object' ? l.hold : {}, pa = l.pmAssign && typeof l.pmAssign === 'object' ? l.pmAssign : {}, me = low(myName()), em = myEmail();
+  if (/^(admin|office|self|own)$/.test(low(pa.role)) || l.assignConfirmed === true || l.assignedByAdmin === true) return false;
+  if ([l.pmOwn, l.ownLeadClaim, l.ownLead, l.leadIsMine, l.selfGenerated, l.pmSourced, l.createdByPm].some(Boolean)) return false;
+  var by = s(l.assignedBy); if (by && !AUTO_BY_P.test(by)) return false;
+  if (!(AUTO_BY_P.test(by) || s(l.autoAssignedAt) || l.auto48 || (h.state === 'auto' && (!s(h.doneBy) || low(h.doneBy) === 'auto')) || (l.lwSent && s(l.lwSent.at)))) return false;
+  var mine = function(v){ v = low(v); return !!v && (v === me || v === em); };
+  return !(mine(l.contactedBy) || arr(l.activity).some(function(a){ return a && !/^(assign|system|import|priority)$/.test(s(a.type)) && (mine(a.by) || mine(a.savedBy)); }));
+}
+function mineL(l){ if (pmFam()) { if (autoGiven(l)) return false; if ([l.pm, l.estimator, l.apm, l.assignee, l.assignedTo, l.pmEmail, l.estimatorEmail].every(function(v){ v = low(v); return !v || (v !== low(myName()) && v !== myEmail()); })) { var co = ((W._gcLeadRoles && W._gcLeadRoles.coList) ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).filter(function(c){ return c && (low(c.name) === low(myName()) || (myEmail() && low(c.email) === myEmail())); }); if (co.length && !co.some(function(c){ return s(c.by) || c.role !== 'roofing'; })) return false; } }
+  var me = low(myName()), em = myEmail(), hit = function(v){ v = low(v); return !!v && (v === me || v === em); };
   try { var _ai = W._gcLeadAsg ? W._gcLeadAsg.info(l) : null; if (_ai && (_ai.src === 'event' || _ai.src === 'manual')) return hit(_ai.who) || hit(l.apm) || hit(W._gcLeadAsg.emailOf(_ai.who)); } catch (e) {}   /* patch LEADASSIGN */
   return [l.pm, l.estimator, l.apm, l.assignee, l.assignedTo, l.pmEmail, l.estimatorEmail].some(hit) || ((W._gcLeadRoles && W._gcLeadRoles.coList) ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).some(function(c){ return c && (hit(c.name) || hit(c.email)); }); }   /* patch SPAMROLE */
 function inScopeFor(l, sc){
@@ -223760,7 +223771,7 @@ function lead(id){ return allLeads().filter(function(x){ return x && s(x.id) ===
 function estToBuild(){
   var k = rk(); if (k !== 'pm' && k !== 'roof' && k !== 'est') return [];
   var n = low(myName());
-  return allLeads().filter(function(l){ return l && !l.deleted && !l.converted && !l.notBidding && (typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) /* APPLEADS */ && [l.assignedTo, l.pm, l.estimator, l.owner].some(function(x){ return low(x) === n; }) && !/won|lost|dead|declined|converted|estimate sent|negotiat|submitted/i.test(s(l.stage) + ' ' + s(l.status)); }).slice(0, 5);
+  return allLeads().filter(function(l){ return l && !l.deleted && !l.converted && !l.notBidding && (typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) /* APPLEADS */ && (!W._gcLeadScope || W._gcLeadScope.has(l)) /* PMOWNWORK */ && [l.assignedTo, l.pm, l.estimator, l.owner].some(function(x){ return low(x) === n; }) && !/won|lost|dead|declined|converted|estimate sent|negotiat|submitted/i.test(s(l.stage) + ' ' + s(l.status)); }).slice(0, 5);
 }
 function commissionLine(){
   if (!isPM()) return '';
@@ -287290,10 +287301,11 @@ function isAdmin(){ try { if (auth().isAdmin && auth().isAdmin()) return true; }
 function isOffice(){ try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {} var u = meU() || {}; return /office/i.test([u.role, u.profile, u.title].map(s).join(' ')); }
 function isPm(){ var u = meU() || {}, r = ''; try { r = s(typeof W._gcRoleOf === 'function' ? W._gcRoleOf(u) : ''); } catch (e) {} return /project\s*manager|\bpm\b/i.test(r + ' ' + [u.role, u.profile, u.title].map(s).join(' ')); }
 function vas(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
-function sentToMe(l){ var e = myEmail(), n = low(myName()); return (!!e && low(l.pmEmail) === e) || (!!n && low(l.pm) === n); }
+function sentToMe(l){ var e = myEmail(), n = low(myName()); return ((!!e && low(l.pmEmail) === e) || (!!n && low(l.pm) === n)) && given(l); }
 /* by role: admins and the office on any waiting lead; a PM on the ones sent to them */
 function canAct(l){ if (!l || vas()) return false; if (isAdmin() || isOffice()) return true; return isPm() && sentToMe(l); }
 function canSee(l){ return isAdmin() || isOffice() || sentToMe(l); }
+function given(l){ try { return !W._gcLeadScope || !!W._gcLeadScope.has(l); } catch (e) { return true; } }   /* patch PMOWNWORK */
 
 /* ── the leads ── */
 function leads(){ return arr(W._crm && W._crm.leads); }
@@ -341598,7 +341610,8 @@ function roleText(u){ return u ? [u.role, u.title, u.profile, u.role2].map(s).jo
 /* who sees the queue: PM / APM / estimator ROLE, the office, admins */
 function taker(u){ var k = kinds(u); if (k && (k.pm || k.apm || k.est) && !k.office && !k.owner) return true; return !!u && !/office|reception|bookkeep|accounting|marketing/i.test(roleText(u)) && /project manager|\bpm\b|\bapm\b|assistant p|estimat/i.test(roleText(u)); }
 function isOffice(){ try { if (typeof W._gcIsOfficeFull === 'function' && W._gcIsOfficeFull()) return true; } catch (e) {} return /office/i.test(roleText(meUser())); }
-function canSee(){ return isAdmin() || isOffice() || taker(meUser()); }
+/* patch PMOWNWORK (owner 12/22: "PMs get leads only from admin or office"): not a PM / APM; an estimator as before */
+function canSee(){ if (isAdmin() || isOffice()) return true; var u = meUser(); return !!u && taker(u) && /estimat/i.test(roleText(u)) && !/project manager|\bpm\b|\bapm\b|assistant p/i.test(roleText(u)); }
 function leadsOpen(){ return !!D.getElementById('gc-leads-hub'); }
 
 /* ── the list ── */
@@ -341612,7 +341625,7 @@ function ago(iso){ var t = Date.parse(iso || ''); if (!t) return ''; var m = Mat
 function rowHtml(x, can){
   return '<div class="gclq-row" data-lq-id="' + esc(x.leadId) + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid #eee' + (S.focus === x.leadId ? ';background:#fef3c7' : '') + '">'
     + '<div style="min-width:200px;flex:1"><b>' + esc(x.name) + '</b><div style="color:#55626F;font-size:12.5px">' + esc([x.area, x.job, x.source].filter(Boolean).join(' · ')) + (x.queuedAt ? ' · unclaimed ' + esc(ago(x.queuedAt)) : '') + '</div></div>'
-    + (can ? '<button type="button" data-lq-take="' + esc(x.id) + '" style="min-height:40px;padding:6px 14px;border-radius:8px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer">🙋 Take this lead</button>' : '<span style="color:#55626F;font-size:12px">PMs, APMs and estimators take these; you can assign it on the lead.</span>')
+    + (can ? '<button type="button" data-lq-take="' + esc(x.id) + '" style="min-height:40px;padding:6px 14px;border-radius:8px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer">🙋 Take this lead</button>' : '<span style="color:#55626F;font-size:12px">Estimators can take these; you can assign it on the lead.</span>')
     + '</div>';
 }
 function panelHtml(){
@@ -341778,13 +341791,13 @@ function rows(u){
     { k: 'phone', t: '📱 Your mobile number', d: hasPhone ? 'Set — new leads and jobs are texted to it.' : 'Add it so new leads and jobs reach you.', b: 'My profile', done: hasPhone },
     { k: 'id', t: '🪪 A photo of your ID', d: 'Driver\'s license, in My profile.', b: 'My profile' },
     { k: 'clock', t: '⏱ Clock in', d: 'Hourly: clock in when you start, out when you leave.', b: 'Clock in' },
-    { k: 'leads', t: '🙋 Unclaimed leads', d: 'In ◈ Leads: the leads given to you, and open leads you can take.', b: 'Open Leads' }
+    { k: 'leads', t: '◈ Your leads', d: 'In ◈ Leads: the leads the office or an admin gave you.', b: 'Open Leads' }
   ];
 }
 /* "How do I…" — [key, icon, question, answer, screen, button] */
 var HOW = [
   ['myday', '☀️', 'Start my day', 'Your home (▣ Dashboard): 📅 My schedule, your To-Do and the leads waiting on you. 📋 My day has today\'s log for each of your jobs.', 'dashboard', 'Home'],
-  ['leads', '◈', 'Work a lead', 'Tap the lead → 📞 Call or 💬 Text (logged with your name) → 📅 Set appointment. 🙋 Unclaimed leads are open for you to take.', 'leads', 'Leads'],
+  ['leads', '◈', 'Work a lead', 'Tap the lead → 📞 Call or 💬 Text (logged with your name) → 📅 Set appointment. The office or an admin gives you leads and you get a text.', 'leads', 'Leads'],
   ['lsa', '⭐', 'Rate a Google LSA lead', 'On the ◈ Leads tab: after you call an LSA lead it asks good or bad — answer it there.', 'leads', 'Leads'],
   ['est', '📐', 'Price an estimate', 'Open the lead → 📐 Start estimate. Name, customer, address and phone come from the lead. 💾 Save never sends anything.', 'estimates', 'Estimates'],
   ['send', '📤', 'Send an estimate', 'In the estimate: 📤 Send → 📲 Text customer. They get the PDF and their portal link to sign.', 'estimates', 'Estimates'],
@@ -341982,7 +341995,7 @@ function myApprovals(pid){
 }
 function homeHtml(){
   var jobs = myJobs(), t = today(), all = recs();
-  if (!jobs.length) return '<div class="md-empty">No jobs on your list yet. A job shows here when you are its PM, APM or superintendent (an admin or the PM sets that on the job → 👷 Team). New to the CRM? Start with ◈ Leads → 🙋 Unclaimed leads, or the leads given to you.</div>';
+  if (!jobs.length) return '<div class="md-empty">No jobs on your list yet. A job shows here when you are its PM, APM or superintendent (an admin or the PM sets that on the job → 👷 Team). New to the CRM? The office or an admin gives you leads; they show in ◈ Leads.</div>';
   if (!UI.pid || !jobs.some(function(j){ return s(j.id) === UI.pid; })) UI.pid = s(jobs[0].id);
   var p = proj(UI.pid), r = all[UI.pid] || {}, lg = M().logOf(r, t), past = M().pastList(p, r, t), miss = past.filter(function(x){ return x.state === 'missing'; }).length;
   var procs = M().procFor(UI.proc || M().PROC_DEFAULT, p), ticks = (lg && lg.procTicks) || {}, ap = myApprovals(UI.pid);
@@ -345659,8 +345672,9 @@ try { console.log('[GC] ✅ Approvals: only-you / shared sections by type; route
    + "APMs don't have to be assigned to a job officially to add info or help run the project (our hybrid role, training to be a PM)."
    + "APMs and supers don't see or edit any customer portal info and they only have access to the documents without pricing on them."
    By ROLE, never a name (an admin's 👁 View as follows the role viewed):
-     • PM / APM: every job opens and takes posts (notes, photos / files, daily logs, job messages, receipts, tasks, schedule work) —
-       window._gcProjVisible / window._gcCanSeeProject say yes for them on every job. Admins / office: as before.
+     • PM / APM: every job takes posts (notes, photos / files, daily logs, job messages, receipts, tasks, schedule work). Admins / office: as before.
+       patch PMOWNWORK (owner 12/22): an APM has every job in his lists; a PM has his OWN jobs only, and opens another one to post on it
+       with ＋ Post on another job (it never joins his lists).
      • APM / Superintendent / Field Supervisor (window._gcNoCustMoney()): none of GrayCo's customer-side money on any screen — contract,
        estimate / proposal totals and prices, invoices, payments, customer change-order amounts, P&L, profit, margins, commissions,
        budgets, expense totals — and no customer portal (sections, buttons, the 👤 Customer portals tab). Subs' bids and signed sub
@@ -345705,20 +345719,59 @@ function postAll(u){
 W._gcNoCustMoney = noCust;
 W._gcPostAllJobs = function(u){ return postAll(u); };
 
-/* ── 1. every job for a PM / APM ── */
+/* ── 1. an APM: every job. A PM: his own, plus one he picked with ＋ Post on another job (asked about one job at a time — never in a list) ── */
+/* __GC_PATCH_PMOWNWORK__ */
+var PICKED = {};
+function pmOnly(u){ return postAll(u) && !(u ? isApm(s(u.role)) : apmNow()); }
+function picked(p){ return !!p && PICKED[s(p.id)] === 1; }
 function wrapVis(){
   var f = W._gcProjVisible;
   if (typeof f === 'function' && !f.__ppa) {
-    var w = function(j, me){ try { if (j && !j.deleted && postAll()) return true; } catch (e) {} return f.apply(this, arguments); };
+    var w = function(j, me){ try { if (j && !j.deleted && apmNow() && postAll()) return true; } catch (e) {} return f.apply(this, arguments); };
     w.__ppa = true; W._gcProjVisibleOwn = f; W._gcProjVisible = w;
   }
   var g = W._gcCanSeeProject;
   if (typeof g === 'function' && !g.__ppa) {
-    var w2 = function(u, p){ try { if (p && postAll(u && u.role ? u : null)) return true; } catch (e) {} return g.apply(this, arguments); };
+    var w2 = function(u, p){ try { var me = u && u.role ? u : null; if (p && postAll(me)) { if (!pmOnly(me) || picked(p)) return true; if (!s(p.pm)) return !!(W._gcProjVisibleOwn && W._gcProjVisibleOwn(p, u)); } } catch (e) {} return g.apply(this, arguments); };
     w2.__ppa = true; W._gcCanSeeProject = w2;
+  }
+  var h = W._gcProjScope;
+  if (typeof h === 'function' && !h.__ppa) {
+    var w3 = function(list){ var r = h.apply(this, arguments); try { if (Array.isArray(list) && list.length === 1 && !r.length && picked(list[0]) && pmOnly()) return list; } catch (e) {} return r; };
+    w3.__ppa = true; W._gcProjScope = w3;
   }
 }
 wrapVis();
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function openOther(pid){
+  PICKED[s(pid)] = 1; var o = D.getElementById('gc-postother'); if (o) o.remove();
+  try { if (D.documentElement.classList.contains('_fieldmode') && typeof W._gcJobDashboard === 'function') W._gcJobDashboard(pid); else W._navToJob(pid); } catch (e) { warn(e); }
+}
+function postOther(){
+  if (!pmOnly()) return; var o = D.getElementById('gc-postother'); if (o) o.remove();
+  o = D.createElement('div'); o.id = 'gc-postother'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Post on another job');
+  o.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(27,22,64,.45);display:flex;align-items:flex-start;justify-content:center;padding:8vh 14px 14px;font:15px Arial,sans-serif;color:#1b1640';
+  o.innerHTML = '<div style="background:#fff;border-radius:14px;width:100%;max-width:460px;padding:16px;box-sizing:border-box"><div style="display:flex;justify-content:space-between;align-items:center"><b>Post on another job</b><button type="button" data-po-x aria-label="Close" style="border:0;background:none;font-size:20px;min-width:44px;min-height:44px;cursor:pointer">✕</button></div>'
+    + '<input data-po-q type="search" placeholder="Job name, PO or address" aria-label="Job name, PO or address" style="width:100%;box-sizing:border-box;min-height:44px;padding:8px 12px;border:1px solid #c9c4e6;border-radius:10px;font-size:16px"><div data-po-l style="margin-top:8px;max-height:50vh;overflow:auto;color:#55626F">Type at least 3 letters.</div></div>';
+  D.body.appendChild(o); var q = o.querySelector('[data-po-q]'), l = o.querySelector('[data-po-l]');
+  q.addEventListener('input', function(){
+    var v = low(q.value); if (v.length < 3) { l.textContent = 'Type at least 3 letters.'; return; }
+    var hit = ((W._crm && W._crm.projects) || []).filter(function(p){ return p && p.id && !p.deleted && !p.tombstoned && [p.name, p.po, p.autoPO, p.address].some(function(x){ return low(x).indexOf(v) >= 0; }); }).slice(0, 8);
+    l.innerHTML = hit.length ? hit.map(function(p){ return '<button type="button" data-po-id="' + esc(p.id) + '" style="display:block;width:100%;text-align:left;min-height:48px;padding:8px 10px;margin:0 0 6px;border:1px solid #d6d3ea;border-radius:10px;background:#fff;color:#1b1640;font:15px Arial;cursor:pointer"><b>' + esc(p.name) + '</b><br><span style="color:#55626F;font-size:13px">' + esc([p.po || p.autoPO, p.address].filter(Boolean).join(' · ')) + '</span></button>'; }).join('') : 'No job matches that.';
+  });
+  o.addEventListener('click', function(e){ var b = e.target.closest ? e.target.closest('[data-po-id]') : null; if (b) return openOther(b.getAttribute('data-po-id')); if (e.target === o || (e.target.closest && e.target.closest('[data-po-x]'))) o.remove(); });
+  try { q.focus(); } catch (e) {}
+}
+/* the button: under the Projects heading, and in the phone's Pick a Job */
+function postBtn(){
+  var on = pmOnly(), pick = D.getElementById('_gcJobPick'), h1 = [].filter.call(D.querySelectorAll('#root h1'), function(h){ return s(h.textContent) === 'Projects'; })[0];
+  [['gc-postother-desk', h1 && h1.parentElement], ['gc-postother-phone', pick && pick.firstElementChild]].forEach(function(x){
+    var b = D.getElementById(x[0]); if (!on || !x[1]) { if (b) b.remove(); return; } if (b && b.parentElement === x[1]) return; if (b) b.remove();
+    b = D.createElement('button'); b.id = x[0]; b.type = 'button'; b.setAttribute('data-gc-keep', '1'); b.textContent = '＋ Post on another job'; b.onclick = postOther;
+    b.style.cssText = 'display:block;margin:8px 0 0;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid #c9c4e6;background:#fff;color:#1b1640;font:600 14px Arial;cursor:pointer'; x[1].appendChild(b);
+  });
+}
+W._gcPostOther = { open: postOther, pick: openOther };
 
 /* ── 2. no customer money / no customer portal for an APM / super ── */
 var MONEY_RE = /\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?/;
@@ -345813,7 +345866,7 @@ function navHide(){
 }
 var BUSY = false;
 function paint(){
-  if (BUSY) return; if (!noCust()) return;
+  if (BUSY) return; try { postBtn(); } catch (e) { warn(e); } if (!noCust()) return;
   BUSY = true;
   try {
     navHide();
@@ -345851,6 +345904,6 @@ function start(){
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 /* the screens an APM / super never opens (estimates, invoices, payments, accounting, customer portals …): paint() sends them to Projects */
 W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(t); } };
-try { console.log('[GC] PMPOSTALL: PMs / APMs post on every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
+try { console.log('[GC] PMPOSTALL: a PM sees his own jobs and can post on any job; an APM sees every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
 })();
 </script><!-- /PMPOSTALL -->

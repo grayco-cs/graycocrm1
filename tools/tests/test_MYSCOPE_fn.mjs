@@ -96,16 +96,16 @@ const SCOPED = ['est1', 'est2', 'pm1', 'pm2', 'sup', 'fore', 'crew'];
   r = rig(); oL = await SA.notify({ type: 'lead', kind: 'bids', text: 'bid for est2', thread: 'bid:B2', only: [E('est2')] });
   ok(who(r).indexOf('est2') < 0 && (oL.skipped.pmTextOnly || []).indexOf(E('est2')) >= 0 && who(r).indexOf('est1') < 0, 'a bid sent to Estimator 2 (only): CRM only for him (PMTEXTONLY); Estimator 1 gets nothing (his switch is on)', { who: who(r), sk: oL.skipped });
   r = rig(); await SA.notify({ type: 'cust', text: 'customer texted', thread: 'p:9015557001', mine: [E('pm1'), E('est1')] });
-  ok(who(r).indexOf('pm1') >= 0 && who(r).indexOf('est1') >= 0 && ['pm2', 'est2', 'sup', 'fore', 'crew'].every(k => who(r).indexOf(k) < 0) && who(r).indexOf('office') >= 0,
-    'a customer text on PM 1 / Estimator 1\'s job: those two + the office / Owners ("all customer texts"); not PM 2, Estimator 2, field', who(r));
+  ok(['pm1', 'est1', 'pm2', 'est2', 'sup', 'fore', 'crew'].every(k => who(r).indexOf(k) < 0) && who(r).indexOf('office') >= 0,
+    'a customer text on PM 1 / Estimator 1\'s job: texts the office / Owners only; the team gets a 🔔', who(r));   /* BEFORE→AFTER (PMTEXTSTRICT, owner 12/22) */
   r = rig(); await SA.notify({ type: 'subs', text: 'sub texted', thread: 'p:9015557002', mine: [E('sup')] });
-  ok(who(r).indexOf('sup') >= 0 && ['est1', 'pm1', 'fore', 'crew'].every(k => who(r).indexOf(k) < 0), 'a sub text on the superintendent\'s job: the superintendent, not the other field / PM / Estimators', who(r));
+  ok(['sup', 'est1', 'pm1', 'fore', 'crew'].every(k => who(r).indexOf(k) < 0), 'a sub text on the superintendent\'s job: no text to anyone on the team (🔔)', who(r));
   r = rig(); await SA.notify({ type: 'missed', text: 'missed call', thread: 'p:9015557003' });
   ok(SCOPED.every(k => who(r).indexOf(k) < 0) && who(r).indexOf('office') >= 0, 'a missed call: no Estimator / PM / field (the office / Owners have it)', who(r));
   r = rig(); await SA.notify({ type: 'lead', text: '🚨 EMERGENCY water', thread: 'lead:EM1', emergency: true });
-  ok(['pm1', 'pm2', 'sup', 'fore', 'crew'].every(k => who(r).indexOf(k) >= 0) && who(r).indexOf('est1') < 0 && who(r).indexOf('est2') < 0, 'an emergency: PMs / field (may be on call) still get it; Estimators do not', who(r));
+  ok(['pm1', 'pm2', 'sup', 'fore', 'crew'].every(k => who(r).indexOf(k) < 0) && who(r).indexOf('office') >= 0 && who(r).indexOf('est1') < 0 && who(r).indexOf('est2') < 0, 'an emergency that names nobody: the office / Owners, not the whole team (the on-call person is named by the emergency chain)', who(r));
   r = rig(); await SA.approvals(E('est1'), 2);
-  ok(eq(who(r), ['est1']), 'their own approvals: only that person', who(r));
+  ok(eq(who(r), []), 'their own approvals: a 🔔, no text', who(r));   /* BEFORE→AFTER (PMTEXTSTRICT, owner 12/22) */
   r = rig(); oL = await SA.notify({ type: 'assigned', text: 'lead assigned to you', thread: 'lead:L9', only: [E('fore')], mine: [E('fore')] });
   ok(eq(who(r), []) && (oL.skipped.pmTextOnly || []).indexOf(E('fore')) >= 0, 'an "assigned" alert to the foreman (not the admin / office assignment text): CRM only, nobody else texted (PMTEXTONLY)', { who: who(r), sk: oL.skipped });
   r = rig(); oL = await SA.notify({ type: 'assigned', pmAsg: true, force: true, text: 'GrayCo: Ann assigned you a lead: Sam Sample · (901) 555-0102 · CRM: https://crm.test/#leads&lead=L9', thread: 'lead:L9:pm:' + E('fore'), only: [E('fore')], mine: [E('fore')] });
@@ -138,8 +138,8 @@ const SCOPED = ['est1', 'est2', 'pm1', 'pm2', 'sup', 'fore', 'crew'];
   ok(LR.scopeFor({ role: 'Estimator', email: E('est1'), seniorEstimator: true }, {}, USERS) === 'mine' && LR.scopeFor({ role: 'Senior Estimator', email: E('est1') }, {}, USERS) === 'mine',
     'the Senior Estimator seat → still only his own bids (not every bid)');
   const team = { leadRoles: { insurancePm: { email: E('pm2'), name: 'Person pm2' } } };
-  ok(LR.scopeFor({ profile: 'insurance', email: E('pm1'), name: 'Person pm1' }, team, USERS) === 'mine' && LR.scopeFor({ profile: 'insurance', email: E('pm2'), name: 'Person pm2' }, team, USERS) === 'insurance',
-    'an insurance PM → his own; the Senior Insurance PM seat → insurance');
+  ok(LR.scopeFor({ profile: 'insurance', email: E('pm1'), name: 'Person pm1' }, team, USERS) === 'mine' && LR.scopeFor({ profile: 'insurance', email: E('pm2'), name: 'Person pm2' }, team, USERS) === 'mine',
+    'an insurance PM → his own; the Senior Insurance PM seat → his own too (PMOWNWORK)');
   ok(LR.scopeFor({ role: 'Mitigation Manager' }, {}, USERS) === 'insurance' && LR.scopeFor({ role: 'admin' }, {}, USERS) === 'all' && LR.scopeFor({ role: 'Office Manager' }, {}, USERS) === 'all' && LR.scopeFor({ role: 'Project Manager', email: E('pm1') }, {}, USERS) === 'mine',
     'Mitigation → insurance; admin / office → all; a PM → his own');
 
