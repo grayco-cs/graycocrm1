@@ -110439,9 +110439,23 @@ window._gcRedrawAllowed=becauseOfYou;
 
 var queuedAt={};
 function queue(name, args){
+  var isAdd=!!args && typeof args[0]==='function';   /* KEEPPHOTO: before the hold turns a list into an update */
   try{ if(window.__gcSafePark) window.__gcSafePark(name, args, pending[name] || null); }catch(_j){}
   if(!pending[name]) order.push(name);
   pending[name]=args; queuedAt[name]=Date.now();
+  if(isAdd && ADDS[name]) addSoon(name);   /* __GC_PATCH_KEEPPHOTO__ */
+}
+/* patch KEEPPHOTO: an upload that finished after the last tap is put in by itself, once nothing is open on the screen */
+var ADDS={ _setProjectDocs:1, _setExpenses:1, _setInvoices:1 }, addWait=null, addNames={};
+function addSoon(name){
+  addNames[name]=1; if(addWait) return;
+  (function look(ms){ addWait=setTimeout(function(){
+    addWait=null; var left=Object.keys(addNames).filter(function(n){ return !!pending[n]; });
+    if(!left.length){ addNames={}; return; }
+    if(!nothingOpen() || inABox() || Date.now()-lastKey<3000) return look(1000);
+    addNames={};
+    left.forEach(function(n){ var a=pending[n], f=inner[n]; if(!a || typeof f!=='function') return; delete pending[n]; order=order.filter(function(x){ return x!==n; }); try{ f.apply(window, a); }catch(e){} });
+  }, ms); })(400);
 }
 
 /* 33.137: A LIST THAT WAITED HERE HAS GONE STALE TOO — the same rule the screen-hold got in 33.135.
