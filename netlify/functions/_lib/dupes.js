@@ -62,9 +62,22 @@ function slim(kind, r){
   ['createdAt', 'created', 'pid', 'projectId', 'jobId', 'amt', 'amount', 'total', 'contract'].forEach(function(k){ if (r[k] != null && s(r[k]) !== '') o[k] = r[k]; });
   return o;
 }
-/* owner 12/21: "it's either a duplicate or it's not, I don't want to approve these at all". An exact copy merges by itself (run, below);
-   anything else is not a duplicate: both records stay and nobody is asked. Pages still open from before may send pairs: no card. */
-async function queue(body){ return { status: 200, out: { ok: true, sent: false, queued: 0, skipped: arr(body && body.pairs).length } }; }
+/* owner 12/21: "it's either a duplicate or it's not" — one file (or photo) on two jobs is not: each job keeps its own, no card */
+function twoJobs(kind, differs){ return require('./apprslim.js').twoJobsDup({ kind: 'dup_review', meta: { dup: { kind: s(kind), differs: arr0(differs).map(s) } } }); }
+/* the CRM page → cards (portal.js approvals op 'queue', kind dup_review) */
+async function queue(body, who, deps){
+  const C = G(), Q = (deps && deps.queueApproval) || D.core().queueApproval;
+  const pairs = arr(body && body.pairs).slice(0, 10), nd = await notDup(), out = { queued: 0, skipped: 0 };
+  for (const p of pairs) {
+    const kind = s(p.kind); if (twoJobs(kind, p.differs)) { out.skipped++; continue; } if (!C.KIND_LISTS[kind] || !p.a || !p.b || !s(p.a.id) || !s(p.b.id)) { out.skipped++; continue; }
+    const pk = C.pairKey(kind, p.a, p.b);
+    if (nd[pk]) { out.skipped++; continue; }
+    const card = cardFor({ kind: kind, a: slim(kind, p.a), b: slim(kind, p.b), same: arr0(p.same).map(s).slice(0, 8), differs: arr0(p.differs).map(s).slice(0, 8), pairKey: pk, listKey: s(p.listKey), money: +p.money || 0 });
+    card.meta.by = s(who && who.email) || card.meta.by; card.meta.byName = s(who && who.name);
+    if (await Q(card)) out.queued++;
+  }
+  return { status: 200, out: Object.assign({ ok: true, sent: false }, out) };
+}
 function arr0(v){ return Array.isArray(v) ? v : []; }
 /* approved → the CRM page merges it (srvapply) */
 async function onApproved(item, now){ return require('./srvapply.js').onApproved(item, now); }
@@ -149,7 +162,12 @@ async function run(opts){
     if (!r || !r.ok) res.mergeError = s(r && r.error) || 'could not record';
     try { await core.kvListUpdate(LOG_KEY, function(l){ return { list: l.concat(sw.merges.slice(0, 200).map(function(m){ return { at: iso, kind: m.kind, keepId: m.keepId, dupId: m.dupId, same: m.same, by: WHO }; })).slice(-1000) }; }); } catch (e) {}
   }
-  res.likely = sw.cards.length + (+sw.moreCards || 0);   /* not exact = not a duplicate: counted, never a card */
+  for (const p of sw.cards) {
+    if (twoJobs(p.kind, p.differs)) { res.skipped++; continue; }
+    const card = cardFor({ kind: p.kind, a: slim(p.kind, p.a), b: slim(p.kind, p.b), same: p.same, differs: p.differs, pairKey: p.pairKey, listKey: p.listKey, money: p.money, title: p.title });
+    if (await core.queueApproval(card)) res.cards++; else res.skipped++;
+  }
+  res.moreCards = sw.moreCards;
   return res;
 }
 

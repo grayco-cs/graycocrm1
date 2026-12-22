@@ -52,6 +52,13 @@ const p = SL.slim(cards.filter(x => /^(sub|exp|inv):/.test(x.key)), PM, ctx, NOW
 ok(['sub:S1', 'exp:E1', 'inv:I1'].every(k => [...p.only, ...p.shared].some(x => x.key === k)) && !p.routedAway.length, 'the PM keeps the cards routed to him (in his own list)', { only: keys(p.only), shared: keys(p.shared) });
 const of = SL.slim([cards[3]], OFFICE, ctx, NOW);
 ok([...of.only, ...of.shared].length === 1, 'the office keeps the lead-assign card', of);
+/* owner 12/21: "admin definitely doesn't approve basic office type things like possible duplicates, that's office" */
+const dupc = c('ap2:D1', 'dup_review', 'Possible duplicate invoice — same job, number, differs in amount', 'J1', 9 * DAY, { noRoute: true, shared: true });
+const dA = SL.slim([dupc], OWNER, ctx, NOW), dO = SL.slim([dupc], OFFICE, ctx, NOW), dN = SL.slim([dupc], OWNER, { users: [users[0]], projects }, NOW);
+ok(!dA.only.length && !dA.shared.length && !dA.overdue.length && dA.routedAway.length === 1, 'an admin never sees a possible duplicate, not even as overdue', dA);
+ok(dO.only.length + dO.shared.length === 1, 'the office has it');
+ok(dN.only.length + dN.shared.length === 1, 'nobody in the office role → it is not lost: the admin keeps it');
+ok(['portal_publish', 'thank_you', 'invoice', 'contract', 'proposal_send', 'sign_change_order', 'pay_draft', 'pay_app', 'offer_letter', 'staff_access'].every(k => { const r = SL.slim([c('ap2:M', k, 'x', 'J3', 1, { noRoute: true })], OWNER, ctx, NOW); return r.kept.length === 1; }), 'money, contracts, change orders, payroll and access stay with the admin');
 const g = SL.groupByType(o.only.concat(o.shared));
 ok(g.length >= 3 && g.every(x => x.rows.length) && g.map(x => x.type).join() === SL.TYPES.map(t => t[0]).filter(t => g.some(x => x.type === t)).join(), 'grouped by type in the fixed order, empty groups hidden', g.map(x => [x.label, x.rows.length]));
 const money = SL.groupByType([c('pay:a', '', 'Payroll', '', 5 * 36e5), c('inv:b', 'invoice_signoff', 'x', 'J1', 1 * 36e5), c('nt:c', 'notice', 'Heads up', '', 1)]);
@@ -83,7 +90,7 @@ let aqs = [{ id: 'appr_dup_1', kind: 'dup_review', status: 'waiting', title: 'Po
 IB.D.kvListUpdate = async (k, f) => { const mine = k === 'gc_approval_queue', r = f(JSON.parse(JSON.stringify(mine ? aqs : store))); if (r && r.list) { if (mine) aqs = r.list; else store = r.list; } return { ok: true }; };
 await IB.slimSweep({ data: { projects, gc_deleted_projects: [] } }); Object.assign(IB.D, D0);
 ok(aqs.length === 2 && aqs[0].status === 'archived' && /not a duplicate/.test(aqs[0].why) && aqs[1].status === 'waiting', 'waiting "possible duplicate" cards clear themselves (archived with the reason); other cards wait', aqs);
-ok(SL.slim([{ key: 'ap2:appr_dup_1', kind: 'dup_review', title: 'Possible duplicate document', pid: 'J1', noRoute: true }], { role: 'admin' }, { projects, users: [] }, NOW).kept.length === 0, 'and the page does not show them meanwhile');
+ok(SL.slim([{ key: 'ap2:appr_dup_1', kind: 'dup_review', title: 'Possible duplicate document — same file (same contents), differs in job', pid: 'J1', noRoute: true }], { role: 'admin' }, { projects, users: [] }, NOW).kept.length === 0, 'and the page does not show them meanwhile');
 
 console.log('C. the page');
 const T = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');

@@ -7,7 +7,8 @@
      For an ADMIN (not "View as"): a card that is someone else's job by role — the job's PM (sub bills, expenses, invoice sign-off,
      customer e-mails of his job), the office (records, papers, photo links, assigning leads) — leaves his list; it stays in the PM's /
      the office's list and under "All". Past 3 business days without an answer it comes back as ONE line: "⏰ N approvals overdue with
-     others". A card on the server's own chain (✅ queue) is never moved here — its step decides.
+     others". A card on the server's own chain (✅ queue) is moved only when it is basic
+     office work (apprslim-core officeBasic, owner 12/21: possible duplicates, clock-out checks, W-9 / COI requests …); else its step decides.
    · THE TAB (default view, every role): Section 1 "Only you" — what only you / only your role decides; Section 2 "Shared" — what
      others may decide too (the overdue line and its cards are here). Inside each, one collapsible group per type (Payments & money,
      Bills & receipts, Customer messages, Leads, Subs & papers, Bids & awards, Schedule & field, Store prices, Marketing, Setup & records,
@@ -65,7 +66,7 @@ function maps(){
 /* what already waits on someone else (the job's PM, the office) and has sat OVERDUE business days — the owner's one line */
 function others(M, cx, now, inSet){
   var C = K(), bd = C.OVERDUE_BD, out = [];
-  function add(d, role, name){ if (inSet[d.key] || C.doneWhy(d, cx)) return; var age = C.businessDays(d.since, now); if (age >= bd) out.push(Object.assign(d, { routedTo: { role: role, name: s(name) }, ageBd: age })); }
+  function add(d, role, name){ if (inSet[d.key] || d.kind === 'dup_review' || C.doneWhy(d, cx)) return; var age = C.businessDays(d.since, now); if (age >= bd) out.push(Object.assign(d, { routedTo: { role: role, name: s(name) }, ageBd: age })); }
   Object.keys(M.q).forEach(function(id){ var x = M.q[id]; if (!x || x.status !== 'waiting' || (x.step !== 'pm' && x.step !== 'office')) return; add({ key: 'ap2:' + id, kind: s(x.kind), title: s(x.title || x.subject), pid: s(x.jobId || x.pid), since: ms(x.createdAt) }, x.step, x.pm && x.pm.name || x.pm); });
   lsList('gc_sub_approvals').forEach(function(a){ if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return; add({ key: 'sub:' + s(a.id || a.invId), kind: 'sub_invoice', title: s(a.sub || a.desc), pid: s(a.pid), since: ms(a.createdAt || a.enteredAt || a.updatedAt), to: s(a.id) }, a.status === 'escalated' ? 'office' : 'pm', a.pmName); });
   lsList('gc_expense_approvals').forEach(function(a){ if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return; add({ key: 'exp:' + s(a.expId || a.id), kind: 'expense', title: s(a.payee || a.desc), pid: s(a.jobId || a.pid), since: ms(a.enteredAt || a.createdAt || a.updatedAt), to: s(a.expId || a.id) }, a.status === 'escalated' ? 'office' : 'pm', a.pm); });

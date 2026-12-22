@@ -12,9 +12,14 @@ here = os.path.dirname(os.path.abspath(__file__))
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, '..', 'index.html')
 src = open(path, encoding='utf-8').read()
 MARK = '__GC_PATCH_PAYDETAIL__'
-if MARK in src:
-    print('already patched'); sys.exit(0)
 JS = open(os.path.join(here, 'paydetail_tail.js'), encoding='utf-8').read()
+if MARK in src:   # a later change to the tail: the block is replaced word for word
+    T = '<script id="gc-patch-paydetail">'
+    a = src.index(T) + len(T); b = src.index('\n</script>', a)
+    if src[a:b] == JS.rstrip('\n'):
+        print('already patched'); sys.exit(0)
+    open(path, 'w', encoding='utf-8').write(src[:a] + JS.rstrip('\n') + src[b:])
+    print('patched PAYDETAIL (block refreshed)'); sys.exit(0)
 assert JS.startswith('/*' + MARK)
 def once(s, old, new):
     assert s.count(old) == 1, ('anchor count != 1', old[:90], s.count(old))

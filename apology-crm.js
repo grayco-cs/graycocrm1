@@ -59,6 +59,7 @@ function onClick(ev){
 var shown = false;
 function check(){
   var on = !!(D.querySelector('#_gcApprOv ._apList') || D.getElementById('gc-apx-mount'));
+  if (!on && card && card.parentNode) card.parentNode.removeChild(card);   /* owner 12/21 "this is on every page": it lives on Approvals only */
   if (on && (!shown || (card && !card.isConnected))) load().then(paint);
   shown = on;
 }

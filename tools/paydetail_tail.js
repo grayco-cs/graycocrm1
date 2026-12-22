@@ -221,6 +221,9 @@ var CSS = '#gc-pd{position:fixed;top:64px;right:12px;width:400px;max-width:calc(
   '#gc-pd .msg{font-size:12px;margin-top:6px}#gc-pd .bad{color:#b91c1c}#gc-pd .good{color:#15803d}#gc-pd .warn{color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 8px;font-size:12px;margin:8px 0}' +
   '#gc-pd .hist{font-size:12px;color:#334155;border-top:1px solid #f1f5f9;padding:5px 0}#gc-pd .hist s{color:#94a3b8}#gc-pd .tabs{display:flex;gap:6px;margin:4px 0 2px}#gc-pd .tabs button.on{background:#f1f5f9;border-color:#94a3b8}' +
   '.gc-pd-btn{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:4px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer;margin-left:4px;white-space:nowrap;font-family:inherit}' +
+  /* owner 12/21 "buttons should all be same and use cursor hand": every button on an invoice row is the same size and look */
+  'td.gc-inv-acts button{display:inline-flex!important;align-items:center;justify-content:center;height:26px!important;min-height:26px!important;min-width:0!important;margin:2px 4px 2px 0!important;padding:0 9px!important;box-sizing:border-box;border:1px solid #cbd5e1!important;border-radius:6px!important;background:#fff!important;color:#0f172a!important;font:600 11px Inter,Arial,sans-serif!important;text-transform:none!important;letter-spacing:0!important;white-space:nowrap;vertical-align:middle;cursor:pointer!important}td.gc-inv-acts button:hover{background:#f1f5f9!important;border-color:#94a3b8!important}td.gc-inv-acts>div{display:inline!important}' +
+  ':where(button:not(:disabled),[role="button"],summary,select){cursor:pointer}' +
   '@media (max-width:600px){#gc-pd{top:auto;bottom:0;right:0;left:0;width:auto;max-width:none;max-height:85vh;border-radius:14px 14px 0 0}}';
 function css(){ if (D.getElementById('gc-pd-css')) return; var st = D.createElement('style'); st.id = 'gc-pd-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
 var UI = null;
@@ -320,6 +323,7 @@ function fiberKey(el){ try { for (var k in el) if (k.indexOf('__reactFiber') ===
 function mkBtn(id){ var b = D.createElement('button'); b.type = 'button'; b.className = 'gc-pd-btn'; b.setAttribute('data-pd-open', id); b.title = 'Payment details — date, amount, method, check #, PDF'; b.textContent = '💳 Payment details'; return b; }
 function paint(){
   if (W.__GC_IS_TYPING__ === true && D.activeElement && D.activeElement.closest && D.activeElement.closest('table')) return;
+  css();   /* owner 12/21: the row button was a bare browser button until a sheet had been opened once */
   var ok = canUse();
   if (!ok) { [].forEach.call(D.querySelectorAll('.gc-pd-btn'), function(x){ x.remove(); }); return; }
   var byId = null;
@@ -327,12 +331,12 @@ function paint(){
   for (var i = 0; i < rows.length; i++) {
     var tr = rows[i], k = fiberKey(tr); if (!k) continue;
     var have = tr.querySelector('.gc-pd-btn');
-    if (have && have.getAttribute('data-pd-open') === k) continue;
+    if (have && have.getAttribute('data-pd-open') === k) { if (!have.parentNode.classList.contains('gc-inv-acts')) have.parentNode.classList.add('gc-inv-acts'); continue; }
     if (!byId) { byId = {}; invoices().forEach(function(r){ byId[String(r.id)] = r; }); }
     if (!byId[k]) { if (have) have.remove(); continue; }
     var cell = tr.lastElementChild; if (!cell || !/EDIT|Save/.test(cell.textContent || '')) continue;
     if (have) have.remove();
-    cell.appendChild(mkBtn(k));
+    cell.classList.add('gc-inv-acts'); cell.appendChild(mkBtn(k));
   }
   /* the job page's invoice list (patch APPRDOC's placeholders) */
   [].forEach.call(D.querySelectorAll('[data-apxd-line^="inv|"]'), function(sp){

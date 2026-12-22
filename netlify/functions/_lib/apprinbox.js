@@ -420,8 +420,8 @@ async function slimSweep(opts){
     return ch ? { list: l, check: function(){ return true; } } : null;
   });
   if (r && r.ok === false) out.ok = false;
-  /* owner 12/21: a "possible duplicate" is never asked — the ones still waiting are archived with the reason (nothing merged, nothing deleted) */
-  const isDup = function(y){ return !!y && y.kind === 'dup_review' && y.status === 'waiting'; };
+  /* owner 12/21: the same file on two jobs is not a duplicate — those cards are archived with the reason (nothing merged, nothing deleted) */
+  const isDup = function(y){ return !!y && y.status === 'waiting' && SL.twoJobsDup(y); };
   let n = 0;
   const r2 = await D.kvListUpdate('gc_approval_queue', function(l){
     n = l.filter(isDup).length; if (!n) return null;

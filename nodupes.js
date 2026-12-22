@@ -83,12 +83,24 @@ function repointElsewhere(kind, from, to, skipKey){
   return n;
 }
 
-/* owner 12/21: "it's either a duplicate or it's not, I don't want to approve these at all" — a pair that is not an exact copy is not a
-   duplicate: both stay, nobody is asked (kept in state() for a look in the console) */
+/* the likely pairs → one card each on ✅ Approvals (batched within this moment; never a timer) */
+var PEND = [], SENDING = false;
+function api(){ return typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch; }
+function sendLikely(){
+  SENDING = false; var pairs = PEND.splice(0, 10); if (!pairs.length) return;
+  try {
+    var p = api().call(W, '/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'queue', kind: 'dup_review', pairs: pairs }) });
+    Promise.resolve(p).then(function(r){ return r && r.json ? r.json() : null; }).then(function(j){ STATE.lastSend = j; }, function(){});
+  } catch (e) { warn(e); }
+}
+function slim(kind, r){ var G = C(), o = { id: s(r.id), line: G.describe(kind, r) }; ['createdAt', 'created', 'pid', 'projectId', 'jobId', 'amt', 'amount', 'total', 'contract'].forEach(function(k){ if (r[k] != null && s(r[k]) !== '' && typeof r[k] !== 'object') o[k] = r[k]; }); return o; }
 function askLikely(listKey, l){
   if (ASKED[l.pairKey]) return; ASKED[l.pairKey] = 1;
   if (l.kind === 'job' && (l.b.dupQuestion || l.b.dupjobOk || l.b._dupOk)) return;   /* the job guards already asked a person */
+  var G = C();
+  PEND.push({ kind: l.kind, listKey: listKey, a: slim(l.kind, l.a), b: slim(l.kind, l.b), same: l.same, differs: l.differs, money: Math.max(Math.abs(G.norm.cents(l.a.amt || l.a.amount || 0)), Math.abs(G.norm.cents(l.b.amt || l.b.amount || 0))) });
   STATE.likely.push({ kind: l.kind, a: s(l.a.id), b: s(l.b.id), title: l.title, at: new Date().toISOString() }); if (STATE.likely.length > 50) STATE.likely.shift();
+  if (!SENDING) { SENDING = true; Promise.resolve().then(sendLikely); }
 }
 
 /* ── 1. the guard: the list about to be written (next) against the one on screen (prev) ── */
@@ -137,7 +149,7 @@ function applyMerge(a){
   if (s(dup.mergedInto) === s(keep.id)) return { ok: true, note: 'already merged' };
   if (!G.live(keep)) return { ok: false, note: 'the record to keep is archived' };
   var kind = s(d.kind) || G.kindOf(lk, keep), j1 = s(keep.pid || keep.projectId || keep.jobId), j2 = s(dup.pid || dup.projectId || dup.jobId);
-  if (!/^(job|lead|customer)$/.test(kind) && j1 && j2 && j1 !== j2) return { ok: false, note: 'on two different jobs: each job keeps its own' };   /* owner 12/21: the same file on two jobs is not a duplicate */
+  if (/^(document|photo)$/.test(kind) && j1 && j2 && j1 !== j2) return { ok: false, note: 'on two different jobs: each job keeps its own' };   /* owner 12/21: the same file on two jobs is not a duplicate */
   var m = G.merge(kind, keep, dup, { by: s(a.approvedBy) || 'Duplicate guard', why: s(d.why) || 'duplicate' });
   if (!m.ok) return { ok: false, note: m.reason };
   try {

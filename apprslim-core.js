@@ -81,8 +81,21 @@ function autoAllowed(kind, rules){
   var r = rules && rules.rules && rules.rules[k];
   return !!(r && r.on === true && !r.paused && !(rules && rules.paused));
 }
+/* owner 12/21: "admin definitely doesn't approve basic office type things like possible duplicates, that's office": the office's own inside
+   work leaves an admin's list, on the ✅ queue too. Not here: customer messages and portal papers (the owner has not said), money, contracts,
+   change orders, payroll, access. Nobody in the office role → they stay with the admin. */
+var OFFICE_BASIC = {}; ['dup_review', 'clockout_review', 'w9_reply', 'sub_doc_request', 'gcp_coi', 'portal_signup', 'lead_assign', 'assign_estimator', 'assign_pm'].forEach(function(k){ OFFICE_BASIC[k] = 1; });
+function officeBasic(c){ var m = (c && c.meta) || {}; return !!(c && OFFICE_BASIC[low(c.kind)] && m.payroll !== true && m.adminOnly !== true && c.adminOnly !== true && m.welcomeAppr !== true); }
+/* a "possible duplicate" that is one file (or photo) on two jobs: each job keeps its own */
+function twoJobsDup(c){
+  if (!c || low(c.kind) !== 'dup_review') return false;
+  var d = (c.meta && c.meta.dup) || {};
+  if (d.kind) return /^(document|photo)$/.test(d.kind) && Array.isArray(d.differs) && d.differs.indexOf('job') > -1;
+  return /^possible duplicate (document|photo)\b.*differs in (.*, )?job\b/i.test(s(c.title));
+}
 function classOf(c){
   var w = words(c), k = w.k, key = w.key, t = w.t, m = (c && c.meta) || {};
+  if (officeBasic(c)) return { cls: 'route', role: 'office', why: 'the office’s' };
   if (m.welcomeAppr === true || /golive|welcome_?appr|customer_welcome|portal_invite/.test(k)) return { cls: 'owner', also: ['office'], why: 'welcome / portal invite (data-entry mode: admins and the office)' };
   if (/^(td:)?(pay|f941):/.test(key) || OWNER_RE.test(k) || OWNER_TITLE.test(t) || m.overLimit === true || c.overLimit === true) return { cls: 'owner', also: [], why: 'owner-only' };
   if (/^(td:)?(hold|cc|money):/.test(key) || OFFICE_RE.test(k) || (/^td:/.test(key) && OFFICE_TITLE.test(t)) || /^td:hot1:asg/.test(key)) return { cls: 'route', role: 'office', why: 'the office’s' };
@@ -134,7 +147,7 @@ function dedupe(cards){
 var CLOSED = /^(closed|complete|completed|lost|cancel+ed|archived|void|dead)$/;
 function doneWhy(c, ctx){
   if (!c) return '';
-  if (low(c.kind) === 'dup_review') return 'not an exact copy, so not a duplicate';   /* owner 12/21: never asked */
+  if (twoJobsDup(c)) return 'the same file on two jobs is not a duplicate';
   if (c.status && !/^(waiting|pending|pending_pm|escalated|draft|pm_review|sending|open|)$/.test(low(c.status))) return 'already ' + low(c.status);
   var p = job(ctx, c.pid);
   if (p && (p.deleted || p.archived || p.archivedAt || CLOSED.test(low(p.status)))) return 'the job is ' + (p.deleted ? 'deleted' : p.archived || p.archivedAt ? 'archived' : low(p.status));
@@ -154,8 +167,8 @@ function slim(cards, who, ctx, now, opt){
   var d = opt.noTidy ? { cards: live, dups: [] } : dedupe(live); out.archived = out.archived.concat(d.dups);
   d.cards.forEach(function(c){
     var k = classOf(c), to = routeFor(c, ctx);
-    var routed = admin && !c.noRoute && k.cls === 'route' && to && !(to.name && isMe(to, who)) && !(to.role === 'admin');
-    if (routed) { var age = businessDays(+c.since || 0, now), r = Object.assign({}, c, { routedTo: to, ageBd: age }); if (age >= bd) out.overdue.push(r); else out.routedAway.push(r); return; }
+    var routed = admin && (!c.noRoute || officeBasic(c)) && k.cls === 'route' && to && !(to.name && isMe(to, who)) && !(to.role === 'admin');
+    if (routed) { var age = businessDays(+c.since || 0, now), r = Object.assign({}, c, { routedTo: to, ageBd: age }); if (age >= bd && low(c.kind) !== 'dup_review') out.overdue.push(r); else out.routedAway.push(r); return; }
     out.kept.push(c);
     var also = k.cls === 'owner' ? (k.also || []) : (to ? [to.role] : []);
     var shared = c.shared === true || also.filter(function(r){ return r !== who.role; }).length > 0 || (!admin && k.cls === 'owner' && who.role !== 'admin' && !/office/.test(who.role));
@@ -175,6 +188,6 @@ function overdueLine(list){
   var L = { pm: 'PMs', office: 'the office', estimator: 'estimators', marketing: 'the Marketing Manager' };
   return n + ' approval' + (n === 1 ? '' : 's') + ' overdue with others (' + OVERDUE_BD + '+ business days): ' + Object.keys(by).map(function(r){ return (L[r] || r) + ' ' + by[r]; }).join(' · ');
 }
-return { TYPES: TYPES, TYPE_L: TYPE_L, OVERDUE_BD: OVERDUE_BD, PROPOSED_AUTO: PROPOSED_AUTO, typeOf: typeOf, classOf: classOf, routeFor: routeFor, businessDays: businessDays,
+return { TYPES: TYPES, TYPE_L: TYPE_L, OVERDUE_BD: OVERDUE_BD, PROPOSED_AUTO: PROPOSED_AUTO, typeOf: typeOf, classOf: classOf, officeBasic: officeBasic, twoJobsDup: twoJobsDup, routeFor: routeFor, businessDays: businessDays,
   dedupe: dedupe, sigOf: sigOf, doneWhy: doneWhy, slim: slim, groupByType: groupByType, overdueLine: overdueLine, autoAllowed: autoAllowed };
 });

@@ -51,6 +51,8 @@ async function collect(now){
     if (moneyKind(x)) moneyAdd(it, amtOf(x));   /* NOTIFYROUTE */
     const offK = OK4.isOfficeKind(x), adminOnly = OK4.isAdminOnly(x);   /* patch APOFFICE4: a customer-facing kind is the office's own at once, any step; money / permission kinds never */
     if (offK) officeCust.forEach(function(e){ add(e, it); });
+    /* owner 12/21: "admin definitely doesn't approve basic office type things": with somebody in the office, those are never an admin's */
+    if (offK && officeCust.length && require('./apprslim.js').officeBasic(x) && (x.step !== 'pm' || !staffEmail(x.pmEmail) || !pmTakes(x.pmEmail) || admins.some(function(e){ return low(e) === low(x.pmEmail); }))) return;
     const coK = require('./ownrules.js').isCoKind(x);   /* patch OWNRULES (owner 12/9): a change order is the PM's, else the office's — never an Owner's */
     if (coK && x.step !== 'pm') { if (!offK) office.forEach(function(e){ add(e, it); }); return; }
     if (x.step === 'pm') { if (staffEmail(x.pmEmail) && pmTakes(x.pmEmail)) add(x.pmEmail, it); else (coK ? office : pmFallback).forEach(function(e){ add(e, it); }); if (!offK && !adminOnly) optional(); return; }   /* patch APOFFICE2: the office may take the PM step at once — one count line, not in her list */
