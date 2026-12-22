@@ -2033,6 +2033,11 @@ function goTab(k){ TAB = k; JOB = null; draw(); window.scrollTo(0, 0); try { if 
 function draw(){
   if (JOB) return drawJob();
   var main = document.getElementById('main'); main.innerHTML = '';
+  if (!HOME) {   /* 12/22: a tab tapped before the home has loaded (slow signal, or the first try failed): wait for it, never a page error */
+    main.appendChild(h('div', { class: 'skel', 'data-home-wait': '1' })); markTabs();
+    if (session && !HOMING) { HOMING = true; reloadHome().then(function(){ HOMING = false; }); }
+    return;
+  }
   if (TAB === 'jobs') TAB = 'home';   /* patch SUBSIMPLE: Jobs is the first tab (home) */
   var parts = TAB === 'sched' ? schedTab() : TAB === 'bids' ? bidsTab() : TAB === 'pay' ? payTab() : TAB === 'papers' ? papersTab() : TAB === 'dash' ? dashTab() : TAB === 'more' ? moreTab() : home();   /* patch SUBSIMPLE3: + 🏠 Home · ☰ More */
   if (HOME && HOME.kind === 'partner') { var dnb = dnBanner(); if (dnb) main.appendChild(dnb); }   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied — at the top of every tab */
@@ -2043,6 +2048,7 @@ function draw(){
   if (TAB === 'home') { var a2l = a2Line(); if (a2l) main.appendChild(a2l); }   /* patch A2HS */
   markTabs();
 }
+var HOMING = false;
 function reloadHome(){ return api('p-home').then(function(r){ HOME = r; if (!JOB) draw(); paintHello(); }, function(){}); }
 function paintHello(){
   var me = HOME.me || {};

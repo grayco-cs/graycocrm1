@@ -207,6 +207,7 @@ try {
   ok(e4.method === 'ACH' && /Office Demo/.test(e4.by || '') && /^\d{4}-\d{2}-\d{2}T/.test(e4.at || '') && /^\d{4}-\d{2}-\d{2}$/.test(e4.date || ''), 'the payment is in the payments store with the method, the amount, the date, who recorded it and when', e4);
   ok(p4c.some(x => Math.abs(+x.amount - 3000) < 0.01 && x.method === 'ACH' && /Office Demo/.test(x.by || '')), '…and in the cloud', { p4c, cloudInv: ((cget('invs') || []).find(x => x.id === 'I4') || {}).status });
   await O.ev(() => { try { window.gcPaymentLedger.close(); } catch (e) {} }); await sleep(2500);
+  for (let i = 0; i < 80 && !/^complet/i.test((await projOf(O, 'P4')).status || ''); i++) await sleep(500);   /* a save lands within ~40 s on a slow computer */
   const i4 = await invOf(O, 'I4'), j4 = await projOf(O, 'P4');
   ok(/^paid$/i.test(i4.status) && /^complet/i.test(j4.status) && j4.pmCloseout && j4.pmCloseout.how === 'paid', 'paid in full by the recorded payment → the invoice paid, the job Completed', { inv: i4.status, job: j4.status, co: j4.pmCloseout || null, by: j4.completedBy || null, cloud: ((cget('projects') || []).find(x => x.id === 'P4') || {}).pmCloseout || null });
   ok((await O.ev(() => (window.__q || []).filter(x => x.pid === 'P4' && x.o.via === 'paid in full').length)) === 1, 'the commission for it is queued once');
