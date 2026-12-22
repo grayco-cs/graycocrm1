@@ -92,8 +92,18 @@ ok('the single-plan quote still works', r.status === 200 && APPROVALS.filter(fun
 console.log('3. the portal');
 let A = await X.readAll();
 let v = await X.view(A, A.data.projects[0]);
-/* patch CUSTHOME (owner: not finished yet): the plans card is Hidden company-wide until an admin turns it On (custhome-core.js, def 'hidden') */
-ok('GrayCo Care is Hidden company-wide by default: the portal gets no plan, no price, no contract', v.ok && v.maint.offered === false && !v.maint.plans && !v.maint.contracts && !/260|Gutter/.test(JSON.stringify(v)));
+/* owner 12/22: "maintenance plans quotes on portal are default off but we can add them in" */
+ok('plans are off company-wide, but a plan WE quoted on this job is on their portal with its price', v.ok && v.maint.contracts && v.maint.contracts.filter(function(c){ return c.status === 'quoted'; }).length === 4 && /260/.test(JSON.stringify(v)), JSON.stringify(v).slice(0, 300));
+ok('…and only those: no other plan is offered', !(v.maint.plans || []).length && !(v.maint.alacarte || []).length);
+const P0 = Object.assign({}, P, { id: 'job2', name: 'Sample Porch' }); KV.projects = [P, P0];
+let A0 = await X.readAll(), v0 = await X.view(A0, P0);
+ok('a job with no quote: still off', v0.maint.offered === false && !v0.maint.contracts && !v0.maint.plans);
+v0 = await X.view(A0, Object.assign({}, P0, { portalShow: { plans: 'on' } }));
+ok('"Show" on one job adds the plans to that job’s portal', v0.maint.offered === true && v0.maint.plans.length > 0);
+const PH = Object.assign({}, P, { id: 'job3', portalShow: { plans: 'off' } }); KV.projects = [P, P0, PH];
+r = await X.staffAct({ action: 'quote', pid: 'job3', planId: 'whole', price: 900 }, PM);
+ok('a job set to "Hide": the quote is refused with what to do, never a link that shows nothing', r.status === 409 && /Hide/.test(r.out.error) && !KV.gc_maint.some(function(c){ return c.pid === 'job3'; }), JSON.stringify(r.out));
+KV.projects = [P];
 KV.gc_portal_settings = { home: { plans: 'on' }, plans: true };   /* the admin turned it On */
 A = await X.readAll(); v = await X.view(A, A.data.projects[0]);
 const qc = v.maint.contracts.filter(function(c){ return c.status === 'quoted'; });

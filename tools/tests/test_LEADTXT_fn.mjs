@@ -68,8 +68,11 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   console.log('1. every lead text carries the code + the GOOD / BAD hint');
   reset();
   await SA.leads([{ id: 'LSA1', key: 'LSA1', title: 'Roof', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSA1: { id: 'LSA1', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false);
+  ok(!to(WES).length && !to(NICK).length && !to(STEVEN).length && !to(GLENN).length, 'ASGTEXT (owner 12/22): a new Google lead nobody has yet texts nobody', sent);
+  reset();
+  await SA.leads([{ id: 'LSA1', key: 'LSA1', title: 'Roof', source: 'Google LSA', emergency: true, contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSA1: { id: 'LSA1', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => true);
   let b = (to(WES)[0] || {}).body || '';
-  ok(b.indexOf('Google LSA lead ' + code('LSA1')) > 0 && b.indexOf('Reply GOOD ' + code('LSA1') + ' / BAD ' + code('LSA1') + '.') > 0 && b.length <= 459, 'Google LSA lead: code + "Reply GOOD <code> / BAD <code>" (≤ 459 — LEADINFO: 3 segments with what they said)', b);
+  ok(b.indexOf(code('LSA1')) > 0 && b.indexOf('Reply GOOD ' + code('LSA1') + ' / BAD ' + code('LSA1') + '.') > 0 && b.length <= 459, 'a Google LSA emergency: code + "Reply GOOD <code> / BAD <code>" (≤ 459 — LEADINFO: 3 segments with what they said)', b);
   ok(!to('9015550211').some(x => /Reply GOOD/.test(x.body)), 'the customer never sees the GOOD / BAD hint', to('9015550211'));
   sent.length = 0;
   await web('W0', 'Gina Web', '9015550212');
@@ -102,7 +105,7 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   b = (to(NICK)[0] || {}).body || '';
   /* BEFORE (TEXTRULES 12/11): nobody has it → no Owner text. AFTER (LSATEXT2, owner 12/16 "I thought admin get texts for LSA leads"): an LSA
      lead is the exception — every admin is texted, assigned or not; never the PM / estimator */
-  ok(to(NICK).length === 1 && to(WES).length === 1 && !to(STEVEN).length && !to(GLENN).length && /Office Olivia says it's real: "roof leak"/.test(b) && b.indexOf('Reply GOOD ' + code('V1') + ' / BAD ' + code('V1') + '.') > 0, 'LSATEXT2: an office-checked LSA call nobody has yet → both admins once, with the code + hint; no PM', sent);
+  ok(!sent.length, 'ASGTEXT: an office-checked LSA call nobody has yet → no text (the 🔔), until it is given to someone; no PM', sent);
   /* after the first month: the how-to goes, the short hint stays */
   t += 31 * 864e5; sent.length = 0;
   await web('W9', 'Old Timer', '9015550218');
@@ -191,7 +194,7 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   reset();
   for (const [id, nm, ph] of [['L1', 'Lu One', '9015550311'], ['L2', 'Lu Two', '9015550312']]) { t += 60000; await SA.leads([{ id, key: id, title: 'Roof', source: 'Google LSA', contact: { name: nm, phone: ph } }], { [id]: { id, source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false); }
   sent.length = 0;
-  r = await txt(NICK, 'bad bad');
+  r = await txt(NICK, 'BAD ' + code('L1') + '\nBAD ' + code('L2'));   /* ASGTEXT: nobody was texted, so the codes (from the 🔔) are needed */
   ok(r && r.multi && decided.length === 2 && decided.every(d => d.isLsa && !d.good) && ((to(NICK)[0].body.match(/\nDispute [A-Z0-9]{4} .*: https:\/\/ads\.google\.com\/localservices\/leads/g) || []).length === 2), 'two Google LSA BADs → a dispute link for each', to(NICK)[0] && to(NICK)[0].body);
 
   /* a PM answers two of his leads at once */

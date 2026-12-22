@@ -296368,7 +296368,7 @@ function pickHtml(id, val, why, tw, quiet){
 function allHtml(val, hint){
   css();
   return '<div class="gcsh-all" data-gcsh-all><b>Set all files:</b>' + CH.map(function(c){ return '<button type="button" class="gcsh-o' + (val === c.v ? ' on' : '') + '" data-gcsh-allv="' + c.v + '" aria-pressed="' + (val === c.v) + '">' + c.ic + ' ' + c.l + '</button>'; }).join('') +
-    '<span class="gcsh-mut" style="flex:1 1 100%">' + esc(hint || 'Files the rules block stay 🔒 CRM only. 📣 sends ONE message per job listing its files — it waits on ✅ Approvals.') + '</span></div>';
+    '<span class="gcsh-mut" style="flex:1 1 100%">' + esc(hint || '👁 puts it on the portal — nobody is e-mailed. 📣 also sends the customer ONE message when you tap Send. Files the rules block stay 🔒 CRM only.') + '</span></div>';
 }
 /* ✉️ / 📱 for the jobs being told (one job: what is not on file is off, with the reason) */
 function howHtml(h, pids){
@@ -296377,7 +296377,7 @@ function howHtml(h, pids){
   return '<div class="gcsh-how" data-gcsh-how><b>📣 Let the customer know by:</b>' +
     '<label' + (noE ? ' class="off"' : '') + '><input type="checkbox" data-gcsh-hw="email"' + (h.email && !noE ? ' checked' : '') + (noE ? ' disabled' : '') + '>✉️ E-mail' + (noE ? ' <span class="gcsh-mut">(no e-mail on file)</span>' : '') + '</label>' +
     '<label' + (noT ? ' class="off"' : '') + '><input type="checkbox" data-gcsh-hw="text"' + (h.text && !noT ? ' checked' : '') + (noT ? ' disabled' : '') + '>📱 Text' + (noT ? ' <span class="gcsh-mut">(no cell on file)</span>' : '') + '</label>' +
-    '<span class="gcsh-mut" style="flex:1 1 100%">One message ' + (pids.length > 1 ? 'per job (' + pids.length + ' jobs; each uses what is on file)' : 'to the customer') + ' listing the files, with the portal link. It waits on ✅ Approvals — nothing goes out until it is approved there.</span></div>';
+    '<span class="gcsh-mut" style="flex:1 1 100%">One message ' + (pids.length > 1 ? 'per job (' + pids.length + ' jobs; each uses what is on file)' : 'to the customer') + ' listing the files, with the portal link. It goes to the customer when you tap Send (after hours: in the morning).</span></div>';
 }
 function howDefault(pids){ var h = lastHow(); if (pids.length === 1) { var c = contact(pids[0]); if (h.email && !c.email) { h.email = false; if (c.cell) h.text = true; } if (h.text && !c.cell) h.text = false; } return h; }
 function readHow(root, h){ Array.prototype.forEach.call(root.querySelectorAll('[data-gcsh-hw]'), function(cb){ if (!cb.disabled) h[cb.getAttribute('data-gcsh-hw')] = cb.checked; }); return h; }
@@ -296390,13 +296390,13 @@ function notify(pid, files, how, key){
 }
 function sayResult(pid, r, n){
   var p = proj(pid), job = p ? s(p.name) : 'the job';
-  if (r && r.ok) return '📣 ' + job + ': one ' + (r.via === 'email+text' ? 'e-mail + text' : r.via === 'text' ? 'text' : 'e-mail') + ' listing ' + (r.count || n) + ' file' + ((r.count || n) === 1 ? '' : 's') + ' is waiting on ✅ Approvals — nothing goes out until it is approved.' + (r.left ? ' (' + r.left + ' could not be listed: not on the portal.)' : '');
+  if (r && r.ok) return '📣 ' + job + ': one ' + (r.via === 'email+text' ? 'e-mail + text' : r.via === 'text' ? 'text' : 'e-mail') + ' listing ' + (r.count || n) + ' file' + ((r.count || n) === 1 ? '' : 's') + (r.state === 'sent' ? ' was sent to the customer.' : ' is in ✅ Approvals — not sent yet.') /* patch DOCWORDS */ + (r.left ? ' (' + r.left + ' could not be listed: not on the portal.)' : '');
   return '📣 ' + job + ': the customer was not told — ' + s((r && r.error) || 'try again') + ' The files are on the portal.';
 }
 
 /* ── a file's chip (Files & Docs, the post cards) ── */
 function shareOf(d){ return d && d.portalShare === true ? (d.docShare === 'tell' ? 'tell' : 'portal') : 'crm'; }
-function chip(d){ var v = shareOf(d); css(); return '<span class="gcsh-chip ' + v + '" data-gcsh-chip="' + v + '" title="' + (v === 'tell' ? 'On the portal — the customer was told (through ✅ Approvals)' : v === 'portal' ? 'On the customer portal' : 'CRM only — never on a portal') + '">' + (v === 'tell' ? '📣 Portal + told' : v === 'portal' ? '👁 Portal' : '🔒 CRM only') + '</span>'; }
+function chip(d){ var v = shareOf(d); css(); return '<span class="gcsh-chip ' + v + '" data-gcsh-chip="' + v + '" title="' + (v === 'tell' ? 'On the portal — a message to the customer was made' : v === 'portal' ? 'On the customer portal' : 'CRM only — never on a portal') + '">' + (v === 'tell' ? '📣 Portal + told' : v === 'portal' ? '👁 Portal' : '🔒 CRM only') + '</span>'; }
 function docBlock(d){ return block({ name: d.name, path: d.zipPath, cat: d.cat, portalRule: d.portalRule, subMoney: d.subMoney, sub: (s(d.subOnly) || d.hideFromCustomer === true) ? 'A sub’s paper — it stays off the customer’s portal' : '' }); }
 function setDoc(id, fn){ var P = W._gcPostDoc; return P && P._setDoc ? Promise.resolve(P._setDoc(id, fn)) : Promise.reject(new Error('the documents are not loaded yet')); }
 function setShare(id, on){
@@ -296433,7 +296433,7 @@ function paintPending(){
     if (g.sent) return '<div class="gcsh-tell" data-gcsh-told="' + esc(pid) + '">' + esc(g.sent) + '</div>';
     var h = GP.how || howDefault([pid]), hw = howHtml(h, [pid]);
     return '<div class="gcsh-tell" data-gcsh-tell="' + esc(pid) + '"><b>📣 Let the customer know — ' + g.files.length + ' new file' + (g.files.length === 1 ? '' : 's') + ' on ' + esc(p ? p.name : 'the job') + '</b><ul>' + g.files.map(function(f){ return '<li>' + esc(f.name) + '</li>'; }).join('') + '</ul>' + hw +
-      '<button type="button" class="gcsh-btn" data-gcsh-send="' + esc(pid) + '">📣 Send to ✅ Approvals</button></div>';
+      '<button type="button" class="gcsh-btn" data-gcsh-send="' + esc(pid) + '">📣 Send to the customer</button></div>';
   }).join('');
   host.hidden = !pids.length && !Object.keys(GP.pending).some(function(k){ return GP.pending[k].sent; });
 }
@@ -296441,12 +296441,12 @@ function sendPending(pid, btn){
   var g = GP.pending[pid]; if (!g || !g.files.length || g.busy) return;
   var box = btn.closest('[data-gcsh-tell]'), h = readHow(box, Object.assign({}, GP.how || howDefault([pid])));
   if (!h.email && !h.text) { var w = box.querySelector('[data-gcsh-err]') || box.appendChild(D.createElement('div')); w.setAttribute('data-gcsh-err', ''); w.className = 'gcsh-why'; w.textContent = 'Pick ✉️ E-mail or 📱 Text.'; return; }
-  g.busy = true; btn.disabled = true; btn.textContent = 'Sending to ✅ Approvals…';
+  g.busy = true; btn.disabled = true; btn.textContent = 'Sending…';
   rememberHow(h);
   notify(pid, g.files, h, 'pd' + Date.now().toString(36) + '_' + String(pid).replace(/[^A-Za-z0-9]/g, '').slice(0, 12)).then(function(r){
     g.busy = false;
     if (r && r.ok) { var n = g.files.length; g.sent = sayResult(pid, r, n); g.files.forEach(function(f){ setDoc(f.id, function(q){ q.docShare = 'tell'; q.docShareTold = s(r.id); }).catch(function(){}); }); g.files = []; }
-    else { btn.disabled = false; btn.textContent = '📣 Send to ✅ Approvals'; var w2 = box.querySelector('[data-gcsh-err]') || box.appendChild(D.createElement('div')); w2.setAttribute('data-gcsh-err', ''); w2.className = 'gcsh-why'; w2.textContent = s((r && r.error) || 'Not queued — try again.'); return; }
+    else { btn.disabled = false; btn.textContent = '📣 Send to the customer'; var w2 = box.querySelector('[data-gcsh-err]') || box.appendChild(D.createElement('div')); w2.setAttribute('data-gcsh-err', ''); w2.className = 'gcsh-why'; w2.textContent = s((r && r.error) || 'Not queued — try again.'); return; }
     paintPending();
   });
 }
@@ -311808,6 +311808,8 @@ function css(){
   if (D.getElementById('gcpr-css')) return;
   var x = D.createElement('style'); x.id = 'gcpr-css';
   x.textContent = '.gcpr{box-sizing:border-box;max-width:100%;margin:8px 0;padding:10px 12px;border:1px solid #e5e7eb;border-left:4px solid #b45309;border-radius:10px;background:#fff;color:#111827;font:13px Inter,-apple-system,Arial,sans-serif}' +
+    '#ej-pt.gcpr{grid-column:1/-1;flex:1 1 100%;width:100%;padding:0;margin:6px 0}#ej-pt.gcpr #ej-pt-body{padding:2px 14px 14px}#ej-pt.gcpr .gcpr-dd{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:8px 12px;border:0;border-radius:8px;background:transparent;color:#111827;font:14px Inter,-apple-system,Arial,sans-serif;text-align:left;cursor:pointer}#ej-pt.gcpr .gcpr-dd:hover{background:#fffbeb}#ej-pt.gcpr .gcpr-dd .t{flex:1;min-width:0}#ej-pt.gcpr .gcpr-dd small{display:block;margin-top:3px;font-size:12px;color:#4b5563;line-height:1.35}#ej-pt.gcpr .gcpr-dd small.w{color:#b42318;font-weight:700}#ej-pt.gcpr .gcpr-dd .o{flex:0 0 auto;border:1px solid #d1d5db;border-radius:8px;background:#fff;padding:8px 12px;font-weight:700;font-size:12.5px;white-space:nowrap}' +
+    '#ej-pt.gcpr label.l{margin:12px 0 4px}#ej-pt.gcpr select,#ej-pt.gcpr input[type=text],#ej-pt.gcpr input[type=number]{padding:7px 9px}#ej-pt.gcpr .sec{margin:16px 0 4px}#ej-pt.gcpr .it{padding:6px 0}#ej-pt.gcpr .add{margin:6px 0 8px}#ej-pt.gcpr .b{padding:5px 12px}#ej-pt.gcpr .gcpt2-terms{margin:4px 0 8px}#ej-pt.gcpr .gcps{padding:10px 12px;margin:10px 0}' +
     '.gcpr h4{margin:0 0 6px;font-size:14px}.gcpr label.l{display:block;font-size:11px;font-weight:700;color:#4b5563;margin:8px 0 3px}.gcpr select,.gcpr input[type=text],.gcpr input[type=number],.gcpr input[type=tel]{box-sizing:border-box;max-width:100%;min-height:38px;padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font-size:14px}' +
     '.gcpr .it{display:flex;gap:8px;align-items:flex-start;padding:4px 0;border-top:1px solid #f3f4f6;font-size:12.5px;line-height:1.35}.gcpr .it input{margin-top:2px;min-width:18px;min-height:18px}.gcpr .why{display:block;color:#92400e;font-size:11.5px}' +
     '.gcpr .add{display:flex;gap:6px;margin:4px 0 8px}.gcpr .add input{flex:1;min-width:0}.gcpr .b{min-height:36px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12.5px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer}' +
@@ -311823,10 +311825,14 @@ function paint(){
   var coP = payOf(Object.assign({}, e, { payTerms: null }), S2.key), src = !st.pay ? 'co' : (st.pay.by === 'mine' ? 'mine' : 'custom'), fin = !!(st.pay && st.pay.final === 'completion');
   var rev = ''; try { rev = T() && T().reviewFor ? T().reviewFor(S2.job || { companyId: '' }) : 'x'; } catch (x) { rev = 'x'; }
   var sec = function(sc, title){ var L = S2.items.filter(function(x){ return x.sect === sc; });
-    return '<div class="sec">' + title + '</div>' + L.map(function(x){ return '<label class="it"><input type="checkbox" data-pt-ck="' + esc(x.id) + '"' + (x.on ? ' checked' : '') + '><span>' + (x.head ? '<b>' + esc(x.head) + '</b> ' : '') + esc(x.text.length > 220 ? x.text.slice(0, 217) + '…' : x.text) + (x.why ? '<span class="why">' + esc(x.why) + '</span>' : '') + '</span></label>'; }).join('') +
-      '<div class="add"><input type="text" data-pt-addtext="' + sc + '" placeholder="+ add your own ' + (sc === 'excl' ? 'exclusion' : sc === 'note' ? 'note' : 'clause') + '" aria-label="Add ' + sc + '"><button type="button" class="b" data-pt-add="' + sc + '">+ add</button></div>'; };
+    var addRow = '<div class="add"><input type="text" data-pt-addtext="' + sc + '" placeholder="+ add your own ' + (sc === 'excl' ? 'exclusion' : sc === 'note' ? 'note' : 'clause') + '" aria-label="Add ' + sc + '"><button type="button" class="b" data-pt-add="' + sc + '">+ add</button></div>';
+    return '<div class="sec">' + title + '</div>' + addRow + L.map(function(x){ return '<label class="it"><input type="checkbox" data-pt-ck="' + esc(x.id) + '"' + (x.on ? ' checked' : '') + '><span>' + (x.head ? '<b>' + esc(x.head) + '</b> ' : '') + esc(x.text.length > 220 ? x.text.slice(0, 217) + '…' : x.text) + (x.why ? '<span class="why">' + esc(x.why) + '</span>' : '') + '</span></label>'; }).join(''); };
   var cr = S2.kind === 'commercial' && T() && T().comRole ? T().comRole(S2.job, e) : null, crk = S2.key === COMGC ? 'gc' : 'sub';
-  var h = '<h4>📋 Terms on this proposal</h4>' +
+  /* patch TERMSDROP: one line, closed until it is tapped (per proposal); the defaults print either way */
+  var cnt = function(sc, one, many){ var n = S2.items.filter(function(x){ return x.sect === sc && x.on; }).length; return n + ' ' + (n === 1 ? one : many); }, own = st.add.filter(function(a){ return a && st._fe[a.id] !== false; }).length, off = '';
+  try { if (S2.plan.rows && W._gcPayTerms && W._gcPayTerms.calc && num(S2.plan.total) > 0 && !W._gcPayTerms.calc(S2.plan.rows, S2.plan.total).ok) off = 'the payment schedule does not add up'; } catch (x) {}
+  if (cr && !cr.sure && !val('ej-ptpl')) off = off || 'pick GC or subcontractor';
+  var h = '<button type="button" class="gcpr-dd" data-pt-dd aria-expanded="' + !!st.open + '" aria-controls="ej-pt-body"><span class="t"><b>📋 Terms on this proposal</b><small data-pt-sum>' + esc((S2.plan.key === 'oncomp' ? 'Pay on completion' : 'Draw schedule') + ' · ' + P.label + ' · ' + cnt('note', 'note', 'notes') + ' · ' + cnt('excl', 'exclusion', 'exclusions') + (own ? ' · ' + own + ' of your own' : '')) + '</small>' + (off ? '<small class="w" data-pt-warn>⚠ ' + esc(off) + '</small>' : '') + '</span><span class="o">' + (st.open ? 'Close ▴' : 'Change or add ▾') + '</span></button><div id="ej-pt-body"' + (st.open ? '' : ' hidden') + '>' +
     (cr ? '<label class="l" for="ej-pt-crole">Commercial — GrayCo is</label><select id="ej-pt-crole"><option value="sub"' + (crk === 'sub' ? ' selected' : '') + '>the subcontractor (to another GC)</option><option value="gc"' + (crk === 'gc' ? ' selected' : '') + '>the GC (direct to the owner / client)</option></select>' + (!cr.sure && !val('ej-ptpl') ? '<div class="note" data-pt-crole-guess>Not sure from the job — picked "subcontractor". Switch it here if GrayCo is the GC.</div>' : '') : '') +
     '<label class="l" for="ej-pt-cust">Customer type</label><select id="ej-pt-cust">' + TYPES.map(function(t){ return '<option value="' + t[0] + '"' + (t[0] === S2.cust ? ' selected' : '') + '>' + esc(t[1]) + '</option>'; }).join('') + '</select>' +
     (canOnComp() ? '<div class="add" data-pt-oncomp-row style="display:block">' + (function(){ var oc = S2.plan.key === 'oncomp', du = num(P.days) === 30 ? 30 : 15;   /* patch PAYTERMS2 (owner 12/17): Draw schedule | Pay on completion, due in 15 | 30 days */
@@ -311843,7 +311849,7 @@ function paint(){
     (S2.plan.rows && W._gcPayTerms ? W._gcPayTerms.editorHtml('builder', { key: S2.plan.key, rows: S2.plan.rows, total: S2.plan.total, tplKey: S2.key }) : '<div class="sec" style="font-weight:500">' + S2.plan.draws.map(function(d){ return esc(drawLine(d)); }).join('<br>') + '</div>') +   /* patch PAYTERMS: the schedule editor */
     (rev ? '' : '<div class="note" data-pt-norev>⭐ No Google review link for this company — add your Google review link in settings (📣 Marketing / the company\'s Marketing accounts) and it prints with its QR.</div>') +
     sec('note', 'Notes') + sec('excl', 'Exclusions') + sec('clause', 'Contract clauses') +
-    (isAdmin() ? '<button type="button" class="b" data-pt-rules>⚙ Rules (admin)</button>' : '');
+    (isAdmin() ? '<button type="button" class="b" data-pt-rules>⚙ Rules (admin)</button>' : '') + '</div>';
   if (box.__h !== h) { box.innerHTML = h; box.__h = h; }
 }
 function mount(){
@@ -311877,9 +311883,11 @@ D.addEventListener('change', function(ev){
   if (st && t.id === 'ej-cphone') { st.phone = s(t.value); return; }
   if (t.closest && (t.closest('#ej-pt') || t.id === 'ej-ptpl' || t.id === 'ej-type' || t.id === 'ej-gc' || /^ej-|line/.test(t.id || '') || t.closest('table'))) soon();
 }, true);
+D.addEventListener('keydown', function(ev){ var t = ev.target; if (ev.key !== 'Enter' || !t || !t.getAttribute || !t.getAttribute('data-pt-addtext')) return; ev.preventDefault(); var sc = t.getAttribute('data-pt-addtext'), b = D.querySelector('[data-pt-add="' + sc + '"]'); if (b) b.click(); var n = D.querySelector('[data-pt-addtext="' + sc + '"]'); if (n) n.focus(); }, true);   /* patch TERMSDROP: Enter adds it */
 D.addEventListener('input', function(ev){ var t = ev.target; if (t && t.id === 'ej-cphone') { var st = slotState(); if (st) st.phone = s(t.value); } }, true);
 D.addEventListener('click', function(ev){
-  var b = ev.target && ev.target.closest ? ev.target.closest('[data-pt-add],[data-pt-rules],[data-pt-mydef],[data-pt-oncomp],[data-pt-terms],[data-pt-due]') : null; if (!b) return;
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-pt-dd],[data-pt-add],[data-pt-rules],[data-pt-mydef],[data-pt-oncomp],[data-pt-terms],[data-pt-due]') : null; if (!b) return;
+  if (b.hasAttribute('data-pt-dd')) { ev.preventDefault(); var sd = slotState(); if (!sd) return; sd.open = !sd.open; paint(); var bd = D.querySelector('#ej-pt [data-pt-dd]'); if (bd) bd.focus(); return; }   /* patch TERMSDROP */
   if (b.hasAttribute('data-pt-terms') || b.hasAttribute('data-pt-due')) { ev.preventDefault(); var s9 = slotState(); if (!s9 || !canOnComp()) return; var cur9 = state(builderEst()), oc9 = b.hasAttribute('data-pt-due') || b.getAttribute('data-pt-terms') === 'oncomp', mp9 = myPref();   /* patch PAYTERMS2 */
     if (!oc9) { s9.draw = null; s9.pay = mp9 && mp9.pay && mp9.terms !== 'oncomp' ? prefPay(mp9) : null; s9.payPicked = true; }
     else { var du9 = b.hasAttribute('data-pt-due') ? (+b.getAttribute('data-pt-due') === 30 ? 30 : 15) : (cur9.plan.key === 'oncomp' ? (num(cur9.pay.days) === 30 ? 30 : 15) : (mp9 && num(mp9.due) === 30 ? 30 : 15));

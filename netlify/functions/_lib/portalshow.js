@@ -47,6 +47,9 @@ function commercial(p, cust){
   try { if (require('./portalteam.js').commercial(p, cust || {})) return true; } catch (e) {}
   try { return require('./job-auto.js').groupOf(p) === 'commercial'; } catch (e) { return /commercial|\bti\b|tenant|church|school/i.test(s(p.type) + ' ' + s(p.jobType)); }
 }
+/* PLANADD (owner 12/22: "maintenance plans quotes on portal are default off but we can add them in"): the plans stay off, also when ⚙ Admin hides
+   them for everyone — except on a job where someone added them: its own 🛠 switch says Show, or we quoted a plan there (o.plansAdded; then
+   only the quoted plans show, nothing else is offered: plansQuoted). The job's Hide always wins. */
 /* o: { commercial, gc, plansOn } → { plans, heard, …, commercial, gc, plansOn, mode: { key: 'auto'|'on'|'off' } } */
 function resolve(p, o){
   o = o || {};
@@ -56,10 +59,11 @@ function resolve(p, o){
   CONTENT.forEach(function(k){ auto[k] = has[k] !== false; });   /* patch PORTALJOB: nothing added → hidden */
   const out = { commercial: com, gc: gc, plansOn: o.plansOn === true, mode: {} };
   KEYS.forEach(function(k){ out.mode[k] = ps[k] || 'auto'; out[k] = ps[k] === 'on' ? true : ps[k] === 'off' ? false : auto[k]; });
+  if (o.plansAdded === true && ps.plans !== 'off') { out.plansQuoted = ps.plans !== 'on' && (!auto.plans || !!(o.homeOff && o.homeOff.plans)); out.plans = true; }   /* PLANADD */
   /* patch CUSTHOME: ⚙ Admin → 🏠 Customer portal home — a card the company marked "Hidden (not finished)" is off on every job, whatever the
      job's own pick says (o.homeOff = custhome-core.js hiddenMap) */
   const off = o.homeOff && typeof o.homeOff === 'object' ? o.homeOff : {};
-  out.homeOff = {}; KEYS.forEach(function(k){ if (off[k]) { out[k] = false; out.homeOff[k] = true; } });
+  out.homeOff = {}; KEYS.forEach(function(k){ if (k === 'plans' && ps.plans !== 'off' && (ps.plans === 'on' || o.plansAdded === true)) return; if (off[k]) { out[k] = false; out.homeOff[k] = true; } });
   return out;
 }
 /* what the page gets (no reasons, no company switch): { key: true|false, commercial } */

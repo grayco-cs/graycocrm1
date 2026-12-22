@@ -110,11 +110,14 @@ const ALL_CUST = [];
   g = await api('tok-off', 'GET', { lsaleads: '1' });
   ok(g.__code === 200 && g.defaultPm === 'u-ben' && (g.owners || []).map(o => o.name).join() === 'Ann Owner,Ben Owner', 'the default PM for Google leads = Owner 2 (by role, not stored)', { d: g.defaultPm, o: g.owners, set: getKv('gc_lead_inbox_settings') });
 
-  console.log('1. a Google call → the owners\' text');
+  /* owner 12/22 (ASGTEXT): a new Google lead nobody has texts nobody; the text below is the emergency one (still at once) */
+  world(); T = DAY; await arrive(lead('LI-f1', 0));
+  ok(!toPh(O1).length && !toPh(O2).length && !toPh(PAT).length && !toPh(OFF).length, 'ASGTEXT: a new Google call → no text until it is given to someone', SMS.map(x => [x.To, x.Body]));
+  console.log('1. a Google call → the owners\' 🔔; the code still works from their phone');
   world(); T = DAY;
   const L1 = lead('LI-f1', 0); const c1 = SA._lsaCode('LI-f1');
-  await arrive(L1);
-  ok(toPh(O1).length === 1 && toPh(O2).length === 1 && toPh(PAT).length === 0 && toPh(OFF).length === 0, 'Owner 1 and Owner 2 get it (by role), nobody else', SMS.map(x => [x.To, x.Body]));
+  await arrive(Object.assign({}, L1, { assigneeEmail: EM.o1 }));   /* given to Owner 1: he gets the text, Owner 2 the 🔔 */
+  ok(toPh(O1).length === 1 && toPh(O2).length === 0 && toPh(PAT).length === 0 && toPh(OFF).length === 0, 'a lead that is Owner 1\'s → only Owner 1 is texted', SMS.map(x => [x.To, x.Body]));
   const b0 = toPh(O1)[0].Body;
     /* BEFORE→AFTER: ≤ 300 characters (LSACALLLINK) → ≤ 3 SMS segments (LEADINFO: the source / facts + "Listen / read all" fit) */
   ok(b0.includes(c1) && /\(901\) 555-7001/.test(b0) && /Roofing — roof repair/.test(b0) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-f1&rec=1/.test(b0) && new RegExp('Reply GOOD ' + c1 + ' / BAD ' + c1).test(b0) && b0.length <= require(path.join(SRC, '_lib/leadinfo.js')).MAX, 'the text: number, job type, ▶ recording, code, "GOOD <code>" — ≤ 3 segments (LEADINFO MAX; LSACALLLINK, owner 12/1: the first-month how-to is the first thing left out when it would not fit)', b0);

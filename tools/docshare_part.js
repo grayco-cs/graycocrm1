@@ -121,7 +121,7 @@ function pickHtml(id, val, why, tw, quiet){
 function allHtml(val, hint){
   css();
   return '<div class="gcsh-all" data-gcsh-all><b>Set all files:</b>' + CH.map(function(c){ return '<button type="button" class="gcsh-o' + (val === c.v ? ' on' : '') + '" data-gcsh-allv="' + c.v + '" aria-pressed="' + (val === c.v) + '">' + c.ic + ' ' + c.l + '</button>'; }).join('') +
-    '<span class="gcsh-mut" style="flex:1 1 100%">' + esc(hint || 'Files the rules block stay 🔒 CRM only. 📣 sends ONE message per job listing its files — it waits on ✅ Approvals.') + '</span></div>';
+    '<span class="gcsh-mut" style="flex:1 1 100%">' + esc(hint || '👁 puts it on the portal — nobody is e-mailed. 📣 also sends the customer ONE message when you tap Send. Files the rules block stay 🔒 CRM only.') + '</span></div>';
 }
 /* ✉️ / 📱 for the jobs being told (one job: what is not on file is off, with the reason) */
 function howHtml(h, pids){
@@ -130,7 +130,7 @@ function howHtml(h, pids){
   return '<div class="gcsh-how" data-gcsh-how><b>📣 Let the customer know by:</b>' +
     '<label' + (noE ? ' class="off"' : '') + '><input type="checkbox" data-gcsh-hw="email"' + (h.email && !noE ? ' checked' : '') + (noE ? ' disabled' : '') + '>✉️ E-mail' + (noE ? ' <span class="gcsh-mut">(no e-mail on file)</span>' : '') + '</label>' +
     '<label' + (noT ? ' class="off"' : '') + '><input type="checkbox" data-gcsh-hw="text"' + (h.text && !noT ? ' checked' : '') + (noT ? ' disabled' : '') + '>📱 Text' + (noT ? ' <span class="gcsh-mut">(no cell on file)</span>' : '') + '</label>' +
-    '<span class="gcsh-mut" style="flex:1 1 100%">One message ' + (pids.length > 1 ? 'per job (' + pids.length + ' jobs; each uses what is on file)' : 'to the customer') + ' listing the files, with the portal link. It waits on ✅ Approvals — nothing goes out until it is approved there.</span></div>';
+    '<span class="gcsh-mut" style="flex:1 1 100%">One message ' + (pids.length > 1 ? 'per job (' + pids.length + ' jobs; each uses what is on file)' : 'to the customer') + ' listing the files, with the portal link. It goes to the customer when you tap Send (after hours: in the morning).</span></div>';
 }
 function howDefault(pids){ var h = lastHow(); if (pids.length === 1) { var c = contact(pids[0]); if (h.email && !c.email) { h.email = false; if (c.cell) h.text = true; } if (h.text && !c.cell) h.text = false; } return h; }
 function readHow(root, h){ Array.prototype.forEach.call(root.querySelectorAll('[data-gcsh-hw]'), function(cb){ if (!cb.disabled) h[cb.getAttribute('data-gcsh-hw')] = cb.checked; }); return h; }
@@ -143,13 +143,13 @@ function notify(pid, files, how, key){
 }
 function sayResult(pid, r, n){
   var p = proj(pid), job = p ? s(p.name) : 'the job';
-  if (r && r.ok) return '📣 ' + job + ': one ' + (r.via === 'email+text' ? 'e-mail + text' : r.via === 'text' ? 'text' : 'e-mail') + ' listing ' + (r.count || n) + ' file' + ((r.count || n) === 1 ? '' : 's') + ' is waiting on ✅ Approvals — nothing goes out until it is approved.' + (r.left ? ' (' + r.left + ' could not be listed: not on the portal.)' : '');
+  if (r && r.ok) return '📣 ' + job + ': one ' + (r.via === 'email+text' ? 'e-mail + text' : r.via === 'text' ? 'text' : 'e-mail') + ' listing ' + (r.count || n) + ' file' + ((r.count || n) === 1 ? '' : 's') + (r.state === 'sent' ? ' was sent to the customer.' : ' is in ✅ Approvals — not sent yet.') /* patch DOCWORDS */ + (r.left ? ' (' + r.left + ' could not be listed: not on the portal.)' : '');
   return '📣 ' + job + ': the customer was not told — ' + s((r && r.error) || 'try again') + ' The files are on the portal.';
 }
 
 /* ── a file's chip (Files & Docs, the post cards) ── */
 function shareOf(d){ return d && d.portalShare === true ? (d.docShare === 'tell' ? 'tell' : 'portal') : 'crm'; }
-function chip(d){ var v = shareOf(d); css(); return '<span class="gcsh-chip ' + v + '" data-gcsh-chip="' + v + '" title="' + (v === 'tell' ? 'On the portal — the customer was told (through ✅ Approvals)' : v === 'portal' ? 'On the customer portal' : 'CRM only — never on a portal') + '">' + (v === 'tell' ? '📣 Portal + told' : v === 'portal' ? '👁 Portal' : '🔒 CRM only') + '</span>'; }
+function chip(d){ var v = shareOf(d); css(); return '<span class="gcsh-chip ' + v + '" data-gcsh-chip="' + v + '" title="' + (v === 'tell' ? 'On the portal — a message to the customer was made' : v === 'portal' ? 'On the customer portal' : 'CRM only — never on a portal') + '">' + (v === 'tell' ? '📣 Portal + told' : v === 'portal' ? '👁 Portal' : '🔒 CRM only') + '</span>'; }
 function docBlock(d){ return block({ name: d.name, path: d.zipPath, cat: d.cat, portalRule: d.portalRule, subMoney: d.subMoney, sub: (s(d.subOnly) || d.hideFromCustomer === true) ? 'A sub’s paper — it stays off the customer’s portal' : '' }); }
 function setDoc(id, fn){ var P = W._gcPostDoc; return P && P._setDoc ? Promise.resolve(P._setDoc(id, fn)) : Promise.reject(new Error('the documents are not loaded yet')); }
 function setShare(id, on){
@@ -186,7 +186,7 @@ function paintPending(){
     if (g.sent) return '<div class="gcsh-tell" data-gcsh-told="' + esc(pid) + '">' + esc(g.sent) + '</div>';
     var h = GP.how || howDefault([pid]), hw = howHtml(h, [pid]);
     return '<div class="gcsh-tell" data-gcsh-tell="' + esc(pid) + '"><b>📣 Let the customer know — ' + g.files.length + ' new file' + (g.files.length === 1 ? '' : 's') + ' on ' + esc(p ? p.name : 'the job') + '</b><ul>' + g.files.map(function(f){ return '<li>' + esc(f.name) + '</li>'; }).join('') + '</ul>' + hw +
-      '<button type="button" class="gcsh-btn" data-gcsh-send="' + esc(pid) + '">📣 Send to ✅ Approvals</button></div>';
+      '<button type="button" class="gcsh-btn" data-gcsh-send="' + esc(pid) + '">📣 Send to the customer</button></div>';
   }).join('');
   host.hidden = !pids.length && !Object.keys(GP.pending).some(function(k){ return GP.pending[k].sent; });
 }
@@ -194,12 +194,12 @@ function sendPending(pid, btn){
   var g = GP.pending[pid]; if (!g || !g.files.length || g.busy) return;
   var box = btn.closest('[data-gcsh-tell]'), h = readHow(box, Object.assign({}, GP.how || howDefault([pid])));
   if (!h.email && !h.text) { var w = box.querySelector('[data-gcsh-err]') || box.appendChild(D.createElement('div')); w.setAttribute('data-gcsh-err', ''); w.className = 'gcsh-why'; w.textContent = 'Pick ✉️ E-mail or 📱 Text.'; return; }
-  g.busy = true; btn.disabled = true; btn.textContent = 'Sending to ✅ Approvals…';
+  g.busy = true; btn.disabled = true; btn.textContent = 'Sending…';
   rememberHow(h);
   notify(pid, g.files, h, 'pd' + Date.now().toString(36) + '_' + String(pid).replace(/[^A-Za-z0-9]/g, '').slice(0, 12)).then(function(r){
     g.busy = false;
     if (r && r.ok) { var n = g.files.length; g.sent = sayResult(pid, r, n); g.files.forEach(function(f){ setDoc(f.id, function(q){ q.docShare = 'tell'; q.docShareTold = s(r.id); }).catch(function(){}); }); g.files = []; }
-    else { btn.disabled = false; btn.textContent = '📣 Send to ✅ Approvals'; var w2 = box.querySelector('[data-gcsh-err]') || box.appendChild(D.createElement('div')); w2.setAttribute('data-gcsh-err', ''); w2.className = 'gcsh-why'; w2.textContent = s((r && r.error) || 'Not queued — try again.'); return; }
+    else { btn.disabled = false; btn.textContent = '📣 Send to the customer'; var w2 = box.querySelector('[data-gcsh-err]') || box.appendChild(D.createElement('div')); w2.setAttribute('data-gcsh-err', ''); w2.className = 'gcsh-why'; w2.textContent = s((r && r.error) || 'Not queued — try again.'); return; }
     paintPending();
   });
 }

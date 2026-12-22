@@ -156,7 +156,7 @@ resetStore();
   resetStore();
   await MG.saveSettings(Object.assign({}, MG.DEF, { out: Object.assign({}, MG.DEF.out, { allHour: 10 }) }), 't');
   let gf = null; for (let i = 0; i < 12; i++) gf = await MG.outGuard('email', body('u' + i + '@example.test'), { auto: { kind: 'k' + i } });
-  ok(gf && /out (flood|paused)/.test(gf.why) && (await MG.state(true)).outPaused, 'more automatic sends in an hour than the cap → automatic sends paused');
+  ok(!gf && !(await MG.state(true)).outPaused, 'owner 12/22: no total limit — many different customers in an hour never pause the sends');
   resetStore();
   let b = null; for (let i = 0; i < 26; i++) b = await MG.onDelivery({ type: 'email.bounced' });
   ok(b && b.paused && (await MG.state(true)).outPaused, 'a bounce storm pauses automatic sends');

@@ -157,7 +157,7 @@ function plansVis(A, p, SH){
   /* a commercial job's plans are the commercial plans (the job type alone said "residential" for a commercial client) */
   const pp = SH.commercial && M.groupOf(p) !== 'commercial' && M.groupOf(p) !== 'insurance' ? Object.assign({}, p, { type: 'Commercial ' + s(p.type) }) : p;
   const forced = SH.mode && SH.mode.plans === 'on';
-  const offered = SH.plans === true && (forced ? M.plansFor(pp, st).length > 0 : M.eligible(pp, st));
+  const offered = SH.plans === true && !SH.plansQuoted && (forced ? M.plansFor(pp, st).length > 0 : M.eligible(pp, st));
   /* patch PMPLANS (owner 12/22): GrayCo Care offers are off for a property manager (their own plan is on their Home) unless this job's 🛠 switch says Show */
   if (!forced) { let pmC = false; try { pmC = require('./_lib/propmgr.js').isPmCustomer(require('./_lib/portalreq.js').custRec(A.data, p)); } catch (e) {} if (pmC) return { pp: pp, offered: false, visible: active.length > 0 && !(SH.homeOff && SH.homeOff.plans) && !(SH.mode && SH.mode.plans === 'off') }; }
   const visible = SH.homeOff && SH.homeOff.plans ? false : SH.plans === true ? true : (SH.mode && SH.mode.plans === 'off' ? false : active.length > 0);   /* patch CUSTHOME: hidden company-wide = never shown */
@@ -204,7 +204,7 @@ async function view(A, p, SH){
           done: [].concat.apply([], vis.filter(function(v){ return s(v.contractId) === s(c.id) && v.kind === 'handyman' && v.status === 'done'; }).map(function(v){ return strs(v.tasksDone); })), requests: arr(c.hdRequests).length } : null,
         freq: f, freqLabel: M.freqLabel(f), billsPerYear: bills, priority: M.marketOf(pl || c) === 'commercial' && f !== 'once',   /* every commercial plan: ⭐ priority snow + emergency */ includes: M.plainIncludes(s(c.includes) || (pl ? pl.includes : '')),
         requestedAt: s(c.requestedAt), quotedAt: s(c.quotedAt), signedAt: s(c.signedAt), signName: s(c.signName), nextVisit: s(c.nextVisit), doc: docs[c.id] || '', agreement: agr[c.id] || '' }; }),
-      alacarte: offered || mine.length ? (st.addOns || []).map(function(a){ return { id: a.id, name: a.name, price: a.price, note: a.note }; }) : [],   /* the add-ons; a single visit of a plan: ask in Other plans */
+      alacarte: (offered || mine.length) && !SH.plansQuoted /* PLANADD: only what we quoted */ ? (st.addOns || []).map(function(a){ return { id: a.id, name: a.name, price: a.price, note: a.note }; }) : [],   /* the add-ons; a single visit of a plan: ask in Other plans */
       pm: pmP ? { name: s(pmP.name), initial: s(pmP.name).charAt(0).toUpperCase() } : null, docs: docsOut.reverse().slice(0, 12), phone: OFFICE_PHONE,
       tiers: ['bronze', 'silver', 'gold'].map(function(k){ const x = st.tiers[k]; return { id: k, name: x.name, discount: x.discount, perks: x.visits, note: x.note || '', monthly: (st.monthly || M.MONTHLY)[M.groupOf(pp) === 'commercial' ? 'commercial' : 'residential'][k], yearly: (function(){ const y = st.yearly && st.yearly[M.groupOf(pp) === 'commercial' ? 'commercial' : 'residential']; const v = y && Number(y[k]); return v > 0 ? v : null; })(), yearlyDiscount: st.yearlyDiscount != null ? st.yearlyDiscount : 10, extraCalls: x.extraCalls, bullets: x.bullets || [], popular: (st.popularTier || 'silver') === k }; }),   /* patch MAINTSETTINGS */   /* patch CAREYEARLY: a yearly tier price, when the owner set one */
       market: SH.commercial || M.groupOf(pp) === 'commercial' ? 'commercial' : 'residential',   /* PORTALSEE: "Protect your building" on a commercial job */ refCredit: Math.max.apply(null, [0].concat(mine.map(function(c){ const pl = st.plans.find(function(x){ return x.id === s(c.planId); }); return pl ? M.num(pl.refCredit) : 0; }))),
@@ -363,6 +363,8 @@ async function staffAct(body, who){
     const c1 = items[0].contractId ? A.list.find(function(c){ return s(c.id) === s(items[0].contractId); }) : null;
     const pid = s(c1 ? c1.pid : body.pid), p = findProject(A.data, pid);
     if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet — try again in a minute.' } };
+    /* PLANADD: the job's portal says Hide → the customer would open a link that shows nothing */
+    { const SHq = await showOf(A, p); if (SHq.mode && SHq.mode.plans === 'off') return { status: 409, out: { ok: false, error: 'Maintenance plans are set to Hide on this customer’s portal. Open the job → 🏠 Customer portal → 👤 What the customer sees, set 🛠 Maintenance plans to Show, then send the quote.' } }; }
     const done = [];
     for (const it of items) {
       const price = money(it.price);

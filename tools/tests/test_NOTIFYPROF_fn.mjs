@@ -117,7 +117,7 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   setKv('gc_lead_inbox', [LSA('LI-g1')]);
   await SA.leads([{ id: 'LI-g1', key: 'LEADIN-g1', title: 'Google LSA call', source: 'Google LSA', contact: { name: 'Lisa Caller', phone: '(901) 555-7001' } }], { 'LI-g1': item('LI-g1') }, () => false);
   const code = SA._lsaCode('LI-g1');
-  ok(toPh(O1).some(x => x.Body.indexOf(code) >= 0), 'the owners get the Google LSA lead text with its code', toPh(O1).map(x => x.Body));
+  ok(!toPh(O1).length && !toPh(PAT).length, 'ASGTEXT (owner 12/22): nobody has the new Google lead yet → no text (the 🔔); the code still works', toPh(O1).map(x => x.Body));
   SMS.length = 0; T += 5 * 60e3;
   const g = await txt(O1, 'GOOD ' + code + ' Pat');
   ok(item('LI-g1').pm === 'Pat Miller', 'GOOD <code> Pat by text → Pat is the PM', g);
@@ -249,8 +249,8 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   const LI_MAX = require(path.join(SRC, '_lib/leadinfo.js')).MAX;
   world(); T = TUE10;
   const REC = 'RE' + 'a'.repeat(32), LONG = 'My roof is leaking over the kitchen and the den, water is coming through the ceiling light, we had hail last week and the shingles are missing on the back side, please call me as soon as you can today';
-  setKv('gc_lead_inbox', [LSA('LI-c1', { leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaJob: 'Roofing', callRecs: [{ rsid: REC, kind: 'call' }], callTranscript: { summary: 'Caller has a roof leak after hail and wants an inspection this week; asked about insurance and how soon someone can come out.' }, said: { message: LONG } } }),
-    LSA('LI-c2', { contact: { name: 'Google LSA caller' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: 'https://ads.google.com/localservices/lead/1234567890?cid=42', said: { message: LONG } } })]);
+  setKv('gc_lead_inbox', [LSA('LI-c1', { assigneeEmail: EM.o1, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaJob: 'Roofing', callRecs: [{ rsid: REC, kind: 'call' }], callTranscript: { summary: 'Caller has a roof leak after hail and wants an inspection this week; asked about insurance and how soon someone can come out.' }, said: { message: LONG } } }),
+    LSA('LI-c2', { assigneeEmail: EM.o1, contact: { name: 'Google LSA caller' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: 'https://ads.google.com/localservices/lead/1234567890?cid=42', said: { message: LONG } } })]);
   for (const id of ['LI-c1', 'LI-c2']) await SA.leads([{ id, key: id, title: 'Google LSA call', source: 'Google LSA', contact: item(id).contact }], { [id]: item(id) }, () => false);
   const lt1 = toPh(O1).find(x => x.Body.indexOf(SA._lsaCode('LI-c1')) > 0), lt2 = toPh(O1).find(x => x.Body.indexOf(SA._lsaCode('LI-c2')) > 0);
   ok(lt1 && /\(901\) 555-7001/.test(lt1.Body) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-c1&rec=1/.test(lt1.Body) && !/twilio/i.test(lt1.Body) && lt1.Body.length <= LI_MAX, 'the owners\' LSA text: "(901) 555-7001" (tap to call) + our recording on the CRM lead page (never a Twilio URL), ≤ 300', lt1 && [lt1.Body.length, lt1.Body]);

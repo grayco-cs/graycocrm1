@@ -59,6 +59,11 @@ tax IDs, bank/card numbers or live amounts in this file.
   button starts the emergency chain and texts + e-mails the complex's maintenance contact (a sub or our tech, set on the CRM's 🏢 card);
   the manager never sees who, a sub never sees the customer. Rules: _lib/pmcare.js; run test_PMCARE + test_PROPMGR.
 - Marketing tab tools are for the Marketing Manager and admins; nothing posts by itself.
+- Message limits are per customer only (3 automatic a day each), never a total across customers. Staff are not bulk-texted either.
+- A new Google lead texts nobody until an admin or the office gives it to someone; that person gets the text (emergencies at once).
+- Maintenance plans are off on portals by default; a plan quoted on a job, or that job's own switch, adds them to that job.
+- A paper dropped on a job goes on the portal without an e-mail; only invoices e-mail.
+- Estimate page: long sections are closed drop-downs with a one-line summary; the defaults always apply.
 - Setup list (owner to-dos) lives in the claude.ai artifact the owner uses each morning; one-time CRM clicks become ✅ Approvals cards.
 
 - 24/7 emergency texts and calls ONLY for water damage / big leaks, tree damage, tarps and fire (owner 12/22). Everything else

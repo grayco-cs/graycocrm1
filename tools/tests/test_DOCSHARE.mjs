@@ -37,10 +37,10 @@ const share = (body, hd) => Wd.handlerCall('portal', Object.assign({ action: 'sh
   let r = await share({ files, email: true, text: false, batch: 'zi_test1_P' });
   const Q = queue().slice(q0), it = Q[0] || {};
   ok(r.status === 200 && r.data.ok && r.data.queued && r.data.via === 'email' && r.data.count === 3, '3 files + ✉️ → queued, one e-mail', r.data);
-  ok(Q.length === 1 && it.kind === 'portal_docs' && it.status === 'waiting' && it.channel === 'email' && it.to === PS.customer.email, 'exactly ONE ✅ Approvals card (kind portal_docs, waiting, to the customer\'s e-mail)', Q.map(x => ({ k: x.kind, ch: x.channel, to: x.to })));
+  ok(Q.length === 1 && it.kind === 'portal_docs' && it.status === 'sent' && r.data.state === 'sent' && it.channel === 'email' && it.to === PS.customer.email, 'APPRTRUST (12/17): the PM pressed 📣 Send himself → ONE record, sent; the answer says so (DOCWORDS)', Q.map(x => ({ k: x.kind, ch: x.channel, to: x.to })));
   ok(/^3 new papers in your GrayCo portal/.test(it.subject || '') && files.every(f => (it.html || '').includes(f.name.replace(/\.pdf$/, '').slice(0, 12))) && (it.meta.files || []).length === 3 && /\{\{PORTAL_LINK\}\}/.test(it.html || ''), 'the card lists the 3 files and carries the portal link (filled in when approved)', { subject: it.subject, files: it.meta && it.meta.files });
   ok(it.meta.manual === true && it.meta.batch === 'share_zi_test1_P' && it.meta.keys.length === 3, 'marked as a person\'s choice, one batch, the 3 documents', it.meta);
-  ok(Wd.RESEND.length === mails0, 'nothing was e-mailed — it waits on ✅ Approvals');
+  ok(Wd.RESEND.length === mails0 + 1, 'ONE e-mail, from his own Send', Wd.RESEND.length - mails0);
   const nt = (Wd.TABLES.gc_portal_notice || []).filter(x => /share_zi_test1_P/.test(x.batch_id || ''));
   ok(nt.length === 3 && nt.every(x => x.sent_at), 'the 3 documents are marked in gc_portal_notice — the automatic notice never announces them again', nt.length);
   r = await share({ files, email: true, text: false, batch: 'zi_test1_P' });
@@ -175,7 +175,7 @@ try {
   R = await rowsUi(a);
   ok(by('Owner meeting minutes Dec 9.pdf').on === 'crm' && ALLOWED.slice(0, 3).every(n => by(n).on === 'tell'), 'one file picked 🔒 CRM only; 3 files 📣');
   const how = await a.ev(() => { const h = document.querySelector('#gczi-ov [data-gcsh-how]'); if (!h) return null; const e = h.querySelector('[data-gcsh-hw="email"]'), t = h.querySelector('[data-gcsh-hw="text"]'); return { txt: h.innerText, e: e.checked, eDis: e.disabled, t: t.checked, tDis: t.disabled }; });
-  ok(how && /📣 3 files — let the customer know by/.test(how.txt) && how.e && !how.eDis && !how.t && !how.tDis && /waits on ✅ Approvals/.test(how.txt), 'the foot: "📣 3 files — let the customer know by: ✉️ E-mail ☑ 📱 Text ☐ … waits on ✅ Approvals"', how);
+  ok(how && /📣 3 files — let the customer know by/.test(how.txt) && how.e && !how.eDis && !how.t && !how.tDis && /when you tap Send/.test(how.txt), 'the foot: "📣 3 files — let the customer know by: ✉️ E-mail ☑ 📱 Text ☐ … waits on ✅ Approvals"', how);
   await a.ev(() => { const t = document.querySelector('#gczi-ov [data-gcsh-hw="text"]'); t.checked = true; t.dispatchEvent(new Event('change', { bubbles: true })); });
   await (await a.page().$('#gczi-ov .gczi')).screenshot({ path: path.join(SHOTS, '1_import_three_choices.png') });
   await a.page().evaluate(() => document.querySelector('#gczi-ov [data-gcsh-how]').scrollIntoView({ block: 'center' }));
@@ -187,7 +187,7 @@ try {
   const mine = NOTICES.slice(N0);
   ok(mine.length === 1 && mine[0].projectId === 'P1' && mine[0].files.length === 3 && ALLOWED.slice(0, 3).every(n => mine[0].files.some(f => f.name === n)) && mine[0].email === true && mine[0].text === true,
     'Import with 3 × 📣 → exactly ONE message request for the job, listing the 3 files (✉️ + 📱)', mine);
-  ok(/📣 Phillips Sample — Kitchen: one e-mail \+ text listing 3 files is waiting on ✅ Approvals — nothing goes out until it is approved/.test(sum || ''), 'the summary: "📣 … one e-mail + text listing 3 files is waiting on ✅ Approvals"', sum);
+  ok(/📣 Phillips Sample — Kitchen: one e-mail \+ text listing 3 files is in ✅ Approvals — not sent yet/.test(sum || ''), 'the summary: "📣 … one e-mail + text listing 3 files is waiting on ✅ Approvals"', sum);
   const D1 = await docs(a), dn = n => D1.find(d => d.name === n.split('/').pop() && d.pid === 'P1');
   ok(D1.length === n0 + 8, 'all 8 files saved on the job', { n0, n1: D1.length });
   ok(ALLOWED.slice(0, 3).every(n => dn(n).portalShare === true && dn(n).docShare === 'tell') && dn('Owner meeting minutes Dec 9.pdf').portalShare === false && dn('Owner meeting minutes Dec 9.pdf').docShare === 'crm',
@@ -250,7 +250,7 @@ try {
   await a.ev(() => document.querySelector('#gcpd-sheet [data-gcsh-send="P1"]').click());
   const told = await H.waitFor(a, () => { const t = document.querySelector('#gcpd-sheet [data-gcsh-told="P1"]'); return t ? t.innerText : null; }, null, 8000);
   const m2 = NOTICES.slice(N1);
-  ok(m2.length === 1 && m2[0].files.length === 2 && m2[0].projectId === 'P1' && /waiting on ✅ Approvals/.test(told || ''), '📣 Send → ONE message request (2 files) — "waiting on ✅ Approvals"', { m2, told });
+  ok(m2.length === 1 && m2[0].files.length === 2 && m2[0].projectId === 'P1' && /in ✅ Approvals — not sent yet/.test(told || ''), '📣 Send → ONE message request (2 files) — "waiting on ✅ Approvals"', { m2, told });
   const P2d = await docs(a);
   ok(P2d.filter(d => /Window schedule|Door hardware/.test(d.name)).every(d => d.portalShare === true && d.docShare === 'tell') && P2d.filter(d => /Ace Paint/.test(d.name)).every(d => d.portalShare === false), 'records: the 2 files on the portal (told); the sub invoice off');
   await a.ev(() => { const s = document.getElementById('gcpd-sheet'); if (s) s.remove(); });

@@ -29,9 +29,13 @@ for (RPC of [false, true]) {
   console.log(RPC ? '— counters in their own table' : '— counters in the shared row (the table was never made)');
   fresh(); ok(await n(30, () => auto(() => sms('9015550111', 'Your invoice is ready'))) === 1, 'a loop texts one customer the same thing 30 times → they get ONE', OUT.length);
   fresh(); ok(await n(30, i => auto(() => mail('pat' + (i % 2) + '@example.test', 'Invoice ' + i))) <= 6, 'different automatic e-mails to the same two customers → at most 3 each a day', OUT.length);
-  fresh(); let c = await n(120, i => auto(() => sms('90155' + String(50000 + i), 'Reminder ' + i))); ok(c <= 40, 'a bug texts 120 customers in two minutes → stops at 40', c);
-  T += 2 * 3600e3; if (MG._reset) MG._reset(); c = OUT.length; await auto(() => sms('9015559999', 'Later')); ok(OUT.length === c, 'it stays stopped until an Admin resumes it (also on another server)', OUT.length);
-  fresh(); c = await n(100, i => staff(() => sms('9015550122', 'New task ' + i))); ok(c === 12, 'an employee: 100 different texts in a loop → 12 in the hour, no more', c);
+  /* owner 12/22: "we don't need a limit we send out total, just by customer" */
+  fresh(); let c = await n(120, i => auto(() => sms('90155' + String(50000 + i), 'Your invoice is ready #' + i))); ok(c === 120, '120 different customers get their own invoice text the same morning → all 120 go', c);
+  fresh(); c = await n(400, i => auto(() => sms('90156' + String(50000 + i), 'Reminder ' + i))); ok(c === 400 && !((await MG.state(true)) || {}).outPaused, '400 customers in an hour → no total limit, nothing pauses', c);
+  fresh(); c = await n(20, i => auto(() => sms('9015550111', 'Notice ' + i))); ok(c === 3, 'one customer: 20 different automatic texts → 3', c);
+  fresh(); c = await n(100, i => staff(() => sms('9015550122', 'New task ' + i))); ok(c === 10, 'an employee: 100 different texts in a loop → 10 in the hour, no more', c);
+  T = Math.ceil(T / 864e5) * 864e5 + 1000; OUT.length = 0; if (MG._reset) MG._reset();   /* the start of a new day */
+  for (let d = 0; d < 9; d++) { T += 3601e3; if (MG._reset) MG._reset(); await n(20, i => staff(() => sms('9015550122', 'Later ' + d + ' ' + i))); } ok(OUT.length <= 15, 'the same employee all day long → 15 at most, not 30', OUT.length);
   fresh(); c = await n(20, () => staff(() => sms('9015550122', 'Same words'))); ok(c === 2, 'an employee: the same text over and over → 2', c);
   fresh(); c = await n(200, i => mail('pm.sample@grayco-cs.com', 'Notice ' + i)); ok(c === 40, 'an employee: 200 e-mails in a loop → 40 in the hour', c);
 }

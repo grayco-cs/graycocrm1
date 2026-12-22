@@ -72,6 +72,7 @@ try {
   for (let k = 0; k < 3 && !bOpen; k++) { await A.ev(() => window._gcEST3.newEst('P1')).catch(() => null); bOpen = !!await H.waitFor(A, () => !!document.querySelector('#ej-pt [data-pt-terms="oncomp"]'), null, 45000); }
   ok(bOpen, 'the builder\'s 📋 Terms panel has "📅 Draw schedule | ✅ Pay on completion"');
   if (bOpen) {
+    await pg.click('#ej-pt [data-pt-dd]'); await sleep(300);   /* patch TERMSDROP: the terms open with one tap */
     await pg.locator('#ej-pt [data-pt-terms="oncomp"]').click(); await sleep(600);
     const b1 = await A.ev(() => { const P = window._gcPropTerms, st = P.state(P.builderEst()); return { key: st.plan.key, days: st.pay.days, due15: (document.querySelector('#ej-pt [data-pt-due="15"]') || {}).getAttribute && document.querySelector('#ej-pt [data-pt-due="15"]').getAttribute('aria-pressed') }; });
     ok(b1.key === 'oncomp' && b1.days === 15 && b1.due15 === 'true', 'tap ✅ Pay on completion → "Due in: 15 days" picked (the default)', b1);

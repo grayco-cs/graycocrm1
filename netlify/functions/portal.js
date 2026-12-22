@@ -598,7 +598,8 @@ function PS(){ return require('./_lib/portalshow.js'); }
 async function portalShowFor(data, p){
   const st = await settingsGet();
   p = await require('./_lib/portalcfg.js').jobView(data, p);   /* patch PORTALJOB: the job's own pick > the customer's pick > Automatic */
-  return PS().resolve(p, { gc: portalStyle(data, p).gc, commercial: PS().commercial(p, custRecOf(data, p)), plansOn: st.plans === true, homeOff: CHOME().hiddenMap(st) });   /* patch CUSTHOME: a card the company hides is never shown */
+  let plansAdded = false; try { const m = await exports._core.kvRead(['gc_maint']); plansAdded = arr(typeof m.gc_maint === 'string' ? JSON.parse(m.gc_maint) : m.gc_maint).some(function(c){ return c && s(c.pid) === s(p && p.id) && /^(quoted|signed)$/.test(s(c.status)); }); } catch (e) {}   /* PLANADD: a plan we quoted on this job shows on its portal */
+  return PS().resolve(p, { plansAdded: plansAdded, gc: portalStyle(data, p).gc, commercial: PS().commercial(p, custRecOf(data, p)), plansOn: st.plans === true, homeOff: CHOME().hiddenMap(st) });   /* patch CUSTHOME: a card the company hides is never shown */
 }
 /* takes a hidden section out of the customer's view (never sent), and tells the page what to show */
 /* patch PORTALSEE (owner 11/27: "dont have lead in these"): the customer's "Where your job is" never lists GrayCo's own sales steps
@@ -4182,7 +4183,8 @@ async function shareNotice(pid, body, who){
   const nowIso = new Date().toISOString();
   const rows = meta.keys.map(function(k, i){ return { doc_key: pid + '|' + k, project_id: pid, title: clip(titles[i] || '', 120), first_seen_at: nowIso, sent_at: nowIso, batch_id: batch, result: 'approval' }; });
   if (rows.length) { try { await fetch(sbUrl() + '/rest/v1/gc_portal_notice?on_conflict=doc_key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(rows) }); } catch (e) {} }
-  return { status: 200, out: { ok: true, queued: !!q, approval: true, id: 'appr_docs_' + pid + '_' + batch, via: doE && doT ? 'email+text' : doE ? 'email' : 'text', count: titles.length,
+  let state = 'waiting'; try { const l = await kvRead([AQ_KEY]), it = arr(l[AQ_KEY]).find(function(x){ return x && s(x.id) === 'appr_docs_' + pid + '_' + batch; }); if (it && s(it.status)) state = s(it.status); } catch (e) {}   /* patch DOCWORDS: the page says what really happened */
+  return { status: 200, out: { ok: true, queued: !!q, approval: true, state: state, id: 'appr_docs_' + pid + '_' + batch, via: doE && doT ? 'email+text' : doE ? 'email' : 'text', count: titles.length,
     left: shown.length < files.length ? files.length - shown.length : 0, noEmail: wantE && !doE, noCell: wantT && !doT } };
 }
 /* an approved text-only card: the portal link made now, then the one customer text path (STOP / declined / 🔕 checked there) */

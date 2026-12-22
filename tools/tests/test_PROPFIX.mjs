@@ -277,6 +277,11 @@ try {
   ok(pb && pb.v === 'co' && /^GrayCo default \(Net 30\)$/.test(pb.opts[0][1]) && pb.opts[1][2] === true && /not saved yet/.test(pb.opts[1][1]) && /^Custom/.test(pb.opts[2][1]) && pb.pay === 'net30' && pb.btn,
     'the PM\'s builder: "Payment terms: GrayCo default (Net 30) / My default / Custom" + ⭐ Save as my default', pb);
   const fp = F.page();
+  /* patch TERMSDROP (owner 12/22): one closed line on the phone too — tap it to change the terms */
+  const dd = await F.ev(() => { const b = document.querySelector('#ej-pt'), d = b.querySelector('[data-pt-dd]'), r = b.getBoundingClientRect(); b.scrollIntoView({ block: 'center' }); return { h: Math.round(r.height), w: Math.round(r.width), iw: innerWidth, open: d.getAttribute('aria-expanded') }; });
+  await fp.screenshot({ path: (process.env.GC_SHOTS || '/tmp') + '/termsdrop_pmphone.png' }).catch(() => {});
+  ok(dd.open === 'false' && dd.h <= 120 && dd.w >= dd.iw * 0.6, 'TERMSDROP: on the phone the terms are one closed line', dd);
+  await F.ev(() => document.querySelector('#ej-pt [data-pt-dd]').click()); await sleep(300);
   /* a loaded machine can repaint the builder between the picks: pick again until both stick (then save) */
   for (let i = 0; i < 6; i++) {
     await fp.locator('#ej-pt-pay').selectOption('net15'); await sleep(300);
@@ -311,6 +316,7 @@ try {
   }
   const nb = await H.waitFor(F2, () => { const s = document.getElementById('ej-pt-psrc'); return s && s.value === 'mine' ? { v: s.value, pay: document.getElementById('ej-pt-pay').value, fin: document.getElementById('ej-pt-final').checked } : null; }, null, 30000);
   ok(nb && nb.pay === 'net15' && nb.fin === true, 'the PM\'s next new proposal starts with "My default" (Net 15 · final payment on completion)', nb);
+  await F2.ev(() => document.querySelector('#ej-pt [data-pt-dd]').click()); await sleep(300);
   await F2.page().locator('#ej-pt-psrc').selectOption('custom'); await sleep(200);
   await F2.page().locator('#ej-pt-pay').selectOption('net45'); await sleep(200);
   const one = await F2.ev(() => { const e = { id: 'EVTEST2', pid: 'P3' }; window._gcPropTerms.onSave(e); return e.payTerms; });

@@ -33,8 +33,7 @@
                     being handled counts against reader.pagesHour / pagesDay (pages estimated from the documents sent). Over budget →
                     the call is refused with 429 (the callers fall back to their plain rules) and the incident is noted.
      outbound       pause.js: an outside e-mail / text: at most out.perAddrDay automatic (or public-triggered) messages to one address a
-                    day, out.perAddrDayAll of any kind; more than out.allHour outside sends in an hour → automatic sends PAUSED until an
-                    Admin resumes; one automation kind tripping the per-address cap 3× in an hour → THAT automation paused until
+                    day, out.perAddrDayAll of any kind; no limit on everyone together (NOTOTAL, owner 12/22: only noted); one automation kind tripping the per-address cap 3× in an hour → THAT automation paused until
                     reviewed; a bounce storm (> out.bounceHour bounces / complaints an hour, mail-events.js) → automatic sends paused.
      public pages   _lib/pubguard.js (wraps the public functions): blocked IPs / fingerprints refused, oversized / malformed bodies
                     refused early, honeypot → bot blocked, disposable e-mail domains refused on sign-ups, per-IP limits → block,
@@ -57,7 +56,7 @@ const DEF = {
           boxes: { crm: 'team', estimates: 'team', invoices: 'known', receipts: 'known', orders: 'known', claims: 'known', bids: 'known', leads: 'open', other: 'open' },
           knownDomains: PLAN_ROOMS.slice() },
   reader: { pagesHour: 150, pagesDay: 600 },
-  out: { perAddrDay: 3, perAddrDayAll: 12, allHour: 300, bounceHour: 25, custHour: 40, staffTextHour: 12, staffTextDay: 30, staffMailHour: 40, staffMailDay: 150 },   /* patch SENDWALL: the last five */
+  out: { perAddrDay: 3, perAddrDayAll: 12, allHour: 300, bounceHour: 25, custHour: 40, staffTextHour: 10, staffTextDay: 15, staffMailHour: 40, staffMailDay: 150 },   /* patch SENDWALL: the last five · owner 12/22 (NOTOTAL): allHour / custHour stop nothing any more — the limit is per customer */
   pub: { perIpMin: 20, perIpHour: 200, loginFails: 20, ipLoginFails: 50, bodyKB: 512, uploadMB: 15, errSpike: 25 },
   alerts: { digestHour: 7, weekly: true, breakQuiet: false }
 };
@@ -499,11 +498,7 @@ async function outGuard(lk, o, info){
     const addrs = outAddrs(lk, o).filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a));
     if (!addrs.length) return null;
     const nAll = await D.hit('oa', 3600, 1);
-    if (nAll > st.out.allHour && triggered) {
-      await setState(x => { if (x.outPaused) return undefined; x.outPaused = { at: new Date(D.now()).toISOString(), why: nAll + ' outside messages in one hour (limit ' + st.out.allHour + ')' }; });
-      await incident('out-flood', 'all', 'Outbound flood — automatic sends paused until an Admin resumes them', 'critical');
-      return { fake: fakeOut(lk, 'outbound flood — paused'), why: 'out flood' };
-    }
+    if (nAll === st.out.allHour + 1 && triggered) await incident('busy-hour', 'all', 'More than ' + st.out.allHour + ' messages to outside people in one hour (nothing was stopped: the limit is per customer)', 'info');   /* NOTOTAL (owner 12/22) */
     if (isSubMail(lk, o, info)) return await subGuard(lk, o, info, addrs);   /* patch BIDPATH SUBNOCAP: subs have no daily limit */
     const ask = isAsked() && !autoKind;   /* patch SVRESEND */
     for (const a of addrs) {
@@ -522,8 +517,9 @@ async function outGuard(lk, o, info){
    what only things meant to be sent"): THE LAST WALL. pause.js asks it right before a text / e-mail really leaves (after the night hold, so a
    message held for 7 AM is counted once, when it goes). It works even when 🛡 is switched off, whatever part of the CRM sends. Counts are
    shared by every server (the counter table, else one gc_guard row). The rules:
-     customer, automatic   the same message to the same person: once in 24 hours · more than custHour in an hour to all customers → every
-                           automatic customer send STOPS until an Admin resumes it (🛡 Security)
+     customer, automatic   the same message to the same person: once in 24 hours; at most perAddrDay a day to one person (outGuard above).
+                           NOTOTAL (owner 12/22: "we don't need a limit we send out total just by customer"): no limit on all customers
+                           together — a busy hour is only noted in the security list
      customer, by a person the same message to the same person within 2 minutes (a double tap) goes once
      employee              the same message at most twice in 10 minutes; at most staffTextHour / staffTextDay texts and staffMailHour /
                            staffMailDay e-mails to one person (the thing itself is still in the CRM). An answer to their own text: 40 an hour
@@ -568,9 +564,8 @@ async function wall(lk, o, info){
   if (byItself) {
     let S = {}; try { S = await state(); } catch (e) {}
     if (S.outPaused) return { fake: fakeOut(lk, 'automatic sends paused by the guard (🛡 Security)'), why: 'out paused' };
-    const n = await wallHit('w:ch', 3600);
-    if (n > out.custHour) { try { await setState(x => { if (x.outPaused) return undefined; x.outPaused = { at: new Date(D.now()).toISOString(), why: n + ' automatic customer messages in one hour (limit ' + out.custHour + ')' }; }); } catch (e) {}
-      return stop('too many automatic customer messages this hour — paused', 'all', 'Automatic customer messages stopped: more than ' + out.custHour + ' in one hour. An Admin resumes them in 🛡 Security', 'critical'); }
+    const n = await wallHit('w:ch', 3600);   /* NOTOTAL: counted, never stopped */
+    if (n === out.custHour + 1) { try { await incident('busy-hour', 'cust', 'More than ' + out.custHour + ' automatic customer messages in one hour (nothing was stopped: the limit is per customer)', 'info'); } catch (e) {} }
   }
   return null;
 }
