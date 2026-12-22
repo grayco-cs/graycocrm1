@@ -99,8 +99,13 @@ const r5 = await tr(SUB, [{ jobId: 'j1', text: NOTES + '\nBring your own lift.\n
 const notesOut = Object.values(r5.j.out)[0] || '';
 ok('C2 e-mail / phone / dollars / links never sent — and put back in the Spanish', !/901-555|owner@grayco|\$250|example\.test/.test(aiText()) && /901-555-0199/.test(notesOut) && /owner@grayco-cs\.com/.test(notesOut) && /\$250,000/.test(notesOut) && /https:\/\/example\.test\/plans/.test(notesOut), { notesOut });
 ok('C3 the AI never saw: internal notes, bid notes, prices, the plan room\'s words, a private job / question', !/SECRET-STAFF|BIDNOTE|48250|48,250|REPRO|mrplanroom|PRIVATE-|remove existing roof/.test(aiText()));
-const n2 = AI.length; const r6 = await tr(PEND, [{ jobId: 'j1', text: 'Install new TPO roof over the clinic wing.' }, { jobId: 'j1', text: 'Some new words' }]);
-ok('C4 a sub not approved yet: nothing (not even the cache), no AI call', AI.length === n2 && Object.keys(r6.j.out || {}).length === 0 && r6.code === 200, r6);
+/* PORTALOPEN (owner 12/14: "Make sure everyone can get on the portal tonight") + ALLPUBLIC (12/22): a sub waiting for approval sees the public jobs
+   and may bid → the Spanish of that same text, nothing more. A turned-off / revoked account still gets nothing. */
+const n2 = AI.length; const r6 = await tr(PEND, [{ jobId: 'j1', text: 'Install new TPO roof over the clinic wing.' }, { jobId: 'j1', text: 'Some new words' }, { jobId: 'j1', text: 'SECRET-STAFF-NOTE do not share' }, { jobId: 'j3', text: 'PRIVATE-SCOPE paint the hallway.' }]);
+ok('C4 a sub not approved yet: the public job\'s own text only (from the cache, no AI call) — never made-up words, a staff note or a private job', AI.length === n2 && r6.code === 200 && Object.keys(r6.j.out || {}).join('|') === 'Install new TPO roof over the clinic wing.', r6);
+putRow('users', 'u_pend', { id: 'u_pend', role: 'sub', approved: false, bidsRevoked: true, email: PENDE, name: 'Demo Pending', company: 'Demo Paint LLC', trades: ['Paint'], lang: 'es', emailVerifiedAt: ago(5) }, { user_id: 'u_pend', email: PENDE });
+const r6b = await tr(PEND, [{ jobId: 'j1', text: 'Install new TPO roof over the clinic wing.' }]);
+ok('C4b a sub whose bidding was revoked: nothing (not even the cache), no AI call', AI.length === n2 && Object.keys((r6b.j && r6b.j.out) || {}).length === 0, r6b);
 const n3 = AI.length; const r7 = await tr(STAFF, [{ jobId: 'j1', text: 'SECRET-STAFF-NOTE do not share' }, { jobId: 'j1', text: 'PRIVATE-Q what is your budget?' }]);
 ok('C5 staff in Spanish: only what a sub sees (not the internal notes, not a private question)', AI.length === n3 && Object.keys(r7.j.out).length === 0, r7.j);
 ok('C6 the ReproConnect check (kind, host, the ai-input=no note)', BX.reproJob({ planRoom: { kind: 'repro' } }) && BX.reproJob({ sourceLink: 'https://www.mrplanroom.com/x' }) && BX.reproJob({ planRoom: { aiNote: 'robots.txt ai-input=no' } }) && !BX.reproJob({ planRoom: { url: 'https://app.isqft.com/x' } }));

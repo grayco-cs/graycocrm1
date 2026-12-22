@@ -274,7 +274,7 @@ async function isKnown(email, box){
   email = low(email); const dom = domOf(email); if (!email || !dom) return false;
   if ((await teamSet()).has(email)) return true;
   const st = await settings();
-  if (box === 'bids' && st.mail.knownDomains.some(d => dom === d || dom.endsWith('.' + d))) return true;
+  if ((box === 'bids' || box === 'leads') /* SEENKEEP: plan rooms write to leads@ too; a busy bid day must not block them */ && st.mail.knownDomains.some(d => dom === d || dom.endsWith('.' + d))) return true;
   if (box === 'claims' && st.mail.knownDomains.some(d => dom === d || dom.endsWith('.' + d))) return true;
   const kn = await knownList();
   if (kn.some(k => (k.v === email || (k.v === '@' + dom && !FREE.test(email))) && (!Array.isArray(k.boxes) || k.boxes.indexOf('*') >= 0 || k.boxes.indexOf(box) >= 0))) return true;
@@ -360,7 +360,7 @@ async function post(data, mail, recips, src){
       if (total + size > st.mail.maxTotalMB * 1048576) { skipped.push({ name: s(f.name), why: 'over ' + st.mail.maxTotalMB + ' MB in one e-mail (🛡 guard)' }); continue; }
       if (f && f.buf) {
         const fh = crypto.createHash('sha256').update(f.buf).digest('hex'), mid = midKey(mail.messageId) || s(mail.id || (data && data.email_id)) || 'x';   /* the Message-ID (however written) first: every copy of ONE e-mail (Resend id per delivery, < > or not) counts once */
-        const win = st.mail.dedupeDays * 86400, nAll = await D.hit('mf:' + fh.slice(0, 40), win), nThis = await D.hit('mfm:' + fh.slice(0, 32) + ':' + h(mid).slice(0, 12), win);
+        const win = st.mail.dedupeDays * 86400, nAll = await D.hit('mf:' + box + ':' + fh.slice(0, 40), win), nThis = await D.hit('mfm:' + box + ':' + fh.slice(0, 32) + ':' + h(mid).slice(0, 12), win);   /* patch SEENKEEP: counted per inbox — a file claims@ / orders@ never had is not a repeat because another inbox saw it */
         if (nAll > nThis) { dups++; skipped.push({ name: s(f.name), why: 'the same file was already received (🛡 guard)' }); continue; }
       }
       total += size; keep.push(f);

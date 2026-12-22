@@ -173,13 +173,18 @@ await t('a 🔗 plan set link added (bid-hub op plans) → both requests close, 
   eq(MAIL.filter(m => !m.to.every(a => /@grayco-cs\.com$/.test(a))).length, 0, 'no e-mail to a sub while paused');
   yes(q1.mailHeld === true && !q1.notifiedAt, 'held');
 });
-await t('⏸ off → the next look (the bid site\'s load sweep) sends each sub "Plans are now posted" once', async () => {
+/* SUBQUIET (owner 12/9: "Don't send a bunch of e-mails to subs. They use the portal … just when it's urgent"): "plans posted" and an answer to
+   their question are portal notices, no e-mail — each sub gets the notice, in their language, once */
+const portalNotes = uid => [...SP.values()].filter(r => r.collection === 'duenotes' && r.user_id === uid && r.data.jobId === 'j_noplans');
+await t('⏸ off → the next look (the bid site\'s load sweep) tells each sub "Plans are now posted" once, in the portal (no e-mail, SUBQUIET)', async () => {
   setPause(false); MAIL.length = 0;
   await HUBX.notifyPlanRequests('j_noplans');
   const subs = MAIL.filter(m => m.to.some(a => !/@grayco-cs\.com$/.test(a)));
-  eq(subs.map(m => m.to[0]).sort(), ['otto@otherpaint.test', 'sam@sampledrywall.test']);
-  yes(subs.some(m => /^Plans are now posted for Sample Clinic Remodel/.test(m.subject)) && subs.some(m => /^Los planos están publicados/.test(m.subject)), JSON.stringify(subs.map(m => m.subject)));
-  MAIL.length = 0; await HUBX.notifyPlanRequests('j_noplans'); eq(MAIL.length, 0, 'once');
+  eq(subs.map(m => m.to[0]), [], 'no e-mail to a sub');
+  const a = portalNotes('u_sam'), b = portalNotes('u_otto');
+  yes(a.length === 1 && /Plans are now posted for Sample Clinic Remodel/.test(JSON.stringify(a[0].data)), JSON.stringify(a)); yes(b.length === 1 && /Los planos están publicados/.test(JSON.stringify(b[0].data)), JSON.stringify(b));
+  yes(['sam', 'otto'].every(u => row('planreqs/j_noplans__u_' + u).notifiedAt && row('planreqs/j_noplans__u_' + u).mailHeld === false), 'marked as told');
+  MAIL.length = 0; await HUBX.notifyPlanRequests('j_noplans'); eq(MAIL.length, 0, 'once'); eq([portalNotes('u_sam').length, portalNotes('u_otto').length], [1, 1], 'once');
 });
 await t('after it closed the sub may ask again (a new open request); a request on a job that ALREADY had plans is not closed by the sweep', async () => {
   const r = await ask(SUB, 'j_noplans', ['sitewalk'], 'When is the walk?'); yes(r.ok && !r.already && r.request.status === 'open', JSON.stringify(r));
@@ -188,13 +193,14 @@ await t('after it closed the sub may ask again (a new open request); a request o
   await HUBX.notifyPlanRequests('j_plans');
   eq(row('planreqs/j_plans__u_sam').status, 'open', 'still open (no new plans since)');
 });
-await t('bid-hub op planreq: ↩ Reply → closed "answered", To-Do done, bid-site notice + e-mail to the sub; ✅ Mark sent → closed "sent"', async () => {
+await t('bid-hub op planreq: ↩ Reply → closed "answered", To-Do done, bid-site notice to the sub (no e-mail, SUBQUIET); ✅ Mark sent → closed "sent"', async () => {
   MAIL.length = 0;
   const r = await BH.planreq(PMW, { id: 'j_noplans__u_sam', act: 'reply', text: 'Walk is Tuesday 9 AM at the front gate.' });
-  yes(r.ok && r.mail === 'sent', JSON.stringify(r));
+  yes(r.ok && r.mail === 'off', JSON.stringify(r));   /* staff are never told "e-mailed" when it was not */
   const q = row('planreqs/j_noplans__u_sam'); eq([q.status, q.closedHow, q.reply, q.repliedByName], ['closed', 'answered', 'Walk is Tuesday 9 AM at the front gate.', 'Pat Planner']);
   yes(kvList('gc_office_tasks').find(x => x.id === 'planreq_j_noplans__u_sam').done, 'To-Do done');
-  eq(MAIL.length, 1); eq(MAIL[0].to, ['sam@sampledrywall.test']); yes(/Walk is Tuesday/.test(MAIL[0].html));
+  eq(MAIL.length, 0, 'portal only');
+  yes([...SP.values()].some(r => r.collection === 'messages' && r.user_id === 'u_sam' && /GrayCo answered your request .*Walk is Tuesday 9 AM at the front gate/.test(r.data.body)), 'the answer is on the bid site');
   const s2 = await BH.planreq(ADMIN, { id: 'j_plans__u_sam', act: 'sent', text: 'E-mailed the spec book.' });
   yes(s2.ok && row('planreqs/j_plans__u_sam').closedHow === 'sent', JSON.stringify(s2));
   yes([...SP.values()].some(r => r.collection === 'messages' && r.user_id === 'u_sam' && /GrayCo sent what you asked for \(Specs\): E-mailed the spec book/.test(r.data.body)), 'notice');

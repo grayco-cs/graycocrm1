@@ -1229,6 +1229,29 @@ async function processEvent(evt, opts){
   try { if (mc && r && r.status < 500) { const cq = await require('./_lib/coireq.js').onInbound(mc); if (cq && cq.hit) console.log('[coireq] ' + JSON.stringify({ matched: !!cq.matched, by: cq.by || '', already: !!cq.already })); } } catch (e) { try { console.log('[coireq] not kept: ' + String(e && e.message).slice(0, 120)); } catch (x) {} }   /* patch COIREQ: the agent's COI → the request (never a guess) */   /* patch W9AUTO: a company asking for GrayCo's W-9 → a reply on ✅ Approvals (never sent by itself) */
   return r;
 }
+/* patch SEENKEEP: "the same file was already received" is the guard's flood count — it counts a file that only passed through (the
+   e-mail-history copy, leads@, a mailbox copy) or that the office SET ASIDE, so a forwarded invoice, receipt or sub's bid was ignored
+   although it is nowhere in the CRM. A repeated file stays out only when that inbox still HAS it: invoices@ / receipts@ (gc_mail_money,
+   not set aside), bids@ (the sub bids list); crm@ keeps one card per file itself. Never touches a blocked / unknown / forged hold. */
+async function notLost(mail, data, rc, all, sk, g){
+  const out = all.filter(f => arr(mail.files).indexOf(f) < 0), why = arr(mail.skipped).slice(sk);
+  const rep = out.filter((f, i) => f && f.buf && /already received/.test(s(why[i] && why[i].why)));
+  if (!rep.length) return g;
+  const MM = require('./_lib/money-mail.js'), mk = MM.kindOf(rc, mail.headers), crm = !mk && require('./_lib/crminbox.js').forCrm(data, mail.headers);
+  if (!mk && !crm && !forBids(mail, data)) return g;
+  const have = new Set();
+  try {
+    if (mk) { const dp = require('./_lib/money-box.js').moneyDeps(storeFile, {}), cur = await dp.kvListRead('gc_mail_money'), done = (await dp.doneRead()) || {};
+      arr(cur && cur.list).forEach(x => { if (x && x.kind === mk && !(done[x.id] && done[x.id].skip)) arr(x.files).forEach(f => { if (f && f.sha) have.add(s(f.sha)); }); }); }
+    else if (!crm) arr(await kvGet(KV_SUBBIDS)).forEach(x => arr(x && x.files).forEach(f => { const m = /[0-9a-f]{64}/.exec(s(f && f.ref)); if (m) have.add(m[0]); }));
+  } catch (e) {}   /* cannot tell → keep the paper (that inbox's own duplicate check still runs) */
+  let back = rep.filter(f => !have.has(sha256(f.buf)));
+  if (!back.length && mk && !arr(mail.files).length) back = rep;   /* all of it is there: money-mail answers "already in the CRM" and notes the other mailbox */
+  if (!back.length) return g;
+  mail.files = all.filter(f => arr(mail.files).indexOf(f) >= 0 || back.indexOf(f) >= 0);
+  const gone = back.map(f => why[out.indexOf(f)]); mail.skipped = arr(mail.skipped).filter(x => gone.indexOf(x) < 0);
+  return g && g.body && g.body.guard === 'dup' ? null : g;
+}
 async function processEventCore(evt, opts){
   opts = opts || {};
   const type = s(evt && evt.type);
@@ -1238,7 +1261,7 @@ async function processEventCore(evt, opts){
   if (otherInbox(data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the bid inbox' } };
   if (!opts.mgRelease) { const g = await require('./_lib/mailguard.js').pre(data, 'bid'); if (g) return g; }   /* patch MAILGUARD: blocked sender / paused address / flood → quarantine (nothing downloaded) */
   const mail = await readMail(data);
-  if (!opts.mgRelease) { let rc = []; try { rc = recipients(mail, data); } catch (e) { rc = []; } const g = await require('./_lib/mailguard.js').post(data, mail, rc, 'bid'); if (g) return g; }   /* patch MAILGUARD: crm@ team + SPF/DKIM/DMARC, known senders, file caps + repeats */
+  if (!opts.mgRelease) { let rc = []; try { rc = recipients(mail, data); } catch (e) { rc = []; } const all = arr(mail.files).slice(), sk = arr(mail.skipped).length; let g = await require('./_lib/mailguard.js').post(data, mail, rc, 'bid'); g = await notLost(mail, data, rc, all, sk, g);   /* patch SEENKEEP */ if (g) return g; }   /* patch MAILGUARD: crm@ team + SPF/DKIM/DMARC, known senders, file caps + repeats */
   opts._w9mail = mail;   /* patch W9AUTO */
   /* patch INVMAIL: a Google routing-rule copy of mail to the owners (Owner 1 / Owner 2) / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from

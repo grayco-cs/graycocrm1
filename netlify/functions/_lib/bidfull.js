@@ -26,6 +26,7 @@ const crypto = require('crypto');
 const BD = require('./bid-due.js');
 const PDF = require('./pdftext.js');
 const FIT = require('./bidfit.js');
+const BM = require('./bid-merge.js');
 
 const MAX_FILE = 50 * 1024 * 1024;          /* the CRM's own file cap (bid portal / subportal MAX_FILE) */
 const MAX_READ = 20 * 1024 * 1024;          /* PDFs read for words up to this size */
@@ -435,6 +436,21 @@ function preMatch(items, rec){
 const WATCH = { bidDue: 'Bid due', rfiDue: 'Questions due', preBid: 'Pre-bid', siteVisit: 'Site visit', addenda: 'Addenda', start: 'Start', completion: 'Completion', award: 'Award',
   scope: 'Scope', submitMethod: 'Submission', submitAddress: 'Submit to', bidBond: 'Bid bond', estValue: 'Value', address: 'Address' };
 function vKey(v){ if (v && typeof v === 'object' && !Array.isArray(v)) return JSON.stringify(v.at !== undefined ? [v.at, v.place || '', v.mandatory == null ? '' : v.mandatory] : v.n !== undefined ? [v.n, v.hi] : v); return JSON.stringify(v); }
+/* patch BFOTHERGC: ONE project, several GCs (BIDMERGE: the lead keeps every GC with its own due, the lead's bid due is the EARLIEST).
+   Another GC's plain invitation is not a change to the first GC's: it only fills blanks. (Before: its later date moved the lead's bid
+   due past the first GC's, and its other wording flagged "Addendum / date change".) An addendum / extension still changes the facts. */
+const CHANGE_RE = /addend|revis|extend|extension|postpon|re-?schedul|clarif|\bchange|\bmoved\b|\bupdate/i;
+function otherGc(hit, rec, nw){
+  const gs = arr(hit.gcs); if (gs.length < 2 || rec.addendum || CHANGE_RE.test(s(nw.email && nw.email.subject))) return false;
+  const k = BM.gcOf(rec).key; return gs[0].key !== k && gs.some(g => g && g.key === k);
+}
+/* the project's earliest due, this e-mail's new date counted (a due that has passed counts only when the new one has too) */
+function earliestDue(hit, rec, nd, today){
+  const k = BM.gcOf(rec).key, open = d => s(d).slice(0, 10) >= today;
+  return BM.earliest([nd].concat(arr(hit.gcs).filter(g => g && g.key !== k && s(g.due) && (open(g.due) || !open(nd))).map(g => s(g.due)))) || nd;
+}
+/* the same street written another way ("Rd" / "Road", a comma, no suite) is the same address */
+function sameAddr(a, b){ const flat = v => s(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); if (flat(a) === flat(b)) return true; const x = BM.streetOf(a), y = BM.streetOf(b); return !!x && (!y || x === y); }
 function afterUpsert(items, o, rec, deps){
   const nw = rec && rec.bidFull; if (!nw || !o || !o.id) return { changed: false };
   const hit = arr(items).find(x => x && x.id === o.id); if (!hit) return { changed: false };
@@ -443,7 +459,7 @@ function afterUpsert(items, o, rec, deps){
   if (o.action === 'dismissed-repeat') return { changed: false };
   const old = hit.bidFull && hit.bidFull.f ? hit.bidFull : { v: 1, at: s(hit.receivedAt), f: {}, login: [], docs: [], big: [], links: [], pdfRead: [], emails: [], history: [], missing: [] };
   if (arr(old.emails).some(e => e && s(e.subject) === s(nw.email.subject) && s(e.date) === s(nw.email.date))) { hit.bidFull = old; return { changed: false }; }   /* the very same e-mail again */
-  const changed = [], hist = arr(old.history).slice();
+  const changed = [], hist = arr(old.history).slice(), other = otherGc(hit, rec, nw);   /* patch BFOTHERGC */
   Object.keys(nw.f).forEach(k => {
     const a = old.f[k], b = nw.f[k]; if (!b || b.v == null || b.v === '') return;
     if (!a || a.v == null || a.v === '') { old.f[k] = b; return; }
@@ -452,7 +468,7 @@ function afterUpsert(items, o, rec, deps){
       if (merged.length > arr(a.v).length) { if (k === 'addenda') { changed.push(k); hist.push({ at: t, k, label: WATCH[k], old: a.v, new: merged, via: s(nw.email.subject).slice(0, 160), src: b.src }); } old.f[k] = Object.assign({}, b, { v: merged }); }
       return;
     }
-    if (vKey(a.v) === vKey(b.v)) return;
+    if (vKey(a.v) === vKey(b.v) || other || (k === 'address' && sameAddr(a.v, b.v))) return;   /* patch BFOTHERGC */
     if (!WATCH[k]) return;   /* the match keys and the project's own facts stay; only the dates, scope, submission and requirements move */
     hist.push({ at: t, k, label: WATCH[k] || k, old: a.v, oldSrc: a.src, new: b.v, src: b.src, via: s(nw.email.subject).slice(0, 160) });
     old.f[k] = b; if (WATCH[k]) changed.push(k);
@@ -471,7 +487,7 @@ function afterUpsert(items, o, rec, deps){
   if (changed.length) {
     old.flag = { at: t, text: '📣 Addendum / date change — ' + changed.map(k => WATCH[k]).join(', '), keys: changed, via: s(nw.email.subject).slice(0, 160) };
     hit.flag = old.flag.text.slice(0, 200);
-    const nd = nw.f.bidDue && nw.f.bidDue.v && s(nw.f.bidDue.v.at);
+    let nd = nw.f.bidDue && nw.f.bidDue.v && s(nw.f.bidDue.v.at); if (nd && arr(hit.gcs).length > 1 && !hit.bidDueManual) nd = earliestDue(hit, rec, nd, t.slice(0, 10));   /* patch BFOTHERGC: never past another GC's due */
     if (changed.indexOf('bidDue') >= 0 && nd && nd !== s(hit.bidDue)) {
       if (hit.bidDueManual) { const hb = hist.filter(h => h.k === 'bidDue').pop(); if (hb) { hb.kept = true; hb.note = 'Kept the bid due a person set (' + s(hit.bidDue) + ') — check the new date'; old.history = hist.slice(-80); }
         hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Kept bid due ' + s(hit.bidDue) + ' (a person set it) — the e-mail "' + s(nw.email.subject).slice(0, 80) + '" says ' + nd).slice(0, 300) }]).slice(-40); }

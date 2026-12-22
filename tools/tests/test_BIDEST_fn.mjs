@@ -27,6 +27,7 @@ staffRow('st_owner', 'owner@grayco-cs.com', 'Demo Owner', '901-555-0100', 'Owner
 staffRow('st_esta', 'esta@grayco-cs.com', 'Est Alpha', '901-555-0111', 'Estimator');
 staffRow('st_estb', 'estb@grayco-cs.com', 'Est Beta', '901-555-0122', 'Commercial Estimator');
 putRow('users', 'u_sub', { id: 'u_sub', role: 'sub', approved: true, email: 'sub@demo.test', name: 'Demo Sub', company: 'Demo HVAC', trades: ['HVAC'], authUserId: 'auth-sub' }, { user_id: 'u_sub', email: 'sub@demo.test' });
+W.H.cset('vendors', [{ id: 'v_p', name: 'Demo Plumb', company: 'Demo Plumb', email: 'star@demo.test', isSub: true, subFlag: 'preferred', subFlagAt: now }]);
 const SOL = 'https://www.demo-city.test/bids/26-014';
 const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_owner', estimatorId: '', grayCoRole: 'gc', tradesSought: 'HVAC', createdAt: now }, x), { job_id: id });
 job('J1', { title: 'Auditorium HVAC Demo', address: 'Demo City, TN', sourceLink: SOL, leadInbox: { id: 'L1', source: 'Demo City bids', type: 'commercial' },
@@ -52,7 +53,9 @@ ok('V1 hidden by default: the solicitation link, a bid board page, the invitatio
   && !V.visible({ name: 'Invitation to Bid.pdf' }, 'plan') && !V.visible({ name: 'Bid Form.pdf', category: 'scope' }, 'plan') && !V.visible({ name: 'Instructions to Bidders.pdf' }, 'spec'));
 ok('V2 shown by default: plans, a plan set named after the ITB, addenda, specs, GrayCo\'s own plan-set link (NOLINKS: never a plan room link), GrayCo\'s scope files',
   V.visible({ name: 'M-101 HVAC Plan.pdf' }, 'plan') && V.visible({ name: 'ITB_26-014_Drawings.pdf' }, 'plan') && V.visible({ name: 'Addendum 2.pdf' }, 'plan')
-  && V.visible({ name: 'Project Manual.pdf' }, 'spec') && !V.visible({ url: 'https://files.demo.test/x', label: 'Plan room' }, 'link') && V.visible({ url: 'https://drive.google.com/drive/folders/x', label: 'Plans (Google Drive)' }, 'link') && V.visible({ url: 'https://files.demo.test/plans/set.pdf', label: 'Plan set' }, 'link') && !V.visible({ url: 'https://files.demo.test/x', label: 'Plans' }, 'link') /* PLANSONLY 12/1: only Drive / Dropbox or a PDF */ && V.visible({ name: 'Bid Form.pdf' }, 'scope'));
+  && V.visible({ name: 'Project Manual.pdf' }, 'spec') && !V.visible({ url: 'https://files.demo.test/x', label: 'Plan room' }, 'link') && V.visible({ url: 'https://drive.google.com/drive/folders/x', label: 'Plans (Google Drive)' }, 'link') && V.visible({ url: 'https://files.demo.test/plans/set.pdf', label: 'Plan set' }, 'link') && !V.visible({ url: 'https://files.demo.test/x', label: 'Plans' }, 'link') /* PLANSONLY 12/1: only Drive / Dropbox or a PDF */ && V.visible({ name: 'GrayCo HVAC Scope.pdf' }, 'scope')
+  /* BIDFORM (owner 12/8: "subs never see bid forms, only scopes, addendums and plans"): not even filed under scopes, not even with an old tick */
+  && !V.visible({ name: 'Bid Form.pdf' }, 'scope') && !V.visible({ name: 'Bid Form.pdf', subsVisible: true }, 'scope'));
 ok('V3 the admin tick wins both ways', V.visible({ name: 'Invitation to Bid.pdf', subsVisible: true }, 'plan') && !V.visible({ name: 'M-1.pdf', subsVisible: false }, 'plan'));
 
 /* ═══ admin load ═══ */
@@ -71,10 +74,21 @@ sv = await call('tk-owner', { action: 'save', key: 'jobs', upsert: [Object.assig
 ok('A6 NOAUTO2: ✎ Edit Job Details save never stores the Senior Estimator by itself', sv.code === 200 && rowData('jobs/J4').estimatorId !== 'st_estb' && !('_estAuto' in rowData('jobs/J4')), rowData('jobs/J4'));
 
 /* ═══ the sub ═══ */
+/* NOAUTO2: nobody is the estimator until a person picks one → the owner picks Est Beta (✎ Edit Job Details) */
+r = await call('tk-sub', { action: 'load', keys: ['users', 'jobs', 'plans:J1'] });
+const S0J = r.b.data.jobs.find(j => j.id === 'J1') || {};
+ok('S0a no estimator picked → the sub is shown no PM and nobody the CRM guessed', !!S0J.id && !S0J.estimatorId && !S0J.estimatorEmail && !S0J.pmId && !S0J.pmEmail && !/Est Beta|Demo Owner/.test(JSON.stringify(S0J)), S0J);
+sv = await call('tk-owner', { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/J1'), { estimatorId: 'st_estb', _estAuto: false, _detailsSave: true })] });
+ok('S0b the owner\'s pick is stored', sv.code === 200 && rowData('jobs/J1').estimatorId === 'st_estb', sv);
 r = await call('tk-sub', { action: 'load', keys: ['users', 'jobs', 'plans:J1'] });
 ok('S0 sub load 200', r.code === 200, r);
 const SJ = r.b.data.jobs.find(j => j.id === 'J1'), est = r.b.data.users.find(u => u.id === SJ.estimatorId), pm = r.b.data.users.find(u => u.id === SJ.pmId);
-ok('S1 the sub sees the estimator (Est Beta) with phone + e-mail — and no PM while the job is bid (patch BIDCONTACT)', est && est.name === 'Est Beta' && est.phone === '901-555-0122' && est.email === 'estb@grayco-cs.com' && !pm && !SJ.pmId && !SJ.pmEmail, { est, pm, pmId: SJ.pmId });
+/* FAVPHONE (owner 12/11: "only favorited subs can see the phone numbers of the estimator or PM; other subs just see the e-mails") */
+ok('S1 the sub sees the estimator (Est Beta) with the e-mail, no phone (not ⭐ Preferred) — and no PM while the job is bid (patch BIDCONTACT)', est && est.name === 'Est Beta' && !/555-01/.test(JSON.stringify([est, SJ.contacts || ''])) && est.email === 'estb@grayco-cs.com' && !pm && !SJ.pmId && !SJ.pmEmail, { est, pm, pmId: SJ.pmId });
+putRow('users', 'u_star', { id: 'u_star', role: 'sub', approved: true, email: 'star@demo.test', name: 'Star Sub', company: 'Demo Plumb', trades: ['HVAC'], authUserId: 'auth-star' }, { user_id: 'u_star', email: 'star@demo.test' });
+TOK['tk-star'] = 'star@demo.test'; W.ACC['star@demo.test'] = { pw: 'x', id: 'auth-star' };
+const rs = await call('tk-star', { action: 'load', keys: ['users', 'jobs'] }), est2 = (rs.b.data && rs.b.data.users || []).find(u => u.id === 'st_estb') || {};
+ok('S1b a ⭐ Preferred sub sees the estimator\'s phone too', est2.phone === '901-555-0122' && est2.email === 'estb@grayco-cs.com', { code: rs.code, est2 });
 ok('S2 no solicitation link; the plan link is there; NOLINKS (owner 11/24): the ticked BuildingConnected link is NOT (no tick opens a bid board to subs)', SJ.plansLinks.map(l => l.label).join('|') === 'Plans', SJ.plansLinks);
 ok('S3 plans: no Invitation to Bid, no Bid Form, not the one ticked hidden; M-101 + Addendum 1', SJ.plans.map(p => p.name).join('|') === 'M-101 HVAC Plan.pdf|Addendum 1.pdf', SJ.plans);
 ok('S4 plans:J1 (the files) the same two', r.b.data['plans:J1'].map(p => p.name).join('|') === 'M-101 HVAC Plan.pdf|Addendum 1.pdf', r.b.data['plans:J1']);

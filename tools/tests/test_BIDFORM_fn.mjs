@@ -13,7 +13,7 @@
 import path from 'path'; import crypto from 'crypto'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
-const { DB, ACC, TOK, STORE, putRow, rowData } = W;
+const { DB, ACC, TOK, STORE, putRow, rowData, rowsOf } = W;
 const BUILD = path.resolve(process.argv[2] || '.');
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 W.install();
@@ -101,9 +101,14 @@ const nm = HT.noticeMail(JOB1, 'addendum', JOB1.addenda[0], false), nmes = HT.no
 ok('C1 the addendum e-mail names the addendum file, never the bid schedule (English and Spanish)', /Addendum 1\.pdf/.test(nm.html) && !/Bid Schedule/.test(nm.html) && !/Bid Schedule/.test(nmes.html));
 const SENT = []; const sm0 = SP.sendMail; SP.sendMail = async (to, subj, html) => { SENT.push({ to, subj, html }); return true; };
 const old = '<p>Files on the bid site: Addendum 1.pdf, Revised Bid Schedule.xlsx</p>';
-await require(path.join(BUILD, 'netlify/functions/_lib/bp-notice.js')).onApproved({ meta: { jobId: J1, what: 'addendum', ref: '1', to: [{ email: SUB, lang: 'en' }], en: { subject: 'Addendum #1', html: old }, es: { subject: 'Adenda', html: old } } });
+const approved = () => require(path.join(BUILD, 'netlify/functions/_lib/bp-notice.js')).onApproved({ meta: { jobId: J1, what: 'addendum', ref: '1', to: [{ email: SUB, lang: 'en' }], en: { subject: 'Addendum #1', html: old }, es: { subject: 'Adenda', html: old } } });
+/* SUBQUIET (owner 12/9): an addendum is e-mailed only to a sub who is BIDDING; an invited sub who has not answered gets the portal notice */
+const ap0 = await approved(), nt0 = () => rowsOf('duenotes').map(x => x.data || {}).filter(d => d.jobId === J1);
+ok('C2a an invited sub who has not said "I\'m bidding": no e-mail, the notice is in the portal — without the bid form\'s name', SENT.length === 0 && ap0.portalOnly === 1 && nt0().length === 1 && !/Bid Schedule/.test(JSON.stringify(nt0())), { ap0, SENT, n: nt0() });
+putRow('intents', 'int1', { id: 'int1', jobId: J1, userId: 'u_sub', userEmail: SUB, intent: 'yes' }, { job_id: J1, user_id: 'u_sub' });
+await approved();
 SP.sendMail = sm0;
-ok('C2 an addendum e-mail written before this (waiting on ✅ Approvals) goes out without the bid form\'s name', SENT.length === 1 && /Addendum 1\.pdf/.test(SENT[0].html) && !/Bid Schedule/.test(SENT[0].html), SENT);
+ok('C2 (they are bidding) an addendum e-mail written before this (waiting on ✅ Approvals) goes out without the bid form\'s name', SENT.length === 1 && /Addendum 1\.pdf/.test(SENT[0].html) && !/Bid Schedule/.test(SENT[0].html), SENT);
 const inv = require(path.join(BUILD, 'netlify/functions/_lib/bidmail.js')).inviteMail(JOB1, 'https://bids.test/?invite=x', false, false, true);
 ok('C3 the invite e-mail names no file at all (plans / scopes / specs are on the bid site)', inv && !BFRX.test(inv.html) && !/A-101/.test(inv.html));
 

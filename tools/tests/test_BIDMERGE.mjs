@@ -77,12 +77,12 @@ const NINE = ['Acoustical Ceilings', 'Drywall & Framing', 'Painting', 'Membrane 
 /* o.mailOn: the estimator switched lead / bid e-mails back ON in his 🔔 profile (NOTIFYPROF 5723159, owner 12/1: by default an estimator
    gets lead / bid invitations in the CRM, not by e-mail; LEADWATCH 57191f3, owner 11/19: a SUB bid invitation texts nobody — CRM only) */
 function world(mails, o){
-  o = o || {};
+  o = o || {}; require(FN + '/_lib/mailguard.js')._reset();   /* patch MAILGUARD counts e-mails per sender per hour: each made-up world starts at zero */
   const tables = { gc_kv: {}, gc_lead_inbox_kv: {} }, byId = {}, sent = [], calls = [];
   mails.forEach(m => { byId[m.id] = m; });
   const put = (T, k, v) => { tables[T][k] = { key: k, value: v, updated_at: new Date(Date.now() + Math.random()).toISOString() }; };
-  put('gc_kv', 'users', JSON.stringify([{ name: 'Glenn Miller', email: 'gmiller@grayco-cs.com', role: 'Estimator', active: true }]));
-  if (o.mailOn) put('gc_lead_inbox_kv', 'gc_sms_alerts', JSON.stringify({ at: '2026-11-01T12:00:00.000Z', by: 'gmiller@grayco-cs.com', people: { 'gmiller@grayco-cs.com': { on: true, name: 'Glenn Miller', mail: { assigned: true, bids: true }, set: ['m:assigned', 'm:bids'], v: 2 } } }));
+  put('gc_kv', 'users', JSON.stringify([{ name: 'Gale Reyes', email: 'gale@grayco-cs.com', role: 'Estimator', active: true }]));
+  if (o.mailOn) put('gc_lead_inbox_kv', 'gc_sms_alerts', JSON.stringify({ at: '2026-11-01T12:00:00.000Z', by: 'gale@grayco-cs.com', people: { 'gale@grayco-cs.com': { on: true, name: 'Gale Reyes', mail: { assigned: true, bids: true }, set: ['m:assigned', 'm:bids'], v: 2 } } }));
   const res = (status, body) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => 'application/json' }, json: async () => (typeof body === 'string' ? JSON.parse(body || 'null') : body), text: async () => (typeof body === 'string' ? body : JSON.stringify(body)), arrayBuffer: async () => new ArrayBuffer(0) });
   const fetchImpl = async (u, o) => {
     o = o || {}; const m = (o.method || 'GET').toUpperCase(); u = String(u); calls.push(m + ' ' + u);
@@ -142,9 +142,12 @@ await t('every e-mail is read and stored (200, the bid path)', () => {
   assert.strictEqual(R1[0].body.leads[0].action, 'added'); R1.slice(1).forEach((r, i) => assert.ok(/^(merged|same)$/.test(r.body.leads[0].action), UVMAIL[i + 1].id + ' ' + r.body.leads[0].action));
 });
 await t('ONE lead: the 11 invitations are one inbox item, named for the project (not its first trade)', () => { const L = live(W1); assert.strictEqual(L.length, 1, JSON.stringify(L.map(x => x.title))); assert.strictEqual(L[0].title, 'UrgentVet - Memphis'); assert.strictEqual(L[0].titleRaw, 'UrgentVet - Memphis - Acoustical Ceilings'); });
-await t('estimator\'s lead e-mails ON: exactly ONE alert e-mail (no new lead / e-mail / to-do for the 10 later invitations)', () => {
-  assert.strictEqual(newLeadMails(W1).length, 1, W1.sent.map(b => b.subject).join(' | ')); assert.strictEqual(W1.sent.length, 1, W1.sent.map(b => b.subject).join(' | '));
-  assert.match(newLeadMails(W1)[0].subject, /New lead: UrgentVet - Memphis — Bid due Tue Nov 3 12:00 PM to Loberg Construction$/);
+/* OWNWEEK (owner 12/9: "stop new-lead and new-bid-invite e-mails" to Estimators — whatever a switch says) + leadsadm.js (an admin
+   assigns; the lead waits for the suggested estimator): still ONE alert run for the project, now with no e-mail */
+await t('estimator\'s lead e-mails ON: still exactly ONE alert for the 11 invitations, no new-lead e-mail (OWNWEEK); the lead waits for an admin, the estimator suggested', () => {
+  const A = alerted(R1); assert.strictEqual(A.length, 1, JSON.stringify(R1.map(r => r.body.alerts))); assert.strictEqual(A[0], R1[0]); assert.strictEqual(A[0].body.alerts.messages, 1);
+  assert.strictEqual(W1.sent.length, 0, W1.sent.map(b => b.subject).join(' | '));
+  const h = live(W1)[0].hold || {}; assert.strictEqual(h.state, 'held'); assert.strictEqual(h.email, 'gale@grayco-cs.com'); assert.strictEqual(h.field, 'estimator');
 });
 const IT = live(W1)[0] || {};
 await t('the GC list: Loberg (5 trades, due Nov 3 noon) and Brasfield & Gorrie (5 trades incl. flooring, due Nov 4 2 PM)', () => {
@@ -189,8 +192,8 @@ await t('Loberg\'s three projects (UrgentVet Memphis, UrgentVet Germantown, Equi
   assert.strictEqual(alerted(R2).length, 5, JSON.stringify(R2.map(r => r.body.alerts)));
   R2.forEach((r, i) => assert.strictEqual(r.body.alerts.messages, 1, W2.mails[i].id + ' ' + JSON.stringify(r.body.alerts)));
   const held = L.filter(x => x.hold && x.hold.state === 'held'), now = L.filter(x => !(x.hold && x.hold.state === 'held'));
-  held.forEach(x => assert.strictEqual(x.hold.email, 'gmiller@grayco-cs.com', x.title + ' held for the estimator'));
-  now.forEach(x => assert.strictEqual(x.estimatorEmail, 'gmiller@grayco-cs.com', x.title + ' assigned to the estimator'));
+  held.forEach(x => assert.strictEqual(x.hold.email, 'gale@grayco-cs.com', x.title + ' held for the estimator'));
+  now.forEach(x => assert.strictEqual(x.estimatorEmail, 'gale@grayco-cs.com', x.title + ' assigned to the estimator'));
   const NL = newLeadMails(W2); assert.strictEqual(NL.length, now.length, NL.map(b => b.subject).join(' | '));
   now.forEach(x => assert.strictEqual(NL.filter(b => b.subject.includes('New lead: ' + x.title + ' —')).length, 1, x.title + ': ' + NL.map(b => b.subject).join(' | ')));
   assert.strictEqual(W2.sent.length, NL.length, 'nothing else is sent: ' + W2.sent.map(b => b.subject).join(' | '));
@@ -207,16 +210,24 @@ const SOON = [UVMAIL[0], UVMAIL[6],
   mail('sn-2', BC, 'BuildingConnected', 'Reminder to bid - UrgentVet - Memphis', 'Reminder: Montgomery Martin Contractors — due Nov 2, 2026 3:00 PM', Object.assign({}, { gc_name: 'Montgomery Martin Contractors', submit_to_company: 'Montgomery Martin Contractors' },
     { project_name: 'UrgentVet - Memphis', trades: ['Painting', 'Drywall & Framing'], bid_due_date: '2026-11-02', bid_due_time: '15:00', source_board: 'BuildingConnected' }), 'reminder')];
 const W3 = world(SOON, { mailOn: true });
-const R3 = []; for (const m of SOON) R3.push(await deliver(W3, m));
-await t('a later GC due Nov 4 sends nothing; a third GC due Nov 2 3 PM (sooner than Nov 3 noon) → ONE "📅 moved sooner" note; its reminder → nothing', () => {
+/* an admin gives the lead to the estimator after the first invitation; the due dates seen after each e-mail */
+const assignW3 = () => { const l = W3.kv('gc_lead_inbox'), x = l[0]; x.estimator = 'Gale Reyes'; x.estimatorEmail = 'gale@grayco-cs.com'; x.hold = Object.assign({}, x.hold, { state: 'assigned' }); W3.tables.gc_lead_inbox_kv.gc_lead_inbox.value = l; };
+const R3 = [], DUE3 = []; for (const m of SOON) { R3.push(await deliver(W3, m)); DUE3.push(live(W3)[0].bidDue); if (R3.length === 1) assignW3(); }
+const soonQ = () => { const q = (W3.kv('gc_est_mail') || {}).q || {}; return (q['gale@grayco-cs.com'] || []); };
+await t('a later GC due Nov 4 changes nothing: the bid due stays Nov 3 noon (the first GC\'s), no "date change" note', () => {
+  assert.strictEqual(DUE3[0], '2026-11-03T12:00'); assert.strictEqual(DUE3[1], '2026-11-03T12:00', 'the lead must keep the EARLIEST due, not the last e-mail\'s');
+  assert.ok(!R3[1].body.dueMoved && !R3[1].body.sooner, JSON.stringify(R3[1].body)); assert.ok(!live(W3)[0].history.some(h => /📅 Bid due 2026-11-03T12:00 → 2026-11-04/.test(h.text)));
+});
+/* OWNWEEK: the note goes into the estimator's one batched e-mail (_lib/estmail.js), not an e-mail of its own */
+await t('a third GC due Nov 2 3 PM (sooner than Nov 3 noon) → ONE "moved sooner" line for the estimator (batched, OWNWEEK); its reminder → nothing', () => {
   assert.strictEqual(live(W3).length, 1);
-  assert.strictEqual(newLeadMails(W3).length, 1); assert.strictEqual(soonMails(W3).length, 1, W3.sent.map(b => b.subject).join(' | ')); assert.strictEqual(W3.sent.length, 2);
-  assert.match(soonMails(W3)[0].subject, /UrgentVet - Memphis — now Mon Nov 2 3:00 PM \(was Tue Nov 3 12:00 PM\)/);
+  assert.strictEqual(W3.sent.length, 0, W3.sent.map(b => b.subject).join(' | ')); assert.strictEqual(soonQ().length, 1, JSON.stringify(W3.kv('gc_est_mail')));
+  assert.strictEqual(soonQ()[0].title, 'UrgentVet - Memphis'); assert.match(soonQ()[0].line, /^Bid due date moved sooner: Mon Nov 2 3:00 PM \(was Tue Nov 3 12:00 PM\)/);
   assert.ok(!R3[1].body.sooner && R3[2].body.sooner && R3[2].body.sooner.sent === 1, JSON.stringify(R3.map(r => r.body.sooner)));
   const it = live(W3)[0]; assert.strictEqual(it.bidDue, '2026-11-02T15:00'); assert.strictEqual(it.bidDueWas, '2026-11-03T12:00'); assert.strictEqual(it.gcs.length, 3);
 });
 await t('the same sooner date again (a re-run of that e-mail) is never a second note', async () => {
-  await deliver(W3, SOON[2]); assert.strictEqual(soonMails(W3).length, 1);
+  await deliver(W3, SOON[2]); assert.strictEqual(soonQ().length, 1); assert.strictEqual(soonMails(W3).length, 0); assert.strictEqual(live(W3)[0].bidDue, '2026-11-02T15:00');
 });
 await t('a date a person typed on the lead stays (no sooner note, no change)', () => {
   const up = BI._test.upsert, rec = (id, due, gc) => ({ id, origin: 'email', source: 'BuildingConnected', title: 'Clinic X - Memphis', city: 'Memphis', bidDue: due, dueToCompany: gc, trades: ['Painting'], plansLinks: [], files: [], emails: [], emailIds: [id], notes: [], contact: {}, addendum: 0 });
@@ -350,7 +361,7 @@ function page(leads, opt){
   return { W, B: W._gcBidMerge, list: () => LIST, trash, acts, kv, writes, edit: (id, f) => { LIST = LIST.map(l => l.id === id ? f(Object.assign({}, l)) || l : l); }, cloud: () => CLOUD, disk: () => DISK };
 }
 const FAKE = [
-  { id: 'LEADIN-aaa1', inboxId: 'LI-aaa1', name: 'UrgentVet - Memphis - Drywall & Framing', source: 'BuildingConnected', city: 'Memphis', address: '8050 Dexter Road, Suite 103, Memphis, TN 38016', bidDue: '2026-11-03T12:00', dueToCompany: 'Loberg Construction', email: 'estimating@lobergconstruction.com', phone: '(847) 392-4300', contactName: 'Dana Whitfield', trades: ['Drywall & Framing'], estimator: 'Glenn Miller', docs: [{ ref: 'sb:crm-files/a.pdf', name: 'A1.pdf', hash: 'a' }], notes: 'Plans in A1', activity: [{ type: 'note', text: 'called Dana', at: '2026-10-30T15:00:00Z', by: 'Glenn' }], inboxAt: '2026-10-29T18:51:00Z', stage: 'New Lead', leadKind: 'Commercial' },
+  { id: 'LEADIN-aaa1', inboxId: 'LI-aaa1', name: 'UrgentVet - Memphis - Drywall & Framing', source: 'BuildingConnected', city: 'Memphis', address: '8050 Dexter Road, Suite 103, Memphis, TN 38016', bidDue: '2026-11-03T12:00', dueToCompany: 'Loberg Construction', email: 'estimating@lobergconstruction.com', phone: '(847) 392-4300', contactName: 'Dana Whitfield', trades: ['Drywall & Framing'], estimator: 'Gale Reyes', docs: [{ ref: 'sb:crm-files/a.pdf', name: 'A1.pdf', hash: 'a' }], notes: 'Plans in A1', activity: [{ type: 'note', text: 'called Dana', at: '2026-10-30T15:00:00Z', by: 'Gale' }], inboxAt: '2026-10-29T18:51:00Z', stage: 'New Lead', leadKind: 'Commercial' },
   { id: 'LEADIN-aaa2', inboxId: 'LI-aaa2', name: 'UrgentVet - Memphis (Painting)', source: 'BuildingConnected', city: 'Memphis', address: '8050 Dexter Rd, Memphis, TN', bidDue: '2026-11-03T12:00', dueToCompany: 'Loberg Construction', trades: ['Painting'], docs: [{ ref: 'sb:crm-files/b.pdf', name: 'Spec.pdf', hash: 'b' }], inboxAt: '2026-10-29T19:00:00Z', stage: 'New Lead', leadKind: 'Commercial' },
   { id: 'LEADIN-aaa3', inboxId: 'LI-aaa3', name: 'UrgentVet Memphis TN', source: 'PlanHub', city: 'Memphis', address: 'Memphis, TN 38016', bidDue: '2026-11-04T14:00', dueToCompany: 'Brasfield & Gorrie, LLC', dueToContact: 'Marcus Hale', dueToPhone: '(901) 555-0142', trades: ['Flooring', 'Signage'], notes: 'B&G wants alternates', plansLinks: [{ url: 'https://app.planhub.com/project/details/5d1b2c3a-7e44', board: 'PlanHub' }], inboxAt: '2026-10-30T10:00:00Z', stage: 'New Lead', leadKind: 'Commercial' },
   { id: 'LEADIN-bbb1', inboxId: 'LI-bbb1', name: 'Equipment Share-Little Rock - OPEN SHOP', source: 'BuildingConnected', city: 'Little Rock', address: '7620 Fluid Drive, Little Rock, AR 72206', bidDue: '2026-11-05T16:00', dueToCompany: 'Loberg Construction', trades: ['Drywall & Framing'], inboxAt: '2026-10-28T10:00:00Z', stage: 'New Lead', leadKind: 'Commercial' },
@@ -383,7 +394,7 @@ await t('merge: the kept lead lists both GCs and every trade, contact, file, lin
   const bg = K.gcs.find(x => /Brasfield/.test(x.name)); assert.strictEqual(bg.contact, 'Marcus Hale'); assert.strictEqual(bg.phone, '(901) 555-0142'); assert.strictEqual(bg.due, '2026-11-04T14:00');
   assert.strictEqual(K.docs.map(d => d.name).sort().join('|'), 'A1.pdf|Spec.pdf'); assert.strictEqual(K.plansLinks.length, 1); assert.match(K.notes, /Plans in A1/); assert.match(K.notes, /B&G wants alternates/);
   assert.ok(K.activity.some(a => a.text === 'called Dana')); assert.ok(K.activity.some(a => a.type === 'bidmerge' && /Merged 2 duplicate bid leads/.test(a.text)));
-  assert.strictEqual(K.estimator, 'Glenn Miller'); assert.strictEqual(K.bidDue, '2026-11-03T12:00'); assert.strictEqual(K.mergedFrom.slice().sort().join('|'), 'LEADIN-aaa2|LEADIN-aaa3');
+  assert.strictEqual(K.estimator, 'Gale Reyes'); assert.strictEqual(K.bidDue, '2026-11-03T12:00'); assert.strictEqual(K.mergedFrom.slice().sort().join('|'), 'LEADIN-aaa2|LEADIN-aaa3');
   assert.strictEqual(P.acts.map(a => a.op + ':' + a.id + '>' + a.into).sort().join('|'), 'merged:LI-aaa2>LI-aaa1|merged:LI-aaa3>LI-aaa1');
   assert.strictEqual(P.kv.gc_bidmerge_log.entries.length, 1);
   assert.match(P.B.rowTag(K), /2 GCs · 4 trades/); assert.match(P.B.paneHtml(K), /2 GCs invited us · 4 trades/); assert.match(P.B.paneHtml(K), /Marcus Hale/);

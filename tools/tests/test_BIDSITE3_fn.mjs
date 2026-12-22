@@ -57,7 +57,8 @@ const settle = () => new Promise(r => setTimeout(r, 30));
 /* ═══ C. the switches ═══ */
 let r = await call('tk-owner', { action: 'bidmail-cfg', op: 'get' });
 const sw0 = r.b.switches || {};
-ok('C1 the switches: invite / accepted / won-not-used / bid-due reminders (BIDREMIND2) ON; we-lost, addendum OFF; one row each in the panel', r.code === 200 && sw0.invite === true && sw0.accepted === true && sw0.wonNotUsed === true && sw0.lost === false && sw0.addendum === false && sw0.dueSoon === true && (r.b.list || []).length === 6, r.b);
+/* SUBREVIEW (owner 12/14, decision 5): GrayCo never sends "not selected" notes — won-not-used is OFF and sends nothing */
+ok('C1 the switches: invite / accepted / bid-due reminders (BIDREMIND2) ON; won-not-used (SUBREVIEW), we-lost, addendum OFF; one row each in the panel', r.code === 200 && sw0.invite === true && sw0.accepted === true && sw0.wonNotUsed === false && sw0.lost === false && sw0.addendum === false && sw0.dueSoon === true && (r.b.list || []).length === 6, r.b);
 r = await call('tk-a', { action: 'bidmail-cfg', op: 'get' });
 ok('C2 a sub cannot read / change them (403)', r.code === 403, r);
 
@@ -99,7 +100,10 @@ await svConfirm('self@sub.test');   /* SIGNUPVERIFY */
 const su = (rowsOf('users').find(x => x.email === 'self@sub.test') || {}).data || {};
 TOK['tk-self'] = 'self@sub.test'; ACC['self@sub.test'].id = su.authUserId;
 const sj = await call('tk-self', { action: 'load', keys: ['jobs'] });
-ok('A3 a sub who signs up on their own still waits for an admin (approved false, no jobs)', r.b.approved === false && su.approved === false && sj.b.data.jobs.length === 0, { r: r.b, n: sj.b.data.jobs.length });
+/* PORTALOPEN (owner 12/14, binding: "Make sure everyone can get on the portal tonight") + ALLPUBLIC (12/22): not approved yet, but they see the
+   PUBLIC jobs and may bid; GrayCo's approval gates only the award (C8b). Never a private job, never GrayCo's own numbers */
+const sjj = sj.b.data.jobs || [];
+ok('A3 a sub who signs up on their own: not approved (an admin still decides), sees the public jobs only — no private job, no GrayCo pricing', r.b.approved === false && su.approved === false && sjj.some(j => j.id === 'J_PUB') && sjj.every(j => (j.visibility || 'public') === 'public' && j.budget == null && j.estValue == null && j.ourBid == null) && !sjj.some(j => /^J_PRIV/.test(j.id)), { r: r.b, jobs: sjj.map(j => j.id) });
 r = await call('', { action: 'register', email: 'own@supply.test', password: 'Sup-Pass-333', profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Sue Supply', company: 'Own Supply Co', acctType: 'supplier' } });
 const c4 = await svConfirm('own@supply.test');   /* SIGNUPVERIFY */
 const sp = (rowsOf('users').find(x => x.email === 'own@supply.test') || {}).data || {};
@@ -130,19 +134,35 @@ const pj2 = r.b.data.jobs.find(j => j.id === 'J_PUB') || {};
 ok('E4 the admin\'s per-job toggle "Show supplier materials to subs while bidding" → shown while bidding (no price)', rowData('jobs/J_PUB').showSupplierMaterials === true && ((pj2.supplierMaterials || [])[0] || { lines: [] }).lines.some(l => l.desc === 'Screws 1-5/8') && JSON.stringify(pj2.supplierMaterials).indexOf('1200') < 0, pj2.supplierMaterials);
 
 /* ═══ C. result e-mails ═══ */
-const won = MAIL.filter(m => /^We won Won School Job|^GrayCo ganó Won School Job/.test(m.subject));
-ok('C3 marked WON → "we won, did not use your bid" to the bidders NOT accepted (both subs here), never the supplier whose quote was accepted', won.length === 2 && won.some(m => m.to.includes('a@sub.test')) && won.some(m => m.to.includes('b@sub.test') && /^GrayCo ganó/.test(m.subject)) && !won.some(m => m.to.includes('q@supply.test')) && !!(rowData('jobs/J_WON').resultMailed || {}).won, won.map(m => [m.to, m.subject]));
-ok('C4 …no price and no other bidder named in it', won.every(m => !/\$|50,000|52,000|Alpha|Beta/.test(m.html)));
+/* SUBREVIEW (owner 12/14, decision 5): NO "not selected" note to the other bidders — ever, not even with the old switch ON */
+const wonMail = () => MAIL.filter(m => /Won School Job/.test(m.subject || '') && !/invited you to bid|ofertar/.test(m.subject)), wonNote = () => rowsOf('duenotes').filter(x => (x.data || {}).jobId === 'J_WON');
+ok('C3 marked WON → nothing to the bidders not accepted: no e-mail and no portal notice (SUBREVIEW)', rowData('jobs/J_WON').status === 'won' && wonMail().length === 0 && wonNote().length === 0, [wonMail().map(m => [m.to, m.subject]), wonNote()]);
+r = await call('tk-a', { action: 'load', keys: ['jobs'] });
+ok('C4 …and a losing bidder never sees another bidder\'s name or price on the won job', !/Beta Drywall|52,?000/.test(JSON.stringify(r.b)), 'names another bidder');
+await call('tk-owner', { action: 'bidmail-cfg', op: 'set', switches: Object.assign({}, sw0, { wonNotUsed: true }) });
 await call('tk-owner', { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/J_WON'), { status: 'open' })] });
 await call('tk-owner', { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/J_WON'), { status: 'won' })] });
-ok('C5 reopened and marked WON again: not sent twice', MAIL.filter(m => /^We won Won School Job|^GrayCo ganó Won School Job/.test(m.subject)).length === 2);
+await settle();
+ok('C5 reopened and marked WON again with the old switch turned ON: still nothing', rowData('jobs/J_WON').status === 'won' && wonMail().length === 0 && wonNote().length === 0, wonMail().map(m => m.subject));
+await call('tk-owner', { action: 'bidmail-cfg', op: 'set', switches: sw0 });
 await call('tk-owner', { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/J_LOST'), { status: 'lost' })] });
 ok('C6 marked LOST with "we did not win" OFF (the default): nothing is sent', !MAIL.some(m => /Lost Church Job/.test(m.subject)));
 await call('tk-owner', { action: 'bidmail-cfg', op: 'set', switches: Object.assign({}, sw0, { lost: true }) });
 await call('tk-owner', { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/J_LOST2'), { status: 'lost' })] });
-ok('C7 switched ON → marked LOST sends "we did not win the project"', MAIL.filter(m => /^Bid update: Second Lost Job — we did not win the project/.test(m.subject)).length === 1);
+/* SUBQUIET (owner 12/9: "Don't send a bunch of e-mails to subs … just when it's urgent"): not-awarded is not on the urgent list → a portal notice, no e-mail */
+const lostN = rowsOf('duenotes').map(x => x.data || {}).filter(d => d.jobId === 'J_LOST2');
+ok('C7 switched ON → marked LOST tells the bidder "we did not win the project" once in the portal, no e-mail (SUBQUIET)', lostN.length === 1 && /did not win/.test(JSON.stringify(lostN[0])) && !MAIL.some(m => /Second Lost Job/.test(m.subject)), { lostN, m: MAIL.filter(m => /Second Lost/.test(m.subject)).map(m => m.subject) });
 await call('tk-owner', { action: 'bidmail-cfg', op: 'set', switches: sw0 });
-await call('tk-owner', { action: 'save', key: 'bids', upsert: [Object.assign({}, rowData('bids/b_p'), { accepted: true })] });
+/* PLANDLHOT (owner 12/14: "They just can't be approved for their bid without paperwork but they can still bid") */
+r = await call('tk-owner', { action: 'save', key: 'bids', upsert: [Object.assign({}, rowData('bids/b_p'), { accepted: true })] });
+ok('C8a no W-9 / COI on file → the bid is kept but cannot be accepted (409, names the papers), nothing is sent', r.code === 409 && /W-9 missing/.test(r.b.error || '') && /COI missing/.test(r.b.error || '') && rowData('bids/b_p').amount === 61000 && rowData('bids/b_p').accepted !== true && !mailTo('a@sub.test').some(m => /accepted/.test(m.subject)), r);
+putRow('bids', 'b_self', { id: 'b_self', jobId: 'J_PUB', userId: su.id, userEmail: 'self@sub.test', userCompany: 'Selfco Paint', amount: 7000 }, { job_id: 'J_PUB', user_id: su.id });
+const papers = id => putRow('subdocs', id, { items: ['w9', 'insurance_general', 'insurance_workers_comp'].map(k => ({ id: 'd_' + k, type: k, fileName: k + '.pdf', fileRef: 'u/' + id + '/' + k + '.pdf', expirationDate: k === 'w9' ? null : DAY(200) })) }, { user_id: id });
+papers(su.id);
+r = await call('tk-owner', { action: 'save', key: 'bids', upsert: [Object.assign({}, rowData('bids/b_self'), { accepted: true })] });
+ok('C8b a sub GrayCo has not approved yet: papers on file, still not awarded until the sign-up is approved (PORTALOPEN)', r.code === 409 && /approval of this sub/.test(r.b.error || '') && rowData('bids/b_self').accepted !== true, r);
+papers('u_a'); papers('u_b');
+r = await call('tk-owner', { action: 'save', key: 'bids', upsert: [Object.assign({}, rowData('bids/b_p'), { accepted: true })] });
 const acc = mailTo('a@sub.test').filter(m => /^Your bid was accepted — Demo Clinic Remodel/.test(m.subject));
 ok('C8 an admin accepts a sub\'s bid on the bid site → "Your bid was accepted" once (stamped)', acc.length === 1 && !!rowData('bids/b_p').awardMailedAt, mailTo('a@sub.test').map(m => m.subject));
 await call('tk-owner', { action: 'save', key: 'bids', upsert: [Object.assign({}, rowData('bids/b_p'), { notes: 'x', awardMailedAt: undefined })] });

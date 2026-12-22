@@ -29,7 +29,8 @@ const DATA = {
     { id: 'P601', name: 'Other Job', address: '4410 Oakview Ln, Memphis TN', autoPO: 'A601', status: 'Active' }
   ],
   subs: [{ id: 'S9', name: 'Bestway Floor and Tile Test', email: 'billing@bestwayfloor.test', trade: 'Flooring' }],
-  vendors: [], invs: [], invoices: [], gc_deleted_projects: []
+  vendors: [], invs: [], invoices: [], gc_deleted_projects: [],
+  users: [{ id: 'u_off', name: 'GrayCo Office', email: ['office', 'grayco-cs.com'].join('@'), role: 'Office' }]   /* patch MAILGUARD (owner 12/14): invoices@ files mail only from a sender the CRM knows — the office mailbox is an active staff member */
 };
 const PDF = pdf(['BESTWAY FLOOR AND TILE TEST', 'INVOICE', 'Invoice #: INV55001', 'Invoice Date: 10/27/2026', 'Bill To: GrayCo Construction Services',
   'Job Site: 600 W. Church St., Collierville TN', 'LVP install 900 sf   $3,150.00', 'Total Due: $3,150.00', 'Terms: Net 15']);
@@ -37,7 +38,7 @@ const FILE_NAME = 'Invoice_INV55001_1700000000000.pdf';
 
 /* ── the fake world behind fetch(): Supabase (gc_kv + the inbox's own table), storage, Resend ── */
 function world(opt){
-  opt = opt || {};
+  opt = opt || {}; require(FN + '/_lib/mailguard.js')._reset();   /* patch MAILGUARD: each case starts with no file counted before */
   const tables = { gc_kv: {}, gc_lead_inbox_kv: {} };
   const put = (t, k, v) => { tables[t][k] = { key: k, value: v, updated_at: new Date(Date.now() + Math.random()).toISOString() }; };
   Object.keys(DATA).forEach(k => put('gc_kv', k, JSON.stringify(DATA[k])));
@@ -133,10 +134,12 @@ await t('ROOT CAUSE: the forwarded invoice with the routing rule\'s X-GrayCo-Jou
   const rec = mm[0];
   assert.strictEqual(rec.kind, 'sub_invoice'); assert.strictEqual(rec.forwardedBy, 'office@grayco-cs.com'); assert.strictEqual(rec.from, 'billing@bestwayfloor.test');
   assert.strictEqual(rec.files.length, 1); assert.strictEqual(rec.files[0].name, FILE_NAME);
-  assert.strictEqual(rec.si.route, 'match', rec.si.why); assert.strictEqual(rec.si.job.pid, 'P600');   /* MATCHOK: suggested, the office approves */ assert.strictEqual(rec.si.sub.id, 'S9'); assert.strictEqual(rec.si.read.total, 3150);
+  assert.strictEqual(rec.si.route, 'book', rec.si.why); assert.strictEqual(rec.si.job.pid, 'P600');
+  /* patch SUBSCOPE (owner 12/9): the one job with exactly this street address and a sub not on it yet → on that job, waiting for approval, and the sub is put on the job */
+  assert.strictEqual(rec.si.assignSub, 'address'); assert.match(rec.si.job.why, /added from this invoice/); assert.strictEqual(rec.si.sub.id, 'S9'); assert.strictEqual(rec.si.read.total, 3150);
   /* ONE log line, with the outcome */
   assert.strictEqual(r.logs.length, 1, JSON.stringify(r.logs)); const L = JSON.parse(r.logs[0].replace(/^\[bid-inbox\] /, ''));
-  assert.strictEqual(L.inbox, 'invoices'); assert.strictEqual(L.stored, true); assert.match(L.outcome, /waiting to match: the job is not certain \(best \d+%: .*600 W\. Church St/);
+  assert.strictEqual(L.inbox, 'invoices'); assert.strictEqual(L.stored, true); assert.match(L.outcome, /^saved: sub invoice on job Church St Flooring \(to approve\)/);
   /* 📬 Mail received (the inbox's private table, not gc_kv) */
   const recv = W.kv(BI._test.KV_RECV, 'gc_lead_inbox_kv'); assert.strictEqual(recv.length, 1); assert.strictEqual(recv[0].inbox, 'invoices'); assert.strictEqual(recv[0].stored, true);
   assert.strictEqual(W.kv(BI._test.KV_RECV), null, 'never in gc_kv (the anon key reads that)');
@@ -181,7 +184,7 @@ await t('re-forward of the same PDF: blocked as "same file" only while the first
   assert.strictEqual(r.body.already, true); assert.ok(r.body.sameFileAs); assert.strictEqual(W.kv('gc_mail_money').length, 1);
   W.tables.gc_kv.gc_mail_money_done = { key: 'gc_mail_money_done', value: { [r.body.sameFileAs]: { done: true, skip: true, at: '2026-10-27T21:30:00Z' } }, updated_at: 'x' };
   r = await again();
-  assert.ok(!r.body.already, JSON.stringify(r.body)); assert.strictEqual(W.kv('gc_mail_money').length, 2); assert.strictEqual(r.body.route, 'match', r.body.why);
+  assert.ok(!r.body.already, JSON.stringify(r.body)); assert.strictEqual(W.kv('gc_mail_money').length, 2); assert.strictEqual(r.body.route, 'book', r.body.why);
 });
 await t('↻ Run again (?mailrecv=1): office only; a dropped invoice is read again from Resend and stored', async () => {
   const W = world({ headers: JOURNAL });
@@ -193,10 +196,38 @@ await t('↻ Run again (?mailrecv=1): office only; a dropped invoice is read aga
   r = await handler(W, { queryStringParameters: { mailrecv: '1' }, headers: { authorization: 'Bearer tok-office' } });
   assert.strictEqual(r.status, 200); assert.strictEqual(r.body.rows.length, 1);
   r = await handler(W, { httpMethod: 'POST', queryStringParameters: { mailrecv: '1' }, headers: { authorization: 'Bearer tok-office' }, body: JSON.stringify({ op: 'rerun', id: W.EMAIL_ID }) });
-  assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.match(r.body.outcome, /waiting to match: the job is not certain \(best \d+%: .*600 W\. Church St/);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.match(r.body.outcome, /^saved: sub invoice on job Church St Flooring \(to approve\)/);
   assert.strictEqual(W.kv('gc_mail_money').length, 1);
   const row = W.kv(BI._test.KV_RECV, 'gc_lead_inbox_kv').find(x => x.id === W.EMAIL_ID); assert.strictEqual(row.stored, true); assert.strictEqual(row.reruns, 1);
   assert.strictEqual(r.logs.length, 1);
+});
+/* patch SEENKEEP: the guard counts every file it sees; a file that only passed through is not "in the CRM" */
+const asCopy = W => { const evt = hook(W); evt.data.email_id = 'e5b1c0de-0000-4000-8000-0000000000b1'; evt.data.message_id = W.full.message_id = W.full.headers['message-id'] = '<orig1@mail.bestwayfloor.test>'; evt.data.to = W.full.to = ['mail@in.grayco-cs.com'];
+  evt.data.from = W.full.from = 'Bestway <billing@bestwayfloor.test>'; W.full.headers.to = 'pat@grayco-cs.com'; ['list-id', 'mailing-list', 'x-original-sender', 'from'].forEach(k => delete W.full.headers[k]); return evt; };
+await t('the sub\'s e-mail to a PM passed through as a history copy first → the same PDF forwarded to invoices@ is still filed (once)', async () => {
+  const W = world({ headers: JOURNAL }), keep = JSON.parse(JSON.stringify(W.full)), evt = asCopy(W);
+  let r = await background(W, evt); assert.strictEqual(r.body.inbox, 'history', JSON.stringify(r.body)); assert.strictEqual(W.kv('gc_mail_money'), null);
+  Object.assign(W.full, keep);
+  r = await background(W, hook(W));
+  assert.strictEqual(r.body.inbox, 'sub-invoices', JSON.stringify(r.body)); assert.strictEqual(r.body.route, 'book'); assert.strictEqual(W.kv('gc_mail_money').length, 1);
+});
+await t('… and a sub\'s bid that passed through as a history copy, then forwarded to bids@, is kept; the same bid file again is not a second bid', async () => {
+  const W = world({ headers: JOURNAL }), keep = JSON.parse(JSON.stringify(W.full));
+  await background(W, asCopy(W)); Object.assign(W.full, keep);
+  W.full.subject = 'Fwd: Our bid for the flooring'; W.full.to = ['bids@in.grayco-cs.com']; W.full.headers = { 'message-id': W.full.message_id, to: 'bids@grayco-cs.com' };
+  const bid = (id, mid) => { const e = hook(W); e.data.email_id = id; e.data.to = ['bids@in.grayco-cs.com']; e.data.subject = W.full.subject; e.data.message_id = W.full.message_id = W.full.headers['message-id'] = mid; return e; };
+  let r = await background(W, bid('e5b1c0de-0000-4000-8000-0000000000c1', '<bidfwd1@mail.gmail.com>'));
+  assert.ok(!r.body.ignored, JSON.stringify(r.body));
+  const rows = () => (W.kv('gc_sub_bids_email', 'gc_lead_inbox_kv') || []);
+  assert.strictEqual(rows().length, 1, JSON.stringify(r.body)); assert.strictEqual(rows()[0].files.length, 1);
+  r = await background(W, bid('e5b1c0de-0000-4000-8000-0000000000c2', '<bidfwd2@mail.gmail.com>'));
+  assert.strictEqual(r.body.guard, 'dup', JSON.stringify(r.body)); assert.strictEqual(rows().length, 1);
+});
+await t('an invoice from a sender the CRM does not know is HELD for review (🛡 Quarantine), never thrown away and never a bill by itself', async () => {
+  const W = world({ headers: JOURNAL }); const evt = hook(W); evt.data.from = W.full.from = 'Someone New <ar@newvendor.test>'; W.full.headers.from = W.full.from; W.full.headers['x-original-sender'] = 'ar@newvendor.test';
+  const r = await background(W, evt);
+  assert.strictEqual(r.body.quarantined, true, JSON.stringify(r.body)); assert.strictEqual(W.kv('gc_mail_money'), null);
+  const q = W.kv('mg_quarantine'); assert.strictEqual(q.length, 1); assert.strictEqual(q[0].status, 'held'); assert.strictEqual(q[0].evt.email_id, W.EMAIL_ID); assert.strictEqual(q[0].box, 'invoices');
 });
 await t('📬 keeps the newest 50 only', async () => {
   const W = world({ headers: JOURNAL });

@@ -1,30 +1,40 @@
 // test_DUPJOB.mjs <build-dir> [<before-build-index.html>] — patch DUPJOB, offline (no browser): one job per estimate, only real
 // PMs as PM, no silent "Residential". Runs the page's own code (the DUPJOB helpers and the whole ESTIN proposal maker) in a
-// Node vm against the real-data mirror (MIRROR, default the 10/30 loop mirror) — never production.
+// Node vm against the made-up people, jobs and estimate below — never real data, never production.
 // Usage: node tools/tests/test_DUPJOB.mjs . [path/to/old/index.html]   (the old build, when given, must make the duplicate)
 import fs from 'fs'; import path from 'path'; import vm from 'vm'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || '.');
 const OLD = process.argv[3] ? path.resolve(process.argv[3]) : '';
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
 let pass = 0, fail = 0;
 const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const section = t => console.log('== ' + t);
 
-/* ── the mirror ── */
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
-const val = v => { if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return v; } } return v; };
-const by = {}; rows.forEach(r => { by[r.key] = val(r.v !== undefined ? r.v : r.value); });
-const PROJECTS = by.projects, USERS = by.users, ESTS = by.estimates, LEADS = by.leads || [];
+/* ── made-up data (was a copy of the real lists in a session's scratch folder: gone with that session, and never allowed in a test) ── */
+const USERS = [
+  { id: 'U1', name: 'Olive Owner', email: 'olive.owner@example.com', role: 'Admin', active: true },
+  { id: 'U2', name: 'Oscar Owner', email: 'oscar.owner@example.com', role: 'Admin', active: true },
+  { id: 'U3', name: 'Sam Builder ', email: 'sam.builder@example.com', role: 'Project Manager', active: true },   /* the blank at the end is on purpose: typed names have them */
+  { id: 'U4', name: 'Bea Desk', email: 'bea.desk@example.com', role: 'Office Admin', active: true },
+  { id: 'U5', name: 'Office', email: 'front.desk@example.com', role: 'Office', active: true },
+  { id: 'U6', name: 'Gale Reyes', email: 'gale.reyes@example.com', role: 'Estimator', active: true }];
+const WORKLOAD = 'Gale Reyes — 0 jobs · 16 leads · $0';   /* a picker's whole label saved as the name (the 11/02 case) */
+const PROJECTS = [
+  { id: 'PRJ_HOTEL', name: 'Sample Studios', address: 'Olive Branch, MS', autoPO: 'S251', status: 'bidding', type: 'Commercial Reno', pm: WORKLOAD, estimateId: 'est_hotel', createdFrom: 'estimate', createdAt: '2026-10-28T15:00:00.000Z' },
+  { id: 'PRJ_A', name: 'Sample Clinic', address: '10 Test Rd, Memphis, TN', autoPO: 'S252', status: 'active', type: 'Commercial Reno', pm: 'Sam Builder', createdAt: '2026-10-01T15:00:00.000Z' },
+  { id: 'PRJ_B', name: 'Sample House', address: '20 Test Rd, Memphis, TN', autoPO: 'S253', status: 'active', type: 'Roofing', pm: 'Sam Builder', createdAt: '2026-10-02T15:00:00.000Z' }];
+const LEADS = [];
+const ESTS = [{ id: 'est_hotel', name: 'Sample Studios', address: 'Olive Branch, MS', client: 'Sample Hotel Group', estimator: WORKLOAD, jobType: 'Residential', status: 'draft', autoPO: 'S251', pid: 'PRJ_HOTEL', total: 1000, savedAt: '2026-10-28T15:00:00.000Z',
+  lines: [{ id: 'l1', desc: 'Sample line', qty: 1, unit: 'ls', price: 1000, total: 1000 }] }];
 const clone = o => JSON.parse(JSON.stringify(o));
-const HYATT = clone(ESTS.find(e => e && e.id === 'mvpngqx4tzo'));
+const HOTEL = clone(ESTS.find(e => e && e.id === 'est_hotel'));
 /* the Lead Estimator: the same decision the page makes (patch EST4, netlify/functions/_lib/estimator.js) — a role, not a name */
 const EST = require(path.join(build, 'netlify', 'functions', '_lib', 'estimator.js'));
 const LE = EST.decide(USERS, null);
 const LEN = LE && !LE.ambiguous ? LE.name : '';
 const OWNER = USERS.find(u => /^admin$/i.test(u.role)), PMU = USERS.find(u => /project manager/i.test(u.role)), OFFICEU = USERS.find(u => /office/i.test(u.role));
-const S251 = PROJECTS.find(p => p.id === 'PRJMVPQN1E2FG');
-ok(!!HYATT && !!S251, 'mirror has the Hyatt estimate and S251');
+const S251 = PROJECTS.find(p => p.id === 'PRJ_HOTEL');
+ok(!!HOTEL && !!S251, 'the made-up data has the hotel estimate and S251');
 
 function pageScript(html, startMark, endMark){
   const a = html.indexOf(startMark); if (a < 0) return '';
@@ -47,8 +57,8 @@ function makeWin(opts){
     fetch: (u) => Promise.resolve(opts.fetch ? opts.fetch(u) : { ok: false, status: 503, json: () => Promise.resolve(null) }),
     CustomEvent: function(){}, dispatchEvent(){}, addEventListener(){},
     _crm: { projects: clone(opts.projects || []), users: clone(USERS), estimates: [] },
-    __GC_AUTH__: { email: () => 'wjohnson@grayco-cs.com', isAdmin: () => true },
-    _gcMeNow: { name: 'Wesley Johnson', role: 'Admin' },
+    __GC_AUTH__: { email: () => 'olive.owner@example.com', isAdmin: () => true },
+    _gcMeNow: { name: 'Olive Owner', role: 'Admin' },
     idbGet: k => Promise.resolve(opts.idb && opts.idb[k] !== undefined ? clone(opts.idb[k]) : null), idbSet(){},
     nextPO: () => 'Z999',
     made: [], upserts: [],
@@ -75,41 +85,43 @@ ok(ESTIN.length > 10000, 'the ESTIN proposal maker is in the page');
 section('only a PM-role person or an owner is a PM; office, marketing, "Office", a workload line or an estimator never');
 {
   const w = makeWin({ projects: PROJECTS }); run(HELP, w);
-  ok(w._gcCanPM('Steven Biffle') === true, 'Steven Biffle (Project Manager) can be PM');
-  ok(w._gcCanPM('Wesley Johnson') && w._gcCanPM('Nick Thomas'), 'the owners (Admin) can be PM');
-  ok(!w._gcCanPM('Brittany Pucket'), 'Brittany Pucket (Office Admin) is never a PM');
+  ok(w._gcCanPM('Sam Builder') === true, 'Sam Builder (Project Manager) can be PM');
+  ok(w._gcCanPM('Olive Owner') && w._gcCanPM('Oscar Owner'), 'the owners (Admin) can be PM');
+  ok(!w._gcCanPM('Bea Desk'), 'Bea Desk (Office Admin) is never a PM');
   ok(!w._gcCanPM('Office'), '"Office" is never a PM');
-  ok(!w._gcCanPM('Glenn Miller'), 'Glenn Miller (Estimator) is not a PM');
-  ok(!w._gcCanPM('Glenn Miller — 0 jobs · 16 leads · $0'), 'a workload line is not a PM');
-  ok(w._gcCleanPerson('Glenn Miller — 0 jobs · 16 leads · $0') === 'Glenn Miller', 'the workload line cleans to the name');
+  ok(!w._gcCanPM('Gale Reyes'), 'Gale Reyes (Estimator) is not a PM');
+  ok(!w._gcCanPM('Gale Reyes — 0 jobs · 16 leads · $0'), 'a workload line is not a PM');
+  ok(w._gcCleanPerson('Gale Reyes — 0 jobs · 16 leads · $0') === 'Gale Reyes', 'the workload line cleans to the name');
   const list = w._pmList(USERS.map(u => Object.assign({ active: true }, u))).map(u => u.name.trim());
-  ok(list.indexOf('Brittany Pucket') < 0 && list.indexOf('Office') < 0 && list.indexOf('Glenn Miller') < 0 && list.indexOf('Steven Biffle') >= 0, 'the job PM picker (_pmList): no office, no estimator', list);
-  ok(w._gcPmCell(S251) === '⚠ Glenn Miller (not a PM)', 'S251\'s PM cell: the pm field only, flagged, not the workload line', w._gcPmCell(S251));
-  ok(w._gcPmCell({ pm: 'Office' }) === '⚠ Office (not a PM)' && w._gcPmCell({ pm: 'Steven Biffle ' }) === 'Steven Biffle' && w._gcPmCell({ pm: '' }) === '', 'PM cell: "Office" flagged, a PM shown, blank blank');
-  const np = w._gcNewJobPeople(HYATT, null);
-  ok(np.pm === '' && np.estimator === 'Glenn Miller', 'Hyatt\'s estimate (estimator = workload line): pm blank, estimator = that estimator', np);
-  const np2 = w._gcNewJobPeople(Object.assign({}, HYATT, { estimator: 'Brittany Pucket' }), null);
-  ok(np2.pm === '' && np2.estimator === LEN && !!LEN, 'estimator = the office user (the 11/02 re-save): no PM; the Lead Estimator is the estimator', [np2, LEN]);
-  const np3 = w._gcNewJobPeople({ estimator: 'Office' }, { pm: 'Steven Biffle' });
-  ok(np3.pm === 'Steven Biffle' && np3.estimator === LEN, 'the lead\'s real PM stays; "Office" is no estimator → the Lead Estimator', np3);
+  ok(list.indexOf('Bea Desk') < 0 && list.indexOf('Office') < 0 && list.indexOf('Gale Reyes') < 0 && list.indexOf('Sam Builder') >= 0, 'the job PM picker (_pmList): no office, no estimator', list);
+  ok(w._gcPmCell(S251) === 'Gale Reyes (estimator · bid)', 'S251\'s PM cell (a commercial job still in bidding): the name only, marked "estimator · bid" (patch PMBID), never the workload line', w._gcPmCell(S251));
+  ok(w._gcPmCell(Object.assign({}, S251, { status: 'active' })) === '⚠ Gale Reyes (not a PM)', 'the same once the job is Active: flagged "not a PM"');
+  ok(w._gcPmCell({ pm: 'Office' }) === '⚠ Office (not a PM)' && w._gcPmCell({ pm: 'Sam Builder ' }) === 'Sam Builder' && w._gcPmCell({ pm: '' }) === '', 'PM cell: "Office" flagged, a PM shown, blank blank');
+  const np = w._gcNewJobPeople(HOTEL, null);
+  ok(np.pm === '' && np.estimator === 'Gale Reyes', 'The sample hotel\'s estimate (estimator = workload line): pm blank, estimator = that estimator', np);
+  const np2 = w._gcNewJobPeople(Object.assign({}, HOTEL, { estimator: 'Bea Desk' }), null);
+  /* patch NOAUTO2 (owner 12/17): nobody is put on a job by default, the Lead Estimator included — only the person someone picked */
+  ok(np2.pm === '' && np2.estimator === '' && np2.byDefault === false && !!LEN, 'estimator = the office user (the 11/02 re-save): no PM, no estimator by default', [np2, LEN]);
+  const np3 = w._gcNewJobPeople({ estimator: 'Office' }, { pm: 'Sam Builder' });
+  ok(np3.pm === 'Sam Builder' && np3.estimator === '', 'the lead\'s real PM stays; "Office" is no estimator → left open for a person to assign', np3);
 }
 
 /* ═══ 2. job type ═══ */
 section('job type: the best source, never a silent "Residential"');
 {
   const w = makeWin({ projects: PROJECTS }); run(HELP, w);
-  ok(w._gcJobTypeFor({ est: HYATT }) === 'Commercial Reno', 'Glenn\'s estimate (builder said "Residential", its default) → Commercial', w._gcJobTypeFor({ est: HYATT }));
+  ok(w._gcJobTypeFor({ est: HOTEL }) === 'Commercial Reno', 'Gale\'s estimate (builder said "Residential", its default) → Commercial', w._gcJobTypeFor({ est: HOTEL }));
   ok(w._gcJobTypeFor({ est: { estimator: 'Office' } }) === '', 'nothing known → blank (then "Pick job type")');
-  ok(w._gcJobTypeFor({ est: { jobType: 'Residential', estimator: 'Wesley Johnson' } }) === '', 'the builder\'s default "Residential" alone is not trusted');
+  ok(w._gcJobTypeFor({ est: { jobType: 'Residential', estimator: 'Olive Owner' } }) === '', 'the builder\'s default "Residential" alone is not trusted');
   ok(w._gcJobTypeFor({ est: { jobType: 'Commercial' } }) === 'Commercial Reno', 'builder "Commercial" → Commercial Reno');
   ok(w._gcJobTypeFor({ est: {}, lead: { leadKind: 'bid', source: 'BuildingConnected' } }) === 'Commercial Reno', 'a bid invite → Commercial');
   ok(w._gcJobTypeFor({ est: {}, lead: { projectType: 'Insurance Claim' } }) === 'Insurance Claim', 'a lead\'s CRM type is kept');
-  const p = w._gcFixNewJob({ id: 'X', pm: 'Brittany Pucket', type: 'Residential', estimateId: 'nope' });
-  ok(p.pm === '' && p.needsType === true && p.type === '' && p.pmCleared.was === 'Brittany Pucket', 'a code-made job with an office PM and the raw "Residential": pm cleared, type to pick', p);
-  const p2 = w._gcFixNewJob({ id: 'Y', pm: 'Glenn Miller — 0 jobs · 16 leads · $0', type: '' });
-  ok(p2.pm === '' && p2.estimator === 'Glenn Miller' && p2.type === 'Commercial Reno' && p2.isCommercial === true, 'a workload-line PM → Glenn as estimator, Commercial', p2);
-  const p3 = w._gcFixNewJob({ id: 'Z', pm: 'Steven Biffle', type: 'Roofing' });
-  ok(p3.pm === 'Steven Biffle' && p3.type === 'Roofing' && !p3.needsType, 'a real PM and a real type are left alone');
+  const p = w._gcFixNewJob({ id: 'X', pm: 'Bea Desk', type: 'Residential', estimateId: 'nope' });
+  ok(p.pm === '' && p.needsType === true && p.type === '' && p.pmCleared.was === 'Bea Desk', 'a code-made job with an office PM and the raw "Residential": pm cleared, type to pick', p);
+  const p2 = w._gcFixNewJob({ id: 'Y', pm: 'Gale Reyes — 0 jobs · 16 leads · $0', type: '' });
+  ok(p2.pm === '' && p2.estimator === 'Gale Reyes' && p2.type === 'Commercial Reno' && p2.isCommercial === true, 'a workload-line PM → Gale as estimator, Commercial', p2);
+  const p3 = w._gcFixNewJob({ id: 'Z', pm: 'Sam Builder', type: 'Roofing' });
+  ok(p3.pm === 'Sam Builder' && p3.type === 'Roofing' && !p3.needsType, 'a real PM and a real type are left alone');
   const J = require(path.join(build, 'netlify', 'functions', '_lib', 'jobdata.js'));
   const IX = J.index({ customers: [], projects: [], invs: [], schedule: [], docs: [] });
   const chk = J.check({ id: 'B', name: 'Bid', address: '1 A St', status: 'bidding' }, IX);
@@ -122,12 +134,12 @@ section('job type: the best source, never a silent "Residential"');
 section('CompanyCam: an owner\'s project is a GrayCo lead with no PM; an estimator\'s is his as estimator');
 {
   const w = makeWin({ projects: PROJECTS }); run(HELP, w);
-  const own = w._gcCcCreatorRule({ pm: 'Wesley Johnson', pmSourced: true, commissionSource: 'self', type: '' });
-  ok(own.pm === '' && own.commissionSource === 'company' && own.owner === 'GrayCo' && own.leadSource === 'GrayCo' && own.needsType === true, 'Wesley\'s project: GrayCo lead, PM blank, type to pick', own);
-  const est = w._gcCcCreatorRule({ pm: 'Glenn Miller', pmSourced: true, type: '' });
-  ok(est.pm === '' && est.estimator === 'Glenn Miller' && est.type === 'Commercial Reno', 'Glenn\'s project: Glenn as estimator, Commercial', est);
-  const pmj = w._gcCcCreatorRule({ pm: 'Steven Biffle', pmSourced: true, type: '' });
-  ok(pmj.pm === 'Steven Biffle', 'a PM\'s own project keeps him as PM');
+  const own = w._gcCcCreatorRule({ pm: 'Olive Owner', pmSourced: true, commissionSource: 'self', type: '' });
+  ok(own.pm === '' && own.commissionSource === 'company' && own.owner === 'GrayCo' && own.leadSource === 'GrayCo' && own.needsType === true, 'Olive\'s project: GrayCo lead, PM blank, type to pick', own);
+  const est = w._gcCcCreatorRule({ pm: 'Gale Reyes', pmSourced: true, type: '' });
+  ok(est.pm === '' && est.estimator === 'Gale Reyes' && est.type === 'Commercial Reno', 'Gale\'s project: Gale as estimator, Commercial', est);
+  const pmj = w._gcCcCreatorRule({ pm: 'Sam Builder', pmSourced: true, type: '' });
+  ok(pmj.pm === 'Sam Builder', 'a PM\'s own project keeps him as PM');
   const CS = require(path.join(build, 'netlify', 'functions', 'companycam-sync.js'));
   ok(typeof CS === 'object', 'companycam-sync.js loads');
   const src = fs.readFileSync(path.join(build, 'netlify', 'functions', 'companycam-sync.js'), 'utf8');
@@ -135,13 +147,14 @@ section('CompanyCam: an owner\'s project is a GrayCo lead with no PM; an estimat
   vm.runInContext(src + '\n;this.__t = { creatorRule, creatorKind, jobFor };', vm.createContext(sb));
   const T = sb.__t;
   const U = USERS;
-  ok(T.creatorKind(U, 'Wesley Johnson') === 'owner' && T.creatorKind(U, 'Nick Thomas') === 'owner' && T.creatorKind(U, 'Steven Biffle ') === 'pm' && T.creatorKind(U, 'Glenn Miller') === 'other', 'server: creator kinds (owners, PM, estimator)');
-  const j1 = T.creatorRule(T.jobFor({ id: 1, name: 'Owner job', created_at: 1798000000, address: '1 A' }, 'Nick Thomas', '', '2026-11-02T00:00:00Z', ''), U);
-  ok(j1.pm === '' && j1.owner === 'GrayCo' && j1.commissionSource === 'company' && j1.type === '' && j1.needsType, 'server: Nick\'s CompanyCam project → GrayCo lead, no PM, no default type', j1);
-  const j2 = T.creatorRule(T.jobFor({ id: 2, name: 'Est job', created_at: 1798000000, address: '2 A' }, 'Glenn Miller', '', '2026-11-02T00:00:00Z', ''), U);
-  ok(j2.pm === '' && j2.estimator === 'Glenn Miller' && j2.type === 'Commercial Reno', 'server: Glenn\'s project → estimator Glenn, Commercial', j2);
-  const j3 = T.creatorRule(T.jobFor({ id: 3, name: 'PM job', created_at: 1798000000, address: '3 A' }, 'Steven Biffle ', '', '2026-11-02T00:00:00Z', ''), U);
-  ok(j3.pm === 'Steven Biffle ' && j3.commissionSource === 'self', 'server: Steven\'s own project stays his (PM)');
+  T.jobFor.ctx = { users: U, records: [] };   /* patch PMTRACK: the sync gives jobFor the staff list and what is already in the CRM */
+  ok(T.creatorKind(U, 'Olive Owner') === 'owner' && T.creatorKind(U, 'Oscar Owner') === 'owner' && T.creatorKind(U, 'Sam Builder ') === 'pm' && T.creatorKind(U, 'Gale Reyes') === 'other', 'server: creator kinds (owners, PM, estimator)');
+  const j1 = T.creatorRule(T.jobFor({ id: 1, name: 'Owner job', created_at: 1798000000, address: '1 A' }, 'Oscar Owner', '', '2026-11-02T00:00:00Z', ''), U);
+  ok(j1.pm === '' && j1.owner === 'GrayCo' && j1.commissionSource === 'company' && j1.type === '' && j1.needsType, 'server: Oscar\'s CompanyCam project → GrayCo lead, no PM, no default type', j1);
+  const j2 = T.creatorRule(T.jobFor({ id: 2, name: 'Est job', created_at: 1798000000, address: '2 A', creator: 'Gale Reyes' }, 'Gale Reyes', '', '2026-11-02T00:00:00Z', ''), U);
+  ok(j2.pm === '' && j2.needsPm === true && !s0(j2.estimator) && j2.ccCreator === 'Gale Reyes' && j2.type === 'Commercial Reno', 'server: Gale\'s project → Commercial, Gale kept as who made it; making it puts nobody on the job (PMTRACK, NOAUTO2)', j2);
+  const j3 = T.creatorRule(T.jobFor({ id: 3, name: 'PM job', created_at: 1798000000, address: '3 A' }, 'Sam Builder ', '', '2026-11-02T00:00:00Z', ''), U);
+  ok(j3.pm === 'Sam Builder ' && j3.ownLeadClaim && j3.ownLeadClaim.state === 'pending', 'server: Sam\'s own new project: he is the PM, "own lead — confirm"', j3);
 }
 
 /* ═══ 4. finding the job ═══ */
@@ -149,12 +162,12 @@ section('the job for an estimate is found wherever the job list is');
 {
   const w = makeWin({ projects: [] }); run(HELP, w);
   ok(w._gcJobsNotReady() === true, 'no jobs on screen yet → not ready (no job is made)');
-  const f = w._gcJobForEstimate(HYATT, PROJECTS);
-  ok(f && f.id === 'PRJMVPQN1E2FG', 'Hyatt\'s estimate → S251 from the saved list, though the screen has none', f && f.id);
-  const f2 = w._gcJobForEstimate({ id: 'new1', name: 'Hyatt  Studios', address: 'Olive Branch, MS' }, PROJECTS);
-  ok(f2 && f2.id === 'PRJMVPQN1E2FG', 'a new estimate with the same name + address (any spelling) → S251');
-  ok(w._gcJobForEstimate({ id: 'new2', name: 'Hyatt Studios', address: 'Southaven, MS' }, PROJECTS) === null, 'same name, other address → no match (a new job is fine)');
-  ok(w._gcJobForEstimate({ id: 'new3', name: 'Hyatt Studios' }, PROJECTS) === null, 'no address → never matched by name alone');
+  const f = w._gcJobForEstimate(HOTEL, PROJECTS);
+  ok(f && f.id === 'PRJ_HOTEL', 'The sample hotel\'s estimate → S251 from the saved list, though the screen has none', f && f.id);
+  const f2 = w._gcJobForEstimate({ id: 'new1', name: 'Sample  Studios', address: 'Olive Branch, MS' }, PROJECTS);
+  ok(f2 && f2.id === 'PRJ_HOTEL', 'a new estimate with the same name + address (any spelling) → S251');
+  ok(w._gcJobForEstimate({ id: 'new2', name: 'Sample Studios', address: 'Southaven, MS' }, PROJECTS) === null, 'same name, other address → no match (a new job is fine)');
+  ok(w._gcJobForEstimate({ id: 'new3', name: 'Sample Studios' }, PROJECTS) === null, 'no address → never matched by name alone');
 }
 
 /* ═══ 5. the proposal maker end to end (the 11/02 condition: the screen's list does not hold S251) ═══ */
@@ -162,9 +175,9 @@ async function estinRun(indexHtml, withHelpers, o){
   o = o || {};
   const page = fs.readFileSync(indexHtml, 'utf8');
   const code = scriptAround(page, '/* __GC_PATCH_ESTIN__ ═'), help = withHelpers ? helpCode(page) : '';
-  const e = o.fresh ? Object.assign(clone(HYATT), { id: 'mtestnew01', pid: '', autoPO: '', name: 'Brand New Warehouse', address: '1 Test Way, Memphis, TN', estin: null, estimator: 'Glenn Miller', jobType: 'Residential', savedAt: '2026-11-02T17:43:48.347Z', estinNow: true })
-    : Object.assign(clone(HYATT), { estin: null, estimator: 'Brittany Pucket', savedAt: '2026-11-02T17:43:48.347Z', estinNow: true });
-  const others = o.fresh ? PROJECTS : PROJECTS.filter(p => p.id !== 'PRJMVPQN1E2FG').slice(0, 40);   /* the screen's list: S251 missing */
+  const e = o.fresh ? Object.assign(clone(HOTEL), { id: 'mtestnew01', pid: '', autoPO: '', name: 'Brand New Warehouse', address: '1 Test Way, Memphis, TN', estin: null, estimator: 'Gale Reyes', jobType: 'Residential', savedAt: '2026-11-02T17:43:48.347Z', estinNow: true })
+    : Object.assign(clone(HOTEL), { estin: null, estimator: 'Bea Desk', savedAt: '2026-11-02T17:43:48.347Z', estinNow: true });
+  const others = o.fresh ? PROJECTS : PROJECTS.filter(p => p.id !== 'PRJ_HOTEL').slice(0, 40);   /* the screen's list: S251 missing */
   const w = makeWin({ projects: others, idb: { projects: o.noIdb ? null : PROJECTS, estimates: [e], leads: LEADS, projectDocs: [] }, ests: [e],
     fetch: u => (/key=eq\.projects/.test(String(u)) && !o.noCloud ? { ok: true, json: () => Promise.resolve([{ value: PROJECTS }]) } : { ok: false, status: 503, json: () => Promise.resolve({}) }) });
   w.localStorage.setItem('grayco_sb_url', 'https://example.invalid'); w.localStorage.setItem('grayco_sb_key', 'x');
@@ -185,17 +198,17 @@ section('ESTIN with S251 missing from the screen\'s list (the 11/02 19:06 condit
   ok(now.made.length === 0, 'patched: no second job is made', now.made.map(p => ({ po: p.autoPO, pm: p.pm })));
   ok(now.w.made.length === 0, 'patched: the job list is not written');
   const tgt = JSON.stringify(now.w._gcEstin.state().log);
-  ok(/Hyatt Studios/.test(tgt) && !/Bidding job/.test(tgt), 'patched: the proposal run goes on with the existing job', now.w._gcEstin.state().log.slice(0, 3));
+  ok(/Sample Studios/.test(tgt) && !/Bidding job/.test(tgt), 'patched: the proposal run goes on with the existing job', now.w._gcEstin.state().log.slice(0, 3));
   const cloudOnly = await estinRun(path.join(build, 'index.html'), true, { noIdb: true });
   ok(cloudOnly.made.length === 0, 'patched: S251 only in the cloud (not on screen, not saved here) → found there, no second job');
   const none = await estinRun(path.join(build, 'index.html'), true, { noIdb: true, noCloud: true });
   ok(none.made.length === 0 && /could not be checked/.test(JSON.stringify(none.w._gcEstin.state().log)), 'patched: the job cannot be checked anywhere → it waits (no job), retried on the next scan', none.w._gcEstin.state().log.slice(0, 2));
   const fresh = await estinRun(path.join(build, 'index.html'), true, { fresh: true });
   const fj = fresh.made[0] || {};
-  ok(fresh.made.length === 1 && fj.pm === '' && fj.estimator === LEN && fj.type === 'Commercial Reno', 'patched: a genuinely new estimate still gets its bidding job — no PM, Glenn as estimator, Commercial', fresh.made.map(p => ({ po: p.autoPO, pm: p.pm, est: p.estimator, type: p.type })));
+  ok(fresh.made.length === 1 && fj.pm === '' && fj.estimator === LEN && fj.type === 'Commercial Reno', 'patched: a genuinely new estimate still gets its bidding job — no PM, Gale as estimator, Commercial', fresh.made.map(p => ({ po: p.autoPO, pm: p.pm, est: p.estimator, type: p.type })));
   if (OLD) {
     const was = await estinRun(OLD, false);
-    ok(was.made.length === 1 && was.made[0].pm === 'Brittany Pucket' && was.made[0].type === 'Residential', 'before the patch: the same run makes a second "Hyatt Studios" with PM Brittany Pucket, type Residential (P276 reproduced)', was.made.map(p => ({ po: p.autoPO, pm: p.pm, type: p.type, est: p.estimateId })));
+    ok(was.made.length === 1 && was.made[0].pm === 'Bea Desk' && was.made[0].type === 'Residential', 'before the patch: the same run makes a second "Sample Studios" with PM Bea Desk, type Residential (reproduced)', was.made.map(p => ({ po: p.autoPO, pm: p.pm, type: p.type, est: p.estimateId })));
   }
 }
 
@@ -208,7 +221,7 @@ section('DUPJOB2: the Lead Estimator and the lead managers are role slots');
   const w2 = makeWin({ projects: PROJECTS }); w2._crm.users = two; w2._gcDefEst = () => EST.decide(two, null); run(HELP, w2);
   ok(w2._gcNewJobPeople({ estimator: 'Office' }, null).estimator === '', 'two estimators, none picked: a new job gets no estimator by itself');
   w2._gcDefEst = () => EST.decide(two, { name: LEN, email: (USERS.find(u => u.name === LEN) || {}).email });
-  ok(w2._gcNewJobPeople({}, null).estimator === LEN, 'two estimators, the Lead Estimator picked in settings → the Lead Estimator gets it');
+  ok(w2._gcNewJobPeople({}, null).estimator === '' && w2._gcNewJobPeople({ estimator: LEN }, null).estimator === LEN, 'even with a Lead Estimator picked in settings: not put on a job by default, kept when a person chose him');
   const w = makeWin({ projects: PROJECTS }); run(HELP, w);
   ok(w._gcLeadSlot('estimator') && w._gcLeadSlot('estimator').name === LEN, '_gcLeadSlot("estimator") → the Lead Estimator');
   ok(w._gcJobTypeFor({ est: { estimator: LEN, jobType: 'Residential' } }) === 'Commercial Reno', 'the Lead Estimator\'s work → Commercial Reno (role, not a name)');
@@ -223,7 +236,7 @@ section('DUPJOB2: a job an owner creates is GrayCo\'s, no PM, the owners assign 
   vias.forEach(via => {
     const w = makeWin({ projects: PROJECTS, me: OWNER }); run(HELP, w);
     const p = w._gcFixNewJob({ id: 'N_' + via, name: 'x', pm: OWNER.name, type: 'Roofing', createdBy: OWNER.name, commissionSource: 'self', leadSource: 'Self-generated (' + OWNER.name + ')', pmSourced: true }, via);
-    ok(p.pm === '' && p.needsPm === true && p.commissionSource === 'company' && p.owner === 'GrayCo' && p.leadSource === 'GrayCo' && p.pmSourced === false && p.estimator === LEN, 'via ' + via + ': an owner\'s new job → GrayCo lead, PM blank + needsPm, Lead Estimator', p);
+    ok(p.pm === '' && p.needsPm === true && p.commissionSource === 'company' && p.owner === 'GrayCo' && p.leadSource === 'GrayCo' && p.pmSourced === false && !s0(p.estimator), 'via ' + via + ': an owner\'s new job → GrayCo lead, PM blank + needsPm, no estimator by default', p);
   });
   const w = makeWin({ projects: PROJECTS, me: OWNER }); run(HELP, w);
   const pl = w._gcFixNewJob({ id: 'L1', pm: PMU.name, type: 'Roofing', createdBy: OWNER.name }, 'launch');
@@ -241,16 +254,20 @@ section('DUPJOB2: a job / lead entered by hand (patch CC2 / LEADHOLD stamp)');
 {
   const STAMP = scriptAround(html, 'W._gcSelfStamp = function');
   ok(STAMP.length > 1000, 'the hand-entry stamp is in the page');
-  const stampAs = (u, kind) => { const w = makeWin({ projects: PROJECTS, me: u }); w.navigator = { clipboard: null }; w.document.documentElement = { classList: { contains: () => false } }; run(HELP, w); try { run(STAMP, w); } catch (e) { return { err: String(e) }; } return w._gcSelfStamp({ id: 'H1', name: 'Hand job', address: '9 Test Rd' }, kind, 'desk'); };
+  /* patch PMTRACK (owner 12/4): a PM's hand-entered job is his only when it was never in the CRM before — and then as "own lead — confirm" */
+  const PMT = fs.readFileSync(path.join(build, 'netlify', 'functions', '_lib', 'pmtrack.js'), 'utf8');
+  const stampAs = (u, kind, recs) => { const w = makeWin({ projects: PROJECTS, me: u }); w.navigator = { clipboard: null }; w.document.documentElement = { classList: { contains: () => false } }; run(HELP, w); run(PMT, w); w._gcPmTrack = { records: () => w.GCPmTrackCore.recordsFrom(recs || {}) }; try { run(STAMP, w); } catch (e) { return { err: String(e) }; } return w._gcSelfStamp({ id: 'H1', name: 'Hand job', address: '9 Test Rd' }, kind, 'desk'); };
   const o = stampAs(OWNER, 'job');
   ok(!o.err && o.pm === undefined || o.pm === '', 'an owner enters a job → no PM', o);
-  ok(o.needsPm === true && o.estimator === LEN && o.leadSource === 'GrayCo' && !o.selfGenerated, 'an owner\'s job: needsPm, the Lead Estimator, a GrayCo lead', o);
+  ok(o.needsPm === true && !s0(o.estimator) && o.leadSource === 'GrayCo' && !o.selfGenerated, 'an owner\'s job: needsPm, no estimator by default, a GrayCo lead', o);
   const ol = stampAs(OWNER, 'lead');
-  ok(!s0(ol.pm) && ol.estimator === LEN, 'an owner enters a lead → no PM, the Lead Estimator', ol);
+  ok(!s0(ol.pm) && !s0(ol.estimator), 'an owner enters a lead → no PM, no estimator by default', ol);
   const of = stampAs(OFFICEU, 'job');
   ok(!s0(of.pm), 'the office enters a job → no PM (never the office person)', of);
   const pmj = stampAs(PMU, 'job');
-  ok(s0(pmj.pm) === s0(PMU.name), 'a PM enters a job → it is his', pmj);
+  ok(s0(pmj.pm) === s0(PMU.name) && s0(pmj.ownLeadClaim && pmj.ownLeadClaim.state) !== 'confirmed', 'a PM enters a new job → he is its PM (own lead waits for an admin to confirm)', pmj);
+  const old = stampAs(PMU, 'job', { leads: [{ id: 'L9', name: 'Earlier Caller', address: '9 Test Rd', createdAt: new Date(Date.now() - 9 * 864e5).toISOString(), createdBy: 'Bea Desk' }] });
+  ok(!s0(old.pm) && old.needsPm === true, 'the same address was already in the CRM → a GrayCo job, an owner assigns the PM', old);
 }
 function s0(v){ return v == null ? '' : String(v).trim(); }
 section('DUPJOB4: saving a job never changes its PM unless the person changed it');
@@ -263,9 +280,9 @@ section('DUPJOB4: saving a job never changes its PM unless the person changed it
   const render = pm => vm.runInContext('(function(e, An, y){ return ' + kids + '; })', vm.createContext(w))({ jsx: (t, p, key) => ({ t, p, key }) }, USERS.map(u => Object.assign({ active: true }, u)), { pm });
   const flat = a => [].concat(...a.map(x => Array.isArray(x) ? x : [x])).filter(Boolean);
   const vals = pm => flat(render(pm)).map(o => o.p.value);
-  const S251PM = 'Glenn Miller — 0 jobs · 16 leads · $0';
+  const S251PM = 'Gale Reyes — 0 jobs · 16 leads · $0';
   ok(vals(S251PM).indexOf(S251PM) >= 0, 'a stored PM that is not a PM (S251\'s) is an option, so the controlled select keeps it on save');
-  ok(flat(render(S251PM)).some(o => o.p.value === S251PM && /^⚠ Glenn Miller \(not a PM\)$/.test(o.p.children)), 'shown as "⚠ <name> (not a PM)"');
+  ok(flat(render(S251PM)).some(o => o.p.value === S251PM && /^⚠ Gale Reyes \(not a PM\)$/.test(o.p.children)), 'shown as "⚠ <name> (not a PM)"');
   ok(vals('Office').indexOf('Office') >= 0 && vals('Some Old PM').indexOf('Some Old PM') >= 0, '"Office" and an unknown old name are kept the same way');
   ok(vals(PMU.name).filter(v => v === PMU.name).length === 1, 'a real PM: listed once, no extra option');
   ok(vals('').indexOf('') === 0 && vals('').length === flat(render('')).length, 'no PM: "Unassigned", nothing added');
