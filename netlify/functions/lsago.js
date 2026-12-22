@@ -2,6 +2,7 @@
 //   The Google LSA lead link we text / show a PM: the open is logged on the lead (who, when — _lib/lsacall.js open), then the visitor goes on
 //   to that lead in Google LSA. A bad or unknown token goes to Google's LSA leads page and logs nothing. No sign-in; nothing else is shown.
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 exports.handler = async function(event){
   event = event || {};
   const q = event.queryStringParameters || {};

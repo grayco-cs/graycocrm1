@@ -16,6 +16,7 @@
 //   GET  ?ping=1 → { ok, ready }
 // Staff only: signed in to the CRM and an admin, the office, a PM or an estimator by role (never crew / field / the Marketing Manager).
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }

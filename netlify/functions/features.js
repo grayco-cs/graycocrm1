@@ -1,4 +1,5 @@
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 /* netlify/functions/features.js — patch FEATURES: ⚙ Admin → 🧩 Plan & modules (the feature switches; module list /features-core.js).
    POST { action: 'get' }                                        → { ok, plan (null = no record = everything on), table, modules, tiers,
                                                                     canEdit } — any signed-in staff (the CRM hides what is off)

@@ -8,6 +8,7 @@
    anyone else.
    ========================================================================== */
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const BI = require('./_lib/bidintent.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }

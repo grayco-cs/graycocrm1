@@ -28,6 +28,7 @@
 // kind / archive and the Estimator-TBA decision are ADMINS ONLY (staff-role.js). Never a PM, crew, the Marketing Manager, subs or customers.
 // Store: service-only gc_lead_inbox_kv "gc_paycontract" { people: { <id>: { name, versions: [plan] } } } (compare-and-set).
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const SR = require('./_lib/staff-role.js');
 const PP = require('./_lib/payplan.js');
 const PRC = require('./_lib/payreview.js');   /* CONTRACTADMIN: the one commission calculator + payOnly */

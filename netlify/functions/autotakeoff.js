@@ -6,6 +6,7 @@
 //   POST { action: 'approve' | 'unapprove', jobId, trade, sig } · { action: 'rules-get' } · { action: 'rules-save', rules }
 //   POST { action: 'accuracy', jobId } · { action: 'model-save', jobId, project, model3d } · { action: 'model-get', jobId }
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const L = require('./_lib/autotakeoff.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 const ORIGINS = ['https://crm.grayco-cs.com', 'https://graycocrm1.netlify.app'];

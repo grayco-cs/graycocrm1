@@ -11,6 +11,7 @@
 //   POST { op:'archive' | 'restore', projectId, id } · { op:'file', projectId, id, fileId } → a short-lived link
 // The sub's side is in subportal.js (action 'submittals'), with the portal's own sign-in. Nothing here contacts a customer.
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const L = require('./_lib/submittals.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 const ORIGINS = ['https://crm.grayco-cs.com', 'https://graycocrm1.netlify.app'];

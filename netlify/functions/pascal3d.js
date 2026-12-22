@@ -2,6 +2,7 @@
 // Staff only (the CRM sign-in, Bearer token), and only PMs, APMs, estimators, the office and admins (_lib/pascal3d.js allowed()).
 // The work is in _lib/pascal3d.js; the private bucket is made by docs/pascal3d.sql.
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const L = require('./_lib/pascal3d.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 const ORIGINS = ['https://crm.grayco-cs.com', 'https://graycocrm1.netlify.app'];

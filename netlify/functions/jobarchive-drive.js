@@ -4,6 +4,7 @@
 //        { op: 'disconnect' }                     → Owners only
 //   GET  ?code=…&state=…                          → Google comes back here; the signed state (10 minutes) names who pressed Connect.
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const DR = require('./_lib/jobarchive-drive.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 const ORIGINS = ['https://crm.grayco-cs.com', 'https://graycocrm1.netlify.app'];

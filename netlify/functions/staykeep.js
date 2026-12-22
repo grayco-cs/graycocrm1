@@ -16,6 +16,7 @@
 // staff list → no backup (and an old one is removed): their sign-in works exactly as before. keep answers { long } so the
 // CRM page knows which it is.
 // Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (already set). Nothing is stored in the database.
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const SK = require('./_lib/staykeep.js');
 const AC = require('./_lib/autoclockout.js');
 

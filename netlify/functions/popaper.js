@@ -19,6 +19,7 @@
                                                      for 7 AM). The sender recorded on the PO is the person who tapped. Office, PMs, estimators.
    Nothing else here e-mails or texts anyone. supplier_po cards already waiting in ✅ Approvals still send when approved. */
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const P = require('./_lib/popaper.js');
 const PS = require('./_lib/po-send.js');
 const KEY = 'gc_supplier_pos';

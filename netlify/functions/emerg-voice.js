@@ -4,6 +4,7 @@
 // The token is HMAC-signed too, and the person must be on that step of that lead's chain (_lib/emergladder.js voice()); no customer number is
 // ever spoken (only <Dial><Number> carries it). Never prints a secret, a phone or a name.
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const crypto = require('crypto');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function env(k){ return s(process.env[k]); }

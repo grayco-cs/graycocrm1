@@ -2,6 +2,7 @@
 // read-only). Owners only: the Owner tier by ROLE (owners.js admins() — an active admin who is not an Executive; exec.js tierOf owner),
 // never a name. Anyone else → 403 (the card is not shown to them). Nothing is written; nothing goes to a customer.
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const GC_DEFAULT_ORIGINS = 'https://graycocrm1.netlify.app,https://crm.grayco-cs.com';
 function hdr(event, name){ const h = (event && event.headers) || {}; const k = Object.keys(h).find(x => x.toLowerCase() === name); return k ? String(h[k] == null ? '' : h[k]) : ''; }
 function cors(event){

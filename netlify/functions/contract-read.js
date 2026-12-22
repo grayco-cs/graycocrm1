@@ -13,6 +13,7 @@
 //   GET  ?ping=1 → { ok, ready }   (is the server reader set up — the key itself is never shown)
 // Staff only: signed in to the CRM (gcStaffAuth) and an admin, the office or a PM by role (never crew / field / the Marketing Manager).
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const SR = require('./_lib/staff-role.js');
 function env(k){ return String(process.env[k] == null ? '' : process.env[k]).trim(); }
 function s(v){ return v == null ? '' : String(v).trim(); }

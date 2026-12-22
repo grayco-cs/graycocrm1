@@ -9,6 +9,7 @@
 //     { op: 'undo' }                         put back what the last push replaced
 //   The Marketing Manager: { op: 'ask' , pages } → a ✅ Approvals card for the admins (approving it pushes).
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const W = require('./_lib/webedit.js');
 function reply(code, body){ return { statusCode: code, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(body) }; }
 async function handle(event, deps){

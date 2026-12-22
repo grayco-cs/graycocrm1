@@ -8,6 +8,7 @@
 //   GET  ?cards=<user id> (admins and the office, by role) → the cert card pictures
 // Nothing is ever texted or e-mailed from here. Never SSN, bank, tax or W-4 — those stay in payroll onboarding.
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const HP = require('./_lib/hireprof.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function J(code, body){ return { statusCode: code, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }, body: JSON.stringify(body) }; }

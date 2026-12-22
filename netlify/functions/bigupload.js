@@ -3,6 +3,7 @@
 // service key stays here. The work is in _lib/bigupload.js.
 //   POST { action: 'start', target: 'bid' | 'crm', name, type, size } · POST { action: 'renew', target, path }
 'use strict';
+require('./_lib/pause.js').install();   /* the one guard every text / e-mail passes (data-entry mode, quiet hours, limits) */
 const L = require('./_lib/bigupload.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 const ORIGINS = ['https://crm.grayco-cs.com', 'https://bids.grayco-cs.com', 'https://graycocrm1.netlify.app'];
