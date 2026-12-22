@@ -24,8 +24,25 @@ function textOf(it){
 function isEmergency(it, o){ if (!baseEmergency(it)) return false; if (o && o.noGate) return true; try { return require('./salesguard.js').emergencyGate(it).ok; } catch (e) { return true; } }
 /* patch SALESBLOCK: the words alone (the night rule's "real emergency" test on the customer's own text) */
 function wordsOnly(t){ t = s(t); if (!t) return false; if (NOT.test(t) && !/emergenc|house\s*fire|fire\s*damage|smoke\s*damage|water\s*damage/i.test(t)) return false; return X.EMERG.test(t) || MORE.test(t); }
+/* patch ASAPONLY (owner 12/22): "The only emergency we need to get emergency texts or calls for are water damage or tree damage or tarp
+   emergencies or fire emergencies. Other emergencies like need a new unit … we need to get there within 24-48 hours, but water damages and
+   huge leaks are asap emergencies even after hours."
+   asapKind(text) → 'fire' | 'tree' | 'tarp' | 'water' | '' · other48(text) → true when the words clearly say something else (AC / heat,
+   electrical, a clogged toilet, a dripping faucet, locks, an appliance …) and none of the four. Words that say nothing ("emergency, please
+   call") are neither: they still alert us, a person finds out. */
+const A_FIRE = /\b(house|kitchen|electrical|grease|apartment|building|unit)\s*fire\b|\bon\s+fire\b|\bfire\s*(damage|loss|in|at)\b|\bcaught\s+fire\b|\bburn(ed|t|ing)\b|\bsoot\b|\bflames?\b|\bsmoke\s*damage\b|\b(had|have|is|was)\s+a\s+fire\b/i;
+const A_TREE = /\btrees?\b|\blimbs?\s*(fell|down|on|through)\b/i, A_TARP = /\btarp(s|ed|ing)?\b|\bboard(ed|ing)?[\s-]*up\b|\bhole\s+in\s+(the|my|our)\s+roof\b|\broof\s*(is\s*)?(leak|cav|blew|gone|open)|\bshingles?\s*(are\s*)?(blew|blown|gone|off)/i;
+const A_WATER = /water\s*(damage|(is\s*)?(coming|pouring|gushing|everywhere|running\s*(down|through|out|into)|all\s*over|inside|in\s*(my|the|our|\d)))|\bflood|\bburst|\bgush|\bpouring\b|broken\s*pipe|pipe\s*(is\s*)?(broke|bust|leak|split)|busted\s*pipe|frozen\s*pipe|standing\s*water|sewage|sewer\s*(back|overflow)|ceiling\s*(is\s*)?(leak|drip|cav|collaps|fall|sagg|wet)|(wet|soaked)\s*(carpet|drywall|floor|ceiling|insulation)|\bleak(s|ing|ed|age)?\b/i;
+const SMALL = /\b(slow|small|minor|little|tiny)\s+(leak|drip)|\bdrip(s|ping|py)?\b|\b(leaky|leaking)\s+(faucet|toilet|sink|shower\s*head|spigot)|\b(faucet|toilet|sink|shower\s*head|spigot)\s+(is\s+)?(leak|leaks|leaking|runs|running)\b/i;
+const BIGW = /\b(huge|big|major|massive|bad)\s+leak|flood|burst|gush|pouring|sewage|everywhere|water\s*damage|through\s+the\s+(ceiling|wall|floor)|standing\s*water|soak/i;
+const A_OTHER = /\bhvac\b|\ba\/?c\b|air\s*(condition\w*|handler)|\b(no|new)\s+(heat|air|unit|cooling)\b|\bheat(er|ing)?\s*(is\s*)?(out|not|broke|unit|pump)|\bfurnace\b|\bthermostat\b|water\s*heater|hot\s*water|\bcondenser\b|\boutlet|\bbreaker|\bno\s+power\b|\belectric|\bclog|\btoilet|\bfaucet|\bdisposal\b|\bgarbage\b|\block(ed|s)?\s*(out)?\b|\bappliance|\brefrigerator|\bfridge|\bstove\b|\boven\b|\bdishwasher|\bgarage\s*door|\bpaint|\bfence|\bdrip/i;
+function asapKind(t){ t = s(t); if (!t) return ''; const fireNot = NOT.test(t) && !/house\s*fire|fire\s*damage|smoke\s*damage|on\s+fire/i.test(t);
+  if (A_FIRE.test(t) && !fireNot) return 'fire'; if (A_TREE.test(t)) return 'tree'; if (A_TARP.test(t)) return 'tarp';
+  if (A_WATER.test(t) && !(SMALL.test(t) && !BIGW.test(t)) && !(NOT.test(t) && !/water\s*damage/i.test(t))) return 'water'; return ''; }
+function other48(t){ t = s(t); return !!t && !asapKind(t) && (A_OTHER.test(t) || SMALL.test(t)); }
 function baseEmergency(it){
   if (!it) return false;
+  if (it.notAsap === true || (it.leadExtra && it.leadExtra.notAsap === true) || other48(textOf(it))) return false;   /* patch ASAPONLY */
   if (it.emergency === true || /^emergency$/i.test(s(it.urgency))) return true;
   if (/commercial|government|bid/i.test(s(it.type || it.leadKind)) && !/emergenc/i.test(s(it.title) + ' ' + s(it.detail))) return false;   /* a bid that mentions a roof leak is not an emergency */
   const t = textOf(it);
@@ -67,4 +84,4 @@ function mitigationMgrs(users){
 function officeOf(users){
   return (Array.isArray(users) ? users : []).filter(u => u && u.email && /office/i.test(s(u.role)) && !/^admin$/i.test(s(u.role)) && u.active !== false && !/disabled|inactive|offboard/i.test(s(u.status))).map(u => low(u.email));
 }
-module.exports = { isEmergency, baseEmergency, wordsOnly, isMitigation, people, officeOf, mitigationMgrs, MIT_DEFAULT, MORE };
+module.exports = { asapKind, other48, textOf, isEmergency, baseEmergency, wordsOnly, isMitigation, people, officeOf, mitigationMgrs, MIT_DEFAULT, MORE };

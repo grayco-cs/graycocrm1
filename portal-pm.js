@@ -10,7 +10,7 @@
 if (window.GCPM) return;
 var FN = '/.netlify/functions/portal-pm', RFN = '/.netlify/functions/portal-req', OFFICE = '901-585-0944', EMERGENCY = '(901) 582-8255', EMERGENCY_TEL = 'tel:9015828255';
 var MAXF = 8, MAXB = 4 * 1024 * 1024;
-var D = null, O = null, MAIN = null, busy = false, showAllReq = false;
+var D = null, O = null, MAIN = null, busy = false, showAllReq = false, showAllPlans = false, CURG = '';
 
 var S = {
   en: { hello: 'Your properties', projects1: '{n} project', projectsN: '{n} projects', props1: '{n} property', propsN: '{n} properties', reqWork: '＋ Request work', reqTurn: '＋ Unit turn',
@@ -31,7 +31,7 @@ var S = {
     props: 'Properties', addProp: '＋ Add a property', propName: 'Property name', addresses: 'Addresses / buildings (one per line)', unitCount: 'Units', remove: 'Remove', budget: '📅 Yearly budget items', budgetNote: 'Plan the year with us: what you want done, when, and your budget for it. Your GrayCo team sees this.',
     addItem: '＋ Add a budget item', item: 'Item', when: 'When (month / quarter)', amount: 'Budget $', status: 'Status', allProps: 'All properties', b_planned: 'Planned', b_requested: 'Requested', b_scheduled: 'Scheduled', b_done: 'Done',
     noConn: 'No connection — check your signal and try again.', photo: 'Photo', ck_paint: 'Paint', ck_flooring: 'Flooring', ck_cleaning: 'Cleaning', ck_repairs: 'Repairs', ck_appliances: 'Appliances', ck_doors: 'Doors & locks', ck_fixtures: 'Fixtures & lights', ck_blinds: 'Blinds', ck_drywall: 'Drywall patch', ck_carpet: 'Carpet cleaning',
-    /* patch PMCARE */ emBtn: '🚨 Emergency', emTitle: '🚨 Emergency', em911: 'Fire, gas smell or someone hurt? Call 911 first.', emWhat: 'What is it?', emText: 'What is happening? (optional)', phEmText: 'e.g. No heat in the building, 38 degrees inside', emPhone: 'Phone we call right now', emSend: 'Send emergency now', emCall: '📞 Or call us: ', emThanks: '🚨 GrayCo has been alerted.', emThanks2: 'Keep your phone close, we are calling you. This page shows when help is on the way.', eTrade: 'Tap what it is.', ePhone: 'Type a phone number we can call right now.', emPhotoNote: 'Photos help, but send first if you are in a hurry.', st_alerted: 'GrayCo is alerted', st_onway: '✓ Help is on the way',
+    /* patch PMCARE */ emBtn: '🚨 Emergency', emTitle: '🚨 Emergency', em911: 'Fire, gas smell or someone hurt? Call 911 first.', docs: '📄 Documents', jobsH: '🏗 Jobs', yourProps: 'Your properties', allProps: 'All properties', act1: '1 open job', actN: '{n} open jobs', actNone: 'No open jobs', plans: '📋 Maintenance plan', plansNone: '', planAll: 'All properties', planMore: 'Show all {n}', slow: 'No answer from GrayCo yet. Check your signal and tap it again.', emWhat: '🚨 Right now, day or night', em48: '⏱ Within 24 to 48 hours', emSend48: 'Send urgent request', emThanks48: '✓ GrayCo has it.', emThanks482: 'We plan to be there within 24 to 48 hours. This page shows when someone has it.', st_urgent: 'Urgent, within 24 to 48 hours', st_taken: '✓ Someone has it', emText: 'What is happening? (optional)', phEmText: 'e.g. Water coming through the ceiling in 3 units', svcBtn: '🔧 Service call', svcWhat: 'What needs fixing?', svcWhen: 'How soon?', w_48: '24 to 48 hours', w_week: 'This week', w_any: 'Schedule it', svcSend: 'Send service call', svcPhone: 'Phone to reach you', phSvc: 'e.g. AC not cooling, sink leaking, door will not lock', toSvc: 'Something else? 🔧 Service call', toEm: 'Big leak, tarp, tree or fire? 🚨 Emergency', st_service: 'GrayCo has it', emPhone: 'Phone we call right now', emSend: 'Send emergency now', emCall: '📞 Or call us: ', emThanks: '🚨 GrayCo has been alerted.', emThanks2: 'Keep your phone close, we are calling you. This page shows when help is on the way.', eTrade: 'Tap what it is.', ePhone: 'Type a phone number we can call right now.', emPhotoNote: 'Photos help, but send first if you are in a hurry.', st_alerted: 'GrayCo is alerted', st_onway: '✓ Help is on the way',
     colors: '🎨 Colors & options', colTitle: '🎨 Colors & options', colNote: 'What each complex uses. Fill in what you know, or take a photo of the paint can or shingle label. We use it on every job there.', colPh: 'Brand, color, number…', colAdd: '＋ Add something else', colName: 'What is it?', colNone: 'Add roof color, paint colors and more', colOn: 'Colors on file: ', colNeedProp: 'First add your property, then its colors.', photoOf: 'Photo of {n}', colUnsaved: 'You have changes that are not saved. Tap Save first, or tap the other property again to leave them.', photoBad: 'Saved, but a photo did not go. Try that photo again.' },
   es: { hello: 'Sus propiedades', projects1: '{n} proyecto', projectsN: '{n} proyectos', props1: '{n} propiedad', propsN: '{n} propiedades', reqWork: '＋ Pedir trabajo', reqTurn: '＋ Preparar unidad',
     board: '💬 Tablero de mensajes', profile: '👤 Perfil y presupuesto', myReq: 'Sus solicitudes', noReq: 'Todavía no hay solicitudes. Toque ＋ Pedir trabajo o ＋ Preparar unidad — agregue fotos desde su teléfono.',
@@ -51,7 +51,7 @@ var S = {
     props: 'Propiedades', addProp: '＋ Agregar una propiedad', propName: 'Nombre de la propiedad', addresses: 'Direcciones / edificios (una por línea)', unitCount: 'Unidades', remove: 'Quitar', budget: '📅 Presupuesto anual', budgetNote: 'Planee el año con nosotros: qué quiere hacer, cuándo y su presupuesto. Su equipo de GrayCo lo ve.',
     addItem: '＋ Agregar un renglón', item: 'Trabajo', when: 'Cuándo (mes / trimestre)', amount: 'Presupuesto $', status: 'Estado', allProps: 'Todas las propiedades', b_planned: 'Planeado', b_requested: 'Solicitado', b_scheduled: 'Programado', b_done: 'Hecho',
     noConn: 'Sin conexión — revise su señal e intente otra vez.', photo: 'Foto', ck_paint: 'Pintura', ck_flooring: 'Pisos', ck_cleaning: 'Limpieza', ck_repairs: 'Reparaciones', ck_appliances: 'Electrodomésticos', ck_doors: 'Puertas y cerraduras', ck_fixtures: 'Lámparas y accesorios', ck_blinds: 'Persianas', ck_drywall: 'Parches de paredes', ck_carpet: 'Limpieza de alfombra',
-    emBtn: '🚨 Emergencia', emTitle: '🚨 Emergencia', em911: '¿Fuego, olor a gas o alguien herido? Llame primero al 911.', emWhat: '¿Qué es?', emText: '¿Qué está pasando? (opcional)', phEmText: 'p. ej. No hay calefacción en el edificio', emPhone: 'Teléfono para llamarle ahora', emSend: 'Enviar emergencia ahora', emCall: '📞 O llámenos: ', emThanks: '🚨 GrayCo ya fue avisado.', emThanks2: 'Tenga su teléfono cerca, le vamos a llamar. Esta página le dice cuando la ayuda va en camino.', eTrade: 'Toque cuál es.', ePhone: 'Escriba un teléfono al que podamos llamar ahora.', emPhotoNote: 'Las fotos ayudan, pero envíe primero si tiene prisa.', st_alerted: 'GrayCo está avisado', st_onway: '✓ La ayuda va en camino',
+    emBtn: '🚨 Emergencia', emTitle: '🚨 Emergencia', em911: '¿Fuego, olor a gas o alguien herido? Llame primero al 911.', docs: '📄 Documentos', jobsH: '🏗 Trabajos', yourProps: 'Sus propiedades', allProps: 'Todas las propiedades', act1: '1 trabajo abierto', actN: '{n} trabajos abiertos', actNone: 'Sin trabajos abiertos', plans: '📋 Plan de mantenimiento', plansNone: '', planAll: 'Todas las propiedades', planMore: 'Ver los {n}', slow: 'GrayCo aún no contesta. Revise su señal y toque otra vez.', emWhat: '🚨 Ahora mismo, de día o de noche', em48: '⏱ En 24 a 48 horas', emSend48: 'Enviar solicitud urgente', emThanks48: '✓ GrayCo ya lo tiene.', emThanks482: 'Pensamos llegar en 24 a 48 horas. Esta página le dice cuando alguien lo tiene.', st_urgent: 'Urgente, en 24 a 48 horas', st_taken: '✓ Alguien ya lo tiene', emText: '¿Qué está pasando? (opcional)', phEmText: 'p. ej. Entra agua por el techo en 3 unidades', svcBtn: '🔧 Pedir servicio', svcWhat: '¿Qué hay que arreglar?', svcWhen: '¿Qué tan pronto?', w_48: '24 a 48 horas', w_week: 'Esta semana', w_any: 'Programarlo', svcSend: 'Enviar servicio', svcPhone: 'Teléfono para llamarle', phSvc: 'p. ej. El aire no enfría, fuga en el lavabo, la puerta no cierra', toSvc: '¿Otra cosa? 🔧 Pedir servicio', toEm: '¿Fuga grande, lona, árbol o fuego? 🚨 Emergencia', st_service: 'GrayCo ya lo tiene', emPhone: 'Teléfono para llamarle ahora', emSend: 'Enviar emergencia ahora', emCall: '📞 O llámenos: ', emThanks: '🚨 GrayCo ya fue avisado.', emThanks2: 'Tenga su teléfono cerca, le vamos a llamar. Esta página le dice cuando la ayuda va en camino.', eTrade: 'Toque cuál es.', ePhone: 'Escriba un teléfono al que podamos llamar ahora.', emPhotoNote: 'Las fotos ayudan, pero envíe primero si tiene prisa.', st_alerted: 'GrayCo está avisado', st_onway: '✓ La ayuda va en camino',
     colors: '🎨 Colores y opciones', colTitle: '🎨 Colores y opciones', colNote: 'Lo que usa cada propiedad. Escriba lo que sepa, o tome una foto de la lata de pintura o la etiqueta. Lo usamos en cada trabajo.', colPh: 'Marca, color, número…', colAdd: '＋ Agregar otra cosa', colName: '¿Qué es?', colNone: 'Agregue color de techo, pinturas y más', colOn: 'Colores guardados: ', colNeedProp: 'Primero agregue su propiedad, luego sus colores.', photoOf: 'Foto de {n}', colUnsaved: 'Tiene cambios sin guardar. Toque Guardar primero, o toque la otra propiedad otra vez para dejarlos.', photoBad: 'Guardado, pero una foto no se envió. Intente esa foto otra vez.' }
 };
 var SPEC_ES = { roof: 'Color y marca del techo', ext_body: 'Pintura exterior: paredes', ext_trim: 'Pintura exterior: molduras', ext_door: 'Puertas de entrada', int_wall: 'Pintura interior: paredes', int_trim: 'Pintura interior: molduras y puertas', floor: 'Pisos', carpet: 'Alfombra', counter: 'Encimeras y gabinetes', fixture: 'Llaves, lámparas y herrajes', appliance: 'Electrodomésticos', blinds: 'Persianas' };   /* patch PMCARE */
@@ -64,10 +64,14 @@ function needLabel(n){ return lang() === 'es' && NEED_ES[n.id] ? NEED_ES[n.id] :
 function token(){ try { var m = /(?:^#|&)t=([A-Za-z0-9_-]{20,80})/.exec(location.hash || ''); if (m) return m[1]; return localStorage.getItem('gc_portal_t') || ''; } catch (e) { return ''; } }
 function sess(){ try { return token() ? '' : (localStorage.getItem('gc_portal_s') || ''); } catch (e) { return ''; } }
 function preview(){ return !!(O && O.preview) || !!window.__GC_PREVIEW__; }
-function post(fn, body){
+function post(fn, body, again){
   var hd = { 'Content-Type': 'application/json' }; if (sess()) hd['x-portal-session'] = sess(); else hd['x-portal-token'] = token();
-  return fetch(fn, { method: 'POST', headers: hd, body: JSON.stringify(Object.assign(preview() ? { preview: true } : {}, { lang: lang() }, body)), cache: 'no-store', credentials: 'omit' })
-    .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){ return { status: r.status, data: j || { ok: false, error: 'The server answered ' + r.status + '.' } }; }); }, function(){ return { status: 0, data: { ok: false, error: T('noConn') } }; });
+  /* patch PMPLANS (owner 12/22: "make sure all buttons on these portals are working"): a tap never hangs for good — after 45 s it says so and
+     the button works again; just opening something is asked once more by itself. The server keeps one copy of a request sent twice. */
+  var read = /^(home|board)$/.test(body.action || ''), ac = window.AbortController ? new AbortController() : null, tm = ac ? setTimeout(function(){ ac.abort(); }, read ? 20000 : 45000) : 0;
+  return fetch(fn, { method: 'POST', signal: ac ? ac.signal : undefined, headers: hd, body: JSON.stringify(Object.assign(preview() ? { preview: true } : {}, { lang: lang() }, body)), cache: 'no-store', credentials: 'omit' })
+    .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){ return { status: r.status, data: j || { ok: false, error: 'The server answered ' + r.status + '.' } }; }); }, function(e){ return { status: 0, data: { ok: false, error: T(e && e.name === 'AbortError' ? 'slow' : 'noConn') } }; })
+    .then(function(r){ clearTimeout(tm); if (read && !again && (r.status === 0 || r.status >= 502)) return new Promise(function(ok){ setTimeout(ok, 1500); }).then(function(){ return post(fn, body, true); }); return r; });
 }
 function h(tag, attrs, kids){
   var el = document.createElement(tag);
@@ -90,8 +94,8 @@ function css(){
     '.pmx-big{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pmx-big button{min-height:64px;border-radius:14px;border:none;font:800 17px Arial,sans-serif;cursor:pointer;padding:8px}.pmx-big .w{background:#D4A017;color:#14202E}.pmx-big .t{background:#0F766E;color:#fff}' +
     '.pmx-sm{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pmx-sm button{min-height:48px;border-radius:12px;border:1px solid #CBD5E1;background:#fff;color:#14202E;font:700 15px Arial,sans-serif;cursor:pointer;position:relative}' +
     '.pmx-bad{display:inline-block;min-width:20px;padding:1px 6px;border-radius:999px;background:#DC2626;color:#fff;font:700 12px Arial;margin-left:6px;vertical-align:middle}' +
-    '.pmx-embtn{width:100%;min-height:58px;border:none;border-radius:14px;background:#DC2626;color:#fff;font:800 19px Arial,sans-serif;cursor:pointer}.pmx-sm button.wide{grid-column:1/-1}.pmx-col{display:block;width:100%;text-align:left;border:1px dashed #CBD5E1;border-radius:10px;background:#fff;color:#14202E;font:14px/1.4 Arial;min-height:44px;padding:8px 10px;cursor:pointer;margin:8px 0}.pmx-tr{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pmx-tr button{min-height:64px;border-radius:12px;border:2px solid #CBD5E1;background:#fff;color:#14202E;font:800 16px Arial;cursor:pointer;padding:6px}.pmx-tr button[aria-pressed=true]{background:#FEE2E2;border-color:#DC2626;color:#7F1D1D}.pmx-go.em{background:#DC2626;color:#fff;min-height:60px;font-size:19px}.pmx-sp{display:grid;grid-template-columns:1fr 52px;gap:8px;align-items:end;margin:10px 0}.pmx-sp .pmx-f{margin:0}.pmx-sp .nm{grid-column:1/-1}.pmx-cam{position:relative;overflow:hidden;width:52px;height:46px;border:1px solid #CBD5E1;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;background:#fff center/cover no-repeat;box-sizing:border-box}.pmx-cam input{position:absolute;inset:0;opacity:0;cursor:pointer}' +
-    '.pmx-h2{font:800 18px Arial,sans-serif;margin:0;color:#14202E}.pmx-prop{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}.pmx-prop .a{color:#5B6B7F;font-size:13px}' +
+    '.pmx-embtn{width:100%;min-height:58px;border:none;border-radius:14px;background:#DC2626;color:#fff;font:800 19px Arial,sans-serif;cursor:pointer}.pmx-sm button.wide{grid-column:1/-1}.pmx-col{display:block;width:100%;text-align:left;border:1px dashed #CBD5E1;border-radius:10px;background:#fff;color:#14202E;font:14px/1.4 Arial;min-height:44px;padding:8px 10px;cursor:pointer;margin:8px 0}.pmx-tr{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pmx-tr button{min-height:64px;border-radius:12px;border:2px solid #CBD5E1;background:#fff;color:#14202E;font:800 16px Arial;cursor:pointer;padding:6px}.pmx-tr button[aria-pressed=true]{background:#FEE2E2;border-color:#DC2626;color:#7F1D1D}.pmx-tr.t48 button[aria-pressed=true]{background:#FEF3C7;border-color:#B45309;color:#7C4A00}#pmx-em-trades>span{display:block;margin:0 0 6px;font:800 16px Arial}.pmx-go.em{background:#DC2626;color:#fff;min-height:60px;font-size:19px}.pmx-sp{display:grid;grid-template-columns:1fr 52px;gap:8px;align-items:end;margin:10px 0}.pmx-sp .pmx-f{margin:0}.pmx-sp .nm{grid-column:1/-1}.pmx-cam{position:relative;overflow:hidden;width:52px;height:46px;border:1px solid #CBD5E1;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;background:#fff center/cover no-repeat;box-sizing:border-box}.pmx-cam input{position:absolute;inset:0;opacity:0;cursor:pointer}' +
+    '.pmx-apt .pmx-pill{flex:0 0 auto}.pmx-svc{width:100%;min-height:56px;border:none;border-radius:14px;background:#14202E;color:#fff;font:800 18px Arial,sans-serif;cursor:pointer}[data-pmx-prop] .pmx-svc{margin-top:10px}.pmx-apt{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid #E2DCCD;border-left:5px solid #0F766E;border-radius:14px;background:#FFFDF8;padding:13px 12px;margin-top:10px;cursor:pointer;color:#14202E;font:15px/1.4 Arial,sans-serif}.pmx-apt .g{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.pmx-apt b{font-size:17px;overflow-wrap:anywhere}.pmx-apt .c{font-size:26px;color:#0F766E}.pmx-back{min-height:44px;border:1px solid #CBD5E1;border-radius:12px;background:#fff;color:#14202E;font:700 15px Arial,sans-serif;padding:0 14px;margin-bottom:12px;cursor:pointer}[data-pmx-prop] .pmx-embtn{margin-top:12px}[data-pmx-prop] .pmx-big{margin-top:10px}.pmx-plans{margin:10px 0 12px}.pmx-h3{font:800 16px/1.3 inherit;font-family:inherit;margin:0 0 4px;color:#14202E}.pmx-plan{display:flex;flex-direction:column;gap:2px;border-top:1px solid #ECE6D8;padding:11px 0;min-height:44px;box-sizing:border-box;color:#14202E;text-decoration:none}.pmx-plan b{color:#0F5F58;text-decoration:underline;overflow-wrap:anywhere}.pmx-h2{font:800 18px Arial,sans-serif;margin:0;color:#14202E}.pmx-prop{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}.pmx-prop .a{color:#5B6B7F;font-size:13px}' +
     '.pmx-prop button{min-height:40px;border-radius:10px;border:1px solid #CBD5E1;background:#fff;font:700 13px Arial;cursor:pointer;white-space:nowrap;padding:0 10px}' +
     '.pmx-grid{display:grid;grid-template-columns:1fr;gap:8px}@media(min-width:620px){.pmx-grid{grid-template-columns:1fr 1fr}}' +
     '.pmx-job{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid #E2DCCD;border-left:5px solid #0F766E;border-radius:12px;background:#FFFDF8;padding:10px 12px;cursor:pointer;font:14px Arial,sans-serif;color:#14202E;min-height:72px}' +
@@ -147,7 +151,7 @@ function unreadMsgs(pid){ var j = (O.jobs || []).filter(function(x){ return x.id
 function toSign(pid){ var j = (O.jobs || []).filter(function(x){ return x.id === pid; })[0]; return j ? (Number(j.toSign) || 0) : 0; }
 function reqStatus(r){
   if (r.status === 'declined') return [T('declined'), 'r'];
-  if (r.emergency) return r.emState === 'onway' ? [T('st_onway'), ''] : [T('st_alerted'), 'r'];   /* patch PMCARE */
+  if (r.emergency) return r.emState === 'onway' ? [T('st_onway'), ''] : r.emState === 'taken' ? [T('st_taken'), ''] : r.emState === 'service' ? [T('st_service'), 'y'] : r.emState === 'urgent' ? [T('st_urgent'), 'y'] : [T('st_alerted'), 'r'];   /* patch PMCARE */
   if (r.progressStep === 'job') return [T('jobSet') + (r.progress && r.jobId ? '' : ''), ''];
   if (r.progressStep === 'estimate') return [T('estimate'), 'y'];
   return [T('reviewing'), 'y'];
@@ -160,6 +164,7 @@ function paint(){
   MAIN.appendChild(card([h('div', { class: 'pmx-top' }, [
     h('h1', { class: 'pmx-hi', 'data-pmx-hi': '1', text: '🏢 ' + (P.company || T('hello')) }), h('div', { class: 'pmx-sub', text: subl }),
     h('button', { type: 'button', class: 'pmx-embtn', id: 'pmx-emerg', text: T('emBtn'), on: { click: function(){ emForm(); } } }),   /* patch PMCARE */
+    h('button', { type: 'button', class: 'pmx-svc', id: 'pmx-svc', text: T('svcBtn'), on: { click: function(){ emForm('', '', '', '', true); } } }),
     h('div', { class: 'pmx-big' }, [h('button', { type: 'button', class: 'w', id: 'pmx-work', text: T('reqWork'), on: { click: function(){ reqForm('work'); } } }), h('button', { type: 'button', class: 't', id: 'pmx-turn', text: T('reqTurn'), on: { click: function(){ reqForm('turn'); } } })]),
     h('div', { class: 'pmx-sm' }, [h('button', { type: 'button', class: 'wide', id: 'pmx-colors', text: T('colors'), on: { click: function(){ colors(); } } }), h('button', { type: 'button', id: 'pmx-board', on: { click: function(){ board(props[0] ? props[0].id : 'gen'); } } }, [T('board'), unreadAll ? h('span', { class: 'pmx-bad', text: String(unreadAll) }) : null]),
       h('button', { type: 'button', id: 'pmx-profile', text: T('profile'), on: { click: profile } })])])], { 'data-pmx-home': '1' }));
@@ -169,7 +174,7 @@ function paint(){
   if (!reqs.length) rk.push(h('div', { class: 'pmx-note', text: T('noReq') }));
   shown.forEach(function(r){
     var st = reqStatus(r);
-    rk.push(h('div', { class: 'pmx-req', 'data-pmx-req': r.id }, [h('b', { text: (r.emergency ? '🚨 ' : r.turn ? '🔑 ' : '🛠 ') + r.title }),
+    rk.push(h('div', { class: 'pmx-req', 'data-pmx-req': r.id }, [h('b', { text: (r.emergency ? (r.asap ? '🚨 ' : '🔧 ') : r.turn ? '🔑 ' : '🛠 ') + r.title }),
       h('div', { class: 'pmx-row' }, [h('span', { class: 'pmx-pill ' + st[1], text: st[0] }), r.emergency ? null : r.urgency === 'emergency' ? h('span', { class: 'pmx-pill r', text: T('urgent') }) : r.urgency === 'soon' ? h('span', { class: 'pmx-pill g', text: T('soon') }) : null,
         h('span', { class: 'pmx-note', text: dt(r.at) + (r.files ? ' · 📷 ' + r.files : '') + (r.readyBy ? ' · ' + T('readyBy') + ' ' + dt(r.readyBy) : '') })]),
       r.progressStep === 'job' && r.jobId ? h('button', { type: 'button', class: 'pmx-link', text: '› ' + (r.progress || T('jobSet')), on: { click: function(){ O.open(r.jobId, 'home'); } } }) : null,
@@ -178,6 +183,17 @@ function paint(){
   });
   if (!showAllReq && reqs.length > shown.length) rk.push(h('button', { type: 'button', class: 'pmx-link', text: T('showAll', { n: reqs.length }), on: { click: function(){ showAllReq = true; paint(); } } }));
   MAIN.appendChild(card(rk, { 'data-pmx-reqs': '1' }));
+  /* patch PMPLANS (owner 12/22: "your maintenance plan should go under the property, not at top — what if they have 2 properties or more"):
+     each plan sits in its own property's card; one kept for all their properties is in every card */
+  var pl = D.plans || [];
+  function plansOf(g){ return pl.filter(function(x){ return x.jobId && !propById(x.propId) ? g.jobs.some(function(j){ return j.id === x.jobId; }) : propById(x.propId) ? x.propId === g.id : true; }); }
+  function planBox(list, what, key){
+    if (!list.length) return null;
+    var pk = [h('h3', { class: 'pmx-h3', text: T(what) })], ps = showAllPlans ? list : list.slice(0, 4);
+    ps.forEach(function(x){ pk.push(h('a', { class: 'pmx-plan', 'data-pmx-plan': x.id, href: x.url, target: '_blank', rel: 'noopener' }, [h('b', { text: (x.plan ? '📋 ' : '📄 ') + x.name }), h('span', { class: 'pmx-note', text: [x.propId || x.jobId || props.length < 2 ? '' : T('planAll'), dt(x.at)].filter(Boolean).join(' · ') })])); });
+    if (list.length > ps.length) pk.push(h('button', { type: 'button', class: 'pmx-link', text: T('planMore', { n: list.length }), on: { click: function(){ showAllPlans = true; paint(); } } }));
+    return h('div', what === 'docs' ? { class: 'pmx-plans', 'data-pmx-docs': key } : { class: 'pmx-plans', 'data-pmx-plans': key }, pk);
+  }
   /* projects by property */
   if (!props.length) MAIN.appendChild(card([h('div', { class: 'pmx-note', text: T('addProps') })]));
   var groups = props.map(function(p){ return { id: p.id, name: p.name, addr: (p.addresses || [])[0] || '', units: p.units, specs: p.specs || [], jobs: [] }; }), byAddr = {};
@@ -186,11 +202,39 @@ function paint(){
     if (!g) { var k = 'a:' + String(j.address || j.name).toLowerCase().split(',')[0]; g = byAddr[k]; if (!g) { g = byAddr[k] = { id: '', name: (j.address || j.name || '').split(',')[0], addr: j.address, jobs: [], loose: true }; groups.push(g); } }
     g.jobs.push(j);
   });
+  /* patch PMPLANS (owner 12/22: "maybe you click that apartment and then it shows your list to pick from, and maintenance plans, documents
+     show there"): Home = one row per apartment; tap it → its own page. Only one property → its page is right on Home. */
+  groups.forEach(function(g){ g.key = g.id || 'a:' + g.name; });
+  var cur = CURG && groups.filter(function(g){ return g.key === CURG; })[0];
+  if (cur) { MAIN.innerHTML = ''; propPage(cur, true); return; }
+  CURG = '';
+  if (!groups.length) { if (pl.length) MAIN.appendChild(card([planBox(pl, 'plans', 'all')])); return; }
+  if (groups.length === 1) { propPage(groups[0], false); return; }
+  var rows = [h('h2', { class: 'pmx-h2', text: T('yourProps') })];
   groups.forEach(function(g){
-    var un = g.id ? Number((D.unread || {})[g.id]) || 0 : 0;
-    var kids = [h('div', { class: 'pmx-prop' }, [h('div', {}, [h('h2', { class: 'pmx-h2', text: '🏢 ' + g.name }), h('div', { class: 'a', text: [g.loose ? '' : g.addr, g.units ? T('units', { n: g.units }) : ''].filter(Boolean).join(' · ') })]),
-      g.id ? h('button', { type: 'button', 'data-pmx-boardbtn': g.id, on: { click: function(){ board(g.id); } } }, ['💬', un ? h('span', { class: 'pmx-bad', text: String(un) }) : null]) : null])];
+    var un = g.id ? Number((D.unread || {})[g.id]) || 0 : 0, live = g.jobs.filter(function(x){ return !x.done; }).length, sg = 0, m = 0, mine = plansOf(g), np = mine.filter(function(x){ return x.plan; }).length;
+    g.jobs.forEach(function(x){ sg += toSign(x.id); m += unreadMsgs(x.id); });
+    rows.push(h('button', { type: 'button', class: 'pmx-apt', 'data-pmx-open': g.key, on: { click: function(){ CURG = g.key; showAllPlans = false; paint(); try { window.scrollTo(0, 0); } catch (e) {} } } }, [
+      h('span', { class: 'g' }, [h('b', { text: '🏢 ' + g.name }), h('span', { class: 'pmx-note', text: [g.loose ? '' : g.addr, g.units ? T('units', { n: g.units }) : ''].filter(Boolean).join(' · ') }),
+        h('span', { class: 'pmx-row' }, [h('span', { class: 'pmx-pill' + (live ? '' : ' g'), text: live ? T(live === 1 ? 'act1' : 'actN', { n: live }) : T('actNone') }), np ? h('span', { class: 'pmx-pill g', text: T('plans') }) : null, un + m ? h('span', { class: 'pmx-pill r', text: '💬 ' + (un + m) }) : null, sg ? h('span', { class: 'pmx-pill y', text: '✍️ ' + sg }) : null])]),
+      h('span', { class: 'c', 'aria-hidden': 'true', text: '›' })]));
+  });
+  MAIN.appendChild(card(rows, { 'data-pmx-list': '1' }));
+
+  /* one apartment: its buttons, 📋 plan, 📄 documents, 🏗 jobs */
+  function propPage(g, back){
+    var un = g.id ? Number((D.unread || {})[g.id]) || 0 : 0, pick = g.id ? 'pm:' + g.id : '', list = plansOf(g), plans = list.filter(function(x){ return x.plan; }), docs = list.filter(function(x){ return !x.plan; });
+    var kids = [back ? h('button', { type: 'button', class: 'pmx-back', id: 'pmx-back', text: '‹ ' + T('allProps'), on: { click: function(){ CURG = ''; paint(); try { window.scrollTo(0, 0); } catch (e) {} } } }) : null,
+      h('div', { class: 'pmx-prop' }, [h('div', {}, [h('h2', { class: 'pmx-h2', text: '🏢 ' + g.name }), h('div', { class: 'a', text: [g.loose ? '' : g.addr, g.units ? T('units', { n: g.units }) : ''].filter(Boolean).join(' · ') })])])].filter(Boolean);
+    if (back) {
+      kids.push(h('button', { type: 'button', class: 'pmx-embtn', 'data-pmx-act': 'emerg', text: T('emBtn'), on: { click: function(){ emForm(pick); } } })); kids.push(h('button', { type: 'button', class: 'pmx-svc', 'data-pmx-act': 'svc', text: T('svcBtn'), on: { click: function(){ emForm(pick, '', '', '', true); } } }));
+      kids.push(h('div', { class: 'pmx-big' }, [h('button', { type: 'button', class: 'w', 'data-pmx-act': 'work', text: T('reqWork'), on: { click: function(){ reqForm('work', pick); } } }), h('button', { type: 'button', class: 't', 'data-pmx-act': 'turn', text: T('reqTurn'), on: { click: function(){ reqForm('turn', pick); } } })]));
+    }
+    if (g.id) kids.push(h('div', { class: 'pmx-sm', style: 'margin-top:10px' }, [h('button', { type: 'button', class: 'wide', 'data-pmx-boardbtn': g.id, on: { click: function(){ board(g.id); } } }, [T('board'), un ? h('span', { class: 'pmx-bad', text: String(un) }) : null])]));
     if (g.id) kids.push(h('button', { type: 'button', class: 'pmx-col', 'data-pmx-colors': g.id, text: '🎨 ' + (specText(g.specs, 3) || T('colNone')), on: { click: function(){ colors(g.id); } } }));   /* patch PMCARE */
+    var pb = planBox(plans, 'plans', g.id || 'addr'), db = planBox(docs, 'docs', g.id || 'addr');
+    if (pb) kids.push(pb); if (db) kids.push(db);
+    kids.push(h('h3', { class: 'pmx-h3', text: T('jobsH') }));
     var grid = h('div', { class: 'pmx-grid' });
     g.jobs.sort(function(a, b){ return (a.done ? 1 : 0) - (b.done ? 1 : 0) || String(a.next || '9').localeCompare(String(b.next || '9')); }).forEach(function(j){
       var m = unreadMsgs(j.id), sg = toSign(j.id);
@@ -202,7 +246,7 @@ function paint(){
     if (!g.jobs.length) grid.appendChild(h('div', { class: 'pmx-note', text: T('noJobs') }));
     kids.push(grid);
     MAIN.appendChild(card(kids, { 'data-pmx-prop': g.id || 'addr' }));
-  });
+  }
 }
 
 /* ── files: photos made smaller, a short video as it is ── */
@@ -297,19 +341,24 @@ function reqForm(kind, propPick){
 function propById(id){ return ((D.profile || {}).properties || []).filter(function(p){ return p.id === id; })[0] || null; }
 function specLabel(x){ return lang() === 'es' && SPEC_ES[x.id] ? SPEC_ES[x.id] : x.label; }
 function specText(l, n){ return (l || []).filter(function(x){ return x.value; }).slice(0, n).map(function(x){ return specLabel(x) + ': ' + x.value; }).join(' · '); }
-function emForm(propPick, b0, u0, t0){
+/* patch SVCCALL (owner 12/22): one form, two doors: 🚨 the four real emergencies · 🔧 a service call of any kind, with how soon */
+function emForm(propPick, b0, u0, t0, svc){
   if (busy) return;
   var P = D.profile || {}, F = [], trade = '', props = D.reqProps || [];
   var prop = select('pmx-em-prop', [['', T('pickProp')]].concat(props.map(function(p){ return [p.id, p.label]; })), propPick || (props.length === 1 ? props[0].id : ''));
   var bld = input('pmx-em-bldg', 'text', b0 || '', '', 60), unit = input('pmx-em-unit', 'text', u0 || '', '', 30), phone = input('pmx-em-phone', 'tel', P.phone || '', '', 40), access = input('pmx-em-access', 'text', '', T('phAccess'), 200);
-  var details = h('textarea', { class: 'pmx-in', id: 'pmx-em-text', maxlength: '1500', placeholder: T('phEmText') }); details.value = t0 || '';
-  var tr = h('div', { class: 'pmx-tr', id: 'pmx-em-trades', role: 'group' });
-  (D.trades || []).forEach(function(t){ tr.appendChild(h('button', { type: 'button', 'data-trade': t.id, 'aria-pressed': 'false', text: t.icon + ' ' + (lang() === 'es' ? t.es : t.label), on: { click: function(){ trade = t.id; err.textContent = ''; Array.prototype.forEach.call(tr.children, function(b){ b.setAttribute('aria-pressed', b.getAttribute('data-trade') === trade ? 'true' : 'false'); }); } } })); });
-  var err = h('div', { class: 'pmx-err', role: 'alert' }), go = h('button', { type: 'button', class: 'pmx-go em', id: 'pmx-em-send', text: T('emSend') });
+  var details = h('textarea', { class: 'pmx-in', id: 'pmx-em-text', maxlength: '1500', placeholder: T(svc ? 'phSvc' : 'phEmText') }); details.value = t0 || '';
+  var tr = h('div', { id: 'pmx-em-trades', role: 'group' }), g1 = h('div', { class: 'pmx-tr' }), g2 = h('div', { class: 'pmx-tr t48' });   /* patch ASAPONLY: 24/7 first, then 24–48 hours */
+  tr.appendChild(h('span', { text: T(svc ? 'svcWhat' : 'emWhat') })); tr.appendChild(svc ? g2 : g1);
+  tr.appendChild(h('button', { type: 'button', class: 'pmx-link', id: 'pmx-em-switch', text: T(svc ? 'toEm' : 'toSvc'), on: { click: function(){ if (busy) return; sh.close(); emForm(prop.value, bld.value, unit.value, details.value, !svc); } } }));
+  var when = '', ws = h('div', { class: 'pmx-seg', role: 'group', id: 'pmx-when' });
+  ['', 'week', 'any'].forEach(function(w){ ws.appendChild(h('button', { type: 'button', 'data-w': w, 'aria-pressed': w === when ? 'true' : 'false', text: T('w_' + (w || '48')), on: { click: function(){ when = w; Array.prototype.forEach.call(ws.children, function(b){ b.setAttribute('aria-pressed', b.getAttribute('data-w') === w ? 'true' : 'false'); }); } } })); });
+  (D.trades || []).filter(function(t){ return !!t.asap === !svc; }).forEach(function(t){ (t.asap ? g1 : g2).appendChild(h('button', { type: 'button', 'data-trade': t.id, 'aria-pressed': 'false', text: t.icon + ' ' + (lang() === 'es' ? t.es : t.label), on: { click: function(){ trade = t.id; err.textContent = ''; Array.prototype.forEach.call(tr.querySelectorAll('button'), function(b){ b.setAttribute('aria-pressed', b.getAttribute('data-trade') === trade ? 'true' : 'false'); }); } } })); });
+  var err = h('div', { class: 'pmx-err', role: 'alert' }), go = h('button', { type: 'button', class: 'pmx-go' + (svc ? '' : ' em'), id: 'pmx-em-send', text: T(svc ? 'svcSend' : 'emSend') });
   var call = h('a', { href: EMERGENCY_TEL, class: 'pmx-link', style: 'display:block;text-align:center', text: T('emCall') + EMERGENCY });
   var pics = filePicker(F, 'pmx-em-files');
-  var sh = sheet('pmx-emsheet', T('emTitle'), [h('div', { class: 'pmx-em', style: 'clear:both;margin-top:14px', text: T('em911') }), h('div', { class: 'pmx-f' }, [h('span', { text: T('emWhat') }), tr]), field(T('property'), prop), h('div', { class: 'pmx-2' }, [field(T('building'), bld), field(T('unit'), unit)]),
-    field(T('emPhone'), phone), field(T('emText'), details), err, go, call, field(T('access'), access), pics, h('div', { class: 'pmx-note', text: T('emPhotoNote') })]);
+  var sh = sheet('pmx-emsheet', T(svc ? 'svcBtn' : 'emTitle'), [svc ? null : h('div', { class: 'pmx-em', style: 'clear:both;margin-top:14px', text: T('em911') }), h('div', { class: 'pmx-f', style: svc ? 'clear:both;padding-top:10px' : '' }, [tr]), svc ? h('div', { class: 'pmx-f' }, [h('span', { text: T('svcWhen') }), ws]) : null, field(T('property'), prop), h('div', { class: 'pmx-2' }, [field(T('building'), bld), field(T('unit'), unit)]),
+    field(T(svc ? 'svcPhone' : 'emPhone'), phone), field(T('emText'), details), err, go, call, field(T('access'), access), pics, h('div', { class: 'pmx-note', text: T('emPhotoNote') })]);
   go.addEventListener('click', function(){
     if (busy) return; err.textContent = '';
     if (preview()) { err.textContent = T('ePreview'); return; }
@@ -317,12 +366,12 @@ function emForm(propPick, b0, u0, t0){
     if (!prop.value) { err.textContent = T('eProp'); prop.focus(); return; }
     if (phone.value.replace(/\D/g, '').length < 10) { err.textContent = T('ePhone'); phone.focus(); return; }
     busy = true; go.disabled = true; go.textContent = T('sending');
-    post(RFN, { action: 'project', property: prop.value, workType: 'commaint', text: details.value, urgency: 'emergency', contact: 'call', name: P.name || '', pm: { type: 'emergency', trade: trade, building: bld.value, unit: unit.value, phone: phone.value, access: access.value } }).then(function(r){
+    post(RFN, { action: 'project', property: prop.value, workType: 'commaint', text: details.value, urgency: 'emergency', contact: 'call', name: P.name || '', pm: { type: 'emergency', trade: trade, when: svc ? when : '', building: bld.value, unit: unit.value, phone: phone.value, access: access.value } }).then(function(r){
       busy = false;
-      if (!(r.data && r.data.ok)) { go.disabled = false; go.textContent = T('emSend'); err.textContent = ((r.data && r.data.error) || T('noConn')) + ' ' + T('emCall') + EMERGENCY; return; }
+      if (!(r.data && r.data.ok)) { go.disabled = false; go.textContent = T(svc ? 'svcSend' : 'emSend'); err.textContent = ((r.data && r.data.error) || T('noConn')) + ' ' + T('emCall') + EMERGENCY; return; }
       /* the alert is out: say so now, the photos follow */
       var id = r.data.request.id, files = F.slice(), bad = 0, note = h('div', { class: 'pmx-note', 'aria-live': 'polite' }), done = h('button', { type: 'button', class: 'pmx-go', id: 'pmx-em-done', text: T('done'), on: { click: function(){ sh.close(); load(); } } });
-      sh.el.innerHTML = ''; sh.el.appendChild(h('div', { class: 'pmx-thanks', id: 'pmx-em-thanks', text: T('emThanks') })); sh.el.appendChild(h('p', { text: T('emThanks2') })); sh.el.appendChild(h('a', { href: EMERGENCY_TEL, class: 'pmx-link', text: T('emCall') + EMERGENCY })); sh.el.appendChild(note); sh.el.appendChild(done);
+      sh.el.innerHTML = ''; sh.el.appendChild(h('div', { class: 'pmx-thanks', id: 'pmx-em-thanks', text: T(r.data.asap ? 'emThanks' : 'emThanks48') })); sh.el.appendChild(h('p', { text: r.data.asap ? T('emThanks2') : (r.data.say || T('emThanks482')) })); sh.el.appendChild(h('a', { href: EMERGENCY_TEL, class: 'pmx-link', text: T('emCall') + EMERGENCY })); sh.el.appendChild(note); sh.el.appendChild(done);
       var n = files.length, i = 0; done.disabled = n > 0;
       (function next(){ var f = files.shift(); if (!f) { done.disabled = false; note.textContent = bad ? T('filesBad', { n: bad }) : ''; return; } i++; note.textContent = T('sendingPhotos', { i: i, n: n });
         readFile(f).then(function(d){ return post(RFN, { action: 'attach', id: id, file: d }).then(function(x){ if (!(x.data && x.data.ok)) bad++; }); }, function(){ bad++; }).then(next); })();
@@ -467,5 +516,5 @@ function profile(){
   });
 }
 
-window.GCPM = { home: function(main, opts){ MAIN = main; O = opts || {}; showAllReq = false; return load(); }, _state: function(){ return D; } };
+window.GCPM = { home: function(main, opts){ MAIN = main; O = opts || {}; showAllReq = false; showAllPlans = false; return load(); }, _state: function(){ return D; } };
 })();

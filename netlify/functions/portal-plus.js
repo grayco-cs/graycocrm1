@@ -158,6 +158,8 @@ function plansVis(A, p, SH){
   const pp = SH.commercial && M.groupOf(p) !== 'commercial' && M.groupOf(p) !== 'insurance' ? Object.assign({}, p, { type: 'Commercial ' + s(p.type) }) : p;
   const forced = SH.mode && SH.mode.plans === 'on';
   const offered = SH.plans === true && (forced ? M.plansFor(pp, st).length > 0 : M.eligible(pp, st));
+  /* patch PMPLANS (owner 12/22): GrayCo Care offers are off for a property manager (their own plan is on their Home) unless this job's 🛠 switch says Show */
+  if (!forced) { let pmC = false; try { pmC = require('./_lib/propmgr.js').isPmCustomer(require('./_lib/portalreq.js').custRec(A.data, p)); } catch (e) {} if (pmC) return { pp: pp, offered: false, visible: active.length > 0 && !(SH.homeOff && SH.homeOff.plans) && !(SH.mode && SH.mode.plans === 'off') }; }
   const visible = SH.homeOff && SH.homeOff.plans ? false : SH.plans === true ? true : (SH.mode && SH.mode.plans === 'off' ? false : active.length > 0);   /* patch CUSTHOME: hidden company-wide = never shown */
   return { pp: pp, offered: offered, visible: visible };
 }

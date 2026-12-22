@@ -61,6 +61,11 @@ tax IDs, bank/card numbers or live amounts in this file.
 - Marketing tab tools are for the Marketing Manager and admins; nothing posts by itself.
 - Setup list (owner to-dos) lives in the claude.ai artifact the owner uses each morning; one-time CRM clicks become ✅ Approvals cards.
 
+- 24/7 emergency texts and calls ONLY for water damage / big leaks, tree damage, tarps and fire (owner 12/22). Everything else
+  (no heat, a new unit, clogs …) is a 🔧 service call: 24–48 hours, a lead, no emergency texts to us.
+- Property manager portal: Home lists the properties; tap one → its plan, documents, colors and jobs. GrayCo Care offers are off for
+  property managers; a plan or document staff add to their customer card or their job shows under that property.
+
 ## Testing that catches real problems
 - Every problem a real person hits (a screenshot, a portal-watch report, an owner complaint) gets a test that does exactly what
   they did, BEFORE the fix; the fix is done when that test passes. Keep those tests in tools/tests and run them in the nightly job.

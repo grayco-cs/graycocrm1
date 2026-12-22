@@ -225,7 +225,7 @@ export async function crawl(o){
   const rows = [], pending = []; let pg = null;
   const log = (screen, control, result, why, extra) => { const row = Object.assign({ user: o.user, kind, screen, control, result, why, at: Date.now() }, extra || {}); rows.push(row);
     if (result === 'FAIL' && pg) pending.push(shot(screen, control).then(f => { row.shot = f; }));
-    console.log(`  ${((Date.now() - T00) / 1000).toFixed(0)}s ${result === 'OK' ? '✓' : result === 'SKIP' ? '·' : result === 'NOTE' ? '!' : '✗'} [${o.user}/${kind}] ${screen} · ${control} · ${result} · ${String(why).slice(0, 220)}`); };
+    console.log(`  ${((Date.now() - T00) / 1000).toFixed(0)}s ${result === 'OK' ? '✓' : result === 'SKIP' ? '·' : result === 'NOTE' ? '!' : '✗'} [${o.user}/${kind}] ${screen} · ${control} · ${result} · ${String(why).slice(0, result === 'FAIL' ? 1500 : 220)}`); };
   const ctx = await o.newContext(kind);
   await ctx.addInitScript(INIT(phone));
   await ctx.addInitScript(PAGE);

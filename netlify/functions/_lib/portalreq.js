@@ -238,7 +238,7 @@ const NEXT = {
 };
 /* patch PROPMGR: a property manager's request reads "Unit turn — Pine Apartments, Unit 204" / "Painting — Oak Court, Unit 3" */
 function pmTitle(req){
-  const x = req.pmx || {}, what = x.type === 'emergency' ? 'Emergency: ' + (require('./pmcare.js').TRADES[x.trade] || {}).label /* patch PMCARE */ : x.type === 'turn' ? 'Unit turn' : (x.need ? (require('./propmgr.js').NEEDS[x.need] || 'Work request') : 'Work request');
+  const x = req.pmx || {}, what = x.type === 'emergency' ? (x.asap ? 'Emergency: ' : 'Service call: ') + (require('./pmcare.js').TRADES[x.trade] || {}).label /* patch PMCARE */ : x.type === 'turn' ? 'Unit turn' : (x.need ? (require('./propmgr.js').NEEDS[x.need] || 'Work request') : 'Work request');
   const prop = s(req.property && req.property.label).split(' — ')[0];
   return clip(what + (prop ? ' — ' + prop : '') + (x.unit ? ', Unit ' + s(x.unit).replace(/^(unit|apt|#)\s*/i, '') : ''), 120);
 }
@@ -385,6 +385,9 @@ async function requestChange(who, body){
   const clean = cleaner(ctx, [p]);
   return out(200, { ok: true, request: custOut(req, { sign: [], aq: [], gcp: {}, cos: [] }, clean, who.portal === 'gc'), say: 'Thank you — we have your request. ' + SHORTLY });
 }
+const SVC_SAY = 'GrayCo has it. We will let you know when we are coming.';   /* patch SVCCALL */
+function sayOf(x){ return x && s(x.when) ? SVC_SAY : EM48_SAY; }
+const EM48_SAY = 'GrayCo has it. We plan to be there within 24 to 48 hours.';   /* patch ASAPONLY */
 const EM_SAY = 'GrayCo has been alerted. Keep your phone close — we are calling you.';   /* patch PMCARE */
 async function requestProject(who, body){
   try { if (require('../../../custhome-core.js').hiddenMap(await core().settingsGet()).project) return out(403, { ok: false, error: 'That is not on your portal. Please call GrayCo ' + OFFICE_PHONE + '.' }); } catch (e) {}   /* patch CUSTHOME: hidden company-wide */
@@ -403,18 +406,19 @@ async function requestProject(who, body){
   /* patch PROPMGR: "＋ Request work" / "＋ Unit turn" from a property manager — building / unit, what is needed, access, PO, the turn */
   const isEm = ctx.kind === 'pm' && body.pm && body.pm.type === 'emergency', PMC = require('./pmcare.js');   /* patch PMCARE: the 🚨 button */
   if (isEm) {
-    const tr = PMC.TRADES[s(body.pm.trade)] ? s(body.pm.trade) : ''; if (!tr) return out(400, { ok: false, field: 'trade', error: 'Tap what the emergency is.' });
+    const tr = PMC.TRADES[s(body.pm.trade)] ? s(body.pm.trade) : ''; if (!tr) return out(400, { ok: false, field: 'trade', error: 'Tap what it is.' });
     if (s(body.pm.phone).replace(/\D/g, '').length < 10) return out(400, { ok: false, field: 'phone', error: 'Type a phone number we can call right now.' });
-    const said = cleanText(body.text, 1500); body = Object.assign({}, body, { urgency: 'emergency', contact: 'call', contactNote: s(body.pm.phone), text: said.length >= 5 ? said : PMC.TRADES[tr].label + ' emergency' + (said ? ': ' + said : '') });
+    const said = cleanText(body.text, 1500); const asap = PMC.asapOf(tr, said);   /* patch ASAPONLY */
+    body = Object.assign({}, body, { pm: Object.assign({}, body.pm, { text: said }), urgency: asap ? 'emergency' : PMC.whenOf(body.pm.when) === 'any' ? 'normal' : 'soon', contact: 'call', contactNote: s(body.pm.phone), text: said.length >= 5 ? said : PMC.TRADES[tr].label + (said ? ': ' + said : '') });
     const dup = await PMC.repeatOf(customerIdOf(ctx.data, ctx.jobs[0]), prop.id, tr, s(body.pm.unit));   /* tapped twice */
-    if (dup) { const r0 = ((await readAll()) || []).find(function(x){ return x && s(x.id) === s(dup.id); }); if (r0 && inScope(r0, who)) return out(200, { ok: true, repeat: true, request: custOut(r0, { sign: [], aq: [], gcp: {}, cos: [] }, cleaner(ctx, ctx.jobs), false), say: EM_SAY }); }
+    if (dup) { const r0 = ((await readAll()) || []).find(function(x){ return x && s(x.id) === s(dup.id); }); if (r0 && inScope(r0, who)) return out(200, { ok: true, repeat: true, asap: r0.pmx && r0.pmx.asap === true, request: custOut(r0, { sign: [], aq: [], gcp: {}, cos: [] }, cleaner(ctx, ctx.jobs), false), say: r0.pmx && r0.pmx.asap ? EM_SAY : sayOf(r0.pmx) }); }
   }
   const pmx = ctx.kind === 'pm' && body.pm && typeof body.pm === 'object' ? require('./propmgr.js').reqExtras(body.pm, ctx, prop) : null;
   if (pmx) { body = Object.assign({}, body, { workType: pmx.workType }); if (pmx.where && !s(body.where)) body.where = pmx.where;
     if (pmx.pmx.type === 'turn' && s(body.text).length < 5) body.text = 'Unit turn' + (pmx.pmx.unit ? ' — Unit ' + pmx.pmx.unit : '') + '.'; }
   const wt = s(body.workType); if (!WORK[wt]) return out(400, { ok: false, field: 'workType', error: 'Pick the type of work.' });
   const f = common(body); if (f.text.length < 5) return out(400, { ok: false, field: 'text', error: 'Tell us what you need (a few words is fine).' });
-  const said0 = f.text;
+  const said0 = f.text, isAsap = isEm && pmx && pmx.pmx.asap === true;
   if (pmx && pmx.addText && f.text.indexOf(pmx.addText) < 0) f.text = cleanText(f.text + '\n\n' + pmx.addText, 3600);
   /* the customer behind it: the property's own job, else the job they asked from */
   const from = pickJob(who, ctx, body) || ctx.jobs[0]; if (!from) return out(404, { ok: false, error: 'That job is not in your portal.' });
@@ -422,7 +426,7 @@ async function requestProject(who, body){
   const now = nowIso(), by = cleanName(body.name) || s(base.client) || (who.portal === 'gc' ? 'The GC' : 'Customer');
   const req = Object.assign({ id: 'PRQ-' + hex(6), kind: 'project', portal: ctx.kind, pid: s(prop.pid), fromPid: s(from.id), rk: rkOf(who.portal, from), jobName: clip(base.name, 120), by: by,
     property: { id: prop.id, label: prop.label, address: prop.address, isNew: prop.isNew === true }, workType: wt, files: [], status: 'received', replies: [], createdAt: now, updatedAt: now,
-    history: [{ at: now, by: by, what: isEm ? 'sent an emergency' : pmx ? (pmx.pmx.type === 'turn' ? 'asked for a unit turn' : 'asked for work') : 'asked for a new project' }] }, f);
+    history: [{ at: now, by: by, what: isAsap ? 'sent an emergency' : isEm ? 'sent a service call' : pmx ? (pmx.pmx.type === 'turn' ? 'asked for a unit turn' : 'asked for work') : 'asked for a new project' }] }, f);
   if (pmx) { req.pmx = pmx.pmx; req.tags = pmx.tags; req.maxFiles = MAX_FILES_PM; req.cid = customerIdOf(ctx.data, base); }   /* patch PROPMGR */
   if (pmx) { const sl = PMC.specLine(ctx.pmProfile, pmx.pmx.propId); if (sl) req.specs = sl; }   /* patch PMCARE: the complex's colors & options, for staff */
   const w = await add(req);
@@ -438,18 +442,18 @@ async function requestProject(who, body){
       address: prop.address, workType: wt, workLabel: WORK[wt].label, leadKind: wt === 'roofing' || wt === 'other' ? (ctx.kind === 'customer' ? 'residential' : 'commercial') : WORK[wt].kind,
       text: req.text, urgency: req.urgency, contact: CONTACT[req.contact], contactNote: req.contactNote, customerId: customerIdOf(ctx.data, base),
       customerPid: s(base.id), customerJob: s(base.name), pm: pm, newAddress: prop.isNew === true, portfolio: ctx.portfolio ? { id: s(ctx.portfolio.id), name: s(ctx.portfolio.name) } : null,
-      specs: s(req.specs), emergPortal: isEm ? { at: now, reqId: req.id, by: by } : null, callback: isEm ? s(req.pmx.phone) : '',
-      pmx: req.pmx ? { type: req.pmx.type, trade: s(req.pmx.trade), tradeLabel: isEm ? PMC.TRADES[req.pmx.trade].label : '', property: s(prop.label), propId: s(req.pmx.propId), unit: s(req.pmx.unit), building: s(req.pmx.building), po: s(req.pmx.po), tags: arr(req.tags) } : null });   /* patch PROPMGR */
+      specs: s(req.specs), notAsap: isEm && !isAsap, emergPortal: isAsap ? { at: now, reqId: req.id, by: by } : null, callback: isEm ? s(req.pmx.phone) : '',
+      pmx: req.pmx ? { asap: isAsap, type: req.pmx.type, trade: s(req.pmx.trade), tradeLabel: isEm ? PMC.TRADES[req.pmx.trade].label : '', property: s(prop.label), propId: s(req.pmx.propId), unit: s(req.pmx.unit), building: s(req.pmx.building), po: s(req.pmx.po), tags: arr(req.tags) } : null });   /* patch PROPMGR */
   } catch (e) { try { console.log('[portalreq] lead failed: ' + (e && e.message || e)); } catch (x) {} }
   if (lead && lead.id) { const ch = await change(req.id, function(x){ x.leadId = lead.id; }); if (ch.req) Object.assign(req, ch.req); }
   /* patch PMCARE: GrayCo's emergency texts + the property's own maintenance person, at once (each on its own — one failing never stops the other) */
   if (isEm) await Promise.all([
-    lead && lead.id ? require('../bid-inbox.js')._lib.emergLadder([], { only: lead.id }).catch(function(e){ try { console.log('[pmcare] ladder: ' + (e && e.message || e)); } catch (x) {} }) : null,
+    isAsap && lead && lead.id ? require('../bid-inbox.js')._lib.emergLadder([], { only: lead.id }).catch(function(e){ try { console.log('[pmcare] ladder: ' + (e && e.message || e)); } catch (x) {} }) : null,
     PMC.dispatch({ req: Object.assign({}, req, { pmx: Object.assign({ what: said0 }, req.pmx) }), leadId: lead && lead.id, base: base, profile: ctx.pmProfile, cust: c, pm: pm, data: ctx.data }).catch(function(e){ try { console.log('[pmcare] dispatch: ' + (e && e.message || e)); } catch (x) {} })
   ]);
   await queueCard(req, base, ctx.data);
   const clean = cleaner(ctx, [base]);
-  return out(200, { ok: true, request: custOut(req, { sign: [], aq: [], gcp: {}, cos: [] }, clean, who.portal === 'gc'), say: isEm ? EM_SAY : 'Thank you — we have your request. ' + SHORTLY });
+  return out(200, { ok: true, asap: isEm ? isAsap : undefined, request: custOut(req, { sign: [], aq: [], gcp: {}, cos: [] }, clean, who.portal === 'gc'), say: isAsap ? EM_SAY : isEm ? sayOf(pmx.pmx) : 'Thank you — we have your request. ' + SHORTLY });
 }
 async function attach(who, body){
   const list = (await readAll()) || [], req = list.find(function(r){ return r && s(r.id) === s(body.id); });
@@ -468,7 +472,7 @@ const ES = {
   'We could not save that file just now — try again.': 'No pudimos guardar ese archivo ahora — intente otra vez.', 'That job is not in your portal.': 'Ese trabajo no está en su portal.',
   'Tell us what you would like changed (a few words is fine).': 'Díganos qué le gustaría cambiar (unas palabras están bien).', 'Tell us what you need (a few words is fine).': 'Díganos qué necesita (unas palabras están bien).',
   'Type the full address (number, street, city).': 'Escriba la dirección completa (número, calle, ciudad).', 'Pick one of your properties.': 'Escoja una de sus propiedades.', 'Pick the type of work.': 'Escoja el tipo de trabajo.',
-  'Tap what the emergency is.': 'Toque cuál es la emergencia.', 'Type a phone number we can call right now.': 'Escriba un teléfono al que podamos llamar ahora.', 'GrayCo has been alerted. Keep your phone close — we are calling you.': 'GrayCo ya fue avisado. Tenga su teléfono cerca — le vamos a llamar.',   /* patch PMCARE */
+  'GrayCo has it. We will let you know when we are coming.': 'GrayCo ya lo tiene. Le avisaremos cuándo vamos.', 'GrayCo has it. We plan to be there within 24 to 48 hours.': 'GrayCo ya lo tiene. Pensamos llegar en 24 a 48 horas.', 'Tap what it is.': 'Toque cuál es.', 'Type a phone number we can call right now.': 'Escriba un teléfono al que podamos llamar ahora.', 'GrayCo has been alerted. Keep your phone close — we are calling you.': 'GrayCo ya fue avisado. Tenga su teléfono cerca — le vamos a llamar.',   /* patch PMCARE */
   'That request is not in your portal.': 'Esa solicitud no está en su portal.', 'Add photos to a new request, or send them in Messages.': 'Agregue fotos a una solicitud nueva, o envíelas en Mensajes.',
   'Preview — only the customer can send a request.': 'Vista previa — solo el cliente puede enviar una solicitud.', 'Bad request': 'Solicitud no válida'
 };

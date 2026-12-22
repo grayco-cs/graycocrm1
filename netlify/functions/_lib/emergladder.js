@@ -128,6 +128,8 @@ function gate(l, ctx){
   ctx = obj(ctx); l = merged(l);
   if (verifiedOf(l)) return { ok: true, how: 'verified' };
   if (portalOf(l)) return { ok: true, how: 'portal' };   /* patch PMCARE */
+  /* patch ASAPONLY (owner 12/22): water / a big leak, a tree, a tarp or fire — anything clearly else is a 24–48 hour job, not a page */
+  try { if (l.notAsap === true || require('./emergency.js').other48([dmgOf(l), textOf(l)].join(' '))) return { ok: false, why: 'not water, tree, tarp or fire — a 24–48 hour job' }; } catch (e) {}
   if (isLsa(l)) return ctx.lsaOn === true && screenOf(l) ? { ok: true, how: 'lsa' } : { ok: false, why: ctx.lsaOn === true ? 'LSA call not screened as an emergency' : 'LSA emergency screening is off' };
   const t = tpaCheck(l, ctx.tpas); return t.ok ? { ok: true, how: 'tpa', tpa: t.tpa } : { ok: false, why: t.why };
 }

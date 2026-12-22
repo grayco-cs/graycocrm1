@@ -137,7 +137,7 @@ const HOSTFN = require(FNDIR + '/pm-emerg.js'), PC = require(FNDIR + '/_lib/pmca
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const page = async (method, o) => { const r = await HOSTFN.handler({ httpMethod: method, headers: { origin: 'https://crm.grayco-cs.com', 'x-forwarded-for': '10.9.' + (++ipn % 250) + '.1' }, queryStringParameters: method === 'GET' ? o : {}, body: method === 'POST' ? new URLSearchParams(o).toString() : '' }); return { status: r.statusCode, html: String(r.body) }; };
 const mark = () => ({ t: TEXTS.length, m: MAILS.length }), since = k => ({ texts: TEXTS.slice(k.t).filter(x => !x.call), mails: MAILS.slice(k.m) });
-const EMERG = (o, pm) => Object.assign({ action: 'project', property: 'pm:oak', workType: 'commaint', text: 'No heat in the whole building, 38 degrees inside. Call Lena Lake at 901-555-0177, Oak Court Apartments', urgency: 'emergency', contact: 'call', name: 'Lena Lake', pm: Object.assign({ type: 'emergency', trade: 'hvac', building: '2', unit: '214', phone: '901-555-0177', access: 'Key at the leasing office' }, pm || {}) }, o || {});
+const EMERG = (o, pm) => Object.assign({ action: 'project', property: 'pm:oak', workType: 'commaint', text: 'Water pouring through the ceiling into 3 units. Call Lena Lake at 901-555-0177, Oak Court Apartments', urgency: 'emergency', contact: 'call', name: 'Lena Lake', pm: Object.assign({ type: 'emergency', trade: 'water', building: '2', unit: '214', phone: '901-555-0177', access: 'Key at the leasing office' }, pm || {}) }, o || {});
 const leadOf = id => (get('gc_lead_inbox') || []).find(x => x.leadExtra && x.leadExtra.portalRequest === id);
 const rowOf = id => (get('gc_pm_emerg') || []).find(x => x.id === id);
 const tokOf = id => rowOf(id).tok;
@@ -154,7 +154,7 @@ await t('🎨 colors: each complex keeps its own; a custom line and a photo; the
   await P(pmFn, { action: 'specs-save', propId: 'pine', specs: [{ id: 'roof', value: 'Tamko Heritage, Rustic Black' }] }, PMH);
   const h = await P(pmFn, { action: 'home' }, PMH), by = {}; h.data.profile.properties.forEach(p => { by[p.id] = p.specs; });
   assert.ok(/Weathered Wood/.test(JSON.stringify(by.oak)) && !/Weathered Wood/.test(JSON.stringify(by.pine)) && /Rustic Black/.test(JSON.stringify(by.pine)));
-  assert.ok(h.data.specRows.roof && h.data.trades.length === 6);
+  assert.ok(h.data.specRows.roof && h.data.trades.length >= 9 && h.data.trades.filter(x => x.asap).map(x => x.id).sort().join() === 'fire,tarp,tree,water');
 });
 await t('🎨 an old page left open that saves the profile never wipes the colors; another customer cannot touch them', async () => {
   let r = await P(pmFn, { action: 'profile-save', profile: PROFILE }, PMH); assert.strictEqual(r.status, 200, r.raw);
@@ -176,19 +176,19 @@ await t('🧰 contacts: a PM sets them; HVAC with no license, a person with no c
   r = await sv({ plumbing: 'staff:nora.test@grayco-cs.com' }); assert.strictEqual(r.status, 400); assert.ok(/no cell/.test(r.data.error));
   r = await sv({ hvac: 'sub:NOPE' }); assert.strictEqual(r.status, 400);
   r = await sv({ roof: 'sub:S1' }, SUPER); assert.strictEqual(r.status, 403);
-  r = await sv({ hvac: 'sub:S3', roof: 'sub:S1', plumbing: 'sub:S4' }); assert.strictEqual(r.status, 200, r.raw);
+  r = await sv({ hvac: 'sub:S3', water: 'sub:S3', roof: 'sub:S1', plumbing: 'sub:S4' }); assert.strictEqual(r.status, 200, r.raw);
   r = await sv({ plumbing: 'staff:marcus.test@grayco-cs.com' }, null, 'pine'); assert.strictEqual(r.status, 200, r.raw);
   await P(pmFn, { action: 'profile-save', profile: PROFILE }, PMH); assert.ok(get('gc_pm_profiles')[0].maint['*'].hvac.id === 'S3', 'the manager saving their profile never clears the contacts');
   const c = await call(pmFn, { action: 'staff-pm', cid: 'CUPM' }, OFFICE); assert.strictEqual(c.data.maintNames['sub:S3'], 'Frostline Mechanical'); assert.strictEqual(c.data.mayMaint, true);
 });
 let hv = '';
-await t('🚨 HVAC emergency at 11 PM: a lead, GrayCo\'s emergency text, and the HVAC sub is texted + e-mailed — with no customer name', async () => {
+await t('🚨 water emergency at 11 PM: a lead, GrayCo\'s emergency text, and the sub set for it is texted + e-mailed — with no customer name', async () => {
   const save = NOW; NOW = Date.parse('2026-12-22T05:00:00Z'); const k = mark();
   const r = await P(reqFn, EMERG(), PMH); assert.strictEqual(r.status, 200, r.raw); hv = r.data.request.id; await wait(50);
   assert.ok(/GrayCo has been alerted/.test(r.data.say));
   const l = leadOf(hv); assert.ok(l && l.emergency === true && l.emergPortal && /EMERGENCY/.test(l.title), JSON.stringify(l || {}).slice(0, 500));
   const s = since(k), sub = s.texts.filter(x => x.to === '9015550302'), us = s.texts.filter(x => x.to === '9015550111');
-  assert.strictEqual(sub.length, 1, JSON.stringify(s.texts)); assert.ok(/EMERGENCY — HVAC at 100 Oak Court Dr/.test(sub[0].body) && /Unit 214/.test(sub[0].body) && /pm-emerg\?t=[0-9a-f]{48}/.test(sub[0].body) && /No heat/.test(sub[0].body), sub[0].body); clean(sub[0].body, 'the text');
+  assert.strictEqual(sub.length, 1, JSON.stringify(s.texts)); assert.ok(/EMERGENCY — Water damage or big leak at 100 Oak Court Dr/.test(sub[0].body) && /Unit 214/.test(sub[0].body) && /pm-emerg\?t=[0-9a-f]{48}/.test(sub[0].body) && /Water pouring/.test(sub[0].body), sub[0].body); clean(sub[0].body, 'the text');
   assert.strictEqual(us.length, 1, 'one emergency = one text to the admin: ' + JSON.stringify(us));
   assert.ok(us.some(x => /EMERGENCY/.test(x.body)), 'the admin is texted: ' + JSON.stringify(s.texts));
   const m = s.mails.filter(x => /fay@frostline/.test(x.to)); assert.strictEqual(m.length, 1, JSON.stringify(s.mails.map(x => x.to + ' ' + x.subject))); clean(m[0].subject + m[0].html, 'the e-mail'); assert.ok(/Key at the leasing office/.test(m[0].html));
@@ -206,7 +206,7 @@ await t('the sub\'s page: opening it changes nothing; no customer name; ✅ On m
   assert.strictEqual((await page('GET', { t: 'a'.repeat(48) })).status, 404); assert.strictEqual((await page('POST', { t: 'a'.repeat(48), a: 'going' })).status, 404);
   let h = await P(pmFn, { action: 'home' }, PMH); assert.strictEqual(h.data.requests.find(x => x.id === hv).emState, 'alerted');
   g = await page('POST', { t: tk, a: 'going' }); assert.strictEqual(g.status, 200, g.html.slice(-400)); assert.ok(/knows you are on the way/.test(g.html));
-  h = await P(pmFn, { action: 'home' }, PMH); const q = h.data.requests.find(x => x.id === hv); assert.strictEqual(q.emState, 'onway'); assert.ok(q.emergency && q.trade === 'hvac');
+  h = await P(pmFn, { action: 'home' }, PMH); const q = h.data.requests.find(x => x.id === hv); assert.strictEqual(q.emState, 'onway'); assert.ok(q.emergency && q.trade === 'water');
   const BI = require(FNDIR + '/bid-inbox.js')._lib; NOW += 6 * 60e3; const k = mark(); await BI.emergLadder([]); assert.strictEqual(since(k).texts.length, 0, 'nobody else is texted'); assert.ok(/on the way/.test((get(EL.KEY) || {})[leadOf(hv).id].endWhy));
   const c = await call(pmFn, { action: 'staff-pm', cid: 'CUPM' }, OFFICE); const cr = c.data.care.find(x => x.id === hv); assert.ok(cr.answer === 'going' && cr.to === 'Frostline Mechanical'); NOW = save;
 });
@@ -217,16 +217,25 @@ await t('then "I can\'t go" → GrayCo\'s emergency texts start again and the le
 });
 await t('🚨 our own maintenance tech: text + e-mail with the person to call (this complex\'s own pick beats all-properties)', async () => {
   const k = mark(), r = await P(reqFn, EMERG({ property: 'pm:pine', text: 'Pipe burst in the ceiling' }, { trade: 'plumbing', unit: 'C-12', building: 'C' }), PMH); assert.strictEqual(r.status, 200, r.raw);
-  const s = since(k); assert.ok(s.texts.some(x => x.to === '9015550122' && /Plumbing at 500 Pine Ridge/.test(x.body)), JSON.stringify(s.texts)); assert.ok(!s.texts.some(x => x.to === '9015550303'), 'not the all-properties plumber'); assert.ok(s.mails.some(x => /marcus/.test(x.to)));
+  const s = since(k); assert.ok(s.texts.some(x => x.to === '9015550122' && /EMERGENCY — Plumbing at 500 Pine Ridge/.test(x.body)), JSON.stringify(s.texts)); assert.ok(!s.texts.some(x => x.to === '9015550303'), 'not the all-properties plumber'); assert.ok(s.mails.some(x => /marcus/.test(x.to)));
   const g = await page('GET', { t: tokOf(r.data.request.id) }); assert.ok(/Lena Lake/.test(g.html) && /9015550177/.test(g.html), 'our tech gets the person to call');
 });
 await t('🚨 a Spanish-speaking plumber gets Spanish; an emergency with nothing typed still goes', async () => {
   const k = mark(), r = await P(reqFn, EMERG({ text: '' }, { trade: 'plumbing', unit: '7' }), PMH); assert.strictEqual(r.status, 200, r.raw);
-  const x = since(k).texts.find(y => y.to === '9015550303'); assert.ok(x && /EMERGENCIA — Plomería/.test(x.body), JSON.stringify(since(k).texts)); clean(x.body, 'the text');
+  const x = since(k).texts.find(y => y.to === '9015550303'); assert.ok(x && /SERVICIO \(24-48 horas\) — Plomería/.test(x.body), JSON.stringify(since(k).texts)); clean(x.body, 'the text');
 });
-await t('🚨 nobody set (electrical) → GrayCo is still texted and staff see "Nobody set"', async () => {
+await t('⏱ no heat at 11 PM (owner 12/22): NO emergency text to GrayCo; the HVAC sub is e-mailed now and texted at 7 AM; the manager is told 24 to 48 hours', async () => {
+  const save = NOW; NOW = Date.parse('2026-12-23T05:00:00Z'); const k = mark(), r = await P(reqFn, EMERG({ text: 'No heat, need a new unit, emergency' }, { trade: 'hvac', unit: '410' }), PMH); await wait(50); assert.strictEqual(r.status, 200, r.raw);
+  const s = since(k), l = leadOf(r.data.request.id); assert.deepStrictEqual(s.texts.map(x => x.to + ' ' + x.body), [], 'nobody is texted at night'); assert.ok(s.mails.some(x => /fay@frostline/.test(x.to) && /24 to 48/.test(x.subject + x.html)), JSON.stringify(s.mails.map(x => x.subject)));
+  assert.ok(l && !l.emergPortal && !l.emergency && !(get(EL.KEY) || {})[l.id], 'no emergency chain'); assert.ok(/24 to 48 hours/.test(r.data.say) && r.data.asap === false, r.data.say); assert.strictEqual(EL.canStartEmergency(l), false);
+  const h = await P(pmFn, { action: 'home' }, PMH); assert.strictEqual(h.data.requests.find(x => x.id === r.data.request.id).emState, 'urgent'); NOW = save;
+});
+await t('🚨 their words win: "Plumbing" + water coming through the ceiling at 11 PM is a real emergency', async () => {
+  const save = NOW; NOW = Date.parse('2026-12-23T05:20:00Z'); const k = mark(), r = await P(reqFn, EMERG({ text: 'Huge leak, water coming through the ceiling' }, { trade: 'plumbing', unit: '411' }), PMH); await wait(50); assert.strictEqual(r.data.asap, true, r.raw); assert.ok(since(k).texts.some(x => x.to === '9015550111' && /EMERGENCY/.test(x.body)), JSON.stringify(since(k).texts)); NOW = save;
+});
+await t('⏱ nobody set (electrical) → a lead, staff see "Nobody set", no emergency text', async () => {
   const k = mark(), r = await P(reqFn, EMERG({ text: 'Sparks from the panel' }, { trade: 'electrical' }), PMH); assert.strictEqual(r.status, 200, r.raw);
-  const s = since(k); assert.ok(s.texts.some(x => x.to === '9015550111')); assert.ok(!s.texts.some(x => /^90155503/.test(x.to))); assert.ok(/nobody is set for Electrical/.test(rowOf(r.data.request.id).why) && /call someone/.test(JSON.stringify(leadOf(r.data.request.id).notes)));
+  const s = since(k); assert.ok(!s.texts.some(x => /EMERGENCY/.test(x.body)), JSON.stringify(s.texts)); assert.ok(!s.texts.some(x => /^90155503/.test(x.to))); assert.ok(/nobody is set for Electrical/.test(rowOf(r.data.request.id).why) && /call someone/.test(JSON.stringify(leadOf(r.data.request.id).notes)));
 });
 await t('🚨 a sub who texted STOP is never texted: the e-mail still goes and staff are told', async () => {
   const MC = require(FNDIR + '/missed-call.js'), SA = require(FNDIR + '/_lib/smsalert.js'), was = SA._D.optouts; SA._D.optouts = async () => ({ '9015550300': true }); void MC;
@@ -238,6 +247,22 @@ await t('🚨 needs a type and a phone; the 10-a-day limit never blocks one; ano
   let limited = false; for (let i = 0; i < 12; i++) { const r = await P(reqFn, { action: 'project', property: 'pm:oak', workType: 'commaint', text: 'Small thing number ' + i, urgency: 'normal', contact: 'portal', name: 'Lena Lake', pm: { type: 'work', unit: 'z' + i, need: 'repair' } }, PMH); if (r.status === 429) limited = true; }
   assert.ok(limited, 'ordinary requests are limited'); const r = await P(reqFn, EMERG({ text: 'Water everywhere' }, { trade: 'water', unit: '99' }), PMH); assert.strictEqual(r.status, 200, r.raw);
   const n = (get('gc_pm_emerg') || []).length, b = await P(reqFn, EMERG({}, { unit: '55' }), BH); assert.strictEqual(b.status, 400); await P(reqFn, EMERG({ preview: true }, { unit: '56' }), PMH); assert.strictEqual((get('gc_pm_emerg') || []).length, n);
+});
+/* ═══ patch PMPLANS (owner 12/22): their plan is on their portal ═══ */
+const REF = n => 'sb:crm-files/' + sha('plan' + n) + '.pdf';
+await t('📋 a plan staff add on the customer or on one of their jobs is on their portal; money, sub and internal papers never are; GrayCo Care offers are off', async () => {
+  const jobs = get('projects').filter(p => /oak court/i.test(p.address || '')), j = jobs[0], bj = get('projects').find(p => !/oak court|pine ridge/i.test(p.address || '')), D0 = get('projectDocs') || [];
+  const doc = (id, name, o) => Object.assign({ id, pid: j.id, name, cat: 'Other', type: 'application/pdf', ref: REF(id), by: 'Olive Office', uploadedAt: '2026-12-22T15:00:00Z', source: 'post-job-files', portalShare: false }, o || {});
+  put('projectDocs', D0.concat([doc('PL1', 'Oak Court 2027 Maintenance Plan.pdf'), doc('PL2', 'Gutter cleaning map.pdf'), doc('NO1', 'Rooftop Pros sub quote.pdf'), doc('NO2', 'Invoice 1044.pdf', { cat: 'Invoices' }), doc('NO3', 'Subcontract agreement.pdf'), doc('NO4', 'Payroll week 3.pdf'), doc('NO5', 'Roof material receipt.pdf', { cat: 'Receipts' }), doc('NO6', 'Old notes.pdf', { uploadedAt: '2026-11-02T15:00:00Z' }), doc('NO7', 'Internal plan.pdf', { internal: true }), doc('NO8', 'Other job plan maintenance plan.pdf', { pid: bj ? bj.id : 'x' })]));
+  try { C._reset(); } catch (e) {}
+  const add = (o, hd, cid) => call(pmFn, { action: 'staff-docs-add', cid: cid || 'CUPM', files: [Object.assign({ name: 'Pine Ridge maintenance plan.pdf', ref: REF('A'), propId: 'pine', type: 'application/pdf' }, o || {})] }, hd || OFFICE);
+  let r = await add(); assert.strictEqual(r.status, 200, r.raw); assert.strictEqual(r.data.saved, 1); r = await add(); assert.strictEqual(r.data.duplicates, 1); assert.strictEqual(r.data.saved, 0);
+  assert.strictEqual((await add({}, SUPER)).status, 403); assert.strictEqual((await add({ ref: '../../etc' })).status, 400);
+  let h = await P(pmFn, { action: 'home' }, PMH), n = h.data.plans.map(x => x.name); assert.deepStrictEqual(n.slice().sort(), ['Gutter cleaning map.pdf', 'Oak Court 2027 Maintenance Plan.pdf', 'Pine Ridge maintenance plan.pdf'], JSON.stringify(n));
+  assert.strictEqual(h.data.plans.find(x => /Oak Court/.test(x.name)).propId, 'oak'); assert.ok(h.data.plans.every(x => /^https:/.test(x.url)));
+  const c = await call(pmFn, { action: 'staff-pm', cid: 'CUPM' }, OFFICE), own = c.data.plans.find(x => /^CD-/.test(x.id)); await call(pmFn, { action: 'staff-doc-set', cid: 'CUPM', id: own.id, portal: false }, OFFICE);
+  h = await P(pmFn, { action: 'home' }, PMH); assert.ok(!h.data.plans.some(x => /Pine Ridge/.test(x.name)), 'hidden'); await call(pmFn, { action: 'staff-doc-set', cid: 'CUPM', id: own.id, portal: true }, OFFICE);
+  const other = await P(pmFn, { action: 'home' }, BH); assert.ok(!other.data.plans, 'a homeowner gets no list');
 });
 await t('the portal never got a sub\'s or our tech\'s name, a contact list, or a file path', async () => { const j = ALL.join('\n'); FORBIDDEN.forEach(re => assert.ok(!re.test(j), 'leaked ' + re + ': ' + (j.match(re) || [])[0])); });
 
@@ -283,10 +308,23 @@ if (!process.argv.includes('--no-browser')) {
   await ctx.route(/fake-propmgr\.supabase\.co/, rt => rt.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(ICON) }));
   const pg = await ctx.newPage();
   pg.on('pageerror', e => ERRS.push(e.message));
+  if (process.argv.includes('--crawl')) {   /* every button of the property manager portal, phone and desktop (crawl_lib.mjs) */
+    const CR = await import('./crawl_lib.mjs'), runs = []; await ctx.close();
+    for (const kind of (process.env.CRAWL_KIND ? [process.env.CRAWL_KIND] : ['phone', 'desktop'])) {
+      await call(pmFn, { action: 'staff-docs-add', cid: 'CUPM', files: [{ name: 'Oak Court 2027 maintenance plan.pdf', ref: 'sb:crm-files/' + sha('cr') + '.pdf', propId: 'oak' }] }, OFFICE);
+      const rows = await CR.crawl({ site: 'pmportal', kind, user: 'pm', label: 'the property manager portal', startName: 'Home', isLocal: u => u.host.split(':')[0] === HOST || /fake-propmgr/.test(u.host), isPortalPage: u => u.host.split(':')[0] === HOST, isAway: hr => { try { return new URL(hr).host.split(':')[0] !== HOST; } catch (e) { return false; } },
+        signedOut: async p => !!(await p.waitForSelector('#siEmail, #siLogin, #signinBox', { timeout: 15000 }).catch(() => null)), skip: [], okError: (n, c) => (/sign ?out|salir/i.test(c.label) && n.st === 404) || (n.action === 'c-team' && n.st === 403),   /* the team card is simply not shown to a shared link */
+        newContext: async k => { const x = await browser.newContext(CR.DEVICE[k]); await x.addInitScript(s => { try { localStorage.setItem('gc_pwa_dismiss', String(Date.now())); localStorage.setItem('gc_lang', 'en'); localStorage.setItem('gc_portal_s', s); localStorage.setItem('gc_portal_pwset', '1'); } catch (e) {} }, SESS_PM); await x.route(/fake-propmgr\.supabase\.co/, rt => rt.fulfill({ status: 200, contentType: /\.pdf/.test(rt.request().url()) ? 'application/pdf' : 'image/png', body: /\.pdf/.test(rt.request().url()) ? CR.pdfOf('plan') : fs.readFileSync(ICON) })); await x.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' })); return x; },
+        start: async p => { await p.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' }).catch(() => {}); return !!(await p.waitForSelector('#pmx-emerg', { timeout: 45000 }).catch(() => null)); } });
+      runs.push({ user: 'pm', label: 'property manager portal', kind, rows });
+    }
+    const bad = CR.report('pmportal', runs); await browser.close(); server.close(); process.exit(bad ? 1 : 0);
+  }
   const shot = async (name, full) => { await sleep(350); const f = SHOTS + '/' + name + '.png'; await pg.screenshot({ path: f, fullPage: !!full }); return f; };
   await t('phone: 🎨 Colors & options — fill in one complex, a photo, one more line; the card shows it', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.goto(ORIGIN + '/'); await pg.waitForSelector('#pmx-emerg', { timeout: 25000 });
-    await pg.click('[data-pmx-colors="oak"]'); await pg.waitForSelector('#pmx-colsheet [data-spec="roof"]');
+    await pg.click('[data-pmx-open="oak"]'); await pg.click('[data-pmx-colors="oak"]'); await pg.waitForSelector('#pmx-colsheet [data-spec="roof"]');
     await pg.fill('[data-spec="roof"]', 'GAF Timberline, Weathered Wood'); await pg.fill('[data-spec="ext_body"]', 'SW 7036 Accessible Beige'); await pg.fill('[data-spec="int_wall"]', 'SW 7029 Agreeable Gray, eggshell'); await pg.fill('[data-spec="ext_door"]', 'SW 6258 Tricorn Black');
     await pg.setInputFiles('[data-spec-photo="roof"]', ICON); await pg.click('#pmx-col-add'); await pg.fill('[data-spec-name]', 'Mailbox color'); await pg.fill('[data-spec-row]:last-child [data-spec]', 'Black');
     await pg.click('[data-col-prop="pine"]'); assert.ok(/not saved/.test(await pg.textContent('#pmx-colsheet .pmx-err'))); assert.strictEqual(await pg.inputValue('[data-spec="roof"]'), 'GAF Timberline, Weathered Wood');
@@ -298,15 +336,17 @@ if (!process.argv.includes('--no-browser')) {
     await pg.evaluate(() => window.scrollTo(0, 0)); await shot('1_home', true); const wide = await pg.evaluate(() => document.documentElement.scrollWidth); assert.ok(wide <= 392, 'no sideways scroll: ' + wide);
   });
   await t('phone: ＋ Request work shows the colors on file; picking "Emergency" there opens the 🚨 form', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.click('#pmx-work'); await pg.waitForSelector('#pmx-reqsheet #pmx-prop'); await pg.selectOption('#pmx-prop', 'pm:oak'); assert.ok(/Agreeable Gray/.test(await pg.textContent('#pmx-onfile')));
     await pg.fill('#pmx-unit', '214'); await pg.click('#pmx-reqsheet button:has-text("Emergency")'); await pg.waitForSelector('#pmx-emsheet'); assert.strictEqual(await pg.inputValue('#pmx-em-unit'), '214'); assert.strictEqual(await pg.inputValue('#pmx-em-prop'), 'pm:oak');
     await pg.click('#pmx-emsheet [data-pmx-close]');
   });
   let id = '';
   await t('phone: 🚨 Emergency → type, property, unit, send with a photo → "GrayCo has been alerted"; the sub taps On my way → Home says help is on the way', async () => {
-    const r0 = await call(pmFn, { action: 'staff-maint-save', cid: 'CUPM', propId: '*', picks: { hvac: 'sub:S3', roof: 'sub:S1', plumbing: 'staff:marcus.test@grayco-cs.com' } }, OFFICE); assert.strictEqual(r0.status, 200, r0.raw);
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
+    const r0 = await call(pmFn, { action: 'staff-maint-save', cid: 'CUPM', propId: '*', picks: { hvac: 'sub:S3', water: 'sub:S3', roof: 'sub:S1', plumbing: 'staff:marcus.test@grayco-cs.com' } }, OFFICE); assert.strictEqual(r0.status, 200, r0.raw);
     await pg.click('#pmx-emerg'); await pg.waitForSelector('#pmx-emsheet'); await pg.click('#pmx-em-send'); assert.ok(/Tap what it is/.test(await pg.textContent('#pmx-emsheet .pmx-err')));
-    await pg.click('[data-trade="hvac"]'); await pg.selectOption('#pmx-em-prop', 'pm:oak'); await pg.fill('#pmx-em-bldg', '2'); await pg.fill('#pmx-em-unit', '214'); await pg.fill('#pmx-em-text', 'No heat in the building, 38 degrees inside'); await pg.setInputFiles('#pmx-em-files', [ICON]);
+    assert.strictEqual(await pg.locator('#pmx-em-trades [data-trade]').count(), 4, 'only the four real emergencies'); await pg.click('[data-trade="water"]'); await pg.selectOption('#pmx-em-prop', 'pm:oak'); await pg.fill('#pmx-em-bldg', '2'); await pg.fill('#pmx-em-unit', '214'); await pg.fill('#pmx-em-text', 'Water pouring through the ceiling'); await pg.setInputFiles('#pmx-em-files', [ICON]);
     assert.ok((await pg.inputValue('#pmx-em-phone')).length >= 10); await pg.evaluate(() => document.querySelector('#pmx-emsheet').scrollTo && document.querySelector('#pmx-emsheet').scrollTo(0, 0)); await shot('3_emergency');
     await pg.click('#pmx-em-send'); await pg.waitForSelector('#pmx-em-thanks', { timeout: 20000 }); await pg.waitForFunction(() => !document.getElementById('pmx-em-done').disabled, null, { timeout: 15000 }); await shot('4_emergency_sent');
     id = store().filter(x => x.pmx && x.pmx.type === 'emergency').slice(-1)[0].id; assert.strictEqual(store().find(x => x.id === id).files.length, 1);
@@ -315,13 +355,41 @@ if (!process.argv.includes('--no-browser')) {
     await p2.click('button.go'); await p2.waitForSelector('.ok'); await p2.close();
     await pg.goto(ORIGIN + '/'); await pg.waitForFunction(i => /Help is on the way/.test((document.querySelector('[data-pmx-req="' + i + '"]') || {}).textContent || ''), id, { timeout: 25000 });
   });
+  await t('phone: 🔧 Service call (owner 12/22) from one apartment — every kind, how soon; a lead, nobody at GrayCo gets an emergency text; the switch to 🚨 keeps what they typed', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
+    await pg.goto(ORIGIN + '/'); await pg.click('[data-pmx-open="pine"]', { timeout: 25000 }); await pg.click('[data-pmx-act="svc"]'); await pg.waitForSelector('#pmx-emsheet'); assert.ok(await pg.locator('#pmx-em-trades [data-trade]').count() >= 14); assert.strictEqual(await pg.inputValue('#pmx-em-prop'), 'pm:pine', 'this apartment is picked already'); await shot('12_service_call', true);
+    await pg.fill('#pmx-em-unit', '31'); await pg.click('#pmx-em-switch'); assert.strictEqual(await pg.inputValue('#pmx-em-unit'), '31'); assert.strictEqual(await pg.locator('#pmx-em-trades [data-trade]').count(), 4); await pg.click('#pmx-em-switch');
+    await pg.click('#pmx-em-send'); assert.ok(await pg.textContent('#pmx-emsheet .pmx-err')); await pg.click('[data-trade="doors"]'); await pg.click('#pmx-when [data-w="week"]'); await pg.fill('#pmx-em-text', 'Front door will not lock'); const k = mark();
+    await pg.click('#pmx-em-send'); await pg.waitForSelector('#pmx-em-thanks', { timeout: 20000 }); assert.ok(/let you know when/.test(await pg.textContent('#pmx-emsheet'))); await shot('13_service_sent'); await wait(100);
+    const rq = store()[store().length - 1], l = leadOf(rq.id); assert.deepStrictEqual([rq.pmx.trade, rq.pmx.when, rq.pmx.asap, rq.urgency], ['doors', 'week', false, 'soon']); assert.ok(l && !l.emergPortal && /service call: Doors/.test(JSON.stringify(l)), JSON.stringify(l).slice(0, 500)); assert.ok(!since(k).texts.some(x => /EMERGENCY/.test(x.body)));
+    await pg.click('#pmx-em-done'); await pg.waitForSelector('[data-pmx-prop="pine"]'); await pg.click('#pmx-back'); await pg.waitForFunction(() => /GrayCo has it/.test((document.querySelector('[data-pmx-reqs]') || {}).textContent || ''));
+  });
+  await t('phone: 📋 Maintenance plan — staff add it on the CRM card (two files, one property), it is on the portal right away; Hide takes it off', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
+    await pg.goto(ORIGIN + '/crmstub.html'); await pg.waitForFunction(() => !!window._gcPropMgr);
+    await pg.evaluate(() => { let n = 0; window._gcStoreFile = async f => ({ ref: 'sb:crm-files/' + String(++n).padStart(64, 'a') + '.pdf', name: f.name, type: 'application/pdf', size: 9 }); return window._gcCustomer360('CUPM'); });
+    await pg.waitForSelector('[data-gcpm-docadd]', { timeout: 20000 }); await pg.click('[data-gcpm-docadd]'); await pg.click('[data-gcpm-docsave]'); assert.ok(/Pick at least one/.test(await pg.textContent('[data-gcpm-sheet] [data-gcpm-err]')));
+    await pg.setInputFiles('[data-gcpm-docfiles]', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') }); await pg.click('[data-gcpm-docsave]'); assert.ok(/Pick the property/.test(await pg.textContent('[data-gcpm-sheet] [data-gcpm-err]')), 'two properties: the right one is picked');
+    await pg.selectOption('[data-gcpm-docprop]', 'oak'); await pg.setInputFiles('[data-gcpm-docfiles]', ['Oak Court 2027 maintenance plan.pdf', 'Roof inspection schedule 2027.pdf'].map(name => ({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') }))); await shot('8_crm_add_plan');
+    await pg.click('[data-gcpm-docsave]'); await pg.waitForFunction(() => document.querySelectorAll('[data-gcpm-doc]').length === 2, null, { timeout: 15000 }); await shot('9_crm_plans', true);
+    await pg.goto(ORIGIN + '/'); await pg.waitForSelector('[data-pmx-open="oak"]', { timeout: 25000 }); await shot('10_portal_home_plan', true); await pg.click('[data-pmx-open="oak"]'); await pg.waitForSelector('[data-pmx-plans] a', { timeout: 25000 }); assert.strictEqual(await pg.locator('[data-pmx-prop="oak"] [data-pmx-plans] a').count(), 2, 'under Oak Court'); await shot('11_portal_apartment', true); await pg.click('#pmx-back'); await pg.click('[data-pmx-open="pine"]'); assert.strictEqual(await pg.locator('[data-pmx-plans]').count(), 0, 'not under Pine Ridge');
+    await call(pmFn, { action: 'staff-docs-add', cid: 'CUPM', files: [{ name: 'Pine Ridge 2027 maintenance plan.pdf', ref: 'sb:crm-files/' + sha('pp') + '.pdf', propId: 'pine' }] }, OFFICE); await pg.goto(ORIGIN + '/'); await pg.click('[data-pmx-open="pine"]', { timeout: 25000 }); await pg.waitForSelector('[data-pmx-prop="pine"] [data-pmx-plans] a', { timeout: 25000 }); assert.strictEqual(await pg.locator('[data-pmx-prop="pine"] [data-pmx-plans] a').count(), 1);
+    const id = get('gc_cust_docs').find(x => /Roof inspection/.test(x.name)).id; const r = await call(pmFn, { action: 'staff-doc-set', cid: 'CUPM', id, portal: false }, OFFICE); assert.strictEqual(r.status, 200);
+    await pg.goto(ORIGIN + '/'); await pg.waitForSelector('[data-pmx-open="oak"]', { timeout: 25000 }); await shot('10_portal_home_plan', true); await pg.click('[data-pmx-open="oak"]'); await pg.waitForSelector('[data-pmx-plans] a', { timeout: 25000 }); assert.strictEqual(await pg.locator('[data-pmx-prop="oak"] [data-pmx-plans] a').count(), 1);
+  });
+  await t('📶 a dropped signal: opening the portal tries again by itself; Send says so and works on the next tap', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
+    let n = 0; await pg.route(/functions\/portal-pm$/, r => (++n === 1 ? r.abort() : r.continue())); await pg.goto(ORIGIN + '/'); await pg.waitForSelector('#pmx-emerg', { timeout: 25000 }); assert.ok(n >= 2); await pg.unroute(/functions\/portal-pm$/);
+    await pg.click('#pmx-emerg'); await pg.click('[data-trade="tarp"]'); await pg.selectOption('#pmx-em-prop', 'pm:pine'); await pg.fill('#pmx-em-unit', '9'); let k = 0; await pg.route(/functions\/portal-req$/, r => (++k === 1 ? r.abort() : r.continue()));
+    await pg.click('#pmx-em-send'); await pg.waitForFunction(() => (document.querySelector('#pmx-emsheet .pmx-err') || {}).textContent, null, { timeout: 10000 }); assert.ok(await pg.isEnabled('#pmx-em-send')); await pg.click('#pmx-em-send'); await pg.waitForSelector('#pmx-em-thanks', { timeout: 20000 }); await pg.unroute(/functions\/portal-req$/); await pg.click('#pmx-em-done');
+  });
   await t('CRM card: colors, who handles emergencies, the 🚨 answer; set a contact; edit a color', async () => {
     await pg.goto(ORIGIN + '/crmstub.html'); await pg.waitForFunction(() => !!window._gcPropMgr); await pg.evaluate(() => window._gcCustomer360('CUPM'));
     await pg.waitForFunction(() => /Frostline Mechanical is on the way/.test((document.querySelector('[data-gcpm-card]') || {}).textContent || ''), null, { timeout: 20000 });
-    const tx = await pg.textContent('[data-gcpm-card]'); assert.ok(/Weathered Wood/.test(tx) && /HVAC: Frostline Mechanical/.test(tx), tx.slice(0, 700)); await shot('6_crm_card', true);
+    const tx = await pg.textContent('[data-gcpm-card]'); assert.ok(/Weathered Wood/.test(tx) && /Heating & air: Frostline Mechanical/.test(tx), tx.slice(0, 700)); await shot('6_crm_card', true);
     await pg.click('[data-gcpm-maint]'); await pg.waitForSelector('[data-gcpm-tr="hvac"]'); await shot('7_crm_who_handles');
     await pg.selectOption('[data-gcpm-tr="hvac"]', 'sub:S2'); await pg.click('[data-gcpm-sheet] [data-gcpm-save]'); await pg.waitForFunction(() => /No license on file/.test(document.querySelector('[data-gcpm-sheet] [data-gcpm-err]').textContent), null, { timeout: 10000 });
-    await pg.selectOption('[data-gcpm-tr="hvac"]', 'staff:marcus.test@grayco-cs.com'); await pg.click('[data-gcpm-sheet] [data-gcpm-save]'); await pg.waitForFunction(() => /HVAC: Marcus Tech/.test(document.querySelector('[data-gcpm-card]').textContent), null, { timeout: 15000 });
+    await pg.selectOption('[data-gcpm-tr="hvac"]', 'staff:marcus.test@grayco-cs.com'); await pg.click('[data-gcpm-sheet] [data-gcpm-save]'); await pg.waitForFunction(() => /Heating & air: Marcus Tech/.test(document.querySelector('[data-gcpm-card]').textContent), null, { timeout: 15000 });
     await pg.click('[data-gcpm-colors="pine"]'); await pg.fill('[data-gcpm-spec="roof"]', 'Tamko Rustic Black'); await pg.click('[data-gcpm-sheet] [data-gcpm-save]'); await pg.waitForFunction(() => /Tamko Rustic Black/.test(document.querySelector('[data-gcpm-card]').textContent), null, { timeout: 15000 });
     assert.ok(get('gc_pm_profiles')[0].properties.find(x => x.id === 'oak').specs.find(x => x.id === 'roof').photo, 'the photo is still there');
   });

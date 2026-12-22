@@ -22,13 +22,31 @@ const crypto = require('crypto');
 const KEY = 'gc_pm_emerg', KEEP = 2000, LINK_DAYS = 7, MAX_SPECS = 40, REPEAT_MS = 10 * 60e3;
 const EMERGENCY_LINE = '(901) 582-8255';
 const TRADES = {
-  hvac: { label: 'HVAC', icon: '❄️', es: 'Aire / calefacción', trade: 'HVAC', work: 'commaint' },
+  /* patch ASAPONLY (owner 12/22): asap = GrayCo is texted / called any hour; the rest = 24–48 hours: a lead + the property's own person, no emergency texts to us.
+     use = whose contact is used when this one has none of its own */
+  water: { label: 'Water damage or big leak', icon: '💧', es: 'Daño por agua o fuga grande', trade: '', work: 'restoration', asap: true, use: 'plumbing' },
+  tarp: { label: 'Roof leak, needs a tarp', icon: '🏠', es: 'Gotera, necesita lona', trade: '', work: 'roofing', asap: true, use: 'roof' },
+  tree: { label: 'Tree damage', icon: '🌳', es: 'Daño por árbol', trade: '', work: 'roofing', asap: true, use: 'roof' },
+  fire: { label: 'Fire damage', icon: '🔥', es: 'Daño por fuego', trade: '', work: 'restoration', asap: true, use: 'water' },
+  hvac: { label: 'Heating & air', icon: '❄️', es: 'Aire / calefacción', trade: 'HVAC', work: 'commaint' },
   plumbing: { label: 'Plumbing', icon: '🚰', es: 'Plomería', trade: 'Plumbing', work: 'commaint' },
-  roof: { label: 'Roof', icon: '🏠', es: 'Techo', trade: 'Roofing', work: 'roofing' },
+  roof: { label: 'Roof repair', icon: '🔨', es: 'Reparación de techo', trade: 'Roofing', work: 'roofing' },
   electrical: { label: 'Electrical', icon: '⚡', es: 'Electricidad', trade: 'Electrical', work: 'commaint' },
-  water: { label: 'Water or fire damage', icon: '💧', es: 'Daño por agua o fuego', trade: '', work: 'restoration' },
+  /* patch SVCCALL (owner 12/22: "we should do more for a service call of all kinds"): every repair a complex calls about */
+  paint: { label: 'Drywall & paint', icon: '🎨', es: 'Tablaroca y pintura', trade: '', work: 'commaint', use: 'other' },
+  doors: { label: 'Doors, windows & locks', icon: '🚪', es: 'Puertas, ventanas y cerraduras', trade: '', work: 'commaint', use: 'other' },
+  floor: { label: 'Flooring', icon: '🧱', es: 'Pisos', trade: '', work: 'commaint', use: 'other' },
+  carpentry: { label: 'Carpentry, stairs & decks', icon: '🪚', es: 'Carpintería, escaleras y terrazas', trade: '', work: 'commaint', use: 'other' },
+  gutter: { label: 'Gutters & siding', icon: '🌧', es: 'Canaletas y revestimiento', trade: '', work: 'commaint', use: 'roof' },
+  appliance: { label: 'Appliances', icon: '🧊', es: 'Electrodomésticos', trade: '', work: 'commaint', use: 'other' },
+  fence: { label: 'Fence & gates', icon: '🚧', es: 'Cercas y portones', trade: '', work: 'commaint', use: 'other' },
+  concrete: { label: 'Concrete & parking lot', icon: '🅿️', es: 'Concreto y estacionamiento', trade: '', work: 'commaint', use: 'other' },
+  cleanup: { label: 'Cleanup & haul-off', icon: '🗑', es: 'Limpieza y retiro de basura', trade: '', work: 'commaint', use: 'other' },
   other: { label: 'Something else', icon: '🛠', es: 'Otra cosa', trade: '', work: 'commaint' }
 };
+/* how soon, for a service call (their pick; none = 24–48 hours) */
+const WHEN = { '': { t: 'Within 24 to 48 hours', sms: '24-48 hours', es: '24-48 horas' }, week: { t: 'This week', sms: 'this week', es: 'esta semana' }, any: { t: 'When we can schedule it', sms: 'to schedule', es: 'para programar' } };
+function whenOf(v){ return WHEN[s(v)] ? s(v) : ''; }
 /* the lines every complex starts with (empty until filled); anything else = "＋ Add another" */
 const SPECS = { roof: 'Roof color & brand', ext_body: 'Outside paint: walls', ext_trim: 'Outside paint: trim', ext_door: 'Front doors', int_wall: 'Inside paint: walls', int_trim: 'Inside paint: trim & doors',
   floor: 'Flooring', carpet: 'Carpet', counter: 'Countertops & cabinets', fixture: 'Faucets, lights & hardware', appliance: 'Appliances', blinds: 'Blinds' };
@@ -152,7 +170,9 @@ async function saveMaint(cid, scope, picks, by, seedRec){
   });
   return r && r.ok && ok ? { ok: true, maint: ok } : { error: 'Could not save — try again.' };
 }
-function pickOf(profile, propId, trade){ const m = obj(profile && profile.maint); return obj(m[s(propId)])[trade] || obj(m['*'])[trade] || null; }
+function pickOf(profile, propId, trade){ const m = obj(profile && profile.maint); for (let t = trade, i = 0; t && i < 3; t = (TRADES[t] || {}).use, i++) { const p = obj(m[s(propId)])[t] || obj(m['*'])[t]; if (p) return p; } return null; }
+/* 24/7, or a 24–48 hour job? their button — or their words (a plumbing request that says the ceiling is pouring) */
+function asapOf(trade, text){ if ((TRADES[trade] || {}).asap) return true; try { return !!require('./emergency.js').asapKind(text); } catch (e) { return false; } }
 /* → { kind, id, name, first, phone, email, es } | { none } | { bad } (removed since it was set) */
 function resolve(P, pick){
   if (!pick) return { none: true };
@@ -184,14 +204,14 @@ function placeOf(row){ return [row.address, row.building ? 'Bldg ' + row.buildin
 function linkOf(row){ return site() + '/.netlify/functions/pm-emerg?t=' + row.tok; }
 function smsBody(row, es){
   const T = TRADES[row.trade], tail = (es ? ' Conteste aquí: ' : ' Tap to answer: ') + linkOf(row);
-  const head = es ? 'GrayCo EMERGENCIA — ' + T.es + ' en ' + placeOf(row) + '. ' : 'GrayCo EMERGENCY — ' + T.label + ' at ' + placeOf(row) + '. ';
+  const head = es ? 'GrayCo ' + (row.asap ? 'EMERGENCIA' : 'SERVICIO (' + WHEN[whenOf(row.when)].es + ')') + ' — ' + T.es + ' en ' + placeOf(row) + '. ' : 'GrayCo ' + (row.asap ? 'EMERGENCY' : 'SERVICE CALL (' + WHEN[whenOf(row.when)].sms + ')') + ' — ' + T.label + ' at ' + placeOf(row) + '. ';
   return head + clip(row.what.replace(/\s+/g, ' '), Math.max(40, 300 - head.length - tail.length)) + tail;
 }
 function mailHtml(row, es){
   const T = TRADES[row.trade];
-  return '<div style="font:16px/1.5 Arial,sans-serif;color:#1f2937;max-width:560px"><p style="background:#dc2626;color:#fff;border-radius:10px;padding:12px 14px;font-weight:bold;font-size:18px">🚨 ' + esc(es ? 'EMERGENCIA — ' + T.es : 'EMERGENCY — ' + T.label) + '</p>'
+  return '<div style="font:16px/1.5 Arial,sans-serif;color:#1f2937;max-width:560px"><p style="background:' + (row.asap ? '#dc2626' : '#b45309') + ';color:#fff;border-radius:10px;padding:12px 14px;font-weight:bold;font-size:18px">' + (row.asap ? '🚨 ' : '⏱ ') + esc(es ? (row.asap ? 'EMERGENCIA — ' : 'SERVICIO, ' + WHEN[whenOf(row.when)].es + ' — ') + T.es : (row.asap ? 'EMERGENCY — ' : 'SERVICE CALL, ' + WHEN[whenOf(row.when)].t.toLowerCase() + ' — ') + T.label) + '</p>'
     + '<p><b>' + esc(placeOf(row)) + '</b></p><p>' + esc(row.what).replace(/\n/g, '<br>') + '</p>' + (row.access ? '<p><b>' + (es ? 'Acceso' : 'Access') + ':</b> ' + esc(row.access) + '</p>' : '')
-    + '<p style="margin:22px 0"><a href="' + esc(linkOf(row)) + '" style="background:#D4A017;color:#1f2937;font-weight:bold;text-decoration:none;padding:14px 22px;border-radius:10px;display:inline-block">' + (es ? 'Contestar: ¿va en camino?' : 'Answer: are you on your way?') + '</a></p>'
+    + '<p style="margin:22px 0"><a href="' + esc(linkOf(row)) + '" style="background:#D4A017;color:#1f2937;font-weight:bold;text-decoration:none;padding:14px 22px;border-radius:10px;display:inline-block">' + (es ? (row.asap ? 'Contestar: ¿va en camino?' : 'Contestar: ¿puede ir?') : row.asap ? 'Answer: are you on your way?' : 'Answer: can you take it?') + '</a></p>'
     + '<p>' + (es ? 'Línea de emergencia de GrayCo: ' : 'GrayCo emergency line: ') + EMERGENCY_LINE + '</p></div>';
 }
 /* the same emergency tapped twice → the first one */
@@ -211,34 +231,35 @@ async function dispatch(o){
   const P = await people().catch(function(){ return { subs: [], users: [] }; });
   let to = resolve(P, pickOf(o.profile, x.propId, trade));
   if (to.kind === 'sub') { let bl = false; try { bl = await require('./subblock.js').isBlocked(to.email); } catch (e) {} if (bl) to = { bad: 'the sub set for it is blocked' }; }
-  const names = namesOf(o.profile, req, o.base, o.cust), sub = to.kind === 'sub', what0 = s(x.what) || T.label + ' emergency';
-  const row = { id: s(req.id), tok: hex(24), leadId: s(o.leadId), cid: s(req.cid), pid: s(req.pid), propId: s(x.propId), propKey: s(req.property && req.property.id), property: s(req.property && req.property.label), trade: trade,
+  const names = namesOf(o.profile, req, o.base, o.cust), sub = to.kind === 'sub', what0 = s(x.what) || T.label;
+  const row = { id: s(req.id), tok: hex(24), leadId: s(o.leadId), cid: s(req.cid), pid: s(req.pid), propId: s(x.propId), propKey: s(req.property && req.property.id), property: s(req.property && req.property.label), trade: trade, asap: x.asap === true, when: whenOf(x.when),
     address: s(req.property && req.property.address), building: s(x.building), unit: s(x.unit), at: nowIso(), pm: { name: s(o.pm && o.pm.name), email: low(o.pm && o.pm.email) },
-    what: sub ? scrub(what0, names) || T.label + ' emergency' : what0, access: sub ? scrub(x.access, names) : s(x.access), to: to.kind ? { kind: to.kind, id: to.id, name: to.name } : null, why: to.bad || (to.none ? 'nobody is set for ' + T.label + ' at this property' : ''),
+    what: sub ? scrub(what0, names) || T.label : what0, access: sub ? scrub(x.access, names) : s(x.access), to: to.kind ? { kind: to.kind, id: to.id, name: to.name } : null, why: to.bad || (to.none ? 'nobody is set for ' + T.label + ' at this property' : ''),
     contact: sub || !to.kind ? null : { name: s(req.by), phone: d10(x.phone) }, sent: { text: false, mail: false }, answer: null };
   if (sub && low(row.address) && names.some(function(n){ return low(n) === low(row.address); })) row.address = s(o.base && o.base.address);   /* a property with a name but no address: never the name */
   await core().kvListUpdate(KEY, function(l){ return { list: l.concat([row]).slice(-KEEP), check: function(l2){ return l2.some(function(y){ return y && y.id === row.id; }); } }; });
   const sent = { text: false, mail: false }, errs = [];
-  if (to.kind && await lineOn()) {
+  if (to.kind && (!row.asap || await lineOn())) {
     const SA = require('./smsalert.js'), CQ = require('./custquiet.js');
     const jobs = [];
     if (to.phone) jobs.push((async function(){
       let opt = {}; try { opt = await SA._D.optouts(); } catch (e) {}
       if (opt[to.phone]) { errs.push('that phone texted STOP'); return; }
-      try { const r = sub ? await SA.sendC(to.phone, smsBody(row, to.es), 'emergency', { kind: 'sub', type: 'emergency', leadId: row.leadId, who: to.name })
-        : await SA.staffDirect(to.phone, smsBody(row, false), { email: to.email, emergency: true, text: smsBody(row, false), link: linkOf(row), ctx: { type: 'emergency', leadId: row.leadId, who: to.name } });
-        sent.text = !!(r && r.ok && !r.bell && !r.held && !r.skipped && !r.paused); if (!sent.text) errs.push('the text did not go'); } catch (e) { errs.push('the text did not go'); }
+      try { const r = sub ? await SA.sendC(to.phone, smsBody(row, to.es), row.asap ? 'emergency' : 'trade', { kind: 'sub', type: row.asap ? 'emergency' : 'maint_urgent', leadId: row.leadId, who: to.name })
+        : await SA.staffDirect(to.phone, smsBody(row, false), { email: to.email, emergency: row.asap, stKind: row.asap ? undefined : 'a_assigned', text: smsBody(row, false), link: linkOf(row), ctx: { type: row.asap ? 'emergency' : 'job_assigned' /* a 24–48 h job given to them */, leadId: row.leadId, who: to.name } });
+        if (r && r.ok && r.held) { sent.held = true; return; }   /* a 24–48 h job at night: their text goes out at 7 AM */
+        sent.text = !!(r && r.ok && !r.bell && !r.skipped && !r.paused); if (!sent.text) errs.push('the text did not go'); } catch (e) { errs.push('the text did not go'); }
     })()); else errs.push('no phone on file');
     if (to.email) jobs.push((async function(){
-      try { const sj = '🚨 EMERGENCY — ' + (to.es ? T.es : T.label) + ' — ' + placeOf(row);
+      try { const sj = (row.asap ? '🚨 EMERGENCY — ' : '🔧 SERVICE CALL, ' + WHEN[whenOf(row.when)].t.toLowerCase() + ' — ') + (to.es ? T.es : T.label) + ' — ' + placeOf(row);
         const r = await CQ.run(sub ? 'trade' : 'staff', function(){ return core().sendMail(to.email, clip(sj, 200), mailHtml(row, to.es)); }); sent.mail = !!(r && r.ok); if (!sent.mail) errs.push('the e-mail did not go'); } catch (e) { errs.push('the e-mail did not go'); }
     })()); else errs.push('no e-mail on file');
-    if (!sub) jobs.push(core().pushTo([to.email], { title: '🚨 ' + T.label + ' emergency', body: clip(placeOf(row) + ' — ' + row.what, 160), tag: 'pmem-' + row.id, url: linkOf(row) }).catch(function(){}));
+    if (!sub) jobs.push(core().pushTo([to.email], { title: (row.asap ? '🚨 EMERGENCY: ' : '🔧 ' + WHEN[whenOf(row.when)].t + ': ') + T.label, body: clip(placeOf(row) + ' — ' + row.what, 160), tag: 'pmem-' + row.id, url: linkOf(row) }).catch(function(){}));
     await Promise.all(jobs);
   } else if (to.kind) errs.push('⚡ Emergency line is off');
   await edit(row.id, function(y){ y.sent = sent; y.errs = errs; y.sentAt = nowIso(); });
-  const how = [sent.text ? 'text' : '', sent.mail ? 'e-mail' : ''].filter(Boolean).join(' + ');
-  await noteLead(row.leadId, '🚨 ' + T.label + ': ' + (to.kind ? (how ? how + ' sent to ' : '⚠ could not reach ') + to.name + (to.kind === 'staff' ? ' (our tech)' : ' (maintenance sub)') + (errs.length ? ' — ' + errs.join(', ') : '') : '⚠ ' + row.why + ' — call someone. Set it on the customer’s 🏢 card.'));
+  const how = [sent.text ? 'text' : sent.held ? 'text (goes out at 7 AM)' : '', sent.mail ? 'e-mail' : ''].filter(Boolean).join(' + ');
+  await noteLead(row.leadId, (row.asap ? '🚨 ' : '🔧 ' + WHEN[whenOf(row.when)].t + ' · ') + T.label + ': ' + (to.kind ? (how ? how + ' sent to ' : '⚠ could not reach ') + to.name + (to.kind === 'staff' ? ' (our tech)' : ' (maintenance sub)') + (errs.length ? ' — ' + errs.join(', ') : '') : '⚠ ' + row.why + ' — call someone. Set it on the customer’s 🏢 card.'));
   return { row: row, sent: sent, errs: errs };
 }
 function byTok(list, tok){ if (!/^[0-9a-f]{48}$/.test(s(tok))) return null; const t = Buffer.from(s(tok)); return list.find(function(x){ const b = Buffer.from(s(x && x.tok)); return b.length === t.length && crypto.timingSafeEqual(b, t); }) || null; }
@@ -255,18 +276,18 @@ async function answer(tok, a){
   if (!r.row) return { ok: false, code: 503 };
   if (r.same) return { ok: true, a: a, same: true };
   const T = TRADES[cur.trade], who = s(cur.to && cur.to.name) || 'Maintenance', go = a === 'going';
-  await noteLead(cur.leadId, go ? '✅ ' + who + ' is on the way (' + T.label + ').' : '❌ ' + who + ' cannot go (' + T.label + ') — send someone else.', function(x){ if (go) x.emergHandled = { at: nowIso(), by: who, how: 'maintenance on the way' }; else delete x.emergHandled; });
-  if (!go) { try { const BI = require('../bid-inbox.js')._lib; await require('./emergladder.js').reopen(BI.elDeps([], []), cur.leadId, 'maintenance can’t go'); await BI.emergLadder([], { only: cur.leadId }); } catch (e) { try { console.log('[pmcare] reopen: ' + (e && e.message || e)); } catch (x) {} } }
+  await noteLead(cur.leadId, go ? '✅ ' + who + (cur.asap ? ' is on the way (' : ' took it (') + T.label + ').' : '❌ ' + who + ' cannot go (' + T.label + ') — send someone else.', function(x){ if (go) x.emergHandled = { at: nowIso(), by: who, how: 'maintenance on the way' }; else delete x.emergHandled; });
+  if (!go && cur.asap) { try { const BI = require('../bid-inbox.js')._lib; await require('./emergladder.js').reopen(BI.elDeps([], []), cur.leadId, 'maintenance can’t go'); await BI.emergLadder([], { only: cur.leadId }); } catch (e) { try { console.log('[pmcare] reopen: ' + (e && e.message || e)); } catch (x) {} } }
   try {
     const C = core(), data = await C.crmData(false), to = C.officeEmails(data).concat([cur.pm && cur.pm.email]).filter(okEmail).map(low).filter(function(v, i, l){ return l.indexOf(v) === i; });
-    const title = (go ? '✅ On the way: ' : '❌ Can’t go: ') + who + ' — ' + T.label, link = site() + '/#leads&lead=' + encodeURIComponent('LEADIN-' + s(cur.leadId).replace(/^LI-/, ''));
+    const title = (go ? cur.asap ? '✅ On the way: ' : '✅ Took it: ' : '❌ Can’t go: ') + who + ' — ' + T.label, link = site() + '/#leads&lead=' + encodeURIComponent('LEADIN-' + s(cur.leadId).replace(/^LI-/, ''));
     await Promise.all([C.pushTo(to, { title: title, body: placeOf(cur), tag: 'pmem-' + cur.id, url: link }).catch(function(){}), require('./stafftext.js').bell(to, { kind: 'a_other', key: 'pmem:' + cur.id + ':' + a, title: title + ' · ' + placeOf(cur), link: link })]);
   } catch (e) {}
   return { ok: true, a: a };
 }
 /* what the manager's Home says about it: never who */
-function stateFor(list, reqId){ const x = arr(list).find(function(y){ return y && s(y.id) === s(reqId); }); return !x ? '' : x.answer && x.answer.a === 'going' ? 'onway' : 'alerted'; }
+function stateFor(list, reqId){ const x = arr(list).find(function(y){ return y && s(y.id) === s(reqId); }); const go = x && x.answer && x.answer.a === 'going'; return !x ? '' : x.asap ? (go ? 'onway' : 'alerted') : go ? 'taken' : whenOf(x.when) ? 'service' : 'urgent'; }
 /* what staff see on the 🏢 card */
-function staffRow(x){ return { id: s(x.id), at: s(x.at), trade: x.trade, label: (TRADES[x.trade] || TRADES.other).label, to: x.to ? s(x.to.name) : '', kind: x.to ? x.to.kind : '', why: s(x.why), text: !!obj(x.sent).text, mail: !!obj(x.sent).mail, errs: arr(x.errs), answer: x.answer ? x.answer.a : '', answerAt: x.answer ? x.answer.at : '' }; }
+function staffRow(x){ return { id: s(x.id), at: s(x.at), trade: x.trade, label: (TRADES[x.trade] || TRADES.other).label, to: x.to ? s(x.to.name) : '', kind: x.to ? x.to.kind : '', why: s(x.why), asap: x.asap === true, when: WHEN[whenOf(x.when)].t, held: !!obj(x.sent).held, text: !!obj(x.sent).text, mail: !!obj(x.sent).mail, errs: arr(x.errs), answer: x.answer ? x.answer.a : '', answerAt: x.answer ? x.answer.at : '' }; }
 
-module.exports = { KEY, TRADES, SPECS, EMERGENCY_LINE, cleanSpecs, specsOut, saveSpecs, saveSpecPhoto, specLine, propOf, maySet, options, licMissing, saveMaint, pickOf, resolve, all, scrub, repeatOf, dispatch, pageRow, answer, stateFor, staffRow, placeOf, smsBody };
+module.exports = { KEY, WHEN, whenOf, TRADES, SPECS, EMERGENCY_LINE, cleanSpecs, specsOut, saveSpecs, saveSpecPhoto, specLine, propOf, maySet, options, licMissing, saveMaint, pickOf, asapOf, resolve, all, scrub, repeatOf, dispatch, pageRow, answer, stateFor, staffRow, placeOf, smsBody };

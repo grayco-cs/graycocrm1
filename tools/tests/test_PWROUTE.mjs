@@ -41,7 +41,7 @@ const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:
 const watchSrc = fs.readFileSync(path.join(ROOT, 'portalwatch.js'), 'utf8');
 const authSrc = fs.readFileSync(path.join(ROOT, 'subportal-app/src/auth.js'), 'utf8');
 const cfgSrc = fs.readFileSync(path.join(ROOT, 'subportal-app/src/config.js'), 'utf8').replace(/import\.meta\.env/g, '({})');
-async function run(drops, action){
+async function run(drops, action, payload){
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
   let calls = 0; const reports = [], seen = [];
   await ctx.route('**/*', async r => {
@@ -57,7 +57,7 @@ async function run(drops, action){
   const P = await ctx.newPage();
   await P.goto('https://bids.test/');
   await P.addScriptTag({ url: '/portalwatch.js' });
-  const res = await P.evaluate(async (action) => { const m = await import('/auth.mjs'); try { const r = await m.api(action, { keys: ['k'] }, { anonymous: true }); return { ok: true, r }; } catch (e) { return { ok: false, msg: e.message }; } }, action);
+  const res = await P.evaluate(async ([action, payload]) => { const m = await import('/auth.mjs'); try { const r = await m.api(action, payload || { keys: ['k'] }, { anonymous: true }); return { ok: true, r }; } catch (e) { return { ok: false, msg: e.message }; } }, [action, payload || null]);
   await P.waitForTimeout(7500);
   await ctx.close();
   return { res, calls, reports: reports.length, seen };
@@ -68,6 +68,13 @@ r = await run(2, 'load');
 ok(!r.res.ok && /Could not reach GrayCo/.test(r.res.msg) && r.calls === 2 && r.reports === 1, 'B2 dropped twice → the sub sees "Could not reach GrayCo…", reported ONCE', r);
 r = await run(1, 'bid-submit');
 ok(!r.res.ok && r.calls === 1, 'B3 a save (bid submit) is never sent twice', r);
+/* patch SAVERETRY (owner 12/22 "the sub portal is still messing up"): a dropped signal while a bid / message / question is sent */
+r = await run(1, 'save', { key: 'bids', upsert: [{ id: 'B1', jobId: 'J1' }] });
+ok(r.res.ok && r.calls === 2 && r.reports === 0, 'B5 the signal drops once while a bid is sent → sent again by itself → "sent", nothing reported', r);
+r = await run(3, 'save', { key: 'messages', upsert: [{ id: 'M1' }] });
+ok(!r.res.ok && r.calls === 3 && r.reports === 1, 'B6 no signal at all → told so after 3 tries, reported ONCE', r);
+r = await run(1, 'save', { key: 'users', upsert: [{ id: 'U1' }] });
+ok(!r.res.ok && r.calls === 1, 'B7 a profile / staff save is not repeated by itself', r);
 r = await run(0, 'load');
 ok(r.res.ok && r.calls === 1 && r.reports === 0, 'B4 a normal load: one call, nothing reported', r);
 await browser.close();

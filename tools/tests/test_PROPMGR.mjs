@@ -284,27 +284,31 @@ if (!process.argv.includes('--no-browser')) {
   pg.on('pageerror', e => ERRS.push(e.message));
   const shot = async (name, full) => { await sleep(350); const f = SHOTS + '/' + name + '.png'; await pg.screenshot({ path: f, fullPage: !!full }); return f; };
   await t('phone: the PM Home lists all 4 projects grouped by property, ＋ Request work / ＋ Unit turn up top', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.goto(ORIGIN + '/');
     await pg.waitForSelector('[data-pmx-home]', { timeout: 25000 });
-    const oak = await pg.$$eval('[data-pmx-prop="oak"] [data-pmx-job]', a => a.map(x => x.getAttribute('data-pmx-job')));
-    const pine = await pg.$$eval('[data-pmx-prop="pine"] [data-pmx-job]', a => a.map(x => x.getAttribute('data-pmx-job')));
-    assert.deepStrictEqual(oak.sort(), ['J1', 'J2']); assert.deepStrictEqual(pine.sort(), ['J3', 'J4']);
+    await shot('1a_pm_list', true); assert.strictEqual(await pg.locator('[data-pmx-open]').count(), 2);
+    await pg.click('[data-pmx-open="oak"]'); const oak = await pg.$$eval('[data-pmx-prop="oak"] [data-pmx-job]', a => a.map(x => x.getAttribute('data-pmx-job')));
+    await shot('1b_pm_apartment', true); await pg.click('#pmx-back'); await pg.click('[data-pmx-open="pine"]'); const pine = await pg.$$eval('[data-pmx-prop="pine"] [data-pmx-job]', a => a.map(x => x.getAttribute('data-pmx-job')));
+    assert.deepStrictEqual(oak.sort(), ['J1', 'J2']); assert.deepStrictEqual(pine.sort(), ['J3', 'J4']); await pg.click('#pmx-back');
     assert.ok(await pg.isVisible('#pmx-work') && await pg.isVisible('#pmx-turn'));
     const tx = await pg.textContent('main'); assert.ok(/Oak Court Apartments/.test(tx) && /Pine Ridge Villas/.test(tx) && !/Ridgeway|48,000|31111/.test(tx), tx.slice(0, 400));
     const wide = await pg.evaluate(() => document.documentElement.scrollWidth); assert.ok(wide <= 392, 'no sideways scroll: ' + wide);
     await shot('1_pm_home', true);
   });
   await t('phone: tap a project → its page with Photos and Invoices tabs; ‹ All projects comes back to the PM Home', async () => {
-    await pg.click('[data-pmx-job="J1"]');
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
+    await pg.click('[data-pmx-open="oak"]'); await pg.click('[data-pmx-job="J1"]');
     await pg.waitForSelector('#tabs:not([hidden]) [data-tab="photos"]', { timeout: 20000 });
     assert.ok(await pg.$('[data-tab="pay"]'), 'Invoices tab');
     await shot('2_project_page');
     await pg.click('[data-tab="photos"]'); await sleep(700); await shot('2b_project_photos');
     if (await pg.isVisible('[data-tab="pay"]')) { await pg.click('[data-tab="pay"]'); await sleep(700); await shot('2c_project_invoices'); }
     await pg.evaluate(() => window.scrollTo(0, 0));
-    await pg.click('#allJobs'); await pg.waitForSelector('[data-pmx-home]', { timeout: 15000 });
+    await pg.click('#allJobs'); await pg.waitForSelector('[data-pmx-prop="oak"]', { timeout: 15000 });   /* back to the same apartment */
   });
   await t('phone: ＋ Request work with 2 photos → sent; shows on Home as "Requested — GrayCo is reviewing"', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.click('#pmx-work'); await pg.waitForSelector('#pmx-reqsheet #pmx-need');
     await pg.selectOption('#pmx-prop', 'pm:oak'); await pg.fill('#pmx-bldg', '3'); await pg.fill('#pmx-unit', '310');
     await pg.selectOption('#pmx-need', 'paint'); await pg.fill('#pmx-text', 'Hallway walls scuffed outside 310, touch-up paint please');
@@ -318,6 +322,7 @@ if (!process.argv.includes('--no-browser')) {
     assert.ok(/Requested — GrayCo is reviewing/.test(await pg.textContent('[data-pmx-req="' + s.id + '"]')));
   });
   await t('phone: ＋ Unit turn with the checklist and a photo → sent', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.click('#pmx-turn'); await pg.waitForSelector('#pmx-reqsheet #pmx-checklist');
     await pg.selectOption('#pmx-prop', 'pm:pine'); await pg.fill('#pmx-unit', 'B-7');
     await pg.fill('#pmx-moveout', '2026-12-30'); await pg.fill('#pmx-readyby', '2027-01-08');
@@ -330,7 +335,8 @@ if (!process.argv.includes('--no-browser')) {
     await pg.click('#pmx-done'); await pg.waitForSelector('[data-pmx-home]');
   });
   await t('phone: 💬 message board — post with a photo; the staff reply shows', async () => {
-    await pg.click('[data-pmx-boardbtn="oak"]'); await pg.waitForSelector('#pmx-boardsheet');
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
+    await pg.click('[data-pmx-open="oak"]'); await pg.click('[data-pmx-boardbtn="oak"]'); await pg.waitForSelector('#pmx-boardsheet');
     await pg.fill('#pmx-post', 'Can someone look at the pool gate latch this week?');
     await pg.setInputFiles('#pmx-postfile', ICON);
     await pg.click('#pmx-postgo'); await pg.waitForFunction(() => document.querySelectorAll('#pmx-msgs [data-pmx-msg]').length >= 1, null, { timeout: 15000 });
@@ -339,9 +345,10 @@ if (!process.argv.includes('--no-browser')) {
     await pg.waitForFunction(() => document.querySelectorAll('#pmx-msgs [data-pmx-msg]').length >= 2, null, { timeout: 15000 });
     assert.ok(/Carlos will be there/.test(await pg.textContent('#pmx-msgs')));
     await shot('5_message_board');
-    await pg.click('#pmx-boardsheet [data-pmx-close]'); await pg.waitForSelector('[data-pmx-home]');
+    await pg.click('#pmx-boardsheet [data-pmx-close]'); await pg.waitForSelector('[data-pmx-prop="oak"]');
   });
   await t('phone: 👤 Profile & yearly budget — add a budget item and save → staff see it', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.click('#pmx-profile'); await pg.waitForSelector('#pmx-profsheet #pmx-pf-company');
     await pg.click('#pmx-pf-additem');
     const n = await pg.$$eval('[data-pf-bitem]', a => a.length); const i = n - 1;
@@ -353,6 +360,7 @@ if (!process.argv.includes('--no-browser')) {
     assert.ok(r.data.profile.budget.some(b => /Roof inspection/.test(b.item) && b.amount === 2500), JSON.stringify(r.data.profile.budget));
   });
   await t('phone: the CRM 🏢 Property manager card (Customer 360) — properties, budget, requests, jobs, the board reply box; 💬 Messages lists the board', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.goto(ORIGIN + '/crmstub.html');
     await pg.waitForFunction(() => !!window._gcPropMgr);
     await pg.evaluate(() => window._gcCustomer360('CUPM'));

@@ -48,6 +48,8 @@ function streetKey(a){ try { const k = require('./custall.js').street(a); if (k)
 let CORE = null, PRL = null;
 function core(){ if (!CORE) CORE = require('../portal.js')._core; return CORE; }
 function PC(){ return require('./pmcare.js'); }   /* patch PMCARE: 🎨 colors & options, 🧰 maintenance contacts, 🚨 emergencies */
+function CD(){ return require('./custdocs.js'); }   /* patch PMPLANS: 📋 their maintenance plan + documents */
+function plansOf(data, cid, jobs, profile, rows){ const idx = propIndex(profile); return CD().listFor({ cid: cid, rows: rows, docs: data.projectDocs, jobs: jobs, propOf: function(p){ return propOfJob(profile, idx, p); } }); }
 function PR(){ if (!PRL) PRL = require('./portalreq.js'); return PRL; }
 
 /* ── is this customer a property manager ────────────────────────────────────────────────────────────────────── */
@@ -220,10 +222,11 @@ async function home(ctx){
     return { id: pid, name: clean(clip(p.name, 120)), address: clean(clip(site, 160)), unit: clean(line(p.unit || p.unitNo, 30)), propId: propId, status: st.status, next: st.next, nextWhat: st.nextWhat, done: st.done, openReq: open };
   });
   /* the board: how many of OUR posts they have not read, per thread */
-  const care = await PC().all(); rOut.forEach(function(o){ const r = reqs.find(function(x){ return s(x.id) === o.id; }); if (r && r.pmx && r.pmx.type === 'emergency') { o.emergency = true; o.trade = s(r.pmx.trade); o.emState = PC().stateFor(care, o.id) || 'alerted'; } });   /* patch PMCARE */
+  const care = await PC().all(); rOut.forEach(function(o){ const r = reqs.find(function(x){ return s(x.id) === o.id; }); if (r && r.pmx && r.pmx.type === 'emergency') { o.emergency = true; o.trade = s(r.pmx.trade); o.emState = PC().stateFor(care, o.id) || (r.pmx.asap ? 'alerted' : s(r.pmx.when) ? 'service' : 'urgent'); o.asap = r.pmx.asap === true; } });   /* patch PMCARE */
+  let plans = []; try { plans = (await CD().signed(plansOf(data, ctx.cid, ctx.jobs, profile, await CD().all()).filter(function(x){ return x.shown; }).slice(0, 120))).filter(function(x){ return x.url; }).map(function(x){ return { id: x.id, name: clean(x.name), propId: x.propId, jobId: x.jobId, plan: x.plan, at: x.at, url: x.url }; }); } catch (e) { console.error("[custdocs]", e && e.message); plans = []; }   /* patch PMPLANS */
   const board = await boardAll(), unread = {};
   board.forEach(function(m){ if (m && s(m.cid) === s(ctx.cid) && m.side === 'us' && !m.readAt) unread[m.propId] = (unread[m.propId] || 0) + 1; });
-  return out(200, { ok: true, pm: true, profile: await withSpecs(profileOut(profile, true), profile), jobs: jobs, specRows: PC().SPECS, trades: Object.keys(PC().TRADES).map(function(k){ const t = PC().TRADES[k]; return { id: k, label: t.label, es: t.es, icon: t.icon }; }), requests: rOut, unread: unread,
+  return out(200, { ok: true, pm: true, profile: await withSpecs(profileOut(profile, true), profile), jobs: jobs, specRows: PC().SPECS, trades: Object.keys(PC().TRADES).map(function(k){ const t = PC().TRADES[k]; return { id: k, label: t.label, es: t.es, icon: t.icon, asap: t.asap === true }; }), requests: rOut, plans: plans, unread: unread,
     reqProps: PR().properties(ctx).map(function(x){ return { id: x.id, label: clean(x.label), propId: /^pm:/.test(x.id) ? x.id.slice(3) : '' }; }),
     needs: needTypes(), checklist: checklist(), contacts: Object.keys(CONTACT).map(function(k){ return { id: k, label: CONTACT[k] }; }), budgetStatus: Object.keys(BSTATUS).map(function(k){ return { id: k, label: BSTATUS[k] }; }),
     office: C.OFFICE_PHONE });
@@ -315,10 +318,10 @@ function reqExtras(inp, ctx, prop){
 /* patch PMCARE: the manager's 🚨 button */
 function emExtras(inp, prop){
   const T = PC().TRADES, tr = T[s(inp.trade)] ? s(inp.trade) : 'other';
-  const x = { type: 'emergency', trade: tr, propId: prop && /^pm:/.test(s(prop.id)) ? s(prop.id).slice(3) : '', building: line(inp.building, 60), unit: line(inp.unit, 30), need: '', access: line(inp.access, 200), po: '', phone: line(inp.phone, 40) };
+  const x = { type: 'emergency', trade: tr, propId: prop && /^pm:/.test(s(prop.id)) ? s(prop.id).slice(3) : '', building: line(inp.building, 60), unit: line(inp.unit, 30), need: '', access: line(inp.access, 200), po: '', asap: PC().asapOf(tr, inp.text), when: PC().whenOf(inp.when), phone: line(inp.phone, 40) };
   const where = [x.building ? 'Building ' + x.building.replace(/^(bldg|building)\s*/i, '') : '', x.unit ? 'Unit ' + x.unit.replace(/^(unit|apt|#)\s*/i, '') : ''].filter(Boolean).join(', ');
-  return { pmx: x, where: where, workType: T[tr].work, addText: ['EMERGENCY: ' + T[tr].label, x.phone ? 'Call back: ' + x.phone : '', x.access ? 'Access: ' + x.access : ''].filter(Boolean).join('\n'),
-    tags: ['Property manager', '🚨 ' + T[tr].label].concat(prop && prop.label ? [clip(prop.label, 60)] : []).concat(x.unit ? ['Unit ' + x.unit] : []) };
+  return { pmx: x, where: where, workType: T[tr].work, addText: [(x.asap ? 'EMERGENCY: ' : 'SERVICE CALL (' + PC().WHEN[x.when].t.toLowerCase() + '): ') + T[tr].label, x.phone ? 'Call back: ' + x.phone : '', x.access ? 'Access: ' + x.access : ''].filter(Boolean).join('\n'),
+    tags: ['Property manager', (x.asap ? '🚨 ' : '🔧 ') + T[tr].label].concat(prop && prop.label ? [clip(prop.label, 60)] : []).concat(x.unit ? ['Unit ' + x.unit] : []) };
 }
 
 /* ── STAFF (the CRM) ────────────────────────────────────────────────────────────────────────────────────────── */
@@ -335,7 +338,7 @@ async function maintNames(prof){
 }
 function staffReq(r){
   const pm = r.pmx || {};
-  return { id: s(r.id), at: s(r.createdAt), kind: r.kind, turn: pm.type === 'turn', em: pm.type === 'emergency', trade: s(pm.trade), title: clip(s(r.text).split('\n')[0], 120), text: s(r.text), where: s(r.where), urgency: s(r.urgency), status: s(r.status),
+  return { id: s(r.id), at: s(r.createdAt), kind: r.kind, turn: pm.type === 'turn', em: pm.type === 'emergency', asap: pm.asap === true, when: pm.type === 'emergency' ? PC().WHEN[PC().whenOf(pm.when)].t : '', trade: s(pm.trade), title: clip(s(r.text).split('\n')[0], 120), text: s(r.text), where: s(r.where), urgency: s(r.urgency), status: s(r.status),
     property: s(r.property && r.property.label), propId: s(pm.propId), unit: s(pm.unit), building: s(pm.building), need: pm.need ? NEEDS[pm.need] || '' : '', access: s(pm.access), po: s(pm.po),
     moveOut: s(pm.moveOut), readyBy: s(pm.readyBy), checklist: arr(pm.checklist).map(function(k){ return CHECK[k] || k; }), files: arr(r.files).length, leadId: s(r.leadId), by: s(r.by) };
 }
@@ -361,9 +364,17 @@ async function staffAction(body, who){
     const profile = prof || seed(data, cid, jobs, null), idx = propIndex(profile), board = await boardAll(), unread = {};
     board.forEach(function(m){ if (m && s(m.cid) === cid && m.side === 'them' && !m.readAt) unread[m.propId] = (unread[m.propId] || 0) + 1; });
     const care = (await PC().all()).filter(function(x){ return x && s(x.cid) === cid; }).slice(-20).reverse().map(PC().staffRow), may = PC().maySet(who, roleOf(data, who));   /* patch PMCARE */
-    return out(200, { ok: true, pm: isPmCustomer(c) || !!prof, money: money, care: care, maint: (prof && prof.maint) || {}, maintNames: await maintNames(prof), mayMaint: may, specRows: PC().SPECS, trades: Object.keys(PC().TRADES).map(function(k){ return { id: k, label: PC().TRADES[k].label, icon: PC().TRADES[k].icon }; }), profile: await withSpecs(profileOut(profile, money), profile), requests: reqs, unread: unread,
+    let plans = []; try { plans = (await CD().signed(plansOf(data, cid, jobs, profile, await CD().all()).slice(0, 200))).map(function(x){ return { id: x.id, name: x.name, propId: x.propId, plan: x.plan, at: x.at, by: x.by, url: x.url, shown: x.shown, jobName: x.jobName || '' }; }); } catch (e) { console.error("[custdocs]", e && e.message); plans = []; }   /* patch PMPLANS */
+    return out(200, { ok: true, plans: plans, pm: isPmCustomer(c) || !!prof, money: money, care: care, maint: (prof && prof.maint) || {}, maintNames: await maintNames(prof), mayMaint: may, specRows: PC().SPECS, trades: Object.keys(PC().TRADES).map(function(k){ return { id: k, label: PC().TRADES[k].label, icon: PC().TRADES[k].icon }; }), profile: await withSpecs(profileOut(profile, money), profile), requests: reqs, unread: unread,
       jobs: jobs.map(function(p){ const st = jobState(p); return { id: s(p.id), name: s(p.name), address: s(p.address), status: st.status, next: st.next, propId: propOfJob(profile, idx, p), po: s(p.autoPO) }; }),
       needs: needTypes(), checklist: checklist(), budgetStatus: Object.keys(BSTATUS).map(function(k){ return { id: k, label: BSTATUS[k] }; }) });
+  }
+  /* patch PMPLANS: 📋 a plan / document on the customer (or one of their properties) — the office, a PM or an admin; never deleted */
+  if (action === 'staff-docs-add' || action === 'staff-doc-set') {
+    if (!PC().maySet(who, roleOf(data, who))) return out(403, { ok: false, error: 'The office, a PM or an admin adds documents here.' });
+    if (action === 'staff-doc-set') { const ok = await CD().set(cid, s(body.id), { portal: body.portal, archived: body.archived }, me); return ok ? out(200, { ok: true }) : out(404, { ok: false, error: 'That document is not here any more. Tap ↻.' }); }
+    if (!c) return out(404, { ok: false, error: 'That customer is not on file.' });
+    const r = await CD().add(arr(body.files).map(function(f){ return Object.assign({}, f, { cid: cid }); }), me); return r.error ? out(400, { ok: false, error: r.error }) : out(200, Object.assign({ ok: true }, r));
   }
   if (action === 'staff-specs-save' || action === 'staff-spec-photo') return specsAction(cid, body, me, action === 'staff-spec-photo');   /* patch PMCARE */
   if (action === 'staff-maint-options' || action === 'staff-maint-save') {

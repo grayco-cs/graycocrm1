@@ -191,6 +191,7 @@ export function reportError(kind, info = {}) {
 }
 
 const READS = /^(load|me|my-bidstate|link-state|notes-read|trade-list|invite-info)$/;   /* patch BIDPATH LOADRETRY: calls that only read — safe to ask twice */
+const SAFE_SAVE = /^(bids|messages|questions|mquotes|acks|activity)$/;   /* patch SAVERETRY */
 export async function api(action, payload = {}, { anonymous = false, retried = false } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   let used = '';
@@ -210,6 +211,15 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
     if (READS.test(action) && !retried) {
       await new Promise(res => setTimeout(res, 1500));
       try { r = await fetch(API_URL, { method: 'POST', headers, body: JSON.stringify({ ...payload, action }) }); } catch (e1) { r = null; }
+    }
+    /* patch SAVERETRY (12/21, two subs: "save … no answer: Load failed"): what a sub sends (a bid, a message, a question, a quote) carries
+       its own id and the server alerts only the first time it sees that id, so the SAME record is sent again after a moment — never lost, never doubled */
+    if (!r && !retried && action === 'save' && SAFE_SAVE.test(String(payload.key || ''))) {
+      for (const wait of [2500, 6000]) {
+        await new Promise(res => setTimeout(res, wait));
+        try { r = await fetch(API_URL, { method: 'POST', headers, body: JSON.stringify({ ...payload, action }) }); } catch (e2) { r = null; }
+        if (r) break;
+      }
     }
   }
   /* patch BIDPATH LOADRETRY (the 12/16 digest "2 subs got an error from the bid site (load)"): a READ that answered 502 / 503 / 504 (the

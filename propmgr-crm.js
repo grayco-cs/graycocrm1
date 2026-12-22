@@ -120,15 +120,15 @@ function colorSheet(cid, d, propId, after){
 }
 /* ── patch PMCARE: 🧰 who gets the emergency for each trade — staff only, the manager never sees it ── */
 function maintSheet(cid, d, after){
-  var sh = sheet('🧰 Who handles emergencies', '<div class="m">When the manager taps 🚨 Emergency, this person gets a text and an e-mail right away, day or night. GrayCo’s emergency texts go out too, until someone says “On my way”. The manager never sees who it is.</div><div data-gcpm-mt>Loading…</div><div class="gcpm-err" data-gcpm-err></div><button type="button" class="gcpm-go" data-gcpm-save disabled>Save</button>');
+  var sh = sheet('🧰 Who handles emergencies & service calls', '<div class="m">Water, tarp, tree and fire: this person is texted and e-mailed right away, day or night, and GrayCo’s emergency texts go out too until someone says “On my way”. Service calls: they are texted from 7 AM, and GrayCo gets the lead with no emergency text. “Something else” is used for every kind you leave empty. The manager never sees who it is.</div><div data-gcpm-mt>Loading…</div><div class="gcpm-err" data-gcpm-err></div><button type="button" class="gcpm-go" data-gcpm-save disabled>Save</button>');
   sh.el.classList.add('gcpm'); var box = sh.el.querySelector('[data-gcpm-mt]'), go = sh.el.querySelector('[data-gcpm-save]'), err = sh.el.querySelector('[data-gcpm-err]'), scope = '*', O = null, M = JSON.parse(JSON.stringify(d.maint || {}));
-  var WORD = { hvac: /hvac|heat|air|mechanical/i, plumbing: /plumb/i, roof: /roof/i, electrical: /electric/i, water: /mitig|restor|water/i, other: /handy|general|mainten/i };
+  var USE = { tarp: 'roof', tree: 'roof', fire: 'water', water: 'plumbing', gutter: 'roof', paint: 'other', doors: 'other', floor: 'other', carpentry: 'other', appliance: 'other', fence: 'other', concrete: 'other', cleanup: 'other' }, WORD = { paint: /paint|drywall/i, doors: /door|window|lock|glass/i, floor: /floor|carpet|tile/i, carpentry: /carpent|fram|deck/i, gutter: /gutter|siding/i, appliance: /applianc/i, fence: /fence|gate/i, concrete: /concrete|asphalt|pav|mason/i, cleanup: /clean|haul|dump|demo/i, tarp: /roof|tarp/i, tree: /tree|roof/i, fire: /mitig|restor|fire/i, hvac: /hvac|heat|air|mechanical/i, plumbing: /plumb/i, roof: /roof/i, electrical: /electric/i, water: /mitig|restor|water/i, other: /handy|general|mainten/i };
   function val(k){ var v = (M[scope] || {})[k]; return v ? v.kind + ':' + v.id : ''; }
   function opts(k){
     var cur = val(k), all0 = scope !== '*' && (M['*'] || {})[k], nm = all0 ? (d.maintNames || {})[all0.kind + ':' + all0.id] || 'set' : '';
     function o(kind, x){ var v = kind + ':' + x.id; return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(x.name) + (kind === 'staff' && x.role ? ' (' + esc(x.role) + ')' : '') + '</option>'; }
     var fit = O.subs.filter(function(x){ return WORD[k] && WORD[k].test(arr(x.trades).join(' ')); }), rest = O.subs.filter(function(x){ return fit.indexOf(x) < 0; });
-    return '<option value="">' + (scope === '*' ? 'Nobody — GrayCo only' : all0 ? 'Same as all properties: ' + esc(nm) : 'Same as all properties') + '</option><optgroup label="Our own people">' + O.staff.map(function(x){ return o('staff', x); }).join('') + '</optgroup>'
+    return '<option value="">' + (scope === '*' ? (USE[k] ? 'Same as ' + esc((arr(d.trades).filter(function(x){ return x.id === USE[k]; })[0] || {}).label) : 'Nobody — GrayCo only') : all0 ? 'Same as all properties: ' + esc(nm) : 'Same as all properties') + '</option><optgroup label="Our own people">' + O.staff.map(function(x){ return o('staff', x); }).join('') + '</optgroup>'
       + (fit.length ? '<optgroup label="Subs in this trade">' + fit.map(function(x){ return o('sub', x); }).join('') + '</optgroup>' : '') + '<optgroup label="All other subs">' + rest.map(function(x){ return o('sub', x); }).join('') + '</optgroup>';
   }
   function draw(){
@@ -149,11 +149,11 @@ function custs(){ var g = W._graycoCustomers; if (Array.isArray(g) && g.length) 
 function findCust(idOrName){ var k = s(idOrName), list = custs(); return list.filter(function(c){ return c && s(c.id) === k; })[0] || list.filter(function(c){ return c && k && (low(c.name) === low(k) || low(c.company) === low(k)); })[0] || null; }
 function isPm(c){ return !!c && /^(property[_ ]?manager|pm)$/i.test(s(c.type)); }
 /* patch PMCARE: the 🚨 row says who was reached and what they answered */
-function emWord(d, r){ var t = arr(d.trades).filter(function(x){ return x.id === r.trade; })[0]; return '🚨 ' + esc(t ? t.label : 'Emergency') + ' emergency'; }
+function emWord(d, r){ var t = arr(d.trades).filter(function(x){ return x.id === r.trade; })[0]; return (r.asap ? '🚨 EMERGENCY: ' : '🔧 Service call, ' + esc(String(r.when || 'within 24 to 48 hours').toLowerCase()) + ': ') + esc(t ? t.label : 'Other'); }
 function emLine(d, r){
   var c = arr(d.care).filter(function(x){ return x.id === r.id; })[0]; if (!c) return '';
-  var how = [c.text ? 'text' : '', c.mail ? 'e-mail' : ''].filter(Boolean).join(' + ');
-  return '<div data-gcpm-em="' + esc(r.id) + '">' + (c.answer === 'going' ? '<span class="pill">✅ ' + esc(c.to) + ' is on the way</span>' : c.answer === 'cant' ? '<span class="pill r">❌ ' + esc(c.to) + ' can’t go — send someone else</span>' : c.to ? (how ? '<span class="pill y">' + esc(c.to) + ': ' + how + ' sent, no answer yet</span>' : '<span class="pill r">Could not reach ' + esc(c.to) + '</span>') : '<span class="pill r">Nobody set for this trade — call someone</span>') + '</div>';
+  var how = [c.text ? 'text' : c.held ? 'text at 7 AM' : '', c.mail ? 'e-mail' : ''].filter(Boolean).join(' + ');
+  return '<div data-gcpm-em="' + esc(r.id) + '">' + (c.answer === 'going' ? '<span class="pill">✅ ' + esc(c.to) + (c.asap ? ' is on the way' : ' has it') + '</span>' : c.answer === 'cant' ? '<span class="pill r">❌ ' + esc(c.to) + ' can’t go — send someone else</span>' : c.to ? (how ? '<span class="pill y">' + esc(c.to) + ': ' + how + ' sent, no answer yet</span>' : '<span class="pill r">Could not reach ' + esc(c.to) + '</span>') : '<span class="pill r">Nobody set for this trade — call someone</span>') + '</div>';
 }
 function careHtml(d, p){
   var sp = arr(p.specs).filter(function(x){ return s(x.value); }).map(function(x){ return esc(x.label) + ': <b style="color:#1f2937;font-size:inherit">' + esc(x.value) + '</b>'; }).join(' · '), mt = maintLine(d, p.id);
@@ -176,12 +176,48 @@ function cardHtml(d){
       + (g.id ? careHtml(d, g.p) : '')
       + g.jobs.map(function(j){ return '<div class="m">🏗 <b style="color:#1f2937">' + esc(j.name) + '</b> — ' + esc(j.status) + (j.next ? ' · next ' + esc(dt(j.next)) : '') + '</div>'; }).join('')
       + (g.id ? '<button type="button" class="b" data-gcpm-colors="' + esc(g.id) + '">🎨 Colors</button><button type="button" class="b" data-gcpm-board="' + esc(g.id) + '">💬 Board' + (un ? '<span class="bad">' + un + '</span>' : '') + '</button>' : '') + '</div>'; }).join('') : '<div class="m">No properties yet — add them with ✏️ (or the manager adds them in the portal).</div>');
+  /* patch PMPLANS (owner 12/22): what is on their 📋 Maintenance plan; a file added here is on their portal at once */
+  var pls = arr(d.plans);
+  h += '<h4>📋 Maintenance plan & documents on their portal (' + pls.filter(function(x){ return x.shown; }).length + ')</h4>' + (pls.length ? pls.map(function(x){ var pr = props.filter(function(y){ return y.id === x.propId; })[0], job = /^job:/.test(x.id);
+    return '<div class="rq" data-gcpm-doc="' + esc(x.id) + '"><a href="' + esc(x.url) + '" target="_blank" rel="noopener" style="font-weight:700;color:#0f766e">' + (x.plan ? '📋 ' : '📄 ') + esc(x.name) + '</a>' + (x.shown ? '' : ' <span class="pill g">Hidden from them</span>') + '<div class="m">' + esc([pr ? pr.name : 'All properties', x.jobName ? 'from job ' + x.jobName : '', x.by, dt(x.at)].filter(Boolean).join(' · ')) + '</div>'
+      + (d.mayMaint ? '<button type="button" class="b" data-gcpm-dochide="' + esc(x.id) + '" data-on="' + (x.shown ? '' : '1') + '">' + (x.shown ? 'Hide from them' : 'Show them') + '</button>' + (job ? '' : '<button type="button" class="b" data-gcpm-docarch="' + esc(x.id) + '">Archive</button>') : '') + '</div>'; }).join('') : '<div class="m">Nothing yet. Add their plan here, or on one of their jobs.</div>')
+    + (d.mayMaint ? '<div><button type="button" class="b t" data-gcpm-docadd>＋ Add plan or document</button></div>' : '');
   var bud = arr(P.budget);
   h += '<h4>📅 Yearly budget items (' + bud.length + ')</h4>' + (bud.length ? '<table><tr><th>Item</th><th>Property</th><th>When</th>' + (d.money ? '<th>Their budget</th>' : '') + '<th>Status</th></tr>' + bud.map(function(b){ var p = props.filter(function(x){ return x.id === b.propId; })[0];
     return '<tr data-gcpm-bud="' + esc(b.id) + '"><td>' + esc(b.item) + '</td><td>' + esc(p ? p.name : 'All') + '</td><td>' + esc(b.when) + '</td>' + (d.money ? '<td>' + esc(usd(b.amount)) + '</td>' : '') + '<td>' + esc(b.status) + '</td></tr>'; }).join('') + '</table>' : '<div class="m">None yet.</div>');
   var gun = Number((d.unread || {}).gen) || 0;
-  h += '<div><button type="button" class="b t" data-gcpm-edit>✏️ Properties & budget</button>' + (d.mayMaint ? '<button type="button" class="b t" data-gcpm-maint>🧰 Who handles emergencies</button>' : '') + '<button type="button" class="b" data-gcpm-board="gen">💬 General board' + (gun ? '<span class="bad">' + gun + '</span>' : '') + '</button><button type="button" class="b" data-gcpm-reload>↻</button></div>';
+  h += '<div><button type="button" class="b t" data-gcpm-edit>✏️ Properties & budget</button>' + (d.mayMaint ? '<button type="button" class="b t" data-gcpm-maint>🧰 Who handles emergencies & service calls</button>' : '') + '<button type="button" class="b" data-gcpm-board="gen">💬 General board' + (gun ? '<span class="bad">' + gun + '</span>' : '') + '</button><button type="button" class="b" data-gcpm-reload>↻</button></div>';
   return h;
+}
+/* patch PMPLANS: ＋ Add plan or document → which property → files → stored → on their portal */
+function docSheet(cid, d, after){
+  var props = arr((d.profile || {}).properties);
+  var sh = sheet('📋 Add plan or document', '<div class="m">The property manager sees these on their portal right away. Never put sub bids, costs or our own papers here.</div><label class="gcpm-l">Property</label><select data-gcpm-docprop>' + (props.length ? (props.length > 1 ? '<option value="?">Pick the property…</option>' : '') : '') + props.map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('') + '<option value="">All properties</option></select><label class="gcpm-l">Files</label><input type="file" multiple data-gcpm-docfiles accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"><label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" checked data-gcpm-docplan style="width:20px;min-height:20px"> This is their maintenance plan</label><div class="gcpm-err" data-gcpm-err></div><button type="button" class="gcpm-go" data-gcpm-docsave>Add to their portal</button>');
+  var q = function(x){ return sh.el.querySelector(x); }, err = q('[data-gcpm-err]'), go = q('[data-gcpm-docsave]');
+  go.onclick = function(){
+    var fs = Array.prototype.slice.call(q('[data-gcpm-docfiles]').files || []), out = [], bad = []; err.textContent = '';
+    if (!fs.length) { err.textContent = 'Pick at least one file.'; return; }
+    if (q('[data-gcpm-docprop]').value === '?') { err.textContent = 'Pick the property it belongs to.'; return; }
+    if (typeof W._gcStoreFile !== 'function') { err.textContent = 'The CRM is still loading. Try again in a moment.'; return; }
+    go.disabled = true; var i = 0;
+    (function next(){
+      if (i >= fs.length) {
+        if (!out.length) { go.disabled = false; go.textContent = 'Add to their portal'; err.textContent = 'Not saved: ' + bad.join(', ') + '. Try again.'; return; }
+        go.textContent = 'Saving…';
+        api({ action: 'staff-docs-add', cid: cid, files: out }).then(function(j){ go.disabled = false; go.textContent = 'Add to their portal'; if (!j.ok) { err.textContent = j.error; return; } if (bad.length) { err.textContent = 'These did not upload: ' + bad.join(', '); after(); return; } sh.close(); toast('✓ On their portal'); after(); }); return; }
+      var f = fs[i++]; go.textContent = 'Uploading ' + i + ' of ' + fs.length + '…';
+      Promise.resolve().then(function(){ return W._gcStoreFile(f, { kind: 'doc', name: f.name }); }).then(function(m){ if (m && m.ref) out.push({ name: f.name, ref: m.ref, hash: m.hash || '', type: m.type || f.type, size: m.size || f.size, propId: q('[data-gcpm-docprop]').value, plan: q('[data-gcpm-docplan]').checked }); else bad.push(f.name); }, function(){ bad.push(f.name); }).then(next);
+    })();
+  };
+}
+/* a job's own document: hide / show it for the property manager (the file stays on the job) */
+function jobDocOff(id, off){
+  var t = new Date().toISOString(), map = function(l){ return l.map(function(x){ return x && s(x.id) === id ? Object.assign({}, x, { pmPlanOff: off, updatedAt: t, savedAt: t }) : x; }); };
+  return Promise.resolve().then(function(){ return W.idbGet ? W.idbGet('projectDocs') : null; }).catch(function(){ return null; }).then(function(l){
+    if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = null; } }
+    if (!Array.isArray(l)) l = arr((W._crm || {}).projectDocs); if (!l.some(function(x){ return x && s(x.id) === id; })) return false;
+    var n = map(l); try { if (W._setProjectDocs) W._setProjectDocs(function(p){ return Array.isArray(p) ? map(p) : n; }); } catch (e) {} try { if (W._crm) W._crm.projectDocs = n; } catch (e) {}
+    return Promise.resolve(W.idbSet ? W.idbSet('projectDocs', n) : null).catch(function(){}).then(function(){ return W._supaUpsert ? W._supaUpsert('projectDocs', n) : null; }).then(function(){ return true; }); });
 }
 function decorate(idOrName){
   var c = findCust(idOrName); if (!c || c._pseudo || !isPm(c)) return;
@@ -198,6 +234,12 @@ function decorate(idOrName){
     else if (b.hasAttribute('data-gcpm-colors') && el._d) colorSheet(s(c.id), el._d, b.getAttribute('data-gcpm-colors'), load);
     else if (b.hasAttribute('data-gcpm-maint') && el._d) maintSheet(s(c.id), el._d, load);
     else if (b.hasAttribute('data-gcpm-edit') && el._d) editSheet(s(c.id), el._d, load);
+    else if (b.hasAttribute('data-gcpm-docadd') && el._d) docSheet(s(c.id), el._d, load);
+    else if (b.hasAttribute('data-gcpm-dochide') || b.hasAttribute('data-gcpm-docarch')) {
+      var id = b.getAttribute('data-gcpm-dochide') || b.getAttribute('data-gcpm-docarch'), arch = b.hasAttribute('data-gcpm-docarch'), on = b.getAttribute('data-on') === '1'; b.disabled = true; b.textContent = 'Saving…';
+      var done = function(ok, m){ if (!ok) toast(m || 'Not saved. Try again.', true); load(); };
+      if (/^job:/.test(id)) jobDocOff(id.slice(4), !on).then(function(ok){ done(ok); }, function(){ done(false); }); else api(arch ? { action: 'staff-doc-set', cid: s(c.id), id: id, archived: true } : { action: 'staff-doc-set', cid: s(c.id), id: id, portal: on }).then(function(j){ done(j.ok, j.error); });
+    }
     else if (b.hasAttribute('data-gcpm-reload')) load();
   });
   load();

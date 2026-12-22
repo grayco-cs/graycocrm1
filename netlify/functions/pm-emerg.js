@@ -23,12 +23,12 @@ async function show(tok, code){
   const d = await PC.pageRow(tok); if (!d) return page(404, OFF);
   const r = d.row, a = r.answer && r.answer.a, ct = r.contact && (r.contact.name || r.contact.phone) ? r.contact : null;
   const form = function(v, cls, label){ return '<form method="post"><input type="hidden" name="t" value="' + esc(r.tok) + '"><input type="hidden" name="a" value="' + v + '"><button class="' + cls + '">' + label + '</button></form>'; };
-  return page(code || 200, '<div class="top">🚨 ' + esc(d.T.label) + ' emergency</div>'
+  return page(code || 200, '<div class="top"' + (r.asap ? '' : ' style="background:#B45309"') + '>' + (r.asap ? '🚨 EMERGENCY: ' : '🔧 ' + require('./_lib/pmcare.js').WHEN[require('./_lib/pmcare.js').whenOf(r.when)].t + ': ') + esc(d.T.label) + '</div>'
     + '<div class="c"><div class="l">Where / Dónde</div><div class="p">' + esc(d.place) + '</div>' + (r.address ? '<a class="map" rel="noopener noreferrer" href="https://www.google.com/maps/search/?api=1&amp;query=' + encodeURIComponent(r.address) + '">🗺 Directions / Cómo llegar</a>' : '') + '</div>'
     + '<div class="c"><div class="l">What is wrong / Qué pasa</div><div>' + esc(r.what).replace(/\n/g, '<br>') + '</div>' + (r.access ? '<div class="l" style="margin-top:10px">Access / Acceso</div><div>' + esc(r.access) + '</div>' : '') + d.photos.map(function(u){ return '<img alt="Photo" src="' + esc(u) + '">'; }).join('') + '</div>'
-    + (a === 'going' ? '<div class="ok">✓ GrayCo knows you are on the way. / GrayCo ya sabe que va en camino.</div>' + form('cant', 'no', '❌ I can’t go now / No puedo ir')
+    + (a === 'going' ? '<div class="ok">✓ ' + (r.asap ? 'GrayCo knows you are on the way. / GrayCo ya sabe que va en camino.' : 'GrayCo knows you have this one. / GrayCo ya sabe que usted va.') + '</div>' + form('cant', 'no', '❌ I can’t go now / No puedo ir')
       : a === 'cant' ? '<div class="bad">GrayCo knows you can’t go and is finding someone else.</div>' + form('going', 'go', '✅ I can go / Sí voy')
-      : form('going', 'go', '✅ On my way / Voy en camino') + form('cant', 'no', '❌ I can’t go / No puedo ir'))
+      : form('going', 'go', r.asap ? '✅ On my way / Voy en camino' : '✅ I’ll take it / Yo voy') + form('cant', 'no', '❌ I can’t go / No puedo ir'))
     + (ct ? '<div class="c"><div class="l">On site</div><div>' + esc(ct.name) + '</div>' + (ct.phone ? '<a class="call" href="tel:' + esc(ct.phone) + '">📞 Call them</a>' : '') + '</div>' : '')
     + '<a class="call" href="tel:9015828255">📞 GrayCo emergency line</a>');
 }
