@@ -139,7 +139,7 @@ function run(){
     var mine = {}; ST.pend.forEach(function(p){ p.files.forEach(function(f){ if (f.docId) mine[f.docId] = 1; }); });
     sw.replaced.forEach(function(x){ if (!mine[x.signed.id] && String(x.signed.pid) === openPid()) toast('✍ Signed copy in — the unsigned “' + s(x.targets[0].name) + '” is archived (off the portals). ↩ Restore is on the job’s documents.'); });
     ST.docs = list; paintCard(); paintJob();
-    return save(list, ids).then(function(n){ ST.saved += n || 0; });
+    return save(list, ids).then(function(n){ ST.saved += n || 0; if (n && W._gcEstSigned) W._gcEstSigned.sync(); });   /* patch ESTSIGNED: the estimate that copy signs */
   }).then(function(){ ST.sig = sigNow(); paintCard(); paintJob(); return ST.last; });
 }
 function sigNow(){ var loc = docsLocal(), mx = ''; loc.forEach(function(d){ var u = s(d.updatedAt || d.savedAt || d.uploadedAt); if (u > mx) mx = u; }); return loc.length + '|' + mx + '|' + ST.pend.map(function(p){ return p.files.map(function(f){ return f.docId + ':' + f.tick; }).join(','); }).join(';'); }

@@ -388,6 +388,18 @@ try {
   /* ── sending: the page hidden / left ── */
   try { D.addEventListener('visibilitychange', function(){ try { if (D.hidden) { hiddenSeen = true; trigger('hide'); } } catch (e) {} }); } catch (e) {}
   try { W.addEventListener('pagehide', function(){ trigger('hide'); }); } catch (e) {}
+  /* the black screen after coming back (owner 12/22, his iPhone): the phone dropped the app from memory while it was away (the next open finds
+     the mark a normal close takes off), or the app is awake and nothing is drawn for 5 s. Only written down — nothing is reloaded here. */
+  try {
+    var AK = 'gc_fw_away', LSO = W.localStorage, aw = JSON.parse(LSO.getItem(AK) || 'null'); LSO.removeItem(AK);
+    if (aw && aw.at && Date.now() - aw.at < 432e5) { var am = Math.round((Date.now() - aw.at) / 60000); add({ k: 'blank', m: 'the phone dropped the app while it was in the background, the page opened from the start again (away ' + (am < 2 ? 'under 2' : am < 15 ? 'under 15' : 'over 15') + ' min)', ms: pnow() }, true); }
+    D.addEventListener('visibilitychange', function(){ try {
+      if (D.hidden) { LSO.setItem(AK, JSON.stringify({ at: Date.now() })); return; }
+      LSO.removeItem(AK); var drew = false; try { W.requestAnimationFrame(function(){ drew = true; }); } catch (e) { drew = true; }
+      NST.call(W, function(){ if (!drew && !D.hidden) add({ k: 'blank', m: 'came back to the app and nothing was drawn for 5 s', ms: 5000 }, true); }, 5000);
+    } catch (e) {} });
+    W.addEventListener('pagehide', function(){ try { LSO.removeItem(AK); } catch (e) {} });
+  } catch (e) {}
   /* a tap is an event too: a queued problem (a slow open, a dead tap) goes out with it once 60 s have passed */
   try { D.addEventListener('pointerdown', function(){ try { if (QN && (sentN === 0 || Date.now() - lastSend >= GAP)) send(false); } catch (e) {} }, true); } catch (e) {}
 
@@ -36475,6 +36487,7 @@ function doSaveAndProposal(update){
   }, 600);
 }
 function doSave(update){
+  try{ var _esr=window._gcEstSigned&&openSlots[activeSlot]&&estimates.filter(function(x){return x&&x.id===openSlots[activeSlot]._savedEstId;})[0]; if(_esr&&window._gcEstSigned.is(_esr)){ closeModal('save-modal'); return false; } }catch(_ese){}   /* patch ESTSIGNED: a signed estimate is never saved over */
   closeModal('save-modal');saveSlotState();
   if(window._gcPayTerms&&window._gcPayTerms.builderBlock&&window._gcPayTerms.builderBlock()){ return false; }   /* patch PAYTERMS: the payment schedule must add up to 100% */
   try{ if(window._gcMathOnSave) window._gcMathOnSave(); }catch(_ms){}   /* patch ESTMATH */
@@ -36508,7 +36521,7 @@ function doSave(update){
       if(_versions.length>50) _versions=_versions.slice(_versions.length-50);
     }
     var _carry={};
-    ['lowBidLog','lowBidSF',/* patch LOWBID */'fromPlan','pbPlanName','pbWritten','pbDeleted','pbArchived','pbTotals','pbSyncedAt','leadId',/* patch PBEST */'pid','estBuilderId','pdf','pdfDocId','pdfId','pdfName','pdfAt','_sentAt','sentAt','sentTo','createdAt','firstSavedAt','source','_proposalDocId','proposalDocId','contractId','jobId','winner','won','_winner','pm','pmName','pmEmail','proposalTemplate','propTerms','payTerms','drawPlan','clientPhone'].forEach(function(k){ if(_prev[k]!==undefined && est[k]===undefined) _carry[k]=_prev[k]; });   /* patch ESTMATH2 */
+    ['lowBidLog','lowBidSF',/* patch LOWBID */'fromPlan','pbPlanName','pbWritten','pbDeleted','pbArchived','pbTotals','pbSyncedAt','leadId',/* patch PBEST */'pid','estBuilderId','pdf','pdfDocId','pdfId','pdfName','pdfAt','_sentAt','sentAt','sentTo','createdAt','firstSavedAt','source','_proposalDocId','proposalDocId','contractId','jobId','winner','won','_winner','pm','pmName','pmEmail','proposalTemplate','propTerms','payTerms','drawPlan','clientPhone',/* patch ESTSIGNED */'sentPdfs','sentPdf','sentDate','sentBy','sentVia','portalPostedAt','portalShare','portalHide','customerSees','customerSeesBy','customerSeesAt','sourceRef','sourceName','sourceType','sourceHash','estin','quick','version','versionOf','versionFrom','versionAt','versionBy','createdBy','autoPO','signedTwinKeep','statusBefore'].forEach(function(k){ if(_prev[k]!==undefined && est[k]===undefined) _carry[k]=_prev[k]; });   /* patch ESTMATH2 */
     Object.assign(est, _carry);
     est.versions=_versions;
     est.versionNo=_versions.length+1;
@@ -39746,7 +39759,7 @@ function loadSlotState(){
   qs('ej-name').value=f.name||'';qs('ej-gc').value=f.gc||'';qs('ej-num').value=f.num||'';
   if(window._gcSetEstPick) window._gcSetEstPick(qs('ej-est'), f.estimator); else qs('ej-est').value=f.estimator||((window._gcLeadEstimator&&window._gcLeadEstimator()||{}).name||(window._gcMeNow&&window._gcMeNow.name)||'');qs('ej-date').value=f.date||new Date().toISOString().split('T')[0];
   try{ if(qs('ej-due'))qs('ej-due').value=f.due||''; if(qs('ej-subto-company'))qs('ej-subto-company').value=f.subToCompany||''; if(qs('ej-subto-contact'))qs('ej-subto-contact').value=f.subToContact||''; if(qs('ej-subto-email'))qs('ej-subto-email').value=f.subToEmail||''; }catch(e){}
-  qs('ej-status').value=f.status||'Draft';qs('ej-notes').value=f.notes||'';
+  (function(b,v){ if(!Array.prototype.some.call(b.options||[],function(o){return o.value===v||o.text===v;})){ var o=document.createElement('option');o.value=v;o.textContent=v;b.appendChild(o); } b.value=v; })(qs('ej-status'),f.status||'Draft');qs('ej-notes').value=f.notes||'';
   if(qs('ej-address'))qs('ej-address').value=f.address||'';
   if(qs('ej-po'))qs('ej-po').value=f.po||'';
   if(qs('ej-state'))qs('ej-state').value=f.state||'';   /* patch STATELIC */
@@ -152081,6 +152094,7 @@ function viewer(title, sub, body, kind, warn){
   ov.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:#0f2440;color:#fff;flex-wrap:wrap">'
     + '<button id="gc-est-pdf-back" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer">← Back</button>'
     + '<div style="flex:1;min-width:150px"><div style="font-weight:800;font-size:14px">' + esc(title) + '</div><div style="font-size:11px;color:#9ab">' + esc(sub || '') + '</div></div>'
+    + (window._gcEstSigned ? window._gcEstSigned.viewerBtn('') : '')   /* patch ESTSIGNED: ✏ Edit estimate */
     + '<a id="gc-est-pdf-tab" href="' + esc(url) + '" target="_blank" rel="noopener" style="background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px;padding:8px 12px;font-weight:700;font-size:12px">Open in new tab</a>'
     + '<button id="gc-est-pdf-x" style="background:#e5e7eb;color:#111;border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer">Close</button></div>'
     + (warn ? '<div id="gc-est-pdf-warn" style="background:#fef3c7;color:#92400e;font-weight:800;font-size:13px;padding:8px 12px">' + esc(warn) + '</div>' : '')
@@ -152106,6 +152120,7 @@ function currentDoc(est){
 }
 window._gcEstPdfOpen = async function(est){
   if(!est) return null;
+  if(window._gcEstSigned){ window._gcEstSigned.cur(est.id); if(window._gcEstSigned.is(est) && window._gcEstSigned.open(est.id)) return null; }   /* patch ESTSIGNED */
   var copies = await window._gcEstSentCopies(est);
   var title = (est.name || 'Estimate') + (est.num ? ' · #' + est.num : '');
   if(copies.length === 1){ var c = copies[0]; return viewer(title, (c.to ? 'Sent ' + fmtDay(c.at) + ' to ' + c.to : 'Saved ' + fmtDay(c.at)) + ' · the copy on file', c.body, c.kind, ''); }
@@ -188836,13 +188851,14 @@ function allEsts(){
   var by = {};
   crmList().forEach(function(e){ if (e && e.id) { var o = by[e.id]; if (!o || stamp(e) > stamp(o)) by[e.id] = e; } });
   arr(bEsts()).forEach(function(e){ if (!e || !e.id || e._isDraft || /^draft_/.test(e.id)) return; var o = by[e.id]; if (o ? stamp(e) > stamp(o) : realWork(e)) by[e.id] = e; });
-  var out = Object.keys(by).map(function(k){ return by[k]; }).filter(function(e){ return !e._isDraft && !/^draft_/.test(e.id) && !isMarker(e) && !e.isTemplate && s(e.status) !== 'template' && !dead(e.id); });
+  var out = Object.keys(by).map(function(k){ return by[k]; }).filter(function(e){ return !e._isDraft && !/^draft_/.test(e.id) && !isMarker(e) && !e.isTemplate && s(e.status) !== 'template' && !dead(e.id) && !s(e.signedReplacedBy); });   /* patch ESTSIGNED: an unsigned version whose signed one took its place */
   try { if (typeof W._gcEstFold === 'function') { var f = W._gcEstFold(out); if (Array.isArray(f) && f.length) out = f.filter(function(e){ return e && !dead(e.id); }); } } catch (e) {}
   return out;
 }
 var CLOSED = /^(won|lost|signed|accepted|approved|awarded|contract|declined|rejected|cancel+ed|dead|archived|closed|void)/i;
-function isOpen(e){ return !CLOSED.test(s(e && e.status)); }
-function statusOf(e){ var st = s(e && e.status) || 'Draft'; return st.charAt(0).toUpperCase() + st.slice(1); }
+function esIs(e){ try { return !!(e && W._gcEstSigned && W._gcEstSigned.is(e)); } catch (x) { return false; } }   /* patch ESTSIGNED */
+function isOpen(e){ return !CLOSED.test(s(e && e.status)) && !esIs(e); }
+function statusOf(e){ var st = esIs(e) ? 'Signed' : s(e && e.status) || 'Draft'; return st.charAt(0).toUpperCase() + st.slice(1); }
 function proj(pid){ pid = s(pid); if (!pid) return null; try { return arr(W._crm && W._crm.projects).filter(function(p){ return p && s(p.id) === pid; })[0] || null; } catch (e) { return null; } }
 function sellOf(e){
   var v = num(e.totalCharge) || num(e.total) || num(e.amount) || num(e.sellPrice);
@@ -188902,6 +188918,7 @@ function curRec(){ var sl = bSlot(), id = sl && sl._savedEstId; if (!id) return 
 var pushThrottle = {};
 function silentSave(why){
   if (!bReady()) return false;
+  if (esIs(curRec())) return false;   /* patch ESTSIGNED: a signed estimate is never saved over */
   var name = fld('ej-name'); if (!name || !bLines().length) return false;
   var sl = bSlot(); if (!sl) return false;
   var sess = M.sess || (newSess(sl._savedEstId), M.sess);
@@ -188942,6 +188959,7 @@ function autosaveTick(){
   if (M.mode !== 'edit' || view() !== 'estbuilder' || !bReady()) return;
   try { var sm = D.getElementById('save-modal'); if (sm && sm.classList.contains('open')) { M.skip = 'Save box open'; return; } } catch (e) {}   /* the builder's own Save box: it does that save */
   if (!M.sess) newSess((bSlot() || {})._savedEstId);
+  try { if (W._gcEstSigned && W._gcEstSigned.paintBuilder(curRec())) { M.skip = 'signed: to look at only'; return; } } catch (e) { warn(e); }   /* patch ESTSIGNED */
   var sg = sigNow(); if (!sg) { M.skip = 'no builder'; return; }
   /* a new estimate has nothing to protect: it is saved as soon as it has a name and a line */
   var isNew = !((bSlot() || {})._savedEstId);
@@ -188972,7 +188990,7 @@ function openEst(id){
       if (b) { var i = be.indexOf(b); be[i] = copy; } else be.unshift(copy);
     }
     if (!b && !c) { toast('That estimate is not on this computer yet.', true); return; }
-    W.loadEst(id);
+    W.loadEst(id); try { if (W._gcEstSigned) W._gcEstSigned.paintBuilder(curRec()); } catch (e) { warn(e); }   /* patch ESTSIGNED */
   });
 }
 function newEst(pid, ctx){   /* patch PORTALSTAGE: + ctx { leadId, by, name, client, address } — 📐 Start estimate on a lead */
@@ -189007,7 +189025,7 @@ function delCur(ok){
   M.sess = null; toast('🗑 Deleted.'); toList();
 }
 function pdf(){
-  flush(); var rec = curRec();
+  flush(); var rec = curRec(); if (rec && esIs(rec) && W._gcEstSigned.open(rec.id)) return;   /* patch ESTSIGNED: the signed copy */
   if (!rec) { try { W.printEst(); } catch (e) {} return; }
   later(function(){ try { if (W._gcEstPdfOpenId) W._gcEstPdfOpenId(rec.id); else W.printEst(); } catch (e) { warn(e); } }, 300);
 }
@@ -189021,6 +189039,7 @@ function linkJob(){
 function send(){
   flush();
   var rec = curRec(); if (!rec) { toast('Give it a name and at least one line first.'); return; }
+  if (esIs(rec)) { toast('This estimate is signed. To add something, make a 🔁 change order.'); return; }   /* patch ESTSIGNED */
   /* patch ESTPDF: ONE send — the profile, the customer features, the PDF stored first, from the PM's e-mail, into the portal */
   if (W._gcEstPdf && typeof W._gcEstPdf.openSend === 'function') { later(function(){ W._gcEstPdf.openSend(rec.id, { after: function(j){ if (j && j.ok && M.sess && !M.sess.pid) { var r2 = curRec(); if (r2 && r2.pid) M.sess.pid = r2.pid; } } }); }, 400); return; }
   /* the portal signature flow (patch AUTO5): the job (made when there is none), the e-mail to sign on ✅ Approvals */
@@ -189148,10 +189167,11 @@ function newOrOpenTab(t){ goTab(); intent(); whenReady(function(){ try { W.sw(t,
 /* the builder's bar (patch RP's #gc-est-bar) */
 function paintBar(){
   var b = D.getElementById('gc-est-bar'); if (!b || view() !== 'estbuilder') return;
+  try { if (W._gcEstSigned) W._gcEstSigned.paintBuilder(curRec()); } catch (e) { warn(e); }   /* patch ESTSIGNED */
   var back = b.querySelector('button'); if (back && back.textContent !== '← All estimates') { back.textContent = '← All estimates'; back.setAttribute('aria-label', 'Back to all estimates'); }
   var spans = b.querySelectorAll(':scope > span'), rec = curRec(), nm = fld('ej-name') || (rec && rec.name) || 'New estimate';
   if (spans[0]) { var t = '📐 ' + nm; if (spans[0].textContent !== t) spans[0].textContent = t; }
-  if (spans[1]) { var w = rec ? whoOf(rec) : null, sub = [statusOf(rec || { status: fld('ej-status') || 'Draft' }), w && w.job ? 'Job: ' + w.job + (w.po ? ' · PO ' + w.po : '') : 'No job linked yet', 'saves by itself'].join(' · '); if (spans[1].textContent !== sub) spans[1].textContent = sub; }
+  if (spans[1]) { var w = rec ? whoOf(rec) : null, sub = [statusOf(rec || { status: fld('ej-status') || 'Draft' }), w && w.job ? 'Job: ' + w.job + (w.po ? ' · PO ' + w.po : '') : 'No job linked yet', esIs(rec) ? 'to look at only' : 'saves by itself'].join(' · '); if (spans[1].textContent !== sub) spans[1].textContent = sub; }
   var acts = D.getElementById('gc-est3-acts');
   if (!acts) {
     acts = D.createElement('span'); acts.id = 'gc-est3-acts';
@@ -189211,7 +189231,8 @@ function listHost(){
       var ac = t.closest('[data-ac]'); if (ac) { ev.stopPropagation(); var id = ac.getAttribute('data-id'), k = ac.getAttribute('data-ac');
         if (k === 'open') openEst(id);
         else if (k === 'del') delId(id);   /* patch VAS2 */
-        else if (k === 'pdf') { try { if (W._gcEstPdfOpenId) W._gcEstPdfOpenId(id); } catch (e) { warn(e); } }
+        else if (k === 'co') { if (W._gcEstSigned) W._gcEstSigned.changeOrder(id); }   /* patch ESTSIGNED */
+        else if (k === 'pdf') { try { if (W._gcEstSigned && W._gcEstSigned.is(id) && W._gcEstSigned.open(id)) return; if (W._gcEstPdfOpenId) W._gcEstPdfOpenId(id); } catch (e) { warn(e); } }
         else if (k === 'job') { var p = proj(ac.getAttribute('data-pid')); if (p && W._openJobDetail) { W._openJobDetail(p); if (W._setView) W._setView('projects'); } }
         else if (k === 'up') { openEst(id); later(function(){ whenReady(function(){ var fl = flagsOf(curRec() || {}, bLines()); fl.forEach(function(x){ try { W.ul(x.lineId, 'cost', x.price); } catch (e) {} var l = bLines().filter(function(y){ return y && String(y.id) === x.lineId; })[0]; if (l) l._priceOkAt = nowIso(); }); if (fl.length) toast('Updated ' + fl.length + ' price' + (fl.length === 1 ? '' : 's') + '.'); }); }, 700); }
         return; }
@@ -189272,7 +189293,7 @@ function renderList(force){
   Array.prototype.forEach.call(h.querySelectorAll('#gc-est3-chips button'), function(b){ var on = b.getAttribute('data-f') === M.fStatus; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
   var q = low(M.q);
   var rows = all.map(function(e){ return { e: e, w: whoOf(e), fl: flagsOf(e) }; }).filter(function(x){
-    var e = x.e, st = low(e.status || 'draft');
+    var e = x.e, st = esIs(e) ? 'signed' : low(e.status || 'draft');   /* patch ESTSIGNED */
     if (M.fStatus === 'open' && !isOpen(e)) return false;
     if (M.fStatus === 'Draft' && st !== 'draft') return false;
     if (M.fStatus === 'Submitted' && !/submitted|sent|pending/.test(st)) return false;
@@ -189317,8 +189338,8 @@ function renderList(force){
       '<div class="c2">' + (w.job ? '<div class="m">Job</div><div>' + esc(w.job) + (w.po ? ' · PO ' + esc(w.po) : '') + '</div>' : '<div class="m">No job linked</div>') + '<div class="m">' + esc([w.pm ? 'PM ' + w.pm : '', w.est && w.est !== w.pm ? 'Est. ' + w.est : ''].filter(Boolean).join(' · ')) + '</div></div>' +
       '<div class="c3"><span class="st ' + cls + '">' + esc(st) + '</span><div class="m" title="Last updated ' + esc(stamp(e).slice(0, 10)) + '">Created ' + esc(dayLbl(createdOf(e)) || '—') + '</div></div>' +
       '<div class="t">' + (sell ? money(sell) : '—') + (mg != null ? '<div class="m">' + mg + '% margin</div>' : '') + '</div>' +
-      '<div class="ac"><button type="button" class="o" data-ac="open" data-id="' + esc(e.id) + '">Open</button>' + (canDel(e) ? '<button type="button" class="del" data-ac="del" data-id="' + esc(e.id) + '" title="Delete (Recently deleted keeps it 30 days)" aria-label="Delete estimate ' + esc(e.name || e.num) + '">🗑</button>' : '') + '<button type="button" data-ac="pdf" data-id="' + esc(e.id) + '">📄 PDF</button>' +
-        (x.fl.length ? '<button type="button" data-ac="up" data-id="' + esc(e.id) + '">Update prices</button>' : '') +
+      '<div class="ac"><button type="button" class="o" data-ac="open" data-id="' + esc(e.id) + '">' + (esIs(e) ? '👁 Look' : '✏ Edit') + '</button>' + (esIs(e) ? '<button type="button" data-ac="co" data-id="' + esc(e.id) + '">🔁 Change order</button>' : '') + (canDel(e) && !esIs(e) ? '<button type="button" class="del" data-ac="del" data-id="' + esc(e.id) + '" title="Delete (Recently deleted keeps it 30 days)" aria-label="Delete estimate ' + esc(e.name || e.num) + '">🗑</button>' : '') + '<button type="button" data-ac="pdf" data-id="' + esc(e.id) + '">' + (esIs(e) ? '✍️ Signed copy' : '📄 PDF') + '</button>' +
+        (x.fl.length && !esIs(e) ? '<button type="button" data-ac="up" data-id="' + esc(e.id) + '">Update prices</button>' : '') +
         (w.p ? '<button type="button" data-ac="job" data-id="' + esc(e.id) + '" data-pid="' + esc(w.p.id) + '">Job</button>' : '') + '</div></div>';
   };
   box.innerHTML = order.slice(0, 400).map(function(g){
@@ -233707,6 +233728,7 @@ function openSend(estId, opts){   /* patch ESTSEND */
   if (!estId) { pickEstimate(function(id){ openSend(id, opts); }, opts.pid, opts); return; }   /* SENDEST2: 📎 Upload a PDF estimate on top */
   var e = estById(estId);
   if (!e) { toast('Estimate not found — open it once, then Send.', true); return; }
+  if (W._gcEstSigned && W._gcEstSigned.is(e)) { toast('This estimate is signed. To add something, make a 🔁 change order.', true); return; }   /* patch ESTSIGNED */
   if (!/@grayco-cs\.com$/.test(myEmail())) { toast('Sign in with your @grayco-cs.com account to send from the CRM.', true); return; }
   if (!profileOk(e, function(){ openSend(estId, opts); })) return;
   var v = profileOf(e), p = v.p, prof = (S.profile && S.profile[e.id]) || {};
@@ -233951,6 +233973,7 @@ function paintSlot(el, estId, pid){
     }
   } catch (x) {}
   try {
+    if (W._gcEstSigned && W._gcEstSigned.paintCard(el, estId)) return;   /* patch ESTSIGNED: a signed estimate */
     var e = estById(estId) || { id: estId }, v = versions(e), c = v[v.length - 1], h = '';
     if (c) {
       var seen = arr(S.views).filter(function(x){ return s(x.estId) === s(e.id) && s(x.at) >= s(c.sentAt || c.heldAt); }).map(function(x){ return s(x.at); }).sort()[0];
@@ -233968,7 +233991,7 @@ function paintSlot(el, estId, pid){
     (function(){ var cs = s(e.customerSees) === 'template' ? 'template' : 'pdf', lock = !!c || /sign|won|accept|contract/i.test(s(e.status));
       h += '<div class="gcep-cs" data-gc-cs="' + cs + '" style="flex-basis:100%;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12.5px"><b>Customer sees:</b>' + (lock ? '<span>' + (cs === 'template' ? 'Template' : 'PDF') + '</span>'
         : '<label><input type="radio" name="gcep-cs-' + esc(e.id) + '" data-ep="cs" data-v="pdf"' + (cs === 'pdf' ? ' checked' : '') + '> My PDF</label><label><input type="radio" name="gcep-cs-' + esc(e.id) + '" data-ep="cs" data-v="template"' + (cs === 'template' ? ' checked' : '') + '> Template version</label>') + '</div>'; })();
-    h += '<button type="button" class="gcep-sm" data-ep="edit">✏ Open estimate</button>';   /* patch ESTREVIEW: 📘 Make proposal (the 5-page layout) retired */
+    h += '<button type="button" class="gcep-sm" data-ep="edit" style="font-weight:700">✏ Edit estimate</button>';   /* patch ESTREVIEW: 📘 Make proposal (the 5-page layout) retired */
     var dr = draftsFor(e)[0];
     if (dr) h += '<div class="w" style="flex-basis:100%">✎ Unsaved changes from ' + esc(fmtDay(stampOf(dr))) + ' — <button type="button" class="gcep-sm" data-ep="dopen" data-d="' + esc(dr.id) + '">Open</button> <button type="button" class="gcep-sm" data-ep="ddisc" data-d="' + esc(dr.id) + '">Discard</button></div>';
     if (el.__h === h) return; el.__h = h;
@@ -234001,9 +234024,10 @@ function discardDraft2(did, estId){
   toast('Unsaved changes discarded.');
 }
 /* the title / the card: the sent PDF when there is one, else the editor (as before) */
-function openCard(estId, pid){ var e = estById(estId); if (e && current(e)) return view(estId); return openEditor(estId, pid); }
+function openCard(estId, pid){ var e = estById(estId); if (e && W._gcEstSigned && W._gcEstSigned.is(e) && W._gcEstSigned.open(e.id)) return null; if (e && current(e)) return view(estId); return openEditor(estId, pid); }
 function view(estId, verId){
   var e = estById(estId); if (!e) return null;
+  if (!verId && W._gcEstSigned && W._gcEstSigned.is(e) && W._gcEstSigned.open(e.id)) return null;   /* patch ESTSIGNED: the signed copy took its place */
   var v = versions(e), c = verId ? v.filter(function(x){ return s(x.id) === s(verId); })[0] : v[v.length - 1];
   if (!c) { toast('Not sent yet — no PDF has gone to the customer.'); return null; }
   sheetCss();
@@ -234011,7 +234035,7 @@ function view(estId, verId){
   var ov = D.createElement('div'); ov.id = 'gc-estpdf-view'; ov.setAttribute('data-gc-keep', '1');
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483250;background:rgba(6,12,20,.92);display:flex;flex-direction:column;font-family:Inter,Arial,sans-serif';
   ov.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:#0f2440;color:#fff;flex-wrap:wrap"><button type="button" data-x style="background:#334155;color:#fff;border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer">← Back</button>' +
-    '<div style="flex:1;min-width:160px"><div style="font-weight:800;font-size:14px">' + esc(e.name || 'Estimate') + ' — the PDF that was sent</div><div style="font-size:12px;color:#9ab" data-line>' + esc(verLine(c)) + (c.sha256 ? ' · ' + esc(c.sha256.slice(0, 10)) : '') + '</div></div>' +
+    '<div style="flex:1;min-width:160px"><div style="font-weight:800;font-size:14px">' + esc(e.name || 'Estimate') + ' — the PDF that was sent</div><div style="font-size:12px;color:#9ab" data-line>' + esc(verLine(c)) + (c.sha256 ? ' · ' + esc(c.sha256.slice(0, 10)) : '') + '</div></div>' + (W._gcEstSigned ? W._gcEstSigned.viewerBtn(e.id) : '') +
     (v.length > 1 ? '<button type="button" data-all style="background:#1e3a5f;color:#fff;border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer">All versions (' + v.length + ')</button>' : '') +
     '<a data-tab target="_blank" rel="noopener" style="background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px;padding:8px 12px;font-weight:700;font-size:12px">Open in new tab</a></div>' +
     '<div data-load style="color:#cbd5e1;padding:20px;font-size:14px">Opening the PDF…</div><iframe data-fr title="Sent estimate PDF" style="flex:1;width:100%;border:none;background:#fff;display:none"></iframe>';
@@ -234323,7 +234347,7 @@ later(function(){
   try { if (!(isAdmin()) || !signedIn()) return; var k = 'gc_estpdf_bf_day', d = today(); if (localStorage.getItem(k) === d) return; localStorage.setItem(k, d); backfill({ apply: true }); } catch (e) {}
 }, 45000);
 
-W._gcEstPdf = { makePdf: makePdf, openNewPdf: openNewPdf, uploadNew: uploadNew, showPdf: showPdf, standalone: standaloneApp, makeProposal: makeProposal, proposal5Html: proposal5Html, designDefault: designDefault, openSend: openSend, send: send, openUpload: openUpload, uploadSent: uploadSent, inPortal: inPortal, gateSheet: gateSheet, fromLine: fromLine, versions: versions, current: current, hasSend: hasSend, paintSlot: paintSlot, openCard: openCard, view: view, versionsList: versionsList, attach: attach,
+W._gcEstPdf = { makePdf: makePdf, openNewPdf: openNewPdf, uploadNew: uploadNew, showPdf: showPdf, standalone: standaloneApp, makeProposal: makeProposal, proposal5Html: proposal5Html, designDefault: designDefault, openSend: openSend, send: send, openUpload: openUpload, uploadSent: uploadSent, contentSig: contentSig, inPortal: inPortal, gateSheet: gateSheet, fromLine: fromLine, versions: versions, current: current, hasSend: hasSend, paintSlot: paintSlot, openCard: openCard, view: view, versionsList: versionsList, attach: attach,
   backfill: backfill, backfillPlan: backfillPlan, loadEvidence: loadEvidence, outside: outside, raCard: raCard, profileGaps: profileGaps, profileOf: profileOf, profileSheet: profileSheet,
   features: featureState, featureList: FEATURES, saveFeatures: saveFeatures, openFeatureDefaults: openFeatureDefaults, newCustomer: newCustomer, makeCustomer: makeCustomer,
   jobList: jobList, drafts: draftsFor, customerCopy: customerCopy, proposalHtml: proposalHtml, makePdf: makePdf, storeConfirmed: storeConfirmed, pull: pull, fold: fold, scrub: scrub,
@@ -234415,10 +234439,11 @@ function contracts(pid){
   return docs().filter(function(d){ return docOf(d, pid) && !docGone(d) && (s(d.ref) || s(d.dataUrl) || s(d.url)) && isSignedDoc(d); })
     .sort(function(a, b){ return s(b.signedAt || b.uploadedAt || b.uploaded).localeCompare(s(a.signedAt || a.uploadedAt || a.uploaded)); });
 }
-function signedDocFor(e){ var ids = {}; [e.id, e.estBuilderId].forEach(function(x){ if (s(x)) ids[s(x)] = 1; }); return docs().filter(function(d){ return ids[s(d.estimateId)] && !docGone(d) && s(d.ref) && isSignedDoc(d); })[0] || null; }
+function lock(e){ try { return W._gcEstSigned ? W._gcEstSigned.info(e) : null; } catch (x) { return null; } }   /* patch ESTSIGNED */
+function signedDocFor(e){ var g = lock(e); if (g && g.doc) return g.doc; var ids = {}; [e.id, e.estBuilderId].forEach(function(x){ if (s(x)) ids[s(x)] = 1; }); return docs().filter(function(d){ return ids[s(d.estimateId)] && !docGone(d) && s(d.ref) && isSignedDoc(d); })[0] || null; }
 function sentVersions(e){ try { return W._gcEstPdf && W._gcEstPdf.versions ? arr(W._gcEstPdf.versions(e)) : []; } catch (x) { return []; } }
 function statusOf(e){
-  var st = low(e.status);
+  var st = low(e.status); if (lock(e)) return 'signed';
   if (/sign|contract|won|accept|award/.test(st) || e.customerSigned === true || s(e.signedAt) || s(e.contractSignedAt)) return 'signed';
   if (/approv/.test(st)) return 'approved';
   if (/lost|declin|reject|cancel|void/.test(st)) return 'lost';
@@ -234447,7 +234472,7 @@ function origOf(e){
   return { kind: 'paper', label: '👁 Paper view (not sent yet)' };
 }
 function list(pid){
-  var L = jobEsts(pid).map(function(e){ var st = statusOf(e), o = origOf(e); return { id: s(e.id), name: s(e.name) || s(e.num) || 'Estimate', num: s(e.num || e.estNum || e.po), version: verN(e), root: rootOf(e), versionFrom: s(e.versionFrom), status: st, at: whenOf(e, st), total: totalOf(e), orig: o.kind, origLabel: o.label }; });
+  var L = jobEsts(pid).map(function(e){ var st = statusOf(e), o = origOf(e); return { id: s(e.id), name: s(e.name) || s(e.num) || 'Estimate', num: s(e.num || e.estNum || e.po), version: verN(e), root: rootOf(e), versionFrom: s(e.versionFrom), status: st, locked: !!lock(e), at: whenOf(e, st), total: totalOf(e), orig: o.kind, origLabel: o.label }; });
   var rootAt = {}; L.forEach(function(x){ var a = s(x.at); if (!rootAt[x.root] || a > rootAt[x.root]) rootAt[x.root] = a; });
   return L.sort(function(a, b){ return a.root === b.root ? b.version - a.version : s(rootAt[b.root]).localeCompare(s(rootAt[a.root])); });
 }
@@ -234473,12 +234498,13 @@ function openOrig(id){
   if (o.kind === 'upload') return viewer({ ref: s(e.sourceRef), name: s(e.sourceName) || (baseName(e) + '.pdf'), type: s(e.sourceType) || 'application/pdf' });
   var html = ''; try { html = W._gcEstPdf && W._gcEstPdf.proposalHtml ? W._gcEstPdf.proposalHtml(e, s(e.proposalTemplate) || undefined) : ''; } catch (x) { warn(x); }
   if (!html) { toast('No paper view for this estimate on this phone — ✏ Edit opens it.'); return null; }
-  return viewer({ html: html, name: s(e.name) || 'Estimate', edit: statusOf(e) === 'draft' ? function(){ edit(e.id); } : undefined });
+  return viewer({ html: html, name: s(e.name) || 'Estimate', edit: !lock(e) ? function(){ edit(e.id); } : undefined });
 }
 
 /* ── edit (a draft): the door that made it ── */
 function edit(id){
   var e = allEsts()[s(id)]; if (!e) return false; var pid = pidOf(e);
+  if (lock(e)) { toast('This estimate is signed. To add something, make a 🔁 change order.'); return false; }   /* patch ESTSIGNED */
   close();
   try { if (e.quick && W._gcQuickEst && W._gcQuickEst.want()) { W._gcQuickEst.open({ pid: pid, estId: s(e.id) }); return true; } } catch (x) { warn(x); }
   try { var PE = W._gcPhoneEst; if (s(e.source) === 'phone-simple' && PE && PE.want() && PE.draftOf && s((PE.draftOf(pid) || {}).id) === s(e.id)) { PE.open({ pid: pid }); return true; } } catch (x) { warn(x); }
@@ -234550,7 +234576,7 @@ function estHtml(x){
     '<div class="t"><b>' + esc(x.name) + '</b><span class="amt">' + (x.total > 0 ? esc(money(x.total)) : '—') + '</span></div>' +
     '<div class="m"><span class="ch ' + x.status + '">' + SL[x.status] + '</span>v' + x.version + (x.num ? ' · #' + esc(x.num) : '') + (x.at ? ' · ' + esc(day(x.at)) : '') + '</div>' +
     '<div class="o">' + esc(x.origLabel) + ' ›</div></button>' +
-    '<div class="ac"><button type="button" class="sm" data-je="ver" data-id="' + esc(x.id) + '">⧉ New version</button>' + (x.status === 'draft' ? '<button type="button" class="sm" data-je="edit" data-id="' + esc(x.id) + '">✏ Edit</button>' : '') + '</div></div>';
+    '<div class="ac">' + (x.locked ? '<button type="button" class="sm" data-je="co" data-id="' + esc(x.id) + '">🔁 Change order</button>' : '<button type="button" class="sm" data-je="ver" data-id="' + esc(x.id) + '">⧉ New version</button>') + (!x.locked ? '<button type="button" class="sm" data-je="edit" data-id="' + esc(x.id) + '">✏ Edit</button>' : '') + '</div></div>';
 }
 function docHtml(d){
   var who = s(d.signedBy) ? 'Signed by ' + s(d.signedBy) : (s(d.by) ? 'Added by ' + s(d.by) : '');
@@ -234565,7 +234591,7 @@ function paint(o){
     '<div class="k">Estimates</div>' + (L.length ? L.map(estHtml).join('') : '<div class="none">No estimates on this job yet.</div>') +
     '<div class="k">Signed contracts</div>' + (K.length ? K.map(docHtml).join('') : '<div class="none">No signed contract on file.</div>');
   o.querySelector('[data-je-ch]').innerHTML =
-    vers.map(function(x){ return '<button type="button" class="c" data-je="ver" data-id="' + esc(x.id) + '"><span class="e">⧉</span><span>New version of ' + esc(x.name.replace(/\s+—\s+v\d+$/i, '')) + '<small>A copy as v' + (x.version + 1) + ' to change — v' + x.version + ' stays as it is</small></span></button>'; }).join('') +
+    vers.filter(function(x){ return !x.locked; }).map(function(x){ return '<button type="button" class="c" data-je="ver" data-id="' + esc(x.id) + '"><span class="e">⧉</span><span>New version of ' + esc(x.name.replace(/\s+—\s+v\d+$/i, '')) + '<small>A copy as v' + (x.version + 1) + ' to change — v' + x.version + ' stays as it is</small></span></button>'; }).join('') +
     '<button type="button" class="c" data-je="add"><span class="e">📐</span><span>Added estimate<small>A separate new estimate on this job</small></span></button>' +
     '<button type="button" class="c" data-je="co"><span class="e">🔁</span><span>Change order<small>For this job — the change order form</small></span></button>' +
     '<button type="button" class="lk" data-je="upload">📎 Upload a paper or ✍️ a signed contract</button>';
@@ -235665,6 +235691,8 @@ function setDoc(id, change){
   return allDocs().then(function(all){ var hit = null; var next = all.map(function(d){ if (d && s(d.id) === s(id)) { hit = Object.assign({}, d); change(hit); hit.updatedAt = nowIso(); hit.savedAt = hit.updatedAt; return hit; } return d; }); if (hit) writeDocs(next, [hit]); return hit; });
 }
 
+/* a slow line never holds the page (patch STATEQUIET): after ms go on with what there is */
+function within(p, ms, v){ return new Promise(function(ok, no){ later(function(){ ok(v); }, ms); p.then(ok, no); }); }
 /* ── the reader (doc-post 'read' — the same reader 📄 Post job files uses; nothing is written) ── */
 function post(fn, body, auth){
   var go = function(h){ return W.fetch('/.netlify/functions/' + fn, { method: 'POST', cache: 'no-store', headers: Object.assign({ 'Content-Type': 'application/json' }, h || {}), body: JSON.stringify(body) }); };
@@ -235681,7 +235709,7 @@ function store(f, name){
   return Promise.resolve(W._gcStoreFile(f, { kind: 'doc', pid: '', name: name })).then(function(m){
     if (!m || !m.ref) throw new Error('The file was not saved.');
     var up = typeof W._gcFilesUploadNow === 'function' ? Promise.resolve(W._gcFilesUploadNow()).catch(function(){}) : Promise.resolve();
-    return up.then(function(){ return { ref: m.ref, type: m.type || f.type || '', size: m.size || f.size || 0 }; });
+    return within(up, 20000).then(function(){ return { ref: m.ref, type: m.type || f.type || '', size: m.size || f.size || 0 }; });
   });
 }
 /* the file name alone (no connection / nothing on the paper): a PO, the job's street address, the job or customer name in it */
@@ -235805,7 +235833,7 @@ function add(list){
 function readOne(it){
   return store(it.file, it.name).then(function(meta){
     it.ref = meta.ref; it.type = meta.type || it.type; it.size = meta.size || it.size;
-    return post('doc-post', { action: 'read', items: [{ ref: it.ref, name: it.name, mime: it.type }] });
+    return within(post('doc-post', { action: 'read', items: [{ ref: it.ref, name: it.name, mime: it.type }] }), 20000, null);
   }).then(function(j){
     var r = j && j.ok && j.items && j.items[0];
     if (r && r.ok) { it.m = r.match || null; it.read = r.read || null; }
@@ -298928,7 +298956,7 @@ function run(){
     var mine = {}; ST.pend.forEach(function(p){ p.files.forEach(function(f){ if (f.docId) mine[f.docId] = 1; }); });
     sw.replaced.forEach(function(x){ if (!mine[x.signed.id] && String(x.signed.pid) === openPid()) toast('✍ Signed copy in — the unsigned “' + s(x.targets[0].name) + '” is archived (off the portals). ↩ Restore is on the job’s documents.'); });
     ST.docs = list; paintCard(); paintJob();
-    return save(list, ids).then(function(n){ ST.saved += n || 0; });
+    return save(list, ids).then(function(n){ ST.saved += n || 0; if (n && W._gcEstSigned) W._gcEstSigned.sync(); });   /* patch ESTSIGNED: the estimate that copy signs */
   }).then(function(){ ST.sig = sigNow(); paintCard(); paintJob(); return ST.last; });
 }
 function sigNow(){ var loc = docsLocal(), mx = ''; loc.forEach(function(d){ var u = s(d.updatedAt || d.savedAt || d.uploadedAt); if (u > mx) mx = u; }); return loc.length + '|' + mx + '|' + ST.pend.map(function(p){ return p.files.map(function(f){ return f.docId + ':' + f.tick; }).join(','); }).join(';'); }
@@ -304936,6 +304964,7 @@ var LINKED = { list: null, by: {} };
 function feeding(e){ if (!isPlan(e) || !s(e.fromPlan)) return false; var L = all(); if (LINKED.list !== L) { var by = {}; L.forEach(function(x){ if (x.pbLinked && s(x.fromPlan)) by[s(x.fromPlan)] = s(x.id); }); LINKED = { list: L, by: by }; } var o = LINKED.by[s(e.fromPlan)]; return !o || o === s(e.id); }
 function stat(e){
   var st = low(e && e.status);
+  try { if (e && W._gcEstSigned && W._gcEstSigned.is(e)) return 'signed'; } catch (x) {}   /* patch ESTSIGNED */
   if (/sign|won|accept|approv|award|contract/.test(st) || (e && (e.signedAt || e.signed === true))) return 'signed';
   if (/lost|declin|reject|cancel/.test(st)) return 'lost';
   if (/sent|submit|pending/.test(st) || (e && (e.sentPdf || arr(e.sentPdfs).length || e.sentDate))) return 'sent';
@@ -337102,7 +337131,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
    • THE WORK STATE — from the job's / lead's job-site address (state field, else the address, else the ZIP). The Estimate Builder's
      state follows it when an estimate is opened or started for a job (it used to stay at whatever the last estimate had, TN by
      default, and an address without "MS" — a ZIP only, a city — never turned the tax on). A person can override it per estimate
-     (chips under the address); an override that disagrees shows "⚠ Job address is in X". Unknown → "Job state unknown — pick".
+     (chips under the address); an override that disagrees shows "⚠ Job address is in X". Unknown → nothing is said or asked (patch STATEQUIET).
    • PAPERS — the letterhead (window._gcDocHeader / _gcPdfLogo) of a job's paper prints the job's state license FIRST, bold
      ("Mississippi License #27769 · TN #85034 BCB · AR #0486990627"); company-wide papers keep the usual line. No license on
      file for the job's state / unknown state → the usual line and a staff-only notice (never printed).
@@ -337173,12 +337202,13 @@ function rewrite(html, job, o){
 /* ── staff-only notice (in the CRM, never on the paper) ── */
 var lastWarn = {};
 function staffWarn(L){
-  if (!L || !L.warning) return;
+  if (!L || !L.warning || L.level === 'unknown') return;   /* patch STATEQUIET: no state on the address = nothing to say */
+  var sd = D.getElementById('ej-state-display'); if (!sd || !sd.offsetParent) return;   /* only while an estimate is on screen — never over another page */
   var k = L.warning, t = Date.now(); if (lastWarn[k] && t - lastWarn[k] < 30000) return; lastWarn[k] = t;
   try { console.warn('[GC STATELIC] ' + L.warning); } catch (e) {}
   try {
     var box = D.getElementById('gc-statelic-warn');
-    if (!box) { box = D.createElement('div'); box.id = 'gc-statelic-warn'; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483000;max-width:360px;background:#FEF3C7;color:#78350F;border:1px solid #D97706;border-radius:10px;padding:10px 12px;font:600 13px/1.4 Arial,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.18)'; (D.body || D.documentElement).appendChild(box); }
+    if (!box) { box = D.createElement('div'); box.id = 'gc-statelic-warn'; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;right:16px;bottom:calc(' + (W.innerWidth < 700 ? 96 : 16) + 'px + env(safe-area-inset-bottom,0px));z-index:2147483000;max-width:360px;background:#FEF3C7;color:#78350F;border:1px solid #D97706;border-radius:10px;padding:10px 12px;font:600 13px/1.4 Arial,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.18)'; (D.body || D.documentElement).appendChild(box); }
     box.innerHTML = '⚠ ' + esc(L.warning) + '<div style="font-weight:400;font-size:11px;margin-top:3px">Staff only — not printed on the paper. <a href="#" data-gcsl-open="1" style="color:#92400E">Licenses by state</a> · <a href="#" data-gcsl-x="1" style="color:#92400E">dismiss</a></div>';
     box.style.display = 'block'; clearTimeout(box._t); box._t = setTimeout(function(){ box.style.display = 'none'; }, 14000);
   } catch (e) {}
@@ -337265,8 +337295,7 @@ function paint(b){
   var disp = D.getElementById('ej-state-display'); if (!disp) return;
   var fin = b.state, ws = settings.msTaxWaived, L = fin ? lineFor(fin, { company: companyOf(b.job) }) : null, srcTxt = b.ov ? 'override' : ({ field: 'job', address: 'job address', zip: 'ZIP', city: 'city' })[b.det.source] || '';
   var h = '', bg = '', bd = '';
-  if (!fin) { h = '<span style="color:var(--red,#b91c1c);font-weight:700">⚠ Job state unknown — pick the state the work is in:</span> ' + chips(''); bg = 'rgba(185,28,28,0.06)'; bd = 'var(--red,#b91c1c)'; }
-  else {
+  if (fin) {   /* patch STATEQUIET: not known → the line is not there, nobody is asked to pick */
     if (fin === 'MS' && !ws) { h = '<span style="color:var(--amber);font-weight:700">⚠ Mississippi — ' + esc(settings.msContractorTax || 3.5) + '% contractor tax added to all lines</span>'; bg = 'rgba(186,117,23,0.08)'; bd = 'var(--amber)'; }
     else if (fin === 'MS') h = '<span data-gcsl-waived="1" style="color:var(--green)">MS — no contractor tax: ' + esc(b.why || 'the \u2699 MS tax setting leaves it out') + '</span>';
     else h = '<span style="color:var(--green)">' + esc(fin) + ' — no MS contractor tax</span>';
@@ -337275,15 +337304,15 @@ function paint(b){
     if (b.mismatch) h += '<div data-gcsl-mismatch="1" style="width:100%;color:var(--red,#b91c1c);font-weight:700;font-size:11px">' + esc(b.mismatch) + ' — <button type="button" data-gcsl-pick="" style="' + CHIP + '">Use ' + esc(b.det.state) + '</button></div>';
     h += '<details data-gcsl-ovr="1" style="width:100%;font-size:11px"' + (b.ov ? ' open' : '') + '><summary style="cursor:pointer;color:var(--text2)">Change state</summary>' + chips(b.ov) + '</details>';
   }
-  disp.style.flexWrap = 'wrap'; disp.style.gap = '4px'; disp.innerHTML = h; disp.style.background = bg; disp.style.borderColor = bd;
-  if (!fin) { if (b.job && (b.job.id || s(b.job.address))) staffWarn({ warning: 'Job state unknown on this estimate — pick the state before bidding' }); }
-  else if (L && !L.hasLicense) staffWarn(L);
+  disp.style.flexWrap = 'wrap'; disp.style.gap = '4px'; disp.innerHTML = h; disp.style.background = bg; disp.style.borderColor = bd; disp.style.visibility = fin ? '' : 'hidden';
+  if (L && !L.hasLicense) staffWarn(L);
 }
 function detect(addr){
   if (!bOk()) return;
   var sl = bSlot(), job = bLinked(sl);
   var fromField = C.stateOfJob(s(addr == null ? val('ej-address') : addr)), fromJob = job ? C.stateOfJob(job) : { state: '' };
-  var det = fromJob.state ? fromJob : fromField, ov = bOverride(sl), fin = ov || det.state;
+  var more = fromJob.state || fromField.state ? null : [savedEst(sl), job && job.leadId ? find(crm().leads, job.leadId) : null].map(function(x){ return x ? C.fromAddress(C.addrOf(x)) : null; }).filter(function(r){ return r && r.state; })[0];   /* patch STATEQUIET: the saved estimate's (its plan's) address, the lead's */
+  var det = fromJob.state ? fromJob : more ? { state: more.state, source: more.source || 'address' } : fromField, ov = bOverride(sl), fin = ov || det.state;
   var mm = ov ? C.mismatch(fromJob.state ? job : s(addr), ov) : '';
   if (!mm && fromJob.state && fromField.state && fromField.state !== fromJob.state) mm = '⚠ The address typed here is in ' + fromField.state + '; the job address is in ' + fromJob.state;
   var hid = D.getElementById('ej-state'); if (hid) hid.value = fin || '';
@@ -346416,5 +346445,175 @@ W._gcOpenKeptDeletes = function(){
   D.body.appendChild(o); load().then(paint, function(e){ warn(e); paint(); });
 };
 W._gcKeepDel = { note: note, load: load, back: back, state: function(){ return { waiting: WAIT.length, rows: ROWS.length }; } };
+})();
+</script>
+<script id="gc-patch-estsigned">
+/* __GC_PATCH_ESTSIGNED__ — A SAVED ESTIMATE CAN BE CHANGED UNTIL IT IS SIGNED; THEN IT IS A CHANGE ORDER (owner 12/22).
+   "once the estimate is created, saved … be able to edit that direct estimate if not signed yet from the pdf or from the estimate saved
+   buttons … if it's signed I have to do a change order to add something. All estimates that are signed automatically take place in the
+   estimate saved area as a signed estimate and archives the previous document that wasn't signed" · "when customer signs in portal or we
+   put document in that was signed then it should replace".
+   • SIGNED = the customer signed it in the portal (gc_sign_requests, kind estimate) · a signed copy is on the job (signedrep-core's
+     signedEstId / estimateId) · the estimate's own signed marks. An ↩ Undo of the job's signing after that date wins.
+   • NOT SIGNED: ✏ Edit on the saved list, the job's estimate card, the PDF viewers and the phone's estimate page — the same estimate, not a copy.
+   • SIGNED: the lists say Signed, the PDF buttons open the SIGNED copy, the builder shows it to look at only (nothing saves over it) with
+     🔁 Change order. Its other unsigned versions made before the signature are archived (signedReplacedBy — kept, never deleted; 🗄 on the card).
+   • The unsigned PDFs are archived by the signed-copies rule (signedrep-core.js), on every portal by docver-core.js.
+   No timers that call the cloud, no pop-up dialogs, nothing is sent from here. API: window._gcEstSigned */
+(function(){
+'use strict';
+if (window.__GC_PATCH_ESTSIGNED__) return; window.__GC_PATCH_ESTSIGNED__ = true;
+var W = window, D = document;
+function later(f, ms){ return (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC ESTSIGNED]', e && e.message || e); } catch (x) {} }
+function ts(v){ return Date.parse(s(v)) || 0; }
+function day(v){ v = s(v); if (!v) return ''; var d = new Date(v.length === 10 ? v + 'T12:00:00' : v); return isFinite(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
+function crm(){ return W._crm || {}; }
+function toast(t){ try { if (W._gcToast) return W._gcToast(t); } catch (e) {} }
+function builder(){ try { return typeof estimates !== 'undefined' && Array.isArray(estimates) ? estimates : []; } catch (e) { return []; } }
+function docs(){ var d = arr(W._gcProjectDocs); return d.length ? d : arr(crm().projectDocs); }
+function stamp(e){ var a = s(e.updatedAt), b = s(e.savedAt); return a > b ? a : b; }
+function all(){ var by = {}; [crm().estimates, W._gcEstimatesState, builder()].forEach(function(L){ arr(L).forEach(function(e){ if (!s(e.id)) return; var o = by[e.id]; if (!o || stamp(e) > stamp(o)) by[e.id] = e; }); }); return by; }
+function byId(id){ id = s(id); return id ? all()[id] || null : null; }
+function proj(pid){ pid = s(pid); return pid ? arr(crm().projects).filter(function(p){ return s(p.id) === pid; })[0] || null : null; }
+function jobOf(e){ return proj(e.pid || e.projectId || e.jobId) || arr(crm().projects).filter(function(p){ return s(p.estimateId) === s(e.id) || s(p._lastEstId) === s(e.id); })[0] || null; }
+function me(){ try { var m = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()), u = arr(crm().users).filter(function(x){ return m && low(x.email) === m; })[0]; return s(u && u.name) || m || 'GrayCo'; } catch (e) { return 'GrayCo'; } }
+/* who changes estimates: the roles that make them (by role) */
+function can(){ try { if (W._gcESTGROUP && W._gcESTGROUP.canPick) return !!W._gcESTGROUP.canPick(); } catch (e) {} return false; }
+
+/* ── signed? ── */
+var REQS = [], IX = null, Q = null;
+function index(){
+  var d = docs(); if (IX && IX.d === d && IX.r === REQS) return IX;
+  var req = {}, doc = {}, SR = W.GCSignedRep;
+  REQS.forEach(function(r){ if (low(r.kind) === 'estimate' && r.status === 'signed' && r.signed && s(r.refId)) { var o = req[s(r.refId)]; if (!o || s(r.signed.at) > s(o.signed.at)) req[s(r.refId)] = r; } });
+  d.forEach(function(x){ if (x.deleted === true || x.docArchived === true || !(s(x.ref) || s(x.url) || s(x.dataUrl))) return;
+    var id = s(x.signedEstId) || (SR && SR.estSigned && SR.estSigned(x) ? s(x.estimateId) : ''); if (!id) return; var o = doc[id]; if (!o || s(x.signedAt || x.uploadedAt) > s(o.signedAt || o.uploadedAt)) doc[id] = x; });
+  return (IX = { d: d, r: REQS, req: req, doc: doc });
+}
+function info(e){
+  if (e && typeof e !== 'object') e = byId(e); if (!e || !s(e.id)) return null;
+  var ix = index(), r = ix.req[s(e.id)], d = ix.doc[s(e.id)] || (r ? ix.d.filter(function(x){ return s(x.ref) === s(r.signed.docRef) && x.deleted !== true; })[0] : null);
+  var rec = e.customerSigned === true || low(e.contractStatus) === 'signed' || !!s(e.signedAt) || !!s(e.contractSignedAt) || /^(signed|accepted)$/i.test(s(e.status));
+  if (!r && !d && !rec) return null;
+  var at = r ? s(r.signed.at) : s(e.contractSignedAt || e.signedAt) || s(d && (d.signedAt || d.signedCopyAt || d.uploadedAt));
+  var p = jobOf(e), U = p ? Math.max(ts(p.contractSignUndoneAt), ts(p.contractSignUndone && p.contractSignUndone.at)) : 0; if (U && ts(at) <= U) return null;
+  var ref = s(d && d.ref) || s(r && r.signed.docRef) || s(e.signedDocRef);
+  return { id: s(e.id), at: at, by: r ? s(r.signed.name) : s(e.signedBy) || s(d && d.signedBy), via: r ? 'portal' : d ? 'copy' : 'mark', ref: ref, doc: d || (ref ? { ref: ref, name: s(r && r.signed.docName) || 'Signed estimate.pdf', type: 'application/pdf' } : null) };
+}
+function is(e){ return !!info(e); }
+function line(g){ return '✍️ Signed' + (g.by ? ' by ' + g.by : '') + (day(g.at) ? ' · ' + day(g.at) : ''); }
+
+/* ── doors ── */
+function openSigned(id){
+  var g = info(id); if (!g) return false;
+  if (!g.doc) { toast('Marked signed — the signed paper is not on file. 📎 Upload it on the job.'); return false; }
+  var o = { ref: s(g.doc.ref), data: s(g.doc.dataUrl || g.doc.url), name: s(g.doc.name) || 'Signed estimate.pdf', type: s(g.doc.type) || 'application/pdf' };
+  if (W._gcViewer && W._gcViewer.open) { W._gcViewer.open(o); return true; }
+  if (W._gcEstPdf && W._gcEstPdf.showPdf) { W._gcEstPdf.showPdf({ ref: o.ref, name: o.name }); return true; }
+  return false;
+}
+function changeOrder(id){
+  var e = byId(id), p = e && jobOf(e); if (!p) { toast('Link the estimate to its job first — a change order belongs to the job.'); return false; }
+  if (!W.gcAddCO || !W.gcAddCO.open) { toast('The change order form is still loading — try again in a moment.'); return false; }
+  W.gcAddCO.open(p.id, p.name, p.autoPO || p.po, p.client, p.pm); return true;
+}
+function edit(id){
+  var e = byId(id); if (!e) return false; closeViews();
+  if (W._gcJobEst && W._gcJobEst.edit && W._gcQuickEst && W._gcQuickEst.want && W._gcQuickEst.want()) return W._gcJobEst.edit(id);   /* a phone: the form that made it */
+  if (W._gcEST3 && W._gcEST3.open) { W._gcEST3.open(s(id)); return true; } return false;
+}
+function closeViews(){ ['gc-estpdf-view', 'gc-est-pdfview', 'gc-estpdf-vers'].forEach(function(k){ var o = D.getElementById(k); if (o) o.remove(); }); }
+var CUR = '';
+function viewerBtn(id){ id = s(id) || CUR; var e = byId(id); if (!e || !can()) return ''; var st = 'border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer;min-height:36px;';
+  return is(e) ? '<button type="button" data-gces="co" data-id="' + esc(id) + '" style="' + st + 'background:#fff;color:#111">🔁 Change order</button>' : '<button type="button" data-gces="edit" data-id="' + esc(id) + '" style="' + st + 'background:#16a34a;color:#fff">✏ Edit estimate</button>'; }
+
+/* ── the job's estimate card (patch ESTPDF's slot) of a signed estimate → true when it is drawn here ── */
+function olderOf(id){ var m = all(); return Object.keys(m).map(function(k){ return m[k]; }).filter(function(e){ return s(e.signedReplacedBy) === s(id) && e.deleted !== true; }); }
+function paintCard(el, id){
+  var e = byId(id), g = e && info(e); if (!g) return false;
+  var old = olderOf(id), open = el.__old === true, edited = g.via === 'portal' && ts(e.savedAt) > 0 && e.signedDiffers === true;
+  var h = (g.doc ? '<button type="button" class="gcep-pdf" data-gces="open" data-id="' + esc(id) + '">✍️ Signed estimate</button>' : '') + '<span class="m" data-gces-line>' + esc(line(g)) + '</span>' +
+    (can() ? '<button type="button" class="gcep-sm" data-gces="co" data-id="' + esc(id) + '" style="font-weight:700">🔁 Change order</button>' : '') + '<button type="button" class="gcep-sm" data-gces="look" data-id="' + esc(id) + '">👁 See the lines</button>' +
+    (!g.doc && can() ? '<button type="button" class="gcep-sm" data-gces="unmark" data-id="' + esc(id) + '">↩ Not signed yet</button>' : '') +
+    (edited ? '<div class="w" style="flex-basis:100%">⚠ The lines were changed after the copy the customer signed went out — the signed PDF is what counts.</div>' : '') +
+    (old.length ? '<div style="flex-basis:100%"><button type="button" class="gcep-sm" data-gces="old">🗄 ' + old.length + ' unsigned version' + (old.length === 1 ? '' : 's') + ' archived ' + (open ? '▴' : '▾') + '</button>' + (open ? old.map(function(x){ return '<div class="m" style="margin-top:6px">' + esc(s(x.name) || 'Estimate') + (can() ? ' <button type="button" class="gcep-sm" data-gces="back" data-id="' + esc(x.id) + '">↩ Bring back</button>' : '') + '</div>'; }).join('') : '') + '</div>' : '');
+  el.className = 'gcep-slot'; if (el.__h !== h) { el.__h = h; el.innerHTML = h; }
+  el.onclick = function(ev){ var b = ev.target.closest('[data-gces="old"]'); ev.stopPropagation(); if (b) { el.__old = !open; paintCard(el, id); return; } act(ev); };
+  return true;
+}
+
+/* ── the builder: a signed estimate is there to look at ── */
+function paintBuilder(e){
+  var w = D.getElementById('gc-est-wrap'); if (!w) return false;
+  var g = e ? info(e) : null, b = D.getElementById('gc-es-lock'), bar = D.getElementById('gc-est-bar');
+  if (bar) Array.prototype.forEach.call(bar.querySelectorAll('[data-a="send"],[data-a="del"],[data-sendbid]'), function(x){ x.style.display = g ? 'none' : ''; });   /* a signed one is not sent again or deleted from here */
+  if (!g) { if (b) b.remove(); if (w.__es) { w.inert = false; w.__es = ''; } return false; }
+  var key = [g.id, g.at, !!g.doc, can()].join('|'); if (b && b.__k === key && w.inert) return true;
+  if (!b) { b = D.createElement('div'); b.id = 'gc-es-lock'; b.setAttribute('data-gc-keep', '1'); b.setAttribute('role', 'status'); w.parentNode.insertBefore(b, w); }
+  b.__k = key; w.inert = true; w.__es = g.id;
+  b.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#dcfce7;color:#14532d;border:1px solid #86efac;border-radius:12px;padding:12px 14px;margin:10px 12px;font:600 14px Inter,Arial,sans-serif;position:sticky;top:0;z-index:5';
+  var bs = 'min-height:40px;border-radius:9px;padding:8px 14px;font:700 14px Inter,Arial,sans-serif;cursor:pointer;border:1px solid #166534;';
+  b.innerHTML = '<div style="flex:1;min-width:200px"><b>' + esc(line(g)) + '</b><div style="font-weight:500;font-size:13px">To look at only. To add or change something, make a change order.</div></div>' +
+    (can() ? '<button type="button" data-gces="co" data-id="' + esc(g.id) + '" style="' + bs + 'background:#166534;color:#fff">🔁 Change order</button>' : '') +
+    (g.doc ? '<button type="button" data-gces="open" data-id="' + esc(g.id) + '" style="' + bs + 'background:#fff;color:#166534">📄 Signed copy</button>' : can() ? '<button type="button" data-gces="unmark" data-id="' + esc(g.id) + '" style="' + bs + 'background:#fff;color:#166534">↩ Not signed yet</button>' : '');
+  return true;
+}
+
+/* ── the records ── */
+function setEst(id, ch){
+  var at = new Date().toISOString(), put = function(L){ return (Array.isArray(L) ? L : []).map(function(x){ return x && s(x.id) === s(id) ? Object.assign({}, x, ch, { updatedAt: at }) : x; }); };
+  try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('signed estimate'); } catch (e) {} later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
+  var done = false;
+  try { if (typeof W._gcSetEstimates === 'function') { W._gcSetEstimates(function(p){ return put(p); }); done = true; } } catch (e) { warn(e); }
+  try { if (Array.isArray(crm().estimates)) W._crm.estimates = put(crm().estimates); } catch (e) {}
+  try { if (Array.isArray(W._gcEstimatesState)) W._gcEstimatesState = put(W._gcEstimatesState); } catch (e) {}
+  try { var b = builder(); b.forEach(function(x, i){ if (x && s(x.id) === s(id)) b[i] = put([x])[0]; }); } catch (e) {}
+  try { if (W._gcESTGROUP && W._gcESTGROUP._flush) W._gcESTGROUP._flush(); } catch (e) {}
+  return Promise.resolve(W.idbGet ? W.idbGet('estimates') : null).then(function(v){ if (!Array.isArray(v)) return; var n = put(v); return Promise.resolve(W.idbSet('estimates', n)).then(function(){ if (!done && W._gcApplySync) W._gcApplySync('estimates', n); if (W._supaUpsert) W._supaUpsert('estimates', n); }); }).catch(warn);
+}
+var NEW_DAYS = 14;   /* an older signature is shown as signed everywhere but its record is left alone (no late "order materials" for old jobs) */
+function rootOf(e){ return s(e.versionOf) || s(e.id); }
+function sync(){
+  if (Q) return Q;
+  Q = Promise.resolve(W.idbGet ? W.idbGet('gc_sign_requests') : null).catch(function(){ return null; }).then(function(v){
+    if (Array.isArray(v)) { REQS = arr(v); IX = null; }
+    if (!can()) return 0;
+    var m = all(), ix = index(), ids = {}, n = 0, work = [];
+    Object.keys(ix.req).concat(Object.keys(ix.doc)).forEach(function(k){ ids[k] = 1; });
+    Object.keys(m).forEach(function(k){ if (s(m[k].signedAt) || m[k].customerSigned === true) ids[k] = 1; });
+    Object.keys(ids).forEach(function(id){
+      var e = m[id], g = e && e.deleted !== true && !/^draft_/.test(id) ? info(e) : null; if (!g || !g.at) return;
+      if (e.customerSigned !== true && Date.now() - ts(g.at) < NEW_DAYS * 864e5) {
+        var sent = (Array.isArray(e.sentPdfs) ? e.sentPdfs : []).slice(-1)[0], cs = W._gcEstPdf && W._gcEstPdf.contentSig;
+        work.push([id, { status: 'Signed', contractStatus: 'signed', customerSigned: true, signedAt: g.at, contractSignedAt: g.at, signedBy: g.by, signedVia: g.via === 'portal' ? 'portal' : 'signed copy', signedDocRef: g.ref, statusBefore: s(e.status), noSend: true, estinNow: false,
+          signedDiffers: !!(cs && sent && sent.contentSig && cs(e) !== sent.contentSig) }]);
+      }
+      Object.keys(m).forEach(function(k){ var o = m[k];
+        if (k === id || rootOf(o) !== rootOf(e) || o.deleted === true || s(o.signedReplacedBy) || o.signedTwinKeep === true || info(o)) return;
+        if (ts(o.createdAt || o.firstSavedAt || o.savedAt || o.date) > ts(g.at)) return;   /* made after the signature: its own work */
+        work.push([k, { signedReplacedBy: id, _supersededBy: id, signedReplacedAt: new Date().toISOString(), archivedWhy: 'its signed version took its place' }]);
+      });
+    });
+    return work.reduce(function(pr, w){ return pr.then(function(){ n++; return setEst(w[0], w[1]); }); }, Promise.resolve()).then(function(){ if (n) repaint(); return n; });
+  }).then(function(x){ Q = null; return x; }, function(e){ Q = null; warn(e); return 0; });
+  return Q;
+}
+function repaint(){ IX = null; Array.prototype.forEach.call(D.querySelectorAll('.gcep-slot[data-est]'), function(el){ el.__h = ''; try { W._gcEstPdf.paintSlot(el, el.getAttribute('data-est'), el.getAttribute('data-pid')); } catch (e) {} }); }
+function unmark(id){ var e = byId(id), g = e && info(e); if (!g || g.doc || !can()) return; var st = s(e.statusBefore); setEst(id, { status: st && !/^(signed|accepted|won)$/i.test(st) ? st : 'Sent', contractStatus: '', customerSigned: false, signedAt: '', contractSignedAt: '', signedBy: '', noSend: false, signUnmarkedBy: me() }).then(function(){ IX = null; paintBuilder(byId(id)); repaint(); toast('↩ Not signed — it can be edited again.'); }); }
+function act(ev){
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-gces]') : null; if (!b) return; var a = b.getAttribute('data-gces'), id = b.getAttribute('data-id'); if (!id) return;
+  ev.preventDefault(); ev.stopPropagation();
+  if (a === 'edit') edit(id); else if (a === 'open') openSigned(id); else if (a === 'co') { closeViews(); changeOrder(id); } else if (a === 'look') { closeViews(); if (W._gcEST3) W._gcEST3.open(id); }
+  else if (a === 'unmark') unmark(id); else if (a === 'back') setEst(id, { signedReplacedBy: '', _supersededBy: '', signedTwinKeep: true }).then(repaint);
+}
+D.addEventListener('click', act);
+D.addEventListener('gc:contract-signed', function(){ later(sync, 800); });
+var tries = 0; (function first(){ if (arr(crm().estimates).length && arr(crm().projects).length) { later(sync, 4000); return; } if (++tries < 60) later(first, 2000); })();   /* this page only */
+W._gcEstSigned = { info: info, is: is, line: line, open: openSigned, changeOrder: changeOrder, edit: edit, can: can, sync: sync, paintCard: paintCard, paintBuilder: paintBuilder, viewerBtn: viewerBtn, cur: function(id){ CUR = s(id); }, older: function(id){ return olderOf(id).map(function(e){ return s(e.id); }); } };
 })();
 </script>

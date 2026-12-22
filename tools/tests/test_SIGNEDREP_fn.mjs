@@ -85,7 +85,7 @@ const SIGNED = [
   const L3 = [D('b1', 'Contract Phillips signed.pdf', '05'), D('b2', 'Contract Phillips executed.pdf', '06')];
   ok(!SR.sweep(L3, { at: AT }).replaced.length, 'two signed copies: neither is archived');
   const L4 = [D('e1', 'Estimate 1046.pdf', '01', { estimateId: 'E1' }), D('e2', 'Estimate 1046 signed.pdf', '05')];
-  ok(!SR.sweep(L4, { at: AT }).replaced.length, 'an estimate\'s own PDF (ESTPDF keeps it) is never archived');
+  { const r4 = SR.sweep(L4, { at: AT }).list; ok(r4.find(d => d.id === 'e1').docArchived === true && r4.find(d => d.id === 'e2').signedEstId === 'E1', 'an estimate\'s own PDF: its signed copy takes its place too (owner 12/22)'); }
 }
 
 console.log('3. signed in the portal: always supersedes the unsigned original');
@@ -109,9 +109,9 @@ console.log('3. signed in the portal: always supersedes the unsigned original');
   ok(r.list.find(d => d.id === 'o2').docArchived !== true, 'the unsigned pamphlet receipt (never signed) stays in the system');
   const rs = SR.sweep(subL, { at: AT });
   ok(rs.replaced.length === 1 && rs.list.find(d => d.id === 'x1').docArchived === true, 'a sub portal signature: the CRM archives the unsigned sub paper too');
-  /* a portal signature whose original is an estimate PDF: the estimate PDF stays (ESTPDF) */
+  /* a portal signature whose original is an estimate PDF: it takes its place (owner 12/22) */
   const Le = [D('e1', 'Estimate 1046.pdf', '01', { ref: REF('e'), estimateId: 'E1' }), { id: 'esdoc_E', pid: 'P1', name: 'Signed estimate.pdf', ref: REF('f'), source: 'portal-signature', signedFromRef: REF('e'), signedAt: '2026-12-14T10:00:00Z' }];
-  ok(!SR.sweep(Le, { at: AT }).replaced.length, 'an estimate PDF the customer signed stays (the estimate keeps its own PDF)');
+  { const rE = SR.sweep(Le, { at: AT }).list; ok(rE.find(d => d.id === 'e1').docArchived === true && rE.find(d => d.id === 'esdoc_E').docArchived !== true, 'an estimate PDF the customer signed in the portal: the signed copy takes its place'); }
 }
 
 console.log('4. unsigned paperwork with no signed twin stays — portals and system');

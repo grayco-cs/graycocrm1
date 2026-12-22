@@ -666,6 +666,7 @@ function openSend(estId, opts){
   if (!estId) { pickEstimate(function(id){ openSend(id, opts); }); return; }
   var e = estById(estId);
   if (!e) { toast('Estimate not found — open it once, then Send.', true); return; }
+  if (W._gcEstSigned && W._gcEstSigned.is(e)) { toast('This estimate is signed. To add something, make a 🔁 change order.', true); return; }   /* patch ESTSIGNED */
   if (!/@grayco-cs\.com$/.test(myEmail())) { toast('Sign in with your @grayco-cs.com account to send from the CRM.', true); return; }
   if (!profileOk(e, function(){ openSend(estId, opts); })) return;
   var v = profileOf(e), p = v.p, prof = (S.profile && S.profile[e.id]) || {};
@@ -833,6 +834,7 @@ function draftsFor(e){
 }
 function paintSlot(el, estId, pid){
   try {
+    if (W._gcEstSigned && W._gcEstSigned.paintCard(el, estId)) return;   /* patch ESTSIGNED: a signed estimate */
     var e = estById(estId) || { id: estId }, v = versions(e), c = v[v.length - 1], h = '';
     if (c) {
       var seen = arr(S.views).filter(function(x){ return s(x.estId) === s(e.id) && s(x.at) >= s(c.sentAt || c.heldAt); }).map(function(x){ return s(x.at); }).sort()[0];
@@ -844,7 +846,7 @@ function paintSlot(el, estId, pid){
       h += '<span class="gcep-ns">Not sent yet</span>' + sendBtns(false) + '<button type="button" class="gcep-sm" data-ep="upsent">📎 Upload the estimate I sent</button>';   /* patch ESTSEND */
       if (isUploadPdf(e)) h += '<button type="button" class="gcep-sm" data-ep="upl">📄 Uploaded PDF</button>';
     }
-    h += '<button type="button" class="gcep-sm" data-ep="edit">✏ Open estimate</button>';   /* patch ESTREVIEW: 📘 Make proposal (the 5-page layout) retired */
+    h += '<button type="button" class="gcep-sm" data-ep="edit" style="font-weight:700">✏ Edit estimate</button>';   /* patch ESTREVIEW: 📘 Make proposal (the 5-page layout) retired */
     var dr = draftsFor(e)[0];
     if (dr) h += '<div class="w" style="flex-basis:100%">✎ Unsaved changes from ' + esc(fmtDay(stampOf(dr))) + ' — <button type="button" class="gcep-sm" data-ep="dopen" data-d="' + esc(dr.id) + '">Open</button> <button type="button" class="gcep-sm" data-ep="ddisc" data-d="' + esc(dr.id) + '">Discard</button></div>';
     if (el.__h === h) return; el.__h = h;
@@ -876,9 +878,10 @@ function discardDraft2(did, estId){
   toast('Unsaved changes discarded.');
 }
 /* the title / the card: the sent PDF when there is one, else the editor (as before) */
-function openCard(estId, pid){ var e = estById(estId); if (e && current(e)) return view(estId); return openEditor(estId, pid); }
+function openCard(estId, pid){ var e = estById(estId); if (e && W._gcEstSigned && W._gcEstSigned.is(e) && W._gcEstSigned.open(e.id)) return null; if (e && current(e)) return view(estId); return openEditor(estId, pid); }
 function view(estId, verId){
   var e = estById(estId); if (!e) return null;
+  if (!verId && W._gcEstSigned && W._gcEstSigned.is(e) && W._gcEstSigned.open(e.id)) return null;   /* patch ESTSIGNED: the signed copy took its place */
   var v = versions(e), c = verId ? v.filter(function(x){ return s(x.id) === s(verId); })[0] : v[v.length - 1];
   if (!c) { toast('Not sent yet — no PDF has gone to the customer.'); return null; }
   sheetCss();
@@ -886,7 +889,7 @@ function view(estId, verId){
   var ov = D.createElement('div'); ov.id = 'gc-estpdf-view'; ov.setAttribute('data-gc-keep', '1');
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483250;background:rgba(6,12,20,.92);display:flex;flex-direction:column;font-family:Inter,Arial,sans-serif';
   ov.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:#0f2440;color:#fff;flex-wrap:wrap"><button type="button" data-x style="background:#334155;color:#fff;border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer">← Back</button>' +
-    '<div style="flex:1;min-width:160px"><div style="font-weight:800;font-size:14px">' + esc(e.name || 'Estimate') + ' — the PDF that was sent</div><div style="font-size:12px;color:#9ab" data-line>' + esc(verLine(c)) + (c.sha256 ? ' · ' + esc(c.sha256.slice(0, 10)) : '') + '</div></div>' +
+    '<div style="flex:1;min-width:160px"><div style="font-weight:800;font-size:14px">' + esc(e.name || 'Estimate') + ' — the PDF that was sent</div><div style="font-size:12px;color:#9ab" data-line>' + esc(verLine(c)) + (c.sha256 ? ' · ' + esc(c.sha256.slice(0, 10)) : '') + '</div></div>' + (W._gcEstSigned ? W._gcEstSigned.viewerBtn(e.id) : '') +
     (v.length > 1 ? '<button type="button" data-all style="background:#1e3a5f;color:#fff;border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer">All versions (' + v.length + ')</button>' : '') +
     '<a data-tab target="_blank" rel="noopener" style="background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px;padding:8px 12px;font-weight:700;font-size:12px">Open in new tab</a></div>' +
     '<div data-load style="color:#cbd5e1;padding:20px;font-size:14px">Opening the PDF…</div><iframe data-fr title="Sent estimate PDF" style="flex:1;width:100%;border:none;background:#fff;display:none"></iframe>';
@@ -1197,7 +1200,7 @@ later(function(){
   try { if (!(isAdmin()) || !signedIn()) return; var k = 'gc_estpdf_bf_day', d = today(); if (localStorage.getItem(k) === d) return; localStorage.setItem(k, d); backfill({ apply: true }); } catch (e) {}
 }, 45000);
 
-W._gcEstPdf = { makeProposal: makeProposal, proposal5Html: proposal5Html, designDefault: designDefault, openSend: openSend, send: send, openUpload: openUpload, uploadSent: uploadSent, inPortal: inPortal, gateSheet: gateSheet, fromLine: fromLine, versions: versions, current: current, hasSend: hasSend, paintSlot: paintSlot, openCard: openCard, view: view, versionsList: versionsList, attach: attach,
+W._gcEstPdf = { makeProposal: makeProposal, proposal5Html: proposal5Html, designDefault: designDefault, openSend: openSend, send: send, openUpload: openUpload, uploadSent: uploadSent, contentSig: contentSig, inPortal: inPortal, gateSheet: gateSheet, fromLine: fromLine, versions: versions, current: current, hasSend: hasSend, paintSlot: paintSlot, openCard: openCard, view: view, versionsList: versionsList, attach: attach,
   backfill: backfill, backfillPlan: backfillPlan, loadEvidence: loadEvidence, outside: outside, raCard: raCard, profileGaps: profileGaps, profileOf: profileOf, profileSheet: profileSheet,
   features: featureState, featureList: FEATURES, saveFeatures: saveFeatures, openFeatureDefaults: openFeatureDefaults, newCustomer: newCustomer, makeCustomer: makeCustomer,
   jobList: jobList, drafts: draftsFor, customerCopy: customerCopy, proposalHtml: proposalHtml, makePdf: makePdf, storeConfirmed: storeConfirmed, pull: pull, fold: fold, scrub: scrub,

@@ -159,9 +159,8 @@ const cAL = await doc('contract', 'PAL'), pAL = await proposal('PAL');
 ok(!/Alabama License|AL #|No license on file/.test(cAL + pAL) && /TN #85034 BCB · AR #0486990627 · MS #27769/.test(pAL), 'AL papers: no Alabama number, no warning text printed; the three licenses stay');
 /* unknown */
 const un = await openFor('PUNK');
-ok(un.st === '' && un.hid === '' && /Job state unknown — pick the state the work is in/.test(un.disp) && await A.ev(() => document.querySelectorAll('#ej-state-display [data-gcsl-pick]').length >= 3) && un.ratio.every(r => Math.abs(r - 1) < 1e-9), 'unknown address → no silent TN: "Job state unknown" + TN / MS / AR chips', un);
-const picked = await A.ev(() => { document.querySelector('#ej-state-display [data-gcsl-pick="MS"]').click(); return { st: settings.jobState, disp: document.getElementById('ej-state-display').innerText }; });
-ok(picked.st === 'MS' && /contractor tax added/.test(picked.disp), 'a chip picks the state (MS → tax on)');
+ok(un.st === '' && un.hid === '' && !un.disp.trim() && un.ratio.every(r => Math.abs(r - 1) < 1e-9) && !(await A.ev(() => { const b = document.getElementById('gc-statelic-warn'); return b && b.style.display !== 'none' && /unknown/i.test(b.innerText); })), 'unknown address → no silent TN, and nothing is said or asked (owner 12/22)', un);
+await A.ev(() => { window._gcStateLic.builder.pick('MS'); });
 /* the $75,000 setting */
 const saveMode = m => A.ev(async mm => { var t = JSON.parse(JSON.stringify(window._gcStateLic.table())); t.msTaxMode = mm; return window._gcStateLic.save(t); }, m);
 const sv1 = await saveMode('over75k');

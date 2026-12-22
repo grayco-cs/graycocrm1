@@ -70,6 +70,10 @@ tax IDs, bank/card numbers or live amounts in this file.
   (no heat, a new unit, clogs …) is a 🔧 service call: 24–48 hours, a lead, no emergency texts to us.
 - Property manager portal: Home lists the properties; tap one → its plan, documents, colors and jobs. GrayCo Care offers are off for
   property managers; a plan or document staff add to their customer card or their job shows under that property.
+- A signed copy (signed in the portal, or a signed paper we put in) replaces its unsigned one everywhere (archived), estimates included.
+  An unsigned estimate can be edited any time after saving; a signed one is locked and additions are a change order.
+- Never ask staff to pick the job's state: it comes from the address (job, lead, plan); not known = say nothing. No notice may cover
+  another page or the phone's bottom menu.
 
 ## Testing that catches real problems
 - Every problem a real person hits (a screenshot, a portal-watch report, an owner complaint) gets a test that does exactly what

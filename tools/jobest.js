@@ -80,10 +80,11 @@ function contracts(pid){
   return docs().filter(function(d){ return docOf(d, pid) && !docGone(d) && (s(d.ref) || s(d.dataUrl) || s(d.url)) && isSignedDoc(d); })
     .sort(function(a, b){ return s(b.signedAt || b.uploadedAt || b.uploaded).localeCompare(s(a.signedAt || a.uploadedAt || a.uploaded)); });
 }
-function signedDocFor(e){ var ids = {}; [e.id, e.estBuilderId].forEach(function(x){ if (s(x)) ids[s(x)] = 1; }); return docs().filter(function(d){ return ids[s(d.estimateId)] && !docGone(d) && s(d.ref) && isSignedDoc(d); })[0] || null; }
+function lock(e){ try { return W._gcEstSigned ? W._gcEstSigned.info(e) : null; } catch (x) { return null; } }   /* patch ESTSIGNED */
+function signedDocFor(e){ var g = lock(e); if (g && g.doc) return g.doc; var ids = {}; [e.id, e.estBuilderId].forEach(function(x){ if (s(x)) ids[s(x)] = 1; }); return docs().filter(function(d){ return ids[s(d.estimateId)] && !docGone(d) && s(d.ref) && isSignedDoc(d); })[0] || null; }
 function sentVersions(e){ try { return W._gcEstPdf && W._gcEstPdf.versions ? arr(W._gcEstPdf.versions(e)) : []; } catch (x) { return []; } }
 function statusOf(e){
-  var st = low(e.status);
+  var st = low(e.status); if (lock(e)) return 'signed';
   if (/sign|contract|won|accept|award/.test(st) || e.customerSigned === true || s(e.signedAt) || s(e.contractSignedAt)) return 'signed';
   if (/approv/.test(st)) return 'approved';
   if (/lost|declin|reject|cancel|void/.test(st)) return 'lost';
@@ -112,7 +113,7 @@ function origOf(e){
   return { kind: 'paper', label: '👁 Paper view (not sent yet)' };
 }
 function list(pid){
-  var L = jobEsts(pid).map(function(e){ var st = statusOf(e), o = origOf(e); return { id: s(e.id), name: s(e.name) || s(e.num) || 'Estimate', num: s(e.num || e.estNum || e.po), version: verN(e), root: rootOf(e), versionFrom: s(e.versionFrom), status: st, at: whenOf(e, st), total: totalOf(e), orig: o.kind, origLabel: o.label }; });
+  var L = jobEsts(pid).map(function(e){ var st = statusOf(e), o = origOf(e); return { id: s(e.id), name: s(e.name) || s(e.num) || 'Estimate', num: s(e.num || e.estNum || e.po), version: verN(e), root: rootOf(e), versionFrom: s(e.versionFrom), status: st, locked: !!lock(e), at: whenOf(e, st), total: totalOf(e), orig: o.kind, origLabel: o.label }; });
   var rootAt = {}; L.forEach(function(x){ var a = s(x.at); if (!rootAt[x.root] || a > rootAt[x.root]) rootAt[x.root] = a; });
   return L.sort(function(a, b){ return a.root === b.root ? b.version - a.version : s(rootAt[b.root]).localeCompare(s(rootAt[a.root])); });
 }
@@ -138,12 +139,13 @@ function openOrig(id){
   if (o.kind === 'upload') return viewer({ ref: s(e.sourceRef), name: s(e.sourceName) || (baseName(e) + '.pdf'), type: s(e.sourceType) || 'application/pdf' });
   var html = ''; try { html = W._gcEstPdf && W._gcEstPdf.proposalHtml ? W._gcEstPdf.proposalHtml(e, s(e.proposalTemplate) || undefined) : ''; } catch (x) { warn(x); }
   if (!html) { toast('No paper view for this estimate on this phone — ✏ Edit opens it.'); return null; }
-  return viewer({ html: html, name: s(e.name) || 'Estimate', edit: statusOf(e) === 'draft' ? function(){ edit(e.id); } : undefined });
+  return viewer({ html: html, name: s(e.name) || 'Estimate', edit: !lock(e) ? function(){ edit(e.id); } : undefined });
 }
 
 /* ── edit (a draft): the door that made it ── */
 function edit(id){
   var e = allEsts()[s(id)]; if (!e) return false; var pid = pidOf(e);
+  if (lock(e)) { toast('This estimate is signed. To add something, make a 🔁 change order.'); return false; }   /* patch ESTSIGNED */
   close();
   try { if (e.quick && W._gcQuickEst && W._gcQuickEst.want()) { W._gcQuickEst.open({ pid: pid, estId: s(e.id) }); return true; } } catch (x) { warn(x); }
   try { var PE = W._gcPhoneEst; if (s(e.source) === 'phone-simple' && PE && PE.want() && PE.draftOf && s((PE.draftOf(pid) || {}).id) === s(e.id)) { PE.open({ pid: pid }); return true; } } catch (x) { warn(x); }
@@ -215,7 +217,7 @@ function estHtml(x){
     '<div class="t"><b>' + esc(x.name) + '</b><span class="amt">' + (x.total > 0 ? esc(money(x.total)) : '—') + '</span></div>' +
     '<div class="m"><span class="ch ' + x.status + '">' + SL[x.status] + '</span>v' + x.version + (x.num ? ' · #' + esc(x.num) : '') + (x.at ? ' · ' + esc(day(x.at)) : '') + '</div>' +
     '<div class="o">' + esc(x.origLabel) + ' ›</div></button>' +
-    '<div class="ac"><button type="button" class="sm" data-je="ver" data-id="' + esc(x.id) + '">⧉ New version</button>' + (x.status === 'draft' ? '<button type="button" class="sm" data-je="edit" data-id="' + esc(x.id) + '">✏ Edit</button>' : '') + '</div></div>';
+    '<div class="ac">' + (x.locked ? '<button type="button" class="sm" data-je="co" data-id="' + esc(x.id) + '">🔁 Change order</button>' : '<button type="button" class="sm" data-je="ver" data-id="' + esc(x.id) + '">⧉ New version</button>') + (!x.locked ? '<button type="button" class="sm" data-je="edit" data-id="' + esc(x.id) + '">✏ Edit</button>' : '') + '</div></div>';
 }
 function docHtml(d){
   var who = s(d.signedBy) ? 'Signed by ' + s(d.signedBy) : (s(d.by) ? 'Added by ' + s(d.by) : '');
@@ -230,7 +232,7 @@ function paint(o){
     '<div class="k">Estimates</div>' + (L.length ? L.map(estHtml).join('') : '<div class="none">No estimates on this job yet.</div>') +
     '<div class="k">Signed contracts</div>' + (K.length ? K.map(docHtml).join('') : '<div class="none">No signed contract on file.</div>');
   o.querySelector('[data-je-ch]').innerHTML =
-    vers.map(function(x){ return '<button type="button" class="c" data-je="ver" data-id="' + esc(x.id) + '"><span class="e">⧉</span><span>New version of ' + esc(x.name.replace(/\s+—\s+v\d+$/i, '')) + '<small>A copy as v' + (x.version + 1) + ' to change — v' + x.version + ' stays as it is</small></span></button>'; }).join('') +
+    vers.filter(function(x){ return !x.locked; }).map(function(x){ return '<button type="button" class="c" data-je="ver" data-id="' + esc(x.id) + '"><span class="e">⧉</span><span>New version of ' + esc(x.name.replace(/\s+—\s+v\d+$/i, '')) + '<small>A copy as v' + (x.version + 1) + ' to change — v' + x.version + ' stays as it is</small></span></button>'; }).join('') +
     '<button type="button" class="c" data-je="add"><span class="e">📐</span><span>Added estimate<small>A separate new estimate on this job</small></span></button>' +
     '<button type="button" class="c" data-je="co"><span class="e">🔁</span><span>Change order<small>For this job — the change order form</small></span></button>' +
     '<button type="button" class="lk" data-je="upload">📎 Upload a paper or ✍️ a signed contract</button>';

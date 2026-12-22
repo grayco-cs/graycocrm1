@@ -125,10 +125,10 @@ try {
   const before = JSON.stringify(await est(M, 'E1'));
   await pg.locator('#gc-jobest [data-je="new"]').tap(); await sleep(300);
   const ch = await M.ev(() => [...document.querySelectorAll('#gc-jobest [data-je-ch] button')].map(b => b.textContent.replace(/\s+/g, ' ').trim()));
-  ok(ch.some(t => /New version of Sample Tenant — Base bid/.test(t) && /v2/.test(t)) && ch.some(t => /New version of Sample Tenant — Alt 1 canopy/.test(t)) && ch.some(t => /^📐 ?Added estimate/.test(t)) && ch.some(t => /^🔁 ?Change order/.test(t)), 'the three choices: New version of <estimate> (each), Added estimate, Change order', ch);
+  ok(!ch.some(t => /Base bid/.test(t)) && ch.some(t => /New version of Sample Tenant — Alt 1 canopy/.test(t)) && ch.some(t => /^📐 ?Added estimate/.test(t)) && ch.some(t => /^🔁 ?Change order/.test(t)), 'the choices: New version of each UNSIGNED estimate (a signed one takes a change order — owner 12/22), Added estimate, Change order', ch);
   await shot(M, 'jobest-4-new-menu.png');
   await M.ev(() => { window.__jeEdit = []; const f = window._gcJumpToEstimates; window._gcJumpToEstimates = function(pid, id){ window.__jeEdit.push([pid, id]); }; window.__jeEditOrig = f; });
-  await tapNew(M, '[data-je="ver"][data-id="E1"]');
+  await M.ev(() => { const v = window._gcJobEst.newVersion('E1'); window._gcJobEst.edit(v.id); });
   await sleep(800);
   const st3 = await M.ev(() => window._gcJobEst.state());
   const vid = st3.versions.length ? st3.versions[st3.versions.length - 1].id : '';

@@ -73,6 +73,8 @@ function setDoc(id, change){
   return allDocs().then(function(all){ var hit = null; var next = all.map(function(d){ if (d && s(d.id) === s(id)) { hit = Object.assign({}, d); change(hit); hit.updatedAt = nowIso(); hit.savedAt = hit.updatedAt; return hit; } return d; }); if (hit) writeDocs(next, [hit]); return hit; });
 }
 
+/* a slow line never holds the page (patch STATEQUIET): after ms go on with what there is */
+function within(p, ms, v){ return new Promise(function(ok, no){ later(function(){ ok(v); }, ms); p.then(ok, no); }); }
 /* ── the reader (doc-post 'read' — the same reader 📄 Post job files uses; nothing is written) ── */
 function post(fn, body, auth){
   var go = function(h){ return W.fetch('/.netlify/functions/' + fn, { method: 'POST', cache: 'no-store', headers: Object.assign({ 'Content-Type': 'application/json' }, h || {}), body: JSON.stringify(body) }); };
@@ -89,7 +91,7 @@ function store(f, name){
   return Promise.resolve(W._gcStoreFile(f, { kind: 'doc', pid: '', name: name })).then(function(m){
     if (!m || !m.ref) throw new Error('The file was not saved.');
     var up = typeof W._gcFilesUploadNow === 'function' ? Promise.resolve(W._gcFilesUploadNow()).catch(function(){}) : Promise.resolve();
-    return up.then(function(){ return { ref: m.ref, type: m.type || f.type || '', size: m.size || f.size || 0 }; });
+    return within(up, 20000).then(function(){ return { ref: m.ref, type: m.type || f.type || '', size: m.size || f.size || 0 }; });
   });
 }
 /* the file name alone (no connection / nothing on the paper): a PO, the job's street address, the job or customer name in it */
@@ -213,7 +215,7 @@ function add(list){
 function readOne(it){
   return store(it.file, it.name).then(function(meta){
     it.ref = meta.ref; it.type = meta.type || it.type; it.size = meta.size || it.size;
-    return post('doc-post', { action: 'read', items: [{ ref: it.ref, name: it.name, mime: it.type }] });
+    return within(post('doc-post', { action: 'read', items: [{ ref: it.ref, name: it.name, mime: it.type }] }), 20000, null);
   }).then(function(j){
     var r = j && j.ok && j.items && j.items[0];
     if (r && r.ok) { it.m = r.match || null; it.read = r.read || null; }

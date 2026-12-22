@@ -8,7 +8,7 @@
    • THE WORK STATE — from the job's / lead's job-site address (state field, else the address, else the ZIP). The Estimate Builder's
      state follows it when an estimate is opened or started for a job (it used to stay at whatever the last estimate had, TN by
      default, and an address without "MS" — a ZIP only, a city — never turned the tax on). A person can override it per estimate
-     (chips under the address); an override that disagrees shows "⚠ Job address is in X". Unknown → "Job state unknown — pick".
+     (chips under the address); an override that disagrees shows "⚠ Job address is in X". Unknown → nothing is said or asked (patch STATEQUIET).
    • PAPERS — the letterhead (window._gcDocHeader / _gcPdfLogo) of a job's paper prints the job's state license FIRST, bold
      ("Mississippi License #27769 · TN #85034 BCB · AR #0486990627"); company-wide papers keep the usual line. No license on
      file for the job's state / unknown state → the usual line and a staff-only notice (never printed).
@@ -79,12 +79,13 @@ function rewrite(html, job, o){
 /* ── staff-only notice (in the CRM, never on the paper) ── */
 var lastWarn = {};
 function staffWarn(L){
-  if (!L || !L.warning) return;
+  if (!L || !L.warning || L.level === 'unknown') return;   /* patch STATEQUIET: no state on the address = nothing to say */
+  var sd = D.getElementById('ej-state-display'); if (!sd || !sd.offsetParent) return;   /* only while an estimate is on screen — never over another page */
   var k = L.warning, t = Date.now(); if (lastWarn[k] && t - lastWarn[k] < 30000) return; lastWarn[k] = t;
   try { console.warn('[GC STATELIC] ' + L.warning); } catch (e) {}
   try {
     var box = D.getElementById('gc-statelic-warn');
-    if (!box) { box = D.createElement('div'); box.id = 'gc-statelic-warn'; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483000;max-width:360px;background:#FEF3C7;color:#78350F;border:1px solid #D97706;border-radius:10px;padding:10px 12px;font:600 13px/1.4 Arial,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.18)'; (D.body || D.documentElement).appendChild(box); }
+    if (!box) { box = D.createElement('div'); box.id = 'gc-statelic-warn'; box.setAttribute('role', 'status'); box.style.cssText = 'position:fixed;right:16px;bottom:calc(' + (W.innerWidth < 700 ? 96 : 16) + 'px + env(safe-area-inset-bottom,0px));z-index:2147483000;max-width:360px;background:#FEF3C7;color:#78350F;border:1px solid #D97706;border-radius:10px;padding:10px 12px;font:600 13px/1.4 Arial,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.18)'; (D.body || D.documentElement).appendChild(box); }
     box.innerHTML = '⚠ ' + esc(L.warning) + '<div style="font-weight:400;font-size:11px;margin-top:3px">Staff only — not printed on the paper. <a href="#" data-gcsl-open="1" style="color:#92400E">Licenses by state</a> · <a href="#" data-gcsl-x="1" style="color:#92400E">dismiss</a></div>';
     box.style.display = 'block'; clearTimeout(box._t); box._t = setTimeout(function(){ box.style.display = 'none'; }, 14000);
   } catch (e) {}
@@ -171,8 +172,7 @@ function paint(b){
   var disp = D.getElementById('ej-state-display'); if (!disp) return;
   var fin = b.state, ws = settings.msTaxWaived, L = fin ? lineFor(fin, { company: companyOf(b.job) }) : null, srcTxt = b.ov ? 'override' : ({ field: 'job', address: 'job address', zip: 'ZIP', city: 'city' })[b.det.source] || '';
   var h = '', bg = '', bd = '';
-  if (!fin) { h = '<span style="color:var(--red,#b91c1c);font-weight:700">⚠ Job state unknown — pick the state the work is in:</span> ' + chips(''); bg = 'rgba(185,28,28,0.06)'; bd = 'var(--red,#b91c1c)'; }
-  else {
+  if (fin) {   /* patch STATEQUIET: not known → the line is not there, nobody is asked to pick */
     if (fin === 'MS' && !ws) { h = '<span style="color:var(--amber);font-weight:700">⚠ Mississippi — ' + esc(settings.msContractorTax || 3.5) + '% contractor tax added to all lines</span>'; bg = 'rgba(186,117,23,0.08)'; bd = 'var(--amber)'; }
     else if (fin === 'MS') h = '<span data-gcsl-waived="1" style="color:var(--green)">MS — no contractor tax: ' + esc(b.why || 'the \u2699 MS tax setting leaves it out') + '</span>';
     else h = '<span style="color:var(--green)">' + esc(fin) + ' — no MS contractor tax</span>';
@@ -181,15 +181,15 @@ function paint(b){
     if (b.mismatch) h += '<div data-gcsl-mismatch="1" style="width:100%;color:var(--red,#b91c1c);font-weight:700;font-size:11px">' + esc(b.mismatch) + ' — <button type="button" data-gcsl-pick="" style="' + CHIP + '">Use ' + esc(b.det.state) + '</button></div>';
     h += '<details data-gcsl-ovr="1" style="width:100%;font-size:11px"' + (b.ov ? ' open' : '') + '><summary style="cursor:pointer;color:var(--text2)">Change state</summary>' + chips(b.ov) + '</details>';
   }
-  disp.style.flexWrap = 'wrap'; disp.style.gap = '4px'; disp.innerHTML = h; disp.style.background = bg; disp.style.borderColor = bd;
-  if (!fin) { if (b.job && (b.job.id || s(b.job.address))) staffWarn({ warning: 'Job state unknown on this estimate — pick the state before bidding' }); }
-  else if (L && !L.hasLicense) staffWarn(L);
+  disp.style.flexWrap = 'wrap'; disp.style.gap = '4px'; disp.innerHTML = h; disp.style.background = bg; disp.style.borderColor = bd; disp.style.visibility = fin ? '' : 'hidden';
+  if (L && !L.hasLicense) staffWarn(L);
 }
 function detect(addr){
   if (!bOk()) return;
   var sl = bSlot(), job = bLinked(sl);
   var fromField = C.stateOfJob(s(addr == null ? val('ej-address') : addr)), fromJob = job ? C.stateOfJob(job) : { state: '' };
-  var det = fromJob.state ? fromJob : fromField, ov = bOverride(sl), fin = ov || det.state;
+  var more = fromJob.state || fromField.state ? null : [savedEst(sl), job && job.leadId ? find(crm().leads, job.leadId) : null].map(function(x){ return x ? C.fromAddress(C.addrOf(x)) : null; }).filter(function(r){ return r && r.state; })[0];   /* patch STATEQUIET: the saved estimate's (its plan's) address, the lead's */
+  var det = fromJob.state ? fromJob : more ? { state: more.state, source: more.source || 'address' } : fromField, ov = bOverride(sl), fin = ov || det.state;
   var mm = ov ? C.mismatch(fromJob.state ? job : s(addr), ov) : '';
   if (!mm && fromJob.state && fromField.state && fromField.state !== fromJob.state) mm = '⚠ The address typed here is in ' + fromField.state + '; the job address is in ' + fromJob.state;
   var hid = D.getElementById('ej-state'); if (hid) hid.value = fin || '';

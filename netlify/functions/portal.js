@@ -692,7 +692,7 @@ function estinDocHidden(d){
   return /^(estin|estin-source|gdoc|proposal|estimate)$/.test(s(d.source)) || !!s(d.estimateId) || d.estinWaiting === true;
 }
 function proposalShown(e, pid, p){
-  if (!e || e.portalHide === true) return false;
+  if (!e || e.portalHide === true || s(e.signedReplacedBy)) return false;   /* patch ESTSIGNED: an unsigned version whose signed one took its place */
   let linked = pidOf(e) === pid || (s(e.id) && (s(e.id) === s(p.estimateId) || s(e.id) === s(p._lastEstId)));
   if (!linked && !pidOf(e) && gdocInfo(e.gdocUrl)) {      /* gdocs-sync brings a Doc in without a job: match it */
     const cl = low(p.client), st = streetKey(p.address);
@@ -1449,7 +1449,11 @@ async function estPortalCards(data, p, ests, signed){
   try { const v = await kvListRead('gc_est_views'); views = v ? v.list : []; } catch (e) {}
   const out = [], need = [];
   arr(ests).forEach(function(e){
-    const pdf = chooseEstPdf(e, estPdfsOf(data, e, pid));   /* patch CUSTPORTAL: the one chosen PDF */
+    let pdf = chooseEstPdf(e, estPdfsOf(data, e, pid));   /* patch CUSTPORTAL: the one chosen PDF */
+    /* patch ESTSIGNED: once it is signed the card opens the SIGNED copy, never the unsigned one */
+    const sg = arr(reqs).filter(function(r){ return r && s(r.kind) === 'estimate' && s(r.refId) === s(e.id) && s(r.pid) === pid && r.status === 'signed' && r.signed && refPath(r.signed.docRef); }).pop();
+    const sref = sg ? s(sg.signed.docRef) : s((arr(data.projectDocs).filter(function(d){ return pidOf(d) === pid && d.deleted !== true && d.docArchived !== true && s(d.signedEstId) === s(e.id) && refPath(d.ref); }).pop() || {}).ref);
+    if (sref) pdf = Object.assign({}, pdf || {}, { ref: sref, ownRef: s(pdf && pdf.ref) });
     if (pdf && !signed[pdf.ref]) need.push(pdf.ref);
     out.push({ e: e, pdf: pdf });
   });
@@ -1472,7 +1476,7 @@ async function estPortalCards(data, p, ests, signed){
     const status = (req && req.status === 'signed') || /won|signed|accept|contract/.test(st) ? 'Accepted' : (req && req.status === 'declined') || /lost|declin|reject/.test(st) ? 'Declined' : seen ? 'Viewed' : 'Sent';
     /* patch CUSTPORTAL: when what the customer gets is the estimate's OWN uploaded PDF, the card shows no numbers read off it (no
        re-made total / sections — the PDF says them, tax included, exactly as it was made) */
-    const ownPdf = !!x.pdf && (/^(estin-source|estimate-upload)$/.test(s(x.pdf.source)) || (s(e.sourceRef) && s(x.pdf.ref) === s(e.sourceRef)));
+    const ownPdf = !!x.pdf && (/^(estin-source|estimate-upload)$/.test(s(x.pdf.source)) || (s(e.sourceRef) && s(x.pdf.ownRef || x.pdf.ref) === s(e.sourceRef)));
     if (ownPdf) scope = [];
     const total = ownPdf ? 0 : num(e.totalCharge || e.quoteTotal || e.total);
     return { id: clip(e.id, 90), title: clip(strip(e.name) || 'Your estimate', 90), num: clip(e.num, 20), date: ymd(e.sentDate || (e.sentPdf && e.sentPdf.sentAt) || e.date || e.updatedAt),

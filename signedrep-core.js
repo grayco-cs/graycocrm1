@@ -19,7 +19,10 @@
        final / copy / draft, dates and the extension come off, underscores → spaces, any case — every other word stays, so a site / center
        qualifier keeps two papers apart ("… Des Arc" ≠ "… Brinkley", "Contract Phillips" ≠ "Contract Clarendon");
      · only an UNSIGNED paper posted no later than the signed copy (a newer unsigned version is a new paper to sign — it stays);
-     · never a signed paper, an estimate's own PDF (ESTPDF), an invoice PDF, a schedule paper, a photo, one a person restored.
+     · never a signed paper, an invoice PDF, a schedule paper, a photo, one a person restored.
+   AN ESTIMATE'S OWN PDFs (patch ESTSIGNED, owner 12/22: "when customer signs in portal or we put document in that was signed then it should
+     replace"): every unsigned PDF of that estimate (v1, v2, the saved one) is replaced by its signed copy — found by the signing request's
+     estimate, the estimate id on the signed copy, or the name; the signed copy carries signedEstId.
    ONE twin → replaced. TWO OR MORE different files → ask "Which unsigned copy does this replace?" (a pick, or None) — never a guess;
    the same stored file twice counts as one. No twin → nothing changes.
    ========================================================================== */
@@ -62,6 +65,18 @@ function isPhoto(d){ return /^image\//.test(s(d.type)) || /\.(jpe?g|png|gif|webp
 function gone(d){ return !d || d.deleted === true || d.docArchived === true || d.archived === true; }
 /* never touched: an estimate's own PDF, an invoice PDF, a schedule paper, a photo */
 function exempt(d){ return gone(d) || !!s(d.estimateId) || d.sentPdf === true || !!s(d.invId) || !!s(d.schedDoc) || isPhoto(d); }
+/* an estimate's own PDF: never the signed copy by its name alone, but its signed copy replaces it (patch ESTSIGNED) */
+function estPdf(d){ return !gone(d) && (!!s(d.estimateId) || d.sentPdf === true) && !s(d.invId) && !s(d.schedDoc) && !isPhoto(d); }
+function estSigned(d){ return estPdf(d) && d.signedCopy !== false && (d.signedCopy === true || isPortalSig(d) || !!s(d.signedAt) || d.signed === true || d.customerSigned === true || s(d.source) === 'estin-signed'); }
+function skip(sg){ return exempt(sg) ? !estSigned(sg) : !isSigned(sg); }   /* not a signed copy this rule works with */
+/* the estimate a signed copy belongs to: on the copy, else the estimate its signing request was made for */
+function estOf(sg, reqs, list, fr){
+  if (s(sg.signedEstId || sg.estimateId)) return s(sg.signedEstId || sg.estimateId);
+  var q = s(sg.signRequestId) ? arr(reqs).filter(function(x){ return s(x.id) === s(sg.signRequestId); })[0] : null;
+  if (q && low(q.kind) === 'estimate' && s(q.refId)) return s(q.refId);
+  var d = fr ? list.filter(function(x){ return s(x.ref) === fr && s(x.estimateId) && pidOf(x) === pidOf(sg); })[0] : null;
+  return d ? s(d.estimateId) : '';
+}
 function postedAt(d){ var t = s(d && (d.uploadedAt || d.portalLiveAt || d.savedAt || d.createdAt || d.uploaded || d.date)); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t : ''; }
 function fileKey(d){ return s(d.hash) || s(d.ref); }
 
@@ -72,25 +87,30 @@ function fromRef(sg, reqs){
   var q = arr(reqs).filter(function(x){ return s(x.id) === s(sg.signRequestId); })[0];
   return q ? s(q.docRef) : '';
 }
-function twinOk(d, sg){ return d.id !== sg.id && pidOf(d) === pidOf(sg) && !exempt(d) && !isSigned(d) && d.signedTwinKeep !== true; }
+function twinOk(d, sg){ return d.id !== sg.id && pidOf(d) === pidOf(sg) && (estPdf(d) ? !estSigned(d) : !exempt(d) && !isSigned(d)) && d.signedTwinKeep !== true; }
 function candidates(list, sg, opts){
   opts = opts || {}; list = arr(list);
-  var fr = fromRef(sg, opts.reqs);
-  if (fr) {   /* a portal signature: the very paper it was asked on (an exempt one — an estimate PDF — stays) */
+  var fr = fromRef(sg, opts.reqs), eid = estOf(sg, opts.reqs, list, fr);
+  var ofEst = function(id){ return { linked: true, estId: id, list: list.filter(function(d){ return (s(d.estimateId) === id || (fr && s(d.ref) === fr)) && twinOk(d, sg); }) }; };
+  if (eid) return ofEst(eid);
+  if (fr) {   /* a portal signature: the very paper it was asked on */
     return { linked: true, list: list.filter(function(d){ return s(d.ref) === fr && d.id !== sg.id && pidOf(d) === pidOf(sg) && !gone(d); }).filter(function(d){ return twinOk(d, sg); }) };
   }
   var k = norm(sg.name || sg.title); if (!k) return { linked: false, list: [] };
-  var at = postedAt(sg);
-  return { linked: false, list: list.filter(function(d){
-    if (!twinOk(d, sg) || norm(d.name || d.title) !== k) return false;
+  var at = postedAt(sg), noSent = function(x){ return (' ' + x + ' ').replace(/ sent /g, ' ').trim(); };   /* "Estimate — X — sent <day>" */
+  var L = list.filter(function(d){
+    if (!twinOk(d, sg) || (estPdf(d) ? noSent(norm(d.name || d.title)) !== noSent(k) : norm(d.name || d.title) !== k)) return false;
     if (fileKey(d) && fileKey(d) === fileKey(sg) && !isPortalSig(sg)) return false;   /* the same stored file: not a twin */
     var pa = postedAt(d); return !at || !pa || pa <= at;                                /* a NEWER unsigned version stays */
-  }) };
+  });
+  var one = L.length && estPdf(L[0]) ? s(L[0].estimateId) : '';
+  if (one && L.every(function(d){ return s(d.estimateId) === one; })) return ofEst(one);   /* the versions of ONE estimate */
+  return { linked: false, list: L };
 }
 /* → { action: 'replace' | 'ask' | 'none', targets: [docs], choices: [docs], linked } */
 function plan(list, sg, opts){
   var none = { action: 'none', targets: [], choices: [], linked: false };
-  if (!sg || exempt(sg) || !isSigned(sg) || pickOf(sg) === 'none') return none;
+  if (!sg || skip(sg) || pickOf(sg) === 'none') return none;
   list = arr(list);
   if (pickOf(sg)) {
     var pk = list.filter(function(d){ return s(d.id) === pickOf(sg); })[0];
@@ -124,6 +144,7 @@ function replace(list, sgId, ids, o){
   });
   if (!targets.length) return { list: list, changed: {}, targets: [] };
   sgN.signedRepAt = at; sgN.signedRepBy = by; sgN.signedRepTargets = (Array.isArray(sg.signedRepTargets) ? sg.signedRepTargets : []).concat(targets.map(function(t){ return t.id; })).filter(function(x, i, a){ return a.indexOf(x) === i; });
+  var oe = s(targets[0].estimateId); if (oe && !s(sgN.signedEstId) && targets.every(function(t){ return !s(t.estimateId) || s(t.estimateId) === oe; })) sgN.signedEstId = oe;   /* patch ESTSIGNED */
   if (Object.keys(inherit).length) sgN.signedRepInherit = inherit;
   if (sgN.portalShare === true && sg.portalShare !== true) { if (!s(sgN.portalLiveAt)) { inherit.portalLiveAt = null; sgN.portalLiveAt = at; } if (!s(sgN.portalLiveBy)) { inherit.portalLiveBy = null; sgN.portalLiveBy = by; } if (Object.keys(inherit).length) sgN.signedRepInherit = inherit; }
   sgN.updatedAt = at || sg.updatedAt;
@@ -159,7 +180,7 @@ function unmark(list, sgId, o){
   list = list.map(function(d){
     if (s(d.id) !== s(sgId)) return d;
     var n = Object.assign({}, d, { signedCopy: false, signedCopyAt: at, signedCopyBy: s(o.by), updatedAt: at || d.updatedAt });
-    n.signedRepAt = ''; n.signedRepPick = ''; changed[n.id] = 1; return n;
+    n.signedRepAt = ''; n.signedRepPick = ''; if (n.signedEstId) n.signedEstId = ''; changed[n.id] = 1; return n;
   });
   return { list: list, changed: changed };
 }
@@ -188,7 +209,7 @@ function sweep(list, opts){
     if (opts.pid && s(opts.pid) !== pid) return;
     byPid[pid].forEach(function(sg0){
       var sg = list.filter(function(d){ return d.id === sg0.id; })[0] || sg0;
-      if (done(sg) || exempt(sg) || !isSigned(sg)) return;
+      if (done(sg) || skip(sg)) return;
       var p = plan(list, sg, opts);
       if (p.action === 'replace') { var r = replace(list, sg.id, p.targets.map(function(t){ return t.id; }), opts); list = r.list; Object.assign(changed, r.changed); if (r.targets.length) replaced.push({ signed: r.signed, targets: r.targets, linked: p.linked }); }
       else if (p.action === 'ask') ask.push({ signed: sg, choices: p.choices });
@@ -201,6 +222,6 @@ function done(sg){ var r = s(sg.signedRepAt); return !!r && !(s(sg.signedCopyAt)
 function pickOf(sg){ var p = s(sg.signedRepPick); return p && !(s(sg.signedCopyAt) > s(sg.signedRepPickAt)) ? p : ''; }
 function line(d){ return d && d.docArchived === true && s(d.signedReplacedBy) ? 'Replaced by signed copy' + (fmt(d.signedReplacedAt || d.archivedAt) ? ' on ' + fmt(d.signedReplacedAt || d.archivedAt) : '') : ''; }
 
-return { V: 1, norm: norm, looksSigned: looksSigned, isSigned: isSigned, exempt: exempt, candidates: candidates, plan: plan, replace: replace, restore: restore,
+return { V: 1, norm: norm, looksSigned: looksSigned, isSigned: isSigned, exempt: exempt, estSigned: estSigned, estOf: estOf, candidates: candidates, plan: plan, replace: replace, restore: restore,
   unmark: unmark, mark: mark, pick: pick, sweep: sweep, line: line, done: done, fmt: fmt, fromRef: fromRef, postedAt: postedAt };
 });

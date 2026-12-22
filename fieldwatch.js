@@ -384,6 +384,18 @@ try {
   /* ── sending: the page hidden / left ── */
   try { D.addEventListener('visibilitychange', function(){ try { if (D.hidden) { hiddenSeen = true; trigger('hide'); } } catch (e) {} }); } catch (e) {}
   try { W.addEventListener('pagehide', function(){ trigger('hide'); }); } catch (e) {}
+  /* the black screen after coming back (owner 12/22, his iPhone): the phone dropped the app from memory while it was away (the next open finds
+     the mark a normal close takes off), or the app is awake and nothing is drawn for 5 s. Only written down — nothing is reloaded here. */
+  try {
+    var AK = 'gc_fw_away', LSO = W.localStorage, aw = JSON.parse(LSO.getItem(AK) || 'null'); LSO.removeItem(AK);
+    if (aw && aw.at && Date.now() - aw.at < 432e5) { var am = Math.round((Date.now() - aw.at) / 60000); add({ k: 'blank', m: 'the phone dropped the app while it was in the background, the page opened from the start again (away ' + (am < 2 ? 'under 2' : am < 15 ? 'under 15' : 'over 15') + ' min)', ms: pnow() }, true); }
+    D.addEventListener('visibilitychange', function(){ try {
+      if (D.hidden) { LSO.setItem(AK, JSON.stringify({ at: Date.now() })); return; }
+      LSO.removeItem(AK); var drew = false; try { W.requestAnimationFrame(function(){ drew = true; }); } catch (e) { drew = true; }
+      NST.call(W, function(){ if (!drew && !D.hidden) add({ k: 'blank', m: 'came back to the app and nothing was drawn for 5 s', ms: 5000 }, true); }, 5000);
+    } catch (e) {} });
+    W.addEventListener('pagehide', function(){ try { LSO.removeItem(AK); } catch (e) {} });
+  } catch (e) {}
   /* a tap is an event too: a queued problem (a slow open, a dead tap) goes out with it once 60 s have passed */
   try { D.addEventListener('pointerdown', function(){ try { if (QN && (sentN === 0 || Date.now() - lastSend >= GAP)) send(false); } catch (e) {} }, true); } catch (e) {}
 
