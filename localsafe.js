@@ -204,7 +204,10 @@ function verify(keys, settle){
       if (U[k] && !U[k].sending) { C.setReason(OB, k, C.classify(U[k].refused || U[k].status, { online: navigator.onLine !== false, why: U[k].why }), now); return; }
       if (U[k]) return;
       return idbGet(k).then(function(list){
-        var done = C.pending(OB, k).filter(function(e){ return C.reflected(list, e, T); }).map(function(e){ return e.id; });
+        /* QUIETCRM: "nothing to change" is sent only when the list really carries it — an edit set aside (archived / deleted later, gone from the
+           list) is kept in the backup, and a list that could not be read settles nothing (both were marked sent before) */
+        var done = [];
+        C.pending(OB, k).forEach(function(e){ var r = C.applyEntries(list, [e], T); if (r.changed) return; if (!r.skipped.length) { done.push(e.id); return; } if (Array.isArray(list)) C.park(OB, k, e.id, r.skipped[0].why, now); });
         if (done.length) C.markSent(OB, k, done, now);
         /* LSSETTLE (owner 12/22: 381 "unsent" on 12/17, still 376 five days later): this whole list is in the cloud (nothing of it is waiting),
            yet the change still does not match — the CRM itself rewrites that field on every save. After 3 such rounds it is done: out of the

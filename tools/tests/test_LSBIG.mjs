@@ -55,6 +55,11 @@ try {
   const inCloud = (cget('projects') || []).filter(x => '_demoCalc' in x).length;
   ok(z.left === 0 && z.kept >= N, 'after the cloud took the list 3 times the queue is empty, and every one is still kept in the backup', { ...z, inCloud });
   ok((cget('projects') || []).length === 400 && landed() === N, 'the jobs in the cloud are untouched');
+  /* an edit older than an archive, looked at by an ordinary save's own check first (not a full retry): kept in the backup, not "sent" */
+  const old3 = await A.ev(async () => { const L = await window.idbGet('projects'), t = Date.now() - 6e5, at = new Date(t).toISOString(), id = 'P390'; await window.idbSet('projects', L.map(p => p.id === id ? Object.assign({}, p, { archived: true, archivedAt: new Date().toISOString(), status: 'Archived' }) : p));
+    window.GCLocalSafeCore.addEntries(window._gcLocalSafe._ob(), [{ k: 'projects', id, f: { name: 'Old queued name' }, was: { name: null }, at: { name: at }, u: at, t, why: 'offline' }], 'offline', t);
+    window._gcLocalSafe.ok('projects'); await new Promise(r => setTimeout(r, 2500)); return { parked: window._gcLocalSafe.parked().some(e => e.id === id), left: window._gcLocalSafe.pending().some(e => e.id === id) }; });
+  ok(old3.parked && !old3.left, 'an edit older than an archive is kept in the backup, never counted as sent', old3);
 } catch (e) { fail++; console.log('  ✗ FAIL crashed: ' + (e && e.stack || e)); }
 try { await A.close(); } catch (e) {}
 console.log(`LSBIG ${pass}/${pass + fail}`); process.exit(fail ? 1 : 0);
