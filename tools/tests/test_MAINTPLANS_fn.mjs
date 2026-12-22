@@ -25,6 +25,7 @@ global.fetch = async function(url, init){
   const u = String(url);
   if (u.startsWith('https://sb.test/rest/v1/gc_kv') && init && init.method === 'POST') { const b = JSON.parse(init.body); KV[b.key] = JSON.parse(b.value); return { ok: true, status: 201, json: async () => ({}), text: async () => '' }; }
   if (u.indexOf('/rest/v1/gc_kv?select=value&key=eq.gc_automation_pause') >= 0) return { ok: true, status: 200, json: async () => [], text: async () => '[]' };   /* not paused */
+  if (u.indexOf('/rest/v1/gc_kv?select=value&key=eq.gc_portal_settings') >= 0) { const v = KV.gc_portal_settings; return { ok: true, status: 200, json: async () => v ? [{ value: v }] : [], text: async () => '' }; }   /* the 🏠 portal home switches */
   if (u.startsWith('https://api.resend.com/')) { MAILS.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ id: 'm' + MAILS.length }), text: async () => '{}' }; }
   return { ok: false, status: 404, json: async () => ({}), text: async () => '' };
 };
@@ -91,6 +92,10 @@ ok('the single-plan quote still works', r.status === 200 && APPROVALS.filter(fun
 console.log('3. the portal');
 let A = await X.readAll();
 let v = await X.view(A, A.data.projects[0]);
+/* patch CUSTHOME (owner: not finished yet): the plans card is Hidden company-wide until an admin turns it On (custhome-core.js, def 'hidden') */
+ok('GrayCo Care is Hidden company-wide by default: the portal gets no plan, no price, no contract', v.ok && v.maint.offered === false && !v.maint.plans && !v.maint.contracts && !/260|Gutter/.test(JSON.stringify(v)));
+KV.gc_portal_settings = { home: { plans: 'on' }, plans: true };   /* the admin turned it On */
+A = await X.readAll(); v = await X.view(A, A.data.projects[0]);
 const qc = v.maint.contracts.filter(function(c){ return c.status === 'quoted'; });
 ok('the portal shows every quoted plan', qc.length === 4 && v.maint.offered);
 const g = qc.find(function(c){ return c.planId === 'gutter'; });

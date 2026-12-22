@@ -277,6 +277,7 @@ function creatorOf(o, ctx){
   return { email: em, name: s(cb.name) || s(u && u.name) || em, admin: !!(u && activeU(u) && /^(admin|owner)\b/i.test(s(u.role))) };
 }
 /* ── the plan for one new card ── o: the queueApproval input (+ clickBy); ctx: { job, lead, users, cfg, nowMs, janEndMs } */
+function officeBasicK(o){ try { var S = typeof module === 'object' && module.exports ? require('./apprslim.js') : window._gcApprSlimCore; return !!(S && S.officeBasic(o)); } catch (e) { return false; } }
 function plan(o, ctx){
   ctx = ctx || {}; var cfg = cfgOf(ctx.cfg), job = ctx.job || null, k = low(o && o.kind);
   var out = { kind: k, keep: keepReason(o), limit: '', direct: '', level: '', steps: null, chain: [], holder: null, say: '', why: '' };
@@ -296,6 +297,9 @@ function plan(o, ctx){
     return out;
   }
   var level = levelOf(o, cfg); if (out.limit === 'field_over') level = 'pm';
+  /* patch OFFICEOWN (owner 12/21 "possible duplicates, that's office" · 12/22 "have office approve" the day-31 payment message): never parked on the
+     job's PM, where the office was refused and nobody who could act was told */
+  if (o && ((o.meta && o.meta.officeOwn === true) || officeBasicK(o))) level = 'office';
   /* an estimate / proposal / contract: the estimator while bidding, the PM once the job is sold */
   if (level === 'estimator' && job && /^(proposal_send|estimate_send|contract|sign_contract)$/.test(k) && /active|progress|scheduled|signed|sold|production|complete/i.test(s(job.status)) && !/bid|lead|estimat|pipeline/i.test(s(job.status))) level = 'pm';
   out.level = level;

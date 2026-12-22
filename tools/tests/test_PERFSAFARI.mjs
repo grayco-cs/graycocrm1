@@ -222,7 +222,9 @@ console.log('Chrome (longtask supported): unchanged');
   r = P.rep();
   ok(r.lt.length === 1 && JSON.stringify(Object.keys(r.lt[0]).sort()) === JSON.stringify(['at', 'ms', 't', 'v']) && r.lt[0].ms === 1500 && r.lt[0].v === 'jobs', 'a long task is recorded exactly as before', r.lt);
   ok(JSON.stringify(Object.keys(r.stats).sort()) === JSON.stringify(['n1s', 'n3s', 'since', 'totalMs', 'worst']) && r.stats.n1s === 1, 'stats as before (no det)', r.stats);
-  ok(!('hb' in r) && JSON.stringify(Object.keys(r)) === JSON.stringify(['dev', 'build', 'at', 'view', 'cores', 'memGB', 'ua', 'profiler', 'stats', 'lt', 'loaf', 'prof', 'err', 'net', 'ls']), 'the report has the same fields as before (no hb)', Object.keys(r));
+  /* PERFREP3 added role / kind / taps / saves / savesOk / waits to every report, EVE1207 added slowFn (what froze); the first 15 are unchanged */
+  ok(!('hb' in r) && JSON.stringify(Object.keys(r)) === JSON.stringify(['dev', 'build', 'at', 'view', 'cores', 'memGB', 'ua', 'profiler', 'stats', 'lt', 'loaf', 'prof', 'err', 'net', 'ls', 'role', 'kind', 'taps', 'saves', 'savesOk', 'waits', 'slowFn'])
+    && Array.isArray(r.slowFn) && r.slowFn.length <= 8, 'the report has the same fields as before + those of PERFREP3 and EVE1207 (no hb)', Object.keys(r));
 }
 
 /* ══════════ 5. the switches ══════════ */

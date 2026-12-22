@@ -143,7 +143,7 @@ await t('a new URGENT admin-step customer invoice → BOTH admins (push, in data
   const r = await PG.run({});
   assert.strictEqual(pushesTo(W).length, 1); assert.strictEqual(pushesTo(N).length, 1); assert.strictEqual(pushesTo(P).length, 0);
   const m = pushesTo(W)[0].msg; assert.match(m.title, /Approval waiting/); assert.match(m.body, /QA final invoice — Maple/);
-  assert.strictEqual(m.url, 'https://crm.test/#appr=Q1'); assert.strictEqual(m.tag, 'gc-appr');
+  assert.strictEqual(m.url, 'https://crm.test/#inbox=ap2%3AQ1'); assert.strictEqual(m.tag, 'gc-appr');
   assert.ok(!/away/i.test(m.title));
   assert.ok(r.sent.filter(x => x.email === W || x.email === N).every(x => x.how === 'push'), JSON.stringify(r.sent));
   assert.ok(r.sent.some(x => x.email === O), 'the office: a customer invoice is her kind too (APOFFICE4)');
@@ -168,14 +168,14 @@ await t('(calm → 🔔) a PM-step item → the PM only; sub invoice and expense
   assert.ok(bellsTo(W).every(x => /^https:\/\/crm\.test\/#/.test(x.link)), 'each bell opens its item');
   assert.ok(!pushesTo(O).length, 'the office: no push either');
 });
-await t('one new item → its own deep link: #apx=sub:… · f941:… · td:… · pay:…', async () => {
+await t('one new item → its own deep link: #inbox=sub:… · f941:… · td:… · pay:… (patch APPRINBOX: a tap opens that card in the one Approvals inbox)', async () => {
   const g = await PG.gather(NOW);
   const k = (e, key) => g.box[e].find(x => x.key === key);
-  assert.strictEqual(PG.compose([k(P, 'sub:SA1')], 'https://crm.test').url, 'https://crm.test/#apx=sub%3ASA1');
-  assert.strictEqual(PG.compose([k(W, 'f941:f941_2026_Q3')], 'https://crm.test').url, 'https://crm.test/#apx=f941%3Af941_2026_Q3');
-  assert.strictEqual(PG.compose([k(N, 'td:co:CO7')], 'https://crm.test').url, 'https://crm.test/#apx=td%3Aco%3ACO7');
-  assert.strictEqual(PG.compose([k(W, 'pay:RUN1')], 'https://crm.test').url, 'https://crm.test/#apx=pay%3ARUN1');
-  assert.strictEqual(PG.compose([k(P, 'exp:EX1')], 'https://crm.test').url, 'https://crm.test/#apx=exp%3AEX1');
+  assert.strictEqual(PG.compose([k(P, 'sub:SA1')], 'https://crm.test').url, 'https://crm.test/#inbox=sub%3ASA1');
+  assert.strictEqual(PG.compose([k(W, 'f941:f941_2026_Q3')], 'https://crm.test').url, 'https://crm.test/#inbox=f941%3Af941_2026_Q3');
+  assert.strictEqual(PG.compose([k(N, 'td:co:CO7')], 'https://crm.test').url, 'https://crm.test/#inbox=td%3Aco%3ACO7');
+  assert.strictEqual(PG.compose([k(W, 'pay:RUN1')], 'https://crm.test').url, 'https://crm.test/#inbox=pay%3ARUN1');
+  assert.strictEqual(PG.compose([k(P, 'exp:EX1')], 'https://crm.test').url, 'https://crm.test/#inbox=exp%3AEX1');
 });
 await t('bundling (urgent ones): one goes; another 3 minutes later waits (10-minute gap), then goes in ONE push with what else came; nothing twice', async () => {
   reset(); NOW += 3 * 60e3;
@@ -243,10 +243,10 @@ await t('7:00 AM: ONE bundled notification per person — the held approvals + e
 await t('no phone saved → one staff text; no text → a staff e-mail (@grayco-cs.com, passes data-entry mode)', async () => {
   reset(); await act(P, { op: 'unsubscribe', endpoint: PHONES[P].endpoint }); NOW += 15 * 60e3;
   lists('gc_sub_approvals', kget('gc_sub_approvals').concat([{ id: 'SA2', status: 'pending_pm', pmName: 'Pat Mason', sub: 'QA Roofing', amt: 500, urgency: 'urgent', createdAt: iso(NOW) }]));
-  await PG.run({}); assert.strictEqual(TEXTS.length, 1); assert.strictEqual(TEXTS[0].email, P); assert.match(TEXTS[0].link, /#apx=sub%3ASA2$/); assert.strictEqual(SENT.mail.length, 0);
+  await PG.run({}); assert.strictEqual(TEXTS.length, 1); assert.strictEqual(TEXTS[0].email, P); assert.match(TEXTS[0].link, /#inbox=sub%3ASA2$/); assert.strictEqual(SENT.mail.length, 0);
   reset(); TEXT_OK = false; NOW += 15 * 60e3;
   lists('gc_sub_approvals', kget('gc_sub_approvals').concat([{ id: 'SA3', status: 'pending_pm', pmName: 'Pat Mason', sub: 'QA Gutters', amt: 300, urgency: 'urgent', createdAt: iso(NOW) }]));
-  await PG.run({}); assert.strictEqual(SENT.mail.length, 1); assert.deepStrictEqual(SENT.mail[0].to, [P]); assert.match(SENT.mail[0].html, /#apx=sub%3ASA3/);
+  await PG.run({}); assert.strictEqual(SENT.mail.length, 1); assert.deepStrictEqual(SENT.mail[0].to, [P]); assert.match(SENT.mail[0].html, /#inbox=sub%3ASA3/);
   TEXT_OK = true; await act(P, { op: 'subscribe', sub: phone(P), device: 'phone' });
 });
 await t('data-entry mode: a staff push leaves (tagged staff); an untagged push (the customer app) stays paused', async () => {
@@ -442,19 +442,26 @@ await t('a customer-portal approval waiting on an admin → the office after 48 
 });
 
 console.log('window._gcNotify → op notify (TODOMGR and the other page callers)');
-await t('a notice to a staff NAME reaches that phone with its deep link; at 11 PM it waits for the 7 AM bundle; a call-out kind goes; quiet: true never texts', async () => {
+/* TEXTDIET (owner 12/16: "I don't want notifications in texts unless it really is [urgent]"): an ordinary notice (a lead assigned, a To-Do)
+   is one 🔔 item, never the phone; the urgent case (here: a FAILED inspection) still reaches the phone, with the rules below unchanged */
+await t('an ordinary notice to a staff NAME is one 🔔 item (TEXTDIET); an urgent one (a failed inspection) reaches that phone with its deep link; at 11 PM it waits for the 7 AM bundle; a call-out kind goes; quiet: true never texts', async () => {
   reset(); NOW = at(TODAY, '13:00');
-  let r = await act(N, { op: 'notify', to: 'Pat Mason', kind: 'lead', link: '#leads', title: '📥 New lead assigned to you: QA Smith', body: 'Roof leak' });
+  const ST = require(path.join(FN, '_lib/stafftext.js')), rung = [], bell0 = ST.bell; ST.bell = async (to, o) => { rung.push({ to, link: o.link, title: o.title }); return { added: to.length }; };
+  let r;
+  try { r = await act(N, { op: 'notify', to: 'Pat Mason', kind: 'lead', link: '#leads', title: '📥 New lead assigned to you: QA Smith', body: 'Roof leak' }); } finally { ST.bell = bell0; }
+  assert.strictEqual(r.out.bell, true); assert.strictEqual(SENT.push.length + TEXTS.length, 0, 'a calm notice never reaches the phone');
+  assert.strictEqual(rung.length, 1); assert.deepStrictEqual(rung[0].to, [P]); assert.strictEqual(rung[0].link, '#leads');
+  r = await act(N, { op: 'notify', to: 'Pat Mason', kind: 'inspection', link: '#leads', title: 'Inspection failed: QA Maple Deck', body: 'Footing' });
   assert.deepStrictEqual(r.out.to, [P]); assert.strictEqual(pushesTo(P).length, 1); assert.strictEqual(pushesTo(P)[0].msg.url, 'https://crm.test/#leads');
   r = await act(N, { op: 'notify', to: 'Nobody Here', title: 'x' }); assert.strictEqual(r.out.ok, false);
   r = await act(N, { op: 'notify', to: 'someone@example.test', title: 'x' }); assert.strictEqual(r.out.ok, false, 'staff only');
   reset(); NOW = at(TODAY, '23:00');
-  r = await act(N, { op: 'notify', to: 'Pat Mason', kind: 'todo', link: '#todo', title: 'QA To-Do from Nick', body: 'Call the supplier' });
+  r = await act(N, { op: 'notify', to: 'Pat Mason', kind: 'inspection', link: '#todo', title: 'QA inspection failed', body: 'Call the supplier' });
   assert.deepStrictEqual(r.out.held, [P]); assert.strictEqual(SENT.push.length, 0); assert.strictEqual(TEXTS.length, 0);
   r = await act(N, { op: 'notify', to: 'Pat Mason', kind: 'callout', title: '📣 QA crew short', body: 'x' }); assert.strictEqual(pushesTo(P).length, 1, 'a call-out goes at 11 PM');
-  NOW = at(addDays(TODAY, 1), '07:00'); reset(); await PG.run({}); assert.ok(pushesTo(P).some(x => /QA To-Do from Nick/.test(x.msg.body) || /QA To-Do from Nick/.test(x.msg.title)), 'the held notice is in the 7 AM bundle');
+  NOW = at(addDays(TODAY, 1), '07:00'); reset(); await PG.run({}); assert.ok(pushesTo(P).some(x => /QA inspection failed/.test(x.msg.body) || /QA inspection failed/.test(x.msg.title)), 'the held notice is in the 7 AM bundle');
   reset(); NOW = at(TODAY, '13:00'); await act(TECH, { op: 'unsubscribe', endpoint: 'none' });
-  r = await act(N, { op: 'notify', to: 'Tom Tech', title: 'QA quiet one', quiet: true }); assert.strictEqual(TEXTS.length, 0, 'quiet: push only'); assert.deepStrictEqual(r.out.texted, []);
+  r = await act(N, { op: 'notify', to: 'Tom Tech', kind: 'inspection', title: 'QA inspection failed', quiet: true }); assert.strictEqual(TEXTS.length, 0, 'quiet: push only'); assert.deepStrictEqual(r.out.texted, []);
   NOW = at(TODAY, '13:00');
 });
 

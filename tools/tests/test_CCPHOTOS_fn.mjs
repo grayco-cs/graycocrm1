@@ -89,7 +89,7 @@ global.fetch = async function(url, init){
 };
 const CP = require(path.join(FN, '_lib/cc-photos.js'));
 /* patch AUTOPANEL: this test checks CompanyCam "make new jobs" — switched ON here (⚙ Admin → ⚡ Automations, "Turn on everything I had before") */
-{ const AUTO = require(path.join(FN, '_lib/automations.js')); const on = AUTO.before(); AUTO._t.setStore({ get: async k => k === AUTO.KEY ? on : null, put: async () => true }); }
+{ const AUTO = require(path.join(FN, '_lib/automations.js')); const on = globalThis.__autoOn = AUTO.before(); AUTO._t.setStore({ get: async k => k === AUTO.KEY ? on : null, put: async () => true }); }
 function rowOf(pid){ return KV['ccidx:' + pid]; }
 function idsOf(pid){ return CP.unpackRow(rowOf(pid)).map(x => x.id); }
 const uniq = l => new Set(l).size === l.length;
@@ -208,7 +208,10 @@ C(604, 'Finish', '5 Finish Street', { status: 'archived', created_at: T('2026-03
 C(605, 'Elder', '9 Elder Avenue', { created_at: T('2025-09-01T00:00:00Z') });                         /* before 2026 */
 C(606, 'Brand New', '400 New Rd', { primary_contact: { name: 'Pat New', phone_number: '9015550606' } });   /* CCCONTACT2: a new job needs a phone or e-mail */                        /* nobody's: a new job */
 C(607, 'P976 Main', '2 Other Rd');                        /* PO of a job at another address */
-const SYNC = require(path.join(FN, 'companycam-sync.js'));
+const SYNC = require(path.join(FN, 'companycam-sync.js')), AUTOM = require(path.join(FN, '_lib/automations.js'));
+/* patch CLOSEOUT2 (owner 12/17): the "New photo projects → PM jobs" switch (default On) decides. OFF first: nobody's project waits for a person. */
+const photoJobs = on => { globalThis.__autoOn.companycam_new_jobs = on; AUTOM._t.reset(); };
+photoJobs(false);
 const n0 = KV.projects.length;
 const s1r = await SYNC._t.run();
 const P = id => KV.projects.find(p => p.id === id);
@@ -224,12 +227,20 @@ ok('a project made before 2026: never linked by itself, on the list for one tap'
 ok('a PO whose job is at another address: asked, not linked', !P('JX').ccProjectId && rev().some(x => x.cc === '607' && x.jobs && x.jobs[0].id === 'JX'));
 /* CCMATCH: a project nobody has is no longer made into a job by the sync: it waits on the list as "New CompanyCam project — link to
    a job" (picker + ＋ Create job). The person's ＋ Create job (request make) makes ONE job on the next run; Yes on 604 links it to JC. */
-ok('a project nobody has is NOT made into a job by itself: on the list as "link to a job" (kind new)', !KV.projects.some(p => p.id === 'PRJcc_606') && KV.projects.length === n0 && rev().some(x => x.cc === '606' && x.kind === 'new'), KV.projects.map(p => p.id).join());
+ok('switch off: a project nobody has is NOT made into a job by itself: on the list as "link to a job" (kind new)', !KV.projects.some(p => p.id === 'PRJcc_606') && KV.projects.length === n0 && rev().some(x => x.cc === '606' && x.kind === 'new'), KV.projects.map(p => p.id).join());
 KV.gc_cc_sync_request = { make: { '606': 1 }, link: { '604': 'JC' } };
 const s2r = await SYNC._t.run();
 ok('a person\'s ＋ Create job makes ONE job; their Yes puts 604 on JC', KV.projects.filter(p => p.id === 'PRJcc_606').length === 1 && P('JC').ccProjectId === '604', KV.projects.map(p => p.id).join());
 const s3r = await SYNC._t.run();
 ok('second run: no duplicate jobs, links unchanged', KV.projects.length === n0 + 1 && P('JP').ccProjectId === '601' && !P('JP').ccMoreIds && s3r.full === false);
+/* the switch On: a new project that matches nothing and has a phone / e-mail → ONE Bidding job, for review; without a phone / e-mail → never */
+photoJobs(true);
+C(608, 'Newer Still', '500 New Rd', { updated_at: NOW, primary_contact: { name: 'Kim Newer', phone_number: '9015550608' } });
+C(609, 'No Contact', '600 New Rd', { updated_at: NOW });
+await SYNC._t.run(); await SYNC._t.run();
+const j608 = KV.projects.filter(p => p.id === 'PRJcc_608');
+ok('switch on: a new project with a phone becomes ONE Bidding job, marked as waiting on review', j608.length === 1 && /bid/i.test(j608[0].status) && /review/i.test(JSON.stringify(j608[0])), JSON.stringify(j608).slice(0, 600));
+ok('switch on: no phone and no e-mail → not a job, on the list "needs contact info"', !KV.projects.some(p => p.id === 'PRJcc_609') && rev().some(x => x.cc === '609' && x.kind === 'contact') && KV.projects.length === n0 + 2);
 /* and the photo index follows the links */
 for (const k of Object.keys(KV)) if (/^ccidx/.test(k)) delete KV[k];
 CCP[601].photos = mkPhotos(601, 12); CCP[602].photos = mkPhotos(602, 5); CCP[604].photos = mkPhotos(604, 7); CCP[605].photos = mkPhotos(605, 9);

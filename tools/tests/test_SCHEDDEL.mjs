@@ -56,7 +56,8 @@ try {
   const r0 = await rows(), t0 = await A.ev(() => window.__sdTombs.slice());
   ok(r0.length === 6 && r0.every(r => !r.deleted && !r.archived) && !t0.length, 'no job picked: nothing is removed, archived or tomb-stoned (was: the 3 rows without a job were deleted)', { rows: r0.map(r => r.id + (r.deleted || r.archived ? '×' : '')), tombs: t0, asked: A.dialogs.slice(nd).map(x => x.message || x) });
 
-  /* 2 · pick the job in the filter, then delete */
+  /* 2 · every item (My Schedule opens first), pick the job in the filter, then delete */
+  await A.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /Everything \(\d+\)/.test(x.textContent || '')); if (b) b.click(); }); await sleep(800);
   const picked = await A.ev(() => { const b = [...document.querySelectorAll('#root main button')].find(x => /Sample Roof Replacement\s*\[A101\]/.test(x.textContent || '') && !/Delete/.test(x.textContent || '')); if (b) b.click(); return !!b; });
   ok(picked && !!(await waitFor(A, () => /Showing: Sample Roof Replacement only/.test(document.body.textContent || ''), null, 10000)), 'the job filter shows "Showing: Sample Roof Replacement only"');
   const nd2 = A.dialogs.length;

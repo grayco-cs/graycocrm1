@@ -2,8 +2,8 @@
 // customer — homeowner · insurance / mitigation / restoration · property manager · GC / commercial — and unknown keeps the generic one.
 // Checks: custKind() detection and that it only refines custType() ('home' / 'biz' / ''); all 5 variants render (text + e-mail: the
 // portal.grayco-cs.com link, the PM block, the address from brand.js, no amounts, no crm. link); and the sends themselves are unchanged —
-// the same people, once each, at the same moments (quiet hours, weekend), and the repeat-customer rule (homeowner / insurance get the
-// new-project text, GC / property manager get nothing). Node only; everything mocked (same harness as test_WELCOME_fn). Made-up people.
+// the same people, once each, at the same moments (quiet hours, weekend), and the repeat-customer rule (CUSTTEXT3, owner 12/17: one
+// welcome per customer ever, on a real event — first photos, signing, an appointment — never because a job was entered at a stage). Node only; everything mocked (same harness as test_WELCOME_fn). Made-up people.
 // Usage: node tools/tests/test_CUSTWELCOME.mjs [worktree]
 import { createRequire } from 'module';
 import path from 'path';
@@ -61,6 +61,7 @@ const P = require(path.join(SRC, '_lib/pause.js'));
 let T = 0; const clock = () => T;
 W._D.now = clock; SA._D.now = clock; CQ._t.setNow(clock);
 const CT = ms => { /* a Central wall-clock moment: 'YYYY-MM-DD HH:MM' (winter: UTC-6) */ const [d, hm] = ms.split(' '); return Date.parse(d + 'T' + hm + ':00Z') + 6 * 3600e3; };
+W._D.portalUp = async () => ({ up: true });   /* WELCOMEAUTO (owner 12/21): the welcome goes only while the customer portal answers (test_WELCOMEAUTO.mjs has the "not answering" side) */
 let OFF = { text: {}, email: {} };   /* 🔕 the per-person switches (claude/ownerdec contactpref) — stubbed here, as on a build that has them */
 W._D.contactOff = async (ph, em) => ({ text: !!OFF.text[ph], email: !!OFF.email[em] });
 
@@ -136,7 +137,8 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
     const o = { pm: PMC, link: LINK, first: 'Mrs. Smith'.split(' ')[0], jobName: 'Smith Kitchen', kind: k };
     const t = W.compose('welcome', o), h = W.mailHtml('welcome', o), sj = W.subjectOf('welcome', o), name = k || 'unknown';
     subjects.add(sj);
-    ok(/^Welcome to GrayCo! Your /.test(t) && t.indexOf(LINK) > 0 && SAYS[k].test(t) && /Your project manager is Sample PM \(Project Manager\), \(901\) 555-2003, sample\.pm@grayco-cs\.com\. Reply STOP to opt out\.$/.test(t), name + ': the text — link, what the portal does, the PM, STOP', t);
+    /* CUSTTEXT3 (owner 12/17): the PM's number right after the name — "Sample PM (901-555-2003)" (no title in the text) */
+    ok(/^Welcome to GrayCo! Your /.test(t) && t.indexOf(LINK) > 0 && SAYS[k].test(t) && /Your project manager is Sample PM \(901-555-2003\), sample\.pm@grayco-cs\.com\. Reply STOP to opt out\.$/.test(t), name + ': the text — link, what the portal does, the PM, STOP', t);
     ok(t.length <= 400, name + ': the text stays one short message (' + t.length + ' chars)', t.length);
     ok(/^Welcome to GrayCo/.test(sj) && /Smith Kitchen/.test(sj), name + ': subject "' + sj + '"');
     ok(/#0F1D2F/.test(h) && /portal-logo\.png/.test(h) && h.indexOf('href="' + LINK + '"') > 0 && /Open my GrayCo portal/.test(h) && /What your portal does for you/.test(h), name + ': the e-mail — GrayCo header, the button to the link, the "what your portal does" list');
@@ -169,6 +171,9 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
   addAppt('S-g', { pid: 'P-g', date: '2027-01-07', time: '09:00', address: '4 Granite Way', assignee: 'Pat Miller', assigneeEmail: EM.pat });
   addCust('C-u', 'Uma Unknown', '9015558105', 'uma@example.com', ''); addJob('P-u', 'Uma Porch', 'C-u', 'estimating', { pm: 'Pat Miller' });
   r = await run();
+  ok(!SMS.length && !MAIL.length, 'jobs entered as Estimating: nothing goes (CUSTTEXT3, owner 12/17: automatic only when something happens)', SMS.map(x => x.To));
+  const sign = id => { projects.find(p => p.id === id).contractSignedAt = iso(T); };
+  T += 10 * 60e3; ['P-h', 'P-i', 'P-p', 'P-u'].forEach(sign); r = await run();   /* … they sign → the ONE welcome */
   /* patch GCNOTEXT (owner 12/10): a GC / commercial customer is never texted and gets no separate welcome e-mail (the link goes with our bid) */
   const who = [['9015558101', 'hanna@example.com', 'homeowner'], ['9015558102', 'ira@example.com', 'insurance'], ['9015558103', 'office@parkline.example', 'pm'], ['9015558105', 'uma@example.com', '']];
   ok(SMS.length === 4 && MAIL.length === 4 && who.every(([p, e]) => smsTo(p).length === 1 && mailTo(e).length === 1), '4 new customers → exactly one text + one e-mail each, to their own number / address, nobody else', { to: SMS.map(x => x.To), mail: MAIL.map(x => x.to) });
@@ -179,24 +184,27 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
   T += 10 * 60e3; r = await run();
   ok(SMS.length === 4 && MAIL.length === 4, 'the next run: nothing again');
 
-  console.log('4. repeat customers: unchanged rule');
+  console.log('4. repeat customers: one welcome ever (CUSTTEXT3, owner 12/17)');
   SMS.length = 0; MAIL.length = 0; T += 3600e3;
   addJob('P-h2', 'Home Deck', 'C-h', 'estimating'); addJob('P-i2', 'Ira Roof Claim', 'C-i', 'estimating'); addJob('P-p2', 'Parkline Unit 7', 'C-p', 'estimating'); addJob('P-g2', 'Granite Warehouse', 'C-g', 'estimating'); addJob('P-u2', 'Uma Shed', 'C-u', 'estimating');
+  ['P-h2', 'P-i2', 'P-p2', 'P-g2', 'P-u2'].forEach(sign);
   r = await run();
-  ok(smsTo('9015558101').length === 1 && /^GrayCo: Your new project Home Deck is in your portal: https:\/\/portal\.grayco-cs\.com\/#t=/.test(smsTo('9015558101')[0].Body), 'homeowner\'s second job → the short new-project text', SMS);
-  ok(smsTo('9015558102').length === 1 && /^GrayCo: Your new project Ira Roof Claim/.test(smsTo('9015558102')[0].Body), 'insurance customer\'s second job → the short new-project text');
-  ok(!smsTo('9015558103').length && !smsTo('9015558104').length && !smsTo('9015558105').length && !MAIL.length && SMS.length === 2, 'property manager / GC / unknown → nothing (no e-mail to anyone)', SMS.map(x => x.To));
-  ok(((store().hints || {})['C-u'] || {}).why === 'set customer type', 'unknown type → the staff hint, as before');
+  ok(!SMS.length && !MAIL.length, 'a second job signed → no second welcome and no new-project text to anyone', { to: SMS.map(x => x.To), mail: MAIL.map(x => x.to) });
+  addAppt('S-h2', { pid: 'P-h3', date: '2027-01-07', time: '10:00', address: '8 Home St', assignee: 'Pat Miller', assigneeEmail: EM.pat }); addJob('P-h3', 'Home Porch', 'C-h', 'estimating', { pm: 'Pat Miller' });
+  addAppt('S-g3', { pid: 'P-g3', date: '2027-01-07', time: '11:00', address: '6 Granite Way', assignee: 'Pat Miller', assigneeEmail: EM.pat }); addJob('P-g3', 'Granite Annex', 'C-g', 'estimating', { pm: 'Pat Miller' });
+  r = await run();
+  ok(smsTo('9015558101').length === 1 && /^GrayCo: your appointment is set for /.test(smsTo('9015558101')[0].Body) && /Your new project Home Porch is in your portal: https:\/\/portal\.grayco-cs\.com\/#t=/.test(smsTo('9015558101')[0].Body), 'a homeowner\'s next job with an appointment → the appointment notice, with that job\'s portal link', SMS);
+  ok(!smsTo('9015558104').length && !mailTo('pm@granitegc.example').length && SMS.length === 1, 'a GC\'s next job with an appointment → still no text (GCNOTEXT)', { to: SMS.map(x => x.To), mail: MAIL.map(x => x.to) });
 
   console.log('5. quiet hours and weekends: unchanged');
   SMS.length = 0; MAIL.length = 0; T = CT('2027-01-06 21:00');
-  addCust('C-n', 'Nora Night Insured', '9015558201', 'nora@example.com', 'insurance'); addJob('P-n', 'Nora Fire', 'C-n', 'estimating', { pm: 'Pat Miller' });
+  addCust('C-n', 'Nora Night Insured', '9015558201', 'nora@example.com', 'insurance'); addJob('P-n', 'Nora Fire', 'C-n', 'estimating', { pm: 'Pat Miller', contractSignedAt: iso(T) });
   r = await run();
   ok(!SMS.length && !MAIL.length && (store().items || []).some(i => i.custId === 'C-n' && i.status === 'held' && i.releaseAt === iso(CT('2027-01-07 07:00'))), '9 PM: held for 7:00 AM', (store().items || []).filter(i => i.custId === 'C-n'));
   T = CT('2027-01-07 07:05'); r = await run();
   ok(smsTo('9015558201').length === 1 && SAYS.insurance.test(smsTo('9015558201')[0].Body) && mailTo('nora@example.com').length === 1, '7:05 AM: the insurance welcome goes, once', SMS.map(x => x.Body));
   SMS.length = 0; MAIL.length = 0; T = CT('2027-01-09 11:00');
-  addCust('C-w', 'Westgate Builders', '9015558301', 'pm@westgate.example', 'General Contractor'); addJob('P-w', 'Westgate Clinic', 'C-w', 'estimating', { pm: 'Pat Miller' });
+  addCust('C-w', 'Westgate Builders', '9015558301', 'pm@westgate.example', 'General Contractor'); addJob('P-w', 'Westgate Clinic', 'C-w', 'estimating', { pm: 'Pat Miller', contractSignedAt: iso(T) });
   r = await run(); ok(!SMS.length && !MAIL.length, 'Saturday: the GC welcome waits');
   T = CT('2027-01-11 08:05'); r = await run();
   ok(!smsTo('9015558301').length && !mailTo('pm@westgate.example').length, 'Monday 8:05: a GC still gets no text and no separate e-mail (GCNOTEXT)', { n: SMS.length, m: MAIL.length });

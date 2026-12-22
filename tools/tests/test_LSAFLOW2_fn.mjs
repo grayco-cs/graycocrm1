@@ -130,7 +130,7 @@ const ALL_CUST = [];
   /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): the long LSA hand-off text (📞, job type, ▶, notes, "Reply BAD …") → the ONE assignment text
      "GrayCo: <first> assigned you a lead: <name> · <phone> · CRM: <link> · LSA: <link>"; the notes stay on the lead in the CRM */
   ok(/^GrayCo: Ann assigned you a lead: Cus Tomer0 · \(901\) 555-7001 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-f1 · LSA: https:\/\/c\.gle\/DEMOLINK0$/.test(pb), 'Pat\'s text: the assignment text — Ann (first name), name, number, CRM link, LSA link (PMTEXTONLY)', pb);
-  ok(toPh(O1).some(x => /GOOD — PM Pat Miller assigned; Pat is told and the customer is told a PM will reach out shortly\./.test(x.Body)), 'Owner 1\'s confirmation: Pat is told, the customer is told a PM will reach out (CUSTTEXT2)', toPh(O1).map(x => x.Body));
+  ok(toPh(O1).some(x => /GOOD — PM Pat Miller assigned; Pat is told; the customer's text is in Approvals\./.test(x.Body)), 'Owner 1\'s confirmation: Pat is told; the customer\'s "a PM will reach out" text is an approval card (CUSTTEXT2 + APPRINBOX 12/13), not yet with the customer', toPh(O1).map(x => x.Body));
   /* BEFORE→AFTER: CUSTTEXT2 (the customer got "a PM will reach out shortly" at once) → APPRINBOX (owner 12/13, golive.js alwaysCardOf):
      lead_good_text is ALWAYS a ✅ Approvals card — no text to the customer until a person approves; never a PM's name or number */
   { const cards = (getKv('gc_approval_queue') || []).filter(c => c && c.kind === 'lead_good_text' && c.channel === 'sms');

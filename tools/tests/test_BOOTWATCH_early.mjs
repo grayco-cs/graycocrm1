@@ -11,15 +11,23 @@ const src = fs.readFileSync(html, 'utf8');
 /* exactly what the patch puts in the page: the early script, and the late part as text (tools/patch_BOOTWATCH.py --print) */
 const [code, LATE] = execFileSync('python3', [path.join(here, '..', 'patch_BOOTWATCH.py'), '--print']).toString().split('\n\u0000\n');
 ok((src.match(/<script id="gc-patch-bootwatch">/g) || []).length === 1, 'in the page once');
-/* SYNCCPU 721408d put its IndexedDB write counter first on the page ("The first script on the page") and GREETCO 20f62b8 loads greetname.js
-   at the top of <head>: only those two may come before LSGUARD, and neither touches localStorage */
-{ const lsg = src.indexOf('<script id="gc-patch-lsguard">'), pre = src.slice(0, lsg), before = pre.match(/<script\b[^>]*>/g) || [];
-  ok(lsg > 0 && before.join('|') === '<script src="greetname.js">|<script id="gc-patch-synccpu-early">' && !/localStorage/.test(pre) && !/localStorage/.test(fs.readFileSync(path.join(path.dirname(html), 'greetname.js'), 'utf8')),
-    'LSGUARD is still the first script of the page that can touch localStorage (only greetname.js and the SYNCCPU write counter before it)', before); }
+/* LSGUARD must be in place before anything WRITES localStorage. Put above it on purpose since: FIELDWATCH ("the FIRST script in <head>, it sees
+   early-boot failures too"), PHONEPERF, SUBFILTER, VOICENOTE, PO4, GREETCO, JOBLOC, SYNCCPU, OWN1209. Only these; and of them only FIELDWATCH (its
+   own gc_fw_* keys, when it sends) and PHONEPERF (reads its off switch) name localStorage. test_LSGUARD_fn runs them and sees no write. */
+{ const lsg = src.indexOf('<script id="gc-patch-lsguard">'), pre = src.slice(0, lsg), code_ = t => t.replace(/\/\*[\s\S]*?\*\//g, '');
+  const list = [...pre.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].map(m => { const f = (/src="([^"]+)"/.exec(m[1]) || [])[1]; return { n: f || (/id="([^"]+)"/.exec(m[1]) || [])[1], t: code_(f ? fs.readFileSync(path.join(path.dirname(html), f), 'utf8') : m[2]) }; });
+  const allowed = ['gc-patch-fieldwatch', 'gc-patch-voicenote', 'gc-patch-subfilter', 'gc-patch-phoneperf-early', 'gc-patch-po4', 'greetname.js', 'jobloc-core.js', 'jobloc-ui.js', 'gc-patch-synccpu-early', 'gc-patch-own1209-pl'];
+  const bad = list.filter(x => !allowed.includes(x.n) || (/localStorage/.test(x.t) && !['gc-patch-fieldwatch', 'gc-patch-phoneperf-early'].includes(x.n)));
+  const fw = (list.find(x => x.n === 'gc-patch-fieldwatch') || { t: '' }).t, ph = (list.find(x => x.n === 'gc-patch-phoneperf-early') || { t: '' }).t;
+  const fwKeys = [...fw.matchAll(/\bset\('([^']+)'/g)].map(m => m[1]);
+  ok(lsg > 0 && list.length > 0 && !bad.length && (fw.match(/localStorage/g) || []).length === 1 && fwKeys.length > 0 && fwKeys.every(k => /^gc_fw_/.test(k)) && (ph.match(/localStorage(?!\.getItem\('gc_phoneperf_off'\))/g) || []).length === 0,
+    'LSGUARD comes before any script that can fill localStorage (before it: only the known early scripts, FIELDWATCH keeps its own small keys, PHONEPERF only reads its switch)', { bad: bad.map(x => x.n), fwKeys }); }
 const at = src.indexOf('<script id="gc-patch-bootwatch">');
 ok(at < src.indexOf('<script id="gc-patch-saves-lsheld">') && at < src.indexOf('<script id="gc-patch-bootsafe">') && at < src.indexOf('COMPANY SIGN-IN'), 'right after LSGUARD: before BOOTSAFE, the sign-in and the app');
 ok(src.includes('<script id="gc-patch-bootwatch">\n' + code + '\n</script>'), 'the page carries tools/bootwatch_early.js (its notes dropped)');
-ok(src.includes('<script type="text/plain" id="gc-bw-late">\n' + LATE + '\n</script>\n<script id="gc-patch-bootwatch">'), 'the late part sits just before it as text/plain (not compiled at open)');
+/* patch QUIETCRM put its one <style> between the two on purpose: styles may stand there, a script may not */
+{ const lateTag = '<script type="text/plain" id="gc-bw-late">\n' + LATE + '\n</script>\n', la = src.indexOf(lateTag), between = la < 0 ? 'late part missing or different' : src.slice(la + lateTag.length, at);
+  ok(la > 0 && la < at && /^(<style id="[^"]+">[^<]*<\/style>\n)*$/.test(between), 'the late part sits just before it as text/plain (not compiled at open; only styles between)', between.slice(0, 300)); }
 ok(code.length < 20500, 'the early script is small (UPDSAFE: + the activity watch; ' + code.length + ' characters)');
 { const tmp = path.join(os.tmpdir(), 'bootwatch_idem_' + process.pid + '.html'); fs.writeFileSync(tmp, src);
   const out = execFileSync('python3', [path.join(here, '..', 'patch_BOOTWATCH.py'), tmp]).toString(); ok(/already patched/.test(out) && fs.readFileSync(tmp, 'utf8') === src, 'patch is idempotent'); fs.unlinkSync(tmp); }

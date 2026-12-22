@@ -1,6 +1,9 @@
 /* patch JOBMSG — server tests: node tools/tests/test_JOBMSG_fn.mjs (made-up people and jobs; texts and pushes are mocked, nothing
    leaves the machine). A team message on a job's 💬 Job Messages → a real notification (phone push + a text from the GrayCo alerts
    number) for the people it is meant for:
+   · TEXTDIET (owner 12/16: "texts only for urgent things") + PMTEXTSTRICT (owner 12/22): a routine team message is a phone push + a 🔔 in the
+     CRM, NO text; an admin who sets the row "Team job messages" to Text (⚙ 📱 Texts & e-mails) gets texts again for the owners and the office,
+     never for a PM / estimator; a 🚨 message still texts everyone it is for, the PM too
    · each @tagged person (a chip = a user id, or "@Name" typed); nobody tagged → the job's PM; no PM → the owners; never the sender
    · @Office → everybody in the office ROLE (same address once)
    · only GrayCo staff addresses; a 📱 Text alerts row switched off → no text
@@ -35,6 +38,7 @@ const AW = require(path.join(FN, '_lib/away.js'));
 const SQ = require(path.join(FN, '_lib/staffquiet.js'));
 const AUTO = require(path.join(FN, '_lib/automations.js'));
 const CO = require(path.join(FN, '_lib/callorder.js'));
+const ST = require(path.join(FN, '_lib/stafftext.js'));
 
 const DOM = '@grayco-cs.com';
 const WES = 'wes.owner' + DOM, NICK = 'nick.owner' + DOM, PAT = 'pat.pm' + DOM, GLEN = 'glen.est' + DOM, OFF = 'office' + DOM, OLIVE = 'olive.desk' + DOM, SAM = 'sam.pm' + DOM;
@@ -61,11 +65,13 @@ const SAT_NIGHT = Date.parse('2026-11-21T04:00:00Z'), SAT_MORN = Date.parse('202
 
 let NOW = DAY, AWAY = {}, AUTO_ON = true, CARD = null;
 const KV = {}, SMS = [], PUSH = [];
-function rig(o){
+async function rig(o){
   o = o || {};
   NOW = o.now || DAY; AWAY = o.away || {}; AUTO_ON = o.auto !== false; CARD = o.card || null;
   Object.keys(KV).forEach(k => delete KV[k]); SMS.length = 0; PUSH.length = 0;
   if (CARD) KV[SA.KEY] = CARD;
+  if (o.texts) KV[ST.KEY] = { modes: { a_jobmsg: 'text' }, chosen: { a_jobmsg: true }, dv: 3 };   /* an admin set the row "Team job messages" to Text */
+  await ST.settings(true);   /* (drops its 60 s cache) */
 }
 const cas = async (k, f) => { const nv = f(KV[k] == null ? null : JSON.parse(JSON.stringify(KV[k]))); if (nv !== undefined) KV[k] = nv; return { ok: true, value: KV[k] }; };
 /* the staff text path: the real smsalert.notify, its sends recorded */
@@ -78,6 +84,7 @@ Object.assign(SA._D, {
   hours: async () => CO.defaults().hours,   /* the call order's business hours: Mon–Fri 7–6 */
   textLog: async () => {}
 });
+Object.assign(ST._D, { now: () => NOW, kvGet: async k => KV[k], kvCas: cas });
 AW.activeNow = async () => AWAY;
 SQ.settings = async () => SQ.DEF;
 AUTO.isOn = async () => AUTO_ON;
@@ -96,77 +103,85 @@ Object.assign(JM._D, {
 const ME = { email: WES, name: 'Wes Owner' };
 const go = (b, who) => JM.run(who || ME, Object.assign({ pid: 'P846', msgId: 'M' + Math.random().toString(36).slice(2) }, b));
 const texted = () => SMS.map(x => x.to).sort();
+const bells = () => (KV[ST.BELL || 'gc_staff_bell'] || []).map(b => b.to).sort();
 const names = r => r.to.map(x => x.name).sort();
 
 console.log('JOBMSG — a team message on a job → push + text');
-await t('a tagged person (a chip = their user id) gets a push and a text; the PM is not texted; the sender never', async () => {
-  rig();
+await t('a tagged person (a chip = their user id) gets a push and a 🔔, no text (TEXTDIET 12/16); the PM and the sender nothing', async () => {
+  await rig();
   const r = await go({ text: 'Can you price the pergola? @Glen Estimator', tags: ['UG'] });
   assert.deepStrictEqual(names(r), ['Glen Estimator']); assert.strictEqual(r.why, 'mention');
-  assert.deepStrictEqual(texted(), ['9015550104']);
+  assert.deepStrictEqual(texted(), []); assert.deepStrictEqual(bells(), [GLEN]);
   assert.deepStrictEqual(PUSH.map(p => p.emails), [[GLEN]]);
-  assert.ok(r.to[0].pushed && r.to[0].texted);
-  assert.ok(!PUSH.some(p => p.emails.includes(WES)) && !SMS.some(x => x.to === '9015550102'));
+  assert.ok(r.to[0].pushed && !r.to[0].texted);
+});
+await t('the row set to Text by an admin → the owner and the office are texted; a PM / estimator still only the push + 🔔 (PMTEXTSTRICT 12/22)', async () => {
+  await rig({ texts: true });
+  const r = await go({ text: '@Nick Owner @Olive Front @Glen Estimator @Pat Mason walk-through moved', tags: ['U1', 'UO', 'UG', 'UP'] });
+  assert.deepStrictEqual(names(r), ['Glen Estimator', 'Nick Owner', 'Olive Front', 'Pat Mason']);
+  assert.deepStrictEqual(texted(), ['9015550101', '9015550106']); assert.deepStrictEqual(bells(), [GLEN, PAT]);
 });
 await t('the text reads "GrayCo: Wes on Outdoor Entertainment Area (C846): <message>" + the job link, ≤ 300 characters', async () => {
-  rig();
-  await go({ text: '@Glen Estimator need numbers by Friday', tags: ['UG'] });
-  assert.strictEqual(SMS[0].body, 'GrayCo: Wes on Outdoor Entertainment Area (C846): @Glen Estimator need numbers by Friday crm.test/?jobmsg=P846');
+  await rig({ texts: true });
+  await go({ text: '@Nick Owner need numbers by Friday', tags: ['U1'] });
+  assert.strictEqual(SMS[0].body, 'GrayCo: Wes on Outdoor Entertainment Area (C846): @Nick Owner need numbers by Friday crm.test/?jobmsg=P846');
   assert.strictEqual(PUSH[0].payload.url, 'https://crm.test/?jobmsg=P846');
   assert.ok(/^💬 Wes on Outdoor Entertainment Area \(C846\)$/.test(PUSH[0].payload.title), PUSH[0].payload.title);
-  rig();
-  await go({ text: '@Glen Estimator ' + 'long words here '.repeat(60), tags: ['UG'] });
+  await rig({ texts: true });
+  await go({ text: '@Nick Owner ' + 'long words here '.repeat(60), tags: ['U1'] });
   assert.ok(SMS[0].body.length <= 300 && /… crm\.test\/\?jobmsg=P846$/.test(SMS[0].body), SMS[0].body.length + ' ' + SMS[0].body);
 });
 await t('"@Name" typed (no chip) counts too; "@First" when only one person has that first name', async () => {
-  rig();
+  await rig({ texts: true });
   const r = await go({ text: '@Olive can you call the customer?', tags: [] });
   assert.deepStrictEqual(names(r), ['Olive Front']); assert.deepStrictEqual(texted(), ['9015550106']);
 });
 await t('nobody tagged → the job\'s PM only', async () => {
-  rig();
+  await rig();
   const r = await go({ text: 'Materials arrive Tuesday', tags: [] });
-  assert.strictEqual(r.why, 'pm'); assert.deepStrictEqual(names(r), ['Pat Mason']); assert.deepStrictEqual(texted(), ['9015550103']);
+  assert.strictEqual(r.why, 'pm'); assert.deepStrictEqual(names(r), ['Pat Mason']); assert.deepStrictEqual(texted(), []);
+  assert.deepStrictEqual(PUSH.map(p => p.emails), [[PAT]]); assert.deepStrictEqual(bells(), [PAT]);
 });
 await t('nobody tagged and no PM on the job → the owners (not the sender)', async () => {
-  rig();
+  await rig();
   const r = await go({ pid: 'PNOPM', text: 'Who is running this one?' });
-  assert.strictEqual(r.why, 'owner'); assert.deepStrictEqual(names(r), ['Nick Owner']); assert.deepStrictEqual(texted(), ['9015550101']);
+  assert.strictEqual(r.why, 'owner'); assert.deepStrictEqual(names(r), ['Nick Owner']); assert.deepStrictEqual(texted(), []);
+  assert.deepStrictEqual(PUSH.map(p => p.emails), [[NICK]]); assert.deepStrictEqual(bells(), [NICK]);
 });
 await t('the PM writes on his own job with no tag → nobody (never the sender)', async () => {
-  rig();
+  await rig();
   const r = await go({ text: 'Note to self' }, { email: PAT, name: 'Pat Mason' });
   assert.deepStrictEqual(r.to, []); assert.strictEqual(SMS.length + PUSH.length, 0);
 });
 await t('the sender tags themself and someone else → only the other person', async () => {
-  rig();
+  await rig();
   const r = await go({ text: '@Wes Owner @Glen Estimator see photos', tags: ['U2', 'UG'] });
-  assert.deepStrictEqual(names(r), ['Glen Estimator']); assert.deepStrictEqual(texted(), ['9015550104']);
+  assert.deepStrictEqual(names(r), ['Glen Estimator']); assert.deepStrictEqual(PUSH.map(p => p.emails), [[GLEN]]); assert.deepStrictEqual(bells(), [GLEN]);
 });
 await t('@Office → everybody in the office role (one address once); a person with no cell is still told how it went', async () => {
-  rig();
+  await rig({ texts: true });
   const r = await go({ text: '@Office please order the permit', tags: ['U5', 'U_office'] });
   assert.deepStrictEqual(r.to.map(x => x.name).sort(), ['Bree Desk', 'Olive Front']);
   assert.deepStrictEqual(texted(), ['9015550106']);   /* the shared office address has no cell on file */
   assert.ok(r.to.find(x => x.name === 'Bree Desk').noPhone);
-  rig();
+  await rig();
   const r2 = await go({ text: '@Office please order the permit', tags: [] });   /* typed */
   assert.deepStrictEqual(r2.to.map(x => x.name).sort(), ['Bree Desk', 'Olive Front']);
 });
 await t('a tagged person outside GrayCo (not an @grayco-cs.com address) gets no text or push', async () => {
-  rig();
+  await rig();
   const r = await go({ text: '@Mal Marketing photos for the ad', tags: ['UM'] });
   assert.deepStrictEqual(r.to, []); assert.deepStrictEqual(r.skipped.notStaff, ['Mal Marketing']); assert.strictEqual(SMS.length, 0);
 });
 await t('a 📱 Text alerts row switched off → no text (the push still goes)', async () => {
-  rig({ card: { at: 'x', people: { [GLEN]: { on: false } } } });
-  const r = await go({ text: '@Glen Estimator hi', tags: ['UG'] });
+  await rig({ texts: true, card: { at: 'x', people: { [NICK]: { on: false } } } });
+  const r = await go({ text: '@Nick Owner hi', tags: ['U1'] });
   assert.strictEqual(SMS.length, 0); assert.ok(r.to[0].pushed && !r.to[0].texted);
 });
 await t('⏸ data-entry mode on: staff texts still go (the alert path tags them staff; a customer text stays stopped)', async () => {
-  rig();
-  const r = await go({ text: 'For the PM' });
-  assert.deepStrictEqual(texted(), ['9015550103']); assert.ok(r.to[0].texted);
+  await rig({ texts: true });
+  const r = await go({ text: '@Olive Front for the office', tags: ['UO'] });
+  assert.deepStrictEqual(texted(), ['9015550106']); assert.ok(r.to[0].texted);
   /* the real guard (_lib/pause.js): the flag cannot be read here → counts as ON (fail closed) */
   const PZ = require(path.join(FN, '_lib/pause.js')), CQ = require(path.join(FN, '_lib/custquiet.js'));
   PZ.reset && PZ.reset();
@@ -176,86 +191,87 @@ await t('⏸ data-entry mode on: staff texts still go (the alert path tags them 
   assert.ok(/custquiet\.js'\)\.run\(tag \|\| 'staff'/.test(require('fs').readFileSync(path.join(FN, '_lib/smsalert.js'), 'utf8')), 'smsalert sends tagged staff');
 });
 await t('quiet hours (10 PM): nothing now — the push is held for 7 AM, the text is held', async () => {
-  rig({ now: NIGHT });
-  const r = await go({ text: '@Glen Estimator tomorrow?', tags: ['UG'] });
+  await rig({ now: NIGHT, texts: true });
+  const r = await go({ text: '@Nick Owner tomorrow?', tags: ['U1'] });
   assert.strictEqual(SMS.length, 0); assert.ok(r.quiet && r.to[0].held && !r.to[0].texted && !r.to[0].pushed);
   assert.strictEqual(PUSH[0].opts.emergency, false);
-  assert.ok(KV[SA.SKEY].held[GLEN] && KV[SA.SKEY].held[GLEN][0].sq);
+  assert.ok(KV[SA.SKEY].held[NICK] && KV[SA.SKEY].held[NICK][0].sq);
   NOW = Date.parse('2026-11-19T12:30:00Z');   /* 6:30 AM: still quiet */
   await SA.flushHeld(); assert.strictEqual(SMS.length, 0);
   NOW = Date.parse('2026-11-19T13:05:00Z');   /* 7:05 AM */
-  const f = await SA.flushHeld(); assert.strictEqual(f.sent, 1); assert.deepStrictEqual(texted(), ['9015550104']);
-  assert.ok(/^GrayCo: Wes on Outdoor Entertainment Area \(C846\): @Glen Estimator tomorrow\? Open: crm\.test\/\?jobmsg=P846$/.test(SMS[0].body), SMS[0].body);
+  const f = await SA.flushHeld(); assert.strictEqual(f.sent, 1); assert.deepStrictEqual(texted(), ['9015550101']);
+  assert.ok(/^GrayCo: Wes on Outdoor Entertainment Area \(C846\): @Nick Owner tomorrow\? Open: crm\.test\/\?jobmsg=P846$/.test(SMS[0].body), SMS[0].body);
 });
 await t('held over a Friday night → not Saturday or Sunday (quiet all day, owner 11/22 + 11/23) → sent Monday 7 AM', async () => {
-  rig({ now: SAT_NIGHT });
-  await go({ text: 'Weekend check' });
+  await rig({ now: SAT_NIGHT, texts: true });
+  await go({ text: '@Olive Front weekend check', tags: ['UO'] });
   assert.strictEqual(SMS.length, 0);
   NOW = SAT_MORN; await SA.flushHeld(); assert.strictEqual(SMS.length, 0, 'Saturday 7:30 AM: still held');
   NOW = Date.parse('2026-11-22T18:00:00Z'); await SA.flushHeld(); assert.strictEqual(SMS.length, 0, 'Sunday noon: still held');
   NOW = Date.parse('2026-11-23T13:05:00Z'); await SA.flushHeld();
-  assert.deepStrictEqual(texted(), ['9015550103']);
+  assert.deepStrictEqual(texted(), ['9015550106']);
 });
 await t('a 🚨 message still goes on a Sunday afternoon', async () => {
-  rig({ now: Date.parse('2026-11-22T20:00:00Z') });
+  await rig({ now: Date.parse('2026-11-22T20:00:00Z') });
   await go({ text: '🚨 roof leaking into the kitchen', tags: [] });
   assert.deepStrictEqual(texted(), ['9015550103']);
 });
 /* QUIET6 (owner 12/8: "No texts after 6 PM for any employees unless emergency; admin can get them up to 9 PM"): 6:30 PM was
-   "before quiet hours" for everyone; now an employee's (the PM's) text waits for 7 AM and an Owner's still goes at once */
+   "before quiet hours" for everyone; now an employee's (the office's) text waits for 7 AM and an Owner's still goes at once */
 await t('a team message at 6:30 PM (after business hours): an employee\'s text waits for 7 AM, an Owner\'s goes at once', async () => {
-  rig({ now: EVE });
-  const r = await go({ text: 'Running late tomorrow' });
-  assert.deepStrictEqual(texted(), []); assert.ok(r.to.some(x => x.email === PAT && x.textHeld), JSON.stringify(r.to));
-  rig({ now: EVE });
+  await rig({ now: EVE, texts: true });
+  const r = await go({ text: 'Running late tomorrow', tags: ['UO'] });
+  assert.deepStrictEqual(texted(), []); assert.ok(r.to.some(x => x.email === OLIVE && x.textHeld), JSON.stringify(r.to));
+  await rig({ now: EVE, texts: true });
   await go({ text: 'Running late tomorrow', tags: ['U1'] });
   assert.deepStrictEqual(texted(), ['9015550101']);
 });
 await t('a 🚨 message goes through the quiet hours', async () => {
-  rig({ now: NIGHT });
+  await rig({ now: NIGHT });
   const r = await go({ text: '🚨 water coming through the ceiling', tags: [] });
   assert.deepStrictEqual(texted(), ['9015550103']); assert.strictEqual(PUSH[0].opts.emergency, true); assert.ok(r.to[0].pushed);
 });
 await t('🏖 Away: the away admin gets nothing, the cover does', async () => {
-  rig({ away: { [NICK]: { email: NICK, cover: WES } } });
+  await rig({ texts: true, away: { [NICK]: { email: NICK, cover: WES } } });
   const r = await go({ text: '@Nick Owner sign the change order', tags: ['U1'] }, { email: GLEN, name: 'Glen Estimator' });
   assert.deepStrictEqual(names(r), ['Wes Owner']); assert.deepStrictEqual(texted(), ['9015550102']);
   assert.ok(!PUSH.some(p => p.emails.includes(NICK)));
 });
 await t('🏖 Away: the cover wrote it → nobody is told (never the sender)', async () => {
-  rig({ away: { [NICK]: { email: NICK, cover: WES } } });
+  await rig({ away: { [NICK]: { email: NICK, cover: WES } } });
   const r = await go({ text: '@Nick Owner fyi', tags: ['U1'] });
   assert.deepStrictEqual(r.to, []); assert.strictEqual(SMS.length + PUSH.length, 0);
 });
 await t('throttle: a burst is one text; after 5 minutes the next one says (+N more)', async () => {
-  rig();
-  await go({ text: 'one' }); NOW += 30e3; const r2 = await go({ text: 'two' }); NOW += 60e3; await go({ text: 'three' });
+  await rig({ texts: true });
+  const O = m => ({ pid: 'PNOPM', text: m });   /* no PM on it → Nick */
+  await go(O('one')); NOW += 30e3; const r2 = await go(O('two')); NOW += 60e3; await go(O('three'));
   assert.strictEqual(SMS.length, 1); assert.ok(r2.to[0].throttled);
   assert.strictEqual(PUSH.length, 1);
   NOW += 5 * 60e3;
-  await go({ text: 'four' });
-  assert.strictEqual(SMS.length, 2); assert.ok(/^GrayCo \(\+2 more\): Wes on Outdoor Entertainment Area \(C846\): four /.test(SMS[1].body), SMS[1].body);
+  await go(O('four'));
+  assert.strictEqual(SMS.length, 2); assert.ok(/^GrayCo \(\+2 more\): Wes on No PM Job \(C900\): four /.test(SMS[1].body), SMS[1].body);
   /* another job is its own thread */
   await go({ pid: 'PSAM', text: 'other job' });
   assert.strictEqual(PUSH.length, 3);
 });
 await t('the same message id twice (a retry) → told once', async () => {
-  rig();
-  await go({ msgId: 'MSAME', text: 'hello' }); NOW += 10 * 60e3; const r = await go({ msgId: 'MSAME', text: 'hello' });
+  await rig({ texts: true });
+  await go({ pid: 'PNOPM', msgId: 'MSAME', text: 'hello' }); NOW += 10 * 60e3; const r = await go({ pid: 'PNOPM', msgId: 'MSAME', text: 'hello' });
   assert.strictEqual(SMS.length, 1); assert.ok(r.to[0].throttled);
 });
 await t('the staff text alerts automation OFF → no text, and the answer says so', async () => {
-  rig({ auto: false });
-  const r = await go({ text: 'hello' });
+  await rig({ auto: false, texts: true });
+  const r = await go({ pid: 'PNOPM', text: 'hello' });
   assert.strictEqual(SMS.length, 0); assert.ok(/automation is off/.test(r.textWhy), JSON.stringify(r));
 });
 await t('bad input: no job id / no text', async () => {
-  rig();
+  await rig();
   assert.strictEqual((await JM.run(ME, { pid: '', text: 'x' })).code, 400);
   assert.strictEqual((await JM.run(ME, { pid: 'P846', text: '  ' })).code, 400);
 });
 await t('the endpoint: sign-in required; answers names only — never a phone number', async () => {
-  rig();
+  await rig();
   const H = require(path.join(FN, 'job-notify.js'));
   const portal = require(path.join(FN, 'portal.js'));
   const a = await H.handler({ httpMethod: 'POST', headers: {}, body: '{}' });
@@ -265,7 +281,7 @@ await t('the endpoint: sign-in required; answers names only — never a phone nu
   try {
     const b = await H.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer x' }, body: JSON.stringify({ pid: 'P846', msgId: 'MEP', text: '@Glen Estimator hi', tags: ['UG'] }) });
     const o = JSON.parse(b.body);
-    assert.strictEqual(b.statusCode, 200, b.body); assert.deepStrictEqual(o.to.map(x => x.name), ['Glen Estimator']); assert.ok(o.to[0].texted);
+    assert.strictEqual(b.statusCode, 200, b.body); assert.deepStrictEqual(o.to.map(x => x.name), ['Glen Estimator']); assert.ok(o.to[0].pushed && !o.to[0].texted);
     assert.ok(!/\d{3}\D?\d{3}\D?\d{4}/.test(b.body) && !/@grayco/.test(b.body), b.body);
   } finally { portal._core.gcStaffAuth = keep; }
 });

@@ -48,7 +48,8 @@ const to = ph => sent.filter(x => x.to === ph);
 function reset(){ Object.keys(kv).forEach(k => { delete kv[k]; }); sent.length = 0; inbox = []; t += 10 * 60e3; }   /* minutes apart: all inside work hours */
 const SAMPLES = [];
 const RS = 'RE' + 'b'.repeat(32), RV = 'RE' + 'c'.repeat(32);
-async function lead(id, x, raw){ reset(); x = Object.assign({ id, key: id }, x); const r = Object.assign({ id }, raw); inbox = [Object.assign({}, x, r)]; await SA.leads([x], { [id]: r }, () => false); return (to(WES)[0] || {}).body || ''; }
+/* TEXTRULES 1 (owner 12/11): an Owner is texted a new (non-LSA) lead only when it is assigned to him — these test leads are Wesley's */
+async function lead(id, x, raw){ reset(); x = Object.assign({ id, key: id, assigneeEmail: 'wjohnson@grayco-cs.com' }, x); const r = Object.assign({ id }, raw); inbox = [Object.assign({}, x, r)]; await SA.leads([x], { [id]: r }, () => false); return (to(WES)[0] || {}).body || ''; }
 const listen = id => 'Listen / read all: crm.test/#leads&lead=' + id;
 
 (async () => {
@@ -139,7 +140,7 @@ const listen = id => 'Listen / read all: crm.test/#leads&lead=' + id;
 
   console.log('4. the transcript arrives later → no second text from LEADINFO');
   reset();
-  const lid = 'M2', x = { id: lid, key: lid, title: 'Missed call', source: 'Missed call', contact: { name: 'Caller', phone: '9015550212' } };
+  const lid = 'M2', x = { id: lid, key: lid, assigneeEmail: 'wjohnson@grayco-cs.com', title: 'Missed call', source: 'Missed call', contact: { name: 'Caller', phone: '9015550212' } };
   await SA.leads([x], { [lid]: { id: lid, leadExtra: { missedCall: true, callRecs: [{ rsid: RV, kind: 'voicemail', dur: 30 }] } } }, () => false);
   const n0 = sent.length;
   ok(n0 >= 1 && /voicemail recorded; transcript will be on the lead/.test(to(WES)[0].body), 'first text: "voicemail recorded; transcript will be on the lead"', to(WES)[0]);

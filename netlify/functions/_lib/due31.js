@@ -74,10 +74,10 @@ async function run(opts){
     const html = email ? AR.letter(7, { terms: '', number: number, job: job, due: o.due, days: o.age - 30, balance: o.bal, paid: Math.max(0, C.invAmount(r) - o.bal), client: client, pm: pm ? pm.name : '' }) : '<div style="white-space:pre-wrap">' + esc(text) + '</div>';
     const reach = { route: email && ph ? 'both' : email ? 'email' : 'text', label: email && ph ? '✉️ E-mail + 📱 text' : email ? '✉️ E-mail (no cell on file)' : '📱 Text (no e-mail on file)', why: '31 days unpaid', at: new Date(now).toISOString() };
     if (email && ph) reach.alsoText = { to: ph, text: text };
-    const ok = await C.queueApproval({ id: id, kind: KIND, pid: s(o.p.id), jobName: o.p.name, pm: null, officeOk: true, channel: email ? 'email' : 'sms', to: email || ph,
+    const ok = await C.queueApproval({ id: id, kind: KIND, pid: s(o.p.id), jobName: o.p.name, pm: null, channel: email ? 'email' : 'sms', to: email || ph,
       title: '💰 ' + o.age + ' days unpaid — ask ' + (client || 'the customer') + ' to pay invoice #' + number + ' (' + usd(o.bal) + ')', subject: 'GrayCo invoice #' + number + ' — ' + usd(o.bal) + ' due', html: html,
       attachments: email ? [{ name: 'GrayCo Invoice ' + number + '.pdf', kind: 'pdf', invoiceId: s(r.id) }] : [],
-      meta: { invoiceId: s(r.id), invoiceNumber: number, balance: o.bal, daysOld: o.age, by: 'due31', neverAuto: true /* not even by the Feb 1 24-hour rule: the owner wants the office to approve it */, reach: reach, sourceAt: isFinite(src) ? new Date(src).toISOString() : '', note: 'If they do not answer, the CRM asks the office to call later today.' } });
+      meta: { invoiceId: s(r.id), invoiceNumber: number, balance: o.bal, daysOld: o.age, by: 'due31', officeOwn: true /* the office's card even on a PM's job */, neverAuto: true /* not even by the Feb 1 24-hour rule: the owner wants the office to approve it */, reach: reach, sourceAt: isFinite(src) ? new Date(src).toISOString() : '', note: 'If they do not answer, the CRM asks the office to call later today.' } });
     if (ok) rep.queued++;
   }
   return rep;

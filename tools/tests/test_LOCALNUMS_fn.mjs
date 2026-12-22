@@ -177,7 +177,11 @@ world();
   ok(jm && jm.pid === 'PJ1' && jm.smsTo === MS_NUM && jm.viaLocal === '(662)' && /via \(662\)/.test(jm.authorName), 'on the job thread (Oxford Reroof), marked "via (662)"', jm);
   const cells = SMS.filter(x => /^\+1901555/.test(x.To) && /text from/.test(x.Body));
   const to = cells.map(x => x.To).sort();
-  ok(JSON.stringify(to) === JSON.stringify(['+19015550100', '+19015550101', '+19015550111']), 'relayed to the job\'s PM and both owners (per the 📱 Text alerts rules) — not the other PM', cells.map(x => [x.To, x.Body.slice(0, 80)]));
+  /* PMTEXTSTRICT (owner 12/22: "still getting way too many texts"): BEFORE the job's PM's cell got it too; AFTER a PM sees a customer's text in
+     the CRM (💬 Messages + a 🔔 for HIS job), the owners' cells get the text */
+  const bellTo = rx => (getKv('gc_staff_bell') || []).filter(b => rx.test(b.title)).map(b => b.to).sort();
+  ok(JSON.stringify(to) === JSON.stringify(['+19015550100', '+19015550101']), 'relayed to both owners\' cells (per the 📱 Text alerts rules), not to a PM\'s cell (PMTEXTSTRICT)', cells.map(x => [x.To, x.Body.slice(0, 80)]));
+  ok(bellTo(/text from Molly Sample/).join() === 'steven.test@grayco-cs.com', 'the job\'s PM gets it as a 🔔 in the CRM — not the other PM', getKv('gc_staff_bell'));
   ok(cells.every(x => /text from Molly Sample \(662\) 555-1234 via \(662\)/.test(x.Body)), 'each cell text says "via (662)"', cells.map(x => x.Body));
   ok(cells.every(x => x.From === '+1' + MAIN), 'the staff alerts come from the GrayCo alerts / main number (not the customer\'s local one)');
   /* the one carrier-required "you're subscribed … Reply STOP" notice to someone who texted us first is the existing SMSCONSENT behaviour
@@ -186,10 +190,13 @@ world();
   ok(custGot.every(x => isNotice(x)) && custGot.length <= 1, 'NOCUSTTEXT: no automatic text to the customer (only the existing one-time STOP/HELP subscription notice)', custGot);
   ok(custGot.every(x => x.From === '+1' + MS_NUM), '…and that notice answers from the 662 number they texted, not the main one', custGot);
   ok(r.route && r.route.via === '(662)' && (getKv(LN.STICKY_KEY) || {})[CUST_MS].number === MS_NUM, 'sticky: the customer texted the 662 number', r.route);
-  /* the PM answers from his cell within 30 minutes → it goes to the customer FROM the 662 number */
-  const pr = await SA.staffInbound('9015550111', 'Yes, by 2 PM', 'SMpm1');
+  /* a PM who was not texted has nothing to answer from his cell: it goes to nobody, and he is told so once */
+  const p0 = await SA.staffInbound('9015550111', 'Yes, by 2 PM', 'SMpm0');
+  ok(p0 && !p0.replied && !toCust(CUST_MS).some(x => /by 2 PM/.test(x.Body)) && SMS.some(x => x.To === '+19015550111' && /was not sent to anyone/.test(x.Body)), 'a PM\'s cell text with no alert to answer goes to nobody and he is told it was not sent', p0);
+  /* the owner answers from his cell within 30 minutes → it goes to the customer FROM the 662 number */
+  const pr = await SA.staffInbound('9015550100', 'Yes, by 2 PM', 'SMpm1');
   const back = toCust(CUST_MS).filter(x => !isNotice(x));
-  ok(pr && pr.replied && back.length === 1 && back[0].From === '+1' + MS_NUM && /Yes, by 2 PM/.test(back[0].Body), 'the PM\'s reply from his cell goes back to the customer on the same 662 number', { pr, back });
+  ok(pr && pr.replied && back.length === 1 && back[0].From === '+1' + MS_NUM && /Yes, by 2 PM/.test(back[0].Body), 'the owner\'s reply from his cell goes back to the customer on the same 662 number', { pr, back });
   /* a 214 customer who texts the MS number is answered from it next time */
   SMS.length = 0;
   await inbound(CUST_TX, MS_NUM, 'question about my gutters');
@@ -200,17 +207,17 @@ world();
   const r3 = await inbound(CUST_MS, MAIN, 'texting the main line');
   const jm3 = (getKv('gc_job_messages') || []).filter(m => m.dir === 'in' && m.smsFrom === CUST_MS && m.smsTo === MAIN).pop();
   ok(jm3 && jm3.pid === 'PJ1' && !jm3.viaLocal && (getKv(LN.STICKY_KEY) || {})[CUST_MS].number === MAIN, 'a 662 customer texting the main number: lands on their job (Oxford Reroof), no "via"', jm3);
-  ok(SMS.filter(x => /text from Molly/.test(x.Body)).map(x => x.To).sort().join() === '+19015550100,+19015550101,+19015550111', '…relayed to the PM and the owners');
+  ok(SMS.filter(x => /text from Molly/.test(x.Body)).map(x => x.To).sort().join() === '+19015550100,+19015550101' && bellTo(/texting the main line/).join() === 'steven.test@grayco-cs.com', '…relayed to the owners\' cells, the PM\'s 🔔');
   const s3 = await send(PM, { to: CUST_MS, text: 'Got it', pid: 'PJ1' });
   ok(s3.code === 200 && toCust(CUST_MS).filter(x => /Got it/.test(x.Body))[0].From === '+1' + MS_NUM, '…and the PM\'s answer is moved to the 662 local number (area code beats "last texted main")', toCust(CUST_MS));
   SMS.length = 0;
-  const pr3 = await SA.staffInbound('9015550111', 'see you at 3', 'SMpm3');
-  ok(pr3 && pr3.replied && toCust(CUST_MS).filter(x => /see you at 3/.test(x.Body))[0].From === '+1' + MS_NUM, '…the PM\'s cell reply too', toCust(CUST_MS));
+  const pr3 = await SA.staffInbound('9015550100', 'see you at 3', 'SMpm3');
+  ok(pr3 && pr3.replied && toCust(CUST_MS).filter(x => /see you at 3/.test(x.Body))[0].From === '+1' + MS_NUM, '…the owner\'s cell reply too', toCust(CUST_MS));
   /* the main number still works the same */
   SMS.length = 0;
   await inbound(CUST_TN901, MAIN, 'hi from memphis');
   const c2 = SMS.filter(x => /text from Tina/.test(x.Body));
-  ok(c2.length && c2.every(x => !/via \(/.test(x.Body)) && c2.map(x => x.To).sort().join() === '+19015550100,+19015550101,+19015550122', 'a text to the main number: no "via", relayed to that job\'s PM and the owners as before', c2.map(x => [x.To, x.Body]));
+  ok(c2.length && c2.every(x => !/via \(/.test(x.Body)) && c2.map(x => x.To).sort().join() === '+19015550100,+19015550101' && bellTo(/hi from memphis/).join() === 'other.test@grayco-cs.com', 'a text to the main number: no "via", relayed to the owners\' cells and that job\'s PM\'s 🔔', c2.map(x => [x.To, x.Body]));
 }
 
 console.log('— STOP and consent are per customer, across every number —');
@@ -234,10 +241,10 @@ world();
   /* a customer who declined texts on the contract: refused whatever number would be used */
   r = await send(PM, { to: '6625557777', text: 'hi', pid: 'PJ5' });
   ok(r.code === 409 && toCust('6625557777').length === 0 && /declined/i.test(r.body.error), 'declined on the contract → refused (the 662 number does not get around consent)', r.body);
-  /* the relayed PM reply respects STOP across numbers too */
+  /* the relayed cell reply respects STOP across numbers too (an owner's: PMTEXTSTRICT, a PM is not texted) */
   world(); await inbound(CUST_MS, MS_NUM, 'call me'); await inbound(CUST_MS, MAIN, 'STOP'); SMS.length = 0;
-  const pr = await SA.staffInbound('9015550111', 'ok calling', 'SMpm2');
-  ok(toCust(CUST_MS).length === 0 && pr && /STOP/.test(pr.notSent || ''), 'a PM\'s cell reply to a customer who texted STOP (on another number) is not sent', pr);
+  const pr = await SA.staffInbound('9015550100', 'ok calling', 'SMpm2');
+  ok(toCust(CUST_MS).length === 0 && pr && /STOP/.test(pr.notSent || ''), 'a staff cell reply to a customer who texted STOP (on another number) is not sent', pr);
 }
 
 console.log('— the admin endpoint, "Sending from", and no automatic customer texts —');

@@ -3,7 +3,7 @@
 import { createRequire } from 'module';
 import path from 'path';
 const require = createRequire(import.meta.url);
-const ROOT = process.argv[2] || path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const ROOT = path.resolve((process.argv[2] || path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')).replace(/index\.html$/, '') || '.');   /* absolute: require() reads "." from this file's folder, not from the repo */
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 400))); };
 process.env.SUPABASE_SERVICE_KEY = 'svc-test'; process.env.SUPABASE_URL = 'https://sb.example';
 const SNAPS = [

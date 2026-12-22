@@ -56,7 +56,9 @@ const CC = [
   { id: 8006, name: 'Somewhere New', address: { street_address_1: '606 Zeta Ct', city: 'Eads', state: 'TN' }, created_at: T('2026-11-10T00:00:00Z'), status: 'active',
     primary_contact: { name: 'Demo Two', phone_number: '(901) 555-0101' } }
 ];
-const KV = { projects: JSON.parse(JSON.stringify(PROJ)), leads: [], customers: [], users: [], gc_epoch: { epoch: 'e1' }, gc_cc_sync_state: { cursor: 0, linkV: 3, epoch: 'e1' } };
+/* CLOSEOUT2 (owner 12/17): "New photo projects → PM jobs" (companycam_new_jobs) is ON by default — section 1 checks it switched OFF by an
+   admin first (the project waits on the list), then ON (it becomes a Bidding job to review) */
+const KV = { gc_automations: { companycam_new_jobs: false }, projects: JSON.parse(JSON.stringify(PROJ)), leads: [], customers: [], users: [], gc_epoch: { epoch: 'e1' }, gc_cc_sync_state: { cursor: 0, linkV: 3, epoch: 'e1' } };
 let sent = [];
 global.fetch = async function(url, init){
   const u = String(url);
@@ -102,6 +104,11 @@ ok('the token is never written anywhere', !sent.some(b => b.indexOf(TOKEN) >= 0)
 const snap = JSON.stringify(KV.projects);
 const R2 = await X.run();
 ok('second run: idempotent, no full read', JSON.stringify(KV.projects) === snap && R2.full === false);
+/* CLOSEOUT2: the switch ON (its default) → the waiting project becomes ONE Bidding job, off the list */
+delete KV.gc_automations; require(path.join(FN, '_lib/automations.js'))._t.reset(); KV.gc_cc_sync_request = { at: '2026-11-12T00:00:00Z' };
+const R3 = await X.run(); await X.saveHealth(X.healthOf(R3));
+{ const made = KV.projects.filter(p => p.id === 'PRJcc_8006'), H3 = KV.gc_cc_sync_health || {};
+  ok('"New photo projects → PM jobs" ON (default, CLOSEOUT2 12/17): the new project is one Bidding job, nothing waits', made.length === 1 && /bidding/i.test(made[0].status) && made[0].ccProjectId === '8006' && !(KV.gc_cc_review || []).some(x => x.cc === '8006' && x.kind === 'new') && H3.newJobsOn === true && H3.waitingNew === 0 && !KV.projects.some(p => /^PRJcc_800[1-5]$/.test(p.id)), JSON.stringify({ made, H3, rv: KV.gc_cc_review })); }
 /* linkCounts directly */
 if (typeof X.linkCounts !== 'function') ok('linkCounts exists', false);
 else {

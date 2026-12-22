@@ -238,13 +238,17 @@ function sub(){ const e = crypto.createECDH('prime256v1'); e.generateKeys(); con
     ok(so.beforeGoLive === true && !posts().length && !MAIL.length && !SMS.length, 'a card about something before the go-live cutoff: "Skipped: before go-live" (the rule is kept)', so);
   }
 
-  console.log('6. past-due reminders: office approval; residential 7 / 15 / 30, commercial 30 / 60 / 90; the FINAL notice goes even to a portal customer');
+  console.log('6. past-due reminders: the job\'s PM approves (no PM → an admin or the office); residential 7 / 15 / 30, commercial 30 / 60 / 90; the FINAL notice goes even to a portal customer');
   {
     ok(AR.stagesFor(RES).join() === '7,15,30' && AR.stagesFor(COM).join() === '30,60,90' && AR.stagesFor({ type: 'Insurance Claim' }).join() === '7,15,30' && AR.stagesFor({ type: 'x', isCommercial: true }).join() === '30,60,90', 'cadence by the job\'s type: residential / insurance 7·15·30, commercial 30·60·90');
     const run = async (proj, due, when, activeAt) => { world([proj], [INV('INV-201', proj.id, { dueDate: due })]); T = CT(when); if (activeAt) LV[proj.id] = iso(CT(activeAt)); await AR.run({ now: T }); return queue().find(x => x.kind === 'payment_reminder') || null; };
     let c = await run(RES, '2027-02-10', '2027-02-17 08:00', '2027-02-15 09:00');
     ok(c && c.meta.stage === 7 && c.meta.final === false && c.channel === 'portal' && c.meta.reach.label === 'Portal (active)', 'residential day 7, active on the portal → a portal card', c && { st: c.meta.stage, ch: c.channel, r: c.meta.reach });
-    ok(c && c.officeOk === true && /Owner 1, Owner 2 or the office|office/i.test('Owner 1, Owner 2 or the office') && c.step === 'admin', 'on ✅ Approvals, the office may approve it (officeOk; payment_reminder is an OFFICE kind)', c && { ok: c.officeOk, step: c.step });
+    /* APPRTRUST (owner 12/16: "I want PMs to do their own approvals"; an automatic invoice / reminder waits on the job's PM, never the office
+       until that PM lets it): one approval, the PM's — never sent by itself. A job with no PM → an admin or the office (officeOk). */
+    ok(c && c.status === 'waiting' && c.step === 'pm' && c.steps.length === 1 && c.holder && c.holder.role === 'pm' && !!c.holder.email && !c.officeMay && !SMS.length && !MAIL.length, 'on ✅ Approvals, waiting on the job\'s PM; nothing sent', c && { step: c.step, holder: c.holder, st: c.status });
+    c = await run(Object.assign({}, RES, { pm: '' }), '2027-02-10', '2027-02-17 08:00', '2027-02-15 09:00');
+    ok(c && c.status === 'waiting' && c.step === 'admin' && c.officeOk === true && !SMS.length && !MAIL.length, 'no PM on the job → an admin or the office (officeOk); nothing sent', c && { step: c.step, st: c.status, ok: c.officeOk });
     c = await run(RES, '2027-02-10', '2027-03-12 08:00', '2027-03-10 09:00');
     ok(c && c.meta.stage === 30 && c.meta.final === true && c.channel === 'email' && c.to === 'rita@example.com' && /^Past due:/.test(c.subject), 'residential day 30 = the FINAL notice → e-mailed even though they are active on the portal', c && { st: c.meta.stage, ch: c.channel, to: c.to, r: c.meta.reach, subj: c.subject });
     c = await run(COM, '2027-02-10', '2027-02-17 08:00');

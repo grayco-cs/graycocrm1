@@ -46,12 +46,15 @@ delete process.env.PORTAL_MAIL_OFF;
 
 const USERS = [
   { name: 'Steven Park', email: 'steven.test@grayco-cs.com', role: 'Project Manager', active: true },
+  { name: 'Paula Open', email: 'paula.test@grayco-cs.com', role: 'Project Manager', active: true },
   { name: 'Brittany Office', email: 'office@grayco-cs.com', role: 'Office Admin', active: true },
   { name: 'Wes Admin', email: 'wes.test@grayco-cs.com', role: 'Admin', active: true },
   { name: 'Eddie Estimator', email: 'eddie.test@grayco-cs.com', role: 'Estimator', active: true }];
 function put(key, v){ KV[key] = { value: typeof v === 'string' ? v : JSON.stringify(v), at: new Date(Date.now() + (++tick)).toISOString() }; }
 put('users', USERS);
-put('projects', [{ id: 'PJ1', name: 'Test Reroof', pm: 'Steven Park', clientEmail: 'customer@example.test' }]);
+put('projects', [{ id: 'PJ1', name: 'Test Reroof', pm: 'Steven Park', clientEmail: 'customer@example.test' }, { id: 'PJ2', name: 'Test Siding', pm: 'Paula Open', clientEmail: 'customer@example.test' },
+  { id: 'PJ3', name: 'Test Porch', pm: '', clientEmail: 'customer@example.test' }]);
+put('gc_appr_trust', { pm: { 'paula.test@grayco-cs.com': { office: true } } });   /* Paula lets the office act on her cards; Steven does not (the default) */
 put('gc_automation_pause', { on: false });
 
 const portal = require(FN + '/portal.js');
@@ -62,16 +65,29 @@ const OFFICE = { email: 'office@grayco-cs.com', role: 'office', name: 'Brittany 
 const OFFICE_CRM = { email: 'office@grayco-cs.com', role: 'staff', name: '' };   /* gc_staff says nothing: the CRM user's role "Office Admin" counts */
 const ADMIN = { email: 'wes.test@grayco-cs.com', role: 'admin', name: 'Wes Admin' };
 const EST = { email: 'eddie.test@grayco-cs.com', role: 'staff', name: 'Eddie Estimator' };
-const PMREC = { name: 'Steven Park', email: 'steven.test@grayco-cs.com' };
+const PAULA = { email: 'paula.test@grayco-cs.com', role: 'pm', name: 'Paula Open' };
+/* patch APPRTRUST (owner 12/16: "I want PMs to do their own approvals"; each PM may let the office act on his cards without asking him) changed
+   the PM step: a card on a job with a PM is the PM's (item.chain) and the office is refused until that PM lets it. So "the office may take
+   every customer-facing kind" below is checked where it still holds: a PM who lets it ('pm'), a job with no PM ('none'), an admins' card ('admin').
+   'steven' = a PM who did not. Every step below is a real queueApproval shape. */
+const JOBS = { pm: ['PJ2', 'Test Siding', { name: 'Paula Open', email: 'paula.test@grayco-cs.com' }], steven: ['PJ1', 'Test Reroof', { name: 'Steven Park', email: 'steven.test@grayco-cs.com' }], none: ['PJ3', 'Test Porch', null], admin: ['PJ1', 'Test Reroof', null] };
+/* kinds that do not start at the job's PM (_lib/apprtrust.js CATALOG): the office's own requests, marketing and ad cards (the admins' step), and
+   the ones that stay with the admins when nobody is on the job (legal / security / owner decisions) */
+const OFFICE_FIRST = ['gcp_coi', 'lead_assign', 'sub_doc_request', 'w9_reply'];
+const MKT = /^(mkt_(?!feature)|social_post|soc_week)/;
+function startsAt(kind, step){
+  if (step === 'admin' || MKT.test(kind)) return 'admin';
+  if (OFFICE_FIRST.includes(kind) || (OFFICE_BASIC(kind) && kind !== 'portal_signup')) return 'office';   /* patch OFFICEOWN: the office's own cards, whoever runs the job */
+  if (step === 'none') return K.isAdminOnly(kind) || /^(lien_waiver|portal_signup)$/.test(kind) ? 'admin' : 'office';
+  return 'pm';
+}
 let seq = 0;
-/* step 'pm' = a job with a PM; step 'admin' = no PM on it (the admins' step from the start) */
 async function queue(kind, step, extra){
-  const id = 'a4_' + kind + '_' + step + '_' + (++seq);
-  const ok = await C.queueApproval(Object.assign({ id, kind, pid: 'PJ1', jobName: 'Test Reroof', pm: step === 'pm' ? PMREC : null, to: 'customer@example.test', subject: 'Hello from GrayCo', html: '<p>Hi there</p>' }, extra || {}));
+  const id = 'a4_' + kind + '_' + step + '_' + (++seq), [pid, jobName, pm] = JOBS[step];
+  const ok = await C.queueApproval(Object.assign({ id, kind, pid, jobName, pm, to: 'customer@example.test', subject: 'Hello from GrayCo', html: '<p>Hi there</p>' }, step === 'admin' ? { steps: ['admin'] } : {}, extra || {}));
   assert.ok(ok, 'queued ' + kind);
-  /* patch OWNRULES (owner 12/9): a change order with no PM starts at the office's step (never an Owner's) */
-  const want = step === 'admin' && /(^|_)(change_?order|co)(_|$)/.test(kind) ? 'office' : step;
-  assert.strictEqual(item(id).step, want, kind + ' starts at ' + want);
+  const want = startsAt(kind, step);
+  assert.strictEqual(item(id).step, want, kind + ' (' + step + ') starts at ' + want);
   return id;
 }
 function list(){ return JSON.parse(KV[C.AQ_KEY].value); }
@@ -86,6 +102,7 @@ const officeApproval = id => (item(id).approvals || []).find(a => a.role === 'of
 
 const ADMIN_ONLY = K.ADMIN_ONLY_KINDS.concat(['payroll_run', 'payroll', 'pay_stub', 'owner_draw', 'bank_transfer', 'cash_move',
   'record_delete', 'job_merge', 'staff_access', 'pay_change', 'contract_override']);
+const OFFICE_BASIC = kind => require(FN + '/_lib/apprslim.js').officeBasic({ kind });
 const SAMPLE_SIGN = ['sign_co', 'sign_warranty'];
 
 await t('the lists: office kinds and admin-only kinds never overlap; payroll / staff access / overrides are admin-only; lead assignment is the office\'s (OFFFIX1)', async () => {
@@ -101,35 +118,57 @@ await t('the CRM page carries exactly the same lists (index.html, patch APOFFICE
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const off = /var AP4K_OFFICE = (\[[^\]]*\]);/.exec(html), adm = /var AP4K_ADMIN = (\[[^\]]*\]);/.exec(html), re = /var AP4K_ADMIN_RE = \/(.*?)\/, AP4K_PREFIX = \/(.*?)\/;/.exec(html);
   assert.ok(off && adm && re, 'the lists are in index.html');
-  assert.deepStrictEqual(JSON.parse(off[1]), K.OFFICE_KINDS); assert.deepStrictEqual(JSON.parse(adm[1]), K.ADMIN_ONLY_KINDS);
+  const set = l => l.slice().sort();   /* the same kinds, none twice — the order means nothing (each side adds its own) */
+  assert.deepStrictEqual(set(JSON.parse(off[1])), set(K.OFFICE_KINDS)); assert.deepStrictEqual(set(JSON.parse(adm[1])), set(K.ADMIN_ONLY_KINDS));
+  assert.strictEqual(new Set(K.OFFICE_KINDS).size, K.OFFICE_KINDS.length);
   assert.strictEqual(re[1], K.ADMIN_ONLY_RE.source); assert.strictEqual(re[2], K.OFFICE_PREFIX.source);
 });
 
-await t('the office approves EVERY customer-facing kind at the PM step at once — final (never "next: admin")', async () => {
+await t('a PM who did not let the office act: the office is refused on his cards (approve / edit / reject) — nothing sent; he approves', async () => {
+  let n = 0;
+  for (const kind of K.OFFICE_KINDS.concat(SAMPLE_SIGN)) {
+    if (OFFICE_BASIC(kind)) continue;   /* the office's own basic work — its own test below */
+    const id = await queue(kind, 'steven'); if (!(item(id).chain || []).length) continue; n++;
+    const n0 = SENT.length, r = [await act(OFFICE, 'approve', id), await act(OFFICE_CRM, 'approve', id), await act(OFFICE, 'edit', id, { edit: { subject: 'x' } }), await act(OFFICE, 'reject', id, { reason: 'no' }), await act(PAULA, 'approve', id)];
+    assert.deepStrictEqual(r.map(x => x.status), [403, 403, 403, 403, 403], kind); assert.strictEqual(SENT.length, n0); assert.strictEqual(item(id).status, 'waiting');
+    assert.notStrictEqual((await act(PM, 'approve', id)).status, 403, kind + ': his own');
+  }
+  assert.ok(n > 40, String(n));
+});
+
+/* owner 12/21: "admin definitely doesn't approve basic office type things like possible duplicates, that's office" (_lib/apprslim.js officeBasic) */
+await t('a possible duplicate on a job with a PM is the office\'s (owner 12/21) — the office may approve it', async () => {
+  const id = await queue('dup_review', 'steven', { channel: 'crm', to: '' });
+  assert.notStrictEqual((await act(OFFICE, 'reject', id, { reason: 'Not a duplicate' })).status, 403);
+});
+
+await t('the office approves EVERY customer-facing kind of a PM who lets it, at once — final (never "next: admin")', async () => {
   for (const kind of K.OFFICE_KINDS.concat(SAMPLE_SIGN)) {
     const id = await queue(kind, 'pm');
     const r = await act(OFFICE, 'approve', id);
     assert.notStrictEqual(r.status, 403, kind + ': ' + JSON.stringify(r.out));
     assert.ok(!r.out || r.out.next !== 'admin', kind + ' must not wait on an admin after the office');
     assert.ok(officeApproval(id), kind + ': the office approval is recorded');
-    assert.strictEqual(officeApproval(id).step, 'pm');
-    assert.notStrictEqual(item(id).step, 'admin', kind + ' did not move on to the admin step');
+    assert.strictEqual(officeApproval(id).step, startsAt(kind, 'pm'));
+    if (startsAt(kind, 'pm') !== 'admin') assert.notStrictEqual(item(id).step, 'admin', kind + ' did not move on to the admin step');
   }
 });
 
-await t('the office approves EVERY customer-facing kind at the admin step at once (no 24 h wait), and is final', async () => {
-  for (const kind of K.OFFICE_KINDS.concat(SAMPLE_SIGN)) {
-    const id = await queue(kind, 'admin');
+await t('the office approves EVERY customer-facing kind at the admin step, and with nobody on the job, at once (no 24 h wait), and is final', async () => {
+  for (const step of ['admin', 'none']) for (const kind of K.OFFICE_KINDS.concat(SAMPLE_SIGN)) {
+    const id = await queue(kind, step);
     assert.ok(!item(id).escalated);
     const r = await act(OFFICE_CRM, 'approve', id);
     assert.notStrictEqual(r.status, 403, kind + ': ' + JSON.stringify(r.out));
-    assert.ok(officeApproval(id), kind + ': the office approval is recorded'); assert.strictEqual(officeApproval(id).step, /(^|_)(change_?order|co)(_|$)/.test(kind) ? 'office' : 'admin');   /* patch OWNRULES: a no-PM change order is at the office's step */
+    assert.ok(officeApproval(id), kind + ': the office approval is recorded'); assert.strictEqual(officeApproval(id).step, startsAt(kind, step));
     assert.ok(!item(id).escalated, kind + ': not marked escalated (it never waited)');
   }
 });
 
-await t('a money paper (thank-you: PM → admin): the office\'s approval at the PM step sends it — no admin after her', async () => {
-  const id = await queue('thank_you', 'pm');
+/* APPRTRUST: the thank-you / invoices are the PM's alone; a legal paper (a lien waiver) is what still goes PM → admin */
+await t('a legal paper (lien waiver: PM → admin): the office\'s approval at the PM step sends it — no admin after her; an invoice / thank-you has no admin step at all', async () => {
+  for (const k of ['thank_you', 'final_invoice', 'final_reminder', 'invoice', 'pay_app']) assert.deepStrictEqual(item(await queue(k, 'steven')).steps, ['pm'], k);
+  const id = await queue('lien_waiver', 'steven');
   assert.deepStrictEqual(item(id).steps, ['pm', 'admin']);
   const n0 = SENT.length;
   const r = await act(OFFICE, 'approve', id);
@@ -140,8 +179,8 @@ await t('a money paper (thank-you: PM → admin): the office\'s approval at the 
   assert.strictEqual(SENT.length, n0 + 1);
 });
 
-await t('after the PM approved a money paper (now at the admin step), the office sends it at once', async () => {
-  const id = await queue('final_reminder', 'pm');
+await t('after the PM approved a legal paper (now at the admin step), the office sends it at once', async () => {
+  const id = await queue('lien_waiver', 'steven');
   const p = await act(PM, 'approve', id); assert.strictEqual(p.out.next, 'admin');
   const n0 = SENT.length;
   const r = await act(OFFICE, 'approve', id);
@@ -211,6 +250,7 @@ await t('an admin can approve everything: every office kind and every admin-only
     for (const step of ['pm', 'admin']) {
       const id = await queue(kind, step);
       const r = await act(ADMIN, 'approve', id);
+      if (/^lead_source/.test(kind)) { assert.ok(r.status === 400 && r.out.leadSource === true && item(id).status === 'waiting', kind + ': an admin answers it with its own buttons (LEADSRC), never a plain Approve'); continue; }
       assert.notStrictEqual(r.status, 403, kind + ' @' + step + ': ' + JSON.stringify(r.out));
       assert.ok(item(id) && (item(id).approvals || [])[0], kind + ' @' + step + ': no approval recorded — ' + JSON.stringify({ out: r.out, item: item(id) }).slice(0, 600));
       assert.strictEqual(item(id).approvals[0].role, 'admin', kind);
@@ -218,9 +258,10 @@ await t('an admin can approve everything: every office kind and every admin-only
   }
 });
 
-await t('kinds on neither list behave as before: the office takes a PM step only; an admin step needs 24 h', async () => {
+await t('kinds on neither list: the office takes a PM step only when that PM lets it; an admin step needs 24 h', async () => {
   const a = await queue('announcement', 'admin');
   const r = await act(OFFICE, 'approve', a); assert.strictEqual(r.status, 403, JSON.stringify(r.out));
+  assert.strictEqual((await act(OFFICE, 'approve', await queue('supplier_po', 'steven'))).status, 403, 'a PM who did not let the office act');
   const b = await queue('supplier_po', 'pm');
   assert.notStrictEqual((await act(OFFICE, 'approve', b)).status, 403);
   assert.strictEqual(officeApproval(b).step, 'pm');
@@ -230,14 +271,14 @@ await t('others are unchanged: an estimator is refused; the PM still approves hi
   const a = await queue('portal_link', 'admin');
   assert.strictEqual((await act(EST, 'approve', a)).status, 403);
   assert.strictEqual((await act(PM, 'approve', a)).status, 403);
-  const b = await queue('portal_link', 'pm');
+  const b = await queue('portal_link', 'steven');
   assert.strictEqual((await act(PM, 'approve', b)).out.sent, true);
   assert.strictEqual((await act(OFFICE, 'approve', b)).status, 409);
 });
 
 await t('the 7 AM digest: the office\'s own kinds are in HER list at once (PM step and admin step); payroll never; other PM steps stay a count line', async () => {
   put(C.AQ_KEY, '[]');
-  const own = await queue('portal_post', 'pm'), own2 = await queue('final_invoice', 'admin'), opt = await queue('supplier_po', 'pm'), pay = await queue('payroll_run', 'admin');
+  const own = await queue('portal_post', 'pm'), own2 = await queue('final_invoice', 'admin'), opt = await queue('supplier_po', 'steven'), pay = await queue('payroll_run', 'admin');
   setItem(pay, x => { x.escalated = { at: '2026-10-20T00:00:00Z' }; x.adminSince = '2026-10-20T00:00:00Z'; });
   const portalPath = require.resolve(FN + '/portal.js');
   const saved = require.cache[portalPath];
@@ -258,7 +299,7 @@ await t('the 7 AM digest: the office\'s own kinds are in HER list at once (PM st
   assert.ok(!has(off, opt), 'a PM-step supplier PO is not in her list'); assert.match(off, /1 waiting on PMs — optional for you/);
   assert.ok(!has(off, pay), 'payroll is never hers, even escalated');
   assert.ok(has(to('wes.test@grayco-cs.com'), pay) && has(to('wes.test@grayco-cs.com'), own2));
-  assert.ok(has(to('steven.test@grayco-cs.com'), own), 'the PM still has his PM step');
+  assert.ok(has(to('paula.test@grayco-cs.com'), own), 'the PM still has his PM step');
 });
 
 console.log(passed + ' passed' + (process.exitCode ? ' — FAILURES' : ''));

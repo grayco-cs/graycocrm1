@@ -136,7 +136,8 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   /* two overnight leads → one bundled text */
   world(); T = Date.parse('2026-11-20T03:30:00Z');   /* Thu 9:30 PM Central */
   const L1 = { id: 'LI-b1', title: 'Google LSA call', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaCall: true, lsaCallAt: '2026-11-20T03:29:00Z' } };
-  const L2 = { id: 'LI-b2', title: 'Website lead', source: 'Website (grayco-cs.com)', websiteLead: true, contact: { name: 'Jo Doe', phone: '(901) 555-0212' }, leadExtra: {} };
+  /* TEXTRULES 1 (owner 12/11): a website lead texts an Owner only when it is assigned to him — this one is on both */
+  const L2 = { id: 'LI-b2', assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'], title: 'Website lead', source: 'Website (grayco-cs.com)', websiteLead: true, contact: { name: 'Jo Doe', phone: '(901) 555-0212' }, leadExtra: {} };
   setKv('gc_lead_inbox', [L1, L2]);
   await SA.leads([L1], { 'LI-b1': L1 }, () => false); T += 60e3; await SA.leads([L2], { 'LI-b2': L2 }, () => false);
   ok(staffSms().length === 0 && heldN() === 4, 'a Google call + a website lead at 9:30 PM → both held', { held: held(), sms: staffSms().map(x => x.Body) });
@@ -223,7 +224,9 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
      CRM: <link>[ · LSA: <link>]" — the notes are on the CRM link (the good / bad filing is the CRM LSA To-Do + rating text) */
   const pt = toPh(PAT); ok(pt.length === 1 && /^GrayCo: Office assigned you a lead: Kim Lee · \(901\) 555-0777 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-in1/.test(pt[0].Body), 'Pat gets ONE lead text: who, the name, the number, the CRM link (PMTEXTONLY)', pt.map(x => x.Body));
   const cu = SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith('9015550777'));
-  ok(cu.length === 1 && /A project manager will reach out to you shortly\./.test(cu[0].Body) && !/Pat|555-0/.test(cu[0].Body.replace(/^Hi [^,]*,/, '')), 'CUSTTEXT2: the customer gets "a PM will reach out shortly" — no PM name or number (switch off)', cu.map(x => x.Body));
+  /* APPRINBOX (owner 12/13): this customer text is ALWAYS a card on ✅ Approvals first — nothing goes to the customer by itself */
+  const gc7 = (getKv('gc_approval_queue') || []).filter(x => x && (x.kind === 'lead_good_text' || /lead_good_text/.test(JSON.stringify(x.meta || {})))), gs = JSON.stringify(gc7);
+  ok(!cu.length && gc7.length === 1 && /^wait|^pend/.test(gc7[0].status) && /A project manager will reach out to you shortly\./.test(gs) && !/Pat|555-1003/.test(gs), 'CUSTTEXT2 + APPRINBOX: "a PM will reach out shortly" waits as one approval card — no text yet, no PM name or number (switch off)', { cu: cu.map(x => x.Body), gc7 });
   ok(/^GrayCo: Office assigned you/.test(toPh(PAT)[0].Body) && !/@/.test(toPh(PAT)[0].Body), 'the PM text names who assigned it (the person\'s first name, not an address)', toPh(PAT).map(x => x.Body));
   /* send to admin */
   world(); T = Date.parse('2026-11-19T17:10:00Z'); setKv('gc_lead_inbox', [L7()]);
@@ -232,6 +235,8 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   ok(r.ok && ad && /^GrayCo: Office: GOOD — [A-Z0-9]{4} .*wants a full re-roof quote.*sent to you to assign\. Reply GOOD [A-Z0-9]{4} <PM>/.test(ad.Body) && toPh(NICK).length === 1, '"Send to admin" → "Office: GOOD — … — sent to you to assign"', staffSms().map(x => x.Body));
   r = await SA.staffInbound(WES, 'GOOD ' + SA._lsaCode('LI-in1') + ' Pat', 'SMadm1');
   ok(r && r.good === true && inbox().find(x => x.id === 'LI-in1').pm === 'Pat Miller', 'Wesley answers GOOD <code> Pat to that text → assigned');
+  /* the owner is told the truth: the customer's text is a card waiting for a person (APPRINBOX 12/13), not something the customer was told */
+  { const cf = toPh(WES).filter(x => /GOOD — PM Pat Miller assigned/.test(x.Body)); ok(cf.length === 1 && !/customer is told/.test(cf[0].Body) && /customer's text is in Approvals/.test(cf[0].Body), 'Wesley\'s confirmation says the customer\'s text is in Approvals (never "the customer is told")', cf.map(x => x.Body)); }
   ok(toPh(PAT).length === 1 && /^GrayCo: Wesley assigned you a lead: .* · \(901\) 555-0777 · CRM: /.test(toPh(PAT)[0].Body),   /* PMTEXTONLY format ("just say Wesley") */ 'GOOD <code> Pat by text → Pat\'s GrayCo text (once — the assignment notice does not text him twice)', toPh(PAT).map(x => x.Body));
   /* LSAFLOW2: the office's 👎 → BAD now, the owners get the dispute link, the office's To-Do to confirm and dispute */
   world(); T = Date.parse('2026-11-19T17:20:00Z'); setKv('gc_lead_inbox', [L7()]);

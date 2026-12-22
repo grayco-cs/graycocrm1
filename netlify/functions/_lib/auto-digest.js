@@ -50,12 +50,17 @@ async function collect(now){
     const it = { key: 'ap2:' + s(x.id), title: s(x.title) || s(x.kind), sub: s(x.jobName), link: base + '/#appr=' + encodeURIComponent(s(x.id)), raw: x };   /* AWAY: key = the CRM's approval key */
     if (moneyKind(x)) moneyAdd(it, amtOf(x));   /* NOTIFYROUTE */
     const offK = OK4.isOfficeKind(x), adminOnly = OK4.isAdminOnly(x);   /* patch APOFFICE4: a customer-facing kind is the office's own at once, any step; money / permission kinds never */
-    if (offK) officeCust.forEach(function(e){ add(e, it); });
+    /* patch OFFICEOWN: told = the one who can act. A card on its PM's step is the PM's (the office is refused there unless that PM lets it, or it is
+       the office's own kind); a card saved without pmEmail still names its holder */
+    const own31 = !!(x.meta && x.meta.officeOwn === true) || require('./apprslim.js').officeBasic(x), pmEm = s(x.pmEmail) || s(x.holder && x.holder.email);
+    const pmHas = x.step === 'pm' && Array.isArray(x.chain) && x.chain.length > 0 && x.officeMay !== true && !own31 && staffEmail(pmEm) && pmTakes(pmEm);
+    if (offK && !pmHas) officeCust.forEach(function(e){ add(e, it); });
+    if (own31 && officeCust.length && x.meta && x.meta.officeOwn === true) return;   /* the office's, not the owners' */
     /* owner 12/21: "admin definitely doesn't approve basic office type things": with somebody in the office, those are never an admin's */
     if (offK && officeCust.length && require('./apprslim.js').officeBasic(x) && (x.step !== 'pm' || !staffEmail(x.pmEmail) || !pmTakes(x.pmEmail) || admins.some(function(e){ return low(e) === low(x.pmEmail); }))) return;
     const coK = require('./ownrules.js').isCoKind(x);   /* patch OWNRULES (owner 12/9): a change order is the PM's, else the office's — never an Owner's */
     if (coK && x.step !== 'pm') { if (!offK) office.forEach(function(e){ add(e, it); }); return; }
-    if (x.step === 'pm') { if (staffEmail(x.pmEmail) && pmTakes(x.pmEmail)) add(x.pmEmail, it); else (coK ? office : pmFallback).forEach(function(e){ add(e, it); }); if (!offK && !adminOnly) optional(); return; }   /* patch APOFFICE2: the office may take the PM step at once — one count line, not in her list */
+    if (x.step === 'pm') { if (staffEmail(pmEm) && pmTakes(pmEm)) add(pmEm, it); else (coK ? office : pmFallback).forEach(function(e){ add(e, it); }); if (!offK && !adminOnly) optional(); return; }   /* patch APOFFICE2: the office may take the PM step at once — one count line, not in her list */
     admins.forEach(function(e){ add(e, it); });
     const esc24 = x.escalated || (Date.parse(x.adminSince || x.createdAt || 0) && now - Date.parse(x.adminSince || x.createdAt) >= (C.portalSide && C.portalSide(x) ? 48 : 24) * 3600e3);   /* PORTAL48: portal-side items wait 48 h for an admin */
     if (!adminOnly && (x.officeOk === true || esc24)) office.forEach(function(e){ add(e, it); });

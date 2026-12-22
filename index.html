@@ -40164,7 +40164,7 @@ function getEstimateLines(selId){
 function populateEstSel(selId){
   const sel=qs(selId);if(!sel)return;
   const current=sel.value||'current';
-  sel.innerHTML='<option value="current">Current estimate (unsaved)</option>'+estimates.map(e=>`<option value="${e.id}" ${current===e.id?'selected':''}>${e.name}${e.num?' #'+e.num:''} · ${e.date}</option>`).join('');
+  sel.innerHTML='<option value="current">Current estimate (unsaved)</option>'+estimates.map(e=>`<option value="${e.id}" ${current===e.id?'selected':''}>${e.name||'Estimate'}${e.num?' #'+e.num:''}${e.date?' · '+e.date:''}</option>`).join('');
 }
 
 function _gcMergeCatalog(){
@@ -60499,6 +60499,7 @@ async function pullAll(force){
       if(row.key === 'users' && Array.isArray(_val) && window._healUsers && window._uDef){ try{ _val = window._healUsers(_val, window._uDef); }catch(_hu){} }
       var _pmDT = window._gcFastOpen && window._gcFastOpen.dirty; if(_pmDT) _pmDT.quiet(row.key, true);   /* patch FASTOPEN: the sync's own apply is not a change made here */
       var _pmOk = await idbSet(row.key, _val);
+      try{ if(!_pmOk && String(row.key).indexOf('__est__') === 0) localStorage.setItem(String(row.key).replace('__est__',''), typeof _val === 'string' ? _val : JSON.stringify(_val)); }catch(_ls){}   /* patch SAVEKEEP: IndexedDB refused it: keep the plain copy, never only in this page's memory */
       if(_pmDT) _pmDT.quiet(row.key, false);
       // Mark this value as "already known" for the diff-pusher. Without this,
       // checkAndPushDiffs() sees the freshly-pulled value as a local change and
@@ -97889,6 +97890,7 @@ function _oneWrite(key, value, _again){
         tx.objectStore('kv').put(value, key);
         tx.oncomplete = function(){ res(true); };
         tx.onerror    = function(){ res(false); };
+        tx.onabort    = function(){ res(false); };   /* SAVEKEEP */
       }catch(e){ if(!_again && _oneStale(e)){ _oneDB = null; res(_oneWrite(key, value, true)); return; } res(false); }
     });
   }).catch(function(){ return false; });
@@ -141344,7 +141346,7 @@ var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|p
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
 function adminOnlyKind(x){ var k = ap4kKind(x), m = (x && typeof x === 'object' && x.meta) || {}; return AP4K_ADMIN.indexOf(k) >= 0 || AP4K_ADMIN_RE.test(k) || m.payroll === true || m.adminOnly === true || !!(x && typeof x === 'object' && x.adminOnly === true); }
 function officeKind(x){ if(adminOnlyKind(x)) return false; var k = ap4kKind(x); return AP4K_OFFICE.indexOf(k) >= 0 || AP4K_PREFIX.test(k); }
-function pmOwns(x){ return !!(x && x.step === 'pm' && x.chain && x.chain.length && x.officeMay !== true); }   /* patch APPRTRUST (owner 12/16): the job's people decide; the office only when that PM lets it */
+function pmOwns(x){ return !!(x && x.step === 'pm' && x.chain && x.chain.length && x.officeMay !== true && !(x.meta && x.meta.officeOwn === true) && !(window._gcApprSlimCore && window._gcApprSlimCore.officeBasic(x))); }   /* patch OFFICEOWN */   /* patch APPRTRUST (owner 12/16): the job's people decide; the office only when that PM lets it */
 function officeTakes(x){ return !!(x && officeMe() && officeKind(x) && !pmOwns(x)); }
 window._gcApOfficeKind = officeKind; window._gcApAdminOnlyKind = adminOnlyKind; window._gcApOfficeTakes = officeTakes;
 function waitingOnMe(x){

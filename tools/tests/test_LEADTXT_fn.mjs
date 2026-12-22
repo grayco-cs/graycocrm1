@@ -100,7 +100,9 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   sent.length = 0;
   await SA.lsaVetted({ leadId: 'V1', phone: '9015550217', name: 'Google LSA caller (2:31 PM)', note: 'roof leak', by: 'Office Olivia' });
   b = (to(NICK)[0] || {}).body || '';
-  ok(!to(NICK).length && !to(WES).length, 'TEXTRULES: office-checked LSA call nobody has yet → no Owner text (the CRM)', b);
+  /* BEFORE (TEXTRULES 12/11): nobody has it → no Owner text. AFTER (LSATEXT2, owner 12/16 "I thought admin get texts for LSA leads"): an LSA
+     lead is the exception — every admin is texted, assigned or not; never the PM / estimator */
+  ok(to(NICK).length === 1 && to(WES).length === 1 && !to(STEVEN).length && !to(GLENN).length && /Office Olivia says it's real: "roof leak"/.test(b) && b.indexOf('Reply GOOD ' + code('V1') + ' / BAD ' + code('V1') + '.') > 0, 'LSATEXT2: an office-checked LSA call nobody has yet → both admins once, with the code + hint; no PM', sent);
   /* after the first month: the how-to goes, the short hint stays */
   t += 31 * 864e5; sent.length = 0;
   await web('W9', 'Old Timer', '9015550218');

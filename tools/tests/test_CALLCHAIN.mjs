@@ -278,7 +278,7 @@ console.log('AFTERHOURS — closed: 1 emergency rings the after-hours order, 2 t
   ok(/what happened/.test(w.bodies[1]), '1 → "In a few words, what happened?"', w.bodies[1]);
   ok(JSON.stringify(w.rung) === JSON.stringify([SENIOR, WES, NICK]), 'after hours 1 → the after-hours order (AHORDER): (Mitigation manager, On call — none yet, skipped) → Senior PM → Owner 1 → Owner 2; not the daytime order', w.rung);
   /* STALE: TEXTLEAD — the staff 🚨 lead alert texts are counted apart; the caller gets exactly one text */
-  ok(SMS.filter(m => m.To === '+1' + CALLER).length === 1 && leads().length === 1 && leads()[0].emergency === true && leads()[0].urgency === 'Emergency' && /EMERGENCY/.test(leads()[0].title), 'nobody accepts → one text + an EMERGENCY lead', leads().map(x => ({ t: x.title, e: x.emergency, u: x.urgency })));
+  ok(SMS.filter(m => m.To === '+1' + CALLER).length === 1 && leads().length === 1 && leads()[0].emergency === true && leads()[0].urgency === 'Emergency' && /^🚨 New caller · /.test(leads()[0].title) /* LEADNAME: the robot's name; was "EMERGENCY …" */, 'nobody accepts → one text + an EMERGENCY lead', leads().map(x => ({ t: x.title, e: x.emergency, u: x.urgency })));
   NOW = NIGHT; world(chain());
   setKv('users', getKv('users').concat([{ id: 'u5', name: 'Mia Mitigation', email: 'mia@grayco-cs.com', role: 'Mitigation Manager', phone: '9015554444', active: true }]));
   const w2 = await walk(base(), { said: 'fire in the kitchen', answerAt: 0 });

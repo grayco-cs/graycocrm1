@@ -86,9 +86,10 @@ ok('HVAC → Rapid Air, pressure washing → Brenan Hart (subbed)', r.out.settin
 ok('a price is a placeholder until set ("set your price")', r.out.settings.plans.every(x => x.priceSet !== true));
 r = await act({ action: 'plan-prices', prices: { c_roof: 1350 } }, OFFICE);
 ok('the office sets a price → no longer a placeholder', r.status === 200 && r.out.settings.plans.find(x => x.id === 'c_roof').price === 1350 && r.out.settings.plans.find(x => x.id === 'c_roof').priceSet === true);
-r = await act({ action: 'quote-many', pid: 'C1', tier: 'silver', items: [{ planId: 'c_roof', price: 1350, freq: 'twice', addOns: [{ id: 'infrared' }] }, { planId: 'c_wash', price: 1400, freq: 'quarterly', addOns: [{ id: 'graffiti' }] }], products: [{ id: 'kit_storm', qty: 2 }] });
+r = await act({ action: 'quote-many', pid: 'C1', tier: 'silver', items: [{ planId: 'c_roof', price: 1350, freq: 'twice', addOns: [{ id: 'infrared' }] }, { planId: 'c_wash', price: 1400, freq: 'quarterly', addOns: [{ id: 'graffiti' }] }], products: [{ id: 'kit_storm', qty: 2, price: 140 }, { id: 'kit_storm', qty: 7 }] });   /* patch PLANBUILDERFIX: staff prices only — a kit goes out at the price typed here or set by the office, never the sample price */
 const bq = AQ().find(a => a.kind === 'maint_quote' && a.jobId === 'C1');
-ok('send to sign: one maint_quote on ✅ Approvals with both services, the add-ons and the kit', r.status === 200 && bq && /Commercial Roof Maintenance/.test(bq.html) && /Infrared roof scan/.test(bq.html) && /Graffiti removal/.test(bq.html) && /Storm Prep Kit/.test(bq.html), bq ? bq.html.slice(0, 600) : JSON.stringify(r.out));
+ok('send to sign: one maint_quote on ✅ Approvals with both services, the add-ons and the kit', r.status === 200 && bq && /Commercial Roof Maintenance/.test(bq.html) && /Infrared roof scan/.test(bq.html) && /Graffiti removal/.test(bq.html) && /Storm Prep Kit × 2 — \$280\.00/.test(bq.html), bq ? bq.html.slice(0, 600) : JSON.stringify(r.out));
+ok('…a kit nobody priced is left out (the sample price never reaches a customer)', bq && (bq.html.match(/Storm Prep Kit/g) || []).length === 1 && !/× 7/.test(bq.html) && bq.meta.kits.length === 1);
 ok('the Maintenance Agreement (DRAFT) goes with the sign request', bq && bq.attachments.some(a => a.kind === 'file' && /Agreement/.test(a.name)));
 const roofC = get('gc_maint').find(c => c.pid === 'C1' && c.planId === 'c_roof'), washC = get('gc_maint').find(c => c.pid === 'C1' && c.planId === 'c_wash');
 ok('the builder\'s frequency and tier are on the contracts; the sub is assigned', roofC.freq === 'twice' && washC.freq === 'quarterly' && washC.billsPerYear === 4 && roofC.tier === 'silver' && washC.performer === 'sub' && washC.sub === 'Brenan Hart');
@@ -125,10 +126,20 @@ ok('the visit update is a portal_post on ✅ Approvals', post && post.kind === '
 ok('the repair is a maint_repair quote on ✅ Approvals, Silver 10% off ($300 → $270)', rep && rep.kind === 'maint_repair' && /\$270\.00/.test(rep.html) && /10% off/.test(rep.html));
 const vafter = (get('gc_maint_visits') || []).filter(v => v.contractId === roofC.id);
 ok('the visit is done on the schedule; the plan\'s last visit is set', vafter.some(v => v.status === 'done' && /drains/.test(v.note)) && !!get('gc_maint').find(c => c.id === roofC.id).lastVisit);
+/* patch CUSTHOME (owner: not finished yet): plans are Hidden company-wide until an admin turns the card On (custhome-core.js, def 'hidden') */
+let vh0 = await X.view(await X.readAll(), P('C1'));
+ok('GrayCo Care Hidden company-wide (the default) → the portal gets no plan, price or contract', vh0.ok && vh0.maint.offered === false && !vh0.maint.contracts);
+put('gc_portal_settings', { home: { plans: 'on' }, plans: true });   /* the admin turned it On */
 let v0 = await X.view(await X.readAll(), P('C1')), rc0 = v0.maint.contracts.find(c => c.id === roofC.id);
-ok('not approved yet → the portal shows no visit note and no repair', !rc0.visits.some(v => v.note) && rc0.repairs.length === 0);
+/* owner 12/17 (patch APPRTRUST, autaiQueue clickBy): the PM's own visit post IS the approval — it is on the portal at once, marked with who
+   posted it, and a second approve is refused; the priced repair quote still waits */
+ok('the PM\'s own visit post goes to the portal at once (his click is the approval), once; the repair quote still waits', post.status === 'sent' && post.byClick && post.byClick.email === PM.email && rc0.visits.some(v => /drains/.test(v.note)) && rep.status === 'waiting' && rc0.repairs.length === 0
+  && (get('gc_portal_auto_posts') || []).filter(p => p.pid === 'C1' && /drains/.test(p.text)).length === 1, JSON.stringify([post.status, post.byClick, rep.status]));
+{ const q0 = get(C.AQ_KEY); put(C.AQ_KEY, q0.map(a => a.id === post.id ? Object.assign({}, a, { status: 'waiting' }) : a));   /* the same post, had it not been approved */
+  const rw = (await X.view(await X.readAll(), P('C1'))).maint.contracts.find(c => c.id === roofC.id);
+  ok('not approved yet → the portal shows no visit note and no repair', !rw.visits.some(v => v.note) && rw.repairs.length === 0); put(C.AQ_KEY, q0); }
 const ap = await approve(post.id), ap2 = await approve(rep.id);
-ok('approved → the post is on the portal page (gc_portal_auto_posts)', ap.status === 200 && (get('gc_portal_auto_posts') || []).some(p => p.pid === 'C1' && /drains/.test(p.text)), JSON.stringify(ap.out).slice(0, 200));
+ok('approving the posted one again posts nothing twice; the repair is approved', ap.status !== 200 && /Already sent/.test(ap.out.error) && ap2.status === 200 && (get('gc_portal_auto_posts') || []).filter(p => p.pid === 'C1' && /drains/.test(p.text)).length === 1, JSON.stringify([ap.out, ap2.out]).slice(0, 300));
 v0 = await X.view(await X.readAll(), P('C1')); rc0 = v0.maint.contracts.find(c => c.id === roofC.id);
 ok('the portal plan section: next visit, the visit with its notes, the repair with the discount, the tier, the agreement', rc0.visits.some(v => v.status === 'done' && /drains/.test(v.note)) && rc0.visits.some(v => v.status === 'planned') && rc0.repairs[0].net === 270 && rc0.tier === 'silver' && v0.maint.member && v0.maint.member.name === 'Silver', JSON.stringify(rc0).slice(0, 300));
 ok('commercial plans show ⭐ priority in the portal; no carrier name anywhere', rc0.priority === true && !/state\s*farm/i.test(JSON.stringify(v0)));
@@ -182,8 +193,10 @@ console.log('8. tiers, pamphlets, letters, commission, the service area');
 r = await act({ action: 'tier', pid: 'C1', tier: 'gold' }, OFFICE);
 r = await act({ action: 'tab' });
 ok('Gold: on the drawing entry list', r.out.goldEntries.some(g => g.pid === 'C1'));
+/* patches ADDR2 + ADDRDATE: the ONE company address comes from _lib/brand.js and changes by itself on the move day */
+const BR = require(FN + '/_lib/brand.js'), hqSt = BR.BRAND.street;
 for (const a of ['multifamily', 'commercial', 'residential', 'insurance']) { const pr = await act({ action: 'pamphlet', audience: a }); const b = Buffer.from(pr.out.pdf || '', 'base64').toString('latin1');
-  ok('pamphlet ' + a + ': a one-page PDF with the address, no carrier name', /^%PDF/.test(b) && (b.match(/\/Type \/Page /g) || []).length === 1 && /5792 Ferguson Rd/.test(b) && !/state farm|allstate/i.test(b)); }
+  ok('pamphlet ' + a + ': a one-page PDF with the address, no carrier name', /^%PDF/.test(b) && (b.match(/\/Type \/Page /g) || []).length === 1 && hqSt && b.includes(hqSt) && !/state farm|allstate/i.test(b)); }
 r = await act({ action: 'pamphlet-mail', audience: 'commercial', to: 'fm@oakplaza.test' });
 ok('pamphlet → an e-mail draft on ✅ Approvals', r.status === 200 && AQ().some(a => a.kind === 'maint_outreach' && a.meta.pamphlet === 'commercial'));
 r = await act({ action: 'letter', pid: 'C1', kind: 'cert_sale', fields: { years: '7' } });

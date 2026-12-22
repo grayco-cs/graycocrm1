@@ -23,11 +23,12 @@ const cust = ph => sent.filter(x => x.to === ph);
   assert.ok(AUTO.defaults().lead_qualify_text === true && AUTO.defaults().lead_good_text === true && AUTO.defaults().lead_good_text_pm === false && !('lead_customer_autotext' in AUTO.defaults()), 'the switches and their defaults');
   assert.ok(/qualify ask/.test(AUTO.BY.lead_qualify_text.name) && /PM will reach out shortly/.test(AUTO.BY.lead_good_text.name), 'the names the owner asked for');
   /* 1. a new LSA lead: the owners + the qualify ask (tagged customer: the quiet hours hold it) */
-  /* TEXTRULES 1 (owner 12/11): a new-lead text reaches an Owner only when the lead is assigned to that Owner — this one is Wesley's */
+  /* TEXTRULES 1 (owner 12/11): a new-lead text reaches an Owner only when the lead is assigned to that Owner; LSATEXT2 (owner 12/16): a Google
+     LSA lead is the exception — every admin is texted (the website lead in 4. keeps the assigned-only rule) */
   const lead = { id: 'LSA1', key: 'LSA1', title: 'Roof', source: 'Google LSA', assigneeEmail: 'wjohnson@grayco-cs.com', contact: { name: 'Pat Smith', phone: '(901) 555-0111' } };
   inbox = [{ id: 'LSA1', source: 'Google LSA', contact: lead.contact, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } }];
   await SA.leads([lead], { LSA1: inbox[0] }, () => false);
-  assert.ok(sent.some(x => x.to === '9015550002') && !sent.some(x => x.to === '9015550001'), 'Wesley (assigned) gets the lead text; Nick (not assigned) does not — TEXTRULES 1: ' + JSON.stringify(sent));
+  assert.ok(cust('9015550002').length === 1 && cust('9015550001').length === 1 && !cust('9015550003').length, 'an LSA lead: both admins once each, not the PM — LSATEXT2: ' + JSON.stringify(sent));
   assert.ok(cust('9015550111').length === 1 && /Reply YES to confirm you'd like a call and a GrayCo project manager will reach out to you shortly/.test(cust('9015550111')[0].body) && cust('9015550111')[0].tag === 'customer', 'the qualify ask, tagged customer (quiet hours), no PM name promised: ' + JSON.stringify(cust('9015550111')));
   /* 2. GOOD <code> <PM> → "a PM will reach out shortly", no name / number */
   const code = SA._lsaCode('LSA1'); sent.length = 0;
@@ -46,7 +47,7 @@ const cust = ph => sent.filter(x => x.to === ph);
   await SA.leads([w0], { W0: { id: 'W0', source: 'Website (grayco-cs.com)', websiteLead: true, leadExtra: { leadSource: 'Website (grayco-cs.com)' } } }, () => false);
   inbox.push({ id: 'W0', source: 'Website (grayco-cs.com)', websiteLead: true, contact: w0.contact });
   await SA.lsaPmText(inbox[2], { assignee: 'Pat Miller', assigneeEmail: 'pat@grayco-cs.com' });
-  assert.ok(!cust('9015550133').length && sent.some(x => x.to === '9015550002'), 'data-entry mode: nothing to the customer (the owners still get the lead): ' + JSON.stringify(sent));
+  assert.ok(!cust('9015550133').length && sent.some(x => x.to === '9015550002') && !sent.some(x => x.to === '9015550001'), 'data-entry mode: nothing to the customer; the website lead goes to Wesley (assigned), not Nick — TEXTRULES 1: ' + JSON.stringify(sent));
   paused = false;
   /* 5. both switches OFF → nothing to a customer */
   setSw({ lead_qualify_text: false, lead_good_text: false }); sent.length = 0;

@@ -29,6 +29,10 @@ ok(!!SLIM2 && SLIM2.includes('__GC_PATCH_LSSLIM2__'), 'index.html carries the LS
 ok(html.indexOf('<script id="gc-patch-lsslim2">') > html.indexOf('<script id="gc-patch-lsguard">') && html.indexOf('<script id="gc-patch-lsslim2">') < html.indexOf('<script id="gc-patch-bootsafe">'), 'it runs right after LSGUARD, before BOOTSAFE');
 const PULL_LINE = (/\n( *try\{ if\(!\(window\.__gcEstMirror[^\n]*)\n/.exec(html) || [])[1];
 ok(!!PULL_LINE && PULL_LINE.includes('localStorage.setItem(_plainKey, _val)'), 'the pull keeps a fallback write of the plain copy');
+/* the pull's next step, as the build has it: the same value goes into IndexedDB (and whatever the page does when that write fails) */
+const SAVE_LINES = cutLines('      var _pmOk = await idbSet(row.key, _val);', '      if(_pmDT) _pmDT.quiet(row.key, false);');
+function cutLines(a, b){ const i = html.indexOf(a), j = i < 0 ? -1 : html.indexOf(b, i); return j < 0 || j - i > 3000 ? '' : html.slice(i, j); }
+ok(!!SAVE_LINES, 'the pull writes the same value into IndexedDB right after');
 // the readers of the plain copies, as the build has them
 const cutFn = (start, end) => { const i = html.indexOf(start); if (i < 0) return null; const j = html.indexOf(end, i); return html.slice(i, j + end.length); };
 const LOADRATES = cutFn('function loadRates(){\n    // Rates live in the estimate builder', 'return [];\n  }');
@@ -66,7 +70,10 @@ function page(limit, pre, idb) {
     ests: W.localStorage.getItem('gc_ests_v2'),
   });
   const pull = (k, v) => W.eval('(function(_plainKey, _val){ ' + PULL_LINE + ' })')(k, v);
-  return { W, LS, nGet: k => nGet.call(LS, k), used, readers, pull };
+  /* the whole pull step: the copy line, then the IndexedDB write. db = the CRM's IndexedDB; it takes nothing (the page's idbSet answers false) when unreadable */
+  const db = {}, idbSet = (k, v) => idb === 'broken' ? Promise.resolve(false) : (db[k] = v, Promise.resolve(true));
+  const pullAll = (k, v) => W.eval('(async function(_plainKey, _val, row, idbSet){ ' + PULL_LINE + '\n' + SAVE_LINES + '\n })')(k, v, { key: '__est__' + k }, idbSet);
+  return { W, LS, db, pullAll, nGet: k => nGet.call(LS, k), used, readers, pull };
 }
 const filler = n => 'x'.repeat(n);
 // the owner's iPhone (device 2, 11/03): its biggest keys; gc_ests_v2 was already cleared by LSGUARD
@@ -104,21 +111,25 @@ const PHONE = { gc_matlog_v2: IDB.gc_matlog_v2, gc_rates_v3: IDB.gc_rates_v3, gc
   ok(p.LS.getItem('gc_rates_v3') == null, 'removeItem removes it (no memory copy comes back)');
   ok(p.W.__gcEstMirror.state().idb.gc_matlog_v2 === true && p.W.__gcEstMirror.state().held === 1, 'state(): IndexedDB holds them; one pull value held', p.W.__gcEstMirror.state());
 }
-// ── 2. IndexedDB empty: the copies stay, the pull writes them ─────────────────────────────────────────────────
+/* patch NICKFREEZE (Nick's iPhone 11/22: a full localStorage, these copies written back by the pull) changed 2 and 3 on purpose: the pull
+   never writes the copy into localStorage when the list lands in IndexedDB, also before the page has seen it there. The rule left to hold:
+   after a pull the list is always in ONE lasting place on this device — IndexedDB, or the plain copy when IndexedDB does not take it. */
+// ── 2. IndexedDB empty: the copies stay, the pull puts the list into IndexedDB ─────────────────────────────────────────────────
 {
   const p = page(2750000, PHONE, { gc_rates_v3: '[]' });
   await sleep(700);
   ok(p.nGet('gc_matlog_v2') === IDB.gc_matlog_v2 && p.nGet('gc_rates_v3') === IDB.gc_rates_v3, 'IndexedDB empty: the plain copies stay');
-  p.pull('gc_matlog_v2', '[{"id":"m1"}]');
-  ok(p.nGet('gc_matlog_v2') === '[{"id":"m1"}]', 'IndexedDB empty: the pull writes the copy as before');
+  await p.pullAll('gc_matlog_v2', '[{"id":"m1"}]');
+  ok(p.db.__est__gc_matlog_v2 === '[{"id":"m1"}]' && p.nGet('gc_matlog_v2') == null && p.LS.getItem('gc_matlog_v2') === '[{"id":"m1"}]', 'IndexedDB empty: the pull puts the list into IndexedDB, readers see it, localStorage stays free');
 }
 // ── 3. IndexedDB unavailable (private mode) / builder store missing ─────────────────────────────────────────
 for (const idb of ['broken', 'none']) {
   const p = page(2750000, PHONE, idb);
   const before = p.readers(); await sleep(700);
   ok(p.nGet('gc_matlog_v2') === IDB.gc_matlog_v2 && p.nGet('gc_rates_v3') === IDB.gc_rates_v3 && JSON.stringify(p.readers()) === JSON.stringify(before), 'IndexedDB ' + (idb === 'broken' ? 'unreadable' : 'store missing') + ': the copies stay, readers unchanged');
-  p.pull('gc_rates_v3', '[{"id":"r2"}]');
-  ok(p.nGet('gc_rates_v3') === '[{"id":"r2"}]', 'IndexedDB ' + (idb === 'broken' ? 'unreadable' : 'store missing') + ': the pull writes the copy as before');
+  await p.pullAll('gc_rates_v3', '[{"id":"r2"}]');
+  if (idb === 'none') ok(p.db.__est__gc_rates_v3 === '[{"id":"r2"}]' && p.LS.getItem('gc_rates_v3') === '[{"id":"r2"}]', 'builder store missing, IndexedDB fine: the pull puts the list into IndexedDB, readers see it');
+  else ok(p.nGet('gc_rates_v3') === '[{"id":"r2"}]', 'IndexedDB unreadable (its write is refused): the pull writes the plain copy, so the list survives closing the page', { localStorage: p.nGet('gc_rates_v3'), onlyInMemory: p.LS.getItem('gc_rates_v3') });
 }
 // ── 4. desktop (5,242,880): the 2.7 M estimate list copy leaves too; LSGUARD clearing a later copy loses nothing ──
 {

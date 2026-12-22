@@ -4,7 +4,7 @@
 //      the margin from the CRM's numbers (no contract / no costs → skipped; the lower of actual and projected), the alert decision
 //      (once; again after a further 5 points; after it recovered and dropped again), the Owners' nudge record, the Friday lines
 //   2. portal.js: a change order waits on the job's PM only (final, never an Owner's step), no PM → the office; a GC change order the
-//      same; other kinds unchanged
+//      same; other kinds (APPRTRUST): an invoice → the PM (final), no one on the job → the office, a legal paper keeps the admin step
 //   3. approving: the PM's approval is final; with no PM the office approves (final); a PM of another job is refused
 //   4. the 7 AM digest's "who gets what" (auto-digest collect): no change order in an Owner's box (unless he is the PM); the office has
 //      the no-PM one; an old change order left at the admin step goes to the office, not the Owners
@@ -98,7 +98,11 @@ ok(a1 && JSON.stringify(a1.steps) === '["pm"]' && a1.step === 'pm', 'the custome
 ok(a2 && JSON.stringify(a2.steps) === '["office"]' && a2.step === 'office', 'a job with no PM → the office (never the admin step)', a2 && a2.steps);
 ok(a3 && JSON.stringify(a3.steps) === '["pm"]', 'a GC change order (was PM → admin): the PM only', a3 && a3.steps);
 ok(a4 && JSON.stringify(a4.steps) === '["pm"]' && a4.pmEmail === EM.o1, 'an Owner who is the job\'s PM keeps it (his job)', a4 && [a4.steps, a4.pmEmail]);
-ok(a5 && JSON.stringify(a5.steps) === '["pm","admin"]' && a6 && JSON.stringify(a6.steps) === '["admin"]', 'other kinds unchanged (a final invoice PM → admin; a contract with no PM → admin)', [a5 && a5.steps, a6 && a6.steps]);
+/* APPRTRUST (owner 12/16: "I want less approvals as owners"): the PM's yes on an invoice is final too, and a card with no one on the job starts at
+   the office (the admins after 24 h); what stays with the admins — e.g. a lien paper (legal) — still goes PM → admin, no PM → admin */
+const a7 = await Q('A7', 'lien_waiver', 'P1', { name: 'Demo PM', email: EM.pm }), a8 = await Q('A8', 'lien_waiver', 'P2', null);
+ok(a5 && JSON.stringify(a5.steps) === '["pm"]' && a5.holder && a5.holder.email === EM.pm && a6 && JSON.stringify(a6.steps) === '["office"]', 'other kinds: a final invoice → the job\'s PM (final); a contract with no PM → the office', [a5 && a5.steps, a6 && a6.steps]);
+ok(a7 && JSON.stringify(a7.steps) === '["pm","admin"]' && a8 && JSON.stringify(a8.steps) === '["admin"]', 'a legal paper keeps the admin step (PM → admin; no PM → admin)', [a7 && a7.steps, a8 && a8.steps]);
 
 console.log('3. approving');
 const who = { o1: { ok: true, email: EM.o1, name: 'Owner Alpha', role: 'admin' }, off: { ok: true, email: EM.off, name: 'Office Demo', role: 'office' }, pm: { ok: true, email: EM.pm, name: 'Demo PM', role: 'Project Manager' }, pm2: { ok: true, email: EM.pm2, name: 'Second PM', role: 'Project Manager' } };

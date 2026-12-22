@@ -26,8 +26,10 @@ console.log('A. day 31');
 reset([inv('1001')]);
 let r = await D.run({ now: CT('2027-02-04 08:00') }); ok(r.queued === 0, 'day 30: nothing', r);
 r = await D.run({ now: CT('2027-02-05 08:00') }); const c = cards()[0];
-ok(r.queued === 1 && c.status === 'waiting' && c.officeOk === true && c.kind === 'payment_reminder', 'day 31: ONE card the office approves; nothing is sent by itself', { r, c });
+ok(r.queued === 1 && c.status === 'waiting' && c.meta.officeOwn === true && c.kind === 'payment_reminder', 'day 31: ONE card the office approves; nothing is sent by itself', { r, c });
 ok(c.channel === 'email' && c.to === 'pat@example.test' && c.meta.reach.alsoText.to === '9015550101' && /\{\{PORTAL_LINK\}\}/.test(c.meta.reach.alsoText.text) && /STOP/.test(c.meta.reach.alsoText.text) && c.attachments[0].invoiceId === '1001', 'it is an e-mail with the invoice + a text with the portal link', c);
+{ const pl = require(path.join(FN, '_lib/apprtrust.js')).plan(c, { job: { id: 'J1', name: 'Job', pm: 'Pat Pm', status: 'active' }, users: [{ id: 'u1', name: 'Pat Pm', email: 'pm@example.test', role: 'Project Manager', active: true }], cfg: {}, nowMs: Date.now() });
+  ok(pl.steps[0] === 'office' && !(pl.chain || []).length, 'OFFICEOWN: on a job with a PM the card is still the office\'s', pl); }
 r = await D.run({ now: CT('2027-02-05 14:00') }); ok(cards().length === 1 && !Object.keys(TODO).length, 'not approved yet: no second card, no call', r);
 c.status = 'sent'; c.sentAt = new Date(CT('2027-02-05 09:00')).toISOString();
 r = await D.run({ now: CT('2027-02-05 11:00') }); ok(r.calls === 0, '2 hours after it went: no call yet');

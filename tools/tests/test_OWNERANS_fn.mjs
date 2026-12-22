@@ -77,7 +77,8 @@ console.log('4. a text typed by hand is not held by quiet hours; automated texts
   ok(c && c.kind === 'sms', '4b 11 PM: an automated customer text is still held for 7 AM', c);
   ok(sch && sch.kind === 'sms', '4c a hand-typed text the person chose to "Schedule for 8 AM" still waits');
   const TXT = fs.readFileSync(path.join(FN, 'texts.js'), 'utf8');
-  ok(/CQ\.run\(override \? 'override' : staffTo \? 'staff' : 'manual'/.test(TXT) && /kvListUpdate\('gc_job_messages'/.test(TXT), '4d texts.js (only ever a person\'s own typed text) sends as manual and still logs it on Job Messages');
+  /* ESTSEND: texts.js also carries one automatic send (b.auto — the estimate's own delivery); that one keeps the customer quiet hours */
+  ok(/CQ\.run\(override \? 'override' : staffTo \? 'staff' : \(b\.auto === true \? 'customer' : 'manual'\)/.test(TXT) && /kvListUpdate\('gc_job_messages'/.test(TXT), '4d texts.js: a person\'s own typed text sends as manual and is still logged on Job Messages; an automatic one (b.auto) is a customer send — held at night');
 }
 
 console.log('5. crm@: in the CRM; the forwarder is not pinged about it');

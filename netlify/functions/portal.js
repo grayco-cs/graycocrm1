@@ -3275,7 +3275,7 @@ async function approvalAction(body, who){
      admin after her); an admin still may, whoever acts first wins (the claim below). Owner money / permission kinds
      (payroll, pay, offer letters, credits, ad spend, overrides, lead assignments …) are never the office's. */
   if (adminOnly && !admin && !isPm && !mmOk && await isOffice(who)) return { status: 403, out: { ok: false, adminOnly: true, error: 'This one is for Owner 1 or Owner 2 only (money / permission decision).' } };
-  const pmOwns = it0.step === 'pm' && Array.isArray(it0.chain) && it0.chain.length > 0 && it0.officeMay !== true;   /* patch APPRTRUST (owner 12/16): the job's people decide; the office only when that PM lets it */
+  const pmOwns = it0.step === 'pm' && Array.isArray(it0.chain) && it0.chain.length > 0 && it0.officeMay !== true && !(it0.meta && it0.meta.officeOwn === true) && !require('./_lib/apprslim.js').officeBasic(it0);   /* patch APPRTRUST (owner 12/16): the job's people decide; the office only when that PM lets it */
   const officeAll = !admin && !mmOk && !adminOnly && !pmOwns && OK4.isOfficeKind(it0) && await isOffice(who);
   const officeStep = !admin && !mmOk && !adminOnly && it0.step === 'office' && await isOffice(who);   /* patch APPRTRUST: step 'office' (no one on the job / an office kind) */
   const office = officeAll || mmOk || officeStep || (!adminOnly && office0);

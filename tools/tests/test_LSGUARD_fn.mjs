@@ -24,7 +24,21 @@ const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const grab = id => { const m = new RegExp('<script id="' + id + '">([\\s\\S]*?)</script>').exec(html); return m && m[1]; };
 const GUARD = grab('gc-patch-lsguard'), PERF = grab('gc-patch-perfrep');
 ok(!!GUARD && GUARD.includes('__GC_PATCH_LSGUARD__'), 'index.html carries the guard script');
-ok(html.indexOf('<script') === html.indexOf('<script id="gc-patch-lsguard">'), 'the guard is the FIRST script of the page (before anything writes storage)');
+/* The rule is "in place before anything WRITES storage". Patches FIELDWATCH ("the FIRST script in <head>, it sees early-boot failures too"),
+   PHONEPERF, SUBFILTER, VOICENOTE, PO4, GREETCO, JOBLOC, SYNCCPU and OWN1209 (all put on purpose above LSGUARD) load earlier now: each one is
+   really run here, in page order, on a page that records every localStorage write until the guard is in. */
+{ const lsg = html.indexOf('<script id="gc-patch-lsguard">'), pre = [...html.slice(0, lsg).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+  const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head></head><body></body></html>', { url: 'https://crm.grayco-cs.com/', runScripts: 'outside-only' });
+  const W = dom.window, P = W.Storage.prototype, writes = [], broke = [];
+  ['setItem', 'removeItem', 'clear'].forEach(f => { const real = P[f]; P[f] = function(k){ writes.push(f + ' ' + k); return real.apply(this, arguments); }; });
+  W.fetch = () => new Promise(() => {}); W.addEventListener('error', e => { broke.push(String(e.message)); });
+  let ran = 0; const names = pre.map(m => { const src = (/src="([^"]+)"/.exec(m[1]) || [])[1], n = src || (/id="([^"]+)"/.exec(m[1]) || [])[1] || '(no id)';
+    if (/type="text\/plain"/.test(m[1])) return n;
+    if (src && /^https?:/.test(src)) { broke.push('outside file before the guard: ' + src); return n; }
+    try { W.eval(src ? fs.readFileSync(path.join(BUILD, src), 'utf8') : m[2]); ran++; } catch (e) { broke.push(n + ': ' + e.message); } return n; });
+  await new Promise(r => setTimeout(r, 50));
+  ok(lsg > 0 && ran === pre.length && !broke.length && !writes.length, 'nothing before the guard writes storage (' + names.join(', ') + ')', { writes, broke });
+  dom.window.close(); }
 ok(!!PERF && PERF.includes('ls: lsUse()') && PERF.includes("'browser storage full: '"), 'PERFREP reports the events and the storage use');
 
 const LIMIT = 5242880;

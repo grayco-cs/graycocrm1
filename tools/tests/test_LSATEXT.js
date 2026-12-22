@@ -16,7 +16,12 @@ Object.assign(SA._D, { now: () => t, kvGet: async k => kv[k], kvCas: async (k, f
   people: async () => ({ users: USERS, staff: [] }), vetTodo: async () => true, postReply: async m => ({ id: m.id }), hours: async () => null, lsaDecide: async d => { decided.push(d); return { inbox: true, list: true, todo: !d.good }; },
   inboxLead: async () => null, officeTask: async o => { if (!/^LSARATE_/.test(o.id)) tasks.push(o); return { ok: true, added: true }; }   /* LSAMM: the ⭐ rate-in-Google To-Do is tested in test_LSAMM.mjs */, tasksDone: async (ids, why) => { closedT.push({ ids, why }); return { ok: true, closed: 1 }; },   /* LSAFLOW2 */
   lsaDisputed: async d => { disputes.push(d); return { already: disputes.length > 1, inbox: true, item: { id: d.leadId, contact: { name: d.name } } }; } });
+/* TEXTDIET (owner 12/16): lead news that needs no call is a 🔔 in the CRM, not a text → the bell's store is this test's kv too */
+const ST = require(path.join(__dirname, '../../netlify/functions/_lib/stafftext.js')); Object.assign(ST._D, { now: () => t, kvGet: SA._D.kvGet, kvCas: SA._D.kvCas });
+const belled = (e, rx) => (kv[ST.BELL] || []).some(b => b.to === e && rx.test(b.title));
 const tasks = [], closedT = [], disputes = [];
+/* TEXTRULES 1 (owner 12/11): a lead that is not Google LSA texts an Owner only when it is assigned to him → the normal test leads are on both */
+const OWN = { assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'] };
 (async () => {
   const lead = { id: 'LSA1', key: 'LSA1', title: 'Roof replacement', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0111' } };
   await SA.leads([lead], { LSA1: { id: 'LSA1', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', said: { message: 'Need a new roof' } } } }, () => false);
@@ -24,7 +29,9 @@ const tasks = [], closedT = [], disputes = [];
   assert.deepStrictEqual(sent.map(x => x.to).filter(x => x !== '9015550111').sort(), ['9015550001', '9015550002'], 'Nick and Wesley get it, not the PM');
   assert.ok(sent.some(x => x.to === '9015550111' && /Reply YES/.test(x.body)), 'the customer gets the qualify text (LSAFLOW; held to 7 AM by custquiet in production)');
   sent.splice(0, sent.length, ...sent.filter(x => x.to !== '9015550111'));
-  assert.ok(new RegExp('^GrayCo: Google LSA lead ' + code + ' from \\(901\\) 555-0111 Pat Smith says "Need a new roof"\\. ▶ Google LSA: https://ads\\.google\\.com/localservices/leads crm\\.test/#leads&lead=LSA1 Reply GOOD ' + code + ' / BAD ' + code + '\\. GOOD ' + code + ' Pat = PM Pat\\. SEND ' + code + ' Pat = Pat calls first\\. BAD \\+ why\\. NA = no answer\\.$').test(sent.find(x => x.to === '9015550001').body) && sent[0].body.length <= 320, sent.find(x => x.to === '9015550001').body);
+  /* LSACALLLINK / LEADINFO (12/10): the Google link first, then their words, the source, "Listen / read all", the reply hint; LEADSADM (12/9): "Assign: reply <code> + number" */
+  const LMAX = require(path.join(__dirname, '../../netlify/functions/_lib/leadinfo.js')).MAX, ownerText = sent.find(x => x.to === '9015550001').body;
+  assert.ok(new RegExp('^GrayCo: Google LSA lead ' + code + ' from \\(901\\) 555-0111 Pat Smith\\. ▶ Google LSA: https://ads\\.google\\.com/localservices/leads\\n"Need a new roof"\\nGoogle LSA\\nListen / read all: crm\\.test/#leads&lead=LSA1 Reply GOOD ' + code + ' / BAD ' + code + '\\. Assign: reply ' + code + ' \\+ number — 1 = PM P\\. GOOD ' + code + ' Pat = PM Pat\\. SEND ' + code + ' Pat = Pat calls first\\. BAD \\+ why\\. NA = no answer\\.$').test(ownerText) && ownerText.length <= LMAX, ownerText);
   sent.length = 0;
   /* Wesley texts "bad spam call" (no code: the newest LSA lead sent to his phone) */
   let r = await SA.staffInbound('9015550002', 'Bad spam call', 'SM1');
@@ -48,10 +55,10 @@ const tasks = [], closedT = [], disputes = [];
   assert.ok(!r || !r.lsa, 'expired');
   /* a normal lead still goes the normal way */
   sent.length = 0; t = Date.parse('2026-10-28T15:00:00Z');
-  await SA.leads([{ id: 'N1', key: 'N1', title: 'Kitchen', contact: { name: 'Al', phone: '9015550122' } }], { N1: { id: 'N1' } }, () => false);
+  await SA.leads([{ ...OWN, id: 'N1', key: 'N1', title: 'Kitchen', contact: { name: 'Al', phone: '9015550122' } }], { N1: { id: 'N1' } }, () => false);
   assert.ok(sent.length && /^GrayCo: new lead [A-Z0-9]{4} from \(901\) 555-0122 Al\./.test(sent[0].body), sent[0] && sent[0].body);   /* LEADTEXT */
   sent.length = 0;
-  await SA.leads([{ id: 'W1', key: 'W1', title: 'Website', source: 'Website', websiteLead: true, contact: { name: 'Jo Web', phone: '9015550133' } }], { W1: { id: 'W1', websiteLead: true, leadExtra: { websiteForm: 'Contact' }, said: { message: 'Need gutters' } } }, () => false);
+  await SA.leads([{ ...OWN, id: 'W1', key: 'W1', title: 'Website', source: 'Website', websiteLead: true, contact: { name: 'Jo Web', phone: '9015550133' } }], { W1: { id: 'W1', websiteLead: true, leadExtra: { websiteForm: 'Contact' }, said: { message: 'Need gutters' } } }, () => false);
   { const st0 = sent.find(x => x.to !== '9015550133');
   assert.ok(/^GrayCo: GrayCo website lead [A-Z0-9]{4} from \(901\) 555-0133 Jo Web/.test(st0.body) && sent.filter(x => x.to === '9015550133').length === 1 && !sent.some(x => x.to === '9015550133' && /Reply YES/.test(x.body)), 'a website lead: the shape; the customer gets the website text (WEBTEXT), not the LSA "reply YES": ' + JSON.stringify(sent)); }
   sent.length = 0;
@@ -143,9 +150,11 @@ const tasks = [], closedT = [], disputes = [];
   assert.ok(!sent.some(x => x.to === '9015550001' || x.to === '9015550002'), 'the owners are not texted at once: ' + JSON.stringify(sent));
   { const t0 = t; t += 30 * 60000; let es = await SA.lsaEscTick(); assert.ok(!es.sent.length, 'nothing before the hour: ' + JSON.stringify(es));
     t = t0 + 61 * 60000; es = await SA.lsaEscTick();
-    assert.ok(['9015550001', '9015550002'].every(ph => sent.some(x => x.to === ph && new RegExp('BAD lead ' + c9 + ' Ed Fox \\(just wanted a price for insurance, per Pat PM\\).*https://ads\\.google\\.com/localservices/leads').test(x.body))), 'an hour later (no office / marketing cell): Nick and Wesley get the link: ' + JSON.stringify(sent));
+    /* OWNWEEK (owner 12/9: the dispute ladder → in-CRM only): BEFORE Nick and Wesley were texted the link; AFTER one office To-Do carries it, nobody is texted */
+    const esT = tasks.find(k => k.id === 'LSAESC_bad_LSA9') || {};
+    assert.ok(!sent.some(x => x.to === '9015550001' || x.to === '9015550002') && new RegExp('Dispute BAD lead ' + c9).test(esT.label || '') && /just wanted a price for insurance/.test(esT.note || '') && /https:\/\/ads\.google\.com\/localservices\/leads/.test(esT.note || ''), 'an hour later: the office To-Do with the reason and the Google link, no text to the owners: ' + JSON.stringify({ sent, tasks }));
     t = t0 + 60000; }
-  assert.ok(tasks.length === 1 && tasks[0].id === 'LSADISPUTE_LSA9' && /^⚖️ Bad lead per Pat PM — confirm and dispute by \d+\/\d+, \d+:\d\d [AP]M: Ed Fox/.test(tasks[0].label), JSON.stringify(tasks));
+  assert.ok(tasks.filter(k => /^LSADISPUTE_/.test(k.id)).length === 1 && tasks[0].id === 'LSADISPUTE_LSA9' && /^⚖️ Bad lead per Pat PM — confirm and dispute by \d+\/\d+, \d+:\d\d [AP]M: Ed Fox/.test(tasks[0].label), JSON.stringify(tasks));
   assert.ok(!sent.some(x => x.to === '9015550199'), 'nothing to the customer');
   /* Wesley disputed it in Google → "DISPUTED <code>" closes it for everyone */
   sent.length = 0;
@@ -159,7 +168,7 @@ const tasks = [], closedT = [], disputes = [];
   sent.length = 0;
   let pg = await SA.staffInbound('9015550003', 'good 2 story house needs full roof', 'SM54');
   assert.ok(pg && pg.byPm && pg.good && decided[0].pm.email === 'pat@grayco-cs.com' && decided[0].keepPm && decided[0].notes === '2 story house needs full roof', JSON.stringify(pg));
-  assert.ok(sent.some(x => x.to === '9015550001' && /Pat PM says GOOD/.test(x.body)), 'the admins hear it');
+  assert.ok(['nthomas@grayco-cs.com', 'wjohnson@grayco-cs.com'].every(e => belled(e, /Pat PM says GOOD/)) && !sent.some(x => /Pat PM says GOOD/.test(x.body)), 'the admins see it in the 🔔 (TEXTDIET 12/16), no text: ' + JSON.stringify(sent));
   /* a PM cannot SEND */
   const ps = await SA.staffInbound('9015550003', 'send to Mo', 'SM55');
   assert.ok(!ps || !ps.sent, 'a PM cannot send leads');
@@ -182,7 +191,7 @@ const tasks = [], closedT = [], disputes = [];
   process.env.TWILIO_FROM_ALERTS = '+19015550888';
   const sentFrom = []; const send0 = SA._D.send; SA._D.send = async (to, body, from) => { sentFrom.push({ to, body, from }); return { ok: true }; };
   t = Date.parse('2026-10-28T15:00:00Z') + 9e6;
-  await SA.leads([{ id: 'N55', key: 'N55', title: 'Kitchen', contact: { name: 'Lu', phone: '9015550255' } }], { N55: { id: 'N55' } }, () => false);
+  await SA.leads([{ ...OWN, id: 'N55', key: 'N55', title: 'Kitchen', contact: { name: 'Lu', phone: '9015550255' } }], { N55: { id: 'N55' } }, () => false);
   await SA.notify({ type: 'missed', text: 'missed call from Mo', link: 'https://crm.test', only: ['nthomas@grayco-cs.com'], thread: 'p:9015550266' });
   assert.ok(sentFrom.filter(x => /new lead/.test(x.body)).every(x => x.from === '+19015550999') && sentFrom.some(x => /missed call/.test(x.body) && x.from === '+19015550888'), JSON.stringify(sentFrom.map(x => [x.from, x.body.slice(0, 30)])));
   SA._D.send = send0; delete process.env.TWILIO_FROM_ALERTS;
@@ -209,9 +218,9 @@ const tasks = [], closedT = [], disputes = [];
   SA._D.people = users0;
   /* HOWTO: after 30 days the how-to tail is gone */
   sent.length = 0; t += 31 * 864e5;
-  await SA.leads([{ id: 'N77', key: 'N77', title: 'Gutters', contact: { name: 'Ty', phone: '9015550277' } }], { N77: { id: 'N77' } }, () => false);
+  await SA.leads([{ ...OWN, id: 'N77', key: 'N77', title: 'Gutters', contact: { name: 'Ty', phone: '9015550277' } }], { N77: { id: 'N77' } }, () => false);
   const old = sent.find(x => x.to === '9015550002');
-  assert.ok(old && /^GrayCo: new lead [A-Z0-9]{4} from \(901\) 555-0277 Ty\. crm\.test\/#leads&lead=N77 Reply GOOD ([A-Z0-9]{4}) \/ BAD \1\.$/.test(old.body), 'no how-to after a month: ' + (old && old.body));
+  assert.ok(old && /^GrayCo: new lead [A-Z0-9]{4} from \(901\) 555-0277 Ty\.\n[^\n]*\nListen \/ read all: crm\.test\/#leads&lead=N77 Reply GOOD ([A-Z0-9]{4}) \/ BAD \1\. Assign: reply \1 \+ number — 1 = PM P\.$/.test(old.body), 'no how-to after a month: ' + (old && old.body));
   /* LSACALL: an LSA phone call to the office */
   sent.length = 0;
   await SA.leads([{ id: 'C1', key: 'C1', title: 'Phone call — (901) 555-0288', source: 'CallRail — Google Local Services', contact: { name: 'Caller', phone: '9015550288' } }], { C1: { id: 'C1', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaCall: true } } }, () => false);

@@ -2,13 +2,15 @@
 // this week's on-call person, then the 📞 Call order, one at a time; 1 connects to the customer, 2 accepts (details by
 // text); no key → the next; whole list again 10 min later, then the admins are e-mailed. Mocks: Supabase REST (in-memory
 // gc_kv), Twilio REST (Calls + Messages recorded, nothing placed), Resend. Webhooks signed with a fake TWILIO_AUTH_TOKEN.
-// Usage: node tools/tests/test_EMERGCALL.mjs [functionsDir]
+// Usage: node tools/tests/test_EMERGCALL.mjs [functionsDir | repo dir | index.html]
 import { createRequire } from 'module';
 import path from 'path';
+import fs from 'fs';
 import crypto from 'crypto';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+/* the nightly run hands every test "." or index.html: that is the repo, not the functions folder */
+const SRC = (() => { const a = process.argv[2] ? path.resolve(process.argv[2]) : '', at = [a, a && path.join(a, 'netlify/functions'), a && path.join(path.dirname(a), 'netlify/functions')].find(d => d && fs.existsSync(path.join(d, 'missed-call.js'))); return at || path.join(HERE, '../../netlify/functions'); })();
 const TOKEN = 'fake-twilio-token-456';
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', OWNER_EMAILS: 'owner@grayco-cs.com', BID_ALERT_TO: '',
   TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: TOKEN, TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com' });

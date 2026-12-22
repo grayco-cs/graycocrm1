@@ -67,7 +67,7 @@ function thisWeek(){
 }
 function lastWeek(){
   var c = thisWeek();
-  try{ var p = W._gcPayPeriodFor && W._gcPayPeriodFor(addDays(c.payday,-7)); if(p && p.end) return p; }catch(e){}
+  try{ var p = W._gcPayPeriodFor && W._gcPayPeriodFor(addDays(c.payday,-14)); if(p && p.end) return p; }catch(e){}
   return weekOf(addDays(c.end,-7));
 }
 /* the week a saved run is for (runs from every screen: from/to, or the older period / payday shape) */
@@ -81,7 +81,7 @@ function runWeekEnd(r){
   return '';
 }
 function runWeekLabel(r){
-  var end = runWeekEnd(r), from = ymd(r && r.from) || (end ? addDays(end,-6) : '');
+  var end = runWeekEnd(r), from = ymd(r && r.from) || (end ? addDays(end,-13) : '');   /* PAYBIWEEKLY: a period is 14 days */
   return end ? (nice(from)+' → '+nice(end)) : (String(r && (r.period||r.payDate||r.payday)) || 'unknown week');
 }
 function sameWeek(r, wk){
@@ -233,7 +233,7 @@ W._gcPayManualOpen = async function(opts){
   ov.innerHTML = '<div style="background:#fff;color:#0f2440;border-radius:12px;width:min(1080px,98vw);padding:18px 20px;margin:auto 0;box-sizing:border-box;">'
     + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">'
       + '<div><div style="font-size:19px;font-weight:800;">✍ Enter a week of payroll by hand</div>'
-      + '<div style="font-size:12px;color:#64748b;margin-top:2px;">Pick the week, add a line for each person paid and type what was paid. Payroll is every week, paid Friday. '
+      + '<div style="font-size:12px;color:#64748b;margin-top:2px;">Pick the period, add a line for each person paid and type what was paid. Payroll is every 2 weeks (W-2). '
       + (admin ? 'As an admin you can save it approved or paid.' : 'It goes to an admin to approve.') + '</div></div>'
       + '<button id="_pmX" style="'+BTN+'background:#e2e8f0;color:#334155;">Close</button></div>'
     + '<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:14px 0 6px;">'

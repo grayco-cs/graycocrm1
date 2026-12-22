@@ -3,7 +3,7 @@
 // each employees profiles what notifications approvals etc that they have to do"). Node only; everything mocked (Supabase REST: an
 // in-memory gc_kv; Twilio / Resend: recorded, never sent). Made-up people, numbers and leads; roles only (no real names).
 //   1. assignment by a person in the CRM → the PM's cell (no saved settings; a saved card row "off" from before; the person's own ✗)
-//   2. assignment by a GrayCo text code (GOOD <code> <PM>) → the PM's cell; the 5 PM / hold-expiry (automatic) → the PM's cell
+//   2. assignment by a GrayCo text code (GOOD <code> <PM>) → the PM's cell; the 5 PM / hold-expiry (automatic) → nobody (NOAUTO2 12/17)
 //   3. no cell → no text, notifyAssigned says noCell (the CRM shows "<name> has no cell number"), the owner's GOOD confirmation says so
 //   4. a PM (the second person on a commercial roofing bid, on the alert list too) gets NO commercial bid e-mail; the estimator does;
 //      the PM's profile switch "Commercial leads / bid invitations" e-mail ON → he does
@@ -112,7 +112,7 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   const other = await SA.savePerson(EM.o1, { text: { newAll: false } }, { email: EM.pat });
   ok(!other.ok && other.code === 403, 'a person cannot change someone else\'s notifications', other);
 
-  console.log('2. a GrayCo text code (GOOD <code> <PM>) and the automatic 5 PM / hold expiry → the PM\'s cell');
+  console.log('2. a GrayCo text code (GOOD <code> <PM>) → the PM\'s cell; the 5 PM / hold expiry gives it to nobody');
   world(); T = TUE10;
   setKv('gc_lead_inbox', [LSA('LI-g1')]);
   await SA.leads([{ id: 'LI-g1', key: 'LEADIN-g1', title: 'Google LSA call', source: 'Google LSA', contact: { name: 'Lisa Caller', phone: '(901) 555-7001' } }], { 'LI-g1': item('LI-g1') }, () => false);
@@ -122,12 +122,13 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   const g = await txt(O1, 'GOOD ' + code + ' Pat');
   ok(item('LI-g1').pm === 'Pat Miller', 'GOOD <code> Pat by text → Pat is the PM', g);
   ok(toPh(PAT).some(x => /^GrayCo: Ann assigned you a lead: Lisa Caller · /.test(x.Body)), 'Pat gets the lead text on his cell (PMTEXTONLY format)', toPh(PAT).map(x => x.Body));
-  /* automatic: a held website lead released at 5 PM → its PM */
+  /* a held website lead at 5 PM. BEFORE: released to its PM + his text. AFTER (NOAUTO2, owner 12/17 "assignments are always made by a person";
+     PMTEXTONLY 12/18: no text for an automatic assignment): it stays unclaimed, nobody is texted */
   world(); T = Date.parse('2026-12-01T20:00:00Z');
   setKv('gc_lead_inbox', [WEB('LI-h1', 4, { hold: { state: 'held', name: 'Pat Miller', email: EM.pat, field: 'pm', label: 'Roofing PM', k: 'roofing', until: '2026-12-01T23:00:00Z', at: iso(T) } })]);
   T = Date.parse('2026-12-01T23:02:00Z');
   await BI._lib.releaseHolds([]);
-  ok(item('LI-h1').pm === 'Pat Miller' && toPh(PAT).some(x => /Cus Tomer4/.test(x.Body)), 'automatic (hold expiry at 5 PM) → Pat\'s cell', toPh(PAT).map(x => x.Body));
+  ok(!item('LI-h1').pm && !toPh(PAT).length, 'the hold expiry at 5 PM → the lead is given to nobody, no text to Pat', { it: item('LI-h1'), sms: SMS });
 
   console.log('3. no cell on file');
   world(); T = TUE10;
@@ -157,7 +158,8 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   ok(!mailTo(EM.sam).length, 'the PM (second person on a commercial roofing bid AND on the alert list) does NOT', { n4, mail: MAIL.map(x => [x.to, x.subject]) });
   MAIL.length = 0;
   const co = await A4.notifyAssigned(Object.assign({}, item('LI-b1'), { id: 'LEADIN-b1', name: 'Church reroof — Main St', pm: 'Sam Roofer', pmEmail: EM.sam, estimator: '', estimatorEmail: '' }), {});
-  ok(co.coBid === true && !mailTo(EM.sam).length && !toPh('9015552006').length, 'the CRM\'s "tell the second person" → no "Assigned to you" e-mail, no text for the PM', { co, mail: MAIL.map(x => x.to) });
+  /* PMLSA (owner 12/18): the bid's assignment was automation's ("Auto · …") → it stops there, before the second-person rule */
+  ok(co.sent === 0 && /set by automation/.test(co.why) && !mailTo(EM.sam).length && !SMS.length, 'the CRM\'s "tell the second person" on an automatic assignment → no "Assigned to you" e-mail, no text for the PM', { co, mail: MAIL.map(x => x.to) });
   const rm = await A4.remind({ leads: [], items: [Object.assign({}, item('LI-b1'), { bidDue: iso(T + 60 * 60e3).slice(0, 16) })], users: USERS });
   ok(!mailTo(EM.sam).length, 'the bid-due reminders skip him too', { rm: rm.list, mail: MAIL.map(x => [x.to, x.subject]) });
   /* his profile: Commercial leads / bid invitations e-mail ON */
@@ -181,26 +183,33 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   console.log('5. profile switches change who gets lead texts');
   world(); T = TUE10;
   setKv('gc_lead_inbox', [WEB('LI-r1', 1)]);
-  await SA.leads([{ id: 'LI-r1', key: 'LEADIN-r1', title: 'Website lead', source: 'Website', websiteLead: true, contact: { name: 'Cus Tomer1', phone: CUST[1] } }], { 'LI-r1': item('LI-r1') }, () => false);
-  ok(toPh(O1).length && toPh(O2).length && !toPh(OFF).length && !toPh(PAT).length, 'as today: a website lead → the owners\' cells only', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
+  /* TEXTRULES 1 (owner 12/11): an Owner is texted a website lead only when it is assigned to him → nobody on it: 🔔 only */
+  await SA.leads([{ id: 'LI-r0', key: 'LEADIN-r0', title: 'Website lead', source: 'Website', websiteLead: true, contact: { name: 'Cus Tomer0', phone: CUST[0] } }], { 'LI-r0': WEB('LI-r0', 0) }, () => false);
+  ok(!SMS.length && [EM.o1, EM.o2].every(e => (getKv('gc_staff_bell') || []).some(b => b.to === e && /Cus Tomer0/.test(b.title))), 'a website lead nobody has → no text, a 🔔 to each owner', { SMS, b: getKv('gc_staff_bell') });
+  const OWN = { assigneeEmail: EM.o1, coEmails: [EM.o2] };   /* both owners are on the leads below */
+  await SA.leads([{ ...OWN, id: 'LI-r1', key: 'LEADIN-r1', title: 'Website lead', source: 'Website', websiteLead: true, contact: { name: 'Cus Tomer1', phone: CUST[1] } }], { 'LI-r1': item('LI-r1') }, () => false);
+  ok(toPh(O1).length && toPh(O2).length && !toPh(OFF).length && !toPh(PAT).length, 'a website lead both owners are on → the owners\' cells only', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
   await patch(EM.off, { text: { resi: true }, on: true });
   await patch(EM.o2, { text: { resi: false } }, { email: EM.o2, admin: true });
   SMS.length = 0; T += 5 * 60e3; setKv('gc_lead_inbox', [WEB('LI-r2', 2)]);
-  await SA.leads([{ id: 'LI-r2', key: 'LEADIN-r2', title: 'Website lead', source: 'Website', websiteLead: true, contact: { name: 'Cus Tomer2', phone: CUST[2] } }], { 'LI-r2': item('LI-r2') }, () => false);
+  await SA.leads([{ ...OWN, id: 'LI-r2', key: 'LEADIN-r2', title: 'Website lead', source: 'Website', websiteLead: true, contact: { name: 'Cus Tomer2', phone: CUST[2] } }], { 'LI-r2': item('LI-r2') }, () => false);
   ok(toPh(OFF).length === 1 && toPh(O1).length === 1 && !toPh(O2).length, 'office ✓ Residential → she gets it; Owner 2 ✗ Residential → he does not', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
   SMS.length = 0; T += 5 * 60e3;
-  await SA.leads([{ id: 'LI-pb', key: 'LI-pb', title: 'Generator — Animal Shelter', source: 'City of Bartlett', type: 'Government', leadKind: 'Government', owner: 'City of Bartlett', bidRole: 'prime', bidDue: '2026-12-10T14:00', contact: {} }], { 'LI-pb': { id: 'LI-pb', bidRole: 'prime', source: 'City of Bartlett', origin: 'watch', type: 'Government' } }, () => false);
-  ok(!toPh(EST).length && toPh(O1).some(x => /PRIME BID/.test(x.Body)) && !toPh(PAT).length, 'a prime bid invitation text → the owners as today (LEADWATCH owner decision), not the estimator or the PM by default', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
+  /* TEXTDIET (owner 12/16: texts only for urgent things): BEFORE the owners were texted "PRIME BID …"; AFTER it is their 🔔 */
+  const pbBell = rx => (getKv('gc_staff_bell') || []).filter(b => rx.test(b.title)).map(b => b.to).sort().join();
+  await SA.leads([{ ...OWN, id: 'LI-pb', key: 'LI-pb', title: 'Generator — Animal Shelter', source: 'City of Bartlett', type: 'Government', leadKind: 'Government', owner: 'City of Bartlett', bidRole: 'prime', bidDue: '2026-12-10T14:00', contact: {} }], { 'LI-pb': { id: 'LI-pb', bidRole: 'prime', source: 'City of Bartlett', origin: 'watch', type: 'Government' } }, () => false);
+  ok(!SMS.length && pbBell(/PRIME BID.*Animal Shelter/) === [EM.o1, EM.o2].join(), 'a prime bid invitation → no text; a 🔔 to the owners (LEADWATCH + TEXTDIET), not the estimator or the PM', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
   await patch(EM.est, { text: { bids: true } }, { email: EM.est });
   SMS.length = 0; T += 5 * 60e3;
-  await SA.leads([{ id: 'LI-pb2', key: 'LI-pb2', title: 'Fire station roof', source: 'City of Bartlett', type: 'Government', leadKind: 'Government', owner: 'City of Bartlett', bidRole: 'prime', bidDue: '2026-12-11T14:00', contact: {} }], { 'LI-pb2': { id: 'LI-pb2', bidRole: 'prime', source: 'City of Bartlett', origin: 'watch', type: 'Government' } }, () => false);
+  await SA.leads([{ ...OWN, id: 'LI-pb2', key: 'LI-pb2', title: 'Fire station roof', source: 'City of Bartlett', type: 'Government', leadKind: 'Government', owner: 'City of Bartlett', bidRole: 'prime', bidDue: '2026-12-11T14:00', contact: {} }], { 'LI-pb2': { id: 'LI-pb2', bidRole: 'prime', source: 'City of Bartlett', origin: 'watch', type: 'Government' } }, () => false);
   /* MYSCOPE (owner 12/8: "Estimator shouldn't get messages for other people's jobs … only his jobs he's bidding on"): a switch no longer
      adds a company-wide bid he is not on — the Owners assign it; once it is his, the bid's own texts reach him */
-  ok(!toPh(EST).length && toPh(O1).some(x => /PRIME BID/.test(x.Body)) && !toPh(PAT).length, 'the estimator turns on "Commercial leads / bid invitations" text → still no text for a bid he is not on (MYSCOPE); the owners have it', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
+  ok(!SMS.length && pbBell(/PRIME BID.*Fire station/) === [EM.o1, EM.o2].join(), 'the estimator turns on "Commercial leads / bid invitations" text → still nothing for a bid he is not on (MYSCOPE); the owners have the 🔔', SMS.map(x => [x.To, x.Body.slice(0, 40)]));
 
   console.log('6. approvals routing: today\'s rule by default; the profile moves a queue');
   world(); T = TUE10;
-  const Q = [{ id: 'q1', status: 'waiting', step: 'admin', kind: 'change_order', title: 'Price change on a job', createdAt: iso(T) },
+  const Q = [{ id: 'q1', status: 'waiting', step: 'admin', kind: 'price_change', title: 'Price change on a job', createdAt: iso(T) },
+    { id: 'q4', status: 'waiting', step: 'admin', kind: 'change_order', title: 'Change order on a job', createdAt: iso(T) },   /* OWNRULES (owner 12/9): a change order is the PM's, else the office's — never an Owner's */
     { id: 'q2', status: 'waiting', step: 'admin', kind: 'thank_you', title: 'Thank-you text', createdAt: iso(T) },
     { id: 'q3', status: 'waiting', step: 'pm', kind: 'weekly_update_x', pmEmail: EM.pat, title: 'Weekly update', createdAt: iso(T) }];
   setKv('gc_approval_queue', Q);
@@ -208,10 +217,10 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   setKv('payrollRuns', [{ id: 'pr1', status: 'pending', payDate: '2026-12-04', lines: [{ status: 'ok' }], totals: { net: 1000 } }]);
   const has = (box, e, key) => (box[e] || []).some(x => x.key === key);
   let c0 = await DG.collect(T), b = c0.box;
-  const today = { q1: [EM.o1, EM.o2], q2: [EM.o1, EM.o2, EM.off], q3: [EM.pat], si1: [EM.pat], pr1: [EM.o1, EM.o2] };
-  const keyOf = { q1: 'ap2:q1', q2: 'ap2:q2', q3: 'ap2:q3', si1: 'sub:si1', pr1: 'pay:pr1' };
+  const today = { q1: [EM.o1, EM.o2], q2: [EM.o1, EM.o2, EM.off], q4: [EM.off], q3: [EM.pat], si1: [EM.pat], pr1: [EM.o1, EM.o2] };
+  const keyOf = { q1: 'ap2:q1', q2: 'ap2:q2', q4: 'ap2:q4', q3: 'ap2:q3', si1: 'sub:si1', pr1: 'pay:pr1' };
   const who = k => Object.keys(b).filter(e => has(b, e, keyOf[k])).sort();
-  ok(Object.keys(today).every(k => JSON.stringify(who(k)) === JSON.stringify(today[k].slice().sort())), 'no duties chosen → exactly today\'s rule (admin step → admins; customer text → office + admins; PM step + sub invoice → the job\'s PM; payroll → admins)', Object.keys(today).map(k => [k, who(k)]));
+  ok(Object.keys(today).every(k => JSON.stringify(who(k)) === JSON.stringify(today[k].slice().sort())), 'no duties chosen → exactly today\'s rule (admin step → admins; change order → the office, never an Owner; customer text → office + admins; PM step + sub invoice → the job\'s PM; payroll → admins)', Object.keys(today).map(k => [k, who(k)]));
   await patch(EM.off, { appr: { admin: true } });
   await patch(EM.pat, { appr: { pm: false } });
   await patch(EM.o2, { appr: { payroll: false } });
@@ -267,7 +276,9 @@ const patch = (email, p, who) => SA.savePerson(email, p, who || { email: EM.o1, 
   console.log('8. 📨 Send welcome text');
   world(); T = TUE10;
   let w = await SA.welcome(EM.pat, EM.o1);
-  ok(w.ok && w.to === '(901) 555-2003' && toPh(PAT).length === 1 && toPh(PAT)[0].Body === 'GrayCo: Welcome to GrayCo texts, Pat! You\'ll get your lead and job alerts here. Reply STOP to turn them off.', 'one text with the exact wording to his cell', { w, sms: SMS });
+  /* WELCOMEPROFILE (owner 12/10): + "Finish your profile (2 min): <his own signed link>." while the 👋 New-hire profile link switch is on */
+  const wb = (toPh(PAT)[0] || {}).Body || '', wm = /^GrayCo: Welcome to GrayCo texts, Pat! You'll get your lead and job alerts here\. Finish your profile \(2 min\): (https:\/\/crm\.grayco-cs\.com\/hire-profile\.html#t=[\w.-]+)\. Reply STOP to turn them off\.$/.exec(wb);
+  ok(w.ok && w.to === '(901) 555-2003' && toPh(PAT).length === 1 && wm && wm[1] === w.link, 'one text with the exact wording (+ his profile link) to his cell', { w, sms: SMS });
   ok(toPh(PAT)[0].From === '+19015550099', 'from the GrayCo staff-alerts number', toPh(PAT)[0].From);
   ok((getKv('gc_text_log') || []).some(x => x.type === 'welcome' && /Welcome to GrayCo texts/.test(x.text)), 'logged in the text log', getKv('gc_text_log'));
   w = await SA.welcome(EM.sam, EM.o1);
