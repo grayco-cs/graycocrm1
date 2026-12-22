@@ -22,3 +22,25 @@
     });
   };
 })();
+/* patch NOPOPUPS: the browser's own alert box froze the whole page (and an installed iPhone app can swallow it). Every alert() in the CRM is now a
+   note on the page: short = the small dark note (_gcNbAlert, 6 s, tap to close), long or several lines = a sheet with OK. */
+(function(){
+  'use strict';
+  var W = window, D = document; if (W.alert && W.alert.__gcNote) return;
+  var native = W.alert;
+  function sheet(m){
+    var o = D.createElement('div'); o.className = 'gc-note-sheet'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'alertdialog'); o.setAttribute('aria-modal', 'true');
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483101;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center;font-family:Inter,-apple-system,Arial,sans-serif';
+    var b = D.createElement('div'); b.style.cssText = 'background:#fff;color:#111827;width:100%;max-width:560px;box-sizing:border-box;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow:auto';
+    var x = D.createElement('div'); x.style.cssText = 'white-space:pre-line;overflow-wrap:anywhere;font-size:15px;line-height:1.45;margin:0 0 14px'; x.textContent = m; b.appendChild(x);
+    var k = D.createElement('button'); k.type = 'button'; k.textContent = 'OK'; k.style.cssText = 'display:block;width:100%;padding:13px;border:0;border-radius:12px;background:#16a34a;color:#fff;font:800 15px Inter,Arial,sans-serif;cursor:pointer';
+    k.addEventListener('click', function(e){ e.stopPropagation(); o.remove(); }); o.addEventListener('click', function(e){ if (e.target === o) o.remove(); }); o.addEventListener('keydown', function(e){ if (e.key === 'Escape') o.remove(); });
+    b.appendChild(k); o.appendChild(b); D.body.appendChild(o); k.focus();
+  }
+  var note = function(m){
+    m = String(m == null ? '' : m).trim(); if (!m) return;
+    if (!D.body) return native && native.call(W, m);
+    try { if (m.length <= 140 && !/\n\s*\n|\n.*\n/.test(m) && W._gcNbAlert) W._gcNbAlert(m); else sheet(m); } catch (e) { if (native) native.call(W, m); }
+  };
+  note.__gcNote = 1; W.alert = note;
+})();

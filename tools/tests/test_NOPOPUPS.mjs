@@ -23,5 +23,7 @@ await press('Cancel'); await H.sleep(400); ok('Cancel: nothing removed', await n
 await bin(); await H.sleep(500); await press('🗑 Delete'); await H.sleep(1200); ok('🗑 Delete: exactly one removed', await n('punch') === n0 - 1, [n0, await n('punch')]);
 const r = c.ev(() => window._gcFoPrompt('Name it:', 'Old', 'Save')); await H.sleep(400); await p().fill('#gc-fa-ask input', 'New name'); await p().keyboard.press('Enter'); ok('the text box gives back what was typed (Enter works)', await r === 'New name');
 const r2 = c.ev(() => window._gcFoPrompt('Name it:', 'Old')); await H.sleep(300); await p().keyboard.press('Escape'); ok('Escape = nothing', await r2 === null);
+await c.ev(() => window.alert('Pick a job first.')); ok('a short alert is a note on the page', await c.ev(() => !!([...document.querySelectorAll('.gc-nb-alert')].find(x => x.textContent === 'Pick a job first.'))));
+await c.ev(() => window.alert('Line one\n\nLine two of a long answer')); ok('a long one is a sheet with OK', await c.ev(() => { const o = document.querySelector('.gc-note-sheet'), b = o && o.querySelector('button'); if (b) b.click(); return !!b && !document.querySelector('.gc-note-sheet'); }));
 ok('no browser pop-up at any point', !seen.length, seen);
 console.log(`NOPOPUPS: ${pass}/${pass + fail}`); process.exit(fail ? 1 : 0);

@@ -301,7 +301,7 @@ function onClick(e){
   if (a === 'emready' && c) return emReady(c);
   if (a === 'pcr' && c) return pcr(c);
   if (a === 'letter' && c) return letter(c);
-  if (a === 'snow') { if (!W.confirm('❄️ Start a snow event? Every customer on the priority list gets a To-Do (in order) and a "We\'re on our way" portal post (on ✅ Approvals).')) return; return fn({ action: 'snow-event' }).then(function(j){ after(j, '❄️ Snow event: ' + (j && j.todos) + ' To-Dos, ' + (j && j.posts) + ' portal posts on ✅ Approvals'); }); }
+  if (a === 'snow') return W._gcFoAsk('❄️ Start a snow event? Every customer on the priority list gets a To-Do (in order) and a "We\'re on our way" portal post (on ✅ Approvals).', '❄️ Start it').then(function(_y){ if (!_y) return; return fn({ action: 'snow-event' }).then(function(j){ after(j, '❄️ Snow event: ' + (j && j.todos || 0) + ' To-Dos, ' + (j && j.posts || 0) + ' portal posts on ✅ Approvals'); }); });
   if (a === 'editplans') { try { W._gcX9.maint.plans(); } catch (x) { toast('Open ⚙ Admin → 🛠 Maintenance plans.', true); } return; }
   if (a === 'saveset') return saveSettings();
   if (a === 'paid' && c) return fn({ action: 'invoice-paid', contractId: c.id, year: b.getAttribute('data-year') }).then(function(j){ after(j, 'Payment recorded — the commission is credited'); });

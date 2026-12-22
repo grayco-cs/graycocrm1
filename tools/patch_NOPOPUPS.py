@@ -5,9 +5,12 @@ contract / claim, clear a schedule, new template, new bid portal, finish a job t
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); page = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 Y = '.then(function(_y){'
+SNOW = ('''  if (a === 'snow') { if (!W.confirm('❄️ Start a snow event? Every customer on the priority list gets a To-Do (in order) and a "We\\'re on our way" portal post (on ✅ Approvals).')) return; return fn({ action: 'snow-event' }).then(function(j){''',
+  '''  if (a === 'snow') return W._gcFoAsk('❄️ Start a snow event? Every customer on the priority list gets a To-Do (in order) and a "We\\'re on our way" portal post (on ✅ Approvals).', '❄️ Start it').then(function(_y){ if (!_y) return; return fn({ action: 'snow-event' }).then(function(j){''')
+SNOW2 = ("+ (j && j.posts) + ' portal posts on ✅ Approvals'); }); }", "+ (j && j.posts || 0) + ' portal posts on ✅ Approvals'); }); });")
 SIDE = [("      var name = s(W.prompt('Company or portal name:', '')); if (!name) return;\n", "      W._gcFoPrompt('Company or portal name:', '', 'Add').then(function(_n){ var name = s(_n); if (!name) return;   /* patch NOPOPUPS */\n"),
         ("Math.max(ST.ui.lim || 50, ST.items.length); persist(); el.__force = true; redraw();\n    }\n    else if (t.hasAttribute('data-ol-imp'))", "Math.max(ST.ui.lim || 50, ST.items.length); persist(); el.__force = true; redraw(); });\n    }\n    else if (t.hasAttribute('data-ol-imp'))")]
-E = SIDE + [
+E = SIDE + [SNOW, SNOW2, ("'❄️ Snow event: ' + (j && j.todos) + ' To-Dos, '", "'❄️ Snow event: ' + (j && j.todos || 0) + ' To-Dos, '"),
  # estimates
  ("onClick:()=>{confirm('Delete estimate \"'+T.name+'\"? This cannot be undone.')&&(window._gcDeleteEstimate?window._gcDeleteEstimate(T.id):(window._gcxDel&&window._gcxDel(\"estimates\",T.id),ga(L=>L.filter(Y=>Y.id!==T.id))))}",
   "onClick:()=>{window._gcFoAsk('Delete estimate \"'+T.name+'\"?','🗑 Delete').then(_y=>{_y&&(window._gcDeleteEstimate?window._gcDeleteEstimate(T.id):(window._gcxDel&&window._gcxDel(\"estimates\",T.id),ga(L=>L.filter(Y=>Y.id!==T.id))))})}"),
@@ -71,9 +74,13 @@ def run(p, pairs, block=''):
         assert t.count(a) == 1, (os.path.basename(p), t.count(a), a[:90]); t = t.replace(a, b)
     if block:
         t, n = sheets(t); print('NOPOPUPS more delete questions on the sheet:', n)
+    if block and block not in t:
+        i = t.find('/* patch NOPOPUPS: _gcFoPrompt('); j = t.find('</script>', i)   # an older cut of the block: replaced
+        if i >= 0: t = t[:i] + block + t[j:]
     if block and block not in t: t = t.rstrip('\n') + '\n<script>\n' + block + '</script>\n'
     if t != o: open(p, 'w', encoding='utf-8').write(t); print('NOPOPUPS', os.path.basename(p), 'patched')
     else: print('NOPOPUPS', os.path.basename(p), 'already patched')
 run(page, E, open(os.path.join(HERE, 'foprompt_block.js'), encoding='utf-8').read())
 # the copy is an older cut of the block (no LEADS100 line): same change, its own second half
 run(os.path.join(HERE, 'leadscon_tail.js'), [SIDE[0], ("ST.ui.open[id] = true; persist(); el.__force = true; redraw();\n    }\n    else if (t.hasAttribute('data-ol-imp'))", "ST.ui.open[id] = true; persist(); el.__force = true; redraw(); });\n    }\n    else if (t.hasAttribute('data-ol-imp'))")])
+run(os.path.join(HERE, 'mainttab.js'), [SNOW, SNOW2, ("'❄️ Snow event: ' + (j && j.todos) + ' To-Dos, '", "'❄️ Snow event: ' + (j && j.todos || 0) + ' To-Dos, '")])
