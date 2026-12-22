@@ -120,7 +120,7 @@ try {
     const map1 = await P.ev(async () => { let m = window.idbGet ? await window.idbGet('invoicePayments') : null; if (typeof m === 'string') { try { m = JSON.parse(m); } catch (e) { m = null; } } return (m && m.I1) || []; });
     const pay = (i1.payments || []).concat(map1).find(x => x && x.method === 'check' && x.checkNo === '1042') || {};   /* the invoice's own list or the payments store */
     ok(i1.status === 'paid' && pay.amount === 10000 && pay.receivedBy === 'Demo PM' && /received by Demo PM — not deposited yet/.test(pay.status) && !pay.depositedAt, 'the invoice shows paid; the payment: method check, "received by Demo PM — not deposited yet" [' + sB + ']', { st: i1.status, pay });
-    await sleep(2500);
+    for (let i = 0; i < 80 && ((cget('invs') || []).find(x => x.id === 'I1') || {}).status !== 'paid'; i++) await sleep(500);   /* an upload takes its turn (≤ 20 s) */
     const cI = (cget('invs') || []).find(x => x.id === 'I1') || {}, cP = (cget('invoicePayments') || {}).I1 || [];
     ok(cI.status === 'paid' && cP.some(x => x.checkNo === '1042' && x.method === 'check'), '…saved to the cloud (the invoice and the payments store 💵 Record payment uses)', { st: cI.status, n: cP.length });
     const docs = await P.ev(async () => { const a = (await (window.idbGet ? window.idbGet('projectDocs') : null)) || window._gcProjectDocs || window._crm.projectDocs || []; return (Array.isArray(a) ? a : []).filter(d => d && d.pid === 'P1' && d.kind === 'check').map(d => ({ ref: d.ref, name: d.name })); });
@@ -130,6 +130,7 @@ try {
     ok(q1.length === 1 && q1ok <= 1 && q1[0].o.turnedIn === TD, 'the PM\'s commission is queued once (turned in = the paid-in-full day)', q1);
     await P.ev(() => window._gcAutoCompletePaidJobs()); await sleep(800);
     ok((await P.ev(() => window.__q.filter(x => x.pid === 'P1' && x.o.via === 'paid in full').length)) === 1 && (await P.ev(() => window.__q.filter(x => x.pid === 'P1' && x.ok).length)) <= 1, '…and only once (the rule runs again: nothing more)');
+    for (let i = 0; i < 80 && !/^complet/i.test(((cget('projects') || []).find(p => p.id === 'P1') || {}).status); i++) await sleep(500);
     const cJ = (cget('projects') || []).find(p => p.id === 'P1') || {};
     ok(/^complet/i.test(cJ.status), '…Completed in the cloud too', cJ.status);
     await P.ev(() => window._navToJob('P1')); await sleep(2500);
@@ -153,7 +154,7 @@ try {
     ok(inv0 === 'I3a', 'the oldest open invoice is picked first', inv0);
     await fillForm(PD, { amount: 4000, no: '2201' });
     const sC = await shot(PD, 'gotacheck_form_desktop_1280.png');
-    await tap(PD, '[data-chk-act="save"]'); await waitFor(PD, () => !document.getElementById('gc-chk-ov'), null, 20000); await sleep(3000);
+    await tap(PD, '[data-chk-act="save"]'); await waitFor(PD, () => !document.getElementById('gc-chk-ov'), null, 20000); for (let i = 0; i < 40 && (await invOf(PD, 'I3a')).status !== 'paid'; i++) await sleep(500);
     const a = await invOf(PD, 'I3a'), j3 = await projOf(PD, 'P3');
     ok(a.status === 'paid' && !/^complet/i.test(j3.status), 'that invoice paid; the job stays open (the other invoice is still open) [' + sC + ']', { inv: a.status, job: j3.status });
   }

@@ -57,6 +57,16 @@ var api = W._gcJob3 = {
   one: one, state: function(){ return { merged: N.merged, theirs: N.theirs, log: N.log.slice(), base: Object.keys(BASE).length, seen: Object.keys(SEEN).length }; },
   /* the cloud's list, as just read (our own parsed copy) */
   seen: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r); if (id && (!SEEN[id] || at(r) >= at(SEEN[id]))) SEEN[id] = r; }); },
+  /* a save made here just now must carry a later stamp than the copy it changes. A copy saved by a phone or computer whose clock is hours ahead
+     (or this one's clock behind) had the "newer" stamp, so everybody else's saves on that job stayed on their own computer. */
+  fresh: function(prev, next){
+    var n = Date.now(), P = null, out = null;
+    for (var i = 0; i < next.length; i++) { var r = next[i], q = Array.isArray(prev) ? prev[i] : null; if (!r || r === q) continue; var t = at(r), id = idOf(r); if (!id || !(t > n - 60000 && t < n + 5000)) continue;
+      if (!P) { P = {}; (Array.isArray(prev) ? prev : []).forEach(function(x){ var k = idOf(x); if (k) P[k] = x; }); }
+      q = P[id]; if (q === r) continue; var m = Math.max(q ? at(q) : 0, SEEN[id] ? at(SEEN[id]) : 0); if (!(m > t)) continue;
+      if (!out) out = next.slice(); out[i] = Object.assign({}, r); out[i].updatedAt = out[i].savedAt = new Date(m + 1).toISOString(); }
+    return out || next;
+  },
   /* this device's list is written: where it is the cloud's copy, that is the new common copy */
   disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (q && at(q) && at(q) === at(r)) BASE[id] = q; }); },
   /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */

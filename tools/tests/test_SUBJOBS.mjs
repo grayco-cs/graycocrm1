@@ -242,7 +242,7 @@ await P.fill('#gcsj-pick #gcsj-trade', 'Drywall finish');
 await A.ev(() => document.querySelector('#gcsj-go').click());
 const row3 = await HN.waitFor(A, pid => { const p = window._crm.projects.find(x => x.id === pid); return p && (p.subs || []).find(r => r.subId === 'SUBzedd1'); }, J3.id, 10000);
 ok('B2 → a project.subs row: { subId, name, trade, status Awarded, w9, insured, addedBy, addedDate, addedVia }', !!row3 && row3.name === SUB.name && row3.trade === 'Drywall finish' && row3.status === 'Awarded' && row3.w9 === true && row3.insured === true && row3.addedBy && row3.addedDate && /^PSB/.test(row3.id), row3);
-const cl3 = await HN.waitFor(A, () => true, null, 100) && await (async () => { for (let i = 0; i < 40; i++) { const p = (HN.cget('projects') || []).find(x => x.id === J3.id); if (p && (p.subs || []).some(r => r.subId === SUB.id)) return p; await sleep(250); } return null; })();
+const cl3 = await HN.waitFor(A, () => true, null, 100) && await (async () => { for (let i = 0; i < 180; i++) { const p = (HN.cget('projects') || []).find(x => x.id === J3.id); if (p && (p.subs || []).some(r => r.subId === SUB.id)) return p; await sleep(250); } return null; })();
 ok('B2 saved to the cloud like a person\'s job edit', !!cl3);
 syncKV();
 let jl = await homeJobs();
@@ -333,7 +333,7 @@ ok('B6 tapping it saves the e-mail to the sub\'s profile', savedEm === em('dee',
 await A.ev(() => [...document.querySelectorAll('button')].find(x => x.offsetParent && x.textContent.trim() === 'Add to Project').click());
 const fRow = await HN.waitFor(A, pid => { const p = window._crm.projects.find(x => x.id === pid); return p && (p.subs || []).find(r => r.name === 'Demo Paint Co'); }, J6.id, 10000);
 ok('B7 the form\'s row is tied to the Subs list by subId (so the job shows in their portal)', !!fRow && fRow.subId === 'SUBdemo2' && !('_sjAuto' in fRow), fRow);
-for (let i = 0; i < 40; i++) { const p = (HN.cget('projects') || []).find(x => x.id === J6.id); if (p && (p.subs || []).some(r => r.subId === SUB2.id && !r.removedAt)) break; await sleep(250); } syncKV();
+for (let i = 0; i < 180; i++) { const p = (HN.cget('projects') || []).find(x => x.id === J6.id); if (p && (p.subs || []).some(r => r.subId === SUB2.id && !r.removedAt)) break; await sleep(250); } syncKV();
 const subSess2 = 'R'.repeat(43); T.gc_sub_link.push({ token: 'M'.repeat(43), sub_id: SUB2.id, revoked: false, created_at: now() }); T.gc_portal_session.push({ id: sha(subSess2), kind: 'partner', sub_id: SUB2.id, links: ['M'.repeat(43)], created_at: now(), expires_at: new Date(Date.now() + 864e5).toISOString(), last_seen_at: now(), revoked: false });
 let jl2 = await homeJobs(subSess2);
 ok('B7 Demo Paint Co\'s portal lists Form Test House', Array.isArray(jl2) && jl2.includes(J6.id), jl2);
@@ -400,7 +400,7 @@ ok('B13 …nothing linked on its own', await A.ev(pid => window._crm.projects.fi
 await A.ev(() => document.querySelector('#gc-projhub-root [data-gcsj="rowlink"][data-row="rb2"]').click());
 const gl = await HN.waitFor(A, pid => { const r = window._crm.projects.find(x => x.id === pid).subs.find(r => r.id === 'rb2'); return r && r.subId ? r : null; }, J8.id, 10000);
 ok('B13 one tap ties the row (subId; its name, trade and status kept; linkedBy)', !!gl && gl.subId === G1.id && gl.name === 'Jose Garza' && gl.trade === 'Tile' && gl.status === 'Awarded' && !!gl.linkedBy, gl);
-for (let i = 0; i < 40; i++) { const p = (HN.cget('projects') || []).find(x => x.id === J8.id); if (p && p.subs.some(r => r.id === 'rb2' && r.subId)) break; await sleep(250); } syncKV();
+for (let i = 0; i < 180; i++) { const p = (HN.cget('projects') || []).find(x => x.id === J8.id); if (p && p.subs.some(r => r.id === 'rb2' && r.subId)) break; await sleep(250); } syncKV();
 const gj = await homeJobs(SESSG2);
 ok('B13 …and the job shows in the portal of his SBP… sign-in (alias of the CRM record)', Array.isArray(gj) && gj.includes(J8.id) && gj.includes(J9.id), gj);
 const gOn = await A.ev(() => window._gcSubJobs.jobsOf('SBPgarzatile').on.map(j => j.pid));

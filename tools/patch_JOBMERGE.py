@@ -26,5 +26,7 @@ once("""    if(!txt || txt.indexOf('"_fe"') < 0) return;
      """    if(!txt || (txt.indexOf('"_fe"') < 0 && !window._gcJob3)) return;   /* patch JOBMERGE: every read of the job list is remembered */
     var rows = JSON.parse(txt); if(!Array.isArray(rows)) return;
     if(window._gcJob3) rows.forEach(function(row){ try{ if(!row || (row.key != null && row.key !== KEY)) return; var v3 = row.value; if(typeof v3 === 'string') v3 = jparse(v3, null); window._gcJob3.seen(v3); }catch(e){} });""")
+once("""try{if(_ad)_ad.post(r);}catch(_ae){}try{if(Array.isArray(r)&&typeof window._gcBoardGate""",
+     """try{if(_ad)_ad.post(r);}catch(_ae){}try{const _j3=window._gcJob3;if(_j3&&_j3.fresh&&Array.isArray(r))r=_j3.fresh(p,r);}catch(_je){}try{if(Array.isArray(r)&&typeof window._gcBoardGate""")   # a save made here is always later than the copy it changes (a wrong clock elsewhere)
 if src == src0: print('already patched'); sys.exit(0)
 open(path, 'w', encoding='utf-8').write(src); print('patched')

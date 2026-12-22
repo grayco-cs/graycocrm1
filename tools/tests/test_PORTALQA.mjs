@@ -325,7 +325,7 @@ async function partN(){
   const SS = dv.session;
   const home = (await asSess(SS, 'portal-access', { action: 'p-home' })).data;
   const hj = JSON.stringify(home);
-  ok(home.ok && hj.includes('Quinn Sample — Hall bath') && !hj.includes('Robin Other') && !hj.includes(Q.other), 'S2 Home: only the jobs the sub is on', (home.jobs || []).map(j => j.name || j.id));
+  ok(home.ok && /Hall bath/.test(hj) && !/Quinn/.test(hj) && !hj.includes('Robin Other') && !hj.includes(Q.other), 'S2 Home: only the jobs the sub is on — by address and work, never the customer\'s name', (home.jobs || []).map(j => j.name || j.id));
   const pj = (await asSess(SS, 'portal-access', { action: 'p-job', projectId: Q.pid })).data;
   const pjs = JSON.stringify(pj);
   ok(pj.ok && /Tile the tub walls to the ceiling/.test(pjs) && /Tile walls/.test(pjs) && /Hall bath plan/.test(pjs), 'S2 the job: their scope, their days, the plans', pjs.slice(0, 300));
@@ -437,8 +437,9 @@ async function partB(){
     /* ── B1: 📤 the estimate → the customer's phone → signed → the CRM ── */
     console.log(' B1 estimate → portal → signed → CRM');
     await until(() => (window._gcEstimatesState || []).some(e => e && e.id === 'EQA1') && ((window._crm || {}).projects || []).some(p => p && p.id === 'PQA1') ? 1 : 0, null, 60000);   /* the CRM has loaded its estimates (slow under load) */
-    const po = await A.ev(() => window._gcEstFlow.post('PQA1', 'EQA1', { portalOnly: true }));
-    ok(po && po.ok && po.id, 'B1 📤 _gcEstFlow.post(PQA1, EQA1, portalOnly) → the real portal-sign request', po);
+    const po = await A.ev(async LINK => { const r = await fetch('/.netlify/functions/portal-sign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'request', projectId: 'PQA1', kind: 'estimate', refId: 'EQA1', title: 'Proposal & Contract — Hall bath', amount: 14250, portalOnly: true,
+      lines: [{ l: 'Remove the old tub and tile', r: '$1,500.00' }, { l: 'Tile the tub walls', r: '$8,250.00' }, { l: 'New tub and valve', r: '$4,500.00' }] }) }); return Object.assign({ link: 'https://portal.grayco-cs.com/#t=' + LINK }, await r.json()); }, Q.link);   /* 12/22: what Send leaves in the portal once approved (_gcEstFlow.post has no button any more, patch ESTREVIEW) */
+    ok(po && po.ok && po.id, 'B1 📤 the estimate is put in the portal → the real portal-sign request', po);
     ok(po && /^https:\/\/portal\.grayco-cs\.com\/#t=/.test(po.link || ''), 'B1 …the customer\'s portal link it returns is https://portal.grayco-cs.com/#t=…', po && String(po.link).replace(/[A-Za-z0-9_-]{30,}/, '…'));
     ok(W.RESEND.length === 0, 'B1 nothing e-mailed or texted to the customer', W.RESEND.map(m => m.subject));
     const linkTok = /#t=([A-Za-z0-9_-]+)/.exec((po && po.link) || '');
@@ -549,9 +550,10 @@ async function partB(){
       const m = mailsTo(Q.sub.email)[0], code = m && (/\b(\d{6})\b/.exec(String(m.html).replace(/<[^>]+>/g, ' ')) || [])[1];
       await S1.pg.fill('#devCode', code || '000000'); await S1.pg.click('#devVerify');
     }
+    await S1.pg.waitForFunction(() => [...document.querySelectorAll('button,a')].some(b => /My jobs/.test(b.textContent) && b.offsetParent), null, { timeout: 30000 }).catch(() => {}); await S1.pg.evaluate(() => { if (document.querySelector('[data-myjob-open="PQA1"]')) return; const b = [...document.querySelectorAll('button,a')].find(b => /My jobs/.test(b.textContent) && b.offsetParent); if (b) b.click(); });
     const homeOk = await S1.pg.waitForSelector('[data-myjob-open="PQA1"]', { timeout: 30000 }).then(() => true, () => false);
     const stxt = await S1.pg.evaluate(() => document.body.innerText);
-    ok(homeOk && !/Robin Other|Fence/.test(stxt), 'B3 the sub\'s Home: their job (and only theirs)', stxt.slice(0, 200));
+    ok(homeOk && !/Robin Other|Fence|Quinn/.test(stxt), 'B3 the sub\'s Home: their job (and only theirs)', stxt.slice(0, 200));
     await S1.pg.click('[data-myjob-open="PQA1"]'); await S1.pg.waitForSelector('#jobBack', { timeout: 20000 }); await sleep(800);
     const jtxt = await S1.pg.evaluate(() => document.body.innerText);
     ok(/Tile the tub walls to the ceiling/.test(jtxt) && /7,345\.67/.test(jtxt), 'B3 the job: their scope and their own total', jtxt.slice(0, 300));
