@@ -42,7 +42,7 @@ function make(d){
     try {
       const r = await require('./custquiet.js').run('staff', () => fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',   /* patch CUSTQUIET: the on-call page goes to staff — never held */
         headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ To: '+1' + phone10, From: from, Body: s(body).slice(0, 600) }).toString() }));
+        body: new URLSearchParams({ To: '+1' + phone10, From: from, Body: s(body).slice(0, 600) }).toString() }), { oncall: true });
       return { ok: r.ok };
     } catch (e) { return { ok: false }; }
   }

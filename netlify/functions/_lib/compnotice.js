@@ -79,7 +79,7 @@ const _D = {
   /* a person typed this notice: a manual text (quiet hours / data-entry mode exempt) from the staff alerts number */
   sms: (ph, body, from) => require('./custquiet.js').run('manual', () => MC().sendSms(ph, body, from)),
   /* the answer to the sender's own text */
-  reply: (ph, body, from) => require('./custquiet.js').run('staff', () => MC().sendSms(ph, body, from)),
+  reply: (ph, body, from) => require('./custquiet.js').run('staff', () => MC().sendSms(ph, body, from), { answer: true }),
   card: c => require('./apprinbox.js').addCard(c),
   handOff: async id => {
     const base = (env('URL') || env('DEPLOY_PRIME_URL')).replace(/\/$/, ''), key = env('TWILIO_AUTH_TOKEN');

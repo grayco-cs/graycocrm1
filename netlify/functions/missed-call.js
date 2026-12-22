@@ -464,7 +464,7 @@ async function inboundSms(p){
   if (STOP.test(body)) { await stateCas(st => { st.optout[ph] = at; return true; }); return { optout: true }; }
   try { if (await require('./_lib/salesguard.js').def().blocked({ phone: ph }, { via: 'sms', text: body })) return { blocked: true }; } catch (e) {}   /* patch SALESBLOCK: a blocked number — no reply, lead or alert (logged, counted) */
   try { const lk = await require('./_lib/exec.js').smsLock(ph, body, (to, t) => sendSms(to, t)); if (lk) return Object.assign({ execLock: true }, lk); } catch (e) {}   /* patch EXEC: "LOCK <code>" from an Owner's cell locks that Executive */
-  try { const tm = await require('./_lib/terminate.js').smsTerminate(ph, body, (to, t) => require('./_lib/custquiet.js').run('staff', () => sendSms(to, t)), s(p.MessageSid || p.SmsSid)); if (tm) return Object.assign({ terminate: true }, tm); } catch (e) {}   /* patch TERMINATE: "TERMINATE <name>" / "UNDO <code>" from an Owner's cell */
+  try { const tm = await require('./_lib/terminate.js').smsTerminate(ph, body, (to, t) => require('./_lib/custquiet.js').run('staff', () => sendSms(to, t), { answer: true }), s(p.MessageSid || p.SmsSid)); if (tm) return Object.assign({ terminate: true }, tm); } catch (e) {}   /* patch TERMINATE: "TERMINATE <name>" / "UNDO <code>" from an Owner's cell */
   /* patch TEXTIN (owner 12/9: "I should be able to text plans, documents, whatever I want into the GrayCo text too"): a text WITH FILES
      from ONE active staff phone (by role) → the files are kept and filed on the job / bid / lead / receipts the words name exactly, else
      📱 Texted in (_lib/textin.js); one answer to the sender. A staff text without files is only remembered as context (10 min) — unless
@@ -482,7 +482,7 @@ async function inboundSms(p){
      Before the staff commands, so "out" is never relayed to a customer. Anyone else / any other text goes on as before. */
   try { const tx = await require('./_lib/textclockout.js').live(now).handle(ph, body, s(p.MessageSid || p.SmsSid)); if (tx) {
     if (tx.reply) { let opted = false; try { opted = !!(await stateGet()).optout[ph]; } catch (e) {}
-      if (!opted) { const to = phone10(p.To); tx.sent = await require('./_lib/custquiet.js').run('staff', () => sendSms(ph, tx.reply, to.length === 10 ? '+1' + to : '')); } }
+      if (!opted) { const to = phone10(p.To); tx.sent = await require('./_lib/custquiet.js').run('staff', () => sendSms(ph, tx.reply, to.length === 10 ? '+1' + to : ''), { answer: true }); } }
     return Object.assign({ textClockOut: true }, tx); } } catch (e) {}
   try { const sa = await SA().staffInbound(ph, body, s(p.MessageSid || p.SmsSid)); if (sa) return Object.assign({ cellAlerts: true }, sa); } catch (e) {}   /* patch SMSALERT: a staff cell in the alerts table — a reply to the last alert, never a lead */
   if (START.test(body)) { await stateCas(st => { delete st.optout[ph]; return true; }); return { optin: true }; }

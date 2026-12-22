@@ -349,7 +349,17 @@ async function guardedFetch(raw, url, opts){
   }
   /* patch APPRSEND: an approved ✉️ Auto e-mail goes from the person (Gmail as them, else Reply-To them) — AFTER every guard above */
   let SA = null; if (lk === 'email') { try { SA = require('./apprsend.js'); if (!SA.senderOf()) SA = null; } catch (e) { SA = null; } }
+  /* patch SENDWALL: the last wall — nothing passes it, whatever sent it (_lib/mailguard.js wall) */
+  let MGw = null, wi = null; if (lk) { try { MGw = require('./mailguard.js'); } catch (e) { MGw = null; } }
+  if (MGw && MGw.wall) {
+    let GLw = null, meta = {}; try { GLw = require('./golive.js'); } catch (e) {} try { const cx = require('./custquiet.js').ctx(); meta = (cx && cx.meta) || {}; } catch (e) {}
+    const sw = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
+    wi = { tag: safetyTag(), auto: GLw && GLw.autoOf ? GLw.autoOf() : null, staffOnly: sw, meta: meta };
+    let w = null; try { w = await MGw.wall(lk, o, wi); } catch (e) { w = null; }
+    if (w && w.fake) { try { console.log('[sendwall] not sent (' + w.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + w.why); } catch (e) {} await logSend(lk, o, 'skipped: guard (' + w.why + ')', w.fake); return w.fake; }
+  }
   const res = await guardAls.run(true, function(){ return SA ? SA.deliver(raw, url, opts) : raw.call(globalThis, url, opts); });
+  if (lk && MGw && MGw.wallFailed && !(res && res.ok)) await MGw.wallFailed(lk, o, wi);
   if (lk) await logSend(lk, o, res && res.ok ? 'sent' : 'failed', res);
   return res;
 }

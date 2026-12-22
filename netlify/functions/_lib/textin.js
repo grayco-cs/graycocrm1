@@ -89,7 +89,7 @@ const _D = {
   kvGet: k => L().kvGet(k),
   kvCas: (k, f) => L().kvCas(k, f),
   optedOut: async ph => { try { return !!(await MC().stateGet()).optout[phone10(ph)]; } catch (e) { return false; } },
-  sms: (ph, body, from) => require('./custquiet.js').run('staff', () => MC().sendSms(ph, body, from)),
+  sms: (ph, body, from) => require('./custquiet.js').run('staff', () => MC().sendSms(ph, body, from), { answer: true }),
   quiet: async (email, ms) => { try { return await require('./staffquiet.js').isQuietFor(email, ms); } catch (e) { return false; } },
   bdAttach: (jobId, files, meta) => require('../subportal.js')._hub.bdAttach(jobId, files, meta),
   comms: (pid, o) => require('./comms.js').addMessage(pid, o),

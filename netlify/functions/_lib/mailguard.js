@@ -57,7 +57,7 @@ const DEF = {
           boxes: { crm: 'team', estimates: 'team', invoices: 'known', receipts: 'known', orders: 'known', claims: 'known', bids: 'known', leads: 'open', other: 'open' },
           knownDomains: PLAN_ROOMS.slice() },
   reader: { pagesHour: 150, pagesDay: 600 },
-  out: { perAddrDay: 3, perAddrDayAll: 12, allHour: 300, bounceHour: 25 },
+  out: { perAddrDay: 3, perAddrDayAll: 12, allHour: 300, bounceHour: 25, custHour: 40, staffTextHour: 12, staffTextDay: 30, staffMailHour: 40, staffMailDay: 150 },   /* patch SENDWALL: the last five */
   pub: { perIpMin: 20, perIpHour: 200, loginFails: 20, ipLoginFails: 50, bodyKB: 512, uploadMB: 15, errSpike: 25 },
   alerts: { digestHour: 7, weekly: true, breakQuiet: false }
 };
@@ -171,7 +171,8 @@ function clean(v){
       maxFiles: num(m.maxFiles, DEF.mail.maxFiles, 1, 40), maxFileMB: num(m.maxFileMB, DEF.mail.maxFileMB, 1, 40), maxTotalMB: num(m.maxTotalMB, DEF.mail.maxTotalMB, 1, 200), dedupeDays: num(m.dedupeDays, DEF.mail.dedupeDays, 1, 365),
       noVerdict: m.noVerdict === 'allow' ? 'allow' : 'quarantine', boxes: boxes, knownDomains: kd },
     reader: { pagesHour: num(r.pagesHour, DEF.reader.pagesHour, 5, 100000), pagesDay: num(r.pagesDay, DEF.reader.pagesDay, 10, 1000000) },
-    out: { perAddrDay: num(ou.perAddrDay, DEF.out.perAddrDay, 1, 100), perAddrDayAll: num(ou.perAddrDayAll, DEF.out.perAddrDayAll, 1, 500), allHour: num(ou.allHour, DEF.out.allHour, 10, 100000), bounceHour: num(ou.bounceHour, DEF.out.bounceHour, 3, 10000) },
+    out: { perAddrDay: num(ou.perAddrDay, DEF.out.perAddrDay, 1, 100), perAddrDayAll: num(ou.perAddrDayAll, DEF.out.perAddrDayAll, 1, 500), allHour: num(ou.allHour, DEF.out.allHour, 10, 100000), bounceHour: num(ou.bounceHour, DEF.out.bounceHour, 3, 10000),
+      custHour: num(ou.custHour, DEF.out.custHour, 5, 300), staffTextHour: num(ou.staffTextHour, DEF.out.staffTextHour, 2, 60), staffTextDay: num(ou.staffTextDay, DEF.out.staffTextDay, 3, 200), staffMailHour: num(ou.staffMailHour, DEF.out.staffMailHour, 3, 200), staffMailDay: num(ou.staffMailDay, DEF.out.staffMailDay, 5, 500) },
     pub: { perIpMin: num(p.perIpMin, DEF.pub.perIpMin, 3, 1000), perIpHour: num(p.perIpHour, DEF.pub.perIpHour, 10, 100000), loginFails: num(p.loginFails, DEF.pub.loginFails, 3, 500), ipLoginFails: num(p.ipLoginFails, DEF.pub.ipLoginFails, 5, 5000),
       bodyKB: num(p.bodyKB, DEF.pub.bodyKB, 16, 8192), uploadMB: num(p.uploadMB, DEF.pub.uploadMB, 1, 50), errSpike: num(p.errSpike, DEF.pub.errSpike, 3, 10000) },
     alerts: { digestHour: num(a.digestHour, DEF.alerts.digestHour, 0, 23), weekly: a.weekly !== false, breakQuiet: a.breakQuiet === true }
@@ -517,6 +518,63 @@ async function outGuard(lk, o, info){
   } catch (e) {}
   return null;
 }
+/* patch SENDWALL (owner 12/22: "we need a safeguard for too many texts or emails to customers and to our employees that cannot happen no matter
+   what only things meant to be sent"): THE LAST WALL. pause.js asks it right before a text / e-mail really leaves (after the night hold, so a
+   message held for 7 AM is counted once, when it goes). It works even when 🛡 is switched off, whatever part of the CRM sends. Counts are
+   shared by every server (the counter table, else one gc_guard row). The rules:
+     customer, automatic   the same message to the same person: once in 24 hours · more than custHour in an hour to all customers → every
+                           automatic customer send STOPS until an Admin resumes it (🛡 Security)
+     customer, by a person the same message to the same person within 2 minutes (a double tap) goes once
+     employee              the same message at most twice in 10 minutes; at most staffTextHour / staffTextDay texts and staffMailHour /
+                           staffMailDay e-mails to one person (the thing itself is still in the CRM). An answer to their own text: 40 an hour
+     emergencies / on-call never held by a count; only a loop (the same words to one phone more than 5 times in 10 minutes) stops
+     sign-in codes, a text a person typed, subs (their own rules above): not touched
+   → null (send) or { fake, why } (not sent). failed(): the provider refused it → a retry may go. */
+async function wallHit(k, win, n){
+  const v = await D.hit(k, win, n);
+  if (HITS_RPC !== false || !sbKey()) return v;
+  try { let out = 0; const now = Math.floor(D.now() / 1000), b = Math.floor(now / win), id = h(k + '|' + win);
+    const r = await D.cas('mg_wall', cur => { const o = obj(cur); Object.keys(o).forEach(x => { if (!(o[x] && o[x][0] > now)) delete o[x]; }); const c = o[id]; out = (c ? c[1] : 0) + (n == null ? 1 : n); o[id] = [(b + 1) * win, out]; return o; });
+    return r && r.ok ? Math.max(v, out) : v; } catch (e) { return v; }
+}
+function wallKey(lk, o, a){ return h(a) + ':' + msgSig(lk, o); }
+async function wall(lk, o, info){
+  info = info || {}; const meta = obj(info.meta), addrs = outAddrs(lk, o); if (!lk || !addrs.length) return null;
+  let out = DEF.out; try { out = Object.assign({}, DEF.out, (await settings()).out); } catch (e) {}
+  const stop = async (why, key, label, sev) => { try { await incident('send-wall', key, label, sev || 'high'); } catch (e) {} return { fake: fakeOut(lk, why), why: why }; };
+  const staff = !!info.staffOnly || info.tag === 'staff', auto = info.auto ? s(info.auto.kind) || 'automatic' : '', code = isCode(lk, o, info) || info.tag === 'reply';
+  const words = lk === 'sms' ? s(new URLSearchParams(typeof o.body === 'string' ? o.body : '').get('Body')) : '';
+  if (info.tag === 'emergency' || meta.emergency || meta.oncall || (staff && /🚨|🆘|\bEMERGENCY\b/.test(words))) {
+    for (const a of addrs) if (await wallHit('w:e:' + wallKey(lk, o, a), 600) > 5) return stop('the same emergency message 5 times in 10 minutes', h(a), 'An emergency message was repeating to one phone — the repeats were stopped');
+    return null;
+  }
+  if (info.tag === 'manual' || code) return null;
+  if (staff) {
+    for (const a of addrs) {
+      if (meta.answer) { if (await wallHit('w:a:' + h(a), 3600) > 40) return stop('too many answers to one phone this hour', h(a), 'The text assistant was answering one phone in a loop — stopped for the hour'); continue; }
+      if (await wallHit('w:s2:' + wallKey(lk, o, a), 600) > 2) return stop('the same message to this person a moment ago', h(a), 'The same staff message was repeating — the repeats were stopped');
+      const t = lk === 'sms', hr = await wallHit('w:sh:' + lk + h(a), 3600), dy = await wallHit('w:sd:' + lk + h(a), 86400);
+      if (hr > (t ? out.staffTextHour : out.staffMailHour) || dy > (t ? out.staffTextDay : out.staffMailDay)) return stop('this person’s limit for ' + (t ? 'texts' : 'e-mails') + ' is reached — it is in the CRM', h(a), 'One employee was getting too many ' + (t ? 'texts' : 'e-mails') + ' — the rest stay in the CRM');
+    }
+    return null;
+  }
+  if (isSubMail(lk, o, info)) return null;
+  const mine = addrs.filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a)); if (!mine.length) return null;
+  const byItself = !!(auto || ctxKind() || meta.mainFive || meta.apptWelcome);
+  for (const a of mine) {
+    const k = wallKey(lk, o, a), win = byItself ? 86400 : 120, n = await wallHit('w:c:' + win + k, win), f = await wallHit('w:cf:' + win + k, win, 0);
+    if (n - f > 1) return stop('this customer already got this exact message', h(a), 'The same message was about to go to one customer twice — the second was stopped', 'medium');
+  }
+  if (byItself) {
+    let S = {}; try { S = await state(); } catch (e) {}
+    if (S.outPaused) return { fake: fakeOut(lk, 'automatic sends paused by the guard (🛡 Security)'), why: 'out paused' };
+    const n = await wallHit('w:ch', 3600);
+    if (n > out.custHour) { try { await setState(x => { if (x.outPaused) return undefined; x.outPaused = { at: new Date(D.now()).toISOString(), why: n + ' automatic customer messages in one hour (limit ' + out.custHour + ')' }; }); } catch (e) {}
+      return stop('too many automatic customer messages this hour — paused', 'all', 'Automatic customer messages stopped: more than ' + out.custHour + ' in one hour. An Admin resumes them in 🛡 Security', 'critical'); }
+  }
+  return null;
+}
+async function wallFailed(lk, o, info){ try { for (const a of outAddrs(lk, o)) { const k = wallKey(lk, o, a); await wallHit('w:cf:86400' + k, 86400); await wallHit('w:cf:120' + k, 120); } } catch (e) {} }
 /* mail-events.js: a bounce / complaint storm pauses automatic sends */
 async function onDelivery(evt){
   const t = low(evt && evt.type); if (!/bounced|complained/.test(t)) return null;
@@ -667,4 +725,4 @@ async function unlockFinish(email, code, ip){
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
 module.exports = { codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };
