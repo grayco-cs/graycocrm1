@@ -524,6 +524,7 @@ function onClick(ev){
   /* 🗑 Cancel on a schedule page: a second tap, no pop-up dialog */
   var cb = t.closest('.gc-pmf-sheet [data-pmf-a="cancel"]');
   if (cb) {
+    if (typeof W._gcSheet === 'function') return;   /* patch CANCELONCE: the "Cancel it?" sheet asks, once */
     if (!cb.classList.contains('gc-ps-arm')) { stop(ev); cb.classList.add('gc-ps-arm'); cb.setAttribute('data-ps-was', cb.textContent); cb.textContent = '🗑 Tap again to take it off the schedule for everyone'; return; }
     var oc = W.confirm; W.confirm = function(){ return true; }; later(function(){ if (W.confirm !== oc) W.confirm = oc; }, 0);   /* the second tap is the yes */
     return;

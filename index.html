@@ -127791,8 +127791,8 @@ function tick(){
     if (!box) { box = D.createElement('div'); box.setAttribute('data-revcheck', '1'); box.style.cssText = 'font-size:11px;line-height:1.35;margin-top:3px;font-weight:600'; tile.appendChild(box); }
     var warn = r.copies.length > 0;
     box.style.color = warn ? '#b45309' : '#64748b';
-    box.textContent = (warn ? '⚠ ' + r.copies.length + ' CRM invoice' + (r.copies.length === 1 ? '' : 's') + ' look like a copy of a QuickBooks one · ' : '✓ ') + 'QuickBooks ' + money(r.qb) + (r.crm > 0.5 ? ' · CRM-only ' + money(r.crm) + ' (' + r.nCrm + ')' : '');
-    box.title = warn ? 'Same customer and amount as a QuickBooks invoice: ' + r.copies.slice(0, 8).map(function(c){ return s(c.client || c.customer) + ' ' + money(num(c.amt)) + ' ' + s(c.date).slice(0, 10); }).join('; ') : 'QuickBooks invoices + invoices made in the CRM that are not in QuickBooks yet';
+    box.textContent = (warn ? '⚠ ' + r.copies.length + ' CRM invoice' + (r.copies.length === 1 ? '' : 's') + ' look like a copy of an imported one · ' : '✓ ') + 'Imported ' + money(r.qb) + (r.crm > 0.5 ? ' · Made here ' + money(r.crm) + ' (' + r.nCrm + ')' : '');   /* patch REVWORDS */
+    box.title = warn ? 'Same customer and amount as an imported invoice: ' + r.copies.slice(0, 8).map(function(c){ return s(c.client || c.customer) + ' ' + money(num(c.amt)) + ' ' + s(c.date).slice(0, 10); }).join('; ') : 'Imported invoices + invoices made in the CRM';
   } catch (e) {}
 }
 setInterval(tick, 3000); setTimeout(tick, 1500);
@@ -323191,6 +323191,7 @@ function onClick(ev){
   /* 🗑 Cancel on a schedule page: a second tap, no pop-up dialog */
   var cb = t.closest('.gc-pmf-sheet [data-pmf-a="cancel"]');
   if (cb) {
+    if (typeof W._gcSheet === 'function') return;   /* patch CANCELONCE: the "Cancel it?" sheet asks, once */
     if (!cb.classList.contains('gc-ps-arm')) { stop(ev); cb.classList.add('gc-ps-arm'); cb.setAttribute('data-ps-was', cb.textContent); cb.textContent = '🗑 Tap again to take it off the schedule for everyone'; return; }
     var oc = W.confirm; W.confirm = function(){ return true; }; later(function(){ if (W.confirm !== oc) W.confirm = oc; }, 0);   /* the second tap is the yes */
     return;

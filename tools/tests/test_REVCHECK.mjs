@@ -17,7 +17,7 @@ const money = t => +String(t || '').replace(/[^0-9.]/g, '');
 try {
   const d = await H.computer('REVCHECK', { build });
   ok(await H.signIn(d, owner, 120000), 'the owner signs in on the desk computer');
-  const got = await H.waitFor(d, () => { const b = document.querySelector('[data-revcheck]'); return b && /QuickBooks \$[1-9]/.test(b.textContent) && ((window._crm && (window._crm.invs || window._crm.invoices)) || []).length > 100 ? 1 : 0; }, null, 180000);
+  const got = await H.waitFor(d, () => { const b = document.querySelector('[data-revcheck]'); return b && /Imported \$[1-9]/.test(b.textContent) && ((window._crm && (window._crm.invs || window._crm.invoices)) || []).length > 100 ? 1 : 0; }, null, 180000);
   await H.sleep(5000);
   const r = await d.ev(() => {
     const b = document.querySelector('[data-revcheck]'); if (!b) return null;
@@ -27,7 +27,7 @@ try {
   });
   console.log('    tile: ' + (r && r.val) + ' · line: ' + (r && r.line));
   ok(!!got && r && r.lab, 'the line sits under Revenue (billed) on the Company dashboard', r);
-  const m = /QuickBooks \$([\d,]+)(?: · CRM-only \$([\d,]+))?/.exec(r && r.line || '');
+  const m = /Imported \$([\d,]+)(?: · Made here \$([\d,]+))?/.exec(r && r.line || '');
   const parts = m ? money(m[1]) + (m[2] ? money(m[2]) : 0) : -1;
   ok(m && Math.abs(parts - money(r.val)) <= 2, 'QuickBooks + CRM-only add up to the tile (' + parts + ' vs ' + (r && r.val) + ')', r);
   ok(r && r.calc && r.calc.copies.length > 0 && /^⚠/.test(r.line) && /look like a copy/.test(r.line), 'the 11/19 data (before the cleanup) → amber ⚠ "CRM invoices look like a copy of a QuickBooks one", listed on hover', r && { line: r.line, title: r.title });

@@ -264,6 +264,7 @@ try {
   await pm.ev(() => window._gcPmField.item('SCHc')); await sleep(400);
   await tap(pm, '.gc-pmf-sheet [data-pmf-a="cancel"]'); await sleep(400);
   if (await pm.ev(() => !!document.querySelector('.gc-pmf-sheet [data-pmf-a="cancel"].gc-ps-arm'))) { await tap(pm, '.gc-pmf-sheet [data-pmf-a="cancel"]'); }   /* patch PHONESIMPLE: 🗑 Cancel = a second tap */
+  await pm.page().getByText('🗑 Cancel it', { exact: true }).first().tap({ timeout: 5000 }).catch(() => {});   /* CANCELONCE: one question, then it is off */
   await sleep(1500);
   ok(await until(() => !cloudSched().some(x => x.id === 'SCHc')), 'cancelled: the walkthrough is off the schedule in the database');
 
