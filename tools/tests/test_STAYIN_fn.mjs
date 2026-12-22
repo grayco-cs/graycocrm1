@@ -2,10 +2,12 @@
 // (netlify/functions/_lib/autoclockout.js, run by x10-scheduled.js). Made-up people and a mocked Supabase (gc_kv and the lead-inbox
 // store, compare-and-set on updated_at) in this process; nothing leaves this computer.
 //   A. before 5 PM Central nothing happens
-//   B. after 5 PM: an hourly person idle 30+ min is clocked out AT THEIR LAST ACTIVITY (crew row gc_timeclock_<e-mail> and the office's
-//      "timesheets"), marked "auto clock-out (left after 5 PM)"; last activity before 5 PM → 5:00 PM (never earlier); still active,
-//      salaried, owner, pay-record says salary, no activity row, typed in by the office, 🚨 call-out → untouched
-//   C. idempotent (a second run changes nothing); a later run catches the person who was still active
+//   B. the owner's rule of 12/14 (patch PAYREVIEW, replaces "at the last activity"): an hourly person still clocked in with no CRM
+//      activity AFTER 5 PM is clocked out AT 5:00 PM once the idle minutes after 5 PM have passed (crew row gc_timeclock_<e-mail> and
+//      the office's "timesheets"), marked "auto clock-out (left after 5 PM)", with a "Check clock-out" card for the office. Worked after
+//      5 PM, or clocked in after 5 PM → never clocked out, one card the next morning. Salaried, owner, pay-record says salary, typed in
+//      by the office, 🚨 call-out → untouched
+//   C. idempotent (a second run changes nothing); the person who worked late stays clocked in all evening
 //   D. a stale page writing its own later clock-out with no activity then → put back; with activity then → theirs stands
 //   E. the office's edit stands (no note); the next morning (6 AM) one To-Do of their own, never twice
 //   F. the setting (Payroll → Settings autoOutIdleMin) and the ⚡ switch (OFF → held, nothing changed)
@@ -83,7 +85,13 @@ const USERS = [
   { id: 'u5', name: 'Owner Demo', email: 'owner@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },
   { id: 'u6', name: 'Paula Profile', email: 'paula@grayco-cs.com', role: 'Field', payType: 'hourly', active: true },   /* payroll profile says salary */
   { id: 'u7', name: 'Nate Noact', email: 'nate@grayco-cs.com', role: 'Field', payType: 'hourly', active: true },
-  { id: 'u8', name: 'Manny Manual', email: 'manny@grayco-cs.com', role: 'Field', payType: 'hourly', active: true }];
+  { id: 'u8', name: 'Manny Manual', email: 'manny@grayco-cs.com', role: 'Field', payType: 'hourly', active: true },
+  { id: 'u9', name: 'Lena Late', email: 'lena@grayco-cs.com', role: 'Field', payType: 'hourly', active: true }];
+/* the office's "Check clock-out" cards (✅ Approvals), wherever the row lives */
+const cards = () => { const out = []; for (const m of Object.values(T)) for (const row of m.values()) { let v = row.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { continue; } }
+  (Array.isArray(v) ? v : [v]).forEach(x => { if (x && x.kind === 'clockout_review') out.push(x); }); } return out; };
+const cardFor = id => cards().filter(c => JSON.stringify(c).includes(id));
+const own = () => (kv('gc_office_tasks') || []).filter(t => t.kind === 'auto_clockout');   /* the people's own morning notes (the cards' To-Dos are the office's) */
 function seed(opt){
   opt = opt || {};
   T.gc_kv.clear(); T.gc_lead_inbox_kv.clear();
@@ -94,9 +102,10 @@ function seed(opt){
   put('gc_timeclock_hank_grayco_cs_com', [entry('TS_H', 'Hank Crew'), entry('TS_H0', 'Hank Crew', { date: '2026-12-07', clockOut: '17:05' })]);
   put('gc_timeclock_holly_grayco_cs_com', [entry('TS_L', 'Holly Hourly')]);
   const ts = [entry('TS_O', 'Olivia Office'), entry('TS_S', 'Sam Salary'), entry('TS_W', 'Owner Demo'), entry('TS_P', 'Paula Profile'), entry('TS_N', 'Nate Noact'),
-    entry('TS_M', 'Manny Manual', { manual: true }), entry('TS_E', 'Manny Manual', { emergency: true, clockIn: '19:00' }), entry('TS_H', 'Hank Crew')];   /* the office merged Hank's punch in too */
+    entry('TS_M', 'Manny Manual', { manual: true }), entry('TS_E', 'Manny Manual', { emergency: true, clockIn: '19:00' }), entry('TS_H', 'Hank Crew'),
+    entry('TS_X', 'Lena Late', { clockIn: '17:30', actualIn: '17:28' })];   /* the office merged Hank's punch in too */
   put('timesheets', opt.textShape ? JSON.stringify(ts) : ts);
-  act(D1, 'hank@grayco-cs.com', '478-700,1000-1062', '17:42');
+  act(D1, 'hank@grayco-cs.com', '478-700,960-1002', '16:42');
   act(D1, 'olivia@grayco-cs.com', '480-1070', '17:50');
   act(D1, 'holly@grayco-cs.com', '470-902', '15:02');
   ['sam', 'owner', 'paula', 'manny'].forEach(n => act(D1, n + '@grayco-cs.com', '480-500', '08:20'));
@@ -109,63 +118,71 @@ let snap = JSON.stringify([...T.gc_kv.values()]);
 let r = await run(D1, '16:50');
 ok(r && r.idle && JSON.stringify([...T.gc_kv.values()]) === snap, '4:50 PM: nothing read or changed', r);
 
-section('B. after 5 PM: idle 30 min → out at the last activity');
+section('B. no CRM activity after 5 PM → out AT 5:00 PM (owner 12/14, patch PAYREVIEW)');
+snap = JSON.stringify(kv('timesheets'));
+r = await run(D1, '17:20');
+ok(r.out === 0 && JSON.stringify(kv('timesheets')) === snap && !findE('gc_timeclock_hank_grayco_cs_com', 'TS_H').clockOut && !cards().length, '5:20 PM: not decided yet (30 minutes after 5 PM have to pass)', r);
 r = await run(D1, '18:15');
 let h = findE('gc_timeclock_hank_grayco_cs_com', 'TS_H'), ht = findE('timesheets', 'TS_H');
-ok(h.clockOut === '18:00' && h.autoOut === true && h.autoOutWhy === 'auto clock-out (left after 5 PM)' && h.autoOutLast === '17:42' && h.autoOutIdleMin === 30, 'Hank (crew row): clocked out at 5:42 PM — his last activity, not 6:15', h);
-ok(ht.clockOut === '18:00' && ht.autoOut === true, 'the same entry in the office\'s "timesheets" too', ht);
+ok(h.clockOut === '17:00' && h.autoOut === true && h.autoOutWhy === 'auto clock-out (left after 5 PM)' && h.autoOutLast === '16:42' && h.autoOutIdleMin === 30, 'Hank (crew row), last activity 4:42 PM: clocked out at 5:00 PM, not 6:15; last activity kept for the office', h);
+ok(ht.clockOut === '17:00' && ht.autoOut === true, 'the same entry in the office\'s "timesheets" too', ht);
 ok(Date.parse(h.updatedAt) === NOW && h.manual === false, 'save stamp = now (the newer copy wins every merge); still not "manual"', h);
 ok(findE('gc_timeclock_hank_grayco_cs_com', 'TS_H0').clockOut === '17:05' && !findE('gc_timeclock_hank_grayco_cs_com', 'TS_H0').autoOut, 'his earlier, closed day untouched');
 let l = findE('gc_timeclock_holly_grayco_cs_com', 'TS_L');
-ok(l.clockOut === '15:30' && l.autoOutLast === '15:02', 'Holly, last activity 3:02 PM → 3:30 PM (rounded up to the half hour), last activity kept for the office', l);
-ok(!findE('timesheets', 'TS_O').clockOut, 'Olivia, active 25 min ago → still clocked in');
+ok(l.clockOut === '17:00' && l.autoOutLast === '15:02', 'Holly, last activity 3:02 PM → 5:00 PM (never docked back to 3 PM), last activity kept for the office', l);
+ok(!findE('timesheets', 'TS_O').clockOut, 'Olivia worked after 5 PM (last 5:50 PM) → still clocked in');
+ok(!findE('timesheets', 'TS_X').clockOut && !cardFor('TS_X').length, 'Lena clocked in at 5:28 PM → not clocked out, no card that evening');
 ok(['TS_S', 'TS_W', 'TS_P'].every(id => !findE('timesheets', id).clockOut && !findE('timesheets', id).autoOut), 'salaried / owner / payroll profile says salary → never clocked out');
-ok(!findE('timesheets', 'TS_N').clockOut, 'hourly with no activity row that day → nothing (cannot be known)');
+const n1 = findE('timesheets', 'TS_N');
+ok(n1.clockOut === '17:00' && n1.autoOut === true && n1.autoOutLast === '', 'hourly with no activity row that day → 5:00 PM too (the card lets the office fix it)', n1);
+ok(['TS_H', 'TS_L', 'TS_N'].every(id => cardFor(id).length === 1) && cards().length === 3, 'one "Check clock-out" card for the office per auto clock-out', cards().map(c => c.title || c.id));
 ok(!findE('timesheets', 'TS_M').clockOut && !findE('timesheets', 'TS_E').clockOut, 'typed in by the office / 🚨 call-out → untouched');
-ok(r.out === 2 && r.active === 1 && r.noActivity === 1 && r.idleMin === 30, 'the run\'s report', r);
+ok(r.out === 3 && r.active === 1 && r.noActivity === 1 && r.cards === 3 && r.idleMin === 30, 'the run\'s report', r);
 let log = ikv('gc_auto_clockout_log_2026-12') || [];
-ok(log.length === 2 && log.some(x => x.id === 'TS_H' && x.out === '18:00' && x.email === 'hank@grayco-cs.com' && x.where.length === 2), 'kept in the service-only record (lead-inbox store)', log);
+ok(log.length === 3 && log.some(x => x.id === 'TS_H' && x.out === '17:00' && x.email === 'hank@grayco-cs.com' && x.where.length === 2), 'kept in the service-only record (lead-inbox store)', log);
 ok(!T.gc_kv.has('gc_auto_clockout_log_2026-12'), 'the record is not in gc_kv (staff never read others\' clock times there)');
 
-section('C. idempotent; the still-active person later');
+section('C. idempotent; the person who worked late');
 const atH = at('gc_timeclock_hank_grayco_cs_com'), atT = at('timesheets');
 r = await run(D1, '18:17');
-ok(r.out === 0 && at('gc_timeclock_hank_grayco_cs_com') === atH && at('timesheets') === atT && (ikv('gc_auto_clockout_log_2026-12') || []).length === 2, 'a second run changes nothing', r);
+ok(r.out === 0 && at('gc_timeclock_hank_grayco_cs_com') === atH && at('timesheets') === atT && (ikv('gc_auto_clockout_log_2026-12') || []).length === 3 && cards().length === 3, 'a second run changes nothing (no second card)', r);
 r = await run(D1, '18:25');
 let o = findE('timesheets', 'TS_O');
-ok(o.clockOut === '18:00' && o.autoOut === true, 'Olivia idle 35 min at 6:25 → out at 5:50 PM', o);
+ok(!o.clockOut && !o.autoOut && !cardFor('TS_O').length, 'Olivia idle 35 min at 6:25 → still not clocked out: she worked after 5 PM, the office sets the time', o);
 
 section('D. a stale page writes over it');
 { const v = kv('gc_timeclock_hank_grayco_cs_com'); v.find(e => e.id === 'TS_H').clockOut = '21:00'; v.find(e => e.id === 'TS_H').updatedAt = new Date(cst(D1, '21:00')).toISOString(); put('gc_timeclock_hank_grayco_cs_com', v); }
 r = await run(D1, '21:04');
 h = findE('gc_timeclock_hank_grayco_cs_com', 'TS_H');
-ok(h.clockOut === '18:00' && h.autoOut === true && r.restored === 1, 'no CRM activity near 9 PM → 5:42 PM put back', [h, r]);
-act(D1, 'olivia@grayco-cs.com', '480-1070,1250-1258', '20:58');
-{ const v = kv('timesheets'); v.find(e => e.id === 'TS_O').clockOut = '21:00'; v.find(e => e.id === 'TS_O').updatedAt = new Date(cst(D1, '21:00')).toISOString(); put('timesheets', v); }
+ok(h.clockOut === '17:00' && h.autoOut === true && r.restored === 1, 'no CRM activity near 9 PM → 5:00 PM put back', [h, r]);
+act(D1, 'nate@grayco-cs.com', '1250-1258', '20:58');
+{ const v = kv('timesheets'); v.find(e => e.id === 'TS_N').clockOut = '21:00'; v.find(e => e.id === 'TS_N').updatedAt = new Date(cst(D1, '21:00')).toISOString(); put('timesheets', v); }
 r = await run(D1, '21:06');
-o = findE('timesheets', 'TS_O');
-ok(o.clockOut === '21:00' && o.autoOut === false && o.autoOutWas === '18:00' && r.kept === 1, 'she came back and worked until 9 PM → her 9:00 PM stands (no longer marked auto)', [o, r]);
+let nn = findE('timesheets', 'TS_N');
+ok(nn.clockOut === '21:00' && nn.autoOut === false && nn.autoOutWas === '17:00' && r.kept === 1, 'Nate came back and worked until 9 PM → his 9:00 PM stands (no longer marked auto)', [nn, r]);
 
 section('E. the office\'s edit stands; the next-morning To-Do');
 { const v = kv('gc_timeclock_holly_grayco_cs_com'); Object.assign(v[0], { clockOut: '16:30', manual: true, updatedAt: new Date(cst(D1, '21:10')).toISOString() }); put('gc_timeclock_holly_grayco_cs_com', v); }
 r = await run(D1, '21:12');
 ok(findE('gc_timeclock_holly_grayco_cs_com', 'TS_L').clockOut === '16:30', 'the office set Holly to 4:30 PM → kept');
 r = await run(D2, '05:50');
-ok(!(kv('gc_office_tasks') || []).length, 'no note before 6 AM');
+ok(!own().length, 'no note before 6 AM');
 r = await run(D2, '06:30');
-let tasks = kv('gc_office_tasks') || [];
+let tasks = own();
 const th = tasks.find(t => (t.assignees || []).includes('hank@grayco-cs.com'));
-ok(tasks.length === 1 && th && th.personal === true && /clocked out automatically at 6:00 PM — fix it if that's wrong/.test(th.label) && th.forUser === 'hank@grayco-cs.com', 'Hank: one To-Do of his own, "…at 6:00 PM — fix it if that\'s wrong"', tasks);
-ok(!tasks.some(t => /olivia|holly/.test(JSON.stringify(t.assignees))), 'no note for the one who kept working (Olivia) or the one the office fixed (Holly)');
+ok(tasks.length === 1 && th && th.personal === true && /clocked out automatically at 5:00 PM — fix it if that's wrong/.test(th.label) && th.forUser === 'hank@grayco-cs.com', 'Hank: one To-Do of his own, "…at 5:00 PM — fix it if that\'s wrong"', tasks);
+ok(!tasks.some(t => /olivia|holly|nate|lena/.test(JSON.stringify(t.assignees))), 'no note for those who kept working (Olivia, Nate), came in late (Lena) or the one the office fixed (Holly)');
+o = findE('timesheets', 'TS_O');
+ok(!o.clockOut && cardFor('TS_O').length === 1 && !findE('timesheets', 'TS_X').clockOut && cardFor('TS_X').length === 1, 'the next morning: Olivia (worked late) and Lena (came in after 5 PM) are still not clocked out — one card each for the office', cards().map(c => c.title || c.id));
 r = await run(D2, '06:32');
-ok((kv('gc_office_tasks') || []).length === 1, 'never twice');
+ok(own().length === 1 && cards().length === 5, 'never twice (note and cards)', [own().length, cards().length]);
 
 section('F. the setting and the ⚡ switch');
 seed({ settings: { autoOutIdleMin: 60 } });
+r = await run(D1, '17:45');
+ok(!findE('gc_timeclock_hank_grayco_cs_com', 'TS_H').clockOut && r.idleMin === 60, 'autoOutIdleMin 60: 5:45 PM → Hank still clocked in', r);
 r = await run(D1, '18:15');
-ok(!findE('gc_timeclock_hank_grayco_cs_com', 'TS_H').clockOut && r.idleMin === 60, 'autoOutIdleMin 60: Hank idle 33 min → still clocked in', r);
-r = await run(D1, '18:45');
-ok(findE('gc_timeclock_hank_grayco_cs_com', 'TS_H').clockOut === '18:00', '… idle 63 min → out at 5:42 PM');
+ok(findE('gc_timeclock_hank_grayco_cs_com', 'TS_H').clockOut === '17:00', '… 6:15 PM → out at 5:00 PM');
 seed({ off: true });
 snap = JSON.stringify([...T.gc_kv.values()].filter(x => x.key !== 'gc_auto_held'));
 r = await run(D1, '18:15');
@@ -177,13 +194,13 @@ section('G. yesterday\'s left-over; pieces; shape');
 seed({ textShape: true });
 r = await run(D2, '06:20');
 h = findE('gc_timeclock_hank_grayco_cs_com', 'TS_H');
-ok(h.clockOut === '18:00' && h.autoOut, 'a punch left open yesterday is closed at that day\'s last activity the next morning', h);
-ok(typeof T.gc_kv.get('timesheets').value === 'string' && findE('timesheets', 'TS_O').clockOut === '18:00', '"timesheets" kept as text stays text');
+ok(h.clockOut === '17:00' && h.autoOut, 'a punch left open yesterday is closed at 5:00 PM the next morning', h);
+ok(typeof T.gc_kv.get('timesheets').value === 'string' && findE('timesheets', 'TS_N').clockOut === '17:00', '"timesheets" kept as text stays text');
 seed();
 put('timesheets__manifest', { chunked: true, count: 2, total: 8, at: '2026-12-08T10:00:00Z' });
 const tsAt = at('timesheets');
 r = await run(D1, '18:15');
-ok(at('timesheets') === tsAt && r.timesheetsChunked === true && findE('gc_timeclock_hank_grayco_cs_com', 'TS_H').clockOut === '18:00', '"timesheets" in pieces: not edited (signatures); the crew row still is', r);
+ok(at('timesheets') === tsAt && r.timesheetsChunked === true && findE('gc_timeclock_hank_grayco_cs_com', 'TS_H').clockOut === '17:00', '"timesheets" in pieces: not edited (signatures); the crew row still is', r);
 
 section('H. no texts, no e-mails');
 ok(!EXT.length, 'nothing left for Twilio / Resend / anywhere', EXT);

@@ -64,7 +64,8 @@ function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 function ph10(v){ const d = s(v).replace(/\D/g, ''); const x = d.length === 11 && d[0] === '1' ? d.slice(1) : d; return /^[2-9]\d{9}$/.test(x) ? x : ''; }
 function okEmail(e){ return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(s(e)); }
-function usd(n){ n = Number(n) || 0; return '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function usd(n){ n = Number(typeof n === 'string' ? n.replace(/[$,\s]/g, '') : n) || 0;   /* "$5,000.00" is 5000, never $0.00 */
+  return '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function clip(v, n){ v = s(v).replace(/\s+/g, ' '); return v.length > n ? v.slice(0, n - 1) + '…' : v; }
 function groupOf(kind){ return GROUP[s(kind)] || 'money'; }
 /* the stored setting → a clean list ([] = Portal, the default) */

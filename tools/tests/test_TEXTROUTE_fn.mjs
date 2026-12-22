@@ -30,6 +30,7 @@ const J = (status, body) => ({ ok: status >= 200 && status < 300, status, header
 const setKv = (k, v) => KV.set(k, { value: v, updated_at: stamp() });
 const getKv = k => { let v = (KV.get(k) || {}).value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; };
 const OUTSIDE = [];
+const bells = e => (getKv('gc_staff_bell') || []).filter(x => x && x.to === e);
 global.fetch = async function(url, init = {}){
   const u = new URL(url), m = (init.method || 'GET').toUpperCase();
   await new Promise(r => setImmediate(r));
@@ -152,7 +153,8 @@ world();
   ok(msgOf('SMq2').pid === 'PJA' && msgOf('SMq1').pid === 'PJA', 'the answer AND the first text are on the Poplar job now', [msgOf('SMq1'), msgOf('SMq2')].map(m => m && m.pid));
   ok(r2.route.to.indexOf('steven.test@grayco-cs.com') >= 0, 'routed to that job\'s PM (Steven Park)', r2.route);
   const cells = SMS.filter(x => x.To === '+19015550111');
-  ok(cells.length === 1 && /4410|Poplar/.test(cells[0].Body), 'the job\'s PM gets the text on his cell, labelled with the job (📱 Text alerts, as today)', SMS.map(x => [x.To, x.Body.slice(0, 90)]));
+  /* PMTEXTSTRICT (owner 12/22): a PM is texted only for an assignment, an admin's follow-up or an emergency naming him — a customer's text is his 🔔 */
+  ok(cells.length === 0 && bells('steven.test@grayco-cs.com').some(b => /4410|Poplar/.test(b.title)), 'the job\'s PM gets it in his CRM bell, labelled with the job — no text to his cell', { sms: SMS.map(x => [x.To, x.Body.slice(0, 90)]), bell: bells('steven.test@grayco-cs.com') });
   ok(!SMS.some(x => x.To === '+19015550122'), 'the other PM is not told');
   const back = custBodies('9015552001');
   ok(back.length === 1 && back[0] === TR.GOT, 'one thanks back: "' + TR.GOT + '"', back);
@@ -221,7 +223,7 @@ world();
   SMS.length = 0; NOW += 60000;
   const r2 = await inbound(TWOJOBS, 'the one at 22 Elm', 'SMw2');
   ok(r2.textRoute.action === 'job' && r2.textRoute.pid === 'PJB' && msgOf('SMw1').pid === 'PJB' && msgOf('SMw2').pid === 'PJB', 'both texts on Elm Kitchen', r2.textRoute);
-  ok(r2.route.to.indexOf('other.test@grayco-cs.com') >= 0 && SMS.some(x => x.To === '+19015550122'), 'Elm Kitchen\'s PM hears', r2.route);
+  ok(r2.route.to.indexOf('other.test@grayco-cs.com') >= 0 && bells('other.test@grayco-cs.com').some(b => /Elm/.test(b.title)) && !SMS.some(x => x.To === '+19015550122'), 'Elm Kitchen\'s PM hears in the CRM bell (no text)', { route: r2.route, bell: bells('other.test@grayco-cs.com') });
   ok(custBodies(TWOJOBS).length === 1 && custBodies(TWOJOBS)[0] === TR.GOT, 'one thanks', custBodies(TWOJOBS));
   SMS.length = 0; NOW += 60000;
   const r3 = await inbound(TWOJOBS, 'I need a quote for another project at my rental', 'SMw3');

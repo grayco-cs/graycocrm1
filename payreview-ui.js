@@ -63,6 +63,13 @@ var DN7 = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Sa
 W._gcPaySchedule = function(){ var sc = sched(); return { weekStartDay: sc.weekStartDay, payLagDays: sc.payLagDays, endDay: sc.endDay, payDay: sc.payDay, label: sc.label, freq: 'biweekly', anchor: sc.anchor }; };
 W._gcPayHoursCutoff = function(){ return sched().endDay; };
 var NOTICE_KEY = 'gc_pay_w2weekly_notice';
+function fromCloud(v){
+  try {
+    if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.keys(v).length) return;   /* nothing read: keep what we have */
+    remember(v);
+    if (((v.weekStartDay != null && v.weekStartDay !== '') || (v.hoursCutoffDay != null && v.hoursCutoffDay !== '')) && W._gcPaySetSchedule) W._gcPaySetSchedule(v);
+  } catch (e) {}
+}
 function freqOf(p){ return CORE.payFreqOf(p || {}); }
 function freqLabel(p){ return freqOf(p) === 'weekly' ? 'Every week (1099)' : 'Every 2 weeks (26/yr)'; }
 function freqOptionsHtml(p){
@@ -93,6 +100,10 @@ function wrapPay(){
   var p = P(); if (!p || p.__pbwWrapped) return !!p;
   if (typeof p.profiles === 'function') { var rd = p.profiles; p.profiles = function(){ return Promise.resolve(rd.apply(this, arguments)).then(function(list){ if (!Array.isArray(list)) return list; var n = CORE.normalizeFreqs(list); noteFixed(n.fixed.length); return list;   /* counted, never changed in place (no sync write); every screen reads a W-2 as every 2 weeks */ }); }; }
   if (typeof p.saveProfiles === 'function') { var sv = p.saveProfiles; p.saveProfiles = function(list){ var n = 0; if (Array.isArray(list)) list.forEach(function(x){ var was = x && String(x.period || x.frequency || '').toLowerCase(); if (CORE.fixFreq(x) && was === 'weekly') n++; }); noteFixed(n); return sv.apply(this, arguments); }; }
+  /* ANCHOREV (12/22): the first period start an admin saved was kept only on the computer that saved it — every other computer used the
+     default pay weeks. Now every read of the payroll settings brings it (and the work week) to this computer. */
+  ['settings', 'get'].forEach(function(fn){ var rd = p[fn]; if (typeof rd !== 'function') return;
+    p[fn] = function(k){ return Promise.resolve(rd.apply(this, arguments)).then(function(v){ if (fn === 'settings' || (p.K_SET && k === p.K_SET)) fromCloud(v); return v; }); }; });
   p.__pbwWrapped = true; return true;
 }
 /* the Pay structures screen (one frequency per person): W-2 → every 2 weeks; weekly is refused for a W-2 */
@@ -120,7 +131,7 @@ function wrapFreqFns(){
   }
 }
 wrapPay(); wrapFreqFns();
-(W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ wrapPay(); wrapFreqFns(); }, 2600);
+(W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ wrapPay(); wrapFreqFns(); try { if (canSee() && P().settings) P().settings().catch(function(){}); } catch (e) {} }, 2600);
 
 /* Payroll → Settings: the first period start (admin) */
 function settingsRowHtml(set, CSS){

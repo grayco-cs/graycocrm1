@@ -139,12 +139,32 @@ if (process.env.UPDATE === '1') {
   process.exit(0);
 }
 const G = JSON.parse(fs.readFileSync(SNAP, 'utf8'));
+/* answers changed on purpose after the snapshot (patch OWNWEEK, owner 12/9, _lib/notifyprefs.js roleOf / defaults): the Superintendent, the
+   Mitigation Manager and the Marketing Manager get their position's alerts instead of "every e-mail list"; an owner's emergency TEXT default is gone */
+const DECIDED = {
+  'owner · notifyprefs.defaults.text': 'newAll,on',
+  'inactive_admin · notifyprefs.defaults.text': 'newAll,on',
+  'mitigation_manager · notifyprefs.roleOf': 'mitigation',
+  'mitigation_manager · notifyprefs.defaults.text': 'emerg,newMine,on',
+  'mitigation_manager · notifyprefs.defaults.mail': 'approvals,assigned,emerg,routed',
+  'superintendent · notifyprefs.roleOf': 'super',
+  'superintendent · notifyprefs.defaults.text': 'newMine,on',
+  'superintendent · notifyprefs.defaults.mail': 'approvals,assigned,routed',
+  'marketing_manager · notifyprefs.roleOf': 'marketing',
+  'marketing_manager · notifyprefs.defaults.mail': 'approvals,routed'
+};
 console.log('== server');
 G.fixtures.forEach(id => {
   if (!server[id]) { ok(false, 'fixture ' + id + ' is gone'); return; }
-  Object.keys(G.server[id]).forEach(k => ok(JSON.stringify(server[id][k]) === JSON.stringify(G.server[id][k]), id + ' · ' + k + ' unchanged', { was: G.server[id][k], now: server[id][k] }));
+  Object.keys(G.server[id]).forEach(k => { const want = DECIDED[id + ' · ' + k] !== undefined ? DECIDED[id + ' · ' + k] : G.server[id][k];
+    ok(JSON.stringify(server[id][k]) === JSON.stringify(want), id + ' · ' + k + (want === G.server[id][k] ? ' unchanged' : ' = the owner\'s 12/9 rule (OWNWEEK)'), { want, now: server[id][k] }); });
 });
-ok(JSON.stringify(officeKinds) === JSON.stringify(G.officeKinds), 'office-kinds lists unchanged');
+/* approval kinds added on purpose after the snapshot — each with its patch / owner date (see _lib/office-kinds.js). Any other kind added, moved or lost is a FAIL */
+const KINDS_ADDED = {
+  office: ['pchoice_submit' /* PORTALCHOICES */, 'lead_good_text', 'customer_welcome' /* APPRINBOX, owner 12/13 */, 'pay_draft', 'clockout_review' /* PAYREVIEW, owner 12/14 */, 'dup_review' /* NODUPES, owner 12/17 */],
+  adminOnly: ['lead_source', 'lead_source_adj' /* LEADSRC: the owner's lead-source decisions */] };
+const kindsWant = { office: G.officeKinds.office.concat(KINDS_ADDED.office).sort(), adminOnly: G.officeKinds.adminOnly.concat(KINDS_ADDED.adminOnly).sort(), adminOnlyRe: G.officeKinds.adminOnlyRe };
+ok(JSON.stringify(officeKinds) === JSON.stringify(kindsWant), 'office-kinds lists = the snapshot + the kinds added on purpose', officeKinds);
 console.log('== client');
 let same = 0, gone = 0, added = 0;
 Object.keys(G.client).forEach(k => {

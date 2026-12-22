@@ -41,9 +41,8 @@ const C = require(BUILD + '/tools/adppay_block.js');
 const pad = n => String(n).padStart(2, '0'), ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const TODAY = ymd(new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' })));
 const add = (ds, n) => { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
-const CRS = C.crsOf({ cutoffDay: 3, payDay: 5, weeksAfter: 0 });
-const R = C.weeklyPayDate(TODAY, CRS);                  /* the next sub run Friday — also the ADP anchor pay date */
-const CFG = C.cfgOf({ adp: { anchorPayDate: R, coCode: 'DM1', fileNos: { 'P-crew': '000201', 'P-none': '000202', 'P-pm': '000203' } } });
+const R = add(TODAY, (5 - new Date(TODAY + 'T12:00:00').getDay() + 7) % 7);                  /* the next sub run Friday — also the ADP anchor pay date */
+const CFG = C.cfgOf({ adp: { anchorPayDate: R, lagDays: 2, coCode: 'DM1', fileNos: { 'P-crew': '000201', 'P-none': '000202', 'P-pm': '000203' } } });
 const PER = C.periodFor(CFG, R);
 const D1 = add(PER.end, -3), D2 = add(PER.end, -2);
 
@@ -62,13 +61,18 @@ cset('payrollProfiles', [
 cset('timesheets', [
   { id: 'T1', user: 'Casey Crew', date: D1, clockIn: '07:00', clockOut: '15:00' },
   { id: 'T2', user: 'Casey Crew', date: D2, clockIn: '07:00', clockOut: '17:00' }]);
-cset('payrollRuns', []); cset('payrollSettings', { companyName: 'Demo Co LLC', adp: { anchorPayDate: R, coCode: 'DM1', fileNos: CFG.fileNos } });
+/* the ADP numbers come only from the APPROVED run (owner 12/14) */
+cset('payrollRuns', [{ id: 'RUN-1', from: PER.start, to: PER.end, payDate: PER.payDate, status: 'approved', approvedBy: 'Tess Owner', approvedAt: new Date().toISOString(), lines: [
+  { userId: 'P-crew', name: 'Casey Crew', payType: 'hourly', hours: 18, otHours: 0, rate: 25, gross: 450 },
+  { userId: 'P-none', name: 'Nolan Nohours', payType: 'hourly', hours: 0, otHours: 0, rate: 20, gross: 0 },
+  { userId: 'P-1099', name: 'Cora Contract', payType: 'contractor_1099', taxType: '1099', gross: 1000 }] }]);
+cset('payrollSettings', { companyName: 'Demo Co LLC', payAnchorStart: add(R, -15), payAnchorConfirmed: true, /* the CRM's one every-2-weeks schedule (PAYREVIEW): a Thursday, paid that second Friday */ adp: { anchorPayDate: R, companies: [{ id: 'construction', coCode: 'DM1' }], companyOf: { 'P-crew': 'construction', 'P-none': 'construction' }, fileNos: CFG.fileNos } });
 const SUBS = [{ id: 'SB1', company: 'Weekly Demo Roofing', name: 'Weekly Demo Roofing' }, { id: 'SB2', company: 'Biweekly Demo Framing', name: 'Biweekly Demo Framing', payTerms: 'nextpayroll' },   /* the sub's existing pay terms */
   { id: 'SB3', company: 'Manual Demo Hauling', name: 'Manual Demo Hauling' }];
 cset('subs', SUBS); cset('vendors', []);
 const INV = [
-  { id: 'IW', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'W-1', amt: 1500, status: 'approved', recvDate: add(R, -2), date: add(R, -2) },     /* Wednesday */
-  { id: 'IT', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'T-1', amt: 700, status: 'approved', recvDate: add(R, -1), date: add(R, -1) },      /* Thursday */
+  { id: 'IW', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'W-1', amt: 1500, status: 'approved', recvDate: add(R, -9), date: add(R, -9) },     /* Wednesday: the next week's Friday (owner 12/14) */
+  { id: 'IT', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'T-1', amt: 700, status: 'approved', recvDate: add(R, -8), date: add(R, -8) },      /* Thursday */
   { id: 'IB', type: 'sub', sub: 'Biweekly Demo Framing', invNum: 'B-1', amt: 900, status: 'approved', recvDate: add(R, -9), date: add(R, -9) }       /* a Wednesday 9 days back */
 ];
 cset('invs', INV); cset('invoices', INV);
@@ -89,17 +93,17 @@ let tabs = await A.ev(() => [...document.querySelectorAll('#gc-payroll-mount [da
 ok(tabs[0] === 'adp' && tabs[1] === 'subrun' && tabs.includes('run'), 'Payroll opens with 🏦 ADP hand-off first (Run Payroll kept)', tabs);
 let txt = await body();
 ok(/ADP not connected yet — use the export file/.test(txt), '"ADP not connected yet — use the export file"');
-ok(/Every 2 weeks/.test(txt) && txt.includes('Anchor pay date ' + R), 'every 2 weeks from the anchor pay date', txt.slice(0, 2500));
+ok(/Every 2 weeks/.test(txt) && txt.includes('First period starts ' + add(R, -15)) && /Confirmed with ADP/.test(txt), 'every 2 weeks from the CRM\'s one pay schedule (first period start, confirmed)', txt.slice(0, 2500));
 ok(await A.ev(id => !!document.querySelector('[data-adp-per="' + id + '"]'), PER.id), 'the current period is listed', PER);
 
 console.log('B. the input sheet');
 await A.ev(p => document.querySelector('[data-adp="open"][data-pay="' + p + '"]').click(), R);
 await waitFor(A, () => !!document.querySelector('[data-adp-period]'), null, 30000);
 const rows = await A.ev(() => [...document.querySelectorAll('[data-adp-row]')].map(tr => ({ key: tr.getAttribute('data-adp-row'), inc: tr.querySelector('[data-inc]').checked,
-  reg: (tr.querySelector('[data-f="regHours"]') || {}).value, flags: tr.querySelector('[data-adp-rowflags]').textContent })));
+  reg: (x => x ? (x.value != null && x.tagName === 'INPUT' ? x.value : x.textContent) : tr.children[3].textContent)(tr.querySelector('[data-f="regHours"]')).trim(), flags: tr.querySelector('[data-adp-rowflags]').textContent })));
 const by = k => rows.find(r => r.key === k) || {};
 ok(by('P-crew').reg === '18' && by('P-crew').flags === '', 'hours from the time clock (8 + 10 = 18), no flag', by('P-crew'));
-ok(by('P-none').reg === '' && /No time-clock hours/.test(by('P-none').flags), 'no clock-ins → a flag, no hours made up', by('P-none'));
+ok(/^[0—–-]?$/.test(by('P-none').reg) && /No time-clock hours/.test(by('P-none').flags), 'no clock-ins → a flag, no hours made up', by('P-none'));
 ok(by('P-1099').inc === false, 'the 1099 contractor is left off the ADP file');
 ok(await A.ev(() => document.querySelector('[data-adp="to"][data-to="ready"]').disabled), 'Mark Ready is blocked while a flag is open');
 await A.ev(() => { [...document.querySelectorAll('[data-adp-row]')].forEach(tr => { if (tr.querySelector('[data-adp-rowflags]').textContent) tr.querySelector('[data-f="notes"]').value = tr.getAttribute('data-adp-row') === 'P-none' ? 'on leave this period' : 'checked with ADP'; }); document.querySelector('[data-adp="save"]').click(); });

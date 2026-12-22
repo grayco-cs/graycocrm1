@@ -92,8 +92,10 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
   console.log('2. a lead nobody has after 48 h → the head estimator (fallback Owner 1), logged, once');
   {
     fresh(); T = Date.parse('2026-12-10T16:00:00Z');
-    setKv('gc_lead_inbox', [web('LI-a1', { receivedAt: iso(T - 49 * H) }), web('LI-a2', { receivedAt: iso(T - 47 * H) }), web('LI-a3', { receivedAt: iso(T - 50 * H), pm: 'Pat Miller', pmEmail: EM.pat }),
-      web('LI-a4', { receivedAt: iso(T - 30 * 864e5) })]);
+    /* owner 12/19 (roleassign.js rule C): "Just commercial [for] 48 hours. Residential jobs go to unassigned where anyone can get it" */
+    const com = (id, o) => web(id, Object.assign({ type: 'Commercial' }, o));
+    setKv('gc_lead_inbox', [com('LI-a1', { receivedAt: iso(T - 49 * H) }), com('LI-a2', { receivedAt: iso(T - 47 * H) }), com('LI-a3', { receivedAt: iso(T - 50 * H), pm: 'Pat Miller', pmEmail: EM.pat }),
+      com('LI-a4', { receivedAt: iso(T - 30 * 864e5) }), web('LI-r1', { receivedAt: iso(T - 49 * H) })]);
     SMS.length = 0;
     /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): the old lead_auto48 switch (default OFF, held) is gone. The 48-hour rule now always runs in the 10-minute tick
        (out.roleRules): a lead nobody assigned in 48 h → the Lead Estimator ROLE, logged "48-hour rule (nobody assigned it)", one 🔔 key rule:est:<id>; no estimator → nobody (it opens in 🙋 Unclaimed), never Owner 1. */
@@ -105,6 +107,7 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
     ok(a1.assignedBy === RA.RULES.est.by && (a1.notes || []).some(n => n.indexOf(RA.RULES.est.by) >= 0) && a1.roleRule && a1.roleRule.to === EM.est, 'logged on the lead: "' + RA.RULES.est.by + '"', { by: a1.assignedBy, notes: a1.notes });
     ok(!item('LI-a2').estimator && !item('LI-a2').pm, 'the 47 h lead: not yet');
     ok(item('LI-a3').pm === 'Pat Miller' && !item('LI-a3').estimator, 'a lead a person has: left alone');
+    ok(!item('LI-r1').estimator && !item('LI-r1').pm && !item('LI-r1').roleRule, 'a 49 h RESIDENTIAL lead: nobody is given it (it stays in Unclaimed)', item('LI-r1'));
     ok(!item('LI-a4').estimator, 'a 30-day-old lead: left alone (no backlog burst)');
     ok(bellOf(EM.est).some(b => b.key === 'rule:est:LEADIN-a1'), 'the estimator gets a 🔔', bellOf(EM.est));
     ok(!toPh(O1).length && !toPh(O2).length, 'no text to the Owners about it', SMS.map(x => x.To));
@@ -112,12 +115,12 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
     T += 10 * 60e3; r = await BI._lib.releaseHolds([]);
     ok(!(r.roleRules && r.roleRules.assigned) && SMS.length === n0 && bellOf(EM.est).filter(b => b.key === 'rule:est:LEADIN-a1').length === 1, 'the next run: nothing again (once)', r.roleRules);
     /* the CRM copy has a person → never */
-    setKv('gc_lead_inbox', (getKv('gc_lead_inbox') || []).concat([web('LI-a5', { receivedAt: iso(T - 60 * H) })]));
+    setKv('gc_lead_inbox', (getKv('gc_lead_inbox') || []).concat([com('LI-a5', { receivedAt: iso(T - 60 * H) })]));
     r = await BI._lib.releaseHolds([{ id: 'LEADIN-a5', inboxId: 'LI-a5', name: 'a5', pm: 'Pat Miller', pmEmail: EM.pat }]);
     ok(!item('LI-a5').estimator && !item('LI-a5').roleRule, 'assigned in the CRM → left alone', item('LI-a5'));
     /* no estimator at all → BEFORE: Owner 1. AFTER: nobody (the lead opens in 🙋 Unclaimed) */
     USERS = [U.ann, U.ben, U.off, U.pat]; STAFF = { [EM.o1]: ['admin', 'Ann Owner'], [EM.o2]: ['admin', 'Ben Owner'], [EM.off]: ['office', 'Olive Office'], [EM.pat]: ['Project Manager', 'Pat Miller'] };
-    fresh(); setKv('gc_lead_inbox', [web('LI-b1', { receivedAt: iso(T - 49 * H) })]); SMS.length = 0;
+    fresh(); setKv('gc_lead_inbox', [com('LI-b1', { receivedAt: iso(T - 49 * H) })]); SMS.length = 0;
     r = await BI._lib.releaseHolds([]);
     const b1 = item('LI-b1');
     ok(!b1.pm && !b1.estimator && !b1.roleRule, 'no estimator → nobody is assigned (not Owner 1)', { pm: b1.pm, est: b1.estimator });
@@ -137,27 +140,33 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
     let box = {}; AP.D.collect = async () => ({ box: JSON.parse(JSON.stringify(box)), base: 'https://crm.grayco-cs.com', data: { users: USERS }, money: [] });
     await AP.run({});   /* the first run only takes note */
     T += 10 * 60e3;
-    box = { [EM.pat]: [{ key: 'ap2:c1', title: 'Change order for 12 Oak', sub: 'Oak job', raw: { id: 'c1', kind: 'change_order', createdAt: iso(T) } }] };
+    box = { [EM.o1]: [{ key: 'ap2:c1', title: 'Change order for 12 Oak', sub: 'Oak job', raw: { id: 'c1', kind: 'change_order', createdAt: iso(T) } }] };
     let r = await AP.run({});
-    ok(!toPh(PAT).length && !pushes.length, 'a normal approval → no text, no push', { sms: toPh(PAT).map(x => x.Body), pushes });
-    ok(bellOf(EM.pat).some(b => b.key === 'appr:ap2:c1'), 'a 🔔 for it', bellOf(EM.pat));
+    ok(!toPh(O1).length && !pushes.length, 'a normal approval → no text, no push', { sms: toPh(O1).map(x => x.Body), pushes });
+    ok(bellOf(EM.o1).some(b => b.key === 'appr:ap2:c1'), 'a 🔔 for it', bellOf(EM.o1));
     T += 15 * 60e3; r = await AP.run({});
-    ok(!toPh(PAT).length && bellOf(EM.pat).filter(b => b.key === 'appr:ap2:c1').length === 1, 'the next run: still no text, still one 🔔');
+    ok(!toPh(O1).length && bellOf(EM.o1).filter(b => b.key === 'appr:ap2:c1').length === 1, 'the next run: still no text, still one 🔔');
     T += 15 * 60e3;
-    box[EM.pat].push({ key: 'ap2:c2', title: 'Payment reminder to send', sub: 'Elm job', raw: { id: 'c2', kind: 'payment_reminder', meta: { sendBy: iso(T + 2 * H) }, createdAt: iso(T) } });
+    box[EM.o1].push({ key: 'ap2:c2', title: 'Payment reminder to send', sub: 'Elm job', raw: { id: 'c2', kind: 'payment_reminder', meta: { sendBy: iso(T + 2 * H) }, createdAt: iso(T) } });
     r = await AP.run({});
-    ok(toPh(PAT).length === 1 && /Payment reminder/.test(toPh(PAT)[0].Body), 'an approval due in 2 h → ONE text', { sms: toPh(PAT).map(x => x.Body), r });
+    ok(toPh(O1).length === 1 && /Payment reminder/.test(toPh(O1)[0].Body), 'an approval due in 2 h → ONE text', { sms: toPh(O1).map(x => x.Body), r });
     T += 15 * 60e3; r = await AP.run({}); T += 15 * 60e3; r = await AP.run({});
-    ok(toPh(PAT).length === 1, 'never texted again');
+    ok(toPh(O1).length === 1, 'never texted again');
     /* a deadline 6 h out → bell now, one text once it is within 4 h */
-    box[EM.pat].push({ key: 'ap2:c3', title: 'Send the bid to the GC', sub: 'Clinic', raw: { id: 'c3', kind: 'bid_email', meta: { sendBy: iso(T + 6 * H) }, createdAt: iso(T) } });
+    box[EM.o1].push({ key: 'ap2:c3', title: 'Send the bid to the GC', sub: 'Clinic', raw: { id: 'c3', kind: 'bid_email', meta: { sendBy: iso(T + 6 * H) }, createdAt: iso(T) } });
     T += 10 * 60e3; r = await AP.run({});
-    ok(toPh(PAT).length === 1 && bellOf(EM.pat).some(b => b.key === 'appr:ap2:c3'), 'due in 6 h → 🔔 only for now');
+    ok(toPh(O1).length === 1 && bellOf(EM.o1).some(b => b.key === 'appr:ap2:c3'), 'due in 6 h → 🔔 only for now');
     T += 2.5 * H; r = await AP.run({});
-    ok(toPh(PAT).length === 2 && /Send the bid/.test(toPh(PAT)[1].Body), 'within 4 h of its deadline → one text', toPh(PAT).map(x => x.Body));
-    box[EM.pat].push({ key: 'ap2:c4', title: 'Emergency dry-out crew', sub: 'Pine', raw: { id: 'c4', kind: 'po', emergency: true, createdAt: iso(T) } });
+    ok(toPh(O1).length === 2 && /Send the bid/.test(toPh(O1)[1].Body), 'within 4 h of its deadline → one text', toPh(O1).map(x => x.Body));
+    box[EM.o1].push({ key: 'ap2:c4', title: 'Emergency dry-out crew', sub: 'Pine', raw: { id: 'c4', kind: 'po', emergency: true, createdAt: iso(T) } });
     T += 15 * 60e3; r = await AP.run({});
-    ok(toPh(PAT).length === 3, 'an emergency approval → one text', toPh(PAT).map(x => x.Body));
+    ok(toPh(O1).length === 3, 'an emergency approval → one text', toPh(O1).map(x => x.Body));
+    /* OWNWEEK (owner 12/9: "Office gets NO texts for now") and PMTEXTSTRICT (owner 12/22): the same urgent approval for the office or a PM → the CRM only, never a text */
+    const c5 = e => [{ key: 'ap2:c5:' + e.slice(0, 3), title: 'Payment reminder to send', sub: 'Elm job', raw: { id: 'c5', kind: 'payment_reminder', meta: { sendBy: iso(T + 2 * H) }, createdAt: iso(T) } }];
+    box = { [EM.pat]: c5(EM.pat), [EM.off]: c5(EM.off) };
+    T += 15 * 60e3; r = await AP.run({});
+    ok(!toPh(OFF).length && r.sent.some(x => x.email === EM.off && x.how === 'crm'), 'the office, an approval due in 2 h → the ✅ Approvals card, no text', { sms: toPh(OFF).map(x => x.Body), r });
+    ok(!toPh(PAT).length && bellOf(EM.pat).some(b => /Payment reminder/.test(b.title)), 'a PM, an approval due in 2 h → 🔔 only, no text', { sms: toPh(PAT).map(x => x.Body), bell: bellOf(EM.pat), r });
     ok(TR.apprUrgent({ raw: { urgency: 'asap' } }, T) === 'urgent' && TR.apprUrgent({ raw: { urgency: 'soon' } }, T) === '' && TR.apprUrgent({ raw: { meta: { due: iso(T + 30 * H) } } }, T) === '', 'apprUrgent: asap yes, "soon" / due tomorrow no');
   }
 
@@ -203,8 +212,10 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
   {
     fresh(); T = Date.parse('2026-12-10T16:00:00Z'); SMS.length = 0;
     let r = await SA.notify({ type: 'system', only: [EM.pat], text: 'Bid from Acme Roofing wins over the estimate pick on Oak job', link: 'https://crm.grayco-cs.com/#projects', thread: 'notice:job' });
-    ok(r.sent === 0 && r.stMode === 'bell' && !toPh(PAT).length, 'n_job → Bell only, no text', r);
+    ok(r.sent === 0 && !toPh(PAT).length, 'n_job to a PM → no text', r);
     ok(bellOf(EM.pat).length === 1, 'one 🔔');
+    r = await SA.notify({ type: 'system', only: [EM.off], text: 'Bid from Acme Roofing wins over the estimate pick on Oak job', link: 'https://crm.grayco-cs.com/#projects', thread: 'notice:job' });
+    ok(r.sent === 0 && r.stMode === 'bell' && !toPh(OFF).length && bellOf(EM.off).length === 1, 'n_job to the office → Bell only, no text', r);
     ok(ST.modeOf({ modes: { n_job: 'text' } }, 'n_job') === 'bell', 'a panel saved before 12/11 (every row "Text") → the new default, Bell only');
     ok(ST.modeOf({ modes: { n_job: 'text' }, dv: 2 }, 'n_job') === 'text', 'an Admin who chooses Text from now on keeps it');
     const v = ST.view({}), row = id => v.rows.find(x => x.id === id);

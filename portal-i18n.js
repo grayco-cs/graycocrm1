@@ -595,6 +595,14 @@ var D = {
 'Your insurance claim': ['Su reclamo de seguro', 'مطالبة التأمين الخاصة بك', '您的保险理赔', '保険請求', 'Yêu cầu bảo hiểm của bạn', '보험 청구'],
 'Leave a review': ['Deje una reseña', 'اترك تقييمًا', '写评价', 'レビューを書く', 'Để lại đánh giá', '리뷰 남기기'],
 'Maintenance plans': ['Planes de mantenimiento', 'خطط الصيانة', '保养计划', 'メンテナンスプラン', 'Gói bảo trì', '유지보수 플랜'],
+/* ── 📲 how they want to hear from us (portal-reach.js) ── */
+'📲 How should we keep you updated?': ['📲 ¿Cómo le avisamos?', '📲 كيف تفضّل أن نبقيك على اطلاع؟', '📲 您希望我们如何通知您？', '📲 ご連絡方法をお選びください', '📲 Bạn muốn nhận thông tin cập nhật bằng cách nào?', '📲 어떤 방법으로 소식을 받으시겠어요?'],
+'Everything is always here in your portal. Want a text or an e-mail too when something needs you — like an estimate to review and sign?': ['Todo está siempre aquí en su portal. ¿Quiere también un mensaje de texto o un correo cuando algo lo necesite, como un presupuesto para revisar y firmar?', 'كل شيء متوفر دائمًا هنا في بوابتك. هل ترغب أيضًا في رسالة نصية أو بريد إلكتروني عندما يحتاج أمر ما إليك، مثل عرض سعر للمراجعة والتوقيع؟', '所有内容始终都在您的门户中。当有事项需要您处理时（例如需要审阅和签署的报价），您是否也想收到短信或电子邮件？', 'すべての情報はいつでもこのポータルで確認できます。見積書の確認・署名など、ご対応が必要なときに、テキストメッセージやメールでもお知らせしますか？', 'Mọi thứ luôn có sẵn trong cổng của bạn. Bạn có muốn nhận thêm tin nhắn hoặc e-mail khi có việc cần bạn xử lý, chẳng hạn như một báo giá cần xem và ký không?', '모든 내용은 언제나 이 포털에 있습니다. 검토하고 서명할 견적서처럼 고객님의 확인이 필요할 때 문자나 이메일로도 알려 드릴까요?'],
+'Text me too': ['Enviarme textos también', 'أرسلوا لي رسالة نصية أيضًا', '也给我发短信', 'テキストメッセージでも受け取る', 'Nhắn tin cho tôi nữa', '문자로도 받기'],
+'E-mail me too': ['Enviarme correos también', 'أرسلوا لي بريدًا إلكترونيًا أيضًا', '也给我发电子邮件', 'メールでも受け取る', 'Gửi e-mail cho tôi nữa', '이메일로도 받기'],
+'Portal only is fine': ['Solo el portal está bien', 'البوابة وحدها تكفي', '只用门户即可', 'ポータルだけで大丈夫です', 'Chỉ cần cổng là đủ', '포털만으로 충분합니다'],
+'Saved — thank you!': ['¡Guardado, gracias!', 'تم الحفظ — شكرًا لك!', '已保存 — 谢谢！', '保存しました。ありがとうございます！', 'Đã lưu — cảm ơn bạn!', '저장되었습니다. 감사합니다!'],
+'Not saved — please try again.': ['No se guardó; inténtelo de nuevo.', 'لم يتم الحفظ — يُرجى المحاولة مرة أخرى.', '未保存 — 请重试。', '保存できませんでした。もう一度お試しください。', 'Chưa lưu được — vui lòng thử lại.', '저장되지 않았습니다. 다시 시도해 주세요.'],
 'This document is in English.': ['Este documento está en inglés.', 'هذا المستند باللغة الإنجليزية.', '此文件为英文。', 'この書類は英語です。', 'Tài liệu này bằng tiếng Anh.', '이 문서는 영어로 되어 있습니다.']
 };
 /* ═══ the engine ═══════════════════════════════════════════════════════════════════════════════════════════════════════

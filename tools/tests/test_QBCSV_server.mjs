@@ -37,6 +37,15 @@ export async function run({ ok, BUILD, M, PROJ }){
   };
   const fn = require(F);
   const call = (who, body, qb) => fn.handler({ httpMethod: 'POST', headers: Object.assign({ origin: 'https://crm.grayco-cs.com', authorization: 'Bearer staff:' + who }, qb === false ? {} : { 'x-qb-token': 'tok', 'x-qb-realm': '123456' }), body: JSON.stringify(body) }).then(r => ({ code: r.statusCode, j: JSON.parse(r.body) }));
+  /* today's rule (patch POPAPER / QBRETIRE, owner 12/13): the QuickBooks sync is retired — everyone is refused, whatever the plan record says, and nothing goes to QuickBooks */
+  for (const who of ['owner@grayco-cs.com', 'office@grayco-cs.com', 'crew@grayco-cs.com']) for (const op of ['status', 'lookup']) {
+    const g = await call(who, { op, items: [{ key: 'k1', kind: 'bill', num: '85378', files: true }] });
+    ok('E0 retired: ' + who.split('@')[0] + ' ' + op + ' → 403, module off', g.code === 403 && g.j.ok === false && g.j.gated === true && g.j.module === 'quickbooks', g);
+  }
+  ok('E0b retired: not one request to QuickBooks, no file stored', !CALLS.some(c => /intuit\.com$|files\.test/.test(c[1])) && !STORE.size, CALLS);
+  /* the code behind the switch stays read-only and safe: the switch is opened here, in this test only */
+  const FC = require(path.join(BUILD, 'features-core.js')), isOn0 = FC.isOn;
+  FC.isOn = (rec, id) => id === 'quickbooks' ? true : isOn0(rec, id);
   const st = await call('office@grayco-cs.com', { op: 'status' });
   ok('E1 the office may use it; status reads the QuickBooks company (read-only)', st.code === 200 && st.j.connected === true && st.j.company === 'Demo Builders LLC', st);
   const crew = await call('crew@grayco-cs.com', { op: 'status' });
@@ -63,5 +72,6 @@ export async function run({ ok, BUILD, M, PROJ }){
     const mt2 = M.matchJob({ memo: 'ROUGH IN', lines: r1.lines.map(l => ({ memo: l.desc, cust: l.customer })), side: 'cost' }, { projects: PROJ });
     ok('E12 … or the QuickBooks line\'s Customer (Customer:Job "Smith Garage") does', mt2.pid === 'PJ4', mt2);
   }
+  FC.isOn = isOn0;
   global.fetch = realFetch;
 }

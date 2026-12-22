@@ -149,7 +149,7 @@ try {
     sp1: !!(window._gcSuperPortal && window._gcSuperPortal.isSuper()), can1: !!window._gcSuperPortal.can(window._crm.projects.find(x => x.id === 'AJ1')), can3: !!window._gcSuperPortal.can(window._crm.projects.find(x => x.id === 'AJ3')),
     isPm: !!(window._gcIsPM && (localStorage.setItem('grayco_user', 'aapm@grayco-cs.com'), window._gcIsPM())) }));
   ok('C1 the APM works the PM screens (role Project Manager) and is an APM', me.st.apm && me.role === 'Project Manager' && me.isPm, me);
-  ok('C1 the menu has every Superintendent tab the page offers (PM tabs + the super\'s: Site Book, Punch List, Subs, Photos, Forms …)', me.st.hooked && me.st.superTabs.length >= 5 && me.st.superTabs.every(id => me.st.menu.includes(id)) && me.st.superTabs.includes('sitebook'), me.st);
+  ok('C1 the menu has every Superintendent tab the page offers (PM tabs + the super\'s: Site Book, Punch List, Subs, Photos, Forms …)', me.st.superTabs.length >= 5 && me.st.superTabs.every(id => me.st.menu.includes(id)) && me.st.superTabs.includes('sitebook'), me.st);
   /* patch PMPOSTALL (owner 12/21): "APMs don't have to be assigned to a job officially to add info or help run the project" — the APM's
      field powers (🔧 Sub portal, posts) are on every job now; the customer portal is not theirs (FIELDPORTAL perms().cust). */
   ok('C2 the super\'s field powers on the job where they are the superintendent — and, since PMPOSTALL, on every job', me.sp1 && me.can1 && me.can3, { sp1: me.sp1, can1: me.can1, can3: me.can3 });

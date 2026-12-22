@@ -151,10 +151,16 @@ function notifyPm(p, title, body){
   try { W._gcNotify(pm, { kind: 'job', link: '#projects', title: title, body: body || '' }); } catch (e) { warn(e); }
 }
 /* once per job + what: remembered on the job (awardSubNotes) */
-function onceNote(p, k, title, body){
+function onceNote(p, k, title, body, kind){   /* patch AWARDLIC */
   var notes = (p && p.awardSubNotes) || {}; if (notes[k]) return Promise.resolve(false);
-  return saveP(s(p.id), function(q){ q.awardSubNotes = Object.assign({}, q.awardSubNotes || {}); q.awardSubNotes[k] = nowIso(); }).then(function(ok){ if (ok) notifyPm(p, title, body); return ok; });
+  return saveP(s(p.id), function(q){ q.awardSubNotes = Object.assign({}, q.awardSubNotes || {}); q.awardSubNotes[k] = nowIso(); }).then(function(ok){ if (ok) notifyPm(p, title, body, kind); return ok; });
 }
+/* patch AWARDLIC: a licensed trade with no license on file is not awarded — the PM is told once; the next look after the license is on file awards it */
+function licGap(rs, trade){   /* '' = fine · else the trade's name (the CRM's own license list; one of the sub's records holding it is enough) */
+  try { var T = W._gcTrades, V = W._gcTradesVocab || undefined; if (!T || !T.licMissing) return ''; var t = T.split([s(trade)]), m = [];
+    for (var i = 0; i < rs.length; i++) { m = T.licMissing(t, rs[i] || {}, undefined, V); if (!m.length) return ''; } return m.length ? T.licLabel(m, 'en', V) : ''; } catch (e) { return ''; }
+}
+function licNote(pid, key, who, what){ var p = proj(pid); return onceNote(p, 'lic:' + key, s(p && p.name) + ' won — ' + who + ' is NOT awarded: no license on file for ' + what, 'Get their state license (number + file) on their Subs record. The award goes through by itself once it is on file.', 'jobstatus').then(function(){ return null; }); }
 
 /* ── the bid: stamps on the bid hub ── */
 function stamp(jobId, a, state, o){
@@ -247,7 +253,7 @@ function autoAward(pid, a, jobId){
   }).then(function(x){
     if (!x) return null;
     return saveP(pid, function(q){ var T = Object.assign({}, tradeSubs(q)), k = tkey(a.trade); if (T[k] && s(T[k].bidKey) === a.source + ':' + a.id) { T[k] = Object.assign({}, T[k], { appliedAt: nowIso(), rowId: x.rowId }); delete T[k].revertedAt; q.tradeSubs = T; } }).then(function(){ return x; });
-  }, function(e){ warn(e); return null; });
+  }, function(e){ warn(e); var lm = /No license on file for ([^.]+)\./.exec(s(e && e.message)); return lm ? licNote(pid, a.source + ':' + a.id, s(a.company) || s(a.name) || 'the selected sub', lm[1]) : null; });   /* patch AWARDLIC */
 }
 function revertBid(pid, a, jobId){
   var key = a.source + ':' + a.id;
@@ -312,6 +318,7 @@ function sweep(pid){
     Object.keys(T).forEach(function(k){
       var c = T[k]; if (!c || c.from !== 'estimate' || !s(c.subId) || (c.appliedAt && !c.revertedAt)) return;
       var sb = recById(c.subId); if (!sb) return;
+      var lg = licGap([sb, preferCrm(sb)], c.trade); if (lg) { steps.push(function(){ return licNote(pid, 'est:' + k + ':' + s(c.subId), s(sb.company) || s(sb.name) || 'the picked sub', lg); }); return; }   /* patch AWARDLIC */
       steps.push(function(){
         var e = chosenEst(pid), amt = subCost(e && e.lines, c.trade);   /* the sub's cost only when the line is a sub line */
         return putOnJob(pid, preferCrm(sb), { trade: c.trade, amount: amt, key: 'est:' + k, from: 'estimate', auto: true, via: 'estimate sub pick (job won)' }).then(function(x){

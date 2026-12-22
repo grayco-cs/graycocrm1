@@ -37,7 +37,8 @@ const PJC = job('PJC', 'Estimate Job', 'T703', { status: 'estimating' });
 const PJD = job('PJD', 'Direct Award Job', 'T704');
 const SUBA = { id: 'SUBalpha', name: 'Alpha Drywall LLC', company: 'Alpha Drywall LLC', email: 'office@alpha-crm.test', isSub: true, trade: 'Drywall', w9: true, coi: true, portalAliases: ['SBPalalphatest'] };
 const SBPA = { id: 'SBPalalphatest', name: 'Alpha Drywall LLC', company: 'Alpha Drywall LLC', email: 'al@alpha.test', isSub: true, trade: 'Drywall', bidPortalUserId: 'u_a' };
-const SUBE = { id: 'SUBecho', name: 'Echo Electric', company: 'Echo Electric', email: 'e@echo.test', isSub: true, trade: 'Electrical', w9: true, coi: true };
+const SUBE = { id: 'SUBecho', name: 'Echo Electric', company: 'Echo Electric', email: 'e@echo.test', isSub: true, trade: 'Electrical', w9: true, coi: true, license: 'TN-DEMO-1', files: [{ id: 'licE', kind: 'license', label: 'License', name: 'echo-license.pdf', ref: 'sb:crm-files/echo-license.pdf', licNumber: 'TN-DEMO-1' }] };   /* STALE (LICAWARD, owner 12/15): an Electrical / HVAC bid is only awarded with the license on file */
+const SUBH = { id: 'SUBhvac', name: 'Cool Demo Air', company: 'Cool Demo Air', email: 'h@cool.test', isSub: true, trade: 'HVAC', w9: true, coi: true };   /* no license on file */
 const SUBF = { id: 'SUBflr', name: 'Americas Best Flooring', company: 'Americas Best Flooring', email: 'f@abf.test', isSub: true, trade: 'Flooring', w9: true, coi: true };
 const SUBF2 = { id: 'SUBflr2', name: 'Fine Floors', company: 'Fine Floors', isSub: true, trade: 'Flooring' };
 const SUBP = { id: 'SUBpnt', name: 'Paint Pros', company: 'Paint Pros', isSub: true, trade: 'Paint' };
@@ -47,13 +48,13 @@ const EST = { id: 'EST_c1', pid: 'PJC', name: 'Estimate Job — v1', client: 'Pa
   { id: 'l3', desc: 'Interior paint', cat: 'Paint', type: 'labor', qty: 10, cost: 50 }] };
 W.H.resetCloud(); W.H.cset('schedule', []); W.H.cset('gc_automation_pause', { on: false });
 W.H.cset('users', [{ id: 'u-wesley', name: 'Wesley Johnson', email: OWN, role: 'Admin', payType: 'owner', active: true }, { id: 'u-pm', name: 'Demo PM', email: 'pm@grayco-cs.com', role: 'Project Manager', active: true }]);
-W.H.cset('projects', [PJA, PJB, PJC, PJD]); W.H.cset('vendors', [SUBA, SBPA, SUBE, SUBF, SUBF2, SUBP]); W.H.cset('subs', []); W.H.cset('estimates', [EST]);
+W.H.cset('projects', [PJA, PJB, PJC, PJD]); W.H.cset('vendors', [SUBA, SBPA, SUBE, SUBH, SUBF, SUBF2, SUBP]); W.H.cset('subs', []); W.H.cset('estimates', [EST]);
 DB.gc_staff.push({ email: OWN, name: 'Wesley Johnson', role: 'admin', active: true });
 const subU = (id, email, name, company, trade) => putRow('users', id, { id, role: 'sub', approved: true, email, name, company, trades: [trade], authUserId: 'auth-' + id }, { user_id: id, email });
-subU('u_a', 'al@alpha.test', 'Al Alpha', 'Alpha Drywall LLC', 'Drywall'); subU('u_e', 'e@echo.test', 'Ed Echo', 'Echo Electric', 'Electrical'); subU('u_n', 'nora@nova.test', 'Nora Nova', 'Nova Paint Co', 'Paint');
+subU('u_a', 'al@alpha.test', 'Al Alpha', 'Alpha Drywall LLC', 'Drywall'); subU('u_e', 'e@echo.test', 'Ed Echo', 'Echo Electric', 'Electrical'); subU('u_h', 'h@cool.test', 'Hal Cool', 'Cool Demo Air', 'HVAC'); subU('u_n', 'nora@nova.test', 'Nora Nova', 'Nova Paint Co', 'Paint');
 ACC[OWN] = { pw: 'Admin-Pass-1', id: 'auth-owner' }; TOK['tok-' + OWN] = OWN;
 const bjob = (id, title, x) => putRow('jobs', id, Object.assign({ id, title, status: 'open', visibility: 'private', draft: false, tradesPicked: true, postedAt: ago(100), postedBy: OWN, createdAt: ago(100), bidDueDate: '2026-12-20' }, x), { job_id: id });
-bjob('JA', 'Brinkley Demo', { crmProjectId: 'PJA', tradesSought: 'Drywall, Flooring, Electrical', poNumber: 'T701' });
+bjob('JA', 'Brinkley Demo', { crmProjectId: 'PJA', tradesSought: 'Drywall, Flooring, Electrical, HVAC', poNumber: 'T701' });
 bjob('JB', 'Won Later Job', { crmProjectId: 'PJB', tradesSought: 'Drywall', poNumber: 'T702' });
 bjob('JD', 'Direct Award Job', { crmProjectId: 'PJD', tradesSought: 'Paint', poNumber: 'T704' });
 bjob('JU', 'Unlinked Roof Job', { tradesSought: 'Roofing' });
@@ -61,6 +62,7 @@ bjob('JS', 'Server Rules Job', { tradesSought: 'Drywall' });
 const bidRow = (id, jobId, uid, email, name, company, trade, amount, x) => putRow('bids', id, Object.assign({ id, jobId, userId: uid, userEmail: email, userName: name, userCompany: company, trade, amount, submittedAt: ago(30) }, x || {}), { job_id: jobId, user_id: uid, email });
 bidRow('bA', 'JA', 'u_a', 'al@alpha.test', 'Al Alpha', 'Alpha Drywall LLC', 'Drywall', 12000, { accepted: true, acceptedAt: ago(20), acceptedBy: OWN });
 bidRow('bE', 'JA', 'u_e', 'e@echo.test', 'Ed Echo', 'Echo Electric', 'Electrical', 5000, { accepted: true, acceptedAt: ago(20), acceptedBy: OWN });
+bidRow('bH', 'JA', 'u_h', 'h@cool.test', 'Hal Cool', 'Cool Demo Air', 'HVAC', 6100, { accepted: true, acceptedAt: ago(20), acceptedBy: OWN });
 bidRow('bB', 'JB', 'u_a', 'al@alpha.test', 'Al Alpha', 'Alpha Drywall LLC', 'Drywall', 3300);
 const NEWB = { name: 'Sam Sample', company: 'Sample Paint Co', email: 'bids@sample-paint.test', phone: '901-555-0177' };   /* an e-mailed bid: not in the Subs list */
 DB.lkv.set('gc_sub_bids_email', { key: 'gc_sub_bids_email', value: [{ id: 'em1', jobId: 'JD', sub: NEWB, trade: 'Paint', amount: 7000, at: ago(30), subject: 'Paint bid', text: 'Paint, two coats.' }], updated_at: ago(30) });
@@ -137,6 +139,10 @@ const rA = (pa.subs || []).filter(r => r.subId === 'SUBalpha'), rE = (pa.subs ||
 ok('C5 the job WON → its selected bid awarded: one row, the CRM record (alias, not the SBP one), Awarded, trade, bidAmt = the bid, the shared shape', rA.length === 1 && rA[0].status === 'Awarded' && rA[0].trade === 'Drywall' && rA[0].bidAmt === '12000' && rA[0].award && rA[0].award.auto === true
   && ['id', 'subId', 'name', 'trade', 'bidAmt', 'status', 'w9', 'insured', 'addedBy', 'addedDate'].every(k => k in rA[0]) && !(pa.subs || []).some(r => r.subId === 'SBPalalphatest'), pa.subs);
 ok('C6 the sub already on the job: that row updated (Awarded, bidAmt), not duplicated', rE.length === 1 && rE[0].id === 'rE' && rE[0].status === 'Awarded' && rE[0].bidAmt === '5000', rE);
+/* LICAWARD on a won job: the HVAC bid has no license behind it → not awarded, and the PM hears it (it used to stay quiet) */
+await until(async () => (await notes()).some(n => /Cool Demo Air is NOT awarded: no license on file for HVAC/.test(n.title)), 20000);
+{ const nl = (await notes()).filter(n => /Cool Demo Air/.test(n.title)), p = await proj('PJA');
+  ok('C6b a selected HVAC bid with no license on file: NOT awarded when the job is won (no Awarded row, not in their portal, the bid not marked), the PM told once why', nl.length === 1 && nl[0].name === 'Demo PM' && !(p.subs || []).some(r => r.subId === 'SUBhvac' && r.status === 'Awarded') && !portalHas('PJA', SUBH) && !rowData('bids/bH').crmAwardedAt, { nl, subs: p.subs, bH: rowData('bids/bH') }); }
 await until(() => portalHas('PJA', SUBA) ? true : null, 15000);
 ok('C7 the job is in the subs\' portals (portal-access\'s job rule on the saved job)', portalHas('PJA', SUBA) && portalHas('PJA', SUBE), { a: portalHas('PJA', SUBA), e: portalHas('PJA', SUBE), subs: (cloudP('PJA') || {}).subs });
 let ba = rowData('bids/bA');
@@ -155,6 +161,7 @@ ok('C11 applied once: a second sync adds nothing, stamps nothing, tells nobody a
 const cur = rowData('bids/bB'); putRow('bids', 'bB', Object.assign({}, cur, { accepted: true, acceptedAt: new Date().toISOString(), acceptedBy: OWN }), { job_id: 'JB', user_id: 'u_a', email: 'al@alpha.test' });
 await C.ev(() => window._gcSys.bp.load(true));
 const pbRow = await until(async () => { const x = await rowsOf('PJB', 'SUBalpha'); return x.length && x[0].status === 'Awarded' ? x[0] : null; }, 30000);
+await until(() => portalHas('PJB', SUBA) ? true : null, 15000);   /* the row's save to the cloud follows the screen */
 ok('C12 a bid selected after the win → awarded right away on the next sync (row + their portal)', !!pbRow && pbRow.bidAmt === '3300' && portalHas('PJB', SUBA), pbRow);
 
 /* 🏆 an explicit award in the CRM of a bidder who is not in the Subs list (an e-mailed bid) */
@@ -217,6 +224,14 @@ const n3 = await until(async () => (await notes()).filter(n => /Estimate Job won
 nn = await notes();
 ok('C23 no pick for the Electrical sub package → the PM notice for that trade; none for Paint (our own labour)', n3 && n3.length === 1 && !nn.some(n => /Estimate Job won — no sub picked yet for: Paint/.test(n.title)), nn);
 ok('C24 the info line for an estimate pick says where it came from', /^Added automatically when the job was won \(estimate sub pick\) on /.test(await C.ev(r => window._gcAwardSub.infoLine(r), fRow)));
+/* the same rule for a sub picked in the estimate: no license → not awarded, the PM told; the license comes in → awarded by itself */
+await C.ev(() => window._gcAwardSub.setPick('PJC', 'HVAC', 'SUBhvac'));
+await until(async () => (await notes()).some(n => /Estimate Job won — Cool Demo Air is NOT awarded: no license on file for HVAC/.test(n.title)), 20000);
+ok('C24b an estimate pick for HVAC with no license on file is NOT awarded; the PM is told once', (await notes()).filter(n => /Estimate Job won — Cool Demo Air is NOT awarded/.test(n.title)).length === 1 && !(await rowsOf('PJC', 'SUBhvac')).some(r => r.status === 'Awarded') && !portalHas('PJC', SUBH), await rowsOf('PJC', 'SUBhvac'));
+await C.ev(() => window._setVendors(l => l.map(v => v.id === 'SUBhvac' ? Object.assign({}, v, { license: 'TN-DEMO-2', files: [{ id: 'licH', kind: 'license', label: 'License', name: 'cool-license.pdf', ref: 'sb:crm-files/cool-license.pdf', licNumber: 'TN-DEMO-2' }], updatedAt: new Date().toISOString() }) : v)));
+await sleep(1500); await C.ev(() => window._gcAwardSub.refresh(true));
+const hRow = await until(async () => (await rowsOf('PJC', 'SUBhvac')).find(r => r.status === 'Awarded'), 25000);
+ok('C24c the license is on file → awarded by itself on the next look', !!hRow && hRow.award.from === 'estimate', hRow);
 /* customers never see sub selections */
 const est = await C.ev(() => JSON.parse(JSON.stringify((window._gcEstimatesState || window._crm.estimates || []).find(e => e.id === 'EST_c1') || null)));
 const html = await C.ev(e => window._gcEstimateProposalHTML ? window._gcEstimateProposalHTML(e) : '', est);

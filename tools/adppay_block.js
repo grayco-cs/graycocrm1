@@ -312,7 +312,7 @@ async function render(body){
     + scheduleCard(cfg)
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay periods</div><table style="width:100%;border-collapse:collapse;"><thead><tr>'
     + ['Period', 'Pay date', 'Status', ''].map(function(h){ return '<th style="' + C.th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>'
-    + list.map(function(b){ var p = getPer(cfg, b); return perRow(p, p.payDate === payDateOnOrAfter(cfg, t, t)); }).join('')
+    + list.map(function(b){ var p = getPer(cfg, b); return perRow(p, (p.nominal || p.payDate) === payDateOnOrAfter(cfg, t, t)); }).join('')
     + '</tbody></table>'
     + (archive.length ? '<div style="margin-top:8px;"><button data-adp="archive" style="' + C.btn2 + '">' + (ST.showArchive ? 'Hide' : 'Show') + ' archive (' + archive.length + ')</button></div>'
       + (ST.showArchive ? '<table style="width:100%;border-collapse:collapse;margin-top:6px;"><tbody>' + archive.map(function(p){ return perRow(p, false); }).join('') + '</tbody></table>' : '') : '')

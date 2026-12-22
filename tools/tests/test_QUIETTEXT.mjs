@@ -16,7 +16,8 @@ let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.lo
 
 const USERS = [
   { name: 'Olive Owner', email: 'olive@grayco-cs.com', role: 'admin', phone: '901-555-0001', active: true },
-  { name: 'Pat Manager', email: 'pat@grayco-cs.com', role: 'Project Manager', phone: '901-555-0003', active: true }
+  { name: 'Pat Manager', email: 'pat@grayco-cs.com', role: 'Project Manager', phone: '901-555-0003', active: true },
+  { name: 'Faye Frontdesk', email: 'faye@grayco-cs.com', role: 'Office', phone: '901-555-0004', active: true }   /* the guard below is tested on office staff: a PM gets no notice texts at all (PMTEXTSTRICT, owner 12/22) */
 ];
 /* Thu 2026-12-10 16:00 UTC = 10 AM Central; 00:30 UTC Fri = 6:30 PM Central Thu */
 const DAY = Date.parse('2026-12-10T16:00:00Z'), EVE = Date.parse('2026-12-11T00:30:00Z'), LATE = Date.parse('2026-12-11T03:30:00Z');
@@ -54,7 +55,12 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   ok(QC.bellTodo(bellOf('pat@grayco-cs.com').concat(bellOf('pat@grayco-cs.com')), 'pat@grayco-cs.com').length === 1, 'bell → one To-Do line per key');
   // an old page sending the text path directly through smsalert (system / notice:job) → no text either
   r = await SA.notify({ type: 'system', only: ['pat@grayco-cs.com'], text: 'Sample attic repair won — no sub picked yet for: Scope of work: Pick one', link: 'https://crm.test/#projects', thread: 'notice:job' });
-  ok(r.sent === 0 && r.stMode === 'bell', 'smsalert: a job-status text → bell', r);
+  ok(r.sent === 0 && sent.length === 0 && bellOf('pat@grayco-cs.com').some(x => x.kind === 'jobstatus' && /Scope of work/.test(x.title)), 'smsalert: a job-status text to a PM → the bell, no text', { r, bell: bellOf('pat@grayco-cs.com') });
+  r = await SA.notify({ type: 'system', only: ['faye@grayco-cs.com'], text: 'Sample attic repair won — no sub picked yet for: Scope of work: Pick one', link: 'https://crm.test/#projects', thread: 'notice:job' });
+  ok(r.sent === 0 && r.stMode === 'bell' && sent.length === 0 && bellOf('faye@grayco-cs.com').length === 1, 'smsalert: the same to office staff → bell', r);
+  reset(); textInfo();   /* an admin set the kind to Text: a PM still gets the 🔔, never the text (PMTEXTSTRICT) */
+  r = await SA.notify({ type: 'system', only: ['pat@grayco-cs.com'], text: 'Inspection moved to Friday', thread: 'notice:info' });
+  ok(r.sent === 0 && sent.length === 0 && (r.skipped.pmTextOnly || []).includes('pat@grayco-cs.com') && bellOf('pat@grayco-cs.com').length === 1, 'a notice set to Text: a PM gets it in the bell only', { r, bell: bellOf('pat@grayco-cs.com') });
 
   console.log('3. "Scope of work" and other generic scopes are never a trade');
   for (const g of ['Scope of work', 'scope of work', 'Other work', 'General', 'General Conditions', 'Labor', 'Materials', 'Misc', 'Other', '']) ok(QC.isGenericScope(g) && ST.isGenericScope(g), 'generic: "' + g + '"');
@@ -62,35 +68,35 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
 
   console.log('4. guard: the same text within 24 h is suppressed');
   reset(); textInfo();
-  const sys = text => SA.notify({ type: 'system', only: ['pat@grayco-cs.com'], text, link: 'https://crm.test/#todo', thread: 'notice:info' });
+  const sys = text => SA.notify({ type: 'system', only: ['faye@grayco-cs.com'], text, link: 'https://crm.test/#todo', thread: 'notice:info' });
   r = await sys('Inspection moved to Friday'); ok(r.sent === 1, 'first text goes', r);
   T += 5 * 60e3; r = await sys('Inspection moved to Friday'); ok(r.sent === 0 && (r.skipped.dup || []).length === 1, 'same text 5 min later → suppressed (dup)', r);
   T += 20 * 3600e3; r = await sys('Inspection moved to Friday'); ok(r.sent === 0, 'same text 20 h later → still suppressed', r);
   T += 5 * 3600e3; r = await sys('Inspection moved to Friday'); ok(r.sent === 1, 'after 24 h → may go again', r);
-  ok((kv[SA.SKEY].guard.log || []).some(x => x.why === 'dup' && x.to === 'pat@grayco-cs.com'), 'suppressed texts are logged');
+  ok((kv[SA.SKEY].guard.log || []).some(x => x.why === 'dup' && x.to === 'faye@grayco-cs.com'), 'suppressed texts are logged');
   // the same kind + job key, different wording
   reset(); textInfo();
-  r = await SA.notify({ type: 'system', only: ['pat@grayco-cs.com'], text: 'Order materials for Job A', thread: 'notice:info', stKey: 'mat:A' }); ok(r.sent === 1, 'kind+job: first goes');
-  T += 3 * 60e3; r = await SA.notify({ type: 'system', only: ['pat@grayco-cs.com'], text: 'Order materials for Job A (2 lines)', thread: 'notice:info', stKey: 'mat:A' }); ok(r.sent === 0 && r.skipped.dup, 'kind+job: second within 24 h suppressed', r);
+  r = await SA.notify({ type: 'system', only: ['faye@grayco-cs.com'], text: 'Order materials for Job A', thread: 'notice:info', stKey: 'mat:A' }); ok(r.sent === 1, 'kind+job: first goes');
+  T += 3 * 60e3; r = await SA.notify({ type: 'system', only: ['faye@grayco-cs.com'], text: 'Order materials for Job A (2 lines)', thread: 'notice:info', stKey: 'mat:A' }); ok(r.sent === 0 && r.skipped.dup, 'kind+job: second within 24 h suppressed', r);
 
   console.log('5. guard: per-person daily cap (6) → overflow to the bell');
   reset(); textInfo();
   for (let i = 1; i <= 7; i++) { T += 2 * 60e3; r = await sys('Notice number ' + i + ' about job ' + i); }
   ok(sent.length === 6, 'six texts sent', sent.length);
   ok(r.sent === 0 && (r.skipped.cap || []).length === 1, 'the seventh → cap', r);
-  ok(bellOf('pat@grayco-cs.com').length === 1 && /Notice number 7/.test(bellOf('pat@grayco-cs.com')[0].title), 'the seventh is in the bell');
-  r = await SA.notify({ type: 'system', emergency: true, only: ['pat@grayco-cs.com'], text: 'Water emergency at 12 Oak', thread: 'notice:emergency' });
+  ok(bellOf('faye@grayco-cs.com').length === 1 && /Notice number 7/.test(bellOf('faye@grayco-cs.com')[0].title), 'the seventh is in the bell');
+  r = await SA.notify({ type: 'system', emergency: true, only: ['faye@grayco-cs.com'], text: 'Water emergency at 12 Oak', thread: 'notice:emergency' });
   ok(r.sent === 1, 'an emergency is never capped', r);
 
   console.log('6. quiet hours: employees from 6 PM, Owners until 9 PM (held to 7 AM)');
   const own = { 'olive@grayco-cs.com': true };
-  ok(SQ.quietFor(EVE, SQ.DEF, 'pat@grayco-cs.com', own) === true, 'employee quiet at 6:30 PM');
+  ok(SQ.quietFor(EVE, SQ.DEF, 'faye@grayco-cs.com', own) === true, 'employee quiet at 6:30 PM');
   ok(SQ.quietFor(EVE, SQ.DEF, 'olive@grayco-cs.com', own) === false, 'Owner not quiet at 6:30 PM');
   ok(SQ.quietFor(LATE, SQ.DEF, 'olive@grayco-cs.com', own) === true, 'Owner quiet at 9:30 PM');
-  ok(SQ.quietFor(DAY, SQ.DEF, 'pat@grayco-cs.com', own) === false, 'employee not quiet at 10 AM');
+  ok(SQ.quietFor(DAY, SQ.DEF, 'faye@grayco-cs.com', own) === false, 'employee not quiet at 10 AM');
   reset(); T = EVE; textInfo();
-  r = await SA.notify({ type: 'system', only: ['pat@grayco-cs.com', 'olive@grayco-cs.com'], text: 'Evening notice', thread: 'notice:info' });
-  ok(r.to.indexOf('olive@grayco-cs.com') >= 0 && r.to.indexOf('pat@grayco-cs.com') < 0 && (r.skipped.held || []).indexOf('pat@grayco-cs.com') >= 0, '6:30 PM: Owner texted, employee held', r);
+  r = await SA.notify({ type: 'system', only: ['faye@grayco-cs.com', 'olive@grayco-cs.com'], text: 'Evening notice', thread: 'notice:info' });
+  ok(r.to.indexOf('olive@grayco-cs.com') >= 0 && r.to.indexOf('faye@grayco-cs.com') < 0 && (r.skipped.held || []).indexOf('faye@grayco-cs.com') >= 0, '6:30 PM: Owner texted, employee held', r);
 
   console.log('7. 📱 Staff texts: Off / Bell only / Text');
   reset();
@@ -104,8 +110,10 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   await AA._act({ op: 'stafftexts', save: true, modes: { n_inspection: 'bell' } }, who);
   r = (await AA._act(insp, who)).out; ok(r.bell === true && sent.length === 0 && bellOf('pat@grayco-cs.com').length === 1, 'Bell only → one bell, no text', r);
   await AA._act({ op: 'stafftexts', save: true, modes: { n_inspection: 'text' } }, who);
-  r = (await AA._act(insp, who)).out; ok(sent.length === 1 && pushed.length === 1 && r.texted.length === 1, 'Text → push tried, then a text', { r, sent: sent.length });
-  r = (await AA._act({ op: 'notify', to: 'Pat Manager', kind: 'jobstatus', title: 'Job C won — no sub picked yet for: Paint' }, who)).out;
+  r = (await AA._act(insp, who)).out; ok(sent.length === 0 && r.texted.length === 0 && bellOf('pat@grayco-cs.com').length >= 1, 'Text, a PM → still the bell only (PMTEXTSTRICT, owner 12/22)', { r, sent: sent.length });
+  pushed.length = 0;
+  r = (await AA._act(Object.assign({}, insp, { to: 'Faye Frontdesk' }), who)).out; ok(sent.length === 1 && pushed.length === 1 && r.texted.length === 1, 'Text, office staff → push tried, then a text', { r, sent: sent.length });
+  r = (await AA._act({ op: 'notify', to: 'Faye Frontdesk', kind: 'jobstatus', title: 'Job C won — no sub picked yet for: Paint' }, who)).out;
   ok(sent.length === 2, 'jobstatus switched to Text → texted', r);
   ok(JSON.stringify(QC.readModes([{ id: 'a', mode: 'bell' }, { id: 'b', mode: 'nope' }, { id: 'c', mode: 'off' }])) === '{"a":"bell","c":"off"}', 'panel: readModes keeps only text / bell / off');
 
@@ -161,10 +169,10 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   console.log('10. the staff daily digest');
   reset(); T = DAY;   /* 10 AM Central */
   await ST.save({ digest: { on: true, channel: 'text', hour: 16 }, modes: { n_job: 'text' } }, 'admin@example.com');   /* TEXTRULES: job notices are Bell only by default now — an Admin's Text choice is what the digest folds */
-  for (const t of ['Bid on Job A wins over the estimate pick', 'Order materials for Job B', 'Subs taken off Job C']) { r = (await AA._act({ op: 'notify', to: 'Pat Manager', kind: 'job', title: t }, who)).out; }
+  for (const t of ['Bid on Job A wins over the estimate pick', 'Order materials for Job B', 'Subs taken off Job C']) { r = (await AA._act({ op: 'notify', to: 'Faye Frontdesk', kind: 'job', title: t }, who)).out; }
   ok(r.digest === true && sent.length === 0 && pushed.length === 0, 'digest on: job notices are queued, not texted / pushed', r);
-  ok((kv[ST.DIGKEY].q['pat@grayco-cs.com'] || []).length === 3, 'three items waiting for the summary');
-  r = (await AA._act({ op: 'notify', to: 'Pat Manager', kind: 'inspection', title: 'Failed inspection on Job D' }, who)).out;
+  ok((kv[ST.DIGKEY].q['faye@grayco-cs.com'] || []).length === 3, 'three items waiting for the summary');
+  r = (await AA._act({ op: 'notify', to: 'Faye Frontdesk', kind: 'inspection', title: 'Failed inspection on Job D' }, who)).out;
   ok(sent.length === 1, 'a non-digest kind (inspection) still texts at once');
   r = await ST.digestFlush({ text: async (e, b) => { sent.push({ to: e, body: b }); return true; } });
   ok(r.why === 'not yet' && sent.length === 1, 'before the digest hour: nothing');

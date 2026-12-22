@@ -14493,7 +14493,9 @@ function schedule(){
     for(var i=0;i<names.length;i++){
       var job = q[names[i]];
       if(!job) continue;
-      try{ job.fn.apply(window, job.args); }catch(e){}
+      (function(job){ var out, end = function(r){ job.done.forEach(function(f){ try{ f(r); }catch(e){} }); };   /* patch SENDTRUE */
+        try{ out = job.fn.apply(window, job.args); }catch(e){ out = {offline:true}; }
+        Promise.resolve(out).then(end, function(){ end({offline:true}); }); })(job);
     }
   };
   try{
@@ -14504,8 +14506,9 @@ function schedule(){
 
 function queue(key, fn, args){
   if(!pending[key]) order.push(key);
-  pending[key] = {fn:fn, args:args};      // the newest call for this list wins
+  var p = pending[key] || {done:[]}; p.fn = fn; p.args = args; pending[key] = p;      // the newest call for this list wins
   schedule();
+  return new Promise(function(r){ p.done.push(r); });
 }
 
 /* ── the three heavy "and also, save this" calls ────────────────────────── */
@@ -14519,7 +14522,7 @@ function defer(name, keyOf){
     var wrapped = function(){
       var args = arguments;
       var key = name + ':' + (keyOf ? keyOf(args) : '');
-      queue(key, f, args);
+      var sent = queue(key, f, args); if(name === '_supaUpsert') return sent;   /* SENDTRUE: the save queue must know whether it landed */
       /* callers treat these as fire-and-forget; a few await them, so hand back
          something that can be awaited without waiting for real work */
       try{ return Promise.resolve(); }catch(e){ return undefined; }
@@ -97212,7 +97215,7 @@ async function render(body){
     + scheduleCard(cfg)
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay periods</div><table style="width:100%;border-collapse:collapse;"><thead><tr>'
     + ['Period', 'Pay date', 'Status', ''].map(function(h){ return '<th style="' + C.th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>'
-    + list.map(function(b){ var p = getPer(cfg, b); return perRow(p, p.payDate === payDateOnOrAfter(cfg, t, t)); }).join('')
+    + list.map(function(b){ var p = getPer(cfg, b); return perRow(p, (p.nominal || p.payDate) === payDateOnOrAfter(cfg, t, t)); }).join('')
     + '</tbody></table>'
     + (archive.length ? '<div style="margin-top:8px;"><button data-adp="archive" style="' + C.btn2 + '">' + (ST.showArchive ? 'Hide' : 'Show') + ' archive (' + archive.length + ')</button></div>'
       + (ST.showArchive ? '<table style="width:100%;border-collapse:collapse;margin-top:6px;"><tbody>' + archive.map(function(p){ return perRow(p, false); }).join('') + '</tbody></table>' : '') : '')
@@ -123930,6 +123933,7 @@ window._gcSubLate = function(inv){
       var from = inv.recvDate || inv.receivedDate || inv.date || inv.billDate || today();
       if(t==='thisfriday' || (window._gcAlwaysThisFriday && window._gcAlwaysThisFriday(inv.sub))){ var _f=parse(from)||new Date(); _f.setDate(_f.getDate()+((5-_f.getDay()+7)%7)); return ymd(_f); }
       if(t!=='friday') return f.apply(this, arguments);   /* net30, on demand, … */
+      if(window._gcPayDateFor){ try{ var _r=window._gcPayDateFor(from); if(_r && _r.payDate) return _r.payDate; }catch(e){} }   /* patch SUBFRIDAY: the one sub rule */
       if(window._gcCommissionPayDate){ try{ var _w=window._gcCommissionPayDate(from); if(_w && _w.payDate) return _w.payDate; }catch(e){} }
       return fridayAfter(from);
     };
@@ -178040,7 +178044,7 @@ function paintSaved(){
   else if (EB.draftAt) h = 'Saved ✓ ' + ago(EB.draftAt) + '<small>saving to the CRM…</small>';
   else { h = 'Autosave on<small>every few seconds while you work</small>'; cls = 'wait'; }
   /* SAVES: "in the CRM" is this computer — when the upload of the estimates failed, say so (it keeps trying) */
-  try { if (typeof W._gcUnsent === 'function' && W._gcUnsent().some(function(x){ return x && /estimates|__est__gc_ests_v2/.test(x.key); })) { h = 'Saved on this computer<small>not sent to the office yet — it keeps trying</small>'; cls = 'wait'; } } catch (e) {}
+  try { if (typeof W._gcUnsent === 'function' && W._gcUnsent().some(function(x){ return x && /estimates|__est__gc_ests_v2/.test(x.key); })) { h = 'Saved ✓<small>saving to the CRM…</small>'; cls = ''; } } catch (e) {}
   if (el.innerHTML !== h) el.innerHTML = h;
   if (el.className !== cls) el.className = cls;   /* patch SWEEP2 */
 }
@@ -308927,10 +308931,16 @@ function noSubOnce(p, keys, pk){
     if (ok) { var n = W._gcDupFixCore ? W._gcDupFixCore.noSubNotice(p, names) : { title: s(p.name) + (/^(won|contract|signed|awarded|approved)/i.test(s(p.status)) ? ' won' : ' is active') + ' — no sub picked yet for: ' + names.join(', '), body: 'Pick one in the estimate (👷 Subs) or select a bid on the bid hub.' }; notifyPm(p, n.title, n.body, 'jobstatus'); }
     return ok; });
 }
-function onceNote(p, k, title, body){
+function onceNote(p, k, title, body, kind){   /* patch AWARDLIC */
   var notes = (p && p.awardSubNotes) || {}; if (notes[k]) return Promise.resolve(false);
-  return saveP(s(p.id), function(q){ q.awardSubNotes = Object.assign({}, q.awardSubNotes || {}); q.awardSubNotes[k] = nowIso(); }).then(function(ok){ if (ok) notifyPm(p, title, body); return ok; });
+  return saveP(s(p.id), function(q){ q.awardSubNotes = Object.assign({}, q.awardSubNotes || {}); q.awardSubNotes[k] = nowIso(); }).then(function(ok){ if (ok) notifyPm(p, title, body, kind); return ok; });
 }
+/* patch AWARDLIC: a licensed trade with no license on file is not awarded — the PM is told once; the next look after the license is on file awards it */
+function licGap(rs, trade){   /* '' = fine · else the trade's name (the CRM's own license list; one of the sub's records holding it is enough) */
+  try { var T = W._gcTrades, V = W._gcTradesVocab || undefined; if (!T || !T.licMissing) return ''; var t = T.split([s(trade)]), m = [];
+    for (var i = 0; i < rs.length; i++) { m = T.licMissing(t, rs[i] || {}, undefined, V); if (!m.length) return ''; } return m.length ? T.licLabel(m, 'en', V) : ''; } catch (e) { return ''; }
+}
+function licNote(pid, key, who, what){ var p = proj(pid); return onceNote(p, 'lic:' + key, s(p && p.name) + ' won — ' + who + ' is NOT awarded: no license on file for ' + what, 'Get their state license (number + file) on their Subs record. The award goes through by itself once it is on file.', 'jobstatus').then(function(){ return null; }); }
 
 /* ── the bid: stamps on the bid hub ── */
 function stamp(jobId, a, state, o){
@@ -309023,7 +309033,7 @@ function autoAward(pid, a, jobId){
   }).then(function(x){
     if (!x) return null;
     return saveP(pid, function(q){ var T = Object.assign({}, tradeSubs(q)), k = tkey(a.trade); if (T[k] && s(T[k].bidKey) === a.source + ':' + a.id) { T[k] = Object.assign({}, T[k], { appliedAt: nowIso(), rowId: x.rowId }); delete T[k].revertedAt; q.tradeSubs = T; } }).then(function(){ return x; });
-  }, function(e){ warn(e); return null; });
+  }, function(e){ warn(e); var lm = /No license on file for ([^.]+)\./.exec(s(e && e.message)); return lm ? licNote(pid, a.source + ':' + a.id, s(a.company) || s(a.name) || 'the selected sub', lm[1]) : null; });   /* patch AWARDLIC */
 }
 function revertBid(pid, a, jobId){
   var key = a.source + ':' + a.id;
@@ -309088,6 +309098,7 @@ function sweep(pid){
     Object.keys(T).forEach(function(k){
       var c = T[k]; if (!c || c.from !== 'estimate' || !s(c.subId) || (c.appliedAt && !c.revertedAt)) return;
       var sb = recById(c.subId); if (!sb) return;
+      var lg = licGap([sb, preferCrm(sb)], c.trade); if (lg) { steps.push(function(){ return licNote(pid, 'est:' + k + ':' + s(c.subId), s(sb.company) || s(sb.name) || 'the picked sub', lg); }); return; }   /* patch AWARDLIC */
       steps.push(function(){
         var e = chosenEst(pid), amt = subCost(e && e.lines, c.trade);   /* the sub's cost only when the line is a sub line */
         return putOnJob(pid, preferCrm(sb), { trade: c.trade, amount: amt, key: 'est:' + k, from: 'estimate', auto: true, via: 'estimate sub pick (job won)' }).then(function(x){

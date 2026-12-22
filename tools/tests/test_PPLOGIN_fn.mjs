@@ -34,7 +34,7 @@ function resp(status, body, type, extra){
 const LOGIN = cap => '<html><body><form method="POST" action="/auth/login"><input type="hidden" name="_token" value="t1"><input type="email" name="email"><input type="password" name="password">' + (cap ? '<div class="g-recaptcha" data-sitekey="x"></div>' : '') + '<button>Login</button></form></body></html>';
 const row = (id, name) => '<tr class="file file-' + id + '"><td>' + name + '</td><td>1 MB</td><td><a class="download" href="/projects/11447/files/' + id + '/download">Download</a></td></tr>';
 const tab = rows => '<html><body><div class="project-name">P</div><table>' + rows + '</table><a href="/auth/logout">Log out</a></body></html>';
-const SITE = { pass: PASS, user: USER, captcha: false, addenda: [] };
+const SITE = { pass: PASS, user: USER, captcha: false, addenda: [], tok: 'auth-ok' };   /* tok: the site's current sign-in — change it and every kept session is signed out */
 const CALLS = [];
 async function planFetch(u, o){
   o = o || {}; u = String(u); const url = new URL(u), m = (o.method || 'GET').toUpperCase(), ck = String((o.headers || {}).Cookie || ''); CALLS.push({ u, m, body: o.body || '' });
@@ -42,8 +42,8 @@ async function planFetch(u, o){
   const p = url.pathname;
   if (p === '/robots.txt') return resp(200, 'User-agent: *\nAllow: /\n', 'text/plain');
   if (/\/(auth\/)?login$/.test(p) && m === 'GET') return resp(200, LOGIN(SITE.captcha), null, { cookies: ['session=anon; path=/'] });
-  if (/\/(auth\/)?login$/.test(p) && m === 'POST') { const b = new URLSearchParams(o.body || ''); if (b.get('email') === SITE.user && b.get('password') === SITE.pass) return resp(302, '', null, { headers: { location: '/dashboard' }, cookies: ['session=auth-ok; path=/'] }); return resp(200, LOGIN(false)); }
-  if (!/session=auth-ok/.test(ck)) return resp(302, '', null, { headers: { location: '/auth/login' } });
+  if (/\/(auth\/)?login$/.test(p) && m === 'POST') { const b = new URLSearchParams(o.body || ''); if (b.get('email') === SITE.user && b.get('password') === SITE.pass) return resp(302, '', null, { headers: { location: '/dashboard' }, cookies: ['session=' + SITE.tok + '; path=/'] }); return resp(200, LOGIN(false)); }
+  if (!ck.includes('session=' + SITE.tok)) return resp(302, '', null, { headers: { location: '/auth/login' } });
   if (p === '/dashboard') return resp(200, '<html><body>Hi <a href="/auth/logout">Log out</a></body></html>');
   const t = /^\/projects\/11447\/(plans|specs|addenda|details)\//.exec(p);
   if (t) { if (t[1] === 'plans') return resp(200, tab(row(5001, 'A1.01 Floor Plan.pdf') + row(5002, 'A2.01 Elevations.pdf'))); if (t[1] === 'specs') return resp(200, tab(row(5101, 'Project Manual.pdf')));
@@ -247,7 +247,11 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   /* a plan room refuses the login for two leads the same day → ONE Owners alert + To-Do */
   CLOCK = Date.parse('2026-12-09T16:00:00Z');
   const rec2 = kv('srv_planroom_logins'); const n2 = POSTS.length, td2 = TODOS.length;
+  /* patch PLANACCESS (owner 12/14, "stay signed in"): the kept session still works after the password changed on the site → nothing to tell */
   SITE.pass = 'changed-on-the-site';
+  await BI._test.planPickRun(['LI-acme1'], { by: 'test', budgetMs: 60000 });
+  ok('E5b the password changed but the kept session still opens the plan room → no alert', !POSTS.slice(n2).some(p => p.pp.kind === 'site') && TODOS.length === td2, POSTS.slice(n2).map(p => p.text));
+  SITE.tok = 'auth-ok-2';   /* the site signs that session out → the CRM signs in again with the stored (old) password → refused */
   await BI._test.planPickRun(['LI-acme1', 'LI-acme2'], { by: 'test', budgetMs: 60000 });
   await BI._test.planPickRun(['LI-acme2'], { by: 'test', budgetMs: 60000 });
   const sp = POSTS.slice(n2).filter(p => p.pp.kind === 'site');
@@ -256,7 +260,7 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   CLOCK = Date.parse('2026-12-10T16:00:00Z');
   await BI._test.planPickRun(['LI-acme2'], { by: 'test', budgetMs: 60000 });
   ok('E8 the next day it is told again (once)', POSTS.filter(p => p.pp.kind === 'site' && /Acme/.test(p.text)).length === 2, [kv('gc_planpick').leads['LI-acme2'], POSTS.filter(p => p.pp.kind === 'site').map(p => p.text)]);
-  SITE.pass = PASS;
+  SITE.pass = PASS; SITE.tok = 'auth-ok';
   /* a weekend: in-app only (the text and the push wait for Monday) */
   CLOCK = Date.parse('2026-12-12T17:00:00Z');   /* Saturday 11 AM Central */
   const t3n = TEXT.length;

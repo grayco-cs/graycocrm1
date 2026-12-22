@@ -1,12 +1,14 @@
 // test_STAFFLEAD.mjs — patch STAFFLEAD (offline): GrayCo staff text the GrayCo number to add a lead, an appointment or schedule work.
 // The real-user case first: the owner (Admin) texted "Add this phone number and name as a lead <name> <phone>. Attic build out …" and got
 // "your text was not sent to anyone". Made-up names / numbers only. Mocks: Supabase REST (in-memory gc_kv), Twilio, Resend.
-// Usage: node tools/tests/test_STAFFLEAD.mjs [functionsDir]
+// Usage: node tools/tests/test_STAFFLEAD.mjs [functionsDir | repo folder]
 import { createRequire } from 'module';
+import fs from 'fs';
 import path from 'path';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+let SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+if (!fs.existsSync(path.join(SRC, 'missed-call.js'))) SRC = path.join(SRC, 'netlify/functions');   /* the repo folder works too */
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', OWNER_EMAILS: 'owner@grayco-cs.com', BID_ALERT_TO: '',
   TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok', TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com', TEXTIN_INLINE: '1' });
 ['ANTHROPIC_API_KEY', 'TWILIO_RING_TO', 'URL', 'DEPLOY_PRIME_URL'].forEach(k => delete process.env[k]);

@@ -3,9 +3,10 @@
 // (keep) is the background "stay signed in" backup (staykeep) — the sub sees nothing when it fails, and it works on the next try.
 // The two page errors come from phone in-app browsers / other sites' scripts, not our code. All three stay in the list
 // (⚙ Admin → portal problems) but must never send the owner an alert.
+import path from 'path';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const repo = process.argv[2] || '.';
+const repo = path.resolve(process.argv[2] || '.');   /* a relative path would be looked up next to this file */
 const PW = require(repo + '/netlify/functions/portalwatch.js')._test;
 let pass = 0, fail = 0;
 function ok(c, n){ if (c) { pass++; } else { fail++; console.log('FAIL', n); } }

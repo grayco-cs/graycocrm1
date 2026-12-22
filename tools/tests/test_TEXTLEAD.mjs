@@ -1,12 +1,14 @@
 // test_TEXTLEAD.mjs — patch TEXTLEAD (offline): texts build the lead (phone, name, address, work), the whole
 // conversation is kept on the lead, it is copied to the job when the lead becomes one, and a customer's text lands in
 // the job's 💬 timeline. Mocks: Supabase REST (in-memory gc_kv; gc_lead_inbox_kv missing → gc_kv), Twilio, Resend.
-// Usage: node tools/tests/test_TEXTLEAD.mjs [functionsDir]
+// Usage: node tools/tests/test_TEXTLEAD.mjs [functionsDir | repo folder]
 import { createRequire } from 'module';
+import fs from 'fs';
 import path from 'path';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+let SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+if (!fs.existsSync(path.join(SRC, 'missed-call.js'))) SRC = path.join(SRC, 'netlify/functions');   /* the repo folder works too */
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', OWNER_EMAILS: 'owner@grayco-cs.com', BID_ALERT_TO: '',
   TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok', TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com' });
 ['ANTHROPIC_API_KEY', 'TWILIO_RING_TO', 'URL', 'DEPLOY_PRIME_URL'].forEach(k => delete process.env[k]);

@@ -2,7 +2,7 @@
    📲 "How should we keep you updated?" on Home while the customer has no choice saved (one portal request when Home first shows,
    action 'reach' op 'state' — never their number or address). ☐ Text me too · ☐ E-mail me too (only the ways the job has on file) →
    Save, or "Portal only is fine" (the default, saved so it is not asked again). The SAME setting staff see on the job
-   (📣 How they want to hear from us). A staff preview shows it but never saves. No timers. Never on the sub portal. EN / ES. */
+   (📣 How they want to hear from us). A staff preview shows it but never saves. No timers. Never on the sub portal. EN / ES here; the other languages: portal-i18n.js. */
 (function(){
 'use strict';
 if (window.__GC_PREACH__) return; window.__GC_PREACH__ = true;

@@ -126,8 +126,9 @@ export async function navDesk(A, label){
 /* the estimate builder: 📐 Estimates → ＋ New estimate → type the job → "+ Add line" per line (it saves by itself) */
 export async function estNew(A, name, lines){
   const pg = A.page();
-  await navDesk(A, 'Estimates');
-  await H.waitFor(A, () => !!document.getElementById('gc-est3-list') || !!document.getElementById('ej-name'), null, 20000);
+  /* a very busy computer: the page can be frozen while it starts, and the click on the tab never arrives — a person clicks again */
+  for (let i = 0; i < 6; i++) { await navDesk(A, 'Estimates');
+    if (await H.waitFor(A, () => !!document.getElementById('gc-est3-list') || !!document.getElementById('ej-name'), null, 20000).catch(() => false)) break; }
   const nb = pg.locator('button:visible', { hasText: /New estimate|＋ New/ }).first();
   if (await nb.count()) await nb.click(); else console.log('  (no ＋ New estimate button)');
   await H.waitFor(A, () => { const e = document.getElementById('ej-name'); return !!(e && e.offsetParent); }, null, 20000);

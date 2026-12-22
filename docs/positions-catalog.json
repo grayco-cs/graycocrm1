@@ -346,7 +346,7 @@
   {
    "id": "approvals.costs",
    "area": "Approvals",
-   "label": "Job costs after 24 h or with no PM",
+   "label": "Job costs (sub bills after 48 h, expenses after 24 h) or with no PM",
    "today": "office, admin"
   },
   {
