@@ -300,14 +300,14 @@ console.log('H. stored switches: one-time owner defaults');
   const KEYS5 = ['ms_tax_add', 'companycam_new_jobs', 'auto_mark_paid', 'supplier_po_drafts', 'expense_job_autofill'];
   let m = await A.migrateNow('2026-12-17T18:00:00Z');
   const row = mem.gc_automations;
-  ok(m.ok && m.applied.join() === '_gcAutoMig_closeout1' && KEYS5.every(k => row[k] === true) && !('cc_pct_sync' in row) && row._gcAutoMig_closeout1 && row._gcAutoMig_closeout1.at, 'H1 stored OFF values → the five owner defaults ON, cc_pct_sync removed, the flag written', row);
+  ok(m.ok && m.applied.join() === A.MIGRATIONS.map(x => x.id).join() && KEYS5.every(k => row[k] === true) && !('cc_pct_sync' in row) && row._gcAutoMig_closeout1 && row._gcAutoMig_closeout1.at, 'H1 stored OFF values → the five owner defaults ON, cc_pct_sync removed, the flag written', row);
   ok(row.expense_autopost === false && row.commission_sweep === true && row._log.filter(x => x.op === '_gcAutoMig_closeout1').length === 5, 'H2 nothing else changed; each change logged (by "owner defaults")', row._log);
   ok(await A.isOn('ms_tax_add', { fresh: true, noRan: true }) && await A.isOn('auto_mark_paid', { fresh: true, noRan: true }), 'H3 the server reads them ON');
   mem.gc_automations.ms_tax_add = false; mem.gc_automations.supplier_po_drafts = false;   /* a person switches two back off later */
   m = await A.migrateNow('2026-12-18T18:00:00Z');
   ok(m.ok && !m.applied.length && mem.gc_automations.ms_tax_add === false && mem.gc_automations.supplier_po_drafts === false && !(await A.isOn('ms_tax_add', { fresh: true, noRan: true })), 'H4 runs exactly once: a later change by a person is kept', mem.gc_automations);
   const fresh = A.migrate(null, '2026-12-17T18:00:00Z');
-  ok(fresh.applied.length === 1 && KEYS5.every(k => A.valueOf(fresh.row, k)) && A.migrate(fresh.row).applied.length === 0, 'H5 an empty row gets the same, once');
+  ok(fresh.applied.length === A.MIGRATIONS.length && KEYS5.every(k => A.valueOf(fresh.row, k)) && A.migrate(fresh.row).applied.length === 0, 'H5 an empty row gets the same, once');
   const save = A.migrate({ ms_tax_add: false }, '2026-12-17T18:00:00Z').row; save.ms_tax_add = false;   /* the admin save path: the pass first, then the person's change */
   ok(A.valueOf(save, 'ms_tax_add') === false && A.migrate(save).applied.length === 0, 'H6 an admin\'s save in the same moment wins over the pass');
   const fnSrc = fs.readFileSync(L('netlify/functions/automations.js'), 'utf8'), sj = fs.readFileSync(L('netlify/functions/_lib/srvjobs.js'), 'utf8');

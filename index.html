@@ -6264,7 +6264,11 @@ function ranMerge(heldRow, key, nowIso){
    it, and from then on whatever a person switches is kept — the pass never runs again. Add a new entry (new id) for a later decision. */
 var MIGRATIONS = [
   { id: '_gcAutoMig_closeout1', why: 'Owner 12/17 (CLOSEOUT2): MS tax add, new photo projects → jobs, smart mark-paid, supplier PO drafts and expense job autofill ON; CompanyCam % sync removed',
-    set: { ms_tax_add: true, companycam_new_jobs: true, auto_mark_paid: true, supplier_po_drafts: true, expense_job_autofill: true }, drop: ['cc_pct_sync'] }
+    set: { ms_tax_add: true, companycam_new_jobs: true, auto_mark_paid: true, supplier_po_drafts: true, expense_job_autofill: true }, drop: ['cc_pct_sync'] },
+  /* patch PORTALFIRST */
+  { id: '_gcAutoMig_portalfirst1', why: 'Owner 12/22 (PORTALFIRST): very few e-mails and texts — updates, reminders and offers live in the customer portal; the welcome, papers to sign, invoices and the thank-you stay',
+    set: { portal_docs_notice: false, weekly_update: false, customer_app_push: false, monthly_statements: false, one_year_note: false, warranty_checkup_offer: false, estimate_followups: false, invoice_email_queue: false,
+      final_invoice_reminders: false, ar_reminders: false, we_need_reminders: false, portal_invite_email: false, appt_confirmations: false, winback: false, inspection_offer: false, event_reminders: false } }
 ];
 /* → { row (a copy, the pending passes applied), applied: [ids] }; a row that already has every flag comes back unchanged (applied []) */
 function migrate(row, nowIso){

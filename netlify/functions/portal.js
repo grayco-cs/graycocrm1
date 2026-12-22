@@ -4024,6 +4024,8 @@ function noticeItems(data, p){
 }
 async function notifyDocs(pid, event, opts){
   opts = opts || {};
+  /* patch PORTALFIRST (owner 12/22: most things live in the portal): the company switch holds for the page's own ask too — no e-mail, no card, no to-do */
+  if (!(await require('./_lib/automations.js').isOn('portal_docs_notice', { noRan: true }))) return { ok: true, skipped: 'new papers show in the portal; the e-mail about them is off', off: 'portal_docs_notice' };
   const now = opts.now || Date.now(), nowIso = new Date(now).toISOString();
   const data = opts.data || await crmData(true);
   const p = findProject(data, pid);
