@@ -57,13 +57,15 @@ try {
   ok(r0.length === 6 && r0.every(r => !r.deleted && !r.archived) && !t0.length, 'no job picked: nothing is removed, archived or tomb-stoned (was: the 3 rows without a job were deleted)', { rows: r0.map(r => r.id + (r.deleted || r.archived ? '×' : '')), tombs: t0, asked: A.dialogs.slice(nd).map(x => x.message || x) });
 
   /* 2 · pick the job in the filter, then delete */
-  const picked = await A.ev(() => { const b = [...document.querySelectorAll('#root main button')].find(x => /Sample Roof Replacement/.test(x.textContent || '') && !/Delete/.test(x.textContent || '')); if (b) b.click(); return !!b; });
+  const picked = await A.ev(() => { const b = [...document.querySelectorAll('#root main button')].find(x => /Sample Roof Replacement\s*\[A101\]/.test(x.textContent || '') && !/Delete/.test(x.textContent || '')); if (b) b.click(); return !!b; });
   ok(picked && !!(await waitFor(A, () => /Showing: Sample Roof Replacement only/.test(document.body.textContent || ''), null, 10000)), 'the job filter shows "Showing: Sample Roof Replacement only"');
   const nd2 = A.dialogs.length;
-  await del();
+  await del(); await sleep(600);
+  /* patch NOPOPUPS: the question is the CRM's own sheet, not a browser pop-up */
+  const askTxt = await A.ev(() => { const o = document.getElementById('gc-fa-ask'), t = o ? o.innerText : ''; const b = o && [...o.querySelectorAll('button')].find(x => /Delete from schedule/.test(x.textContent)); if (b) b.click(); return t; });
   await waitFor(A, () => (window._crm.schedule || []).some(r => r.id === 'S1' && (r.archived || r.deleted)) || !(window._crm.schedule || []).some(r => r.id === 'S1'), null, 10000);
   await sleep(1500);
-  const asked = A.dialogs.slice(nd2).map(x => String(x.message || x));
+  const asked = [askTxt]; ok(A.dialogs.length === nd2, 'no browser pop-up', A.dialogs.slice(nd2));
   ok(asked.some(m => /2 schedule entries for Sample Roof Replacement/.test(m)), 'it asks first, naming the job and its 2 entries', asked);
   const r1 = await rows(), t1 = await A.ev(() => window.__sdTombs.slice()), by = id => r1.find(r => r.id === id);
   ok(['N1', 'N2', 'N3'].every(id => by(id) && !by(id).deleted && !by(id).archived), 'rows without a job are untouched', r1);

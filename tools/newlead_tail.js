@@ -30,6 +30,7 @@ function mine(){
   return ((W._crm && W._crm.leads) || []).filter(function(l){
     if (!l || !l.id || l.archived || l.deleted || l.mergedInto || l.spam || l.isSpam) return false;
     if (low(who(l)) !== me) return false;
+    try { if (W._gcLeadScope && typeof W._gcLeadScope.has === 'function' && !W._gcLeadScope.has(l)) return false; } catch (e) {}   /* patch NLSCOPE: the shared who-sees-a-lead rule */
     if (!OPEN_STAGE.test(s(l.stage || l.status))) return false;
     if (m[l.id]) return false;
     var t = Date.parse(l.assignedAt || l.updatedAt || l.createdAt || l.created || 0); if (t && t < wk) return false;

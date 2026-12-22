@@ -275,9 +275,9 @@ function bind(el){
     var t = ev.target && ev.target.closest ? ev.target.closest('[data-ol-g],[data-ol-new],[data-ol-imp],[data-ol-exp],[data-ol-all],[data-ol-addlog]') : null; if (!t) return;
     if (t.hasAttribute('data-ol-g')) { ST.ui.g = t.getAttribute('data-ol-g'); el.__force = true; redraw(); }
     else if (t.hasAttribute('data-ol-new')) {
-      var name = s(W.prompt('Company or portal name:', '')); if (!name) return;
+      W._gcFoPrompt('Company or portal name:', '', 'Add').then(function(_n){ var name = s(_n); if (!name) return;   /* patch NOPOPUPS */
       var id = 'OL-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      var it = fromImport({ id: id, phase: ST.ui.g === 'reg' ? 1 : 2, company: name, pri: 2 }); it.updatedAt = nowIso(); ST.items.push(it); ST.ui.open[id] = true; persist(); el.__force = true; redraw();
+      var it = fromImport({ id: id, phase: ST.ui.g === 'reg' ? 1 : 2, company: name, pri: 2 }); it.updatedAt = nowIso(); ST.items.push(it); ST.ui.open[id] = true; persist(); el.__force = true; redraw(); });
     }
     else if (t.hasAttribute('data-ol-imp')) importBox();
     else if (t.hasAttribute('data-ol-exp')) exportJson();

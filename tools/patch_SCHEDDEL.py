@@ -39,10 +39,11 @@ LIST = [('M=xt.filter(F=>{if(!F.date)return!1;if(_pidF&&F.pid!==_pidF)return!1;'
          'var _fx=xt.filter(function(_r){if(!_r||!_r.date)return false;if(_r.deleted===true||_r.archived===true)return false;/*SCHEDDEL*/')]
 
 s = open(PATH, encoding='utf-8').read()
-if s.count(MARK) == 1 and NEW in s and all(s.count(n) == 1 for o, n in LIST):
+if s.count(MARK) == 1 and (NEW in s or 'patch NOPOPUPS' in s) and all(   # NOPOPUPS turned its question into the CRM's own sheet
+   s.count(n) == 1 for o, n in LIST):
     print('SCHEDDEL: already patched'); sys.exit(0)
 t = s
-if not (t.count(MARK) == 1 and NEW in t):
+if not (t.count(MARK) == 1 and (NEW in t or 'patch NOPOPUPS' in t)):
     if t.count(MARK) or t.count(OLD) != 1:
         print('SCHEDDEL: anchor not found exactly once - nothing changed (found %d)' % t.count(OLD)); sys.exit(1)
     t = t.replace(OLD, NEW)

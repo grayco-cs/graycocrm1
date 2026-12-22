@@ -25,7 +25,11 @@ function addSoon(name){
 }
 """),
 ("function queue(name, args){\n  try{ if(window.__gcSafePark)", "function queue(name, args){\n  var isAdd=!!args && typeof args[0]==='function';   /* KEEPPHOTO: before the hold turns a list into an update */\n  try{ if(window.__gcSafePark)")]
-if '__GC_PATCH_KEEPPHOTO__' in src: print('KEEPPHOTO: already patched')
+E.append(("  try{ if(document.querySelector('[role=\"dialog\"], .modal:not([hidden]), #_gcInvReview')) return false; }catch(e){}\n  return true;\n}\ndocument.addEventListener('pointerdown'",
+"  /* KEEPPHOTO: only a window the person can SEE counts (a hidden panel on the job page held every update for good) */\n  try{ if([].some.call(document.querySelectorAll('[role=\"dialog\"], .modal:not([hidden]), #_gcInvReview'), function(d){ return d.getClientRects().length>0; })) return false; }catch(e){}\n  return true;\n}\ndocument.addEventListener('pointerdown'"))
+if 'KEEPPHOTO: only a window the person can SEE' in src: print('KEEPPHOTO: already patched')
 else:
-    for a, b in E: assert src.count(a) == 1, a[:60]; src = src.replace(a, b)
+    for a, b in E:
+        if b in src: continue
+        assert src.count(a) == 1, a[:60]; src = src.replace(a, b)
     open(path, 'w', encoding='utf-8').write(src); print('KEEPPHOTO: patched')
