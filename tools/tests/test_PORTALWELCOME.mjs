@@ -148,9 +148,10 @@ if (!process.argv.includes('--no-browser')) {
         }
         await pg.click('#tabs button[data-tab="home"]'); await pg.waitForSelector('#gcWelcome');
         /* Español */
-        await pg.click('#langBtn'); await sleep(300);
+        const lang = async l => { await pg.click('#langBtn'); await pg.click('#gcLangMenu [data-lang=' + l + ']'); await sleep(500); };   /* patch PORTALLANG: 🌐 is a menu of languages now, not an EN / ES switch */
+        await lang('es');
         const es = await pg.textContent('#gcWelcome'); assert.ok(es.includes('Bienvenido a su portal GrayCo') && es.includes('Entendido'), es.slice(0, 120));
-        await pg.click('#langBtn'); await sleep(300); assert.ok((await pg.textContent('#gcWelcome')).includes('Got it'));
+        await lang('en'); assert.ok((await pg.textContent('#gcWelcome')).includes('Got it'));
         /* Got it → gone, and stays gone on this device */
         await pg.click('#gcWelcomeGot'); await sleep(200); assert.ok(!(await pg.$('#gcWelcome')), 'hidden after Got it');
         await pg.click('#tabs button[data-tab="photos"]'); await pg.click('#tabs button[data-tab="home"]'); await sleep(300); assert.ok(!(await pg.$('#gcWelcome')), 'still hidden on Home');

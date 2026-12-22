@@ -100,7 +100,7 @@ var CAP_INFO = {
   "payroll.view.owner": ["Payroll", "See owners’ own pay and draws"],
   "approvals.customer": ["Approvals", "Approve customer e-mails / texts / invoices / portal / proposals (office kinds, final)"],
   "approvals.pmstep": ["Approvals", "The PM step on jobs I manage"],
-  "approvals.costs": ["Approvals", "Job costs after 24 h or with no PM"],
+  "approvals.costs": ["Approvals", "Job costs (sub bills after 48 h, expenses after 24 h) or with no PM"],   /* MONEYREVIEW-E4 */
   "approvals.admin": ["Approvals", "Admin-step approvals (price changes, change orders, staff / money)"],
   "approvals.payroll": ["Approvals", "Approve payroll runs"],
   "approvals.feed": ["Approvals", "CRM approvals: time off, sub sign-ups, checks, lead assignments, overrides"],
@@ -279,7 +279,7 @@ var AREA_TEXT = { leads: 'Leads / bids', jobs: 'Jobs', money: 'Money', people: '
 var APPROVAL_TEXT = {
   'approvals.admin': 'Admin-step approvals (price changes, change orders, staff / money decisions)',
   'approvals.customer': 'Customer e-mails & texts, invoices, portal, proposals',
-  'approvals.costs': 'Job costs (sub invoices, expenses) after 24 h or with no PM',
+  'approvals.costs': 'Job costs (sub bills after 48 h, expenses after 24 h) or with no PM',   /* MONEYREVIEW-E5 */
   'approvals.pmstep': 'The PM step on jobs they manage',
   'approvals.payroll': 'Payroll runs',
   'approvals.feed': 'CRM approvals (time off, sub sign-ups, checks, lead assignments …)',

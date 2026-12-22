@@ -2,8 +2,9 @@
 // audit: no test). The REAL pieces, offline (tools/tests/custportal_world.mjs: fake Supabase / storage / Resend, the made-up
 // "Sample Customer" job):
 //   1  the CRM (patch AUTO13 in index.html, run in a node vm with a stub window): Claim → "✍️ Send work authorization" (+ a
-//      Direction to Pay) → two signature requests in the portal (real portal-sign.js 'request'); the "please sign" e-mail waits
-//      on ✅ Approvals (nothing e-mailed to the customer)
+//      Direction to Pay) → two signature requests in the portal (real portal-sign.js 'request'); the PM pressed Send himself, so the
+//      "please sign" e-mail goes at once, recorded as his own click (patch APPRTRUST, owner 12/16 + 12/17: "if I manually send any
+//      document it doesn't have to be approved"). What the page asks by itself (askCOs, every new change order) waits on ✅ Approvals.
 //   2  the customer (real portal-sign.js 'view' / 'sign'): each paper's acknowledgement is REQUIRED — the emergency / mitigation
 //      payment paragraph on both, the Cancellation / O&P paragraph on the Direction to Pay — refused without it (nothing saved,
 //      nothing told); with it: signed, the acknowledgements kept with the signature and printed on the signed copy, the signed
@@ -60,10 +61,27 @@ ok(reqs().length === 2 && wa().title === 'Work authorization' && dtp().title ===
   'two signature requests (Work authorization, Direction to Pay), each with its PDF stored', reqs().map(r => [r.refId, r.title, r.status]));
 ok(CLAIM.workAuth && CLAIM.workAuth.dtp === true && CLAIM.workAuth.requests.length === 2 && /sent to the homeowner/.test(CLAIM.notes.slice(-1)[0].text), 'the claim records it (who, when, both requests) with an internal note', CLAIM.workAuth);
 const aq = (Wd.get('gc_approval_queue') || []).filter(x => /^appr_sign_/.test(x.id));
-ok(aq.length === 2 && aq.every(x => x.status === 'waiting' && x.to === S.customer.email), 'the two "please sign" e-mails wait on ✅ Approvals', aq.map(x => [x.id, x.status]));
-ok(!Wd.RESEND.slice(mail0).some(m => [].concat(m.to).indexOf(S.customer.email) >= 0), 'nothing was e-mailed to the customer by sending them');
-/* the approvals say "sent" (a person approved the e-mail) → the papers show in the portal */
-Wd.put('gc_approval_queue', (Wd.get('gc_approval_queue') || []).map(x => /^appr_sign_/.test(x.id) ? Object.assign({}, x, { status: 'sent', sentAt: new Date().toISOString() }) : x));
+const toCust = from => Wd.RESEND.slice(from).filter(m => [].concat(m.to).indexOf(S.customer.email) >= 0);
+ok(aq.length === 2 && aq.every(x => x.status === 'sent' && x.to === S.customer.email && x.byClick && x.byClick.email === S.pm.email && x.trust && x.trust.direct === 'click'),
+  'the PM pressed Send himself: both "please sign" e-mails are recorded as his own click', aq.map(x => [x.id, x.status, x.byClick]));
+ok(toCust(mail0).length === 2 && toCust(mail0).every(m => /^Please review and sign: (Work authorization|Direction to Pay)/.test(m.subject)), '… and exactly those two e-mails went to the customer', toCust(mail0).map(m => m.subject));
+{ /* patch COASKCARD: nobody clicked — index.html askCOs asks for a new change order from whichever staff browser is open */
+  const coFn = /function askCOs\(\)\{[\s\S]*?\n\}/.exec(html);
+  ok(coFn && /kind: 'change_order'/.test(coFn[0]) && /auto: true/.test(coFn[0]) && !/docRef/.test(coFn[0]), 'the page marks the change orders it asks for by itself (auto, no paper attached)');
+  const n = Wd.RESEND.length, base = { action: 'request', projectId: S.pid, kind: 'change_order', amount: 450 };
+  let q = await Wd.handlerCall('portal-sign', Object.assign({ refId: 'COAUTO1', title: 'Change order — Sample niche', auto: true }, base), PMH);
+  const card = id => (Wd.get('gc_approval_queue') || []).find(x => x.id === 'appr_sign_' + id) || {};
+  ok(q.data.ok && card(q.data.id).status === 'waiting' && !card(q.data.id).byClick && toCust(n).length === 0, 'a change order the page asked for by itself waits on ✅ Approvals; nothing e-mailed to the customer', [q.data, card(q.data.id).status, toCust(n).map(m => m.subject)]);
+  Wd.resetCaches();
+  const seen = ((await Wd.handlerCall('portal-sign', { action: 'view' }, L())).data.items || []);
+  ok(!seen.some(x => x.id === q.data.id), '… and the customer does not see it in the portal before that');
+  /* patch QUIETSIGN: a customer paper the CRM filed by itself (the intake) — the page says quiet */
+  ok(/docName: it\.name, amount: m\.amount \|\| null, auto: true, quiet: it\.quiet === true \}/.test(html), 'the page says when nobody dropped the file (quiet)');
+  q = await Wd.handlerCall('portal-sign', { action: 'request', projectId: S.pid, kind: 'doc', refId: 'DOCQ1', title: 'Document — Sample', auto: true, quiet: true }, PMH);
+  ok(q.data.ok && card(q.data.id).status === 'waiting' && toCust(n).length === 0, 'a paper the CRM filed by itself waits on ✅ Approvals too', [q.data, card(q.data.id).status]);
+  q = await Wd.handlerCall('portal-sign', Object.assign({ refId: 'COTAP1', title: 'Change order — Sample shelf' }, base), PMH);
+  ok(q.data.ok && card(q.data.id).status === 'sent' && card(q.data.id).byClick && toCust(n).length === 1, 'a change order the PM sends himself goes at once', [q.data, card(q.data.id).status]);
+}
 Wd.resetCaches();
 
 console.log('2. the customer signs — the acknowledgements are required');

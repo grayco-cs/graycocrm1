@@ -152,6 +152,7 @@ H.cset('vendors', [
   { id: 'V-EL2', isSub: true, name: 'Sample Licensed Spark', email: 'okspark@sample-spark2.test', trade: 'Electrical', files: [{ id: 'f1', kind: 'license', ref: 'sb:crm-files/x.pdf', name: 'lic.pdf', exp: '2099-01-01' }] },
   { id: 'V-EL3', isSub: true, name: 'Sample Expired Spark', email: 'oldspark@sample-spark3.test', trade: 'Electrical, Drywall', files: [{ id: 'f2', kind: 'license', ref: 'sb:crm-files/y.pdf', name: 'lic.pdf', exp: '2021-01-01' }] },
   { id: 'V-PL', isSub: true, name: 'Sample Old Plumber', email: 'plumb@sample-pl.test', trade: 'Plumbing' }]);
+F.sp._photoshare.fresh();   /* the CRM lists are cached 30 s (sections A–D read them empty): read the ones just seeded */
 const tOwn = tokOf(OWN);
 putRow('jobs', 'j_el', { id: 'j_el', title: 'Demo electrical job', status: 'open', visibility: 'private', draft: false, tradesSought: ['Electrical'] }, { job_id: 'j_el' });
 putRow('jobs', 'j_mix', { id: 'j_mix', title: 'Demo drywall + electrical', status: 'open', visibility: 'private', draft: false, tradesSought: ['Drywall'] }, { job_id: 'j_mix' });
@@ -193,11 +194,11 @@ ok('F2 the bid site\'s fix banner: the License reason has 📷 Upload it → My 
 /* ── G. the pages ── */
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tradelic-'));
 const src0 = path.join(tmp, 'index.html');
-const head = execFileSync('git', ['-C', BUILD, 'show', 'origin/claude/rc189:index.html'], { maxBuffer: 1 << 30 });
-fs.writeFileSync(src0, head);
-const o1 = execFileSync('python3', [path.join(BUILD, 'tools/patch_TRADELIC.py'), src0]).toString(), o2 = execFileSync('python3', [path.join(BUILD, 'tools/patch_TRADELIC.py'), src0]).toString();
+/* later patches changed the page too, so it is no longer "that old branch + this patch": the committed page itself is checked */
+fs.copyFileSync(path.join(BUILD, 'index.html'), src0);
+const o1 = execFileSync('python3', [path.join(BUILD, 'tools/patch_TRADELIC.py'), src0]).toString();
 const patched = fs.readFileSync(src0, 'utf8'), live = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
-ok('G1 index.html: the patch applies once, a re-run says "already patched", and the committed page is exactly the patched one', /patched TRADELIC/.test(o1) && /already patched/.test(o2) && patched === live);
+ok('G1 index.html carries the patch: a re-run says "already patched" and changes nothing', /already patched/.test(o1) && patched === live, o1);
 const blk = fs.readFileSync(path.join(BUILD, 'tools/tradelic_block.html'), 'utf8');
 ok('G2 the CRM block: no alert() / confirm(), no navy', !/\balert\(|\bconfirm\(/.test(blk) && !/navy|#140665|#1e1b4b/i.test(blk));
 const html = fs.readFileSync(path.join(BUILD, 'subportal/index.html'), 'utf8'), bm = /assets\/(index-[A-Za-z0-9_-]+\.js)/.exec(html);

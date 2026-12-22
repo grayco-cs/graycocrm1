@@ -257030,7 +257030,7 @@ function postIt(card, it, m, read){
     if (rec) try { var DV = W.GCDocVer, jobDocs = all.filter(function(d){ return d && String(d.pid) === String(p.id); }); if (DV) { var res = DV.resolve(jobDocs.filter(function(d){ return m.dest.customer ? d.portalShare === true : d.shareSubs === true && (!d.subOnly || d.subOnly === rec.subOnly); })); vn = DV.postNote(res, rec.id); } } catch (e) {}
     var signP = Promise.resolve(null);
     if (p && m.needsSign && m.dest.sub && sb) signP = post({ action: 'sign-post', pid: p.id, subId: sb.id, kind: m.kind, title: (m.label || 'Document') + (read.lien ? ' — ' + (read.lien.cond ? 'conditional' : 'unconditional') + ' ' + (read.lien.final ? 'final' : 'progress') : '') + ' — ' + s(p.name), docRef: it.ref, docName: it.name, amount: m.amount || (it.make && it.make.amount), invId: it.make && it.make.invId, through: it.make && it.make.through, holdMs: UNDO_MS });
-    else if (p && m.needsSign && m.dest.customer) signP = call('portal-sign', { action: 'request', projectId: String(p.id), kind: m.kind === 'contract' ? 'contract' : m.kind === 'change_order' ? 'change_order' : 'doc', refId: rec.id, title: (m.label || 'Document') + ' — ' + s(p.name), docRef: it.ref, docName: it.name, amount: m.amount || null, auto: true }).then(function(j){ return j && j.ok ? { ok: true, custReq: j.id, note: '' } : j; });   /* auto: in the portal once its e-mail is approved */
+    else if (p && m.needsSign && m.dest.customer) signP = call('portal-sign', { action: 'request', projectId: String(p.id), kind: m.kind === 'contract' ? 'contract' : m.kind === 'change_order' ? 'change_order' : 'doc', refId: rec.id, title: (m.label || 'Document') + ' — ' + s(p.name), docRef: it.ref, docName: it.name, amount: m.amount || null, auto: true, quiet: it.quiet === true }).then(function(j){ return j && j.ok ? { ok: true, custReq: j.id, note: '' } : j; });   /* auto: in the portal once its e-mail is approved */
     return Promise.all([signP, route(m, it, rec, p, sb, read)]).then(function(two){
       var sg = two[0], rt = two[1] || {};
       var where = m.dest.sub && sb ? s(sb.company || sb.name) + '’s portal' : m.dest.customer ? 'the customer portal (after ✅ Approvals)' : m.dest.subs ? 'the job’s subs (plans)' : rt.where || ('the job’s ' + (rec ? rec.cat : (CAT[m.kind] || 'Documents')));
@@ -295174,7 +295174,7 @@ try { console.log('[GC] ✉️ Invite subs in 📢 Put on bid portal (patch BIDI
        updatedBy, rev, archived, archivedAt } } }. A sub key is the CRM sub's id (the record's own id) — a person at a company / a bid-site
      account with no CRM record: "e:<e-mail>". Archive, never purge (↩ Restore in ✏️ Groups).
    - ✉️ Invite subs (patch BIDINVITE2), next to ⭐ Add my Preferred group: "➕ <group> (n)" — one tap ticks every sub in it (already invited:
-     never twice); tapping a ticked group again, or its ✕, unticks them. "➕ New group" (inline: a name, an optional emoji / colour, start
+     never twice); tapping a ticked group again, or its ✕, unticks them. "➕ New group" (inline: a name, an optional emoji / color, start
      with the ticked subs or empty) and "✏️ Groups" (rename, add / remove subs from the same list, archive / restore) — inline, no popups.
    - The sub's page (🧰 Overview, W._gcSub360): the groups it is in, as chips; an editor adds / removes it.
    - Who: an admin, the office, a PM / APM and an estimator create and edit groups (by ROLE — _gcRP.role() / profile, never a name);
@@ -295372,7 +295372,7 @@ function chips(GX){
   return h + '</span>';
 }
 function emoRow(sel, act){ return '<div class="gcsg-row" role="group" aria-label="Emoji">' + EMOJI.map(function(e){ return '<button type="button" class="gcsg-e' + (sel === e ? ' on' : '') + '" data-sg="' + act + '" data-v="' + esc(e) + '" aria-label="' + (e ? 'Emoji ' + e : 'No emoji') + '">' + (e || '–') + '</button>'; }).join('') + '</div>'; }
-function colRow(sel, act){ return '<div class="gcsg-row" role="group" aria-label="Colour">' + COLORS.map(function(c){ return '<button type="button" class="gcsg-dot' + (sel === c ? ' on' : '') + '" data-sg="' + act + '" data-v="' + c + '" aria-label="' + (c ? 'Colour ' + c : 'No colour') + '" style="background:' + (c || '#fff') + '"></button>'; }).join('') + '</div>'; }
+function colRow(sel, act){ return '<div class="gcsg-row" role="group" aria-label="Color">' + COLORS.map(function(c){ return '<button type="button" class="gcsg-dot' + (sel === c ? ' on' : '') + '" data-sg="' + act + '" data-v="' + c + '" aria-label="' + (c ? 'Color ' + c : 'No color') + '" style="background:' + (c || '#fff') + '"></button>'; }).join('') + '</div>'; }
 function msgHtml(sg){ return sg.msg ? '<div class="gcsg-msg" role="status" data-sg-msg style="color:' + (sg.bad ? '#b91c1c' : '#166534') + '">' + esc(sg.msg) + '</div>' : ''; }
 function memberLabel(GX, g, k){ var x = GX.list().filter(function(y){ return keyOf(y) === k; })[0]; if (x) return GX.label(x) + (GX.tradesOf(x).length ? ' · ' + GX.tradesOf(x).slice(0, 2).join(', ') : ''); return s(g.labels[k]) || k.replace(/^e:/, ''); }
 function panel(GX){

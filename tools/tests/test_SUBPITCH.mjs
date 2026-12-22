@@ -5,12 +5,13 @@
 //   · a sales pitch ("interested in the offer … set it up for free, then you can test it out") is blocked: no text, never in the
 //     CRM's lists — only the audit log (?audit=1), from which "Not spam → make lead" still works
 //   · real customers and bid invitations are unchanged; a lead's first-contact approval is never its own text (apprping)
-// Usage: node tools/tests/test_SUBPITCH.mjs [functionsDir]
+// Usage: node tools/tests/test_SUBPITCH.mjs [repo root | functionsDir]
 import { createRequire } from 'module';
 import path from 'path';
+import { existsSync } from 'fs';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+const ARG = process.argv[2] ? path.resolve(process.argv[2]) : path.join(HERE, '../..'), SRC = existsSync(path.join(ARG, 'netlify/functions')) ? path.join(ARG, 'netlify/functions') : ARG;
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', OWNER_EMAILS: 'owner@grayco-cs.com', BID_ALERT_TO: '',
   TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'fake-twilio-token-sp', TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com', WEBSITE_ZAPIER_KEY: 'zap-test' });
 ['ANTHROPIC_API_KEY', 'TWILIO_RING_TO', 'URL', 'DEPLOY_PRIME_URL', 'LEAD_INTAKE_ALERTS', 'TWILIO_FROM_ALERTS', 'PORTAL_AUTO_EMAIL', 'WEBSITE_AUTO_REPLY'].forEach(k => delete process.env[k]);

@@ -126,9 +126,11 @@ await t('p-job: plans & documents for subs (Plans/Drawings + shared with subs), 
 });
 await t('p-job / p-home: the job name without the carrier or the claim #, no contract amount, no other sub\'s price', async () => {
   const r = await call('p-job', { projectId: 'P1' }), h = await call('p-home');
-  eq(r.j.job.name, 'Pat Sample Kitchen');
+  /* patch SUBNOCUST (owner 12/17): a sub sees "<address> · <scope / trade>", never the customer's name (portal-access.js, _lib/subnames) */
+  eq(r.j.job.name, '123 Sample St · Kitchen');
+  eq(r.j.customer ? r.j.customer.name : '', '', 'no customer name'); for (const x of [r.raw, h.raw]) yes(!/Pat Sample/.test(x), 'the customer name went to the sub: ' + x.slice(Math.max(0, x.indexOf('Pat Sample') - 200), x.indexOf('Pat Sample') + 60));
   for (const x of [r.raw, h.raw]) yes(!/Acme|CLM99887766|48250|3900|Other Paint|insCarrier|claimNumber|"contract"/.test(x), x.slice(0, 300));
-  eq(h.j.jobs.map(j => j.name), ['Pat Sample Kitchen']);
+  eq(h.j.jobs.map(j => j.name), ['123 Sample St · Kitchen']);
   yes(/901-555-0190/.test(r.raw) && /Sample PM/.test(r.raw), 'the customer phone and the PM are there');
 });
 await t('the photos code lists the jobs the portal gives this sub; sub-photos upload keeps the small copy and says who added it', async () => {

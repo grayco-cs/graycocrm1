@@ -494,7 +494,7 @@ export function findRooms(walls, opts = {}) {
 export function bridgeGaps(walls, arcs = [], opts = {}) {
   const out = [], T = w => Math.max(opts.minT || 0.33, w.t || 0.4);
   const segD = (p, w) => { const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y, L2 = dx * dx + dy * dy || 1e-9, s = Math.max(0, Math.min(1, ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / L2)); return hyp(p.x - w.a.x - dx * s, p.y - w.a.y - dy * s); };
-  // loose ends: a wall end not on another wall's centre line
+  // loose ends: a wall end not on another wall's center line
   const ends = [];
   walls.forEach((w, i) => { const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.3) return;
     [[w.a, w.b], [w.b, w.a]].forEach(([E, O]) => { if (!walls.some((o, j) => j !== i && segD(E, o) <= 0.05)) ends.push({ i, E, u: { x: (E.x - O.x) / L, y: (E.y - O.y) / L }, used: false }); }); });

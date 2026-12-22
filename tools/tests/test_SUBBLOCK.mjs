@@ -203,9 +203,10 @@ const a = html.indexOf('<script id="gc-patch-subblock">'), blk = a > -1 ? html.s
 ok('G1 index.html carries the block and its hosts (sub page, Subs rows + ⛔ Block, Show blocked)', !!blk && html.includes('"data-gcsb-host"') && html.includes('"data-gcsb-row"') && html.includes('"data-gcsb-rowbtn"') && html.includes('"data-gcsb-cards"') && blk.includes('⛔ Block this sub (forever)') && blk.includes('Show blocked'));
 ok('G2 no alert() / confirm() / prompt(), no navy in the block', !/\b(alert|confirm|prompt)\s*\(/.test(blk.replace(/W\._gcToast|toast\(/g, '')) && !/navy|#0f2440|#241968|#140665|#1b1640|#1e3a8a|#172554/i.test(blk));
 const tmp = path.join(os.tmpdir(), 'subblock_idx_' + process.pid + '.html');
-execFileSync('git', ['-C', BUILD, 'show', 'origin/main:index.html'], { maxBuffer: 1 << 26 }).length && fs.writeFileSync(tmp, execFileSync('git', ['-C', BUILD, 'show', 'origin/main:index.html'], { maxBuffer: 1 << 26 }));
-const p1 = execFileSync('python3', [path.join(BUILD, 'tools/patch_SUBBLOCK.py'), tmp]).toString(), p2 = execFileSync('python3', [path.join(BUILD, 'tools/patch_SUBBLOCK.py'), tmp]).toString();
-ok('G3 the patch applies to main\'s index.html and a re-run says "already patched"; same result as the committed page', /patched SUBBLOCK/.test(p1) && /already patched/.test(p2) && fs.readFileSync(tmp, 'utf8') === html);
+/* SUBBLOCK is in main now (this used to patch a main without it): the committed page itself is checked */
+fs.writeFileSync(tmp, html);
+const p1 = execFileSync('python3', [path.join(BUILD, 'tools/patch_SUBBLOCK.py'), tmp]).toString();
+ok('G3 index.html carries the patch once: a re-run says "already patched" and changes nothing', /already patched/.test(p1) && fs.readFileSync(tmp, 'utf8') === html && html.split('<script id="gc-patch-subblock">').length === 2, p1);
 try { fs.unlinkSync(tmp); } catch (e) {}
 const pa = fs.readFileSync(path.join(FN, 'portal-access.js'), 'utf8'), pz = fs.readFileSync(path.join(FN, '_lib/pause.js'), 'utf8');
 ok('G4 portal.grayco-cs.com: the sub behind a link / code / password / device session is checked against the block (subSure)', (pa.match(/await subBlockCheck\(sub\)/g) || []).length === 2 && /subblock\.js'\)\.anyHit/.test(pa));

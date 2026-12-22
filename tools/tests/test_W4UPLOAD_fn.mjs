@@ -1,10 +1,10 @@
-// test_W4UPLOAD_fn.mjs [index.html] — patch W4UPLOAD: the REAL W-4 / MS 89-350 reader (window.__GC_W4UPLOAD__, lifted out
+// test_W4UPLOAD_fn.mjs [repo root | index.html] — patch W4UPLOAD: the REAL W-4 / MS 89-350 reader (window.__GC_W4UPLOAD__, lifted out
 // of index.html and run in a vm) maps a fillable 2026 W-4's AcroForm values, flat-PDF text and a photo (AI) answer onto
 // the payroll editor's data-p fields. SSN: last 4 only. MADE-UP people only. If pdfjs-dist 3.11.174 is findable
 // (PDFJS=<path to legacy/build/pdf.js>), it also reads tools/tests/fixtures/w4_2026_test_fillable.pdf end to end.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
 const here = path.dirname(fileURLToPath(import.meta.url));
-const file = process.argv[2] || path.join(here, '..', '..', 'index.html');
+const arg = process.argv[2] || path.join(here, '..', '..'), file = fs.statSync(arg).isDirectory() ? path.join(arg, 'index.html') : arg;
 const html = fs.readFileSync(file, 'utf8');
 const src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(s => s.includes('patch W4UPLOAD: read'));
 if (!src) throw new Error('no W4UPLOAD script');

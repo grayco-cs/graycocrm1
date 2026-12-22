@@ -545,7 +545,7 @@ function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) 
 /**
  * plans: every level's plan (building feet), 3+ levels. The edge the levels agree on (the median of each level's 3rd–97th percentile
  * box). A wall with a FREE end (touching no other wall) past that edge by > 3 ft is cut back to the outermost wall it meets inside the
- * edge, or dropped if it meets none; rooms whose centre is then outside the level's walls are dropped. Walls joined at both ends
+ * edge, or dropped if it meets none; rooms whose center is then outside the level's walls are dropped. Walls joined at both ends
  * (a real, larger ground floor) are never touched. Mutates the plans → per level [{ type, length, why }].
  */
 /* + AUTOTAKEOFF round 4 */

@@ -41,7 +41,7 @@ function label(rows, ri, cell, up1 = 40, dx = 60) {
   return [...parts, s(cell.text)].join(' ').replace(/\s+/g, ' ');
 }
 const wOf = t => t.w || s(t.text).length * (t.h || 8) * 0.55;
-/** the column a data cell belongs to: the header it overlaps most, else the nearest header centre */
+/** the column a data cell belongs to: the header it overlaps most, else the nearest header center */
 const nearestCol = (cols, t) => {
   let best = null, ov = 0; const a0 = t.x, a1 = t.x + wOf(t);
   cols.forEach(c => { const o = Math.min(a1, c.cell.x + wOf(c.cell)) - Math.max(a0, c.cell.x); if (o > ov) { ov = o; best = c; } });
@@ -210,7 +210,7 @@ function readSchedules(rows) {
     const T = up(t.text); if (!/SCHEDULE\b/.test(T) || /^SEE\b|\bSEE\b.*SCHEDULE|SCHEDULE\s+\d{2}|OPENING|\bDOORS?\b|\bWINDOWS?\b|\bFINISH|LINTEL|HEADER|FOOTING|^PANEL\s+SCHEDULES?$/.test(T) || T.length > 90) return;
     // the header: the first row below (≤ 80) with a tag-like column and ≥ 2 other labels near the title
     for (let k = ri + 1; k < rows.length && rows[k].y - r.y <= 140; k++) {
-      // (a title centred over its table: the table can start well left of it — the tag column nearest the title's left wins)
+      // (a title centered over its table: the table can start well left of it — the tag column nearest the title's left wins)
       const hc0 = rows[k].cells.filter(c => c.x >= t.x - 650 && c.x <= t.x + 900);
       const cols0 = hc0.map(c => ({ cell: c, key: schedKey(label(rows, k, c, 18, 30)) })).filter(c => c.key);
       const tags = cols0.filter(c => c.key === 'tag').sort((a, b) => Math.abs(a.cell.x - (t.x - 20)) - Math.abs(b.cell.x - (t.x - 20)));

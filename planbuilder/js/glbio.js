@@ -38,7 +38,7 @@ export async function importSecondOpinion(file, opts = {}) {
   return g;
 }
 
-/** fit an imported group onto a target box (centre + floor), keeping its scale */
+/** fit an imported group onto a target box (center + floor), keeping its scale */
 export function placeOn(g, box) {
   const b = new THREE.Box3().setFromObject(g); if (b.isEmpty()) return;
   const c = b.getCenter(new THREE.Vector3()), t = box.getCenter(new THREE.Vector3());

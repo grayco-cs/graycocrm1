@@ -3,7 +3,8 @@
 // _lib/lien.js, _lib/subsign.js, portal-access.js, doc-post.js, _lib/subnotify.js. index.html / portal-app.js: read as text.
 //   1. lien waivers in the portal whatever the e-mail does (new / waiting_approval / no_email listed; a full record with no e-mail;
 //      data-entry mode still makes them, sends nothing; the existing e-mail path unchanged; subnotify's description)
-//   2. commercial jobs ON by default — conditional per pay, the NEW unconditional after the payment (portal only), the final at closeout;
+//   2. patch SUBREVIEW (owner 12/14): OFF by default for every job, commercial too; once the PM / an admin turns a job ON (toggle) — conditional
+//      per pay, the NEW unconditional after the payment (portal only), the final at closeout;
 //      NO backfill (comSince stamp; the 2027-01-01 run makes / e-mails nothing for old events); residential stays opt-in; turned off stays off
 //   3. papers for jobs the sub isn't tied to (partnerCtx)
 //   4. sub added → agreement draft: role gate, once per job + sub (idempotent), waits on the PM, the PM's tap publishes with no e-mail / text
@@ -48,7 +49,7 @@ const setPause = on => { W.put('gc_automation_pause', { on: !!on, at: new Date()
 const addInv = r => { const l = W.get('invs'); l.push(r); W.put('invs', l); };
 const patchInv = (id, o) => { const l = W.get('invs'); Object.assign(l.find(x => x.id === id), o); W.put('invs', l); };
 
-console.log('2. commercial ON by default — no backfill');
+console.log('2. OFF by default (commercial too); ON once a person turns the job on');
 let rep = await run();
 const st0 = await LN.settings();
 ok(st0.comSince && st0.comSince.slice(0, 10) === '2026-12-10', 'the first run of this release stamps the start (comSince)', st0);
@@ -58,13 +59,16 @@ W.setAt('2026-12-10T20:00:00Z');
 addInv(inv('INVNEW', 'PCOM1', 'Juan Drywall LLC', 'SUB2', 4200, { status: 'Approved', approvedAt: '2026-12-10T19:00:00Z', date: '2026-12-09' }));
 addInv(inv('INVRES', S.pid, S.sub, 'SUB1', 900, { status: 'Approved', approvedAt: '2026-12-10T19:00:00Z' }));
 rep = await run();
+ok(!wById('LWc_INVNEW') && !L().length && W.RESEND.length === 0 && !aq().length, 'a new pay on a commercial job nobody turned on → no waiver, nothing sent or queued (SUBREVIEW, owner 12/14)', { rep, l: L().map(x => x.id) });
+await LN.toggle('job', 'PCOM1', true, { name: 'Avery Admin' });
+rep = await run();
 const c1 = wById('LWc_INVNEW');
-ok(c1 && c1.kind === 'conditional' && c1.auto === 'commercial' && c1.amount === 4200 && c1.jobName === 'Demo Office — Tenant Finish', 'a pay approved after the release on a commercial job → the conditional waiver (made by the default)', c1);
-const ap1 = aq().find(x => x.kind === LN.KIND && (x.meta || {}).waiverId === 'LWc_INVNEW');
-ok(ap1 && c1.status === 'waiting_approval' && /Sign in your GrayCo portal/.test(ap1.html) && W.RESEND.length === 0, 'the existing lien e-mail path is unchanged (the first one to a sub waits on ✅ Approvals, the portal button)', ap1 && ap1.title);
+ok(c1 && c1.kind === 'conditional' && c1.auto !== 'commercial' && c1.amount === 4200 && c1.jobName === 'Demo Office — Tenant Finish', 'a pay approved after the release on a commercial job → the job turned ON: the conditional waiver', c1);
+const apL = aq().filter(x => x.kind === LN.KIND), ap1 = apL[0];   /* one card for the first request to this sub; the job's other waivers hold until it is approved */
+ok(apL.length === 1 && ap1.status === 'waiting' && ap1.to === 'juan@drywall.test' && /^(new|waiting_approval)$/.test(c1.status) && /Sign in your GrayCo portal/.test(ap1.html) && W.RESEND.length === 0, 'the existing lien e-mail path is unchanged (the first one to a sub waits on ✅ Approvals, the portal button)', ap1 && ap1.title);
 ok(!wById('LWc_INVRES'), 'a residential job stays opt-in (no waiver)');
 let fs2 = await SS.forSub({ id: 'SUB2' }, ['PCOM1']);
-ok(fs2.some(x => x.id === 'lw:LWc_INVNEW' && x.status === 'pending' && /Conditional lien waiver/.test(x.title)), '1. a waiting_approval waiver is already in the portal as waiting for their signature', fs2);
+ok(fs2.some(x => x.id === 'lw:LWc_INVNEW' && x.status === 'pending' && /Conditional lien waiver/.test(x.title)), '1. a waiver whose e-mail has not gone is already in the portal as waiting for their signature', fs2);
 W.setAt('2026-12-11T18:00:00Z');
 patchInv('INVNEW', { status: 'Paid', paidDate: '2026-12-11' });
 const mails0 = W.RESEND.length, q0 = aq().length;
@@ -83,8 +87,11 @@ ok(!(await LN.contacted('juan@drywall.test')), 'a portal-only waiver signed is n
 const pj = W.get('projects'); pj.push(com('PCOM2', 'Demo Clinic — Buildout', { status: 'complete', completedAt: '2026-12-11T12:00:00Z' }, [{ id: 'PR5', subId: 'SUB2', name: 'Juan Drywall LLC', status: 'Complete' }])); W.put('projects', pj);
 addInv(inv('INVC2', 'PCOM2', 'Juan Drywall LLC', 'SUB2', 3100, { status: 'Approved', approvedAt: '2026-11-02T15:00:00Z' }));
 rep = await run();
+ok(!L().some(x => /^LWf_PCOM2_/.test(x.id)), 'a commercial job nobody turned on closes → no final waiver');
+await LN.toggle('job', 'PCOM2', true, { name: 'Avery Admin' });
+rep = await run();
 const f2 = L().find(x => /^LWf_PCOM2_/.test(x.id));
-ok(f2 && f2.kind === 'final' && f2.amount === 3100 && f2.auto === 'commercial' && !wById('LWc_INVC2'), 'a commercial job closed after the release → the final waiver (its old pay: no conditional)', f2);
+ok(f2 && f2.kind === 'final' && f2.amount === 3100 && f2.auto !== 'commercial', 'a job turned ON and closed → the final waiver', f2);
 /* turned off → stays off */
 const tg = await LN.toggle('job', 'PCOM1', false, { name: 'Avery Admin' });
 ok(tg && tg.jobsOff.PCOM1 && tg.comSince === st0.comSince, 'turning a commercial job off is kept (jobsOff) and the start stamp survives a toggle', tg);
@@ -116,6 +123,7 @@ ok((W.get('gc_office_tasks') || []).some(t => t.id === 'lien_noemail_LWc_INVNM')
 const fs3 = await SS.forSub({ id: 'SUB3' }, ['PCOM1']);
 ok(fs3.some(x => x.id === 'lw:LWc_INVNM' && x.status === 'pending'), 'it waits in their portal to sign', fs3);
 ok((await SS.sign({ sub: { id: 'SUB3' }, ip: 'x', cleanStrokes: s => s }, SIGN('lw:LWc_INVNM', { name: 'Pat Paint' }))).ok && wById('LWc_INVNM').status === 'signed', 'and signs there');
+await LN.toggle('job', 'PCOM1', true, { name: 'Avery Admin' });   /* the settings were cleared above: ON again */
 setPause(true);
 addInv(inv('INVP', 'PCOM1', 'Juan Drywall LLC', 'SUB2', 800, { status: 'Approved', approvedAt: '2027-01-04T17:00:00Z' }));
 const m2 = W.RESEND.length, q2 = aq().length;

@@ -291,7 +291,7 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   return { walls, openings, rooms: fr.rooms, outside: fr.outside, doorBridges: (fr.bridges || []).filter(b => b.why === 'door').map(b => ({ a: b.a, b: b.b })), columns: cols.map(c => ({ ...F(c.x, c.y), w: c.w, h: c.h })), confidence, unsure, stats: { lines: lines.length, wallLines: wl.length, uniform, wallWeight: wTop, pieces: pieces.length, bridged: (fr.bridges || []).length, doorBridges: (fr.bridges || []).filter(b => b.why === 'door').length }, area: A };
 }
 
-/** Door swings that matched no gap: a quarter arc whose centre (the hinge) is on a wall line and whose closed-leaf end lies
+/** Door swings that matched no gap: a quarter arc whose center (the hinge) is on a wall line and whose closed-leaf end lies
  *  along that wall → a door opening of the leaf's width (pairs merge). Plan feet. Exported for tests. */
 export function swingDoors(walls, openings, arcs) {
   const add = [];
@@ -400,7 +400,7 @@ export function nameRoomsFromText(rooms, texts) {
   const inPoly = (x, y, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
   const area = pts => Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p.x * q.y - q.x * p.y; }, 0) / 2);
   const ok = t => (/[A-Z]{2,}/i.test(t.text) || ROOMWORD.test(t.text)) && !DIMLIKE.test(t.text) && !isDimText(t.text) && !NOTWORD.test(t.text) && t.text.length <= 32 && !/^[A-Z]{1,3}[-.]?\d/i.test(t.text) && !NOT_NAME.test(String(t.text).trim());
-  // a two-line name: a word straight under another (same centre, one line down, same rotation) is joined to it
+  // a two-line name: a word straight under another (same center, one line down, same rotation) is joined to it
   const joinLines = L => {
     const used = new Set(), out = [];
     L.slice().sort((a, b) => (a.rot ? a.fx - b.fx : a.fy - b.fy)).forEach(a => {

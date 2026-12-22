@@ -19,7 +19,7 @@
    2. THE PLAN (gc_kv "gc_mkt_plan".months[YYYY-MM]): drafted on the 1st (server, hourly function; once) for the NEXT month — every day
       2–3 options (photo or photo set, caption, hashtags, call to action). Captions are built from facts only (service, city, materials the
       AI tag saw, a generic home-care tip) and checked by truthProblems() + the address / customer-name guard: no prices, offers, reviews,
-      ratings, awards, guarantees, licences, years in business, customer names or addresses. With ANTHROPIC_API_KEY the app's AI helper
+      ratings, awards, guarantees, licenses, years in business, customer names or addresses. With ANTHROPIC_API_KEY the app's AI helper
       (_lib/ai.js) rewrites the template captions a few days per run; a rewrite that fails the checks is thrown away.
       The Marketing Manager gets the "📅 Next month's posts — review" To-Do first; he picks / edits / swaps / deletes / adds (also "for a
       future job" placeholders, which make a 📷 To-Do for him) and taps "Send to admins". Admins (or anyone after 3 days) approve: only an
@@ -315,7 +315,7 @@ function archiveOld(v){ const ks = Object.keys(v.months).sort(); ks.slice(0, Mat
 const AI_TOOL = { name: 'captions', description: 'Facebook captions for GrayCo Construction Services posts.', input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
   key: { type: 'string' }, caption: { type: 'string' }, cta: { type: 'string' }, hashtags: { type: 'array', items: { type: 'string' } } }, required: ['key', 'caption'] } } }, required: ['items'] } };
 const AI_RULES = 'You write short, warm Facebook captions for GrayCo Construction Services (roofing, remodeling, restoration around Memphis). Use ONLY the facts given for each post. ' +
-  'Never invent anything: no prices, discounts, offers, financing, reviews, ratings, stars, awards, guarantees, warranties, licences, insurance, years in business, rankings, customer names, street names or house numbers, phone numbers or e-mails. ' +
+  'Never invent anything: no prices, discounts, offers, financing, reviews, ratings, stars, awards, guarantees, warranties, licenses, insurance, years in business, rankings, customer names, street names or house numbers, phone numbers or e-mails. ' +
   'Do not name the customer. A city is fine. 1–3 sentences, plain words, at most one emoji. Call to action: one short line asking people to message GrayCo. 3–6 hashtags. Answer with the captions tool.';
 async function polish(month, o){
   o = o || {}; const A = D.ai(); if (!A.ready()) return { skipped: 'no AI key' };

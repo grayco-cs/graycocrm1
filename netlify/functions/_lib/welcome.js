@@ -1428,7 +1428,7 @@ async function manual(b, who){
   const r = await sendDue({ data, passOnly: waMan || undefined });
   const mine = r.find(x => x.id === item.id) || {};
   const st2 = (await readState()).st, y = st2.items.find(i => i.id === item.id) || {};
-  if (waMan && mine.ok && mine.january) return { ok: true, sent: false, card: true, status: 'card', say: 'Waiting on ✅ Approvals — until Jan 1 an admin or the office approves the welcome (data-entry mode).' };   /* WELCOMEAPPR */
+  if (mine.ok && mine.january) return { ok: true, sent: false, card: true, status: 'card', say: waMan ? 'Waiting on ✅ Approvals — until Jan 1 an admin or the office approves the welcome (data-entry mode).' : 'Waiting on ✅ Approvals — it goes once an admin or the office approves it.' };   /* WELCOMEAPPR — also after Jan 1: a card was answered "sent" though nothing had gone */
   if (waMan && !mine.ok) return { ok: false, code: 409, paused: true, error: 'Data-entry mode is on — the welcome could not be put on ✅ Approvals' + (y.result && y.result.why ? ' (' + y.result.why + ')' : '') + '.' };
   return { ok: !!mine.ok, sent: !!mine.ok, text: mine.text, email: mine.email, why: s(y.result && y.result.why), status: y.status, held: !!(y.result && y.result.heldTo), error: mine.ok ? '' : 'Not sent' + (y.result && y.result.why ? ' — ' + y.result.why : '') };
 }

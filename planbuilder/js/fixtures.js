@@ -33,7 +33,7 @@ export function fixtureShapes(geom, k, W, H, debug) {
   const g = 0.25 / k, m = shapes.length, p2 = [...Array(m).keys()], f2 = i => (p2[i] === i ? i : (p2[i] = f2(p2[i])));
   for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) { const a = shapes[i], b = shapes[j]; if (a.x0 - g <= b.x1 && b.x0 - g <= a.x1 && a.y0 - g <= b.y1 && b.y0 - g <= a.y1) p2[f2(i)] = f2(j); }
   const groups = new Map(); shapes.forEach((s, i) => { const r = f2(i); (groups.get(r) || groups.set(r, []).get(r)).push(s); });
-  // a toilet's tank: straight lines 0.8–2.3 ft long square to the bowl's long axis, just past one end of the bowl, centred on it
+  // a toilet's tank: straight lines 0.8–2.3 ft long square to the bowl's long axis, just past one end of the bowl, centered on it
   const lines = (geom.segs || []).filter(q => !q.d && (Math.abs(q.x2 - q.x1) < 0.3 || Math.abs(q.y2 - q.y1) < 0.3)).map(q => ({ q, L: hyp(q.x2 - q.x1, q.y2 - q.y1) * k })).filter(o => o.L >= 0.8 && o.L <= 2.3);
   const tank = (x0, y0, x1, y1) => { const vert = (y1 - y0) > (x1 - x0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, reach = 1.6 / k, off = 0.45 / k;
     // the tank's front and back: two such lines 0.4–1.0 ft apart past the same end of the bowl
@@ -64,7 +64,7 @@ export function fixtureShapes(geom, k, W, H, debug) {
 }
 
 /** + PBSWEEP round 3: posts / columns drawn as small squares of a stated size ("8X8 STAINED CEDAR POST" → 0.67 ft): the squares'
- *  centres (sheet points), one per post. → [{ x, y }] */
+ *  centers (sheet points), one per post. → [{ x, y }] */
 export function squaresOfSize(geom, k, sideFt, W) {
   const lo = sideFt * 0.8 / k, hi = sideFt * 1.25 / k, tol = 0.6;
   const H = (geom.segs || []).filter(s => !s.d && Math.abs(s.y2 - s.y1) < tol && Math.abs(s.x2 - s.x1) >= lo && Math.abs(s.x2 - s.x1) <= hi && Math.max(s.x1, s.x2) < (W || 1e9) * 0.9)

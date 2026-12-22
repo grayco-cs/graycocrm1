@@ -116,11 +116,11 @@ global.fetch = async (url, init) => {
 console.log('portal-access — the sub portal');
 const PA = require(path.join(FN, 'portal-access.js'))._core;
 const ctxS1 = async () => { PA._reset(); const c = await PA.partnerCtx({ sub_id: 'S1' }); c.ip = '1.1.1.1'; return c; };
-await t('p-job shows the CRM\'s PO (autoPO || poNumber || po), the address + Maps, the customer\'s name and phone — never the carrier', async () => {
+await t('p-job shows the CRM\'s PO (autoPO || poNumber || po), the address + Maps, the customer\'s phone — never the customer\'s name, the carrier or the claim (SUBNOCUST, owner 12/17)', async () => {
   const r = await PA.partnerAction('p-job', { projectId: 'P1' }, await ctxS1());
   assert.strictEqual(r.job.po, 'Q314');                       /* poNumber wins over the older po, as in _gcJobLabel */
   assert.strictEqual(r.job.po, SW.poOf(DATA.projects[0]));
-  assert.strictEqual(r.job.customer.name, 'Dana Quill'); assert.strictEqual(r.job.customer.phone, '901-555-0901');
+  assert.strictEqual(r.job.customer.name, ''); assert.ok(!/Dana|Quill/.test(JSON.stringify(r)), 'the customer name is nowhere in the answer'); assert.strictEqual(r.job.customer.phone, '901-555-0901');
   assert.strictEqual(r.job.customer.email, '');                /* e-mail still needs the PM's switch */
   assert.match(r.job.maps, /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=77%20Maple/);
   assert.ok(!/Acme Mutual|CLM-1/.test(JSON.stringify(r)));
@@ -143,11 +143,11 @@ await t('the PO the portal shows matches the CRM for every job (autoPO first)', 
 await t('p-invoice is refused until 5 photos, with the message; then accepted (the PO filled in from the CRM)', async () => {
   KV.gc_photos.value = [1, 2, 3].map(i => photo(i));
   await assert.rejects(PA.partnerAction('p-invoice', { projectId: 'P1', amount: 1200 }, await ctxS1()),
-    e => e.status === 409 && e.message === 'Add at least 5 photos of your work on Maple Deck before sending this invoice (you have 3).' && e.extra.photos.need === 5);
+    e => e.status === 409 && e.message === 'Add at least 5 photos of your work on 77 Maple Ct · Maple Deck before sending this invoice (you have 3).' && e.extra.photos.need === 5);
   assert.ok(!EVENTS.some(e => e.kind === 'invoice'));
   KV.gc_photos.value = [1, 2, 3, 4, 5].map(i => photo(i));
   await assert.rejects(PA.partnerAction('p-invoice', { projectId: 'P1', amount: 1200 }, await ctxS1()),
-    e => e.status === 409 && /photo of the finished work on Maple Deck \(📸 Finished work — After\)/.test(e.message));   /* SUBAFTER: 5 photos but no After → still refused */
+    e => e.status === 409 && /photo of the finished work on 77 Maple Ct · Maple Deck \(📸 Finished work — After\)/.test(e.message));   /* SUBAFTER: 5 photos but no After → still refused */
   KV.gc_photos.value = [1, 2, 3, 4, 5].map(i => photo(i, i === 5 ? { tag: 'After' } : null));
   const ok = await PA.partnerAction('p-invoice', { projectId: 'P1', amount: 1200 }, await ctxS1());
   assert.ok(ok.ok); const ev = EVENTS.find(e => e.kind === 'invoice'); assert.strictEqual(ev.data.po, 'Q314');

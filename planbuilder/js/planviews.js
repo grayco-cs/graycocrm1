@@ -8,7 +8,7 @@ const s = v => (v == null ? '' : String(v)).trim();
 
 /** → [{ title, kind, level, x0, x1, y0, y1 }] (≥ 2) or null. Views side by side are cut on x, views stacked on y. geom
  *  (optional): each cut moves to the widest empty band of drawing between two titles (titles are often under a view's corner,
- *  not centred). A view whose title names no floor (an attic / partial plan) is cut away and not read as a floor. */
+ *  not centered). A view whose title names no floor (an attic / partial plan) is cut away and not read as a floor. */
 export function planViews(sh, geom) {
   const T = (sh && sh.texts) || []; if (!T.length) return null;
   const hs = T.map(t => t.h || 0).filter(Boolean).sort((a, b) => a - b), med = hs[hs.length >> 1] || 8;

@@ -7,7 +7,7 @@
    text.json), the bid job's plan / spec files (read here with _lib/pdftext.js), the job's trade scopes, and the 3D model's rooms and
    doors. Output: PROPOSALS for staff to review (nothing is applied here) and FLAGS:
      · finish:<TAG>   a finish legend line / a Part 2 spec line / a scope line that defines a tag (PT-1 … MFR: … COLOR: …):
-                      manufacturer, product, colour code + name, sheen, CSI section (the spec section it sits in), the hex ONLY when
+                      manufacturer, product, color code + name, sheen, CSI section (the spec section it sits in), the hex ONLY when
                       the same line states one;
      · room:<id>      a ROOM FINISH SCHEDULE row matched to the model's room by number, else by name (floor, base, N/S/E/W walls,
                       ceiling, ceiling height);
@@ -18,7 +18,7 @@
      conflict (two sources state different values for the same tag + field — the field is left out of the proposal), unmatched-row
      (a schedule row with no room / door in the model), unmatched-tag (a tag used but defined nowhere), unmatched-model (a model door
      with no mark / no row). RULES first; then, only when the AI key is set, _lib/ai.js reads the tag lines in chunks and a value is
-     kept only when its quote is in the documents and the value is in that quote (an invented tag / colour / hex is dropped). No
+     kept only when its quote is in the documents and the value is in that quote (an invented tag / color / hex is dropped). No
      model name here (ai.js reads its own settings). A line that names a price, an allowance amount or labor is dropped whole before
      anything is read: nothing returned has a price. Staff only (the caller's role rule); nothing here reaches a sub or a customer.
    Tests: tools/tests/test_P3DSPECS.mjs (section C)
@@ -42,7 +42,7 @@ function tagsIn(line){ const out = []; String(line).toUpperCase().replace(TAG_AN
 const SHEENS = [['HIGH-GLOSS', 'High-gloss', /\bHIGH[- ]GLOSS\b/], ['SEMI-GLOSS', 'Semi-gloss', /\bSEMI[- ]GLOSS\b/], ['EGGSHELL', 'Eggshell', /\bEGG[- ]?SHELL\b/], ['SATIN', 'Satin', /\bSATIN\b/], ['MATTE', 'Matte', /\bMATTE?\b/], ['FLAT', 'Flat', /\bFLAT\b/], ['GLOSS', 'Gloss', /\bGLOSS\b/]];
 function sheenOf(t){ const u = up(t); const h = SHEENS.find(x => x[2].test(u)); return h ? h[1] : ''; }
 const HEX_RX = /#([0-9A-F]{6})\b/i;
-const CODE_RX = /\b([A-Z]{1,4}-\d{3,5}[A-Z]?|\d{3,5}-[A-Z0-9]{1,4}|[A-Z]{2}\s?\d{4})\b/;   /* a colour code: DC-1001, SW 7005-like shapes (no brand list) */
+const CODE_RX = /\b([A-Z]{1,4}-\d{3,5}[A-Z]?|\d{3,5}-[A-Z0-9]{1,4}|[A-Z]{2}\s?\d{4})\b/;   /* a color code: DC-1001, SW 7005-like shapes (no brand list) */
 const LABELS = /\b(MFR|MANUFACTURER|MANUF|PRODUCT|PROD|COLOU?R|SHEEN|FINISH|HEX|STYLE|PATTERN|SIZE)\s*[:=]/g;
 
 /* ------------------------------------------------------------------ one tag line → its values */
@@ -231,13 +231,13 @@ function readRules(docs, model){
 }
 
 /* ------------------------------------------------------------------ the AI pass: only words found in the documents */
-const TOOL = { name: 'finish_specs', description: 'Finish specifications (finish tags with maker, product and colour) found in construction documents.',
+const TOOL = { name: 'finish_specs', description: 'Finish specifications (finish tags with maker, product and color) found in construction documents.',
   input_schema: { type: 'object', properties: { finishes: { type: 'array', items: { type: 'object', properties: {
     tag: { type: 'string', description: 'The finish tag exactly as written, e.g. PT-1, CPT-2, ACT-1.' }, manufacturer: { type: 'string' }, product: { type: 'string' },
-    colorName: { type: 'string' }, colorCode: { type: 'string' }, hex: { type: 'string', description: 'Only when the text states a hex colour.' }, sheen: { type: 'string' },
+    colorName: { type: 'string' }, colorCode: { type: 'string' }, hex: { type: 'string', description: 'Only when the text states a hex color.' }, sheen: { type: 'string' },
     quote: { type: 'string', description: 'The exact line of the document these values come from (copied word for word).' } }, required: ['tag', 'quote'] } } }, required: ['finishes'] } };
 const PROMPT = 'Below are lines from construction drawings, specifications and trade scopes that mention finish tags. For each finish tag that the text DEFINES ' +
-  '(a finish legend line, a specification Part 2 line, a scope line), return its manufacturer, product, colour name, colour code, sheen and hex — only values written in the text, ' +
+  '(a finish legend line, a specification Part 2 line, a scope line), return its manufacturer, product, color name, color code, sheen and hex — only values written in the text, ' +
   'each with the exact line you read them from as "quote". Never add a value that is not written there; never return prices or labor. Return nothing for a tag the text only uses.';
 function aiChunks(lines){
   const keep = lines.filter(L => tagsIn(L.line).length).map(L => '[' + L.file + (L.sheet ? ' · ' + L.sheet : '') + (L.page ? ' · p' + L.page : '') + '] ' + L.line);

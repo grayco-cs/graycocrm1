@@ -17,6 +17,8 @@ KEEP_LINE = [re.compile(p) for p in [
     r"labor\|labour|labour\|labor|'labour'",                    # recognizing a typed "labour"
     r"centre:\s*'|\|centres?\||'centre'|\bcentre\b(?=[^'\n]*'\))|words\('[^']*\bcentre\b",   # address / name word lists
     r"Ls\([^()]*,\s*'[^']*\b[Cc]heque",                        # Spanish
+    r"\b(?:un|con|de) cheque\b|'?Cheque a nombre de|' con ' \+ \([^()]*'cheque'\)",   # Spanish (portal.html's own es words)
+    r"CHK\|CHEQUE|license\|licence|center\|centre",             # reading a scanned paper / a typed job name: both spellings
     r"Centre Oak|Town Centre",                                  # proper names
 ]]
 FILES_GLOBS = ['index.html', 'audit.html', 'portal.html', 'greetname.js', 'portal-app.js', 'portal-signup.js']

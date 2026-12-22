@@ -126,7 +126,7 @@ const PHOTO_TOOL = { name: 'tag_photo', description: 'Tags for one construction 
   /* patch MKTPLAN: marketing quality — only a great, finished, private-safe photo is used in posts */
   view: { type: 'string', enum: ['exterior', 'interior', 'detail', 'other'], description: 'outside of the building, inside, or a close detail' },
   sharp: { type: 'boolean', description: 'in focus, not blurry' }, well_lit: { type: 'boolean', description: 'bright enough, not dark or blown out' },
-  faces: { type: 'boolean', description: 'a person\'s face can be recognized' }, house_number_or_plate: { type: 'boolean', description: 'a house number, street sign, mailbox number or a car licence plate can be read' },
+  faces: { type: 'boolean', description: 'a person\'s face can be recognized' }, house_number_or_plate: { type: 'boolean', description: 'a house number, street sign, mailbox number or a car license plate can be read' },
   showcase: { type: 'number', description: '0 to 1: how good this looks as a marketing photo of finished work (clean site, straight, attractive)' }
 }, required: ['stage'] } };
 /* the words the soft photo checklist (patch AUTO7) already listens for */

@@ -95,7 +95,7 @@ function jobTradeIds(job, vocab){
 const STATES = { tn: 'Tennessee', ms: 'Mississippi', ar: 'Arkansas' };
 function stateOf(v){ const t = low(v).replace(/[^a-z]/g, ''); return { tn: 'tn', tennessee: 'tn', ms: 'ms', mississippi: 'ms', ar: 'ar', arkansas: 'ar' }[t] || (t.length === 2 ? t : ''); }
 function zipOf(){ for (let i = 0; i < arguments.length; i++) { const m = /\b(\d{5})(?:-\d{4})?\b(?!.*\b\d{5}\b)/.exec(s(arguments[i])); if (m) return m[1]; } return ''; }
-/* approximate ZIP-prefix centres (3-digit) for TN / MS / AR — enough for "within N miles of the job" at county scale */
+/* approximate ZIP-prefix centers (3-digit) for TN / MS / AR — enough for "within N miles of the job" at county scale */
 const ZIP3 = { '370': [36.0, -86.8], '371': [36.3, -87.3], '372': [36.16, -86.78], '373': [35.4, -85.2], '374': [35.05, -85.3], '375': [35.15, -89.9], '376': [36.35, -82.4], '377': [36.1, -83.6], '378': [35.8, -83.9],
   '379': [35.96, -83.92], '380': [35.3, -89.6], '381': [35.12, -89.95], '382': [36.1, -88.6], '383': [35.6, -88.8], '384': [35.6, -87.0], '385': [36.15, -85.5],
   '386': [34.75, -89.85], '387': [33.4, -91.0], '388': [34.26, -88.7], '389': [33.77, -89.8], '390': [32.5, -90.1], '391': [32.3, -90.3], '392': [32.3, -90.18], '393': [32.36, -88.7],

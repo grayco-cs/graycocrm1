@@ -65,6 +65,7 @@ job('J_PAINT', { tradesSought: 'Paint', address: '100 Demo St, Germantown, TN 38
 job('J_MAS', { tradesSought: 'Masonry (CMU / brick)', address: '5 Demo Rd, Southaven, MS 38671' });
 job('J_SHN', { tradesSought: 'Shingle roofing', address: '9 Demo Ln, Nashville, TN 37201' });
 job('J_HVAC', { tradesSought: 'HVAC', address: '1 Demo Ave, Memphis, TN' });
+job('J_PRIV', { tradesSought: 'Paint', visibility: 'private', address: '2 Demo Ave, Memphis, TN' });
 
 /* ── B. trade-list ── */
 const tl = await call(null, { action: 'trade-list' });
@@ -79,7 +80,8 @@ ok('B3 a supplier gets the supplier section first; the service areas come with i
 /* ── C. existing subs still match ── */
 const jobsOf = async tok => ((await call(tok, { action: 'load', keys: ['jobs'] })).j.data || {}).jobs || [];
 const jp = (await jobsOf(TP)).map(j => j.id), jc = (await jobsOf(TC)).map(j => j.id), jg = (await jobsOf(TG)).map(j => j.id);
-ok('C1 existing subs still see the jobs in their trade: "Painting" → the Paint job, "Cmu" → the Masonry job, "GAF and OC Roofing" → Shingle roofing', jp.includes('J_PAINT') && jc.includes('J_MAS') && jg.includes('J_SHN') && !jp.includes('J_HVAC') && !jc.includes('J_PAINT'), { jp, jc, jg });
+ok('C1 every sub sees every PUBLIC job, their trade or not (patch ALLPUBLIC, owner 12/22)', [jp, jc, jg].every(l => ['J_PAINT', 'J_MAS', 'J_SHN', 'J_HVAC'].every(x => l.includes(x))), { jp, jc, jg });
+ok('C1b …but never a private job they were not invited to, even in their own trade', ![jp, jc, jg].some(l => l.includes('J_PRIV')), { jp, jc, jg });
 ok('C2 invite matching on the master trade too (invite-fit): Atlas ↔ Shingle roofing, Painting ↔ Paint; Drywall ↮ HVAC', IVF.tradeHit(['Atlas'], ['Shingle roofing']) && IVF.tradeHit(['Painting'], ['Paint']) && !IVF.tradeHit(['Drywall'], ['HVAC']));
 ok('C3 the old word rules still apply on top (nobody loses a job): "Roofing" still matches "TPO roofing" jobs', F.sp._hub.tradeFit({ tradesSought: 'TPO roofing' }, { trades: ['Roofing'] }));
 

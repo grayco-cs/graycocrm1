@@ -171,7 +171,7 @@ ok('B17 ✏️ Edit Project: the "🏢 Account" tick is offered (the office); it
 /* a new lead at the account (the office types it from a call) → not merged; offered on the lead page */
 await A.ev(() => { const at = new Date().toISOString(); window._setLeads(p => [{ id: 'L_TEN', name: 'Tenant Demo', client: 'Tenant Demo', phone: '901-555-0909', address: '100 Annandale Parkway Apt 7, Demo City, TN', scope: 'Dryer vent clogged', stage: 'New Lead', source: 'phone', createdAt: at, updatedAt: at, createdBy: 'Office Demo', createdByKind: 'admin' }].concat(p || [])); });
 await sleep(9000);
-const lt = await A.ev(() => { let L = null; window._setLeads(p => { L = p; return p; }); const l = (L || []).find(x => x.id === 'L_TEN'); return l ? JSON.parse(JSON.stringify(l)) : null; });
+const lt = await A.ev(async () => { let L = null; window._setLeads(p => { L = p; return p; }); for (let i = 0; i < 40 && !L; i++) await new Promise(r => setTimeout(r, 50)); const l = (L || []).find(x => x.id === 'L_TEN'); return l ? JSON.parse(JSON.stringify(l)) : null; });
 ok('B18 a new lead at the account\'s address (another unit) is NOT merged into the account by itself (LEADSRC2 leaves it)', lt && !lt.mergedInto && !lt.archived, lt && lt.mergedInto);
 await A.ev(() => window._setView('leads')); await sleep(2500);
 await A.ev(() => window._gcLeadsHub.open('L_TEN')); await sleep(1500);
@@ -179,7 +179,7 @@ const lo = await A.ev(() => { const b = document.querySelector('#gcl-drawer [dat
 ok('B19 the lead page: "🏢 This looks like work at the account Demo Annandale Apartments … — Add as a work order" (inline, one tap)', lo && /work at the account Demo Annandale Apartments/.test(lo) && /Add as a work order on Demo Annandale Apartments/.test(lo), lo);
 await click('#gcl-drawer [data-acct-lead] [data-acct-a="intake"]'); await sleep(1500);
 j = await job('P_ACCT'); const w5 = j.workOrders.find(w => w.id === 'WO-5');
-const lt2 = await A.ev(() => { let L = null; window._setLeads(p => { L = p; return p; }); const l = (L || []).find(x => x.id === 'L_TEN'); return l ? JSON.parse(JSON.stringify(l)) : null; });
+const lt2 = await A.ev(async () => { let L = null; window._setLeads(p => { L = p; return p; }); for (let i = 0; i < 40 && !L; i++) await new Promise(r => setTimeout(r, 50)); const l = (L || []).find(x => x.id === 'L_TEN'); return l ? JSON.parse(JSON.stringify(l)) : null; });
 ok('B20 → WO-5 "Dryer vent clogged" (Apt 7, who asked), the lead archived as "added as a work order" (kept, not deleted)', w5 && w5.title === 'Dryer vent clogged' && w5.unit === 'Apt 7' && /Tenant Demo/.test(w5.requestedBy) && w5.from.id === 'L_TEN' && lt2 && lt2.archived === true && lt2.mergedAs === 'work order' && lt2.woId === 'WO-5', { w5, l: lt2 && [lt2.archived, lt2.mergedAs] });
 /* a job from an import / paste at the account → offered on its page */
 await A.ev(() => { const at = new Date().toISOString(); window._setProjects(p => p.concat([{ id: 'P_ZIP', name: 'Demo Annandale – Leak', client: 'Demo Annandale Property Mgmt', address: '100 Annandale Pkwy, Bldg D', scope: 'Roof leak over unit 22', type: 'Commercial', status: 'Bidding', createdAt: at, updatedAt: at, createdBy: 'Office Demo', createdFrom: 'zip import', pm: 'Demo PM' }])); });

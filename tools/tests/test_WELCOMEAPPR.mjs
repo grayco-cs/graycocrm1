@@ -161,7 +161,7 @@ const mc = AQ().find(x => x.kind === 'customer_welcome' && x.jobId === 'PMAN1');
 ok(mc && mc.status === 'waiting' && mc.meta.welcomeAppr === true && mailsTo(MIA).length === 0, 'a staff "Send welcome" in data-entry mode → a card, not sent', { man: man && { ok: man.ok, status: man.status, why: man.why }, mc: !!mc });
 
 console.log('A10 item 4: held cards go out when data-entry mode ends (quiet hours kept), unless out of date');
-await C.queueApproval({ id: 'appr_other_2', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Appointment Dec 20', html: '<p>See you Dec 20</p>', attachments: [], meta: { expiresAt: '2026-12-20T15:00:00Z', expireWhy: 'the appointment time passed' } });
+await C.queueApproval({ id: 'appr_other_2', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Appointment Dec 20', html: '<p>See you Dec 20</p>', attachments: [], meta: { expiresAt: '2026-12-31T23:00:00Z', expireWhy: 'the appointment time passed' } });
 r = await appr('good-admin', 'approve', 'appr_other_2');
 ok(r.data.held === true && card('appr_other_2').status === 'scheduled' && card('appr_other_2').pauseHeld === true, 'a time-sensitive card approved now → held too');
 await C.queueApproval({ id: 'appr_other_3', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Night reminder', html: '<p>Night</p>', attachments: [], meta: {} });

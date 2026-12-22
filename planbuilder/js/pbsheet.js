@@ -28,7 +28,7 @@ export class SheetView {
     this._ro = new ResizeObserver(() => { if (this.cur && !this._userZoom) this.fit(); }); this._ro.observe(this.view);
   }
   sheetBy(numOrPage) { return typeof numOrPage === 'number' ? this.sheets.find(s => s.i === numOrPage) : this.sheets.find(s => String(s.number).toUpperCase() === String(numOrPage || '').toUpperCase()); }
-  /** show a sheet (number or page) — spot: a sheet point to pin and centre on */
+  /** show a sheet (number or page) — spot: a sheet point to pin and center on */
   async show(numOrPage, spot) {
     const sh = this.sheetBy(numOrPage); if (!sh) { this.msg.hidden = false; this.msg.textContent = 'Sheet ' + numOrPage + ' is not in this plan set.'; return false; }
     this.sel.value = String(sh.i);
@@ -63,7 +63,7 @@ export class SheetView {
     const r = this.view.getBoundingClientRect(); if (!this._userZoom) { this.z = Math.max(this.z, Math.min(r.width / this.W, r.height / this.H) * 2.2); this._userZoom = true; }
     this.tx = r.width / 2 - spot.x * this.z; this.ty = r.height / 2 - spot.y * this.z; this._xf();
   }
-  /** the 3D view's centre on this sheet (null hides it) */
+  /** the 3D view's center on this sheet (null hides it) */
   crosshair(pt) { if (!pt || !this.W || pt.x < 0 || pt.y < 0 || pt.x > this.W || pt.y > this.H) { this.cross.hidden = true; return; } this.cross.hidden = false; this.cross.style.left = pt.x + 'px'; this.cross.style.top = pt.y + 'px'; }
   dispose() { try { this._ro.disconnect(); } catch (e) { /* ignore */ } }
 }

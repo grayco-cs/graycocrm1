@@ -312,7 +312,7 @@ function dbaDocs(html, base){
   return out;
 }
 /* state parks → their town (the line names the park, not the town) */
-const AR_SITE_TOWN = [[/camp\s+(?:joseph\s*)?(?:j\.?\s*t\.?\s*|t\.?\s*)?r[oe]b[il]nson/i, 'North Little Rock'], [/fort\s+chaffee|\bCMTC\b/i, 'Fort Smith'], [/\bRMTC\b/, 'North Little Rock']];   /* the National Guard's two training centres */
+const AR_SITE_TOWN = [[/camp\s+(?:joseph\s*)?(?:j\.?\s*t\.?\s*|t\.?\s*)?r[oe]b[il]nson/i, 'North Little Rock'], [/fort\s+chaffee|\bCMTC\b/i, 'Fort Smith'], [/\bRMTC\b/, 'North Little Rock']];   /* the National Guard's two training centers */
 const AR_PARK_TOWN = [[/queen wilhelmina/i, 'Mena'], [/petit jean/i, 'Morrilton'], [/mount magazine/i, 'Paris'], [/devil'?s den/i, 'West Fork'], [/lake ouachita/i, 'Mountain Pine'],
   [/degray/i, 'Arkadelphia'], [/pinnacle mountain/i, 'Little Rock'], [/village creek/i, 'Wynne'], [/crowley'?s ridge/i, 'Paragould'], [/lake chicot/i, 'Lake Village'],
   [/mississippi river state park/i, 'Marianna'], [/lake frierson/i, 'Jonesboro'], [/lake poinsett/i, 'Harrisburg'], [/parkin archeological/i, 'Parkin'], [/hampson/i, 'Wilson'],

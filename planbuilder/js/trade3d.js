@@ -154,7 +154,7 @@ function labelTexture(text, bg, fg) {
 const FLOOR_COLORS = [[/carpet/i, '#8f8a83'], [/porcelain|ceramic|tile/i, '#d7d2c8'], [/lvp|lvt|vinyl|plank|wood|laminate/i, '#b88b5a'], [/vct/i, '#cfc9bd'], [/concrete|sealed/i, '#b5b2aa']];
 const UTIL_COLOR = [[/\b(SS|SAN)\b/i, '#8d6e4f'], [/\b(SD|STORM)\b/i, '#2fb7a3'], [/\b(W|WATER|FS|FIRE)\b/i, '#3d8fe0'], [/\b(G|GAS)\b/i, '#f2c94c'], [/\b(E|ELEC)\b/i, '#ff7a59']];
 let SITE_MATS = null;
-function siteLook(o, trade, kind, tag) {   // the site reads as a site: asphalt with stripes, concrete curbs, coloured utility runs, trees
+function siteLook(o, trade, kind, tag) {   // the site reads as a site: asphalt with stripes, concrete curbs, colored utility runs, trees
   if (!SITE_MATS) SITE_MATS = {
     asphalt: new THREE.MeshStandardMaterial({ color: '#4a4d52', roughness: 0.96, map: noiseTexture('#4a4d52', 0.18, false) }),
     parking: new THREE.MeshStandardMaterial({ color: '#4a4d52', roughness: 0.96, map: noiseTexture('#4a4d52', 0.18, true) }),
