@@ -36,15 +36,15 @@ const seen = async tok => { const r = await call(tok, { action: 'load', keys: ['
 
 const el = await seen('tk-u_el'), dw = await seen('tk-u_dw'), hv = await seen('tk-u_hv'), none = await seen('tk-u_none'), own = await seen('tk-owner');
 ok('1 electrician sees the GC job that has electrical', el.includes('J_GC_ALL'), el);
-ok('2 electrician does NOT see the GC job with no electrical', !el.includes('J_GC_NOEL'), el);
+ok('2 (ALLPUBLIC, owner 12/22) electrician sees the GC job with no electrical too', el.includes('J_GC_NOEL'), el);
 ok('3 a trade only in the trade scopes counts (electrician sees J_SCOPES)', el.includes('J_SCOPES'), el);
 ok('4 a job with no trades listed yet shows to everyone', el.includes('J_NOTRADES') && dw.includes('J_NOTRADES') && hv.includes('J_NOTRADES'), { el, dw, hv });
 ok('5 invited → shown even when the trade is not on the job', el.includes('J_INV_EL'), el);
 ok('6 already bid → still shown', el.includes('J_BID_EL'), el);
 ok('7 a private job they were not invited to stays hidden', !el.includes('J_PRIV'), el);
-ok('8 drywall sub: sees drywall jobs, not the electrical-only one, not the roofing ones', dw.includes('J_GC_ALL') && dw.includes('J_GC_NOEL') && !dw.includes('J_SCOPES') && !dw.includes('J_INV_EL'), dw);
+ok('8 a sub whose sign-up trade is wrong sees every public job, never the private one', ['J_GC_ALL', 'J_GC_NOEL', 'J_SCOPES', 'J_NOTRADES', 'J_INV_EL', 'J_BID_EL'].every(x => dw.includes(x)) && !dw.includes('J_PRIV'), dw);
 ok('9 loose names: "Drywall" matches "Sheetrock / Gypsum board"', dw.includes('J_ARRAY'), dw);
-ok('10 "HVAC" matches "Mechanical"', hv.includes('J_GC_ALL') && !hv.includes('J_GC_NOEL'), hv);
+ok('10 "HVAC" matches "Mechanical"', hv.includes('J_GC_ALL') && hv.includes('J_GC_NOEL'), hv);
 ok('11 a sub with no trades on their profile still sees every public job', ['J_GC_ALL', 'J_GC_NOEL', 'J_SCOPES', 'J_NOTRADES', 'J_ARRAY', 'J_INV_EL', 'J_BID_EL'].every(x => none.includes(x)), none);
 ok('12 GrayCo staff still see every job', own.includes('J_GC_NOEL') && own.includes('J_PRIV'), own);
 /* the profile decides: the electrician adds Drywall → the no-electrical GC job shows */

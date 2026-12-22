@@ -12,9 +12,8 @@
         current after an update, and any later successful save. Never a timer that calls the cloud. A retry first pulls what changed,
         puts each queued change on this device's copy field by field (newest field wins, notes unioned by id, never bringing back a record
         deleted / archived later), then the normal sync uploads it (its own merge guards stay in front).
-     3. ALERT — a small "📴 N changes saved on this device — will send when the connection is fixed" chip (no alert(), no blocking); the
-        admins get ⚠ (🔔 + push) when changes wait 30 minutes or the cloud refuses them, once per reason per 6 hours, and ✅ when it clears
-        (netlify/functions/localsafe.js; counts and reasons only — no customer data).
+     3. RECORD — nothing on the screen and no message to anyone (owner 12/22: "i dont want error messages in my CRM"): the device's count
+        and reasons go to netlify/functions/localsafe.js, read as GET ?digest=1 (counts only — no customer data).
      4. TEAM BACKUP — on open (once per 12 h) the device reports how many records it holds per list (+ a hash of the ids) for the nightly
         cross-check; it answers an admin's "🧩 Restore from team devices" request on its next open / return with only records its
         person may see. ⚙ Admin settings → 🧩 Restore from team devices (Owners / admins, by role): ask, compare side by side, tap Restore.
@@ -197,7 +196,7 @@ function current(){ flush('current'); }
 var flushing = null, lastFlush = { at: 0, why: '' };
 function tombs(){ try { return (W._gcTombstones ? W._gcTombstones() : jparse(LSget('gc_tombstones') || '{}', {})) || {}; } catch (e) { return {}; } }
 function unsentMap(){ var m = {}; try { (W._gcUnsent ? W._gcUnsent() : []).forEach(function(x){ if (x && x.key) m[x.key] = x; }); } catch (e) {} try { (W._gcSending ? W._gcSending() : []).forEach(function(x){ if (x && x.key) m[x.key] = Object.assign({ sending: 1 }, m[x.key] || {}); }); } catch (e) {} return m; }
-function verify(keys){
+function verify(keys, settle){
   var U = unsentMap(), T = tombs(), now = nowMs();
   return keys.reduce(function(p, k){
     return p.then(function(){
@@ -207,6 +206,10 @@ function verify(keys){
       return idbGet(k).then(function(list){
         var done = C.pending(OB, k).filter(function(e){ return C.reflected(list, e, T); }).map(function(e){ return e.id; });
         if (done.length) C.markSent(OB, k, done, now);
+        /* LSSETTLE (owner 12/22: 381 "unsent" on 12/17, still 376 five days later): this whole list is in the cloud (nothing of it is waiting),
+           yet the change still does not match — the CRM itself rewrites that field on every save. After 3 such rounds it is done: out of the
+           queue, kept with its change in the backup (Restore from team devices). */
+        if (settle && navigator.onLine !== false && Array.isArray(list)) C.pending(OB, k).forEach(function(e){ e.settle = (+e.settle || 0) + 1; if (e.settle >= 3) C.park(OB, k, e.id, 'settled', now); });
       });
     });
   }, Promise.resolve()).then(save);
@@ -239,40 +242,19 @@ function flush(why){
       }
       await save();
       try { if (W._gcSyncDirty) W._gcSyncDirty(keys); } catch (e) {}
-      try { if (W._gcPushAll) await wait(W._gcPushAll(), 180000); } catch (e) {}
-      await verify(keys);
+      var pushed = false; try { if (W._gcPushAll) { await wait(Promise.resolve(W._gcPushAll()).then(function(r){ pushed = true; return r; }), 180000); } } catch (e) { pushed = false; }
+      await verify(keys, pushed);
     })().catch(function(){}).then(function(){ flushing = null; after(); });
     paint();   /* the chip says it is sending */
     return flushing;
   });
 }
 
-/* ── 3. the chip and the admins' alert ── */
+/* ── 3. nothing on the screen ── */
+/* owner 12/22 ("i dont want error messages in my CRM … they just get fixed automatically"): the "N changes saved on this device" message
+   is never drawn. The changes stay on the device, go by themselves, and the count goes to the server's record (GET localsafe?digest=1). */
 var CHIP = 'gc-ls-chip';
-/* owner 12/21 ("why isn't this working"): it said "when the connection is fixed" whatever the reason was — now it says what to do */
-function nextStep(sm){
-  if (navigator.onLine === false || sm.reasons.offline) return 'will send when the connection is fixed';
-  if (stale()) return 'refresh this page to send them';
-  if (flushing) return 'sending now, keep this page open';
-  var w = Object.keys(sm.reasons).sort(function(x, y){ return sm.reasons[y].n - sm.reasons[x].n; })[0];
-  return w === 'auth' ? 'sign in again to send them' : w === 'refused' ? 'the cloud did not take them, tell the office' : w === 'held' ? 'refresh this page to send them' : 'the cloud is slow to answer, they send by themselves';
-}
-function paint(){
-  try {
-    if (!D || !D.body) return;
-    var sm = C.summary(OB, nowMs()), el = D.getElementById(CHIP);
-    var hard = Object.keys(sm.reasons).some(function(w){ return C.HARD[w]; });
-    var show = sm.n > 0 && (hard || nowMs() - sm.oldest > 15000 || sm.reasons.offline);
-    if (!show) { if (el) el.remove(); return; }
-    if (!el) { el = D.createElement('div'); el.id = CHIP; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); el.setAttribute('data-gc-keep', '1'); el.setAttribute('data-gcnav-ignore', '1');
-      el.style.cssText = 'position:fixed;left:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:2147481000;max-width:min(360px,calc(100vw - 24px));background:#7c2d12;color:#fff;padding:6px 12px;border-radius:999px;font:600 12.5px/1.3 -apple-system,Segoe UI,Inter,Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.22);pointer-events:none;opacity:.95';
-      D.body.appendChild(el); }
-    var t = '📴 ' + sm.n + ' change' + (sm.n === 1 ? '' : 's') + ' saved on this device — ' + nextStep(sm);
-    if (el.textContent !== t) el.textContent = t;
-    var why = Object.keys(sm.reasons).map(function(w){ return C.REASON_WORDS[w] || w; }).join('; ');
-    el.title = t + ' (' + why + '). Nothing is lost: it is kept on this device and sent by itself.';
-  } catch (e) {}
-}
+function paint(){ try { var el = D && D.getElementById(CHIP); if (el) el.remove(); } catch (e) {} }
 var postBusy = false;
 function post(body){
   var h = { 'Content-Type': 'application/json' }, t = token(); if (t) h.Authorization = 'Bearer ' + t;

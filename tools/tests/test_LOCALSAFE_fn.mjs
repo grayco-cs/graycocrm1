@@ -199,6 +199,19 @@ D.staffAuth = async ev => { const t = String((ev.headers || {}).authorization ||
 const call = async (method, body, opt) => { opt = opt || {}; const r = await L.handler({ httpMethod: method, body: body ? JSON.stringify(body) : '', queryStringParameters: opt.q || {}, headers: Object.assign({ origin: opt.origin || 'https://crm.grayco-cs.com' }, opt.tok ? { authorization: 'Bearer ' + opt.tok } : {}) }); return { status: r.statusCode, j: JSON.parse(r.body || '{}') }; };
 const stat = (n, reasons, extra) => Object.assign({ v: 1, n, oldest: n ? at(-1) : '', reasons, lists: n ? { projects: n } : {}, role: 'Project Manager', kind: 'phone' }, extra || {});
 
+console.log('7a · QUIETCRM (owner 12/22: "i dont want error messages in my CRM"): the server keeps the record and tells nobody');
+{
+  await call('POST', { op: 'status', dev: 'Pquiet01', status: stat(376, { held: { n: 376, since: at(-1) } }) });
+  ok(POSTS.length === 0 && PUSH.length === 0, 'a device with 376 changes waiting: no message, no push', { POSTS, PUSH });
+  const g = await call('GET', null, { q: { digest: '1' } });
+  ok(g.status === 200 && g.j.devices.length === 1 && g.j.devices[0].n === 376 && g.j.devices[0].reasons.held.n === 376, 'the count is on the digest that gets read and fixed', g);
+  ok(!/Pquiet01|owner1|@|Sample|9015550/.test(JSON.stringify(g.j)), 'the digest has no device id, name, e-mail or record', g.j);
+  await call('POST', { op: 'status', dev: 'Pquiet01', status: stat(0, {}) });
+  ok(POSTS.length === 0, 'caught up: no message either');
+  const f0 = D.fetch; D.fetch = async (u, o) => /like\.doc%3A/.test(u) ? { ok: true, status: 206, headers: { get: () => '0-0/2745' }, json: async () => [] } : f0(u, o);
+  ok((await S._test.cloudCount('projectDocs')) === 2745, 'photos and documents are counted where they are kept ("cloud has 61, devices have 2745" was a false alarm)'); D.fetch = f0;
+}
+process.env.LOCALSAFE_NOTICE = '1';   /* the old notices, still there when turned on */
 console.log('7 · server: the device status → the admins\' notice');
 {
   let r = await call('POST', { op: 'status', dev: 'Pdev0001', status: stat(3, { held: { n: 3, since: at(-1) } }) });
@@ -218,7 +231,7 @@ console.log('7 · server: the device status → the admins\' notice');
   r = await call('POST', { op: 'status', dev: 'Pdev0001', status: stat(0, {}) });
   ok(POSTS.length === 4, '…once');
   const kept = [...KV.gc_admin_kv.keys()].filter(k => k.startsWith('gc_ls_dev_'));
-  ok(kept.length === 2 && kept.every(k => !/Pdev/.test(k)) && !/Sample|Demo/.test(JSON.stringify([...KV.gc_admin_kv.values()])), 'kept in gc_admin_kv (service only) under a hashed device key; no customer data');
+  ok(kept.length === 3 && kept.every(k => !/Pdev/.test(k)) && !/Sample|Demo/.test(JSON.stringify([...KV.gc_admin_kv.values()])), 'kept in gc_admin_kv (service only) under a hashed device key; no customer data');
   r = await call('POST', { op: 'status', dev: 'Pdev0003', status: stat(1, { held: { n: 1, since: at(0) } }) }, { origin: 'https://portal.grayco-cs.com' });
   ok(r.status === 403, 'the customer portal / bid site cannot call it');
   r = await call('POST', { op: 'status', dev: 'Pdev0003', status: { n: 1, reasons: { held: { n: 1 } }, x: 'y'.repeat(5000) } });

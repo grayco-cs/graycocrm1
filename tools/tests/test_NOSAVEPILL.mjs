@@ -107,8 +107,8 @@ async function run(kind){
   const tOn = Math.round((Date.now() - t0) / 1000);
   console.log('  (notice state: ' + JSON.stringify(await A.ev(() => window._gcNoSavePill.state())) + ', the failed save at ' + new Date(t0).toISOString() + ')');
   const wb = await warnBox(A);
-  ok(!!on && tOn >= 59, kind + ': past 60 s the notice shows (' + tOn + ' s)', wb);
-  ok(wb.n === 1 && wb.text === '⚠ Not saved yet — will retry' && wb.pos === 'fixed' && /rgb\(185, 28, 28\)/.test(wb.bg) && wb.h <= 40 && wb.w < wb.vw, kind + ': ONE small fixed red "⚠ Not saved yet — will retry"', wb);
+  ok(!!on && tOn >= 59, kind + ': past 60 s it is known to be stuck (' + tOn + ' s)', wb);
+  ok(wb.n === 0, kind + ': QUIETCRM (owner 12/22): nothing on the screen', wb);
   await sleep(3000);
   const wb2 = await warnBox(A);
   ok(wb2.box === wb.box, kind + ': the notice does not move', { wb, wb2 });

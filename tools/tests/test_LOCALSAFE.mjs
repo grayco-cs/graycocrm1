@@ -1,3 +1,4 @@
+process.env.LOCALSAFE_NOTICE = '1';   /* the server's old notices, off by default (QUIETCRM) */
 // test_LOCALSAFE.mjs <build-dir> — patch LOCALSAFE in the real CRM page (offline harness, made-up jobs; the REAL
 // netlify/functions/localsafe.js answers the page, with an in-memory gc_admin_kv). Two desktops: a PM and an admin.
 //   1 · a held write (this copy out of date — /version.txt newer than the page) stays in the device's outbox, the 📴 chip shows, the
@@ -118,11 +119,7 @@ try {
   const e1 = (await pending(A)).find(e => e.id === 'P1');
   ok(e1 && e1.f.indexOf('endDate') > -1 && e1.f.indexOf('client') < 0, 'only the changed field is queued (not the whole job)', e1);
   ok(!(job('P1') || {}).endDate, 'the cloud does not have it (held)');
-  const c1 = await waitFor(A, () => { const c = document.getElementById('gc-ls-chip'); return c ? c.textContent : ''; }, null, 20000);
-  ok(/^📴 \d+ changes? saved on this device — refresh this page to send them$/.test(c1 || ''), 'the 📴 chip shows (non-blocking)', [c1, await pending(A)]);   /* the job list was held whole: whatever else this copy changed is counted too */
-  const pe = await A.ev(() => getComputedStyle(document.getElementById('gc-ls-chip')).pointerEvents);
-  ok(pe === 'none', 'the chip never blocks a tap');
-  try { const bx = await A.page().locator('#gc-ls-chip').boundingBox(); await A.page().screenshot({ path: path.join(SHOTS, 'chip.png'), clip: { x: 0, y: Math.max(0, bx.y - 260), width: 900, height: Math.min(900 - Math.max(0, bx.y - 260), bx.height + 300) } }); } catch (e) { await A.page().screenshot({ path: path.join(SHOTS, 'chip.png') }); }
+  await sleep(17000); ok(!(await chip(A)), 'QUIETCRM (owner 12/22): no message on the screen', await chip(A));
   const s1 = await cloudWait(() => statusCalls('PM', s => s.n > 0 && s.reasons.held).length > 0, 20000);
   ok(s1 && NOTICES.length === 1 && /^⚠ Project Manager on computer has \d+ changes? not saved to the cloud since .+ — this copy of the CRM was out of date/.test(NOTICES[0].text), 'the admins are told at once (🔔 + push)', NOTICES.map(n => n.text));
   const sent = JSON.stringify(statusCalls('PM')) + JSON.stringify(NOTICES) + JSON.stringify(PUSHES);

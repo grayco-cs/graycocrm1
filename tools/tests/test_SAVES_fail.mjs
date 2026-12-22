@@ -33,7 +33,7 @@ async function estCase(label, fault, extra){
   const w1 = await dbOrTold(A, () => estIn(NAME).length ? estIn(NAME)[0] : null, 120000), got = w1.got, msg = w1.told;   /* within 2 minutes */
   const tookS = Math.round((Date.now() - t0) / 1000);
   const fl = H.faultLog.filter(f => f.at >= t0).length;
-  if (fault) R('estimate ' + label, 'desk', 'told or sent at once', !!(msg || got), { injected: fl, told: msg });
+  if (fault) R('estimate ' + label, 'desk', 'sent, nothing on the screen (QUIETCRM)', !!got && !msg, { injected: fl, told: msg });
   if (!got) console.log('  (diagnosis)', JSON.stringify(await A.ev(() => ({ unsent: window._gcUnsent && window._gcUnsent(), q: window._gcSyncQ && window._gcSyncQ.waiting(), dbg: window._gcSyncDebug && window._gcSyncDebug(), giveup: window.__GC_SYNC_GIVEUP__ }))), JSON.stringify(clog.slice(-14)));
   R('estimate ' + label, 'desk', 'db', !!got, { injected: fl, secs: tookS, told: msg });
   if (extra && extra.reloadFirst && !got) {
@@ -63,7 +63,7 @@ async function outageCase(label, OUT, reloadAt){
   if (reloadAt) { await sleep(Math.max(0, t0 + reloadAt - Date.now())); await reload(A); }
   const w = await dbOrTold(A, () => estIn(NAME).length ? estIn(NAME)[0] : null, Math.max(0, upAt - Date.now()) + 60000);
   const after = w.got ? Math.round((Date.now() - upAt) / 1000) : null;
-  R('estimate ' + label, 'desk', 'told while down', !!w.told, { told: w.told });
+  R('estimate ' + label, 'desk', 'silent while down (QUIETCRM)', !w.told, { told: w.told });
   R('estimate ' + label, 'desk', 'db within 60 s of the database answering', !!w.got, { secsAfterUp: after, injected: H.faultLog.filter(f => f.at >= t0).length });
   if (!w.got) console.log('  (diagnosis)', JSON.stringify(await A.ev(() => ({ unsent: window._gcUnsent && window._gcUnsent(), dbg: window._gcSyncDebug && window._gcSyncDebug() }))));
   else console.log('  (landed ' + after + ' s after the database answered again)');
@@ -85,7 +85,7 @@ async function msgCase(label, fault, extra){
   R('job message ' + label, 'phone', 'shows on phone', shown);
   const inDb = () => arr(H.cget('gc_job_messages')).find(m => m && m.text === TEXT);
   const w1 = await dbOrTold(P, inDb, 120000); let got = w1.got;
-  if (fault) R('job message ' + label, 'phone', 'told', !!w1.told || !!got, {   /* NOSAVEPILL: a failure that goes through by itself within 60 s is silent */ injected: H.faultLog.filter(f => f.at >= t0).length, told: w1.told });
+  if (fault) R('job message ' + label, 'phone', 'sent', !!got, {   /* NOSAVEPILL: a failure that goes through by itself within 60 s is silent */ injected: H.faultLog.filter(f => f.at >= t0).length, told: w1.told });
   if (fault) R('job message ' + label, 'phone', 'retried by itself', !!got);
   if (!got) console.log('  (diagnosis)', JSON.stringify(await P.ev(t => ({ q: window._gcSyncQ && window._gcSyncQ.waiting(), st: window._gcSyncQ && window._gcSyncQ.state(), local: String(localStorage.getItem('gc_job_messages') || '').indexOf(t) >= 0, held: window._gcLsHeld && window._gcLsHeld.state(), posts: window.__jmPosts }), TEXT)), JSON.stringify(plog.slice(-16)));
   if (!got && extra && extra.reopen) {   /* the person opens Messages again (or the app) — what is still only on the phone goes up */

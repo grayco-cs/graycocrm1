@@ -128,7 +128,7 @@ const pwFetch = async (url, init) => {
     body: o.method === 'GET' ? '' : JSON.stringify(body), queryStringParameters: o.q || {}, isBase64Encoded: false }); let j = null; try { j = JSON.parse(r.body); } catch (e) {} return { status: r.statusCode, j, body: r.body, headers: r.headers }; };
   const rep = o => Object.assign({ v: 1, app: 'bids', dev: 'pwdevA1234', kind: 'call', where: 'subportal:load', status: 503, msg: 'Server busy for jane.roe@acme-roofing.test 901-555-0199 $1,250', build: 'index-T1', path: '/', job: 'JOB123', on: true }, o || {});
   let r = await call(rep(), { headers: { authorization: 'Bearer tok-sub1' } });
-  ok(r.status === 200 && POSTS.length === 1, 'a 503 on the bid site is recorded and still posts the 🔔 notice inside the CRM', { r: r.j, posts: POSTS.length });
+  ok(r.status === 200 && POSTS.length === 0, 'QUIETCRM (owner 12/22): a 503 on the bid site is recorded, with no message inside the CRM', { r: r.j, posts: POSTS.length });
   ok(!PUSHES.length && !HELD.length, 'the "🌐 Portal problem" notice is NOT pushed (work hours) and nothing is held for the 7 AM bundle', { PUSHES, HELD });
   PNOW = Date.parse('2026-12-22T03:00:00Z');   /* 9 PM — quiet hours: the old code held it for the 7 AM bundle */
   await call(rep({ dev: 'pwdevB1234', kind: 'boot', where: 'page:blank', status: 0, msg: 'blank' })); PNOW += 3000;

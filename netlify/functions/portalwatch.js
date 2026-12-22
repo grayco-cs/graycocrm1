@@ -245,13 +245,14 @@ async function notify(g, why, now){
   const msg = { id: 'M_PW_' + hash(g.sig + '|' + why + '|' + centralDay(now)).slice(0, 14), pid: 'portalwatch', authorId: 'portalwatch', authorName: 'Portal watch',
     text: head + text + '. ⚙ Admin settings → 🌐 Portal health. ' + ppl.map(p => '@' + p.n).join(' '), tags: ppl.map(p => p.id || p.e), mentions: ppl.map(p => ({ id: p.id, e: p.e, n: p.n })),
     notify: ppl.map(p => ({ id: p.id, e: p.e, n: p.n, why: 'mention' })), at: new Date(now).toISOString(), source: 'portalwatch', link };
-  try { out.notice = await D.post(msg); } catch (e) { out.notice = false; }
   out.to = ppl.map(p => p.e);
   out.urgent = urg;
   /* patch WATCHQUIET (owner 12/21: "I don't want these … alerts to my email or text. They should be made known and then fixed through
-     this chat"): no phone push and nothing held for the 7 AM bundle. The problem stays in ⚙ Admin → 🌐 Portal health (and the 🔔 above);
+     this chat"): no phone push and nothing held for the 7 AM bundle. The problem stays in ⚙ Admin → 🌐 Portal health ;
      the chat reads the scrubbed GET portalwatch?digest=1. Netlify PORTALWATCH_PUSH=1 brings the push back. */
+  /* patch QUIETCRM (owner 12/22: "i dont want error messages in my CRM"): no 🔔 message either */
   if (s(process.env.PORTALWATCH_PUSH).trim() !== '1') return Object.assign(out, { silent: true });
+  try { out.notice = await D.post(msg); } catch (e) { out.notice = false; }
   /* the push: quiet hours by tier — an ordinary portal problem keeps the employees' hours (6 PM) for everyone; "portal down" reaches the
      Owners in the Owners' hours (9 PM). Held pushes go in the 7 AM bundle. */
   try {

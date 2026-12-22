@@ -125,6 +125,9 @@ async function liftCloud(restores){
 /* ── the notice: 🔔 For you + a phone push by the quiet-hour rules (shared with localsafe-scheduled.js) ── */
 async function notify(text, opt){
   opt = opt || {}; const now = D.now(), out = { to: [] };
+  /* patch QUIETCRM (owner 12/22: "i dont want error messages in my CRM … they just get fixed automatically"): no message and no push. The
+     device's count stays in gc_ls_dev_* / gc_ls_state, read as GET ?digest=1. Netlify LOCALSAFE_NOTICE=1 brings the notices back. */
+  if (s(process.env.LOCALSAFE_NOTICE).trim() !== '1') { out.silent = true; out.text = text; return out; }
   let ppl = []; try { ppl = await D.recipients(); } catch (e) { ppl = []; }
   ppl = ppl.filter(p => p && /^[a-z0-9._%+-]+@(in\.)?grayco-cs\.com$/.test(low(p.e)));
   const link = site() + '/#gc-adm-localsafe';
@@ -146,6 +149,24 @@ async function notify(text, opt){
   return out;
 }
 
+/* patch QUIETCRM: GET ?digest=1 — no sign-in, read-only, counts only (30 an hour per connection, cached 5 minutes): per device a short code,
+   role, kind of device, page build, how many changes wait, for which reasons, since when; and last night's list check. No names, no records. */
+const DIG = new Map(); let DCACHE = null;
+async function digest(event, headers, now){
+  const h = event.headers || {}, ip = s(h['x-nf-client-connection-ip'] || s(h['x-forwarded-for']).split(',')[0] || 'unknown').trim().slice(0, 64), k = hash('lsd|' + ip).slice(0, 16);
+  const plain = Object.assign({}, headers, { 'X-Robots-Tag': 'noindex, nofollow, noarchive' });
+  const l = arr(DIG.get(k)).filter(t => now - t < 3600e3); DIG.set(k, l); if (DIG.size > 5000) DIG.clear();
+  if (l.length >= 30) return J(plain, 429, { error: '30 an hour at most' });
+  l.push(now);
+  if (!DCACHE || now - DCACHE.at >= 5 * 60e3) {
+    const st = obj((await kvRead(STATE)).value);
+    const devices = (await kvList(PRE_DEV, new Date(now - 14 * DAY).toISOString())).map(x => x.value).filter(x => x && x.status && x.status.n > 0).map(x => {
+      const c = C.cleanStatus(x.status) || {}, r = {}; Object.keys(obj(c.reasons)).forEach(w => { r[w] = { n: +c.reasons[w].n || 0, since: s(c.reasons[w].since) }; });
+      return { d: hash('lsd|' + s(x.dk)).slice(0, 8), role: s(c.role), kind: s(c.kind), build: s(x.build), n: +c.n || 0, reasons: r, since: s(x.since), at: s(x.at) }; });
+    DCACHE = { at: now, body: { ok: true, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: s(f.key), cloud: +f.cloud || 0, devices: +f.devices || 0, have: +f.have || 0 })), checkedAt: s(st.checkedAt) } };
+  }
+  return J(Object.assign({}, plain, { 'Cache-Control': 'public, max-age=300' }), 200, DCACHE.body);
+}
 const MEM = new Map();
 function J(headers, code, body){ return { statusCode: code, headers, body: JSON.stringify(body) }; }
 async function admin(event){
@@ -222,6 +243,7 @@ exports.handler = async function(event){
     if (!svcKey()) return J(headers, 500, { error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
     const q = event.queryStringParameters || {};
     if (event.httpMethod === 'GET') {
+      if (s(q.digest) === '1') return await digest(event, headers, now);
       if (q.op === 'ask') {
         const a = await staff(event); if (!a.who) return J(headers, a.code, a.body);
         const rs = restoresOf((await kvRead(STATE)).value, now);

@@ -4775,6 +4775,7 @@ try {
     var fs = firstScreen();
     if (!fs) return B.m.paint == null && !U.act ? '' : 'not a main screen';
     if (/^field (home|job)$/.test(fs)) return '';
+    if (Date.now() - Math.max(U.act || 0, U.vis || 0) > 180000) return '';   /* patch QUIETCRM: any screen, 3 idle minutes (an open form / unsaved text was ruled out above) */
     var m = /^desk (.*)$/.exec(fs); return m && HOME_V.test(m[1]) ? '' : 'not a main screen (' + fs + ')';
   };
   var whyBusy = function(){
@@ -4798,22 +4799,7 @@ try {
     } catch (e) { return 'error'; }
   };
   whyImpl = whyBusy;
-  var showPill = function(){
-    try {
-      if (pill && pill.isConnected) return;
-      pill = D.createElement('button'); pill.type = 'button'; pill.id = 'gc-upd-pill'; pill.setAttribute('data-gc-keep', '1'); pill.setAttribute('role', 'status');
-      pill.style.cssText = 'position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;background:#fff;color:#0f2440;border:1px solid #cbd5e1;border-radius:999px;padding:8px 14px;' +
-        'font:700 13px -apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif;box-shadow:0 4px 14px rgba(15,36,64,.18);cursor:pointer;max-width:calc(100vw - 32px)';
-      pill.textContent = 'New version ready — tap to update';
-      pill.addEventListener('click', function(ev){
-        try { ev.stopPropagation(); } catch (e) {}
-        var w = whyBusy();
-        if (/^(open|unsaved|a form|editing|saving|uploading|not sent|file)/.test(w) && !W.confirm('Something is still open or not saved (' + w + ').\n\nUpdate now anyway? The page reloads.')) return;
-        B.pillTap = ms(); dirty = true; try { pill.remove(); } catch (e) {} update();
-      });
-      (D.body || H).appendChild(pill); B.pill = ms(); dirty = true;
-    } catch (e) {}
-  };
+  var showPill = function(){};   /* patch QUIETCRM: no pill, it updates by itself */
   var saveEp = -1, saveUntil = 0;   /* a save on its way when the window opened: it is waited for (at most 20 s more) */
   var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
   var flushedAt = 0;
@@ -4871,6 +4857,7 @@ try {
     });
   };
 </script>
+<style id="gc-quietcrm">/*__GC_PATCH_QUIETCRM__*/#gc-ls-chip,#gc-nsp-warn,#_cloudWarn,#gc-stalegate-note,#gc-ctr-updating,#gc-upd-pill{display:none!important}</style>
 <script id="gc-patch-bootwatch">
 /* __GC_PATCH_BOOTWATCH__ — the sign-in watch: people who CANNOT get in are seen (tools/patch_BOOTWATCH.py).
    11/18: a PM could not open GrayCo Field on his phone and nobody knew. The device report (PERFREP, gc_perfrep_<device>) only
@@ -200845,7 +200832,7 @@ W._gcJobMsgLast = function(pid){
 W._gcMsgUnsorted = function(){
   var ids = {}; projects().forEach(function(p){ ids[s(p.id)] = 1; });
   if (!Object.keys(ids).length) return [];   /* the job list is not loaded yet: nothing is "unsorted" */
-  return msgs().filter(function(m){ return m && m.id && !m.deleted && !s(m.onLead) && (!s(m.pid) || !ids[s(m.pid)]) && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); });   /* patch UNSORTLEAD; BIDDATE: a lead's message is on the lead's thread */
+  return msgs().filter(function(m){ return m && m.id && !m.deleted && !/^(portalwatch|localsafe)$/.test(s(m.source)) && !s(m.onLead) && (!s(m.pid) || !ids[s(m.pid)]) && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); });   /* patch UNSORTLEAD; BIDDATE: a lead's message is on the lead's thread */
 };
 /* patch UNSORTLEAD: the lead a text belongs to (by phone) */
 var GC_NO = '9015828255';
@@ -246863,7 +246850,7 @@ function forMe(){
   var seen = {}; try { seen = JSON.parse(sraw) || {}; } catch (e) {}
   var out = [];
   all.forEach(function(m){
-    if (!m || m.deleted === true) return;
+    if (!m || m.deleted === true || /^(portalwatch|localsafe)$/.test(s(m.source))) return;   /* patch QUIETCRM */
     if (mcHidden(m)) return;   /* patch MSGCLEAR: I cleared / deleted it (for me only) */
     if (same(senderOf(m), me) || m.authorId === me.id) return;
     if (!m.pid) {   /* patch MSGCLEAR: an item with no job — the people it names (@Office = the office role), else Owner 1's when it is a robot / unfiled item */

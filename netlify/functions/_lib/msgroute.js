@@ -107,10 +107,11 @@ async function route(who, b){
   if (!who || !(who.admin || who.office)) return { code: 403, error: 'Only an admin or the office sends a message to someone.' };
   const id = s(b.msgId).slice(0, 120), note = s(b.note).slice(0, 600);
   if (!id) return { code: 400, error: 'Which message?' };
+  const mP = findMsg(id); mP.catch(() => {});   /* owner 12/22 "took a little long to send it": what does not depend on each other runs together */
   let data = {}; try { data = obj(await _D.data()); } catch (e) { return { code: 502, error: 'Could not read the people list — try again.' }; }
   const u = userBy(data.users, b.to); if (!u) return { code: 404, error: 'Pick a person on the GrayCo team.' };
   const email = low(u.email), toName = clean(u.name) || email;
-  const m = await findMsg(id); if (!m) return { code: 404, error: 'That message is gone.' };
+  const m = await mP; if (!m) return { code: 404, error: 'That message is gone.' };
   const me = meOf(data.users, who), at = new Date(_D.now()).toISOString();
   const rec = { to: email, toName, toId: s(u.id), by: me.email, byName: me.name, at, note };
   const pid = s(m.pid) || 'unsorted';
@@ -129,12 +130,13 @@ async function route(who, b){
   const tid = 'jmmn_' + post.id + '_' + email.replace(/[^a-z0-9]/g, '');
   const task = { id: tid, kind: 'mention', label: '➡ ' + me.name + ' sent you a message from ' + (s(m.authorName) || 'Messages'), note: clip((note ? note + ' — ' : '') + s(m.text), 300), addedBy: me.name, addedAt: at, updatedAt: at, done: false,
     assignee: toName, forUser: email, assignees: [email], personal: true, pid, msgId: post.id, routeOf: id, source: 'Job Messages' };
-  let todo = false; try { todo = !!(await _D.listUpdate('gc_office_tasks', l => l.some(t => t && t.id === tid) ? null : { list: l.concat([task]), check: l2 => l2.some(t => t && t.id === tid) })).ok; } catch (e) {}
+  let todo = false, told = null, mailed = false, mailWhy = '';
+  await Promise.all([
+  (async () => { try { todo = !!(await _D.listUpdate('gc_office_tasks', l => l.some(t => t && t.id === tid) ? null : { list: l.concat([task]), check: l2 => l2.some(t => t && t.id === tid) })).ok; } catch (e) {} })(),
   /* push + text by their own settings (the job-message rules) */
-  let told = null; try { told = await _D.notify({ email: me.email, name: me.name }, { pid: /^[A-Za-z0-9_.:-]{1,80}$/.test(pid) ? pid : 'unsorted', msgId: post.id, text, tags: [email], head: me.name + ' sent you a message' }); } catch (e) { told = { ok: false, error: s(e && e.message) }; }
+  (async () => { try { told = await _D.notify({ email: me.email, name: me.name }, { pid: /^[A-Za-z0-9_.:-]{1,80}$/.test(pid) ? pid : 'unsorted', msgId: post.id, text, tags: [email], head: me.name + ' sent you a message' }); } catch (e) { told = { ok: false, error: s(e && e.message) }; } })(),
   /* e-mail: their profile's "Messages sent to me" e-mail switch */
-  let mailed = false, mailWhy = '';
-  try {
+  (async () => { try {
     const NP = require('./notifyprefs.js'), W = await _D.prefs();
     if (W && !NP.mailKeep(W, email, 'routed')) mailWhy = 'their e-mail switch is off';
     else {
@@ -144,7 +146,7 @@ async function route(who, b){
       const r = await _D.mail(email, '➡ ' + me.name + ' sent you a message — ' + clip(m.authorName, 60), html);
       mailed = !!(r && r.ok); if (!mailed) mailWhy = s(r && (r.skipped || r.error)) || 'not sent';
     }
-  } catch (e) { mailWhy = 'not sent'; }
+  } catch (e) { mailWhy = 'not sent'; } })()]);
   const who2 = arr(told && told.to)[0] || {};
   return { ok: true, route: rec, post, todo, notified: { pushed: !!who2.pushed, texted: !!who2.texted, held: !!who2.held, throttled: !!who2.throttled, noPhone: !!who2.noPhone }, mailed, mailWhy };
 }

@@ -19,6 +19,13 @@ const D = L._test.D;
 
 /* the cloud's count of one shared list (gc_kv; a chunked list counts by its manifest) */
 async function cloudCount(key){
+  /* patch QUIETCRM: photos and documents are kept one record each (gc_kv "doc:<id>"), not in the list — "cloud has 61, 4 devices have 2745"
+     (12/18) was this count reading only the old list, nothing was missing */
+  if (key === 'projectDocs') {
+    const h = await D.fetch(sbUrl() + '/rest/v1/gc_kv?select=key&key=like.' + encodeURIComponent('doc:') + '*&limit=1', { headers: Object.assign({ Prefer: 'count=exact' }, H()) });
+    const n = h && h.ok && h.headers && h.headers.get ? /\/(\d+)$/.exec(s(h.headers.get('content-range'))) : null;
+    return n ? +n[1] : null;
+  }
   const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?select=key,value&key=in.(' + encodeURIComponent(key) + ',' + encodeURIComponent(key + '__manifest') + ')', { headers: H() });
   if (!r || !r.ok) return null;
   const rows = arr(await r.json());

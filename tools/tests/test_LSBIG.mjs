@@ -28,15 +28,33 @@ try {
   await p.keyboard.press('Shift');
   await A.ev(n => { const o = {}; for (let i = 0; i < n; i++) o['P' + i] = q => { q.endDate = '2027-01-20'; }; return window._gcSubHub.saveProjects(o, { person: true }).then(() => 1); }, N);
   ok(await waitFor(A, n => window._gcLocalSafe.pending().filter(e => e.k === 'projects').length >= n, N, 40000), N + ' changes are kept on the device');
-  const c = await waitFor(A, () => { const e = document.getElementById('gc-ls-chip'); return e ? e.textContent : ''; }, null, 20000);
-  ok(/refresh this page to send them/.test(c || ''), 'the message says what to do (refresh), not "connection"', c);
-  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'chip.png') });
+  /* owner 12/22: "i dont want error messages in my CRM … they just get fixed automatically" — nothing on screen, and it recovers by itself */
+  await sleep(17000);
+  const RED = () => { const v = e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 2 && r.height > 2 && c.display !== 'none' && c.visibility !== 'hidden'; };
+    const byId = ['gc-ls-chip', 'gc-stalegate-note', 'gc-ctr-updating', 'gc-upd-pill', 'gc-nsp-warn', '_cloudWarn'].filter(i => { const e = document.getElementById(i); return e && v(e); });
+    const txt = /saved on this device|not saved|out of date|reach the cloud|New version ready|will retry/i.test(document.body.innerText || ''); return { byId, txt }; };
+  const r0 = await A.ev(RED); ok(!r0.byId.length && !r0.txt, 'no error box or message on the screen', r0);
+  await A.ev(() => { ['gc-nsp-warn', '_cloudWarn', 'gc-upd-pill', 'gc-ctr-updating', 'gc-stalegate-note'].forEach(i => { if (document.getElementById(i)) return; const d = document.createElement('div'); d.id = i; d.textContent = 'x'; d.style.cssText = 'position:fixed;top:0;left:0;width:50px;height:20px'; document.body.appendChild(d); }); });
+  ok(!(await A.ev(RED)).byId.length, 'the other save / update warnings never show either');
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'quiet.png') });
   ok(landed() === 0, 'none are in the cloud yet');
+  /* the owner's screenshot 12/22: Job Messages → Unsorted full of "Portal watch" and "Cloud saves" */
+  const un = await A.ev(() => { const l = [['Portal watch', 'portalwatch'], ['Cloud saves', 'localsafe'], ['Demo Person', '']].map((x, i) => ({ id: 'MQ' + i, pid: x[1] || 'nojob', authorId: x[1] || 'u9', authorName: x[0], text: 'demo ' + i, at: new Date().toISOString(), source: x[1], tags: ['u1'], notify: [{ id: 'u1', e: 'owner.lsbig@grayco-cs.com', n: 'Demo Owner LB', why: 'mention' }] }));
+    localStorage.setItem('gc_job_messages', JSON.stringify(l)); return { un: window._gcMsgUnsorted().map(m => m.id), me: window._gcJobMsgForMe().map(x => x.m.id) }; });
+  ok(un.un.join() === 'MQ2' && !un.me.includes('MQ0') && !un.me.includes('MQ1'), "the robots' error messages are out of Unsorted and For you; a person's message stays", un);
   VER = null; const t = Date.now(); await p.reload({ waitUntil: 'domcontentloaded' });
   let done = 0; while (Date.now() - t < 170000 && !done) { if (landed() === N && await A.ev(() => !!window._gcLocalSafe && window._gcLocalSafe.pending().length === 0).catch(() => false)) done = Math.round((Date.now() - t) / 1000); await sleep(1000); }
-  ok(done, 'after one refresh all ' + N + ' are in the cloud and the queue is empty (' + done + ' s)', { landed: landed(), left: await A.ev(() => window._gcLocalSafe.pending().length), chip: await chip(A) });
+  ok(done, 'once the page is current all ' + N + ' are in the cloud and the queue is empty (' + done + ' s)', { landed: landed(), left: await A.ev(() => window._gcLocalSafe.pending().length) });
   ok((cget('projects') || []).length === 400, 'no job is lost', (cget('projects') || []).length);
-  await sleep(2000); ok(!(await chip(A)), 'the message is gone', await chip(A));
+  /* 381 on 12/17, still 376 on 12/22: a queued field the CRM itself rewrites on every save can never "match", so the queue never emptied */
+  await A.ev(n => { const f = window.idbSet, w = function(k, v){ const a = Array.prototype.slice.call(arguments); if (k === 'projects' && Array.isArray(v)) a[1] = v.map(r => { if (!r || !('_demoCalc' in r)) return r; const q = Object.assign({}, r); delete q._demoCalc; return q; }); return f.apply(this, a); }; Object.keys(f).forEach(k => { w[k] = f[k]; }); Object.defineProperty(window, 'idbSet', { configurable: true, get: () => w, set: () => {} });   /* (a wrapper arriving later must not take this one off) */
+    const now = new Date().toISOString(), L = window._crm.projects.map((r, i) => i < n ? Object.assign({}, r, { _demoCalc: 'x' + i, updatedAt: now }) : r); return window._gcLocalSafe.capture('projects', 'held', L).then(() => 1); }, N);
+  ok((await A.ev(() => window._gcLocalSafe.pending().length)) >= N, N + ' changes that can never match are queued');
+  for (let i = 0; i < 4; i++) { await A.ev(() => window._gcLocalSafe.flush('foreground')); await sleep(1500); }
+  const z = await A.ev(() => ({ left: window._gcLocalSafe.pending().length, kept: window._gcLocalSafe.parked().length }));
+  const inCloud = (cget('projects') || []).filter(x => '_demoCalc' in x).length;
+  ok(z.left === 0 && z.kept >= N, 'after the cloud took the list 3 times the queue is empty, and every one is still kept in the backup', { ...z, inCloud });
+  ok((cget('projects') || []).length === 400 && landed() === N, 'the jobs in the cloud are untouched');
 } catch (e) { fail++; console.log('  ✗ FAIL crashed: ' + (e && e.stack || e)); }
 try { await A.close(); } catch (e) {}
 console.log(`LSBIG ${pass}/${pass + fail}`); process.exit(fail ? 1 : 0);

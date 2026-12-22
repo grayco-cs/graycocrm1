@@ -231,8 +231,7 @@ if (want(3)) {
     const gate = await B.ev(async () => { const G = window._gcStaleGate, f = () => 'sent'; const st = G.state(); G._person(); const a = await Promise.resolve(G._gate(f, null, ['schedule', []])).catch(e => 'held'); const j = await Promise.resolve(G._gate(f, null, ['projects', []])).catch(e => 'held'); G._person(0); const b = await Promise.resolve(G._gate(f, null, ['schedule', []])).catch(e => 'held'); return { st, a, b, j }; });   /* CTRFIX2: the job list itself is never sent from an old copy */
     ok(gate.st === 'stale' && gate.a === 'sent' && gate.b === 'held' && gate.j === 'held', '3d: while the update waits, a person\'s own Save goes (the job list never: CTRFIX2); a background write from this old copy is held (STALEGATE)', gate);
     await B.ev(() => Object.assign(window._gcBootWatch.updCfg, { pill: 1000 }));
-    const pill = await waitFor(B, () => { const p = document.getElementById('gc-upd-pill'); return p && p.getClientRects().length ? { t: p.textContent, bg: getComputedStyle(p).backgroundColor, role: p.getAttribute('role') } : null; }, null, 8000);
-    ok(pill && /New version ready — tap to update/.test(pill.t) && pill.bg === 'rgb(255, 255, 255)' && nb === 0 && !!(await B.ev(() => document.getElementById('gcbp-modal'))), '3d: after the wait a small white "New version ready — tap to update" pill; the sheet stays, no reload', { pill, nb });
+    await sleep(6000); ok(!(await B.ev(() => !!document.getElementById('gc-upd-pill'))) && nb === 0 && !!(await B.ev(() => document.getElementById('gcbp-modal'))), '3d: after the wait still no pill (QUIETCRM); the sheet stays, no reload', { nb });
     await pb.click('#gcbp-modal [data-bp="close"]');
     const tb = Date.now(); while (Date.now() - tb < 25000 && nb < 1) await sleep(300);
     ok(nb === 1, '3d: the sheet closed, idle on the screen behind it: it updated by itself, one reload', { nb, why: await why(B) });

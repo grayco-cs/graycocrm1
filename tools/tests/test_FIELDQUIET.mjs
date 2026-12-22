@@ -117,12 +117,11 @@ try {
   const on = nsp ? await waitFor(A, () => !!document.querySelector('#gc-nsp-warn:not([hidden])'), null, 60000)   /* NOSAVEPILL: the one red notice */
     : await waitFor(A, () => { const s = document.getElementById('gc-fh-sync'); return s && getComputedStyle(s).visibility === 'visible'; }, null, 60000);
   const e2 = await head(A);
-  if (nsp) { const wv = await warnVis(); ok(!!on && wv && wv.text === '⚠ Not saved yet — will retry' && wv.pos === 'fixed' && wv.h <= 40, 'past the limit: one small fixed red "⚠ Not saved yet — will retry" (NOSAVEPILL)', wv); }   /* NOSAVEPILL */
+  if (nsp) { const wv = await warnVis(); ok(!!on && !wv, 'past the limit: still nothing on the screen (QUIETCRM)', wv); }   /* NOSAVEPILL */
   else ok(!!on && e2.icon && e2.icon.text === '⚠' && e2.icon.w <= 24 && e2.icon.h <= 24, 'past the limit: one small ⚠ shows', e2.icon);
   ok(e2.w === h0.w && e2.h === h0.h && e2.kids === h0.kids, 'the ⚠ takes the same box (nothing in the header moves)', { h0, e2 });
   await shot(A, quiet ? 'after_header_stuck' : 'before_header_stuck');
   if (nsp) {   /* NOSAVEPILL: no details card — a tap on the notice only tries again, no popup */
-    if (on && !process.env.NOTAP) await p.click('#gc-nsp-warn');
     await sleep(1500);
     ok(!A.dialogs.length && !(await A.ev(() => { const d = document.getElementById('gc-fq-info'); return !!d && d.getClientRects().length > 0; })), 'a tap opens no popup (NOSAVEPILL)');
   } else {

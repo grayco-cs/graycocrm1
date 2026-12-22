@@ -85,7 +85,7 @@ try {
   MODE = 'busy'; refusedSched = [];
   await sched(A, 'SKB1', 'Saved while the database was busy');
   const bw = await waitFor(A, sel => !!document.querySelector(sel), WARN, 60000);   /* NOSAVEPILL */
-  ok(!!bw && await warnOn(A), 'the save waits on the phone: the ⚠ shows past the limit', { refused: refusedSched.length });
+  ok(!!bw && !(await warnOn(A)), 'QUIETCRM: the save waits on the phone, nothing shows', { refused: refusedSched.length });
   ok(await onPhone(A, 'SKB1') && !inCloud('SKB1'), 'kept on the phone, not in the cloud yet');
   const bt = await A.ev(() => window._gcNoSavePill.state());
   ok(bt.on && bt.waiting > 0 && bt.text === '⚠ Not saved yet — will retry', 'the notice says it is not saved yet and will retry (NOSAVEPILL: no card)', bt);   /* NOSAVEPILL */
@@ -105,7 +105,7 @@ try {
   ok(!!q1, 'the refused write stays queued (waiting, not dropped)', await A.ev(() => window._gcSyncDebug && window._gcSyncDebug()));
   ok(await onPhone(A, 'SKA1') && !inCloud('SKA1'), 'the save is kept on the phone (not in the cloud)');
   const aw = await waitFor(A, sel => !!document.querySelector(sel), WARN, 60000);   /* NOSAVEPILL */
-  ok(!!aw && await warnOn(A), 'the notice shows past the limit');
+  ok(!!aw && !(await warnOn(A)), 'QUIETCRM: nothing shows past the limit');
   const at1 = await waitFor(A, () => { const x = (window._gcSaveKeep ? window._gcSaveKeep.list() : []).filter(y => y.key === 'schedule' && y.refused)[0]; return x ? x.label + ' — ' + x.words : ''; }, null, 20000);
   ok(/Schedule/.test(at1 || '') && /refused|not allowed/i.test(at1 || ''), 'what and why are kept (SAVEKEEP list; NOSAVEPILL: not shown in a card)', at1);   /* NOSAVEPILL */
   const st = await waitFor(A, () => { const L = window._gcSaveKeep ? window._gcSaveKeep.list() : []; return L.some(x => x.key === 'schedule' && x.stopped); }, null, 180000);
@@ -115,7 +115,7 @@ try {
   const rep = await cloudWait(() => reports().length > r0, 30000);
   ok(rep, 'reported to 🆘 Problem reports');
   const at2 = await waitFor(A, () => { const x = (window._gcSaveKeep ? window._gcSaveKeep.list() : []).filter(y => y.key === 'schedule')[0]; return x && x.stopped && x.reported ? x : null; }, null, 15000);
-  ok(!!at2 && await warnOn(A), 'stopped and reported ("the office has been told"); the notice still shows (NOSAVEPILL: no card)', at2);   /* NOSAVEPILL */
+  ok(!!at2 && !(await warnOn(A)), 'QUIETCRM: stopped and reported; nothing shows on the screen', at2);   /* NOSAVEPILL */
   const arch = await A.ev(() => window._gcSaveKeep ? window._gcSaveKeep.archive() : []);
   ok(arch.some(a => a && a.key === 'schedule' && (a.recs || []).some(r => r && r.id === 'SKA1')), 'archived on the phone (with what was saved)', arch);
   await sleep(45000);
@@ -130,11 +130,11 @@ try {
   const kr = await waitFor(A, () => { const L = window._gcSaveKeep ? window._gcSaveKeep.list() : []; return L.filter(x => x.key === 'schedule' && x.stopped)[0]; }, null, 20000);
   ok(!!kr, 'still kept as not sent (stopped) after the reload', kr);
   const aw2 = await waitFor(A, sel => !!document.querySelector(sel), WARN, 60000);   /* NOSAVEPILL */
-  ok(!!aw2, 'the notice shows again after the reload');
+  ok(!!aw2, 'still known to be waiting after the reload (QUIETCRM: not drawn)');
   await sleep(30000);
   ok(refusedSched.length === nStop, 'not tried again by itself after the reload', { before: nStop, now: refusedSched.length });
   ok(reports().length - r0 === 1, 'not reported again', reports().length - r0);
-  await p.click(WARN, { timeout: 5000 }).catch(e => console.log('  (no notice to tap: ' + String(e).slice(0, 80) + ')'));   /* NOSAVEPILL: a tap on the notice = Try again */
+  await A.ev(() => window._gcSaveKeep.retry());   /* NOSAVEPILL: a tap on the notice = Try again */
   await sleep(12000);
   const kt = await keep(A);
   ok(refusedSched.length - nStop >= 1 && refusedSched.length - nStop <= 2 && kt && kt.stopped, 'Try again: one more try, refused → kept again', { tries: refusedSched.length - nStop, kt });

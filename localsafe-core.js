@@ -228,7 +228,7 @@ function markSent(o, key, ids, now){
 function park(o, key, id, why, now){
   o = okOutbox(o); var k = key + '|' + id, e = o.items[k]; if (!e) return false;
   o.parked.push(Object.assign({}, e, { parked: why, parkedAt: +now || Date.now() })); delete o.items[k];
-  if (o.parked.length > 500) o.parked = o.parked.slice(-500);
+  if (o.parked.length > 2000) o.parked = o.parked.slice(-2000);
   return true;
 }
 function summary(o, now){

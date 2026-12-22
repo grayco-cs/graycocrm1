@@ -221,6 +221,7 @@
     var fs = firstScreen();
     if (!fs) return B.m.paint == null && !U.act ? '' : 'not a main screen';
     if (/^field (home|job)$/.test(fs)) return '';
+    if (Date.now() - Math.max(U.act || 0, U.vis || 0) > 180000) return '';   /* patch QUIETCRM: any screen, 3 idle minutes (an open form / unsaved text was ruled out above) */
     var m = /^desk (.*)$/.exec(fs); return m && HOME_V.test(m[1]) ? '' : 'not a main screen (' + fs + ')';
   };
   var whyBusy = function(){
@@ -246,26 +247,7 @@
     } catch (e) { return 'error'; }
   };
   whyImpl = whyBusy;
-  var showPill = function(){
-    try {
-      if (pill && pill.isConnected) return;
-      pill = D.createElement('button'); pill.type = 'button'; pill.id = 'gc-upd-pill'; pill.setAttribute('data-gc-keep', '1'); pill.setAttribute('role', 'status');
-      pill.style.cssText = 'position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;background:#fff;color:#0f2440;border:1px solid #cbd5e1;border-radius:999px;padding:8px 14px;' +
-        'font:700 13px -apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif;box-shadow:0 4px 14px rgba(15,36,64,.18);cursor:pointer;max-width:calc(100vw - 32px)';
-      pill.textContent = 'New version ready — tap to update';
-      pill.addEventListener('click', function(ev){
-        try { ev.stopPropagation(); } catch (e) {}
-        var w = whyBusy();
-        if (/^(open|unsaved|a form|editing|saving|uploading|not sent|file)/.test(w) && !W.confirm('Something is still open or not saved (' + w + ').\n\nUpdate now anyway? The page reloads.')) return;
-        B.pillTap = ms(); dirty = true; try { pill.remove(); } catch (e) {} update();
-      });
-      (D.body || H).appendChild(pill); B.pill = ms(); dirty = true;
-    } catch (e) {}
-  };
-  /* patch AUTOUPD (12/07): the front window — the first CFG.front ms after the page opened or came back to the front. An old
-     build then reloads at once (owner's iPhone ran r116 for 3 days: it was always "in use" or "just back on screen" while on
-     screen, and "hidden" otherwise). Still never over typed text, an open sheet / dialog / form, a file picker or a save on its
-     way: those are pushed now and waited for. No dialog of any kind. */
+  var showPill = function(){};   /* patch QUIETCRM: no pill, it updates by itself */
   var saveEp = -1, saveUntil = 0;   /* a save on its way when the window opened: it is waited for (at most 20 s more) */
   var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
   var flushedAt = 0;

@@ -86,7 +86,7 @@ try {
   if (SHOTS) { await A.ev(() => { if (window.__lqRow) window.__lqRow.scrollIntoView({ block: 'center' }); }); await sleep(600); await A.page().screenshot({ path: SHOTS + '/' + TAG + '_approvals_notices.png' }); }
   console.log('4 · a failing save: the pill never takes a tap');
   const pill = await A.ev(() => { let e = document.getElementById('gc-nsp-warn'); if (!e) { e = document.createElement('div'); e.id = 'gc-nsp-warn'; e.textContent = '⚠ Not saved yet — will retry'; e.style.cssText = 'position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:2147482500;background:#b91c1c;color:#fff;padding:6px 12px'; document.body.appendChild(e); } e.hidden = false; const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const pe = getComputedStyle(e).pointerEvents; e.hidden = true; return { pe, takes: hit === e, top: Math.round(r.top) }; });
-  ok((!pill.takes && pill.top < 60), 'the "Not saved yet" pill is small at the top and does not take taps', pill);
+  ok(!pill.takes, 'the "Not saved yet" pill does not take taps (QUIETCRM: not drawn)', pill);
   const errs = A.errs.filter(e => !/unregister is not a function/.test(e));
   ok(!errs.length, 'no page errors', errs.slice(0, 5));
   await A.close();

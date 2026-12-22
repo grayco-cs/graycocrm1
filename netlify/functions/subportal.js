@@ -1073,7 +1073,7 @@ async function subScope(who){
       const j = r.data || {};
       if (isDraft(j) || isGone(j)) return;   /* patch SYS2: a deleted bid job is gone for every sub, even one who bid on it */
       if (autoOpened(j) && !invited.has(r.id) && !bidOn.has(r.id)) return;   /* patch BIDAUTO */
-      const canSee = ((j.visibility || 'public') === 'public' && tradeFit(j, who.profile)) || invited.has(r.id);   /* patch TRADEVIS */
+      const canSee = (j.visibility || 'public') === 'public' || invited.has(r.id);   /* patch ALLPUBLIC (owner 12/22: "all subs can see all jobs public … some subs have the sign up wrong"): every public job, whatever trades are on their profile (was TRADEVIS). Who gets an invite / e-mail is unchanged */
       const open = CLOSED.indexOf(low(j.status)) < 0, past = dueOver(j);
       /* patch LATEALL (owner 12/1: "make it where everyone can send in late bids still"): a past-due job stays on the list of every sub who
          could see it (public + their trade, or invited) and takes a ⏰ late bid — the LATEBID / LATECODE "only if it was on their list" rule is
