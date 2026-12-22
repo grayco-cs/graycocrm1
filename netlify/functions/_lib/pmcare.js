@@ -200,7 +200,7 @@ function namesOf(profile, req, base, cust){
   [p.name, req.by, c.contact].forEach(function(n){ const w = s(n).split(/\s+/); if (w.length > 1) { out.push(w[0]); if (w[w.length - 1].length >= 4) out.push(w[w.length - 1]); } });
   return out.filter(Boolean);
 }
-function placeOf(row){ return [row.address, row.building ? 'Bldg ' + row.building.replace(/^(bldg|building)\s*/i, '') : '', row.unit ? 'Unit ' + row.unit.replace(/^(unit|apt|#)\s*/i, '') : ''].filter(Boolean).join(', '); }
+function placeOf(row){ return [row.address, row.building && low(row.address).indexOf(low(row.building).replace(/^[^:]{1,60}:\s*/, '')) < 0 ? require('./aptaddr.js').bldgText(row.building).replace(/^Building /, 'Bldg ') : '', require('./aptaddr.js').unitText(row.unit)].filter(Boolean).join(', '); }
 function linkOf(row){ return site() + '/.netlify/functions/pm-emerg?t=' + row.tok; }
 function smsBody(row, es){
   const T = TRADES[row.trade], tail = (es ? ' Conteste aquí: ' : ' Tap to answer: ') + linkOf(row);

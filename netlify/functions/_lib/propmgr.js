@@ -23,7 +23,8 @@
 const crypto = require('crypto');
 
 const PROF_KEY = 'gc_pm_profiles', BOARD_KEY = 'gc_pm_board';
-const MAX_PROPS = 40, MAX_ADDR = 12, MAX_BUDGET = 200, MAX_POST = 2000, BOARD_CAP = 6000;
+const APT = require('./aptaddr.js');   /* patch APTADDR */
+const MAX_PROPS = 40, MAX_ADDR = 300, MAX_BUDGET = 200, MAX_POST = 2000, BOARD_CAP = 6000;
 const NEEDS = { hvac: 'Heating & air (HVAC)', repair: 'Repair / handyman', paint: 'Painting', flooring: 'Flooring', drywall: 'Drywall', doors: 'Doors & windows', plumbing: 'Plumbing repair',
   roof: 'Roof / leak', water: 'Water damage', cleaning: 'Cleaning', makeready: 'Make-ready', other: 'Other' };
 const NEED_WORK = { roof: 'roofing', water: 'restoration' };   /* every other need → commercial maintenance */
@@ -84,7 +85,7 @@ function clean(inp, prev){
     const units = Math.max(0, Math.min(100000, Math.round(Number(p.units) || 0)));
     const nm = line(p.name, 100) || (addrs[0] ? addrs[0].split(',')[0] : '');
     if (!nm && !addrs.length) return null;
-    const o = { id: id, name: nm, addresses: addrs, units: units, notes: line(p.notes, 240) }, was = arr(prev.properties).find(function(y){ return y && s(y.id) === id; });
+    const o = { id: id, name: nm, addresses: addrs, units: units, unitList: line(p.unitList, 2000), notes: line(p.notes, 240) }, was = arr(prev.properties).find(function(y){ return y && s(y.id) === id; });
     if (was) ['specs', 'specsAt', 'specsBy'].forEach(function(k){ if (was[k]) o[k] = was[k]; });   /* patch PMCARE: the colors have their own save — an older page never wipes them */
     return o;
   }).filter(Boolean);
@@ -126,6 +127,7 @@ function propIndex(profile){
 function propOfJob(profile, idx, p){
   const k = streetKey(p.address || p.siteAddress || '');
   const hit = k && idx.find(function(x){ return x.k === k; }); if (hit) return hit.id;
+  const rng = arr(profile && profile.properties).find(function(x){ return APT.coversAny(x, p.address || p.siteAddress); }); if (rng) return rng.id;   /* patch APTADDR: "100-140 Oak Court Dr", "Bldg 2: …" */
   const nm = low(p.name);
   const byName = arr(profile && profile.properties).find(function(x){ return low(x.name).length >= 4 && nm.indexOf(low(x.name)) >= 0; });
   return byName ? byName.id : '';
@@ -193,7 +195,7 @@ async function pmCtx(event, body){
   let who = null; try { who = await PR().whoOf(event, body); } catch (e) { who = null; }
   if (!who || who.portal !== 'customer') { C.noteBad(ip); return { err: out(404, { ok: false, error: C.NOT_ACTIVE }) }; }
   const ctx = await PR().context(who);
-  ctx.who = who;
+  ctx.who = who; if (who.preview) body.preview = true;   /* patch PMPREVIEW: staff looking at their portal: nothing is saved */
   ctx.cid = ctx.jobs[0] ? PR().customerIdOf(ctx.data, ctx.jobs[0]) : '';
   return { ctx: ctx };
 }
@@ -299,29 +301,29 @@ function reqExtras(inp, ctx, prop){
   inp = inp && typeof inp === 'object' ? inp : {};
   if (inp.type === 'emergency') return emExtras(inp, prop);   /* patch PMCARE */
   const type = inp.type === 'turn' ? 'turn' : 'work';
-  const x = { type: type, propId: prop && /^pm:/.test(s(prop.id)) ? s(prop.id).slice(3) : '', building: line(inp.building, 60), unit: line(inp.unit, 30),
+  const x = { type: type, propId: prop && /^pm:/.test(s(prop.id)) ? s(prop.id).slice(3) : '', building: line(inp.building, 120), unit: line(inp.unit, 80),
     need: type === 'work' && NEEDS[s(inp.need)] ? s(inp.need) : '', access: line(inp.access, 200), po: line(inp.po, 40) };
   if (type === 'turn') { x.moveOut = ymd(inp.moveOut); x.readyBy = ymd(inp.readyBy); x.checklist = arr(inp.checklist).map(s).filter(function(k, i, a){ return CHECK[k] && a.indexOf(k) === i; }); }
-  const where = [x.building ? 'Building ' + x.building.replace(/^(bldg|building)\s*/i, '') : '', x.unit ? 'Unit ' + x.unit.replace(/^(unit|apt|#)\s*/i, '') : ''].filter(Boolean).join(', ');
+  const where = [APT.bldgText(x.building), APT.unitText(x.unit)].filter(Boolean).join(', ');
   const lines = [];
   if (type === 'turn') {
-    lines.push('UNIT TURN' + (x.unit ? ' — Unit ' + x.unit : '') + '.');
+    lines.push('UNIT TURN' + (x.unit ? ' — ' + APT.unitText(x.unit) : '') + '.');
     if (x.moveOut) lines.push('Move-out: ' + x.moveOut); if (x.readyBy) lines.push('Ready by: ' + x.readyBy);
     if (x.checklist.length) lines.push('Checklist: ' + x.checklist.map(function(k){ return CHECK[k]; }).join(', '));
   } else if (x.need) lines.push('Needed: ' + NEEDS[x.need]);
   if (x.access) lines.push('Access / best time: ' + x.access);
   if (x.po) lines.push('PO #: ' + x.po);
   return { pmx: x, where: where, workType: type === 'turn' ? 'commaint' : (NEED_WORK[x.need] || 'commaint'), addText: lines.join('\n'),
-    tags: ['Property manager'].concat(prop && prop.label ? [clip(prop.label, 60)] : []).concat(x.unit ? ['Unit ' + x.unit] : []).concat(type === 'turn' ? ['Unit turn'] : []) };
+    tags: ['Property manager'].concat(prop && prop.label ? [clip(prop.label, 60)] : []).concat(x.unit ? [APT.unitText(x.unit)] : []).concat(type === 'turn' ? ['Unit turn'] : []) };
 }
 
 /* patch PMCARE: the manager's 🚨 button */
 function emExtras(inp, prop){
   const T = PC().TRADES, tr = T[s(inp.trade)] ? s(inp.trade) : 'other';
-  const x = { type: 'emergency', trade: tr, propId: prop && /^pm:/.test(s(prop.id)) ? s(prop.id).slice(3) : '', building: line(inp.building, 60), unit: line(inp.unit, 30), need: '', access: line(inp.access, 200), po: '', asap: PC().asapOf(tr, inp.text), when: PC().whenOf(inp.when), phone: line(inp.phone, 40) };
-  const where = [x.building ? 'Building ' + x.building.replace(/^(bldg|building)\s*/i, '') : '', x.unit ? 'Unit ' + x.unit.replace(/^(unit|apt|#)\s*/i, '') : ''].filter(Boolean).join(', ');
+  const x = { type: 'emergency', trade: tr, propId: prop && /^pm:/.test(s(prop.id)) ? s(prop.id).slice(3) : '', building: line(inp.building, 120), unit: line(inp.unit, 80), need: '', access: line(inp.access, 200), po: '', asap: PC().asapOf(tr, inp.text), when: PC().whenOf(inp.when), phone: line(inp.phone, 40) };
+  const where = [APT.bldgText(x.building), APT.unitText(x.unit)].filter(Boolean).join(', ');
   return { pmx: x, where: where, workType: T[tr].work, addText: [(x.asap ? 'EMERGENCY: ' : 'SERVICE CALL (' + PC().WHEN[x.when].t.toLowerCase() + '): ') + T[tr].label, x.phone ? 'Call back: ' + x.phone : '', x.access ? 'Access: ' + x.access : ''].filter(Boolean).join('\n'),
-    tags: ['Property manager', (x.asap ? '🚨 ' : '🔧 ') + T[tr].label].concat(prop && prop.label ? [clip(prop.label, 60)] : []).concat(x.unit ? ['Unit ' + x.unit] : []) };
+    tags: ['Property manager', (x.asap ? '🚨 ' : '🔧 ') + T[tr].label].concat(prop && prop.label ? [clip(prop.label, 60)] : []).concat(x.unit ? [APT.unitText(x.unit)] : []) };
 }
 
 /* ── STAFF (the CRM) ────────────────────────────────────────────────────────────────────────────────────────── */

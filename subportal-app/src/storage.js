@@ -212,7 +212,7 @@ export function sset(key, value) {
     } catch (e) {
       console.error('save failed for', key, e);
       lastErr.set(key, e.message || 'Could not save. Try again.');
-      onError(e.message || 'Could not save. Try again.');
+      onError(e.message || 'Could not save. Try again.', key, e);
       return false;
     }
   });

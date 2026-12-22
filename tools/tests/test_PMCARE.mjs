@@ -169,6 +169,32 @@ await t('🎨 an ordinary request is a lead and carries the complex\'s colors by
   assert.ok(l && /Agreeable Gray/.test(l.leadExtra.pmSpecs) && /Weathered Wood/.test(JSON.stringify(l.notes)), JSON.stringify(l || {}).slice(0, 400));
   assert.ok(!l.emergPortal && !rowOf(r.data.request.id) && !(get(EL.KEY) || {})[l.id], 'the word "emergency" on the ordinary form never starts the chain'); assert.ok(since(k).texts.every(x => x.to === '9015550111'), 'only the admin\'s usual new-lead alert, as before: ' + JSON.stringify(since(k).texts));
 });
+await t('📥 owner 12/22: a request from ANY customer portal texts the owners a lead at once (it was filed as a bid invite: no text) — work, turn, service call, a homeowner', async () => {
+  const adm = k => since(k).texts.filter(x => /5550111$/.test(x.to)).map(x => x.body);
+  let k = mark(), r = await P(reqFn, { action: 'project', property: 'pm:pine', workType: 'roofing', text: 'Need a quote for the clubhouse roof', urgency: 'normal', contact: 'call', name: 'Lena Lake', pm: { type: 'work', unit: '204 & 206', need: 'roof' } }, PMH);
+  assert.strictEqual(r.status, 200, r.raw); let b = adm(k); assert.strictEqual(b.length, 1, JSON.stringify(since(k))); assert.ok(/portal work request/.test(b[0]) && /Pine Ridge/.test(b[0]) && /Units 204 & 206/.test(b[0]) && /clubhouse roof/.test(b[0]) && !/EMERGENCY|BID INVITE/.test(b[0]), b[0]);
+  k = mark(); r = await P(reqFn, { action: 'project', property: 'pm:oak', text: '', name: 'Lena Lake', pm: { type: 'emergency', trade: 'doors', when: 'week', phone: '9015550199', text: 'Front door will not lock', unit: 'Apt 4B' } }, PMH);
+  assert.strictEqual(r.status, 200, r.raw); b = adm(k); assert.ok(b.length === 1 && /portal service call/.test(b[0]) && /Unit 4B/.test(b[0]) && !/EMERGENCY/.test(b[0]), JSON.stringify(since(k).texts));
+  k = mark(); r = await P(reqFn, { action: 'project', property: 'pm:oak', text: '', name: 'Lena Lake', pm: { type: 'turn', unit: '12-B', checklist: ['paint'] } }, PMH); assert.strictEqual(r.status, 200, r.raw); b = adm(k); assert.ok(b.length === 1 && /unit turn/i.test(b[0]), JSON.stringify(b));
+  k = mark(); r = await P(reqFn, { action: 'project', property: 'j:PJB', workType: 'roofing', text: 'I want a new roof on my garage', urgency: 'normal', contact: 'call', name: 'Bob' }, BH); assert.strictEqual(r.status, 200, r.raw); b = adm(k); assert.ok(b.length === 1 && /garage/.test(b[0]), JSON.stringify(since(k).texts));
+  assert.ok(since(k).texts.every(x => !/5550100$/.test(x.to)), 'the PM is not texted: a lead is given by an admin / the office');
+});
+await t('🏘 owner 12/22: many buildings and unit numbers — a range, a list, "Bldg 2:", unit lists; the job lands under its property and the lead gets the building\'s own address', async () => {
+  const keep = JSON.parse(JSON.stringify(get('gc_pm_profiles')[0])), pf = JSON.parse(JSON.stringify(keep));
+  pf.properties.find(x => x.id === 'oak').addresses = ['Bldg 1: 100 Oak Court Dr, Memphis TN', '110-140 Oak Court Dr, Memphis TN', '200, 204 & 208 Oak Court Dr'].concat(Array.from({ length: 60 }, (_, i) => (900 + i) + ' Far Oak Ln')); pf.properties.find(x => x.id === 'oak').unitList = '101-124, A1-A12, Clubhouse';
+  let r = await P(pmFn, { action: 'profile-save', profile: pf }, PMH); assert.strictEqual(r.status, 200, r.raw); const o = get('gc_pm_profiles')[0].properties.find(x => x.id === 'oak'); assert.strictEqual(o.addresses.length, 63); assert.strictEqual(o.unitList, '101-124, A1-A12, Clubhouse');
+  r = await P(pmFn, { action: 'home' }, PMH); assert.strictEqual(r.data.jobs.find(j => j.id === 'J2').propId, 'oak', 'J2 is at 110 Oak Court Dr, inside the range'); assert.ok(!r.data.reqProps.some(p => /^j:J[12]$/.test(p.id)), JSON.stringify(r.data.reqProps));
+  const send = async (building, unit) => { const q = await P(reqFn, { action: 'project', property: 'pm:oak', text: 'Please fix the hallway light ' + building, name: 'Lena Lake', pm: { type: 'work', need: 'paint', building, unit } }, PMH); assert.strictEqual(q.status, 200, q.raw); return leadOf(q.data.request.id); };
+  assert.ok(/^120 Oak Court Dr/.test((await send('120', '#12')).leadExtra.address || (await send('Building 120', '12')).address), 'a number in the range'); 
+  const l = await send('Bldg 9', 'PH-2'); assert.ok(l && /Building 9/.test(JSON.stringify(l.notes)) && /Unit PH-2/.test(JSON.stringify(l.notes)), 'a building we do not know is kept as typed');
+  await P(pmFn, { action: 'profile-save', profile: keep }, PMH);
+});
+await t('👁 owner 12/22: staff see the property manager\'s real portal, read only; an APM / superintendent does not', async () => {
+  let r = await call(acc, { action: 's-cust-preview', customerId: 'CUPM' }, OFFICE); assert.strictEqual(r.status, 200, r.raw); const pv = { 'x-portal-session': /#cp=([\w-]+)/.exec(r.data.url)[1] };
+  r = await call(acc, { action: 'c-jobs' }, pv); assert.ok(r.data.pm === true && r.data.jobs.length === 4, r.raw); r = await call(pmFn, { action: 'home' }, pv); assert.ok(r.data.ok && r.data.profile.properties.length >= 2, r.raw.slice(0, 200));
+  const n = store().length; for (const [f, b] of [[pmFn, { action: 'profile-save', profile: {} }], [pmFn, { action: 'board-post', propId: 'gen', text: 'hi' }], [reqFn, { action: 'project', property: 'pm:oak', text: 'should not send', pm: { type: 'work', need: 'paint' } }]]) { const q = await call(f, b, pv); assert.strictEqual(q.status, 403, q.raw); } assert.strictEqual(store().length, n);
+  r = await call(acc, { action: 's-cust-preview', customerId: 'CUPM' }, SUPER); assert.strictEqual(r.status, 403); r = await call(acc, { action: 's-cust-preview', customerId: 'CUPM' }, { authorization: 'Bearer good-pm' }); assert.strictEqual(r.status, 200, 'their own jobs: ' + r.raw);
+});
 await t('🧰 contacts: a PM sets them; HVAC with no license, a person with no cell, a superintendent and an unknown sub are refused', async () => {
   const o = await call(pmFn, { action: 'staff-maint-options', cid: 'CUPM' }, OFFICE); assert.ok(o.data.subs.length === 4 && o.data.staff.some(x => x.id === 'marcus.test@grayco-cs.com'), o.raw);
   const sv = (picks, hd, propId) => call(pmFn, { action: 'staff-maint-save', cid: 'CUPM', propId: propId || '*', picks }, hd || { authorization: 'Bearer good-pm' });

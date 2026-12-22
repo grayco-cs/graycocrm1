@@ -2775,6 +2775,18 @@ async function staffAction(action, body, who){
     return { ok: true, url: portalBase() + '/#sp=' + token, minutes: PREVIEW_MIN, sub: s(sub.name) };
   }
   if (action === 's-cust-preview') {   /* patch SUBJOBS: 🏠 Customer portal → 👁 View their portal (read-only, 15 minutes) */
+    if (s(body.customerId)) {   /* patch PMPREVIEW (owner 12/22: "see the customers portals"): all of one customer's jobs, as they see it. Admins and the office: any customer; a PM: their own jobs only */
+      const cid = s(body.customerId), all = SR().isOfficeOrAdmin(who) || officeUser(data, who), PE = require('./_lib/people.js'), su = staffUser(data, who) || {};
+      const isPm = (PE.isPm({ role: su.role || who.role, profile: su.profile || who.profile })) && !PE.isApm({ role: su.role || who.role, profile: su.profile || who.profile });
+      if (!all && !isPm) throw Fail(403, 'Only an admin, the office or the job\'s PM can view a customer\'s portal.');
+      const mine = liveProjects(data).filter(function(x){ return require('./_lib/portalreq.js').customerIdOf(data, x) === cid && (all || low((pmOf(data, x) || {}).email) === low(who.email)); });
+      if (!mine.length) throw Fail(404, all ? 'This customer has no job yet, so there is no portal to show.' : 'None of your jobs are for this customer.');
+      let on = []; try { on = (await dbGet('gc_portal', 'select=project_id&revoked=eq.false&project_id=in.(' + mine.map(function(x){ return '"' + encodeURIComponent(s(x.id)) + '"'; }).join(',') + ')')).map(function(r){ return s(r.project_id); }); } catch (e) { on = []; }
+      const ids = mine.map(function(x){ return s(x.id); }).filter(function(id){ return okId(id) && (!on.length || on.indexOf(id) > -1); }).slice(0, 200);
+      const tk = newToken(), t0 = Date.now();
+      await dbPost('gc_portal_session', { id: sha(tk), kind: 'cpreview', ident: 'staff preview', sub_id: null, links: ids, created_at: new Date(t0).toISOString(), expires_at: new Date(t0 + PREVIEW_MIN * 60e3).toISOString(), revoked: false });
+      return { ok: true, url: portalBase() + '/#cp=' + tk, minutes: PREVIEW_MIN };
+    }
     const pid = s(body.projectId); if (!okId(pid)) throw Fail(400, 'Open a job first.');
     const p = liveProjects(data).find(function(x){ return s(x.id) === pid; }); if (!p) throw Fail(404, 'That job is not in the CRM.');
     if (!custPreviewRole(data, who, p)) throw Fail(403, 'Only an admin, the office, a PM or the job\'s estimator can view the customer\'s portal.');

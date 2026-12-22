@@ -98,6 +98,7 @@ async function sessionPids(sessTok){
   const r = await fetch(C.sbUrl() + '/rest/v1/gc_portal_session?select=kind,links,expires_at,revoked&id=eq.' + sha(sessTok), { headers: C.H() });
   if (!r.ok) return [];
   const ses = ((await r.json()) || [])[0];
+  if (ses && ses.kind === 'cpreview' && ses.revoked !== true && Date.parse(ses.expires_at) > Date.now()) { const l = (Array.isArray(ses.links) ? ses.links : []).map(String).filter(Boolean); l.preview = true; return l; }   /* patch PMPREVIEW: a staff preview (15 minutes, read only) */
   if (!ses || ses.kind !== 'customer' || ses.revoked === true || Date.parse(ses.expires_at) < Date.now()) return [];
   const links = (Array.isArray(ses.links) ? ses.links : []).map(String).filter(function(t){ return C.TOKEN_RE.test(t); });
   if (!links.length) return [];
@@ -112,7 +113,7 @@ async function whoOf(event, body){
   if (g) { const row = await G().linkByToken(g); return row ? { portal: 'gc', pids: [s(row.pid)], gcPid: s(row.pid) } : null; }
   const token = s(hdr(event, 'x-portal-token') || body.t), sess = s(hdr(event, 'x-portal-session'));
   if (C.TOKEN_RE.test(token)) { const row = await C.tokenRow(token); return row && row.revoked !== true ? { portal: 'customer', pids: [s(row.project_id)] } : null; }
-  if (C.TOKEN_RE.test(sess)) { const pids = await sessionPids(sess); return pids.length ? { portal: 'customer', pids: pids, signedIn: true } : null; }
+  if (C.TOKEN_RE.test(sess)) { const pids = await sessionPids(sess); return pids.length ? { portal: 'customer', pids: pids, signedIn: true, preview: pids.preview === true || undefined } : null; }
   return null;
 }
 
@@ -153,6 +154,7 @@ async function context(who){
   let pmProfile = null; if (kind === 'pm' && jobs[0]) { try { pmProfile = require('./propmgr.js').profileOf(arr(extra.gc_pm_profiles), customerIdOf(data, jobs[0])); } catch (e) { pmProfile = null; } }
   return { data: data, subs: arr(extra.subs), jobs: jobs, portfolio: pf, kind: kind, pmProfile: pmProfile };
 }
+function APT(){ return require('./aptaddr.js'); }
 function properties(ctx){
   const C = core(), out = [], seen = {};
   function add(id, label, address, pid){
@@ -161,13 +163,14 @@ function properties(ctx){
   }
   /* patch PROPMGR: the property manager's own properties first (each building's address belongs to its property) */
   if (ctx.pmProfile) arr(ctx.pmProfile.properties).forEach(function(pp){
-    const a0 = s(arr(pp.addresses)[0]); const job = ctx.jobs.find(function(p){ return arr(pp.addresses).some(function(a){ return streetKey(a) === streetKey(p.address); }); });
+    const a0 = s(arr(pp.addresses)[0]); const job = ctx.jobs.find(function(p){ return arr(pp.addresses).some(function(a){ return streetKey(a) === streetKey(p.address) || APT().covers(a, p.address); }); });
     if (!s(pp.name) && !a0) return;
     const k = streetKey(a0 || pp.name); if (seen[k]) return;
     out.push({ id: 'pm:' + s(pp.id), label: clip(s(pp.name) + (a0 && low(a0) !== low(pp.name) ? ' — ' + a0 : ''), 140), address: clip(a0 || s(pp.name), 200), pid: job ? s(job.id) : '' });
     arr(pp.addresses).forEach(function(a){ const k2 = streetKey(a); if (k2) seen[k2] = 1; }); seen[k] = 1;
   });
-  ctx.jobs.forEach(function(p){ add('j:' + s(p.id), s(p.address) || s(p.name), s(p.address) || s(p.name), p.id); });
+  const own = function(a){ return arr(ctx.pmProfile && ctx.pmProfile.properties).some(function(pp){ return APT().coversAny(pp, a); }); };   /* patch APTADDR: a job inside "100-140 Oak Court Dr" is that property */
+  ctx.jobs.forEach(function(p){ if (!own(p.address)) add('j:' + s(p.id), s(p.address) || s(p.name), s(p.address) || s(p.name), p.id); });
   if (ctx.portfolio) arr(ctx.portfolio.pids).forEach(function(pid){ const q = C.findProject(ctx.data, pid); if (q && s(q.address)) add('pf:' + s(ctx.portfolio.id) + ':' + s(q.id), s(q.address), s(q.address), q.id); });
   ctx.jobs.forEach(function(p){
     const c = custRec(ctx.data, p); if (!c) return;
@@ -416,6 +419,7 @@ async function requestProject(who, body){
   const pmx = ctx.kind === 'pm' && body.pm && typeof body.pm === 'object' ? require('./propmgr.js').reqExtras(body.pm, ctx, prop) : null;
   if (pmx) { body = Object.assign({}, body, { workType: pmx.workType }); if (pmx.where && !s(body.where)) body.where = pmx.where;
     if (pmx.pmx.type === 'turn' && s(body.text).length < 5) body.text = 'Unit turn' + (pmx.pmx.unit ? ' — Unit ' + pmx.pmx.unit : '') + '.'; }
+  if (pmx && pmx.pmx.building && ctx.pmProfile) { const pp = arr(ctx.pmProfile.properties).find(function(x){ return s(x.id) === pmx.pmx.propId; }), ba = pp ? APT().addressOf(pp, pmx.pmx.building) : ''; if (ba) prop = Object.assign({}, prop, { address: clip(ba, 200) }); }   /* patch APTADDR: the building's own street address */
   const wt = s(body.workType); if (!WORK[wt]) return out(400, { ok: false, field: 'workType', error: 'Pick the type of work.' });
   const f = common(body); if (f.text.length < 5) return out(400, { ok: false, field: 'text', error: 'Tell us what you need (a few words is fine).' });
   const said0 = f.text, isAsap = isEm && pmx && pmx.pmx.asap === true;
@@ -497,6 +501,7 @@ async function portalEn(event, body){
   if (C.limited(ip)) return out(429, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' });
   let who = null; try { who = await whoOf(event, body); } catch (e) { who = null; }
   if (!who) { C.noteBad(ip); return out(404, { ok: false, error: C.NOT_ACTIVE }); }
+  if (who.preview) body.preview = true;   /* patch PMPREVIEW */
   if (action === 'mine') return mine(who, body);
   if (body.preview === true) return out(403, { ok: false, error: 'Preview — only the customer can send a request.' });
   if (action === 'change') return requestChange(who, body);

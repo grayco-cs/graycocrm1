@@ -82,7 +82,7 @@ function editSheet(cid, d, after){
   sh.el.classList.add('gcpm');
   var pb = sh.el.querySelector('[data-gcpm-props]'), bb = sh.el.querySelector('[data-gcpm-bud]');
   function drawP(){
-    pb.innerHTML = P.properties.map(function(p, i){ return '<div class="gcpm-box" data-i="' + i + '"><input data-k="name" placeholder="Property name" value="' + esc(p.name) + '"><textarea data-k="addresses" placeholder="Addresses / buildings, one per line">' + esc(arr(p.addresses).join('\n')) + '</textarea><div class="gcpm-row"><input data-k="units" inputmode="numeric" placeholder="Units" value="' + esc(p.units || '') + '"><button type="button" class="b" data-rm>Remove</button></div></div>'; }).join('');
+    pb.innerHTML = P.properties.map(function(p, i){ return '<div class="gcpm-box" data-i="' + i + '"><input data-k="name" placeholder="Property name" value="' + esc(p.name) + '"><textarea data-k="addresses" rows="4" placeholder="Addresses / buildings, one per line — Bldg 1: 100 Oak Court Dr, or 110-140 Oak Court Dr">' + esc(arr(p.addresses).join('\n')) + '</textarea><textarea data-k="unitList" rows="2" placeholder="Unit numbers (optional): 101-124, 201-224, A1-A12">' + esc(p.unitList || '') + '</textarea><div class="gcpm-row"><input data-k="units" inputmode="numeric" placeholder="How many units" value="' + esc(p.units || '') + '"><button type="button" class="b" data-rm>Remove</button></div></div>'; }).join('');
     [].forEach.call(pb.querySelectorAll('.gcpm-box'), function(bx){ var i = +bx.getAttribute('data-i');
       bx.addEventListener('input', function(e){ var k = e.target.getAttribute('data-k'); if (!k) return; P.properties[i][k] = k === 'addresses' ? e.target.value.split('\n') : e.target.value; });
       bx.querySelector('[data-rm]').onclick = function(){ P.properties.splice(i, 1); drawP(); drawB(); }; });
@@ -186,7 +186,7 @@ function cardHtml(d){
   h += '<h4>📅 Yearly budget items (' + bud.length + ')</h4>' + (bud.length ? '<table><tr><th>Item</th><th>Property</th><th>When</th>' + (d.money ? '<th>Their budget</th>' : '') + '<th>Status</th></tr>' + bud.map(function(b){ var p = props.filter(function(x){ return x.id === b.propId; })[0];
     return '<tr data-gcpm-bud="' + esc(b.id) + '"><td>' + esc(b.item) + '</td><td>' + esc(p ? p.name : 'All') + '</td><td>' + esc(b.when) + '</td>' + (d.money ? '<td>' + esc(usd(b.amount)) + '</td>' : '') + '<td>' + esc(b.status) + '</td></tr>'; }).join('') + '</table>' : '<div class="m">None yet.</div>');
   var gun = Number((d.unread || {}).gen) || 0;
-  h += '<div><button type="button" class="b t" data-gcpm-edit>✏️ Properties & budget</button>' + (d.mayMaint ? '<button type="button" class="b t" data-gcpm-maint>🧰 Who handles emergencies & service calls</button>' : '') + '<button type="button" class="b" data-gcpm-board="gen">💬 General board' + (gun ? '<span class="bad">' + gun + '</span>' : '') + '</button><button type="button" class="b" data-gcpm-reload>↻</button></div>';
+  h += '<div>' + (d.mayMaint ? '<button type="button" class="b t" data-gcpm-see>👁 See their portal</button>' : '') + '<button type="button" class="b t" data-gcpm-edit>✏️ Properties & budget</button>' + (d.mayMaint ? '<button type="button" class="b t" data-gcpm-maint>🧰 Who handles emergencies & service calls</button>' : '') + '<button type="button" class="b" data-gcpm-board="gen">💬 General board' + (gun ? '<span class="bad">' + gun + '</span>' : '') + '</button><button type="button" class="b" data-gcpm-reload>↻</button></div>';
   return h;
 }
 /* patch PMPLANS: ＋ Add plan or document → which property → files → stored → on their portal */
@@ -219,8 +219,24 @@ function jobDocOff(id, off){
     var n = map(l); try { if (W._setProjectDocs) W._setProjectDocs(function(p){ return Array.isArray(p) ? map(p) : n; }); } catch (e) {} try { if (W._crm) W._crm.projectDocs = n; } catch (e) {}
     return Promise.resolve(W.idbSet ? W.idbSet('projectDocs', n) : null).catch(function(){}).then(function(){ return W._supaUpsert ? W._supaUpsert('projectDocs', n) : null; }).then(function(){ return true; }); });
 }
+/* patch PMPREVIEW (owner 12/22): the customer's own portal, read only, 15 minutes. The tab opens inside the tap so a phone does not block it */
+function seePortal(cid, b){
+  var w = null, was = b.textContent; try { w = W.open('', '_blank'); if (w) w.opener = null; } catch (e) { w = null; }
+  b.disabled = true; b.textContent = 'Opening…';
+  return token().then(function(t){ return W.fetch('/.netlify/functions/portal-access', { method: 'POST', cache: 'no-store', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 's-cust-preview', customerId: cid }) }); }).then(function(r){ return r.json(); }).then(function(j){
+    if (!j || !j.ok || !j.url) throw new Error((j && j.error) || 'Could not open their portal. Try again.');
+    if (w) w.location.replace(j.url); else W.location.href = j.url;
+  }).catch(function(e){ try { if (w) w.close(); } catch (x) {} toast(e && e.message || 'Could not open their portal. Try again.', true); }).then(function(){ b.disabled = false; b.textContent = was; });
+}
+function mayPortal(){ var u = {}; try { u = (W._gcMeUser && W._gcMeUser()) || {}; } catch (e) {} var r = [u.role, u.profile].join(' ').toLowerCase(); return /admin|owner|office|project manager|\bpm\b/.test(r) && !/assistant project manager|\bapm\b|super/.test(r); }
+function seeCard(c){   /* any other customer: one small button on their page */
+  var cards = D.querySelectorAll('.gcd1-card[data-sec="top"]'), top = cards[cards.length - 1]; if (!top || !mayPortal() || !top.parentNode || top.parentNode.querySelector('[data-gcpm-seecard]')) return;
+  css(); var el = D.createElement('div'); el.className = 'gcd1-card gcpm'; el.setAttribute('data-sec', 'portal'); el.setAttribute('data-gcpm-seecard', s(c.id));
+  el.innerHTML = '<h3>🏠 Customer portal</h3><button type="button" class="b t" data-gcpm-see>👁 See their portal</button>'; top.parentNode.insertBefore(el, top.nextSibling);
+  el.querySelector('[data-gcpm-see]').onclick = function(){ seePortal(s(c.id), this); };
+}
 function decorate(idOrName){
-  var c = findCust(idOrName); if (!c || c._pseudo || !isPm(c)) return;
+  var c = findCust(idOrName); if (!c || c._pseudo) return; if (!isPm(c)) return seeCard(c);
   var cards = D.querySelectorAll('.gcd1-card[data-sec="top"]'), top = cards[cards.length - 1]; if (!top) return;
   var host = top.parentNode; if (!host || host.querySelector('[data-gcpm-card]')) return;
   css();
@@ -240,6 +256,7 @@ function decorate(idOrName){
       var done = function(ok, m){ if (!ok) toast(m || 'Not saved. Try again.', true); load(); };
       if (/^job:/.test(id)) jobDocOff(id.slice(4), !on).then(function(ok){ done(ok); }, function(){ done(false); }); else api(arch ? { action: 'staff-doc-set', cid: s(c.id), id: id, archived: true } : { action: 'staff-doc-set', cid: s(c.id), id: id, portal: on }).then(function(j){ done(j.ok, j.error); });
     }
+    else if (b.hasAttribute('data-gcpm-see')) seePortal(s(c.id), b);
     else if (b.hasAttribute('data-gcpm-reload')) load();
   });
   load();

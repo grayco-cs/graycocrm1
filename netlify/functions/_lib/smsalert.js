@@ -669,7 +669,8 @@ async function notify(o){
   /* LSATEXT2 (owner 12/16, a real miss: "I thought admin get texts for LSA leads"): a NEW Google LSA lead (o.lsaNew — a customer who just
      called) is the exception — it texts every admin-role person whether or not it is assigned (since LEADSADM it never is at call time).
      Every other lead kind keeps the rule. An Owner the rule drops gets the 🔔 the rule promised instead (once per lead). */
-  if (o.newLead && !o.emergency && !o.lsaNew) { try { const asg = Array.isArray(o.newLead.assignees) ? o.newLead.assignees : [], f = require('./textrules.js').ownerLeadFilter(want, ownerEmails(), asg, false); if (f.dropped.length) { want = f.keep; out.skipped.ownerNotAssigned = f.dropped;
+  /* PORTALLEAD (owner 12/22: "when customers with portals request work it automatically goes to lead text"): o.portalReq — the same exception as LSA */
+  if (o.newLead && !o.emergency && !o.lsaNew && !o.portalReq) { try { const asg = Array.isArray(o.newLead.assignees) ? o.newLead.assignees : [], f = require('./textrules.js').ownerLeadFilter(want, ownerEmails(), asg, false); if (f.dropped.length) { want = f.keep; out.skipped.ownerNotAssigned = f.dropped;
     if (!o.dry) { const lid = s((o.lsa && o.lsa.leadId) || o.leadId) || s(o.thread); try { await require('./stafftext.js').bell(f.dropped.filter(e => /@/.test(e)), { kind: 'a_lead', key: 'newlead:' + lid + '|' + s(o.thread), title: o.text, link: /^https?:/.test(s(o.link)) ? s(o.link) : 'https://' + s(o.link) }); } catch (e) {} } } } catch (e) {} }
   /* AWAY: an admin on 🏖 Away gets no text alerts — an alert meant only for them goes to their cover (an "any admin" one: the
      other admin is on it already); an emergency still reaches them (safety) */
@@ -1056,7 +1057,7 @@ async function leads(list, raw, isEm){
           if (info) return head + (/^ says "/.test(info) ? '' : '.') + note2 + info + tail0 + how2; }
         return head + (said && !callNote && !cb.sum && room2 > 12 ? ' says "' + clip(said, room2) + '".' : '.') + callNote + more2 + ' ' + link + tail; };   /* LEADLINK */
       let liTx = false; try { const li0 = LI().info(liRec(r, x)); liTx = !!li0.words && /^(call|voicemail)$/.test(li0.kind); } catch (e) {}   /* LEADINFO */
-      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label, menu: am, tx: liTx || undefined }, text: lt(0), body: lt, link, only: lsaL ? lsaTextTo(ppA) : lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em, newLead: nl, lsaNew: lsaL || undefined, sqOnly: lsaL || undefined }));   /* LSATEXT2: a new LSA lead → every admin-role person, held only by the staff quiet hours (Owners until 9 PM → 7 AM) */   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
+      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label, menu: am, tx: liTx || undefined }, text: lt(0), body: lt, link, only: lsaL ? lsaTextTo(ppA) : lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em, newLead: nl, lsaNew: lsaL || undefined, portalReq: !!s(r.portalRequest || obj(r.leadExtra).portalRequest) || undefined, sqOnly: lsaL || undefined }));   /* LSATEXT2: a new LSA lead → every admin-role person, held only by the staff quiet hours (Owners until 9 PM → 7 AM) */   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
       if (lsaL) { try { await require('./stafftext.js').bell(lsaTextTo(ppA), { kind: 'a_lead', key: 'newlead:' + s(x.id), title: lt(0, { newbie: false }), link: 'https://' + link }); } catch (e) {} }   /* LSATEXT2: the 🔔 too */
       const custTxt = await require('./automations.js').isOn('lead_qualify_text').catch(() => false);   /* CUSTTEXT2 (owner 11/19): the qualify ask is ON again ("they'll vet our calls better") — its own switch */
       if (custTxt && lsaL && !obj(r.leadExtra).lsaCall) try { out.push({ lsaAsk: await lsaAsk(callPh, { leadId: s(x.id), code, name, em, svc: s(obj(r.leadExtra).service || r.service || x.title) }) }); } catch (e) { out.push({ lsaAskError: s(e && e.message) }); }   /* LSAFLOW */
@@ -1518,6 +1519,10 @@ function leadLabel(r, x){
   if (ex.textMessage || it.textMessage || /text message/i.test(src)) return 'text lead';
   if (ex.missedCall || it.missedCall || /missed call/i.test(src)) return 'missed-call lead';
   if (/website|web ?form|instant roof|roof ?price|grayco-cs\.com/i.test(src) || it.websiteLead) return 'GrayCo website lead';
+  if (s(it.portalRequest || ex.portalRequest)) {   /* patch PORTALLEAD (owner 12/22): what they want and where, at a glance */
+    const A = require('./aptaddr.js'), where = [s(ex.pmProperty).split(' — ')[0], A.bldgText(ex.pmBuilding), A.unitText(ex.pmUnit)].filter(Boolean).join(', ');
+    return clip((ex.pmType === 'emergency' ? 'portal service call' : ex.pmType === 'turn' ? 'portal unit turn' : 'portal work request') + (where ? ' (' + where + ')' : ''), 110);
+  }
   const nm = s(it.source || ex.leadSource).replace(/\s+lead$/i, '');
   return nm ? clip(nm, 24) + ' lead' : 'new lead';
 }

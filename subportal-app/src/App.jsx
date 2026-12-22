@@ -12,6 +12,8 @@ import {
 import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, openFile, isPdfFile, uploadDataUrl,
   saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError, bigPrefetch, bigOk, expandBig, planTag } from './storage.js';
 import { setPageViewer, setInfoHandler, openDriveLink } from './storage.js';   // patch PREVIEWFIX   // patch DLFIX-DRIVE: openDriveLink
+import { onSiteFail, siteFailed, failSaid, failWho, failMailto } from './failmail.js';   // patch FAILMAIL
+import { onApiFail } from './auth.js';
 import { viewInPage } from './inview.js';   // patch PREVIEWFIX: 📄 Open on a phone → the in-page viewer
 import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authSignOut, changePassword as authChangePw,
   checkPassword, reportError, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, takeHandoffFromUrl, portalHandoffUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
@@ -1537,6 +1539,7 @@ function BidApp() {
   useStaticLang(lang);
 
   const showToast = (msg, kind = 'success') => {
+    if (kind === 'error' && failSaid(msg)) return;   /* patch FAILMAIL: the bar with ✉️ already says it */
     setToast({ msg, kind });
     setTimeout(() => setToast(null), kind === 'error' ? 10000 : 3500);
   };
@@ -1606,7 +1609,8 @@ function BidApp() {
     setLoading(false);
   }
   useEffect(() => {
-    setSaveErrorHandler(msg => showToast(msg, 'error'));
+    onApiFail(siteFailed);   /* patch FAILMAIL */
+    setSaveErrorHandler((msg, key, e) => { if (!(e && (e.status || e.offline))) siteFailed({ call: 'save', key, message: msg }); showToast(msg, 'error'); });
     setPageViewer(viewInPage); setInfoHandler(msg => showToast(msg));   /* patch PREVIEWFIX */
     setDownloadReporter(reportError);   /* patch DLFIX: each failed download → the bid-site error log / digest, kind 'download' */
     (async () => {
@@ -1808,6 +1812,7 @@ function BidApp() {
           showToast={showToast}
         />
         {toastEl}
+        <FailMailBar clearToast={() => setToast(null)} user={user} users={users} activeJob={activeJob} />
         <DlFailBar t={t} user={user} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </>
     );
@@ -1826,6 +1831,7 @@ function BidApp() {
           }}
           onSignOut={async () => { await authSignOut(); setUser(null); setImpersonatedFrom(null); setView('jobs'); setActiveJob(null); }} />
         {toastEl}
+        <FailMailBar clearToast={() => setToast(null)} user={user} users={users} activeJob={activeJob} />
         <DlFailBar t={t} user={user} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </>
     );
@@ -2173,6 +2179,7 @@ function BidApp() {
 
         {/* TOAST */}
         {toastEl}
+        <FailMailBar clearToast={() => setToast(null)} user={user} users={users} activeJob={activeJob} />
         <DlFailBar t={t} user={user} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </div>
     </>
@@ -5252,7 +5259,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   </div>
                 </div>)}
               {bidErr && <div data-bid-err="1" role="alert" style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#7F1D1D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>{bidErr}
-                {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a href={'mailto:bids@grayco-cs.com?subject=' + encodeURIComponent('Bid: ' + (job.title || ''))} style={{ color: '#7F1D1D' }}>bids@grayco-cs.com</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}
+                {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a data-bid-err-mailto="1" href={failMailto({ job, users, user, es: t === T.es, bid: true })} style={{ color: '#7F1D1D' }}>{failWho(job, users).role === 'office' ? 'bids@grayco-cs.com' : failWho(job, users).name + ' (' + failWho(job, users).email + ')'}</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}
                 {/* patch BIDPATH (12/9 rule): during bidding a failure names the estimator to ask */}
                 <div data-bid-err-who="1" style={{ marginTop: 6 }}>{t === T.es ? '¿Preguntas? ' + dlWho(dlContacts(job, users), true) + ' · GrayCo 901-585-0944' : 'Questions? ' + dlWho(dlContacts(job, users), false) + ' · GrayCo 901-585-0944'}</div></div>}
               {myBid && myBid.reviewState === 'not_included' ? null : <Btn size="lg" icon={Send} style={{ width: '100%', justifyContent: 'center' }} data-bid-submit="1" disabled={bidBusy}
@@ -9110,6 +9117,27 @@ function spThreadWho(key, thread, users) {
    Please message <estimator> (estimator) and <PM> (project manager) for the plans or any questions." with 💬 Message them (the job's own
    message thread, prefilled with the file name — sent only when the sub presses Send; it reaches GrayCo like every bid-site message) and
    Try again. Only GrayCo staff names the sub's job view already carries; nobody set → "message GrayCo". Nothing is e-mailed or texted. */
+/* patch FAILMAIL (owner 12/22): something a sub tapped failed → what it said + ✉️ E-mail the job's estimator */
+function FailMailBar({ clearToast, user, users, activeJob }) {
+  const [f, setF] = useState(null), sub = !!(user && user.role === 'sub');
+  useEffect(() => { if (!sub) return undefined; onSiteFail(i => { setF(i); if (clearToast) clearToast(); return true; });   /* no green "sent" behind it */
+    return () => onSiteFail(null); }, [sub]);
+  useEffect(() => { setF(null); }, [activeJob && activeJob.id]);
+  if (!f || !sub) return null;
+  const es = curLang() === 'es', w = failWho(activeJob, users);
+  return (
+    <div role="alert" data-failmail="1" style={{ position: 'fixed', left: 16, right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))', zIndex: 9400, maxWidth: 560, margin: '0 auto',
+      background: '#fff', border: '2px solid ' + styles.red, borderRadius: 10, boxShadow: styles.shadowLg, padding: '12px 14px', fontSize: 14, lineHeight: 1.45, color: styles.text || '#111' }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        <span style={{ color: styles.red, flexShrink: 0, paddingTop: 1 }}><AlertCircle size={18} /></span>
+        <div style={{ flex: 1, minWidth: 0, wordBreak: 'break-word' }}><div style={{ fontWeight: 700 }}>{es ? 'Eso no pasó.' : "That didn't go through."}</div><div data-failmail-msg="1">{f.msg}</div>
+          <div style={{ marginTop: 4 }}>{es ? 'Si sigue pasando, escriba a ' : 'If it keeps happening, e-mail '}<b>{w.name}{w.role === 'estimator' ? (es ? ' (estimador)' : ' (estimator)') : ''}</b>{w.name !== w.email ? <span style={{ userSelect: 'all' }}> · {w.email}</span> : ''}</div></div>
+        <button type="button" aria-label={es ? 'Cerrar' : 'Close'} data-failmail-x="1" onClick={() => setF(null)} style={{ background: 'none', border: 0, fontSize: 18, cursor: 'pointer', padding: 2, minWidth: 40, minHeight: 40, color: styles.text2 }}>✕</button>
+      </div>
+      <a href={failMailto({ job: activeJob, users, user, what: f.msg, es })} data-failmail-go="1" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 40, padding: '9px 14px', marginTop: 10, boxSizing: 'border-box', borderRadius: 6, fontWeight: 700, fontSize: 14, textDecoration: 'none', background: styles.accent, color: styles.navy }}>✉️ {es ? 'E-mail a ' : 'E-mail '}{w.name}</a>
+    </div>
+  );
+}
 function DlFailBar({ t, user, jobs, users, activeJob, setActiveJob, setView }) {   /* patch STAFFDL: + user (staff get the staff line) */
   const [f, setF] = useState(null);
   useEffect(() => { onDownloadFail(info => { setF({ ...info, at: Date.now() }); }); return () => onDownloadFail(null); }, []);
@@ -9155,6 +9183,7 @@ function DlFailBar({ t, user, jobs, users, activeJob, setActiveJob, setView }) {
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
         {!staff && <button type="button" data-dlfail-msgbtn="1" onClick={messageThem} style={{ ...btn, background: styles.accent, color: styles.navy, border: 'none' }}>💬 {es ? 'Enviarles un mensaje' : 'Message them'}</button>}
+        {!staff && <a data-dlfail-mail="1" href={failMailto({ job, users, user, file: f.name, what: msg, es })} style={{ ...btn, display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', textDecoration: 'none', background: '#fff', color: styles.text || '#111', border: '1px solid ' + styles.border }}>✉️ {es ? 'E-mail a ' : 'E-mail '}{failWho(job, users).name}</a>}
         {typeof f.retry === 'function' && <button type="button" data-dlfail-retry="1" onClick={tryAgain} style={{ ...btn, background: '#fff', color: styles.text || '#111', border: '1px solid ' + styles.border }}>↻ {es ? 'Intentar otra vez' : 'Try again'}</button>}
       </div>
     </div>

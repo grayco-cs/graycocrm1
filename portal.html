@@ -805,7 +805,7 @@ function picker(){
   var main = $('main'); main.innerHTML = '';
   /* patch PROPMGR: a property manager's Home — every project by property, ＋ Request work / ＋ Unit turn, the boards, the profile (portal-pm.js) */
   if (PMMODE && !window.GCPM && !PMTRIED) { main.innerHTML = '<div class="skel"></div><div class="skel"></div>'; pmReady(function(){ if (!V && !PID) picker(); }); return; }   /* the Home file is still on its way (slow phone) */
-  if (PMMODE && window.GCPM && window.GCPM.home) { try { window.GCPM.home(main, { jobs: JOBS, lang: LANG, preview: !!PREVIEW, open: function(pid, tab){ PID = pid; PHOTOS = null; MSGS = null; TAB = /^(home|pay|photos|docs|msgs)$/.test(tab || '') ? tab : 'home'; loadView(); } }); return; } catch (e) { main.innerHTML = ''; } }
+  if (PMMODE && window.GCPM && window.GCPM.home) { try { window.GCPM.home(main, { jobs: JOBS, lang: LANG, preview: !!PREVIEW || !!window.__GC_PREVIEW__, open: function(pid, tab){ PID = pid; PHOTOS = null; MSGS = null; TAB = /^(home|pay|photos|docs|msgs)$/.test(tab || '') ? tab : 'home'; loadView(); } }); return; } catch (e) { main.innerHTML = ''; } }
   var s2w = sched2wCard(); if (s2w) main.appendChild(s2w);   /* patch SCHEDSYNC: one combined 2-week schedule for every job */
   main.appendChild(card(tr('pick'), [h('p', { class: 'muted', text: tr('pickNote') })].concat(JOBS.map(function(j){
     return h('button', { type: 'button', class: 'jobrow', 'data-job': j.id, on: { click: function(){ PID = j.id; PHOTOS = null; MSGS = null; TAB = 'home'; loadView(); } } },

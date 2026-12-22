@@ -28,7 +28,7 @@ var S = {
     boardTitle: '💬 Message board', general: 'General', phPost: 'Write a message…', post: 'Post', posting: 'Posting…', addPhoto: '📷', noPosts: 'No messages yet. Ask anything — your GrayCo team answers here.', grayco: 'GrayCo',
     profTitle: '👤 Profile & yearly budget', company: 'Management company', yourName: 'Your name', title: 'Your title', phone: 'Phone', email: 'E-mail', reach: 'Best way to reach you',
     c_call: 'Call me', c_text: 'Text me', c_email: 'E-mail me', c_portal: 'Message me in the portal', billing: 'Billing', billName: 'Billing contact', billEmail: 'Billing e-mail', billPhone: 'Billing phone', poRule: 'We need a PO number on every job', poNote: 'PO / billing notes',
-    props: 'Properties', addProp: '＋ Add a property', propName: 'Property name', addresses: 'Addresses / buildings (one per line)', unitCount: 'Units', remove: 'Remove', budget: '📅 Yearly budget items', budgetNote: 'Plan the year with us: what you want done, when, and your budget for it. Your GrayCo team sees this.',
+    props: 'Properties', addProp: '＋ Add a property', propName: 'Property name', addresses: 'Addresses / buildings (one per line)', phAddr: 'Bldg 1: 100 Oak Court Dr, Memphis\n110-140 Oak Court Dr, Memphis', unitNums: 'Unit numbers (optional)', phUnits: '101-124, 201-224, A1-A12', phUnit: '204, 12-B, 204 & 206', unitCount: 'How many units', remove: 'Remove', budget: '📅 Yearly budget items', budgetNote: 'Plan the year with us: what you want done, when, and your budget for it. Your GrayCo team sees this.',
     addItem: '＋ Add a budget item', item: 'Item', when: 'When (month / quarter)', amount: 'Budget $', status: 'Status', allProps: 'All properties', b_planned: 'Planned', b_requested: 'Requested', b_scheduled: 'Scheduled', b_done: 'Done',
     noConn: 'No connection — check your signal and try again.', photo: 'Photo', ck_paint: 'Paint', ck_flooring: 'Flooring', ck_cleaning: 'Cleaning', ck_repairs: 'Repairs', ck_appliances: 'Appliances', ck_doors: 'Doors & locks', ck_fixtures: 'Fixtures & lights', ck_blinds: 'Blinds', ck_drywall: 'Drywall patch', ck_carpet: 'Carpet cleaning',
     /* patch PMCARE */ emBtn: '🚨 Emergency', emTitle: '🚨 Emergency', em911: 'Fire, gas smell or someone hurt? Call 911 first.', docs: '📄 Documents', jobsH: '🏗 Jobs', yourProps: 'Your properties', allProps: 'All properties', act1: '1 open job', actN: '{n} open jobs', actNone: 'No open jobs', plans: '📋 Maintenance plan', plansNone: '', planAll: 'All properties', planMore: 'Show all {n}', slow: 'No answer from GrayCo yet. Check your signal and tap it again.', emWhat: '🚨 Right now, day or night', em48: '⏱ Within 24 to 48 hours', emSend48: 'Send urgent request', emThanks48: '✓ GrayCo has it.', emThanks482: 'We plan to be there within 24 to 48 hours. This page shows when someone has it.', st_urgent: 'Urgent, within 24 to 48 hours', st_taken: '✓ Someone has it', emText: 'What is happening? (optional)', phEmText: 'e.g. Water coming through the ceiling in 3 units', svcBtn: '🔧 Service call', svcWhat: 'What needs fixing?', svcWhen: 'How soon?', w_48: '24 to 48 hours', w_week: 'This week', w_any: 'Schedule it', svcSend: 'Send service call', svcPhone: 'Phone to reach you', phSvc: 'e.g. AC not cooling, sink leaking, door will not lock', toSvc: 'Something else? 🔧 Service call', toEm: 'Big leak, tarp, tree or fire? 🚨 Emergency', st_service: 'GrayCo has it', emPhone: 'Phone we call right now', emSend: 'Send emergency now', emCall: '📞 Or call us: ', emThanks: '🚨 GrayCo has been alerted.', emThanks2: 'Keep your phone close, we are calling you. This page shows when help is on the way.', eTrade: 'Tap what it is.', ePhone: 'Type a phone number we can call right now.', emPhotoNote: 'Photos help, but send first if you are in a hurry.', st_alerted: 'GrayCo is alerted', st_onway: '✓ Help is on the way',
@@ -48,7 +48,7 @@ var S = {
     boardTitle: '💬 Tablero de mensajes', general: 'General', phPost: 'Escriba un mensaje…', post: 'Publicar', posting: 'Publicando…', addPhoto: '📷', noPosts: 'Todavía no hay mensajes. Pregunte lo que sea — su equipo de GrayCo contesta aquí.', grayco: 'GrayCo',
     profTitle: '👤 Perfil y presupuesto anual', company: 'Compañía administradora', yourName: 'Su nombre', title: 'Su cargo', phone: 'Teléfono', email: 'Correo', reach: 'La mejor forma de contactarle',
     c_call: 'Llámeme', c_text: 'Envíeme un texto', c_email: 'Envíeme un correo', c_portal: 'Escríbame en el portal', billing: 'Facturación', billName: 'Contacto de facturación', billEmail: 'Correo de facturación', billPhone: 'Teléfono de facturación', poRule: 'Necesitamos un número de PO en cada trabajo', poNote: 'Notas de PO / facturación',
-    props: 'Propiedades', addProp: '＋ Agregar una propiedad', propName: 'Nombre de la propiedad', addresses: 'Direcciones / edificios (una por línea)', unitCount: 'Unidades', remove: 'Quitar', budget: '📅 Presupuesto anual', budgetNote: 'Planee el año con nosotros: qué quiere hacer, cuándo y su presupuesto. Su equipo de GrayCo lo ve.',
+    props: 'Propiedades', addProp: '＋ Agregar una propiedad', propName: 'Nombre de la propiedad', addresses: 'Direcciones / edificios (una por línea)', phAddr: 'Edif. 1: 100 Oak Court Dr, Memphis\n110-140 Oak Court Dr, Memphis', unitNums: 'Números de unidad (opcional)', phUnits: '101-124, 201-224, A1-A12', phUnit: '204, 12-B, 204 y 206', unitCount: 'Cuántas unidades', remove: 'Quitar', budget: '📅 Presupuesto anual', budgetNote: 'Planee el año con nosotros: qué quiere hacer, cuándo y su presupuesto. Su equipo de GrayCo lo ve.',
     addItem: '＋ Agregar un renglón', item: 'Trabajo', when: 'Cuándo (mes / trimestre)', amount: 'Presupuesto $', status: 'Estado', allProps: 'Todas las propiedades', b_planned: 'Planeado', b_requested: 'Solicitado', b_scheduled: 'Programado', b_done: 'Hecho',
     noConn: 'Sin conexión — revise su señal e intente otra vez.', photo: 'Foto', ck_paint: 'Pintura', ck_flooring: 'Pisos', ck_cleaning: 'Limpieza', ck_repairs: 'Reparaciones', ck_appliances: 'Electrodomésticos', ck_doors: 'Puertas y cerraduras', ck_fixtures: 'Lámparas y accesorios', ck_blinds: 'Persianas', ck_drywall: 'Parches de paredes', ck_carpet: 'Limpieza de alfombra',
     emBtn: '🚨 Emergencia', emTitle: '🚨 Emergencia', em911: '¿Fuego, olor a gas o alguien herido? Llame primero al 911.', docs: '📄 Documentos', jobsH: '🏗 Trabajos', yourProps: 'Sus propiedades', allProps: 'Todas las propiedades', act1: '1 trabajo abierto', actN: '{n} trabajos abiertos', actNone: 'Sin trabajos abiertos', plans: '📋 Plan de mantenimiento', plansNone: '', planAll: 'Todas las propiedades', planMore: 'Ver los {n}', slow: 'GrayCo aún no contesta. Revise su señal y toque otra vez.', emWhat: '🚨 Ahora mismo, de día o de noche', em48: '⏱ En 24 a 48 horas', emSend48: 'Enviar solicitud urgente', emThanks48: '✓ GrayCo ya lo tiene.', emThanks482: 'Pensamos llegar en 24 a 48 horas. Esta página le dice cuando alguien lo tiene.', st_urgent: 'Urgente, en 24 a 48 horas', st_taken: '✓ Alguien ya lo tiene', emText: '¿Qué está pasando? (opcional)', phEmText: 'p. ej. Entra agua por el techo en 3 unidades', svcBtn: '🔧 Pedir servicio', svcWhat: '¿Qué hay que arreglar?', svcWhen: '¿Qué tan pronto?', w_48: '24 a 48 horas', w_week: 'Esta semana', w_any: 'Programarlo', svcSend: 'Enviar servicio', svcPhone: 'Teléfono para llamarle', phSvc: 'p. ej. El aire no enfría, fuga en el lavabo, la puerta no cierra', toSvc: '¿Otra cosa? 🔧 Pedir servicio', toEm: '¿Fuga grande, lona, árbol o fuego? 🚨 Emergencia', st_service: 'GrayCo ya lo tiene', emPhone: 'Teléfono para llamarle ahora', emSend: 'Enviar emergencia ahora', emCall: '📞 O llámenos: ', emThanks: '🚨 GrayCo ya fue avisado.', emThanks2: 'Tenga su teléfono cerca, le vamos a llamar. Esta página le dice cuando la ayuda va en camino.', eTrade: 'Toque cuál es.', ePhone: 'Escriba un teléfono al que podamos llamar ahora.', emPhotoNote: 'Las fotos ayudan, pero envíe primero si tiene prisa.', st_alerted: 'GrayCo está avisado', st_onway: '✓ La ayuda va en camino',
@@ -268,13 +268,29 @@ function filePicker(F, id){
   return h('div', { class: 'pmx-f' }, [h('span', { text: T('photos') }), h('label', { class: 'pmx-file' }, [T('addPhotos'), fi]), chips, h('div', { class: 'pmx-note', text: T('photoNote') })]);
 }
 
+/* patch APTADDR: the building and unit boxes suggest what is on file for that property; anything else can be typed */
+function unitsOf(p){
+  var out = [], seen = {}, add = function(v){ if (v && !seen[v] && out.length < 500) { seen[v] = 1; out.push(v); } };
+  [p.unitList || ''].concat((p.addresses || []).map(function(a){ var m = /[([]\s*(?:units?|apts?\.?|#)?\s*([^)\]]+)[)\]]\s*$/i.exec(a); return m ? m[1] : ''; })).join(',').split(/[,;&\n]+/).forEach(function(t){
+    t = t.trim(); var r = /^([A-Za-z]*-?)(\d{1,5})\s*(?:-|–|to|thru|through)\s*([A-Za-z]*-?)(\d{1,5})$/i.exec(t);
+    if (r && (!r[3] || r[3].toLowerCase() === r[1].toLowerCase()) && +r[4] >= +r[2] && +r[4] - +r[2] < 400) { for (var n = +r[2]; n <= +r[4]; n++) add(r[1] + String(n).padStart(r[2].length, '0')); } else add(t); });
+  return out;
+}
+var DLN = 0;
+function aptHelp(prop, bld, unit){
+  var a = h('datalist', { id: 'pmx-dl' + (++DLN) }), b = h('datalist', { id: 'pmx-dl' + (++DLN) });
+  document.body.appendChild(a); document.body.appendChild(b); bld.setAttribute('list', a.id); unit.setAttribute('list', b.id); bld.setAttribute('autocomplete', 'off'); unit.setAttribute('autocomplete', 'off');
+  function draw(){ var p = propById(String(prop.value).replace(/^pm:/, '')) || {}; a.innerHTML = ''; b.innerHTML = '';
+    (p.addresses || []).forEach(function(x){ a.appendChild(h('option', { value: String(x).replace(/\s*[([][^)\]]*[)\]]\s*$/, '') })); }); unitsOf(p).forEach(function(x){ b.appendChild(h('option', { value: x })); }); }
+  prop.addEventListener('change', draw); draw();
+}
 /* ── ＋ Request work / ＋ Unit turn ── */
 function reqForm(kind, propPick){
   if (busy) return;
   var P = D.profile || {}, F = [], urgency = 'normal';
   var props = (D.reqProps || []);
   var prop = select('pmx-prop', [['', T('pickProp')]].concat(props.map(function(p){ return [p.id, p.label]; })), propPick || (props.length === 1 ? props[0].id : ''));
-  var bld = input('pmx-bldg', 'text', '', T('building'), 60), unit = input('pmx-unit', 'text', '', T('unit'), 30);
+  var bld = input('pmx-bldg', 'text', '', T('building'), 120), unit = input('pmx-unit', 'text', '', T('phUnit'), 80); aptHelp(prop, bld, unit);
   var onfile = h('div', { class: 'pmx-note', id: 'pmx-onfile' });   /* patch PMCARE: their colors ride along by themselves */
   function drawFile(){ var p = propById(String(prop.value).replace(/^pm:/, '')), t = p ? specText(p.specs, 12) : ''; onfile.textContent = t ? '🎨 ' + T('colOn') + t : ''; }
   prop.addEventListener('change', drawFile); drawFile();
@@ -346,7 +362,8 @@ function emForm(propPick, b0, u0, t0, svc){
   if (busy) return;
   var P = D.profile || {}, F = [], trade = '', props = D.reqProps || [];
   var prop = select('pmx-em-prop', [['', T('pickProp')]].concat(props.map(function(p){ return [p.id, p.label]; })), propPick || (props.length === 1 ? props[0].id : ''));
-  var bld = input('pmx-em-bldg', 'text', b0 || '', '', 60), unit = input('pmx-em-unit', 'text', u0 || '', '', 30), phone = input('pmx-em-phone', 'tel', P.phone || '', '', 40), access = input('pmx-em-access', 'text', '', T('phAccess'), 200);
+  var bld = input('pmx-em-bldg', 'text', b0 || '', '', 120), unit = input('pmx-em-unit', 'text', u0 || '', T('phUnit'), 80), phone = input('pmx-em-phone', 'tel', P.phone || '', '', 40), access = input('pmx-em-access', 'text', '', T('phAccess'), 200);
+  aptHelp(prop, bld, unit);
   var details = h('textarea', { class: 'pmx-in', id: 'pmx-em-text', maxlength: '1500', placeholder: T(svc ? 'phSvc' : 'phEmText') }); details.value = t0 || '';
   var tr = h('div', { id: 'pmx-em-trades', role: 'group' }), g1 = h('div', { class: 'pmx-tr' }), g2 = h('div', { class: 'pmx-tr t48' });   /* patch ASAPONLY: 24/7 first, then 24–48 hours */
   tr.appendChild(h('span', { text: T(svc ? 'svcWhat' : 'emWhat') })); tr.appendChild(svc ? g2 : g1);
@@ -479,11 +496,12 @@ function profile(){
   function drawProps(){
     propBox.innerHTML = '';
     P.properties.forEach(function(p, i){
-      var nm = input('', 'text', p.name, T('propName'), 100), ad = h('textarea', { class: 'pmx-in', maxlength: '1500', rows: '2' }), un = input('', 'number', p.units || '', '', 6);
+      var nm = input('', 'text', p.name, T('propName'), 100), ad = h('textarea', { class: 'pmx-in', maxlength: '20000', rows: '4', placeholder: T('phAddr') }), un = input('', 'number', p.units || '', '', 6), ul = h('textarea', { class: 'pmx-in', maxlength: '2000', rows: '2', placeholder: T('phUnits'), 'data-pf-plist': String(i) });
+      ul.value = p.unitList || ''; ul.addEventListener('input', function(){ p.unitList = ul.value.replace(/\n/g, ', '); });
       ad.value = (p.addresses || []).join('\n'); nm.setAttribute('data-pf-pname', String(i)); ad.setAttribute('data-pf-paddr', String(i)); un.setAttribute('data-pf-punits', String(i)); un.setAttribute('inputmode', 'numeric');
       nm.addEventListener('input', function(){ p.name = nm.value; }); ad.addEventListener('input', function(){ p.addresses = ad.value.split('\n'); }); un.addEventListener('input', function(){ p.units = un.value; });
       nm.addEventListener('change', drawBudget);
-      propBox.appendChild(h('div', { class: 'pmx-box', 'data-pf-prop': p.id }, [field(T('propName'), nm), field(T('addresses'), ad), field(T('unitCount'), un),
+      propBox.appendChild(h('div', { class: 'pmx-box', 'data-pf-prop': p.id }, [field(T('propName'), nm), field(T('addresses'), ad), field(T('unitNums'), ul), field(T('unitCount'), un),
         h('button', { type: 'button', class: 'pmx-rm', text: T('remove'), on: { click: function(){ P.properties.splice(i, 1); drawProps(); drawBudget(); } } })]));
     });
   }

@@ -68,7 +68,7 @@ async function openJob(p, title){
   await p.waitForSelector('text=' + title, { timeout: 30000 }); await p.click('text=' + title);
   await p.waitForSelector('[data-plan-save="0"], [data-plan-dl="0"]', { timeout: 20000 });
 }
-for (const [label, kind, extra] of PROFILES) {
+for (const [label, kind, extra] of PROFILES.filter(x => !process.env.DLFIX_ONLY || x[0] === process.env.DLFIX_ONLY)) {   /* DLFIX_ONLY=Android: one screen size, to run them side by side */
   const ctx = await W.bidsCtx(browser, BUILD, F, kind, Object.assign({ acceptDownloads: true }, extra));
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(label + ': ' + String(e.message).slice(0, 200))); p.on('dialog', d => { errs.push(label + ': dialog'); d.dismiss().catch(() => {}); });
   await p.goto('https://bids.test/'); await W.bidsLogin(p, SUBE, 'Sub-Pass-123');
@@ -118,6 +118,24 @@ for (const [label, kind, extra] of PROFILES) {
     const sent = await until(() => rowsOf('messages').find(r => /couldn't download A-101/.test(JSON.stringify(r.data))), 15000);
     ok(label + ' 3 Send → a normal job message from the sub (no e-mail, no text)', !!sent && MAIL.length === mailBefore, { sent: !!sent, mail: MAIL.length - mailBefore });
   }
+
+  /* 11 — FAILMAIL (owner 12/22: "when something fails for a sub on site have them email the estimator in the project") */
+  { const dec = h => decodeURIComponent(String(h || '')); const x = await p.$('[data-dlfail-x]'); if (x) await x.click();
+    await openJob(p, 'Sample Daycare Addition'); await p.click(saveBtn); await until(() => p.$('[data-dlfail-mail]'));
+    const m1 = dec(await p.getAttribute('[data-dlfail-mail]', 'href')); ok(label + ' 11 a failed download also has ✉️ E-mail the estimator, with the project and the file', /^mailto:gus\.est@grayco-cs\.com\?/.test(m1) && /Sample Daycare Addition/.test(m1) && /A-101 Floor Plan\.pdf/.test(m1) && !/pat\.pm/.test(m1), m1);
+    await p.click('[data-dlfail-x]');
+    let hit = 0; const calls = []; const fail = async route => { const q = route.request(), d = q.method() === 'POST' ? (q.postData() || '') : ''; if (/"action":"(save|bid-ask|message)/.test(d)) { hit++; calls.push(d.slice(0, 160)); return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Something went wrong on our side.' }) }); } return route.fallback(); };
+    await p.route('**/*', fail);
+    await p.fill('[data-msg="draft"]', 'Is there an elevator?'); await p.click('[data-msg="send"]'); await until(() => p.$('[data-failmail]'));
+    const box = await p.textContent('[data-failmail]').catch(() => ''), m2 = dec(await p.getAttribute('[data-failmail-go]', 'href').catch(() => ''));
+    ok(label + ' 11 a message that will not send → the bar names the estimator; ✉️ is filled in', hit > 0 && /Something went wrong/.test(box) && /Gus Estimator \(estimator\)/.test(box) && /^mailto:gus\.est@grayco-cs\.com\?subject=Bid site problem: Sample Daycare Addition/.test(m2) && /Sam Sample/.test(m2), { hit, box, m2 });
+    ok(label + ' 11 …the red pop-up does not say it a second time, no sideways scroll', await p.evaluate(() => (document.body.innerText.match(/Something went wrong on our side/g) || []).length === 1 && document.documentElement.scrollWidth <= window.innerWidth + 1));
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'failmail_' + label + '.png') });
+    await p.click('[data-failmail-x]'); ok(label + ' 11 …✕ closes it', !(await p.$('[data-failmail]')));
+    const FB = p.locator('[data-bid-form="1"]'); await FB.locator('[data-bid-amount]').fill('14250'); await FB.locator('[data-bid-scope]').fill('Drywall'); await FB.locator('[data-bid-exclusions]').fill('Paint'); await FB.locator('[data-bid-submit]').click();
+    await until(() => p.$('[data-bid-err-mailto]')); const m3 = dec(await p.getAttribute('[data-bid-err-mailto]', 'href').catch(() => ''));
+    ok(label + ' 11 a bid that will not go → e-mail it to the estimator, the bids mailbox gets a copy; one message only', /^mailto:gus\.est@grayco-cs\.com\?cc=bids@grayco-cs\.com&subject=Bid: Sample Daycare Addition/.test(m3) && !(await p.$('[data-failmail]')), { m3: m3.slice(0, 60), bar: await p.textContent('[data-failmail-msg]').catch(() => ''), calls });
+    await p.unroute('**/*', fail); }
 
   /* 5 — nobody set → "message GrayCo" */
   await p.evaluate(() => { const x = document.querySelector('[data-dlfail-x]'); if (x) x.click(); });

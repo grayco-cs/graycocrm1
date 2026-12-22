@@ -288999,6 +288999,7 @@ function kindOf(l){
   if (l.softLead || ex.softLead) return 'soft';
   if (subWhy(l)) return 'sub';   /* patch SUBSEEK */
   if (isLsa(l)) return 'lsa';
+  if (s(l.origin) === 'portal' || s(l.portalRequest || ex.portalRequest)) return 'source';   /* patch PORTALLEAD: a customer's own portal request is a customer lead, never a bid */
   if (isWebsite(l)) return 'website';
   if (l.rsLeadId || /^LEAD_RS_/.test(s(l.id)) || /roof ?scout/i.test(src)) return 'roofscout';
   if (l.permitId || l.fromPermit || /permit/i.test(s(l.source) + ' ' + s(l.createdVia))) return 'permit';

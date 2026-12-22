@@ -192,6 +192,9 @@ export function reportError(kind, info = {}) {
 
 const READS = /^(load|me|my-bidstate|link-state|notes-read|trade-list|invite-info)$/;   /* patch BIDPATH LOADRETRY: calls that only read — safe to ask twice */
 const SAFE_SAVE = /^(bids|messages|questions|mquotes|acks|activity)$/;   /* patch SAVERETRY */
+let apiFail = null;   /* patch FAILMAIL */
+export function onApiFail(fn) { apiFail = fn || null; }
+function tellFail(call, payload, err) { try { if (apiFail) apiFail({ call, key: payload && payload.key, status: err.status || 0, message: err.message }); } catch (e) { /* never in the way */ } }
 export async function api(action, payload = {}, { anonymous = false, retried = false } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   let used = '';
@@ -231,6 +234,7 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
   if (!r) {
     const err = new Error('Could not reach GrayCo. Check the internet connection.');
     err.offline = true;
+    if (!anonymous) tellFail(action, payload, err);
     throw err;
   }
   if (r.status === 401 && !anonymous && !retried) {
@@ -246,6 +250,7 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
     if (r.status !== 401 && r.status !== 409 && action !== 'client-error' && !(r.status === 403 && /^Your bid can't go through until GrayCo has a valid /.test(String(err.message || '')))) {   /* patch DENYNOTE: a bid kept back for papers is an answer, not a fault */
     reportError('call', { call: action, status: r.status, message: err.message }); err.reported = true; }   /* patch BIDSITEOK */
     if (r.status >= 500 || r.status === 429) err.offline = true;
+    if (!anonymous) tellFail(action, payload, err);
     throw err;
   }
   return j;
