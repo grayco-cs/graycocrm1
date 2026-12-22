@@ -61,6 +61,8 @@ var DIR = { north: 'n', n: 'n', south: 's', s: 's', east: 'e', e: 'e', west: 'w'
 function addrKey(a){
   var t = low(a).split(/[,\n]/)[0].replace(/[.]/g, ' ');
   var unit = ''; t = t.replace(/\s*(?:#|\bapt\b|\bapartment\b|\bunit\b|\bsuite\b|\bste\b|\bbldg\b|\bbuilding\b)\s*([a-z0-9-]+)\s*$/, function(_, u){ unit = u; return ''; });
+  /* the unit is often typed after the city: "100 Oak Pkwy, Memphis TN, Bldg C" — another building / apartment is another job site */
+  if (!unit) { var u2 = low(a).split(/[,\n]/).slice(1).join(' , ').match(/(?:^|[\s,])(?:#\s*|(?:apt|apartment|unit|suite|ste|bldg|building)\b[.\s#]*)([a-z]?\d[a-z0-9-]*|[a-z])(?=$|[\s,.])/); if (u2) unit = u2[1]; }
   var w = t.replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
   if (w.length < 2 || !/^\d+[a-z]?$/.test(w[0])) return '';
   w = w.map(function(x, i){ return i === 0 ? x : (SUF[x] || DIR[x] || x); });

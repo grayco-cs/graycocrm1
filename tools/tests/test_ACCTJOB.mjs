@@ -34,8 +34,8 @@ const ACCT0 = { id: 'P_ACCT', name: 'Demo Annandale Apartments', client: 'Demo A
 {
   const between = (a, b) => { const i = T.indexOf(a); if (i < 0) return null; const j = T.indexOf(b, i + a.length); return T.slice(i + a.length, j); };
   ok('A1 the page carries _lib/acctjob.js word for word', between('/*ACCTJOB*/ window._gcAcctJobLib = (function(){ var module = { exports: {} };\n', '\nreturn module.exports; })();') === fs.readFileSync(path.join(FN, '_lib/acctjob.js'), 'utf8'));
-  ok('A2 …tools/acctjob_tail.js and tools/leadsrc2_tail.js word for word', between('<script id="gc-patch-acctjob">\n', '</script>') === fs.readFileSync(path.join(BUILD, 'tools/acctjob_tail.js'), 'utf8')
-    && between('<script id="gc-patch-leadsrc2">\n', '</script>') === fs.readFileSync(path.join(BUILD, 'tools/leadsrc2_tail.js'), 'utf8'));
+  ok('A2 …tools/acctjob_tail.js and tools/leadsrc2_tail.js word for word', between('<script id="gc-patch-acctjob">\n', '</script>').startsWith(fs.readFileSync(path.join(BUILD, 'tools/acctjob_tail.js'), 'utf8').trimEnd())   /* 📦 order materials was added behind it in the same script */
+    && between('<script id="gc-patch-leadsrc2">\n', '</script>').startsWith(fs.readFileSync(path.join(BUILD, 'tools/leadsrc2_tail.js'), 'utf8').trimEnd()));
   ok('A3 no model names, no navy in the staff code', !/claude|gpt-|sonnet|opus|haiku/i.test(fs.readFileSync(path.join(BUILD, 'tools/acctjob_tail.js'), 'utf8') + fs.readFileSync(path.join(FN, '_lib/acctjob.js'), 'utf8'))
     && !/#0f2440|#1e3a5f|#0a1628|navy/i.test(fs.readFileSync(path.join(BUILD, 'tools/acctjob_tail.js'), 'utf8')));
   const p = Object.assign({}, ACCT0, { acctJob: true, workOrders: [

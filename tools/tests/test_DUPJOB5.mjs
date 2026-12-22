@@ -39,6 +39,8 @@ const mR = C.match({ id: 'N', name: 'New gutters', client: 'Pat Sample', phone: 
 ok(mR.outcome === 'none' && mR.repeatOf && mR.repeatOf.id === 'F' && mR.customer.customerId === 'CU1', 'A5 only a finished job → a new job is fine (repeat customer), linked to the same customer');
 ok(C.match({ id: 'N', name: 'Another bid', client: 'Sample Co LLC', clientPhone: '9015550199' }, JOBS).outcome === 'likely', 'A6 a company phone (many projects) is only likely');
 ok(!G.some(g => g.pids.includes('D')) && C.match({ id: 'N', name: 'Lee Other deck', client: 'Lee Other', clientPhone: '9015550777', address: '1 New St' }, [Object.assign({}, JOBS[6], { address: '9 Old St' })]).outcome === 'none', 'A7 two different site addresses never match (separate jobs for one customer)');
+ok(C.addrKey('100 Oak Pkwy, Memphis TN, Bldg C') === C.addrKey('100 Oak Parkway Bldg C, Memphis') && C.addrKey('100 Oak Pkwy, Memphis TN, Bldg C') !== C.addrKey('100 Oak Pkwy, Memphis TN, Bldg D')
+  && C.addrKey('100 Oak Pkwy, Apt 4B, Memphis, TN 38116') !== C.addrKey('100 Oak Pkwy, Memphis, TN 38116') && C.addrKey('100 Oak Pkwy, Memphis, TN 38116, USA') === C.addrKey('100 oak pkwy'), 'A8b an apartment / building typed after the city is its own job site (12/22)');
 ok(C.addrKey('123 N. Main Street, Memphis') === C.addrKey('123 north main st') && C.addrKey('TBD') === '' && C.phone10('901-555-0142 ext 12') === '9015550142', 'A8 address / phone normalised');
 ok(/Google LSA call lead/.test(C.originOf(JOBS[2])) && /estimate/.test(C.originOf(JOBS[1])) && /by Office Sample/.test(C.originOf(JOBS[0])), 'A9 how each job was made', [C.originOf(JOBS[0]), C.originOf(JOBS[1]), C.originOf(JOBS[2])]);
 const mf = C.mergeFields(JOBS[0], JOBS[1], { who: 'Office Sample', at: T('12-14') });

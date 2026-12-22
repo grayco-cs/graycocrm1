@@ -317594,6 +317594,7 @@ function split(pid, woId, o){
   if (!can(p)) return { ok: false, error: 'Only the office, an admin or the job\'s PM splits a work order into its own job.' };
   if (w.movedTo) return { ok: false, error: 'It is already its own job (' + s(w.movedTo.name) + ').' };
   var m = me(), at = nowIso(), j = AJ.splitJob(p, w, { at: at, by: m.name });
+  j._dupOk = true;   /* patch SPLITJOB: its own job on purpose */
   try { if (W._gcLeadSrc2) j.leadSrcChecked = true; } catch (e) {}
   if (!addJob(j)) return { ok: false, error: 'The jobs list is not ready yet — try again in a moment.' };
   var moved = [];
