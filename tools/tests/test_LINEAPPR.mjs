@@ -85,7 +85,7 @@ ok(b1.pay.join() === 'Cal Test 1093.17 #5001', 'payment history: Cal\'s check', 
 
 // ── 2. deny Ann with a reason ──
 await A.ev(() => { const b = document.querySelector('[data-open="RUN1"]'); if (b && !document.querySelector('[data-ldeny="RUN1"]')) b.click(); }); await sleep(1200);
-A.prompts = ['hours are wrong — fix her timesheet'];
+await A.ev(() => { window.prompt = () => 'hours are wrong — fix her timesheet'; });   /* the harness dismisses a prompt; here the admin types the reason */
 await A.ev(() => document.querySelector('[data-ldeny="RUN1"][data-idx="0"]').click()); await sleep(2500);
 all = await RUNS(); const R2 = all.find(r => r.id === 'RUN1'), ann = R2.lines[0];
 ok(ann.status === 'denied' && ann.denyReason === 'hours are wrong — fix her timesheet' && R2.status === 'pending', 'Ann denied with the reason; the run still waits for Ben', { ann, st: R2.status });

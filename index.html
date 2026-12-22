@@ -197493,6 +197493,7 @@ var MEMO = null;
 function todoItems(){
   var L = leads(), sig = L.length + '|' + L.reduce(function(m, l){ var u = s(l && l.updatedAt); return u > m ? u : m; }, '') + '|' + estimators().join(',') + '|' + arr(crm().users).length;
   try { sig += '|' + (typeof W._gcAppLeadKey === 'function' ? W._gcAppLeadKey() : ''); } catch (e) {}   /* APPLEADS */
+  sig += '|' + !!(W._gcLeadsToAssign && W._gcLeadsToAssign.__gcLeadOrigin);   /* patch ONECARD */
   if (MEMO && MEMO.sig === sig) return MEMO.items;
   MEMO = { sig: sig, items: buildItems() };
   return MEMO.items;
