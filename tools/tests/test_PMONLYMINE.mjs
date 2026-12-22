@@ -57,10 +57,12 @@ try {
   t = await text(c, 'leads'); await H.sleep(1500); const un = await c.ev(() => !!document.getElementById('gclq-bar'));
   ok('L2 on the Leads screen: his leads, no one else\'s', has(t, ['Given Gray']).length === 1 && !has(t, NOTL).length, has(t, NOTL)); ok('L3 no 🙋 Unclaimed leads button', !un); await shot(c, 'pm-leads.png');
   /* still able to post on any job (owner 12/21) */
-  await text(c, 'projects'); const b = await c.ev(() => !!document.getElementById('gc-postother-desk'));
-  ok('J8 ＋ Post on another job is on the Projects screen', b);
+  t = await text(c, 'projects'); ok('J8 no "Post on another job" button on the Projects screen (owner 12/22: it is in the 💎)', !/Post on another job/.test(t));
+  const hub = '#gc-dm-shortcuts [data-label="Post on another job"], #gc-dm-shortcuts #gc-dm-postother';
+  await c.ev(() => { const el = [...document.querySelectorAll('button,div,a')].find(x => x.getClientRects().length && x.textContent.trim() === '💎'); if (el) el.click(); else document.getElementById('gc-hub-btn').click(); }); await H.sleep(1500);
+  const b = await c.ev(h => !!document.querySelector(h), hub); ok('J8b it is in the 💎 menu, under Shortcuts', b); await shot(c, 'pm-diamond.png');
   if (b) {
-    await c.page().click('#gc-postother-desk'); await c.page().fill('#gc-postother [data-po-q]', 'birch'); await H.sleep(300); await shot(c, 'pm-postother.png');
+    await c.page().click(hub); await c.page().fill('#gc-postother [data-po-q]', 'birch'); await H.sleep(300); await shot(c, 'pm-postother.png');
     await c.page().click('#gc-postother [data-po-id="PRJOM2"]'); await H.sleep(5000);
     ok('J9 the picked job opens', (await c.ev(() => document.body.innerText)).includes('Notmine Birch'));
     await c.ev(() => { window._setProjectDocs(d => [...(d || []), { id: 'PH1', pid: 'PRJOM2', name: 'site.jpg', type: 'photo', kind: 'photo', by: 'Pat Pm', at: new Date().toISOString() }]); }); await H.sleep(2000);
@@ -73,6 +75,10 @@ try {
   t = await c.ev(() => document.body.innerText); ok('P1 on the phone: no other job or lead on the first screen', !has(t, NOTJ.concat(NOTL)).length, has(t, NOTJ.concat(NOTL)));
   await c.ev(() => window._gcJobPicker && window._gcJobPicker()); await H.sleep(1500); t = await c.ev(() => (document.getElementById('_gcJobPick') || document.body).innerText);
   ok('P2 the phone job list: his job only', eq(v.jobs, ['PRJOM1']) && !has(t, NOTJ).length, { v: v.jobs, h: has(t, NOTJ) }); await shot(c, 'pm-phone.png');
+  await c.ev(() => { const m = document.getElementById('_gcFieldHubBtn') || [...document.querySelectorAll('#gc-fh-tabs button')].find(x => /Menu/.test(x.textContent)); if (m) m.click(); }); await H.sleep(1500);
+  if (!(await c.ev(() => !!document.querySelector('.gc-pf')))) await c.ev(() => window._gcPhoneField.open());
+  await H.sleep(800); ok('P3 the phone 💎 Menu has it; the top bar does not', await c.ev(() => !!document.querySelector('.gc-pf [data-pf="postother"]') && !document.getElementById('gc-postother-phone'))); await shot(c, 'pm-phone-diamond.png');
+  await c.page().click('.gc-pf [data-pf="postother"]'); await H.sleep(800); ok('P4 it opens the job finder', await c.ev(() => !!document.querySelector('#gc-postother [data-po-q]')));
   await c.close(); c = await boot('apm'); v = await look(c);
   ok('A1 an APM: every job', eq(v.jobs, ['PRJOM1', 'PRJOM2', 'PRJOM3']), v.jobs); ok('A2 an APM: no lead that is not his', eq(v.leads, []), v.leads);
   await c.close(); c = await boot('admin'); v = await look(c);

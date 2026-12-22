@@ -43,6 +43,8 @@ function adm(sec){ return function(){ if (W._gcAdm && typeof W._gcAdm.open === '
 function view(v){ return function(){ if (typeof W._setView === 'function') W._setView(v); }; }
 
 var ITEMS = [
+  { id: 'gc-dm-postother', ic: '＋', l: 'Post on another job',   /* patch PMOWNWORK: a PM, on a job that is not his */
+    can: function(){ return !!(W._gcPostOther && W._gcPostOther.on()); }, run: function(){ W._gcPostOther.open(); } },
   { id: 'gc-dm-portals', ic: '👤', l: 'Customer portals',
     can: function(){ try { return !!(W._gcSuperPortal && W._gcSuperPortal.canTab()); } catch (e) { return false; } }, run: view('custportals') },
   { id: 'gc-dm-custmail', ic: '✉', l: 'Customer e-mails & texts to approve',

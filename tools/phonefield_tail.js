@@ -48,6 +48,7 @@ function crewJobs(){ try { var H = W._gcHomeDup, m = H && H.me ? H.me() : null; 
 /* ═════ the tiles ═════ */
 var TILES = [
   { id: 'upload', ic: '📤', l: 'Upload files to a job', sub: 'Any file — pick the job', ok: function(){ return typeof W._gcFieldUpload === 'function'; }, run: function(){ W._gcFieldUpload(); } },
+  { id: 'postother', ic: '＋', l: 'Post on another job', sub: 'A job that is not yours', ok: function(){ return !!(W._gcPostOther && W._gcPostOther.on()); }, run: function(){ W._gcPostOther.open(); } },   /* patch PMOWNWORK */
   { id: 'photo', ic: '📸', l: 'Photo to a job', sub: 'The camera — pick the job', ok: function(){ return raShown('camera'); }, run: function(){ raRun('camera'); } },
   { id: 'docs', ic: '📄', l: 'Job docs / plans', sub: 'Plans · papers · job info', ok: function(){ return hasTool('info') || hasTool('plans'); },
     run: function(){ pick('📄 Job docs / plans', function(p){ var n = 0; try { n = FLD().plansN ? +FLD().plansN(p.id) || 0 : 0; } catch (e) {} if (n && hasTool('plans')) tool('plans', p.id); else tool('info', p.id); }); } },

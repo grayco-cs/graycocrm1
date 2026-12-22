@@ -2,12 +2,12 @@
 """patch PMOWNWORK (owner 12/22: a PM "is seeing leads and projects that aren't his"; "PMs get leads only from admin or office. We text them the
 lead or assign on CRM and it texts them"; 12/19 "PMs not named admin only see their work").  By ROLE, never a name.
   * jobs: a PM's lists, schedule, messages and search hold his own jobs only (PMPOSTALL had put every job there; a job with no PM is not his either).
-    An APM keeps every job (owner 12/21). A PM still POSTS on any job: "＋ Post on another job" (Projects, and the phone's Pick a Job) finds it by
+    An APM keeps every job (owner 12/21). A PM still POSTS on any job: "＋ Post on another job" (in the 💎 menu, desk and phone) finds it by
     name, PO or address and opens it; it never joins his lists.
   * leads (PM / APM / insurance / roofing PM): only the ones an admin / the office gave him, his own, or one he is already working. Not every roofing /
     insurance lead for the Senior seats, not one an automation put on him, not one where he was added as the second person by itself.
   * 🙋 Unclaimed leads: the office, admins and estimators. The server refuses a PM too (_lib/leadqueue.js).
-Idempotent. The page blocks are word for word tools/pmpostall.js, leadqueue_ui.js, roleday2_block.js, myday_block.js."""
+Idempotent. The page blocks are word for word tools/pmpostall.js, diamond_tail.js, phonefield_tail.js, leadqueue_ui.js, roleday2_block.js, myday_block.js."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 src = open(path, encoding='utf-8').read()
@@ -57,19 +57,16 @@ function postOther(){
   o.addEventListener('click', function(e){ var b = e.target.closest ? e.target.closest('[data-po-id]') : null; if (b) return openOther(b.getAttribute('data-po-id')); if (e.target === o || (e.target.closest && e.target.closest('[data-po-x]'))) o.remove(); });
   try { q.focus(); } catch (e) {}
 }
-/* the button: under the Projects heading, and in the phone's Pick a Job */
-function postBtn(){
-  var on = pmOnly(), pick = D.getElementById('_gcJobPick'), h1 = [].filter.call(D.querySelectorAll('#root h1'), function(h){ return s(h.textContent) === 'Projects'; })[0];
-  [['gc-postother-desk', h1 && h1.parentElement], ['gc-postother-phone', pick && pick.firstElementChild]].forEach(function(x){
-    var b = D.getElementById(x[0]); if (!on || !x[1]) { if (b) b.remove(); return; } if (b && b.parentElement === x[1]) return; if (b) b.remove();
-    b = D.createElement('button'); b.id = x[0]; b.type = 'button'; b.setAttribute('data-gc-keep', '1'); b.textContent = '＋ Post on another job'; b.onclick = postOther;
-    b.style.cssText = 'display:block;margin:8px 0 0;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid #c9c4e6;background:#fff;color:#1b1640;font:600 14px Arial;cursor:pointer'; x[1].appendChild(b);
-  });
-}
-W._gcPostOther = { open: postOther, pick: openOther };
+/* the way in: 💎 → Shortcuts, and the phone's 💎 Menu (owner 12/22: not a button on the screens) */
+W._gcPostOther = { open: postOther, pick: openOther, on: function(){ return pmOnly(); } };
 """),
-("function paint(){\n  if (BUSY) return; if (!noCust()) return;", "function paint(){\n  if (BUSY) return; try { postBtn(); } catch (e) { warn(e); } if (!noCust()) return;"),
 ("PMs / APMs post on every job;", "a PM sees his own jobs and can post on any job; an APM sees every job;"),
+])
+both('diamond_tail.js', [
+("  { id: 'gc-dm-portals', ic: '👤', l: 'Customer portals',", "  { id: 'gc-dm-postother', ic: '＋', l: 'Post on another job',   /* patch PMOWNWORK: a PM, on a job that is not his */\n    can: function(){ return !!(W._gcPostOther && W._gcPostOther.on()); }, run: function(){ W._gcPostOther.open(); } },\n  { id: 'gc-dm-portals', ic: '👤', l: 'Customer portals',"),
+])
+both('phonefield_tail.js', [
+("  { id: 'photo', ic: '📸', l: 'Photo to a job',", "  { id: 'postother', ic: '＋', l: 'Post on another job', sub: 'A job that is not yours', ok: function(){ return !!(W._gcPostOther && W._gcPostOther.on()); }, run: function(){ W._gcPostOther.open(); } },   /* patch PMOWNWORK */\n  { id: 'photo', ic: '📸', l: 'Photo to a job',"),
 ])
 both('leadqueue_ui.js', [
 ("function canSee(){ return isAdmin() || isOffice() || taker(meUser()); }", "/* patch PMOWNWORK (owner 12/22: \"PMs get leads only from admin or office\"): not a PM / APM; an estimator as before */\nfunction canSee(){ if (isAdmin() || isOffice()) return true; var u = meUser(); return !!u && taker(u) && /estimat/i.test(roleText(u)) && !/project manager|\\bpm\\b|\\bapm\\b|assistant p/i.test(roleText(u)); }"),

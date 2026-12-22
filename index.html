@@ -303075,6 +303075,8 @@ function adm(sec){ return function(){ if (W._gcAdm && typeof W._gcAdm.open === '
 function view(v){ return function(){ if (typeof W._setView === 'function') W._setView(v); }; }
 
 var ITEMS = [
+  { id: 'gc-dm-postother', ic: '＋', l: 'Post on another job',   /* patch PMOWNWORK: a PM, on a job that is not his */
+    can: function(){ return !!(W._gcPostOther && W._gcPostOther.on()); }, run: function(){ W._gcPostOther.open(); } },
   { id: 'gc-dm-portals', ic: '👤', l: 'Customer portals',
     can: function(){ try { return !!(W._gcSuperPortal && W._gcSuperPortal.canTab()); } catch (e) { return false; } }, run: view('custportals') },
   { id: 'gc-dm-custmail', ic: '✉', l: 'Customer e-mails & texts to approve',
@@ -337590,6 +337592,7 @@ function crewJobs(){ try { var H = W._gcHomeDup, m = H && H.me ? H.me() : null; 
 /* ═════ the tiles ═════ */
 var TILES = [
   { id: 'upload', ic: '📤', l: 'Upload files to a job', sub: 'Any file — pick the job', ok: function(){ return typeof W._gcFieldUpload === 'function'; }, run: function(){ W._gcFieldUpload(); } },
+  { id: 'postother', ic: '＋', l: 'Post on another job', sub: 'A job that is not yours', ok: function(){ return !!(W._gcPostOther && W._gcPostOther.on()); }, run: function(){ W._gcPostOther.open(); } },   /* patch PMOWNWORK */
   { id: 'photo', ic: '📸', l: 'Photo to a job', sub: 'The camera — pick the job', ok: function(){ return raShown('camera'); }, run: function(){ raRun('camera'); } },
   { id: 'docs', ic: '📄', l: 'Job docs / plans', sub: 'Plans · papers · job info', ok: function(){ return hasTool('info') || hasTool('plans'); },
     run: function(){ pick('📄 Job docs / plans', function(p){ var n = 0; try { n = FLD().plansN ? +FLD().plansN(p.id) || 0 : 0; } catch (e) {} if (n && hasTool('plans')) tool('plans', p.id); else tool('info', p.id); }); } },
@@ -345762,16 +345765,8 @@ function postOther(){
   o.addEventListener('click', function(e){ var b = e.target.closest ? e.target.closest('[data-po-id]') : null; if (b) return openOther(b.getAttribute('data-po-id')); if (e.target === o || (e.target.closest && e.target.closest('[data-po-x]'))) o.remove(); });
   try { q.focus(); } catch (e) {}
 }
-/* the button: under the Projects heading, and in the phone's Pick a Job */
-function postBtn(){
-  var on = pmOnly(), pick = D.getElementById('_gcJobPick'), h1 = [].filter.call(D.querySelectorAll('#root h1'), function(h){ return s(h.textContent) === 'Projects'; })[0];
-  [['gc-postother-desk', h1 && h1.parentElement], ['gc-postother-phone', pick && pick.firstElementChild]].forEach(function(x){
-    var b = D.getElementById(x[0]); if (!on || !x[1]) { if (b) b.remove(); return; } if (b && b.parentElement === x[1]) return; if (b) b.remove();
-    b = D.createElement('button'); b.id = x[0]; b.type = 'button'; b.setAttribute('data-gc-keep', '1'); b.textContent = '＋ Post on another job'; b.onclick = postOther;
-    b.style.cssText = 'display:block;margin:8px 0 0;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid #c9c4e6;background:#fff;color:#1b1640;font:600 14px Arial;cursor:pointer'; x[1].appendChild(b);
-  });
-}
-W._gcPostOther = { open: postOther, pick: openOther };
+/* the way in: 💎 → Shortcuts, and the phone's 💎 Menu (owner 12/22: not a button on the screens) */
+W._gcPostOther = { open: postOther, pick: openOther, on: function(){ return pmOnly(); } };
 
 /* ── 2. no customer money / no customer portal for an APM / super ── */
 var MONEY_RE = /\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?/;
@@ -345866,7 +345861,7 @@ function navHide(){
 }
 var BUSY = false;
 function paint(){
-  if (BUSY) return; try { postBtn(); } catch (e) { warn(e); } if (!noCust()) return;
+  if (BUSY) return; if (!noCust()) return;
   BUSY = true;
   try {
     navHide();

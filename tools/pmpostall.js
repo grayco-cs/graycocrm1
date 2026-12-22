@@ -94,16 +94,8 @@ function postOther(){
   o.addEventListener('click', function(e){ var b = e.target.closest ? e.target.closest('[data-po-id]') : null; if (b) return openOther(b.getAttribute('data-po-id')); if (e.target === o || (e.target.closest && e.target.closest('[data-po-x]'))) o.remove(); });
   try { q.focus(); } catch (e) {}
 }
-/* the button: under the Projects heading, and in the phone's Pick a Job */
-function postBtn(){
-  var on = pmOnly(), pick = D.getElementById('_gcJobPick'), h1 = [].filter.call(D.querySelectorAll('#root h1'), function(h){ return s(h.textContent) === 'Projects'; })[0];
-  [['gc-postother-desk', h1 && h1.parentElement], ['gc-postother-phone', pick && pick.firstElementChild]].forEach(function(x){
-    var b = D.getElementById(x[0]); if (!on || !x[1]) { if (b) b.remove(); return; } if (b && b.parentElement === x[1]) return; if (b) b.remove();
-    b = D.createElement('button'); b.id = x[0]; b.type = 'button'; b.setAttribute('data-gc-keep', '1'); b.textContent = '＋ Post on another job'; b.onclick = postOther;
-    b.style.cssText = 'display:block;margin:8px 0 0;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid #c9c4e6;background:#fff;color:#1b1640;font:600 14px Arial;cursor:pointer'; x[1].appendChild(b);
-  });
-}
-W._gcPostOther = { open: postOther, pick: openOther };
+/* the way in: 💎 → Shortcuts, and the phone's 💎 Menu (owner 12/22: not a button on the screens) */
+W._gcPostOther = { open: postOther, pick: openOther, on: function(){ return pmOnly(); } };
 
 /* ── 2. no customer money / no customer portal for an APM / super ── */
 var MONEY_RE = /\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?/;
@@ -198,7 +190,7 @@ function navHide(){
 }
 var BUSY = false;
 function paint(){
-  if (BUSY) return; try { postBtn(); } catch (e) { warn(e); } if (!noCust()) return;
+  if (BUSY) return; if (!noCust()) return;
   BUSY = true;
   try {
     navHide();
