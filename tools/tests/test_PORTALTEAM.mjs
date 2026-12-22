@@ -325,6 +325,7 @@ let caseyS = '', halS = '';
   const c = await pwSignin('casey@samplehome.test', 'casey');
   caseyS = c.b.session;
   ok('8 a homeowner signs in as before (e-mail + first name) → the customer portal', c.st === 200 && c.b.kind === 'customer', c);
+  { const np = await pas(caseyS, 'c-password', { password: 'Casey-Own-77' }); ok('8 … the starter password opens nothing until they set their own', np.st === 200, np); if (np.b && np.b.session) caseyS = np.b.session; }
   const t = await pas(caseyS, 'c-team');
   ok('8 … 👥 Household: just them, the account holder, who may add people', t.st === 200 && t.b.household === true && t.b.canManage === true && t.b.team.length === 1 && t.b.team[0].primary && t.b.me === 'primary', t.b);
   ok('8 … the answer never mentions the sub portal / bids / subs', !leaks(t.b), t.b);
@@ -346,7 +347,7 @@ let caseyS = '', halS = '';
   const hp = await pwSignin('hal@samplehome.test', 'hal');
   ok('8 … a household member has no "first name" starter password (code sign-in, then their own)', hp.st === 401, hp);
   const sp1 = await pas(halS, 'c-password', { password: 'Hal-Own-Pass-1' }), hp2 = await pwSignin('hal@samplehome.test', 'Hal-Own-Pass-1');
-  ok('8 … he sets his own password (stored under HIS login only) and signs in with it', sp1.st === 200 && hp2.st === 200 && hp2.b.kind === 'customer' && T.gc_portal_login.every(x => x.login !== 'e:casey@samplehome.test'), { sp1, hp2 });
+  ok('8 … he sets his own password (stored under HIS login only) and signs in with it', sp1.st === 200 && hp2.st === 200 && hp2.b.kind === 'customer' && (await pwSignin('casey@samplehome.test', 'Casey-Own-77')).st === 200 && (await pwSignin('casey@samplehome.test', 'Hal-Own-Pass-1')).st === 401, { sp1, hp2 });
   const msg = await pas(halS, 'c-send', { projectId: HOME.id, text: 'Hi from Hal' });
   ok('8 … a message he writes is signed with HIS name', msg.st === 200 && T.gc_portal_msg.some(x => x.text === 'Hi from Hal' && x.author === 'Hal Household'), T.gc_portal_msg.slice(-1));
   const rm = await pas(caseyS, 'c-team-remove', { id: halId });
@@ -354,6 +355,7 @@ let caseyS = '', halS = '';
   ok('8 the holder removes Hal → kept on record, his session ends', rm.st === 200 && team().find(m => m.id === halId).status === 'removed' && hj.st === 404, { rm: rm.b, hj });
   /* GC / commercial */
   const g = await pwSignin('pm@bigboxbuild.test', 'gail');
+  await pas(g.b.session, 'c-password', { password: 'Gail-Own-88' });
   const gt = await pas(g.b.session, 'c-team');
   ok('8 a GC / commercial customer: 👥 My team (not "Household")', g.st === 200 && gt.st === 200 && gt.b.household === false && gt.b.canManage === true, { g, gt: gt.b });
   const ga = await pas(g.b.session, 'c-team-add', { name: 'Ken Coworker', email: 'ken@bigboxbuild.test' });

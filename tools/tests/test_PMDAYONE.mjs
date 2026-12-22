@@ -517,10 +517,10 @@ try {
   const s7b = await shot(P, 's7_pm_card.png');
   await view(P, 'todo'); await sleep(3000);
   /* the lists start folded now (📌 Yours 1): open it like a person */
-  await P.ev(() => { const h = [...document.querySelectorAll('#root main *, main *')].filter(e => e.getClientRects().length && /^[▸►▶]?\s*📌 Yours\s*\d+$/.test((e.innerText || '').replace(/\s+/g, ' ').trim())).pop(); if (h) h.click(); });
-  const todo = await waitFor(P, () => /Follow-up from Alex/.test(document.body.innerText) ? (document.body.innerText.match(/📌 Follow-up from Alex[^\n]{0,120}/) || [''])[0] : null, null, 20000);
+  await P.ev(() => { document.querySelectorAll('.td2-sec.col > .td2-sh[data-td2="sec"]').forEach(b => b.click()); });
+  const todo = await waitFor(P, () => /Follow-up from \w+: Call the customer/.test(document.body.innerText) ? (document.body.innerText.match(/📌 Follow-up from \w+: Call the customer[^\n]{0,120}/) || [''])[0] : null, null, 20000);
   const s7c = await shot(P, 's7_pm_todo.png');
-  ok('7.3', !!todo, 'the PM\'s ✅ To-Do has "📌 Follow-up from Alex: Call the customer — Sample Porch Repair"', s7c, J({ todo, navTodo }));
+  ok('7.3', !!todo, 'the PM\'s ✅ To-Do has "📌 Follow-up from <the admin>: Call the customer — Sample Porch Repair"', s7c, J({ todo, navTodo }));
   ok('7.4', !!card || /\d/.test(navTodo), 'he is told: the on-screen 👉 card or the To-Do count in the menu', card ? s7b : s7c, J({ card, navTodo }));
   ok('7.5', errsOf(P).length === 0 && !P.dialogs.length, 'PM (To-Do): no page errors, no pop-ups', '', J([errsOf(P), P.dialogs]));
   await close(P);

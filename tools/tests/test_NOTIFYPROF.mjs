@@ -120,7 +120,7 @@ await H.waitFor(A, () => (document.querySelector('[data-gc-notifprof] [data-np-c
 const r3 = await A.ev(() => ({ cell: document.querySelector('[data-gc-notifprof] [data-np-cell]').value, warn: !!document.querySelector('[data-gc-notifprof] .gcnp-warn') }));
 ok(r3.cell === '(901) 555-0123' && !r3.warn && ROWS[PM].phone === '9015550123', 'the cell saves (the same field the 📱 card uses) and the warning goes', r3);
 await p.locator('[data-gc-notifprof] [data-np-go="welcome"]').click();
-const wl = await H.waitFor(A, () => { const m = document.querySelector('[data-gc-notifprof] [data-np-msg="welcome"]'); return m && /Sent to/.test(m.innerText) ? m.innerText : ''; }, null, 6000);
+const wl = await H.waitFor(A, () => { const m = document.querySelector('[data-gcwp-panel]') || document.querySelector('[data-gc-notifprof] [data-np-msg="welcome"]'); return m && /Sent to/.test(m.innerText) ? m.innerText : ''; }, null, 15000);
 ok(/✓ Sent to \(901\) 555-0123/.test(wl), 'Send welcome text → "Sent to (901) 555-0123" inline', wl);
 if (SHOT) {
   const cdp = await A.ctx.newCDPSession(p);

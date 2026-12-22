@@ -1,0 +1,30 @@
+// test_SUBARCH.mjs <build-dir> — a sub is archived, never deleted: office / admin only, the whole record kept, ↩ Put back works. Made-up data only.
+import { pathToFileURL } from 'url'; import path from 'path';
+const B = path.resolve(process.argv[2] || '.'); const H = await import(pathToFileURL(path.join(B, 'tools/tests/lib/wN/harness_demo.mjs')).href);
+let p = 0, f = 0; const ok = (n, c, i) => { c ? p++ : f++; console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : '  ' + String(JSON.stringify(i)).slice(0, 400))); };
+const at = new Date(Date.now() - 5 * 864e5).toISOString(), EM = Object.keys(H.ACCOUNTS), AD = EM.find(e => H.ACCOUNTS[e].role === 'admin'), SU = EM.find(e => H.ACCOUNTS[e].role === 'staff'); H.resetCloud();
+H.cset('users', [{ id: 'u1', name: 'Ada Admin', email: AD, role: 'Admin', active: true }, { id: 'u2', name: 'Sam Super', email: SU, role: 'Superintendent', active: true }]);
+const V = (id, name) => ({ id, name, isSub: true, trade: 'Drywall', phone: '901555010' + id.slice(1), contact: 'Demo Person ' + id, w9: true, notes: 'keep me ' + id, createdAt: at, updatedAt: at });
+const L0 = [V('S1', 'Acorn Demo Drywall'), V('S2', 'Birch Demo Paint')]; H.cset('vendors', L0); H.cset('subs', L0);
+H.cset('projects', [{ id: 'P1', name: 'Demo Job', client: 'Demo Cust', address: '1 Demo St, Memphis TN', status: 'active', pm: 'Ada Admin', autoPO: 'D101', createdAt: at, updatedAt: at }]);
+['leads', 'timesheets', 'expenses', 'projectDocs', 'invoices', 'schedule', 'estimates', 'customers'].forEach(k => H.cset(k, []));
+const open = async (nm, em) => { const c = await H.computer(nm, { build: B }); let d = 0; c.page().on('dialog', x => { d++; x.dismiss(); }); c.dlg = () => d; await H.signIn(c, em, 5000);
+  await H.waitFor(c, () => (window._crm && window._crm.vendors || []).some(v => v.id === 'S1') && !!window._gcFoAsk && !document.querySelector('#gc-boot-cover'), null, 90000); await c.ev(() => window._setView('subs')); await H.sleep(3000); return c; };
+const press = (c, t) => c.ev(t => { const b = [...document.querySelectorAll('button')].reverse().find(b => b.getClientRects().length && b.innerText.includes(t)); if (b) b.click(); return !!b; }, t);
+const card = c => c.ev(() => { const b = [...document.querySelectorAll('tr td b')].find(b => b.innerText.trim() === 'Acorn Demo Drywall' && b.getClientRects().length); if (b) b.click(); return !!b; });
+const names = c => c.ev(() => (window._crm.vendors || []).filter(v => /^S\d$/.test(v.id)).map(v => v.name));
+const txt = (c, re) => c.ev(re => new RegExp(re).test(document.body.innerText), re);
+const a = await open('boss', AD); ok('the sub opens', await card(a)); await H.sleep(2000);
+ok('admin: 🗄 Archive sub, and no "Delete Sub"', await txt(a, 'Archive sub') && !(await txt(a, 'Delete Sub')), await a.ev(() => document.body.innerText.slice(0, 900)));
+await press(a, 'Archive sub'); await H.sleep(600); ok('it asks in the CRM\'s own box and says it is kept', await txt(a, 'Everything is kept')); await press(a, '🗄 Archive'); await H.sleep(5000);
+ok('off the Subs list', (await names(a)).join() === 'Birch Demo Paint', await names(a));
+let m = {}; for (let i = 0; i < 20; i++) { m = ((H.cget('gc_sub_merges') || {}).merges || {}).S1 || {}; if (m.dup && !(H.cget('vendors') || []).some(v => v.id === 'S1')) break; await H.sleep(500); }
+ok('the whole record is kept in the cloud archive', m.archived === true && m.dup && m.dup.notes === 'keep me S1' && m.dup.phone === '9015550101', m);
+await a.ev(() => window._setView('dash')); await H.sleep(800); await a.ev(() => window._setView('subs')); await H.sleep(2500);
+ok('the Subs page has 🗄 Archived subs (1)', await txt(a, 'Archived subs \\(1\\)')); await press(a, 'Archived subs (1)'); await H.sleep(600); await press(a, '↩ Put back'); await H.sleep(17000);
+ok('↩ Put back: on the list again with everything', await a.ev(() => (window._crm.vendors || []).some(v => v.id === 'S1' && v.notes === 'keep me S1')), await names(a));
+let cl = []; for (let i = 0; i < 20; i++) { cl = H.cget('vendors') || []; if (cl.some(v => v.id === 'S1')) break; await H.sleep(500); } ok('and in the cloud', cl.some(v => v.id === 'S1' && v.w9 === true), cl.map(v => v.id));
+ok('no browser pop-up', a.dlg() === 0); await a.close().catch(() => {});
+const s = await open('super', SU); ok('a Superintendent can open the sub', await card(s)); await H.sleep(2000);
+ok('a Superintendent gets no archive and no delete button', !(await txt(s, 'Archive sub|Delete Sub')), 'shown');
+console.log('SUBARCH: ' + p + '/' + (p + f)); process.exit(f ? 1 : 0);

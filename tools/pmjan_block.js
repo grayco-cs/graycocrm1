@@ -628,8 +628,14 @@ function welcome(force){
   return true;
 }
 W._gcPmWelcome = function(){ return welcome(true); };
+function atWork(){   /* patch WELCOMEWAIT */
+  try { if (W.__GC_IS_TYPING__ === true || W.__GC_FORM_OPEN__ === true) return true;
+    return [].some.call(D.querySelectorAll('[role="dialog"],[aria-modal="true"],._gcSheetOv,#_gcJobMsgOv,#gcl-drawer'), function(e){ if (e.id === '_gcHelpWelcome' || !e.getClientRects().length) return false; var r = e.getBoundingClientRect(); return r.width > 200 && r.height > 200; });
+  } catch (e) { return false; }
+}
 (function waitWelcome(n){   /* local only: waits for the sign-in and the team list, then once */
   var ok = false; try { ok = !!(D.body && meRec() && (D.querySelector('#root main') || n >= 8)); } catch (e) {}   /* the phone app has no #root main: signed in + the team list, a few seconds in */
+  if (ok && n < 600 && atWork()) { setTimeout(function(){ waitWelcome(n + 1); }, 2000); return; }   /* patch WELCOMEWAIT */
   if (ok) { try { welcome(false); } catch (e) {} return; }
   if (n < 600) setTimeout(function(){ waitWelcome(n + 1); }, n < 60 ? 1000 : 3000);   /* a slow phone / first load: keep waiting (local only, up to ~30 min) */
 })(0);

@@ -8,7 +8,10 @@ on the CRM page (tools/awardsub_tail.js, the block that awards the picked subs w
   1. a selected BID: the server refused, the page kept quiet — the PM saw a won job and never heard its electrician was not awarded;
   2. a sub picked in the ESTIMATE never went through the server's check: it was awarded without a license.
 Now both wait: the job's PM is told once per job and sub (in the CRM), and the award goes through by itself on the first look after the
-license is on file. A second run prints "already patched"."""
+license is on file.
+  3. a sub picked in the estimate of a job ALREADY won is awarded (or held, see 2) right away: the look ran before the page had drawn the new
+pick, saw nothing and left it until the next status change.
+A second run prints "already patched"."""
 import os
 H = os.path.dirname(os.path.abspath(__file__)); MARK = '/* patch AWARDLIC */'
 EDITS = [
@@ -26,10 +29,21 @@ EDITS = [
  ("      var sb = recById(c.subId); if (!sb) return;\n      steps.push(function(){\n",
   "      var sb = recById(c.subId); if (!sb) return;\n      var lg = licGap([sb, preferCrm(sb)], c.trade); if (lg) { steps.push(function(){ return licNote(pid, 'est:' + k + ':' + s(c.subId), s(sb.company) || s(sb.name) || 'the picked sub', lg); }); return; }   " + MARK + "\n      steps.push(function(){\n"),
 ]
+MARK2 = '/* patch AWARDLIC-3 */'
+EDITS2 = [
+ ("    if (ok && isWon(proj(pid))) return sweep(pid);   /* picked after the win → awarded now */\n",
+  "    if (ok && isWon(proj(pid))) return (function look(n){   /* picked after the win → awarded now, once the page has the pick */   " + MARK2 + "\n"
+  "      var c = tradeSubs(proj(pid))[k]; if (n > 20 || s(c && c.subId) === s(sb && sb.id)) return sweep(pid);\n"
+  "      return new Promise(function(r){ later(r, 300); }).then(function(){ return look(n + 1); }); })(0);\n"),
+]
 for f in ('../index.html', 'awardsub_tail.js'):
     f = os.path.join(H, f); t = open(f, encoding='utf-8', newline='').read(); n = os.path.basename(f)
-    if MARK in t: print('AWARDLIC already patched', n); continue
-    for a, b in EDITS:
-        assert t.count(a) == 1, (n, t.count(a), a[:90])
-        t = t.replace(a, b)
+    did = 0
+    for mark, edits in ((MARK, EDITS), (MARK2, EDITS2)):
+        if mark in t: continue
+        for a, b in edits:
+            assert t.count(a) == 1, (n, t.count(a), a[:90])
+            t = t.replace(a, b)
+        did = 1
+    if not did: print('AWARDLIC already patched', n); continue
     open(f, 'w', encoding='utf-8', newline='').write(t); print('AWARDLIC patched', n)

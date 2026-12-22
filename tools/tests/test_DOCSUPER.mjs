@@ -128,7 +128,7 @@ Wd.put('projectDocs', (Wd.get('projectDocs') || []).concat(BDOCS)); Wd.resetCach
   ok(sg && sg.sign && sg.sign.state === 'signed', 'the signed contract package stays — "✅ Signed"', sg);
   ok(nw && nw.sign && nw.sign.state === 'needs' && nw.sign.later === true, 'the newer version beside it — "✍️ Needs your signature" (their PM sends it; no request made here)', nw);
   ok(!has(/Sub invoice|Payroll register|Sub scope/), 'sub money paperwork and payroll never reach the portal even though the box is ticked', T);
-  ok(!!has(/Certified Payroll/) && !!has(/G703/), 'certified payroll and our own G703 pay app are shown', T);
+  ok(!has(/Certified Payroll/) && !!has(/G703/), 'our own G703 pay app is shown; certified payroll is a sub\'s paper → only after ✅ Approvals (owner 12/16, SUBSIGN)', T);
   const st = (await Wd.handlerCall('portal', { action: 'portal-docs', projectId: PS.pid }, { authorization: 'Bearer good-pm' })).data;
   ok(st.ok && !st.docs.some(d => /SUPERSEDED|Sub invoice|Payroll register/.test(d.title + (d.file || ''))), 'the CRM\'s "📄 Portal documents" list matches (staff see what the customer sees)', st.error);
 }
@@ -303,7 +303,7 @@ console.log('D. the portal page (phone)');
     ok(/✍️ Needs your signature \(\d+\)/.test(d.need) && /Contract Package - Phillips - Dec 10 2026 rev 2[^\n]*your project manager will send it to you to sign/.test(d.need), '"✍️ Needs your signature" lists the newer contract package (their PM sends it — nothing sent here)', d.need);
     ok(/✅ Already signed/.test(d.signed) && /Contract Package - Phillips - signed — ✅ Signed/.test(d.signed), '"✅ Already signed" keeps the signed contract package listed, "✅ Signed <date>"', d.signed);
     ok(d.rows.some(r => /Contract Package - Phillips - signed/.test(r) && /✅ Signed/.test(r)) && d.rows.some(r => /rev 2/.test(r) && /✍️ Needs your signature/.test(r)), 'in the list: both, the signed one "✅ Signed", the newer one "✍️ Needs your signature"', d.rows);
-    ok(!d.rows.some(r => /SUPERSEDED|Sub invoice|Payroll register|Sub scope/.test(r)) && d.rows.some(r => /Certified Payroll/.test(r)), 'the archived version, sub money and payroll are not listed; certified payroll is', d.rows);
+    ok(!d.rows.some(r => /SUPERSEDED|Sub invoice|Payroll register|Sub scope/.test(r)) && d.rows.some(r => /G703/.test(r)), 'the archived version, sub money and payroll are not listed; our own pay app is', d.rows);
     ok(d.wide, 'phone: no sideways scrolling');
     await pg.evaluate(() => document.querySelector('[data-doc-sec="tosign"]').scrollIntoView());
     await pg.screenshot({ path: path.join(SHOTS, '3_portal_needs_and_signed.png') });

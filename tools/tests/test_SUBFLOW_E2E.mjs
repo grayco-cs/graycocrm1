@@ -180,15 +180,15 @@ const NEVER_SUB = ['INTERNAL-LOG-ZZ', 'INTERNAL-NOTE-ZZ', '98765', 'DRAFT-SECRET
 const clean = (raw, extra) => { const bad = NEVER_SUB.concat(extra || []).filter(w => raw.indexOf(w) >= 0); if (bad.length) throw new Error('a sub saw: ' + bad.join(', ')); };
 
 console.log('\n1. find and open a job (TRADEVIS; details, scope, due date)');
-await t('1a bid site: A (Drywall) sees J1, JA, JI (invited), JL, JC — never the draft, the uninvited private job or the paint-only job; J1 details are right', async () => {
+await t('1a bid site: A (Drywall) sees J1, JA, JI (invited), JL, JC — and the public paint job too (every sub sees every public job, owner 12/18) — never the draft or the uninvited private job; J1 details are right', async () => {
   const r = await bid(U.A.email, 'load', { keys: ['jobs'] }); eq(r.code, 200, r.raw);
-  const ids = r.j.data.jobs.map(j => j.id).sort(); eq(ids, ['J1', 'JA', 'JC', 'JI', 'JL']);
+  const ids = r.j.data.jobs.map(j => j.id).sort(); eq(ids, ['J1', 'JA', 'JC', 'JI', 'JL', 'JP']);
   const j = r.j.data.jobs.find(x => x.id === 'J1'); eq([j.title, j.bidDueDate, j.bidDueTime, j.scope, j.tradeScopes.map(x => x.scope)], [J.J1.title, J.J1.bidDueDate, '14:00', J.J1.scope, ['DRYWALL: hang, tape, Level 4.']]);
   clean(r.raw);
 });
-await t('1b sub portal 📋 Jobs to bid: the same five for A, the same details; C (Paint + Drywall) sees JP too', async () => {
+await t('1b sub portal 📋 Jobs to bid: the same list for A, the same details; C (Paint + Drywall) sees JP too', async () => {
   const r = await portal('A', 'p-bidjobs'); eq(r.code, 200, r.raw);
-  eq(r.j.jobs.map(j => j.id).sort(), ['J1', 'JA', 'JC', 'JI', 'JL']);
+  eq(r.j.jobs.map(j => j.id).sort(), ['J1', 'JA', 'JC', 'JI', 'JL', 'JP']);
   const j = r.j.jobs.find(x => x.id === 'J1'); eq([j.bidDueDate, j.scope, j.canBid, j.invited], [J.J1.bidDueDate, J.J1.scope, true, false]);
   eq(r.j.jobs.find(x => x.id === 'JI').invited, true, 'JI invited');
   clean(r.raw);
@@ -426,7 +426,7 @@ await t('7a a supplier\'s material quote → Pat + Eve hear (🔔 + push), the s
 console.log('\n8. 👥 team members (PORTALTEAM): Mo acts for Alpha Drywall');
 await t('8a Mo on the bid site: sees the company\'s jobs (incl. the INVITED private one), downloads plans, asks → Pat + Eve hear; the answer reaches Mo and Al', async () => {
   const r = await bid(MO, 'load', { keys: ['jobs', 'plans:J1'] }); eq(r.code, 200, r.raw);
-  eq(r.j.data.jobs.map(j => j.id).sort(), ['J1', 'JA', 'JC', 'JI', 'JL']); yes(r.j.data['plans:J1'].length === 2, 'plans');
+  eq(r.j.data.jobs.map(j => j.id).sort(), ['J1', 'JA', 'JC', 'JI', 'JL', 'JP']); yes(r.j.data['plans:J1'].length === 2, 'plans');
   const nm = newMsgs(); const id = 'q_mo_' + Date.now().toString(36);
   const q = await bid(MO, 'save', { key: 'questions', upsert: [{ id, jobId: 'JI', body: 'Mo here: is the soffit included?' }] }); eq(q.code, 200, q.raw);
   const m = nm().find(x => x.sf && x.sf.id === id); yes(m, 'post'); eq(told(m), [PAT], 'JI has no estimator set: its PM');
@@ -434,7 +434,7 @@ await t('8a Mo on the bid site: sees the company\'s jobs (incl. the INVITED priv
   for (const e of [MO, U.A.email]) { const b = await bid(e, 'load', { keys: ['questions'] }); eq((b.j.data.questions.find(x => x.id === id) || {}).answer, 'Soffit is included.', e); }
 });
 await t('8b Mo on the sub portal: 📋 Jobs to bid, ⬇ ZIP, 📩 request, ❓ ask — all as Alpha Drywall', async () => {
-  const j = await portal('MO', 'p-bidjobs'); eq(j.code, 200, j.raw); eq(j.j.jobs.map(x => x.id).sort(), ['J1', 'JA', 'JC', 'JI', 'JL']);
+  const j = await portal('MO', 'p-bidjobs'); eq(j.code, 200, j.raw); eq(j.j.jobs.map(x => x.id).sort(), ['J1', 'JA', 'JC', 'JI', 'JL', 'JP']);
   const z = await portal('MO', 'p-bid-zip', { jobId: 'J1' }); eq(z.code, 200, z.raw);
   const nm = newMsgs();
   const q = await portal('MO', 'p-bid-ask', { jobId: 'JI', text: 'Mo again: ceiling height?' }); eq(q.code, 200, q.raw);

@@ -12,7 +12,7 @@ const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/h
 const { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS } = await import(HARNESS);
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const build = process.argv[2] || ROOT, FN = path.join(build, 'netlify/functions'), email = 'wjohnson@grayco-cs.com';
+const build = path.resolve(process.argv[2] || ROOT), FN = path.join(build, 'netlify/functions'), email = 'wjohnson@grayco-cs.com';
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m); } };
 
 /* ── the server: portal-plus.js as is, its storage in memory ── */
@@ -70,14 +70,14 @@ await p.locator('[data-mkt="residential"]').click(); await sleep(300);
 await p.evaluate(() => { const el = [...document.querySelectorAll('.gcx9-plan')].find(e => e.querySelector('[data-k="name"]').value === 'Roof Check-up'); el.querySelector('[data-k="price"]').value = '310'; });
 await p.locator('[data-add]').click(); await sleep(300);
 await p.evaluate(() => { const els = document.querySelectorAll('.gcx9-plan'), el = els[els.length - 1]; el.querySelector('[data-k="name"]').value = 'Skylight Care'; el.querySelector('[data-k="price"]').value = '120'; el.querySelector('[data-k="includes"]').value = 'Skylights cleaned and resealed.'; });
-await p.locator('[data-save]').click(); await sleep(1200);
+await p.locator('[data-save]').click(); for (let i = 0; i < 40 && !KV.gc_maint_plans; i++) await sleep(500); await sleep(1200);
 ok(KV.gc_maint_plans && KV.gc_maint_plans.plans.length === 27 && KV.gc_maint_plans.plans.find(x => x.id === 'roof').price === 310 && KV.gc_maint_plans.plans.some(x => x.name === 'Skylight Care' && x.price === 120), 'Save stores the catalog (gc_maint_plans): Roof Check-up $310, Skylight Care added');
 await p.evaluate(() => document.querySelectorAll('.gcx9-ov, [class*="gcx9-ov"]').forEach(x => x.remove()));
 await p.keyboard.press('Escape').catch(() => {});
 await p.evaluate(() => { [...document.querySelectorAll('.gcx9-plan')].forEach(el => { let o = el; while (o && o.parentElement && o.parentElement !== document.body) o = o.parentElement; if (o && o.parentElement === document.body) o.remove(); }); });
 
 console.log('2. a job: pick 2 plans, Send quote');
-await p.evaluate(pid => window._gcX9.maint.open(pid), JOB.id); await sleep(1500);
+await p.evaluate(pid => window._gcX9.maint.open(pid), JOB.id); await waitFor(c, () => document.querySelectorAll('.gcx9-plan[data-plan]').length > 0, null, 20000, 300).catch(() => {}); await sleep(1500);
 const rows = await p.evaluate(() => [...document.querySelectorAll('.gcx9-plan[data-plan]')].map(el => ({ id: el.getAttribute('data-plan'), cb: !!el.querySelector('[data-pick]'), price: (el.querySelector('[data-price]') || {}).value })));
 ok(rows.length === 12 && rows.every(x => x.cb), 'every home plan is listed with a checkbox (' + rows.length + ')');
 ok(rows.find(x => x.id === 'roof').price === '310' && rows.find(x => x.id === 'gutter').price === '240', 'the price is filled in from the plan (roof 310, gutter 240)');

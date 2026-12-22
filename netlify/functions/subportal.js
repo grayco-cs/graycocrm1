@@ -1668,7 +1668,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (publish && (isDraft(old) || isDraft(rec))) {
             Object.assign(rec, { status: 'open', visibility: BKD().isResidential(rec) ? 'private' : 'public', draft: false, publishedAt: new Date().toISOString(), publishedBy: who.email });   /* patch BIDKINDS: a residential job goes up 🔒 private */
           } else if (isDraft(old) || (!old && isDraft(rec))) {
-            Object.assign(rec, { status: 'draft', visibility: 'private', draft: true });
+            Object.assign(rec, { status: isGone(rec) ? 'archived' : 'draft', visibility: 'private', draft: true });   /* an archived draft stays archived when the staff page saves its list */
           }
           /* patch BIDKINDS: a NEW residential job starts 🔒 private — public only when staff picked 🌐 Public on the form (resPub) */
           if (!old && !isDraft(rec) && BKD().isResidential(rec) && rec.visibility === 'public' && !resPub) rec.visibility = 'private';

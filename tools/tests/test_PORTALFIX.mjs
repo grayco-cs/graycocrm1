@@ -315,6 +315,7 @@ console.log('C1. server: the to-sign counts, the job switcher, the push on a new
   ok((await PS.toSignCounts([S.pid]))[S.pid] === n0, 'a signed paper is not counted');
   ok(JSON.stringify(await PS.toSignCounts(['NOPE123'])) === '{"NOPE123":0}', 'a job that is not in the CRM → 0');
   const sin = await W.handlerCall('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample' });
+  if (sin.data.session) { const np = await W.handlerCall('portal-access', { action: 'c-password', password: 'Sample-Own-77' }, { 'x-portal-session': sin.data.session }); if (np.data && np.data.session) sin.data.session = np.data.session; }   /* the starter password: their own first */
   const cj = sin.data.session ? (await W.handlerCall('portal-access', { action: 'c-jobs' }, { 'x-portal-session': sin.data.session })).data : {};
   const j = (cj.jobs || []).find(x => x.id === S.pid);
   ok(j && j.toSign === n0, 'c-jobs: each job carries toSign (the job switcher\'s ✍️ badge)', cj);
@@ -384,7 +385,7 @@ console.log('C2. the portal page: the card, Sign now, badges, the notice, go=pap
     ok(noScroll, 'phone: no sideways scrolling');
     await ctx2.close();
     /* the job switcher: ✍️ N on each job; the jobbar's "All projects" shows the other jobs' count */
-    const sin = await W.handlerCall('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample' });
+    const sin = await W.handlerCall('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample-Own-77' });
     const ctx3 = await W.context(browser, 'desktop');
     await ctx3.addInitScript(t => { try { localStorage.setItem('gc_portal_s', t); } catch (e) {} }, sin.data.session);
     await ctx3.route('**/.netlify/functions/portal-access', async r => {

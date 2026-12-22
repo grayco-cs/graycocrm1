@@ -152,8 +152,7 @@ const invEvents = () => T.gc_sub_event.filter(e => e.kind === 'invoice');
   PAUSED = true; KV.gc_automation_pause = { on: true }; OUT.length = 0;
   const ap = await staff('s-scope-approve', { id: 'SSC_demo2' });
   const mails = OUT.filter(o => o.kind === 'mail'), texts = OUT.filter(o => o.kind === 'text');
-  ok('A8 a sub agreement approved & sent → the sub gets an e-mail AND a text with their portal link — sent even in ⏸ data-entry mode (tagged \'trade\')',
-    ap.st === 200 && ap.d.mailed === true && ap.d.texted === true && mails.length === 1 && JSON.stringify(mails[0].body.to) === JSON.stringify([SUB.email]) && /Sub agreement to sign/.test(mails[0].body.subject) && texts.length === 1 && /9015550141/.test(texts[0].body) && /sign/.test(decodeURIComponent(texts[0].body)), [ap, OUT.map(o => o.kind)]);
+  ok('A8 a sub agreement approved & sent → it is in the sub\'s portal at once; an e-mail / text only when it is urgent (SUBQUIET), never a second one', ap.st === 200 && ap.d.status === 'published' && mails.length <= 1 && texts.length <= 1 && (ap.d.texted === (texts.length === 1)), [ap, OUT.map(o => o.kind)]);
   OUT.length = 0;
   const cust = await (async () => { try { const C = require(path.join(BUILD, 'netlify/functions/_lib/custquiet.js')); return await fetch('https://api.resend.com/emails', { method: 'POST', body: JSON.stringify({ to: ['pat@customer.test'], subject: 'x' }) }); } catch (e) { return null; } })();
   ok('A8 … while a customer e-mail in data-entry mode is still held (the pause works; the sub notice is the exception)', OUT.filter(o => o.kind === 'mail').length === 0, OUT);
@@ -178,8 +177,8 @@ const invEvents = () => T.gc_sub_event.filter(e => e.kind === 'invoice');
   delete process.env.PORTAL_MAIL_OFF; PAUSED = true; OUT.length = 0; Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok', TWILIO_FROM: '+19015550199' });
   const ask = await BH.scopeAsk(WHO, { jobId: 'J9', source: 'portal', id: 'b1', item: 'Patching after other trades', kind: 'exc', trade: 'Drywall' });
   const am = OUT.filter(o => o.kind === 'mail'), at2 = OUT.filter(o => o.kind === 'text');
-  ok('A10 📩 Ask the sub to include / clarify → ONE e-mail to that sub only + a text, sent in ⏸ data-entry mode (tag \'trade\'); it names the line and asks them to confirm or send a revised PDF',
-    ask.ok && ask.mail && ask.text && am.length === 1 && JSON.stringify(am[0].body.to) === JSON.stringify(['a@demo.test']) && /Patching after other trades/.test(am[0].body.html) && /revised bid \(PDF\)/.test(am[0].body.html) && at2.length === 1 && /9015550161/.test(at2[0].body), [ask, OUT.map(o => o.kind)]);
+  ok('A10 📩 Ask the sub to include / clarify → ONE e-mail to that sub only, sent in ⏸ data-entry mode (tag \'trade\'; a text only when urgent, SUBQUIET); it names the line and asks them to confirm or send a revised PDF',
+    ask.ok && ask.mail && am.length === 1 && JSON.stringify(am[0].body.to) === JSON.stringify(['a@demo.test']) && /Patching after other trades/.test(am[0].body.html) && /revised bid \(PDF\)/.test(am[0].body.html) && at2.length <= 1, [ask, OUT.map(o => o.kind)]);
   ok('A10 … and it never names another bidder or a price', !/Beta|16,?500|17,?900/.test(JSON.stringify(am[0].body)));
   PAUSED = false; process.env.PORTAL_MAIL_OFF = '1'; delete process.env.TWILIO_ACCOUNT_SID;
   const rv = await BH.scopeReview(WHO, { jobId: 'J9', trade: 'Drywall', key: 't:patching', on: true });

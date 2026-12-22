@@ -453,7 +453,9 @@ function setPick(pid, trade, subId){
     log('pick', { pid: pid, trade: trade, subId: subId, conflict: conflict });
     if (conflict) { toast('The selected bid for ' + trade + ' (' + s(cur && cur.name) + ') stays the selection — the PM is told.'); onceNote(proj(pid), 'conflict:' + k + ':' + s(cur && cur.bidKey) + ':' + subId, s(p.name) + ': the selected bid for ' + trade + ' (' + s(cur && cur.name) + ') wins over the estimate pick (' + s(sb && sb.name) + ')', ''); }
     strip(); later(strip, 700); later(strip, 2000);   /* the job list redraws a moment after the save */
-    if (ok && isWon(proj(pid))) return sweep(pid);   /* picked after the win → awarded now */
+    if (ok && isWon(proj(pid))) return (function look(n){   /* picked after the win → awarded now, once the page has the pick */   /* patch AWARDLIC-3 */
+      var c = tradeSubs(proj(pid))[k]; if (n > 20 || s(c && c.subId) === s(sb && sb.id)) return sweep(pid);
+      return new Promise(function(r){ later(r, 300); }).then(function(){ return look(n + 1); }); })(0);
     return ok;
   });
 }
