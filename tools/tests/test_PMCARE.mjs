@@ -377,6 +377,12 @@ if (!process.argv.includes('--no-browser')) {
     const id = get('gc_cust_docs').find(x => /Roof inspection/.test(x.name)).id; const r = await call(pmFn, { action: 'staff-doc-set', cid: 'CUPM', id, portal: false }, OFFICE); assert.strictEqual(r.status, 200);
     await pg.goto(ORIGIN + '/'); await pg.waitForSelector('[data-pmx-open="oak"]', { timeout: 25000 }); await shot('10_portal_home_plan', true); await pg.click('[data-pmx-open="oak"]'); await pg.waitForSelector('[data-pmx-plans] a', { timeout: 25000 }); assert.strictEqual(await pg.locator('[data-pmx-prop="oak"] [data-pmx-plans] a').count(), 1);
   });
+  await t('📶 slow phone (12/22): the Home file arrives late, or fails once → still the apartments and 🚨 Emergency, never the plain job list; one job only → Home too', async () => {
+    const home = async why => { await pg.waitForSelector('#pmx-emerg', { timeout: 12000 }).catch(() => { throw new Error(why + ': no Emergency button'); }); assert.ok(!(await pg.$('.jobrow[data-job]')), why + ': the plain job list'); };
+    await pg.route(/portal-pm\.js/, async r => { await sleep(2500); await r.continue(); }); await pg.goto(ORIGIN + '/', { waitUntil: 'commit' }); await home('late file'); await pg.unroute(/portal-pm\.js/);
+    let n = 0; await pg.route(/portal-pm\.js/, r => (++n === 1 ? r.abort() : r.continue())); await pg.goto(ORIGIN + '/'); await home('file failed once'); assert.ok(n >= 2); await pg.unroute(/portal-pm\.js/);
+    await pg.route(/portal-access$/, async r => { if (!/c-jobs/.test(r.request().postData() || '')) return r.continue(); const a = await r.fetch({ url: r.request().url().replace('portal.localhost', '127.0.0.1') }), j = await a.json(); j.jobs = j.jobs.slice(0, 1); await r.fulfill({ response: a, json: j }); }); await pg.goto(ORIGIN + '/'); await home('one job'); await pg.unroute(/portal-access$/);
+  });
   await t('📶 a dropped signal: opening the portal tries again by itself; Send says so and works on the next tap', async () => {
     if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     let n = 0; await pg.route(/functions\/portal-pm$/, r => (++n === 1 ? r.abort() : r.continue())); await pg.goto(ORIGIN + '/'); await pg.waitForSelector('#pmx-emerg', { timeout: 25000 }); assert.ok(n >= 2); await pg.unroute(/functions\/portal-pm$/);

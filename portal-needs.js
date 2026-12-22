@@ -128,7 +128,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner) return;   /* the sub portal never shows this */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; load(); return; }
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }

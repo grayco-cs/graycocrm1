@@ -305,7 +305,11 @@ if (!process.argv.includes('--no-browser')) {
     await pg.click('[data-tab="photos"]'); await sleep(700); await shot('2b_project_photos');
     if (await pg.isVisible('[data-tab="pay"]')) { await pg.click('[data-tab="pay"]'); await sleep(700); await shot('2c_project_invoices'); }
     await pg.evaluate(() => window.scrollTo(0, 0));
+    /* button crawl 12/22: "‹ All projects" left the job and 11 cards asked the server for "no job" (404 each) */
+    const refused = []; const onReq = q => { const m = /functions\/([\w-]+)/.exec(q.url()); if (!m || q.method() !== 'POST') return; let b = {}; try { b = JSON.parse(q.postData() || '{}'); } catch (e) { /* not JSON */ } if (/^(selections|portal-extra|portal-sign|walkthrough|portal-plus|portal-home|cust-care|homesel)$/.test(m[1]) && !b.projectId || (m[1] === 'portal' && /^(referral|crew)$/.test(b.action) && !b.projectId)) refused.push(m[1] + ':' + (b.action || '')); };
+    pg.on('request', onReq);
     await pg.click('#allJobs'); await pg.waitForSelector('[data-pmx-prop="oak"]', { timeout: 15000 });   /* back to the same apartment */
+    await pg.waitForTimeout(1200); pg.off('request', onReq); assert.deepStrictEqual(refused, [], 'cards asked for a job that is not open: ' + refused.join(' '));
   });
   await t('phone: ＋ Request work with 2 photos → sent; shows on Home as "Requested — GrayCo is reviewing"', async () => {
     if (await pg.$('#pmx-back')) await pg.click('#pmx-back');

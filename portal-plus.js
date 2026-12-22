@@ -277,7 +277,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner) return;   /* the sub portal never shows these */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; cards.forEach(function(c){ if (c.parentNode) c.parentNode.removeChild(c); }); cards = []; load(); return; }
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; cards.forEach(function(c){ if (c.parentNode) c.parentNode.removeChild(c); }); cards = []; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }

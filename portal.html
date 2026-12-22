@@ -682,8 +682,11 @@ function signin(step, who){
 var APP_JS = '/portal-app.js?v=33.358-portalopen', SIGNUP_KEEP = {};
 function loadApp(cb){
   if (window.GCPartner) return cb();
-  var s = document.createElement('script'); s.src = APP_JS; s.onload = cb; s.onerror = function(){ notActive(tr('loadFail')); };
-  document.head.appendChild(s);
+  /* 12/22: one dropped file on a weak signal was a dead end for a sub ("could not load") — asked for again twice, quietly, first */
+  var n = 0; (function get(){
+    var s = document.createElement('script'); s.src = APP_JS + (n ? '&try=' + n : ''); s.onload = cb; s.onerror = function(){ if (n++ < 2) setTimeout(get, 1500 * n); else notActive(tr('loadFail')); };
+    document.head.appendChild(s);
+  })();
 }
 function inviteOf(){
   var src = (location.search || '') + '&' + String(location.hash || '').replace(/^#/, '');
@@ -778,16 +781,30 @@ function startCustomer(){
       PMMODE = r.data.pm === true;   /* patch PROPMGR */
       var want = /[#&]job=([A-Za-z0-9_.:-]{1,80})/.exec(location.hash || '');
       if (want && JOBS.some(function(j){ return j.id === want[1]; })) { PID = want[1]; return loadView(); }
-      if (JOBS.length === 1) { PID = JOBS[0].id; return loadView(); }   /* patch PROPMGR: one job opens it; a property manager reaches the 🏢 Home with ‹ All projects */
+      if (JOBS.length === 1 && !PMMODE) { PID = JOBS[0].id; return loadView(); }   /* one job opens it; a property manager always starts on the 🏢 Home (🚨 Emergency is there) */
       picker();
     }, function(){ reconnect(startCustomer); });   /* patch STAYSIGNEDIN: no signal → still signed in, tried again (was a dead end) */
   }
   return loadView();
 }
+/* 12/22: the jobs can answer before portal-pm.js is here (slow phone, a dropped file) — a property manager then got the plain job list
+   with no 🚨 Emergency. Wait for the page's own files; missing after that → ask for it again (twice); only then the plain list. */
+var PMTRIED = false;
+function pmReady(cb){
+  var n = 0;
+  function tryIt(){
+    if (window.GCPM) return cb();
+    if (n++ >= 2) { PMTRIED = true; return cb(); }
+    var s = document.createElement('script'); s.src = '/portal-pm.js?try=' + n; s.onload = tryIt; s.onerror = function(){ setTimeout(tryIt, 1500); };
+    document.head.appendChild(s);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tryIt); else tryIt();
+}
 function picker(){
   V = null; $('tabs').hidden = true; $('hello').hidden = true;
   var main = $('main'); main.innerHTML = '';
   /* patch PROPMGR: a property manager's Home — every project by property, ＋ Request work / ＋ Unit turn, the boards, the profile (portal-pm.js) */
+  if (PMMODE && !window.GCPM && !PMTRIED) { main.innerHTML = '<div class="skel"></div><div class="skel"></div>'; pmReady(function(){ if (!V && !PID) picker(); }); return; }   /* the Home file is still on its way (slow phone) */
   if (PMMODE && window.GCPM && window.GCPM.home) { try { window.GCPM.home(main, { jobs: JOBS, lang: LANG, preview: !!PREVIEW, open: function(pid, tab){ PID = pid; PHOTOS = null; MSGS = null; TAB = /^(home|pay|photos|docs|msgs)$/.test(tab || '') ? tab : 'home'; loadView(); } }); return; } catch (e) { main.innerHTML = ''; } }
   var s2w = sched2wCard(); if (s2w) main.appendChild(s2w);   /* patch SCHEDSYNC: one combined 2-week schedule for every job */
   main.appendChild(card(tr('pick'), [h('p', { class: 'muted', text: tr('pickNote') })].concat(JOBS.map(function(j){
@@ -2125,7 +2142,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner) return;   /* patch SUB: the sub portal has no selections */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; load(); return; }   /* another job picked */
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */   /* another job picked */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }
@@ -2225,7 +2242,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner) return;   /* the sub portal has no warranty card */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; load(); return; }
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }
@@ -2526,7 +2543,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner) return;   /* patch SUB: the sub portal has none of this */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; [card, rcard].forEach(function(cd){ if (cd && cd.parentNode) cd.parentNode.removeChild(cd); }); card = null; rcard = null; pads = {}; load(); return; }
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; [card, rcard].forEach(function(cd){ if (cd && cd.parentNode) cd.parentNode.removeChild(cd); }); card = null; rcard = null; pads = {}; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }
@@ -2643,7 +2660,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner) return;   /* the sub portal has no walkthrough */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; load(); return; }
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }
@@ -2792,7 +2809,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner) return;   /* the sub portal has no referral program */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; fresh = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; load(); return; }
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; fresh = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }
@@ -2888,7 +2905,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner || window.__GCG_WANT__) return;   /* only the customer's own job page */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; msg = { text: '', bad: false }; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; load(); return; }
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; msg = { text: '', bad: false }; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }
@@ -3184,7 +3201,7 @@ function cStart(){
   if (window.GCPartner || G.tok) return;
   if (!(ctoken() || csess())) return;
   var t = $('tabs'); if (!t || t.hidden) return;
-  if (CU.started && csess() && cpid() !== CU.pid) { CU.pid = cpid(); CU.d = null; CU.msg = ''; CU.mood = ''; cPaint(); cLoad(); return; }
+  if (CU.started && csess() && cpid() !== CU.pid) { CU.pid = cpid(); CU.d = null; CU.msg = ''; CU.mood = ''; cPaint(); if (CU.pid) cLoad(); return; }
   if (CU.started) return;
   CU.started = true; CU.pid = cpid(); cLoad();
 }

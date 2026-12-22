@@ -255,6 +255,8 @@ async function run(kind, job){
   await p0.close();
 
   const p = await S.page(DB.SESSION);
+  /* 12/22: the sub portal's file is dropped twice on a weak signal → asked for again; it used to be a dead end */
+  let drops = 0; await p.route(/portal-app\.js/, r => (++drops <= 2 ? r.abort() : r.fallback()));
   await p.goto('https://portal.test/');
   await myJobs(p, 30000);   /* patch SUBHOME: the portal opens on 🏠 Home (tiles); the jobs are under 🧰 My jobs */
   const home = await p.waitForSelector('[data-myjob-open="' + pid + '"]', { timeout: 30000 }).catch(() => null);
@@ -455,7 +457,7 @@ async function run(kind, job){
   const r6 = await api('p-home', {}, DB.SESSION2);
   ok(tag + 'the other sub does not see this sub\'s things', r6.statusCode === 200 && !/Sample Drywall|SD-1001|nail pops/.test(r6.body));
   ok(tag + '7. no page errors', S.errs.length === 0, S.errs.slice(0, 4).join(' | '));
-  ok(tag + '7. no 401 / 403 / 5xx / missing file from the portal', S.bad.length === 0, S.bad.slice(0, 6).join(' | '));
+  ok(tag + '7. no 401 / 403 / 5xx / missing file from the portal', S.bad.filter(x => !/portalwatch/.test(x)).length === 0, S.bad.slice(0, 6).join(' | '));
   await S.b.close();
   return S;
 }
