@@ -55,7 +55,7 @@ putRow('invites', 'inv1', { id: 'inv1', jobId: J1, email: SUB }, { job_id: J1, e
 /* ════ B. file-url ════ */
 const ST = tokOf(SUB), OT = tokOf(OWN);
 const b1 = await call(ST, { action: 'file-url', jobId: J1, fileRef: 'staff/po/manual.pdf' }), b2 = await call(ST, { action: 'file-url', jobId: J1, fileRef: 'staff/po/bidform.pdf' }), b3 = await call(OT, { action: 'file-url', jobId: J1, fileRef: 'staff/po/bidform.pdf' });
-ok('B1 a sub\'s link for the spec book: the open link (signed) and the download link (same token + download=Project Manual.pdf)', b1.code === 200 && /^https:\/\/sb\.test\/storage\/v1\/object\/sign\/.*token=/.test(b1.j.file.url) && b1.j.file.downloadUrl === b1.j.file.url + '&download=Project%20Manual.pdf', b1);
+ok('B1 a sub\'s link for the spec book: the open link (signed) and the download link (same token + download=Project Manual.pdf)', b1.code === 200 && /^https:\/\/sb\.test\/storage\/v1\/object\/sign\/.*token=/.test(b1.j.file.url) && /token=.*&download=Project%20Manual\.pdf$/.test(b1.j.file.downloadUrl), b1);
 ok('B2 a staff-only bid form is still 404 for a sub; an Owner gets it (open + download)', b2.code === 404 && b3.code === 200 && /download=Bid%20Form\.pdf$/.test(b3.j.file.downloadUrl), [b2.code, b3.code]);
 const ld = await call(ST, { action: 'load', keys: ['jobs', 'plans:' + J1] });
 ok('B3 a sub\'s plan list still never carries the bid form (visibility unchanged)', ld.code === 200 && !/Bid Form/.test(JSON.stringify(ld.j.data)) && /Project Manual/.test(JSON.stringify(ld.j.data)));
@@ -96,12 +96,11 @@ try {
   ok('D1 the spec-book row (name, the gold category, KB): 📄 Open + ⬇ Download; the DWG keeps its one button; no bid form on the page', man && man.save && /Open/.test(man.btn) && /CYPRESS GROVE|Cypress Grove/i.test(man.txt) && dwg && !dwg.save && !/Bid Form\.pdf/.test(await P.evaluate(() => document.body.innerText)), rows);
   const pop0 = ctx.__popups.length;
   await P.click('[data-plan-open="' + man.i + '"]');
-  const pop = await until(() => ctx.__popups.length > pop0 && ctx.__popups[ctx.__popups.length - 1]);
-  await sleep(500);
-  if (pop) await pop.waitForLoadState().catch(() => {});
-  const popUrl = (await until(() => pop && /^https:/.test(pop.url()) && pop.url(), 5000)) || OPENED.slice(-1)[0] || '';
-  ok('D2 📄 Open → a new tab on the signed link with no download= (the browser shows the PDF inline)', !!pop && /token=/.test(popUrl) && !/download=/.test(popUrl), popUrl);
-  for (const pg of ctx.pages()) if (pg !== P) await pg.close().catch(() => {});
+  /* 12/22: 📄 Open shows the plan on the page (PLANMEASURE viewer), no new tab; ✕ Close goes back to the job */
+  const seen = await P.waitForSelector('[data-planmeasure="1"] canvas', { timeout: 30000 }).then(() => true, () => false);
+  await sleep(1200); const ink = await P.evaluate(() => { return Math.max(0, ...[...document.querySelectorAll('[data-planmeasure="1"] canvas')].map(c => { if (!c.width) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && d[i] < 160) n++; return n; })); });
+  ok('D2 📄 Open → the plan is drawn on the page, no new tab', seen && ink > 50 && ctx.__popups.length === pop0, { seen, ink });
+  await P.click('[data-pm-close]'); await P.waitForSelector('[data-planmeasure="1"]', { state: 'detached', timeout: 8000 }).catch(() => {});
   const dEv = P.waitForEvent('download', { timeout: 10000 }).catch(() => null), pop1 = ctx.__popups.length;
   await P.click('[data-plan-save="' + man.i + '"]');
   const d = await dEv;

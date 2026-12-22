@@ -141,6 +141,7 @@ export async function bidsCtx(browser, BUILD, F, kind, extra){   /* extra: more 
     if (u.pathname === '/.netlify/functions/gdrive') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"configured":false}' });
     /* netlify.toml: the few files bids.grayco-cs.com serves from the site root (legal pages, mkt-pages.css, gc-address.js …) */
     if (bidsRoot(BUILD).has(u.pathname)) return r.fulfill({ path: path.join(BUILD, decodeURIComponent(u.pathname).slice(1)) });
+    { const v = decodeURIComponent(u.pathname); if (/^\/planbuilder\/vendor\/[\w./-]+$/.test(v) && !v.includes('..') && fs.existsSync(path.join(BUILD, v.slice(1)))) return r.fulfill({ path: path.join(BUILD, v.slice(1)), contentType: /\.m?js$/.test(v) ? 'application/javascript' : undefined }); }   /* the plan viewer's pdf.js, as on the live bid site */
     const f = path.join(BUILD, 'subportal', u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname));
     if (fs.existsSync(f) && fs.statSync(f).isFile()) return r.fulfill({ path: f });
     return r.fulfill({ path: path.join(BUILD, 'subportal/index.html'), contentType: 'text/html' });
@@ -151,7 +152,11 @@ export async function bidsLogin(p, email, pw){
   await p.waitForSelector('input[type=email]', { timeout: 30000 });
   await p.fill('input[type=email]', email); await p.fill('input[type=password]', pw); await p.press('input[type=password]', 'Enter');
 }
-export const PDF = (n, bytes) => { const head = Buffer.from('%PDF-1.4\n% sample sheet ' + n + '\n'); const tail = Buffer.from('\n%%EOF'); return Buffer.concat([head, Buffer.alloc(Math.max(0, (bytes || 2000) - head.length - tail.length), 0x20), tail]); };
+/* a real one-page PDF (12/22: the plan viewer opens it), padded to the size asked for */
+export const PDF = (n, bytes) => { const body = 'BT /F1 24 Tf 72 700 Td (sample sheet ' + String(n).replace(/[^\w .-]/g, ' ') + ') Tj ET', O = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', '<< /Length ' + body.length + ' >>\nstream\n' + body + '\nendstream', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let s = '%PDF-1.4\n% sample sheet ' + n + '\n'; const at = []; O.forEach((o, i) => { at.push(Buffer.byteLength(s, 'latin1')); s += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+  const tailLen = 9 + 20 * 6 + 80, pad = Math.max(0, (bytes || 2000) - Buffer.byteLength(s, 'latin1') - tailLen); if (pad > 2) s += '%' + ' '.repeat(pad - 2) + '\n';
+  const x = Buffer.byteLength(s, 'latin1'); s += 'xref\n0 6\n0000000000 65535 f \n' + at.map(a => String(a).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + x + '\n%%EOF'; return Buffer.from(s, 'latin1'); };
 export function zipOf(files){
   const parts = [], central = []; let off = 0;
   const T = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }

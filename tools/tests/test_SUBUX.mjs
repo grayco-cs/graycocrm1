@@ -211,8 +211,9 @@ async function journey(kind, S){
   await sleep(1500);
   const pop0 = ctx.__popups.length;
   await P.click('[data-plan-dl="0"]');
-  ok(L + 'E1 the plan PDF opens (signed link) and is logged', !!(await until(() => ctx.__popups.length > pop0)) && !!(await until(() => rowsOf('activity').some(r => r.data.userId === uid && r.data.kind === 'download'))));
+  ok(L + 'E1 the plan PDF opens (signed link) and is logged', !!(await P.waitForSelector('[data-planmeasure="1"] canvas', { timeout: 30000 }).then(() => true, () => false)) && !!(await until(() => rowsOf('activity').some(r => r.data.userId === uid && r.data.kind === 'download'))));
   for (const pg of ctx.pages()) if (pg !== P) await pg.close().catch(() => {});
+  await P.click('[data-pm-close]').catch(() => {}); await sleep(500);   /* 12/22: the plan opens on the page */
   await P.click('[data-zip="1"]');
   ok(L + 'E2 ⬇ All plans (ZIP) builds and is logged', !!(await until(() => rowsOf('activity').some(r => r.data.userId === uid && r.data.planName === 'All plans (ZIP)'))));
   for (const pg of ctx.pages()) if (pg !== P) await pg.close().catch(() => {});
