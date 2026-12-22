@@ -54,6 +54,8 @@ tax IDs, bank/card numbers or live amounts in this file.
 - Septic is its own trade. Pre-bid alerts for priority 10 only. Hide QuickBooks wording. No bug-report button.
 - Store prices (Home Depot, Lowe's and listed suppliers) are checked monthly; changes over 10% wait in Approvals.
 - Electrical calculator defaults OK'd: 20 A general receptacles, a 20 A circuit per bathroom, smoke alarms on their own circuit.
+- The manual estimate builder looks like a normal CRM page (white/light, purple main buttons, no dark bar or frame) and keeps its layout;
+  the plan builder's look stays as it is (owner 12/22).
 - Plan builder "Send to Estimate Builder": one estimate with a section per trade.
 - Property manager portal (12/22): colors & options are kept per complex; every request is a lead. Only the portal's own 🚨 Emergency
   button starts the emergency chain and texts + e-mails the complex's maintenance contact (a sub or our tech, set on the CRM's 🏢 card);
