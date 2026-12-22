@@ -113,6 +113,8 @@ async function posts(c, who){
   await c.ev(([t, w]) => { try { const p = (window._crm.projects || []).find(x => x.id === 'P1') || {}; window._gcxPatchJob('P1', { notes: (p.notes || '') + '\n' + w + ' note ' + t }, 'test note'); } catch (e) {} }, [tag, who]);
   await c.ev(([t, w]) => { try { window._setProjectDocs(d => [...(d || []), { id: 'PH-' + t, pid: 'P1', name: 'site photo ' + t + '.jpg', type: 'photo', kind: 'photo', by: w, at: new Date().toISOString() }]); } catch (e) {} }, [tag, who]);
   const photo = await storeHas('projectDocs', x => x.id === 'PH-' + tag && x.pid === 'P1');
+  console.log('  (rescued saves: ' + await c.ev(() => window.__gcLateN || 0) + ')');
+  if (!photo) console.log('  (photo not in the cloud) ' + JSON.stringify(await c.ev(async () => ({ screen: (window._gcProjectDocs || []).map(d => d.id), device: ((await window.idbGet('projectDocs')) || []).map(d => d.id), file: window._gcFileWindowOpen && window._gcFileWindowOpen(), entry: window._gcEntryInProgress && window._gcEntryInProgress(), waiting: window._gcSyncQ && window._gcSyncQ.waiting() }))));
   await c.ev(([t, w]) => { try { window._setExpenses(d => [...(d || []), { id: 'EX-' + t, pid: 'P1', vendor: 'Demo Supply', desc: 'screws ' + t, amt: 19.5, date: '2026-12-21', by: w }]); } catch (e) {} }, [tag, who]);
   return { note: await storeHas('projects', x => x.id === 'P1' && (x.notes || '').includes(who + ' note ' + tag)),
     photo: photo, exp: await storeHas('expenses', x => x.id === 'EX-' + tag && x.pid === 'P1') };

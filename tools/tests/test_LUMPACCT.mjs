@@ -31,7 +31,7 @@ const INV0 = [
   b('S3', 'PJ1', 'Demo Lumber Supply', 'DL-3', 250, '2026-11-02'),                       /* due Wed 12/02 → Fri 12/04 */
   b('S4', 'PJ2', 'Demo Lumber Supply', 'DL-4', 300, '2026-07-01', { status: 'paid', paidDate: '2026-08-01', checkNo: '3001' }),
   b('S5', 'PJ1', 'Demo Lumber Supply', 'DL-5', 400, '2026-11-09', { status: 'received' }),
-  b('K1', 'PJ1', 'Zed Drywall', 'ZD-1', 2000, '2026-11-09'),                              /* a sub: Mon → in by Wed 11/11 → Fri 11/13 */
+  b('K1', 'PJ1', 'Zed Drywall', 'ZD-1', 2000, '2026-11-09'),                              /* a sub: Mon → in by Wed 11/11 → the NEXT week's Fri 11/20 (owner 12/14) */
   b('K2', 'PJ2', 'Zed Drywall', 'ZD-2', 900, '2026-11-12'),                               /* Thu → missed Wed → Fri 11/20 */
   b('F1', 'PJ2', 'Farrell Calhoun Paint', 'FC-9', 640, '2026-10-12')];                   /* Mon → due Wed 11/11 → Fri 11/13 */
 const USERS = [{ id: 'u2', name: 'Brittany Demo', email: 'office@grayco-cs.test', role: 'Office Manager' }];
@@ -78,12 +78,12 @@ const inv = id => pg.evaluate(id => JSON.parse(JSON.stringify(window._crm.invoic
   ok('H1 a supplier bill is Net 30 on that week\'s Friday: received Wed 10/14 → due 11/13 → pays Fri 11/13; 10/02 → due Sun 11/01 → Fri 10/30; 11/02 → due 12/02 → Fri 12/04; Farrell Calhoun 10/12 → 11/13',
     d.t1 === 'net30' && d.s1 === '2026-11-13' && d.s2 === '2026-10-30' && d.s3 === '2026-12-04' && d.f1 === '2026-11-13' && d.sup, d);
   const kt = await pg.evaluate(() => [window._gcVendorAcct.termsFor(window._crm.invoices.find(x => x.id === 'K1')), window._crm.invoices.find(x => x.id === 'K1').payTerms]);
-  ok('H2 a sub keeps its own rule (no Net 30 for subs): Zed Drywall stays on "friday" (11/09 → Fri 11/13), its date is the existing rule\'s', d.tk === 'friday' && kt[0] === null && d.k1 === '2026-11-13' && /^2026-11-(13|20)$/.test(d.k2), { d, kt });
+  ok('H2 a sub keeps its own rule (no Net 30 for subs): Zed Drywall stays on "friday" (11/09 → in by Wed 11/11 → Fri 11/20), its date is the existing rule\'s', d.tk === 'friday' && kt[0] === null && d.k1 === '2026-11-20' && d.k2 === '2026-11-27', { d, kt });
   globalThis.K2D = d.k2;
   const s1 = await inv('S1'), s3 = await inv('S3');
   ok('H3 written on the bill (documented, not implied): payTerms net30, netDue, payDate, the rule in words', s1.payTerms === 'net30' && s1.netDue === '2026-11-13' && s1.payDate === '2026-11-13' && /Net 30 — received 10-14, due 11-13, paid Friday 11-13/.test(s1.payDateRule) && s3.payDate === '2026-12-04', { s1, s3 });
   const due = await pg.evaluate(async () => { const o = await window._gcChecksDue('2026-11-13'); return o.subs.map(r => r.id + ':' + r.payDate).sort(); });
-  ok('H4 the Friday check run 11/13 holds what is due by then: DL-1 (11/13), DL-2 (10/30, overdue), Farrell FC-9, Zed ZD-1 (and ZD-2 when the sub rule says so) — not DL-3 (12/04), not DL-5 (not approved), not DL-4 (paid)', due.join() === ['F1:2026-11-13', 'K1:2026-11-13'].concat(globalThis.K2D <= '2026-11-13' ? ['K2:' + globalThis.K2D] : []).concat(['S1:2026-11-13', 'S2:2026-10-30']).join(), due);
+  ok('H4 the Friday check run 11/13 holds what is due by then: DL-1 (11/13), DL-2 (10/30, overdue), Farrell FC-9 — not the sub bill ZD-1 (11/20), not DL-3 (12/04), not DL-5 (not approved), not DL-4 (paid)', due.join() === ['F1:2026-11-13', 'S1:2026-11-13', 'S2:2026-10-30'].join(), due);
   await pg.evaluate(() => window._gcVendorAcct.hold('S2', true));
   const h = await pg.evaluate(async () => { const o = await window._gcChecksDue('2026-11-13'); const e = await window._gcEveryoneWeOwe(); return { run: o.subs.map(r => r.id), blocked: (o.blocked || []).filter(r => r.id === 'S2').map(r => r.why), oweDue: e.due.map(r => r.id), held: e.held.filter(r => r.id === 'S2').map(r => r.why) }; });
   ok('H5 ⏸ Hold keeps DL-2 off the check run (blocked "⏸ on hold") and off 💵 Everyone we owe (held)', !h.run.includes('S2') && h.blocked[0] === '⏸ on hold' && !h.oweDue.includes('S2') && h.held[0] === '⏸ on hold' && h.oweDue.includes('S1'), h);
