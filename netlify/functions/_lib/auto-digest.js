@@ -72,15 +72,18 @@ async function collect(now){
     if (e) add(e, it);
     if (!e || late) officeCosts.forEach(function(x){ add(x, it); }); else optional();   /* patch APOFFICE2: sooner = optional for the office (a count line) */
   };
+  /* patch EXPJOB (12/22, a PM's screenshot): a cost card says which job it is on (name + PO) — "Materials" alone told them nothing */
+  const jobBy = {}; arr(data.projects).forEach(function(p){ if (p && p.id != null) jobBy[s(p.id)] = p; });
+  const jobLine = function(pid, name){ const p = jobBy[s(pid)]; return p ? '🏗 ' + clip(p.name || p.address || 'Job', 70) + (p.autoPO || p.po ? ' · PO ' + s(p.autoPO || p.po) : '') : s(name); };
   arr(extra.gc_sub_approvals).forEach(function(a){
     if (!a || a.status !== 'pending_pm') return;
-    const it = { key: 'sub:' + s(a.id || a.invId), title: '👷 Sub invoice ' + usd(a.amt) + ' from ' + (s(a.sub) || 'a sub'), sub: s(a.jobName || a.pmName), link: base + '/#apx=' + encodeURIComponent('sub:' + s(a.id || a.invId)),   /* AWAY: opens that one */ raw: { kind: 'sub_invoice', urgency: a.urgency, createdAt: a.createdAt } };
+    const it = { key: 'sub:' + s(a.id || a.invId), title: '👷 Sub invoice ' + usd(a.amt) + ' from ' + (s(a.sub) || 'a sub'), sub: jobLine(a.pid || a.jobId, a.jobName) || '⚠ no job yet', pid: s(a.pid || a.jobId), link: base + '/#apx=' + encodeURIComponent('sub:' + s(a.id || a.invId)),   /* AWAY: opens that one */ raw: { kind: 'sub_invoice', urgency: a.urgency, createdAt: a.createdAt } };
     jobCost(a.pmName, +a.createdAt || Date.parse(a.createdAt) || 0, it, 48 * 3600e3);
     moneyAdd(it, a.amt);   /* NOTIFYROUTE */
   });
   arr(extra.gc_expense_approvals).forEach(function(a){
     if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return;
-    const it = { key: 'exp:' + s(a.expId || a.id), title: '🧾 Job expense ' + usd(a.amount) + (a.payee ? ' — ' + s(a.payee) : ''), sub: s(a.desc || a.pm), link: base + '/#apx=' + encodeURIComponent('exp:' + s(a.expId || a.id)),   /* AWAY */ raw: { kind: 'expense', createdAt: a.enteredAt } };
+    const it = { key: 'exp:' + s(a.expId || a.id), title: '🧾 Job expense ' + usd(a.amount) + (a.payee ? ' — ' + s(a.payee) : ''), sub: (jobLine(a.jobId, a.jobName) || '⚠ no job yet') + (a.desc ? ' — ' + s(a.desc) : ''), pid: s(a.jobId), link: base + '/#apx=' + encodeURIComponent('exp:' + s(a.expId || a.id)),   /* AWAY */ raw: { kind: 'expense', createdAt: a.enteredAt } };
     jobCost(a.status === 'escalated' ? '' : a.pm, Date.parse(a.enteredAt) || 0, it);
     moneyAdd(it, a.amount);   /* NOTIFYROUTE: a supplier's bill / job expense */
   });

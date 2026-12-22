@@ -133,6 +133,7 @@ function toCard(it, now, viewerRole){
     link: s(it.hashLink) || ('#apx=' + encodeURIComponent(key)), open: it.open || (OPEN[src] ? { fn: OPEN[src], arg: s(it.openArg) || undefined } : null),
     act: server ? 'server' : 'open', createdAt: made ? new Date(made).toISOString() : '', waitH: made ? Math.max(0, Math.round((now - made) / 36e5)) : null,
     preselect: R.preselect(raw) && rk.level === 'low', stale: !!it.stale, coverFor: s(it.coverFor) };
+  const pid = s(it.pid || raw.jobId || raw.pid); if (pid) c.pid = pid;   /* patch EXPJOB: "only this job" goes by the job itself */
   c.batchable = server && rk.level === 'low';
   if (staff && it.amt > 0) c.amount = Math.round(it.amt * 100) / 100;
   if (raw.onHold) c.held = true;

@@ -450,7 +450,7 @@ function drawSheet(p){
 /* ═════ taps ═════ */
 function approvals(pid){
   try { if (typeof API.inbox === 'function') { API.inbox(pid); return; } } catch (e) { warn(e); }   /* a unified inbox can plug in here */
-  try { if (W._gcInbox && typeof W._gcInbox.open === 'function') { W._gcInbox.open(); return; } } catch (e) { warn(e); }   /* patch APPRINBOX's one inbox (#inbox) when it is on this build */
+  try { if (W._gcInbox && typeof W._gcInbox.open === 'function') { var jp = proj(pid); W._gcInbox.open('', jp ? { job: { pid: s(jp.id), name: s(jp.name), keys: [], ids: [] } } : null); return; } } catch (e) { warn(e); }   /* patch APPRINBOX's one inbox (#inbox); patch EXPJOB: only this job's */
   var t = D.querySelector('#gc-fh-tabs [data-t="appr"]'); if (t) { t.click(); return; }
   try { if (typeof W._gcOpenPmApprovals === 'function') { W._gcOpenPmApprovals(); return; } if (typeof W._gcOpenApprovals === 'function') { W._gcOpenApprovals(); return; } } catch (e) { warn(e); }
   toast('✅ Approvals is not on this phone yet.');

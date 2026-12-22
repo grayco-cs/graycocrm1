@@ -108,7 +108,8 @@ function cards(){
 /* patch MONEYSTRIP: "📥 Approvals inbox — this job" from the job's money strip — only that job's cards (by their record, else the job's name) */
 function onJob(c){
   var j = S.job, k = s(c.key).replace(/#\d+$/, ''), id = k.split(':').slice(1).join(':');
-  if (arr(j.keys).indexOf(k) >= 0 || (id && arr(j.ids).indexOf(id) >= 0) || (s(c.pid) && s(c.pid) === s(j.pid))) return true;
+  if (arr(j.keys).indexOf(k) >= 0 || (id && arr(j.ids).indexOf(id) >= 0)) return true;
+  if (s(c.pid)) return s(c.pid) === s(j.pid);   /* patch EXPJOB: the card knows its job */
   var nm = s(j.name).toLowerCase(); return nm.length >= 3 && (s(c.title) + ' ' + s(c.sub) + ' ' + s(c.job)).toLowerCase().indexOf(nm) >= 0;
 }
 function afterLoad(){
@@ -189,6 +190,17 @@ function openReal(c){
   if (o && o.fn && typeof W[o.fn] === 'function') { close(); try { o.arg != null ? W[o.fn](o.arg) : W[o.fn](); } catch (e) { warn(e); } return; }
   close(); try { location.hash = c.link || ('#apx=' + encodeURIComponent(c.key)); } catch (e) {}
 }
+/* patch EXPJOB (12/22, a PM: "this expense is for another job"): ↔ Wrong job? → pick the right one here; it still waits for the approval */
+function canMove(c){ return c.src === 'exp' && typeof W._gcSetExpenseJob === 'function'; }
+function moveBtn(c){ return canMove(c) ? '<button type="button" class="ib-btn" data-ib-move="' + esc(c.key) + '">↔ Wrong job?</button>' : ''; }
+function moveJobs(){ return arr(W._crm && W._crm.projects).filter(function(p){ return p && p.id != null && !p.deleted && !/^(lost|archived|cancel)/i.test(s(p.status)); }).sort(function(a, b){ return s(a.name || a.address).localeCompare(s(b.name || b.address)); }); }
+function jobWords(p){ return s(p.name || p.address || 'Job') + (p.autoPO || p.po ? ' · PO ' + s(p.autoPO || p.po) : ''); }
+function moveGo(c, pid){
+  var p = moveJobs().filter(function(x){ return s(x.id) === s(pid); })[0]; if (!p) { toast('Pick the job first.'); return; }
+  W._gcSetExpenseJob(s(c.key).replace(/^exp:/, '').replace(/#\d+$/, ''), s(p.id));
+  ['cards', 'all'].forEach(function(k){ arr(S.data && S.data[k]).forEach(function(x){ if (x.key === c.key) { var d = s(x.sub).split(' — ').slice(1).join(' — '); x.pid = s(p.id); x.sub = '🏗 ' + jobWords(p) + (d ? ' — ' + d : ''); } }); });
+  S.sheet = null; paint(); toast('Moved to ' + s(p.name || p.address) + '. It still needs Approve.');
+}
 function sheetCard(c){ S.sheet = { kind: 'card', c: c }; paint(); }
 
 /* ── painting ── */
@@ -207,7 +219,7 @@ function cardHtml(c){
   if (held) h += '<button type="button" class="ib-btn go" disabled title="On hold">⛔ On hold — not sent</button>' + (c.hold.needsPerson && c.src === 'ap2' ? '<button type="button" class="ib-btn" data-ib-release="' + esc(c.key) + '">▶ Release hold</button>' : '');
   else if (c.risk === 'high') h += '<button type="button" class="ib-btn go" data-ib-review="' + esc(c.key) + '">Review (one at a time)</button>';
   else if (c.act === 'server') h += '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button>';
-  h += '<button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open</button>';
+  h += '<button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open</button>' + moveBtn(c);   /* patch EXPJOB */
   if (c.kind === 'supplier_po' && W._gcPoPaper) h += '<button type="button" class="ib-btn" data-popaper="appr" data-id="' + esc(c.key) + '">📄 PO paper</button>';   /* patch POPAPER: the PO as the supplier will get it (PDF attached on approve) */
   if (c.act === 'server' && c.risk !== 'high') h += (c.src === 'ap2' && c.audience !== 'internal' ? '<button type="button" class="ib-btn" data-ib-nosend="' + esc(c.key) + '">Approve — don\'t send</button>' : '') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
   return h + '</div></div>';
@@ -287,6 +299,11 @@ function sheetHtml(){
     h += sh.items.map(function(x){ return '<label class="ib-li"><input type="checkbox" data-ib-pick="' + esc(x.key) + '" ' + (sh.pick[x.key] ? 'checked' : '') + '><span><b>' + esc(x.title) + '</b>' + (x.sub ? '<br><span class="ib-cs">' + esc(x.sub) + '</span>' : '') + '<br><span class="ib-cs">On approve: ' + esc(x.onApprove) + '</span></span></label>'; }).join('');
     if (sh.refused.length) h += '<p class="ib-note" style="margin-top:8px">Not included (open each one): ' + sh.refused.map(function(x){ return esc(x.title); }).join(' · ') + '</p>';
     h += '<div class="ib-bs" style="margin-top:12px"><button type="button" class="ib-btn go" data-ib-batchgo ' + (sh.busy || !n ? 'disabled' : '') + '>' + (sh.busy ? 'Working…' : 'Approve ' + n) + '</button><button type="button" class="ib-btn" data-ib-sheetx>Cancel</button></div>';
+  } else if (sh.kind === 'move') {   /* patch EXPJOB */
+    h += '<h3>Which job is this for?</h3><div class="ib-cs">' + esc(sh.c.title) + '<br>Now on: ' + esc(sh.c.sub || 'no job') + '</div>'
+      + '<select data-ib-mjob aria-label="Job" style="width:100%;box-sizing:border-box;padding:12px;margin:12px 0;border:1px solid #d1d5db;border-radius:10px;font-size:16px;background:#fff;color:#111827"><option value="">Pick the job…</option>'
+      + moveJobs().map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(jobWords(p)) + '</option>'; }).join('') + '</select>'
+      + '<div class="ib-bs"><button type="button" class="ib-btn go" data-ib-mgo>Move it</button><button type="button" class="ib-btn" data-ib-sheetx>Cancel</button></div>';
   } else {
     var c = sh.c;
     h += '<h3>' + esc(c.title) + '</h3>' + (c.sub ? '<div class="ib-cs">' + esc(c.sub) + '</div>' : '') + '<div class="ib-m">' + riskChip(c.risk) + '<span class="ib-g">' + esc(c.riskWhy) + '</span>' + (c.amount ? '<span class="ib-g">' + esc(money(c.amount)) + '</span>' : '') + '</div>';
@@ -294,7 +311,7 @@ function sheetHtml(){
     h += '<div class="ib-bs"><button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open the document' + (c.where ? ' (' + esc(c.where) + ')' : '') + '</button>';
     h = h.replace('<div class="ib-bs">', holdHtml(c) + (c.madeBy ? '<div class="ib-made">' + esc(c.madeBy) + '</div>' : '') + '<div class="ib-bs">');   /* patch CARDSRC */
     if (c.act === 'server') h += (c.hold && c.hold.active ? '<button type="button" class="ib-btn go" disabled>⛔ On hold — not sent</button>' : '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button>') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
-    h += '<button type="button" class="ib-btn" data-ib-sheetx>Close</button></div>';
+    h += moveBtn(c) + '<button type="button" class="ib-btn" data-ib-sheetx>Close</button></div>';
   }
   return h + '</div></div>';
 }
@@ -318,7 +335,7 @@ function paint(){
   else {
     h += '<div class="ib-f">' + [['all', 'All (' + l.length + ')'], ['high', 'High (' + cnt('high') + ')'], ['medium', 'Medium (' + cnt('medium') + ')'], ['low', 'Low (' + cnt('low') + ')']].map(function(x){ return '<button type="button" class="ib-chip' + (S.risk === x[0] ? ' on' : '') + '" data-ib-risk="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
     if (nb && S.tab === 'mine') h += '<div class="ib-batch"><span>Low risk only: reminders, confirmations, welcome notices. You see the list first.</span><button type="button" class="ib-btn go" data-ib-batch>Approve all low-risk (' + nb + ')</button></div>';
-    h += shown.length ? shown.map(cardHtml).join('') : '<div class="ib-empty">✅ Nothing waiting here.</div>';
+    h += shown.length ? shown.map(cardHtml).join('') : '<div class="ib-empty">' + (S.job ? '✅ Nothing waiting on this job.' : '✅ Nothing waiting here.') + '</div>';
   }
   h += '</div></div>' + sheetHtml();
   box.innerHTML = h;
@@ -339,6 +356,8 @@ function onClick(e){
   if (g('data-ib-ok') && (c = find(g('data-ib-ok')))) { S.sheet = null; return decide(c, 'approve'); }
   if (g('data-ib-no') && (c = find(g('data-ib-no')))) { S.sheet = null; return decide(c, 'reject'); }
   if (g('data-ib-nosend') && (c = find(g('data-ib-nosend')))) return decide(c, 'nosend');
+  if (g('data-ib-move') && (c = find(g('data-ib-move')))) { S.sheet = { kind: 'move', c: c }; paint(); return; }   /* patch EXPJOB */
+  if (t.hasAttribute('data-ib-mgo')) { var ms = D.querySelector('#gc-inbox [data-ib-mjob]'); return moveGo(S.sheet.c, ms && ms.value); }
   if (g('data-ib-review') && (c = find(g('data-ib-review')))) return sheetCard(c);
   if (g('data-ib-release') && (c = find(g('data-ib-release')))) return releaseHold(c);   /* patch CARDSRC */
   if (g('data-ib-open') && (c = find(g('data-ib-open')))) { S.sheet = null; return openReal(c); }
