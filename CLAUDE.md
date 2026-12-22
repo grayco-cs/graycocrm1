@@ -56,6 +56,8 @@ tax IDs, bank/card numbers or live amounts in this file.
 - Electrical calculator defaults OK'd: 20 A general receptacles, a 20 A circuit per bathroom, smoke alarms on their own circuit.
 - The manual estimate builder looks like a normal CRM page (white/light, purple main buttons, no dark bar or frame) and keeps its layout;
   the plan builder's look stays as it is (owner 12/22).
+- Few buttons (owner 12/22): a page shows the two or three buttons people need, the rest sit in ⋯ More or a closed line; nothing is
+  removed. Never say that something saves by itself or was saved; speak up only when a save did not land.
 - Plan builder "Send to Estimate Builder": one estimate with a section per trade.
 - Property manager portal (12/22): colors & options are kept per complex; every request is a lead. Only the portal's own 🚨 Emergency
   button starts the emergency chain and texts + e-mails the complex's maintenance contact (a sub or our tech, set on the CRM's 🏢 card);

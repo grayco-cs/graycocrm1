@@ -111,7 +111,7 @@ try {
   ok(recDuring.length >= 3, 'the recovery copy is written every few seconds while typing', recDuring.map(x => [x[0] - r.t0, x[1].slice(0, 40)]));
   ok(during.length >= 2 && during[during.length - 1][1].length > during[0][1].length, 'each save has more of the name than the one before', during.map(x => x[1].length));
   ok(r.slots.length && r.slots[r.slots.length - 1][1].indexOf(NAME) >= 0 && r.rec.length && r.rec[r.rec.length - 1][1].indexOf(NAME) >= 0, 'the last save has the whole name', { s: r.slots.slice(-1), c: r.rec.slice(-1) });
-  ok(/Saved ✓/.test(r.banner), '"Saved ✓" shows (not "Autosave on")', r.banner);
+  ok(!/autosave|saved|not sent/i.test(r.banner || ''), 'nothing about saving shows while it saves (owner 12/22)', r.banner);
 
   console.log('== 4. AWARDSUB chips and ESTOPENRACE');
   await A.ev(() => window._gcEST3.open('E1'));

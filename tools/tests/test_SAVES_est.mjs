@@ -28,7 +28,7 @@ async function run(full){
     return o; }, NAME)), 'writes:', JSON.stringify([...new Set(H.writes.map(w => w.key))].slice(-40)), 'errs:', JSON.stringify(A.errs.slice(0, 5)));
   R(tag, dev, 'db', !!inDb, inDb ? undefined : { cloud: estIn(NAME).map(e => ({ id: e.id, n: arr(e.lines).length, d: e._isDraft })), drafts: arr(H.cget('estimates')).filter(e => e && e.name === NAME).length, saved: await estSavedText(A) });
   const savedTxt = await estSavedText(A);
-  R(tag, dev, 'says saved', /saved|✓/i.test(savedTxt) && !/not|fail|error/i.test(savedTxt), savedTxt);
+  R(tag, dev, 'quiet when saved (owner 12/22)', !/autosave|not|fail|error/i.test(savedTxt), savedTxt);
   const id = inDb && inDb.id;
   if (inDb) R(tag, dev, 'db fields', inDb.address === '55 Estimate Ln, Memphis, TN' && +(labor(inDb) || {}).qty === 2 && (+inDb.totalCharge > 0 || +inDb.total > 0), { address: inDb.address, lines: arr(inDb.lines).map(l => [l.desc, l.qty, l.cost]), totalCharge: inDb.totalCharge });
   // (b) another computer
