@@ -28,7 +28,8 @@ function hdr(o, n){
   return '';
 }
 /* ── who: a PM / APM on a phone (the role as the CRM knows it; else what this page learned last time for this sign-in) ── */
-function phone(){ var w = Math.min(W.innerWidth || 9999, (W.screen && W.screen.width) || 9999); return w > 0 && w <= 600; }
+var phAt = 0, phV = false;   /* patch BOOTCALM: asked by every request; reading the width makes the browser lay the page out, so once a second */
+function phone(){ var n = Date.now(); if (n - phAt < 1000 && n >= phAt) return phV; phAt = n; var w = Math.min(W.innerWidth || 9999, (W.screen && W.screen.width) || 9999); return (phV = w > 0 && w <= 600); }
 function pmPhone(){
   if (!phone()) return false;
   var r = '';
