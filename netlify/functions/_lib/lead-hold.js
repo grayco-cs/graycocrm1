@@ -74,7 +74,7 @@ function textOf(l){
 function isEmergency(l){
   if (!l) return false;
   if (l.emergency === true || l.isEmergency === true || (l.leadExtra && l.leadExtra.emergency === true) || /^emergency$/i.test(s(l.urgency))) return true;
-  if (/commercial|government|bid/i.test(s(l.type || l.leadKind)) && !/emergenc/i.test(s(l.title) + ' ' + s(l.name))) return false;   /* a bid that mentions water is not an emergency */
+  if (/commercial|industrial|government|bid/i.test(s(l.type || l.leadKind)) && !/emergenc/i.test(s(l.title) + ' ' + s(l.name))) return false;   /* a bid that mentions water is not an emergency */
   return EMERG.test(textOf(l));
 }
 function dueSoon(l, until){
