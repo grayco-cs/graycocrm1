@@ -19,6 +19,7 @@ require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every o
 const A = require('./_lib/auto-common.js');
 const PARTS = [
   { key: 'ar', lib: './_lib/auto-ar.js', when: function(c){ return c.hour >= 7 && c.hour < 13; }, marker: function(c){ return 'ar:' + c.ymd; } },
+  { key: 'due31', lib: './_lib/due31.js', when: function(c){ return c.hour >= 7 && c.hour < 18; }, marker: null },   /* patch DUE31: hourly; every card / call is made once */
   { key: 'pay', lib: './_lib/auto-pay.js', when: function(c){ return /^(Mon|Tue|Wed|Thu|Fri)$/.test(c.wd) && c.hour >= 10 && c.hour < 16; }, marker: function(c){ return 'pay:' + c.ymd; } },   /* patch OWNANS: the business day before the pay date (Thursday, or earlier when payday moves for a holiday) — auto-pay.js decides */
   { key: 'lien', lib: './_lib/lien.js', when: function(){ return true; }, marker: null },
   { key: 'digest', lib: './_lib/auto-digest.js', when: function(c){ return c.wd !== 'Sun' && c.hour >= 7 && c.hour < 12; }, marker: function(c){ return 'digest:' + c.ymd; } },
@@ -38,7 +39,7 @@ const PARTS = [
   /* AUTO-PARTS */
 ];
 /* patch AUTOPANEL: the ⚡ Automations switch of each part (an admin's forced run is a person's action) */
-const AUTO_KEY = { ar: 'ar_reminders', pay: 'payroll_check', lien: 'lien_waiver_requests', digest: 'approvals_digest', score: 'approvals_digest', apprnoon: 'approvals_digest', tax: 'tax_alerts', retain: 'office_todos', billcut: 'office_todos', liennotice: 'lien_notice' };
+const AUTO_KEY = { ar: 'ar_reminders', due31: 'past_due_31', pay: 'payroll_check', lien: 'lien_waiver_requests', digest: 'approvals_digest', score: 'approvals_digest', apprnoon: 'approvals_digest', tax: 'tax_alerts', retain: 'office_todos', billcut: 'office_todos', liennotice: 'lien_notice' };
 async function runParts(opts){
   opts = opts || {};
   await A.loadStaff();   /* patch OFFICEFIX: staff e-mail = @grayco-cs.com or a gc_staff staff e-mail (one read per run) */

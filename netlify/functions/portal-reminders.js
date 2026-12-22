@@ -83,6 +83,7 @@ exports.handler = async function (event) {
     try { rep.receipts = await portal._core.receiptSweep({}); } catch (e) { rep.receipts = { error: String(e && e.message || e) }; }
     /* patch PORTALAPP: app pushes held through the customer quiet hours (7 PM–7 AM Central) go now — one per job */
     try { rep.appPush = (await AUTO.gate('customer_app_push')) || await require('./_lib/capp.js').flushHeld(portal._core); } catch (e) { rep.appPush = { error: String(e && e.message || e) }; }
+    try { rep.appNews = await require('./_lib/appnews.js').flush(portal._core); } catch (e) { rep.appNews = { error: String(e && e.message || e) }; }   /* patch APPNEWS: news held overnight / by data-entry mode */
     try { console.log('[portal-reminders]', JSON.stringify({ sent: rep.sent, reminded: rep.reminded, todos: rep.todos, skipped: rep.skipped, paused: rep.paused })); } catch (e) {}
     return { statusCode: 200, headers, body: JSON.stringify(rep) };
   } catch (e) {

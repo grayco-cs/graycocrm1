@@ -128,6 +128,7 @@ const REVIEW_URL = 'https://share.google/quDuhdlL0ckxPLLY3';
 const FACEBOOK_URL = 'https://www.facebook.com/p/GrayCo-Construction-Services-LLC-100092932745320/';
 const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimates', 'projectDocs', 'users',
                  'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_tombstones' /* patch DELCASCADE */, 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
+                 'gc_app_news',   /* patch APPNEWS: news and offers on every customer's portal */
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
                  'gc_doc_categories',   /* patch PORTALFIX3: the company's own document categories (customer-visible ones are portal sections) */
                  'gc_senior_pm', 'gc_team_settings',   /* patch PMG: the Senior PM, "APMs may approve" (Admin → Employees) */
@@ -1173,7 +1174,7 @@ async function buildView(data, p, opts){
 
   /* files: every crm-files reference shown gets ONE short-lived signed link */
   const postSeen = {};   /* patch AUTAI: approved posts kept by the server (gc_portal_auto_posts) join the job's own */
-  const posts = arr(p.portalPosts).concat(arr(data.gc_portal_auto_posts).filter(function(x){ return s(x.pid) === pid; }))
+  const posts = arr(p.portalPosts).concat(arr(data.gc_portal_auto_posts).filter(function(x){ return s(x.pid) === pid; }), require('./_lib/appnews.js').posts(data.gc_app_news))   /* patch APPNEWS */
     .filter(function(x){ const k = s(x.id); if (k && postSeen[k]) return false; if (k) postSeen[k] = 1; return true; })
     .filter(function(x){ return x.hidden !== true && (s(x.text) || arr(x.files).length); })
     .filter(function(x){ return x.cqNow === true || !CQ().heldNow(x.at || x.createdAt); })   /* patch CUSTQUIET: a post made 7 PM–7 AM shows from 7 AM */

@@ -233,4 +233,4 @@ async function flushHeld(core, opts){
   return { jobs: jobs, sent: sent };
 }
 
-module.exports = { _setClock: function(fn){ clockFn = fn || null; }, portal, onPublished, flushHeld, isQuiet, countsFrom, vapidKeys, encrypt, vapidHeader, okSub, PUSH_KINDS, SECTIONS, KEY_PRE, HELD_KEY };
+module.exports = { sendOne, _setClock: function(fn){ clockFn = fn || null; }, portal, onPublished, flushHeld, isQuiet, countsFrom, vapidKeys, encrypt, vapidHeader, okSub, PUSH_KINDS, SECTIONS, KEY_PRE, HELD_KEY };

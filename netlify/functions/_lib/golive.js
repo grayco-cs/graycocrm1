@@ -63,7 +63,9 @@ const SWITCH_STAFF = [
   'crm_health', 'est_price_watch', 'daily_plan', 'sub_unconfirmed_pm', 'mail_followup', 'payroll_check', 'approvals_digest', 'approval_pings',
   'tax_alerts', 'f941_quarter_prep', 'mkt_internal_reports', 'mkt_trends', 'office_todos', 'pm_my_day', 'cash_forecast', 'photo_nudge', 'welcome_profile'
 ];
-const SWITCH = SWITCH_CUST.concat(SWITCH_SUB, SWITCH_STAFF);
+/* patch JANQUIET (owner 12/22: "January 1 auto stuff I need to make sure that's not too much … keep most stuff portal"): the go-live turns ON only
+   the customer list. The staff and sub automations stay exactly as they are set that day: one an admin turned off stays off. */
+const SWITCH = SWITCH_CUST.slice();
 /* what go-live turns OFF (whatever it was before): GOLIVE2's portal-only four + (GOLIVESCOPE) every other automatic customer e-mail / text */
 const SWITCH_OFF = [
   'portal_docs_notice',       /* "new in your portal" e-mails — the portal shows the papers */
@@ -310,8 +312,7 @@ function planOf(st){
 function logAdd(st, what, by, at){ st.log = arr(st.log); st.log.unshift({ at: at, what: s(what).slice(0, 300), by: s(by) || 'CRM (scheduled)' }); st.log = st.log.slice(0, 100); }
 function nameOf(k){ const a = AUTO().BY[k]; return a ? a.name : k; }
 function announceText(pl){
-  return 'Go-live tomorrow, ' + nice(pl.date) + ' at 12:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF; and turn ON (owner 12/16): the company\'s own staff / internal automations (' + SWITCH_STAFF.length + ' switches: alerts, To-Dos, internal reminders, approval notices), everything to subs ('
-    + SWITCH_SUB.map(nameOf).join(', ') + '), customer portal publishing (' + nameOf('portal_gate_queue') + ') and, for customers, ONLY the 👋 welcome text with the portal link (a trial). Every other automatic customer e-mail or text stays OFF — customer updates go in the portal, or you send them by hand: ' + SWITCH_OFF.map(nameOf).join(', ')
+  return 'Go-live tomorrow, ' + nice(pl.date) + ' at 12:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF; and turn ON customer portal publishing (' + nameOf('portal_gate_queue') + ') and, for customers, ONLY the 👋 welcome text with the portal link (a trial). Every other automatic customer e-mail or text stays OFF — customer updates go in the portal, or you send them by hand: ' + SWITCH_OFF.map(nameOf).join(', ')
     + '. Nothing dated before the go-live cutoff (' + cutoffDay() + ', 12:00 AM Central) is ever e-mailed or texted to a customer. Until ' + januaryEndDay() + ' every automatic customer text / e-mail waits on ✅ Approvals for a person (STOP / HELP replies, sign-in codes, emergency texts, the missed-call text-back and text auto-answers still go at once). Admins can change the date or cancel it in Admin → ⚡ Automations → Go-live.';
 }
 
@@ -430,7 +431,7 @@ async function tick(opts){
           out.golivePortals = { made: r.made.length, left: r.left };
         }
         if (g.steps.portals && !g.steps.pause) { const pr = await _D.pauseOff(at, 'Go-live ' + pl.date + ' (scheduled) — sending is back on'); g.steps.pause = at; logAdd(st, 'Go-live: ⏸ data-entry mode turned OFF' + (pr.was ? '' : ' (it was already off)') + '.', '', at); }
-        if (g.steps.pause && !g.steps.auto) { const ch = await _D.autoOn(SWITCH, at, SWITCH_OFF); g.steps.auto = at; g.switched = ch; logAdd(st, 'Go-live: automations turned ON (staff / internal, subs, portal, the customer welcome) — ' + (ch.filter(function(k){ return k[0] !== '-'; }).join(', ') || 'all were already on') + '; turned OFF (customer e-mails / texts: portal or by hand) — ' + (ch.filter(function(k){ return k[0] === '-'; }).map(function(k){ return k.slice(1); }).join(', ') || 'all were already off') + '.', '', at); }
+        if (g.steps.pause && !g.steps.auto) { const ch = await _D.autoOn(SWITCH, at, SWITCH_OFF); g.steps.auto = at; g.switched = ch; logAdd(st, 'Go-live: automations turned ON (portal, the customer welcome and the few customer texts; staff and sub ones stay as they were) — ' + (ch.filter(function(k){ return k[0] !== '-'; }).join(', ') || 'all were already on') + '; turned OFF (customer e-mails / texts: portal or by hand) — ' + (ch.filter(function(k){ return k[0] === '-'; }).map(function(k){ return k.slice(1); }).join(', ') || 'all were already off') + '.', '', at); }
         if (g.steps.auto) { g.state = 'done'; g.doneAt = at; }
       } catch (e) { out.golive = { error: s(e && e.message).slice(0, 160) }; }
       st.golive = g; out.goliveState = g.state; dirty = true;
@@ -452,7 +453,7 @@ async function view(){
       say: 'From ' + nice(cd) + ' to ' + nice(januaryEndOf(st)) + ' (12:00 AM Central) every automatic customer text or e-mail waits on ✅ Approvals for a person. Still at once: STOP / HELP replies, sign-in codes / password resets / sign-up confirmations, emergency texts, the missed-call text-back and text auto-answers. An appointment notice not approved before the appointment expires. From then on they go by themselves; a January card never does.' },
     cutoff: { date: cd, at: midnightUtc(cd), tz: TZ, isDefault: !s(cut.date), by: s(cut.by), setAt: s(cut.setAt),
       say: 'Nothing dated before ' + nice(cd) + ', 12:00 AM Central (an invoice, a payment, an estimate or contract sent, a finished job, a request, a paper, an approval card) is ever e-mailed or texted to a customer. It stays in the portal and in the CRM.' },
-    steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'ON: the staff / internal automations, everything to subs, customer portal publishing, and for customers ONLY the 👋 welcome text with the portal link (a trial). OFF: every other automatic customer e-mail or text (listed below) — updates go in the portal, or staff send them by hand', 'The day before: one 📣 announcement to every staff member in the CRM', 'January (to ' + januaryEndOf(st) + '): every automatic customer text / e-mail waits on ✅ Approvals for a person; then they go by themselves'],
+    steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'Staff and sub automations stay as they are set (nothing new turns on)', 'ON: customer portal publishing, and for customers ONLY the 👋 welcome text with the portal link (a trial). OFF: every other automatic customer e-mail or text (listed below) — updates go in the portal, or staff send them by hand', 'The day before: one 📣 announcement to every staff member in the CRM', 'January (to ' + januaryEndOf(st) + '): every automatic customer text / e-mail waits on ✅ Approvals for a person; then they go by themselves'],
     replaces: 'Data-entry mode ends with the go-live (the earlier plan said Jan 3, 2027 — the owner now says Jan 1). Owner 12/16: customers get only the welcome text by itself; everything else for customers lives in the portal or is sent by hand.',
     backfill: { state: s(bf.state) || 'waiting', n: +bf.n || 0, at: s(bf.at), undoneAt: s(bf.undoneAt), undoneBy: s(bf.undoneBy), undone: +bf.undone || 0 },
     golive: { state: s(gl.state) || 'planned', n: +gl.n || 0, doneAt: s(gl.doneAt), switched: Array.isArray(gl.switched) ? gl.switched : [] },

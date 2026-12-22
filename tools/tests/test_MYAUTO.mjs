@@ -4,7 +4,7 @@
 //      customer messages (main five + optional), 🤝 Trust / office may act for me, auto-invoicing (🔒 until Feb 1) and notifications /
 //      quiet hours — every choice pre-filled with the company default, so "Looks good ✅" is one tap and saves the person's row
 //   2. 👤 My Profile → ⚙ My automations opens it again; a change is saved; job > PM default > company decides a customer message
-//   3. a second new PM on the phone: Skip for now → nothing saved, ONE reminder line on 📋 My day until it is done
+//   3. a second new PM on the phone: Skip for now → nothing saved and no reminder
 //   4. role gates (never names): a new office hire gets no customer-message / invoicing section; an admin gets no first-day step
 //   No alert / confirm / prompt anywhere (the harness records every dialog).
 // Usage: NODE_PATH=/opt/node22/lib/node_modules TZ=America/Chicago node tools/tests/test_MYAUTO.mjs <repo> [shot-dir]
@@ -188,13 +188,13 @@ try {
   const md = await A.ev(async () => { const w = document.getElementById('_gcHelpWelcome'); if (w) { if (w.__close) w.__close(); else w.remove(); } if (!(window._gcAutoIdeasUI && window._gcAutoIdeasUI.open)) return { err: 'no My day' }; await window._gcAutoIdeasUI.open(); await new Promise(z => setTimeout(z, 1200));
     const d = document.getElementById('gc-ai-day'); const r = d && d.querySelectorAll('[data-ma-remind]'); return { day: !!d, n: r ? r.length : 0, t: r && r[0] ? r[0].innerText.trim() : '' }; });
   await shot(A, 'myauto_phone_myday.png');
-  ok('3.4', md && md.day && md.n === 1 && /automations/i.test(md.t), 'ONE reminder line on 📋 My day until it is done', J(md));
-  await A.ev(() => { const b = document.querySelector('#gc-ai-day [data-ma-remind] button, #gc-ai-day [data-ma-remind]'); if (b) b.click(); });
+  ok('3.4', md && md.day && md.n === 0, 'skipped = answered: no reminder line on 📋 My day (owner 12/22)', J(md));
+  await A.ev(() => { window._gcMyAuto.open(); });
   await waitFor(A, () => !!document.getElementById('gc-myauto'), null, 10000); await sleep(500);
   await A.ev(() => { const b = document.querySelector('#gc-myauto [data-ma="ok"]'); if (b) b.click(); });
   const row3b = await cloudWait(rowKey(PM2), v => v && v.done === true, 20000);
   const md2 = await A.ev(async () => { await window._gcAutoIdeasUI.open(); await new Promise(z => setTimeout(z, 1000)); const d = document.getElementById('gc-ai-day'); return d ? d.querySelectorAll('[data-ma-remind]').length : -1; });
-  ok('3.5', row3b && row3b.done && md2 === 0, 'from the reminder: Looks good ✅ → done, and the reminder is gone', J({ row3b, md2 }));
+  ok('3.5', row3b && row3b.done && md2 === 0, 'opened again from the profile: Looks good ✅ → done', J({ row3b, md2 }));
   ok('3.6', !A.dialogs.length, 'phone: no alert / confirm / prompt', J(A.dialogs));
   try { await A.close(); } catch (e) {}
 

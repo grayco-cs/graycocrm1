@@ -34,11 +34,12 @@ ok(r.data.ok && r.data.queued && cards().length === 1, 'a person\'s own "tell th
 
 console.log('B. the saved switches');
 {
-  const OFF = ['portal_docs_notice', 'weekly_update', 'customer_app_push', 'monthly_statements', 'one_year_note', 'warranty_checkup_offer', 'estimate_followups', 'invoice_email_queue', 'final_invoice_reminders', 'ar_reminders', 'we_need_reminders', 'portal_invite_email', 'appt_confirmations', 'winback', 'inspection_offer', 'event_reminders'];
+  const OFF = ['portal_docs_notice', 'weekly_update', 'monthly_statements', 'one_year_note', 'warranty_checkup_offer', 'estimate_followups', 'invoice_email_queue', 'final_invoice_reminders', 'ar_reminders', 'we_need_reminders', 'portal_invite_email', 'appt_confirmations', 'winback', 'inspection_offer', 'event_reminders'];
   const KEEP = ['customer_welcome', 'ctext_sign7', 'ctext_invoice', 'ctext_due', 'thank_you_queue', 'portal_gate_queue', 'sub_doc_expiry', 'lead_qualify_text'];
-  const row0 = {}; OFF.concat(KEEP).forEach(k => { row0[k] = true; });
+  const row0 = { customer_app_push: false }; OFF.concat(KEEP).forEach(k => { row0[k] = true; });
   const m = A.migrate(row0, '2026-12-22T18:00:00Z');
   ok(m.applied.includes('_gcAutoMig_portalfirst1') && OFF.every(k => A.valueOf(m.row, k) === false), 'updates, reminders and offers saved ON → OFF', OFF.filter(k => A.valueOf(m.row, k)));
+  ok(A.valueOf(m.row, 'customer_app_push') === true, 'the portal app’s own notifications are ON (owner 12/22)');
   ok(KEEP.every(k => A.valueOf(m.row, k) === true), 'the few important ones stay ON', KEEP.filter(k => !A.valueOf(m.row, k)));
   m.row.weekly_update = true; const m2 = A.migrate(m.row);
   ok(!m2.applied.length && A.valueOf(m2.row, 'weekly_update'), 'runs once: an admin\'s later choice is kept');

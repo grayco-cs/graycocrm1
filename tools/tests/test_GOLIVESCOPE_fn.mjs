@@ -71,11 +71,10 @@ const iso = ms => new Date(ms).toISOString();
   console.log('A. the go-live switch list and the run at 2027-01-01 00:00 Central');
   ok(G.DEFAULT_DATE === '2027-01-01' && G.midnightUtc(G.DEFAULT_DATE) === '2027-01-01T06:00:00.000Z' && P.ENDS_AT === Date.parse('2027-01-01T06:00:00Z'), 'the date stays Jan 1, 2027 12:00 AM Central (go-live and the end of data-entry mode)');
   ok(G.SWITCH_CUST.join() === 'customer_welcome,portal_gate_queue,ctext_sign7,ctext_invoice,ctext_due,thank_you_queue', 'customers: ONLY the welcome + portal publishing + the main-5 texts (CUSTTEXT3, owner 12/17) switch on', G.SWITCH_CUST);
-  ok(A.LIST.filter(a => a.group === 'sub' && a.key !== 'coi_requests').every(a => G.SWITCH.includes(a.key)), 'every sub automation switches on (the replaced old paper run stays as it is)', G.SWITCH_SUB);
-  ok(A.LIST.filter(a => a.group === 'staff').every(a => G.SWITCH.includes(a.key)), 'every staff / internal automation switches on', A.LIST.filter(a => a.group === 'staff' && !G.SWITCH.includes(a.key)).map(a => a.key));
+  ok(G.SWITCH.join() === G.SWITCH_CUST.join(), 'JANQUIET (owner 12/22): only the customer list switches on; staff and sub automations stay as they are set', G.SWITCH);
   ok(A.LIST.filter(a => a.group === 'cust' && G.SWITCH.includes(a.key)).map(a => a.key).sort().join() === 'ctext_due,ctext_invoice,ctext_sign7,customer_welcome,portal_gate_queue,thank_you_queue', 'no other customer automation is in the ON list');
   ok(['appt_confirmations', 'estimate_followups', 'invoice_email_queue', 'final_invoice_reminders', 'ar_reminders', 'portal_invite_email', 'we_need_reminders'].every(k => G.SWITCH_OFF.includes(k)) && !['lead_qualify_text', 'lead_good_text', 'text_auto_answers'].some(k => G.SWITCH_OFF.includes(k)), 'the other customer e-mails / texts are in the OFF list', G.SWITCH_OFF);
-  ok(G.SWITCH.concat(G.SWITCH_OFF).every(k => A.BY[k]) && !G.SWITCH.some(k => G.SWITCH_OFF.includes(k)), 'every key is a real ⚡ automation, none in both lists');
+  ok(G.SWITCH.concat(G.SWITCH_SUB, G.SWITCH_STAFF, G.SWITCH_OFF).every(k => A.BY[k]) && !G.SWITCH.some(k => G.SWITCH_OFF.includes(k)), 'every key is a real ⚡ automation, none in both lists');
 
   const GK = new Map();
   GK.set(A.KEY, { estimate_followups: true, lead_good_text: true, portal_gate_queue: false, sub_doc_expiry: false, daily_plan: false, call_recording: false });
@@ -91,22 +90,22 @@ const iso = ms => new Date(ms).toISOString();
 
   T = CT('2026-12-31 00:10'); await G.tick();
   const an = ANN[0] || {};
-  ok(ANN.length === 1 && /ONLY the 👋 welcome text/.test(an.text) && /Every other automatic customer e-mail or text stays OFF/.test(an.text) && /everything to subs/.test(an.text) && /staff \/ internal/.test(an.text), 'Dec 31: the staff announcement says exactly what turns on and what stays off', an.text);
+  ok(ANN.length === 1 && /ONLY the 👋 welcome text/.test(an.text) && /Every other automatic customer e-mail or text stays OFF/.test(an.text), 'Dec 31: the staff announcement says exactly what turns on and what stays off', an.text);
   ok(GK.get(P.KEY).on === true && !(GK.get('gc_golive').golive || {}).state, 'Dec 31: nothing switched yet, data-entry mode still on');
   ok(G.trialBlocks('appt', CT('2026-12-31 23:59')) === false, 'before go-live the trial rule is not in play (data-entry mode holds everything)');
 
   T = CT('2027-01-01 00:05'); await G.tick();
   const row = GK.get(A.KEY), gst = GK.get('gc_golive');
   ok((gst.golive || {}).state === 'done' && GK.get(P.KEY).on === false, 'Jan 1 12:05 AM: go-live ran, data-entry mode OFF', gst.golive);
-  ok(G.SWITCH_STAFF.every(k => A.valueOf(row, k) === true), 'Jan 1: every internal (staff) automation is ON');
-  ok(G.SWITCH_SUB.every(k => A.valueOf(row, k) === true) && row.sub_doc_expiry === true, 'Jan 1: every sub automation is ON (sub papers, schedule texts, bid nudges, W-9s, lien waivers per job)');
+  ok(A.valueOf(row, 'daily_plan') === false, 'Jan 1: a staff automation an admin turned off stays off');
+  ok(row.sub_doc_expiry === false, 'Jan 1: a sub automation an admin turned off stays off');
   ok(A.valueOf(row, 'portal_gate_queue') === true, 'Jan 1: customer portal publishing is ON (it had been turned off)');
   ok(A.valueOf(row, 'customer_welcome') === true, 'Jan 1: the customer welcome is ON');
   ok(G.SWITCH_OFF.every(k => A.valueOf(row, k) === false) && row.estimate_followups === false && row.lead_good_text === true, 'Jan 1: every other customer e-mail / text is OFF (also ones someone had turned on); the lead intake texts stay as they are (owner 12/16)');
   ok(row.call_recording === false && A.valueOf(row, 'bid_result_emails') === false && A.valueOf(row, 'adjuster_followups') === false, 'the ones the owner decides himself stay as they were');
   ok((P.autoEnded(GK.get(P.KEY)) === false) && P.autoEnded({ on: true, at: '2026-11-02T15:00:00.000Z' }, CT('2027-01-01 00:05')) === true, 'data-entry mode also ends by its own date rule on Jan 1 (a sub e-mail is no longer held)');
   const v = await G.view();
-  ok(v.keys.find(k => k.key === 'customer_welcome').group === 'customer' && /ONLY the welcome text/.test(v.keys.find(k => k.key === 'customer_welcome').desc) && v.keys.find(k => k.key === 'sub_doc_expiry').group === 'sub' && /^👷 Subs — /.test(v.keys.find(k => k.key === 'sub_doc_expiry').name), 'Admin → ⚡ Automations → Go-live: the list is grouped (customer / subs / staff) and the welcome says "trial"');
+  ok(v.keys.find(k => k.key === 'customer_welcome').group === 'customer' && /ONLY the welcome text/.test(v.keys.find(k => k.key === 'customer_welcome').desc) && !v.keys.some(k => k.group !== 'customer'), 'Admin → ⚡ Automations → Go-live: the list holds only customer items and the welcome says "trial"');
   ok(v.steps.some(x => /ONLY the 👋 welcome text/.test(x) && /every other automatic customer e-mail or text/.test(x)) && v.off.some(k => k.key === 'appt_confirmations'), 'the Go-live steps say exactly what turns on and what stays off', v.steps);
 
   /* ═════ B. after go-live: the welcome goes, the other customer messages do not, a staff send is unchanged ═════ */

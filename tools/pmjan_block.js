@@ -318,7 +318,7 @@ W._gcPmTour = pmTour; W._gcPmTourSteps = function(){ return PMSTEPS.map(function
    hire"): ONE first-day step on the welcome — ⚙ My automations: the person's customer-message defaults for their jobs (the main five
    + the optional ones; job > PM default > company), 🤝 Trust (the per-action panel when it is on the page) and whether the office /
    admins may act for them, auto-invoicing (🔒 until Feb 1) and notifications / quiet hours. Every choice starts at the company default,
-   so "Looks good ✅" is one tap. Skippable; one reminder line on 📋 My day until it is done; always under 👤 My Profile → ⚙ My
+   so "Looks good ✅" is one tap. Skippable, never brought up again; always under 👤 My Profile → ⚙ My
    automations (and 💎 → ⚙ My automations). By ROLE, never by name: PM / APM / estimator / superintendent get every part, a new office
    hire the Trust + notification parts, an admin no first-day step. Saved as the person's own gc_kv row gc_myauto_<e-mail>; read when
    the step or the panel opens (no timer reaches the cloud). No alert / confirm / prompt. Console: _gcMyAuto.state() ══ */
@@ -330,18 +330,21 @@ var MA_OPT = [['weekly_update', 'Friday weekly update', 'in the portal'], ['port
 var MA_NOTIF = { push: true, text: true, email6am: false, quietFrom: '18:00', quietTo: '07:00' };
 var MA_CB = 'width:20px;height:20px;min-width:20px;margin:1px 0 0;accent-color:' + '#16a34a' + ';flex:none;-webkit-appearance:checkbox;appearance:auto;opacity:1;position:static;display:inline-block;visibility:visible';
 var MA_INV_OPEN = Date.parse('2027-02-01T06:00:00Z');   /* Feb 1, Central */
-function maEmail(){ var u = meRec(); var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (x) {} return e || low(u && u.email); }
+/* patch TODOEXTRAS (owner 12/22: "I can as admin edit all special things for each employee from their profile"): MA.as = the employee an admin opened */
+function maWho(){ return MA.as || meRec(); }
+function maAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function maEmail(){ if (MA.as) return low(MA.as.email); var u = meRec(); var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (x) {} return e || low(u && u.email); }
 function maKey(e){ return 'gc_myauto_' + low(e || maEmail()).replace(/[^a-z0-9]/g, '_'); }
-function maKind(){ var k = kindNow(); return k || (meRec() ? 'pm' : ''); }
+function maKind(){ if (MA.as) return /office|admin|book|market|account/i.test(s(MA.as.role)) ? 'office' : 'pm'; var k = kindNow(); return k || (meRec() ? 'pm' : ''); }
 function maJobs(){ var k = maKind(); return k === 'pm' || k === 'estimator'; }   /* people who run jobs: PM / APM / estimator / superintendent */
 function maComp(k){ try { if (typeof W._gcAutoOn === 'function') return !!W._gcAutoOn(k); } catch (e) {} try { var B = W._gcAutoReg && W._gcAutoReg.BY; if (B && B[k]) return !!B[k].defaultOn; } catch (e) {} return false; }
 function maHas(k){ try { var B = W._gcAutoReg && W._gcAutoReg.BY; return !B || !!B[k]; } catch (e) { return true; } }
 function maLs(k, v){ try { if (v === undefined) return s(localStorage.getItem(k)); localStorage.setItem(k, v); } catch (e) {} return ''; }
 function maDone(){ return !!(MA.row && MA.row.done) || !!maLs('gc_myauto_done:' + maEmail()); }
 function maSb(){ var u = '', k = ''; try { u = s(localStorage.getItem('grayco_sb_url')); k = s(localStorage.getItem('grayco_sb_key')); } catch (e) {} return { u: (u || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''), k: k }; }
-function maGet(key){ var c = maSb(); if (!c.k) return Promise.resolve(null);
+function maGet(key){ var c = maSb(); if (!c.k) return Promise.resolve(undefined);
   return W.fetch(c.u + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(key) + '&select=value', { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
-    .then(function(r){ return r && r.ok ? r.json() : null; }).then(function(rows){ return Array.isArray(rows) && rows[0] ? rows[0] : null; }, function(){ return null; }); }
+    .then(function(r){ return r && r.ok ? r.json() : undefined; }).then(function(rows){ return rows === undefined ? undefined : Array.isArray(rows) && rows[0] ? rows[0] : null; }, function(){ return undefined; }); }   /* undefined = could not read (asked again when the panel opens) */
 function maPut(key, value){ var c = maSb(); if (!c.k) return Promise.resolve(false);
   return W.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: { apikey: c.k, Authorization: 'Bearer ' + c.k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ key: key, value: value, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; }); }
@@ -357,7 +360,7 @@ function maApi(url, body){
 }
 function maCmLoad(){
   if (!maCmOn() || !maEmail()) return Promise.resolve(null);
-  return maApi(MA_CMFN).then(function(r){ MA.cm = r && r.ok && Array.isArray(r.kinds) ? r : { ok: false, error: (r && r.error) || 'Could not load your customer-message defaults.' }; return MA.cm; });
+  return maApi(MA_CMFN + (MA.as ? '?pm=' + encodeURIComponent(maEmail()) : '')).then(function(r){ MA.cm = r && r.ok && Array.isArray(r.kinds) ? r : { ok: false, error: (r && r.error) || 'Could not load your customer-message defaults.' }; return MA.cm; });
 }
 function maCmSet(kind, value){ return maApi(MA_CMFN, { scope: 'pm', email: maEmail(), kind: kind, value: value }).then(function(r){ if (r && r.ok && Array.isArray(r.kinds)) MA.cm = Object.assign({}, MA.cm, { ok: true, kinds: r.kinds }); return r; }); }
 /* once: a default saved in gc_myauto before → the custmsg store (unless the person already set that kind there), then off the row */
@@ -380,7 +383,7 @@ function maCmMigrate(){
 function maLoad(){
   if (MA.read) return Promise.resolve(MA.row); if (MA.reading) return MA.reading;
   var k = maKey(); if (!maEmail()) return Promise.resolve(null);
-  MA.reading = maGet(k).then(function(r){ MA.read = true; MA.reading = null; var v = maParse(r && r.value); if (v) { MA.row = v; MA.rows[maEmail()] = v; if (v.done) maLs('gc_myauto_done:' + maEmail(), s(v.at) || nowIso()); } return MA.row; },
+  MA.reading = maGet(k).then(function(r){ MA.reading = null; if (r === undefined) return MA.row; MA.read = true; var v = maParse(r && r.value); if (v) { MA.row = v; MA.rows[maEmail()] = v; if (v.done) maLs('gc_myauto_done:' + maEmail(), s(v.at) || nowIso()); } return MA.row; },
     function(){ MA.reading = null; return null; });
   return MA.reading;
 }
@@ -413,8 +416,9 @@ function maPanel(){
   var ov = D.createElement('div'); ov.id = 'gc-myauto'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'My automations'); ov.setAttribute('data-gc-pu-own', '1');   /* PHONEUI: our own sheet, not restyled as one of its pages */
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483050;background:rgba(17,24,39,.5);display:flex;justify-content:center;font-family:Inter,-apple-system,Arial,sans-serif;' + (phone ? 'align-items:flex-end' : 'align-items:center;padding:16px;box-sizing:border-box');
   var h = '<div data-ma-box style="background:#fff;color:' + INK + ';box-sizing:border-box;width:100%;overflow:auto;border-top:5px solid ' + GREEN + ';' + (phone ? 'max-height:92vh;border-radius:16px 16px 0 0;padding:16px 16px 0' : 'max-width:600px;max-height:88vh;border-radius:14px;padding:20px 22px 0') + '">'
-    + '<div style="font:800 18px Inter,Arial,sans-serif;margin:0 0 4px">⚙ My automations</div>'
-    + '<div style="font-size:13.5px;color:' + SUB + ';line-height:1.45;margin:0 0 14px">What the CRM does by itself for you. Everything starts at the company’s setting — if it looks right, one tap and you are done. You can change it any time under 👤 My Profile → ⚙ My automations.</div>';
+    + '<div style="font:800 18px Inter,Arial,sans-serif;margin:0 0 4px">' + (MA.as ? '⚙ ' + maEsc(MA.as.name) + '’s automations' : '⚙ My automations') + '</div>'
+    + '<div style="font-size:13.5px;color:' + SUB + ';line-height:1.45;margin:0 0 14px">What the CRM does by itself for you. Everything starts at the company’s setting — if it looks right, one tap and you are done. You can change it any time under 👤 My Profile → ⚙ My automations, or just skip this.</div>';
+  if (W._gcTodoExtras) h += W._gcTodoExtras.html(MA.as ? r.todo || {} : null);   /* patch TODOEXTRAS */
   if (jobs) {
     var cmOn = maCmOn(), main = MA_MAIN.filter(function(a){ return maHas(a[0]) && !(cmOn && MA_CM_MAP[a[0]]); }), opt = MA_OPT.filter(function(a){ return maHas(a[0]); });
     var cr = function(a){ var c = maComp(a[0]); return maRowH('data-ma-cust', a[0], a[1], a[2], typeof rc[a[0]] === 'boolean' ? rc[a[0]] : c, c); };
@@ -452,6 +456,7 @@ function maPanel(){
     + '<button type="button" data-ma="skip" style="padding:13px 14px;border-radius:12px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">' + (maDone() ? 'Close' : 'Skip for now') + '</button></div>'
     + '<div data-ma-msg style="font-size:13px;color:#b91c1c;padding:0 0 10px"></div></div>';
   ov.innerHTML = h;
+  if (W._gcTodoExtras) W._gcTodoExtras.wire(ov.querySelector('[data-ma-sec="todo"]'), MA.as ? r.todo || {} : null);   /* patch TODOEXTRAS */
   var snap = function(){ var r0 = maRead(ov); return JSON.stringify([r0, r0.cm || null]); }, first = snap();
   ov.addEventListener('change', function(){ var b = ov.querySelector('[data-ma="ok"]'); if (b) b.textContent = snap() === first ? 'Looks good ✅' : 'Save ✅'; });
   ov.addEventListener('click', function(e){
@@ -466,6 +471,7 @@ function maPanel(){
 }
 function maRead(ov){
   var o = { cust: {}, notif: {} }, cm = {};
+  if (W._gcTodoExtras) o.todo = W._gcTodoExtras.read(ov);   /* patch TODOEXTRAS */
   ov.querySelectorAll('input[data-ma-cm]').forEach(function(i){ cm[i.getAttribute('data-ma-cm')] = i.checked; });
   if (Object.keys(cm).length) Object.defineProperty(o, 'cm', { value: cm, enumerable: false });   /* the custmsg store's switches: not part of the gc_myauto row */
   ov.querySelectorAll('input[data-ma-cust]').forEach(function(i){ var k = i.getAttribute('data-ma-cust'); if (i.checked !== maComp(k)) o.cust[k] = i.checked; });   /* only what differs from the company: the rest follows it */
@@ -473,24 +479,36 @@ function maRead(ov){
     if (k === 'actForMe') o.actForMe = v; else if (k === 'autoInvoice') o.autoInvoice = Date.now() >= MA_INV_OPEN ? v : false; else o.notif[k] = v; });
   return o;
 }
-function maSkip(ov){ if (!maDone()) maLs('gc_myauto_skip:' + maEmail(), nowIso()); try { ov.remove(); } catch (e) {} maRemind(); }
+function maSkip(ov){ if (MA.as) { try { ov.remove(); } catch (e) {} maBack(); return; } if (!maDone()) maLs('gc_myauto_skip:' + maEmail(), nowIso()); try { ov.remove(); } catch (e) {} maRemind(); }
 function maSave(ov, btn){
-  var e = maEmail(), u = meRec(); if (!e) { var m = ov.querySelector('[data-ma-msg]'); if (m) m.textContent = 'Not signed in — try again in a moment.'; return; }
-  var v = Object.assign({ v: 1, email: e, name: s(u && u.name), kind: maKind(), done: true, at: nowIso(), firstAt: s(obj(MA.row).firstAt) || nowIso() }, maRead(ov));
+  var e = maEmail(), u = maWho(), as = MA.as; if (!e) { var m = ov.querySelector('[data-ma-msg]'); if (m) m.textContent = 'Not signed in — try again in a moment.'; return; }
+  var v = Object.assign({ v: 1, email: e, name: s(u && u.name), setBy: as ? low(W.__GC_AUTH__.email()) : e, kind: maKind(), done: true, at: nowIso(), firstAt: s(obj(MA.row).firstAt) || nowIso() }, maRead(ov));
   if (MA.row && MA.row.cmMoved) v.cmMoved = MA.row.cmMoved; else if (maCmOn()) v.cmMoved = nowIso();   /* nothing left to move */
   var cmCh = []; ov.querySelectorAll('input[data-ma-cm]').forEach(function(i){ var was = i.getAttribute('data-ma-was') === '1'; if (i.checked !== was) cmCh.push([i.getAttribute('data-ma-cm'), i.checked === (i.getAttribute('data-ma-comp') === '1') ? null : i.checked]); });   /* back to the company's value = "Company default" */
   btn.disabled = true; btn.textContent = 'Saving…';
   cmCh.reduce(function(pr, c){ return pr.then(function(){ return maCmSet(c[0], c[1]).then(function(r){ if (!r || !r.ok) throw new Error((r && r.error) || 'not saved'); }); }); }, Promise.resolve())
   .then(function(){ return maPut(maKey(e), v); }).then(function(okW){
     if (okW === false) throw new Error('not saved');
-    MA.row = v; MA.rows[e] = v; MA.read = true; MA.saves++; maLs('gc_myauto_done:' + e, v.at);
-    try { ov.remove(); } catch (x) {}
-    try { if (W.GC && W.GC.toast) W.GC.toast('⚙ Your automations are saved'); } catch (x) {}
+    MA.row = v; MA.rows[e] = v; MA.read = true; MA.saves++; if (!as && W._gcTodoExtras) W._gcTodoExtras.setMine(v.todo); maLs('gc_myauto_done:' + e, v.at);
+    try { ov.remove(); } catch (x) {} maBack();
+    try { if (W.GC && W.GC.toast) W.GC.toast(as ? '⚙ Saved for ' + s(as.name) : '⚙ Your automations are saved'); } catch (x) {}
+    if (as) return;
     var w = D.querySelector('#_gcHelpWelcome [data-ma="open"]'); if (w) { w.textContent = '✅ My automations are set'; w.style.background = '#f0fdf4'; w.style.color = '#166534'; }
     maRemind();
   }).catch(function(){ btn.disabled = false; btn.textContent = 'Save ✅'; var m = ov.querySelector('[data-ma-msg]'); if (m) m.textContent = 'Could not save — check the connection and tap again.'; });
 }
-function maOpen(){ var go = function(){ return maPanel(); }; return maLoad().then(function(){ return maJobs() ? maCmLoad().then(maCmMigrate).catch(function(){}) : null; }).then(go, go); }
+/* an admin opens an employee's: the admin's own row is put aside and comes back when the panel closes */
+function maBack(){ if (!MA.as) return; var k = MA.kept || {}; MA.as = null; MA.kept = null; MA.row = k.row || null; MA.read = !!k.read; MA.cm = k.cm || null; MA.reading = null; }
+function maOpenFor(email){
+  email = low(email); if (!maAdmin() || !email) return Promise.resolve(false);
+  var u = arr(W._crm && W._crm.users).filter(function(x){ return x && low(x.email) === email; })[0]; if (!u) return Promise.resolve(false);
+  var old = D.getElementById('gc-myauto'); if (old) old.remove(); maBack();
+  if (email === maEmail()) return maOpen();
+  MA.kept = { row: MA.row, read: MA.read, cm: MA.cm }; MA.as = u; MA.row = null; MA.read = false; MA.reading = null; MA.cm = null;
+  return maLoad().then(function(){ if (!MA.as || MA.as !== u) return false; if (!MA.read) { maBack(); try { if (W.GC && W.GC.toast) W.GC.toast('Could not load ' + s(u.name) + '’s settings. Try again.'); } catch (x) {} return false; } return (maJobs() ? maCmLoad() : Promise.resolve()).then(function(){ if (MA.as === u) maPanel(); return true; }); });
+}
+D.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-ma-for]'); if (b) maOpenFor(b.getAttribute('data-ma-for')); });
+function maOpen(){ if (MA.as) maBack(); var go = function(){ return maPanel(); }; return maLoad().then(function(){ return maJobs() ? maCmLoad().then(maCmMigrate).catch(function(){}) : null; }).then(go, go); }
 /* the welcome's first-day step */
 function maStepHtml(){ var d = maDone();
   return '<button type="button" data-ma="open" style="display:block;width:100%;margin:0 0 8px;padding:12px;border-radius:10px;font:800 14px Inter,Arial,sans-serif;cursor:pointer;text-align:left;' + (d ? 'border:1px solid #bbf7d0;background:#f0fdf4;color:#166534">✅ My automations are set' : 'border:1px solid ' + GREEN + ';background:#fff;color:#166534">⚙ First step: My automations <span style="font-weight:600;color:' + SUB + '">— 2 min, one tap if the company’s settings suit you</span>') + '</button>'; }
@@ -500,8 +518,8 @@ function maStepWire(t){
   b.addEventListener('click', function(){ maOpen(); });
   maLoad().then(function(){ if (maDone() && b.isConnected) { b.textContent = '✅ My automations are set'; b.style.background = '#f0fdf4'; b.style.borderColor = '#bbf7d0'; } });
 }
-/* 📋 My day: ONE reminder line until it is done (only for a person who was offered the step or skipped it) */
-function maRemindDue(){ var e = maEmail(); return !!e && maFirstDay() && !maDone() && !!(maLs('gc_myauto_offered:' + e) || maLs('gc_myauto_skip:' + e)); }
+/* 📋 My day's reminder line: off (patch TODOEXTRAS) */
+function maRemindDue(){ return false; }   /* patch TODOEXTRAS (owner 12/22: "which they can ignore … only the first sign in"): skipping it is an answer */
 function maRemind(){
   var box = D.getElementById('gc-ai-day'); if (!box) return;
   var have = box.querySelectorAll('[data-ma-remind]');
@@ -543,7 +561,7 @@ D.addEventListener('gc-hub-open', function(e){ try {
   el.addEventListener('click', function(){ try { if (typeof W._gcCloseHub === 'function') W._gcCloseHub(); } catch (x) {} maOpen(); });
   p.appendChild(el);
 } catch (x) {} });
-W._gcMyAuto = { open: maOpen, load: maLoad, resolve: maResolve, custOn: maCustOn, firstDay: maFirstDay, done: maDone, stepHtml: maStepHtml, stepWire: maStepWire, remind: maRemind,
+W._gcMyAuto = { open: maOpen, openFor: maOpenFor, load: maLoad, resolve: maResolve, custOn: maCustOn, firstDay: maFirstDay, done: maDone, stepHtml: maStepHtml, stepWire: maStepWire, remind: maRemind,
   main: function(){ return MA_MAIN.map(function(a){ return a[0]; }); }, optional: function(){ return MA_OPT.map(function(a){ return a[0]; }); },
   cmMap: function(){ return Object.assign({}, MA_CM_MAP); },
   state: function(){ return { row: MA.row, read: MA.read, saves: MA.saves, opens: MA.opens, cm: !!(MA.cm && MA.cm.ok), moved: MA.moved, kind: maKind(), firstDay: maFirstDay(), done: maDone(), remindDue: maRemindDue() }; } };

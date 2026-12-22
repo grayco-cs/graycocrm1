@@ -56,6 +56,7 @@ function draw(box, o, opts){
   var duties = arr(o.dutyList).map(function(d){ return '<label class="gcnp-row" style="margin:3px 0">' + cb('a:' + d.id, (o.duties || {})[d.id], !o.canAppr) + ' ' + esc(d.label) + (ch.indexOf('a:' + d.id) < 0 ? '<span class="gcnp-def">default</span>' : '') + '</label>'; }).join('');
   box.innerHTML = '<div class="gcnp" data-np-email="' + esc(o.email) + '">'
     + '<h4>🔔 Notifications &amp; approvals' + (opts.self ? '' : ' — ' + esc(o.name)) + '</h4>'
+    + (!opts.self && o.canAppr ? '<button type="button" class="pri" data-ma-for="' + esc(o.email) + '" style="margin:0 0 8px">⚙ Edit their automations and To-Do reminders</button>' : '')   /* patch TODOEXTRAS: an admin sets everything for this person */
     + '<div class="gcnp-mut">' + esc(o.roleLabel || '') + ' · switches marked <span class="gcnp-def">default</span> follow the role; change one and it is ' + (o.self ? 'yours' : 'theirs') + '.' + (ro ? ' (view only)' : '') + '</div>'
     + cellH
     + '<label class="gcnp-row">' + cb('t:on', e.on, ro) + ' <b>Texts to this cell on</b>' + (ch.indexOf('t:on') < 0 ? '<span class="gcnp-def">default</span>' : '') + (!e.on && e.onAssigned && e.newMine ? ' <span class="gcnp-mut">— off for other alerts; leads given to them still text (role default)</span>' : '') + '</label>'

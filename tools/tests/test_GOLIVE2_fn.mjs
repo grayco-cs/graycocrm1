@@ -425,7 +425,7 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     const oldGet = G._D.kvGet, oldPut = G._D.kvPut;
     G._D.kvGet = async k => k === A.KEY ? row : null; G._D.kvPut = async (k, v) => { if (k === A.KEY) row = v; return true; };
     const ch = await G._D.autoOn(G.SWITCH, iso(T), G.SWITCH_OFF);
-    ok(row.portal_docs_notice === false && row.monthly_statements === false && row.one_year_note === false && row.warranty_checkup_offer === false && row.estimate_followups === false && row.thank_you_queue === true && row.customer_welcome === true && row.sub_doc_expiry === true && ch.indexOf('-portal_docs_notice') >= 0,
+    ok(row.portal_docs_notice === false && row.monthly_statements === false && row.one_year_note === false && row.warranty_checkup_offer === false && row.estimate_followups === false && row.thank_you_queue === true && row.customer_welcome === true && !G.SWITCH.includes('sub_doc_expiry') && ch.indexOf('-portal_docs_notice') >= 0,
       'at go-live: the SWITCH ones ON, the portal-only / other customer ones OFF (even if someone had turned them on)', ch);
     G._D.kvGet = oldGet; G._D.kvPut = oldPut;
     const wsrc = require('fs').readFileSync(path.join(SRC, '_lib/welcome.js'), 'utf8');
