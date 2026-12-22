@@ -75,7 +75,7 @@ try {
   const pubHint = await iv();
   ok('3 🌐 Public: the same section, saying everyone approved sees it and the ticked subs also get the invite', /Everyone approved on bids\.grayco-cs\.com can see a 🌐 public job/.test(pubHint.txt) && /⭐ Add my Preferred group/.test(pubHint.txt), pubHint.txt.slice(0, 200));
   await C.page().click('#gcbp-modal input[name="gcbp-vis"][value="private"]');
-  await C.ev(() => ['HVAC', 'Plumbing'].forEach(t => document.querySelector('#gcbp-modal [data-bp="trade"][data-t="' + t + '"]').click()));
+  await C.ev(() => ['HVAC', 'Plumbing — general (service & repair)'].forEach(t => document.querySelector('#gcbp-modal [data-bp="trade"][data-t="' + t + '"]').click()));
   let st = await ivState();
   ok('4 trades picked → 💡 suggestions in those trades (Pipe Pros, not ticked); the ⭐ HVAC sub comes ticked on a new post; no drywall, no permit office, no dumpster, no ⛔',
     st.sugg.join() === 'plumb@pipe.test' && st.on.join() === 'hvac@cool.test' && st.count === 1, st);

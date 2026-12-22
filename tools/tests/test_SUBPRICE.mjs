@@ -168,9 +168,9 @@ try {
   const c4b = await W.bidsCtx(browser, BUILD, F, 'desktop');
   subRow('u_n', 'office@demonudge.test', { name: 'Nia Demo', company: 'Demo Concrete LLC', trades: ['Concrete'] }); ACC['office@demonudge.test'] = { pw: 'Sub-Pass-N1', id: 'auth-u_n' };
   const N = await page(c4b, 'sub-n');
-  await W.bidsLogin(N, 'office@demonudge.test', 'Sub-Pass-N1'); await N.waitForSelector('[data-sp-banner]', { timeout: 30000 });
-  await N.click('[data-sp-banner-no]'); await sleep(1800);
-  ok('4e "Not now" hides it and keeps that on the profile (no e-mail / text sent)', !(await N.$('[data-sp-banner]')) && !!rowData('users/u_n').spBannerOffAt && dialogs === 0);
+  await W.bidsLogin(N, 'office@demonudge.test', 'Sub-Pass-N1'); await N.waitForSelector('text=/ready to bid|Get ready to bid|W-9/', { timeout: 30000 }); await sleep(1500);
+  /* the "ready to bid" checklist comes first for a sub with papers missing: one box on top, not two */
+  ok('4e a new sub without papers sees the checklist, not the price banner on top of it', !(await N.$('[data-sp-banner]')) && dialogs === 0);
   await c4b.close();
 
   /* ── 5. My Profile (Demo Drywall LLC) ── */

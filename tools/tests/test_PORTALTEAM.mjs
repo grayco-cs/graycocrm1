@@ -381,8 +381,7 @@ let caseyS = '', halS = '';
   await SUBT.after({ crmData: async () => KV, subById: (d, id) => SUB1, core: () => ({ kvListUpdate: async () => ({ ok: true }) }), dbGet: async () => [], subLinkCreate: async () => ({ token: 'a'.repeat(43) }), linkFor: t => 'https://portal.test/#t=' + t,
     sendMail: async (to, subj, html) => { sent.push({ to, html }); return { ok: true }; }, mailHtml: (a, b, c, btn) => String(b) + ' ' + (btn ? btn.href : ''), textReady: () => false, okEmail: e => /@/.test(e), phone10: () => '',
     teamCc: async () => TM.notifyList(['sp:' + P1.id]), portalBase: () => 'https://portal.test' }, { id: 'M1', pid: JOB.id, subId: SUB1.id, side: 'gc', author: 'Sample PM', text: 'Crew on site Monday' });
-  ok('9 a GrayCo message to the sub: the main contact as before (with their link) + Corey (opted in) with a plain sign-in link — never the company\'s link code',
-    sent.length === 2 && sent[0].to === BOSS && /#t=/.test(sent[0].html) && sent[1].to === COREY && !/#t=/.test(sent[1].html) && /portal\.test\//.test(sent[1].html), sent);
+  ok('9 a plain GrayCo message to the sub stays in the portal (owner: subs get e-mail / text only when it is urgent): nobody is e-mailed, no link code goes out', sent.length === 0, sent);
   ok('9 nothing went to a customer by itself in this whole run (every customer e-mail was a sign-in code they asked for or an invite a person clicked)', MAIL.filter(x => (x.to || []).some(t => /samplehome|bigboxbuild/.test(t))).every(x => /code|added you/i.test(x.subject + x.html)), MAIL.filter(x => (x.to || []).some(t => /samplehome|bigboxbuild/.test(t))).map(x => x.subject));
 }
 
@@ -418,10 +417,10 @@ if (!NO_BROWSER) {
   for (const [w, hgt, mob, tag] of [[390, 844, true, 'phone'], [1280, 900, false, 'desk']]) {
     const ctx = await ctxOf(w, hgt, mob), p = await page(ctx);
     await signin(p, BOSS, 'Boss-Pass-111');
-    await p.waitForSelector('#tabs button[data-tab="papers"]', { timeout: 20000 });
-    await p.click('#tabs button[data-tab="papers"]');
+    await p.waitForSelector('#tabs button[data-tab="more"]', { timeout: 20000 });
+    await p.click('#tabs button[data-tab="more"]');
     const card = await p.waitForSelector('#teamCard [data-tm="primary"]', { timeout: 15000 }).catch(() => null);
-    ok('B ' + tag + ': the sub portal\'s Papers → 👥 My team lists the main contact and the coworkers (Corey, Dana, Fred)', !!card && /Corey Coworker/.test(await txt(p, '#teamCard')) && /Dana Domain/.test(await txt(p, '#teamCard')), await txt(p, '#teamCard'));
+    ok('B ' + tag + ': the sub portal\'s ☰ More → 👥 My team lists the main contact and the coworkers (Corey, Dana, Fred)', !!card && /Corey Coworker/.test(await txt(p, '#teamCard')) && /Dana Domain/.test(await txt(p, '#teamCard')), await txt(p, '#teamCard'));
     const nm = 'Pat Page ' + tag;
     await p.click('#tmAdd'); await p.fill('#tmName', nm); await p.fill('#tmEmail', 'pat.' + tag + '@acmedrywall.test'); await p.click('#tmSave');
     const added = await waitFor(async () => /is on your team now/.test(await txt(p, '#teamCard')) && /Pat Page/.test(await txt(p, '#teamCard')));
@@ -439,7 +438,7 @@ if (!NO_BROWSER) {
     await ctx.close();
     /* the customer */
     const c2 = await ctxOf(w, hgt, mob), q = await page(c2);
-    await signin(q, 'casey@samplehome.test', 'casey');
+    await signin(q, 'casey@samplehome.test', 'Casey-Own-77');
     const hc = await q.waitForSelector('#gcpt-card', { timeout: 20000 }).catch(() => null);
     const ct = await txt(q, '#gcpt-card');
     ok('B ' + tag + ': the homeowner\'s Home shows 👥 Household (Hal listed as Removed) — no sub-portal words anywhere on the card', !!hc && /Household/.test(ct) && /Hal Household/.test(ct) && !/sub ?portal|subcontract|bids\.|bid site/i.test(ct), ct);

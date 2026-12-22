@@ -1,0 +1,23 @@
+<script id="gc-patch-oldtable">
+/* __GC_PATCH_OLDTABLE__ (OLDTABLE, 12/22): the old cloud table app_data is never asked and never written — for the main program too.
+   The gate further down (SMALLREADS) says the same, but the main program makes its database connection before that gate exists, so it
+   still read the old table at every start. Its copy of a job is older than the real one (gc_kv); a start-up step then stamped that old
+   copy "changed now" and it replaced the newer job in the cloud: an RFI a PM had just added on the phone was gone. Everything lives in
+   gc_kv. Off: localStorage gc_oldtable_off = '1'. */
+(function(){
+'use strict';
+var W = window; if (W.__gcOldTable) return;
+try { if (W.localStorage && W.localStorage.getItem('gc_oldtable_off') === '1') return; } catch (e) {}
+var inner = W.fetch; if (typeof inner !== 'function') return;
+var ST = W.__gcOldTable = { reads: 0, writes: 0 };
+var f = function(input, init){
+  var url = ''; try { url = typeof input === 'string' ? input : (input && input.url) || String(input || ''); } catch (e) {}
+  if (url.indexOf('/rest/v1/app_data') < 0) return inner.apply(this, arguments);
+  var m = 'GET'; try { m = String((init && init.method) || (input && input.method) || 'GET').toUpperCase(); } catch (e) {}
+  if (m === 'GET' || m === 'HEAD') { ST.reads++; return Promise.resolve(new Response(m === 'HEAD' ? null : '[]', { status: 200, headers: { 'Content-Type': 'application/json' } })); }
+  ST.writes++; return Promise.resolve(new Response(null, { status: 201 }));
+};
+try { Object.keys(inner).forEach(function(k){ f[k] = inner[k]; }); } catch (e) {}
+W.fetch = f;
+})();
+</script>

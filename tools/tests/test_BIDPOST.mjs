@@ -89,8 +89,14 @@ ok('A3 the PM of the job posts it: public, trades, due, scope, specs, link, copi
   && j1().bidDueDate === '2026-12-05' && j1().crmProjectId === 'P1' && j1().postedBy === 'pat@example.com' && j1().plansLinks[0].url === 'https://drive.google.com/sample-plans' && ROWS.get('plans/' + J1).data.items[0].name === 'elevations.pdf' && COPY === 1, j1());
 r = await H.postjob(EST, { pid: 'P1', title: 'Sample Clinic — exterior paint', visibility: 'private', trades: ['Exterior paint'], files: [{ ref: 'sb:crm-files/abc.pdf', name: 'elevations.pdf' }] });
 ok('A3 posting the same job again updates it (same id, no copy of a file already shared); an estimator may', r.ok && !r.created && r.jobId === J1 && j1().visibility === 'private' && COPY === 1 && [...ROWS.values()].filter(x => x.collection === 'jobs' && x.data.crmProjectId === 'P1').length === 1, r);
+/* PRIO10 (owner 12/10): below priority 10 the PM is told to set it first; at 10 it goes on. The gate reads the leads with its own reader — on the same made-up CRM */
+req(path.join(BUILD, 'netlify/functions/_lib/prio10.js'))._D.kv = async keys => SP.kvRead(keys);
+CRM.leads[0].priority = 6;
 r = await H.postjob(PM, { leadId: 'L1', title: '2,500 SF exterior paint', visibility: 'private', trades: ['Paint'], scope: 'Small job: 2,500 SF exterior repaint.' });
-ok('A3 a lead (any type, a small job) can be posted by its PM', r.ok && r.created && ROWS.get('jobs/' + r.jobId).data.crmLeadId === 'L1', r);
+ok('A3 a lead below priority 10 is refused for its PM, with what to do', r.code === 409 && /set it to 10 first/.test(r.error) && r.prio10.priority === 6, r);
+CRM.leads[0].priority = 10;
+r = await H.postjob(PM, { leadId: 'L1', title: '2,500 SF exterior paint', visibility: 'private', trades: ['Paint'], scope: 'Small job: 2,500 SF exterior repaint.' });
+ok('A3 a priority 10 lead (any type, a small job) can be posted by its PM', r.ok && r.created && ROWS.get('jobs/' + r.jobId).data.crmLeadId === 'L1', r);
 const pv = await H.postedView(PM, J1);
 ok('A3 the poster can read it back to edit (trades, scope, links, files)', pv.ok && pv.job.trades.join() === 'Exterior paint' && pv.job.links.length === 1 && pv.job.files.length === 1, pv);
 ok('A3 other staff cannot', (await H.postedView(OTHER, J1)).code === 403);
@@ -136,6 +142,8 @@ cset('projects', [{ id: 'P1', name: 'Sample Clinic Remodel', client: 'Sample Hea
 cset('projectDocs', [{ id: 'D1', pid: 'P1', cat: 'Plans/Drawings', name: 'A1 floor plan.pdf', type: 'application/pdf', size: 2400000, data: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf', date: day },
   { id: 'D2', pid: 'P1', cat: 'Plans/Drawings', name: 'Full plan set — Drive', type: 'link', data: 'https://drive.google.com/sample-full-set', link: 'https://drive.google.com/sample-full-set', date: day }]);
 cset('estimates', [{ id: 'E1', name: 'Sample Clinic Remodel — base', status: 'Draft', pid: 'P1', lines: [{ id: 'H1', desc: 'Paint walls', cost: 2, qty: 3000, cat: 'Paint', type: 'labor', mult: 'type' }], scope: { text: 'Paint all interior walls, 2 coats.', inc: '', exc: '', notes: '' }, settings: {}, jobMult: 'mat', totalCost: 6000, totalCharge: 8500, createdAt: at, savedAt: at, updatedAt: at }]);
+/* the clean-up now also runs ONCE by itself for an admin (gc_autorun_once, per company): already done here, so what is tested is the button */
+cset('gc_autorun_once', { v: 1, bidcleanup: { at, by: 'system', ok: true }, restoreprio: { at, by: 'system', ok: true } });
 const JOBS = [
   { id: 'J_auto1', title: 'Sample Lead Ann', status: 'draft', visibility: 'draft', draft: true, due: '', invited: 0, bids: 0, plans: 0, auto: true },
   { id: 'J_auto2', title: 'Sample Lead Bo', status: 'draft', visibility: 'draft', draft: true, due: '', invited: 0, bids: 0, plans: 0, auto: true },
@@ -164,11 +172,12 @@ const SYNC = { ok: true, events: [], unread: {}, links: {}, waiting: [], codes: 
     papers: { w9: { says: true }, gl: { ok: true, exp: '2027-01-15', url: 'https://example.com/gl2.pdf' }, wc: { says: true, exempt: true }, licenses: [], ready: false } }] };
 await A.ctx.route('**/.netlify/functions/portal-access*', async rt => { const b = JSON.parse(rt.request().postData() || '{}'); return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.action === 's-sync' ? SYNC : { ok: true }) }); });
 await signIn(A, 'wjohnson@grayco-cs.com', 15000); await sleep(7000);
-const wait = async (c, f, arg, ms = 20000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await c.ev(f, arg).catch(() => null); if (v) return v; await sleep(300); } return v; };
+const wait = async (c, f, arg, ms = 45000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await c.ev(f, arg).catch(() => null); if (v) return v; await sleep(300); } return v; };
 ok('B0 patch BIDPOST is loaded', !!(await wait(A, () => !!window.__GC_PATCH_BIDPOST__ && !!window._gcBidPost, null, 120000)));   /* TIMING: the big page is still parsing after sign-in — poll */
 /* B1 the tab: 🧹 Clean up → only the real job */
 await A.ev(() => { try { localStorage.setItem('gc_bp_mode:wjohnson@grayco-cs.com', 'crm'); } catch (e) {} window._setView('bidportal'); });
-await wait(A, () => document.querySelector('#gc-sys-bp-mount [data-sys-auto]'));
+await wait(A, () => document.querySelector('#gc-sys-bp-mount [data-sys-auto]') && document.querySelectorAll('#gc-sys-bp-mount tr[data-sys-job]').length >= 5, null, 90000);
+if (!(await A.ev(() => !!document.querySelector('#gc-sys-bp-mount tr[data-sys-job="J_auto1"]')))) console.log('the tab shows:', JSON.stringify(await A.ev(() => { const m = document.getElementById('gc-sys-bp-mount'); return { mode: Object.keys(localStorage).filter(k => /gc_bp_mode/.test(k)).map(k => k + '=' + localStorage.getItem(k)), me: (window.__GC_AUTH__ || {}).email, m: m ? m.innerText.slice(0, 700) : 'no mount', h: [...document.querySelectorAll('h1,h2')].filter(h => h.offsetParent).map(h => h.textContent).slice(0, 6) }; })));
 const b1 = await A.ev(() => ({ rows: [...document.querySelectorAll('#gc-sys-bp-mount tr[data-sys-job]')].map(r => r.getAttribute('data-sys-job')), btn: (document.querySelector('#gc-sys-bp-mount [data-sys="cleanup"]') || {}).textContent, autoTxt: /auto-added/.test(document.querySelector('#gc-sys-bp-mount tr[data-sys-job="J_auto1"]').textContent) }));
 ok('B1 before: the auto-added jobs are listed as "🤖 auto-added", with "🧹 Clean up auto-added jobs (4)"', b1.rows.length === 5 && b1.btn === '🧹 Clean up auto-added jobs (4)' && b1.autoTxt, b1);
 await shot(A, '01_bidportal_before_cleanup');
@@ -229,7 +238,7 @@ ok('no page errors (admin)', !errs.length, errs);
 const P = await computer('sbiffle@grayco-cs.com', { build: BUILD });
 const errs2 = []; P.page().on('pageerror', e => errs2.push(String(e.message).slice(0, 200)));
 await route(P, 'sbiffle@grayco-cs.com');
-await signIn(P, 'sbiffle@grayco-cs.com', 15000); await sleep(7000);
+await signIn(P, 'sbiffle@grayco-cs.com', 15000); await wait(P, () => !!window._gcBidPost && (window._crm.projects || []).some(p => p.id === 'P1'), null, 90000); await sleep(3000);   /* a busy machine: the page's last scripts come later than the sign-in */
 const pm = await P.ev(() => ({ me: window._gcBidPost.state(), p1: window._gcBidPost.canPost({ pid: 'P1' }), p2: window._gcBidPost.canPost({ pid: 'P2' }) }));
 ok('B6 a PM sees 📢 on their own job (P1, PM Sam Biffle) — not on another PM\'s job (P2)', pm.p1 === true && pm.p2 === false, pm);
 ok('no page errors (PM)', !errs2.length, errs2);

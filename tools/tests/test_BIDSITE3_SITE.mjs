@@ -30,7 +30,7 @@ putRow('users', 'st_owner', { id: 'st_owner', email: 'owner@grayco-cs.com', name
 putRow('users', 'u_a', { id: 'u_a', role: 'sub', approved: true, email: 'a@sub.test', name: 'Alex Alpha', company: 'Alpha Drywall', trades: ['Drywall'], authUserId: 'auth-u_a' }, { user_id: 'u_a', email: 'a@sub.test' });
 putRow('users', 'u_sup', { id: 'u_sup', role: 'supplier', approved: true, email: 'q@supply.test', name: 'Sam Supply', company: 'Demo Supply', authUserId: 'auth-u_sup' }, { user_id: 'u_sup', email: 'q@supply.test' });
 ACC['owner@grayco-cs.com'] = { pw: 'Admin-Pass-1', id: 'auth-owner' }; ACC['a@sub.test'] = { pw: 'Sub-Pass-1', id: 'auth-u_a' }; ACC['q@supply.test'] = { pw: 'Sup-Pass-1', id: 'auth-u_sup' };
-const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_owner', estimatorId: 'st_owner', grayCoRole: 'gc', tradesSought: 'Drywall', createdAt: now }, x), { job_id: id });
+const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_owner', estimatorId: 'st_owner', grayCoRole: 'gc', tradesSought: 'Drywall', createdAt: now, postedAt: now /* patch PORTALONLY: the staff list shows only jobs a person put on the portal */ }, x), { job_id: id });
 job('J_PUB', { title: 'Clinic Drywall Demo', address: '1 Demo Rd', suppliersCanQuote: true, materialList: '200 sheets 5/8 Type X @ $14.50 ea\n40 boxes screws', budget: 250000 });
 job('J_PRIV', { title: 'Private Fit-out Demo', visibility: 'private' });
 putRow('bids', 'b_a', { id: 'b_a', jobId: 'J_PUB', userId: 'u_a', userEmail: 'a@sub.test', userCompany: 'Alpha Drywall', amount: 61000 }, { job_id: 'J_PUB', user_id: 'u_a' });
@@ -62,7 +62,7 @@ try {
   await A.click('button:has-text("Bid site e-mails")');
   await A.waitForSelector('[data-bidmail-sw="lost"]', { timeout: 15000 });
   const sw = await A.evaluate(() => Array.from(document.querySelectorAll('[data-bidmail-sw]')).map(i => [i.getAttribute('data-bidmail-sw'), i.checked]));
-  ok('4 📧 Bid site e-mails: six switches — invite / accepted / won-not-used / bid-due reminders ON (BIDREMIND2); we-lost / addendum OFF', JSON.stringify(sw) === JSON.stringify([['invite', true], ['accepted', true], ['wonNotUsed', true], ['lost', false], ['addendum', false], ['dueSoon', true]]), sw);
+  ok('4 📧 Bid site e-mails: six switches — invite / accepted / bid-due reminders ON (BIDREMIND2); won-not-used (SUBREVIEW, owner 12/14: never sent) / we-lost / addendum OFF', JSON.stringify(sw) === JSON.stringify([['invite', true], ['accepted', true], ['wonNotUsed', false], ['lost', false], ['addendum', false], ['dueSoon', true]]), sw);
   await shot(A, 'bs3_bidmail');
   await A.click('[data-bidmail-sw="addendum"]');
   ok('5 turning "Addendum posted" on is saved', await until(() => { const r = rowData('settings/bidmail'); return r && r.switches && r.switches.addendum === true && r.switches.lost === false; }), rowData('settings/bidmail'));

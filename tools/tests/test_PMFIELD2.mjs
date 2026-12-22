@@ -201,6 +201,8 @@ try {
   await a.page().click('#gc-pj-sh [data-pj-save]');
   const rf = await H.waitFor(a, () => { const p = (window._crm.projects || []).find(x => x.id === 'P1'); return p && (p.rfis || []).find(r => r.subject === 'Header size over the opening'); }, null, 8000);
   ok(rf && rf.status === 'open' && rf.n === 'RFI-2' && rf.to === 'Engineer', 'RFI-2 saved on the job', rf);
+  { const inCloud = () => ((H.cget('projects') || []).find(x => x.id === 'P1') || {}).rfis || []; let hit = false; for (let i = 0; i < 40 && !hit; i++) { hit = inCloud().some(r => r.subject === 'Header size over the opening'); if (!hit) await H.sleep(500); }
+    ok(hit, 'the new RFI reaches the cloud (the office sees it)', inCloud().map(r => [r.n, r.subject])); }
   await H.waitFor(a, () => /RFI-2/.test((document.getElementById('gc-pj-sh') || {}).innerText || ''), null, 4000);
   await SHOT(a, '7b_rfis.png');
   await a.page().click('#gc-pj-sh [data-pj="rfiview:' + rf.id + '"]'); await H.waitFor(a, () => !!document.querySelector('#gc-pj-ra'), null, 4000);
@@ -276,6 +278,7 @@ try {
   try { const cdp = await d.page().context().newCDPSession(d.page()); await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false }); } catch (e) {}
   await H.signIn(d, OW, 9000);
   await H.waitFor(d, () => !!document.getElementById('gc-pj-mv'), null, 60000);
+  await H.waitFor(d, () => (((window._crm.projects || []).find(x => x.id === 'P1') || {}).rfis || []).length >= 2, null, 20000); await sleep(3000);   /* the desk has the phone's RFI before the tap */
   const mv = await d.ev(() => (document.getElementById('gc-pj-mv') || {}).innerText || '');
   ok(/2 old RFIs/.test(mv) && /Move 2 old RFIs to the job/.test(mv), 'a browser with old hub RFIs: one offer — "Move 2 old RFIs to the job" (nothing moved by itself)', mv);
   ok(await d.ev(() => !((window._crm.projects || []).find(x => x.id === 'P1').rfis || []).some(r => r.legacyId)), '…nothing moved before the tap');

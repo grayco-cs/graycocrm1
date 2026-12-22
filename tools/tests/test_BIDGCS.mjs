@@ -29,8 +29,10 @@ if (!build) { console.error('usage: node test_BIDGCS.mjs <dir with index.html> [
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 1200) : '')); } };
 const mail = id => Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === id);
 const PH = W.phLead();
+/* the made-up bids are always still open: a bid whose due date has passed leaves the open Leads list (the world's fixed December dates ran out) */
+const DUE = new Date(Date.now() + 9 * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); PH.bidDue = DUE + 'T14:00'; (PH.gcs || []).forEach(g => { g.due = DUE; });
 const PH2 = { id: 'LEADIN-bidgcs-sb2', inboxId: 'LI-bidgcs-sb2', name: 'Delta Storage Warehouse Roof', city: 'Crossroads', state: 'TN', source: 'Other', leadKind: 'Commercial', type: 'Commercial Reno', stage: 'New Lead', origin: 'email',
-  bidDue: '2026-12-16', dueToCompany: 'STANDARD BUILDERS INC', gcs: [{ key: 'standard', name: 'STANDARD BUILDERS INC', source: 'Other', link: '', due: '2026-12-16', trades: [], packages: [] }],
+  bidDue: DUE, dueToCompany: 'STANDARD BUILDERS INC', gcs: [{ key: 'standard', name: 'STANDARD BUILDERS INC', source: 'Other', link: '', due: DUE, trades: [], packages: [] }],
   emails: [{ from: 'office@standardbuilders.example', fromName: 'Standard Builders', subject: 'Delta Storage roof' }], estimator: 'Demo Estimator', createdAt: '2026-11-28T15:00:00Z', updatedAt: '2026-11-28T15:00:00Z' };
 function world(){
   resetCloud();

@@ -156,14 +156,16 @@ try {
   AUTO._t.setStore({ get: async k => k === AUTO.KEY ? Object.assign(AUTO.defaults(), { staff_text_alerts: true, lead_good_text: false, lead_qualify_text: false }) : null, put: async () => true });
   const BI = require(path.join(FN, 'bid-inbox.js'));
   W.H.cset('users', (W.H.cget('users') || []).map(u => Object.assign({}, u, { cell: String(u.phone || '').replace(/\D/g, '') })));
-  const T2 = tokOf(OWN);
+  const T2 = tokOf(OWN), SAID = [];
   for (const l of INBOX) { const b = Object.assign({}, l); const man = b.__manual; delete b.__manual;
-    await BI.handler({ httpMethod: 'POST', queryStringParameters: { notify: '1' }, headers: { authorization: 'Bearer ' + T2, origin: 'https://crm.grayco-cs.com' }, body: JSON.stringify({ lead: b, manual: man }) }).catch(e => ({ e })); }
+    const rr = await BI.handler({ httpMethod: 'POST', queryStringParameters: { notify: '1' }, headers: { authorization: 'Bearer ' + T2, origin: 'https://crm.grayco-cs.com' }, body: JSON.stringify({ lead: b, manual: man }) }).catch(e => ({ body: String(e && e.stack || e) })); SAID.push([b.id, b.pm, man, String(rr && rr.body || '').slice(0, 500)]); }
   let tl0 = W.H.cget('gc_text_log'); if (typeof tl0 === 'string') { try { tl0 = JSON.parse(tl0); } catch (e) {} } if (tl0 && !Array.isArray(tl0)) tl0 = tl0.v || tl0.list || tl0.items || Object.values(tl0);
   const tl = (Array.isArray(tl0) ? tl0 : []).filter(x => x && x.type === 'assigned');
-  if (!tl.length) console.log('gc_text_log:', JSON.stringify(W.H.cget('gc_text_log')).slice(0, 600));
-  const one = id => tl.filter(x => x.leadId === id).length;
-  ok('3f (replayed through the real ASGTEXT path) ONE assignment text for the approved PM on LA, and one for Demo PM on LD (sent or held to 7 AM)', one('LA') === 1 && one('LD') === 1 && !tl.some(x => x.leadId === 'LC'), { tl: tl.map(x => [x.leadId, x.to || x.name, x.held]), sms: SMS.map(x => [x.To, String(x.Body).slice(0, 60)]), n: INBOX.length });
+  /* ASSIGNTEXT2 (one new-lead text per person and role across a lead and its linked bid job): the bid job's own text (job.assignTexted, stamped only when
+     it went or was held) counts; the lead's report is then told "already" — so the two together are exactly one */
+  const jobTxt = (jid, e) => Object.keys((rowData('jobs/' + jid) || {}).assignTexted || {}).filter(k => k === 'pm:' + e).length;
+  const one = (id, jid, e) => tl.filter(x => x.leadId === id).length + jobTxt(jid, e);
+  ok('3f (replayed through the real ASGTEXT path) ONE assignment text for the approved PM on LA, and one for Demo PM on LD (by the lead or its bid job; sent or held to 7 AM); none on the declined LC', one('LA', 'j_a', PM2) === 1 && one('LD', 'j_d', PM) === 1 && !tl.some(x => x.leadId === 'LC') && !jobTxt('j_c', PM2), { tl: tl.map(x => [x.leadId, x.to || x.name, x.held]), job: ['j_a', 'j_c', 'j_d'].map(k => [k, (rowData('jobs/' + k) || {}).assignTexted]), said: SAID, n: INBOX.length });
   globalThis.fetch = f0;
 }
 

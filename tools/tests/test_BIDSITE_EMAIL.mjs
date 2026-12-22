@@ -31,8 +31,10 @@ const F = W.fns(BUILD);
 const BI = require(path.join(BUILD, 'netlify/functions/bid-inbox.js'));
 /* STALE (patch MAILGUARD): bids@ quarantines an unknown sender (guard 'unknown') until an admin approves the sender once — these made-up
    subs were approved before (the approved-senders list mg_known as the guard reads it) */
+const GKV = {}; let LAST = null;   /* LAST: the whole e-mail, as the mail service gives it again when a held one is released */
 { const MG = require(path.join(BUILD, 'netlify/functions/_lib/mailguard.js')), r0 = MG.D.read;
-  MG.D.read = async k => k === MG.KEYS.known ? { v: ['demoelectric', 'demofixture', 'democarpet', 'democoncrete', 'demodrywall', 'demoinsul', 'demopaint', 'demoprosupply', 'demoroof', 'demowin'].map(d => ({ v: '@' + d + '.test', boxes: ['bids'] })) } : r0(k); }
+  MG.D.read = async k => k === MG.KEYS.known ? { v: ['demoelectric', 'demofixture', 'democarpet', 'democoncrete', 'demodrywall', 'demoinsul', 'demopaint', 'demoprosupply', 'demoroof', 'demowin'].map(d => ({ v: '@' + d + '.test', boxes: ['bids'] })) } : k in GKV ? { exists: true, v: JSON.parse(JSON.stringify(GKV[k])), at: '' } : r0(k);
+  MG.D.cas = async (k, fn) => { const n = fn(GKV[k] == null ? null : JSON.parse(JSON.stringify(GKV[k]))); if (n !== undefined) GKV[k] = n; return { ok: true, value: GKV[k] }; }; }   /* the guard's own table, in memory */
 const call = async (tok, body) => { const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', authorization: tok ? 'Bearer ' + tok : '', 'x-nf-client-connection-ip': '10.9.' + Math.floor(Math.random() * 200) + '.1' }, body: JSON.stringify(body) }); let b = {}; try { b = JSON.parse(r.body); } catch (e) {} return { code: r.statusCode, b }; };
 const tokOf = e => { const t = 'tk-' + crypto.randomBytes(4).toString('hex'); TOK[t] = e; return t; };
 
@@ -64,8 +66,9 @@ const body = p => p.evaluate(() => document.body.innerText);
 async function openJob(P, title){ await P.waitForSelector('h3:has-text("' + title + '")', { timeout: 30000 }); await P.click('h3:has-text("' + title + '")'); await P.waitForSelector('text=Plans & Documents', { timeout: 20000 }); }
 
 const mailIn = async (from, subject, text, files, mid) => { if (BI._test.resetKvTable) BI._test.resetKvTable();
-  const r = await BI._test.processEvent({ type: 'email.received', data: { from, to: ['bids@grayco-cs.com'], subject, text, message_id: mid, created_at: new Date().toISOString(),
-    attachments: (files || []).map(f => ({ filename: f.name, content_type: 'application/pdf', content: f.buf.toString('base64'), size: f.buf.length })) } }, { inline: true });
+  LAST = { from, to: ['bids@grayco-cs.com'], subject, text, message_id: mid, created_at: new Date().toISOString(),
+    attachments: (files || []).map(f => ({ filename: f.name, content_type: 'application/pdf', content: f.buf.toString('base64'), size: f.buf.length })) };
+  const r = await BI._test.processEvent({ type: 'email.received', data: LAST }, { inline: true });
   return r && r.body; };
 const em = () => ((DB.lkv.get('gc_sub_bids_email') || {}).value || []);
 const byFrom = e => em().find(x => x.sub && x.sub.email === e) || null;
@@ -80,8 +83,13 @@ try {
   const e2 = byFrom('rita@demoroof.test');
   ok('2 a Gmail forward by GrayCo staff → the ORIGINAL sender (a CRM sub) is the bidder, the forwarder noted, matched, the PDF kept; staff is never the bidder', !!e2 && e2.jobId === BT && !!e2.fwdBy && e2.fwdBy.email === OWN && e2.sub.name === 'Rita Roof' && (e2.files || []).length === 1 && !em().some(x => x.sub && /grayco-cs\.com$/.test(x.sub.email)), { r2, e2 });
   const r3 = await mailIn('Estimating <estimating@grayco-cs.com>', 'FW: Belltower Club painting - revised number', 'Please add this one.\n\n________________________________\nFrom: Pete Brush <pete@demopaint.test>\nSent: Wednesday, December 2, 2026 3:10 PM\nTo: Estimating <estimating@grayco-cs.com>\nSubject: Belltower Club painting - revised number\n\nRevised price for the Belltower Club painting: $12,000. Updated PDF attached.\n', [{ name: 'paint-revised.pdf', buf: W.PDF('PAINT2') }], '<j3@demo.test>');
+  /* STALE (patch MAILGUARD, r233): a GrayCo address that is not on the active team list (a shared mailbox, somebody who left) is held like any
+     other unknown sender — nothing lost, nothing guessed; an admin approves it once (🛡 Security) and the held e-mail goes through */
+  const MG = require(path.join(BUILD, 'netlify/functions/_lib/mailguard.js')), held = (((await MG.D.read(MG.KEYS.q)) || {}).v || []).filter(x => x.status === 'held' && x.from === 'estimating@grayco-cs.com');
+  ok('3a a GrayCo address that is not on the active team is held for an admin first (kept, not on a job yet)', !!r3 && r3.quarantined === true && held.length === 1 && !byFrom('pete@demopaint.test'), { r3, held: held.length });
+  const rel = await MG.act({ op: 'approve', id: (held[0] || {}).id }, { name: 'Demo Owner' }, { run: (rec, evt) => { if (BI._test.resetKvTable) BI._test.resetKvTable(); return BI._test.processEvent(Object.assign({}, evt, { data: LAST }), { inline: true }).then(r => r && r.body); } });
   const e3 = byFrom('pete@demopaint.test');
-  ok('3 an Outlook forward by another GrayCo address (by domain, never by name) → the original sender (on the bid site) is the bidder, matched', !!e3 && e3.jobId === BT && !!e3.fwdBy && e3.fwdBy.email === 'estimating@grayco-cs.com' && (e3.files || []).length === 1, { r3, e3 });
+  ok('3 an Outlook forward by another GrayCo address (by domain, never by name) → the original sender (on the bid site) is the bidder, matched', !!e3 && e3.jobId === BT && !!e3.fwdBy && e3.fwdBy.email === 'estimating@grayco-cs.com' && (e3.files || []).length === 1, { r3, rel, e3 });
   const r4 = await mailIn('Demo Owner <owner@grayco-cs.com>', 'Fwd: flatwork proposal', '---------- Forwarded message ---------\nFrom: Una Slab <una@democoncrete.test>\nDate: Wed, Dec 2, 2026\nSubject: flatwork proposal\n\nOur proposal for the flatwork is $9,900.\n', [], '<j4@demo.test>');
   const e4 = byFrom('una@democoncrete.test');
   ok('4 a forwarded bid that names no job stays UNMATCHED (the CRM list), never put on a job by a guess', !!e4 && !e4.jobId && e4.status === 'unmatched' && !!e4.fwdBy, { r4, e4 });

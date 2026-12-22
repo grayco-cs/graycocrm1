@@ -59,7 +59,7 @@ putRow('users', 'u_a', { id: 'u_a', role: 'sub', approved: true, email: 'al@alph
 putRow('users', 'u_b', { id: 'u_b', role: 'sub', approved: true, email: 'bo@bravo.test', name: 'Bo Bravo', company: 'Bravo Walls', trades: ['Drywall'], authUserId: 'auth-u_b' }, { user_id: 'u_b', email: 'bo@bravo.test' });
 ACC[OWN] = { pw: 'Admin-Pass-1', id: 'auth-owner' }; ACC['al@alpha.test'] = { pw: 'Sub-Pass-1', id: 'auth-u_a' }; ACC['bo@bravo.test'] = { pw: 'Sub-Pass-2', id: 'auth-u_b' };
 [OWN, EVE, PAT, 'al@alpha.test', 'bo@bravo.test'].forEach(e => { TOK['tok-' + e] = e; });
-const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(8), bidDueTime: '14:00', tradesSought: 'Drywall', createdAt: now }, x), { job_id: id });
+const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(8), bidDueTime: '14:00', tradesSought: 'Drywall', createdAt: now, postedAt: now /* patch PORTALONLY: the staff list shows only jobs a person put on the portal */ }, x), { job_id: id });
 job('JA', { title: 'Addenda Edit Demo', address: '9 Addenda Way' });
 /* the sub portal: Alpha's session */
 const SESS = 'S'.repeat(43), sha = b => crypto.createHash('sha256').update(b).digest('hex');
@@ -144,10 +144,11 @@ if (!NOB) {
     ok('B3 💾 Save → saved on the server (text, the new file in, the old one in the history only)', await until(() => { const a = ad(1); return a.text === 'Door hardware sets 4–6; frames HM.' && a.files.length === 1 && /frames/.test(a.files[0].name) && a.history.length === 5 && a.history[4].files.some(f => f.fileRef === f2); }, 20000), ad(1));
     const b4 = await until(async () => /frames HM/.test(await A.textContent('[data-addendum="1"]').catch(() => '')) && !(await A.$('[data-addedit="form"]')), 15000);
     ok('B4 the form closes and the card shows the new text', b4, b4 ? '' : await A.textContent('[data-addendum="1"]').catch(e => e.message));
+    const BIDES = require(path.join(BUILD, 'bid-es.js'));
     /* "Now due": the job's date moved after the addendum (📂 Manage → 📝 Details) */
     await hub(OWN, { op: 'details', jobId: 'JA', due: DAY(14), dueTime: '14:00' });
     await A.reload(); await A.waitForSelector('h3:has-text("Addenda Edit Demo")', { timeout: 30000 }).catch(() => {}); await A.click('h3:has-text("Addenda Edit Demo")').catch(() => {});
-    ok('B5 the card keeps "Bid due date changed to ' + DAY(12) + ' 14:00" as history and adds "Now due: ' + DAY(14) + ' 14:00"', await A.waitForSelector('[data-nowdue="1"]', { timeout: 15000 }).then(async () => /Now due:\s*/.test(await A.textContent('[data-nowdue="1"]')) && (await A.textContent('[data-nowdue="1"]')).includes(DAY(14)) && (await A.textContent('[data-addendum="1"]')).includes(DAY(12) + ' 14:00'), () => false));
+    ok('B5 the card keeps "Bid due date changed to ' + DAY(12) + ' 14:00" as history and adds "Now due: ' + DAY(14) + ' 14:00"', await A.waitForSelector('[data-nowdue="1"]', { timeout: 15000 }).then(async () => /Now due:\s*/.test(await A.textContent('[data-nowdue="1"]')) && (await A.textContent('[data-nowdue="1"]')).includes(BIDES.date(DAY(14), 'en')) /* patch BIDES: the site writes dates the page's way (1/5/2027) */ && (await A.textContent('[data-addendum="1"]')).includes(DAY(12) + ' 14:00'), () => false));
     /* the sub (phone): asked to acknowledge again */
     const S = await page(await W.bidsCtx(browser, BUILD, F, 'phone'));
     await W.bidsLogin(S, 'al@alpha.test', 'Sub-Pass-1');

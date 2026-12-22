@@ -143,7 +143,7 @@ job('JDB', { title: 'Sample Reverse Due', leadInbox: { id: 'LI-rev1' }, createdB
 /* ═══════════════════ C. the CRM → B. the bid site ═══════════════════ */
 /* the owner's case: a Lead Inbox job showing the old day; the lead's bid date changed to the new day in the CRM (✏️ Fix) an hour ago */
 const FIRE = 'JFIRE', FT = 'Sample Ct Apartment Fire';
-job(FIRE, { title: FT, address: '2817 Sample Ct', leadInbox: { id: 'LI-fire1', source: 'email' }, createdBy: 'lead-inbox', bidDueDate: OLD, bidDueTime: '14:00', addenda: [{ num: 1, date: DAY(-3), title: 'Addendum #1', text: 'Revised scope.', files: [], publishedAt: ago(70) }] });
+job(FIRE, { title: FT, address: '2817 Sample Ct', leadInbox: { id: 'LI-fire1', source: 'email' }, createdBy: 'lead-inbox', postedAt: ago(71) /* patch PORTALONLY: the staff list shows only jobs a person put on the portal */, bidDueDate: OLD, bidDueTime: '14:00', addenda: [{ num: 1, date: DAY(-3), title: 'Addendum #1', text: 'Revised scope.', files: [], publishedAt: ago(70) }] });
 await bid('al@alpha.test', 'save', { key: 'activity', upsert: [{ id: 'a_fire1', jobId: FIRE, kind: 'view' }] });
 W.H.cset('leads', [{ id: 'LEADIN-rev1', inboxId: 'LI-rev1', name: 'Sample Reverse Due', type: 'Commercial', stage: 'Bidding', bidDue: DAY(4) + 'T11:00', bidDueManual: true, bidDueAt: ago(3), dueToCompany: 'Sample GC', createdAt: ago(96), updatedAt: ago(3) }, { id: 'LEADIN-fire1', inboxId: 'LI-fire1', name: FT, type: 'Insurance', stage: 'Bidding', source: 'Lead Inbox', bidDue: NEW + 'T14:00', bidDueWas: OLD + 'T14:00', bidDueManual: true, bidDueBy: 'Demo Owner', bidDueAt: ago(1), dueToCompany: 'Sample Owner LLC', createdAt: ago(96), updatedAt: ago(1) }]);
 if (!NOB) {
@@ -169,7 +169,7 @@ if (!NOB) {
     SPH.poCacheClear(); await hubList();
     ok('C8 … and the pair is in step again (no more rename asked)', rowData('jobs/JR').nameSync && !rowData('jobs/JR').nameSync.want && rowData('jobs/JR').nameSync.project === PN1, rowData('jobs/JR').nameSync);
     /* the due date the other way: set on the bid portal after the lead's → the lead */
-    ok('C9 a due date a person set on the bid portal (newer than the lead\'s) → the CRM lead\'s bid date', await until(() => ((W.H.cget('leads') || []).find(x => x.id === 'LEADIN-rev1') || {}).bidDue === DAY(6) + 'T11:00', 30000), (W.H.cget('leads') || []).find(x => x.id === 'LEADIN-rev1'));
+    ok('C9 a due date a person set on the bid portal (newer than the lead\'s) → the CRM lead\'s bid date', await until(() => ((W.H.cget('leads') || []).find(x => x.id === 'LEADIN-rev1') || {}).bidDue === DAY(6) + 'T11:00', 30000), { cloud: (W.H.cget('leads') || []).find(x => x.id === 'LEADIN-rev1'), page: await C.ev(() => ({ lead: (((window._crm || {}).leads || []).find(l => l.id === 'LEADIN-rev1') || {}).bidDue, kit: ((window._gcLeadsHubKit && window._gcLeadsHubKit.all() || []).find(l => l.id === 'LEADIN-rev1') || {}).bidDue, setDue: typeof (window._gcLA || {}).setDue })) });
     await sleep(3000);
     ok('C10 … with no echo back to the job (it is not moved again)', rowData('jobs/JDB').bidDueDate === DAY(6) && !rowData('jobs/JDB').dueNotify, rowData('jobs/JDB'));
     ok('C6 no page errors (CRM)', !C.errs.length, C.errs.slice(0, 5));
@@ -178,7 +178,7 @@ if (!NOB) {
     /* the bid site, a sub on a phone */
     const S = await (await W.bidsCtx(browser, BUILD, F, 'phone')).newPage(); S.on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
     await S.goto('https://bids.test/'); await W.bidsLogin(S, 'al@alpha.test', 'Sub-Pass-1');
-    await S.waitForSelector('h3:has-text("' + FT + '")', { timeout: 30000 });
+    await S.waitForSelector('h3:has-text("' + FT + '")', { timeout: 60000 }).catch(async e => { console.log('the sub\'s screen:', (await S.evaluate(() => document.body.innerText).catch(() => '')).slice(0, 1500)); throw e; });
     const want = await S.evaluate(d => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), 12).toLocaleDateString(), NEW);
     const card = await S.evaluate(t => { const h = [...document.querySelectorAll('h3')].find(x => x.textContent.includes(t)); let c = h; for (let i = 0; i < 6 && c && !/Due /.test(c.innerText); i++) c = c.parentElement; return c ? c.innerText : ''; }, FT);
     ok('B1 the bid site list card: "Due ' + want + '" (not ' + mdy(OLD) + ')', card.includes('Due ' + want) && !card.includes(mdy(OLD)), card.slice(0, 300));

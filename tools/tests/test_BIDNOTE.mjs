@@ -47,6 +47,9 @@ delete process.env.PORTAL_MAIL_OFF;
 const F = W.fns(BUILD);
 const BI = require(path.join(BUILD, 'netlify/functions/bid-inbox.js'));
 const PA = require(path.join(BUILD, 'netlify/functions/portal-access.js'));
+/* STALE (patch MAILGUARD): bids@ holds an unknown sender until an admin approves the sender once — the made-up electrician and the stranger were approved before */
+{ const MG = require(path.join(BUILD, 'netlify/functions/_lib/mailguard.js')), r0 = MG.D.read;
+  MG.D.read = async k => k === MG.KEYS.known ? { v: ['demoelectric', 'demoother'].map(d => ({ v: '@' + d + '.test', boxes: ['bids'] })) } : r0(k); }
 let ipN = 0; const ip = () => '10.7.' + Math.floor(++ipN / 250) + '.' + (ipN % 250);
 const call = async (tok, body) => { const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', authorization: tok ? 'Bearer ' + tok : '', 'x-nf-client-connection-ip': ip() }, body: JSON.stringify(body) }); let b = {}; try { b = JSON.parse(r.body); } catch (e) {} return { code: r.statusCode, b }; };
 const tokOf = e => { const t = 'tk-' + crypto.randomBytes(4).toString('hex'); TOK[t] = e; return t; };
@@ -113,6 +116,15 @@ const C = await W.H.computer(OWN, { build: BUILD });
 try {
   /* ══ A. a portal bid ══ */
   const m0 = MAIL.length, s0 = SMS.length;
+  /* A0 the owner's rule (patch SUBQUIET, 12/9: "Don't send a bunch of e-mails to subs. They use the portal … just when it's urgent"): a note on a bid
+     is not on the 📬 Urgent for subs list until he puts it there */
+  putRow('users', 'u_dan', { id: 'u_dan', role: 'sub', approved: true, authUserId: 'auth-u_dan', emailVerifiedAt: ago(500), email: 'dan@demotile.test', name: 'Dan Tile', company: 'Demo Tile LLC', phone: '9015550144', trades: ['Tile'] }, { user_id: 'u_dan', email: 'dan@demotile.test' });
+  putRow('jobs', 'j_tile_demo', { id: 'j_tile_demo', title: 'Lakeside Tile Demo', status: 'closed', visibility: 'private', draft: false, bidDueDate: DAY(6), tradesSought: 'Tile', pmId: 'st_own', estimatorId: 'st_own', postedAt: ago(400), postedBy: OWN, createdAt: ago(400), plans: [] }, { job_id: 'j_tile_demo' });
+  putRow('bids', 'b_dan', { id: 'b_dan', jobId: 'j_tile_demo', userId: 'u_dan', userName: 'Dan Tile', userCompany: 'Demo Tile LLC', userEmail: 'dan@demotile.test', userPhone: '9015550144', amount: 8000, trade: 'Tile', scope: 'Tile', docs: [], submittedAt: ago(90) }, { job_id: 'j_tile_demo', user_id: 'u_dan' });
+  const a0 = await note('add', OT, { id: 'b_dan', text: 'Is grout included?' });
+  ok('A0 not on the owner\'s urgent list (the default) → the note is on the bid and in the sub\'s 🔔, NO e-mail and NO text, and staff is told so', a0.code === 200 && !!rowData('duenotes/bidnote__j_tile_demo__u_dan') && MAIL.length === m0 && SMS.length === s0 && a0.b.sent.notice === true && /e-mail: portal only/.test(JSON.stringify(a0.b.sent.why)) && /text: portal only/.test(JSON.stringify(a0.b.sent.why)), a0.b);
+  /* from here on the owner has put "Note / question on their bid" on his urgent list (no quiet hours, so the clock of the test machine does not matter) */
+  await require(path.join(BUILD, 'netlify/functions/_lib/subnotify.js')).save({ kinds: { bid_note: true }, quietFrom: 0, quietTo: 0 }, OWN);
   const a1 = await note('add', OT, { id: 'b_ann', chips: ['Please confirm labor is included'], text: 'Jordan asks: is the corner bead in your number?' });
   const ann = rowData('bids/b_ann');
   ok('A1 staff comments on a portal bid (quick note + words) → kept ON the bid, who / when', a1.code === 200 && (ann.comments || []).length === 1 && /labor is included/.test(ann.comments[0].text) && /corner bead/.test(ann.comments[0].text) && ann.comments[0].by === OWN && !!ann.comments[0].at, a1);
@@ -181,7 +193,7 @@ try {
   const ee = byFrom('eli@demoelectric.test'), ek = 'em_' + ee.id;
   const c1 = await note('add', OT, { id: ek, chips: ['Please confirm exclusions'] });
   const elm = mailTo('eli@demoelectric.test');
-  ok('C1 no account anywhere → ONE e-mail to the original sender with the job\'s sign-up link (invite, linked to this job); no 🔔 row', c1.code === 200 && elm.length === 1 && /\?invite=[a-f0-9]{32}&amp;job=j_belltower_demo|\?invite=[a-f0-9]{32}&job=j_belltower_demo/.test(elm[0].html) && rowsOf('invites').some(r => r.email === 'eli@demoelectric.test' && r.job_id === BT) && !rowsOf('duenotes').some(r => /eli/.test(JSON.stringify(r.data))), { c1: c1.b, html: (elm[0] || {}).html });
+  ok('C1 no account anywhere → ONE e-mail to the original sender with the job\'s sign-up link (invite, linked to this job); its 🔔 copy waits under that e-mail only (SUBQUIET: every sub notice has a portal copy), on no other sub', c1.code === 200 && elm.length === 1 && /\?invite=[a-f0-9]{32}&amp;job=j_belltower_demo|\?invite=[a-f0-9]{32}&job=j_belltower_demo/.test(elm[0].html) && rowsOf('invites').some(r => r.email === 'eli@demoelectric.test' && r.job_id === BT) && rowsOf('duenotes').filter(r => /eli@/.test(JSON.stringify(r.data))).every(r => r.data.userId === 'e:eli@demoelectric.test'), { n: elm.length, links: (((elm[0] || {}).html || '').match(/href="[^"]+/g) || []), inv: rowsOf('invites').filter(r => /eli/.test(JSON.stringify(r))).map(r => [r.email, r.job_id]), dn: rowsOf('duenotes').filter(r => /eli/.test(JSON.stringify(r.data))).map(r => r.data), sent: c1.b && c1.b.sent });
   const tokE = (/\[Bid #(E[0-9A-F]{7})\]/.exec(elm[0].subject) || [])[1];
   const sm1 = MAIL.length;
   const rr = await mailIn('Eli Spark <eli@demoelectric.test>', 'Re: GrayCo has a question about your bid — Belltower Club - Clubhouse [Bid #' + tokE + ']', 'Exclusions: permits and trenching.\n\nOn Thu, Dec 3, 2026 at 10:00 AM GrayCo <portal@grayco-cs.com> wrote:\n> GrayCo has a note on your bid\n> Please confirm exclusions.', [], '<e2@demo.test>');

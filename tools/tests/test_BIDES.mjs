@@ -141,7 +141,8 @@ try {
     && /Armazón/.test(list) && /Casilleros/.test(list) && /Gabinetes/.test(list) && /Demolición/.test(list) && /El proyecto consiste en una clínica nueva/.test(list), list.slice(0, 1500));
   ok('1d the ReproConnect job\'s scope stays English (never sent)', /REPRO-SCOPE remove existing roof/.test(list) && !/REPRO-SCOPE|remove existing roof|mrplanroom/.test(aiText()));
   await openJob(A, 'Demo Clinic Norte');
-  await until(async () => { const b = await A.evaluate(() => document.body.innerText); return /El alcance del trabajo incluye/.test(b) && !/Fluid-applied membrane/.test(b); }, 15000);
+  { let calm = 0;   /* each piece shows in English until its Spanish arrives, and GrayCo's message panel loads after the scope: wait until nothing changes any more */
+    await until(async () => { const b = await A.evaluate(() => document.body.innerText); calm = /El alcance del trabajo incluye/.test(b) && (b.match(/Texto traducido/g) || []).length >= 4 && !/Fluid-applied membrane|Please confirm you can start in March/.test(b) ? calm + 1 : 0; if (calm < 6) await sleep(400); return calm >= 6; }, 40000); }
   const det = await noEnglish(A, '1e job detail');
   ok('1f detail: scope, trade scope, addendum, Q&A answer, GrayCo message, the free-typed trade in Spanish; site walk date es', /El alcance del trabajo incluye armazón/.test(det) && !/Fluid-applied membrane/.test(det) && (det.match(/Texto traducido/g) || []).length >= 4 && det.includes(esDate(DAY(3))), det.slice(0, 2500));
   const tg = await A.$('[data-tx-toggle]');
@@ -155,8 +156,10 @@ try {
   const sb = await A.$('[data-bid-form="1"] button:has-text("Enviar Oferta")'); if (sb) { await sb.click(); await sleep(800); await noEnglish(A, '1e3 bid form error'); }
   /* the job they bid on (results shared) */
   await A.click('[data-nav="jobs"]'); await sleep(800); await openJob(A, 'Demo Library Reroof'); await noEnglish(A, '1e4 job with my bid + results');
-  await nav(A, 'myBids'); await noEnglish(A, '1h My Bids');
-  await nav(A, 'myWork'); await noEnglish(A, '1i My Work');
+  /* STALE (patch SUBSIMPLE3): a sub has three areas — My bids is the switch on 📢 Bids; pay & agreements is a button on 🧰 My jobs */
+  await nav(A, 'jobs'); await A.click('[data-bids-sw="myBids"]'); await sleep(1500); await noEnglish(A, '1h My Bids');
+  await nav(A, 'myJobs'); await noEnglish(A, '1i0 My jobs');
+  await A.click('[data-sj-pay]'); await sleep(1500); await noEnglish(A, '1i Pay & agreements');
   await nav(A, 'mySettings'); await noEnglish(A, '1j My Documents');
   /* 2. once */
   const n0 = AI.length, cached = rowsOf('xlate').length;
@@ -195,7 +198,7 @@ try {
   const G = await newPage(cx4, 'staff', 'es');
   await W.bidsLogin(G, OWN, 'Own-Pass-1'); await G.waitForSelector('[data-nav="jobs"]', { timeout: 30000 }); await sleep(1500);
   await noEnglish(G, '4d staff job list');
-  await openJob(G, 'Demo Clinic Norte'); await noEnglish(G, '4e staff job detail');
+  await openJob(G, 'Demo Clinic Norte'); await noEnglish(G, '4e staff job detail', ['Admin']);   /* the role word "Admin" is the same in the site's Spanish (Solo un Admin …) */
   const cx7 = await W.bidsCtx(browser, BUILD, F, 'phone');
   const N = await newPage(cx7, 'pending', 'es');
   await W.bidsLogin(N, 'pending@demopaint.test', 'Pend-Pass-1'); await sleep(3000);

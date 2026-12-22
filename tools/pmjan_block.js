@@ -602,7 +602,8 @@ function welcome(force){
   } catch (e) {} };
   lift0(); setTimeout(lift0, 2500);
   var shut = false;   /* the phone app's first draw can take the card away: on a phone it is put back (checked twice, 3 s and 8 s in — no observer) until the person closes it */
-  if (phone) [3000, 8000].forEach(function(ms){ setTimeout(function(){ try { if (!shut && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); if (!shut) lift0(); } catch (e) {} }, ms); });   /* patch HEALTH2: + above the tab bar (it can be drawn after the card) */
+  if (phone) [3000, 8000, 20000, 45000].forEach(function(ms){ setTimeout(function(){ try { var busy = atWork();   /* patch WELCOMEWAIT-3 */
+    if (!shut && !busy && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); if (!shut && busy && t.isConnected) fold(true); if (!shut) lift0(); } catch (e) {} }, ms); });   /* patch HEALTH2: + above the tab bar (it can be drawn after the card) */
   if (phone) W.addEventListener('resize', function(){ if (!shut) lift0(); });   /* patch HEALTH2: turned / resized → still above the tab bar */
   try { sessionStorage.setItem('gc_pmj_welcome_open', key); } catch (e) {}   /* patch OLDTESTS */
   var close = function(){ shut = true; t.remove(); try { sessionStorage.removeItem('gc_pmj_welcome_open'); } catch (e) {} };
@@ -610,13 +611,15 @@ function welcome(force){
   /* untouched for 30 s it folds into a small "👋 Start here" tab (it never sits over the page's own buttons for long); a tap opens it again */
   var touched = false, full = t.style.cssText, html = null;
   t.addEventListener('pointerdown', function(){ touched = true; }, true);
-  setTimeout(function(){ try {
-    if (shut || touched || !t.isConnected) return;
+  var fold = function(any){ try {   /* patch WELCOMEWAIT-2 */
+    if (shut || (touched && any !== true) || !t.isConnected || t.hasAttribute('data-gc-welcome-folded')) return;
     html = t.innerHTML; t.setAttribute('data-gc-welcome-folded', '1');
     t.style.cssText = 'position:fixed;z-index:2147482900;' + (phone ? 'top:78px;right:10px' : 'right:24px;bottom:' + (s(t.style.bottom) || '24px')) + ';background:#fff;color:' + GREEN + ';border:2px solid ' + GREEN + ';border-radius:999px;padding:8px 14px;font:800 13px Inter,Arial,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer';
     t.innerHTML = '👋 Start here';
     t.onclick = function(){ if (!html) return; t.onclick = null; t.removeAttribute('data-gc-welcome-folded'); t.style.cssText = full; t.innerHTML = html; html = null; touched = true; lift0(); wire(); };   /* patch HEALTH2: lift0 — opened again: above the tab bar */
-  } catch (e) {} }, 30000);
+  } catch (e) {} };
+  setTimeout(fold, 30000);
+  D.addEventListener('click', function off(e){ if (shut) return D.removeEventListener('click', off, true); if (e.target && !t.contains(e.target) && t.isConnected) fold(true); }, true);   /* working on something else: out of the way */
   t.__close = close;
   function wire(){
     t.querySelector('#_hwTour').onclick = function(){ close(); W.gcGuidedTour(); };

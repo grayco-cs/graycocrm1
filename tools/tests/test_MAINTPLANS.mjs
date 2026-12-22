@@ -38,7 +38,7 @@ const X = require(path.join(FN, 'portal-plus.js'))._x9;
 const ADMIN = { ok: true, admin: true, email, name: 'Wesley' };
 let JOB = null;
 async function answer(body){
-  if (['list', 'quote', 'quote-many', 'update', 'plans'].includes(body.action)) return (await X.staffAct(body, ADMIN)).out;
+  if (body.action !== 'view') return (await X.staffAct(body, ADMIN)).out;
   const A = await X.readAll(); const p = A.data.projects[0];
   if (body.action === 'view') return await X.view(A, p);
   return { ok: false, error: 'not in this test' };
@@ -49,7 +49,8 @@ async function answer(body){
 const c = await computer('MP', { build }); const p = c.page();
 await c.ctx.route('**/.netlify/functions/portal-plus*', async r => {
   let body = {}; try { body = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
-  r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await answer(body)) });
+  const a = await answer(body); if (process.env.DBG) console.log('    [portal-plus]', body.action, !!body.set, JSON.stringify(a).slice(0, 160));
+  r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(a) });
 });
 await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
 if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click(); }
@@ -60,8 +61,8 @@ KV.projects = [Object.assign({}, JOB, { clientEmail: 'ann@example.com', insCarri
 console.log('1. the catalog');
 await p.evaluate(() => window._gcX9.maint.plans()); await sleep(1500);
 const cat = await p.evaluate(() => { const ov = [...document.querySelectorAll('.gcx9-plan')].filter(el => !el.hidden); return ov.map(el => ({ name: el.querySelector('[data-k="name"]').value, price: el.querySelector('[data-k="price"]').value, freq: el.querySelector('[data-k="freq"]').value })); });
-ok(cat.length === 11 && cat.every(x => +x.price > 0) && cat.some(x => x.name === 'HVAC Maintenance') && cat.some(x => x.name === 'Pressure Washing'), '11 home plans, each with a usual price, HVAC + pressure washing among them (' + cat.map(x => x.name + ' $' + x.price + ' ' + x.freq).join('; ') + ')');
-ok(cat.filter(x => x.freq === 'twice').length === 3, 'three home plans are twice a year');
+ok(cat.length === 12 && cat.some(x => x.name === 'Whole-Home Care') && cat.every(x => +x.price > 0) && cat.some(x => x.name === 'HVAC Maintenance') && cat.some(x => x.name === 'Pressure Washing'), '12 home plans, each with a usual price, HVAC + pressure washing among them (' + cat.map(x => x.name + ' $' + x.price + ' ' + x.freq).join('; ') + ')');
+ok(cat.filter(x => x.freq === 'twice').length === 4, 'four home plans are twice a year');
 ok(await p.evaluate(() => /starting list/.test(document.body.textContent)), 'the prices are shown as a starting list to set');
 await p.locator('[data-mkt="commercial"]').click(); await sleep(300);
 const com = await p.evaluate(() => [...document.querySelectorAll('.gcx9-plan')].filter(el => !el.hidden).map(el => el.querySelector('[data-k="name"]').value));
@@ -71,38 +72,15 @@ await p.evaluate(() => { const el = [...document.querySelectorAll('.gcx9-plan')]
 await p.locator('[data-add]').click(); await sleep(300);
 await p.evaluate(() => { const els = document.querySelectorAll('.gcx9-plan'), el = els[els.length - 1]; el.querySelector('[data-k="name"]').value = 'Skylight Care'; el.querySelector('[data-k="price"]').value = '120'; el.querySelector('[data-k="includes"]').value = 'Skylights cleaned and resealed.'; });
 await p.locator('[data-save]').click(); for (let i = 0; i < 40 && !KV.gc_maint_plans; i++) await sleep(500); await sleep(1200);
-ok(KV.gc_maint_plans && KV.gc_maint_plans.plans.length === 27 && KV.gc_maint_plans.plans.find(x => x.id === 'roof').price === 310 && KV.gc_maint_plans.plans.some(x => x.name === 'Skylight Care' && x.price === 120), 'Save stores the catalog (gc_maint_plans): Roof Check-up $310, Skylight Care added');
+ok(KV.gc_maint_plans && KV.gc_maint_plans.plans.length === 28 && KV.gc_maint_plans.plans.find(x => x.id === 'roof').price === 310 && KV.gc_maint_plans.plans.some(x => x.name === 'Skylight Care' && x.price === 120), 'Save stores the catalog (gc_maint_plans): Roof Check-up $310, Skylight Care added');
 await p.evaluate(() => document.querySelectorAll('.gcx9-ov, [class*="gcx9-ov"]').forEach(x => x.remove()));
 await p.keyboard.press('Escape').catch(() => {});
 await p.evaluate(() => { [...document.querySelectorAll('.gcx9-plan')].forEach(el => { let o = el; while (o && o.parentElement && o.parentElement !== document.body) o = o.parentElement; if (o && o.parentElement === document.body) o.remove(); }); });
 
-console.log('2. a job: pick 2 plans, Send quote');
-await p.evaluate(pid => window._gcX9.maint.open(pid), JOB.id); await waitFor(c, () => document.querySelectorAll('.gcx9-plan[data-plan]').length > 0, null, 20000, 300).catch(() => {}); await sleep(1500);
-const rows = await p.evaluate(() => [...document.querySelectorAll('.gcx9-plan[data-plan]')].map(el => ({ id: el.getAttribute('data-plan'), cb: !!el.querySelector('[data-pick]'), price: (el.querySelector('[data-price]') || {}).value })));
-ok(rows.length === 12 && rows.every(x => x.cb), 'every home plan is listed with a checkbox (' + rows.length + ')');
-ok(rows.find(x => x.id === 'roof').price === '310' && rows.find(x => x.id === 'gutter').price === '240', 'the price is filled in from the plan (roof 310, gutter 240)');
-ok(await p.locator('[data-sendq]').isDisabled(), 'Send quote waits for a ticked plan');
-await p.locator('[data-pick="roof"]').check(); await p.locator('[data-pick="gutter"]').check(); await sleep(200);
-await p.locator('[data-price="gutter"]').fill('260'); await sleep(200);
-const btn = await p.locator('[data-sendq]').textContent();
-ok(/2 plans/.test(btn), 'the button says 2 plans (' + btn + ')');
-await p.locator('[data-sendq]').click(); await sleep(2000);
-const q = APPROVALS.filter(a => a.kind === 'maint_quote');
-ok(q.length === 1 && q[0].meta.contractIds.length === 2, 'ONE maint_quote item on ✅ Approvals for both plans');
-ok(q[0] && /\$310\.00 per year/.test(q[0].html) && /\$260\.00 per year/.test(q[0].html) && !/state\s*farm/i.test(q[0].html + q[0].subject), 'its e-mail lists both prices, no carrier name');
-ok(KV.gc_maint.filter(x => x.status === 'quoted').length === 2, 'both plans are quoted for the job');
-const after = await p.evaluate(() => [...document.querySelectorAll('.gcx9-plan[data-plan]')].filter(el => /In the portal/.test(el.textContent)).map(el => el.getAttribute('data-plan')));
-ok(after.sort().join() === 'gutter,roof', 'the window shows both as "In the portal" (' + after.join() + ')');
-
-console.log('3. the customer portal card');
-const pg = await c.ctx.newPage();
-await pg.route('https://app.local/portal-test', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><div id="tabs"><nav class="tabs"><button data-tab="home" aria-selected="true">Home</button></nav></div><main id="main"><div class="col-r"><section id="gcsel" class="card">sel</section></div></main><script>window.PID="' + String(JOB.id).replace(/"/g, '') + '"</script><script src="/portal-plus.js"></script>' }));
-await pg.goto('https://app.local/portal-test#t=' + 'T'.repeat(43), { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(1500);
-const card = await pg.evaluate(() => { const c = document.getElementById('gcpp-maint'); return c ? { h: c.querySelector('h2').textContent, text: c.textContent } : null; });
-ok(card && /Your maintenance plans/.test(card.h), 'the portal shows "Your maintenance plans"');
-ok(card && /Roof Check-up/.test(card.text) && /\$310\.00 per year/.test(card.text) && /Gutter Clean & Check/.test(card.text) && /\$260\.00 per year/.test(card.text) && /Twice a year/.test(card.text) && /every 6 months/.test(card.text), 'both plans with price and how often');
-ok(card && /Other plans we offer/.test(card.text) && !/state\s*farm/i.test(card.text), 'the other plans below; no carrier name');
-ok(card && card.text.indexOf('Roof Check-up') < card.text.indexOf('Other plans we offer'), 'the chosen plans come first');
+console.log('2. a job\'s 🛠 Maintenance opens the one plan builder (PLANBUILDERFIX; its own tests price, quote and show it in the portal)');
+await p.evaluate(pid => window._gcX9.maint.open(pid), JOB.id);
+const pb = await waitFor(c, () => { const t = (document.querySelector('#root main') || document.body).innerText; return /plan builder/i.test(t) ? t.slice(0, 200) : null; }, null, 20000, 300).catch(() => null);
+ok(!!pb && !(await p.evaluate(() => document.querySelector('.gcx9-plan[data-plan]'))), 'the plan builder opens, not the old window (' + String(pb).replace(/\s+/g, ' ').slice(0, 80) + ')');
 
 const errs = c.errs.filter(e => !/ResizeObserver/.test(e));
 ok(!errs.length, 'no page errors (' + errs.slice(0, 2).join(' | ') + ')');

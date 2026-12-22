@@ -143,11 +143,11 @@ try {
   const P = await desk('sbiffle@grayco-cs.com', 'pm');
   const pmm = await MENU(P);
   const pp = await P.ev(() => ({ a: window._gcFP.perms('PA'), b: window._gcFP.perms('PB'), c: window._gcFP.perms('PC') }));
-  ok(pp.a.cust && pp.a.sub && pp.c.cust && pp.c.sub && pp.b.cust && pp.b.sub, 'PM: portal buttons on every job (PMPOSTALL, owner 12/21: PMs post on every job) — A, C and the super\'s job B', pp);
+  ok(pp.a.cust && pp.a.sub && pp.c.cust && pp.c.sub && !pp.b.cust && !pp.b.sub, 'PM: portal buttons on their own jobs A and C, not on B (PMONLYMINE: a PM sees only their own; posting elsewhere = 💎 Post on another job)', pp);
   ok(pmm.some(t => /Customer portals/.test(t)), 'PM: 👤 Customer portals in his menu', pmm);
   await P.ev(() => window._setView('custportals')); await H.waitFor(P, () => document.querySelectorAll('#gc-cpx-mount [data-spx-pid]').length > 0, null, 15000);
   const pj = await cpJobs(P);
-  ok(pj.includes('PA') && pj.includes('PC') && pj.includes('PB'), 'PM: Customer portals lists every open job (PMPOSTALL)', pj);
+  ok(pj.includes('PA') && pj.includes('PC') && !pj.includes('PB'), 'PM: Customer portals lists their own open jobs only (PMONLYMINE)', pj);
   ok(await postVia(P, 'PC', 'SP test: PM update on C'), 'PM: 📣 Post opens the same post sheet');
   ok(await waitCloud(() => posts('PC').some(x => x.text === 'SP test: PM update on C')), 'PM: the post lands in job C\'s portal posts — the same place as the super\'s', posts('PC'));
   ok(!posts('PA').some(x => /super update/.test(x.text || '')), 'no customer portal post from the super (PMPOSTALL)', posts('PA'));

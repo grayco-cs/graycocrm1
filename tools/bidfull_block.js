@@ -328,8 +328,8 @@ function nfHtml(){
     + (L.length ? L.slice(0, 80).map(function(x){ return '<div class="it"><div class="t"><b>' + esc(x.title || 'Bid') + '</b> <span class="gcbf-mute">' + esc([x.gc, x.city && x.city + (x.state ? ', ' + x.state : ''), x.bidDue && 'due ' + fmtDay(x.bidDue)].filter(Boolean).join(' · ')) + '</span><div class="gcbf-mute">' + esc(x.why) + '</div></div><button type="button" class="gcbf-btn" data-gcbf="restore" data-id="' + esc(x.id) + '">↩ Restore</button></div>'; }).join('') : '<div class="gcbf-mute" style="padding:6px 0">' + (N.items && N.items.length ? 'Nothing matches.' : 'Nothing archived as not a fit.') + '</div>');
 }
 function paintNf(){
-  var fil = null; arr(D.querySelectorAll('#gc-leads-hub .gclu-chips')).some(function(x){ if (x.getClientRects().length) { fil = x; return true; } return false; });
-  if (!fil) arr(D.querySelectorAll('.gcl-fil')).some(function(x){ if (x.querySelector('.gcl-preset')) { fil = x; return true; } return false; });
+  var fil = null; /* patch NOTFITBAR */ Array.from(D.querySelectorAll('#gc-leads-hub .gclu-chips')).some(function(x){ if (x.getClientRects().length) { fil = x; return true; } return false; });
+  if (!fil) Array.from(D.querySelectorAll('.gcl-fil')).some(function(x){ if (x.querySelector('.gcl-preset')) { fil = x; return true; } return false; });
   if (!fil || preset() !== 'bids') return put(null, 'gcbf-nf');
   css();
   var old = D.getElementById('gcbf-nf'), h = nfHtml();
@@ -393,7 +393,7 @@ D.addEventListener('click', function(ev){
   var t = ev.target && ev.target.closest ? ev.target.closest('[data-gcbf]') : null; if (!t) return;
   var a = t.getAttribute('data-gcbf'), id = s(t.getAttribute('data-id'));
   ev.preventDefault(); ev.stopPropagation();
-  if (a === 'tog') { ST.open[id] = ST.open[id] === false; var nl = lead(id); arr(D.querySelectorAll('section.gcbf[data-gcbf-lead="' + id + '"]')).forEach(function(n){ if (!nl) return; var w = D.createElement('div'); w.innerHTML = paneHtml(nl); if (w.firstElementChild && n.parentNode) n.parentNode.replaceChild(w.firstElementChild, n); }); return; }
+  if (a === 'tog') { ST.open[id] = ST.open[id] === false; var nl = lead(id); Array.from(D.querySelectorAll('section.gcbf[data-gcbf-lead="' + id + '"]')).forEach(function(n){ if (!nl) return; var w = D.createElement('div'); w.innerHTML = paneHtml(nl); if (w.firstElementChild && n.parentNode) n.parentNode.replaceChild(w.firstElementChild, n); }); return; }
   if (a === 'open') return openSite(id, t.getAttribute('data-i'));
   if (a === 'raw') return openRaw(id);
   if (a === 'addlogin') return addLogin(s(t.getAttribute('data-key')));

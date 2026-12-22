@@ -55,8 +55,8 @@ await A.ev(() => [...document.querySelectorAll('.apx-row[data-k="bp:su:u_new1"] 
 await A.ev(() => { const y = document.querySelector('[data-apx-conf="yes"]'); if (y) y.click(); }); await sleep(1500);
 ok('✅ Approve on the row → s-bids-approve approve:true (the same as Subs → Bid site requests)', CALLS.some(c => c.action === 's-bids-approve' && c.id === 'u_new1' && c.approve === true), CALLS.filter(c => c.action === 's-bids-approve'));
 await A.ev(() => { window._gcBpAppr.refresh(); }); await sleep(500);
-const pr = await A.ev(() => { const r = document.querySelector('.apx-row[data-k="bp:pr:J1"] button'); if (r) r.click(); return !!r; });
-ok('📩 Answer opens 📂 Manage on 💬 Q&A', pr && !!(await wait(A, () => document.querySelector('#gcsys2 .tabs button.on') && /Q&A/.test(document.querySelector('#gcsys2 .tabs button.on').textContent), null, 10000)));
+const pr = await A.ev(() => { /* patch OPENPDF put 🔍 Details first on every row: press the 📩 Answer button itself */ const r = [...document.querySelectorAll('.apx-row[data-k="bp:pr:J1"] button')].find(b => /Answer/.test(b.textContent)); if (r) r.click(); return !!r; });
+ok('📩 Answer opens 📂 Manage on 💬 Q&A', pr && !!(await wait(A, () => document.querySelector('#gcsys2 .tabs button.on') && /Q&A/.test(document.querySelector('#gcsys2 .tabs button.on').textContent), null, 30000)), { pr, ui: await A.ev(() => { const r = document.querySelector('.apx-row[data-k="bp:pr:J1"]'), g = document.getElementById('gcsys2'); return { manage: g ? g.innerText.slice(0, 200) : 'closed', buttons: r ? [...r.querySelectorAll('button')].map(b => b.textContent.trim()) : 'row gone', panels: [...document.body.children].filter(e => e.id && e.getBoundingClientRect().height > 100).map(e => e.id).slice(-8) }; }) });
 ok('no page errors (admin)', !errs.length, errs);
 /* a PM: no sign-up rows */
 const P = await computer('sbiffle@grayco-cs.com', { build: BUILD }); const e2 = []; P.page().on('pageerror', e => e2.push(String(e.message).slice(0, 200)));

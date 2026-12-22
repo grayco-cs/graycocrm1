@@ -71,6 +71,8 @@ DB.sp_rows.push(spRow('subdocs', 'u_sam', { items: [{ id: 'd1', type: 'w9', file
 ['Sample Lead Ann', 'Sample Lead Bo', 'Sample Lead Cy', 'Sample Refurb - 100 Test St'].forEach((t, i) => DB.sp_rows.push(spRow('jobs', 'j_old' + i, { id: 'j_old' + i, title: t, status: 'archived', archivedAt: now, archivedReason: 'auto', draft: true, visibility: 'private', createdBy: 'lead-inbox', leadInbox: { id: 'LI-' + i } }, { job_id: 'j_old' + i })));
 DB.sp_rows.push(spRow('jobs', 'j_nodue', { id: 'j_nodue', title: 'Sample Shed Repair (no due date yet)', status: 'open', visibility: 'private', draft: false, bidDueDate: '', postedAt: now, postedBy: 'samplepm@grayco-cs.com', tradesSought: 'Framing' }, { job_id: 'j_nodue' }));
 
+DB.sp_rows.push(spRow('jobs', 'j_off', { id: 'j_off', title: 'Sample Taken-off Job', status: 'archived', archivedAt: now, archivedReason: 'taken off', visibility: 'private', draft: false, postedAt: now, postedBy: 'samplepm@grayco-cs.com', tradesSought: 'Framing' }, { job_id: 'j_off' }));
+
 /* a ZIP (stored, no compression) with two plan sheets in folders */
 function zipOf(files){
   const parts = [], central = []; let off = 0;
@@ -136,13 +138,15 @@ const D = await ctxFor('desktop');
 const A = await page(D); await login(A, 'samplepm@grayco-cs.com', 'Admin-Pass-1');
 await A.waitForSelector('[data-archived-toggle]', { timeout: 30000 });
 const list1 = await A.evaluate(() => ({ cards: [...document.querySelectorAll('h3, h4')].map(x => x.textContent.trim()).filter(t => /Sample|Ryan|Brandon|Wesley|VMF/.test(t)), btn: document.querySelector('[data-archived-toggle]').textContent, body: document.body.innerText }));
-ok('1 after the clean-up the admin list shows only the real job; "🗄 Show archived (4)"', /Show archived \(4\)/.test(list1.btn) && /Sample Shed Repair/.test(list1.body) && !/Sample Lead Ann|Sample Lead Cy|Sample Refurb/.test(list1.body), list1);
+/* STALE (patch PORTALONLY, owner 12/11: "ONLY PORTAL JOBS SHOW HERE"): the auto-added jobs were never on the portal, so staff do not see them even under 🗄 Archived;
+   a job that WAS on the portal and was taken off is there */
+ok('1 after the clean-up the admin list shows only the real job; "🗄 Archived (1)" (the one taken off the portal)', /Archived \(1\)/.test(list1.btn) && /Sample Shed Repair/.test(list1.body) && !/Sample Lead Ann|Sample Lead Cy|Sample Refurb/.test(list1.body), list1);
 ok('1 no due date → "No due date" (never "NaN days left" / "Invalid Date")', /No due date/.test(list1.body) && !/NaN|Invalid Date/.test(list1.body), list1.body.slice(0, 600));
 await shot(A, '06_bidsite_admin_after_cleanup');
 await A.click('[data-archived-toggle]'); await sleep(300);
 const list2 = await A.evaluate(() => document.body.innerText);
-ok('1 "Show archived" lists the 4 old auto-added jobs (archived, not deleted)', /Sample Lead Ann/.test(list2) && /Sample Refurb/.test(list2) && /Archived/.test(list2), list2.slice(0, 400));
-await A.click('[data-archived-toggle]'); await sleep(200);
+ok('1 🗄 Archived lists the job taken off the portal; the 4 auto-added ones are kept in the database (archived, not deleted) but not listed', /Sample Taken-off Job/.test(list2) && !/Sample Lead Ann|Sample Refurb/.test(list2) && ['j_old0', 'j_old1', 'j_old2', 'j_old3'].every(id => DB.sp_rows.some(x => x.collection === 'jobs' && x.data.id === id && x.data.status === 'archived')), { rows: DB.sp_rows.filter(x => /^j_o/.test(x.data.id)).map(x => [x.data.id, x.data.status]), list: list2.slice(list2.indexOf('Who sees it')) });
+await A.click('[data-jf-st="open"]'); await sleep(300);
 /* 2. ONE public job with plans */
 await A.click('text=Add Job'); await fieldIn(A, 'Project Title').waitFor({ timeout: 15000 });
 await fieldIn(A, 'Project Title').fill('Sample Office Build-Out');
@@ -154,7 +158,7 @@ let job = DB.sp_rows.find(r => r.collection === 'jobs' && r.data.title === 'Samp
 ok('2 the admin adds one PUBLIC job on the bid site', !!job && job.data.visibility === 'public' && job.data.status === 'open' && job.data.bidDueDate === day(10), job && job.data);
 await A.click('text=Sample Office Build-Out'); await A.waitForSelector('[data-plans="upload"]', { timeout: 15000 });
 const hint = await A.textContent('[data-plans="linkhint"]');
-ok('2 Google Drive is not set up here → "Over 50 MB? Paste a Drive/Dropbox link"', /Over 50 MB\? Paste a Drive\/Dropbox link/.test(hint) && !(await A.$('[data-plans="drive"]')), hint);
+ok('2 "Or paste a Drive / Dropbox link" (patch BIGUPLOAD: big files upload here now, so no "Over 50 MB?"); no Drive button when Drive is not set up', /Or paste a Drive \/ Dropbox link/.test(hint) && !(await A.$('[data-plans="drive"]')), hint);
 await A.setInputFiles('[data-plans="file"]', [{ name: 'A0.1 Cover sheet.pdf', mimeType: 'application/pdf', buffer: PDF('A0.1') }, { name: 'Plan set.zip', mimeType: 'application/zip', buffer: zipOf([{ name: 'Architectural/A1.1 Floor plan.pdf', data: PDF('A1.1') }, { name: 'Electrical/E1.1 Lighting.pdf', data: PDF('E1.1') }, { name: '__MACOSX/._junk', data: Buffer.from('x') }]) }]);
 await A.waitForFunction(() => /A1\.1 Floor plan\.pdf/.test(document.body.innerText) && /E1\.1 Lighting\.pdf/.test(document.body.innerText) && /A0\.1 Cover sheet\.pdf/.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {});
 const plans = (DB.sp_rows.find(r => r.key === 'plans/' + job.id) || { data: { items: [] } }).data.items;
@@ -169,7 +173,7 @@ await shot(A, '07_bidsite_admin_public_job_plans');
 const S = await page(await ctxFor('desktop')); await login(S, 'sam@sampledrywall.test', 'Sub-Pass-123');
 await S.waitForSelector('text=Sample Office Build-Out', { timeout: 30000 });
 const sl = await S.evaluate(() => document.body.innerText);
-ok('3 an approved sub sees the public job in the list (days left · due date) — not the archived ones', /Sample Office Build-Out/.test(sl) && /days left · Due/.test(sl) && !/Sample Lead Ann|Sample Refurb/.test(sl), sl.slice(0, 500));
+ok('3 an approved sub sees the public job in the list (days left · due date) — not the archived ones', /Sample Office Build-Out/.test(sl) && /days left · Due/.test(sl) && !/Sample Lead Ann|Sample Refurb|Sample Taken-off/.test(sl), sl.slice(0, 500));
 await S.click('text=Sample Office Build-Out'); await S.waitForSelector('#bid-planlinks', { timeout: 20000 });
 const sv = await S.evaluate(() => ({ body: document.body.innerText, link: [...document.querySelectorAll('#bid-planlinks ~ div a, a[href*="drive.google.com"]')].map(a => [a.textContent.trim(), a.getAttribute('href'), a.getAttribute('target')]) }));
 ok('3 the sub sees the plans (the PDF and the unpacked sheets) and "🔗 Open plans ↗ — Full plan set (180 MB)" (new tab)', /A1\.1 Floor plan\.pdf/.test(sv.body) && /E1\.1 Lighting\.pdf/.test(sv.body) && sv.link.some(l => /Open plans ↗ — Full plan set \(180 MB\)/.test(l[0]) && l[1] === 'https://drive.google.com/file/d/sample-full-set/view' && l[2] === '_blank'), sv.link);

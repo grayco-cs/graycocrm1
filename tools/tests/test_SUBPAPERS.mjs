@@ -99,7 +99,7 @@ const CARE = require(path.join(BUILD, 'netlify/functions/_lib/care11.js'));
   const AU = require(path.join(BUILD, 'netlify/functions/_lib/automations.js'));
   const row = (AU.ROWS || AU.LIST || []).find ? (AU.ROWS || AU.LIST).find(x => x[0] === 'coi_requests') : null;
   const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
-  ok('B8 automation coi_requests = a sub send, ON (owner asked), the same row in the CRM page', (!row || (row[2] === 'A' && row[4] === 1)) && html.includes("['coi_requests', 'sub', 'A', 0, 1, 'server', 'Paper expiry reminders to subs (COI / WC / license / W-9)'"), row);
+  ok('B8 the old run coi_requests is retired (owner 12/14: one reminder system), the same row in the CRM page', (!row || (row[2] === 'A' && row[4] === 0)) && html.includes("['coi_requests', 'sub', 'A', 0, 0, 'server', 'Paper expiry reminders — old run (replaced)'"), row);
   globalThis.fetch = g1;
 }
 
@@ -132,7 +132,7 @@ try {
   await P.goto('https://bids.test/');
   await W.bidsLogin(P, 'a@sub.test', 'Sub-Pass-1');
   await P.waitForSelector('text=Demo Clinic', { timeout: 30000 });
-  await P.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /My Documents/.test(x.textContent)); if (b) b.click(); });
+  await P.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /My Documents|👤 Profile/.test(x.textContent)); if (b) b.click(); });
   const okDocs = await P.waitForSelector('[data-doc-crm]', { timeout: 15000 }).then(() => true, () => false);
   ok('E1 the bid site\'s My Documents (phone): "✓ On file with GrayCo" for what the CRM has, no 🗑 on those', okDocs && (await P.$$('[data-doc-crm]')).length >= 1, await P.evaluate(() => document.body.innerText.slice(0, 600)));
   if (SHOTS) await P.screenshot({ path: path.join(SHOTS, 'papers_mydocs.png') });

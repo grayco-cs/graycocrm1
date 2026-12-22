@@ -179,10 +179,11 @@ const rx = await run('bcExt', S.bcExt, AI('Demo Riverside Medical Office Buildin
 const bc2 = items().find(x => x.id === bc.id);
 ok('S4e a BuildingConnected "bid due extended" joins by the platform project id; due 12/28 → 1/5 with history; flagged', bc2.bidDue === '2027-01-05T14:00' && arr(bc2.bidFull.history).some(h => h.k === 'bidDue' && h.old.at === '2026-12-28T14:00') && /📣/.test(bc2.flag) && items().filter(x => /Riverside Medical/.test(x.title) && x.status !== 'merged').length === 1,
   { due: bc2.bidDue, h: bc2.bidFull.history, leads: rx.body.leads });
-ok('S4f a person\'s bid due date is never moved silently: a NEW addendum\'s date replaces it only with the note "replaces the date a person set" (the existing DUEFIX rule) and the change is in the Bid info history', await (async () => {
+/* STALE (patch BIDDATE, owner 12/14: a staff correction always wins): before, a new addendum's date replaced a person's date with a note */
+ok('S4f a person\'s bid due date is never moved by an e-mail: a NEW addendum\'s date is noted ("Kept bid due … says …"), flagged on the lead and kept in the Bid info history, the person\'s date stays', await (async () => {
   const list = kv('gc_lead_inbox'); const it = list.find(x => x.id === bfh.id); it.bidDue = '2027-01-13T14:00'; it.bidDueManual = true; it.bidDueBy = 'wjohnson@grayco-cs.com'; put('gc_lead_inbox_kv', 'gc_lead_inbox', JSON.stringify(list));
   await run('bfAdd', Object.assign({}, S.bonfire, { id: 'em-bf-a1', subject: 'Addendum No. 1: RFP 2026-114 Demo County Fire Station Roof Replacement', text: 'Addendum No. 1 for RFP 2026-114.\nClosing Date: Jan 19, 2027 2:00 PM CST\n', html: '', date: '2026-12-13T15:00:00.000Z' }), { kind: 'addendum', leads: [{ project_name: 'Demo County Fire Station 4 Roof Replacement', addendum_number: 1 }] });
-  const b2 = items().find(x => x.id === bfh.id); return b2.bidDue === '2027-01-19T14:00' && arr(b2.history).some(h => /replaces the date a person set/.test(h.text)) && arr(b2.bidFull.history).some(h => h.k === 'bidDue' && h.new.at === '2027-01-19T14:00');
+  const b2 = items().find(x => x.id === bfh.id); return b2.bidDue === '2027-01-13T14:00' && b2.bidDueManual === true && /Addendum/.test(b2.flag) && arr(b2.history).some(h => /Kept bid due 2027-01-13T14:00/.test(h.text) && /2027-01-19T14:00/.test(h.text)) && arr(b2.bidFull.history).some(h => h.k === 'bidDue' && h.new.at === '2027-01-19T14:00' && h.kept === true && /check the new date/.test(h.note));
 })(), items().find(x => x.id === bfh.id).bidFull.history);
 
 /* S5 plan-site links: Admins only */
@@ -304,11 +305,12 @@ resetCloud();
 cset('users', [{ id: 'u-wesley', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', active: true }, { id: 'u-sbiffle', name: 'Demo Estimator', email: 'sbiffle@grayco-cs.com', role: 'Estimator', active: true }]);
 cset('projects', []); cset('schedule', []); cset('leads', []);
 cset('companyCompliance', P(T.gc_kv.get('companyCompliance').value));
-const seenResp = { admin: [], est: [] };
+const seenResp = { admin: [], est: [] }, failed = [];   /* failed: the server's 5xx answers */
 onFn('bid-inbox', async ({ query, body, method, A }) => {
   const email = A.email || 'wjohnson@grayco-cs.com';
   const r = await quiet(() => BI.handler({ httpMethod: method, headers: { origin: 'http://app.local', authorization: 'Bearer tok-' + email }, queryStringParameters: query, body: body && typeof body === 'object' ? JSON.stringify(body) : body }));
   (ACC[email] === 'admin' ? seenResp.admin : seenResp.est).push(String(r.body || ''));
+  if (r.statusCode >= 500) failed.push([email.slice(0, 3), method, query, r.statusCode, String(r.body).slice(0, 160)]);
   return { status: r.statusCode, body: r.body };
 });
 const OPEN = [];
@@ -333,9 +335,15 @@ try {
   /* 📐 Bids sorted by fit, then due */
   await A.ev(() => { const bs = [...document.querySelectorAll('[data-gcl-preset="bids"]')]; const b = bs.find(x => x.getClientRects().length) || bs[0]; if (b) b.click(); }); await sleep(1500);
   const presetNow = await A.ev(() => { const U = window._gcLeadsUI.ui(); return U.preset === 'bids' || U.k === 'bids' ? 'bids' : (U.preset + '/' + U.k); });
-  const order = await A.ev(() => { const ids = window._gcLeadsUI.rows(); const L = ids.map(id => (window._crm.leads || []).find(l => l.id === id)).filter(Boolean); return L.map(l => { const f = window._gcBidFull.fit(l); return { id: l.id, s: f && f.score != null ? f.score : -1, due: l.bidDue || '' }; }); });
+  const readOrder = () => A.ev(() => { const ids = window._gcLeadsUI.rows(); const L = ids.map(id => (window._crm.leads || []).find(l => l.id === id)).filter(Boolean); return L.map(l => { const f = window._gcBidFull.fit(l); return { id: l.id, s: f && f.score != null ? f.score : -1, p: +l.priority || 0, due: l.bidDue || '' }; }); });
+  /* STALE (patch LEADPRIO, owner 12/14: "Auto default everyone on Leads to open up with priority 10, most important"): the list opens by priority, then bid due
+     soonest; the 🎯 fit order is the "Due" column's order on 📐 Bids — one tap on the header */
+  const o0 = await readOrder(), byPrio = o0.every((x, i) => i === 0 || o0[i - 1].p > x.p || (o0[i - 1].p === x.p && (!x.due || (o0[i - 1].due && o0[i - 1].due <= x.due))));
+  ok('B4a 📐 Bids opens by priority, then the bid due soonest (no date last)', o0.length >= 9 && byPrio, o0);
+  await A.ev(() => { const h = [...document.querySelectorAll('#gc-leads-hub [data-gcl-lsort="due"]')].find(x => x.getClientRects().length); if (h) h.click(); }); await sleep(1200);
+  const order = await readOrder();
   const sorted = order.every((x, i) => i === 0 || order[i - 1].s > x.s || (order[i - 1].s === x.s && (!x.due || order[i - 1].due <= x.due)));
-  ok('B4 📐 Bids: sorted by the 🎯 fit score, then the due date; every source (BC, PlanHub, Bonfire, city …) is listed with its score', presetNow === 'bids' && order.length >= 9 && sorted, { presetNow, order });
+  ok('B4 📐 Bids, tapped on the Due column: sorted by the 🎯 fit score, then the due date; every source (BC, PlanHub, Bonfire, city …) is listed with its score', presetNow === 'bids' && order.length >= 9 && sorted, { presetNow, order });
   const chipN = await A.ev(() => document.querySelectorAll('#gc-leads-hub .gcbf-chip').length);
   ok('B5 the 🎯 score chip is on the rows', chipN >= 9, chipN);
   /* the Admin: 🔐 + Open */
@@ -400,8 +408,8 @@ try {
   ok('B13 an estimator: "🔐 Docs on BuildingConnected — ask an admin", no Open button', ePanel && /🔐 Docs on BuildingConnected — ask an admin/.test(ePanel.t) && !ePanel.open && !/Docs need site login/.test(ePanel.t), ePanel);
   ok('B14 an estimator gets NO plan-site link: not in the DOM, not in the page data, not in browser storage, not in any server answer', !LOGIN_HOSTS.test(eDom) && !LOGIN_HOSTS.test(eData) && seenResp.est.length > 0 && !seenResp.est.some(b => LOGIN_HOSTS.test(b)),
     { dom: (eDom.match(new RegExp(LOGIN_HOSTS.source, 'gi')) || []).slice(0, 3), data: (eData.match(new RegExp(LOGIN_HOSTS.source, 'gi')) || []).slice(0, 3), resp: seenResp.est.filter(b => LOGIN_HOSTS.test(b)).map(b => b.slice(0, 120)) });
-  const tryLink = await E.ev(id => fetch('/.netlify/functions/bid-inbox?bidfull=1&id=' + encodeURIComponent(id)).then(r => r.status), (await E.ev(id => (window._crm.leads.find(l => l.id === id) || {}).inboxId, bcE)));
-  ok('B15 an estimator asking the server for the link directly → 403', tryLink === 403, tryLink);
+  const tryLink = await E.ev(id => fetch('/.netlify/functions/bid-inbox?bidfull=1&id=' + encodeURIComponent(id)).then(async r => { window.__b15 = r.status + ' ' + r.statusText + ' ' + (await r.text().catch(() => '')).slice(0, 200); return r.status; }), (await E.ev(id => (window._crm.leads.find(l => l.id === id) || {}).inboxId, bcE)));
+  ok('B15 an estimator asking the server for the link directly → 403', tryLink === 403, { said: await E.ev(() => window.__b15), flood: await E.ev(() => window._gcFloodStatus && window._gcFloodStatus()), failed });
   /* the phone panel: a city bid with its addendum */
   await E.ev(id => window._gcLeadsHub.open(id), ctLead); await sleep(1500); await E.ev(() => window._gcBidFull.paint()); await sleep(600);
   const ph1 = await E.ev(() => { const p = document.querySelector('#gcl-drawer #gcbf-lead .gcbf'); if (!p) return null; const r = p.getBoundingClientRect(); return { t: p.innerText, w: r.width, sw: p.scrollWidth, cw: p.clientWidth, vw: window.innerWidth, src: p.querySelectorAll('.gcbf-src').length, docW: document.documentElement.scrollWidth }; });
@@ -427,16 +435,18 @@ try {
   /* 🗃 Not a fit in 📐 Bids (the Leads list on a computer: an estimator at a desk) */
   const small3 = items().find(x => /Corner Store/.test(x.title)); const l3 = kv('gc_lead_inbox'); const i3 = l3.find(x => x.id === small3.id); Object.assign(i3, { status: 'dismissed', notFit: { why: 'Not a fit (BuildingConnected under $80k: $45k)', at: new Date().toISOString() }, dismissedBy: 'Bid fit rule' }); put('gc_lead_inbox_kv', 'gc_lead_inbox', JSON.stringify(l3));
   const E2 = await login(Object.keys(ACC).find(x => /^sb/.test(x)), 'Estimator desk', { viewport: { width: 1366, height: 860 } });
-  await E2.ev(() => { window._setView('leads'); }); await sleep(2000);
-  await E2.ev(() => { const U = window._gcLeadsUI.ui(); if (U.preset === 'bids' || U.k === 'bids') return; const bs = [...document.querySelectorAll('[data-gcl-preset="bids"]')]; const b = bs.find(x => x.getClientRects().length) || bs[0]; if (b) b.click(); }); await sleep(1500); await E2.ev(() => window._gcBidFull.paint()); await sleep(300);
-  await E2.ev(() => { const b = document.querySelector('#gcbf-nf [data-gcbf="nf"]'); if (b) b.click(); });
+  await E2.ev(() => { window._setView('leads'); });
+  /* a person waits until the 📐 Bids chip is on the screen, taps it, then taps 🗃 Not a fit */
+  await waitFor(E2, () => { const U = window._gcLeadsUI.ui(); if (U.preset === 'bids' || U.k === 'bids') return 1; const b = [...document.querySelectorAll('[data-gcl-preset="bids"]')].find(x => x.getClientRects().length); if (b) b.click(); return 0; }, null, 60000);
+  await waitFor(E2, () => { const b = document.querySelector('#gcbf-nf [data-gcbf="nf"]'); if (b) { b.click(); return 1; } return 0; }, null, 60000);
   const nfl = await waitFor(E2, () => { const b = document.getElementById('gcbf-nf'); return b && /Corner Store/.test(b.innerText) ? b.innerText : null; }, null, 15000);
+  if (!nfl) console.log('not-a-fit list:', await E2.ev(() => JSON.stringify({ bar: (document.getElementById('gcbf-nf') || {}).innerText, ui: (U => ({ preset: U.preset, k: U.k, v: U.v }))(window._gcLeadsUI.ui()), chips: [...document.querySelectorAll('.gclu-chips,[data-gcl-preset]')].map(x => [x.className, x.getClientRects().length]), page: (document.querySelector('main') || document.body).innerText.slice(0, 300) })), JSON.stringify(failed));
   await E2.ev(() => { const q = document.querySelector('#gcbf-nf [data-gcbf-q]'); q.value = 'nothing-like-this'; q.dispatchEvent(new Event('input', { bubbles: true })); });
   const nfq = await E2.ev(() => document.getElementById('gcbf-nf').innerText);
   await E2.ev(() => { const q = document.querySelector('#gcbf-nf [data-gcbf-q]'); q.value = 'corner'; q.dispatchEvent(new Event('input', { bubbles: true })); });
   await E2.ev(() => { const b = document.querySelector('#gcbf-nf [data-gcbf="restore"]'); if (b) b.click(); });
   await waitFor(E2, () => { const b = document.getElementById('gcbf-nf'); return b && !/Corner Store/.test(b.innerText) ? 1 : null; }, null, 15000);
-  ok('B21 📐 Bids → 🗃 Not a fit: the archived BuildingConnected bid is listed, searchable, one tap ↩ Restore (an estimator) — no pop-up', !!nfl && /Nothing matches/.test(nfq) && items().find(x => x.id === small3.id).status === 'new' && E2.dialogs.length === 0, { nfl, nfq: nfq.slice(0, 200), st: items().find(x => x.id === small3.id).status });
+  ok('B21 📐 Bids → 🗃 Not a fit: the archived BuildingConnected bid is listed, searchable, one tap ↩ Restore (an estimator) — no pop-up', !!nfl && /Nothing matches/.test(nfq) && (x => x.status === (x.leadId ? 'imported' : 'new') && !!x.restoredAt && !!x.restoredBy && !x.notFit)(items().find(x => x.id === small3.id)) /* a bid that already is a CRM lead goes back to 'imported' */ && E2.dialogs.length === 0, { nfl, nfq: nfq.slice(0, 200), st: items().find(x => x.id === small3.id).status });
   ok('B22 no alert / confirm / prompt anywhere; no page errors from this patch', A.dialogs.length === 0 && E.dialogs.length === 0 && E2.dialogs.length === 0 && !A.errs.concat(E.errs, E2.errs).some(e => /gcbf|BidFull|bidFull|BIDFULL/i.test(e)), { d: A.dialogs.concat(E.dialogs), e: A.errs.concat(E.errs).slice(0, 6) });
 } catch (e) { ok('B the page run finished', false, String(e && e.stack || e).slice(0, 900)); }
 finally { for (const c of OPEN) { try { await c.close(); } catch (e) {} } try { if (H.closeAll) await H.closeAll(); } catch (e) {} }

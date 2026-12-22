@@ -1,0 +1,85 @@
+<script id="gc-patch-jobmerge">
+/* __GC_PATCH_JOBMERGE__ (JOBMERGE, 12/22): two copies of one job are combined, never one over the other.
+   Found in the overnight test: an office computer opened with yesterday's copy of a job; a start-up step (the job's paper list, "billing
+   same as job") saved that old copy stamped "changed now", and it replaced the cloud's newer one: the RFI a PM had added on the phone was
+   gone. The same happened when two people changed one job at once.
+   The upload already reads the cloud's job list right before it writes (SYNC-A freshCloud). When the cloud's copy of a job has changed
+   since this device last had it, each field is compared with that last common copy: changed only there → theirs; changed only here →
+   ours; lists (RFIs, punch, notes, subs …) item by item — added on either side stays, removed on either side stays removed; the same
+   field changed on both → the newer save (a person's own edits are then settled by SYNC-A as before).
+   window._gcJob3.state()   Off: localStorage gc_jobmerge_off = '1'. */
+(function(){
+'use strict';
+var W = window; if (W._gcJob3) return;
+try { if (W.localStorage && W.localStorage.getItem('gc_jobmerge_off') === '1') return; } catch (e) {}
+var BASE = {}, SEEN = {}, N = { merged: 0, theirs: 0, log: [] };
+var ts = function(x){ var t = Date.parse(x || ''); return isNaN(t) ? 0 : t; };
+var at = function(r){ return ts(r && (r.updatedAt || r.savedAt)); };
+var idOf = function(r){ return r && typeof r === 'object' && r.id != null && r.id !== '' ? String(r.id) : ''; };
+var isO = function(v){ return !!v && typeof v === 'object' && !Array.isArray(v); };
+var J = function(v){ return v === undefined ? '~' : JSON.stringify(v); };
+var same = function(a, b){ return a === b || J(a) === J(b); };
+var ikey = function(x){ if (isO(x)) { var id = x.id != null && x.id !== '' ? x.id : x._id; if (id != null && id !== '') return 'i:' + id; } return 'j:' + J(x); };
+/* b = the last common copy, c = the cloud's, r = this device's; mine = ours is the newer save */
+function m3(b, c, r, mine, d){
+  if (same(c, r) || same(b, c)) return r;
+  if (same(b, r)) return c;
+  if (Array.isArray(c) && Array.isArray(r)) {
+    var kb = {}, kc = {}, kr = {}, dup = false, idx = function(l, m){ (Array.isArray(l) ? l : []).forEach(function(x){ var k = ikey(x); if (k in m) dup = true; m[k] = x; }); };
+    idx(b, kb); idx(c, kc); idx(r, kr);
+    if (dup) return mine ? r : c;   /* the same item twice: not a list to combine */
+    var out = [];
+    r.forEach(function(x){ var k = ikey(x); if (k in kc) out.push(k in kb ? m3(kb[k], kc[k], x, mine, d + 1) : m3(undefined, kc[k], x, mine, d + 1)); else if (!(k in kb) || !same(kb[k], x)) out.push(x); });
+    c.forEach(function(x){ var k = ikey(x); if (!(k in kr) && (!(k in kb) || !same(kb[k], x))) out.push(x); });
+    return out;
+  }
+  if (isO(c) && isO(r) && d < 6) {
+    var o = {}, bb = isO(b) ? b : {}, ks = Object.keys(r); Object.keys(c).forEach(function(k){ if (ks.indexOf(k) < 0) ks.push(k); });
+    ks.forEach(function(k){ var v = m3(bb[k], c[k], r[k], mine, d + 1); if (v !== undefined) o[k] = v; });
+    return o;
+  }
+  if (c === undefined) return r; if (r === undefined) return c;
+  return mine ? r : c;
+}
+var META = { updatedAt: 1, savedAt: 1 };
+var bare = function(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ if (!META[k]) o[k] = r[k]; }); return J(o); };
+function one(b, c, r){
+  var o = m3(b, c, r, at(r) >= at(c), 0); if (!isO(o)) return r;
+  /* a person's edit notes: per field, the newest */
+  if (isO(c._fe) && isO(r._fe)) { var fe = Object.assign({}, c._fe); Object.keys(r._fe).forEach(function(f){ if (!fe[f] || ts(r._fe[f] && r._fe[f].at) >= ts(fe[f] && fe[f].at)) fe[f] = r._fe[f]; }); o = Object.assign({}, o, { _fe: fe }); }
+  if (bare(o) === bare(c)) { N.theirs++; return c; }
+  if (bare(o) === bare(r)) return r;
+  o = Object.assign({}, o); o.updatedAt = o.savedAt = new Date(Math.max(Date.now(), at(c) + 1, at(r) + 1)).toISOString();
+  N.merged++; N.log.push([o.updatedAt, idOf(r)]); if (N.log.length > 40) N.log.shift();
+  return o;
+}
+var api = W._gcJob3 = {
+  one: one, state: function(){ return { merged: N.merged, theirs: N.theirs, log: N.log.slice(), base: Object.keys(BASE).length, seen: Object.keys(SEEN).length }; },
+  /* the cloud's list, as just read (our own parsed copy) */
+  seen: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r); if (id && (!SEEN[id] || at(r) >= at(SEEN[id]))) SEEN[id] = r; }); },
+  /* this device's list is written: where it is the cloud's copy, that is the new common copy */
+  disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (q && at(q) && at(q) === at(r)) BASE[id] = q; }); },
+  /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */
+  wire: function(rows, cloud, KEY){
+    var C = {}, M = {}; if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
+    (Array.isArray(rows) ? rows : [rows]).forEach(function(row){
+      if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
+      var ch = false, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (!c || !b || !(at(c) > at(b)) || at(c) === at(r)) return r;
+        try { var o = one(b, c, r); if (o !== r) { ch = true; M[id] = 1; } return o; } catch (e) { return r; } });
+      if (ch) row.value = tx ? JSON.stringify(out) : out;
+    });
+    api.seen(cloud); return M;
+  },
+  /* the upload landed: what went up as it was here is now the common copy (a combined one comes back with the next read) */
+  sent: function(rows, KEY, M){ (Array.isArray(rows) ? rows : [rows]).forEach(function(row){ if (!row || row.key !== KEY) return; var v = row.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } } if (!Array.isArray(v)) return;
+    v.forEach(function(r){ var id = idOf(r); if (!id) return; SEEN[id] = r; if (!M || !M[id]) BASE[id] = r; }); }); }
+};
+/* this device's list as it was when the page opened, read before anything starts */
+try { var q = W.indexedDB.open('grayco_crm');
+  q.onupgradeneeded = function(){ try { q.transaction.abort(); } catch (e) {} };   /* a new device: nothing here yet, and it is not ours to create */
+  q.onsuccess = function(){ var db = q.result; try { var g = db.transaction('kv', 'readonly').objectStore('kv').get('projects'); g.onsuccess = function(){ try { var v = g.result; if (v && !Array.isArray(v) && v.v !== undefined) v = v.v; if (typeof v === 'string') v = JSON.parse(v); (Array.isArray(v) ? v : []).forEach(function(r){ var id = idOf(r); if (id && !BASE[id]) BASE[id] = r; }); } catch (e) {} db.close(); }; g.onerror = function(){ db.close(); }; } catch (e) { try { db.close(); } catch (x) {} } };
+  q.onerror = function(e){ try { e.preventDefault(); } catch (x) {} };
+} catch (e) {}
+try { var IP = W.IDBObjectStore.prototype, put = IP.put; IP.put = function(v, k){ try { if (k === 'projects' && this.name === 'kv') api.disk(v); } catch (e) {} return put.apply(this, arguments); }; } catch (e) {}
+})();
+</script>
