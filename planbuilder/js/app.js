@@ -361,6 +361,7 @@ const app = {
     $('#v-roof').addEventListener('change', e => { this.ensure3D().opts.showRoof = e.target.checked; this.view3d.rebuild(); });
     $('#v-cut').addEventListener('change', e => { this.ensure3D().opts.cutaway = e.target.checked; this.view3d.rebuild(); });
     $('#v-ceil').addEventListener('change', e => { this.ensure3D().opts.ceilings = e.target.checked; this.view3d.rebuild(); });
+    $('#v-sizes').addEventListener('change', e => { this.ensure3D().opts.sizes = e.target.checked; this.view3d.rebuild(); });
     $('#v-level').addEventListener('change', e => { this.ensure3D().opts.upTo = +e.target.value; this.view3d.rebuild(); });
     $('#v-preset').addEventListener('change', e => { if (e.target.value) this.ensure3D().setPreset(e.target.value); e.target.value = ''; });
     $('#v-walk').addEventListener('click', e => { const v = this.ensure3D(); const on = !v.walk; v.toggleWalk(on); e.target.classList.toggle('on', on); this.status(on ? 'Walking: W A S D or arrows to move (Shift = faster), drag to look around.' : ''); });
@@ -1393,6 +1394,8 @@ function shrinkImage(dataUrl, max) {
 
 // ensure3D is used by the 3D option boxes, which only show once the view exists
 app.ensure3D = function () { return this.view3d || { opts: {}, rebuild() {}, setPreset() {}, toggleWalk() {}, setHolo() {}, setSpin() {} }; };
+// Plan view / Close-up turn the roof off and 📐 Sizes on: keep the toolbar boxes in step.
+app.sync3dToggles = function () { const v = this.view3d; if (!v) return; const r = document.getElementById('v-roof'), z = document.getElementById('v-sizes'); if (r) r.checked = !!v.opts.showRoof; if (z) z.checked = !!v.opts.sizes; };
 
 window.PlanBuilder = app;   // handy for debugging and the smoke test
 requireSignIn().then(() => app.init());   // the GrayCo CRM sign-in comes first on the live site

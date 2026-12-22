@@ -14,6 +14,7 @@ import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } f
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
+import { buildSizeLabels } from './sizelabels3d.js';
 
 // How much the device can draw: 'high' (desktop GPU) or 'low' (phones, tablets, software rendering).
 // localStorage pb.quality = 'high' / 'low' overrides.
@@ -377,6 +378,7 @@ export class View3D {
     }
     if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
     if (this.app.planLayers3D && !this.opts.holo) { const lg = this.app.planLayers3D(); if (lg) this.root.add(lg); }   // plan-set layers (planset.js)
+    if (this.opts.sizes && !this.opts.holo && !this.walk) { try { this.root.add(buildSizeLabels(this, P, upTo)); } catch (e) { console.warn(e); } }   // 📐 Sizes: room cards + overall dimensions
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
     try { applyLayers(this); } catch (e) { console.warn(e); }   // layers: show / hide / see-through / X-ray (layers.js)
@@ -570,14 +572,23 @@ export class View3D {
     }
     if (o.type === 'window') {
       add(new THREE.BoxGeometry(width - fr * 2, h - fr * 2, 0.04), glass, 0, 0, 0);
-      add(new THREE.BoxGeometry(width - fr * 2, 0.12, 0.16), frameM, 0, 0, 0.02);   // meeting rail
-      [-1, 1].forEach(sd => add(new THREE.BoxGeometry(width - fr * 2, 0.08, 0.1), frameM, 0, sd * (h / 2 - fr - 0.04), 0.04));
+      if (!(p && p.fixed)) {   // fixed / picture / borrowed-light glass has no sash rails
+        add(new THREE.BoxGeometry(width - fr * 2, 0.12, 0.16), frameM, 0, 0, 0.02);   // meeting rail
+        [-1, 1].forEach(sd => add(new THREE.BoxGeometry(width - fr * 2, 0.08, 0.1), frameM, 0, sd * (h / 2 - fr - 0.04), 0.04));
+      }
     } else if (o.type === 'slider') {
-      add(new THREE.BoxGeometry(width - fr * 2, h - fr, 0.04), glass, 0, -fr / 2, 0);
+      const paneM = p && p.mirror ? this.mat('#cfdbe2', { metalness: 0.9, roughness: 0.06 }) : p && p.solid ? this.mat(color, { roughness: 0.5 }) : glass;
+      add(new THREE.BoxGeometry(width - fr * 2, h - fr, 0.04), paneM, 0, -fr / 2, 0);
       add(new THREE.BoxGeometry(0.1, h - fr, 0.1), frameM, 0, -fr / 2, 0);
     } else if (o.type === 'door') {
-      const leafM = this.mat(color, { roughness: 0.45 }), lw = width - fr * 2, lh = h - fr;
+      const leafM = p && p.glass ? glass : this.mat(color, { roughness: 0.45 }), lw = width - fr * 2, lh = h - fr;
       const leaf = add(new THREE.BoxGeometry(lw, lh, 0.15), leafM, 0, -fr / 2, 0);
+      if (p && (p.glass || p.halfGlass)) {   // glass doors: a frame around the glass; half-lite: glass in the top half
+        const stileM = this.mat(color, { roughness: 0.45, metalness: p.glass ? 0.4 : 0 });
+        const part = (gw, gh, x, y, m) => { const q = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, 0.17), m); q.position.set(x, y, 0); q.castShadow = true; q.userData.pick = grp.userData.pick; leaf.add(q); };
+        if (p.glass) { const st = 0.28; part(st, lh, -lw / 2 + st / 2, 0, stileM); part(st, lh, lw / 2 - st / 2, 0, stileM); part(lw, st, 0, lh / 2 - st / 2, stileM); part(lw, st * 1.6, 0, -lh / 2 + st * 0.8, stileM); }
+        else part(lw * 0.56, lh * 0.38, 0, lh * 0.2, this.mat('#bfe3ff', { roughness: 0.05, metalness: 0.2 }));
+      }
       // raised panels on both faces (6-panel / 2-panel look), from the product name
       const panels = /6.?p|six/i.test((p && p.name) || o.productId || '') ? [[0.24, 0.17], [0.24, 0.5], [0.24, 0.83]] : /ext|entry|steel/i.test(o.productId || '') ? [[0.24, 0.35], [0.24, 0.78]] : [];
       panels.forEach(([pw, py]) => [-1, 1].forEach(sx => [1, -1].forEach(sz => { const pn = new THREE.Mesh(RB(lw * pw * 1.3, lh * (py === 0.5 ? 0.18 : 0.26), 0.04, 0.02), leafM); pn.position.set(sx * lw * 0.22, -lh / 2 + lh * py, sz * 0.085); pn.castShadow = true; pn.userData.pick = grp.userData.pick; leaf.add(pn); })));
@@ -1021,12 +1032,36 @@ export class View3D {
     this.flyTo(c.clone().add(dir.multiplyScalar(r)), c, 800);
   }
   setPreset(name) {
+    if (name === 'plan' || name === 'close') return this._planView(name);
     const box = this._modelBox(); if (box.isEmpty()) return;
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const r = Math.max(size.x, size.z) * 1.1 + 10;
     const pos = { front: [0, size.y * 0.3, r], back: [0, size.y * 0.3, -r], left: [-r, size.y * 0.3, 0], right: [r, size.y * 0.3, 0], top: [0.01, r * 1.4, 0.01], iso: [r * 0.7, r * 0.7, r * 0.9] }[name] || [r, r, r];
     if (name !== 'top') { const [ox, oz] = this._toFront(pos[0], pos[2]); pos[0] = ox; pos[2] = oz; }
     this.flyTo(new THREE.Vector3(c.x + pos[0], c.y + pos[1], c.z + pos[2]), c, this._shot ? 0 : 900);
+  }
+
+  // 'plan': the whole floor from a high front corner, like a presentation sketch; 'close': the selected room (else the
+  // middle of the building) from closer at the same high angle. Both turn the roof off and the 📐 Sizes cards on.
+  _planView(name) {
+    const box = this._modelBox(); if (box.isEmpty()) return;
+    let c = box.getCenter(new THREE.Vector3()); const size = box.getSize(new THREE.Vector3());
+    let r = Math.max(size.x, size.z) * 1.1 + 10;
+    if (name === 'close') {
+      const sel = this.app.selection, L = this.app.level;
+      const rm = sel && sel.kind === 'room' && L ? L.rooms.find(x => x.id === sel.id) : null;
+      if (rm && rm.points && rm.points.length > 2) { const b = bbox(rm.points); c = new THREE.Vector3(b.x + b.w / 2, L.elevation || 0, b.y + b.h / 2); r = Math.max(b.w, b.h) * 1.5 + 16; }
+      else r = r * 0.45;
+      c.y = Math.min(c.y, box.min.y);
+    } else c.y = box.min.y;
+    const k = name === 'close' ? [0.42, 0.95, 0.62] : [0.36, 0.86, 0.56];
+    const [ox, oz] = this._toFront(r * k[0], r * k[2]);
+    let changed = false;
+    if (this.opts.showRoof) { this.opts.showRoof = false; changed = true; }
+    if (!this.opts.sizes) { this.opts.sizes = true; changed = true; }
+    if (changed && this.app.sync3dToggles) this.app.sync3dToggles();
+    this.flyTo(new THREE.Vector3(c.x + ox, c.y + r * k[1], c.z + oz), c, this._shot ? 0 : 900);
+    if (changed) { if (this._shot) this.rebuild(); else setTimeout(() => this.rebuild(), 920); }   // dimension lines go on the sides the camera now faces
   }
 
   // Camera offsets are written for a front facing +z (plan south); turn them to face the real front (the entry wall).

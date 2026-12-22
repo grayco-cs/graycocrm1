@@ -330,4 +330,79 @@ add('lb-demo-opening', 'labor', 'labor', 'Remove door / window', 'EA', 0, 95, '#
 add('lb-demo-item', 'labor', 'labor', 'Remove fixture / cabinet / appliance', 'EA', 0, 75, '#999999');
 add('lb-demo-roof', 'labor', 'labor', 'Demolish roof framing & covering', 'SQ', 0, 140, '#999999');
 
+// ---------------- More doors, windows, glass and commercial openings (owner 12/22: "all the products I can think of …
+// I like those glass windows") ----------------
+// No price and no labor on purpose: prices come only from the CRM's Rate Book / Products, labor is "Sub needed";
+// until then these show as "price needed". Sizes are nominal (w × h in feet, sill = height of the bottom off the floor).
+const OPN = (id, cat, name, w, h, sill, openingType, color, extra = {}) =>
+  add(id, cat, 'opening', name, 'EA', 0, 0, color, { w, h, sill, openingType, priceNeeded: true, laborNeeded: true, ...extra });
+// interior glass between rooms
+OPN('wn-int-fixed-4032', 'window', 'Interior fixed window 48×32 (borrowed light, cased)', 4, 2.67, 3.5, 'window', '#ffffff', { fixed: true });
+OPN('wn-int-fixed-5036', 'window', 'Interior fixed window 60×36 (borrowed light, cased)', 5, 3, 3.5, 'window', '#ffffff', { fixed: true });
+OPN('wn-int-fixed-6048', 'window', 'Interior fixed window 72×48 (office front)', 6, 4, 3, 'window', '#ffffff', { fixed: true });
+OPN('wn-int-slider-4836', 'window', 'Interior sliding window 48×36 (horizontal slider)', 4, 3, 3.5, 'slider', '#ffffff');
+OPN('wn-int-slider-6036', 'window', 'Interior sliding window 60×36 (horizontal slider)', 5, 3, 3.5, 'slider', '#ffffff');
+OPN('wn-recept-pass', 'commercial', 'Reception pass-through window 48×36, sliding glass', 4, 3, 3.5, 'slider', '#d9dcdf');
+OPN('wn-int-sidelite-1884', 'window', 'Office sidelite 18×84 (next to a door)', 1.5, 7, 0, 'window', '#ffffff', { fixed: true });
+OPN('wn-clerestory-8x2', 'window', 'Clerestory glass strip 8×2 (high on a wall)', 8, 2, 6.5, 'window', '#ffffff', { fixed: true });
+// exterior windows
+[['3020', 3, 2], ['4030', 4, 3], ['5040', 5, 4], ['6040', 6, 4], ['6050', 6, 5]].forEach(([n, w, h]) =>
+  OPN(`wn-slider-${n}`, 'window', `Vinyl horizontal slider ${n}`, w, h, h >= 4 ? 3 : 4, 'slider', '#ffffff'));
+[['2436', 2, 3], ['3050', 3, 5], ['3060', 3, 6], ['2846', 2.33, 3.83]].forEach(([n, w, h]) =>
+  OPN(`wn-dh-${n}`, 'window', `Vinyl double-hung ${n}`, w, h, h >= 5 ? 2 : 3, 'window', '#ffffff'));
+OPN('wn-casement-2448', 'window', 'Vinyl casement 2448', 2, 4, 3, 'window', '#ffffff', { fixed: true });
+OPN('wn-awning-3020', 'window', 'Vinyl awning 3020', 3, 2, 4.5, 'window', '#ffffff', { fixed: true });
+OPN('wn-pic-4040', 'window', 'Vinyl picture window 4040', 4, 4, 3, 'window', '#ffffff', { fixed: true });
+OPN('wn-pic-5050', 'window', 'Vinyl picture window 5050', 5, 5, 2.5, 'window', '#ffffff', { fixed: true });
+OPN('wn-glass-block-3232', 'window', 'Glass block window 32×32', 2.67, 2.67, 4, 'window', '#e8eef0', { fixed: true });
+OPN('wn-alum-fixed-4060', 'commercial', 'Aluminum fixed window 4×6, dark bronze', 4, 6, 2, 'window', '#3a3f44', { fixed: true });
+// storefront (on an outside wall of a commercial plan these draw as aluminum storefront)
+OPN('wn-sf-6x8', 'commercial', 'Storefront glazing 6×8', 6, 8, 0.5, 'window', '#3a3f44', { fixed: true });
+OPN('wn-sf-10x9', 'commercial', 'Storefront glazing 10×9', 10, 9, 0.5, 'window', '#3a3f44', { fixed: true });
+OPN('wn-sf-12x10', 'commercial', 'Storefront glazing 12×10 (floor to ceiling)', 12, 10, 0.3, 'window', '#3a3f44', { fixed: true });
+OPN('dr-sf-pair-6070', 'commercial', 'Storefront entry pair 6/0 × 7/0, glass', 6, 7, 0, 'door', '#3a3f44', { glass: true });
+OPN('dr-sf-single-3070-glass', 'commercial', 'Storefront entry 3/0 × 7/0, full glass', 3, 7, 0, 'door', '#3a3f44', { glass: true });
+// doors
+OPN('dr-flush-scw-3070', 'door', 'Commercial flush solid-core wood door 3/0 × 7/0, prehung', 3, 7, 0, 'door', '#b48a5a');
+OPN('dr-flush-scw-3068', 'door', 'Flush solid-core wood door 3/0 × 6/8, prehung', 3, 6.67, 0, 'door', '#b48a5a');
+OPN('dr-flush-primed-3070', 'door', 'Flush solid-core door 3/0 × 7/0, primed', 3, 7, 0, 'door', '#f2f1ec');
+OPN('dr-flush-hc-2868', 'door', 'Flush hollow-core door 2/8 × 6/8, primed', 2.67, 6.67, 0, 'door', '#f2f1ec');
+OPN('dr-halflite-3070', 'door', 'Half-lite commercial door 3/0 × 7/0 (glass top half)', 3, 7, 0, 'door', '#b48a5a', { halfGlass: true });
+OPN('dr-narrowlite-3070', 'door', 'Narrow-lite commercial door 3/0 × 7/0', 3, 7, 0, 'door', '#b48a5a', { halfGlass: true });
+OPN('dr-glass-fullite-3070', 'door', 'Full-lite glass office door 3/0 × 7/0', 3, 7, 0, 'door', '#3a3f44', { glass: true });
+OPN('dr-glass-frameless-3070', 'door', 'Frameless all-glass door 3/0 × 7/0', 3, 7, 0, 'door', '#cfd6da', { glass: true });
+OPN('dr-hm-3070', 'door', 'Hollow-metal door & frame 3/0 × 7/0', 3, 7, 0, 'door', '#6b7177');
+OPN('dr-hm-pair-6070', 'door', 'Hollow-metal pair 6/0 × 7/0', 6, 7, 0, 'door', '#6b7177');
+OPN('dr-fire-20-3070', 'door', 'Fire-rated door 20 min 3/0 × 7/0 w/ closer', 3, 7, 0, 'door', '#b48a5a');
+OPN('dr-fire-90-3070', 'door', 'Fire-rated hollow-metal door 90 min 3/0 × 7/0 w/ closer', 3, 7, 0, 'door', '#6b7177');
+OPN('dr-ext-fiberglass-3068', 'door', 'Fiberglass entry door 3/0 × 6/8', 3, 6.67, 0, 'door', '#3d4a56');
+OPN('dr-ext-halfglass-3068', 'door', 'Exterior steel door 3/0 × 6/8, half glass', 3, 6.67, 0, 'door', '#2f3e4e', { halfGlass: true });
+OPN('dr-dutch-3068', 'door', 'Dutch door 3/0 × 6/8', 3, 6.67, 0, 'door', '#f2f1ec');
+OPN('dr-pocket-2868', 'door', 'Pocket door 2/8 × 6/8', 2.67, 6.67, 0, 'opening', '#f2f1ec');
+OPN('dr-bifold-3068', 'door', 'Bifold closet door 3/0 × 6/8', 3, 6.67, 0, 'slider', '#f2f1ec', { solid: true });
+OPN('dr-bifold-5068', 'door', 'Bifold closet door 5/0 × 6/8', 5, 6.67, 0, 'slider', '#f2f1ec', { solid: true });
+OPN('dr-bypass-mirror-6068', 'door', 'Bypass mirror sliding doors 6/0 × 6/8', 6, 6.67, 0, 'slider', '#cfdbe2', { mirror: true });
+OPN('dr-bypass-mirror-8080', 'door', 'Sliding mirror divider 8/0 × 8/0 (between rooms)', 8, 8, 0, 'slider', '#cfdbe2', { mirror: true });
+OPN('dr-barn-glass-3684', 'door', 'Barn door, glass panel, black track 36×84', 3, 7, 0, 'opening', '#2b2b2b');
+OPN('dr-sgd-8068', 'door', 'Sliding glass door 8/0 × 6/8', 8, 6.67, 0, 'slider', '#ffffff');
+OPN('dr-sgd-12080', 'door', 'Multi-panel sliding glass wall 12/0 × 8/0', 12, 8, 0, 'slider', '#3a3f44');
+OPN('dr-french-ext-6068', 'door', 'French doors – exterior pair 6/0 × 6/8, glass', 6, 6.67, 0, 'slider', '#ffffff');
+OPN('dr-cased-6080', 'door', 'Cased opening 6/0 × 8/0 (no door)', 6, 8, 0, 'opening', '#ffffff');
+OPN('dr-rollup-8x8', 'door', 'Roll-up door 8×8', 8, 8, 0, 'garage', '#c9cdd1');
+OPN('dr-rollup-10x10', 'door', 'Roll-up door 10×10', 10, 10, 0, 'garage', '#c9cdd1');
+OPN('dr-rollup-12x14', 'door', 'Roll-up / overhead door 12×14 insulated', 12, 14, 0, 'garage', '#c9cdd1');
+OPN('dr-garage-9x7', 'door', 'Garage door 9×7 insulated', 9, 7, 0, 'garage', '#e8e6e0');
+// office, lobby and break-room furniture (display only)
+F('lobby-sofa', 'Lobby sofa', 7, 3, 2.8, 'sofa', '#5b6b7a'); F('guest-chair', 'Lobby guest chair', 2.6, 2.8, 2.9, 'chair', '#5b6b7a');
+F('lounge-chair', 'Lounge chair', 3, 3, 2.8, 'chair', '#7d6b58'); F('lobby-table', 'Lobby coffee table', 4, 2, 1.4, 'table', '#6e5440');
+F('desk-office-6', 'Office desk 6 ft', 6, 2.5, 2.5, 'table', '#6a5a4b'); F('desk-office-5', 'Office desk 5 ft', 5, 2.5, 2.5, 'table', '#6a5a4b');
+F('desk-l', 'L-shaped desk', 6, 6, 2.5, 'box', '#6a5a4b'); F('desk-standing', 'Standing desk 5 ft', 5, 2.5, 3.6, 'table', '#d9d6d0');
+F('reception-desk', 'Reception desk 8 ft', 8, 2.5, 3.5, 'base', '#3e4754'); F('chair-task', 'Task chair', 2.2, 2.2, 3.5, 'chair', '#2e3440');
+F('conf-table-10', 'Conference table 10×4', 10, 4, 2.5, 'table', '#8a6a4f'); F('conf-table-8', 'Conference table 8×3.5', 8, 3.5, 2.5, 'table', '#8a6a4f');
+F('conf-chair', 'Conference chair', 2.2, 2.2, 3.4, 'chair', '#2e3440'); F('break-table', 'Break room table', 3, 3, 2.5, 'table', '#d9d6d0', { round: true });
+F('file-cab', 'File cabinet 4-drawer', 1.5, 2.2, 4.4, 'box', '#8c9399'); F('lateral-file', 'Lateral file 36"', 3, 1.6, 2.4, 'box', '#8c9399');
+F('storage-shelf', 'Steel storage shelving 4 ft', 4, 2, 7, 'shelf', '#9aa0a6'); F('locker', 'Employee lockers (bank of 3)', 3.75, 1.5, 6, 'box', '#6b7177');
+F('whiteboard', 'Whiteboard 8×4', 8, 0.1, 4, 'art', '#f7f7f7', { elev: 3 }); F('tv-conf', 'Conference TV 75"', 5.5, 0.2, 3.2, 'tv', '#111111', { elev: 4 });
+F('copier', 'Copier / printer', 2.2, 2.2, 3.8, 'box', '#c9ccd0'); F('workbench', 'Workbench 8 ft', 8, 2.5, 3, 'table', '#7d6b58');
+
 export const LIBRARY = out;
