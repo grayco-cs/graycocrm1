@@ -133,7 +133,7 @@ function lockWhy(r){
 }
 var MEMO = { sig: '', bars: [] };
 function bars(){
-  var L = sched(), sig = L.length + ':' + L.reduce(function(a, r){ return a + s(r && r.id).length + s(r && r.date) + s(r && r.endDateSch) + (r && r.pendingMove ? 'P' : '') + (r && r.deleted ? 'x' : '') + s(r && r.updatedAt); }, '').length + ':' + projects().length;
+  var L = W._gcPMNoCo && !S.focus ? W._gcPMNoCo.sched(sched()) : sched(), sig = L.length + ':' + L.reduce(function(a, r){ return a + s(r && r.id).length + s(r && r.date) + s(r && r.endDateSch) + (r && r.pendingMove ? 'P' : '') + (r && r.deleted ? 'x' : '') + s(r && r.updatedAt); }, '').length + ':' + projects().length;
   var key2 = sig + '|' + L.map(function(r){ return r && (s(r.id) + s(r.date) + s(r.endDateSch) + (r.pendingMove ? JSON.stringify(r.pendingMove) : '')); }).join(',');
   if (key2 === MEMO.sig) return MEMO.bars;
   var G = {}, order = [];
@@ -321,7 +321,7 @@ function render(box, hdr){
   if (S.focus) h += '<span class="chip" data-jb-chip>Showing: ' + esc(fj ? fj.name : (s((proj(S.focus) || {}).name) || 'this job')) + '<button type="button" data-jb-a="all">✕ show all</button></span>';
   h += '<button type="button" class="pill" data-jb-a="prev" title="A week earlier" aria-label="A week earlier">◀</button><button type="button" class="pill" data-jb-a="today">' + esc(md(R.a) + ' – ' + md(last)) + '</button><button type="button" class="pill" data-jb-a="next" title="A week later" aria-label="A week later">▶</button>';
   h += '<span class="seg">' + [['week', 'Week'], ['2w', '2 weeks'], ['month', 'Month']].concat(S.focus ? [['fit', 'Fit job']] : []).map(function(z){ return '<button type="button" class="pill" data-jb-z="' + z[0] + '" aria-pressed="' + (S.zoom === z[0]) + '">' + z[1] + '</button>'; }).join('') + '</span>';
-  if (!S.focus) h += '<select data-jb-pm aria-label="Filter by PM"><option value="">Filter: All PMs</option>' + Object.keys(pms).sort().map(function(n){ return '<option value="' + esc(n) + '"' + (low(S.pm) === low(n) ? ' selected' : '') + '>PM: ' + esc(n) + '</option>'; }).join('') + '</select>';
+  if (!S.focus && !(window._gcPMNoCo && window._gcPMNoCo.on())) h += '<select data-jb-pm aria-label="Filter by PM"><option value="">Filter: All PMs</option>' + Object.keys(pms).sort().map(function(n){ return '<option value="' + esc(n) + '"' + (low(S.pm) === low(n) ? ' selected' : '') + '>PM: ' + esc(n) + '</option>'; }).join('') + '</select>';
   if (pend) h += '<span class="wait" title="Sub date changes waiting for your approval — click the ⏳ bar">⏳ ' + pend + ' sub date change' + (pend === 1 ? '' : 's') + ' waiting for you</span>';
   h += '</div><div class="board"><div class="scr"><div class="in" style="width:' + (LW + TW) + 'px">';
   h += '<div class="row hd"><div class="l" style="width:' + LW + 'px">Job / task</div><div class="tl" style="width:' + TW + 'px;height:40px;background-size:' + W2 + 'px 100%">';
@@ -329,7 +329,7 @@ function render(box, hdr){
   h += '</div></div>';
   if (!list.length) {
     var tab = hdr ? scopeTab(hdr) : 'all';
-    h += '<div class="empty">' + (tab === 'personal' ? 'Personal items are not jobs — pick 👤 My Schedule, 🏢 Active Company or 👁 Everything to see the Job board.' : 'No scheduled jobs here' + (S.pm ? ' for PM ' + esc(S.pm) : '') + '. Only real schedule entries show (not suggestions or automatic markers).') + '</div>';
+    h += '<div class="empty">' + (tab === 'personal' ? 'Personal items are not jobs — pick 👤 My Schedule' + (window._gcPMNoCo && window._gcPMNoCo.on() ? '' : ', 🏢 Active Company or 👁 Everything') + ' to see the Job board.' : 'No scheduled jobs here' + (S.pm ? ' for PM ' + esc(S.pm) : '') + '. Only real schedule entries show (not suggestions or automatic markers).') + '</div>';
   }
   var bg = stripes(R, W2);
   list.forEach(function(j){

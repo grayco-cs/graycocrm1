@@ -481,6 +481,8 @@ function tagHtml(r){ var t = tagOf(r); return '<span class="gcls2-tag" data-gcls
 
 /* ══ the lead page (Leads → a lead): the tag; "Already in the CRM … Link to it"; merged → Undo ══ */
 function mineLead(l){ var n = low(me().name); return !!n && ['pm', 'createdBy', 'addedBy', 'assignedTo'].some(function(f){ return low(l[f]) === n; }); }
+/* patch PMDUPNAME: may this person read the other record? the office and admins, or his own */
+function mayName(r){ var m = me(), n = low(m.name); return m.priv || (!!n && ['pm', 'apm', 'assistantPm', 'estimator', 'superintendent', 'createdBy', 'addedBy', 'assignedTo'].some(function(f){ return low(r && r[f]) === n; })); }
 function paintDrawer(d, l){
   try {
     if (!d || !l) return;
@@ -489,10 +491,12 @@ function paintDrawer(d, l){
     var h = '<div>' + tagHtml(l) + ' <span style="color:#64748b;font-size:12px">' + esc(tagOf(l).why) + '</span></div>';
     if (s(l.mergedInto) || s(l.linkedByMerge)) {
       var k = find('job', l.mergedInto || l.linkedByMerge) ? 'job' : 'lead', kr = find(k, l.mergedInto || l.linkedByMerge);
-      h += '<div data-gcls2-merged style="margin-top:6px">🔗 Merged into ' + esc(kr ? title({ kind: k, rec: kr }) : s(l.mergedIntoPO || l.mergedInto)) + ' ' + esc(ymd(l.mergedAt)) + ' (' + esc(s(l.mergedBy)) + ')' + (me().admin ? ' <button type="button" data-gcls2-a="undo" style="margin-left:6px;padding:4px 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;font-weight:700;cursor:pointer">Undo</button>' : '') + '</div>';
+      h += '<div data-gcls2-merged style="margin-top:6px">🔗 Merged into ' + (kr && !mayName(kr) ? 'a record the office has' : esc(kr ? title({ kind: k, rec: kr }) : s(l.mergedIntoPO || l.mergedInto))) + ' ' + esc(ymd(l.mergedAt)) + ' (' + esc(s(l.mergedBy)) + ')' + (me().admin ? ' <button type="button" data-gcls2-a="undo" style="margin-left:6px;padding:4px 10px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;font-weight:700;cursor:pointer">Undo</button>' : '') + '</div>';
     } else {
-      var M = matchesFor(l).slice(0, 3), can = me().priv || mineLead(l);
+      var M = matchesFor(l).slice(0, 3), can = me().priv || mineLead(l), hid = M.some(function(x){ return !mayName(x.rec); });
+      if (hid) h += '<div data-gcls2-hid style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#fef9c3;border:1px solid #facc15">⚠ This may already be in the CRM. Ask the office.</div>';
       M.forEach(function(x, i){
+        if (!mayName(x.rec)) return;
         h += '<div data-gcls2-match="' + esc(x.rec.id) + '" style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#fef9c3;border:1px solid #facc15">⚠ Already in the CRM: <b>' + esc(title(x)) + '</b> (made by ' + esc(who(x.rec) || 'someone') + ' ' + esc(ymd(x.rec.createdAt || x.rec.created)) + ') — same ' + esc(x.how === 'same' ? 'job (address and name / contact)' : x.how) +
           (can ? ' <button type="button" data-gcls2-a="link" data-i="' + i + '" style="margin-left:6px;padding:4px 10px;border-radius:7px;border:1px solid #0f766e;background:#0f766e;color:#fff;font-weight:700;cursor:pointer">Link to it</button>' : '') + '</div>';
       });
