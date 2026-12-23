@@ -129,7 +129,7 @@ ok('the visit is done on the schedule; the plan\'s last visit is set', vafter.so
 /* patch CUSTHOME (owner: not finished yet): plans are Hidden company-wide until an admin turns the card On (custhome-core.js, def 'hidden') */
 let vh0 = await X.view(await X.readAll(), P('C1'));
 /* PLANADD (owner 12/22: "default off but we can add them in"): nothing is offered — only the plan we quoted / signed on this very job shows */
-ok('GrayCo Care Hidden company-wide (the default) → nothing is offered on the portal; only the plans on this job show', vh0.ok && vh0.maint.offered === false && (vh0.maint.contracts || []).every(c => get('gc_maint').some(m => m.id === c.id && m.pid === 'C1')) && !(vh0.maint.alacarte || []).length, JSON.stringify(vh0.maint).slice(0, 300));
+ok('GrayCo Care Hidden company-wide (the default) → nothing is offered on the portal; only the plans on this job show', vh0.ok && !(vh0.maint.plans || []).length && (vh0.maint.contracts || []).every(c => get('gc_maint').some(m => m.id === c.id && m.pid === 'C1')) && !(vh0.maint.alacarte || []).length, JSON.stringify(vh0.maint).slice(0, 300));
 put('gc_portal_settings', { home: { plans: 'on' }, plans: true });   /* the admin turned it On */
 let v0 = await X.view(await X.readAll(), P('C1')), rc0 = v0.maint.contracts.find(c => c.id === roofC.id);
 /* owner 12/17 (patch APPRTRUST, autaiQueue clickBy): the PM's own visit post IS the approval — it is on the portal at once, marked with who
