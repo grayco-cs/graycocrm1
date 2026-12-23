@@ -184,14 +184,16 @@ try {
   world();
   const C = await boot('admin-desk', ADM, false);
   await C.ev(() => window._navToJob('PJ1')); await sleep(4000);
+  /* patch JOBMORE (12/22): the everyday buttons stay out, the rest are in ⋯ More beside them */
+  const more = await C.ev(() => { const m = document.querySelector('.gc-jobhead .gc-toprow > [data-jmk=more]'); if (!m) return []; m.click(); const l = [...document.querySelectorAll('#gc-jobmore button')].map(b => b.textContent.replace(/\s+/g, ' ').trim()); m.click(); return l; });
   const desk = await C.ev(() => {
     const vis = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
     const L = [...document.querySelectorAll('main button')].filter(vis).map(b => b.textContent.replace(/\s+/g, ' ').trim());
     return { field: document.documentElement.classList.contains('_fieldmode'), dash: !!document.getElementById('_gcJobDash'), full: !!document.querySelector('[data-pj-full]'), btns: L.slice(0, 80), h1: (document.querySelector('main h1') || {}).textContent || '' };
   });
   const sD = await shot(C, 'desktop_job.png');
-  const WANT = ['All Projects', 'Open in GrayCo Photos', 'Customer portal', 'Generate Proposal', 'Put on bid portal', 'Give to a sub', 'Edit Project', 'Bid items', 'Archive job', 'Email', 'Request a COI', 'Overview', 'Schedule', 'Files & Docs', 'Invoices & Payments'];
-  const missing = WANT.filter(w => !desk.btns.some(b => b.indexOf(w) >= 0));
+  const WANT = ['All Projects', 'GrayCo Photos', 'Customer portal', 'Generate Proposal', 'Put on bid portal', 'Give to a sub', 'Edit Project', 'Bid items', 'Archive job', 'Email', 'Request a COI', 'Overview', 'Schedule', 'Files & Docs', 'Invoices & Payments'];
+  const missing = WANT.filter(w => !desk.btns.concat(more).some(b => b.indexOf(w) >= 0));
   ok(!desk.field && !desk.dash && /Sample Kitchen Job/.test(desk.h1) && !missing.length, 'desktop: _navToJob opens the desktop job page with all its header buttons (' + WANT.join(' · ') + ') [' + sD + ']', { missing, desk });
   ok(!desk.full, 'desktop: no phone "Open the full job page" link anywhere');
   ok(errsOf(C).length === 0 && !C.dialogs.length, 'desktop: no page errors, no pop-ups', [errsOf(C).slice(0, 4), C.dialogs]);

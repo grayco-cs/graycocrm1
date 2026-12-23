@@ -156,6 +156,8 @@ try {
   order = await rows(A); ok(!order.includes('L_res') && order.includes('L_over'), 'Not contacted box', order.slice(0, 3));
   await clickMs('#gc-leads-hub [data-gclu-cnt="nc"]');
   /* sort */
+  /* the list opens with the highest priority first (patch LEADPRIO); a click on the same header turns it round */
+  await clickMs('#gc-leads-hub th[data-gcl-lsort="name"]');
   await clickMs('#gc-leads-hub th[data-gcl-lsort="prio"]');
   order = await rows(A); ok(order[0] === 'L_tieB', 'Priority header: highest first', order.slice(0, 3));
   await clickMs('#gc-leads-hub th[data-gcl-lsort="name"]');
@@ -223,7 +225,7 @@ try {
   await mclick(pa, '#gc-leads-hub [data-gclu-more]'); await sleep(300);
   const menu = await A.ev(() => [...document.querySelectorAll('#gc-leads-hub .gclu-menu button')].map(b => b.textContent.trim()));
   const want = [/Lead Inbox/, /Website/, /Imported/, /Archived/, /Clean up/, /Duplicates/, /Lead settings/, /Insurance claims/, /Old Bid Board/];
-  ok(want.every(re => menu.some(t => re.test(t))) && !menu.some(t => /Calendar|Map|Outreach/.test(t)), '⋯ More: Lead Inbox · Website · Imported · Archived · Clean up · Duplicates · Lead settings · Insurance claims · Old Bid Board (views stay on top)', menu);
+  ok(want.every(re => menu.some(t => re.test(t))) && !menu.some(t => /Outreach/.test(t)), '⋯ More: Lead Inbox · Website · Imported · Archived · Clean up · Duplicates · Lead settings · Insurance claims · Old Bid Board (Calendar and Map are in here too since 12/22)', menu);
   if (SHOTS) await pa.screenshot({ path: SHOTS + '/desktop_more.png' });
   await mclick(pa, '#gc-leads-hub [data-gclu-oldbb]'); await sleep(800);
   const obb = await A.ev(() => { const o = document.getElementById('gclu-oldbb'); return o ? { rows: o.querySelectorAll('tbody tr').length, open: o.querySelectorAll('[data-gclu-open]').length, moved: !![...o.querySelectorAll('tbody tr')].find(r => /Old Board Clinic Reroof/.test(r.textContent) && r.querySelector('[data-gclu-open="LBB_BID1"]')), edit: [...o.querySelectorAll('button')].some(b => /edit|delete/i.test(b.textContent)) } : null; });
@@ -256,7 +258,8 @@ try {
   }
   /* trash */
   if ((await viewOn(A)) !== 'list') { await mclick(pa, '#gc-leads-hub [data-gcl-v="list"]'); await sleep(800); }
-  T.trash = await timed(A, '#gc-leads-hub tr[data-gcl-id="L_over"] [data-gcl-del]');
+  /* PAGEMORE (owner 12/22): the lead row's 🗑 is in its ⋯ menu; the older layout had it at the end of the row */
+  { const r = '#gc-leads-hub tr[data-gcl-id="L_over"] '; if (await pa.locator(r + '.gclu-rm').first().isVisible().catch(() => false)) { const t0 = Date.now(); await mclick(pa, r + '.gclu-rm'); await sleep(300); await pa.locator('#gc-jobmore button', { hasText: '🗑' }).first().click(); T.trash = Date.now() - t0; } else T.trash = await timed(A, r + '[data-gcl-del]'); }
   if (T.trash < 0) console.log('DBG trash', JSON.stringify(await A.ev(() => ({ ui: window._gcLeadsHub.ui(), rows: [...document.querySelectorAll('#gc-leads-hub tr[data-gcl-id]')].slice(0, 5).map(r => r.getAttribute('data-gcl-id')), dels: document.querySelectorAll('#gc-leads-hub [data-gcl-del]').length, has: window._gcLeadsHubKit.all().some(l => l.id === 'L_over') }))));
   ok(await A.ev(() => !!document.getElementById('gcl-delq')) && !(await drawerOpen(A)), '🗑 asks first (' + T.trash + ' ms)');
   await mclick(pa, '#gcl-delq [data-a="delete"]'); await sleep(600);
@@ -289,7 +292,7 @@ try {
   ok(!(await B.ev(() => window._gcLeadsHubKit.all().some(l => l.id === 'L_over'))) && !(await rows(B)).includes('L_over'), '2nd computer: the deleted lead is not there');
   ok((await B.ev(() => window._gcLeadsHubKit.all().filter(l => /^LBB_/.test(l.id)).length)) === 1 && cloudLeads().filter(x => /^LBB_/.test(x.id)).length === 1, '2nd computer: the old Bid Board bid once, not added again');
   const ph = await B.ev(() => { const tr = document.querySelector('#gc-leads-hub tr[data-gcl-id="L_soon"]'); const vis = c => { const td = tr.querySelector('td.c-' + c); return !!(td && td.offsetParent && getComputedStyle(td).display !== 'none'); };
-    return { thead: getComputedStyle(document.querySelector('#gc-leads-hub table.gclu-list thead')).display, grid: getComputedStyle(tr).display, name: vis('name'), due: vis('due'), prio: vis('prio'), who: vis('who'), trash: !!tr.querySelector('[data-gcl-del]') && !!tr.querySelector('[data-gcl-del]').offsetParent, w: document.documentElement.scrollWidth, vw: innerWidth }; });
+    return { thead: getComputedStyle(document.querySelector('#gc-leads-hub table.gclu-list thead')).display, grid: getComputedStyle(tr).display, name: vis('name'), due: vis('due'), prio: vis('prio'), who: vis('who'), trash: [...tr.querySelectorAll('[data-gcl-del],.gclu-rm')].some(x => x.getClientRects().length > 0), w: document.documentElement.scrollWidth, vw: innerWidth }; });
   ok(ph.thead === 'none' && ph.grid === 'grid' && ph.name && ph.due && ph.prio && !ph.who && ph.trash && ph.w <= ph.vw + 1, 'phone: one card per lead (name + address, Due, Priority, 🗑), no sideways scroll', ph);
   if (SHOTS) await pb.screenshot({ path: SHOTS + '/phone_list.png' });
   { const bb = await pb.locator('#gc-leads-hub tr[data-gcl-id="L_soon"] td.c-due').boundingBox(); await pb.mouse.click(bb.x + 6, bb.y + bb.height / 2); } await sleep(1200);

@@ -29,8 +29,9 @@ const give = async (c, pid, sub) => { await pick(c, '[data-gs=give]'); return H.
 
 console.log('A. the owner on a computer');
 const c = await H.computer('give-admin', { build }); await H.signIn(c, ADMIN, 9000); await go(c, 'P1');
-const hd = await H.waitFor(c, () => { const b = document.querySelector('main [data-chk-desk] [data-chk-open]'), g = document.getElementById('gcgs-head'); if (!b || !g) return null; return { txt: document.querySelector('[data-chk-desk]').innerText.trim(), same: b.closest('[data-chk-desk]').parentElement === g.parentElement, box: /Payments on this job|No payments yet/.test(document.querySelector('main').innerText) }; }, null, 15000);
-ok(hd && hd.txt === '🧾 Got a check' && hd.same && !hd.box, 'Got a check is one button beside the others — no payments box, no words', hd); await shot(c, '1_header');
+// patch JOBMORE (12/22): the everyday buttons stay on the header, Got a check is in ⋯ More beside them
+const hd = await H.waitFor(c, () => { const g = document.getElementById('gcgs-head'), m = document.querySelector('.gc-jobhead .gc-toprow > [data-jmk=more]'); if (!g || !m || !g.getClientRects().length) return null; m.click(); const it = [...document.querySelectorAll('#gc-jobmore button')].filter(b => /Got a check/.test(b.innerText)); const n = it.length, t = n ? it[0].innerText.trim() : ''; m.click(); return n ? { n, t, box: /Payments on this job|No payments yet/.test(document.querySelector('main').innerText) } : null; }, null, 15000);
+ok(hd && hd.n === 1 && /^🧾 Got a check$/.test(hd.t) && !hd.box, 'Got a check is one button in ⋯ More beside the main ones — no payments box, no words', hd); await shot(c, '1_header');
 await sheet(c, 'P1', 'S2'); const a0 = await look(c); ok(a0.mode === 'trades' && a0.price && a0.amt === undefined, 'the sub is picked → their trade is ticked, No price to start', a0);
 await pick(c, '[data-gcss-mode-in=job]'); await pick(c, '[data-gcss-mode-in=lines]'); const a1 = await look(c); ok(a1.on.join() === 'a1,a2', 'Pick line items starts with their own trade only', a1.on);
 await pick(c, '[data-gcss-line=a2]'); await pick(c, '[data-gcss-line=a3]'); await pick(c, '[data-gcss-price=budget]'); const a2 = await look(c);

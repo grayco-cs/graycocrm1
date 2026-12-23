@@ -408,10 +408,10 @@ for (let i = 0; i < 40 && !(((cget('leads') || []).find(l => l.id === 'PS31') ||
   /* 📐 Start estimate */
   await S.ev(() => window._gcLeadsHub.open('PS30')); await sleep(1000);
   const n1 = BI.length; await clickD(S, 'startest');
-  const st = await waitFor(S, () => { const l = window._crm.leads.find(x => x.id === 'PS30'), E3 = window._gcEST3 && window._gcEST3.status(); return l && l.stage === 'Estimating' && E3 && E3.session && E3.session.leadId === 'PS30' && document.getElementById('ej-name') ? E3 : null; }, null, 20000);
-  const nm = await S.ev(() => (document.getElementById('ej-name') || {}).value);
+  const st = await waitFor(S, () => { const l = window._crm.leads.find(x => x.id === 'PS30'), E3 = window._gcEST3 && window._gcEST3.status(); return l && l.stage === 'Estimating' && (E3 && E3.session && E3.session.leadId === 'PS30' && document.getElementById('ej-name') ? E3 : /* QELINES (12/22): the simple estimate */ window._gcQuickEst && (window._gcQuickEst.state().cur || {}).leadId === 'PS30' && document.querySelector('#gc-qe [data-qe-o=project]') ? { view: 'simple' } : null) || null; }, null, 20000);
+  const nm = await S.ev(() => (document.querySelector('#gc-qe [data-qe-o=project]') || document.getElementById('ej-name') || {}).value);
   const l30 = await lead(S, 'PS30'), h = (l30.stageHistory || []).slice(-1)[0] || {};
-  ok('S6 📐 Start estimate → the Estimate Builder opens linked to the lead (session leadId PS30, the name filled in)', st && st.view === 'estbuilder' && nm === 'Demo Aspen Works — start here', { st, nm });
+  ok('S6 📐 Start estimate → the Estimate Builder opens linked to the lead (session leadId PS30, the name filled in)', st && /^(simple|estbuilder)$/.test(st.view) && nm === 'Demo Aspen Works — start here', { st, nm });
   ok('S7 …the lead moved to Estimating right then: "New Lead → Estimating", by Demo Estimator, why "started by Demo Estimator"', l30.stage === 'Estimating' && h.from === 'New Lead' && h.to === 'Estimating' && h.by === 'Demo Estimator' && h.why === 'started by Demo Estimator' && l30.estStageAt, h);
   ok('S8 …and, nobody being on it, he is its estimator (logged; no notice to himself)', l30.estimator === 'Demo Estimator' && l30.assignedBy === 'Demo Estimator' && (l30.activity || []).some(a => /📐 Estimator: Demo Estimator — started the estimate from the lead/.test(a.text)) && !BI.slice(n1).length, { est: l30.estimator, BI: BI.slice(n1) });
   await sleep(1500);

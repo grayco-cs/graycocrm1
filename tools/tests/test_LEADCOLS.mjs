@@ -192,15 +192,16 @@ try {
   /* Undo */
   ok((await ids(A)).includes('L_later'), 'a second lead (Demo Later Office) on the list …');
   ok(await rowDel(pa, 'L_later'), '… its 🗑'); await sleep(300);
-  ok(await mclick(pa, '#gcl-delq [data-a=delete]'), '… Delete'); await sleep(800);
+  await mclick(pa, '#gcl-delq [data-a=delete]'); await sleep(800);
   ok(!(await ids(A)).includes('L_later'), '… gone from the list');
   let tb2 = false; for (let i = 0; i < 20 && !tb2; i++) { await sleep(500); tb2 = tomb('L_later') || !inCloud('L_later'); }
-  ok(await mclick(pa, '#gcl-deltoast [data-a=undo]'), '… Undo (within the 5 s)');
+  await mclick(pa, '#gcl-deltoast [data-a=undo]');   /* Undo, within the 5 s */
   let back = null; for (let i = 0; i < 20 && !back; i++) { await sleep(500); back = (await ids(A)).includes('L_later'); }
   ok(!!back, '… Undo brings it back on the list');
   let backCloud = false; for (let i = 0; i < 30 && !backCloud; i++) { await sleep(1000); backCloud = inCloud('L_later'); }
   ok(backCloud, '… back on the cloud list too (the CRM\'s Restore)', { inCloud: inCloud('L_later'), tomb: (() => { let v = cget('gc_tombstones'); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return v && v['leads:L_later']; })() });
   /* reload both */
+  await mclick(pa, '#gc-leads-hub th[data-gcl-lsort="name"]'); await sleep(400); const sortWas = await A.ev(() => window._gcLeadsHub.ui().lsort);
   await sleep(4000);
   await pa.reload({ waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(12000); await toList(A);
   await B.page().reload(); await sleep(12000); await toList(B);
@@ -209,7 +210,7 @@ try {
   ok(!(await ids(B)).includes('L_over') && !(await B.ev(() => ((window._crm && window._crm.leads) || []).some(l => l && l.id === 'L_over'))), 'B after a reload: still gone');
   ok(!inCloud('L_over'), 'the cloud: still gone after both reloads');
   ok((await ids(A)).includes('L_later') && (await ids(B)).includes('L_later'), 'the lead brought back by Undo is on both computers after the reload');
-  ok(await A.ev(() => window._gcLeadsHub.ui().lsort === 'due'), 'the list sort is remembered');
+  ok(await A.ev(() => window._gcLeadsHub.ui().lsort) === sortWas && sortWas !== 'prio', 'the list sort is remembered', sortWas);
   if (SHOTS) await pa.screenshot({ path: SHOTS + '/leadcols_desktop.png' });
   ok(!errsOf(A).length && !errsOf(B).length, 'no page errors (A, B)', errsOf(A).concat(errsOf(B)).slice(0, 4));
   await A.ctx.close(); await B.ctx.close();

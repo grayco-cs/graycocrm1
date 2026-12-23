@@ -89,7 +89,7 @@ async function run(A, label, phone){
   const t2 = await drawer();
   ok(label + ': …on Notes & activity, and the strip is gone', /📞 Called from the Leads tab — ✅ Answered: Wants a quote by Friday/.test(t2) && !(await A.ev(() => !!document.querySelector('#gcl-drawer .gcll-strip'))));
   /* a call nobody answers about: the plain entry stays */
-  await A.ev(() => document.querySelector('#gcl-drawer a[data-d="log"][data-k="call"]').click()); await sleep(3200);
+  await A.ev(() => document.querySelector('#gcl-drawer a[data-d="log"][data-k="call"]').click()); await sleep(400); await A.ev(() => { const b = document.querySelector('.gcpt-menu [data-pt="call"]'); if (b) b.click(); }); await sleep(3200);   /* 📞 → the menu (PHONETEXT) → Call */
   await A.ev(() => document.querySelector('#gcl-drawer [data-d="llx"]').click()); await sleep(800);
   c1 = await lead('LCALL1');
   ok(label + ': ✕ Not now → the plain "📞 Called from the Leads tab" entry stays as it was', (c1.activity || []).filter(a => a.type === 'call').map(a => a.text).join('|') === 'Called from the Leads tab — ✅ Answered: Wants a quote by Friday|Called from the Leads tab' && !(await A.ev(() => !!document.querySelector('#gcl-drawer .gcll-strip'))), c1.activity);

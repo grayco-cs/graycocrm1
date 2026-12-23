@@ -166,7 +166,8 @@ try {
   const heads = await A.ev(async (L) => { const o = []; for (const u of L) { const r = await fetch(u); o.push([u.split('/').pop(), r.status, r.headers.get('content-type')]); } return o; }, env.map(d => d.href));
   ok(env.length >= 1 && heads.every(x => x[1] === 200 && /wordprocessingml|msword|octet-stream/.test(x[2] || '')), 'the environmental Word forms answer 200 as Word files', heads);
   const op = await A.ev(async () => { const h = window._gcEstFlow.card('P1'); document.body.appendChild(h); const rows = [...h.querySelectorAll('[data-gcef-doc]')]; const res = [];
-    for (const r of rows) { const id = r.getAttribute('data-gcef-doc'); const b = r.querySelector('[data-gcef-a="open"]'); if (!b) { res.push([id, 'no open']); continue; } b.click();
+    for (const id of rows.map(r => r.getAttribute('data-gcef-doc'))) { const b = h.querySelector('[data-gcef-doc="' + id + '"] [data-gcef-a="open"]');   /* the card redraws after a paper was opened: press the button on the screen now, like a person */
+      if (!b) { res.push([id, 'no open']); continue; } b.click();
       let v = null; for (let i = 0; i < 40; i++) { v = document.getElementById('gc-viewer'); if (v && v.querySelector('iframe') && v.querySelector('iframe').srcdoc) break; await new Promise(x => setTimeout(x, 150)); }
       const fr = v && v.querySelector('iframe'); res.push([id, !!v, fr ? (fr.srcdoc || '').length : 0, !!(v && v.querySelector('[data-gv="back"]'))]); if (v) v.querySelector('[data-gv="back"]').click(); }
     return res; });
@@ -316,6 +317,7 @@ try {
   }
   const nb = await H.waitFor(F2, () => { const s = document.getElementById('ej-pt-psrc'); return s && s.value === 'mine' ? { v: s.value, pay: document.getElementById('ej-pt-pay').value, fin: document.getElementById('ej-pt-final').checked } : null; }, null, 30000);
   ok(nb && nb.pay === 'net15' && nb.fin === true, 'the PM\'s next new proposal starts with "My default" (Net 15 · final payment on completion)', nb);
+  await sleep(3000);   /* the builder's own start-up (it puts the last open estimates back) is over */
   await F2.ev(() => document.querySelector('#ej-pt [data-pt-dd]').click()); await sleep(300);
   await F2.page().locator('#ej-pt-psrc').selectOption('custom'); await sleep(200);
   await F2.page().locator('#ej-pt-pay').selectOption('net45'); await sleep(200);

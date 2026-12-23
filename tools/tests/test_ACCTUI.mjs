@@ -58,7 +58,7 @@ const nav = await A.ev(() => {
     cards: shown('#gck-body .gck-grid > .gck-card h3') };
 });
 /* patch CASHFLOW added 📈 Cash forecast (admins and, by OFFICEFULL, the office) between Next 8 weeks and Tools */
-ok(JSON.stringify(nav.tabs) === JSON.stringify(['🏠 Home', '⬇ Money in', '⬆ Money out', '✅ Match', '🏗 Job profit', '💰 Profit & loss', '📅 Next 8 weeks', '📈 Cash forecast', '🧰 Tools']) && nav.navs === 1, 'N1 one tab bar: Home · Money in · Money out · Match · Job profit · Profit & loss · Next 8 weeks · Cash forecast · Tools', nav);
+ok(JSON.stringify(nav.tabs) === JSON.stringify(['🏠 Home', '⬇ Money in', '⬆ Money out', '✅ Match', '🏗 Job profit', '💰 Profit & loss', '📅 Next 8 weeks', '📈 Cash forecast', '💰 Budgets', '🧰 Tools']) && nav.navs === 1, 'N1 one tab bar: Home · Money in · Money out · Match · Job profit · Profit & loss · Next 8 weeks · Cash forecast · Budgets · Tools', nav);
 ok(Object.values(nav.old).every(x => !x) && !nav.words, 'N2 the old layers are not shown: big tiles, the old tabs, "Also:", "More tools:", the navy overhead card, the unstyled row, CSV / Print in the header', nav.old);
 ok(nav.head.q && nav.head.y && nav.head.add && nav.head.row && nav.head.imports === 0, 'N3 one header row: search · year · ➕ Add (its menu closed)', nav.head);
 ok(nav.cards.length === 6 && /Cash today/i.test(nav.cards[0]) && /Money coming in/i.test(nav.cards[1]) && /Collections/i.test(nav.cards[2]) && /Bills due/i.test(nav.cards[3]) && /Match queue/i.test(nav.cards[4]) && /Monthly overhead/i.test(nav.cards[5]), 'N4 Home: 6 clean cards — Cash today · Money coming in · Collections · Bills due · Match queue · Monthly overhead', nav.cards);

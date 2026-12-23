@@ -221,18 +221,18 @@ async function pmDay(){
 
   /* 5 estimate: Start estimate prefilled */
   const st = await tap(A, /Start estimate/);
-  const bOpen = await waitFor(A, () => { const n = document.getElementById('ej-name'); return n && __vis(n) && typeof lines !== 'undefined' ? true : null; }, null, 30000);
+  /* QELINES (owner 12/22): the estimate opens as the simple one (template + lines); it used to be the full builder */
+  const Q = '#gc-qe ', bOpen = await waitFor(A, () => { const n = document.querySelector('#gc-qe [data-qe-o="project"]'); return n && __vis(n) ? true : null; }, null, 30000);
   await sleep(1800);
   await tap(A, /^Later$/);
-  const pre = await A.ev(() => { const g = id => (document.getElementById(id) || {}).value || ''; return { name: g('ej-name'), client: g('ej-gc'), addr: g('ej-address'), phone: g('ej-cphone') }; });
-  ok('PM', '5', !!st && !!bOpen && /Mine Sample Porch/.test(pre.name) && /Pat Sample/.test(pre.client) && /Cordova/.test(pre.addr), '📐 Start estimate opens the Estimate Builder with the lead\'s name, customer and address', pre);
-  fr('PM', '5b', pre.phone.replace(/\D/g, '') === '9015550112', '📞 Customer phone comes from the lead too (no re-typing)', pre);
+  const pre = await A.ev(() => { const g = k => (document.querySelector('#gc-qe [data-qe-o="' + k + '"]') || {}).value || ''; const c = (window._gcQuickEst.state().cur || {}); return { name: g('project'), client: g('to'), addr: g('location'), lead: c.leadId }; });
+  ok('PM', '5', !!st && !!bOpen && /Mine Sample Porch/.test(pre.name) && /Pat Sample/.test(pre.client) && /Cordova/.test(pre.addr), '📐 Start estimate opens the estimate with the lead\'s name, customer and address', pre);
+  ok('PM', '5b', pre.lead === 'LMY1', 'the estimate is linked to the lead', pre);
   await shots2(A, 'pm05_estimate');
 
   /* 6 a line → 💾 Save */
-  const sv = await A.ev(async () => { lines.push({ id: 'rd1', cat: 'Carpentry', desc: 'Replace porch boards (sample)', qty: 1, unit: 'lump sum', cost: 1800, type: 'sub' }); try { renderLines(); } catch (e) {}
-    askSave(); await new Promise(z => setTimeout(z, 800)); const m = document.getElementById('save-modal'); const b = m && [...m.querySelectorAll('button')].find(b => /💾 Save$|^Save$|Update existing/.test(b.innerText.trim())); const t = b && b.innerText.trim(); if (b) b.click();
-    await new Promise(z => setTimeout(z, 1500)); return { clicked: t, msg: (document.getElementById('save-msg') || {}).textContent }; });
+  const sv = {}; { const P = A.page(); await P.click(Q + '[data-qe-lt="0:0"]'); await P.keyboard.type('Replace porch boards (sample)'); await sleep(300);
+    await P.fill(Q + '[data-qe-price="0"]', '1800'); await sleep(200); await P.click(Q + '[data-qe="save"]'); sv.saved = await waitFor(A, () => /Saved ✓/.test((document.querySelector('#gc-qe [data-qe-msg]') || {}).textContent || '') || null, null, 12000); sv.msg = await A.ev(() => (document.querySelector('#gc-qe [data-qe-msg]') || {}).textContent); }
   const estC = await cloudWait('estimates', e => e && /Mine Sample Porch/.test(e.name || '') && !e._isDraft, 25000);
   ESTID = estC[0] && estC[0].id;
   if (!ESTID) sv.after = await A.ev(() => ({ msg: (document.getElementById('save-msg') || {}).textContent, local: (typeof estimates !== 'undefined' ? estimates : []).filter(e => e && /Porch/.test(e.name || '')).map(e => [e.id, e._isDraft, e.leadId]), errs: (window.__gcErrs || []).slice(-3) }));
