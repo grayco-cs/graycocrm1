@@ -195,6 +195,7 @@ once(PY, "host: host, builderBlock: builderBlock,", "host: host, newJob: newJob,
 once(PT, "rows = W._gcPayTerms.finalOnDone(rows, kP !== 'com' && ", "rows = W._gcPayTerms.finalOnDone(rows, kP !== 'com' && kP !== 'cus' && ")
 once(QE, "rows = W._gcPayTerms.finalOnDone(rows, kind !== 'com' && ", "rows = W._gcPayTerms.finalOnDone(rows, kind !== 'com' && kind !== 'cus' && ")
 once(QE, '+ \'</div><div class="pz">\' +', '+ (dk ? \'\' : \'</div><div class="pz">\') + /* patch ONEPRICE: on a computer the exclusions and the payment sit under the price, as on the paper */')
+once(PY, "'.gcps .psr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:7px 0;border-top:1px solid #e7e5e4}' +", "'.gcps .psr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:10px 0!important;border-top:1px solid #e7e5e4}.gcps .psacts{padding:4px 0 10px!important}.gcps .psacts .bt{padding:8px 14px!important}.gcps [data-ps-sum]{padding:7px 10px!important}.gcps .pstx{padding-top:8px!important}' +")
 NJ = open(os.path.join(ROOT, 'tools/oneprice_newjob_anchor.txt'), encoding='utf-8').read().split('\n=====\n')
 once(None, NJ[0].strip('\n'), NJ[1].strip('\n'))
 

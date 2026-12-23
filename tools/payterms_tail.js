@@ -143,7 +143,7 @@ function css(){
   var x = D.createElement('style'); x.id = 'gcps-pay-css';
   x.textContent = '.gcps{box-sizing:border-box;max-width:100%;margin:8px 0;padding:8px 10px;border:1px solid #e5e7eb;border-radius:10px;background:#fafaf9;color:#111827;font:13px Inter,-apple-system,Arial,sans-serif}' +
     '.gcps *{box-sizing:border-box}.gcps .gh{font-weight:800;font-size:13.5px;margin:0 0 4px}.gcps .gm{font-size:11.5px;color:#57534e}' +
-    '.gcps .psr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:7px 0;border-top:1px solid #e7e5e4}' +
+    '.gcps .psr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:10px 0!important;border-top:1px solid #e7e5e4}.gcps .psacts{padding:4px 0 10px!important}.gcps .psacts .bt{padding:8px 14px!important}.gcps [data-ps-sum]{padding:7px 10px!important}.gcps .pstx{padding-top:8px!important}' +
     '.gcps .psr .psf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}.gcps .psr .psf>*{min-width:0}' +
     '.gcps input[type=text],.gcps input[inputmode],.gcps select{height:40px!important;min-height:40px!important;margin:0!important;border:1px solid #d1d5db!important;border-radius:8px!important;padding:6px 8px!important;font:14px/1.2 Inter,Arial,sans-serif!important;color:#111827!important;background:#fff!important;max-width:100%!important;box-shadow:none!important}' +
     '.gcps input[data-ps-f=name]{flex:1 1 100%!important;width:100%!important}.gcps input[data-ps-f=v]{width:84px!important;flex:0 0 84px!important}.gcps select[data-ps-f=type]{width:76px!important;flex:0 0 76px!important}.gcps select[data-ps-f=when]{flex:1 1 100%!important;width:100%!important;min-width:0!important}' +

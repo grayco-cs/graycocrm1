@@ -155,6 +155,8 @@ once(None, 'background:#0f2440;color:#fff;flex-wrap:wrap">\'\n    + \'<button id
 once(None, '<div style="font-size:11px;color:#9ab">\' + esc(sub || \'\') + \'</div></div>\'\n    + (window._gcEstSigned', '<div style="font-size:12px;color:#4b5563">\' + esc(sub || \'\') + \'</div></div>\'\n    + (window._gcEstSigned')
 once(None, 'rel="noopener" style="background:#4f46e5;color:#fff;text-decoration:none;border-radius:6px;padding:8px 12px;font-weight:700;font-size:12px">Open in new tab</a>\'\n    + \'<button id="gc-est-pdf-x" style="background:#e5e7eb;color:#111;border:none;border-radius:6px;padding:8px 12px;font-weight:700;cursor:pointer">', 'rel="noopener" style="background:#fff;color:#111827;border:1px solid #cbd5e1;text-decoration:none;border-radius:10px;min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center;padding:8px 14px;font-weight:700;font-size:14px">Open in new tab</a>\'\n    + \'<button id="gc-est-pdf-x" style="background:#fff;color:#111827;border:1px solid #cbd5e1;border-radius:10px;min-height:44px;padding:8px 14px;font-weight:700;cursor:pointer">')
 
+once(None, '      if(!unsaved.length){ if(ind) ind.remove(); return; }\n', '      if(ind) ind.remove(); return;   /* patch ESTKEEP: estimates save by themselves (and an unfinished one is offered back on opening): no "click Save" sticker over the page */\n      if(!unsaved.length){ if(ind) ind.remove(); return; }\n')
+
 # ── the Word maker, after everything else ──
 block = '<script id="gc-patch-wordfile">\n' + open(os.path.join(ROOT, 'tools/wordfile.js'), encoding='utf-8').read().strip() + '\n</script>\n'
 i = t.rfind('</script>') + len('</script>'); t = t[:i] + '\n' + block.rstrip('\n') + t[i:]

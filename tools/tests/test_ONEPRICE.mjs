@@ -56,5 +56,20 @@ try {
   await P.click(q + '[data-qe="add"][data-k="0"]'); await P.keyboard.type('Sample line nobody saved'); await sleep(2500); await P.reload(); await H.waitFor(A, () => !!(window._gcQuickEst && ((window._crm || {}).projects || []).length), null, 60000); await sleep(1500); await A.ev(() => window._gcQuickEst.open({})); await sleep(1000);
   c = await S(A); ok(/nobody saved/.test(JSON.stringify(c.sections)), 'page closed before a customer was picked: what was typed is still there', c.sections); await shot(A, 'kept'); await A.ev(() => window._gcQuickEst.close());
   }
+  if (!process.env.PART || process.env.PART === '2') {
+  console.log('the full builder: Draw schedule → Custom');
+  let up = false; for (let k = 0; k < 3 && !up; k++) { await A.ev(() => window._gcEST3.newEst('P1', { full: true })).catch(() => null); up = !!await H.waitFor(A, () => !!document.querySelector('#ej-pt select'), null, 25000); } await sleep(900);
+  if (!await A.ev(() => (document.querySelector('#ej-pt [data-pt-dd]') || {}).getAttribute('aria-expanded') === 'true')) await P.click('#ej-pt [data-pt-dd]'); await sleep(400);
+  await A.ev(() => { document.getElementById('nl-desc').value = 'Sample bath remodel'; document.getElementById('nl-cost').value = '10000'; document.getElementById('nl-qty').value = '1'; window.addLine(); }); await sleep(1200);
+  await P.selectOption('#ej-pt-draw', 'custom'); await sleep(900); const F = '#ej-pt .gcps ';
+  await P.click(F + '[data-ps-a="add"]'); await sleep(700); ok(await P.locator('#ej-pt [data-ps-row]').count() === 4, 'Custom, + Add payment: four payments');
+  const put = async (k, i, v) => { const b = P.locator('#ej-pt [data-ps-f="' + k + '"][data-i="' + i + '"]'); await b.fill(v); await b.press('Tab'); await sleep(350); };
+  for (const [i, v, at] of [[0, '25'], [1, '25', '30'], [2, '25', '60'], [3, '25']]) { if (at) await put('at', i, at); await put('v', i, v); }
+  await sleep(600); await A.ev(() => { const x = document.querySelector('#ej-pt .gcps'); if (x) x.scrollIntoView({ block: 'center' }); }); await shot(A, 'full'); const sum = await A.ev(() => (document.querySelector('#ej-pt [data-ps-sum]') || {}).textContent); ok(/Adds up/.test(sum || ''), '25 / 25 / 25 / 25 adds up', sum);
+  let e = null; for (let i = 0; i < 45 && !e; i++) { e = list('estimates').find(x => x && x.drawPlan && x.drawPlan.key === 'custom' && (x.drawPlan.rows || []).length === 4) || null; if (!e) await sleep(1200); }
+  ok(!!e && e.drawPlan.rows.map(r => +r.v).join() === '25,25,25,25' && e.drawPlan.rows.some(r => +r.atPct === 30) && e.drawPlan.rows.some(r => +r.atPct === 60), 'saved by itself with the estimate, for every computer', e && e.drawPlan);
+  if (e) { const t = await A.ev(id => { const x = (window._gcEstimatesState || window._crm.estimates || []).find(y => y.id === id); return window._gcProposalPaper(x).replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); }, e.id); ok(/25%[^.]{0,40}30%/.test(t) && /25%[^.]{0,40}60%/.test(t), 'the proposal prints it', (/.{60}30%.{160}/.exec(t) || [t.slice(-300)])[0]);
+    await A.ev(id => window._gcEST3.open(id, { full: true }), e.id); await sleep(3500); const k = await A.ev(() => (document.getElementById('ej-pt-draw') || {}).value); ok(k === 'custom', 'opened again: still Custom', k); }
+  }
 } catch (e) { fail++; console.log('  ✗ FAIL crashed ' + (e && e.stack || e)); await Promise.resolve(); }
 console.log(`ONEPRICE: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
