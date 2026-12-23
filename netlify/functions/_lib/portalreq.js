@@ -558,7 +558,7 @@ async function staff(body, who){
     let a = null; try { a = await C.approvalAction({ op: 'approve', id: aqId }, who); } catch (e) { a = null; }
     const o = a && a.out ? a.out : {};
     if (o.ok && o.scheduled) await change(req.id, function(x){ const r = decline ? x.decline : arr(x.replies).find(function(y){ return y.id === rid; }); if (r && r.state === 'waiting') { r.state = 'scheduled'; r.releaseAt = s(o.releaseAt); } });
-    const say = o.ok && o.sent ? '✅ In their portal now.' : o.ok && o.scheduled ? (o.say || '⏰ Scheduled for 7:00 AM — customers don\'t get posts or texts 7 PM–7 AM') : '⏳ On ✅ Approvals — it shows in their portal once approved.';
+    const say = o.ok && o.sent ? '✅ In their portal now.' : o.ok && o.scheduled ? (o.say || '⏰ Scheduled — nothing is posted or sent to customers at night') : '⏳ On ✅ Approvals — it shows in their portal once approved.';
     return out(200, { ok: true, sent: !!o.sent, scheduled: !!o.scheduled, waiting: !(o.ok && (o.sent || o.scheduled)), say: say, approvalId: aqId });
   }
   return out(400, { ok: false, error: 'Bad request' });

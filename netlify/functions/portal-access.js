@@ -3111,7 +3111,7 @@ exports.handler = async function (event) {
     if (/^s-/.test(action)) {
       const who = await gcStaffAuth(event);
       if (!who.ok) return reply(who.statusCode, { ok: false, error: who.error });
-      return reply(200, await staffAction(action, body, who));
+      return reply(200, await require('./_lib/custquiet.js').byPerson(function(){ return staffAction(action, body, who); }));   /* patch NOMASS */
     }
     if (action === 'signin-password') {
       if (limited(ip, 'pw')) { await sleep(3000); return reply(429, { ok: false, error: 'Please wait a moment and try again, or tap "Forgot password?" to get a code.' }); }   /* patch PWNOLOCK: robots only (300 tries / 10 min from one address) */

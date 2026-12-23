@@ -111,11 +111,13 @@ const PH = '9015557301';
   addLead('L-1', 'Nora Newman', PH, 'nora@example.com'); addJob('P-1', 'Newman Kitchen', 'L-1');
   addAppt('S-1', { leadId: 'L-1', pid: 'P-1', date: '2026-12-22', time: '10:00', address: '9 Oak St' }); await run(); T += 10 * 60e3; await run();
   addAppt('S-2', { leadId: 'L-1', pid: 'P-1', date: '2026-12-29', time: '09:00', address: '9 Oak St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
+  ok(textsTo(PH).length === 1, 'CUST95: one automatic message a day — the second waits for tomorrow 9 AM', textsTo(PH).length);
+  T = CT('2026-12-18 09:05'); await run();
   ok(textsTo(PH).length === 2, 'the welcome (first appointment) + one confirmation (second)', textsTo(PH).map(x => x.slice(0, 40)));
   const n0 = textsTo(PH).length;
 
   console.log('1. "Sorry, I need to cancel" → archived (cancelled-by-customer), off the schedule, the PM\'s 🔔, no later reminder, no text back');
-  T = CT('2026-12-17 13:00');
+  T = CT('2026-12-18 13:00');
   let r = await W.handleReply(PH, 'Sorry, I need to cancel', iso(T));
   const row1 = rawSched().find(x => x.id === 'S-1') || {};
   ok(r && r.handled && r.cancelled && r.apptId === 'S-1', 'read as a cancellation of the next appointment', r);

@@ -168,16 +168,16 @@ console.log('— NODE: 📤 Send estimate (send-email.js mode estimate) —');
   ok(m3.from === 'Demo Glenn Estimator <glenn@grayco-cs.com>' && m3.reply_to === 'glenn@grayco-cs.com', 'no PM on the job: from the sender\'s own address', m3.from);
 }
 {
-  /* 10 PM Central: held for 7 AM; sentAt = the release */
+  /* 10 PM Central: held for 9 AM (owner 12/23: customers 9 AM–5 PM); sentAt = the release */
   MAIL.length = 0; NOW = Date.parse('2026-11-03T04:00:00Z');   /* 10 PM Central, Nov 2 */
   const f = put('hyatt night');
   const r = await sendEst('tok-glenn', { estId: 'E1', pid: 'P1', to: 'cust1@example.com', pdf: { ref: f.ref, sha256: f.sha256, name: f.name } });
   const row = sent().find(x => x.sha256 === f.sha256) || {};
-  ok(r.ok && r.held && MAIL.length === 0 && row.status === 'held' && !row.sentAt && /T13:00:00/.test(r.releaseAt), '10 PM: held for 7:00 AM (CUSTQUIET), nothing e-mailed, the PDF already recorded (held)', { r: r.held, row: row.status, rel: r.releaseAt });
-  NOW = Date.parse('2026-11-03T13:05:00Z');   /* 7:05 AM Central */
+  ok(r.ok && r.held && MAIL.length === 0 && row.status === 'held' && !row.sentAt && /T15:00:00/.test(r.releaseAt), '10 PM: held for 9:00 AM (CUSTQUIET), nothing e-mailed, the PDF already recorded (held)', { r: r.held, row: row.status, rel: r.releaseAt });
+  NOW = Date.parse('2026-11-03T15:05:00Z');   /* 9:05 AM Central */
   const rel = await CR._t.runRelease({});
   const row2 = sent().find(x => x.sha256 === f.sha256) || {};
-  ok(MAIL.length === 1 && sha(Buffer.from(MAIL[0].attachments[0].content, 'base64')) === f.sha256, 'released at 7 AM with the same file', rel && rel.queue);
+  ok(MAIL.length === 1 && sha(Buffer.from(MAIL[0].attachments[0].content, 'base64')) === f.sha256, 'released at 9 AM with the same file', rel && rel.queue);
   ok(row2.status === 'sent' && row2.sentAt && Date.parse(row2.sentAt) === NOW, 'sentAt = the actual release time', row2);
   NOW = Date.parse('2026-11-03T16:00:00Z');
 }

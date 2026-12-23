@@ -252,11 +252,10 @@ function depsFor(st, o){
   setKv('projects', []); setKv('customers', []); setKv('leads', []); setKv('gc_office_tasks', []);
   const L9 = lsa('LI-91', WED10); setKv('gc_lead_inbox', [L9]);
   await SA.leads([L9], { [L9.id]: L9 }, () => false);
-  /* ASGTEXT (owner 12/22): a new Google lead texts nobody until it is given to someone; the admins get the 🔔 with the same facts */
-  ok(!SMS.length, 'a new Google lead texts no admin (the person it is assigned to is texted)', SMS.map(x => x.Body));
+  const t9 = (SMS.find(x => String(x.To).endsWith('9015552001')) || {}).Body || '';
+  ok(/Cus Tomer/.test(t9) && /\(901\) 555-7001/.test(t9) && /Roofing — roof repair/.test(t9) && /Google LSA/i.test(t9) && /crm\.grayco-cs\.com\/#leads&lead=LI-91/.test(t9), 'the LSA text: name, phone, job type, source and the lead link', t9);
+  ok(t9.length <= LI.MAX, 'it fits the lead-text limit (' + t9.length + ' ≤ ' + LI.MAX + ')');
   const bl = (getKv('gc_staff_bell') || []).filter(b => /LI-91/.test(String(b.key) + String(b.link)));
-  const t9 = String((bl[0] || {}).title || '') + ' ' + String((bl[0] || {}).body || '');
-  ok(/Cus Tomer/.test(t9) && /\(901\) 555-7001/.test(t9) && /Roofing — roof repair/.test(t9) && /Google LSA/i.test(t9), 'the LSA 🔔: name, phone, job type and source', t9);
   ok(bl.length >= 2 && bl.every(b => /#leads&lead=LI-91/.test(b.link)), 'the admins’ 🔔 opens the lead', bl);
   KV.set('gc_staff_bell', { value: [], updated_at: iso(T) }); SMS.length = 0;
   const W9 = web('LI-92', WED10); setKv('gc_lead_inbox', [W9]);

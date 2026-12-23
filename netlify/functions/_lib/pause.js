@@ -311,6 +311,13 @@ async function guardedFetch(raw, url, opts){
       if (g && g.opts) { o = g.opts; opts = g.opts; }
     }
   }
+  /* patch NOMASS (owner 12/23: "never think it's ok to mass email or text anyone, don't let that happen"): the same or near-same message to
+     more than a handful of different people → the rest wait as ONE ✅ Approvals card (_lib/custquiet.js mass). It fails closed. */
+  if (lk) {
+    const soM = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
+    let hm = null; try { hm = await require('./custquiet.js').mass(lk, o, { staffOnly: soM }); } catch (e) { hm = fakeResponse({ status: 503, fake: { error: 'The mass-send guard could not run — not sent' }, headers: { 'x-gc-mass': 'refused' } }); }
+    if (hm) { await logSend(lk, o, hm.ok ? 'held: same message to many people (✅ Approvals)' : 'not sent: mass-send guard', hm); return hm; }
+  }
   /* patch MAILGUARD: 🛡 the outbound guard — at most N automatic messages to one address a day, a system-wide hourly cap, loops pause
      their automation, a bounce storm pauses automatic sends (_lib/mailguard.js). Staff-only mail and emergencies are never touched. */
   if (lk) {

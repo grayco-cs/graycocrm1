@@ -116,29 +116,29 @@ const ADMIN = { email: 'wes@grayco-cs.com', name: 'Wes Admin', role: 'admin', ad
   console.log('3. a second appointment → one confirmation');
   T = CT('2026-12-17 11:00');
   addAppt('S-2', { leadId: 'L-1', pid: 'P-1', date: '2026-12-29', time: '09:00', address: '9 Oak St' });
-  await run(); T += 10 * 60e3; await run();
+  await run(); T += 10 * 60e3; await run(); ok(textsTo('9015557301').length === 1, 'CUST95: one automatic message a day — it waits for tomorrow 9 AM', textsTo('9015557301').length); T = CT('2026-12-18 09:05'); await run();
   const c2 = textsTo('9015557301').slice(1);
   ok(c2.length === 1 && /^GrayCo: your appointment is set for .*9:00 AM/.test(c2[0]) && /Reply STOP/.test(c2[0]), 'exactly one confirmation text for the second appointment', c2);
 
   console.log('4. moved by staff → one update; cancelled by staff → one cancellation');
-  T = CT('2026-12-17 12:00');
-  schedule.find(r => r.id === 'S-2').time = '13:30'; await run(); T += 10 * 60e3; await run();
+  T = CT('2026-12-18 12:00');
+  schedule.find(r => r.id === 'S-2').time = '13:30'; await run(); T = CT('2026-12-21 09:05'); await run();
   const c3 = textsTo('9015557301').slice(2);
   ok(c3.length === 1 && /^GrayCo: updated time — your appointment is now .*1:30 PM/.test(c3[0]), 'one "updated time" text', c3);
-  T = CT('2026-12-17 13:00');
-  schedule.find(r => r.id === 'S-2').status = 'cancelled'; await run(); T += 10 * 60e3; await run();
+  T = CT('2026-12-21 13:00');
+  schedule.find(r => r.id === 'S-2').status = 'cancelled'; await run(); T = CT('2026-12-22 09:05'); await run();
   const c4 = textsTo('9015557301').slice(3);
   ok(c4.length === 1 && /has been cancelled/.test(c4[0]), 'one cancellation text', c4);
-  T = CT('2026-12-17 14:00'); await run();
+  T = CT('2026-12-22 14:00'); await run();
   ok(textsTo('9015557301').length === 4, 'nothing twice on the next runs', textsTo('9015557301').length);
   ok(!cardsOf().length, 'never an approval card', cardsOf().map(x => x.title));
 
   console.log('5. quiet hours (7 AM–6 PM): a later appointment set at 6:30 PM waits for 7 AM');
-  T = CT('2026-12-17 18:30');
+  T = CT('2026-12-22 18:30');
   addAppt('S-3', { leadId: 'L-1', pid: 'P-1', date: '2026-12-30', time: '10:00', address: '9 Oak St' }); await run();
-  ok(textsTo('9015557301').length === 4, '6:30 PM → held (nothing after 6 PM)', textsTo('9015557301').length);
-  T = CT('2026-12-18 07:05'); await run();
-  ok(textsTo('9015557301').length === 5 && /your appointment is set for/.test(textsTo('9015557301')[4]), '7 AM → the confirmation goes', textsTo('9015557301').slice(4));
+  ok(textsTo('9015557301').length === 4, '6:30 PM → held (nothing after 5 PM)', textsTo('9015557301').length);
+  T = CT('2026-12-23 07:05'); await run(); ok(textsTo('9015557301').length === 4, '7 AM: not yet', textsTo('9015557301').length); T = CT('2026-12-23 09:05'); await run();
+  ok(textsTo('9015557301').length === 5 && /your appointment is set for/.test(textsTo('9015557301')[4]), '9 AM → the confirmation goes', textsTo('9015557301').slice(4));
 
   console.log('6. the 1-hour reminder stays OFF (data-entry mode off, company default off)');
   setKv('gc_automation_pause', { on: false }); P.reset();
@@ -148,9 +148,9 @@ const ADMIN = { email: 'wes@grayco-cs.com', name: 'Wes Admin', role: 'admin', ad
   pauseOn(); P.reset();
 
   console.log('7. Pat\'s default OFF → Pat\'s jobs send no optional messages; a job\'s own ON still sends');
-  T = CT('2026-12-18 09:00');
+  T = CT('2026-12-23 11:00');
   setCM({ pm: { [EM.pat]: { kinds: { appt_confirm: false, appt_update: false, appt_cancel: false, appt_reminder: false, newproj: false }, at: iso(T), by: 'Pat Miller' } } });
-  addAppt('S-4', { leadId: 'L-1', pid: 'P-1', date: '2026-12-31', time: '10:00', address: '9 Oak St' }); await run(); T += 10 * 60e3; await run();
+  addAppt('S-4', { leadId: 'L-1', pid: 'P-1', date: '2026-12-31', time: '10:00', address: '9 Oak St' }); await run(); T = CT('2026-12-24 09:05'); await run();
   ok(textsTo('9015557301').length === 5, 'Pat\'s default off → no confirmation for a new appointment on Pat\'s job', textsTo('9015557301').slice(5));
   const it4 = itemsK('appt').find(i => i.apptId === 'S-4') || {};
   ok(it4.status === 'skipped' && /Pat.s default/.test(String((it4.result || {}).why)), 'the item says why: "Off — Pat\'s default"', it4.result);
@@ -158,20 +158,20 @@ const ADMIN = { email: 'wes@grayco-cs.com', name: 'Wes Admin', role: 'admin', ad
   ok(textsTo('9015557301').length === 5, 'and no update text either', textsTo('9015557301').slice(5));
   /* another job of Pat's with its own switch ON */
   addLead('L-2', 'Olga Override', '9015557302', 'olga@example.com'); addJob('P-2', 'Override Deck', 'L-2');
-  addAppt('S-5', { leadId: 'L-2', pid: 'P-2', date: '2026-12-23', time: '10:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
+  addAppt('S-5', { leadId: 'L-2', pid: 'P-2', date: '2026-12-30', time: '10:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
   ok(textsTo('9015557302').length === 1 && /^Welcome to GrayCo!/.test(textsTo('9015557302')[0]), 'the welcome (a main-five message) still goes on Pat\'s other job', textsTo('9015557302'));
   setCM(Object.assign(getKv('gc_custmsg'), { job: { 'P-2': { kinds: { appt_confirm: true }, at: iso(T), by: 'Pat Miller' } } }));
-  addAppt('S-6', { leadId: 'L-2', pid: 'P-2', date: '2026-12-30', time: '14:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
+  addAppt('S-6', { leadId: 'L-2', pid: 'P-2', date: '2026-12-31', time: '14:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T = CT('2026-12-28 09:05'); await run();
   ok(textsTo('9015557302').length === 2 && /your appointment is set for .*2:00 PM/.test(textsTo('9015557302')[1]), 'job override ON → the confirmation goes although Pat\'s default is off', textsTo('9015557302'));
   /* the env kill switch MAIN5_AUTO_OFF=1 still stops everything, a job's own ON included */
   process.env.MAIN5_AUTO_OFF = '1'; P.reset();
-  addAppt('S-6k', { leadId: 'L-2', pid: 'P-2', date: '2026-12-29', time: '11:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
+  addAppt('S-6k', { leadId: 'L-2', pid: 'P-2', date: '2026-12-30', time: '11:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T = CT('2026-12-29 09:05'); await run();
   ok(textsTo('9015557302').length === 2, 'MAIN5_AUTO_OFF=1 → nothing goes by itself, even with the job\'s own switch ON', textsTo('9015557302').slice(2));
   delete process.env.MAIN5_AUTO_OFF; P.reset();
   /* a main-five message turned off per job */
   setCM(Object.assign(getKv('gc_custmsg'), { job: Object.assign(getKv('gc_custmsg').job, { 'P-3': { kinds: { welcome: false }, at: iso(T), by: 'Wes Admin' } }) }));
   addLead('L-3', 'Quiet Quinn', '9015557303', 'qq@example.com'); addJob('P-3', 'Quinn Porch', 'L-3');
-  addAppt('S-7', { leadId: 'L-3', pid: 'P-3', date: '2026-12-28', time: '10:00', address: '3 Ash St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
+  addAppt('S-7', { leadId: 'L-3', pid: 'P-3', date: '2026-12-31', time: '10:00', address: '3 Ash St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
   ok(!textsTo('9015557303').length, 'a job with the welcome turned off → no welcome text (the main five can be turned off per job)', textsTo('9015557303'));
 
   console.log('8. cust-msg.js: the deciding level, and who may change what');
@@ -201,7 +201,7 @@ const ADMIN = { email: 'wes@grayco-cs.com', name: 'Wes Admin', role: 'admin', ad
 
   console.log('9. data-entry mode OFF: a later appointment → one confirmation, still no approval card');
   setCM({}); setKv('gc_automation_pause', { on: false }); P.reset();
-  T = CT('2026-12-21 09:00'); await run(); T += 10 * 60e3; await run();   /* the first run with data-entry mode off arms (nothing from before goes) */
+  T = CT('2026-12-30 09:00'); await run(); T += 10 * 60e3; await run();   /* the first run with data-entry mode off arms (nothing from before goes) */
   const n9 = textsTo('9015557302').length;
   addAppt('S-8', { leadId: 'L-2', pid: 'P-2', date: '2026-12-31', time: '15:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
   const c9 = textsTo('9015557302').slice(n9);

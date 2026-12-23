@@ -629,3 +629,5 @@ exports.handler = async function(event){
   }
 };
 exports._t = { restoreRemoved: restoreRemoved, crmFeed: crmFeed, docLink: docLink, genPassword: genPassword, checkPassword: checkPassword, statusOf: statusOf, papersOut: papersOut, FILTERS: FILTERS };
+/* patch NOMASS: what a signed-in staff member sends from here is their own click (12 people an hour with the same message; the rest wait on one card) */
+exports.handler = require('./_lib/custquiet.js').personWrap(exports.handler);

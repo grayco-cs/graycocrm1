@@ -110,13 +110,20 @@ async function gcStaffAuth(event){
 const crypto = require('crypto');
 const JA = require('./_lib/job-auto.js');   /* patch JA: the job's automations (project.auto) */
 function AM(){ return require('./_lib/apmail.js'); }   /* patch APEMAILS: money mail TO accounts payable, the client in CC */
-function CQ(){ return require('./_lib/custquiet.js'); }   /* patch CUSTQUIET: customer quiet hours 7 PM–7 AM Central */
+function CQ(){ return require('./_lib/custquiet.js'); }   /* patch CUSTQUIET: customer hours 9 AM–5 PM Central (portal posts / subs 7 AM–7 PM) */
 function GL(){ return require('./_lib/golive.js'); }
 function CS(){ return require('../../cardsrc-core.js'); }   /* patch CARDSRC: Made by + hold words (shared with the CRM page) */
 function CR(){ return require('./_lib/custreach.js'); }   /* patch CUSTREACH: how the customer hears from us — portal (active), text or e-mail */   /* patch GOLIVE2: the go-live cutoff — nothing dated before it is e-mailed / texted */
 function VP(){ return require('./_lib/visitportal.js'); }   /* patch VISITPORTAL: the first visit (the job's lead, every CompanyCam project, 🔒 staff only) */
 /* patch CUSTQUIET: an approved item that goes to a customer / sub / GC waits for 7 AM in the window; a staff-only one does not */
 const CQ_STAFF_KINDS = { announcement: 1, preq_change: 1, preq_project: 1, bid_review: 1 /* patch BIDPDF2: an in-CRM decision, nothing is sent */, pchoice_submit: 1 /* patch PORTALCHOICES: locks choices, nothing is sent */ };   /* patch PORTALREQ: a portal request's own card is staff-only (its reply / decline note is held) */
+/* patch CUST95 (owner 12/23: customers 9 AM–5 PM, never a burst): what goes to a CUSTOMER by text / e-mail follows the customer hours;
+   a portal post by itself, a sub's / supplier's paper keeps 7 AM–7 PM */
+function cqCust(item){ return glCustomerKind(item) && !AUTAI_POST[s(item && item.kind)]; }
+function cqClosed(item, ms){ return cqCust(item) ? CQ().quiet(ms) : CQ().postQuiet(ms); }
+function cqNext(item, ms){ return new Date(cqCust(item) ? CQ().nextRelease(ms) : CQ().nextPost(ms)).toISOString(); }
+function cqSay(item){ return cqCust(item) ? CQ().SAY : CQ().POST_SAY; }
+function cqWho(item){ const o = [], a = s(item.to), d = phone10(a); if (/@/.test(a)) a.split(/[,;]/).forEach(function(x){ const e = low(x).replace(/^.*<|>.*$/g, '').trim(); if (e) o.push('e:' + e); }); else if (d.length === 10) o.push('t:' + d); if (s(item.jobId)) o.push('p:' + s(item.jobId)); return o; }
 function cqHoldsKind(kind){ return !CQ_STAFF_KINDS[s(kind)] && s(kind) !== 'autoemail'; }   /* patch APPRSEND: a person's Send click on an ✉️ Auto e-mail goes at once */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}   /* patch AUT2: every customer e-mail gets the GrayCo shell */
 
@@ -2581,8 +2588,10 @@ const PAUSE_HELD_SAY = '✅ Approved — held until Jan 1 (data-entry mode)';
 async function aqSendHold(item, now){
   let P = null; try { P = require('./_lib/pause.js'); } catch (e) { P = null; }
   if (!P || typeof P.trackSkips !== 'function') return aqSend(item, now);
-  const r = await P.trackSkips(function(){ return aqSend(item, now); });
-  const sent = r.result || { ok: false, error: 'No answer.' };
+  /* patch NOMASS: a card an admin approved (not the automatic rule) is a person's click; one that joined the "same message to many" card says so */
+  const bx = await CQ().massBox(function(){ const go = function(){ return P.trackSkips(function(){ return aqSend(item, now); }); }; return item && (item.autoApproved || item.trustAuto) ? go() : CQ().byPerson(go); });
+  const r = bx.result, sent = r.result || { ok: false, error: 'No answer.' };
+  if (bx.held && sent.ok) sent.note = 'Not out yet: the same message was going to many people — it waits on the ✋ card in ✅ Approvals.';
   if (!sent.ok || !r.skipped.length) return sent;
   if (sent.posted || sent.portalOnly) return Object.assign({}, sent, { pauseNote: 'Posted in the portal; its ' + r.skipped.join(' / ') + ' was not sent (data-entry mode).' });
   return { ok: false, pauseHeld: true, skipped: r.skipped, error: PAUSE_HELD_SAY };
@@ -2593,7 +2602,7 @@ function pauseHoldOn(x, me, at){
   x.scheduledAt = x.scheduledAt && x.pauseHeld0 ? x.scheduledAt : at; x.pauseHeld0 = true;
   x.scheduledBy = s(me && me.by) || s(x.scheduledBy) || 'GrayCo'; if (me) x.scheduledMe = me;
   x.lastError = ''; x.updatedAt = at;
-  x.log = arr(x.log).concat([{ at: at, by: s(me && me.by) || 'GrayCo', what: PAUSE_HELD_SAY + ' — goes out when data-entry mode ends (7 PM–7 AM it waits for 7 AM)' }]).slice(-30);
+  x.log = arr(x.log).concat([{ at: at, by: s(me && me.by) || 'GrayCo', what: PAUSE_HELD_SAY + ' — goes out when data-entry mode ends (customers: 9 AM–5 PM, a few minutes apart)' }]).slice(-30);
 }
 /* out of date by the time the pause ends: its deadline (meta.expiresAt) or an appointment time it is about has passed */
 function pauseStale(item, nowMs){
@@ -2616,6 +2625,7 @@ async function aqSend1(item, now){
   return G.withSource(src, function(){ return aqSend0(item, now); }, s(item.kind));
 }
 async function aqSend0(item, now){
+  if (item && s(item.kind) === 'mass_hold') { const n = await CQ().massApprove(s((item.meta || {}).mass)); return { ok: true, sent: false, recorded: true, note: n ? n + ' message' + (n === 1 ? ' goes' : 's go') + ' out one after another (customers 9 AM–5 PM).' : 'Nothing was waiting any more.' }; }   /* patch NOMASS */
   if (item && /^(pay_draft|clockout_review)$/.test(s(item.kind))) return require('./_lib/payreview-srv.js').onApproved(item, now);   /* patch PAYREVIEW: the payroll draft / a clock-out check — nothing is sent */
   let poPaper = null;   /* patch POPAPER: an approved supplier PO goes with its PDF (blank qty / already sent → refused, nothing sent) */
   if (item && s(item.kind) === 'supplier_po') { poPaper = await require('./_lib/po-send.js').before(exports._core, item); if (!poPaper.ok) return poPaper; if (poPaper.skip) poPaper = null; else if (poPaper.html) { item.html = poPaper.html; item.subject = poPaper.subject; } }
@@ -2837,11 +2847,11 @@ function apprDecidedInfo(x){
   const by = st === 'sent' ? s(x.sentBy) || s(ap.by) : st === 'rejected' ? s(x.rejectedBy) : st === 'recorded' ? s(x.noSendBy) || s(x.recordedBy) || s(ap.by)
     : st === 'scheduled' ? s(x.scheduledBy) || s(ap.by) : s(ap.by);
   const at = st === 'sent' ? s(x.sentAt) : st === 'rejected' ? s(x.rejectedAt) : st === 'recorded' ? s(x.noSendAt) || s(x.recordedAt) : st === 'scheduled' ? s(x.scheduledAt) : '';
-  return { status: st, by: by, role: s(ap.role), at: at || s(ap.at) || s(x.updatedAt), pauseHeld: x.pauseHeld === true && st === 'scheduled' };
+  return { status: st, by: by, role: s(ap.role), at: at || s(ap.at) || s(x.updatedAt), pauseHeld: x.pauseHeld === true && st === 'scheduled', cust: cqCust(x) };
 }
 function apprAlreadySay(d){
   if (!d) return '';
-  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)' : 'approved (goes out at 7:00 AM)') : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
+  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)' : (d.cust ? 'approved (goes out from 9:00 AM)' : 'approved (goes out at 7:00 AM)')) : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
   return 'Already handled' + (d.by ? ' by ' + d.by + (d.role && d.role !== 'auto' ? ' (' + d.role + ')' : '') : '') + (d.at ? ' at ' + nsWhen(d.at) : '') + ' — ' + what + '.';
 }
 /* the escalation's copies of decided items: the office To-Do done, the notices marked closed (one write each, only when something is open) */
@@ -3261,7 +3271,7 @@ async function approvalAction(body, who){
   const stale = it0.status === 'sending' && Date.now() - Date.parse(it0.updatedAt || 0) > 10 * 60e3;
   /* patch CUSTQUIET: "Send now (emergency)" — an admin sends ONE scheduled item before 7 AM; nobody else can */
   if (op === 'sendnow') {
-    if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only Owner 1 or Owner 2 (an admin) can send before 7 AM.' } };
+    if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only Owner 1 or Owner 2 (an admin) can send before its time.' } };
     if (it0.status !== 'scheduled') return { status: 409, out: { ok: false, error: it0.status === 'sent' ? 'Already sent.' : 'It is not scheduled (' + it0.status + ').', item: it0 } };
     const sn = await sendScheduled(id, 'override', { by: myName || who.email, email: low(who.email), role: 'admin', at: new Date().toISOString() });
     if (sn.skipped) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: sn.item } };
@@ -3318,8 +3328,10 @@ async function approvalAction(body, who){
   if (op === 'approve' && body.noSend !== true) { const hd = await holdForItem(it0); if (hd && hd.active) return { status: 409, out: { ok: false, held: true, hold: hd, error: holdSay(hd) } }; }   /* patch CARDSRC */
   if (op === 'reject') {
     if (body.sendBack === true && s(body.reason).length < 3) return { status: 400, out: { ok: false, needsReason: true, error: 'A send-back needs a reason — say what needs fixing.' } };   /* patch APPRFAST */
-    const r = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'rejected'; x.rejectedBy = me.by; x.rejectedEmail = me.email; x.rejectedAt = now; x.reason = clip(body.reason, 500); }, function(z){ return z.status === 'rejected'; });
+    let massNo = '';
+    const r = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'rejected'; x.rejectedBy = me.by; x.rejectedEmail = me.email; x.rejectedAt = now; x.reason = clip(body.reason, 500); if (s(x.kind) === 'mass_hold') massNo = s((x.meta || {}).mass); }, function(z){ return z.status === 'rejected'; });
     if (!r.ok || !r.result || r.result.status !== 'rejected') return { status: 409, out: { ok: false, error: 'Could not record it — try again.', item: r.result } };
+    if (massNo) { try { await CQ().massReject(massNo); } catch (e) {} }   /* patch NOMASS: nobody gets it */
     const m = it0.meta || {};
     if (mktLib().isMktKind(it0.kind)) { try { await mktLib().onRejected(r.result, me); } catch (e) {} }   /* patch MKT */
     if (s(it0.kind) === 'portal_publish' && (it0.meta || {}).gateKey) { try { const ks = Array.isArray(it0.meta.gateKeys) && it0.meta.gateKeys.length ? it0.meta.gateKeys : [it0.meta.gateKey]; for (const k of ks) await gateSet(k, 'rejected', me, clip(body.reason, 100)); } catch (e) {} }   /* + patch DOCBATCH: every file of a batch card */
@@ -3387,26 +3399,26 @@ async function approvalAction(body, who){
   /* patch CUSTQUIET: the final approval inside 7 PM–7 AM Central is recorded now and the item is SCHEDULED for 7:00 AM
      (cust-release.js sends it then, once). Only an admin's "Send now (emergency)" (sendNow) sends it at once. */
   const cqNowMs = Date.now(), cqOverride = body.sendNow === true && admin;
-  const cqHold = last && !CQ().off() && cqHoldsKind(it0.kind) && CQ().quiet(cqNowMs) && !cqOverride;
+  const cqHold = last && !CQ().off() && cqHoldsKind(it0.kind) && cqClosed(it0, cqNowMs) && !cqOverride;
   let r = await upd(function(x){
     if (x.status !== 'waiting' && !(x.status === 'sending' && stale)) return false;
     if (edit) applyEdit(x, edit, me);
     if (subcSel) x.meta = Object.assign({}, x.meta || {}, { share: subcSel });   /* patch SUBCONTACT */
     if (ssPick) x.meta = Object.assign({}, x.meta || {}, { subPick: ssPick });   /* patch SUBSIGN */
     x.approvals = (x.approvals || []).concat([Object.assign({ step: x.step }, me)]);
-    if (last && cqHold) { x.status = 'scheduled'; x.claim = claim; x.releaseAt = new Date(CQ().nextRelease(cqNowMs)).toISOString(); x.scheduledAt = now; x.scheduledBy = me.by; x.scheduledMe = me; x.lastError = ''; }
+    if (last && cqHold) { x.status = 'scheduled'; x.claim = claim; x.releaseAt = cqNext(it0, cqNowMs); x.scheduledAt = now; x.scheduledBy = me.by; x.scheduledMe = me; x.lastError = ''; }
     else if (last) { x.status = 'sending'; x.claim = claim; }
     else { x.step = x.steps[x.steps.indexOf(x.step) + 1]; if (x.step === 'admin') x.adminSince = now; }   /* patch AP4: the 24 hours start */
   }, function(z){ return last ? z.claim === claim : z.step !== it0.step; });
   if (!r.ok || !r.result || (last && r.result.claim !== claim)) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: r.result } };
   await auditIt('approved');   /* AWAY: the approval is recorded on the item; the audit keeps who / when / which device */
   if (!last) return { status: 200, out: { ok: true, item: r.result, next: r.result.step } };
-  if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: CQ().SAY, overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
+  if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: cqSay(it0), overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
   const sent = await CQ().run(cqOverride ? 'override' : null, function(){ return aqSendHold(r.result, now); });   /* patch CUSTQUIET: an admin's emergency send goes now */   /* WELCOMEAPPR item 4: aqSendHold */
   const stOk = sent.ok ? 'sent' : sent.pauseHeld ? 'scheduled' : 'waiting';
   r = await upd(function(x){
     if (x.claim !== claim) return false;
-    if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = me.by; x.lastError = ''; if (sent.pauseNote) x.note = sent.pauseNote; }
+    if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = me.by; x.lastError = ''; if (sent.pauseNote || sent.note) x.note = sent.pauseNote || sent.note; }
     else if (sent.pauseHeld) pauseHoldOn(x, me, new Date().toISOString());   /* patch WELCOMEAPPR item 4 */
     else { x.status = 'waiting'; x.lastError = sent.error; }
   }, function(z){ return z.status === stOk; });
@@ -3428,10 +3440,10 @@ async function sendScheduled(id, how, me){
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.claim === claim); }, result: x };
   });
   if (!r || !r.ok || !r.result || r.result.claim !== claim) return { ok: false, skipped: true, item: r && r.result };
-  const wasHeld = r.result.pauseHeld === true, stale = wasHeld ? pauseStale(r.result, Date.now()) : '';   /* patch WELCOMEAPPR item 4 */
+  const wasHeld = r.result.pauseHeld === true, stale = wasHeld || cqCust(r.result) ? pauseStale(r.result, Date.now()) : '';   /* CUST95: an approved message whose appointment passed is never sent late */   /* patch WELCOMEAPPR item 4 */
   const sent = stale ? { ok: false, expired: true, error: 'Expired, not sent — ' + stale + '.' } : await CQ().run(how, function(){ return aqSendHold(wasHeld ? Object.assign({}, r.result, { _pauseRelease: true }) : r.result, at0); });
   const who0 = me || r.result.scheduledMe || { by: r.result.scheduledBy || 'GrayCo' };
-  const stOk = sent.ok ? 'sent' : sent.pauseHeld ? 'scheduled' : wasHeld && sent.expired ? 'expired' : 'waiting';
+  const stOk = sent.ok ? 'sent' : sent.pauseHeld ? 'scheduled' : sent.expired ? 'expired' : 'waiting';
   r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.claim !== claim) return null;
     const t1 = new Date().toISOString();
@@ -3451,7 +3463,7 @@ async function sendScheduled(id, how, me){
 async function releaseScheduled(opts){
   opts = opts || {};
   const nowMs = opts.now || Date.now();
-  if (CQ().quiet(nowMs) && !opts.force) return { ok: true, quiet: true, sent: 0 };
+  if (CQ().postQuiet(nowMs) && !opts.force) return { ok: true, quiet: true, sent: 0 };
   const cur = await kvListRead(AQ_KEY);
   if (!cur) return { ok: false, error: 'Could not read the approvals list.' };
   /* patch WELCOMEAPPR item 4: a card held for data-entry mode goes once the pause is over (Jan 1, or ▶ Resume sending earlier) */
@@ -3460,7 +3472,16 @@ async function releaseScheduled(opts){
   const due = cur.list.filter(function(x){ return x && x.status === 'scheduled' && (x.pauseHeld === true ? !paused : Date.parse(x.releaseAt || 0) <= nowMs); })
     .sort(function(a, b){ return s(a.scheduledAt).localeCompare(s(b.scheduledAt)) || s(a.id).localeCompare(s(b.id)); });
   const out = { ok: true, sent: 0, failed: 0, items: [] };
+  let turn = false;   /* patch CUST95: at most ONE customer card per run, only when custquiet has a slot (some minutes after the last one; a card nobody clicked also keeps to 1 a day / 3 a week per customer) */
   for (const x of due) {
+    if (cqCust(x) && !opts.force && !CQ().off()) {
+      if (turn || CQ().quiet(nowMs)) { out.waiting = (out.waiting || 0) + 1; continue; }
+      if (!pauseStale(x, nowMs)) {
+        let sl = null; try { sl = await CQ().slot({ who: cqWho(x), key: 'aq:' + s(x.id), auto: !!x.autoApproved }); } catch (e) { sl = { ok: false }; }
+        if (!sl.ok) { out.waiting = (out.waiting || 0) + 1; continue; }
+        turn = true;
+      }
+    }
     const r = await sendScheduled(x.id, 'release', null);
     if (r.skipped) continue;
     if (r.pauseHeld) { out.held = (out.held || 0) + 1; continue; }   /* WELCOMEAPPR item 4 */
@@ -3615,15 +3636,16 @@ async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), no
   const AA = AAP(), claim = 'u' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), at = new Date(nowMs).toISOString(), note = (ro && ro.note) || AA.noteFor(cfg);
   const me = (ro && ro.me) || { by: note, email: '', role: 'auto', at: at, auto: true };
   const trustRun = !!(ro && /^trust:/.test(s(ro.rule)));
-  const cqHold = !CQ().off() && CQ().quiet(nowMs);
+  let cqHold = false;
   let r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); });
+    cqHold = !!x && !CQ().off() && (cqClosed(x, nowMs) || (cqCust(x) && !trustRun));   /* patch CUST95: nobody clicked → it takes its turn (releaseScheduled), never a burst */
     if (!x || !(ro && ro.ok ? ro.ok(x) : AA.isDue(x, cfg, nowMs))) return { list: null, result: x };
     x.approvals = arr(x.approvals).concat([Object.assign({ step: x.step }, me)]);
     if (trustRun) x.trustRun = { at: at, note: note, rule: s(ro.rule) };   /* patch APPRTRUST: a click / a trusted kind — not an auto-approval */
     else x.autoApproved = ro ? { at: at, note: note, rule: s(ro.rule) } : { at: at, note: note, hours: AA.cfgOf(cfg).hours, dueAt: new Date(AA.dueAt(x, cfg)).toISOString() };
     x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: note + ' — ' + AA.whenL(nowMs) }]).slice(-30);
-    if (cqHold) { x.status = 'scheduled'; x.releaseAt = new Date(CQ().nextRelease(nowMs)).toISOString(); x.scheduledAt = at; x.scheduledBy = note; x.scheduledMe = me; }
+    if (cqHold) { x.status = 'scheduled'; x.releaseAt = cqClosed(x, nowMs) ? cqNext(x, nowMs) : at; x.scheduledAt = at; x.scheduledBy = note; x.scheduledMe = me; }
     else x.status = 'sending';
     x.claim = claim; x.lastError = ''; x.updatedAt = at;
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.claim === claim); }, result: x };
@@ -3774,7 +3796,7 @@ async function runReminders(opts){
           const tpl = await approvedReminder(invId);
           if (tpl) {
             if (!(await claim(invId, pid, prev, nowIso))) { report.skipped++; continue; }
-            const sent = await GL().auto('final_reminder', function(){ return rr ? rDeliver(function(){ return sendApprovedReminder(tpl, pid); }) : sendApprovedReminder(tpl, pid); }, { pid: pid, jobName: s(tpl.jobName), sourceAt: tpl.sentAt });   /* patch CUSTREACH */   /* patch GOLIVE2 JANUARY: a card in January */
+            const sent = await GL().auto('final_reminder', function(){ return rr ? rDeliver(function(){ return sendApprovedReminder(tpl, pid); }) : sendApprovedReminder(tpl, pid); }, { pid: pid, jobName: s(tpl.jobName), sourceAt: tpl.sentAt, key: invId });   /* patch CUSTREACH */   /* patch GOLIVE2 JANUARY: a card in January */
             if (sent.ok) {
               await patchMail(invId, { reminders: num(prev.reminders) + 1, last_result: 'reminded (auto, approved text)' });
               report.reminded++; report.autoReminders = (report.autoReminders || 0) + 1;
@@ -3970,7 +3992,7 @@ async function sendLink(pid, event, who){
       const q = await queueApproval(Object.assign({ id: 'appr_link_' + pid, kind: 'portal_link', pid: pid, jobName: p.name, pm: pmOf(data, p), to: to,
         subject: 'Your GrayCo project page — ' + (view.job.name || 'your job'), html: linkMailHtml(view, LINK_PH, starterFirst(data, p)), attachments: [], meta: {} },
         wa ? { title: '🏠 Customer portal invite (until Jan 1 — an admin or the office approves) — ' + s(view.job.name || p.name), steps: ['admin'], officeOk: true,
-          meta: { welcomeAppr: true, note: 'Owner 12/15: until Jan 1 the new-job portal invite waits for an admin or the office. Approve & send sends it even while data-entry mode is on (7 PM–7 AM it waits for 7 AM). Don\'t send keeps it archived here.' } } : {}));   /* patch WELCOMEAPPR */
+          meta: { welcomeAppr: true, note: 'Owner 12/15: until Jan 1 the new-job portal invite waits for an admin or the office. Approve & send sends it even while data-entry mode is on (outside 9 AM–5 PM it waits for 9 AM). Don\'t send keeps it archived here.' } } : {}));   /* patch WELCOMEAPPR */
       return { ok: true, todo: true, approval: true, queued: !!q };
     }
     await officeTodo('portal_link_' + pid, (apprL ? 'Approve & send portal link to ' : 'Send portal link to ') + name,
@@ -3983,8 +4005,8 @@ async function sendLink(pid, event, who){
   if (!Array.isArray(got) || got.length !== 1) return { ok: true, already: true };
   let res;
   try {
-    const r = await CQ().run('customer', () => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },   /* patch CUSTQUIET: 7 PM–7 AM it is queued for 7 AM */
-      body: JSON.stringify({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: replyToFor((function(){ try { const m = pmOf(data, p); return m && m.email; } catch (e) { return ''; } })(), 'portal_link'), to: [to], subject: withJob('Your GrayCo Portal — ' + (view.job.name || 'your job'), p), html: linkMailHtml(view, link, starterFirst(data, p)) }) }));
+    const r = await CQ().run('customer', () => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },   /* patch CUSTQUIET / CUST95: outside 9 AM–5 PM it is queued */
+      body: JSON.stringify({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: replyToFor((function(){ try { const m = pmOf(data, p); return m && m.email; } catch (e) { return ''; } })(), 'portal_link'), to: [to], subject: withJob('Your GrayCo Portal — ' + (view.job.name || 'your job'), p), html: linkMailHtml(view, link, starterFirst(data, p)) }) }), { auto: true, msgKey: 'invite:' + pid, pid: pid });
     res = { ok: r.ok, status: r.status };
   } catch (e) { res = { ok: false }; }
   if (!res.ok) {
@@ -4111,8 +4133,8 @@ async function notifyDocs(pid, event, opts){
   const html = docsMailHtml(view, titles, link);
   let res;
   try {
-    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: replyToFor((function(){ try { const m = pmOf(data, p); return m && m.email; } catch (e) { return ''; } })(), 'portal_docs'), to: [to], subject: subject, html: html }) });
+    const r = await CQ().run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', reply_to: replyToFor((function(){ try { const m = pmOf(data, p); return m && m.email; } catch (e) { return ''; } })(), 'portal_docs'), to: [to], subject: subject, html: html }) }); }, { auto: true, msgKey: 'docs:' + batch, pid: pid });   /* patch CUST95: an automatic customer message — the one limit */
     res = { ok: r.ok, status: r.status };
   } catch (e) { res = { ok: false }; }
   if (!res.ok) { await revert(); return { ok: false, retry: true, error: 'The e-mail did not go out (' + (res.status || 'no answer') + ').' }; }
@@ -4358,8 +4380,8 @@ async function autaiReceipt0(body, who, invId, amt){
     if (wr && wr.ok === false) return { status: 503, out: { ok: false, error: 'The receipt card could not be saved.' } };
     return { status: 200, out: { ok: true, card: true, january: true, id: rid, to: to } };
   }
-  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload) });
+  const r = await CQ().run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload) }); }, { auto: true, msgKey: rid, pid: s(ij.p.id) });   /* patch CUST95: 9 AM–5 PM, the one limit */
   if (!r.ok) return { status: 502, out: { ok: false, error: 'The receipt did not go out (' + r.status + ').' } };
   const now = new Date().toISOString();
   const item = { id: rid, kind: 'receipt', title: '🧾 Payment receipt — ' + clip(doc.job, 80), jobId: s(ij.p.id), jobName: s(ij.p.name), pm: '', pmEmail: '', channel: 'email', to: to, subject: subject,
@@ -4374,7 +4396,7 @@ async function autaiReceipt0(body, who, invId, amt){
    (portal-reminders) each payment recorded on a client invoice — typed on the invoice, a deposit match, a draw — dated on / after
    the go-live cutoff and within the last RCPT_DAYS days gets ONE receipt through the same payment-receipt path (autaiReceipt: the
    receipt id is invoice + payment id, else invoice + date + amount, so a bank match and the sweep never send two). Weekdays
-   8 AM–6 PM Central only (no weekend notifications); gift codes / referral credits are not payments. */
+   9 AM–5 PM Central only (no weekend notifications); gift codes / referral credits are not payments. */
 const RCPT_DAYS = 14;
 function rcptPayments(r){
   const out = [];
@@ -4397,7 +4419,7 @@ async function receiptSweep(opts){
   const t = opts.now != null ? +opts.now : G._D.now();
   if (!G.live(t)) return { ok: true, waiting: 'go-live' };
   const AA = require('./_lib/autoappr.js'), pt = AA.parts(t), wd = new Date(Date.UTC(pt.y, pt.mo - 1, pt.d)).getUTCDay();
-  if (!opts.force && (wd === 0 || wd === 6 || pt.h < 8 || pt.h >= 18)) return { ok: true, later: 'weekdays 8 AM–6 PM' };
+  if (!opts.force && (wd === 0 || wd === 6 || CQ().quiet(t))) return { ok: true, later: 'weekdays 9 AM–5 PM' };   /* patch CUST95 */
   const data = await crmData(true), out = { ok: true, sent: 0, already: 0, skipped: 0, failed: 0 };
   const since = t - RCPT_DAYS * DAY, aq = await kvListRead(AQ_KEY), sentIds = {};
   ((aq && aq.list) || []).forEach(function(x){ if (x && x.kind === 'receipt' && (x.status === 'sent' || (x.meta && x.meta.january))) sentIds[s(x.id)] = 1; });   /* GOLIVE2 JANUARY: a January card (waiting or dismissed) counts */

@@ -92,3 +92,5 @@ async function bnHandler(event){
 };
 exports.handler = function(event){ return require('./subportal.js')._bidnocust.run(() => bnHandler(event)); };   /* patch BIDNOCUST: a notice to bidders never carries the customer's name */
 exports._W = W;
+/* patch NOMASS: what a signed-in staff member sends from here is their own click (12 people an hour with the same message; the rest wait on one card) */
+exports.handler = require('./_lib/custquiet.js').personWrap(exports.handler);

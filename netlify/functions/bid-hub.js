@@ -2136,3 +2136,5 @@ exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */
 exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */
 exports._test.delCascade = delCascade;   /* patch DELCASCADE (tests) */
 exports._test.drivePublicAsk = drivePublicAsk; exports._test.drivePub = drivePub;   /* patch DLFIX-DRIVE (tests) */
+/* patch NOMASS: what a signed-in staff member sends from here is their own click (12 people an hour with the same message; the rest wait on one card) */
+exports.handler = require('./_lib/custquiet.js').personWrap(exports.handler);

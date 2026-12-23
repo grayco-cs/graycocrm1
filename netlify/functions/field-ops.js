@@ -54,7 +54,7 @@ async function crewText(body, who){
   if (!claim.ok) return { status: 503, out: { ok: false, error: 'Could not record it — try again.' } };
   if (claim.result === 'dup') return { status: 200, out: { ok: true, sms: false, already: true } };
   let r; try { r = await twilioSend(to, CREW_TEXT[kind](p)); } catch (e) { r = { ok: false }; }
-  if (r.held) return { status: 200, out: { ok: true, sms: true, held: true, scheduled: true, releaseAt: r.held.releaseAt, say: require('./_lib/custquiet.js').SAY } };   /* patch CUSTQUIET: 7 PM–7 AM it waits for 7 AM */
+  if (r.held) return { status: 200, out: { ok: true, sms: true, held: true, scheduled: true, releaseAt: r.held.releaseAt, say: require('./_lib/custquiet.js').SAY } };   /* patch CUSTQUIET: 7 PM–7 AM it waits (CUST95: 9 AM–5 PM) */
   return { status: 200, out: { ok: true, sms: !!r.ok, why: r.ok ? '' : 'The text did not go out (' + (r.status || 'no answer') + ').' } };
 }
 async function queueDoc(body, who){

@@ -1569,13 +1569,13 @@ var TEAMW = {
     removed: 'Removed', removedBy: 'by {n} on {d}', asking: 'Asking to join', verifying: 'Confirming their e-mail', add: '＋ Add a coworker', name: 'Name', email: 'E-mail', mobile: 'Mobile (if no e-mail)',
     save: 'Add to my team', cancel: 'Cancel', invite: '✉️ Send invite', reinvite: '✉️ Invite again', invited: 'Invited {d}', remove: 'Remove', restore: 'Restore', confirmRm: 'Tap again to remove {n}',
     notifyOn: '🔔 Notify me too', notifyOff: '🔕 Stop notifying me', notifyHint: 'The main contact always gets GrayCo\'s e-mails. Turn this on to get them too.', notifyIsOn: 'You get GrayCo\'s notices.',
-    sent: 'Invite sent to {to}', held: 'Invite will go out at 7:00 AM', paused: 'Not sent — GrayCo has sending paused. They can already sign in at portal.grayco-cs.com with their e-mail.', textIt: '📱 Text the invite from my phone',
+    sent: 'Invite sent to {to}', held: 'Invite will go out from 9:00 AM', paused: 'Not sent — GrayCo has sending paused. They can already sign in at portal.grayco-cs.com with their e-mail.', textIt: '📱 Text the invite from my phone',
     added: '{n} is on your team now — send the invite so they know.', needName: 'Type their name.', needWay: 'Type their e-mail or mobile number.', load: 'Loading your team…' },
   es: { title: '👥 Mi equipo', intro: 'Todos aquí pueden entrar y ver los trabajos, licitaciones, papeles, pagos y mensajes de su compañía.', main: 'Contacto principal', you: 'Usted',
     removed: 'Quitado', removedBy: 'por {n} el {d}', asking: 'Pide unirse', verifying: 'Confirmando su correo', add: '＋ Agregar un compañero', name: 'Nombre', email: 'Correo', mobile: 'Celular (si no tiene correo)',
     save: 'Agregar a mi equipo', cancel: 'Cancelar', invite: '✉️ Enviar invitación', reinvite: '✉️ Invitar otra vez', invited: 'Invitado {d}', remove: 'Quitar', restore: 'Restaurar', confirmRm: 'Toque otra vez para quitar a {n}',
     notifyOn: '🔔 Avisarme también', notifyOff: '🔕 Dejar de avisarme', notifyHint: 'El contacto principal siempre recibe los correos de GrayCo. Actívelo para recibirlos también.', notifyIsOn: 'Usted recibe los avisos de GrayCo.',
-    sent: 'Invitación enviada a {to}', held: 'La invitación saldrá a las 7:00 AM', paused: 'No se envió — GrayCo tiene los envíos en pausa. Ya puede entrar en portal.grayco-cs.com con su correo.', textIt: '📱 Enviar la invitación por texto desde mi teléfono',
+    sent: 'Invitación enviada a {to}', held: 'La invitación saldrá a partir de las 9:00 AM', paused: 'No se envió — GrayCo tiene los envíos en pausa. Ya puede entrar en portal.grayco-cs.com con su correo.', textIt: '📱 Enviar la invitación por texto desde mi teléfono',
     added: '{n} ya está en su equipo — envíele la invitación para que sepa.', needName: 'Escriba su nombre.', needWay: 'Escriba su correo o celular.', load: 'Cargando su equipo…' }
 };
 function tw(k, v){ var s = (TEAMW[LANG] || TEAMW.en)[k] || TEAMW.en[k] || k; if (v) Object.keys(v).forEach(function(x){ s = s.split('{' + x + '}').join(v[x]); }); return s; }

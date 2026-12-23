@@ -173,7 +173,7 @@ function centralHour(ms){
   try { return parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date(ms)), 10) % 24; }
   catch (e) { return new Date(ms).getUTCHours() - 5; }
 }
-function quiet(ms){ return require('./custquiet.js').quiet(ms); }
+function quiet(ms){ return require('./custquiet.js').postQuiet(ms); }
 
 /* the list other parts of the CRM read (gc_kv "gc_sms_numbers", window._gcSmsNumbers()): [{ number, purpose }] with
    purpose subs | customers | marketing | billing | insurance | other — the default number counts as customers when no

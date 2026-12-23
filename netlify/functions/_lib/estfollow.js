@@ -60,7 +60,7 @@ const _D = {
   mail: async function(to, subject, html){ return core().sendMail(to, subject, html); }
 };
 
-/* when step n (0 / 1) may go: sent + DAYS[n], then quiet hours → 7 AM, weekend → Monday 8 AM */
+/* when step n (0 / 1) may go: sent + DAYS[n], then outside 9–5 → 9 AM, weekend → Monday 9 AM */
 function dueAt(sentMs, n){ return W().sendAt(sentMs + DAYS[n] * DAY, false); }
 function signedJob(p){ return SIGNED_ST.test(s(p.status)) || low(p.contractStatus) === 'signed' || !!s(p.contractSignedAt); }
 function findProject(data, pid){ return arr(data && data.projects).find(function(p){ return s(p.id) === s(pid); }) || null; }
@@ -157,7 +157,7 @@ async function run(opts){
     };
     let r; try { r = await G.auto('estimate_followup', function(){ return G.withSource(sentMs, sendOne, c.what + ' sent'); }, { pid: c.pid, jobName: s(p.name || p.address), sourceAt: c.sentAt, key: c.key + '_' + (n + 1) }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
     await _D.update(function(l){ const x = l.find(function(y){ return s(y.id) === c.key; }); if (!x) return null;
-      x.sent = arr(x.sent).map(function(z){ return z.n === n + 1 && z.how === 'sending' ? { n: n + 1, at: at, how: r && r.ok ? (r.january ? 'approval card (January)' : r.held ? 'held to 7 AM' : how === 'portal' ? 'portal post' : how === 'email' ? 'e-mail' : 'text') : 'failed', why: r && r.ok ? '' : s(r && (r.why || r.status)) } : z; });
+      x.sent = arr(x.sent).map(function(z){ return z.n === n + 1 && z.how === 'sending' ? { n: n + 1, at: at, how: r && r.ok ? (r.january ? 'approval card (January)' : r.held ? 'held (9 AM–5 PM)' : how === 'portal' ? 'portal post' : how === 'email' ? 'e-mail' : 'text') : 'failed', why: r && r.ok ? '' : s(r && (r.why || r.status)) } : z; });
       return { list: l, check: function(){ return true; } }; });
     if (r && r.ok && r.january) { rep.carded = (rep.carded || 0) + 1; rep.details.push({ key: c.key, n: n + 1, how: 'approval card (January)' }); }
     else if (r && r.ok) { rep.sent++; rep.details.push({ key: c.key, n: n + 1, how: how === 'portal' ? 'portal post' : how === 'email' ? 'e-mail' : 'text' }); } else rep.details.push({ key: c.key, n: n + 1, why: 'failed' });

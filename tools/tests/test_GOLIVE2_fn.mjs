@@ -202,13 +202,13 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
   {
     await estWorld(CT('2027-02-03 10:00'));   /* Wed → day 3 = Sat Feb 6 */
     await tick('2027-02-06 10:00'); await tick('2027-02-07 12:00'); ok(!SMS.length && !fu('9015557301').length, 'day 3 on a Saturday: held (Sat / Sun nothing)');
-    await tick('2027-02-08 07:59'); ok(!SMS.length && !fu('9015557301').length, 'Mon 7:59 AM: not yet');
-    await tick('2027-02-08 08:00'); ok(fu('9015557301').length === 1, 'Mon Feb 8 8:00 AM: sent');
+    await tick('2027-02-08 08:59'); ok(!SMS.length && !fu('9015557301').length, 'Mon 8:59 AM: not yet');
+    await tick('2027-02-08 09:00'); ok(fu('9015557301').length === 1, 'Mon Feb 8 9:00 AM: sent (9 AM–5 PM)');
   }
   {
     await estWorld(CT('2027-02-01 21:00'));   /* Mon 9 PM → day 3 = Thu 9 PM (quiet) */
-    await tick('2027-02-04 21:30'); await tick('2027-02-05 06:59'); ok(!SMS.length && !fu('9015557301').length, 'day 3 at 9 PM: held through quiet hours');
-    await tick('2027-02-05 07:00'); ok(fu('9015557301').length === 1, 'Fri 7:00 AM: sent');
+    await tick('2027-02-04 21:30'); await tick('2027-02-05 08:59'); ok(!SMS.length && !fu('9015557301').length, 'day 3 at 9 PM: held through quiet hours');
+    await tick('2027-02-05 09:00'); ok(fu('9015557301').length === 1, 'Fri 9:00 AM: sent (9 AM–5 PM)');
   }
   {
     await estWorld(CT('2027-02-02 10:00'), { status: 'approved', contractSignedAt: '2027-02-03T15:00:00Z' });
@@ -429,7 +429,7 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
       'at go-live: the SWITCH ones ON, the portal-only / other customer ones OFF (even if someone had turned them on)', ch);
     G._D.kvGet = oldGet; G._D.kvPut = oldPut;
     const wsrc = require('fs').readFileSync(path.join(SRC, '_lib/welcome.js'), 'utf8');
-    ok(/NEVER on entering \/ importing a customer, lead or job/.test(wsrc) && G.SWITCH_OFF.indexOf('lead_good_text') < 0, 'CUSTTEXT3: the welcome never goes on entering a lead / job; lead_good_text is left as it is at go-live (owner 12/16)');
+    ok(/NEVER on a lead that came in by itself \(Google, website, e-mail/.test(wsrc) && /on importing/.test(wsrc) && G.SWITCH_OFF.indexOf('lead_good_text') < 0, 'the welcome never goes on an import or a lead that came in by itself (owner 12/23: one staff put in does bring it — test_WELCOMEIN_fn); lead_good_text is left as it is at go-live (owner 12/16)');
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

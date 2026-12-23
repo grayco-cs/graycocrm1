@@ -59,6 +59,7 @@ function core(){ return require('../portal.js')._core; }
 function L(){ return require('../bid-inbox.js')._lib; }
 function MC(){ return require('../missed-call.js')._test; }
 function TI(){ return require('./textin.js'); }
+function TJ(){ return require('./textjob.js'); }   /* patch TEXTJOB: a texted lead / appointment is a job */
 function WI(){ return require('../website-intake.js')._lib; }
 
 const SEEN = 'gc_stafflead_seen', CTX = 'gc_stafflead_ctx', CTX_MS = 60 * 60e3, HOLD_MS = 30 * 60e3;
@@ -108,7 +109,7 @@ function senderOf(users, ph, cells){
   if (emails.length !== 1 || !hits.every(activeStaff)) return null;   /* shared / ambiguous / not staff: not this path */
   const u = hits[0];
   if (!ROLE_OK.test(roleOf(u)) && low(u.payType) !== 'owner') return null;
-  return { email: emails[0], name: s(u.name) || emails[0], role: s(u.role) || 'Staff', id: s(u.id) };
+  return { email: emails[0], name: s(u.name) || emails[0], role: s(u.role) || 'Staff', id: s(u.id), pm: roleWord(roleOf(u)) === 'PM' };
 }
 function roleWord(role){
   const r = low(role);
@@ -183,7 +184,9 @@ function isEmerg(text){ const t = s(text); return EMERG.test(t) || (/\b(water|fi
 
 /* ── the words ── */
 const ASK = /\b(?:add|create|make|put|enter|save)\b[^.!?\n]{0,80}?\bas\s+(?:a\s+|new\s+|a\s+new\s+)?lead\b|\bnew\s+lead\b|\b(?:add|create|make|enter|log)\s+(?:a\s+|new\s+|a\s+new\s+|this\s+)?lead\b(?!\s+[A-Z0-9]{4}\b)|^\s*lead\s*[:\-–—]/i;
-const APPT_START = /^\s*(?:emerg(?:ency)?\s+)?(?:new\s+|add\s+(?:an?\s+)?|set\s+(?:an?\s+)?)?(?:emerg(?:ency)?\s+)?(?:appt|appointment)s?\b[\s:,.\-–—]*/i;
+const APPT_START = /^\s*(?:emerg(?:ency)?\s+)?(?:new\s+|(?:add|set(?:\s+up)?|schedule|book|make)\s+(?:an?\s+)?(?:new\s+)?)?(?:emerg(?:ency)?\s+)?(?:appt|appointment)s?\b[\s:,.\-–—]*/i;
+/* TEXTJOB: "new job <name> <phone> …" is a new lead; "estimate / site visit / inspection <name> <phone> … Mon 2pm" is an appointment (with a phone number only — else as before) */
+const JOB_START = /^\s*(?:please\s+)?(?:(?:add|create|make|start)\s+(?:an?\s+)?(?:new\s+)?|new\s+)job\b[\s:,.\-–—]*/i, VISIT_START = /^\s*(?:new\s+)?(?:estimate|site\s*visit|inspection|walk\s*-?\s*thr(?:ough|u))\b[\s:,.\-–—]*/i;
 const EMERG_START = /^\s*emerg(?:ency)?\b[\s:,.\-–—]*/i;
 const APPT_WORD = /\b(?:appt|appointment)s?\b/i;
 const SCHED_START = /^\s*schedule\b(?!\s+(?:an?\s+)?(?:appt|appointment))[\s:,.\-–—]*/i;
@@ -207,7 +210,7 @@ function parse(text){
   const one = s(text).replace(/\r/g, '').replace(/\s+/g, ' ');
   let rest = one; const m = ASK.exec(one);
   if (m) rest = (one.slice(0, m.index).replace(/^\s*(?:please|pls|hey|can you|could you)\b[\s,]*/i, '') + ' ' + one.slice(m.index + m[0].length)).trim();
-  rest = rest.replace(APPT_START, '').replace(/^[\s:,.;–—-]+/, '');
+  rest = rest.replace(JOB_START, '').replace(VISIT_START, '').replace(APPT_START, '').replace(/^[\s:,.;–—-]+/, '');
   const o = { name: '', phone: '', note: '', address: '', city: '', state: '', zip: '', email: '' };
   const pm = PHONE.exec(rest);
   let before = rest, after = '';
@@ -318,18 +321,20 @@ async function makeLead(who, f, files, sid, at){
       if (f.note) it.scope = clip((s(it.scope) ? s(it.scope) + '\n' : '') + f.note, 1200);
       if (files.length) it.files = (Array.isArray(it.files) ? it.files : []).concat(files);
       it.updatedAt = at; return items; });
-    return { action: 'noted', leadId: s(inboxHit.id), name: leadName(inboxHit), phone: lp };
+    return { action: 'noted', leadId: s(inboxHit.id), name: leadName(inboxHit), phone: lp, rec: Object.assign({}, inboxHit, { name: leadName(inboxHit), phone: lp, leadKind: /commercial|bid/i.test(s(inboxHit.type)) ? 'Commercial' : '', type: '' }) };
   }
   let data = {}; try { data = await _D.data(); } catch (e) { data = {}; }
   const crmHit = arr(data.leads).find(l => openCrm(l) && leadPhones(l).indexOf(lp) >= 0);
   if (crmHit) {
+    try { await TJ().note({ leadId: s(crmHit.id), who, sid, at, text: f.note || (files.length ? 'Texted ' + files.length + ' file' + (files.length === 1 ? '' : 's') : ''), files }); } catch (e) {}   /* TEXTJOB: in the lead's notes, the files with it */
     try { await _D.leadlog(s(crmHit.id), { id: 'stafflead_' + sid, kind: 'note', dir: 'in', via: '📱 text', at, from: { name: who.name, email: who.email }, to: [], cc: [], subject: '📱 Note texted in by ' + who.name, text: f.note || '(no note)', files: files.map(x => x.name) }); } catch (e) {}
-    return { action: 'noted', leadId: s(crmHit.id), name: leadName(crmHit), phone: lp };
+    return { action: 'noted', leadId: s(crmHit.id), name: leadName(crmHit), phone: lp, rec: Object.assign({}, crmHit, { name: leadName(crmHit), phone: lp }) };
   }
   let cust = null; try { cust = await _D.findCustomer({ phone: lp, email: '', name: f.name, address: f.address, city: f.city, state: f.state, zip: f.zip, type: 'estimate', company: '' }); } catch (e) { cust = null; }
   if (cust) {
     const cname = s(cust.client) || f.name;
-    if (cust.pid) { try { await _D.comms(cust.pid, { id: 'stafflead_' + sid, kind: 'note', dir: 'in', at, from: who.name, fromName: who.name, text: noteLine }); } catch (e) {} }
+    if (cust.pid) { try { await TJ().note({ pid: s(cust.pid), who, sid, at, text: f.note }); await TJ().photos({ pid: s(cust.pid), who, sid, at, text: f.note, files }); } catch (e) {}   /* TEXTJOB: in the job's notes / photos */
+      try { await _D.comms(cust.pid, { id: 'stafflead_' + sid, kind: 'note', dir: 'in', at, from: who.name, fromName: who.name, text: noteLine }); } catch (e) {} }
     else { try { await _D.officeTodo('stafflead_' + sid, '📱 Note on customer ' + clip(cname, 60) + ' (texted by ' + clip(who.name, 40) + ')', noteLine, { kind: 'stafflead', phone: tidy(lp) }); } catch (e) {} }
     return { action: 'customer', pid: s(cust.pid), name: cname, phone: lp, todo: !cust.pid };
   }
@@ -342,7 +347,7 @@ async function makeLead(who, f, files, sid, at){
       patch: { websiteLead: false, origin: 'text', sourceKind: 'staff_text', createdBy: who.email, createdByName: who.name, addedBy: who.name, files } });
   } catch (e) { r = null; }
   if (!r || !r.id) return { action: 'failed' };
-  return { action: r.action === 'merged' ? 'noted' : 'added', leadId: s(r.id), name: r.action === 'merged' ? leadName(r.rec || {}) : f.name, phone: lp };
+  return { action: r.action === 'merged' ? 'noted' : 'added', leadId: s(r.id), name: r.action === 'merged' ? leadName(r.rec || {}) : f.name, phone: lp, rec: { name: f.name, phone: lp, email: f.email, address: f.address, city: f.city, state: f.state, zip: f.zip, scope: f.note, source: src } };
 }
 
 /* ── 2. the appointment (the sender's own schedule) ── */
@@ -375,28 +380,43 @@ async function apptFlow(who, body, sid, at, w, link, out, say){
     if (fj && fj.job) { const J = fj.job, what = evidenceOut(rest, J, fj.by).replace(/^(?:for|on|at|-)\s+/i, '');
       o = { sid, pid: s(J.id), job: s(J.name), po: poOf(J), title: jobLabel(J) + (what && what.length <= 40 ? ' — ' + what : ''), customer: s(J.client), address: s(J.address || J.jobAddress), shown: jobLabel(J) }; }
   }
-  if (!o && !nm) { const l = freshLead(await ctxOf(who.email)); if (l) o = { sid, leadId: l.leadId, title: l.name, customer: l.name, phone: l.phone, address: l.address, shown: l.name }; }
+  if (!o && !nm) { const l = freshLead(await ctxOf(who.email)); if (l) o = { sid, leadId: l.leadId, pid: s(l.pid), po: s(l.po), title: l.name, customer: l.name, phone: l.phone, address: l.address, shown: l.name }; }
   if (!o && nm) {
     let inbox = []; try { inbox = await _D.inbox(); } catch (e) { inbox = []; }
-    const hits = inbox.filter(l => openInbox(l) && nameMatches(nm, leadName(l))).map(l => ({ kind: 'lead', id: s(l.id), phone: leadPhones(l)[0] || '', address: s(l.address) }))
+    const hits = inbox.filter(l => openInbox(l) && nameMatches(nm, leadName(l))).map(l => ({ kind: 'lead', id: s(l.id), leadKind: /commercial|bid/i.test(s(l.type)) ? 'Commercial' : '', phone: leadPhones(l)[0] || '', address: s(l.address) }))
       .concat(arr(data.leads).filter(l => openCrm(l) && nameMatches(nm, leadName(l))).map(l => ({ kind: 'lead', id: s(l.id), phone: leadPhones(l)[0] || '', address: s(l.address) })))
       .concat(jobs.filter(j => nameMatches(nm, s(j.client || j.customer || j.clientName))).map(j => ({ kind: 'job', id: s(j.id), job: s(j.name), po: poOf(j), address: s(j.address || j.jobAddress) })));
-    const h = hits.length === 1 ? hits[0] : null;
-    o = { sid, title: nm, customer: nm, shown: nm, leadId: h && h.kind === 'lead' ? h.id : '', pid: h && h.kind === 'job' ? h.id : '', job: h ? s(h.job) : '', po: h ? s(h.po) : '', phone: h ? s(h.phone) : '', address: h ? s(h.address) : '' };
+    /* TEXTJOB: a lead and the job made from it are one place */
+    const jh = hits.filter(x => x.kind === 'job'), own = jh.length === 1 ? s((jobs.find(j => s(j.id) === jh[0].id) || {}).leadId) : '', one = jh.length === 1 && hits.every(x => x === jh[0] || TJ().crmLeadId(x.id) === own) ? jh[0] : null;
+    const h = one || (hits.length === 1 ? hits[0] : null); if (one) { const lh = hits.find(x => x.kind === 'lead'); if (lh) { one.leadId = lh.id; one.phone = lh.phone; } }
+    o = { sid, title: nm, customer: nm, shown: nm, leadId: h ? (h.kind === 'lead' ? h.id : s(h.leadId)) : '', pid: h && h.kind === 'job' ? h.id : '', job: h ? s(h.job) : '', po: h ? s(h.po) : '', phone: h ? s(h.phone) : '', address: h ? s(h.address) : '', leadKind: h ? s(h.leadKind) : '' };
     out.linked = h ? h.kind : '';
   }
   if (!o) { const what = rest.replace(/^(?:for|on|at|-)\s+/i, '').trim(); o = { sid, title: clip(what, 60) || 'Appointment', customer: '', shown: clip(what, 40) || 'appointment' }; }
+  /* patch TEXTJOB (owner 12/23): a customer's appointment is on their JOB — a lead with no job yet gets its job now (a bid lead never) */
+  let jobMade = '';
+  if (!o.pid && o.leadId && phone10(o.phone).length === 10) { const J = await jobFor(who, { id: o.leadId, name: o.customer, phone: o.phone, address: o.address, leadKind: o.leadKind }, data, '', sid, at); if (J && J.ok) { o.pid = J.pid; o.po = J.po; o.job = J.name; if (!o.address) o.address = J.address; if (J.made) jobMade = ' Job ' + J.po + ' made.'; } }
   const a = await saveAppt(who, w, o, body, at, emerg);
+  if (a.ok && o.pid) { try { a.sched = await TJ().addAppt({ who, appt: a.row, pid: o.pid, leadId: o.leadId, address: o.address, at }); } catch (e) { a.sched = { ok: false }; } out.sched = !!a.sched.ok; out.pid = o.pid; }
   if (!a.ok) { out.action = 'failed'; return say('GrayCo: Not added — the appointment could not be saved. Add it in the CRM.'); }
   out.action = out.action === 'added' || out.action === 'noted' || out.action === 'customer' ? out.action : 'appt'; out.appt = 'added'; out.apptRow = a.row;
-  return say((out.head ? out.head + ' ' : 'GrayCo: ') + 'Appointment set — ' + clip(o.shown || o.title, 40) + ', ' + a.words + '.');
+  return say((out.head ? out.head + ' ' : 'GrayCo: ') + 'Appointment set — ' + clip(o.shown || o.title, 40) + ', ' + a.words + '.' + jobMade);
+}
+/* patch TEXTJOB: the ONE job of a lead (made when it has none). A lead that is a GC / commercial bid gets none from an appointment text. */
+async function jobFor(who, lead, data, said, sid, at){
+  const id = TJ().crmLeadId(lead.id), full = arr(data && data.leads).find(l => s(l.id) === id) || null;
+  const L0 = Object.assign({}, full || {}, { id, name: s(lead.name) || (full ? leadName(full) : ''), phone: s(lead.phone) || (full ? leadPhones(full)[0] : ''), address: s(lead.address) || s(full && full.address) });
+  ['email', 'city', 'state', 'zip', 'scope', 'source'].forEach(k => { if (s(lead[k])) L0[k] = lead[k]; });
+  if (TJ().isBid(Object.assign({}, full || {}, lead.leadKind ? { leadKind: lead.leadKind } : {})) && !TJ().jobOf(data.projects, id, full, [])) return { ok: false, why: 'a bid lead' };
+  if (lead.leadKind) L0.leadKind = lead.leadKind;
+  try { return await TJ().ensureJob({ who, lead: L0, said, sid, at }); } catch (e) { return { ok: false, why: s(e && e.message) }; }
 }
 
 /* ── the webhook's call: null = not one of these texts (goes on as before) ── */
 async function inbound(p){
   const ph = phone10(p && p.From), body = s(p && p.Body);
   if (ph.length !== 10 || !body) return null;
-  const leadAsk = isLeadAsk(body), apptStart = APPT_START.test(body), sched = SCHED_START.test(body), ampmOnly = AMPM_ONLY.test(body);
+  const hasPh = PHONE.test(body), leadAsk = isLeadAsk(body) || (hasPh && JOB_START.test(body)), apptStart = APPT_START.test(body) || (!leadAsk && hasPh && VISIT_START.test(body) && when(body, Date.now()).timeSet), sched = SCHED_START.test(body), ampmOnly = AMPM_ONLY.test(body);
   const emergStart = !apptStart && EMERG_START.test(body) && when(body, Date.now()).timeSet;
   const bareWhen = !leadAsk && !apptStart && !sched && !emergStart && body.split(/\s+/).length <= 5 && /\d|today|tomorrow|tmrw|noon|\b(?:sun|mon|tue|wed|thu|fri|sat)/i.test(body);
   if (!leadAsk && !apptStart && !sched && !emergStart && !bareWhen && !ampmOnly) return null;
@@ -464,10 +484,22 @@ async function inbound(p){
     out.head = L1.action === 'added' ? 'GrayCo: Lead added — ' + clip(f.name, 40) + ', ' + L1.phone.slice(-4) + '.'
       : L1.action === 'customer' ? 'GrayCo: Already a customer — note added to ' + clip(L1.name, 40) + (L1.todo ? ' (office To-Do)' : '') + '.'
       : 'GrayCo: Already a lead — note added to ' + clip(L1.name, 40) + '.';
-    if (L1.leadId) await ctxPut(who.email, me => { me.lead = { leadId: L1.leadId, name: L1.name || f.name, phone: L1.phone, address: f.address, at }; });
+    /* patch TEXTJOB: a new lead is a job right away; one that has a job gets the words there; a lead in the CRM with no job gets it with an appointment */
+    let J = null;
+    if (L1.leadId) {
+      let data = {}; try { data = await _D.data(); } catch (e) { data = {}; }
+      const crmL = arr(data.leads).find(l => s(l.id) === TJ().crmLeadId(L1.leadId)) || null, had = TJ().jobOf(liveJobs(data), L1.leadId, crmL, []);
+      if (had) { J = { ok: true, pid: s(had.id), po: poOf(had), name: s(had.name), address: s(had.address), made: false };
+        try { await TJ().note({ pid: J.pid, po: J.po, who, sid, at, text: f.note }); } catch (e) {} }
+      else if (L1.action === 'added') J = await jobFor(who, Object.assign({}, L1.rec || {}, { id: L1.leadId }), data, f.note, sid, at);
+      if (J && J.ok) { out.pid = J.pid; if (files.length) { try { out.photos = await TJ().photos({ pid: J.pid, who, sid, at, text: f.note, files }); } catch (e) {} } if (J.made) out.head += ' Job ' + J.po + ' made.'; }
+    } else if (L1.pid) J = { ok: true, pid: L1.pid, name: L1.name };
+    const jp = J && J.ok ? J.pid : '', jpo = J && J.ok ? s(J.po) : '';
+    if (L1.leadId || jp) { try { await TI().ctxPlace(who.email, jp ? { kind: 'job', id: jp, title: s(J.name) || L1.name } : { kind: 'lead', id: TJ().crmLeadId(L1.leadId), title: L1.name }, sid); } catch (e) {} }   /* what they text in the next 10 minutes belongs to it */
+    if (L1.leadId) await ctxPut(who.email, me => { me.lead = { leadId: L1.leadId, pid: jp, po: jpo, name: L1.name || f.name, phone: L1.phone, address: f.address, at }; });
     if (!wantAppt) return say(out.head);
     if (!w.timeSet) { out.appt = 'when'; return say(out.head + ' Appointment not added — what day and time?'); }
-    const link = { title: L1.name || f.name, customer: L1.name || f.name, shown: L1.name || f.name, phone: L1.phone, address: f.address, leadId: L1.leadId, pid: L1.pid || '' };
+    const link = { title: L1.name || f.name, customer: L1.name || f.name, shown: L1.name || f.name, phone: L1.phone, address: f.address || s(J && J.address), leadId: L1.leadId, pid: jp || L1.pid || '', po: jpo, leadKind: s(L1.rec && L1.rec.leadKind) };
     if (isEmerg(body) && !w.ampm) { out.appt = 'ampm'; return say(out.head + ' ' + (await holdAmPm(who, body, sid, w, link)).replace(/^GrayCo: /, '')); }
     return apptFlow(who, body, sid, at, w, link, out, say);
   }
