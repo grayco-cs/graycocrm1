@@ -86,7 +86,7 @@ function leadOf(m){
   if (!m) return '';
   var by = leadIndex(), have = Object.keys(by).length > 0;
   var isJob = !!IX.jobs[s(m.pid)];
-  var cands = [m.onLead, m.leadId, isJob ? '' : m.pid];   /* a message on a real job stays on the job */
+  var cands = [m.onLead, m.leadId, isJob ? '' : m.pid, !isJob && s(m.recKind) === 'lead' ? m.recId : ''];   /* patch MSGONE: a text written to a lead is on that lead */   /* a message on a real job stays on the job */
   var x = LINK_RE.exec(s(m.link)) || LINK_RE.exec(s(m.text)); var fromLink = '';
   if (x) { try { fromLink = decodeURIComponent(x[1]); } catch (e) { fromLink = x[1]; } cands.push(fromLink); }
   for (var i = 0; i < cands.length; i++) {
@@ -122,6 +122,7 @@ function leadThreadsHtml(keep){   /* patch MSGCLEAR: keep(lead, msgs) → only t
   return '<details class="gclt" data-gclt="1"><summary>📋 Lead threads (' + order.length + ') — messages about a lead, not a job yet</summary>'
     + order.slice(0, 40).map(function(id){ var l = L[id], list = by[id].sort(function(a, b){ return s(a.at).localeCompare(s(b.at)); });
       return '<div class="ld"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1 1 200px;min-width:0">' + esc(leadName(l)) + '</b><span class="w" style="color:#64748b;font-size:11px">' + list.length + ' message' + (list.length === 1 ? '' : 's') + '</span>'
+        + (W._gcMsgOne && W._gcMsgOne.on() ? '<button type="button" data-mo-lead="' + esc(id) + '">💬 Answer</button>' : '')   /* patch MSGONE: text / e-mail / team note to this lead */
         + '<button type="button" data-gclt-open="' + esc(id) + '">Open the lead</button></div>' + list.slice(-3).map(rowHtml).join('') + '</div>'; }).join('') + '</details>';
 }
 D.addEventListener('click', function(ev){

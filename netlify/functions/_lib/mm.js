@@ -117,7 +117,7 @@ const APPR_COLLS = { posts: 1, campaigns: 1, neighbors: 1, socweeks: 1, addrafts
 const EXP_ORDER = { idea: 0, approved: 1, running: 2, results: 3, keep: 4, kill: 4 };
 function expStage(was, want){ was = was || 'idea'; if (!(want in EXP_ORDER) || want === was) return was; if (want === 'approved') return was; if (EXP_ORDER[was] === 0 && EXP_ORDER[want] > 0) return was; if (want === 'idea' && EXP_ORDER[was] > 0) return was; return want; }
 const PROTECTED_ST = /^(approved|posted|posting|sent|sending|waiting|active|paid|applied|live|published)$/;
-const LOCKED_FIELDS = ['apprId', 'approvedBy', 'approvedEmail', 'approvedAt', 'autoApproved', 'vetoUntil', 'claim', 'claimAt', 'postedAt', 'sentAt', 'stats', 'submits', 'submittedBy', 'weekApproved', 'apprStage', 'mm', 'approvedHtml', 'editedAfter'];   /* patch MKTFIX: + approvedHtml (what a campaign sends), editedAfter */
+const LOCKED_FIELDS = ['apprId', 'approvedBy', 'approvedEmail', 'approvedAt', 'autoApproved', 'vetoUntil', 'claim', 'claimAt', 'postedAt', 'sentAt', 'stats', 'submits', 'submittedBy', 'weekApproved', 'apprStage', 'mm', 'approvedHtml', 'editedAfter', 'cal', 'calPrev', 'netAt', 'whyAt', 'droppedBy', 'daily', 'forDay', 'lib', 'picJob'];   /* patch POSTCAL: the calendar's own fields */   /* patch MKTFIX: + approvedHtml (what a campaign sends), editedAfter */
 /* patch MKTFIX */ /* what goes out to customers / the public is only ever what was approved: a waiting / approved / paused record of these
    that he changes afterwards is a draft again (status, places, times — anything but the bookkeeping fields below) */
 const SEND_COLLS = { posts: 1, campaigns: 1, neighbors: 1, socweeks: 1, addrafts: 1, adchanges: 1, giveaways: 1, citypages: 1, outreach: 1, roofevents: 1 };

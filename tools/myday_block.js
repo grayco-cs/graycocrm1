@@ -354,7 +354,7 @@ function domTick(){ if (D.hidden) return; buttons(); }
 try { W.setInterval(domTick, 1500); } catch (e) {}
 /* patch QUIETPAGES: no floating note over the pages — the count is on the 📋 My day button */
 
-W._gcMyDay = { open: open, day: dayView, save: saveLog, tick: tickProc, tabFor: tabFor, mountNotes: mountNotes, repaint: repaintNotes, print: printNotes, nudge: nudge, missing: missingAll,
+W._gcMyDay = { eligible: eligible, open: open, day: dayView, save: saveLog, tick: tickProc, tabFor: tabFor, mountNotes: mountNotes, repaint: repaintNotes, print: printNotes, nudge: nudge, missing: missingAll,
   myJobs: myJobs, eligible: eligible, procEdit: procEdit, close: close, state: function(){ return Object.assign({ view: UI.view, pid: UI.pid, day: UI.day }, S); } };
 try { console.log('[GC] 📋 My day + 📅 past days + 🗒 Daily notes (patch MYDAY): _gcMyDay.state()'); } catch (e) {}
 })();

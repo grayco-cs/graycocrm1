@@ -48,6 +48,7 @@ const ADMIN = '9015550111', OFFICE = '9015550122', SUB = '9015550133', LEADPH = 
 const leads = () => (getKv('gc_lead_inbox') || []).filter(x => x && !x.stub);
 const byPhone = ph => leads().filter(x => (x.contact || {}).phone && x.contact.phone.replace(/\D/g, '').endsWith(ph));
 const listOf = k => { let v = getKv(k); if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return Array.isArray(v) ? v : (v && (v.list || v.v || v.items)) || []; };
+const work = () => listOf('schedule').filter(x => x.type === 'work');   /* TEXTJOB: a customer's texted appointment is on the job's schedule too */
 const appts = () => listOf('gc_text_appts');
 const lastTo = ph => SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith(ph)).slice(-1)[0];
 const toLead = ph => SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith(ph));
@@ -82,7 +83,7 @@ const sms = (from, body, extra) => MC._test.inboundSms(Object.assign({ From: '+1
   ok(L1 && L1.source === 'Text from Admin' && L1.leadExtra.addedByEmail === 'owner@grayco-cs.com', 'source "Text from Admin", created by the sender', L1 && { s: L1.source, x: L1.leadExtra });
   ok(L1 && L1.leadExtra.unassigned === true && !!L1.leadExtra.receivedAt, 'shows as 📥 New (unassigned, received now) at the top of Leads', L1 && L1.leadExtra);
   ok(L1 && !L1.address && !L1.contact.email, 'nothing invented (no address / e-mail in the text → blank)', L1 && { a: L1.address, e: L1.contact.email });
-  ok(reply && reply.Body === 'GrayCo: Lead added — Jordan Pratt, 0100.', 'reply: "GrayCo: Lead added — Jordan Pratt, 0100."', reply && reply.Body);
+  ok(reply && /^GrayCo: Lead added — Jordan Pratt, 0100\. Job [A-Z]\d{4} made\.$/.test(reply.Body), 'reply: "GrayCo: Lead added — Jordan Pratt, 0100. Job <PO> made." (TEXTJOB, owner 12/23)', reply && reply.Body);
   ok(toLead(LEADPH).length === 0 && !MAIL.some(x => JSON.stringify(x).includes('555-0100')), 'nothing sent to the lead (no text, no e-mail)', toLead(LEADPH));
   ok(SMS.filter(x => !String(x.To).endsWith(ADMIN)).length === 0, 'no lead texts / pushes to anyone else', SMS.map(x => x.To));
   /* a Twilio retry → handled once */
@@ -114,7 +115,7 @@ const sms = (from, body, extra) => MC._test.inboundSms(Object.assign({ From: '+1
   const L2 = byPhone('9015550177')[0], a2 = appts().find(a => a.leadId === (L2 && L2.id));
   ok(L2 && L2.contact.name === 'Casey Ford' && /roof leak/.test(L2.scope), 'lead + appointment: the lead', L2 && { c: L2.contact, s: L2.scope });
   ok(a2 && a2.date === '2026-12-23' && a2.time === '14:00' && a2.byEmail === 'owner@grayco-cs.com', 'lead + appointment: on the sender\'s schedule, Wed 12/23 2 PM, linked to the lead', appts());
-  ok(lastTo(ADMIN).Body === 'GrayCo: Lead added — Casey Ford, 0177. Appointment set — Casey Ford, Wed 12/23 2:00 PM.', 'reply: lead added + appointment set', lastTo(ADMIN).Body);
+  ok(/^GrayCo: Lead added — Casey Ford, 0177\. Job [A-Z]\d{4} made\. Appointment set — Casey Ford, Wed 12\/23 2:00 PM\.$/.test(lastTo(ADMIN).Body), 'reply: lead added + appointment set', lastTo(ADMIN).Body);
   r = await sms(ADMIN, 'new appointment Dana Reed 901-555-0188 455 Oak St Thu 10am');
   const L3 = byPhone('9015550188')[0], a3 = appts().find(a => a.leadId === (L3 && L3.id));
   ok(L3 && L3.contact.name === 'Dana Reed' && L3.address === '455 Oak St', '"new appointment <name> <phone> <address>" → a lead with the address', L3 && { c: L3.contact, a: L3.address });
@@ -170,14 +171,14 @@ const sms = (from, body, extra) => MC._test.inboundSms(Object.assign({ From: '+1
 
   /* ── 8. jobs by PO / address / job name ── */
   r = await sms(OFFICE, 'schedule 77 Maple Dr drywall Mon-Wed');
-  ok(/^GrayCo: Not added — which job\? Z4101 Hill Kitchen \/ Z4102 Hill Bath/.test(lastTo(OFFICE).Body) && !listOf('schedule').length, 'two jobs at that address → asks which (job names / POs only)', lastTo(OFFICE).Body);
+  ok(/^GrayCo: Not added — which job\? Z4101 Hill Kitchen \/ Z4102 Hill Bath/.test(lastTo(OFFICE).Body) && !work().length, 'two jobs at that address → asks which (job names / POs only)', lastTo(OFFICE).Body);
   ok(!/555|@/.test(lastTo(OFFICE).Body), 'the choices carry no customer phone / e-mail');
   r = await sms(OFFICE, 'schedule Z4101 drywall 12/28-12/30');
-  const sr = listOf('schedule')[0];
+  const sr = work()[0];
   ok(sr && sr.pid === 'P1' && sr.date === '2026-12-28' && sr.endDateSch === '2026-12-30' && sr.type === 'work' && sr.scope === 'company' && /drywall/.test(sr.title), 'schedule by PO → a work row on that job, 12/28–12/30', sr);
   ok(lastTo(OFFICE).Body === 'GrayCo: Scheduled — Z4101 Hill Kitchen, drywall, Mon 12/28–Wed 12/30.', 'reply "Scheduled — …"', lastTo(OFFICE).Body);
   r = await sms(OFFICE, 'schedule Hill Bath tile Tue');
-  const sr2 = listOf('schedule')[1];
+  const sr2 = work()[1];
   ok(sr2 && sr2.pid === 'P2' && sr2.date === '2026-12-22' && /tile/.test(sr2.title), 'schedule by job name', sr2);
   r = await sms(OFFICE, 'schedule Z4101 paint');
   ok(lastTo(OFFICE).Body === 'GrayCo: Not added — what day(s)?', 'schedule with no day → asks', lastTo(OFFICE).Body);

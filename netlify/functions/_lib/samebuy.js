@@ -77,12 +77,68 @@ function find(item, list){
   arr(list).forEach(function(e){ if (!live(e)) return; var r = same(a, norm(e)); if (r.level === 'sure' && !out.sure) out.sure = { id: s(e.id), why: r.why }; else if (r.level === 'maybe') out.maybe.push({ id: s(e.id), why: r.why }); });
   return out;
 }
+/* ── patch PMEXP (owner 12/23: "he can type it directly in or he can add the pdf in that expense, we want system to auto match but he can manual
+   enter it too"): an expense a PERSON put on the job and the copy that comes in BY ITSELF (e-mailed / texted receipt, card or bank charge,
+   import) are one purchase: the same store, within 5 days, the same amount (a typed whole-dollar amount matches its cents). The person's own
+   entry stays on its job and takes the automatic one's exact amount, receipt and numbers; the automatic one is archived, linked, never counted.
+   One of each kind (mail, card) per entry. Not matched: two different jobs, two different receipt numbers, a return, "pay me back" on a company
+   charge — those stay for the office. ── */
+function byHand(e){ return !!e && !s(e.mailId) && (e.typed === true || low(e.source) === 'field'); }
+function kindOf(e){
+  if (!e || byHand(e)) return '';
+  var src = low(e.source), by = low(e.by);
+  if (s(e.mailId) || /^(email|bulkdrop|text|sms|mms)/.test(src)) return 'mail';
+  if (s(e.ccRef) || s(e.cardId) || /^(cc|card|bank|statement|qb|quickbooks|import|csv)/.test(src) || /cc import|card import|statement|quickbooks/.test(by)) return 'card';
+  return '';
+}
+/* the entry a person made (h) and an automatic copy (a) → { kind, why, diff } or null */
+function handMatch(h, a){
+  var k = kindOf(a); if (!k || !byHand(h) || s(h.id) === s(a.id)) return null;
+  if (arr(h.sameAs).some(function(x){ return x.hand && x.kind === k; })) return null;
+  if (strs(h.notSameAs).indexOf(s(a.id)) >= 0 || strs(a.notSameAs).indexOf(s(h.id)) >= 0) return null;
+  if (s(h.pid) && s(a.pid) && s(h.pid) !== s(a.pid)) return null;
+  if (h.paidOwn === true && k === 'card') return null;
+  var x = norm(h), y = norm(a);
+  if (!(x.amt > 0) || !(y.amt > 0) || !vendorSame(x.vendor, y.vendor) || !(days(x.date, y.date) <= 5)) return null;
+  if (x.nos.length && y.nos.length && !x.nos.some(function(n){ return y.nos.indexOf(n) >= 0; })) return null;
+  var d = Math.abs(x.amt - y.amt), round = h.typed === true && h.aiRead !== true && Math.abs(x.amt - Math.round(x.amt)) < 0.001 && d < 1;
+  if (d > 0.02 && !round) return null;
+  return { kind: k, diff: d, gap: days(x.date, y.date), why: 'the same store, amount and date as the one ' + (s(h.by) || 'a person') + ' put on the job' };
+}
+function strs(v){ return Array.isArray(v) ? v.filter(function(x){ return x != null && typeof x !== 'object'; }).map(s) : []; }
+var FILL = ['po', 'pid', 'projName', 'files', 'invNum', 'ticketNo', 'orderNo', 'dueDate', 'paidWith', 'cardType', 'cardLast4', 'payMethod', 'supAcct', 'tax', 'ccRef', 'cardId', 'receivedBy', 'subCategory', 'woId', 'postedBy'];
+function blank(v){ return v == null || v === '' || v === 'unknown' || (Array.isArray(v) && !v.length); }
+/* the person's entry with the automatic copy's details (nothing the person entered is lost: amtTyped) */
+function join(h, a, m, at){
+  var o = Object.assign({}, h), ya = num(a.amt != null ? a.amt : a.amount);
+  FILL.forEach(function(k){ if (blank(o[k]) && !blank(a[k])) o[k] = a[k]; });
+  if (!s(h.receiptRef) && !blank(a.receipt)) { o.receipt = a.receipt; if (typeof a.receipt === 'string') o.receiptRef = a.receipt; o.receiptName = s(a.receiptName) || s(h.receiptName); }
+  if (ya > 0 && Math.abs(ya - num(h.amt)) > 0.004) { o.amtTyped = num(h.amt); o.amt = Math.round(ya * 100) / 100; }
+  if (/^paid$/i.test(s(a.status)) && /^(approved|pending|)$/i.test(s(h.status))) o.status = a.status;
+  o.sameAs = arr(h.sameAs).concat([{ id: s(a.id), why: m.why, at: at, hand: true, kind: m.kind }]).slice(-20); o.updatedAt = at;
+  return o;
+}
+/* "not the same" after all: the person's entry gets its own amount back */
+function unjoin(h, id, at){
+  var o = Object.assign({}, h, { sameAs: arr(h.sameAs).filter(function(x){ return s(x.id) !== s(id); }), updatedAt: at });
+  if (h.amtTyped != null && !o.sameAs.some(function(x){ return x.hand; })) { o.amt = h.amtTyped; delete o.amtTyped; }
+  return o;
+}
+/* the pairs in a list, the closest first → [{ id: the automatic one, keep: the person's, why, hand, kind }] */
+function handPairs(list){
+  var L = arr(list).filter(live), H = L.filter(byHand), A = L.filter(function(e){ return !!kindOf(e); }), all = [], used = {}, out = [];
+  if (!H.length || !A.length) return out;
+  H.forEach(function(h){ A.forEach(function(a){ var m = handMatch(h, a); if (m) all.push({ id: s(a.id), keep: s(h.id), why: m.why, hand: true, kind: m.kind, sc: m.diff * 100 + m.gap }); }); });
+  all.sort(function(x, y){ return x.sc - y.sc; }).forEach(function(p){ if (used[p.id] || used[p.keep + '|' + p.kind]) return; used[p.id] = used[p.keep + '|' + p.kind] = 1; out.push(p); });
+  return out;
+}
 /* every live expense against the others: the LATER copy of a sure pair is archived (kept, linked to the first: _dupOf), a maybe pair flagged.
    A pair a person marked "not the same" (e.notSameAs) is left alone. → { archive: [{ id, keep, why }], flag: [{ id, other, why }] } */
 function order(e){ return s(e.enteredAt || e.createdAt || e.addedAt || e.at || e.date) + '|' + s(e.id); }
 function sweep(list){
   var L = arr(list).filter(live).sort(function(a, b){ return order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0; });
   var N = L.map(norm), gone = {}, out = { archive: [], flag: [] }, flagged = {};
+  handPairs(L).forEach(function(p){ gone[p.id] = 1; out.archive.push(p); });   /* patch PMEXP */
   for (var i = 0; i < L.length; i++) {
     if (gone[N[i].id]) continue;
     for (var j = i + 1; j < L.length; j++) {
@@ -139,7 +195,7 @@ function matchBank(lines, expenses){
   });
 }
 
-var API = { norm: norm, same: same, find: find, sweep: sweep, live: live, amtClose: amtClose, vendorKey: vendorKey, invKey: invKey, bankLines: bankLines, matchBank: matchBank };
+var API = { norm: norm, same: same, find: find, sweep: sweep, handMatch: handMatch, handPairs: handPairs, join: join, unjoin: unjoin, byHand: byHand, live: live, amtClose: amtClose, vendorKey: vendorKey, invKey: invKey, bankLines: bankLines, matchBank: matchBank };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else if (root) root._gcSameBuy = API;
 })(typeof window !== 'undefined' ? window : this);

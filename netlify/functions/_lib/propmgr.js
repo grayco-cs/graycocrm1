@@ -146,6 +146,16 @@ function jobState(p){
   return { status: label, next: next, nextWhat: next ? (next === start ? 'Start' : 'Finish') : '', done: label === 'Complete' || label === 'Closed' };
 }
 
+/* patch ACCTBOARD (owner 12/23: "all of these little jobs also have a spot in their portal as completed, active … in one spot"): an account's
+   small jobs with their own status: customer-safe words only (never a price, a note, the crew); a draft invoice never shows as Invoiced */
+function smallJobs(data, p, clean){
+  try {
+    const AJ = require('./acctjob.js'), C = core(); if (!AJ.isAcct(p)) return undefined;
+    const iv = C.listOf(data, ['invs', 'invoices']).filter(function(r){ return C.invOfProject(r, p) && C.isCustomerInvoice(r); });
+    return AJ.custView(p, iv, {}).map(function(w){ return { id: w.id, title: clean(w.title), unit: clean(w.unit), status: w.status, state: w.state, scheduled: w.scheduled, doneAt: w.done, done: /^(done|invoiced|paid|moved)$/.test(w.state) }; });
+  } catch (e) { console.error('[smalljobs]', e && e.message); return undefined; }
+}
+
 /* ── requests: what became of them (the office turns the lead into an estimate / a job) ─────────────────────── */
 function progressOf(data, req, myPids){
   if (req.status === 'declined') return null;
@@ -185,6 +195,13 @@ async function boardAdd(msg){
   const r = await core().kvListUpdate(BOARD_KEY, function(l){ return { list: l.concat([msg]).slice(-BOARD_CAP), check: function(l2){ return l2.some(function(x){ return x && x.id === msg.id; }); } }; });
   return !!(r && r.ok);
 }
+/* patch PORTALREPLY: a PM's answer by text (portaltext.js) → a GrayCo post on that board; → its id or null */
+async function boardAnswer(cid, propId, by, words){
+  const t = text(words, MAX_POST); if (!t) return null;
+  const msg = { id: 'PB-' + hex(6), cid: s(cid), propId: s(propId) || GEN, side: 'us', by: s(by), byFirst: firstName(by), text: t, files: [], at: nowIso(), via: 'text' };
+  if (!(await boardAdd(msg))) return null;
+  await markRead(s(cid), msg.propId, 'them'); return msg.id;
+}
 function firstName(n){ const w = s(n).split(/\s+/)[0] || ''; return /^[A-Za-z][A-Za-z'-]{0,20}$/.test(w) ? w : ''; }
 
 /* ── PUBLIC (the portal: x-portal-session / x-portal-token) ─────────────────────────────────────────────────── */
@@ -221,7 +238,7 @@ async function home(ctx){
     const st = jobState(p), pid = s(p.id), propId = propOfJob(profile, idx, p);
     const open = rOut.filter(function(r){ return r.open && r.jobId === pid; }).length;
     let site = s(p.address); try { site = s(require('./jobloc.js').siteOf(p)) || s(p.address); } catch (e) {}   /* patch JOBLOC: the job's own site */
-    return { id: pid, name: clean(clip(p.name, 120)), address: clean(clip(site, 160)), unit: clean(line(p.unit || p.unitNo, 30)), propId: propId, status: st.status, next: st.next, nextWhat: st.nextWhat, done: st.done, openReq: open };
+    return { id: pid, name: clean(clip(p.name, 120)), address: clean(clip(site, 160)), unit: clean(line(p.unit || p.unitNo, 30)), propId: propId, status: st.status, next: st.next, nextWhat: st.nextWhat, done: st.done, openReq: open, small: smallJobs(data, p, clean) };
   });
   /* the board: how many of OUR posts they have not read, per thread */
   const care = await PC().all(); rOut.forEach(function(o){ const r = reqs.find(function(x){ return s(x.id) === o.id; }); if (r && r.pmx && r.pmx.type === 'emergency') { o.emergency = true; o.trade = s(r.pmx.trade); o.emState = PC().stateFor(care, o.id) || (r.pmx.asap ? 'alerted' : s(r.pmx.when) ? 'service' : 'urgent'); o.asap = r.pmx.asap === true; } });   /* patch PMCARE */
@@ -291,7 +308,9 @@ async function specsAction(cid, body, by, photo){
 async function tellStaff(ctx, profile, propId, msg){
   try {
     const C = core(), p = ctx.jobs[0], pm = p ? C.pmOf(ctx.data, p) : null;
-    const to = [pm && pm.email].concat(C.officeEmails(ctx.data)).filter(okEmail).filter(function(v, i, a){ return a.indexOf(v) === i; });
+    /* patch PORTALREPLY: the account's PM gets it on his phone; his answer by text goes on this board */
+    let told = null; if (p) { try { told = await require('./portalsaid.js').said(p, '🏢 ' + threadLabel(profile, propId) + ' board: ' + (msg.text || '📷 Photo'), { id: msg.id, board: { cid: s(ctx.cid), propId: propId }, customer: clip(profile.company || msg.by, 40) }); } catch (e) {} }
+    const to = [told && told.pmTold ? '' : pm && pm.email].concat(C.officeEmails(ctx.data)).filter(okEmail).filter(function(v, i, a){ return a.indexOf(v) === i; });
     if (to.length) await C.pushTo(to, { title: '🏢 ' + clip(profile.company || msg.by, 50) + ' — ' + threadLabel(profile, propId) + ' board', body: clip(msg.text || '📷 Photo', 120), tag: 'pmb-' + s(ctx.cid) });
   } catch (e) {}
 }
@@ -398,6 +417,7 @@ async function staffAction(body, who){
       const t = text(body.text, MAX_POST); if (!t) return out(400, { ok: false, error: 'Type the reply.' });
       const msg = { id: 'PB-' + hex(6), cid: cid, propId: propId, side: 'us', by: me, byFirst: firstName(me), text: t, files: [], at: nowIso() };
       if (!(await boardAdd(msg))) return out(503, { ok: false, error: 'Could not post — try again.' });
+      try { await require('./portaltext.js').answered('pmb:' + s(cid) + ':' + propId, 'answered on the board'); } catch (e) {}   /* patch PORTALREPLY */
     }
     await markRead(cid, propId, 'them');
     return out(200, { ok: true, label: threadLabel(profile, propId), company: s(profile.company), messages: await boardOut(await boardAll(), cid, propId, 'us') });
@@ -405,4 +425,4 @@ async function staffAction(body, who){
   return out(400, { ok: false, error: 'Bad request' });
 }
 
-module.exports = { PROF_KEY, BOARD_KEY, NEEDS, CHECK, BSTATUS, GEN, isPmCustomer, pmFromJobs, isPmJobs, profiles, profileOf, clean, seed, saveProfile, jobState, propOfJob, propIndex, reqExtras, publicAction, staffAction, progressOf };
+module.exports = { boardAnswer, PROF_KEY, BOARD_KEY, NEEDS, CHECK, BSTATUS, GEN, isPmCustomer, pmFromJobs, isPmJobs, profiles, profileOf, clean, seed, saveProfile, jobState, propOfJob, propIndex, reqExtras, publicAction, staffAction, progressOf };

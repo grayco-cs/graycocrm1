@@ -172,8 +172,8 @@ function jobTitle(p){ return s(p.name || p.client || p.address) || 'job'; }
 function jobPO(p){ return s(p.autoPO || p.po || p.poNumber); }
 /* every place this one text names → [{ kind, id, title, why, raw }] */
 function hitsIn(text, ctx){
-  const raw = s(text), nh = norm(raw), out = [];
-  if (!raw) return out;
+  const raw = noLinks(text), nh = norm(raw), out = [];   /* TEXTJOB: links out first */
+  if (!s(raw)) return out;
   const JM = require('./jobmatch.js'), T = JM.poTokens(raw);
   const add = (kind, id, title, why, x) => { const h = out.find(o => o.kind === kind && o.id === id); if (h) { if (h.why.indexOf(why) < 0) h.why.push(why); return; } out.push({ kind, id, title, why: [why], raw: x }); };
   ctx.jobs.forEach(p => {
@@ -224,6 +224,13 @@ async function ctxAdd(email, row){
   try { await _D.kvCas(CTX, v => { const o = obj(v); Object.keys(o).forEach(k => { o[k] = arr(o[k]).filter(x => Date.parse(x.at || 0) >= cut); if (!o[k].length) delete o[k]; });
     const l = arr(o[e]); if (row.sid && l.some(x => x.sid === row.sid)) return undefined; o[e] = l.concat([row]).slice(-8); return o; }); } catch (e2) {}
 }
+
+/* patch TEXTJOB: the job / lead this person just texted in (stafflead.js) — what they text in the next 10 minutes with no place named is its */
+async function ctxPlace(email, target, sid){ await ctxAdd(email, { at: new Date(_D.now()).toISOString(), body: '', sid: 'place_' + s(sid), place: { kind: s(target.kind), id: s(target.id), title: s(target.title) } }); }
+function noLinks(t){ return s(t).replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' '); }   /* a link's own numbers and words name no job */
+/* the words name a street address or a PO the CRM does not know: never guessed from the texts before */
+const STREET = /\b\d{1,6}\s+(?:(?:n|s|e|w|north|south|east|west)\.?\s+)?(?:[A-Za-z][A-Za-z'’.-]*\s+){1,3}(?:st|street|rd|road|dr|drive|ave|avenue|ln|lane|ct|court|blvd|boulevard|way|pl|place|pkwy|parkway|hwy|highway|cir|circle|trl|trail|cv|cove|ter|terrace|loop|pike)\b/i, POLIKE = /\b(?:po|p\.o\.)\s*#?\s*[a-z]?-?\d{3,6}\b|^\s*[A-Za-z]-?\d{4}\b/i;
+function namesPlace(t){ t = noLinks(t); return STREET.test(t) || POLIKE.test(t); }
 
 /* ── a file's name: "Texted 12-9 3.41pm photo 1.jpg" ── */
 const EXT = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'image/tiff': 'tif', 'image/bmp': 'bmp',
@@ -338,12 +345,13 @@ async function processMms(p, who){
   }
   /* where: this text's words → the last 10 minutes' texts (newest first) → where their previous files went */
   let target = null, how = '', unsure = null, it = intent(said);
-  const tries = [{ t: said, how: 'this text' }].concat(prev.slice().reverse().map(x => ({ t: s(x.body), how: 'their text at ' + hm(x.at) })));
+  const tries = [{ t: said, how: 'this text' }].concat(prev.slice().reverse().map(x => ({ t: s(x.body), place: x.place, how: 'their text at ' + hm(x.at) })));
   for (const t of tries) {
-    if (!t.t) continue;
+    if (!t.t && !t.place) continue;
+    if (t !== tries[0] && namesPlace(said)) break;   /* TEXTJOB: this text names a place the CRM does not know → asked, never the job of an earlier text */
     if (t !== tries[0] && it === 'general') break;   /* "general" in this text wins over an earlier text */
     if (!it) it = intent(t.t);
-    const d = decide(t.t, ctx);
+    const d = t.place ? placeNow(t.place, ctx) : decide(t.t, ctx);
     if (d && d.unsure) { unsure = d; break; }
     if (d) { target = d; how = t.how; break; }
   }
@@ -392,7 +400,7 @@ async function processMms(p, who){
   }
   if (pmHold) {
     const r = await pmHoldIt(rec, who, unsure);
-    let reply0 = r.ask ? PT().ASK_PO + (files.length === 1 ? 'it' : 'them') + ' (held in 📥 Unsorted).' : '';
+    let reply0 = r.ask ? (askWhich(unsure, ctx, files.length === 1 ? 'it' : 'them') || PT().ASK_PO + (files.length === 1 ? 'it' : 'them') + ' (held in 📥 Unsorted).') : '';
     const lost0 = skipped.length; if (reply0 && lost0) reply0 += ' ' + lost0 + ' file' + (lost0 === 1 ? '' : 's') + ' did not come through. ' + LIMIT_TEXT;
     const sent0 = reply0 ? await answer(ph, reply0, p.To, who, at) : { ok: false, skipped: 'asked already' };
     return { handled: true, staff: who.email, id, files: files.length, skipped: lost0, target: null, held: true, unsure: true, reply: reply0, sent: sent0 };
@@ -412,6 +420,11 @@ async function processMms(p, who){
   if (nf && lost) reply += ' ' + lost + ' file' + (lost === 1 ? '' : 's') + ' did not come through' + (big ? '' : '') + '. ' + LIMIT_TEXT;
   const sent = await answer(ph, reply, p.To, who, at);
   return { handled: true, staff: who.email, id, files: nf, skipped: lost, target: placed ? res.target : null, unsure: !placed, reply, sent };
+}
+/* the job / lead just texted in, as it is now (a lead that became a job → the job) */
+function placeNow(pl, ctx){
+  if (pl.kind === 'lead') { const j = require('./textjob.js').jobOf(ctx.jobs, pl.id, ctx.leads.find(l => s(l.id) === pl.id) || {}, []); if (j) return jobT(j, 'the lead they just texted in'); return ctx.leads.some(l => s(l.id) === pl.id) ? { kind: 'lead', id: pl.id, title: pl.title, why: 'the lead they just texted in' } : null; }
+  const p = ctx.jobs.find(x => s(x.id) === pl.id); return p ? jobT(p, 'the job they just texted in') : null;
 }
 async function save(rec){
   const has = l => l.some(x => x && x.id === rec.id);
@@ -534,12 +547,13 @@ async function pmHoldIt(rec, who, unsure){
    never texted. */
 const ACK = /^\s*(?:(?:ok(?:ay)?|k|thanks?|thank you|thx|ty|yes|yep|yeah|no|nope|got it|will do|on it|sounds good|cool|great|perfect|👍|👌|✅|🙏)[\s,.!]*)+$/i;
 function openHolds(l, email){ return arr(l).filter(x => x.held && !x.held.done && x.status === 'unfiled' && low(x.by && x.by.email) === email && Date.parse(x.at || 0) >= _D.now() - HOLD_MS); }
-async function wordsOnly(p){
+async function wordsOnly(p, o){
   const ph = phone10(p && p.From), body = s(p && p.Body), sid = s(p && (p.MessageSid || p.SmsSid));
   if (ph.length !== 10 || !body || (parseInt(p.NumMedia, 10) || 0) > 0) return null;
   if (ACK.test(body) || body.replace(/[^A-Za-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).length < 2) return null;
   let who = null; try { who = await whoIs(ph); } catch (e) { who = null; }
   if (!who || !who.pm) return null;
+  if (!(o && o.held)) { let pn = null; try { pn = await placeNote(p, { last: true }); } catch (e) { pn = null; } if (pn) return pn; }   /* TEXTJOB: an address / job name / the lead just texted in → its notes */
   const ctx = await placesCtx();
   if (PT().poJobs(body, ctx.jobs).length) return null;
   const at = new Date(_D.now()).toISOString(), key = sid || hash(ph + '|' + body + '|' + at.slice(0, 16)), name = s(who.name) || who.email;
@@ -565,6 +579,59 @@ async function wordsOnly(p){
   return { handled: true, kind: 'words held', staff: who.email, id: rec.id, held: true, reply, sent };
 }
 function arr0(v){ return Array.isArray(v) ? v.filter(x => x != null && x !== '') : []; }
+/* TEXTJOB: "which one?" with up to 3 choices by PO and job name, one text */
+function askWhich(unsure, ctx, what){
+  const jobs = arr(unsure && unsure.cands).filter(c => c.kind === 'job').map(c => ctx.jobs.find(p => s(p.id) === c.id)).filter(p => p && jobPO(p)); if (jobs.length < 2) return '';
+  return 'GrayCo: Which job? ' + jobs.slice(0, 3).map(p => clip(jobPO(p) + ' ' + jobTitle(p), 32)).join(' / ') + '. Text just the PO and I\'ll file ' + what + '.';
+}
+/* may this person add to this job / lead by text: an admin or the office any, everyone else their own (the "PO note" rule) */
+function mayAdd(who, r){
+  if (/admin|owner|office/i.test(s(who.role))) return true;
+  const nm = low(who.name), em = low(who.email); r = r || {};
+  return [r.pm, r.apm, r.estimator, r.superintendent, r.super, r.pmName, r.assignedTo, r.addedBy, r.createdBy, r.createdByName].map(low).filter(Boolean).some(x => x === nm || x === em) || [r.pmEmail, r.estimatorEmail, r.apmEmail, r.superEmail, r.addedByEmail].map(low).indexOf(em) >= 0;
+}
+/* ── patch TEXTJOB (owner 12/23: "we can also text notes … or link … and that puts that information into the job's notes if it has address"):
+   words from a filing role that name exactly ONE job or open lead (street address, job name or the customer's full name), or that follow
+   the lead they texted in during the last 10 minutes → that job's / lead's notes with who and when, one short answer. Two places named →
+   asked once with the choices, held as before. No place → null (as before: "Which PO?").
+   o.open = a customer's message waits for this phone's answer (an alert or a portal message, ISO time or true): then only words that START
+   with the place, "note …" or a link are a note — anything else is still the answer to that customer. */
+async function placeNote(p, o){
+  o = o || {};
+  const ph = phone10(p && p.From), body = s(p && p.Body), sid = s(p && (p.MessageSid || p.SmsSid));
+  if (ph.length !== 10 || !body || (parseInt(p.NumMedia, 10) || 0) > 0 || ACK.test(body) || body.split(/\s+/).length < 2 && !/https?:\/\//i.test(body)) return null;
+  let who = null; try { who = await whoIs(ph); } catch (e) { who = null; }
+  if (!who || !who.pm) return null;
+  const ctx = await placesCtx(), text = body.replace(/^\s*notes?\s*(?:for|on|:|-)?\s*/i, '');
+  if (PT().poJobs(noLinks(body), ctx.jobs).length) return null;   /* a PO: the PO note */
+  if (openHolds(await listOf(), who.email).length) return o.open || o.last ? null : wordsOnly(p, { held: true });   /* words / files of theirs wait for a PO: these words join them, not asked again */
+  let d = decide(text, ctx), just = false;
+  if (!d && !namesPlace(text)) { const pl = (await ctxRead(who.email)).slice().reverse().find(x => x.place); if (pl && !(o.open && !(Date.parse(pl.at) > Date.parse(s(o.open))))) { d = placeNow(pl.place, ctx); just = !!d; } }
+  if (!d) return null;
+  if (o.open && !just && !/^\s*(?:notes?\b|https?:\/\/)/i.test(body)) { const head = decide(noLinks(text).split(/\s+/).slice(0, 4).join(' '), ctx); if (!head) return null; }
+  const at = new Date(_D.now()).toISOString(), name = s(who.name) || who.email;
+  /* two places named, one of them theirs → that one; none theirs → not added */
+  if (d.unsure && arr(d.cands).every(c => c.kind === 'job') && !/admin|owner|office/i.test(s(who.role))) {
+    const own = d.cands.filter(c => mayAdd(who, ctx.jobs.find(x => s(x.id) === c.id)));
+    if (own.length < d.cands.length) d = own.length === 1 ? own[0] : own.length ? Object.assign({}, d, { cands: own }) : d.cands[0];
+  }
+  if (d.unsure) {
+    const ask = askWhich(d, ctx, 'your note'); if (!ask) return null;
+    const key = sid || hash(ph + '|' + body + '|' + at.slice(0, 16));
+    const rec = { id: 'TW_' + key, at, by: { email: who.email, name }, text: clip(body, 1500), ctx: [], files: [], skipped: [], status: 'unfiled', target: null, cands: d.cands, words: true, heldWords: [clip(body, 1000)], wordSids: [key], held: { at, why: d.why } };
+    const saved = await save(rec); if (!saved) return null; if (saved === 'dup') return { handled: true, staff: who.email, skipped: 'already handled' };
+    const r = await pmHoldIt(rec, who, d), sent = r.ask ? await answer(ph, ask, p.To, who, at) : { ok: false, skipped: 'asked already' };
+    return { handled: true, kind: 'words held', staff: who.email, id: rec.id, held: true, unsure: true, reply: r.ask ? ask : '', sent };
+  }
+  if (d.kind !== 'job' && d.kind !== 'lead') return null;
+  const R = d.kind === 'job' ? ctx.jobs.find(x => s(x.id) === d.id) : ctx.leads.find(x => s(x.id) === d.id); if (!R) return null;
+  const po = d.kind === 'job' ? jobPO(R) : '', label = clip((po ? po + ' ' : d.kind === 'lead' ? 'lead ' : '') + (d.kind === 'job' ? jobTitle(R) : s(d.title)), 46);
+  if (!just && !mayAdd(who, R)) { const no = 'GrayCo: ' + label + ' is not one of your ' + d.kind + 's — note not added.'; return { handled: true, staff: who.email, placeNote: 'not yours', reply: no, sent: await answer(ph, no, p.To, who, at) }; }
+  const ok = await require('./textjob.js').note(d.kind === 'job' ? { pid: d.id, po, who, sid, at, text: body } : { leadId: d.id, who, sid, at, text: body });
+  if (ok && d.kind === 'job') await msgUpsert({ id: 'TNM_' + hash((sid || at) + d.id), pid: d.id, authorId: who.email, authorName: '📱 ' + name + ' (text)', authorEmail: who.email, text: '📝 Note by text: ' + body.slice(0, 1000), tags: [], at, source: 'jobnote', po });
+  const reply = ok ? 'GrayCo: Added to ' + label + ' notes.' : 'GrayCo: could not save the note on ' + label + ' — try again or add it in the CRM.';
+  return { handled: true, staff: who.email, placeNote: ok ? 'added' : 'failed', target: { kind: d.kind, id: d.id }, reply, sent: await answer(ph, reply, p.To, who, at) };
+}
 function holdText(rec, name){
   const files = arr(rec.files).filter(f => f.ref), words = arr0(rec.heldWords);
   const head = '📥 Waiting for the PO — ' + name + ' texted ' + (files.length ? PT().noun(files) + (rec.text && !rec.words ? ': "' + clip(rec.text, 300) + '"' : '') : 'a note');
@@ -612,6 +679,8 @@ async function fileTo(rec, t, o){
     if (!l) return { ok: false, error: 'No such lead.' };
     target.title = s(l.name || l.client || l.customer || l.title) || target.title;
     try { await _D.leadlog(target.id, { id: 'textin_' + rec.id, kind: 'note', dir: 'in', via: '📱 text', at: rec.at, from: { name: s(rec.by && rec.by.name), email: s(rec.by && rec.by.email) }, to: [], cc: [], subject: '📱 Texted in by ' + s(rec.by && rec.by.name), text: line, files: files.map(f => f.name) }); } catch (e) {}
+    /* TEXTJOB: and in the lead's notes, the files with it (the CRM puts them on the lead; its job gets them) */
+    try { await require('./textjob.js').note({ leadId: target.id, who: rec.by, sid: rec.id, at: rec.at, text: s(rec.text) || 'Texted ' + files.length + ' file' + (files.length === 1 ? '' : 's'), files }); } catch (e) {}
   } else if (t.kind === 'receipt') {
     let bufs = arr(o.bufs);
     if (!bufs.length) { for (const f of files) { try { const b = await require('./invmail.js').loadRef(f.ref); if (b && b.length) bufs.push(Object.assign({}, f, { buf: b })); } catch (e) {} } }
@@ -743,4 +812,4 @@ async function act(who, b){
   return { ok: true, item: (await listOf()).find(y => y && y.id === x.id) || null, target: r.target };
 }
 
-module.exports = { textExpense, expenseReceipt, receiptWords, expenseJob, wordsOnly, whoIs, pmFile, HOLD_MS, KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };
+module.exports = { placeNote, ctxPlace, namesPlace, textExpense, expenseReceipt, receiptWords, expenseJob, wordsOnly, whoIs, pmFile, HOLD_MS, KEY, CTX, WINDOW_MS, MAX_FILES, MAX_TOTAL, LIMIT_TEXT, inbound, processMms, fileTo, decide, hitsIn, intent, staffOf, isStaffUser, streetKey, nameFor, placeLabel, list, choices, act, handoffOk, sigOf, leadCode, _D };

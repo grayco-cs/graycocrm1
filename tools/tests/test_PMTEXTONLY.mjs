@@ -148,7 +148,7 @@ const FMT = /^GrayCo: (\S+) assigned you a lead: (.+?) · (\(\d{3}\) \d{3}-\d{4}
   ok(!pa.some(x => /not rated yet|BID DUE|reach out|rate it in Google|please text back|LAST REMINDER/i.test(x)), 'no rating / bid-due / reach-out / ladder text to the PM', pa.map(x => x.slice(0, 90)));
   ok(mailTo(EM.pm).length === 0, 'no e-mail to the PM either (bid due in 1 hour / due tomorrow / assigned to you) — ' + mailTo(EM.pm).length, mailTo(EM.pm).map(x => x.subject));
   console.log('b. the one text: the assignment text, the exact format');
-  const want = 'GrayCo: Ann assigned you a lead: Zelda Quixote · (901) 555-7001 · CRM: https://crm.grayco-cs.com/#leads&lead=LEADIN-g1 · LSA: ' + LSAURL('g1');
+  const want = 'GrayCo: Ann assigned you a lead: Zelda Quixote · (901) 555-7001 · CRM: https://crm.grayco-cs.com/#leads&lead=LEADIN-g1';   /* LSANUM 12/23: no Google link, a PM cannot open it */
   ok(atAssign.length === 1 && atAssign[0] === want, 'sent at the moment of the assignment: "' + want + '"', atAssign);
   ok(FMT.test(pa[0] || ''), 'the format: GrayCo: <first> assigned you a lead: <name> · <phone> · CRM: <crm link> · LSA: <link> (no "(Admin)")', pa[0]);
   const td = tasks().find(x => x.id === 'LSARATE_LI-g1');
@@ -175,12 +175,12 @@ const FMT = /^GrayCo: (\S+) assigned you a lead: (.+?) · (\(\d{3}\) \d{3}-\d{4}
   await alerts(); await A.notifyAssigned(wl, { by: EM.off, byName: 'Olive Office', manual: true });
   ok(pmTexts().length === 1, 'd. the office saves it again → no second text', pmTexts().length);
 
-  console.log('b3. an LSA lead with no caller number assigned by an admin anyway → "no phone number yet"');
+  console.log('b3. an LSA lead with no caller number → not sent until it has one (LSANUM 12/23: "When I send him a lead it has to have a phone number")');
   world(); T = CALL; setKv('gc_lead_inbox', [lsaLead('LI-np')]); await alerts(); await tick();
   r = await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-np', pmEmail: EM.pm });
   await ticks(CALL + 10 * 60e3, CALL + 30 * H);
   const pn = pmTexts();
-  ok(pn.length === 1 && pn[0] === 'GrayCo: Ann assigned you a lead: New caller · no phone number yet · CRM: https://crm.grayco-cs.com/#leads&lead=LEADIN-np · LSA: ' + LSAURL('np'), 'one text, "New caller · no phone number yet" (' + pn.length + ')', pn);
+  ok(pn.length === 0 && r && !r.ok && r.needPhone, 'no text, and the CRM asks for the number (' + pn.length + ')', { pn, r });
   ok(tasks().some(x => x.id === 'LSANOPH_LI-np' && !x.done), 'it is still the Marketing Manager\'s "📞 Find the caller\'s number" To-Do (PMLSA)', tasks().map(x => x.id));
 
   console.log('c. an automatic assignment → 0 texts');

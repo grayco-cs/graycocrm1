@@ -151,6 +151,35 @@ function phoneOf(x){ x = obj(x); const ex = obj(x.leadExtra), c = obj(x.contact)
 function isLsa(x){ try { return SA()._r.isLsaLead(x, x); } catch (e) { return false; } }
 function openLead(x){ x = obj(x); return !x.stub && !s(x.mergedInto) && !/dismiss|merged|deleted|archived/.test(low(x.status)) && !x.archived && !x.deleted; }
 function noPhone(x){ return isLsa(x) && !phoneOf(x); }
+/* patch LSANUM (owner 12/23: "We cannot do anything with lsa leads if we don't get phone numbers from them. When I send him a lead it has
+   to have a phone number"): giving a Google LSA lead to a PM needs the caller's number. need(lead, typed, who) → { ok, phone } or
+   { ok:false, needPhone, error }; a number typed with it (📤 Send to PM, 📞 Google calls, "GOOD <code> Pat 901…") is saved first. */
+const NEED = 'This Google lead has no phone number, so it was not sent. Add the caller\'s number and it goes.';
+function findPhone(t){ const m = /(?:^|[^\d])((?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4})(?!\d)/.exec(s(t)); return m ? { phone: d10(m[1]), rest: s(s(t).replace(m[1], ' ')).replace(/\s+/g, ' ') } : null; }
+async function need(x, typed, who){
+  x = obj(x); if (!noPhone(x)) return { ok: true, phone: phoneOf(x) };
+  const ph = d10(typed);
+  if (ph.length !== 10) return { ok: false, needPhone: true, error: s(typed) ? 'That is not a 10-digit phone number. ' + NEED : NEED };
+  const id = s(x.inboxId) || (/^LEADIN-/.test(s(x.id)) ? 'LI-' + s(x.id).slice(7) : s(x.id));
+  if (id) { try { await addPhone(id, ph, who); } catch (e) {} }
+  return { ok: true, phone: ph, added: true };
+}
+/* the number came after he was given the lead: his one assignment text goes now (teamAssignText checks who gave it, and sends once) */
+async function tellPm(x){
+  x = obj(x); const em = low(x.pmEmail); if (!em || !phoneOf(x) || !isLsa(x) || !openLead(x) || handled(x)) return null;
+  const at = Date.parse(s(obj(x.pmAssign).at)); if (!isFinite(at) || _D.now() - at > 14 * 864e5) return null;   /* an old lead is never texted out of the blue */
+  try { return await SA().teamAssignText({ email: em, name: s(x.pm) }, s(x.id), x, { byName: s(obj(x.pmAssign).by), byEmail: low(obj(x.pmAssign).byEmail), manual: false }); } catch (e) { return null; }
+}
+/* a number typed on the lead's own page is on the CRM's lead only → copied to the Google call it came from */
+async function fromLeads(items){
+  const w = items.filter(x => openLead(x) && noPhone(x) && s(obj(x.pmAssign).at)); if (!w.length) return items;
+  const by = {}; (await _D.leadsRead()).forEach(l => { const p = phoneOf(l); if (!p) return; [s(l.inboxId), /^LEADIN-/.test(s(l.id)) ? 'LI-' + s(l.id).slice(7) : ''].forEach(k => { if (k) by[k] = p; }); });
+  const hit = {}; w.forEach(x => { if (by[s(x.id)]) hit[s(x.id)] = by[s(x.id)]; }); if (!Object.keys(hit).length) return items;
+  await _D.inboxCas(v => { const l = arr(v); let ch = false; l.forEach(x => { const p = x && hit[s(x.id)]; if (!p || phoneOf(x)) return; x.contact = Object.assign({}, obj(x.contact), { phone: p }); x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); ch = true; }); return ch ? l : undefined; }).catch(() => {});
+  const out = items.map(x => hit[s(x.id)] ? Object.assign({}, x, { contact: Object.assign({}, obj(x.contact), { phone: hit[s(x.id)] }) }) : x);
+  for (const x of out) if (hit[s(x.id)] && !s(obj(x.noPhone).at)) await tellPm(x);   /* one marked "no phone number" is told below, when the mark clears */
+  return out;
+}
 /* flagged by this rule and still without a number (what the rating texts ask) */
 function flagged(x){ x = obj(x); return !!(obj(x.noPhone).at) && !phoneOf(x); }
 function todoText(x){
@@ -166,6 +195,7 @@ function handled(x){ x = obj(x); const ex = obj(x.leadExtra), c = low(x.lsaCheck
 async function sweep(items, o){
   o = o || {}; const out = { marked: [], cleared: [] };
   items = (items || []).filter(x => x && !x.stub && isLsa(x));
+  try { items = await fromLeads(items); } catch (e) {}   /* LSANUM */
   const want = {}, clear = {};
   const t = _D.now();
   items.forEach(x => { if (!openLead(x)) return; const f = obj(x.noPhone);
@@ -190,7 +220,7 @@ async function sweep(items, o){
       out.marked.push({ id: s(x.id), code: t.code, to: mm.length ? 'marketing' : 'office', todo: !!(r && r.ok) });
     }
   }
-  for (const x of cl) { try { await _D.done([TODO + s(x.id)], 'the caller\'s number was added'); } catch (e) {} out.cleared.push({ id: s(x.id), code: SA()._r.lsaCode(x.id) }); }
+  for (const x of cl) { try { await _D.done([TODO + s(x.id)], 'the caller\'s number was added'); } catch (e) {} out.cleared.push({ id: s(x.id), code: SA()._r.lsaCode(x.id) }); await tellPm(x); }   /* LSANUM */
   return out;
 }
 /* someone adds the caller's number (📞 Google calls → "Add the number"; the office, an admin or the Marketing Manager) */
@@ -203,7 +233,10 @@ async function addPhone(leadId, phone, who){
     x.contact = Object.assign({}, obj(x.contact), { phone: ph }); x.phoneAddedBy = { by: s(who.name) || low(who.email), byEmail: low(who.email), at: nowIso() }; x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); return l; }).catch(() => {});
   if (!found) return { ok: false, error: 'Lead not found.' };
   if (had) return { ok: false, error: 'This lead already has a number.' };
-  const items = await _D.inboxAll(); const r = await sweep(items.filter(x => x && s(x.id) === leadId), { by: s(who.name) || low(who.email) });
+  try { await _D.leadsUpdate(l => { if (phoneOf(l) || (s(l.inboxId) !== leadId && s(l.id) !== leadId && s(l.id) !== 'LEADIN-' + leadId.replace(/^LI-/, ''))) return null;   /* LSANUM: the lead on the Leads list has it too */
+    return { rec: Object.assign({}, l, { contact: Object.assign({}, obj(l.contact), { phone: ph }), rev: (+l.rev || 1) + 1, updatedAt: nowIso() }), info: 1 }; }); } catch (e) {}
+  const items = (await _D.inboxAll()).filter(x => x && s(x.id) === leadId), r = await sweep(items, { by: s(who.name) || low(who.email) });
+  if (!r.cleared.length && items[0]) await tellPm(items[0]);
   return { ok: true, leadId, cleared: r.cleared.length > 0 };
 }
 
@@ -269,4 +302,4 @@ async function undo(who){
   return { ok: true, undone: n, run: run.id };
 }
 
-module.exports = { verdict, allowed, asgOf, ctx, roleOf, roleOfEmail, stamp, ownLead, autoMarks, phoneOf, noPhone, flagged, sweep, addPhone, preview, apply, undo, target, NOPH_LABEL, TODO, LOG_KEY, AUTO_BY, _D };
+module.exports = { need, findPhone, NEED, verdict, allowed, asgOf, ctx, roleOf, roleOfEmail, stamp, ownLead, autoMarks, phoneOf, noPhone, flagged, sweep, addPhone, preview, apply, undo, target, NOPH_LABEL, TODO, LOG_KEY, AUTO_BY, _D };

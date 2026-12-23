@@ -242,8 +242,9 @@ async function extraItems(data, now){
     out.push({ to: routeCard(c, by, now), it: { key: c.key, title: c.title, sub: c.sub, onApprove: c.onApprove, where: c.where, hashLink: c.link, amt: c.amount, risk: c.risk, raw: Object.assign({ kind: c.kind, createdAt: c.createdAt, risk: c.risk }, c.meta ? { meta: c.meta } : {}) } });
   });
   list(kv.gc_cc_review).forEach(function(x){
-    if (x.kind !== 'link' && x.kind !== 'new' && x.kind !== 'pm') return;
-    out.push({ to: by.admin.concat(by.office), it: { key: 'cc:' + s(x.cc) + '|' + s(x.kind), title: '📸 ' + (x.kind === 'new' ? 'New photo project — make a job?' : x.kind === 'pm' ? 'Photo project — set the PM' : 'Link photo project') + ': ' + clip(x.name || x.address, 80), sub: clip(x.why, 120), raw: { kind: x.kind === 'link' ? 'cc_link' : 'cc_review_' + s(x.kind), createdAt: x.first || x.at } } });
+    if (x.kind !== 'link' && x.kind !== 'new' && x.kind !== 'pm' && x.kind !== 'contact') return;
+    out.push({ to: x.kind === 'contact' && by.office.length ? by.office : by.admin.concat(by.office),   /* patch CCMINE: a missing phone number is the office's (and the PM's, on GrayCo Photos) */
+      it: { key: 'cc:' + s(x.cc) + '|' + s(x.kind), title: '📸 ' + (x.kind === 'new' ? 'New photo project — make a job?' : x.kind === 'pm' ? 'Photo project — set the PM' : x.kind === 'contact' ? 'Photo project needs a customer phone' : 'Link photo project') + ': ' + clip(x.name || x.address, 80), sub: clip(x.why, 120), raw: { kind: x.kind === 'link' ? 'cc_link' : 'cc_review_' + s(x.kind), createdAt: x.first || x.at } } });
   });
   list(kv.leads).forEach(function(l){
     const h = l.hold; if (!h || h.state !== 'held' || l.deleted === true) return;

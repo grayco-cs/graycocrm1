@@ -5,7 +5,7 @@
 //      computer right away (lwJob.via "approved here"), the lead stamped GOOD (lwGood: who / when):
 //        Lead Inbox Assign PM · ✅ Approve on a held lead (LEADHOLD) · 🔎 Decide ✓ Good (LSACHECK decide) · the PM-card 👍 Good (admin = final)
 //        · Leads stage → Won (the drawer's stage list) · Leads drawer Assign · "✅ Create bid job" · an OLD lead (before OLDER_BEFORE) a person
-//        approves now. The drawer shows "✅ Job made: <name> — Bidding · Open" (no dialog). 🚀 Convert to job on it opens that job (no 2nd job).
+//        approves now. The drawer shows "✅ Job made: <name> — Bidding · Open" (no dialog). ＋ Make it a project on it opens that job (no 2nd job).
 //      Never a job: a BAD lead, a sales pitch, a sub looking for work, an old untouched lead; a lead that has a job already gets no second one.
 //   C. the GOOD text (the server's stamp, "(text)") → the admin desk's sweep makes it.
 //   D. a PM (role Project Manager) marks 👍 Good on the LSA bar → the job on the PM's own computer; an estimator (role makes no jobs) marks
@@ -125,12 +125,12 @@ try {
   const note = await H.waitFor(A, () => { const n = document.querySelector('#gcl-drawer [data-lw-jobmade]'); return n ? n.textContent : ''; }, null, 10000);
   ok(/✅ Job made: .+ — Bidding · Open/.test(note || ''), 'the drawer says "✅ Job made: <name> — Bidding · Open"', note);
   ok(!A.dialogs.length, 'no pop-up', A.dialogs);
-  /* 🚀 Convert to job on it: opens that job, no second job, not Launch Job */
+  /* ＋ Make it a project on it: opens that job, no second job, no form */
   const nJobs0 = await sev(A, () => (window._crm.projects || []).length);
   await sev(A, () => { const b = document.querySelector('#gcl-drawer [data-d="convert"]'); if (b) b.click(); return !!b; });
   await sleep(2000);
-  const cv = await sev(A, () => ({ n: (window._crm.projects || []).length, view: localStorage.getItem('grayco_view'), launch: window.__gcX12LaunchLead || '' }));
-  ok(cv.n === nJobs0 && cv.launch !== 'G_WON', '🚀 Convert to job on a lead that is a job already opens it — no second job', cv);
+  const cv = await sev(A, () => ({ n: (window._crm.projects || []).length, view: localStorage.getItem('grayco_view'), launch: window.__gcX12LaunchLead || '', form: !!document.getElementById('gc-np-ov') }));
+  ok(cv.n === nJobs0 && cv.launch !== 'G_WON' && !cv.form, '＋ Make it a project on a lead that is a job already opens it — no second job', cv);
 
   /* the drawer's Assign */
   await sev(A, () => { window._setView('leads'); });

@@ -235,6 +235,7 @@ async function request(event, row, body, A, p){
   if (!r.ok) return { status: 503, out: { ok: false, error: 'We could not save it just now — please try again.' } };
   if (r.result === 'dup') return { status: 200, out: { ok: true, already: true } };
   const pm = pmOf(A.data, p), tag = jobTag(p);
+  if (note) { try { await require('./_lib/portalsaid.js').said(p, '🛠 Quote on the ' + plan.name + ': ' + note, {}); } catch (e) {} }   /* patch PORTALREPLY */
   try { await core().officeTodo('maint_req_' + id, '🛠 Price a maintenance plan — ' + scrub(p.name, carrierWords(p)), (custName(p) || 'The customer') + ' asked for a quote on the ' + plan.name + ' in their portal' + (note ? ' ("' + note + '")' : '') + '. ' + (pm ? pm.name + ' prices it' : 'The PM prices it') + ' on the job (🛠 Maintenance → Quote).'); } catch (e) {}
   if (pm && okEmail(pm.email)) await resend({ to: pm.email, from: 'GrayCo CRM <noreply@grayco-cs.com>', replyTo: s(process.env.REPLY_TO_ADMIN) || 'replies@grayco-cs.com', subject: 'Maintenance plan quote wanted: ' + plan.name + ' — ' + tag,
     html: shell('Maintenance plan request', '<p>' + esc(custName(p) || 'The customer') + ' asked for a quote on the <b>' + esc(plan.name) + '</b> in their GrayCo portal' + (note ? ':</p><p><i>' + esc(note) + '</i></p><p>' : '. ') + 'Open the job in the CRM → <b>🛠 Maintenance</b> → enter your yearly price for this home → <b>Send quote</b>.</p>') });
@@ -299,6 +300,7 @@ async function ask(event, row, body, A, p){
   const id = s(body.item).slice(0, 60), a = (A.settings.addOns || []).find(function(x){ return x.id === id; }), pl = /^plan:/.test(id) ? A.settings.plans.find(function(x){ return 'plan:' + x.id === id; }) : null;
   if (!a && !pl) return { status: 400, out: { ok: false, error: 'Pick an item from the list.' } };
   const name = a ? a.name : pl.name + ' (one visit)', note = clip(s(body.note).replace(/[<>]/g, ''), 300), job = scrub(p.name, carrierWords(p));
+  try { await require('./_lib/portalsaid.js').said(p, '🛠 Can I get a price for ' + name + '?' + (note ? ' ' + note : ''), {}); } catch (e) {}   /* patch PORTALREPLY */
   try { await core().officeTodo('maint_ask_' + s(p.id) + '_' + id.replace(/\W/g, '') + '_' + nowIso().slice(0, 10), '🛠 À la carte request — ' + name + ' · ' + job, (custName(p) || 'The customer') + ' asked for ' + name + ' in the portal' + (note ? ' ("' + note + '")' : '') + '. Price it on the job (🛠 Maintenance) or call them.'); } catch (e) {}
   return { status: 200, out: { ok: true } };
 }
@@ -320,6 +322,7 @@ async function hdBook(event, row, body, A, p){
   const when = clip(s(body.when), 80), at = nowIso(), job = scrub(p.name, carrierWords(p)), pm = pmOf(A.data, p);
   const r = await contractChange(c0.id, function(c){ c.hdRequests = arr(c.hdRequests).concat([{ at: at, items: want, materials: s(body.materials), when: when, status: 'requested' }]).slice(-20); });
   if (!r.ok) return { status: 503, out: { ok: false, error: 'Please try again.' } };
+  try { await require('./_lib/portalsaid.js').said(p, '🔧 My Handyman Day: ' + want + '. ' + mat + '.' + (when ? ' Best days: ' + when + '.' : ''), {}); } catch (e) {}   /* patch PORTALREPLY */
   try { await core().officeTodo('maint_hd_' + c0.id + '_' + at.slice(0, 16).replace(/\D/g, ''), '🔧 Handyman Day requested — ' + job + (pm ? ' (' + pm.name + ')' : ''), (custName(p) || 'The customer') + ' wants: ' + want + '. ' + mat + '.' + (when ? ' Best days: ' + when + '.' : '') + ' Schedule it on 🛠 Maintenance → Schedule (8 AM – 5 PM) and call them.'); } catch (e) {}
   return { status: 200, out: { ok: true } };
 }

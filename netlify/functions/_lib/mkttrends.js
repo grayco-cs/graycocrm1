@@ -257,7 +257,8 @@ function bestPostTimes(rows, set){
   cand.sort(function(a, b){ return b.n - a.n; });
   const times = []; cand.forEach(function(c){ if (times.length < 3 && !times.some(function(t){ return Math.abs(t.d - c.d) < 2 || Math.abs(t.d - c.d) > 5; })) times.push({ d: c.d, h: c.h, m: 0 }); });
   times.sort(function(a, b){ return a.d - b.d; });
-  return { enough: Object.keys(soc).length > 0, soc: soc, times: times.length >= 2 ? times : [], evidence: ev, n: R.length };
+  const days = {}; cand.forEach(function(c){ days[c.d] = c.h; });   /* patch POSTCAL: the best hour of every weekday, for the post calendar */
+  return { enough: Object.keys(soc).length > 0, soc: soc, times: times.length >= 2 ? times : [], days: days, evidence: ev, n: R.length };
 }
 
 /* ── the store (gc_kv gc_mkt_trends) ── */
@@ -352,7 +353,7 @@ async function weekly(o){
   const pt = bestPostTimes(rows, set);
   out.postTimes = pt;
   if (pt.enough) {
-    try { await D.M().update(function(d){ const c = (d.cfg && d.cfg.main) || { id: 'main' }; c.id = 'main'; c.trendTimes = Object.assign({}, c.trendTimes || {}, { soc: pt.soc, times: pt.times, evidence: pt.evidence, at: new Date(nowMs).toISOString(), n: pt.n, on: set.trendTimesOn !== false }); (d.cfg = d.cfg || {}).main = c; return [['cfg', 'main']]; }); } catch (e) { out.postTimesError = s(e && e.message); }
+    try { await D.M().update(function(d){ const c = (d.cfg && d.cfg.main) || { id: 'main' }; c.id = 'main'; c.trendTimes = Object.assign({}, c.trendTimes || {}, { soc: pt.soc, times: pt.times, days: pt.days, evidence: pt.evidence, at: new Date(nowMs).toISOString(), n: pt.n, on: set.trendTimesOn !== false }); (d.cfg = d.cfg || {}).main = c; return [['cfg', 'main']]; }); } catch (e) { out.postTimesError = s(e && e.message); }
   }
   /* suggestions (once per week per key) */
   const lsaSpend = (T.sources.find(function(x){ return x.source === 'Google LSA'; }) || {}).spend;

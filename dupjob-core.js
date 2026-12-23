@@ -208,7 +208,7 @@ function originOf(j){
   if (/companycam|grayco_photos/i.test(src) || /^PRJcc_/.test(s(j.id))) bits.push('made from a CompanyCam project');
   else if (/quickbooks/i.test(src) || /^L?QB_/.test(s(j.id))) bits.push('a QuickBooks import');
   else if (j.bidSiteId || j.fromBid || j.bidPortal) bits.push('made from a won bid');
-  if (!bits.length) bits.push(s(j.createdBy) || (j.auto && j.auto.by) ? 'typed in by a person (Projects → New Project / Launch Job)' : 'no record of how it was made');
+  if (!bits.length) bits.push(s(j.createdBy) || (j.auto && j.auto.by) ? 'typed in by a person (Projects → New Project)' : 'no record of how it was made');
   var who = s(j.createdBy || (j.auto && j.auto.by)), when = born(j) ? new Date(born(j)).toISOString().slice(0, 10) : '';
   return bits.join(', ') + (who ? ' — by ' + who : '') + (when ? ' on ' + when : '');
 }

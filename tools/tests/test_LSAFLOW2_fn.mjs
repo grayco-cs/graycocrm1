@@ -110,14 +110,11 @@ const ALL_CUST = [];
   g = await api('tok-off', 'GET', { lsaleads: '1' });
   ok(g.__code === 200 && g.defaultPm === 'u-ben' && (g.owners || []).map(o => o.name).join() === 'Ann Owner,Ben Owner', 'the default PM for Google leads = Owner 2 (by role, not stored)', { d: g.defaultPm, o: g.owners, set: getKv('gc_lead_inbox_settings') });
 
-  /* owner 12/22 (ASGTEXT): a new Google lead nobody has texts nobody; the text below is the emergency one (still at once) */
-  world(); T = DAY; await arrive(lead('LI-f1', 0));
-  ok(!toPh(O1).length && !toPh(O2).length && !toPh(PAT).length && !toPh(OFF).length, 'ASGTEXT: a new Google call → no text until it is given to someone', SMS.map(x => [x.To, x.Body]));
-  console.log('1. a Google call → the owners\' 🔔; the code still works from their phone');
+  console.log('1. a Google call → the owners\' text');
   world(); T = DAY;
   const L1 = lead('LI-f1', 0); const c1 = SA._lsaCode('LI-f1');
-  await arrive(Object.assign({}, L1, { assigneeEmail: EM.o1 }));   /* given to Owner 1: he gets the text, Owner 2 the 🔔 */
-  ok(toPh(O1).length === 1 && toPh(O2).length === 0 && toPh(PAT).length === 0 && toPh(OFF).length === 0, 'a lead that is Owner 1\'s → only Owner 1 is texted', SMS.map(x => [x.To, x.Body]));
+  await arrive(L1);
+  ok(toPh(O1).length === 1 && toPh(O2).length === 1 && toPh(PAT).length === 0 && toPh(OFF).length === 0, 'Owner 1 and Owner 2 get it (by role), nobody else', SMS.map(x => [x.To, x.Body]));
   const b0 = toPh(O1)[0].Body;
     /* BEFORE→AFTER: ≤ 300 characters (LSACALLLINK) → ≤ 3 SMS segments (LEADINFO: the source / facts + "Listen / read all" fit) */
   ok(b0.includes(c1) && /\(901\) 555-7001/.test(b0) && /Roofing — roof repair/.test(b0) && /▶ crm\.grayco-cs\.com\/#leads&lead=LI-f1&rec=1/.test(b0) && new RegExp('Reply GOOD ' + c1 + ' / BAD ' + c1).test(b0) && b0.length <= require(path.join(SRC, '_lib/leadinfo.js')).MAX, 'the text: number, job type, ▶ recording, code, "GOOD <code>" — ≤ 3 segments (LEADINFO MAX; LSACALLLINK, owner 12/1: the first-month how-to is the first thing left out when it would not fit)', b0);
@@ -132,7 +129,7 @@ const ALL_CUST = [];
   const pb = pt[0] ? pt[0].Body : '';
   /* BEFORE→AFTER (PMTEXTONLY, owner 12/18): the long LSA hand-off text (📞, job type, ▶, notes, "Reply BAD …") → the ONE assignment text
      "GrayCo: <first> assigned you a lead: <name> · <phone> · CRM: <link> · LSA: <link>"; the notes stay on the lead in the CRM */
-  ok(/^GrayCo: Ann assigned you a lead: Cus Tomer0 · \(901\) 555-7001 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-f1 · LSA: https:\/\/c\.gle\/DEMOLINK0$/.test(pb), 'Pat\'s text: the assignment text — Ann (first name), name, number, CRM link, LSA link (PMTEXTONLY)', pb);
+  ok(/^GrayCo: Ann assigned you a lead: Cus Tomer0 · \(901\) 555-7001 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-f1$/.test(pb), 'Pat\'s text: the assignment text — Ann (first name), name, number, CRM link, no Google link (PMTEXTONLY, LSANUM 12/23)', pb);
   ok(toPh(O1).some(x => /GOOD — PM Pat Miller assigned; Pat is told; the customer's text is in Approvals\./.test(x.Body)), 'Owner 1\'s confirmation: Pat is told; the customer\'s "a PM will reach out" text is an approval card (CUSTTEXT2 + APPRINBOX 12/13), not yet with the customer', toPh(O1).map(x => x.Body));
   /* BEFORE→AFTER: CUSTTEXT2 (the customer got "a PM will reach out shortly" at once) → APPRINBOX (owner 12/13, golive.js alwaysCardOf):
      lead_good_text is ALWAYS a ✅ Approvals card — no text to the customer until a person approves; never a PM's name or number */
@@ -176,7 +173,7 @@ const ALL_CUST = [];
   world(); T = DAY + 7200e3; SMS.length = 0;
   const L2 = lead('LI-f2', 1); const c2 = SA._lsaCode('LI-f2'); await arrive(L2); SMS.length = 0;
   r = await api('tok-o2', 'POST', { lsaassign: '1' }, { leadId: 'LI-f2', pmEmail: EM.pat, notes: 'gate code 1234' });
-  ok(r.ok && r.pm === 'Pat Miller' && toPh(PAT).length === 1 && /^GrayCo: Ben assigned you a lead: Cus Tomer1 · \(901\) 555-7002 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-f2 · LSA: https:\/\/c\.gle\/DEMOLINK1$/.test(toPh(PAT)[0].Body), 'Owner 2 assigns Pat in the CRM → Pat\'s ONE assignment text (BEFORE→AFTER PMTEXTONLY: was the long text with notes / "Reply BAD")', { r, sms: SMS.map(x => [x.To, x.Body]) });
+  ok(r.ok && r.pm === 'Pat Miller' && toPh(PAT).length === 1 && /^GrayCo: Ben assigned you a lead: Cus Tomer1 · \(901\) 555-7002 · CRM: https:\/\/crm\.grayco-cs\.com\/#leads&lead=LEADIN-f2$/.test(toPh(PAT)[0].Body), 'Owner 2 assigns Pat in the CRM → Pat\'s ONE assignment text (BEFORE→AFTER PMTEXTONLY: was the long text with notes / "Reply BAD")', { r, sms: SMS.map(x => [x.To, x.Body]) });
   g = await api('tok-pat', 'GET', { lsamine: '1' });
   ok(g.__code === 200 && g.items.length === 1 && g.items[0].id === 'LI-f2' && g.items[0].code === c2, 'Pat\'s ?lsamine lists his Google lead (the Leads page buttons)', g);
   SMS.length = 0;

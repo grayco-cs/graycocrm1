@@ -101,6 +101,7 @@ const signed = () => ({ contractSignedAt: iso(T) });   /* the event that brings 
 const cards = () => (getKv('gc_approval_queue') || []).filter(x => x && x.status === 'waiting');
 function addAppt(id, o){ schedule.push(Object.assign({ id, title: '🏠 Site visit', type: 'site visit', apptKind: 'site visit', scope: 'job', source: 'sendpm', addedAt: iso(T) }, o)); }
 const run = async () => { save(); P.reset(); return W.tick({}); };
+const runs = async n => { let r; for (let i = 0; i < n; i++) { r = await run(); T += 5 * 60e3; } return r; };   /* CUST95: one automatic message a run, some minutes apart */
 
 (async () => {
   console.log('0. WELCOMEAUTO (owner 12/21): entering a customer sends nothing; the first appointment sends the ONE welcome by itself; a staff-only / extra message never does');
@@ -180,27 +181,28 @@ const run = async () => { save(); P.reset(); return W.tick({}); };
   SMS.length = 0; MAIL.length = 0; T = CT('2027-01-06 21:00');
   addCust('C-6', 'Nina Night', '9015557606', 'nina@example.com', 'homeowner'); addJob('P-6', 'Night Fence', 'C-6', 'approved', { pm: 'Pat Miller', ...signed() });
   r = await run();
-  ok(!SMS.length && !MAIL.length && (store().items || []).some(i => i.custId === 'C-6' && i.status === 'held' && i.releaseAt === iso(CT('2027-01-07 07:00'))), '9 PM: nothing goes; held for 7:00 AM', store().items && store().items.filter(i => i.custId === 'C-6'));
+  ok(!SMS.length && !MAIL.length && (store().items || []).some(i => i.custId === 'C-6' && i.status === 'held' && i.releaseAt === iso(CT('2027-01-07 09:00'))), '9 PM: nothing goes; held for 9:00 AM', store().items && store().items.filter(i => i.custId === 'C-6'));
   T = CT('2027-01-07 03:00'); r = await run(); ok(!SMS.length, '3 AM run: still nothing');
-  T = CT('2027-01-07 07:05'); r = await run();
-  ok(smsTo('9015557606').length === 1 && /Welcome to GrayCo/.test(smsTo('9015557606')[0].Body), '7:05 AM run: the welcome goes, once', SMS);
+  T = CT('2027-01-07 07:05'); r = await run(); ok(!SMS.length, '7:05 AM: not yet (9 AM–5 PM)', SMS);
+  T = CT('2027-01-07 09:05'); r = await run();
+  ok(smsTo('9015557606').length === 1 && /Welcome to GrayCo/.test(smsTo('9015557606')[0].Body), '9:05 AM run: the welcome goes, once', SMS);
   T += 10 * 60e3; r = await run(); ok(smsTo('9015557606').length === 1, 'the next run: not again');
 
-  console.log('7. Saturday → held until Monday 8 AM, unless an emergency');
+  console.log('7. Saturday → held until Monday 9 AM, unless an emergency');
   SMS.length = 0; MAIL.length = 0; T = CT('2027-01-09 11:00');
   addCust('C-7', 'Will Weekend', '9015557707', 'will@example.com', 'homeowner'); addJob('P-7', 'Weekend Roof', 'C-7', 'approved', { pm: 'Pat Miller', ...signed() });
   addCust('C-7e', 'Flo Flood', '9015557708', 'flo@example.com', 'insurance'); addJob('P-7e', 'Flood Dry-out', 'C-7e', 'approved', { pm: 'Pat Miller', ...signed(), jobType: 'water', emergency: true });
-  r = await run();
+  r = await runs(2);
   ok(!smsTo('9015557707').length && smsTo('9015557708').length === 1, 'Saturday: the normal one waits; the water emergency goes now', SMS.map(x => x.To));
   T = CT('2027-01-10 12:00'); r = await run(); ok(!smsTo('9015557707').length, 'Sunday: still waiting');
-  T = CT('2027-01-11 07:30'); r = await run(); ok(!smsTo('9015557707').length, 'Monday 7:30: still waiting (8 AM)');
-  T = CT('2027-01-11 08:05'); r = await run(); ok(smsTo('9015557707').length === 1, 'Monday 8:05: it goes', SMS.map(x => x.To));
+  T = CT('2027-01-11 08:30'); r = await run(); ok(!smsTo('9015557707').length, 'Monday 8:30: still waiting (9 AM)');
+  T = CT('2027-01-11 09:05'); r = await run(); ok(smsTo('9015557707').length === 1, 'Monday 9:05: it goes', SMS.map(x => x.To));
 
   console.log('8. no PM → the person who logged it (PM / estimator), else Office (by role, from the user records)');
   SMS.length = 0; MAIL.length = 0; T = CT('2027-01-11 10:00');
   addCust('C-8', 'Omar Office', '9015557808', 'omar@example.com', 'homeowner'); addJob('P-8', 'Office Gutter', 'C-8', 'approved', { ...signed(), createdBy: 'Fred Field' });
   addCust('C-8e', 'Erin Est', '9015557809', 'erin@example.com', 'homeowner'); addJob('P-8e', 'Est Patio', 'C-8e', 'approved', { ...signed(), createdByEmail: EM.est });
-  r = await run();
+  r = await runs(3);
   const t8 = (smsTo('9015557808')[0] || {}).Body || '', t8e = (smsTo('9015557809')[0] || {}).Body || '';
   ok(/Your project manager is Olive Office \(901-555-2004\), olive@grayco-cs\.com\./.test(t8), 'no PM, logged by a field user → the Office (work phone, work e-mail from her user record)', t8);
   ok(/Your project manager is Eddie Est \(901-555-2005\), eddie@grayco-cs\.com\./.test(t8e), 'no PM, logged by an estimator → the estimator', t8e);
@@ -210,7 +212,7 @@ const run = async () => { save(); P.reset(); return W.tick({}); };
   addCust('C-gc', 'Granite General Contractors', '9015557901', 'gc@granite.example', 'gc'); addJob('P-gc1', 'Granite Office TI', 'C-gc', 'approved', { pm: 'Pat Miller', ...signed() });
   addCust('C-pmg', 'Parkside Property Management', '9015557902', 'pm@parkside.example', 'property_manager'); addJob('P-pmg1', 'Parkside Unit 4', 'C-pmg', 'approved', { pm: 'Pat Miller', ...signed() });
   addCust('C-ins', 'Ivy Insured', '9015557903', 'ivy@example.com', 'insurance'); addJob('P-ins1', 'Ivy Water Loss', 'C-ins', 'approved', { pm: 'Pat Miller', ...signed() });
-  r = await run();
+  r = await runs(4);
   /* patch GCNOTEXT (owner 12/10): a GC / commercial customer is never texted, and gets no separate welcome e-mail (the link goes with our bid) */
   ok(!smsTo('9015557901').length && !mailTo('gc@granite.example').length, 'a NEW GC: no welcome text and no welcome e-mail (GCNOTEXT)', { n: smsTo('9015557901').length, m: mailTo('gc@granite.example').length });
   { const g = ((store().cust || {})['C-gc'] || {}).welcome || {}; ok(g.status === 'skipped', 'the GC welcome is held (not sent), with the reason logged', g); }
@@ -241,7 +243,7 @@ const run = async () => { save(); P.reset(); return W.tick({}); };
   addCust('C-cc', 'Pic Import', '', '', 'homeowner'); addJob('P-cc', 'Photos import', 'C-cc', 'bidding', { _ccAuto: true });
   r = await run();
   ok(!SMS.length && !MAIL.length, 'a website lead, a junk lead, a CompanyCam import → nothing', SMS);
-  addCust('C-g', 'Gary Green', '9015558003', 'gary@example.com', 'homeowner'); addJob('P-g', 'Green Roof', 'C-g', 'approved', { pm: 'Pat Miller', contractSignedAt: iso(T) });
+  T += 10 * 60e3; addCust('C-g', 'Gary Green', '9015558003', 'gary@example.com', 'homeowner'); addJob('P-g', 'Green Roof', 'C-g', 'approved', { pm: 'Pat Miller', contractSignedAt: iso(T) });
   r = await run();
   ok(smsTo('9015558003').length === 1 && /Welcome to GrayCo/.test(smsTo('9015558003')[0].Body), 'contract signed, no welcome yet → the welcome (safety net)', SMS);
 
@@ -263,23 +265,24 @@ const run = async () => { save(); P.reset(); return W.tick({}); };
   const t12 = (smsTo('9015557100')[0] || {}).Body || '';
   ok(smsTo('9015557100').length === 1 && /^GrayCo: your appointment is set for Tue 1\/26 at 10:00 AM at 1 Oldham St\. Eddie Est \(Senior Estimator\), \(901\) 555-2005 is coming\. Reply C to confirm\./.test(t12) && !/Welcome/.test(t12), 'an existing customer: the appointment notice (who is coming: name, title, work phone) — no welcome', t12);
   ok(mailTo('ellen@example.com').length === 1 && /appointment/i.test(mailTo('ellen@example.com')[0].subject), '… and its e-mail', MAIL.map(x => x.subject));
-  SMS.length = 0; T += 3600e3; Object.assign(schedule.find(x => x.id === 'S-12'), { time: '13:00' }); r = await run();
-  ok(smsTo('9015557100').length === 1 && /updated time — your appointment is now Tue 1\/26 at 1:00 PM/.test(smsTo('9015557100')[0].Body), 'rescheduled → the "updated time" notice', SMS);
-  SMS.length = 0; T = CT('2027-01-26 12:00'); P.reset(); r = await W.reminders();
+  SMS.length = 0; T += 3600e3; Object.assign(schedule.find(x => x.id === 'S-12'), { date: '2027-01-27', time: '13:00' }); r = await run();
+  ok(!SMS.length, 'CUST95: one automatic message a day → the change waits for tomorrow 9 AM', SMS); T = CT('2027-01-26 09:05'); r = await run();
+  ok(smsTo('9015557100').length === 1 && /updated time — your appointment is now Wed 1\/27 at 1:00 PM/.test(smsTo('9015557100')[0].Body), 'rescheduled → the "updated time" notice', SMS);
+  SMS.length = 0; T = CT('2027-01-27 12:00'); P.reset(); r = await W.reminders();
   ok(!SMS.length && !cards().length && r.off, 'the 1-hour reminder is OFF unless a job / PM turned it on (CUSTMSG)', r);
   setKv('gc_custmsg', { pm: { [EM.pat]: { kinds: { appt_reminder: true }, at: iso(T), by: 'Pat Miller' } }, job: { 'P-old': { kinds: { appt_reminder: true }, at: iso(T), by: 'Pat Miller' } } }); require(path.join(SRC, '_lib/custmsg.js'))._t.reset();
   r = await W.reminders(); const rem = (cards().find(x => x.to.replace(/\D/g, '').endsWith('9015557100')) || {}).text || '';
   ok(!SMS.length && cards().filter(x => /Reminder: your GrayCo/.test(x.text || '')).length === 1 && rem === 'Reminder: your GrayCo appointment with Eddie Est is at 1:00 PM today at 1 Oldham St. Reply C to confirm or call (901) 555-2005.', '… turned on: the 1-hour reminder (exact words) waits on ✅ Approvals — it never goes by itself', { rem, SMS });
   T += 15 * 60e3; r = await W.reminders(); ok(!SMS.length && cards().filter(x => /Reminder: your GrayCo/.test(x.text || '')).length === 1, 'the next 15-minute run: not again');
-  SMS.length = 0; MAIL.length = 0; T = CT('2027-01-25 15:00');
-  addAppt('S-12c', { pid: 'P-old', date: '2027-01-28', time: '09:00', address: '1 Oldham St', assigneeEmail: EM.pat, assignee: 'Pat Miller' }); r = await run();
-  SMS.length = 0; T += 3600e3; schedule.find(x => x.id === 'S-12c').status = 'cancelled'; r = await run();
-  ok(smsTo('9015557100').length === 1 && /has been cancelled/.test(smsTo('9015557100')[0].Body), 'cancelled by staff → the cancellation notice', SMS);
-  /* a Saturday 7:30 AM appointment: the reminder still goes at 6:30 AM (tied to the appointment) */
-  SMS.length = 0; T = CT('2027-01-27 10:00');
+  SMS.length = 0; MAIL.length = 0; T = CT('2027-01-27 15:00');
+  addAppt('S-12c', { pid: 'P-g', date: '2027-02-03', time: '09:00', address: '1 Oldham St', assigneeEmail: EM.pat, assignee: 'Pat Miller' }); r = await run();
+  SMS.length = 0; T = CT('2027-01-28 09:05'); schedule.find(x => x.id === 'S-12c').status = 'cancelled'; r = await run();
+  ok(smsTo('9015558003').length === 1 && /has been cancelled/.test(smsTo('9015558003')[0].Body), 'cancelled by staff → the cancellation notice', SMS);
+  /* a Saturday 7:30 AM appointment: CUST95 — no reminder at 6:30 AM (customers get texts 9 AM–5 PM only; its notice went the day before) */
+  SMS.length = 0; T = CT('2027-01-29 10:00');
   addAppt('S-sat', { pid: 'P-old', date: '2027-01-30', time: '07:30', address: '1 Oldham St', assigneeEmail: EM.pat, assignee: 'Pat Miller' }); r = await run();
   SMS.length = 0; T = CT('2027-01-30 06:30'); P.reset(); r = await W.reminders();
-  ok(!SMS.length && cards().some(x => /^Reminder: your GrayCo appointment with Pat Miller is at 7:30 AM today/.test(x.text || '')), 'Saturday 6:30 AM: the reminder for a 7:30 appointment is made in time (weekend / early morning), as a card', { SMS, c: cards().map(x => x.text) });
+  ok(!SMS.length && !cards().some(x => /^Reminder: your GrayCo appointment with Pat Miller is at 7:30 AM today/.test(x.text || '')), 'Saturday 6:30 AM: no reminder outside 9 AM–5 PM', { SMS, c: cards().map(x => x.text) });
 
   console.log('13. the customer replies: C → ✓ Confirmed (no PM text); anything else → the PM\'s 🔔 + ⚠');
   SMS.length = 0; T = CT('2027-01-30 06:40');

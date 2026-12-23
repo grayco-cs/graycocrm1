@@ -406,6 +406,7 @@ function hubHtml(){
       + (anyFilter() ? '<button type="button" class="gclu-clear" data-gclu-clear>✕ Clear</button>' : '')
       + '</div>'
       + advRow()
+      + (window._gcHeldBids ? window._gcHeldBids.html() : '')   /* patch HELDBIDS */
       + '<div class="gclu-counts gcl-hide-rso">'
       + '<button type="button" class="gclu-cnt' + (UI.un ? ' on' : '') + (c.un ? ' alert' : '') + '" data-gclu-cnt="un" aria-pressed="' + !!UI.un + '"><b>' + c.un + '</b><span>Needs assigning</span></button>'
       + '<button type="button" class="gclu-cnt' + (UI.d7 ? ' on' : '') + (c.d7 ? ' alert' : '') + '" data-gclu-cnt="d7" aria-pressed="' + !!UI.d7 + '"><b>' + c.d7 + '</b><span>Due in 7 days</span></button>'

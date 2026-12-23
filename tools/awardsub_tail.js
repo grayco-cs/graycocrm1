@@ -181,6 +181,7 @@ function awardTo(pid, a, jobId, auto){
 }
 function manual(pid, b, jobId){
   pid = s(pid); if (!pid || !b || !proj(pid)) return Promise.resolve(null);
+  if (!isWon(proj(pid))) return noteSelection(pid, fromBid(b), s(jobId)) || Promise.resolve(null);   /* patch AWARDWON: not won → only the job's pick for that trade */
   return awardTo(pid, fromBid(b), s(jobId), false).then(function(x){ if (x) toast(x.res === 'already' ? '👷 Already on the job — row updated (Awarded)' : '👷 On the job — it is in their sub portal'); return x; });
 }
 /* ↩ award taken off → the row archived */
@@ -223,6 +224,7 @@ function run(){
     }
     aw.forEach(function(a0){
       var a = fromBid(a0), key = a.source + ':' + a.id, ap = a.applied, live = !!(ap && !ap.revertedAt && !ap.cancelledAt);
+      if (a.awarded && !a.auto && !isWon(p)) { steps.push(function(){ return noteSelection(pid, a, s(j.id)); }); return; }   /* patch AWARDWON: awarded before we won (an older one) → on the job when it is won */
       if (a.awarded && !a.auto) {   /* 🏆 GrayCo's explicit award: on the job once */
         if (!live && !CLOSED_RX.test(s(p.status))) steps.push(function(){ done.explicit++; return awardTo(pid, a, s(j.id), false); });
         return;
@@ -248,7 +250,7 @@ function run(){
 function hasRow(p, key){ return arr(p && p.subs).some(function(r){ return r && r.award && s(r.award.key) === key; }); }
 function autoAward(pid, a, jobId){
   var p = proj(pid);
-  return hub('bid-hub', { op: 'award', jobId: jobId, source: a.source, id: a.id, on: true, auto: true, mail: false, notifyOthers: false, trade: a.trade, po: s(p && (p.autoPO || p.po)) }).then(function(){
+  return hub('bid-hub', { op: 'award', jobId: jobId, source: a.source, id: a.id, on: true, auto: true, notifyOthers: false /* patch AWARDWON: the server e-mails the award that waited */, trade: a.trade, po: s(p && (p.autoPO || p.po)) }).then(function(){
     return awardTo(pid, a, jobId, true);
   }).then(function(x){
     if (!x) return null;
@@ -520,7 +522,7 @@ function infoLine(r){
   return 'Added automatically from the bid award on ' + dayTxt(a.at);
 }
 
-W._gcAwardSub = { MARK: MARK, onJobs: onJobs, refresh: refresh, watch: watch, manual: manual, unaward: unaward, resolveSub: resolveSub, createSub: createSub, putOnJob: putOnJob,
+W._gcAwardSub = { isWon: function(pid){ return isWon(proj(pid)); }, MARK: MARK, onJobs: onJobs, refresh: refresh, watch: watch, manual: manual, unaward: unaward, resolveSub: resolveSub, createSub: createSub, putOnJob: putOnJob,
   sweep: sweep, sweepAll: sweepAll, setPick: setPick, pickSheet: pickSheet, linkSheet: linkSheet, strip: strip, infoLine: infoLine, todoItems: todoItems, estPackages: estPackages,
   isWon: isWon, isReverted: isReverted, tkey: tkey,
   state: function(){ return { log: LOG.slice(-60), unlinked: UNLINKED, created: CREATED.map(function(r){ return r.id; }), me: ME, jobsAt: JOBS.at, staff: canStaff(), award: canAward() }; } };

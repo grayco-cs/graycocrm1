@@ -1350,12 +1350,13 @@ function subOnJob(p, sub, scopePids){
 }
 /* the read-only previews a staff member opens from the CRM: only these actions run (nothing is signed, sent, uploaded, paid,
    marked read or logged as the sub / customer) */
-const PREVIEW_READ = ['p-home', 'p-job', 'p-msgs', 'p-photos', 'p-photo-state', 'p-bidjobs', 'p-score', 'p-avail', 'p-sched', 'p-paper-file', 'p-invoice-pdf'];
+const PREVIEW_READ = ['p-home', 'p-job', 'p-msgs', 'p-photos', 'p-photo-state', 'p-bidjobs', 'p-score', 'p-avail', 'p-sched', 'p-paper-file', 'p-invoice-pdf', 'p-db'];
 const CPREVIEW_READ = ['c-jobs', 'c-msgs'];
 const PREVIEW_MIN = 15;
 function previewAllowed(action, body){
   if (PREVIEW_READ.indexOf(action) < 0) return false;
   if (action === 'p-sched' && s(body && body.op) && s(body && body.op) !== 'list') return false;
+  if (action === 'p-db' && !/^(list|get|file)?$/.test(s(body && body.op))) return false;   /* patch DAVIS */
   return true;
 }
 function cPreviewAllowed(action){ return CPREVIEW_READ.indexOf(action) > -1; }
@@ -1538,10 +1539,11 @@ async function questionsFor(pids){
 /* patch PORTALPOL: the customer wrote in the portal → the job's PM hears it (staff only; the job-message notifier's rules: push + staff text,
    🏖 Away cover, quiet hours, one per 5 minutes per thread). The link opens the job's portal editor in the CRM. */
 const CMN = { run: function(who, b){ return require('./_lib/jobmsgnotify.js').run(who, b); } };
-async function custMsgNotify(p, msgId, text){
-  const first = require('./_lib/greetname.js').who(p) || 'The customer';   /* patch GREETCO: "Head Start", never "Head" */
+async function custMsgNotify(p, msgId, text, o){   /* patch PORTALREPLY: o = { customer, thread, noReply } (_lib/portalsaid.js) */
+  o = o || {};
+  const first = s(o.customer) || require('./_lib/greetname.js').who(p) || 'The customer';   /* patch GREETCO: "Head Start", never "Head" */
   return CMN.run({ email: 'customer@portal.invalid', name: first }, { pid: s(p.id), msgId: s(msgId), text: '💬 Portal: ' + clip(text, 1900), head: first + ' (customer portal) on ' + (s(p.name) || 'a job'), link: (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/?portaled=' + encodeURIComponent(s(p.id)),
-    portal: { customer: first, text: clip(text, 1200) } });   /* patch PORTALTEXT: the PM's text carries a reply code (_lib/portaltext.js) */
+    portal: { customer: first, text: clip(text, 1200), thread: s(o.thread), noReply: !!o.noReply, calm: !!o.calm } });   /* patch PORTALTEXT: the PM's text carries a reply code (_lib/portaltext.js) */
 }
 async function pHome(ctx){
   const sub = ctx.sub, data = ctx.data, pids = ctx.jobs.map(function(p){ return s(p.id); });
@@ -1591,11 +1593,13 @@ async function pHome(ctx){
     invoices: inv.slice(0, 60), papers: papers, deniedPapers: denied.notices, typedPapers: denied.waiting, bids: await bidsState(sub),
     poGuard: await srHome(ctx),   /* patch POGUARD: 🧾 their receipts + ✏️ Add PO */
     signPapers: await SSG().forSub(sub, pids).catch(function(){ return []; }),   /* patch PORTALDOCS2: ✍️ Waiting for your signature (+ ✅ signed, ⬇ copy) — their own papers only */
+    davis: await DB().forHome(ctx, inv.filter(function(x){ return x.state === 'submitted' || x.state === 'approved'; }).map(function(x){ return { pid: x.pid, date: x.submitted }; })).catch(function(){ return null; }),   /* patch DAVIS: 🏛 payroll papers to fill out (+ what waits on GrayCo / is done) */
     holds: await SH().forPartner(ctx).catch(function(){ return { coi: null, lien: [] }; }),   /* patch SUBREVIEW: ⛔ expired COI (no new dates, pay held) · 📝 lien waiver needed to get paid — their own jobs only */
     payRule: 'wed-nextfri'
   };
 }
 /* patch X10: the sub's own schedule (60 days) and their busy days (the CRM's scheduler warns when a sub is booked on one) */
+function DB(){ return require('./_lib/davisbacon.js'); }   /* patch DAVIS */
 function x10Lib(){ return require('./bid-inbox.js')._lib; }
 function todayCentral(){ return require('./_lib/x10.js').wall(Date.now()).day; }
 async function pAvail(ctx, body, action){
@@ -1895,6 +1899,9 @@ async function partnerAction0(action, body, ctx){
     const k = s(sub.id) || 'x', now = Date.now(), c = DLE_N[k] && now - DLE_N[k].at < 3600e3 ? DLE_N[k] : (DLE_N[k] = { at: now, n: 0 });
     if (++c.n > 20) return { ok: true, limited: true };
     return HUB().clientError({ kind: 'download', message: 'portal download failed: ' + clip(body.reason, 160), where: 'portal-download', call: clip(s(body.call).replace(/[^\w:-]/g, ''), 40) || 'p-bid-file', status: body.status, build: 'portal' }, { headers: { 'user-agent': ctx.ua || '' } }, k);
+  }
+  if (action === 'p-db') {   /* patch DAVIS (owner 12/23): 🏛 the sub's certified payroll — this sub's own weeks only (_lib/davisbacon.js) */
+    return DB().partner(ctx, body, { cleanStrokes: cleanStrokes, signRefs: signRefs, storeFile: storeFile, event: function(kind, d){ return addEvent(kind, sub, null, d); } });
   }
   if (action === 'p-sign-paper') {   /* patch PORTALDOCS2: ✍️ sign a paper GrayCo posted (only here — the e-mail's link opens this) */
     const r = await SSG().sign({ sub: sub, ip: ctx.ip, ua: ctx.ua, cleanStrokes: cleanStrokes }, body);
@@ -2502,11 +2509,11 @@ async function pBidSave(sub, body){
 
 /* ── messages (customer per job; sub per job + sub) ─────────────────────────── */
 async function msgInsert(pid, party, side, author, text, files, opt){
-  const id = newId(opt && opt.via === 'text' ? 'MTX' : 'M');   /* patch PORTALTEXT: a PM's answer by text (the CRM shows "via text") */
+  const id = opt && opt.id ? opt.id : newId(opt && opt.via === 'text' ? 'MTX' : opt && opt.auto ? 'MAU' : 'M');   /* patch PORTALREPLY: MAU = the system's own post, not an answer */   /* patch MSGONE: opt.id = the page's own id for this message */   /* patch PORTALTEXT: a PM's answer by text (the CRM shows "via text") */
   await dbPost('gc_portal_msg', { id: id, project_id: s(pid), party: party, side: side, author: clip(author, 80), text: clip(text, 4000),
     files: (files || []).map(function(f){ return { ref: s(f.ref), name: clip(f.name, 120), type: s(f.type) }; }).filter(function(f){ return refPath(f.ref); }) });
   /* patch PORTALTEXT2: a GrayCo answer in a customer's thread (the CRM or a text code) stops that thread's escalation (office / Owners) */
-  if (s(party) === 'c' && side === 'gc') { try { await require('./_lib/portaltext.js').answered(s(pid), 'answered in the portal by ' + clip(author, 60)); } catch (e) {} }
+  if (s(party) === 'c' && side === 'gc' && !(opt && opt.auto)) { try { await require('./_lib/portaltext.js').answered(s(pid), 'answered in the portal by ' + clip(author, 60)); } catch (e) {} }
   /* patch SUBTHREAD: a sub's thread → the job's 💬 Messages (tagged with the sub) + a notice to the sub when GrayCo wrote */
   if (/^s:/.test(s(party))) { try { await require('./_lib/subthread.js').after(subThreadDeps(), { id: id, pid: s(pid), subId: s(party).slice(2), side: side, author: author, text: text, files: (files || []).map(function(f){ return { name: clip(f && f.name, 120) }; }), notify: !(opt && opt.notify === false), tell: opt && Array.isArray(opt.tell) ? opt.tell.slice(0, 10) : undefined, kind: opt && opt.kind, ctx: opt && opt.ctx }); } catch (e) {} }   /* patch SUBQUIET: + the notice kind / facts for the sub-notice gate */   /* patch SUBFLOW: + tell (who the 💬 post names) */
   return id;
@@ -2680,15 +2687,24 @@ async function staffAction(action, body, who){
   }
   if (action === 's-thread') {
     if (!okId(body.projectId) || !/^(c|s:[A-Za-z0-9_.:-]{1,80})$/.test(s(body.party))) throw Fail(400, 'Bad request');
-    if (s(body.party) === 'c' && require('./_lib/nomoney.js').noMoney(who, data)) return require('./_lib/nomoney.js').thread(await threadOut(s(body.projectId), s(body.party), 'gc'));   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
+    if (s(body.party) === 'c') {   /* patch PORTALREPLY: waiting = { since, n } while nobody has answered the customer */
+      const th = await threadOut(s(body.projectId), 'c', 'gc'); try { const w = await require('./_lib/portaltext.js').waiting(s(body.projectId)); if (w) th.waiting = w; } catch (e) {}
+      return require('./_lib/nomoney.js').noMoney(who, data) ? require('./_lib/nomoney.js').thread(th) : th; }   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
     return threadOut(s(body.projectId), s(body.party), 'gc');
+  }
+  if (action === 's-answered') {   /* patch PORTALREPLY: "✓ No reply needed" on the thread: the reminders stop; nothing goes to the customer */
+    if (!okId(body.projectId)) throw Fail(400, 'Open a job first.');
+    const a = await require('./_lib/portaltext.js').answered(s(body.projectId), 'marked answered by ' + me); return { ok: true, stopped: !!a.stopped };
   }
   if (action === 's-send') {
     if (!okId(body.projectId) || !/^(c|s:[A-Za-z0-9_.:-]{1,80})$/.test(s(body.party))) throw Fail(400, 'Bad request');
     let text = clip(body.text, 4000); const files = arr(body.files).slice(0, 10);
     if (!text && !files.length) throw Fail(400, 'Type a message.');
     if (body.question === true && s(body.party) === 'c' && text && !/^\s*❓/.test(text)) text = clip('❓ ' + text, 4000);   /* patch PORTALPOL: a question to the customer (portal editor) — their Home shows "💬 1 new question from GrayCo" */
-    return { ok: true, id: await msgInsert(s(body.projectId), s(body.party), 'gc', me, text, files) };
+    /* patch MSGONE: one tap = one message. The page's own id (cid) is the row's id: the same one again is refused by the table → already sent */
+    const own = /^[A-Za-z0-9]{10,40}$/.test(s(body.cid)) ? 'Mc' + s(body.cid) : '';
+    try { return { ok: true, id: await msgInsert(s(body.projectId), s(body.party), 'gc', me, text, files, own ? { id: own } : undefined) }; }
+    catch (e) { if (own && e && e.code === 409) return { ok: true, id: own, dup: true }; throw e; }
   }
   if (action === 's-scopes') {
     if (!okId(body.projectId)) throw Fail(400, 'Open a job first.');
@@ -3105,7 +3121,7 @@ exports.handler = async function (event) {
     if (/^s-/.test(action)) {
       const who = await gcStaffAuth(event);
       if (!who.ok) return reply(who.statusCode, { ok: false, error: who.error });
-      return reply(200, await staffAction(action, body, who));
+      return reply(200, await require('./_lib/custquiet.js').byPerson(function(){ return staffAction(action, body, who); }));   /* patch NOMASS */
     }
     if (action === 'signin-password') {
       if (limited(ip, 'pw')) { await sleep(3000); return reply(429, { ok: false, error: 'Please wait a moment and try again, or tap "Forgot password?" to get a code.' }); }   /* patch PWNOLOCK: robots only (300 tries / 10 min from one address) */
@@ -3308,7 +3324,7 @@ async function subHoldStaff(data, body, who, me){
 }
 exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments); },   /* patch SUBTXT */
   /* patch PORTALTEXT2: has GrayCo written in this customer thread after `iso`? (the escalation's check before each step) */
-  gcSince: async function(pid, iso){ const r = await dbGet('gc_portal_msg', 'select=id&project_id=' + eq(pid) + '&party=eq.c&side=eq.gc&created_at=gt.' + encodeURIComponent(s(iso)) + '&limit=1'); return Array.isArray(r) && r.length > 0; },
+  gcSince: async function(pid, iso){ const r = await dbGet('gc_portal_msg', 'select=id&project_id=' + eq(pid) + '&party=eq.c&side=eq.gc&created_at=gt.' + encodeURIComponent(s(iso)) + '&limit=50'); return Array.isArray(r) && r.some(function(x){ return !/^MAU/.test(s(x.id)); }); },
   subLinkActive: function(){ return subLinkActive.apply(null, arguments); }, portalBase: portalBase, partnerCtx: function(){ return partnerCtx.apply(null, arguments); }, partnerAction: function(){ return partnerAction.apply(null, arguments); }, pJob: function(){ return pJob.apply(null, arguments); }, pHome: function(){ return pHome.apply(null, arguments); },   /* patch SUBPHOTOS */
   _reset: function(){ kvCache = null; hits.clear(); }, payDateFor: payDateFor, sha: sha, hmac: hmac, linkFor: linkFor, cleanScope: cleanScope, crmSubs: crmSubs, pwHash: pwHash, pwOk: pwOk, starterOf: starterOf };
 

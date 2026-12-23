@@ -146,6 +146,12 @@ await t('4a. lead-mail: no sign-in → 401; a sub account → 403', async () => 
   r = await lm(W, { ok: true, email: 'sub@example.test', role: 'sub' }, { lead: LEAD.id }); assert.strictEqual(r.status, 403);
   r = await lm(W, { ok: true, email: 'wdemo@grayco-cs.com', role: 'staff' }, {}); assert.strictEqual(r.status, 400);
 });
+await t('4a1. LEADLINK: the one lead of a text link: admins, office and estimators any; a PM only a lead he is on; no money in it', async () => {
+  for (const role of ['admin', 'office', 'estimator']) { const r = await lm(W, { ok: true, email: 'any@grayco-cs.com', name: 'Any', role }, { peek: LEAD.id }); assert.strictEqual(r.status, 200, role); assert.strictEqual(r.body.lead.id, LEAD.id); assert.ok(!/amount|price|budget|value/i.test(Object.keys(r.body.lead).join())); }
+  let r = await lm(W, { ok: true, email: 'other@grayco-cs.com', name: 'Other', role: 'pm' }, { peek: LEAD.id }); assert.strictEqual(r.status, 404);
+  r = await lm(W, { ok: true, email: 'sub@example.test', role: 'sub' }, { peek: LEAD.id }); assert.strictEqual(r.status, 403);
+  r = await lm(W, { ok: true, email: 'a@grayco-cs.com', role: 'admin' }, { peek: 'nope' }); assert.strictEqual(r.status, 404);
+});
 await t('4a2. OWNERDEC: every staff role sees the e-mail logged on a lead; customers and subs never do', async () => {
   for (const role of ['admin', 'office', 'pm', 'estimator', 'field', 'staff']) {
     const r = await lm(W, { ok: true, email: 'x@grayco-cs.com', role, admin: role === 'admin', office: role === 'office' }, { lead: LEAD.id }, null);   /* null: Gmail not set up, so 4b still looks once */

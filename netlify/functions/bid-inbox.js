@@ -369,6 +369,21 @@ function typeOf(a){
   return t;
 }
 function keepType(type, name){ return !!OK_TYPES[type] || (type === 'application/octet-stream' && /\.(dwg|dxf)$/i.test(name)); }
+/* patch VIAGROUP (owner 12/23: "we got the email from bids to Glenn's email for Mt Juliet but I don't see it on my CRM"): when a sender's own
+   domain forbids forwarding (BuildingConnected, Yahoo, AOL …) Google hands a group's mail on as "'Name' via Bids" <bids@grayco-cs.com>. The CRM
+   took that for its own mail: leads@ dropped it with no trace, bids@ put it with the unknown senders. The real sender is in X-Original-From /
+   X-Original-Sender, else Reply-To. Only for our two group addresses with "via" in the name, and only to an address outside GrayCo. */
+function groupSender(raw, H, replyTo){
+  const f = addr(raw), name = s(f && f.name) || s(raw).split('<')[0];
+  if (!f || inboxAddrs().concat(leadAddrs()).indexOf(low(f.email)) < 0 || !/\bvia\s+\S/i.test(name)) return null;
+  const rt = Array.isArray(replyTo) ? replyTo[0] : replyTo;
+  for (const x of [H['x-original-from'], H['x-original-sender'], rt, H['reply-to']]) {
+    const o = x ? addr(typeof x === 'object' ? (x.email || x.address) : s(x)) : null, e = low(o && o.email);
+    if (!e || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e) || /@(in\.)?grayco-cs\.com$/.test(e) || /^(noreply|no-reply)@groups\.google\.com$/.test(e)) continue;
+    return Object.assign({}, o, { name: s(o.name) || s(name).replace(/\s+via\s+\S.*$/i, '').replace(/^['"\s]+|['"\s]+$/g, '') });
+  }
+  return null;
+}
 async function readMail(data){
   const d = data || {};
   const id = s(d.email_id || d.emailId || d.id);
@@ -406,7 +421,8 @@ async function readMail(data){
     files.push({ name, type, size: buf.length, buf });
   }
   const html = s(m.html);
-  return { id, from: addr(m.from || d.from), to: list(m.to || d.to), cc: list(m.cc || d.cc), subject: s(m.subject || d.subject),
+  const H0 = headerMap(m.headers || d.headers), via = groupSender(s(m.from || d.from), H0, m.reply_to || m.replyTo || d.reply_to);   /* patch VIAGROUP */
+  return { id, from: via || addr(m.from || d.from), viaGroup: via ? addr(m.from || d.from).email : '', to: list(m.to || d.to), cc: list(m.cc || d.cc), subject: s(m.subject || d.subject),
     text: (s(m.text) || htmlToText(html)).slice(0, 40000), html: html.slice(0, 400000), date: s(m.created_at || d.created_at),
     files, skipped, headers: headerMap(m.headers || d.headers), messageId: s(m.message_id || (headerMap(m.headers || d.headers)['message-id'])) };
 }
@@ -1252,6 +1268,16 @@ async function notLost(mail, data, rc, all, sk, g){
   const gone = back.map(f => why[out.indexOf(f)]); mail.skipped = arr(mail.skipped).filter(x => gone.indexOf(x) < 0);
   return g && g.body && g.body.guard === 'dup' ? null : g;
 }
+/* patch BIDCOPY: the copy of a bid board's invite to a person's own GrayCo inbox (the Google routing copies: invoicecopy@ / the e-mail history) */
+const BOARD_MAIL = /(^|\.)(buildingconnected\.com|planhub\.com|planhubprojects\.com|isqft\.com|constructconnect\.com|smartbidnet\.com|pantera(tools|bid)\.com|bidclerk\.com|procoretech\.com|procore\.com)$/i;
+function isBoardCopy(mail, data){
+  try {
+    const dom = low((mail.from && mail.from.domain) || s(mail.from && mail.from.email).split('@')[1]); if (!BOARD_MAIL.test(dom)) return false;
+    if (forBids(mail, data) || forLeads(mail, data)) return false;   /* that inbox gets its own copy */
+    const rc = recipients(mail, data); if (!require('./_lib/invmail.js').isCopy(data, []) && !require('./_lib/comms.js').isJournal(mail, data, rc)) return false;
+    return /\b(bid invite|rfp invite|invited you to (?:bid|submit)|invitation to bid|invited to bid|request for proposals?|shared an invitation|addend(?:um|a)|add\s*0?\d+|asi\s*0?\d+|bids? (?:is|are|due)|bid date)\b/i.test(s(mail.subject) + '\n' + s(mail.text).slice(0, 4000));
+  } catch (e) { return false; }
+}
 async function processEventCore(evt, opts){
   opts = opts || {};
   const type = s(evt && evt.type);
@@ -1266,8 +1292,12 @@ async function processEventCore(evt, opts){
   /* patch INVMAIL: a Google routing-rule copy of mail to the owners (Owner 1 / Owner 2) / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from
      e-mail); anything else is thrown away unseen, like the e-mail-history copies. Never a lead, a bid, an order or job history. */
+  /* patch BIDCOPY (owner 12/23: "we got an email from BuildingConnected for a job … did I get that lead in the CRM?"): a bid board's invite
+     that went only to an owner's / office@'s own inbox was read for invoices and thrown away, so it never became a lead. Such a copy (the
+     sender's own domain is a bid board, an invite / addendum by _lib/subbids.js, not also sent to leads@ / bids@) takes the bid path. */
+  const boardCopy = isBoardCopy(mail, data);
   { const IM = require('./_lib/invmail.js');
-    if (IM.isCopy(data, [])) {
+    if (!boardCopy && IM.isCopy(data, [])) {
       if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
       try { await require('./_lib/owners.js').load(); } catch (e) {}   /* NONAMES: the owners' mailboxes come from the people list (by role) — read it before IM.watchedIn */
       const mk0 = require('./_lib/money-mail.js').kindOf(recipients(mail, data).filter(x => !IM.copyAddrs().includes(x)), {});   /* also sent to invoices@ / receipts@: exactly that inbox's way */
@@ -1354,7 +1384,7 @@ async function processEventCore(evt, opts){
      on the whole message, so the copy the invoices@ group hands invoices@in.grayco-cs.com looked like a history copy and was
      thrown away ("newsletter" / "not a job e-mail") with a 200 and no trace. The same e-mail twice is kept once (Message-ID). */
   const mk = require('./_lib/money-mail.js').kindOf(recipients(mail, data), mail.headers);
-  try { const CM = require('./_lib/comms.js'); if (!mk && (CM.isJournal(mail, data, recipients(mail, data)) || CM.isBccCopy(recipients(mail, data), forBids(mail, data) || forLeads(mail, data)))) { if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+  try { const CM = require('./_lib/comms.js'); if (!mk && !boardCopy && (CM.isJournal(mail, data, recipients(mail, data)) || CM.isBccCopy(recipients(mail, data), forBids(mail, data) || forLeads(mail, data)))) { if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
     /* patch SUBBLOCK: the history copy of a ⛔ blocked sub's e-mail → the quiet blocked-sub log only: never the job's e-mail
        history, a lead, a bid reply, the invoice detector or a permit — nobody told */
     { const bh0 = await blockedSender(mail);
@@ -1399,6 +1429,8 @@ async function processEventCore(evt, opts){
   /* patch EST4: leads@ carries bid invitations too (they take the bid path below); bids@ is only for subcontractors'
      bids (unless it is plainly an old-style invitation still sent to bids@) */
   const SB = require('./_lib/subbids.js');
+  if (boardCopy) { const ob = ownOrAuto(mail); if (ob) return { status: 200, body: { ok: true, ignored: ob } }; if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+    const rb = await bidPath(mail, opts); if (rb && rb.body && typeof rb.body === 'object') rb.body.via = 'an own inbox'; return rb; }   /* patch BIDCOPY: never forwarded, never an account e-mail */
   const toBids = forBids(mail, data), toLeads = forLeads(mail, data);
   /* patch LEADROUTE: an e-mail addressed to BOTH leads@ and bids@ is a lead when it reached us through leads@ (the webhook's
      own recipient) — before, being on bids@ too sent a homeowner's request down the bid path, where it was dropped */
@@ -3262,7 +3294,8 @@ exports.handler = async function(event){
       const [items, settings] = [await kvRead(KV), await kvGet(KV_SET)];
       if (items.exists === false && !items.v) { /* nothing yet */ }
       const l = liteList(items.v); l.items = bfRole(l.items, who);   /* patch BIDFULL: plan-site links for Admins only */
-      return J(200, { ok: true, lite: true, items: l.items, open: l.open, screened: liteScreened(items.v) /* patch SPAM2 */, sig: leadSigOf(items.v), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), me: { email: who.email, admin: who.admin }, at: nowIso() }, C);
+      let held; if (bfAdmin(who)) { try { held = await require('./_lib/mailguard.js').heldBids(); } catch (e) {} }   /* patch HELDBIDS: Admins only (only they can let a new sender in) */
+      return J(200, { ok: true, lite: true, held, items: l.items, open: l.open, screened: liteScreened(items.v) /* patch SPAM2 */, sig: leadSigOf(items.v), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), me: { email: who.email, admin: who.admin }, at: nowIso() }, C);
     } catch (e) { return J(502, { error: 'Could not read the lead inbox: ' + s(e && e.message) }, C); }
   }
   /* the CRM: the inbox list (+ the watcher's last run, the bid portal's state, the alert queue) */

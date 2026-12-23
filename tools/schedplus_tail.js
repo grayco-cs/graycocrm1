@@ -371,7 +371,7 @@ function panelRender(){
 var OUTDOOR_RX = /roof|site ?work|\bsite\b|excavat|grad(e|ing)|footing|foundation|concrete|slab|pour|paving|asphalt|landscap|exterior|siding|stucco|masonry|brick|gutter|fence|deck|fram(e|ing)|dirt|survey|demo(lition)?\b|dumpster|seal ?coat|striping|\bsod\b|irrigation|underground|trench|building pad|\bpad\b|pier|crane|steel erect|window install|dry.?in/i;
 function wxJobs(st){
   var by = {};
-  sched().forEach(function(r){
+  (window._gcPMNoCo && !st.pid ? window._gcPMNoCo.sched(sched()) : sched()).forEach(function(r){
     if (!live(r) || tent(r) || r.scope === 'personal' || !d10(r.date)) return;
     var pid = pidOf(r); if (!pid || (st.pid && pid !== st.pid)) return;
     var a = d10(r.date), b = endOf(r) || a; if (st.day < a || st.day > b) return;

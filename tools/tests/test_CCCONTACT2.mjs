@@ -4,7 +4,7 @@
 //      review list, NOT a job; the contact typed on the list (webhook ?proxy=review act contact) → the next sync makes the job with it;
 //      a bad contact is refused.
 //   B. the CRM: the GrayCo Photos review row has Phone / E-mail and "＋ Save and make the job" (posts act contact with the phone);
-//      🚀 Convert to job on a lead with no phone / e-mail stops with the box, saves it on the lead and goes on to Launch Job; a lead
+//      ＋ Make it a project on a lead with no phone / e-mail stops with the box, saves it on the lead and goes on to the ➕ New project form; a lead
 //      with a phone goes straight on; the money-inbox ＋ New job (NEWPROJ's ➕ New project, a data-entry form) only notes a missing phone / e-mail — "Save without" goes on (owner 11/15).
 import { createRequire } from 'module';
 import path from 'path'; import fs from 'fs';
@@ -89,7 +89,7 @@ await wait(() => document.querySelector('#gcl-drawer [data-d="convert"]'));
 await A.ev(() => document.querySelector('#gcl-drawer [data-d="convert"]').click());
 let box = await wait(() => { const o = document.getElementById('gc-lc-ov'); return o && o.textContent; }, null, 6000);
 ok('B2 Convert on a lead with no phone / e-mail → "📇 Add the customer\'s phone or e-mail first"', /Add the customer's phone or e-mail first/.test(box || ''), box);
-ok('B2 …and it did NOT go to Launch Job yet', await A.ev(() => (window._crm && window._crm.view) !== 'launchjob' && !/Launch Job/.test((document.querySelector('main h1, main h2') || {}).textContent || '')));
+ok('B2 …and the project form did NOT open yet', await A.ev(() => !document.getElementById('gc-np-ov')));
 await shot(A, 'b2_convert');
 await A.page().fill('#gc-lc-ov [data-lc="ph"]', '901-55');
 await A.ev(() => document.querySelector('#gc-lc-ov [data-lc="ok"]').click());
@@ -98,13 +98,15 @@ await A.page().fill('#gc-lc-ov [data-lc="ph"]', '(901) 555-0171');
 await A.ev(() => document.querySelector('#gc-lc-ov [data-lc="ok"]').click());
 const saved = await wait(() => { const l = window._crm.leads.find(x => x.id === 'L1'); return l && l.phone; });
 ok('B2 the phone is saved on the lead', saved === '(901) 555-0171', saved);
-const lj = await wait(() => { const v = localStorage.getItem('grayco_view') || ''; return /launchjob/.test(v) || !!document.querySelector('[data-gc-launch], #gc-launch') || /Launch Job/.test(document.body.innerText.slice(0, 4000)) ? 'yes' : null; }, null, 8000);
-ok('B2 …then it goes on to Launch Job', lj === 'yes');
+const lj = await wait(() => { return !!document.getElementById('gc-np-ov') ? 'yes' : null; }, null, 8000);
+ok('B2 …then it goes on to the ➕ New project form', lj === 'yes');
+await A.ev(() => { const x = document.querySelector('#gc-np-ov [data-np="x"]'); if (x) x.click(); });
 /* a lead with a phone: straight on, no box */
 await A.ev(() => { if (window._setView) window._setView('leads'); }); await sleep(2000);
 await A.ev(() => window._gcLeadsHub.open('L2')); await wait(() => document.querySelector('#gcl-drawer [data-d="convert"]'));
 await A.ev(() => document.querySelector('#gcl-drawer [data-d="convert"]').click()); await sleep(1200);
-ok('B3 a lead with a phone converts with no box', !await A.ev(() => !!document.getElementById('gc-lc-ov')));
+ok('B3 a lead with a phone goes on with no box', !await A.ev(() => !!document.getElementById('gc-lc-ov')));
+await A.ev(() => { const x = document.querySelector('#gc-np-ov [data-np="x"]'); if (x) x.click(); });
 /* B4 the money inbox ＋ New job */
 const nj = await A.ev(() => { const sel = document.createElement('select'); sel.setAttribute('data-gcnj-name', 'Enterprise Demo'); document.body.appendChild(sel); window.__zzNJ = window._gcNewJobFor(sel); return true; });
 await wait(() => document.querySelector('[data-np="ph"]'));

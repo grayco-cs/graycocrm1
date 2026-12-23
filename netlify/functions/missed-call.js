@@ -221,10 +221,10 @@ async function missed(p, how, extra){
     await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {});
   }
   if (textIt) {
-    /* patch CUSTQUIET: 7 PM–7 AM Central this text-back is queued for 7 AM — unless the caller has an EMERGENCY (after-hours
+    /* patch CUSTQUIET / CUST95: outside 9 AM–5 PM Central this text-back is queued for 9 AM — unless the caller has an EMERGENCY (after-hours
        "press 1", or emergency words in what they said): that reply goes now, as before */
     let emerg0 = !!extra.emergency; if (!emerg0 && s(extra.what)) { try { emerg0 = require('./_lib/emergency.js').isEmergency({ title: s(extra.what), detail: s(extra.what) }); } catch (e) {} }
-    out.text = await require('./_lib/custquiet.js').run(emerg0 ? 'emergency' : 'customer', () => sendSms(ph, s(extra.text) || TEXT));   /* patch AFTERHOURS: the after-hours wording */
+    out.text = await require('./_lib/custquiet.js').run(emerg0 ? 'emergency' : 'customer', () => sendSms(ph, s(extra.text) || TEXT), { answer: true });   /* patch AFTERHOURS: the after-hours wording */
     if (out.text && out.text.held) out.heldUntil = out.text.held.releaseAt;
     if (!out.text.ok) await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {});
   } else if (!out.text) out.text = { skipped: 'texted recently or opted out' };
@@ -409,11 +409,13 @@ async function callOrder(ev, p, qs){
     const parent = s(qs.p) || s(p.ParentCallSid), row = await logGet(parent), step = parseInt(qs.step, 10) || 0;
     const ah = isAh(row, qs);
     const what = s(row && row.what) || (ah ? 'an emergency' : row && row.choice === '2' ? 'a current customer' : 'a new project');
-    const line = SAYV + (ah ? 'GrayCo EMERGENCY call: ' : 'GrayCo call: ') + esc(clip(what, 140)) + '. Press 1 to accept.</Say>';
+    const vm2 = !ah && await require('./_lib/automations.js').isOn('call_voicemail').catch(() => false);   /* patch VMCRM: 2 = our own voicemail, never the cell phone's (an emergency always goes to the next person) */
+    const line = SAYV + (ah ? 'GrayCo EMERGENCY call: ' : 'GrayCo call: ') + esc(clip(what, 140)) + '. Press 1 to accept' + (vm2 ? ', or 2 to send them to voicemail' : '') + '.</Say>';
     return twiml('<Gather numDigits="1" timeout="6" action="' + esc(hookUrl('accept', { step, p: parent })) + '" method="POST">' + line + '<Pause length="1"/>' + line + '</Gather><Hangup/>');
   }
   if (ev === 'accept') {
     const parent = s(qs.p) || s(p.ParentCallSid);
+    if (s(p.Digits) === '2' && !isAh(await logGet(parent), qs) && await require('./_lib/automations.js').isOn('call_voicemail').catch(() => false)) { await logPut(parent, { toVm: phone10(p.To || p.Called) || 'yes' }); return twiml('<Hangup/>'); }   /* patch VMCRM */
     if (s(p.Digits) !== '1') return twiml('<Hangup/>');
     await logPut(parent, { accepted: true, acceptedStep: parseInt(qs.step, 10) || 0, acceptedBy: phone10(p.To || p.Called) });
     return twiml('');   /* connects them to the caller */
@@ -427,7 +429,7 @@ async function callOrder(ev, p, qs){
     if (['1', '2', 'direct'].indexOf(c) < 0) return twiml('<Hangup/>');   /* never text a caller who did not press 1 or 2 */
     if (/^(completed|canceled)$/i.test(s(p.CallStatus))) return finishMissed(p, row || { choice: c }, 'call order: the caller hung up while it rang', ah);
     const miss = who ? { label: who.label, name: who.name || '', at: nowIso(), step } : null;   /* patch AHORDER: this person was rung and missed it */
-    if (step + 1 < list.length) { await logPut(sid, { step: step + 1, addMissed: miss }); return dialTwiml(cfg, list, step + 1, sid, '', c, ah); }
+    if (step + 1 < list.length && !(row && row.toVm && !ah)) { await logPut(sid, { step: step + 1, addMissed: miss }); return dialTwiml(cfg, list, step + 1, sid, '', c, ah); }
     const row2 = await logPut(sid, { addMissed: miss });
     return finishMissed(p, (row2 && row2.sid ? row2 : null) || row || { what: '', choice: c, missed: miss ? [miss] : [] }, 'call order: nobody answered (' + s(p.DialCallStatus || 'no-answer') + ')', ah);
   }
@@ -775,10 +777,10 @@ async function inboundSms(p){
   else noticeNow = false;
   if (reply) { try { if (await require('./_lib/nocommtext.js').isCommercialBidNumber(ph)) { reply = ''; why = 'a commercial / bid contact — never an automatic answer (owner 12/17)'; out.autoCommercial = true; } } catch (e) {} }   /* patch NOCOMMTEXT */
   if (reply) {
-    /* patch CUSTQUIET: 7 PM–7 AM Central the automatic answer is queued for 7 AM — unless the texter reported an EMERGENCY
+    /* patch CUSTQUIET / CUST95: outside 9 AM–5 PM Central the automatic answer is queued for 9 AM — unless the texter reported an EMERGENCY
        (emergency words, the emergency answer, menu 5): that reply goes now, as before */
     let emergT = !!(rule && rule.id === 'emergency') || (menu && menu.choice === '5'); if (!emergT) { try { emergT = !!RT.topics(body).emergency; } catch (e) {} }
-    out.reply = await require('./_lib/custquiet.js').run(emergT ? 'emergency' : S.HELP.test(body) ? 'reply' : 'customer', () => sendSms(ph, reply, RT.isOurs(toNum, set, env) || lnTo ? '+1' + toNum : ''));   /* patch SMSROUTE: answered from the number they texted (patch LOCALNUMS: a local number too) */
+    out.reply = await require('./_lib/custquiet.js').run(emergT ? 'emergency' : S.HELP.test(body) ? 'reply' : 'customer', () => sendSms(ph, reply, RT.isOurs(toNum, set, env) || lnTo ? '+1' + toNum : ''), { answer: true });   /* patch SMSROUTE: answered from the number they texted (patch LOCALNUMS: a local number too) */
     if (out.reply && out.reply.held) out.replyHeldUntil = out.reply.held.releaseAt;
     if (out.reply.ok && noticeNow) { out.notice = true; await stateCas(st => { st.welcomed = st.welcomed && typeof st.welcomed === 'object' ? st.welcomed : {}; st.welcomed[ph] = at; return true; }).catch(() => {}); }   /* patch SMSCONSENT */
     if (out.reply.ok) {
@@ -903,7 +905,7 @@ exports.handler = async function(event){
   }
 };
 /* ── LSAREC (owner 11/19: "can you also have the recording for us, the voicemail or phone recording from Brittany") ──
-   Two ⚡ Automations switches, both OFF by default (an admin turns them on):
+   Two ⚡ Automations switches (recording is OFF until an admin turns it on; voicemail is ON, patch VMCRM, owner 12/23):
      · call_recording — every <Dial> of a call that came in records both sides from the moment someone answers
        (record-from-answer-dual); the caller first hears "This call may be recorded." (Tennessee is a one-party-consent
        state; the notice is good practice). Only calls that ring through the GrayCo Twilio number can be recorded — a call

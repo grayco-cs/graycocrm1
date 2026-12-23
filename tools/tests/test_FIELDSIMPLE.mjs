@@ -163,10 +163,10 @@ const home = await c.ev(() => {
   const main = [...r.querySelectorAll('[data-fs-main] > button')].map(b => b.querySelector('.l').textContent);
   const more = [...r.querySelectorAll('.gc-fs-more .gc-fs-mg > button')].map(b => b.querySelector('.l') ? b.querySelector('.l').textContent : b.textContent.trim());
   const secs = [...r.querySelectorAll('.fh-sec')].map(s => s.textContent.trim());
-  const small = [...r.querySelectorAll('[data-fs-main] > button')].filter(b => b.getBoundingClientRect().height < 44).length;
+  const small = [...r.querySelectorAll('[data-fs-main] > button'), ...document.querySelectorAll('#_gcJobPick .gc-hq-b')].filter(b => b.getClientRects().length && b.getBoundingClientRect().height < 44).length;
   return { main, more, secs, first: r.firstElementChild && r.firstElementChild.textContent.trim().slice(0, 20), small, need: [...r.querySelectorAll('.gc-pmf-need > *')].map(b => b.className) };
 });
-ok(home.main.join('|') === 'Update a job|Add photos|Snap a receipt|New estimate|Add documents|New appointment|Schedule crew / sub|Messages|Speak|Bid portal', 'the main buttons, in order (PHONEBIDEDIT 12/14: + 🏗 Bid portal)', home.main);
+ok(home.main.join('|') === 'Update a job|GrayCo Photos|Snap a receipt|New estimate|Add documents|New appointment|Schedule crew / sub|Messages|Speak|Bid portal', 'the main buttons, in order (PHONEBIDEDIT 12/14: + 🏗 Bid portal)', home.main);
 ok(/today/i.test(home.first || ''), 'Today is on top', home.first);
 ok(home.small === 0, 'every main button is at least 44 px tall');
 ok(['Work order', 'Daily log', 'To-dos', 'Punch item', 'Follow-ups', 'My week numbers', 'Jobs missing info'].every(x => home.more.includes(x)) && home.more.includes('Send a PDF estimate'), '➕ More: Work order, Daily log, To-dos, Punch item, Follow-ups, Send a PDF estimate, Bid portal, My week numbers, Jobs missing info', home.more);
@@ -375,11 +375,11 @@ ok(await c.ev(() => document.querySelectorAll('#gc-fs-sh [data-fs-td].done').len
 await p.screenshot({ path: SHOTS + 'pm_todos.png' });
 await openJob('P1');
 await c.ev(() => document.querySelector('#_gcJobDash [data-fs-j="msg"]').click()); await sleep(900);
-ok(await c.ev(() => !!document.querySelector('#gc-fs-sh[data-fs-msg="P1"] [data-fs-msgin]') && !document.getElementById('_gcJobMsgOv')), '💬 Message opens the phone thread (not the desk screen)');
-await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-tag]').click()); await sleep(200);
-await p.locator('#gc-fs-sh [data-fs-msgin]').pressSequentially('cabinets arrive at 9', { delay: 5 });
-await c.ev(() => document.querySelector('#gc-fs-sh [data-fs-msgsend]').click()); await sleep(1500);
-const jm = await c.ev(() => ({ b: document.querySelectorAll('#gc-fs-sh [data-fs-msgs] .bub').length, m: JSON.parse(localStorage.getItem('gc_job_messages') || '[]').filter(x => x.pid === 'P1' && /cabinets arrive at 9/.test(x.text)) }));
+ok(await c.ev(() => document.querySelectorAll('#_gcJobMsgOv [data-mo-way]').length === 4 && !document.querySelector('#gc-fs-sh[data-fs-msg]')), '💬 Message opens the one message box (patch MSGONE)');
+await c.ev(() => document.querySelector('#_gcJobMsgOv ._jmChip').click()); await sleep(200);
+await p.locator('#_jmText').pressSequentially('cabinets arrive at 9', { delay: 5 });
+await c.ev(() => document.querySelector('#_jmSend').click()); await sleep(1500);
+const jm = await c.ev(() => ({ b: document.querySelectorAll('#_jmThread .mo-b').length, m: JSON.parse(localStorage.getItem('gc_job_messages') || '[]').filter(x => x.pid === 'P1' && /cabinets arrive at 9/.test(x.text)) }));
 ok(jm.b >= 1 && jm.m.length === 1 && /^@/.test(jm.m[0].text) && (jm.m[0].tags || []).length === 1, 'a message with a tapped @name is saved on the job (with its tag) and shown as a bubble', jm);
 let jmc = false; for (let k = 0; k < 40; k++) { jmc = /cabinets arrive at 9/.test(JSON.stringify(H.cget('gc_job_messages') || null)); if (jmc) break; await sleep(250); }
 ok(jmc, 'the message reached the cloud');

@@ -157,9 +157,9 @@ const noDigits = x => !/\d{3}\D?\d{3}\D?\d{4}/.test(String(x.title) + ' ' + Stri
   await run();
   ok(!smsTo(PH.d).length, '8 PM → not sent (quiet hours)', smsTo(PH.d).length);
   const cd = cardFor('Dora');
-  ok(!!cd && cd.status === 'waiting' && /7:00 AM|quiet/i.test(cd.title + ' ' + cd.text), 'a waiting card says it goes at 7:00 AM', cd && cd.title);
-  T = CT('2026-12-22 07:05'); portalReset(); await run();
-  ok(smsTo(PH.d).length === 1, '7:05 AM → the welcome goes, once', smsTo(PH.d).length);
+  ok(!!cd && cd.status === 'waiting' && /9:00 AM/i.test(cd.title + ' ' + cd.text), 'a waiting card says it goes at 9:00 AM', cd && cd.title);
+  T = CT('2026-12-22 09:05'); portalReset(); await run();
+  ok(smsTo(PH.d).length === 1, '9:05 AM → the welcome goes, once', smsTo(PH.d).length);
   ok((cardFor('Dora') || {}).status === 'sent', 'its card is now a sent record', (cardFor('Dora') || {}).status);
 
   console.log('5. sent records clear themselves after a day (archived, never purged)');

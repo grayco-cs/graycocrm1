@@ -176,9 +176,15 @@ function enqueue(list, row){
   list.push(r);
   return { list: list, row: r, added: true };
 }
-function nextQueued(list, now, staleMs){
-  var t = +new Date(now || Date.now()), st = staleMs || 20 * 60e3;
-  return arr(list).filter(function(x){ return x.state === 'queued' || (x.state === 'reading' && t - +new Date(x.claimedAt || 0) > st && (x.tries || 0) < 3); })
+/* patch SERVERREAD (owner 12/23: takeoffs "ready within 4 hours after posting plans"): the server reads a queued set first (_lib/autoread.js),
+   nobody's page needed; an open CRM page takes only what the server could not (needPage, or its run died) or what waited 45 minutes. */
+var STALE = 20 * 60e3, PAGE_AFTER = 45 * 60e3;
+function dead(x, t){ return x.state === 'reading' && t - +new Date(x.claimedAt || 0) > STALE && (x.tries || 0) < 3; }
+function serverMay(x, now){ var t = +new Date(now || Date.now()); return !!x && !x.needPage && x.state === 'queued' && (x.tries || 0) < 2; }
+function pageMay(x, now){ var t = +new Date(now || Date.now()); return !!x && (dead(x, t) || (x.state === 'queued' && (!!x.needPage || t - +new Date(x.at || 0) > PAGE_AFTER))); }
+function nextQueued(list, now, staleMs, from){
+  var t = +new Date(now || Date.now()), st = staleMs || STALE;
+  return arr(list).filter(function(x){ return from === 'server' ? serverMay(x, t) : from === 'page' ? pageMay(x, t) : x.state === 'queued' || (x.state === 'reading' && t - +new Date(x.claimedAt || 0) > st && (x.tries || 0) < 3); })
     .sort(function(a, b){ return (b.first - a.first) || (a.rank - b.rank) || s(a.at).localeCompare(s(b.at)); })[0] || null;
 }
 
@@ -195,6 +201,26 @@ function estimate3d(record){
     });
   });
   return { lines: lines, total: priced ? Math.round(total * 100) / 100 : null, priced: priced, priceNeeded: needed, labor: null };
+}
+/* patch LEADPAGE (owner 12/23: "a preliminary estimate based off scope" on the lead): the same material lines, trade by trade. A line's
+   price: the approved / typed one, else the Rate Book / Products match (its source and date stay with it), else "price needed" — never
+   invented. Labor is always "Sub needed". A draft to look at, not a number anyone uses until it is approved. */
+function prelimEstimate(record){
+  var out = { trades: [], total: 0, priced: 0, priceNeeded: 0 }, T = (record && record.trades) || {};
+  Object.keys(T).forEach(function(k){
+    var tr = { k: k, name: TRADE_NAME[k] || k.charAt(0).toUpperCase() + k.slice(1), lines: [], total: 0, need: 0, labor: 'Sub needed' };
+    arr(T[k].materials).forEach(function(m){
+      if (!m || !s(m.item)) return;
+      var sg = m.suggested && isFinite(+m.suggested.unitPrice) && +m.suggested.unitPrice > 0 ? m.suggested : null, up = m.unitPrice == null || m.unitPrice === '' || !isFinite(+m.unitPrice) ? null : +m.unitPrice, from = up != null ? s(m.priceSource) : sg ? s(sg.source) : '';
+      if (up == null && sg) up = +sg.unitPrice;
+      var q = m.qty == null || m.qty === '' || !isFinite(+m.qty) ? null : +m.qty, a = up == null || q == null ? null : Math.round(up * q * 100) / 100;
+      if (a == null) { tr.need++; out.priceNeeded++; } else { tr.total += a; out.priced++; }
+      tr.lines.push({ item: s(m.item), qty: q, unit: s(m.unit), unitPrice: up, amount: a, from: from });
+    });
+    tr.total = Math.round(tr.total * 100) / 100; out.total += tr.total;
+    if (tr.lines.length || arr(T[k].items).some(function(i){ return i && !i.info; })) out.trades.push(tr);
+  });
+  out.total = out.priced ? Math.round(out.total * 100) / 100 : null; return out;
 }
 /* approved (a number anyone may use) only with approvedBy, a total > 0 and not superseded — phase 1 reads it the same way */
 function targetOk(t){ return !!(t && typeof t === 'object' && s(t.approvedBy) && +t.total > 0 && !t.superseded); }
@@ -364,7 +390,7 @@ function scopeOf(r){
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
 return { SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
-  estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
+  serverMay: serverMay, pageMay: pageMay, prelimEstimate: prelimEstimate, estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,
   canSeePrices: canSeePrices, stripPrices: stripPrices, noPriceText: noPriceText, customerPricesOf: customerPricesOf,

@@ -104,7 +104,7 @@ function factsFor(p, d, now, prevPct){
     .sort(function(a, b){ return s(a.date) < s(b.date) ? -1 : 1; });
   const logs = arr(d.logs).filter(function(x){ return pidOf(x) === pid && dayOf(x.date) >= since && dayOf(x.date) <= today && x.deleted !== true; })
     .sort(function(a, b){ return s(a.date) < s(b.date) ? -1 : 1; });
-  const updates = arr(p.updates).filter(function(u){ return dayOf(u.at) >= since; });
+  const updates = arr(p.updates).filter(function(u){ return dayOf(u.at) >= since && u.plan !== true && !/^📐 For the plan/.test(s(u.text)); });
   const pct = num(p.pct);
   return {
     job: s(p.name), customer: first(p.client), pm: s(p.pm),

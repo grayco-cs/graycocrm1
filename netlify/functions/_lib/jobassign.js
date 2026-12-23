@@ -70,6 +70,15 @@ async function index(){
 }
 function who(ix, v){ v = low(v); if (!v) return ''; if (ix.byEmail[v]) return v; if (ix.byId[v]) return ix.byId[v]; if (ix.byUid[s(v)]) return ix.byUid[s(v)]; return ix.byName[v] || ''; }
 
+/* patch NOTMINE (owner 12/23: "if the assigner assigns himself he doesn't get a message for it"): who did it — the sign-in e-mail; when the save only
+   has a name ("Pat Smith", "Pat Smith (text)", "GOOD by text — Pat Smith"), that name */
+function doer(ix, by, name){
+  const e = who(ix, by); if (e) return e; if (/@/.test(s(by))) return low(by);
+  const t = x => s(x).replace(/\s*\((?:by )?(?:text|phone|voice|himself|herself|themselves)[^)]*\)\s*$/i, '').trim();
+  for (const v of [by, name]) { const n = t(v); if (!n) continue; const h = who(ix, n) || who(ix, n.split(/\s+[—–-]\s+/).pop()); if (h) return h; }
+  return '';
+}
+
 /* ── words ── */
 function fmtDue(d, t){
   d = s(d).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return '';
@@ -99,7 +108,7 @@ async function announce(items, opts){
   for (const it of items) {
     const e = who(ix, it.email), rec = { key: it.key, role: it.role, email: e };
     if (!e) { rec.why = 'not active GrayCo staff'; out.list.push(rec); continue; }
-    const self = !!(it.by && (low(it.by) === e || who(ix, it.by) === e));
+    const by = doer(ix, it.by, it.byName), self = !!it.self || by === e;   /* patch NOTMINE */
     /* the ledger: the same person in the same role on the same job → nothing (a re-save, a stale page, a second computer) */
     let claim = false;
     try { await _D.kvCas(KEY, v => { const st = obj(v); st.told = obj(st.told); const k = it.key + '|' + it.role, last = obj(st.told[k]);
@@ -114,6 +123,7 @@ async function announce(items, opts){
     const msg = { id: 'M_ASG_' + require('crypto').createHash('sha256').update(it.key + '|' + it.role + '|' + e + '|' + at).digest('hex').slice(0, 14),
       pid: s(it.pid) || it.key, authorId: 'job-assign', authorName: 'Job assignments', text: noticeText(it, name), tags: [uid || e],
       mentions: [{ id: uid, e, n: name }], notify: [{ id: uid, e, n: name, why: 'mention' }], at, source: 'job-assign', link: it.link, role: ROLE[it.role] };
+    if (by) msg.by = by;   /* patch NOTMINE: the person who assigned it never gets it */
     if (it.bidJobId) msg.bidJobId = s(it.bidJobId);
     if (s(it.leadId)) { msg.leadId = s(it.leadId); msg.onLead = s(it.leadId); }   /* patch BIDDATE: a lead's notice files on the lead's thread (not "Unsorted — pick a job") */
     if (it.dueCheck) msg.dueCheck = true;
@@ -173,7 +183,8 @@ async function leadNotice(lead, assigneeEmail, o){
   lead = obj(lead); o = o || {}; const id = s(lead.id); if (!id || !s(assigneeEmail)) return { told: 0 };
   const est = !!s(lead.estimator) && (low(lead.estimatorEmail) === low(assigneeEmail) || !s(lead.pm) || o.est === true);
   const link = site() + '/#leads&lead=' + encodeURIComponent(/^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id);
-  const res = await announce([{ key: 'lead:' + id, role: est ? 'est' : 'pm', email: low(assigneeEmail), title: s(lead.name || lead.title), where: 'the lead', due: dueOf(lead.bidDue || lead.bidDueDate), dueCheck: dueDoubt(lead), leadId: id,
+  const pa = obj(lead.pmAssign), self = pa.role === 'self' && low(pa.email) === low(assigneeEmail) && (!s(o.by) || low(o.by) === low(assigneeEmail));   /* patch NOTMINE: he took it himself */
+  const res = await announce([{ self, key: 'lead:' + id, role: est ? 'est' : 'pm', email: low(assigneeEmail), title: s(lead.name || lead.title), where: 'the lead', due: dueOf(lead.bidDue || lead.bidDueDate), dueCheck: dueDoubt(lead), leadId: id,
     link, pid: id, by: low(o.by), byName: s(o.byName || lead.assignedBy), noText: true, said: (() => { try { return require('./leadinfo.js').short(lead, 240); } catch (e) { return ''; } })() }]);   /* LEADINFO */
   try { res.preBidSchedule = await require('./prebid.js').scheduleLead(lead); } catch (e) {}   /* patch PREBID (owner 12/10): its pre-bid meeting → the assignee's + Owner 2's schedule (no message) */
   return res;

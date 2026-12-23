@@ -14,6 +14,8 @@ exports.handler = async function(){
   const out = {};
   try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {}   /* patch MKTTRENDS: platform keys entered in the CRM (sealed) */
   const AUTO = require('./_lib/automations.js');   /* patch AUTOPANEL */
+  try { out.holposts = (await AUTO.gate('mkt_holposts')) || await require('./_lib/holpost.js').scheduled({}); } catch (e) { out.holpostsError = String(e && e.message || e); }   /* patch HOLPOST: holiday posts → ✅ Approvals */
+  try { out.dailyposts = (await AUTO.gate('mkt_dailyposts')) || await require('./_lib/dailypost.js').make({}); } catch (e) { out.dailypostsError = String(e && e.message || e); }   /* patch POSTCAL: a ready post for every day, two weeks ahead (drafts only) */
   try { out.due = (await AUTO.gate('scheduled_posts')) || await L.runDue({ budgetMs: 17000 }); } catch (e) { out.dueError = String(e && e.message || e); }
   try { out.retry = await require('./_lib/mkttrends.js').surfaceFailures(); } catch (e) { out.retryError = String(e && e.message || e); }   /* patch MKTTRENDS: a failed post comes back on ✅ Approvals (Approve = retry) */
   try { out.autopilot = (await AUTO.gate('mkt_autopilot')) || await L.autopilot({}); } catch (e) { out.autopilotError = String(e && e.message || e); }

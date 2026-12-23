@@ -174,6 +174,8 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
   ok(!SMS.length && !MAIL.length, 'jobs entered as Estimating: nothing goes (CUSTTEXT3, owner 12/17: automatic only when something happens)', SMS.map(x => x.To));
   const sign = id => { projects.find(p => p.id === id).contractSignedAt = iso(T); };
   T += 10 * 60e3; ['P-h', 'P-i', 'P-p', 'P-u'].forEach(sign); r = await run();   /* … they sign → the ONE welcome */
+  ok(SMS.length === 1 && MAIL.length === 1, 'four at the same moment: ONE goes now, the others spread out (owner 12/23: never a mass text)', { to: SMS.map(x => x.To) });
+  for (let i = 0; i < 4; i++) { T += 5 * 60e3; r = await run(); }
   /* patch GCNOTEXT (owner 12/10): a GC / commercial customer is never texted and gets no separate welcome e-mail (the link goes with our bid) */
   const who = [['9015558101', 'hanna@example.com', 'homeowner'], ['9015558102', 'ira@example.com', 'insurance'], ['9015558103', 'office@parkline.example', 'pm'], ['9015558105', 'uma@example.com', '']];
   ok(SMS.length === 4 && MAIL.length === 4 && who.every(([p, e]) => smsTo(p).length === 1 && mailTo(e).length === 1), '4 new customers → exactly one text + one e-mail each, to their own number / address, nobody else', { to: SMS.map(x => x.To), mail: MAIL.map(x => x.to) });
@@ -193,6 +195,8 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
   addAppt('S-h2', { pid: 'P-h3', date: '2027-01-07', time: '10:00', address: '8 Home St', assignee: 'Pat Miller', assigneeEmail: EM.pat }); addJob('P-h3', 'Home Porch', 'C-h', 'estimating', { pm: 'Pat Miller' });
   addAppt('S-g3', { pid: 'P-g3', date: '2027-01-07', time: '11:00', address: '6 Granite Way', assignee: 'Pat Miller', assigneeEmail: EM.pat }); addJob('P-g3', 'Granite Annex', 'C-g', 'estimating', { pm: 'Pat Miller' });
   r = await run();
+  ok(!SMS.length, 'she had her welcome today: one automatic message a day (owner 12/23)', SMS.map(x => x.To));
+  T = CT('2027-01-06 09:05'); r = await run(); T += 5 * 60e3; r = await run();
   ok(smsTo('9015558101').length === 1 && /^GrayCo: your appointment is set for /.test(smsTo('9015558101')[0].Body) && /Your new project Home Porch is in your portal: https:\/\/portal\.grayco-cs\.com\/#t=/.test(smsTo('9015558101')[0].Body), 'a homeowner\'s next job with an appointment → the appointment notice, with that job\'s portal link', SMS);
   ok(!smsTo('9015558104').length && !mailTo('pm@granitegc.example').length && SMS.length === 1, 'a GC\'s next job with an appointment → still no text (GCNOTEXT)', { to: SMS.map(x => x.To), mail: MAIL.map(x => x.to) });
 
@@ -200,9 +204,10 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
   SMS.length = 0; MAIL.length = 0; T = CT('2027-01-06 21:00');
   addCust('C-n', 'Nora Night Insured', '9015558201', 'nora@example.com', 'insurance'); addJob('P-n', 'Nora Fire', 'C-n', 'estimating', { pm: 'Pat Miller', contractSignedAt: iso(T) });
   r = await run();
-  ok(!SMS.length && !MAIL.length && (store().items || []).some(i => i.custId === 'C-n' && i.status === 'held' && i.releaseAt === iso(CT('2027-01-07 07:00'))), '9 PM: held for 7:00 AM', (store().items || []).filter(i => i.custId === 'C-n'));
-  T = CT('2027-01-07 07:05'); r = await run();
-  ok(smsTo('9015558201').length === 1 && SAYS.insurance.test(smsTo('9015558201')[0].Body) && mailTo('nora@example.com').length === 1, '7:05 AM: the insurance welcome goes, once', SMS.map(x => x.Body));
+  ok(!SMS.length && !MAIL.length && (store().items || []).some(i => i.custId === 'C-n' && i.status === 'held' && i.releaseAt === iso(CT('2027-01-07 09:00'))), '9 PM: held for 9:00 AM (owner 12/23: customers 9 to 5)', (store().items || []).filter(i => i.custId === 'C-n'));
+  T = CT('2027-01-07 07:05'); r = await run(); ok(!SMS.length, '7:05 AM: nothing yet', SMS.map(x => x.Body));
+  T = CT('2027-01-07 09:05'); r = await run();
+  ok(smsTo('9015558201').length === 1 && SAYS.insurance.test(smsTo('9015558201')[0].Body) && mailTo('nora@example.com').length === 1, '9:05 AM: the insurance welcome goes, once', SMS.map(x => x.Body));
   SMS.length = 0; MAIL.length = 0; T = CT('2027-01-09 11:00');
   addCust('C-w', 'Westgate Builders', '9015558301', 'pm@westgate.example', 'General Contractor'); addJob('P-w', 'Westgate Clinic', 'C-w', 'estimating', { pm: 'Pat Miller', contractSignedAt: iso(T) });
   r = await run(); ok(!SMS.length && !MAIL.length, 'Saturday: the GC welcome waits');

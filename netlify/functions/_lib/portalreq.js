@@ -305,9 +305,13 @@ async function queueCard(req, p, data){
   const ok = await C.queueApproval({ id: 'appr_preq_' + req.id, kind: req.kind === 'project' ? 'preq_project' : 'preq_change', title: title, pid: s(p.id), jobName: s(p.name), pm: pm, to: '', channel: 'portal',
     subject: (req.kind === 'project' ? 'New project request: ' : 'Change request: ') + clip(req.text, 100), html: cardHtml(req, p), attachments: [], pmEsc: true,
     priority: em ? 'urgent' : req.urgency === 'soon' ? 'high' : 'normal', meta: { preq: req.id, kind: req.kind, urgency: req.urgency, portal: req.portal, leadId: s(req.leadId) || undefined } });
-  /* a phone push to the PM and the office (best effort; e-mail is not needed — it is on their To-Do) */
+  /* patch PORTALREPLY: the customer's words go in the job's portal thread and to the PM's phone (a text he can answer); no push to him on top of it */
+  const calm = !!(req.pmx && req.pmx.type === 'emergency' && req.pmx.asap !== true);   /* owner 12/22 (ASAPONLY): a 24 to 48 hour service call is no emergency text, whatever words they typed: it waits for 7 AM */
+  let told = null; try { told = await require('./portalsaid.js').said(p, (em && !calm ? '🚨 ' : '') + (req.pmx ? pmTitle(req) + ': ' : req.kind === 'project' ? '🏗 Work request (' + (WORK[req.workType] || WORK.other).label + '): ' : '➕ Change request: ') + s(req.text) + (req.where && s(req.text).indexOf(s(req.where)) < 0 ? ' (' + s(req.where) + ')' : ''),
+    { by: req.by, customer: clip(req.by, 40), noReply: req.portal === 'gc', calm: calm }); } catch (e) {}
+  /* a phone push to the office (and to the PM when the text did not reach him; e-mail is not needed — it is on their To-Do) */
   try {
-    const to = [pm && pm.email].concat(C.officeEmails(data)).filter(okEmail);
+    const to = [told && told.pmTold ? '' : pm && pm.email].concat(C.officeEmails(data)).filter(okEmail);
     if (to.length) await C.pushTo(to.filter(function(v, i, a){ return a.indexOf(v) === i; }), { title: title, body: clip(req.text, 120), tag: 'preq-' + req.id });
   } catch (e) {}
   return ok;
@@ -558,7 +562,7 @@ async function staff(body, who){
     let a = null; try { a = await C.approvalAction({ op: 'approve', id: aqId }, who); } catch (e) { a = null; }
     const o = a && a.out ? a.out : {};
     if (o.ok && o.scheduled) await change(req.id, function(x){ const r = decline ? x.decline : arr(x.replies).find(function(y){ return y.id === rid; }); if (r && r.state === 'waiting') { r.state = 'scheduled'; r.releaseAt = s(o.releaseAt); } });
-    const say = o.ok && o.sent ? '✅ In their portal now.' : o.ok && o.scheduled ? (o.say || '⏰ Scheduled for 7:00 AM — customers don\'t get posts or texts 7 PM–7 AM') : '⏳ On ✅ Approvals — it shows in their portal once approved.';
+    const say = o.ok && o.sent ? '✅ In their portal now.' : o.ok && o.scheduled ? (o.say || '⏰ Scheduled — nothing is posted or sent to customers at night') : '⏳ On ✅ Approvals — it shows in their portal once approved.';
     return out(200, { ok: true, sent: !!o.sent, scheduled: !!o.scheduled, waiting: !(o.ok && (o.sent || o.scheduled)), say: say, approvalId: aqId });
   }
   return out(400, { ok: false, error: 'Bad request' });

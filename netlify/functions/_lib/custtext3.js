@@ -38,8 +38,8 @@ function centralParts(ms){
   const o = {}; f.formatToParts(new Date(ms)).forEach(function(p){ o[p.type] = p.value; });
   return { day: o.year + '-' + o.month + '-' + o.day, hour: Number(o.hour) % 24 };
 }
-/* 7:00 AM – 5:59 PM Central (owner: hold until 7 AM, nothing after 6 PM) */
-function inWindow(ms){ return !require('./custquiet.js').textQuiet(ms); }   /* patch TEXTWINDOW: the one 7 AM–6 PM rule for automatic customer texts */
+/* 9:00 AM – 4:59 PM Central (patch CUST95, owner 12/23: "9-5 max") */
+function inWindow(ms){ return !require('./custquiet.js').textQuiet(ms); }
 function ymd(v){ const t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10); const m = Date.parse(t); return isFinite(m) ? centralParts(m).day : ''; }
 function daysBetween(a, b){ return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / DAY); }
 function fill(t, o){ return t.replace(/\{(\w+)\}/g, function(m, k){ return k === 'link' && o[k] == null ? m : o[k] == null ? '' : String(o[k]); }); }   /* {link} is filled at send time */
@@ -94,7 +94,7 @@ async function textOne(o){
   const text = o.text.split('{link}').join(link || 'portal.grayco-cs.com');
   let r;
   /* one of the main 5 (owner 12/17): no January / approval card, passes data-entry mode; quiet hours / STOP / caps still apply */
-  try { r = await CQ.run('customer', function(){ return CR.sendText(phone, text, o.p.id); }, { mainFive: o.kind + ':' + o.key }); }
+  try { r = await CQ.run('customer', function(){ return CR.sendText(phone, text, o.p.id); }, { mainFive: o.kind + ':' + o.key, pid: s(o.p.id), cust: s(o.p.customerId) }); }
   catch (e) { r = { ok: false, why: s(e && e.message) }; }
   if (r && r.held) return { held: true };
   if (!r || !r.ok) { if (!/STOP|declined/i.test(s(r && r.why))) await unclaim(o.key); return { skipped: 'not sent: ' + s(r && r.why) }; }

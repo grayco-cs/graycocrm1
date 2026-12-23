@@ -319,9 +319,9 @@ await t('8 only their own job: the other customer\'s link / session never opens 
   const iv = await call('portal', { action: 'invoice', id: 'INVS2', projectId: S.pid }, { 'x-portal-session': s2 }); assert.ok(iv.status === 404);
   const ms = await call('portal-access', { action: 'c-msgs', projectId: S.pid }, { 'x-portal-session': s2 }); assert.ok(!JSON.stringify(ms.data).includes('driveway'));
 });
-await t('8 CUSTQUIET: 7 PM–7 AM Central nothing goes to a customer — a customer e-mail is held, a PM post made then shows from 7 AM', async () => {
+await t('8 CUSTQUIET: outside 9 AM–5 PM Central nothing goes to a customer (owner 12/23) — a customer e-mail is held, a PM post made then shows from 7 AM', async () => {
   const CQ = require(W.FNDIR + '/_lib/custquiet.js');
-  assert.strictEqual(CQ.quiet(Date.parse('2026-11-03T02:30:00Z')), true); assert.strictEqual(CQ.quiet(Date.parse('2026-11-02T18:00:00Z')), false); assert.strictEqual(CQ.quiet(Date.parse('2026-11-03T12:59:00Z')), true); assert.strictEqual(CQ.quiet(Date.parse('2026-11-03T13:00:00Z')), false);
+  assert.strictEqual(CQ.quiet(Date.parse('2026-11-03T02:30:00Z')), true); assert.strictEqual(CQ.quiet(Date.parse('2026-11-02T18:00:00Z')), false); assert.strictEqual(CQ.quiet(Date.parse('2026-11-03T14:59:00Z')), true); assert.strictEqual(CQ.quiet(Date.parse('2026-11-03T15:00:00Z')), false);
   W.setAt('2026-11-03T02:30:00Z'); W.resetCaches();
   const p = W.get('projects'); p[0].portalPosts.push({ id: 'post_night', at: new Date(Date.now()).toISOString(), by: S.pm.name, text: 'Night post' }); W.put('projects', p);
   let v = (await call('portal', { action: 'view' }, L())).data; assert.ok(!v.posts.some(x => x.id === 'post_night'), 'hidden at night');

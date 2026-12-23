@@ -45,47 +45,17 @@ When `AYRSHARE_API_KEY` is set, the CRM uses Ayrshare for every network and igno
 
 ## Option B (free): connect each network yourself
 
-### B1. Facebook Page + Instagram: your own Meta app
+### B1. Facebook Page + Instagram: one key
 
-You only make this app for GrayCo's own Page. While it stays in **development mode** with you as its admin, it can post to your own Page and Instagram without Meta's "App Review".
+The steps are in the CRM: **Marketing → Platform connections → Facebook Page** (admins). In short:
 
-1. Go to <https://developers.facebook.com>, log in with the Facebook account that is an admin of the GrayCo Page, and click **Get started** to register as a developer (free).
-2. Click **My Apps → Create app** and make these choices:
-   - **Use case:** *Other*.
-   - **App type:** *Business*.
-   - **Name:** *GrayCo CRM Poster*.
-   - **Contact e-mail:** yours.
-3. In the app, open **App roles → Roles** and check that you are listed as **Administrator**.
-4. Open the **Graph API Explorer** at <https://developers.facebook.com/tools/explorer/>.
-5. Make a token:
-   - At the top right, pick your app.
-   - Under **User or Page**, pick **Get User Access Token**.
-   - Tick these permissions: `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `read_insights`, `instagram_basic`, `instagram_content_publish`, `business_management`.
-   - Click **Generate Access Token** and allow everything for the GrayCo Page and Instagram.
-6. Make that token long-lived:
-   - Open the **Access Token Debugger** at <https://developers.facebook.com/tools/debug/accesstoken/>.
-   - Paste the token, click **Debug**, then **Extend Access Token**.
-   - Copy the new long-lived token.
-7. Get the **Page token**, which is the one the CRM needs:
-   - Back in the Graph API Explorer, paste the long-lived token in the token box.
-   - In the request box, type `me/accounts` and click **Submit**.
-   - Find the GrayCo Page in the answer and copy two values:
-     - `id`: this is your **`META_PAGE_ID`**.
-     - `access_token`: this is your **`META_PAGE_TOKEN`**. A Page token made from a long-lived user token does not expire.
-8. Get the **Instagram id**:
-   - In the request box, type `<META_PAGE_ID>?fields=instagram_business_account`.
-   - Copy the `id` inside `instagram_business_account`. This is your **`META_IG_USER_ID`**.
-9. In Netlify, add these three variables:
+1. Make an app at <https://developers.facebook.com/apps/creation/> with *Manage everything on your Page* and *Manage messaging & content on Instagram*, in the GrayCo business.
+2. Switch the app to **Live**. While an app is in development mode, only its own admins see what it posts.
+3. In <https://business.facebook.com/settings/system-users> add a System user (Admin) and give it the Page, the Instagram account and the app.
+4. Generate a token that **never** ends, with `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `instagram_basic`, `instagram_content_publish`, `business_management`.
+5. Paste it in the CRM and press **Link Facebook + Instagram**. The CRM finds the Page and the Instagram account, and keeps the key sealed on the server.
 
-   | Variable | Value |
-   |---|---|
-   | `META_PAGE_ID` | the Page id from step 7 |
-   | `META_PAGE_TOKEN` | the Page access token from step 7 |
-   | `META_IG_USER_ID` | the Instagram id from step 8 |
-
-10. Redeploy. **Marketing → Social posts** shows 📘 Facebook and 📸 Instagram as *connected*.
-
-If Facebook ever says the token is invalid (for example, you changed your Facebook password), repeat steps 5–7 and replace `META_PAGE_TOKEN`.
+If Facebook ever says the token is invalid, make a new one (step 4) and paste it again. `META_PAGE_ID`, `META_PAGE_TOKEN` and `META_IG_USER_ID` on Netlify still work and win over the key in the CRM.
 
 ### B2. Google Business Profile posts (and reviews)
 

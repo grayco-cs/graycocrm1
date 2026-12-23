@@ -16,7 +16,7 @@ var S = {
   en: { hello: 'Your properties', projects1: '{n} project', projectsN: '{n} projects', props1: '{n} property', propsN: '{n} properties', reqWork: '＋ Request work', reqTurn: '＋ Unit turn',
     board: '💬 Message board', profile: '👤 Profile & budget', myReq: 'Your requests', noReq: 'No requests yet. Tap ＋ Request work or ＋ Unit turn — add photos right from your phone.',
     showAll: 'Show all {n}', reviewing: 'Requested — GrayCo is reviewing', declined: 'Not possible', jobSet: 'Job set up', estimate: 'Estimate being prepared', urgent: '🚨 Emergency', soon: 'Soon',
-    noJobs: 'No projects here yet.', other: 'Other addresses', units: '{n} units', next: '{w}: {d}', start: 'Start', finish: 'Finish', open1: '{n} open request', openN: '{n} open requests', msgs: 'new message',
+    sjH: '🧰 Small jobs', sjAct: 'Active', sjDone: 'Completed', sjOn: 'Scheduled {d}', sjFin: 'Finished {d}', sjAll: 'Show all {n}', noJobs: 'No projects here yet.', other: 'Other addresses', units: '{n} units', next: '{w}: {d}', start: 'Start', finish: 'Finish', open1: '{n} open request', openN: '{n} open requests', msgs: 'new message',
     addProps: 'Add your properties (name, buildings, units) in 👤 Profile so your projects group by property.', loading: 'Loading your properties…', loadFail: 'Could not load — check your signal and try again.', retry: 'Try again',
     close: 'Close', cancel: 'Cancel', save: 'Save', saving: 'Saving…', saved: '✓ Saved', send: 'Send request', sending: 'Sending…', sendingPhotos: 'Sending photos… {i} of {n}', done: 'Done',
     property: 'Property', pickProp: 'Pick the property…', building: 'Building', unit: 'Unit', unitReq: 'Unit (required)', need: 'What is needed?', pick: 'Pick one…', details: 'Details', phDetails: 'What do you need? A few words is fine.',
@@ -36,7 +36,7 @@ var S = {
   es: { hello: 'Sus propiedades', projects1: '{n} proyecto', projectsN: '{n} proyectos', props1: '{n} propiedad', propsN: '{n} propiedades', reqWork: '＋ Pedir trabajo', reqTurn: '＋ Preparar unidad',
     board: '💬 Tablero de mensajes', profile: '👤 Perfil y presupuesto', myReq: 'Sus solicitudes', noReq: 'Todavía no hay solicitudes. Toque ＋ Pedir trabajo o ＋ Preparar unidad — agregue fotos desde su teléfono.',
     showAll: 'Ver las {n}', reviewing: 'Solicitado — GrayCo lo está revisando', declined: 'No es posible', jobSet: 'Trabajo creado', estimate: 'Preparando el presupuesto', urgent: '🚨 Emergencia', soon: 'Pronto',
-    noJobs: 'Todavía no hay proyectos aquí.', other: 'Otras direcciones', units: '{n} unidades', next: '{w}: {d}', start: 'Inicio', finish: 'Fin', open1: '{n} solicitud abierta', openN: '{n} solicitudes abiertas', msgs: 'mensaje nuevo',
+    sjH: '🧰 Trabajos pequeños', sjAct: 'Activos', sjDone: 'Terminados', sjOn: 'Programado {d}', sjFin: 'Terminado {d}', sjAll: 'Ver los {n}', noJobs: 'Todavía no hay proyectos aquí.', other: 'Otras direcciones', units: '{n} unidades', next: '{w}: {d}', start: 'Inicio', finish: 'Fin', open1: '{n} solicitud abierta', openN: '{n} solicitudes abiertas', msgs: 'mensaje nuevo',
     addProps: 'Agregue sus propiedades (nombre, edificios, unidades) en 👤 Perfil para agrupar sus proyectos.', loading: 'Cargando sus propiedades…', loadFail: 'No se pudo cargar — revise su señal e intente otra vez.', retry: 'Intentar otra vez',
     close: 'Cerrar', cancel: 'Cancelar', save: 'Guardar', saving: 'Guardando…', saved: '✓ Guardado', send: 'Enviar solicitud', sending: 'Enviando…', sendingPhotos: 'Enviando fotos… {i} de {n}', done: 'Listo',
     property: 'Propiedad', pickProp: 'Escoja la propiedad…', building: 'Edificio', unit: 'Unidad', unitReq: 'Unidad (obligatorio)', need: '¿Qué se necesita?', pick: 'Escoja uno…', details: 'Detalles', phDetails: '¿Qué necesita? Unas palabras están bien.',
@@ -212,7 +212,7 @@ function paint(){
   if (groups.length === 1) { propPage(groups[0], false); return; }
   var rows = [h('h2', { class: 'pmx-h2', text: T('yourProps') })];
   groups.forEach(function(g){
-    var un = g.id ? Number((D.unread || {})[g.id]) || 0 : 0, live = g.jobs.filter(function(x){ return !x.done; }).length, sg = 0, m = 0, mine = plansOf(g), np = mine.filter(function(x){ return x.plan; }).length;
+    var un = g.id ? Number((D.unread || {})[g.id]) || 0 : 0, live = g.jobs.reduce(function(a, x){ return a + (x.small && x.small.length ? x.small.filter(function(w){ return !w.done; }).length : x.done ? 0 : 1); }, 0), sg = 0, m = 0, mine = plansOf(g), np = mine.filter(function(x){ return x.plan; }).length;
     g.jobs.forEach(function(x){ sg += toSign(x.id); m += unreadMsgs(x.id); });
     rows.push(h('button', { type: 'button', class: 'pmx-apt', 'data-pmx-open': g.key, on: { click: function(){ CURG = g.key; showAllPlans = false; paint(); try { window.scrollTo(0, 0); } catch (e) {} } } }, [
       h('span', { class: 'g' }, [h('b', { text: '🏢 ' + g.name }), h('span', { class: 'pmx-note', text: [g.loose ? '' : g.addr, g.units ? T('units', { n: g.units }) : ''].filter(Boolean).join(' · ') }),
@@ -221,6 +221,16 @@ function paint(){
   });
   MAIN.appendChild(card(rows, { 'data-pmx-list': '1' }));
 
+  /* patch ACCTBOARD: every small job here with its own status, active ones first, all in one spot */
+  function smallBox(g){
+    var L = []; g.jobs.forEach(function(j){ (j.small || []).forEach(function(w){ L.push({ w: w, j: j }); }); }); if (!L.length) return [];
+    var es = lang() === 'es', ES = { Received: 'Recibido', Scheduled: 'Programado', 'In progress': 'En curso', Done: 'Terminado', Invoiced: 'Facturado', Paid: 'Pagado', 'Moved to its own project': 'Ahora es un proyecto' };
+    var row = function(x){ var w = x.w, when = w.done ? (w.doneAt ? T('sjFin', { d: dt(w.doneAt) }) : '') : w.scheduled ? T('sjOn', { d: dt(w.scheduled) }) : '';
+      return h('button', { type: 'button', class: 'pmx-job' + (w.done ? ' done' : ''), 'data-pmx-small': w.id, style: 'min-height:52px;width:100%', on: { click: function(){ O.open(x.j.id, 'home'); } } }, [h('b', { text: (w.unit ? w.unit + ': ' : '') + w.title }), h('span', { class: 'pmx-row' }, [h('span', { class: 'pmx-pill' + (w.done ? ' g' : ''), text: es ? ES[w.status] || w.status : w.status }), when ? h('span', { class: 'pmx-note', text: when }) : null])]); };
+    var part = function(k, l){ if (!l.length) return null; var box = h('div', { class: 'pmx-grid' }, l.slice(0, 8).map(row)), out = [h('div', { class: 'pmx-note', style: 'font-weight:700;margin:8px 0 6px', 'data-pmx-smallh': k, text: T(k) + ' (' + l.length + ')' }), box];
+      if (l.length > 8) { var b = h('button', { type: 'button', class: 'pmx-back', text: T('sjAll', { n: l.length }), on: { click: function(){ l.slice(8).forEach(function(x){ box.appendChild(row(x)); }); b.remove(); } } }); out.push(b); } return h('div', {}, out); };
+    return [h('h3', { class: 'pmx-h3', text: T('sjH') }), part('sjAct', L.filter(function(x){ return !x.w.done; })), part('sjDone', L.filter(function(x){ return x.w.done; }).sort(function(a, b){ return a.w.doneAt < b.w.doneAt ? 1 : -1; }))].filter(Boolean);
+  }
   /* one apartment: its buttons, 📋 plan, 📄 documents, 🏗 jobs */
   function propPage(g, back){
     var un = g.id ? Number((D.unread || {})[g.id]) || 0 : 0, pick = g.id ? 'pm:' + g.id : '', list = plansOf(g), plans = list.filter(function(x){ return x.plan; }), docs = list.filter(function(x){ return !x.plan; });
@@ -234,6 +244,7 @@ function paint(){
     if (g.id) kids.push(h('button', { type: 'button', class: 'pmx-col', 'data-pmx-colors': g.id, text: '🎨 ' + (specText(g.specs, 3) || T('colNone')), on: { click: function(){ colors(g.id); } } }));   /* patch PMCARE */
     var pb = planBox(plans, 'plans', g.id || 'addr'), db = planBox(docs, 'docs', g.id || 'addr');
     if (pb) kids.push(pb); if (db) kids.push(db);
+    smallBox(g).forEach(function(x){ kids.push(x); });
     kids.push(h('h3', { class: 'pmx-h3', text: T('jobsH') }));
     var grid = h('div', { class: 'pmx-grid' });
     g.jobs.sort(function(a, b){ return (a.done ? 1 : 0) - (b.done ? 1 : 0) || String(a.next || '9').localeCompare(String(b.next || '9')); }).forEach(function(j){

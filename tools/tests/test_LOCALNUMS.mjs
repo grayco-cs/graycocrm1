@@ -86,6 +86,7 @@ try {
 
   /* 2. the "📱 Text them" bar: Sending from */
   await O.ev(() => { document.querySelectorAll('.gc-adm-ov,#_gcJobPick,#_gcJobDash').forEach(o => o.remove()); window._gcOpenJobMessages('P662'); });
+  await O.page().click('#_gcJobMsgOv [data-mo-way="text"]');   /* patch MSGONE: 📱 Text is one of the box's four choices */
   const lab = await H.waitFor(O, () => { const e = document.querySelector('#_gcJobMsgOv .gctx-bar .gctx-from'); return e && e.textContent; }, null, 20000);
   ok(/^📱 Sending from \(662\) 555-0101 · MS North MS local number$/.test(lab || ''), 'the text bar of a 662 customer: "📱 Sending from (662) 555-0101 · MS North MS local number"', lab);
   await shot(O, 'localnums_bar');

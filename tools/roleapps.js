@@ -159,6 +159,7 @@ var A = {
   match:     { ic: '🧾', l: 'Invoices to match', show: function(){ return !!(W._gcMoney && W._gcMoney.openNeeds); }, n: function(){ return needs().length; }, run: function(){ W._gcMoney.openNeeds(); } },
   todo:      { ic: '☑', l: "Today's to-dos", view: 'todo', n: todoN, run: function(){ go('todo'); } },
   receipt:   { ic: '🧾', l: 'Snap a receipt', show: function(){ return typeof W._gcFieldLogExpense === 'function'; }, run: function(){ W._gcFieldLogExpense(); } },
+  accts:     { ic: '🏢', l: 'Running accounts', view: 'accts', show: function(){ try { return typeof W._gcAcctCanSee === 'function' && !!W._gcAcctCanSee(); } catch (e) { return false; } }, run: function(){ go('accts'); } },   /* patch ACCTBOARD */
   maint:     { ic: '🛠', l: 'Maintenance', view: 'maint', show: function(){ try { return typeof W._gcMaintCanSee === 'function' && !!W._gcMaintCanSee(); } catch (e) { return false; } }, run: function(){ go('maint'); } },   /* patch MAINTTAB's tab (admin / office / PM) */
   search:    { ic: '🔍', l: 'Search', show: function(){ return typeof W._gcUniversalSearch === 'function'; }, run: function(){ W._gcUniversalSearch(); } }
 };

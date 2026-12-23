@@ -672,7 +672,9 @@ async function notify(o){
   /* ASGTEXT (owner 12/22: "new google leads text assigned person after the admin or office assigns him to it"; replaces LSATEXT2's exception): a new
      Google lead texts nobody until it is given to someone — the admins get the 🔔, the office its To-Do; pmAssignText texts the person it is given
      to. An emergency still texts at once. */
-  if (o.newLead && !o.emergency && o.lsaNew) { const asg = (Array.isArray(o.newLead.assignees) ? o.newLead.assignees : []).map(low), drop = want.filter(e => asg.indexOf(low(e)) < 0); if (drop.length) { want = want.filter(e => asg.indexOf(low(e)) >= 0); out.skipped.notAssigned = drop;
+  /* GOOGLEADM (owner 12/23: "Google leads are supposed to text the admin we have to qualify them"): … and at arrival the admins (role Admin, _lib/owners.js) are
+     texted again, to qualify it — GOOD / BAD by code; nobody else until it is given to them. Their quiet hours (9 PM – 7 AM) hold it. */
+  if (o.newLead && !o.emergency && o.lsaNew) { const asg = (Array.isArray(o.newLead.assignees) ? o.newLead.assignees : []).map(low).concat(lsaTextTo(pp)), drop = want.filter(e => asg.indexOf(low(e)) < 0); if (drop.length) { want = want.filter(e => asg.indexOf(low(e)) >= 0); out.skipped.notAssigned = drop;
     /* the code still works from an admin's phone (GOOD <code> <PM> / BAD <code> <why>, read off the 🔔) — only with the code */
     if (!o.dry && o.lsa && o.lsa.leadId) await _D.kvCas(SKEY, v => { const st = loadState(v), at = new Date(now()).toISOString(); drop.forEach(e => { const ph = R[e] && phone10(R[e].phone); if (!ph) return; const l = arr(st.lsa[ph]).filter(y => y.leadId !== o.lsa.leadId); l.push(Object.assign({ at }, o.lsa, { codeOnly: true, adminsOnly: true })); st.lsa[ph] = l.slice(-12); }); return st; }).catch(() => {});
     if (!o.dry && o.lsaNew !== 'call') { const lid = s((o.lsa && o.lsa.leadId) || o.leadId); try { await require('./stafftext.js').bell(drop.filter(e => /@/.test(e)), { kind: 'a_lead', key: 'newlead:' + lid + '|' + s(o.thread), title: s(o.text), link: /^https?:/.test(s(o.link)) ? s(o.link) : 'https://' + s(o.link) }); } catch (e) {} } } }
@@ -740,7 +742,7 @@ async function notify(o){
       if (o.daily) { const dk = e + '|' + thread; if (st.daily[dk] === day) { skip.daily.push(e); return; } st.daily[dk] = day; }
       if (o.isDigest) { /* the daily digest itself: no guard */ } else
       /* QUIETTEXT guard: the same person + the same message (or kind + job) once in 24 h; at most stCap automated texts a day (the rest → 🔔) */
-      { let gd = { ok: true }; try { gd = require('./stafftext.js').guardClaim(st, e, { kindId: stKid, key: o.stKey, keyOnly: !!o.stKeyOnly, text: o.text, emergency: !!o.emergency }, t, stCap); } catch (er) { gd = { ok: true }; }
+      { let gd = { ok: true }; try { gd = require('./stafftext.js').guardClaim(st, e, { kindId: stKid, key: o.stKey, keyOnly: !!o.stKeyOnly, text: o.text, emergency: !!o.emergency }, t, o.lsaNew ? 99 : stCap /* GOOGLEADM: a new Google lead is never the text the day's cap drops */); } catch (er) { gd = { ok: true }; }
         if (!gd.ok) { (gd.why === 'cap' ? skip.cap : skip.dup).push(e); return; } }
       const k = e + '|' + thread, last = st.last[k];
       if (last && t - Date.parse(last.at || 0) < RATE_MS) { last.more = (last.more || 0) + 1; skip.rate.push(e); return; }
@@ -899,10 +901,14 @@ async function staffInbound0(ph, body, sid){
   if (!fresh) return { handled: true, staff: email, skipped: 'already handled' };
   try { const pt = await PTX().inbound(ph, body, { email, name: p.name }); if (pt) return pt; } catch (e) {}   /* PORTALTEXT: "G1FG your answer" → the job's portal thread */
   try { const rt = await RATE().staffText(ph, body, { email, name: p.name }); if (rt) return rt; } catch (e) {}   /* LSAMM: RATED <code> → rated in Google, nobody else is reminded */
-  try { const jn = await jobNote(ph, body, { email, name: p.name }); if (jn) return jn; } catch (e) {}   /* JOBNOTE: "S251 note…" → that job's notes */
+  try { const jn = await jobNote(ph, body, { email, name: p.name, role: (list.find(x => x.email === email) || {}).role || '' }); if (jn) return jn; } catch (e) {}   /* JOBNOTE: "S251 note…" → that job's notes */
   try { const ap = await apptText(ph, body, { email, name: p.name }); if (ap) return ap; } catch (e) {}   /* APPTTEXT: "appt John Smith thu 2pm" → my schedule */
   try { const et = await estText(ph, body, { email, name: p.name, role: (list.find(x => x.email === email) || {}).role || '' }, sid, !!(rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS)); if (et) return et; } catch (e) {}   /* ESTFLOW: "Sample St re-roof 23 squares at 420 …" → a DRAFT estimate on that job */
   try { const lr = await lsaReply(ph, body, { email, name: p.name, rep: !!(rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS) }); if (lr) return lr; } catch (e) {}   /* LSATEXT: GOOD / BAD for an LSA lead (LEADTXT: rep = a reply window to a customer is open) */
+  /* patch TEXTJOB (owner 12/23): words that name one job's address / name → that job's notes — before a customer's open alert or portal
+     message could get them (then only words that start with the place; anything else is still the answer to that customer) */
+  try { let open = rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS ? s(rep.at) : ''; if (!open) { try { if (await PTX().claims(ph, body)) open = at; } catch (e) { open = at; } }
+    const pn = await require('./textin.js').placeNote({ From: ph, Body: body, MessageSid: sid, To: s(process.env.TWILIO_FROM) }, { open }); if (pn) return pn; } catch (e) {}
   if (!rep || t - Date.parse(rep.at || 0) > REPLY_MS) {
     try { const pt = await PTX().inbound(ph, body, { email, name: p.name }, { noCode: true }); if (pt) return pt; } catch (e) {}   /* PORTALTEXT: no code — the one portal thread texted to this phone in the last 24 h (two → "Which one?") */
     /* a short "not sent" note, at most once a day per phone */
@@ -1025,7 +1031,7 @@ async function leads(list, raw, isEm){
     /* LEADTEXT (owner 11/10: "website leads say GrayCo website lead and do the same structure … all leads do this structure" · "all leads for
        the entire company should go through this GrayCo text"): every customer lead (not a bid invite — those stay with the estimator — and not an
        emergency that is not LSA — that still pages on call) goes to the owners' cells in the LSA shape with the same replies */
-    const lsaL = isLsaLead(r, x), label = leadLabel(r, x);
+    const lsaL = isLsaLead(r, x), goog = isGoogleLead(r, x) /* GOOGLEADM */, label = leadLabel(r, x);
     /* LSADIRECT (owner 11/19, replaces LSAVET / LSA247: "I want Google leads to go directly to my phone GrayCo text once the call is over
        or the voicemail is over, with all of that, so I can call"): no office "real lead?" gate any more — every Google LSA call / lead texts
        the owners at once (the number, call time + length, job type, the recording, the transcript summary, the lead link, the code).
@@ -1064,8 +1070,8 @@ async function leads(list, raw, isEm){
           if (info) return head + (/^ says "/.test(info) ? '' : '.') + note2 + info + tail0 + how2; }
         return head + (said && !callNote && !cb.sum && room2 > 12 ? ' says "' + clip(said, room2) + '".' : '.') + callNote + more2 + ' ' + link + tail; };   /* LEADLINK */
       let liTx = false; try { const li0 = LI().info(liRec(r, x)); liTx = !!li0.words && /^(call|voicemail)$/.test(li0.kind); } catch (e) {}   /* LEADINFO */
-      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label, menu: am, tx: liTx || undefined }, text: lt(0), body: lt, link, only: lsaL ? lsaTextTo(ppA) : lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em, newLead: nl, lsaNew: lsaL ? 'call' : undefined /* ASGTEXT: its 🔔 is the next line */, portalReq: !!s(r.portalRequest || obj(r.leadExtra).portalRequest) || undefined, sqOnly: lsaL || undefined }));   /* ASGTEXT: a new LSA lead → a 🔔 to every admin-role person, a text only to who it is given to (an emergency: at once) */   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
-      if (lsaL) { try { await require('./stafftext.js').bell(lsaTextTo(ppA), { kind: 'a_lead', key: 'newlead:' + s(x.id), title: lt(0, { newbie: false }), link: 'https://' + link }); } catch (e) {} }   /* LSATEXT2: the 🔔 too */
+      try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label, menu: am, tx: liTx || undefined }, text: lt(0), body: lt, link, only: goog ? lsaTextTo(ppA) : lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em, newLead: nl, lsaNew: goog ? 'call' : undefined /* ASGTEXT: its 🔔 is the next line · GOOGLEADM */, portalReq: !!s(r.portalRequest || obj(r.leadExtra).portalRequest) || undefined, sqOnly: goog || undefined }));   /* ASGTEXT: a new LSA lead → a 🔔 to every admin-role person, a text only to who it is given to (an emergency: at once) */   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
+      if (goog) { try { await require('./stafftext.js').bell(lsaTextTo(ppA), { kind: 'a_lead', key: 'newlead:' + s(x.id), title: lt(0, { newbie: false }), link: 'https://' + link }); } catch (e) {} }   /* LSATEXT2: the 🔔 too */
       const custTxt = await require('./automations.js').isOn('lead_qualify_text').catch(() => false);   /* CUSTTEXT2 (owner 11/19): the qualify ask is ON again ("they'll vet our calls better") — its own switch */
       if (custTxt && lsaL && !obj(r.leadExtra).lsaCall) try { out.push({ lsaAsk: await lsaAsk(callPh, { leadId: s(x.id), code, name, em, svc: s(obj(r.leadExtra).service || r.service || x.title) }) }); } catch (e) { out.push({ lsaAskError: s(e && e.message) }); }   /* LSAFLOW */
       else if (custTxt && !lsaL && /website lead/i.test(label) && callPh.length === 10) try { out.push({ webAsk: await webAsk(callPh, { leadId: s(x.id), name, em, svc: s(obj(r.leadExtra).service || r.service || '') }) }); } catch (e) { out.push({ webAskError: s(e && e.message) }); }   /* WEBTEXT */
@@ -1156,6 +1162,8 @@ function LI(){ return require('./leadinfo.js'); }
 function liRec(r, x){ return Object.assign({}, obj(x), obj(r), { leadExtra: Object.assign({}, obj(obj(x).leadExtra), obj(obj(r).leadExtra)) }); }
 function liPart(rec, o){ try { return LI().part(rec, o); } catch (e) { return ''; } }
 function isLsaLead(r, x){ const it = Object.assign({}, r || {}, x || {}), ex = obj(it.leadExtra); return it.lsaCheck === 'pending' || ex.lsaCheck === 'pending' || /google\s*lsa|local\s*services/i.test([it.source, it.leadSource, ex.leadSource].map(s).join(' ')); }
+/* GOOGLEADM: any lead Google sent us — Local Services, or a website form that came from a Google ad (its click id / utm tags → mkSource "Google Ads", website-intake.js) */
+function isGoogleLead(r, x){ if (isLsaLead(r, x)) return true; const it = Object.assign({}, r || {}, x || {}), ex = Object.assign({}, obj(obj(x).leadExtra), obj(obj(r).leadExtra)); return !!s(obj(ex.attrib).gclid) || /google\s*ads|adwords/i.test([it.source, it.leadSource, ex.leadSource, ex.mkSource].map(s).join(' ')); }
 function lsaCode(id){ const h = require('crypto').createHash('sha256').update(s(id)).digest('hex'), A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 4; i++) c += A[parseInt(h.slice(i * 2, i * 2 + 2), 16) % A.length]; return c; }
 function lsaAdmins(){ return ownerEmails(); }   /* OWNERROLE: Owner 1 and Owner 2 (by role) */
 /* LSATEXT2 → ASGTEXT (owner 12/22): who gets the 🔔 for a new Google LSA lead (the text, for an emergency) — every admin-role person (Owner 1 / Owner 2 + any other active admin who is not an
@@ -1179,9 +1187,22 @@ function LAD(){ return require('./leadsadm.js'); }
 function asgMenu(r, x, pp, field){ try { return LAD().menu(Object.assign({}, obj(x), obj(r)), arr(pp && pp.users), { field, owners: lsaAdmins() }); } catch (e) { return []; } }
 function asgTxt(code, m){ try { return LAD().menuText(code, m); } catch (e) { return ''; } }
 /* an Owner's "K7Q2 2": the lead is that person's now (the Lead Inbox, the CRM via gc_lsa_decisions) + the normal "assigned to you" */
+/* LSANUM: a Google lead given to a PM by text needs the caller's number: in the same text ("GOOD K7Q2 Pat 901-555-0142") it is saved
+   first; without one nothing is saved and nobody is told but the sender → { res } (stop) or { rest, phone } (go on) */
+async function lsaNeed(ph, who, rec, words, pm, o){
+  o = obj(o); const P = require('./pmlsa.js'); if (rec.isLsa === false) return { rest: words };
+  let x = null; try { x = await _D.inboxLead(rec.leadId); } catch (e) { x = null; }
+  if (!x || !P.noPhone(x)) return { rest: words };
+  const f = P.findPhone(words), nd = await P.need(Object.assign({}, x, { id: s(x.id) || rec.leadId }), f ? f.phone : '', { name: s(who.name), email: low(who.email) });
+  if (nd.ok) { rec.phone = nd.phone; return { rest: f ? f.rest : words, phone: nd.phone }; }
+  const f1 = s(pm && pm.name).split(' ')[0] || 'the PM', line = rec.code + ' has no phone number, so it was not sent to ' + f1 + '. Reply GOOD ' + rec.code + ' ' + f1 + ' + the number.';
+  if (!o.quiet) { try { await sendL(ph, 'GrayCo: ' + line, leadNum()); } catch (e) {} }
+  return { res: { handled: true, staff: who.email, lsa: rec.leadId, needPhone: true, pm: s(pm && pm.name) }, line };
+}
 async function asgByText(ph, who, rec, n, o){
   o = o || {}; const p = arr(rec.menu).find(m => +m.n === +n);
   if (!p) { if (!o.quiet) { try { await sendL(ph, 'GrayCo: ' + rec.code + ' has no choice ' + n + '.' + asgTxt(rec.code, rec.menu) + ' Nothing saved.', leadNum()); } catch (e) {} } return { handled: true, staff: who.email, lsa: rec.leadId, assign: 'no such choice', n }; }
+  { const nd = await lsaNeed(ph, who, rec, '', p, o); if (nd.res) return nd.res; }   /* LSANUM */
   try { await _D.ack(rec.leadId, 'assigned by text (' + (who.name || who.email) + ')'); } catch (e) {}
   const r = await _D.textAssign({ leadId: rec.leadId, field: p.field, name: p.name, email: p.email, by: who.name || who.email, byEmail: who.email, code: rec.code, lead: rec.name });
   await _D.kvCas(SKEY, v => { const st = loadState(v); arr(st.lsa[ph]).forEach(x => { if (x.leadId === rec.leadId) x.sentTo = p.name; }); return st; }).catch(() => {});
@@ -1298,6 +1319,7 @@ async function lsaApply(ph, who, isAdm, verb, rec, reason, o){
     if (!pm) notes = pmAsked.replace(/[.!]+$/, '');
   }
   if (!good) notes = reason; else if (mPick) notes = s(reason).replace(/[.!]+$/, '');
+  if (good && (pm || mPick) && low((pm || mPick).email) !== low(who.email)) { const nd = await lsaNeed(ph, who, rec, notes, pm || mPick, o); if (nd.res) return { res: nd.res, line: nd.line }; notes = nd.rest; }   /* LSANUM */
   /* LEADWATCH (owner 11/19): "the suggested PM is THAT owner" — an owner's GOOD with no PM named → the owner who answered (role-based: the
      sender is Owner 1 / Owner 2 by role); GOOD <code> <PM> or SEND <code> <PM> gives it to someone else */
   let selfPm = false; if (good && !pm && !mPick && isAdm && lsaAdmins().indexOf(low(who.email)) >= 0) { let it0 = null; try { it0 = await _D.inboxLead(rec.leadId); } catch (e) {} if (!s(obj(it0).pm) && !s(obj(it0).estimator)) { const me = await pmByEmail(who.email); if (me) { pm = me; selfPm = true; } } }
@@ -1466,6 +1488,7 @@ async function lsaReply(ph, body, who){
     for (let k = Math.min(3, ws.length); k >= 1 && !pm0; k--) { const hit = await pmByName(ws.slice(0, k).join(' ').replace(/[,.;:!-]+$/, '')); if (hit) { pm0 = hit; nt0 = ws.slice(k).join(' ').replace(/^[\s,.;:-]+/, '').trim(); } }
     try { await _D.ack(rec0.leadId, 'sent to a PM by text (' + (who.name || who.email) + ')'); } catch (e) {}
     if (!pm0) { try { await sendL(ph, 'GrayCo: who should get ' + rec0.code + ' ' + clip(rec0.name, 40) + '? Reply SEND ' + rec0.code + ' <PM name>.', leadNum()); } catch (e) {} return { handled: true, staff: who.email, lsa: rec0.leadId, send: 'no PM found', asked: w0 }; }
+    if (low(pm0.email) !== low(who.email)) { const nd0 = await lsaNeed(ph, who, rec0, nt0, pm0); if (nd0.res) return nd0.res; nt0 = nd0.rest; }   /* LSANUM */
     const r0 = await _D.lsaSend({ leadId: rec0.leadId, name: rec0.name, phone: rec0.phone, code: rec0.code, pm: pm0, notes: nt0, by: who.name || who.email, byEmail: who.email });
     const pmHead = 'GrayCo: ' + (rec0.label || 'Google LSA lead') + ' ' + rec0.code + ' sent to you by ' + s(who.name || 'the office').split(' ')[0] + ': ' + (rec0.phone ? tidy(rec0.phone) + ' ' : '') + clip(rec0.name, 40) + (rec0.said ? ' says "' + clip(rec0.said, 110) + '"' : '') + (nt0 ? ' Note: ' + clip(nt0, 60) + '.' : '');
     /* LEADTXT: the code in the reply hint every time; the longer how-to in a person's first month */
@@ -1525,7 +1548,7 @@ function leadLabel(r, x){
   if (isLsaLead(r, x)) return (ex.lsaCall || it.lsaCall) ? 'Google LSA call to the office' : 'Google LSA lead';   /* LSACALL */
   if (ex.textMessage || it.textMessage || /text message/i.test(src)) return 'text lead';
   if (ex.missedCall || it.missedCall || /missed call/i.test(src)) return 'missed-call lead';
-  if (/website|web ?form|instant roof|roof ?price|grayco-cs\.com/i.test(src) || it.websiteLead) return 'GrayCo website lead';
+  if (/website|web ?form|instant roof|roof ?price|grayco-cs\.com/i.test(src) || it.websiteLead) return isGoogleLead(r, x) ? 'Google Ads website lead' /* GOOGLEADM */ : 'GrayCo website lead';
   if (s(it.portalRequest || ex.portalRequest)) {   /* patch PORTALLEAD (owner 12/22): what they want and where, at a glance */
     const A = require('./aptaddr.js'), where = [s(ex.pmProperty).split(' — ')[0], A.bldgText(ex.pmBuilding), A.unitText(ex.pmUnit)].filter(Boolean).join(', ');
     return clip((ex.pmType === 'emergency' ? 'portal service call' : ex.pmType === 'turn' ? 'portal unit turn' : 'portal work request') + (where ? ' (' + where + ')' : ''), 110);
@@ -1583,7 +1606,7 @@ async function jobNote(ph, body, who){
   if (!jobs.length) return null;   /* not a job PO: the normal path goes on */
   const j = jobs[0], email = low(who.email), nm = low(who.name);
   const mine = [j.pm, j.apm, j.estimator, j.superintendent, j.super, j.pmName].map(low).filter(Boolean).some(x => x === nm || x === email) || [j.pmEmail, j.estimatorEmail].map(low).indexOf(email) >= 0;
-  if (lsaAdmins().indexOf(email) < 0 && !mine) { try { await sendL(ph, 'GrayCo: ' + po + ' is not one of your jobs — note not added.', fromNum()); } catch (e) {} return { handled: true, staff: email, jobNote: 'not yours', po }; }
+  if (lsaAdmins().indexOf(email) < 0 && !/admin|owner|office/i.test(s(who.role)) && !mine) {   /* TEXTJOB: an admin and the office add to any job (by role) */ try { await sendL(ph, 'GrayCo: ' + po + ' is not one of your jobs — note not added.', fromNum()); } catch (e) {} return { handled: true, staff: email, jobNote: 'not yours', po }; }
   const at = new Date(now()).toISOString(), row = { id: 'TN_' + po + '_' + at.replace(/\D/g, '').slice(0, 14), pid: s(j.id), po, text: note, by: s(who.name) || email, byEmail: email, at };
   let ok = false; try { ok = await _D.textNote(row); } catch (e) {}
   /* PMTEXT: the text itself is kept in the job's Job Messages too (staff only) */
@@ -1825,6 +1848,8 @@ async function teamAssignText(pm, leadId, rec, o){
   let c = null; try { c = await require('./pmlsa.js').ctx(pp); } catch (e) { c = null; }
   const a = await PT().assigner(rec, em, { c, byEmail: o.byEmail, byName: o.byName, manual: !!o.manual });
   if (!a.ok) return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, why: a.why };
+  /* patch LSANUM (owner 12/23: "When I send him a lead it has to have a phone number"): no number → no text; it goes by itself once the number is there (pmlsa.js tellPm) */
+  if (isLsaLead(rec, rec) && !PT().phoneOf(rec)) return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, needPhone: true, why: 'no phone number on this Google lead yet' };
   const at = new Date(now()).toISOString(); let claim = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; st.pmAsg = obj(st.pmAsg); if (low(obj(st.pmAsg[ck]).e) === em) return undefined;
     st.pmAsg[ck] = { e: em, at, by: a.byEmail || '', role: a.role }; claim = true;
@@ -2257,13 +2282,14 @@ async function lsaAssign(d, who){
   const leadId = s(d.leadId); if (!leadId) return { ok: false, error: 'Which lead?' };
   let x = null; try { x = arr(await _D.kvGet('gc_lead_inbox')).find(y => y && s(y.id) === leadId) || null; } catch (e) { x = null; }
   if (!x) return { ok: false, error: 'Lead not found.' };
-  const code = lsaCode(leadId), ph = phone10(obj(x.contact).phone), nm = clip(s(obj(x.contact).name) || 'Google LSA caller', 40), byName = s(who.name) || s(who.email);
+  const code = lsaCode(leadId), nm = clip(s(obj(x.contact).name) || 'Google LSA caller', 40), byName = s(who.name) || s(who.email); let ph = phone10(obj(x.contact).phone);
   await loadOwners();
   if (s(d.verdict) === 'bad') {   /* LSAFLOW2: an admin's 👎 in the CRM — the dispute link to the other owner, the office's To-Do */
     const rb = await lsaBad({ leadId, code, name: nm, phone: ph, reason: clip(d.reason, 200) || 'no reason given', by: { name: byName, email: low(who.email) }, role: 'admin', via: 'app', isLsa: isLsaLead(x, x) });
     return { ok: true, code, good: false, saved: rb.saved, link: rb.link };
   }
   const pm = await pmByEmail(d.pmEmail); if (!pm) return { ok: false, error: 'Pick the PM first.' };
+  if (low(pm.email) !== low(who.email)) { const nd = await require('./pmlsa.js').need(x, d.phone, { name: byName, email: who.email }); if (!nd.ok) return nd; if (nd.added) { ph = nd.phone; x = Object.assign({}, x, { contact: Object.assign({}, obj(x.contact), { phone: nd.phone }) }); } }   /* LSANUM */
   const byRole = low(pm.email) === low(who.email) ? 'self' : who.admin ? 'admin' : who.office && !who.marketing ? 'office' : who.marketing ? 'marketing' : '';   /* patch PMLSA: the role the CRM checked */
   const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: clip(d.notes, 300), by: byName, byEmail: low(who.email), byRole, pm, link: s(obj(x.leadExtra).lsaLink) || LSA_LEADS_URL, isLsa: isLsaLead(x, x) });
   const it = obj(obj(x.leadExtra).intake), sum = obj(obj(x.leadExtra).callTranscript).summary;

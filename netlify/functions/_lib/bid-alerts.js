@@ -793,6 +793,8 @@ function make(d){
     { const byName = emailOf(x.assignee); if (byName && x.assigneeEmail && byName !== x.assigneeEmail && !GONE[byName]) x.assigneeEmail = byName; }
     if (!x.assigneeEmail) return { sent: 0, why: 'no e-mail for ' + x.assignee };
     if (o.by && low(o.by) === x.assigneeEmail) return { sent: 0, why: 'assigned to themselves' };
+    /* patch NOTMINE (owner 12/23): the save carries only a name ("Pat Smith (text)") → the same person is still himself: no text, e-mail or notice */
+    if (!/@/.test(s(o.by))) { const n = low(s(o.byName) || (/^auto$/i.test(s(o.by)) ? '' : s(o.by)) || x.assignedBy).replace(/\s*\((?:by )?text[^)]*\)\s*$/, '').trim(); if (n && n === low(x.assignee)) return { sent: 0, why: 'assigned to themselves' }; }
     if (lead && lead.lsaVia === 'text' && low(lead.lsaDecidedBy || '').replace(/\s*\(text[^)]*\)\s*$/, '') === low(x.assignee)) return { sent: 0, why: 'assigned to themselves (by text)' };   /* NODUP */
     if (closed(lead)) return { sent: 0, why: 'closed' };
     /* patch PMLSA (owner 12/18: "no pms get automatic leads"): automation put him on it (Auto · …, the 5 PM rule, a released hold) → no "assigned to you" */

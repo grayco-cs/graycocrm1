@@ -75,12 +75,13 @@ async function save(plat, vals, by){
 }
 /* put the sealed keys into this function's process.env (memory only) where Netlify has none */
 let loaded = 0;
+const mine = {};   /* patch FBLINK: what this function put in from the CRM, so a newer key replaces an older one (a Netlify value always wins) */
 async function loadEnv(force){
   if (!force && Date.now() - loaded < 60e3) return;
   loaded = Date.now();
   for (const plat of Object.keys(PLATS)) {
     let v = {}; try { v = await read(plat); } catch (e) { v = {}; }
-    PLATS[plat].fields.forEach(function(f){ if (!s(process.env[f[1]]) && s(v[f[0]])) process.env[f[1]] = s(v[f[0]]); });
+    PLATS[plat].fields.forEach(function(f){ const E = f[1], n = s(v[f[0]]), own = mine[E] && process.env[E] === mine[E]; if (s(process.env[E]) && !own) return; if (n) { process.env[E] = n; mine[E] = n; } else if (own && v && Object.keys(v).length) { delete process.env[E]; delete mine[E]; } });
   }
 }
 /* OAuth tokens kept in gc_ads_tokens: sealed in place ("enc:" + sealed) */

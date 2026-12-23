@@ -138,6 +138,7 @@ async function customer(event, headers, body, action){
   const wr = await C.kvListUpdate(TICKETS, function(l){ return { list: l.concat([t]).slice(-3000), check: has }; });
   if (!wr.ok) return reply(503, headers, { ok: false, error: 'We could not save it just now — please try again, or call ' + C.OFFICE_PHONE + '.' });
   try { await notifyPm(t, p, pmU); } catch (e) {}
+  try { await require('./_lib/portalsaid.js').said(p, '🛠 Something is wrong: ' + text + (t.where ? ' (' + t.where + ')' : ''), { files: photos.map(function(f, i){ return { ref: f.ref, name: 'Photo ' + (i + 1), type: f.type }; }) }); } catch (e) {}   /* patch PORTALREPLY */
   return reply(200, headers, { ok: true, ticket: custTicket(t) });
 }
 
@@ -153,8 +154,9 @@ async function staffAction(event, headers, body, action){
     const id = s(body.id), patch = body.patch && typeof body.patch === 'object' ? body.patch : {};
     const allowed = ['status', 'customerReply', 'internalNote', 'subId', 'subName', 'visitDate', 'assignee'];
     const now = new Date().toISOString();
+    let tpid = '';
     const r = await C.kvListUpdate(TICKETS, function(l){
-      const t = l.find(function(x){ return s(x.id) === id; }); if (!t) return null;
+      const t = l.find(function(x){ return s(x.id) === id; }); if (!t) return null; tpid = s(t.pid);
       const before = JSON.stringify(t);
       allowed.forEach(function(k){ if (k in patch) t[k] = clip(patch[k], k === 'customerReply' || k === 'internalNote' ? 1200 : 120); });
       if (t.status && !FA.TICKET_STATUS[t.status]) t.status = 'answered';
@@ -164,6 +166,7 @@ async function staffAction(event, headers, body, action){
       t.updatedAt = now; t.updatedBy = who.name;
       return JSON.stringify(t) === before ? null : { list: l, check: function(a){ return a.some(function(x){ return s(x.id) === id && x.updatedAt === now; }); } };
     });
+    if (r.ok && s(patch.customerReply)) await require('./_lib/portalsaid.js').answered(tpid, 'answered on the warranty request');   /* patch PORTALREPLY */
     return reply(r.ok ? 200 : 503, headers, { ok: !!r.ok, error: r.ok ? '' : 'Could not save — try again.' });
   }
   if (action === 'orders') { const o = await C.kvListRead(ORD.KEY); return reply(200, headers, { ok: true, orders: arr(o && o.list).filter(function(x){ return !x.deleted; }).slice(-400) }); }

@@ -151,6 +151,7 @@ async function result(job, kind){
 }
 async function accepted(job, email, quote, extra){
   const c = await cfg(); if (!c.accepted) return { sent: false, off: true };
+  if (!(await require('./jobwon.js').wonNow(job))) return { sent: false, held: true, skipped: require('./jobwon.js').WHY };   /* patch AWARDWON (owner 12/23): the last gate — nothing before the job is won */
   const es = await langOf(email), m = acceptedMail(job, quote, es, extra);   /* patch BIDMANUAL: + the accepted parts */
   const ok = await SN().mail('award', email, m.subject, m.html, { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id), send: function(to, sj, h){ return trade(function(){ return SP().sendMail(to, sj, h); }); } });   /* patch SUBQUIET: urgent */
   return { sent: !!ok };
@@ -161,6 +162,20 @@ function onceList(rows){
   const seenK = {}, out = [];
   (rows || []).forEach(function(r){ const d = (r && r.data) || {}, e = s(r.email || d.email).toLowerCase(); if (!e || d.archivedAt || d.aliasOf) return;
     const k = s(d.subKey) || 'e:' + e; if (seenK[k]) return; seenK[k] = 1; out.push(e); });
+  return out;
+}
+/* patch AWARDWON: the job is won → the supplier quotes picked while bidding get their one "accepted" e-mail (the sub bids: bid-hub award auto).
+   Only the ones that waited (awardHeld); asked by bid-alerts.js. */
+async function heldQuotes(o){
+  const H = SP(), JW = require('./jobwon.js'), out = { waiting: 0, sent: 0 }, jobs = {}; o = o || {};
+  for (const r of (await H.listRows([H.eq('collection', 'mquotes')]))) {
+    const d = r.data || {}; if (!d.awardHeld || d.acceptMailedAt || d.manual || !/^(accepted|partial)$/.test(s(d.status))) continue;
+    const jid = s(d.jobId); if (jobs[jid] === undefined) { const j = await H.getRow('jobs', jid); jobs[jid] = j ? j.data : null; }
+    if (!jobs[jid] || !(await JW.wonNow(jobs[jid]))) { out.waiting++; continue; }
+    const BP = require('./bidparts.js'), sm = BP.summary(d, 'mquotes'), rec = Object.assign({}, d, { awardHeld: null, acceptMailedAt: new Date().toISOString() });
+    await H.upsertRows([H.rowFor('mquotes', rec)], 'auto@server');   /* stamped first: never a second one */
+    const m = await accepted(jobs[jid], s(d.userEmail).toLowerCase(), true, { parts: BP.acceptedParts(d, 'mquotes'), summary: sm }); if (m.sent) out.sent++;
+  }
   return out;
 }
 async function addendum(job, a){
@@ -244,4 +259,4 @@ async function dueReminders(opts){
   }
   return { sent: sent, notes: notes, jobs: jobs.length, list: out.slice(0, 50) };
 }
-module.exports = { onceList, biddingSet, LIST, DEFAULTS, cfg, save, clean, trade, inviteMail, acceptedMail, wonNotUsedMail, lostMail, addendumMail, dueSoonMail, noteText, chiDay, addDays, result, accepted, addendum, dueReminders, biddersOf };
+module.exports = { heldQuotes, onceList, biddingSet, LIST, DEFAULTS, cfg, save, clean, trade, inviteMail, acceptedMail, wonNotUsedMail, lostMail, addendumMail, dueSoonMail, noteText, chiDay, addDays, result, accepted, addendum, dueReminders, biddersOf };

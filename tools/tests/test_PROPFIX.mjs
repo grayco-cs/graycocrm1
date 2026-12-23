@@ -3,7 +3,7 @@
 //   1. the reader: a paper whose amount includes the tax → no tax line, total $15,800.00; "+ 3.5% MS contractor's tax" → the tax line
 //      ($553.00, $16,353.00); the paper's scope wording carried line by line; the customer's name never the scope; no wording → no
 //      bullet on the customer's copy + the staff note; the upload card shows the scope box (and the note when there is none)
-//   2. totals: one right-aligned block, no rules between the lines; the print footer stays static (PFOOT)
+//   2. totals: one centered block in its own box (owner 12/23, patch AMTCENTER; it was right-aligned), no rules between the lines; the print footer stays static (PFOOT)
 //   3. party name: a homeowner job says "the Owner" (no GC/Ownership, GC/owner); a commercial job for a GC and a bid keep the GC wording
 //   4. QR codes on every proposal (the builder's own and the CRM's): the portal QR decodes to the job's portal link (else the portal
 //      home), the Google review QR to the review link; no review link → no review QR
@@ -116,11 +116,11 @@ try {
   await A.page().keyboard.press('Escape').catch(() => {});
   await A.ev(() => { const x = [...document.querySelectorAll('button')].find(b => /^(✕|×|Close)$/.test(b.textContent.trim()) && b.closest('[class*="gces"]')); if (x) x.click(); });
 
-  console.log('2. totals: one clean right-aligned block');
+  console.log('2. totals: one clean centered block');
   const PG = await A.b.newContext({ viewport: { width: 900, height: 1200 } }); const pg = await PG.newPage();
   await pg.setContent(r2.h.replace(/<script[\s\S]*?<\/script>/gi, ''), { waitUntil: 'load' });
-  const tb = await pg.evaluate(() => { const t = document.querySelector('.total'); const rows = [...t.querySelectorAll('.trow')]; return { n: document.querySelectorAll('.total').length, rows: rows.length, align: getComputedStyle(t).textAlign, rules: rows.concat([t]).map(r => getComputedStyle(r).borderTopStyle + getComputedStyle(r).borderBottomStyle).filter(x => x !== 'nonenone').length, hr: t.querySelectorAll('hr').length }; });
-  ok(tb.n === 1 && tb.rows === 3 && tb.align === 'right' && tb.rules === 0 && tb.hr === 0, 'one totals block: Total · tax · total with tax, right-aligned, no rules between them', tb);
+  const tb = await pg.evaluate(() => { const t = document.querySelector('.total'); const rows = [...t.querySelectorAll('.trow')]; return { n: document.querySelectorAll('.total').length, rows: rows.length, align: getComputedStyle(t).textAlign, rules: rows.map(r => getComputedStyle(r).borderTopStyle + getComputedStyle(r).borderBottomStyle).filter(x => x !== 'nonenone').length, hr: t.querySelectorAll('hr').length }; });
+  ok(tb.n === 1 && tb.rows === 3 && tb.align === 'center' && tb.rules === 0 && tb.hr === 0, 'one totals block: Total · tax · total with tax, centered, no rules between them', tb);
   await pg.emulateMedia({ media: 'print' });
   const pf = await pg.evaluate(() => { const f = document.querySelector('.pfoot'); return f ? getComputedStyle(f).position : 'none'; });
   ok(pf === 'static' || pf === 'none', 'printing: the footer stays at the end (static), PFOOT kept', pf);

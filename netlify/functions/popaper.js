@@ -31,7 +31,7 @@ function clip(v, n){ return s(v).slice(0, n); }
 function core(){ return D.core(); }
 const D = { core: function(){ return require('./portal.js')._core; }, auth: function(ev){ return core().gcStaffAuth(ev); },
   /* patch CLOSEOUT2b: the portal's own approved-send (holds, pause, 🔕, mail guard), with the customer quiet hours applied (7 PM–7 AM → the 7 AM queue) */
-  send: function(item, now){ const C = core(); let CQ = null; try { CQ = require('./_lib/custquiet.js'); } catch (e) {} const go = function(){ return C.aqSendHold(item, now); }; return CQ ? CQ.run('customer', go) : go(); }, kvRaw: async function(key){   /* an internal key (the auto takeoff) — never through portal.js, which hides it */
+  send: function(item, now){ const C = core(); let CQ = null; try { CQ = require('./_lib/custquiet.js'); } catch (e) {} const go = function(){ return C.aqSendHold(item, now); }; return CQ ? CQ.run('customer', go, { sub: true }) : go(); }, kvRaw: async function(key){   /* an internal key (the auto takeoff) — never through portal.js, which hides it */
   const url = String(process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''), k = String(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '');
   if (!k) return null; const r = await fetch(url + '/rest/v1/gc_kv?select=value&key=eq.' + encodeURIComponent(key), { headers: { apikey: k, Authorization: 'Bearer ' + k } });
   if (!r.ok) return null; const rows = await r.json(); let v = Array.isArray(rows) && rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v; } };
@@ -172,7 +172,7 @@ async function sendNow(po, who, R, data){
   const item = { id: 'posend_' + po.id, kind: 'supplier_po', title: '🚚 Purchase order ' + no + ' — ' + s(po.supplier), jobId: s(p.id), jobName: s(p.name), pm: pm ? s(pm.name) : '', pmEmail: pm ? s(pm.email) : '',
     channel: 'email', to: to, subject: 'Purchase order ' + no + ' — GrayCo Construction Services', html: '<p>Purchase order ' + clip(no, 40) + '.</p>', attachments: [], status: 'sending', createdAt: now, updatedAt: now,
     approvals: [{ by: R.name, email: low(who.email), role: 'sender', at: now, via: '📨 Send' }], meta: { by: low(who.email), poId: s(po.id), supplier: s(po.supplier), fromPm: true, directSend: true } };
-  let quiet = false; try { const CQ = require('./_lib/custquiet.js'); quiet = !CQ.off() && CQ.quiet(Date.now()); } catch (e) {}
+  let quiet = false; try { const CQ = require('./_lib/custquiet.js'); quiet = !CQ.off() && CQ.postQuiet(Date.now()); } catch (e) {}   /* patch CUST95: a supplier, not a customer: 7 AM–7 PM */
   let sent; try { sent = await D.send(item, now); } catch (e) { sent = { ok: false, error: 'The e-mail did not go out (' + s(e && e.message).slice(0, 80) + ').' }; }
   const fin = await update(po.id, function(x){
     if (x.sendClaim && x.sendClaim.id === claim) delete x.sendClaim;
@@ -225,3 +225,5 @@ exports.handler = async function(event){
   return { statusCode: out.code || 200, headers: headers, body: JSON.stringify(out) };
 };
 exports._t = { act: act, rights: rights, D: D };
+/* patch NOMASS: what a signed-in staff member sends from here is their own click (12 people an hour with the same message; the rest wait on one card) */
+exports.handler = require('./_lib/custquiet.js').personWrap(exports.handler);

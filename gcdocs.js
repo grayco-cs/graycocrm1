@@ -157,11 +157,13 @@ function mountPad(box){
 function paint(){
   if (!crew()) return;
   css();
+  Array.prototype.forEach.call(D.querySelectorAll('[data-gcgd-box]'), function(x){ if (!x.closest('[data-gcdocs-pid]')) x.remove(); });   /* patch JOBCALM: never on another page */
   Array.prototype.forEach.call(D.querySelectorAll('[data-gcdocs-pid]'), function(sp){
     var pid = s(sp.getAttribute('data-gcdocs-pid')); if (!pid) return;
     if (!S.st[pid] && !S.busy['load:' + pid]) load(pid);
     var st = S.st[pid];
-    var show = !st || st.error || (st.rec && (st.rec.started || st.rec.baseline)) || st.qualifies || st.gc;
+    if (!st || st.error) { sp.style.display = 'none'; return; }   /* patch JOBCALM: nothing until it is known to be a GC job */
+    var show = (st.rec && (st.rec.started || st.rec.baseline)) || st.qualifies || st.gc;
     if (st && !show) { sp.style.display = 'none'; return; }
     var sig = JSON.stringify([st, S.open[pid], S.edit[pid] ? 1 : 0, S.edit[pid + ':sign'] ? 1 : 0, S.busy[pid] ? 1 : 0, S.msg[pid]]);
     if (sp.__gdsig === sig && sp.firstChild) return; sp.__gdsig = sig;

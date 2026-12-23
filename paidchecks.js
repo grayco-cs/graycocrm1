@@ -6,7 +6,7 @@
 
    1. 🧾 Got a check — on the job (the phone job screen and the desktop job page), for the job's PM / APM and Admins (by role and job
       assignment, never by name). Amount, check number, check date, payer (the customer filled in), which invoice (the oldest open one
-      first), a photo of the check (required; the phone opens the camera) and a note. Save:
+      first), a photo of the check (optional since 12/23, owner: "its not required to send photo of the check when they write down a check") and a note. Save:
         · the payment goes on the invoice — the same store "💵 Record payment" uses (idb / gc_kv invoicePayments + the invoice's own
           payments, amountPaid, status paid / partial), method "check", status "received by <PM> — not deposited yet";
         · the photo goes into the job's files (window._gcStoreFile — the CRM's own file store, the same bucket; a 📂 Invoices document);
@@ -218,7 +218,7 @@ function open(pid, opts){
     + '<div class="row2"><div><label for="gc-chk-date">Check date</label><input id="gc-chk-date" data-chk="date" type="date" value="' + esc(today()) + '"></div>'
     + '<div><label for="gc-chk-payer">Payer</label><input id="gc-chk-payer" data-chk="payer" value="' + esc(p.client || p.customer || p.customerName || '') + '"></div></div>'
     + '<label for="gc-chk-inv">Which invoice</label>' + (opt ? '<select id="gc-chk-inv" data-chk="inv">' + opt + '</select>' : '<div class="muted" data-chk-noinv="1">No customer invoice on this job yet — the office will put the check on one.</div>')
-    + '<label>Photo of the check (required)</label><label class="ph" data-chk-ph="1"><input data-chk="photo" type="file" accept="image/*" capture="environment" style="display:none"><span data-chk-phtxt="1">📷 Take a photo of the check</span></label>'
+    + '<label>Photo of the check (optional)</label><label class="ph" data-chk-ph="1"><input data-chk="photo" type="file" accept="image/*" capture="environment" style="display:none"><span data-chk-phtxt="1">📷 Take a photo of the check</span></label>'
     + '<label for="gc-chk-note">Note (optional)</label><textarea id="gc-chk-note" data-chk="note" rows="2" placeholder="e.g. handed to me at the walkthrough"></textarea>'
     + '<div class="act"><button type="button" class="no" data-chk-act="close">Cancel</button><button type="button" class="go" data-chk-act="save">Save check</button></div>'
     + '<div class="msg" data-chk-msg="1"></div>' + soFar(pid) + '</div>';
@@ -238,17 +238,17 @@ function save(pid, ov, btn){
   var p = proj(pid); if (!p || !canLog(p)) { say('Only the job’s PM / APM or an admin can log a check here.', true); return; }
   if (!(amt > 0)) { say('Type the amount on the check.', true); return; }
   if (!no) { say('Type the check number.', true); return; }
-  if (!file) { say('Take a photo of the check first (📷).', true); return; }
   if (!invId) { var oi = invsOf(pid).filter(function(i){ return !PAID.test(s(i.status)); })[0]; invId = oi ? s(oi.id) : ''; }
   if (!invId) { say('There is no customer invoice on this job yet — ask the office to add it, then log the check.', true); return; }
-  if (typeof W._gcStoreFile !== 'function') { say('The photo store is not ready on this device yet — try again in a moment.', true); return; }
+  if (file && typeof W._gcStoreFile !== 'function') { say('The photo store is not ready on this device yet — try again in a moment.', true); return; }
   btn.disabled = true; say('Saving…');
   var m = me(), entry = { id: uid(), type: 'Payment', amount: amt, date: day, method: 'check', checkNo: no, payer: payer, note: (note ? note + ' · ' : '') + 'check #' + no + (payer ? ' from ' + payer : ''),
     invId: invId, pid: s(pid), receivedBy: m.name || m.email, receivedByEmail: m.email, receivedById: m.id, receivedAt: nowIso(), receivedOn: today(),
     deposited: false, depositedAt: '', status: 'received by ' + (m.name || m.email) + ' — not deposited yet', recordedBy: m.name || m.email, recordedAt: nowIso() };
-  Promise.resolve(W._gcStoreFile(file, { name: 'Check #' + no + (payer ? ' — ' + payer : '') + '.' + (/png/i.test(file.type) ? 'png' : 'jpg'), by: m.name }))
-    .then(function(meta){ if (!meta || !meta.ref) throw new Error('the photo did not save'); entry.photoRef = meta.ref; return saveDoc(pid, meta, entry); })
-    .then(function(doc){ entry.photoDocId = doc.id; return putPayment(invId, entry); })
+  /* the photo is optional: with none, the check is saved from what was typed */
+  Promise.resolve(!file ? null : W._gcStoreFile(file, { name: 'Check #' + no + (payer ? ' — ' + payer : '') + '.' + (/png/i.test(file.type) ? 'png' : 'jpg'), by: m.name }))
+    .then(function(meta){ if (!file) return null; if (!meta || !meta.ref) throw new Error('the photo did not save'); entry.photoRef = meta.ref; return saveDoc(pid, meta, entry); })
+    .then(function(doc){ if (doc) entry.photoDocId = doc.id; return putPayment(invId, entry); })
     .then(function(inv){
       jobActivity(pid, '🧾 Check #' + no + ' received by ' + entry.receivedBy + ' on ' + entry.receivedOn + (payer ? ' (from ' + payer + ')' : '') + ' — ' + (inv ? invLabel(inv) : 'invoice') + (inv && PAID.test(s(inv.status)) ? ' now paid' : '') + '; not deposited yet.');
       try { W.dispatchEvent(new CustomEvent('gc:check-received', { detail: { pid: s(pid), invId: invId, id: entry.id } })); } catch (e) {}
@@ -314,7 +314,7 @@ function timeline(pid){
     /* r294 (owner: "record and document all payments"): every row says how it was paid, how much (money roles), the date, who wrote it
        down, and the proof when there is one (the check's photo, the online receipt number, the file it was read from) */
     if (isCheck(x)) rows.push({ k: 'check', at: s(x.receivedAt) || d, t: '🧾 Check #' + s(x.checkNo) + ' received by ' + s(x.receivedBy) + ' on ' + d10(x.receivedOn || x.receivedAt) + (x.depositedAt ? ', deposited on ' + d10(x.depositedAt) : ' — not deposited yet') + amt + ' · ' + invLabel(i)
-      + (s(x.photoDocId) || s(x.photoRef) ? ' · 📷 photo of the check in the job\'s files' : ' · no photo') });
+      + (s(x.photoDocId) || s(x.photoRef) ? ' · 📷 photo of the check in the job\'s files' : '') });
     else if (isOnline(x)) { var rc = receiptOf(x); rows.push({ k: 'online', at: d, t: '💳 Paid online ' + d + ' · ' + (s(x.method) || 'Online') + (money2 ? ' · ' + money(x.amount) : '') + ' · ' + invLabel(i) + ' — recorded by itself (customer portal)' + (rc ? ' · receipt ' + rc : '') }); }
     else { var who = whoOf(x), at2 = d10(x.at || x.recordedAt), pf = x.fromDoc ? s(x.note) : (/confirmed received by/i.test(s(x.note)) ? s(x.note) : '');
       rows.push({ k: 'pay', at: d, t: '💵 Payment recorded ' + d + ' · ' + (s(x.method) || 'method not written down') + (s(x.checkNo) ? ' #' + s(x.checkNo) : '') + (money2 ? ' · ' + money(x.amount) : '') + ' · ' + invLabel(i)

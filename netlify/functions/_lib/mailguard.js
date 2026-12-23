@@ -620,6 +620,12 @@ async function tick(opts){
 }
 
 /* ── Admin → 🛡 Security ── */
+/* patch HELDBIDS: bids@ / leads@ e-mails held only because the sender is new (never a forged, blocked or flooding one) — for the Leads page */
+async function heldBids(){
+  const q = list((await D.read(KEYS.q).catch(() => ({ v: [] }))).v), from = D.now() - 45 * 864e5;
+  return q.filter(x => x && x.status === 'held' && x.code === 'unknown' && (x.box === 'bids' || x.box === 'leads') && Date.parse(x.at) > from).slice(-50).reverse()
+    .map(x => ({ id: x.id, at: x.at, box: x.box, from: s(x.from), name: s(x.fromName), subject: s(x.subject) }));
+}
 async function view(){
   const st = await settings(true), S = await state(true), b = await blocks(true);
   let tbl = ''; try { tbl = await D.table(); } catch (e) { tbl = ''; }
@@ -719,5 +725,5 @@ async function unlockFinish(email, code, ip){
 }
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
-module.exports = { codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
+module.exports = { codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
   pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };

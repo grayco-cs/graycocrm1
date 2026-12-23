@@ -142,6 +142,11 @@ function foldUsage(cur, use, btn, role, nowMs){
   return Object.assign({}, d, { usageDays: ud, btnDays: bd, usage: sumDays(ud, MAX_VIEWS), buttons: sumDays(bd, MAX_BTNS) });
 }
 
+/* patch WATCHONE (owner 12/23, the mail about "appr-away state … 2×"): a call that got NO ANSWER at all (no status: weak signal, the app put
+   away mid-call) a few times is the phone's signal, not a fault. It stays in 🩺 App problems; it is mailed only when it piles up. */
+const SIGNAL_MIN = 12;
+function signalOnly(g){ return !!g && g.kind === 'call' && !+g.status && (+g.count || 0) < SIGNAL_MIN; }
+
 /* the Owner 1 notice: at most one per group per (Central) day */
 function noticeDue(d, sig, nowMs){ const t = obj(obj(d).told); return t[sig] !== centralDay(nowMs == null ? Date.now() : nowMs); }
 function markTold(d, sig, nowMs){
@@ -186,5 +191,5 @@ function mail(list, d){
   return { subject, text, html };
 }
 
-module.exports = { LOG, DIG, STATE, LOG_MAX, DAYS, MAX_GROUPS, ROLES, ROLE_LABEL, roleBucket, roleOk, userHash, cleanView, cleanBtn, cleanCall, itemOf, sigOf,
+module.exports = { signalOnly, LOG, DIG, STATE, LOG_MAX, DAYS, MAX_GROUPS, ROLES, ROLE_LABEL, roleBucket, roleOk, userHash, cleanView, cleanBtn, cleanCall, itemOf, sigOf,
   foldLog, foldDigest, foldUsage, noticeDue, markTold, noticeText, hitByPm, delta, seenOf, topViews, mail, centralDay };

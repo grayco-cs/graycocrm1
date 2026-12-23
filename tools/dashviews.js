@@ -297,7 +297,7 @@ function compute(tab, y, r){
     out.cards.push(card(L, L.add('ins:supp', 'Supplements not approved yet', sp), 'Supplements pending'));
     out.cards.push(card(L, L.add('ins:dep', 'Recoverable depreciation still to collect', open.map(function(c){ var m = calc(c); return { a: cn(c), b: 'Phase: ' + s(c.phase), amt: r2(num(m.depOutstanding)), pid: c.projectId }; }).filter(function(x){ return x.amt > 0.005; })), 'Depreciation to collect'));
     out.cards.push(card(L, L.add('ins:owes', 'Carrier still owes', open.map(function(c){ var m = calc(c); return { a: cn(c), b: 'Phase: ' + s(c.phase), amt: r2(num(m.carrierOwes)), pid: c.projectId }; }).filter(function(x){ return x.amt > 0.005; })), 'Carrier still owes'));
-    var withClaim = {}; list.forEach(function(c){ if (c && c.projectId) withClaim[s(c.projectId)] = 1; });
+    var withClaim = {}; list.forEach(function(c){ if (c && c.projectId && !c.auto /* patch CLAIMAUTO */) withClaim[s(c.projectId)] = 1; });
     out.cards.push(card(L, L.add('ins:noclaim', 'Insurance jobs with no claim record (no carrier numbers to track)', S.jobs.filter(function(p){ return p.isInsurance === true && !withClaim[s(p.id)] && !/^(lost|cancell?ed)$/.test(status(p)); }).map(function(p){ return { a: jobName(p.id), b: 'Status ' + status(p), amt: r2(num(p.contract)), pid: p.id }; })), 'Insurance jobs, no claim'));
   } else if (tab === 'cos') {
     var M3 = DM(), cl = arr(crm().changeOrders).length ? arr(crm().changeOrders) : arr(crm().cos);

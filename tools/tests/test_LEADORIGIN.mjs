@@ -47,24 +47,24 @@ ok('A0b the page is ready', await ready(P, () => (window._crm && window._crm.lea
 await mountTest(P);
 const ask = await P.ev(() => { const b = document.getElementById('gc-lo-form'); if (!b) return null; const sel = b.querySelector('select[data-lo="ch"]'), own = b.querySelector('input[data-lo="own"]');
   return { q: /Where did this lead come from\?/.test(b.textContent), first: sel ? [...sel.options].slice(1, 4).map(o => o.value) : [], hasOwnCh: sel ? [...sel.options].some(o => o.value === 'pm_own') : true, own: own ? { checked: own.checked, disabled: own.disabled } : null }; });
-ok('A1 the PM\'s add form asks "Where did this lead come from?" — GrayCo channels first, the own-lead box unchecked', ask && ask.q && ask.first[0] === 'admin_handoff' && ask.first[1] === 'office_call' && !ask.hasOwnCh && ask.own && !ask.own.checked && !ask.own.disabled, ask);
+ok('A1 the PM\'s add form asks "Where did this lead come from?" — GrayCo channels first, nothing to tick (LEADAUTO, owner 12/23: the CRM decides)', ask && ask.q && ask.first[0] === 'admin_handoff' && ask.first[1] === 'office_call' && !ask.hasOwnCh && !ask.own, ask);
 await P.ev(() => { const s = document.querySelector('#gc-lo-form select[data-lo="ch"]'); if (!s) return; s.value = 'office_call'; s.dispatchEvent(new Event('change', { bubbles: true })); });
 const a2 = await add(P, { id: 'LPMGAVE', name: 'Harlan Gift Roof', phone: '901-555-0202', address: '22 Gift Ln, Memphis TN', stage: 'Estimating' });
 await unmount(P);
 ok('A2 (the bug) a lead the office gave him, typed in by the PM, is NOT his own lead — a GrayCo lead', !hisOwn(a2) && a2.leadOrigin === 'grayco' && a2.commissionSource !== 'self', { claim: a2.ownLeadClaim, src: a2.source, tag: a2.leadSourceTag, origin: a2.leadOrigin });
 ok('A3 …he still runs it (field work is not blocked); channel ☎️ Phone call to office; the trail: created by the PM, assigned; on the admin\'s 🧭 New leads to confirm', a2.pm === 'Demo PM' && a2.intakeChannel === 'office_call' && (a2.intakeBy || {}).kind === 'pm'
   && (a2.trail || []).some(t => t.k === 'created') && (a2.trail || []).some(t => t.k === 'assigned') && (a2.intakeConfirm || {}).state === 'pending', { ch: a2.intakeChannel, by: a2.intakeBy, trail: a2.trail, ic: a2.intakeConfirm });
-/* a real personal referral, ticked as his own */
+/* someone the PM met himself: nothing to tick; not his until the CRM has looked (test_LEADAUTO does the whole answer) */
 await mountTest(P);
 await P.ev(() => { const b = document.getElementById('gc-lo-form'); if (!b) return; const s = b.querySelector('select[data-lo="ch"]'); s.value = 'ref_other'; s.dispatchEvent(new Event('change', { bubbles: true }));
-  const c = b.querySelector('input[data-lo="own"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); const w = b.querySelector('input[data-lo="why"]'); w.value = 'my neighbor — personal referral'; w.dispatchEvent(new Event('input', { bubbles: true })); });
+});
 const a4 = await add(P, { id: 'LPMOWN', name: 'Neville Fence', phone: '901-555-0404', address: '44 Neighbor Ct, Memphis TN', stage: 'Site Visit' });
 await unmount(P);
-ok('A4 ticked "This is my own lead" with a reason → PM\'s own, waiting for an admin; still GrayCo\'s until approved', (a4.pmOwn || {}).state === 'pending' && a4.pmOwn.pm === 'Demo PM' && a4.leadOrigin === 'grayco' && a4.commissionSource !== 'self' && a4.ownLead !== true, { pmOwn: a4.pmOwn, origin: a4.leadOrigin, cs: a4.commissionSource });
+ok('A4 a new person he typed in: not counted as his own before the CRM has checked it', !!a4.id && a4.pm === 'Demo PM' && a4.commissionSource !== 'self' && a4.ownLead !== true && (a4.pmOwn || {}).state !== 'approved', { pmOwn: a4.pmOwn, origin: a4.leadOrigin, cs: a4.commissionSource, auto: a4.leadAuto });
 /* locked: the phone matches the website lead */
 await mountTest(P, '(901) 555-0101');
-const lk = await P.ev(() => { const b = document.getElementById('gc-lo-form'); if (!b) return {}; const c = b.querySelector('input[data-lo="own"]'); return { disabled: c.disabled, line: b.querySelector('[data-lo="lockline"]').textContent }; });
-ok('A5 a phone that matches a website lead → "🏢 GrayCo lead" and the own box is locked, with the reason', lk.disabled && /GrayCo lead/.test(lk.line) && /phone/.test(lk.line), lk);
+const lk = await P.ev(() => { const b = document.getElementById('gc-lo-form'); if (!b) return {}; return { own: !!b.querySelector('input[data-lo="own"]'), line: b.querySelector('[data-lo="lockline"]').textContent }; });
+ok('A5 a phone that matches a website lead → "🏢 GrayCo lead" said on the form, with the reason', !lk.own && /GrayCo lead/.test(lk.line) && /phone/.test(lk.line), lk);
 await unmount(P);
 await P.ev(() => window.GCLeadOriginUI && window.GCLeadOriginUI.pick({ channel: 'walkin', own: true, reason: 'mine really' }));
 const a6 = await add(P, { id: 'LPMLOCK', name: 'Sorrel Same Phone', phone: '901.555.0101', address: '99 Other St', stage: 'New Lead' });
@@ -118,7 +118,7 @@ ok('C0 signed in as the admin', await H.signIn(A, ADMIN, 25000));
 ok('C0b the page is ready (with every lead)', await ready(A, () => ['LOFNOOWN', 'LPMOWN'].every(id => (window._crm && window._crm.leads || []).some(l => l.id === id)) && !!window.GCLeadOriginUI)); await H.sleep(3000);
 const cards = await A.ev(() => { const all = (window._gcHot1Approvals ? window._gcHot1Approvals() : []).map(x => String(x.title || '')); return { phoned: all.filter(t => /Tobin Phoned Gutter/.test(t)), straight: all.filter(t => /Ulric Straight Siding|Varden Office Bid|Wexley Office To Owner/.test(t)), own: all.filter(t => /Neville Fence/.test(t)), gift: all.filter(t => /Harlan Gift Roof/.test(t)) }; });
 ok('C1 the office\'s default send = exactly ONE admin card "📋 New lead from the office: … — assign"; straight sends = none', cards.phoned.length === 1 && /New lead from the office: Tobin Phoned Gutter — assign/.test(cards.phoned[0]) && cards.straight.length === 0, cards);
-ok('C2 the PM\'s own lead waits on a quiet ✅ Approvals card; the lead the office gave him has no own card', cards.own.length === 1 && /PM’s own lead to approve/.test(cards.own[0]) && cards.gift.length === 0, cards);
+ok('C2 no card asks the admin whose lead it is (LEADAUTO, owner 12/23: decided by itself)', cards.own.length === 0 && cards.gift.length === 0, cards);
 await A.ev(() => window._setView && window._setView('leads')); await H.sleep(2500);
 await A.ev(() => window.GCLeadOriginUI && window.GCLeadOriginUI.assign('LOFADM', 'Demo PM')); await H.sleep(1200);
 const c3 = await lead(A, 'LOFADM');

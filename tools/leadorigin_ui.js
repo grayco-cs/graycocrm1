@@ -55,7 +55,11 @@ function save(id, fn){
   try { W._setLeads(function(prev){ return arr(prev).map(function(l){ if (s(l.id) !== s(id)) return l; var x = Object.assign({}, l), r = fn(x) || x; r.updatedAt = r.savedAt = new Date().toISOString(); return r; }); }); } catch (e) { return Promise.resolve(false); }
   return Promise.resolve(true);
 }
-function replaceWith(res){ return function(x){ var r = res(x); return r && r.ok ? r.lead : x; }; }
+/* patch LEADAUTO: whose lead it is, once decided, is written in the ledger of decisions (ACCTSTICK _gcDecide) — else its older entry puts the old answer back */
+var TELL = ['commissionSource', 'pmSourced', 'selfGenerated', 'leadIsMine', 'ownLead', 'graycoOrigin', 'broughtInBy', 'leadOwner', 'leadSource', 'leadSourceTag', 'leadSourceWhy', 'ownLeadClaim', 'leadOrigin', 'pmOwn', 'leadAuto', 'intakeConfirm', 'intakeChannel', 'intakeChannelBy', 'source', 'originWas', 'trail'];
+function replaceWith(res){ return function(x){ var r = res(x); if (!r || !r.ok) return x;
+  try { if (typeof W._gcDecide === 'function') { var ch = {}, n = 0; TELL.forEach(function(k){ if (JSON.stringify(x[k]) !== JSON.stringify(r.lead[k])) { ch[k] = r.lead[k]; n++; } }); if (n) W._gcDecide('leads', s(x.id), ch, { what: 'whose lead' }); } } catch (e) {}
+  return r.lead; }; }
 
 /* ── 1. a new lead (stamp() / atCreate) ── */
 var PICK_MS = 20 * 60000;
@@ -64,12 +68,35 @@ function onCreate(o){
   if (!o || typeof o !== 'object' || (o.intakeBy && o.intakeBy.name)) return o;
   var a = actor(), p = takePick(a), r = GO.atCreate(o, a, p, ctx()), L = r.lead;
   if (r.refused) toast('🏢 Saved as a GrayCo lead — ' + r.refused);
+  if (GO.autoNeed(L)) autoSoon(3000);   /* patch LEADAUTO */
   if ((a.kind === 'office' || a.kind === 'admin') && p.route === 'direct' && s(p.to)) {   /* patch LEADQUEUE: an admin's "Send straight to …" too (📱 admin handoff) */
     try { if (W._gcAsgText) W._gcAsgText.stamp(L, p.to, a.name); } catch (e) {}   /* the normal assignment notice (urgent-only text rules) */
     var to = s(p.to), nm = s(L.name || L.title || 'Lead');
     setTimeout(function(){ try { if (typeof W._gcNotify === 'function') W._gcNotify(to, { kind: 'lead', link: '#leads', title: '📥 New lead assigned to you: ' + nm, body: (a.kind === 'admin' ? 'From ' + a.name + ' (admin)' : 'From the office (' + a.name + ')') + ' · ' + GO.chanWords(L.intakeChannel) }); } catch (e) {} }, 400);
   }
   return L;
+}
+
+/* patch LEADAUTO (owner 12/23): whose lead it is, decided by itself — the server looks at everything we have (this page only holds this person's own
+   records). Asked after a new lead and when the Leads tab opens; no timer of its own. An answer that never comes leaves the lead as it was. */
+var AUTO = { t: 0, busy: false, tried: {} };
+function autoSoon(ms){ if (AUTO.t) return; AUTO.t = setTimeout(function(){ AUTO.t = 0; autoRun(); }, ms || 1500); }
+function autoRun(){
+  if (AUTO.busy) return Promise.resolve(0);
+  var L = leadsNow().filter(function(l){ return GO.autoNeed(l) && (AUTO.tried[s(l.id)] || 0) < 3; }).slice(0, 20); if (!L.length) return Promise.resolve(0);
+  AUTO.busy = true; L.forEach(function(l){ AUTO.tried[s(l.id)] = (AUTO.tried[s(l.id)] || 0) + 1; });
+  var slim = L.map(function(l){ var o = {}; ['id', 'name', 'title', 'client', 'company', 'phone', 'email', 'address', 'jobAddress', 'city', 'zip', 'createdAt', 'source', 'leadSource', 'origin', 'intakeChannel'].forEach(function(k){ if (typeof l[k] === 'string') o[k] = l[k].slice(0, 300); });
+    o.by = s((l.intakeBy || {}).name); return o; });
+  return callServer({ action: 'origin-auto', leads: slim }).then(function(sv){
+    AUTO.busy = false; var A = sv && sv.ok && sv.answers ? sv.answers : null; if (!A) return 0;
+    return L.reduce(function(pr, l){ return pr.then(function(n){ var r = A[s(l.id)]; if (!r) return n;
+      return save(l.id, replaceWith(function(x){ return GO.autoDecide(x, r); })).then(function(){ return n + 1; }); }); }, Promise.resolve(0)).then(function(n){ if (n) drawAll(); return n; });
+  }, function(){ AUTO.busy = false; return 0; });
+}
+/* patch LEADAUTO: the job made from a lead keeps the lead's answer (leadsrc_tail stampNew) → { source, owner, by } | null */
+function answerFor(j){
+  var id = s(j && (j.leadId || j.fromLeadId || j.sourceLeadId)); if (!id) return null; var l = byId(id); if (!l || !l.leadAuto) return null;
+  var own = GO.ownState(l) === 'approved'; return { source: own ? 'self' : 'company', owner: own ? GO.ownPm(l) : '', by: s(l.leadAuto.by) || 'the CRM', why: s(l.leadAuto.why) };
 }
 
 /* ── 2. the ＋ New lead form block ── */
@@ -87,9 +114,8 @@ function mountForm(host, opts){
   var def = GO.staffK(a.kind) ? '' : 'office_call';
   var h = '<div style="font-weight:700;margin-bottom:6px">' + (GO.staffK(a.kind) ? 'Where did this lead come from?' : 'How did it come in?') + '</div>'
     + '<select data-lo="ch" style="min-height:36px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;max-width:100%">' + (GO.staffK(a.kind) ? '<option value="">— pick one —</option>' : '') + chanOptions(def, false) + '</select>';
-  if (GO.staffK(a.kind)) h += '<div data-lo="lockline" style="margin-top:8px"></div><label style="display:flex;gap:8px;align-items:center;margin-top:8px;min-height:32px"><input type="checkbox" data-lo="own"> <span>This is my own lead (I brought it in)</span></label>'
-    + '<input data-lo="why" placeholder="How did you get it? (for example: my neighbor / personal referral)" style="display:none;width:100%;margin-top:6px;min-height:34px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;box-sizing:border-box">'
-    + '<div style="color:#55626F;font-size:12px;margin-top:4px">Unchecked = a 🏢 GrayCo lead. Checked = waits for an admin’s OK.</div>'
+  if (GO.staffK(a.kind)) h += '<div data-lo="lockline" style="margin-top:8px"></div>'   /* patch LEADAUTO: nothing to tick — the CRM checks it */
+    + (a.kind === 'pm' ? '<div style="color:#55626F;font-size:12px;margin-top:4px">New to our system = your lead. Already in it, or from GrayCo = a GrayCo lead.</div>' : '')
     + '<label data-lo="hbyrow" style="display:none;gap:8px;align-items:center;margin-top:8px;min-height:32px;flex-wrap:wrap">Which owner / admin? <select data-lo="hby" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px"><option value="">— optional —</option>' + adminsList().map(function(n){ return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</select></label>';   /* patch LEADQUEUE */
   else if (a.kind === 'office' || a.kind === 'admin') h += '<div style="margin-top:8px"><b>🏢 GrayCo lead</b> <span style="color:#55626F">(' + (a.kind === 'admin' ? 'admin' : 'office') + ' intake)</span></div>'
     + '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;min-height:32px"><input type="radio" name="gc-lo-route" data-lo="route" value="admin" checked> 📋 Send to admin for approval</label>'
@@ -103,11 +129,9 @@ function mountForm(host, opts){
     var p = { by: a.email, at: Date.now(), channel: s(q('ch') && q('ch').value) };
     if (GO.staffK(a.kind)) {
       var fl = formLead(box); if (p.channel) fl.intakeChannel = p.channel; if (q('hby') && s(q('hby').value)) fl.handoffBy = { name: s(q('hby').value) };   /* patch LEADQUEUE: 📱 admin handoff locks the box */
-      var lk = GO.lockReason(fl, ctx()), own = q('own'), line = q('lockline');
+      var lk = GO.lockReason(fl, ctx()), line = q('lockline');
       if (q('hbyrow')) q('hbyrow').style.display = p.channel === 'admin_handoff' ? 'flex' : 'none'; p.handoffBy = p.channel === 'admin_handoff' && q('hby') ? s(q('hby').value) : '';
-      if (lk) { own.checked = false; own.disabled = true; line.innerHTML = '<b>🏢 GrayCo lead</b> <span style="color:#55626F">— ' + esc(lk) + '</span>'; } else { own.disabled = false; line.innerHTML = ''; }
-      q('why').style.display = own.checked ? '' : 'none';
-      p.own = !!own.checked && !own.disabled; p.reason = s(q('why').value);
+      line.innerHTML = lk ? '<b>🏢 GrayCo lead</b> <span style="color:#55626F">— ' + esc(lk) + '</span>' : '';   /* patch LEADAUTO */
     } else if (a.kind === 'office' || a.kind === 'admin') {   /* patch LEADQUEUE: the admin gets the same routing */
       var r = box.querySelector('[data-lo="route"]:checked'), t = q('to');
       p.route = r ? r.value : 'admin'; p.to = p.route === 'direct' ? s(t.value) : ''; p.asEstimator = !!(t.selectedOptions && t.selectedOptions[0] && t.selectedOptions[0].getAttribute('data-est'));
@@ -119,7 +143,19 @@ function mountForm(host, opts){
   if (host.parentNode) host.parentNode.addEventListener('input', function(ev){ if (!box.contains(ev.target)) upd(); });
   upd();
   try { pmForm(host, a); } catch (e) {}   /* patch PMJAN PMLEAD */
+  try { bidBoxes(host); } catch (e) {}   /* patch HOMELEAD */
   return box;
+}
+/* patch HOMELEAD: the bid's boxes (due date, due to, how to submit) only on a bid — the type or the property says commercial / multi-family / … */
+var BIDB = /^(Bid due|Due-to contact|Contact e-mail|Contact phone|How to submit|Submit where|Due info)/i;
+function bidBoxes(host){
+  var cell = function(rx){ return Array.prototype.filter.call(host.querySelectorAll('input,select'), function(x){ return !x.closest('#gc-lo-form') && x.parentNode && rx.test(s(x.parentNode.textContent)); }); };
+  function set(){
+    var L = cell(BIDB), pick = cell(/^(Type|Property)/i).map(function(x){ return s(x.value); }).join(' ');
+    var bid = /commercial|industrial|multi|government/i.test(pick) || L.some(function(x){ return x.tagName === 'INPUT' && !!s(x.value); });
+    L.forEach(function(x){ x.parentNode.style.display = bid ? '' : 'none'; });
+  }
+  set(); host.addEventListener('change', set);
 }
 /* patch PMJAN PMLEAD (owner 12/16, two new PMs): a lead a PM / APM / estimator types in is HIS to work — the form's "Assigned PM /
    estimator" list shows only him, picked (the office / admins keep the whole list and reassign as before); and the lead he saves
@@ -337,21 +373,24 @@ function onBar(ev){
 }
 
 /* ── 8. the lead page: whose lead, the trail, "This is my own lead…" ── */
+function staffIn(l){ return !!(l && l.intakeBy && GO.staffK(s(l.intakeBy.kind)) && s(l.intakeBy.name)); }
 function drawDrawer(){
   var d = D.getElementById('gcl-drawer'); if (!d) return;
   var l = null; try { l = byId(W._gcLeadsHub.ui().open); } catch (e) {} if (!l) return;
   if (!d.__gcLo) { d.__gcLo = true; try { mo.observe(d, { childList: true, subtree: true }); } catch (e) {} }
   var sec = d.querySelector('#gc-lo-sec');
   var a = actor(), st = GO.ownState(l), lk = GO.lockReason(l, ctx()), w = GO.withSide(l, SIDE.by), tr = GO.trailOf(w, recs());
-  var who = st === 'approved' ? '👤 ' + esc(GO.ownPm(l)) + '’s own lead ✓' : st === 'pending' ? '🏢 GrayCo lead — 👤 ' + esc(GO.ownPm(l)) + ' marked it as his own, waiting for an admin’s OK' : '🏢 GrayCo lead' + (lk ? ' <span style="color:#55626F">— ' + esc(lk) + '</span>' : '');
+  var la = l.leadAuto || {}, sw = a.kind === 'admin' && staffIn(l) ? '<div style="margin-top:6px"><button type="button" data-lo-switch="' + (st === 'approved' ? 'grayco' : 'approve') + '" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px;background:#fff;padding:4px 10px;cursor:pointer">' + (st === 'approved' ? '🏢 Change to a GrayCo lead' : '👤 Change to ' + esc(s(l.intakeBy.name)) + '’s own lead') + '</button></div>' : '';   /* patch LEADAUTO: one press for an admin */
+  var who = st === 'approved' ? '👤 ' + esc(GO.ownPm(l)) + '’s own lead ✓' + (la.state === 'own' ? ' <span style="color:#55626F">— first entry in our system</span>' : '') : st === 'pending' ? '🏢 GrayCo lead — 👤 ' + esc(GO.ownPm(l)) + ' marked it as his own, waiting for an admin’s OK' : '🏢 GrayCo lead' + (lk ? ' <span style="color:#55626F">— ' + esc(lk) + '</span>' : '');
   var mine = GO.staffK(a.kind) && low(l.pm || l.estimator) === low(a.name);
   var h = '<h4>🧭 Whose lead · how it came in</h4><div>' + who + '</div><div style="margin-top:4px">' + esc(GO.chanWords(GO.channelOf(w))) + '</div>'
-    + (mine && !st && !lk ? '<div style="margin-top:6px"><button type="button" data-lo-own="open" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px;background:#fff;padding:4px 10px;cursor:pointer">👤 This is my own lead…</button><span data-lo-ownbox style="display:none"> <input data-lo-ownwhy placeholder="How did you get it?" style="min-height:32px;border:1px solid #c9c4e6;border-radius:8px;padding:2px 8px"> <button type="button" data-lo-own="send" style="min-height:34px;border:0;border-radius:8px;background:#16a34a;color:#fff;padding:4px 10px;cursor:pointer">Send to admin</button></span><div data-lo-ownsay style="color:#b45309;font-size:12px"></div></div>' : '')
+    + sw + (mine && !st && !lk && !GO.autoNeed(l) ? '<div style="margin-top:6px"><button type="button" data-lo-own="open" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px;background:#fff;padding:4px 10px;cursor:pointer">👤 This is my own lead…</button><span data-lo-ownbox style="display:none"> <input data-lo-ownwhy placeholder="How did you get it?" style="min-height:32px;border:1px solid #c9c4e6;border-radius:8px;padding:2px 8px"> <button type="button" data-lo-own="send" style="min-height:34px;border:0;border-radius:8px;background:#16a34a;color:#fff;padding:4px 10px;cursor:pointer">Send to admin</button></span><div data-lo-ownsay style="color:#b45309;font-size:12px"></div></div>' : '')
     + (mine && lk ? '<div style="color:#55626F;font-size:12px;margin-top:4px">🔒 GrayCo lead for sure — it cannot be marked as your own.</div>' : '')
     + '<h4 style="margin-top:10px">🧭 Lead trail</h4><ol style="margin:0;padding-left:18px">' + tr.slice(-30).map(function(e){ return '<li style="margin:2px 0"><span style="color:#55626F">' + esc(s(e.at).slice(0, 16).replace('T', ' ')) + '</span> ' + esc(e.text) + '</li>'; }).join('') + '</ol>';
   if (sec && sec.getAttribute('data-sig') === h) return;
   if (!sec) { sec = D.createElement('section'); sec.id = 'gc-lo-sec'; sec.setAttribute('data-gc-keep', '1'); (d.querySelector('section') ? d.querySelector('section').parentNode : d).appendChild(sec);
-    sec.addEventListener('click', function(ev){ var b = ev.target.closest && ev.target.closest('[data-lo-own]'); if (!b) return; var box = sec.querySelector('[data-lo-ownbox]'), say = sec.querySelector('[data-lo-ownsay]');
+    sec.addEventListener('click', function(ev){ var z = ev.target.closest && ev.target.closest('[data-lo-switch]'); if (z) { decide(sec.getAttribute('data-lead'), z.getAttribute('data-lo-switch')); return; }   /* patch LEADAUTO */
+      var b = ev.target.closest && ev.target.closest('[data-lo-own]'); if (!b) return; var box = sec.querySelector('[data-lo-ownbox]'), say = sec.querySelector('[data-lo-ownsay]');
       if (b.getAttribute('data-lo-own') === 'open') { box.style.display = ''; return; }
       claim(sec.getAttribute('data-lead'), s(sec.querySelector('[data-lo-ownwhy]').value)).then(function(r){ if (!r.ok) say.textContent = r.error; else toast('👤 Sent to an admin — it stays a GrayCo lead until approved'); }); }); }
   sec.setAttribute('data-lead', s(l.id)); sec.setAttribute('data-sig', h); sec.innerHTML = h;
@@ -367,13 +406,13 @@ function badge(l, big, oldKey){
 
 /* ── wiring: no timers that call the cloud — the side list is read when the Leads tab opens ── */
 var lastView = '';
-function onView(){ var v = D.getElementById('gc-leads-hub') ? 'leads' : ''; if (v === 'leads' && lastView !== 'leads') pullSide(); lastView = v; }
+function onView(){ var v = D.getElementById('gc-leads-hub') ? 'leads' : ''; if (v === 'leads' && lastView !== 'leads') { pullSide(); autoSoon(1500); } lastView = v; }
 var mo = new MutationObserver(function(){ if (mo._q) return; mo._q = true; Promise.resolve().then(function(){ mo._q = false; try { wrapAppr(); onView(); if (D.getElementById('gc-leads-hub') && !D.getElementById('gc-lo-bar')) drawBar(); drawDrawer(); } catch (e) {} }); });
 function start(){ try { mo.observe(D.body, { childList: true }); var m = D.querySelector('#root'); if (m) mo.observe(m, { childList: true, subtree: true }); } catch (e) {} wrapAppr(); }
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 
-W.GCLeadOriginUI = { actor: actor, onCreate: onCreate, mountForm: mountForm, pick: function(p){ W.__gcLeadOriginPick = Object.assign({ by: actor().email, at: Date.now() }, p || {}); return W.__gcLeadOriginPick; },
+W.GCLeadOriginUI = { actor: actor, onCreate: onCreate, autoRun: autoRun, answerFor: answerFor, mountForm: mountForm, pick: function(p){ W.__gcLeadOriginPick = Object.assign({ by: actor().email, at: Date.now() }, p || {}); return W.__gcLeadOriginPick; },
   cards: cards, officePending: officePending, ownPending: ownPending, toConfirm: toConfirm, checkItems: checkItems, count: count,
-  assign: assignTo, decide: decide, confirm: confirmNew, setChannel: setChannel, claim: claim, badge: badge, ownChip: ownChip, side: function(){ return SIDE; }, pullSide: pullSide, applySide: applySide, openPanel: openPanel, drawBar: drawBar };
+  assign: assignTo, decide: decide, confirm: confirmNew, setChannel: setChannel, claim: claim, badge: badge, ownChip: ownChip, side: function(){ return SIDE; }, pullSide: pullSide, applySide: applySide, openPanel: openPanel, drawBar: drawBar, drawDrawer: drawDrawer };
 try { console.log('[GC] patch LEADORIGIN: leads are GrayCo’s unless an admin approves a PM’s own; channel, trail, 🧭 Lead check — window.GCLeadOriginUI'); } catch (e) {}
 })();

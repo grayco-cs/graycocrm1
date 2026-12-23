@@ -92,7 +92,8 @@ W._gcSubPayHold = function(iv, c){
   else if (h) { miss = miss.filter(function(x){ return x !== 'general liability'; }); why.push('COI expired ' + h.exp + ' — pay held until a current certificate is on file'); }
   if (miss.length) why.unshift('missing ' + miss.join(' + '));
   var lh = lienHold(iv); if (lh) why.push(lh);
-  return why.length ? { ok: false, note: why.join(' · ') } : { ok: true, note: '' };
+  var dv = W._gcDavis && W._gcDavis.payHold ? W._gcDavis.payHold(iv) : ''; if (dv) why.push(dv);   /* patch DAVIS: no certified payroll, no pay (davisbacon-ui.js) */
+  return why.length ? { ok: false, note: why.join(' · '), davis: !!dv } : { ok: true, note: '' };
 };
 
 /* ── the job page banner (the PM / office / admin): right under the job's "👷 Subs & portal messages" row ── */

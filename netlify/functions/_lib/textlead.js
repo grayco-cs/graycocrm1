@@ -88,6 +88,7 @@ function extract(text){
   if (/\b(emergency|asap|urgent|right now|immediately|today|tonight|everywhere|coming in)\b/i.test(one)) o.urgency = 'ASAP';
   if (/\b(insurance|claim|adjuster|adjustor|deductible)\b/i.test(one)) o.insurance = true;
   m = CARRIERS.exec(one); if (m) { o.insurance = true; o.carrier = capName(low(m[1])); }
+  { const cn = require('./insrule.js').claimNoInText(one); if (cn) { o.insurance = true; o.claimNumber = cn; } }   /* patch CLAIMAUTO */
   return o;
 }
 /* the small model reads it (only reads: strict schema); null when not set up or unsure */
@@ -133,6 +134,7 @@ function fill(it, ex, ph){
   if (ex.work && !s(le.workType)) { le.workType = ex.work; done.push('work ' + ex.work); }
   if (ex.urgency && !s(le.urgency)) { le.urgency = ex.urgency; done.push('urgency ' + ex.urgency); }
   if (ex.insurance && !le.insuranceClaim) { le.insuranceClaim = true; done.push('insurance claim mentioned'); }
+  if (ex.claimNumber && !s(le.claimNumber)) { le.claimNumber = ex.claimNumber; le.isInsurance = true; it.claimNumber = it.claimNumber || ex.claimNumber; it.isInsurance = true; done.push('claim number'); }   /* patch CLAIMAUTO: a claim number = insurance */
   if (ex.carrier && !s(le.carrierInternal)) le.carrierInternal = ex.carrier;   /* internal only — never in a note */
   if (!phone10(it.contact.phone) && ph) it.contact.phone = tidy(ph);
   return done;
