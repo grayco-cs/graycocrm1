@@ -124,6 +124,7 @@ function watch(){
   var d = D.getElementById('gcl-drawer'); if (d === DR) return; DR = d; if (MO) { MO.disconnect(); MO = null; } if (!d) return;
   var q = 0; MO = new (NMO())(function(){ if (q) return; q = 1; (W.requestAnimationFrame || setTimeout)(function(){ q = 0; if (DR !== d || !MO) return; try { tidy(); } catch (e) { try { console.warn('[GC LEADPAGE]', e && e.message); } catch (x) {} } MO.takeRecords(); }); });
   MO.observe(d, { childList: true, subtree: true }); try { tidy(); } catch (e) {}
+  try { W.GCLeadOriginUI.drawDrawer(); } catch (e) {}   /* patch LEADAUTO: whose lead, drawn as the page opens */
 }
 /* the lead page is one element added to the page's body. The page's shared watcher waits for a quiet moment: this one works before the next frame, so the
    old layout is never seen first */

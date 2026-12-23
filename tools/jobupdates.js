@@ -142,6 +142,13 @@ function items(pid, sync){
   }
   lines(p.notes, 'notes', 'Job notes');
   lines(p.customerNotes, 'customerNotes', 'Customer Notes');
+  /* patch JOBNOTESTAB: what was typed on the lead this job came from (the same words once) */
+  var had = {}, wk = function(v){ return low(v).replace(/^\[[^\]]*\]\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }; out.forEach(function(x){ had[wk(x.text)] = 1; });
+  arr(W._crm && W._crm.leads).filter(function(l){ return l && !l.deleted && (s(l.id) === s(p.leadId || p.fromLeadId) && s(l.id) || s(l.projectId) === s(pid) || s(l.convertedTo) === s(pid)); }).slice(0, 2).forEach(function(l){
+    var n0 = out.length; lines(l.notes, 'leadNotes', 'Lead notes');
+    arr(l.activity).forEach(function(x){ if (x && /^note$/i.test(s(x.type)) && s(x.text)) add({ src: 'leadNotes', kind: 'note', label: 'Lead notes', by: nameOf(x.by), text: s(x.text), w: stamp(x.at) }); });
+    for (var i = n0; i < out.length; i++) { var k = wk(out[i].text); if (had[k]) { out.splice(i--, 1); } else had[k] = 1; }
+  });
   arr(p.autoLog).forEach(function(x){ if (x && s(x.text)) add({ src: 'autoLog', kind: 'note', label: 'Automatic', by: nameOf(x.by) || 'Automations', text: s(x.text), w: stamp(x.at), auto: true }); });
   arr(p.activity).forEach(function(x){ if (x && s(x.text)) add({ src: 'activity', kind: 'note', label: 'Activity', by: nameOf(x.by), text: s(x.text), w: stamp(x.at), auto: /^(repair|auto)/i.test(s(x.type)) }); });
   function done(){
@@ -355,6 +362,6 @@ function wrapDash(){
 wrapDash(); later(wrapDash, 800); later(wrapDash, 3000);
 every(function(){ wrapDash(); if (D.getElementById('_gcJobDash')) retile(); }, 1500);
 
-W._gcJobUpdates = { open: open, close: close, items: function(pid){ return items(pid); }, post: post };
+W._gcJobUpdates = { open: open, close: close, items: function(pid, sync){ return items(pid, sync === true); }, post: post };
 try { console.log('[GC] JOBUPDATES: 📝 Updates & notes — the job\'s own page (updates, notes, daily logs, portal posts)'); } catch (e) {}
 })();

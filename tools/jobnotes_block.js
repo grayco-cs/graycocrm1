@@ -18,8 +18,9 @@ function of(pid, leadId){
   var p = find('projects', pid) || (W._gcCurrentJob && s(W._gcCurrentJob.id) === s(pid) && s(pid) ? W._gcCurrentJob : null), l = find('leads', leadId || (p && (p.leadId || p.fromLeadId))), have = {}, all = '', lines = [];
   var key = function(x){ return s(x).toLowerCase().replace(/^\[[^\]]*\]\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
   var add = function(v, tag){ s(typeof v === 'string' ? v : arr(v).map(function(n){ return typeof n === 'string' ? n : s(n && (n.text || n.note)); }).join('\n')).split(/\r?\n+/).forEach(function(x){ var k = key(x); if (!k || have[k] || (k.length > 12 && all.indexOf(k) >= 0)) return; have[k] = 1; all += ' ' + k + ' |'; lines.push((tag ? tag + ' ' : '') + s(x)); }); };
-  if (p) { add(p.notes); add(p.scope || p.description, 'Description:'); }
-  if (l) { add(l.notes); add(l.scope, 'Description:'); }
+  var said = function(v){ return arr(v).filter(function(u){ return u && !u.id && !u.plan && s(u.text); }); };   /* patch JOBNOTESTAB: what people posted on the job (an automation's line has an id) */
+  if (p) { add(p.notes); add(said(p.updates)); add(p.customerNotes); add(p.scope || p.description, 'Description:'); }
+  if (l) { add(l.notes); add(arr(l.activity).filter(function(x){ return x && s(x.type) === 'note'; })); add(l.scope, 'Description:'); }
   var ph = [], seen = {}, put = function(ref, name){ ref = s(ref); if (ref && !seen[ref]) { seen[ref] = 1; ph.push({ ref: ref, name: s(name) || 'Photo' }); } };
   try { if (p && W._gcPhotos && typeof W._gcPhotos.records === 'function') arr(W._gcPhotos.records()).forEach(function(r){ if (r && !r.deleted && s(r.source) === 'text' && s(r.jobId) === s(p.id)) put(r.ref, r.fileName || r.note); }); } catch (e) {}
   if (l) arr(l.docs).forEach(function(d){ if (d && d.via === 'text') put(d.ref, d.name); });

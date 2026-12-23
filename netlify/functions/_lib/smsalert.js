@@ -1187,9 +1187,22 @@ function LAD(){ return require('./leadsadm.js'); }
 function asgMenu(r, x, pp, field){ try { return LAD().menu(Object.assign({}, obj(x), obj(r)), arr(pp && pp.users), { field, owners: lsaAdmins() }); } catch (e) { return []; } }
 function asgTxt(code, m){ try { return LAD().menuText(code, m); } catch (e) { return ''; } }
 /* an Owner's "K7Q2 2": the lead is that person's now (the Lead Inbox, the CRM via gc_lsa_decisions) + the normal "assigned to you" */
+/* LSANUM: a Google lead given to a PM by text needs the caller's number: in the same text ("GOOD K7Q2 Pat 901-555-0142") it is saved
+   first; without one nothing is saved and nobody is told but the sender → { res } (stop) or { rest, phone } (go on) */
+async function lsaNeed(ph, who, rec, words, pm, o){
+  o = obj(o); const P = require('./pmlsa.js'); if (rec.isLsa === false) return { rest: words };
+  let x = null; try { x = await _D.inboxLead(rec.leadId); } catch (e) { x = null; }
+  if (!x || !P.noPhone(x)) return { rest: words };
+  const f = P.findPhone(words), nd = await P.need(Object.assign({}, x, { id: s(x.id) || rec.leadId }), f ? f.phone : '', { name: s(who.name), email: low(who.email) });
+  if (nd.ok) { rec.phone = nd.phone; return { rest: f ? f.rest : words, phone: nd.phone }; }
+  const f1 = s(pm && pm.name).split(' ')[0] || 'the PM', line = rec.code + ' has no phone number, so it was not sent to ' + f1 + '. Reply GOOD ' + rec.code + ' ' + f1 + ' + the number.';
+  if (!o.quiet) { try { await sendL(ph, 'GrayCo: ' + line, leadNum()); } catch (e) {} }
+  return { res: { handled: true, staff: who.email, lsa: rec.leadId, needPhone: true, pm: s(pm && pm.name) }, line };
+}
 async function asgByText(ph, who, rec, n, o){
   o = o || {}; const p = arr(rec.menu).find(m => +m.n === +n);
   if (!p) { if (!o.quiet) { try { await sendL(ph, 'GrayCo: ' + rec.code + ' has no choice ' + n + '.' + asgTxt(rec.code, rec.menu) + ' Nothing saved.', leadNum()); } catch (e) {} } return { handled: true, staff: who.email, lsa: rec.leadId, assign: 'no such choice', n }; }
+  { const nd = await lsaNeed(ph, who, rec, '', p, o); if (nd.res) return nd.res; }   /* LSANUM */
   try { await _D.ack(rec.leadId, 'assigned by text (' + (who.name || who.email) + ')'); } catch (e) {}
   const r = await _D.textAssign({ leadId: rec.leadId, field: p.field, name: p.name, email: p.email, by: who.name || who.email, byEmail: who.email, code: rec.code, lead: rec.name });
   await _D.kvCas(SKEY, v => { const st = loadState(v); arr(st.lsa[ph]).forEach(x => { if (x.leadId === rec.leadId) x.sentTo = p.name; }); return st; }).catch(() => {});
@@ -1306,6 +1319,7 @@ async function lsaApply(ph, who, isAdm, verb, rec, reason, o){
     if (!pm) notes = pmAsked.replace(/[.!]+$/, '');
   }
   if (!good) notes = reason; else if (mPick) notes = s(reason).replace(/[.!]+$/, '');
+  if (good && (pm || mPick) && low((pm || mPick).email) !== low(who.email)) { const nd = await lsaNeed(ph, who, rec, notes, pm || mPick, o); if (nd.res) return { res: nd.res, line: nd.line }; notes = nd.rest; }   /* LSANUM */
   /* LEADWATCH (owner 11/19): "the suggested PM is THAT owner" — an owner's GOOD with no PM named → the owner who answered (role-based: the
      sender is Owner 1 / Owner 2 by role); GOOD <code> <PM> or SEND <code> <PM> gives it to someone else */
   let selfPm = false; if (good && !pm && !mPick && isAdm && lsaAdmins().indexOf(low(who.email)) >= 0) { let it0 = null; try { it0 = await _D.inboxLead(rec.leadId); } catch (e) {} if (!s(obj(it0).pm) && !s(obj(it0).estimator)) { const me = await pmByEmail(who.email); if (me) { pm = me; selfPm = true; } } }
@@ -1474,6 +1488,7 @@ async function lsaReply(ph, body, who){
     for (let k = Math.min(3, ws.length); k >= 1 && !pm0; k--) { const hit = await pmByName(ws.slice(0, k).join(' ').replace(/[,.;:!-]+$/, '')); if (hit) { pm0 = hit; nt0 = ws.slice(k).join(' ').replace(/^[\s,.;:-]+/, '').trim(); } }
     try { await _D.ack(rec0.leadId, 'sent to a PM by text (' + (who.name || who.email) + ')'); } catch (e) {}
     if (!pm0) { try { await sendL(ph, 'GrayCo: who should get ' + rec0.code + ' ' + clip(rec0.name, 40) + '? Reply SEND ' + rec0.code + ' <PM name>.', leadNum()); } catch (e) {} return { handled: true, staff: who.email, lsa: rec0.leadId, send: 'no PM found', asked: w0 }; }
+    if (low(pm0.email) !== low(who.email)) { const nd0 = await lsaNeed(ph, who, rec0, nt0, pm0); if (nd0.res) return nd0.res; nt0 = nd0.rest; }   /* LSANUM */
     const r0 = await _D.lsaSend({ leadId: rec0.leadId, name: rec0.name, phone: rec0.phone, code: rec0.code, pm: pm0, notes: nt0, by: who.name || who.email, byEmail: who.email });
     const pmHead = 'GrayCo: ' + (rec0.label || 'Google LSA lead') + ' ' + rec0.code + ' sent to you by ' + s(who.name || 'the office').split(' ')[0] + ': ' + (rec0.phone ? tidy(rec0.phone) + ' ' : '') + clip(rec0.name, 40) + (rec0.said ? ' says "' + clip(rec0.said, 110) + '"' : '') + (nt0 ? ' Note: ' + clip(nt0, 60) + '.' : '');
     /* LEADTXT: the code in the reply hint every time; the longer how-to in a person's first month */
@@ -1833,6 +1848,8 @@ async function teamAssignText(pm, leadId, rec, o){
   let c = null; try { c = await require('./pmlsa.js').ctx(pp); } catch (e) { c = null; }
   const a = await PT().assigner(rec, em, { c, byEmail: o.byEmail, byName: o.byName, manual: !!o.manual });
   if (!a.ok) return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, why: a.why };
+  /* patch LSANUM (owner 12/23: "When I send him a lead it has to have a phone number"): no number → no text; it goes by itself once the number is there (pmlsa.js tellPm) */
+  if (isLsaLead(rec, rec) && !PT().phoneOf(rec)) return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, needPhone: true, why: 'no phone number on this Google lead yet' };
   const at = new Date(now()).toISOString(); let claim = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; st.pmAsg = obj(st.pmAsg); if (low(obj(st.pmAsg[ck]).e) === em) return undefined;
     st.pmAsg[ck] = { e: em, at, by: a.byEmail || '', role: a.role }; claim = true;
@@ -2265,13 +2282,14 @@ async function lsaAssign(d, who){
   const leadId = s(d.leadId); if (!leadId) return { ok: false, error: 'Which lead?' };
   let x = null; try { x = arr(await _D.kvGet('gc_lead_inbox')).find(y => y && s(y.id) === leadId) || null; } catch (e) { x = null; }
   if (!x) return { ok: false, error: 'Lead not found.' };
-  const code = lsaCode(leadId), ph = phone10(obj(x.contact).phone), nm = clip(s(obj(x.contact).name) || 'Google LSA caller', 40), byName = s(who.name) || s(who.email);
+  const code = lsaCode(leadId), nm = clip(s(obj(x.contact).name) || 'Google LSA caller', 40), byName = s(who.name) || s(who.email); let ph = phone10(obj(x.contact).phone);
   await loadOwners();
   if (s(d.verdict) === 'bad') {   /* LSAFLOW2: an admin's 👎 in the CRM — the dispute link to the other owner, the office's To-Do */
     const rb = await lsaBad({ leadId, code, name: nm, phone: ph, reason: clip(d.reason, 200) || 'no reason given', by: { name: byName, email: low(who.email) }, role: 'admin', via: 'app', isLsa: isLsaLead(x, x) });
     return { ok: true, code, good: false, saved: rb.saved, link: rb.link };
   }
   const pm = await pmByEmail(d.pmEmail); if (!pm) return { ok: false, error: 'Pick the PM first.' };
+  if (low(pm.email) !== low(who.email)) { const nd = await require('./pmlsa.js').need(x, d.phone, { name: byName, email: who.email }); if (!nd.ok) return nd; if (nd.added) { ph = nd.phone; x = Object.assign({}, x, { contact: Object.assign({}, obj(x.contact), { phone: nd.phone }) }); } }   /* LSANUM */
   const byRole = low(pm.email) === low(who.email) ? 'self' : who.admin ? 'admin' : who.office && !who.marketing ? 'office' : who.marketing ? 'marketing' : '';   /* patch PMLSA: the role the CRM checked */
   const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: clip(d.notes, 300), by: byName, byEmail: low(who.email), byRole, pm, link: s(obj(x.leadExtra).lsaLink) || LSA_LEADS_URL, isLsa: isLsaLead(x, x) });
   const it = obj(obj(x.leadExtra).intake), sum = obj(obj(x.leadExtra).callTranscript).summary;

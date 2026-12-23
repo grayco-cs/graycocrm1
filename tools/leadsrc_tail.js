@@ -107,6 +107,8 @@ function stampNew(j, creator){
   if (!born(j)) j = Object.assign({}, j, { createdAt: j.createdAt || nowIso() });
   var c = cfgNow(); if (!c || !c.since || born(j) < LC.ms(c.since)) return j;   /* made before the check: it keeps its values */
   try {
+    var la = W.GCLeadOriginUI && W.GCLeadOriginUI.answerFor ? W.GCLeadOriginUI.answerFor(j) : null;   /* patch LEADAUTO: made from a lead that is already decided — the same answer, no card */
+    if (la) return Object.assign({}, j, LC.decisionFields(Object.assign({}, j, { leadSrcCheck: { v: 1, log: [], proposed: la.source, owner: la.owner, label: la.source === 'self' ? la.owner + '’s own lead' : 'GrayCo lead', why: 'the lead’s own answer' } }), la.source, { name: la.by }, Date.now(), 'from its lead').fields);
     var p = localProposal(j, creator);
     var o = Object.assign({}, j, LC.stampFields(j, p, { on: c.on, now: Date.now(), noAuto: !!c.on }));   /* patch LEADSRC-AUTO: the server's full answer decides an automatic one */
     if (!c.on) return o;   /* the check is off: the rule decided at once (logged on the job) */
@@ -149,7 +151,7 @@ function sweepNew(){
       if (j.leadSrcCheck) { if (j.leadSrcCheck.state === 'pending' && !s(j.leadSrcCheck.cardId) && (m.priv || low(j.leadSrcCheck.creator) === low(m.name))) refine(s(j.id)); return; }
       if (!isNewJob(j) || !(m.priv || low(creatorOf(j)) === low(m.name))) return;
       var st = stampNew(j, creatorOf(j)); if (st === j || !st.leadSrcCheck) return;
-      saveJob(s(j.id), function(q){ return Object.assign(q, { leadSrcCheck: st.leadSrcCheck }, CFG.on ? {} : st); }, { auto: 'lead-source check', why: st.leadSrcCheck.label }); n++;
+      saveJob(s(j.id), function(q){ return Object.assign(q, { leadSrcCheck: st.leadSrcCheck }, CFG.on && st.leadSrcCheck.state !== 'confirmed' ? {} : st); }, { auto: 'lead-source check', why: st.leadSrcCheck.label }); n++;
     });
     return n;
   } catch (e) { return 0; }

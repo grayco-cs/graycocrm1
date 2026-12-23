@@ -9,7 +9,7 @@
 if (W._gcJobMore) return;
 var D = W.document;
 function s(v){ return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
-var TABS = ['overview', 'schedule', 'projfiles', 'expenses', 'projectinvoices', 'projestimates', 'photos', 'projsubs', 'cos'];
+var TABS = ['overview', 'custnotes', 'schedule', 'projfiles', 'expenses', 'projectinvoices', 'projestimates', 'photos', 'projsubs', 'cos'];
 var HEAD = '.gc-jobhead .gc-toprow', KEEP = ':not([data-jmk]):not(#_gcCCLinkRow):not(#gcgs-head)';
 var LOOK = [HEAD + '>button[data-jmk]', HEAD + '>#_gcCCLinkRow>#_gcGPOpenBtn', HEAD + '>#_gcCCLinkRow>#gcCustPortalBtn', HEAD + '>#gcgs-head'];
 function css(){

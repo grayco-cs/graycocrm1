@@ -125,8 +125,13 @@ async function send(d, who){
   lead = Object.assign({}, obj(d.lead), obj(lead)); if (!s(lead.id)) lead.id = crmId;
   const inboxId = inboxIdOf(lead, crmId);
   let item = null; if (inboxId) { try { item = await A._D.inboxLead(inboxId); } catch (e) { item = null; } }
-  const m = Object.assign({}, obj(item), lead, { leadExtra: Object.assign({}, obj(obj(item).leadExtra), obj(lead.leadExtra)), contact: Object.assign({}, obj(obj(item).contact), obj(lead.contact)) });
+  let m = Object.assign({}, obj(item), lead, { leadExtra: Object.assign({}, obj(obj(item).leadExtra), obj(lead.leadExtra)), contact: Object.assign({}, obj(obj(item).contact), obj(lead.contact)) });
   const isLsa = !!A._isLsaLead(m, m), code = A._lsaCode(inboxId || crmId), mark = lsaMark(m), lsaOpen = isLsa && !/^(good|bad|pm_good)$/.test(mark) && !s(m.lsaDisputedAt);
+  /* LSANUM (owner 12/23): a Google lead goes to a PM only with the caller's number; typed here, it is saved on the lead first */
+  if (low(who.email) !== em) { const m0 = leadPhone(m) ? null : Object.assign({}, m, { id: inboxId || crmId, inboxId });
+    const nd = m0 ? await require('./pmlsa.js').need(m0, d.phone, { name: s(who.name), email: low(who.email) }) : { ok: true };
+    if (!nd.ok) return { ok: false, code: 400, needPhone: true, error: nd.error };
+    if (nd.added) m = Object.assign({}, m, { contact: Object.assign({}, obj(m.contact), { phone: nd.phone }) }); }
   const nm = leadName(m), ph = leadPhone(m), addr = leadAddr(m), note = clip(d.note, 300);
   const field = x.role === 'estimator' ? 'estimator' : 'pm';
   const byName = await byNameOf(who), byFirst = clip(s(byName).split(/\s+/)[0], 20), at = iso(), sid = newSid();
