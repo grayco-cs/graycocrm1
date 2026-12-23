@@ -296,6 +296,15 @@ if (!process.argv.includes('--no-browser')) {
     const wide = await pg.evaluate(() => document.documentElement.scrollWidth); assert.ok(wide <= 392, 'no sideways scroll: ' + wide);
     await shot('1_pm_home', true);
   });
+  /* owner 12/23 (patch ACCTBOARD): "all of these little jobs also have a spot in their portal as completed active etc whatever status it is in one spot" */
+  await t('phone: an account\'s small jobs show in one spot, Active and Completed, each with its status; no price, note or crew', async () => {
+    const WOS = [{ id: 'WO-1', title: 'Replace faucet', unit: 'Unit 4B', status: 'done', doneAt: '2026-12-18', price: 240, notes: 'SECRETNOTE', crew: 'SECRETCREW' }, { id: 'WO-2', title: 'Fix stair light', unit: 'Bldg C', status: 'in_progress', price: 7777 }, { id: 'WO-3', title: 'Patch drywall', unit: 'Unit 12', status: 'done', doneAt: '2026-12-20', price: 180 }];
+    put('projects', PROJECTS.map(p => p.id === 'J1' ? Object.assign({}, p, { acctJob: true, workOrders: WOS }) : p)); put('invs', [{ id: 'IV9', type: 'client', pid: 'J1', woIds: ['WO-1', 'WO-3'], lines: [{ woId: 'WO-1', amt: 240 }, { woId: 'WO-3', amt: 180 }], amt: 420, status: 'sent', invNum: '1601', date: '2026-12-21' }]); try { C._reset(); } catch (e) {}
+    await pg.reload(); await pg.waitForSelector('[data-pmx-open="oak"]'); await pg.click('[data-pmx-open="oak"]'); await pg.waitForSelector('[data-pmx-small]');
+    const x = await pg.evaluate(() => ({ parts: [...document.querySelectorAll('[data-pmx-smallh]')].map(e => e.textContent), rows: [...document.querySelectorAll('[data-pmx-small]')].map(e => e.innerText.replace(/\s+/g, ' ')), all: document.documentElement.outerHTML }));
+    assert.deepEqual(x.parts, ['Active (1)', 'Completed (2)']); assert.ok(/Bldg C: Fix stair light In progress/.test(x.rows[0]) && x.rows.slice(1).every(r => /Invoiced/.test(r)), JSON.stringify(x.rows)); assert.ok(!/SECRETNOTE|SECRETCREW|7777|7,777/.test(x.all));
+    await shot('1c_pm_smalljobs', true); put('projects', PROJECTS); put('invs', []); try { C._reset(); } catch (e) {} await pg.reload(); await pg.waitForSelector('[data-pmx-open="oak"]');
+  });
   await t('phone: tap a project → its page with Photos and Invoices tabs; ‹ All projects comes back to the PM Home', async () => {
     if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.click('[data-pmx-open="oak"]'); await pg.click('[data-pmx-job="J1"]');

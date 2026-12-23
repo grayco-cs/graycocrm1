@@ -29,6 +29,18 @@ function gcCors(event, methods, extraHeaders){
     'Access-Control-Allow-Methods': methods || 'POST, OPTIONS'
   };
 }
+/* patch CCMINE: the waiting CompanyCam projects this PM made (gc_cc_review rows whose `crm` name is theirs on the people list) */
+async function ccMine(who){
+  const url = String(process.env.SUPABASE_URL || GC_SB_DEFAULT_URL).replace(/\/$/, ''), svc = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const em = String((who && who.email) || '').trim().toLowerCase(); if (!svc || !em) return null;
+  try {
+    const r = await fetch(url + '/rest/v1/gc_kv?select=key,value&key=in.(%22users%22,%22gc_cc_review%22)', { headers: { apikey: svc, Authorization: 'Bearer ' + svc } }); if (!r.ok) return null;
+    const o = {}; (await r.json()).forEach(function(x){ let v = x && x.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } if (x && x.key) o[x.key] = v; });
+    const me = (Array.isArray(o.users) ? o.users : []).find(function(u){ return u && u.active !== false && String(u.email || '').trim().toLowerCase() === em && /project manager/i.test(String(u.role || '')); });
+    const nm = me && String(me.name || '').trim().toLowerCase(); if (!nm) return null;
+    return { name: me.name, rows: (Array.isArray(o.gc_cc_review) ? o.gc_cc_review : []).filter(function(x){ return x && x.kind !== 'linked' && String(x.crm || '').trim().toLowerCase() === nm; }).slice(0, 60) };
+  } catch (e) { return null; }
+}
 async function gcStaffAuth(event){
   const m = /^Bearer\s+(\S+)$/i.exec(gcHeader(event, 'authorization').trim());
   if (!m) return { ok: false, statusCode: 401, error: 'Sign in to the GrayCo CRM first (no sign-in token was sent).' };
@@ -317,6 +329,9 @@ exports.handler = async function(event, context) {
   if(event.httpMethod === 'POST' && (qs.proxy === 'syncnow' || qs.proxy === 'review')){
     /* patch OFFICEFIX: the one rule (the office's people-list role counts; her gc_staff role is plain 'staff') */
     let okOff = false; try { okOff = await require('./_lib/office-access.js').officeOrAdmin(who); } catch (e) { okOff = false; }
+    /* patch CCMINE (owner 12/23): a PM answers their OWN waiting projects (whose they are is on the row, set by the sync); never the full sync */
+    if(!okOff && qs.proxy === 'review'){ let b0 = {}; try{ b0 = JSON.parse(event.body || '{}') || {}; }catch(e){ b0 = {}; }
+      if(/^(contact|make|link|notthis)$/.test(String(b0.act || ''))){ const mine = await ccMine(who); okOff = !!mine && mine.rows.some(function(x){ return String(x.cc) === String(b0.cc || '').trim(); }); } }
     if(!okOff) return { statusCode: 403, headers, body: JSON.stringify({ ok: false, error: 'Only an admin or the office can do this.' }) };
     const url = String(process.env.SUPABASE_URL || GC_SB_DEFAULT_URL).replace(/\/$/, '');
     const svc = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -362,6 +377,8 @@ exports.handler = async function(event, context) {
         const ok = await wr([{ key: 'gc_cc_link_no', value: no }, { key: 'gc_cc_review', value: next }]);
         return { statusCode: 200, headers, body: JSON.stringify({ ok: ok }) };
       }
+      /* patch CCMINE: a job needs a phone or e-mail (owner 11/5) — asked for now, not put back on the list in 15 minutes without a word */
+      if(act === 'make' && list.some(function(x){ return x && String(x.cc) === cc && x.kind === 'contact'; })) return { statusCode: 200, headers, body: JSON.stringify({ ok: false, error: 'Type the customer’s phone or an e-mail first, then it becomes a job.' }) };
       const rows = [{ key: 'gc_cc_review', value: list.filter(function(x){ return !(x && String(x.cc) === cc && (!kind || x.kind === kind)); }) }];
       if(act === 'dismiss'){ const dis = Object.assign({}, isObj(cur.gc_cc_dismissed) ? cur.gc_cc_dismissed : {}); dis['id:' + cc] = { at: at, by: who.email || '', why: 'CompanyCam review list: not a new job' }; rows.push({ key: 'gc_cc_dismissed', value: dis }); }
       if(act === 'link'){ req.link = Object.assign({}, isObj(req.link) ? req.link : {}); req.link[cc] = job; rows.push({ key: 'gc_cc_sync_request', value: req }); }
@@ -518,7 +535,10 @@ exports.handler = async function(event, context) {
         else out.photoCopy = require('./_lib/cc-photos.js').copyStatus({}, pcopy);   /* patch CCPHOTOS2: the switch shows before the first index run */
       }
       else out.readError = r.status;
-    }catch(err){ out.readError = 'unreachable'; }
+      /* patch CCMINE: anyone but an admin / the office gets only the projects they made themselves */
+      let off = false; try { off = await require('./_lib/office-access.js').officeOrAdmin(who); } catch (e) { off = false; }
+      if(!off){ const mine = await ccMine(who); out.mine = true; out.review = mine ? mine.rows : []; }
+    }catch(err){ out.readError = 'unreachable'; out.review = []; }
     return { statusCode: 200, headers, body: JSON.stringify(out) };
   }
 

@@ -28,7 +28,7 @@ var USUAL = { admin: OFFICE4, pm: OFFICE4, est: ['photo', 'addjob', 'est', 'visi
 var TECH4 = { mit: ['clock', 'photo', 'mws_read', 'mws_log'], env: ['clock', 'photo', 'ews_air', 'ews_contain'], dual: ['clock', 'photo', 'mws_read', 'mws_log'], clean: ['clock', 'photo', 'fclean', 'mws_note'] };
 var NAME = { photo: ['📸', 'GrayCo Photos'], addjob: ['＋', 'New job'], myday: ['📅', 'My day'], sched: ['📅', 'My schedule'], log: ['📝', 'Daily log'], docs: ['📄', 'Add documents'], receipt: ['🧾', 'Snap a receipt'] };
 /* the role's tools (patch ROLEAPPS' own list and its own gate) offered besides the Home's buttons */
-var MORE = ['addjob', 'appr', 'msgs', 'log', 'clock', 'receipt', 'todo', 'search', 'leads', 'myleads', 'estimates', 'bids', 'bidportal', 'visit', 'claims', 'drying', 'equip', 'oncall', 'tpa', 'punch', 'speak', 'sendest', 'newcust', 'money', 'match', 'maint'];
+var MORE = ['addjob', 'appr', 'msgs', 'log', 'clock', 'receipt', 'todo', 'search', 'leads', 'myleads', 'estimates', 'bids', 'bidportal', 'visit', 'claims', 'drying', 'equip', 'oncall', 'tpa', 'punch', 'speak', 'sendest', 'newcust', 'money', 'match', 'accts', 'maint'];
 var S = { a: '', cat: {}, order: [], row: [], kit: null, pulled: '', pullAt: 0, pg: null };
 
 /* ── who ── */

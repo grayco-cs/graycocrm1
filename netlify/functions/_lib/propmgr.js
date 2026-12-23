@@ -146,6 +146,16 @@ function jobState(p){
   return { status: label, next: next, nextWhat: next ? (next === start ? 'Start' : 'Finish') : '', done: label === 'Complete' || label === 'Closed' };
 }
 
+/* patch ACCTBOARD (owner 12/23: "all of these little jobs also have a spot in their portal as completed, active … in one spot"): an account's
+   small jobs with their own status: customer-safe words only (never a price, a note, the crew); a draft invoice never shows as Invoiced */
+function smallJobs(data, p, clean){
+  try {
+    const AJ = require('./acctjob.js'), C = core(); if (!AJ.isAcct(p)) return undefined;
+    const iv = C.listOf(data, ['invs', 'invoices']).filter(function(r){ return C.invOfProject(r, p) && C.isCustomerInvoice(r); });
+    return AJ.custView(p, iv, {}).map(function(w){ return { id: w.id, title: clean(w.title), unit: clean(w.unit), status: w.status, state: w.state, scheduled: w.scheduled, doneAt: w.done, done: /^(done|invoiced|paid|moved)$/.test(w.state) }; });
+  } catch (e) { console.error('[smalljobs]', e && e.message); return undefined; }
+}
+
 /* ── requests: what became of them (the office turns the lead into an estimate / a job) ─────────────────────── */
 function progressOf(data, req, myPids){
   if (req.status === 'declined') return null;
@@ -228,7 +238,7 @@ async function home(ctx){
     const st = jobState(p), pid = s(p.id), propId = propOfJob(profile, idx, p);
     const open = rOut.filter(function(r){ return r.open && r.jobId === pid; }).length;
     let site = s(p.address); try { site = s(require('./jobloc.js').siteOf(p)) || s(p.address); } catch (e) {}   /* patch JOBLOC: the job's own site */
-    return { id: pid, name: clean(clip(p.name, 120)), address: clean(clip(site, 160)), unit: clean(line(p.unit || p.unitNo, 30)), propId: propId, status: st.status, next: st.next, nextWhat: st.nextWhat, done: st.done, openReq: open };
+    return { id: pid, name: clean(clip(p.name, 120)), address: clean(clip(site, 160)), unit: clean(line(p.unit || p.unitNo, 30)), propId: propId, status: st.status, next: st.next, nextWhat: st.nextWhat, done: st.done, openReq: open, small: smallJobs(data, p, clean) };
   });
   /* the board: how many of OUR posts they have not read, per thread */
   const care = await PC().all(); rOut.forEach(function(o){ const r = reqs.find(function(x){ return s(x.id) === o.id; }); if (r && r.pmx && r.pmx.type === 'emergency') { o.emergency = true; o.trade = s(r.pmx.trade); o.emState = PC().stateFor(care, o.id) || (r.pmx.asap ? 'alerted' : s(r.pmx.when) ? 'service' : 'urgent'); o.asap = r.pmx.asap === true; } });   /* patch PMCARE */

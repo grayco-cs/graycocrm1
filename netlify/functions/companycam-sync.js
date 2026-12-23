@@ -424,7 +424,7 @@ async function run(opts){
   const full = wantFull || stale || relink || waitNew;
   const since = full ? CUT : Math.max(CUT, (+st.cursor || 0) - OVERLAP);
   const cc = await listChanged(token, since);
-  function revOf(p, kind, why, jobs){ const x = { cc: s(p.id), kind: kind, why: s(why).slice(0, 300), name: s(p.name), address: s(p.address), url: s(p.url), creator: s(p.creator), created: ymd(p.created_at), at: nowIso };
+  function revOf(p, kind, why, jobs){ const x = { cc: s(p.id), kind: kind, why: s(why).slice(0, 300), name: s(p.name), address: s(p.address), url: s(p.url), creator: s(p.creator), creatorId: s(p.creatorId), created: ymd(p.created_at), at: nowIso };
     if (jobs && jobs.length) x.jobs = jobs.slice(0, 5).map(j => ({ id: j.id, name: s(j.name).slice(0, 120), address: s(j.address).slice(0, 160), status: s(j.status) }));   /* patch PHOTOLINK: the jobs to pick from */
     return x; }
 
@@ -472,6 +472,8 @@ async function run(opts){
     else Object.assign(j, { leadSourceWhy: c.reason, leadSourceAt: nowIso, leadSourceV: 1 });
     return j;
   }
+  /* patch CCMINE: a row saved before the id was kept: the id of a creator already looked up, by name */
+  function creatorIdOf(n){ const k = normName(n); return k ? Object.keys(st.creators).find(id => { const u = obj(obj(st.creators[id]).user); return normName([u.first_name, u.last_name].filter(Boolean).join(' ')) === k; }) || '' : ''; }
   async function pmOf(p){
     let ccu = null;
     const cached = p.creatorId && st.creators[p.creatorId];
@@ -537,6 +539,8 @@ async function run(opts){
     const j = await srcFix(creatorRule(jobFor(p, ccPm, d.note, nowIso, senior), kv.users));   /* patch DUPJOB */
     j.ccCreatorKind = pmName ? creatorKind(kv.users, pmName) : 'unmapped';
     if (!pmName) { R.senior.push(p.id);   /* patch PMTRACK: only an unmapped creator is "nobody mapped" — a GrayCo lead with no PM is the normal "Needs a PM" */   /* patch DUPJOB: an owner's / estimator's project is not "nobody mapped" */ R.review.push(revOf(p, 'pm', 'nobody at GrayCo is set up as CompanyCam user "' + (p.creator || p.creatorId || '?') + '"' + (s(j.pm) ? ' — ' + j.pm + ' (Senior PM) has the job' : ' — the job waits for Admin / Owner / Office to assign a PM') + '. Set that person\'s GrayCo Photos name in Admin → Employees (it is information only: it never makes them PM).')); }
+    /* patch CCMINE: a PM's project at a place already in the CRM comes in with no PM (owner rule 12/4) — said on the list, so it is not lost */
+    if (ccPm && !s(j.pm)) R.review.push(revOf(p, 'pm', ccPm + ' made it in CompanyCam. The place or customer was already in the CRM, so it has no PM yet — pick one on the job.', [{ id: j.id, name: j.name, address: j.address, status: j.status }]));
     jobs.push(j); idx.id[p.id] = { kind: 'job', id: j.id };
     st.made[p.id] = { id: j.id, at: nowIso };
     R.made.push({ cc: p.id, job: j.id, pm: j.pm || '', name: j.name });
@@ -607,17 +611,20 @@ async function run(opts){
   /* patch CCSYNC: the review list (gc_kv gc_cc_review) — what a person must decide. A project that has since been tied to
      a job (its id) drops off; "not a new job" (gc_cc_dismissed) keeps it off; a Senior-PM job drops off once its PM is set. */
   const rev = {}; arr(kv.gc_cc_review).forEach(x => { if (x && x.cc) rev[x.cc + '|' + x.kind] = x; });
+  const pmNow = {}; P.list.forEach(r => { if (r && s(r.pm)) pmNow[s(r.id)] = 1; });   /* patch CCMINE: a job that has its PM is off the list */
   const nowKeys = {}; R.review.forEach(x => { const k = x.cc + '|' + x.kind; nowKeys[k] = 1; rev[k] = Object.assign({}, rev[k] || {}, x, { first: (rev[k] && rev[k].first) || x.at }); });
   const reviewList = Object.keys(rev).map(k => rev[k]).filter(x => {
     const k = x.cc + '|' + x.kind;
     if (dis['id:' + x.cc] || dead['PRJcc_' + x.cc]) return false;
-    if (x.kind === 'pm') return !R.pmFixed.some(f => f.job === 'PRJcc_' + x.cc);
+    if (x.kind === 'pm') return !pmNow['PRJcc_' + x.cc] && !R.pmFixed.some(f => f.job === 'PRJcc_' + x.cc);
     if (x.kind === 'linked') return Date.now() - (Date.parse(s(x.first || x.at)) || 0) < 7 * 86400e3 && !linkNo[x.cc + '|' + s(x.job)] && !st.unlinkDone[x.cc + '|' + s(x.job)];   /* patch CCMATCH: "📸 Linked to …" with Undo, a week */
     if (!nowKeys[k] && idx.id[x.cc]) return false;
     if (!nowKeys[k] && full && cc.complete) return false;   /* patch PHOTOLINK: a full read saw every project — what it did not list is settled */
     if (x.jobs) x.jobs = x.jobs.filter(j => !linkNo[x.cc + '|' + j.id]);
     return true;
   }).sort((a, b) => (s(b.at) > s(a.at) ? 1 : s(b.at) < s(a.at) ? -1 : 0)).slice(0, 200);
+  /* patch CCMINE (owner 12/23): whose project it is, by the CRM's own people list — that PM sees it on GrayCo Photos and answers it */
+  for (const x of reviewList) if (x.kind !== 'linked') { try { x.crm = await pmOf({ creator: s(x.creator), creatorId: s(x.creatorId) || creatorIdOf(x.creator) }); } catch (e) {} }
   R.reviewCount = reviewList.length;
   /* patch CCLINKSTAT: what the CRM shows in one line — jobs tied to CompanyCam, jobs made from CompanyCam, and how many of those are
      a second copy of a project another job already has (counted only; nothing is changed or removed) */
