@@ -338,6 +338,7 @@ try {
   await P.ev(() => { try { window._gcLeadsHub.close && window._gcLeadsHub.close(); } catch (e) {} window._gcLeadsHub.open('LC1'); }); await sleep(1500);
   await P.ev(() => { const b = document.querySelector('#gcl-drawer [data-d="convert"]'); const d = b && b.closest('details'); if (d && !d.open) d.querySelector('summary').click(); });
   await sleep(600);
+  await P.ev(() => { const b = document.querySelector('#gcl-drawer [data-d="convert"]'), g = b && b.closest('[data-lpg]'); if (g && window._gcLeadPage) window._gcLeadPage.show(g.getAttribute('data-lpg')); }); await new Promise(r => setTimeout(r, 400));   /* owner 12/23: the parts of the lead page are closed until their More is pressed */
   const cv1 = await P.ev(() => { const b = document.querySelector('#gcl-drawer [data-d="convert"]'); if (!b) return null; b.scrollIntoView({ block: 'center' }); return b.innerText; });
   if (cv1) await P.page().locator('#gcl-drawer [data-d="convert"]').click({ timeout: 8000 }).catch(() => {});
   const gcai = await waitFor(P, () => !!document.querySelector('#gcl-drawer .gcai'), null, 6000);
