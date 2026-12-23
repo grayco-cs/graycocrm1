@@ -155,7 +155,7 @@ window._setInvoices = function(f){ window._crm.invoices = f(window._crm.invoices
 window.__queued = []; window._gcQueueInvoiceApproval = function(i){ window.__queued.push(i.id); };
 window.alert = window.confirm = window.prompt = function(){ window.__popup = true; };
 </script>
-<script src="billmethods-core.js"></script><script src="billmethods.js"></script></body></html>`;
+<script src="onesource-core.js"></script><script src="billmethods-core.js"></script><script src="billmethods.js"></script></body></html>`;
 fs.writeFileSync(path.join(build, '__bm_test.html'), page0);
 const browser = await chromium.launch();
 const errs = [];
