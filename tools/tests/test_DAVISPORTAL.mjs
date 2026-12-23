@@ -15,6 +15,8 @@ await DB.open('PDB', { id: 'SUBD', name: SUB.name }, '2026-12-19', 'test');
 const SESSION = W.tok(), LINK = W.tok(); W.TABLES.gc_portal_session = W.TABLES.gc_portal_session || []; W.TABLES.gc_sub_link = W.TABLES.gc_sub_link || [];
 W.TABLES.gc_sub_link.push({ token: LINK, sub_id: 'SUBD', revoked: false, created_at: new Date().toISOString() });
 W.TABLES.gc_portal_session.push({ id: W.sha(SESSION), kind: 'partner', sub_id: 'SUBD', links: [LINK], revoked: false, expires_at: new Date(Date.now() + 864e5).toISOString(), last_seen_at: new Date().toISOString() });
+{ const h = await W.handlerCall('portal-access', { action: 'p-home' }, { 'x-portal-session': SESSION }); console.log('  home answers', h.status, JSON.stringify((h.data || {}).davis || h.data).slice(0, 300)); }
+if (process.env.DRY) process.exit(0);
 const srv = await W.startServer(), br = await W.launch();
 try {
   const ctx = await W.context(br, 'phone', { clock: true }); await ctx.addInitScript(([s]) => { try { localStorage.setItem('gc_portal_s', s); if (!localStorage.getItem('gc_lang')) localStorage.setItem('gc_lang', 'en'); } catch (e) {} }, [SESSION]);
@@ -22,7 +24,7 @@ try {
   const T = () => pg.evaluate(() => document.body.innerText);
   const draw = async (sel, k) => { await pg.locator(sel).scrollIntoViewIfNeeded(); await sleep(250); const b = await pg.locator(sel).boundingBox(); await pg.mouse.move(b.x + 20, b.y + b.height / 2); await pg.mouse.down(); for (let i = 1; i < 14; i++) await pg.mouse.move(b.x + 20 + i * 16, b.y + b.height / 2 + (i % 2 ? 1 : -1) * (12 + k * 4)); await pg.mouse.up(); };
   await pg.goto(srv.ORIGIN + '/', { waitUntil: 'domcontentloaded' });
-  await pg.waitForSelector('[data-db-open]', { timeout: 40000 }); const home = await T();
+  try { await pg.waitForSelector('[data-db-open]', { timeout: 40000 }); } catch (e) { console.log('  page:', (await T()).slice(0, 400).replace(/\n/g, ' | '), JSON.stringify(errs), JSON.stringify(srv.LOG.filter(x => x.status !== 200 || x.action || /davis|portal-app/.test(x.path)).slice(-14))); await shot('sub_fail'); throw e; } const home = await T();
   ok(/Certified payroll/.test(home) && /Week ending 12\/19\/2026/.test(home) && !/Secret/.test(await pg.evaluate(() => (document.querySelector('[data-davis]') || {}).innerText || '')), 'Home shows the week to fill out, by address (no customer name)'); await shot('sub_1_home');
   await pg.click('[data-db-open]'); await pg.waitForSelector('[data-db-add]', { timeout: 15000 }); let t = await T();
   ok(/Demo Paint LLC/.test(t) && /DEMO-77/.test(t) && /WD-DEMO-1/.test(t) && await pg.inputValue('[data-s=address]') === SUB.address && await pg.locator('[data-worker]').count() === 0, 'company, contract, wage determination and address are filled in; no worker is'); await shot('sub_2_form_blank');

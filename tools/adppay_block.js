@@ -207,6 +207,7 @@ function subRun(runDate, invs, crs, cfg, today, termsOf){
     if (!rd) { out.manual.push(row); return; }
     if (rd > runDate) return;
     if (crs.requireApproval && low(iv.status) !== 'approved') { row.why = 'not approved yet'; out.held.push(row); return; }
+    var dvh = typeof window !== 'undefined' && window._gcDavis && window._gcDavis.payHold ? window._gcDavis.payHold(iv) : ''; if (dvh) { row.why = dvh; row.davis = true; out.held.push(row); return; }   /* patch DAVIS: no certified payroll, no pay */
     out.lines.push(row); out.total = r2(out.total + row.amt);
   });
   out.lines.sort(function(a, b){ return (a.sub + a.entered).localeCompare(b.sub + b.entered); });
@@ -578,6 +579,7 @@ function setInv(id, patch){
 var SR = { msg: '', bad: false, payNow: '' };
 async function renderSubs(body){
   if (!canSee()) { body.innerHTML = '<div style="' + C.card + '"><b>Payroll is for admins and the office.</b></div>'; return; }
+  try { if (W._gcDavis && W._gcDavis.loadHolds) await W._gcDavis.loadHolds(); } catch (e) {}   /* patch DAVIS: check run */
   var cfg = await loadCfg(), crs = crsOf(crsRaw()), t = today(), dates = subRunDates(crs, cfg, t, 3);
   if (!SR.date) SR.date = (dates.filter(function(d){ return d.date >= t; })[0] || dates[0]).date;
   var run = subRun(SR.date, invs(), crs, cfg, t, termsOf);
@@ -594,7 +596,7 @@ async function renderSubs(body){
         return '<tr data-sr-line="' + esc(l.id) + '"><td style="' + C.td + '"><b>' + esc(l.sub) + '</b>' + (l.late ? ' <b style="color:#b45309;">late</b>' : '') + '</td><td style="' + C.td + '">' + esc(l.invNum || '—') + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + esc(l.schedule) + '</td>'
           + '<td style="' + C.td + 'text-align:right;font-weight:700;">' + money(l.amt) + '</td><td style="' + C.td + 'white-space:nowrap;"><select data-srvia="' + esc(l.id) + '" style="' + C.inp + '"><option value="check">Check #</option><option value="ach">ACH ref</option><option value="qb">QuickBooks bill-pay ref</option></select> <input data-srref="' + esc(l.id) + '" placeholder="number / ref" style="' + C.inp + 'width:100px;"> <button data-sr="paid" data-id="' + esc(l.id) + '" style="' + C.btn + '">Mark paid</button></td></tr>'; }).join(''))
     + '<div style="margin-top:8px;display:flex;gap:8px;"><button data-sr="csv" style="' + C.btn2 + '">Download list (CSV for checks / ACH / QuickBooks)</button></div></div>'
-    + (run.held.length ? '<div style="' + C.card + '"><div style="' + C.h2 + '">Held back</div>' + tbl(['Sub', 'Entered', 'Amount', 'Why'], run.held.map(function(l){ return '<tr><td style="' + C.td + '">' + esc(l.sub) + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + money(l.amt) + '</td><td style="' + C.td + 'color:#b45309;">' + esc(l.why) + '</td></tr>'; }).join('')) + '</div>' : '')
+    + (run.held.length ? '<div style="' + C.card + '"><div style="' + C.h2 + '">Held back</div>' + tbl(['Sub', 'Entered', 'Amount', 'Why'], run.held.map(function(l){ return '<tr><td style="' + C.td + '">' + esc(l.sub) + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + money(l.amt) + '</td><td style="' + C.td + 'color:#b45309;">' + esc(l.why) + (l.davis ? ' <button data-db-stop="' + esc(l.id) + '" style="' + C.btn2 + '">What is missing</button>' : '') + '</td></tr>'; }).join('')) + '</div>' : '')
     + payNowCard(run, crs)
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay schedule per sub</div><div style="' + C.sub + '">New subs are weekly. Admin or office can change it.</div>'
     + tbl(['Sub', 'Schedule'], subs.map(function(su){ var nm = s(su.company || su.name), t0 = termsOf({ sub: nm, type: 'sub' }), sch = schedOfTerms(t0);
@@ -631,12 +633,14 @@ async function srAct(a, b, body, run, crs){
   if (a === 'csv') { download('sub-check-run-' + run.date + '.csv', subRunCsv(run)); SR.msg = 'Downloaded the list for ' + run.date + '.'; return renderSubs(body); }
   if (a === 'paid') {
     var id = b.getAttribute('data-id'), ref = s((body.querySelector('[data-srref="' + id + '"]') || {}).value), via = s((body.querySelector('[data-srvia="' + id + '"]') || {}).value) || 'check';
+    if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(id)) return;   /* patch DAVIS */
     setInv(id, { status: 'paid', paid: true, paidDate: today(), checkNo: via === 'check' ? ref : '', payRef: ref, paidVia: via, paidBy: me(), paidRun: run.date });
     SR.msg = 'Marked paid.'; return renderSubs(body);
   }
   if (a === 'payNow') {
     var iid = s(body.querySelector('#_pnInv') && body.querySelector('#_pnInv').value), why = s(body.querySelector('#_pnReason').value), rf = s(body.querySelector('#_pnRef').value);
     if (!iid) { SR.msg = 'Pick the invoice.'; SR.bad = true; return renderSubs(body); }
+    if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(iid)) return;   /* patch DAVIS */
     if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }
     var iv = invs().filter(function(x){ return x && x.id === iid; })[0] || {}, at = new Date().toISOString();
     setInv(iid, { status: 'paid', paid: true, paidDate: today(), checkNo: rf, payRef: rf, paidVia: 'pay-now', paidBy: me(), payNow: { at: at, by: me(), reason: why } });

@@ -100,6 +100,16 @@ try {
   W.setAt('2027-01-09T15:05:00Z'); const r3 = await run(); ok(r3.opened === 6, 'a missed Saturday is caught up (2 weeks × 3)', r3);
   const on0 = AR.isOn; AR.isOn = async k => k === 'davis_saturday' ? false : on0(k); W.setAt('2027-01-16T15:05:00Z'); ok((await run()).off === true, 'the switch in ⚙ Automations stops it'); AR.isOn = on0;
   ok(RESEND.length === mail0 && !CALLS.slice(calls0).some(c => /resend|twilio|telnyx|sms/i.test(JSON.stringify(c))), 'no text and no e-mail went out');
-  /*STAGE4+*/
+  console.log('8. no paperwork, no pay');
+  put('invs', (get('invs') || []).concat([{ id: 'B1', type: 'sub', pid: 'PDB', subId: 'SUBD', sub: SUB.name, amt: 500, date: '2026-12-18', recvDate: '2026-12-18', status: 'approved' }, { id: 'B2', type: 'sub', pid: 'PDB', subId: 'SUBD', sub: SUB.name, amt: 700, date: '2026-12-30', recvDate: '2026-12-30', status: 'approved' },
+    { id: 'B3', type: 'sub', pid: 'PRIV', subId: 'SUBD', sub: SUB.name, amt: 900, date: '2026-12-30', recvDate: '2026-12-30', status: 'approved' }])); W.resetCaches();
+  const HL = (await staff({ op: 'holds' }, PM)).data, CORE = require(path.join(W.ROOT, 'davisbacon-core.js')), J1 = HL.ok && HL.holds.PDB, bh = d => CORE.billHold({ packets: J1.subs.SUBD.weeks, first: J1.subs.SUBD.first, date: d, today: HL.today }).map(x => x.week).join();
+  ok(HL.ok && HL.canRelease === false && !/rate|gross|amt|last4/.test(JSON.stringify(HL)), 'a PM sees which papers are missing, never a pay number', HL.error);
+  ok(J1 && bh('2026-12-18') === '' && bh('2026-12-30') === '2026-12-26,2027-01-02' && !HL.holds.PRIV, 'the bill for the OK’d week is free; the later one waits for two weeks; a private job never waits', J1 && [bh('2026-12-18'), bh('2026-12-30')]);
+  home = await PA._core.pHome(await ctxOf('SUBD')); ok(home.davis && home.davis.hold.map(x => x.week).join() === '2026-12-26,2027-01-02' && !JSON.stringify(home.davis.hold).includes('Secret'), 'the sub sees the same two weeks in their portal', home.davis && home.davis.hold);
+  const R26 = 'PDB|SUBD|2026-12-26'; ok((await staff({ op: 'release', id: R26, why: 'agency has it' }, PM)).status === 403 && (await staff({ op: 'release', id: R26, why: '' })).status === 400, 'only an admin releases, and only with a reason');
+  ok((await staff({ op: 'release', id: R26, why: 'the agency has the paper copy' })).data.ok && (await DB.doc('PDB')).packets['SUBD|2026-12-26'].released.why === 'the agency has the paper copy' && (await DB.doc('PDB')).log.some(l => /RELEASED/.test(l.what)), 'released: who, when and why are kept');
+  home = await PA._core.pHome(await ctxOf('SUBD')); ok(home.davis.hold.map(x => x.week).join() === '2027-01-02' && home.davis.open.some(x => x.id === R26), 'one week left; the released week is still theirs to fill out', home.davis.hold);
+  /*STAGE5+*/
 } catch (e) { fail++; console.log('  ✗ FAIL crashed: ' + (e && e.stack || e)); }
 console.log('DAVIS_fn ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);

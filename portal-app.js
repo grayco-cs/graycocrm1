@@ -990,6 +990,7 @@ function payTab(){
       mkButton(null, 'payMakeInv')]) : h('section', { class: 'card ss-paybtns', 'data-paybtns': '1' }, [h('div', { class: 'empty', text: t('noJobs') }),
       h('button', { type: 'button', class: 'btn gold ss-big', id: 'payNewInv', text: t('ssUpload'), on: { click: function(){ invoiceSheet(null, { needFile: true }); } } }),
       h('div', { class: 'muted', text: t('invOtherHow') })]),   /* patch SUBINVJOB: no job listed yet → they can still send the invoice */
+    dvCard('hold'),   /* patch DAVIS: a bill that waits for a week's certified payroll */
     card(t('money'), [h('div', { class: 'money3' }, [
       h('div', null, [h('span', { class: 'muted', text: t('submitted') }), h('b', { text: usd(m.submitted) })]),
       h('div', null, [h('span', { class: 'muted', text: t('approvedM') }), h('b', { text: usd(m.approved) })]),

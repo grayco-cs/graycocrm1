@@ -6,6 +6,8 @@
       Admins, the office and PMs (by role).
    2. The job page (office / admins): "Davis-Bacon payroll" — every sub's weeks and where each stands, 👁 Check → the numbers, what looks wrong, the
       PDF, OK / Send back with a note. #davis=<packet> (the ✅ Approvals card) opens the same check.
+   4. No paperwork, no pay: _gcDavis.payHold(bill) → what is missing ('' = nothing) for the Friday list, the sub check run, Pay now and a check marked
+      written; _gcDavis.stop(billId) opens the box that names the weeks, links to them, and lets an ADMIN release one with a reason (kept).
    3. Files each signed PDF on the job (📁 category "Certified Payroll", never shown to the customer by itself; a corrected one archives the old).
       It is workers' pay: the documents list holds a stand-in address and _gcDavisBlob asks the server for the file (office / admins only). */
 (function(){
@@ -106,7 +108,7 @@ function rowsHtml(J){
   var weeks = {}; arr(J.packets).forEach(function(p){ (weeks[p.week] = weeks[p.week] || []).push(p); });
   return Object.keys(weeks).sort().reverse().slice(0, 8).map(function(w){ return '<div style="border-top:1px solid #e5e7eb;padding:7px 0"><b>Week ending ' + esc(C.mdy(w)) + '</b>' + weeks[w].map(function(p){
     return '<div data-db-pk="' + esc(p.id) + '" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 0">' + '<span style="min-width:180px">' + esc(p.sub) + '</span>' + chip(p) + (p.released ? '<span style="color:#92400E;font-size:12px">Pay released by ' + esc(p.released.by) + ' — ' + esc(p.released.why) + '</span>' : '') + (p.status === 'back' ? '<span style="color:#64748b;font-size:12px">' + esc(p.note) + '</span>' : '') +
-      (p.v ? '<button type="button" data-db-review="' + esc(p.id) + '" style="' + (p.status === 'signed' ? G : B) + '">' + (p.status === 'signed' ? 'Check it' : 'See it') + '</button>' : '') + (W._gcDavisMore ? W._gcDavisMore(p) : '') + '</div>'; }).join('') + '</div>'; }).join('') || '<div style="color:#64748b;padding:6px 0">No week is open yet. Every Saturday at 9 AM the week opens in each sub’s portal by itself.</div>';
+      (p.v ? '<button type="button" data-db-review="' + esc(p.id) + '" style="' + (p.status === 'signed' ? G : B) + '">' + (p.status === 'signed' ? 'Check it' : 'See it') + '</button>' : '') + (S.admin && !C.DONE[p.status] && !p.released ? '<button type="button" data-db-rel="' + esc(p.id) + '" data-name="' + esc(p.sub) + '" style="' + B + '">Release pay…</button>' : '') + '</div>'; }).join('') + '</div>'; }).join('') || '<div style="color:#64748b;padding:6px 0">No week is open yet. Every Saturday at 9 AM the week opens in each sub’s portal by itself.</div>';
 }
 function panel(pid){
   var J = S.jobs[pid]; if (!J || !J.on) return '';
@@ -119,6 +121,7 @@ function paint(){
   Array.prototype.forEach.call(D.querySelectorAll('main .gcsub-row[data-pid]'), function(row){
     var pid = s(row.getAttribute('data-pid')); if (!pid || seen[pid]) return; seen[pid] = 1; var p = proj(pid), nx = row.nextElementSibling, mine = null;
     while (nx && !mine && /gcdb-box|gcsr-hold/.test(s(nx.className))) { if (nx.classList.contains('gcdb-box')) mine = nx; nx = nx.nextElementSibling; }
+    if (p && !sees() && isPm() && W._gcSubReview.isJobPm(p) && stateOf(p).on) { if (!H.v && !H.busy && !H.bad) loadHolds(true); var ph = pmPanel(pid); if (!ph) { if (mine) mine.remove(); return; } if (mine && mine.__html === ph) return; var pe = D.createElement('div'); pe.className = 'gcdb-box'; pe.innerHTML = ph; pe.__html = ph; if (mine) mine.replaceWith(pe); else row.parentNode.insertBefore(pe, row.nextSibling); return; }
     if (!p || !sees() || !(stateOf(p).on || (S.jobs[pid] && S.jobs[pid].on)) || C.cfgOf(p).on === false) { if (mine) mine.remove(); return; }
     if (!S.jobs[pid] && !S.busy[pid] && !S.at[pid]) load(pid);
     var html = panel(pid); if (!html) { if (mine) mine.remove(); return; } if (mine && mine.__html === html) return;
@@ -161,13 +164,50 @@ function openWeek(pid){
   m.body.innerHTML = '<p style="margin:0 0 10px;color:#475569">It shows in the sub’s portal at once. No text and no e-mail goes out.</p><label style="display:block;margin-bottom:8px">Sub<br><select data-s style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px">' + arr(J.subs).map(function(x){ return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('') + '</select></label><label style="display:block;margin-bottom:8px">Any day in the week<br><input type="date" data-w value="' + we + '" max="' + we + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:8px"></label><div data-err style="color:#991B1B;min-height:18px"></div><button type="button" data-go style="' + G + '">Open it</button>';
   m.body.querySelector('[data-go]').onclick = function(){ ask({ op: 'open', pid: pid, subId: m.body.querySelector('[data-s]').value, week: m.body.querySelector('[data-w]').value }).then(function(j){ if (!j || !j.ok) { m.body.querySelector('[data-err]').textContent = (j && j.error) || 'Not opened — try again.'; return; } m.close(); toast(j.made ? 'Opened in their portal' : 'That week is open already'); load(pid, true); }); };
 }
-D.addEventListener('click', function(ev){ var t = ev.target && ev.target.closest ? ev.target.closest('[data-db-review],[data-db-openwk]') : null; if (!t) return; ev.preventDefault(); ev.stopPropagation(); if (t.hasAttribute('data-db-review')) review(t.getAttribute('data-db-review')); else openWeek(t.getAttribute('data-db-openwk')); }, true);
+/* ── 4. no paperwork, no pay ── */
+var H = { v: null, at: 0, busy: null, bad: false, can: false, today: '' };
+function invsAll(){ return arr(crm().invs).concat(arr(crm().invoices)); }
+function invById(id){ return invsAll().filter(function(x){ return s(x.id) === s(id); })[0] || null; }
+function openBill(iv){ return !!iv && iv.type === 'sub' && iv.deleted !== true && !/^(paid|rejected|void|voided)$/i.test(s(iv.status)); }
+function wanted(){ var jobs = {}; arr(crm().projects).forEach(function(p){ if (stateOf(p).on) jobs[s(p.id)] = 1; }); return invsAll().some(function(iv){ return openBill(iv) && jobs[s(iv.pid)]; }); }
+/* the server's list (names, weeks, where each stands — no pay): read when a pay list is opened, at most every 2 minutes */
+function loadHolds(force){
+  if (H.busy) return H.busy; if (!(sees() || isPm()) || (!force && (!wanted() || (H.v && Date.now() - H.at < 120000)))) return Promise.resolve(H);
+  return H.busy = ask({ op: 'holds' }).then(function(j){ H.busy = null; H.at = Date.now(); if (j && j.ok) { H.v = j.holds || {}; H.can = !!j.canRelease; H.today = j.today; H.bad = false; } else H.bad = true; paint(); return H; });
+}
+function supplier(iv){ try { return !!(W._gcIsSupplierInv && W._gcIsSupplierInv(iv)); } catch (e) { return false; } }
+/* → [{ week, status, id }] | null (still reading / unreadable) — 'notlisted' = their name is not on the job's Subs list */
+function weeksOf(iv){
+  var pid = s(iv && iv.pid), p = proj(pid); if (!pid || !iv || supplier(iv)) return []; if (!H.v) { if (!p || !stateOf(p).on) return []; loadHolds(); return null; }
+  var J = H.v[pid]; if (!J) return []; var n = low(iv.sub || iv.vendor), id = s(iv.subId), k = J.subs[id] ? id : Object.keys(J.subs).filter(function(x){ return n && low(J.subs[x].name) === n; })[0], me = k && J.subs[k], date = C.ymd(iv.recvDate || iv.date) || H.today;
+  if (!me) return J.first && date >= J.first ? [{ week: '', status: 'notlisted', id: '' }] : [];
+  return C.billHold({ packets: me.weeks, first: me.first, date: date, today: H.today }).map(function(w){ return { week: w.week, status: w.status, id: pid + '|' + k + '|' + w.week }; });
+}
+function weekLine(x){ return x.status === 'notlisted' ? 'they are not on this job’s Subs list, so no payroll was asked' : 'week ending ' + C.mdy(x.week) + ' (' + C.statusWord(x.status) + ')'; }
+function payHold(iv){ if (!openBill(iv)) return ''; var L = weeksOf(iv); if (!L) return H.bad ? 'certified payroll could not be checked — reload the page' : 'checking the certified payroll…'; return L.length ? 'certified payroll: ' + L.slice(0, 4).map(weekLine).join(', ') + (L.length > 4 ? ' and ' + (L.length - 4) + ' more' : '') : ''; }
+/* a pay button on a held bill: true = stopped (the box says why) */
+function stop(id){
+  var iv = invById(id), why = payHold(iv); if (!why) return false; var L = weeksOf(iv) || [], m = modal('Pay is on hold — ' + s(iv.sub || iv.vendor));
+  m.body.innerHTML = '<p style="margin:0 0 8px">Davis-Bacon job: this bill can’t be paid until the payroll papers are in and OK’d.</p>' + (L.length ? L.map(function(x){ return '<div style="display:flex;gap:8px;align-items:center;border-top:1px solid #e5e7eb;padding:7px 0"><span style="flex:1">' + esc(weekLine(x)) + '</span>' + (x.status === 'signed' ? '<button type="button" data-db-review="' + esc(x.id) + '" style="' + G + '">Check it</button>' : '') + (H.can && x.id ? '<button type="button" data-db-rel="' + esc(x.id) + '" data-name="' + esc(s(iv.sub || iv.vendor)) + '" style="' + B + '">Release…</button>' : '') + '</div>'; }).join('') : '<p>' + esc(why) + '</p>') +
+    '<p style="color:#64748b;margin:8px 0 0">' + (H.can ? 'An admin can release a week without the papers; the reason is kept.' : 'The sub sees the same in their portal. Only an admin can release it without the papers.') + '</p>'; return true;
+}
+function releaseBox(id, name){
+  var m = modal('Release pay without the payroll papers?'), w = s(id).split('|').pop();
+  m.body.innerHTML = '<p style="margin:0 0 8px"><b>' + esc(name) + '</b>, week ending ' + esc(C.mdy(w)) + '. Your name, the time and the reason are kept on the job.</p><textarea data-why rows="3" placeholder="Reason" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px;font:14px Arial"></textarea><div data-err style="color:#991B1B;min-height:18px"></div><button type="button" data-y style="' + G + '">Release this week</button>';
+  m.body.querySelector('[data-y]').onclick = function(){ var why = s(m.body.querySelector('[data-why]').value), er = m.body.querySelector('[data-err]'); if (why.length < 3) { er.textContent = 'Type a short reason — it is kept.'; return; }
+    ask({ op: 'release', id: id, why: why }).then(function(j){ if (!j || !j.ok) { er.textContent = (j && j.error) || 'Not saved — try again.'; return; } Array.prototype.forEach.call(D.querySelectorAll('[data-gcdb-modal]'), function(x){ x.remove(); }); toast('Released — the reason is on the job'); loadHolds(true); load(s(id).split('|').slice(0, -2).join('|'), true); }); };
+}
+/* a PM sees which subs' pay waits on his job (no pay numbers) */
+function pmPanel(pid){ var J = H.v && H.v[pid]; if (!J) return ''; var L = []; Object.keys(J.subs).forEach(function(k){ var x = J.subs[k], w = C.billHold({ packets: x.weeks, first: x.first, date: H.today, today: H.today }); if (w.length) L.push('<div><b>' + esc(x.name) + '</b>: ' + w.map(function(y){ return esc(weekLine(y)); }).join(', ') + '</div>'); });
+  return L.length ? '<div style="border:1px solid #D97706;background:#FFFBEB;color:#78350F;border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13px"><b>Davis-Bacon payroll still to come in — these subs can’t be paid until it is</b>' + L.join('') + '</div>' : ''; }
+
+D.addEventListener('click', function(ev){ var t = ev.target && ev.target.closest ? ev.target.closest('[data-db-review],[data-db-openwk],[data-db-stop],[data-db-rel]') : null; if (!t) return; ev.preventDefault(); ev.stopPropagation(); if (t.hasAttribute('data-db-stop')) stop(t.getAttribute('data-db-stop')); else if (t.hasAttribute('data-db-rel')) releaseBox(t.getAttribute('data-db-rel'), t.getAttribute('data-name')); else if (t.hasAttribute('data-db-review')) review(t.getAttribute('data-db-review')); else openWeek(t.getAttribute('data-db-openwk')); }, true);
 function hash(){ var m = /[#&]davis=([^&]+)/.exec(s(W.location.hash)); if (!m) return; var id = ''; try { id = decodeURIComponent(m[1]); } catch (e) {} try { W.history.replaceState(null, '', W.location.pathname + W.location.search); } catch (e) {} if (id) review(id); }
 W.addEventListener('hashchange', hash);
 var pend = false; try { new MutationObserver(function(){ if (pend) return; pend = true; ST.call(W, function(){ pend = false; try { paint(); } catch (e) {} }, 400); }).observe(D.documentElement, { childList: true, subtree: true }); } catch (e) {}
 /* once after sign-in: is anything Davis-Bacon? then one read (files what was signed since) */
 var tries = 0; (function first(){ if (!arr(crm().projects).length || !s(me().email)) { if (++tries < 40) ST.call(W, first, 3000); return; } hash(); if (sees() && arr(crm().projects).some(function(p){ return stateOf(p).on; })) ST.call(W, loadAll, 9000); })();
 
-W._gcDavis = { on: function(p){ return !!p && stateOf(p).on; }, stateOf: stateOf, canSet: canSet, proj: proj, ask: ask, load: load, loadAll: loadAll, review: review, modal: modal, sheetTable: sheetTable, paint: paint, esc: esc, isAdmin: isAdmin, isOffice: isOffice, sees: sees, toast: toast, S: S, css: { B: B, G: G } };
+W._gcDavis = { on: function(p){ return !!p && stateOf(p).on; }, stateOf: stateOf, canSet: canSet, proj: proj, ask: ask, load: load, loadAll: loadAll, review: review, modal: modal, sheetTable: sheetTable, paint: paint, esc: esc, payHold: payHold, stop: stop, loadHolds: loadHolds, isAdmin: isAdmin, isOffice: isOffice, sees: sees, toast: toast, S: S, css: { B: B, G: G } };
 try { console.log('[GC] Davis-Bacon payroll papers (patch DAVIS): _gcDavis'); } catch (e) {}
 })();

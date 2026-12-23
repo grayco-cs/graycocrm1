@@ -1592,7 +1592,7 @@ async function pHome(ctx){
     invoices: inv.slice(0, 60), papers: papers, deniedPapers: denied.notices, typedPapers: denied.waiting, bids: await bidsState(sub),
     poGuard: await srHome(ctx),   /* patch POGUARD: 🧾 their receipts + ✏️ Add PO */
     signPapers: await SSG().forSub(sub, pids).catch(function(){ return []; }),   /* patch PORTALDOCS2: ✍️ Waiting for your signature (+ ✅ signed, ⬇ copy) — their own papers only */
-    davis: await DB().forHome(ctx).catch(function(){ return null; }),   /* patch DAVIS: 🏛 payroll papers to fill out (+ what waits on GrayCo / is done) */
+    davis: await DB().forHome(ctx, inv.filter(function(x){ return x.state === 'submitted' || x.state === 'approved'; }).map(function(x){ return { pid: x.pid, date: x.submitted }; })).catch(function(){ return null; }),   /* patch DAVIS: 🏛 payroll papers to fill out (+ what waits on GrayCo / is done) */
     holds: await SH().forPartner(ctx).catch(function(){ return { coi: null, lien: [] }; }),   /* patch SUBREVIEW: ⛔ expired COI (no new dates, pay held) · 📝 lien waiver needed to get paid — their own jobs only */
     payRule: 'wed-nextfri'
   };

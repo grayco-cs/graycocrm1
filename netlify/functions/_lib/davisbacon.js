@@ -132,7 +132,15 @@ async function listFor(ctx){
     Object.keys(obj(d.packets)).forEach(function(k){ const x = d.packets[k]; if (x.subId !== s(ctx.sub.id)) return; out.push({ id: x.id, pid: x.pid, job: siteOf(p) || projectLine(p), po: s(p.autoPO || p.po), week: x.week, status: x.status, note: x.status === 'back' && x.review ? s(x.review.note) : '', released: !!x.released, copy: !!(x.cur && x.cur.ref), nowork: x.nowork === true }); }); }
   return out.sort(function(a, b){ return a.week < b.week ? 1 : a.week > b.week ? -1 : s(a.job).localeCompare(s(b.job)); });
 }
-async function forHome(ctx){ const l = await listFor(ctx); return { open: l.filter(function(x){ return !C.DONE[x.status] && x.status !== 'signed'; }), rest: l.filter(function(x){ return C.DONE[x.status] || x.status === 'signed'; }).slice(0, 12) }; }
+/* the sub's own bills that wait for payroll papers (their unpaid ones on a Davis-Bacon job) */
+async function holdsFor(ctx, bills){
+  const pids = arr(bills).map(function(x){ return s(x.pid); }).filter(function(v, i, a){ return v && a.indexOf(v) === i; }); if (!pids.length) return [];
+  const H = await holds(Object.assign({}, ctx.data, { subs: arr(ctx.data.subs).length ? ctx.data.subs : [ctx.sub] }), pids), seen = {}, out = [];
+  arr(bills).forEach(function(iv){ const J = H[s(iv.pid)], me = J && J.subs[s(ctx.sub.id)]; if (!me) return; const p = arr(ctx.data.projects).find(function(x){ return s(x.id) === s(iv.pid); });
+    C.billHold({ packets: me.weeks, first: me.first, date: iv.date, today: today() }).forEach(function(w){ const k = iv.pid + '|' + w.week; if (seen[k]) return; seen[k] = 1; const have = me.weeks.find(function(x){ return x.week === w.week; }); out.push({ job: siteOf(p) || projectLine(p), week: w.week, status: w.status, id: have ? have.id : '' }); }); });
+  return out.sort(function(a, b){ return a.week < b.week ? -1 : 1; });
+}
+async function forHome(ctx, bills){ const l = await listFor(ctx); return { hold: await holdsFor(ctx, bills), open: l.filter(function(x){ return !C.DONE[x.status] && x.status !== 'signed'; }), rest: l.filter(function(x){ return C.DONE[x.status] || x.status === 'signed'; }).slice(0, 12) }; }
 async function partner(ctx, b, deps){
   const op = s(b.op) || 'list', sub = ctx.sub;
   if (op === 'list') return { ok: true, list: await listFor(ctx) };
@@ -241,6 +249,29 @@ async function saturday(){
   return out;
 }
 
+/* ── no paperwork, no pay ──
+   What stands in the way, per Davis-Bacon job and sub: { pid: { name, po, first, subs: { subId: { name, first, weeks: [{ id, week, status, released }] } } } }
+   — names, weeks and where each stands; never a pay number. The page and the portal ask C.billHold with the bill's date: every week from the
+   sub's first one up to the bill's needs an OK'd payroll ("No work" counts) or an admin's release. A finished job still holds its last bills. */
+async function holds(data, only){
+  const W = await world(data), now = today(), out = {}, L = arr(data.projects).filter(function(p){ return p.deleted !== true && (!only || only.indexOf(s(p.id)) > -1) && !/lead|bidding|estimat|prospect|lost|dead/i.test(s(p.status)); });
+  const on = L.filter(function(p){ return onFor(p, null, data, W).on || only; });
+  for (let i = 0; i < on.length; i += 8) await Promise.all(on.slice(i, i + 8).map(async function(p){
+    const d = await doc(p.id); if (!onFor(p, d, data, W).on) return; const live = activeJob(p), here = live ? subsOn(p, data) : [], S = {};
+    here.forEach(function(sb){ S[sb.id] = { name: sb.name, first: d.first || C.cleanCfg(C.cfgOf(p)).firstWeek ? firstWeek(p, d, sb, now) : C.weekEnd(now), weeks: [] }; });
+    Object.keys(obj(d.packets)).forEach(function(k){ const x = d.packets[k]; S[x.subId] = S[x.subId] || { name: x.sub, first: '', weeks: [] }; S[x.subId].weeks.push({ id: x.id, week: x.week, status: x.status, released: x.released || null }); });
+    if (live || Object.keys(S).length) out[s(p.id)] = { name: s(p.name), po: s(p.autoPO || p.po), first: s(d.first), subs: S };
+  }));
+  return out;
+}
+/* an admin lets one week's pay go without the papers — with a reason, kept for good (packet.released + the job's log) */
+async function release(pid, sub, week, why, who){
+  const w = C.weekEnd(week), by = s(who.name) || low(who.email); await open(pid, sub, w, by); let out = null;
+  await edit(pid, function(v){ const x = v.packets[s(sub.id) + '|' + w]; if (!x) return undefined; if (C.DONE[x.status]) { out = { ok: false, status: 409, error: 'That payroll is ' + C.statusWord(x.status) + ' — nothing to release.' }; return undefined; }
+    x.released = { by: by, email: low(who.email), at: nowIso(), why: clip(why, 300) }; logIt(v, 'Pay RELEASED without the payroll papers — ' + s(x.sub) + ', week ending ' + w + ': ' + clip(why, 300), by); out = { ok: true }; return 1; });
+  return out || { ok: false, status: 404, error: 'That payroll is not there.' };
+}
+
 /* ── the office side ── */
 async function decide(id, yes, note, who, v){
   const q = parseId(id); if (!q) return { ok: false, status: 400, error: 'Which payroll?' }; let out = null, ver = 0;
@@ -265,6 +296,7 @@ async function fullData(){ const d = await D.crm(true); let ex = {}; try { ex = 
 /* roles: { admin, office } */
 async function staff(b, who, roles){
   const op = s(b.op), me = s(who.name) || low(who.email);
+  if (op === 'holds') { if (!roles.admin && !roles.office && !roles.pm) return { status: 403, out: { ok: false, error: 'Not yours to see.' } }; return { status: 200, out: { ok: true, holds: await holds(await fullData()), today: today(), canRelease: roles.admin === true } }; }   /* no pay numbers: PMs see why a check waits */
   if (!roles.admin && !roles.office) return { status: 403, out: { ok: false, error: 'Only the office or an admin can see payroll papers.' } };
   if (op === 'state') {   /* one job, or every Davis-Bacon job (the office list) */
     const data = await fullData(), jobs = s(b.pid) ? arr(data.projects).filter(function(p){ return s(p.id) === s(b.pid); }).map(function(p){ return { p: p, st: null }; }) : await dbJobs(data), W = await world(data), out = [];
@@ -276,6 +308,9 @@ async function staff(b, who, roles){
   if (op === 'open') { const data = await fullData(), p = arr(data.projects).find(function(x){ return s(x.id) === s(b.pid); }), sb = p && subsOn(p, data).find(function(x){ return x.id === s(b.subId); }); if (!p || !sb || !C.ymd(b.week)) return { status: 400, out: { ok: false, error: 'Pick the sub and the week.' } };
     if (C.weekEnd(b.week) > C.weekEnd(today())) return { status: 400, out: { ok: false, error: 'That week has not started.' } }; const made = await open(p.id, sb, b.week, me); await askSetup(p, C.cleanCfg(C.cfgOf(p))); return { status: 200, out: { ok: true, made: made } }; }
   const q = parseId(b.id); if (!q) return { status: 400, out: { ok: false, error: 'Which payroll?' } };
+  if (op === 'release') { if (!roles.admin) return { status: 403, out: { ok: false, error: 'Only an admin can release pay without the payroll papers.' } }; const why = clip(b.why, 300); if (why.length < 3) return { status: 400, out: { ok: false, error: 'Type a short reason — it is kept.' } };
+    const data = await fullData(), sb = subRec(data, q.subId), p = arr(data.projects).find(function(x){ return s(x.id) === q.pid; }); if (!p || !sb) return { status: 404, out: { ok: false, error: 'That sub or job is not there.' } };
+    const r = await release(q.pid, { id: s(sb.id), name: s(sb.company || sb.name) }, q.week, why, who); return { status: r.ok ? 200 : r.status, out: r }; }
   const d = await doc(q.pid), x = obj(d.packets)[q.key]; if (!x) return { status: 404, out: { ok: false, error: 'That payroll is not there.' } };
   if (op === 'doc') { const f = filesOf(x, {}).find(function(z){ return z.id === s(b.doc); }), u = f ? (await D.sign([f.real]))[f.real] : ''; return u ? { status: 200, out: { ok: true, url: u } } : { status: 404, out: { ok: false, error: 'That file is not there.' } }; }
   if (op === 'packet') { const c = x.cur || {}, sheet = c.sheet || x.draft || {}, cfg = c.cfg || {};
@@ -283,5 +318,5 @@ async function staff(b, who, roles){
   if (op === 'ok' || op === 'back') { const note = clip(b.note, 400); if (op === 'back' && note.length < 3) return { status: 400, out: { ok: false, error: 'Say what to fix — the sub sees it.' } }; const r = await decide(b.id, op === 'ok', note, who, +b.v || 0); return { status: r.ok ? 200 : r.status || 409, out: r }; }
   return null;
 }
-module.exports = { PRE: PRE, SPRE: SPRE, KIND: KIND, D: D, C: C, parseId: parseId, pdfId: pdfId, world: world, onFor: onFor, subsOn: subsOn, rowOn: rowOn, dbJobs: dbJobs, fullData: fullData, doc: doc, subDoc: subDoc, edit: edit, open: open, docsOf: docsOf, projectLine: projectLine, siteOf: siteOf, company: company, fileName: fileName, askSetup: askSetup, firstWeek: firstWeek, saturday: saturday, inked: inked, Err: Err,
+module.exports = { PRE: PRE, SPRE: SPRE, KIND: KIND, D: D, C: C, parseId: parseId, pdfId: pdfId, world: world, onFor: onFor, subsOn: subsOn, rowOn: rowOn, dbJobs: dbJobs, fullData: fullData, doc: doc, subDoc: subDoc, edit: edit, open: open, docsOf: docsOf, projectLine: projectLine, siteOf: siteOf, company: company, fileName: fileName, askSetup: askSetup, firstWeek: firstWeek, saturday: saturday, holds: holds, holdsFor: holdsFor, release: release, inked: inked, Err: Err,
   partner: partner, forHome: forHome, staff: staff, decide: decide, onInboxDecision: onInboxDecision, obj: obj, today: today, nowIso: nowIso, logIt: logIt, _reset: function(){ WORLD = { at: 0, v: null }; } };

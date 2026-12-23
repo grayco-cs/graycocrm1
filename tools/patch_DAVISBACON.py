@@ -5,6 +5,8 @@
 
   1. ✏️ Edit Project: the Davis-Bacon setup (window._gcDavisField, davisbacon-ui.js) after the GC portal field.
   2. The file reader asks window._gcDavisBlob first (certified payroll PDFs: office / admins only, davisbacon-ui.js).
+  3. No paperwork, no pay: the Friday list (_gcChecksDue), the sub check run, its Pay now / Paid buttons and "check written" ask _gcDavis
+     (payHold / stop). The check-run part (RUN) also goes into its word-for-word copy tools/adppay_block.js.
   + <script src="davisbacon-core.js"> (the rules, shared with the portal and the server) and <script src="davisbacon-ui.js" defer>.
 Each hook must match exactly once. Idempotent per step: a second run prints "already patched".
 """
@@ -21,6 +23,38 @@ STEPS = [
   'window._gcJp2GcField?window._gcJp2GcField(e,re,z,De,R):null/* patch JOBPAGE2 */,window._gcDavisField?window._gcDavisField(e,re,z,De,R):null/* patch DAVIS */,'),
  ('<script src="davisbacon-ui.js"', TAG, TAG + '<script src="davisbacon-core.js"></script><script src="davisbacon-ui.js" defer></script>   <!-- patch DAVIS: Davis-Bacon / certified payroll (owner 12/23) -->\n'),
 ]
+# the pay lists (index.html only)
+STEPS += [
+ ('/* patch DAVIS: Friday list', "  var out = { date:day, subs:[], payroll:[], blocked:[], total:0 };\n",
+  "  var out = { date:day, subs:[], payroll:[], blocked:[], total:0 };\n  try { if (window._gcDavis && window._gcDavis.loadHolds) await window._gcDavis.loadHolds(); } catch (e) {}   /* patch DAVIS: Friday list — which weeks still need a certified payroll */\n"),
+ ('if((s.requireCompliance || c.davis) && !c.ok)', "    if(s.requireCompliance && !c.ok){ row.why=c.note; out.blocked.push(row); return; }\n",
+  "    if((s.requireCompliance || c.davis) && !c.ok){ row.why=c.note; row.davis=!!c.davis; out.blocked.push(row); return; }   /* patch DAVIS: + certified payroll, always */\n"),
+ ("(r.davis?' <button data-db-stop", "+'<td style=\"'+td+'color:#b45309;font-weight:600;\">'+esc(r.why||'')+'</td>'",
+  "+'<td style=\"'+td+'color:#b45309;font-weight:600;\">'+esc(r.why||'')+(r.davis?' <button data-db-stop=\"'+esc(r.id)+'\" style=\"background:#fff;border:1px solid #b45309;color:#92400e;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;\">What is missing</button>':'')+'</td>'"),
+ ('window._gcDavis.stop(chk.subInvId)', "      var r = check(chk.subInvId);\n      if (!r.ok) { flag(chk.subInvId, r); var self",
+  "      if (window._gcDavis && window._gcDavis.stop && window._gcDavis.stop(chk.subInvId)) return;   /* patch DAVIS: no certified payroll, no check */\n      var r = check(chk.subInvId);\n      if (!r.ok) { flag(chk.subInvId, r); var self"),
+]
+# the sub check run: index.html and tools/adppay_block.js
+RUN = [
+ ('_gcDavis.payHold(iv)', "row.why = 'not approved yet'; out.held.push(row); return; }\n",
+  "row.why = 'not approved yet'; out.held.push(row); return; }\n    var dvh = typeof window !== 'undefined' && window._gcDavis && window._gcDavis.payHold ? window._gcDavis.payHold(iv) : ''; if (dvh) { row.why = dvh; row.davis = true; out.held.push(row); return; }   /* patch DAVIS: no certified payroll, no pay */\n"),
+ ('/* patch DAVIS: check run */', "  var cfg = await loadCfg(), crs = crsOf(crsRaw()), t = today(), dates = subRunDates(crs, cfg, t, 3);\n",
+  "  try { if (W._gcDavis && W._gcDavis.loadHolds) await W._gcDavis.loadHolds(); } catch (e) {}   /* patch DAVIS: check run */\n  var cfg = await loadCfg(), crs = crsOf(crsRaw()), t = today(), dates = subRunDates(crs, cfg, t, 3);\n"),
+ ("(l.davis ? ' <button data-db-stop", "color:#b45309;\">' + esc(l.why) + '</td></tr>'",
+  "color:#b45309;\">' + esc(l.why) + (l.davis ? ' <button data-db-stop=\"' + esc(l.id) + '\" style=\"' + C.btn2 + '\">What is missing</button>' : '') + '</td></tr>'"),
+ ('W._gcDavis.stop(id)) return;', "    setInv(id, { status: 'paid', paid: true, paidDate: today(), checkNo: via",
+  "    if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(id)) return;   /* patch DAVIS */\n    setInv(id, { status: 'paid', paid: true, paidDate: today(), checkNo: via"),
+ ('W._gcDavis.stop(iid)) return;', "    if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }\n",
+  "    if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(iid)) return;   /* patch DAVIS */\n    if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }\n"),
+]
+STEPS += RUN
+cp = os.path.join(HERE, 'adppay_block.js')
+if os.path.exists(cp):
+    c0 = c = open(cp, encoding='utf-8', newline='').read()
+    for mark, a, b in RUN:
+        if mark in c: continue
+        assert c.count(a) == 1, ('adppay_block.js', c.count(a), a[:90]); c = c.replace(a, b)
+    if c != c0: open(cp, 'w', encoding='utf-8', newline='').write(c); print('adppay_block.js: patched')
 done = 0
 for mark, a, b in STEPS:
     if mark in src: continue
