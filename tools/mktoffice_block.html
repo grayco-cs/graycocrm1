@@ -320,7 +320,8 @@ function leadOf(f){
   if (heard === 'Referral' && detail) L.referredBy = detail;
   if (x.sector) L.sector = x.sector;
   if (em) { L.emergency = true; L.urgency = 'Emergency'; }
-  if (f.insurance === 'yes') { L.isInsurance = true; L.insurance = 'yes'; if (s(f.carrier)) L.carrier = s(f.carrier); if (s(f.claim)) L.claimNumber = s(f.claim); }
+  var cNo = W._gcInsRule ? W._gcInsRule.claimNoOf({ claimNumber: f.claim }) || (f.insurance === 'no' ? '' : W._gcInsRule.claimNoInText(f.need)) : '';   /* patch CLAIMAUTO: a claim number = insurance */
+  if (f.insurance === 'yes' || cNo) { L.isInsurance = true; L.insurance = 'yes'; if (s(f.carrier)) L.carrier = s(f.carrier); if (cNo || s(f.claim)) L.claimNumber = cNo || s(f.claim); }
   else if (f.insurance === 'no') { L.isInsurance = false; L.insurance = 'no'; }
   var u = s(f.to) ? users().filter(function(z){ return low(z.email) === low(f.to); })[0] : null;
   if (u) { if (x.k === 'bid') L.estimator = nm(u); else L.pm = nm(u); L.pmEmail = low(u.email); L.assignedBy = by + ' (phone call)'; L.assignedAt = at; }
@@ -329,7 +330,7 @@ function leadOf(f){
 function saveCall(f){
   var L = leadOf(f);
   if (isMM()) {
-    return W.fetch('/.netlify/functions/soc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'mm_call_lead', name: f.name, phone: f.phone, need: f.need, service: L.service, type: L.type, companyId: L.companyId, address: f.address, howHeard: s(f.howHeard), howHeardDetail: s(f.howHeardDetail), mkChannel: L.mkChannel, emergency: !!f.emergency }) })
+    return W.fetch('/.netlify/functions/soc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'mm_call_lead', name: f.name, phone: f.phone, need: f.need, service: L.service, type: L.type, companyId: L.companyId, address: f.address, howHeard: s(f.howHeard), howHeardDetail: s(f.howHeardDetail), mkChannel: L.mkChannel, emergency: !!f.emergency, insurance: s(f.insurance), carrier: s(f.carrier), claim: s(f.claim) }) })
       .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'HTTP ' + r.status }; }); }, function(){ return { ok: false, error: 'No connection — not saved.' }; })
       .then(function(j){ return j && j.ok ? { ok: true, inbox: true, lead: { id: j.leadId, name: L.name }, channel: L.mkChannel } : { ok: false, error: s(j && j.error) || 'Not saved.' }; });
   }

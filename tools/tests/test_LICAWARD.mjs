@@ -57,7 +57,8 @@ bjob('JA', 'Brinkley Demo', { crmProjectId: 'PJA', tradesSought: 'Drywall, Floor
 bjob('JB', 'Won Later Job', { crmProjectId: 'PJB', tradesSought: 'Drywall', poNumber: 'T702' });
 bjob('JD', 'Direct Award Job', { crmProjectId: 'PJD', tradesSought: 'Paint', poNumber: 'T704' });
 bjob('JU', 'Unlinked Roof Job', { tradesSought: 'Roofing' });
-bjob('JS', 'Server Rules Job', { tradesSought: 'Drywall' });
+/* AWARDWON: the job is ours (status won), so Award is a real award */
+bjob('JS', 'Server Rules Job', { status: 'won', tradesSought: 'Drywall' });
 const bidRow = (id, jobId, uid, email, name, company, trade, amount, x) => putRow('bids', id, Object.assign({ id, jobId, userId: uid, userEmail: email, userName: name, userCompany: company, trade, amount, submittedAt: ago(30) }, x || {}), { job_id: jobId, user_id: uid, email });
 bidRow('bA', 'JA', 'u_a', 'al@alpha.test', 'Al Alpha', 'Alpha Drywall LLC', 'Drywall', 12000, { accepted: true, acceptedAt: ago(20), acceptedBy: OWN });
 bidRow('bE', 'JA', 'u_e', 'e@echo.test', 'Ed Echo', 'Echo Electric', 'Electrical', 5000, { accepted: true, acceptedAt: ago(20), acceptedBy: OWN });

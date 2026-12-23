@@ -180,10 +180,10 @@ async function queueForApproval(body, who, core){
     if (pr.length) return { status: 400, out: { ok: false, error: pr.map(function(p){ return p.l; }).join(' ') } };
     const img = rec.photoRef ? await signRef(rec.photoRef, 7 * 86400) : '';
     const nets = arr(rec.networks).map(function(v){ const n0 = C.NETWORKS.find(function(x){ return x.v === v; }); return n0 ? n0.l : v; }).join(' · ');
-    title = '📣 Marketing — social post (' + (nets || 'no network') + ')' + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : '');
+    title = (rec.holiday ? '📣 ' + s(rec.title) + ' post' : '📣 Marketing — social post (' + (nets || 'no network') + ')') + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : '');
     to = nets; subject = s(rec.title) || 'Social post';
     html = (img ? '<img src="' + C.esc(img) + '" alt="post picture" style="max-width:100%;border-radius:8px;display:block;margin:0 0 10px">' : '') + '<div>' + C.esc(rec.caption).replace(/\n/g, '<br>') + '</div>';
-    meta.image = img;
+    meta.image = img; meta.postAt = s(rec.scheduleAt);   /* patch HOLCARD: the card shows when it posts */
     if (rec.versions) html += SC().PLATS.filter(function(x){ return rec.versions[x.v] && arr(rec.networks).indexOf(x.v) >= 0; }).map(function(x){ return '<div style="margin-top:8px"><b>' + C.esc(x.ic + ' ' + x.l) + '</b><br>' + C.esc(SC().captionFor(x.v, rec.versions[x.v])).replace(/\n/g, '<br>') + '</div>'; }).join('');   /* patch SOC */
   } else if (kind === 'mkt_campaign') {
     let aud; try { aud = await audienceFor(rec, data); } catch (e) { return { status: 503, out: { ok: false, error: 'The GrayCo News unsubscribe list cannot be read (run docs/news-unsubscribe.sql) — nothing can be queued blind.' } }; }
@@ -218,6 +218,7 @@ async function queueForApproval(body, who, core){
   const rt = SC().route(SC().stageCfg(cfg(doc)), kind, rec, { posts: weekPosts });
   const ttPost = (kind === 'social_post' || kind === 'soc_week') && TT().trendTimed(rec, weekPosts);   /* patch MKTTRENDS: a post timed by 📈 Trends always waits for an Owner or the Marketing Manager — never by itself, never the office alone */
   if (ttPost) { rt.auto = false; rt.office = false; meta.neverAuto = true; meta.trendTimed = true; }
+  if (rec.holiday) { rt.auto = false; meta.neverAuto = true; meta.holiday = s(rec.holiday); }   /* patch HOLPOST (owner 12/23): a holiday post always waits for a person (an admin or the office) */
   meta.stage = rt.stage; meta.flags = rt.flags;
   if (rt.auto) {
     const veto = new Date(nowFn() + rt.veto * 3600e3).toISOString();
@@ -231,8 +232,8 @@ async function queueForApproval(body, who, core){
   let mmS = { approvesStage2: false }; try { mmS = await require('./mm.js').settings(); } catch (e) {}
   const mmOk = (rt.office && !rt.flags.length && kind !== 'mkt_addraft' && rt.stage >= 2 && mmS.approvesStage2 === true) || (ttPost && !rt.flags.length);   /* patch MKTTRENDS: + a trend-timed post with no flag */
   meta.mmOk = mmOk;
-  const ok = await core.queueApproval({ mmOk: mmOk, id: qid, kind: kind, title: title + (rt.flags.length ? ' ⚑ ' + rt.flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ') : ''), pid: s(rec.jobId), jobName: s(rec.jobName), pm: null, to: to, subject: subject, html: html, attachments: [], meta: meta, officeOk: rt.office, flags: rt.flags });
-  if (ok && rt.office) { try { await core.officeTodo('mkt_appr_' + qid, '✅ Approve marketing: ' + (s(rec.title) || subject || 'a draft'), 'Approvals → ' + title + '. Stage ' + rt.stage + ': the office approves this one.'); } catch (e) {} }
+  const ok = await core.queueApproval({ mmOk: mmOk, id: qid, kind: kind, title: title + (rt.flags.length && !rec.holiday ? ' ⚑ ' + rt.flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ') : ''), pid: s(rec.jobId), jobName: s(rec.jobName), pm: null, to: to, subject: subject, html: html, attachments: [], meta: meta, officeOk: rt.office || !!rec.holiday, flags: rt.flags });
+  if (ok && rt.office && !rec.holiday) { try { await core.officeTodo('mkt_appr_' + qid, '✅ Approve marketing: ' + (s(rec.title) || subject || 'a draft'), 'Approvals → ' + title + '. Stage ' + rt.stage + ': the office approves this one.'); } catch (e) {} }
   if (!ok) return { status: 502, out: { ok: false, error: 'Could not put it on the approvals list — try again.' } };
   await update(function(d){ const r = get(d, coll, id); if (!r) return null; r[stKey(coll)] = 'waiting'; r.apprId = qid; r.submits = n; r.submittedBy = low(who && who.email); r.submittedAt = nowIso(); r.reason = ''; return [[coll, id]]; });
   return { status: 200, out: { ok: true, id: qid, queued: true } };
@@ -246,6 +247,7 @@ async function onApproved(item){
     try { const d0 = await readDoc(), r0 = get(d0, coll, id), ps = coll === 'socweeks' ? arr(r0 && r0.postIds).map(function(x){ return get(d0, 'posts', x); }).filter(Boolean) : (r0 ? [r0] : []);
       const vb = TT().videoBlock(d0, (await crmData(['projects'])).projects, ps); if (vb) return { ok: false, error: vb }; } catch (e) {}
   }
+  if (coll === 'posts') { try { const h0 = get(await readDoc(), 'posts', id); if (require('./holpost.js').passed(h0, nowFn())) return { ok: false, error: 'That day has passed, so this holiday post was not posted.' }; } catch (e) {} }   /* patch HOLPOST */
   const last = (item.approvals || []).slice(-1)[0] || {};
   let edited = false;   /* patch MKTFIX */
   const r = await update(function(d){
@@ -374,11 +376,16 @@ async function runDue(o){
   const now = nowFn();
   for (const p of recs(doc, 'posts')) {
     if (nowFn() > deadline) break;
+    if (require('./holpost.js').passed(p, now)) continue;   /* patch HOLPOST: a late holiday greeting never posts */
     if (p.vetoUntil && Date.parse(p.vetoUntil) > now) continue;   /* patch SOC: stage 3 — the 24-hour veto window */
     if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
       /* patch MKTTRENDS (owner 12/13): data-entry mode HOLDS an approved post — not posted, not marked posted (the pause would only
          pretend); it goes out at the first run after the mode is over */
       let held = true; try { held = await require('./pause.js').isPaused(); } catch (e) { held = true; }
+      /* patch HOLPOST (owner 12/23: "if we press approve it'll post for us"): a post a PERSON approved goes to GrayCo's own pages in data-entry
+         mode too. One already held before this change stays held until the mode ends (an old post never jumps out); one approved by itself stays held. */
+      const byPerson = !!(s(p.approvedEmail) || s(p.approvedBy)) && p.autoApproved !== true && !p.heldPause;
+      if (held && byPerson) { out.posts.push({ id: p.id, r: await require('./custquiet.js').run('approvedpost', function(){ return publishPost(p); }, { approvedPost: s(p.id) }) }); continue; }
       if (held) { if (!p.heldPause) { await update(function(d){ const r = get(d, 'posts', p.id); if (!r || r.heldPause) return null; r.heldPause = nowIso(); r.lastError = 'Held — data-entry mode is on. It posts at its first run after the mode ends.'; return [['posts', p.id]]; }); } out.posts.push({ id: p.id, held: true }); continue; }
       if (p.heldPause) await update(function(d){ const r = get(d, 'posts', p.id); if (!r) return null; r.heldPause = ''; r.lastError = ''; return [['posts', p.id]]; });
       out.posts.push({ id: p.id, r: await publishPost(p) });

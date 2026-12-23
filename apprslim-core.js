@@ -100,6 +100,7 @@ function classOf(c){
   if (/^(td:)?(pay|f941):/.test(key) || OWNER_RE.test(k) || OWNER_TITLE.test(t) || m.overLimit === true || c.overLimit === true) return { cls: 'owner', also: [], why: 'owner-only' };
   if (/^(td:)?(hold|cc|money):/.test(key) || OFFICE_RE.test(k) || (/^td:/.test(key) && OFFICE_TITLE.test(t)) || /^td:hot1:asg/.test(key)) return { cls: 'route', role: 'office', why: 'the office’s' };
   if (/^(sub|exp|inv|eq|mat):/.test(key)) return { cls: 'route', role: 'pm', why: 'the job’s PM' };
+  if (/^(social_post|soc_week)$/.test(k)) return { cls: 'owner', also: ['office'], why: 'a post for our pages: an admin or the office' };   /* patch HOLPOST (owner 12/23): admins see the posts at once, not after 3 days with someone else */
   if (MKT.test(k)) return { cls: 'route', role: 'marketing', why: 'the Marketing Manager’s' };
   if (/bid_invite|sub_autoinvite|bp_notice|estimate_followup|proposal_send|estimate_send|^p10$/.test(k)) return { cls: 'route', role: 'estimator', why: 'the estimator’s' };
   if (/daily_log|crew_checkin|no_show|delivery|field_|punch|safety|sched_day|inspection|material_request|supplier_order|sub_coi_expired|sub_sched|sub_contact|sub_lien/.test(k)) return { cls: 'route', role: 'pm', why: 'the job’s PM' };

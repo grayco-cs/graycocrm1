@@ -33,10 +33,15 @@ function rec(b, who, t){
     referredBy: s(b.howHeard) === 'Referral' ? clip(b.howHeardDetail, 60) : '', service: clip(b.service, 80), callLoggedBy: by, callLoggedAt: at, receivedAt: at, contactName: name, phoneCall: true,
     emergency: em, urgency: em ? 'Emergency' : '', grayCoLead: true, owner: 'GrayCo', commissionSource: 'grayco', unassigned: true };
   Object.keys(leadExtra).forEach(function(k){ if (leadExtra[k] === '' || leadExtra[k] === false) delete leadExtra[k]; });
-  return { id: id, title: clip((name || tidy(ph) || 'Phone caller') + (b.service ? ' — ' + s(b.service) : ''), 200), source: 'Phone call', sourceKind: 'phone', origin: 'phone', type: clip(b.type, 40) || 'Residential Reno',
+  const r = { id: id, title: clip((name || tidy(ph) || 'Phone caller') + (b.service ? ' — ' + s(b.service) : ''), 200), source: 'Phone call', sourceKind: 'phone', origin: 'phone', type: clip(b.type, 40) || 'Residential Reno',
     companyId: co, address: addr, scope: need, contact: { name: name, email: '', phone: tidy(ph) }, notes: ['[' + at.slice(5, 10).replace('-', '/') + ' ' + by + '] 📞 Phone call logged' + (H.howHeard ? ' — heard about us: ' + H.howHeard + (H.detail && H.detail !== H.howHeard ? ' (' + H.detail + ')' : '') : ' — "how did you hear" not asked')],
     files: [], emails: [], emailIds: [], plansLinks: [], leadExtra: leadExtra, emergency: em, needsReview: false, dueUnknown: false,
     status: 'new', rev: 1, receivedAt: at, updatedAt: at, sources: [{ name: 'Phone call', at: at, ref: '' }] };
+  /* patch CLAIMAUTO: the form's insurance box, carrier (internal) and claim number */
+  if (s(b.insurance) === 'no') { leadExtra.isInsurance = false; leadExtra.insurance = 'no'; }
+  if (s(b.carrier)) leadExtra.carrier = clip(b.carrier, 80);
+  try { require('./insrule.js').stamp(r, { claimNumber: clip(b.claim, 60), claimFiled: b.insurance, message: need }); } catch (e) {}
+  return r;
 }
 async function add(b, who){
   b = b || {};

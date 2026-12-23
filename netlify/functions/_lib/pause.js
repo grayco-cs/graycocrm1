@@ -85,6 +85,14 @@ function portalInvitePass(){
   return !!mainFiveMeta();
 }
 function s(v){ return v == null ? '' : String(v); }
+/* patch HOLPOST (owner 12/23: "if we press approve it'll post for us"): a social post a PERSON approved (_lib/mkt.js runDue marks exactly that
+   one post with custquiet meta { approvedPost: <post id> }) goes to GrayCo's own pages in data-entry mode. Social hosts only — never an e-mail,
+   a text, a call, a push, an ad change or any other outside call. APPROVED_POST_OFF=1 → held again. */
+const SOCIAL_HOSTS = /^(graph\.facebook\.com|open\.tiktokapis\.com|api\.linkedin\.com|mybusiness\.googleapis\.com|api\.ayrshare\.com)$/i;
+function approvedPostPass(url){
+  if (/^(1|true|yes|on)$/i.test(s(process.env.APPROVED_POST_OFF).trim())) return false;
+  try { const c = require('./custquiet.js').ctx(); return !!(c && c.tag === 'approvedpost' && c.meta && c.meta.approvedPost) && SOCIAL_HOSTS.test(new URL(s(url)).hostname); } catch (e) { return false; }
+}
 function envHosts(){
   return ['URL', 'DEPLOY_URL', 'DEPLOY_PRIME_URL', 'CRM_URL', 'PORTAL_BASE_URL', 'SUPABASE_URL', 'SITE_URL'].map(function(k){
     try { return new URL(s(process.env[k])).hostname.toLowerCase(); } catch (e) { return ''; }
@@ -255,6 +263,7 @@ async function guardedFetch(raw, url, opts){
   if (c && (c.mail || c.twilio) && apptWelcomePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (first-appointment welcome, owner 12/10)'); } catch (e) {} c = null; }   /* patch APPTWELCOME */
   if (c && (c.mail || c.twilio) && welcomeApprPass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (admin-approved welcome / portal invite card, owner 12/15)'); } catch (e) {} c = null; }   /* patch WELCOMEAPPR */
   if (c && (c.mail || c.twilio) && portalInvitePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (the main 5: ' + mainFiveMeta() + ', owner 12/17)'); } catch (e) {} c = null; }   /* patch CUSTTEXT3 */
+  if (c && !c.mail && !c.twilio && !c.push && approvedPostPass(target) && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (approved by a person, owner 12/23)'); } catch (e) {} c = null; }   /* patch HOLPOST */
   if (c && c.push && safetyTag() === 'staff') c = null;   /* AWAY: a staff phone push */
   if (c && c.twilio && PASS_TAGS[safetyTag()] && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (tagged ' + safetyTag() + ')'); } catch (e) {} c = null; }
   if (c && await isPaused()) {

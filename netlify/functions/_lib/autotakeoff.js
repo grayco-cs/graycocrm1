@@ -125,7 +125,7 @@ function cleanTrade(t, trade){
     laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
-const KEEP = ['priceApprovals', 'accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog', 'shareSettings'];
+const KEEP = ['plansAt', 'priceApprovals', 'accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog', 'shareSettings'];
 const ARCH = 'gc_autotakeoff_arch_';
 const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'roofing', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site', 'specialties', 'siding', 'casework', 'stairs', 'gc', 'metal', 'masonry', 'eifs'];   /* + ESTFIX5, + PBSWEEP roofing / siding */
 function cleanRecord(r, jobId){
@@ -250,8 +250,8 @@ async function act(deps, who, body){
     let got = null;
     const r = await write(deps, C.QUEUE_KEY, prev => {
       const list = arr(prev && prev.list).map(x => Object.assign({}, x));
-      if (a === 'queue-claim') { const n = C.nextQueued(list, now); if (!n) return null; const x = list.find(y => y.id === n.id); x.state = 'reading'; x.claimedAt = now; x.claimedBy = me; x.tries = (x.tries || 0) + 1; got = x; }
-      else { const x = list.find(y => y.id === s(body.id)); if (!x) return null; x.state = body.failed ? 'failed' : 'done'; x.doneAt = now; x.why = clip(body.why, 300); got = x; }
+      if (a === 'queue-claim') { const n = C.nextQueued(list, now, 0, body.from === 'server' && me === 'auto@server' ? 'server' : 'page'); if (!n) return null;   /* patch SERVERREAD */ const x = list.find(y => y.id === n.id); x.state = 'reading'; x.claimedAt = now; x.claimedBy = me; x.tries = (x.tries || 0) + 1; got = x; }
+      else { const x = list.find(y => y.id === s(body.id)); if (!x) return null; if (body.needPage) { x.state = 'queued'; x.needPage = true; } else { x.state = body.failed ? 'failed' : 'done'; x.doneAt = now; } x.why = clip(body.why, 300); got = x; }
       return { list: list.filter(y => y.state === 'queued' || y.state === 'reading' || Date.parse(now) - Date.parse(y.doneAt || y.at || now) < 30 * 864e5).slice(-500), at: now };
     });
     return { ok: true, item: r.ok ? got : null };
@@ -432,6 +432,11 @@ async function act(deps, who, body){
     const st = ['reading', 'ready', 'failed', 'queued'].indexOf(s(body.state)) > -1 ? s(body.state) : 'reading';
     const r = await write(deps, key, prev => Object.assign({}, prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} }, { status: { state: st, at: now, by: me, why: clip(body.why, 300) } }));
     return r.ok ? { ok: true, status: r.value.status } : r;
+  }
+  if (a === 'review') {   /* patch LEADPAGE: "✅ I checked it" — a person looked at this run (a new run needs a new look) */
+    if (!can.run) return deny('Not allowed.');
+    const r = await write(deps, key, prev => (prev && prev.trades && Object.keys(prev.trades).length ? Object.assign({}, prev, { reviewed: body.off ? null : { by: me, name: clip(who.name, 80), at: now, run: s(prev.at) } }) : null));
+    return r.ok ? { ok: true, reviewed: r.value.reviewed } : (r.error ? r : { ok: false, code: 404, error: 'No takeoff to review yet.' });
   }
   if (a === 'estimate3d') {   /* the 🧊 3D estimate: priced material lines (pricing.js order only), "price needed" never filled in */
     const row = await deps.kvGet(key); if (!row || !row.value) return { ok: false, code: 404, error: 'No auto takeoff for this job yet.' };
@@ -614,7 +619,7 @@ async function onPlansArrived(deps, o, opts){
     const files = arr(o.planFiles).map(s).filter(Boolean);
     let row = null;
     const r = await write(deps, C.QUEUE_KEY, prev => { const q = C.enqueue(prev && prev.list, { jobId, planFiles: files, reason: want.why, source: s(o.source), rank: want.rank, first: !!want.first, at: deps.now(), by: s(o.by), file: o.file || null }); row = q.row; return q.added ? { list: q.list, at: deps.now() } : null; });
-    if (r.ok) await write(deps, C.key(jobId), prev => Object.assign({}, prev || { v: 1, at: deps.now(), jobId, planFiles: [], trades: {} }, { status: { state: 'queued', at: deps.now(), why: want.why + ' · plans from ' + (s(o.source) || 'upload') } })).catch(() => null);
+    if (r.ok) await write(deps, C.key(jobId), prev => Object.assign({}, prev || { v: 1, at: deps.now(), jobId, planFiles: [], trades: {} }, { plansAt: deps.now(), status: { state: 'queued', at: deps.now(), why: want.why + ' · plans from ' + (s(o.source) || 'upload') } })).catch(() => null);
     return { ok: true, queued: !!r.ok, row: row, why: want.why };
   } catch (e) { return { ok: false, why: 'queue error' }; }
 }

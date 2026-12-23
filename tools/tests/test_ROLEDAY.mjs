@@ -192,7 +192,10 @@ async function pmDay(){
   await shots2(A, 'pm02_leads');
   const opened = await tap(A, /^🎁?\s*Mine Sample Porch$/, '#root main') || await tap(A, /Mine Sample Porch/, '#root main');
   await sleep(2200);
-  const dr = await A.ev(() => /Set appointment/.test(document.body.innerText) && /Start estimate/.test(document.body.innerText));
+  /* lead page (owner 12/23): Set appointment is out, Start estimate is in a section that opens with one tap */
+  const openEst = () => A.ev(() => { const b = [...document.querySelectorAll('#gcl-drawer button,#gcl-drawer a')].find(x => /Start estimate/.test(x.textContent)), g = b && b.closest('[data-lpg]'); if (g && window._gcLeadPage) window._gcLeadPage.show(g.getAttribute('data-lpg')); return !!b; });
+  const dr0 = await A.ev(() => /Set appointment/.test(document.body.innerText)); await openEst(); await sleep(400);
+  const dr = dr0 && await A.ev(() => /Start estimate/.test(document.body.innerText));
   ok('PM', '2b', !!opened && dr, 'one tap on the lead opens it with 📞 Call · 📅 Set appointment · 📐 Start estimate', { opened, dr });
   await shots2(A, 'pm02_lead_open');
 
@@ -220,6 +223,7 @@ async function pmDay(){
   fr('PM', '4b', apF.length >= 2 && apF.every(Boolean), 'the appointment form comes prefilled (tomorrow, 10:00) — 3 taps total', apF);
 
   /* 5 estimate: Start estimate prefilled */
+  await openEst(); await sleep(400);
   const st = await tap(A, /Start estimate/);
   /* QELINES (owner 12/22): the estimate opens as the simple one (template + lines); it used to be the full builder */
   const Q = '#gc-qe ', bOpen = await waitFor(A, () => { const n = document.querySelector('#gc-qe [data-qe-o="project"]'); return n && __vis(n) ? true : null; }, null, 30000);
@@ -258,10 +262,13 @@ async function pmDay(){
   await A.ev(() => { ['gc-estpdf-send', 'gc-estpdf-prof'].forEach(id => { const o = document.getElementById(id); if (o) o.remove(); }); });
 
   /* 9 the lead → a job (＋ Make it a project → the ➕ New project form) */
+  await A.ev(() => { const b = [...document.querySelectorAll('#gc-qe button')].find(x => /Back$/.test(x.textContent.trim())); if (b) b.click(); }); await sleep(500);
   try { await A.ev(() => { if (typeof closeEstBuilder === 'function') closeEstBuilder(); }); } catch (e) {}
   await view(A, 'leads');
   await A.ev(() => { try { window._gcLeadsHub.close && window._gcLeadsHub.close(); } catch (e) {} try { window._gcLeadsHub.open('LMY1'); } catch (e) {} }); await sleep(1800);
+  await A.ev(() => window._gcLeadPage && window._gcLeadPage.show('status')); await sleep(300);
   const won = await tap(A, /^🏆 Won$/); await sleep(1500);
+  await shot(A, 'pm09_won_1280');   /* Convert to job must be in view without opening a section */
   await A.ev(() => { const b = document.querySelector('[data-d="convert"]'); const d = b && b.closest('details'); if (d && !d.open) d.querySelector('summary').click(); });
   await sleep(500);
   let cv = await tap(A, /Make it a project/);
@@ -520,7 +527,7 @@ async function newHire(){
   const P = b.A; const e0 = P.errs.length;
   ok('NEW', '2', b.inOk && b.ready, 'the new PM signs in for the first time; the CRM opens as him');
   /* the ONE welcome (patch PMJAN 👋 Welcome card) with ROLEDAY2's "Your first days" rows; it survives a reload until he taps Later */
-  const WEL = () => { const w = document.getElementById('_gcHelpWelcome'); return w && __vis(w) ? w.innerText.replace(/\s+/g, ' ') : null; };
+  const WEL = () => { const w = document.getElementById('_gcHelpWelcome'); if (w && w.hasAttribute('data-gc-welcome-folded')) { w.click(); return null; } return w && __vis(w) ? w.innerText.replace(/\s+/g, ' ') : null; };
   const gs = await waitFor(P, WEL, null, 25000);
   const gsT = await P.ev(() => (document.getElementById('_gcHelpWelcome') || {}).textContent || '');   /* the parts are folded: their words, not only what shows */
   const gsH0 = await P.ev(() => { const w = document.getElementById('_gcHelpWelcome'); return w ? Math.round(w.getBoundingClientRect().height) : 0; });

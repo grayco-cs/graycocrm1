@@ -1250,7 +1250,7 @@ function estCards(){
     var st = EST_ST[x.status] || EST_ST.Sent;
     var head = h('div', { class: 'row', style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, [h('h2', { style: 'margin:0;flex:1', text: (V && V.commercial ? (LANG === 'es' ? 'Oferta / Propuesta' : 'Bid / Proposal') : (LANG === 'es' ? 'Estimado' : 'Estimate')) + (x.num ? ' #' + x.num : '') }),   /* patch PORTALKIND2: a GC / commercial customer's bid */ h('span', { class: st[1], 'data-est-status': x.status, text: st[0] })]);
     var meta = h('div', { class: 'muted', text: [x.title, x.date ? (LANG === 'es' ? 'Enviado ' : 'Sent ') + dt(x.date) : '', x.version > 1 ? 'version ' + x.version : ''].filter(Boolean).join(' · ') });
-    var total = x.total != null ? h('div', { style: 'font-size:26px;font-weight:800;margin:8px 0 4px', 'data-est-total': '1', text: usd(x.total) }) : null;
+    var total = x.total != null ? h('div', { style: 'font-size:26px;font-weight:800;text-align:center;margin:10px auto 8px;padding:10px 16px;max-width:22rem;border:1.5px solid var(--edge);border-radius:10px', 'data-est-total': '1', text: usd(x.total) }) : null;
     var scope = (x.scope || []).length ? h('div', { class: 'est-scope', style: 'margin:6px 0 10px' }, (x.scope || []).map(function(l){ return h('div', { class: 'line' }, [h('span', { text: l.label }), h('span', { text: l.amount != null ? usd(l.amount) : '' })]); })) : null;
     var act = h('div', { class: 'act', style: 'display:flex;gap:8px;flex-wrap:wrap' });
     var estNote = h('div', { class: 'muted', 'data-est-nosign': '1', hidden: true, text: LANG === 'es' ? 'Su gerente de proyecto se lo enviará para firmar — o haga una pregunta abajo.' : 'Your project manager will send it to you to sign — or ask a question below.' });

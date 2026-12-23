@@ -131,6 +131,11 @@
     "node_modules/bmp-js/**", "node_modules/is-url/**", "node_modules/regenerator-runtime/**", "node_modules/wasm-feature-detect/**"
   ]
 
+# patch SERVERREAD (owner 12/23): ⚡ the server reads a queued plan set with PlanBuilder's own reader (shipped as files with this one
+# function; loaded by path, so esbuild leaves it out of every bundle)
+[functions."autotakeoff-background"]
+  included_files = [ "planbuilder/package.json", "planbuilder/js/**", "planbuilder/vendor/pdfjs/**", "estfix-core.js", "estfix6-core.js", "autotakeoff-core.js" ]
+
 # patch OWNWEEK: the Owners' 📅 Friday update — Fridays 7:12 AM Central (the function acts only in the 7 AM Central hour)
 [functions."owner-weekly-scheduled"]
   schedule = "12 12,13 * * 5"

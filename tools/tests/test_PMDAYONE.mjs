@@ -195,7 +195,7 @@ try {
   await kit(P);
   rec('TIME', '1.T', 'desktop load time to usable (page open → signed in, data in, menu drawn): ' + (b1.ms / 1000).toFixed(1) + ' s', '');
   ok('1.4', b1.okIn && b1.ready, 'the new PM signs in (desktop) and the CRM opens as him', '', J(b1));
-  const welcome = await waitFor(P, () => { const w = document.getElementById('_gcHelpWelcome'); return w ? w.innerText.replace(/\s+/g, ' ') : null; }, null, 25000);
+  const welcome = await waitFor(P, () => { const w = document.getElementById('_gcHelpWelcome'); if (w && w.hasAttribute('data-gc-welcome-folded')) { w.click(); return null; } return w ? w.innerText.replace(/\s+/g, ' ') : null; }, null, 25000);
   const helpBtn = await P.ev(() => { const b = document.getElementById('_gcHelpBtn'); return b ? __vis(b) : false; });
   const s1c = await shot(P, 's1_pm_first_screen.png');
   const home = await mainText(P);
@@ -338,6 +338,7 @@ try {
   await P.ev(() => { try { window._gcLeadsHub.close && window._gcLeadsHub.close(); } catch (e) {} window._gcLeadsHub.open('LC1'); }); await sleep(1500);
   await P.ev(() => { const b = document.querySelector('#gcl-drawer [data-d="convert"]'); const d = b && b.closest('details'); if (d && !d.open) d.querySelector('summary').click(); });
   await sleep(600);
+  await P.ev(() => { const b = document.querySelector('#gcl-drawer [data-d="convert"]'), g = b && b.closest('[data-lpg]'); if (g && window._gcLeadPage) window._gcLeadPage.show(g.getAttribute('data-lpg')); }); await new Promise(r => setTimeout(r, 400));   /* owner 12/23: the parts of the lead page are closed until their More is pressed */
   const cv1 = await P.ev(() => { const b = document.querySelector('#gcl-drawer [data-d="convert"]'); if (!b) return null; b.scrollIntoView({ block: 'center' }); return b.innerText; });
   if (cv1) await P.page().locator('#gcl-drawer [data-d="convert"]').click({ timeout: 8000 }).catch(() => {});
   const gcai = await waitFor(P, () => !!document.querySelector('#gcl-drawer .gcai'), null, 6000);

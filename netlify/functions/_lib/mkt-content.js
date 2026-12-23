@@ -67,7 +67,8 @@ function guard(text, extra){
   var em = EMAIL_IN_TEXT.exec(t);
   if (em && !/@grayco-cs\.com$/i.test(em[0])) out.push({ k: 'email', l: 'Shows an e-mail address (“' + em[0] + '”).' });
   var ph = t.match(/\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g) || [];
-  ph.forEach(function(p){ if (p.replace(/\D/g, '').slice(-10) !== '9015850944') out.push({ k: 'phone', l: 'Shows a phone number that is not GrayCo’s (' + p + ').' }); });
+  ph.forEach(function(p){ if (['9015850944', '9015828255'].indexOf(p.replace(/\D/g, '').slice(-10)) < 0)   /* the office, and the 24/7 emergency line (owner 12/23) */
+    out.push({ k: 'phone', l: 'Shows a phone number that is not GrayCo’s (' + p + ').' }); });
   return out;
 }
 /* take addresses and carriers out of a caption (the street name stays; house numbers go) */

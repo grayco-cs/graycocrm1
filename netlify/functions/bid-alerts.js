@@ -78,6 +78,7 @@ async function run(){
   /* patch BIDREMIND2: "Bid due in 3 days" / "Bid due today" to the subs / suppliers who said they are bidding or opened the job (the bid site's
      📧 Bid site e-mails → dueSoon, ON). The runs from 8 to 11:59 AM Central: the first one sends; the later ones find each reminder already
      recorded (one per step / person / job / due date), so a missed 8 AM run is made up the same morning. */
+  try { out.heldQuotes = await require('./_lib/bidmail.js').heldQuotes(); } catch (e) { out.heldQuotes = { error: L.s(e && e.message) }; }   /* patch AWARDWON */
   try { if (dueHour()) out.dueReminders = await require('./_lib/bidmail.js').dueReminders(); } catch (e) { out.dueReminders = { error: L.s(e && e.message) }; }
   /* patch INVONCE: the ONE "Are you bidding?" nudge per sub per bid job (automation bid_intent_nudge, ON; _lib/bidintent.js — quiet hours: the queue holds it for 7 AM) */
   try { out.intentNudge = await require('./_lib/bidintent.js').nudgeSweep(); } catch (e) { out.intentNudge = { error: L.s(e && e.message) }; }
@@ -89,7 +90,7 @@ async function run(){
   if (staffOn) { try { const crm = crm0 || await crmLeads(); out.planScope = await require('./_lib/planscope-io.js').sweep({ leads: crm.leads }); } catch (e) { out.planScope = { error: L.s(e && e.message) }; } }
   /* patch AUTOP8 (owner 12/22): plans on a Priority 8–10 lead, however they came → the automatic takeoff, scope and 3D model; its PM reviews it
      7 days and 3 days before the bid is due (one ✅ To-Do each; no text, no e-mail — _lib/pmbidreview.js) */
-  try { const crm = crm0 || await crmLeads(), items = await L.kvGet(L.KV); if (!crm.why) { out.autoPlans = await require('./_lib/autotakeoff.js').sweepLeads(null, { leads: crm.leads, items: Array.isArray(items) ? items : [] }); if (staffOn) out.bidReview = await require('./_lib/pmbidreview.js').sweep({ leads: crm.leads }); } } catch (e) { out.bidReview = { error: L.s(e && e.message) }; }
+  try { const crm = crm0 || await crmLeads(), items = await L.kvGet(L.KV); if (!crm.why) { out.autoPlans = await require('./_lib/autotakeoff.js').sweepLeads(null, { leads: crm.leads, items: Array.isArray(items) ? items : [] }); out.autoRead = await require('./_lib/autoread.js').watch({ leads: crm.leads, staffOn: !!staffOn });   /* patch SERVERREAD: the server reads them */ if (staffOn) out.bidReview = await require('./_lib/pmbidreview.js').sweep({ leads: crm.leads }); } } catch (e) { out.bidReview = { error: L.s(e && e.message) }; }
   /* patch SPECMATS: a bid job's plans / addenda changed → the plans are read again in the background, so the subs see the current specified
      materials (≤ 2 reads a run, 30 minutes apart per job; ⚙ specAuto off stops it — _lib/planscope-io.js specAuto). Sends nothing. */
   try { out.specMats = await require('./_lib/planscope-io.js').specAuto(); } catch (e) { out.specMats = { error: L.s(e && e.message) }; }

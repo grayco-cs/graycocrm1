@@ -234,6 +234,84 @@ function remember(st){
   return Promise.all([add.length ? B.addRates(add) : null].concat(set.map(function(m){ return B.setPrice(m); }))).then(function(){ return loadPrices(); }).then(function(){ S.kept += add.length + set.length; return add.length + set.length; }, function(e){ warn(e); return 0; });
 }
 
+/* ══ patch QEQUOTE (owner 12/23): "when making a basic estimate I should be able to send in PDFs for the line items for quotes from the sub or
+   supplier so I can just make the estimate based off them … should read pdf and match the total price on this line".
+   📎 Quote on a line, or 📎 Add quotes under a trade (a line per quote): the file is kept in the CRM's file store, its written total goes on
+   that line as a bid item (1 LS; never kept in the price list), and the line shows whose quote it is — staff only, never on the paper.
+   The CRM's reader and the paper's own "total" line must not disagree: two different numbers, or options → the person picks; no total
+   written → the person types it. l.q = { ref, name, from, total, goodFor, at } ══ */
+function qqKeep(q){ var o = {}; ['ref', 'name', 'from', 'total', 'goodFor', 'at'].forEach(function(k){ if (q[k] != null && q[k] !== '') o[k] = q[k]; }); return o; }
+var QQ_STRONG = /\b(grand|quote|quotation|bid|proposal|estimate|project|job|order|contract|net)\s*total\b|\btotal\s*(amount|price|cost|due|bid|quote|quotation|estimate|investment|contract|project|job|proposal)\b|\blump\s*sum\b|\bamount\s*due\b|\bbase\s*bid\b/i;
+var QQ_NOT = /\bsub\s*-?\s*total\b|\btax(es)?\b(?!.*\b(incl|with)\b)|\bdiscount\b|\bdeposit\b|\btotal\s*(sq|sf|lf|square|qty|quantity|hours|weight)\b/i, QQ_AMT = /\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+\.\d{2})\b/g;
+/* the totals written on the paper: the amounts on the strongest "total" lines (or alone on the next line) */
+function qqTotals(text){
+  var L = String(text || '').replace(/\r/g, '').split('\n').map(s).filter(Boolean), hit = [];
+  var amts = function(x){ var o = [], m; QQ_AMT.lastIndex = 0; while ((m = QQ_AMT.exec(x))) { var v = r2(m[1] || m[2]); if (v > 0) o.push(v); } return o; };
+  L.forEach(function(x, i){
+    var w = QQ_STRONG.test(x) ? 2 : /\btotal\b/i.test(x) ? 1 : 0; if (!w || QQ_NOT.test(x)) return;
+    var a = amts(x); if (!a.length && L[i + 1] && !/[a-z]{3}/i.test(L[i + 1])) a = amts(L[i + 1]);
+    if (a.length) hit.push({ w: w, v: a[a.length - 1], t: x.slice(0, 60) });
+  });
+  var top = Math.max.apply(null, [0].concat(hit.map(function(h){ return h.w; }))), seen = {};
+  return hit.filter(function(h){ return h.w === top && !seen[h.v] && (seen[h.v] = 1); });
+}
+function qqRead(file){
+  var EA = W._gcEstAny, pic = EA.isPic(file);
+  var up = typeof W._gcStoreFile === 'function' ? Promise.resolve(W._gcStoreFile(file, { kind: 'doc', pid: s(S.cur && S.cur.pid), name: file.name })).then(function(m){ return s(m && m.ref); }).catch(function(e){ warn(e); return ''; }) : Promise.resolve('');
+  var words = pic ? Promise.resolve({ text: '' }) : EA.fileWords(file).catch(function(){ return { text: '' }; }), img = pic ? EA.shrink(file) : Promise.resolve(null);
+  return Promise.all([up, words, img]).then(function(v){
+    var w = v[1] || {}, body = { what: 'quote', name: s(file.name), text: s(w.text) }; if (v[2]) body.image = v[2]; if (w.pdf) body.pdf = { data: w.pdf };
+    var can = body.text || body.image || body.pdf, isPdf = /\.pdf$/i.test(s(file.name)) || /pdf/i.test(s(file.type));
+    /* a scan, or words with no total in them: the reader looks at the paper itself */
+    var pages = isPdf && !body.pdf && !qqTotals(w.text).length && file.size <= 4 * 1048576 ? EA.b64(file) : Promise.resolve('');
+    return pages.catch(function(){ return ''; }).then(function(d){ if (d) { body.pdf = { data: d }; body.text = ''; can = true; } return can ? EA.ask(body) : { state: 'none' }; }).then(function(r){
+      r = r || {}; var loc = qqTotals(w.text), out = { ref: v[0], name: s(file.name) || 'Quote', from: s(r.from), work: s(r.work), trade: s(r.trade), goodFor: s(r.goodFor), total: null, pick: [] };
+      var srv = r.total > 0 ? r2(r.total) : null;
+      if (srv != null && (!loc.length || loc.some(function(x){ return Math.abs(x.v - srv) < 0.005; }))) out.total = loc.length > 1 ? null : srv;
+      else if (srv == null && loc.length === 1 && !arr(r.options).length) out.total = loc[0].v;
+      if (out.total == null) { var had = {}, put = function(lb, n){ n = r2(n); if (n > 0 && !had[n]) { had[n] = 1; out.pick.push({ l: s(lb), v: n }); } }; arr(r.options).forEach(function(o){ put(o.label, o.amount); }); if (srv != null) put('Total', srv); loc.forEach(function(x){ put(x.t.replace(QQ_AMT, '').replace(/[\s:.$-]+$/, ''), x.v); }); out.pick = out.pick.slice(0, 6); }
+      return out;
+    });
+  });
+}
+function qqSet(l, v){ l.i = { k: 'sub', q: '1', u: 'LS', c: String(r2(v)), n: '' }; l.q.total = r2(v); delete l.q.pick; delete l.q.ask; }
+function qqTag(si, li, l){
+  var q = l && l.q, k = si + ':' + li; if (!q || apm()) return '';
+  var css = 'flex-basis:100%;grid-column:1/-1;margin:6px 0 0;padding:8px 10px;border:1px solid ' + (q.busy || q.total ? '#d5dbe5' : '#f59e0b') + ';border-radius:10px;background:' + (q.busy || q.total ? '#f8fafc' : '#fffbeb') + ';font-size:13px;color:#1e293b;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center', b = 'min-height:44px;padding:0 14px;border:1px solid #d5dbe5;border-radius:10px;background:#fff;color:#1e293b;font:600 14px Inter,Arial,sans-serif;cursor:pointer';
+  if (q.busy) return '<div data-qe-q="' + k + '" role="status" style="' + css + '">📎 Reading ' + esc(q.name) + '…</div>';
+  var same = q.total > 0 && l.i && Math.abs(num(l.i.c) * num(l.i.q) - q.total) < 0.005;
+  return '<div data-qe-q="' + k + '" style="' + css + '"><button type="button" data-qe="qopen" data-k="' + k + '" style="border:0;background:none;color:#1e40af;font:600 13px Inter,Arial,sans-serif;text-decoration:underline;min-height:44px;padding:0;cursor:pointer;text-align:left;overflow-wrap:anywhere">📎 ' + esc(q.from || q.name) + '</button>' +
+    (q.total > 0 ? '<span>' + (same ? '✓ Quote total $' + fmt(q.total) : '⚠ The quote says $' + fmt(q.total) + ', this line does not') + '</span>' + (same ? '' : '<button type="button" data-qe="quse" data-k="' + k + '" data-v="' + q.total + '" style="' + b + '">Use $' + fmt(q.total) + '</button>') + (q.goodFor ? '<span style="color:#6b7280">Good for: ' + esc(q.goodFor) + '</span>' : '')
+      : arr(q.pick).length ? '<span><b>Which total?</b></span>' + q.pick.map(function(p){ return '<button type="button" data-qe="quse" data-k="' + k + '" data-v="' + p.v + '" style="' + b + '">' + esc(p.l ? p.l + ': ' : '') + '$' + fmt(p.v) + '</button>'; }).join('')
+      : l.i && num(l.i.c) > 0 ? '<span>No total on it. The price is the one typed here.</span>' : '<span><b>No total was found on it.</b> Type the price on this line.</span>') +
+    '<button type="button" data-qe="qoff" data-k="' + k + '" aria-label="Take the quote off this line" title="Take the quote off this line" style="' + b + ';margin-left:auto;min-width:44px;padding:0 10px">✕</button></div>';
+}
+function qqAt(st, l){ for (var i = 0; i < st.sections.length; i++) { var j = st.sections[i].lines.indexOf(l); if (j >= 0) return [i, j]; } return null; }
+function qqPaint(st){ if (S.cur !== st) return; var a = D.activeElement, o = D.getElementById('gc-qe'); if (a && o && o.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { sums(); a.addEventListener('blur', function(){ later(function(){ if (S.cur === st) paint(); }, 60); }, { once: true }); return; } paint(); }   /* never takes the box away from someone who is typing */
+function qqOne(st, l, file){
+  l.q = { name: s(file.name) || 'Quote', busy: 1 }; touch(); qqPaint(st);
+  return qqRead(file).then(function(r){
+    if (!qqAt(st, l) || !l.q) return;
+    l.q = { ref: r.ref, name: r.name, from: r.from, goodFor: r.goodFor, at: nowIso() };
+    if (!s(l.t)) l.t = r.work || (r.trade ? r.trade + ' work' : '') || 'Work per quote';
+    if (r.total != null) qqSet(l, r.total); else { l.q.pick = r.pick; l.i = l.i || { k: 'sub', q: '1', u: 'LS', c: '', n: '' }; }
+    if (st === S.cur) autoPrice(st); touch(); qqPaint(st);
+  }, function(e){ warn(e); if (l.q) { delete l.q.busy; l.q.pick = []; l.i = l.i || { k: 'sub', q: '1', u: 'LS', c: '', n: '' }; } if (!s(l.t)) l.t = 'Work per quote'; qqPaint(st); });
+}
+function qqPick(many, f){
+  var x = D.createElement('input'); x.type = 'file'; x.accept = '.pdf,.doc,.docx,.xls,.xlsx,image/*'; x.multiple = !!many; x.setAttribute('data-qe-qfile', '1'); x.style.display = 'none';
+  x.addEventListener('change', function(){ var L = Array.prototype.slice.call(x.files || [], 0, 12); x.remove(); if (L.length) f(L); }); var o = D.querySelector('[data-qe-qfile]'); if (o) o.remove(); D.body.appendChild(x); x.click();
+}
+function qqClick(a, t, k){
+  var st = S.cur, sec = st.sections[k[0]], l = a === 'quotes' ? null : sec && sec.lines[k[1]]; if (!sec || apm()) return;
+  if (a === 'quotes') { qqPick(true, function(L){ if (S.cur !== st) return; var add = L.map(function(f){ var n = { t: '', v: [], q: { name: s(f.name), busy: 1 } }; sec.lines = sec.lines.filter(function(z){ return s(z.t) || z.q || itemOn(z); }); sec.lines.push(n); return [n, f]; }); st.editing = {}; add.reduce(function(p, x){ return p.then(function(){ return qqOne(st, x[0], x[1]); }); }, Promise.resolve()); }); return; }
+  if (!l) return;
+  if (a === 'quote') { qqPick(false, function(L){ if (qqAt(st, l)) qqOne(st, l, L[0]); }); return; }
+  if (a === 'qopen') { try { if (l.q && l.q.ref) W._gcOpenRef(l.q.ref, l.q.name); else status('This quote was not saved. Attach it again.', 'warn'); } catch (e) { warn(e); } return; }
+  if (a === 'quse') { qqSet(l, num(t.getAttribute('data-v'))); autoPrice(st); touch(); paint(); return; }
+  if (a === 'qoff') { delete l.q; touch(); paint(); }
+}
+
 /* ── a scope line: text with "__" number blanks ── */
 function blanks(t){ return s(t).split(BL).length - 1; }
 function lineText(l){ var parts = String(l && l.t || '').split(BL), v = (l && l.v) || []; return parts.map(function(p, i){ return p + (i < parts.length - 1 ? (s(v[i]) || '____') : ''); }).join('').replace(/\s+/g, ' ').trim(); }
@@ -260,7 +338,7 @@ function fromEst(e){
   var q = clone(e.quick) || {};
   return { id: s(e.id), pid: s(e.pid), leadId: s(e.leadId), nc: q.nc || { name: '', address: '' }, starter: s(q.starter), paper: s(e.proposalTemplate) || 'std', dirty: false,
     overview: Object.assign({ project: s(e.name), location: s(e.address), to: s(e.client), scope: s(e.scopeSummary) }, q.overview || {}),
-    sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), own: !!x.own || !arr(x.lines).some(itemOn), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.i && typeof l.i === 'object') o.i = clone(l.i); if (l.h) o.h = 1; if (l.x && typeof l.x === 'object') o.x = clone(l.x); return o; }) }; }),   /* patch ESTANY */
+    sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), own: !!x.own || !arr(x.lines).some(itemOn), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.i && typeof l.i === 'object') o.i = clone(l.i); if (l.h) o.h = 1; if (l.x && typeof l.x === 'object') o.x = clone(l.x); if (l.q && typeof l.q === 'object') o.q = clone(l.q); /* QEQUOTE */ return o; }) }; }),   /* patch ESTANY */
     terms: e.drawPlan && s(e.drawPlan.key) === 'oncomp' ? 'oncomp' : 'draw', due: num(e.payTerms && e.payTerms.days) === 30 ? 30 : 15,   /* patch PAYTERMS2 */
     exc: s(q.exc), deposit: s(q.deposit), margin: s(q.margin), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {}, review: q.review && typeof q.review === 'object' ? q.review : null,   /* patch ESTANY */
     sched: e.drawPlan && (e.drawPlan._fe || e.drawPlan.auto !== true) && Array.isArray(e.drawPlan.rows) && e.drawPlan.rows.length ? clone(e.drawPlan.rows) : null };   /* patch ESTPAYFIX: a saved schedule is kept; one never changed (auto) follows the total */   /* patch PAYTERMS */
@@ -349,10 +427,10 @@ function css(){
     K + ' .pg{display:grid;grid-template-columns:300px minmax(0,1fr);grid-template-areas:"a m" "z m";grid-template-rows:auto 1fr;gap:16px;max-width:1440px;margin:16px auto 0;padding:0 24px;align-items:start}' + K + ' .pa{grid-area:a;display:flex;flex-direction:column;gap:12px}' + K + ' .pm{grid-area:m}' + K + ' .pz{grid-area:z;display:flex;flex-direction:column;gap:12px}' + K + ' .eaw{order:9}' +
     K + ' .sec,' + K + ' .ea-box,' + K + ' .ea-rv{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin:0}' + K + ' .pm .sec{margin:0 0 14px}' + K + ' .pm>.h{display:none}' + K + ' input,' + K + ' select,' + K + ' textarea{min-height:38px;border-radius:8px;padding:7px 10px;font-size:14px}' + K + ' input:focus,' + K + ' select:focus,' + K + ' textarea:focus{outline-color:#2563eb}' +
     K + ' .chip{min-height:34px;padding:5px 12px;font-size:13px;border-radius:17px}' + K + ' .chip[aria-pressed="true"]{border-color:#2563eb;background:#eff6ff;color:#1e40af}' + K + ' .tr input{font-size:16px;max-width:420px}' + K + ' .tr .eb{min-height:38px}' +
-    K + ' ol.ln>li{display:grid;grid-template-columns:minmax(0,1fr) 470px 138px;gap:10px;align-items:start;border:0;border-top:1px solid #eef2f7;border-radius:0;padding:8px 0;margin:0}' + K + ' ol.ln>li>.ea-tags{grid-column:1 / -1;grid-row:2}' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 138px}' + K + ' .no{padding-top:8px}' + K + ' .tx{line-height:1.7;min-height:38px;padding:6px 0}' + K + ' input.bl{min-height:32px;height:32px;width:64px}' +
-    K + ' .lh{display:grid;grid-template-columns:minmax(0,1fr) 470px 138px;gap:10px;font-size:12px;font-weight:700;color:#64748b;padding:12px 0 6px}' + K + ' .lh>span:first-child{padding-left:30px}' + K + ' .lh i,' + K + ' .it{display:grid;grid-template-columns:104px 74px 84px 92px 1fr;gap:6px;margin:0;font-style:normal}' + K + ' .lh i span:last-child{text-align:right}' + K + ' .it label span{display:none}' + K + ' .it input,' + K + ' .it select{min-height:38px;font-size:14px;padding:6px 8px}' + K + ' .it .tt{grid-column:auto;align-self:center;padding:0}' +
-    K + ' .la{margin:0}' + K + ' .la button{min-width:30px;min-height:34px;border-radius:7px;font-size:14px;padding:0 6px}' + K + ' .add{min-height:38px;border-color:#94a3b8;color:#1e40af;border-radius:8px;font-size:14px;width:auto;padding:0 16px;margin-top:6px}' + K + ' .pr{grid-template-columns:minmax(0,1fr) 170px;margin-top:12px}' + K + ' .lnk{color:#1e40af;min-height:32px;font-size:13px}' + K + ' .acts{display:none}' + K + ' [data-qe-msg]{margin:0 0 12px}' + K + ' .pm .note{padding:0 2px}' +
-    '@media (max-width:1380px){' + K + ' ol.ln>li,' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 138px}' + K + ' ol.ln>li>.it{grid-column:1 / -1;grid-row:2;margin-left:30px}' + K + ' ol.ln>li>.ea-tags{grid-row:3}' + K + ' .lh{display:none}' + K + ' .it label span{display:inline}' + K + ' .pg{grid-template-columns:290px minmax(0,1fr);padding:0 14px}}' +
+    K + ' ol.ln>li{display:grid;grid-template-columns:minmax(0,1fr) 470px 176px;gap:10px;align-items:start;border:0;border-top:1px solid #eef2f7;border-radius:0;padding:8px 0;margin:0}' + K + ' ol.ln>li>.ea-tags{grid-column:1 / -1;grid-row:2}' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 176px}' + K + ' .no{padding-top:8px}' + K + ' .tx{line-height:1.7;min-height:38px;padding:6px 0}' + K + ' input.bl{min-height:32px;height:32px;width:64px}' +
+    K + ' .lh{display:grid;grid-template-columns:minmax(0,1fr) 470px 176px;gap:10px;font-size:12px;font-weight:700;color:#64748b;padding:12px 0 6px}' + K + ' .lh>span:first-child{padding-left:30px}' + K + ' .lh i,' + K + ' .it{display:grid;grid-template-columns:104px 74px 84px 92px 1fr;gap:6px;margin:0;font-style:normal}' + K + ' .lh i span:last-child{text-align:right}' + K + ' .it label span{display:none}' + K + ' .it input,' + K + ' .it select{min-height:38px;font-size:14px;padding:6px 8px}' + K + ' .it .tt{grid-column:auto;align-self:center;padding:0}' +
+    K + ' .la{margin:0}' + K + ' .la .qw{display:none}' + K + ' .la button{min-width:30px;min-height:34px;border-radius:7px;font-size:14px;padding:0 6px}' + K + ' .add{min-height:38px;border-color:#94a3b8;color:#1e40af;border-radius:8px;font-size:14px;width:auto;padding:0 16px;margin-top:6px}' + K + ' .pr{grid-template-columns:minmax(0,1fr) 170px;margin-top:12px}' + K + ' .lnk{color:#1e40af;min-height:32px;font-size:13px}' + K + ' .acts{display:none}' + K + ' [data-qe-msg]{margin:0 0 12px}' + K + ' .pm .note{padding:0 2px}' +
+    '@media (max-width:1380px){' + K + ' ol.ln>li,' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 176px}' + K + ' ol.ln>li>.it{grid-column:1 / -1;grid-row:2;margin-left:30px}' + K + ' ol.ln>li>.ea-tags{grid-row:3}' + K + ' .lh{display:none}' + K + ' .it label span{display:inline}' + K + ' .pg{grid-template-columns:290px minmax(0,1fr);padding:0 14px}}' +
     '@media (max-width:1060px){' + K + ' .pg{display:block}' + K + ' .pg>*{margin-bottom:12px}}';
   (D.head || D.documentElement).appendChild(st);
 }
@@ -416,7 +494,7 @@ function jobSel(){
     opt('new', '＋ New customer (type the name and address)') + '</select>';
 }
 function lineHtml(si, li, l){
-  var ed = S.cur.editing[si + ':' + li] || !s(l.t);
+  var ed = S.cur.editing[si + ':' + li] || (!s(l.t) && !(l.q && l.q.busy));
   var body;
   if (ed) body = '<textarea data-qe-lt="' + si + ':' + li + '" rows="2" aria-label="Line ' + (li + 1) + ' wording" placeholder="Type the line (__ = a number you fill in)">' + esc(l.t) + '</textarea><div class="la"><button type="button" data-qe="done" data-k="' + si + ':' + li + '" aria-label="Done editing">✓</button></div><div class="sg" data-qe-sg="' + si + ':' + li + '"></div>';
   else {
@@ -425,7 +503,7 @@ function lineHtml(si, li, l){
   }
   var it = itemHtml(si, li, l);
   return '<li data-qe-line="' + si + ':' + li + '"' + (it ? '' : ' class="noit"') + '><div class="lt"><span class="no">' + (li + 1) + '.</span><div style="flex:1;min-width:0">' + body + '</div></div>' + it + qeTag(si, li, l) +   /* patch ESTANY */
-    (ed ? '<div class="la"></div>' : '<div class="la">' + (it || apm() ? '' : '<button type="button" data-qe="item" data-k="' + si + ':' + li + '" title="Price this line: material, labor, quantity" aria-label="Price this line">＄ Price</button>') + '<button type="button" data-qe="hide" data-k="' + si + ':' + li + '"' + (l.h ? ' class="off"' : '') + ' aria-pressed="' + !!l.h + '" title="' + (l.h ? 'Not on the proposal — tap to print it' : 'On the proposal — tap to keep it off') + '" aria-label="' + (l.h ? 'Not on the proposal' : 'On the proposal') + '">📄</button><button type="button" data-qe="up" data-k="' + si + ':' + li + '" aria-label="Move up"' + (li ? '' : ' disabled') + '>↑</button><button type="button" data-qe="down" data-k="' + si + ':' + li + '" aria-label="Move down"' + (li < S.cur.sections[si].lines.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="del" data-qe="del" data-k="' + si + ':' + li + '" aria-label="Remove line">✕</button></div>') + '</li>';
+    (ed ? '<div class="la"></div>' : '<div class="la">' + (apm() || l.q ? '' : '<button type="button" data-qe="quote" data-k="' + si + ':' + li + '" title="Attach the sub\'s or supplier\'s quote: its total goes on this line" aria-label="Attach a quote to this line">📎<span class="qw"> Quote</span></button>') + (it || apm() ? '' : '<button type="button" data-qe="item" data-k="' + si + ':' + li + '" title="Price this line: material, labor, quantity" aria-label="Price this line">＄ Price</button>') + '<button type="button" data-qe="hide" data-k="' + si + ':' + li + '"' + (l.h ? ' class="off"' : '') + ' aria-pressed="' + !!l.h + '" title="' + (l.h ? 'Not on the proposal — tap to print it' : 'On the proposal — tap to keep it off') + '" aria-label="' + (l.h ? 'Not on the proposal' : 'On the proposal') + '">📄</button><button type="button" data-qe="up" data-k="' + si + ':' + li + '" aria-label="Move up"' + (li ? '' : ' disabled') + '>↑</button><button type="button" data-qe="down" data-k="' + si + ':' + li + '" aria-label="Move down"' + (li < S.cur.sections[si].lines.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="del" data-qe="del" data-k="' + si + ':' + li + '" aria-label="Remove line">✕</button></div>') + qqTag(si, li, l) /* patch QEQUOTE */ + '</li>';
 }
 function itemHtml(si, li, l){
   if (apm() || (phone() && !l.i && !S.cur.editing['i' + si + ':' + li])) return '';
@@ -459,7 +537,7 @@ function secHtml(sec, si){
   return '<div class="sec" data-qe-sec="' + si + '"><div class="tr"><input data-qe-tr="' + si + '" aria-label="Trade name" value="' + esc(sec.trade) + '">' + (S.cur.sections.length > 1 ? '<button type="button" class="eb" data-qe="delsec" data-k="' + si + '" aria-label="Remove this trade section">✕</button>' : '') + '</div>' +
     (phone() || apm() ? '' : '<div class="lh"><span>Product, labor or scope line</span><i><span>Type</span><span>Qty</span><span>Unit</span><span>Our price</span><span>Total</span></i><span></span></div>') +
     '<ol class="ln">' + sec.lines.map(function(l, li){ return lineHtml(si, li, l); }).join('') + '</ol>' +
-    '<button type="button" class="add" data-qe="add" data-k="' + si + '">＋ Add line</button>' +
+    '<button type="button" class="add" data-qe="add" data-k="' + si + '">＋ Add line</button>' + (apm() ? '' : '<button type="button" class="add" data-qe="quotes" style="' + (phone() ? 'margin-top:8px' : 'margin-left:8px') + '" data-k="' + si + '" title="One line per quote, with its total">📎 Add quotes (PDF or photo)</button>') +   /* patch QEQUOTE */
     '<div class="pr"><b>' + esc(sec.trade || 'Scope of work') + ' price</b><input data-qe-price="' + si + '" inputmode="decimal" aria-label="' + esc(sec.trade || 'Scope') + ' price" placeholder="$ type it" value="' + esc(sec.price) + '"></div><div class="cs" data-qe-cs="' + si + '">' + costHtml(S.cur, sec) + '</div>' + qeSecTag(si, sec) + '</div>';   /* patch ESTANY */
 }
 function paint(){
@@ -557,6 +635,7 @@ function onClick(ev){
   if (a === 'x') {   /* patch QELINES: what was typed is kept — leaving saves it */
     if (st.dirty && S.leave !== st) { if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) { close(); return; } S.leave = st; status('Not saved yet: ' + ready() + ' Tap ' + (phone() ? '✕' : '← Back') + ' again to leave without saving.', 'warn'); return; } save('draft').then(function(e){ if (e) { close(); listAgain(); } else S.leave = st; }); return; }
     close(); listAgain(); return; }
+  if (/^q(uotes?|open|use|off)$/.test(a)) { qqClick(a, t, k); return; }   /* patch QEQUOTE */
   if (a === 'item') { st.editing['i' + k[0] + ':' + k[1]] = true; st.sections[k[0]].lines[k[1]].i = { k: 'material', q: '', u: '', c: '' }; touch(); paint(); return; }
   if (a === 'hide') { var hl = st.sections[k[0]].lines[k[1]]; if (hl.h) delete hl.h; else hl.h = 1; touch(); paint(); return; }
   if (a === 'pick') { var pl = st.sections[k[0]].lines[k[1]], pr = arr(S.P).filter(function(x){ return x.r === t.getAttribute('data-r') && x.n === t.getAttribute('data-n'); })[0]; if (!pr) return;
@@ -593,7 +672,7 @@ function msRate(){ try { return W._gcProposalMs({ msInLines: false, msTaxAdded: 
 function build(mode){
   var st = S.cur, p = proj(st.pid), lead = leadById(st.leadId), prev = st.id ? estById(st.id) : null, at = nowIso();
   var ov = st.overview, ms = msOf(p, ov.location), rate = msRate();
-  var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', price: s(x.price), lines: x.lines.filter(function(l){ return s(l.t); }).map(function(l){ var o = { t: s(l.t), v: (l.v || []).slice(0, blanks(l.t)).map(s) }; if (l.x) o.x = clone(l.x); if (l.i && (s(l.i.k) || itemOn(l))) o.i = clone(l.i); if (l.h) o.h = 1; return o; }), own: !!x.own }; });   /* patch ESTANY: x = the staff-only price note */
+  var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', price: s(x.price), lines: x.lines.filter(function(l){ return s(l.t); }).map(function(l){ var o = { t: s(l.t), v: (l.v || []).slice(0, blanks(l.t)).map(s) }; if (l.x) o.x = clone(l.x); if (l.q && s(l.q.name)) o.q = qqKeep(l.q); /* QEQUOTE */ if (l.i && (s(l.i.k) || itemOn(l))) o.i = clone(l.i); if (l.h) o.h = 1; return o; }), own: !!x.own }; });   /* patch ESTANY: x = the staff-only price note */
   var lines = []; secs.forEach(function(x, i){
     /* patch QELINES: a trade whose lines are all priced = its own lines (cost, quantity, type), at the margin that gives the trade's price */
     var its = x.lines.filter(itemOn), pr0 = priceOf(x), base = its.reduce(function(a, l){ return a + itemCost(l, ms); }, 0);

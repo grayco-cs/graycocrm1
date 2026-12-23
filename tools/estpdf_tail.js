@@ -258,7 +258,7 @@ function fileDoc(e, p, v, portal){
 
 /* ════ 2. THE PDF (the customer copy) ═══════════════════════════════════════════════════════════════════════ */
 function claimOf(p){ try { var c = arr(crm().gc_claims).filter(function(x){ return x && x.deleted !== true && s(x.projectId) === s(p && p.id); })[0]; return c || null; } catch (e) { return null; } }
-function isIns(p){ if (!p) return false; if (p.isInsurance === true) return true; if (p.isInsurance === false) return false; return /insurance\s*claim|insurance|restoration|mitigation/i.test(s(p.type) + ' ' + s(p.jobType)) || !!claimOf(p); }
+function isIns(p){ if (!p) return false; try { var v0 = window._gcInsRule ? window._gcInsRule.verdict(p) : null; if (v0 !== null) return v0; } catch (e) {}   /* patch CLAIMAUTO: the one rule */ return /insurance\s*claim|insurance|restoration|mitigation/i.test(s(p.type) + ' ' + s(p.jobType)) || !!claimOf(p); }
 function wordsFor(e, p){
   var w = [];
   var c = claimOf(p) || {};
@@ -320,7 +320,7 @@ function viaJsPdf(e){
     var total = num(est.totalCharge) || num(est.total);
     order.forEach(function(c, i){ line((i + 1) + '. ' + c + (groups[c].items.length ? ' — ' + groups[c].items.slice(0, 3).join(', ') : ''), 10); });
     if (!order.length && s(est.scopeNotes || (est.scope && est.scope.text))) line(s(est.scopeNotes || est.scope.text), 10);
-    y += 6; line('TOTAL: ' + money(total), 13, true, 10);
+    y += 8; if (y > 700) { doc.addPage(); y = 54; } doc.setDrawColor(31, 41, 55); doc.setLineWidth(1.2); doc.roundedRect(L + 72, y, Wd - 144, 40, 6, 6); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('TOTAL: ' + money(total), L + Wd / 2, y + 25, { align: 'center' }); y += 62;   /* patch AMTCENTER */
     line('This proposal is valid for 30 days. Payment terms per the contract. Thank you for choosing GrayCo.', 9, false, 16);
     line('Customer signature: ____________________________   Date: ____________', 10);
     return doc.output('blob');
