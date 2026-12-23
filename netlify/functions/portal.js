@@ -3399,7 +3399,8 @@ async function approvalAction(body, who){
   const claim = 'c' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
   /* patch CUSTQUIET: the final approval inside 7 PM–7 AM Central is recorded now and the item is SCHEDULED for 7:00 AM
      (cust-release.js sends it then, once). Only an admin's "Send now (emergency)" (sendNow) sends it at once. */
-  const cqNowMs = Date.now(), cqOverride = body.sendNow === true && admin;
+  const dvW = (function(){ try { const c = CQ().ctx(), k = c && c.meta && c.meta.davisWeek; return !!k && k.bill === id; } catch (e) { return false; } })();   /* patch DAVISWEEK: the green "Send week" button on the job — a person's own send, it goes now */
+  const cqNowMs = Date.now(), cqOverride = (body.sendNow === true && admin) || dvW;
   const cqHold = last && !CQ().off() && cqHoldsKind(it0.kind) && cqClosed(it0, cqNowMs) && !cqOverride;
   let r = await upd(function(x){
     if (x.status !== 'waiting' && !(x.status === 'sending' && stale)) return false;
@@ -3415,7 +3416,7 @@ async function approvalAction(body, who){
   await auditIt('approved');   /* AWAY: the approval is recorded on the item; the audit keeps who / when / which device */
   if (!last) return { status: 200, out: { ok: true, item: r.result, next: r.result.step } };
   if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: cqSay(it0), overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
-  const sent = await CQ().run(cqOverride ? 'override' : null, function(){ return aqSendHold(r.result, now); });   /* patch CUSTQUIET: an admin's emergency send goes now */   /* WELCOMEAPPR item 4: aqSendHold */
+  const sent = await CQ().run(dvW ? 'manual' : cqOverride ? 'override' : null, function(){ return aqSendHold(r.result, now); });   /* patch CUSTQUIET: an admin's emergency send goes now */   /* WELCOMEAPPR item 4: aqSendHold */
   const stOk = sent.ok ? 'sent' : sent.pauseHeld ? 'scheduled' : 'waiting';
   r = await upd(function(x){
     if (x.claim !== claim) return false;

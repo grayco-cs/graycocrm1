@@ -93,6 +93,16 @@ function approvedPostPass(url){
   if (/^(1|true|yes|on)$/i.test(s(process.env.APPROVED_POST_OFF).trim())) return false;
   try { const c = require('./custquiet.js').ctx(); return !!(c && c.tag === 'approvedpost' && c.meta && c.meta.approvedPost) && SOCIAL_HOSTS.test(new URL(s(url)).hostname); } catch (e) { return false; }
 }
+/* patch DAVISWEEK (owner 12/23: "send in all documents needed for that week to get paid with one button"): the certified payroll a PERSON sent
+   with the green button on the job (_lib/davisweek.js marks exactly that send with custquiet meta { davisWeek: { to, left: 1 } }) passes data-entry
+   mode: ONE e-mail, with its papers attached, that goes to the address on the panel. Never a second one, a batch, a text or anything else; nobody
+   pressed = no mark = held as always. DAVIS_WEEK_OFF=1 → held. */
+function davisWeekPass(opts){
+  if (/^(1|true|yes|on)$/i.test(s(process.env.DAVIS_WEEK_OFF).trim())) return false;
+  try { const c = require('./custquiet.js').ctx(), k = c && c.meta && c.meta.davisWeek; if (!k || !(k.left > 0) || !s(k.to)) return false;
+    const m = bodyJson(opts); if (!m || Array.isArray(m) || !Array.isArray(m.attachments) || !m.attachments.length || addrList(m.to).concat(addrList(m.cc)).indexOf(s(k.to).toLowerCase()) < 0) return false;
+    k.left--; return true; } catch (e) { return false; }
+}
 function envHosts(){
   return ['URL', 'DEPLOY_URL', 'DEPLOY_PRIME_URL', 'CRM_URL', 'PORTAL_BASE_URL', 'SUPABASE_URL', 'SITE_URL'].map(function(k){
     try { return new URL(s(process.env[k])).hostname.toLowerCase(); } catch (e) { return ''; }
@@ -264,6 +274,7 @@ async function guardedFetch(raw, url, opts){
   if (c && (c.mail || c.twilio) && welcomeApprPass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (admin-approved welcome / portal invite card, owner 12/15)'); } catch (e) {} c = null; }   /* patch WELCOMEAPPR */
   if (c && (c.mail || c.twilio) && portalInvitePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (the main 5: ' + mainFiveMeta() + ', owner 12/17)'); } catch (e) {} c = null; }   /* patch CUSTTEXT3 */
   if (c && !c.mail && !c.twilio && !c.push && approvedPostPass(target) && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (approved by a person, owner 12/23)'); } catch (e) {} c = null; }   /* patch HOLPOST */
+  if (c && c.kind === 'e-mail' && await isPaused() && davisWeekPass(o)) { try { console.log('[pause] let through ' + c.kind + ' (certified payroll a person sent, owner 12/23)'); } catch (e) {} c = null; }   /* patch DAVISWEEK */
   if (c && c.push && safetyTag() === 'staff') c = null;   /* AWAY: a staff phone push */
   if (c && c.twilio && PASS_TAGS[safetyTag()] && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (tagged ' + safetyTag() + ')'); } catch (e) {} c = null; }
   if (c && await isPaused()) {
@@ -403,4 +414,4 @@ async function trackSkips(fn){ const box = { skipped: [] }; const result = await
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, portalInviteAutoOff, mainFiveMeta, portalInvitePass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, portalInviteAutoOff, mainFiveMeta, portalInvitePass, davisWeekPass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };

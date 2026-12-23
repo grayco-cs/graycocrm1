@@ -154811,7 +154811,8 @@ function hasMark(p, ev){ return !!(p && Array.isArray(p.updates) && p.updates.so
 function alreadyOnJob(pid, ev){ if (!hasMark(proj(pid), ev)) return false; var c = CLOUDP && CLOUDP[String(pid)]; return !CLOUDP || !c || hasMark(c, ev); }
 var CLOUDV = null;
 function alreadyOnSub(ev){ var c = CLOUDV && CLOUDV[String(ev.sub_id)]; if (CLOUDV && c && !onSub(c, ev)) return false; return onSub((crm().subs || []).find(function(r){ return r && String(r.id) === String(ev.sub_id); }), ev); }
-function onSub(sb, ev){ return !!(sb && (Array.isArray(sb.files) && sb.files.some(function(f){ return f && f.id === 'SPF_' + ev.id; }) || (ev.kind === 'lang' && sb.lang === ((ev.data || {}).lang === 'es' ? 'es' : 'en')))); }
+function payrollFill(sb, d, put){ var n = 0; ['address', 'contact', 'contactTitle'].forEach(function(k){ var v = s(d[k]); if (!v || s(sb[k]) || (k === 'contact' && s(sb.contactName || sb.ownerName)) || (sb._fe && sb._fe[k])) return; n++; if (put) sb[k] = v; }); return n; }   /* patch DAVIS */
+function onSub(sb, ev){ return !!(sb && (ev.kind === 'contact' && !payrollFill(sb, ev.data || {}) || Array.isArray(sb.files) && sb.files.some(function(f){ return f && f.id === 'SPF_' + ev.id; }) || (ev.kind === 'lang' && sb.lang === ((ev.data || {}).lang === 'es' ? 'es' : 'en')))); }
 async function fileEvents(events){
   if (filing || !events.length) return [];
   /* the CRM must have its lists loaded first (filing into a half-loaded list could leave records out) */
@@ -154871,6 +154872,7 @@ async function fileEvents(events){
               .filter(function(f){ return !(x.files || []).some(function(o){ return o && o.id === f.id; }); }));
           });
           if (pid) onProj(pid, function(q){ activity(q, 'SPA_' + ev.id, '📄 ' + nm + ' sent their ' + (d.paper === 'coi' ? 'insurance certificate' + (d.exp ? ' (expires ' + d.exp + ')' : '') : d.paper === 'w9' ? 'W-9' : d.paper)); });
+        } else if (ev.kind === 'contact') { if (!alreadyOnSub(ev)) onSub(ev.sub_id, function(x){ payrollFill(x, d, true); });   /* patch DAVIS (owner 12/23): their address / name / title from the certified payroll */
         } else if (ev.kind === 'scope') {
           onProj(pid, function(q){
             var k = rowIndex(q, ev.sub_id, nm);
