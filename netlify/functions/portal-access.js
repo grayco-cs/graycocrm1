@@ -1900,7 +1900,7 @@ async function partnerAction0(action, body, ctx){
     return HUB().clientError({ kind: 'download', message: 'portal download failed: ' + clip(body.reason, 160), where: 'portal-download', call: clip(s(body.call).replace(/[^\w:-]/g, ''), 40) || 'p-bid-file', status: body.status, build: 'portal' }, { headers: { 'user-agent': ctx.ua || '' } }, k);
   }
   if (action === 'p-db') {   /* patch DAVIS (owner 12/23): 🏛 the sub's certified payroll — this sub's own weeks only (_lib/davisbacon.js) */
-    return DB().partner(ctx, body, { cleanStrokes: cleanStrokes, signRefs: signRefs, storeFile: storeFile });
+    return DB().partner(ctx, body, { cleanStrokes: cleanStrokes, signRefs: signRefs, storeFile: storeFile, event: function(kind, d){ return addEvent(kind, sub, null, d); } });
   }
   if (action === 'p-sign-paper') {   /* patch PORTALDOCS2: ✍️ sign a paper GrayCo posted (only here — the e-mail's link opens this) */
     const r = await SSG().sign({ sub: sub, ip: ctx.ip, ua: ctx.ua, cleanStrokes: cleanStrokes }, body);

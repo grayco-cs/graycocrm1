@@ -15,6 +15,9 @@ const A = require('./auto-common.js');
 const { s, low, arr, clip, okEmail } = A;
 function list(v){ return Array.isArray(v) ? v : []; }   /* arr() keeps records only; this is for plain text lists */
 function DB(){ return require('./davisbacon.js'); }
+/* the one-button week send running right now (custquiet meta { davisWeek }, _lib/davisweek.js): its bill takes exactly that week along */
+function pressed(){ try { const c = require('./custquiet.js').ctx(); return c && c.meta && c.meta.davisWeek || null; } catch (e) { return null; } }
+function weekOnly(W, week){ const f = function(x){ return x.week === week; }; return { ready: W.ready.filter(f), missing: W.missing.filter(f) }; }
 const BILL = /^(invoice|final_invoice|pay_app|gcp_payapp_invoice)$/, MAX = 20 * 1024 * 1024;
 const D = {
   card: async function(id){ const C = A.core(), r = await C.kvListRead(C.AQ_KEY); return r ? r.list.find(function(x){ return x && s(x.id) === s(id); }) || null : null; },
@@ -33,7 +36,7 @@ async function billDate(item, data){
   const t = DB().today(), k = d || C.ymd(item.createdAt) || t; return k > t ? t : k;
 }
 /* what is ready and what is missing on the job up to a day */
-async function weeksTo(p, d, data, to){
+async function weeksTo(p, d, data, to, clock){   /* clock = the time clock already read (a list of jobs reads it once) */
   const B = DB(), C = B.C, ready = [], missing = [], pk = B.obj(d.packets), seen = {};
   const put = function(x, id, who, own, week){
     if (week > to || seen[id]) return; seen[id] = 1; if (x && x.sent) return; const o = { id: id, week: week, who: who, own: own };
@@ -43,19 +46,21 @@ async function weeksTo(p, d, data, to){
   const H = (await B.holds(data, [s(p.id)]))[s(p.id)] || { subs: {} };
   Object.keys(H.subs).forEach(function(k){ const S = H.subs[k]; for (let w = S.first, i = 0; w && w <= to && i < 160; w = C.addDays(w, 7), i++) put(pk[k + '|' + w], B.pdfId(p.id, k, w), S.name, false, w); });
   Object.keys(pk).forEach(function(k){ const x = pk[k], own = x.subId === B.own.OWN; put(x, x.id, own ? 'GrayCo' : x.sub, own, x.week); });
-  let L = null; try { L = await B.own.load(); } catch (e) {}
+  let L = clock || null; if (!L) try { L = await B.own.load(); } catch (e) {}
   if (d.first) for (let w = d.first, i = 0; w <= to && i < 160; w = C.addDays(w, 7), i++) if (!pk[B.own.OWN + '|' + w] && (!L || B.own.worked(L, p.id, w))) { const id = B.pdfId(p.id, B.own.OWN, w); if (L) put(null, id, 'GrayCo', true, w); else missing.push({ id: id, week: w, who: 'GrayCo', own: true, why: 'our time clock could not be read' }); }
   const by = function(a, b){ return a.week < b.week ? -1 : a.week > b.week ? 1 : a.own !== b.own ? (a.own ? -1 : 1) : a.who < b.who ? -1 : 1; };
   return { ready: ready.sort(by), missing: missing.sort(by) };
 }
-async function jobFor(pid, data){ const B = DB(), p = arr(data.projects).find(function(x){ return s(x.id) === s(pid); }); if (!p) return null; const d = await B.doc(p.id); return B.onFor(p, d, data, await B.world(data)).on ? { p: p, d: d, cfg: B.C.cleanCfg(B.C.cfgOf(p)) } : null; }
+async function jobFor(pid, data){ const B = DB(), p = arr(data.projects).find(function(x){ return s(x.id) === s(pid); }); if (!p) return null; const d = await B.doc(p.id); return B.onFor(p, d, data, await B.world(data)).on ? { p: p, d: d, cfg: cfgFor(p, d) } : null; }
+/* who it goes to: what is typed in Edit Project, else what was typed on the send panel */
+function cfgFor(p, d){ const C = DB().C, c = C.cleanCfg(C.cfgOf(p)); if (!s(c.sendTo.email) && d && d.sendTo && okEmail(d.sendTo.email)) c.sendTo = { name: s(c.sendTo.name) || s(d.sendTo.name), email: low(d.sendTo.email) }; return c; }
 /* a customer reached on the portal / by text: a bill with payroll papers still goes by e-mail (the papers can’t go any other way) */
 async function byMail(o, data){ return BILL.test(s(o && o.kind)) && okEmail(o.to) && !!(await jobFor(o.pid, data)); }
 async function plan(item, data){
   if (!isBill(item)) return null; data = data || await DB().fullData(); const J = await jobFor(item.jobId, data); if (!J) return null;
-  const to = await billDate(item, data), W = await weeksTo(J.p, J.d, data, to), ch = DB().obj(DB().obj(J.d.choices)[s(item.id)]), covers = ch.go && W.missing.every(function(x){ return list(ch.missing).indexOf(x.id) > -1; });
-  const choice = covers ? ch : null, st = J.cfg.sendTo, mails = [item.to].concat(list(item.toMore), list(item.cc)).map(low);
-  return { p: J.p, d: J.d, cfg: J.cfg, bill: billName(item), upTo: to, ready: W.ready, missing: W.missing, choice: choice, block: W.missing.length > 0 && !choice, cc: okEmail(st.email) && mails.indexOf(low(st.email)) < 0 ? low(st.email) : '' };
+  const K = pressed(), one = K && K.bill && K.bill === s(item.id) ? K : null, to = one ? one.week : await billDate(item, data); let W = await weeksTo(J.p, J.d, data, to); if (one) W = weekOnly(W, one.week); const ch = DB().obj(DB().obj(J.d.choices)[s(item.id)]), covers = ch.go && W.missing.every(function(x){ return list(ch.missing).indexOf(x.id) > -1; });
+  const choice = one ? { go: 'ready', by: one.by, at: one.at } : covers ? ch : null, st = one ? { email: one.to } : J.cfg.sendTo, mails = [item.to].concat(list(item.toMore), list(item.cc)).map(low);
+  return { p: J.p, d: J.d, cfg: J.cfg, bill: billName(item), week: one ? one.week : '', why: one ? one.why : '', upTo: to, ready: W.ready, missing: W.missing, choice: choice, block: W.missing.length > 0 && !choice, cc: okEmail(st.email) && mails.indexOf(low(st.email)) < 0 ? low(st.email) : '' };
 }
 function names(L){ return L.slice(0, 6).map(function(x){ return x.who + ', week ending ' + DB().C.mdy(x.week) + ' (' + x.why + ')'; }).join('; ') + (L.length > 6 ? '; and ' + (L.length - 6) + ' more' : ''); }
 /* the packet: a cover list, then every payroll drawn again from its saved, signed numbers */
@@ -76,21 +81,24 @@ async function attach(item, route){
   if (P.block) return { ok: false, davis: true, error: 'Certified payroll is missing: ' + names(P.missing) + '. Nothing was sent. Open this card: get the papers in, or choose to send without them.' };
   if (!P.ready.length || (P.choice && P.choice.go === 'none')) return { ok: true, files: [], P: P, ids: [] };
   if (/^(portal|text)$/.test(s(route))) return { ok: false, davis: true, error: 'The certified payroll packet goes by e-mail, and this bill goes to the customer’s portal or phone. Open this card and choose “Send without the payroll papers”, then hand the packet in from the job (Davis-Bacon payroll → Packet to hand in).' };
-  try { const k = packet(P, item.to), files = [{ filename: k.name, content: k.buf.toString('base64') }]; let n = k.buf.length;
+  return bundle(P, item.to);
+}
+async function bundle(P, to){
+  try { const k = packet(P, to), files = [{ filename: k.name, content: k.buf.toString('base64') }]; let n = k.buf.length;
     for (const u of k.up) { const f = await D.file(u.ref, u.name); if (!f) throw new Error('a sheet is not in the file storage'); n += f.content.length * 0.75; files.push(f); }
     if (n > MAX) return { ok: false, davis: true, error: 'The payroll papers are too big for one e-mail. Hand the packet in from the job, mark it sent there, then approve this again.' };
     return { ok: true, files: files, P: P, buf: k.buf, name: k.name, ids: P.ready.map(function(r){ return { id: r.id, v: r.v }; }), cc: P.cc }; }
   catch (e) { return { ok: false, davis: true, error: 'Could not add the certified payroll papers (' + clip(e && e.message || e, 100) + '). Nothing was sent.' }; }
 }
 /* did the e-mail really leave? (data-entry mode / the go-live rule answer like the provider but send nothing) */
-async function left(r){ try { const h = r.headers && r.headers.get ? r.headers : null; if (h && (h.get('x-gc-paused') || h.get('x-gc-golive') || h.get('x-gc-january'))) return false; } catch (e) {} return !!(r && r.ok); }
+async function left(r){ try { const h = r.headers && r.headers.get ? r.headers : null; if (h && (h.get('x-gc-paused') || h.get('x-gc-golive') || h.get('x-gc-january') || h.get('x-gc-contact-off') || h.get('x-gc-sub-blocked') || h.get('x-gc-guard') === '1')) return false; } catch (e) {} return !!(r && r.ok); }
 async function mark(pid, ids, o){
-  const B = DB(); let n = 0; const rec = { at: B.nowIso(), to: clip(o.to, 200), bill: clip(o.bill, 80), by: clip(o.by, 80), how: o.how || 'with the bill', name: s(o.name), ref: s(o.ref), ids: ids.map(function(x){ return x.id; }) };
-  await B.edit(pid, function(v){ n = 0; ids.forEach(function(k){ const q = B.parseId(k.id), x = q && v.packets[q.key]; if (!x || x.sent || !B.C.DONE[x.status] || (k.v && x.cur && x.cur.v !== k.v)) return; x.sent = { at: rec.at, to: rec.to, bill: rec.bill }; n++; }); if (!n) return undefined;
+  const B = DB(); let n = 0; const rec = { at: B.nowIso(), to: clip(o.to, 200), bill: clip(o.bill, 80), by: clip(o.by, 80), how: o.how || 'with the bill', name: s(o.name), ref: s(o.ref), week: s(o.week) || undefined, without: clip(o.why, 300) || undefined, ids: ids.map(function(x){ return x.id; }) };
+  await B.edit(pid, function(v){ n = 0; ids.forEach(function(k){ const q = B.parseId(k.id), x = q && v.packets[q.key]; if (!x || x.sent || !B.C.DONE[x.status] || (k.v && x.cur && x.cur.v !== k.v)) return; x.sent = { at: rec.at, to: rec.to, bill: rec.bill, by: rec.by }; n++; }); if (!n) return undefined;
     v.sends = arr(v.sends).concat([rec]); B.logIt(v, 'Payroll papers sent ' + rec.how + (rec.bill ? ' (' + rec.bill + ')' : '') + ' to ' + rec.to + ' — ' + n + ' week' + (n === 1 ? '' : 's'), rec.by); return 1; });
   return n;
 }
-async function done(item, F, to){ if (!F || !arr(F.ids).length) return 0; let ref = ''; try { ref = (await DB().D.store(F.buf)).ref; } catch (e) {} return mark(item.jobId, F.ids, { to: list(to).join(', ') || item.to, bill: F.P.bill, by: s(item.sentBy) || s((arr(item.approvals).slice(-1)[0] || {}).by) || 'approved card', name: F.name, ref: ref }); }
+async function done(item, F, to){ if (!F || !arr(F.ids).length) return 0; let ref = ''; try { ref = (await DB().D.store(F.buf)).ref; } catch (e) {} return mark(item.jobId, F.ids, { to: list(to).join(', ') || item.to, bill: F.P.bill, by: s(item.sentBy) || s((arr(item.approvals).slice(-1)[0] || {}).by) || 'approved card', name: F.name, ref: ref, week: F.P.week, why: F.P.why }); }
 async function choose(item, go, who){
   const P = await plan(item); if (!P) return { status: 404, out: { ok: false, error: 'This bill has no payroll papers.' } }; const by = s(who.name) || low(who.email);
   await DB().edit(P.p.id, function(v){ v.choices = DB().obj(v.choices); if (!go) { if (!v.choices[s(item.id)]) return undefined; delete v.choices[s(item.id)]; return 1; }
@@ -115,4 +123,4 @@ async function staff(b, who, roles){
   if (op === 'pack-sent') { const to = clip(b.to, 120), ids = P.ready.filter(function(r){ return list(b.ids).indexOf(r.id) > -1; }); if (to.length < 3) return { status: 400, out: { ok: false, error: 'Who did it go to?' } }; if (!ids.length) return { status: 400, out: { ok: false, error: 'Nothing to mark.' } }; const n = await mark(J.p.id, ids, { to: to, bill: P.bill, by: s(who.name) || low(who.email), how: 'by hand' }); return { status: 200, out: { ok: true, n: n } }; }
   return null;
 }
-module.exports = { D, isBill, byMail, plan, attach, left, mark, done, choose, staff, view, billDate, lastDay };
+module.exports = { D, BILL, billName, weeksTo, weekOnly, packet, bundle, jobFor, cfgFor, isBill, byMail, plan, attach, left, mark, done, choose, staff, view, billDate, lastDay };
