@@ -154,6 +154,7 @@ try {
   const pk1 = (await staff({ op: 'pack', pid: 'PDB' })).data; ok(pk1.ok && /^https/.test(pk1.url) && pk1.ready.length >= 1, 'the packet can be opened from the job', pk1); const ps = (await staff({ op: 'pack-sent', pid: 'PDB', ids: pk1.ready.map(x => x.id), to: 'Agency website' })).data; ok(ps.ok && ps.n === pk1.ready.length && (await staff({ op: 'pack', pid: 'PDB' })).data.ok === false, 'marked handed in; nothing is left to send', ps);
   /* a mistake found later: sent back after the OK → the corrected one goes again */
   const bk = await staff({ op: 'back', id: ID, note: 'Wrong class for Worker One' }); ok(bk.data.ok && (await DB.doc('PDB')).packets['SUBD|2026-12-19'].status === 'back', 'an OK’d payroll can still be sent back', bk.data);
+  { const g0 = DB.D.get; DB.D.get = async () => { throw new Error('store down'); }; const pr = await SD.attach({ kind: 'invoice', jobId: 'PRIV', meta: { invoiceId: 'INVP' } }), pu = await SD.attach({ kind: 'invoice', jobId: 'PDB', meta: { invoiceId: 'INVD' } }); DB.D.get = g0; ok(pr === null && pu && pu.ok === false, 'the payroll store is down: a private job’s bill still goes, a public one waits', [pr, pu]); }
   ok(await SD.left({ ok: true, headers: { get: k => k === 'x-gc-paused' ? '1' : null } }) === false && SD.lastDay('12/01/2026 – 12/31/2026') === '2026-12-31', 'an e-mail held by data-entry mode is not “sent”'); }
 } catch (e) { fail++; console.log('  ✗ FAIL crashed: ' + (e && e.stack || e)); }
 console.log('DAVIS_fn ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);

@@ -68,9 +68,11 @@ function packet(P, to){
   const cover = { t: 'cover', co: B.company(), project: B.projectLine(P.p), bill: P.bill, contractNo: P.cfg.contractNo, wdNo: P.cfg.wdNo, to: s(P.cfg.sendTo.name) || s(to), items: P.ready, notes: notes };
   return { buf: require('./davisbacon-pdf.js').build({ title: 'Certified payroll packet', docs: [cover].concat(docs) }), name: ('Certified payroll - ' + (P.bill || 'packet') + ' - ' + B.siteOf(P.p)).replace(/[^\w .()#-]+/g, ' ').replace(/\s+/g, ' ').slice(0, 110) + '.pdf', up: up };
 }
+/* the payroll record could not be read: a private job's bill is never held up by that */
+async function looksPublic(pid){ try { const B = DB(), d = await B.D.crm(false), p = arr(d.projects).find(function(x){ return s(x.id) === s(pid); }); return !!p && B.C.isOn(p, { bids: [], customer: B.C.customerOf(p, d.customers) }).on; } catch (e) { return false; } }
 /* at the send: null = nothing to do with this bill; { ok:false } = the bill waits; else the files (+ the CC) */
 async function attach(item, route){
-  if (!isBill(item)) return null; let P; try { P = await plan(item); } catch (e) { return { ok: false, error: 'The certified payroll papers for this bill could not be checked. Nothing was sent — try again.' }; } if (!P) return null;
+  if (!isBill(item)) return null; let P; try { P = await plan(item); } catch (e) { if (!(await looksPublic(item.jobId))) return null; return { ok: false, error: 'The certified payroll papers for this bill could not be checked. Nothing was sent — try again.' }; } if (!P) return null;
   if (P.block) return { ok: false, davis: true, error: 'Certified payroll is missing: ' + names(P.missing) + '. Nothing was sent. Open this card: get the papers in, or choose to send without them.' };
   if (!P.ready.length || (P.choice && P.choice.go === 'none')) return { ok: true, files: [], P: P, ids: [] };
   if (/^(portal|text)$/.test(s(route))) return { ok: false, davis: true, error: 'The certified payroll packet goes by e-mail, and this bill goes to the customer’s portal or phone. Open this card and choose “Send without the payroll papers”, then hand the packet in from the job (Davis-Bacon payroll → Packet to hand in).' };
