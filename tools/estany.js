@@ -367,7 +367,7 @@ D.addEventListener('change', function(ev){
   S.file = t.files && t.files[0] || null; S.msg = ''; repaint();
 }, false);
 
-W._gcEstAny = { read: read, local: local, apply: apply, price: price, matches: matches, tag: tag, secTag: secTag, top: top, saveTpl: saveTpl, known: known, blankQty: blankQty,
+W._gcEstAny = { ask: ask, shrink: shrink, fileWords: fileWords, isPic: isPic, b64: function(f){ return f.arrayBuffer().then(b64); }, /* patch QEQUOTE */ read: read, local: local, apply: apply, price: price, matches: matches, tag: tag, secTag: secTag, top: top, saveTpl: saveTpl, known: known, blankQty: blankQty,
   setFile: function(f){ S.file = f || null; repaint(); }, setText: function(t){ S.text = s(t); repaint(); }, go: go,
   state: function(){ return { reads: S.reads, busy: S.busy, open: S.open, msg: S.msg, file: S.file && S.file.name, last: S.last && { reader: S.last.reader, sections: S.last.sections.length } }; } };
 try { console.log('[GC] 📐 New estimate from anything: paste / screenshot / file → our template, no invented prices (patch ESTANY) — _gcEstAny.state()'); } catch (e) {}
