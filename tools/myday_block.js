@@ -274,11 +274,13 @@ function nudge(force){
 function buttons(){
   if (!M() || !eligible()) return;
   try {
+    var nq = missingAll(), nl = 'My day' + (nq ? ' · ' + nq + ' to fill in' : '');   /* patch QUIETPAGES: the count is on the button */
+    Array.prototype.forEach.call(D.querySelectorAll('[data-md-lab]'), function(e){ if (e.textContent !== nl) e.textContent = nl; });
     Array.prototype.forEach.call(D.querySelectorAll('.sb-hd'), function(hd){ if (hd.querySelector('[data-md-openb]')) return; var b = D.createElement('button'); b.type = 'button'; b.className = 'gc-rp-btn'; b.setAttribute('data-md-openb', '1'); b.textContent = '📋 My day'; var pid = s((hd.parentNode && hd.parentNode.querySelector('[data-sb-pid]') || {}).getAttribute ? hd.parentNode.querySelector('[data-sb-pid]').getAttribute('data-sb-pid') : ''); if (pid) b.setAttribute('data-md-openjob', pid); hd.appendChild(b); });
     /* the PM morning card (patch AUTOIDEAS 📋 My day): one line into the field My day + the past days still to fill in */
     var ai = D.getElementById('gc-ai-day');
     if (ai && !ai.querySelector('[data-md-openb]')) { var n = missingAll(), ln = D.createElement('button'); ln.type = 'button'; ln.className = 'it'; ln.setAttribute('data-md-openb', '1'); ln.setAttribute('data-md-ailine', '1'); ln.textContent = n ? '📅 ' + n + ' past day' + (n === 1 ? '' : 's') + ' to fill in · 📋 daily logs, approvals, procedures' : '📋 Daily logs, approvals, procedures'; var ft = ai.querySelector('.ft'); if (ft) ai.insertBefore(ln, ft); else ai.appendChild(ln); }
-    Array.prototype.forEach.call(D.querySelectorAll('[data-fs-a="log"]'), function(t){ var par = t.parentNode; if (!par || par.querySelector('[data-md-openb]')) return; var b = t.cloneNode(true); b.removeAttribute('data-fs-a'); b.setAttribute('data-md-openb', '1'); var lab = b.querySelector('b, span:last-child'); if (lab) lab.textContent = 'My day'; else b.textContent = '📋 My day'; par.insertBefore(b, t); });
+    Array.prototype.forEach.call(D.querySelectorAll('[data-fs-a="log"],[data-ra-a="log"]'), function(t){ var par = t.parentNode; if (!par || par.querySelector('[data-md-openb]')) return; var b = t.cloneNode(true); b.removeAttribute('data-fs-a'); b.removeAttribute('data-ra-a'); b.setAttribute('data-md-openb', '1'); var lab = b.querySelector('b, span:last-child'); if (lab) { lab.textContent = 'My day'; lab.setAttribute('data-md-lab', ''); } else b.textContent = '📋 My day'; par.insertBefore(b, t); });
   } catch (e) { warn(e); }
 }
 
@@ -350,8 +352,7 @@ try {
 /* the buttons and the once-a-day nudge: DOM only — nothing here reaches the cloud */
 function domTick(){ if (D.hidden) return; buttons(); }
 try { W.setInterval(domTick, 1500); } catch (e) {}
-later(function(){ try { nudge(false); } catch (e) { warn(e); } }, 15000);
-D.addEventListener('visibilitychange', function(){ if (!D.hidden) { try { nudge(false); } catch (e) {} } });
+/* patch QUIETPAGES: no floating note over the pages — the count is on the 📋 My day button */
 
 W._gcMyDay = { open: open, day: dayView, save: saveLog, tick: tickProc, tabFor: tabFor, mountNotes: mountNotes, repaint: repaintNotes, print: printNotes, nudge: nudge, missing: missingAll,
   myJobs: myJobs, eligible: eligible, procEdit: procEdit, close: close, state: function(){ return Object.assign({ view: UI.view, pid: UI.pid, day: UI.day }, S); } };

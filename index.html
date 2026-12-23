@@ -342597,7 +342597,7 @@ function rows(u){
     { k: 'id', t: '🪪 A photo of your ID', d: 'Driver\'s license, in My profile.', b: 'My profile' },
     { k: 'clock', t: '⏱ Clock in', d: 'Hourly: clock in when you start, out when you leave.', b: 'Clock in' },
     { k: 'leads', t: '◈ Your leads', d: 'In ◈ Leads: the leads the office or an admin gave you.', b: 'Open Leads' }
-  ];
+  ].filter(function(x){ return !(x.k === 'leads' && noMon()); });   /* ROLEGUIDE */
 }
 /* "How do I…" — [key, icon, question, answer, screen, button] */
 var HOW = [
@@ -342630,7 +342630,13 @@ function htmlAuto(){
     + '<div style="display:flex;align-items:center;gap:8px;padding:4px 0 2px"><div style="flex:1 1 auto;min-width:0;color:#4b5563;font-size:12px;line-height:1.35">Turn each customer text / e-mail, your notifications and quiet hours on or off. Always in 👤 My Profile → ⚙ My automations.</div>'
     + '<button type="button" data-rd-go="auto" style="' + BR + '">On / off</button></div></details>';
 }
+/* patch ROLEGUIDE: a superintendent / APM (no customer money, by role) is not shown leads, estimates, change orders and invoices */
+function noMon(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
+var NOT_FIELD = { leads: 1, lsa: 1, est: 1, send: 1, co: 1, inv: 1 };
+var FIELD_TXT = { myday: 'Your home: 📅 My schedule, your jobs and your To-Do. 📋 My day has today\'s log for each of your jobs.', jobs: '◫ Projects lists your jobs: schedule, papers and photos on each one.', sched: 'Add it on the job. 📅 Schedule shows everything booked.' };
+function howList(){ if (!noMon()) return HOW; return HOW.filter(function(h){ return !NOT_FIELD[h[0]]; }).map(function(h){ return FIELD_TXT[h[0]] ? [h[0], h[1], h[2], FIELD_TXT[h[0]], h[4], h[5]] : h; }); }
 function htmlHow(){
+  var HOW = howList();
   return '<details data-rd-how="1" style="' + SEC + '"><summary style="' + HEAD + '">❓ How do I… <span style="font-weight:600;color:#4b5563">· ' + HOW.length + ' short answers</span></summary>'
     + HOW.map(function(h){ return '<details data-rd-q="' + h[0] + '" style="border-top:1px solid #f1f5f9;padding:5px 0"><summary style="cursor:pointer;font-weight:600;font-size:13px;list-style-position:inside">' + h[1] + ' ' + esc(h[2]) + '</summary>'
       + '<div style="display:flex;align-items:center;gap:8px;padding:4px 0 2px"><div style="flex:1 1 auto;min-width:0;color:#4b5563;font-size:12px;line-height:1.35">' + esc(h[3]) + '</div>'
@@ -342654,7 +342660,7 @@ function wire(card){
 /* the card shows by itself for staff in their first 14 days (by ROLE + start date); otherwise only when opened from ❓ Help */
 function auto(u){ return due(u || me()); }
 function reopen(){ try { if (typeof W._gcPmWelcome === 'function') return W._gcPmWelcome(); } catch (e) {} return false; }
-W._gcRdStart = { due: function(u){ return due(u || me()); }, auto: auto, rows: function(u){ u = u || me(); return u ? rows(u) : []; }, how: function(){ return HOW.map(function(h){ return h[2]; }); }, html: html, wire: wire, open: reopen };
+W._gcRdStart = { due: function(u){ return due(u || me()); }, auto: auto, rows: function(u){ u = u || me(); return u ? rows(u) : []; }, how: function(){ return howList().map(function(h){ return h[2]; }); }, html: html, wire: wire, open: reopen };
 /* ❓ Help: 👋 Getting started at the top of the Help Center (💎 → ❓ Help Center); the phone's ☰ More → ❓ Help has the button in its own
    section (patch ROLEDAY2 in the field page) — both open the card with data-rd-welcome */
 D.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-rd-welcome]'); if (!b) return;
@@ -342991,11 +342997,13 @@ function nudge(force){
 function buttons(){
   if (!M() || !eligible()) return;
   try {
+    var nq = missingAll(), nl = 'My day' + (nq ? ' · ' + nq + ' to fill in' : '');   /* patch QUIETPAGES: the count is on the button */
+    Array.prototype.forEach.call(D.querySelectorAll('[data-md-lab]'), function(e){ if (e.textContent !== nl) e.textContent = nl; });
     Array.prototype.forEach.call(D.querySelectorAll('.sb-hd'), function(hd){ if (hd.querySelector('[data-md-openb]')) return; var b = D.createElement('button'); b.type = 'button'; b.className = 'gc-rp-btn'; b.setAttribute('data-md-openb', '1'); b.textContent = '📋 My day'; var pid = s((hd.parentNode && hd.parentNode.querySelector('[data-sb-pid]') || {}).getAttribute ? hd.parentNode.querySelector('[data-sb-pid]').getAttribute('data-sb-pid') : ''); if (pid) b.setAttribute('data-md-openjob', pid); hd.appendChild(b); });
     /* the PM morning card (patch AUTOIDEAS 📋 My day): one line into the field My day + the past days still to fill in */
     var ai = D.getElementById('gc-ai-day');
     if (ai && !ai.querySelector('[data-md-openb]')) { var n = missingAll(), ln = D.createElement('button'); ln.type = 'button'; ln.className = 'it'; ln.setAttribute('data-md-openb', '1'); ln.setAttribute('data-md-ailine', '1'); ln.textContent = n ? '📅 ' + n + ' past day' + (n === 1 ? '' : 's') + ' to fill in · 📋 daily logs, approvals, procedures' : '📋 Daily logs, approvals, procedures'; var ft = ai.querySelector('.ft'); if (ft) ai.insertBefore(ln, ft); else ai.appendChild(ln); }
-    Array.prototype.forEach.call(D.querySelectorAll('[data-fs-a="log"]'), function(t){ var par = t.parentNode; if (!par || par.querySelector('[data-md-openb]')) return; var b = t.cloneNode(true); b.removeAttribute('data-fs-a'); b.setAttribute('data-md-openb', '1'); var lab = b.querySelector('b, span:last-child'); if (lab) lab.textContent = 'My day'; else b.textContent = '📋 My day'; par.insertBefore(b, t); });
+    Array.prototype.forEach.call(D.querySelectorAll('[data-fs-a="log"],[data-ra-a="log"]'), function(t){ var par = t.parentNode; if (!par || par.querySelector('[data-md-openb]')) return; var b = t.cloneNode(true); b.removeAttribute('data-fs-a'); b.removeAttribute('data-ra-a'); b.setAttribute('data-md-openb', '1'); var lab = b.querySelector('b, span:last-child'); if (lab) { lab.textContent = 'My day'; lab.setAttribute('data-md-lab', ''); } else b.textContent = '📋 My day'; par.insertBefore(b, t); });
   } catch (e) { warn(e); }
 }
 
@@ -343067,8 +343075,7 @@ try {
 /* the buttons and the once-a-day nudge: DOM only — nothing here reaches the cloud */
 function domTick(){ if (D.hidden) return; buttons(); }
 try { W.setInterval(domTick, 1500); } catch (e) {}
-later(function(){ try { nudge(false); } catch (e) { warn(e); } }, 15000);
-D.addEventListener('visibilitychange', function(){ if (!D.hidden) { try { nudge(false); } catch (e) {} } });
+/* patch QUIETPAGES: no floating note over the pages — the count is on the 📋 My day button */
 
 W._gcMyDay = { open: open, day: dayView, save: saveLog, tick: tickProc, tabFor: tabFor, mountNotes: mountNotes, repaint: repaintNotes, print: printNotes, nudge: nudge, missing: missingAll,
   myJobs: myJobs, eligible: eligible, procEdit: procEdit, close: close, state: function(){ return Object.assign({ view: UI.view, pid: UI.pid, day: UI.day }, S); } };
@@ -344134,8 +344141,15 @@ var PMSTEPS = [
   { icon: '💬', title: 'Messages', body: '💬 Messages holds the team chat and customer texts. Texts to a customer come from the GrayCo number, so the office sees the whole conversation.' },
   { icon: '📱', title: 'The phone app', body: 'On your phone open the CRM in Safari / Chrome and Add to Home Screen. Same sign-in, same data: leads, your schedule, the job page, photos — all in your pocket.' }
 ];
+/* patch ROLEGUIDE: a superintendent / APM (no customer money) is shown his own work, not leads, estimates and approvals of money */
+function noMon(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
+function steps(){ if (!noMon()) return PMSTEPS;
+  return PMSTEPS.filter(function(x){ return /^(My day|Messages)/.test(x.title); }).concat([
+    { icon: '◫', title: 'The job page', body: 'Projects → the job: the schedule, plans, photos, papers, subs and daily logs.' },
+    { icon: '📱', title: 'The phone app', body: 'On your phone open the CRM in Safari / Chrome and Add to Home Screen. Same sign-in: your schedule, the job page and photos.' }
+  ]).map(function(x){ return x.title === 'My day' ? { icon: x.icon, title: x.title, body: 'Your home page is your day: your schedule, your jobs and your To-Do. 📋 My day has today\'s log for each job. Start every morning here.' } : x; }); }
 function pmTour(){
-  var idx = 0, old = D.getElementById('gc-tour-bg'); if (old) old.remove();
+  var PMSTEPS = steps(), idx = 0, old = D.getElementById('gc-tour-bg'); if (old) old.remove();
   var bg = D.createElement('div'); bg.id = 'gc-tour-bg'; bg.setAttribute('data-gc-keep', '1'); bg.setAttribute('data-gc-tour', 'pm'); bg.setAttribute('role', 'dialog'); bg.setAttribute('aria-modal', 'true');
   bg.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:Inter,-apple-system,Arial,sans-serif';
   var card = D.createElement('div'); card.style.cssText = 'background:#fff;border-radius:16px;max-width:460px;width:100%;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)';
@@ -344157,7 +344171,7 @@ function pmTour(){
   }
   render();
 }
-W._gcPmTour = pmTour; W._gcPmTourSteps = function(){ return PMSTEPS.map(function(x){ return x.title; }); };
+W._gcPmTour = pmTour; W._gcPmTourSteps = function(){ return steps().map(function(x){ return x.title; }); };
 (function wrapTour(){
   var o = W.gcGuidedTour; if (o && o.__pmjan) return;
   var w = function(){ if (tourKind() === 'pm') return pmTour(); if (typeof o === 'function') return o.apply(this, arguments); };
@@ -344427,7 +344441,8 @@ function welcome(force){
   t.style.cssText = 'position:fixed;z-index:2147482900;background:#fff;color:' + INK + ';font-family:Inter,-apple-system,Arial,sans-serif;box-shadow:0 16px 50px rgba(0,0,0,.3);box-sizing:border-box;border-top:5px solid ' + GREEN + ';'
     + (phone ? 'left:0;right:0;bottom:0;border-radius:16px 16px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow:auto' : 'right:24px;bottom:24px;width:380px;max-width:calc(100vw - 32px);border-radius:14px;padding:18px');
   var pm = tk === 'pm';
-  var rows = pm ? [['☀️', 'My day', 'your schedule and To-Do on ▣ Dashboard'], ['◈', 'Leads', 'call, text and set the appointment'], ['📐', 'Estimates', 'price it on the lead'], ['🚀', 'Launch Job', 'when it is won'], ['📋', 'Approvals', 'and 💬 Messages']]
+  var rows = pm && noMon() ? [['☀️', 'My day', 'your schedule, your jobs and To-Do'], ['📒', 'Daily log', 'what was done today, on each job'], ['📸', 'Photos', 'on the job, from your phone'], ['📅', 'Schedule', 'crews, subs and visits'], ['💬', 'Messages', 'the team and your jobs']]
+    : pm ? [['☀️', 'My day', 'your schedule and To-Do on ▣ Dashboard'], ['◈', 'Leads', 'call, text and set the appointment'], ['📐', 'Estimates', 'price it on the lead'], ['🚀', 'Launch Job', 'when it is won'], ['📋', 'Approvals', 'and 💬 Messages']]
     : [['▣', 'Dashboard', 'what needs you today'], ['📋', 'Approvals', 'waiting on the office'], ['💬', 'Messages', 'the team and customers']];
   t.innerHTML = '<div style="font:800 17px Inter,Arial,sans-serif;margin:0 0 4px">👋 Welcome' + (first ? ', ' + first.replace(/[<>&"]/g, '') : '') + '!</div>'
     + '<div style="font-size:14px;color:' + SUB + ';line-height:1.45;margin:0 0 10px">Here is where your work lives. The tour takes about a minute.</div>'

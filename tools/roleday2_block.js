@@ -49,7 +49,7 @@ function rows(u){
     { k: 'id', t: '🪪 A photo of your ID', d: 'Driver\'s license, in My profile.', b: 'My profile' },
     { k: 'clock', t: '⏱ Clock in', d: 'Hourly: clock in when you start, out when you leave.', b: 'Clock in' },
     { k: 'leads', t: '◈ Your leads', d: 'In ◈ Leads: the leads the office or an admin gave you.', b: 'Open Leads' }
-  ];
+  ].filter(function(x){ return !(x.k === 'leads' && noMon()); });   /* ROLEGUIDE */
 }
 /* "How do I…" — [key, icon, question, answer, screen, button] */
 var HOW = [
@@ -82,7 +82,13 @@ function htmlAuto(){
     + '<div style="display:flex;align-items:center;gap:8px;padding:4px 0 2px"><div style="flex:1 1 auto;min-width:0;color:#4b5563;font-size:12px;line-height:1.35">Turn each customer text / e-mail, your notifications and quiet hours on or off. Always in 👤 My Profile → ⚙ My automations.</div>'
     + '<button type="button" data-rd-go="auto" style="' + BR + '">On / off</button></div></details>';
 }
+/* patch ROLEGUIDE: a superintendent / APM (no customer money, by role) is not shown leads, estimates, change orders and invoices */
+function noMon(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
+var NOT_FIELD = { leads: 1, lsa: 1, est: 1, send: 1, co: 1, inv: 1 };
+var FIELD_TXT = { myday: 'Your home: 📅 My schedule, your jobs and your To-Do. 📋 My day has today\'s log for each of your jobs.', jobs: '◫ Projects lists your jobs: schedule, papers and photos on each one.', sched: 'Add it on the job. 📅 Schedule shows everything booked.' };
+function howList(){ if (!noMon()) return HOW; return HOW.filter(function(h){ return !NOT_FIELD[h[0]]; }).map(function(h){ return FIELD_TXT[h[0]] ? [h[0], h[1], h[2], FIELD_TXT[h[0]], h[4], h[5]] : h; }); }
 function htmlHow(){
+  var HOW = howList();
   return '<details data-rd-how="1" style="' + SEC + '"><summary style="' + HEAD + '">❓ How do I… <span style="font-weight:600;color:#4b5563">· ' + HOW.length + ' short answers</span></summary>'
     + HOW.map(function(h){ return '<details data-rd-q="' + h[0] + '" style="border-top:1px solid #f1f5f9;padding:5px 0"><summary style="cursor:pointer;font-weight:600;font-size:13px;list-style-position:inside">' + h[1] + ' ' + esc(h[2]) + '</summary>'
       + '<div style="display:flex;align-items:center;gap:8px;padding:4px 0 2px"><div style="flex:1 1 auto;min-width:0;color:#4b5563;font-size:12px;line-height:1.35">' + esc(h[3]) + '</div>'
@@ -106,7 +112,7 @@ function wire(card){
 /* the card shows by itself for staff in their first 14 days (by ROLE + start date); otherwise only when opened from ❓ Help */
 function auto(u){ return due(u || me()); }
 function reopen(){ try { if (typeof W._gcPmWelcome === 'function') return W._gcPmWelcome(); } catch (e) {} return false; }
-W._gcRdStart = { due: function(u){ return due(u || me()); }, auto: auto, rows: function(u){ u = u || me(); return u ? rows(u) : []; }, how: function(){ return HOW.map(function(h){ return h[2]; }); }, html: html, wire: wire, open: reopen };
+W._gcRdStart = { due: function(u){ return due(u || me()); }, auto: auto, rows: function(u){ u = u || me(); return u ? rows(u) : []; }, how: function(){ return howList().map(function(h){ return h[2]; }); }, html: html, wire: wire, open: reopen };
 /* ❓ Help: 👋 Getting started at the top of the Help Center (💎 → ❓ Help Center); the phone's ☰ More → ❓ Help has the button in its own
    section (patch ROLEDAY2 in the field page) — both open the card with data-rd-welcome */
 D.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-rd-welcome]'); if (!b) return;

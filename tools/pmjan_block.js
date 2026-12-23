@@ -316,8 +316,15 @@ var PMSTEPS = [
   { icon: '💬', title: 'Messages', body: '💬 Messages holds the team chat and customer texts. Texts to a customer come from the GrayCo number, so the office sees the whole conversation.' },
   { icon: '📱', title: 'The phone app', body: 'On your phone open the CRM in Safari / Chrome and Add to Home Screen. Same sign-in, same data: leads, your schedule, the job page, photos — all in your pocket.' }
 ];
+/* patch ROLEGUIDE: a superintendent / APM (no customer money) is shown his own work, not leads, estimates and approvals of money */
+function noMon(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
+function steps(){ if (!noMon()) return PMSTEPS;
+  return PMSTEPS.filter(function(x){ return /^(My day|Messages)/.test(x.title); }).concat([
+    { icon: '◫', title: 'The job page', body: 'Projects → the job: the schedule, plans, photos, papers, subs and daily logs.' },
+    { icon: '📱', title: 'The phone app', body: 'On your phone open the CRM in Safari / Chrome and Add to Home Screen. Same sign-in: your schedule, the job page and photos.' }
+  ]).map(function(x){ return x.title === 'My day' ? { icon: x.icon, title: x.title, body: 'Your home page is your day: your schedule, your jobs and your To-Do. 📋 My day has today\'s log for each job. Start every morning here.' } : x; }); }
 function pmTour(){
-  var idx = 0, old = D.getElementById('gc-tour-bg'); if (old) old.remove();
+  var PMSTEPS = steps(), idx = 0, old = D.getElementById('gc-tour-bg'); if (old) old.remove();
   var bg = D.createElement('div'); bg.id = 'gc-tour-bg'; bg.setAttribute('data-gc-keep', '1'); bg.setAttribute('data-gc-tour', 'pm'); bg.setAttribute('role', 'dialog'); bg.setAttribute('aria-modal', 'true');
   bg.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(17,24,39,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:Inter,-apple-system,Arial,sans-serif';
   var card = D.createElement('div'); card.style.cssText = 'background:#fff;border-radius:16px;max-width:460px;width:100%;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)';
@@ -339,7 +346,7 @@ function pmTour(){
   }
   render();
 }
-W._gcPmTour = pmTour; W._gcPmTourSteps = function(){ return PMSTEPS.map(function(x){ return x.title; }); };
+W._gcPmTour = pmTour; W._gcPmTourSteps = function(){ return steps().map(function(x){ return x.title; }); };
 (function wrapTour(){
   var o = W.gcGuidedTour; if (o && o.__pmjan) return;
   var w = function(){ if (tourKind() === 'pm') return pmTour(); if (typeof o === 'function') return o.apply(this, arguments); };
@@ -609,7 +616,8 @@ function welcome(force){
   t.style.cssText = 'position:fixed;z-index:2147482900;background:#fff;color:' + INK + ';font-family:Inter,-apple-system,Arial,sans-serif;box-shadow:0 16px 50px rgba(0,0,0,.3);box-sizing:border-box;border-top:5px solid ' + GREEN + ';'
     + (phone ? 'left:0;right:0;bottom:0;border-radius:16px 16px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow:auto' : 'right:24px;bottom:24px;width:380px;max-width:calc(100vw - 32px);border-radius:14px;padding:18px');
   var pm = tk === 'pm';
-  var rows = pm ? [['☀️', 'My day', 'your schedule and To-Do on ▣ Dashboard'], ['◈', 'Leads', 'call, text and set the appointment'], ['📐', 'Estimates', 'price it on the lead'], ['🚀', 'Launch Job', 'when it is won'], ['📋', 'Approvals', 'and 💬 Messages']]
+  var rows = pm && noMon() ? [['☀️', 'My day', 'your schedule, your jobs and To-Do'], ['📒', 'Daily log', 'what was done today, on each job'], ['📸', 'Photos', 'on the job, from your phone'], ['📅', 'Schedule', 'crews, subs and visits'], ['💬', 'Messages', 'the team and your jobs']]
+    : pm ? [['☀️', 'My day', 'your schedule and To-Do on ▣ Dashboard'], ['◈', 'Leads', 'call, text and set the appointment'], ['📐', 'Estimates', 'price it on the lead'], ['🚀', 'Launch Job', 'when it is won'], ['📋', 'Approvals', 'and 💬 Messages']]
     : [['▣', 'Dashboard', 'what needs you today'], ['📋', 'Approvals', 'waiting on the office'], ['💬', 'Messages', 'the team and customers']];
   t.innerHTML = '<div style="font:800 17px Inter,Arial,sans-serif;margin:0 0 4px">👋 Welcome' + (first ? ', ' + first.replace(/[<>&"]/g, '') : '') + '!</div>'
     + '<div style="font-size:14px;color:' + SUB + ';line-height:1.45;margin:0 0 10px">Here is where your work lives. The tour takes about a minute.</div>'
