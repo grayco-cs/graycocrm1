@@ -1218,7 +1218,7 @@ async function buildView(data, p, opts){
   ests.forEach(function(e){
     const g = gdocInfo(e.gdocUrl);
     /* patch ESTPDF: the copy the customer was SENT (the newest version) — not the first file that happens to carry the estimate's id */
-    const epds = arr(data.projectDocs).filter(function(d){ return s(d.estimateId) === s(e.id) && pidOf(d) === pid && d.deleted !== true && (refPath(d.ref) || httpsUrl(d.url)); });
+    const epds = arr(data.projectDocs).filter(function(d){ return s(d.estimateId) === s(e.id) && pidOf(d) === pid && d.deleted !== true && !notPaper(d) && (refPath(d.ref) || httpsUrl(d.url)); });
     const pdf = chooseEstPdf(e, epds.filter(function(d){ return d.source !== 'portal-signature'; })) || epds[0];   /* patch CUSTPORTAL: the one chosen PDF */
     const total = num(e.totalCharge || e.quoteTotal || e.total || e.contract);
     addDoc({ kind: 'proposal', estId: clip(e.id, 90), title: clip(e.name || 'Your proposal', 90), date: ymd(e.sentDate || e.date || e.updatedAt),   /* patch ESTPDF2: estId — the portal shows this estimate once (its card) */
@@ -1434,7 +1434,9 @@ async function claimHelpAction(body, who){
 /* patch CUSTPORTAL (owner 11/02: "I always want the PDF in the CRM, but I want to choose template or PDF"): the ONE estimate PDF the
    customer sees — the PDF that was sent, else the estimate's choice (e.customerSees: 'pdf' = its own PDF, uploaded or made, as it
    is — the default; 'template' = the GrayCo template proposal, ESTIN's DPROP_ file). Never both. */
-function estPdfsOf(data, e, pid){ return arr(data.projectDocs).filter(function(d){ return s(d.estimateId) === s(e.id) && pidOf(d) === pid && d.deleted !== true && d.source !== 'portal-signature' && refPath(d.ref) && /\.pdf$/i.test(s(d.ref)); }); }
+/* patch ESTKEEP: a staff file that carries an estimate's id (the material list, a sub's paper) is never that estimate's proposal */
+function notPaper(d){ return d.internal === true || d.materialList === true || !!s(d.scopeDoc) || !!s(d.subId) || d.subOnly === true; }
+function estPdfsOf(data, e, pid){ return arr(data.projectDocs).filter(function(d){ return s(d.estimateId) === s(e.id) && pidOf(d) === pid && d.deleted !== true && !notPaper(d) && d.source !== 'portal-signature' && refPath(d.ref) && /\.pdf$/i.test(s(d.ref)); }); }
 function chooseEstPdf(e, epds){
   const cur = e.sentPdf && s(e.sentPdf.ref) ? s(e.sentPdf.ref) : '';
   const hit = cur && epds.find(function(d){ return s(d.ref) === cur; }); if (hit) return hit;

@@ -60,7 +60,7 @@ function want(){ try { return !off() && phone() && canEst(); } catch (e) { retur
 function desk(){ try { return !off() && !phone() && canEst(); } catch (e) { return false; } }
 function apm(){ try { if (W._gcIAmApm) return !!W._gcIAmApm(); } catch (e) {} return !isAdm() && /\bapm\b|assistant\s*p/i.test(s((W._gcMeNow || {}).role) || role()); }   /* no costs or margins for an APM */
 /* a quick estimate changed later in the full builder opens there: the form would not show those changes */
-function fits(e){ return !!(e && e.quick && Array.isArray(e.quick.sections) && Math.abs(arr(e.quick.sections).reduce(function(a, x){ return a + num(x.price); }, 0) - num(e.totalCharge)) < 0.05); }
+function fits(e){ return !!(e && e.quick && Array.isArray(e.quick.sections) && Math.abs((lumpOf(e.quick) || arr(e.quick.sections).reduce(function(a, x){ return a + num(x.price); }, 0)) - num(e.totalCharge)) < 0.05); }
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
 function meName(){ var m = myEmail(), u = m ? arr(C().users).filter(function(x){ return low(x.email) === m; })[0] : null; return u ? s(u.name) : m; }
 function paused(){ try { var st = W._gcPause && W._gcPause.state && W._gcPause.state(); return !!(st && st.paused); } catch (e) { return false; } }
@@ -326,7 +326,7 @@ function fresh(ctx){
   var stx = starter(ctx.starter || guess) || starter('q-blank') || BUILT[BUILT.length - 1];
   var st = { id: '', pid: p ? s(p.id) : '', leadId: s(lead && lead.id), nc: { name: '', address: '' }, starter: stx.id, paper: '', dirty: false,
     overview: { project: s(p && p.name) || s(lead && (lead.name || lead.client)), location: s(p && (p.address || p.jobAddress)) || s(lead && lead.address), to: s(p && p.client) || s(lead && (lead.client || lead.contact || lead.name)), scope: '' },
-    sections: stx.sections.map(secOf), exc: '', deposit: '', margin: '', pay: null, editing: {}, sched: null };   /* patch PAYTERMS: sched null = the template's default schedule */
+    sections: stx.sections.map(secOf), total: '', exc: '', deposit: '', margin: '', pay: null, editing: {}, sched: null };   /* patch PAYTERMS: sched null = the template's default schedule */
   st.overview.scope = trades(st.sections);
   st.paper = paperFor(st.pid, { paper: stx.paper }); st.pay = payStart(st.pid, st.paper);
   try { if (st.pay && !st.pay.final && W._gcPropTerms.state({ pid: st.pid, proposalTemplate: st.paper || 'std', jobType: s(p && (p.type || p.jobType)) || s(lead && lead.type), lines: [], totalCharge: 0 }).plan.key !== 'c1040') st.pay.final = 'completion'; } catch (e) {}   /* patch ESTPAYFIX: the new schedules end at completion */
@@ -340,7 +340,7 @@ function fromEst(e){
     overview: Object.assign({ project: s(e.name), location: s(e.address), to: s(e.client), scope: s(e.scopeSummary) }, q.overview || {}),
     sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), own: !!x.own || !arr(x.lines).some(itemOn), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.i && typeof l.i === 'object') o.i = clone(l.i); if (l.h) o.h = 1; if (l.x && typeof l.x === 'object') o.x = clone(l.x); if (l.q && typeof l.q === 'object') o.q = clone(l.q); /* QEQUOTE */ return o; }) }; }),   /* patch ESTANY */
     terms: e.drawPlan && s(e.drawPlan.key) === 'oncomp' ? 'oncomp' : 'draw', due: num(e.payTerms && e.payTerms.days) === 30 ? 30 : 15,   /* patch PAYTERMS2 */
-    exc: s(q.exc), deposit: s(q.deposit), margin: s(q.margin), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {}, review: q.review && typeof q.review === 'object' ? q.review : null,   /* patch ESTANY */
+    total: s(q.total), schedKey: e.drawPlan && s(e.drawPlan.key) === 'custom' ? 'custom' : '', exc: s(q.exc), deposit: s(q.deposit), margin: s(q.margin), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {}, review: q.review && typeof q.review === 'object' ? q.review : null,   /* patch ESTANY */
     sched: e.drawPlan && (e.drawPlan._fe || e.drawPlan.auto !== true) && Array.isArray(e.drawPlan.rows) && e.drawPlan.rows.length ? clone(e.drawPlan.rows) : null };   /* patch ESTPAYFIX: a saved schedule is kept; one never changed (auto) follows the total */   /* patch PAYTERMS */
 }
 /* patch PAYTERMS: the payment schedule — the template's default for this paper / job (PROPTERMS' plan), or the person's own rows */
@@ -359,13 +359,17 @@ function qTermsHtml(st){ var c = custRec(st), on = custNet(st), d = Math.round(n
   return '<div data-qe-terms style="margin:10px 0 0;padding:10px 12px;border:1px solid #d1d5db;border-radius:12px;background:#fff"><label for="gc-qe-ct" style="margin:0">Terms: Net ' + d + (on ? ' (' + esc(c.name) + '’s terms)' : ' (set the customer’s terms)') + '</label>' +
     '<select id="gc-qe-ct" data-qe-f="cterms">' + [15, 30].map(function(n){ return '<option value="' + n + '"' + (n === d ? ' selected' : '') + '>Net ' + n + '</option>'; }).join('') + (d !== 15 && d !== 30 ? '<option value="' + d + '" selected>Net ' + d + '</option>' : '') + '</select>' +
     '<small style="display:block;margin-top:4px;color:#4b5563;font-size:12.5px">Each payment is due Net ' + d + ' from its milestone invoice; the last 10% is always Net 30 after completion.' + (c ? (on ? '' : ' Your pick is saved to ' + esc(c.name) + '’s record for their next job.') : ' No customer record yet — this estimate only.') + '</small></div>'; }
-function qTotal(st){ return r2(st.sections.reduce(function(a, x){ var p = priceOf(x); return a + (p || 0); }, 0)); }
+/* patch ONEPRICE */ function secsSum(L){ return r2(arr(L).reduce(function(a, x){ return a + (priceOf(x) || 0); }, 0)); }
+/* one price for the whole job (st.total): it is the total until every trade has its own price */
+function lumpOf(x){ var n = num(x && x.total), L = arr(x && x.sections); return !(n > 0) || (L.length && L.every(function(q){ return priceOf(q) != null; })) ? 0 : r2(n); }
+function qTotal(st){ return lumpOf(st) || secsSum(st.sections); }
 function qPlan(){
   if (S.cur && S.cur.terms === 'oncomp') return { key: 'oncomp', rows: null, total: qTotal(S.cur), tplKey: S.cur.paper, start: null, kind: '' };   /* patch PAYTERMS2: one final invoice, no schedule */
   var st = S.cur, total = qTotal(st), key = 'dep5050', rows = null, p = proj(st.pid), start = null, kind = '';
   try { var pl = W._gcPropTerms.state({ id: st.id || 'quick', pid: st.pid, proposalTemplate: st.paper || 'std', client: s(st.overview.to), jobType: s(p && (p.type || p.jobType)), lines: [], totalCharge: total }).plan; key = pl.key; rows = pl.rows || null; start = pl.start || null; kind = pl.kindP || ''; } catch (e) { warn(e); }
   if (rows && st.sched) rows = st.sched;
-  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, kind !== 'com' && !!(st.pay && st.pay.final === 'completion'), key, st.paper || 'std'); } catch (e) { warn(e); }   /* patch ESTPAYFIX: never for commercial */
+  if (st.schedKey === 'custom' && W._gcPayTerms) { key = 'custom'; kind = 'cus'; rows = st.sched || W._gcPayTerms.customRows(null); start = W._gcPayTerms.customRows(null); }
+  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, kind !== 'com' && kind !== 'cus' && !!(st.pay && st.pay.final === 'completion'), key, st.paper || 'std'); } catch (e) { warn(e); }   /* patch ESTPAYFIX: never for commercial */
   return { key: key, rows: rows, total: total, tplKey: st.paper, start: start, kind: kind };
 }
 function qHost(){ if (W._gcPayTerms) W._gcPayTerms.host('quick', { plan: qPlan, set: function(rows){ if (S.cur) { S.cur.sched = rows; touch(); if (S.msg && /^Payment schedule:/.test(S.msg[0])) unstatus(); } }, repaint: function(){ paint(); }, reset: function(){ if (S.cur) { S.cur.sched = null; touch(); if (S.msg && /^Payment schedule:/.test(S.msg[0])) unstatus(); } } }); }   /* patch ESTPAYFIX: ↺ = follow the default again */
@@ -416,6 +420,7 @@ function css(){
     '#gc-qe-pv{position:fixed;top:0!important;left:0!important;right:0!important;bottom:0!important;height:auto!important;z-index:2147483100;background:#f3f4f6;display:flex;flex-direction:column;font:15px Inter,-apple-system,Arial,sans-serif}' +
     '#gc-qe-pv .bar{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;background:#fff;border-bottom:1px solid #e5e7eb}' +
     '#gc-qe-pv .bar button{flex:0 0 auto;min-height:48px;border:1px solid #d1d5db;border-radius:12px;background:#fff;color:#111827;font:700 15px Inter,Arial,sans-serif;padding:8px 14px;cursor:pointer}' +
+    '#gc-qe-pv .pvh{flex:1 1 220px;font-size:14px;color:#4b5563}' +
     '#gc-qe-pv iframe{flex:1 1 auto;min-height:0;width:100%;border:0;background:#fff}';
   var K = '#gc-qe.desk';   /* patch QELINES: the item numbers of a line; on a computer the form is a page (white, one blue button), not a pop-up */
   st.textContent += R + ' .it{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,.9fr);gap:6px;margin:6px 0 0 30px}' + R + ' .it label{margin:0;font-size:12px;color:#4b5563}' + R + ' .it input,' + R + ' .it select{min-height:44px;padding:8px;font-size:16px}' + R + ' .it .tt{align-self:end;text-align:right;font-weight:800;padding:0 2px 12px;grid-column:span 2}' +
@@ -450,7 +455,7 @@ function watchView(){
   S.chk = function(same){
     if (busy || (curView() === v0 && same !== true)) return; v0 = curView();
     if (S.cur !== st) return;
-    if (!st.dirty) { close(); return; }
+    if (!st.dirty && !st.unrem) { close(); return; }
     if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) close(); else { S.leave = st; status('Not saved yet: ' + ready() + ' Tap ← Back again to leave without saving.', 'warn'); } return; }
     busy = true; save('draft').then(function(e){ busy = false; if (e && S.cur === st) close(); }, function(){ busy = false; });
   };
@@ -473,7 +478,8 @@ function open(ctx){
   o.innerHTML = '<div class="in"></div>';
   D.body.appendChild(o); beside();
   o.addEventListener('click', onClick); o.addEventListener('input', onInput); o.addEventListener('change', onChange);
-  autoPrice(S.cur); S.cur.dirty = false; paint(); watchView();
+  var bk = !dr && !ctx.estId ? keptHere(S.cur.pid, S.cur.leadId) : null; if (bk) S.cur = Object.assign(S.cur, bk, { busy: false });
+  autoPrice(S.cur); S.cur.dirty = !!bk; paint(); watchView(); if (bk) status('Here is what you typed before. Pick a template to start over.', 'ok');
   var cu = S.cur; loadPrices().then(function(){ if (S.cur === cu && D.getElementById('gc-qe') === o && fillPrices(cu)) paint(); else if (S.cur === cu) sums(); });
   loadSaved().then(function(){ if (S.cur && D.getElementById('gc-qe') === o && !S.cur.dirty && !S.cur.id && S.cur.starter) { var t = starter(S.cur.starter); if (t) { S.cur.sections = t.sections.map(secOf); fillPrices(S.cur); } } if (D.getElementById('gc-qe') === o) paint(); });
   return o;
@@ -526,8 +532,10 @@ function sums(){
   var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return; autoPrice(st);
   st.sections.forEach(function(x, i){ var p = o.querySelector('[data-qe-price="' + i + '"]'), c = o.querySelector('[data-qe-cs="' + i + '"]'); if (p && p !== D.activeElement && p.value !== s(x.price)) p.value = s(x.price); if (c) c.innerHTML = costHtml(st, x);
     x.lines.forEach(function(l, j){ var t = o.querySelector('[data-qe-tt="' + i + ':' + j + '"]'); if (t) t.textContent = itemOk(l) ? '$' + fmt(num(l.i.c) * num(l.i.q)) : ''; }); });
+  var on = o.querySelector('[data-qe-f="total"]'); if (on && on !== D.activeElement) { on.placeholder = onePh(st); on.value = on.placeholder === '$ type it' ? s(st.total) : ''; }
   var g = o.querySelector('[data-qe-total]'); if (g) g.textContent = totTxt(st); qSchedFollow();
 }
+function onePh(st){ var L = arr(st.sections); return L.length && L.every(function(x){ return priceOf(x) != null; }) ? '$' + fmt(secsSum(L)) + ' (trades)' : '$ type it'; }
 function totTxt(st){ var n = qTotal(st); return n > 0 ? 'Total $' + fmt(n) : ''; }
 function suggest(k, q){
   var o = D.getElementById('gc-qe'), b = o && o.querySelector('[data-qe-sg="' + k + '"]'); if (!b || apm()) return;
@@ -564,11 +572,12 @@ function paint(){
     '<div class="h" style="margin:14px 0 0">Scope of work</div>' +
     st.sections.map(secHtml).join('') +
     '<button type="button" class="add" data-qe="addsec" style="margin-top:12px">＋ Add a trade section</button>' +
-      (apm() || (!dk && !st.sections.some(function(x){ return x.lines.some(function(l){ return l.i; }); })) ? '' : '<div class="cs"><label for="gc-qe-mg" style="margin:0">Our margin %</label><input id="gc-qe-mg" data-qe-f="margin" inputmode="decimal" placeholder="' + marginOf(Object.assign({}, st, { margin: '' })) + '" value="' + esc(st.margin) + '"><span>on priced lines. Staff only — the proposal shows the words and each trade\'s price.</span></div>') + '</div><div class="pz">' +
+    '<div class="sec" data-qe-one><div class="pr" style="margin-top:0"><b>One price for the whole job</b><input data-qe-f="total" inputmode="decimal" aria-label="One price for the whole job" placeholder="' + onePh(st) + '" value="' + esc(onePh(st) === '$ type it' ? st.total : '') + '"></div></div>' +
+      (apm() || (!dk && !st.sections.some(function(x){ return x.lines.some(function(l){ return l.i; }); })) ? '' : '<div class="cs"><label for="gc-qe-mg" style="margin:0">Our margin %</label><input id="gc-qe-mg" data-qe-f="margin" inputmode="decimal" placeholder="' + marginOf(Object.assign({}, st, { margin: '' })) + '" value="' + esc(st.margin) + '"><span>on priced lines. Staff only — the proposal shows the words and each trade\'s price.</span></div>') + (dk ? '' : '</div><div class="pz">') + /* patch ONEPRICE: on a computer the exclusions and the payment sit under the price, as on the paper */
     '<div class="sec"><div class="h">Project exclusions</div><textarea data-qe-f="exc" rows="3" aria-label="Project exclusions" placeholder="One per line (the template\'s own exclusions print too)">' + esc(st.exc) + '</textarea></div>' +
     '<div class="sec"><div class="h">Payment</div>' + qTermsCtl(st) + (st.terms === 'oncomp' ? '' : '<label for="gc-qe-pay">Payment terms</label>' /* patch PAYTERMS2 */ + '<select id="gc-qe-pay" data-qe-f="pay">' + pays.map(function(x){ return opt(x[0], x[1], st.pay && st.pay.key); }).join('') + '</select>' +
       (function(){ if (qKind() === 'com') return qTermsHtml(st); var fo = !!(st.pay && st.pay.final === 'completion'); return '<label class="ck' + (fo ? ' on' : '') + '" data-qe-ck="final"><input type="checkbox" role="switch" data-qe-f="final" aria-checked="' + fo + '"' + (fo ? ' checked' : '') + '><span class="ckw">Final payment due on completion<small>' + (fo ? 'On — the last payment is due when the job is complete' : 'Off') + '</small></span></label>'; })() +   /* patch ESTPAYFIX */
-      (function(){ var sh = qSchedHtml(); return sh ? '<div data-qe-sched>' + sh + '</div>' : '<label for="gc-qe-dep">Deposit due at signing ($, optional)</label><input id="gc-qe-dep" data-qe-f="deposit" inputmode="decimal" placeholder="$ (leave empty for none)" value="' + esc(st.deposit) + '">'; })()) + '</div>' +   /* patch PAYTERMS: the schedule editor */   /* patch PAYTERMS2: hidden with pay on completion */
+      (function(){ var sh = qSchedHtml(); return sh ? '<label for="gc-qe-sk">Draw schedule</label><select id="gc-qe-sk" data-qe-f="skey">' + opt('', 'Our usual schedule for this job', st.schedKey || '') + opt('custom', '✏ Custom — type your own %', st.schedKey || '') + '</select><div data-qe-sched>' + sh + '</div>' : '<label for="gc-qe-dep">Deposit due at signing ($, optional)</label><input id="gc-qe-dep" data-qe-f="deposit" inputmode="decimal" placeholder="$ (leave empty for none)" value="' + esc(st.deposit) + '">'; })()) + '</div>' +   /* patch PAYTERMS: the schedule editor */   /* patch PAYTERMS2: hidden with pay on completion */
     '</div></div>' + (dk ? '' : MSG + '<div class="acts"><button type="button" class="b save" data-qe="save">💾 Save</button><button type="button" class="b" data-qe="pv">📄 Make proposal</button><button type="button" class="b send wide" data-qe="send">📤 Send for approval</button></div>') +
     '<div class="pg" style="margin-top:0"><div></div><div>' + (phone() ? '' : '<button type="button" class="lnk" data-qe="full">🧮 Open the full estimate builder instead</button>') +
     (S.oldOpen && phone() ? '<button type="button" class="lnk" data-qe="other">📋 Paste their text, 🖼 a screenshot or 📎 a paper instead</button>' : '') +
@@ -582,15 +591,29 @@ var MSG = '<div class="st" data-qe-st data-qe-msg role="status" aria-live="polit
 function status(t, cls){ S.msg = [t, cls]; var b = D.querySelector('#gc-qe [data-qe-msg]'); if (!b) return; b.className = 'st on ' + (cls || ''); b.textContent = t; try { b.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
 function unstatus(){ S.msg = null; var b = D.querySelector('#gc-qe [data-qe-msg]'); if (b) { b.className = 'st'; b.textContent = ''; } }
 function key(k){ var a = String(k || '').split(':').map(function(x){ return parseInt(x, 10); }); return a; }
-function touch(){ if (S.cur) { S.cur.dirty = true; } }
+/* patch ESTKEEP */ function touch(){ if (S.cur) { S.cur.dirty = true; S.cur.unrem = true; clearTimeout(S.qt); S.qt = later(quiet, 1500); } }
+/* saves what is typed, without redrawing the form (the prices are kept for the price list when the person saves or leaves) */
+function quiet(){
+  var st = S.cur; if (!st || !st.dirty || st.busy) return; if (D.getElementById('gc-qe-pv')) return;   /* the paper saves its own */
+  try { if (ready() || (!st.id && !st.typed)) { keepHere(st); return; }
+    var e = build('draft'); put(e); st.id = e.id; st.dirty = false; keepHere(null); var b = D.querySelector('#gc-qe [data-qe-msg]'); if (b && !(S.msg && S.msg[1] === 'warn')) status0('Saved ✓'); } catch (x) { warn(x); }
+}
+function status0(t){ var b = D.querySelector('#gc-qe [data-qe-msg]'); S.msg = [t, 'ok']; if (b) { b.className = 'st on ok'; b.textContent = t; } }
+/* not ready to be an estimate yet (no job or customer picked): kept on this device for the same person, and put back next time */
+var KEEP = 'gc_qe_keep';
+function keepHere(st){ try { if (!st) { localStorage.removeItem(KEEP); return; } if (!st.typed || st.id) return; var c = clone(st); c.busy = false; var v = JSON.stringify({ at: Date.now(), by: meName(), st: c }); if (v.length < 400000) localStorage.setItem(KEEP, v); } catch (e) {} }
+function keptHere(pid, lid){ try { var k = JSON.parse(localStorage.getItem(KEEP) || 'null'); return k && k.st && k.by === meName() && Date.now() - k.at < 14 * 864e5 && s(k.st.pid) === s(pid) && s(k.st.leadId) === s(lid) ? k.st : null; } catch (e) { return null; } }
+W.addEventListener('pagehide', function(){ quiet(); }); D.addEventListener('visibilitychange', function(){ if (D.hidden) quiet(); });
 function onInput(ev){
   var t = ev.target, st = S.cur; if (!st || !t || !t.getAttribute) return;
+  if (t.tagName !== 'SELECT') st.typed = true;
   var a;
   if ((a = t.getAttribute('data-qe-b')) != null) { var k = key(a), l = st.sections[k[0]].lines[k[1]]; l.v = l.v || []; l.v[k[2]] = s(t.value); }
   else if ((a = t.getAttribute('data-qe-lt')) != null) { var k2 = key(a); st.sections[k2[0]].lines[k2[1]].t = t.value.replace(/\n+/g, ' '); suggest(a, t.value); }
   else if ((a = t.getAttribute('data-qe-i')) != null) { var k3 = key(t.getAttribute('data-k')), l3 = st.sections[k3[0]].lines[k3[1]]; l3.i = l3.i || { k: '', q: '', u: '', c: '' }; l3.i[a] = s(t.value); if (!s(l3.i.k) && s(l3.i.c) !== '') { l3.i.k = 'material'; var ks = D.querySelector('#gc-qe [data-qe-i="k"][data-k="' + t.getAttribute('data-k') + '"]'); if (ks) ks.value = 'material'; } sums(); }
   else if (t.getAttribute('data-qe-ed') === 'tn') { S.tplNew = t.value; return; }
   else if (t.getAttribute('data-qe-f') === 'margin') { st.margin = s(t.value); sums(); }
+  else if (t.getAttribute('data-qe-f') === 'total') { st.total = s(t.value); sums(); }
   else if ((a = t.getAttribute('data-qe-price')) != null) { st.sections[+a].price = s(t.value); st.sections[+a].own = s(t.value) !== ''; sums(); }   /* patch ESTPAYFIX */
   else if ((a = t.getAttribute('data-qe-tr')) != null) { st.sections[+a].trade = t.value; var pb = t.closest('.sec') && t.closest('.sec').querySelector('.pr b'); if (pb) pb.textContent = (s(t.value) || 'Scope of work') + ' price'; autoScope(); }
   else if ((a = t.getAttribute('data-qe-o')) != null) { st.overview[a] = t.value; if (a === 'scope') st.overview._scEdited = true; }
@@ -605,6 +628,7 @@ function onInput(ev){
 function onChange(ev){
   var t = ev.target, st = S.cur; if (!st || !t || !t.getAttribute) return;
   var f = t.getAttribute('data-qe-f');
+  if (f === 'skey') { var qp0 = qPlan(); st.schedKey = s(t.value) === 'custom' ? 'custom' : ''; st.sched = st.schedKey ? W._gcPayTerms.customRows(qp0) : null; touch(); paint(); return; }
   if (f === 'job') {
     var v = s(t.value); st.pid = ''; st.leadId = ''; st.nc.on = false;
     if (/^p:/.test(v)) { st.pid = v.slice(2); var p = proj(st.pid); if (p) { st.overview.project = s(p.name) || st.overview.project; st.overview.location = s(p.address || p.jobAddress) || st.overview.location; st.overview.to = s(p.client) || st.overview.to; } st.paper = paperFor(st.pid, { paper: (starter(st.starter) || {}).paper }); }
@@ -634,7 +658,7 @@ function onClick(ev){
     touch(); unstatus(); paint(); return;
   }
   if (a === 'x') {   /* patch QELINES: what was typed is kept — leaving saves it */
-    if (st.dirty && S.leave !== st) { if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) { close(); return; } S.leave = st; status('Not saved yet: ' + ready() + ' Tap ' + (phone() ? '✕' : '← Back') + ' again to leave without saving.', 'warn'); return; } save('draft').then(function(e){ if (e) { close(); listAgain(); } else S.leave = st; }); return; }
+    if ((st.dirty || st.unrem) && S.leave !== st) { keepHere(st); if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) { close(); return; } S.leave = st; status('Not saved yet: ' + ready() + ' Tap ' + (phone() ? '✕' : '← Back') + ' again to leave without saving.', 'warn'); return; } save('draft').then(function(e){ if (e) { close(); listAgain(); } else S.leave = st; }); return; }
     close(); listAgain(); return; }
   if (/^q(uotes?|open|use|off)$/.test(a)) { qqClick(a, t, k); return; }   /* patch QEQUOTE */
   if (a === 'item') { st.editing['i' + k[0] + ':' + k[1]] = true; st.sections[k[0]].lines[k[1]].i = { k: 'material', q: '', u: '', c: '' }; touch(); paint(); return; }
@@ -674,7 +698,7 @@ function build(mode){
   var st = S.cur, p = proj(st.pid), lead = leadById(st.leadId), prev = st.id ? estById(st.id) : null, at = nowIso();
   var ov = st.overview, ms = msOf(p, ov.location), rate = msRate();
   var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', price: s(x.price), lines: x.lines.filter(function(l){ return s(l.t); }).map(function(l){ var o = { t: s(l.t), v: (l.v || []).slice(0, blanks(l.t)).map(s) }; if (l.x) o.x = clone(l.x); if (l.q && s(l.q.name)) o.q = qqKeep(l.q); /* QEQUOTE */ if (l.i && (s(l.i.k) || itemOn(l))) o.i = clone(l.i); if (l.h) o.h = 1; return o; }), own: !!x.own }; });   /* patch ESTANY: x = the staff-only price note */
-  var lines = []; secs.forEach(function(x, i){
+  var lump = lumpOf(st), lines = []; secs.forEach(function(x, i){
     /* patch QELINES: a trade whose lines are all priced = its own lines (cost, quantity, type), at the margin that gives the trade's price */
     var its = x.lines.filter(itemOn), pr0 = priceOf(x), base = its.reduce(function(a, l){ return a + itemCost(l, ms); }, 0);
     if (its.length && its.every(itemOk) && pr0 != null && base > 0) {
@@ -686,10 +710,11 @@ function build(mode){
     lines.push((function(){
     var L = { id: 'QL' + i + '-' + Date.now().toString(36), desc: x.trade, cat: x.trade, qty: 1, unit: 'LS', type: 'sub', mult: '1', quickSec: i };
     var pr = priceOf(x);
-    if (pr == null) { L.cost = 0; L.charge = 0; L.unpriced = true; return L; }
+    if (pr == null) { L.cost = 0; L.charge = 0; if (lump) L.incl = true; else L.unpriced = true; return L; }   /* incl: in the one price */
     L.unitPrice = pr; L.charge = pr; L.cost = ms ? Math.round(pr / (1 + rate) * 10000) / 10000 : pr;   /* the builder adds the MS 3.5% to a line's cost: the same price on the desk */
     return L; })());
   });
+  if (lump) { var rest = r2(lump - lines.reduce(function(a, l){ return a + num(l.charge); }, 0)); if (Math.abs(rest) > 0.004) lines.push({ id: 'QLT-' + Date.now().toString(36), desc: 'Price for the whole job', cat: 'Whole job', qty: 1, unit: 'LS', type: 'sub', mult: '1', quickOne: true, unitPrice: rest, charge: rest, cost: ms ? Math.round(rest / (1 + rate) * 10000) / 10000 : rest }); }
   var total = r2(lines.reduce(function(a, l){ return a + (l.unpriced ? 0 : l.charge); }, 0));
   var scopeText = secs.map(function(x){ return x.trade + ':\n' + x.lines.filter(function(l){ return !l.h; }).map(function(l, i){ return (i + 1) + '. ' + lineText(l); }).join('\n'); }).join('\n\n');
   var pay = st.pay || { key: 'net30', days: 30, final: '' };
@@ -697,6 +722,7 @@ function build(mode){
   if (st.terms === 'oncomp') { payTerms.final = 'completion'; payTerms.mode = 'oncomp'; }   /* patch PAYTERMS2 */
   var pt = clone(prev && prev.propTerms) || { v: 1, cust: '', custBy: 'rules', _fe: {}, add: [], at: at, by: meName() };
   pt.add = arr(pt.add).filter(function(x){ return s(x.id) !== 'qe_dep'; });
+  if (st.pt) { pt._fe = Object.assign({}, pt._fe, st.pt._fe); pt.add = pt.add.filter(function(x){ return !st.pt.add.some(function(y){ return y.id === x.id; }); }).concat(clone(st.pt.add)); }   /* notes / exclusions typed on the paper */
   var qp = W._gcPayTerms ? qPlan() : null;   /* patch PAYTERMS: the schedule prints the deposit itself */
   var dep = num(st.deposit); if (dep > 0 && !(qp && qp.rows)) pt.add.push({ id: 'qe_dep', sect: 'note', text: 'Deposit due at signing: $' + fmt(dep) + '.' });
   var name = s(ov.project) || s(p && p.name) || s(lead && (lead.name || lead.client)) || s(st.nc.name) || 'Estimate';
@@ -713,7 +739,7 @@ function build(mode){
     drawPlan: st.terms === 'oncomp' ? { key: 'oncomp', _fe: true, by: 'person', at: at /* patch PAYTERMS2 */ } : qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', auto: !st.sched, at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
     jobState: ms ? 'MS' : '', msInLines: ms, settings: Object.assign({}, prev && prev.settings, { jobState: ms ? 'MS' : '', msContractorTax: rate * 100 }),
     source: SRC, quickEst: true, estinHold: mode !== 'send', jobMult: 'mat', useOvr: false,
-    quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, exc: s(st.exc), deposit: s(st.deposit), margin: s(st.margin), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
+    quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, total: s(st.total), exc: s(st.exc), deposit: s(st.deposit), margin: s(st.margin), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
   });
   if (mode === 'send') e.estinNow = true;
   if (!e.pid) delete e.pid;
@@ -736,8 +762,9 @@ function ready(forSend, forPv){
   if (forSend || forPv) { var qsw = qSchedWhy(); if (qsw) return qsw; }   /* patch ESTPAYFIX: 💾 Save always works */
   if (forSend && W._gcPayTerms && W._gcPayTerms.sendWhy) { var qp9 = qPlan(), sw9 = qp9.rows ? W._gcPayTerms.sendWhy(qp9.rows, qp9.total, qp9.kind) : ''; if (sw9) return 'Payment schedule: ' + sw9; }   /* patch ESTPAYFIX: Save works, Send waits */   /* patch PAYTERMS: never saved unless it adds up to 100% */
   if (forSend) {
-    var mi = st.sections.reduce(function(a, x){ return a + (x.own ? 0 : secSum(st, x).miss); }, 0); if (mi) return mi + ' line' + (mi === 1 ? ' still needs' : 's still need') + ' a quantity or our price.';
-    if (st.sections.some(function(x){ return priceOf(x) == null; })) return 'Add a price first — every trade needs its price before it goes out.';
+    var one = lumpOf(st); if (one && r2(one - secsSum(st.sections)) < 0) return 'The one price is less than the trade prices added up. Fix one of them first.';
+    var mi = one ? 0 : st.sections.reduce(function(a, x){ return a + (x.own ? 0 : secSum(st, x).miss); }, 0); if (mi) return mi + ' line' + (mi === 1 ? ' still needs' : 's still need') + ' a quantity or our price.';
+    if (!one && st.sections.some(function(x){ return priceOf(x) == null; })) return 'Add a price first — each trade\'s price, or one price for the whole job.';
     if (st.nc.on && !s(st.nc.address)) return 'Type the job address first.';
   }
   return '';
@@ -748,7 +775,7 @@ function save(mode){
   Object.keys(st.editing).forEach(function(k){ var a = key(k), L = st.sections[a[0]] && st.sections[a[0]].lines[a[1]]; if (L && !s(L.t)) st.sections[a[0]].lines.splice(a[1], 1); });
   st.editing = {}; autoPrice(st);
   var e = build(mode); if (st.__lbLog && st.__lbLog.at) { e.lowBidLog = arr(e.lowBidLog).concat([st.__lbLog]).slice(-50); st.__lbLog = null; }   /* patch LOWBID */
-  put(e); st.id = e.id; st.dirty = false;
+  put(e); st.id = e.id; st.dirty = false; st.unrem = false; keepHere(null);
   return seen(e).then(function(ok){
     if (!ok) { status('Not saved — try 💾 Save again.', 'warn'); return null; }
     return remember(st).then(function(n){ if (S.cur !== st) return e; if (n) e.quick.sections = build(mode).quick.sections;
@@ -797,10 +824,10 @@ function inject(h, est){
   var li = Q.sections.map(function(x){
     var p = priceOf(x); if (p == null) blank = true;
     var items = arr(x.lines).filter(function(l){ return !l.h; }).map(lineText).filter(Boolean);
-    return '<li class="trade"><div class="th"><span>' + esc(s(x.trade) || 'Scope of work') + ' - ' + (p == null ? '$__________' : '$' + fmt(p)) + '</span></div>' + (items.length ? '<ul class="items">' + items.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '') + '</li>';
+    return '<li class="trade"><div class="th"><span>' + esc(s(x.trade) || 'Scope of work') + (p == null ? '' : ' - $' + fmt(p)) + '</span></div>' + (items.length ? '<ul class="items">' + items.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '') + '</li>';
   }).join('');
   h = h.replace(/<ol class="scope">[\s\S]*?<\/ol>(?=\s*(<h2|<div class="total"))/, function(){ return '<ol class="scope" data-gc-qe="1">' + li + '</ol>'; });
-  if (blank) h = h.replace(/<div class="total" data-gc-totals="1">(?:<div class="trow[^"]*">[^<]*<\/div>)*<\/div>/, '<div class="total" data-gc-totals="1"><div class="trow">The total amount of this Proposal is: $__________</div></div>');
+  if (blank && !lumpOf(Q)) h = h.replace(/<div class="total" data-gc-totals="1">(?:<div class="trow[^"]*">[^<]*<\/div>)*<\/div>/, '<div class="total" data-gc-totals="1"><div class="trow">The total amount of this Proposal is: $__________</div></div>');
   return h;
 }
 function wrapPaper(){
@@ -809,24 +836,86 @@ function wrapPaper(){
   try { Object.keys(f).forEach(function(k){ g[k] = f[k]; }); } catch (e) {}
   g.__gcQE = true; W._gcBuildGrayCoProposal = g;
 }
+/* patch ONEPRICE: type on the proposal itself. Each piece of the paper that a person may change points at the piece of the estimate it came
+   from; what is typed goes there, the estimate is saved, and the paper is drawn again (same place on the page). The legal words stay as they are. */
+function pvTxt(el){ return String(el.textContent || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim(); }
+function pvPt(){ var st = S.cur; if (!st.pt) st.pt = { _fe: {}, add: [] }; return st.pt; }
+function pvWire(o, fr){
+  var d = fr.contentDocument, st = S.cur; if (!d || !d.body || !st) return;
+  var css = d.createElement('style'); css.id = 'gc-pv-css';
+  css.textContent = '@media screen{[data-pv-e]{border-radius:3px;cursor:text;outline:1px dashed transparent;outline-offset:2px;min-width:14px}[data-pv-e]:hover{outline-color:#b45309;background:#fffbeb}[data-pv-e]:focus{outline:2px solid #b45309;background:#fff}span[data-pv-e]:empty{display:inline-block}span[data-pv-e]:empty::before{content:attr(data-pv-ph);color:#9ca3af;font-weight:400}}';
+  d.head.appendChild(css);
+  var mk = function(el, set, o2){
+    if (!el) return; el.setAttribute('data-pv-e', ''); el.setAttribute('contenteditable', 'plaintext-only'); if (el.contentEditable !== 'plaintext-only') el.setAttribute('contenteditable', 'true'); el.spellcheck = true;
+    var was = pvTxt(el); el.__set = function(){ var v = pvTxt(el); if (v === was) return false; was = v; set(v, el); st.dirty = true; st.unrem = true; st.typed = true; o.__pvDirty = true; return true; }; el.__add = o2 && o2.add; if (o2 && o2.ph) el.setAttribute('data-pv-ph', o2.ph);
+  };
+  var wrapText = function(node, ph){ var sp = d.createElement('span'); if (node && node.nodeType === 3) { sp.textContent = node.nodeValue.trim(); node.parentNode.insertBefore(d.createTextNode(' '), node); node.parentNode.replaceChild(sp, node); return sp; } return null; };
+  /* the project */
+  Array.prototype.forEach.call(d.querySelectorAll('.proj > div > b'), function(b){ var k = { 'project:': 'project', 'location:': 'location', 'submitted to:': 'to', 'scope:': 'scope' }[low(pvTxt(b))]; if (!k) return;
+    mk(wrapText(b.nextSibling), function(v){ st.overview[k] = v; if (k === 'scope') st.overview._scEdited = true; if (k === 'to') st.overview._toAuto = false; if (k === 'location') st.overview._loAuto = false; }); });
+  /* the trades, their lines and prices */
+  var secs = st.sections;
+  Array.prototype.forEach.call(d.querySelectorAll('ol.scope[data-gc-qe] > li.trade'), function(li, i){
+    var sec = secs[i], th = li.querySelector('.th > span'); if (!sec || !th) return;
+    var p = priceOf(sec); th.textContent = ''; var a = d.createElement('span'), b = d.createElement('span'), dash = d.createElement('span'); a.textContent = s(sec.trade) || 'Scope of work'; dash.textContent = p == null ? ' ' : ' - '; b.textContent = p == null ? '' : '$' + fmt(p); th.appendChild(a); th.appendChild(dash); th.appendChild(b);
+    mk(a, function(v){ sec.trade = v || 'Scope of work'; autoScope(); }); mk(b, function(v){ sec.price = v.replace(/[$\s]/g, ''); sec.own = sec.price !== ''; }, { ph: '+ price' });
+    var vis = sec.lines.filter(function(l){ return s(l.t) && !l.h && lineText(l); });
+    var lineOf = function(el, l){ mk(el, function(v){ if (!v) { var x = sec.lines.indexOf(l); if (x >= 0) sec.lines.splice(x, 1); return; } l.t = v.replace(/_{2,}/g, BL); l.v = []; }, { add: function(after){ var nl = { t: '', v: [] }; sec.lines.splice(sec.lines.indexOf(l) + 1, 0, nl); var ne = d.createElement('li'); after.parentNode.insertBefore(ne, after.nextSibling); lineOf(ne, nl); return ne; } }); };
+    Array.prototype.forEach.call(li.querySelectorAll('ul.items > li'), function(el, j){ if (vis[j]) lineOf(el, vis[j]); });
+  });
+  /* the total: typed here unless it is the trades' own prices added up */
+  var tr = d.querySelector('.total[data-gc-totals] .trow'), m = tr && /^(.*?Proposal is:)\s*(.*)$/.exec(pvTxt(tr));
+  if (m && !(secs.length && secs.every(function(x){ return priceOf(x) != null; }))) { tr.textContent = m[1] + ' '; var ts = d.createElement('span'); ts.textContent = lumpOf(st) ? m[2] : ''; tr.appendChild(ts); mk(ts, function(v){ st.total = v.replace(/[$\s]/g, ''); }, { ph: '$ type the total' }); }
+  /* notes and exclusions */
+  var e = S.pvEst || {}, adds = arr(e.propTerms && e.propTerms.add);
+  var ptItem = function(el, id, sect){ mk(el, function(v){ var P = pvPt(), own = adds.concat(P.add).filter(function(x){ return s(x.id) === id; }).pop();
+      if (!v) { P._fe[id] = false; return; }
+      if (own) { P.add = P.add.filter(function(x){ return s(x.id) !== id; }).concat([Object.assign({}, own, { text: v.slice(0, 600) })]); P._fe[id] = true; }
+      else { if (id) P._fe[id] = false; id = 'pv_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); P.add.push({ id: id, sect: sect, text: v.slice(0, 600), by: meName(), at: nowIso() }); P._fe[id] = true; } },
+    { add: function(after){ var ne = d.createElement('li'); after.parentNode.insertBefore(ne, after.nextSibling); ptItem(ne, '', sect); return ne; } }); };
+  var exL = s(st.exc).split('\n').map(s).filter(Boolean).map(function(t){ return { t: t }; }), exSave = function(){ st.exc = exL.map(function(x){ return s(x.t); }).filter(Boolean).join('\n'); };
+  var exItem = function(el, x){ mk(el, function(v){ x.t = v; exSave(); }, { add: function(after){ var nx = { t: '' }; exL.splice(exL.indexOf(x) + 1, 0, nx); var ne = d.createElement('li'); after.parentNode.insertBefore(ne, after.nextSibling); exItem(ne, nx); return ne; } }); };
+  Array.prototype.forEach.call(d.querySelectorAll('ul[data-gc-pt-excl], ul[data-gc-pt-notes]'), function(ul){ var ex = ul.hasAttribute('data-gc-pt-excl'), own = Array.prototype.filter.call(ul.children, function(x){ return !x.hasAttribute('data-pt-item'); });
+    if (ex && own.length === exL.length) own.forEach(function(el, i){ exItem(el, exL[i]); });
+    Array.prototype.forEach.call(ul.querySelectorAll('li[data-pt-item]'), function(el){ ptItem(el, s(el.getAttribute('data-pt-item')), ex ? 'excl' : 'note'); }); });
+  var isE = function(t){ return t && t.closest ? t.closest('[data-pv-e]') : null; };
+  d.addEventListener('keydown', function(ev){ var t = isE(ev.target); if (!t || ev.key !== 'Enter' || ev.isComposing) return; ev.preventDefault(); if (t.__add && pvTxt(t)) { t.__set(); var ne = t.__add(t); ne.focus(); } else t.blur(); });
+  d.addEventListener('paste', function(ev){ var t = isE(ev.target); if (!t || t.contentEditable === 'plaintext-only') return; ev.preventDefault(); d.execCommand('insertText', false, s(ev.clipboardData && ev.clipboardData.getData('text/plain')).replace(/\s+/g, ' ')); });
+  d.addEventListener('input', function(ev){ if (isE(ev.target)) o.__pvDirty = true; });
+  d.addEventListener('focusout', function(ev){ var t = isE(ev.target); if (!t) return; t.__set(); later(function(){ if (!o.__pvDirty || o.__pvBusy) return; if (d.hasFocus() && isE(d.activeElement)) return; pvRedraw(o, fr); }, 60); });
+}
+/* everything typed → the estimate → saved → the paper again */
+function pvRedraw(o, fr){
+  var d = fr.contentDocument, st = S.cur; if (!st) return Promise.resolve(); if (o.__pvBusy) return o.__pvBusy;
+  Array.prototype.forEach.call(d.querySelectorAll('[data-pv-e]'), function(el){ if (el.__set) el.__set(); });
+  o.__pvDirty = false; autoPrice(st); var y = fr.contentWindow.scrollY, msg = o.querySelector('[data-pv-msg]'), why = ready(), e = build('draft'), h = html(e);
+  if (!why) { put(e); st.id = e.id; st.dirty = false; }
+  if (msg) msg.textContent = why ? 'Not saved yet: ' + why : 'Saved ✓';
+  S.lastHtml = h; S.pvEst = e;
+  o.__pvBusy = new Promise(function(res){ fr.onload = function(){ try { fr.contentWindow.scrollTo(0, y); pvWire(o, fr); } catch (x) { warn(x); } o.__pvBusy = null; res(); }; fr.srcdoc = h; });
+  return o.__pvBusy;
+}
 function preview(){
   var st = S.cur; if (!st) return;
   var why = ready(false, true); if (why) { status(why, 'warn'); return; }
-  wrapPaper(); if (st.dirty && !ready()) save('draft');   /* patch QELINES: making the proposal saves the estimate */
+  wrapPaper(); if ((st.dirty || st.unrem) && !ready()) save('draft');   /* patch QELINES: making the proposal saves the estimate */
   autoPrice(st); var e = build('draft'), h = html(e);
   if (!h) { status('The proposal could not be made on this device.', 'warn'); return; }
   var old = D.getElementById('gc-qe-pv'); if (old) old.remove();
   var o = D.createElement('div'); o.id = 'gc-qe-pv'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Proposal preview');
-  o.innerHTML = '<div class="bar"><button type="button" data-pv="x">← Back to the estimate</button><button type="button" data-pv="print">🖨 Print / Save as PDF</button><button type="button" data-pv="word">⬇ Word (.doc)</button></div><iframe title="Proposal" data-pv-frame></iframe>';
+  o.innerHTML = '<div class="bar"><button type="button" data-pv="x">← Back to the estimate</button><button type="button" data-pv="print">🖨 Print / Save as PDF</button><button type="button" data-pv="word">⬇ Word (.doc)</button><span class="pvh" data-pv-msg role="status">Click any words or prices to change them. It saves by itself.</span></div><iframe title="Proposal" data-pv-frame></iframe>';
   D.body.appendChild(o);
-  var fr = o.querySelector('iframe'); fr.srcdoc = h; S.lastHtml = h;
+  var fr = o.querySelector('iframe'); fr.onload = function(){ try { pvWire(o, fr); } catch (x) { warn(x); } }; fr.srcdoc = h; S.lastHtml = h; S.pvEst = e;
   o.addEventListener('click', function(ev){
     var b = ev.target && ev.target.closest ? ev.target.closest('[data-pv]') : null; if (!b) return; ev.preventDefault();
     var a = b.getAttribute('data-pv');
-    if (a === 'x') { o.remove(); return; }
+    if (o.__pvBusy || o.__pvDirty) { (o.__pvBusy || pvRedraw(o, fr)).then(function(){ b.click(); }); return; }   /* what was typed on the paper first */
+    h = S.lastHtml || h;
+    if (a === 'x') { o.remove(); if (S.cur) paint(); return; }
     if (a === 'print') { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (x) { warn(x); } return; }
     if (a === 'word') {
       try {
+        var fn = 'GrayCo Proposal - ' + (s(e.name).replace(/[^a-zA-Z0-9 ]/g, '') || 'Estimate') + '.doc'; if (W._gcWordFile) { W._gcWordFile(h, fn).catch(warn); return; }
         var blob = new Blob(['\ufeff', h], { type: 'application/msword' }), url = URL.createObjectURL(blob), x = D.createElement('a');
         x.href = url; x.download = 'GrayCo Proposal - ' + (s(e.name).replace(/[^a-zA-Z0-9 ]/g, '') || 'Estimate') + '.doc'; D.body.appendChild(x); x.click();
         later(function(){ try { URL.revokeObjectURL(url); x.remove(); } catch (y) {} }, 800);
@@ -910,7 +999,7 @@ function saveStarter2(rec){
 })();
 
 W._gcQuickEst = { want: want, desk: desk, fits: fits, find: find, known: known, loadPrices: loadPrices, prices: function(){ return S.P; }, open: open, close: close, build: function(){ return S.cur ? build('draft') : null; },
-  cur: function(){ return S.cur; }, repaint: function(){ paint(); }, status: status, canEditTpl: canEditTpl, canSaveTpl: canEst, paperFor: paperFor, saveStarter: saveStarter,   /* patch ESTANY */ starters: starters, html: html, inject: inject,
+  cur: function(){ return S.cur; }, repaint: function(){ paint(); if (S.cur && S.cur.dirty) { S.cur.typed = true; touch(); } }, status: status, canEditTpl: canEditTpl, canSaveTpl: canEst, paperFor: paperFor, saveStarter: saveStarter,   /* patch ESTANY */ starters: starters, html: html, inject: inject, totals: qqTotals, lump: function(){ return S.cur ? lumpOf(S.cur) : 0; }, total: function(){ return S.cur ? qTotal(S.cur) : 0; },
   state: function(){ return { want: want(), phone: phone(), role: role(), open: !!D.getElementById('gc-qe'), cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections), pay: S.cur.pay ? clone(S.cur.pay) : null, sched: !!S.cur.sched },   /* patch ESTPAYFIX */ saves: S.saves, kept: S.kept, sends: S.sends.slice(-10), msg: S.msg && S.msg[0] }; } };
 try { console.log('[GC] 📐 Quick estimate: job → template → lines → prices → Save (patch QUICKEST) — _gcQuickEst.state()'); } catch (e) {}
 })();

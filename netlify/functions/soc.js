@@ -155,6 +155,12 @@ async function mmOps(op, body, who, headers){
   if (op === 'mm_jobsfull') { const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']); return reply(200, headers, { ok: true, jobs: MM.jobsFull(data), photos: MM.photosAll(data) }); }   /* MMJOBS */
   if (op === 'mm_team') { const data = await M.crmData(['projects', 'schedule', 'gc_deleted_projects']); const f = String(body.from || '').slice(0, 10), t2 = String(body.to || '').slice(0, 10); return reply(200, headers, { ok: true, items: MM.teamSchedule(data, f, t2) }); }   /* MMJOBS */
   if (op === 'ba_picks') return reply(200, headers, Object.assign({ ok: true }, await require('./_lib/bapicks.js').load({ M: M })));   /* patch BAPICKS: built safe — city + job tail, no customer, address or money */
+  if (op === 'mm_files') {   /* patch MKTACTIVE: up to 60 picture links in one call */
+    const want = (Array.isArray(body.refs) ? body.refs : []).map(String).slice(0, 60); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), okRefs = MM.photoRefs(data), urls = {};
+    await Promise.all(want.filter(function(r){ return okRefs[r]; }).map(async function(r){ const u = await M.signRef(r, 3600); if (u) urls[r] = u; }));
+    return reply(200, headers, { ok: true, urls: urls });
+  }
+  if (op === 'mm_addphoto') { const a = await MM.addPhoto({ M: M, core: require('./portal.js')._core }, body, who); return reply(a.status, headers, a.out); }   /* patch MKTACTIVE: his photo goes on that job's GrayCo Photos */
   if (op === 'mm_file') {
     const ref = String(body.ref || ''); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc();
     let testi = []; try { testi = (await require('./bid-inbox.js')._lib.kvGet('gc_x10_testimonials')) || []; } catch (e) {}
