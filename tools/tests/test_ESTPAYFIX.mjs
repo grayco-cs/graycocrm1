@@ -329,7 +329,7 @@ try {
   const m3 = await Q.ev(() => { window._crm.invoices = (window._crm.invoices || []).map(i => i && i.id === 'INVJ2D2' ? Object.assign({}, i, { status: 'draft', paidAt: '' }) : i); const p = Object.assign({}, window._crm.projects.find(x => x.id === 'J2'), { pm: 'Someone Else' }); return window._gcPayTerms.midNote(p); });
   ok(m3 === '', 'only the job\'s own PM sees it', m3);
   /* owner 12/10: one progress change → ONE invoice for every draw it makes due; a later change joins the unsent draft */
-  const drag = (pid, v) => Q.ev(([pid, v]) => { window._gcSetProjectPct(pid, v); }, [pid, v]).then(() => sleep(1200));
+  const drag = async (pid, v) => (await qp.keyboard.press('Shift'), Q.ev(([pid, v]) => { window._gcSetProjectPct(pid, v); }, [pid, v]).then(() => sleep(1200)));   /* a real key press first: only a person's own move is billed at once (PAYTERMS2) */
   const invs = pid => Q.ev(pid => (window._crm.invoices || []).filter(i => i && i.pid === pid && (i.drawIds || []).length).map(i => ({ id: i.id, ids: i.drawIds.join('+'), amt: i.amt, lines: (i.drawLines || []).map(l => l.desc + ' = ' + l.amt), st: i.status })), pid);
   await drag('H1', 100);
   const h1 = await invs('H1');
@@ -341,13 +341,13 @@ try {
   ok(/ask for draw #2 — \$8,000/.test(mn), '… the draw #2 reminder follows the invoice that holds draw #2', mn.slice(0, 120));
   await drag('H2', 100);
   const h2b = await invs('H2');
-  ok(h2b.length === 1 && h2b[0].id === h2a[0].id && h2b[0].ids === 'd1+d2+d3' && h2b[0].amt === 20000 && h2b[0].lines.length === 3, '… then 60 → 100 with that invoice still an unsent draft: still ONE invoice, the final draw added ($20,000)', h2b);
+  ok(h2b.length === 2 && h2b.some(i => i.id === h2a[0].id && i.ids === 'd1+d2' && i.amt === 10000) && h2b.some(i => i.ids === 'd3' && i.amt === 10000), '… then 60 → 100: the first invoice is on its way to the portal (2 minutes to undo) so it is left alone, and the final draw is billed ($10,000)', h2b);
   await drag('H3', 60);
   await Q.ev(() => { const f = l => (l || []).map(i => i && i.pid === 'H3' && (i.drawIds || []).length ? Object.assign({}, i, { status: 'sent', sentAt: new Date().toISOString() }) : i); window._crm.invoices = f(window._crm.invoices); if (window._setInvoices) window._setInvoices(f); });
   await sleep(600);
   await drag('H3', 100);
   const h3 = await invs('H3');
-  ok(h3.length === 2 && h3.some(i => i.ids === 'd1+d2' && i.st === 'sent' && i.amt === 10000) && h3.some(i => i.ids === 'd3' && i.amt === 10000 && i.st === 'draft'), 'the same with the first invoice SENT: it is left alone; the final draw is a second invoice', h3);
+  ok(h3.length === 2 && h3.some(i => i.ids === 'd1+d2' && i.st === 'sent' && i.amt === 10000) && h3.some(i => i.ids === 'd3' && i.amt === 10000), 'the same with the first invoice SENT: it is left alone; the final draw is a second invoice', h3);
   const old = await Q.ev(() => { const E = id => (window._gcEstimatesState || window._crm.estimates).find(e => e.id === id), P = window._gcPropTerms; return [P.state(E('EVOLD1')).plan, P.state(E('EVOLD2')).plan].map(pl => window._gcPayTerms.text(window._gcPayTerms.calc(pl.rows, pl.total))); });
   ok(/^Deposit at signing: \$100 · 50% at the agreed halfway mark: \$5,900 \(\$6,000 less the \$100 deposit\) · 50% at final completion: \$6,000$/.test(old[0]) && /^Deposit at signing: \$100 · 50%/.test(old[1]), 'estimates saved before keep their schedules (saved rows; one saved without rows keeps the old default)', old);
   ok(!Q.errs.length, 'no page errors', Q.errs.slice(0, 3));

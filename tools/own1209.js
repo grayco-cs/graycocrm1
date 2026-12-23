@@ -206,8 +206,8 @@ function autorun(force){
       });
     });
     return chain.then(function(){ RUN.busy = false; RUN.done = true;
-      /* the note only when something changed (or could not run): a run that found nothing is in the history only */
-      var shown = ran.filter(function(x){ return !x.ok || (x.r && ((+x.r.prio || 0) + (+x.r.other || 0) + (+x.r.archived || 0)) > 0); });
+      /* the note only when something changed: a run that found nothing, or could not run, is in the history only (patch QUIETPAGES) */
+      var shown = ran.filter(function(x){ return x.ok && (x.r && ((+x.r.prio || 0) + (+x.r.other || 0) + (+x.r.archived || 0)) > 0); });
       if (shown.length) note(shown); return ran; });
   }, function(e){ RUN.busy = false; warn(e); return null; });
 }

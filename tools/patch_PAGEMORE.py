@@ -76,6 +76,8 @@ R = [
  ("  var h = '<button type=\"button\" data-lq-a=\"toggle\" style=", "  var h = '<button type=\"button\" data-lq-a=\"toggle\" data-pgh=\"leads\" style="),
 ]
 miss = []
+R += [("    var r=el.getBoundingClientRect();\n    if(r.left > 220) return;                    // the nav rail, not merely \"left-ish\"",
+       "    var r=el.getBoundingClientRect();\n    if(!r.width || el.closest('main,#gc-leads-hub')) return;   /* patch PAGEMORE: a hidden button, or one on the page itself (the \"Bids\" lead filter on a phone), is not the menu */\n    if(r.left > 220) return;                    // the nav rail, not merely \"left-ish\"")]
 for a, b in R:
     if b in t: continue
     c = t.count(a)

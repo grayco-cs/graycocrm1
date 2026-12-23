@@ -60,8 +60,9 @@ try {
   ok('the toolbar row has ONE "🏗 Permitted jobs" button (no separate "Permits")', v.filter(x => /Permit/.test(x)).length === 1 && v.includes('permits=🏗 Permitted jobs') && v.indexOf('permits=🏗 Permitted jobs') > v.indexOf('list=📋 List'), v);
   const hts = await A.ev(() => [...document.querySelectorAll('#gc-leads-hub .gclu-views [data-gcl-v]')].map(b => ({ v: b.getAttribute('data-gcl-v'), h: Math.round(b.getBoundingClientRect().height), top: Math.round(b.getBoundingClientRect().top), cls: b.className })));
   const pjb = hts.find(x => x.v === 'permits'), lb = hts.find(x => x.v === 'list');
-  ok('the button is styled like its neighbours (same height, same row)', pjb && lb && pjb.h === lb.h && pjb.top === lb.top, hts);
-  await A.page().locator('#gc-leads-hub [data-gcl-v="permits"]').click();
+  ok('Permitted jobs is in the 🔎 Find work menu, not one more button on the row (PAGEMORE, owner 12/22)', pjb && lb && pjb.h === 0 && lb.h > 0, hts);
+  await A.page().locator('[data-pgm=find]').click(); await sleep(400);
+  await A.page().locator('#gc-jobmore button', { hasText: 'Permitted jobs' }).click();
   await waitFor(A, () => document.querySelectorAll('#gcl-pj-wrap #gc-pj tr[data-k]').length >= 2, null, 15000);
   const st = await A.ev(pjShown);
   ok('it opens the Permitted jobs screen in Leads (under the header, the button lit)', st.vis && st.after && st.rows === 2 && st.on && st.view === 'leads', st);

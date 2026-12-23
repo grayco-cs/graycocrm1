@@ -231,7 +231,7 @@ const b7 = await O.ev(async () => {
   const L = window._gcLeadSrc2; if (!L) return { none: true };
   const w = ms => new Promise(r => setTimeout(r, ms));
   L.bar(); await w(200); const onAppr = !!document.getElementById('gc-ls2-bar');
-  window._setView('projects'); await w(800); L.bar(); await w(200);
+  window._setView('leads'); await w(800); L.bar(); await w(200);   /* patch QUIETPAGES: the Leads page only */
   const el = document.getElementById('gc-ls2-bar'), txt = el ? el.innerText : '';
   if (el) el.querySelector('[data-a="open"]').click(); await w(400);
   const panel = !!document.getElementById('gc-ls2-panel'); const p = document.getElementById('gc-ls2-panel'); if (p) p.remove();

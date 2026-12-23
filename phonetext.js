@@ -96,6 +96,11 @@ function nameFor(ph, link){
   var r = recordsFor(ph)[0];
   return r && r.name ? r.name : '';
 }
+/* the lead / job was drawn again while the menu was open: the same link in the new drawing (so the call is still logged) */
+function twin(a){
+  var k = function(x){ return [x.getAttribute('href'), x.getAttribute('data-d'), x.getAttribute('data-k'), x.id].join('|'); }, w = k(a);
+  return Array.prototype.filter.call(D.querySelectorAll('a[href^="tel:"]'), function(x){ return k(x) === w && x.getClientRects().length; })[0] || null;
+}
 function menu(link, ph){
   closeAll(); css();
   var name = nameFor(ph, link), st = INFO[ph] ? INFO[ph].o : null;
@@ -113,7 +118,7 @@ function menu(link, ph){
   m.addEventListener('click', function(e){
     var b = e.target.closest ? e.target.closest('[data-pt]') : null; if (!b) return;
     var k = b.getAttribute('data-pt');
-    if (k === 'call') { closeAll(); if (link && link.isConnected && /^tel:/i.test(link.getAttribute('href') || '')) { BYPASS = link; try { link.click(); } catch (er) {} BYPASS = null; } else W.location.href = 'tel:' + ph; return; }
+    if (k === 'call') { closeAll(); if (link && !link.isConnected) link = twin(link); if (link && link.isConnected && /^tel:/i.test(link.getAttribute('href') || '')) { BYPASS = link; try { link.click(); } catch (er) {} BYPASS = null; } else W.location.href = 'tel:' + ph; return; }
     if (k === 'copy') { closeAll(); copy(PT.tidy(ph)); return; }
     if (k === 'text') { if (b.getAttribute('aria-disabled') === 'true') return; closeAll(); compose(ph, { link: link }); }
   });

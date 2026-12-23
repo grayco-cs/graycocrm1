@@ -68,6 +68,8 @@ async function run(A, label, phone){
   /* 📞 Call → away → back → strip */
   await open('LCALL1');
   await A.ev(() => document.querySelector('#gcl-drawer a[data-d="log"][data-k="call"]').click()); await sleep(300);
+  await A.ev(() => window._gcLeadsHub.open('LCALL1')); await sleep(400);   /* the lead refreshes (new data) while the Call / Text menu is open */
+  await A.ev(() => { const b = document.querySelector('.gcpt-menu [data-pt="call"]'); if (b) b.click(); }); await sleep(300);   /* 📞 → the menu (PHONETEXT) → Call */
   await A.ev(() => { window.dispatchEvent(new Event('blur')); });
   let c1 = await lead('LCALL1');
   ok(label + ': 📞 Call is logged at once ("Called from the Leads tab", who / when) and marks ✅ Contacted', (c1.activity || []).some(a => a.type === 'call' && a.text === 'Called from the Leads tab' && /Wesley/.test(a.by) && a.at) && !!c1.contactedAt && c1.stage === 'Contacted', { a: c1.activity, c: c1.contactedAt });

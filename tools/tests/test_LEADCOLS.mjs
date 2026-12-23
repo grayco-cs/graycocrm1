@@ -76,6 +76,12 @@ const drawerOpen = c => c.ev(() => { const d = document.getElementById('gcl-draw
 /* the harness's React UMD load race (react-dom before its scheduler; seen on base builds too) is not the page's error */
 const errsOf = c => c.errs.filter(e => !/ResizeObserver/.test(e) && !/unstable_scheduleCallback.*react-dom\.production/.test(e));
 
+/* PAGEMORE (owner 12/22): the lead row's 🗑 is in its ⋯ menu; the older layout had it at the end of the row */
+async function rowDel(p, id){
+  const r = '#gc-leads-hub tr[data-gcl-id="' + id + '"] ', b = p.locator(r + '.gcl-del').first(); if (await b.isVisible().catch(() => false)) return mclick(p, r + '.gcl-del');
+  if (!await mclick(p, r + '.gclu-rm')) return false; await sleep(300); const d = p.locator('#gc-jobmore button', { hasText: '🗑' }).first(); if (!await d.isVisible().catch(() => false)) return false; await d.click(); return true;
+}
+
 try {
   /* ── A: admin, desktop ── */
   const A = await computer('A', { build });
@@ -164,12 +170,12 @@ try {
   await A.page().bringToFront();
   await expiredToggle(A);   /* the past-due lead is deleted from ⌛ Expired bids */
   ok(await A.ev(() => document.querySelectorAll('#gc-leads-hub tr[data-gcl-id]').length === document.querySelectorAll('#gc-leads-hub tr[data-gcl-id] td.gcl-tc .gcl-del').length), 'admin: a 🗑 at the end of every row');
-  await mclick(pa, '#gc-leads-hub tr[data-gcl-id="L_over"] .gcl-del'); await sleep(400);
+  await rowDel(pa, 'L_over'); await sleep(400);
   const q = await pa.locator('#gcl-delq').innerText().catch(() => '');
   ok(/Delete this lead\?/.test(q) && /Demo Overdue Warehouse/.test(q) && !(await drawerOpen(A)) && !A.dialogs.length, 'the 🗑 asks "Delete this lead?" in the page (no browser dialog), the lead does not open', q);
   await mclick(pa, '#gcl-delq [data-a=cancel]'); await sleep(400);
   ok((await ids(A)).includes('L_over') && !(await pa.locator('#gcl-delq').count()), 'Cancel: nothing deleted');
-  await mclick(pa, '#gc-leads-hub tr[data-gcl-id="L_over"] .gcl-del'); await sleep(300);
+  await rowDel(pa, 'L_over'); await sleep(300);
   await mclick(pa, '#gcl-delq [data-a=delete]'); await sleep(800);
   ok(!(await ids(A)).includes('L_over'), 'Delete: the row is gone at once');
   const tt = await pa.locator('#gcl-deltoast').innerText().catch(() => '');
@@ -183,7 +189,7 @@ try {
   await expiredToggle(A);   /* back to the open leads for the Undo */
   /* Undo */
   ok((await ids(A)).includes('L_later'), 'a second lead (Demo Later Office) on the list …');
-  ok(await mclick(pa, '#gc-leads-hub tr[data-gcl-id="L_later"] .gcl-del'), '… its 🗑'); await sleep(300);
+  ok(await rowDel(pa, 'L_later'), '… its 🗑'); await sleep(300);
   ok(await mclick(pa, '#gcl-delq [data-a=delete]'), '… Delete'); await sleep(800);
   ok(!(await ids(A)).includes('L_later'), '… gone from the list');
   let tb2 = false; for (let i = 0; i < 20 && !tb2; i++) { await sleep(500); tb2 = tomb('L_later') || !inCloud('L_later'); }
@@ -234,7 +240,7 @@ try {
   ok(lay && !lay.bidto && !lay.stage && !lay.others, 'phone: the other columns are hidden', lay);
   ok(lay && lay.scrollX <= 1 && lay.rowW <= lay.vw, 'phone: no sideways scroll', lay);
   if (SHOTS) { await pm.evaluate(() => { document.querySelector('#gc-leads-hub table.gcl-lc').scrollIntoView({ block: 'start' }); }); await sleep(500); await pm.screenshot({ path: SHOTS + '/leadcols_phone.png' }); }
-  await mclick(pm, '#gc-leads-hub tr[data-gcl-id="L_soon"] .gcl-del'); await sleep(400);
+  await rowDel(pm, 'L_soon'); await sleep(400);
   ok(/Delete this lead\?/.test(await pm.locator('#gcl-delq').innerText().catch(() => '')), 'the estimator can delete (the question shows)');
   await mclick(pm, '#gcl-delq [data-a=delete]'); await sleep(800);
   let mg = false; for (let i = 0; i < 30 && !mg; i++) { await sleep(1000); mg = !inCloud('L_soon') && tomb('L_soon'); }

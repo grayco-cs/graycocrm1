@@ -88,8 +88,10 @@ try {
     const b3 = await A.ev(() => { const e = {}; window._gcPropTerms.onSave(e); return e.payTerms && e.payTerms.days; });
     ok(b3 === 15, '15 days → saved as 15', b3);
     await pg.evaluate(() => { [...document.querySelectorAll('body *')].forEach(e => { const c = getComputedStyle(e); if (c.position === 'fixed' && !e.contains(document.getElementById('ej-pt'))) e.style.visibility = 'hidden'; }); });
+    if (!await pg.locator('#ej-pt [data-pt-oncomp-row]').isVisible().catch(() => false)) { await pg.evaluate(() => document.querySelector('#ej-pt [data-pt-dd]').click()); await sleep(400); }
     ok(await shot(A, '#ej-pt [data-pt-oncomp-row]', 'payterms2_estimate_desktop.png', 1366, 900), 'screenshot: the desktop builder\'s payment-terms control');
     await pg.evaluate(() => { [...document.querySelectorAll('body *')].forEach(e => { if (e.style.visibility === 'hidden') e.style.visibility = ''; }); });
+    if (!await pg.locator('#ej-pt [data-pt-terms="draw"]').isVisible().catch(() => false)) { await pg.locator('#ej-pt [data-pt-dd]').click(); await sleep(400); }   /* TERMSDROP: the choices are behind 📋 Terms */
     await pg.locator('#ej-pt [data-pt-terms="draw"]').click(); await sleep(500);
     const b4 = await A.ev(() => { const P = window._gcPropTerms; return P.state(P.builderEst()).plan.key; });
     ok(b4 !== 'oncomp', '📅 Draw schedule → back to the template\'s schedule (' + b4 + ')', b4);

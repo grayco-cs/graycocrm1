@@ -570,7 +570,7 @@ function bar(){
   try {
     var m = me(), el = D.getElementById('gc-ls2-bar');
     if (!m.priv || LATER || D.hidden) { if (el) el.remove(); return; }
-    var onAp = false; try { onAp = (localStorage.getItem('grayco_view') || '') === 'approvals'; } catch (e) {}
+    var onAp = false; try { onAp = (localStorage.getItem('grayco_view') || '') !== 'leads'; } catch (e) {}   /* patch QUIETPAGES: the Leads page only */
     if (onAp) { if (el) el.remove(); return; }   /* patch SENTBACK: not over ✅ Approvals (it covered the Sent back cards); other pages as before */
     var ph = false; try { ph = D.documentElement.classList.contains('gc-fs-ph') || (W.matchMedia && W.matchMedia('(max-width: 760px)').matches); } catch (e) {}
     if (ph) { if (el) el.remove(); return; }   /* PHONECLEAN: not on a phone (owner 12/7) */

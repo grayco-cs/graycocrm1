@@ -356,7 +356,23 @@ function css(){
     '@media (max-width:860px){' + K + ' .pg{display:block}' + K + ' .pg>*{margin-bottom:12px}}';
   (D.head || D.documentElement).appendChild(st);
 }
-function close(){ ['gc-qe', 'gc-qe-pv'].forEach(function(id){ var o = D.getElementById(id); if (o) o.remove(); }); S.cur = null; S.edit = null; S.tplNew = null; S.leave = 0; }
+function close(){ ['gc-qe', 'gc-qe-pv'].forEach(function(id){ var o = D.getElementById(id); if (o) o.remove(); }); S.cur = null; S.edit = null; S.tplNew = null; S.leave = 0; S.chk = null; }
+/* a computer: the page under the form changed (the browser's Back, a search result, a notification) → save what is there and get out of the way */
+function curView(){ try { return localStorage.getItem('grayco_view') || ''; } catch (e) { return ''; } }
+function watchView(){
+  if (phone()) return; var v0 = curView(), st = S.cur, busy = false;
+  S.chk = function(){
+    if (busy || curView() === v0) return; v0 = curView();
+    if (S.cur !== st) return;
+    if (!st.dirty) { close(); return; }
+    if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) close(); else { S.leave = st; status('Not saved yet: ' + ready() + ' Tap ← Back again to leave without saving.', 'warn'); } return; }
+    busy = true; save('draft').then(function(e){ busy = false; if (e && S.cur === st) close(); }, function(){ busy = false; });
+  };
+  var f = W._setView; if (typeof f === 'function' && !f.__qe) { var w = function(){ var x = f.apply(this, arguments); look(); return x; }; for (var k in f) w[k] = f[k]; w.__qe = true; W._setView = w; }
+}
+/* the app slows page watchers down while a box has the cursor, so: right after a tap, the browser's Back, or a page change in code */
+function look(){ if (S.chk) [60, 700].forEach(function(ms){ setTimeout(function(){ if (S.chk) S.chk(); }, ms); }); }
+D.addEventListener('click', look, true); W.addEventListener('popstate', look);
 function open(ctx){
   ctx = ctx || {}; css(); close(); wrapPaper();
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
@@ -368,7 +384,7 @@ function open(ctx){
   o.innerHTML = '<div class="in"></div>';
   D.body.appendChild(o);
   o.addEventListener('click', onClick); o.addEventListener('input', onInput); o.addEventListener('change', onChange);
-  autoPrice(S.cur); S.cur.dirty = false; paint();
+  autoPrice(S.cur); S.cur.dirty = false; paint(); watchView();
   var cu = S.cur; loadPrices().then(function(){ if (S.cur === cu && D.getElementById('gc-qe') === o && fillPrices(cu)) paint(); else if (S.cur === cu) sums(); });
   loadSaved().then(function(){ if (S.cur && D.getElementById('gc-qe') === o && !S.cur.dirty && !S.cur.id && S.cur.starter) { var t = starter(S.cur.starter); if (t) { S.cur.sections = t.sections.map(secOf); fillPrices(S.cur); } } if (D.getElementById('gc-qe') === o) paint(); });
   return o;
@@ -439,7 +455,7 @@ function paint(){
   var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return;
   var dk = o.className === 'desk', y = o.querySelector('.in').scrollTop, pays = payList(), ps = papers(), stx = starters();
   var opt = function(val, t, cur){ return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
-  var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← Estimates</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
+  var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← ' + (curView() === 'estbuilder' ? 'Estimates' : 'Back') + '</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
       (dk ? '<button type="button" class="b hdb save" data-qe="save">💾 Save</button><button type="button" class="b hdb" data-qe="pv">📄 Make proposal</button><button type="button" class="b hdb" data-qe="send">📤 Send for approval</button>' : '<button type="button" class="x" data-qe="x" aria-label="Close">✕</button>') + '</div>' +
     '<div class="pg"><div class="pa"><div class="eaw">' + qeTop(st) + '</div>' +   /* patch ESTANY: 📎 From anything */
     '<div class="sec"><div class="h">Job or lead</div>' + jobSel() +
@@ -528,7 +544,7 @@ function onClick(ev){
     touch(); unstatus(); paint(); return;
   }
   if (a === 'x') {   /* patch QELINES: what was typed is kept — leaving saves it */
-    if (st.dirty && S.leave !== st) { if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) { close(); return; } S.leave = st; status('Not saved yet: ' + ready() + ' Tap ' + (phone() ? '✕' : '← Estimates') + ' again to leave without saving.', 'warn'); return; } save('draft').then(function(e){ if (e) { close(); listAgain(); } else S.leave = st; }); return; }
+    if (st.dirty && S.leave !== st) { if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) { close(); return; } S.leave = st; status('Not saved yet: ' + ready() + ' Tap ' + (phone() ? '✕' : '← Back') + ' again to leave without saving.', 'warn'); return; } save('draft').then(function(e){ if (e) { close(); listAgain(); } else S.leave = st; }); return; }
     close(); listAgain(); return; }
   if (a === 'item') { st.editing['i' + k[0] + ':' + k[1]] = true; st.sections[k[0]].lines[k[1]].i = { k: 'material', q: '', u: '', c: '' }; touch(); paint(); return; }
   if (a === 'hide') { var hl = st.sections[k[0]].lines[k[1]]; if (hl.h) delete hl.h; else hl.h = 1; touch(); paint(); return; }

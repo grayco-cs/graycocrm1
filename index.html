@@ -114722,6 +114722,7 @@ document.addEventListener('click', function(e){
     if(!/^(BUTTON|A|LI)$/.test(el.tagName||'')) return;
     var w=0; try{ w=window.innerWidth||1200; }catch(err){}
     var r=el.getBoundingClientRect();
+    if(!r.width || el.closest('main,#gc-leads-hub')) return;   /* patch PAGEMORE: a hidden button, or one on the page itself (the "Bids" lead filter on a phone), is not the menu */
     if(r.left > 220) return;                    // the nav rail, not merely "left-ish"
     if(r.width > 320) return;                   // a menu item, not a panel
     setView(txt.replace(/\s+/g,''));
@@ -189023,7 +189024,7 @@ function newEst(pid, ctx){   /* patch PORTALSTAGE: + ctx { leadId, by, name, cli
   flush(); goTab(); intent();
   whenReady(function(){
     W.addNewSlot();
-    if (pid) { M.sess.pid = s(pid); var p = proj(pid); if (p) { try { var n = D.getElementById('ej-name'); if (n && !n.value) n.value = s(p.name); var g = D.getElementById('ej-gc'); if (g && !g.value) g.value = s(p.client); var a = D.getElementById('ej-address'); if (a && !a.value) a.value = (W._gcStateLic ? W._gcStateLic.addrOf(p) : s(p.address)); var po = D.getElementById('ej-po'); if (po && !po.value) po.value = s(p.autoPO || p.po); var _rdPh = function(){ try { var c = D.getElementById('ej-cphone'), v = s(p.clientPhone || p.phone); if (c && !c.value && v) { c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); } } catch (x) {} }; _rdPh(); later(_rdPh, 400); later(_rdPh, 1200);   /* patch ROLEDAY2: the job's phone */ } catch (e) {} } }
+    if (pid) { if (!M.sess) newSess(''); M.sess.pid = s(pid); var p = proj(pid); if (p) { try { var n = D.getElementById('ej-name'); if (n && !n.value) n.value = s(p.name); var g = D.getElementById('ej-gc'); if (g && !g.value) g.value = s(p.client); var a = D.getElementById('ej-address'); if (a && !a.value) a.value = (W._gcStateLic ? W._gcStateLic.addrOf(p) : s(p.address)); var po = D.getElementById('ej-po'); if (po && !po.value) po.value = s(p.autoPO || p.po); var _rdPh = function(){ try { var c = D.getElementById('ej-cphone'), v = s(p.clientPhone || p.phone); if (c && !c.value && v) { c.value = v; c.dispatchEvent(new Event('input', { bubbles: true })); } } catch (x) {} }; _rdPh(); later(_rdPh, 400); later(_rdPh, 1200);   /* patch ROLEDAY2: the job's phone */ } catch (e) {} } }
     if (lid) { if (!M.sess) newSess(''); M.sess.leadId = lid; M.sess.by = s(ctx.by); var fill = function(){ try { [['ej-name', ctx.name], ['ej-gc', ctx.client], ['ej-address', ctx.address], ['ej-cphone', ctx.phone]].forEach(function(f){ var el = D.getElementById(f[0]); if (el && !el.value && s(f[1])) { el.value = s(f[1]); if (f[0] === 'ej-cphone') { try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (x) {} } } });   /* patch ROLEDAY2 */ } catch (e) {} }; fill(); later(fill, 400); later(fill, 1200); }   /* patch PORTALSTAGE */
     try { var _sl = openSlots[activeSlot]; if (_sl && pid) _sl.pid = s(pid); if (_sl && lid) _sl._gcLeadId = lid; var _dj = function(){ try { if (W.detectJobState) W.detectJobState((D.getElementById('ej-address') || {}).value || ''); } catch (e) {} }; _dj(); later(_dj, 1300); } catch (e) {}   /* patch STATELIC */
     try { var n2 = D.getElementById('ej-name'); if (n2) n2.focus(); } catch (e) {}
@@ -313234,7 +313235,23 @@ function css(){
     '@media (max-width:860px){' + K + ' .pg{display:block}' + K + ' .pg>*{margin-bottom:12px}}';
   (D.head || D.documentElement).appendChild(st);
 }
-function close(){ ['gc-qe', 'gc-qe-pv'].forEach(function(id){ var o = D.getElementById(id); if (o) o.remove(); }); S.cur = null; S.edit = null; S.tplNew = null; S.leave = 0; }
+function close(){ ['gc-qe', 'gc-qe-pv'].forEach(function(id){ var o = D.getElementById(id); if (o) o.remove(); }); S.cur = null; S.edit = null; S.tplNew = null; S.leave = 0; S.chk = null; }
+/* a computer: the page under the form changed (the browser's Back, a search result, a notification) → save what is there and get out of the way */
+function curView(){ try { return localStorage.getItem('grayco_view') || ''; } catch (e) { return ''; } }
+function watchView(){
+  if (phone()) return; var v0 = curView(), st = S.cur, busy = false;
+  S.chk = function(){
+    if (busy || curView() === v0) return; v0 = curView();
+    if (S.cur !== st) return;
+    if (!st.dirty) { close(); return; }
+    if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) close(); else { S.leave = st; status('Not saved yet: ' + ready() + ' Tap ← Back again to leave without saving.', 'warn'); } return; }
+    busy = true; save('draft').then(function(e){ busy = false; if (e && S.cur === st) close(); }, function(){ busy = false; });
+  };
+  var f = W._setView; if (typeof f === 'function' && !f.__qe) { var w = function(){ var x = f.apply(this, arguments); look(); return x; }; for (var k in f) w[k] = f[k]; w.__qe = true; W._setView = w; }
+}
+/* the app slows page watchers down while a box has the cursor, so: right after a tap, the browser's Back, or a page change in code */
+function look(){ if (S.chk) [60, 700].forEach(function(ms){ setTimeout(function(){ if (S.chk) S.chk(); }, ms); }); }
+D.addEventListener('click', look, true); W.addEventListener('popstate', look);
 function open(ctx){
   ctx = ctx || {}; css(); close(); wrapPaper();
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
@@ -313246,7 +313263,7 @@ function open(ctx){
   o.innerHTML = '<div class="in"></div>';
   D.body.appendChild(o);
   o.addEventListener('click', onClick); o.addEventListener('input', onInput); o.addEventListener('change', onChange);
-  autoPrice(S.cur); S.cur.dirty = false; paint();
+  autoPrice(S.cur); S.cur.dirty = false; paint(); watchView();
   var cu = S.cur; loadPrices().then(function(){ if (S.cur === cu && D.getElementById('gc-qe') === o && fillPrices(cu)) paint(); else if (S.cur === cu) sums(); });
   loadSaved().then(function(){ if (S.cur && D.getElementById('gc-qe') === o && !S.cur.dirty && !S.cur.id && S.cur.starter) { var t = starter(S.cur.starter); if (t) { S.cur.sections = t.sections.map(secOf); fillPrices(S.cur); } } if (D.getElementById('gc-qe') === o) paint(); });
   return o;
@@ -313317,7 +313334,7 @@ function paint(){
   var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return;
   var dk = o.className === 'desk', y = o.querySelector('.in').scrollTop, pays = payList(), ps = papers(), stx = starters();
   var opt = function(val, t, cur){ return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
-  var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← Estimates</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
+  var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← ' + (curView() === 'estbuilder' ? 'Estimates' : 'Back') + '</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
       (dk ? '<button type="button" class="b hdb save" data-qe="save">💾 Save</button><button type="button" class="b hdb" data-qe="pv">📄 Make proposal</button><button type="button" class="b hdb" data-qe="send">📤 Send for approval</button>' : '<button type="button" class="x" data-qe="x" aria-label="Close">✕</button>') + '</div>' +
     '<div class="pg"><div class="pa"><div class="eaw">' + qeTop(st) + '</div>' +   /* patch ESTANY: 📎 From anything */
     '<div class="sec"><div class="h">Job or lead</div>' + jobSel() +
@@ -313406,7 +313423,7 @@ function onClick(ev){
     touch(); unstatus(); paint(); return;
   }
   if (a === 'x') {   /* patch QELINES: what was typed is kept — leaving saves it */
-    if (st.dirty && S.leave !== st) { if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) { close(); return; } S.leave = st; status('Not saved yet: ' + ready() + ' Tap ' + (phone() ? '✕' : '← Estimates') + ' again to leave without saving.', 'warn'); return; } save('draft').then(function(e){ if (e) { close(); listAgain(); } else S.leave = st; }); return; }
+    if (st.dirty && S.leave !== st) { if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) { close(); return; } S.leave = st; status('Not saved yet: ' + ready() + ' Tap ' + (phone() ? '✕' : '← Back') + ' again to leave without saving.', 'warn'); return; } save('draft').then(function(e){ if (e) { close(); listAgain(); } else S.leave = st; }); return; }
     close(); listAgain(); return; }
   if (a === 'item') { st.editing['i' + k[0] + ':' + k[1]] = true; st.sections[k[0]].lines[k[1]].i = { k: 'material', q: '', u: '', c: '' }; touch(); paint(); return; }
   if (a === 'hide') { var hl = st.sections[k[0]].lines[k[1]]; if (hl.h) delete hl.h; else hl.h = 1; touch(); paint(); return; }
@@ -316295,7 +316312,7 @@ function bar(){
   try {
     var m = me(), el = D.getElementById('gc-ls2-bar');
     if (!m.priv || LATER || D.hidden) { if (el) el.remove(); return; }
-    var onAp = false; try { onAp = (localStorage.getItem('grayco_view') || '') === 'approvals'; } catch (e) {}
+    var onAp = false; try { onAp = (localStorage.getItem('grayco_view') || '') !== 'leads'; } catch (e) {}   /* patch QUIETPAGES: the Leads page only */
     if (onAp) { if (el) el.remove(); return; }   /* patch SENTBACK: not over ✅ Approvals (it covered the Sent back cards); other pages as before */
     var ph = false; try { ph = D.documentElement.classList.contains('gc-fs-ph') || (W.matchMedia && W.matchMedia('(max-width: 760px)').matches); } catch (e) {}
     if (ph) { if (el) el.remove(); return; }   /* PHONECLEAN: not on a phone (owner 12/7) */
@@ -321540,8 +321557,8 @@ function autorun(force){
       });
     });
     return chain.then(function(){ RUN.busy = false; RUN.done = true;
-      /* the note only when something changed (or could not run): a run that found nothing is in the history only */
-      var shown = ran.filter(function(x){ return !x.ok || (x.r && ((+x.r.prio || 0) + (+x.r.other || 0) + (+x.r.archived || 0)) > 0); });
+      /* the note only when something changed: a run that found nothing, or could not run, is in the history only (patch QUIETPAGES) */
+      var shown = ran.filter(function(x){ return x.ok && (x.r && ((+x.r.prio || 0) + (+x.r.other || 0) + (+x.r.archived || 0)) > 0); });
       if (shown.length) note(shown); return ran; });
   }, function(e){ RUN.busy = false; warn(e); return null; });
 }

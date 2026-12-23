@@ -41,7 +41,7 @@ const leadOf = id => A.ev(id => { let L = null; window._setLeads(p => { L = p; r
 const jobOf = id => A.ev(id => JSON.parse(JSON.stringify((window._crm.projects || []).find(p => p.id === id) || null)), id);
 const clusters = () => A.ev(() => window._gcLeadSrc2.dupClusters().map(c => ({ key: c.key, keep: c.keep.rec.id, items: c.items.map(x => x.rec.id) })));
 const card = key => `#gc-ls2-panel [data-dg="${key}"]`;
-const barText = () => A.ev(() => { window._gcLeadSrc2.bar(); return (document.querySelector('#gc-ls2-bar [data-gcls2-count]') || {}).textContent || ''; });
+const barText = () => A.ev(() => { localStorage.setItem('grayco_view', 'leads'); /* patch QUIETPAGES: the Leads page only */ window._gcLeadSrc2.bar(); return (document.querySelector('#gc-ls2-bar [data-gcls2-count]') || {}).textContent || ''; });
 
 /* 1–3 */
 const nPairs = await A.ev(() => window._gcLeadSrc2.dupPairs().length);

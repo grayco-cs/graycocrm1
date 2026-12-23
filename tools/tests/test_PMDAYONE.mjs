@@ -311,15 +311,14 @@ try {
   await view(P, 'leads'); await sleep(2500);
   await P.ev(() => window._gcLeadsHub.open('LC1')); await sleep(1500);
   const seBtn = await P.ev(() => { const b = document.querySelector('#gcl-drawer [data-d="startest"]'); if (b) { const t = b.innerText; b.click(); return t; } return null; });
-  const bOpen = await waitFor(P, () => { const sm = document.getElementById('est-summary'); return sm && sm.offsetParent && typeof lines !== 'undefined' ? true : null; }, null, 30000);
+  const bOpen = await waitFor(P, () => { const o = document.getElementById('gc-qe'); return o && window._gcQuickEst.state().cur ? true : null; }, null, 30000);
   const stAfterStart = (await leadIn(P, 'LC1')).stage;
   const s3a = await shot(P, 's3_pm_estimate_builder.png');
-  ok('3.1', !!seBtn && !!bOpen, 'lead drawer → 📐 Start estimate opens the Estimate Builder', s3a, J({ seBtn, bOpen }));
-  const sv = !bOpen ? { clicked: null, msg: 'the builder did not open', mine: [] } : await P.ev(async () => { lines.push({ id: 'pmd1', cat: 'Carpentry', desc: 'Replace porch boards (sample)', qty: 1, unit: 'lump sum', cost: 1800, type: 'sub' }); try { renderLines(); } catch (e) {}
-    const nm = document.getElementById('ej-name'); if (nm && !nm.value) nm.value = 'Sample Porch Repair';
-    askSave(); await new Promise(z => setTimeout(z, 700)); const m = document.getElementById('save-modal'); const b = m && [...m.querySelectorAll('button')].find(b => /💾 Save$|^Save$|Update existing/.test(b.innerText.trim())); const t = b && b.innerText.trim(); if (b) b.click();
-    await new Promise(z => setTimeout(z, 1500)); return { clicked: t, msg: (document.getElementById('save-msg') || {}).textContent, mine: (typeof estimates !== 'undefined' ? estimates : []).filter(e => e && !e._isDraft && /Porch/.test(e.name)).map(e => ({ id: e.id, lead: e.leadId, pid: e.pid, st: e.status })) }; });
-  const estCloud = await cloudWait('estimates', e => e && /Sample Porch/.test(e.name || '') && !e._isDraft, 25000);
+  ok('3.1', !!seBtn && !!bOpen, 'lead drawer → 📐 Start estimate opens the simple estimate builder (QELINES)', s3a, J({ seBtn, bOpen }));
+  const sv = !bOpen ? { clicked: null, msg: 'the builder did not open', mine: [] } : await (async () => { const g = P.page(); if (!(await g.$('#gc-qe [data-qe-lt="0:0"]'))) await g.click('#gc-qe [data-qe="add"]').catch(() => {});
+    await g.click('#gc-qe [data-qe-lt="0:0"]'); await g.keyboard.type('Replace porch boards (sample)'); await g.fill('#gc-qe [data-qe-price="0"]', '3000'); await g.click('#gc-qe .hd [data-qe="save"]'); await sleep(2500);
+    return P.ev(() => ({ clicked: '💾 Save', msg: (document.querySelector('#gc-qe [data-qe-msg]') || {}).textContent, mine: (window._gcEstimatesState || window._crm.estimates || []).filter(e => e && e.leadId === 'LC1').map(e => ({ id: e.id, lead: e.leadId, pid: e.pid, st: e.status })) })); })();
+  const estCloud = await cloudWait('estimates', e => e && e.leadId === 'LC1' && !e._isDraft, 25000);
   const s3b = await shot(P, 's3_pm_estimate_saved.png');
   ok('3.2', sv.mine.length >= 1 && estCloud.length >= 1 && estCloud[0].leadId === 'LC1', '💾 Save → the estimate is saved, linked to the lead, and reaches the cloud', s3b, J({ sv, cloud: estCloud.map(e => [e.id, e.leadId, e.pid, e.status]) }));
   await sleep(8000);   /* the pipeline loop (ESTPIPE / ESTLOOP) gets its turn */
@@ -331,7 +330,7 @@ try {
     stAfterStart === 'Estimating' ? 'the lead moved to 📐 Estimating when the builder opened (by design: "Opens the Estimate Builder … and moves it to 📐 Estimating"), before anything was posted' : '');
   ok('3.4', !newJobs.some(p => /^estimating$/i.test(p.status)), 'saving a draft estimate did not make a job sitting in Estimating (ESTLOOP)', s3b, J(newJobs.map(p => [p.id, p.name, p.status])));
   ok('3.5', errsOf(P).length === 0 && !P.dialogs.length, 'estimate: no page errors, no pop-ups', '', J([errsOf(P), P.dialogs]));
-  try { await P.ev(() => { if (typeof closeEstBuilder === 'function') closeEstBuilder(); }); } catch (e) {}
+  await P.page().click('#gc-qe .hd [data-qe="x"]').catch(() => {}); await sleep(800);
 
   /* ──────────── 4. the job ──────────── */
   console.log('\n4 · convert the lead to a job; job page; schedule; the customer portal');
@@ -377,9 +376,9 @@ try {
   await P.ev(id => window._openJobDetail(window._crm.projects.find(p => p.id === id)), JOB.id); await sleep(3500);
   const jb = await P.ev(() => ({ btns: [...document.querySelectorAll('#root main button')].filter(__vis).map(b => (b.innerText || '').replace(/\s+/g, ' ').trim()), head: ((document.querySelector('.gc-jobhead') || document.querySelector('#root main')).innerText || '').replace(/\s+/g, ' ').slice(0, 400) }));
   const s4c = await shot(P, 's4_pm_job_page.png');
-  const tabsWant = ['Overview', 'Schedule', 'Files & Docs', 'Estimates', 'Photos', 'Subs/Vendors', 'COs', 'Logs'];
+  const tabsWant = ['Overview', 'Schedule', 'Files & Docs', 'Estimates', 'Photos', 'Subs/Vendors', 'COs', '⋯ More'];   /* JOBMORE (owner 12/22): Logs and the rest are under ⋯ More */
   const tMiss = tabsWant.filter(t => !jb.btns.some(b => b.indexOf(t) >= 0));
-  ok('4.4', /Sample Porch Repair/.test(jb.head) && /PM: Casey Newpm|Casey Newpm/.test(jb.head) && tMiss.length === 0, 'the job page: header (name, PO, address, PM) and the PM tabs (Overview, Schedule, Files & Docs, Estimates, Photos, Subs/Vendors, COs, Logs)', s4c, J({ head: jb.head.slice(0, 200), tMiss }));
+  ok('4.4', /Sample Porch Repair/.test(jb.head) && /PM: Casey Newpm|Casey Newpm/.test(jb.head) && tMiss.length === 0, 'the job page: header (name, PO, address, PM) and the PM tabs (Overview, Schedule, Files & Docs, Estimates, Photos, Subs/Vendors, COs, ⋯ More)', s4c, J({ head: jb.head.slice(0, 200), tMiss }));
   const nBtns = jb.btns.length, dupTabs = ['Invoices', 'Docs', 'Payments', 'Put on bid portal'].filter(w => jb.btns.filter(b => b.indexOf(w) >= 0).length > 1);
   note('4.4n', 'the job page shows ' + nBtns + ' buttons at once; look-alike tabs: ' + (dupTabs.join(', ') || 'none'), jb.btns.filter(b => /Invoices|Docs|Payments|bid portal/.test(b)).join(' | '));
   /* the appointment booked before the job existed */

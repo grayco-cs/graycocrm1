@@ -130,6 +130,7 @@ ok('C3 the job keeps it all: the phone, the notes, "how did you hear", the intak
 let items = await C.ev(() => window._gcLeadSrc2.confirmItems().map(x => x.id + ':' + x.what));
 ok('C4 🏷 Lead source to confirm: J901 (disputed) and the job with no source', items.includes('PRJcc_901:disputed') && items.includes('PRJ_NOSRC:no lead source on it'), items);
 await H.sleep(16000);
+await C.ev(() => { window._setView('leads'); }); await new Promise(r => setTimeout(r, 1500)); await C.ev(() => window._gcLeadSrc2.bar());   /* patch QUIETPAGES: on the Leads page only */
 const barT = await C.ev(() => ({ t: (document.querySelector('#gc-ls2-bar [data-gcls2-count]') || {}).textContent || '', ov: !!document.querySelector('.gcsrc-ov') }));
 ok('C5 the count line for the office ("🏷 N lead sources to confirm"), not a pop-up', /🏷 \d+ lead sources? to confirm/.test(barT.t) && !barT.ov, barT);
 await C.ev(() => window._gcLeadSrc2.open()); await H.sleep(400);

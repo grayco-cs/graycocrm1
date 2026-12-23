@@ -176,7 +176,7 @@ try {
   await mclick(pa, '#gc-leads-hub [data-gclb-sel]'); await sleep(500);
   const bc = await A.ev(() => ({ cards: document.querySelectorAll('#gc-leads-hub .gcl-card').length, chk: document.querySelectorAll('#gc-leads-hub .gcl-card .gclb-chk').length, drag: [...document.querySelectorAll('#gc-leads-hub .gcl-card')].every(c => c.getAttribute('draggable') === 'false') }));
   ok(bc.cards >= 3 && bc.chk === bc.cards && bc.drag, 'Board in Select: a tick box on every card (no dragging)', bc);
-  { const loc = pa.locator('#gc-leads-hub .gcl-card[data-gcl-id="LB_o1"] .t'); const bb = await loc.boundingBox(); await pa.mouse.click(bb.x + 20, bb.y + bb.height / 2); await sleep(300); }
+  { const loc = pa.locator('#gc-leads-hub .gcl-card[data-gcl-id="LB_o1"] .t'); await loc.evaluate(e => e.scrollIntoView({ block: 'center' })); await sleep(300); const bb = await loc.boundingBox(); await pa.mouse.click(bb.x + 20, bb.y + bb.height / 2); await sleep(300); }
   bt = await bar(A);
   ok(/^1 selected/.test(bt) && !(await drawerOpen(A)) && await A.ev(() => document.querySelector('#gc-leads-hub .gcl-card[data-gcl-id="LB_o1"]').classList.contains('gclb-on')), 'tapping a card ticks it', bt);
   if (SHOTS) await pa.screenshot({ path: SHOTS + '/bulk_board.png' });

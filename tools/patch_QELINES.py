@@ -61,6 +61,7 @@ R = [
 ]
 R += [('W._gcEST3.newEst(pid); } catch (x) { warn(x); } return; }', 'W._gcEST3.newEst(pid, { full: !(W._gcQuickEst && W._gcQuickEst.want()) }); } catch (x) { warn(x); } return; }   /* patch QELINES: the roof lines go into the full builder */'),
  ("if (a === 'new') newEst(); else if (a === 'send') send();", "if (a === 'new') newEst('', { full: true }); else if (a === 'send') send();")]   # buttons that fill the full builder stay with it
+R += [("    if (pid) { M.sess.pid = s(pid);", "    if (pid) { if (!M.sess) newSess(''); M.sess.pid = s(pid);")]   # a full estimate started from a job before the tab was ever open: no session yet, so the name / address stayed empty
 for a, b in R: t, c = rep(t, a, b); n += c
 if miss: sys.exit('QELINES:\n' + '\n'.join(miss))
 if n: open(p, 'w', encoding='utf-8', newline='').write(t)
