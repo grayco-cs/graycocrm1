@@ -1,4 +1,4 @@
-// test_CUSTQUIET.mjs — patch CUSTQUIET: customer quiet hours 7 PM–7 AM Central (owner: "never post to portal or send texts
+// test_CUSTQUIET.mjs — patch CUSTQUIET: customer quiet hours; owner 12/23: customers 9 AM–5 PM Central only (was 7 AM–7 PM) (owner: "never post to portal or send texts
 // anything after 7pm -7am"). Offline: Supabase REST (in-memory gc_kv; gc_lead_inbox_kv missing → gc_kv), Twilio and Resend are
 // fakes; made-up people, jobs and numbers only; nothing leaves this computer. The clock is faked (Date.now).
 //   Node part (always): the Central clock + DST, held texts / e-mails, the 7 AM release (each once, a second run sends nothing),
@@ -83,96 +83,98 @@ const twilio = (to, body) => globalThis.fetch('https://api.twilio.com/2010-04-01
   headers: { Authorization: 'Basic x', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ To: '+1' + to, From: '+19015550000', Body: body }).toString() });
 const queue = () => (getKv(CQ.KEY) || { items: [] }).items || [];
 const aq = () => getKv('gc_approval_queue') || [];
+/* the server's own runs, every 10 minutes for an hour (customer messages are paced since CUST95) */
+async function runs(from){ const o = { sent: 0 }; for (let i = 0; i < 6; i++) { NOW = Date.parse(from) + i * 600e3; o.sent += (await CQ.release({})).sent || 0; } return o; }
 const CDT = 'Central daylight time', CST = 'Central standard time';
 
 console.log('— the Central clock (one helper for every function) —');
 {
   const t = s => CQ.quiet(Date.parse(s));
-  ok(!t('2026-10-29T23:59:00Z'), '6:59 PM CDT is not quiet');
-  ok(t('2026-10-30T00:00:00Z'), '7:00 PM CDT is quiet');
+  ok(!t('2026-10-29T21:59:00Z'), '4:59 PM CDT is not quiet');
+  ok(t('2026-10-29T22:00:00Z'), '5:00 PM CDT is quiet');
   ok(t('2026-10-30T07:00:00Z'), '2:00 AM CDT is quiet');
-  ok(t('2026-10-30T11:59:59Z'), '6:59:59 AM CDT is quiet');
-  ok(!t('2026-10-30T12:00:00Z'), '7:00 AM CDT is not quiet');
-  ok(new Date(CQ.nextRelease(Date.parse('2026-10-30T00:00:00Z'))).toISOString() === '2026-10-30T12:00:00.000Z', 'released at the next 7:00 AM (' + CDT + ' = 12:00 UTC)');
-  ok(new Date(CQ.nextRelease(Date.parse('2026-10-30T07:00:00Z'))).toISOString() === '2026-10-30T12:00:00.000Z', 'at 2 AM: the same morning\'s 7:00 AM');
-  /* DST ends Sun Nov 1 2026 at 2 AM: 7 PM Saturday (CDT) → 7 AM Sunday (CST) is 13 hours */
-  ok(new Date(CQ.nextRelease(Date.parse('2026-11-01T01:00:00Z'))).toISOString() === '2026-11-01T13:00:00.000Z', 'DST end: 8 PM Sat Oct 31 (CDT) → 7:00 AM Sun Nov 1 ' + CST + ' = 13:00 UTC');
+  ok(t('2026-10-30T13:59:59Z'), '8:59:59 AM CDT is quiet');
+  ok(!t('2026-10-30T14:00:00Z'), '9:00 AM CDT is not quiet');
+  ok(new Date(CQ.nextRelease(Date.parse('2026-10-29T22:00:00Z'))).toISOString() === '2026-10-30T14:00:00.000Z', 'released at the next 9:00 AM (' + CDT + ' = 14:00 UTC)');
+  ok(new Date(CQ.nextRelease(Date.parse('2026-10-30T07:00:00Z'))).toISOString() === '2026-10-30T14:00:00.000Z', 'at 2 AM: the same morning\'s 9:00 AM');
+  /* DST ends Sun Nov 1 2026 at 2 AM: 5 PM Saturday (CDT) → 9 AM Sunday (CST) is 13 hours */
+  ok(new Date(CQ.nextRelease(Date.parse('2026-11-01T01:00:00Z'))).toISOString() === '2026-11-01T15:00:00.000Z', 'DST end: 8 PM Sat Oct 31 (CDT) → 9:00 AM Sun Nov 1 ' + CST + ' = 15:00 UTC');
   ok(t('2026-11-01T06:30:00Z') && t('2026-11-01T07:30:00Z'), 'DST end: 1:30 AM CDT and 1:30 AM CST (the repeated hour) are both quiet');
-  ok(t('2026-11-01T12:00:00Z'), 'DST end: 12:00 UTC is 6:00 AM CST — still quiet (a fixed UTC-5 clock would have sent)');
-  ok(!t('2026-11-01T13:00:00Z'), 'DST end: 13:00 UTC = 7:00 AM CST — not quiet');
-  ok(!t('2026-11-02T00:59:00Z') && t('2026-11-02T01:00:00Z'), 'after DST: 6:59 PM CST sends, 7:00 PM CST (01:00 UTC) is quiet');
-  ok(new Date(CQ.nextRelease(Date.parse('2027-03-14T04:00:00Z'))).toISOString() === '2027-03-14T12:00:00.000Z', 'DST start: 10 PM Sat Mar 13 (CST) → 7:00 AM Sun Mar 14 CDT = 12:00 UTC');
-  ok(t('2027-03-14T11:30:00Z') && !t('2027-03-14T12:00:00Z'), 'DST start: 6:30 AM CDT quiet, 7:00 AM CDT not');
+  ok(t('2026-11-01T14:00:00Z'), 'DST end: 14:00 UTC is 8:00 AM CST — still quiet (a fixed UTC-5 clock would have sent)');
+  ok(!t('2026-11-01T15:00:00Z'), 'DST end: 15:00 UTC = 9:00 AM CST — not quiet');
+  ok(!t('2026-11-01T22:59:00Z') && t('2026-11-01T23:00:00Z'), 'after DST: 4:59 PM CST sends, 5:00 PM CST (23:00 UTC) is quiet');
+  ok(new Date(CQ.nextRelease(Date.parse('2027-03-14T04:00:00Z'))).toISOString() === '2027-03-14T14:00:00.000Z', 'DST start: 10 PM Sat Mar 13 (CST) → 9:00 AM Sun Mar 14 CDT = 14:00 UTC');
+  ok(t('2027-03-14T13:30:00Z') && !t('2027-03-14T14:00:00Z'), 'DST start: 8:30 AM CDT quiet, 9:00 AM CDT not');
   ok(RT.quiet(Date.parse('2026-10-30T00:30:00Z')) && !RT.quiet(Date.parse('2026-10-29T23:30:00Z')), 'smsroute automatic-text quiet hours now start at 7 PM (was 8 PM)');
   ok(!SUBTXT.quietOk('evening', Date.parse('2026-10-30T00:10:00Z')) && !SUBTXT.quietOk('evening', Date.parse('2026-10-29T23:10:00Z')) && SUBTXT.quietOk('evening', Date.parse('2026-10-29T22:10:00Z')), 'sub evening text: 5:10 PM goes, 6:10 PM and 7:10 PM wait (patch SCHEDPLUS: subs never 6 PM–7 AM)');
   ok(CQ.heldNow('2026-10-30T02:00:00Z', Date.parse('2026-10-30T03:00:00Z')) && !CQ.heldNow('2026-10-29T23:00:00Z', Date.parse('2026-10-30T03:00:00Z')) && !CQ.heldNow('2026-10-30T02:00:00Z', Date.parse('2026-10-30T12:00:00Z')),
     'a portal post made at 9 PM is hidden until 7 AM; one made at 6 PM stays shown; at 7 AM the 9 PM post shows');
 }
 
-console.log('— TEXTWINDOW (owner 12/17): every automatic CUSTOMER text goes 7 AM–6 PM; e-mails / other texts keep 7 PM —');
+console.log('— TEXTWINDOW (owner 12/17): every automatic CUSTOMER text goes 9 AM–6 PM; e-mails / other texts keep 5 PM —');
 world();
 {
   const tq = x => CQ.textQuiet(Date.parse(x));
-  ok(!tq('2026-10-29T22:59:00Z') && tq('2026-10-29T23:00:00Z') && tq('2026-10-30T11:59:00Z') && !tq('2026-10-30T12:00:00Z'), 'the one rule (custquiet.textQuiet): 5:59 PM sends, 6:00 PM – 6:59 AM waits, 7:00 AM sends');
+  ok(!tq('2026-10-29T21:59:00Z') && tq('2026-10-29T22:00:00Z') && tq('2026-10-30T13:59:00Z') && !tq('2026-10-30T14:00:00Z'), 'the one rule (custquiet.textQuiet): 4:59 PM sends, 5:00 PM – 8:59 AM waits, 9:00 AM sends');
   at('2026-10-29T23:30:00Z');   /* 6:30 PM CDT */
   let r = await CQ.run('customer', () => twilio('9015553333', 'six thirty customer'));
   const j = await r.json();
-  ok(!SMS.length && r.headers.get('x-gc-held') === '1' && j.held && j.held.releaseAt === '2026-10-30T12:00:00.000Z' && j.held.say === CQ.TEXT_SAY, '6:30 PM: an automatic customer text is held for 7:00 AM (nothing reached Twilio)', j);
+  ok(!SMS.length && r.headers.get('x-gc-held') === '1' && j.held && j.held.releaseAt === '2026-10-30T14:00:00.000Z' && /9 AM–5 PM/.test(j.held.say), '6:30 PM: an automatic customer text is held for 9:00 AM (nothing reached Twilio)', j);
   r = await twilio('9015554444', 'six thirty other');
-  ok(SMS.length === 1 && r.headers.get('x-gc-held') !== '1', '6:30 PM: a text not marked "customer" (subs …) keeps the 7 PM rule and goes', SMS.map(x => x.Body));
+  ok(SMS.length === 0 && r.headers.get('x-gc-held') === '1', '6:30 PM: a text to an unknown number that nothing marked is treated as a customer\'s and waits too (NOMASS)', SMS.map(x => x.Body));
   r = await CQ.run('manual', () => twilio('9015553333', 'by hand'));
-  ok(SMS.length === 2 && SMS[1].Body === 'by hand', '6:30 PM: a staff member\'s own text (manual) still goes', SMS.map(x => x.Body));
-  at('2026-10-29T22:59:00Z'); SMS.length = 0;
+  ok(SMS.length === 1 && SMS[0].Body === 'by hand', '6:30 PM: a staff member\'s own text (manual) still goes', SMS.map(x => x.Body));
+  at('2026-10-29T21:59:00Z'); SMS.length = 0;
   r = await CQ.run('customer', () => twilio('9015553333', 'five fifty-nine'));
-  ok(SMS.length === 1 && SMS[0].Body === 'five fifty-nine', '5:59 PM: the customer text goes at once');
-  at('2026-10-30T12:00:00Z'); const rel = await CQ.release({});
-  ok(SMS.some(x => x.Body === 'six thirty customer'), '7:00 AM: the held customer text goes', SMS.map(x => x.Body));
+  ok(SMS.length === 1 && SMS[0].Body === 'five fifty-nine', '4:59 PM: the customer text goes at once');
+  at('2026-10-30T14:00:00Z'); const rel = await runs('2026-10-30T14:00:00Z');
+  ok(SMS.some(x => x.Body === 'six thirty customer'), '9:00 AM: the held customer text goes', SMS.map(x => x.Body));
   /* welcome.js and custtext3.js use the same rule */
   const WEL = require(path.join(SRC, '_lib/welcome.js'));
   ok(typeof CQ.quietFor === 'function' && !/h\s*<\s*18|>=\s*18/.test(require('fs').readFileSync(path.join(SRC, '_lib/custtext3.js'), 'utf8') + require('fs').readFileSync(path.join(SRC, '_lib/welcome.js'), 'utf8')) && !!WEL, 'welcome.js / custtext3.js carry no second 6 PM rule (they ask custquiet.textQuiet)');
 }
 
-console.log('— texts: 6:59 PM sends, 7:00 PM / 2 AM are queued, 7 AM releases each once —');
+console.log('— texts: 4:59 PM sends, 5:00 PM / 2 AM are queued, 9 AM releases each once —');
 world();
 {
-  at('2026-10-29T23:59:00Z');
+  at('2026-10-29T21:59:00Z');
   let r = await twilio('9015551234', 'six fifty-nine');
-  ok(r.ok && SMS.length === 1 && SMS[0].Body === 'six fifty-nine', '6:59 PM: the text goes at once');
-  at('2026-10-30T00:00:00Z');
+  ok(r.ok && SMS.length === 1 && SMS[0].Body === 'six fifty-nine', '4:59 PM: the text goes at once');
+  at('2026-10-29T22:00:00Z');
   r = await twilio('9015551234', 'seven pm');
   const j1 = await r.json();
-  ok(SMS.length === 1 && r.headers.get('x-gc-held') === '1' && j1.held && j1.held.releaseAt === '2026-10-30T12:00:00.000Z', '7:00 PM: queued for 7:00 AM, nothing reached Twilio', j1);
+  ok(SMS.length === 1 && r.headers.get('x-gc-held') === '1' && j1.held && j1.held.releaseAt === '2026-10-30T14:00:00.000Z', '5:00 PM: queued for 9:00 AM, nothing reached Twilio', j1);
   at('2026-10-30T07:00:00Z');
   r = await twilio('9015552222', 'two am');
   ok(SMS.length === 1 && queue().filter(x => x.status === 'held').length === 2, '2 AM: queued too (2 waiting)');
-  at('2026-10-30T11:59:00Z');
+  at('2026-10-30T13:59:00Z');
   let rel = await CQ.release({});
-  ok(rel.quiet && SMS.length === 1, '6:59 AM: the release run does nothing (still quiet)');
-  at('2026-10-30T12:00:00Z');
-  rel = await CQ.release({});
-  ok(rel.sent === 2 && SMS.length === 3 && SMS[1].Body === 'seven pm' && SMS[2].Body === 'two am', '7:00 AM: both go, oldest first', SMS.map(x => x.Body));
+  ok(!rel.sent && SMS.length === 1, '8:59 AM: the release run does nothing (still quiet)');
+  at('2026-10-30T14:00:00Z');
+  rel = await runs('2026-10-30T14:00:00Z');
+  ok(rel.sent === 2 && SMS.length === 3 && SMS[1].Body === 'seven pm' && SMS[2].Body === 'two am', 'from 9:00 AM: both go, oldest first, one every few minutes', SMS.map(x => x.Body));
   ok(queue().every(x => x.status === 'sent'), 'both are marked sent', queue());
   rel = await CQ.release({});
   ok(rel.sent === 0 && SMS.length === 3, 'a second release run sends nothing');
   /* two release runs at the same moment: still once */
-  at('2026-10-30T03:00:00Z'); await twilio('9015551234', 'race');
-  at('2026-10-30T12:05:00Z');
+  at('2026-10-30T03:00:00Z'); await twilio('9015557321', 'race');
+  at('2026-10-30T15:05:00Z');
   const both = await Promise.all([CQ.release({}), CQ.release({})]);
   ok(SMS.filter(x => x.Body === 'race').length === 1 && both[0].sent + both[1].sent === 1, 'two release runs at once: the text goes exactly once', both.map(b => b.sent));
 }
 
-console.log('— DST: held Saturday night, released at 7:00 AM CST (13:00 UTC) —');
+console.log('— DST: held Saturday night, released at 9:00 AM CST (15:00 UTC) —');
 world();
 {
   at('2026-11-01T01:00:00Z');   /* 8 PM Sat Oct 31 CDT */
   await twilio('9015551234', 'dst night');
-  ok(SMS.length === 0 && queue()[0].releaseAt === '2026-11-01T13:00:00.000Z', 'held for 7:00 AM CST', queue()[0]);
-  at('2026-11-01T12:00:00Z');   /* 6 AM CST */
+  ok(SMS.length === 0 && queue()[0].releaseAt === '2026-11-01T15:00:00.000Z', 'held for 9:00 AM CST', queue()[0]);
+  at('2026-11-01T14:00:00Z');   /* 6 AM CST */
   let rel = await CQ.release({});
-  ok(rel.quiet && SMS.length === 0, '6:00 AM CST (12:00 UTC): not yet');
-  at('2026-11-01T13:00:00Z');
+  ok(!rel.sent && SMS.length === 0, '8:00 AM CST (14:00 UTC): not yet');
+  at('2026-11-01T15:00:00Z');
   rel = await CQ.release({});
-  ok(rel.sent === 1 && SMS.length === 1, '7:00 AM CST: sent once');
+  ok(rel.sent === 1 && SMS.length === 1, '9:00 AM CST: sent once');
 }
 
 console.log('— the emergency path still goes at 10 PM; a normal missed call waits —');
@@ -189,13 +191,13 @@ world();
   ok(custSms().length === 2 && custSms()[1].To === '+19015557777', '10 PM: an after-hours "press 1" emergency caller is texted now');
   const st0 = staffSms().length;
   r = await MC._test.missed({ From: '+19015555555', CallSid: 'CAn1' }, 'test', { what: 'I want a quote for a fence' });
-  ok(custSms().length === 2 && r.heldUntil === '2026-10-30T12:00:00.000Z', '10 PM: a normal missed call\'s text-back (lead auto-reply) is queued for 7 AM', r);
+  ok(custSms().length === 2 && r.heldUntil === '2026-10-30T14:00:00.000Z', '10 PM: a normal missed call\'s text-back (lead auto-reply) is queued for 9 AM', r);
   ok(staffSms().length === st0, '10 PM: the normal lead\'s staff text waits too (staff quiet hours)', staffSms().length - st0);
   r = await MC._test.inboundSms({ From: '+19015556666', To: '+19015550000', Body: 'emergency water leak in my kitchen', MessageSid: 'SMem1' });
   ok(SMS.some(x => x.To === '+19015556666'), '10 PM: the automatic answer to a customer\'s EMERGENCY text goes now', r && { reply: r.reply, noReply: r.noReply });
   const n0 = SMS.length;
   r = await MC._test.inboundSms({ From: '+19015558888', To: '+19015550000', Body: 'what are your hours', MessageSid: 'SMn1' });
-  ok(SMS.length === n0 && r.reply && r.reply.held && r.replyHeldUntil === '2026-10-30T12:00:00.000Z', '10 PM: the automatic answer (lead auto-reply) to an ordinary text is queued for 7 AM', r && { reply: r.reply, held: r.replyHeldUntil, noReply: r.noReply });
+  ok(SMS.length === n0 && r.reply && r.reply.held && r.replyHeldUntil === '2026-10-30T14:00:00.000Z', '10 PM: the automatic answer (lead auto-reply) to an ordinary text is queued for 9 AM', r && { reply: r.reply, held: r.replyHeldUntil, noReply: r.noReply });
 }
 
 console.log('— staff alerts are unaffected; a text typed by hand goes now (owner 12/15); automated customer texts wait; the admin override —');
@@ -211,10 +213,10 @@ world();
   ok(r.code === 200 && !r.body.held && SMS.length === 3 && SMS[2].Body.indexOf('Your shingles arrive tomorrow') === 0, '11 PM: a text a person typed to the customer goes now (manual — not held)', r.body);
   const mid = r.body.id;
   const jm = () => (getKv('gc_job_messages') || []).find(x => x.id === mid) || {};
-  ok(jm().id === mid && !/Scheduled/.test(jm().authorName) && !jm().heldUntil, 'it is logged on Job Messages as sent (no "Scheduled 7:00 AM")', jm());
+  ok(jm().id === mid && !/Scheduled/.test(jm().authorName) && !jm().heldUntil, 'it is logged on Job Messages as sent (no "Scheduled 9:00 AM")', jm());
   /* an automated customer text (the same send, not by hand) still waits */
   r = await CQ.run('customer', () => MC._test.sendSms('9015551234', 'automated reminder one', '+19015550000'));
-  ok(r && r.held && SMS.length === 3, '11 PM: an AUTOMATED customer text is still queued for 7:00 AM', r);
+  ok(r && r.held && SMS.length === 3, '11 PM: an AUTOMATED customer text is still queued for 9:00 AM', r);
   r = await CQ.run('customer', () => MC._test.sendSms('9015551234', 'automated reminder two', '+19015550000'));
   ok(r && r.held && SMS.length === 3, '… a second one too');
   r = await TX._t.send({ email: 'wes.test@grayco-cs.com', name: 'Wes Admin', admin: true }, { to: '9015551234', text: 'admin emergency text', sendNow: true });
@@ -222,25 +224,25 @@ world();
   const held = queue().filter(x => x.status === 'held');
   r = await CQ.sendNow(held[1].id);
   ok(r.ok && SMS.length === 5 && SMS[4].Body.indexOf('automated reminder two') === 0 && queue().find(x => x.id === held[1].id).status === 'sent', 'an admin\'s Send now on one held text sends that one only');
-  at('2026-10-30T12:00:00Z');
+  at('2026-10-30T14:00:00Z');
   const rep = await REL._t.runRelease({});
-  ok(rep.queue.sent === 1 && SMS.length === 6 && SMS[5].Body.indexOf('automated reminder one') === 0, '7:00 AM: the queued automated text goes (once)', rep);
+  ok(rep.queue.sent === 1 && SMS.length === 6 && SMS[5].Body.indexOf('automated reminder one') === 0, '9:00 AM: the queued automated text goes (once)', rep);
   await REL._t.runRelease({});
   ok(SMS.length === 6, 'a second release sends nothing');
 }
 
-console.log('— approvals: scheduled for 7 AM, released once; admin-only "Send now" —');
+console.log('— approvals: scheduled for 9 AM, released once; admin-only "Send now" —');
 world();
 {
   const q = async (id) => C.queueApproval({ id, kind: 'thank_you', pid: 'PJ1', jobName: 'Test Reroof', pm: PMREC, to: 'customer@example.test', subject: 'Thank you ' + id, html: '<p>Hi ' + id + '</p>' });
   await q('A0'); await q('A1'); await q('A2'); await q('A3'); await q('A4');
-  at('2026-10-29T23:59:00Z');
+  at('2026-10-29T21:59:00Z');
   let r = await C.approvalAction({ op: 'approve', id: 'A0' }, ADMIN);
-  ok(r.out.ok && r.out.sent && MAIL.length === 1, '6:59 PM: an approval sends at once');
+  ok(r.out.ok && r.out.sent && MAIL.length === 1, '4:59 PM: an approval sends at once');
   at('2026-10-30T03:00:00Z');
   r = await C.approvalAction({ op: 'approve', id: 'A1' }, ADMIN);
-  ok(r.out.ok && r.out.scheduled && !r.out.sent && r.out.say === CQ.SAY && r.out.item.status === 'scheduled' && r.out.releaseAt === '2026-10-30T12:00:00.000Z' && MAIL.length === 1,
-    '10 PM: the approval is recorded and SCHEDULED for 7:00 AM — nothing sent; the answer carries the sentence', r.out);
+  ok(r.out.ok && r.out.scheduled && !r.out.sent && r.out.say === CQ.SAY && r.out.item.status === 'scheduled' && r.out.releaseAt === '2026-10-30T14:00:00.000Z' && MAIL.length === 1,
+    '10 PM: the approval is recorded and SCHEDULED for 9:00 AM — nothing sent; the answer carries the sentence', r.out);
   r = await C.approvalAction({ op: 'approve', id: 'A2' }, ADMIN);
   ok(r.out.scheduled && MAIL.length === 1, '10 PM: a second approval is scheduled too');
   r = await C.approvalAction({ op: 'sendnow', id: 'A2' }, PM);
@@ -251,13 +253,13 @@ world();
   ok(r.out.sent && MAIL.length === 3, 'an admin approving with sendNow (emergency) at 10 PM sends at once');
   r = await C.approvalAction({ op: 'approve', id: 'A4', sendNow: true }, Object.assign({}, PM, { role: 'office' }));
   ok(!r.out.sent && (r.out.scheduled || r.status === 403) && MAIL.length === 3, 'a non-admin\'s sendNow never sends at night', r.out);
-  at('2026-10-30T11:59:00Z');
+  at('2026-10-30T13:59:00Z');
   let rel = await C.releaseScheduled({});
-  ok(rel.quiet && MAIL.length === 3, '6:59 AM: nothing yet');
-  at('2026-10-30T12:00:00Z');
+  ok(!rel.sent && MAIL.length === 3, '8:59 AM: nothing yet');
+  at('2026-10-30T14:00:00Z');
   const rep = await REL._t.runRelease({});
   const sentNow = MAIL.slice(3).map(m => m.subject);
-  ok(rep.approvals.sent >= 1 && sentNow.filter(x => /Thank you A1/.test(x)).length === 1 && aq().find(x => x.id === 'A1').status === 'sent', '7:00 AM: the scheduled approval goes, once', { rep, sentNow });
+  ok(rep.approvals.sent >= 1 && sentNow.filter(x => /Thank you A1/.test(x)).length === 1 && aq().find(x => x.id === 'A1').status === 'sent', '9:00 AM: the scheduled approval goes, once', { rep, sentNow });
   const n = MAIL.length;
   rel = await C.releaseScheduled({});
   ok(rel.sent === 0 && MAIL.length === n, 'a second release sends nothing');
