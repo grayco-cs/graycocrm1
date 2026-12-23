@@ -86,6 +86,7 @@ try {
   await home(P); await P.page().evaluate(() => window._gcPhotos.open('P1', { camera: true })); await sleep(1500);
   if (!(await P.page().locator('#gcu-capf').count())) await P.page().locator('#gcuOv [data-a=camera]').first().click();
   await sleep(1000); await P.page().locator('#gcu-capf').setInputFiles({ name: 'fa.png', mimeType: 'image/png', buffer: PNG });
+  await H.waitFor(P, () => !!document.querySelector('[data-gc-custq-ok]'), null, 15000); await P.page().evaluate(() => { const b = document.querySelector('[data-gc-custq-ok]'); if (b) b.click(); });   /* "Customer can see this photo?" */
   ok(await until(() => (H.cget('gc_photos') || []).some(x => x && x.jobId === 'P1'), 30000) >= 0, 'a photo reached the cloud');
   // ── 2-5: weak signal, then the page is reloaded before the signal is back ──
   await home(P); P.down = true; await sleep(500);

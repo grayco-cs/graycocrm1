@@ -25,7 +25,8 @@ H.ACCOUNTS[OWNER] = { id: 'u-jbown', name: 'Demo Owner', role: 'admin' };
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.1 Mobile/15E148 Safari/604.1';
 /* the phone: an iPhone's user agent; a link the page hands the phone (tel: / sms:) is written down, not followed */
-const PHONE_INIT = `(() => { const d = (o, k, v) => { try { Object.defineProperty(o, k, { get: () => v, configurable: true }); } catch (e) {} };
+const PHONE_INIT = `(() => { try { localStorage.setItem('gc_help_welcomed', '1'); localStorage.setItem('gc_help_welcomed_at', String(Date.now() - 864e5)); } catch (e) {}   /* not the first day: no Welcome card */
+  const d = (o, k, v) => { try { Object.defineProperty(o, k, { get: () => v, configurable: true }); } catch (e) {} };
   d(Navigator.prototype, 'userAgent', ${JSON.stringify(IPHONE)}); d(Navigator.prototype, 'platform', 'iPhone'); d(Navigator.prototype, 'maxTouchPoints', 5);
   window.__jbLinks = [];
   document.addEventListener('click', e => { const a = e.target && e.target.closest && e.target.closest('a[href]'); if (!a) return; const h = a.getAttribute('href') || ''; if (/^(tel|sms|mailto):/i.test(h)) { window.__jbLinks.push(h); e.preventDefault(); } }, true);
