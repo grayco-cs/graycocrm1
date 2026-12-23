@@ -41,10 +41,12 @@ function rescue(){
   }).catch(function(){});
 }
 function sameSite(u){ try { var x = new URL(u || '/', self.location.origin); return x.origin === self.location.origin ? x.href : self.location.origin + '/'; } catch (e) { return self.location.origin + '/'; } }
+var freshen0 = null;
 self.addEventListener('push', function(e){
   var d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { d = { body: e.data ? String(e.data.text()).slice(0, 200) : '' }; }
   var nav = self.navigator || {}, n = typeof d.count === 'number' ? d.count : null;
-  var jobs = [self.registration.showNotification(String(d.title || 'GrayCo CRM').slice(0, 120), { body: String(d.body || 'Tap to open the CRM.').slice(0, 240), tag: String(d.tag || 'gc-staff'), renotify: true,
+  freshen0 = freshen();   /* patch FRESH6: a notification that is sent anyway also brings a new version's files onto the device */
+  var jobs = [freshen0, self.registration.showNotification(String(d.title || 'GrayCo CRM').slice(0, 120), { body: String(d.body || 'Tap to open the CRM.').slice(0, 240), tag: String(d.tag || 'gc-staff'), renotify: true,
     icon: '/gcphotos-192.png', badge: '/gcphotos-192.png', data: { url: sameSite(d.url || d.link) } })];
   if (n != null && nav.setAppBadge) jobs.push(nav.setAppBadge(n).catch(function(){}));
   e.waitUntil(Promise.all(jobs));
@@ -93,6 +95,30 @@ self.addEventListener('fetch', function(e){
   if (u.origin !== self.location.origin || u.search || !GCBRX.test(u.pathname)) return;
   e.respondWith(caches.open(GCB).then(function(c){ return c.match(u.pathname).then(function(hit){ return hit || gcbGet(c, u.pathname); }); }).catch(function(){ return fetch(req); }));
 });
+/* patch FRESH6 (owner 12/23: "after updates they should be … loading … at 6am … not reloading stuff that's already been loaded just new stuff"):
+   a new version is fetched while the CRM is closed — only the files that changed, then the page, kept only when it really is that build.
+   It runs on a push that is being shown anyway and on the browser's own periodic wake (Android / Chrome, app installed); an iPhone has only
+   the first. Nothing about anyone is read: the site's own files. At most every 20 min; not in data-saver mode. */
+var freshAt = 0;
+function freshen(){
+  var nc = self.navigator && self.navigator.connection; if (Date.now() - freshAt < 20 * 60e3 || (nc && nc.saveData)) return Promise.resolve(false);
+  freshAt = Date.now();
+  return caches.open(SHELL).then(function(c){ return readMeta(c).then(function(m){
+    if (!m || !m.build || m.off) return false;
+    return liveBuild(8000).then(function(live){
+      if (!live || live === m.build) return false;
+      return fetch('/gcb/build-' + encodeURIComponent(live) + '.json', { cache: 'no-cache' }).then(function(r){ return r && r.ok ? r.json() : null; }).then(function(j){
+        if (!j || !Array.isArray(j.files) || !j.files.length) return false;
+        return gcbMsg({ gcbPrefetch: j.files }).then(function(){ return fetch(PAGE, { cache: 'no-cache', credentials: 'same-origin' }); }).then(function(r){
+          if (!r || !r.ok || r.status !== 200 || r.redirected) return false;
+          return r.clone().text().then(function(t){ var b = /var BUILD_ID = "([^"]{1,60})"/.exec(t); if (!b || b[1] !== live) return false;
+            return c.put(PAGE, r).then(function(){ return c.put(META, new Response(JSON.stringify({ build: live, at: Date.now(), mode: m.mode, stale: false }), { headers: { 'content-type': 'application/json' } })); }).then(function(){ return true; }); });
+        });
+      });
+    });
+  }); }).catch(function(){ return false; });
+}
+self.addEventListener('periodicsync', function(e){ if (e.tag === 'gc-fresh') e.waitUntil(freshen()); });
 function gcbMsg(d){
   var want = (d.gcbPrefetch || []).filter(function(p){ return GCBRX.test(String(p)); }), keep = d.gcbKeep ? d.gcbKeep.map(String) : null;
   return caches.open(GCB).then(function(c){
@@ -115,6 +141,12 @@ self.addEventListener('fetch', function(e){
       return c.match(PAGE).then(function(hit){ return hit ? { hit: hit, meta: meta } : null; });
     });
   }).catch(function(){ return null; }).then(function(s){
+    /* patch FRESH6: a phone opens at once from the copy it saved in the last 36 hours, without asking anything first; the page looks for a newer
+       version itself, fetches only what changed and is the new version at the next open (or once it is put away). The update's own reload
+       (?gcv=) and an older copy: as before. */
+    if (s && s.meta.mode === 'fast' && !/[?&]gcv=/.test(u.search) && Date.now() - (+s.meta.at || 0) < 36 * 3600e3 && Date.now() >= (+s.meta.at || 0)) {
+      remember(id, { from: 'cache', build: s.meta.build, mode: 'fast', live: s.meta.staleFor || '?', ms: Date.now() - t0 }); return s.hit;
+    }
     if (s && s.meta.mode === 'fast' && !s.meta.stale) {
       /* patch AUTOUPD: the copy only when it IS the live build (or there is no answer: no signal). The owner's iPhone opened a
          3-day-old copy at every launch after a release: nothing asked which build was live before answering. */
@@ -138,7 +170,7 @@ self.addEventListener('fetch', function(e){
 self.addEventListener('message', function(e){
   var d = e.data || {}, src = e.source;
   if (d.gcBuildA !== undefined) { try { if (src && src.id) answered[src.id] = String(d.gcBuildA || '?'); } catch (x) {} return; }   /* patch STALEAPP */
-  if (d.gcbPrefetch || d.gcbKeep) { e.waitUntil(gcbMsg(d)); return; }   /* patch LOADSPLIT */
+  if (d.gcbPrefetch || d.gcbKeep) { e.waitUntil(gcbMsg(d).then(function(){ if (d.gcbId) { try { src && src.postMessage({ gcbDone: d.gcbId }); } catch (x) {} } })); return; }   /* patch LOADSPLIT */
   if (d.gcShellQ) { try { src && src.postMessage({ gcShellA: served[src.id] || { from: 'unknown' } }); } catch (x) {} return; }
   if (d.gcShellOff) {   /* this device turned the saved copy off: empty it, remember "off" */
     e.waitUntil(caches.delete(SHELL).then(function(){ return caches.open(SHELL); }).then(function(c){

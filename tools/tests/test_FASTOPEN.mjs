@@ -29,7 +29,7 @@ ok((page0.match(/<script id="gc-patch-fastopen">/g) || []).length === 1 && page0
   const out = execFileSync('python3', [path.join(build, 'tools', 'patch_FASTOPEN.py'), tmp]).toString(); ok(/already applied/.test(out) && fs.readFileSync(tmp, 'utf8') === page0, 'the patch is idempotent'); fs.unlinkSync(tmp); }
 ok(/req\.method !== 'GET' \|\| req\.mode !== 'navigate'\) return;/.test(sw) && /u\.pathname !== '\/' && u\.pathname !== '\/index\.html'/.test(sw), 'the worker answers only GET page navigations of / and /index.html');
 ok(/addEventListener\('push'/.test(sw) && /notificationclick/.test(sw), 'the worker still shows the phone notifications');
-ok(/if\(!\/\^gc-crm-shell-\/\.test\(n\)\)caches\.delete\(n\)/.test(page0), 'AWAY keeps the saved page (and still empties every other cache)');
+ok(/if\(!\/\^gc-crm-\(shell\|gcb\)-\/\.test\(n\)\)caches\.delete\(n\)/.test(page0), 'AWAY keeps the saved page (and still empties every other cache)');
 ok(/return 'sw-shell';/.test(page0) && /W\._gcFastOpen\.sw\.keep\(n, LIVE\.v\)/.test(page0), 'BOOTWATCH: a saved copy is a cached copy; its update keeps the copy only when it is the live build');
 ok(/if\(h\.updated_at === _pmSeedHeads\[h\.key\]\)/.test(page0) && /if\(DT\.has\(k\)\)\{ _pmStat\.mismatch\+\+/.test(page0) && page0.indexOf('<script id="gc-patch-fastopen-dirty">') < page0.indexOf('<script id="gc-patch-bootsafe">'), 'marks: a kept list is skipped only with the exact cloud stamp and no write here since (the write watch runs before the app)');
 

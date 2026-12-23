@@ -82,6 +82,7 @@
     try { if (NAV.serviceWorker && NAV.serviceWorker.getRegistrations) jobs.push(NAV.serviceWorker.getRegistrations().then(function(rs){
       return Promise.all(rs.map(function(w){ var u = ''; try { u = s((w.active || w.waiting || w.installing || {}).scriptURL); } catch (e) {} return /\/crm-push-sw\.js(\?|$)/.test(u) ? null : w.unregister(); })); })); } catch (e) {}
     try { if (typeof caches !== 'undefined' && caches.keys) jobs.push(caches.keys().then(function(k){ return Promise.all(k.map(function(n){
+      if (/^gc-crm-gcb-/.test(n)) return null;   /* patch FRESH6: the script files are named by their content: never old, never thrown away here */
       if (/^gc-crm-shell-/.test(n) && W._gcFastOpen && W._gcFastOpen.sw && W._gcFastOpen.sw.keep) return W._gcFastOpen.sw.keep(n, LIVE.v);   /* patch FASTOPEN */
       return caches.delete(n); })); })); } catch (e) {}
     var go = false, reload = function(){
@@ -224,10 +225,29 @@
     if (Date.now() - Math.max(U.act || 0, U.vis || 0) > 180000) return '';   /* patch QUIETCRM: any screen, 3 idle minutes (an open form / unsaved text was ruled out above) */
     var m = /^desk (.*)$/.exec(fs); return m && HOME_V.test(m[1]) ? '' : 'not a main screen (' + fs + ')';
   };
+  /* patch FRESH6: put away (a phone 15 s, a computer 10 min; 1 – 6 AM Central: 2 min) is the best moment there is, and at night also a locked screen */
+  var hidAt = D.visibilityState === 'hidden' ? Date.now() : 0;
+  var night = function(){ try { var h = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date()) % 24; return h >= 1 && h < 6; } catch (e) { return false; } };
+  var away = function(t){ return !!hidAt && t - hidAt >= (night() ? CFG.night : kind() === 'pc' ? CFG.awayPc : CFG.awayPhone); };
+  CFG.night = CFG.night || 120000; CFG.awayPc = CFG.awayPc || 600000; CFG.awayPhone = CFG.awayPhone || 15000; CFG.young = CFG.young || 180000;
+  try { D.addEventListener('visibilitychange', function(){ hidAt = D.visibilityState === 'hidden' ? Date.now() : 0; if (hidAt && autoT0 && !going) sched(Math.min(night() ? CFG.night : 1e9, kind() === 'pc' ? CFG.awayPc : CFG.awayPhone) + 300); else if (!hidAt && autoT0 && !going) sched(500); }); } catch (e) {}
+  /* at most a day behind, and usable: it can wait for a quiet moment */
+  var dayNo = function(v){ var m = /(\d{4}-\d\d-\d\d)/.exec(s(v)); return m ? Date.parse(m[1]) / 864e5 : 0; };
+  var young = function(){ var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 20000); };
+  /* the new version's files come first (FASTOPEN keeps them): the reload then downloads nothing. 4 min at most, three tries */
+  var prepV = '', prepAt = 0, prepOk = false, prepN = 0;
+  var ready = function(){
+    try {
+      var F = W._gcFastOpen && W._gcFastOpen.sw; if (!F || !F.refresh || !(NAV.serviceWorker && NAV.serviceWorker.controller)) return true;
+      var t = Date.now(); if (prepV !== LIVE.v) { prepV = LIVE.v; prepAt = 0; prepN = 0; prepOk = false; }
+      if (!prepOk && prepN < 3 && t - prepAt > 60000) { if (!hidAt && kind() !== 'pc' && ms() < 30000) return false; prepAt = t; prepN++; var v = prepV; F.refresh('update').then(function(ok){ if (ok && v === prepV) prepOk = true; }, function(){}); }
+      return prepOk || (prepN >= 3 && t - prepAt > 60000);
+    } catch (e) { return true; }
+  };
   var whyBusy = function(){
     try {
-      var t = Date.now();
-      if (D.visibilityState === 'hidden') return 'hidden';
+      var t = Date.now(), aw = away(t);
+      if (D.visibilityState === 'hidden' && !aw) return 'hidden';
       var fr = front(t);   /* patch AUTOUPD: just opened / back to the front: no wait for idle minutes */
       if (U.picker || (U.file && t - U.file < CFG.file)) return 'file picker';
       for (var k in U.fly) { if (t - U.fly[k] < 300000) return 'saving'; delete U.fly[k]; }
@@ -235,21 +255,23 @@
       /* a save that failed is kept on this computer (IndexedDB) and sent again by the new copy; only one being retried right now, while
          signed in, waits — for 10 min at most (a write the stale gate held, a refused one, never: that would wait for good) */
       if (authed() && t - (autoT0 || t) < 600000 && W._gcUnsent && W._gcUnsent().some(function(x){ return x && !/held/i.test(s(x.why)) && !/^(401|403|413)$/.test(s(x.status)) && t - (+x.at || 0) < 60000; })) return 'not sent yet';
-      if (!fr && U.act && t - U.act < Math.max(CFG.act, CFG.idle)) return 'in use';
+      if (!fr && !aw && U.act && t - U.act < Math.max(CFG.act, CFG.idle)) return 'in use';
       if (t - Math.max(lastType, lastKey) < 3000) return 'typing';
-      if (!fr && t - U.vis < CFG.idle && (U.act || B.m.paint != null) && U.vis > T0 + 1000) return 'just back on screen';
+      if (!fr && !aw && t - U.vis < CFG.idle && (U.act || B.m.paint != null) && U.vis > T0 + 1000) return 'just back on screen';
       var a = D.activeElement;
       if (a && a !== D.body && ((/^(INPUT|TEXTAREA)$/.test(a.tagName) && s(a.value).trim()) || (a.isContentEditable && s(a.textContent).trim()))) return 'editing';
       var sh = sheet(); if (sh) return 'open: ' + sh;
       if (W.__GC_FORM_OPEN__ === true && !gateUp()) return 'a form is open';   /* (the sign-in screen's own focused box is no form) */
       var un = unsaved(); if (un) return 'unsaved: ' + un;
-      return fr ? '' : screenOk();
+      if (fr) return '';
+      if (young()) { if (!aw && !gateUp() && t - Math.max(T0, U.act || 0, U.vis || 0) < CFG.young) return 'waits for a quiet moment'; if (!ready()) return 'getting the new version'; }
+      return aw && (night() || kind() === 'pc') ? '' : screenOk();
     } catch (e) { return 'error'; }
   };
   whyImpl = whyBusy;
   var showPill = function(){};   /* patch QUIETCRM: no pill, it updates by itself */
   var saveEp = -1, saveUntil = 0;   /* a save on its way when the window opened: it is waited for (at most 20 s more) */
-  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
+  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && !young() && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
   var flushedAt = 0;
   var flush = function(){
     var t = Date.now(); if (t - flushedAt < 5000) return; flushedAt = t; B.flush = ms();
@@ -259,7 +281,7 @@
   var sched = function(wait){ var g = ++gen; autoT = NST.call(W, function(){ if (g === gen) tick(); }, wait); };
   var tick = function(){
     autoT = null; autoN++;
-    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why;
+    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why; if (why && young()) ready();   /* patch FRESH6: fetched meanwhile */
     if (!why) {
       B.autoUpd = ms(); if (fr) B.fg = ms(); dirty = true; autoToast(); going = true;
       /* looked at again just before the reload: a sheet or typing in that moment stops it */
@@ -291,6 +313,18 @@
       t.textContent = 'Updating…'; (D.body || H).appendChild(t); NST.call(W, function(){ try { t.remove(); } catch (e) {} }, 4000); } catch (e) {}
   };
   autoImpl = autoUpdate;
+  /* once a night, at this device's own minute (1:00 – 5:30 AM Central), asked by the page's own once-a-minute version check: → true when it is time to look */
+  W._gcNightLook = function(){
+    try {
+      if (!night()) return false; var k = 'gc_night_look', o = {}; try { o = JSON.parse(get(k) || '{}') || {}; } catch (e) {}
+      if (!(o.m >= 0 && o.m < 270)) o.m = Math.floor(Math.random() * 270);
+      var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: 'numeric', hour12: false, day: 'numeric' }).formatToParts(new Date()), g = {}; f.forEach(function(x){ g[x.type] = +x.value; });
+      if (o.d === g.day || (g.hour % 24 - 1) * 60 + g.minute < o.m) { set(k, JSON.stringify(o)); return false; }
+      o.d = g.day; set(k, JSON.stringify(o));
+      checkImpl(false); try { if (typeof W._gcPullNow === 'function') W._gcPullNow(); } catch (e) {}   /* the changes since the last pull, so the morning has nothing to wait for */
+      return true;
+    } catch (e) { return false; }
+  };
   checkImpl = function(resumed){
     return fetchLive().then(function(live){
       var mine = B.build = s(W.__GC_BUILD_ID__ || B.build).slice(0, 40);

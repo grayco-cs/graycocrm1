@@ -29,15 +29,20 @@ try {
   let back = page.replace(/<script id="gc-gcb-loader">[\s\S]*?<\/script>\n/, '').replace(/<script id="gc-late-gate">[\s\S]*?<\/script>\n/, '');
   let bad = 0, srcUrls = 0;
   back = back.replace(/<script src="\/gcb\/([0-9a-f]{20})\.js" onerror="__gcbFail\(this\)"><\/script>/g, (m0, h) => {
-    const body = fs.readFileSync(path.join(o1, 'gcb', h + '.js'), 'utf8'); const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(body); if (!mm) { bad++; return ''; } const mk = JSON.parse(mm[1]); srcUrls += (mk.match(/\n\/\/# sourceURL=\/index\.html\?gcbL=\d+<\/script/g) || []).length; return mk.replace(/\n\/\/# sourceURL=\/index\.html\?gcbL=\d+(?=<\/script)/g, '');
+    const body = fs.readFileSync(path.join(o1, 'gcb', h + '.js'), 'utf8'); const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(body); if (!mm) { bad++; return ''; } const mk = JSON.parse(mm[1]); srcUrls += (mk.match(/\n\/\/# sourceURL=\/index\.html\?gcbL=x[0-9a-f]{8}<\/script/g) || []).length; return mk.replace(/\n\/\/# sourceURL=\/index\.html\?gcbL=x[0-9a-f]{8}(?=<\/script)/g, '');
   });
   /* patch LOADLEAN: the build first makes its start-up changes (tools/build_lean.mjs); put back, the page is the source with exactly those */
   const LN = (await import(pathToFileURL(path.join(repo, 'tools/build_lean.mjs')).href)).lean(src);
   ok(!bad && back === LN.html, 'each file\'s markup put back in place of its <script src> gives exactly the source index.html (with the LOADLEAN changes: ' + LN.done.join(', ') + ')', bad ? { bad } : (back === LN.html ? undefined : { at: [...back].findIndex((c, i) => c !== LN.html[i]) }));
-  ok(srcUrls > 1000 && (() => { /* FWSPLIT: each moved script names the index.html line it starts on */ const lines = src.split('\n'); let n = 0, wrong = 0;
-      for (const f of files) { const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(fs.readFileSync(path.join(o1, 'gcb', f), 'utf8')); if (!mm) continue; const rx2 = /<script\b[^>]*>((?:(?!<\/script)[\s\S])*?)\n\/\/# sourceURL=\/index\.html\?gcbL=(\d+)<\/script/g; let r;
-        while ((r = rx2.exec(JSON.parse(mm[1])))) { n++; if ((lines[+r[2] - 1] || '').indexOf(r[1].split('\n')[0]) < 0) wrong++; } }
-      return n === srcUrls && !wrong; })(), 'FWSPLIT: ' + srcUrls + ' moved scripts end with "//# sourceURL=/index.html?gcbL=<line>", each the index.html line they start on');
+  ok(srcUrls > 1000 && (() => { /* FWSPLIT: each moved script names the index.html line it starts on */ const lines = src.split('\n'), L = JSON.parse((/W\.__gcbL=(\{[^}]*\})/.exec(page) || [])[1] || '{}'); let n = 0, wrong = 0;
+      for (const f of files) { const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(fs.readFileSync(path.join(o1, 'gcb', f), 'utf8')); if (!mm) continue; const rx2 = /<script\b[^>]*>((?:(?!<\/script)[\s\S])*?)\n\/\/# sourceURL=\/index\.html\?gcbL=(x[0-9a-f]{8})<\/script/g; let r;
+        while ((r = rx2.exec(JSON.parse(mm[1])))) { n++; if ((lines[+L[r[2]] - 1] || '').indexOf(r[1].split('\n')[0]) < 0) wrong++; } }
+      return n === srcUrls && !wrong; })(), 'FWSPLIT: ' + srcUrls + ' moved scripts end with "//# sourceURL=/index.html?gcbL=x<hash>", and the page says on which index.html line each starts');
+  /* patch FRESH6 (owner 12/23: "not reloading stuff that's already been loaded just new stuff"): a small change renames only the file it is in */
+  { const o3 = fs.mkdtempSync(path.join(os.tmpdir(), 'gcb3-')), o4 = path.join(o3, 'out'); fs.mkdirSync(path.join(o3, 'tools')); for (const f of fs.readdirSync(path.join(repo, 'tools')).filter(f => /^(build_split|build_lean|lateboot)/.test(f))) fs.copyFileSync(path.join(repo, 'tools', f), path.join(o3, 'tools', f));
+    fs.copyFileSync(path.join(repo, 'version.txt'), path.join(o3, 'version.txt')); const at = src.indexOf('<script id="gc-patch-', Math.floor(src.length * 0.3)), nl = src.indexOf('\n', src.indexOf('>', at)) + 1; fs.writeFileSync(path.join(o3, 'index.html'), src.slice(0, nl) + '/* a line more */\n\n\n' + src.slice(nl));
+    execFileSync(process.execPath, [path.join(o3, 'tools/build_split.mjs'), '--out', o4]); const had = new Set(files), now = fs.readdirSync(path.join(o4, 'gcb')).filter(f => /^[0-9a-f]{20}\.js$/.test(f)), nu = now.filter(f => !had.has(f));
+    ok(nu.length >= 1 && nu.length <= 2, 'three lines added in one script: ' + nu.length + ' of ' + now.length + ' files get a new name (was: every file after it)', nu.length); fs.rmSync(o3, { recursive: true, force: true }); }
   ok(LN.done.length === 3 && !LN.skipped.length, 'LOADLEAN: all three changes found exactly once (estHTML, sheetjs, reactfb)', LN);
   ok(LN.html.indexOf("var _estHTML=decodeURIComponent(escape(atob('") < 0 && LN.html.indexOf('_estHTML=decodeURIComponent(escape(atob(_estB64))') > 0, 'LOADLEAN: the builder screen is decoded on first use');
   ok(/var _p=\/\\\(###\\\) ###\\\\\?-####\/,__gcXL=null;function __gcXLload\(\)\{/.test(LN.html) && LN.html.indexOf('const Zc=()=>Promise.resolve().then(__gcXLload)') > 0, 'LOADLEAN: SheetJS is set up on its first ask; _p stays outside');
@@ -102,7 +107,7 @@ try {
   const c = path.join(tmp, 'c.html'); fs.writeFileSync(c, src);
   let out = ''; try { out = execFileSync('python3', ['-B', path.join(repo, 'tools/patch_LOADSPLIT.py'), c], { encoding: 'utf8' }); } catch (e) { out = String(e.stdout || '') + String(e.stderr || e); }
   ok(/already patched/.test(out) && fs.readFileSync(c, 'utf8') === src, 'a second run says "already patched" and changes nothing', out.slice(0, 200));
-  ok((src.match(/__GC_PATCH_LOADSPLIT__/g) || []).length === 1 && /W\.__gcbKept\) W\.__gcbKept\(live\)/.test(src), 'index.html: the LOADSPLIT page script once, FASTOPEN keeps a new build\'s files with its page');
+  ok((src.match(/__GC_PATCH_LOADSPLIT__/g) || []).length === 1 && /W\.__gcbKept \? W\.__gcbKept\(live\)/.test(src), 'index.html: the LOADSPLIT page script once, FASTOPEN keeps a new build\'s files with its page');
   const toml = fs.readFileSync(path.join(repo, 'netlify.toml'), 'utf8'), hdr = fs.readFileSync(path.join(repo, '_headers'), 'utf8'), gi = fs.readFileSync(path.join(repo, '.gitignore'), 'utf8');
   ok(/\[build\][^[]*command = "node tools\/build_split\.mjs --deploy"/.test(toml), 'netlify.toml: the deploy runs the split');
   ok(/\/gcb\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/.test(hdr), '_headers: /gcb/* immutable for a year');

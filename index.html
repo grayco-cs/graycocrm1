@@ -241,7 +241,7 @@ try {
   /* ── 1. page errors and unhandled rejections ── */
   /* the CRM's published page runs most of index.html from /gcb/ files; each such script names the index.html line it starts on
      ("…/index.html?gcbL=<line>", tools/build_split.mjs): the line reported is the line in index.html */
-  function lineAt(u, l){ var m = /[?&]gcbL=(\d{1,7})(?![\d])/.exec(s(u)); return m && l > 0 ? +m[1] + l - 1 : l; }
+  function lineAt(u, l){ var m = /[?&]gcbL=(\d{1,7}|x[0-9a-f]{8})(?![\da-f])/.exec(s(u)), a = m ? (m[1].charAt(0) === 'x' ? +((root && root.__gcbL) || {})[m[1]] || 0 : +m[1]) : 0; return a && l > 0 ? a + l - 1 : l; }   /* patch FRESH6: x<hash> → the page's list of lines */
   function frameOf(st){ var m = /((?:https?:)?\/\/[^\s()]+|\/[^\s():]+\.(?:js|html|mjs)[^\s():]*):(\d+):(\d+)/.exec(s(st)); return m ? { f: CORE.fileOf(m[1], host), l: lineAt(m[1], +m[2]), c: +m[3] } : null; }
   try { W.addEventListener('error', function(ev){
     try {
@@ -407,6 +407,7 @@ try {
     set: function(o){ try { if (o && typeof o === 'object') { if (o.app) CTX.app = s(o.app); if (o.role) CTX.role = s(o.role); if (o.view != null) CTX.view = s(o.view); if (o.ready) CTX.ready = true; } } catch (e) {} },
     state: function(){ return { app: app(), role: role(), view: view(), build: build(), queued: QN, sent: sentN, usableAt: usableAt, log: log.slice() }; },
     on: function(fn){ try { if (typeof fn === 'function' && LIS.length < 5) LIS.push(fn); } catch (e) {} },   /* patch CRMWATCH: fn({ k, m, s }, fromTimer) for every problem */
+    add: function(it){ add(it); },   /* patch DATALOAD: a page's own finding (counts only, scrubbed like every other) */
     queue: function(){ return Object.keys(Q).map(function(k){ var q = Q[k]; return { k: q.k, m: q.m, n: q.n }; }); },
     core: CORE
   };
@@ -4812,6 +4813,7 @@ try {
     try { if (NAV.serviceWorker && NAV.serviceWorker.getRegistrations) jobs.push(NAV.serviceWorker.getRegistrations().then(function(rs){
       return Promise.all(rs.map(function(w){ var u = ''; try { u = s((w.active || w.waiting || w.installing || {}).scriptURL); } catch (e) {} return /\/crm-push-sw\.js(\?|$)/.test(u) ? null : w.unregister(); })); })); } catch (e) {}
     try { if (typeof caches !== 'undefined' && caches.keys) jobs.push(caches.keys().then(function(k){ return Promise.all(k.map(function(n){
+      if (/^gc-crm-gcb-/.test(n)) return null;   /* patch FRESH6: the script files are named by their content: never old, never thrown away here */
       if (/^gc-crm-shell-/.test(n) && W._gcFastOpen && W._gcFastOpen.sw && W._gcFastOpen.sw.keep) return W._gcFastOpen.sw.keep(n, LIVE.v);   /* patch FASTOPEN */
       return caches.delete(n); })); })); } catch (e) {}
     var go = false, reload = function(){
@@ -4935,30 +4937,48 @@ try {
     if (Date.now() - Math.max(U.act || 0, U.vis || 0) > 180000) return '';   /* patch QUIETCRM: any screen, 3 idle minutes (an open form / unsaved text was ruled out above) */
     var m = /^desk (.*)$/.exec(fs); return m && HOME_V.test(m[1]) ? '' : 'not a main screen (' + fs + ')';
   };
+  var hidAt = D.visibilityState === 'hidden' ? Date.now() : 0;
+  var night = function(){ try { var h = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date()) % 24; return h >= 1 && h < 6; } catch (e) { return false; } };
+  var away = function(t){ return !!hidAt && t - hidAt >= (night() ? CFG.night : kind() === 'pc' ? CFG.awayPc : CFG.awayPhone); };
+  CFG.night = CFG.night || 120000; CFG.awayPc = CFG.awayPc || 600000; CFG.awayPhone = CFG.awayPhone || 15000; CFG.young = CFG.young || 180000;
+  try { D.addEventListener('visibilitychange', function(){ hidAt = D.visibilityState === 'hidden' ? Date.now() : 0; if (hidAt && autoT0 && !going) sched(Math.min(night() ? CFG.night : 1e9, kind() === 'pc' ? CFG.awayPc : CFG.awayPhone) + 300); else if (!hidAt && autoT0 && !going) sched(500); }); } catch (e) {}
+  var dayNo = function(v){ var m = /(\d{4}-\d\d-\d\d)/.exec(s(v)); return m ? Date.parse(m[1]) / 864e5 : 0; };
+  var young = function(){ var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 20000); };
+  var prepV = '', prepAt = 0, prepOk = false, prepN = 0;
+  var ready = function(){
+    try {
+      var F = W._gcFastOpen && W._gcFastOpen.sw; if (!F || !F.refresh || !(NAV.serviceWorker && NAV.serviceWorker.controller)) return true;
+      var t = Date.now(); if (prepV !== LIVE.v) { prepV = LIVE.v; prepAt = 0; prepN = 0; prepOk = false; }
+      if (!prepOk && prepN < 3 && t - prepAt > 60000) { if (!hidAt && kind() !== 'pc' && ms() < 30000) return false; prepAt = t; prepN++; var v = prepV; F.refresh('update').then(function(ok){ if (ok && v === prepV) prepOk = true; }, function(){}); }
+      return prepOk || (prepN >= 3 && t - prepAt > 60000);
+    } catch (e) { return true; }
+  };
   var whyBusy = function(){
     try {
-      var t = Date.now();
-      if (D.visibilityState === 'hidden') return 'hidden';
+      var t = Date.now(), aw = away(t);
+      if (D.visibilityState === 'hidden' && !aw) return 'hidden';
       var fr = front(t);   /* patch AUTOUPD: just opened / back to the front: no wait for idle minutes */
       if (U.picker || (U.file && t - U.file < CFG.file)) return 'file picker';
       for (var k in U.fly) { if (t - U.fly[k] < 300000) return 'saving'; delete U.fly[k]; }
       if (W._gcSending && W._gcSending().length) return 'uploading';
       if (authed() && t - (autoT0 || t) < 600000 && W._gcUnsent && W._gcUnsent().some(function(x){ return x && !/held/i.test(s(x.why)) && !/^(401|403|413)$/.test(s(x.status)) && t - (+x.at || 0) < 60000; })) return 'not sent yet';
-      if (!fr && U.act && t - U.act < Math.max(CFG.act, CFG.idle)) return 'in use';
+      if (!fr && !aw && U.act && t - U.act < Math.max(CFG.act, CFG.idle)) return 'in use';
       if (t - Math.max(lastType, lastKey) < 3000) return 'typing';
-      if (!fr && t - U.vis < CFG.idle && (U.act || B.m.paint != null) && U.vis > T0 + 1000) return 'just back on screen';
+      if (!fr && !aw && t - U.vis < CFG.idle && (U.act || B.m.paint != null) && U.vis > T0 + 1000) return 'just back on screen';
       var a = D.activeElement;
       if (a && a !== D.body && ((/^(INPUT|TEXTAREA)$/.test(a.tagName) && s(a.value).trim()) || (a.isContentEditable && s(a.textContent).trim()))) return 'editing';
       var sh = sheet(); if (sh) return 'open: ' + sh;
       if (W.__GC_FORM_OPEN__ === true && !gateUp()) return 'a form is open';   /* (the sign-in screen's own focused box is no form) */
       var un = unsaved(); if (un) return 'unsaved: ' + un;
-      return fr ? '' : screenOk();
+      if (fr) return '';
+      if (young()) { if (!aw && !gateUp() && t - Math.max(T0, U.act || 0, U.vis || 0) < CFG.young) return 'waits for a quiet moment'; if (!ready()) return 'getting the new version'; }
+      return aw && (night() || kind() === 'pc') ? '' : screenOk();
     } catch (e) { return 'error'; }
   };
   whyImpl = whyBusy;
   var showPill = function(){};   /* patch QUIETCRM: no pill, it updates by itself */
   var saveEp = -1, saveUntil = 0;   /* a save on its way when the window opened: it is waited for (at most 20 s more) */
-  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
+  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && !young() && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
   var flushedAt = 0;
   var flush = function(){
     var t = Date.now(); if (t - flushedAt < 5000) return; flushedAt = t; B.flush = ms();
@@ -4968,7 +4988,7 @@ try {
   var sched = function(wait){ var g = ++gen; autoT = NST.call(W, function(){ if (g === gen) tick(); }, wait); };
   var tick = function(){
     autoT = null; autoN++;
-    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why;
+    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why; if (why && young()) ready();   /* patch FRESH6: fetched meanwhile */
     if (!why) {
       B.autoUpd = ms(); if (fr) B.fg = ms(); dirty = true; autoToast(); going = true;
       NST.call(W, function(){
@@ -4999,6 +5019,17 @@ try {
       t.textContent = 'Updating…'; (D.body || H).appendChild(t); NST.call(W, function(){ try { t.remove(); } catch (e) {} }, 4000); } catch (e) {}
   };
   autoImpl = autoUpdate;
+  W._gcNightLook = function(){
+    try {
+      if (!night()) return false; var k = 'gc_night_look', o = {}; try { o = JSON.parse(get(k) || '{}') || {}; } catch (e) {}
+      if (!(o.m >= 0 && o.m < 270)) o.m = Math.floor(Math.random() * 270);
+      var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: 'numeric', hour12: false, day: 'numeric' }).formatToParts(new Date()), g = {}; f.forEach(function(x){ g[x.type] = +x.value; });
+      if (o.d === g.day || (g.hour % 24 - 1) * 60 + g.minute < o.m) { set(k, JSON.stringify(o)); return false; }
+      o.d = g.day; set(k, JSON.stringify(o));
+      checkImpl(false); try { if (typeof W._gcPullNow === 'function') W._gcPullNow(); } catch (e) {}   /* the changes since the last pull, so the morning has nothing to wait for */
+      return true;
+    } catch (e) { return false; }
+  };
   checkImpl = function(resumed){
     return fetchLive().then(function(live){
       var mine = B.build = s(W.__GC_BUILD_ID__ || B.build).slice(0, 40);
@@ -6950,7 +6981,7 @@ function v2Read(input, init, u){
   /* the builder's store, asked for by name: the same records from "estimates", in the builder's shape (JSON text) */
   var u2 = u.replace(/([?&]key=eq\.)[^&]*/, '$1' + EST);
   var req = typeof input === 'string' ? u2 : (function(){ try { return new Request(u2, input); } catch (e) { return u2; } })();
-  return NET(req, init).then(function(r){
+  return valueFetch(req, init, u2).then(function(r){   /* patch DATALOAD: the kept estimates serve this too */
     if (!r || !r.ok) return r;
     return r.clone().json().then(function(rows){
       if (!Array.isArray(rows)) return r;
@@ -7006,73 +7037,155 @@ function remember(id, r){
   if (memo.size >= MAX_CACHE) { var first = memo.keys().next().value; memo['delete'](first); }
   memo.set(id, { at: Date.now(), r: r });
 }
-/* ── 3. a big row is downloaded again only when it changed ─────────────────────────────
-   A named read of rows with their values (key=eq. / key=in.): the first big answer (>= 50 KB) is kept with the
-   rows' time stamps; the next identical read first asks for the stamps only (key + updated_at, a few bytes) and,
-   when every stamp is the same, answers from the kept copy. A write of one of those keys from this page drops
-   the copy; a copy is never older than 10 minutes. */
-var VC = new Map(), VC_TTL = 6 * 3600e3, VC_MIN = 50000, VC_MAX = 16e6, vcBytes = 0;   /* patch QUIET: 10 min -> 6 h (the stamps decide) */
-function valueRead(u){
-  var q = qs(u); if (!q || /(?:^|&)(updated_at|limit|offset|order)=/.test(q)) return false;
-  if (!/(?:^|&)key=(eq|in)\./.test(q) || /(?:^|&)key=(like|ilike)\./.test(q)) return false;
-  var sel = (/(?:^|&)select=([^&]*)/.exec(q) || [])[1]; sel = sel == null ? '*' : dec(sel);
-  return sel === '*' || /\bvalue\b/.test(sel);
+/* ── 3. a big row is downloaded again only when it changed (patch DATALOAD, owner 12/23: "we shouldn't be … redownloading things 77
+   times; we should have a safeguard for that"; tools/patch_DATALOAD.py) ─────────────────────────────
+   Every reader of the page asks for the same few big lists in its own words (value only, with the stamp, several lists at once …).
+   The copies are kept by KEY, not by address: once a version of a list is on this page, no reader downloads that version again.
+     · a named read of rows with their values (key=eq. / key=in., nothing else) asks for the rows' stamps first (key + updated_at, a
+       few bytes); rows whose stamp is the kept one are answered from the kept copy, only the others are downloaded;
+     · the stamps are asked on EVERY read of a list kept here, so an answer is never older than the database;
+     · a list that is on its way down is waited for (a few seconds at most), not started a second time beside it;
+     · what the live feed brings (a whole row with its stamp) counts as downloaded;
+     · a write that carries its stamp needs no clean-up here (the stamp in the cloud is a new one then); a write without one drops the copy;
+       rows under 50 KB are not kept; a copy is never older than 6 hours.
+   THE SAFEGUARD: M counts the full downloads of each list and the megabytes of the last hour. Over CAP_N downloads of one list or
+   CAP_MB in an hour, the background pulls (not a save, not a screen's own read) take that list at most once a minute, over twice
+   the cap once every 3 minutes — other people's saves still come over the live feed at once — and ONE quiet problem report goes to 🩺 App problems (counts only). */
+var PHONE = false; try { PHONE = /iPhone|iPod|Android.+Mobile/i.test(String(navigator.userAgent || '')); } catch (e) {}
+var VC = new Map(), VC_TTL = 6 * 3600e3, VC_MIN = 50000, VC_MAX = PHONE ? 16e6 : 40e6, vcBytes = 0, SMALL = {}, BATCH = [], FL = {};
+var HOUR = 3600e3, CAP_N = 20, CAP_MB = 60, M = { n: 0, mb: 0, total: 0, by: {}, log: [], slowed: 0, told: false };
+function mPrune(){ var t = Date.now() - HOUR; while (M.log.length && M.log[0][0] < t) M.log.shift(); }
+function mNote(ks, bytes){
+  M.n++; M.total += bytes; M.log.push([Date.now(), ks, bytes]); if (M.log.length > 4000) M.log.shift();
+  ks.forEach(function(k){ M.by[k] = (M.by[k] || 0) + 1; });
 }
-function stampUrl(u){
-  var i = u.indexOf('?'), base = u.slice(0, i), parts = u.slice(i + 1).split('&').filter(function(x){ return !/^select=/.test(x); });
-  parts.push('select=key,updated_at'); return base + '?' + parts.join('&');
+function mHour(k){ mPrune(); var n = 0, b = 0, last = 0; for (var i = 0; i < M.log.length; i++) { var x = M.log[i]; b += x[2]; if (k && x[1].indexOf(k) >= 0 && (x[1].length === 1 || !SMALL[k])) { n++; last = x[0]; } } return { n: n, mb: b / 1e6, last: last }; }
+/* may a background pull take this list now? (the sync asks; a list it leaves out stays "changed" and is taken at the next pull) */
+function mSlow(k, n0){
+  try {
+    if (SMALL[k]) return false;
+    var h = mHour(k), over = Math.max(h.n / CAP_N, h.mb / CAP_MB); if (over < 1 || !h.last) return false;
+    if (!M.told) { M.told = true; try { if (W._gcFieldWatch && W._gcFieldWatch.add) W._gcFieldWatch.add({ k: 'slow', m: 'data: ' + (h.n >= CAP_N ? 'one list read whole ' + CAP_N + '+ times in an hour (' + String(k).replace(/[^A-Za-z_]/g, '').slice(0, 24) + ')' : 'over ' + CAP_MB + ' MB of lists in an hour'), ms: 0 }); } catch (e) {} }
+    if (Date.now() - h.last < (over >= 2 ? 180e3 : 60e3)) { M.slowed++; return true; }
+  } catch (e) {}
+  return false;
 }
-function sigOf(rows){
-  if (!Array.isArray(rows)) rows = rows && typeof rows === 'object' ? [rows] : null;
-  if (!rows) return null;
-  var out = [];
-  for (var i = 0; i < rows.length; i++) { var r = rows[i]; if (!r || r.key == null || !r.updated_at) return null; out.push(String(r.key) + '@' + String(r.updated_at)); }
-  return out.sort().join('|') || '-';
+/* a plain read of named rows with their values — { base, keys, cols, eq } — or null (left alone) */
+function kvAsk(u){
+  var i = u.indexOf('?'); if (i < 0) return null;
+  var ps = u.slice(i + 1).split('&'), keys = null, cols = null, eq = false;
+  for (var a = 0; a < ps.length; a++) {
+    if (!ps[a]) continue; var j = ps[a].indexOf('='), n = ps[a].slice(0, j), v = dec(ps[a].slice(j + 1));
+    if (n === 'select' && !cols) { cols = v.split(','); if (cols.indexOf('value') < 0 || cols.some(function(c){ return c !== 'key' && c !== 'value' && c !== 'updated_at'; })) return null; }
+    else if (n === 'key' && !keys) {
+      if (v.indexOf('eq.') === 0) { keys = [v.slice(3).replace(/^"|"$/g, '')]; eq = true; }
+      else { var m = /^in\.\((.*)\)$/.exec(v); if (!m) return null; keys = m[1].split(',').map(function(x){ return x.replace(/^"|"$/g, ''); }); }
+      if (keys.some(function(k){ return !k || /["\\()]/.test(k); })) return null;
+    } else return null;
+  }
+  return keys && cols ? { base: u.slice(0, i), keys: keys, cols: cols, eq: eq } : null;
 }
+function kvUrl(q, keys, sel){ return q.base + (q.eq ? '?key=eq.' + encodeURIComponent(keys[0]) : '?key=in.(' + keys.map(function(k){ return '"' + encodeURIComponent(k) + '"'; }).join(',') + ')') + '&select=' + sel; }
+function kvReq(input, u2){ if (typeof input === 'string') return u2; try { return new Request(u2, input); } catch (e) { return u2; } }
+function kvRow(cols, k, val, at){ return '{' + cols.map(function(c){ return '"' + c + '":' + (c === 'key' ? JSON.stringify(k) : c === 'value' ? val : JSON.stringify(at)); }).join(',') + '}'; }
+function kvAns(body, r){ var hh = { 'content-type': 'application/json' }; if (body.length < 20000) hh['content-length'] = String(body.length); try { var cr = r && r.headers.get('content-range'); if (cr) hh['content-range'] = cr; } catch (e) {} return new Response(body, { status: 200, headers: hh }); }
+/* the same moment, however it is written (REST, the live feed) — to the microsecond */
+function tsN(t){ return String(t == null ? '' : t).replace(' ', 'T').replace(/(Z|\+00(:?00)?)$/, '').replace(/(\.\d+)?$/, function(f){ return (f + (f ? '' : '.') + '000000').slice(0, 7); }); }
+function vcDel(k){ var c = VC.get(k); if (c) { vcBytes -= c.n; VC['delete'](k); } }
+function vcRoom(n){ while (vcBytes + n > VC_MAX && BATCH.length) vcBytes -= BATCH.shift().text.length; while (vcBytes + n > VC_MAX && VC.size) vcDel(VC.keys().next().value); }
+function vcPut(k, at, val, obj, n){
+  vcDel(k); n = val != null ? val.length : n; if (!at) return;
+  if (n < VC_MIN) { SMALL[k] = 1; return; } delete SMALL[k]; if (n > VC_MAX / 2) return;
+  vcRoom(n); VC.set(k, { at: tsN(at), val: val, obj: obj, n: n, t: Date.now() }); vcBytes += n;
+}
+/* several rows in one answer: taken apart only when a second reader asks for one of them. Cut where a row starts ({"key":"…","value":)
+   and checked (each piece ends with its stamp, every asked key once); anything unusual is parsed instead */
+function batchSplit(b){
+  var t = b.text.trim(), re = /\{"key":"([^"\\]{1,120})","value":/g, m, cut = [], seen = {}, good = t.charAt(0) === '[' && t.charAt(t.length - 1) === ']';
+  while (good && (m = re.exec(t))) { if (b.keys.indexOf(m[1]) < 0) continue; if (seen[m[1]]) good = false; seen[m[1]] = 1; cut.push([m.index, re.lastIndex, m[1]]); }
+  var rows = [];
+  for (var i = 0; good && i < cut.length; i++) {
+    var end = i + 1 < cut.length ? cut[i + 1][0] : t.length - 1, tail = /,"updated_at":"([^"\\]{10,40})"\}\s*,?\s*$/.exec(t.slice(Math.max(cut[i][1], end - 90), end));
+    if (!tail || (i === 0 && t.slice(1, cut[0][0]).trim())) { good = false; break; }
+    var e2 = end - (t.slice(Math.max(cut[i][1], end - 90), end).length - tail.index); rows.push([cut[i][2], tail[1], t.slice(cut[i][1], e2)]);
+  }
+  if (!good) { rows = []; try { JSON.parse(t).forEach(function(x){ if (x && x.key != null && x.updated_at && 'value' in x) rows.push([String(x.key), x.updated_at, JSON.stringify(x.value)]); }); } catch (e) { rows = []; } }
+  S.splits = (S.splits || 0) + 1;
+  rows.forEach(function(x){ var c = VC.get(x[0]); if (!(c && c.t > b.t)) vcPut(x[0], x[1], x[2]); });
+}
+function kept(k, at){
+  for (var i = 0; i < BATCH.length; i++) if (BATCH[i].keys.indexOf(k) >= 0) { var b = BATCH.splice(i--, 1)[0]; vcBytes -= b.text.length; batchSplit(b); }
+  var c = VC.get(k); if (!c || Date.now() - c.t > VC_TTL || c.at !== tsN(at)) return null;
+  if (c.val == null) { try { c.val = JSON.stringify(c.obj); } catch (e) { vcDel(k); return null; } c.obj = null; }
+  return c.val;
+}
+function holds(k){ if (VC.has(k)) return true; for (var i = 0; i < BATCH.length; i++) if (BATCH[i].keys.indexOf(k) >= 0) return true; return false; }
+function valueRead(u){ return !!kvAsk(u); }
+function vcDrop(keys){
+  if (!keys) { VC.clear(); BATCH = []; vcBytes = 0; return; }
+  keys.forEach(function(k){ vcDel(k); BATCH.forEach(function(b){ var i = b.keys.indexOf(k); if (i >= 0) b.keys.splice(i, 1); }); DROPAT[k] = Date.now(); });
+}
+var DROPAT = {};
 function keysOfUrl(u){
   var q = qs(u), m = /(?:^|&)key=eq\.([^&]*)/.exec(q); if (m) return [dec(m[1]).replace(/^"|"$/g, '')];
   m = /(?:^|&)key=in\.\(([^&]*)\)/.exec(q); return m ? dec(m[1]).split(',').map(function(x){ return x.replace(/^"|"$/g, ''); }) : [];
 }
-function vcDrop(keys){
-  if (!VC.size) return;
-  VC.forEach(function(c, id){ if (!keys || c.keys.some(function(k){ return keys.indexOf(k) >= 0; })) { vcBytes -= c.body.length; VC['delete'](id); } });
-}
 function writtenKeys(u, init){
+  if (init && typeof init.body === 'string' && /"updated_at"\s*:\s*"\d{4}-/.test(init.body.length < 400000 ? init.body : init.body.slice(0, 200) + init.body.slice(-200))) return [];
   var ks = keysOfUrl(u), b = init && init.body;
   if (typeof b === 'string') { var re = /"key"\s*:\s*"([^"]+)"/g, m; while ((m = re.exec(b.slice(0, 200000)))) ks.push(m[1]); }
   return ks.length ? ks : null;
 }
-function stampsNow(input, init, u){
-  var su = stampUrl(u), req = su;
-  if (typeof input !== 'string') { try { req = new Request(su, input); } catch (e) { req = su; } }
-  return NET(req, init).then(function(r){ return r && r.ok ? r.json().then(sigOf, function(){ return null; }) : null; }, function(){ return null; });
+/* the rows' stamps now: [{ key, updated_at }], or null when they cannot be read */
+function stampsNow(input, init, q){
+  return NET(kvReq(input, kvUrl(q, q.keys, 'key,updated_at')), init).then(function(r){ return r && r.ok ? r.json().then(function(x){ return Array.isArray(x) && x.every(function(y){ return y && y.key != null && y.updated_at; }) ? x : null; }, function(){ return null; }) : null; }, function(){ return null; });
 }
-function valueFetch(input, init, u, id){
-  var c = VC.get(id), fresh = c && Date.now() - c.at < VC_TTL;
-  if (c && c.small && fresh) return NET(input, init);             /* a small row: not worth a second request */
-  /* the stamps are asked BEFORE the download (also the first time), so a kept copy is never newer than its stamps;
-     BOOTSAFE: always asked (a few bytes) -- they are the kept copy's signature, the big answer is never parsed here */
-  var pre = stampsNow(input, init, u);
-  return pre.then(function(sig){
-    if (c && fresh && sig && sig === c.sig && c.body != null) {
-      S.validated++; S.savedBytes += c.body.length;
-      var hh = { 'content-type': 'application/json' }; if (c.range) hh['content-range'] = c.range; return new Response(c.body, { status: 200, headers: hh });
-    }
-    return NET(input, init).then(function(r){
-      if (!r || !r.ok || r.status !== 200) return r;
-      return r.clone().text().then(function(t){
-        if (t.length < VC_MIN || t.length > VC_MAX / 2) { if (!VC.has(id) && VC.size < 400) VC.set(id, { at: Date.now(), small: true, body: '', keys: keysOfUrl(u) }); return r; }
-        /* BOOTSAFE: the signature is the stamps asked BEFORE the download (never newer than the body); the old code also
-           JSON.parse'd every answer of 50 KB - 8 MB here (estimates 2.7 MB) -- a second full parse on the main thread */
-        var useSig = sig;
-        var old = VC.get(id); if (old) { vcBytes -= old.body.length; VC['delete'](id); }
-        if (!useSig) { VC.set(id, { at: Date.now(), sig: null, needStamp: true, body: '', keys: keysOfUrl(u) }); return r; }
-        while (vcBytes + t.length > VC_MAX && VC.size) { var k0 = VC.keys().next().value; vcBytes -= VC.get(k0).body.length; VC['delete'](k0); }
-        VC.set(id, { at: Date.now(), sig: useSig, body: t, keys: keysOfUrl(u), range: r.headers.get('content-range') || '' }); vcBytes += t.length;
-        return r;
-      }, function(){ return r; });
+/* the download itself: what comes down is counted and kept (a copy a write of this page overtook meanwhile is not) */
+function down(input, init, q, keys){
+  var t0 = Date.now(), sel = q.eq ? 'value,updated_at' : 'key,value,updated_at', done, fl = { at: t0, p: new Promise(function(res){ done = res; }) };
+  keys.forEach(function(k){ FL[k] = fl; });
+  var end = function(){ keys.forEach(function(k){ if (FL[k] === fl) delete FL[k]; }); done(); };
+  return NET(kvReq(input, kvUrl(q, keys, sel)), init).then(function(r){
+    if (!r || !r.ok || r.status !== 200) { end(); return { r: r }; }
+    return r.text().then(function(t){
+      mNote(keys, t.length); keys = keys.filter(function(k){ return !(DROPAT[k] >= t0); });
+      try {
+        if (q.eq) {
+          var tl = /,"updated_at":("[^"\\]{10,40}"|null)\}\]\s*$/.exec(t.slice(-120)), hd = t.slice(0, 10) === '[{"value":', x = null;
+          if (hd && tl) x = { v: t.slice(10, t.length - (t.slice(-120).length - tl.index)), at: JSON.parse(tl[1]) };
+          else { var js = JSON.parse(t); if (Array.isArray(js) && js[0] && 'value' in js[0]) x = { v: JSON.stringify(js[0].value), at: js[0].updated_at }; }
+          if (x && keys.length) vcPut(keys[0], x.at, x.v);
+          end(); return { r: r, one: x };
+        }
+        if (t.length >= VC_MIN && t.length <= VC_MAX / 2 && keys.length) { keys.forEach(vcDel); vcRoom(t.length); BATCH.push({ text: t, keys: keys.slice(), t: Date.now() }); vcBytes += t.length; while (BATCH.length > 4) vcBytes -= BATCH.shift().text.length; }
+      } catch (e) { S.internalErr++; }
+      end(); return { r: r, t: t };
+    }, function(e){ end(); throw { __gcNet: true, err: e }; });
+  }, function(e){ end(); throw e; });
+}
+function valueFetch(input, init, u){
+  var q = kvAsk(u); if (!q) return NET(input, init);
+  var shape = function(o, rows){   /* rows: kept ones as text; o: what was downloaded */
+    if (o && (!o.r || !o.r.ok || o.r.status !== 200)) return o.r;
+    if (o && q.eq) return kvAns(o.one ? '[' + kvRow(q.cols, q.keys[0], o.one.v, o.one.at) + ']' : '[]', o.r);
+    var inner = o ? o.t.trim().slice(1, -1).trim() : ''; return kvAns('[' + rows.concat(inner ? [inner] : []).join(',') + ']', o && o.r);
+  };
+  var busy = function(ks){ return ks.filter(function(k){ return FL[k] && Date.now() - FL[k].at < 20000 && !SMALL[k]; }); };
+  /* on its way down for another reader: wait for that (a few seconds at most), then look again — its stamp is asked like always */
+  var after = function(ks, n){ S.waited = (S.waited || 0) + 1; return Promise.race([Promise.all(ks.map(function(k){ return FL[k].p; })), new Promise(function(res){ NST.call(W, res, 5000); })]).then(function(){ return go(n + 1); }); };
+  var go = function(n){
+    var b = n < 2 ? busy(q.keys) : []; if (b.length) return after(b, n);
+    if (!q.keys.some(holds)) return down(input, init, q, q.keys).then(function(o){ return shape(o, []); });
+    return stampsNow(input, init, q).then(function(st){
+      if (!st) return NET(input, init);
+      var rows = [], need = [];
+      st.forEach(function(x){ var k = String(x.key), v = kept(k, x.updated_at); if (v == null) need.push(k); else { S.validated++; S.savedBytes += v.length; rows.push(kvRow(q.eq ? q.cols : ['key', 'value', 'updated_at'], k, v, x.updated_at)); } });
+      if (!need.length) return kvAns('[' + rows.join(',') + ']');
+      var b2 = n < 2 ? busy(need) : []; if (b2.length) return after(b2, n);
+      return down(input, init, q, need).then(function(o){ return shape(o, rows); });
     });
-  });
+  };
+  return go(0);
 }
 function shareRead(input, init, u){
   if (init && init.signal) return null;              /* a read that can be cancelled is left alone */
@@ -7084,8 +7197,8 @@ function shareRead(input, init, u){
   var p = inflight.get(id);
   if (p) { S.shared++; return p.then(function(r){ return r.clone(); }); }
   S.net++;
-  var vr = kvOf(u) && valueRead(u) && !hdr(input, init, 'Range');
-  p = (vr ? valueFetch(input, init, u, id) : NET(input, init)).then(function(r){
+  var vr = kvOf(u) && !hdr(input, init, 'Range') && !/pgrst/.test(hdr(input, init, 'Accept')) && valueRead(u);
+  p = (vr ? valueFetch(input, init, u) : NET(input, init)).then(function(r){
     inflight['delete'](id);
     if (r && r.ok && r.status === 200 && small(u, r)) remember(id, r.clone()); else memo['delete'](id);
     return r;
@@ -7125,7 +7238,12 @@ W.fetch = function(input, init){
 };
 try { W.fetch.__gcStorecut = true; } catch (e) {}
 W._gcStoreCut = {
-  state: function(){ return { internalErrors: S.internalErr, v2WritesDropped: S.v2WritesDropped, v2ReadsServed: S.v2ReadsServed, bulkFiltered: S.bulkFiltered, sharedReads: S.shared, hiddenServed: S.hiddenServed, networkReads: S.net, bigReadsUnchanged: S.validated, mbNotDownloaded: Math.round(S.savedBytes / 1e4) / 100, keptCopies: VC.size, remembered: memo.size, hiddenFor: S.hiddenSince ? Date.now() - S.hiddenSince : 0 }; },
+  state: function(){ return { internalErrors: S.internalErr, v2WritesDropped: S.v2WritesDropped, v2ReadsServed: S.v2ReadsServed, bulkFiltered: S.bulkFiltered, sharedReads: S.shared, hiddenServed: S.hiddenServed, networkReads: S.net, bigReadsUnchanged: S.validated, mbNotDownloaded: Math.round(S.savedBytes / 1e4) / 100, keptCopies: VC.size, remembered: memo.size, hiddenFor: S.hiddenSince ? Date.now() - S.hiddenSince : 0, meter: W._gcStoreCut.meter() }; },
+  /* patch DATALOAD: the count of full downloads; slow(key): over the cap, a background pull leaves this list for later; learn(): a row the live feed brought */
+  meter: function(){ var h = mHour(''); return { downloads: M.n, mbThisPage: Math.round(M.total / 1e4) / 100, mbLastHour: Math.round(h.mb * 100) / 100, slowed: M.slowed, reported: M.told, waited: S.waited || 0, top: Object.keys(M.by).sort(function(a, b){ return M.by[b] - M.by[a]; }).slice(0, 8).map(function(k){ return k + ' ' + M.by[k]; }) }; },
+  slow: mSlow,
+  learn: function(k, v, at, n){ try { if (k && at && v !== undefined && n >= VC_MIN) vcPut(String(k), at, null, v, n); } catch (e) {} },
+  caps: function(n, mb){ if (n) CAP_N = n; if (mb) CAP_MB = mb; return [CAP_N, CAP_MB]; },
   raw: function(u, init){ return NF.call(W, u, init); },   /* the admin clean-up: below every later door (no-file-sync, file conversions) */
   allow: function(k, on){ if (on) S.allow[k] = true; else delete S.allow[k]; },
   forget: function(){ memo.clear(); vcDrop(null); }
@@ -8672,7 +8790,7 @@ try {
             var j = JSON.parse(d), dd = j && j.payload && j.payload.data; if (!dd) return;
             var rec = dd.record, old = dd.old_record, kk = (rec && rec.key) || (old && old.key); if (kk) SP_EV[kk] = (SP_EV[kk] || 0) + 1;
             if (dd.type === 'DELETE') { if (old && old.key) spKnown(String(old.key), null); return; }
-            if (rec && typeof rec.key === 'string') { if ('value' in rec && d.length <= SP_MAXLEN) SP_KNOWN[rec.key] = { v: rec.value, s: undefined, at: now() }; else spKnown(rec.key, null);   /* signed only if this computer goes to save that key */ }
+            if (rec && typeof rec.key === 'string') { if ('value' in rec && window._gcStoreCut && window._gcStoreCut.learn) window._gcStoreCut.learn(rec.key, rec.value, rec.updated_at, d.length); /* patch DATALOAD */ if ('value' in rec && d.length <= SP_MAXLEN) SP_KNOWN[rec.key] = { v: rec.value, s: undefined, at: now() }; else spKnown(rec.key, null);   /* signed only if this computer goes to save that key */ }
           } catch (e) {}
         });
       } catch (e) {}
@@ -12876,7 +12994,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<script>/* AWAY: every old service worker goes, except the CRM's phone-notifications one (/crm-push-sw.js: no cache, no fetch handler) */if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(function(r){r.forEach(function(w){var u='';try{u=String((w.active||w.waiting||w.installing||{}).scriptURL||'')}catch(e){}if(!/\/crm-push-sw\.js(\?|$)/.test(u))w.unregister()})})};if(typeof caches!=='undefined'){caches.keys().then(function(k){k.forEach(function(n){if(!/^gc-crm-shell-/.test(n))caches.delete(n)})})}/* FASTOPEN: the CRM's saved page (gc-crm-shell-*) is kept; its own script keeps it right */</script>
+<script>/* AWAY: every old service worker goes, except the CRM's phone-notifications one (/crm-push-sw.js: no cache, no fetch handler) */if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(function(r){r.forEach(function(w){var u='';try{u=String((w.active||w.waiting||w.installing||{}).scriptURL||'')}catch(e){}if(!/\/crm-push-sw\.js(\?|$)/.test(u))w.unregister()})})};if(typeof caches!=='undefined'){caches.keys().then(function(k){k.forEach(function(n){if(!/^gc-crm-(shell|gcb)-/.test(n))caches.delete(n)})})}/* FASTOPEN: the CRM's saved page (gc-crm-shell-*) is kept; its own script keeps it right */</script>
 
 <script>
 // === PRE-INIT: Ensure IndexedDB stores exist before React boots ===
@@ -13357,7 +13475,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   }, true);
 
   function checkVersion(){
-    if(document.hidden) return;
+    if(document.hidden){ try{ if(!window._gcNightLook && window._gcBootWatch) window._gcBootWatch.upd(); if(window._gcNightLook) window._gcNightLook(); }catch(e){} return; }   /* patch FRESH6: once a night */
     /* patch BOOTWATCH: the answer the early script got in the last minute (it asks once at open) */
     var bwv = ''; try{ bwv = window._gcBootWatch ? window._gcBootWatch.live(60000) : ''; }catch(e){}
     (bwv ? Promise.resolve({ ok: true, text: function(){ return bwv; } }) : fetch('/version.txt?t=' + Date.now(), {cache:'no-store'}))
@@ -13614,8 +13732,9 @@ function refresh(why){
     var mark = meta.build && !meta.stale ? writeMeta(c, Object.assign({}, meta, { stale: true, mode: ST.mode, staleFor: live })) : Promise.resolve();
     return mark.then(function(){ return fetchBuild(live); }).then(function(r){
       var len = +(r.headers.get('content-length') || 0);
-      return c.put(PAGE, r).then(function(){ ST.kept++; ST.bytes = len; return writeMeta(c, { build: live, at: Date.now(), mode: ST.mode, stale: false }); })
-        .then(function(){ try { if (W.__gcbKept) W.__gcbKept(live); } catch (e) {} log('kept build ' + live + (newer ? ' (newer than this page: the next open / update is instant)' : '')); return true; });
+      var pre = null; try { pre = W.__gcbKept ? W.__gcbKept(live) : null; } catch (e) {}   /* patch FRESH6: the new version's files first, then the page that needs them */
+      return Promise.resolve(pre).then(function(){ return c.put(PAGE, r); }).then(function(){ ST.kept++; ST.bytes = len; return writeMeta(c, { build: live, at: Date.now(), mode: ST.mode, stale: false }); })
+        .then(function(){ log('kept build ' + live + (newer ? ' (newer than this page: the next open / update is instant)' : '')); return true; });
     });
   }).catch(function(e){ ST.err = s(e && e.message || e).slice(0, 160); log('not kept: ' + ST.err); return false; })
     .then(function(v){ busy = false; return v; });
@@ -13644,6 +13763,8 @@ function start(){
     return NAV.serviceWorker.register('/crm-push-sw.js', { scope: '/' });
   }).catch(function(e){ ST.err = 'register: ' + s(e && e.message || e).slice(0, 120); });
   reg.then(function(){ return refresh('open'); });
+  /* patch FRESH6: Android / Chrome with the app installed may wake the worker now and then (the browser decides when, on a good connection); an iPhone has nothing like it */
+  reg.then(function(){ return NAV.permissions && NAV.permissions.query ? NAV.permissions.query({ name: 'periodic-background-sync' }).then(function(p){ if (p && p.state === 'granted') return NAV.serviceWorker.ready.then(function(r){ if (r.periodicSync) return r.periodicSync.register('gc-fresh', { minInterval: 12 * 3600e3 }); }); }) : 0; }).catch(function(){});
 }
 /* as soon as the live build is known: an out-of-date copy is marked stale at once (a reload must not open it again) */
 var tries = 0;
@@ -13683,13 +13804,17 @@ var NF = W.fetch;
 function mine(){ return (W.__gcbFiles || []).slice(); }
 function worker(){ try { return NAV.serviceWorker ? NAV.serviceWorker.ready.then(function(r){ return r && r.active; }) : Promise.resolve(null); } catch (e) { return Promise.resolve(null); } }
 function post(m){ return worker().then(function(a){ if (a) a.postMessage(m); }).catch(function(){}); }
+/* patch FRESH6: … and says when they are there (2 min at most) */
+var NG = 0;
+function postWait(m){ return new Promise(function(res){ m.gcbId = 'g' + Date.now() + '.' + (++NG); var on = function(e){ if (e.data && e.data.gcbDone === m.gcbId) { NAV.serviceWorker.removeEventListener('message', on); res(true); } }; NAV.serviceWorker.addEventListener('message', on);
+  (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ res(false); }, 120000); post(m); }); }
 function list(build){
   return NF.call(W, '/gcb/build-' + encodeURIComponent(build) + '.json', { cache: 'no-cache', credentials: 'same-origin' })
     .then(function(r){ return r && r.ok ? r.json() : null; }).then(function(j){ return j && Array.isArray(j.files) ? j.files : []; }, function(){ return []; });
 }
 W.__gcbKept = function(build){
-  if (!mine().length || !build) return;
-  (build === W.__gcbBuild ? Promise.resolve(mine()) : list(build)).then(function(f){ if (f.length) post({ gcbPrefetch: f, gcbKeep: mine().concat(f) }); });
+  if (!mine().length || !build) return Promise.resolve();
+  return (build === W.__gcbBuild ? Promise.resolve(mine()) : list(build)).then(function(f){ if (f.length) return postWait({ gcbPrefetch: f, gcbKeep: mine().concat(f) }); });
 };
 if (mine().length && NAV.serviceWorker) { try { NAV.serviceWorker.ready.then(function(){ return W.__gcLate && W.__gcLate.readyP; }).then(function(){ post({ gcbPrefetch: mine() }); }).catch(function(){}); } catch (e) {} }   /* patch LATEBOOT */ /* with run-after-first-paint on, after the page has fetched the files itself */
 })();
@@ -60438,6 +60563,7 @@ async function pullAll(force){
       var seen = _lastPull[h.key];
       return !(seen && seen >= h.updated_at);
     });
+    try{ var _scD = window._gcStoreCut; if(_scD && _scD.slow && __gcPullDoneN) _changed = _changed.filter(function(h){ return !_scD.slow(h.key); }); }catch(_dl){}   /* patch DATALOAD: the hourly cap */
     if(!__gcJobsPulledAt && !_changed.some(function(h){ return h && h.key === 'projects'; })) __gcJobsPulledAt = Date.now();   /* CTRFIX2: the jobs here are the cloud's */
     if(_changed.length){
       var _chList = _changed.map(function(h){return '"'+h.key+'"';}).join(',');
@@ -93217,7 +93343,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
   async function idbGet(k){ if(window.idbGet) return await window.idbGet(k); if(window._gcRecIDBget) return await window._gcRecIDBget(k); return null; }
   async function idbSet(k,v){ if(window.idbSet) return await window.idbSet(k,v); if(window._gcRecIDBput) return await window._gcRecIDBput(k,v); }
 
-  var _busy=false, _lastPush={};
+  var _busy=false, _lastPush={}, _sinceMem='', _doneAt={};   /* patch DATALOAD */
 
   // PUSH: upload any list that changed locally (merged with cloud first so it only adds).
   /* APPLAG: one pass at a time (every 12 s; on one bar a pass takes longer — measured, 4–5 passes at once, each reading and
@@ -93275,13 +93401,13 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       // changed (usually nothing). Nothing is lost; every change still comes through.
       var _since = 0;
       try{ _since = localStorage.getItem('gc_lastPullTs') || ''; }catch(e){}
-      var _url;
-      if(_since){
-        _url = cr.u+'/rest/v1/gc_kv?select=key,value,updated_at&updated_at=gt.'+encodeURIComponent(_since)+'';
-      } else {
-        // First run: full pull to seed local data, then incremental after.
-        _url = cr.u+'/rest/v1/gc_kv?select=key,value,updated_at';
-      }
+      if(_sinceMem > String(_since||'')) _since = _sinceMem;   /* patch DATALOAD: this browser's storage may be full — the place is also kept in memory */
+      /* patch DATALOAD: only the lists this pull uses (it asked for every row that changed anywhere and threw the rest away), their
+         time stamps first; a list this page already has in that version is not downloaded again (STORECUT) */
+      var _mine = CORE.filter(function(k){ return (k!=='projectDocs' || window.__GC_FILES__) && !(window._gcPullSkip && window._gcPullSkip(k)); });
+      var _url = cr.u+'/rest/v1/gc_kv?select=key,updated_at&key=in.('+_mine.map(function(k){ return '"'+k+'"'; }).join(',')+')';
+      var _urlAll = _url;
+      if(_since) _url += '&updated_at=gt.'+encodeURIComponent(_since);
       var r=await fetch(_url,{headers:hdr(cr.k)});
       // The incremental query can be rejected by the database (HTTP 400) if the
       // saved watermark is malformed or the column type changed. When that
@@ -93303,7 +93429,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         console.warn('[GC Sync] incremental pull rejected (HTTP '+r.status+') — clearing the watermark and pulling in full.');
         try{ localStorage.removeItem('gc_lastPullTs'); }catch(e){}
         if(_since){
-          r = await fetch(cr.u+'/rest/v1/gc_kv?select=key,value,updated_at', {headers:hdr(cr.k)});
+          _sinceMem = ''; r = await fetch(_urlAll, {headers:hdr(cr.k)});
         }
         if(!r.ok){ _busy=false; return; }
       }
@@ -93315,12 +93441,29 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         console.warn('[GC Sync] could not read the pull response — skipping this cycle.');
         _busy=false; return;
       }
+      /* patch DATALOAD: now the changed lists themselves, one at a time. One that did not come (or waits for its minute over the hourly
+         cap) keeps our place where it was, so it is asked for again next time — nothing is skipped */
+      var _late = false;
+      if(Array.isArray(rows)){
+        var _heads = rows; rows = [];
+        for(var _hi=0; _hi<_heads.length; _hi++){
+          var _hk = String(_heads[_hi] && _heads[_hi].key || ''); if(CORE.indexOf(_hk) < 0 || _doneAt[_hk] === _heads[_hi].updated_at) continue;   /* this very version was laid in already */
+          try{
+            if(window._gcStoreCut && window._gcStoreCut.slow && window._gcStoreCut.slow(_hk)){ _late = true; continue; }
+            var _hr = await fetch(cr.u+'/rest/v1/gc_kv?select=key,value,updated_at&key=eq.'+encodeURIComponent(_hk), {headers:hdr(cr.k)});
+            if(!_hr.ok){ _late = true; continue; }
+            var _hj = await _hr.json(); if(!Array.isArray(_hj)){ _late = true; continue; }
+            if(_hj[0]){ rows.push({ key:_hk, value:_hj[0].value, updated_at:_heads[_hi].updated_at }); _doneAt[_hk] = _heads[_hi].updated_at; }   /* the stamp seen first: a save in between is asked for again */
+          }catch(_he){ _late = true; }
+        }
+      }
       // Advance our watermark to the newest updated_at we saw.
       try{
-        if(Array.isArray(rows) && rows.length){
+        if(_late){ /* our place stays */ }
+        else if(Array.isArray(rows) && rows.length){
           var maxTs=_since||'';
           rows.forEach(function(rw){ if(rw.updated_at && rw.updated_at>maxTs) maxTs=rw.updated_at; });
-          if(maxTs) localStorage.setItem('gc_lastPullTs', maxTs);
+          if(maxTs){ _sinceMem = maxTs; localStorage.setItem('gc_lastPullTs', maxTs); }
         } else if(!_since){
           // seeded with empty table; set watermark to now so next pull is incremental
           localStorage.setItem('gc_lastPullTs', new Date().toISOString());
@@ -135957,6 +136100,8 @@ function deadIds(type){
   return (deadCache[tt] = out);
 }
 function effective(){ if(effCacheV === mver && effCache) return effCache; var o = {}; for(var k in M){ var i = k.indexOf(':'); if(dead(k.slice(0,i), k.slice(i+1))) o[k] = M[k]; } effCache = o; effCacheV = mver; return o; }
+/* patch DELLIST: a record a person brought back (CL is later than its mark) leaves the shared map; every other mark stays */
+function letGo(o){ try{ for(var k in CL){ if(k in o && !dead(k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)) && ts(o[k]) <= ts(CL[k])) delete o[k]; } }catch(e){} return o; }
 /* JOBBTNS */ function saveCL(){ try{ var cs = JSON.stringify(CL); if(lsWrite(CK, cs)) lsRaw[CK] = cs; if(window.idbSet) window.idbSet(CK, Object.assign({}, CL)); }catch(e){} }   /* the “brought back” marks learnt from the cloud survive a reload */
 window._gcxDead = dead;
 window._gcxDeadIds = deadIds;
@@ -136087,7 +136232,7 @@ async function pushTombs(){
   try{
     var c = await cloudRow(TK); absorbMap(c);
     var cc = await cloudRow(CK); if(absorbMap(cc, CL)) saveCL();   /* JOBBTNS */
-    var out = Object.assign({}, (c && typeof c==='object' && !Array.isArray(c)) ? c : {}, M);
+    var out = letGo(Object.assign({}, (c && typeof c==='object' && !Array.isArray(c)) ? c : {}, M));   /* DELLIST */
     if(JSON.stringify(out) !== JSON.stringify(c)) await postRow(TK, out);
     if(Object.keys(CL).length && JSON.stringify(CL) !== JSON.stringify(cc)) await postRow(CK, Object.assign({}, cc||{}, CL));
     lastCloudRead = Date.now();
@@ -136111,7 +136256,7 @@ async function fixRow(row){
   if(k === TK){
     var _sc = absorbMap(v);
     var c; try{ c = await cloudRow(TK); _sc += absorbMap(c); }catch(e){}
-    var out = Object.assign({}, (c && typeof c==='object' && !Array.isArray(c)) ? c : {}, (v && typeof v==='object' && !Array.isArray(v)) ? v : {}, M);
+    var out = Object.assign({}, (c && typeof c==='object' && !Array.isArray(c)) ? c : {}, (v && typeof v==='object' && !Array.isArray(v)) ? v : {}, M); letGo(out);   /* DELLIST */
     if(_sc) ST.call(window, changed, 0);   /* SYNCCPU: only when this upload or the cloud brought marks this computer did not have (its own upload asked for the next one: every ~2 s for ever while the cloud did not take it) */
     return Object.assign({}, row, { value: out });                          /* an object, never shorter than the cloud's */
   }
@@ -136120,7 +136265,7 @@ async function fixRow(row){
     absorbLegacy(LEG_REV[k], v);
     var c3; try{ c3 = await cloudRow(k); absorbLegacy(LEG_REV[k], c3); }catch(e){}
     var seen = {}, arr = [];
-    [].concat(Array.isArray(c3)?c3:[], Array.isArray(v)?v:[]).forEach(function(id){ if(id!=null && !seen[id]){ seen[id] = 1; arr.push(id); } });
+    [].concat(Array.isArray(c3)?c3:[], Array.isArray(v)?v:[]).forEach(function(id){ if(id!=null && !seen[id] && !(CL[LEG_REV[k]+':'+id] && !dead(LEG_REV[k], id))){ seen[id] = 1; arr.push(id); } });   /* DELLIST: not what a person brought back */
     return Object.assign({}, row, { value: asText ? JSON.stringify(arr) : arr });
   }
   var base = k.replace(/__chunk\d+$/, '');
@@ -136855,7 +137000,7 @@ function reconcileJobs(){
         + '<div style="font-size:16px;font-weight:800;margin-bottom:6px">Delete this job?</div>'
         + '<div style="font-size:15px;font-weight:700;color:#0f2440">' + esc(p.name || '(no name)') + (p.autoPO ? ' <span style="font-family:monospace;color:#2563eb">' + esc(p.autoPO) + '</span>' : '') + '</div>'
         + '<div style="font-size:12px;color:#475569;margin:4px 0 12px">' + esc(bits.join(' · ')) + '</div>'
-        + '<div style="font-size:12px;color:#7f1d1d;margin-bottom:14px">It also comes off the bid site and the customer portal. You can restore it with 💎 → Recover jobs; its bid posting and portal come back with it.</div>'
+        + '<div style="font-size:12px;color:#7f1d1d;margin-bottom:14px">It also comes off the bid site and the customer portal. You can restore it in ⚙ Admin → Data → Recently deleted; its bid posting and portal come back with it.</div>'
         + '<div style="display:flex;gap:8px;justify-content:flex-end">'
         + '<button data-a="cancel" style="background:#0f2440;color:#fff;border:none;border-radius:7px;padding:9px 18px;font-weight:700;cursor:pointer">Cancel</button>'
         + '<button data-a="delete" style="background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:7px;padding:9px 14px;font-weight:700;cursor:pointer">Delete job</button></div></div>';
@@ -157129,7 +157274,7 @@ function SECTIONS0(){ return withCustom([
     row('Cloud check', 'Compare this computer with the cloud.', '💎 → Cloud check', F('_gcOpenCloudCheck')),
     row('Data health', 'Duplicate jobs, invoices with no job, schedule problems.', '💎 → Data health', F('_gcDataHealthCheck')),
     row('Find edits that were undone', 'Compare every job with the backups kept and put back what a sync undid (you choose).', 'Admin (moved here)', F('_gcxOpenUndone')),
-    row('Deleted records', 'What anyone deleted (documents, customers, estimates, invoices, expenses …), kept whole, with Put back.', 'Admin → Data', F('_gcOpenKeptDeletes')),
+    row('Recently deleted', 'Everything that was deleted (jobs, leads, customers, invoices, expenses, documents, schedule …): what, when, who, why, and Restore. Kept at least 30 days.', 'Admin → Data', F('_gcOpenKeptDeletes')),
     row('Recover deleted jobs', 'Scan the backups for jobs that were deleted and bring them back.', '💎 → Recover jobs', F('_gcRecoverDeletedJobs')),
     row('Storage', 'How many records of each kind, and the cloud connection.', 'Admin → Storage', { have: function(){ return true; }, run: function(){ adminTab('Storage'); } }, 'act')
   ] },
@@ -346907,13 +347052,16 @@ W._gcAppNews = { render: render };
 <script id="gc-patch-keepdel">
 /* __GC_PATCH_KEEPDEL__ — owner rule "archive, never delete" (12/22, overnight button test: 🗑 on a document, customer, estimate, invoice, expense … took it off
    for good). What a person deletes is copied whole into the cloud first (gc_kept_YYYY_MM) and an admin puts it back: ⚙ Admin → 💾 Data → "Deleted records".
-   Leads and jobs have their own (Recently deleted / Recover jobs). Nothing is sent, no timer calls the cloud by itself. Console: window._gcKeepDel.state() */
+   patch DELLIST (owner 12/23: "if anything is auto deleted or manually deleted like a job … it stays in CRM for a month as got deleted and we can see what it is,
+   why it did"): jobs and leads too, what the CRM's own clean-ups and merges take off (gc_kept_auto_YYYY_MM, once per record for the whole company), each with who and
+   why; the office sees it as well; one list with search and Restore. Nothing here is ever removed by a clock. Nothing is sent, no timer calls the cloud by itself.
+   Console: window._gcKeepDel.state() */
 (function(){
 'use strict';
 var W = window, D = document; if (W._gcKeepDel) return;
-var WAIT = [], SEEN = {}, TAP = 0, N = 0, T = null, ROWS = [];
-var NAMES = { projectDocs: 'Document', customers: 'Customer', estimates: 'Estimate', invs: 'Invoice', expenses: 'Expense', cos: 'Change order', vendors: 'Sub / vendor', users: 'Team member', schedule: 'Schedule entry', gcAcctRegister: 'Transaction', bidLists: 'Bid', punch: 'Punch item', photos: 'Photo', logs: 'Daily log' };
-var ALIAS = { invoices: 'invs', subs: 'vendors', changeOrders: 'cos' }, SKIP = { leads: 1, projects: 1 };
+var WAIT = [], SEEN = {}, TAP = 0, LAB = '', N = 0, NA = 0, MORE = 0, T = null, ROWS = [], Q = '', KIND = '', LABAT = 0;
+var NAMES = { projects: 'Job', leads: 'Lead', timesheets: 'Time entry', projectPayments: 'Payment', candidates: 'Candidate', scopes: 'Scope', inspections: 'Inspection', warrs: 'Warranty', bidOpps: 'Bid', payrollRuns: 'Payroll run', gc_check_queue: 'Check', ccTrans: 'Card transaction', gc_card_charges: 'Card charge', ccCards: 'Card', gc_custom_docs: 'Document', projectDocs: 'Document', customers: 'Customer', estimates: 'Estimate', invs: 'Invoice', expenses: 'Expense', cos: 'Change order', vendors: 'Sub / vendor', users: 'Team member', schedule: 'Schedule entry', gcAcctRegister: 'Transaction', bidLists: 'Bid', punch: 'Punch item', photos: 'Photo', logs: 'Daily log' };
+var ALIAS = { invoices: 'invs', subs: 'vendors', changeOrders: 'cos' };
 function s(v){ return v == null ? '' : String(v).trim(); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -346921,16 +347069,30 @@ function warn(e){ try { console.warn('[GC KEEPDEL]', e && e.message || e); } cat
 function who(m){ var u = arr((W._crm || {}).users).filter(function(x){ return x && s(x.email).toLowerCase() === s(m).toLowerCase(); })[0]; return s(u && u.name) || m; }
 function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 function me(){ try { return s(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
-function key(d){ return 'gc_kept_' + s(d).slice(0, 7).replace('-', '_'); }
+function office(){ if (admin()) return true; var m = me().toLowerCase(), u = arr((W._crm || {}).users).filter(function(x){ return x && m && s(x.email).toLowerCase() === m; })[0]; return /^office@/.test(m) || !!(u && u.active !== false && /office|bookkeep|accounting/i.test(s(u.role))); }
+function key(d, auto){ return 'gc_kept_' + (auto ? 'auto_' : '') + s(d).slice(0, 7).replace('-', '_'); }
+function keyOf(e){ return key(e.at, e.auto); }
+/* why: the button the person pressed and the screen; with no such press, what kind of clean-up asked (the names of the calling functions) */
+var DELISH = /🗑|delet|remov|discard|clear|void|merge|duplicate|take off|^(✕|×|✖|x|yes|ok)$/i;
+function screen(){ var v = ''; try { v = s(W.localStorage.getItem('grayco_view')); } catch (e) {} return v ? ' on ' + v.charAt(0).toUpperCase() + v.slice(1) : ''; }
+function why(person){
+  if (person) return DELISH.test(LAB) ? 'Pressed “' + LAB + '”' + screen() : 'Deleted' + screen();
+  var st = ''; try { st = s(new Error().stack).split('\n').slice(3, 16).map(function(l){ return (/at (?:async )?([\w.$]+) /.exec(l) || [])[1] || ''; }).join(' '); } catch (e) {}
+  if (/dup|dedupe|merge|fold|twin|same|loser/i.test(st)) return 'Clean-up by the CRM: it was a double of another record';
+  if (/import|restore|backup|applyFile/i.test(st)) return 'Taken off while a backup file was read in';
+  if (/junk|garbage|sweep|orphan|stale|clean/i.test(st)) return 'Clean-up by the CRM';
+  return 'Taken off by the CRM itself';
+}
 function live(k){ var C = W._crm || {}; return k === 'projectDocs' ? arr(W._gcProjectDocs) : k === 'estimates' ? (arr(W._gcEstimatesState).length ? W._gcEstimatesState : arr(C.estimates)) : k === 'invs' ? (arr(C.invs).length ? C.invs : arr(C.invoices)) : arr(C[k]); }
-function note(list, x){
+function note(list, x, person){
   try {
-    var k = ALIAS[s(list)] || s(list), id = s(x && typeof x === 'object' ? x.id : x); if (!k || !id || SKIP[k] || Date.now() - TAP > 15000 || N >= 200) return;
+    var k = ALIAS[s(list)] || s(list), id = s(x && typeof x === 'object' ? x.id : x); if (!k || !id) return; if (person !== true) person = Date.now() - TAP < 15000 && DELISH.test(LAB);
+    if (person ? N >= 1000 : NA >= 1000) { MORE++; return; }
     if (k === 'vendors' && W._gcSubMerge && W._gcSubMerge.isMerged && W._gcSubMerge.isMerged(id)) return;   /* merged / archived: kept there already */
     var sk = k + ':' + id; if (SEEN[sk] && Date.now() - SEEN[sk] < 60000) return;
-    var put = function(r){ if (!r || typeof r !== 'object' || (SEEN[sk] && Date.now() - SEEN[sk] < 60000)) return; SEEN[sk] = Date.now(); N++; var c; try { c = JSON.parse(JSON.stringify(r)); } catch (e) { return warn(e); }
-      Object.keys(c).forEach(function(f){ if (typeof c[f] === 'string' && c[f].length > 1500000) c[f] = ''; });
-      WAIT.push({ list: k, id: id, at: new Date().toISOString(), by: me(), rec: c }); clearTimeout(T); T = setTimeout(flush, 1200); };
+    var y0 = why(person), max = person ? 1500000 : 100000, put = function(r){ if (!r || typeof r !== 'object' || (SEEN[sk] && Date.now() - SEEN[sk] < 60000)) return; SEEN[sk] = Date.now(); if (person) N++; else NA++; var c; try { c = JSON.parse(JSON.stringify(r)); } catch (e) { return warn(e); }
+      Object.keys(c).forEach(function(f){ if (typeof c[f] === 'string' && c[f].length > max) c[f] = ''; });
+      var w = { list: k, id: id, at: new Date().toISOString(), by: me(), why: y0, rec: c }; if (!person) w.auto = 1; WAIT.push(w); clearTimeout(T); T = setTimeout(flush, 1200); };
     var r = (x && typeof x === 'object' && Object.keys(x).length > 2) ? x : live(k).filter(function(y){ return y && s(y.id) === id; })[0];
     if (r) put(r); else if (W.idbGet) [k].concat(k === 'invs' ? ['invoices'] : k === 'vendors' ? ['subs'] : []).forEach(function(q){ Promise.resolve(W.idbGet(q)).then(function(l){ put(arr(l).filter(function(y){ return y && s(y.id) === id; })[0]); }).catch(warn); });
   } catch (e) { warn(e); }
@@ -346938,36 +347100,53 @@ function note(list, x){
 function merge(a, b){ var m = {}; arr(a).concat(arr(b)).forEach(function(e){ if (!e || !e.id) return; var k = e.list + ':' + e.id, o = m[k]; if (!o || s(e.back || e.at) >= s(o.back || o.at)) m[k] = e; }); return Object.keys(m).map(function(k){ return m[k]; }); }
 function val(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return arr(v); }
 function read(k){ return Promise.all([Promise.resolve(W.idbGet ? W.idbGet(k) : null).catch(function(){ return null; }), Promise.resolve(W._gcCloudGet ? W._gcCloudGet(k) : null).catch(function(){ return null; })]).then(function(v){ return merge(val(v[0]), val(v[1])); }); }
-function save(k, rows){ return read(k).then(function(cur){ var all = merge(cur, rows); if (W.idbSet) W.idbSet(k, all); push(k, all); return all; }); }
+function save(k, rows){ return read(k).then(function(cur){
+  if (/_auto_/.test(k)) { var had = {}; cur.forEach(function(e){ had[e.list + ':' + e.id] = 1; }); rows = rows.filter(function(e){ return e.back || !had[e.list + ':' + e.id]; }); if (!rows.length) return cur; }   /* the same clean-up on every computer = one row, one save */
+  var all = merge(cur, rows); if (W.idbSet) W.idbSet(k, all); push(k, all); return all; }); }
 function push(k, v){ try { W.__GC_MANUAL_SAVE__ = true; if (W._supaUpsertNow) W._supaUpsertNow(k, v); else if (W._supaUpsert) W._supaUpsert(k, v); } catch (e) { warn(e); } setTimeout(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 2500); }
-function flush(){ var q = WAIT; WAIT = []; if (!q.length) return; var by = {}; q.forEach(function(e){ (by[key(e.at)] = by[key(e.at)] || []).push(e); }); Object.keys(by).forEach(function(k){ save(k, by[k]).catch(function(e){ warn(e); WAIT = WAIT.concat(by[k]); }); }); }
+function flush(){ var q = WAIT; WAIT = []; if (!q.length) return; var by = {}; q.forEach(function(e){ (by[keyOf(e)] = by[keyOf(e)] || []).push(e); }); Object.keys(by).forEach(function(k){ save(k, by[k]).catch(function(e){ warn(e); WAIT = WAIT.concat(by[k]); }); }); }
 function wrap(name, f){ var o = W[name]; if (typeof o !== 'function' || o.__gcKeep) return; var w = function(){ try { f.apply(null, arguments); } catch (e) { warn(e); } return o.apply(this, arguments); }; Object.keys(o).forEach(function(k){ w[k] = o[k]; }); w.__gcKeep = true; W[name] = w; }
-function hook(){ wrap('_gcxDel', note); wrap('_gcTombstone', note); wrap('_gcTombstoneInv', function(id){ note('invs', id); }); wrap('_gcDeleteEstimate', function(id){ note('estimates', id); }); }
+function hook(){ wrap('_gcxDel', function(k, x){ note(k, x, true); }); wrap('_gcTombstoneMany', function(k, ids){ arr(ids).forEach(function(x){ note(k, x); }); }); wrap('_gcTombstoneProject', function(id){ note('projects', id); }); wrap('_gcDeleteProject', function(){ LAB = '🗑 Delete job'; }); wrap('_gcTombstone', note); wrap('_gcTombstoneInv', function(id){ note('invs', id); }); wrap('_gcDeleteEstimate', function(id){ note('estimates', id); }); }
 hook(); [1500, 6000, 15000].forEach(function(ms){ setTimeout(hook, ms); });
-['pointerdown', 'click'].forEach(function(t){ D.addEventListener(t, function(e){ TAP = Date.now(); if (t === 'pointerdown') N = 0; var b = e.target && e.target.closest && e.target.closest('[data-kd]'); if (!b || t !== 'click') return; var a = b.getAttribute('data-kd'); if (a === 'x') { var o = D.getElementById('gc-kd'); if (o) o.remove(); } else { b.disabled = true; b.textContent = 'Putting back…'; back(a).then(paint, function(x){ warn(x); paint(); }); } }, true); });
+['pointerdown', 'click'].forEach(function(t){ D.addEventListener(t, function(e){ TAP = Date.now(); if (t === 'pointerdown') N = 0;
+  var l = e.target && e.target.closest && e.target.closest('button,a,[role=button]'), lt = l ? s(l.textContent) || s(l.title) : ''; if (l && lt.length < 60 && !(DELISH.test(LAB) && !DELISH.test(lt) && Date.now() - LABAT < 4000)) { LAB = lt.length > 2 ? lt : s(l.title || l.getAttribute('aria-label')) || lt; LABAT = Date.now(); }
+  var b = e.target && e.target.closest && e.target.closest('[data-kd]'); if (!b || t !== 'click') return; var a = b.getAttribute('data-kd'); if (a === 'x') { var o = D.getElementById('gc-kd'); if (o) o.remove(); } else { b.disabled = true; b.textContent = 'Putting back…'; back(a).then(paint, function(x){ warn(x); paint(); }); } }, true); });
 
-/* ── ⚙ Admin → Data → Deleted records ── */
-function months(){ var o = [], d = new Date(); for (var i = 0; i < 6; i++) { o.push(key(new Date(d.getFullYear(), d.getMonth() - i, 15).toISOString())); } return o; }
-function load(){ return Promise.all(months().map(read)).then(function(l){ ROWS = [].concat.apply([], l).filter(function(e){ return e && e.rec && !e.back; }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); return ROWS; }); }
+/* ── ⚙ Admin → Data → Recently deleted ── */
+function months(){ var o = [], d = new Date(); for (var i = 0; i < 6; i++) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15).toISOString(); o.push(key(m)); if (i < 3) o.push(key(m, 1)); } return o; }
+/* leads deleted before this list held them (Leads → Recently deleted keeps its own copies) */
+function oldLeads(){ return Promise.resolve(W._gcCloudGet ? W._gcCloudGet('gc_leads_deleted') : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } var m = (v && v.leads) || {}; return Object.keys(m).filter(function(id){ var e = m[id]; return e && e.rec && !(e.restoredAt && s(e.restoredAt) >= s(e.deletedAt)); }).map(function(id){ var e = m[id]; return { list: 'leads', id: id, at: s(e.deletedAt), by: s(e.by), why: 'Deleted on Leads', rec: e.rec, ld: 1 }; }); }).catch(function(){ return []; }); }
+function load(){ return Promise.all(months().map(read).concat([oldLeads()])).then(function(l){ var seen = {}, all = [].concat.apply([], l); all.forEach(function(e){ if (e && !e.ld) seen[e.list + ':' + e.id] = 1; });
+  ROWS = all.filter(function(e){ return e && e.rec && !e.back && !(e.ld && seen[e.list + ':' + e.id]) && !(e.auto && live(e.list).some(function(r){ return r && s(r.id) === e.id; })); }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); return ROWS; }); }
 function label(e){ var r = e.rec; return s(r.name || r.title || r.company || r.client || r.desc || r.invNum || r.num || r.po || r.vendor || r.id); }
 function back(sig){
-  if (!admin()) return Promise.resolve(false); var e = ROWS.filter(function(x){ return x.list + ':' + x.id === sig; })[0]; if (!e) return Promise.resolve(false);
+  if (!office()) return Promise.resolve(false); var e = ROWS.filter(function(x){ return x.list + ':' + x.id === sig; })[0]; if (!e) return Promise.resolve(false);
   var at = new Date().toISOString(), rec = Object.assign({}, e.rec, { updatedAt: at }), k = e.list;
   var put = function(){
     ['invs', 'invoices', 'vendors', 'subs', 'cos', 'changeOrders', k].filter(function(q){ return (ALIAS[q] || q) === k; }).forEach(function(q){ try { W._gcClearTombstone(q, e.id); } catch (x) { warn(x); } });
     var add = function(l){ l = arr(l); return l.some(function(r){ return r && s(r.id) === e.id; }) ? l : l.concat([rec]); };
     return Promise.resolve(W.idbGet ? W.idbGet(k) : null).then(function(l){ var n = add(arr(l).length ? l : live(k)); if (W.idbSet) W.idbSet(k, n); push(k, n); var f = W.__gcListSetterOf && W.__gcListSetterOf(k); if (f) f(add); });
   };
-  [3000, 8000, 15000, 40000].forEach(function(ms){ setTimeout(function(){ if (!live(k).some(function(r){ return r && s(r.id) === e.id; })) put(); }, ms); });   /* an older copy must not take it off again */
-  return put().then(function(){ return save(key(e.at), [Object.assign({}, e, { back: at, backBy: me() })]); }).then(function(){ ROWS = ROWS.filter(function(x){ return x !== e; }); try { W._gcToast('↩ ' + label(e) + ' is back.'); } catch (x) {} return true; });
+  /* a lead goes back by the Leads screen's own Restore (it also lifts the RoofScout mark) */
+  if (k === 'leads' && W._gcLDEL && W._gcLDEL.restore) { var put0 = put; put = function(){ return Promise.resolve(W._gcLDEL.restore([e.id])).then(function(r){ return r && r.restored ? r : put0(); }, put0); }; }
+  [3000, 8000, 15000, 40000].forEach(function(ms){ setTimeout(function(){ if (k !== 'leads' && !live(k).some(function(r){ return r && s(r.id) === e.id; })) put(); }, ms); });   /* an older copy must not take it off again */
+  return put().then(function(){ return save(keyOf(e), [Object.assign({}, e, { back: at, backBy: me() })]); }).then(function(){ ROWS = ROWS.filter(function(x){ return x !== e; }); try { W._gcToast('↩ ' + label(e) + ' is back.'); } catch (x) {} return true; });
 }
-function paint(){ var b = D.querySelector('#gc-kd .kd-b'); if (!b) return; b.innerHTML = ROWS.length ? ROWS.slice(0, 300).map(function(e){ return '<div class="kd-r"><div><b>' + esc(label(e)).slice(0, 160) + '</b><small>' + esc(NAMES[e.list] || e.list) + ' · deleted ' + esc(new Date(e.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + (e.by ? ' by ' + esc(who(e.by)) : '') + '</small></div><button type="button" data-kd="' + esc(e.list + ':' + e.id) + '">↩ Put back</button></div>'; }).join('') : '<p>Nothing here. What someone deletes from now on shows here, whole, and can be put back.</p>'; }
+function shown(){ var q = Q.toLowerCase(); return ROWS.filter(function(e){ return (!KIND || (KIND === 'auto' ? !!e.auto : KIND === 'person' ? !e.auto : e.list === KIND)) && (!q || (label(e) + ' ' + s(NAMES[e.list]) + ' ' + who(e.by) + ' ' + s(e.why) + ' ' + ['address', 'client', 'autoPO', 'po', 'invNum', 'vendor', 'amt', 'amount'].map(function(f){ return s(e.rec[f]); }).join(' ')).toLowerCase().indexOf(q) >= 0); }); }
+function paint(){
+  var b = D.querySelector('#gc-kd .kd-b'), n = D.querySelector('#gc-kd .kd-n'), k = D.querySelector('#gc-kd select'); if (!b) return; var l = shown();
+  if (k && !k.__f) { k.__f = 1; var ks = {}; ROWS.forEach(function(e){ ks[e.list] = 1; }); k.innerHTML = '<option value="">Everything</option><option value="person">Deleted by a person</option><option value="auto">Taken off by the CRM</option>' + Object.keys(ks).sort().map(function(x){ return '<option value="' + esc(x) + '">' + esc(NAMES[x] || x) + '</option>'; }).join(''); k.value = KIND; }
+  if (n) n.textContent = l.length + (l.length === 1 ? ' record' : ' records') + (l.length > 300 ? ' — the newest 300 show, search for the rest' : '');
+  b.innerHTML = l.length ? l.slice(0, 300).map(function(e){ var d = e.rec, x = [d.client, d.address, d.autoPO || d.po].map(s).filter(function(v){ return v && v !== label(e); }).slice(0, 2).join(' · ');
+    return '<div class="kd-r"><div><b>' + esc(label(e)).slice(0, 160) + '</b>' + (x ? '<small>' + esc(x).slice(0, 160) + '</small>' : '') + '<small>' + esc(NAMES[e.list] || e.list) + ' · deleted ' + esc(new Date(e.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + (e.auto ? ' by the CRM' + (e.by ? ' (on ' + esc(who(e.by)) + '’s computer)' : '') : e.by ? ' by ' + esc(who(e.by)) : '') + '</small>' + (e.why ? '<small>Why: ' + esc(e.why).slice(0, 160) + '</small>' : '') + '</div><button type="button" data-kd="' + esc(e.list + ':' + e.id) + '">↩ Restore</button></div>'; }).join('') : '<p>Nothing here. What is deleted from now on shows here, whole, and can be put back.</p>';
+}
 W._gcOpenKeptDeletes = function(){
-  if (!admin()) return; var o = D.getElementById('gc-kd'); if (o) o.remove(); o = D.createElement('div'); o.id = 'gc-kd'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Deleted records');
-  o.innerHTML = '<style>#gc-kd{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}#gc-kd .kd{background:#fff;color:#1f2937;border-radius:12px;width:min(640px,100%);max-height:86vh;display:flex;flex-direction:column}#gc-kd .kd-h{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #e5e7eb;font-weight:700}#gc-kd .kd-b{overflow:auto;padding:4px 16px 16px}#gc-kd .kd-r{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #f1f5f9}#gc-kd small{display:block;color:#64748b;margin-top:2px}#gc-kd button{cursor:pointer;border:1px solid #d1d5db;background:#fff;color:#166534;border-radius:8px;padding:8px 12px;font-weight:600;white-space:nowrap}</style><div class="kd"><div class="kd-h"><span>Deleted records — last 6 months</span><button type="button" data-kd="x">Close</button></div><div class="kd-b"><p>Loading…</p></div></div>';
-  D.body.appendChild(o); load().then(paint, function(e){ warn(e); paint(); });
+  if (!office()) return; Q = ''; KIND = ''; var o = D.getElementById('gc-kd'); if (o) o.remove(); o = D.createElement('div'); o.id = 'gc-kd'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Recently deleted');
+  o.innerHTML = '<style>#gc-kd{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}#gc-kd .kd{background:#fff;color:#1f2937;border-radius:12px;width:min(640px,100%);max-height:86vh;display:flex;flex-direction:column}#gc-kd .kd-h{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #e5e7eb;font-weight:700}#gc-kd .kd-b{overflow:auto;padding:4px 16px 16px}#gc-kd .kd-r{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #f1f5f9}#gc-kd small{display:block;color:#64748b;margin-top:2px}#gc-kd button{cursor:pointer;border:1px solid #d1d5db;background:#fff;color:#166534;border-radius:8px;padding:8px 12px;font-weight:600;white-space:nowrap}#gc-kd .kd-f{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid #f1f5f9}#gc-kd .kd-f input,#gc-kd .kd-f select{border:1px solid #d1d5db;border-radius:8px;padding:9px 10px;font-size:16px;background:#fff;color:#1f2937;min-width:0}#gc-kd .kd-f input{flex:1 1 180px}#gc-kd .kd-n{flex:1 1 100%;color:#64748b;font-size:13px}#gc-kd .kd-r>div{min-width:0;overflow-wrap:anywhere}</style><div class="kd"><div class="kd-h"><span>🗑 Recently deleted</span><button type="button" data-kd="x">Close</button></div><div class="kd-f"><input type="search" placeholder="Search name, address, who" aria-label="Search"><select aria-label="Kind"><option value="">Everything</option></select><span class="kd-n"></span></div><div class="kd-b"><p>Loading…</p></div></div>';
+  D.body.appendChild(o); o.querySelector('input').addEventListener('input', function(e){ Q = s(e.target.value); paint(); }); o.querySelector('select').addEventListener('change', function(e){ KIND = e.target.value; paint(); });
+  load().then(paint, function(e){ warn(e); paint(); });
 };
-W._gcKeepDel = { note: note, load: load, back: back, state: function(){ return { waiting: WAIT.length, rows: ROWS.length }; } };
+W._gcKeepDel = { note: note, load: load, back: back, state: function(){ return { waiting: WAIT.length, rows: ROWS.length, tooMany: MORE }; } };
 })();
 </script>
 <script id="gc-patch-estsimple">
