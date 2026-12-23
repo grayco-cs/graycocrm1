@@ -169,7 +169,7 @@ function status(i){
   if (i.way === 'team') return (W.__gcJmFailAt || !online()) && i.at > (s(W.__gcJmOkAt) || T0) ? '⏳ Waiting for signal. It sends by itself.' : '✓ Sent';
   return '✓ Sent';
 }
-function fileHtml(f, n){ var im = /\.(jpe?g|png|gif|webp|heic)$/i.test(s(f.name)) || /^image\//.test(s(f.type)); if (f.ref || f.url) return '<button type="button" class="mo-file" data-mo="file" data-ref="' + esc(f.ref) + '" data-url="' + esc(f.url) + '" data-name="' + esc(f.name) + '">' + (im ? '🖼 ' : '📎 ') + esc(f.name || 'File') + '</button>'; return '<span class="mo-file">📎 ' + esc(f.name) + '</span>'; }
+function fileHtml(f, n){ if (f.ref && (/\.(mp3|m4a|wav)$/i.test(s(f.name)) || /^audio\//.test(s(f.type)))) return '<button type="button" class="mo-file" data-mo="play" data-ref="' + esc(f.ref) + '">▶ ' + esc(s(f.name).replace(/\.\w+$/, '') || 'Play') + '</button>'; var im = /\.(jpe?g|png|gif|webp|heic)$/i.test(s(f.name)) || /^image\//.test(s(f.type)); if (f.ref || f.url) return '<button type="button" class="mo-file" data-mo="file" data-ref="' + esc(f.ref) + '" data-url="' + esc(f.url) + '" data-name="' + esc(f.name) + '">' + (im ? '🖼 ' : '📎 ') + esc(f.name || 'File') + '</button>'; return '<span class="mo-file">📎 ' + esc(f.name) + '</span>'; }
 function bubble(i, x){
   var body = esc(i.text); if (i.way === 'team' && W._gcJM && W._gcJM.chipText) body = W._gcJM.chipText(body);
   var bars = i.m && i.dir === 'in' ? (W._gcSubflow ? W._gcSubflow.btn(i.m, x.pid) : '') : '';
@@ -355,6 +355,7 @@ function wire(o){
     if (a === 'ask-keep' || a === 'ask-clear') { var k = o.ask; if (a === 'ask-clear') { ta.value = ''; o.files.length = 0; ta.dispatchEvent(new Event('input', { bubbles: true })); } o.ask = ''; o.way = k; o.touched = true; o.d.way = k; paintBox(o); fromSay(o); try { ta.focus(); } catch (x1) {} return; }
     if (a === 'ask-stay') { o.ask = ''; paintBox(o); return; }
     if (a === 'savephone' || a === 'savemail') { saveOn(o, a === 'savephone', b); return; }
+    if (a === 'play') { b.disabled = true; Promise.resolve(W._gcFileBlob(b.getAttribute('data-ref'))).then(function(bl){ var au = document.createElement('audio'); au.controls = true; au.autoplay = true; au.style.cssText = 'display:block;width:100%;max-width:320px;margin-top:6px'; au.src = URL.createObjectURL(new Blob([bl], { type: 'audio/mpeg' })); b.replaceWith(au); }).catch(function(x3){ b.disabled = false; warn(x3); }); return; }   /* patch CALLTEXTS */
     if (a === 'file') { var r = b.getAttribute('data-ref'), u = b.getAttribute('data-url'); try { if (r && W._gcOpenRef) W._gcOpenRef(r, b.getAttribute('data-name')); else if (u) W.open(u, '_blank', 'noopener'); } catch (x2) { warn(x2); } return; }
     var i = q().filter(function(z){ return z.cid === b.getAttribute('data-cid'); })[0]; if (!i || BUSY[i.cid]) return;
     if (a === 'again') { if (i.unsure || i.cid2) { var n = Object.assign({}, i, { cid: newCid(), unsure: false, cid2: 0 }); i.st = 'gone'; q().push(n); i = n; } i.at = new Date().toISOString(); go(i); }

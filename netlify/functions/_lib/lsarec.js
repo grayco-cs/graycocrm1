@@ -470,7 +470,8 @@ function cardInfo(x){
     recs: arr(ex.callRecs).filter(r => r && RSID.test(s(r.rsid))).map(r => ({ id: r.rsid, kind: s(r.kind) || 'call', dur: +r.dur || 0, durLabel: durLabel(r.dur), at: s(r.at) })),
     google: s(ex.lsaRecUrl) ? { url: s(ex.lsaRecUrl) } : null,
     transcript: ex.callTranscript ? { summary: s(ex.callTranscript.summary), text: s(ex.callTranscript.text), at: s(ex.callTranscript.at), by: s(ex.callTranscript.by), src: s(ex.callTranscript.src) } : null,
-    txError: s(ex.callTxError)
+    txError: s(ex.callTxError),
+    log: arr(ex.textLog).filter(e => e && s(e.text)).slice(-30).map(e => ({ at: s(e.at), dir: s(e.dir), who: s(e.who), text: clip(e.text, 1000) }))   /* patch CALLTEXTS: the texts with this caller */
   };
 }
 
