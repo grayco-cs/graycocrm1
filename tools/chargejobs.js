@@ -269,7 +269,7 @@ function guardBill(){
   try { Object.keys(o).forEach(function(k){ w[k] = o[k]; }); } catch (e) {}
   w.__gcCJ = true; B.ok = w;
 }
-guardScan(); guardBill();
+guardScan(); guardBill(); W.__gcScanGuard = true;   /* patch SCANGUARD: from here on the expense scan may run */
 
 /* ── 5. the office section inside 💳 Charges with no receipt ── */
 var CSS = '.cj-sec{margin-top:18px;border-top:2px solid #e2e8f0;padding-top:4px}.cj-sec h4{margin:12px 0 4px;font:800 15px Inter,-apple-system,sans-serif}.cj-sub{color:#64748b;font-size:12.5px;margin:2px 0 8px}' +
