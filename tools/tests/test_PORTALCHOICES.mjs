@@ -289,7 +289,7 @@ if (!process.argv.includes('--no-browser')) {
       await pg.waitForFunction(() => /Thank you/.test((document.getElementById('pch-msg') || {}).textContent || ''), null, { timeout: 15000 });
       await pg.evaluate(() => { const el = document.querySelector('#gcpch .pch-it[data-status="submitted"]'); if (el) el.scrollIntoView({ block: 'center' }); }); await sleep(300);
       await pg.screenshot({ path: SHOTS + '/customer_phone_390_submitted.png' });
-      await pg.click('#langBtn'); await sleep(500);
+      await pg.click('#langBtn'); await sleep(400); await pg.click('#gcLangMenu [data-lang=es]'); await sleep(1500);   /* patch PORTALLANG: a list of languages now */
       const es = await pg.textContent('#gcpch');
       assert.ok(/Opciones para su proyecto/.test(es) && /Colores de pintura/.test(es) && /Mejora/.test(es), es.slice(0, 300));
       await pg.evaluate(() => { const el = document.getElementById('gcpch'); el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -8); }); await sleep(300);

@@ -22,7 +22,8 @@ cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.co
   { id: 'u3', name: 'Pat Sample', email: 'office@grayco-cs.com', role: 'Project Manager', active: true }]);
 cset('leads', [{ id: 'L1', name: 'Sample Church Reroof', type: 'Commercial', stage: 'New Lead', address: '5 Sample Rd', city: 'Memphis', state: 'TN', pm: 'Pat Sample', bidDue: due + 'T14:00', createdAt: at, updatedAt: at , priority: 10, prioritySetAt: at, prioritySetBy: 'Wesley Johnson' /* PRIO10: only priority 10 leads go on the bid portal */ },
   { id: 'LEADIN-ab12', name: 'Sample Clinic — Bid Invite', type: 'Commercial', stage: 'New Lead', gc: 'Sample Builders Inc.', bidDue: due + 'T10:00', inboxId: 'LI-ab12', source: 'bid board', address: '9 Sample Pkwy', createdAt: at, updatedAt: at , priority: 10, prioritySetAt: at, prioritySetBy: 'Wesley Johnson' /* PRIO10: only priority 10 leads go on the bid portal */ },
-  { id: 'L3', name: 'Other PM Lead', type: 'Residential', stage: 'New Lead', pm: 'Wesley Johnson', createdAt: at, updatedAt: at }]);
+  { id: 'L3', name: 'Other PM Lead', type: 'Residential', stage: 'New Lead', pm: 'Wesley Johnson', createdAt: at, updatedAt: at },
+  { id: 'L4', name: 'Other PM Shop', type: 'Commercial', leadKind: 'Commercial', stage: 'Bidding', bidDue: new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10), pm: 'Wesley Johnson', createdAt: at, updatedAt: at }]);
 cset('estimates', [{ id: 'E1', name: 'Church reroof — base', leadId: 'L1', estimator: 'Glenn Sample', status: 'Draft', lines: [{ id: 'x', desc: 'Shingles', cost: 1, qty: 1 }], updatedAt: at, savedAt: at, date: at.slice(0, 10) }]);   /* patch PLANREQ-J */
 const POSTS = [];
 async function routes(c, who){
@@ -73,9 +74,12 @@ async function check(email, label, leads, notLead){
     if (SHOTS && label === 'admin') await C.page().screenshot({ path: SHOTS + '/leadbp_list_row_bp_estimating.png' });
     const bulk = await C.ev(() => window._gcBidPost.canBulk());
     ok(label + ' · may put SELECTED leads on the bid portal (multi-select)', bulk === true);
-    if (label === 'admin') { C.acceptConfirm = true; C.page().on('dialog', d => d.accept().catch(() => {})); const n0 = POSTS.length; await C.ev(() => window._gcBidPost.bulk(['L3'])); await wait(C, () => true, null, 300); await sleep(1500);
-      const bp = POSTS.slice(n0).filter(p => p.op === 'postjob');
-      ok('admin · "📢 Put selected on bid portal" posts each lead 🔒 private with the sub due 1 day before ours', bp.length === 1 && bp[0].leadId === 'L3' && bp[0].visibility === 'private', bp); }
+    if (label === 'admin') { const n0 = POSTS.length, dlg = []; C.page().on('dialog', d => { dlg.push(d.message()); d.dismiss().catch(() => {}); });
+      /* RESBIDS: a homeowner's lead (L3) is never posted whole; a commercial one (L4) is. BIDSURE: asked on the page, not in a browser box */
+      await C.ev(() => { window._gcBidPost.bulk(['L3', 'L4']); }); const q = await wait(C, () => { const o = document.getElementById('gc-sheet'); return o && o.innerText; }, null, 5000);
+      await C.ev(() => [...document.querySelectorAll('#gc-sheet button')].find(b => /^Yes/.test(b.textContent.trim())).click()); await sleep(2500);
+      const bp = POSTS.slice(n0).filter(p => p.op === 'postjob'); ok('admin · the question is on the page', /Put 2 leads on the bid portal/.test(q || '') && !dlg.length, { q, dlg });
+      ok('admin · "📢 Put selected on bid portal" posts the commercial lead 🔒 private, never the homeowner\'s', bp.length === 1 && bp[0].leadId === 'L4' && bp[0].visibility === 'private', bp); }
   }
   for (const id of notLead || []) {
     await C.ev(id => window._gcLeadsHub.open(id), id); await sleep(3500);

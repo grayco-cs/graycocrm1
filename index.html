@@ -196941,7 +196941,7 @@ function drawerClick(ev){
   if (k === 'fromest') { var e = estimateFor(l); if (e) { SC.text = scopeFromEstimate(e); openDrawer(l.id); } return; }
   if (k === 'portal') {
     var mode = t.getAttribute('data-m');
-    if (mode === 'public' && !W.confirm('Make this bid job PUBLIC?\n\nEvery approved sub on the bid portal will see it (title, address, scope, plans, shared notes). GrayCo prices are never shown.\n\nPrivate (invited subs only) is the default.')) return;
+    if (mode === 'public' && !(W._gcOk||W.confirm)('Make this bid job PUBLIC?\n\nEvery approved sub on the bid portal will see it (title, address, scope, plans, shared notes). GrayCo prices are never shown.\n\nPrivate (invited subs only) is the default.')) return;
     var scope = s(SC.text || s((D.querySelector('#gcl-drawer [data-d="scope"]') || {}).value) || l.subScope);
     if (SC.mode === 'estimate' || SC.mode === 'xactimate') scope = stripText(scope);
     t.disabled = true; t.textContent = 'Saving…';
@@ -200248,8 +200248,8 @@ function sendInvite(body){
 }
 function setVis(jobId, mode, quiet){   /* quiet: the one-click pill — going private / posting a draft needs no confirm (patch PLANREQ-A) */
   var j = jobOf(jobId);
-  if (mode === 'public' && !W.confirm('Make "' + j.title + '" PUBLIC?\n\nEvery approved sub on bids.grayco-cs.com will see it and can bid. (Prices and your notes stay private.)')) return;
-  if (mode === 'private' && !quiet && !W.confirm('Make "' + j.title + '" PRIVATE?\n\nOnly the subs you invited will see it.')) return;
+  if (mode === 'public' && !(W._gcOk||W.confirm)('Make "' + j.title + '" PUBLIC?\n\nEvery approved sub on bids.grayco-cs.com will see it and can bid. (Prices and your notes stay private.)')) return;
+  if (mode === 'private' && !quiet && !(W._gcOk||W.confirm)('Make "' + j.title + '" PRIVATE?\n\nOnly the subs you invited will see it.')) return;
   return fn('bid-hub', { op: 'visibility', jobId: jobId, mode: mode }).then(function(){ toast(mode === 'public' ? '🌐 Public — every approved sub can see it' : '🔒 Private — invited subs only'); loadJobs(true); try { if (W._gcSys2 && W._gcSys2.state().jobId === jobId) W._gcSys2.reload(); } catch (e) {} }, function(e){ toast(e.message, true); });
 }
 function award(t, on){
@@ -200279,10 +200279,10 @@ function onClick(ev){
     if (fv) { BP.vis = fv; jfSave('vis', fv); BP.f = ''; } else if (fs) { BP.st = fs; jfSave('st', fs); BP.f = ''; } else BP.f = BP.f === ff ? '' : ff;
     return drawRows(); }
   if (a === 'bpmode') return setBpMode(t.getAttribute('data-m'));   /* patch BIDEST */
-  if (a === 'cleanup') {   /* patch BIDPOST */
-    return fn('bid-hub', { op: 'cleanup', dry: true }).then(function(r){
+  if (a === 'cleanup') {   /* patch BIDPOST; BIDSURE */
+    return fn('bid-hub', { op: 'cleanup', dry: true }).then(async function(r){
       if (!r.count) { toast('Nothing to clean up.'); return loadJobs(true); }
-      if (!W.confirm('Archive ' + r.count + ' auto-added bid job' + (r.count === 1 ? '' : 's') + '?\n\nThey were made from leads by the old automatic sync, never posted by anyone, and have no bids, invites or questions and no plans a person added (the bid-board files the old sync copied in do not count — patch QAA). Nothing is deleted: they move to 🗄 Archived (restore any time) and subs stop seeing them.\n\n' + arr(r.sample).slice(0, 8).join('\n') + (r.count > 8 ? '\n…' : ''))) return;
+      if (!await W._gcSure('Archive ' + r.count + ' auto-added bid job' + (r.count === 1 ? '' : 's') + '?\n\nThey were made from leads by the old automatic sync, never posted by anyone, and have no bids, invites or questions and no plans a person added (the bid-board files the old sync copied in do not count — patch QAA). Nothing is deleted: they move to 🗄 Archived (restore any time) and subs stop seeing them.\n\n' + arr(r.sample).slice(0, 8).join('\n') + (r.count > 8 ? '\n…' : ''))) return;
       return fn('bid-hub', { op: 'cleanup' }).then(function(x){ toast('🧹 ' + x.archived + ' auto-added job' + (x.archived === 1 ? '' : 's') + ' archived — see 🗄 Archived'); loadJobs(true); freshFrame(); try { if (W._gcBidPost && W._gcBidPost.jobs) W._gcBidPost.jobs(true); } catch (e) {} /* patch QAA: the 📢 buttons / Leads chips read it too */ });
     }, function(e){ toast(e.message, true); });
   }
@@ -200310,9 +200310,9 @@ function onClick(ev){
   }
   if (a === 'dup') { var jj = jobOf(job), nt = W.prompt('📋 Duplicate "' + jj.title + '" as a new 🔒 private bid job (details, trades, scopes, plans — no subs, invites or bids). Its title:', 'Copy of ' + jj.title); if (nt == null) return;
     return fn('bid-hub', { op: 'duplicate', jobId: job, title: nt }).then(function(r){ toast('📋 "' + r.title + '" made — 🔒 private'); loadJobs(true); try { if (W._gcSys2) W._gcSys2.open(r.jobId, 'details'); } catch (e) {} }, function(e){ toast(e.message, true); }); }
-  if (a === 'closebid' || a === 'reopenbid') { var cj = jobOf(job); if (a === 'closebid' && !W.confirm('⏸ Close bidding on "' + cj.title + '"?\n\nThe job stays visible to the subs, but no new bids or changes are taken. They are told on the bid site (the e-mail waits on ✅ Approvals).')) return;
+  if (a === 'closebid' || a === 'reopenbid') { var cj = jobOf(job); if (a === 'closebid' && !(W._gcOk||W.confirm)('⏸ Close bidding on "' + cj.title + '"?\n\nThe job stays visible to the subs, but no new bids or changes are taken. They are told on the bid site (the e-mail waits on ✅ Approvals).')) return;
     return fn('bid-hub', { op: 'bidding', jobId: job, close: a === 'closebid' }).then(function(){ toast(a === 'closebid' ? '⏸ Bidding closed — the job stays visible' : '▶ Bidding reopened'); loadJobs(true); }, function(e){ toast(e.message, true); }); }
-  if (a === 'takeoff') { var oj = jobOf(job); if (!W.confirm('🗄 Archive "' + oj.title + '"?\n\nIt comes off the bid portal (no sub sees it); nothing is deleted — put it back any time from 🗄 Archived.')) return;
+  if (a === 'takeoff') { var oj = jobOf(job); if (!(W._gcOk||W.confirm)('🗄 Archive "' + oj.title + '"?\n\nIt comes off the bid portal (no sub sees it); nothing is deleted — put it back any time from 🗄 Archived.')) return;
     return fn('bid-hub', { op: 'unpost', jobId: job }).then(function(){ try { if (window._gcLeadAsg) window._gcLeadAsg.portalOff(job, ''); } catch (e) {} /* patch LEADASSIGN */ toast('🗄 Archived — restore from 🗄 Archived'); loadJobs(true); freshFrame(); }, function(e){ toast(e.message, true); }); }
   if (a === 'lead') return openLead(t.getAttribute('data-lead'));
   if (a === 'award' || a === 'unaward') return award(t, a === 'award');
@@ -201056,7 +201056,7 @@ function onClick(ev){
   if (a === 'rmtsfile') { var ti1 = M.ts[+t.getAttribute('data-i')]; if (!ti1) return; ti1.files = arr(ti1.files).filter(function(_, k){ return k !== +t.getAttribute('data-k'); }); return post({ op: 'scope', tradeScopes: M.ts || [] }, t, function(r){ M.ts = arr(r.tradeScopes).map(function(x){ return { id: x.id, trade: x.trade, scope: x.scope, mode: x.mode, files: arr(x.files) }; }); toast('🗑 Taken off ' + ti1.trade + '\'s scope'); }); }
   if (a === 'apick') return pickFiles(addFiles, ACCEPT_ALL);   /* patch PLANREQ-B */
   if (a === 'current') return post({ op: 'plans', ref: t.getAttribute('data-ref'), current: true }, t, function(){ toast('⭐ Marked current'); });
-  if (a === 'rmplan') { if (!W.confirm('Take this file off the bid job? Subs will no longer see it.')) return; return post({ op: 'plans', ref: t.getAttribute('data-ref'), remove: true }, t); }
+  if (a === 'rmplan') { if (!(W._gcOk||W.confirm)('Take this file off the bid job? Subs will no longer see it.')) return; return post({ op: 'plans', ref: t.getAttribute('data-ref'), remove: true }, t); }
   if (a === 'rmlink') return post({ op: 'plans', ref: t.getAttribute('data-ref'), remove: true }, t);
   if (a === 'addlink') return post({ op: 'plans', addLink: { url: val('lurl'), label: val('llabel'), version: val('pver'), date: val('pdate') } }, t, function(){ toast('🔗 Link added'); var x = D.querySelector('#gcsys2 [data-k=lurl]'); if (x) x.value = ''; });
   if (a === 'addts') { M.ts = (M.ts || []).concat([{ trade: '', scope: '', mode: 'manual' }]); return draw(); }
@@ -201065,7 +201065,7 @@ function onClick(ev){
   if (a === 'savets') return post({ op: 'scope', tradeScopes: M.ts || [] }, t, function(r){ M.ts = arr(r.tradeScopes).map(function(x){ return { id: x.id, trade: x.trade, scope: x.scope, mode: x.mode, files: arr(x.files) }; }); toast('📝 Scopes on the bid site'); });
   if (a === 'postadd') {
     var nd = val('adue'), msg = 'Post addendum' + (val('atitle') ? ' "' + val('atitle') + '"' : '') + ' to the bid site?' + (nd ? '\n\nThe bid due date changes to ' + nd + '.' : '') + (val('anotify') ? '\n\nThe e-mail to the subs waits on ✅ Approvals.' : '');
-    if (!W.confirm(msg)) return;
+    if (!(W._gcOk||W.confirm)(msg)) return;
     return post({ op: 'addendum', title: val('atitle'), date: val('adate'), text: val('atext'), newDue: nd, files: AF, notify: !!val('anotify') }, t, function(r){ AF = []; ['atitle', 'atext', 'adue'].forEach(function(k){ var x = D.querySelector('#gcsys2 [data-k=' + k + ']'); if (x) x.value = ''; }); toast('📎 Addendum #' + r.num + ' posted' + (r.notice && r.notice.status === 'held' ? ' — e-mail held (data-entry mode)' : r.notice && r.notice.status === 'waiting' ? ' — e-mail waits on Approvals' : '')); });
   }
   if (a === 'aedit') { var an = +t.getAttribute('data-n'), ao = arr(job().addenda).find(function(x){ return Number(x.num) === an; }); if (!ao) return; AE = { num: an, files: arr(ao.files).map(function(f){ return { name: f.name, size: f.size, type: f.type, fileRef: f.fileRef }; }) }; return draw(); }   /* patch ADDEDIT */
@@ -201074,7 +201074,7 @@ function onClick(ev){
   if (a === 'aepick') return pickFiles(function(fs){ if (!fs.length || !AE) return; var keep = AE; toast('Uploading ' + fs.length + ' file' + (fs.length === 1 ? '' : 's') + '…');
     Promise.all(fs.map(function(f){ return putFile(f).then(function(ref){ return { name: f.name, size: f.size, type: f.type || '', fileRef: ref }; }, function(e){ toast(e.message, true); return null; }); })).then(function(l){ keep.files = keep.files.concat(l.filter(Boolean)); draw(); }); }, ACCEPT_ALL);
   if (a === 'aesave') { if (!AE) return; var en = AE.num, ed = val('aedue' + en);
-    if (!W.confirm('Save addendum #' + en + '?' + (ed ? '\n\nThe bid due date changes to ' + ed + '.' : '') + '\n\nSubs who acknowledged it are asked to acknowledge it again.' + (val('aenotify' + en) ? '\n\nThe e-mail to the subs waits on ✅ Approvals.' : ''))) return;
+    if (!(W._gcOk||W.confirm)('Save addendum #' + en + '?' + (ed ? '\n\nThe bid due date changes to ' + ed + '.' : '') + '\n\nSubs who acknowledged it are asked to acknowledge it again.' + (val('aenotify' + en) ? '\n\nThe e-mail to the subs waits on ✅ Approvals.' : ''))) return;
     return post({ op: 'addendumedit', num: en, title: val('aetitle' + en), date: val('aedate' + en), text: val('aetext' + en), files: AE.files, newDue: ed, notify: !!val('aenotify' + en) }, t, function(r){ AE = null; toast(r.unchanged ? 'Nothing changed' : '✎ Addendum #' + en + ' updated' + (r.notice && r.notice.status === 'held' ? ' — e-mail held (data-entry mode)' : r.notice && r.notice.status === 'waiting' ? ' — e-mail waits on Approvals' : '')); }); }
   if (a === 'post') {
     var tg = val('utarget') || 'all', k = tg.split(':')[0], v = tg.slice(k.length + 1);
@@ -265139,10 +265139,10 @@ W._gcBidPortalOn = function(p){
 };
 /* patch LEADBP: 📢 from the Leads list — a row's 📢 button, and "📢 Put selected on bid portal" for selected leads (admins / estimators): each goes
    on as 🔒 private (invited subs only), its sub due date 1 day before our due date; trades / files are added on 📂 Manage afterwards */
-function bulkPost(ids){
+async function bulkPost(ids){   /* patch BIDSURE: asked on the page */
   ids = arr(ids).map(s).filter(Boolean); var ok = ids.filter(function(id){ return canPost(ctxOf({ leadId: id })); }), skip = 0;
   if (!ok.length) return toast('You can put only your own leads on the bid portal (admins and estimators: any lead).', true);
-  if (!W.confirm('📢 Put ' + ok.length + ' lead' + (ok.length === 1 ? '' : 's') + ' on the bid portal?\n\nEach goes on 🔒 private (only subs you invite see it), with the sub due date one day before our due date. Pick its trades and add plans on 🏗 Bid portal → 📂 Manage.')) return;
+  if (!await W._gcSure('📢 Put ' + ok.length + ' lead' + (ok.length === 1 ? '' : 's') + ' on the bid portal?\n\nEach goes on 🔒 private (only subs you invite see it), with the sub due date one day before our due date. Pick its trades and add plans on 🏗 Bid portal → 📂 Manage.')) return;
   var done = 0, fail = [], low10 = 0, resN = 0;   /* patch PRIO10 */   /* patch RESBIDS: resN */
   return ok.reduce(function(pr, id){ return pr.then(function(){
     var c = ctxOf({ leadId: id }), l = c.l || {}, j = postedFor(c); if (j && !j.deleted) { skip++; return; }
