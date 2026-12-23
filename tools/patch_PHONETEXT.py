@@ -12,15 +12,14 @@ import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 src = open(path, encoding='utf-8').read()
-MARK = '<!-- patch PHONETEXT -->'
-if MARK in src:
+MARK = '<!-- patch PHONETEXT: phone links: 📞 Call · 💬 Text from GrayCo number · 📋 Copy -->'   # the words are inside the note (as text after it they showed at the bottom of the page)
+if 'patch PHONETEXT' in src:
     print('already patched'); sys.exit(0)
 anchor = '<script src="filedl.js" defer></script>   <!-- patch FILEDL: job file rows open / download whatever their record shape -->'
 if src.count(anchor) != 1:
     anchor = '<script src="filedl.js" defer></script>'
 assert src.count(anchor) == 1, src.count(anchor)
-add = ('\n<script src="phonetext-core.js"></script>\n<script src="phonetext.js" defer></script>   ' + MARK +
-       ' phone links: 📞 Call · 💬 Text from GrayCo number · 📋 Copy')
+add = ('\n<script src="phonetext-core.js"></script>\n<script src="phonetext.js" defer></script>   ' + MARK)
 src = src.replace(anchor, anchor + add)
 open(path, 'w', encoding='utf-8').write(src)
 print('patched PHONETEXT')

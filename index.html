@@ -9253,7 +9253,7 @@ function addHubItems(){
     }
     if (isAdmin()) item('gc-auth-hub-team', '🔐', 'Team access', function(){ window._gcTeamAccess(); });
     item('gc-auth-hub-pw', '🔑', 'Change my password', function(){ window._gcChangeMyPassword(); });
-    item('gc-auth-hub-out', '🚪', 'Sign out of GrayCo (' + esc(S.email) + ')', function(){ if (confirm('Sign out of GrayCo on this computer?')) lock('Signed out.'); });
+    item('gc-auth-hub-out', '🚪', 'Sign out of GrayCo (' + esc(S.email) + ')', function(){ if ((window._gcOk||window.confirm)('Sign out of GrayCo on this computer?')) lock('Signed out.'); });
   } catch (e) {}
 }
 document.addEventListener('click', function(){ nST(addHubItems, 150); }, true);
@@ -17188,7 +17188,7 @@ Pr = ({}) => {
     _setShowAdd(false);
   };
   const _deletePayment = (projId, pmtIdx) => {
-    if (!confirm("Delete this payment record?")) return;
+    if (!(window._gcOk||window.confirm)("Delete this payment record?")) return;
     Wn(ps => ps.map(p => p.id === projId ? {
       ...p,
       drawPayments: (p.drawPayments || []).filter((_, i) => i !== pmtIdx)
@@ -30063,7 +30063,7 @@ if (!localStorage.getItem("_helpShown")) {
         delBtn.style.cssText = "padding:3px 8px;font-size:10px;margin-top:4px;width:100%";
         delBtn.textContent = "✕ Delete";
         delBtn.addEventListener("click", function(){
-          if (!confirm("Delete this photo?")) return;
+          if (!(window._gcOk||window.confirm)("Delete this photo?")) return;
           bj.photos.splice(idx, 1);
           save();
           renderPhotos(container, bj, save);
@@ -31229,7 +31229,7 @@ function openRestoreTool(){
           delBtn.style.cssText = "padding:3px 8px;font-size:10px";
           delBtn.textContent = "✕ Delete";
           delBtn.addEventListener("click", function(){
-            if (!confirm("Delete payment of " + pdFmt(p.amount) + " on " + (p.date || "?") + "?")) return;
+            if (!(window._gcOk||window.confirm)("Delete payment of " + pdFmt(p.amount) + " on " + (p.date || "?") + "?")) return;
             var updated = allPayments.filter(function(x){ return x.id !== p.id; });
             saveProjectPayments(updated).then(function(ok){
               if (ok) {
@@ -42005,7 +42005,7 @@ window.gcInboundBids = {
     this.render();
   },
   dismiss: async function(id){
-    if(!confirm('Dismiss this inbound bid? It will be hidden but not deleted.')) return;
+    if(!(window._gcOk||window.confirm)('Dismiss this inbound bid? It will be hidden but not deleted.')) return;
     var bid = _ibBids.find(function(b){ return b.id === id; });
     if(bid) bid.status = 'dismissed';
     await _gcEW('inboundBids', _ibBids);
@@ -43651,7 +43651,7 @@ window.gcExpCenter = {
     var _me=''; try{ _me=(window._crm&&window._crm.currentUser&&(window._crm.currentUser.name||window._crm.currentUser.email))||localStorage.getItem('grayco_user')||''; }catch(e){}
     var exp = {_id:eid||_gcAcUid('EXP'),date:date,amount:amt,desc:desc,payee:payee,category:document.getElementById('gc-exc-f-cat').value,pid:_isOverhead?'':pid,overhead:_isOverhead,projName:p?p.name:(_isOverhead?'Overhead':''),projPO:p?p.autoPO:'',source:'manual',method:method,methodLabel:methodLabels[method]||'Other',ref:ref,enteredBy:_me,assignedPM:_assignedPM,approvalStatus:(eid?undefined:'pending')};
     var rows = await _gcAc(EXP_KEY) || [];
-    if(eid){ rows = rows.map(function(r){return r._id===eid?exp:r;}); }
+    if(eid){ rows = rows.map(function(r){ if(r._id!==eid) return r; var o=Object.assign({}, r, exp, {source:r.source||exp.source, enteredBy:r.enteredBy||exp.enteredBy, approvalStatus:r.approvalStatus, updatedAt:new Date().toISOString()}); if('amt' in r) o.amt=exp.amount; if('cat' in r) o.cat=exp.category; if('vendor' in r) o.vendor=exp.payee; return o; }); }   /* patch EXPLINK: what the form does not show stays on the row (its link, the receipt, who entered it) */
     else { rows.unshift(exp); }
     await _gcAcW(EXP_KEY, rows);
     try{ window._gcOverheadTouched&&window._gcOverheadTouched(); }catch(e){}
@@ -43671,7 +43671,7 @@ window.gcExpCenter = {
   },
   deleteExpense: async function(){
     var eid = document.getElementById('gc-exc-eid').value;
-    if(!eid || !confirm('Delete this expense? This removes it from the CRM and accounting together.')) return;
+    if(!eid || !(window._gcOk||window.confirm)('Delete this expense? This removes it from the CRM and accounting together.')) return;
     // Record the deletion so the sync guard knows this shrink is intentional
     // (an explained delete), not mystery data loss.
     try{
@@ -47490,7 +47490,7 @@ window.gcPaymentLedger = {
     setTimeout(function(){ renderPL(); }, 300);
   },
   deletePayment: async function(payId){
-    if(!confirm('Remove this payment record?')) return;
+    if(!(window._gcOk||window.confirm)('Remove this payment record?')) return;
     if(_allPayments[_currentInv.id]){
       _allPayments[_currentInv.id] = _allPayments[_currentInv.id].filter(function(p){return p.id!==payId;});
     }
@@ -79807,7 +79807,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     // highest draw number / percent reached
     var maxAt = 0;
     drafts.forEach(function(iv){ var mm=(iv.desc||'').match(/(\d+)%/); if(mm){ var v=parseInt(mm[1],10); if(v>maxAt) maxAt=v; } });
-    if(!confirm('Merge '+drafts.length+' unsent draw invoices for '+((proj&&(proj.name||proj.address))||'this job')+' into ONE invoice?\n\nCombined amount: $'+total.toLocaleString()+(maxAt?('\nUp to '+maxAt+'% complete'):'')+'\n\nThe separate draws will be removed and replaced with one merged draft.')) return;
+    if(!(window._gcOk||window.confirm)('Merge '+drafts.length+' unsent draw invoices for '+((proj&&(proj.name||proj.address))||'this job')+' into ONE invoice?\n\nCombined amount: $'+total.toLocaleString()+(maxAt?('\nUp to '+maxAt+'% complete'):'')+'\n\nThe separate draws will be removed and replaced with one merged draft.')) return;
 
     var ids = drafts.map(function(iv){ return iv.id; });
     var merged = {
@@ -80390,7 +80390,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
           var hid=this.getAttribute('data-hire');
           var l=JSON.parse(localStorage.getItem(LS)||'[]');
           var h=l.find(function(x){return x.id===hid;});
-          if(h && h.tasks.some(function(t){return !t.done;})){ if(!confirm('Not all tasks are done. Remove anyway?')) return; }
+          if(h && h.tasks.some(function(t){return !t.done;})){ if(!(window._gcOk||window.confirm)('Not all tasks are done. Remove anyway?')) return; }
           l=l.filter(function(x){return x.id!==hid;});
           localStorage.setItem(LS, JSON.stringify(l)); render();
         };
@@ -80894,7 +80894,7 @@ window._gcDraftInvoiceInGmail = function(inv){
 
     if(!to){
       // No client email — still open Gmail so they can type it in, but warn.
-      if(!window.confirm('This invoice has no client email on file. Open a blank-recipient Gmail draft anyway so you can type it in?')){ return; }
+      if(!(window._gcOk||window.confirm)('This invoice has no client email on file. Open a blank-recipient Gmail draft anyway so you can type it in?')){ return; }
     }
     window.open(url, '_blank');
     // Optionally mark it as "sent" in the CRM once they confirm they sent it in Gmail.
@@ -81969,7 +81969,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     var q=[]; try{ q=JSON.parse(localStorage.getItem('gc_invoice_approvals')||'[]'); }catch(e){}
     var pending=q.filter(function(a){return a.status==='pending';});
     if(!pending.length){ alert('No pending invoices to send.'); return; }
-    if(!confirm('Send all '+pending.length+' pending invoice(s) right now?')) return;
+    if(!(window._gcOk||window.confirm)('Send all '+pending.length+' pending invoice(s) right now?')) return;
     pending.forEach(function(a){ window._gcSendInvoiceNow(a.invId); });
     alert('\u2705 Sent '+pending.length+' invoice(s) now.');
   };
@@ -83249,7 +83249,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       Array.prototype.forEach.call(card.querySelectorAll('[data-inv]'),function(row){
         var id=row.getAttribute('data-inv');
         row.querySelector('._saApprove').onclick=function(){ window._gcPmDecideSub(id,true); render(); };
-        row.querySelector('._saDeny').onclick=function(){ if(confirm('Deny this sub invoice? No check will be cut.')){ window._gcPmDecideSub(id,false); render(); } };
+        row.querySelector('._saDeny').onclick=function(){ if((window._gcOk||window.confirm)('Deny this sub invoice? No check will be cut.')){ window._gcPmDecideSub(id,false); render(); } };
       });
     }
     render();
@@ -90588,7 +90588,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       };
       var del=ov.querySelector('#_fsDel');
       if(del) del.onclick=async function(){
-        if(!confirm('Remove this from the schedule?')) return;
+        if(!(window._gcOk||window.confirm)('Remove this from the schedule?')) return;
         var list=schedule().filter(function(x){return !(x&&x.id===editing.id);});
         await saveSchedule(list);
         listView();
@@ -98147,7 +98147,7 @@ window._gcRenderTaxOwed = async function(host, year, rerender){
   box.querySelector('#_taxPayBtn').onclick=function(){ form(box.querySelector('#_taxPayForm'), year, d, rerender); };
   Array.prototype.forEach.call(box.querySelectorAll('[data-taxdel]'), function(b){
     b.onclick=async function(){
-      if(!confirm('Remove this tax payment? The balance owed goes back up by that amount.')) return;
+      if(!(window._gcOk||window.confirm)('Remove this tax payment? The balance owed goes back up by that amount.')) return;
       var l=await payments();
       await savePayments(l.filter(function(x){ return x.id!==b.getAttribute('data-taxdel'); }));
       rerender();
@@ -102299,7 +102299,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
 
     var delBtn=document.getElementById('_ie_del');
     if(delBtn) delBtn.onclick=async function(){
-      if(!confirm('Delete this invoice for good?\n\n'+(inv.desc||'')+' — '+money(inv.amt)+
+      if(!(window._gcOk||window.confirm)('Delete this invoice for good?\n\n'+(inv.desc||'')+' — '+money(inv.amt)+
                   '\n\nThis cannot be undone and it will not come back on the next sync.')) return;
       var list=await getInvs();
       list=list.filter(function(x){ return x && x.id!==inv.id; });
@@ -102435,7 +102435,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
       });
       if(!lines.length){ msg.style.color='#b91c1c'; msg.textContent='Enter how much to apply to at least one invoice.'; return; }
       var over=lines.filter(function(l){ return l.amt > l.bal + 0.005; });
-      if(over.length && !confirm('One or more amounts are more than the invoice balance. Record anyway?')) return;
+      if(over.length && !(window._gcOk||window.confirm)('One or more amounts are more than the invoice balance. Record anyway?')) return;
 
       var invs2=await getInvs();
       var pays2=await getPays();
@@ -105628,7 +105628,7 @@ window._gcInvoiceCleanup = async function(){
       .map(function(c){ return invs[parseInt(c.getAttribute('data-i'),10)]; })
       .filter(Boolean);
     if(!picked.length){ alert('Nothing is ticked.'); return; }
-    if(!confirm('Delete '+picked.length+' invoice'+(picked.length===1?'':'s')+' for good?\n\nThey will be removed from every computer and no sync will bring them back.')) return;
+    if(!(window._gcOk||window.confirm)('Delete '+picked.length+' invoice'+(picked.length===1?'':'s')+' for good?\n\nThey will be removed from every computer and no sync will bring them back.')) return;
 
     this.disabled=true; this.textContent='Deleting…';
     try{ if(window._gcManualNow) window._gcManualNow('bulk invoice delete'); }catch(e){}
@@ -137811,7 +137811,7 @@ hookCenters();
 var MKEY='gcAcctRegister';
 function bareId(v){ return String(v||'').replace(/^(EXPENSE_|SUB_|SUPPLIER_|CO_|PAYIN_|PAYROLL_|PAYROLLTAX_|TRUCK_|GAS_|CARD:)/,''); }
 function mirrorIds(row){
-  var ids={}; [row && row._id, row && row.id].forEach(function(v){ if(v){ ids[String(v)]=1; ids[bareId(v)]=1; } }); delete ids['']; return ids;
+  var ids={}; [row && row._id, row && row.id].forEach(function(v){ if(v){ ids[String(v)]=1; ids[bareId(v)]=1; } }); var x=/^EXPENSE_(.+)$/.exec(String((row&&row.srcInvId)||'')); if(x) ids[x[1]]=1;   /* patch EXPLINK: the expense this row was posted from */ delete ids['']; return ids;
 }
 function num(v){ var x=parseFloat(String(v==null?'':v).replace(/[$,\s]/g,'')); return isFinite(x)?x:0; }
 async function regRows(){ try{ var r=await (window._gcAc?window._gcAc(MKEY):window.idbGet(MKEY)); return Array.isArray(r)?r:[]; }catch(e){ return []; } }
@@ -145815,7 +145815,7 @@ function visSet(list, on){
 function visJob(jobId, mode){
   if (!itemById(jobId)) return 0;
   var list = jobPhotos(jobId), on = mode === 'show';
-  if (!window.confirm(on ? 'Show all ' + list.length + ' photos of this job to the customer?\n\nPhotos added later are shown too, unless you hide them.' : 'Hide all ' + list.length + ' photos of this job from the customer?\n\nPhotos added later are still shown to the customer (hide those one by one, or Hide all again).')) return 0;
+  if (!(window._gcOk||window.confirm)(on ? 'Show all ' + list.length + ' photos of this job to the customer?\n\nPhotos added later are shown too, unless you hide them.' : 'Hide all ' + list.length + ' photos of this job from the customer?\n\nPhotos added later are still shown to the customer (hide those one by one, or Hide all again).')) return 0;
   var at = nowIso(), id = 'ccj_' + jobId, o = PH.map[id];
   var rec = Object.assign({ id: id, jobId: String(jobId), source: 'ccflag', kind: 'job' }, o || {}, { mode: mode, at: at, visAt: at, upto: Math.floor(Date.now() / 1000), by: myName(), byKey: myKey(), deleted: false });
   delete rec._local; PH.save(rec, true);   /* every CompanyCam photo of the job up to now — one small record, not one a photo */
@@ -148264,7 +148264,7 @@ function onClick(ev){
   if (a === 'orig') { S.showOrig = !S.showOrig; return renderMain(); }
   if (a === 'del') {
     if (!isAdmin()) return;
-    var sure = true; try { sure = confirm('Delete this photo? It is hidden everywhere (an admin can bring it back from the records).'); } catch (e) {}
+    var sure = true; try { sure = (window._gcOk||window.confirm)('Delete this photo? It is hidden everywhere (an admin can bring it back from the records).'); } catch (e) {}
     if (!sure) return;
     return update(r.id, function(n){ n.deleted = true; n.deletedAt = nowIso(); n.deletedBy = myName(); }).then(function(){ toast('Photo deleted.'); go('job'); });
   }
@@ -190845,7 +190845,7 @@ function open(pre){
   $('gca-list').addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('button'); if (!b) return;
     if (b.getAttribute('data-e')) { close(); open({ id: b.getAttribute('data-e') }); }
-    if (b.getAttribute('data-d') && W.confirm('Delete this to-do for everyone?')) { try { removeAssigned(b.getAttribute('data-d')); paintList(); toast('Deleted'); } catch (x) { $('gca-err').textContent = x.message; } }
+    if (b.getAttribute('data-d') && (window._gcOk||window.confirm)('Delete this to-do for everyone?')) { try { removeAssigned(b.getAttribute('data-d')); paintList(); toast('Deleted'); } catch (x) { $('gca-err').textContent = x.message; } }
   });
   $('gca-ok').onclick = function(){
     try {
@@ -343783,6 +343783,21 @@ function sheet(o){
   });
 }
 W._gcSheet = sheet;
+/* patch OKSHEET: window._gcOk(msg) — confirm(msg) for a click handler, asked on the page (see tools/patch_OKSHEET.py) */
+var OKD = null, OKN = Date.now, OKC = null;   /* OKC: the last press (a handler that waits for something before it asks has no event any more) */
+try { W.addEventListener('click', function(e){ OKC = { el: e.target, at: OKN() }; }, true); } catch (e) {}
+W._gcOk = function(msg){
+  var ev = W.event, el = ev && ev.type === 'click' ? ev.target : OKC && OKN() - OKC.at < 4000 ? OKC.el : null; msg = s(msg);
+  if (OKD && OKD.msg === msg && OKN() - OKD.at < 8000) { OKD = null; return true; }
+  if (!el || !D.body) return W.confirm(msg);
+  var i = msg.search(/\n|\? /), cut = i < 0 ? msg.length : msg.charAt(i) === '?' ? i + 1 : i, title = msg.slice(0, cut).trim(), rest = msg.slice(cut).trim();
+  var m = /^(delete|remove|merge|dismiss|deny|sign out|send|hide|show|archive|record|mark)\b/i.exec(title), word = m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : 'Yes', bad = /^(delete|remove|deny)/i.test(word);
+  sheet({ title: title, text: rest, choices: [{ label: word, value: 'yes', primary: !bad, danger: bad }] }).then(function(v){
+    if (v !== 'yes') return; OKD = { msg: msg, at: OKN() };
+    try { el.click(); } catch (e) {} });
+  var o = D.getElementById('gc-sheet'); if (o) o.style.zIndex = '2147483647';
+  return false;
+};
 /* two boxes on one sheet (a task and its detail …) → Promise<{ a, b } | null> */
 W._gcAsk2 = function(title, l1, l2){
   var box = D.createElement('div'), fs = 'display:block;width:100%;box-sizing:border-box;margin:4px 0 10px;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;font:15px Inter,Arial,sans-serif';
