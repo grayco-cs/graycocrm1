@@ -429,7 +429,7 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
       'at go-live: the SWITCH ones ON, the portal-only / other customer ones OFF (even if someone had turned them on)', ch);
     G._D.kvGet = oldGet; G._D.kvPut = oldPut;
     const wsrc = require('fs').readFileSync(path.join(SRC, '_lib/welcome.js'), 'utf8');
-    ok(/NEVER on entering \/ importing a customer, lead or job/.test(wsrc) && G.SWITCH_OFF.indexOf('lead_good_text') < 0, 'CUSTTEXT3: the welcome never goes on entering a lead / job; lead_good_text is left as it is at go-live (owner 12/16)');
+    ok(/NEVER on a lead that came in by itself \(Google, website, e-mail/.test(wsrc) && /on importing/.test(wsrc) && G.SWITCH_OFF.indexOf('lead_good_text') < 0, 'the welcome never goes on an import or a lead that came in by itself (owner 12/23: one staff put in does bring it — test_WELCOMEIN_fn); lead_good_text is left as it is at go-live (owner 12/16)');
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
