@@ -166,7 +166,7 @@ function toast(t){
 
 /* ── "Fix": the right field, filled in by the person ── */
 var TYPES = ['Residential Reno', 'Commercial TI', 'Commercial Reno', 'Insurance Claim', 'Water Damage', 'Fire Damage', 'New Construction', 'Roofing', 'Repair', 'Program Work', 'Other'];
-var STATUSES = ['bidding', 'approved', 'Active', 'on_hold', 'completed', 'lost'];
+var STATUSES = ['bidding', 'approved', 'active' /* patch ACTIVELOW */, 'on_hold', 'completed', 'lost'];
 function people(){ var u = []; try { u = typeof W._gcActivePeople === 'function' ? arr(W._gcActivePeople()) : []; } catch (e) {} if (!u.length) u = arr(C().users).filter(function(x){ return x.active !== false && !x.departed; }); return u; }
 function pmNames(){ var seen = {}, out = []; people().forEach(function(u){ var n = s(u.name); if (n && !seen[low(n)] && /manager|pm\b|admin|owner|super|estimat|office/i.test(s(u.role) + ' ' + s(u.payType) + ' ' + s(u.title))) { seen[low(n)] = 1; out.push(n); } }); arr(C().projects).forEach(function(p){ var n = s(p.pm); if (n && !seen[low(n)]) { seen[low(n)] = 1; out.push(n); } }); return out.sort(); }
 function customers(){ var l = arr(C().customers); if (!l.length) l = arr(W._graycoCustomers); return l.filter(function(c){ return c.id && !c.deleted && !c._deleted; }).sort(function(a, b){ return low(a.name || a.company) < low(b.name || b.company) ? -1 : 1; }); }

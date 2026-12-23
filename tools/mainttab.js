@@ -259,7 +259,7 @@ function prospectForm(p){
 function readProspect(ov, id){ var o = { id: id || undefined }; Array.prototype.forEach.call(ov.querySelectorAll('[data-pf]'), function(x){ o[x.getAttribute('data-pf')] = s(x.value); }); return o; }
 function fillTpl(t, pr){ var me = ''; try { me = s((W._gcMeNow || {}).name) || s(W.__GC_AUTH__.email()); } catch (e) {} var v = { first: s(pr.contact).split(/\s+/)[0] || 'there', property: s(pr.properties || pr.company) || 'your property', me: me, phone: '901-585-0944' }; return s(t).replace(/\{\{(\w+)\}\}/g, function(_, k){ return v[k] != null ? v[k] : ''; }); }
 function newProject(o){
-  var at = new Date().toISOString(), p = Object.assign({ id: 'MT' + Date.now().toString(36), status: 'Active', createdAt: at, updatedAt: at, savedAt: at, keepAsJob: true, source: 'Maintenance' }, o);
+  var at = new Date().toISOString(), p = Object.assign({ id: 'MT' + Date.now().toString(36), status: 'active' /* patch ACTIVELOW */, createdAt: at, updatedAt: at, savedAt: at, keepAsJob: true, source: 'Maintenance' }, o);
   try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('maintenance job'); } catch (e) {}
   try { if (typeof W._setProjects === 'function') W._setProjects(function(prev){ prev = arr(prev); return prev.some(function(x){ return x && x.id === p.id; }) ? prev : prev.concat([p]); }); } catch (e) {}
   try { if (W._crm && Array.isArray(W._crm.projects) && !W._crm.projects.some(function(x){ return x && x.id === p.id; })) W._crm.projects = W._crm.projects.concat([p]); } catch (e) {}

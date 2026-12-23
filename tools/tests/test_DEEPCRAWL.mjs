@@ -65,6 +65,8 @@ async function check(where, st){
   if (a.junk) await bad('junk text', where, a.junk); if (a.wrong) await bad('error on screen', where, a.wrong); if (a.blank) await bad('blank screen', where, 'nothing on the page'); for (const d of a.dlg || []) await bad('browser pop-up', where, d);
   return a;
 }
+/* a slow answer is not a dead button: look again after 2 more seconds */
+async function still(where, st){ await H.sleep(2000); const x = await check(where, st).catch(() => ({})); return !!x.dead; }
 async function closeTop(){ for (let i = 0; i < 4; i++) { const t = await c.ev(() => { const l = window.__dcT.top(); if (!l) return 0; const x = [...l.querySelectorAll('button,[role=button],a')].filter(window.__dcT.vis).find(b => /^(✕|×|x|✖|close|cancel|done|not now|later|skip|‹ back|← back|back|no)$/i.test((b.innerText || '').trim()) || /close|dismiss/i.test(b.getAttribute('aria-label') || '')); if (x) { x.click(); return 1; } return 2; }); if (!t) return true; if (t === 2) { await p.keyboard.press('Escape').catch(() => {}); } await H.sleep(260); if (t === 2 && i > 1) { await c.ev(() => { const l = window.__dcT.top(); if (l) l.remove(); }); } } return false; }
 async function reload(){ seed(); await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => {}); await ready().catch(() => {}); await H.sleep(3500); await inst(); await base(); errN = c.errs.length; }
 const base = () => c.ev(() => { document.querySelectorAll('[data-dc-base]').forEach(e => e.removeAttribute('data-dc-base')); const T = window.__dcT; for (let i = 0; i < 6; i++) { const l = T.top(); if (!l) break; if (l.id === '_gcJobPick' || /gc-fh|gc-ra-dock|tabbar|dock/i.test(l.id + l.className)) { l.setAttribute('data-dc-base', '1'); continue; } const x = [...l.querySelectorAll('button')].find(b => /^(✕|×|close|not now|later|skip|got it|done)/i.test((b.innerText || '').trim())); if (x) x.click(); else l.setAttribute('data-dc-base', '1'); } });
@@ -77,12 +79,12 @@ async function crawl(tab, go){
     if (!st) { await closeTop().catch(() => {}); await go(); await H.sleep(700); await inst(); if (via[k]) { await press(via[k], false).catch(() => null); await H.sleep(500); } st = await press(k, false).catch(() => null); if (!st) continue; }
     clicks++; await H.sleep(480); const w = tab + ' › ' + nm; let a = await check(w, st);
     if (a.lost || a.gone) { await H.sleep(2500); await reload(); await go(); await H.sleep(900); continue; }
-    if (a.dead) DEAD.push(w);
+    if (a.dead && await still(w, st)) DEAD.push(w);
     if (a.top) {
       const inside = (await names(true)).slice(0, MAXIN);
       for (const [k2, n2] of inside) { if (NEVER.test(n2) || /^(✕|×|close|cancel)$/i.test(n2)) continue; const wk = 'in|' + tab + '|' + k2; if (SEEN.has(wk)) continue; SEEN.add(wk);
         let s2 = await press(k2, true).catch(() => null); if (!s2) { await closeTop().catch(() => {}); if (!(await press(k, false).catch(() => null))) break; await H.sleep(450); s2 = await press(k2, true).catch(() => null); if (!s2) continue; }
-        clicks++; await H.sleep(420); const b = await check(w + ' › ' + n2, s2); if (b.lost || b.gone) { await H.sleep(2500); await reload(); await go(); await H.sleep(900); break; } if (b.dead) DEAD.push(w + ' › ' + n2); }
+        clicks++; await H.sleep(420); const b = await check(w + ' › ' + n2, s2); if (b.lost || b.gone) { await H.sleep(2500); await reload(); await go(); await H.sleep(900); break; } if (b.dead && await still(w + ' › ' + n2, s2)) DEAD.push(w + ' › ' + n2); }
       await closeTop().catch(() => {});
     } else { for (const x of await names(false).catch(() => [])) if (!done.has(x[0]) && !via[x[0]] && q.length + n < MAXB && !q.some(z => z[0] === x[0])) { via[x[0]] = k; q.push(x); } }
   }
@@ -102,5 +104,23 @@ if (PHONE) {
   ['overview', 'documents', 'schedule', 'subs', 'invoices', 'photos', 'budget', 'notes'].forEach(t => todo.push(['Job page ' + t, JOB(t)]));
 }
 todo = todo.filter((x, i) => i % SN === SI - 1).filter(x => !TABS || TABS.test(x[0])); console.log(KEY + ' tabs: ' + todo.map(x => x[0]).join(' | '));
+/* RECHECK=<an earlier run's json>: press only the buttons that did nothing there, each on a fresh screen, with 3 seconds to answer */
+if (process.env.RECHECK) {
+  const pre = JSON.parse(fs.readFileSync(process.env.RECHECK, 'utf8')).dead, SKIP = new RegExp(process.env.RESKIP || '^$', 'i'); let same = 0, gone = 0, n = 0;
+  for (const w of [...new Set(pre)].filter(x => !SKIP.test(x))) {
+    const tab = todo.map(x => x[0]).filter(x => w.startsWith(x + ' › ')).sort((a, b) => b.length - a.length)[0]; if (!tab) continue;
+    const rest = w.slice(tab.length + 3), go = todo.find(x => x[0] === tab)[1]; n++;
+    try {
+      await reload(); await go(); await H.sleep(1800); await inst();
+      const find = async nm => { for (const top of [true, false]) { const l = await names(top).catch(() => []), x = l.find(z => z[1] === nm) || l.find(z => nm.startsWith(z[1])); if (x) return [x[0], top]; } return null; };
+      let st = null, one = await find(rest);
+      if (one) st = await press(one[0], one[1]); else { const i = rest.indexOf(' › ', 1), A = rest.slice(0, i), B = rest.slice(i + 3), x = i > 0 && await find(A); if (x) { await press(x[0], x[1]); await H.sleep(1500); const y = await find(B); if (y) st = await press(y[0], y[1]); } }
+      if (!st) { gone++; console.log('  not there  ' + w); continue; }
+      clicks++; await H.sleep(3000); const a = await check(w, st);
+      if (a.dead) { same++; DEAD.push(w); const f = KEY + '_dead' + same + '.png'; await p.screenshot({ path: path.join(OUT, f) }).catch(() => {}); console.log('  STILL DEAD ' + w + '  ' + f); }
+    } catch (e) { console.log('  stopped    ' + w + ' ' + String(e.message).slice(0, 120)); }
+  }
+  save(); console.log('RECHECK ' + KEY + ': ' + n + ' pressed again, ' + same + ' still do nothing, ' + gone + ' not on the first screen, ' + FAILS.length + ' problems'); process.exit(FAILS.length ? 1 : 0);
+}
 for (const [t, go] of todo) { try { await crawl(t, go); await reload(); } catch (e) { await bad('crawler stopped', t, e && e.message); try { await reload(); } catch (e2) { break; } } }
 save(); console.log('DEEPCRAWL ' + KEY + ': ' + todo.length + ' screens, ' + clicks + ' presses, ' + FAILS.length + ' problems, ' + DEAD.length + ' did nothing'); process.exit(FAILS.length ? 1 : 0);

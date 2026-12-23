@@ -41772,7 +41772,7 @@ window.gcInboundBids = {
   load: async function(){
     _ibBids = await _gcE('inboundBids') || [];
     _ibProjects = (await _gcE('projects') || []).filter(function(p){
-      return ['approved','active','on_hold','completed','bidding','estimating'].includes(p.status);
+      return ['approved','active','on_hold','completed','bidding','estimating'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);
     });
     this.render();
   },
@@ -42519,9 +42519,11 @@ function parseCSVText(text, projs){
   }catch(_err){ console.error('[GC] parseCSVText error:', _err); return []; }
 }
 
+/* patch ACTIVELOW: the job's status for a list — a real job saved as "Active" counts as active; an imported customer does not */
+window._gcLiveSt = function(p){ var s = String((p && p.status) || ''); return s === 'Active' && String(p.source || '').toLowerCase() !== 'quickbooks' && !p.qbId && !p.qbCustomerId ? 'active' : s; };
 async function loadProjs(){
   _excProjs = (await _gcAc('projects') || []).filter(function(p){
-    return ['approved','active','on_hold','completed'].includes(p.status);
+    return ['approved','active','on_hold','completed'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);
   });
   var jsel = document.getElementById('gc-exc-reg-job');
   if(jsel) jsel.innerHTML = '<option value="">All Jobs</option>' + _excProjs.map(function(p){
@@ -43084,90 +43086,17 @@ window.gcExpCenter = {
       try{ if(window.__GC_ALERT_BAR__ && window.__GC_ALERT_BAR__.refresh) window.__GC_ALERT_BAR__.refresh(); }catch(e){}
     })();
     if(isDup && statusEl){ statusEl.style.color='#e67e22'; statusEl.textContent='⚠️ Possible duplicate: same amount and date already exists. Saved but flagged for review.'; return; }
-    // If no job was selected, offer to create one
+    /* patch EXPNOJOB */
+    var _exNote = [], _exPay = '';
     var _explicitOverhead = document.getElementById('gc-man-job') && document.getElementById('gc-man-job').value==='__overhead__';
-    if(!pid && !_explicitOverhead){
-      var doCreate = confirm('No job assigned to this expense.\n\nWould you like to create a new project right now and assign this expense to it?');
-      if(doCreate){
-        var newName = prompt('Enter the project name:');
-        if(newName && newName.trim()){
-          var newProj = {id:'proj_'+Date.now(),name:newName.trim(),status:'active',created:Date.now()};
-          var idbC = indexedDB.open('grayco_crm',3);
-          idbC.onsuccess = function(ev){
-            try{
-              var tx = ev.target.result.transaction('kv','readwrite');
-              var rq = tx.objectStore('kv').get('projects');
-              rq.onsuccess = function(){
-                var projs = rq.result||[];
-                projs.push(newProj);
-                var tx2 = ev.target.result.transaction('kv','readwrite');
-                tx2.objectStore('kv').put(projs,'projects');
-                tx2.oncomplete = function(){
-                  // Now assign this expense to the new project
-                  var idbD = indexedDB.open('grayco_crm',3);
-                  idbD.onsuccess = function(ev2){
-                    var tx3 = ev2.target.result.transaction('kv','readwrite');
-                    var rq2 = tx3.objectStore('kv').get('expenses');
-                    rq2.onsuccess = function(){
-                      // Update via gcExpCenter storage
-                    };
-                  };
-                  if(statusEl){ statusEl.style.color='#2ecc71'; statusEl.textContent='✅ Saved. Project "'+newProj.name+'" created — refresh Projects tab to see it.'; }
-                  if(window._crm && window._crm.projects) window._crm.projects.push(newProj);
-                  if(window._setView) window._setView('projects');
-                };
-              };
-            }catch(ex){}
-          };
-        }
-      }
-    }
-    // Alert if payee entered but not in sub OR vendor list
+    if(!pid && !_explicitOverhead) _exNote.push('No job picked: it is under the 📦 Overhead tab. Pick its job there.');
     if(payee && !payeeFromList){
-      var idbQ = indexedDB.open('grayco_crm',3);
-      idbQ.onsuccess = function(ev){
-        try{
-          var tx = ev.target.result.transaction('kv','readonly');
-          var store = tx.objectStore('kv');
-          var rSubs = store.get('subs');
-          var rVend = store.get('vendors');
-          var _subs=[], _vends=[], _cnt=0;
-          function _checkFound(){
-            _cnt++; if(_cnt<2) return;
-            var all = _subs.concat(_vends);
-            var pl = payee.toLowerCase().replace(/\s+/g,' ').trim();
-            var found = all.some(function(s){
-              var nm=(s.name||'').toLowerCase().replace(/\s+/g,' ').trim();
-              var co=(s.company||'').toLowerCase().replace(/\s+/g,' ').trim();
-              return nm===pl || co===pl || (nm&&pl.indexOf(nm)>=0) || (co&&pl.indexOf(co)>=0) || (nm&&nm.indexOf(pl)>=0) || (co&&co.indexOf(pl)>=0);
-            });
-            if(!found){
-              var doAdd = confirm('\u26A0\uFE0F "'+payee+'" is not in your sub or vendor list.\n\nAdd them as a sub now so you can choose them from the list next time?');
-              if(doAdd){
-                var newSub = {id:'sub_'+Date.now(),name:payee,company:payee,trade:'',phone:'',email:'',created:Date.now(),source:'accounting'};
-                _subs.push(newSub);
-                var tx2 = ev.target.result.transaction('kv','readwrite');
-                tx2.objectStore('kv').put(_subs,'subs');
-                // Update in-memory sub list so it appears in subs tab immediately
-                if(window._crm && window._crm.subs) window._crm.subs.push(newSub);
-                if(statusEl){ statusEl.style.color='#2ecc71'; statusEl.textContent='✅ Saved & "'+payee+'" added to Subs/Vendors tab. Complete their profile there.'; }
-                // Show toast and offer to go to subs tab
-                if(window.se) window.se('"'+payee+'" added to Subs tab — complete their profile there');
-                setTimeout(function(){
-                  if(confirm('"'+payee+'" was added to your sub list.\n\nGo to Subs/Vendors tab now to complete their profile (trade, license, insurance)?')){
-                    if(window._setView) window._setView('projsubs');
-                    else if(window.gcExpCenter && window.gcExpCenter.close) window.gcExpCenter.close();
-                  }
-                }, 300);
-              }
-            }
-          }
-          rSubs.onsuccess = function(){ _subs = rSubs.result||[]; _checkFound(); };
-          rSubs.onerror = function(){ _checkFound(); };
-          rVend.onsuccess = function(){ _vends = rVend.result||[]; _checkFound(); };
-          rVend.onerror = function(){ _checkFound(); };
-        }catch(ex){}
-      };
+      try{
+        var _nrm = function(v){ return String(v||'').toLowerCase().replace(/\s+/g,' ').trim(); }, _pl = _nrm(payee);
+        var _known = ((window._crm&&window._crm.vendors)||[]).concat((window._crm&&window._crm.subs)||[]).some(function(s){ var nm=_nrm(s&&s.name), co=_nrm(s&&s.company);
+          return nm===_pl || co===_pl || (nm&&_pl.indexOf(nm)>=0) || (co&&_pl.indexOf(co)>=0) || (nm&&nm.indexOf(_pl)>=0) || (co&&co.indexOf(_pl)>=0); });
+        if(!_known) _exPay = payee;
+      }catch(e){}
     }
 
     // Clear the form for the next entry
@@ -43177,7 +43106,16 @@ window.gcExpCenter = {
     document.getElementById('gc-man-date').value = _gcAcToday();
 
     this.renderStats();
-    if(statusEl){ statusEl.style.color='#2ecc71'; statusEl.textContent='✅ Saved — '+_gcAcFmt$(amt)+' ('+methodLabels[method]+'). Form cleared for next entry.'; setTimeout(function(){ if(statusEl) statusEl.textContent=''; }, 4000); }
+    if(statusEl){ statusEl.style.color='#2ecc71'; statusEl.textContent='✅ Saved — '+_gcAcFmt$(amt)+' ('+methodLabels[method]+'). '+(_exNote.length?_exNote.join(' '):'Form cleared for next entry.');
+      if(_exPay && typeof window._setVendors==='function'){
+        var _ab = document.createElement('button'); _ab.type='button'; _ab.setAttribute('data-exp-addpayee','1'); _ab.className='gc-exc-btn'; _ab.style.cssText='display:block;margin-top:8px;cursor:pointer;'; _ab.textContent='➕ Add '+_exPay+' to Subs / Vendors';
+        _ab.onclick = function(){ if(_ab.disabled) return; _ab.disabled = true; var _at = new Date().toISOString();
+          try{ if(window._gcHerOwnNow) window._gcHerOwnNow(); }catch(e){}
+          window._setVendors(function(prev){ return (prev||[]).concat([{id:_gcAcUid('sub'),name:_exPay,company:_exPay,trade:'',phone:'',email:'',createdAt:_at,updatedAt:_at,source:'accounting'}]); });
+          _ab.textContent='✓ '+_exPay+' added'; };
+        statusEl.appendChild(_ab);
+      }
+      if(!_exNote.length && !_exPay){ var _sn = statusEl.textContent; setTimeout(function(){ if(statusEl && statusEl.textContent===_sn) statusEl.textContent=''; }, 4000); } }
   },
   renderStats: async function(){
     var rows = await _gcAc(EXP_KEY) || [];
@@ -43883,7 +43821,7 @@ function autoCategory(payee){
 
 async function loadProjsForChecks(){
   _ckProjs = (await _gcCk('projects') || []).filter(function(p){
-    return ['approved','active','on_hold','completed'].includes(p.status);
+    return ['approved','active','on_hold','completed'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);
   });
 }
 
@@ -44356,7 +44294,7 @@ function pagerHTML(tabKey, info){
 
 // ── OVERVIEW ─────────────────────────────────────────────────────────────
 function renderOverview(){
-  var ap = DATA.projects.filter(function(p){return ['active','approved','completed','on_hold'].includes(p.status);});
+  var ap = DATA.projects.filter(function(p){return ['active','approved','completed','on_hold'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);});
   // Contract value tallied by project start year (or creation year if no start date).
   // This shows what GrayCo committed to in the selected year.
   var apYear = ap.filter(function(p){
@@ -44448,7 +44386,7 @@ function renderOverview(){
 // ── P&L ──────────────────────────────────────────────────────────────────
 function renderPnL(){
   var billable = ['active','approved','completed','on_hold'];
-  var active = DATA.projects.filter(function(p){return billable.includes(p.status);});
+  var active = DATA.projects.filter(function(p){return billable.includes(window._gcLiveSt?window._gcLiveSt(p):p.status);});
   var activeIds = active.map(function(p){return p.id;});
   // Contract value by project start year; invoices/expenses already filtered by period
   var activeYear = active.filter(function(p){
@@ -44515,7 +44453,7 @@ function renderTransactions(){
     '<div class="gc-da-card"><table class="gc-da-tbl"><thead><tr><th>Date</th><th>Type</th><th>Job</th><th>Sub/Client</th><th>Amount</th><th>Status</th></tr></thead><tbody>',
     info.slice.map(function(i){
       var p = DATA.projects.find(function(x){return x.id===i.pid;});
-      var jobOptsT = '<option value="">— Unassigned —</option>' + DATA.projects.filter(function(pr){return ['active','approved','completed','on_hold'].includes(pr.status);}).map(function(pr){
+      var jobOptsT = '<option value="">— Unassigned —</option>' + DATA.projects.filter(function(pr){return ['active','approved','completed','on_hold'].includes(window._gcLiveSt?window._gcLiveSt(pr):pr.status);}).map(function(pr){
         return '<option value="'+pr.id+'"'+(pr.id===i.pid?' selected':'')+'>'+(pr.autoPO?'['+pr.autoPO+'] ':'')+pr.name+'</option>';
       }).join('');
       return '<tr><td style="font-size:11px;white-space:nowrap;">'+(window._gcTxnDate?window._gcTxnDate(i):(i.date||'—'))+'</td><td style="font-size:11px;">'+(i.type==='client'?'💰 Client':'🔧 Sub')+'</td><td><select onchange="gcDarkAcct.reassignInvoiceJob(\''+i.id+'\',this.value)" style="background:'+(i.pid?'#1a2a3a':'#2a1a1a')+';border:1px solid '+(i.pid?'#3498db':'#e67e22')+';color:#fff;border-radius:4px;padding:4px 6px;font-size:11px;width:100%;min-width:220px;cursor:pointer;">'+jobOptsT+'</select></td><td style="font-size:11px;color:#888;">'+(i.sub||i.client||'—')+'</td><td style="font-weight:700;color:'+(i.type==='client'?'#2ecc71':'#e74c3c')+';">'+_gcDAFmt$(i.amt)+'</td><td>'+statusBadge(i.status)+'</td></tr>';
@@ -44550,7 +44488,7 @@ function renderReports(){
 // ── EST VS ACTUAL ────────────────────────────────────────────────────────
 function renderEstVActual(){
   var billable = ['active','approved','completed','on_hold'];
-  var rows = DATA.projects.filter(function(p){return billable.includes(p.status);}).map(function(p){
+  var rows = DATA.projects.filter(function(p){return billable.includes(window._gcLiveSt?window._gcLiveSt(p):p.status);}).map(function(p){
     var exp = DATA.expenses.filter(function(e){return e.pid===p.id&&e.status!=='denied';}).reduce(function(s,e){return s+Math.abs(parseFloat(e.amt)||0);},0);
     var contract = parseFloat(p.contract)||0;
     var variance = contract - exp;
@@ -44943,7 +44881,7 @@ function injectBridgeButton(){
 
 async function loadProjsForBridge(){
   _bridgeProjs = (await _gcBridgeIDB('projects') || []).filter(function(p){
-    return ['approved','active','on_hold','completed','bidding','estimating'].includes(p.status);
+    return ['approved','active','on_hold','completed','bidding','estimating'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);
   });
 }
 
@@ -45730,7 +45668,7 @@ async function checkAlerts(){
   // 5. Jobs over budget (only my jobs, unless Admin)
   var expenseRows = await _gcAlertIDB('gcAcctRegister') || [];
   var activeMyJobs = myProjects.filter(function(p){
-    return ['active','approved','on_hold'].includes(p.status);
+    return ['active','approved','on_hold'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);
   });
   var overBudgetJobs = activeMyJobs.filter(function(p){
     var contract = parseFloat(p.contract) || 0;
@@ -46512,7 +46450,7 @@ async function loadAll(){
 }
 
 function activeProjects(){
-  return _data.projects.filter(function(p){ return ['active','approved','completed','on_hold'].includes(p.status) && (!window._gcCo || window._gcCo.passJob(p)); });   /* patch COLEAK2 */
+  return _data.projects.filter(function(p){ return ['active','approved','completed','on_hold'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status) && (!window._gcCo || window._gcCo.passJob(p)); });   /* patch COLEAK2 */
 }
 
 function flagItem(id, note, label){
@@ -46641,7 +46579,7 @@ function renderInvoices(){
   var billable = ['active','approved','completed','on_hold'];
   var rows = _data.invs.filter(function(i){
     var p = _data.projects.find(function(x){return x.id===i.pid;});
-    return p && billable.includes(p.status);
+    return p && billable.includes(window._gcLiveSt?window._gcLiveSt(p):p.status);
   }).sort(function(a,b){return(b.date||'').localeCompare(a.date||'');});
   return '<div class="om-card"><h3>💰 Invoices</h3><table class="om-tbl"><thead><tr><th>Date</th><th>Job</th><th>Type</th><th>Amount</th><th>Status</th><th>Flag</th></tr></thead><tbody>'+
     rows.map(function(i){
@@ -48736,7 +48674,7 @@ function matchFile(filename){
 
 async function open(){
   _projects = (await idb('projects') || []).filter(function(p){
-    return ['active','approved','completed','on_hold'].includes(p.status);
+    return ['active','approved','completed','on_hold'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);
   });
   _files = [];
   renderBox();
@@ -51731,7 +51669,7 @@ var TAB_LABELS = {client:'Client Forms', sub:'Sub Forms', lien:'Lien Waivers', c
 function renderLib(){
   var box = document.getElementById('gc-doclib-box');
   if(!box) return;
-  var projects = (window._crm && window._crm.projects) ? window._crm.projects.filter(function(p){return ['active','approved','completed'].includes(p.status);}) : [];
+  var projects = (window._crm && window._crm.projects) ? window._crm.projects.filter(function(p){return ['active','approved','completed'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);}) : [];
   var projOpts = '<option value="">— No job (blank template) —</option>'+projects.map(function(p){return '<option value="'+p.id+'"'+(p.id===_selProjId?' selected':'')+'>['+(p.autoPO||'—')+'] '+p.name+'</option>';}).join('');
 
   box.innerHTML = [
@@ -52934,7 +52872,7 @@ async function openPicker(){
   var hubProjs = projects.filter(function(p){ return hubIds.includes(p.id); })
     .sort(function(a,b){ return (parseFloat(b.contract)||0)-(parseFloat(a.contract)||0); });
   var otherProjs = projects.filter(function(p){ 
-    return !hubIds.includes(p.id) && ['active','approved','on_hold'].includes(p.status);
+    return !hubIds.includes(p.id) && ['active','approved','on_hold'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);
   }).sort(function(a,b){ return (parseFloat(b.contract)||0)-(parseFloat(a.contract)||0); });
 
   var box = document.getElementById('gc-hub-picker-box');
@@ -232687,7 +232625,7 @@ function prospectForm(p){
 function readProspect(ov, id){ var o = { id: id || undefined }; Array.prototype.forEach.call(ov.querySelectorAll('[data-pf]'), function(x){ o[x.getAttribute('data-pf')] = s(x.value); }); return o; }
 function fillTpl(t, pr){ var me = ''; try { me = s((W._gcMeNow || {}).name) || s(W.__GC_AUTH__.email()); } catch (e) {} var v = { first: s(pr.contact).split(/\s+/)[0] || 'there', property: s(pr.properties || pr.company) || 'your property', me: me, phone: '901-585-0944' }; return s(t).replace(/\{\{(\w+)\}\}/g, function(_, k){ return v[k] != null ? v[k] : ''; }); }
 function newProject(o){
-  var at = new Date().toISOString(), p = Object.assign({ id: 'MT' + Date.now().toString(36), status: 'Active', createdAt: at, updatedAt: at, savedAt: at, keepAsJob: true, source: 'Maintenance' }, o);
+  var at = new Date().toISOString(), p = Object.assign({ id: 'MT' + Date.now().toString(36), status: 'active' /* patch ACTIVELOW */, createdAt: at, updatedAt: at, savedAt: at, keepAsJob: true, source: 'Maintenance' }, o);
   try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('maintenance job'); } catch (e) {}
   try { if (typeof W._setProjects === 'function') W._setProjects(function(prev){ prev = arr(prev); return prev.some(function(x){ return x && x.id === p.id; }) ? prev : prev.concat([p]); }); } catch (e) {}
   try { if (W._crm && Array.isArray(W._crm.projects) && !W._crm.projects.some(function(x){ return x && x.id === p.id; })) W._crm.projects = W._crm.projects.concat([p]); } catch (e) {}
@@ -243853,7 +243791,7 @@ function toast(t){
 
 /* ── "Fix": the right field, filled in by the person ── */
 var TYPES = ['Residential Reno', 'Commercial TI', 'Commercial Reno', 'Insurance Claim', 'Water Damage', 'Fire Damage', 'New Construction', 'Roofing', 'Repair', 'Program Work', 'Other'];
-var STATUSES = ['bidding', 'approved', 'Active', 'on_hold', 'completed', 'lost'];
+var STATUSES = ['bidding', 'approved', 'active' /* patch ACTIVELOW */, 'on_hold', 'completed', 'lost'];
 function people(){ var u = []; try { u = typeof W._gcActivePeople === 'function' ? arr(W._gcActivePeople()) : []; } catch (e) {} if (!u.length) u = arr(C().users).filter(function(x){ return x.active !== false && !x.departed; }); return u; }
 function pmNames(){ var seen = {}, out = []; people().forEach(function(u){ var n = s(u.name); if (n && !seen[low(n)] && /manager|pm\b|admin|owner|super|estimat/i.test(s(u.role) + ' ' + s(u.payType) + ' ' + s(u.title)) && !(W._gcIsOfficeUser && W._gcIsOfficeUser(u))) { seen[low(n)] = 1; out.push(n); } }); arr(C().projects).forEach(function(p){ var n = s(p.pm); if (n && !(W._gcNotPM && W._gcNotPM(n)) && !seen[low(n)]) { seen[low(n)] = 1; out.push(n); } }); return out.sort(); }
 function customers(){ var seen = {}, l = []; arr(C().customers).concat(arr(W._graycoCustomers)).forEach(function(c){ if (c && c.id && !c.deleted && !c._deleted && !seen[s(c.id)]) { seen[s(c.id)] = 1; l.push(c); } }); return l.sort(function(a, b){ return low(a.name || a.company) < low(b.name || b.company) ? -1 : 1; }); }   /* patch CUSTLINK: both lists */
