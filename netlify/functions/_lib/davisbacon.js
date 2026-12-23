@@ -21,6 +21,8 @@ const { s, low, arr, clip, okEmail } = A;
 const PRE = 'gc_davis:', SPRE = 'gc_davis_sub:', KIND = 'davis_bacon';
 function X(){ return require('../bid-inbox.js')._lib; }
 function PDF(){ return require('./davisbacon-pdf.js'); }
+const OWN = require('./davisown.js');   /* our own people's payroll: the packet '<job>|OWN|<week>' */
+function ownSub(){ return { id: OWN.OWN, name: s(company().legalName) || 'GrayCo' }; }
 function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
 function nowIso(){ return new Date(D.now()).toISOString(); }
 function today(){ return A.central(new Date(D.now())).ymd; }
@@ -81,7 +83,7 @@ function blankPacket(pid, sub, week, by){ return { id: pdfId(pid, sub.id, week),
 async function open(pid, sub, week, by){
   const w = C.weekEnd(week); let made = false;
   await edit(pid, function(v){ const k = s(sub.id) + '|' + w; if (v.packets[k]) return undefined; v.packets[k] = blankPacket(pid, sub, w, by); if (!v.first || w < v.first) v.first = w; v.subFirst = obj(v.subFirst); if (!v.subFirst[s(sub.id)] || w < v.subFirst[s(sub.id)]) v.subFirst[s(sub.id)] = w; logIt(v, 'Opened week ending ' + w + ' for ' + s(sub.name), by); made = true; return 1; });
-  await editSub(sub.id, function(v){ if (v.jobs.indexOf(s(pid)) > -1) return undefined; v.jobs.push(s(pid)); return 1; });
+  if (s(sub.id) !== OWN.OWN) await editSub(sub.id, function(v){ if (v.jobs.indexOf(s(pid)) > -1) return undefined; v.jobs.push(s(pid)); return 1; });
   return made;
 }
 function payrollNoFor(d, subId, week){ let n = 0; Object.keys(obj(d.packets)).forEach(function(k){ const p = d.packets[k]; if (p.subId !== s(subId) || p.week >= week || p.status === 'nowork') return; n = Math.max(n, Math.round(C.num((p.cur && p.cur.sheet || p.draft || {}).payrollNo) || 0) || 0); });
@@ -236,7 +238,7 @@ function firstWeek(p, d, sub, now){
   return since > base ? since : base;
 }
 async function saturday(){
-  const now = A.central(new Date(D.now())), out = { jobs: 0, opened: 0, subs: 0 };
+  const now = A.central(new Date(D.now())), out = { jobs: 0, opened: 0, subs: 0, own: 0 }; let L = null;
   if (!(await require('./automations.js').isOn('davis_saturday'))) return Object.assign(out, { off: true });
   const data = await fullData(), we = C.weekEnd(now.ymd);
   for (const j of await dbJobs(data)) {
@@ -245,6 +247,9 @@ async function saturday(){
       for (let w = firstWeek(j.p, d, sb, now.ymd), k = 0; w <= we && k < 26; w = C.addDays(w, 7), k++) if (!obj(d.packets)[sb.id + '|' + w] && await open(j.p.id, sb, w, 'Saturday')) { n++; out.opened++; }
       if (n) out.subs++; }
     await askSetup(j.p, C.cleanCfg(C.cfgOf(j.p)));
+    /* our own people: a week somebody hourly clocked in on this job */
+    try { L = L || await OWN.load(); const d2 = await doc(j.p.id); for (let w = d2.first || C.weekEnd(C.cleanCfg(C.cfgOf(j.p)).firstWeek) || we, k = 0; w <= we && k < 26; w = C.addDays(w, 7), k++) if (!obj(d2.packets)[OWN.OWN + '|' + w] && OWN.worked(L, j.p.id, w) && await open(j.p.id, ownSub(), w, 'Saturday')) { out.own++;
+      await D.todo('davis_own_' + s(j.p.id) + '_' + w, 'Our own certified payroll to finish: ' + (s(j.p.name) || 'a job') + ', week ending ' + C.mdy(w), { pid: s(j.p.id), by: 'CRM (Davis-Bacon)', note: 'Open the job → Davis-Bacon payroll → our own payroll: pick each person’s classification, type the deductions from ADP; an admin signs.' }); } } catch (e) { out.ownError = clip(e && e.message, 120); }
   }
   return out;
 }
@@ -259,7 +264,7 @@ async function holds(data, only){
   for (let i = 0; i < on.length; i += 8) await Promise.all(on.slice(i, i + 8).map(async function(p){
     const d = await doc(p.id); if (!onFor(p, d, data, W).on) return; const live = activeJob(p), here = live ? subsOn(p, data) : [], S = {};
     here.forEach(function(sb){ S[sb.id] = { name: sb.name, first: d.first || C.cleanCfg(C.cfgOf(p)).firstWeek ? firstWeek(p, d, sb, now) : C.weekEnd(now), weeks: [] }; });
-    Object.keys(obj(d.packets)).forEach(function(k){ const x = d.packets[k]; S[x.subId] = S[x.subId] || { name: x.sub, first: '', weeks: [] }; S[x.subId].weeks.push({ id: x.id, week: x.week, status: x.status, released: x.released || null }); });
+    Object.keys(obj(d.packets)).forEach(function(k){ const x = d.packets[k]; if (x.subId === OWN.OWN) return; S[x.subId] = S[x.subId] || { name: x.sub, first: '', weeks: [] }; S[x.subId].weeks.push({ id: x.id, week: x.week, status: x.status, released: x.released || null }); });
     if (live || Object.keys(S).length) out[s(p.id)] = { name: s(p.name), po: s(p.autoPO || p.po), first: s(d.first), subs: S };
   }));
   return out;
@@ -286,7 +291,7 @@ function sumPacket(x){ const c = x.cur || null; return { id: x.id, pid: x.pid, s
 /* the PDFs the CRM files on the job (each version once; an older version is archived). It is pay, and every signed-in staff page has the job's
    documents list — so the record carries a stand-in address (ref); the page asks for the real file by packet (op 'doc'), office / admins only. */
 function fileId(id, v, i){ return 'davis_' + crypto.createHash('md5').update(id).digest('hex').slice(0, 12) + '_v' + v + (i ? '_' + i : ''); }
-function filesOf(x, p){ const out = []; const add = function(c, old){ if (!c || c.nowork) return; const b = { packet: x.id, pid: x.pid, at: s(c.at), by: x.sub + ' (sub portal)', archived: old, week: x.week }, one = function(id, name, real, type, size){ out.push(Object.assign({ id: id, name: name, type: type, size: size, real: real, ref: 'sb:crm-files/' + crypto.createHash('sha256').update('davis|' + id).digest('hex') + ((/\.[a-z0-9]+$/i.exec(real) || ['.pdf'])[0]) }, b)); };
+function filesOf(x, p){ const out = []; const add = function(c, old){ if (!c || c.nowork) return; const b = { packet: x.id, pid: x.pid, at: s(c.at), by: x.sub + (x.subId === OWN.OWN ? '' : ' (sub portal)'), archived: old, week: x.week }, one = function(id, name, real, type, size){ out.push(Object.assign({ id: id, name: name, type: type, size: size, real: real, ref: 'sb:crm-files/' + crypto.createHash('sha256').update('davis|' + id).digest('hex') + ((/\.[a-z0-9]+$/i.exec(real) || ['.pdf'])[0]) }, b)); };
     if (c.ref) one(fileId(x.id, c.v), c.name, c.ref, 'application/pdf', c.size);
     arr(c.upload).forEach(function(f, i){ one(fileId(x.id, c.v, i + 1), fileName(p || {}, x.sub, x.week).replace(/\.pdf$/, '') + ' (' + (i + 1) + ')' + (/\.[a-z0-9]+$/i.exec(f.ref) || ['.pdf'])[0], f.ref, f.type); }); };
   arr(x.archived).forEach(function(c){ add(c, true); }); add(x.cur, false); return out; }
@@ -305,8 +310,14 @@ async function staff(b, who, roles){
       out.push({ pid: s(j.p.id), name: s(j.p.name), po: s(j.p.autoPO || j.p.po), why: st.why, first: s(C.cleanCfg(C.cfgOf(j.p)).firstWeek) || s(d.first), needs: C.needs(C.cleanCfg(C.cfgOf(j.p))), subs: subsOn(j.p, data), packets: pk.map(sumPacket).sort(function(x, y){ return x.week < y.week ? 1 : -1; }), files: [].concat.apply([], pk.map(function(x){ return filesOf(x, j.p).map(safeFile); })) }); }
     return { status: 200, out: { ok: true, on: true, jobs: out, today: today(), admin: roles.admin } };
   }
-  if (op === 'open') { const data = await fullData(), p = arr(data.projects).find(function(x){ return s(x.id) === s(b.pid); }), sb = p && subsOn(p, data).find(function(x){ return x.id === s(b.subId); }); if (!p || !sb || !C.ymd(b.week)) return { status: 400, out: { ok: false, error: 'Pick the sub and the week.' } };
+  if (op === 'open') { const data = await fullData(), p = arr(data.projects).find(function(x){ return s(x.id) === s(b.pid); }), sb = p && (s(b.subId) === OWN.OWN ? ownSub() : subsOn(p, data).find(function(x){ return x.id === s(b.subId); })); if (!p || !sb || !C.ymd(b.week)) return { status: 400, out: { ok: false, error: 'Pick the sub and the week.' } };
     if (C.weekEnd(b.week) > C.weekEnd(today())) return { status: 400, out: { ok: false, error: 'That week has not started.' } }; const made = await open(p.id, sb, b.week, me); await askSetup(p, C.cleanCfg(C.cfgOf(p))); return { status: 200, out: { ok: true, made: made } }; }
+  if (/^own-/.test(op)) {   /* our own payroll: the office fills it in, an admin signs */
+    const o = parseId(b.id); if (!o || o.subId !== OWN.OWN) return { status: 400, out: { ok: false, error: 'Which week?' } };
+    if (/^own-(sign|redo)$/.test(op) && !roles.admin) return { status: 403, out: { ok: false, error: 'An admin signs our own payroll.' } };
+    try { return { status: 200, out: op === 'own-save' ? await OWN.save(o.pid, o.week, b, who).then(function(){ return OWN.get(o.pid, o.week, roles.admin); }) : op === 'own-sign' ? await OWN.sign(o.pid, o.week, b, who) : op === 'own-redo' ? await OWN.redo(o.pid, o.week, who) : await OWN.get(o.pid, o.week, roles.admin) }; }
+    catch (e) { if (!e || !e.status) throw e; return { status: e.status, out: Object.assign({ ok: false, error: e.message }, e.extra || {}) }; }
+  }
   const q = parseId(b.id); if (!q) return { status: 400, out: { ok: false, error: 'Which payroll?' } };
   if (op === 'release') { if (!roles.admin) return { status: 403, out: { ok: false, error: 'Only an admin can release pay without the payroll papers.' } }; const why = clip(b.why, 300); if (why.length < 3) return { status: 400, out: { ok: false, error: 'Type a short reason — it is kept.' } };
     const data = await fullData(), sb = subRec(data, q.subId), p = arr(data.projects).find(function(x){ return s(x.id) === q.pid; }); if (!p || !sb) return { status: 404, out: { ok: false, error: 'That sub or job is not there.' } };
@@ -318,5 +329,5 @@ async function staff(b, who, roles){
   if (op === 'ok' || op === 'back') { const note = clip(b.note, 400); if (op === 'back' && note.length < 3) return { status: 400, out: { ok: false, error: 'Say what to fix — the sub sees it.' } }; const r = await decide(b.id, op === 'ok', note, who, +b.v || 0); return { status: r.ok ? 200 : r.status || 409, out: r }; }
   return null;
 }
-module.exports = { PRE: PRE, SPRE: SPRE, KIND: KIND, D: D, C: C, parseId: parseId, pdfId: pdfId, world: world, onFor: onFor, subsOn: subsOn, rowOn: rowOn, dbJobs: dbJobs, fullData: fullData, doc: doc, subDoc: subDoc, edit: edit, open: open, docsOf: docsOf, projectLine: projectLine, siteOf: siteOf, company: company, fileName: fileName, askSetup: askSetup, firstWeek: firstWeek, saturday: saturday, holds: holds, holdsFor: holdsFor, release: release, inked: inked, Err: Err,
+module.exports = { payrollNoFor: payrollNoFor, own: OWN, PRE: PRE, SPRE: SPRE, KIND: KIND, D: D, C: C, parseId: parseId, pdfId: pdfId, world: world, onFor: onFor, subsOn: subsOn, rowOn: rowOn, dbJobs: dbJobs, fullData: fullData, doc: doc, subDoc: subDoc, edit: edit, open: open, docsOf: docsOf, projectLine: projectLine, siteOf: siteOf, company: company, fileName: fileName, askSetup: askSetup, firstWeek: firstWeek, saturday: saturday, holds: holds, holdsFor: holdsFor, release: release, inked: inked, Err: Err,
   partner: partner, forHome: forHome, staff: staff, decide: decide, onInboxDecision: onInboxDecision, obj: obj, today: today, nowIso: nowIso, logIt: logIt, _reset: function(){ WORLD = { at: 0, v: null }; } };
