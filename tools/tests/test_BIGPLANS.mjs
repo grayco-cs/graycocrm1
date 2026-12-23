@@ -22,7 +22,7 @@ const L = require(path.join(build, 'netlify/functions/_lib/bigplans.js'));
 const C = require(path.join(build, 'bigplans-core.js'));
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const sleep = H.sleep, mail = id => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === id);
-const TMP = fs.mkdtempSync(path.join(process.env.TMPDIR || '/dev/shm', 'bigplansb-'));
+const TMP = fs.mkdtempSync(path.join(process.env.TMPDIR || '/dev/shm', 'bigplansb-')); process.on('exit', () => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) {} });   /* 880 MB of made-up plans: gone when the test ends, a miss or not */
 const md5 = b => crypto.createHash('md5').update(b).digest('hex');
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 

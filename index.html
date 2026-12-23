@@ -32375,6 +32375,48 @@ html.gc-pu-app #gc-est-overlay.gc-rp-tab.gc-pu-page #gc-est-bar>button.gc-pu-hid
 #gc-est-overlay .cf.active,#gc-est-overlay .mb.active,#gc-est-overlay .est-tab.active{background:var(--navy);border-color:var(--navy)}
 
 </style>
+<script id="gc-patch-ratekeep">
+/* patch RATEKEEP — the company price list (the builder's Rate Book, "gc_rates_v3") keeps every price a person enters (owner 12/22: "keep my database
+   pricing everytime I enter a new product or labor"). One join for every place two copies of the list meet (a pull, an upload, a save):
+     • the same row (id): the copy changed last wins — by the time of the change, not only the day; a tie keeps the first list given;
+     • the same item (name + unit + type) in two rows: a built-in starting price gives way to ours; two built-in ones → one;
+     • a row a person deleted stays deleted (the CRM's own tombstones, list "rates").
+   mark(): every save stamps the rows that changed since the last one, whatever screen changed them. Nothing here calls the cloud or starts a timer. */
+(function(){
+'use strict';
+var W = window; if (W._gcRates) return;
+function s(v){ return v == null ? '' : String(v); }
+function list(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v : []; }
+function key(r){ return (s(r.desc) + '|' + s(r.unit).replace(/^per\s+/i, '') + '|' + (s(r.type) || 'material')).toLowerCase().replace(/\s+/g, ' ').trim(); }
+function stamp(r){ return ['updatedAt', 'date', 'savedAt', 'lastSeen'].map(function(k){ return s(r[k]); }).sort().pop() || ''; }
+var GONE = {};   /* deleted on this page: known at once (the tombstone is written a moment later) */
+function dead(id){ if (GONE[id]) return true; try { return !!(W._gcIsTombstoned && W._gcIsTombstoned('rates', id)); } catch (e) { return false; } }
+var SD = null;
+function seeds(){ if (!SD) { try { if (typeof SEED !== 'undefined' && Array.isArray(SEED)) { SD = {}; SEED.forEach(function(r){ SD[key(r)] = +r.cost || 0; }); } } catch (e) {} } return SD || {}; }
+function builtin(r){ if (r.updatedAt || r.priceBy) return false; if (r.seed) return true; var c = seeds()[key(r)]; return c != null && Math.abs(c - (+r.cost || 0)) < 1e-9; }
+function join(a, b){
+  var by = {}, ids = [];
+  list(a).concat(list(b)).forEach(function(r){ if (!r || typeof r !== 'object') return; var id = s(r.id) || 'k:' + key(r); if (dead(id) || (builtin(r) && dead('k:' + key(r)))) return; if (!by[id]) { by[id] = r; ids.push(id); } else if (stamp(r) > stamp(by[id])) by[id] = r; });
+  var g = {}; ids.forEach(function(id){ var k = key(by[id]); (g[k] = g[k] || []).push(id); });
+  Object.keys(g).forEach(function(k){ var x = g[k]; if (x.length < 2) return; var own = x.filter(function(id){ return !builtin(by[id]); }), keep = own.length ? own : [x.slice().sort()[0]]; x.forEach(function(id){ if (keep.indexOf(id) < 0) delete by[id]; }); });
+  return ids.filter(function(id){ return by[id]; }).map(function(id){ return by[id]; });
+}
+var LAST = null;
+function sig(r){ return [r.desc, r.unit, r.type, +r.cost || 0, r.cat, r.notes, r.supplier, r.packSize].map(s).join('¦'); }
+function snap(rows){ LAST = {}; list(rows).forEach(function(r){ if (r && r.id) LAST[r.id] = sig(r); }); return rows; }
+function mark(rows, fresh){   /* fresh: the builder is only starting up (its own fix-ups are not a person's change) */
+  if (LAST && !fresh) { var at = new Date().toISOString(); list(rows).forEach(function(r){ if (r && r.id && LAST[r.id] !== sig(r)) { r.updatedAt = at; if (LAST[r.id]) delete r.seed; } }); }
+  return snap(rows);
+}
+function del(rows){ try { list(rows).forEach(function(r){ if (!r) return; [r.id, 'k:' + key(r)].forEach(function(id){ if (!id) return; GONE[id] = 1; if (W._gcTombstone) W._gcTombstone('rates', id); }); }); } catch (e) {} }   /* by name too: the builder's start must not put a built-in one back (a row a person enters again is not built-in) */
+function gone(r){ return dead('k:' + key(r)); }
+/* the built-in price sheet, run at every start of the builder: never over a price a person entered on or after its day (labor has no
+   material log to compare with: every start put the built-in labor price back) */
+function mine(r, day){ return !!(r && (r.updatedAt || r.priceBy) && stamp(r).slice(0, 10) >= s(day).slice(0, 10)); }
+function same(a, b){ function c(v){ return JSON.stringify(list(v).filter(Boolean).map(function(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ o[k] = r[k]; }); return JSON.stringify(o); }).sort()); } return c(a) === c(b); }   /* the order of the rows does not count: two computers must not send the same list back and forth */
+W._gcRates = { same: same, gone: gone, mine: mine, join: join, list: list, mark: mark, snap: snap, del: del, builtin: builtin, stamp: stamp, KEY: '__est__gc_rates_v3' };
+})();
+</script>
 <script>
 
 // ─── SEED DATA ───────────────────────────────────────────────────────────────
@@ -33205,7 +33247,7 @@ function _gcKeepLoadedSlots(saved){
   }catch(e){ return null; }
 }
 async function init(){
-  try{let r=await window.storage.get(RK,true);rates=r&&r.value?JSON.parse(r.value):SEED.map(s=>({...s,id:uid()}));if(!r||!r.value)await window.storage.set(RK,JSON.stringify(rates),true);}catch(e){rates=SEED.map(s=>({...s,id:uid()}));}
+  try{let r=await window.storage.get(RK,true);rates=r&&r.value?(window._gcRates?window._gcRates.list(r.value):JSON.parse(r.value)):SEED.map(s=>({...s,id:uid(),seed:1}));if(!r||!r.value)await window.storage.set(RK,JSON.stringify(rates),true);}catch(e){rates=SEED.map(s=>({...s,id:uid(),seed:1}));}
   // SAFE MERGE: make sure the default price book (wood studs, tracks, plates, etc.) is always
   // present. Purely ADDITIVE — adds any missing SEED item, never removes your custom rates.
   try{
@@ -33214,7 +33256,7 @@ async function init(){
     var _added=0;
     SEED.forEach(function(s){
       var _k=(s.desc||'').toLowerCase().trim();
-      if(_k && !_have[_k]){ rates.push(Object.assign({},s,{id:uid()})); _have[_k]=true; _added++; }
+      if(_k && !_have[_k] && !(window._gcRates && window._gcRates.gone(s))){ rates.push(Object.assign({},s,{id:uid(),seed:1})); _have[_k]=true; _added++; }   /* RATEKEEP: not one a person deleted */
     });
     if(_added>0){ try{ if(typeof saveRatesDB==='function') saveRatesDB(); }catch(e){} console.log('[GC] Restored '+_added+' default price-book items (incl. wood framing).'); }
   }catch(e){ console.warn('rate-book merge skipped', e); }
@@ -33533,7 +33575,7 @@ async function init(){
 let _slTimer=null;
 function setSL(t){qs('sync-lbl').textContent=t;if(_slTimer)clearTimeout(_slTimer);if(t)_slTimer=setTimeout(()=>{qs('sync-lbl').textContent='';},3000);}
 async function saveRatesDBNoBridge(){try{await window.storage.set(RK,JSON.stringify(rates),true);}catch(e){}}
-async function saveRatesDB(){try{await window.storage.set(RK,JSON.stringify(rates),true);}catch(e){console.warn('saveRatesDB failed',e);} try{ if(window._gcBuilderToProducts===true && window._gcAddToPriceList && Array.isArray(rates)){
+async function saveRatesDB(){try{ var _G=window._gcRates; if(_G){ _G.mark(rates,!window.__gcRatesUp); var _st=await window.storage.get(RK,true); if(_st&&_st.value){ rates=_G.join(rates,_st.value); _G.snap(rates); } } }catch(_rk){} try{await window.storage.set(RK,JSON.stringify(rates),true);}catch(e){console.warn('saveRatesDB failed',e);} try{ if(window._gcBuilderToProducts===true && window._gcAddToPriceList && Array.isArray(rates)){
   /* patch PERFCLICK: push only what is new or different (one name index per save, not a full scan per material) */
   var _nz=function(x){return String(x==null?'':x).toLowerCase().replace(/\s+/g,' ').trim();};
   var _idx=null; try{ var _pl=window._gcGetProducts&&window._gcGetProducts(); if(Array.isArray(_pl)){ _idx=new Map(); for(var _k=0;_k<_pl.length;_k++){ var _p=_pl[_k]; if(_p&&_p.name) _idx.set(_nz(_p.name), _p); } } }catch(_x){ _idx=null; }
@@ -36915,7 +36957,7 @@ window._gcReloadEstimatorData = async function(){
   // your as-you-go local work. Sync happens on Save. (Rates/matlog are safe to refresh.)
   var _builderOpen=false;
   _builderOpen = !!window.__GC_EST_BUILDER_OPEN__;
-  try{ var _r = await window.storage.get(RK, true); if(_r && _r.value) rates = JSON.parse(_r.value); }catch(e){}
+  try{ var _r = await window.storage.get(RK, true); if(_r && _r.value){ rates = window._gcRates ? window._gcRates.snap(window._gcRates.list(_r.value)) : JSON.parse(_r.value); } }catch(e){}
   try{ var _m = await window.storage.get(MK, true); if(_m && _m.value) matLog = JSON.parse(_m.value); }catch(e){}
   try{ if(!_builderOpen){ var _e = await window.storage.get(EK, true); if(_e && _e.value) estimates = JSON.parse(_e.value); } }catch(e){}
   // Builder drafts from the cloud — but ONLY apply when the user isn't actively editing,
@@ -37207,6 +37249,7 @@ function delRate(id){
   if(i < 0) return;
   var name = rates[i].desc || 'this rate';
   if(!confirm('Delete "' + name + '" from the rate book?')) return;
+  /* RATEKEEP */ if(window._gcRates)window._gcRates.del([rates[i]]);
   rates.splice(i, 1);
   saveRatesDB();
   refreshCalcDropdowns();
@@ -40560,6 +40603,7 @@ function deleteMatchingRates(){
   const q=(qs('rb-del-search')?.value||'').toLowerCase().trim();
   if(!q){(function(){const _sm=qs('save-msg');if(_sm){_sm.textContent='Enter a search term first.';_sm.style.color='var(--red)';setTimeout(()=>{_sm.textContent='';_sm.style.color=''},3000);}})() ;return;}
   const before=rates.length;
+  /* RATEKEEP */ if(window._gcRates)window._gcRates.del(rates.filter(r=>r.desc.toLowerCase().includes(q)));
   rates=rates.filter(r=>!r.desc.toLowerCase().includes(q));
   const deleted=before-rates.length;
   if(!deleted){const _sm=qs('save-msg');if(_sm){_sm.textContent='No rates matched: '+q;_sm.style.color='var(--red)';setTimeout(()=>{_sm.textContent='';_sm.style.color=''},3000);}return;}
@@ -40582,6 +40626,7 @@ function updateMatchingRates(){
 function deleteMatchingByDesc(desc){
   const q=desc.toLowerCase();
   const before=rates.length;
+  /* RATEKEEP */ if(window._gcRates)window._gcRates.del(rates.filter(r=>r.desc.toLowerCase().includes(q)));
   rates=rates.filter(r=>!r.desc.toLowerCase().includes(q));
   const deleted=before-rates.length;
   const m=qs('rb-fix-msg');
@@ -41400,9 +41445,11 @@ function _runSupplierImport(){
       const pDate=p.date||'2026-01-01';
       const ex=rates.find(r=>r.desc.toLowerCase()===dlo);
       const exML=matLog.find(m=>m.desc.toLowerCase()===dlo);
+      if(!ex && window._gcRates && window._gcRates.gone({desc:p.desc,unit:pUnit,type:pType})) return;   /* RATEKEEP: a person deleted it */
+      if(ex && window._gcRates && window._gcRates.mine(ex,pDate)){ skipped++; return; }   /* RATEKEEP: a person's own price stays */
       if(!ex){
         const newId=uid();
-        rates.push({id:newId,desc:p.desc,cost:p.cost,unit:pUnit,cat:pCat,type:pType,
+        rates.push({seed:1,id:newId,desc:p.desc,cost:p.cost,unit:pUnit,cat:pCat,type:pType,
           notes:pNotes.trim(),supplier:pSupplier});
         // Only put material type (not labor/other/reference) into matLog
         if(pType==='material'){
@@ -41648,7 +41695,7 @@ try{ window._gcScopeFromBuilder = function(){
   if(window._gcOpenScopeByTrade) window._gcOpenScopeByTrade(est, pid);
   else alert('Scope tool not loaded — hard-refresh and try again.');
 }; }catch(e){}
-window._gcEstInitFn = init;
+window._gcEstInitFn = function(){ window.__gcRatesUp=false; return Promise.resolve(init()).then(function(x){ try{ window.__gcRatesUp=true; if(window._gcRates) window._gcRates.snap(rates); }catch(e){} return x; }); };   /* RATEKEEP: from here on a changed row is a person's change */
 
 </script>
 <script>
@@ -59971,6 +60018,16 @@ function _sbwPump(key){
 async function sbWrite(key, value){
   if(!key || value===undefined) return false;
   try{ if(window._gcStaleGate && typeof window._gcStaleGate.holdJobs === 'function' && window._gcStaleGate.holdJobs(key)) return false; }catch(e){}   /* CTRFIX2: never from an out-of-date copy */
+  if(key === '__est__gc_rates_v3' && window._gcRates){   /* RATEKEEP */
+    try{
+      var _rG = window._gcRates, _rr = await fetch(SB_URL+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(key)+'&select=value', {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}, cache:'no-store'});
+      if(!_rr.ok) return false;   /* not known what the others have: tried again */
+      var _rrows = await _rr.json(), _rc = Array.isArray(_rrows) && _rrows[0] ? _rrows[0].value : null, _rl = await idbGet(key), _rj = _rG.join(_rG.join(_rl, value), _rc);
+      if(!_rG.same(_rl, _rj)){ await idbSet(key, JSON.stringify(_rj)); if(!window.__GC_EST_BUILDER_OPEN__) try{ _applyOrQueue(key, JSON.stringify(_rj)); }catch(_ra){} }
+      if(_rc && _rG.same(_rj, _rc)) return true;   /* the shared list has it all already */
+      value = JSON.stringify(_rj);
+    }catch(_re){ return false; }
+  }
   try{
     var _body = JSON.stringify({
       key: key,
@@ -60454,6 +60511,10 @@ async function pullAll(force){
           var _merged = Object.assign({}, _cloudT, _localT); // keep both; local + cloud union
           Object.keys(_cloudT).forEach(function(k){ if(!(k in _merged)) _merged[k]=_cloudT[k]; });
           localStorage.setItem('gc_tombstones', JSON.stringify(_merged));
+          if(window._gcRates && Object.keys(_cloudT).some(function(k){ return k.indexOf('rates:') === 0 && !(k in _localT); })){   /* RATEKEEP */
+            var _tR = await idbGet('__est__gc_rates_v3'), _tJ = _tR ? window._gcRates.join(_tR, null) : null;
+            if(_tJ && !window._gcRates.same(_tR, _tJ)){ _tJ = JSON.stringify(_tJ); await idbSet('__est__gc_rates_v3', _tJ); if(!window.__GC_EST_BUILDER_OPEN__) _applyOrQueue('__est__gc_rates_v3', _tJ); }
+          }
         }catch(e){}
         continue; // don't feed the tombstone map into the record appliers
       }
@@ -60553,6 +60614,7 @@ async function pullAll(force){
             try{ var _lsArr = JSON.parse(_localLS); if(Array.isArray(_lsArr)) _l = _lsArr; }catch(e){}
           }
           var _r = []; try{ if(_val) _r = JSON.parse(_val)||[]; }catch(e){}
+          if(row.key === '__est__gc_rates_v3' && window._gcRates){ _l = []; _r = null; var _rJ = window._gcRates.join(_val, _localRaw || _localLS); _val = window._gcRates.same(_rJ, _cloudRaw) && typeof _cloudRaw === 'string' ? _cloudRaw : JSON.stringify(_rJ); }   /* RATEKEEP */
           if(Array.isArray(_l) && Array.isArray(_r)){
             var _byId = {};
             _l.concat(_r).forEach(function(it){   /* patch D: this computer first, so a tie keeps it */
@@ -60638,6 +60700,7 @@ async function pullAll(force){
       try{ if(Array.isArray(_cloudRaw)) window._gcsvSeeCloud(row.key, _cloudRaw); }catch(_sc){}   /* SAVES: AFTER the merge — the base of the NEXT one */
       if(_rem !== null){
         if(Array.isArray(_val) && Array.isArray(_cloudRaw) && _gcsvAhead(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
+        else if(row.key === '__est__gc_rates_v3' && window._gcRates && !window._gcRates.same(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }   /* RATEKEEP */
         else _idbSnapshot[row.key] = _rem;
       }
       try{ if(_pmOk && _idbSnapshot[row.key] !== '__gc_local_differs__') _pmDone(row.key, row.updated_at, _val); }catch(_pd){}   /* patch FASTOPEN */
@@ -60741,7 +60804,7 @@ async function checkAndPushDiffs(){
         var _lsRaw = localStorage.getItem(String(key).replace('__est__',''));
         if(_lsRaw){
           var _lsArr = JSON.parse(_lsRaw);
-          var _idbArr = Array.isArray(val) ? val : [];
+          var _idbArr = Array.isArray(val) ? val : []; if(typeof val === 'string'){ try{ var _vj = JSON.parse(val); if(Array.isArray(_vj)) _idbArr = _vj; }catch(_ve){} }   /* RATEKEEP: the list is saved as text */
           if(Array.isArray(_lsArr)){
             var _byId2 = {};
             _idbArr.concat(_lsArr).forEach(function(it){
@@ -60757,6 +60820,7 @@ async function checkAndPushDiffs(){
         }
       }catch(e){}
     }
+    if(key === '__est__gc_rates_v3' && window._gcRates && val) val = JSON.stringify(window._gcRates.join(val, null));   /* RATEKEEP */
     if(val === null || val === undefined) continue;
     // NEVER-LOSE: give every record a permanent stable id before it leaves this
     // machine, so no record is ever dropped by a merge for lacking an id, and the
