@@ -68,7 +68,7 @@ try {
   let shown = false;
   for (let k = 0; k < 6 && !shown; k++) {
     await H.waitFor(A, () => !!(document.getElementById('gc-est-overlay') || {}).className && /gc-est3/.test(document.getElementById('gc-est-overlay').className), null, 15000);
-    if (!(await vis())) await A.ev(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && /New estimate/.test(x.textContent)); if (b) b.click(); });
+    if (!(await vis())) await A.ev(() => window._gcEST3.newEst('', { full: true }));   /* the full builder is under ⋯ More now (＋ New estimate = the simple one, QELINES) */
     await sleep(3000); shown = await vis(); if (shown) { await sleep(3000); shown = await vis(); }
   }
   ok(shown, 'a new blank estimate: Job / Project name is on screen (and stays)');

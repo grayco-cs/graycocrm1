@@ -372,7 +372,7 @@ try {
     world(role, title);
     const P = await phone('PM ' + role, PM); CS.push(P);
     const jp = await jobPage(P);
-    ok(jp.simple && jp.main.join() === 'update,photos,receipt,sched,msg,co,docs,punch,portal,auto' && jp.more && jp.grid.length === 0, role + (title ? ' (' + title + ')' : '') + ': the simple PM page — 8 buttons + Customer portal · Automations, the rest under ➕ More', jp);
+    ok(jp.simple && jp.main.join() === (/Assistant/.test(role) ? 'update,photos,receipt,sched,msg,docs,punch' : 'update,photos,receipt,sched,msg,co,docs,punch,portal,auto') && jp.more && jp.grid.length === 0, role + (title ? ' (' + title + ')' : '') + ': the simple PM page — 8 buttons + Customer portal · Automations, the rest under ➕ More', jp);
     if (role === 'Project Manager') {
       await P.page().screenshot({ path: path.join(SHOTS, 'estpayfix_job_pm_iphone.png') });
       await P.ev(() => document.querySelector('#_gcJobDash [data-fs-j="more"]').click()); await sleep(800);

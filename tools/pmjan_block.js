@@ -71,6 +71,11 @@ W._gcIn = function(msg, val){   /* patch ASKTEXT: prompt(msg, val) for a click h
   var o = D.getElementById('gc-sheet'); if (o) o.style.zIndex = '2147483647';
   return null;
 };
+/* patch PAGEASK: the same two questions for code that can wait: _gcAskOne → the text or null, _gcSure → true / false */
+W._gcAskOne = function(msg, val){ msg = s(msg); var i = msg.search(/\n|\? | \(/), cut = i < 0 ? msg.length : msg.charAt(i) === '?' ? i + 1 : i;
+  return sheet({ title: msg.slice(0, cut).trim().replace(/:$/, ''), text: msg.slice(cut).trim().replace(/:$/, ''), input: { value: s(val) }, choices: [{ label: 'Save', value: true, primary: true }] }).then(function(v){ return v == null ? null : s(v); }); };
+W._gcSure = function(msg){ msg = s(msg); var i = msg.search(/\n|\? /), cut = i < 0 ? msg.length : msg.charAt(i) === '?' ? i + 1 : i;
+  return sheet({ title: msg.slice(0, cut).trim(), text: msg.slice(cut).trim(), choices: [{ label: 'Yes', value: 'yes', primary: true }] }).then(function(v){ return v === 'yes'; }); };
 /* two boxes on one sheet (a task and its detail …) → Promise<{ a, b } | null> */
 W._gcAsk2 = function(title, l1, l2){
   var box = D.createElement('div'), fs = 'display:block;width:100%;box-sizing:border-box;margin:4px 0 10px;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;font:15px Inter,Arial,sans-serif';
