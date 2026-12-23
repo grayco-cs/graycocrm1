@@ -100,6 +100,8 @@ ok(o.items.find(x => x.id === 'LI-t2').bidRole === 'sub', 'a new PlanHub bid is 
 o = L.upsert([], { id: 'LI-t3', title: 'Water in basement', source: 'Other', type: 'insurance', emails: [], plansLinks: [] });
 ok(!('bidRole' in o.items.find(x => x.id === 'LI-t3')), 'an insurance item gets no bidRole');
 const old = { id: 'LI-t4', title: 'Demo Library Reroof', source: 'City of Memphis', origin: 'watch', type: 'government', status: 'new', rev: 3, receivedAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z', sources: [{ name: 'City of Memphis' }], emails: [], plansLinks: [], files: [], emailIds: [], watchKeys: ['w:x:1'], trades: [], notes: [], alsoOn: [] };
+/* patch BIDMERGE fills the item's list of GCs / owners once (that counts as one change); from then on the role alone is quiet */
+{ const o0 = L.upsert([JSON.parse(JSON.stringify(old))], JSON.parse(JSON.stringify(old))); old.gcs = o0.items.find(x => x.id === 'LI-t4').gcs; }
 o = L.upsert([Object.assign({}, old)], Object.assign({}, old, { id: 'LI-t4' }));
 it = o.items.find(x => x.id === 'LI-t4');
 ok(it.bidRole === 'prime' && it.rev === 3 && o.action === 'same', 'an older item seen again gets it quietly (no new revision, no re-draft)', { action: o.action, rev: it.rev, role: it.bidRole });

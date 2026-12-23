@@ -64,9 +64,9 @@ function roleOf(x){
   /* 1. not a bid */
   var typ = low(x.leadKind || x.type), ex = x.leadExtra || {};
   var web = !!(x.websiteLead || ex.websiteLead || low(x.origin) === 'website');
-  if (web && !/commerc|gov/.test(typ)) return out('', 'a website lead, not a bid');
+  if (web && !/commerc|industr|gov/.test(typ)) return out('', 'a website lead, not a bid');
   if (x.isInsurance || x.claimId || x.claimNumber) return out('', 'an insurance claim, not a bid');
-  if (NOT_BID_TYPE.test(typ) && !/commerc|gov/.test(typ)) return out('', 'a ' + typ + ' lead, not a bid');
+  if (NOT_BID_TYPE.test(typ) && !/commerc|industr|gov/.test(typ)) return out('', 'a ' + typ + ' lead, not a bid');
   /* 2. / 3. the source */
   var st = srcText(x), org = low(x.origin), kind = low(x.sourceKind);
   /* MRPRIME (owner 11/9): Memphis Reprographics' plan room / e-mails are public projects GrayCo bids as the prime */

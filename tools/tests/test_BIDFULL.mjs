@@ -437,7 +437,7 @@ try {
   const E2 = await login(Object.keys(ACC).find(x => /^sb/.test(x)), 'Estimator desk', { viewport: { width: 1366, height: 860 } });
   await E2.ev(() => { window._setView('leads'); });
   /* a person waits until the 📐 Bids chip is on the screen, taps it, then taps 🗃 Not a fit */
-  await waitFor(E2, () => { const U = window._gcLeadsUI.ui(); if (U.preset === 'bids' || U.k === 'bids') return 1; const b = [...document.querySelectorAll('[data-gcl-preset="bids"]')].find(x => x.getClientRects().length); if (b) b.click(); return 0; }, null, 60000);
+  await waitFor(E2, () => { const U = window._gcLeadsUI.ui(); if (U.preset === 'bids' || U.k === 'bids') return 1; const b = [...document.querySelectorAll('[data-gcl-preset="bids"]')].find(x => x.getClientRects().length); /* PAGEMORE (12/22): the chips are behind 🔎 Filter */ if (b) b.click(); else { const f = document.querySelector('#gc-leads-hub [data-gclu-fil]'); if (f) f.click(); } return 0; }, null, 60000);
   await waitFor(E2, () => { const b = document.querySelector('#gcbf-nf [data-gcbf="nf"]'); if (b) { b.click(); return 1; } return 0; }, null, 60000);
   const nfl = await waitFor(E2, () => { const b = document.getElementById('gcbf-nf'); return b && /Corner Store/.test(b.innerText) ? b.innerText : null; }, null, 15000);
   if (!nfl) console.log('not-a-fit list:', await E2.ev(() => JSON.stringify({ bar: (document.getElementById('gcbf-nf') || {}).innerText, ui: (U => ({ preset: U.preset, k: U.k, v: U.v }))(window._gcLeadsUI.ui()), chips: [...document.querySelectorAll('.gclu-chips,[data-gcl-preset]')].map(x => [x.className, x.getClientRects().length]), page: (document.querySelector('main') || document.body).innerText.slice(0, 300) })), JSON.stringify(failed));

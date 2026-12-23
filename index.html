@@ -66720,35 +66720,38 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
     try{ var t=parseInt(localStorage.getItem('gc_gconnect_dismiss')||'0',10); return (Date.now()-t) < 24*60*60*1000; }catch(e){ return false; }
   }
 
+  function onDash(){ try{ return (localStorage.getItem('grayco_view')||'dashboard')==='dashboard'; }catch(e){ return false; } }   /* patch GBAR: the Dashboard only — it covered the buttons at the bottom of the other pages */
+  document.addEventListener('click', function(){ if(document.getElementById('_gConnBar')) [350,1500].forEach(function(ms){ setTimeout(function(){ var b=document.getElementById('_gConnBar'); if(b && !onDash()) b.remove(); }, ms); }); }, true);
   function showBanner(){
+    if(!onDash()){ var _nd=document.getElementById('_gConnBar'); if(_nd) _nd.remove(); return; }
     if(window._gcIsMM && window._gcIsMM()){ var _mx=document.getElementById('_gConnBar'); if(_mx) _mx.remove(); return; }   /* patch MMTABS: not for the Marketing Manager */
     if(connected() || dismissedRecently()) { var ex=document.getElementById('_gConnBar'); if(ex) ex.remove(); return; }
     if(document.getElementById('_gConnBar')) return;
     if(document.hidden) return;
     var bar=document.createElement('div');
     bar.id='_gConnBar';
-    bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:100085;background:#0f1d2f;color:#fff;padding:10px 14px;font-family:Inter,sans-serif;font-size:13px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 10px rgba(0,0,0,.25)';
+    bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:100085;background:#fff;color:#1e293b;border-top:1px solid #d5dbe5;padding:10px 14px;font-family:Inter,sans-serif;font-size:13px;display:flex;align-items:center;gap:12px;box-shadow:0 2px 10px rgba(0,0,0,.25)';
     bar.innerHTML='<span style="font-size:16px">\uD83D\uDCC4</span>'
       +'<span style="flex:1">Connect your Google account so your Google Doc quotes sync in <b>and</b> invoices/emails open straight in your Gmail to send. You only do this once.</span>'
       +'<button id="_gConnGo" style="background:#22c55e;color:#062;border:none;border-radius:7px;padding:8px 16px;font-weight:800;font-size:13px;cursor:pointer">Connect Google</button>'
-      +'<button id="_gConnGmail" style="background:#7c3aed;color:#fff;border:none;border-radius:7px;padding:8px 14px;font-weight:800;font-size:12px;cursor:pointer">Use my Gmail</button>'
-      +'<button id="_gConnLater" style="background:transparent;color:#9fb4cc;border:1px solid #33507a;border-radius:7px;padding:8px 12px;font-size:12px;cursor:pointer">Later</button>';
+      +'<button id="_gConnGmail" style="background:#fff;color:#1e293b;border:1px solid #cbd5e1;border-radius:7px;padding:8px 14px;font-weight:800;font-size:12px;cursor:pointer">Use my Gmail</button>'
+      +'<button id="_gConnLater" style="background:#fff;color:#475569;border:1px solid #cbd5e1;border-radius:7px;padding:8px 12px;font-size:12px;cursor:pointer">Later</button>';
     document.body.appendChild(bar);
     var _gm=document.getElementById('_gConnGmail'); if(_gm){ _gm.onclick=function(){
       try{ localStorage.setItem('gc_prefer_gmail','1'); }catch(e){}
       try{ if(window._gcGmailCompose){ window._gcGmailCompose('', 'Test from GrayCo CRM', 'Gmail is now set as your send method. You can delete this draft.'); } }catch(e){}
       var _b=document.getElementById('_gConnBar'); if(_b) _b.remove();
-      alert('\u2713 Your invoices & emails will now open in your Gmail to review and send.');
+      if(window._gcFoNote) window._gcFoNote('\u2713 Your invoices & emails will now open in your Gmail to review and send.');
     }; }
     document.getElementById('_gConnGo').onclick=function(){
       try{
         if(window._gcConnectGoogleCal){ window._gcConnectGoogleCal(); }
-        else { alert('Google connect isn\u2019t available yet.'); }
+        else if(window._gcFoNote) window._gcFoNote('Google connect isn\u2019t available yet.');
         // Optimistically mark connected so the banner clears; if they cancel Google, the
         // Sync button will tell them it isn\u2019t connected and they can retry.
         try{ localStorage.setItem('gc_gdrive_connected','1'); }catch(e){}
         bar.remove();
-      }catch(e){ alert('Could not start Google connect: '+e); }
+      }catch(e){ if(window._gcFoNote) window._gcFoNote('Could not start Google connect. Try again in Settings.'); }
     };
     document.getElementById('_gConnLater').onclick=function(){
       try{ localStorage.setItem('gc_gconnect_dismiss', String(Date.now())); }catch(e){}
