@@ -425,4 +425,6 @@ async function inbound(ph, body, who, o){
   return { handled: true, staff: email, portal: 'posted', pid: x.pid, code, msg: id };
 }
 
-module.exports = { PO_RE, STEP_MS, tick, answered, officeOf, KEY, BUNDLE_MS, CODE_MS, NOCODE_MS, CODE_RE, WHICH, _D, queue, flush, inbound, claims, tokens, answerOf, assigned, textOne, textBundle, loadState };
+/* patch GCINVITE: when a portal message last went to this phone (its answer comes before an older bid invite's) */
+async function lastAsk(ph){ ph = phone10(ph); let st = null; await _D.kvCas(v => { st = loadState(v); return undefined; }); const t = _D.now(); return Object.keys(st.codes).map(c => st.codes[c]).filter(x => x.phone === ph && x.last && open(x, t)).reduce((m, x) => Math.max(m, Date.parse(s(x.last)) || 0), 0); }
+module.exports = { lastAsk, PO_RE, STEP_MS, tick, answered, officeOf, KEY, BUNDLE_MS, CODE_MS, NOCODE_MS, CODE_RE, WHICH, _D, queue, flush, inbound, claims, tokens, answerOf, assigned, textOne, textBundle, loadState };

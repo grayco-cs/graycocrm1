@@ -153280,7 +153280,7 @@ function appOkAL(l, u){
   var b = false; try { b = isBid(l); } catch (e) { b = false; }
   if (!b) return true;
   var r = ruleAL(u);
-  return r === 'all' || (r === 'p10' && prioAL(l) === 10);
+  return r === 'all' || (r === 'p10' && (prioAL(l) === 10 || (!u && !!W.__gcLeadLink && (s(l.id) === W.__gcLeadLink || s(l.inboxId).replace(/^LI-/, 'LEADIN-') === W.__gcLeadLink))));   /* patch GCINVITE: an Admin opened this lead's link from a text */
 }
 var MAPAL = { a: null, b: null, m: {}, j: {} };
 function mapAL(){
@@ -153308,7 +153308,7 @@ function itemLeadId(g){
 W._gcAppLeadsView = appViewAL;
 W._gcAppLeadOk = function(l, u){ try { return appOkAL(l, u); } catch (e) { return true; } };
 W._gcAppLeadRule = function(u){ return appViewAL() ? ruleAL(u) : 'desk'; };
-W._gcAppLeadKey = function(){ try { return appViewAL() ? 'app:' + ruleAL() : 'desk'; } catch (e) { return ''; } };
+W._gcAppLeadKey = function(){ try { return appViewAL() ? 'app:' + ruleAL() + (W.__gcLeadLink ? ':' + W.__gcLeadLink : '') : 'desk'; } catch (e) { return ''; } };
 W._gcAppLeadItemOk = function(g){ try { if (!appViewAL() || (g && g.rec && g.rec.kind === 'pmbidreview')) return true; /* patch AUTOP8 */ var id = itemLeadId(g); if (!id) return true; var l = leadAL(id); return !l || appOkAL(l); } catch (e) { return true; } };
 W._gcAppSchedOk = function(x){ try { if (!appViewAL() || !x) return true; var l = schedLeadAL(x); return !l || !isBid(l) || appOkAL(l); } catch (e) { return true; } };
 W._gcAppLeadNote = function(){
@@ -194982,7 +194982,7 @@ function setPriority(id, p){
   if (prioOf(l0) === p) return Promise.resolve(true);
   var at = nowIso();
   return patchLead(id, function(l){ var was = prioOf(l); if (was === p) return; /* PRIODUP: the same number again → no line */ l.priority = p; l.prioritySetAt = at; l.prioritySetBy = myName() || myEmail(); logAct(l, 'priority', 'Priority ' + (was ? was + ' → ' : '') + p); })
-    .then(function(ok){ toast(ok ? '⭐ Priority ' + p : 'Could not save — try again'); if (ok) { HUB_SIG = ''; redraw(); try { var pushed = LEADS_NOW; later(function(){ var sv = null; if (typeof W._supaUpsertNow === 'function' && Array.isArray(pushed)) sv = W._supaUpsertNow('leads', pushed); if (p === 10) Promise.resolve(sv).then(null, function(){}).then(function(){ try { if (W._gcResBids && W._gcResBids.p10) W._gcResBids.p10(id); } catch (e) { warn(e); } }); }, 300); } catch (e) {} }   /* patch RESBIDS: the ⭐ P10 card, after the save */ return ok; });   /* patch HOT2c: a priority is one click — to the cloud now, not when the drawer closes */
+    .then(function(ok){ toast(ok ? '⭐ Priority ' + p : 'Could not save — try again'); if (ok) { HUB_SIG = ''; redraw(); try { var pushed = LEADS_NOW; later(function(){ var sv = null; if (typeof W._supaUpsertNow === 'function' && Array.isArray(pushed)) sv = W._supaUpsertNow('leads', pushed); if (p === 10) Promise.resolve(sv).then(null, function(){}).then(function(){ try { if (W._gcResBids && W._gcResBids.p10) W._gcResBids.p10(id); } catch (e) { warn(e); } }); if (p >= 8) Promise.resolve(sv).then(null, function(){}).then(function(){ return fn('autotakeoff', { body: { action: 'lead-start', jobId: id, priority: p } }); }).then(null, function(){});   /* patch GCINVITE: its plans are read now */ }, 300); } catch (e) {} }   /* patch RESBIDS: the ⭐ P10 card, after the save */ return ok; });   /* patch HOT2c: a priority is one click — to the cloud now, not when the drawer closes */
 }
 function dueSort(l){ var t = dueMs(l); return isFinite(t) ? t : 9e15; }
 /* "Most important first": priority 10 → 1 (none last), the same priority by bid due date (soonest first, none last), then the newest */
@@ -197854,7 +197854,7 @@ var WANT = null;
 function readHash(){
   var h = location.hash || '';
   var m = /[#&]lead=([^&]+)/.exec(h);
-  if (m) { WANT = { id: decodeURIComponent(m[1]), sec: (/[#&]sec=([^&]+)/.exec(h) || [])[1] || '', at: Date.now(), refreshed: false };
+  if (m) { WANT = { id: decodeURIComponent(m[1]), sec: (/[#&]sec=([^&]+)/.exec(h) || [])[1] || '', at: Date.now(), refreshed: false, link: 1 };
     try { sessionStorage.setItem('gc_hot1_want', JSON.stringify(WANT)); } catch (e) {}
     try { if (typeof W._setView !== 'function') localStorage.setItem('grayco_view', 'leads'); } catch (e) {}   /* LEADFAST (owner 11/10: "I would rather it go right to it"): a fresh page load starts on Leads, not the home / field screen */
     fastWant(); return; }
@@ -197894,6 +197894,7 @@ function tickWant(){
   if (WANT.at && (+W.__gcTabTapAt || 0) > WANT.at) { WANT = null; clearHash(); return false; }   /* patch FIELDTAPS: the person went elsewhere — the lead does not pop up later */
   if (!WANT.id) { try { W._setView('leads'); } catch (e) {} WANT = null; clearHash(); return true; }
   if (Date.now() - WANT.at > 150e3) { toast('That lead is not in the CRM yet — look in Leads → 📥 Lead Inbox.'); try { W._setView('leads'); } catch (e) {} WANT = null; clearHash(); return false; }
+  if (WANT.link) W.__gcLeadLink = WANT.id;   /* patch GCINVITE: APPLEADS lets an Admin open the lead of a link he was texted */
   if (byId(WANT.id) && typeof W._gcAppLeadOk === 'function' && !W._gcAppLeadOk(byId(WANT.id))) { try { W._gcAppLeadNote(); } catch (e) {} WANT = null; clearHash(); return false; }   /* APPLEADS */
   if (byId(WANT.id) && openLead(WANT.id, WANT.sec)) { WANT = null; clearHash(); return true; }
   if (!byId(WANT.id)) {
@@ -250194,6 +250195,11 @@ function textMarks(){
       if (!d || !d.id) return;
       var l = leads().find(function(x){ return x && (s(x.id) === s(d.id) || s(x.inboxId) === s(d.id) || s(x.leadInboxId) === s(d.id) || s(x.fromInbox) === s(d.id)); });
       if (!l || (l.lsaDecidedAt && s(l.lsaDecidedAt) >= s(d.at))) return;
+      if (d.noBid || d.reopen) {   /* patch GCINVITE: an Admin texted "pass" to a bid invite (or changed his mind) — Lost / Not bidding, kept */
+        if (l.pid || /^won$/i.test(s(l.stage))) return;
+        if (d.reopen) { if (l.notBiddingVia !== 'text') { saveLead(l.id, { lsaDecidedAt: s(d.at) }); return; } saveLead(l.id, { stage: 'New Lead', stageChangedAt: s(d.at), status: s(l.statusBeforeLost), bidStatus: s(l.bidStatusBeforeLost), notBidding: false, notBiddingVia: '', lostReason: '', lostAt: '', lsaDecidedAt: s(d.at) }); return; }
+        saveLead(l.id, { statusBeforeLost: /^(lost|dead)$/i.test(s(l.status)) ? s(l.statusBeforeLost) : s(l.status), bidStatusBeforeLost: s(l.bidStatus) === 'No bid' ? s(l.bidStatusBeforeLost) : s(l.bidStatus), stage: 'Lost', stageChangedAt: s(d.at), bidStatus: 'No bid', notBidding: true, notBiddingBy: s(d.by), notBiddingAt: s(d.at), notBiddingVia: 'text', lostReason: 'Not bidding (' + s(d.by) + ', by text)', lostAt: s(d.at), lsaDecidedAt: s(d.at) }); return;
+      }
       var patch = d.sent ? (d.field === 'estimator' ? { estimator: s(d.pm), estimatorEmail: s(d.pmEmail), assignedBy: s(d.by) + ' (text)', assignedAt: s(d.at), assignConfirmed: true, lsaDecidedAt: s(d.at), hold: l.hold ? Object.assign({}, l.hold, { state: 'approved', name: s(d.pm), email: s(d.pmEmail), doneAt: s(d.at), doneBy: s(d.by) + ' (text)' }) : l.hold } : { pm: s(d.pm), pmEmail: s(d.pmEmail), assignedBy: s(d.by) + ' (text: send to PM)', assignedAt: s(d.at), lsaSentTo: s(d.pm), lsaDecidedAt: s(d.at), hold: l.hold ? Object.assign({}, l.hold, { state: 'approved', name: s(d.pm), email: s(d.pmEmail), doneAt: s(d.at), doneBy: s(d.by) + ' (text)' }) : l.hold })   /* LSASEND · LEADSADM: an estimator choice */
         : d.pmBad ? { lsaCheck: 'pm_bad', lsaPmBy: s(d.by), lsaPmAt: s(d.at), lsaReason: s(d.reason), lsaDecidedAt: s(d.at) }   /* LSASEND (old rows): the PM's BAD waited for an admin */
         : { lsaCheck: d.noAnswer ? 'no_answer' : d.good ? 'good' : 'bad', lsaDecidedBy: s(d.by) + ' (text)', lsaDecidedAt: s(d.at), lsaVia: 'text' };
@@ -259166,7 +259172,7 @@ function tidy(){
   var con = sec(d, 'contact', /^Contact/), st = sec(d, 'status', /^Status/), bid = sec(d, 'bid', /Bid$/), nt = sec(d, 'notes', /Notes & activity/);
   if (con) {
     var ch = con.querySelector('h4'); if (ch && bid && ch.textContent === 'Contact') ch.textContent = 'Contact & bid info';
-    facts(con);
+    facts(con, bid);
     var row = con.querySelector('.row'); if (row) {
       grid(row);
       /* out: Call, Text, E-mail, Set appointment, Log a call. The rest, and the small print, behind More */
@@ -259222,7 +259228,7 @@ function nav(d, st){
   });
 }
 /* the rest of the profile, from the lead itself: a line only when it is known */
-function facts(con){
+function facts(con, bid){
   var l = lead(), f = con.querySelector('.gclp-f'), h = ''; if (!l) return;
   function e(v){ return s(v).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function ln(k, v){ if (v) h += '<div><span>' + k + ':</span> ' + v + '</div>'; }
@@ -259231,8 +259237,13 @@ function facts(con){
   var bx = D.querySelector('#gcbf-lead .gcbf-in'), site = bx && /Job site/.test(bx.textContent);
   ln('Address', ad && !site && '<a target="_blank" rel="noopener" href="https://maps.google.com/?q=' + encodeURIComponent(ad) + '">' + e(ad) + '</a>'); ln('Bid contact', e(who)); ln('Bid #', e(l.bidNumber)); ln('Claim #', e(l.claimNumber || l.claimNo)); ln('Insurance', e(l.insuranceCompany || l.carrier));
   ln(bidder ? 'Estimator' : 'Assigned to', e(l.estimator || l.assignedTo || l.assignee || l.pm)); ln('PM', bidder && s(l.pm) !== s(l.estimator || l.pm) && e(l.pm)); ln('Priority', l.priority && e(l.priority));
+  /* patch GCINVITE (owner 12/23: the lead's link in the text shows where it is and its plans): the plans and the bid site from ⋯ More, one tap from the top */
+  var pf = [].slice.call(con.parentNode.querySelectorAll('.gclu-plans button[data-d="file"]')), bs = bid ? [].slice.call(bid.querySelectorAll('.gclu-plans a[href^="http"]')).filter(function(a, i, L){ return L.findIndex(function(b){ return b.href === a.href; }) === i; }) : [];
+  ln('Plans', pf.slice(0, 2).map(function(b){ return '<a href="#" data-lpf="' + e(b.getAttribute('data-i')) + '">' + e(b.textContent.trim()) + '</a>'; }).join(' ') + (pf.length > 2 ? ' +' + (pf.length - 2) : ''));
+  ln('Bid site', bs.slice(0, 1).map(function(a){ return '<a target="_blank" rel="noopener" href="' + e(a.href) + '">' + e(a.textContent.trim()) + '</a>'; }).join(''));
   if (!f) { f = D.createElement('div'); f.className = 'gclp-f'; var rw = con.querySelector('.row'); con.insertBefore(f, rw && rw.parentNode === con ? rw : null); }
   if (f.__h !== h) { f.__h = h; f.innerHTML = h; }
+  f.onclick = function(ev){ var a = ev.target.closest('[data-lpf]'); if (!a) return; ev.preventDefault(); ev.stopPropagation(); var b = con.parentNode.querySelector('.gclu-plans button[data-d="file"][data-i="' + a.getAttribute('data-lpf') + '"]'); if (b) b.click(); };
 }
 function hideLabel(x){ if (x && x.classList.contains('kv') && x.style.display !== 'none') x.style.display = 'none'; }
 function watch(){
