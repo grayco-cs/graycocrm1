@@ -355,7 +355,7 @@ function sent(m, ov){
   var ta = ov && ov.querySelector && ov.querySelector('#_jmText'); if (ta) ta.value = '';
   var added = []; try { added = todos(m); } catch (e) { warn(e); }
   var told = arr(m.notify).map(function(x){ return x.n + (x.why === 'pm' ? ' (PM)' : x.why === 'owner' ? ' (owner)' : ''); });
-  toast(told.length ? 'Sent — ' + told.join(', ') + (told.length === 1 ? ' was' : ' were') + ' told in 💬 Messages.' : 'Sent.');
+  if (told.length || !(ov && ov.__mo)) toast(told.length ? 'Sent — ' + told.join(', ') + (told.length === 1 ? ' was' : ' were') + ' told in 💬 Messages.' : 'Sent.');
   try { if (W._gcRefreshAlerts) W._gcRefreshAlerts(); } catch (e) {}
   paint();
   return added;

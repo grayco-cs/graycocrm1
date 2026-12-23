@@ -2508,7 +2508,7 @@ async function pBidSave(sub, body){
 
 /* ── messages (customer per job; sub per job + sub) ─────────────────────────── */
 async function msgInsert(pid, party, side, author, text, files, opt){
-  const id = newId(opt && opt.via === 'text' ? 'MTX' : 'M');   /* patch PORTALTEXT: a PM's answer by text (the CRM shows "via text") */
+  const id = opt && opt.id ? opt.id : newId(opt && opt.via === 'text' ? 'MTX' : 'M');   /* patch MSGONE: opt.id = the page's own id for this message */   /* patch PORTALTEXT: a PM's answer by text (the CRM shows "via text") */
   await dbPost('gc_portal_msg', { id: id, project_id: s(pid), party: party, side: side, author: clip(author, 80), text: clip(text, 4000),
     files: (files || []).map(function(f){ return { ref: s(f.ref), name: clip(f.name, 120), type: s(f.type) }; }).filter(function(f){ return refPath(f.ref); }) });
   /* patch PORTALTEXT2: a GrayCo answer in a customer's thread (the CRM or a text code) stops that thread's escalation (office / Owners) */
@@ -2694,7 +2694,10 @@ async function staffAction(action, body, who){
     let text = clip(body.text, 4000); const files = arr(body.files).slice(0, 10);
     if (!text && !files.length) throw Fail(400, 'Type a message.');
     if (body.question === true && s(body.party) === 'c' && text && !/^\s*❓/.test(text)) text = clip('❓ ' + text, 4000);   /* patch PORTALPOL: a question to the customer (portal editor) — their Home shows "💬 1 new question from GrayCo" */
-    return { ok: true, id: await msgInsert(s(body.projectId), s(body.party), 'gc', me, text, files) };
+    /* patch MSGONE: one tap = one message. The page's own id (cid) is the row's id: the same one again is refused by the table → already sent */
+    const own = /^[A-Za-z0-9]{10,40}$/.test(s(body.cid)) ? 'Mc' + s(body.cid) : '';
+    try { return { ok: true, id: await msgInsert(s(body.projectId), s(body.party), 'gc', me, text, files, own ? { id: own } : undefined) }; }
+    catch (e) { if (own && e && e.code === 409) return { ok: true, id: own, dup: true }; throw e; }
   }
   if (action === 's-scopes') {
     if (!okId(body.projectId)) throw Fail(400, 'Open a job first.');

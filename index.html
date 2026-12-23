@@ -71061,7 +71061,9 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     /* SAVES: the send was fire-and-forget — a 503 / no signal dropped it with nothing on screen (the message sat on this
        one phone until somebody happened to open Messages there again). A refused send now goes to the save queue
        (window._gcSyncQ: kept in IndexedDB, merged with the cloud copy, tried again until it lands, across reloads). */
+    var _at0=new Date().toISOString();   /* patch MSGONE */
     var _failed=function(why){
+      window.__gcJmFailAt=_at0;   /* patch MSGONE: the thread says "Waiting for signal" */
       try{ console.warn('[GC] job message not sent yet ('+why+') — queued to send again.'); }catch(e){}
       try{ if(window._gcSyncQ && window._gcSyncQ.add) window._gcSyncQ.add(MSG_KEY, JSON.stringify(getMsgs())); }catch(e){}
       try{ var _t=document.getElementById('_jmNotSent')||document.createElement('div'); _t.id='_jmNotSent'; _t.setAttribute('role','status');
@@ -71073,7 +71075,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
       fetch(cr.u.replace(/\/$/,'')+'/rest/v1/gc_kv?on_conflict=key',{ method:'POST',
         headers:{'apikey':cr.k,'Authorization':'Bearer '+cr.k,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},
         body:JSON.stringify({key:MSG_KEY, value:payload, updated_at:new Date().toISOString()}) })
-        .then(function(r){ if(!r || !r.ok) _failed('HTTP '+(r && r.status)); else if(_jmVer>0){ _jmVer--; setTimeout(function(){ pullMsgs(); }, 1200+Math.floor(Math.random()*1800)); } }, function(e){ _failed(String(e && e.message || e)); });   /* __GC_PATCH_FIELDSWEEP__ 6 */ /* patch FIELDSWEEP: a sent message is looked for in the cloud a moment later — another person's send at the same moment (read before mine was there) wrote over it; the read puts it back (up to 3 times) */
+        .then(function(r){ if(!r || !r.ok) _failed('HTTP '+(r && r.status)); else if((window.__gcJmOkAt=_at0, window.__gcJmFailAt='', _jmVer>0)){ _jmVer--; setTimeout(function(){ pullMsgs(); }, 1200+Math.floor(Math.random()*1800)); } }, function(e){ _failed(String(e && e.message || e)); });   /* __GC_PATCH_FIELDSWEEP__ 6 */ /* patch FIELDSWEEP: a sent message is looked for in the cloud a moment later — another person's send at the same moment (read before mine was there) wrote over it; the read puts it back (up to 3 times) */
     }catch(e){ _failed(String(e && e.message || e)); }
   }
   function pullMsgs(cb){
@@ -71096,6 +71098,8 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
           } else if(Array.isArray(rows)&&!rows.length){
             try{ var _me2=myId(); _unsent=getMsgs().some(function(m){ return m&&m.id&&m.authorId===_me2; }); }catch(e){}
           }
+          if(!_unsent) window.__gcJmOkAt=new Date().toISOString();   /* patch MSGONE: every note of mine is in the cloud */
+          try{ if(window._gcMsgOne) setTimeout(window._gcMsgOne.tick, 0); }catch(e){}   /* patch MSGONE */
           if(_unsent && !(cb && cb.__pushes)) pushMsgs(); else if(!_unsent && !(cb && cb.__pushes)) _jmVer=0;   /* patch FIELDSWEEP: all of mine are there — no more checks */
           if(cb)cb();
         }).catch(function(){ if(cb)cb(); });
@@ -71129,8 +71133,10 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
 
   function markSeen(pid){ var s=getSeen(); s[pid]=new Date().toISOString(); setSeen(s); }
 
-  function addMsg(pid, text, tags){
+  window._gcJobMsgPull = pullMsgs;   /* patch MSGONE */
+  function addMsg(pid, text, tags, more){   /* patch MSGONE: more = { files, onLead } */
     var newMsg={ id:'M'+Date.now()+Math.random().toString(36).slice(2,6), pid:pid, authorId:myId(), authorName:myName(), text:text, tags:tags||[], at:new Date().toISOString() };
+    if(more) Object.keys(more).forEach(function(k){ if(!(k in newMsg)) newMsg[k]=more[k]; });   /* patch MSGONE */
     try{ if(window._gcJM) window._gcJM.stamp(newMsg); }catch(e){}   /* patch JOBMENTION: m.mentions + m.notify (who is told) */
     var msgs=getMsgs(); msgs.push(newMsg); setMsgs(msgs);
     // Safe push: pull the latest from cloud, merge everyone's messages, add mine, push the union.
@@ -71158,6 +71164,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     document.body.appendChild(ov);
 
     function render(){
+      try{ if(window._gcMsgOne && window._gcMsgOne.render(ov, pid)) return; }catch(e){ try{ console.warn('[GC MSGONE]', e); }catch(_e){} }   /* patch MSGONE: one box — team, text, portal, e-mail (tools/msgone_block.js) */
       try{ if(window._gcJM) window._gcJM.keep(ov, pid); }catch(e){}   /* patch JOBMENTION: the draft, the cursor and the focus survive the redraw */
       var msgs=jobMsgs(pid);
       var mid=myId();
@@ -71261,17 +71268,19 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     var ov=document.createElement('div');
     ov.style.cssText='position:fixed;inset:0;z-index:100228;background:rgba(6,12,20,.9);display:flex;align-items:center;justify-content:center;padding:16px';
     var rows=projects.map(function(p){
-      var un=(window._gcJobMsgUnread&&window._gcJobMsgUnread(p.id))||0;
+      var un=window._gcMsgOne&&window._gcMsgOne.on()?window._gcMsgOne.unread(p.id):(window._gcJobMsgUnread&&window._gcJobMsgUnread(p.id))||0;   /* patch MSGONE: + 🌐 portal questions */
       return '<div data-pid="'+esc(p.id)+'" style="padding:9px 12px;background:#fff;border-radius:8px;margin-bottom:6px;cursor:pointer;display:flex;justify-content:space-between;align-items:center"><span style="font-weight:600;color:#0f2440">'+esc(window._gcJobTag?window._gcJobTag(p):(p.name||p.address))+(p.client?'<span style=\'display:block;font-weight:400;font-size:11px;color:#64748b\'>'+esc(p.client)+'</span>':'')+'</span>'+(un?('<span style="background:#e11d48;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700">'+un+'</span>'):'')+'</div>';
     }).join('');
     ov.innerHTML='<div style="background:#f1f5f9;border-radius:14px;max-width:520px;width:100%;padding:16px;font-family:Arial;max-height:88vh;overflow:auto">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div style="font-size:16px;font-weight:800;color:#0f2440">\uD83D\uDCAC Pick a job to message</div>'
       +'<button id="_jpX" style="padding:6px 12px;border:none;border-radius:6px;background:#334155;color:#fff;cursor:pointer">Close</button></div>'
+      +(window._gcMsgOne&&window._gcMsgOne.on()?'<div data-mo-pick0 style="margin-bottom:10px">'+window._gcMsgOne.newBtn()+'</div>':'')   /* patch MSGONE */
       +'<input id="_jpSearch" type="search" placeholder="\uD83D\uDD0D Search jobs by name or address..." autocomplete="off" style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid #cbd5e1;font-size:14px;margin-bottom:10px;box-sizing:border-box">'
       +'<div id="_jpForYou">'+(window._gcJobMsgForYouHtml?window._gcJobMsgForYouHtml():'')+'</div>'   /* patch JOBMENTION */
       +'<div id="_jpList">'+(rows||'<div style="color:#94a3b8;text-align:center;padding:20px">'+(window._gcFPJobsLoading&&window._gcFPJobsLoading()?'Loading your jobs\u2026':'No jobs yet.')+'</div>')+'</div></div>';   /* patch FIELDPORTAL */
     document.body.appendChild(ov);
     ov.querySelector('#_jpX').onclick=function(){ ov.remove(); };
+    ov.setAttribute('data-mo-pick','1');   /* patch MSGONE: ＋ New message closes this list */
     function wire(){
       ov.querySelectorAll('[data-pid]').forEach(function(row){
         row.onclick=function(){ var pid=row.getAttribute('data-pid'); ov.remove(); if(window._gcOpenJobMessages) window._gcOpenJobMessages(pid); };
@@ -152803,6 +152812,14 @@ function jobFiles(pid, docs){
     .map(function(d){ var ext = (s(d.ref).match(/\.([a-z]+)$/i) || [])[1] || 'pdf'; var nm = s(d.name || d.title || 'file').replace(/[\\/\r\n]/g, ' '); if(!new RegExp('\\.' + ext + '$', 'i').test(nm)) nm += '.' + ext; return { ref: d.ref, filename: nm.slice(0, 140), id: d.id, edited: !!d.editedAt }; }).slice(0, 40);
 }
 function projectByEmail(email){ var e = low(email); return (((window._crm || {}).projects) || []).filter(function(p){ return p && (low(p.clientEmail) === e || low(p.customerEmail) === e); })[0] || null; }
+/* patch MSGONE: one e-mail from your own GrayCo address, the way ✉️ New e-mail sends it (o.cid: sent once however often it is asked) */
+window._gcMailSend = function(o){
+  var me = meNow(), html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14202E;white-space:pre-wrap">' + esc(o.body) + '</div>' +
+    '<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#55626F;margin-top:14px">' + esc(me.name) + '<br>GrayCo Construction Services · (901) 585-0944</div>';
+  return window.fetch('/.netlify/functions/send-email', { method:'POST', headers:{ 'Content-Type':'application/json' }, keepalive: !!o.keep,
+    body: JSON.stringify({ mode:'personal', to: o.to, cc: '', subject: o.subject, html: html, fromName: me.name, attachments: o.attachments || [], pid: o.pid || '', customer: o.customer || '', about: o.about || '', cid: o.cid || '' }) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j.__s = r.status; if (j.ok) emailLogCache = null; if (j.ok && j.entry) logAdd(j.entry); return j; }); }, function(){ return { ok: false, __s: 0, error: 'No signal.' }; });
+};
 window._gcCompose = function(o){
   o = o || {};
   var me = meNow();
@@ -178567,7 +178584,7 @@ function drawMessages(){
   var m = D.getElementById('gc-rp-msg-mount'); if (!m) return;
   css();
   var box = m.querySelector('#gc-rp-msg');
-  if (!box) { m.innerHTML = '<div id="gc-rp-msg"><h2>💬 Messages</h2><div style="color:#64748b">Every job’s conversation — tap a job to read and reply. @-tag a person to send it to them.</div><input class="q" type="search" placeholder="Find a job…" aria-label="Find a job"><div class="list"></div></div>'; box = m.querySelector('#gc-rp-msg');
+  if (!box) { m.innerHTML = '<div id="gc-rp-msg"><div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><h2 style="margin:0">💬 Messages</h2>' + (W._gcMsgOne ? W._gcMsgOne.newBtn() : '') + '</div><div style="color:#64748b">Every job’s conversation — tap a job to read and reply. @-tag a person to send it to them.</div><input class="q" type="search" placeholder="Find a job…" aria-label="Find a job"><div class="list"></div></div>'; box = m.querySelector('#gc-rp-msg');
     box.querySelector('.q').addEventListener('input', function(){ MSGQ = this.value; drawMessages(); });
     box.addEventListener('click', function(ev){ var b = ev.target.closest('[data-pid]'); if (b && typeof W._gcOpenJobMessages === 'function') W._gcOpenJobMessages(b.getAttribute('data-pid')); });
   }
@@ -178576,8 +178593,9 @@ function drawMessages(){
   if (role === 'Project Manager') list = list.filter(samePM);
   else { try { if (W._gcMyScope && W._gcMyScope.on()) list = W._gcMyScope.jobs(list); } catch (e) {} }   /* patch MYSCOPE: an Estimator / field person — their own jobs' conversations */
   try { if (W._gcCo && W._gcCo.passJob) list = list.filter(function(p){ return W._gcCo.passJob(p); }); } catch (e) {}   /* patch LEADCO2 (owner 11/12, Mitigation picked: "shouldn't have messages"): only the picked company's jobs */
-  list.sort(function(a, b){ return un(b) - un(a) || ((W._gcJobMsgLast ? W._gcJobMsgLast(b.id) : 0) - (W._gcJobMsgLast ? W._gcJobMsgLast(a.id) : 0)) || s(a.name).localeCompare(s(b.name)); });
-  var html = list.slice(0, 80).map(function(p){ var n = un(p); return '<button type="button" class="row" data-pid="' + esc(p.id) + '"><span>' + (W._gcJobLabel ? W._gcJobLabel(p, { html: true }) : '<b>' + esc(p.name || p.address) + '</b>') + '<div class="m">' + esc([p.client ? 'Customer: ' + p.client : '', p.pm ? 'PM ' + p.pm : ''].filter(Boolean).join(' · ')) + '</div></span>' + (n ? '<span class="un">' + n + '</span>' : '') + '</button>'; }).join('') || '<div class="gc-rp-empty">No jobs match.</div>';
+  var ask = function(p){ try { return W._gcMsgOne && W._gcMsgOne.on() ? W._gcMsgOne.asked(p.id) : 0; } catch (e) { return 0; } };   /* patch MSGONE: 🌐 customers' portal questions not read yet */
+  list.sort(function(a, b){ return (un(b) + ask(b)) - (un(a) + ask(a)) || ((W._gcJobMsgLast ? W._gcJobMsgLast(b.id) : 0) - (W._gcJobMsgLast ? W._gcJobMsgLast(a.id) : 0)) || s(a.name).localeCompare(s(b.name)); });
+  var html = list.slice(0, 80).map(function(p){ var n = un(p); return '<button type="button" class="row" data-pid="' + esc(p.id) + '"><span>' + (W._gcJobLabel ? W._gcJobLabel(p, { html: true }) : '<b>' + esc(p.name || p.address) + '</b>') + '<div class="m">' + esc([p.client ? 'Customer: ' + p.client : '', p.pm ? 'PM ' + p.pm : ''].filter(Boolean).join(' · ')) + '</div></span>' + (ask(p) ? '<span class="un" title="Question in the customer portal">🌐 ' + ask(p) + '</span>' : '') + (n ? '<span class="un">' + n + '</span>' : '') + '</button>'; }).join('') || '<div class="gc-rp-empty">No jobs match.</div>';
   if (W._gcBidDate && W._gcBidDate.leadThreadsHtml && !q) { try { html = W._gcBidDate.leadThreadsHtml(!W._gcMsgOwn ? function(){ return false; } : W._gcMsgOwn.owner1() ? null : W._gcMsgOwn.leadKeep) + html; } catch (e) {} }   /* patch MSGCLEAR: a lead's thread — Owner 1, or its own people */   /* BIDDATE: 📋 Lead threads */
   if (W._gcMsgUnsortedHtml && !q && (!W._gcCo || /^(all|construction)$/.test(W._gcCo.filter()))) html = W._gcMsgUnsortedHtml() + html;   /* patch COLEAK2: texts not on a job yet are Construction's (the main line) */
   if (W._gcPmBoardHtml && !q) { try { html = W._gcPmBoardHtml() + html; } catch (e) {} }   /* patch PROPMGR: 🏢 Property boards */
@@ -201494,7 +201512,7 @@ W._gcJobMsgLast = function(pid){
 W._gcMsgUnsorted = function(){
   var ids = {}; projects().forEach(function(p){ ids[s(p.id)] = 1; });
   if (!Object.keys(ids).length) return [];   /* the job list is not loaded yet: nothing is "unsorted" */
-  return msgs().filter(function(m){ return m && m.id && !m.deleted && !/^(portalwatch|localsafe)$/.test(s(m.source)) && !s(m.onLead) && (!s(m.pid) || !ids[s(m.pid)]) && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); });   /* patch UNSORTLEAD; BIDDATE: a lead's message is on the lead's thread */
+  return msgs().filter(function(m){ return m && m.id && !m.deleted && !/^(portalwatch|localsafe)$/.test(s(m.source)) && !s(m.onLead) && !(m.manual && s(m.dir) === 'out') && (!s(m.pid) || !ids[s(m.pid)]) && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); });   /* patch UNSORTLEAD; BIDDATE: a lead's message is on the lead's thread */
 };
 /* patch UNSORTLEAD: the lead a text belongs to (by phone) */
 var GC_NO = '9015828255';
@@ -204673,10 +204691,10 @@ function status(force){
   if (!force && STATUS && Date.now() - STATUS_AT < 120000) return Promise.resolve(STATUS);
   return j(FN + '?status=1').then(function(o){ if (o && o.ok) { STATUS = o; STATUS_AT = Date.now(); } return STATUS; });
 }
-function send(to, text, pid, anyway){
-  return j(FN + '?send=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: to, text: text, pid: pid || '', checkQuiet: !anyway }) }).then(function(o){
+function send(to, text, pid, anyway, more){   /* patch MSGONE: more = { cid, files, manual, rec, purpose, schedule } */
+  return j(FN + '?send=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ to: to, text: text, pid: pid || '', checkQuiet: !anyway }, more && anyway ? { anyway: true } : {}, more || {})) }).then(function(o){
     /* patch SMSROUTE: after 7 PM the CRM asks before texting (patch CUSTQUIET: 7 PM; the server now queues the text for 7 AM) */
-    if (o && o.quiet && !anyway) { return (W._gcSheet ? W._gcSheet({ title: 'After 7 PM', text: 'It is after 7 PM (or before 7 AM). Texts to customers wait until 7:00 AM. Send it now anyway?', choices: [{ label: 'Send it now', primary: true }], cancel: 'Wait until 7 AM' }) : Promise.resolve(null)).then(function(yes){ return yes ? send(to, text, pid, true) : o; }); }   /* patch PMJANNOPOP: was window.confirm() */
+    if (o && o.quiet && !anyway) { return (W._gcSheet ? W._gcSheet({ title: 'After 7 PM', text: 'It is after 7 PM (or before 7 AM). Texts to customers wait until 7:00 AM. Send it now anyway?', choices: [{ label: 'Send it now', primary: true }], cancel: 'Wait until 7 AM' }) : Promise.resolve(null)).then(function(yes){ return yes ? send(to, text, pid, true, more) : o; }); }   /* patch PMJANNOPOP: was window.confirm() */
     if (o && o.ok) { try { delete FROMC[d10(to)]; } catch (e) {} }   /* patch LOCALNUMS: the sticky number may have changed */
     if (o && o.ok && o.message) { try { var l = msgs(); if (!l.some(function(m){ return m && m.id === o.message.id; })) { l.push(o.message); localStorage.setItem('gc_job_messages', JSON.stringify(l)); } } catch (e) {} }
     return o;
@@ -239113,7 +239131,7 @@ function msgSend(o, pid){
 function subPosts(pid){ try { return jmOf(pid).some(function(m){ return !!(m && ((m.sf && typeof m.sf === 'object') || s(m.planReqId) || (s(m.channel) === 'subportal' && s(m.dir) === 'in' && s(m.subId)))); }); } catch (e) { return false; } }
 function wrapMsgs(){
   var f = W._gcOpenJobMessages; if (typeof f !== 'function' || f === MSGW) return;
-  var w = function(pid){ if (!MSGFULL && W._gcOpenJobMessages === w && on() && pid && proj(pid) && !subPosts(s(pid))) { try { return msgSheet(s(pid)); } catch (e) { warn(e); } } return f.apply(this, arguments); };
+  var w = function(pid){ if (!MSGFULL && !(W._gcMsgOne && W._gcMsgOne.on()) && W._gcOpenJobMessages === w && on() && pid && proj(pid) && !subPosts(s(pid))) { try { return msgSheet(s(pid)); } catch (e) { warn(e); } } return f.apply(this, arguments); };
   try { Object.keys(f).forEach(function(k){ w[k] = f[k]; }); } catch (e) {}
   MSGW = w; W._gcOpenJobMessages = w;
 }
@@ -247770,7 +247788,7 @@ function sent(m, ov){
   var ta = ov && ov.querySelector && ov.querySelector('#_jmText'); if (ta) ta.value = '';
   var added = []; try { added = todos(m); } catch (e) { warn(e); }
   var told = arr(m.notify).map(function(x){ return x.n + (x.why === 'pm' ? ' (PM)' : x.why === 'owner' ? ' (owner)' : ''); });
-  toast(told.length ? 'Sent — ' + told.join(', ') + (told.length === 1 ? ' was' : ' were') + ' told in 💬 Messages.' : 'Sent.');
+  if (told.length || !(ov && ov.__mo)) toast(told.length ? 'Sent — ' + told.join(', ') + (told.length === 1 ? ' was' : ' were') + ' told in 💬 Messages.' : 'Sent.');
   try { if (W._gcRefreshAlerts) W._gcRefreshAlerts(); } catch (e) {}
   paint();
   return added;
@@ -247810,7 +247828,7 @@ function mineRec(p, me, keys){ if (!p || !me) return false; for (var i = 0; i < 
 var JKEYS = ['pm', 'projectManager', 'estimator', 'super', 'superintendent', 'assignedTo', 'assignee', 'apm', 'salesRep'];
 function mineJob(p, me){ if (mineRec(p, me, JKEYS)) return true; try { if (p && W._gcMyScope && W._gcMyScope.on() && arr(W._gcMyScope.jobs([p])).length) return true; } catch (e) {} return false; }
 /* a robot / unfiled item: no CRM job, no lead, not a bid-site thread */
-function mcSys(m){ return !!m && !jobOf(m.pid) && !/^bidjob:/.test(s(m.pid)) && !s(m.onLead) && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); }
+function mcSys(m){ return !!m && !jobOf(m.pid) && !/^bidjob:/.test(s(m.pid)) && !s(m.onLead) && !(m.manual && s(m.dir) === 'out') && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); }
 function mcTagged(m, me){ var t = arr(m && m.tags); return (!!me.id && t.indexOf(me.id) >= 0) || (!!me.e && t.indexOf(me.e) >= 0); }
 /* a customer's text (no "who is told" list): the person tagged, Owner 1, or the job's own people — never everyone */
 function mcSmsOk(m, me){ return mcTagged(m, me) || mcOwner1() || mineJob(jobOf(m.pid), me); }
@@ -295806,6 +295824,488 @@ RI.call(W, function(){ if (!D.hidden) decorate(); }, 1000);
 W._gcMsgRoute = { kindOf: kindOf, bidOf: bidOf, groups: groups, filed: filed, bar: function(m, pid, ctx){ return barHtml(m, ctx || 'thread'); }, route: route, reply: reply, decorate: decorate, staff: staff, suggested: suggested, state: function(){ return { open: JSON.parse(JSON.stringify(OPEN)), groups: groups().map(function(g){ return { key: g.key, title: g.title, n: g.items.length }; }) }; } };
 try { console.log('[GC] 💬 Messages: ➡ Send to… · ↩ Reply · 🏗 Bid threads (patch MSGROUTE) — _gcMsgRoute'); } catch (e) {}
 })(window, document);
+</script>
+<script id="gc-patch-msgone">
+/* __GC_PATCH_MSGONE__ — 💬 Messages: ONE box to text, use the portal, e-mail and write the team (owner 12/23: "One should be able to text
+   from GrayCo, use portal messages and email all from CRM directly in messages"). tools/patch_MSGONE.py puts this file in index.html word for word.
+     • One row of four same-size choices over the box: 👥 Team · 📱 Text · 🌐 Portal · ✉️ E-mail. It starts on the way the person last wrote to us.
+     • The thread has the texts, portal messages, e-mails and team notes in one time order.
+     • ＋ New message: one job, customer, lead, sub or employee at a time. There is no list of people and no "send to all" here.
+     • Nothing new sends anything: a text goes through _gcTexts.send (texts.js), a portal message through portal-access.js s-send, an e-mail through
+       send-email.js (personal), a team note through _gcJobMsgAdd. The rules those have today stay (data-entry mode, STOP, consent, quiet hours).
+     • One tap = one message: each has its own id (cid) and waits on this device until the server has it; the server sends one id once.
+     • By role: a PM only on his own jobs / leads; an APM and a super never see money; crew write the team and text, as before.
+   No timer of its own calls the cloud: it goes with the messages' own check (45 s), a new signal, or a tap.
+   API: window._gcMsgOne = { on, render(ov, pid), open(ctx), pick(), tick(), queue(), saved() } · off: localStorage gc_msgone_off = '1' */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W.__GC_PATCH_MSGONE__) return; W.__GC_PATCH_MSGONE__ = true;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function d10(v){ var d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
+function tidy(v){ var d = d10(v); return d.length === 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : s(v); }
+function warn(e){ try { console.warn('[GC MSGONE]', e && e.message || e); } catch (x) {} }
+function off(){ try { return localStorage.getItem('gc_msgone_off') === '1'; } catch (e) { return false; } }
+function crm(){ return W._crm || {}; }
+function list(k){ try { return arr(crm()[k]); } catch (e) { return []; } }
+function byId(k, id){ var l = list(k); for (var i = 0; i < l.length; i++) if (l[i] && s(l[i].id) === s(id)) return l[i]; return null; }
+function leads(){ var L = []; try { if (typeof W._gcLaLeads === 'function') L = arr(W._gcLaLeads()); } catch (e) {} if (!L.length) L = list('leads'); return L.filter(function(l){ return l && l.id && !l.deleted && !l.archived && !l.mergedInto; }); }
+function leadById(id){ return leads().filter(function(l){ return s(l.id) === s(id); })[0] || null; }
+var MC = { r: null, l: [] };
+function msgs(){ try { var r = localStorage.getItem('gc_job_messages') || '[]'; if (r !== MC.r) MC = { r: r, l: arr(JSON.parse(r)) }; return MC.l; } catch (e) { return []; } }
+function me(){ var u = {}; try { u = (typeof W._gcMeUser === 'function' && W._gcMeUser()) || {}; } catch (e) {} return u; }
+function myEmail(){ var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (x) {} return e || low(me().email); }
+function role(){ var r = ''; try { if (W._gcRP && W._gcRP.role) r = s(W._gcRP.role()); } catch (e) {} return r || s(me().role); }
+function seesAll(){ try { if (typeof W._gcProjSeesAll === 'function') return !!W._gcProjSeesAll(); } catch (e) {} return /admin|owner|office/i.test(role()); }
+function noMoney(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
+function noDollars(t){ return noMoney() ? s(t).replace(/-?\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?/g, '—') : s(t); }
+var PRICED = /estimate|proposal|invoice|contract|change order|receipt|payment|pay app|draw request|profit|pric(e|ing)|statement|deposit/i, SUBOK = /\bsub\b|subcontract|lien waiver/i;
+/* the portal and the e-mails are for the people who run the job; crew write the team and text as before */
+function runsJobs(){ var r = role(); return seesAll() || !r || !/crew|labor|technician|\btech\b|helper|carpenter|foreman|driver|hourly|marketing|account|book/i.test(r); }
+function scopeJobs(l){ if (seesAll()) return l; try { if (typeof W._gcProjScope === 'function') return arr(W._gcProjScope(l)); } catch (e) {} return l; }
+function mine(p){ if (!p) return false; if (scopeJobs([p]).length) return true; if (pmOnly()) return false; try { return typeof W._gcFPJobs === 'function' && arr(W._gcFPJobs()).some(function(z){ return z && z.id === p.id; }); } catch (e) { return false; } }   /* a field person: the jobs on their own list */
+function pmOnly(){ return /project\s*manager/i.test(role()) && !/assistant|apm/i.test(role()) && !seesAll(); }
+function myLead(l){ if (!l) return false; if (seesAll()) return true; try { if (W._gcMsgOwn && W._gcMsgOwn.leadKeep) return !!W._gcMsgOwn.leadKeep(l, leadMsgs(l)); } catch (e) {} return false; }
+function jobTag(p){ try { if (W._gcJobTag) return s(W._gcJobTag(p)); } catch (e) {} return s(p && (p.name || p.address)) || 'Job'; }
+function when(v){ var d = new Date(v); if (isNaN(d)) return ''; try { return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+function first(n){ return s(n).split(/\s+/)[0]; }
+var T0 = new Date().toISOString();
+var ICON = { team: '👥', text: '📱', portal: '🌐', email: '✉️' }, NAME = { team: 'Team', text: 'Text', portal: 'Portal', email: 'E-mail' };
+var GO = { team: 'Send to the team', text: 'Send text', portal: 'Send in portal', email: 'Send e\u2011mail' };
+var MAILOK = /^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$/i;
+
+/* ── who the thread is with ── */
+function custOf(p){
+  var c = null, id = s(p && (p.customerId || p.custId || p.clientId)), n = low(p && (p.client || p.clientName || p.customer));
+  if (id) c = byId('customers', id);
+  if (!c && n) { var h = list('customers').filter(function(x){ return x && (low(x.name) === n || low(x.company) === n); }); if (h.length === 1) c = h[0]; }
+  return c;
+}
+function ctxOf(kind, id){
+  var r, c;
+  if (kind === 'job') { r = byId('projects', id); if (r) { c = custOf(r); return { kind: 'job', id: s(id), pid: s(id), key: s(id), rec: r, name: s(r.client || r.clientName) || s(c && c.name) || 'Customer', title: jobTag(r), mail: s(r.clientEmail || r.customerEmail || r.email) || s(c && c.email), mine: mine(r) }; }
+    r = leadById(id); if (r) return ctxOf('lead', id);
+    return { kind: 'job', id: s(id), pid: s(id), key: s(id), rec: { id: id }, name: 'Customer', title: s(id), mail: '', mine: false, gone: true }; }
+  if (kind === 'lead') { r = leadById(id); if (!r) return null; c = r.contact && typeof r.contact === 'object' ? r.contact : {}; return { kind: 'lead', id: s(id), pid: s(id), key: s(id), rec: r, name: s(r.contactName || c.name || r.client || r.name) || 'Lead', title: s(r.name || r.contactName) || 'Lead', mail: s(r.email || c.email), phone: d10(r.phone || c.phone || r.smsFrom), mine: myLead(r) }; }
+  if (kind === 'cust') { r = byId('customers', id); return r && { kind: 'cust', id: s(id), pid: '', key: 'cust:' + id, rec: r, name: s(r.name || r.company) || 'Customer', title: s(r.name || r.company), mail: s(r.email), phone: d10(r.phone || r.mobile || r.cell), mine: true }; }
+  if (kind === 'sub') { r = byId('subs', id); return r && { kind: 'sub', id: s(id), pid: '', key: 'sub:' + id, rec: r, name: s(r.company || r.name) || 'Sub', title: s(r.company || r.name), mail: s(r.email), phone: d10(r.phone || r.cell || r.mobile), mine: true, jobs: scopeJobs(list('projects')).filter(function(p){ return p && !p.deleted && arr(p.subs).some(function(x){ var f = null; try { f = W._gcSubHub && W._gcSubHub.subFor ? W._gcSubHub.subFor(x) : null; } catch (e) {} return x && (s((f && f.id) || x.subId || x.id) === s(id) || x === id); }); }) }; }
+  if (kind === 'user') { r = byId('users', id); return r && { kind: 'user', id: s(id), pid: '', key: 'user:' + id, rec: r, name: s(r.name || r.email), title: s(r.name || r.email), mail: s(r.email), phone: d10(r.cell || r.phone || r.mobile), mine: true }; }
+  return null;
+}
+function phonesOf(x){ var l = []; if (x.kind === 'job') { try { l = W._gcJobPhones ? arr(W._gcJobPhones(x.pid)) : []; } catch (e) {} } else if (x.phone && x.phone.length === 10) l = [{ d: x.phone, label: x.name }]; return l; }
+
+/* ── this device's list of messages on their way (kept through a reload) ── */
+var QK = 'gc_msgone_q', Q = null;
+function q(){ if (!Q) { try { Q = arr(JSON.parse(localStorage.getItem(QK) || '[]')); } catch (e) { Q = []; } Q.forEach(function(i){ if (i.st === 'sending') i.st = 'wait'; }); } return Q; }
+/* another tab of this browser works on the same list: take what is new there; "sent" and "taken away" win. A new e-mail another tab may still undo waits. */
+function mix(raw){ var o = {}; try { arr(JSON.parse(raw || '[]')).forEach(function(i){ o[i.cid] = i; }); } catch (e) { return; } Q.forEach(function(i){ var z = o[i.cid]; if (z && (z.st === 'ok' || z.st === 'gone') && i.st !== z.st) { i.st = z.st; i.held = z.held; } delete o[i.cid]; }); Object.keys(o).forEach(function(k){ Q.push(o[k]); }); }
+function qSave(){
+  var cut = Date.now() - 2 * 864e5; q(); try { mix(localStorage.getItem(QK)); } catch (e) {} Q = Q.filter(function(i){ return (i.st !== 'ok' && i.st !== 'gone') || Date.parse(i.at) > cut; });
+  try { localStorage.setItem(QK, JSON.stringify(Q)); return true; } catch (e) { warn(e); return false; }
+}
+W.addEventListener('storage', function(e){ if (e.key !== QK || !Q) return; mix(e.newValue); repaint(); });
+function newCid(){ var a = '', b = 'abcdefghijklmnopqrstuvwxyz0123456789'; try { var r = new Uint8Array(12); W.crypto.getRandomValues(r); for (var i = 0; i < 12; i++) a += b[r[i] % 36]; } catch (e) { a = Math.random().toString(36).slice(2, 14); } return Date.now().toString(36) + a; }
+function online(){ return W.navigator.onLine !== false; }
+function set(i, o){ Object.keys(o).forEach(function(k){ i[k] = o[k]; }); qSave(); repaint(); }
+function filesUp(i){ return arr(i.files).length && typeof W._gcFilesUploadNow === 'function' ? Promise.resolve(W._gcFilesUploadNow()).catch(function(){}) : Promise.resolve(); }
+function b64(blob){ return new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(){ res(String(r.result).replace(/^data:[^,]*,/, '')); }; r.onerror = rej; r.readAsDataURL(blob); }); }
+var BUSY = {};
+function go(i, how){
+  if (BUSY[i.cid]) return Promise.resolve();
+  if (!online()) { set(i, { st: 'wait' }); return Promise.resolve(); }
+  BUSY[i.cid] = 1; how = how || {}; set(i, { st: 'sending', err: '' });
+  /* no answer from our own server (no signal, or the page's own empty 503 for it): it waits and is asked again with the same id */
+  var lost = function(st, er){ return !st || (st >= 500 && (!s(er) || /^\s*</.test(s(er)))); };
+  var p;
+  if (i.way === 'text') p = filesUp(i).then(function(){ var x = { cid: i.cid }; if (arr(i.files).length) x.files = i.files; if (i.rec) { x.manual = true; x.rec = i.rec.kind ? i.rec : null; x.purpose = i.rec.kind === 'sub' ? 'subs' : ''; } if (how.schedule) x.schedule = how.schedule; return W._gcTexts.send(i.to, i.text, i.pid, !!how.anyway, x); })
+    .then(function(o){ o = o || {};
+      if (o.ok) return { st: 'ok', held: o.held ? s(o.say) || 'Goes out at 8 AM' : '' };
+      if (o.late) return { st: 'late', err: 'It is ' + s(o.theirTime) + ' for them.' };
+      if (o.busy || (typeof o.__status === 'number' && lost(o.__status, o.error))) return { st: 'wait', busy: !!o.busy }; return { st: 'fail', err: s(o.error) || 'Not sent.', unsure: !!o.unsure }; });
+  else if (i.way === 'portal') p = filesUp(i).then(function(){ return W._gcSubHub.api({ action: 's-send', projectId: i.pid, party: i.party, text: i.text, files: arr(i.files), cid: i.cid }); })
+    .then(function(r){ return r.ok ? { st: 'ok' } : lost(r.status, r.data && r.data.error) ? { st: 'wait' } : { st: 'fail', err: s(r.data && r.data.error) || 'Not sent.' }; });
+  else p = Promise.all(arr(i.files).map(function(f){ return Promise.resolve(W._gcFileBlob(f.ref)).then(b64).then(function(c){ return { filename: f.name, content: c }; }); }))
+    .then(function(a){ return W._gcMailSend({ to: i.to, subject: i.subject, body: i.text, attachments: a, pid: i.pid, customer: i.name, about: 'message', cid: i.cid, keep: how.keep }); })
+    .then(function(j){ if (j && j.ok && j.paused) return { st: 'fail', err: 'Not sent: data-entry mode is on, so no e-mail goes out to customers.', cid2: 1 }; if (j && j.ok) return { st: 'ok' }; if (j && (j.busy || (typeof j.__s === 'number' && lost(j.__s, j.error)))) return { st: 'wait', busy: !!(j && j.busy) }; return { st: 'fail', err: s(j && j.error) || 'Not sent.' }; });
+  return p.then(function(o){ delete BUSY[i.cid]; set(i, o); if (o.st === 'ok') after(i); if (o.busy) later(function(){ if (i.st === 'wait') go(i); }, 5000); },
+    function(e){ delete BUSY[i.cid]; warn(e); set(i, { st: 'fail', err: 'Not sent. ' + (s(e && e.message) || 'Try again.') }); });
+}
+function after(i){
+  if (i.way === 'text' && i.rec && i.rec.kind) { try { W.dispatchEvent(new CustomEvent('gc-phonetext-sent', { detail: { id: 'SMSO_' + i.cid, pid: i.pid, rec: i.rec, held: !!i.held, text: i.text } })); } catch (e) {} }
+  if (OV && OV.isConnected && OV.__mo && OV.__mo.x.key === i.key && i.way === 'portal') loadPortal(OV.__mo);
+}
+/* what waits goes when the signal is back; words older than 12 hours wait for a tap */
+function flush(){
+  if (!online() || off() || !myEmail()) return;
+  q().forEach(function(i){ if (i.by !== myEmail()) return; if (i.st === 'undo' && Date.now() - Date.parse(i.at) > 60000) i.st = 'wait'; if (i.st !== 'wait') return; if (Date.now() - Date.parse(i.at) > 12 * 36e5) { set(i, { st: 'fail', err: 'Not sent: it waited for a signal more than 12 hours.' }); return; } go(i); });
+}
+function mailWait(i){   /* ✉️ 10 seconds to undo, as ✉️ New e-mail does; leaving the page sends it */
+  var left = false, fire = function(keep){ if (left || i.st !== 'undo') return; left = true; D.removeEventListener('visibilitychange', hid); W.removeEventListener('pagehide', bye); go(i, { keep: keep }); };
+  var hid = function(){ if (D.visibilityState === 'hidden') fire(true); }, bye = function(){ fire(true); };
+  D.addEventListener('visibilitychange', hid); W.addEventListener('pagehide', bye);
+  set(i, { st: 'undo' }); later(function(){ fire(false); }, +W.__GC_MAIL_UNDO_MS__ || 10000);
+}
+W.addEventListener('online', function(){ later(flush, 300); }); W.addEventListener('offline', function(){ repaint(); });
+W.addEventListener('pageshow', function(){ later(flush, 1500); }); D.addEventListener('visibilitychange', function(){ if (!D.hidden) later(flush, 300); });
+later(function(){ if (q().length) flush(); }, 8000);
+
+/* ── the thread: one time order ── */
+var EXT = {};   /* what the server said for a job: { portal: [], comms: [], at } */
+function ext(k){ return EXT[k] || (EXT[k] = { portal: null, comms: null, at: 0, cat: 0 }); }
+function leadMsgs(l){ var id = s(l.id), ph = d10(l.phone || (l.contact || {}).phone || l.smsFrom); return msgs().filter(function(m){ if (!m || !m.id || m.deleted) return false; try { if (W._gcMsgLeadOf && s(W._gcMsgLeadOf(m)) === id) return true; } catch (e) {} return s(m.pid) === id || (s(m.recKind) === 'lead' && s(m.recId) === id) || (!s(m.pid) && ph.length === 10 && (d10(m.smsFrom) === ph || d10(m.smsTo) === ph)); }); }
+function localMsgs(x){
+  if (x.kind === 'job') return msgs().filter(function(m){ return m && m.pid === x.pid && !m.deleted; });
+  if (x.kind === 'lead') return leadMsgs(x.rec);
+  var ph = x.phone && x.phone.length === 10 ? x.phone : '-';
+  return msgs().filter(function(m){ return m && m.id && !m.deleted && ((x.kind === 'sub' && s(m.subId) === x.id) || (s(m.recId) === x.id && s(m.recKind) === (x.kind === 'cust' ? 'customer' : x.kind)) || d10(m.smsFrom) === ph || d10(m.smsTo) === ph) && (!s(m.pid) || mine(byId('projects', m.pid))); });
+}
+function isText(m){ return !!(m.smsFrom || m.smsTo || m.channel === 'sms' || m.source === 'sms'); }
+function mineMsg(m){ var u = me(), a = low(m.authorId); return !!a && (a === low(u.id) || a === low(u.email) || a === myEmail()); }
+function clean(n){ return s(n).replace(/\s*📱\s*\(text to.*$/, '').replace(/\s*📱\s*$/, ''); }
+function items(o){
+  var x = o.x, E = ext(x.key), L = [], have = {};
+  localMsgs(x).forEach(function(m){
+    var t = isText(m), sub = !t && s(m.channel) === 'subportal', out = t ? s(m.dir) === 'out' : sub ? s(m.dir) === 'out' : mineMsg(m); have[s(m.id)] = 1;
+    L.push({ id: s(m.id), at: s(m.at), way: t ? 'text' : sub ? 'portal' : 'team', dir: out ? 'out' : 'in', who: t && out ? clean(m.authorName) : !t && mineMsg(m) ? 'You' : clean(W._gcMsgWho ? W._gcMsgWho(m) : s(m.authorName) || 'Message'), text: t ? noDollars(m.text) : s(m.text), files: arr(m.files), held: s(m.heldUntil) && Date.parse(m.heldUntil) > Date.now() ? 'Goes out ' + when(m.heldUntil) : '', m: m });
+  });
+  if (x.mine && runsJobs()) {
+    arr(E.portal).forEach(function(m){ have[s(m.id)] = 1; L.push({ id: s(m.id), at: s(m.at), way: 'portal', dir: m.mine ? 'out' : 'in', who: s(m.by) || (m.mine ? 'GrayCo' : x.name), text: noDollars(m.text), files: arr(m.files).filter(function(f){ return !noMoney() || !PRICED.test(s(f.name)) || SUBOK.test(s(f.name)); }), read: m.mine ? !!m.read : null }); });
+    arr(E.comms).forEach(function(c){ var id = s(c.id), k = s(c.kind); if (have[id.replace(/^sms_/, '')] || (k === 'portal' && have[id])) return; have[id] = 1;
+      L.push({ id: id, at: s(c.at), way: k === 'text' ? 'text' : k === 'portal' ? 'portal' : 'email', dir: s(c.dir) === 'in' ? 'in' : 'out', who: s(c.from && (c.from.name || c.from.email)) || s(c.fromName) || (s(c.dir) === 'in' ? x.name : 'GrayCo'), subj: noDollars(c.subject), text: noDollars(c.text), files: arr(c.files).filter(function(f){ return !noMoney() || !PRICED.test(s(f && f.name)) || SUBOK.test(s(f && f.name)); }), notSent: c.held === true }); });
+  }
+  q().forEach(function(i){ if (i.key !== x.key || i.st === 'gone' || i.by !== myEmail()) return; if (have['SMSO_' + i.cid] || have['Mc' + i.cid] || have['SPM_Mc' + i.cid] || have['log_em_' + i.cid]) return;
+    L.push({ id: i.cid, at: i.at, way: i.way, dir: 'out', who: 'You', subj: i.subject, text: i.text, files: arr(i.files), q: i, held: i.held }); });
+  return L.filter(function(i){ return i.at || i.text; }).sort(function(a, b){ return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+}
+function status(i){
+  if (i.q) { var k = i.q, b = function(a, t){ return ' <button type="button" class="mo-lk" data-mo="' + a + '" data-cid="' + esc(k.cid) + '">' + t + '</button>'; };
+    if (k.st === 'ok') return i.held ? '⏰ ' + esc(i.held) : '✓ Sent';
+    if (k.st === 'undo') return 'Sending in a few seconds' + b('undo', 'Undo');
+    if (k.st === 'sending') return 'Sending…';
+    if (k.st === 'wait') return online() ? '⏳ Sending…' : '⏳ Waiting for signal. It sends by itself.';
+    if (k.st === 'late') return '🌙 Not sent yet. ' + esc(k.err) + b('anyway', 'Send now') + b('at8', 'Send at 8 AM') + b('drop', 'Cancel');
+    return '<b class="mo-bad">⚠ Not sent.</b> ' + esc(s(k.err).replace(/^Not sent[.:]?\s*/i, '')) + b('again', 'Try again') + b('drop', 'Remove'); }
+  if (i.notSent) return '<b class="mo-bad">⚠ Not sent.</b> Data-entry mode was on.';
+  if (i.held) return '⏰ ' + esc(i.held);
+  if (i.dir !== 'out') return '';
+  if (i.way === 'portal' && i.read !== null && i.read !== undefined) return i.read ? '✓✓ Read' : '✓ Sent';
+  if (i.way === 'team') return (W.__gcJmFailAt || !online()) && i.at > (s(W.__gcJmOkAt) || T0) ? '⏳ Waiting for signal. It sends by itself.' : '✓ Sent';
+  return '✓ Sent';
+}
+function fileHtml(f, n){ var im = /\.(jpe?g|png|gif|webp|heic)$/i.test(s(f.name)) || /^image\//.test(s(f.type)); if (f.ref || f.url) return '<button type="button" class="mo-file" data-mo="file" data-ref="' + esc(f.ref) + '" data-url="' + esc(f.url) + '" data-name="' + esc(f.name) + '">' + (im ? '🖼 ' : '📎 ') + esc(f.name || 'File') + '</button>'; return '<span class="mo-file">📎 ' + esc(f.name) + '</span>'; }
+function bubble(i, x){
+  var body = esc(i.text); if (i.way === 'team' && W._gcJM && W._gcJM.chipText) body = W._gcJM.chipText(body);
+  var bars = i.m && i.dir === 'in' ? (W._gcSubflow ? W._gcSubflow.btn(i.m, x.pid) : '') : '';
+  if (i.m && W._gcMsgRoute && x.pid) bars += W._gcMsgRoute.bar(i.m, x.pid, 'thread');
+  return '<div class="mo-b ' + i.dir + ' ' + i.way + '" data-mo-b="' + i.way + '" data-id="' + esc(i.id) + '"' + (i.q ? ' data-mo-st="' + esc(i.q.st) + '"' : '') + '><div class="mo-in1">'
+    + '<div class="mo-who">' + ICON[i.way] + ' ' + NAME[i.way] + ' · ' + esc(i.who) + '</div>' + (i.subj ? '<div class="mo-subj">' + esc(i.subj) + '</div>' : '')
+    + (body ? '<div class="mo-tx">' + body + '</div>' : '') + arr(i.files).map(fileHtml).join('') + '</div>'
+    + '<div class="mo-mark">' + esc(when(i.at)) + (status(i) ? ' · ' + status(i) : '') + '</div>' + bars + '</div>';
+}
+function paintThread(o){
+  var t = o.ov.querySelector('#_jmThread'); if (!t) return;
+  var L = items(o), n = o.max || 120, cut = L.length - n, note = '';
+  if (o.x.mine && runsJobs() && ext(o.x.key).err) note = '<div class="mo-sys">' + esc(ext(o.x.key).err) + '</div>';
+  var h = (cut > 0 ? '<button type="button" class="mo-more" data-mo="more">Show earlier messages (' + cut + ')</button>' : '') + (L.length ? L.slice(-n).map(function(i){ return bubble(i, o.x); }).join('') : '<div class="mo-sys">No messages yet. Write the first one below.</div>') + note;
+  if (o.html === h) return;
+  if (t.querySelector('textarea,input') && t.contains(D.activeElement)) return;   /* someone is answering inside the thread: never redraw under them */
+  var end = !o.html || t.scrollHeight - t.scrollTop - t.clientHeight < 90; o.html = h; t.innerHTML = h; if (end || o.jump) t.scrollTop = t.scrollHeight; o.jump = false;
+}
+function repaint(){ if (OV && OV.isConnected && OV.__mo) { try { paintThread(OV.__mo); } catch (e) { warn(e); } } }
+function lastIn(o){ var l = items(o).filter(function(i){ return i.dir === 'in' && i.way !== 'team' && !(i.m && s(i.m.channel) === 'subportal' && o.x.kind === 'job'); }); return l.length ? l[l.length - 1].way : ''; }
+
+/* ── what the server has for this thread (portal messages, e-mails) ── */
+function loadPortal(o){
+  var x = o.x, party = partyOf(o); if (!party || !W._gcSubHub || !W._gcSubHub.api) return Promise.resolve();
+  var E = ext(x.key); if (x.kind !== 'job') return Promise.resolve();   /* a sub's portal messages are in the job messages already */
+  return W._gcSubHub.api({ action: 's-thread', projectId: x.pid, party: party }).then(function(r){
+    E.at = Date.now(); if (!r.ok) { if (!E.portal && !r.status) E.err = 'No signal: the portal messages and e-mails show when it is back.'; else if (r.status) E.err = ''; repaint(); return; }
+    E.err = ''; E.portal = arr(r.data.messages);
+    try { var u = W._gcSubHub.state().unread[x.pid]; if (u && u.c) { u.total -= u.c; u.c = 0; if (W._gcRpMsgDraw) W._gcRpMsgDraw(); } } catch (e) {}
+    refresh(o);
+  });
+}
+function loadComms(o){
+  var x = o.x, E = ext(x.key); if (!x.pid) return Promise.resolve(); E.cat = Date.now();
+  return W.fetch('/.netlify/functions/comms?job=' + encodeURIComponent(x.pid), { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){ if (j && j.ok) { E.comms = arr(j.items); refresh(o); } }).catch(warn);
+}
+function load(o){ if (!o.x.mine || !runsJobs() || o.x.gone) return; loadPortal(o); loadComms(o); }
+function refresh(o){ if (!o.ov.isConnected) return; if (o.x.gone && byId('projects', o.x.id)) { o.ov.__mo = null; o.ov.innerHTML = ''; render(o.ov, o.x.id); return; } if (!o.touched) { var ta = o.ov.querySelector('#_jmText'); if (ta && !s(ta.value) && !o.files.length) pickWay(o); } paintThread(o); paintBox(o); }
+
+/* ── which ways are possible, and why not ── */
+function partyOf(o){ return o.x.kind === 'job' ? 'c' : o.x.kind === 'sub' ? 's:' + o.x.id : ''; }
+function portalOn(o){ var p = o.x.rec, E = ext(o.x.key); if (arr(E.portal).length) return true; if (p.portalOff) return false; try { if (W._gcUnread && W._gcUnread(o.x.pid).customer) return true; } catch (e) {} return /#t=[A-Za-z0-9_-]{20,}/.test(s(p.portalUrl)) || !!p.portalOn; }
+function staffMail(e){ return /@([a-z0-9-]+\.)*grayco-cs\.com$/i.test(s(e)); }
+/* '' = possible; else [short words under the choice, the whole sentence, 'phone' | 'mail' = it can be added here] */
+function why(o, way){
+  var x = o.x, st = o.tx;
+  if (way === 'team') return x.kind === 'job' || x.kind === 'lead' ? '' : x.kind === 'user' ? ['Not here', 'Text or e-mail ' + first(x.name) + '. To write the team, open a job.'] : ['Pick a job', 'Open the job to write the team about it.'];
+  if (!x.mine) return ['Not your job', 'This job is not one of yours. You can write the team.'];
+  if (way === 'text') {
+    if (st && st.ready === false) return ['Not set up', 'Texting is not set up yet.'];
+    if (st && st.paused && x.kind === 'job') return ['Paused', 'Data-entry mode is on: no texts go out from a job until an admin turns it off.'];
+    if (!phonesOf(x).length && d10(o.to.text).length !== 10) return ['Add a phone', 'No phone on file for ' + x.name + '.', 'phone'];
+    return '';
+  }
+  if (way === 'portal') {
+    if (!runsJobs()) return ['PM answers', 'The PM answers the customer in the portal.'];
+    if (x.kind === 'job') return portalOn(o) ? '' : ['No portal yet', x.rec.portalOff ? 'The portal is turned off for this customer.' : 'This customer has no portal yet.'];
+    if (x.kind === 'sub') return arr(x.jobs).length ? '' : ['No job yet', x.name + ' is not on one of your jobs yet.'];
+    return ['No portal yet', x.kind === 'user' ? 'Employees have no portal.' : 'The portal starts when there is a job.'];
+  }
+  if (!staffMail(myEmail())) return ['Not set up', 'Sign in with your GrayCo e-mail address to send e-mail.'];
+  var to = s(o.to.email) || x.mail;
+  if (st && st.paused && !staffMail(to)) return ['Paused', 'Data-entry mode is on: no e-mail goes out to customers until an admin turns it off.'];
+  if (!MAILOK.test(to)) return ['Add an e-mail', 'No e-mail address on file for ' + x.name + '.', 'mail'];
+  return '';
+}
+function pickWay(o){ var w = lastIn(o); o.way = w && !why(o, w) ? w : why(o, 'team') ? ['text', 'email', 'portal'].filter(function(k){ return !why(o, k); })[0] || 'text' : 'team'; }
+
+/* ── the box ── */
+var OV = null, DR = {};
+function css(){
+  if (D.getElementById('gc-mo-css')) return; var c = D.createElement('style'); c.id = 'gc-mo-css';
+  c.textContent = ['#_gcJobMsgOv.mo{background:rgba(17,17,17,.55)!important;font-family:Inter,Arial,sans-serif;color:#1f2937}',
+    '.mo .mo-card{background:#fff;border-radius:14px;width:100%;max-width:640px;height:90vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.3)}',
+    '.mo .mo-hd{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #e5e7eb}.mo .mo-hd>div{flex:1;min-width:0}.mo .mo-hd b{font-size:17px;color:#111827}.mo .mo-hd small{display:block;font-size:13px;color:#4b5563;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.mo button{font-family:inherit;cursor:pointer;touch-action:manipulation}.mo #_jmX{min-height:44px;min-width:72px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#111827;font-weight:700;font-size:15px}',
+    '.mo .mo-sw{position:relative;padding:8px 14px 0}.mo input,.mo textarea,.mo select{box-sizing:border-box;border:1px solid #c7cbd1;border-radius:10px;background:#fff;color:#111827;font:16px Inter,Arial,sans-serif;padding:9px 11px;min-height:44px;min-width:0}.mo .mo-sw input{width:100%}',
+    '.mo #_jmJobResults{position:absolute;left:14px;right:14px;top:54px;background:#fff;border:1px solid #d1d5db;border-radius:10px;max-height:40vh;overflow:auto;z-index:5;box-shadow:0 8px 20px rgba(0,0,0,.18)}.mo ._jmJobOpt{padding:12px;min-height:44px;box-sizing:border-box;border-bottom:1px solid #eef0f2;font-size:15px;display:flex;justify-content:space-between;gap:8px;cursor:pointer;color:#111827}',
+    '.mo .mo-n{background:#be123c;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700;align-self:center}',
+    '.mo #_jmThread{flex:1 1 0;min-height:90px;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:12px 14px;background:#f3f4f6;margin-top:8px}',
+    '.mo-b{display:flex;flex-direction:column;align-items:flex-start;margin:0 0 12px}.mo-b.out{align-items:flex-end}.mo-in1{max-width:86%;background:#fff;border:1px solid #e0e3e7;border-radius:14px;padding:8px 12px;font-size:15px;line-height:1.4;overflow-wrap:anywhere}',
+    '.mo-b.out .mo-in1{background:#e7f6ec;border-color:#bfe3cb}.mo-b.team .mo-in1{background:#fff7df;border:1px dashed #d9a520}.mo-tx{white-space:pre-wrap}.mo-who{font-size:12px;font-weight:700;color:#4b5563}.mo-subj{font-weight:700}',
+    '.mo-mark{font-size:12px;color:#4b5563;margin-top:3px;max-width:92%}.mo-b.out .mo-mark{text-align:right}.mo-bad{color:#b42318}.mo-lk{background:none;border:0;color:#166534;font-weight:700;font-size:14px;text-decoration:underline;min-height:44px;padding:0 8px}',
+    '.mo-file{display:block;margin-top:6px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font-size:14px;padding:9px 10px;text-align:left;max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}button.mo-file{min-height:44px}',
+    '.mo-sys{color:#4b5563;text-align:center;font-size:14px;padding:14px}.mo-more{display:block;margin:0 auto 12px;min-height:44px;border:1px solid #d1d5db;border-radius:10px;background:#fff;padding:0 14px;font-size:14px;color:#111827}',
+    '.mo .mo-box{padding:8px 14px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid #e5e7eb;background:#fff;flex:0 1 auto;max-height:62%;overflow:auto}.mo .mo-box[data-way=team]{background:#fffaf0;border-top:3px dashed #d9a520}',
+    '.mo .mo-ways{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.mo .mo-ways button{height:52px;border:1px solid #c7cbd1;border-radius:10px;background:#fff;color:#111827;font-size:14px;font-weight:700;padding:2px;line-height:1.2;overflow:hidden}.mo .mo-ways button small{display:block;font-size:11px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.mo .mo-ways button[aria-checked=true]{background:#166534;border-color:#166534;color:#fff}.mo .mo-ways button[data-mo-way=team][aria-checked=true]{background:#b7791f;border-color:#b7791f}.mo .mo-ways button.no{background:#f3f4f6;color:#6b7280;border-style:dashed}.mo .mo-ways button.no[aria-checked=true]{background:#e5e7eb;color:#374151;border-color:#6b7280}',
+    '.mo .mo-to{font-size:14px;color:#374151;margin:8px 0 6px;line-height:1.35}.mo .gctx-bar{font-size:14px;color:#374151;margin:8px 0 6px}.mo .mo-r{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.mo .mo-r input{flex:1 1 150px}.mo .mo-r button,.mo .gctt-pick{min-height:44px;border:1px solid #166534!important;border-radius:10px!important;background:#fff;color:#166534!important;font-weight:700;padding:0 12px!important;font-size:14px}',
+    '.mo .gctx-from{font-size:13px;color:#374151;margin-top:4px}.mo .gctx-bar .gcjp-n{min-height:44px!important;font-size:13px!important;color:#111827!important}.mo .gcjp-pick{font-size:13px!important}.mo .mo-whynot{color:#92400e;font-weight:600;font-size:14px;margin:4px 0}',
+    '.mo #_jmTags{display:flex;gap:6px;overflow-x:auto;margin:0 0 6px;scrollbar-width:thin}.mo #_jmTags ._jmChip{flex:0 0 auto;min-height:44px!important;font-size:14px!important;color:#111827!important}.mo .mo-hint{font-size:12px;color:#4b5563;margin:0 0 6px}',
+    '.mo .mo-ask{border:2px solid #b7791f;border-radius:10px;padding:10px;background:#fff7df;font-size:15px;margin:0 0 8px}.mo .mo-ask div{display:grid;gap:6px;margin-top:8px}.mo .mo-ask button{min-height:44px;border-radius:10px;border:1px solid #166534;background:#fff;color:#166534;font-weight:700;font-size:15px}',
+    '.mo .mo-write{display:flex;gap:8px;align-items:flex-end}.mo .mo-write textarea{flex:1;min-height:52px;max-height:26vh;resize:vertical}.mo .mo-clip{flex:0 0 48px;height:52px;border:1px solid #c7cbd1;border-radius:10px;background:#fff;font-size:20px}.mo #_jmSend{flex:0 0 auto;min-width:104px;max-width:128px;min-height:52px;border:0;border-radius:10px;background:#166534;color:#fff;font-weight:800;font-size:15px;padding:4px 10px;line-height:1.2}',
+    '.mo .mo-box[data-way=team] #_jmSend{background:#b7791f}.mo #_jmSend[disabled]{background:#9ca3af;cursor:default}.mo .mo-note{font-size:14px;color:#b42318;font-weight:600}.mo .mo-note:not(:empty){margin-top:6px}.mo .mo-fl{display:flex;gap:6px;flex-wrap:wrap}.mo .mo-fl:not(:empty){margin-bottom:6px}.mo .mo-fl button{min-height:44px;border:1px solid #c7cbd1;border-radius:10px;background:#fff;font-size:14px;color:#111827;padding:0 10px;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
+    '.mo .gcjp-none{display:none}.mo [hidden]{display:none!important}.mo .mo-box:not([data-way=team]) #_jmMn{display:none!important}',
+    '@media (max-width:760px){#_gcJobMsgOv.mo{padding:0!important;align-items:flex-start!important}.mo .mo-card{max-width:none;height:var(--mo-h,100dvh);border-radius:0;padding-top:env(safe-area-inset-top,0px)}.mo .mo-hd,.mo .mo-box{padding-left:10px;padding-right:10px}.mo .mo-sw{padding:6px 10px 0}.mo .mo-write .mo-clip{flex-basis:44px}.mo #_jmSend{min-width:84px;max-width:96px}}',
+    'html:has(#_gcJobMsgOv.mo) #gc-fs-tback,html:has(#_gcJobMsgOv.mo) #_gcHelpWelcome[data-gc-welcome-folded]{display:none!important}',   /* its own Close; the floating ‹ Back and the folded "👋 Start here" sat on the box / on Send */
+    '.mo-newbtn{min-height:44px!important;border:0!important;border-radius:10px!important;background:#166534!important;color:#fff!important;font:700 15px Inter,Arial,sans-serif;padding:0 16px;cursor:pointer}',
+    '#gcmo-new{position:fixed;inset:0;z-index:100232;background:rgba(17,17,17,.55);display:flex;justify-content:center;align-items:flex-start;padding:8vh 14px 14px;font:15px Inter,Arial,sans-serif;color:#111827}#gcmo-new .in{background:#fff;border-radius:14px;width:100%;max-width:520px;padding:14px;box-sizing:border-box}#gcmo-new h3{margin:0;font-size:18px;flex:1}#gcmo-new input{width:100%;box-sizing:border-box;min-height:48px;border:1px solid #c7cbd1;border-radius:10px;font:16px Inter,Arial,sans-serif;padding:8px 12px;margin-top:8px}#gcmo-new .l{max-height:56vh;overflow:auto;margin-top:8px}#gcmo-new .l button{display:block;width:100%;text-align:left;min-height:52px;border:1px solid #e0e3e7;border-radius:10px;background:#fff;color:#111827;font:15px Inter,Arial,sans-serif;padding:8px 12px;margin:0 0 6px;cursor:pointer}#gcmo-new .l small{display:block;color:#4b5563;font-size:13px}#gcmo-new .x{min-height:44px;min-width:72px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#111827;font-weight:700}',
+    '@media (max-width:760px){#gcmo-new{padding:10px}}'].join('\n');
+  (D.head || D.documentElement).appendChild(c);
+}
+function draft(k){ return DR[k] || (DR[k] = { way: '', to: {}, subj: '', files: [], typed: false }); }
+function shell(ov, x){
+  css(); var d = draft(x.key), o = { ov: ov, x: x, d: d, way: d.way, to: d.to, files: d.files, touched: !!d.way, tx: null, html: '', sentAt: 0 }; ov.__mo = o; OV = ov;
+  ov.classList.add('mo'); ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gc-pu-own', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Messages');
+  var job = x.kind === 'job', head = { job: 'Job Messages', lead: 'Lead messages', cust: 'Messages', sub: 'Sub messages', user: 'Messages' }[x.kind];
+  ov.innerHTML = '<div class="mo-card"><div class="mo-hd"><div><b>💬 ' + head + '</b><small>' + esc(x.title) + (x.name && x.title.indexOf(x.name) < 0 && (x.kind !== 'job' || x.name !== 'Customer') ? ' — ' + esc(x.name) : '') + '</small></div><button type="button" id="_jmX">Close</button></div>'
+    + (job ? '<div class="mo-sw"><input id="_jmJobSearch" type="search" placeholder="🔍 Switch job..." aria-label="Switch job" autocomplete="off"><div id="_jmJobResults" style="display:none"></div></div>' : '')
+    + '<div id="_jmThread" aria-live="polite"></div>'
+    + '<div class="mo-box"><div class="mo-ways" role="radiogroup" aria-label="How to send">' + ['team', 'text', 'portal', 'email'].map(function(k){ return '<button type="button" role="radio" data-mo-way="' + k + '"></button>'; }).join('') + '</div>'
+    + '<div class="mo-to" data-mo-to></div>'
+    + '<div class="gctx-bar" data-gc-keep="1" hidden><div class="mo-r"><span>To: <b>' + esc(x.name) + '</b></span><input class="gctx-to" type="tel" inputmode="tel" autocomplete="off" aria-label="Phone number" placeholder="Phone number"><button type="button" data-mo="savephone" hidden>Save phone</button><textarea class="gctx-msg" hidden></textarea><span class="gctx-send" hidden></span></div><div class="gctx-from"></div></div>'
+    + '<div data-mo-mail hidden><div class="mo-r"><span>To: <b>' + esc(x.name) + '</b></span><input data-mo-mailto type="email" autocomplete="off" style="flex-basis:210px" aria-label="E-mail address" placeholder="E-mail address"><button type="button" data-mo="savemail" hidden>Save e-mail</button></div><input data-mo-subj aria-label="Subject" placeholder="Subject" maxlength="200" style="width:100%;margin:6px 0"></div>'
+    + '<div data-mo-team hidden><div id="_jmTags">' + (W._gcJM && W._gcJM.chipsHtml ? W._gcJM.chipsHtml() : '') + '</div><div class="mo-hint">Tap a name or type @: they get a text / phone notification. No @: the job\'s PM is told.</div></div>'
+    + '<div class="mo-whynot" role="status" hidden></div><div class="mo-ask" hidden></div><div id="_jmMn" role="listbox" aria-label="Mention someone on the team" data-gc-keep="1" style="display:none"></div><div class="mo-fl"></div>'
+    + '<div class="mo-write"><button type="button" class="mo-clip" data-mo="clip" aria-label="Attach a photo or file">📎</button><textarea id="_jmText" rows="2" aria-label="Message"></textarea><button type="button" id="_jmSend">Send</button></div><input type="file" data-mo-file accept="image/*,application/pdf" multiple hidden><div class="mo-note" role="alert"></div></div></div>';
+  wire(o); return o;
+}
+function el(o, sel){ return o.ov.querySelector(sel); }
+function note(o, t){ var n = el(o, '.mo-note'); if (n) n.textContent = t || ''; }
+function subjFor(o){
+  var L = items(o).filter(function(i){ return i.way === 'email' && s(i.subj); }), last = L[L.length - 1]; if (last) return /^re:/i.test(last.subj) ? last.subj : 'Re: ' + last.subj;
+  var p = o.x.rec; if (o.x.kind === 'job') return [(p.autoPO || p.po) ? 'PO ' + (p.autoPO || p.po) : '', s(p.name), s(p.address)].filter(Boolean).join(' · ');
+  return o.x.kind === 'lead' ? 'Your project with GrayCo' : 'Message from GrayCo';
+}
+function paintBox(o){
+  var x = o.x, box = el(o, '.mo-box'); if (!box) return; var w = o.way, no = why(o, w); box.setAttribute('data-way', w);
+  Array.prototype.forEach.call(box.querySelectorAll('[data-mo-way]'), function(b){ var k = b.getAttribute('data-mo-way'), y = why(o, k), h = ICON[k] + ' ' + NAME[k] + (y ? '<small>' + esc(y[0]) + '</small>' : ''); if (b.__h !== h) { b.innerHTML = h; b.__h = h; } b.className = y ? 'no' : ''; b.setAttribute('aria-checked', String(k === w)); b.title = y ? y[1] : ''; });
+  var to = el(o, '[data-mo-to]'), bar = el(o, '.gctx-bar'), ml = el(o, '[data-mo-mail]'), tm = el(o, '[data-mo-team]');
+  bar.hidden = w !== 'text' || (!!no && !no[2]); ml.hidden = w !== 'email' || (!!no && !no[2]); tm.hidden = w !== 'team' || !!no; to.hidden = !(w === 'team' || w === 'portal') || !!no;
+  var h = w === 'team' ? '👥 <b>To: the GrayCo team.</b> The customer never sees this.' : x.kind === 'sub' ? 'To: <b>' + esc(x.name) + '</b>, in their portal, on ' + (arr(x.jobs).length > 1 ? '<select data-mo-job aria-label="Job">' + x.jobs.map(function(p){ return '<option value="' + esc(p.id) + '"' + (o.job === p.id ? ' selected' : '') + '>' + esc(jobTag(p)) + '</option>'; }).join('') + '</select>' : esc(jobTag(arr(x.jobs)[0] || {}))) : 'To: <b>' + esc(x.name) + '</b>, in the customer portal';
+  if (to.__h !== h) { to.innerHTML = h; to.__h = h; }
+  var wn = el(o, '.mo-whynot'); wn.hidden = !no; wn.textContent = no ? no[1] : '';
+  if (w === 'email') { var mt = el(o, '[data-mo-mailto]'), sj = el(o, '[data-mo-subj]'); if (D.activeElement !== mt && !o.to.email && x.mail && mt.value !== x.mail) mt.value = x.mail; if (D.activeElement !== sj && !o.d.subj) sj.value = subjFor(o); }
+  el(o, '[data-mo="savephone"]').hidden = !(w === 'text' && canSave(x) && !phonesOf(x).length && d10(el(o, '.gctx-to').value).length === 10);
+  el(o, '[data-mo="savemail"]').hidden = !(w === 'email' && canSave(x) && !MAILOK.test(x.mail) && MAILOK.test(s(el(o, '[data-mo-mailto]').value)));
+  var ta = el(o, '#_jmText'), ph = w === 'team' ? 'Message the team…' : w === 'text' ? 'Text from the GrayCo number…' : w === 'portal' ? 'Message in the portal…' : 'E-mail from your address…'; if (ta.placeholder !== ph) ta.placeholder = ph; ta.maxLength = w === 'text' ? 560 : 4000;
+  var sd = el(o, '#_jmSend'), lab = GO[w]; if (sd.textContent !== lab) sd.textContent = lab; sd.disabled = !!no || !!o.ask || o.files.some(function(f){ return !f.ref; });
+  var fl = o.files.map(function(f, i){ return '<button type="button" data-mo="unfile" data-i="' + i + '" aria-label="Remove ' + esc(f.name) + '">' + (f.ref ? '📎 ' : '⏳ ') + esc(f.name) + ' ✕</button>'; }).join(''), fb = el(o, '.mo-fl'); if (fb.__h !== fl) { fb.innerHTML = fl; fb.__h = fl; }
+  var ak = el(o, '.mo-ask'); ak.hidden = !o.ask; if (o.ask && ak.__h !== o.ask) { ak.__h = o.ask; ak.innerHTML = '<b>These words were for the team.</b> Send them to ' + esc(x.name) + ' instead?<div><button type="button" data-mo="ask-keep">Yes, use these words</button><button type="button" data-mo="ask-clear">No, start empty</button><button type="button" data-mo="ask-stay">Stay on Team</button></div>'; } if (!o.ask) ak.__h = '';
+}
+function setWay(o, k){
+  var ta = el(o, '#_jmText'), words = !!s(ta.value) || o.files.length > 0;
+  if (o.way === 'team' && k !== 'team' && words) { o.ask = k; paintBox(o); return; }
+  o.ask = ''; o.way = k; o.touched = true; o.d.way = k; note(o, ''); paintBox(o); fromSay(o);
+}
+function fromSay(o){
+  var e = el(o, '.gctx-from'), to = d10(el(o, '.gctx-to').value); if (o.way !== 'text') return;
+  if (to.length !== 10) { e.textContent = ''; o.fr = ''; return; } if (o.fr === to) return; o.fr = to;
+  if (W._gcTexts && W._gcTexts.fromFor) W._gcTexts.fromFor(to).then(function(r){ if (o.fr !== to || !o.ov.isConnected) return; e.textContent = r && r.label ? '📱 ' + r.label : 'From the GrayCo number'; if (r) { e.setAttribute('data-from', s(r.number)); e.setAttribute('data-local', r.local ? '1' : ''); } }, warn);
+}
+function wire(o){
+  var ov = o.ov, x = o.x, ta = el(o, '#_jmText'), to = el(o, '.gctx-to'), bar = el(o, '.gctx-bar');
+  var close = function(){ seen(x); if (OV === ov) OV = null; ov.remove(); try { if (W._gcRefreshAlerts) W._gcRefreshAlerts(); if (W._gcRpMsgDraw) W._gcRpMsgDraw(); } catch (e) {} };
+  el(o, '#_jmX').onclick = close; ov.addEventListener('mousedown', function(e){ o.dn = e.target === ov; }); ov.addEventListener('click', function(e){ if (e.target === ov && o.dn !== false) close(); });
+  /* the phone keyboard: the box stays above it */
+  if (W.visualViewport) { var vv = function(){ if (!ov.isConnected) { W.visualViewport.removeEventListener('resize', vv); return; } ov.style.setProperty('--mo-h', Math.round(W.visualViewport.height) + 'px'); }; W.visualViewport.addEventListener('resize', vv); vv(); }
+  /* the number: picked / typed, kept while the thread is closed and opened again */
+  var p1 = phonesOf(x)[0]; to.value = o.to.text || (p1 ? tidy(p1.d) : '');
+  if (x.kind === 'job') { try { if (W._gcJobPhonePick) W._gcJobPhonePick(bar, x.pid, o.pd = { pid: x.pid, to: to.value, typed: o.d.typed }); } catch (e) { warn(e); } }
+  bar.addEventListener('click', function(e){ if (e.target.closest && e.target.closest('.gcjp-n')) later(function(){ o.to.text = to.value; o.d.typed = true; paintBox(o); fromSay(o); }, 0); });
+  to.addEventListener('input', function(){ o.to.text = to.value; o.d.typed = true; paintBox(o); fromSay(o); });
+  el(o, '.gctx-msg').addEventListener('input', function(){ ta.value = this.value; ta.dispatchEvent(new Event('input', { bubbles: true })); try { ta.focus(); } catch (e) {} });   /* Templates ▾ writes here */
+  el(o, '[data-mo-mailto]').value = o.to.email || x.mail; el(o, '[data-mo-mailto]').addEventListener('input', function(){ o.to.email = s(this.value); paintBox(o); });
+  el(o, '[data-mo-subj]').value = o.d.subj; el(o, '[data-mo-subj]').addEventListener('input', function(){ o.d.subj = this.value; });
+  try { if (W._gcJM && W._gcJM.wire) W._gcJM.wire(ov, x.key); } catch (e) { warn(e); }
+  ov.addEventListener('keydown', function(e){ if (o.way !== 'team' && e.target === ta) e.stopImmediatePropagation(); }, true);   /* the @ list is the team's only */
+  ta.addEventListener('input', function(){ if (s(ta.value)) { o.touched = true; o.d.way = o.way; } else if (o.ask) { o.ask = ''; paintBox(o); } note(o, ''); });
+  el(o, '#_jmSend').onclick = function(){ send(o); };
+  el(o, '[data-mo-file]').addEventListener('change', function(){ addFiles(o, this.files); this.value = ''; });
+  ov.addEventListener('change', function(e){ if (e.target.hasAttribute && e.target.hasAttribute('data-mo-job')) o.job = e.target.value; });
+  ov.addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('[data-mo-way],[data-mo]'); if (!b || !ov.contains(b)) return; var a = b.getAttribute('data-mo');
+    if (b.hasAttribute('data-mo-way')) { setWay(o, b.getAttribute('data-mo-way')); return; }
+    if (a === 'clip') { el(o, '[data-mo-file]').click(); return; }
+    if (a === 'unfile') { o.files.splice(+b.getAttribute('data-i'), 1); paintBox(o); return; }
+    if (a === 'more') { o.max = (o.max || 120) + 200; paintThread(o); return; }
+    if (a === 'ask-keep' || a === 'ask-clear') { var k = o.ask; if (a === 'ask-clear') { ta.value = ''; o.files.length = 0; ta.dispatchEvent(new Event('input', { bubbles: true })); } o.ask = ''; o.way = k; o.touched = true; o.d.way = k; paintBox(o); fromSay(o); try { ta.focus(); } catch (x1) {} return; }
+    if (a === 'ask-stay') { o.ask = ''; paintBox(o); return; }
+    if (a === 'savephone' || a === 'savemail') { saveOn(o, a === 'savephone', b); return; }
+    if (a === 'file') { var r = b.getAttribute('data-ref'), u = b.getAttribute('data-url'); try { if (r && W._gcOpenRef) W._gcOpenRef(r, b.getAttribute('data-name')); else if (u) W.open(u, '_blank', 'noopener'); } catch (x2) { warn(x2); } return; }
+    var i = q().filter(function(z){ return z.cid === b.getAttribute('data-cid'); })[0]; if (!i || BUSY[i.cid]) return;
+    if (a === 'again') { if (i.unsure || i.cid2) { var n = Object.assign({}, i, { cid: newCid(), unsure: false, cid2: 0 }); i.st = 'gone'; q().push(n); i = n; } i.at = new Date().toISOString(); go(i); }
+    else if (a === 'anyway') go(i, { anyway: true }); else if (a === 'at8') go(i, { schedule: '8am' });
+    else if (a === 'drop' || a === 'undo') { if (a === 'undo' && i.st !== 'undo') return; i.st = 'gone'; qSave(); if (a === 'undo' && !s(ta.value)) { o.way = o.d.way = i.way; ta.value = i.text; o.d.subj = el(o, '[data-mo-subj]').value = s(i.subject); arr(i.files).forEach(function(f){ o.files.push(f); }); ta.dispatchEvent(new Event('input', { bubbles: true })); } paintBox(o); repaint(); }
+  });
+  switcher(o);
+}
+function switcher(o){
+  var si = el(o, '#_jmJobSearch'), res = el(o, '#_jmJobResults'); if (!si) return;
+  var show = function(){
+    var v = low(si.value), l = scopeJobs(list('projects').filter(function(p){ return p && p.id && !p.deleted && p.status !== 'lost'; })).filter(function(p){ return !v || low([p.name, p.address, p.client, p.autoPO || p.poNumber || p.po].join(' ')).indexOf(v) >= 0; }).slice(0, 30);
+    res.style.display = l.length ? 'block' : 'none';
+    res.innerHTML = l.map(function(p){ var n = unread(p.id); return '<div class="_jmJobOpt" data-pid="' + esc(p.id) + '"><span>' + esc(jobTag(p)) + '</span>' + (n ? '<span class="mo-n">' + n + '</span>' : '') + '</div>'; }).join('');
+  };
+  si.oninput = show; si.onfocus = show; si.onblur = function(){ later(function(){ res.style.display = 'none'; }, 200); };
+  res.addEventListener('mousedown', function(e){ e.preventDefault(); });
+  res.addEventListener('click', function(e){ var b = e.target.closest('[data-pid]'), id = b && b.getAttribute('data-pid'); if (!id || id === o.x.pid) return; seen(o.x); o.ov.remove(); W._gcOpenJobMessages(id); });
+}
+function addFiles(o, fs){
+  fs = Array.prototype.slice.call(fs || []); var max = o.way === 'text' ? 3 : 5; if (!fs.length) return; o.touched = true; o.d.way = o.way;
+  fs.slice(0, Math.max(0, max - o.files.length)).forEach(function(f){
+    if (!/^image\/|pdf$/i.test(f.type) && !/\.(jpe?g|png|heic|webp|pdf)$/i.test(f.name)) { note(o, 'Only photos and PDFs can be attached.'); return; }
+    var it = { name: f.name || 'photo.jpg' }; o.files.push(it);
+    Promise.resolve(W._gcStoreFile(f, { kind: /^image\//.test(f.type) ? 'photo' : 'doc', pid: o.x.pid, name: it.name })).then(function(m){ if (!m || !m.ref) throw new Error('no file'); it.ref = m.ref; it.type = m.type || f.type; var x = (/\.([a-z0-9]+)$/i.exec(m.ref) || [])[1]; if (x && !new RegExp('\\.' + (/^jpe?g$/i.test(x) ? 'jpe?g' : x) + '$', 'i').test(it.name)) it.name = it.name.replace(/\.[^.]+$/, '') + '.' + x; paintBox(o); },
+      function(e){ warn(e); throw e; }).catch(function(){ var k = o.files.indexOf(it); if (k >= 0) o.files.splice(k, 1); note(o, 'That file could not be added. Try it again.'); paintBox(o); });
+  });
+  if (fs.length > max) note(o, 'Up to ' + max + ' files in one message.'); paintBox(o);
+}
+/* ── 📤 one tap = one message ── */
+function send(o){
+  var x = o.x, w = o.way, ta = el(o, '#_jmText'), t = s(ta.value), files = o.files.slice(); if (!t && !files.length && Date.now() - o.sentAt < 900) return; note(o, '');   /* the second tap of a double tap finds the box empty */
+  if (o.ask || why(o, w)) { paintBox(o); return; }
+  if (files.some(function(f){ return !f.ref; })) { note(o, 'The photo is still loading.'); return; }
+  if (!t && !files.length) { note(o, 'Type a message first.'); try { ta.focus(); } catch (e) {} return; }
+  if (w === 'team') {
+    var tags = []; try { if (W._gcJM) tags = W._gcJM.tagsFor(t); } catch (e) {}
+    var more = {}; if (files.length) more.files = files; if (x.kind === 'lead') more.onLead = x.id;
+    o.sentAt = Date.now(); var nm = W._gcJobMsgAdd(x.pid, t || '📎 ' + files.map(function(f){ return f.name; }).join(', '), tags, more); if (files.length) filesUp({ files: files });
+    done(o); try { if (W._gcJM) W._gcJM.sent(nm, o.ov); } catch (e) { warn(e); } seen(x); repaint(); return;
+  }
+  var i = { cid: newCid(), by: myEmail(), key: x.key, way: w, text: t, files: files, pid: x.pid, name: x.name, at: new Date().toISOString(), st: 'wait' };
+  if (w === 'text') {
+    i.to = d10(el(o, '.gctx-to').value); if (i.to.length !== 10) { note(o, 'Type a 10-digit phone number.'); el(o, '.gctx-to').focus(); return; }
+    if (!t) { note(o, 'Type a few words with the photo.'); ta.focus(); return; }
+    if (x.kind !== 'job') { i.rec = { kind: { lead: 'lead', cust: 'customer', sub: 'sub', user: '' }[x.kind], id: x.id, name: x.name, address: s(x.rec.address), state: s(x.rec.state) }; i.pid = ''; }   /* as the 💬 Text box on a phone number sends it */
+  } else if (w === 'portal') { i.party = partyOf(o); if (x.kind === 'sub') i.pid = s(o.job || (arr(x.jobs)[0] || {}).id); }
+  else { i.to = s(el(o, '[data-mo-mailto]').value); i.subject = s(el(o, '[data-mo-subj]').value); if (!MAILOK.test(i.to)) { note(o, 'Check the e-mail address.'); return; } if (!i.subject) { note(o, 'Add a subject.'); el(o, '[data-mo-subj]').focus(); return; } if (!t) { note(o, 'Type a few words with the photo.'); ta.focus(); return; } }
+  o.sentAt = Date.now(); q().push(i); if (!qSave() && !online()) note(o, 'This device is full: keep this page open until the message is sent.');
+  done(o); if (w === 'email' && !files.length && online()) mailWait(i); else go(i);
+}
+function done(o){ var ta = el(o, '#_jmText'); ta.value = ''; o.files.length = 0; o.d.subj = ''; o.d.way = o.way; o.touched = true; o.jump = true; ta.dispatchEvent(new Event('input', { bubbles: true })); paintBox(o); repaint(); }
+function seen(x){ if (!x.pid) return; try { var a = JSON.parse(localStorage.getItem('gc_job_msg_seen') || '{}'); a[x.pid] = new Date().toISOString(); localStorage.setItem('gc_job_msg_seen', JSON.stringify(a)); if (W._gcApprShared) W._gcApprShared.seen(a); } catch (e) { warn(e); } }
+function unread(pid){ var n = 0; try { n = W._gcJobMsgUnread ? W._gcJobMsgUnread(pid) || 0 : 0; } catch (e) {} return n + askN(pid); }
+function askN(pid){ if (!runsJobs()) return 0; try { return W._gcUnread ? W._gcUnread(pid).customer || 0 : 0; } catch (e) { return 0; } }
+
+/* ── "Add a phone" / "Add an e-mail": saved on the record, the way the CRM saves it ── */
+var SAVED = [];
+function canSave(x){ return x.mine && /^(job|lead|cust|sub)$/.test(x.kind) && !(x.kind === 'sub' && !seesAll()); }
+function saveOn(o, phone, b){
+  var x = o.x, v = phone ? tidy(el(o, '.gctx-to').value) : s(el(o, '[data-mo-mailto]').value), f = x.kind === 'job' ? (phone ? 'clientPhone' : 'clientEmail') : (phone ? 'phone' : 'email'), key = { lead: 'leads', cust: 'customers', sub: 'subs' }[x.kind], now = new Date().toISOString();
+  b.disabled = true; var p;
+  if (x.kind === 'job') { var c = {}; c[x.pid] = function(z){ z[f] = v; }; p = W._gcSubHub.saveProjects(c, { person: true }); }
+  else p = Promise.resolve(W.idbGet ? W.idbGet(key) : null).catch(function(){ return null; }).then(function(dl){
+    var scr = key === 'leads' ? leads() : list(key), all = arr(dl).length ? arr(dl) : scr.slice(), hit = false, fix = function(l){ return arr(l).map(function(r){ if (!r || s(r.id) !== x.id) return r; hit = true; var n = Object.assign({}, r); n[f] = v; n.updatedAt = now; n.savedAt = now; return n; }); };
+    var next = fix(all); if (!hit) next = next.concat(fix([x.rec])); W.__GC_MANUAL_SAVE__ = true;
+    try { if (W.idbSet) W.idbSet(key, next); } catch (e) { warn(e); } try { var st = W['_set' + key[0].toUpperCase() + key.slice(1)]; if (st) st(function(prev){ return Array.isArray(prev) ? fix(prev) : prev; }); } catch (e) { warn(e); }
+    try { if (W._supaUpsert) W._supaUpsert(key, next); } catch (e) { warn(e); } later(function(){ W.__GC_MANUAL_SAVE__ = false; }, 1500);
+  });
+  Promise.resolve(p).then(function(){ SAVED.push({ kind: x.kind, id: x.id, f: f, v: v }); x.rec = Object.assign({}, x.rec); x.rec[f] = v; if (phone) { if (x.kind !== 'job') x.phone = d10(v); } else x.mail = v; b.disabled = false; b.hidden = true; note(o, ''); paintBox(o); var n = el(o, '.mo-note'); n.style.color = '#166534'; n.textContent = '✓ Saved for ' + x.name + '.'; later(function(){ if (/^✓/.test(n.textContent)) n.textContent = ''; n.style.color = ''; }, 3000); },
+    function(e){ warn(e); b.disabled = false; note(o, 'Not saved. Try again.'); });
+}
+
+/* ── open it ── */
+function render(ov, pid){
+  if (off()) return false;
+  if (ov.__mo && ov.querySelector('.mo-box')) { refresh(ov.__mo); seen(ov.__mo.x); return true; }
+  var x = ov.__ctx || ctxOf('job', pid); if (!x) return false;
+  /* a PM: his own jobs; another PM's job only when a message there names him */
+  if (x.kind === 'job' && !x.mine && pmOnly() && !x.gone && !localMsgs(x).some(function(m){ try { return mineMsg(m) || arr(m.notify).some(function(n){ return (n.e && low(n.e) === myEmail()) || (n.id && n.id === me().id); }) || arr(m.tags).indexOf(me().id) >= 0; } catch (e) { return false; } })) {
+    css(); ov.classList.add('mo'); ov.setAttribute('data-gc-pu-own', '1'); ov.innerHTML = '<div class="mo-card" style="height:auto"><div class="mo-hd"><div><b>💬 Job Messages</b><small>This job is not one of yours.</small></div><button type="button" id="_jmX">Close</button></div></div>';
+    ov.querySelector('#_jmX').onclick = function(){ ov.remove(); }; ov.addEventListener('click', function(e){ if (e.target === ov) ov.remove(); }); return true;
+  }
+  var o = shell(ov, x); if (!s(el(o, '#_jmText').value) && !o.files.length) { o.d.way = ''; o.touched = false; pickWay(o); }   /* words kept from before keep the way they were written for */ paintBox(o); paintThread(o); fromSay(o); var t = el(o, '#_jmThread'); t.scrollTop = t.scrollHeight;
+  if (W._gcTexts && W._gcTexts.status) W._gcTexts.status().then(function(st){ o.tx = st; refresh(o); fromSay(o); }, warn);
+  load(o); seen(x); return true;
+}
+function open(kind, id){
+  if (kind === 'job') return W._gcOpenJobMessages(id);
+  var x = ctxOf(kind, id); if (!x || !x.mine) return null;
+  Array.prototype.forEach.call(D.querySelectorAll('#_gcJobMsgOv'), function(z){ z.remove(); });
+  var ov = D.createElement('div'); ov.id = '_gcJobMsgOv'; ov.style.cssText = 'position:fixed;inset:0;z-index:100230;display:flex;align-items:center;justify-content:center;padding:14px'; ov.__ctx = x; if (x.pid) ov.setAttribute('data-gctx-pid', x.pid);
+  D.body.appendChild(ov); render(ov, x.key); try { if (W._gcJobMsgPull) W._gcJobMsgPull(repaint); } catch (e) {} return ov;
+}
+/* the messages' own check brought something in (45 s): show it, look at the portal again, send what waits */
+function tick(){ flush(); if (!OV || !OV.isConnected || !OV.__mo) return; var o = OV.__mo; refresh(o); if (D.hidden || !o.x.mine || !runsJobs()) return; var E = ext(o.x.key); if (Date.now() - E.at > 40000) { E.at = Date.now(); loadPortal(o); } if (Date.now() - E.cat > 240000) loadComms(o); }
+
+/* ── ＋ New message: ONE person or job ── */
+function find(v){
+  v = low(v); var dg = v.replace(/\D/g, ''), out = [], jobs = scopeJobs(list('projects').filter(function(p){ return p && p.id && !p.deleted && !p.tombstoned; })), all = seesAll();
+  var hit = function(a, ph){ var h = low(a.join(' ')); return v.split(/\s+/).every(function(z){ return h.indexOf(z) >= 0; }) || (dg.length >= 3 && arr(ph).some(function(z){ return d10(z).indexOf(dg) >= 0; })); };
+  var add = function(k, id, ic, t, sub, n){ out.push({ k: k, id: s(id), ic: ic, t: s(t), sub: s(sub) }); };
+  var jh = jobs.filter(function(p){ var c = custOf(p) || {}; return hit([p.name, p.address, p.client, p.autoPO || p.po, c.name], [p.clientPhone, p.phone, c.phone]); }); jh.slice(0, 8).forEach(function(p){ add('job', p.id, '🏠 Job', jobTag(p), p.client); });
+  leads().filter(function(l){ return !l.converted && hit([l.name, l.contactName, (l.contact || {}).name, l.address, l.city], [l.phone, (l.contact || {}).phone, l.smsFrom]) && myLead(l); }).slice(0, 6).forEach(function(l){ add('lead', l.id, '📋 Lead', l.contactName || l.name, l.contactName && l.name !== l.contactName ? l.name : l.address); });
+  list('customers').filter(function(c){ return c && c.id && !c.deleted && (all || jobs.some(function(p){ return s(p.customerId) === s(c.id) || (s(c.name) && low(p.client) === low(c.name)); })) && hit([c.name, c.company, c.address], [c.phone, c.mobile, c.cell]); }).slice(0, 6).forEach(function(c){ add('cust', c.id, '👤 Customer', c.name || c.company, c.address); });
+  if (runsJobs()) list('subs').filter(function(c){ return c && c.id && !c.deleted && !c.archived && hit([c.company, c.name, c.contact, c.trade, c.address], [c.phone, c.cell]); }).slice(0, 6).forEach(function(c){ add('sub', c.id, '🔨 Sub', c.company || c.name, c.trade); });
+  list('users').filter(function(u){ return u && u.id && u.active !== false && low(u.email) !== myEmail() && !/customer|client|\bsub\b|vendor/i.test(s(u.role)) && hit([u.name, u.role], [u.phone, u.cell]); }).slice(0, 6).forEach(function(u){ add('user', u.id, '👷 Employee', u.name, u.role); });
+  return out.slice(0, 24);
+}
+/* a customer: their newest job's thread (every way works there), else their lead's, else the customer alone */
+function openPicked(k, id){
+  if (k === 'cust') { var c = byId('customers', id) || {}, j = scopeJobs(list('projects').filter(function(p){ return p && p.id && !p.deleted && (s(p.customerId) === s(id) || (s(c.name) && low(p.client) === low(c.name))); })).sort(function(a, b){ return s(b.createdAt || b.updatedAt).localeCompare(s(a.createdAt || a.updatedAt)); })[0]; if (j) return open('job', j.id);
+    var ph = d10(c.phone), l = leads().filter(function(z){ return !z.converted && myLead(z) && ((ph.length === 10 && d10(z.phone) === ph) || (s(c.email) && low(z.email) === low(c.email))); })[0]; if (l) return open('lead', l.id); }
+  return open(k, id);
+}
+function pick(){
+  css(); var a = D.getElementById('gcmo-new'); if (a) a.remove(); a = D.createElement('div'); a.id = 'gcmo-new'; a.setAttribute('data-gc-keep', '1'); a.setAttribute('data-gc-pu-own', '1'); a.setAttribute('role', 'dialog'); a.setAttribute('aria-label', 'New message');
+  a.innerHTML = '<div class="in"><div style="display:flex;align-items:center;gap:8px"><h3>＋ New message</h3><button type="button" class="x">Close</button></div><input type="search" placeholder="Name, phone or address" aria-label="Who is it for? Name, phone or address" autocomplete="off"><div class="l"></div></div>';
+  D.body.appendChild(a); var i = a.querySelector('input'), l = a.querySelector('.l'), paint = function(){ var v = s(i.value), r = v.length < 2 ? [] : find(v); l.innerHTML = v.length < 2 ? '<div style="color:#4b5563;padding:8px 2px">Type a customer, job, lead, sub or employee.</div>' : r.length ? r.map(function(x){ return '<button type="button" data-k="' + x.k + '" data-id="' + esc(x.id) + '"><small>' + x.ic + '</small><b>' + esc(x.t) + '</b>' + (x.sub ? '<small>' + esc(x.sub) + '</small>' : '') + '</button>'; }).join('') : '<div style="color:#4b5563;padding:8px 2px">Nobody found.</div>'; };
+  i.addEventListener('input', paint); paint(); a.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('[data-k]'); if (b) { a.remove(); openPicked(b.getAttribute('data-k'), b.getAttribute('data-id')); return; } if (e.target === a || (e.target.closest && e.target.closest('.x'))) a.remove(); });
+  try { i.focus(); } catch (e) {}
+}
+var NEWBTN = '<button type="button" class="mo-newbtn" data-mo-new="1" style="background:#166534!important;color:#fff!important">＋ New message</button>';
+D.addEventListener('click', function(e){ var t = e.target && e.target.closest && e.target.closest('[data-mo-new],[data-mo-lead]'); if (!t) return; e.preventDefault(); e.stopPropagation(); if (t.hasAttribute('data-mo-lead')) open('lead', t.getAttribute('data-mo-lead')); else { var o = t.closest('[data-mo-pick]'); if (o) o.remove(); pick(); } }, true);
+W._gcMsgOne = { on: function(){ return !off(); }, render: render, open: open, pick: pick, tick: tick, find: find, unread: unread, asked: askN, newBtn: function(){ if (off()) return ''; css(); return NEWBTN; }, queue: function(){ return JSON.parse(JSON.stringify(q())); }, saved: function(){ return SAVED.slice(); } };
+try { console.log('[GC] 💬 One message box: team, text, portal, e-mail (patch MSGONE) — _gcMsgOne'); } catch (e) {}
+})();
 </script>
 <script id="gc-patch-newbidjob">
 /* BIDNEW (owner 11/23: "want to be able to enter a project into the portal from here") — "＋ New bid job" on the 🏗 Bid portal screen

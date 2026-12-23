@@ -60,6 +60,7 @@ try {
   await O.ev(() => { document.querySelectorAll('#_gcJobPick,#_gcJobDash').forEach(o => o.remove()); });
   await O.ev(() => window._gcOpenJobMessages('PCUST'));
   await waitBar(O, () => { const i = document.querySelector('#_gcJobMsgOv .gctx-to'); return i && i.value ? 1 : 0; });
+  await O.page().locator('#_gcJobMsgOv [data-mo-way="text"]').tap(); await sleep(250);   /* patch MSGONE: one box, 📱 Text is one of its four choices */
   let b = await bar(O);
   ok(b && b.to === '(901) 555-0111', '📱 Text them is filled with the customer\'s phone when the thread opens', b);
   ok(b && /📇 \(901\) 555-0111 — customer Sample Homeowner/.test(b.one), 'one number → a short line says where it came from', b && b.one);
@@ -70,7 +71,7 @@ try {
   await p.locator('#_jmJobSearch').tap(); await p.keyboard.type('Two Numbers'); await sleep(300);
   await p.locator('#_jmJobResults ._jmJobOpt[data-pid="PTWO"]').tap();
   await waitBar(O, () => { const o = document.querySelector('#_gcJobMsgOv'); const i = o && o.querySelector('.gctx-to'); return o && /Two Numbers Job/.test(o.innerText) && i && i.value ? 1 : 0; });
-  await sleep(400);
+  await sleep(400); await p.locator('#_gcJobMsgOv [data-mo-way="text"]').tap(); await sleep(250);
   b = await bar(O);
   ok(b && b.to === '(901) 555-0122' && /Two Numbers Job/.test(b.head), 'Switch job… → the new job\'s phone (its customer by name) is filled in', b);
   ok(b && JSON.stringify(b.chips) === '["9015550122","9015550133"]' && JSON.stringify(b.pressed) === '["9015550122"]', 'several numbers → a picker with each one (the one in the box marked)', b);
@@ -80,7 +81,7 @@ try {
   if (SHOT) await p.screenshot({ path: SHOT + '/jobmsg_phone_picker.png' });
   /* still editable; a typed number survives the thread redrawing itself */
   await p.locator('#_gcJobMsgOv .gctx-to').fill('901-555-0177'); await O.ev(() => document.querySelector('#_gcJobMsgOv .gctx-to').dispatchEvent(new Event('input', { bubbles: true })));
-  await O.ev(() => { const o = document.querySelector('#_gcJobMsgOv'); o.innerHTML = '<div style="background:#f1f5f9"><div>Two Numbers Job</div><div id="_jmThread"></div></div>'; });   /* what the thread's redraw does (ov.innerHTML) */
+  await O.ev(() => new Promise(r => { window._gcJobMsgPull(() => { window._gcMsgOne.tick(); r(); }); })); await sleep(500);   /* the messages' own check redraws the thread */
   await waitBar(O, () => document.querySelector('#_gcJobMsgOv .gctx-bar') ? 1 : 0);
   b = await bar(O);
   ok(b && b.to === '901-555-0177', 'the box stays editable: a typed number is kept through a redraw', b);

@@ -1163,7 +1163,7 @@ function msgSend(o, pid){
 function subPosts(pid){ try { return jmOf(pid).some(function(m){ return !!(m && ((m.sf && typeof m.sf === 'object') || s(m.planReqId) || (s(m.channel) === 'subportal' && s(m.dir) === 'in' && s(m.subId)))); }); } catch (e) { return false; } }
 function wrapMsgs(){
   var f = W._gcOpenJobMessages; if (typeof f !== 'function' || f === MSGW) return;
-  var w = function(pid){ if (!MSGFULL && W._gcOpenJobMessages === w && on() && pid && proj(pid) && !subPosts(s(pid))) { try { return msgSheet(s(pid)); } catch (e) { warn(e); } } return f.apply(this, arguments); };
+  var w = function(pid){ if (!MSGFULL && !(W._gcMsgOne && W._gcMsgOne.on()) && W._gcOpenJobMessages === w && on() && pid && proj(pid) && !subPosts(s(pid))) { try { return msgSheet(s(pid)); } catch (e) { warn(e); } } return f.apply(this, arguments); };
   try { Object.keys(f).forEach(function(k){ w[k] = f[k]; }); } catch (e) {}
   MSGW = w; W._gcOpenJobMessages = w;
 }

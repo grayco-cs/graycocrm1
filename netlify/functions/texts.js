@@ -83,15 +83,21 @@ async function send(who, b){
     else if (!b.anyway && !override && PT.isLate(ptTz, tnow)) return { code: 409, body: { ok: false, late: true, tz: ptTz, theirTime: PT.timeLabel(ptTz, tnow), at8: new Date(PT.next8am(ptTz, tnow)).toISOString(), error: 'It\'s late for them (' + PT.timeLabel(ptTz, tnow) + ' ' + PT.zoneLabel(ptTz) + ') — send anyway or schedule for 8 AM.' } };
   }
   const rec0 = manual && b.rec && typeof b.rec === 'object' ? { kind: ['job', 'customer', 'lead', 'sub', 'vendor'].indexOf(s(b.rec.kind)) > -1 ? s(b.rec.kind) : '', id: s(b.rec.id).slice(0, 80), name: s(b.rec.name).slice(0, 80) } : null;
+  /* patch MSGONE: a photo / PDF from our file store goes with the text (a signed link the phone company picks up) */
+  let media = Array.isArray(b.media) ? b.media : null;
+  if (Array.isArray(b.files) && b.files.length) { media = await signFiles(b.files); if (!media) return { code: 409, body: { ok: false, error: 'The photo is not saved yet. Try again in a moment.' } }; }
+  const cid = /^[A-Za-z0-9]{10,40}$/.test(s(b.cid)) ? s(b.cid) : '';
   const set = await getSettings(), pk = await pickFrom(to, purpose, set, !!staffTo), from = pk.from;   /* patch LOCALNUMS: the customer's local number (area code first, then sticky), else as before */
-  const at = nowIso(), id = 'SMSO_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const at = nowIso(), id = 'SMSO_' + (cid || Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  if (cid) { const d = await claimOnce(cid, id, low(who.email)); if (d) return d; }   /* patch MSGONE: the same tap never sends twice */
   const cqMeta = { jobMsgId: id, by: low(who.email) }; if (manual) cqMeta.manual = true; if (ptHold) cqMeta.holdUntil = new Date(ptHold).toISOString();   /* patch PHONETEXT: "schedule for 8 AM" */
   /* patch OWNERANS (owner 12/15: "Manual texts can go after 7, yes, but we do most auto"): every send here is a person's own typed text
      (📱 Text them on a job thread, 💬 Text on a lead, the phone-link 💬 Text box) — tagged 'manual', so the 7 PM–7 AM customer hold lets it go
      now (custquiet ALLOW); it is logged as always. Data-entry mode still stops all but the phone-link text (b.manual), as before. */
   /* patch ESTSEND: b.auto — the estimate's "Send" that follows the customer's delivery choice is an automatic customer text (7 AM–6 PM
      Central, custquiet TEXTWINDOW); every other send here is a person's own click (manual). b.media — the PDF link Twilio attaches (MMS). */
-  const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : (b.auto === true ? 'customer' : 'manual'), () => MC().sendSms(to, text, from, Array.isArray(b.media) ? b.media : null), cqMeta);
+  const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : (b.auto === true ? 'customer' : 'manual'), () => MC().sendSms(to, text, from, media), cqMeta);
+  if (!r.ok && cid) { try { await MC().stateCas(x => { if (!x.sentOnce || !x.sentOnce[cid]) return undefined; delete x.sentOnce[cid]; return true; }); } catch (e) {} }   /* patch MSGONE: it did not go — "Try again" may send it */
   if (!r.ok) return { code: 502, body: { ok: false, error: 'Twilio did not send it' + (r.status ? ' (' + r.status + ')' : r.why ? ' (' + r.why + ')' : '') + '.' } };
   try { await LNS().afterSend(to, pk); } catch (e) {}   /* patch LOCALNUMS: this customer stays on this number */
   const held = r.held || null;
@@ -101,12 +107,43 @@ async function send(who, b){
   if (manual) { msg.manual = true; msg.via = 'phonetext'; if (rec0 && rec0.kind) { msg.recKind = rec0.kind; msg.recId = rec0.id; msg.recName = rec0.name; } if (purpose === 'subs' || (rec0 && /^(sub|vendor)$/.test(rec0.kind))) msg.staffOnly = true; }   /* patch PHONETEXT: which record; a sub's text is staff-only */
   if (pk.local) msg.viaLocal = require('./_lib/localnums.js').via(pk.number);   /* patch LOCALNUMS */
   if (held) { msg.heldUntil = held.releaseAt; msg.cqId = held.id; }
-  try { await MC().stateCas(x => { x.lastOut = x.lastOut && typeof x.lastOut === 'object' ? x.lastOut : {}; x.lastOut[to] = { email: low(who.email), name: s(who.name), pid, at }; return true; }); } catch (e) {}   /* patch SMSROUTE: their reply comes back to this employee */
+  if (media && Array.isArray(b.files)) msg.files = b.files.slice(0, 3).map(f => ({ ref: s(f && f.ref), name: s(f && f.name).slice(0, 120), type: s(f && f.type).slice(0, 60) }));   /* patch MSGONE */
+  try { await MC().stateCas(x => { if (cid) { x.sentOnce = x.sentOnce && typeof x.sentOnce === 'object' ? x.sentOnce : {}; x.sentOnce[cid] = { at, id, ok: 1 }; } x.lastOut = x.lastOut && typeof x.lastOut === 'object' ? x.lastOut : {}; x.lastOut[to] = { email: low(who.email), name: s(who.name), pid, at }; return true; }); } catch (e) {}   /* patch SMSROUTE: their reply comes back to this employee */
   const has = l => l.some(m => m && s(m.id) === id);
   try { await core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); } catch (e) {}
   try { await require('./_lib/textlead.js').onOutbound({ ph: to, text, who: s(who.name || who.email), id }); } catch (e) {}   /* patch TEXTLEAD: on the lead's conversation too */
   if (pid) { try { await require('./_lib/comms.js').addMessage(pid, { id: 'sms_' + id, kind: 'text', dir: 'out', at, from: s(who.email), fromName: s(who.name), to: [S.tidy(to)], text }); } catch (e) {} }
   return { code: 200, body: held ? { ok: true, id, message: msg, held: true, scheduled: true, releaseAt: held.releaseAt, cqId: held.id, say: ptHold ? 'Scheduled for ' + heldSay.replace(/^ · ⏰ Scheduled /, '') + ' (their time)' : CQ.SAY } : { ok: true, id, message: msg } };
+}
+/* patch MSGONE: one tap = one text. The page gives each message its own id (cid); it is written down before the text goes out. The same
+   cid again (a double tap, a lost answer, a phone that got its signal back) answers "already sent". null = go ahead. */
+async function claimOnce(cid, id, by){
+  let prior = null, t = Date.now();
+  try {
+    await MC().stateCas(x => {
+      x.sentOnce = x.sentOnce && typeof x.sentOnce === 'object' ? x.sentOnce : {}; prior = x.sentOnce[cid] || null;
+      if (prior) return undefined;
+      Object.keys(x.sentOnce).forEach(k => { if (!(t - Date.parse(s(x.sentOnce[k] && x.sentOnce[k].at)) < 3 * 86400000)) delete x.sentOnce[k]; });
+      x.sentOnce[cid] = { at: new Date(t).toISOString(), id, by }; return true;
+    });
+  } catch (e) { return { code: 503, body: { ok: false, error: 'Could not reach the database. Nothing was sent. Try again.' } }; }
+  if (!prior) return null;
+  let m = null; try { const d = await core().kvRead(['gc_job_messages']); let l = d && d.gc_job_messages; if (typeof l === 'string') l = JSON.parse(l); m = (Array.isArray(l) ? l : []).find(x => x && s(x.id) === id) || null; } catch (e) {}
+  if (prior.ok || m) return { code: 200, body: { ok: true, dup: true, id, message: m } };
+  if (t - Date.parse(s(prior.at)) < 60000) return { code: 409, body: { ok: false, busy: true, error: 'Still sending.' } };
+  return { code: 409, body: { ok: false, unsure: true, error: 'We cannot tell if this text went out. Ask them before you send it again.' } };
+}
+async function signFiles(files){
+  const paths = files.slice(0, 3).map(f => (/^sb:crm-files\/([0-9a-f]{64}\.(?:jpe?g|png|gif|webp|pdf))$/i.exec(s(f && f.ref)) || [])[1]).filter(Boolean);
+  if (!paths.length || paths.length !== Math.min(files.length, 3)) return null;
+  const k = env('SUPABASE_SERVICE_KEY') || env('SUPABASE_SERVICE_ROLE_KEY'), base = (env('SUPABASE_URL') || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, '');
+  const jwt = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(k);
+  try {
+    const r = await fetch(base + '/storage/v1/object/sign/crm-files', { method: 'POST', headers: Object.assign({ apikey: k, 'Content-Type': 'application/json' }, jwt ? { Authorization: 'Bearer ' + k } : {}), body: JSON.stringify({ expiresIn: 7 * 86400, paths }) });
+    if (!r.ok) return null;
+    const out = (await r.json() || []).map(x => { const u = s(x && !x.error && (x.signedURL || x.signedUrl)); return !u ? '' : /^https:/.test(u) ? u : base + '/storage/v1' + (u[0] === '/' ? '' : '/') + u; }).filter(Boolean);
+    return out.length === paths.length ? out : null;
+  } catch (e) { return null; }
 }
 /* patch PHONETEXT: what the 💬 Text box needs before it opens — texting set up?, STOP / declined, the From number. Numbers only, never a key. */
 async function phoneTextInfo(who, to){
