@@ -45,6 +45,32 @@ function sheet(o){
   });
 }
 W._gcSheet = sheet;
+/* patch OKSHEET: window._gcOk(msg) — confirm(msg) for a click handler, asked on the page (see tools/patch_OKSHEET.py) */
+var OKD = null, OKN = Date.now, OKC = null;   /* OKC: the last press (a handler that waits for something before it asks has no event any more) */
+try { W.addEventListener('click', function(e){ OKC = { el: e.target, at: OKN() }; }, true); } catch (e) {}
+W._gcOk = function(msg){
+  var ev = W.event, el = ev && ev.type === 'click' ? ev.target : OKC && OKN() - OKC.at < 4000 ? OKC.el : null; msg = s(msg);
+  if (OKD && OKD.msg === msg && OKD.text == null && OKN() - OKD.at < 8000) { OKD = null; return true; }
+  if (!el || !D.body) return W.confirm(msg);
+  var i = msg.search(/\n|\? /), cut = i < 0 ? msg.length : msg.charAt(i) === '?' ? i + 1 : i, title = msg.slice(0, cut).trim(), rest = msg.slice(cut).trim();
+  var m = /^(delete|remove|merge|dismiss|deny|sign out|send|hide|show|archive|record|mark)\b/i.exec(title), word = m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : 'Yes', bad = /^(delete|remove|deny)/i.test(word);
+  sheet({ title: title, text: rest, choices: [{ label: word, value: 'yes', primary: !bad, danger: bad }] }).then(function(v){
+    if (v !== 'yes') return; OKD = { msg: msg, at: OKN() };
+    try { el.click(); } catch (e) {} });
+  var o = D.getElementById('gc-sheet'); if (o) o.style.zIndex = '2147483647';
+  return false;
+};
+W._gcIn = function(msg, val){   /* patch ASKTEXT: prompt(msg, val) for a click handler, asked on the page */
+  var ev = W.event, el = ev && ev.type === 'click' ? ev.target : OKC && OKN() - OKC.at < 4000 ? OKC.el : null; msg = s(msg);
+  if (OKD && OKD.msg === msg && OKD.text != null && OKN() - OKD.at < 8000) { var t = OKD.text; OKD = null; return t; }
+  if (!el || !D.body) return W.prompt(msg, val);
+  var i = msg.search(/\n|\? | \(/), cut = i < 0 ? msg.length : msg.charAt(i) === '?' ? i + 1 : i;
+  sheet({ title: msg.slice(0, cut).trim().replace(/:$/, ''), text: msg.slice(cut).trim().replace(/:$/, ''), input: { value: val }, choices: [{ label: /^add a note/i.test(msg) ? 'Approve' : /denying/i.test(msg) ? 'Deny' : 'Save', value: true, primary: true }] }).then(function(v){
+    if (v == null) return; OKD = { msg: msg, text: s(v), at: OKN() };
+    try { el.click(); } catch (e) {} });
+  var o = D.getElementById('gc-sheet'); if (o) o.style.zIndex = '2147483647';
+  return null;
+};
 /* two boxes on one sheet (a task and its detail …) → Promise<{ a, b } | null> */
 W._gcAsk2 = function(title, l1, l2){
   var box = D.createElement('div'), fs = 'display:block;width:100%;box-sizing:border-box;margin:4px 0 10px;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;font:15px Inter,Arial,sans-serif';

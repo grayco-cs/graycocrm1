@@ -4,7 +4,8 @@ real one came. On a new phone or computer it was then saved into the shared list
 the company's own V1… records. The list now starts empty, like leads and customers, and fills from the shared one. Idempotent."""
 import os, sys
 p = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'index.html'); t = open(p, encoding='utf-8', newline='').read()
-E = [('[kn,La]=ce.useState(Xx)', '[kn,La]=ce.useState([])'), ('await g("vendors",Xx);La(E)', 'await g("vendors",[]);La(E)')]
+E = [('[kn,La]=ce.useState(Xx)', '[kn,La]=ce.useState([])'), ('await g("vendors",Xx);La(E)', 'await g("vendors",[]);La(E)'),
+     ('[me,lt]=ce.useState(xi)', '[me,lt]=ce.useState([])'), ('await g("ccCards",xi);lt(de)', 'await g("ccCards",[]);lt(de)')]   # the four built-in company cards: the same
 n = 0
 for a, b in E:
     if b in t: continue

@@ -242,7 +242,7 @@ function openJunk(){
 /* To-Do lines: ONE grouped approval and the cleanup card (admins only) */
 W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
 W._gcTodoExt.push(function(){
-  if (!isOwner()) return [];
+  if (!isOwner() || W.__GC_QB_RETIRED__) return [];   /* patch POPAPER: QuickBooks retired — no QuickBooks To-Do cards */
   var out = [], n = review().length, j = junk().length;
   if (n) out.push({ key: 'qbfact:review', thing: 'qbfact|review', cat: 'appr', prio: 'med', vis: 'company', title: '📒 QuickBooks invoices — confirm Paid / Still owed (' + n + ')', sub: 'Last month’s QuickBooks invoices — one tap each', act: { l: 'Review', f: openReview } });
   if (j) out.push({ key: 'qbfact:junk', thing: 'qbfact|junk', cat: 'setup', prio: 'low', vis: 'company', title: '🧹 Remove ' + j + ' bad imported invoice' + (j === 1 ? '' : 's'), sub: 'QuickBooks receipt lines with no number and no job', act: { l: 'Review', f: openJunk } });

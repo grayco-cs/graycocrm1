@@ -65,7 +65,7 @@ function draw(){
   if (!bar) { bar = D.createElement('div'); bar.id = 'gclq-bar'; bar.setAttribute('data-gc-keep', '1'); bar.style.cssText = 'margin:0 0 8px;font:13px Arial,sans-serif;color:#1b1640';
     var lo = D.getElementById('gc-lo-bar'); hub.parentNode.insertBefore(bar, lo && lo.parentNode === hub.parentNode ? lo.nextSibling : hub); bar.addEventListener('click', onClick); }
   var n = S.v ? arr(S.v.items).length : 0;
-  var h = '<button type="button" data-lq-a="toggle" style="min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid ' + (n ? '#f59e0b;background:#fffbeb' : '#d6d3ea;background:#fff') + ';font:600 13px Arial;cursor:pointer">🙋 Unclaimed leads' + (S.v ? ' (' + n + ')' : '') + '</button>' + (S.open ? panelHtml() : '');
+  var h = '<button type="button" data-lq-a="toggle" data-pgh="leads" style="min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid ' + (n ? '#f59e0b;background:#fffbeb' : '#d6d3ea;background:#fff') + ';font:600 13px Arial;cursor:pointer">🙋 Unclaimed leads' + (S.v ? ' (' + n + ')' : '') + '</button>' + (S.open ? panelHtml() : '');
   if (bar.__h !== h) { bar.innerHTML = h; bar.__h = h; }
 }
 function take(id){

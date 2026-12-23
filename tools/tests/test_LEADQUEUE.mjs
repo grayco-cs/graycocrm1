@@ -89,7 +89,7 @@ const O = await H.computer('office', { build: BUILD }); WHO.office = OFFICE;
 ok('C3 signed in as the office', await H.signIn(O, OFFICE, 25000) && await ready(O)); await H.sleep(1500);
 const qo = await openQueue(O);
 ok('C4 the office sees the queue but has no Take button (it assigns)', qo && qo.rows.length === 2 && qo.takes === 0, qo);
-ok('C5 the office has the ☎️ New lead button', await O.ev(() => [...document.querySelectorAll('#gc-lo-bar button')].some(b => /☎️ New lead/.test(b.textContent))));
+ok('C5 the office has the ☎️ New lead button', await O.ev(() => [...document.querySelectorAll('#gc-lo-bar button,#gc-leads-hub [data-gcl-new]')].some(b => b.getClientRects().length && /New lead/i.test(b.textContent)) /* PAGEMORE: New lead is there once */));
 await O.close();
 
 /* ════ D. an admin on an unassigned lead ════ */

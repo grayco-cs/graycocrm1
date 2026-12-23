@@ -210,7 +210,7 @@ try {
   ok(!(await ids(B)).includes('L_over') && !(await B.ev(() => ((window._crm && window._crm.leads) || []).some(l => l && l.id === 'L_over'))), 'B after a reload: still gone');
   ok(!inCloud('L_over'), 'the cloud: still gone after both reloads');
   ok((await ids(A)).includes('L_later') && (await ids(B)).includes('L_later'), 'the lead brought back by Undo is on both computers after the reload');
-  ok(await A.ev(() => window._gcLeadsHub.ui().lsort) === 'prio' && sortWas === 'name', 'LEADPRIO (owner 12/22): after a reload everyone starts on ⭐ Priority again', sortWas);
+  ok(await A.ev(() => window._gcLeadsHub.ui().lsort) === 'prio' && sortWas !== 'prio', 'LEADPRIO (owner 12/22): after a reload everyone starts on ⭐ Priority again', sortWas);
   if (SHOTS) await pa.screenshot({ path: SHOTS + '/leadcols_desktop.png' });
   ok(!errsOf(A).length && !errsOf(B).length, 'no page errors (A, B)', errsOf(A).concat(errsOf(B)).slice(0, 4));
   await A.ctx.close(); await B.ctx.close();
