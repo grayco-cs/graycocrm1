@@ -216,8 +216,9 @@ function settle(){
           }
         }
       }
-      Array.prototype.forEach.call(sec.querySelectorAll('._ap2Card[data-id]'), function(c){ try { compact(c); } catch (e) { warn(e); } });
     }
+    /* patch APPRPHONESEC: the cards sit in groups by type there (no single list) */
+    var cards = sec || card.querySelector('.aps-secs'); if (cards) Array.prototype.forEach.call(cards.querySelectorAll('._ap2Card[data-id]'), function(c){ try { compact(c); } catch (e) { warn(e); } });
     /* the focused button: back where it was after a redraw */
     if (FOCUS && (D.activeElement === D.body || !D.activeElement) && Date.now() - FOCUS.at < 60000) {
       var fc = p.querySelector('._ap2Card[data-id="' + FOCUS.id.replace(/["\\]/g, '\\$&') + '"]'), fb = fc && FOCUS.cls && fc.querySelector('.' + FOCUS.cls);

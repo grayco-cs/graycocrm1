@@ -83654,21 +83654,46 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     ov.appendChild(card); document.body.appendChild(ov);
     ov.onclick=function(e){ if(e.target===ov) ov.remove(); };
 
-    function render(){
-      // gather
-      var subs=[]; try{ subs=JSON.parse(localStorage.getItem('gc_sub_approvals')||'[]').filter(function(a){return a.status==='pending_pm'&&(adm||a.pmName===mn);}); }catch(e){}
-      var toSign=invoices.filter(function(iv){ if(!iv||iv.type!=='client') return false; var st=(iv.status||'').toLowerCase(); if(st!=='draft'&&st!=='pending'&&st!=='pm_review') return false; var j=projects.find(function(p){return p.id===iv.pid;}); return j&&(adm||j.pm===mn); });
-      var stale=[]; /* gate fix_3: progress updates due moved to To-Do (Jobs) */
-
-      var _emCt=0; try{ var _eqA=JSON.parse(localStorage.getItem('gc_email_queue')||'[]'); var _mj={}; projects.forEach(function(p){ if(p&&(adm||p.pm===mn)) _mj[p.id]=true; }); _emCt=_eqA.filter(function(e){ return e&&e.status==='pending'&&(adm||(e.pid&&_mj[e.pid])); }).length; }catch(e){}
-      var total=subs.length+toSign.length+stale.length+_emCt;
-      var html='<div style="color:#fff;font-size:22px;font-weight:800;margin-bottom:2px;">My Approvals</div>'+
-        '<div style="color:#8fa8c4;font-size:13px;margin-bottom:16px;">Everything on your jobs that needs you. You control your profit \u2014 approve what\'s right.</div>';
-
-      // ===== JOBS MISSING A SOURCE (owners/admins) — make sure every job has a source =====
-      try{
-        if(adm){
-          var _unsourced=projects.filter(function(p){
+    /* patch APPRPHONESEC: the cards and their buttons as functions — the phone page in sections and this pop-up draw the very same ones */
+    var inAct=false;
+    function fresh(){ projects=(window._crm&&window._crm.projects)||projects; invoices=(window._crm&&window._crm.invoices)||invoices; }
+    function phAct(row, f){ apAct(row, function(){ inAct=true; try{ f(); }finally{ inAct=false; try{ row.style.opacity=''; row.style.pointerEvents=''; row.removeAttribute('aria-busy'); }catch(e){} } }); }   /* one redraw after the decision (its event), not two; stopped by the pay check: the card can be tapped again */
+    function phAgain(){ try{ if(window._gcApprovalSetFresh) window._gcApprovalSetFresh(); }catch(e){} render(); }
+    function emHtml(em){
+            var _job=projects.find(function(p){return p.id===em.pid;});
+            return '<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:13px;margin-bottom:10px;" data-email="'+(em.id||'')+'">'
+              +'<div style="color:#fff;font-weight:700;font-size:13.5px;">'+(em.subject||'(no subject)')+'</div>'
+              +'<div style="color:#93c5fd;font-size:12px;margin:2px 0;">To: '+(em.to||'')+(_job?(' \u00B7 '+_job.name):'')+'</div>'
+              +(em.body?('<div style="color:#94a3b8;font-size:12px;margin-bottom:8px;max-height:60px;overflow:hidden;">'+String(em.body).slice(0,180)+'</div>'):'')
+              +'<div style="display:flex;gap:8px;">'
+                +'<button class="_paEmailOk" data-id="'+(em.id||'')+'" style="flex:1;padding:9px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">Approve &amp; Send</button>'
+                +'<button class="_paEmailNo" data-id="'+(em.id||'')+'" style="flex:1;padding:9px;border-radius:8px;border:none;background:#7f1d1d;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">Deny</button>'
+              +'</div></div>';
+    }
+    function subHtml(a){
+          var job=projects.find(function(p){return p.id===a.pid;});
+          var _jmc=null; try{ _jmc=window._gcJobMatchUI?window._gcJobMatchUI.card(a):null; }catch(_jme){ _jmc=null; }   /* patch JOBMATCH: why it is on this job / needs a job / wrong job */
+          return '<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:13px;margin-bottom:10px;" data-sub="'+a.invId+'" data-jm-block="'+(_jmc&&_jmc.block?'1':'0')+'">'+
+            '<div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:#fff;font-weight:800;font-size:16px;">'+money(a.amt)+'</span>'+(_jmc?_jmc.badge:(a.matched?'<span style="color:#22c55e;font-size:11px;">\u2713 matched</span>':'<span style="color:#f59e0b;font-size:11px;">\u26A0 check</span>'))+'</div>'+
+            '<div class="gc-jm-job" style="color:#cbd5e1;font-size:13px;margin:3px 0;">'+(a.sub||'Sub')+' \u2014 '+(job?job.name:'')+'</div>'+
+            (a.desc?('<div style="color:#94a3b8;font-size:12px;margin-bottom:8px;">'+a.desc+'</div>'):'')+
+            (_jmc&&_jmc.body?_jmc.body:'')+
+            (a.denyNote?('<div style="background:#3a1a1a;border-left:3px solid #dc2626;color:#fca5a5;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">\u21A9\uFE0F Sent back'+(a.deniedBy?(' by '+a.deniedBy):'')+': '+a.denyNote+'</div>'):'')+
+            (a.approveNote?('<div style="background:#12291a;border-left:3px solid #16a34a;color:#86efac;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">\u2705 Note'+(a.decidedBy?(' from '+a.decidedBy):'')+': '+a.approveNote+'</div>'):'')+
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;"><button class="_pcSubY" style="padding:11px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">\u2713 Approve</button><button class="_pcSubN" style="padding:11px;border-radius:8px;border:1px solid #7f1d1d;background:transparent;color:#fca5a5;font-weight:700;font-size:13px;cursor:pointer;">\u2715 Deny</button></div>'+
+          '</div>';
+    }
+    function invHtml(iv){
+          var job=projects.find(function(p){return p.id===iv.pid;});
+          return '<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:13px;margin-bottom:10px;" data-inv="'+iv.id+'">'+
+            '<div style="display:flex;justify-content:space-between;"><span style="color:#fff;font-weight:800;font-size:16px;">'+money(iv.amt||iv.amount)+'</span></div>'+
+            '<div style="color:#cbd5e1;font-size:13px;margin:3px 0 8px;">'+(job?job.name:'')+' \u2014 '+(iv.desc||iv.drawType||'Invoice')+'</div>'+
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><button class="_pcInv" style="padding:11px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">\u2713 Approve</button><button class="_pcInvN" style="padding:11px;border-radius:8px;border:1px solid #7f1d1d;background:transparent;color:#fca5a5;font-weight:700;font-size:13px;cursor:pointer;">\u2715 Deny w/ note</button></div>'+
+          '</div>';
+    }
+    function unsourced(){
+      if(!adm) return [];
+          return projects.filter(function(p){
             if(!p||!p.id) return false;
             var st=String(p.status||'').toLowerCase();
             if(st==='lost') return false;               // don't nag about lost jobs
@@ -83678,98 +83703,13 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
             if(cs==='self' && (p.broughtInBy||p.leadSource)) return false;
             return true;                                 // everything else is unsourced
           });
-          if(_unsourced.length){
+    }
+    function srcOpts(){
             var _users=(window._crm&&window._crm.users)||[];
-            var _opts='<option value="">\u2014 set source \u2014</option><option value="__grayco__">GrayCo (company lead)</option>'
+            return '<option value="">\u2014 set source \u2014</option><option value="__grayco__">GrayCo (company lead)</option>'
               + _users.filter(function(u){return u&&u.active!==false;}).map(function(u){return '<option value="'+esc(u.name)+'">'+esc(u.name)+' brought it in</option>';}).join('');
-            html += '<div style="background:#1c2b18;border:1px solid #365314;border-radius:8px;padding:10px 12px;margin-bottom:12px;">'
-              + '<div style="color:#a3e635;font-weight:600;font-size:12px;margin-bottom:8px;">'+_unsourced.length+' job'+(_unsourced.length>1?'s':'')+' still need a source \u2014 set below:</div>';
-            _unsourced.slice(0,25).forEach(function(p){
-              html += '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">'
-                + '<span style="flex:1;color:#fff;font-size:13px;">'+esc(p.name||p.client||p.address||p.id)+'</span>'
-                + '<select data-srcpid="'+esc(p.id)+'" style="flex:1;padding:6px;border-radius:6px;border:1px solid #a16207;background:#1a1200;color:#fff;font-size:12px;">'+_opts+'</select>'
-                + '</div>';
-            });
-            if(_unsourced.length>25) html += '<div style="color:#d4b483;font-size:11px;">+ '+(_unsourced.length-25)+' more \u2014 set these first.</div>';
-            html += '</div>';
-          }
-        }
-      }catch(_se){}
-
-      try{ var _exC=(window._gcExpenseApprovalsFor?window._gcExpenseApprovalsFor().length:0);
-        if(_exC){ html+='<button id="_paExp" style="width:100%;padding:14px;border-radius:12px;border:none;background:#dc2626;color:#fff;font-weight:800;font-size:14px;cursor:pointer;margin-bottom:14px;">\uD83E\uDDFE '+_exC+' expense'+(_exC>1?'s':'')+' to approve \u2192 posts to your P&L</button>'; } }catch(e){}
-
-      // EMAIL APPROVAL QUEUE — admins see all; PMs see emails tied to their jobs.
-      try{
-        var _eq=JSON.parse(localStorage.getItem('gc_email_queue')||'[]');
-        var _myJobIds={}; projects.forEach(function(p){ if(p&&(adm||p.pm===mn)) _myJobIds[p.id]=true; });
-        var _pend=_eq.filter(function(e){
-          if(!e || e.status!=='pending') return false;
-          if(adm) return true;                              // Owner 1 / Owner 2 / office see all
-          return e.pid ? !!_myJobIds[e.pid] : false;        // PMs see only their jobs' emails
-        });
-        if(_pend.length){
-          html+='<div style="color:#f59e0b;font-weight:800;font-size:14px;margin:6px 0 8px;">\uD83D\uDCE7 Emails to Approve ('+_pend.length+')</div>';
-          _pend.forEach(function(em){
-            var _job=projects.find(function(p){return p.id===em.pid;});
-            html+='<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:13px;margin-bottom:10px;" data-email="'+(em.id||'')+'">'
-              +'<div style="color:#fff;font-weight:700;font-size:13.5px;">'+(em.subject||'(no subject)')+'</div>'
-              +'<div style="color:#93c5fd;font-size:12px;margin:2px 0;">To: '+(em.to||'')+(_job?(' \u00B7 '+_job.name):'')+'</div>'
-              +(em.body?('<div style="color:#94a3b8;font-size:12px;margin-bottom:8px;max-height:60px;overflow:hidden;">'+String(em.body).slice(0,180)+'</div>'):'')
-              +'<div style="display:flex;gap:8px;">'
-                +'<button class="_paEmailOk" data-id="'+(em.id||'')+'" style="flex:1;padding:9px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">Approve &amp; Send</button>'
-                +'<button class="_paEmailNo" data-id="'+(em.id||'')+'" style="flex:1;padding:9px;border-radius:8px;border:none;background:#7f1d1d;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">Deny</button>'
-              +'</div></div>';
-          });
-        }
-      }catch(e){}
-
-      var _apfAll=0; try{ var _apfCs=window._gcApprovalCurrent&&window._gcApprovalCurrent(); _apfAll=(_apfCs&&_apfCs.total)||0; }catch(e){}   /* patch APPROVALSFIX */
-      if(total===0&&!_exC&&!_apfAll){ html+='<div style="color:#86efac;padding:28px;text-align:center;font-size:15px;">\u2713 You\'re all caught up!</div>'; }
-
-      // SUB INVOICES
-      if(subs.length){
-        html+='<div style="color:#f59e0b;font-weight:800;font-size:14px;margin:6px 0 8px;">\uD83D\uDD27 Sub Invoices to Approve ('+subs.length+')</div>';
-        subs.forEach(function(a){
-          var job=projects.find(function(p){return p.id===a.pid;});
-          var _jmc=null; try{ _jmc=window._gcJobMatchUI?window._gcJobMatchUI.card(a):null; }catch(_jme){ _jmc=null; }   /* patch JOBMATCH: why it is on this job / needs a job / wrong job */
-          html+='<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:13px;margin-bottom:10px;" data-sub="'+a.invId+'" data-jm-block="'+(_jmc&&_jmc.block?'1':'0')+'">'+
-            '<div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:#fff;font-weight:800;font-size:16px;">'+money(a.amt)+'</span>'+(_jmc?_jmc.badge:(a.matched?'<span style="color:#22c55e;font-size:11px;">\u2713 matched</span>':'<span style="color:#f59e0b;font-size:11px;">\u26A0 check</span>'))+'</div>'+
-            '<div class="gc-jm-job" style="color:#cbd5e1;font-size:13px;margin:3px 0;">'+(a.sub||'Sub')+' \u2014 '+(job?job.name:'')+'</div>'+
-            (a.desc?('<div style="color:#94a3b8;font-size:12px;margin-bottom:8px;">'+a.desc+'</div>'):'')+
-            (_jmc&&_jmc.body?_jmc.body:'')+
-            (a.denyNote?('<div style="background:#3a1a1a;border-left:3px solid #dc2626;color:#fca5a5;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">\u21A9\uFE0F Sent back'+(a.deniedBy?(' by '+a.deniedBy):'')+': '+a.denyNote+'</div>'):'')+
-            (a.approveNote?('<div style="background:#12291a;border-left:3px solid #16a34a;color:#86efac;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">\u2705 Note'+(a.decidedBy?(' from '+a.decidedBy):'')+': '+a.approveNote+'</div>'):'')+
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;"><button class="_pcSubY" style="padding:11px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">\u2713 Approve</button><button class="_pcSubN" style="padding:11px;border-radius:8px;border:1px solid #7f1d1d;background:transparent;color:#fca5a5;font-weight:700;font-size:13px;cursor:pointer;">\u2715 Deny</button></div>'+
-          '</div>';
-        });
-      }
-
-      // INVOICES TO SIGN OFF
-      if(toSign.length){
-        html+='<div style="color:#3b82f6;font-weight:800;font-size:14px;margin:12px 0 8px;">\uD83E\uDDFE Invoices to Sign Off ('+toSign.length+')</div>';
-        toSign.forEach(function(iv){
-          var job=projects.find(function(p){return p.id===iv.pid;});
-          html+='<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:13px;margin-bottom:10px;" data-inv="'+iv.id+'">'+
-            '<div style="display:flex;justify-content:space-between;"><span style="color:#fff;font-weight:800;font-size:16px;">'+money(iv.amt||iv.amount)+'</span></div>'+
-            '<div style="color:#cbd5e1;font-size:13px;margin:3px 0 8px;">'+(job?job.name:'')+' \u2014 '+(iv.desc||iv.drawType||'Invoice')+'</div>'+
-            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><button class="_pcInv" style="padding:11px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">\u2713 Approve</button><button class="_pcInvN" style="padding:11px;border-radius:8px;border:1px solid #7f1d1d;background:transparent;color:#fca5a5;font-weight:700;font-size:13px;cursor:pointer;">\u2715 Deny w/ note</button></div>'+
-          '</div>';
-        });
-      }
-
-      // PROGRESS UPDATES
-      if(stale.length){
-        html+='<div style="color:#8b5cf6;font-weight:800;font-size:14px;margin:12px 0 8px;">\uD83D\uDCC8 Progress Updates Due ('+stale.length+')</div>';
-        stale.slice(0,12).forEach(function(job){
-          var pct=Math.round(job.pct||job.ccProgressPct||0);
-          html+='<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:13px;margin-bottom:10px;">'+
-            '<div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#cbd5e1;font-size:14px;">'+(job.name||'job')+' <span style="color:#8b5cf6;">('+pct+'%)</span></span><button class="_pcProg" data-job="'+job.id+'" style="padding:9px 14px;border-radius:8px;border:none;background:#8b5cf6;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">Update</button></div>'+
-          '</div>';
-        });
-      }
-
-      card.innerHTML=html;
+    }
+    function wireCards(card){
       // Wire the "job needs a source" dropdowns — set source right from approvals.
       try{
         card.querySelectorAll('[data-srcpid]').forEach(function(sel){
@@ -83809,28 +83749,132 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           // approved emails get handed to the sender if one exists
           if(approve && em && window.gcEmailQueue && window.gcEmailQueue.send){ try{ window.gcEmailQueue.send(em); }catch(_e){} }
         }catch(e){}
+        if(ov.__aps){ phAgain(); return; }   /* patch APPRPHONESEC: the page stays, the card leaves */
         ov.remove(); if(window._gcOpenPmApprovals) window._gcOpenPmApprovals();
       }
       Array.prototype.forEach.call(card.querySelectorAll('._paEmailOk'), function(b){ b.onclick=function(){ _emailAct(b.getAttribute('data-id'), true); }; });
       Array.prototype.forEach.call(card.querySelectorAll('._paEmailNo'), function(b){ b.onclick=function(){ _emailAct(b.getAttribute('data-id'), false); }; });
-      var close=document.createElement('button'); close.textContent='Close'; close.style.cssText='width:100%;padding:12px;border-radius:9px;border:1px solid #1e3a5f;background:#0a1628;color:#8fa8c4;cursor:pointer;margin-top:4px;';
-      close.onclick=function(){ov.remove();}; card.appendChild(close);
-
-      // wire
       Array.prototype.forEach.call(card.querySelectorAll('[data-sub]'),function(row){
         var id=row.getAttribute('data-sub');
         var _jmY=row.querySelector('._pcSubY'); if(_jmY && row.getAttribute('data-jm-block')==='1'){ _jmY.disabled=true; _jmY.style.opacity='0.45'; _jmY.title='Pick the job first'; }   /* patch JOBMATCH */
-        row.querySelector('._pcSubY').onclick=function(){ var _an=(window._gcIn||window.prompt)('Add a note for the PM (optional) — leave blank to just approve:'); if(_an===null) return; apAct(row, function(){ window._gcPmDecideSub(id,true,_an||''); render(); }); };   /* APPRLAG */
-        row.querySelector('._pcSubN').onclick=function(){ var _rsn=(window._gcIn||window.prompt)('Why are you denying this? (this note goes back to the PM)'); if(_rsn!==null){ apAct(row, function(){ window._gcPmDecideSub(id,false,_rsn); alert(isAdminLike()?'Denied and sent back to the PM to review.':'Denied.'); render(); }); } };   /* APPRLAG */
+        row.querySelector('._pcSubY').onclick=function(){ var _an=(window._gcIn||window.prompt)('Add a note for the PM (optional) — leave blank to just approve:'); if(_an===null) return; (ov.__aps?phAct:apAct)(row, function(){ window._gcPmDecideSub(id,true,_an||''); render(); }); };   /* APPRLAG */
+        row.querySelector('._pcSubN').onclick=function(){ var _rsn=(window._gcIn||window.prompt)('Why are you denying this? (this note goes back to the PM)'); if(_rsn!==null){ (ov.__aps?phAct:apAct)(row, function(){ window._gcPmDecideSub(id,false,_rsn); alert(isAdminLike()?'Denied and sent back to the PM to review.':'Denied.'); render(); }); } };   /* APPRLAG */
       });
       Array.prototype.forEach.call(card.querySelectorAll('[data-inv]'),function(row){
         var id=row.getAttribute('data-inv');
-        row.querySelector('._pcInv').onclick=function(){ if(window._gcApproveInvoice) window._gcApproveInvoice(id, myName(), isAdminLike()); render(); };
-        var _pin=row.querySelector('._pcInvN'); if(_pin) _pin.onclick=function(){ var _note=(window._gcIn||window.prompt)('Why are you denying this invoice? (this note goes back to the PM)'); if(_note===null) return; try{ window._gcRecordApprovalNote&&window._gcRecordApprovalNote('invoice', id, 'denied', _note); }catch(e){} try{ var _ivs=(window._crm&&window._crm.invoices)||[]; var _upd=_ivs.map(function(x){ return (x&&x.id===id)?Object.assign({},x,{status:'denied', denyNote:_note, deniedBy:myName()}):x; }); if(window._crm) window._crm.invoices=_upd; if(window._gcApplySync) window._gcApplySync('invs', _upd); if(window._supaUpsert) window._supaUpsert('invs', _upd); if(window._gcRecIDBput) window._gcRecIDBput('invs', _upd); }catch(e){} alert('Denied — sent back to the PM with your note.'); render(); };
+        row.querySelector('._pcInv').onclick=function(){ if(window._gcApproveInvoice) window._gcApproveInvoice(id, myName(), isAdminLike()); if(ov.__aps) phAgain(); else render(); };
+        var _pin=row.querySelector('._pcInvN'); if(_pin) _pin.onclick=function(){ var _note=(window._gcIn||window.prompt)('Why are you denying this invoice? (this note goes back to the PM)'); if(_note===null) return; try{ window._gcRecordApprovalNote&&window._gcRecordApprovalNote('invoice', id, 'denied', _note); }catch(e){} try{ var _ivs=(window._crm&&window._crm.invoices)||[]; var _upd=_ivs.map(function(x){ return (x&&x.id===id)?Object.assign({},x,{status:'denied', denyNote:_note, deniedBy:myName()}):x; }); if(window._crm) window._crm.invoices=_upd; if(window._gcApplySync) window._gcApplySync('invs', _upd); if(window._supaUpsert) window._supaUpsert('invs', _upd); if(window._gcRecIDBput) window._gcRecIDBput('invs', _upd); }catch(e){} alert('Denied — sent back to the PM with your note.'); if(ov.__aps) phAgain(); else render(); };
       });
       Array.prototype.forEach.call(card.querySelectorAll('._pcProg'),function(btn){
         btn.onclick=function(){ ov.remove(); if(window._gcOpenFieldProgress) window._gcOpenFieldProgress(); };
       });
+    }
+    var SRC={ p:null, l:null };
+    var PF={ sub:subHtml, inv:invHtml, eq:emHtml, wire:wireCards, act:phAct, again:phAgain, admin:function(){ return adm; }, now:fresh,
+      expAll:function(box){ box.innerHTML='<button id="_paExp" type="button"></button>'; wireCards(box); },
+      src:{
+        count:function(){ fresh(); if(SRC.p!==projects){ SRC.p=projects; SRC.l=unsourced(); } return { n:SRC.l.length, key:SRC.l.slice(0,26).map(function(p){ return p.id; }).join('|')+'|'+SRC.l.length }; },
+        draw:function(box){
+          var l=SRC.l||[];
+          box.innerHTML='<div style="color:#475569;font-size:13px;margin:2px 4px 8px;">Who brought in each job? Set the first ones here.</div>'+l.slice(0,25).map(function(p){
+            return '<div style="display:flex;gap:8px;align-items:center;margin:0 0 6px;"><span style="flex:1;min-width:0;color:#0f172a;font-size:13.5px;">'+esc(p.name||p.client||p.address||p.id)+'</span>'
+              +'<select data-srcpid="'+esc(p.id)+'" style="flex:1;min-width:0;min-height:44px;padding:6px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:14px;"><option value="">\u2014 set source \u2014</option></select></div>'; }).join('')
+            +(l.length>25?'<div style="color:#92400e;font-size:12.5px;margin:0 4px 8px;">+ '+(l.length-25)+' more \u2014 set these first.</div>':'');
+          wireCards(box);
+        },
+        fill:function(sel){ if(sel.options.length<2) sel.innerHTML=srcOpts(); }   /* the names go in when the list is touched */
+      } };
+    function render(){
+      fresh();
+      if(inAct) return;
+      if(window._gcApprPhoneSec && window._gcApprPhoneSec.on()){ window._gcApprPhoneSec.mount(ov, card, PF); return; }
+      // gather
+      var subs=[]; try{ subs=JSON.parse(localStorage.getItem('gc_sub_approvals')||'[]').filter(function(a){return a.status==='pending_pm'&&(adm||a.pmName===mn);}); }catch(e){}
+      var toSign=invoices.filter(function(iv){ if(!iv||iv.type!=='client') return false; var st=(iv.status||'').toLowerCase(); if(st!=='draft'&&st!=='pending'&&st!=='pm_review') return false; var j=projects.find(function(p){return p.id===iv.pid;}); return j&&(adm||j.pm===mn); });
+      var stale=[]; /* gate fix_3: progress updates due moved to To-Do (Jobs) */
+
+      var _emCt=0; try{ var _eqA=JSON.parse(localStorage.getItem('gc_email_queue')||'[]'); var _mj={}; projects.forEach(function(p){ if(p&&(adm||p.pm===mn)) _mj[p.id]=true; }); _emCt=_eqA.filter(function(e){ return e&&e.status==='pending'&&(adm||(e.pid&&_mj[e.pid])); }).length; }catch(e){}
+      var total=subs.length+toSign.length+stale.length+_emCt;
+      var html='<div style="color:#fff;font-size:22px;font-weight:800;margin-bottom:2px;">My Approvals</div>'+
+        '<div style="color:#8fa8c4;font-size:13px;margin-bottom:16px;">Everything on your jobs that needs you. You control your profit \u2014 approve what\'s right.</div>';
+
+      // ===== JOBS MISSING A SOURCE (owners/admins) — make sure every job has a source =====
+      try{
+        if(adm){
+          var _unsourced=unsourced();
+          if(_unsourced.length){
+            var _opts=srcOpts();
+            html += '<div style="background:#1c2b18;border:1px solid #365314;border-radius:8px;padding:10px 12px;margin-bottom:12px;">'
+              + '<div style="color:#a3e635;font-weight:600;font-size:12px;margin-bottom:8px;">'+_unsourced.length+' job'+(_unsourced.length>1?'s':'')+' still need a source \u2014 set below:</div>';
+            _unsourced.slice(0,25).forEach(function(p){
+              html += '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">'
+                + '<span style="flex:1;color:#fff;font-size:13px;">'+esc(p.name||p.client||p.address||p.id)+'</span>'
+                + '<select data-srcpid="'+esc(p.id)+'" style="flex:1;padding:6px;border-radius:6px;border:1px solid #a16207;background:#1a1200;color:#fff;font-size:12px;">'+_opts+'</select>'
+                + '</div>';
+            });
+            if(_unsourced.length>25) html += '<div style="color:#d4b483;font-size:11px;">+ '+(_unsourced.length-25)+' more \u2014 set these first.</div>';
+            html += '</div>';
+          }
+        }
+      }catch(_se){}
+
+      try{ var _exC=(window._gcExpenseApprovalsFor?window._gcExpenseApprovalsFor().length:0);
+        if(_exC){ html+='<button id="_paExp" style="width:100%;padding:14px;border-radius:12px;border:none;background:#dc2626;color:#fff;font-weight:800;font-size:14px;cursor:pointer;margin-bottom:14px;">\uD83E\uDDFE '+_exC+' expense'+(_exC>1?'s':'')+' to approve \u2192 posts to your P&L</button>'; } }catch(e){}
+
+      // EMAIL APPROVAL QUEUE — admins see all; PMs see emails tied to their jobs.
+      try{
+        var _eq=JSON.parse(localStorage.getItem('gc_email_queue')||'[]');
+        var _myJobIds={}; projects.forEach(function(p){ if(p&&(adm||p.pm===mn)) _myJobIds[p.id]=true; });
+        var _pend=_eq.filter(function(e){
+          if(!e || e.status!=='pending') return false;
+          if(adm) return true;                              // Owner 1 / Owner 2 / office see all
+          return e.pid ? !!_myJobIds[e.pid] : false;        // PMs see only their jobs' emails
+        });
+        if(_pend.length){
+          html+='<div style="color:#f59e0b;font-weight:800;font-size:14px;margin:6px 0 8px;">\uD83D\uDCE7 Emails to Approve ('+_pend.length+')</div>';
+          _pend.forEach(function(em){
+          html+=emHtml(em);
+          });
+        }
+      }catch(e){}
+
+      var _apfAll=0; try{ var _apfCs=window._gcApprovalCurrent&&window._gcApprovalCurrent(); _apfAll=(_apfCs&&_apfCs.total)||0; }catch(e){}   /* patch APPROVALSFIX */
+      if(total===0&&!_exC&&!_apfAll){ html+='<div style="color:#86efac;padding:28px;text-align:center;font-size:15px;">\u2713 You\'re all caught up!</div>'; }
+
+      // SUB INVOICES
+      if(subs.length){
+        html+='<div style="color:#f59e0b;font-weight:800;font-size:14px;margin:6px 0 8px;">\uD83D\uDD27 Sub Invoices to Approve ('+subs.length+')</div>';
+        subs.forEach(function(a){
+          html+=subHtml(a);
+        });
+      }
+
+      // INVOICES TO SIGN OFF
+      if(toSign.length){
+        html+='<div style="color:#3b82f6;font-weight:800;font-size:14px;margin:12px 0 8px;">\uD83E\uDDFE Invoices to Sign Off ('+toSign.length+')</div>';
+        toSign.forEach(function(iv){
+          html+=invHtml(iv);
+        });
+      }
+
+      // PROGRESS UPDATES
+      if(stale.length){
+        html+='<div style="color:#8b5cf6;font-weight:800;font-size:14px;margin:12px 0 8px;">\uD83D\uDCC8 Progress Updates Due ('+stale.length+')</div>';
+        stale.slice(0,12).forEach(function(job){
+          var pct=Math.round(job.pct||job.ccProgressPct||0);
+          html+='<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:13px;margin-bottom:10px;">'+
+            '<div style="display:flex;justify-content:space-between;align-items:center;"><span style="color:#cbd5e1;font-size:14px;">'+(job.name||'job')+' <span style="color:#8b5cf6;">('+pct+'%)</span></span><button class="_pcProg" data-job="'+job.id+'" style="padding:9px 14px;border-radius:8px;border:none;background:#8b5cf6;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">Update</button></div>'+
+          '</div>';
+        });
+      }
+
+      card.innerHTML=html;
+      wireCards(card);
+      var close=document.createElement('button'); close.textContent='Close'; close.style.cssText='width:100%;padding:12px;border-radius:9px;border:1px solid #1e3a5f;background:#0a1628;color:#8fa8c4;cursor:pointer;margin-top:4px;';
+      close.onclick=function(){ov.remove();}; card.appendChild(close);
+
+      // wire
+      /* patch APPRPHONESEC: wireCards(card), above */
     }
     render();
     /* patch APPROVALSFIX */ /* the sheet stays current by itself while it is open */
@@ -83838,8 +83882,9 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var SI=window.__GC_NATIVE_SETINTERVAL__||setInterval, CI=window.__GC_NATIVE_CLEARINTERVAL__||clearInterval;
       function nExp(){ try{ return window._gcExpenseApprovalsFor?window._gcExpenseApprovalsFor().length:0; }catch(e){ return 0; } }
       function sig(){ var t=''; try{ var cs=window._gcApprovalCurrent&&window._gcApprovalCurrent(); t=cs?(cs.total+'|'+cs.tip):''; }catch(e){} return t+'|'+nExp(); }
-      var last=sig(), t=SI(function(){
+      var last=ov.__aps?'':sig(), t=SI(function(){
         if(!ov.parentNode){ CI(t); return; }
+        if(ov.__aps && !ov.__gcApfExp) return;   /* patch APPRPHONESEC: that page is kept current by the approval set's own second (no second read of the expenses) */
         var sh=document.querySelector('._gcSheetOv'), force=false;
         if(ov.__gcApfExp){
           if(sh && document.getElementById('_edApprove')) return;   /* an expense detail is open */
@@ -86989,6 +87034,37 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     }catch(e){ try{ alert('Could not load expense details: '+e.message); }catch(_){} }
   };
 
+  /* patch APPRPHONESEC: one expense card (this list and the phone's ✅ Approvals page draw the same one; there the job list is filled when touched) */
+  function expOpts(a, job){ var crm=window._crm||{}; return (crm.projects||[]).filter(function(p){return p&&p.status!=='lost';}).map(function(p){ return '<option value="'+p.id+'"'+((a.jobId===p.id||(job&&job.id===p.id))?' selected':'')+'>'+((p.autoPO||p.po)?('['+(p.autoPO||p.po)+'] '):'')+String(p.name||p.address||p.id).replace(/</g,'&lt;')+'</option>'; }).join(''); }
+  function expOne(a, job){ return job ? '<option value="'+job.id+'" selected>'+((job.autoPO||job.po)?('['+(job.autoPO||job.po)+'] '):'')+String(job.name||job.address||job.id).replace(/</g,'&lt;')+'</option>' : ''; }
+  function expCard(a, lite){
+      var crm=window._crm||{};
+      var job=(crm.projects||[]).find(function(p){return p.id===a.jobId;});
+      var escalated=a.status==='escalated';
+      return '<div style="background:#0f2440;border:1px solid '+(escalated?'#dc2626':'#1e3a5f')+';border-radius:14px;padding:14px;margin-bottom:12px;">'+
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;"><div><div style="color:#fff;font-size:16px;font-weight:700;">'+money(a.amount)+'</div><div style="color:#8fa8c4;font-size:13px;margin-top:2px;">'+(a.payee||'')+(a.desc?(' \u2022 '+a.desc):'')+'</div></div>'+(a.matched?'<span style="color:#86efac;font-size:11px;">\u2713 matched</span>':'<span style="color:#f59e0b;font-size:11px;">no match</span>')+'</div>'+
+        '<div style="color:#64748b;font-size:12px;margin-top:6px;">'+(job?('Job: '+job.name):'\u26A0 No job matched \u2014 pick one below')+(escalated?'  \u2022  <span style="color:#fca5a5;">Escalated \u2014 needs attention</span>':'')+'</div>'+
+        '<div style="margin-top:8px;"><label style="color:#8fa8c4;font-size:11px;display:block;margin-bottom:3px;">Charge this expense to job:</label>'+
+        '<select class="_eaJobSel" data-id="'+a.expId+'" style="width:100%;padding:9px;border-radius:8px;border:1px solid #2a4a7f;background:#0a1628;color:#fff;font-size:13px;">'+
+          '<option value="">-- no job (general overhead) --</option>'+
+          (lite ? expOne(a, job) : expOpts(a, job))+
+        '</select></div>'+
+        '<button class="_eaDetail" data-id="'+a.expId+'" style="width:100%;padding:10px;border-radius:10px;border:1px solid #2a4a7f;background:#13294a;color:#93c5fd;font-weight:700;font-size:13px;cursor:pointer;margin-top:10px;">\uD83D\uDD0D View details / receipt</button>'+
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">'+
+          '<button class="_eaApprove" data-id="'+a.expId+'" style="padding:12px;border-radius:10px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">\u2713 Approve \u2192 P&L</button>'+
+          '<button class="_eaReject" data-id="'+a.expId+'" style="padding:12px;border-radius:10px;border:1px solid #7f1d1d;background:#0a1628;color:#fca5a5;font-weight:700;font-size:13px;cursor:pointer;">Reject</button>'+
+        '</div></div>';
+  }
+  window._gcExpCard = {
+    html:function(a){ return expCard(a, true); },
+    fill:function(sel){ if(sel.__full) return; sel.__full=1; var v=sel.value, id=sel.getAttribute('data-id'), a=loadQ().find(function(x){ return x&&x.expId===id; })||{ jobId:v }; var job=((window._crm||{}).projects||[]).find(function(p){ return p.id===a.jobId; }); sel.innerHTML='<option value="">-- no job (general overhead) --</option>'+expOpts(a, job); sel.value=v; },
+    wire:function(box, act, again){
+      var row=box.firstElementChild, q=function(c){ return box.querySelector(c); }, d=q('._eaDetail'), y=q('._eaApprove'), n=q('._eaReject');
+      if(d) d.onclick=function(){ if(window._gcShowExpenseDetail) window._gcShowExpenseDetail(d.getAttribute('data-id')); };
+      if(y) y.onclick=function(){ act(row, function(){ var id=y.getAttribute('data-id'), sel=q('._eaJobSel'); if(window._gcSetExpenseJob) window._gcSetExpenseJob(id, sel?sel.value:''); window._gcApproveExpense(id); }); };
+      if(n) n.onclick=function(){ act(row, function(){ var id=n.getAttribute('data-id'); try{ window._gcRecordApprovalNote&&window._gcRecordApprovalNote('expense', id, 'denied', ''); }catch(e){} window._gcRejectExpense(id, ''); }); };
+    } };
+
   window._gcOpenExpenseApprovals = function(){
     window._gcScanExpenses();
     var list=window._gcExpenseApprovalsFor();
@@ -87006,21 +87082,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     if(!list.length){ body.innerHTML='<div style="text-align:center;padding:40px 20px;"><div style="font-size:36px;">\u2705</div><div style="color:#86efac;font-size:15px;font-weight:700;margin-top:8px;">No expenses waiting.</div></div>'; return; }
     var html='';
     list.forEach(function(a){
-      var job=(crm.projects||[]).find(function(p){return p.id===a.jobId;});
-      var escalated=a.status==='escalated';
-      html+='<div style="background:#0f2440;border:1px solid '+(escalated?'#dc2626':'#1e3a5f')+';border-radius:14px;padding:14px;margin-bottom:12px;">'+
-        '<div style="display:flex;justify-content:space-between;align-items:flex-start;"><div><div style="color:#fff;font-size:16px;font-weight:700;">'+money(a.amount)+'</div><div style="color:#8fa8c4;font-size:13px;margin-top:2px;">'+(a.payee||'')+(a.desc?(' \u2022 '+a.desc):'')+'</div></div>'+(a.matched?'<span style="color:#86efac;font-size:11px;">\u2713 matched</span>':'<span style="color:#f59e0b;font-size:11px;">no match</span>')+'</div>'+
-        '<div style="color:#64748b;font-size:12px;margin-top:6px;">'+(job?('Job: '+job.name):'\u26A0 No job matched \u2014 pick one below')+(escalated?'  \u2022  <span style="color:#fca5a5;">Escalated \u2014 needs attention</span>':'')+'</div>'+
-        '<div style="margin-top:8px;"><label style="color:#8fa8c4;font-size:11px;display:block;margin-bottom:3px;">Charge this expense to job:</label>'+
-        '<select class="_eaJobSel" data-id="'+a.expId+'" style="width:100%;padding:9px;border-radius:8px;border:1px solid #2a4a7f;background:#0a1628;color:#fff;font-size:13px;">'+
-          '<option value="">-- no job (general overhead) --</option>'+
-          (crm.projects||[]).filter(function(p){return p&&p.status!=='lost';}).map(function(p){ return '<option value="'+p.id+'"'+((a.jobId===p.id||(job&&job.id===p.id))?' selected':'')+'>'+((p.autoPO||p.po)?('['+(p.autoPO||p.po)+'] '):'')+String(p.name||p.address||p.id).replace(/</g,'&lt;')+'</option>'; }).join('')+
-        '</select></div>'+
-        '<button class="_eaDetail" data-id="'+a.expId+'" style="width:100%;padding:10px;border-radius:10px;border:1px solid #2a4a7f;background:#13294a;color:#93c5fd;font-weight:700;font-size:13px;cursor:pointer;margin-top:10px;">\uD83D\uDD0D View details / receipt</button>'+
-        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">'+
-          '<button class="_eaApprove" data-id="'+a.expId+'" style="padding:12px;border-radius:10px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">\u2713 Approve \u2192 P&L</button>'+
-          '<button class="_eaReject" data-id="'+a.expId+'" style="padding:12px;border-radius:10px;border:1px solid #7f1d1d;background:#0a1628;color:#fca5a5;font-weight:700;font-size:13px;cursor:pointer;">Reject</button>'+
-        '</div></div>';
+      html+=expCard(a);
     });
     body.innerHTML=html;
     Array.prototype.forEach.call(body.querySelectorAll('._eaDetail'),function(b){ b.onclick=function(){ if(window._gcShowExpenseDetail) window._gcShowExpenseDetail(b.getAttribute('data-id')); }; });
@@ -142515,9 +142577,11 @@ function notHereYet(rec, list){
    window._setProjects), else window._setCustomers (that one is kept from the first time the CRM was drawn) */
 function setCust(fn){ return (typeof W.__gcSetCustomersNow === 'function' ? W.__gcSetCustomersNow : W._setCustomers)(fn); }
 /* the CRM's own list, read through its setter (nothing changes); the queue runs again once it is in */
-var probing = false, STAT = { writes: 0, applied: 0, waits: 0, refused: 0 };
+var probing = false, PROBED = 0, STAT = { writes: 0, applied: 0, waits: 0, refused: 0 };
 function probe(){
-  if (probing || (typeof W._setCustomers !== 'function' && typeof W.__gcSetCustomersNow !== 'function')) return; probing = true;
+  if (probing || (typeof W._setCustomers !== 'function' && typeof W.__gcSetCustomersNow !== 'function')) return;
+  if (Date.now() - PROBED < 5000) return; PROBED = Date.now();   /* patch APPRPHONESEC: with no customer list in yet, each look drew the CRM again, which asked for the next look: the page froze for good (after approving a bill). The queue runs when the list comes in. */
+  probing = true;
   try { setCust(function(prev){ probing = false; if (Array.isArray(prev) && prev.length && !LAST.customers) { LAST.customers = prev; kick(); } return prev; }); } catch (e) { probing = false; }
 }
 /* another part of the CRM may save the list from an older copy right after ours: what we added comes back
@@ -152461,6 +152525,11 @@ function shown(){
   });
   return list;
 }
+/* patch APPRPHONESEC: the same cards for the phone page in sections */
+var ALLM = null;
+window._gcAp2Cards = { html: card, wire: wire, sig: function(){ return lastSig; },
+  all: function(){ var c = C(); if(!c) return []; var k = c.all.length + '|' + c.loadedAt + '|' + lastSig; if(!(ALLM && ALLM.k === k)) ALLM = { k: k, v: c.all }; return ALLM.v; },
+  kept: function(){ var o = {}, have = {}; if(!Object.keys(kept).length) return o; items().forEach(function(x){ have[x.id] = 1; }); shown().forEach(function(x){ if(!have[x.id]) o[x.id] = x; }); return o; } };
 var AP2LIM = 20;
 function sectionHtml(dark){
   var list = shown(), n = items().length;
@@ -152518,6 +152587,7 @@ function hostOfficeStatus(){
 }
 function hostGreen(){
   var ov = tagged('green'); if(!ov || !ov.parentNode) return;
+  if(ov.__aps && window._gcApprPhoneSec){ window._gcApprPhoneSec.refresh(); return; }   /* patch APPRPHONESEC: the cards are in their type's group */
   var c = cardOf(ov); if(!c) return;
   place(c, c.children[2] || null, true, 'green');
   /* "You're all caught up!" is not true while customer e-mails wait */
@@ -152527,7 +152597,7 @@ function hostGreen(){
 /* the overlay a function just opened: the newest fixed body child that matches */
 function newest(test){
   var kids = document.body.children;
-  for(var i = kids.length - 1; i >= 0 && i >= kids.length - 8; i--){ var k = kids[i]; try{ if(getComputedStyle(k).position === 'fixed' && test(k)) return k; }catch(e){} }
+  for(var i = kids.length - 1; i >= 0 && i >= kids.length - 8; i--){ var k = kids[i]; try{ if(((k.style && k.style.position === 'fixed') || getComputedStyle(k).position === 'fixed') && test(k)) return k; }catch(e){} }   /* patch APPRPHONESEC: its own style first (no extra style pass over the page) */
   return null;
 }
 function wrapOpen(name, tag, test){
@@ -179274,10 +179344,17 @@ W._gcApprShared = { key: K, has: has, mark: mark, take: take, seen: seen, push: 
   }
   /* the APPROVE panel: a header with the same number + the To-Do approvals it did not list */
   function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function otherRow(x, i){ return '<div data-gc-appr-other="' + esc(x.id) + '" style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:12px;margin-bottom:9px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;"><div style="flex:1 1 180px;min-width:0"><div style="color:#fff;font-weight:700;font-size:13.5px;">' + esc(x.title) + '</div>' + (x.sub ? '<div style="color:#8fa8c4;font-size:12px;">' + esc(x.sub) + '</div>' : '') + '</div>' + (x.act && x.act.f ? '<button type="button" data-i="' + i + '" style="padding:9px 13px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:12.5px;cursor:pointer;">' + esc(x.act.l || 'Open') + '</button>' : '') + (x.act2 && x.act2.f ? '<button type="button" data-i2="' + i + '" style="padding:9px 13px;border-radius:8px;border:1px solid #dc2626;background:#fff;color:#b91c1c;font-weight:800;font-size:12.5px;cursor:pointer;">' + esc(x.act2.l) + '</button>' : '') + '</div>'; }
+  function wireOther(box, other, ov){
+      Array.prototype.forEach.call(box.querySelectorAll('button[data-i]'), function(bt){ bt.onclick = function(){ var x = other[+bt.getAttribute('data-i')]; try { ov.remove(); } catch (e) {} try { x.act.f(); } catch (e) {} }; });
+      Array.prototype.forEach.call(box.querySelectorAll('button[data-i2]'), function(bt){ bt.onclick = function(){ var x = other[+bt.getAttribute('data-i2')]; try { x.act2.f(); } catch (e) {} }; });   /* patch COICONF: the panel stays (Deny asks why on top) */
+  }
+  window._gcApprOther = { html: otherRow, wire: wireOther };   /* patch APPRPHONESEC */
   function decorate(){
-    var cards = Array.prototype.filter.call(document.querySelectorAll('body > div'), function(ov){ return ov.style && ov.style.position === 'fixed' && /My Approvals/.test((ov.firstElementChild && ov.firstElementChild.textContent || '').slice(0, 200)); });
+    var cards = Array.prototype.filter.call(document.querySelectorAll('body > div'), function(ov){ return ov.style && ov.style.position === 'fixed' && (ov.__aps || /My Approvals/.test((ov.firstElementChild && ov.firstElementChild.textContent || '').slice(0, 200))); });
     cards.forEach(function(ov){
       var card = ov.firstElementChild; if (!card) return;
+      if (ov.__aps && window._gcApprPhoneSec) { window._gcApprPhoneSec.refresh(); return; }   /* patch APPRPHONESEC */
       var set = current();
       var head = card.querySelector('[data-gc-appr-total]');
       var htxt = set.total + ' to approve' + (set.tip ? ' — ' + set.tip : '');
@@ -179290,9 +179367,8 @@ W._gcApprShared = { key: K, has: has, mark: mark, take: take, seen: seen, push: 
       if (!box) { box = document.createElement('div'); box.setAttribute('data-gc-appr-other-box', ''); var cl = Array.prototype.filter.call(card.children, function(x){ return x.tagName === 'BUTTON' && /^Close$/.test(x.textContent.trim()); })[0]; card.insertBefore(box, cl || null); }
       box.__sig = sig;
       box.innerHTML = '<div style="color:#f59e0b;font-weight:800;font-size:14px;margin:12px 0 8px;">✅ Other approvals (' + other.length + ')</div>'
-        + other.map(function(x, i){ return '<div data-gc-appr-other="' + esc(x.id) + '" style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:12px;margin-bottom:9px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;"><div style="flex:1 1 180px;min-width:0"><div style="color:#fff;font-weight:700;font-size:13.5px;">' + esc(x.title) + '</div>' + (x.sub ? '<div style="color:#8fa8c4;font-size:12px;">' + esc(x.sub) + '</div>' : '') + '</div>' + (x.act && x.act.f ? '<button type="button" data-i="' + i + '" style="padding:9px 13px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:12.5px;cursor:pointer;">' + esc(x.act.l || 'Open') + '</button>' : '') + (x.act2 && x.act2.f ? '<button type="button" data-i2="' + i + '" style="padding:9px 13px;border-radius:8px;border:1px solid #dc2626;background:#fff;color:#b91c1c;font-weight:800;font-size:12.5px;cursor:pointer;">' + esc(x.act2.l) + '</button>' : '') + '</div>'; }).join('');   /* patch COICONF: + a second action (✕ Deny) */
-      Array.prototype.forEach.call(box.querySelectorAll('button[data-i]'), function(bt){ bt.onclick = function(){ var x = other[+bt.getAttribute('data-i')]; try { ov.remove(); } catch (e) {} try { x.act.f(); } catch (e) {} }; });
-      Array.prototype.forEach.call(box.querySelectorAll('button[data-i2]'), function(bt){ bt.onclick = function(){ var x = other[+bt.getAttribute('data-i2')]; try { x.act2.f(); } catch (e) {} }; });   /* patch COICONF: the panel stays (Deny asks why on top) */
+        + other.map(otherRow).join('');   /* patch COICONF: + a second action (✕ Deny) */
+      wireOther(box, other, ov);
     });
   }
   var NS = window.__GC_NATIVE_SETINTERVAL__ || setInterval;
@@ -180463,7 +180539,7 @@ function wrapDecide(){
     if (approve) {
       var r = check(invId);
       if (r.ok && r.warnings.length) { flag(invId, r); toast(r.warnings[0].replace(/ — .*$/, '') + ' — approved anyway.'); }
-      if (!r.ok) { /* patch PAYFAST: the window first, the flag saved after it is on screen */ (function(id0, r0){ later(function(){ var rw = rowOf(id0); if (rw && rw.payOverride) return; flag(id0, r0); }, 500); })(invId, r); var self = this, args = arguments; stopWindow(invId, r, 'approval', function(n){ f.call(self, invId, true, s(note) || ('Pay check overridden: ' + n)); try { if (W.__GC_REFRESH_UI__) later(W.__GC_REFRESH_UI__, 60); } catch (e) {} }); return false; }
+      if (!r.ok) { /* patch PAYFAST: the window first, the flag saved after it is on screen */ (function(id0, r0){ later(function(){ var rw = rowOf(id0); if (rw && rw.payOverride) return; flag(id0, r0); }, 500); })(invId, r); var self = this, args = arguments; stopWindow(invId, r, 'approval', function(n){ f.call(self, invId, true, s(note) || ('Pay check overridden: ' + n)); try { if (W._gcApprPhone) W._gcApprPhone.record('sub', invId, { status: 'pm_approved', pmDecidedBy: me(), pmDecidedAt: Date.now(), decidedBy: me() }); W.dispatchEvent(new Event('gc-approvals-changed')); } catch (e) {}   /* patch APPRPHONESEC */ try { if (W.__GC_REFRESH_UI__) later(W.__GC_REFRESH_UI__, 60); } catch (e) {} }); return false; }
     }
     return f.apply(this, arguments);
   };
@@ -186385,6 +186461,7 @@ function age(r, now){ return r.since > 1420070400000 && r.since <= now + 60000 ?
 /* the old APPROVE panel, opened at one card (sub invoices, invoices to sign off, old e-mail queue) */
 function panelAt(sel){
   if (!call('_gcOpenPmApprovals')) return;
+  try { if (W._gcApprPhoneSec) W._gcApprPhoneSec.reveal(sel); } catch (e) { warn(e); }   /* patch APPRPHONESEC: on the phone its group opens */
   var n = 0;
   (function find(){
     var el = null; try { el = D.querySelector(sel); } catch (e) {}
@@ -187281,8 +187358,9 @@ function tabHtml(){
       : '<button type="button" class="apx-b op" data-apx-bulk="routine">☐ Select all routine (' + routineN + ')</button>' + (selN ? '<button type="button" class="apx-b op" data-apx-bulk="none">Clear (' + selN + ')</button>' : '') + '<button type="button" class="apx-b go" data-apx-bulk="ask"' + (selN ? '' : ' disabled') + '>✅ Approve selected (' + selN + ')</button>')
     + '</div>';
   var lim = UI.lim || 25;   /* patch TODOPERF: the first 25, then "Show more" */
-  var slimH = ''; try { if (!UI.f && !UI.job && !UI.kind && !UI.pm && W._gcApprSlim && W._gcApprSlim.on()) slimH = W._gcApprSlim.tabHtml(sc, rows, list, now, function(r){ return rowHtml(r, now, 'tab'); }, lim); } catch (e) { warn(e); slimH = ''; }   /* patch APPRSLIM: Only you / Shared, a group per type */
-  if (slimH) h += slimH; else
+  var slimL = '', slimH = ''; try { if (!UI.f && !UI.job && !UI.kind && !UI.pm && W._gcApprSlim && W._gcApprSlim.on()) slimH = W._gcApprSlim.tabHtml(sc, rows, list, now, function(r){ return rowHtml(r, now, 'tab'); }, lim); } catch (e) { warn(e); slimH = ''; }   /* patch APPRSLIM: Only you / Shared, a group per type */
+  if (!slimH && list.length) { try { if (W._gcApprSlim && W._gcApprSlim.listHtml) slimL = W._gcApprSlim.listHtml(UI.f || 'x', list, function(r){ return rowHtml(r, now, 'tab'); }, lim); } catch (e) { warn(e); slimL = ''; } }   /* patch APPRPHONESEC: All, Waiting on a PM …: a group per type */
+  if (slimH || slimL) h += slimH || slimL; else
   h += list.length ? '<div class="apx-list">' + (ROWH = list.slice(0, lim).map(function(r){ return { k: r.key, h: rowHtml(r, now, 'tab') }; })).map(function(o){ return '<div class="apx-ri" data-ri="' + esc(o.k) + '" style="display:contents">' + o.h + '</div>'; }).join('')   /* APPRFAST2: one wrapper per card */ + '</div>' + (list.length > lim ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (list.length - lim) + ')</button>' : '')
     : '<div class="apx-empty">' + (!UI.f ? '✓ Nothing is waiting on ' + (sc.preview ? 'them' : 'you') + ' right now.' : UI.f === 'office' ? '✓ Nothing is escalated to the office right now (an approval goes up after 24 hours with no answer).' : 'Nothing here.') + '</div>'   /* patch BTNFIX: Escalated says what it shows */;
   if (sc.kind === 'admin' && !sc.preview && !UI.f && !slimH) { var pmc = sortRows(rows.filter(function(r){ return r.step === 'pm' && !r.mine && !r.pmOpt && !PEND[r.key]; })); if (pmc.length) h += '<details class="apx-pmc" data-apx-pmc="1"><summary>👀 PM approvals (' + pmc.length + ') <span style="font-weight:400;font-size:12.5px">— waiting on the job’s PM / APM / super; you may act on any</span></summary>' + pmc.slice(0, 40).map(function(r){ return rowHtml(r, now, 'tab'); }).join('') + '</details>'; }   /* patch APPRTRUST: owners see PM cards only here, collapsed */
@@ -187640,7 +187718,8 @@ css.textContent = ''
 
 W._gcAPX = { rows: function(){ return build().rows.map(function(r){ return { key: r.key, src: r.src, kind: r.kindL, title: r.title, job: r.job, pid: r.pid, step: r.step, waits: r.waits, mine: r.mine, escalated: r.escalated, amount: r.amount, approve: !!r.approve, doc: !!r.doc, pmOpt: !!r.pmOpt }; }); },
   state: function(){ var B = build(), set = theSet(); return { scope: B.scope, mine: B.rows.filter(function(r){ return r.mine; }).length, total: B.rows.length, setTotal: set ? set.total : null, ui: UI }; },
-  open: open, draw: function(){ fresh(); tick(true); }, recent: function(){ return recent(scope(), Date.now()); }, kindLabel: kindLabel };   /* patch APPRHIST */
+  open: open, lite: function(x, now){ return { kindL: kindLabel(x.kind), title: s(x.title) || (kindLabel(x.kind) + (x.to ? ' to ' + s(x.to) : '')), escalated: escalatedQ(x, now), chain: arr(x.approvals).length > 1, since: Date.parse((x.step === 'admin' ? x.adminSince : '') || x.createdAt || x.updatedAt || 0) || 0 }; },   /* patch APPRPHONESEC */
+  draw: function(){ fresh(); tick(true); }, recent: function(){ return recent(scope(), Date.now()); }, kindLabel: kindLabel };   /* patch APPRHIST */
 try { console.log('[GC] 📋 Approvals tab + To-Do pin (patch APX): _gcAPX.state()'); } catch (e) {}
 })();
 </script>
@@ -224778,7 +224857,7 @@ function autoField(){
 
 /* ── when to look again: the CRM's data object is rebuilt (React), on / offline, back to the app, a closing panel ── */
 var pend = null;
-function soon(){ if (pend) return; pend = later(function(){ pend = null; try { admSection(); wrapPicker(); hookApprovals(); autoField(); setOn(); backField(); if (inField()) { render(false); paintTabs(); } ccRetry(); } catch (e) {} }, (!autoDone && D.documentElement.classList.contains('gc-boot-field')) ? 0 : 350); } /* patch FIELDBOOT */
+function soon(){ if (pend) return; pend = later(function(){ pend = null; try { admSection(); wrapPicker(); hookApprovals(); autoField(); setOn(); backField(); if (inField()) { if (!(W._gcApprPhoneSec && W._gcApprPhoneSec.covers())) render(false); paintTabs(); }   /* patch APPRPHONESEC: the Home is not built again under the Approvals page */ ccRetry(); } catch (e) {} }, (!autoDone && D.documentElement.classList.contains('gc-boot-field')) ? 0 : 350); } /* patch FIELDBOOT */
 (function(){
   var prev = W.__gcCrmBox;
   W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; soon(); return r; };
@@ -239084,7 +239163,7 @@ function wrapFns(){
   var f = W._gcPmDecideSub;
   if (typeof f === 'function' && !f.__gcApprPhone) {
     var w = function(invId, approve){ var r = f.apply(this, arguments);
-      try { if (approve !== false && person()) { var t = Date.now(), who = me(); record('sub', invId, { status: 'pm_approved', pmDecidedBy: who, pmDecidedAt: t, decidedBy: who }); } } catch (e) { warn(e); }
+      try { if (approve !== false && r !== false && person()) { var t = Date.now(), who = me(); record('sub', invId, { status: 'pm_approved', pmDecidedBy: who, pmDecidedAt: t, decidedBy: who }); } } catch (e) { warn(e); }
       return r; };
     try { Object.keys(f).forEach(function(x){ w[x] = f[x]; }); } catch (e) {}
     w.__gcApprPhone = true; W._gcPmDecideSub = w;
@@ -291288,9 +291367,9 @@ function kindOf(L){
   return '';
 }
 function layers(){ return Array.prototype.filter.call(D.body ? D.body.children : [], function(e){ return e.matches && e.matches(LAYER) && shown(e); }); }
-function topLayer(){
+function topLayer(L){
   var best = null, bz = -1e9;
-  layers().forEach(function(e){ var z = parseInt(cs(e).zIndex, 10); if (isNaN(z)) z = 0; if (z >= bz) { bz = z; best = e; } });
+  (L || layers()).forEach(function(e){ var z = parseInt(cs(e).zIndex, 10); if (isNaN(z)) z = 0; if (z >= bz) { bz = z; best = e; } });
   return best;
 }
 function refresh(){
@@ -291298,19 +291377,20 @@ function refresh(){
     if (!app() || !D.body) { if (H.hasAttribute('data-pt-top')) H.removeAttribute('data-pt-top'); return; }
     css();
     var now = Date.now();
-    layers().forEach(function(L){
+    var L0 = layers(), T0 = topLayer(L0);   /* patch APPRPHONESEC: the pages are measured once, before the marks below (each look after a mark styled the whole page again) */
+    L0.forEach(function(L){
       var k = kindOf(L);
       if (!k && !TAP.done && TAP.t && L.__ptAdded && L.__ptAdded >= TAP.at && L.__ptAdded - TAP.at < 2500 && L.id !== '_gcJobDash') { k = TAP.t; TAP.done = true; }   /* the page a tab tap opened */
       if (k && L.getAttribute('data-pt-tab') !== k) { L.setAttribute('data-pt-tab', k); PT.marked++; }
       /* a tab page closes by tapping another tab: its own Close / ✕ buttons (left from when it was a pop-up) are not shown */
-      if (k && L.id !== '_gcJobPick') Array.prototype.forEach.call(L.querySelectorAll('button'), function(x){ if (!x.classList.contains('gc-pt-x') && !x.closest('.gc-pu-bar') && /^(close|✕|×|done)$/i.test(txt(x))) x.classList.add('gc-pt-x'); });
+      if (k && L.id !== '_gcJobPick') Array.prototype.forEach.call(L.querySelectorAll('button'), function(x){ if (!x.classList.contains('gc-pt-x') && x.textContent.length < 40 && !x.closest('.gc-pu-bar') && /^(close|✕|×|done)$/i.test(txt(x))) x.classList.add('gc-pt-x'); });
       /* no band: a tab page whose header bar (with the status-bar inset in it) is at its top starts at the top */
       if (k && L.id !== '_gcJobPick' && L.querySelector(':scope > .gc-pu-bar, :scope > .in > .gc-pu-bar, :scope > .in > .hd') && L.style.getPropertyValue('padding-top') !== '0px') { L.style.setProperty('padding-top', '0px', 'important'); PT.unpad++; }
     });
     if (!TAP.done && now - TAP.at > 2500) TAP.done = true;
     /* the inset twice: PHONEUI padded the page before it got its own header bar (which carries the inset) */
     Array.prototype.forEach.call(D.querySelectorAll('body > .gc-pu-page[data-gc-pu-bar][data-gc-sa]'), function(L){ if (L.style.getPropertyValue('padding-top') && L.style.getPropertyValue('padding-top') !== '0px') { L.style.removeProperty('padding-top'); PT.unpad++; } });
-    var T = topLayer(), k = T ? s(T.getAttribute('data-pt-tab')) : '';
+    var T = T0 && T0.isConnected ? T0 : topLayer(), k = T ? s(T.getAttribute('data-pt-tab')) : '';
     if (k) { if (H.getAttribute('data-pt-top') !== k) H.setAttribute('data-pt-top', k); if (H.getAttribute('data-pt-tab') !== k) H.setAttribute('data-pt-tab', k); }
     else if (H.hasAttribute('data-pt-top')) H.removeAttribute('data-pt-top');
     if (!H.hasAttribute('data-pt-tab')) H.setAttribute('data-pt-tab', 'home');
@@ -322447,8 +322527,9 @@ function settle(){
           }
         }
       }
-      Array.prototype.forEach.call(sec.querySelectorAll('._ap2Card[data-id]'), function(c){ try { compact(c); } catch (e) { warn(e); } });
     }
+    /* patch APPRPHONESEC: the cards sit in groups by type there (no single list) */
+    var cards = sec || card.querySelector('.aps-secs'); if (cards) Array.prototype.forEach.call(cards.querySelectorAll('._ap2Card[data-id]'), function(c){ try { compact(c); } catch (e) { warn(e); } });
     /* the focused button: back where it was after a redraw */
     if (FOCUS && (D.activeElement === D.body || !D.activeElement) && Date.now() - FOCUS.at < 60000) {
       var fc = p.querySelector('._ap2Card[data-id="' + FOCUS.id.replace(/["\\]/g, '\\$&') + '"]'), fb = fc && FOCUS.cls && fc.querySelector('.' + FOCUS.cls);
@@ -324908,9 +324989,20 @@ function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function crm(){ return W._crm || {}; }
-function projects(){ return arr(crm().projects); }
-function invOf(id){ id = s(id); return arr(crm().invoices).filter(function(iv){ return s(iv.id) === id; })[0] || null; }
-function queue(){ try { return arr(JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]')); } catch (e) { return []; } }
+var PJ = { l: null, n: -1, at: 0, v: null };
+function projects(){ var l = crm().projects, t = Date.now(); if (PJ.l === l && l && PJ.n === l.length && t - PJ.at < 1000) return PJ.v; PJ = { l: l, n: l ? l.length : -1, at: t, v: arr(l) }; return PJ.v; }   /* patch APPRPHONESEC: one list for a whole page of cards */
+var IXI = { l: null, n: -1, m: null };   /* patch APPRPHONESEC: where each invoice is, once per list (it was read end to end for every card) */
+function invOf(id){
+  id = s(id); var l = crm().invoices; if (!id || !Array.isArray(l)) return null;
+  for (var k = 0; k < 2; k++) {
+    if (k || IXI.l !== l || IXI.n !== l.length) { IXI = { l: l, n: l.length, m: new Map() }; l.forEach(function(iv, i){ var j = iv && typeof iv === 'object' ? s(iv.id) : ''; if (j && !IXI.m.has(j)) IXI.m.set(j, i); }); }
+    var p = IXI.m.get(id), x = p == null ? null : l[p]; if (x && s(x.id) === id) return x;
+    if (p == null && !k && IXI.miss === l.length) return null; if (k) IXI.miss = l.length;
+  }
+  return null;
+}
+var QC = { r: 0, v: null };
+function queue(){ var r = null; try { r = localStorage.getItem('gc_sub_approvals'); } catch (e) {} if (QC.r !== r || !QC.v) { var v = []; try { v = arr(JSON.parse(r || '[]')); } catch (e) {} QC = { r: r, v: v }; } return QC.v; }   /* patch APPRPHONESEC: read again only when it changed (with 110 bills waiting the phone's Home stood still 2 s each time) */
 function rowOf(id){ id = s(id); return queue().filter(function(a){ return s(a.invId) === id || s(a.id) === id; })[0] || null; }
 function me(){ try { var u = W._gcMeNow; if (u && u.name) return s(u.name); } catch (e) {} try { return s(localStorage.getItem('grayco_user')) || 'office'; } catch (e) { return 'office'; } }
 function toast(t){ try { if (typeof W._gcToast === 'function') return W._gcToast(t); } catch (e) {} try { var d = D.createElement('div'); d.textContent = t; d.setAttribute('role', 'status'); d.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#7f1d1d;color:#fff;padding:10px 16px;border-radius:10px;z-index:100300;font:14px system-ui;max-width:90vw'; D.body.appendChild(d); (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ d.remove(); }, 4200); } catch (e) {} }
@@ -340829,8 +340921,18 @@ var W = window; if (W._gcSubInvJob) return;
 function s(v){ return v == null ? '' : String(v); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 function crm(){ return W._crm || {}; }
-function invOf(id){ id = s(id); return arr(crm().invoices).filter(function(iv){ return iv && s(iv.id) === id; })[0] || null; }
-function rowOf(id){ id = s(id); var q = []; try { q = arr(JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]')); } catch (e) {} return q.filter(function(a){ return a && (s(a.invId) === id || s(a.id) === id); })[0] || null; }
+var IXI = { l: null, n: -1, m: null }, QC = { r: 0, v: null };   /* patch APPRPHONESEC: where each invoice is, once per list; the bills read again only when they changed (both were read once per card) */
+function invOf(id){
+  id = s(id); var l = crm().invoices; if (!id || !Array.isArray(l)) return null;
+  for (var k = 0; k < 2; k++) {
+    if (k || IXI.l !== l || IXI.n !== l.length) { IXI = { l: l, n: l.length, m: new Map() }; l.forEach(function(iv, i){ var j = iv ? s(iv.id) : ''; if (j && !IXI.m.has(j)) IXI.m.set(j, i); }); }
+    var p = IXI.m.get(id), x = p == null ? null : l[p]; if (x && s(x.id) === id) return x;
+    if (p == null && !k && IXI.miss === l.length) return null; if (k) IXI.miss = l.length;
+  }
+  return null;
+}
+function subQ(){ var r = null; try { r = localStorage.getItem('gc_sub_approvals'); } catch (e) {} if (QC.r !== r || !QC.v) { var v = []; try { v = arr(JSON.parse(r || '[]')); } catch (e) {} QC = { r: r, v: v }; } return QC.v; }
+function rowOf(id){ id = s(id); return subQ().filter(function(a){ return a && (s(a.invId) === id || s(a.id) === id); })[0] || null; }
 function projOf(pid){ pid = s(pid); return pid ? arr(crm().projects).filter(function(p){ return p && s(p.id) === pid; })[0] || null : null; }
 function SJ(){ return W._gcSubJobs || null; }
 /* → { subId, pid, sub, on: true|false|null, typed } — on = null when it can't be told */
@@ -346462,6 +346564,7 @@ function phoneBlock(){
   for (var i = 0; i < pills.length; i++) if (pills[i].getClientRects().length) { pill = pills[i]; break; }
   var box = D.getElementById('gc-lq-notices');
   if (!pill) return;
+  if (W._gcApprPhoneSec && W._gcApprPhoneSec.own(pill.closest('body > *'))) { if (box) box.remove(); return; }   /* patch APPRPHONESEC: they are the page's "Notices" group */
   var l = list(), sig = l.map(function(x){ return x.id + x.title + x.sub; }).join('|');
   if (!l.length) { if (box) box.remove(); return; }
   if (box && box.previousElementSibling === pill && box.__sig === sig) return;
@@ -346532,16 +346635,18 @@ function officeKind(x){ try { return !!(W._gcApOfficeKind && W._gcApOfficeKind(x
 function descOf(e, M){
   var id = s(e && e.id), m, c = { key: id, id: id, title: s(e && e.title), since: 0 };
   if ((m = /^ap2:(.+)$/.exec(id))) { var x = M.q[m[1]]; if (x) { c.kind = s(x.kind); c.pid = s(x.jobId || x.pid); c.pm = s(x.pm); c.since = ms(x.createdAt); c.to = s(x.to); c.meta = x.meta; } c.noRoute = true; c.shared = !!(x && officeKind(x)); return c; }
-  if ((m = /^sub:(.+)$/.exec(id))) { var a = lsList('gc_sub_approvals').filter(function(z){ return z && (s(z.id) === m[1] || s(z.invId) === m[1]); })[0]; c.kind = 'sub_invoice'; c.to = m[1]; if (a) { c.pid = s(a.pid); c.pm = s(a.pmName); c.since = ms(a.createdAt || a.enteredAt || a.at || a.updatedAt); c.sub = s(a.sub || a.subName); c.title = c.title || s(a.desc); } return c; }
-  if ((m = /^exp:(.+)$/.exec(id))) { var b = lsList('gc_expense_approvals').filter(function(z){ return z && (s(z.expId) === m[1] || s(z.id) === m[1]); })[0]; c.kind = 'expense'; c.to = m[1]; if (b) { c.pid = s(b.jobId || b.pid); c.pm = s(b.pm); c.since = ms(b.enteredAt || b.createdAt || b.updatedAt); } return c; }
+  if ((m = /^sub:(.+)$/.exec(id))) { var a = M.sub[m[1]]; c.kind = 'sub_invoice'; c.to = m[1]; if (a) { c.pid = s(a.pid); c.pm = s(a.pmName); c.since = ms(a.createdAt || a.enteredAt || a.at || a.updatedAt); c.sub = s(a.sub || a.subName); c.title = c.title || s(a.desc); } return c; }
+  if ((m = /^exp:(.+)$/.exec(id))) { var b = M.exp[m[1]]; c.kind = 'expense'; c.to = m[1]; if (b) { c.pid = s(b.jobId || b.pid); c.pm = s(b.pm); c.since = ms(b.enteredAt || b.createdAt || b.updatedAt); } return c; }
   if ((m = /^inv:(.+)$/.exec(id))) { var iv = M.inv[m[1]]; c.kind = 'invoice_signoff'; c.to = m[1]; if (iv) { c.pid = s(iv.pid); c.since = ms(iv.createdAt || iv.created || iv.date || iv.updatedAt); } return c; }
-  if ((m = /^eq:(.+)$/.exec(id))) { var q = lsList('gc_email_queue').filter(function(z){ return z && s(z.id) === m[1]; })[0]; c.kind = 'customer_email'; if (q) { c.pid = s(q.pid); c.since = ms(q.createdAt || q.created || q.at); c.to = s(q.to); } return c; }
+  if ((m = /^eq:(.+)$/.exec(id))) { var q = M.eq[m[1]]; c.kind = 'customer_email'; if (q) { c.pid = s(q.pid); c.since = ms(q.createdAt || q.created || q.at); c.to = s(q.to); } return c; }
   if ((m = /^td:(.+)$/.exec(id))) { var it = M.td[m[1]]; if (it) { c.pid = s(it.pid); c.since = ms(it.created || it.at || it.since); c.kind = s(it.kind || it.cat2 || ''); }
     var lm = /^hot1:asg:(.+)$/.exec(m[1]); if (lm) { c.lead = M.lead[lm[1]] || null; c.kind = 'lead_assign'; } return c; }
   c.kind = s(e && e.kind) || id.split(':')[0]; c.since = ms(e && (e.since || e.createdAt)); return c;
 }
 function maps(){
-  var M = { q: {}, inv: {}, td: {}, lead: {} };
+  var M = { q: {}, inv: {}, td: {}, lead: {}, sub: {}, exp: {}, eq: {} };
+  function ix(o, l, ks){ l.forEach(function(x){ if (x) ks.forEach(function(k){ var i = s(x[k]); if (i && !o[i]) o[i] = x; }); }); }   /* patch APPRPHONESEC: one pass, not one scan per card */
+  ix(M.sub, lsList('gc_sub_approvals'), ['id', 'invId']); ix(M.exp, lsList('gc_expense_approvals'), ['expId', 'id']); ix(M.eq, lsList('gc_email_queue'), ['id']);
   queue().forEach(function(x){ if (x && x.id) M.q[s(x.id)] = x; });
   arr(crm().invoices).forEach(function(x){ if (x && x.id) M.inv[s(x.id)] = x; });
   td2().forEach(function(x){ if (x && x.key) M.td[s(x.key)] = x; });
@@ -346596,6 +346701,30 @@ function wrap(){
 }
 /* ── the tab: Only you / Shared, a group per type ── */
 function rowCard(r){ return { key: s(r.key).replace(/#\d+$/, ''), kind: s(r.kind) === 'todo' ? '' : s(r.kind), title: s(r.title) + ' ' + s(r.kindL), pid: s(r.pid), pm: s(r.pm), since: +r.since || 0, shared: !!(r.escalated || r.pmOpt || (r.chain && /→/.test(r.chain))), noRoute: true, row: r }; }
+/* patch APPRPHONESEC: the same sections for the phone's My Approvals page — an entry of the ONE set → the card the tab's rows become (rowCard) */
+function extras(w, now){ var m = {}, sc = { kind: w.role === 'admin' || w.role === 'office' ? w.role : 'pm', pm: w.name }; arr(W._gcApxExtra).forEach(function(f){ try { arr(f(sc, now)).forEach(function(r){ if (r && r.drop) m[s(r.drop)] = r; if (r && r.key) m[s(r.key)] = r; }); } catch (e) {} }); return m; }
+var OWN = { sub: ['sub_invoice', 'Sub invoice'], inv: ['invoice_signoff', 'Invoice to sign off'], eq: ['email', 'E-mail'], exp: ['expense', 'Expense'] };
+function secCard(e, M, X, now){
+  var id = s(e.id), m = /^(ap2|sub|inv|eq|exp|nt):(.*)$/.exec(id), key = m ? id : 'td:' + id.replace(/^td:/, ''), x = X[key];
+  if (x) return Object.assign(rowCard(x), { id: id, e: e });
+  var d = descOf(e, M), k = m && m[1], o = OWN[k], c = { key: key, id: id, e: e, kind: o ? o[0] : '', title: s(e.title) + ' ' + (o ? o[1] : 'To-Do approval'), pid: d.pid, pm: d.pm, since: d.since, shared: false, noRoute: true };
+  if (k === 'exp') { var b = M.exp[m[2]]; c.shared = !!(b && b.status === 'escalated'); }
+  if (k === 'ap2') { var q = M.q[m[2]]; if (q) { var l = W._gcAPX && W._gcAPX.lite ? W._gcAPX.lite(q, now) : {}; c.kind = s(q.kind); c.title = (s(l.title) || c.title) + ' ' + s(l.kindL); c.shared = !!(l.escalated || l.chain); c.since = +l.since || c.since; } }
+  return c;
+}
+function sections(list){
+  var C = K(), w = who(), now = Date.now(), M = maps(), X = extras(w, now), ov = false, cards = [];
+  arr(list).forEach(function(e){ if (s(e.id) === OVK) { ov = true; return; } cards.push(secCard(e, M, X, now)); });
+  var o = C.slim(cards, { name: w.name, email: w.email, role: w.role }, { users: [], projects: [] }, now, { noTidy: true });
+  function mark(d){ return Object.assign({}, d, { e: d.__e || null }); }
+  return { only: C.groupByType(o.only), shared: C.groupByType(o.shared), over: ov ? S.overdue.map(mark) : [], overLine: ov ? C.overdueLine(S.overdue) : '', away: w.role === 'admin' && !w.preview ? S.away.map(mark) : [] };
+}
+/* … and for the tab's other lists (All, Waiting on a PM, a job, a kind …): one group per type, closed to start when there are many */
+function listHtml(id, list, rowFn, lim){
+  LEFT = lim || 25; CARDS = {};
+  var h = '<div class="apx-slim apx-slim-f"><div class="slim-sec">' + groupsH('f-' + (id || 'x'), arr(list).map(rowCard), rowFn, list.length <= 25) + '</div></div>';
+  NEXT = { skel: h, cards: CARDS }; return fill(h, CARDS);
+}
 /* each card in its own wrapper: the skeleton (sections, groups, counts) and the cards are kept apart so a redraw replaces only the
    cards that changed (a Note being typed keeps its box) — the tab's own card-by-card patching, for the sections */
 var CARDS = {}, NEXT = null;
@@ -346611,12 +346740,12 @@ function patch(a, b){
 }
 /* at most `lim` cards drawn in all (the tab's own 25, then "Show more"); a group past that shows its header and count only */
 var LEFT = 0;
-function groupsH(sec, list, rowFn){
+function groupsH(sec, list, rowFn, def){
   var C = K();
   return C.groupByType(list).map(function(g){
-    var id = sec + ':' + g.type, op = S.open[id] !== false, n = op ? Math.min(g.rows.length, Math.max(0, LEFT)) : 0;
+    var id = sec + ':' + g.type, op = S.open[id] !== undefined ? !!S.open[id] : def !== false, n = op ? Math.min(g.rows.length, Math.max(0, LEFT)) : 0;
     LEFT -= n;
-    return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b></summary>'
+    return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (def === false ? ' data-slim-d="0"' : '') + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b></summary>'
       + (n ? '<div class="apx-list">' + g.rows.slice(0, n).map(function(c){ return ri(c.row, rowFn); }).join('') + '</div>' : '') + (op && g.rows.length > n ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (g.rows.length - n) + ')</button>' : '') + '</details>';
   }).join('');
 }
@@ -346654,11 +346783,12 @@ function css(){
     + '.slim-away{font:12.5px Inter,sans-serif;color:#64748b;padding:0 4px}';
   D.head.appendChild(st);
 }
-D.addEventListener('toggle', function(ev){ var t = ev.target, id = t && t.getAttribute && t.getAttribute('data-slim-g'); if (!id) return; var was = S.open[id] !== undefined ? !!S.open[id] : id !== 'sh:over'; S.open[id] = t.open;
+D.addEventListener('toggle', function(ev){ var t = ev.target, id = t && t.getAttribute && t.getAttribute('data-slim-g'); if (!id) return; var was = S.open[id] !== undefined ? !!S.open[id] : id !== 'sh:over' && t.getAttribute('data-slim-d') !== '0'; S.open[id] = t.open;
   if (t.open && !was) { try { setTimeout(function(){ try { W._gcAPX.draw(); } catch (e) {} }, 0); } catch (e) {} } }, true);   /* opened: draw its cards */
 W._gcApprSlim = {
   on: function(){ return !!K(); },
   tabHtml: function(sc, rows, list, now, rowFn, lim){ try { css(); return tabHtml(sc, rows, list, now, rowFn, lim); } catch (e) { warn(e); return ''; } },
+  sections: sections, listHtml: function(id, list, rowFn, lim){ try { css(); return listHtml(id, list, rowFn, lim); } catch (e) { warn(e); return ''; } },   /* patch APPRPHONESEC */
   patch: function(a, b){ try { return patch(a, b); } catch (e) { warn(e); return false; } },
   openGroup: function(id, on){ S.open[s(id)] = on !== false; },
   trim: trim, archived: function(){ return S.archived.slice(); }, overdue: function(){ return S.overdue.slice(); }, away: function(){ return S.away.slice(); },
@@ -346668,6 +346798,258 @@ wrap(); RI.call(W, wrap, 1500);
 try { console.log('[GC] ✅ Approvals: only-you / shared sections by type; routed cards leave the owner’s list until overdue (patch APPRSLIM)'); } catch (e) {}
 })();
 </script><!-- /APPRSLIM -->
+<script id="gc-patch-apprphonesec">
+/* __GC_PATCH_APPRPHONESEC__ — the phone's ✅ Approvals page in the same sections as the computer (tools/patch_APPRPHONESEC.py; owner 12/23: "approvals
+   needs to be grouped together in sections right so I can find what I need to approve easier, same as notifications was made to do, we can't
+   be overloading this CRM and making it freeze"). Only GrayCo Field on a phone (html.gc-pu-app); the computer's pop-up is as it was.
+   · "Only you" first, then "Shared"; inside each one fold-out group per type with its count. The types, the order and who decides are
+     apprslim-core.js (through window._gcApprSlim.sections) — no second set of rules here.
+   · On top: a search box (name, address, PO) and a row of type buttons (tap one: its group opens and comes up).
+   · More than 8 waiting: the groups start closed; else open. What the person opened stays open. The cards of a closed group are not
+     made; an open one shows 20, then "Show more". Only what changed is drawn again.
+   · Every card is the one from before (the same code draws and wires it): the ✅ queue cards (patch AP2), sub invoices, invoices to sign
+     off, old e-mails, expenses, and "Other approvals". What is counted in the badge is exactly what is listed.
+   · "N approvals overdue with others" folds out into its cards; what waits on the job's PM / the office is a closed line under Shared (not
+     in the badge); "Jobs still need a source" is a closed group at the bottom ("Setup & records").
+   No timer and no cloud call of its own: drawn by the page's own refresh and the gc-approvals-changed event.
+   Console: _gcApprPhoneSec.state()   Off: localStorage gc_apprphonesec_off = '1' */
+(function(W, D){
+'use strict';
+if (W._gcApprPhoneSec) return;
+var OFF = false; try { OFF = W.localStorage.getItem('gc_apprphonesec_off') === '1'; } catch (e) {}
+var H = D.documentElement, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, CT = W.__GC_NATIVE_CLEARTIMEOUT__ || W.clearTimeout;
+var PAGE = 20, FEW = 8;   /* cards drawn per group at a time; up to FEW waiting: every group starts open */
+var S = { open: {}, lim: {}, q: '', shut: {}, touched: false, def: true, draws: 0, looks: 0, cards: 0, ms: 0, max: 0 };
+var P = null;   /* the page now on screen: { ov, card, F, el … } */
+var MOD = null, IX = null;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function crm(){ return W._crm || {}; }
+function warn(e){ try { console.warn('[GC APPRPHONESEC]', e && e.message || e); } catch (x) {} }
+function el(tag, cls, t){ var e = D.createElement(tag); if (cls) e.className = cls; if (t != null) e.textContent = t; return e; }
+function on(){ return !OFF && H.classList.contains('gc-pu-app') && !!(W._gcApprSlim && W._gcApprSlim.sections && W._gcApprSlim.on()) && !!W._gcAp2Cards && !!W._gcApprOther && typeof W._gcApprovalCurrent === 'function'; }
+function live(){ return P && P.ov.isConnected ? P : null; }
+function own(ov){ return !!(ov && ov.__aps); }
+function txtLen(k){ var v = ''; try { v = W.localStorage.getItem(k) || ''; } catch (e) {} return v.length + ':' + v.slice(-40); }
+var LS = {};
+function list(k){ var r = null; try { r = W.localStorage.getItem(k); } catch (e) {} if (LS[k] && LS[k].r === r) return LS[k].v; var v = []; try { v = arr(JSON.parse(r || '[]')); } catch (e) {} LS[k] = { r: r, v: v }; return v; }   /* read again only when it changed */
+var OID = new WeakMap(), ON = 0; function oid(o){ if (!o || typeof o !== 'object') return 0; if (!OID.has(o)) OID.set(o, ++ON); return OID.get(o) + '.' + (o.length || 0); }
+
+/* ── what is waiting ── */
+function sig(set){
+  var p = [set.total, set.tip, W._gcAp2Cards.sig(), txtLen('gc_sub_approvals'), txtLen('gc_expense_approvals'), txtLen('gc_email_queue'), oid(crm().projects), oid(crm().invoices)];
+  Object.keys(set.groups || {}).forEach(function(g){ arr(set.groups[g]).forEach(function(e){ p.push(e && e.id, e && e.title, e && e.sub); }); });
+  return p.join('|');
+}
+function build(set, sg){
+  var es = [], seen = {}, by = {};
+  Object.keys(set.groups || {}).forEach(function(g){ arr(set.groups[g]).forEach(function(e){ if (e) es.push(e); }); });
+  var X = W._gcApprSlim.sections(es);   /* { only: [{ type, label, rows }], shared, over, overLine, away } — apprslim-core's */
+  function row(c){ var k = s(c.key), n = 2, b = k; while (seen[k]) k = b + '~' + n++; seen[k] = 1; return by[k] = { k: k, id: s(c.id), e: c.e || null, c: c }; }   /* the same id twice is counted twice, so it is listed twice */
+  function secOf(name, gs){ return arr(gs).map(function(g){ return { id: name + ':' + g.type, type: g.type, label: g.label, rows: g.rows.map(row) }; }); }
+  var m = { sig: sg, by: by, set: set, only: secOf('only', X.only), shared: secOf('shared', X.shared), over: null, away: null };
+  if (X.overLine) m.over = { id: 'over', label: X.overLine, one: true, rows: X.over.map(function(c){ return row(Object.assign({}, c, { key: 'o~' + c.key, id: c.key })); }) };
+  if (arr(X.away).length) m.away = { id: 'away', label: 'With the job’s PM or the office', rows: X.away.map(function(c){ return row(Object.assign({}, c, { key: 'w~' + c.key, id: c.key })); }) };
+  return m;
+}
+function count(gs){ return gs.reduce(function(n, g){ return n + g.rows.length; }, 0); }
+
+/* ── records by id, made once per change ── */
+function recs(){
+  var a = list('gc_sub_approvals'), b = list('gc_expense_approvals'), c = list('gc_email_queue'), iv = crm().invoices, q = W._gcAp2Cards.all(), pj = crm().projects;
+  if (IX && IX.a === a && IX.b === b && IX.c === c && IX.iv === iv && IX.q === q && IX.pj === pj && IX.n === arr(iv).length) return IX;
+  var X = { a: a, b: b, c: c, iv: iv, q: q, pj: pj, n: arr(iv).length, sub: {}, exp: {}, eq: {}, inv: {}, ap2: {}, job: {} };
+  a.forEach(function(x){ if (x) { [x.invId, x.id].forEach(function(i){ i = s(i); if (i && (!X.sub[i] || x.status === 'pending_pm')) X.sub[i] = x; }); } });
+  b.forEach(function(x){ if (x) { [x.expId, x.id].forEach(function(i){ i = s(i); if (i) X.exp[i] = x; }); } });
+  c.forEach(function(x){ if (x && x.id) X.eq[s(x.id)] = x; });
+  arr(iv).forEach(function(x){ if (x && x.type === 'client') X.inv[s(x.id)] = x; });
+  arr(q).forEach(function(x){ if (x) X.ap2[s(x.id)] = x; });
+  arr(pj).forEach(function(x){ if (x) X.job[s(x.id)] = x; });
+  return (IX = X);
+}
+function recOf(r, X){
+  var m = /^(sub|exp|eq|inv|ap2):([\s\S]*)$/.exec(r.id); if (!m) return null;
+  var k = m[1], x = X[k][m[2]] || X[k][m[2].replace(/^(expId|invId):/, '')] || null; return x ? { k: k, x: x } : null;
+}
+/* the card, drawn by the same code as before (F: the approval centre's own; AP2: the ✅ queue; the rest: "Other approvals") */
+function cardHtml(r, X){
+  var a = recOf(r, X), F = P.F;
+  if (a) { if (a.k === 'ap2') return W._gcAp2Cards.html(a.x); if (a.k === 'sub') return F.sub(a.x); if (a.k === 'inv') return F.inv(a.x); if (a.k === 'eq') return F.eq(a.x); return W._gcExpCard.html(a.x); }
+  return W._gcApprOther.html(r.e || { id: r.id, title: r.c.title || 'Approval' }, 0);
+}
+function cardWire(box, r, X){
+  var a = recOf(r, X), F = P.F;
+  if (a) { if (a.k === 'ap2') W._gcAp2Cards.wire(box); else if (a.k === 'exp') W._gcExpCard.wire(box, F.act, F.again); else F.wire(box); return; }
+  box.__one = [r.e || {}]; W._gcApprOther.wire(box, box.__one, P.ov);
+}
+
+/* ── drawing: keyed, only what changed ── */
+function sync(box, want){   /* box's children become `want`, moving as little as possible */
+  var i, keep = new Set(want), kids = Array.prototype.slice.call(box.children);
+  for (i = 0; i < kids.length; i++) if (!keep.has(kids[i])) kids[i].remove();
+  var at = box.firstElementChild;
+  for (i = 0; i < want.length; i++) { if (want[i] === at) at = at.nextElementSibling; else box.insertBefore(want[i], at); }
+}
+function set(e, t){ t = String(t); if (e.textContent !== t) e.textContent = t; }
+function isOpen(id){ if (S.q) return !S.shut[id]; if (S.open[id] !== undefined) return S.open[id]; return /^(only|shared):/.test(id) ? S.def : false; }
+function typing(box){ var a = D.activeElement; return !!(a && a !== box && box.contains(a) && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName)); }
+function drawCards(g, G, X, left){
+  var n = Math.min(g.rows.length, S.q ? left : (S.lim[g.id] || PAGE)), want = [], used = {}, kept = P.kept || (P.kept = W._gcAp2Cards.kept());
+  if (g.rows.some(function(r){ return /^exp:/.test(r.id); }) && !g.one && g.id !== 'away' && !S.q && P.F.expAll) { if (!G.exp) { G.exp = el('div', 'aps-ex'); P.F.expAll(G.exp); } var ne = g.rows.filter(function(r){ return /^exp:/.test(r.id); }).length, eb = G.exp.firstElementChild; if (eb) set(eb, '🧾 See the ' + ne + ' expense' + (ne === 1 ? '' : 's') + ' on one page'); want.push(G.exp); }
+  function put(r){
+    var c = G.cards[r.k], h = ''; used[r.k] = 1;
+    try { h = cardHtml(r, X); } catch (e) { warn(e); h = W._gcApprOther.html(r.e || { id: r.id, title: r.c.title || 'Approval' }, 0); }
+    if (!c) { c = G.cards[r.k] = el('div', 'aps-c'); c.setAttribute('data-aps-c', r.id); S.cards++; }
+    if (c.__h !== h && !typing(c)) { c.__h = h; c.innerHTML = h; try { cardWire(c, r, X); } catch (e) { warn(e); } }
+    else if (c.__one) c.__one[0] = r.e || c.__one[0];
+    want.push(c);
+  }
+  for (var i = 0; i < n; i++) put(g.rows[i]);
+  /* a card just answered keeps its place while it says so (✓ Approved · saved), then goes */
+  Object.keys(G.cards).forEach(function(k){ if (used[k]) return; var c = G.cards[k], id = /^ap2:(.+)$/.exec(c.getAttribute('data-aps-c')), x = id && kept[id[1]];
+    if (x && c.isConnected) { var h = W._gcAp2Cards.html(x); if (c.__h !== h) { c.__h = h; c.innerHTML = h; W._gcAp2Cards.wire(c); } var pv = c.previousElementSibling, j = pv ? want.indexOf(pv) : -1; want.splice(j + 1, 0, c); } else delete G.cards[k]; });
+  if (g.rows.length > n) { if (!G.more) { G.more = el('button', 'aps-more'); G.more.type = 'button'; G.more.setAttribute('data-aps-more', g.id); } set(G.more, 'Show more (' + (g.rows.length - n) + ')'); want.push(G.more); }
+  sync(G.box, want); return n;
+}
+function group(g, X, left){
+  var G = P.g[g.id];
+  if (!G) {
+    G = P.g[g.id] = { cards: {}, node: el('div', 'aps-g' + (g.one ? ' aps-over' : '')) }; G.node.setAttribute('data-aps-g', g.id);
+    G.head = el('button', 'aps-gh'); G.head.type = 'button'; G.head.appendChild(el('span', 'aps-car')); G.lab = el('span', 'aps-gl'); G.head.appendChild(G.lab); G.n = el('b', 'aps-gn'); if (!g.one) G.head.appendChild(G.n);
+    G.box = el('div', 'aps-gb'); G.node.appendChild(G.head); G.node.appendChild(G.box);
+  }
+  var op = isOpen(g.id), a = op ? 'true' : 'false'; set(G.lab, (g.one ? '⏰ ' : '') + g.label); set(G.n, g.n != null ? g.n : g.rows.length);
+  if (G.head.getAttribute('aria-expanded') !== a) G.head.setAttribute('aria-expanded', a);
+  var n = 0;
+  if (g.id === 'setup:src') { if (op) { if (!G.src || G.src !== g.key) { G.src = g.key; P.F.src.draw(G.box); } } else if (G.src) { G.src = null; G.box.textContent = ''; } }
+  else if (op) n = drawCards(g, G, X, left == null ? PAGE : left);
+  else if (G.box.firstChild) { G.cards = {}; G.box.textContent = ''; }   /* closed: no hidden cards */
+  G.drawn = n; return G.node;
+}
+function section(id, title, sub, gs, X, left){
+  var C = P.sec[id]; if (!C) { C = P.sec[id] = { node: el('div', 'aps-s') }; C.node.setAttribute('data-aps-sec', id); C.h = el('div', 'aps-sh'); C.h.appendChild(el('span', '', title + ' ')); C.b = el('b'); C.h.appendChild(C.b); C.sub = el('small'); C.h.appendChild(C.sub); C.box = el('div'); C.none = el('div', 'aps-none'); C.node.appendChild(C.h); C.node.appendChild(C.box); }
+  var cnt = gs.some(function(g){ return !g.uncounted && g.id !== 'setup:src'; }); C.b.style.display = cnt ? '' : 'none'; set(C.b, gs.reduce(function(n, g){ return n + (g.one ? 1 : g.uncounted || g.id === 'setup:src' ? 0 : g.rows.length); }, 0)); set(C.sub, sub);
+  var nodes = gs.map(function(g){ var nd = group(g, X, left && left.n); if (left) left.n = Math.max(0, left.n - P.g[g.id].drawn); return nd; });
+  if (!gs.length) { set(C.none, id === 'only' ? '✓ Nothing waits only on you.' : 'Nothing shared is waiting.'); nodes = [C.none]; }
+  sync(C.box, nodes); return C.node;
+}
+
+/* ── the search: name, address, PO, who, how much ── */
+function hay(r, X){
+  if (r.h) return r.h;
+  var a = recOf(r, X), x = a && a.x || {}, c = r.c || {}, m = x.meta || {}, p = X.job[s(x.pid || x.jobId || c.pid)] || {}, po = [p.autoPO, p.po].map(s).filter(Boolean);
+  return r.h = low([c.title, r.e && r.e.title, r.e && r.e.sub, W._gcApprSlimCore.TYPE_L[W._gcApprSlimCore.typeOf(c)], x.sub, x.subName, x.payee, x.vendor, x.desc, x.subject, x.to, x.jobName, x.client, x.invNum, x.amt, x.amount, m.name, m.address, x.pm, x.pmName,
+    p.name, p.client, p.customer, p.address, p.jobAddress, p.city, p.zip, p.pm, po.length ? 'po ' + po.join(' ') : ''].map(s).filter(Boolean).join(' '));
+}
+function finder(q, X){ var w = low(q).replace(/^#/, '').split(/\s+/).filter(Boolean); return function(r){ var h = hay(r, X); return w.every(function(k){ return h.indexOf(k) >= 0; }); }; }
+
+function paint(){
+  var p = live(); if (!p || !MOD) return;
+  p.kept = null; var t0 = performance.now(), m = MOD, X = recs(), only = m.only, shared = m.shared, over = m.over, away = m.away, left = null;
+  if (!S.touched) S.def = m.set.total <= FEW;   /* few: open. Settled with the first tap, so approving one never opens the rest */
+  if (S.q) { var f = finder(S.q, X), cut = function(gs){ return gs.map(function(g){ return Object.assign({}, g, { rows: g.rows.filter(f) }); }).filter(function(g){ return g.rows.length; }); }; only = cut(only); shared = cut(shared); over = over && cut([over])[0]; away = away && cut([away])[0]; left = { n: PAGE }; }
+  var sh = (over ? [over] : []).concat(shared); if (away) sh = sh.concat([Object.assign({}, away, { uncounted: true })]);
+  var admin = false; try { admin = p.F.admin(); } catch (e) {}
+  var secs = [];
+  if (S.q) { var nf = count(only) + count(shared) + (over ? over.rows.length : 0) + (away ? away.rows.length : 0); set(p.found, nf ? nf + ' found' : 'Nothing matches “' + S.q + '”.'); } p.found.style.display = S.q ? '' : 'none';
+  if (!S.q && !m.set.total) { secs.push(p.done); }
+  if (!S.q && m.set.total || only.length) secs.push(section('only', 'Only you', admin ? 'only you (an owner / admin) decide these' : 'only you decide these', only, X, left));
+  if (sh.length) secs.push(section('shared', 'Shared', 'others may decide these too', sh, X, left));
+  var src = S.q ? null : p.F.src.count(); if (src && src.n) { var gs = { id: 'setup:src', label: 'Jobs still need a source', n: src.n, key: src.key, rows: [] }; var ss = section('setup', 'Setup & records', 'nothing to approve here', [gs], X); secs.push(ss); }
+  sync(p.secs, secs);
+  /* the type buttons */
+  var by = {}; only.concat(shared).forEach(function(g){ by[g.type] = (by[g.type] || 0) + g.rows.length; });
+  var chips = W._gcApprSlimCore.TYPES.filter(function(t){ return by[t[0]]; }).map(function(t){ var c = p.chip[t[0]]; if (!c) { c = p.chip[t[0]] = el('button', 'aps-chip'); c.type = 'button'; c.setAttribute('data-aps-chip', t[0]); c.__b = el('b'); c.appendChild(D.createTextNode(t[1] + ' ')); c.appendChild(c.__b); } set(c.__b, by[t[0]]); return c; });
+  sync(p.chips, chips); p.chips.style.display = chips.length > 1 ? '' : 'none';
+  S.draws++; var ms = performance.now() - t0; S.ms = Math.round(ms * 10) / 10; if (ms > S.max) S.max = S.ms;
+}
+/* look again: draws only when something it shows changed */
+function refresh(force){
+  var p = live(); if (!p) return false;
+  try {
+    var st = W._gcApprovalCurrent(); if (!st || !st.groups) return true; S.looks++;
+    var sg = MOD && MOD.set === st && MOD.ap2 === W._gcAp2Cards.sig() && !force ? MOD.sig : sig(st);
+    if (MOD && MOD.sig === sg && p.sig === sg && !force) return true;
+    if (!MOD || MOD.sig !== sg) { MOD = build(st, sg); }
+    MOD.set = st; MOD.ap2 = W._gcAp2Cards.sig(); p.sig = sg; head(st); paint();
+  } catch (e) { warn(e); }
+  return true;
+}
+function head(st){ var h = P.pill, t = st.total + ' to approve' + (st.tip ? ' — ' + st.tip : ''); set(h, t); h.setAttribute('data-gc-appr-total', String(st.total)); h.style.display = st.total ? '' : 'none'; routine(); }
+function routine(){   /* "✅ All routine (N)": patch AUTO-DIGEST's own list and window */
+  var n = 0, A = W._gcAutoDigest; try { n = A && typeof A.routine === 'function' ? arr(A.routine()).length : 0; } catch (e) {}
+  var b = P.bar.querySelector('[data-gc-routine]'); if (!n) { if (b) b.remove(); return; }
+  if (!b) { b = el('button', 'aps-rt'); b.type = 'button'; b.setAttribute('data-gc-routine', '1'); b.onclick = function(e){ e.stopPropagation(); var l = arr(A.routine()); if (l.length && A.confirmAll) A.confirmAll(l); }; P.bar.insertBefore(b, P.hist); }
+  b.setAttribute('data-n', String(n)); b.title = 'Approve all routine (' + n + ')'; set(b, '✅ All routine (' + n + ')');
+}
+
+/* the approval centre's own render() hands the page over (F = its cards, its buttons) */
+function mount(ov, card, F){
+  if (P && P.ov === ov && P.card === card && card.contains(P.secs)) { P.F = F; refresh(true); return; }
+  css(); ov.__aps = 1; card.textContent = ''; S.touched = false; S.q = '';
+  P = { ov: ov, card: card, F: F, g: {}, sec: {}, chip: {}, sig: '' };
+  var t = el('div', '', 'My Approvals'); t.style.cssText = 'color:#fff;font-size:22px;font-weight:800;margin-bottom:2px;';
+  var i = el('div', '', 'Everything on your jobs that needs you. You control your profit — approve what’s right.'); i.style.cssText = 'color:#475569;font-size:13px;margin-bottom:16px;';
+  P.pill = el('div', 'aps-pill'); P.pill.setAttribute('data-gc-appr-total', ''); P.pill.style.cssText = 'border:1px solid #bbf7d0;border-radius:10px;font-weight:700;';
+  P.bar = el('div', 'aps-bar'); var q = P.q = el('input', 'aps-q'); q.type = 'search'; q.setAttribute('data-aps-q', '1'); q.setAttribute('data-gc-keep', '1'); q.placeholder = 'Search name, address, PO'; q.setAttribute('aria-label', 'Search the approvals'); q.autocomplete = 'off'; q.setAttribute('enterkeyhint', 'search');
+  P.hist = el('button', '_ap2All aps-hist', 'History'); P.hist.type = 'button'; P.hist.onclick = function(e){ e.stopPropagation(); if (W._gcOpenApprovals) W._gcOpenApprovals(); };
+  P.bar.appendChild(q); P.bar.appendChild(P.hist);
+  P.chips = el('div', 'aps-chips'); P.chips.setAttribute('role', 'group'); P.chips.setAttribute('aria-label', 'Kinds of approvals');
+  P.found = el('div', 'aps-found'); P.found.setAttribute('data-aps-found', '1'); P.found.setAttribute('role', 'status'); P.found.style.display = 'none';
+  P.secs = el('div', 'aps-secs'); P.secs.setAttribute('data-gc-appr-other-box', '');
+  P.done = el('div', 'aps-none aps-all', '✓ You\'re all caught up!');
+  var x = el('button', 'aps-close', 'Close'); x.type = 'button'; x.onclick = function(){ ov.remove(); };
+  [t, i, P.pill, P.bar, P.chips, P.found, P.secs, x].forEach(function(n){ card.appendChild(n); });
+  card.addEventListener('click', tap); q.addEventListener('input', typed); card.addEventListener('pointerdown', fillSel, true); card.addEventListener('touchstart', fillSel, { capture: true, passive: true }); card.addEventListener('focusin', fillSel, true);
+  refresh(true);
+}
+function fillSel(ev){ var t = ev.target; if (t && t.tagName === 'SELECT' && t.classList.contains('_eaJobSel') && W._gcExpCard) W._gcExpCard.fill(t); else if (t && t.tagName === 'SELECT' && t.hasAttribute('data-srcpid') && live()) P.F.src.fill(t); }   /* the long lists (every job, everyone's name): made when the pull-down is touched */
+var QT = 0;
+function typed(){ if (QT) CT.call(W, QT); QT = ST.call(W, function(){ QT = 0; if (!live()) return; var v = s(P.q.value); if (v === S.q) return; S.q = v; S.shut = {}; S.touched = true; paint(); }, 160); }
+function toggle(id, v){ S.touched = true; if (S.q) { if (v) delete S.shut[id]; else S.shut[id] = 1; } else S.open[id] = v; if (!v) delete S.lim[id]; }
+function tap(ev){
+  var t = ev.target; if (!t || !t.closest || !live()) return; var b;
+  if ((b = t.closest('.aps-gh'))) { var id = b.parentElement.getAttribute('data-aps-g'); toggle(id, !isOpen(id)); paint(); return; }
+  if ((b = t.closest('[data-aps-more]'))) { var g = b.getAttribute('data-aps-more'); S.touched = true; if (S.q) { S.q = ''; P.q.value = ''; S.open[g] = true; } S.lim[g] = (S.lim[g] || PAGE) + PAGE; paint(); return; }
+  if ((b = t.closest('[data-aps-chip]'))) { var k = b.getAttribute('data-aps-chip'), first = null; ['only', 'shared'].forEach(function(n){ var i = n + ':' + k; if (MOD && MOD[n].some(function(x){ return x.id === i; })) { toggle(i, true); first = first || i; } }); paint(); if (first && P.g[first]) bring(P.g[first].node); return; }
+}
+function bring(n){ var o = P.ov, bar = o.querySelector(':scope > .gc-pu-bar'), top = bar ? bar.getBoundingClientRect().bottom : 0; o.scrollTop += n.getBoundingClientRect().top - top - 8; }
+/* one card asked for from somewhere else (✏️ Open invoice …): its group opens as far as that card */
+function reveal(sel){
+  var m = /\[data-(sub|inv|email)="((?:[^"\\]|\\.)*)"\]/.exec(s(sel)); if (!m || !live()) return false; refresh(); if (!MOD) return false;
+  var want = m[2].replace(/\\(.)/g, '$1'), X = recs(), k = { sub: 'sub', inv: 'inv', email: 'eq' }[m[1]], hit = null;
+  MOD.only.concat(MOD.shared, MOD.over || [], MOD.away || []).forEach(function(g){ g.rows.forEach(function(r, i){ if (hit) return; var a = recOf(r, X); if (a && a.k === k && (s(a.x.invId) === want || s(a.x.id) === want)) hit = { g: g, i: i }; }); });
+  if (!hit) return false; S.q = ''; P.q.value = ''; toggle(hit.g.id, true); S.lim[hit.g.id] = Math.max(PAGE, Math.ceil((hit.i + 1) / PAGE) * PAGE); paint(); return true;
+}
+W.addEventListener('gc-approvals-changed', function(){ if (live()) refresh(); });
+
+function css(){
+  if (D.getElementById('gc-apsec-css')) return; var st = D.createElement('style'); st.id = 'gc-apsec-css';
+  st.textContent = '.aps-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 8px}.aps-q{flex:1 1 150px;min-width:0;box-sizing:border-box;min-height:44px;padding:0 12px;border:1px solid #cbd5e1!important;border-radius:10px;background:#fff!important;color:#0f172a!important;font:16px Inter,-apple-system,Arial,sans-serif}'
+    + '.aps-hist{flex:none;border:0;background:none;color:#2563eb;font:700 13px Inter,-apple-system,Arial,sans-serif;text-decoration:underline;min-height:44px;padding:0 4px}.aps-rt{flex:none;border:0;border-radius:10px;background:#16a34a;color:#fff;font:800 13px Inter,-apple-system,Arial,sans-serif;min-height:44px;padding:0 10px}'
+    + '.aps-chips{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px 8px;padding:0 4px 4px;scrollbar-width:none}.aps-chips::-webkit-scrollbar{display:none}'
+    + '.aps-chip{flex:none;min-height:40px;padding:0 12px;border:1px solid #bbf7d0;border-radius:999px;background:#f0fdf4;color:#14532d;font:700 13.5px Inter,-apple-system,Arial,sans-serif;white-space:nowrap}.aps-chip b{color:#15803d}'
+    + '.aps-found{font:700 13px Inter,-apple-system,Arial,sans-serif;color:#475569;margin:0 2px 8px}'
+    + '.aps-s{margin:0 0 14px}.aps-sh{font:800 16px Inter,-apple-system,Arial,sans-serif;color:#0f172a;margin:4px 2px 6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px}.aps-sh b{padding:0 8px;border-radius:999px;background:#e2e8f0;color:#334155;font-size:13px}.aps-sh small{font-weight:500;font-size:12px;color:#64748b}'
+    + '.aps-g{border:1px solid #e2e8f0;border-radius:12px;background:#fff;margin:0 0 8px;overflow:hidden}.aps-gh{display:flex;align-items:center;gap:8px;width:100%;min-height:50px;padding:8px 12px;border:0;background:#fff;color:#0f172a;text-align:left;font:700 15.5px/1.3 Inter,-apple-system,Arial,sans-serif;cursor:pointer}'
+    + '.aps-car{flex:none;width:9px;height:9px;border-right:2.5px solid #64748b;border-bottom:2.5px solid #64748b;transform:rotate(-45deg);margin:0 4px 0 2px}.aps-gh[aria-expanded="true"] .aps-car{transform:rotate(45deg)}'
+    + '.aps-gl{flex:1 1 auto;min-width:0}.aps-gn{flex:none;min-width:28px;padding:3px 9px;box-sizing:border-box;border-radius:999px;background:#dcfce7;color:#166534;font-size:14px;text-align:center}'
+    + '.aps-gh[aria-expanded="true"]{border-bottom:1px solid #e2e8f0;background:#f8fafc}.aps-gb{background:#f8fafc}.aps-gb:not(:empty){padding:8px 8px 1px}.aps-over{border-color:#fde68a}.aps-over .aps-gh{background:#fffbeb;color:#92400e;font-size:14px}'
+    + '.aps-c{contain:layout style}[data-aps-g="away"] .aps-gn,[data-aps-g="setup:src"] .aps-gn{background:#e2e8f0;color:#475569}'
+    + '.aps-more{display:block;width:100%;min-height:46px;margin:0 0 8px;border:1px dashed #16a34a;border-radius:10px;background:#fff;color:#14532d;font:800 14px Inter,-apple-system,Arial,sans-serif}'
+    + '.aps-ex button{display:block;width:100%;min-height:42px;margin:0 0 8px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;font:700 13.5px Inter,-apple-system,Arial,sans-serif}'
+    + '.aps-none{padding:12px;border:1px dashed #cbd5e1;border-radius:12px;color:#475569;text-align:center;font:600 13.5px Inter,-apple-system,Arial,sans-serif}.aps-all{padding:28px;margin:0 0 14px;color:#166534;background:#f0fdf4;border-color:#86efac;font-size:15px}'
+    + '.aps-close{width:100%;min-height:46px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#475569;font:700 14px Inter,-apple-system,Arial,sans-serif}'
+    + '.aps-g ._ap2Card:last-child,.aps-c>div:last-child{margin-bottom:8px!important}';
+  (D.head || H).appendChild(st);
+}
+W._gcApprPhoneSec = { on: on, own: own, covers: function(){ var p = live(); return !!(p && p.ov.style.display !== 'none'); }, mount: mount, refresh: refresh, reveal: reveal,
+  open: function(id, v){ toggle(s(id), v !== false); paint(); },
+  state: function(){ return { on: on(), page: !!live(), open: Object.assign({}, S.open), startOpen: S.def, search: S.q, draws: S.draws, looks: S.looks, cards: S.cards, lastMs: S.ms, maxMs: S.max, total: MOD && MOD.set.total }; } };
+try { console.log('[GC] ✅ Approvals on the phone: Only you / Shared, a group per type (patch APPRPHONESEC): _gcApprPhoneSec.state()'); } catch (e) {}
+})(window, document);
+</script><!-- /APPRPHONESEC -->
 <script id="gc-patch-pmpostall">
 /* __GC_PATCH_PMPOSTALL__ — patch PMPOSTALL (tools/patch_PMPOSTALL.py; this file is its word-for-word source).
    Owner 12/21: "I want PMs to be able to post on every job; APMs and supers don't see any money things with these jobs."

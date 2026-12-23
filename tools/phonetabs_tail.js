@@ -80,9 +80,9 @@ function kindOf(L){
   return '';
 }
 function layers(){ return Array.prototype.filter.call(D.body ? D.body.children : [], function(e){ return e.matches && e.matches(LAYER) && shown(e); }); }
-function topLayer(){
+function topLayer(L){
   var best = null, bz = -1e9;
-  layers().forEach(function(e){ var z = parseInt(cs(e).zIndex, 10); if (isNaN(z)) z = 0; if (z >= bz) { bz = z; best = e; } });
+  (L || layers()).forEach(function(e){ var z = parseInt(cs(e).zIndex, 10); if (isNaN(z)) z = 0; if (z >= bz) { bz = z; best = e; } });
   return best;
 }
 function refresh(){
@@ -90,19 +90,20 @@ function refresh(){
     if (!app() || !D.body) { if (H.hasAttribute('data-pt-top')) H.removeAttribute('data-pt-top'); return; }
     css();
     var now = Date.now();
-    layers().forEach(function(L){
+    var L0 = layers(), T0 = topLayer(L0);   /* patch APPRPHONESEC: the pages are measured once, before the marks below (each look after a mark styled the whole page again) */
+    L0.forEach(function(L){
       var k = kindOf(L);
       if (!k && !TAP.done && TAP.t && L.__ptAdded && L.__ptAdded >= TAP.at && L.__ptAdded - TAP.at < 2500 && L.id !== '_gcJobDash') { k = TAP.t; TAP.done = true; }   /* the page a tab tap opened */
       if (k && L.getAttribute('data-pt-tab') !== k) { L.setAttribute('data-pt-tab', k); PT.marked++; }
       /* a tab page closes by tapping another tab: its own Close / ✕ buttons (left from when it was a pop-up) are not shown */
-      if (k && L.id !== '_gcJobPick') Array.prototype.forEach.call(L.querySelectorAll('button'), function(x){ if (!x.classList.contains('gc-pt-x') && !x.closest('.gc-pu-bar') && /^(close|✕|×|done)$/i.test(txt(x))) x.classList.add('gc-pt-x'); });
+      if (k && L.id !== '_gcJobPick') Array.prototype.forEach.call(L.querySelectorAll('button'), function(x){ if (!x.classList.contains('gc-pt-x') && x.textContent.length < 40 && !x.closest('.gc-pu-bar') && /^(close|✕|×|done)$/i.test(txt(x))) x.classList.add('gc-pt-x'); });
       /* no band: a tab page whose header bar (with the status-bar inset in it) is at its top starts at the top */
       if (k && L.id !== '_gcJobPick' && L.querySelector(':scope > .gc-pu-bar, :scope > .in > .gc-pu-bar, :scope > .in > .hd') && L.style.getPropertyValue('padding-top') !== '0px') { L.style.setProperty('padding-top', '0px', 'important'); PT.unpad++; }
     });
     if (!TAP.done && now - TAP.at > 2500) TAP.done = true;
     /* the inset twice: PHONEUI padded the page before it got its own header bar (which carries the inset) */
     Array.prototype.forEach.call(D.querySelectorAll('body > .gc-pu-page[data-gc-pu-bar][data-gc-sa]'), function(L){ if (L.style.getPropertyValue('padding-top') && L.style.getPropertyValue('padding-top') !== '0px') { L.style.removeProperty('padding-top'); PT.unpad++; } });
-    var T = topLayer(), k = T ? s(T.getAttribute('data-pt-tab')) : '';
+    var T = T0 && T0.isConnected ? T0 : topLayer(), k = T ? s(T.getAttribute('data-pt-tab')) : '';
     if (k) { if (H.getAttribute('data-pt-top') !== k) H.setAttribute('data-pt-top', k); if (H.getAttribute('data-pt-tab') !== k) H.setAttribute('data-pt-tab', k); }
     else if (H.hasAttribute('data-pt-top')) H.removeAttribute('data-pt-top');
     if (!H.hasAttribute('data-pt-tab')) H.setAttribute('data-pt-tab', 'home');

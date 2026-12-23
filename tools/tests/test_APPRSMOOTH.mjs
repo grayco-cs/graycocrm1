@@ -170,6 +170,8 @@ async function openAppr(c){
 
   return c.ev(() => window.__fr.filter(f => f[1]));
 }
+/* the groups by type (tools/patch_APPRPHONESEC.py): which ones are open — the person's own taps, kept by the page */
+const groups = (c, types, on) => c.ev(([types, on]) => { const A = window._gcApprPhoneSec; if (A) for (const t of types || window._gcApprSlimCore.TYPES.map(x => x[0])) for (const s of ['only:', 'shared:']) A.open(s + t, on); }, [types, on]);
 async function geo(c){
   return c.ev(() => {
     const p = [...document.body.children].filter(k => k.getAttribute && k.getAttribute('data-gc-ap2') === 'green').pop(); if (!p) return null;
@@ -191,6 +193,7 @@ const SUM = {};
 async function measure(dir, label, vp, mine){
   const c = await phone(dir, label, vp); OPEN.push(c);
   const tag = (mine ? 'after' : 'before') + '_' + vp.width;
+  await groups(c, null, false); await groups(c, ['leads'], true);
   const fr = await openAppr(c);
 
 
@@ -233,9 +236,10 @@ try {
       ok(ex.open && ex.why && !ex2, '"More" shows what Approve does (and the rest); "Less" folds it back', { ex, ex2 });
 
       /* C. refresh */
+      await groups(c, null, true); await sleep(1500);
       console.log('C. refresh');
       const r0 = await c.ev(async (sel) => { const p = eval(sel); p.scrollTop = 240; await new Promise(r => setTimeout(r, 300));
-        const sec = p.querySelector('._gcAp2Sec'); let rem = 0; const MOc = Object.getPrototypeOf(new window.MutationObserver(() => {})._n || {}).constructor; const mo = new (MOc && /native/.test(Function.prototype.toString.call(MOc)) ? MOc : window.MutationObserver)(l => { for (const m of l) rem += m.removedNodes.length; }); mo.observe(sec, { childList: true, subtree: true });
+        const sec = p.querySelector('._gcAp2Sec') || p.querySelector('.aps-secs'); let rem = 0; const MOc = Object.getPrototypeOf(new window.MutationObserver(() => {})._n || {}).constructor; const mo = new (MOc && /native/.test(Function.prototype.toString.call(MOc)) ? MOc : window.MutationObserver)(l => { for (const m of l) rem += m.removedNodes.length; }); mo.observe(sec, { childList: true, subtree: true });
         await window._gcAp2Refresh(); window.dispatchEvent(new Event('gc-approvals-changed')); await new Promise(r => setTimeout(r, 2500)); mo.disconnect(); return { st: p.scrollTop, rem }; }, PAGE);
       ok(r0.st === 240 && r0.rem === 0, 'a refresh with nothing new redraws nothing (removed nodes: ' + r0.rem + ') and the scroll stays', r0);
       const l = H.cget('gc_approval_queue'); l.find(x => x.id === 'appr_t5').updatedAt = new Date().toISOString(); l.find(x => x.id === 'appr_t5').subject = 'Made-up subject, edited'; H.cset('gc_approval_queue', l);
