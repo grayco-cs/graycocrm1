@@ -3512,7 +3512,7 @@ function pqWait(o, j){
   return true;
 }
 W.__gcPBQuiet = { owner: function(){ return owner(); }, wait: pqWait, run: function(o, f, self, args){ return o ? run(o, f, self, args) : f.apply(self, args); }, state: function(){ var o = JSON.parse(JSON.stringify(PQ)); o.nowOn = pqOn(); o.held = pqHeld.size; o.reg = pqReg.size; o.heldWhat = {}; pqHeld.forEach(function(b){ if (!b.repeat) o.heldWhat[b.o + ' ' + b.ms] = (o.heldWhat[b.o + ' ' + b.ms] || 0) + 1; }); return o; }, cls: pqClass,
-  on: function(){ return !PQ.boot && pqOn(); }, flush: function(){ pqFlush(true); } };
+  on: function(){ return !PQ.boot && pqOn() && !PQ.typ; }, typing: function(){ return pqOn() && !!PQ.typ; }, flush: function(){ pqFlush(true); } };
 var pqOnAt = 0, pqOnV = false;
 function pqOn(){
   if (PQ.off) return false;
@@ -3520,10 +3520,19 @@ function pqOn(){
   var n = Date.now(); if (n - pqOnAt < 200) return pqOnV; pqOnAt = n;
   try { pqOnV = D.visibilityState === 'hidden' || pqPBUp(); } catch (e) { pqOnV = false; }
   try { PQ.eb = !pqOnV && pqEBUp(); if (PQ.eb) pqOnV = true; } catch (e) { PQ.eb = false; }   /* patch ESTLAG */
+  try { PQ.typ = !pqOnV && pqTyping(); if (PQ.typ) pqOnV = true; } catch (e) { PQ.typ = false; }   /* patch TYPECALM */
   return pqOnV;
 }
 /* __GC_PATCH_ESTLAG__: the Estimate Builder is being worked in (a key, a tap or typing inside it in the last 5 s) — the
    background screen / badge / sweep loops wait, as for 📐 PlanBuilder. The builder's own scripts keep running. */
+/* patch TYPECALM: a phone with the cursor in a box to type in: the background loops wait until the person is done with the box */
+var tcOff = false; try { tcOff = W.localStorage.getItem('gc_typecalm_off') === '1'; } catch (e) {}
+function pqTyping(){
+  if (tcOff || !ppPhone()) return false; var a = D.activeElement; if (!a) return false;
+  return a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable === true || (a.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/i.test(a.type || ''));
+}
+W._gcFormUp = function(){ try { return !tcOff && ppPhone() && !!D.querySelector('body > .gc-fh-sheet, body > .gc-ra-sheet'); } catch (e) { return false; } };   /* a form lies over the Field Home: the Home is not rebuilt under it */
+try { D.addEventListener('focusin', function(){ pqOnAt = 0; try { if (pqTyping()) pqTick(); } catch (e) {} }, true); } catch (e) {}
 var pqEBAt = 0, PQ_EB_MS = 5000, PQ_EB_KEEP = /^gc-patch-(rp|est[a-z0-9]*|bidest|pbest)$|^anon:.*(Estimate Builder|ESTIMATE BUILDER|SEED DATA|_estHTML)/;
 try { ['keydown', 'input', 'pointerdown'].forEach(function(n){ D.addEventListener(n, function(ev){ try { var x = ev.target; if (x && x.closest && x.closest('#gc-est-overlay')) pqEBAt = Date.now(); } catch (e) {} }, { capture: true, passive: true }); }); } catch (e) {}
 function pqEBUp(){
@@ -3583,7 +3592,7 @@ function timer(native, repeat){
     a[0] = function(){
       if (pc !== 'keep' && PQ.on && pqOn() && !pqEBKeep(o)) {   /* PBQUIET: the 📐 tab is up */
         if (pc === 'slow') { if (repeat) { var sn = Date.now(); if (sn - pb.ran >= 60000) { pb.ran = sn; PQ.slowRuns++; var sa = arguments, ss = this; RIC(function(){ run(o, f, ss, sa); }); } return; } }
-        else if (repeat ? pb.ms < 60000 : pb.ms >= 1000) { pb.self = this; pb.args = arguments; if (repeat) pqPark(pb); else { PQ.heldT++; pqHeld.set(pb, pb); } return; }
+        else if (repeat ? pb.ms < 60000 : pb.ms >= 1000 && !PQ.typ) { pb.self = this; pb.args = arguments; if (repeat) pqPark(pb); else { PQ.heldT++; pqHeld.set(pb, pb); } return; }
       }
       if (gate && home()) { held.set(box, { o: o, f: f, self: this, args: arguments }); S.skips[o] = (S.skips[o] || 0) + 1; return; }
       if (pace && (own || ppPhone())) { var pn = Date.now(); if (pn - lastIn > IDLE_MS && pn - ranAt < slow - 50) { S.paced[o] = (S.paced[o] || 0) + 1; return; } ranAt = pn; }
@@ -140067,6 +140076,7 @@ function hasOwnBack(layer){
   /* GrayCo Photos (patch U) draws its own ‹ in every screen (below the notch) and its own sheets' buttons, hides
      everything else on the page while it is open, and must not be padded: it is left alone */
   if (layer.id === 'gcuOv') return true;
+  if (layer.classList.contains('gc-pu-sheet') && layer.querySelector('.gc-pu-back')) return true;   /* patch TYPECALM: its own ‹ Back bar; no second Back, no 60 px pushed in later */
   var st = safeTop();
   return backControls(layer).some(function(b){ return tappable(b, st); });
 }
@@ -160224,6 +160234,9 @@ function toolHtml(st){
 function ensureRoot(host, kind){
   var root = host.firstElementChild;
   if (root && root.classList && root.classList.contains('td2')) return root;
+  /* patch TYPECALM: the page was swapped under a to-do being typed: the same box goes back, words and cursor kept */
+  var kept = ensureRoot.kept && ensureRoot.kept[kind], kq = kept && !kept.isConnected && kept.querySelector('.td2-qin');
+  if (kq && s(kq.value) && Date.now() - (kq.__tcAt || 0) < 60000) { var kon = kq.__tcOn; host.innerHTML = ''; host.appendChild(kept); if (kon) try { kq.focus({ preventScroll: true }); } catch (e) {} return kept; }
   var st = state();
   host.innerHTML = '';
   root = D.createElement('div'); root.className = 'td2 td2-' + kind + (kind === 'field' ? ' compact' : ''); root.setAttribute('data-td2-host', kind);
@@ -160231,6 +160244,7 @@ function ensureRoot(host, kind){
     + (kind === 'field' && st.ap2 ? '' : '');
   host.appendChild(root);
   wire(root);
+  (ensureRoot.kept = ensureRoot.kept || {})[kind] = root;   /* patch TYPECALM */
   root.__sig = '';
   return root;
 }
@@ -160492,7 +160506,8 @@ function wire(root){
   var qin = root.querySelector('.td2-qin');
   if (qin) {
     qin.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); quickAdd(root); } });
-    qin.addEventListener('input', function(){ preview(root); });
+    qin.addEventListener('input', function(){ qin.__tcAt = Date.now(); qin.__tcOn = true; preview(root); });
+    qin.addEventListener('blur', function(){ if (qin.isConnected) qin.__tcOn = false; });   /* patch TYPECALM */
   }
 }
 
@@ -173423,6 +173438,7 @@ function hookExpense(){
   if (typeof f !== 'function' || f.__autai) return;
   var w = function(job){
     var r = f.apply(this, arguments);
+    try { enhanceExpense(); } catch (e) {}   /* patch TYPECALM: at once */
     ST(function(){ try { enhanceExpense(); } catch (e) {} }, 30);
     return r;
   };
@@ -224214,6 +224230,7 @@ function runTile(k){
 function render(force){
   var el = D.getElementById('_gcJobPick'); if (!el || !el.classList.contains('gc-fh')) return;
   if (el.firstChild && W.__gcFpTouch && Date.now() - W.__gcFpTouch() < 800) { render.__fpF = render.__fpF || !!force; if (!render.__fpQ) render.__fpQ = later(function(){ var f = render.__fpF; render.__fpQ = 0; render.__fpF = false; if (f) lastSig = ''; render(f); }, 850); return; }   /* FIELDPERF: not under the finger */
+  if (el.firstChild && typeof W._gcFormUp === 'function' && W._gcFormUp()) { render.__tcF = render.__tcF || !!force; if (!render.__tcQ) { var tcAgain = function(){ if (W._gcFormUp()) { render.__tcQ = later(tcAgain, 500); return; } var f = render.__tcF; render.__tcQ = 0; render.__tcF = false; render(f); }; render.__tcQ = later(tcAgain, 500); } return; }   /* patch TYPECALM: not under an open form; right after it */
   loadPlanDocs();
   var m = model(); progressLines(m);
   var sig = sigOf(m); if (!force && sig === lastSig) { paintSync(); paintTabs(m.n); return; }
@@ -224327,7 +224344,7 @@ function onClick(ev){
 /* ═════ sheets ═════ */
 function sheet(html){
   css();
-  var o = D.createElement('div'); o.className = 'gc-fh-sheet'; o.setAttribute('data-gc-keep', '1');
+  var o = D.createElement('div'); o.className = 'gc-fh-sheet' + (D.documentElement.classList.contains('gc-fs-ph') ? ' gc-fs-tbpad' : '');   /* patch TYPECALM */ o.setAttribute('data-gc-keep', '1');
   o.innerHTML = '<div class="in">' + html + '</div>'; D.body.appendChild(o);
   o.addEventListener('click', function(e){ if (e.target === o || (e.target.closest && e.target.closest('[data-x]'))) o.remove(); });
   return o;
@@ -235151,7 +235168,7 @@ function run(id, pid){
 function sheet(title, html, cls){
   css();
   Array.prototype.forEach.call(D.querySelectorAll('.gc-ra-sheet'), function(o){ o.remove(); });
-  var o = D.createElement('div'); o.className = 'gc-ra-sheet' + (cls ? ' ' + cls : ''); o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1');
+  var o = D.createElement('div'); o.className = 'gc-ra-sheet' + (cls ? ' ' + cls : '') + (D.documentElement.classList.contains('gc-fs-ph') ? ' gc-fs-tbpad' : '');   /* patch TYPECALM */ o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1');
   o.innerHTML = '<div class="in" role="dialog" aria-label="' + esc(title) + '"><div class="hd"><b>' + esc(title) + '</b><button type="button" data-x aria-label="Close">✕</button></div><div class="bd">' + html + '</div></div>';
   o.addEventListener('click', function(e){ if (e.target === o || (e.target.closest && e.target.closest('[data-x]'))) o.remove(); });
   D.body.appendChild(o);
@@ -235260,7 +235277,7 @@ var homeObs = null, homeEl = null, injecting = false, LASTBOT = '';   /* FIELDPE
 var FLK = { k: '', at: 0, skip: 0, built: 0 }, FLN = 0, FLIDS = new WeakMap(), FLI = 0;
 function flId(x){ if (!x || typeof x !== 'object') return String(x); var n = FLIDS.get(x); if (!n) { n = ++FLI; FLIDS.set(x, n); } return n; }
 /* APPRLAG: a phone app page (PHONEUI's full-screen white page: My Approvals, Job info …) is shown over the Field Home */
-function flCovered(){ try { var L = D.querySelectorAll('body > .gc-pu-page'); for (var i = 0; i < L.length; i++) { if (L[i].style.display !== 'none' && W.getComputedStyle(L[i]).display !== 'none') return true; } } catch (e) {} return false; }   /* the style only: no layout is forced */
+function flCovered(){ try { if (typeof W._gcFormUp === 'function' && W._gcFormUp()) return true;   /* patch TYPECALM */ var L = D.querySelectorAll('body > .gc-pu-page'); for (var i = 0; i < L.length; i++) { if (L[i].style.display !== 'none' && W.getComputedStyle(L[i]).display !== 'none') return true; } } catch (e) {} return false; }   /* the style only: no layout is forced */
 function flKey(a, el){ var c = C(), k = [a, flId(el), FLN, Math.floor(Date.now() / 60000)]; try { Object.keys(c).forEach(function(n){ var v = c[n]; if (v && typeof v === 'object') k.push(n + ':' + flId(v) + ':' + (v.length | 0)); }); k.push(W._gcDataLoaded ? !!W._gcDataLoaded() : 1); } catch (e) { return String(Math.random()); } return k.join('|'); }
 (function(){ var up = function(){ FLN++; }; ['pointerdown', 'keydown'].forEach(function(t){ D.addEventListener(t, up, true); }); ['gc-approvals-changed', 'gc-sync-updated', 'gc-boot-lists', 'gc-heavy-loaded', 'gc-lead-assigned', 'gc-lsside-ready', 'gc-timeoff-changed'].forEach(function(t){ W.addEventListener(t, up); }); W.addEventListener('storage', up); W.addEventListener('resize', up); D.addEventListener('visibilitychange', up); })();
 W.__gcFieldHomeBuilds = function(){ return { built: FLK.built, skipped: FLK.skip }; };
@@ -266682,7 +266699,7 @@ var CARD = { id: '' };
 function forMe(){ return index().all.filter(function(r){ return !r.done && !r.deleted && !r.seenAt && isMine(r) && !iGave(r); }).sort(function(a, b){ return s(b.lastNudgeAt || b.addedAt) < s(a.lastNudgeAt || a.addedAt) ? -1 : 1; }); }
 function paintCard(){
   var el = D.getElementById('gcn-card');
-  if (vas() || !authEmail() || D.getElementById('gc-auth-email')) { if (el) el.remove(); return; }
+  if (vas() || !authEmail() || D.getElementById('gc-auth-email') || D.documentElement.classList.contains('_fieldmode')) { if (el) el.remove(); return; }   /* patch TYPECALM: never over the phone app */
   var l = forMe(); if (!l.length) { if (el) el.remove(); return; }
   var r = l[0], L = r.kind === 'nudge' ? lastOf(r) : { by: r.addedBy, at: r.addedAt }, sig = r.id + ':' + (r.repeats || 1) + ':' + l.length;
   if (el && el.__sig === sig) return;
@@ -274622,7 +274639,7 @@ function poOptions(sel){
 function hookField(){
   var f = W._gcFieldLogExpense;
   if (typeof f !== 'function' || f.__pog) return;
-  var w = function(){ var r = f.apply(this, arguments); ST(function(){ try { enhanceField(); } catch (e) {} }, 40); return r; };
+  var w = function(){ var r = f.apply(this, arguments); try { enhanceField(); } catch (e) {} /* patch TYPECALM: at once */ ST(function(){ try { enhanceField(); } catch (e) {} }, 40); return r; };
   w.__pog = true; if (f.__autai) w.__autai = true; W._gcFieldLogExpense = w;
 }
 function enhanceField(){
@@ -291066,6 +291083,7 @@ try {
     var mbRun = 0;
     var mb = new MO(function(ms){
       var hit = false;
+      if (H.classList.contains('gc-pu-app')) ms.forEach(function(m){ Array.prototype.forEach.call(m.addedNodes, function(n){ if (n.nodeType === 1 && n.isConnected && /(^|\s)gc-(ra|fh)-sheet(\s|$)/.test(String(n.className || ''))) try { sheetPage(n); } catch (e) {} else if (n.nodeType === 1 && n.isConnected && n.style && n.style.position === 'fixed' && !n.classList.contains('gc-pu-page')) try { if (pageable(n)) { genericPage(n); genericPage(n); } } catch (e) {} }); });   /* patch TYPECALM: before it is drawn, so the form never moves under the finger */
       for (var i = 0; i < ms.length; i++) if (ms[i].addedNodes.length) { var a = ms[i].addedNodes; for (var k = 0; k < a.length; k++) if (a[k].nodeType === 1 && a[k].id !== 'gc-pu-sat') { if (a[k].id === '_gcAppHead') head(); else if (/^(_gcMicBtn|_gcFieldHubBtn|gc-fh-tabs)$/.test(a[k].id) && !(mbRun > Date.now() - 1000)) { mbRun = Date.now(); try { run(); } catch (e) {} } fresh(a[k]); watchKid(a[k]); hit = true; } }
       if (hit) { safeUntil = Date.now() + 3000; soon(); }
     });
@@ -323852,7 +323870,7 @@ function bidFlow(){
     (function tick(){ later(function(){
       var cur = D.getElementById('gc-ps-page'); if (cur !== o) return;
       var at = 0; try { at = +X.at() || 0; } catch (e) {}
-      if (at && at !== at0) { var bd = o.querySelector('.bd'), st = bd ? bd.scrollTop : 0, q = o.querySelector('[data-ps-q]'), qv = q ? q.value : ''; var n2 = bidFlow(); var q2 = n2 && n2.querySelector('[data-ps-q]'); if (q2 && qv) { q2.value = qv; filterRows(n2, qv); } if (st && n2) n2.querySelector('.bd').scrollTop = st; return; }
+      if (at && at !== at0) { var bd = o.querySelector('.bd'), st = bd ? bd.scrollTop : 0, q = o.querySelector('[data-ps-q]'), qv = q ? q.value : '', qon = !!q && D.activeElement === q; var n2 = bidFlow(); var q2 = n2 && n2.querySelector('[data-ps-q]'); if (q2 && qv) { q2.value = qv; filterRows(n2, qv); } if (q2 && qon) { try { q2.focus({ preventScroll: true }); q2.setSelectionRange(qv.length, qv.length); } catch (e) {} }   /* patch TYPECALM */ if (st && n2) n2.querySelector('.bd').scrollTop = st; return; }
       if (Date.now() - t0 < 12000) tick();
     }, 300); })();
   }

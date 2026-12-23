@@ -347,7 +347,7 @@ function bidFlow(){
     (function tick(){ later(function(){
       var cur = D.getElementById('gc-ps-page'); if (cur !== o) return;
       var at = 0; try { at = +X.at() || 0; } catch (e) {}
-      if (at && at !== at0) { var bd = o.querySelector('.bd'), st = bd ? bd.scrollTop : 0, q = o.querySelector('[data-ps-q]'), qv = q ? q.value : ''; var n2 = bidFlow(); var q2 = n2 && n2.querySelector('[data-ps-q]'); if (q2 && qv) { q2.value = qv; filterRows(n2, qv); } if (st && n2) n2.querySelector('.bd').scrollTop = st; return; }
+      if (at && at !== at0) { var bd = o.querySelector('.bd'), st = bd ? bd.scrollTop : 0, q = o.querySelector('[data-ps-q]'), qv = q ? q.value : '', qon = !!q && D.activeElement === q; var n2 = bidFlow(); var q2 = n2 && n2.querySelector('[data-ps-q]'); if (q2 && qv) { q2.value = qv; filterRows(n2, qv); } if (q2 && qon) { try { q2.focus({ preventScroll: true }); q2.setSelectionRange(qv.length, qv.length); } catch (e) {} }   /* patch TYPECALM */ if (st && n2) n2.querySelector('.bd').scrollTop = st; return; }
       if (Date.now() - t0 < 12000) tick();
     }, 300); })();
   }

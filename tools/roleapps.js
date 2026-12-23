@@ -218,7 +218,7 @@ function run(id, pid){
 function sheet(title, html, cls){
   css();
   Array.prototype.forEach.call(D.querySelectorAll('.gc-ra-sheet'), function(o){ o.remove(); });
-  var o = D.createElement('div'); o.className = 'gc-ra-sheet' + (cls ? ' ' + cls : ''); o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1');
+  var o = D.createElement('div'); o.className = 'gc-ra-sheet' + (cls ? ' ' + cls : '') + (D.documentElement.classList.contains('gc-fs-ph') ? ' gc-fs-tbpad' : '');   /* patch TYPECALM */ o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1');
   o.innerHTML = '<div class="in" role="dialog" aria-label="' + esc(title) + '"><div class="hd"><b>' + esc(title) + '</b><button type="button" data-x aria-label="Close">✕</button></div><div class="bd">' + html + '</div></div>';
   o.addEventListener('click', function(e){ if (e.target === o || (e.target.closest && e.target.closest('[data-x]'))) o.remove(); });
   D.body.appendChild(o);
