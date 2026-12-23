@@ -229,6 +229,12 @@ function stageOf(p){ return low(p.status || p.stage).replace(/[\s-]+/g, '_'); }
 function isEstimating(p){ return stageOf(p) === 'estimating'; }
 function isGreen(p){ const st = stageOf(p); return /^(approved|approved_sold|sold|active|in_progress|contract_signed.*|signed|won)$/.test(st) || !!(s(p.contractSignedAt) || s(p.signedAt) || p.contractSigned === true); }
 function isBidding(p){ return /^(bidding|bid|bid_submitted|lead|new_lead|contacted)$/.test(stageOf(p)); }
+/* PHOTOBID (owner 12/23: "Anytime the lead gets put in as photos or appointment it gets a welcome text auto if not already done"): a job still in
+   Bidding brings nothing — except the one the phone's 📷 GrayCo Photos button made in the last 48 hours for a customer (never a GC / commercial
+   bid). Every older Bidding job, whoever made it, stays skipped. */
+const PHOTO_FROM = 'GrayCo Photos (phone Home)', BID_MS = 48 * HOUR;
+function photoBid(p, t){ const made = stamp(p && p.createdAt); return s(p && p.createdFrom) === PHOTO_FROM && isFinite(made) && made <= t + 5 * 60e3 && t - made <= BID_MS; }
+function bidOut(p, t){ return isBidding(p) && !photoBid(p, t); }
 /* patch CUSTTEXT3 (owner 12/17: "only once we make an appointment or add photos … automatic only when something happens"): the job
    events that may bring the ONE welcome — the first photos added to the job, or the customer's estimate / contract signed — on / after
    sinceMs. Entering, importing or moving a job to a stage (Estimating, Approved, Active …) is NOT an event. → { kind, at } or null */
@@ -237,7 +243,7 @@ function eventOf(data, p, sinceMs){
   let best = null; const take = (kind, ms) => { if (isFinite(ms) && ms >= sinceMs && (!best || ms < best.at)) best = { kind, at: ms }; };
   arr(data.gc_sign_requests).forEach(q => { if (s(q.pid) !== pid || low(q.status) !== 'signed' || !/estimate|contract|proposal/.test(low(q.kind))) return; take('signed', stamp(obj(q.signed).at || q.signedAt)); });
   take('signed', stamp(p.contractSignedAt)); take('signed', stamp(p.signedAt));
-  arr(data.gc_photos).forEach(ph => { if (s(ph.jobId || ph.pid) !== pid || s(ph.source) === 'ccflag' || ph.shared === false || ph.deleted || ph.imported || ph.importedHistory) return; take('photos', stamp(ph.at || ph.createdAt || ph.uploadedAt)); });
+  arr(data.gc_photos).forEach(ph => { if (s(ph.jobId || ph.pid) !== pid || s(ph.source) === 'ccflag' || (ph.shared === false && s(p.createdFrom) !== PHOTO_FROM) || ph.deleted || ph.imported || ph.importedHistory) return; take('photos', stamp(ph.at || ph.createdAt || ph.uploadedAt)); });
   return best;
 }
 const EV_SAY = { signed: 'estimate / contract signed', photos: 'first photos on the job' };
@@ -554,7 +560,7 @@ async function tick0(opts){
   /* 2 + 3 (patch CUSTTEXT3): the first photos added to a job, or its estimate / contract signed — after the arm time. A stage alone
      (Estimating, Approved, Active …) brings nothing. */
   projs.forEach(p => {
-    const id = s(p.id); if (st0.base.jobs[id] || isDead(p) || isBidding(p) || importRec(p)) return;
+    const id = s(p.id); if (st0.base.jobs[id] || isDead(p) || bidOut(p, t) || importRec(p)) return;
     const ev = eventOf(data, p, armedMs); if (!ev) return; const e = ev.kind;
     const made = stamp(p.createdAt || p.created);
     events.push({ kind: e, key: 'j:' + id, job: p, lead: arr(data.leads).find(l => s(l.projectId || l.pid) === id || s(l.id) === s(p.leadId || p.fromLeadId)) || null, made: isFinite(made) ? made : t });
@@ -585,6 +591,7 @@ async function tick0(opts){
       const base = Math.min(ev.made || t, stamp(st0.pend[ev.key].at) || t);
       if (t - base >= PEND_DAYS * DAY) { plan.push({ ev, pend: false, first: st0.pend[ev.key].at, why: 'contact added after 7 days' }); continue; }
     }
+    if (ev.kind !== 'appt' && ev.job && isBidding(ev.job) && custKind(c, ev.job, ev.lead, data) === 'gc') continue;   /* PHOTOBID: a customer's job only, never a commercial bid */
     const except = {}; if (ev.job) except[s(ev.job.id)] = 1; if (ev.lead) except[s(ev.lead.id)] = 1;
     const oldRec = r => { if (!r) return false; const m = stamp(r.createdAt || r.created || r.addedAt); return !isFinite(m) || m < armedMs; };
     const jobNew = !!ev.job && !oldRec(ev.job);
@@ -907,7 +914,7 @@ async function jobWelcomePaused(t){
   for (const p of projects(data)) {
     const pid = s(p.id);
     if (st0.jobArm.seen[pid] || st0.base.jobs[pid]) continue;
-    if (isDead(p) || isBidding(p)) continue;
+    if (isDead(p) || bidOut(p, t)) continue;
     const evo = eventOf(data, p, armMs); if (!evo) continue; const ev = evo.kind;   /* patch CUSTTEXT3: first photos / signing only — never a stage */
     const made = stamp(p.createdAt || p.created);
     if (!isFinite(made) || made < armMs) { decided[pid] = 'made before the welcome started'; continue; }

@@ -161,6 +161,37 @@ const firstCount = (txt, first) => (txt.match(new RegExp('\\b' + first + '\\b', 
   ok(smsTo('9015557301').length === 2 && /your appointment is set for/.test(smsTo('9015557301')[1].Body) && smsTo('9015557601').length === 2 && /your appointment is set for/.test(smsTo('9015557601')[1].Body), 'each second appointment got its one confirmation the next morning');
   ok(smsTo('9015557701').length === 1, '9 AM → the one welcome goes', smsTo('9015557701').length);
 
+  console.log('8. PHOTOBID (owner 12/23: "Anytime the lead gets put in as photos or appointment it gets a welcome text auto if not already done"): a Bidding job made by the phone 📷 GrayCo Photos button');
+  const FROM = 'GrayCo Photos (phone Home)';
+  const photoJob = (id, name, phone, extra) => { projects.push(Object.assign({ id, name: name + ' roof', client: name, clientPhone: phone, address: id.length + '4 ' + name.split(' ')[1] + ' Ln', status: 'bidding', pm: 'Pat Miller', createdFrom: FROM, createdAt: iso(T) }, extra || {})); snap(id, extra && extra._phAt); };
+  const snap = (id, at) => setKv('gc_photos', (getKv('gc_photos') || []).concat([{ id: 'ph_' + id, jobId: id, at: at || iso(T), by: 'Carl Crew', shared: false }]));
+  const mode = async on => { setKv('gc_automation_pause', { on, at: '2026-12-01T12:00:00Z', by: 'office' }); };
+  const many = async n => { for (let i = 0; i < n; i++) { T += 5 * 60e3; await run(); } };
+  const bidding = async tag => {
+    const d = x => tag === 'on' ? '90155581' + x : '90155582' + x, id = x => 'P' + tag + '-' + x, n0 = SMS.length;
+    photoJob(id('ph'), 'Phoebe Phone' + tag, d('01'));                                                                   /* made from photos */
+    photoJob(id('again'), 'Nora Newman', '9015557301', { clientEmail: 'nora@example.com' });                             /* welcomed already (section 4) */
+    projects.push({ id: id('plain'), name: 'Plain bid', client: 'Plain Bidder', clientPhone: d('02'), address: '5 Plain Rd', status: 'bidding', createdAt: iso(T) }); snap(id('plain'));
+    for (let i = 0; i < 40; i++) { const m = T - (4 + i) * 864e5; projects.push({ id: id('old' + i), name: 'Old bid ' + i, client: 'Olden Name' + i, clientPhone: (tag === 'on' ? '90155583' : '90155584') + String(10 + i), address: (100 + i) + ' Older Rd', status: 'bidding', createdFrom: i % 2 ? FROM : undefined, createdAt: iso(m) }); snap(id('old' + i)); }
+    photoJob(id('3d'), 'Threeday Late', d('03'), { createdAt: iso(T - 3 * 864e5) });                                     /* made 3 days ago, photos today */
+    photoJob(id('gc'), 'Big Builders LLC', d('04'), { jobType: 'commercial', type: 'Commercial' });                       /* a commercial bid */
+    photoJob(id('stop'), 'Stan Stopped', d('05'));                                                                       /* texted STOP */
+    photoJob(id('nophone'), 'Nophone Ned', '');
+    setKv('gc_sms_state', { optout: { [d('05')]: iso(T - 864e5) } });
+    save(); P.reset(); await Promise.all([W.tick({}), W.tick({})]);   /* two sweeps at once */
+    await many(8);
+    return { sent: SMS.slice(n0), ph: smsTo(d('01')), d };
+  };
+  T = CT('2026-12-21 10:00'); { const x = await bidding('on');
+    ok(x.ph.length === 1 && /^Welcome to GrayCo!/.test(x.ph[0].Body) && /portal\.grayco-cs\.com\/#t=/.test(x.ph[0].Body), 'data-entry mode ON: made from photos, still in Bidding → exactly one welcome with the portal link (two sweeps at once, then 8 more)', { n: x.ph.length, seen: store().jobArm.seen });
+    ok(x.sent.length === 1, '… and nobody else: welcomed before, an ordinary Bidding job, 40 older Bidding jobs with photos, a photos job made 3 days ago, a commercial bid, a STOP number, no phone → none', x.sent.map(y => [y.To, y.Body.slice(0, 40)]));
+    photoJob('Pon-2nd', 'Phoebe Phoneon', x.d('01')); await many(3); ok(smsTo(x.d('01')).length === 1, 'the same customer, a second photos job → no second welcome'); }
+  /* the same rule once data-entry mode is off (January on); armed afresh there */
+  { await mode(false); GL._D.now = clock; T = CT('2027-02-10 09:00'); await run(); T += 10 * 60e3; const x = await bidding('off');
+    ok(x.ph.length === 1 && /^Welcome to GrayCo!/.test(x.ph[0].Body), 'data-entry mode OFF: exactly one welcome', { n: x.ph.length, items: (store().items || []).slice(-3) });
+    ok(x.sent.length === 1, '… and nobody else', x.sent.map(y => [y.To, y.Body.slice(0, 40)])); }
+  T = CT('2027-02-11 20:00'); photoJob('P-night', 'Nina Night', '9015558501'); await many(2); ok(!smsTo('9015558501').length, 'photos at 8 PM → nothing at night'); T = CT('2027-02-12 09:00'); await many(2); ok(smsTo('9015558501').length === 1, '… one at 9 AM');
+
   console.log('\nthe welcome text (sample): ' + SAMPLE.replace(/#t=[A-Za-z0-9_-]+/, '#t=<token>'));
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
