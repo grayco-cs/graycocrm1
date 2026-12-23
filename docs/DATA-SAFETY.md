@@ -39,7 +39,7 @@ the device. For a stolen one: turn the person's sign-in off (Team access) and gi
 **No signal.**
 Typing is kept on the device, survives closing the app, and goes up by itself when the signal is back or the CRM is opened again. The person
 sees a small chip while anything is waiting; admins hear about it after 30 minutes. Two people who change different fields of the same
-job both keep their change. If both change the same field, the later one wins.
+job, lead, customer, schedule entry, sub or vendor both keep their change. If both change the same field, the later one wins.
 
 **A break-in (somebody gets a password).**
 1. Team access → turn that person off. The server refuses them at once.
@@ -75,5 +75,9 @@ An owner, or whoever looks after the CRM, does this in Supabase → SQL Editor. 
    everything above.
 5. **Notes erased inside a job** are only in the backup and on other devices, not in Recently deleted.
 6. **A clean-up that removes more than 1,000 records at once** lists the first 1,000 in Recently deleted; the rest are in the nightly backup.
+
+7. **The same expense, invoice or estimate changed on two computers within the same few seconds:** the later save wins for that whole
+   record. Jobs, leads, customers, schedule entries, subs and vendors are combined field by field; these three are not yet. (Two people
+   working on different records never touch each other's.)
 
 Supabase's own paid plans also keep daily copies for some days. Check which plan is active under Supabase → Database → Backups.
