@@ -38,5 +38,15 @@ urls = []; await J('select=key,value&key=like.gc_*'); await J('select=value&key=
 SC.caps(20, 60); FC.reset(); let slow = 0; for (let i = 0; i < 40; i++) { clock += 20000; edit('gcAcctRegister', i, { n: i }); if (SC.slow('gcAcctRegister')) { slow++; continue; } await J('key=eq.gcAcctRegister&select=value,updated_at'); }
 ok(full('gcAcctRegister') < 30 && slow >= 10, 'a list saved every 20 s: after 20 downloads the background pull takes it once a minute', { downloads: full('gcAcctRegister'), left: slow }); ok(rep.length === 1 && rep[0].k === 'slow' && /20\+ times/.test(rep[0].m) && !/Demo/.test(JSON.stringify(rep)), 'one quiet problem report, counts only', rep);
 const last = await J('key=eq.gcAcctRegister&select=value'); ok(last[0].value[39].n === 39, "a screen's own read still has the newest"); clock += 61000; ok(SC.slow('gcAcctRegister') === false, 'a minute later the pull takes it again'); clock += 3700e3; ok(SC.meter().mbLastHour === 0 && SC.slow('gcAcctRegister') === false, 'an hour later the count is empty');
+/* 9. the layer under this one (the shared job list read of a phone's first seconds): a question for the job list's STAMP stays a question for the stamp.
+   It was turned into a download of the whole list — 41 times in 5 minutes on a desk where nothing had changed. */
+{ const src9 = (await import('fs')).readFileSync('index.html', 'utf8'), i9 = src9.indexOf('>', src9.indexOf('<script id="gc-patch-fieldsimple-net">') + 10) + 1, code9 = src9.slice(i9, src9.indexOf('</script>', i9)), seen9 = [];
+  const vm9 = await import('vm'), W9 = { setTimeout: () => 0, addEventListener(){}, innerWidth: 1400, screen: { width: 1400 }, localStorage: { getItem: () => null, setItem(){} }, document: { addEventListener(){}, hidden: false }, console, Response, URL,
+    fetch: async u => { seen9.push(String(u)); return new Response(JSON.stringify(/value/.test(u) ? [{ key: 'projects', value: [{ id: 'P1' }], updated_at: 'T1' }] : [{ key: 'projects', updated_at: 'T1' }]), { status: 200, headers: { 'content-type': 'application/json' } }); } };
+  W9.window = W9; vm9.runInContext(code9, vm9.createContext(W9)); const B9 = 'https://x.supabase.co/rest/v1/gc_kv?';
+  const s1 = await (await W9.fetch(B9 + 'key=eq.projects&select=key,updated_at', {})).json(), s2 = await (await W9.fetch(B9 + 'key=eq.projects&select=key,updated_at', {})).json();
+  ok(seen9.length === 2 && !seen9.some(u => /value/.test(u)) && s1[0].updated_at === 'T1' && s2[0].key === 'projects', 'the stamp of the job list is asked as a stamp, each time anew, never as the whole list', seen9);
+  seen9.length = 0; const [v1, v2] = await Promise.all([W9.fetch(B9 + 'key=eq.projects&select=value', {}).then(r => r.json()), W9.fetch(B9 + 'select=key,value,updated_at&key=eq.projects', {}).then(r => r.json())]);
+  ok(seen9.length === 1 && v1[0].value[0].id === 'P1' && !('updated_at' in v1[0]) && v2[0].updated_at === 'T1', 'two readers of the list itself still share one download', seen9); }
 const st = SC.state(); ok(st.internalErrors === 0, 'no internal error', st);
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

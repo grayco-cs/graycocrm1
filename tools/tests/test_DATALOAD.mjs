@@ -68,7 +68,7 @@ cloud.set = (k, r) => { const w = wrote[k] || (wrote[k] = { page: 0, others: 0 }
 const others = (k, v) => { ext++; try { H.cset(k, v); } finally { ext--; } };
 
 /* ── the count: every read of gc_kv with its values ── */
-const T = { bytes: 0, reqs: 0, by: {}, had: new Map() }; let at = 0;
+const AGQ = {}, T = { bytes: 0, reqs: 0, by: {}, had: new Map() }; let at = 0;
 const inQ = v => decodeURIComponent(v).replace(/^\(|\)$/g, '').split(',').map(x => x.replace(/^"|"$/g, ''));
 function count(){ for (; at < H.reads.length; at++) { const r = H.reads[at]; T.reqs++; const q = new URLSearchParams(r.q), sel = q.get('select') || '*';
   if (!/value|\*/.test(sel)) { T.bytes += 90 * r.n; continue; }
@@ -78,7 +78,7 @@ H.reads.push = x => { const q = new URLSearchParams(x.q), sel = q.get('select') 
   if (x.table === 'gc_kv' && /value|\*/.test(sel)) { let ks = [...cloud.keys()];
     q.getAll('key').forEach(v => { if (v.startsWith('eq.')) ks = ks.filter(k => k === v.slice(3)); else if (v.startsWith('in.')) { const l = inQ(v.slice(3)); ks = ks.filter(k => l.includes(k)); } else if (/^not\.like\./.test(v)) { const p = v.slice(9).replace(/[*%].*$/, ''); ks = ks.filter(k => !k.startsWith(p)); } else if (v.startsWith('like.')) { const rx = new RegExp('^' + v.slice(5).replace(/[*%]/g, '.*') + '$'); ks = ks.filter(k => rx.test(k)); } });
     const g = q.get('updated_at'); if (g) ks = ks.filter(k => String(cloud.get(k).updated_at) > g.replace(/^gte?\./, ''));
-    ks.forEach(k => { const c = cloud.get(k), n = JSON.stringify(c.value).length, b = T.by[k] || (T.by[k] = { n: 0, again: 0, bytes: 0, size: n }); b.n++; b.bytes += n; b.size = n; if (T.had.get(k) === c.updated_at) b.again++; T.had.set(k, c.updated_at); }); }
+    ks.forEach(k => { const c = cloud.get(k), n = JSON.stringify(c.value).length, b = T.by[k] || (T.by[k] = { n: 0, again: 0, bytes: 0, size: n }); b.n++; b.bytes += n; b.size = n; if (T.had.get(k) === c.updated_at) { b.again++; if (n > 2e5) { const h = k + ' ← ' + decodeURIComponent(x.q).slice(0, 170); AGQ[h] = (AGQ[h] || 0) + 1; } } T.had.set(k, c.updated_at); }); }
   return push0(x); };
 
 const A = await H.computer('desk', { build, init: MODE === 'full' ? [H.fillLocalStorage(3000)] : [] });
@@ -109,6 +109,7 @@ const again = Object.values(T.by).reduce((a, b) => a + b.again * b.size, 0) / 1e
 const srv = Object.entries(T.by).filter(([k]) => /^gc_srv_state/.test(k)).reduce((a, [, b]) => a + b.bytes, 0) / 1e6;
 console.log(`  ${MODE}: ${mins.toFixed(1)} min → per hour: ${per(T.bytes / 1e6).toFixed(0)} MB read (+ ${per(wsBytes / 1e6).toFixed(0)} MB on the live feed), ${per(T.reqs).toFixed(0)} reads; most-read key ${worst[0]} ${per(worst[1].n).toFixed(0)}×; the same version again ${per(again).toFixed(0)} MB; rows this page does not use ${per(srv).toFixed(0)} MB`);
 console.log('  by key: ' + top(14));
+console.log('  the same version again, asked as: ' + Object.entries(AGQ).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([h, n]) => '\n     ' + n + '× ' + h).join(''));
 console.log('  written by this page: ' + Object.entries(wrote).filter(x => x[1].page > 1).sort((a, b) => b[1].page - a[1].page).slice(0, 10).map(([k, w]) => k + ' ' + w.page + '×').join(' · '));
 console.log('  page: ' + JSON.stringify(await A.ev(() => { const s = window._gcStoreCut && window._gcStoreCut.state(); return s && { net: s.networkReads, unchanged: s.bigReadsUnchanged, mbSaved: s.mbNotDownloaded, kept: s.keptCopies, meter: s.meter }; })));
 /* nobody's change is missing on this screen or in the cloud */

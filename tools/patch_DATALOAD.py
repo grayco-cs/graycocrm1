@@ -95,5 +95,13 @@ rep("          if(maxTs) localStorage.setItem('gc_lastPullTs', maxTs);\n        
 rep("  var _busy=false, _lastPush={};\n\n  // PUSH: upload any list that changed locally", "  var _busy=false, _lastPush={}, _sinceMem='', _doneAt={};   /* patch DATALOAD */\n\n  // PUSH: upload any list that changed locally")
 # a quiet way to report (counts only)
 rep("    queue: function(){ return Object.keys(Q).map(", "    add: function(it){ add(it); },   /* patch DATALOAD: a page's own finding (counts only, scrubbed like every other) */\n    queue: function(){ return Object.keys(Q).map(")
+# the shared job-list read under this layer (tools/fieldsimple_net.js, word for word): a question for the list's time stamp stays one — it was
+# turned into a download of the whole job list; and it is asked anew each time (never the 2 s old answer)
+FS = os.path.join(HERE, 'fieldsimple_net.js'); fs = open(FS, encoding='utf-8', newline='').read()
+for a, b in (("return ['key', 'value', 'updated_at'].indexOf(c) < 0; })) return null;\n", "return ['key', 'value', 'updated_at'].indexOf(c) < 0; }) || cols.indexOf('value') < 0) return null;   /* patch DATALOAD: the stamp alone is never the whole list */\n"),
+             ("  var cn = canonProjects(u, o), url = cn ? cn.url : u;\n", "  if (/[?&]select=(key%2C|key,)?updated_at(&|$)/.test(u)) return go(u, o);   /* patch DATALOAD: a time stamp is asked anew each time */\n  var cn = canonProjects(u, o), url = cn ? cn.url : u;\n")):
+    rep(a, b)
+    if b not in fs: assert fs.count(a) == 1; fs = fs.replace(a, b)
+open(FS, 'w', encoding='utf-8', newline='').write(fs)
 open(P, 'w', encoding='utf-8', newline='').write(t)
 print('patched: DATALOAD')

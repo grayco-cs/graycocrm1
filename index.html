@@ -4081,7 +4081,7 @@ function canonProjects(u, o){
   if (!/[?&]key=eq\.projects(&|$)/.test(u)) return null;
   if (/[?&](limit|offset|order|on_conflict)=/.test(u) || /vnd\.pgrst\.object/i.test(hdr(o, 'accept')) || hdr(o, 'range') || hdr(o, 'prefer')) return null;
   var sm = /[?&]select=([^&]*)/.exec(u), cols = (sm ? decodeURIComponent(sm[1]) : '*').split(',').map(function(c){ return c.trim(); }).filter(Boolean);
-  if (!cols.length || cols.some(function(c){ return ['key', 'value', 'updated_at'].indexOf(c) < 0; })) return null;
+  if (!cols.length || cols.some(function(c){ return ['key', 'value', 'updated_at'].indexOf(c) < 0; }) || cols.indexOf('value') < 0) return null;   /* patch DATALOAD: the stamp alone is never the whole list */
   var base = u.split('?')[0], rest = s(u.split('?')[1]).split('&').filter(function(p){ return p && !/^select=/.test(p) && !/^key=eq\.projects$/.test(p); });
   return { url: base + '?select=key,value,updated_at&key=eq.projects' + (rest.length ? '&' + rest.join('&') : ''), cols: cols };
 }
@@ -4090,6 +4090,7 @@ function project(x, cols){
   try { var a = JSON.parse(x.body); if (!Array.isArray(a)) return x; return Object.assign({}, x, { body: JSON.stringify(a.map(function(r){ var o = {}; cols.forEach(function(c){ o[c] = r ? r[c] : undefined; }); return o; })) }); } catch (e) { return x; }
 }
 function shared(u, o){
+  if (/[?&]select=(key%2C|key,)?updated_at(&|$)/.test(u)) return go(u, o);   /* patch DATALOAD: a time stamp is asked anew each time */
   var cn = canonProjects(u, o), url = cn ? cn.url : u;
   var key = url + '|' + hdr(o, 'authorization') + '|' + hdr(o, 'apikey') + '|' + hdr(o, 'accept');
   var fin = function(x){ return answer(cn ? project(x, cn.cols) : x); };
