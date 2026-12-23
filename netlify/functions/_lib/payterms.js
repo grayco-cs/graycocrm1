@@ -18,7 +18,7 @@ function r2(v){ return Math.round((+v || 0) * 100) / 100; }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x != null; }) : []; }
 function money(n){ n = r2(n); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: n === Math.round(n) ? 0 : 2, maximumFractionDigits: 2 }); }
 function pctTxt(v){ return (+r2(v).toFixed(2)) + '%'; }
-var WHEN = { signing: 'At signing', mark: 'Milestone (staff mark it)', final: 'Completion', punch: 'Completion + punch list', ins: 'When insurance pays' };   /* patch ESTPAYFIX: + as the insurance company pays */
+var WHEN = { signing: 'At signing', mark: 'Milestone / % of the job', final: 'Completion', punch: 'Completion + punch list', ins: 'When insurance pays' };   /* patch ESTPAYFIX: + as the insurance company pays */
 /* the two defaults (owner 12/9) — ids d1… are the draw ids the CRM's invoices carry (the same as the old plans', so old jobs keep theirs) */
 var DEF = {
   res: [{ id: 'd1', name: 'signing', when: 'signing', type: 'amt', v: 100, credit: true },
@@ -31,7 +31,7 @@ var DEF = {
     { id: 'd3', name: 'substantial completion (before the punch list)', when: 'mark', atPct: 100, type: 'pct', v: 40 },
     { id: 'd4', name: 'completion', when: 'final', type: 'pct', v: 10, net: 30 }]
 };
-var FAMILY = { dep5050: 'res', c1040: 'com' };
+var FAMILY = { dep5050: 'res', c1040: 'com', custom: 'cus' };   /* custom: a person's own percents */
 function familyOf(key){ return FAMILY[s(key)] || ''; }
 function defaults(fam, deposit){
   var L = (DEF[fam] || DEF.res).map(function(r){ return Object.assign({}, r); });

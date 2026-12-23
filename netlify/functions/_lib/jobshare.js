@@ -28,6 +28,8 @@ function photoSubs(r){ return !!r && r.hideSubs !== true; }
 const DOC_PHOTO = /receipt|invoice|bill\b|permit|contract|agreement|coi\b|certificate|insurance\s*cert|inspection|report|delivery|ticket|packing\s*slip|document|paper|scan|statement|lien|w-?9|warranty|plan\b|drawing|estimate|proposal|change\s*order/i;
 function photoIsDoc(r){ return DOC_PHOTO.test([r && r.tag, r && r.category, r && r.cat, r && r.kind, r && r.docType].concat(Array.isArray(r && r.labels) ? r.labels : []).map(s).join(' ')); }
 
+/* patch ESTKEEP: a staff file that carries an estimate's id (the material list, a sub's paper) is never that estimate's proposal */
+function notPaper(d){ return d.internal === true || d.materialList === true || !!s(d.scopeDoc) || !!s(d.subId) || d.subOnly === true; }
 /* every file of one job, as the server holds it */
 function jobFiles(data, pid){
   pid = s(pid); const out = [], p = arr(data.projects).find(function(x){ return s(x.id) === pid; }) || null;
@@ -35,7 +37,7 @@ function jobFiles(data, pid){
   const add = function(k, id, ref, dat, meta, extra){ out.push(Object.assign({ k: k, id: s(id), ref: /^sb:/.test(s(ref)) ? s(ref) : '', data: /^data:/.test(s(dat)) ? s(dat) : '', meta: meta || {} }, extra || {})); };
   const docs = arr(data.projectDocs).filter(on);
   docs.forEach(function(d){ add('doc', d.id, d.ref || d.fileRef, d.data, d, { shown: d.portalShare === true || d.portalLive === true }); });
-  arr(data.estimates).filter(on).forEach(function(e){ const pdf = docs.filter(function(d){ return s(d.estimateId) === s(e.id); })[0]; add('est', e.id, pdf && pdf.ref, '', Object.assign({ name: s(e.name) || 'Proposal' }, e), { price: true, shown: e.portalShare === true || /sent|sign|approv|accept|final|won|contract/i.test(s(e.status)) }); });
+  arr(data.estimates).filter(on).forEach(function(e){ const pdf = docs.filter(function(d){ return s(d.estimateId) === s(e.id) && !notPaper(d); })[0]; add('est', e.id, pdf && pdf.ref, '', Object.assign({ name: s(e.name) || 'Proposal' }, e), { price: true, shown: e.portalShare === true || /sent|sign|approv|accept|final|won|contract/i.test(s(e.status)) }); });
   arr(data.invoices).concat(arr(data.invs)).filter(function(iv){ return on(iv); }).forEach(function(iv){
     const sub = iv.type === 'sub'; const f = arr(iv.files)[0] || {};
     add('inv', iv.id, f.ref, '', Object.assign({ name: (sub ? 'Sub invoice ' : 'Invoice ') + s(iv.invNum || iv.num) }, iv), { price: !sub, subCost: sub, shown: !sub && iv.needsReview !== true && !/draft/i.test(s(iv.status)) });

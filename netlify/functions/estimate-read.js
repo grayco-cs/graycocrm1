@@ -68,7 +68,8 @@ function judge(out, sentText){
       return { desc: desc, qty: isFinite(qty) && qty > 0 ? r2(qty) : null, unit: unit, kind: KINDS[low(l && l.kind)] ? low(l.kind) : 'other',
         price: isFinite(price) && price > 0 ? r2(price) : null, per: isFinite(price) && low(l && l.price_basis) === 'unit' && isFinite(qty) ? 'unit' : (isFinite(price) ? 'line' : '') };
     }).filter(Boolean);
-    return { trade: clip(sec && sec.trade, 60) || 'Scope of work', room: clip(sec && sec.room, 60), lines: lines };
+    let sp = sec && sec.price != null ? num(sec.price) : NaN; if (isFinite(sp) && !written(sp, set)) { sp = NaN; drop.price++; }   /* patch ONEPRICE: the price the paper writes for the whole trade */
+    return { trade: clip(sec && sec.trade, 60) || 'Scope of work', room: clip(sec && sec.room, 60), lines: lines, price: isFinite(sp) && sp > 0 ? r2(sp) : null };
   }).filter(function(x){ return x.lines.length; });
   let tot = out.their_total != null ? num(out.their_total) : NaN; if (isFinite(tot) && !written(tot, set)) { tot = NaN; drop.price++; }
   const read = { state: sections.length ? 'ok' : 'none',
@@ -97,6 +98,7 @@ const TOOL = { name: 'estimate_read', description: 'What this estimate, quote, s
     sections: { type: 'array', description: 'the scope of work grouped by trade or room, in the paper\'s order', items: { type: 'object', properties: {
       trade: { type: 'string', description: 'the trade (Roofing, Drywall, Painting, Flooring, Plumbing …) or the heading the paper uses' },
       room: { type: 'string', description: 'the room or area when the paper groups by room ("Kitchen", "Master bath"); "" when not' },
+      price: { type: ['number', 'null'], description: 'only when the paper writes one price for this whole trade or heading; null when none (never the grand total, never a sum you worked out)' },
       lines: { type: 'array', items: LINE } }, required: ['trade', 'lines'] } },
     exclusions: { type: 'array', items: { type: 'string' }, description: 'what the paper says is NOT included' },
     their_total: { type: ['number', 'null'], description: 'the paper\'s own grand total when one is written; null when not' },
