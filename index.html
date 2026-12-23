@@ -7074,16 +7074,23 @@ function mSlow(k, n0){
 /* a plain read of named rows with their values — { base, keys, cols, eq } — or null (left alone) */
 function kvAsk(u){
   var i = u.indexOf('?'); if (i < 0) return null;
-  var ps = u.slice(i + 1).split('&'), keys = null, cols = null, eq = false;
+  var ps = u.slice(i + 1).split('&'), keys = null, cols = null, eq = false, ex = [];
   for (var a = 0; a < ps.length; a++) {
     if (!ps[a]) continue; var j = ps[a].indexOf('='), n = ps[a].slice(0, j), v = dec(ps[a].slice(j + 1));
     if (n === 'select' && !cols) { cols = v.split(','); if (cols.indexOf('value') < 0 || cols.some(function(c){ return c !== 'key' && c !== 'value' && c !== 'updated_at'; })) return null; }
+    else if (n === 'key' && v.indexOf('not.') === 0) {   /* what an outer layer keeps out (cash records, old pieces): those keys are taken off the list here */
+      var w = /^not\.(eq|in|like)\.(.*)$/.exec(v); if (!w) return null;
+      if (w[1] === 'in') { if (!/^\(.*\)$/.test(w[2])) return null; w[2].slice(1, -1).split(',').forEach(function(x){ ex.push([x.replace(/^"|"$/g, ''), false]); }); }
+      else if (w[1] === 'eq') ex.push([w[2].replace(/^"|"$/g, ''), false]);
+      else { if (!/^[^*%\\]+[*%]$/.test(w[2])) return null; ex.push([w[2].slice(0, -1), true]); }
+    }
     else if (n === 'key' && !keys) {
       if (v.indexOf('eq.') === 0) { keys = [v.slice(3).replace(/^"|"$/g, '')]; eq = true; }
       else { var m = /^in\.\((.*)\)$/.exec(v); if (!m) return null; keys = m[1].split(',').map(function(x){ return x.replace(/^"|"$/g, ''); }); }
       if (keys.some(function(k){ return !k || /["\\()]/.test(k); })) return null;
     } else return null;
   }
+  if (keys && ex.length) { keys = keys.filter(function(k){ return !ex.some(function(x){ return x[1] ? new RegExp('^' + x[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/_/g, '.')).test(k) : x[0] === k; }); }); if (!keys.length) return null; }
   return keys && cols ? { base: u.slice(0, i), keys: keys, cols: cols, eq: eq } : null;
 }
 function kvUrl(q, keys, sel){ return q.base + (q.eq ? '?key=eq.' + encodeURIComponent(keys[0]) : '?key=in.(' + keys.map(function(k){ return '"' + encodeURIComponent(k) + '"'; }).join(',') + ')') + '&select=' + sel; }
