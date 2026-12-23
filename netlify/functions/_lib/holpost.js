@@ -21,7 +21,7 @@ const IMG = 'https://crm.grayco-cs.com/img/holiday/';
 const VIDEO = { christmas: 1, wintertravel: 1, newyear: 1 };
 /* patch HOLTWO (owner 12/23: "give me a couple different designs, posts, videos for each holiday to approve too"): the days that also have a
    second design, /img/holiday/<key>_b.jpg (+ .mp4), with its own words. Each design is its own card; once one is approved the other goes away. */
-const SECOND = {};   /* key: { v: 1 when there is a video } */
+const SECOND = { christmas: { v: 1 }, wintertravel: { v: 1 }, newyear: { v: 1 } };   /* key: { v: 1 when there is a video } */
 const LINE = 'Water, fire or storm emergency? We answer 24/7: (901) 582-8255';   /* the emergency line (owner 12/23: "we answer 24/7 is the 582 number not 585"); 585 is the office */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }

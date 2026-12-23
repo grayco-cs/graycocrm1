@@ -45,7 +45,7 @@ var ROWS = [
   ['oncall_paging', 'safety', 'B', 1, 1, 'server', 'On-call paging + escalation', 'An after-hours emergency pages the on-call person; nobody accepts → the next person, then all admins.'],
   ['staff_text_alerts', 'safety', 'B', 1, 1, 'server', 'Staff text alerts', 'Text alerts to staff cells (new lead, emergency, missed call); replies relayed.'],
   ['call_recording', 'cust', 'A', 0, 0, 'server', 'Record office-line calls', 'Calls through the GrayCo Twilio number are recorded once someone answers (the caller first hears “This call may be recorded”). Staff play them on the lead. Never part of “turn on everything”.', 0, 1],
-  ['call_voicemail', 'cust', 'A', 0, 0, 'server', 'Voicemail on missed calls', 'When nobody answers, the caller can leave a message (2 min). It is saved on the lead, staff only. Never part of “turn on everything”.', 0, 1],
+  ['call_voicemail', 'cust', 'A', 0, 1, 'server', 'Voicemail on missed calls', 'When nobody answers, or the person rung presses 2, the caller can leave a message (2 min). It is saved in the CRM: on the lead, or on the customer’s job in Messages. Staff only.'],   /* patch VMCRM (owner 12/23) */
   /* ── lead intake, sync, backups ── */
   ['website_intake', 'sync', 'C', 1, 1, 'server', 'Website leads', 'Website forms and the roof price widget go into the Lead Inbox.'],
   ['lead_intake', 'sync', 'C', 1, 1, 'server', 'Partner lead intake (lead companies)', 'Leads posted by lead partners come into the CRM.'],

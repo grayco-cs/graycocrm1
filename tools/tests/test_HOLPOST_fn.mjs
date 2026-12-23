@@ -52,6 +52,7 @@ ok(all.every(x => !C.guard(x.caption, []).length && !L('soc-content.js').flagsOf
 
 console.log('2. the drafts');
 ok(await PAUSE.isPaused() === true, 'data-entry mode is on in this test');
+const SHIP = Object.assign({}, H.SECOND); Object.keys(H.SECOND).forEach(k => delete H.SECOND[k]);   // parts 1 to 7: one design a day
 let r = await H.scheduled({ now: NOW });
 ok(r.made.join() === 'hol_2026_christmas,hol_2026_wintertravel,hol_2027_newyear' && q().length === 3, 'Christmas, the travel tip and New Year are on ✅ Approvals', { r, q: q().map(x => x.id) });
 r = await H.scheduled({ now: NOW });
@@ -102,7 +103,7 @@ await fetch('https://api.ayrshare.com/api/post', { method: 'POST', body: '{}' })
 KV.gc_mkt_v1 = { posts: { a: { id: 'a', caption: 'Self made', networks: ['facebook'], status: 'approved', approvedBy: 'Autopilot (stage 3)', autoApproved: true, scheduleAt: '2026-12-23T15:00:00Z' }, b: { id: 'b', caption: 'Old one', networks: ['facebook'], status: 'approved', approvedBy: 'Ann Owner', heldPause: '2026-12-10T00:00:00Z', scheduleAt: '2026-12-10T15:00:00Z' } } };
 await M.runDue({}); ok(!social().length, 'a self-approved post, and an old post held weeks ago, stay held');
 console.log('8. two designs a day (owner: "a couple different designs, posts, videos for each holiday to approve")');
-const keepS = Object.assign({}, H.SECOND), keepV = Object.assign({}, H.VIDEO); Object.keys(H.SECOND).forEach(k => delete H.SECOND[k]); Object.assign(H.SECOND, { christmas: { v: 1 }, newyear: {} }); delete H.VIDEO.newyear;
+const keepS = SHIP, keepV = Object.assign({}, H.VIDEO); Object.keys(H.SECOND).forEach(k => delete H.SECOND[k]); Object.assign(H.SECOND, { christmas: { v: 1 }, newyear: {} }); delete H.VIDEO.newyear;
 fresh(); PAUSE.reset(); at('2026-12-23T16:30:00Z'); r = await H.scheduled({ now: NOW });
 ok(r.made.includes('hol_2026_christmas') && r.made.includes('hol_2026_christmas_b') && q().length === 5, 'each design is its own card', r);
 let ca = q().find(x => /christmas_1$/.test(x.id)), cb = q().find(x => /christmas_b_1$/.test(x.id));
@@ -115,6 +116,7 @@ H.VIDEO.newyear = 1; at('2026-12-26T16:00:00Z'); await H.scheduled({ now: NOW })
 ok(Object.keys(H.WORDS_B).length === H.LIST.length && H.LIST.every(h => !C.guard(H.WORDS_B[h[0]](2027), []).length), 'the second words of every day pass the marketing guard');
 Object.keys(H.SECOND).forEach(k => delete H.SECOND[k]); Object.assign(H.SECOND, keepS); if (!keepV.newyear) delete H.VIDEO.newyear;
 ok(Object.keys(H.SECOND).every(k => fs.existsSync(path.join(ROOT, 'img', 'holiday', k + '_b.jpg')) && (!H.SECOND[k].v || fs.existsSync(path.join(ROOT, 'img', 'holiday', k + '_b.mp4')))) && Object.keys(H.VIDEO).every(k => fs.existsSync(path.join(ROOT, 'img', 'holiday', k + '.mp4'))), 'every named picture and video is there');
+ok(['christmas', 'newyear', 'wintertravel'].every(k => H.SECOND[k]) && H.due(Date.parse('2026-12-23T20:00:00Z'), 10).length === 6, 'Christmas, New Year and Leaving town each have two designs');
 /* patch FBLINK: the day Facebook is linked, a copy-and-paste post from last week stays put; today's goes out */
 const NM = id => ({ id, caption: 'Thank you Memphis ' + id, networks: ['facebook'], status: 'approved', approvedBy: 'Ann Owner', approvedEmail: 'owner1@grayco-cs.com', needsManual: true });
 KV.gc_mkt_v1 = { posts: { oldnm: Object.assign(NM('oldnm'), { scheduleAt: new Date(NOW - 7 * 864e5).toISOString() }), newnm: Object.assign(NM('newnm'), { scheduleAt: new Date(NOW - 36e5).toISOString() }) } }; OUT = [];
