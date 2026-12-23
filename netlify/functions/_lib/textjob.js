@@ -97,9 +97,11 @@ function isBid(l){ l = l || {}; return /bid|commercial/i.test(s(l.leadKind)) || 
 function isCommercial(text){ return COMM.test(s(text)); }
 
 function when(ms){ return new Date(ms).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(',', ''); }
+/* patch WELCOMEIN: o.via 'staff entry' + o.entryAt = a lead / appointment a person typed into the CRM (_lib/entryjob.js); o.noLead = an appointment
+   with no lead (the job then carries no lead) */
 /* o = { who { name, email, role, pm }, lead { id, name, phone, email, address, city, state, zip, note, pm, … }, said, sid, at } → { ok, pid, po, name, made } */
 async function ensureJob(o){
-  const L = o.lead || {}, who = o.who || {}, at = s(o.at) || new Date(_D.now()).toISOString(), lid = crmLeadId(L.id);
+  const via = s(o.via) || VIA, typed = via !== VIA, L = o.lead || {}, who = o.who || {}, at = s(o.at) || new Date(_D.now()).toISOString(), lid = crmLeadId(L.id);
   if (!lid) return { ok: false, why: 'no lead' };
   const id = 'PRJTX' + hash('textjob|' + lid), isPm = !!who.pm, day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(Date.parse(at)));
   let bids = []; try { bids = await _D.bidJobs(); } catch (e) { bids = []; }
@@ -107,17 +109,19 @@ async function ensureJob(o){
   const tail = [s(L.city), [s(L.state), s(L.zip)].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const address = [s(L.address), s(L.address) && tail && low(L.address).indexOf(low(L.city)) < 0 ? tail : ''].filter(Boolean).join(', ');
   const r = await addTo('projects', async (list, dead) => {
-    const have = jobOf(list, lid, L, dead); if (have) return { have };
+    const have = (o.noLead ? null : jobOf(list, lid, L, dead)) || (typed ? list.find(p => p && s(p.id) === id && live(p, dead)) : null); if (have) return { have };
     if (dead.indexOf(id) >= 0 || list.some(p => p && s(p.id) === id)) return {};   /* made once and removed by a person: never made again */
     const po = s(L.autoPO) || require('./bidpo.js').nextPO({ projects: list, leads: [], gc_deleted_projects: [] }, bids);
-    const job = { id, name: s(L.name) || tidy(L.phone), client: s(L.name), clientPhone: tidy(L.phone), clientEmail: low(L.email), address, type: comm ? 'Commercial Reno' : s(L.type) || 'Residential', status: 'bidding',
-      pm: isPm ? s(who.name) : s(L.pm), estimator: s(L.estimator), contract: 0, estId: '', startDate: '', endDate: '', scope: s(L.scope) || said, autoPO: po, subs: [], created: day, createdAt: at, isInsurance: false,
-      leadId: lid, fromLeadId: lid, leadSource: s(L.source), createdVia: VIA, createdBy: s(who.name), createdByEmail: low(who.email), textJob: { at, by: s(who.name), byEmail: low(who.email) }, updatedAt: at, savedAt: at,
+    const job = { id, name: s(L.jobName) || s(L.name) || tidy(L.phone) || low(L.email), client: s(L.name), clientPhone: tidy(L.phone), clientEmail: low(L.email), address, type: comm ? 'Commercial Reno' : s(L.type) || 'Residential', status: 'bidding',
+      pm: typed && s(L.pm) ? s(L.pm) : isPm ? s(who.name) : s(L.pm), estimator: s(L.estimator), contract: 0, estId: '', startDate: '', endDate: '', scope: s(L.scope) || said, autoPO: po, subs: [], created: day, createdAt: at, isInsurance: false,
+      leadId: lid, fromLeadId: lid, leadSource: s(L.source), createdVia: via, createdBy: s(who.name), createdByEmail: low(who.email), textJob: { at, by: s(who.name), byEmail: low(who.email) }, updatedAt: at, savedAt: at,
       notes: '[' + when(Date.parse(at)) + ' ' + s(who.name) + ', text] ' + (said || 'New lead texted in') };
-    if (isPm) job.pmEmail = low(who.email);
+    if (typed) { delete job.textJob; job.entryJob = { at: s(o.entryAt) || at, by: s(who.name) }; job.notes = s(L.note) || '[' + when(Date.parse(at)) + ' ' + s(who.name) + '] ' + said;
+      if (s(L.pmEmail)) job.pmEmail = low(L.pmEmail); if (o.noLead) { job.leadId = ''; job.fromLeadId = ''; } if (s(L.customerId)) job.customerId = s(L.customerId); }
+    if (isPm && s(job.pm) === s(who.name)) job.pmEmail = low(who.email);
     if (comm) job.customerType = 'General contractor / commercial';
     /* the same customer at the same address is that job already */
-    try { const d = require('./dupes.js').guardAdd('job', list.filter(p => live(p, dead)), [job], { at, by: 'A lead texted in' }); const k = Object.keys(d.fold)[0]; if (k && !d.add.length) return { have: list.find(p => s(p.id) === k) }; } catch (e) {}
+    try { const d = require('./dupes.js').guardAdd('job', list.filter(p => live(p, dead)), [job], { at, by: typed ? 'A lead or appointment typed in' : 'A lead texted in' }); const k = Object.keys(d.fold)[0]; if (k && !d.add.length) return { have: list.find(p => s(p.id) === k) }; } catch (e) {}
     return { rec: job };
   });
   const J = r.rec; if (!r.ok || !J) return { ok: false, why: 'the job list could not be saved' };

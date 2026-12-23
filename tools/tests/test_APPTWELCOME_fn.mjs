@@ -229,15 +229,13 @@ let SAMPLE_TEXT = '', SAMPLE_SUBJECT = '';
   ok(!smsTo('9015557901').length && (store().pend || {})['a:S-np'] && store().pend['a:S-np'].pausePass, 'a lead with no project yet → waits (nothing sent)', store().pend && store().pend['a:S-np']);
   T += 10 * 60e3; addJob('P-np', 'Noproj Patio', 'L-np'); r = await run();
   ok(smsTo('9015557901').length === 1 && /portal\.grayco-cs\.com\/#t=/.test(smsTo('9015557901')[0].Body), 'the project is made → the welcome goes with its link', { n: smsTo('9015557901').length });
-  /* owner 12/10: booking a first appointment makes the job — the wait is a safety net, capped at 30 minutes */
+  /* owner 12/23 (WELCOMEIN): "sometimes it falls through appointments" — with no job after 30 minutes the welcome used to be dropped for good; now the server makes the job */
   T += 10 * 60e3; addLead('L-nj30', 'Ned Nojob', '9015557903', '');
   addAppt('S-nj30', { leadId: 'L-nj30', pid: '', date: '2026-12-15', time: '11:00', address: '9 A St' }); r = await run();
   ok(!smsTo('9015557903').length && (store().pend || {})['a:S-nj30'], 'no job yet → waits', (store().pend || {})['a:S-nj30']);
-  T += 29 * 60e3; r = await run(); ok(!smsTo('9015557903').length && (store().pend || {})['a:S-nj30'], '29 minutes: still waiting');
-  T += 2 * 60e3; r = await run();
-  ok(!smsTo('9015557903').length && /no job 30 minutes/.test(store().apptArm.seen['S-nj30'] || '') && !(store().pend || {})['a:S-nj30'], '31 minutes, still no job → not sent, the reason logged', store().apptArm.seen['S-nj30']);
-  T += 10 * 60e3; addJob('P-nj30', 'Nojob Late', 'L-nj30'); r = await run();
-  ok(!smsTo('9015557903').length, 'the job made later → still never sent', { n: smsTo('9015557903').length });
+  T += 29 * 60e3; r = await run(); projects = getKv('projects'); schedule = getKv('schedule'); T += 10 * 60e3; r = await run();
+  ok(smsTo('9015557903').length === 1 && /#t=/.test(smsTo('9015557903')[0].Body), 'nobody made its job → the server did, the welcome goes with its link', { n: smsTo('9015557903').length, seen: store().apptArm.seen['S-nj30'] });
+  ok(projects.filter(p => p.leadId === 'L-nj30').length === 1 && schedule.find(x => x.id === 'S-nj30').pid, 'one job, the appointment is on it');
   T += 10 * 60e3; addLead('L-nc', 'Nico Nocontact', '', ''); addJob('P-nc', 'Nocontact Job', 'L-nc');
   addAppt('S-nc', { leadId: 'L-nc', pid: 'P-nc', date: '2026-12-18', time: '10:00', address: '8 A St' }); r = await run();
   ok((store().pend || {})['a:S-nc'] && store().pend['a:S-nc'].noContactSince, 'no mobile / e-mail → waits', store().pend['a:S-nc']);
