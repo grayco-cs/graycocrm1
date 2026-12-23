@@ -114,25 +114,22 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   ok(lead && lead.leadExtra.lsaCall === true && lead.leadExtra.lsaCallAt === '2026-11-18T14:21:00.000Z' && lead.source === 'Google LSA' && /c\.gle\/AGSJxQzKDEMOviewdetails1118/.test(lead.leadExtra.lsaLink), 'a Google LSA call lead: Google\'s call time 8:21 AM Central, its "View Details" link', lead && lead.leadExtra);
   const test1 = inbox().find(x => x.id === 'LI-f7a62d7c980b59ae');
   ok(!(test1.leadExtra || {}).lsaRepeats && !JSON.stringify(test1.notes || '').includes('Same Google LSA lead again'), 'the TEST lead is untouched');
-  /* ASGTEXT (owner 12/22: "new google leads text assigned person after the admin or office assigns him to it"): a new Google lead texts no Owner, day or night,
-     and nothing is held for 7 AM — the admins get the 🔔, the office its To-Do; the person it is given to gets the text. The steps below were the older rule's. */
-  const gBell = id => (getKv('gc_staff_bell') || []).some(b => JSON.stringify(b).includes(id));
-  ok(staffSms().length === 0 && heldN() === 0 && gBell(lead.id), 'ASGTEXT: 10:06 PM → no text, nothing held; the admins have it in the 🔔', { sms: staffSms().map(x => x.Body), held: held() });
+  ok(staffSms().length === 0 && heldN() === 2, 'LSAHOLD: 10:06 PM → no text yet; held for Wesley and Nick', { sms: staffSms().map(x => x.Body), held: held() });
   const code = SA._lsaCode(lead.id);
   const hb = Object.values(held()).map(l => l[0] && l[0].body);
   ok(hb.every(b => b && b.includes(code) && /\(901\) 555-0421/.test(b) && /Called 8:21 AM/.test(b) && /#leads&lead=/.test(b)), 'the held text has the code, the number, the call time and the lead link', hb);
   const tk = tasks().find(x => x.id === 'LSAIN_' + lead.id);
   ok(tk && tk.kind === 'lsa_intake' && !tk.done && /Google call — notes for the owners \(optional\)/.test(tk.label) && tk.prio !== 'high' && (tk.assignees || []).includes('office'), 'LSAINTAKE (LSAFLOW2: optional): the office To-Do "📞 Google call — notes for the owners (optional)" is there at once', tk);
   r = await BI._test.processEvent(evt());
-  ok(inbox().length === 2 && heldN() === 0, 'the same e-mail again (Resend retry) → still one lead, nothing held', { n: inbox().length, r: r.body });
+  ok(inbox().length === 2 && heldN() === 2, 'the same e-mail again (Resend retry) → still one lead, nothing more held', { n: inbox().length, r: r.body });
 
   console.log('B. 7:00 AM');
   T = Date.parse('2026-11-19T12:55:00Z'); let f = await SA.flushHeld();
-  ok(staffSms().length === 0, '6:55 AM Central → nothing', { f, sms: staffSms().map(x => x.Body) });
+  ok(staffSms().length === 0 && heldN() === 2, '6:55 AM Central → nothing yet', { f, sms: staffSms().map(x => x.Body) });
   T = Date.parse('2026-11-19T13:00:30Z'); f = await SA.flushHeld();
-  ok(SMS.length === 0 && heldN() === 0, '7:00 AM → no text to the Owners', { f, sms: SMS.map(x => [x.To, x.Body]) });
+  ok(toPh(WES).length === 0 && toPh('9016927255').length === 1 && toPh(NICK).length === 1 && heldN() === 0, '7:00 AM → one text each to Wesley and Nick', { f, sms: SMS.map(x => [x.To, x.Body]) });
   ok(SMS.every(x => x.Body.includes(code) && /\(901\) 555-0421/.test(x.Body)), '… with the code and the caller\'s number', SMS.map(x => x.Body));
-  f = await SA.flushHeld(); ok(SMS.length === 0, 'a second run sends nothing');
+  f = await SA.flushHeld(); ok(SMS.length === 2, 'a second run sends nothing');
   r = await SA.staffInbound(NICK, 'GOOD ' + code + ' Pat', 'SMg1');
   ok(r && r.lsa === lead.id && r.good === true, 'Nick can answer GOOD <code> <PM> to the 7 AM text', r);
 
@@ -143,10 +140,10 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   const L2 = { id: 'LI-b2', assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'], title: 'Website lead', source: 'Website (grayco-cs.com)', websiteLead: true, contact: { name: 'Jo Doe', phone: '(901) 555-0212' }, leadExtra: {} };
   setKv('gc_lead_inbox', [L1, L2]);
   await SA.leads([L1], { 'LI-b1': L1 }, () => false); T += 60e3; await SA.leads([L2], { 'LI-b2': L2 }, () => false);
-  ok(staffSms().length === 0 && heldN() === 2 && !JSON.stringify(held()).includes(SA._lsaCode('LI-b1')), 'a Google call + an assigned website lead at 9:30 PM → only the website lead is held', { held: held(), sms: staffSms().map(x => x.Body) });
+  ok(staffSms().length === 0 && heldN() === 4, 'a Google call + a website lead at 9:30 PM → both held', { held: held(), sms: staffSms().map(x => x.Body) });
   T = Date.parse('2026-11-20T13:01:00Z'); f = await SA.flushHeld();
   const bw = toPh(WES), bn = toPh(NICK);
-  ok(bw.length === 1 && bn.length === 1 && bw[0].Body.includes(SA._lsaCode('LI-b2')) && !bw[0].Body.includes(SA._lsaCode('LI-b1')), '7 AM → the assigned website lead, one text each; the Google call is not in it', bw.map(x => x.Body));
+  ok(bw.length === 1 && bn.length === 1 && /2 leads came in after hours/.test(bw[0].Body) && bw[0].Body.includes(SA._lsaCode('LI-b1')) && bw[0].Body.includes(SA._lsaCode('LI-b2')) && /BAD [A-Z0-9]{4}, GOOD [A-Z0-9]{4} Pat/.test(bw[0].Body), 'LSAHOLD: 7 AM → ONE bundled text each, both codes, one reply answers both', bw.map(x => x.Body));
   r = await SA.staffInbound(WES, 'BAD ' + SA._lsaCode('LI-b1') + ' spam, GOOD ' + SA._lsaCode('LI-b2') + ' Pat', 'SMb1');
   ok(r && r.multi && r.results && r.results.length === 2, 'the several-lead reply works on the bundled text', r);
 
@@ -155,9 +152,9 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   const L3 = { id: 'LI-sat', title: 'Google LSA call', source: 'Google LSA', contact: { name: 'Sam Sat', phone: '(901) 555-0213' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaCall: true } };
   setKv('gc_lead_inbox', [L3]); await SA.leads([L3], { 'LI-sat': L3 }, () => false);
   T = Date.parse('2026-11-22T13:30:00Z'); await SA.flushHeld();   /* Sunday 7:30 AM: still closed */
-  ok(staffSms().length === 0 && heldN() === 0, 'a Saturday Google call → no text', staffSms().map(x => x.Body));
+  ok(staffSms().length === 0 && heldN() === 2, 'a Saturday Google call → held through Sunday', staffSms().map(x => x.Body));
   T = Date.parse('2026-11-23T13:00:10Z'); await SA.flushHeld();   /* Monday 7:00 AM */
-  ok(staffSms().length === 0, '… none on Monday either');
+  ok(toPh(WES).length === 1 && toPh(NICK).length === 1, '… sent Monday 7:00 AM');
 
   /* an emergency after hours → at once */
   world(); T = Date.parse('2026-11-20T04:00:00Z');
@@ -168,7 +165,7 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   /* the switch OFF → Google texts go at once at night (as LSA247 did); other leads still wait */
   world(); setAuto('lsa_hold_7am', false); T = Date.parse('2026-11-20T04:10:00Z');
   setKv('gc_lead_inbox', [L1, L2]); await SA.leads([L1], { 'LI-b1': L1 }, () => false); await SA.leads([L2], { 'LI-b2': L2 }, () => false);
-  ok(staffSms().length === 0 && heldN() === 2, '⚡ "LSA after-hours: hold to 7 AM" OFF → the Google call still texts no Owner; the website lead still waits', { sms: staffSms().map(x => x.Body), held: heldN() });
+  ok(toPh(WES).length === 1 && toPh(NICK).length === 1 && /Google LSA call/.test(toPh(WES)[0].Body) && heldN() === 2, '⚡ "LSA after-hours: hold to 7 AM" OFF → the Google call texts at once; the website lead still waits', { sms: staffSms().map(x => x.Body), held: heldN() });
   setAuto('lsa_hold_7am', true);
   ok(AUTO.defaults().lsa_hold_7am === true, 'the switch is ON by default');
 
@@ -178,7 +175,7 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   setKv('gc_lead_inbox', [L5]);
   let out = await SA.leads([L5], { 'LI-day': L5 }, () => false);
   const c5 = SA._lsaCode('LI-day');
-  ok(staffSms().length === 0, 'in hours, 10:05 AM → no Owner text (it texts the person it is given to)', { sms: staffSms().map(x => x.Body), out });
+  ok(toPh(WES).length === 1 && toPh(NICK).length === 1 && /Called 10:04 AM/.test(toPh(WES)[0].Body) && toPh(WES)[0].Body.includes(c5), 'LSADIRECT: 10:05 AM → Wesley and Nick at once (no office gate), with the call time and the code', { sms: staffSms().map(x => x.Body), out });
   ok(tasks().some(x => x.id === 'LSAIN_LI-day' && !x.done) && !tasks().some(x => /^LSAVET_/.test(x.id)), 'the office intake To-Do; no LSAVET To-Do');
   SMS.length = 0;
   /* the office line's recording callback (the call / voicemail is over) → the number + the recording on the lead → one short text */
@@ -186,7 +183,7 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   T = Date.parse('2026-11-19T16:07:00Z');
   const m1 = await LR.matchCalls(3);
   const fu = toPh(WES);
-  ok(m1.matched === 1 && staffSms().length === 0 && inbox().some(x => x.id === 'LI-day' && /555.?0555/.test(JSON.stringify(x.contact))), 'the number + the voicemail arrive later → on the lead, no text', { m1, sms: staffSms().map(x => x.Body) });
+  ok(m1.matched === 1 && fu.length === 1 && toPh(NICK).length === 1 && /^GrayCo: [A-Z0-9]{4} .*📞 \(901\) 555-0555 · ▶ voicemail crm\.grayco-cs\.com\/#leads&lead=LI-day&rec=1/.test(fu[0].Body) && fu[0].Body.includes(c5), 'the number + the voicemail arrive later → ONE short follow-up "📞 … · ▶ voicemail …"', { m1, sms: staffSms().map(x => x.Body) });
   SMS.length = 0; await SA.lsaFollowUp('LI-day'); await LR.matchCalls(3);
   ok(staffSms().length === 0, 'nothing new → no second follow-up');
   /* a text still held at night is updated instead of a follow-up */
@@ -196,7 +193,7 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   const L6b = Object.assign({}, L6, { contact: { name: 'Google LSA caller (901) 555-0666', phone: '(901) 555-0666' } }); setKv('gc_lead_inbox', [L6b]);
   await SA.lsaFollowUp('LI-nite');
   const hb2 = Object.values(held()).map(l => l[0] && l[0].body);
-  ok(staffSms().length === 0 && hb2.length === 0, 'at night: the number arrives → nothing held, nothing sent', { hb2, sms: staffSms().map(x => x.Body) });
+  ok(staffSms().length === 0 && hb2.length === 2 && hb2.every(b => /📞 \(901\) 555-0666/.test(b)), 'at night: the held 7 AM text gets the number — nothing extra goes out', { hb2, sms: staffSms().map(x => x.Body) });
   T = Date.parse('2026-11-20T13:00:30Z'); await SA.flushHeld(); SMS.length = 0; await SA.lsaFollowUp('LI-nite');
   ok(staffSms().length === 0, '… and no follow-up after the 7 AM text (it had the number)');
 
@@ -213,7 +210,7 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   r = await api('tok-office', 'POST', { lsaintake: '1' }, { leadId: 'LI-in1', rating: 'unsure', desc: 'roof leak over the kitchen, 12 Oak St Bartlett, today', name: 'Kim Lee', address: '12 Oak St, Bartlett', action: 'admin' });
   let x7 = inbox().find(x => x.id === 'LI-in1');
   ok(r.__code === 200 && r.ok && r.action === 'admin' && !x7.pm && (x7.leadExtra.intake || {}).desc && x7.contact.name === 'Kim Lee', 'the office\'s notes are saved (no PM picked → the owners)', { r, x7 });
-  ok(toPh(PAT).length === 0 && !staffSms().length && gBell('LI-in1'), 'the owners get the notes in the 🔔 (ASGTEXT); no PM text yet', { sms: SMS.map(x => [x.To, x.Body]), bell: (getKv('gc_staff_bell') || []).slice(-2) });
+  ok(toPh(PAT).length === 0 && toPh(WES).some(x => /sent to you to assign\. Reply GOOD [A-Z0-9]{4} <PM>/.test(x.Body)), 'the owners get the notes; no PM text yet', SMS.map(x => [x.To, x.Body]));
   ok(tasks().some(x => x.id === 'LSAIN_LI-in1' && x.done), 'the intake To-Do closes');
   setAuto('lead_good_text_pm', false);   /* CUSTTEXT2: its real default */
   /* the office assigns from the Leads page → the PM's GrayCo text; the customer: "a PM will reach out shortly", no name (CUSTTEXT2 defaults) */
@@ -235,7 +232,7 @@ const api = (tok, method, qs, body) => TX.handler({ httpMethod: method, headers:
   world(); T = Date.parse('2026-11-19T17:10:00Z'); setKv('gc_lead_inbox', [L7()]);
   r = await api('tok-office', 'POST', { lsaintake: '1' }, { leadId: 'LI-in1', rating: 'good', desc: 'wants a full re-roof quote', action: 'admin' });
   const ad = toPh(WES)[0];
-  ok(r.ok && !ad && /Office: GOOD — [A-Z0-9]{4} .*wants a full re-roof quote.*sent to you to assign/.test(JSON.stringify((getKv('gc_staff_bell') || []))), '"Send to admin" → the admins’ 🔔: "Office: GOOD — … — sent to you to assign"', (getKv('gc_staff_bell') || []).slice(-2));
+  ok(r.ok && ad && /^GrayCo: Office: GOOD — [A-Z0-9]{4} .*wants a full re-roof quote.*sent to you to assign\. Reply GOOD [A-Z0-9]{4} <PM>/.test(ad.Body) && toPh(NICK).length === 1, '"Send to admin" → "Office: GOOD — … — sent to you to assign"', staffSms().map(x => x.Body));
   r = await SA.staffInbound(WES, 'GOOD ' + SA._lsaCode('LI-in1') + ' Pat', 'SMadm1');
   ok(r && r.good === true && inbox().find(x => x.id === 'LI-in1').pm === 'Pat Miller', 'Wesley answers GOOD <code> Pat to that text → assigned');
   /* the owner is told the truth: the customer's text is a card waiting for a person (APPRINBOX 12/13), not something the customer was told */
