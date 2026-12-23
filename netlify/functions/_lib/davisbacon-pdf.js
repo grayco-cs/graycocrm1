@@ -171,7 +171,7 @@ function coverPages(d){
   const out = [], per = 24, L = 54, rows = C.arr(d.items), n = Math.max(1, Math.ceil(rows.length / per));
   for (let pg = 0; pg < n; pg++) { const P = Page(612, 792, LEGAL + '  |  Certified payroll packet – ' + s(d.project)); letterhead(P, 'CERTIFIED PAYROLL PACKET', s(d.project), d.co);
     let y = 134; if (!pg) { lv(P, L, y, 'Goes with:', d.bill, 504, 9.5); y += 17; lv(P, L, y, 'Contract no.:', d.contractNo, 240, 9.5); lv(P, 320, y, 'Wage Determination:', d.wdNo, 238, 9.5); y += 17; lv(P, L, y, 'To:', d.to, 504, 9.5); y += 26; }
-    rows.slice(pg * per, pg * per + per).forEach(function(r){ P.text(L, y, 'Week ending ' + mdy(r.week), 9.5, true); P.text(L + 130, y, wrap(r.who, 9.5, 180)[0], 9.5, false); P.text(L + 316, y, wrap(r.what, 8.5, 188)[0], 8.5, false, MUTED); P.line(L, y + 5, 558, y + 5, 0.3); y += 21; });
+    rows.slice(pg * per, pg * per + per).forEach(function(r){ P.text(L, y, 'Week ending ' + mdy(r.week), 9.5, true); P.text(L + 130, y, wrap(r.who, 9.5, 150)[0], 9.5, false); P.text(L + 286, y, wrap(r.what, 8.5, 218)[0], 8.5, false, MUTED); P.line(L, y + 5, 558, y + 5, 0.3); y += 21; });
     if (pg === n - 1 && C.arr(d.notes).length) { y += 6; C.arr(d.notes).forEach(function(x){ y = P.para(L, y, x.t, 8.5, 504, false, MUTED) + 4; }); }
     out.push(P); }
   return out;

@@ -1,5 +1,6 @@
 /* netlify/functions/davis-bacon.js — patch DAVIS (owner 12/23): certified payroll in the staff CRM (the work is in _lib/davisbacon.js).
      POST { op: 'state', pid? } · { op: 'packet', id } · { op: 'ok' | 'back', id, v, note } · { op: 'open', pid, subId, week }
+     { op: 'send-plan' | 'send-choice', card } · { op: 'pack' | 'pack-sent', pid } (_lib/davissend.js: goes with the pay app / invoice)
      { op: 'holds' } (+ PMs; no pay numbers) · { op: 'release', id, why } (admins)
    Signed-in staff only; the office and admins see and decide (it is workers' pay). Subs use the portal (portal-access p-db). */
 'use strict';

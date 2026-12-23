@@ -2436,6 +2436,7 @@ async function queueApproval(o){
           text: o.channel === 'sms' ? htmlText(o.html) : '', pw: rk === 'portal_invite' ? pwSentence(starterFirst(d, jp)) : '' });
       }
     } catch (e) { reachR = null; }
+    if (reachR && /^(portal|text)$/.test(reachR.route)) { try { if (await require('./_lib/davissend.js').byMail(o, await crmData(false))) reachR = reachW = null; } catch (e) {} }   /* patch DAVIS: certified payroll goes with this bill, so it goes by e-mail */
     if (reachR && reachR.route === 'none') { try { console.log('[portal] not queued (' + s(o.kind) + '): ' + reachR.why); } catch (e) {} return true; }
   }
   if (o && AM().isMoneyKind(o.kind) && o.channel !== 'sms' && !(reachR && /^(portal|text)$/.test(reachR.route)) && (o.pid || (o.meta && o.meta.customer))) {   /* patch APEMAILS */
@@ -2650,6 +2651,8 @@ async function aqSend0(item, now){
   if (item.kind === 'cneeds_remind') { try { await require('./_lib/care11.js').needsApproved(item); } catch (e) {} }   /* patch AUTO11: the first "We need from you" reminder was approved — it goes out below; day 7 then goes by itself */
   if (item.kind === 'winback') return require('./_lib/winback.js').onApproved(item, now);   /* patch AUTO6: lost-lead check-ins, one e-mail each from news@ */   /* patch MKT: approved → posts / sends at its time (mkt-scheduled.js) */
   if (item.kind === 'maint_invoice') return require('./portal-plus.js').maintInvoiceSend(item, now);   /* patch X9: the yearly maintenance-plan invoice, with its PDF */
+  /* patch DAVIS (owner 12/23): a Davis-Bacon job's bill takes its certified payroll along; a missing week waits for a person's choice */
+  const dvP = await require('./_lib/davissend.js').attach(item, item && item.meta && item.meta.reach && CR().CARD_KIND[s(item.kind)] ? item.meta.reach.route : ''); if (dvP && !dvP.ok) return dvP;
   /* patch CUSTREACH: a card shaped for the portal (active customer) or for a text goes that way — never e-mailed */
   if (item && item.meta && item.meta.reach && /^(portal|text)$/.test(s(item.meta.reach.route)) && CR().CARD_KIND[s(item.kind)]) return reachSend(item, now);
   /* patch AUTAI: a weekly update / a voice note's portal post goes on the customer's portal page when approved
@@ -2735,13 +2738,15 @@ async function aqSend0(item, now){
       payload.headers = N.listHeaders(item.to);
     }
   }
+  if (dvP && dvP.files.length) { payload.attachments = (payload.attachments || []).concat(dvP.files); if (dvP.cc && payload.to.concat(payload.cc || []).map(low).indexOf(dvP.cc) < 0) payload.cc = (payload.cc || []).concat([dvP.cc]); }   /* patch DAVIS */
   let res;
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload) });
-    res = { ok: r.ok, status: r.status };
+    res = { ok: r.ok, status: r.status, left: await require('./_lib/davissend.js').left(r) };
   } catch (e) { res = { ok: false }; }
   if (!res.ok) return { ok: false, error: 'The e-mail did not go out (' + (res.status || 'no answer') + ').' };
+  if (dvP && res.left) { try { await require('./_lib/davissend.js').done(item, dvP, payload.to.concat(payload.cc || [])); } catch (e) {} }   /* patch DAVIS: marked sent, never added again */
   if (item.meta && item.meta.reach && item.meta.reach.alsoText && s(item.meta.reach.alsoText.to)) {   /* patch CUSTREACH: Text + E-mail — the short text too */
     try { const at = item.meta.reach.alsoText; let body = s(at.text); if (body.indexOf(LINK_PH) >= 0) { let tk = token; if (!tk) { try { tk = await createFor(item.jobId, 'approved: ' + item.kind); } catch (e) {} } body = body.split(LINK_PH).join(tk ? linkFor(null, tk) : PORTAL_HOST); }
       const tr = await glCustText(Object.assign({}, item, { to: at.to, text: body })); item.meta.reach.textResult = tr.ok ? 'sent' : s(tr.error); } catch (e) {}

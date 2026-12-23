@@ -226,7 +226,7 @@ async function resend(payload){
   if (!key || env('PORTAL_MAIL_OFF') === '1' || env('PORTAL_MAIL_OFF') === 'true') return { ok: false, skipped: true, error: 'E-mail is not set up (RESEND_API_KEY) or switched off.' };
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    return { ok: r.ok, status: r.status, error: r.ok ? '' : 'The e-mail did not go out (' + r.status + ').' };
+    return { ok: r.ok, status: r.status, left: await require('./davissend.js').left(r), error: r.ok ? '' : 'The e-mail did not go out (' + r.status + ').' };   /* patch DAVIS: left = it really went (not skipped by data-entry mode) */
   } catch (e) { return { ok: false, error: 'The e-mail did not go out (no answer).' }; }
 }
 async function shell(html, sender){ try { return await require('./brand.js').shellFor(html, sender || {}); } catch (e) { return html; } }
@@ -438,6 +438,7 @@ async function onApproved(item, now){
     return failed && !sent ? { ok: false, error: 'The e-mails did not go out.' } : { ok: true, sent: sent, failed: failed };
   }
   if (!p) return { ok: false, error: 'The job is not in the cloud (deleted?) — not sent.' };
+  const DS = require('./davissend.js'), dvP = await DS.attach(item, ''); if (dvP && !dvP.ok) return dvP;   /* patch DAVIS (owner 12/23): certified payroll goes with a Davis-Bacon job's pay app */
   /* the approver may have edited To / CC / subject / text: those are used */
   let html = s(item.html);
   const tokNeeded = /#g=|portal\.html#g=/.test(html) || html.indexOf('{{GC_PORTAL_LINK}}') >= 0;
@@ -452,8 +453,10 @@ async function onApproved(item, now){
     for (const a of arr(item.attachments)) { if (a && a.kind === 'file' && a.ref) { const f = await fileAttachment(a.ref, a.name); if (f) atts.push(f); } }
     if (atts.length) payload.attachments = atts;
   } catch (e) { return { ok: false, error: 'Could not attach the PDF: ' + e.message + '. Open the job on the computer that added it, then approve again.' }; }
+  if (dvP && dvP.files.length) { payload.attachments = arr(payload.attachments).concat(dvP.files); if (dvP.cc && payload.to.concat(arr(payload.cc)).map(low).indexOf(dvP.cc) < 0) payload.cc = arr(payload.cc).concat([dvP.cc]); }
   const r = await resend(payload);
   if (!r.ok) return { ok: false, error: r.error || 'The e-mail did not go out.' };
+  if (dvP && r.left) { try { await DS.done(item, dvP, payload.to.concat(arr(payload.cc))); } catch (e) {} }
   const at = nowIso();
   if (m.gcp === 'payapp') await mutateJob(p.id, function(st){ const pa = st.payapps.find(function(y){ return y.id === m.payappId; }); if (!pa) return undefined; if (!/approved|paid/.test(pa.status)) pa.status = 'sent'; pa.sentAt = at; pa.sentTo = s(item.to); logLine(st, item.sentBy || 'approved', 'Pay app #' + pa.number + ' e-mailed to ' + s(item.to)); return pa; });
   if (m.gcp === 'co') await mutateJob(p.id, function(st){ const c = st.cos.find(function(y){ return y.id === m.coId; }); if (!c) return undefined; if (c.status !== 'signed') c.status = 'sent'; c.sentAt = at; c.ownerApproved = true; logLine(st, 'approved', 'CO #' + c.number + ' sent to ' + s(item.to) + ' to sign'); return c; });
@@ -813,4 +816,4 @@ module.exports = { T, K_LINKS, K_JOBS, K_DOCS, K_DOCST, K_CHECK, K_INSP, DOC_KIN
   isGcJob, contactsOf, billingOf, gcCompany, linkFor, linkByToken, createLink, revokeLink, touchLink, gcLink, jobState, mutateJob,
   companyDocs, docOut, docAdd, docRemove, docFlags, DOC_FOLDERS, docFolder, docAccess, docShared, docVisible, docStaffOut, docsForStaff, docsForGc, docApplyAdd, docApplyFlags, docLive, K_LIBCFG, cfgClean, libCfg, libCfgSet, docSigned, docExpired, gcView, payappAdd, payappStatus, coPrice, coVoid, coImported, rfiNew, rfiAnswer,
   gcApprovePay, gcRequestCo, gcSignCo, onApproved, complianceRun, certRun, certStep, certApplyBy, certWarn, K_CERTS, activeGcContacts, custExtras, custCheckin, registryPdf, simplePdf, midJob,
-  seasonKey, inspectList, inspectRun, inspectSend, inspectAccept, payOut, coOut, rfiOut, scheduleOf, staffEmails };
+  seasonKey, inspectList, inspectRun, inspectSend, inspectAccept, payOut, coOut, rfiOut, scheduleOf, staffEmails, fileAttachment };

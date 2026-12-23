@@ -152630,6 +152630,7 @@ function openPreview(id){
       (can ? '<div style="font-size:12px;color:#475569;margin:6px 0 3px">Change the words here (' + esc(PH) + ' is where the portal link goes):</div>' : '')) +
     (can || sms ? '<textarea class="_ap2PvText" rows="' + (sms ? 5 : 8) + '" style="' + IN + '"' + ro + '>' + esc(x.text) + '</textarea>' : '') +
     ((x.attachments || []).length || pdf ? '<div style="margin-top:10px;font-size:13px;color:#334155"><b>Attachments:</b> ' + ((x.attachments || []).map(function(a){ return '📎 ' + esc(a.name || a); }).join(' · ') || '📎 ' + esc(pdf.name)) + '</div>' : '') +
+    '<div class="_gcDavisSend"></div>' +   /* patch DAVIS: the certified payroll that goes with it */
     (pdf ? '<div style="margin-top:6px"><a class="_ap2PvDl" style="display:none;font-weight:700;color:#2563eb;margin-right:10px">Download the PDF</a><span class="_ap2PvPdfMsg" style="font-size:12px;color:#64748b">Loading the PDF…</span>' +
       '<div class="_ap2PvPdfBox" style="margin-top:6px"></div></div>' : '') +
     (x.kind === 'thank_you' ? '<div style="font-size:12px;color:#475569;margin-top:6px">Goes from news@grayco-cs.com with the GrayCo News footer and “Unsubscribe from our newsletters” (from office@ with no newsletter part if the customer unsubscribed).</div>' : '') +
@@ -152643,6 +152644,7 @@ function openPreview(id){
       : '<div style="font-size:13px;color:#64748b;margin-top:10px">' + (x.status === 'waiting' ? 'Waiting on ' + (x.step === 'admin' ? 'Owner 1 or Owner 2' : 'the PM (' + esc(x.pm || '?') + ')') + '.' : 'This one is ' + esc(x.status) + '.') + '</div>') +
     '</div>';
   document.body.appendChild(ov);
+  if (window._gcDavis && window._gcDavis.sendBox) window._gcDavis.sendBox(ov.querySelector('._gcDavisSend'), x);   /* patch DAVIS */
   var fr = ov.querySelector('._ap2PvMail'); if(fr) try{ fr.srcdoc = html; }catch(e){}
   var close = function(){ ov.remove(); };
   ov.querySelector('._ap2PvBack').onclick = close; ov.querySelector('._ap2PvX').onclick = close;

@@ -48,6 +48,11 @@ RUN = [
   "    if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(iid)) return;   /* patch DAVIS */\n    if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }\n"),
 ]
 STEPS += RUN
+# the send screen of an invoice / pay app (index.html only)
+STEPS += [
+ ('class="_gcDavisSend"', "    (pdf ? '<div style=\"margin-top:6px\"><a class=\"_ap2PvDl\"", "    '<div class=\"_gcDavisSend\"></div>' +   /* patch DAVIS: the certified payroll that goes with it */\n    (pdf ? '<div style=\"margin-top:6px\"><a class=\"_ap2PvDl\""),
+ ('window._gcDavis.sendBox(', "  document.body.appendChild(ov);\n  var fr = ov.querySelector('._ap2PvMail');", "  document.body.appendChild(ov);\n  if (window._gcDavis && window._gcDavis.sendBox) window._gcDavis.sendBox(ov.querySelector('._gcDavisSend'), x);   /* patch DAVIS */\n  var fr = ov.querySelector('._ap2PvMail');"),
+]
 cp = os.path.join(HERE, 'adppay_block.js')
 if os.path.exists(cp):
     c0 = c = open(cp, encoding='utf-8', newline='').read()
