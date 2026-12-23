@@ -9,7 +9,7 @@
 //      noted when missing) → a 🏢 GrayCo lead; 📞 Call → ✅ Contacted; 📅 appointment → his schedule + the lead (+ the job later).
 //      The 🙋 Unclaimed leads queue is r266 — skipped.
 //   3. Estimate: 📐 Start estimate on the lead → a line → 💾 Save. ESTLOOP (unmerged): what happens to the lead / job is recorded (INFO)
-//   4. Job: 🚀 Convert to job (✅ Before you book) → Launch Job → the job header + PM tabs; two schedule rows (one with a sub); the customer
+//   4. Job: ＋ Make it a project (✅ Before you book) → ➕ New project → the job header + PM tabs; two schedule rows (one with a sub); the customer
 //      portal (the REAL portal function) shows the customer-visible row only
 //   5. Documents: 📎 Upload Files on the job → in the job's documents; the customer portal (after ✅ Approvals when gated); the sub portal
 //      when shared (step 6)
@@ -350,24 +350,20 @@ try {
     await shot(P, 's4_pm_before_you_book.png');
     await P.page().locator('#gcl-drawer [data-d="convert"]').click({ timeout: 8000 }).catch(() => {});
   }
-  const lj = await waitFor(P, () => localStorage.getItem('grayco_view') === 'launchjob' && [...document.querySelectorAll('#root main button')].some(b => /Next → Review/.test(b.innerText)), null, 15000);
-  const ljv = await P.ev(() => { const g = t => { const i = __byLabel(t); return i ? i.value : null; }; return { name: g('PROJECT NAME'), addr: g('JOB ADDRESS'), pm: g('PROJECT MANAGER'), phone: g('CLIENT PHONE') }; });
-  const s4a = await shot(P, 's4_pm_launch_job.png');
-  ok('4.1', !!cv1 && !!lj && /Sample Porch/.test(ljv.name || '') && ljv.pm === NEWNAME, '🚀 Convert to job (after ✅ Before you book) opens Launch Job filled from the lead, PM = him', s4a, J({ cv1, gcai: !!gcai, gcaiWhy, ljv }));
-  if (ljv.addr && /,\s*Memphis.*,\s*Memphis/i.test(ljv.addr)) note('4.1n', 'Launch Job\'s JOB ADDRESS repeats the city / state / ZIP', ljv.addr);
-  if (lj) {
-    await P.page().getByRole('button', { name: /Next → Review/ }).click().catch(() => {}); await sleep(1500);
-    await shot(P, 's4_pm_launch_review.png');
-    await P.ev(() => { const b = [...document.querySelectorAll('#root main button')].find(b => __vis(b) && /Launch Job — Create Everything/.test(b.innerText)); if (b) b.click(); });
-  }
+  const lj = await waitFor(P, () => !!document.getElementById('gc-np-ov'), null, 15000); await sleep(500);
+  const ljv = await P.ev(() => { const g = k => { const i = document.querySelector('#gc-np-ov [data-np="' + k + '"]'); return i ? i.value : null; }; return { name: g('name'), addr: g('addr'), pm: g('pm'), phone: g('ph') }; });
+  const s4a = await shot(P, 's4_pm_new_project.png');
+  ok('4.1', !!cv1 && !!lj && /Sample Porch/.test(ljv.name || '') && ljv.pm === NEWNAME, '＋ Make it a project (after ✅ Before you book) opens the ➕ New project form filled from the lead, PM = him', s4a, J({ cv1, gcai: !!gcai, gcaiWhy, ljv }));
+  if (ljv.addr && /,\s*Memphis.*,\s*Memphis/i.test(ljv.addr)) note('4.1n', 'the form\'s Address repeats the city / state / ZIP', ljv.addr);
+  if (lj) await P.page().locator('#gc-np-ov [data-np="ok"]').click().catch(() => {});
   const made = await waitFor(P, () => (window._crm.projects || []).filter(p => /Sample Porch/.test(p.name || '')).map(p => JSON.parse(JSON.stringify(p)))[0] || null, null, 30000);
   JOB = made;
   await sleep(3000);
   const s4b = await shot(P, 's4_pm_job_launched.png');
   const lc3 = await leadIn(P, 'LC1');
-  ok('4.2', !!JOB && JOB.pm === NEWNAME, '🚀 Launch Job — Create Everything → the job is made, PM = him', s4b, J(JOB && { id: JOB.id, st: JOB.status, pm: JOB.pm, po: JOB.autoPO }));
+  ok('4.2', !!JOB && JOB.pm === NEWNAME, '＋ Make it a project → the job is made, PM = him', s4b, J(JOB && { id: JOB.id, st: JOB.status, pm: JOB.pm, po: JOB.autoPO }));
   ok('4.3', !!JOB && (String(JOB.leadId || JOB.fromLead || JOB.leadRef || '') === 'LC1' || [lc3.pid, lc3.jobId, lc3.projectId, lc3.convertedTo].map(String).includes(String(JOB.id))), 'the job and the lead know each other (job.leadId / lead.pid)', s4b, J({ job: JOB && { leadId: JOB.leadId, keys: Object.keys(JOB).filter(k => /lead/i.test(k)) }, lead: { st: lc3.stage, pid: lc3.pid, jobId: lc3.jobId, conv: lc3.converted } }));
-  if (!JOB) {   /* the rest of the walk needs a job: one is put in the PM's list the way Launch Job saves it (recorded above as a FAIL) */
+  if (!JOB) {   /* the rest of the walk needs a job: one is put in the PM's list the way the form saves it (recorded above as a FAIL) */
     await P.ev(nm => { const j = { id: 'PJ_PMD', autoPO: 'U9001', name: 'Sample Porch Repair', client: 'Pat Sample', clientPhone: '901-555-0111', address: '11 Sample St, Memphis, TN 38103', pm: nm, status: 'bidding', type: 'Residential Reno', leadId: 'LC1', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       window._setProjects(p => (p || []).concat([j])); }, NEWNAME); await sleep(2000); JOB = (await projIn(P, 'Sample Porch'))[0];
   }

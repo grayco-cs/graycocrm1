@@ -9,8 +9,8 @@
 //      name, ZIP, type of work, stamped in _fe; its e-mail kept) + its customer (type; its own e-mail kept); no Book anyway for a PM
 //   D. the PM, phone — GrayCo Field 📅 New appointment: with a lead (pre-filled property manager, only the ZIP missing) → saved;
 //      with a job → no panel; ＋ A new customer → the panel takes the name / phone / e-mail / address → the new lead carries it all
-//   E. the owner, desk — 🚀 Convert to job: the panel in the lead drawer (no pop-up), the button off; Book anyway… + a reason → logged
-//      on the lead, then Launch Job; a lead with everything converts with no panel; desktop screenshot of the lead window's form
+//   E. the owner, desk — ＋ Make it a project: the panel in the lead drawer (no pop-up), the button off; Book anyway… + a reason → logged
+//      on the lead, then the ➕ New project form; a lead with everything converts with no panel; desktop screenshot of the lead window's form
 //   F. no dialogs, no page errors
 // Usage: node tools/tests/test_APPTINFO.mjs <dir with index.html> [screenshot dir]   (GC_HARNESS = the offline harness_N.mjs)
 import { pathToFileURL } from 'url';
@@ -277,7 +277,7 @@ try {
   await P.close(); OPEN.length = 0;
 
   /* ═══ E. the owner, desk ═══ */
-  console.log('E. the owner, desk — 🚀 Convert to job, Book anyway');
+  console.log('E. the owner, desk — ＋ Make it a project, Book anyway');
   const O0 = await computer('Owner0', { build, viewport: { width: 1280, height: 900 } }); await O0.ctx.close();
   const B0 = O0.b; if (!B0.__aiDsf) { const nc0 = B0.newContext.bind(B0); B0.newContext = o => nc0(Object.assign({ deviceScaleFactor: 2 }, o)); B0.__aiDsf = true; }   /* ×2 screenshots */
   const O = await computer('Owner', { build, viewport: { width: 1280, height: 900 } }); OPEN.push(O);
@@ -299,22 +299,23 @@ try {
   ok(fs.existsSync(SHOTS + '/apptinfo_desktop.png'), 'desktop screenshot: ' + SHOTS + '/apptinfo_desktop.png');
   await O.ev(() => window._gcSendPm.closeLand());
 
-  /* 🚀 Convert to job */
+  /* ＋ Make it a project */
   await O.ev(() => { try { window._gcRA && window._gcRA.hide && window._gcRA.hide(); } catch (e) {} window._setView('leads'); }); await sleep(3000);
   await O.ev(() => window._gcLeadsHub.open('L-cv'));
   await waitFor(O, () => !!document.querySelector('#gcl-drawer [data-d="convert"]'), null, 20000);
-  ok(await O.ev(() => !document.querySelector('#gcl-drawer .gcai')), 'the lead drawer: no panel until 🚀 Convert to job is tapped');
+  ok(await O.ev(() => !document.querySelector('#gcl-drawer .gcai')), 'the lead drawer: no panel until ＋ Make it a project is tapped');
   await O.ev(() => document.querySelector('#gcl-drawer [data-d="convert"]').click()); await sleep(1200);
   pi = await panelInfo(O, '#gcl-drawer');
   const cvb = await btnState(O, '#gcl-drawer [data-d="convert"]');
-  const stillLeads = await O.ev(() => !document.getElementById('gc-lc-ov') && (localStorage.getItem('grayco_view') || '') !== 'launchjob');
-  ok(pi && pi.visible && cvb && cvb.disabled && stillLeads && pi.any, '🚀 Convert to job → the panel shows inline in the drawer (no pop-up), the button is off, still on Leads; the owner has "Book anyway…"', { pi, cvb, stillLeads, jobs: await O.ev(() => (window._crm.projects || []).filter(p => p && (p.leadId === 'L-cv' || p.fromLeadId === 'L-cv')).map(p => ({ id: p.id, via: p.createdVia, n: String(p.notes || '').slice(0, 80), at: p.createdAt }))), lead: await O.ev(() => { const l = (window._crm.leads || []).find(x => x.id === 'L-cv') || {}; return { pid: l.pid, lwJob: l.lwJob, st: l.stage }; }), jl: await O.ev(() => window._gcApptInfo.jobLog()) });
+  const stillLeads = await O.ev(() => !document.getElementById('gc-lc-ov') && !document.getElementById('gc-np-ov'));
+  ok(pi && pi.visible && cvb && cvb.disabled && stillLeads && pi.any, '＋ Make it a project → the panel shows inline in the drawer (no pop-up), the button is off, still on Leads; the owner has "Book anyway…"', { pi, cvb, stillLeads, jobs: await O.ev(() => (window._crm.projects || []).filter(p => p && (p.leadId === 'L-cv' || p.fromLeadId === 'L-cv')).map(p => ({ id: p.id, via: p.createdVia, n: String(p.notes || '').slice(0, 80), at: p.createdAt }))), lead: await O.ev(() => { const l = (window._crm.leads || []).find(x => x.id === 'L-cv') || {}; return { pid: l.pid, lwJob: l.lwJob, st: l.stage }; }), jl: await O.ev(() => window._gcApptInfo.jobLog()) });
   await O.page().locator('#gcl-drawer .gcai [data-gcai-any]').click(); await sleep(300);
   ok(await O.ev(() => { const g = document.querySelector('#gcl-drawer .gcai [data-gcai-go]'); return !!g && g.disabled && !!document.querySelector('#gcl-drawer .gcai [data-gcai-reason]'); }), 'Book anyway… asks for a reason first (Book anyway stays off without one)');
   await O.page().locator('#gcl-drawer .gcai [data-gcai-reason]').fill('Customer is out of town — address and type by e-mail tonight'); await sleep(200);
   await O.page().locator('#gcl-drawer .gcai [data-gcai-go]').click();
-  const lj = await until(() => O.ev(() => (localStorage.getItem('grayco_view') || '') === 'launchjob' || /Launch Job/.test(document.body.innerText.slice(0, 5000)) ? 'yes' : null), 15000);
-  ok(lj === 'yes', 'Book anyway → it goes on to Launch Job');
+  const lj = await until(() => O.ev(() => !!document.getElementById('gc-np-ov') ? 'yes' : null), 15000);
+  ok(lj === 'yes', 'Book anyway → it goes on to the ➕ New project form');
+  await O.ev(() => { const x = document.querySelector('#gc-np-ov [data-np="x"]'); if (x) x.click(); });
   const cl = await until(() => { const l = cloudLead('L-cv'); return l && (l.apptInfoSkip || []).length ? l : null; }, 30000);
   const sk = cl && cl.apptInfoSkip[0];
   ok(!!sk && /out of town/.test(sk.reason) && sk.by === 'Owner One' && sk.byEmail === mail('u-wesley') && sk.missing.includes('ZIP') && sk.missing.includes('type of work') && sk.path === 'convert' && (cl.activity || []).some(a => /Booked anyway without: .*ZIP.* — reason: Customer is out of town/.test(a.text)),
@@ -325,7 +326,7 @@ try {
   await O.ev(() => window._gcLeadsHub.open('L-ok'));
   await waitFor(O, () => !!document.querySelector('#gcl-drawer [data-d="convert"]'), null, 20000);
   await O.ev(() => document.querySelector('#gcl-drawer [data-d="convert"]').click());
-  const lj2 = await until(() => O.ev(() => (localStorage.getItem('grayco_view') || '') === 'launchjob' ? 'yes' : null), 15000);
+  const lj2 = await until(() => O.ev(() => !!document.getElementById('gc-np-ov') ? 'yes' : null), 15000);
   ok(lj2 === 'yes' && await O.ev(() => !document.querySelector('#gcl-drawer .gcai')), 'a lead with everything converts at once — no panel');
 
   console.log('F. no dialogs, no page errors');

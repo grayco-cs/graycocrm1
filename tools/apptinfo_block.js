@@ -9,7 +9,7 @@
      1. the lead window (📤 SENDPM's lead page) → 📅 Set appointment → "Save the appointment";
      2. GrayCo Field 📅 New appointment (My Schedule, Home, the phone lead page's 📅 New appointment) with a lead, or "＋ A new
         customer…" (that customer becomes a lead — its name / phone / e-mail / address boxes are this panel's);
-     3. 🚀 Convert to job on the lead (Leads → the lead drawer; the job gets its customer portal link at once).
+     3. ＋ Make it a project on the lead (Leads → the lead drawer; the job gets its customer portal link at once).
    REQUIRED (only these): customer type (🏠 Homeowner · 🛡 Insurance claim · 🏢 Property manager · 🏗 Commercial / GC — pre-filled when
    the lead already says) · the name (first + last; the company for a property manager or commercial / GC) · a mobile phone OR an
    e-mail (format checked) · the job address (street, city, ZIP) · the type of work (the Leads type list). Everything else (insurance
@@ -287,7 +287,7 @@ function html(P){
 var PATHS = {
   sendpm: { btn: '#gc-spm-land [data-spm-saveappt]', label: 'the lead window' },
   field: { btn: '[data-pmf-a="save"]', label: 'GrayCo Field 📅 New appointment' },
-  convert: { btn: '#gcl-drawer [data-d="convert"]', label: '🚀 Convert to job' }
+  convert: { btn: '#gcl-drawer [data-d="convert"]', label: '＋ Make it a project' }
 };
 function landLeadId(){ try { return s(W._gcSendPm && W._gcSendPm.state().land.id); } catch (e) { return ''; } }
 function drawerLeadId(){ try { return s(W._gcLeadsHub && W._gcLeadsHub.ui().open); } catch (e) { return ''; } }

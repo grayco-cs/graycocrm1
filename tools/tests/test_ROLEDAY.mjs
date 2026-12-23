@@ -9,7 +9,7 @@
 //   NOTE      something to know (another branch owns it, or it is a proposal)
 // Sections:
 //   PM      My day → his lead → 📞 call → 📅 appointment → 📐 estimate (prefilled) → 💾 save → official save (no portal post) →
-//           🚀 convert to job → 📤 Send → 📲 Text (PDF + portal link) → the customer signs (portal, simulated) → the job is sold →
+//           ＋ Make it a project → 📤 Send → 📲 Text (PDF + portal link) → the customer signs (portal, simulated) → the job is sold →
 //           schedule item, daily log, photos, change order → invoice → payment status → closeout
 //   OFFICE  🙋 Unclaimed leads → assign a PM → what is due today → a new invoice → record a payment → payroll review → supplier bills
 //   NEWHIRE an admin adds a PM (name, phone, e-mail, role) → his first sign-in with nothing yet (every screen says what to do next) →
@@ -257,14 +257,14 @@ async function pmDay(){
   note('PM', '8a', '📤 Send on a lead-only estimate (no job yet): ' + (sendUi.send ? 'the send sheet opens' : sendUi.prof ? 'the customer profile form opens first' : 'no send sheet'), J({ s0, sendUi }));
   await A.ev(() => { ['gc-estpdf-send', 'gc-estpdf-prof'].forEach(id => { const o = document.getElementById(id); if (o) o.remove(); }); });
 
-  /* 9 the lead → a job (🚀 Convert to job → Launch Job) */
+  /* 9 the lead → a job (＋ Make it a project → the ➕ New project form) */
   try { await A.ev(() => { if (typeof closeEstBuilder === 'function') closeEstBuilder(); }); } catch (e) {}
   await view(A, 'leads');
   await A.ev(() => { try { window._gcLeadsHub.close && window._gcLeadsHub.close(); } catch (e) {} try { window._gcLeadsHub.open('LMY1'); } catch (e) {} }); await sleep(1800);
   const won = await tap(A, /^🏆 Won$/); await sleep(1500);
   await A.ev(() => { const b = document.querySelector('[data-d="convert"]'); const d = b && b.closest('details'); if (d && !d.open) d.querySelector('summary').click(); });
   await sleep(500);
-  let cv = await tap(A, /Convert to job/);
+  let cv = await tap(A, /Make it a project/);
   const gcai = await waitFor(A, () => !!document.querySelector('.gcai'), null, 5000);
   let typed = [];
   if (gcai) {
@@ -272,15 +272,15 @@ async function pmDay(){
     for (const [f, v] of [['first', 'Pat'], ['last', 'Sample'], ['phone', '901-555-0112'], ['street', '12 Sample Ave'], ['city', 'Cordova'], ['state', 'TN'], ['zip', '38016']]) { const l = A.page().locator('.gcai input[data-gcai-f="' + f + '"]').first(); if (await l.count()) { const v0 = await l.inputValue(); if (!v0) { typed.push(f); await l.fill(v); } } }
     const tsel = A.page().locator('.gcai select[data-gcai-f="trade"]').first(); if (await tsel.count()) await tsel.selectOption({ index: 1 }).catch(() => {});
     await shot(A, 'pm09_before_you_book_1280');
-    await tap(A, /Convert to job/);
+    await tap(A, /Make it a project/);
   }
-  const lj = await waitFor(A, () => [...document.querySelectorAll('#root main button')].some(b => /Next → Review/.test(b.innerText)), null, 15000);
-  if (lj) { await A.page().getByRole('button', { name: /Next → Review/ }).click().catch(() => {}); await sleep(1500); await A.ev(() => { const b = [...document.querySelectorAll('#root main button')].find(b => __vis(b) && /Launch Job — Create Everything/.test(b.innerText)); if (b) b.click(); }); }
+  const lj = await waitFor(A, () => !!document.getElementById('gc-np-ov'), null, 15000);
+  if (lj) { await sleep(500); await A.page().locator('#gc-np-ov [data-np="ok"]').click().catch(() => {}); }
   const job = await waitFor(A, () => (window._crm.projects || []).filter(p => /Mine Sample Porch|Pat Sample/.test((p.name || '') + ' ' + (p.client || '')) && p.id !== 'PJD1').map(p => JSON.parse(JSON.stringify(p)))[0] || null, null, 30000);
   JOBID = job && job.id;
-  ok('PM', '9', !!won && !!cv && !!JOBID && job.pm === 'Demo PM', '🏆 Won → 🚀 Convert to job → Launch Job → the job is made with him as PM', { won, cv, gcai: !!gcai, lj: !!lj, job: job && { id: job.id, st: job.status, pm: job.pm } });
+  ok('PM', '9', !!won && !!cv && !!JOBID && job.pm === 'Demo PM', '🏆 Won → ＋ Make it a project → the job is made with him as PM', { won, cv, gcai: !!gcai, lj: !!lj, job: job && { id: job.id, st: job.status, pm: job.pm } });
   fr('PM', '9b', typed.length === 0, '✅ Before you book asks nothing the lead already has', 'typed again: ' + typed.join(', '));
-  note('PM', '9c', 'lead → job: a portal signature is applied to a JOB (gc_sign_requests by job id). 📤 Send makes a bidding job by itself when the estimate has none (ensureJob in the send code); this walk made it by hand (🏆 Won → 🚀 Convert to job → ✅ Before you book → Launch Job → Next → Create, 6+ taps) to test that path too');
+  note('PM', '9c', 'lead → job: a portal signature is applied to a JOB (gc_sign_requests by job id). 📤 Send makes a bidding job by itself when the estimate has none (ensureJob in the send code); this walk made it by hand (🏆 Won → ＋ Make it a project → ✅ Before you book → save) to test that path too');
   if (!JOBID) { await A.ev(() => window._setProjects(p => (p || []).concat([{ id: 'PJRD', autoPO: 'U9101', name: 'Mine Sample Porch', client: 'Pat Sample', clientPhone: '(901) 555-0112', address: '12 Sample Ave, Cordova, TN 38016', pm: 'Demo PM', status: 'bidding', type: 'Residential Reno', leadId: 'LMY1', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }]))); await sleep(2000); JOBID = 'PJRD'; }
   await A.ev(([eid, pid]) => { try { window._gcSetEstimates(prev => prev.map(e => e.id === eid ? Object.assign({}, e, { pid: e.pid || pid }) : e)); } catch (x) {} }, [ESTID, JOBID]);
   await sleep(1200);

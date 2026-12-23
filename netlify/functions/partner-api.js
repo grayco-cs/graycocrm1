@@ -21,7 +21,7 @@
             bid_due (YYYY-MM-DD or YYYY-MM-DDTHH:MM, Central) and due_to are required (owner rule).
      POST { kind: 'job', name, client, address, phone, email, type, scope, contract, start_date, notes, external_id }
           → NOT a live job (a job carries money): a "🚀 New job from <partner>" approval on the admins' To-Do
-            (the shared to-do list gc_office_tasks, kind partner_job — the office sees it as waiting on the admins). Approving it opens Launch Job filled in; the job is created there
+            (the shared to-do list gc_office_tasks, kind partner_job — the office sees it as waiting on the admins). Approving it opens the New project form filled in; the job is created there
             the normal way (PO number, checklist, estimate, calendar), and the approval clears itself.
      POST { kind: 'note', po, text, author }
           → a message on that job's board (gc_job_messages, the PM tagged) and a to-do for the job's PM.
@@ -194,7 +194,7 @@ async function postBid(key, b){
   return { code: 200, body: { ok: true, id, duplicate: action !== 'added' || undefined } };
 }
 
-/* ── kind=job → an approval for the admins (To-Do; Launch Job filled in) ───── */
+/* ── kind=job → an approval for the admins (To-Do; the New project form filled in) ───── */
 async function adminsTo(){ try { return await L().alertsApi().recipients(); } catch (e) { return []; } }
 async function mailAdmins(subject, html, text){
   const key = env('RESEND_API_KEY'); if (!key) return false;
@@ -231,7 +231,7 @@ async function postJob(key, b){
   if (!r.unchanged) {
     const subject = '🚀 New job from ' + src + ' waiting for approval: ' + job.name;
     const html = '<div style="font:14px Arial;color:#1b1640;max-width:640px"><div style="background:#241968;color:#fff;padding:14px 18px;font-weight:700;font-size:16px">' + esc(subject) + '</div><div style="padding:6px 18px 18px">'
-      + '<p><b>' + esc(src) + '</b> sent a new job through the GrayCo partner API. It is <b>not</b> a job yet: approve it on your To-Do (✅ Needs approval), check it, and create it in Launch Job.</p>'
+      + '<p><b>' + esc(src) + '</b> sent a new job through the GrayCo partner API. It is <b>not</b> a job yet: approve it on your To-Do (✅ Needs approval), check it, and save it as a project.</p>'
       + '<p><b>' + esc(job.name) + '</b><br>' + esc(job.client) + '<br>' + esc(job.address) + (job.contract ? '<br>Contract: $' + esc(Number(job.contract).toLocaleString('en-US')) : '') + (job.scope ? '<br><span style="color:#555">' + esc(clip(job.scope, 400)) + '</span>' : '') + '</p>'
       + '<p><a href="' + esc(site()) + '/#todo" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Open To-Do in the CRM</a></p></div></div>';
     try { await mailAdmins(subject, html, subject + '\n\n' + [job.name, job.client, job.address, job.scope].filter(Boolean).join('\n') + '\n\n' + site() + '/#todo'); } catch (e) {}

@@ -36,7 +36,7 @@ var RANK = { starter: 1, pro: 2, enterprise: 3 };
 var MODULES = [
   { id: 'core', name: 'Core CRM', core: true, tier: 'starter',
     desc: 'Dashboard, to-do, approvals, messages, jobs, customers, subs & vendors, products, documents, photos, people, Admin',
-    tabs: ['dashboard', 'todo', 'approvals', 'messages', 'launchjob', 'projects', 'customers', 'subs', 'vendors', 'products', 'templates', 'docs', 'forms',
+    tabs: ['dashboard', 'todo', 'approvals', 'messages', 'projects', 'customers', 'subs', 'vendors', 'products', 'templates', 'docs', 'forms',
       'documents', 'files', 'allphotos', 'quickadd', 'myprofile', 'admin', 'integrations', 'systems', 'officemanager', 'gmail', 'list', 'edit', 'projsubs'],
     entry: ['Every screen not listed under another module'] },
   { id: 'leads', name: 'Leads & pipeline', tier: 'starter',
