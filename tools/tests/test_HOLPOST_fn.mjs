@@ -101,4 +101,8 @@ ok(await PAUSE.isPaused() === true, 'data-entry mode is on here too');
 await fetch('https://api.ayrshare.com/api/post', { method: 'POST', body: '{}' }); ok(!social().length, 'a post with no approval is still held');
 KV.gc_mkt_v1 = { posts: { a: { id: 'a', caption: 'Self made', networks: ['facebook'], status: 'approved', approvedBy: 'Autopilot (stage 3)', autoApproved: true, scheduleAt: '2026-12-23T15:00:00Z' }, b: { id: 'b', caption: 'Old one', networks: ['facebook'], status: 'approved', approvedBy: 'Ann Owner', heldPause: '2026-12-10T00:00:00Z', scheduleAt: '2026-12-10T15:00:00Z' } } };
 await M.runDue({}); ok(!social().length, 'a self-approved post, and an old post held weeks ago, stay held');
+/* patch FBLINK: the day Facebook is linked, a copy-and-paste post from last week stays put; today's goes out */
+const NM = id => ({ id, caption: 'Thank you Memphis ' + id, networks: ['facebook'], status: 'approved', approvedBy: 'Ann Owner', approvedEmail: 'owner1@grayco-cs.com', needsManual: true });
+KV.gc_mkt_v1 = { posts: { oldnm: Object.assign(NM('oldnm'), { scheduleAt: new Date(NOW - 7 * 864e5).toISOString() }), newnm: Object.assign(NM('newnm'), { scheduleAt: new Date(NOW - 36e5).toISOString() }) } }; OUT = [];
+await M.runDue({}); ok(social().length === 1 && /newnm/.test(social()[0].b), 'the day Facebook is linked, last week\'s waiting post does not jump out; today\'s does', social().map(x => x.b.slice(0, 80)));
 Date.now = RD; console.log('HOLPOST ' + pass + ' pass, ' + fail + ' fail'); process.exit(fail ? 1 : 0);

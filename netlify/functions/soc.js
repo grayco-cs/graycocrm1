@@ -294,6 +294,7 @@ exports.handler = async function(event){
     if (op === 'rewrite') return reply(200, headers, await S.readapt(String(body.id || '')));
     if (op === 'listings_sync') return reply(200, headers, await S.listingsSync(who.email));
     if (!admin) return reply(403, headers, { ok: false, error: 'Only an admin does that.' });
+    if (op === 'meta_link') return reply(200, headers, await require('./_lib/fblink.js').link({ token: body.token, pageId: body.pageId }, who.name || who.email));   /* patch FBLINK: one key links Facebook + Instagram */
     if (op === 'connect') { const u = S.authUrl(String(body.platform || ''), who.email); return reply(u ? 200 : 400, headers, u ? { ok: true, url: u } : { ok: false, error: 'Not set up on Netlify yet — see the steps in 🔌 Connections.' }); }
     if (op === 'disconnect') { await S.forget(String(body.platform || '')); return reply(200, headers, { ok: true }); }
     if (op === 'set_stage') return reply(200, headers, await S.setStage(body.stage, { email: who.email, name: who.name }, body.note));
