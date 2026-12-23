@@ -94,6 +94,7 @@ exports.handler = async function(event){
   const role = L.roleOf(who, data), admin = role === 'admin';
   try {
     if (who.marketing && ['status', 'audience', 'sendlog', 'review_reply'].indexOf(op) < 0) return reply(403, headers, { ok: false, error: 'Not part of the Marketing Manager profile.' });
+    if (/^(status|run|insights|review_reply)$/.test(op)) { try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {} }   /* patch FBLINK: the keys linked in the CRM */
     if (op === 'status') {
       const st = require('./_lib/social.js').status();
       const doc = await L.readDoc(); const a = (doc.cfg && doc.cfg.main && doc.cfg.main.autopilot) || {};

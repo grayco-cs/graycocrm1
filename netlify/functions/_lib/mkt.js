@@ -377,6 +377,7 @@ async function runDue(o){
   for (const p of recs(doc, 'posts')) {
     if (nowFn() > deadline) break;
     if (require('./holpost.js').passed(p, now)) continue;   /* patch HOLPOST: a late holiday greeting never posts */
+    if (p.needsManual && now - (Date.parse(p.scheduleAt || p.approvedAt || p.updatedAt || p.at) || 0) > 2 * 864e5) continue;   /* patch FBLINK: the day Facebook is linked, old copy-and-paste posts do not all go out at once */
     if (p.vetoUntil && Date.parse(p.vetoUntil) > now) continue;   /* patch SOC: stage 3 — the 24-hour veto window */
     if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
       /* patch MKTTRENDS (owner 12/13): data-entry mode HOLDS an approved post — not posted, not marked posted (the pause would only
