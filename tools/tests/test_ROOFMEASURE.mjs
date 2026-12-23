@@ -74,7 +74,7 @@ async function boot(who, acct, opt){
   return A;
 }
 async function openBuilder(A, pid){
-  await A.ev(p => window._gcEST3.newEst(p), pid);
+  await A.ev(p => window._gcEST3.newEst(p, { full: true }), pid);
   return H.waitFor(A, a => { const e = document.getElementById('ej-address'); return !!(document.getElementById('est-lines') && e && e.value === a && typeof rates !== 'undefined' && rates.some(r => /Demo architectural/.test(r.desc))); }, ADDR, 45000);
 }
 const panel = A => A.ev(() => { const p = document.getElementById('gc-roofm-panel'); return p ? p.innerText : ''; });

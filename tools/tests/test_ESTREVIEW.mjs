@@ -85,7 +85,7 @@ const runPage = async (vp, tag) => {
   await signIn(A, 'owner@grayco-cs.com', 15000); await sleep(5000);
   const p = A.page();
   await waitFor(A, () => !!window._crm && !!window._gcEST3 && !!window._gcMarginCfg && !!window._gcEstShape && !document.getElementById('gc-boot-cover'), null, 240000);
-  const open = async pid => { for (let k = 0; k < 4; k++) { await A.ev(pid => window._gcEST3.newEst(pid), pid).catch(() => null);
+  const open = async pid => { for (let k = 0; k < 4; k++) { await A.ev(pid => window._gcEST3.newEst(pid, { full: true }), pid).catch(() => null);
     const cond = pid => typeof lines !== 'undefined' && !!document.getElementById('jm-typedef') && (((typeof _gcLinkedProject === 'function' && _gcLinkedProject()) || {}).id === pid);
     if (await waitFor(A, cond, pid, 45000)) { await sleep(3000); return true; } } return false; };
   const o = await open('ph');

@@ -92,11 +92,10 @@ try {
   console.log('4. the desktop builder: the editor');
   await A.ev(() => window._setView && window._setView('projects')).catch(() => {});
   let bOpen = false;
-  for (let k = 0; k < 3 && !bOpen; k++) { await A.ev(() => window._gcEST3.newEst('P1')).catch(() => null); bOpen = !!await H.waitFor(A, () => !!document.querySelector('#ej-pt .gcps'), null, 45000); }
+  for (let k = 0; k < 3 && !bOpen; k++) { await A.ev(() => window._gcEST3.newEst('P1', { full: true })).catch(() => null); bOpen = !!await H.waitFor(A, () => !!document.querySelector('#ej-pt .gcps'), null, 45000); }
   ok(bOpen, 'the builder\'s 📋 Terms panel shows the 💵 Payment schedule editor');
   if (bOpen) {
-    await pg.click('#ej-pt [data-pt-dd]'); await sleep(300);   /* patch TERMSDROP: the terms open with one tap */
-    const pg = A.page();
+    const pg = A.page(); await pg.click('#ej-pt [data-pt-dd]'); await sleep(300);   /* patch TERMSDROP: the terms open with one tap */
     await A.ev(() => { window.addLine && (document.getElementById('nl-desc').value = 'Bathroom remodel', document.getElementById('nl-cost').value = '10000', document.getElementById('nl-qty').value = '1', window.addLine()); }).catch(() => {});
     await sleep(800); await A.ev(() => { const b = document.getElementById('ej-pt'); if (b) b.__h = ''; window._gcPropTerms.paint(); });
     await pg.fill('#ej-pt [data-ps-f="name"][data-i="1"]', 'drywall hung'); await pg.locator('#ej-pt [data-ps-f="name"][data-i="1"]').press('Tab'); await sleep(600);

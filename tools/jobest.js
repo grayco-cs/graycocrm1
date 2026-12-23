@@ -147,7 +147,7 @@ function edit(id){
   var e = allEsts()[s(id)]; if (!e) return false; var pid = pidOf(e);
   if (lock(e)) { toast('This estimate is signed. To add something, make a 🔁 change order.'); return false; }   /* patch ESTSIGNED */
   close();
-  try { if (e.quick && W._gcQuickEst && W._gcQuickEst.want()) { W._gcQuickEst.open({ pid: pid, estId: s(e.id) }); return true; } } catch (x) { warn(x); }
+  try { if (e.quick && W._gcQuickEst && (W._gcQuickEst.want() || W._gcQuickEst.desk()) && W._gcQuickEst.fits(e)) {   /* patch QELINES */ W._gcQuickEst.open({ pid: pid, estId: s(e.id) }); return true; } } catch (x) { warn(x); }
   try { var PE = W._gcPhoneEst; if (s(e.source) === 'phone-simple' && PE && PE.want() && PE.draftOf && s((PE.draftOf(pid) || {}).id) === s(e.id)) { PE.open({ pid: pid }); return true; } } catch (x) { warn(x); }
   try { if (typeof W._gcJumpToEstimates === 'function') { W._gcJumpToEstimates(pid, s(e.id)); return true; } } catch (x) { warn(x); }
   try { if (W._gcEST3 && W._gcEST3.open) { W._gcEST3.open(s(e.id)); return true; } } catch (x) { warn(x); }

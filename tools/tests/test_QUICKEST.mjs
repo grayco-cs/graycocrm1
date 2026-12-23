@@ -192,17 +192,17 @@ try {
   let qb = '';
   for (const v of ['estimates', 'estbuilder', 'estimates']) {
     await K.ev(v => { try { window._setView(v); } catch (e) {} try { if (v === 'estbuilder' && window._gcEST3 && window._gcEST3.mode) window._gcEST3.mode('list'); } catch (e) {} }, v);
-    qb = await H.waitFor(K, () => { const b = document.querySelector('#gc-est3-list [data-l="quick"]'); return b && b.offsetParent ? b.textContent : ''; }, null, 10000);
+    qb = await H.waitFor(K, () => { const b = document.querySelector('#gc-est3-list [data-l="new"]'); return b && b.offsetParent ? b.textContent : ''; }, null, 10000);
     if (qb) break;
   }
-  ok(/Quick estimate/.test(qb), 'Estimates has "⚡ Quick estimate"', qb);
-  if (qb) { await K.page().locator('#gc-est3-list [data-l="quick"]').click(); await sleep(400); }
+  ok(/New estimate/.test(qb), 'Estimates has "＋ New estimate"', qb);
+  if (qb) { await K.page().locator('#gc-est3-list [data-l="new"]').click(); await sleep(400); }
   const dq = await K.ev(() => ({ qe: !!document.getElementById('gc-qe') }));
-  ok(dq.qe, '⚡ Quick estimate opens the same form on the desk', dq);
+  ok(dq.qe, 'patch QELINES (owner 12/22): ＋ New estimate opens the same simple form on the desk', dq);
   await K.ev(() => window._gcQuickEst.close());
-  await K.ev(() => { window.__nb = []; const f = window._gcQuickEst.open; window._gcQuickEst.open = function(c){ window.__nb.push(c); return f.apply(this, arguments); }; window._gcEST3.newEst('P1'); }); await sleep(1500);
+  await K.ev(() => { window.__nb = []; const f = window._gcQuickEst.open; window._gcQuickEst.open = function(c){ window.__nb.push(c); return f.apply(this, arguments); }; window._gcEST3.newEst('P1', { full: true }); }); await sleep(1500);
   const dn = await K.ev(() => ({ quick: window.__nb.length, sheet: !!document.getElementById('gc-qe') }));
-  ok(dn.quick === 0 && !dn.sheet, '📐 New estimate on the desk stays the full Estimate Builder', dn);
+  ok(dn.quick === 0 && !dn.sheet, 'the full Estimate Builder is still there (⋯ More)', dn);
   ok(!K.errs.length && !K.dialogs.length, 'desk: no page errors, no dialogs', [K.errs.slice(0, 3), K.dialogs]);
 } catch (e) { fail++; console.log('  ✗ FAIL threw: ' + (e && e.stack || e)); }
 for (const A of CS) { try { await A.close(); } catch (e) {} }

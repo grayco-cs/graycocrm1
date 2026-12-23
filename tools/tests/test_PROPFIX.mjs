@@ -77,7 +77,7 @@ const scanAll = sel => [...document.querySelectorAll(sel)].map(i => { const c = 
 async function phoneSheetThenBuilder(A, want){
   let sh = await H.waitFor(A, () => { const o = document.getElementById('gc-phest'); if (!o) return null; const s = o.querySelector('[data-pe-f="pay"]'); return { v: s.value, t: s.options[s.selectedIndex].text }; }, null, 6000);
   if (sh && want && sh.v !== want) sh = await H.waitFor(A, w => { const s = document.querySelector('#gc-phest [data-pe-f="pay"]'); return s && s.value === w ? { v: s.value, t: s.options[s.selectedIndex].text } : null; }, want, 6000) || sh;
-  if (sh) await A.ev(() => { window._gcPhoneEst.close(); const d = document.getElementById('_gcJobDash'); if (d) d.remove(); try { if (window._gcField && window._gcField.close) window._gcField.close(); } catch (e) {} window._gcEST3.newEst(''); setTimeout(() => { try { window._gcEstTpl.mountBuilder(); } catch (e) {} }, 1500); });
+  if (sh) await A.ev(() => { window._gcPhoneEst.close(); const d = document.getElementById('_gcJobDash'); if (d) d.remove(); try { if (window._gcField && window._gcField.close) window._gcField.close(); } catch (e) {} window._gcEST3.newEst('', { full: true }); setTimeout(() => { try { window._gcEstTpl.mountBuilder(); } catch (e) {} }, 1500); });
   return sh;
 }
 try {
@@ -312,7 +312,7 @@ try {
   /* FIELDSIMPLE: on a PM's phone signed in fresh, GrayCo Field stays on (no desk estimate tab under it) — the desk builder is reached by
      switching that phone to the desk view, as the PM would (☰ More → Desk) */
   if (!await H.waitFor(F2, () => !!document.getElementById('ej-pt-psrc'), null, 8000)) {
-    await F2.ev(() => { try { window._gcView.choose('desk'); } catch (e) {} try { window._gcEST3.newEst(''); } catch (e) {} setTimeout(() => { try { window._gcEstTpl.mountBuilder(); } catch (e) {} }, 1500); });
+    await F2.ev(() => { try { window._gcView.choose('desk'); } catch (e) {} try { window._gcEST3.newEst('', { full: true }); } catch (e) {} setTimeout(() => { try { window._gcEstTpl.mountBuilder(); } catch (e) {} }, 1500); });
   }
   const nb = await H.waitFor(F2, () => { const s = document.getElementById('ej-pt-psrc'); return s && s.value === 'mine' ? { v: s.value, pay: document.getElementById('ej-pt-pay').value, fin: document.getElementById('ej-pt-final').checked } : null; }, null, 30000);
   ok(nb && nb.pay === 'net15' && nb.fin === true, 'the PM\'s next new proposal starts with "My default" (Net 15 · final payment on completion)', nb);

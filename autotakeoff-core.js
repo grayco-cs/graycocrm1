@@ -154,16 +154,15 @@ function accuracyScore(byJob){
   return out;
 }
 
-/* ── who gets the AUTOMATIC run (owner rule): a PRIME bid, or a lead / job at Priority 8, 9 or 10. Everything else: by hand only.
+/* ── who gets the AUTOMATIC run (owner 12/22): a lead / job at Priority 8, 9 or 10 only (a prime bid goes first among them). Everything else: by hand only.
    roleFn(lead) → 'prime' | 'sub' | '' (window._gcPrimeSub.of on the page; bid-role.js + the stored bidRole on the server). ── */
 function priorityOf(l){ var p = Math.round(+(l && l.priority)); return p >= 1 && p <= 10 ? p : 0; }
 function autoRunWanted(lead, roleFn){
   if (!lead || typeof lead !== 'object') return { run: false, why: 'no lead / job record' };
   if (lead.deleted || lead._deleted) return { run: false, why: 'deleted' };
   var role = ''; try { role = s(roleFn ? roleFn(lead) : lead.bidRole); } catch (e) { role = s(lead.bidRole); }
-  if (low(role) === 'prime') return { run: true, why: 'prime bid', first: true, rank: 0 };
-  var p = priorityOf(lead); if (p >= 8) return { run: true, why: 'Priority ' + p, rank: 11 - p };
-  return { run: false, why: (role ? low(role) + ' bid' : 'not a prime bid') + (p ? ', Priority ' + p : ', no priority') + ' — run it by hand (⚡ Auto takeoff)' };
+  var p = priorityOf(lead), pr = low(role) === 'prime'; if (p >= 8) return { run: true, why: 'Priority ' + p + (pr ? ' · prime bid' : ''), first: pr, rank: 11 - p };   /* patch AUTOP8 */
+  return { run: false, why: (p ? 'Priority ' + p : 'no priority') + ' — only Priority 8–10 runs by itself; run it by hand (⚡ Auto takeoff)' };
 }
 /* the queue: one row per job; a newer plan set re-queues it (the old run is archived when the new one saves). Prime first, then by priority. */
 function enqueue(list, row){
@@ -172,6 +171,7 @@ function enqueue(list, row){
   if (old && old.sig === sig && old.state !== 'failed') return { list: list, row: old, added: false };
   var r = { id: 'atq_' + j + '_' + (row.at || '').replace(/[^0-9]/g, '').slice(0, 14), jobId: j, sig: sig, planFiles: arr(row.planFiles).map(s).filter(Boolean).slice(0, 50), reason: s(row.reason).slice(0, 120), source: s(row.source).slice(0, 40),
     rank: +row.rank || 0, first: !!row.first, at: s(row.at), by: s(row.by) || 'system', state: 'queued', tries: 0 };
+  if (row.file && s(row.file.ref)) r.file = { ref: s(row.file.ref).slice(0, 300), name: s(row.file.name).slice(0, 160) };   /* patch AUTOP8: the lead's own plan file */
   if (old) { old.state = 'replaced'; old.replacedAt = r.at; }
   list.push(r);
   return { list: list, row: r, added: true };
@@ -340,10 +340,30 @@ function finishPricing(marks){
       status: 'new', assignedTo: '', stated: false, chosenBy: s(m.byName) || 'GrayCo staff', mark: s(m.id), needsInfo: f.option === 'tile-wall' && !f.height ? 'wainscot height not set' : '' }); });
   return out;
 }
+/* patch AUTOP8: the written scope of a takeoff — what the plans call for, trade by trade, with the quantities that were read (a blank stays
+   "needs info") and what is still to be confirmed. Never a price, never labor. → { trades: [{ k, name, lines: [{ desc, qty, unit, ref }] }], ask, text } */
+function scopeOf(r){
+  var T = (r && r.trades) || {}, out = { trades: [], ask: [], text: '' };
+  Object.keys(T).forEach(function(k){
+    var seen = {}, L = [];
+    arr(T[k] && T[k].items).forEach(function(i){
+      if (!i || i.info || !s(i.item)) return;
+      var ex = ['size', 'finishLabel', 'finish', 'brand', 'note'].map(function(f){ return s(i[f]); }).filter(function(v, x, a){ return v && a.indexOf(v) === x && low(s(i.item)).indexOf(low(v)) < 0; });
+      var d = s(i.item) + (ex.length ? ' (' + ex.join(', ') + ')' : ''), q = i.qty == null || i.qty === '' ? null : +i.qty, id = low(d + '|' + s(i.unit));
+      if (seen[id]) { if (q != null && seen[id].qty != null) seen[id].qty = r1(seen[id].qty + q); else if (q == null) seen[id].qty = null; if (s(i.ref) && seen[id].ref.indexOf(s(i.ref)) < 0) seen[id].ref += (seen[id].ref ? ', ' : '') + s(i.ref); return; }
+      seen[id] = { desc: noPriceText(d), qty: q, unit: s(i.unit), ref: s(i.ref) }; L.push(seen[id]);
+    });
+    if (L.length) out.trades.push({ k: k, name: TRADE_NAME[k] || k.charAt(0).toUpperCase() + k.slice(1), lines: L });
+  });
+  var asked = {}; arr(r && r.questions).forEach(function(q){ var x = noPriceText(s(q && q.text)); if (x && !asked[low(x)]) { asked[low(x)] = 1; out.ask.push(x + (s(q.sheet) ? ' (' + s(q.sheet) + ')' : '')); } });
+  out.text = out.trades.map(function(t){ return t.name.toUpperCase() + '\n' + t.lines.map(function(l){ return '• ' + l.desc + ' — ' + (l.qty == null ? 'quantity: needs info' : l.qty.toLocaleString('en-US') + (l.unit ? ' ' + l.unit : '')) + (l.ref ? ' [' + l.ref + ']' : ''); }).join('\n'); }).join('\n\n')
+    + (out.ask.length ? '\n\nTO CONFIRM\n' + out.ask.map(function(x){ return '• ' + x; }).join('\n') : '');
+  return out;
+}
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,

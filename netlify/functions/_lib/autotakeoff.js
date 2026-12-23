@@ -565,23 +565,61 @@ async function leadOf(deps, id){
   for (const k of ['leads', 'projects']) { const L = await deps.kvList(k).catch(() => []); const hit = arr(L).find(x => x && s(x.id) === want); if (hit) return hit; }
   return null;
 }
+/* patch AUTOP8: the lead with its real priority (its own stamp or gc_lead_keep, the newest — _lib/prio10.js) */
+async function withPrio(deps, lead, keep){
+  if (!lead) return lead;
+  try { if (!keep) { const r = await deps.kvGet('gc_lead_keep'); keep = r && r.value; } const v = require('./prio10.js').prioOf(lead, keep || {}).v; return v ? Object.assign({}, lead, { priority: v }) : lead; } catch (e) { return lead; }
+}
+/* the lead's plan set: a PDF kept on the lead, its Lead Inbox item (e-mailed, picked up from a plan room) or its documents. Never a spec book, an
+   addendum, an invitation or our own paper; the ones marked plans first, then plan names, then one big PDF; the biggest of the best. */
+const NOT_PLANS = /spec|manual|project ?book|addend|invit|\bitb\b|bid ?form|proposal|quote|estimate|insur|\bcoi\b|w-?9|contract|agreement|schedule of|receipt|invoice/i;
+const PLANS = /plan|drawing|dwg|sheet|\barch|\b[as]-?\d{1,3}\b|(bid|permit|issue|full|cd)[ _-]?set|\bcds?\b/i;
+function leadPlan(l, it){
+  const seen = {}, L = [];
+  arr(l && l.files).concat(arr(it && it.files), arr(l && l.docs)).forEach(f => { const ref = s(f && f.ref), name = s(f && f.name); if (!ref || seen[ref] || f.deleted || f.archived || f.kind === 'email' || !/\.pdf$/i.test(name) && !/pdf/i.test(s(f.type))) return; seen[ref] = 1;
+    const k = s(f.kind).toLowerCase(), size = +f.size || 0; let g = 0;
+    if (k === 'specs' || k === 'addendum' || f.addendum || NOT_PLANS.test(name)) g = 0; else if (k === 'plans' || k === 'plan') g = 3; else if (PLANS.test(name)) g = 2; else if (size > 4e6) g = 1;
+    if (g) L.push({ ref, name, size, g }); });
+  L.sort((a, b) => b.g - a.g || b.size - a.size); return L[0] || null;
+}
+/* every 10 minutes (bid-alerts.js): an open Priority 8–10 lead whose plan set was not read yet → the queue, whatever way the plans or the
+   priority came. The same file is never queued twice (a failed read included: ⚡ Run again is a person's). At most 3 a run. */
+async function sweepLeads(deps, src, opts){
+  deps = deps || realDeps(); src = src || {}; opts = opts || {}; const BR = require('./pmbidreview.js'), out = { looked: 0, queued: 0 }, now = Date.parse(deps.now());
+  let keep = src.keep; if (!keep) { const k = await deps.kvGet('gc_lead_keep').catch(() => null); keep = (k && k.value) || {}; }
+  const items = {}; arr(src.items).forEach(i => { if (i && s(i.id)) items[s(i.id)] = i; });
+  const q = await deps.kvGet(C.QUEUE_KEY).catch(() => null), had = {}; arr(q && q.value && q.value.list).forEach(x => arr(x && x.planFiles).forEach(f => { had[s(x.jobId) + '|' + s(f)] = 1; }));
+  const want = [];
+  for (const l of arr(src.leads)) {
+    if (!l || !s(l.id) || BR.closed(l)) continue; const d = BR.daysTo(l.bidDue, now); if (d != null && d < 0) continue;
+    const lead = await withPrio(deps, l, keep); if (C.priorityOf(lead) < 8) continue; out.looked++;
+    const it = items[s(l.inboxId)] || items[s(l.inboxLinked)] || items['LI-' + s(l.id).replace(/^LEADIN-/, '')] || null, f = leadPlan(l, it); if (!f || had[C.cleanId(l.id) + '|' + f.ref]) continue;
+    want.push({ lead, f });
+  }
+  want.sort((a, b) => C.priorityOf(b.lead) - C.priorityOf(a.lead) || (s(a.lead.bidDue) || '9').localeCompare(s(b.lead.bidDue) || '9'));
+  for (const x of want) {
+    if (out.queued >= 3) break; const id = C.cleanId(x.lead.id), r = await deps.kvGet(C.key(id)).catch(() => null); if (arr(r && r.value && r.value.planFiles).indexOf(x.f.ref.slice(0, 80)) > -1) continue;
+    const y = await onPlansArrived(deps, { jobId: id, lead: x.lead, planFiles: [x.f.ref], file: { ref: x.f.ref, name: x.f.name }, source: 'the lead\'s plans', by: 'system' }, opts); if (y && y.queued) out.queued++;
+  }
+  return out;
+}
 async function onPlansArrived(deps, o, opts){
   try {
     deps = deps || realDeps(); o = o || {}; opts = opts || {};
     const jobId = C.cleanId(o.jobId); if (!jobId) return { ok: false, why: 'no job' };
-    const lead = o.lead || await leadOf(deps, jobId);
+    const lead = await withPrio(deps, o.lead || await leadOf(deps, jobId));   /* patch AUTOP8: + the priority a person set on the pages */
     const want = C.autoRunWanted(lead, opts.roleFn || roleFnServer());
-    if (o.forcePrime) { want.run = true; want.first = true; want.rank = 0; want.why = 'prime bid posted on the bid site'; }
+    if (o.forcePrime && want.run) want.first = true;   /* patch AUTOP8: Priority 8–10 only — a prime bid just goes first */
     if (!want.run) return { ok: true, queued: false, why: want.why };
     const files = arr(o.planFiles).map(s).filter(Boolean);
     let row = null;
-    const r = await write(deps, C.QUEUE_KEY, prev => { const q = C.enqueue(prev && prev.list, { jobId, planFiles: files, reason: want.why, source: s(o.source), rank: want.rank, first: !!want.first, at: deps.now(), by: s(o.by) }); row = q.row; return q.added ? { list: q.list, at: deps.now() } : null; });
+    const r = await write(deps, C.QUEUE_KEY, prev => { const q = C.enqueue(prev && prev.list, { jobId, planFiles: files, reason: want.why, source: s(o.source), rank: want.rank, first: !!want.first, at: deps.now(), by: s(o.by), file: o.file || null }); row = q.row; return q.added ? { list: q.list, at: deps.now() } : null; });
     if (r.ok) await write(deps, C.key(jobId), prev => Object.assign({}, prev || { v: 1, at: deps.now(), jobId, planFiles: [], trades: {} }, { status: { state: 'queued', at: deps.now(), why: want.why + ' · plans from ' + (s(o.source) || 'upload') } })).catch(() => null);
     return { ok: true, queued: !!r.ok, row: row, why: want.why };
   } catch (e) { return { ok: false, why: 'queue error' }; }
 }
 /* the bid site: a job posted with plans, or plans / an addendum added to a posted job. A PRIME bid is forced to the front;
-   a sub bid is not forced by this hook (it still runs if its lead is Priority 8+). */
+   every bid runs by itself only when its lead is Priority 8–10 (patch AUTOP8). */
 async function onBidJob(deps, job, op, opts){
   try {
     if (!job || typeof job !== 'object') return { ok: false, why: 'no job' };
@@ -630,4 +668,4 @@ async function subModel(deps, who, crmJobId, invitedOrBidding){
   return { ok: true, note: v.note, viewOnly: true, project: v.project, details: v.details, marks: v.marks };
 }
 
-module.exports = { onPlansArrived, onBidJob, supplierTakeoff, subModel, leadOf, autotakeoffFor, model3dFor, act, realDeps, view, verified, sigOf, cleanRecord, cleanTrade, cleanRules, KEY: C.key, stripInternal: C.stripInternal, isInternalKey: C.isInternalKey };
+module.exports = { onPlansArrived, sweepLeads, leadPlan, withPrio, onBidJob, supplierTakeoff, subModel, leadOf, autotakeoffFor, model3dFor, act, realDeps, view, verified, sigOf, cleanRecord, cleanTrade, cleanRules, KEY: C.key, stripInternal: C.stripInternal, isInternalKey: C.isInternalKey };

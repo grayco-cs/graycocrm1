@@ -403,7 +403,7 @@ r = await LIB.act(D1, PM, { action: 'get', jobId: sb }); ok(r.ok, 'my own sandbo
 
 // ---------------------------------------------------------------- 6. auto-run policy
 const role = l => l.bidRole;
-ok(C.autoRunWanted({ bidRole: 'prime' }, role).run, 'prime → runs');
+ok(!C.autoRunWanted({ bidRole: 'prime' }, role).run && C.autoRunWanted({ bidRole: 'prime', priority: 8 }, role).first, 'prime alone → no auto run; at Priority 8–10 it goes first (AUTOP8, owner 12/22)');
 ok(C.autoRunWanted({ bidRole: 'sub', priority: 8 }, role).run, 'priority 8 sub → runs');
 ok(!C.autoRunWanted({ bidRole: 'sub', priority: 7 }, role).run, 'priority 7 sub → no auto run');
 const D3 = fakeDeps();
@@ -411,7 +411,8 @@ let q = await LIB.onPlansArrived(D3, { jobId: 'P7', planFiles: ['f'], source: 't
 ok(!(q && q.queued), 'priority 7: not queued');
 r = await LIB.act(D3, PM, { action: 'save', jobId: 'P7', record: recSave }); ok(r.ok, '…but the manual run works');
 q = await LIB.onPlansArrived(D3, { jobId: 'P8', planFiles: ['f'], source: 'test', lead: { id: 'P8', bidRole: 'sub', priority: 8 } }, { roleFn: role }); ok(q && q.queued, 'priority 8: queued');
-q = await LIB.onBidJob(D3, { id: 'B1', crmLeadId: 'PR1', bidRole: 'prime', files: [{ name: 'set.pdf', id: 'p1' }] }, 'post', { roleFn: () => 'prime', lead: { id: 'PR1', bidRole: 'prime' } }); ok(q && q.queued, 'prime posted with plans → queued');
+q = await LIB.onBidJob(D3, { id: 'B1', crmLeadId: 'PR1', bidRole: 'prime', files: [{ name: 'set.pdf', id: 'p1' }] }, 'post', { roleFn: () => 'prime', lead: { id: 'PR1', bidRole: 'prime' } }); ok(!(q && q.queued), 'prime posted with plans, no priority → not queued');
+q = await LIB.onPlansArrived(D3, { jobId: 'PR1', planFiles: ['p1'], source: 'test', lead: { id: 'PR1', bidRole: 'prime', priority: 8 } }, { roleFn: role }); ok(q && q.queued, 'a prime bid at Priority 8 → queued');
 const queue = (await D3.kvGet(C.QUEUE_KEY)).value.list; ok(C.nextQueued(queue, '2026-01-01T00:00:00Z').jobId === 'PR1', 'prime first in the queue');
 q = await LIB.onBidJob(D3, { id: 'B2', crmLeadId: 'SB1', bidRole: 'sub', files: [{ name: 'set.pdf', id: 'p2' }] }, 'post', { roleFn: () => 'sub', lead: { id: 'SB1', bidRole: 'sub', priority: 3 } }); ok(!(q && q.queued), 'a sub is not forced by the bid-portal hook');
 

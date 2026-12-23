@@ -36,7 +36,7 @@ await ready(A);
 const p = A.page();
 await p.setViewportSize({ width: 1440, height: 1000 });
 /* open a new estimate on any computer (the builder loads lazily; on a busy machine the first ask can time out — ask again) */
-const openOn = async (X, pid) => { for (let k = 0; k < 4; k++) { await X.ev(pid => window._gcEST3.newEst(pid), pid).catch(() => null);
+const openOn = async (X, pid) => { for (let k = 0; k < 4; k++) { await X.ev(pid => window._gcEST3.newEst(pid, { full: true }), pid).catch(() => null);
   const cond = pid => typeof lines !== 'undefined' && !!document.getElementById('et-strip') && (!pid || ((typeof _gcLinkedProject === 'function' && _gcLinkedProject()) || {}).id === pid);
   const okk = await waitFor(X, cond, pid, 45000);
   if (okk) { await sleep(6000); if (await X.ev(cond, pid).catch(() => false)) return true; } } return false; };
@@ -88,7 +88,7 @@ for (const c of CASES) {
   await shot(c.type.toLowerCase().replace(/ /g, ''));
 }
 /* the lead */
-await A.ev(() => window._gcEST3.newEst()); await waitFor(A, () => !!document.getElementById('et-strip'), null, 20000); await sleep(800);
+await A.ev(() => window._gcEST3.newEst('', { full: true })); await waitFor(A, () => !!document.getElementById('et-strip'), null, 20000); await sleep(800);
 await A.ev(() => { const n = document.getElementById('ej-name'); n.value = 'Storm Lead Home'; n.dispatchEvent(new Event('input', { bubbles: true })); }); await addLine(500, 'labor'); await sleep(800);
 ok('no job: the lead with an insurance claim makes it Insurance', (await typeNow()) === 'Insurance', await typeNow());
 
@@ -228,7 +228,7 @@ await jobsIn(C, 'pn'); await openOn(C, 'pn');
 await C.ev(() => { lines.push({ id: 'PMF', desc: 'Roof truss framing', qty: 2400, unit: 'per SF', cost: 3, cat: 'Framing', type: 'labor', mult: 'type' }); renderLines(); renderSummary(); }); await sleep(500);
 /* the PM's builder loads lazily and can come back up once more on a busy machine: keep the job's estimate and the line in place */
 await waitFor(C, () => { if (document.querySelector('[data-bi-sel="Framing"]')) return 1;
-  if (((typeof _gcLinkedProject === 'function' && _gcLinkedProject()) || {}).id !== 'pn') { if (Date.now() - (window.__zzReopen || 0) > 15000) { window.__zzReopen = Date.now(); window._gcEST3.newEst('pn'); } return null; }
+  if (((typeof _gcLinkedProject === 'function' && _gcLinkedProject()) || {}).id !== 'pn') { if (Date.now() - (window.__zzReopen || 0) > 15000) { window.__zzReopen = Date.now(); window._gcEST3.newEst('pn', { full: true }); } return null; }
   if (!lines.some(l => l.id === 'PMF')) lines.push({ id: 'PMF', desc: 'Roof truss framing', qty: 2400, unit: 'per SF', cost: 3, cat: 'Framing', type: 'labor', mult: 'type' });
   renderLines(); renderSummary(); return null; }, null, 90000);
 const n0 = POSTS.length;

@@ -41,7 +41,7 @@ const p = A.page(); await p.setViewportSize({ width: 1440, height: 1000 });
 await waitFor(A, () => document.readyState !== 'loading' && !document.getElementById('gc-boot-cover') && !!window._crm && !!window._gcEST3 && !!window.GElecCalcUI && !!window._gcCodeAsk && ((window._crm.projects || []).length >= 2), null, 240000);
 ok(await A.ev(() => !!(window.GElecCalc && window.GCCodeProfiles && window.GElecCalcUI && window._gcCodeAsk)), 'the four files load');
 let opened = false;
-for (let k = 0; k < 4 && !opened; k++) { await A.ev(() => window._gcEST3.newEst('pe')).catch(() => null); opened = !!(await waitFor(A, () => typeof lines !== 'undefined' && !!document.getElementById('gut-res') && !!document.getElementById('est-summary'), null, 45000)); }
+for (let k = 0; k < 4 && !opened; k++) { await A.ev(() => window._gcEST3.newEst('pe', { full: true })).catch(() => null); opened = !!(await waitFor(A, () => typeof lines !== 'undefined' && !!document.getElementById('gut-res') && !!document.getElementById('est-summary'), null, 45000)); }
 ok(opened, 'the Estimate Builder opens for the made-up job');
 await A.ev(() => { const t = [...document.querySelectorAll('#gc-est-wrap .tab')].find(x => /calc/i.test(x.textContent)); t && t.click(); });
 let card = null;

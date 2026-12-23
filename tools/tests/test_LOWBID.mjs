@@ -103,7 +103,7 @@ const p = A.page(); await p.setViewportSize({ width: 1440, height: 1000 });
 await waitFor(A, () => document.readyState !== 'loading' && !document.getElementById('gc-boot-cover') && !!window._crm && !!window._gcEST3 && !!window._gcLowBid && ((window._crm.estimates || []).length >= 11), null, 240000);
 ok(await A.ev(() => !!(window._gcLowBid && window.GCLowBid && window._gcLowBid.state.mark === '__GC_PATCH_LOWBID__')), 'B1 lowbid-core.js + lowbid-ui.js load (window._gcLowBid)');
 await waitFor(A, () => ((window._crm || {}).projects || []).some(x => x && x.id === 'pc'), null, 120000);
-const openOn = async pid => { for (let k = 0; k < 4; k++) { await A.ev(pid => window._gcEST3.newEst(pid), pid).catch(() => null);
+const openOn = async pid => { for (let k = 0; k < 4; k++) { await A.ev(pid => window._gcEST3.newEst(pid, { full: true }), pid).catch(() => null);
   const cond = pid => typeof lines !== 'undefined' && !!document.getElementById('et-strip') && !!document.getElementById('est-summary') && ((typeof _gcLinkedProject === 'function' && _gcLinkedProject()) || {}).id === pid;
   if (await waitFor(A, cond, pid, 45000)) { await sleep(3000); if (await A.ev(cond, pid).catch(() => false)) return true; } } return false; };
 ok(await openOn('pc'), 'B2 the builder opens for the made-up Commercial TI bid');

@@ -46,7 +46,7 @@ function warn(e){ try { console.warn('[GC QUICKEST]', e && e.message || e); } ca
 function C(){ return W._crm || {}; }
 function clone(o){ try { return JSON.parse(JSON.stringify(o)); } catch (e) { return null; } }
 var SRC = 'quick', KEY = 'gc_quickest_tpls', LSK = 'gc_quickest_tpls_v1', BL = '__';
-var S = { cur: null, saves: 0, sends: [], saved: null, loaded: false, edit: null, msg: null };
+var S = { cur: null, saves: 0, sends: [], saved: null, loaded: false, edit: null, msg: null, P: [], set: null, kept: 0, tplNew: null };
 
 /* ── who / where ── */
 function role(){ try { return W._gcRP && W._gcRP.role ? s(W._gcRP.role()) : ''; } catch (e) { return ''; } }
@@ -56,6 +56,11 @@ function canEditTpl(){ return isAdm() || /\bowner|\badmin/i.test(role()); }
 function phone(){ try { if (W._gcDevice && typeof W._gcDevice.phone === 'function' && W._gcDevice.phone()) return true; } catch (e) {} var w = Math.min(W.innerWidth || 9999, (W.screen && W.screen.width) || 9999); return w > 0 && w <= 600; }
 function off(){ try { return localStorage.getItem('gc_quickest_off') === '1'; } catch (e) { return false; } }
 function want(){ try { return !off() && phone() && canEst(); } catch (e) { return false; } }
+/* patch QELINES (owner 12/22): the same simple form is the main estimate builder on a computer too; the full builder stays in ⋯ More */
+function desk(){ try { return !off() && !phone() && canEst(); } catch (e) { return false; } }
+function apm(){ try { if (W._gcIAmApm) return !!W._gcIAmApm(); } catch (e) {} return !isAdm() && /\bapm\b|assistant\s*p/i.test(s((W._gcMeNow || {}).role) || role()); }   /* no costs or margins for an APM */
+/* a quick estimate changed later in the full builder opens there: the form would not show those changes */
+function fits(e){ return !!(e && e.quick && Array.isArray(e.quick.sections) && Math.abs(arr(e.quick.sections).reduce(function(a, x){ return a + num(x.price); }, 0) - num(e.totalCharge)) < 0.05); }
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
 function meName(){ var m = myEmail(), u = m ? arr(C().users).filter(function(x){ return low(x.email) === m; })[0] : null; return u ? s(u.name) : m; }
 function paused(){ try { var st = W._gcPause && W._gcPause.state && W._gcPause.state(); return !!(st && st.paused); } catch (e) { return false; } }
@@ -71,7 +76,7 @@ function dead(p){ return !p || p.deleted === true || p._deleted === true || p.ar
 function myJobs(){
   var L = projects().filter(function(p){ return !dead(p); });
   try { if (typeof W._gcProjScope === 'function' && !(W._gcProjSeesAll && W._gcProjSeesAll())) L = arr(W._gcProjScope(L)); } catch (e) {}
-  return L.slice().sort(function(a, b){ return s(b.updatedAt || b.createdAt) < s(a.updatedAt || a.createdAt) ? -1 : 1; }).slice(0, 80);
+  return L.slice().sort(function(a, b){ return s(b.updatedAt || b.createdAt) < s(a.updatedAt || a.createdAt) ? -1 : 1; }).slice(0, phone() ? 80 : 400);
 }
 function myLeads(){
   var me = low(meName()), m = myEmail(), all = isAdm() || /office|owner|admin|estimat/i.test(role());
@@ -168,11 +173,72 @@ function qTermsCtl(st){
     '<button type="button" class="gcpt2-my" data-pt2-open>⚙ My default payment terms</button>';
 }
 
+/* ══ patch QELINES: a line's own numbers — l.i = { k: material | labor | equipment | sub, q, u, c (our price each), n (its name in the price
+   list), r (the list row) }, l.h = 1 → not printed on the proposal. Staff only: the paper shows the words and the trade's price. ══ */
+var UNITS = ['EA', 'SF', 'LF', 'SQ', 'SY', 'CY', 'HR', 'DAY', 'GAL', 'SHEET', 'BOX', 'ROLL', 'LS'], KINDS = [['material', 'Material'], ['labor', 'Labor'], ['equipment', 'Equipment'], ['sub', 'Bid item']];
+var UM = { 'sq ft': 'SF', sqft: 'SF', 'lin ft': 'LF', 'linear ft': 'LF', square: 'SQ', squares: 'SQ', unit: 'EA', each: 'EA', piece: 'EA', pc: 'EA', yard: 'CY', hour: 'HR', hrs: 'HR', job: 'LS', flat: 'LS', 'lump sum': 'LS', gallon: 'GAL' };
+function unitKey(u){ var x = low(u).replace(/^per\s+/, ''); return UM[x] || x.toUpperCase(); }
+function nm(v){ return low(v).replace(/[^a-z0-9"'./-]+/g, ' ').trim(); }
+function setg(){ var d = { tax: 9.75, marginPct: 30, msContractorTax: 3.5 }; try { if (S.set) return Object.assign(d, S.set); } catch (e) {} return d; }
+function marginOf(st){
+  var m = num(st && st.margin); if (m > 0 && m < 95) return m;
+  var p = proj(st && st.pid), l = leadById(st && st.leadId), jt = s(p && (p.type || p.jobType)) || s(l && l.type) || 'Residential', c = 0;
+  try { c = W._gcMarginCfg ? num(W._gcMarginCfg.pct(jt)) : 0; } catch (e) {} c = c || num(setg().marginPct); return c > 0 && c < 95 ? c : 30;
+}
+function multOf(st){ return Math.round(1e4 / (1 - marginOf(st) / 100)) / 1e4; }
+function itemOn(l){ return !!(l && l.i && s(l.i.k) && (s(l.i.c) !== '' || s(l.i.q) !== '')); }
+function itemOk(l){ return itemOn(l) && num(l.i.c) > 0 && num(l.i.q) > 0; }
+function msOn(st){ var p = proj(st.pid); return msOf(p, st.overview && st.overview.location); }
+/* our cost of a line, the builder's own math: material + sales tax, a Mississippi job + the contractor's tax */
+function itemCost(l, ms){ if (!itemOk(l)) return 0; var b = num(l.i.c) * num(l.i.q); if (l.i.k === 'material') b *= 1 + num(setg().tax) / 100; if (ms) b *= 1 + msRate(); return b; }
+function secSum(st, sec){
+  var L = sec.lines.filter(function(l){ return s(l.t) && itemOn(l); }), ms = msOn(st), miss = L.filter(function(l){ return !itemOk(l); }).length, cost = 0;
+  L.forEach(function(l){ cost += itemCost(l, ms); }); return { n: L.length, miss: miss, cost: r2(cost), price: r2(L.reduce(function(a, l){ return a + r2(itemCost(l, ms) * multOf(st)); }, 0)) };
+}
+/* the trade's price follows its lines until a person types a price of their own */
+function autoPrice(st){ st.sections.forEach(function(x){ var q = secSum(st, x); if (q.n && !x.own) x.price = q.price > 0 ? String(q.price) : ''; else if (!q.n && x.autoed && !x.own) x.price = ''; x.autoed = !!(q.n && !x.own); }); }
+function cleanName(t){ return s(t).split(BL).join(' ').replace(/\$\s?\d[\d,]*(\.\d+)?/g, '').replace(/\s{2,}/g, ' ').replace(/\s+([,.])/g, '$1').replace(/[\s,.;:–—-]+$/, '').trim().slice(0, 110); }
+function nameOf(l){ var n = s(l.i && l.i.n); return n && nm(l.t).indexOf(nm(n)) >= 0 ? n : cleanName(l.t); }
+/* the price list: the Rate Book (materials, labor, equipment) + the CRM's products */
+function loadPrices(){
+  var B = W._gcPBEST; if (!B || !B.priceData) return Promise.resolve(false);
+  return Promise.resolve(B.priceData()).then(function(d){
+    S.set = d.settings; var out = [], had = {};
+    var add = function(x){ var k = nm(x.n) + '|' + unitKey(x.u); if (!s(x.n) || !(x.c > 0) || had[k]) return; had[k] = 1; x.s = ' ' + nm(x.n); out.push(x); };
+    arr(d.rateBook).forEach(function(x){ add({ r: 'rb:' + nm(x.desc) + '|' + nm(x.unit), n: s(x.desc), c: num(x.cost), u: s(x.unit), k: low(x.type) || 'material', cat: s(x.cat) }); });
+    var P = []; try { P = arr(typeof W._gcGetProducts === 'function' ? W._gcGetProducts() : W._gcAllProducts); } catch (e) {} if (!P.length) P = arr(d.custom);
+    P.forEach(function(x){ var id = s(x.id), ed = d.edits && d.edits[id] != null ? num(d.edits[id]) : 0; add({ r: id ? 'prod:' + id : '', n: s(x.name || x.desc), c: ed || num(x.cost != null ? x.cost : x.price), u: s(x.unit) || 'EA', k: /labor/i.test(s(x.cat) + s(x.type)) ? 'labor' : 'material', cat: s(x.cat) }); });
+    S.P = out; return true;
+  }, function(e){ warn(e); return false; });
+}
+function known(n, u){ var a = nm(n); return a ? arr(S.P).filter(function(x){ return nm(x.n) === a && (!s(u) || unitKey(x.u) === unitKey(u)); })[0] || null : null; }
+function find(q){
+  var w = nm(q).split(' ').filter(Boolean); if (!w.length || w.join('').length < 2) return [];
+  return arr(S.P).filter(function(x){ return w.every(function(y){ return x.s.indexOf(y) >= 0; }); }).map(function(x){ return { x: x, v: (x.s.indexOf(' ' + w[0]) === 0 ? 0 : x.s.indexOf(' ' + w[0]) > 0 ? 1 : 2) * 1000 + x.s.length }; })
+    .sort(function(a, b){ return a.v - b.v; }).slice(0, 7).map(function(o){ return o.x; });
+}
+/* a template's lines get today's price from the list, never an old one */
+function fillPrices(st){ var n = 0; st.sections.forEach(function(x){ x.lines.forEach(function(l){ if (!l.i || !s(l.i.n) || s(l.i.c) !== '') return; var k = known(l.i.n, l.i.u); if (k) { l.i.c = String(k.c); l.i.r = k.r; if (!s(l.i.u)) l.i.u = k.u; n++; } }); }); if (n) autoPrice(st); return n; }
+/* owner 12/22: "every time I enter a new product or labor it keeps the price for future bidding" / "we don't remember bid item pricing, only
+   line item pricing" — each material / labor / equipment line with a typed price goes to the company price list: a new one is added, a
+   changed one gets the new price. A bid item (a sub's or a whole trade's number) is never kept. */
+function remember(st){
+  var B = W._gcPBEST, add = [], set = [], seen = {}; if (!B || !B.addRates || apm()) return Promise.resolve(0);
+  st.sections.forEach(function(x){ x.lines.forEach(function(l){
+    if (!l.i || !/^(material|labor|equipment)$/.test(s(l.i.k)) || !(num(l.i.c) > 0) || !s(l.t)) return;
+    var n = nameOf(l), u = s(l.i.u) || 'EA', c = num(l.i.c), id = nm(n) + '|' + unitKey(u); if (nm(n).length < 3 || seen[id]) return; seen[id] = 1;
+    var k = known(n, u); l.i.n = n; if (k && Math.abs(k.c - c) < 0.00005) return;
+    if (k && /^prod:/.test(k.r)) set.push({ key: k.r, cost: c }); else add.push({ desc: k ? k.n : n, unit: k ? k.u : u, cost: c, type: l.i.k, cat: (k && k.cat) || s(x.trade) || 'General' });
+  }); });
+  if (!add.length && !set.length) return Promise.resolve(0);
+  return Promise.all([add.length ? B.addRates(add) : null].concat(set.map(function(m){ return B.setPrice(m); }))).then(function(){ return loadPrices(); }).then(function(){ S.kept += add.length + set.length; return add.length + set.length; }, function(e){ warn(e); return 0; });
+}
+
 /* ── a scope line: text with "__" number blanks ── */
 function blanks(t){ return s(t).split(BL).length - 1; }
 function lineText(l){ var parts = String(l && l.t || '').split(BL), v = (l && l.v) || []; return parts.map(function(p, i){ return p + (i < parts.length - 1 ? (s(v[i]) || '____') : ''); }).join('').replace(/\s+/g, ' ').trim(); }
 function priceOf(sec){ var t = s(sec && sec.price); if (t === '') return null; var n = num(t); return n > 0 ? r2(n) : null; }
-function secOf(t){ return { trade: s(t.trade) || 'Scope of work', price: '', lines: arr(t.lines.map(function(x){ return { t: typeof x === 'string' ? x : s(x && x.t), v: [] }; })) }; }
+function secOf(t){ return { trade: s(t.trade) || 'Scope of work', price: '', lines: arr(t.lines.map(function(x){ var o = { t: typeof x === 'string' ? x : s(x && x.t), v: [] }; if (x && s(x.k)) o.i = { k: s(x.k), q: '', u: s(x.u), c: '', n: s(x.n) || cleanName(x.t) }; return o; })) }; }
 function trades(L){ return arr(L).map(function(x){ return s(x.trade); }).filter(function(t){ return t && !/^scope of work$/i.test(t); }).join(' / '); }
 function autoScope(){ var st = S.cur; if (!st || st.overview._scEdited) return; st.overview.scope = trades(st.sections); var x = D.getElementById('gc-qe-sc'); if (x) x.value = st.overview.scope; }   /* the short scope line follows the trades until the person types it */
 function fresh(ctx){
@@ -182,7 +248,7 @@ function fresh(ctx){
   var stx = starter(ctx.starter || guess) || starter('q-blank') || BUILT[BUILT.length - 1];
   var st = { id: '', pid: p ? s(p.id) : '', leadId: s(lead && lead.id), nc: { name: '', address: '' }, starter: stx.id, paper: '', dirty: false,
     overview: { project: s(p && p.name) || s(lead && (lead.name || lead.client)), location: s(p && (p.address || p.jobAddress)) || s(lead && lead.address), to: s(p && p.client) || s(lead && (lead.client || lead.contact || lead.name)), scope: '' },
-    sections: stx.sections.map(secOf), exc: '', deposit: '', pay: null, editing: {}, sched: null };   /* patch PAYTERMS: sched null = the template's default schedule */
+    sections: stx.sections.map(secOf), exc: '', deposit: '', margin: '', pay: null, editing: {}, sched: null };   /* patch PAYTERMS: sched null = the template's default schedule */
   st.overview.scope = trades(st.sections);
   st.paper = paperFor(st.pid, { paper: stx.paper }); st.pay = payStart(st.pid, st.paper);
   try { if (st.pay && !st.pay.final && W._gcPropTerms.state({ pid: st.pid, proposalTemplate: st.paper || 'std', jobType: s(p && (p.type || p.jobType)) || s(lead && lead.type), lines: [], totalCharge: 0 }).plan.key !== 'c1040') st.pay.final = 'completion'; } catch (e) {}   /* patch ESTPAYFIX: the new schedules end at completion */
@@ -194,9 +260,9 @@ function fromEst(e){
   var q = clone(e.quick) || {};
   return { id: s(e.id), pid: s(e.pid), leadId: s(e.leadId), nc: q.nc || { name: '', address: '' }, starter: s(q.starter), paper: s(e.proposalTemplate) || 'std', dirty: false,
     overview: Object.assign({ project: s(e.name), location: s(e.address), to: s(e.client), scope: s(e.scopeSummary) }, q.overview || {}),
-    sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.x && typeof l.x === 'object') o.x = clone(l.x); return o; }) }; }),   /* patch ESTANY */
+    sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), own: !!x.own || !arr(x.lines).some(itemOn), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.i && typeof l.i === 'object') o.i = clone(l.i); if (l.h) o.h = 1; if (l.x && typeof l.x === 'object') o.x = clone(l.x); return o; }) }; }),   /* patch ESTANY */
     terms: e.drawPlan && s(e.drawPlan.key) === 'oncomp' ? 'oncomp' : 'draw', due: num(e.payTerms && e.payTerms.days) === 30 ? 30 : 15,   /* patch PAYTERMS2 */
-    exc: s(q.exc), deposit: s(q.deposit), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {}, review: q.review && typeof q.review === 'object' ? q.review : null,   /* patch ESTANY */
+    exc: s(q.exc), deposit: s(q.deposit), margin: s(q.margin), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {}, review: q.review && typeof q.review === 'object' ? q.review : null,   /* patch ESTANY */
     sched: e.drawPlan && (e.drawPlan._fe || e.drawPlan.auto !== true) && Array.isArray(e.drawPlan.rows) && e.drawPlan.rows.length ? clone(e.drawPlan.rows) : null };   /* patch ESTPAYFIX: a saved schedule is kept; one never changed (auto) follows the total */   /* patch PAYTERMS */
 }
 /* patch PAYTERMS: the payment schedule — the template's default for this paper / job (PROPTERMS' plan), or the person's own rows */
@@ -273,9 +339,24 @@ function css(){
     '#gc-qe-pv .bar{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;background:#fff;border-bottom:1px solid #e5e7eb}' +
     '#gc-qe-pv .bar button{flex:0 0 auto;min-height:48px;border:1px solid #d1d5db;border-radius:12px;background:#fff;color:#111827;font:700 15px Inter,Arial,sans-serif;padding:8px 14px;cursor:pointer}' +
     '#gc-qe-pv iframe{flex:1 1 auto;min-height:0;width:100%;border:0;background:#fff}';
+  var K = '#gc-qe.desk';   /* patch QELINES: the item numbers of a line; on a computer the form is a page (white, one blue button), not a pop-up */
+  st.textContent += R + ' .it{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,.9fr);gap:6px;margin:6px 0 0 30px}' + R + ' .it label{margin:0;font-size:12px;color:#4b5563}' + R + ' .it input,' + R + ' .it select{min-height:44px;padding:8px;font-size:16px}' + R + ' .it .tt{align-self:end;text-align:right;font-weight:800;padding:0 2px 12px;grid-column:span 2}' +
+    R + ' .sg{margin:6px 0 0;border:1px solid #d1d5db;border-radius:12px;overflow:hidden;background:#fff}' + R + ' .sg:empty{display:none}' + R + ' .sg button{display:flex;width:100%;gap:10px;align-items:center;justify-content:space-between;min-height:44px;padding:6px 12px;border:0;border-bottom:1px solid #f1f5f9;background:#fff;text-align:left;font:600 14px Inter,Arial,sans-serif;color:#111827;cursor:pointer}' + R + ' .sg button:hover{background:#f1f5f9}' + R + ' .sg b{white-space:nowrap;color:#166534}' +
+    R + ' .cs{font-size:13px;color:#374151;margin:8px 0 0;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}' + R + ' .cs input{width:80px;min-height:44px;padding:4px 8px;text-align:right}' + R + ' .cs .w{color:#b45309;font-weight:700}' + R + ' .tot{font-weight:800;font-size:16px;white-space:nowrap}' + R + ' .la button.off{opacity:.45;text-decoration:line-through}' + R + ' .hdb{display:none}' +
+    '#gc-qe .la button{padding:0 8px}' +
+    K + '{background:#eef1f6;display:block}' + K + ' .in{max-width:none;background:#eef1f6;padding:0 0 40px}' + K + ' .hd{padding:12px 24px;gap:8px;flex-wrap:wrap}' + K + ' .hd>.x{display:none}' + K + ' .cs input{min-height:34px;width:70px}' + K + ' .hdb{display:inline-flex;align-items:center;justify-content:center;line-height:1}' + K + ' .ea-box{border-color:#e2e8f0;background:#fff}' + K + ' .ea-box .h{display:block}' +
+    K + ' .hd .b{min-height:36px;height:36px;padding:0 14px;border-radius:8px;font-size:13px}' + K + ' .b.save,' + K + ' .b.send{background:#fff;border-color:#d5dbe5;color:#1e293b}' + K + ' .hd .b.save,' + K + ' [data-qe-tpled] .b.save,' + K + ' .ea-box .b.save{background:#2563eb;border-color:#2563eb;color:#fff}' +
+    K + ' .pg{display:grid;grid-template-columns:330px minmax(0,1fr);grid-template-areas:"a m" "z m";grid-template-rows:auto 1fr;gap:16px;max-width:1440px;margin:16px auto 0;padding:0 24px;align-items:start}' + K + ' .pa{grid-area:a;display:flex;flex-direction:column;gap:12px}' + K + ' .pm{grid-area:m}' + K + ' .pz{grid-area:z;display:flex;flex-direction:column;gap:12px}' + K + ' .eaw{order:9}' +
+    K + ' .sec,' + K + ' .ea-box,' + K + ' .ea-rv{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin:0}' + K + ' .pm .sec{margin:0 0 14px}' + K + ' .pm>.h{display:none}' + K + ' input,' + K + ' select,' + K + ' textarea{min-height:38px;border-radius:8px;padding:7px 10px;font-size:14px}' + K + ' input:focus,' + K + ' select:focus,' + K + ' textarea:focus{outline-color:#2563eb}' +
+    K + ' .chip{min-height:34px;padding:5px 12px;font-size:13px;border-radius:17px}' + K + ' .chip[aria-pressed="true"]{border-color:#2563eb;background:#eff6ff;color:#1e40af}' + K + ' .tr input{font-size:16px;max-width:420px}' + K + ' .tr .eb{min-height:38px}' +
+    K + ' ol.ln>li{display:grid;grid-template-columns:minmax(0,1fr) 470px 138px;gap:10px;align-items:start;border:0;border-top:1px solid #eef2f7;border-radius:0;padding:8px 0;margin:0}' + K + ' ol.ln>li>.ea-tags{grid-column:1 / -1;grid-row:2}' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 138px}' + K + ' .no{padding-top:8px}' + K + ' .tx{line-height:1.7;min-height:38px;padding:6px 0}' + K + ' input.bl{min-height:32px;height:32px;width:64px}' +
+    K + ' .lh{display:grid;grid-template-columns:minmax(0,1fr) 470px 138px;gap:10px;font-size:12px;font-weight:700;color:#64748b;padding:12px 0 6px}' + K + ' .lh>span:first-child{padding-left:30px}' + K + ' .lh i,' + K + ' .it{display:grid;grid-template-columns:104px 74px 84px 92px 1fr;gap:6px;margin:0;font-style:normal}' + K + ' .lh i span:last-child{text-align:right}' + K + ' .it label span{display:none}' + K + ' .it input,' + K + ' .it select{min-height:38px;font-size:14px;padding:6px 8px}' + K + ' .it .tt{grid-column:auto;align-self:center;padding:0}' +
+    K + ' .la{margin:0}' + K + ' .la button{min-width:30px;min-height:34px;border-radius:7px;font-size:14px;padding:0 6px}' + K + ' .add{min-height:38px;border-color:#94a3b8;color:#1e40af;border-radius:8px;font-size:14px;width:auto;padding:0 16px;margin-top:6px}' + K + ' .pr{grid-template-columns:minmax(0,1fr) 170px;margin-top:12px}' + K + ' .lnk{color:#1e40af;min-height:32px;font-size:13px}' + K + ' .acts{display:none}' + K + ' [data-qe-msg]{margin:0 0 12px}' + K + ' .pm .note{padding:0 2px}' +
+    '@media (max-width:1180px){' + K + ' ol.ln>li,' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 138px}' + K + ' ol.ln>li>.it{grid-column:1 / -1;grid-row:2;margin-left:30px}' + K + ' ol.ln>li>.ea-tags{grid-row:3}' + K + ' .lh{display:none}' + K + ' .it label span{display:inline}' + K + ' .pg{grid-template-columns:290px minmax(0,1fr);padding:0 14px}}' +
+    '@media (max-width:860px){' + K + ' .pg{display:block}' + K + ' .pg>*{margin-bottom:12px}}';
   (D.head || D.documentElement).appendChild(st);
 }
-function close(){ ['gc-qe', 'gc-qe-pv'].forEach(function(id){ var o = D.getElementById(id); if (o) o.remove(); }); S.cur = null; S.edit = null; }
+function close(){ ['gc-qe', 'gc-qe-pv'].forEach(function(id){ var o = D.getElementById(id); if (o) o.remove(); }); S.cur = null; S.edit = null; S.tplNew = null; S.leave = 0; }
 function open(ctx){
   ctx = ctx || {}; css(); close(); wrapPaper();
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
@@ -283,11 +364,13 @@ function open(ctx){
   var dr = ctx.estId ? estById(ctx.estId) : draftOf(pid);
   S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) });
   var o = D.createElement('div'); o.id = 'gc-qe'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'New estimate');
+  if (!phone()) o.className = 'desk';
   o.innerHTML = '<div class="in"></div>';
   D.body.appendChild(o);
   o.addEventListener('click', onClick); o.addEventListener('input', onInput); o.addEventListener('change', onChange);
-  paint();
-  loadSaved().then(function(){ if (S.cur && D.getElementById('gc-qe') === o && !S.cur.dirty && !S.cur.id && S.cur.starter) { var t = starter(S.cur.starter); if (t) { S.cur.sections = t.sections.map(secOf); } } if (D.getElementById('gc-qe') === o) paint(); });
+  autoPrice(S.cur); S.cur.dirty = false; paint();
+  var cu = S.cur; loadPrices().then(function(){ if (S.cur === cu && D.getElementById('gc-qe') === o && fillPrices(cu)) paint(); else if (S.cur === cu) sums(); });
+  loadSaved().then(function(){ if (S.cur && D.getElementById('gc-qe') === o && !S.cur.dirty && !S.cur.id && S.cur.starter) { var t = starter(S.cur.starter); if (t) { S.cur.sections = t.sections.map(secOf); fillPrices(S.cur); } } if (D.getElementById('gc-qe') === o) paint(); });
   return o;
 }
 function head(){
@@ -308,53 +391,88 @@ function jobSel(){
 function lineHtml(si, li, l){
   var ed = S.cur.editing[si + ':' + li] || !s(l.t);
   var body;
-  if (ed) body = '<textarea data-qe-lt="' + si + ':' + li + '" rows="2" aria-label="Line ' + (li + 1) + ' wording" placeholder="Type the line (__ = a number you fill in)">' + esc(l.t) + '</textarea><div class="la"><button type="button" data-qe="done" data-k="' + si + ':' + li + '" aria-label="Done editing">✓</button></div>';
+  if (ed) body = '<textarea data-qe-lt="' + si + ':' + li + '" rows="2" aria-label="Line ' + (li + 1) + ' wording" placeholder="Type the line (__ = a number you fill in)">' + esc(l.t) + '</textarea><div class="la"><button type="button" data-qe="done" data-k="' + si + ':' + li + '" aria-label="Done editing">✓</button></div><div class="sg" data-qe-sg="' + si + ':' + li + '"></div>';
   else {
     var parts = String(l.t).split(BL);
     body = '<div class="tx" data-qe="edit" data-k="' + si + ':' + li + '" role="button" tabindex="0" aria-label="Edit line ' + (li + 1) + '">' + parts.map(function(pt, i){ return '<span class="w">' + esc(pt) + '</span>' + (i < parts.length - 1 ? '<input class="bl" data-qe-b="' + si + ':' + li + ':' + i + '" inputmode="decimal" aria-label="Number ' + (i + 1) + ' in line ' + (li + 1) + '" value="' + esc((l.v || [])[i] || '') + '">' : ''); }).join('') + '</div>';
   }
-  return '<li data-qe-line="' + si + ':' + li + '"><div class="lt"><span class="no">' + (li + 1) + '.</span><div style="flex:1;min-width:0">' + body + '</div></div>' + qeTag(si, li, l) +   /* patch ESTANY */
-    (ed ? '' : '<div class="la"><button type="button" data-qe="up" data-k="' + si + ':' + li + '" aria-label="Move up"' + (li ? '' : ' disabled') + '>↑</button><button type="button" data-qe="down" data-k="' + si + ':' + li + '" aria-label="Move down"' + (li < S.cur.sections[si].lines.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="del" data-qe="del" data-k="' + si + ':' + li + '" aria-label="Remove line">✕</button></div>') + '</li>';
+  var it = itemHtml(si, li, l);
+  return '<li data-qe-line="' + si + ':' + li + '"' + (it ? '' : ' class="noit"') + '><div class="lt"><span class="no">' + (li + 1) + '.</span><div style="flex:1;min-width:0">' + body + '</div></div>' + it + qeTag(si, li, l) +   /* patch ESTANY */
+    (ed ? '<div class="la"></div>' : '<div class="la">' + (it || apm() ? '' : '<button type="button" data-qe="item" data-k="' + si + ':' + li + '" title="Price this line: material, labor, quantity" aria-label="Price this line">＄ Price</button>') + '<button type="button" data-qe="hide" data-k="' + si + ':' + li + '"' + (l.h ? ' class="off"' : '') + ' aria-pressed="' + !!l.h + '" title="' + (l.h ? 'Not on the proposal — tap to print it' : 'On the proposal — tap to keep it off') + '" aria-label="' + (l.h ? 'Not on the proposal' : 'On the proposal') + '">📄</button><button type="button" data-qe="up" data-k="' + si + ':' + li + '" aria-label="Move up"' + (li ? '' : ' disabled') + '>↑</button><button type="button" data-qe="down" data-k="' + si + ':' + li + '" aria-label="Move down"' + (li < S.cur.sections[si].lines.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="del" data-qe="del" data-k="' + si + ':' + li + '" aria-label="Remove line">✕</button></div>') + '</li>';
+}
+function itemHtml(si, li, l){
+  if (apm() || (phone() && !l.i && !S.cur.editing['i' + si + ':' + li])) return '';
+  var i = l.i || {}, k = si + ':' + li, us = UNITS.slice(), u = s(i.u); if (u && us.indexOf(u) < 0) us.unshift(u);
+  var lab = function(t, h){ return '<label><span>' + t + '</span>' + h + '</label>'; };
+  return '<div class="it" data-qe-it="' + k + '">' +
+    lab('Type', '<select data-qe-i="k" data-k="' + k + '" aria-label="Type of line ' + (li + 1) + '"><option value="">—</option>' + KINDS.map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === s(i.k) ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>') +
+    lab('Qty', '<input data-qe-i="q" data-k="' + k + '" inputmode="decimal" aria-label="Quantity of line ' + (li + 1) + '" value="' + esc(i.q) + '">') +
+    lab('Unit', '<select data-qe-i="u" data-k="' + k + '" aria-label="Unit of line ' + (li + 1) + '"><option value=""></option>' + us.map(function(x){ return '<option' + (x === u ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select>') +
+    lab('Our price each', '<input data-qe-i="c" data-k="' + k + '" inputmode="decimal" placeholder="$" aria-label="Our price each for line ' + (li + 1) + '" value="' + esc(i.c) + '">') +
+    '<span class="tt" data-qe-tt="' + k + '">' + (itemOk(l) ? '$' + fmt(num(i.c) * num(i.q)) : '') + '</span></div>';
+}
+function costHtml(st, sec){
+  if (apm()) return ''; var q = secSum(st, sec); if (!q.n) return '';
+  return '<span>Our cost <b>$' + fmt(q.cost) + '</b></span><span>Margin ' + (sec.own && num(sec.price) > 0 ? '<b>' + (Math.round((1 - q.cost / num(sec.price)) * 1000) / 10) + '%</b>' : '<b>' + marginOf(st) + '%</b>') + '</span>' + (q.miss ? '<span class="w">' + q.miss + ' line' + (q.miss === 1 ? ' needs' : 's need') + ' a quantity or price</span>' : '') +
+    (sec.own && num(sec.price) !== q.price ? '<button type="button" class="lnk" data-qe="useline" data-k="' + st.sections.indexOf(sec) + '">Use the lines: $' + fmt(q.price) + '</button>' : '');
+}
+/* the numbers that follow while typing (no repaint: the cursor stays) */
+function sums(){
+  var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return; autoPrice(st);
+  st.sections.forEach(function(x, i){ var p = o.querySelector('[data-qe-price="' + i + '"]'), c = o.querySelector('[data-qe-cs="' + i + '"]'); if (p && p !== D.activeElement && p.value !== s(x.price)) p.value = s(x.price); if (c) c.innerHTML = costHtml(st, x);
+    x.lines.forEach(function(l, j){ var t = o.querySelector('[data-qe-tt="' + i + ':' + j + '"]'); if (t) t.textContent = itemOk(l) ? '$' + fmt(num(l.i.c) * num(l.i.q)) : ''; }); });
+  var g = o.querySelector('[data-qe-total]'); if (g) g.textContent = totTxt(st); qSchedFollow();
+}
+function totTxt(st){ var n = qTotal(st); return n > 0 ? 'Total $' + fmt(n) : ''; }
+function suggest(k, q){
+  var o = D.getElementById('gc-qe'), b = o && o.querySelector('[data-qe-sg="' + k + '"]'); if (!b || apm()) return;
+  b.innerHTML = find(q).map(function(x){ return '<button type="button" data-qe="pick" data-k="' + k + '" data-r="' + esc(x.r) + '" data-n="' + esc(x.n) + '"><span>' + esc(x.n) + '</span><b>$' + fmt(x.c) + (x.u ? ' / ' + esc(unitKey(x.u)) : '') + '</b></button>'; }).join('');
 }
 function secHtml(sec, si){
   return '<div class="sec" data-qe-sec="' + si + '"><div class="tr"><input data-qe-tr="' + si + '" aria-label="Trade name" value="' + esc(sec.trade) + '">' + (S.cur.sections.length > 1 ? '<button type="button" class="eb" data-qe="delsec" data-k="' + si + '" aria-label="Remove this trade section">✕</button>' : '') + '</div>' +
+    (phone() || apm() ? '' : '<div class="lh"><span>Product, labor or scope line</span><i><span>Type</span><span>Qty</span><span>Unit</span><span>Our price</span><span>Total</span></i><span></span></div>') +
     '<ol class="ln">' + sec.lines.map(function(l, li){ return lineHtml(si, li, l); }).join('') + '</ol>' +
     '<button type="button" class="add" data-qe="add" data-k="' + si + '">＋ Add line</button>' +
-    '<div class="pr"><b>' + esc(sec.trade || 'Scope of work') + ' price</b><input data-qe-price="' + si + '" inputmode="decimal" aria-label="' + esc(sec.trade || 'Scope') + ' price" placeholder="$ type it" value="' + esc(sec.price) + '"></div>' + qeSecTag(si, sec) + '</div>';   /* patch ESTANY */
+    '<div class="pr"><b>' + esc(sec.trade || 'Scope of work') + ' price</b><input data-qe-price="' + si + '" inputmode="decimal" aria-label="' + esc(sec.trade || 'Scope') + ' price" placeholder="$ type it" value="' + esc(sec.price) + '"></div><div class="cs" data-qe-cs="' + si + '">' + costHtml(S.cur, sec) + '</div>' + qeSecTag(si, sec) + '</div>';   /* patch ESTANY */
 }
 function paint(){
   var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return;
-  var y = o.querySelector('.in').scrollTop, pays = payList(), ps = papers(), stx = starters();
+  var dk = o.className === 'desk', y = o.querySelector('.in').scrollTop, pays = payList(), ps = papers(), stx = starters();
   var opt = function(val, t, cur){ return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
-  var h = '<div class="hd"><div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><button type="button" class="x" data-qe="x" aria-label="Close">✕</button></div>' +
-    qeTop(st) +   /* patch ESTANY: 📎 From anything */
+  var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← Estimates</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
+      (dk ? '<button type="button" class="b hdb save" data-qe="save">💾 Save</button><button type="button" class="b hdb" data-qe="pv">📄 Make proposal</button><button type="button" class="b hdb" data-qe="send">📤 Send for approval</button>' : '<button type="button" class="x" data-qe="x" aria-label="Close">✕</button>') + '</div>' +
+    '<div class="pg"><div class="pa"><div class="eaw">' + qeTop(st) + '</div>' +   /* patch ESTANY: 📎 From anything */
     '<div class="sec"><div class="h">Job or lead</div>' + jobSel() +
       (st.nc.on ? '<label for="gc-qe-ncn">Customer name</label><input id="gc-qe-ncn" data-qe-f="ncname" autocomplete="off" value="' + esc(st.nc.name) + '"><label for="gc-qe-nca">Job address</label><input id="gc-qe-nca" data-qe-f="ncaddr" autocomplete="off" value="' + esc(st.nc.address) + '">' : '') + '</div>' +
     '<div class="sec"><div class="h">Template</div><div class="chips" role="radiogroup" aria-label="Template">' + stx.map(function(t){ var on = t.id === st.starter; return '<button type="button" class="chip" role="radio" data-qe-st="' + esc(t.id) + '" aria-pressed="' + on + '" aria-checked="' + on + '">' + esc(t.name) + '</button>'; }).join('') + '</div>' +
       (canEditTpl() ? '<button type="button" class="lnk" data-qe="tpledit">✏ Edit templates / ＋ add one</button>' : '') +
+      (S.tplNew == null ? '<div><button type="button" class="lnk" data-qe="tpladd">⭐ Save this as a template</button></div>' : '<label for="gc-qe-tn">Template name</label><input id="gc-qe-tn" data-qe-ed="tn" autocomplete="off" value="' + esc(S.tplNew) + '"><div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="b" data-qe="tplsave">Save template</button><button type="button" class="b" data-qe="tplno">Cancel</button></div>') +   /* patch QELINES */
       '<div data-qe-tpled></div>' +
       '<label for="gc-qe-paper">Proposal paper</label><select id="gc-qe-paper" data-qe-f="paper">' + ps.map(function(p){ return opt(p.id, p.name, st.paper); }).join('') + '</select></div>' +
     '<div class="sec"><div class="h">Overview</div>' +
       '<label for="gc-qe-pj">Project</label><input id="gc-qe-pj" data-qe-o="project" autocomplete="off" value="' + esc(st.overview.project) + '">' +
       '<label for="gc-qe-lo">Location</label><input id="gc-qe-lo" data-qe-o="location" autocomplete="off" value="' + esc(st.overview.location) + '">' +
       '<label for="gc-qe-to">Submitted to</label><input id="gc-qe-to" data-qe-o="to" autocomplete="off" value="' + esc(st.overview.to) + '">' +
-      '<label for="gc-qe-sc">Scope (one short line)</label><input id="gc-qe-sc" data-qe-o="scope" autocomplete="off" value="' + esc(st.overview.scope) + '"></div>' +
+      '<label for="gc-qe-sc">Scope (one short line)</label><input id="gc-qe-sc" data-qe-o="scope" autocomplete="off" value="' + esc(st.overview.scope) + '"></div></div><div class="pm">' +
+      (dk ? MSG : '') +
     '<div class="h" style="margin:14px 0 0">Scope of work</div>' +
     st.sections.map(secHtml).join('') +
     '<button type="button" class="add" data-qe="addsec" style="margin-top:12px">＋ Add a trade section</button>' +
+      (apm() || (!dk && !st.sections.some(function(x){ return x.lines.some(function(l){ return l.i; }); })) ? '' : '<div class="cs"><label for="gc-qe-mg" style="margin:0">Our margin %</label><input id="gc-qe-mg" data-qe-f="margin" inputmode="decimal" placeholder="' + marginOf(Object.assign({}, st, { margin: '' })) + '" value="' + esc(st.margin) + '"><span>on priced lines. Staff only — the proposal shows the words and each trade\'s price.</span></div>') + '</div><div class="pz">' +
     '<div class="sec"><div class="h">Project exclusions</div><textarea data-qe-f="exc" rows="3" aria-label="Project exclusions" placeholder="One per line (the template\'s own exclusions print too)">' + esc(st.exc) + '</textarea></div>' +
     '<div class="sec"><div class="h">Payment</div>' + qTermsCtl(st) + (st.terms === 'oncomp' ? '' : '<label for="gc-qe-pay">Payment terms</label>' /* patch PAYTERMS2 */ + '<select id="gc-qe-pay" data-qe-f="pay">' + pays.map(function(x){ return opt(x[0], x[1], st.pay && st.pay.key); }).join('') + '</select>' +
       (function(){ if (qKind() === 'com') return qTermsHtml(st); var fo = !!(st.pay && st.pay.final === 'completion'); return '<label class="ck' + (fo ? ' on' : '') + '" data-qe-ck="final"><input type="checkbox" role="switch" data-qe-f="final" aria-checked="' + fo + '"' + (fo ? ' checked' : '') + '><span class="ckw">Final payment due on completion<small>' + (fo ? 'On — the last payment is due when the job is complete' : 'Off') + '</small></span></label>'; })() +   /* patch ESTPAYFIX */
       (function(){ var sh = qSchedHtml(); return sh ? '<div data-qe-sched>' + sh + '</div>' : '<label for="gc-qe-dep">Deposit due at signing ($, optional)</label><input id="gc-qe-dep" data-qe-f="deposit" inputmode="decimal" placeholder="$ (leave empty for none)" value="' + esc(st.deposit) + '">'; })()) + '</div>' +   /* patch PAYTERMS: the schedule editor */   /* patch PAYTERMS2: hidden with pay on completion */
-    '<div class="st" data-qe-st data-qe-msg role="status" aria-live="polite"></div>' +
-    '<div class="acts"><button type="button" class="b save" data-qe="save">💾 Save</button><button type="button" class="b" data-qe="pv">👁 Preview / PDF</button><button type="button" class="b send wide" data-qe="send">📤 Send for approval</button></div>' +
-    (S.oldOpen ? '<button type="button" class="lnk" data-qe="other">📋 Paste their text, 🖼 a screenshot or 📎 a paper instead</button>' : '') +
-    '<div class="note">Saves as an estimate on the job — the office sees it under 📐 Estimates and can open it in the full builder. Prices are only what you type. 📤 Send puts the proposal on ✅ Approvals; nothing goes to the customer until it is approved.</div>';
+    '</div></div>' + (dk ? '' : MSG + '<div class="acts"><button type="button" class="b save" data-qe="save">💾 Save</button><button type="button" class="b" data-qe="pv">📄 Make proposal</button><button type="button" class="b send wide" data-qe="send">📤 Send for approval</button></div>') +
+    '<div class="pg" style="margin-top:0"><div></div><div>' + (phone() ? '' : '<button type="button" class="lnk" data-qe="full">🧮 Open the full estimate builder instead</button>') +
+    (S.oldOpen && phone() ? '<button type="button" class="lnk" data-qe="other">📋 Paste their text, 🖼 a screenshot or 📎 a paper instead</button>' : '') +
+    '<div class="note">Saves as an estimate on the job — the office sees it under 📐 Estimates and can open it in the full builder. Prices are only what you type or pick from our price list; a new material or labor price is kept in the price list for the next bid (bid items are not). 📤 Send puts the proposal on ✅ Approvals; nothing goes to the customer until it is approved.</div></div></div>';
   o.querySelector('.in').innerHTML = h;
   o.querySelector('.in').scrollTop = y;
   if (S.edit) paintEditor();
   if (S.msg) status(S.msg[0], S.msg[1]);
 }
+var MSG = '<div class="st" data-qe-st data-qe-msg role="status" aria-live="polite"></div>';   /* a computer: at the top; a phone: right above the buttons */
 function status(t, cls){ S.msg = [t, cls]; var b = D.querySelector('#gc-qe [data-qe-msg]'); if (!b) return; b.className = 'st on ' + (cls || ''); b.textContent = t; try { b.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
 function unstatus(){ S.msg = null; var b = D.querySelector('#gc-qe [data-qe-msg]'); if (b) { b.className = 'st'; b.textContent = ''; } }
 function key(k){ var a = String(k || '').split(':').map(function(x){ return parseInt(x, 10); }); return a; }
@@ -363,8 +481,11 @@ function onInput(ev){
   var t = ev.target, st = S.cur; if (!st || !t || !t.getAttribute) return;
   var a;
   if ((a = t.getAttribute('data-qe-b')) != null) { var k = key(a), l = st.sections[k[0]].lines[k[1]]; l.v = l.v || []; l.v[k[2]] = s(t.value); }
-  else if ((a = t.getAttribute('data-qe-lt')) != null) { var k2 = key(a); st.sections[k2[0]].lines[k2[1]].t = t.value.replace(/\n+/g, ' '); }
-  else if ((a = t.getAttribute('data-qe-price')) != null) { st.sections[+a].price = s(t.value); qSchedFollow(); }   /* patch ESTPAYFIX */
+  else if ((a = t.getAttribute('data-qe-lt')) != null) { var k2 = key(a); st.sections[k2[0]].lines[k2[1]].t = t.value.replace(/\n+/g, ' '); suggest(a, t.value); }
+  else if ((a = t.getAttribute('data-qe-i')) != null) { var k3 = key(t.getAttribute('data-k')), l3 = st.sections[k3[0]].lines[k3[1]]; l3.i = l3.i || { k: '', q: '', u: '', c: '' }; l3.i[a] = s(t.value); if (!s(l3.i.k) && s(l3.i.c) !== '') { l3.i.k = 'material'; var ks = D.querySelector('#gc-qe [data-qe-i="k"][data-k="' + t.getAttribute('data-k') + '"]'); if (ks) ks.value = 'material'; } sums(); }
+  else if (t.getAttribute('data-qe-ed') === 'tn') { S.tplNew = t.value; return; }
+  else if (t.getAttribute('data-qe-f') === 'margin') { st.margin = s(t.value); sums(); }
+  else if ((a = t.getAttribute('data-qe-price')) != null) { st.sections[+a].price = s(t.value); st.sections[+a].own = s(t.value) !== ''; sums(); }   /* patch ESTPAYFIX */
   else if ((a = t.getAttribute('data-qe-tr')) != null) { st.sections[+a].trade = t.value; var pb = t.closest('.sec') && t.closest('.sec').querySelector('.pr b'); if (pb) pb.textContent = (s(t.value) || 'Scope of work') + ' price'; autoScope(); }
   else if ((a = t.getAttribute('data-qe-o')) != null) { st.overview[a] = t.value; if (a === 'scope') st.overview._scEdited = true; }
   else if ((a = t.getAttribute('data-qe-f')) === 'exc') st.exc = t.value;
@@ -399,18 +520,29 @@ function onClick(ev){
   ev.preventDefault();
   if (t.hasAttribute('data-qe-st')) {
     var id = t.getAttribute('data-qe-st'), tp = starter(id); if (!tp) return;
-    var typed = st.sections.some(function(x){ return s(x.price) || x.lines.some(function(l){ return (l.v || []).some(function(v){ return s(v); }); }); });
+    var typed = st.sections.some(function(x){ return s(x.price) || x.lines.some(function(l){ return itemOn(l) && s(l.i.q) || (l.v || []).some(function(v){ return s(v); }); }); });
     if (typed && S.pendingStarter !== id) { S.pendingStarter = id; status('Tap “' + tp.name + '” again to replace the lines and prices you typed.', 'warn'); return; }
-    S.pendingStarter = null; st.starter = id; st.sections = tp.sections.map(secOf); st.editing = {};
+    S.pendingStarter = null; st.starter = id; st.sections = tp.sections.map(secOf); st.editing = {}; fillPrices(st);
     st.overview._scEdited = false; st.overview.scope = trades(st.sections);
     if (tp.paper) st.paper = paperFor(st.pid, { paper: tp.paper });
     touch(); unstatus(); paint(); return;
   }
-  if (a === 'x') { close(); return; }
+  if (a === 'x') {   /* patch QELINES: what was typed is kept — leaving saves it */
+    if (st.dirty && S.leave !== st) { if (ready()) { if (!st.sections.some(function(x){ return s(x.price) || x.lines.some(itemOn); }) && !st.id) { close(); return; } S.leave = st; status('Not saved yet: ' + ready() + ' Tap ' + (phone() ? '✕' : '← Estimates') + ' again to leave without saving.', 'warn'); return; } save('draft').then(function(e){ if (e) { close(); listAgain(); } else S.leave = st; }); return; }
+    close(); listAgain(); return; }
+  if (a === 'item') { st.editing['i' + k[0] + ':' + k[1]] = true; st.sections[k[0]].lines[k[1]].i = { k: 'material', q: '', u: '', c: '' }; touch(); paint(); return; }
+  if (a === 'hide') { var hl = st.sections[k[0]].lines[k[1]]; if (hl.h) delete hl.h; else hl.h = 1; touch(); paint(); return; }
+  if (a === 'pick') { var pl = st.sections[k[0]].lines[k[1]], pr = arr(S.P).filter(function(x){ return x.r === t.getAttribute('data-r') && x.n === t.getAttribute('data-n'); })[0]; if (!pr) return;
+    pl.t = pr.n; pl.i = { k: /^(labor|equipment|sub)$/.test(pr.k) ? pr.k : 'material', q: s(pl.i && pl.i.q), u: s(pr.u), c: String(pr.c), n: pr.n, r: pr.r }; delete st.editing[k[0] + ':' + k[1]]; autoPrice(st); touch(); paint(); var qi = o.querySelector('[data-qe-i="q"][data-k="' + k[0] + ':' + k[1] + '"]'); try { qi.focus(); } catch (e) {} return; }
+  if (a === 'useline') { st.sections[k[0]].own = false; autoPrice(st); touch(); paint(); return; }
+  if (a === 'full') { var gf = function(id){ var c1 = { pid: st.pid, lid: st.leadId }; close(); try { if (id) W._gcEST3.open(id, { full: true }); else W._gcEST3.newEst(c1.pid, { full: true, leadId: c1.lid }); } catch (e) { warn(e); } }; if (st.dirty && !ready()) save('draft').then(function(e){ if (e) gf(e.id); }); else gf(st.id); return; }
+  if (a === 'tpladd') { S.tplNew = s(st.overview.scope); paint(); var tn = D.getElementById('gc-qe-tn'); try { tn.focus(); } catch (e) {} return; }
+  if (a === 'tplno') { S.tplNew = null; paint(); return; }
+  if (a === 'tplsave') { var EA = W._gcEstAny; if (!EA || !EA.saveTpl) return; t.disabled = true; EA.saveTpl(S.tplNew).then(function(r){ if (S.cur !== st) return; if (r && r.ok) { S.tplNew = null; paint(); } else t.disabled = false; status(r && r.ok ? 'Template saved ✓ — it is under Template for everyone. Prices come from the price list each time it is used.' : s(r && r.why) || 'Not saved.', r && r.ok ? 'ok' : 'warn'); }); return; }
   if (a === 'edit') { st.editing[k[0] + ':' + k[1]] = true; paint(); var ta = o.querySelector('[data-qe-lt="' + k[0] + ':' + k[1] + '"]'); try { ta.focus(); } catch (e) {} return; }
   if (a === 'done') { var L = st.sections[k[0]].lines[k[1]]; delete st.editing[k[0] + ':' + k[1]]; if (!s(L.t)) { st.sections[k[0]].lines.splice(k[1], 1); } else { L.v = (L.v || []).slice(0, blanks(L.t)); } touch(); paint(); return; }
   if (a === 'up' || a === 'down') { var ls = st.sections[k[0]].lines, j = a === 'up' ? k[1] - 1 : k[1] + 1; if (j < 0 || j >= ls.length) return; var x = ls[k[1]]; ls[k[1]] = ls[j]; ls[j] = x; st.editing = {}; touch(); paint(); var b2 = o.querySelector('[data-qe="' + a + '"][data-k="' + k[0] + ':' + j + '"]'); try { (b2 && !b2.disabled ? b2 : o.querySelector('[data-qe-line="' + k[0] + ':' + j + '"]')).focus(); } catch (e) {} return; }
-  if (a === 'del') { st.sections[k[0]].lines.splice(k[1], 1); st.editing = {}; touch(); paint(); return; }
+  if (a === 'del') { st.sections[k[0]].lines.splice(k[1], 1); st.editing = {}; autoPrice(st); touch(); paint(); return; }
   if (a === 'add') { var sl = st.sections[k[0]].lines; sl.push({ t: '', v: [] }); st.editing = {}; st.editing[k[0] + ':' + (sl.length - 1)] = true; touch(); paint(); var na = o.querySelector('[data-qe-lt="' + k[0] + ':' + (sl.length - 1) + '"]'); try { na.focus(); } catch (e) {} return; }
   if (a === 'addsec') { st.sections.push({ trade: 'Other work', price: '', lines: [{ t: '', v: [] }] }); autoScope(); st.editing = {}; st.editing[(st.sections.length - 1) + ':0'] = true; touch(); paint(); return; }
   if (a === 'delsec') { if (st.sections.length > 1) st.sections.splice(k[0], 1); autoScope(); st.editing = {}; touch(); paint(); return; }
@@ -426,22 +558,33 @@ function onClick(ev){
   if (/^te-/.test(a)) { editorClick(a, t); return; }
 }
 
+/* no short scope typed: the first lines that print, not "Scope of work:" */
+function shortScope(secs){ var a = []; secs.forEach(function(x){ x.lines.forEach(function(l){ if (!l.h && s(l.t)) a.push(lineText(l).replace(/\.$/, '')); }); }); var o = a.slice(0, 3).join(', '); return o.length > 110 ? s(a[0]).slice(0, 110) : o; }
 /* ══ the estimate record (the builder's fields; the form in est.quick) ══ */
 function msOf(p, addr){ try { return !!(W._gcProposalMs && W._gcProposalMs({ pid: s(p && p.id), address: s(addr || (p && (p.address || p.jobAddress))), msInLines: false }, 100).ms); } catch (e) { return false; } }
 function msRate(){ try { return W._gcProposalMs({ msInLines: false, msTaxAdded: true }, 100).rate || 0.035; } catch (e) { return 0.035; } }
 function build(mode){
   var st = S.cur, p = proj(st.pid), lead = leadById(st.leadId), prev = st.id ? estById(st.id) : null, at = nowIso();
   var ov = st.overview, ms = msOf(p, ov.location), rate = msRate();
-  var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', price: s(x.price), lines: x.lines.filter(function(l){ return s(l.t); }).map(function(l){ var o = { t: s(l.t), v: (l.v || []).slice(0, blanks(l.t)).map(s) }; if (l.x) o.x = clone(l.x); return o; }) }; });   /* patch ESTANY: x = the staff-only price note */
-  var lines = secs.map(function(x, i){
+  var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', price: s(x.price), lines: x.lines.filter(function(l){ return s(l.t); }).map(function(l){ var o = { t: s(l.t), v: (l.v || []).slice(0, blanks(l.t)).map(s) }; if (l.x) o.x = clone(l.x); if (l.i && (s(l.i.k) || itemOn(l))) o.i = clone(l.i); if (l.h) o.h = 1; return o; }), own: !!x.own }; });   /* patch ESTANY: x = the staff-only price note */
+  var lines = []; secs.forEach(function(x, i){
+    /* patch QELINES: a trade whose lines are all priced = its own lines (cost, quantity, type), at the margin that gives the trade's price */
+    var its = x.lines.filter(itemOn), pr0 = priceOf(x), base = its.reduce(function(a, l){ return a + itemCost(l, ms); }, 0);
+    if (its.length && its.every(itemOk) && pr0 != null && base > 0) {
+      var m = Math.round(pr0 / base * 1e6) / 1e6, left = pr0;
+      its.forEach(function(l, j){ var b = itemCost(l, ms), ch = j === its.length - 1 ? r2(left) : r2(b * m); left = r2(left - ch);
+        lines.push({ id: 'QL' + i + '_' + j + '-' + Date.now().toString(36), desc: lineText(l), cat: x.trade, qty: num(l.i.q), unit: s(l.i.u) || 'EA', type: s(l.i.k), cost: num(l.i.c), mult: String(m), charge: ch, unitPrice: r2(ch / num(l.i.q)), quickSec: i }); });
+      return;
+    }
+    lines.push((function(){
     var L = { id: 'QL' + i + '-' + Date.now().toString(36), desc: x.trade, cat: x.trade, qty: 1, unit: 'LS', type: 'sub', mult: '1', quickSec: i };
     var pr = priceOf(x);
     if (pr == null) { L.cost = 0; L.charge = 0; L.unpriced = true; return L; }
     L.unitPrice = pr; L.charge = pr; L.cost = ms ? Math.round(pr / (1 + rate) * 10000) / 10000 : pr;   /* the builder adds the MS 3.5% to a line's cost: the same price on the desk */
-    return L;
+    return L; })());
   });
   var total = r2(lines.reduce(function(a, l){ return a + (l.unpriced ? 0 : l.charge); }, 0));
-  var scopeText = secs.map(function(x){ return x.trade + ':\n' + x.lines.map(function(l, i){ return (i + 1) + '. ' + lineText(l); }).join('\n'); }).join('\n\n');
+  var scopeText = secs.map(function(x){ return x.trade + ':\n' + x.lines.filter(function(l){ return !l.h; }).map(function(l, i){ return (i + 1) + '. ' + lineText(l); }).join('\n'); }).join('\n\n');
   var pay = st.pay || { key: 'net30', days: 30, final: '' };
   var payTerms = { key: s(pay.key) || 'net30', days: num(pay.days), final: pay.final === 'completion' ? 'completion' : '', _fe: true, by: 'person', at: at, label: payLabel(pay.key, pay.days) };
   if (st.terms === 'oncomp') { payTerms.final = 'completion'; payTerms.mode = 'oncomp'; }   /* patch PAYTERMS2 */
@@ -458,12 +601,12 @@ function build(mode){
     estimator: s(prev && prev.estimator) || meName(), by: s(prev && prev.by) || meName(), pm: s(p && p.pm) || s(prev && prev.pm) || meName(), pmEmail: s(p && p.pmEmail) || myEmail(),
     status: s(prev && prev.status) || 'Draft', date: s(prev && prev.date) || today(), created: s(prev && prev.created) || today(), createdAt: s(prev && prev.createdAt) || at, firstSavedAt: s(prev && prev.firstSavedAt) || at,
     savedAt: at, updatedAt: at, _isDraft: false,
-    lines: lines, totalCharge: total, quoteTotal: total, scopeSummary: s(ov.scope), scope: { text: scopeText, inc: '', exc: s(st.exc), notes: '' }, scopeText: scopeText,
+    lines: lines, totalCharge: total, quoteTotal: total, scopeSummary: s(ov.scope) || shortScope(secs), scope: { text: scopeText, inc: '', exc: s(st.exc), notes: '' }, scopeText: scopeText,
     proposalTemplate: st.paper || 'std', payTerms: payTerms, propTerms: pt,
     drawPlan: st.terms === 'oncomp' ? { key: 'oncomp', _fe: true, by: 'person', at: at /* patch PAYTERMS2 */ } : qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', auto: !st.sched, at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
     jobState: ms ? 'MS' : '', msInLines: ms, settings: Object.assign({}, prev && prev.settings, { jobState: ms ? 'MS' : '', msContractorTax: rate * 100 }),
     source: SRC, quickEst: true, estinHold: mode !== 'send', jobMult: 'mat', useOvr: false,
-    quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, exc: s(st.exc), deposit: s(st.deposit), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
+    quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, exc: s(st.exc), deposit: s(st.deposit), margin: s(st.margin), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
   });
   if (mode === 'send') e.estinNow = true;
   if (!e.pid) delete e.pid;
@@ -485,6 +628,7 @@ function ready(forSend, forPv){
   if (forSend || forPv) { var qsw = qSchedWhy(); if (qsw) return qsw; }   /* patch ESTPAYFIX: 💾 Save always works */
   if (forSend && W._gcPayTerms && W._gcPayTerms.sendWhy) { var qp9 = qPlan(), sw9 = qp9.rows ? W._gcPayTerms.sendWhy(qp9.rows, qp9.total, qp9.kind) : ''; if (sw9) return 'Payment schedule: ' + sw9; }   /* patch ESTPAYFIX: Save works, Send waits */   /* patch PAYTERMS: never saved unless it adds up to 100% */
   if (forSend) {
+    var mi = st.sections.reduce(function(a, x){ return a + (x.own ? 0 : secSum(st, x).miss); }, 0); if (mi) return mi + ' line' + (mi === 1 ? ' still needs' : 's still need') + ' a quantity or our price.';
     if (st.sections.some(function(x){ return priceOf(x) == null; })) return 'Add a price first — every trade needs its price before it goes out.';
     if (st.nc.on && !s(st.nc.address)) return 'Type the job address first.';
   }
@@ -494,13 +638,15 @@ function save(mode){
   var st = S.cur; if (!st || st.busy) return Promise.resolve(null);
   var why = ready(mode === 'send'); if (why) { status(why, 'warn'); return Promise.resolve(null); }
   Object.keys(st.editing).forEach(function(k){ var a = key(k), L = st.sections[a[0]] && st.sections[a[0]].lines[a[1]]; if (L && !s(L.t)) st.sections[a[0]].lines.splice(a[1], 1); });
-  st.editing = {};
+  st.editing = {}; autoPrice(st);
   var e = build(mode); if (st.__lbLog && st.__lbLog.at) { e.lowBidLog = arr(e.lowBidLog).concat([st.__lbLog]).slice(-50); st.__lbLog = null; }   /* patch LOWBID */
   put(e); st.id = e.id; st.dirty = false;
   return seen(e.id).then(function(ok){
     if (!ok) { status('Not saved — try 💾 Save again.', 'warn'); return null; }
-    if (mode !== 'send') { paint(); status(navigator.onLine === false ? 'Saved ✓ on this phone — it goes to the office when you have signal.' : 'Saved ✓', 'ok'); }
-    return e;
+    return remember(st).then(function(n){ if (S.cur !== st) return e; if (n) e.quick.sections = build(mode).quick.sections;
+    var kp = n ? ' · ' + n + ' price' + (n === 1 ? '' : 's') + ' kept in the price list' : '';
+    if (mode !== 'send') { paint(); status(navigator.onLine === false ? 'Saved ✓ on this phone — it goes to the office when you have signal.' : 'Saved ✓' + kp, 'ok'); }
+    return e; });
   });
 }
 function send(){
@@ -525,6 +671,8 @@ function send(){
   });
 }
 
+function listAgain(){ try { if (W._gcEST3 && W._gcEST3.repaintList) W._gcEST3.repaintList(); } catch (e) {} }
+
 /* ══ the paper: the office's own proposal for this estimate ══ */
 function html(e){
   var h = '';
@@ -540,7 +688,7 @@ function inject(h, est){
   var blank = false;
   var li = Q.sections.map(function(x){
     var p = priceOf(x); if (p == null) blank = true;
-    var items = arr(x.lines).map(lineText).filter(Boolean);
+    var items = arr(x.lines).filter(function(l){ return !l.h; }).map(lineText).filter(Boolean);
     return '<li class="trade"><div class="th"><span>' + esc(s(x.trade) || 'Scope of work') + ' - ' + (p == null ? '$__________' : '$' + fmt(p)) + '</span></div>' + (items.length ? '<ul class="items">' + items.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '') + '</li>';
   }).join('');
   h = h.replace(/<ol class="scope">[\s\S]*?<\/ol>(?=\s*(<h2|<div class="total"))/, function(){ return '<ol class="scope" data-gc-qe="1">' + li + '</ol>'; });
@@ -556,12 +704,12 @@ function wrapPaper(){
 function preview(){
   var st = S.cur; if (!st) return;
   var why = ready(false, true); if (why) { status(why, 'warn'); return; }
-  wrapPaper();
-  var e = build('draft'), h = html(e);
+  wrapPaper(); if (st.dirty && !ready()) save('draft');   /* patch QELINES: making the proposal saves the estimate */
+  autoPrice(st); var e = build('draft'), h = html(e);
   if (!h) { status('The proposal could not be made on this device.', 'warn'); return; }
   var old = D.getElementById('gc-qe-pv'); if (old) old.remove();
   var o = D.createElement('div'); o.id = 'gc-qe-pv'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Proposal preview');
-  o.innerHTML = '<div class="bar"><button type="button" data-pv="x">← Back to the form</button><button type="button" data-pv="print">🖨 Print / Save as PDF</button><button type="button" data-pv="word">⬇ Word (.doc)</button></div><iframe title="Proposal" data-pv-frame></iframe>';
+  o.innerHTML = '<div class="bar"><button type="button" data-pv="x">← Back to the estimate</button><button type="button" data-pv="print">🖨 Print / Save as PDF</button><button type="button" data-pv="word">⬇ Word (.doc)</button></div><iframe title="Proposal" data-pv-frame></iframe>';
   D.body.appendChild(o);
   var fr = o.querySelector('iframe'); fr.srcdoc = h; S.lastHtml = h;
   o.addEventListener('click', function(ev){
@@ -605,7 +753,8 @@ function editorClick(a){
   if (a === 'te-save' || a === 'te-remove') {
     var rec;
     if (a === 'te-save') {
-      var secs = d.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', lines: String(x.text || '').split(/\n+/).map(s).filter(Boolean) }; }).filter(function(x){ return x.lines.length; });
+      var was = starter(d.id), old = {}; arr(was && was.sections).forEach(function(x){ (x.lines || []).forEach(function(l){ if (l && s(l.k)) old[s(l.t)] = l; }); });   /* patch QELINES: a line keeps its type / unit */
+      var secs = d.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', lines: String(x.text || '').split(/\n+/).map(s).filter(Boolean).map(function(y){ return old[y] || y; }) }; }).filter(function(x){ return x.lines.length; });
       if (!s(d.name)) { m('Give the template a name.'); return; }
       if (!secs.length) { m('Type at least one line.'); return; }
       rec = { id: d.id || ('qt-' + Date.now().toString(36)), name: s(d.name), sections: secs, paper: d.paper || '', at: nowIso(), by: meName() };
@@ -623,7 +772,10 @@ function editorClick(a){
 
 /* patch ESTANY: one template saved from a draft (⭐ Save as a template) — the same list, device copy and office copy as ✏ Edit templates */
 function saveStarter(rec){
-  if (!canEditTpl() || !rec || !s(rec.id) || !s(rec.name)) return Promise.resolve(false);
+  if (!canEst() || !rec || !s(rec.id) || !s(rec.name)) return Promise.resolve(false);   /* patch QELINES: everyone who estimates can save a new one; changing one stays with owners / admins */
+  return kvRead(KEY).then(function(v0){ if (v0 && Array.isArray(v0.list)) S.saved = v0; return saveStarter2(rec); });
+}
+function saveStarter2(rec){
   var cur = (S.saved && Array.isArray(S.saved.list) ? S.saved.list : savedList()).filter(function(x){ return s(x.id) !== s(rec.id); }).concat([rec]);
   var v = { list: cur, at: nowIso(), by: meName() }; S.saved = v; lsSet(v);
   return kvWrite(KEY, v);
@@ -643,14 +795,14 @@ function saveStarter(rec){
   /* the full builder's "new" on a phone (FIELDDOCS' fallback and any other caller of _gcEST3.newEst) → this form */
   var E3 = W._gcEST3;
   if (E3 && typeof E3.newEst === 'function' && !E3.newEst.__gcQE) {
-    var n0 = E3.newEst; E3.newEst = function(pid){ if (want()) { open({ pid: pid }); return; } return n0.apply(this, arguments); }; E3.newEst.__gcQE = true;
+    var n0 = E3.newEst; E3.newEst = function(pid, ctx){ if ((want() || desk()) && !(ctx && (ctx.full || ctx.leadId))) { open({ pid: pid }); return; } return n0.apply(this, arguments); }; E3.newEst.__gcQE = true;
   }
   wrapPaper();
   if (!(PE && PE.__gcQE) || !(E3 && E3.newEst && E3.newEst.__gcQE)) { if (!hook.n) hook.n = 0; if (++hook.n < 40) later(hook, 500); }
 })();
 
-W._gcQuickEst = { want: want, open: open, close: close, build: function(){ return S.cur ? build('draft') : null; },
-  cur: function(){ return S.cur; }, repaint: function(){ paint(); }, status: status, canEditTpl: canEditTpl, paperFor: paperFor, saveStarter: saveStarter,   /* patch ESTANY */ starters: starters, html: html, inject: inject,
-  state: function(){ return { want: want(), phone: phone(), role: role(), open: !!D.getElementById('gc-qe'), cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections), pay: S.cur.pay ? clone(S.cur.pay) : null, sched: !!S.cur.sched },   /* patch ESTPAYFIX */ saves: S.saves, sends: S.sends.slice(-10), msg: S.msg && S.msg[0] }; } };
+W._gcQuickEst = { want: want, desk: desk, fits: fits, find: find, known: known, loadPrices: loadPrices, prices: function(){ return S.P; }, open: open, close: close, build: function(){ return S.cur ? build('draft') : null; },
+  cur: function(){ return S.cur; }, repaint: function(){ paint(); }, status: status, canEditTpl: canEditTpl, canSaveTpl: canEst, paperFor: paperFor, saveStarter: saveStarter,   /* patch ESTANY */ starters: starters, html: html, inject: inject,
+  state: function(){ return { want: want(), phone: phone(), role: role(), open: !!D.getElementById('gc-qe'), cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections), pay: S.cur.pay ? clone(S.cur.pay) : null, sched: !!S.cur.sched },   /* patch ESTPAYFIX */ saves: S.saves, kept: S.kept, sends: S.sends.slice(-10), msg: S.msg && S.msg[0] }; } };
 try { console.log('[GC] 📐 Quick estimate: job → template → lines → prices → Save (patch QUICKEST) — _gcQuickEst.state()'); } catch (e) {}
 })();

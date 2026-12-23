@@ -69,7 +69,7 @@ try {
   console.log('1. desktop estimate builder: Pay on completion, 15 / 30 days');
   await A.ev(() => window._setView && window._setView('projects')).catch(() => {});
   let bOpen = false;
-  for (let k = 0; k < 3 && !bOpen; k++) { await A.ev(() => window._gcEST3.newEst('P1')).catch(() => null); bOpen = !!await H.waitFor(A, () => !!document.querySelector('#ej-pt [data-pt-terms="oncomp"]'), null, 45000); }
+  for (let k = 0; k < 3 && !bOpen; k++) { await A.ev(() => window._gcEST3.newEst('P1', { full: true })).catch(() => null); bOpen = !!await H.waitFor(A, () => !!document.querySelector('#ej-pt [data-pt-terms="oncomp"]'), null, 45000); }
   ok(bOpen, 'the builder\'s 📋 Terms panel has "📅 Draw schedule | ✅ Pay on completion"');
   if (bOpen) {
     await pg.click('#ej-pt [data-pt-dd]'); await sleep(300);   /* patch TERMSDROP: the terms open with one tap */

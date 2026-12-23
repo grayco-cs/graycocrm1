@@ -96,6 +96,8 @@ try {
     await M.ev(() => { document.querySelectorAll('#gc-qe,#gc-qe-pv,#_gcJobDash').forEach(o => o.remove()); window._gcJobDashboard('R1'); });
     await H.waitFor(M, () => { const b = document.querySelector('#_gcJobDash [data-fs-j="est"]'); return b && b.offsetParent; }, null, 15000);
     await tap('#_gcJobDash [data-fs-j="est"]', 300);
+    await sleep(700); if (await M.ev(() => !!document.querySelector('[data-je="new"]'))) {   /* JOBEST (12/22): a job with a signed / sent estimate shows them first, then ＋ New */
+      await tap('[data-je="new"]', 400); const first = await M.ev(() => { const b = [...document.querySelectorAll('[data-je-ch] button')].filter(x => x.offsetParent); return b.map(x => x.textContent + '|' + x.getAttribute('data-je')); }); console.log('    ＋ New: ' + first.join(' · ')); await tap('[data-je-ch] [data-je="add"]', 500); }
     await H.waitFor(M, () => !!document.querySelector('#gc-qe [data-qe-sched] .gcps'), null, 20000);
     await sleep(2500);   /* the saved list's answer redraws the form once */
   };

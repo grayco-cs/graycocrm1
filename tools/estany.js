@@ -259,9 +259,9 @@ function blankQty(t){ return s(t).replace(/(\d+(?:\.\d+)?)(?=\s*(?:SQ|SF|LF|EA|s
 function saveTpl(name){
   var QE = Q(), st = QE && QE.cur ? QE.cur() : null;
   if (!st || !QE.saveStarter) return Promise.resolve({ ok: false, why: 'The template list is not on this phone yet.' });
-  if (!canTpl()) return Promise.resolve({ ok: false, why: 'Only the people who edit templates (owners / admins) can save one.' });
+  if (!(QE.canSaveTpl ? QE.canSaveTpl() : canTpl())) return Promise.resolve({ ok: false, why: 'Your sign-in cannot save a template.' });   /* patch QELINES: everyone who estimates */
   name = s(name); if (!name) return Promise.resolve({ ok: false, why: 'Give the template a name.' });
-  var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', lines: arr(x.lines).map(function(l){ return blankQty(l.t); }).filter(Boolean) }; }).filter(function(x){ return x.lines.length; });
+  var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', lines: arr(x.lines).map(function(l){ var b = blankQty(l.t); return b && l.i && s(l.i.k) ? { t: b, k: s(l.i.k), u: s(l.i.u), n: s(l.i.n) || b } : b; }).filter(Boolean) }; })   /* patch QELINES: the type and unit, never a price */.filter(function(x){ return x.lines.length; });
   if (!secs.length) return Promise.resolve({ ok: false, why: 'Add a scope line first.' });
   var rec = { id: 'qt-' + Date.now().toString(36), name: name.slice(0, 80), sections: secs, paper: s(st.paper) === 'std' ? '' : s(st.paper), from: 'estimate read', at: nowIso(), by: meName() };
   return Promise.resolve(QE.saveStarter(rec)).then(function(ok){ st.starter = rec.id; if (st.review) st.review.tpl = rec.id; S.tplName = null; return { ok: true, cloud: ok !== false, id: rec.id }; });

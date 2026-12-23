@@ -97,7 +97,7 @@ await sleep(1500);
 const LINES = [{ id: 'a', desc: 'Demo framing sub', qty: 1, cost: 40000, type: 'sub', cat: 'Framing', mult: 'type' }, { id: 'b', desc: 'Demo hang labor', qty: 500, cost: 28, type: 'labor', cat: 'Drywall', mult: 'type' },
   { id: 'c', desc: 'Demo drywall sheets', qty: 500, cost: 20, type: 'material', cat: 'Drywall', mult: 'type' }, { id: 'd', desc: 'Demo finisher', qty: 40, cost: 44.44, type: 'mh', cat: 'Drywall', mult: 'type' }];
 async function openFor(pid){
-  await A.ev(id => window._gcEST3.newEst(id), pid);
+  await A.ev(id => window._gcEST3.newEst(id, { full: true }), pid);
   await H.waitFor(A, id => { try { var p = (window._crm.projects || []).find(x => x.id === id); return document.getElementById('ej-address').value && document.getElementById('ej-address').value.indexOf(p.address.split(',')[0]) === 0; } catch (e) { return false; } }, pid, 20000);
   await sleep(1600);
   return A.ev(L => { lines = JSON.parse(JSON.stringify(L)); try { openSlots[activeSlot].lines = [...lines]; } catch (e) {} renderLines(); renderSummary();

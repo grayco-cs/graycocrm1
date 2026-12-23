@@ -87,6 +87,9 @@ async function run(){
   /* patch PLANSCOPE: bid coverage alerts (sub bids due passed · 2 days before our due) to the job's estimator (else Owner 1), the auto estimate
      draft "Ready for review" 3 days before our due + the 📋 Review bid row on that person's schedule — once each (_lib/planscope-io.js sweep) */
   if (staffOn) { try { const crm = crm0 || await crmLeads(); out.planScope = await require('./_lib/planscope-io.js').sweep({ leads: crm.leads }); } catch (e) { out.planScope = { error: L.s(e && e.message) }; } }
+  /* patch AUTOP8 (owner 12/22): plans on a Priority 8–10 lead, however they came → the automatic takeoff, scope and 3D model; its PM reviews it
+     7 days and 3 days before the bid is due (one ✅ To-Do each; no text, no e-mail — _lib/pmbidreview.js) */
+  try { const crm = crm0 || await crmLeads(), items = await L.kvGet(L.KV); if (!crm.why) { out.autoPlans = await require('./_lib/autotakeoff.js').sweepLeads(null, { leads: crm.leads, items: Array.isArray(items) ? items : [] }); if (staffOn) out.bidReview = await require('./_lib/pmbidreview.js').sweep({ leads: crm.leads }); } } catch (e) { out.bidReview = { error: L.s(e && e.message) }; }
   /* patch SPECMATS: a bid job's plans / addenda changed → the plans are read again in the background, so the subs see the current specified
      materials (≤ 2 reads a run, 30 minutes apart per job; ⚙ specAuto off stops it — _lib/planscope-io.js specAuto). Sends nothing. */
   try { out.specMats = await require('./_lib/planscope-io.js').specAuto(); } catch (e) { out.specMats = { error: L.s(e && e.message) }; }

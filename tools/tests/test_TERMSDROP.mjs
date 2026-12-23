@@ -16,7 +16,7 @@ try {
   A = await H.computer('ADMIN', { build, viewport: { width: 1366, height: 900 } }); await H.signIn(A, ADM, 9000);
   await H.waitFor(A, () => !!(window._gcPropTerms && window._gcEST3 && (window._crm && window._crm.projects || []).length), null, 60000);
   const pg = A.page(); await A.ev(() => window._setView && window._setView('projects')).catch(() => {});
-  let up = false; for (let k = 0; k < 3 && !up; k++) { await A.ev(() => window._gcEST3.newEst('P1')).catch(() => null); up = !!await H.waitFor(A, () => !!document.querySelector('#ej-pt select'), null, 25000); }
+  let up = false; for (let k = 0; k < 3 && !up; k++) { await A.ev(() => window._gcEST3.newEst('P1', { full: true })).catch(() => null); up = !!await H.waitFor(A, () => !!document.querySelector('#ej-pt select'), null, 25000); }
   ok(up, 'the estimate page is open');
   await pg.fill('#ej-name', 'Sample Studio'); await H.sleep(700);
   const look = () => A.ev(() => { const b = document.getElementById('ej-pt'), r = b.getBoundingClientRect(), dd = b.querySelector('[data-pt-dd]'), vis = x => !!(x && x.offsetParent); return { h: Math.round(r.height), w: Math.round(r.width), right: Math.round(r.right), sw: document.documentElement.scrollWidth, iw: innerWidth, dd: vis(dd), exp: dd && dd.getAttribute('aria-expanded'), sum: (b.querySelector('[data-pt-sum]') || {}).textContent, pay: vis(b.querySelector('#ej-pt-pay')), excl: vis(b.querySelector('[data-pt-addtext="excl"]')), note: vis(b.querySelector('[data-pt-addtext="note"]')) }; });

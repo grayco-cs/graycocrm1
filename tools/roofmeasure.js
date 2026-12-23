@@ -327,7 +327,7 @@ D.addEventListener('click', function(e){
   if (a === 'measure') { doMeasure(box); return; }
   if (a === 'fill') { var r = fill(S.cur, S.opts); S.msg = r.ok ? '➕ ' + r.added + ' roof line' + (r.added === 1 ? '' : 's') + ' added' + (r.replaced ? ' (replaced ' + r.replaced + ' earlier)' : '') + (r.price ? ' · ❓ ' + r.price + ' need a price (not in the total)' : '') + (r.qty ? ' · ❓ ' + r.qty + ' need a length / quantity' : '') + '. Review them, then press ✔ I reviewed the roof lines. Nothing was sent.' : r.why; repaintAll(); return; }
   if (a === 'reviewed') { var n = reviewed(); S.msg = n ? '✔ ' + n + ' roof line' + (n === 1 ? '' : 's') + ' marked reviewed.' : ''; repaintAll(); return; }
-  if (a === 'startest') { var pid = box && box.getAttribute('data-rm-pid'); S.pending = { pid: pid, at: Date.now() }; try { if (W._gcEST3 && W._gcEST3.newEst) W._gcEST3.newEst(pid); } catch (x) { warn(x); } return; }
+  if (a === 'startest') { var pid = box && box.getAttribute('data-rm-pid'); S.pending = { pid: pid, at: Date.now() }; try { if (W._gcEST3 && W._gcEST3.newEst) W._gcEST3.newEst(pid, { full: !(W._gcQuickEst && W._gcQuickEst.want()) }); } catch (x) { warn(x); } return; }   /* patch QELINES: the roof lines go into the full builder */
 }, true);
 function onField(e){
   var t = e.target; if (!t || !t.closest) return; var box = boxOf(t); if (!box || !S.opts) return;

@@ -342,6 +342,18 @@ function editRates(fn){
   if (ebReady()) { var r = fn(rates); try { saveRatesDB(); } catch (e) { warn(e); } try { refreshCalcDropdowns(); renderRB(); } catch (e) {} lsMirror(rates); emit('prices', {}); return Promise.resolve(r); }
   return ebRates().then(function(list){ list = list.slice(); var r = fn(list); return stSet('gc_rates_v3', list).then(function(){ lsMirror(list); emit('prices', {}); return r; }); });
 }
+/* patch QELINES: material / labor / equipment lines a person priced on an estimate — a new row, or the row's new price */
+PB.addRates = function(rows){
+  rows = arr(rows).filter(function(x){ return s(x.desc) && +x.cost > 0 && isFinite(+x.cost) && /^(material|labor|equipment)$/.test(s(x.type)); }); if (!rows.length) return Promise.resolve({ ok: true, n: 0 });
+  return editRates(function(list){
+    rows.forEach(function(x){
+      var k = rbKey(x), row = list.filter(function(r){ return r && rbKey(r) === k; })[0], at = nowIso();
+      if (!row) { row = { id: 'qe' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), desc: s(x.desc), unit: s(x.unit) || 'EA', cat: s(x.cat) || 'General', type: s(x.type), notes: '', createdAt: at }; list.unshift(row); }
+      row.cost = +x.cost; row.date = at.slice(0, 10); row.updatedAt = at; row.priceBy = meName(); row.priceFrom = 'Estimate (typed by a person)';
+    });
+    return { ok: true, n: rows.length };
+  });
+};
 PB.setPrice = function(m){
   m = m || {}; var key = s(m.key), cost = +m.cost;
   if (!(cost >= 0) || !isFinite(cost)) return Promise.resolve({ ok: false, why: 'not a price' });

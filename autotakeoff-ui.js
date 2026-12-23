@@ -145,7 +145,7 @@ function pick(jobId, opts){
 /* ⬆ Upload plans to test — the person's own "Test plans" sandbox (never a project, never on a portal) */
 function testUpload(){ fn({ action: 'sandbox' }).then(function(r){ if (!r.ok) return toast(r.error || 'Not allowed.'); var j = r.jobId; S.sandbox = j; open(j, { title: '🧪 Test plans (sandbox — only you see it)' }); pick(j, { source: 'test upload', jobName: 'Test plans' }); }); }
 
-/* ── the queue runner: the automatic runs (prime / Priority 8+) the server queued, read here when nobody else has ── */
+/* ── the queue runner: the automatic runs (Priority 8–10) the server queued, read here when nobody else has ── */
 /* FWR296: the runner asks only when the server's own rule (autotakeoff-core canRun, by role) lets this person claim — an APM got a 403;
    role not known yet → wait; one refusal → stop for this page */
 function queueMay(){
@@ -158,6 +158,7 @@ function queueMay(){
     return !!(C && C.canRun && C.canRun({ ok: true, role: r || s(m.role), profile: s(m.profile), admin: adm, office: off }));
   } catch (e) { return false; }
 }
+function leadName(id){ var l = arr(crmData().leads).concat(arr(crmData().projects)).filter(function(x){ return x && C.cleanId(x.id) === id; })[0]; return l ? s(l.name || l.title) : ''; }
 function queueTick(){
   if (S.qBusy || !token() || !staffish() || D.hidden || !queueMay()) return;
   if (Date.now() - S.queueAt < 120000) return; S.queueAt = Date.now();
@@ -166,6 +167,7 @@ function queueTick(){
     if (r && r.ok === false && r.code === 403) { S.qNo = 1; return; }
     var it = r && r.item; if (!it) return;
     var BP = W._gcBigPlans; var p = BP && BP.load ? Promise.resolve(BP.load(it.jobId)).catch(function(){}) : Promise.resolve();
+    if (it.file && it.file.ref) return Promise.resolve().then(function(){ return W._gcFileUrl(it.file.ref); }).then(function(url){ return run(it.jobId, { url: url, id: it.file.ref, name: it.file.name }, { source: 'auto (' + it.reason + ')', quiet: true, jobName: leadName(it.jobId) }); }).catch(function(e){ return { ok: false, error: 'The plan file could not be opened: ' + s(e && e.message) }; }).then(function(x){ return fn({ action: 'queue-done', id: it.id, failed: !(x && x.ok), why: x && x.error }); });   /* patch AUTOP8: the lead's own file */
     return p.then(function(){ return runNewest(it.jobId, { source: 'auto (' + it.reason + ')', quiet: true }); }).then(function(x){ return fn({ action: 'queue-done', id: it.id, failed: !(x && x.ok), why: x && x.error }); });
   }).then(function(){ S.qBusy = 0; }, function(){ S.qBusy = 0; });
 }
@@ -405,12 +407,20 @@ function npSub(jobId, i){
   box.innerHTML = '<div class="box" style="margin-top:10px;border-color:#1f7a5a"><b>👷 Subs who install ' + esc(TR[x.trade] || x.trade) + '</b>' + (groups.length ? '<div class="muted">Sub groups: ' + groups.map(function(g){ return esc(g.name); }).join(', ') + '</div>' : '')
     + (subs.length ? '<ul style="margin:6px 0 0 18px;padding:0">' + subs.slice(0, 40).map(function(b){ return '<li>' + esc(b.company || b.name) + ' <span class="muted">' + esc([].concat(b.trades || b.trade || []).join(', ')) + '</span></li>'; }).join('') + '</ul>' : '<div class="muted">No sub in the CRM lists this trade yet.</div>') + '</div>';
 }
+/* patch AUTOP8: the written scope, trade by trade — copy it, or make it a scope in 📋 Scopes */
+function scopeHtml(jobId){
+  var x = C.scopeOf(S.rec[jobId] || {});
+  if (!x.trades.length) return '<div class="box muted">Nothing was read from the plans yet.</div>';
+  return '<div class="box" data-at-scope="1"><div class="row"><h3 style="flex:1;margin:0">📋 Scope from the plans</h3><button class="gc-at-btn" data-p="sccopy">Copy</button>' + (W._gcScopeSend && W._gcScopeSend.make ? '<button class="gc-at-btn pri" data-p="scmake">Save to Scopes</button>' : '') + '</div>'
+    + x.trades.map(function(t){ return '<h3 style="margin:14px 0 4px">' + esc(t.name) + '</h3><table><tbody>' + t.lines.map(function(l){ return '<tr><td>' + esc(l.desc) + (l.ref ? ' <span class="muted">' + esc(l.ref) + '</span>' : '') + '</td><td style="text-align:right;white-space:nowrap">' + (l.qty == null ? '<span class="need">Needs info</span>' : '<b>' + esc(l.qty.toLocaleString('en-US')) + '</b> ' + esc(l.unit)) + '</td></tr>'; }).join('') + '</tbody></table>'; }).join('')
+    + (x.ask.length ? '<h3 style="margin:14px 0 4px">To confirm</h3><ul class="fl">' + x.ask.map(function(q){ return '<li>' + esc(q) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+}
 function rpaint(){
   var p = D.getElementById('gc-at-panel'); if (!p) return; var jobId = p.getAttribute('data-job'), r = S.rec[jobId];
   var body = p.querySelector('.body'), tabs = p.querySelector('.tabs');
   if (!r || !r.trades || !Object.keys(r.trades).length) { tabs.innerHTML = ''; body.innerHTML = '<div class="box">' + (S.busy[jobId] ? '<b>Reading plans…</b><div class="gc-at-prog" data-at-prog="' + esc(jobId) + '"><i style="width:' + Math.round(((S.prog[jobId] || {}).f || 0) * 100) + '%"></i></div><div class="muted"><span>' + esc((S.prog[jobId] || {}).say || '') + '</span></div>' : 'No auto takeoff yet. <button class="gc-at-btn pri" data-p="pick">⬆ Choose a plan PDF</button>') + '</div>'; var pp = body.querySelector('[data-at-prog]'); if (pp) setProg(jobId, S.prog[jobId] || { f: 0 }); return; }
   var ks = Object.keys(r.trades); if (!S.tab || (S.tab.indexOf(':') < 0 && ks.indexOf(S.tab) < 0)) S.tab = ks[0];
-  tabs.innerHTML = ks.map(function(k){ var t = r.trades[k]; return '<button data-tab="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + esc(TR[k] || k) + (t.approvedForEstimate ? ' ✅' : '') + (t.blank ? '<span class="b">' + t.blank + '</span>' : '') + '</button>'; }).join('')
+  tabs.innerHTML = '<button data-tab=":scope" class="' + (S.tab === ':scope' ? 'on' : '') + '">📋 Scope</button>' + ks.map(function(k){ var t = r.trades[k]; return '<button data-tab="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + esc(TR[k] || k) + (t.approvedForEstimate ? ' ✅' : '') + (t.blank ? '<span class="b">' + t.blank + '</span>' : '') + '</button>'; }).join('')
     + '<button data-tab=":np" class="' + (S.tab === ':np' ? 'on' : '') + '">🔎 Needs pricing <span class="b">' + arr(r.needsPricing).filter(function(x){ return x.status !== 'priced'; }).length + '</span></button><button data-tab=":gaps" class="' + (S.tab === ':gaps' ? 'on' : '') + '">🧩 Build plan</button>'
     + (r.pdfLayers ? '<button data-tab=":lay" class="' + (S.tab === ':lay' ? 'on' : '') + '">📑 PDF layers</button>' : '')
     + '<button data-tab=":est" class="' + (S.tab === ':est' ? 'on' : '') + '">🧊 3D estimate</button><button data-tab=":share" class="' + (S.tab === ':share' ? 'on' : '') + '">👁 Subs</button><button data-tab=":rules" class="' + (S.tab === ':rules' ? 'on' : '') + '">⚙ Rules</button><button data-tab=":acc" class="' + (S.tab === ':acc' ? 'on' : '') + '">🎯 Accuracy</button>';
@@ -423,7 +433,7 @@ function rpaint(){
   var head = '<div class="box"><div class="row"><span class="muted">Read ' + esc(s(r.at).slice(0, 16).replace('T', ' ')) + ' · ' + esc(r.source && r.source.sheets) + ' sheets · ' + esc(r.source && r.source.levels) + ' levels · ' + esc(arr(r.questions).length) + ' questions</span>'
     + (r.model3d && r.model3d.ref ? '<button class="gc-at-btn" data-p="3d">🧊 View 3D</button><button class="gc-at-btn" data-p="pb">✎ Open in PlanBuilder</button>' : '') + '<button class="gc-at-btn" data-p="rerun">⚡ Run again</button></div>'
     + '<div class="muted" style="margin-top:6px">🔵 read straight from a schedule / note · 🟡 measured from the drawing at its scale · ✎ entered by hand · <b style="color:#b0279f">blank</b> = not known → a question in PlanBuilder (never guessed)</div>' + banner + (flags ? '<ul class="fl" style="margin-top:6px">' + flags + '</ul>' : '') + '</div>';
-  body.innerHTML = head + (S.tab === ':np' ? npHtml(jobId) : S.tab === ':gaps' ? gapsHtml() : S.tab === ':lay' ? layersHtml(jobId) : S.tab === ':est' ? estimateHtml(jobId) : S.tab === ':share' ? shareHtml(jobId) : S.tab === ':rules' ? rulesHtml() : S.tab === ':acc' ? accHtml(jobId) : tradeHtml(jobId, S.tab));
+  body.innerHTML = head + (S.tab === ':scope' ? scopeHtml(jobId) : S.tab === ':np' ? npHtml(jobId) : S.tab === ':gaps' ? gapsHtml() : S.tab === ':lay' ? layersHtml(jobId) : S.tab === ':est' ? estimateHtml(jobId) : S.tab === ':share' ? shareHtml(jobId) : S.tab === ':rules' ? rulesHtml() : S.tab === ':acc' ? accHtml(jobId) : tradeHtml(jobId, S.tab));
 }
 function open(jobId, opts){
   opts = opts || {}; jobId = C.cleanId(jobId); if (!jobId) return null; css();
@@ -431,7 +441,7 @@ function open(jobId, opts){
   p = D.createElement('div'); p.id = 'gc-at-panel'; p.setAttribute('data-gc-keep', '1'); p.setAttribute('data-job', jobId);
   var op = openProject(), title = opts.title || ('⚡ Auto takeoff — ' + s(op && C.cleanId(op.id) === jobId ? (op.name || op.title) : jobId));
   p.innerHTML = '<div class="sh" role="dialog" aria-label="Auto takeoff"><div class="top"><h2>' + esc(title) + '</h2><span class="tag int" style="font-size:11px;font-weight:700;border-radius:99px;padding:2px 8px">Internal — staff only</span><button class="gc-at-btn" data-p="close">✕ Close</button></div><div class="tabs"></div><div class="body"></div></div>';
-  D.body.appendChild(p);
+  D.body.appendChild(p); if (opts.tab) S.tab = opts.tab;   /* patch AUTOP8 */
   p.addEventListener('click', function(e){ if (e.target === p) p.remove(); });
   p.querySelector('.sh').addEventListener('click', function(e){ onPanel(e, jobId, p); });
   load(jobId, true).then(function(){ rpaint(); });
@@ -446,6 +456,8 @@ function onPanel(e, jobId, p){
   if (a === 'close') return p.remove();
   if (a === '3d') return open3d(jobId);
   if (a === 'pb') return W.open(C.viewUrl(jobId, 'edit'), '_blank', 'noopener');
+  if (a === 'sccopy') { var tx = C.scopeOf(r || {}).text; return Promise.resolve(W.navigator.clipboard ? W.navigator.clipboard.writeText(tx) : Promise.reject()).then(function(){ toast('Scope copied'); }, function(){ toast('Could not copy — select the text instead.'); }); }   /* patch AUTOP8 */
+  if (a === 'scmake') { b.disabled = true; var isJob = arr(crmData().projects).some(function(x){ return x && C.cleanId(x.id) === jobId; }), nm = leadName(jobId), ar = { title: 'Scope — ' + (nm || jobId), trade: 'All trades', text: C.scopeOf(r || {}).text, src: { kind: 'takeoff', id: jobId + '|' + s(r && r.at) } }; ar[isJob ? 'pid' : 'leadId'] = jobId; return Promise.resolve(W._gcScopeSend.make(ar)).then(function(d){ if (d) toast('📋 Saved in Scopes'); else b.disabled = false; }, function(e){ b.disabled = false; toast(s(e && e.message) || 'It was not saved.'); }); }
   if (a === 'pick') return pick(jobId, {});
   if (a === 'rerun') return runNewest(jobId, { source: 'by hand' });
   var after = function(x, msg){ done(x, msg); if (x && x.record) S.rec[jobId] = x.record; return load(jobId, true).then(rpaint).then(function(){ paint(true); }); };
