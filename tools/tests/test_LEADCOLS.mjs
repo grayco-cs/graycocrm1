@@ -224,6 +224,8 @@ try {
   await P.ctx.close();
 
   /* ── M: the estimator, on a phone ── */
+  /* on a phone an estimator sees only the bids assigned to him (coordinator 12/8): give him the ones this part looks at */
+  cset('leads', cloudLeads().map(l => l && /^L_/.test(l.id) ? Object.assign({}, l, { estimator: 'Glenn Miller', estimatorEmail: 'gmiller@grayco-cs.com', updatedAt: new Date().toISOString() }) : l));
   const M = await computer('M', { build, mobile: true });
   await signIn(M, 'gmiller@grayco-cs.com', 12000);
   /* a phone opens GrayCo Field; the estimator picks ☰ More → 🖥 Desk view (this open only) to reach the Leads list */

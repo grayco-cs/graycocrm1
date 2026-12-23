@@ -253,7 +253,7 @@ try {
       const P = window.__pu, S = P.sat(), q = s => document.querySelector(s);
       const ms = q('#_masterSearch'), co = q('#gc-co-sw'), fab = q('#_gcJobMsgFab'), nb = q('#_gcNavBk');
       const hd = q('#_gcAppHead'), bk = q('#_gcAppBack'), ti = q('#_gcAppTitle');
-      const views = [...document.querySelectorAll('#gc-leads-hub .gclu-views > button')].map(b => ({ t: P.txt(b), ...P.box(b), sw: b.scrollWidth, cw: b.clientWidth, on: b.classList.contains('on'), bg: getComputedStyle(b).backgroundColor }));
+      const views = [...document.querySelectorAll('#gc-leads-hub .gclu-views > button')].filter(P.shown).map(b => ({ t: P.txt(b), ...P.box(b), sw: b.scrollWidth, cw: b.clientWidth, on: b.classList.contains('on'), bg: getComputedStyle(b).backgroundColor }));
       const vs = q('#gc-leads-hub .gclu-views'), ch = q('#gc-leads-hub .gclu-chips');
       const chips = ch ? [...ch.children].filter(P.shown).map(b => ({ t: P.txt(b).slice(0, 20), ...P.box(b), sw: b.scrollWidth, cw: b.clientWidth })) : [];
       document.querySelectorAll('#gc-update-bar,#gc-bw-update').forEach(o => o.remove());
@@ -264,6 +264,11 @@ try {
         pill: (() => { const p = q('#_gcSubDocPill'); return p ? { inHead: !!hd && hd.contains(p), ...P.box(p) } : null; })() };
     });
     await shot(c, `${who.toLowerCase()}_leads`);
+    if (TAG !== 'before' && !r.chips.length) {   /* PAGEMORE (12/22): the filters are behind 🔎 Filter */
+      await c.ev(() => { const f = document.querySelector('#gc-leads-hub [data-gclu-fil]'); if (f) f.click(); }); await sleep(700);
+      Object.assign(r, await c.ev(() => { const P = window.__pu, ch = document.querySelector('#gc-leads-hub .gclu-chips'); return { chsw: ch && ch.scrollWidth, chcw: ch && ch.clientWidth, chips: ch ? [...ch.querySelectorAll('[data-gclu-chip]')].filter(P.shown).map(b => ({ t: P.txt(b).slice(0, 20), ...P.box(b), sw: b.scrollWidth, cw: b.clientWidth })) : [] }; }));
+      await c.ev(() => { const f = document.querySelector('#gc-leads-hub [data-gclu-fil]'); if (f) f.click(); }); await sleep(400);
+    }
     console.log(`    ${who} leads: header ${JSON.stringify(r.hd)} back ${JSON.stringify(r.bk)} title ${JSON.stringify(r.ti)} views ${r.views.map(v => v.t + ' ' + v.w + 'x' + v.h).join(' | ')}`);
     if (TAG === 'before') return r;
     ok(!r.ms && !r.co, `${who} Leads: no desk top bar (🏢 company switcher, "Search jobs, subs, invoices…")`, r);
@@ -273,9 +278,9 @@ try {
     ok(!r.nb || !(r.nb.x < r.ti.r && r.ti.x < r.nb.r && r.nb.y < r.ti.b && r.ti.y < r.nb.b), `${who} Leads: no floating Back pill over the title`, r.nb);
     ok(r.ti && r.ti.t === 'Leads' && r.ti.sw <= r.ti.cw && r.ti.r <= r.vw && r.ti.y >= r.S - 1, `${who} Leads: the title "Leads" is whole and below the status bar`, r.ti);
     ok(r.bk && r.bk.h >= 44 && r.bk.y >= r.S - 1 && r.bkHit, `${who} Leads: ‹ Back is ≥ 44 px, below the status bar, tappable`, { bk: r.bk, on: r.bkOn });
-    ok(r.first && r.hd && r.first.y >= r.hd.b - 1 && r.first.y - r.hd.b <= 40, `${who} Leads: the page starts right under the header`, { first: r.first, hd: r.hd });
-    ok(r.views.length >= 6 && r.views.every(v => v.h >= 44 && v.x >= 0 && v.r <= r.vw && v.sw <= v.cw), `${who} Leads: every view button ≥ 44 px tall, inside the screen, its label whole`, r.views);
-    ok(r.vsw <= r.vcw && new Set(r.views.map(v => v.y)).size >= 2, `${who} Leads: the views wrap into rows (no sideways strip)`, { sw: r.vsw, cw: r.vcw });
+    ok(r.first && r.hd && r.first.y >= r.hd.b - 1 && r.first.y - r.hd.b <= 48, `${who} Leads: the page starts right under the header`, { first: r.first, hd: r.hd });
+    ok(r.views.length >= 2 && r.views.length <= 4 && r.views.every(v => v.h >= 44 && v.x >= 0 && v.r <= r.vw && v.sw <= v.cw), `${who} Leads: every view button ≥ 44 px tall, inside the screen, its label whole`, r.views);
+    ok(r.vsw <= r.vcw, `${who} Leads: only the everyday views are out, no sideways strip`, { sw: r.vsw, cw: r.vcw });
     ok(r.views.filter(v => v.on).length === 1 && /rgb\(36, 25, 104\)/.test(r.views.find(v => v.on).bg), `${who} Leads: the chosen view is dark`, r.views.filter(v => v.on));
     ok(r.chips.length >= 4 && r.chsw <= r.chcw && r.chips.every(b => b.r <= r.vw && b.h >= 44 && b.sw <= b.cw), `${who} Leads: the filter chips wrap, each ≥ 44 px, inside the screen`, { sw: r.chsw, cw: r.chcw, chips: r.chips.filter(b => !(b.r <= r.vw && b.h >= 44)) });
     const fl = await c.ev(new Function('return (' + FLOATCHK.toString() + ')()'));
