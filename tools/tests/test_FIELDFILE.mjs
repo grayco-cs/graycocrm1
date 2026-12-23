@@ -81,6 +81,7 @@ try {
   ok(!!ch && ch.isMultiple() && /image\/\*/.test(acc) && /\.pdf/.test(acc) && /\.docx/.test(acc), 'the chooser takes photos (camera / library) and files (PDF, Word…), several at once', { acc, multi: ch && ch.isMultiple() });
   ok(await noJobInfo(O), 'opening the chooser does not open Job Info');
   if (ch) await ch.setFiles({ name: 'Scope and drawings.pdf', mimeType: 'application/pdf', buffer: pdf(['GrayCo test file', 'Scope of work', 'Drawings attached']) });
+  await waitFor(O, k => !!document.querySelector('#gc-pf-ov [data-pf="' + k + '"]'), 'doc', 15000); await O.ev(k => { const b = document.querySelector('#gc-pf-ov [data-pf="' + k + '"]'); if (b) b.click(); }, 'doc');   /* the app asks what the file is */
   const doc = await waitFor(O, async pid => { const l = ((await window.idbGet('projectDocs')) || []).filter(d => d && d.pid === pid && d.name === 'Scope and drawings.pdf'); return l.length ? l[0] : null; }, PID, 20000);
   await sleep(1200);
   await pg.screenshot({ path: SHOTS + 'fieldfile_after_pdf.png' });
@@ -106,6 +107,7 @@ try {
   const cap0 = await O.ev(() => { window.__ffCap = []; const P = window._gcPhotos, f = P.capture; P.capture = function(pid, files, phase){ window.__ffCap.push({ pid, n: files.length, phase }); return f.apply(this, arguments); }; return true; });
   const JPG = Buffer.from(await O.ev(() => { const c = document.createElement('canvas'); c.width = 64; c.height = 48; const x = c.getContext('2d'); x.fillStyle = '#3a7'; x.fillRect(0, 0, 64, 48); return c.toDataURL('image/jpeg', 0.8).split(',')[1]; }), 'base64');   /* a real JPEG */
   if (ch) await ch.setFiles({ name: 'site.jpg', mimeType: 'image/jpeg', buffer: JPG });
+  await waitFor(O, k => !!document.querySelector('#gc-pf-ov [data-pf="' + k + '"]'), 'photo', 15000); await O.ev(k => { const b = document.querySelector('#gc-pf-ov [data-pf="' + k + '"]'); if (b) b.click(); }, 'photo');   /* the app asks what the file is */
   await sleep(2500);
   const cap = await O.ev(() => window.__ffCap);
   ok(cap0 && cap.length === 1 && cap[0].pid === PID && cap[0].n === 1, 'a photo goes to GrayCo Photos\' own upload for this job', cap);

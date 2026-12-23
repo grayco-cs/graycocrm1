@@ -104,7 +104,7 @@ function twin(a){
 function menu(link, ph){
   closeAll(); css();
   var name = nameFor(ph, link), st = INFO[ph] ? INFO[ph].o : null;
-  var back = D.createElement('div'); back.className = 'gcpt-back'; back.style.background = 'transparent'; back.addEventListener('click', closeAll);
+  var back = D.createElement('div'); back.className = 'gcpt-back'; back.setAttribute('data-gc-pu-own', '1'); if ((W.innerWidth || 0) > 640) back.style.background = 'transparent'; back.addEventListener('click', closeAll);   /* on a phone: dimmed (own = not made a full page; a fully clear layer would let the tap through) */
   var m = D.createElement('div'); m.className = 'gcpt-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'Phone ' + PT.tidy(ph));
   function draw(){
     var notSet = st && st.ready === false;
@@ -155,7 +155,7 @@ function compose(ph, opts){
   if (opts.pid) { var pick = choices.filter(function(r){ return r.kind === 'job' && r.id === opts.pid; })[0]; if (pick) choices = [pick].concat(choices.filter(function(r){ return r !== pick; })); }
   var who = choices[0] || recs[0] || null, name = s(opts.name) || (who && who.name) || '';
   var S0 = { ph: ph, recs: recs, aud: aud, choices: choices, sel: 0, text: PT.greeting(name), info: null, busy: false, late: null, msg: '' };
-  var back = D.createElement('div'); back.className = 'gcpt-back'; back.addEventListener('click', closeBox);
+  var back = D.createElement('div'); back.className = 'gcpt-back'; back.setAttribute('data-gc-pu-own', '1'); back.addEventListener('click', closeBox);
   var box = D.createElement('div'); box.className = 'gcpt-box'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Text from GrayCo number');
   D.body.appendChild(back); D.body.appendChild(box); BOX = { back: back, box: box, S: S0 };
   D.addEventListener('keydown', onBoxKey, true);
