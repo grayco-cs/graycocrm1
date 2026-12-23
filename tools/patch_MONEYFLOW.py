@@ -203,6 +203,7 @@ try{
 var MONEY={invs:1,expenses:1,cos:1,changeOrders:1}, NEWEST={};
 window._gcNewestMoney=function(key, list){
   if(!MONEY[key] || !Array.isArray(list)) return list;
+  if(window.__GC_RESTORING__){ NEWEST={}; return list; }   /* a restore from a backup puts the older copy back on purpose */
   try{
     var now=Date.now(), N=NEWEST[key]||(NEWEST[key]={}), have={}, out=null, i, r, id, at, k;
     for(k in N){ if(now-N[k].at>600000) delete N[k]; }
@@ -217,6 +218,7 @@ window._gcNewestMoney=function(key, list){
     return out||list;
   }catch(e){ return list; }
 };
+window._gcNewestMoney.forget=function(){ NEWEST={}; };
 /* ── 1. the real floor: every IndexedDB write, whoever makes it ──────────── */
 try{
   var P=IDBObjectStore.prototype, origPut=P.put;
@@ -224,6 +226,8 @@ try{
     try{
       if(this.name==='kv' && MONEY[key]) value=window._gcNewestMoney(key, value);   /* patch MONEYFLOW */
 """)
+rep("""      else if(k==='invs' && window._setInvoices){ window._setInvoices(snap.data); }""", """      else if(k==='invs' && window._setInvoices){ if(window._gcNewestMoney) window._gcNewestMoney.forget(); window._setInvoices(snap.data); }   /* patch MONEYFLOW: a restore puts the older copy back on purpose */""")
+rep("""  async function restore(s){ for(var ki=0;ki<KEYS.length;ki++){""", """  async function restore(s){ if(window._gcNewestMoney) window._gcNewestMoney.forget(); for(var ki=0;ki<KEYS.length;ki++){""")
 rep("""        if(GUARD[key]){
           var v=value;
           if(typeof v==='string'){ try{ v=JSON.parse(v); }catch(_p){} }
@@ -243,6 +247,8 @@ rep("""      try{
 rep("""            val=window._gcUnionMerge(key, cloud, val);
             try{ if(window._gcScope && window._gcScope.same(key, val))""", """            val=window._gcUnionMerge(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
             try{ if(window._gcScope && window._gcScope.same(key, val))""")
+# dashboard tabs (tools/dashviews.js)
+rep('function balance(i){ var b = num(', 'function balance(i){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return Math.max(0, _mf.balance(i));   /* patch MONEYFLOW: a refund on a paid invoice is not money owed */\n  var b = num(')
 # ── writers: every way a payment is recorded writes the same fields ──────
 # the type box started on "Deductible", so every payment typed in was filed as a deductible
 i0=t.index("window.gcPaymentLedger = {"); k=t.rfind("'<option value=\"Deductible\">Deductible</option>',",0,i0); assert k>0; t=t[:k]+"'<option value=\"Payment\">Payment</option>',"+t[k:]
