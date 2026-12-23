@@ -107,6 +107,9 @@ function paint(d, how){
   return box;
 }
 function close(){ var b = D.getElementById('gc-ai-day'); if (b) b.remove(); lsSet(shownKey(), AI.central(nowMs()).ymd); }
+/* patch DAYCARD: only over Home, never over the page someone is working on; the first tap elsewhere puts it away */
+function atHome(){ var v = ''; try { v = s(localStorage.getItem('grayco_view')); } catch (e) {} return !v || /^(dashboard|home|today)$/.test(v); }
+D.addEventListener('click', function(ev){ var b = D.getElementById('gc-ai-day'), t = ev.target; if (b && t && !b.contains(t) && b.getAttribute('data-gcai-how') === 'auto') close(); }, true);
 /* the automatic look: a PM role, the window, a weekday, once a day */
 function check(why){
   if (!myEmail() || !arr(crm().projects).length || !role()) return Promise.resolve({ show: false, why: 'not ready' });
@@ -118,6 +121,7 @@ function check(why){
     return build().then(function(d){
       LAST.day = d;
       if (!d.count) { LAST.why = 'nothing on the list'; return { show: false, why: LAST.why }; }
+      if (!atHome()) { LAST.why = 'on another page'; return { show: false, why: LAST.why }; }   /* patch DAYCARD: next time they come back to Home */
       paint(d, 'auto'); lsSet(shownKey(), r.day); LAST.shownBy = why || 'open';
       return { show: true, count: d.count };
     });
