@@ -271422,10 +271422,11 @@ function make(o){
     var pair = byId(have.pairId);
     var edited = have.edited || (pair && pair.edited);
     if (have.srcSig === sig(lines) && !(o.force && edited)) return { sub: have, budget: pair, created: false, same: true };   /* ↻ by hand on an edited scope: it asks even when the source did not change */
-    var replace = true;
-    if (edited) {
-      replace = W.confirm('📋 "' + s(have.title) + '" (and its 💲 budget) were edited by hand since they were made.\n\nThe ' + srcLabel(have.src) + ' changed.\n\nOK = replace the lines with the new ones (your hand edits to the lines are lost; the budget keeps the $ of lines that stay).\nCancel = keep your edits and only add the lines that are new.');
-    }
+    var ask2 = !edited ? Promise.resolve('new') : askOn('The ' + srcLabel(have.src) + ' changed', '"' + s(have.title) + '" (or its 💲 budget) was edited by hand since it was made. The budget keeps the $ of the lines that stay.',
+      [{ label: 'Keep my edits, add only the new lines', value: 'keep', primary: true }, { label: 'Replace the lines with the new ones', value: 'new' }], 'Change nothing');   /* patch SCOPEASK */
+    return ask2.then(function(pick){
+    if (pick !== 'new' && pick !== 'keep') return { sub: have, budget: pair, created: false, same: true };
+    var replace = pick === 'new';
     var next = replace ? lines : arr(have.lines).concat(lines.filter(function(l){ return !arr(have.lines).some(function(x){ return x.k === l.k; }); }));
     if (sig(cleanLines(next, 'sub')) === sig(have.lines)) { if (replace && edited) { have.edited = false; if (pair) pair.edited = false; } have.srcSig = sig(lines); return putDocs([have, pair].filter(Boolean)).then(function(){ return { sub: have, budget: pair, created: false, same: true }; }); }   /* nothing new: no new version */
     have.lines = cleanLines(next, 'sub'); have.srcSig = sig(lines); if (replace) have.edited = false;
@@ -271436,7 +271437,13 @@ function make(o){
     mirror({ kind: 'sub', title: have.title, trade: have.trade, version: have.version, lines: have.lines.map(function(l){ return Object.assign({}, l, { srcCost: cost[l.k] }); }) }, bud2, ctx);
     if (replace) bud2.edited = false;
     return putDocs([have, bud2]).then(function(){ return { sub: have, budget: bud2, created: false, replaced: replace }; });
+    });
   });
+}
+/* patch SCOPEASK: a question on the page, over this window → Promise<the choice's value, or null for Cancel / a tap outside> */
+function askOn(title, text, choices, cancel){
+  if (typeof W._gcSheet !== 'function') return Promise.resolve(null);
+  var r = W._gcSheet({ title: title, text: text, choices: choices, cancel: cancel || 'Cancel' }), x = D.getElementById('gc-sheet'); if (x) x.style.zIndex = '2147483400'; return r;
 }
 function srcLabel(sr){ var k = s(sr && sr.kind); return { estimate: 'estimate', jobscope: 'job\'s scope text (Scopes tab)', bidportal: 'bid portal trade scope', xactimate: 'Xactimate scope', store: 'saved scope', manual: 'scope' }[k] || 'source'; }
 function announce(r, where){
@@ -271530,9 +271537,10 @@ function open(pid, leadId){
     if (a === 'send') return send(id, paint);
     if (a === 'print') return printDoc(byId(id));
     if (a === 'regen') return regen(id).then(function(r){ paint(); if (r) toast(r.same ? 'Already matches the ' + srcLabel(r.sub.src) : '↻ Regenerated (budget kept in step)'); });
-    if (a === 'del') { var d2 = byId(id); if (!d2 || !W.confirm('Delete "' + d2.title + '" and its 💲 budget? (What was already sent stays with the sub.)')) return;
-      var p2 = byId(d2.pairId); d2.deleted = true; d2.updatedAt = nowIso(); if (p2) { p2.deleted = true; p2.updatedAt = d2.updatedAt; }
-      return putDocs([d2, p2].filter(Boolean)).then(paint); }
+    if (a === 'del') { var d2 = byId(id); if (!d2) return;
+      return askOn('Delete "' + d2.title + '"?', 'Its 💲 budget goes with it. What was already sent stays with the sub.', [{ label: '🗑 Delete', value: 'yes', danger: true }]).then(function(y){ if (y !== 'yes') return;
+        d2 = byId(id) || d2; var p2 = byId(d2.pairId); d2.deleted = true; d2.updatedAt = nowIso(); if (p2) { p2.deleted = true; p2.updatedAt = d2.updatedAt; }
+        return putDocs([d2, p2].filter(Boolean)).then(paint); }); }
   });
   Promise.all([load(), loadPB()]).then(paint);
   return sh;
@@ -271797,7 +271805,7 @@ function deliver(d, who, how, subject, message){
         }
         var p = proj(pid), on = arr(p && p.subs).some(function(r){ var m = subMatch(r); return m && s(m.id) === s(c.id) && !/reject|declin/i.test(s(r.status)) && !(W._gcSubJobs && W._gcSubJobs.isRemoved(r)); });   /* patch SUBJOBS */
         var step = Promise.resolve(true);
-        if (!on) step = Promise.resolve(W.confirm(c.name + ' is not on this job yet.\n\nAdd them to "' + s(p && p.name) + '" as Bidding so they can see the scope in their sub portal? (Only this sub sees it.)'))
+        if (!on) step = askOn(c.name + ' is not on this job yet', 'Add them to "' + s(p && p.name) + '" as Bidding so they can see the scope in their sub portal? Only this sub sees it.', [{ label: 'Add and send', value: 'yes', primary: true }], 'Do not send').then(function(y){ return y === 'yes'; })
           .then(function(yes){ return yes ? addToJob(pid, { pid: pid, id: c.id, name: c.name, trade: c.trade }) : false; });
         return step.then(function(okOn){
           if (!okOn) { rec(c, 'portal', false, 'not sent', 'not on the job — not added'); return; }

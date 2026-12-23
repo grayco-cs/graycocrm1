@@ -37,7 +37,7 @@ const req = createRequire(import.meta.url), FN = path.join(BUILD, 'netlify/funct
   CALLS.length = 0;
   let r = await post('ri-key-test', lead), b = JSON.parse(r.body);
   ok('A1 a Roof Ignite post (LEAD_KEY_ROOF_IGNITE) → 200 "ignored", nothing stored', r.statusCode === 200 && b.ok === true && b.ignored === true && b.stored === false && b.receivedFrom === 'Roof Ignite', b);
-  ok('A1 …and nothing at all happens: no store, no e-mail / approval, no alert (no outside call)', CALLS.filter(c => !/gc_automation_pause/.test(c.u)).length === 0, CALLS.map(c => c.m + ' ' + c.u));
+  ok('A1 …and nothing at all happens: no store, no e-mail / approval, no alert (no outside call)', CALLS.filter(c => !/gc_automation_pause|^GET .*gc_guard_kv/.test(c.m + ' ' + c.u)).length === 0 /* reading the "is mail allowed" switch is not an action */, CALLS.map(c => c.m + ' ' + c.u));
   CALLS.length = 0; r = await post('old-ri-key', lead); b = JSON.parse(r.body);
   ok('A1 the old ROOFING_IGNITE_KEY → ignored the same way (200, so they do not retry)', r.statusCode === 200 && b.ignored === true && !CALLS.some(c => /ri_pending_leads/.test(c.u)), b);
   CALLS.length = 0; r = await post('cc-key-test', lead); b = JSON.parse(r.body);
@@ -144,11 +144,13 @@ ok('B4 a $ typed on the budget stays on the budget only; the sub scope still has
 await A.ev(() => { const x = document.querySelector('#gcss-edit [data-x]'); if (x) x.click(); });
 
 /* B5 ↻ regenerate after hand edits → it asks first */
-A.dialogs.length = 0; A.acceptConfirm = false;
-await A.ev(id => window._gcScopeSend.regen(id), sub.id); await sleep(800);
+A.dialogs.length = 0;
+/* patch SCOPEASK: the question is on the page, on top of the window (was a browser pop-up) */
+const askIs = re => wait(x => { const e = document.getElementById('gc-sheet'); if (!e || !new RegExp(x).test(e.innerText)) return null; const b = e.querySelector('button').getBoundingClientRect(), o = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return o && e.contains(o); }, re, 8000);
+const askPress = k => A.ev(k => { const b = [...document.querySelectorAll('#gc-sheet button')].find(b => b.textContent.includes(k)); if (b) b.click(); return !!b; }, k);
+await A.ev(id => { window._gcScopeSend.regen(id); }, sub.id); const asked5 = await askIs('edited by hand'); await askPress('Keep my edits'); await sleep(800);
 const rg = await A.ev(id => window._gcScopeSend.all().find(x => x.id === id), sub.id);
-ok('B5 ↻ Regenerate on an edited scope asks first ("edited by hand"); Cancel keeps the edits (and adds only new lines)', A.dialogs.map(d => (d && d.message) || String(d)).some(d => /edited by hand/.test(d)) && rg.lines.length === 4 && /Tape, mud/.test(rg.lines[1].desc), { d: A.dialogs, l: rg.lines.map(l => l.desc) });
-A.acceptConfirm = true;
+ok('B5 ↻ Regenerate on an edited scope asks first ("edited by hand"); Cancel keeps the edits (and adds only new lines)', asked5 && !A.dialogs.length && rg.lines.length === 4 && /Tape, mud/.test(rg.lines[1].desc), { d: A.dialogs, l: rg.lines.map(l => l.desc) });
 
 /* B6 📤 send: who — the job's subs first */
 await A.ev(() => window._gcScopeSend.open('P1')); await wait(() => document.querySelector('#gcss-job [data-ssd]'));
@@ -175,6 +177,13 @@ rec = await wait(id => { const s = window._gcScopeSend.all().find(x => x.id === 
 ok('B8 while ⏸ data-entry mode is on the server holds it, and the scope says "held"', rec && /held/.test(rec[1].status), rec);
 PAUSED = false;
 await A.ev(() => { const x = document.querySelector('#gcss-send [data-x]'); if (x) x.click(); });
+/* 🗑 delete: asks on the page; Cancel keeps it, Delete removes it and its budget */
+{ await A.ev(() => window._gcScopeSend.open('P1', '')); await wait(() => document.querySelector('#gcss-job [data-ss=blank]')); await A.ev(() => document.querySelector('#gcss-job [data-ss=blank]').click()); await wait(() => document.querySelector('#gcss-edit')); await A.ev(() => document.querySelector('#gcss-edit [data-x]').click()); await sleep(600);
+  const nid = await A.ev(k => { const x = window._gcScopeSend.all().filter(x => x.kind === 'sub' && x.id !== k && !x.deleted && x.src && x.src.kind === 'manual').pop(); return x && x.id; }, sub.id);
+  const del = () => A.ev(i => { const c = document.querySelector('#gcss-job [data-ssd="' + i + '"] [data-ss=del]'); if (c) c.click(); return !!c; }, nid), there = () => A.ev(i => !!document.querySelector('#gcss-job [data-ssd="' + i + '"]'), nid);
+  const p1 = await del(), q1 = await askIs('What was already sent stays'); await askPress('Cancel'); await sleep(500); const kept = await there(); await del(); await askIs('What was already sent stays'); await askPress('Delete'); await sleep(1500);
+  ok('B5b 🗑 Delete asks on the page: Cancel keeps the scope, Delete takes it off the list', p1 && q1 && kept && !(await there()) && !A.dialogs.length, { nid, p1, q1, kept, d: A.dialogs }); await A.ev(() => { const x = document.querySelector('#gcss-job [data-x]'); if (x) x.click(); }); }
+
 /* 🔨 sub portal to a sub NOT on the job */
 PORTAL.length = 0; A.dialogs.length = 0;
 await A.ev(id => window._gcScopeSend.send(id), sub.id); await wait(() => document.querySelector('#gcss-send [data-s=q]'));
@@ -182,9 +191,10 @@ await A.ev(() => { const q = document.querySelector('#gcss-send [data-s=q]'); q.
 await wait(() => document.querySelector('#gcss-send [data-pick="i:S2"]'));
 await A.ev(() => { const c = document.querySelector('#gcss-send [data-pick="i:S2"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true }));
   document.querySelector('#gcss-send [data-s=email]').checked = false; document.querySelector('#gcss-send [data-s=portal]').checked = true; document.querySelector('#gcss-send [data-s=pdf]').checked = false; document.querySelector('#gcss-send [data-s=go]').click(); });
+const asked9 = await askIs('not on this job yet'); await askPress('Add and send');
 await wait(() => document.querySelector('#gcss-send [data-sent]'), null, 20000);
 const sendCalls = PORTAL.filter(x => x.action === 's-send');
-ok('B9 🔨 a sub not on the job → asked first, then added to the job as Bidding', A.dialogs.map(d => (d && d.message) || String(d)).some(d => /not on this job yet/.test(d)) && await A.ev(() => (window._crm.projects.find(p => p.id === 'P1').subs || []).some(r => r.subId === 'S2' && r.status === 'Bidding')), A.dialogs);
+ok('B9 🔨 a sub not on the job → asked first, then added to the job as Bidding', asked9 && !A.dialogs.length && await A.ev(() => (window._crm.projects.find(p => p.id === 'P1').subs || []).some(r => r.subId === 'S2' && r.status === 'Bidding')), A.dialogs);
 ok('B9 …and the scope is posted to THAT sub\'s job thread only (s-send, party s:S2, job P1), no budget numbers', sendCalls.length === 1 && sendCalls[0].party === 's:S2' && sendCalls[0].projectId === 'P1' && /Tape, mud and finish/.test(sendCalls[0].text) && !/1,?740|4,?200|\b360\b|\$/.test(sendCalls[0].text) && !MAILS.slice(2).length, sendCalls);
 /* 🔨 with the sub's total → a sub agreement to sign, waiting for the PM */
 PORTAL.length = 0;
