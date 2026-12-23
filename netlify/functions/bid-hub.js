@@ -461,12 +461,17 @@ async function postjob(who, b){
   /* patch QAA: the job itself is saved BEFORE the files are copied — a big plan set that runs past the function's time limit
      still leaves the job posted (its files can then go up on the bid site, or as a 🔗 link); posting again copies the rest */
   if (want.length) await SP.upsertRows([SP.rowFor('jobs', Object.assign({}, job, { updatedAt: at }))], who.email);
+  const zips = [];   /* patch ONEPLAN: a ticked ZIP goes on as its plan files (below), not as one ZIP with whatever else is in it */
   for (const f of want) {
+    if ((pid || leadId) && /\.zip$/i.test(s(f.name) || s(f.ref))) { let z = null; try { z = await OPL().unpack(f, Date.now() + 9000); } catch (e) {} if (z && arr(z.items).length) { zips.push(f); had[s(f.ref)] = 1; continue; } }
     let c = null; try { c = await L.portalApi()._copyFile({ ref: s(f.ref), name: s(f.name).slice(0, 160) || 'file', type: s(f.type), size: Number(f.size) || 0, kind: 'plans' }); } catch (e) { c = { name: s(f.name), why: s(e && e.message) }; }
     if (c && c.fileRef) { const g = require('./_lib/tradeguess.js').guess(c.name, '');   /* patch PLANREQ-C: sorted by trade from the name (a scope file also goes on its trade) */
       copied.push(Object.assign({ name: c.name, size: c.size, type: c.type, fileRef: c.fileRef, category: low(f.category) === 'bidform' ? 'bidform' : g.kind === 'specs' ? 'Specs' : g.kind === 'scope' ? 'Scope' : s(f.category).slice(0, 60) || 'Plans', trades: g.trades, kind: g.kind, at, by: who.email }, visPick(who, f, c.name, job))); had[s(f.ref)] = 1; } else failed.push({ name: s(f.name), why: s(c && c.why) || 'not copied' });
   }
   job.crmFileRefs = Object.keys(had).slice(0, 200);
+  /* patch ONEPLAN: posted from a lead / project → every plan of it belongs on this job, except the files the person unticked on the sheet
+     (an older page that does not say what it left out: only what is added from now on) */
+  if ((pid || leadId) && (Array.isArray(b.filesLeft) || !arr(b.files).length || s(b.source) === 'new bid job')) { try { await OPL().fromSource(job.id, { pid, leadId, picked: arr(b.files) }, arr(b.filesLeft), who.email); } catch (e) {} }
   let pl0 = null; if (copied.length) { pl0 = await SP.plansOf(job.id).catch(() => []);   /* patch QAA: the job record lists its plans too (job.plans — what the bid site shows a sub; it said "No plans yet") */
     job.plans = pl0.concat(copied).map(x => ({ name: s(x.name), size: x.size || 0, type: s(x.type), category: s(x.category), version: s(x.version), date: s(x.date), current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined, vis: s(x.vis) || undefined }));   /* patch BIDFORM: + vis */
     copied.filter(x => x.kind === 'scope' && arr(x.trades).length).forEach(x => x.trades.forEach(tr => {   /* patch PLANREQ-C */
@@ -485,6 +490,10 @@ async function postjob(who, b){
   const rows = [SP.rowFor('jobs', job)];
   if (copied.length) rows.push({ collection: 'plans', id: job.id, job_id: job.id, data: { items: pl0.concat(copied) } });
   await SP.upsertRows(rows, who.email);
+  let zipR = null; if (zips.length) { try {   /* patch ONEPLAN */
+    const cl = await crmLists(), who1 = [arr(cl.projects).find(x => x && pid && s(x.id) === pid), arr(cl.leads).find(x => x && leadId && s(x.id) === leadId)].filter(Boolean);
+    zipR = await OPL().planset({ pid, leadId, who, recs: who1, loaded: {}, jobs: [job], budget: 9000, docs: zips.map(f => ({ at: pid ? 'p' : 'l', ref: s(f.ref), name: s(f.name), size: Number(f.size) || 0, type: s(f.type), cat: 'Plans/Drawings', fromLead: 'x', day: at })) });
+    const jn = await SP.getRow('jobs', job.id); if (jn && jn.data) job = jn.data; } catch (e) { zipR = null; } }
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
   const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
   try { await require('./_lib/drivepdf.js').onPosted(job); } catch (e) {}   /* patch PLANTAKEOFF: its Drive links → PDF copies for subs (background) */
@@ -496,7 +505,7 @@ async function postjob(who, b){
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || (rbR && rbR.forced) || undefined, resBids: rbR && rbR.res ? { mode: rbR.mode, forcedPrivate: !!rbR.forced } : undefined, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined, drive: drive.length ? drive : undefined },
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || (rbR && rbR.forced) || undefined, resBids: rbR && rbR.res ? { mode: rbR.mode, forcedPrivate: !!rbR.forced } : undefined, files: copied.length + (zipR ? zipR.pushed : 0), waiting: zipR ? arr(zipR.files).filter(f => !f.bid.length && f.cls === 'unsure').length || undefined : undefined /* ONEPLAN: in the ZIP, for a person to say */, notCopied: failed, role, trades: isBI ? trades : undefined, drive: drive.length ? drive : undefined },
     apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
@@ -1141,6 +1150,7 @@ async function link(who, b){
   job.crmProjectId = pid; job.crmProjectName = name; job.crmProjectBy = who.email; job.crmProjectAt = nowIso();
   logTo(job, who, pid ? '📁 Linked to the CRM project ' + (name || pid) + ' (awarded bids go into its estimate)' : '📁 CRM project link taken off');
   await saveJob(job, who);
+  if (pid) { try { await OPL().fromSource(job.id, { pid }, [], who.email); } catch (e) {} }   /* patch ONEPLAN: linked later → the project's plans belong on it too */
   return { ok: true, jobId: job.id, projectId: pid };
 }
 
@@ -1508,6 +1518,29 @@ async function manageView(jobId, who){
     audience: aud.map(x => ({ email: x.email, name: x.name, company: x.company, trades: x.trades, how: x.how, account: !!x.userId, lang: x.lang })) };
 }
 
+/* patch ONEPLAN: the ONE set of plans of a project / lead and its bid jobs (_lib/oneplan.js) — any signed-in staff member reads it (bid
+   forms as everywhere: only those who may see them); the tap buttons are for the people who post bid jobs / the job's PM. Reading it also
+   puts the project's / lead's own new plans on the bid job, so a file is added once. docs = the page's own list of the files (newest first
+   saved there); none sent → the CRM's saved lists. */
+function OPL(){ return require('./_lib/oneplan.js'); }
+async function planset(who, b){
+  const O = OPL(), pid = s(b.pid).slice(0, 120), leadId = s(b.leadId).slice(0, 120); if (!pid && !leadId) return { code: 400, error: 'Which job or lead?' };
+  const d = await crmLists(), p = pid && arr(d.projects).find(x => x && s(x.id) === pid) || null, l = leadId && arr(d.leads).find(x => x && s(x.id) === leadId) || null;
+  const o = { pid, leadId, inboxId: s(b.inboxId) || s(l && l.inboxId), who, recs: [p, l].filter(Boolean), loaded: { p: b.loaded === true, l: !!leadId && Array.isArray(b.docs) }, see: j => seesForms(who, j) };
+  if (Array.isArray(b.docs)) o.docs = b.docs.slice(0, 1500).filter(x => x && typeof x === 'object').map(x => Object.assign(O.slim(x, x.at === 'l' ? 'l' : 'p'), { day: s(x.day).slice(0, 40) }));
+  else { const k = await SP.kvRead(['projectDocs']); o.docs = O.docsFor({ projectDocs: k.projectDocs }, pid, l); o.loaded = { p: true, l: true }; }
+  const may = !!(who.admin || who.estimator || who.office || (await posterRole(who, { pid, leadId }, null)) || (await bidItemRole(who)));
+  if (b.do) {
+    if (['put', 'hide', 'show'].indexOf(s(b.do)) < 0) return { code: 400, error: 'Unknown action.' };
+    if (!may) return { code: 403, error: 'Only an admin, an estimator, the office or a project manager does this.' };
+    await O.act(o, b);
+  }
+  o.jobs = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {});
+  const out = await O.planset(o);
+  if (!may) out.files = out.files.filter(f => f.bid.length || f.cls === 'plan');   /* a superintendent / crew: the plans only — never a contract or price paper that was in a ZIP */
+  out.may = may; return out;
+}
+
 /* plans & specs: version / date / current on an uploaded file (uploads: subportal.js upload + plans-import), plan-room links */
 async function plans(who, b){
   const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
@@ -1541,6 +1574,7 @@ async function plans(who, b){
     if (b.current === false) it.current = false;
   }
   await SP.upsertRows([{ collection: 'plans', id: job.id, job_id: job.id, data: { items: list } }], who.email);
+  if (b.remove && !it.drive) { try { await OPL().markOff(job.id, [it], who.email); } catch (e) {} }   /* patch ONEPLAN: taken off by a person → never back by itself (the stored file stays) */
   if (b.remove && it.drive) { try { const D = require('./_lib/drivepdf.js').realDeps(), st = Object.assign({ links: {}, archive: [], log: [] }, (await D.getState(job.id)) || {});
     st.archive = arr(st.archive).concat([{ item: it, at, why: 'taken off by ' + s(who.email), dismissed: true }]); await D.putState(job.id, st); } catch (e) {} }   /* patch PLANTAKEOFF: a Drive PDF copy taken off → archived; that version is not copied back */
   if (Array.isArray(b.trades) && !b.remove) { it.trades = b.trades.map(x => s(x).slice(0, 60)).filter(Boolean).slice(0, 8); if (b.kind === 'specs' || b.kind === 'plans') it.category = b.kind === 'specs' ? 'Specs' : (it.category === 'Specs' ? 'Plans' : it.category); }   /* patch PLANREQ-C: re-file a plan / spec by trade */
@@ -2079,6 +2113,7 @@ async function bhHandler(event){
     else if (b.op === 'delcascade') r = await delCascade(who, b);   /* patch DELCASCADE */
     else if (/^(plans|scope|addendum|post|notice)$/.test(s(b.op)) && !who.canInvite && !(await posterRole(who, {}, await jobRow(b.jobId)))) r = { code: 403, error: 'Only an admin, an estimator or the office changes a bid job.' };
     else if (b.op === 'plans') r = await plans(who, b);
+    else if (b.op === 'planset') r = await planset(who, b);   /* patch ONEPLAN */
     else if (b.op === 'scope') r = await scope(who, b);
     else if (b.op === 'addendum') r = await addendum(who, b);
     else if (b.op === 'addendumedit') r = await addendumEdit(who, b);   /* patch ADDEDIT: ✎ Edit a posted addendum */
