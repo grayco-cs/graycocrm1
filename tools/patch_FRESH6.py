@@ -24,7 +24,7 @@ LATE = [
   try { D.addEventListener('visibilitychange', function(){ hidAt = D.visibilityState === 'hidden' ? Date.now() : 0; if (hidAt && autoT0 && !going) sched(Math.min(night() ? CFG.night : 1e9, kind() === 'pc' ? CFG.awayPc : CFG.awayPhone) + 300); else if (!hidAt && autoT0 && !going) sched(500); }); } catch (e) {}
   /* at most a day behind, and usable: it can wait for a quiet moment */
   var dayNo = function(v){ var m = /(\\d{4}-\\d\\d-\\d\\d)/.exec(s(v)); return m ? Date.parse(m[1]) / 864e5 : 0; };
-  var young = function(){ var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 20000); };
+  var young = function(){ var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 60000); };
   /* the new version's files come first (FASTOPEN keeps them): the reload then downloads nothing. 4 min at most, three tries */
   var prepV = '', prepAt = 0, prepOk = false, prepN = 0;
   var ready = function(){

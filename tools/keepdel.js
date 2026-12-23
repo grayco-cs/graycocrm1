@@ -23,9 +23,10 @@ function keyOf(e){ return key(e.at, e.auto); }
 /* why: the button the person pressed and the screen; with no such press, what kind of clean-up asked (the names of the calling functions) */
 var DELISH = /🗑|delet|remov|discard|clear|void|merge|duplicate|take off|^(✕|×|✖|x|yes|ok)$/i;
 function screen(){ var v = ''; try { v = s(W.localStorage.getItem('grayco_view')); } catch (e) {} return v ? ' on ' + v.charAt(0).toUpperCase() + v.slice(1) : ''; }
-function why(person){
+function stack(){ try { return s(new Error().stack).split('\n').slice(3, 18).map(function(l){ return (/at (?:async )?([\w.$]+) /.exec(l) || [])[1] || ''; }).join(' '); } catch (e) { return ''; } }
+var MERGE = /merge|duplicate/i, CLEAN = /dup|dedupe|loser|junk|garbage|sweep|orphan/i;   /* a clean-up that runs just after a person's delete is still a clean-up */
+function why(person, st){
   if (person) return DELISH.test(LAB) ? 'Pressed “' + LAB + '”' + screen() : 'Deleted' + screen();
-  var st = ''; try { st = s(new Error().stack).split('\n').slice(3, 16).map(function(l){ return (/at (?:async )?([\w.$]+) /.exec(l) || [])[1] || ''; }).join(' '); } catch (e) {}
   if (/dup|dedupe|merge|fold|twin|same|loser/i.test(st)) return 'Clean-up by the CRM: it was a double of another record';
   if (/import|restore|backup|applyFile/i.test(st)) return 'Taken off while a backup file was read in';
   if (/junk|garbage|sweep|orphan|stale|clean/i.test(st)) return 'Clean-up by the CRM';
@@ -34,11 +35,11 @@ function why(person){
 function live(k){ var C = W._crm || {}; return k === 'projectDocs' ? arr(W._gcProjectDocs) : k === 'estimates' ? (arr(W._gcEstimatesState).length ? W._gcEstimatesState : arr(C.estimates)) : k === 'invs' ? (arr(C.invs).length ? C.invs : arr(C.invoices)) : arr(C[k]); }
 function note(list, x, person){
   try {
-    var k = ALIAS[s(list)] || s(list), id = s(x && typeof x === 'object' ? x.id : x); if (!k || !id) return; if (person !== true) person = Date.now() - TAP < 15000 && DELISH.test(LAB);
+    var k = ALIAS[s(list)] || s(list), id = s(x && typeof x === 'object' ? x.id : x); if (!k || !id) return; var st = stack(); if (person !== true) person = Date.now() - TAP < 15000 && DELISH.test(LAB) && !(CLEAN.test(st) && !MERGE.test(LAB));
     if (person ? N >= 1000 : NA >= 1000) { MORE++; return; }
     if (k === 'vendors' && W._gcSubMerge && W._gcSubMerge.isMerged && W._gcSubMerge.isMerged(id)) return;   /* merged / archived: kept there already */
     var sk = k + ':' + id; if (SEEN[sk] && Date.now() - SEEN[sk] < 60000) return;
-    var y0 = why(person), max = person ? 1500000 : 100000, put = function(r){ if (!r || typeof r !== 'object' || (SEEN[sk] && Date.now() - SEEN[sk] < 60000)) return; SEEN[sk] = Date.now(); if (person) N++; else NA++; var c; try { c = JSON.parse(JSON.stringify(r)); } catch (e) { return warn(e); }
+    var y0 = why(person, st), max = person ? 1500000 : 100000, put = function(r){ if (!r || typeof r !== 'object' || (SEEN[sk] && Date.now() - SEEN[sk] < 60000)) return; SEEN[sk] = Date.now(); if (person) N++; else NA++; var c; try { c = JSON.parse(JSON.stringify(r)); } catch (e) { return warn(e); }
       Object.keys(c).forEach(function(f){ if (typeof c[f] === 'string' && c[f].length > max) c[f] = ''; });
       var w = { list: k, id: id, at: new Date().toISOString(), by: me(), why: y0, rec: c }; if (!person) w.auto = 1; WAIT.push(w); clearTimeout(T); T = setTimeout(flush, 1200); };
     var r = (x && typeof x === 'object' && Object.keys(x).length > 2) ? x : live(k).filter(function(y){ return y && s(y.id) === id; })[0];

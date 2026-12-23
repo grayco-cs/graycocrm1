@@ -49,7 +49,7 @@ await A.page().fill('#gc-kd input', ''); await A.page().selectOption('#gc-kd sel
 await A.page().selectOption('#gc-kd select', '');
 /* ── Restore the job, the lead and the invoice ── */
 for (const k of ['projects:P1', 'leads:L1', 'invs:I1']) { await A.page().click('#gc-kd [data-kd="' + k + '"]'); await H.sleep(2500); }
-ok('Restore: the job, the lead and the invoice are back in the cloud', await until(() => has('projects', 'P1') && has('leads', 'L1') && has('invs', 'I1'), 40000), [has('projects', 'P1'), has('leads', 'L1'), has('invs', 'I1')]);
+ok('Restore: the job, the lead and the invoice are back in the cloud', await until(() => has('projects', 'P1') && has('leads', 'L1') && has('invs', 'I1'), 40000), [has('projects', 'P1'), has('leads', 'L1'), has('invs', 'I1'), await A.ev(async () => ({ idb: ((await window.idbGet('invs')) || []).map(x => x.id), scr: (window._crm.invs || window._crm.invoices || []).map(x => x.id), leg: localStorage.getItem('gc_deleted_invs'), dead: window._gcxDead('invs', 'I1'), kd: window._gcKeepDel.state(), uns: window._gcUnsent && window._gcUnsent(), toast: (document.querySelector('#gc-kd .kd-b') || {}).innerText })), H.writes.filter(w => /^inv/.test(w.key)).slice(-6).map(w => [w.key, w.len, w.same])]);
 ok('the job is whole', ((H.cget('projects') || []).find(x => x.id === 'P1') || {}).notes === 'gate code on the box 1');
 ok('who restored it is written down', await until(() => kept().some(e => e.id === 'P1' && e.back && e.backBy === AD), 8000));
 const marks = () => H.cget('gc_tombstones') || {};
