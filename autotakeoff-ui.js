@@ -107,7 +107,9 @@ function run(jobId, src, opts){
 /* patch LEADPAGE: a refusal (a role that may not see takeoffs) is remembered as false: no box, no asking again */
 function load(jobId, force){
   if (!force && S.rec[jobId] !== undefined) return Promise.resolve(S.rec[jobId]);
-  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.code === 403) S.rec[jobId] = false; if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; S.score = r.score || S.score; } return S.rec[jobId]; });
+  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.code === 403) S.rec[jobId] = false; if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; S.score = r.score || S.score; }
+    if (S.rec[jobId] === undefined) { S.fail = S.fail || {}; S.fails = (S.fails || 0) + 1; S.fail[jobId] = Date.now() + Math.min(600e3, 60e3 * Math.pow(2, S.fails - 1)); } else S.fails = 0;   /* patch JOBCALM: no answer — not asked again at once */
+    return S.rec[jobId]; });
 }
 
 /* ── 🔎 where to find a priced-needed item: our own data first (Vendors with a matching category, past purchases naming the
@@ -237,7 +239,7 @@ function paint(force){
     css();
     var op = openProject(), pid = op ? C.cleanId(op.id) : '', el = D.getElementById('gc-at-card');
     if (!pid || !jobPage() || !staffish()) { if (el) el.remove(); return; }
-    if (S.rec[pid] === undefined && !S.busy['l' + pid]) { S.busy['l' + pid] = 1; load(pid).then(function(){ S.busy['l' + pid] = 0; paint(true); wantCheck(pid, op); }); }
+    if (S.rec[pid] === undefined && !S.busy['l' + pid] && Date.now() >= ((S.fail || {})[pid] || 0)) { S.busy['l' + pid] = 1; load(pid).then(function(){ S.busy['l' + pid] = 0; paint(true); wantCheck(pid, op); }); }
     var bp = D.getElementById('gc-bp-card');
     if (!el) { el = D.createElement('div'); el.id = 'gc-at-card'; el.setAttribute('data-gc-keep', '1'); }
     if (bp && bp.parentNode) { if (el.previousElementSibling !== bp) bp.parentNode.insertBefore(el, bp.nextSibling); }

@@ -238,7 +238,9 @@ function person(name){ var n = low(name); if (!n) return null; return arr(C().us
 function teamHtml(e, p){
   var co = coInfo(p), est = s(e.estimator || e.by), pm = s(p && p.pm), rows = [];
   var who = function(label, n){ var u = person(n), ph = s(u && (u.phone || u.cell)).replace(/\D/g, ''); return '<div><b>' + label + ':</b> ' + esc(s(u && u.name) || n) + (ph.length >= 10 ? ' · (' + ph.slice(-10, -7) + ') ' + ph.slice(-7, -4) + '-' + ph.slice(-4) : '') + (u && /@grayco-cs\.com$/i.test(s(u.email)) ? ' · ' + esc(low(u.email)) : '') + '</div>'; };
-  if (est) rows.push(who('Your estimator', est)); if (pm && low(pm) !== low(est)) rows.push(who('Your project manager', pm));
+  /* patch PROPROLE (owner 12/23): what the person who made it is, by role */
+  var pe = person(est), pp = person(pm), same = !!est && !!pm && (low(pm) === low(est) || (!!pe && pe === pp)), ro = low(s(pe && pe.role) + ' ' + s(pe && pe.profile)), isPm = same || (/project manager|\bpm\b/.test(ro) && !/estimat/.test(ro));
+  if (est) rows.push(who(!isPm ? 'Your estimator' : pm && !same ? 'Prepared by' : 'Your project manager', est)); if (pm && !same) rows.push(who('Your project manager', pm));
   rows.push('<div><b>Office:</b> ' + esc(co.phone) + ' · ' + esc(co.email) + (co.address ? ' · ' + esc(co.address) : '') + '</div>');
   if (co.license) rows.push('<div><b>Licensed:</b> ' + esc(co.license) + '</div>');
   /* patch ESTFLOW: the Google review link has its own block with its QR (reviewHtml) — not repeated here */

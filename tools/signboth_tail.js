@@ -313,7 +313,7 @@ function wrapOpen(){
 /* the job writer reads the whole list, changes one job and writes the list back: two writes at the same moment (the signed paper
    and the contract value read from it) kept only the later one. One write at a time on this computer (a stuck write waits 6 s at most). */
 function queueWrites(){
-  var f = W._gcxPatchJob; if (typeof f !== 'function' || f.__gcSBq) return;
+  var f = W._gcxPatchJob; if (typeof f !== 'function' || f.__gcSBq || f.__gcBatch) return;   /* patch JOBCALM: the writer keeps its own line */
   var tail = Promise.resolve();
   var w = function(){
     var self = this, a = arguments;

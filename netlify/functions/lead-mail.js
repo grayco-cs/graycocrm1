@@ -4,6 +4,7 @@
 //                         replies from the e-mail-history copies (_lib/leadlog.js), and the "🌐 All GrayCo e-mail" Gmail
 //                         index rows with this lead (subject + snippet only; mail-all-sync tags new ones, the older index
 //                         is looked through once per lead), newest first.
+//   GET ?peek=<lead id> → { ok, lead } — the one lead in short, while a text's link opens the CRM (patch LEADLINK)
 //   GET ?unfiled=1    → replies to a lead's address that came from someone who is not that lead (filed for staff, never put
 //                       on a lead by themselves — patch OWNERDEC B)
 //   POST { op:'send', lead, to, subject, text, contactOffOk? } → patch OWNERDEC B: "✉️ E-mail from the CRM" — a person's own
@@ -74,6 +75,18 @@ async function sendOne(event, who, C){
   return J(200, { ok: true, sent: true, id: s(data.id), entry: entry, replyTo: LL.address(id) }, C);
 }
 
+/* patch LEADLINK (owner 12/23: a lead's link in a text opens the lead directly): GET ?peek=<lead id> → the one lead in short, shown while
+   the CRM opens under it. Admins, the office and estimators: any lead; everyone else only a lead they are on. No money, no bid details. */
+const idOf = v => s(v).replace(/^(LI-|LEADIN-)/, '');
+function onLead(l, who){ const me = [low(who.email), low(who.name)].filter(Boolean); return [l.pm, l.pmEmail, l.estimator, l.estimatorEmail, l.apm, l.apmEmail, l.assistantPm, l.assignedTo, l.superintendent, l.createdBy].map(low).some(v => v && me.indexOf(v) > -1); }
+async function peek(id, who, C){
+  let L = []; try { L = await LL._D.leads(); } catch (e) { return J(503, { ok: false, error: 'Could not read the lead just now.' }, C); }
+  const l = L.find(x => s(x.id) === id) || L.find(x => idOf(x.id) === idOf(id) || (s(x.inboxId) && idOf(x.inboxId) === idOf(id)));
+  if (!l || (!/admin|owner|office|estimat/.test(low(who.role)) && !onLead(l, who))) return J(404, { ok: false, error: 'That lead is not here.' }, C);
+  const said = [l.message, l.description, l.scope, l.notes].find(v => typeof v === 'string' && s(v));
+  return J(200, { ok: true, lead: { id: s(l.id), name: s(l.name || l.title || l.company).slice(0, 160), phone: s(l.phone || l.clientPhone).slice(0, 40), address: s(l.address).slice(0, 200), pm: s(l.pm || l.assignedTo).slice(0, 80), source: s(l.source).slice(0, 60), stage: s(l.stage).slice(0, 40), said: s(said).slice(0, 900) } }, C);
+}
+
 exports.handler = async function(event){
   event = event || {};
   const C = cors(event), qs = event.queryStringParameters || {}, m = s(event.httpMethod).toUpperCase();
@@ -82,6 +95,7 @@ exports.handler = async function(event){
   const who = await (exports._auth || T().staffAuth)(event); if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }, C);
   if (NOT_STAFF.test(low(who.role))) return J(403, { ok: false, error: 'Lead e-mail is for GrayCo staff.' }, C);
   if (m === 'POST') return sendOne(event, who, C);
+  if (qs.peek) return peek(s(qs.peek).slice(0, 120), who, C);   /* patch LEADLINK */
   if (qs.unfiled) { try { return J(200, { ok: true, entries: await LL.unfiled() }, C); } catch (e) { return J(503, { ok: false, error: 'Could not read it just now.' }, C); } }
   const id = s(qs.lead).slice(0, 120);
   if (!id || !LL.tok(id)) return J(400, { ok: false, error: 'Which lead?' }, C);
