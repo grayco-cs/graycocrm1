@@ -46,18 +46,18 @@ function pull(force){
   if (EXTRA.busy || (!force && Date.now() - EXTRA.at < 300000)) return Promise.resolve(false);
   var c = creds(); if (!c.u || !c.k || typeof W.fetch !== 'function') return Promise.resolve(false);
   EXTRA.busy = true;
-  var keys = ['gc_onesource_report', 'timesheets', 'payrollRuns', 'gc_portal_payments', 'gc_sign_requests'];
+  var keys = ['gc_onesource_report', 'invoicePayments', 'timesheets', 'payrollRuns', 'gc_portal_payments', 'gc_sign_requests'];
   return W.fetch(c.u + '/rest/v1/gc_kv?select=key,value&key=in.(' + keys.map(function(k){ return '%22' + k + '%22'; }).join(',') + ')', { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
     .then(function(r){ return r.ok ? r.json() : []; }).then(function(rows){
       EXTRA.busy = false; EXTRA.at = Date.now();
-      (Array.isArray(rows) ? rows : []).forEach(function(r){ var v = kvVal(r.value); if (r.key === 'gc_onesource_report') EXTRA.report = arr(v)[0] || null; else EXTRA[r.key] = arr(v); });
+      (Array.isArray(rows) ? rows : []).forEach(function(r){ var v = kvVal(r.value); if (r.key === 'gc_onesource_report') EXTRA.report = arr(v)[0] || null; else if (r.key === 'invoicePayments') EXTRA.ledger = v && typeof v === 'object' && !Array.isArray(v) ? v : null; else EXTRA[r.key] = arr(v); });   /* patch MONEYFLOW: the payment list */
       CACHE = {}; return true;
     }, function(){ EXTRA.busy = false; return false; });
 }
 function data(){
   var c = crm();
   return C.norm({ projects: c.projects, invoices: c.invoices, invs: c.invs, changeOrders: c.changeOrders, cos: c.cos, expenses: c.expenses, projectDocs: c.projectDocs, estimates: c.estimates,
-    subs: c.subs, projectPayments: c.projectPayments, customers: c.customers, gc_deleted_projects: c.gc_deleted_projects,
+    subs: c.subs, projectPayments: c.projectPayments, invoicePayments: EXTRA.ledger, customers: c.customers, gc_deleted_projects: c.gc_deleted_projects,
     payrollRuns: EXTRA.payrollRuns || c.payrollRuns, timesheets: EXTRA.timesheets || c.timesheets, gc_portal_payments: EXTRA.gc_portal_payments, gc_sign_requests: EXTRA.gc_sign_requests });
 }
 var CACHE = {};
@@ -66,10 +66,15 @@ function cached(k, f){ var sg = sigNow(); if (CACHE[k] && CACHE[k].sg === sg) re
 try { W.addEventListener('gc-sync-updated', function(){ CACHE = {}; }); } catch (e) {}
 function projOf(j){ var pid = s(j && (j.id || j)); return arr(crm().projects).filter(function(p){ return s(p.id) === pid; })[0] || (j && typeof j === 'object' ? j : null); }
 function rowsFor(j){ var p = projOf(j); if (!p || outsider()) return null; return cached('rows:' + s(p.id), function(){ return C.folderRows(data(), p, { staff: true }); }); }
-function flagsFor(j){ var p = projOf(j); if (!p || outsider()) return []; return cached('flags:' + s(p.id), function(){
+function flagsFor(j){ var p = projOf(j); if (!p || outsider() || noMoney()) return []; return cached('flags:' + s(p.id), function(){
   var mine = C.jobFlags(data(), p), have = {}; mine.forEach(function(f){ have[f.id] = 1; });
   arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (f.where && s(f.where.pid) === s(p.id) && !have[f.id]) { have[f.id] = 1; mine.push(f); } });   /* the server's flags for this job (e.g. payroll / bills it read) */
   return mine; }); }
+
+/* patch MONEYFLOW: the notes name amounts — a superintendent, an APM or the marketing side never sees them on a job, and the company-wide list
+   is the office's and the admins' (by role) */
+function books(){ if (isAdminish()) return true; try { return typeof W._gcCanSeeMoney === 'function' && !!W._gcCanSeeMoney(); } catch (e) { return false; } }
+function noMoney(){ if (books()) return false; try { if (W._gcNoCustMoney && W._gcNoCustMoney()) return true; } catch (e) {} return !/project\s*manager|(^|[^a-z])pm([^a-z]|$)|estimat/i.test(low(me().role) || role()); }
 
 /* ── 1 · the folders ── */
 function count(j, cat){ var r = rowsFor(j); if (!r) return 0; if (cat) return (r[cat] || []).length; return Object.keys(r).reduce(function(t, k){ return t + r[k].length; }, 0); }
@@ -111,6 +116,7 @@ function act(a){
     if (a.act === 'jobsPair') return pair(a.pids || []);
     if (a.act === 'dupMerge' || a.act === 'dupUnmerge') { if (!W._gcDupJob) return toast('Reload the page and try again.'); return a.act === 'dupMerge' ? W._gcDupJob.openMerge(a.pids || []) : W._gcDupJob.unmerge(a.pid); }   /* patch DUPJOB5 */
     if (a.act === 'linkInvoice') return confirmBox('Link this invoice to the job?', 'It stays exactly as it is (same amount, same status) — it just gets this job’s id, so the job’s money, folders and reports count it like the portal does.', function(){ linkInvoice(a.id, a.pid); });
+    if (a.act === 'applyLedger') return confirmBox('Put the recorded payment on the invoice?', 'The payment is already in the payment list. This writes it on the invoice too, so the invoice, the customer portal and what is owed all agree. No message is sent.', function(){ applyLedger(a.id); });   /* patch MONEYFLOW */
     if (a.act === 'portalStageAuto') return confirmBox('Let the portal follow the job?', 'The customer’s progress tracker goes back to Auto: it follows the job’s status and % complete. No message is sent.', function(){ stageAuto(a.pid); });
   } catch (e) { warn(e); toast('Could not open that — ' + (e && e.message || e)); }
 }
@@ -132,6 +138,13 @@ function linkInvoice(id, pid){
   var now = new Date().toISOString(), who = s(me().name) || 'CRM';
   setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && !s(r.pid) ? Object.assign({}, r, { pid: pid, linkedBy: who + ' (Data check)', linkedAt: now, updatedAt: now }) : r; }); });
   S.acted.push({ op: 'link', id: id, pid: pid, at: now }); CACHE = {}; toast('Linked to the job.'); later(repaint, 300);
+}
+function applyLedger(id){   /* patch MONEYFLOW: a person tapped the fix */
+  var setI = W._setInvoices, L = EXTRA.ledger && EXTRA.ledger[s(id)]; if (typeof setI !== 'function' || !L) return toast('Reload the page and try again.');
+  var now = new Date().toISOString(), who = s(me().name) || 'CRM';
+  setI(function(l){ return (l || []).map(function(r){ if (!r || s(r.id) !== s(id)) return r; var y = C.inv.withLedger(r, L); if (y === r) return r; var got = C.inv.got(y), bal = C.inv.balance(y);
+    return Object.assign({}, y, { amountPaid: got, openBalance: bal, partialPaid: bal > 0 ? got : 0, status: bal > 0 ? 'partial' : 'paid' }, bal > 0 ? {} : { paid: true, paidDate: s(y.paidDate) || C.inv.receipts(y).reduce(function(m, x){ return x.date > m ? x.date : m; }, '') }, { ledgerFixedBy: who + ' (Data check)', updatedAt: now }); }); });
+  S.acted.push({ op: 'ledger', id: id, at: now }); CACHE = {}; toast('The payment is on the invoice.'); later(repaint, 300);
 }
 function stageAuto(pid){
   var setP = W._setProjects; if (typeof setP !== 'function') return toast('Reload the page and try again.');
@@ -225,11 +238,11 @@ function repaint(){
 var AREAS = { all: 'All', portal: 'Portal ↔ CRM', job: 'Jobs · duplicates', ar: 'Customers / A/R', ap: 'Sub bills / A/P', costs: 'Costs', company: 'Wrong company', payroll: 'Payroll' };
 var VIEW = { area: 'all' };
 function allFlags(){ return cached('all', function(){ var r = C.checkAll(data(), {}); var have = {}; r.flags.forEach(function(f){ have[f.id] = 1; });
-  arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
+  arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (/^(ledger_off|inv_no_job|overpaid|lines_sum)$/.test(f.code)) return;   /* patch MONEYFLOW: this page works these out itself — a fixed one must not stay until tomorrow's check */ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
   try { arr(W._gcDupJob && W._gcDupJob.undoFlags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch DUPJOB5: merges of the last 7 days → ↩ Undo */
   return r; }); }
 function openAll(){
-  if (outsider()) return;
+  if (outsider() || !books()) return;
   S.admin++;
   var r = allFlags(), list = r.flags.filter(function(f){ return VIEW.area === 'all' || f.area === VIEW.area; });
   var tabs = Object.keys(AREAS).map(function(k){ var n = k === 'all' ? r.flags.length : r.flags.filter(function(f){ return f.area === k; }).length; return n || k === 'all' ? '<button data-os-area="' + k + '" class="' + (VIEW.area === k ? 'on' : '') + '">' + esc(AREAS[k]) + ' ' + n + '</button>' : ''; }).join('');

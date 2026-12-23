@@ -672,7 +672,7 @@ function scanRetainage(){
 
 /* ── ⛔ stop work: a draw invoice past its due date on a job still in progress (staff only — nothing goes to the customer) ── */
 function todayStr(){ return s(W.__GC_PT_TODAY__) || ymd(new Date()); }
-function balOf(iv){ var paid = 0; try { if (W._gcLumpSum && W._gcLumpSum.core && W._gcLumpSum.core.paidOf) paid = num(W._gcLumpSum.core.paidOf(iv)); } catch (e) {} paid = Math.max(paid, num(iv.paid) || num(iv.amtPaid) || num(iv.paidAmt) || arr(iv.payments).reduce(function(a, x){ return a + num(x && x.amt != null ? x.amt : x && x.amount); }, 0)); return /^paid$/i.test(s(iv.status)) ? 0 : r2(num(iv.amt) - paid); }
+function balOf(iv){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return _mf.balance(iv);   /* patch MONEYFLOW */ var paid = 0; try { if (W._gcLumpSum && W._gcLumpSum.core && W._gcLumpSum.core.paidOf) paid = num(W._gcLumpSum.core.paidOf(iv)); } catch (e) {} paid = Math.max(paid, num(iv.paid) || num(iv.amtPaid) || num(iv.paidAmt) || arr(iv.payments).reduce(function(a, x){ return a + num(x && x.amt != null ? x.amt : x && x.amount); }, 0)); return /^paid$/i.test(s(iv.status)) ? 0 : r2(num(iv.amt) - paid); }
 function inProgress(p){ return !/complete|closed|done|cancel|lost|dead|archiv/i.test(s(p.status)) && num(p.pct) < 100; }
 function pastDue(p){
   var td = todayStr();

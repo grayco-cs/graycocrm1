@@ -57,9 +57,7 @@ function oldEnough(rec, seen, today, days){ var d = since(rec, seen); return !!d
 
 /* ── what keeps a record out ── */
 function claimOpenOn(pid, data){ return !!pid && QA.openClaim({ id: pid }, data); }
-function invOpen(i){ var v = /void|cancel|written\s*off/i.test(s(i.status)); if (v) return false;
-  var t = QA.cents(i.total != null && i.total !== '' ? i.total : (i.amount != null ? i.amount : i.grandTotal)), p = (i.paid != null && i.paid !== '') ? QA.cents(i.paid) : (i.amountPaid != null ? QA.cents(i.amountPaid) : (/\bpaid\b/i.test(s(i.status)) && !/unpaid|partial/i.test(s(i.status)) ? t : 0));
-  return t > 0 && p < t; }
+function invOpen(i){ if (/void|cancel|written\s*off/i.test(s(i.status))) return false; return (typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc : require('./onesource-core.js')).inv.balance(i.amt == null && i.amount == null && i.total == null && i.grandTotal != null ? Object.assign({}, i, { amt: i.grandTotal }) : i) > 0.005; }   /* patch MONEYFLOW: the one paid / owed rule (an invoice whose total is kept in amt was read as $0 = not open) */
 function expOpen(e){ if (/void|cancel/i.test(s(e.status))) return false; if (e.paid === false || e.reimbursed === false) return true; return /unpaid|pending|due|open|partial|submitted|awaiting/i.test(s(e.status || e.payStatus)); }
 function moneyOpen(rec, key){ return key === 'invs' ? invOpen(rec) : key === 'expenses' ? expOpen(rec) : false; }
 function qaBusy(rec){ var q = rec && rec.qArchive; return !!(q && typeof q === 'object' && s(q.zip) && /^(scheduled)$/.test(s(q.state))); }

@@ -35,13 +35,12 @@ function nextId(p){ var n = 0; arr(p && p.workOrders).forEach(function(w){ var m
 
 /* invoices */
 function isClientInv(i){ var ty = low(i && i.type); return !!i && i.deleted !== true && !/^(sub|supplier|vendor|bill|expense)$/.test(ty) && !/void|deleted|cancel/.test(low(i.status)); }
+/* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
+function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
 function invPaid(i){
   if (!i) return false;
-  if (i.paid === true || i.paidInFull === true || s(i.paidDate)) return true;
-  var st = low(i.status); if (/\bpaid\b/.test(st) && !/unpaid|partial/.test(st)) return true;
-  var amt = num(i.amt != null ? i.amt : (i.amount != null ? i.amount : i.total)), got = num(i.paidAmt || i.amountPaid || i.received);
-  arr(i.payments).forEach(function(x){ got += num(x.amt != null ? x.amt : x.amount); });
-  return amt > 0 && got >= amt - 0.005;
+  if (s(i.paidDate) && i.paid !== false && !arr(i.payments).length && !/unpaid|partial/.test(low(i.status))) return true;
+  return invAmt(i) > 0 ? MF().balance(i) <= 0.005 : MF().paid(i);
 }
 function invAmt(i){ return r2(num(i && (i.amt != null ? i.amt : (i.amount != null ? i.amount : i.total)))); }
 function invsOf(p, w, invoices){ var pid = s(p && p.id); return arr(invoices).filter(function(i){ return isClientInv(i) && s(i.woId) === s(w.id) && s(i.pid || i.projectId || i.jobId) === pid; }); }

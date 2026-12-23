@@ -8,7 +8,7 @@
    The 7 AM data alert (_lib/datacheck.js morning) adds one line: the count + a link (#onesource). */
 'use strict';
 const ID = 'ONESOURCE_DAILY', REPORT = 'gc_onesource_report';
-const KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'expenses', 'projectDocs', 'estimates', 'subs', 'projectPayments', 'gc_sign_requests',
+const KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'expenses', 'projectDocs', 'estimates', 'subs', 'projectPayments', 'invoicePayments', 'gc_sign_requests',
   'payrollRuns', 'timesheets', 'gc_portal_payments', 'customers', 'gc_deleted_projects'];
 function s(v){ return v == null ? '' : String(v).trim(); }
 function Core(){ return require('../../../onesource-core.js'); }

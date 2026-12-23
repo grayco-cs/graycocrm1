@@ -35,14 +35,10 @@ function isPaid(r){ return (/paid/.test(low(r.status)) && !/unpaid|partial/.test
 function isCredit(r){ return /credit/.test(low(r.type)) || invAmount(r) < 0; }
 /* the payments on one invoice: [{ date, amount, ref }] */
 function paymentsOf(r){
-  const amt = invAmount(r), list = arr(r.payments).map(function(p){ return { date: ymd(p.date || p.at || p.paidDate), amount: r2(p.amt != null ? p.amt : p.amount), ref: s(p.method || p.ref || 'Payment') }; }).filter(function(p){ return p.amount; });
-  if (list.length) return list;
-  if (isPaid(r)) return [{ date: ymd(r.paidDate || r.recvDate || r.date), amount: amt, ref: s(r.payMethod || r.paidMethod || 'Payment') }];
-  const pd = num(r.amountPaid || r.paidAmount || (typeof r.paid === 'number' ? r.paid : 0));
-  if (pd > 0) return [{ date: ymd(r.lastPaymentDate || r.paidDate || r.date), amount: r2(Math.min(pd, amt)), ref: 'Payment' }];
-  if (r.openBalance != null && r.openBalance !== '' && num(r.openBalance) < amt) return [{ date: ymd(r.lastPaymentDate || r.paidDate || r.date), amount: r2(amt - num(r.openBalance)), ref: 'Payment' }];
-  return [];
+  return require('../../../onesource-core.js').inv.receipts(r).filter(function(x){ return x.amount; }).map(function(x){ return { date: x.date || ymd(r.date), amount: r2(x.amount), ref: s(x.row ? x.row.method || x.row.ref || 'Payment' : r.payMethod || r.paidMethod || 'Payment') }; });   /* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) */
 }
+/* patch MONEYFLOW: a closed invoice (marked paid, or money given back on it) asks for nothing: what its payments leave open */
+function closedShort(r){ return !isPaid(r) ? 0 : Math.max(0, r2(invAmount(r) - paymentsOf(r).reduce(function(a, x){ return a + x.amount; }, 0))); }
 function dueOf(r){ return ymd(r.dueDate || r.due) || (ymd(r.date || r.sentDate) ? addDays(ymd(r.date || r.sentDate), 30) : ''); }
 
 /* data: { invs | invoices, projects, customers }; opts: { customer, pid, from, to, today } */
@@ -72,7 +68,8 @@ function build(data, opts){
     const d = ymd(r.date || r.sentDate || r.recvDate) || today, amt = invAmount(r), no = invNumber(r), jobName = s(p.name || p.address);
     if (isCredit(r)) { lines.push({ date: d, kind: 'Credit', ref: 'Credit memo ' + no, job: jobName, charge: 0, credit: Math.abs(amt), invId: s(r.id) }); return; }
     lines.push({ date: d, kind: 'Invoice', ref: 'Invoice #' + no, job: jobName, charge: amt, credit: 0, invId: s(r.id), due: dueOf(r) });
-    paymentsOf(r).forEach(function(pm){ lines.push({ date: pm.date || d, kind: 'Payment', ref: 'Payment — invoice #' + no + (pm.ref && !/^payment$/i.test(pm.ref) ? ' (' + pm.ref + ')' : ''), job: jobName, charge: 0, credit: pm.amount, invId: s(r.id) }); });
+    paymentsOf(r).forEach(function(pm){ lines.push({ date: pm.date || d, kind: 'Payment', ref: (pm.amount < 0 ? 'Refund' : 'Payment') + ' — invoice #' + no + (pm.ref && !/^payment$/i.test(pm.ref) ? ' (' + pm.ref + ')' : ''), job: jobName, charge: 0, credit: pm.amount, invId: s(r.id) }); });
+    const off = closedShort(r); if (off > 0.004) lines.push({ date: paymentsOf(r).reduce(function(m, x){ return x.date > m ? x.date : m; }, d), kind: 'Adjustment', ref: 'Adjustment — invoice #' + no + ' closed', job: jobName, charge: 0, credit: off, invId: s(r.id) });
   });
   lines.sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.kind === 'Invoice' ? -1 : 1); });
   let opening = 0;
@@ -85,7 +82,7 @@ function build(data, opts){
     if (isCredit(r)) return;
     const d = ymd(r.date || r.sentDate || r.recvDate) || today; if (d > to) return;
     const paid = paymentsOf(r).filter(function(p){ return !p.date || p.date <= to; }).reduce(function(a, p){ return a + p.amount; }, 0);
-    const left = r2(invAmount(r) - paid); if (left <= 0.004) return;
+    const left = r2(invAmount(r) - paid - (to >= today ? closedShort(r) : 0)); if (left <= 0.004) return;
     const due = dueOf(r) || d, late = days(due, to);
     const k = late <= 0 ? 'current' : late <= 30 ? 'd30' : late <= 60 ? 'd60' : late <= 90 ? 'd90' : 'd90p';
     aging[k] = r2(aging[k] + left); open.push({ invId: s(r.id), ref: invNumber(r), date: d, due: due, daysLate: Math.max(0, late), open: left });

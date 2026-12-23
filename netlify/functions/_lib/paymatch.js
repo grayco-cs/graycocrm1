@@ -109,11 +109,7 @@ function payName(p){ return s(p.payer || p.customer || p.client || p.from || p.n
 function tokens(t){ var o = {}; s(t).split(/[^A-Za-z0-9-]+/).forEach(function(a){ a = low(a).replace(/^-+|-+$/g, ''); if (a) { o[a] = 1; o[a.replace(/-/g, '')] = 1; } }); return o; }
 function invNo(iv){ return s(iv.invNum || iv.number || iv.num || iv.invoiceNumber); }
 function invAmt(iv){ return num(iv.amt != null ? iv.amt : iv.amount); }
-function paidSoFar(iv){
-  var l = arr(iv.payments), t = l.reduce(function(a, x){ return a + num(x.amount != null ? x.amount : x.amt); }, 0);
-  return Math.max(t, num(iv.amountPaid || iv.paidAmount));
-}
-function balanceOf(iv){ return Math.round((invAmt(iv) - paidSoFar(iv)) * 100) / 100; }
+function balanceOf(iv){ return require('../../../onesource-core.js').inv.balance(iv); }   /* patch MONEYFLOW: the one paid / owed rule */
 function openInvoice(iv){
   if (!iv || !s(iv.id)) return false;
   var t = low(iv.type); if (t && t !== 'client') return false; if (!t && (iv.sub || iv.subId || iv.vendor)) return false;

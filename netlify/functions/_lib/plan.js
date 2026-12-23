@@ -108,8 +108,7 @@ function contacted(l){
 function jobTag(p){ const st = s(p.address || p.jobAddress).split(',')[0].trim(); return [s(p.autoPO || p.po) ? 'PO ' + s(p.autoPO || p.po) : '', clip(p.name, 50), st && low(p.name).indexOf(low(st)) < 0 ? st : ''].filter(Boolean).join(' · '); }
 function invNo(i){ return s(i.number || i.invNumber || i.num || i.id); }
 function invTotal(i){ return num(i.amount != null ? i.amount : (i.total != null ? i.total : i.amt)); }
-function invPaid(i){ return num(i.paid != null ? i.paid : i.amountPaid) + arr(i.payments).reduce(function(a, p){ return a + num(p && p.amount); }, 0); }
-function invBal(i){ if (i.balance != null) return num(i.balance); return Math.max(0, invTotal(i) - invPaid(i)); }
+function invBal(i){ return require('../../../onesource-core.js').inv.balance(i); }   /* patch MONEYFLOW: the one paid / owed rule */
 function invClosed(i){ return !i || i.deleted || /void|cancel|paid/i.test(s(i.status)) || i.paidInFull === true; }
 
 /* ── build every person's plan ── */

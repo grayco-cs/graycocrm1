@@ -124,7 +124,9 @@ function isLsaLead(l){ var ex = l.leadExtra || {}; return !!(l.lsaCheck || ex.ls
 /* ── money on a job ── */
 function isClientInv(iv){ var t = low(iv.type); if (/sub|supplier|bill|vendor|expense|purchase/.test(t)) return false; return !(iv.sub || iv.subId || iv.supplier); }
 function invAmt(iv){ return num(iv.amt != null ? iv.amt : (iv.amount != null ? iv.amount : iv.total)); }
-function invPaid(iv){ var got = num(iv.paidAmt || iv.amountPaid); arr(iv.payments).forEach(function(p){ got += num(p.amt || p.amount); }); if (!got && (iv.paid === true || /^paid$/i.test(s(iv.status)) || s(iv.paidDate))) got = invAmt(iv); return Math.min(got || 0, invAmt(iv) || got || 0); }
+/* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
+function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
+function invPaid(iv){ var a = invAmt(iv), got = MF().got(iv); if (!got && s(iv.paidDate) && iv.paid !== false) got = a; return Math.min(got || 0, a || got || 0); }
 
 /* D = { leads, projects, invs, expenses, spend:[{channel, month|date, amount, origin}], srcfix:{'l:<id>'|'p:<id>': channel}, users,
          now:'YYYY-MM-DD' (Memphis), basis:'contract'|'invoiced'|'paid', months:12, normSource(fn), isBid(fn), contractOf(fn(p)) } */

@@ -3140,7 +3140,7 @@ function invoiceFor(item, invs){
   var h = L.filter(function(v){ return !v.deleted && /^(client|customer)$/i.test(s(v.type) || 'client') && (poN(v.invNum) === ref || poN(v.qbNum) === ref); });
   if (h.length !== 1) return h.length > 1 ? { ok: false, why: 'invoice #' + ref + ' is in the CRM ' + h.length + ' times' } : null;
   var v = h[0]; if (!s(v.pid)) return { ok: false, inv: v, why: 'invoice #' + ref + ' has no job' };
-  if (/^(payment|deposit|pay)$/i.test(s(item.kind))) { var open = v.openBalance != null && v.openBalance !== '' ? num(v.openBalance) : num(v.amt != null ? v.amt : v.amount) - num(v.amountPaid); if (cents(item.amount) > cents(open) + 1) return { ok: false, inv: v, why: 'the payment is more than invoice #' + ref + ' still owes (' + money(open) + ')' }; }
+  if (/^(payment|deposit|pay)$/i.test(s(item.kind))) { var open = (typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc : require('../../../onesource-core.js')).inv.balance(v);   /* patch MONEYFLOW */ if (cents(item.amount) > cents(open) + 1) return { ok: false, inv: v, why: 'the payment is more than invoice #' + ref + ' still owes (' + money(open) + ')' }; }
   return { ok: true, inv: v, why: 'invoice #' + ref + ' is on this job' };
 }
 function addrTxt(J){ return s(J.p.address || J.p.jobAddress || J.p.siteAddress).split(',')[0] || (J.street.n + ' ' + J.street.st); }
@@ -6633,6 +6633,13 @@ function srvApplyOne(a){
 function srvPayment(iv, d, at, by){
   var pys = Array.isArray(iv.payments) ? iv.payments : [], pid = String(d.paymentId || '');
   if (!pid) return { ok: false, note: 'no payment id' };
+  var MFx = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null);   /* patch MONEYFLOW: one writer — earlier money kept only as a total stays */
+  if (MFx && MFx.withPayment) {
+    var hw = String(d.how || 'matched'), g = MFx.withPayment(iv, { id: pid, paymentId: pid, amount: +d.amount || 0, date: d.paidDate || at.slice(0, 10), how: hw, by: by, at: at });
+    if (!g) return { ok: true, note: 'already recorded' };
+    g.paidVia = hw + ' — ' + by; g.updatedAt = at; if (g.status === 'paid') { g._autoPaid = true; g.paymentId = pid; }
+    return srvPatch(W._setInvoices, iv.id, g) ? { ok: true, note: g.status === 'paid' ? 'paid in full' : g.status ? 'part payment — ' + g.openBalance + ' left' : 'put on the paid invoice' } : null;
+  }
   if (String(iv.paymentId || '') === pid || pys.some(function(y){ return y && String(y.id || y.paymentId || '') === pid; })) return { ok: true, note: 'already recorded' };
   var r2 = function(n){ return Math.round((+n || 0) * 100) / 100; }, tot = r2(iv.amt != null ? iv.amt : iv.amount);
   var before = +iv.amountPaid > 0 ? r2(iv.amountPaid) : r2(pys.reduce(function(t, y){ return t + (+(y && y.amount) || 0); }, 0));
@@ -12535,7 +12542,7 @@ function openInvs(){
   });
   return out;
 }
-function balOf(r){ if (r.openBalance != null && r.openBalance !== '') return num(r.openBalance); var a = num(r.amt != null ? r.amt : r.amount); return Math.max(0, a - num(typeof r.paid === 'number' ? r.paid : (r.amountPaid || r.paidAmount))); }
+function balOf(r){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return _mf.balance(r);   /* patch MONEYFLOW */ if (r.openBalance != null && r.openBalance !== '') return num(r.openBalance); var a = num(r.amt != null ? r.amt : r.amount); return Math.max(0, a - num(typeof r.paid === 'number' ? r.paid : (r.amountPaid || r.paidAmount))); }
 function hash(t){ var h = 0; t = s(t); for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 function addDays(d, n){ var t = Date.parse(d + 'T12:00:00Z'); return isFinite(t) ? new Date(t + n * 864e5).toISOString().slice(0, 10) : ''; }
 /* deposits: [{ date, amount, desc }] → { certain: [match], unsure: [{ dep, cands, why }] } */
@@ -30946,6 +30953,7 @@ function openRestoreTool(){
             var spent = window._gcJobSpent ? window._gcJobSpent(p.id) : expenses.filter(function(e){ return e && e.pid === p.id; }).reduce(function(a, e){ return a + (parseFloat(e.amt) || 0); }, 0);
             var projPayments = payments.filter(function(pay){ return pay && pay.pid === p.id; });
             var paid = projPayments.reduce(function(a, pay){ return a + (parseFloat(pay.amount) || 0); }, 0);
+            try { if (window._gcJobCollected && window.GCOneSrc && window.GCOneSrc.inv.jobReceipts) { paid = window._gcJobCollected(p.id); contract = window._gcAcctTotal ? (window._gcAcctTotal(p) || contract) : contract; } } catch (e) {}   /* patch MONEYFLOW: the same collected (invoices + job payments) and contract + approved change orders as everywhere */
             var balance = contract - paid;
             var isPaidInFull = contract > 0 && paid >= contract - 0.01;
             var profit = isPaidInFull ? paid - spent : null;
@@ -47387,15 +47395,53 @@ async function loadPayments(){ _allPayments = await _gcPLIDB(PAYMENTS_KEY) || {}
 async function savePayments(){ await _gcPLSet(PAYMENTS_KEY, _allPayments); /*__GC_PAIDCHECKS_CLOUD__*/try{ window.__GC_MANUAL_SAVE__ = true; if(window.idbSet) window.idbSet(PAYMENTS_KEY, _allPayments); if(window._supaUpsert) window._supaUpsert(PAYMENTS_KEY, _allPayments); if(window._gcManualNow) window._gcManualNow('payment recorded'); }catch(e){} setTimeout(function(){ try{ window.__GC_MANUAL_SAVE__ = false; }catch(e){} }, 1500); }
 
 function closePL(){ overlay.classList.remove('visible'); }
+/* patch MONEYFLOW: this screen read and wrote only the copy on the disk — an invoice made a moment before (not on the disk yet) was lost, and the
+   screen kept the old numbers. Now both copies are read (the newer of each) and the one changed goes to the screen, the disk and the cloud. */
+async function _gcPLInvs(){ var d = await _gcPLIDB('invs') || [], M = window.GCOneSrc && window.GCOneSrc.inv, live = (window._crm && window._crm.invoices) || []; return M && M.mergeLive ? M.mergeLive(live, d) : d; }
+async function _gcPLPut(list){
+  var id = _currentInv.id, one = list.find(function(i){ return i && i.id===id; });
+  window.__GC_MANUAL_SAVE__ = true; try{ if(window._gcHerOwnNow) window._gcHerOwnNow(); }catch(e){}
+  if(window.idbSet) await window.idbSet('invs', list); else await _gcPLSet('invs', list);
+  try{ if(one && window._setInvoices) window._setInvoices(function(prev){ return (prev||[]).map(function(i){ return i && i.id===id ? one : i; }); }); }catch(e){}
+  try{ if(window._supaUpsert) window._supaUpsert('invs', list); }catch(e){}
+  setTimeout(function(){ try{ window.__GC_MANUAL_SAVE__ = false; }catch(e){} }, 1500);
+}
+/* patch MONEYFLOW: the invoice with this list's payments on it — one writer (/onesource-core.js withPayment / withoutPayment), so the invoice,
+   Accounting, the job's money and the customer portal all say the same. A removed payment is kept on the invoice as void. */
+function _gcPLFields(inv, list, removedId, added){
+  var M = window.GCOneSrc && window.GCOneSrc.inv; if(!M || !M.withLedger) return null;
+  var y = inv;
+  if(added){ y = M.withLedger(y, (list||[]).filter(function(p){ return p !== added; })); var g0 = M.withPayment(y, added); return Object.assign({}, y, g0||{}, {updatedAt:new Date().toISOString()}); }
+  if(removedId){
+    var f = M.withoutPayment(y, removedId, 'Removed in the payment ledger');
+    if(!f && !(Array.isArray(y.payments) && y.payments.length)){ y = Object.assign({}, y, {payments:[], paid:false, partialPaid:0, amountPaid:0, openBalance:'', status:'sent', paidDate:''}); (list||[]).forEach(function(p){ var g = M.withPayment(y, p); if(g) y = Object.assign({}, y, g); }); f = {openBalance:M.balance(y)}; }
+    if(f) y = Object.assign({}, y, f);
+  }
+  y = M.withLedger(y, list||[]);
+  var got = M.got(y), bal = M.balance(y), last = (list||[]).reduce(function(m,p){ return String(p.date||'') > m ? String(p.date) : m; }, '');
+  if(!M.paid(y)) y = Object.assign({}, y, {amountPaid:got, openBalance:bal, partialPaid:bal>0?got:0}, bal<=0.005 && M.amount(y)>0 ? {status:'paid', paid:true, paidDate:last||_gcPLToday()} : got>0 ? {status:'partial'} : {});
+  return Object.assign({}, y, {updatedAt:new Date().toISOString()});
+}
+/* the payments this screen lists: the ledger's and the ones only on the invoice (recorded from the job, a bank match, the portal) */
+function _gcPLRows(inv){
+  var L = (_allPayments[inv.id] || []).slice(), M = window.GCOneSrc && window.GCOneSrc.inv; if(!M || !M.receipts) return L;
+  var used = {}; M.receipts(inv).forEach(function(x){
+    if(Math.abs(x.amount) < 0.005) return;
+    for(var i=0;i<L.length;i++){ if(used[i]) continue; if((x.id && L[i].id===x.id) || (Math.abs((parseFloat(L[i].amount)||0)-x.amount)<0.005 && (!x.row || String(L[i].date||'')===x.date))){ used[i]=1; return; } }
+    if(!x.row && L.length) return;
+    var r = x.row || {}; used[L.length]=1; L.push({ id:x.id||'', date:x.date, type:r.type||'Payment', amount:x.amount, method:r.method||'', note:r.note||'On the invoice', onInv:true });
+  });
+  return L;
+}
 
 function renderPL(){
   var box = document.getElementById('gc-pl-box');
   if(!box || !_currentInv) return;
   var inv = _currentInv;
-  var payments = (_allPayments[inv.id] || []).slice().sort(function(a,b){return(a.date||'').localeCompare(b.date||'');});
+  var payments = _gcPLRows(inv).sort(function(a,b){return(a.date||'').localeCompare(b.date||'');});   /* patch MONEYFLOW */
   var totalPaid = payments.reduce(function(s,p){return s+(parseFloat(p.amount)||0);},0);
   var invAmt = parseFloat(inv.amt)||0;
-  var remaining = invAmt - totalPaid;
+  var remaining = Math.round((invAmt - totalPaid)*100)/100; if(remaining > 0 && window.GCOneSrc && window.GCOneSrc.inv.got && window.GCOneSrc.inv.paid(inv)) remaining = 0;   /* a refund on a paid invoice: it stays closed */
   var pct = invAmt > 0 ? Math.min(100, Math.round(totalPaid/invAmt*100)) : 0;
 
   var proj = (window._crm && window._crm.projects) ? window._crm.projects.find(function(p){return p.id===inv.pid;}) : null;
@@ -47431,7 +47477,7 @@ function renderPL(){
           '<td style="font-weight:700;color:#19703e;">'+_gcPLFmt$(p.amount)+'</td>'+
           '<td style="color:#334155;font-size:11px;">'+(p.method||'—')+'</td>'+
           '<td style="color:#64748b;font-size:11px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+(p.note||'—')+'</td>'+
-          '<td><button onclick="window.gcPaymentLedger.deletePayment(\''+p.id+'\')" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-size:13px;" title="Delete">✕</button></td>'+
+          '<td>'+(!p.id?'':'<button onclick="window.gcPaymentLedger.deletePayment(\''+p.id+'\')" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-size:13px;" title="Delete">✕</button>')+'</td>'+
         '</tr>';
       }).join(''),
       '</tbody></table>'
@@ -47444,7 +47490,7 @@ function renderPL(){
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">',
           '<div><div style="font-size:11px;color:#64748b;margin-bottom:4px;">Type *</div>',
             '<select id="gc-pl-type" class="gc-pl-inp">',
-              '<option value="Deductible">Deductible</option>',
+              '<option value="Payment">Payment</option>','<option value="Deductible">Deductible</option>',
               '<option value="Deposit">Deposit</option>',
               '<option value="Draw 1">Draw 1</option>',
               '<option value="Draw 2">Draw 2</option>',
@@ -47453,6 +47499,7 @@ function renderPL(){
               '<option value="Retainage">Retainage</option>',
               '<option value="Final Payment">Final Payment</option>',
               '<option value="Partial Payment">Partial Payment</option>',
+              '<option value="Refund">Refund (money back to the customer)</option>',
               '<option value="Other">Other</option>',
             '</select>',
           '</div>',
@@ -47482,7 +47529,12 @@ function renderPL(){
         '</div>',
         '<div id="gc-pl-status" style="font-size:12px;margin-top:8px;text-align:center;"></div>',
       '</div>'
-    ].join('') : '<div style="margin-top:16px;padding:10px;background:#1a3a1a;border-radius:8px;color:#2ecc71;font-size:13px;font-weight:700;text-align:center;">✅ Invoice fully collected</div>',
+    ].join('') : '<div style="margin-top:16px;padding:10px;background:#1a3a1a;border-radius:8px;color:#2ecc71;font-size:13px;font-weight:700;text-align:center;">✅ Invoice fully collected</div>'+
+      '<details style="margin-top:10px;font-size:13px;color:#334155;"><summary style="cursor:pointer;">↩ Record a refund (money back to the customer)</summary>'+   /* patch MONEYFLOW */
+        '<input type="hidden" id="gc-pl-type" value="Refund">'+
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><input type="number" id="gc-pl-amount" class="gc-pl-inp" step="0.01" min="0" placeholder="Amount given back" style="flex:1;min-width:120px;">'+
+        '<input type="date" id="gc-pl-date" class="gc-pl-inp" value="'+_gcPLToday()+'" style="flex:1;min-width:130px;"><input id="gc-pl-note" class="gc-pl-inp" placeholder="Why / check #" style="flex:2;min-width:150px;">'+
+        '<button onclick="window.gcPaymentLedger.addPayment()" class="gc-pl-btn gc-pl-btn-p">Save the refund</button></div><div id="gc-pl-status" style="font-size:12px;margin-top:8px;"></div></details>',
 
     // Close button
     '<div style="display:flex;justify-content:flex-end;margin-top:16px;">',
@@ -47514,6 +47566,7 @@ window.gcPaymentLedger = {
       return;
     }
 
+    if(type==='Refund'){ amount=-Math.abs(amount); if(Math.abs(amount) > _gcPLRows(_currentInv).reduce(function(s,p){return s+(parseFloat(p.amount)||0);},0)+0.005){ if(statusEl){ statusEl.style.color='#e74c3c'; statusEl.textContent='A refund cannot be more than what was received on this invoice.'; } return; } }   /* patch MONEYFLOW */
     var payment = {id:_gcPLUid(), type:type, amount:amount, date:date, method:method, note:note, /*__GC_PAIDCHECKS_WHO__*/by:(function(){try{var e=String((window.__GC_AUTH__&&window.__GC_AUTH__.email&&window.__GC_AUTH__.email())||localStorage.getItem('grayco_user')||'').toLowerCase();var u=(((window._crm||{}).users)||[]).filter(function(x){return x&&String(x.email||'').toLowerCase()===e;})[0];return (u&&u.name)||e||'staff';}catch(x){return 'staff';}})(), at:new Date().toISOString()};
     if(!_allPayments[_currentInv.id]) _allPayments[_currentInv.id] = [];
     _allPayments[_currentInv.id].push(payment);
@@ -47524,24 +47577,24 @@ window.gcPaymentLedger = {
     var totalPaid = payments.reduce(function(s,p){return s+(parseFloat(p.amount)||0);},0);
     var invAmt = parseFloat(_currentInv.amt)||0;
     if(totalPaid >= invAmt - 0.01){
-      var invs = await _gcPLIDB('invs') || [];
+      var invs = await _gcPLInvs();
       invs = invs.map(function(i){
-        return i.id===_currentInv.id ? Object.assign({},i,{status:'paid',paidDate:date}) : i;
+        return i.id===_currentInv.id ? _gcPLFields(i, payments, null, payment) || Object.assign({},i,{status:'paid',paidDate:date}) : i;   /* patch MONEYFLOW */
       });
-      await _gcPLSet('invs', invs);
+      await _gcPLPut(invs);
       if(statusEl){ statusEl.style.color='#2ecc71'; statusEl.textContent='✅ Payment recorded — invoice marked as fully paid.'; }
     } else {
       // Partially paid - update status to "partial" so it's visible
-      var invs = await _gcPLIDB('invs') || [];
+      var invs = await _gcPLInvs();
       invs = invs.map(function(i){
-        return i.id===_currentInv.id ? Object.assign({},i,{status:'partial',partialPaid:totalPaid}) : i;
+        return i.id===_currentInv.id ? _gcPLFields(i, payments, null, payment) || Object.assign({},i,{status:'partial',partialPaid:totalPaid}) : i;   /* patch MONEYFLOW */
       });
-      await _gcPLSet('invs', invs);
-      if(statusEl){ statusEl.style.color='#2ecc71'; statusEl.textContent='✅ Payment recorded — '+_gcPLFmt$(invAmt-totalPaid)+' remaining.'; }
+      await _gcPLPut(invs);
+      if(statusEl){ statusEl.style.color='#2ecc71'; statusEl.textContent=type==='Refund' ? '✅ Refund recorded.' : '✅ Payment recorded — '+_gcPLFmt$(invAmt-totalPaid)+' remaining.'; }
     }
 
     // Refresh the current invoice reference
-    var freshInvs = await _gcPLIDB('invs') || [];
+    var freshInvs = await _gcPLInvs();
     _currentInv = freshInvs.find(function(i){return i.id===_currentInv.id;}) || _currentInv;
     setTimeout(function(){ renderPL(); }, 300);
   },
@@ -47557,11 +47610,12 @@ window.gcPaymentLedger = {
     var totalPaid = payments.reduce(function(s,p){return s+(parseFloat(p.amount)||0);},0);
     var invAmt = parseFloat(_currentInv.amt)||0;
     var newStatus = totalPaid >= invAmt - 0.01 ? 'paid' : totalPaid > 0 ? 'partial' : 'sent';
-    var invs = await _gcPLIDB('invs') || [];
+    var invs = await _gcPLInvs();
     invs = invs.map(function(i){
-      return i.id===_currentInv.id ? Object.assign({},i,{status:newStatus, partialPaid:totalPaid > 0 ? totalPaid : undefined}) : i;
+      return i.id===_currentInv.id ? _gcPLFields(i, payments, payId) || Object.assign({},i,{status:newStatus, partialPaid:totalPaid > 0 ? totalPaid : undefined}) : i;   /* patch MONEYFLOW */
     });
-    await _gcPLSet('invs', invs);
+    await _gcPLPut(invs);
+    _currentInv = invs.find(function(i){return i.id===_currentInv.id;}) || _currentInv;
     renderPL();
   }
 };
@@ -93250,7 +93304,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             var rows=await r.json();
             var cloud=(Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
             try{ if(window._gcScope && Array.isArray(rows) && rows.length) window._gcScope.seen(key, rows[0].value); }catch(_sn){}   /* patch SCOPESTORE */
-            val=window._gcUnionMerge(key, cloud, val);
+            val=window._gcUnionMerge(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
             try{ if(window._gcScope && window._gcScope.same(key, val)){ await idbSet(key, val); _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0); continue; } }catch(_sm){}   /* patch SCOPESTORE: the union is what the cloud has */
             await idbSet(key, val);
           }catch(e){}
@@ -102262,6 +102316,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
     return arr.reduce(function(s,p){ return s+(parseFloat(p.amount)||0); },0);
   };
   window._gcInvoiceBalance = function(inv, pays){
+    var _mf=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if(_mf) return Math.max(0, _mf.balance(_mf.withLedger(inv, (pays||{})[inv.id]||[])));   /* patch MONEYFLOW: money recorded anywhere on it, not only in this list */
     return Math.max(0, (parseFloat(inv.amt)||0) - window._gcInvoicePaid(pays, inv.id));
   };
 
@@ -102528,7 +102583,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
         total+=l.amt;
         var idx=invs2.findIndex(function(x){ return x && x.id===l.id; });
         if(idx>=0){
-          var paidNow=window._gcInvoicePaid(pays2, l.id);
+          var paidNow=window._gcInvoicePaid(pays2, l.id), _was=Object.assign({}, invs2[idx]);
           invs2[idx].status=statusFor(invs2[idx], paidNow);
           invs2[idx].paidDate = (invs2[idx].status==='paid') ? date : (invs2[idx].paidDate||'');
           /* patch ACCTPAY (accounting audit 11/18): the payment goes on the invoice too — Accounting's A/R, collected and cash
@@ -102540,6 +102595,9 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
           invs2[idx].amountPaid=Math.round(_merged.reduce(function(s,p){ return s+(parseFloat(p.amount!=null?p.amount:p.amt)||0); },0)*100)/100;
           var _ta=parseFloat(invs2[idx].amt!=null?invs2[idx].amt:invs2[idx].amount)||0;
           if(_ta>0 && invs2[idx].amountPaid>=_ta-0.005){ invs2[idx].status='paid'; invs2[idx].paid=true; invs2[idx].paidDate=invs2[idx].paidDate||date; }
+          /* patch MONEYFLOW: from the invoice as it was + this payment list — earlier money kept only as a total stays, the open balance follows */
+          var _mf=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if(_mf && _mf.withLedger && _was && !_mf.paid(_was)){ var _y=_mf.withLedger(_was, pays2[l.id]), _g=_mf.got(_y), _b=_mf.balance(_y);
+            invs2[idx]=Object.assign({}, _y, {amountPaid:_g, openBalance:_b, partialPaid:_b>0?_g:0, status:_b>0.005?(/^(draft|void|cancelled)$/i.test(String(_was.status||''))?_was.status:'partial'):'paid', paid:_b>0.005?false:true, paidDate:_b>0.005?'':date}); }
           invs2[idx].updatedAt=new Date().toISOString();
         }
       });
@@ -105318,11 +105376,33 @@ function banner(key){
   }catch(e){}
 }
 
+/* patch MONEYFLOW: an older copy never replaces a newer one. A background job reads the invoices, waits for the network and writes them back; a
+   payment typed in between was lost on the disk and then in the cloud. The newest copy of every invoice / cost / change order written in the
+   last 10 minutes is remembered (memory only); a list that carries an older copy of it gets the newer one, whoever writes it. The same stamp or
+   no stamp: the new write wins, as before. A deleted (tombstoned) record is not brought back. */
+var MONEY={invs:1,expenses:1,cos:1,changeOrders:1}, NEWEST={};
+window._gcNewestMoney=function(key, list){
+  if(!MONEY[key] || !Array.isArray(list)) return list;
+  try{
+    var now=Date.now(), N=NEWEST[key]||(NEWEST[key]={}), have={}, out=null, i, r, id, at, k;
+    for(k in N){ if(now-N[k].at>600000) delete N[k]; }
+    for(i=0;i<list.length;i++){
+      r=list[i]; if(!r || r.id==null) continue; id=String(r.id); have[id]=1; at=Date.parse(r.updatedAt)||0;
+      if(N[id] && at && at<N[id].at){ out=out||list.slice(); out[i]=N[id].r; }
+      else if(at>now-600000 && at<now+120000) N[id]={at:at, r:r};
+      else if(N[id] && at) delete N[id];
+    }
+    var gone=null;
+    for(k in N){ if(have[k] || now-N[k].at>120000 || !list.length) continue; gone=gone||(window._gcTombstones&&window._gcTombstones())||{}; if(!gone[key+':'+k]){ out=out||list.slice(); out.push(N[k].r); } }
+    return out||list;
+  }catch(e){ return list; }
+};
 /* ── 1. the real floor: every IndexedDB write, whoever makes it ──────────── */
 try{
   var P=IDBObjectStore.prototype, origPut=P.put;
   P.put=function(value, key){
     try{
+      if(this.name==='kv' && MONEY[key]) value=window._gcNewestMoney(key, value);   /* patch MONEYFLOW */
       if(this.name==='kv' && typeof key==='string' && GUARD[key]){
         var bad=judge(key, value);
         if(bad){ note(bad,key); value=LAST[key]; heal(key, LAST[key]); }
@@ -105358,6 +105438,7 @@ function heal(key, good){
     if(f.__floored) return;
     window[nm]=function(key, value){
       try{
+        if(MONEY[key] && Array.isArray(value)) value=window._gcNewestMoney(key, value);   /* patch MONEYFLOW */
         if(GUARD[key]){
           var v=value;
           if(typeof v==='string'){ try{ v=JSON.parse(v); }catch(_p){} }
@@ -105380,6 +105461,7 @@ function heal(key, good){
     if(f.__floored) return;
     window[nm]=function(key, value){
       try{
+        if(MONEY[key]) value=window._gcNewestMoney(key, value);   /* patch MONEYFLOW */
         if(GUARD[key] && Array.isArray(value)){
           var bad=judge(key, value);
           if(bad){ note(bad+' (on screen)', key); value=LAST[key]; }
@@ -105810,6 +105892,12 @@ window._gcInvIsPaid = function(inv){
   if(!inv) return false;
   if(inv.paid===true) return true;
   if(String(inv.status||'').toLowerCase()==='paid') return true;
+  /* __GC_PATCH_MONEYFLOW__ patch MONEYFLOW: the one rule (/onesource-core.js) — amountPaid and the payment rows are the same money, never added together */
+  var _mf=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null);
+  if(_mf){
+    if(inv.paidDate && inv.paid!==false && !(Array.isArray(inv.payments)&&inv.payments.length) && !/unpaid|partial/i.test(String(inv.status||''))) return true;
+    return _mf.amount(inv)>0 && _mf.balance(inv)<=0.005;
+  }
   if(inv.paidDate) return true;
   var amt=n(inv.amt||inv.amount||inv.total);
   var got=n(inv.paidAmt||inv.amountPaid||inv.received);
@@ -107551,24 +107639,26 @@ window._gcSetSubTerms = async function(invId){
 window._gcJobFullyCollected = async function(pid){
   if(!pid) return {ok:false, why:'no job'};
   var invs=[]; try{ invs=window.__GC_LIVE('invs',window.__GC_NE(window._crm&&window._crm.invoices)||await window.idbGet('invs')||[]); }catch(e){}
-  var billed=0, paid=0, any=false;
+  var billed=0, paid=0, any=false, owe=0;
   (Array.isArray(invs)?invs:[]).forEach(function(iv){
     if(!iv || iv.pid!==pid) return;
     var ty=String(iv.type||'').toLowerCase();
     if(ty==='sub' || ty==='supplier') return;           // money we owe, not theirs
     var st=String(iv.status||'').toLowerCase();
-    if(st==='void'||st==='cancelled'||st==='draft') return;
+    if(/^(void|voided|cancel+ed|draft|denied|rejected|deleted)$/.test(st) || iv.deleted===true) return;
     any=true;
     var amt=n(iv.amt||iv.amount||iv.total);
     billed+=amt;
+    var _mf=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null);   /* patch MONEYFLOW: the one rule — a half paid job is not a collected job */
+    if(_mf){ var _g=_mf.got(iv); paid+=_g; owe+=_mf.balance(iv); return; }
     var got=n(iv.paidAmt||iv.amountPaid||iv.received);
     if(Array.isArray(iv.payments)) got+=iv.payments.reduce(function(s,x){ return s+n(x&&(x.amt||x.amount)); },0);
     if(!got && (st==='paid'||iv.paid===true)) got=amt;
-    paid+=got;
+    paid+=got; owe+=amt-got;
   });
   billed=r2(billed); paid=r2(paid);
   if(!any) return {ok:false, why:'nothing invoiced yet', billed:0, paid:0, owing:0};
-  var owing=r2(billed-paid);
+  var owing=Math.max(0,r2(owe));   /* patch MONEYFLOW: what is still owed on each invoice */
   if(owing>0.005) return {ok:false, why:'customer still owes '+money(owing), billed:billed, paid:paid, owing:owing};
   return {ok:true, billed:billed, paid:paid, owing:0};
 };
@@ -112842,23 +112932,20 @@ window._gcSyncStateRates = async function(dry){
 
 /* ── paid in full → completed → commission ──────────────────────────────── */
 function collectedFor(pid){
-  var total=0;
+  var total=0, _mf=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null);
+  /* patch MONEYFLOW: the payments on the job's invoices (part payments too) and the ones kept on the job, the same money once */
+  if(_mf && _mf.jobReceipts){
+    var seenI={}, L1=[];
+    listOf('invs').concat(listOf('invoices')).forEach(function(v){
+      if(!v || String(v.pid)!==String(pid) || String(v.type||'')!=='client' || /^(draft|pm_review)$/.test(low(v.status))) return;
+      var k=String(v.id||''); if(k){ if(seenI[k]) return; seenI[k]=1; } L1.push(v);
+    });
+    _mf.jobReceipts(L1, listOf('projectPayments').filter(function(p){ return p && String(p.pid)===String(pid); })).forEach(function(x){ total+=x.amount; });
+    return r2(total);
+  }
   listOf('projectPayments').forEach(function(p){
     if(p && String(p.pid)===String(pid)) total+=n2(p.amount||p.amt);
   });
-  if(!total){
-    /* the invoice list is kept under two names, and if both are ever filled at
-       once the same invoice would be counted twice — which would mark a job
-       paid in full on half the money and fire a commission early. Count each
-       invoice once, by its id. */
-    var seen={};
-    listOf('invs').concat(listOf('invoices')).forEach(function(v){
-      if(!v || String(v.pid)!==String(pid)) return;
-      var k=String(v.id||''); if(k){ if(seen[k]) return; seen[k]=1; }
-      if(String(v.type||'')!=='client') return;
-      if(v.paid===true || low(v.status)==='paid') total+=n2(v.amt||v.amount);
-    });
-  }
   return r2(total);
 }
 window._gcJobCollected = collectedFor;
@@ -119445,6 +119532,19 @@ function redrawFromDisk(name, fn){
   return true;
 }
 
+/* patch MONEYFLOW: a parked list a few seconds old was still drawn as it was — a payment typed while it waited went back off the screen (and
+   the next save). For invoices and costs the newer copy of each record is kept, and one the parked list does not have yet stays. */
+var MONEY_OF = { _setInvoices:['invs','invoices'], _setExpenses:['expenses','expenses'], '_gcApplySync:invs':['invs','invoices'], '_gcApplySync:expenses':['expenses','expenses'], '_gcApplySyncRaw:invs':['invs','invoices'], '_gcApplySyncRaw:expenses':['expenses','expenses'] };
+function freshArgs(name, args){
+  try{
+    var m = MONEY_OF[name], M = window.GCOneSrc && window.GCOneSrc.inv, at = name.indexOf('_set') === 0 ? 0 : 1, now = m && window._crm && window._crm[m[1]];
+    if(!m || !M || !M.mergeLive || !args || !Array.isArray(args[at]) || !Array.isArray(now)) return args;
+    var list = M.mergeLive(args[at], now);
+    try{ if(typeof window._gcApplyTombstoneFilter === 'function') list = window._gcApplyTombstoneFilter(m[0], list) || list; }catch(e){}
+    if(window._gcNewestMoney) list = window._gcNewestMoney(m[0], list);
+    var out = [].slice.call(args); out[at] = list; return out;
+  }catch(e){ return args; }
+}
 var flushing = false;
 function flush(why){
   if(flushing) return 0;
@@ -119462,7 +119562,7 @@ function flush(why){
         if(names[i].indexOf('_gcApplySync') === 0){ dropped++; continue; }          /* the next pull carries the current cloud */
         if(redrawFromDisk(names[i], job.fn)){ refreshed++; continue; }              /* drawn from disk, a moment later */
       }
-      try{ job.fn.apply(window, job.args); n++; }catch(e){}
+      try{ job.fn.apply(window, freshArgs(names[i], job.args)); n++; }catch(e){}
     }
   } finally { flushing = false; }
   if(n || refreshed || dropped){
@@ -132993,6 +133093,7 @@ var RULES = {
      its payment rows; a paid invoice with none counts its amount */
   collected: function(iv){
     var a=amtOf(iv), p=iv.payments||[];
+    var _mf=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if(_mf) return _mf.got(iv);   /* patch MONEYFLOW: the one rule, shared with the customer portal and the server (/onesource-core.js) */
     if(p.length) return p.reduce(function(s,x){ return s+n2(x.amount!=null?x.amount:x.amt); },0);
     if(low(iv.status)==='paid' || iv.paid===true) return a;
     /* patch ACCT-4: a partial payment kept on the invoice itself (amountPaid / QuickBooks open balance) */
@@ -133003,8 +133104,11 @@ var RULES = {
     return 0;
   },
   /* payments with their dates (cash basis) */
+  /* patch MONEYFLOW: what is still owed on one invoice: 0 when it is marked paid; an overpaid one is a credit (below 0) */
+  owed: function(iv){ var _mf=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); return _mf ? r2(_mf.balance(iv)-_mf.overpaid(iv)) : r2(amtOf(iv)-RULES.collected(iv)); },
   receipts: function(iv){
     var a=amtOf(iv), p=iv.payments||[];
+    var _mf=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if(_mf) return _mf.receipts(iv).filter(function(x){ return Math.abs(x.amount)>0.004; }).map(function(x){ return {date:day(x.date||RULES.invDate(iv)), amount:x.amount}; });   /* patch MONEYFLOW */
     if(p.length) return p.map(function(x){ return {date:day(x.date||x.paidDate||iv.paidDate||RULES.invDate(iv)), amount:n2(x.amount!=null?x.amount:x.amt)}; });
     var c=RULES.collected(iv); if(!(Math.abs(c)>0.004)) return [];
     return [{date:day(iv.paidDate||RULES.invDate(iv)), amount:c}];
@@ -133085,7 +133189,7 @@ function computeAR(opt){
   RULES.revenueRows().forEach(function(iv){
     var p=P[iv.pid];
     if(who && !visibleJob(p, who)) return;
-    var billed=amtOf(iv), got=RULES.collected(iv), bal=r2(billed-got);
+    var billed=amtOf(iv), got=RULES.collected(iv), bal=RULES.owed(iv);   /* patch MONEYFLOW */
     if(!(Math.abs(bal)>0.004)) return;     /* an overpaid invoice stays on the list as a credit */
     var due=day(iv.dueDate||iv.due) || day(RULES.invDate(iv)) || t;
     var late=daysBetween(due, t);
@@ -173494,7 +173598,7 @@ var PMK = 'gc_pay_matches';
 var PM = { list: [], at: 0 };
 function invoices(){ var a = arr(crm().invoices); return a.length ? a : arr(crm().invs); }
 function openInv(r){ return r && /client/.test(s(r.type) || 'client') && !/sub/.test(s(r.type)) && !/paid|void|cancel|draft|deleted/.test(low(r.status)) && r.paid !== true && r.deleted !== true; }
-function balOf(r){ if (r.openBalance != null && r.openBalance !== '') return num(r.openBalance); var a = num(r.amt != null ? r.amt : r.amount); var pd = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount); return Math.max(0, a - pd); }
+function balOf(r){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return _mf.balance(r);   /* patch MONEYFLOW */ if (r.openBalance != null && r.openBalance !== '') return num(r.openBalance); var a = num(r.amt != null ? r.amt : r.amount); var pd = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount); return Math.max(0, a - pd); }
 var REGC = null;   /* the register is only in window._crm once the money screens loaded it: else the cloud copy */
 function regList(){ var a = crm().gcAcctRegister; return Array.isArray(a) ? arr(a) : arr(REGC); }
 /* APPLAG: every 90 s this read the whole register (~400 KB) from the cloud when the money screens had not loaded it — on the
@@ -173580,6 +173684,8 @@ function confirmPayment(m){
   W._setInvoices(function(list){ return (list || []).map(function(r){ if (!r || String(r.id) !== m.invId) return r;
     var y = Object.assign({}, r, { payments: arr(r.payments).concat([{ id: m.regId, amt: m.amt, date: m.date, method: 'bank deposit', by: by, at: at, source: 'match' }]), updatedAt: at });
     if (full) { y.status = 'paid'; y.paid = true; y.paidDate = m.date || today(); y.openBalance = 0; } else { y.openBalance = left; y.status = 'partial'; }
+    var MFx = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null), g = MFx && MFx.withPayment ? MFx.withPayment(r, { id: m.regId, amt: m.amt, date: m.date || today(), method: 'bank deposit', by: by, at: at, source: 'match' }) : null;   /* patch MONEYFLOW: one writer */
+    if (g) { y = Object.assign({}, r, g, { updatedAt: at }); if (full && y.status !== 'paid') { y.status = 'paid'; y.paid = true; y.paidDate = m.date || today(); y.openBalance = 0; } }
     return y; }); });
   /* the register line points at the invoice — patch ACCTFIX2-D1: only when that line IS in the loaded register (a bank-statement
      deposit match has none; an empty / unloaded register is never written back) */
@@ -182078,7 +182184,9 @@ function bookPays(list){
       W._setInvoices(function(L){ return (Array.isArray(L) ? L : []).map(function(x){
         if (!x || String(x.id) !== String(e.invId)) return x;
         var n = Object.assign({}, x); n.onlinePays = arr(x.onlinePays).map(String).concat([String(e.id)]);
-        if (!wasPaid) { if (paid >= amt - 0.01) { n.status = 'paid'; n.paidDate = day; n.partialPaid = undefined; } else { n.status = 'partial'; n.partialPaid = Math.round(paid * 100) / 100; } }
+        var MFx = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null), row = l.filter(function(q){ return q && q.id === pmId; })[0];
+        if (MFx && MFx.withPayment && row) { var y0 = MFx.withLedger(n, l.filter(function(q){ return q !== row; })), g = MFx.withPayment(y0, row); if (y0 !== n) n = Object.assign({}, y0); if (g) Object.assign(n, g); }   /* patch MONEYFLOW: on top of every payment already on the invoice (a check first, then online) — the portal, A/R and the invoice agree */
+        else if (!wasPaid) { if (paid >= amt - 0.01) { n.status = 'paid'; n.paidDate = day; n.partialPaid = undefined; } else { n.status = 'partial'; n.partialPaid = Math.round(paid * 100) / 100; } }
         n.lastPaidDate = day; n.updatedAt = nowIso(); n.updatedBy = 'Customer portal (online payment)'; return n; }); });
       booked.push(e); done[e.id] = nowIso();
     });
@@ -183460,7 +183568,7 @@ function wrapHire(){
    8. 📺 OFFICE TV SCOREBOARD
    ════════════════════════════════════════════════════════════════════════════ */
 function invs(){ var c = crm(); var a = arr(c.invoices); return a.length ? a : arr(c.invs); }
-function paidOf(iv){ var got = num(iv.paidAmt || iv.amountPaid || iv.received); arr(iv.payments).forEach(function(p){ got += num(p && (p.amt || p.amount)); }); if (!got && (iv.paid === true || /^paid$/i.test(s(iv.status)) || s(iv.paidDate))) got = num(iv.amt || iv.amount || iv.total); return got; }
+function paidOf(iv){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf && !(s(iv.paidDate) && !_mf.got(iv))) return _mf.got(iv);   /* patch MONEYFLOW: the one rule */ var got = num(iv.paidAmt || iv.amountPaid || iv.received); arr(iv.payments).forEach(function(p){ got += num(p && (p.amt || p.amount)); }); if (!got && (iv.paid === true || /^paid$/i.test(s(iv.status)) || s(iv.paidDate))) got = num(iv.amt || iv.amount || iv.total); return got; }
 /* patch PMFIELD (owner 11/16: "CLOSE RATE 0% with 54 new leads and 13 jobs going"): a lead that became a job is a WIN (converted / a job
    made from it / stage Won or Sold — the lead list keeps them as "converted", never "Won"), and a lead the clean-up closed as old / stale /
    duplicate / spam / test is not a LOSS (those are archive marks, made all at once — they were counted as 90 days of lost bids).
@@ -211564,7 +211672,7 @@ function jobPL(pid, yr){
   var invoiced = inv.reduce(function(a, x){ return a + (parseFloat(x.amt) || 0); }, 0), paid = inv.filter(function(x){ return low(x.status) === 'paid'; }).reduce(function(a, x){ return a + (parseFloat(x.amt) || 0); }, 0);
   /* patch ACCT-2: the same billed total as the strip (identity, no draft / void / review copies); partial payments count */
   try { if (typeof W._gcJobBilled === 'function') invoiced = +W._gcJobBilled(pid) || 0; } catch (e) {}
-  paid = inv.filter(function(x){ return !/^(draft|void|voided|denied|rejected|cancell?ed|deleted)$/.test(low(x.status)); }).reduce(function(a, x){ var amt = parseFloat(x.amt != null ? x.amt : x.amount) || 0; if (low(x.status) === 'paid' || x.paid === true) return a + amt; var pd = parseFloat(x.amountPaid); if (!isNaN(pd) && pd > 0) return a + Math.min(pd, amt); var ob = parseFloat(x.openBalance); if (!isNaN(ob) && ob >= 0 && ob < amt && /partial/.test(low(x.status))) return a + (amt - ob); return a; }, 0);
+  paid = inv.filter(function(x){ return !/^(draft|void|voided|denied|rejected|cancell?ed|deleted)$/.test(low(x.status)); }).reduce(function(a, x){ var amt = parseFloat(x.amt != null ? x.amt : x.amount) || 0; var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return a + _mf.got(x);   /* patch MONEYFLOW */ if (low(x.status) === 'paid' || x.paid === true) return a + amt; var pd = parseFloat(x.amountPaid); if (!isNaN(pd) && pd > 0) return a + Math.min(pd, amt); var ob = parseFloat(x.openBalance); if (!isNaN(ob) && ob >= 0 && ob < amt && /partial/.test(low(x.status))) return a + (amt - ob); return a; }, 0);
   invoiced = Math.round(invoiced * 100) / 100; paid = Math.round(paid * 100) / 100;
   spent = Math.round(spent * 100) / 100; Object.keys(byCat).forEach(function(k){ byCat[k] = Math.round(byCat[k] * 100) / 100; });   /* patch ACCT-2: cents */
   var profit = Math.round((contract - spent) * 100) / 100;
@@ -258151,7 +258259,9 @@ function recordPay(invId, pay, file, src){
     l.push({ id: rid('PMT-'), type: 'Payment', amount: num(pay.amount), date: s(pay.date) || today(), method: pay.check ? 'Check' : '', checkNo: s(pay.check), note: 'From ' + file, fromDoc: src, by: me(), at: nowIso() });
     all[invId] = l; kvPut('invoicePayments', all);
     var paid = l.reduce(function(t, x){ return t + num(x.amount); }, 0), inv = arr(crm().invoices || crm().invs).filter(function(x){ return String(x.id) === String(invId); })[0] || {};
-    patchInv(invId, function(n){ if (paid >= num(inv.amt) - 0.01) { n.status = 'paid'; n.paidDate = s(pay.date) || today(); } else { n.status = 'partial'; n.partialPaid = paid; } });
+    patchInv(invId, function(n){ var MFx = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null);   /* patch MONEYFLOW: one writer */
+      if (MFx && MFx.withLedger) { var row = l[l.length - 1], y0 = MFx.withLedger(n, l.slice(0, -1)); Object.assign(n, y0 === n ? {} : y0); var g = MFx.withPayment(n, row); if (g) Object.assign(n, g); return; }
+      if (paid >= num(inv.amt) - 0.01) { n.status = 'paid'; n.paidDate = s(pay.date) || today(); } else { n.status = 'partial'; n.partialPaid = paid; } });
     return true;
   });
 }
@@ -275288,9 +275398,10 @@ function payAmt(p){ return num(p && (p.amount != null && p.amount !== '' ? p.amo
 /* what is still owed on one invoice / bill */
 function paidOf(r){
   var p = arr(r && r.payments);
-  if (p.length) return r2(p.reduce(function(a, x){ return a + payAmt(x); }, 0));
+  if (p.length) return r2(p.filter(function(x){ return !/void|bounced|reversed/.test(low(x.status)); }).reduce(function(a, x){ return a + payAmt(x); }, 0));
   if (low(r.status) === 'paid' || r.paid === true) return amtOf(r);
   if (num(r.amountPaid) > 0) return r2(r.amountPaid);
+  if (num(r.partialPaid) > 0) return r2(r.partialPaid);   /* patch MONEYFLOW: the payment ledger / an online payment */
   if (r.openBalance != null && r.openBalance !== '' && isFinite(parseFloat(r.openBalance))) return r2(Math.max(0, amtOf(r) - num(r.openBalance)));
   return 0;
 }
@@ -283894,7 +284005,9 @@ function isLsaLead(l){ var ex = l.leadExtra || {}; return !!(l.lsaCheck || ex.ls
 /* ── money on a job ── */
 function isClientInv(iv){ var t = low(iv.type); if (/sub|supplier|bill|vendor|expense|purchase/.test(t)) return false; return !(iv.sub || iv.subId || iv.supplier); }
 function invAmt(iv){ return num(iv.amt != null ? iv.amt : (iv.amount != null ? iv.amount : iv.total)); }
-function invPaid(iv){ var got = num(iv.paidAmt || iv.amountPaid); arr(iv.payments).forEach(function(p){ got += num(p.amt || p.amount); }); if (!got && (iv.paid === true || /^paid$/i.test(s(iv.status)) || s(iv.paidDate))) got = invAmt(iv); return Math.min(got || 0, invAmt(iv) || got || 0); }
+/* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
+function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
+function invPaid(iv){ var a = invAmt(iv), got = MF().got(iv); if (!got && s(iv.paidDate) && iv.paid !== false) got = a; return Math.min(got || 0, a || got || 0); }
 
 /* D = { leads, projects, invs, expenses, spend:[{channel, month|date, amount, origin}], srcfix:{'l:<id>'|'p:<id>': channel}, users,
          now:'YYYY-MM-DD' (Memphis), basis:'contract'|'invoiced'|'paid', months:12, normSource(fn), isBid(fn), contractOf(fn(p)) } */
@@ -285088,6 +285201,7 @@ function audit(invs, projects, opts){
 /* ── QuickBooks-only cleanup for past jobs (owner 11/19: "make all invoices for past projects match the QuickBooks invoices only") ── */
 function openBal(r){
   if (/^(paid)$/i.test(s(r.status)) || r.paid === true) return 0;
+  var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return _mf.balance(r);   /* patch MONEYFLOW */
   if (r.openBalance != null && r.openBalance !== '') return r2(r.openBalance);
   return r2(num(r.amt) - num(r.amountPaid));
 }
@@ -292415,6 +292529,7 @@ function paidOf(r){
   if (p.length) return r2(p.reduce(function(a, x){ return a + payAmt(x); }, 0));
   if (isPaid(r)) return amtOf(r);
   if (num(r.amountPaid) > 0) return r2(r.amountPaid);
+  if (num(r.partialPaid) > 0) return r2(r.partialPaid);   /* patch MONEYFLOW */
   if (/partial/.test(low(r.status)) && r.openBalance != null && r.openBalance !== '') return r2(Math.max(0, amtOf(r) - num(r.openBalance)));
   return 0;
 }
@@ -293879,9 +293994,10 @@ function amtOf(r){ return num(r && (r.amt != null && r.amt !== '' ? r.amt : r.am
 function payAmt(p){ return num(p && (p.amount != null && p.amount !== '' ? p.amount : p.amt)); }
 function paidOf(r){
   var p = (r && Array.isArray(r.payments) ? r.payments : []).filter(function(x){ return x && typeof x === 'object'; });
-  if (p.length) return r2(p.reduce(function(a, x){ return a + payAmt(x); }, 0));
+  if (p.length) return r2(p.filter(function(x){ return !/void|bounced|reversed/.test(low(x.status)); }).reduce(function(a, x){ return a + payAmt(x); }, 0));
   if (low(r.status) === 'paid' || r.paid === true) return amtOf(r);
   if (num(r.amountPaid) > 0) return r2(r.amountPaid);
+  if (num(r.partialPaid) > 0) return r2(r.partialPaid);   /* patch MONEYFLOW: the payment ledger / an online payment */
   if (r.openBalance != null && r.openBalance !== '' && isFinite(parseFloat(r.openBalance))) return r2(Math.max(0, amtOf(r) - num(r.openBalance)));
   return 0;
 }
@@ -310934,8 +311050,9 @@ function contractOf(p){ var v = 0; ['contractAmount', 'contractAmt', 'contract',
 function invoices(data){ var a = arr(data && data.invoices); return a.length ? a : arr(data && data.invs); }
 function isClientInv(i){ return !!i && i.deleted !== true && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)) && !s(i.subId); }
 function invTotal(i){ return num(i.amount != null ? i.amount : (i.total != null ? i.total : i.amt)); }
-function invPaid(i){ return num(i.paid != null ? i.paid : i.amountPaid) + arr(i.payments).reduce(function(a, p){ return a + num(p.amount); }, 0); }
-function invBal(i){ if (/paid/i.test(s(i.status)) || i.paidInFull === true) return 0; if (i.balance != null && s(i.balance) !== '') return Math.max(0, num(i.balance)); return Math.max(0, invTotal(i) - invPaid(i)); }
+/* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
+function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
+function invBal(i){ return Math.max(0, MF().balance(i)); }
 function invDue(i){ return ymd(i.dueDate || i.due || i.dueOn); }
 function isDraft(i){ return /draft|not\s*sent|unsent/i.test(s(i.status)); }
 function invNo(i){ return s(i.number || i.invNumber || i.num || i.invoiceNumber || i.id); }
@@ -311950,7 +312067,7 @@ function scanRetainage(){
 
 /* ── ⛔ stop work: a draw invoice past its due date on a job still in progress (staff only — nothing goes to the customer) ── */
 function todayStr(){ return s(W.__GC_PT_TODAY__) || ymd(new Date()); }
-function balOf(iv){ var paid = 0; try { if (W._gcLumpSum && W._gcLumpSum.core && W._gcLumpSum.core.paidOf) paid = num(W._gcLumpSum.core.paidOf(iv)); } catch (e) {} paid = Math.max(paid, num(iv.paid) || num(iv.amtPaid) || num(iv.paidAmt) || arr(iv.payments).reduce(function(a, x){ return a + num(x && x.amt != null ? x.amt : x && x.amount); }, 0)); return /^paid$/i.test(s(iv.status)) ? 0 : r2(num(iv.amt) - paid); }
+function balOf(iv){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return _mf.balance(iv);   /* patch MONEYFLOW */ var paid = 0; try { if (W._gcLumpSum && W._gcLumpSum.core && W._gcLumpSum.core.paidOf) paid = num(W._gcLumpSum.core.paidOf(iv)); } catch (e) {} paid = Math.max(paid, num(iv.paid) || num(iv.amtPaid) || num(iv.paidAmt) || arr(iv.payments).reduce(function(a, x){ return a + num(x && x.amt != null ? x.amt : x && x.amount); }, 0)); return /^paid$/i.test(s(iv.status)) ? 0 : r2(num(iv.amt) - paid); }
 function inProgress(p){ return !/complete|closed|done|cancel|lost|dead|archiv/i.test(s(p.status)) && num(p.pct) < 100; }
 function pastDue(p){
   var td = todayStr();
@@ -317910,13 +318027,12 @@ function nextId(p){ var n = 0; arr(p && p.workOrders).forEach(function(w){ var m
 
 /* invoices */
 function isClientInv(i){ var ty = low(i && i.type); return !!i && i.deleted !== true && !/^(sub|supplier|vendor|bill|expense)$/.test(ty) && !/void|deleted|cancel/.test(low(i.status)); }
+/* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
+function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
 function invPaid(i){
   if (!i) return false;
-  if (i.paid === true || i.paidInFull === true || s(i.paidDate)) return true;
-  var st = low(i.status); if (/\bpaid\b/.test(st) && !/unpaid|partial/.test(st)) return true;
-  var amt = num(i.amt != null ? i.amt : (i.amount != null ? i.amount : i.total)), got = num(i.paidAmt || i.amountPaid || i.received);
-  arr(i.payments).forEach(function(x){ got += num(x.amt != null ? x.amt : x.amount); });
-  return amt > 0 && got >= amt - 0.005;
+  if (s(i.paidDate) && i.paid !== false && !arr(i.payments).length && !/unpaid|partial/.test(low(i.status))) return true;
+  return invAmt(i) > 0 ? MF().balance(i) <= 0.005 : MF().paid(i);
 }
 function invAmt(i){ return r2(num(i && (i.amt != null ? i.amt : (i.amount != null ? i.amount : i.total)))); }
 function invsOf(p, w, invoices){ var pid = s(p && p.id); return arr(invoices).filter(function(i){ return isClientInv(i) && s(i.woId) === s(w.id) && s(i.pid || i.projectId || i.jobId) === pid; }); }

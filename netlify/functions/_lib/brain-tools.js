@@ -79,13 +79,8 @@ function isClientInv(r){
 }
 function isSubInv(r){ return /sub|vendor|bill/.test(low(r.type)) || (!s(r.type) && !!(r.sub || r.subId)); }
 function invAmt(r){ return num(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total)); }
-function invPaid(r){ return (/paid/.test(low(r.status)) && !/unpaid|partial/.test(low(r.status))) || r.paidInFull === true || r.paid === true || r.paid === 'True'; }
-function invBal(r){
-  if (invPaid(r)) return 0;
-  if (r.openBalance != null && r.openBalance !== '') return num(r.openBalance);
-  if (r.balance != null && r.balance !== '') return num(r.balance);
-  return Math.max(0, invAmt(r) - num(r.amountPaid || r.paidAmount || (typeof r.paid === 'number' ? r.paid : 0)));
-}
+function invPaid(r){ return require('../../../onesource-core.js').inv.paid(r); }   /* patch MONEYFLOW: the one paid / owed rule */
+function invBal(r){ return require('../../../onesource-core.js').inv.balance(r); }
 function invDue(r){ return ymd(r.dueDate || r.due) || (ymd(r.date) ? addDays(ymd(r.date), 30) : ''); }
 function invDate(r){ return ymd(r.date || r.invDate || r.created || r.sentAt); }
 function paidDate(r){ return ymd(r.paidDate || r.payDate || r.paidAt) || (invPaid(r) ? invDate(r) : ''); }
