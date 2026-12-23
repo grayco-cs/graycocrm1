@@ -47,7 +47,7 @@ window.gcDocHead = function(){
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0F1D2F">
 <link rel="manifest" href="/portal.webmanifest"><link rel="apple-touch-icon" href="/portal-icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GrayCo"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><!-- patch GCP -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: data: blob:; frame-src https: blob:; connect-src 'self' https://ieeonhpfahmwwecizdut.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: data: blob:; frame-src 'self' https: blob:; connect-src 'self' https://ieeonhpfahmwwecizdut.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>GrayCo Portal</title>
 <style>
 :root{--navy:#0F1D2F;--navy2:#1A3A5F;--line:#22344D;--gold:#D4A017;--goldDk:#8A5A00;--goldBg:#FCF0CF;--bg:#F6F3EC;--ink:#14202E;--mute:#55626F;--soft:#C9D3DF;--card:#FFFFFF;--rule:#EFEAE0;--edge:#E2DCCD;--green:#1D5E2C;--greenBg:#E3F1E6}
@@ -845,6 +845,7 @@ function loadView(){
     if (PAYRET && !PAYRET_SEEN && !(V.show && V.show.pay === false)) { PAYRET_SEEN = true; TAB = 'pay'; payReturn(); }   /* patch PORTALPAY */
     if (PREVIEW && !$('pvbar')) document.querySelector('.wrap').insertBefore(h('div', { class: 'pvbar', id: 'pvbar', text: 'Preview — exactly what the customer sees. Opening it here does not count as the customer opening it.' }), $('main'));   /* patch INSP */
     document.title = (j.name ? j.name + ' — ' : '') + 'GrayCo Portal';
+    D3 = null; if (V.design3d) loadD3(PID);   /* patch PORTAL3D */
     draw();
     setTimeout(loadPhotos, 1500);
     loadMsgs(false);
@@ -952,6 +953,34 @@ function infoCard(){
     h('dl', { class: 'info' }, [h('dt', { text: 'Name' }), h('dd', { text: c.name || '—' }), h('dt', { text: 'Address' }), h('dd', { text: c.address || '—' }),
       h('dt', { text: 'Phone' }), h('dd', { text: c.phone || '—' }), h('dt', { text: 'Email' }), h('dd', { text: c.email || '—' })]),
     h('div', { class: 'muted' }, ['Something wrong? ', h('a', { href: 'tel:9015850944', text: 'Call us to change it' }), ' — ' + OFFICE + '.']), reachBlock()]);
+}
+/* ── patch PORTAL3D (owner 12/23): the 3D DESIGN — "3d designs should be in portal if there is one made. If there isn't one don't show the button".
+   One button per design: an attached page the customer turns (it runs in a closed box: /design3d-view.js), a PDF, a picture, or the plan
+   builder model (walls, rooms and finishes only). The server says what there is; nothing there = nothing on the page. ── */
+var D3 = null, D3AT = 0;
+function loadD3(pid){
+  api('design').then(function(r){ if (PID !== pid || !V) return; V.design3d = false; D3 = r.data && r.data.ok && Array.isArray(r.data.items) && r.data.items.length ? r.data.items : null; D3AT = Date.now();
+    var old = $('gcD3'), c = D3 && d3Card(); if (old) { if (c) old.replaceWith(c); else old.remove(); } }, function(){});   /* put in its waiting place: Home is not drawn again under the customer's hands */
+}
+function d3Open(x){
+  window.GCDesign3D.open({ kind: x.kind, title: x.title, lang: LANG, load: function(){
+    return post(FN, Object.assign({ action: 'design', op: 'open', id: x.id }, PREVIEW ? { preview: true } : { projectId: PID || undefined }), cred()).then(function(r){
+      if (r.data && r.data.ok) return r.data; var e = new Error('design ' + r.status); e.plain = LANG === 'es' ? '' : r.data && r.data.error; throw e; }); } });
+}
+function d3Card(){
+  if (!D3 && V && V.design3d) return h('section', { id: 'gcD3', hidden: true });   /* its place, unseen until the list is here */
+  if (!D3 || !D3.length) return null; var es = LANG === 'es', one = D3.length === 1;
+  var say = { html: es ? 'Gírelo y véalo por todos lados' : 'Turn it and look around', model: es ? 'Gírelo, acérquese o camine adentro' : 'Turn it, zoom in or walk inside', pdf: 'PDF', image: es ? 'Imagen' : 'Picture' };
+  return h('section', { class: 'card', id: 'gcD3' }, [h('h2', { text: es ? 'Su diseño 3D' : 'Your 3D design' })].concat(D3.map(function(x){
+    var kids = [h('span', { 'aria-hidden': 'true', style: 'color:#D4A017;font-size:22px', text: '🧊' }),
+      h('span', { style: 'flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left' }, [h('span', { style: 'overflow-wrap:anywhere', text: one ? (es ? 'Ver su diseño 3D' : 'See your 3D design') : (x.kind === 'model' ? (es ? 'Modelo 3D' : '3D model') : x.title) }), h('span', { class: 'muted', style: 'color:#C9D3DF', text: say[x.kind] || '' })]),
+      h('span', { 'aria-hidden': 'true', style: 'color:#D4A017;font-size:20px', text: '›' })];
+    var st = 'justify-content:flex-start;min-height:56px;margin-top:8px;text-decoration:none';
+    if (x.kind === 'pdf') return h('a', { class: 'cc btn navy', style: st, 'data-d3': x.id, 'data-d3-kind': 'pdf', href: x.url, target: '_blank', rel: 'noopener noreferrer', on: { click: function(ev){
+      if (Date.now() - D3AT > 50 * 60e3) { ev.preventDefault(); d3Open(x); }   /* the link is good for an hour: an older page asks for a fresh one */
+      else if (window.GCAppOpen.app()) { ev.preventDefault(); window.GCAppOpen.sheet(x.url, x.title); } } } }, kids);
+    return h('button', { type: 'button', class: 'cc btn navy', style: st, 'data-d3': x.id, 'data-d3-kind': x.kind, on: { click: function(){ d3Open(x); } } }, kids);
+  })));
 }
 function photosButton(){
   return h('button', { type: 'button', class: 'cc btn navy', id: 'gp-open', style: 'justify-content:flex-start;min-height:56px', on: { click: function(){ go('photos'); } } }, [
@@ -1146,6 +1175,7 @@ function home(){
   if (nq) ec = [nq].concat(ec);
   var sc = V.insurance ? null : schedCard();   /* patch PORTALSEE: 📅 Your schedule at the top */
   var woc = woCard(); if (woc) ed = [woc].concat(ed);   /* patch ACCTJOB: 🧰 Work orders (an account's running list) */
+  var d3c = d3Card(); if (d3c) ed = ed.concat([d3c]);   /* patch PORTAL3D: 🧊 Your 3D design, before the updates */
   if (wide()) return [sc, ownPwCard()].concat(ec, V.insurance ? tr0 : (ch ? [ch] : []).concat(icd ? [icd] : [], pmc ? [pmc] : []), ed, [updates(), logsCard(), photosButton(), reviewCard()]);   /* PORTALDEF: + 📒 Daily log */   /* patch INSPECT2: + icd */
   return [sc, ownPwCard()].concat(ec, tr0, ed, [updates(), logsCard(), pmCard(), superCard(), photosButton(), reviewCard(), infoCard()]);   /* PORTALSEE: + 👷 Superintendent */   /* PORTALDEF: + 📒 Daily log */
 }
@@ -2676,6 +2706,7 @@ window._gcPortalWt = { reload: load, data: function(){ return D; } };
 </script>
 <script>document.addEventListener("DOMContentLoaded",function(){try{window.GCLegal&&window.GCLegal.boot({base:""})}catch(e){}});</script>   <!-- LEGAL2-patch -->
 <script src="/portal-plus.js" defer></script>
+<script src="/design3d-view.js" defer></script>   <!-- patch PORTAL3D: the window a 3D design opens in -->
 <script src="/portal-home.js" defer></script>
 <script src="/portal-needs.js" defer></script>
 <script src="/portal-welcome.js" defer></script>   <!-- patch PORTALWELCOME: 👋 Welcome to your GrayCo portal (worded by customer kind) -->

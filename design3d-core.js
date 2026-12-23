@@ -1,0 +1,106 @@
+/* design3d-core.js — patch PORTAL3D (owner 12/23): "3d designs should be in portal if there is one made … If there isn't one don't show the
+   button". ONE set of rules, read by the portal server (netlify/functions/portal.js), the portal page and the CRM (tools/portal3d_crm.js):
+     · an ATTACHED design = a document of the job (projectDocs) with design3d { on, at, by } — an .html page, a PDF or a picture;
+     · a PLAN BUILDER design = a saved plan (gc_kv gc_pb_plans) of the job or of the lead it came from;
+     · which of them a customer sees, and the model with everything a customer must not get taken off (forCustomer: an allow-list — walls,
+       rooms, doors, windows, fixtures, roofs and their finishes; never a price, quantity, note, name, reading, damage mark or takeoff).
+   An automatic draft (the ⚡ auto takeoff's model, a plan no signed-in person saved) is never a design by itself (personMade). */
+(function(root, make){ if (typeof module === 'object' && module.exports) module.exports = make(); else root.GCDesign3DCore = make(); })(typeof self !== 'undefined' ? self : this, function(){
+'use strict';
+var MAX_MB = 40;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function ext(n){ var m = /\.([a-z0-9]{1,8})$/i.exec(s(n)); return m ? m[1].toLowerCase() : ''; }
+
+/* ── attached files ── */
+function kindOf(d){
+  var t = s(d && (d.type || d.mime)).toLowerCase(), e = ext(d && d.ref) || ext(d && d.name), e2 = ext(d && d.name);
+  if (/html/.test(t) || /^html?$/.test(e) || /^html?$/.test(e2)) return 'html';
+  if (/pdf/.test(t) || e === 'pdf') return 'pdf';
+  if (/^image\/(png|jpe?g|webp|gif)/.test(t) || /^(png|jpe?g|webp|gif)$/.test(e)) return 'image';
+  return '';
+}
+function isDesign(d){ return !!(d && d.design3d && typeof d.design3d === 'object'); }
+function docOn(d){ return isDesign(d) && d.design3d.on === true && d.deleted !== true && !!s(d.ref) && !!kindOf(d); }
+function tooBig(bytes){ return +bytes > MAX_MB * 1048576 ? 'This file is ' + Math.round(+bytes / 1048576) + ' MB. The limit is ' + MAX_MB + ' MB. Save a smaller one from the design program and try again.' : ''; }
+function title(d){ var n = s(d && d.design3d && d.design3d.title) || s(d && d.name).replace(/\.[a-z0-9]{1,8}$/i, '').replace(/[_]+/g, ' ').trim(); return n.slice(0, 80) || '3D design'; }
+/* a page that was saved with its files beside it (a texture, a script, a model) cannot show them here: which ones */
+function missingParts(html){
+  var out = [], seen = {}, re = /<(?:script|img|link|source|model-viewer|iframe)\b[^>]*?\s(?:src|href)\s*=\s*["']([^"']+)["']/gi, m, t = String(html || '').replace(/<!--[\s\S]*?-->/g, '');
+  while ((m = re.exec(t)) && out.length < 6) { var u = s(m[1]); if (!u || /^([a-z][a-z0-9+.-]*:|\/\/|#|\$|\{)/i.test(u) || seen[u] || u.length > 200) continue; seen[u] = 1; out.push(u.split(/[?#]/)[0].split('/').pop() || u); }
+  return out;
+}
+
+/* ── plan builder plans ── */
+function drawn(P){ return arr(P && P.levels).some(function(l){ return arr(l && l.walls).length >= 3 || arr(l && l.rooms).some(function(r){ return arr(r && r.points).length >= 3; }); }); }
+function isAuto(x){ var P = x && x.data || {}; return /^auto[_-]/i.test(s(x && x.id)) || /^auto[_-]/i.test(s(P.id)) || !!P.autoTakeoff || !!(x && x.autoTakeoff); }
+function usable(x){ return !!(x && s(x.id) && x.archived !== true && x.deleted !== true && drawn(x.data)); }
+function personMade(x){ return usable(x) && !isAuto(x) && !!s(x.by) && !/^(system|auto|automatic|robot)\b/i.test(s(x.by)); }
+function when(x){ return s(x && (x.updatedAt || x.savedAt)); }
+function newest(l){ return l.slice().sort(function(a, b){ return when(a) < when(b) ? 1 : -1; })[0] || null; }
+/* the job's plans: its own, and those of the lead(s) it came from (ids = [job id, lead ids…]) */
+function plansOf(plans, ids){ var w = {}; arr(ids).forEach(function(i){ if (s(i)) w[s(i)] = 1; }); return arr(plans).filter(function(x){ return usable(x) && w[s(x.pid)]; }); }
+/* job.design3dPlan: { mode: 'off' } = taken off the portal; { mode: 'on', id } = a person put this plan on the portal; nothing = automatic:
+   the newest plan a person saved (never an automatic draft), except on a job where we are the sub (gc) — there a person puts it on */
+function pick(job, plans, ids, o){
+  var c = job && job.design3dPlan && typeof job.design3dPlan === 'object' ? job.design3dPlan : {}, L = plansOf(plans, ids);
+  var made = newest(L.filter(personMade)), any = made || newest(L);
+  if (c.mode === 'off') return { plan: null, last: L.filter(function(x){ return s(x.id) === s(c.id); })[0] || any, why: 'off' };
+  if (c.mode === 'on') { var hit = L.filter(function(x){ return s(x.id) === s(c.id); })[0]; if (hit) return { plan: hit, last: hit, why: 'on' }; }
+  if (!any) return { plan: null, last: null, why: 'none' };
+  if (!made) return { plan: null, last: any, why: 'draft' };
+  if (o && o.gc) return { plan: null, last: made, why: 'gc' };
+  return { plan: made, last: made, why: 'auto' };
+}
+/* is it worth reading the (big) plans list for this job? A plan sent to the CRM always makes / keeps an estimate that names it, and a
+   person's own pick names it too. A hint only: whose plan it is is decided by the plan's own job (plansOf). */
+function mayHave(job, estimates, ids){
+  var c = job && job.design3dPlan || {}; if (c.mode === 'off') return false; if (c.mode === 'on') return true;
+  var w = {}; arr(ids).forEach(function(i){ if (s(i)) w[s(i)] = 1; });
+  return arr(estimates).some(function(e){ return e && (s(e.fromPlan) || s(e.source) === 'planbuilder') && (w[s(e.pid)] || w[s(e.jobId)] || w[s(e.leadId)]); });
+}
+
+/* ── what a customer's screen gets of a plan ── */
+var ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+function id(v){ v = s(v); return ID.test(v) ? v : ''; }
+function num(v){ v = +v; return isFinite(v) ? Math.round(v * 1e4) / 1e4 : undefined; }
+function pt(p){ return { x: num(p && p.x) || 0, y: num(p && p.y) || 0 }; }
+var SHAPE = {
+  walls: { id: ['id', 'finishIn', 'finishOut'], num: ['thickness', 'height'], flag: ['exterior'], pt: ['a', 'b'] },
+  openings: { id: ['id', 'wallId', 'productId', 'type', 'hinge'], num: ['t', 'width', 'height', 'sill'], flag: ['flip'] },
+  rooms: { id: ['id', 'floorId', 'wallFinishId', 'ceilingId', 'borderId', 'copingId', 'poolTileId'], num: ['height', 'borderWidth', 'depth'], flag: ['baseboard', 'outdoor'], pts: ['points'] },
+  items: { id: ['id', 'productId', 'type'], num: ['x', 'y', 'w', 'd', 'h', 'rot', 'elev'], color: ['color'] },
+  roofs: { id: ['id', 'levelId', 'materialId', 'style', 'ridge'], num: ['x', 'y', 'w', 'd', 'pitch', 'overhang', 'parapet', 'layers'] }
+};
+function take(o, S){
+  var r = {};
+  arr(S.id).forEach(function(k){ if (o[k] != null && o[k] !== '') { var v = id(o[k]); if (v) r[k] = v; } });
+  arr(S.num).forEach(function(k){ if (o[k] != null && o[k] !== '') { var v = num(o[k]); if (v !== undefined) r[k] = v; } });
+  arr(S.flag).forEach(function(k){ if (o[k] != null) r[k] = o[k] === true; });
+  arr(S.color).forEach(function(k){ if (/^#[0-9a-f]{3,8}$/i.test(s(o[k]))) r[k] = s(o[k]); });
+  arr(S.pt).forEach(function(k){ r[k] = pt(o[k]); });
+  arr(S.pts).forEach(function(k){ r[k] = arr(o[k]).slice(0, 400).map(pt); });
+  if (/^(new|existing|demo)$/.test(s(o.phase))) r.phase = s(o.phase);
+  return r;
+}
+function list(l, S, max){ return arr(l).filter(function(x){ return x && typeof x === 'object'; }).slice(0, max || 4000).map(function(x){ return take(x, S); }); }
+var DRESS_ID = /^(accentId|finId|canopyId|capId|curbId|drivewayId|walkId|bedId|lawnId|shrubId|treeId)$/, DRESS_FLAG = /^(site|canopy|fins|accent)$/;
+function forCustomer(P, o){
+  P = P || {}; var set = P.settings || {}, D = set.dress || {}, dress = {};
+  Object.keys(D).forEach(function(k){ if (DRESS_ID.test(k) && id(D[k])) dress[k] = id(D[k]); else if (DRESS_FLAG.test(k)) dress[k] = D[k] === true; else if (k === 'parapet') dress[k] = num(D[k]) || 0; });
+  dress.sign = false;   /* the sign's words come from the plan's own name: nothing typed on the plan goes out */
+  return {
+    schema: 1, type: id(P.type), name: '', client: '',
+    levels: arr(P.levels).slice(0, 12).map(function(l){
+      l = l || {}; var r = { id: id(l.id), name: '', elevation: num(l.elevation) || 0, height: num(l.height) || 9 };
+      r.walls = list(l.walls, SHAPE.walls); r.openings = list(l.openings, SHAPE.openings); r.items = list(l.items, SHAPE.items);
+      r.rooms = arr(l.rooms).filter(Boolean).slice(0, 1000).map(function(x){ var y = take(x, SHAPE.rooms); y.name = /deck/i.test(s(x.name)) ? 'Deck' : ''; return y; });
+      return r;
+    }),
+    roofs: list(P.roofs, SHAPE.roofs, 200),
+    settings: { exteriorFinishId: id(set.exteriorFinishId), ceilingFinishId: id(set.ceilingFinishId), dress: dress }
+  };
+}
+return { MAX_MB: MAX_MB, kindOf: kindOf, isDesign: isDesign, docOn: docOn, tooBig: tooBig, title: title, missingParts: missingParts, drawn: drawn, isAuto: isAuto, personMade: personMade,
+  plansOf: plansOf, pick: pick, mayHave: mayHave, forCustomer: forCustomer };
+});

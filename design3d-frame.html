@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>3D design</title></head><body>
+<!-- patch PORTAL3D: the closed box an attached 3D design (an .html file) runs in. design3d-view.js puts this page in an iframe with
+     sandbox="allow-scripts allow-pointer-lock" (never allow-same-origin) and _headers gives the same sandbox even when it is opened by
+     itself, so what runs here has no address, no sign-in, no storage and no cookie of GrayCo's. Opened by itself it shows nothing: the
+     design comes once, from the page around it. -->
+<script>
+(function(){
+'use strict';
+if (window.parent === window) return;
+/* a page that keeps a setting asks for storage, which a closed box does not have: a small one that forgets */
+function mem(){ var m = {}; return { getItem: function(k){ k = String(k); return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; }, setItem: function(k, v){ m[String(k)] = String(v); }, removeItem: function(k){ delete m[String(k)]; },
+  clear: function(){ m = {}; }, key: function(i){ return Object.keys(m)[i] || null; }, get length(){ return Object.keys(m).length; } }; }
+['localStorage', 'sessionStorage'].forEach(function(k){ var ok = false; try { ok = !!window[k]; } catch (e) {} if (!ok) try { Object.defineProperty(window, k, { configurable: true, value: mem() }); } catch (e) {} });
+try { document.cookie; } catch (e) { try { Object.defineProperty(document, 'cookie', { configurable: true, get: function(){ return ''; }, set: function(){} }); } catch (x) {} }
+var up = window.parent, got = false;
+window.addEventListener('message', function(e){
+  if (got || e.source !== up || !e.data || typeof e.data.gc3dHtml !== 'string') return; got = true;
+  document.open(); document.write(e.data.gc3dHtml); document.close();
+  up.postMessage({ gc3d: 'shown' }, '*');
+});
+up.postMessage({ gc3d: 'ready' }, '*');
+})();
+</script></body></html>

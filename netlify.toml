@@ -645,6 +645,98 @@
   status = 200
   force = true
 
+# patch PORTAL3D: the customer's 3D design — its window, the closed box an attached page runs in, and PlanBuilder's 3D view (by name: the price
+# list, the systems and the takeoff files are not on this host; catalog-look.js is the looks-only product list)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/design3d-view.js"
+  to = "/design3d-view.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/design3d-frame.html"
+  to = "/design3d-frame.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/design3d-model.html"
+  to = "/design3d-model.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/view3d.js"
+  to = "/planbuilder/js/view3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/look.js"
+  to = "/planbuilder/js/look.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/geom.js"
+  to = "/planbuilder/js/geom.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/model.js"
+  to = "/planbuilder/js/model.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/water.js"
+  to = "/planbuilder/js/water.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/surfaces.js"
+  to = "/planbuilder/js/surfaces.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/studio3d.js"
+  to = "/planbuilder/js/studio3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/fixtures3d.js"
+  to = "/planbuilder/js/fixtures3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/dress.js"
+  to = "/planbuilder/js/dress.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/dress3d.js"
+  to = "/planbuilder/js/dress3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/catalog-look.js"
+  to = "/planbuilder/js/catalog-look.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/vendor/*"
+  to = "/planbuilder/vendor/:splat"
+  status = 200
+  force = true
+
 # patch PORTALAPP: portal.html loads portal-needs.js too — without this rule the portal host answered it with the page
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-needs.js"
