@@ -162,8 +162,8 @@ async function publish(post){
   const st = status(), out = {};
   const meta = nets.filter(function(n){ return AYR_NET[n]; });
   if (meta.length && env('AYRSHARE_API_KEY')) {
-    const groups = {}; meta.forEach(function(n){ (groups[capOf(n)] = groups[capOf(n)] || []).push(n); });
-    for (const cap of Object.keys(groups)) Object.assign(out, await postAyrshare(cap, s(post.imageUrl), groups[cap], s(post.videoUrl), post.imageUrls));
+    const groups = {}; meta.forEach(function(n){ const pic = n === 'gbp' && s(post.videoUrl) && s(post.imageUrl) ? 'p' : 'a', k = pic + capOf(n); (groups[k] = groups[k] || []).push(n); });   /* patch HOLVID: Google Business takes no video — it gets the picture */
+    for (const k of Object.keys(groups)) Object.assign(out, await postAyrshare(k.slice(1), s(post.imageUrl), groups[k], k[0] === 'p' ? '' : s(post.videoUrl), post.imageUrls));
   } else {
     for (const n of meta) {
       const caption = capOf(n);
