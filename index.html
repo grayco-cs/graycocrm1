@@ -17873,7 +17873,7 @@ var _subOwed=Ba.filter(function(i){return i.type==="sub"&&i.status!=="paid"&&i.s
 var _subPaid=Ba.filter(function(i){return i.type==="sub"&&i.status==="paid"}).reduce(function(a,i){return a+(parseFloat(i.amt)||0)},0);
 /* 33.129 (audit): job costs counted once (a sub bill is not the invoice AND its expense), overhead is not a job cost */
 var _exp=(window._gcSpendTotal?window._gcSpendTotal({includeUnassigned:false,jobsOnly:true}):Ea.filter(function(x){return x.status!=="denied"&&!x._fromSub&&!x.subInvId}).reduce(function(a,x){return a+Math.abs(parseFloat(x.amt)||0)},0));
-if(window._gcYearMoney){var _YM=window._gcYearMoney;_tc=_YM.contracted(Wt,_year);_billed=_YM.billed(Ba,_year);_paid=_YM.collected(Ba,_year);_exp=_YM.costs(_year);}/* patch YEARMONEY */
+if(window._gcYearMoney){var _YM=window._gcYearMoney;_tc=_YM.contracted(Wt,_year);_billed=_YM.billed(Ba,_year);_paid=_YM.collected(Ba,_year);_exp=_YM.costs(_year);try{clearTimeout(window.__gcDvT);window.__gcDvT=(window.__GC_NATIVE_SETTIMEOUT__||window.setTimeout).call(window,function(){try{window._gcDashViews&&window._gcDashViews.paint(false);}catch(e){}},80);}catch(_e){}}/* patch YEARMONEY */
 var _cos=hr.filter(function(x){return!/^(declined|denied|rejected|void)$/i.test(String(x.status||""))}).reduce(function(a,x){return a+(parseFloat(x.amt)||0)},0);
 var _pco=hr.filter(function(x){return x.status==="pending"});
 var _gSal=20000;var _gMo=Math.round(_gSal/12);var _gBi=Math.round(_gSal/26);

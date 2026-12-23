@@ -249,6 +249,8 @@ rep("""            val=window._gcUnionMerge(key, cloud, val);
             try{ if(window._gcScope && window._gcScope.same(key, val))""")
 # dashboard tabs (tools/dashviews.js)
 rep('function balance(i){ var b = num(', 'function balance(i){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return Math.max(0, _mf.balance(i));   /* patch MONEYFLOW: a refund on a paid invoice is not money owed */\n  var b = num(')
+# the Dashboard: the tab numbers under the tiles are redrawn with the tiles (their timer waits while a form is open: two different "Collected")
+rep("_paid=_YM.collected(Ba,_year);_exp=_YM.costs(_year);}", "_paid=_YM.collected(Ba,_year);_exp=_YM.costs(_year);try{clearTimeout(window.__gcDvT);window.__gcDvT=(window.__GC_NATIVE_SETTIMEOUT__||window.setTimeout).call(window,function(){try{window._gcDashViews&&window._gcDashViews.paint(false);}catch(e){}},80);}catch(_e){}}")
 # ── writers: every way a payment is recorded writes the same fields ──────
 # the type box started on "Deductible", so every payment typed in was filed as a deductible
 i0=t.index("window.gcPaymentLedger = {"); k=t.rfind("'<option value=\"Deductible\">Deductible</option>',",0,i0); assert k>0; t=t[:k]+"'<option value=\"Payment\">Payment</option>',"+t[k:]
