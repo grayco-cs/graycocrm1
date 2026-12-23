@@ -186,7 +186,7 @@ function saveExps(fn){
     list = list.map(function(e){ var n = e && fn(e); return n || e; });
     try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
     return Promise.resolve(W.idbSet ? W.idbSet('expenses', list) : null).then(null, function(){}).then(function(){
-      try { if (W._setExpenses) W._setExpenses(list); } catch (e) {}
+      try { if (W._gcHerOwnNow) W._gcHerOwnNow(); if (W._setExpenses) W._setExpenses(list); } catch (e) {}
       try { if (W._crm) W._crm.expenses = list; } catch (e) {}
       try { if (W._gcPushAll) W._gcPushAll(); } catch (e) {}
       later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);

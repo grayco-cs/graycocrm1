@@ -99,7 +99,7 @@ function savePays(map){
 function setInvs(list){
   manual(true);
   return Promise.resolve(W.idbSet ? W.idbSet('invs', list) : null).then(function(){
-    try { if (W._gcApplySync) W._gcApplySync('invs', list); } catch (e) {}
+    try { if (W._gcHerOwnNow) W._gcHerOwnNow(); if (W._gcApplySync) W._gcApplySync('invs', list); } catch (e) {}
     try { if (W._setInvoices) W._setInvoices(list.slice()); } catch (e) {}
     try { if (W._crm) { W._crm.invoices = list; if (Array.isArray(W._crm.invs)) W._crm.invs = list; } } catch (e) {}
     try { if (W._supaUpsert) W._supaUpsert('invs', list); } catch (e) {}

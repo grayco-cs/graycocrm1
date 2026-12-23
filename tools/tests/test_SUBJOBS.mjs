@@ -265,6 +265,7 @@ jl = await homeJobs();
 ok('B3 …and Lakeside Office left the sub\'s portal', Array.isArray(jl) && !jl.includes(J3.id) && jl.includes(J1.id), jl);
 /* re-adding revives the same row */
 await A.ev(() => window._gcSubJobs.addToJob('PJ3', 'SUBzedd1', 'Drywall'));
+await HN.waitFor(A, pid => (window._crm.projects.find(x => x.id === pid).subs || []).some(r => r.subId === 'SUBzedd1' && r.status === 'Awarded'), J3.id, 8000);   /* the page redraws a moment after the save */
 const rv = await A.ev(pid => (window._crm.projects.find(x => x.id === pid).subs || []).filter(r => r.subId === 'SUBzedd1'), J3.id);
 ok('B3 adding them back revives the same row (no duplicate; the removal kept in removedLog)', rv.length === 1 && rv[0].status === 'Awarded' && !rv[0].removedAt && rv[0].removedLog.length === 1, rv);
 

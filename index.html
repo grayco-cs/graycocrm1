@@ -153269,7 +153269,7 @@ W._gcAppLeadsView = appViewAL;
 W._gcAppLeadOk = function(l, u){ try { return appOkAL(l, u); } catch (e) { return true; } };
 W._gcAppLeadRule = function(u){ return appViewAL() ? ruleAL(u) : 'desk'; };
 W._gcAppLeadKey = function(){ try { return appViewAL() ? 'app:' + ruleAL() : 'desk'; } catch (e) { return ''; } };
-W._gcAppLeadItemOk = function(g){ try { if (!appViewAL()) return true; var id = itemLeadId(g); if (!id) return true; var l = leadAL(id); return !l || appOkAL(l); } catch (e) { return true; } };
+W._gcAppLeadItemOk = function(g){ try { if (!appViewAL() || (g && g.rec && g.rec.kind === 'pmbidreview')) return true; /* patch AUTOP8 */ var id = itemLeadId(g); if (!id) return true; var l = leadAL(id); return !l || appOkAL(l); } catch (e) { return true; } };
 W._gcAppSchedOk = function(x){ try { if (!appViewAL() || !x) return true; var l = schedLeadAL(x); return !l || !isBid(l) || appOkAL(l); } catch (e) { return true; } };
 W._gcAppLeadNote = function(){
   try {
@@ -159983,7 +159983,7 @@ function build(){
 /* patch LEADBADGE: what the To-Do menu number counts -- the open to-dos (not waiting on others) that have no tab of their
    own: an approval is counted on Approvals, a lead / bid line on Leads, a message on Messages (they stay on the page) */
 function leadItem(g){
-  if (!g) return false;
+  if (!g || (g.rec && g.rec.kind === 'pmbidreview')) return false;   /* patch AUTOP8: the bid review stays on the To-Do */
   if (g.src === 'lead' || g.roll === 'lead-miss' || s(g.thing) === 'roll|lead-miss') return true;
   if (/(^|[|:])(lead|leadmiss|leadin|lead-inbox)[|:]/i.test(s(g.thing) + ' ' + s(g.key))) return true;
   var r = g.rec; if (r && (r.leadId || /^lead inbox$/i.test(s(r.source)) || /^lead/i.test(s(r.kind)))) return true;
@@ -196673,6 +196673,7 @@ function drawerHtml0(l){
     + (pl.links.length ? pl.links.map(function(x){ return '<div class="row"><a target="_blank" rel="noopener" href="' + esc(x.url) + '" style="font-weight:700">🔗 ' + esc(s(x.label || x.board) || 'Plans — open link') + ' ↗</a>' + (x.why ? '<span class="note">' + esc(x.why) + '</span>' : x.stored ? '<span class="note">also stored in the CRM</span>' : '') + '</div>'; }).join('') : '')
     + (!pl.files.length && !pl.links.length ? '<div class="note">No plans yet.</div>' : '')
     + '<div class="row"><input type="text" data-d="planurl" placeholder="Paste a plans link (planroom, Dropbox, county site…)" style="flex:1"><button type="button" class="b" data-d="addplan">Add link</button></div>'
+    + (W._gcAutoTakeoff && !/^marketing/i.test(s(W._gcRP && W._gcRP.role ? W._gcRP.role() : '')) ? '<div class="row"><button type="button" class="b" data-d="takeoff">⚡ Takeoff, scope & 3D</button><span class="note">Priority 8–10 runs by itself when plans arrive.</span></div>' : '')   /* patch AUTOP8 */
     + '<div class="note">Plans that come with an e-mail or as a plain PDF link are stored in the CRM. When a site needs a sign-in, the link is kept here.</div></section>'
     /* sub bid portal */
     + '<section><h4>🏗 Sub bid portal</h4>'
@@ -196940,6 +196941,7 @@ function drawerClick(ev){
     }, function(e){ SC.err = s(e && e.message); openDrawer(l.id); });
     return;
   }
+  if (k === 'takeoff') { if (W._gcAutoTakeoff) W._gcAutoTakeoff.open(l.id, { title: '⚡ ' + (s(l.name || l.title) || 'Lead'), tab: ':scope' }); return; }   /* patch AUTOP8 */
   if (k === 'openest') { var es = estimateFor(l); if (es && typeof W._gcOpenEstimate === 'function') { try { W._gcOpenEstimate(es.id); return; } catch (x) {} } goView('estimates'); return; }
   if (k === 'estimates') { goView('estimates'); return; }
   if (k === 'convert') {
@@ -271753,7 +271755,7 @@ function addToJob(pid, c){
     if (!hit) return false;
     try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('sub added to a job'); } catch (e) {}
     return Promise.resolve(W.idbSet ? W.idbSet('projects', out) : null).then(function(){
-      try { if (W._setProjects) W._setProjects(out.slice()); } catch (e) {}
+      try { if (W._gcHerOwnNow) W._gcHerOwnNow(); if (W._setProjects) W._setProjects(out.slice()); } catch (e) {}
       try { if (W._crm) W._crm.projects = out; } catch (e) {}
       try { var f = W._supaUpsertNow || W._supaUpsert; if (f) f('projects', out); } catch (e) {}
       later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 2000);
@@ -277525,7 +277527,7 @@ function add(pairs){
     if (!n) return 0;
     try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('subs confirmed on jobs'); } catch (e) {}
     return Promise.resolve(W.idbSet ? W.idbSet('projects', outL) : null).then(function(){
-      try { if (W._setProjects) W._setProjects(outL.slice()); } catch (e) {}
+      try { if (W._gcHerOwnNow) W._gcHerOwnNow(); if (W._setProjects) W._setProjects(outL.slice()); } catch (e) {}
       try { if (W._crm) W._crm.projects = outL; } catch (e) {}
       try { var f = W._supaUpsertNow || W._supaUpsert; if (f) f('projects', outL); } catch (e) {}
       ST.call(W, function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} sweep(); }, 2000);
@@ -339160,7 +339162,7 @@ try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My 
 <script src="qarchive-ui.js" defer></script>   <!-- patch QARCHIVE: ⚙ Admin → 🗄 Quarterly archive, job archive line, Restore file / job -->
 <script src="arch90-core.js" defer></script><script src="arch90-ui.js" defer></script>   <!-- patch ARCH90 (__GC_PATCH_ARCH90__): 📦 90-day archive file — archived 90+ days → one verified ZIP, ✅ I saved it → deleted after 30 days (↩ Cancel), restore by SHA-256 (the Owner) -->
 <script src="phonetext-core.js"></script>
-<script src="phonetext.js" defer></script>   <!-- patch PHONETEXT --> phone links: 📞 Call · 💬 Text from GrayCo number · 📋 Copy
+<script src="phonetext.js" defer></script>   <!-- patch PHONETEXT: phone links: 📞 Call · 💬 Text from GrayCo number · 📋 Copy -->
 <script src="postfilesmodal.js" defer></script>   <!-- patch POSTFILESMODAL: 📄 Post job files is a real centered pop-up (Esc / backdrop / ✕) -->   <!-- patch FILEDL: job file rows open / download whatever their record shape -->
 <script src="cupload.js" defer></script>   <!-- patch CUPLOAD: Projects list 📄 Upload → file picker → Contracts → read the amount → confirm -->
 <script id="gc-patch-jobtop4">
@@ -345238,7 +345240,7 @@ function saveExpense(r){
     list = list.concat([exp]);
     try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
     return Promise.resolve(W.idbSet ? W.idbSet('expenses', list) : null).then(null, function(){}).then(function(){
-      try { if (W._setExpenses) W._setExpenses(list); } catch (e) {}
+      try { if (W._gcHerOwnNow) W._gcHerOwnNow(); if (W._setExpenses) W._setExpenses(list); } catch (e) {}
       try { if (W._crm) W._crm.expenses = list; } catch (e) {}
       try { if (W._gcPushAll) W._gcPushAll(); } catch (e) {}
       later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
@@ -345601,7 +345603,7 @@ function saveExps(fn){
     list = list.map(function(e){ var n = e && fn(e); return n || e; });
     try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
     return Promise.resolve(W.idbSet ? W.idbSet('expenses', list) : null).then(null, function(){}).then(function(){
-      try { if (W._setExpenses) W._setExpenses(list); } catch (e) {}
+      try { if (W._gcHerOwnNow) W._gcHerOwnNow(); if (W._setExpenses) W._setExpenses(list); } catch (e) {}
       try { if (W._crm) W._crm.expenses = list; } catch (e) {}
       try { if (W._gcPushAll) W._gcPushAll(); } catch (e) {}
       later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);

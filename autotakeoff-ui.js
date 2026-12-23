@@ -32,7 +32,7 @@ function fn(body){
 }
 function toast(m){ try { if (typeof W._gcToast === 'function') return W._gcToast(m); } catch (e) {} var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.setAttribute('role', 'status'); t.textContent = m;
   t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1000090;background:#1d1f23;color:#fff;padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.3)'; D.body.appendChild(t); NST(function(){ t.remove(); }, 3800); }
-function staffish(){ try { var r = low(typeof W._gcRoleOf === 'function' ? W._gcRoleOf() : (W._gcRP && W._gcRP.role && W._gcRP.role())); return !/^marketing|^customer|^sub\b/.test(r); } catch (e) { return true; } }
+function staffish(){ try { var r = low((W._gcRP && W._gcRP.role && W._gcRP.role()) || (typeof W._gcRoleOf === 'function' ? W._gcRoleOf() : '')); return !/^marketing|^customer|^sub\b/.test(r); } catch (e) { return true; } }
 
 var TR = { framing: 'Framing', drywall: 'Drywall', insulation: 'Insulation', paint: 'Paint', flooring: 'Flooring', trim: 'Base & trim', doors: 'Doors', windows: 'Windows', ceilings: 'ACT ceilings', concrete: 'Concrete', plumbing: 'Plumbing', hvac: 'HVAC', electrical: 'Electrical', fire: 'Fire protection', site: 'Site', specialties: 'Specialties', casework: 'Casework & tops', stairs: 'Stairs & decks', gc: 'General conditions', metal: 'Metal building', masonry: 'CMU / masonry', eifs: 'EIFS' };   /* + ESTFIX5 */
 var S = { rec: {}, can: {}, score: {}, busy: {}, prog: {}, open: null, tab: '', queueAt: 0 };
@@ -213,7 +213,7 @@ var CSS = '#gc-at-card{margin:8px 0;background:#fff;border:1px solid #e2e5e8;bor
  + '#gc-at-panel .fl{margin:0;padding-left:18px;font-size:12px;color:#8a4b00}#gc-at-panel .muted{color:#6b7280;font-size:12px}#gc-at-panel .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
  + '#gc-at-panel .rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}#gc-at-panel .rules label{display:grid;gap:3px;font-size:12px;color:#4b5563}#gc-at-panel .rules input{border:1px solid #d5d9dd;border-radius:6px;padding:5px 7px;font:inherit}'
  + '#gc-at-panel .big{font-size:22px;font-weight:800}#gc-at-3d{position:fixed;inset:0;z-index:1000060;background:#0e0f12}#gc-at-3d iframe{border:0;width:100%;height:100%}#gc-at-3d .x{position:absolute;top:calc(6px + env(safe-area-inset-top,0px));right:12px;z-index:2;border:1px solid rgba(255,255,255,.18);background:rgba(24,25,29,.8);color:#eee;border-radius:10px;padding:6px 12px;cursor:pointer;font:600 13px Inter,Arial,sans-serif}'
- + '@media (max-width:640px){#gc-at-panel .sh{width:100%}#gc-at-panel td.q input{width:70px}}';
+ + '@media (max-width:640px){#gc-at-panel .sh{width:100%}#gc-at-panel td.q input{width:70px}#gc-at-panel .tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}#gc-at-panel .tabs button{flex:none}#gc-at-panel .top .tag.int{display:none}}';
 function css(){ if (D.getElementById('gc-at-css')) return; var st = D.createElement('style'); st.id = 'gc-at-css'; st.textContent = CSS; D.head.appendChild(st); }
 function cardHtml(jobId){
   var st = statusOf(jobId), r = S.rec[jobId], m3 = r && r.model3d, p = S.prog[jobId] || { f: 0 };

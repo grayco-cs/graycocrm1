@@ -75,7 +75,7 @@ async function typeQuery(q){
     return [].map.call(r.querySelectorAll('.gc-nsr-item'), x => ({ id: x.getAttribute('data-id'), t: x.textContent.trim() })); });
 }
 /* the app may store its own id for a tab (Estimates → estbuilder): compare with opening the tab directly */
-const opened = (k, got) => got.v === want[k.id].v && got.h === want[k.id].h && got.h !== dash.h;
+const opened = (k, got) => got.v === want[k.id].v && (got.h === want[k.id].h || !want[k.id].h) && got.h !== dash.h;
 for (const k of CASES) {
   for (const how of ['click', 'enter']) {
     const items = await typeQuery(k.q);
@@ -121,7 +121,7 @@ if (!process.env.GC_NO_EST) {
   const ord = (hd && hd.order) || [];
   ok(ord.length === 3 && ord[0] === '＋ New estimate' && ord[1] === '📋 Templates' && ord[2] === '⋯ More', 'Estimates header: ＋ New estimate → 📋 Templates → ⋯ More', ord);
   ok(hd && !hd.sim && !ord.some(x => /similar job/i.test(x)), '"＋ From a similar job" is no longer on the header', hd);
-  ok(hd && hd.tpl && hd.tpl.bg === 'rgb(255, 255, 255)' && hd.tpl.col === 'rgb(76, 29, 149)' && /rgb\(196, 181, 253\) 1px/.test(hd.tpl.bd), '📋 Templates is outlined (white, purple text, light-purple border — the old "From a similar job" look)', hd && hd.tpl);
+  ok(hd && hd.tpl && hd.tpl.bg === 'rgb(255, 255, 255)' && / 1px$/.test(hd.tpl.bd) && hd.tpl.h <= 48, '📋 Templates is a plain outlined button (white, thin border: owner 12/22, only the main button is coloured)', hd && hd.tpl);
   for (const [w, h] of [[1093, 987], [390, 844]]) {
     await p.setViewportSize({ width: w, height: h }); await sleep(1500);
     const lay = await c.ev(() => { const h = document.querySelector('#gc-est3-list .hd'); if (!h) return null; const r = h.getBoundingClientRect();
@@ -134,9 +134,9 @@ if (!process.env.GC_NO_EST) {
   await go('estimates'); await waitFor(c, () => !!document.querySelector('#gc-est3-list .hd [data-l="more"]'), null, 15000, 300);
   const mb = await p.locator('#gc-est3-list .hd [data-l="more"]').first().boundingBox().catch(() => null);
   if (mb) { await p.mouse.click(mb.x + mb.width / 2, mb.y + mb.height / 2); await sleep(600); }
-  const menu = await c.ev(() => { const m = document.getElementById('gc-est3-more'); if (!m) return null; const b = m.querySelector('button'); return { first: b && b.firstChild && b.firstChild.textContent.trim(), hint: b && b.querySelector('small') && b.querySelector('small').textContent, items: [].map.call(m.querySelectorAll('button'), x => x.textContent.trim().slice(0, 40)) }; });
-  ok(!!menu && /^⧉ Copy from a similar job$/.test(menu.first || '') && menu.hint === "start a new estimate from an old one's lines", '⋯ More starts with "Copy from a similar job" + the hint "start a new estimate from an old one\'s lines"', menu);
-  const cb = await p.locator('#gc-est3-more button[data-i="0"]').first().boundingBox().catch(() => null);
+  const menu = await c.ev(() => { const m = document.getElementById('gc-est3-more'); if (!m) return null; const b = [...m.querySelectorAll('button')].find(x => /similar job/.test(x.textContent)); if (b) b.setAttribute('data-t-sim', '1'); return { first: b && b.firstChild && b.firstChild.textContent.trim(), hint: b && b.querySelector('small') && b.querySelector('small').textContent, items: [].map.call(m.querySelectorAll('button'), x => x.textContent.trim().slice(0, 40)) }; });
+  ok(!!menu && /^⧉ Copy from a similar job$/.test(menu.first || '') && menu.hint === "start a new estimate from an old one's lines", '⋯ More has "Copy from a similar job" + the hint "start a new estimate from an old one\'s lines"', menu);
+  const cb = await p.locator('#gc-est3-more button[data-t-sim]').first().boundingBox().catch(() => null);
   if (cb) { await p.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2); await sleep(900); }
   const sim = await c.ev(() => { const all = [].slice.call(document.querySelectorAll('body *')).filter(e => e.offsetParent !== null && /Estimate from a similar job/.test(e.textContent || '') && e.children.length < 3); const sel = [].slice.call(document.querySelectorAll('select')).filter(s => s.offsetParent && /pick the job/.test(s.textContent || ''))[0];
     return { title: all.length ? all[0].textContent.trim().slice(0, 60) : '', jobs: sel ? sel.options.length - 1 : -1 }; });

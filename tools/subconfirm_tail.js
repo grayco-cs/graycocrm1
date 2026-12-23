@@ -68,7 +68,7 @@ function add(pairs){
     if (!n) return 0;
     try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('subs confirmed on jobs'); } catch (e) {}
     return Promise.resolve(W.idbSet ? W.idbSet('projects', outL) : null).then(function(){
-      try { if (W._setProjects) W._setProjects(outL.slice()); } catch (e) {}
+      try { if (W._gcHerOwnNow) W._gcHerOwnNow(); if (W._setProjects) W._setProjects(outL.slice()); } catch (e) {}
       try { if (W._crm) W._crm.projects = outL; } catch (e) {}
       try { var f = W._supaUpsertNow || W._supaUpsert; if (f) f('projects', outL); } catch (e) {}
       ST.call(W, function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} sweep(); }, 2000);

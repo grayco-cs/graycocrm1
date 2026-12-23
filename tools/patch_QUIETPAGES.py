@@ -8,6 +8,7 @@ here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
 R = [('own1209.js', "      var shown = ran.filter(function(x){ return !x.ok || (x.r &&", "      var shown = ran.filter(function(x){ return x.ok && (x.r &&"),
      ('own1209.js', "      /* the note only when something changed (or could not run): a run that found nothing is in the history only */", "      /* the note only when something changed: a run that found nothing, or could not run, is in the history only (patch QUIETPAGES) */"),
      ('leadsrc2_tail.js', "    var onAp = false; try { onAp = (localStorage.getItem('grayco_view') || '') === 'approvals'; } catch (e) {}\n    if (onAp) { if (el) el.remove(); return; }", "    var onAp = false; try { onAp = (localStorage.getItem('grayco_view') || '') !== 'leads'; } catch (e) {}   /* patch QUIETPAGES: the Leads page only */\n    if (onAp) { if (el) el.remove(); return; }")]
+R += [('patch_PHONETEXT', '<!-- patch PHONETEXT --> phone links: 📞 Call · 💬 Text from GrayCo number · 📋 Copy', '<!-- patch PHONETEXT: phone links: 📞 Call · 💬 Text from GrayCo number · 📋 Copy -->')]   # 3. this note was printed at the bottom of every page
 n = 0
 for f in ['index.html', 'own1209.js', 'leadsrc2_tail.js']:
     p = os.path.join(root if f == 'index.html' else here, f); t = open(p, encoding='utf-8', newline='').read(); k = 0

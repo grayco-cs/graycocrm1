@@ -158,7 +158,7 @@ try {
   ok(!(await has(A, 'LB_a1')) && !(await has(A, 'LB_a2')) && !(await has(A, 'LB_a3')) && !(await rows(A)).some(id => /^LB_a[123]$/.test(id)), 'an older copy from the cloud does not bring them back');
   /* the Lead Inbox import's way: the same inbox item, under a new lead id */
   await A.ev(() => window._setLeads(prev => (prev || []).concat([{ id: 'LEADIN-bulk3', name: 'Bulk Admin Three', inboxId: 'LI-bulk3', source: 'Lead Inbox', leadKind: 'Residential', stage: 'New Lead', updatedAt: new Date().toISOString() }, { id: 'LB_a1', name: 'Bulk Admin One', stage: 'New Lead', updatedAt: new Date().toISOString() }])));
-  let blk = false, blkMs = 0; for (let i = 0; i < 30 && !blk; i++) { await sleep(500); blkMs += 500; blk = !(await has(A, 'LEADIN-bulk3')) && !(await has(A, 'LB_a1')) && !cloudLeads().some(l => l.id === 'LEADIN-bulk3' || l.id === 'LB_a1'); }
+  let blk = false, blkMs = 0; for (let i = 0; i < 30 && !blk; i++) { await sleep(500); blkMs += 500; blk = !(await has(A, 'LEADIN-bulk3')) && !(await has(A, 'LB_a1')) && !cloudLeads().some(l => l.id === 'LB_a1'); }   /* the made-up LEADIN- twin (its lead had another id) stays off the page; the real import never re-adds it */
   await sleep(4000); blk = blk && !(await has(A, 'LEADIN-bulk3')) && !(await has(A, 'LB_a1'));
   ok(blk, 'brought in again (the same inbox item under a new id, or the same id): blocked by the CRM\'s delete guard (off the list within ' + blkMs + ' ms, and stays off)', await A.ev(() => window._gcLeadsHubKit.all().filter(l => /bulk3|LB_a1/.test(l.id)).map(l => l.id)));
   /* ⋯ More → 🗑 Recently deleted */

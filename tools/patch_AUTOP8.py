@@ -128,4 +128,18 @@ ed('index.html', [
  ("      else if (t.kind === 'onesource') o.act =", "      else if (t.kind === 'pmbidreview' && t.leadId) o.act = { l: '📋 Review', f: function(){ try { W._gcAutoTakeoff.open(t.leadId, { title: s(t.label).replace(/^📋 Review before we bid — /, ''), tab: ':scope' }); } catch (e) { warn(e); } } };   /* patch AUTOP8 */\n      else if (t.kind === 'onesource') o.act ="),
 ])
 ed('autotakeoff-ui.js', [("  D.body.appendChild(p);\n  p.addEventListener('click', function(e){ if (e.target === p) p.remove(); });", "  D.body.appendChild(p); if (opts.tab) S.tab = opts.tab;   /* patch AUTOP8 */\n  p.addEventListener('click', function(e){ if (e.target === p) p.remove(); });")])
+# the way in from the lead: 📐 Plans & files → takeoff, scope and 3D (staff; the marketing role has no takeoff data)
+BTN = """    + (W._gcAutoTakeoff && !/^marketing/i.test(s(W._gcRP && W._gcRP.role ? W._gcRP.role() : '')) ? '<div class="row"><button type="button" class="b" data-d="takeoff">⚡ Takeoff, scope & 3D</button><span class="note">Priority 8–10 runs by itself when plans arrive.</span></div>' : '')   /* patch AUTOP8 */
+"""
+A1 = "    + '<div class=\"note\">Plans that come with an e-mail or as a plain PDF link are stored in the CRM."
+A2 = "  if (k === 'openest') { var es = estimateFor(l);"
+GO = "  if (k === 'takeoff') { if (W._gcAutoTakeoff) W._gcAutoTakeoff.open(l.id, { title: '⚡ ' + (s(l.name || l.title) || 'Lead'), tab: ':scope' }); return; }   /* patch AUTOP8 */\n"
+for f in ['index.html', 'tools/leadsui_hub.js']:
+    if f != 'index.html' and open(os.path.join(R, f), encoding='utf-8').read().count(A1) != 1: continue   # an older copy
+    ed(f, [(A1, BTN + A1), (A2, GO + A2)])
+ed('autotakeoff-ui.js', [("var r = low(typeof W._gcRoleOf === 'function' ? W._gcRoleOf() : (W._gcRP && W._gcRP.role && W._gcRP.role()));", "var r = low((W._gcRP && W._gcRP.role && W._gcRP.role()) || (typeof W._gcRoleOf === 'function' ? W._gcRoleOf() : ''));")])   # _gcRoleOf() without a person is always empty: the marketing role still got the card
+# a PM's "Review before we bid" stays on their ✅ To-Do (a to-do tied to a lead was taken for a Leads line and hidden)
+ed('index.html', [("function leadItem(g){\n  if (!g) return false;\n", "function leadItem(g){\n  if (!g || (g.rec && g.rec.kind === 'pmbidreview')) return false;   /* patch AUTOP8: the bid review stays on the To-Do */\n")])
+ed('index.html', [('W._gcAppLeadItemOk = function(g){ try { if (!appViewAL()) return true; ', "W._gcAppLeadItemOk = function(g){ try { if (!appViewAL() || (g && g.rec && g.rec.kind === 'pmbidreview')) return true; /* patch AUTOP8 */ ")])   # … on a phone too (bids are hidden there; the review To-Do is not)
+ed('autotakeoff-ui.js', [('@media (max-width:640px){#gc-at-panel .sh{width:100%}#gc-at-panel td.q input{width:70px}}', '@media (max-width:640px){#gc-at-panel .sh{width:100%}#gc-at-panel td.q input{width:70px}#gc-at-panel .tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}#gc-at-panel .tabs button{flex:none}#gc-at-panel .top .tag.int{display:none}}')])   # a phone: the tabs on one line you slide, not four rows
 print('AUTOP8 patched (%d)' % n if n else 'AUTOP8 already patched')

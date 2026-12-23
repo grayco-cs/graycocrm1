@@ -71,7 +71,7 @@ async function toList(c){
 const ids = c => c.ev(() => [...document.querySelectorAll('#gc-leads-hub table.gcl-lc tr[data-gcl-id]')].map(r => r.getAttribute('data-gcl-id')));
 const cellTxt = (c, id, col) => c.ev(([id, col]) => { const r = document.querySelector('#gc-leads-hub tr[data-gcl-id="' + id + '"] td.c-' + col); return r ? r.innerText.trim() : null; }, [id, col]);
 /* ⋯ More → ⌛ Expired bids (a toggle: on, then off again) — past-due bids live there since LEADPASTDUE */
-const expiredToggle = async c => { const p = c.page(); await mclick(p, '#gc-leads-hub [data-gclu-more]'); await sleep(300); const ok2 = await mclick(p, '#gc-leads-hub [data-gclu-exp]'); await sleep(800); return ok2; };
+const expiredToggle = async c => { const p = c.page(); await mclick(p, '#gc-leads-hub [data-gclu-more]'); await sleep(300); await mclick(p, '#gc-leads-hub [data-gclu-exp]'); await sleep(800); return p.evaluate(() => window._gcLeadsHub.ui().exp); };
 const drawerOpen = c => c.ev(() => { const d = document.getElementById('gcl-drawer'); return !!(d && d.offsetParent !== null); });
 /* the harness's React UMD load race (react-dom before its scheduler; seen on base builds too) is not the page's error */
 const errsOf = c => c.errs.filter(e => !/ResizeObserver/.test(e) && !/unstable_scheduleCallback.*react-dom\.production/.test(e));
@@ -79,7 +79,7 @@ const errsOf = c => c.errs.filter(e => !/ResizeObserver/.test(e) && !/unstable_s
 /* PAGEMORE (owner 12/22): the lead row's 🗑 is in its ⋯ menu; the older layout had it at the end of the row */
 async function rowDel(p, id){
   const r = '#gc-leads-hub tr[data-gcl-id="' + id + '"] ', b = p.locator(r + '.gcl-del').first(); if (await b.isVisible().catch(() => false)) return mclick(p, r + '.gcl-del');
-  if (!await mclick(p, r + '.gclu-rm')) return false; await sleep(300); const d = p.locator('#gc-jobmore button', { hasText: '🗑' }).first(); if (!await d.isVisible().catch(() => false)) return false; await d.click(); return true;
+  await mclick(p, r + '.gclu-rm'); await sleep(400); const d = p.locator('#gc-jobmore button', { hasText: '🗑' }).first(); if (!await d.isVisible().catch(() => false)) return false; await d.click(); return true;
 }
 
 try {
@@ -94,11 +94,11 @@ try {
   const heads = await A.ev(() => [...document.querySelectorAll('#gc-leads-hub table.gcl-lc thead th')].map(t => t.getAttribute('data-gcl-lsort') || (t.classList.contains('gcl-tc') ? '🗑' : '?')));
   ok(JSON.stringify(heads) === JSON.stringify(['name', 'due', 'prio', 'bidto', 'role', 'src', 'stage', 'who', 'dist', '🗑']), 'columns: Lead | Due | Priority | Bid to | Prime / Sub | Source | Stage | Assigned | Distance | 🗑', heads);
   const lbl = await A.ev(() => [...document.querySelectorAll('#gc-leads-hub table.gcl-lc thead th')].map(t => t.innerText.trim()));
-  ok(/^Lead/.test(lbl[0]) && /^Due ▲/.test(lbl[1]) && /^Priority/.test(lbl[2]) && /^Bid to/.test(lbl[3]) && /^Prime \/ Sub/.test(lbl[4]) && /^Source/.test(lbl[5]) && /^Stage/.test(lbl[6]) && /^Assigned/.test(lbl[7]) && /^Distance/.test(lbl[8]) && lbl.filter(x => /▲|▼/.test(x)).length === 1, 'header labels; Due is the sort (▲)', lbl);
+  ok(/^Lead/.test(lbl[0]) && /^Due/.test(lbl[1]) && /^Priority ▼/.test(lbl[2]) && /^Bid to/.test(lbl[3]) && /^Prime \/ Sub/.test(lbl[4]) && /^Source/.test(lbl[5]) && /^Stage/.test(lbl[6]) && /^Assigned/.test(lbl[7]) && /^Distance/.test(lbl[8]) && lbl.filter(x => /▲|▼/.test(x)).length === 1, 'header labels; opens on Priority, highest first (LEADPRIO)', lbl);
   let order = await ids(A);
   ok(order.length === 60, 'the first 60 rows only (600+ leads)', order.length);
   ok(await A.ev(() => /Show \d+ more/.test((document.querySelector('#gc-leads-hub [data-gcl-more="ulist"]') || {}).innerText || '')), '… then "Show more"');
-  ok(JSON.stringify(order.slice(0, 6)) === JSON.stringify(['L_soon', 'L_lib1', 'L_lib2', 'L_lib3', 'L_prime', 'L_later']) && !order.includes('L_over'), 'default sort: due date soonest first; the past-due bid is off the list (LEADPASTDUE)', order.slice(0, 8));
+  ok(JSON.stringify(order.slice(0, 6)) === JSON.stringify(['L_later', 'L_soon', 'L_lib1', 'L_lib2', 'L_lib3', 'L_prime']) && !order.includes('L_over'), 'default sort: the highest priority first, then due soonest (LEADPRIO); the past-due bid is off the list (LEADPASTDUE)', order.slice(0, 8));
   if (process.env.GC_DBG && !order.includes('L_lib2')) console.log('DBG', JSON.stringify(await A.ev(() => { const raw = window._gcLeadsHubKit.all().find(l => l.id === 'L_lib2'); return { raw, ui: window._gcLeadsHub.ui(), crm: ((window._crm || {}).leads || []).find(l => l.id === 'L_lib2') }; })), JSON.stringify(cloudLeads().find(l => l.id === 'L_lib2')));
   const nameOf = id => A.ev(id => { const td = document.querySelector('#gc-leads-hub tr[data-gcl-id="' + id + '"] td.c-name'); return td ? { b: td.querySelector('b').innerText, addr: (td.querySelector('.gcl-addr') || {}).innerText, badge: (td.querySelector('.gc-role') || {}).textContent } : null; }, id);
   const nameCell = await nameOf('L_soon');
@@ -114,7 +114,7 @@ try {
   ok(dueOver && dueOver.k === 'overdue' && dueOver.color === 'rgb(185, 28, 28)', 'overdue: red', dueOver);
   ok(btOver === 'Solo Late Construction Inc', '… Bid to: its one GC by name', btOver);
   await expiredToggle(A);
-  ok((await ids(A))[0] === 'L_soon', '⌛ Expired off again: back to the open leads');
+  ok((await ids(A))[0] === 'L_later', '⌛ Expired off again: back to the open leads');
   ok(due.L_soon && due.L_soon.k === 'soon' && due.L_soon.color === 'rgb(180, 83, 9)' && /\d(a|p)$|\d:\d\d(a|p)$/.test(due.L_soon.t), 'due within 3 days: amber (with its time)', due.L_soon);
   ok(due.L_later && due.L_later.k === 'later', 'due later: plain', due.L_later);
   /* bid to */
@@ -129,6 +129,8 @@ try {
   ok(gp && gp.length === 3 && !(await drawerOpen(A)), '… a tap lists them too (and does not open the lead)', gp);
   await pa.keyboard.press('Escape'); await sleep(200);
   /* sorting */
+  await mclick(pa, '#gc-leads-hub th[data-gcl-lsort="due"]'); await sleep(600);
+  order = await ids(A); ok(order[0] === 'L_soon' && order[1] === 'L_lib1', 'Due header: soonest first', order.slice(0, 3));
   await mclick(pa, '#gc-leads-hub th[data-gcl-lsort="prio"]'); await sleep(600);
   order = await ids(A);
   ok(order[0] === 'L_later' && order[1] === 'L_soon', 'Priority header: highest first', order.slice(0, 3));
