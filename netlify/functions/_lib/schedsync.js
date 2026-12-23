@@ -170,12 +170,12 @@ async function todoDone(core, id, by){
   try { await core.kvListUpdate('gc_office_tasks', function(l){ const i = l.findIndex(function(x){ return x && s(x.id) === id; }); if (i < 0 || l[i].done === true) return null;
     l[i] = Object.assign({}, l[i], { done: true, doneBy: by, doneAt: new Date().toISOString(), updatedAt: new Date().toISOString() }); return { list: l }; }); } catch (e) {}
 }
-async function tellPm(deps, q, p){
+async function tellPm(deps, q, p, texted){
   const at = new Date().toISOString(), out = {};
   let pm = null; try { pm = deps.pmOf(p); } catch (x) {}
   const t = todoFor(q, pm, at);
   try { out.todo = !!(await todoPut(deps.core(), t)); } catch (x) { out.todo = false; }
-  if (pm && pm.email && /@/.test(pm.email)) { try { out.push = await deps.core().pushTo([low(pm.email)], { title: t.label.slice(0, 120), body: (q.reason || t.note.split('\n')[0]).slice(0, 160), tag: t.id }); } catch (x) {} }
+  if (!texted && pm && pm.email && /@/.test(pm.email)) { try { out.push = await deps.core().pushTo([low(pm.email)], { title: t.label.slice(0, 120), body: (q.reason || t.note.split('\n')[0]).slice(0, 160), tag: t.id }); } catch (x) {} }
   return out;
 }
 
@@ -294,7 +294,9 @@ async function customer(p, body, deps){
     from: { date: startOf(row), end: endOf(row) }, to: { date: d, end: addDays(d, span(startOf(row), endOf(row))) }, reason: reason, mode: modeOf(p), key: isKey(row), custVisible: true, at: new Date().toISOString(), status: 'pending' };
   q.flag = flagText(q);
   await deps.kv.kvCas(KEY, function(v){ v = v && typeof v === 'object' && !Array.isArray(v) ? v : { v: 1, list: {} }; v.list = listOf(v); v.list[q.id] = q; return v; });
-  try { await tellPm(deps, q, p); } catch (x) {}
+  /* patch PORTALREPLY: in the job's portal thread and on the PM's phone (his decision posts there too); the To-Do as before */
+  let told = null; try { told = await require('./portalsaid.js').said(p, '📅 Can we move "' + q.title + '" from ' + md(q.from.date) + ' to ' + md(d) + '? ' + reason, {}); } catch (x) {}
+  try { await tellPm(deps, q, p, !!(told && told.pmTold)); } catch (x) {}
   return { ok: true, req: reqOut(q) };
 }
 

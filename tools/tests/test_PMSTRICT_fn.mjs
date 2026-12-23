@@ -38,7 +38,7 @@ const body = async (E) => { const { ok, world, setKv, getKv, SMS, lsaLead, stamp
   await send('"is a job now"', { type: 'lead', nonLead: true, text: 'GrayCo: Quinn Zed is a job now', only: P, mine: P, thread: 'j1' });
   world(); setT(CALL); await alerts(); await SA.staffDirect('9015552003', 'GrayCo: the plan scope is ready', { email: EM.pm, ctx: { type: 'planscope' } });
   ok(pmTexts().length === 0 && bells(EM.pm).length === 1, 'a direct staff notice → no text, a 🔔', { t: pmTexts(), b: bells(EM.pm) });
-  { const PTX = require(path.join(SRC, '_lib/portaltext.js')); ok(typeof PTX._D.team === 'function' && await PTX._D.team(EM.pm) === true && await PTX._D.team(EM.o1) === false, 'a customer portal message: the PM is on the 🔔 side, an owner is not'); }
+  { const PTX = require(path.join(SRC, '_lib/portaltext.js')); ok(typeof PTX._D.team === 'function' && await PTX._D.team(EM.pm) === true && await PTX._D.team(EM.o1) === false, 'a portal message on somebody else\'s job: a PM is on the 🔔 side, an owner is not (the PM who runs the job: a text, owner 12/23, test_PORTALREPLY_fn.mjs)'); }
   console.log('4. emergencies and an admin\'s 📌 follow up');
   await send('an emergency that does not name him', { type: 'lead', emergency: true, text: 'GrayCo: 🚨 emergency', thread: 'e1' });
   world(); setT(CALL); await alerts(); await SA.notify({ type: 'cust', emergency: true, text: 'GrayCo: 🚨 water leak on your job', body: () => 'GrayCo: 🚨 water leak on your job', only: P, mine: P, thread: 'e2' });

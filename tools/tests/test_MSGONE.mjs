@@ -42,7 +42,8 @@ function texts({ body, query, A }){
 H.onFn('texts', texts);
 H.onFn('portal-access', ({ body, A }) => {
   if (body.action === 's-sync') { const u = {}; S.portal.filter(m => m.side === 'them' && !m.read).forEach(m => { u[m.projectId] = { c: (u[m.projectId] || { c: 0 }).c + 1, subs: {}, total: 1, last: m.at }; }); return { ok: true, events: [], unread: u, links: {}, waiting: [], bids: [], codes: [], me: who(A) }; }
-  if (body.action === 's-thread') { const l = S.portal.filter(m => m.projectId === body.projectId && body.party === 'c'); l.forEach(m => { if (m.side === 'them') m.read = true; }); return { ok: true, messages: l.map(m => ({ id: m.id, mine: m.side === 'gc', by: m.by, text: who(A) === APM ? m.text.replace(/\$[\d,]+/g, '—') : m.text, at: m.at, read: m.read, files: [] })) }; }
+  if (body.action === 's-answered') { S.marked = (S.marked || 0) + 1; S.wait = null; return { ok: true, stopped: true }; }
+  if (body.action === 's-thread') { const l = S.portal.filter(m => m.projectId === body.projectId && body.party === 'c'); l.forEach(m => { if (m.side === 'them') m.read = true; }); return { ok: true, waiting: S.wait, messages: l.map(m => ({ id: m.id, mine: m.side === 'gc', by: m.by, text: who(A) === APM ? m.text.replace(/\$[\d,]+/g, '—') : m.text, at: m.at, read: m.read, files: [] })) }; }
   if (body.action === 's-send') { const id = 'Mc' + body.cid; if (S.portal.some(m => m.id === id)) return { ok: true, id, dup: true }; S.portal.push({ id, projectId: body.projectId, party: body.party, side: 'gc', by: who(A), text: body.text, files: body.files, at: new Date().toISOString(), read: false }); return { ok: true, id }; }
   return { ok: true };
 });
@@ -73,6 +74,10 @@ try {
   await write(A, 'Friday at 9 works'); await P.evaluate(() => { const s = document.querySelector('#_jmSend'); s.click(); s.click(); }); await until(() => S.texts.length); await sleep(900);
   ok(S.texts.length === 1 && S.texts[0].to === '9015550100' && S.texts[0].pid === 'P1' && !S.texts[0].manual, 'a double tap on Send sends one text, through the job\'s own text sender', S.texts); t = await th(A);
   ok(/Friday at 9 works/.test(t) && /📱 Text/.test(t) && /✓ Sent/.test(t) && (t.match(/Friday at 9 works/g) || []).length === 1, 'it shows once in the same thread, marked 📱 and ✓ Sent', t);
+  /* PORTALREPLY (owner 12/23): nobody has answered the customer's portal message: since when, and one button that stops the reminders */
+  S.wait = { since: ago(200), n: 2 }; await openJob(A, 'P1'); t = await th(A);
+  ok(/2 portal messages wait for an answer since/.test(t) && await A.ev(() => { const x = document.querySelector('[data-mo="answered"]'); return !!x && x.getBoundingClientRect().height >= 43.5; }), 'an unanswered portal message says since when, with a 44 px "No reply needed"', t.slice(-200)); await A.ev(() => document.querySelector('[data-mo="answered"]').scrollIntoView({ block: 'center' })); await shot(A, 'phone_wait');
+  await tapB(A, '[data-mo="answered"]'); await until(() => S.marked); await sleep(500); ok(S.marked === 1 && !/wait for an answer/.test(await th(A)), 'one tap: marked, the line is gone', S.marked);
   /* 3. team note, and words written for the team never slip to the customer */
   await tapB(A, '[data-mo-way="team"]'); b = await box(A); ok(b.send === 'Send to the team' && /customer never sees/i.test(b.say), '👥 Team says plainly who sees it', b); await shot(A, 'phone_team');
   await write(A, 'He is slow to pay, careful'); await tapB(A, '[data-mo-way="text"]');

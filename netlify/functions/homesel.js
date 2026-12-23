@@ -198,6 +198,7 @@ async function staff(action, body, who){
   }
   if (action === 'staff-reply') {
     const id = HS.okId(body.requestId), text = clip(body.text, 800), at = nowIso(); if (!text) return { status: 400, out: { ok: false, error: 'Type the answer.' } };
+    try { await require('./_lib/portalsaid.js').answered(Object.keys(houseJobs(J.data, J.p)), 'answered in 🏠 Home record'); } catch (e) {}   /* patch PORTALREPLY */
     return done(await updHome(J.p, function(h){ const o = h.requests.find(function(x){ return x.id === id; }); if (!o) return false; h.requests = HS.mergeList(h.requests, [Object.assign({}, o, { thread: arr(o.thread).concat([{ kind: 'staff', by: by, text: text, at: at }]).slice(-60), updatedAt: at })]); return id; }));
   }
   return { status: 400, out: { ok: false, error: 'Bad request' } };
@@ -254,7 +255,7 @@ async function customer(action, body, row, event){
     const id = HS.okId(body.requestId), text = clip(body.text, 800); if (text.length < 2) return { status: 400, out: { ok: false, error: 'Type your question.' } };
     let req = null;
     const r = await updHome(p, function(h){ const q = h.requests.find(function(x){ return x.id === id && !x.archived; }); if (!q) return false; req = q; h.requests = HS.mergeList(h.requests, [Object.assign({}, q, { thread: arr(q.thread).concat([{ kind: 'customer', by: name, text: text, at: at }]).slice(-60), updatedAt: at })]); return id; });
-    if (r.ok && req) { try { await postQuestion(data, p, req, text, name); } catch (e) {} }
+    if (r.ok && req) { try { await postQuestion(data, p, req, text, name); } catch (e) {} try { await require('./_lib/portalsaid.js').said(p, '🏠 About “' + clip(req.title, 80) + '”: ' + text, { by: name }); } catch (e) {} }   /* patch PORTALREPLY: + the PM's phone */
     return after(r);
   }
   return { status: 400, out: { ok: false, error: 'Bad request' } };
