@@ -22,7 +22,7 @@ const later = c => c.ev(() => { const b = [...document.querySelectorAll('button'
 async function estimate(c, who){
   const got = await H.waitFor(c, id => { const p = (window._crm.projects || []).find(x => x.id === id); return !!p && /tan color/.test(String(p.notes)); }, J.id, 60000);
   ok(got, who + ': the texted note is in the job\'s notes', await c.ev(id => (window._crm.projects.find(x => x.id === id) || {}).notes, J.id));
-  await c.ev(id => window._gcQuickEst.open({ pid: id }), J.id); await H.sleep(1500);
+  await c.ev(id => window._gcQuickEst.open({ pid: id }), J.id); await H.waitFor(c, () => !!document.querySelector('#gc-qe [data-gcjn-ref]'), null, 8000); await H.sleep(500);
   const n = await c.ev(() => { const d = document.querySelector('#gc-qe [data-gcjn]'); if (!d) return null; const r = d.getBoundingClientRect(), a = d.querySelector('a'); return { t: d.innerText, open: d.open, w: r.width, vw: innerWidth, over: d.scrollWidth > d.clientWidth + 1, href: a && a.href, inputs: d.querySelectorAll('input,textarea').length, ph: d.querySelectorAll('[data-gcjn-ref]').length }; });
   ok(n && n.open && /Notes on this job/.test(n.t), who + ': the estimate shows "Notes on this job"', n);
   ok(n && /roof leak over the kitchen, two layers of shingles/.test(n.t) && /tan color/.test(n.t) && /Owen Admin/.test(n.t), who + ': what was texted, with who and when', n && n.t);

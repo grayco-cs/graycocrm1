@@ -148773,7 +148773,7 @@ window._gcPhotos = {
   work: function(){ kick(0); },
   stuck: function(){ return iall('queue').then(function(a){ return a.filter(function(x){ return x && x.state === 'stuck'; }).map(function(x){ var r = PH.map[x.recId] || {}; return { qid: x.qid, recId: x.recId, jobId: s(r.jobId), name: x.name, size: x.blob ? x.blob.size : 0, tries: x.tries || 0, err: x.err || '' }; }); }); },   /*PHONEFILE*/
   retryStuck: function(qid){ return iget('queue', qid).then(function(x){ if (!x) return false; x.state = 'new'; x.tries = 0; x.nextAt = 0; x.err = ''; return iput('queue', x).then(function(){ kick(100); return true; }); }); },
-  discardStuck: function(qid){ return iget('queue', qid).then(function(x){ if (!x) return false; return idel('queue', qid).then(function(){ var r = PH.map[x.recId]; if (r) return PH.save(Object.assign({}, r, { deleted: true, archived: true, archivedAt: nowIso(), archivedWhy: 'could not be saved from this phone' })); }).then(function(){ queueCount(); emit(KEY_PH); return true; }); }); }, render: function(){ renderMain(); }, records: function(){ return PH.all(); }, messages: function(){ return CH.all(); }, ccLoad: ccLoad, state: S,
+  discardStuck: function(qid){ return iget('queue', qid).then(function(x){ if (!x) return false; return idel('queue', qid).then(function(){ var r = PH.map[x.recId]; if (r) return PH.save(Object.assign({}, r, { deleted: true, archived: true, archivedAt: nowIso(), archivedWhy: 'could not be saved from this phone' })); }).then(function(){ queueCount(); emit(KEY_PH); return true; }); }); }, render: function(){ renderMain(); }, records: function(){ return PH.all(); }, pullPhotos: function(){ return PH.load().then(function(){ return PH.pull(); }); } /* patch TEXTJOB */, messages: function(){ return CH.all(); }, ccLoad: ccLoad, state: S,
   unread: { job: function(id){ return unreadIn(threadJob(id)); }, mentions: unreadMentions, activity: activityUnread, dms: unreadDmsTotal },
   status: function(){ return iall('queue').then(function(q){ return { queue: q.length, queueItems: q.map(function(x){ return { qid: x.qid, state: x.state, tries: x.tries, err: x.err || '' }; }), photos: PH.all().length, messages: CH.all().length,
     dirty: { photos: PH.dirty, chat: CH.dirty }, lastPush: { photos: PH.lastPush, chat: CH.lastPush }, errors: { photos: PH.err, chat: CH.err, queue: qerr }, companyCam: ccOn(), realtime: rt.ok }; }); }
@@ -189221,6 +189221,8 @@ function listMore(anchor){
 }
 function newOrOpenTab(t){ goTab(); intent(); whenReady(function(){ try { W.sw(t, D.querySelector('.tab[onclick*="\'' + t + '\'"]')); } catch (e) { warn(e); } }); }
 
+/* patch TEXTJOB: the job / lead of the open estimate, also before its first save */
+function noteOf(){ var r = curRec() || {}, m = M.sess || {}; return { pid: s(r.pid) || s(m.pid), leadId: s(r.leadId) || s(m.leadId) }; }
 /* the builder's bar (patch RP's #gc-est-bar) */
 function paintBar(){
   var b = D.getElementById('gc-est-bar'); if (!b || view() !== 'estbuilder') return;
@@ -189242,7 +189244,7 @@ function paintBar(){
   var pw = D.getElementById('gc-est3-pw'); if (pw) { var t2 = M.pushPending ? 'Price log: saving…' : (M.pushedAt && Date.now() - M.pushedAt < 15000 ? 'Price log saved ✓' : ''); if (pw.textContent !== t2) pw.textContent = t2; }
   decorateLines();
   try { if (W._gcEstSimple) W._gcEstSimple.paint(); } catch (e) { warn(e); }   /* patch ESTSIMPLE */
-  try { if (W._gcJobNotes) W._gcJobNotes.paintBuilder(curRec()); } catch (e) { warn(e); }   /* patch TEXTJOB: 📝 Notes on this job */
+  try { if (W._gcJobNotes) W._gcJobNotes.paintBuilder(noteOf()); } catch (e) { warn(e); }   /* patch TEXTJOB: 📝 Notes on this job */
 }
 /* ⚠️ on a line whose newest price is up more than 5% */
 function decorateLines(){
@@ -249883,17 +249885,14 @@ function textNotes(){
     var leadsL = (W._crm && W._crm.leads) || [], jobOfL = function(id){ var l = leadsL.find(function(x){ return x && s(x.id) === s(id); }); return l && s(l.pid) ? s(l.pid) : ''; };
     var all0 = (Array.isArray(v) ? v : []).filter(function(n){ return n && (n.pid || n.leadId) && n.text && Date.now() - Date.parse(n.at || 0) < 14 * 864e5; }).map(function(n){ return n.pid || !jobOfL(n.leadId) ? n : Object.assign({}, n, { pid: jobOfL(n.leadId) }); });
     var lineL = function(n){ var dt = new Date(n.at); return '[' + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + s(n.by) + ', text] ' + s(n.text); };
-    var forLead = all0.filter(function(n){ return !n.pid && n.leadId; });
-    if (forLead.length && typeof W._setLeads === 'function') { var need = forLead.filter(function(n){ var l = leadsL.find(function(x){ return x && s(x.id) === s(n.leadId); }); return l && s(l.notes).indexOf(lineL(n)) < 0; });
-      if (need.length) W._setLeads(function(prev){ return (prev || []).map(function(l){ var add = need.filter(function(n){ return l && s(l.id) === s(n.leadId) && s(l.notes).indexOf(lineL(n)) < 0; }); if (!add.length) return l;
-        return Object.assign({}, l, { notes: (s(l.notes) ? s(l.notes) + '\n' : '') + add.map(lineL).join('\n'), contactedAt: l.contactedAt || add[0].at, updatedAt: new Date().toISOString() }); }); }); }
+    var forLead = all0.filter(function(n){ return n.leadId && (!n.pid || (Array.isArray(n.files) && n.files.length)); });   /* patch TEXTJOB: a file also when the lead just became a job */
     /* patch TEXTJOB: a photo / file texted for a lead → on the lead (kept as a person's own file: it goes to the job with the lead) */
-    var filesL = all0.filter(function(n){ return n.leadId && Array.isArray(n.files) && n.files.length; });
-    if (filesL.length && typeof W._setLeads === 'function') { var lacks = function(l, n){ return n.files.filter(function(f){ return f && s(f.ref) && !(Array.isArray(l.docs) ? l.docs : []).some(function(d){ return d && s(d.ref) === s(f.ref); }); }); };
-      var needF = filesL.filter(function(n){ var l = leadsL.find(function(x){ return x && s(x.id) === s(n.leadId); }); return l && lacks(l, n).length; });
-      if (needF.length) W._setLeads(function(prev){ return (prev || []).map(function(l){ var mineF = needF.filter(function(n){ return l && s(l.id) === s(n.leadId); }); if (!mineF.length) return l;
-        var docs = (Array.isArray(l.docs) ? l.docs : []).slice(); mineF.forEach(function(n){ lacks({ docs: docs }, n).forEach(function(f){ docs.push({ ref: f.ref, name: s(f.name), type: s(f.type), size: f.size || 0, hash: s(f.hash), kind: 'other', addedBy: s(n.by), addedAt: s(n.at), via: 'text' }); }); });
-        return Object.assign({}, l, { docs: docs, updatedAt: new Date().toISOString() }); }); }); }
+    var lacks = function(l, n){ return (Array.isArray(n.files) ? n.files : []).filter(function(f){ return f && s(f.ref) && !(Array.isArray(l.docs) ? l.docs : []).some(function(d){ return d && s(d.ref) === s(f.ref); }); }); };
+    if (forLead.length && typeof W._setLeads === 'function') { var need = forLead.filter(function(n){ var l = leadsL.find(function(x){ return x && s(x.id) === s(n.leadId); }); return l && (s(l.notes).indexOf(lineL(n)) < 0 || lacks(l, n).length); });
+      if (need.length) W._setLeads(function(prev){ return (prev || []).map(function(l){ var mineN = need.filter(function(n){ return l && s(l.id) === s(n.leadId); }), add = mineN.filter(function(n){ return s(l.notes).indexOf(lineL(n)) < 0; }), docs = null;
+        mineN.forEach(function(n){ var f0 = lacks(docs ? { docs: docs } : l, n); if (f0.length) docs = (docs || (Array.isArray(l.docs) ? l.docs : [])).concat(f0.map(function(f){ return { ref: f.ref, name: s(f.name), type: s(f.type), size: f.size || 0, hash: s(f.hash), kind: 'other', addedBy: s(n.by), addedAt: s(n.at), via: 'text' }; })); });
+        if (!add.length && !docs) return l;
+        return Object.assign({}, l, add.length ? { notes: (s(l.notes) ? s(l.notes) + '\n' : '') + add.map(lineL).join('\n'), contactedAt: l.contactedAt || add[0].at } : {}, docs ? { docs: docs } : {}, { updatedAt: new Date().toISOString() }); }); }); }
     var list = all0.filter(function(n){ return n.pid; }); if (!list.length) return;
     var line = function(n){ var dt = new Date(n.at); return '[' + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + s(n.by) + ', text] ' + s(n.text); };
     var projs = (W._crm && W._crm.projects) || [], todo = list.filter(function(n){ var p = projs.find(function(x){ return x && s(x.id) === s(n.pid); }); return p && s(p.notes).indexOf(line(n)) < 0; });
@@ -312948,7 +312947,8 @@ try { console.log('[GC] 📐 Simple phone estimate for PMs: template → lines �
 /* patch TEXTJOB (owner 12/23: "it should flow into the CRM so when we make the estimate in the job we can also see the notes we made and
    descriptions"): 📝 Notes on this job — read only, on the estimate (the simple builder on a computer and a phone, and the full builder):
    the job's own notes (texted notes, links and who / when included), its description, the lead's notes, and its texted-in photos.
-   Staff only; nothing here goes on the proposal. No cloud calls, no timers: it draws what the CRM already has. */
+   Staff only; nothing here goes on the proposal. It draws what the CRM already has; opening a job's estimate asks GrayCo Photos once for
+   photos that are newer than this computer's list (the list is not read while the photos page is closed). No timers. */
 (function(W){
 'use strict';
 if (W._gcJobNotes) return;
@@ -312973,14 +312973,22 @@ function of(pid, leadId){
 }
 function css(){
   if (D.getElementById('gc-jn-css')) return; var st = D.createElement('style'); st.id = 'gc-jn-css';
-  st.textContent = '.gcjn{border:1px solid #e5e7eb;border-radius:12px;background:#fffbeb;color:#1f2937;margin:12px 0;font:14px/1.45 Inter,-apple-system,Arial,sans-serif}.gcjn>summary{min-height:44px;display:flex;align-items:center;gap:8px;padding:8px 12px;font-weight:700;cursor:pointer;list-style:none}.gcjn>summary::-webkit-details-marker{display:none}.gcjn>summary::after{content:"▾";margin-left:auto;color:#92400e}.gcjn:not([open])>summary::after{content:"▸"}' +
+  st.textContent = '.gcjn{border:1px solid #e5e7eb;border-radius:12px;background:#fffbeb;color:#1f2937;margin:12px 0;font:14px/1.45 Inter,-apple-system,Arial,sans-serif}.desk .pa .gcjn{margin:0}.gcjn>summary{min-height:44px;display:flex;align-items:center;gap:8px;padding:8px 12px;font-weight:700;cursor:pointer;list-style:none}.gcjn>summary::-webkit-details-marker{display:none}.gcjn>summary::after{content:"▾";margin-left:auto;color:#92400e}.gcjn:not([open])>summary::after{content:"▸"}' +
     '.gcjn .bd{padding:0 12px 12px;max-height:220px;overflow-y:auto;overflow-wrap:anywhere}.gcjn p{margin:0 0 6px}.gcjn a{color:#92400e;font-weight:600}.gcjn .ph{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gcjn .ph button{min-height:44px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#1f2937;padding:6px 12px;font:600 13px Inter,Arial,sans-serif;cursor:pointer;max-width:100%}';
   D.head.appendChild(st);
 }
-function html(pid, leadId){
+function inner(pid, leadId){
   var o = of(pid, leadId), n = o.lines.length + o.photos.length; if (!n) return ''; css();
   return '<details class="gcjn" data-gcjn' + (SHUT ? '' : ' open') + '><summary>📝 Notes on this ' + (s(pid) ? 'job' : 'lead') + ' <span style="font-weight:500;color:#6b7280">' + n + ' · staff only</span></summary><div class="bd">' + o.lines.map(function(x){ return '<p>' + link(x) + '</p>'; }).join('') +
     (o.photos.length ? '<div class="ph">' + o.photos.slice(0, 12).map(function(x, i){ return '<button type="button" data-gcjn-ref="' + esc(x.ref) + '" data-gcjn-name="' + esc(x.name) + '">📷 Texted photo ' + (i + 1) + '</button>'; }).join('') + '</div>' : '') + '</div></details>';
+}
+/* the box stays on the page even when it is empty (hidden), so a texted photo that arrives a moment later has its place */
+function html(pid, leadId){ var h = inner(pid, leadId); fresh(pid); return s(pid) || s(leadId) ? '<div data-gcjnbox data-p="' + esc(pid) + '" data-l="' + esc(leadId) + '"' + (h ? '' : ' hidden') + '>' + h + '</div>' : ''; }
+var ASKED = {};
+function fresh(pid){
+  pid = s(pid); var P = W._gcPhotos; if (!pid || ASKED[pid] || !P || typeof P.pullPhotos !== 'function') return; ASKED[pid] = 1;
+  P.pullPhotos().then(function(){ Array.prototype.forEach.call(D.querySelectorAll('[data-gcjnbox]'), function(b){
+    if (b.getAttribute('data-p') !== pid) return; var h = inner(pid, b.getAttribute('data-l')); if (b.querySelectorAll('[data-gcjn-ref]').length !== h.split('data-gcjn-ref=').length - 1) { b.innerHTML = h; b.hidden = !h; } }); }, function(){});
 }
 /* the full builder: on top of its page, under the bar */
 function paintBuilder(rec){

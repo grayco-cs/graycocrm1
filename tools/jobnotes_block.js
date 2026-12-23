@@ -1,7 +1,8 @@
 /* patch TEXTJOB (owner 12/23: "it should flow into the CRM so when we make the estimate in the job we can also see the notes we made and
    descriptions"): 📝 Notes on this job — read only, on the estimate (the simple builder on a computer and a phone, and the full builder):
    the job's own notes (texted notes, links and who / when included), its description, the lead's notes, and its texted-in photos.
-   Staff only; nothing here goes on the proposal. No cloud calls, no timers: it draws what the CRM already has. */
+   Staff only; nothing here goes on the proposal. It draws what the CRM already has; opening a job's estimate asks GrayCo Photos once for
+   photos that are newer than this computer's list (the list is not read while the photos page is closed). No timers. */
 (function(W){
 'use strict';
 if (W._gcJobNotes) return;
@@ -26,14 +27,22 @@ function of(pid, leadId){
 }
 function css(){
   if (D.getElementById('gc-jn-css')) return; var st = D.createElement('style'); st.id = 'gc-jn-css';
-  st.textContent = '.gcjn{border:1px solid #e5e7eb;border-radius:12px;background:#fffbeb;color:#1f2937;margin:12px 0;font:14px/1.45 Inter,-apple-system,Arial,sans-serif}.gcjn>summary{min-height:44px;display:flex;align-items:center;gap:8px;padding:8px 12px;font-weight:700;cursor:pointer;list-style:none}.gcjn>summary::-webkit-details-marker{display:none}.gcjn>summary::after{content:"▾";margin-left:auto;color:#92400e}.gcjn:not([open])>summary::after{content:"▸"}' +
+  st.textContent = '.gcjn{border:1px solid #e5e7eb;border-radius:12px;background:#fffbeb;color:#1f2937;margin:12px 0;font:14px/1.45 Inter,-apple-system,Arial,sans-serif}.desk .pa .gcjn{margin:0}.gcjn>summary{min-height:44px;display:flex;align-items:center;gap:8px;padding:8px 12px;font-weight:700;cursor:pointer;list-style:none}.gcjn>summary::-webkit-details-marker{display:none}.gcjn>summary::after{content:"▾";margin-left:auto;color:#92400e}.gcjn:not([open])>summary::after{content:"▸"}' +
     '.gcjn .bd{padding:0 12px 12px;max-height:220px;overflow-y:auto;overflow-wrap:anywhere}.gcjn p{margin:0 0 6px}.gcjn a{color:#92400e;font-weight:600}.gcjn .ph{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gcjn .ph button{min-height:44px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#1f2937;padding:6px 12px;font:600 13px Inter,Arial,sans-serif;cursor:pointer;max-width:100%}';
   D.head.appendChild(st);
 }
-function html(pid, leadId){
+function inner(pid, leadId){
   var o = of(pid, leadId), n = o.lines.length + o.photos.length; if (!n) return ''; css();
   return '<details class="gcjn" data-gcjn' + (SHUT ? '' : ' open') + '><summary>📝 Notes on this ' + (s(pid) ? 'job' : 'lead') + ' <span style="font-weight:500;color:#6b7280">' + n + ' · staff only</span></summary><div class="bd">' + o.lines.map(function(x){ return '<p>' + link(x) + '</p>'; }).join('') +
     (o.photos.length ? '<div class="ph">' + o.photos.slice(0, 12).map(function(x, i){ return '<button type="button" data-gcjn-ref="' + esc(x.ref) + '" data-gcjn-name="' + esc(x.name) + '">📷 Texted photo ' + (i + 1) + '</button>'; }).join('') + '</div>' : '') + '</div></details>';
+}
+/* the box stays on the page even when it is empty (hidden), so a texted photo that arrives a moment later has its place */
+function html(pid, leadId){ var h = inner(pid, leadId); fresh(pid); return s(pid) || s(leadId) ? '<div data-gcjnbox data-p="' + esc(pid) + '" data-l="' + esc(leadId) + '"' + (h ? '' : ' hidden') + '>' + h + '</div>' : ''; }
+var ASKED = {};
+function fresh(pid){
+  pid = s(pid); var P = W._gcPhotos; if (!pid || ASKED[pid] || !P || typeof P.pullPhotos !== 'function') return; ASKED[pid] = 1;
+  P.pullPhotos().then(function(){ Array.prototype.forEach.call(D.querySelectorAll('[data-gcjnbox]'), function(b){
+    if (b.getAttribute('data-p') !== pid) return; var h = inner(pid, b.getAttribute('data-l')); if (b.querySelectorAll('[data-gcjn-ref]').length !== h.split('data-gcjn-ref=').length - 1) { b.innerHTML = h; b.hidden = !h; } }); }, function(){});
 }
 /* the full builder: on top of its page, under the bar */
 function paintBuilder(rec){

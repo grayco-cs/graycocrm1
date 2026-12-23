@@ -32,19 +32,29 @@ if 'patch TEXTJOB: 📝 Notes on this job' not in qt:
     qt = qt.replace(QA, QB)
 one(QA, QB, 'patch TEXTJOB: 📝 Notes on this job (read only)', 'the job picker in index.html')
 A = "  try { if (W._gcEstSimple) W._gcEstSimple.paint(); } catch (e) { warn(e); }   /* patch ESTSIMPLE */\n"
-one(A, A + "  try { if (W._gcJobNotes) W._gcJobNotes.paintBuilder(curRec()); } catch (e) { warn(e); }   /* patch TEXTJOB: 📝 Notes on this job */\n", 'W._gcJobNotes.paintBuilder(curRec())', "the full builder's bar")
-# 2. texted files on the lead
-A = "contactedAt: l.contactedAt || add[0].at, updatedAt: new Date().toISOString() }); }); }); }\n"
-B = """contactedAt: l.contactedAt || add[0].at, updatedAt: new Date().toISOString() }); }); }); }
-    /* patch TEXTJOB: a photo / file texted for a lead → on the lead (kept as a person's own file: it goes to the job with the lead) */
-    var filesL = all0.filter(function(n){ return n.leadId && Array.isArray(n.files) && n.files.length; });
-    if (filesL.length && typeof W._setLeads === 'function') { var lacks = function(l, n){ return n.files.filter(function(f){ return f && s(f.ref) && !(Array.isArray(l.docs) ? l.docs : []).some(function(d){ return d && s(d.ref) === s(f.ref); }); }); };
-      var needF = filesL.filter(function(n){ var l = leadsL.find(function(x){ return x && s(x.id) === s(n.leadId); }); return l && lacks(l, n).length; });
-      if (needF.length) W._setLeads(function(prev){ return (prev || []).map(function(l){ var mineF = needF.filter(function(n){ return l && s(l.id) === s(n.leadId); }); if (!mineF.length) return l;
-        var docs = (Array.isArray(l.docs) ? l.docs : []).slice(); mineF.forEach(function(n){ lacks({ docs: docs }, n).forEach(function(f){ docs.push({ ref: f.ref, name: s(f.name), type: s(f.type), size: f.size || 0, hash: s(f.hash), kind: 'other', addedBy: s(n.by), addedAt: s(n.at), via: 'text' }); }); });
-        return Object.assign({}, l, { docs: docs, updatedAt: new Date().toISOString() }); }); }); }
+one(A, A + "  try { if (W._gcJobNotes) W._gcJobNotes.paintBuilder(noteOf()); } catch (e) { warn(e); }   /* patch TEXTJOB: 📝 Notes on this job */\n", 'W._gcJobNotes.paintBuilder(noteOf())', "the full builder's bar")
+A = "/* the builder's bar (patch RP's #gc-est-bar) */\nfunction paintBar(){\n"
+one(A, "/* patch TEXTJOB: the job / lead of the open estimate, also before its first save */\nfunction noteOf(){ var r = curRec() || {}, m = M.sess || {}; return { pid: s(r.pid) || s(m.pid), leadId: s(r.leadId) || s(m.leadId) }; }\n" + A, 'function noteOf(){', "the full builder's bar")
+# 2. texted files on the lead — in the SAME change as its texted words (two changes in a row: the second one was made from the old list and lost the words)
+A = "return l && s(l.notes).indexOf(lineL(n)) < 0; });\n      if (need.length) W._setLeads("
+B = """return l && (s(l.notes).indexOf(lineL(n)) < 0 || lacks(l, n).length); });
+      if (need.length) W._setLeads("""
+one("    if (forLead.length && typeof W._setLeads === 'function') { var need = forLead", """    /* patch TEXTJOB: a photo / file texted for a lead → on the lead (kept as a person's own file: it goes to the job with the lead) */
+    var lacks = function(l, n){ return (Array.isArray(n.files) ? n.files : []).filter(function(f){ return f && s(f.ref) && !(Array.isArray(l.docs) ? l.docs : []).some(function(d){ return d && s(d.ref) === s(f.ref); }); }); };
+    if (forLead.length && typeof W._setLeads === 'function') { var need = forLead""", 'patch TEXTJOB: a photo / file texted for a lead', 'textNotes')
+one(A, B, B, "textNotes' need")
+A = "var add = need.filter(function(n){ return l && s(l.id) === s(n.leadId) && s(l.notes).indexOf(lineL(n)) < 0; }); if (!add.length) return l;\n        return Object.assign({}, l, { notes: (s(l.notes) ? s(l.notes) + '\\n' : '') + add.map(lineL).join('\\n'), contactedAt: l.contactedAt || add[0].at, updatedAt: new Date().toISOString() }); }); }); }\n"
+B = """var mineN = need.filter(function(n){ return l && s(l.id) === s(n.leadId); }), add = mineN.filter(function(n){ return s(l.notes).indexOf(lineL(n)) < 0; }), docs = null;
+        mineN.forEach(function(n){ var f0 = lacks(docs ? { docs: docs } : l, n); if (f0.length) docs = (docs || (Array.isArray(l.docs) ? l.docs : [])).concat(f0.map(function(f){ return { ref: f.ref, name: s(f.name), type: s(f.type), size: f.size || 0, hash: s(f.hash), kind: 'other', addedBy: s(n.by), addedAt: s(n.at), via: 'text' }; })); });
+        if (!add.length && !docs) return l;
+        return Object.assign({}, l, add.length ? { notes: (s(l.notes) ? s(l.notes) + '\\n' : '') + add.map(lineL).join('\\n'), contactedAt: l.contactedAt || add[0].at } : {}, docs ? { docs: docs } : {}, { updatedAt: new Date().toISOString() }); }); }); }
 """
-one(A, B, 'patch TEXTJOB: a photo / file texted for a lead', 'textNotes')
+one(A, B, 'mineN.forEach(function(n){ var f0 = lacks(', "textNotes' lead change")
+A = "var forLead = all0.filter(function(n){ return !n.pid && n.leadId; });"
+one(A, "var forLead = all0.filter(function(n){ return n.leadId && (!n.pid || (Array.isArray(n.files) && n.files.length)); });   /* patch TEXTJOB: a file also when the lead just became a job */", 'a file also when the lead just became a job', "textNotes' leads")
+# GrayCo Photos: a cheap "anything newer?" for the notes panel (reads the list only when its stamp moved)
+A = "records: function(){ return PH.all(); }, messages: function(){ return CH.all(); }"
+one(A, "records: function(){ return PH.all(); }, pullPhotos: function(){ return PH.load().then(function(){ return PH.pull(); }); } /* patch TEXTJOB */, messages: function(){ return CH.all(); }", 'pullPhotos: function(){', 'GrayCo Photos')
 # 3. the job made from the text takes the lead's PM / estimator
 A = "function createJob(id){\n  var l = findLead(id); if (!l) return Promise.reject(new Error('Lead not found.'));\n"
 B = """/* patch TEXTJOB: the job a staff text made for this lead has no PM yet → the lead's PM / estimator (never over one that is there) */
