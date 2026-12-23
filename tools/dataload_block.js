@@ -8,7 +8,7 @@
      · a list that is on its way down is waited for (a few seconds at most), not started a second time beside it;
      · what the live feed brings (a whole row with its stamp) counts as downloaded;
      · a write that carries its stamp needs no clean-up here (the stamp in the cloud is a new one then); a write without one drops the copy;
-       rows under 50 KB are not kept; a copy is never older than 6 hours.
+       rows under 50 KB are not kept; a copy in memory is never older than 6 hours.
    THE SAFEGUARD: M counts the full downloads of each list and the megabytes of the last hour. Over CAP_N downloads of one list or
    CAP_MB in an hour, the background pulls (not a save, not a screen's own read) take that list at most once a minute, over twice
    the cap once every 3 minutes — other people's saves still come over the live feed at once — and ONE quiet problem report goes to 🩺 App problems (counts only). */
@@ -59,12 +59,52 @@ function kvRow(cols, k, val, at){ return '{' + cols.map(function(c){ return '"' 
 function kvAns(body, r){ var hh = { 'content-type': 'application/json' }; if (body.length < 20000) hh['content-length'] = String(body.length); try { var cr = r && r.headers.get('content-range'); if (cr) hh['content-range'] = cr; } catch (e) {} return new Response(body, { status: 200, headers: hh }); }
 /* the same moment, however it is written (REST, the live feed) — to the microsecond */
 function tsN(t){ return String(t == null ? '' : t).replace(' ', 'T').replace(/(Z|\+00(:?00)?)$/, '').replace(/(\.\d+)?$/, function(f){ return (f + (f ? '' : '.') + '000000').slice(0, 7); }); }
+/* ── the kept lists stay on the device (IndexedDB "gc_kept_lists"), so a page opened again downloads only what changed ("not reloading stuff
+   that's already been loaded, just new stuff"). A copy from the disk is used like one from memory: only when the row's stamp in the cloud,
+   asked at that moment, is the copy's own. Only the working lists below (all of them already on the device in the CRM's own store), only for
+   the same signed-in person, at most 20 hours old; written once a minute at most, and when the page is put away. No disk = as before. ── */
+var PL = /^(projects|leads|schedule|customers|subs|vendors|expenses|estimates|invs|gcAcctRegister|projectDocs|timesheets|gc_office_tasks|gc_lead_keep)$/;
+var P_TTL = 20 * 3600e3, PDB = null, PK = null, PRD = null, PW = {}, PAT = {}, PP = {}, PT = 0, PN = 0;
+function pWho(){ try { return String(localStorage.getItem('gc_auth_last_email') || '').toLowerCase(); } catch (e) { return ''; } }
+function pStore(mode){ return PDB.transaction('k', mode).objectStore('k'); }
+try { if (typeof indexedDB !== 'undefined' && indexedDB && indexedDB.open) PRD = new Promise(function(res){
+  var q = indexedDB.open('gc_kept_lists', 1);
+  q.onupgradeneeded = function(){ try { q.result.createObjectStore('k'); } catch (e) {} };
+  q.onerror = q.onblocked = function(){ res(null); };
+  q.onsuccess = function(){ try { PDB = q.result; PDB.onversionchange = function(){ try { PDB.close(); } catch (e) {} PDB = null; };
+    var g = pStore('readonly').getAllKeys(); g.onerror = function(){ res(null); }; g.onsuccess = function(){ PK = new Set(g.result || []); res(1); }; } catch (e) { PDB = null; res(null); } };
+}).then(null, function(){ return null; }); } catch (e) { PRD = null; }
+/* the disk's copies of these lists into memory, once per page; never waited for longer than 0.8 s */
+function pNeed(ks){ return !PRD ? [] : ks.filter(function(k){ return PL.test(k) && !holds(k) && !SMALL[k] && !(DROPAT[k] > 0) && (PP[k] || !PK || PK.has(k)); }); }
+function pOne(k){
+  return PP[k] || (PP[k] = PRD.then(function(){
+    if (!PDB || !PK || !PK.has(k)) return; PK['delete'](k);
+    return new Promise(function(res){ try { var g = pStore('readonly').get(k); g.onerror = function(){ res(); };
+      g.onsuccess = function(){ try { var x = g.result; if (x && x.who !== pWho()) pDel(null); else if (x && typeof x.val === 'string' && Date.now() - x.t < P_TTL && Date.now() >= x.t - 6e4 && !holds(k) && !(DROPAT[k] > 0)) { PAT[k] = x.at; vcPut(k, x.at, x.val); S.fromDisk = (S.fromDisk || 0) + 1; } } catch (e) {} res(); }; } catch (e) { res(); } });
+  }).then(function(){ delete PP[k]; }, function(){ delete PP[k]; }));
+}
+function pLoad(ks){ return Promise.race([Promise.all(ks.map(pOne)), new Promise(function(res){ NST.call(W, function(){ res(); }, 800); })]); }
+function pMark(k, at){ if (!PRD || !PL.test(k) || (at && PAT[k] === tsN(at))) return; PW[k] = 1; if (!PT) PT = NST.call(W, function(){ PT = 0; pFlush(false); }, PN++ ? 60000 : 15000); }
+function pPut(k){
+  try {
+    delete PW[k]; for (var i = 0; i < BATCH.length; i++) if (BATCH[i].keys.indexOf(k) >= 0) { var b = BATCH.splice(i--, 1)[0]; vcBytes -= b.text.length; batchSplit(b); }
+    var c = VC.get(k); if (!c || !PDB || c.n > 8e6 || PAT[k] === c.at) return;
+    if (c.val == null) { c.val = JSON.stringify(c.obj); c.obj = null; }
+    pStore('readwrite').put({ at: c.at, t: Date.now(), who: pWho(), val: c.val }, k); PAT[k] = c.at; if (PK) PK['delete'](k);
+  } catch (e) {}
+}
+/* one list at a time, between other work; all at once when the page is put away */
+function pFlush(now){ var ks = Object.keys(PW); if (!ks.length || !PDB) return; if (now) { ks.forEach(pPut); return; } pPut(ks[0]); if (ks.length > 1) NST.call(W, function(){ pFlush(false); }, 200); }
+function pDel(ks){ if (!PRD || (ks && !ks.length)) return; (ks || Object.keys(PAT)).forEach(function(k){ delete PW[k]; delete PAT[k]; if (PK) PK['delete'](k); }); if (!ks) PK = PK && new Set();
+  PRD.then(function(){ try { if (!PDB) return; var st = pStore('readwrite'); if (!ks) st.clear(); else ks.forEach(function(k){ if (PL.test(k)) st['delete'](k); }); } catch (e) {} }); }
+try { document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden') pFlush(true); }, true); } catch (e) {}
+try { W.addEventListener('pagehide', function(){ pFlush(true); }, true); } catch (e) {}
 function vcDel(k){ var c = VC.get(k); if (c) { vcBytes -= c.n; VC['delete'](k); } }
 function vcRoom(n){ while (vcBytes + n > VC_MAX && BATCH.length) vcBytes -= BATCH.shift().text.length; while (vcBytes + n > VC_MAX && VC.size) vcDel(VC.keys().next().value); }
 function vcPut(k, at, val, obj, n){
   vcDel(k); n = val != null ? val.length : n; if (!at) return;
   if (n < VC_MIN) { SMALL[k] = 1; return; } delete SMALL[k]; if (n > VC_MAX / 2) return;
-  vcRoom(n); VC.set(k, { at: tsN(at), val: val, obj: obj, n: n, t: Date.now() }); vcBytes += n;
+  vcRoom(n); VC.set(k, { at: tsN(at), val: val, obj: obj, n: n, t: Date.now() }); vcBytes += n; pMark(k, at);
 }
 /* several rows in one answer: taken apart only when a second reader asks for one of them. Cut where a row starts ({"key":"…","value":)
    and checked (each piece ends with its stamp, every asked key once); anything unusual is parsed instead */
@@ -90,7 +130,8 @@ function kept(k, at){
 function holds(k){ if (VC.has(k)) return true; for (var i = 0; i < BATCH.length; i++) if (BATCH[i].keys.indexOf(k) >= 0) return true; return false; }
 function valueRead(u){ return !!kvAsk(u); }
 function vcDrop(keys){
-  if (!keys) { VC.clear(); BATCH = []; vcBytes = 0; return; }
+  if (!keys) { VC.clear(); BATCH = []; vcBytes = 0; pDel(null); return; }
+  if (keys.length) pDel(keys.filter(function(k){ return PL.test(k); }));
   keys.forEach(function(k){ vcDel(k); BATCH.forEach(function(b){ var i = b.keys.indexOf(k); if (i >= 0) b.keys.splice(i, 1); }); W.__gcDL = W.__gcDL || {}; DROPAT[k] = Date.now(); });
 }
 var DROPAT = {};
@@ -125,7 +166,7 @@ function down(input, init, q, keys){
           if (x && keys.length) vcPut(keys[0], x.at, x.v);
           end(); return { r: r, one: x };
         }
-        if (t.length >= VC_MIN && t.length <= VC_MAX / 2 && keys.length) { keys.forEach(vcDel); vcRoom(t.length); BATCH.push({ text: t, keys: keys.slice(), t: Date.now() }); vcBytes += t.length; while (BATCH.length > 4) vcBytes -= BATCH.shift().text.length; }
+        if (t.length >= VC_MIN && t.length <= VC_MAX / 2 && keys.length) { keys.forEach(vcDel); vcRoom(t.length); BATCH.push({ text: t, keys: keys.slice(), t: Date.now() }); vcBytes += t.length; keys.forEach(function(k){ pMark(k); }); while (BATCH.length > 4) vcBytes -= BATCH.shift().text.length; }
       } catch (e) { S.internalErr++; }
       end(); return { r: r, t: t };
     }, function(e){ end(); throw { __gcNet: true, err: e }; });
@@ -153,5 +194,5 @@ function valueFetch(input, init, u){
       return down(input, init, q, need).then(function(o){ return shape(o, rows); });
     });
   };
-  return go(0);
+  var pn = pNeed(q.keys); return pn.length ? pLoad(pn).then(function(){ return go(0); }) : go(0);
 }

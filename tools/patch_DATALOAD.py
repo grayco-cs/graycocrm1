@@ -27,7 +27,7 @@ rep("  var vr = kvOf(u) && valueRead(u) && !hdr(input, init, 'Range');\n  p = (v
 rep("hiddenFor: S.hiddenSince ? Date.now() - S.hiddenSince : 0 }; },",
     "hiddenFor: S.hiddenSince ? Date.now() - S.hiddenSince : 0, meter: W._gcStoreCut.meter() }; },\n"
     "  /* patch DATALOAD: the count of full downloads; slow(key): over the cap, a background pull leaves this list for later; learn(): a row the live feed brought */\n"
-    "  meter: function(){ var h = mHour(''); return { downloads: M.n, mbThisPage: Math.round(M.total / 1e4) / 100, mbLastHour: Math.round(h.mb * 100) / 100, slowed: M.slowed, reported: M.told, waited: S.waited || 0, top: Object.keys(M.by).sort(function(a, b){ return M.by[b] - M.by[a]; }).slice(0, 8).map(function(k){ return k + ' ' + M.by[k]; }) }; },\n"
+    "  meter: function(){ var h = mHour(''); return { downloads: M.n, mbThisPage: Math.round(M.total / 1e4) / 100, mbLastHour: Math.round(h.mb * 100) / 100, slowed: M.slowed, reported: M.told, waited: S.waited || 0, fromDisk: S.fromDisk || 0, top: Object.keys(M.by).sort(function(a, b){ return M.by[b] - M.by[a]; }).slice(0, 8).map(function(k){ return k + ' ' + M.by[k]; }) }; },\n"
     "  slow: mSlow,\n"
     "  learn: function(k, v, at, n){ try { if (k && at && v !== undefined && n >= VC_MIN) vcPut(String(k), at, null, v, n); } catch (e) {} },\n"
     "  caps: function(n, mb){ if (n) CAP_N = n; if (mb) CAP_MB = mb; return [CAP_N, CAP_MB]; },")
