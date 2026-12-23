@@ -40,8 +40,9 @@ function parse(url, opts){
   }
   return keys && cols ? { base: base, keys: keys, cols: cols, opts: o } : null;
 }
-const inUrl = (q, keys, sel) => q.base + '?select=' + sel + '&key=in.(' + keys.map(function(k){ return '"' + encodeURIComponent(k) + '"'; }).join(',') + ')';
+const inUrl = (q, keys, sel) => keys.length === 1 ? q.base + '?select=' + sel + '&key=eq.' + encodeURIComponent(keys[0]) : q.base + '?select=' + sel + '&key=in.(' + keys.map(function(k){ return '"' + encodeURIComponent(k) + '"'; }).join(',') + ')';
 const row = (cols, k, val, at) => '{' + cols.map(function(c){ return JSON.stringify(c) + ':' + (c === 'key' ? JSON.stringify(k) : c === 'value' ? val : JSON.stringify(at)); }).join(',') + '}';
+const body = async function(r){ return r instanceof Response || typeof r.json !== 'function' ? r.text() : JSON.stringify(await r.json()); };   /* (a test's stand-in may only have json()) */
 /* what an answer teaches: big rows with their stamp are kept; big rows without one are asked with it next time */
 function learn(q, txt){
   if (txt.length < MIN) { return; }
@@ -60,7 +61,7 @@ async function read(raw, url, q){
     const add = q.cols.indexOf('updated_at') < 0 && q.keys.some(function(k){ return big.has(k); });
     const r = await raw(add ? inUrl(q, q.keys, 'key,value,updated_at') : url, q.opts);
     if (!r || r.status !== 200) return r;
-    const t = await r.text(); S.down += t.length; learn(q, t);
+    const t = await body(r); S.down += t.length; learn(q, t);
     if (!add) { const cr = r.headers && typeof r.headers.get === 'function' && r.headers.get('content-range'); return new Response(t, { status: 200, headers: Object.assign({ 'content-type': 'application/json' }, cr ? { 'content-range': cr } : {}) }); }
     return answer(JSON.parse(t).map(function(x){ return row(q.cols, x.key, JSON.stringify(x.value === undefined ? null : x.value), x.updated_at); }));
   }
@@ -73,7 +74,7 @@ async function read(raw, url, q){
   if (need.length) {
     const r = await raw(inUrl(q, need, 'key,value,updated_at'), q.opts);
     if (!r || r.status !== 200) return r;
-    const t = await r.text(); S.down += t.length; learn(q, t);
+    const t = await body(r); S.down += t.length; learn(q, t);
     let rows; try { rows = JSON.parse(t); } catch (e) { return raw(url, q.opts); }
     if (!Array.isArray(rows)) return raw(url, q.opts);
     rows.forEach(function(x){ out.push(row(q.cols, String(x.key), JSON.stringify(x.value === undefined ? null : x.value), x.updated_at)); });

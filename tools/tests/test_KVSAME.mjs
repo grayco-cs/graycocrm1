@@ -15,7 +15,7 @@ const v = FC.get('projects'); v[3].notes = 'changed by a person'; FC.set('projec
 let r3 = await J(U + 'key=eq.projects&select=key,value,updated_at', H); ok(r3[0].value[3].notes === 'changed by a person' && r3[0].key === 'projects' && r3[0].updated_at === FC.cloud.get('projects').updated_at, 'a change is seen at the very next read, with its real stamp');
 /* several rows: only the changed one comes down */
 const q = U + 'select=key,value,updated_at&key=in.("projects","leads","schedule","customers","nothere")'; await J(q, H); const l = FC.get('leads'); l[0].name = 'New name'; FC.set('leads', l, new Date(Date.now() + 9).toISOString());
-urls = []; let r4 = await J(q, H); const by = Object.fromEntries(r4.map(x => [x.key, x.value])); ok(vals() === 1 && /key=in\.\("leads"\)/.test(urls[1]) && by.leads[0].name === 'New name' && same(by.schedule, FC.get('schedule')) && r4.length === 4, 'of four lists only the changed one is downloaded', urls);
+urls = []; let r4 = await J(q, H); const by = Object.fromEntries(r4.map(x => [x.key, x.value])); ok(vals() === 1 && /key=eq\.leads$/.test(urls[1]) && by.leads[0].name === 'New name' && same(by.schedule, FC.get('schedule')) && r4.length === 4, 'of four lists only the changed one is downloaded', urls);
 /* a read without the stamp */
 await J(U + 'select=value&key=eq.estimates', H); await J(U + 'select=value&key=eq.estimates', H); urls = []; let r5 = await J(U + 'select=value&key=eq.estimates', H); ok(vals() === 0 && same(Object.keys(r5[0]), ['value']) && same(r5[0].value, FC.get('estimates')), 'a read that asks for the value only: kept from its second read on, answered in its own shape', urls);
 /* two function instances changing the same row (compare-and-swap): neither loses */
