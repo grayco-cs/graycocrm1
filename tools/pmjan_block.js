@@ -677,7 +677,7 @@ function welcome(force){
     if (W._gcRdStart) W._gcRdStart.wire(t);   /* patch ROLEDAY2 */
     if (W._gcMyAuto && W._gcMyAuto.firstDay()) W._gcMyAuto.stepWire(t);
   }
-  wire();
+  wire(); if (!force) fold(true);   /* patch WELCOMEFOLD: never opens by itself (owner 12/23) */
   return true;
 }
 W._gcPmWelcome = function(){ return welcome(true); };

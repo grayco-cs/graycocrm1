@@ -195,7 +195,7 @@ try {
   await kit(P);
   rec('TIME', '1.T', 'desktop load time to usable (page open → signed in, data in, menu drawn): ' + (b1.ms / 1000).toFixed(1) + ' s', '');
   ok('1.4', b1.okIn && b1.ready, 'the new PM signs in (desktop) and the CRM opens as him', '', J(b1));
-  const welcome = await waitFor(P, () => { const w = document.getElementById('_gcHelpWelcome'); return w ? w.innerText.replace(/\s+/g, ' ') : null; }, null, 25000);
+  const welcome = await waitFor(P, () => { const w = document.getElementById('_gcHelpWelcome'); if (w && w.hasAttribute('data-gc-welcome-folded')) { w.click(); return null; } return w ? w.innerText.replace(/\s+/g, ' ') : null; }, null, 25000);
   const helpBtn = await P.ev(() => { const b = document.getElementById('_gcHelpBtn'); return b ? __vis(b) : false; });
   const s1c = await shot(P, 's1_pm_first_screen.png');
   const home = await mainText(P);

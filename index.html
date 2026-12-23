@@ -143216,6 +143216,7 @@ function pull(force){
     /* (the cache keeps the open items' bid-portal state too, so the cards show it before the next check) */
     lsSet(K_CACHE, { items: S.items.filter(function(x){ return x.status === 'new' || x.status === 'imported'; }).slice(-120).map(function(x){ return { id: x.id, status: x.status, title: x.title, bidDue: x.bidDue, type: x.type, source: x.source, portal: x.portal, receivedAt: x.receivedAt, rev: x.rev }; }),
       watch: S.watch, settings: S.settings, notices: [], portal: S.portal, alerts: null, at: S.at, me: S.me });
+    try { if (window._gcHeldBids && Array.isArray(j.held)) window._gcHeldBids.set(j.held); } catch (e) {}   /* patch HELDBIDS */
     lastErr = '';
     /* patch INBOXCHEAP */ var sig = S.items.map(function(x){ return x ? (x.id + ':' + x.status + ':' + (x.updatedAt || x.receivedAt || '')) : ''; }).join('|');
     S.screened = arr(j.screened); sig += '#' + S.screened.map(function(x){ return x.id; }).join('|');   /* patch SPAM2 */
@@ -195919,6 +195920,7 @@ function hubHtml(){
       + (anyFilter() ? '<button type="button" class="gclu-clear" data-gclu-clear>✕ Clear</button>' : '')
       + '</div>'
       + advRow()
+      + (window._gcHeldBids ? window._gcHeldBids.html() : '')   /* patch HELDBIDS */
       + '<div class="gclu-counts gcl-hide-rso">'
       + '<button type="button" class="gclu-cnt' + (UI.un ? ' on' : '') + (c.un ? ' alert' : '') + '" data-gclu-cnt="un" aria-pressed="' + !!UI.un + '"><b>' + c.un + '</b><span>Needs assigning</span></button>'
       + '<button type="button" class="gclu-cnt' + (UI.d7 ? ' on' : '') + (c.d7 ? ' alert' : '') + '" data-gclu-cnt="d7" aria-pressed="' + !!UI.d7 + '"><b>' + c.d7 + '</b><span>Due in 7 days</span></button>'
@@ -238275,7 +238277,7 @@ function jobHtml(p, c){
   var B = [['update', '✏️', 'Update'], ['photos', '📸', 'Photos'], ['receipt', '🧾', 'Receipt'], ['sched', '📅', 'Schedule'], ['msg', '💬', 'Message'],
     bid ? ['est', '📐', 'Estimate'] : ['co', '🔁', 'Change order'], ['docs', '📄', 'Documents'], acct ? ['wo', '🧰', 'Work orders'] : ['punch', '☐', 'Punch / final']];
   h += '<div class="gc-fs-jm" data-fs-main="1">' + B.map(function(b){ return '<button type="button" data-fs-j="' + b[0] + '"><span class="e">' + b[1] + '</span><span>' + esc(b[2]) + '</span></button>'; }).join('') + '</div>' +
-    '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button><button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
+    '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL */ + '<button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
     (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button></div>';
   return h;
 }
@@ -259109,7 +259111,7 @@ var CSS = '#gcl-drawer[data-lp]{display:flex;flex-direction:column;width:min(640
  + '#gcl-drawer[data-lp] [data-lps]:not(.gclp-open) [data-lph]{display:none!important}#gcl-drawer[data-lp]>[data-lps=contact]{display:contents}#gcl-drawer[data-lp]>[data-lps=contact]>*{order:1;flex:0 0 auto;margin-left:16px!important;margin-right:16px!important}#gcl-drawer[data-lp]>[data-lps=contact]>h4{margin-top:14px!important}#gcl-drawer[data-lp]>[data-lps=contact]>.gclp-f{order:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;margin-top:4px}#gcl-drawer[data-lp]>[data-lps=contact]>.kv{font-size:15px}#gcl-drawer[data-lp]>#gcbf-lead .gcbf{border:0;margin:0;font:14px/1.45 Arial}#gcl-drawer[data-lp]>#gcbf-lead .gcbf-hd{display:none}#gcl-drawer[data-lp]>#gcbf-lead .gcbf-in{padding:0}#gcl-drawer[data-lp]>#gcbf-lead .gcbf-sec{padding:4px 0;border-top:0}#gcl-drawer[data-lp]>#gcbf-lead .gcbf-row .k{font-size:13px}#gcl-drawer[data-lp]>[data-lps=bid]{padding-bottom:4px}#gcl-drawer[data-lp]>[data-lps=bid]>.kv,#gcl-drawer[data-lp] .gclp-f>div{font-size:14px;line-height:1.5;padding:2px 0}#gcl-drawer[data-lp]>#gcpb-lead,#gcl-drawer[data-lp]>#gcbf-lead{margin:0 16px 10px!important}.gclp-f span{color:#5b5675}.gclp-f a{color:#241968;font-weight:700}'
  + '#gcl-drawer[data-lp] .gcl-prio-row .gcl-pp{display:none!important}#gcl-drawer[data-lp] .gclp-pr{min-height:44px;font:700 14px Arial;border-radius:10px;padding:6px 10px;background:#fff}#gcl-drawer[data-lp] [data-lps=status] select[data-d=stage]{min-height:44px;font:700 14px Arial;border-radius:10px;padding:6px 10px;background:#fff}'
  + '#gcl-drawer[data-lp]>[data-lpg]:not([data-lpon]){display:none!important}#gcl-drawer[data-lp]>[data-lps=status]>h4:first-child,#gcl-drawer[data-lp]>[data-lps=notes]>h4:first-child{display:none!important}#gcl-drawer[data-lp]>[data-lpg]{padding-top:4px!important}#gcl-drawer[data-lp]>[data-lps=bid]>h4,#gcl-drawer[data-lp] .gclp-at .gclp-3d{display:none!important}#gcl-drawer[data-lp]>[data-lps=bid]{padding-top:0;border-bottom:0!important}'
- + G.map(function(g, n){ return '#gcl-drawer[data-lp]>[data-lpg=' + g[0] + ']{order:' + (12 + n * 10) + '!important}#gcl-drawer[data-lp]>.gclp-hd[data-k=' + g[0] + ']{order:' + (10 + n * 10) + '}'; }).join('')
+ + '#gcl-drawer[data-lp]>[data-lpw]{order:6}' + G.map(function(g, n){ return '#gcl-drawer[data-lp]>[data-lpg=' + g[0] + ']{order:' + (12 + n * 10) + '!important}#gcl-drawer[data-lp]>.gclp-hd[data-k=' + g[0] + ']{order:' + (10 + n * 10) + '}'; }).join('')
  + '#gcl-drawer[data-lp]>.gclp-hd{padding:0 16px;border-top:1px solid #e9e6f5;border-bottom:0}.gclp-hd .gclp-ho{width:100%;min-height:54px;display:flex;align-items:center;gap:10px;border:0;background:none;padding:4px 0;margin:0;cursor:pointer;text-align:left;color:#1b1640;font:700 16px Arial}.gclp-hd .gclp-ho>span{flex:1;min-width:0}.gclp-hd small{font:400 13px Arial;color:#5b5675;margin-left:8px;white-space:nowrap}'
  + '.gclp-hd i{font:700 13px Arial;border:1px solid #cfc8ea;background:#f4f2fb;color:#241968;border-radius:10px;padding:9px 12px;white-space:nowrap}.gclp-hd [aria-expanded=true] i{background:#ede9fe;border-color:#5b21b6}.gclp-hd .gclp-3n{width:100%;min-height:50px;display:flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:12px;background:#2b2f33;color:#fff;font:700 15px Arial;cursor:pointer;margin:0 0 12px}'
  + '@media (max-width:640px){#gcl-drawer[data-lp]>[data-lps=contact]>.gclp-f{grid-template-columns:1fr!important}#gcl-drawer[data-lp]{width:100vw}#gcl-drawer[data-lp] .gclp-g{gap:7px!important}#gcl-drawer[data-lp] .gclp-g.gclp-4{grid-template-columns:repeat(2,minmax(0,1fr))}#gcl-drawer[data-lp] section .row button.b,#gcl-drawer[data-lp] section .row a.b{padding:6px!important}}';
@@ -259164,6 +259166,7 @@ function tidy(){
   nav(d, st);
 }
 function group(x){
+  if (wonJob(x)) return '';
   var i = x.id, k = x.getAttribute('data-lps'), h;
   if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
   if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';
@@ -259171,6 +259174,8 @@ function group(x){
   h = x.querySelector('h4'); if (h && /Messages/.test(h.textContent)) return 'said'; if (h && /^\W*Plans/.test(h.textContent)) return 'plans'; if (h && /Sub bid|Bidding to/.test(h.textContent)) return 'bids';
   return 'more';
 }
+/* patch WONOPEN: won → its next step (Convert to job) is in view */
+function wonJob(x){ var b = x.querySelector && x.querySelector('[data-d="convert"]'), l = b && lead(), on = !!(l && /^won/i.test(s(l.stage || l.status))); if (on !== (x.getAttribute('data-lpw') === '1')) { if (on) x.setAttribute('data-lpw', '1'); else x.removeAttribute('data-lpw'); } return on; }
 function nav(d, st){
   var has = {}, u = UID(), dt;
   [].forEach.call(d.children, function(x){ var g = group(x); if (!g) { if (x.hasAttribute('data-lpg')) x.removeAttribute('data-lpg'); return; } if (x.getAttribute('data-lpg') !== g) x.setAttribute('data-lpg', g); if (x.textContent.trim() || x.querySelector('button,input,img')) has[g] = 1; var on = !!SEC[u + g]; if (x.hasAttribute('data-lpon') !== on) x.toggleAttribute('data-lpon', on); });
@@ -265516,6 +265521,7 @@ W._gcBpHeadPaint = function(){ try { paintHead(); } catch (e) {} try { wpPaint()
 /* patch BPHEAD */ function paintHead(){   /* the job header's button group, next to ✏️ Edit Project */
   var hb = D.getElementById('gcbp-head'), op = W._gcOpenProject, p = op && op.id ? proj(op.id) : null, ed = null, main = D.querySelector('main');
   if (p && main) { var bs = main.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 120; i++) if (/^\s*(✏️\s*)?Edit Project\s*$/.test(bs[i].textContent || '')) { ed = bs[i]; break; } }
+  try { if (W._gcTheirPortal) W._gcTheirPortal.paint(p, ed); } catch (e) {}   /* patch THEIRPORTAL */
   var c = p ? ctxOf({ pid: p.id }) : null;
   if (!ed || !canPost(c)) { if (hb) hb.remove(); try { if (W._gcGiveSub) W._gcGiveSub.paint(null, p, ed); } catch (e) {} return; }   /* GIVESUB */
   var j = postedFor(c), on = !!(j && !j.deleted), t = on ? (wpWon(p) ? '📢 Bid portal · Manage' : '📢 On bid portal ✓ · Manage') : '📢 Put on bid portal';   /* patch WONPOST */
@@ -313876,10 +313882,10 @@ function css(){
     K + ' .pg{display:grid;grid-template-columns:300px minmax(0,1fr);grid-template-areas:"a m" "z m";grid-template-rows:auto 1fr;gap:16px;max-width:1440px;margin:16px auto 0;padding:0 24px;align-items:start}' + K + ' .pa{grid-area:a;display:flex;flex-direction:column;gap:12px}' + K + ' .pm{grid-area:m}' + K + ' .pz{grid-area:z;display:flex;flex-direction:column;gap:12px}' + K + ' .eaw{order:9}' +
     K + ' .sec,' + K + ' .ea-box,' + K + ' .ea-rv{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin:0}' + K + ' .pm .sec{margin:0 0 14px}' + K + ' .pm>.h{display:none}' + K + ' input,' + K + ' select,' + K + ' textarea{min-height:38px;border-radius:8px;padding:7px 10px;font-size:14px}' + K + ' input:focus,' + K + ' select:focus,' + K + ' textarea:focus{outline-color:#2563eb}' +
     K + ' .chip{min-height:34px;padding:5px 12px;font-size:13px;border-radius:17px}' + K + ' .chip[aria-pressed="true"]{border-color:#2563eb;background:#eff6ff;color:#1e40af}' + K + ' .tr input{font-size:16px;max-width:420px}' + K + ' .tr .eb{min-height:38px}' +
-    K + ' ol.ln>li{display:grid;grid-template-columns:minmax(0,1fr) 470px 138px;gap:10px;align-items:start;border:0;border-top:1px solid #eef2f7;border-radius:0;padding:8px 0;margin:0}' + K + ' ol.ln>li>.ea-tags{grid-column:1 / -1;grid-row:2}' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 138px}' + K + ' .no{padding-top:8px}' + K + ' .tx{line-height:1.7;min-height:38px;padding:6px 0}' + K + ' input.bl{min-height:32px;height:32px;width:64px}' +
-    K + ' .lh{display:grid;grid-template-columns:minmax(0,1fr) 470px 138px;gap:10px;font-size:12px;font-weight:700;color:#64748b;padding:12px 0 6px}' + K + ' .lh>span:first-child{padding-left:30px}' + K + ' .lh i,' + K + ' .it{display:grid;grid-template-columns:104px 74px 84px 92px 1fr;gap:6px;margin:0;font-style:normal}' + K + ' .lh i span:last-child{text-align:right}' + K + ' .it label span{display:none}' + K + ' .it input,' + K + ' .it select{min-height:38px;font-size:14px;padding:6px 8px}' + K + ' .it .tt{grid-column:auto;align-self:center;padding:0}' +
-    K + ' .la{margin:0}' + K + ' .la button{min-width:30px;min-height:34px;border-radius:7px;font-size:14px;padding:0 6px}' + K + ' .add{min-height:38px;border-color:#94a3b8;color:#1e40af;border-radius:8px;font-size:14px;width:auto;padding:0 16px;margin-top:6px}' + K + ' .pr{grid-template-columns:minmax(0,1fr) 170px;margin-top:12px}' + K + ' .lnk{color:#1e40af;min-height:32px;font-size:13px}' + K + ' .acts{display:none}' + K + ' [data-qe-msg]{margin:0 0 12px}' + K + ' .pm .note{padding:0 2px}' +
-    '@media (max-width:1380px){' + K + ' ol.ln>li,' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 138px}' + K + ' ol.ln>li>.it{grid-column:1 / -1;grid-row:2;margin-left:30px}' + K + ' ol.ln>li>.ea-tags{grid-row:3}' + K + ' .lh{display:none}' + K + ' .it label span{display:inline}' + K + ' .pg{grid-template-columns:290px minmax(0,1fr);padding:0 14px}}' +
+    K + ' ol.ln>li{display:grid;grid-template-columns:minmax(0,1fr) 470px 176px;gap:10px;align-items:start;border:0;border-top:1px solid #eef2f7;border-radius:0;padding:8px 0;margin:0}' + K + ' ol.ln>li>.ea-tags{grid-column:1 / -1;grid-row:2}' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 176px}' + K + ' .no{padding-top:8px}' + K + ' .tx{line-height:1.7;min-height:38px;padding:6px 0}' + K + ' input.bl{min-height:32px;height:32px;width:64px}' +
+    K + ' .lh{display:grid;grid-template-columns:minmax(0,1fr) 470px 176px;gap:10px;font-size:12px;font-weight:700;color:#64748b;padding:12px 0 6px}' + K + ' .lh>span:first-child{padding-left:30px}' + K + ' .lh i,' + K + ' .it{display:grid;grid-template-columns:104px 74px 84px 92px 1fr;gap:6px;margin:0;font-style:normal}' + K + ' .lh i span:last-child{text-align:right}' + K + ' .it label span{display:none}' + K + ' .it input,' + K + ' .it select{min-height:38px;font-size:14px;padding:6px 8px}' + K + ' .it .tt{grid-column:auto;align-self:center;padding:0}' +
+    K + ' .la{margin:0}' + K + ' .la .qw{display:none}' + K + ' .la button{min-width:30px;min-height:34px;border-radius:7px;font-size:14px;padding:0 6px}' + K + ' .add{min-height:38px;border-color:#94a3b8;color:#1e40af;border-radius:8px;font-size:14px;width:auto;padding:0 16px;margin-top:6px}' + K + ' .pr{grid-template-columns:minmax(0,1fr) 170px;margin-top:12px}' + K + ' .lnk{color:#1e40af;min-height:32px;font-size:13px}' + K + ' .acts{display:none}' + K + ' [data-qe-msg]{margin:0 0 12px}' + K + ' .pm .note{padding:0 2px}' +
+    '@media (max-width:1380px){' + K + ' ol.ln>li,' + K + ' ol.ln>li.noit{grid-template-columns:minmax(0,1fr) 176px}' + K + ' ol.ln>li>.it{grid-column:1 / -1;grid-row:2;margin-left:30px}' + K + ' ol.ln>li>.ea-tags{grid-row:3}' + K + ' .lh{display:none}' + K + ' .it label span{display:inline}' + K + ' .pg{grid-template-columns:290px minmax(0,1fr);padding:0 14px}}' +
     '@media (max-width:1060px){' + K + ' .pg{display:block}' + K + ' .pg>*{margin-bottom:12px}}';
   (D.head || D.documentElement).appendChild(st);
 }
@@ -313952,7 +313958,7 @@ function lineHtml(si, li, l){
   }
   var it = itemHtml(si, li, l);
   return '<li data-qe-line="' + si + ':' + li + '"' + (it ? '' : ' class="noit"') + '><div class="lt"><span class="no">' + (li + 1) + '.</span><div style="flex:1;min-width:0">' + body + '</div></div>' + it + qeTag(si, li, l) +   /* patch ESTANY */
-    (ed ? '<div class="la"></div>' : '<div class="la">' + (apm() || l.q ? '' : '<button type="button" data-qe="quote" data-k="' + si + ':' + li + '" title="Attach the sub\'s or supplier\'s quote: its total goes on this line" aria-label="Attach a quote to this line">📎 Quote</button>') + (it || apm() ? '' : '<button type="button" data-qe="item" data-k="' + si + ':' + li + '" title="Price this line: material, labor, quantity" aria-label="Price this line">＄ Price</button>') + '<button type="button" data-qe="hide" data-k="' + si + ':' + li + '"' + (l.h ? ' class="off"' : '') + ' aria-pressed="' + !!l.h + '" title="' + (l.h ? 'Not on the proposal — tap to print it' : 'On the proposal — tap to keep it off') + '" aria-label="' + (l.h ? 'Not on the proposal' : 'On the proposal') + '">📄</button><button type="button" data-qe="up" data-k="' + si + ':' + li + '" aria-label="Move up"' + (li ? '' : ' disabled') + '>↑</button><button type="button" data-qe="down" data-k="' + si + ':' + li + '" aria-label="Move down"' + (li < S.cur.sections[si].lines.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="del" data-qe="del" data-k="' + si + ':' + li + '" aria-label="Remove line">✕</button></div>') + qqTag(si, li, l) /* patch QEQUOTE */ + '</li>';
+    (ed ? '<div class="la"></div>' : '<div class="la">' + (apm() || l.q ? '' : '<button type="button" data-qe="quote" data-k="' + si + ':' + li + '" title="Attach the sub\'s or supplier\'s quote: its total goes on this line" aria-label="Attach a quote to this line">📎<span class="qw"> Quote</span></button>') + (it || apm() ? '' : '<button type="button" data-qe="item" data-k="' + si + ':' + li + '" title="Price this line: material, labor, quantity" aria-label="Price this line">＄ Price</button>') + '<button type="button" data-qe="hide" data-k="' + si + ':' + li + '"' + (l.h ? ' class="off"' : '') + ' aria-pressed="' + !!l.h + '" title="' + (l.h ? 'Not on the proposal — tap to print it' : 'On the proposal — tap to keep it off') + '" aria-label="' + (l.h ? 'Not on the proposal' : 'On the proposal') + '">📄</button><button type="button" data-qe="up" data-k="' + si + ':' + li + '" aria-label="Move up"' + (li ? '' : ' disabled') + '>↑</button><button type="button" data-qe="down" data-k="' + si + ':' + li + '" aria-label="Move down"' + (li < S.cur.sections[si].lines.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="del" data-qe="del" data-k="' + si + ':' + li + '" aria-label="Remove line">✕</button></div>') + qqTag(si, li, l) /* patch QEQUOTE */ + '</li>';
 }
 function itemHtml(si, li, l){
   if (apm() || (phone() && !l.i && !S.cur.editing['i' + si + ':' + li])) return '';
@@ -345130,7 +345136,7 @@ function welcome(force){
     if (W._gcRdStart) W._gcRdStart.wire(t);   /* patch ROLEDAY2 */
     if (W._gcMyAuto && W._gcMyAuto.firstDay()) W._gcMyAuto.stepWire(t);
   }
-  wire();
+  wire(); if (!force) fold(true);   /* patch WELCOMEFOLD: never opens by itself (owner 12/23) */
   return true;
 }
 W._gcPmWelcome = function(){ return welcome(true); };
@@ -347859,4 +347865,158 @@ D.addEventListener('gc:contract-signed', function(){ later(sync, 800); });
 var tries = 0; (function first(){ if (arr(crm().estimates).length && arr(crm().projects).length) { later(sync, 4000); return; } if (++tries < 60) later(first, 2000); })();   /* this page only */
 W._gcEstSigned = { info: info, is: is, line: line, open: openSigned, changeOrder: changeOrder, edit: edit, can: can, sync: sync, paintCard: paintCard, paintBuilder: paintBuilder, viewerBtn: viewerBtn, cur: function(id){ CUR = s(id); }, older: function(id){ return olderOf(id).map(function(e){ return s(e.id); }); } };
 })();
+</script>
+<script id="gc-patch-theirportal">
+/* __GC_PATCH_THEIRPORTAL__ — 🌐 THE GC'S / COMMERCIAL CUSTOMER'S / TPA'S OWN PORTAL ON THE JOB (owner 12/23: a GC "sent us a portal link for
+   their job that we won under them, we need a spot where we can add that portal link … only for GCs"; "some commercial customers have
+   portal links for their pay apps too … no residential has that, TPAs have their own links too sometimes and their own requirements").
+   One button on the job: GC jobs show it in the header; commercial and insurance / TPA jobs have it under ⋯ More until a link is saved,
+   then in the header. Never on a residential job. It keeps their link and what they require (job.theirPortal = { url, req, by, at }).
+   Staff only: admins, office, PMs and estimators — not supers, APMs, crews, customers or subs. Nothing is sent to anyone.
+   API: window._gcTheirPortal = { kind(p), can(), open(pid), paint(p, before), url(text), same(p) } */
+(function(W){
+'use strict';
+if (W._gcTheirPortal) return;
+var D = W.document;
+function s(v){ return v == null || typeof v === 'object' ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function jobs(){ return arr(W._crm && W._crm.projects); }
+function proj(id){ return jobs().filter(function(p){ return p && s(p.id) === s(id); })[0] || null; }
+function role(){ var r = ''; try { r = W._gcRP && W._gcRP.role ? s(W._gcRP.role()) : ''; } catch (e) {} if (!r) { try { r = s(W._gcRoleOf ? W._gcRoleOf(W._gcMeNow) : (W._gcMeNow || {}).role); } catch (e) {} } return r; }
+function can(){ try { if (W._gcIAmApm && W._gcIAmApm()) return false; } catch (e) {} var r = low(role()); return !/assistant project|\bapm\b/.test(r) && /admin|owner|office|project manager|\bpm\b|estimator|account/.test(r); }
+/* '' = residential */
+function kind(p){
+  if (!p) return ''; var R = W._gcInsRule, T = W._gcEstTpl;
+  if (p.gcJob === true || p.hiredByGc === true || low(p.hiredBy) === 'gc' || arr(p.gcContacts).length) return 'gc';
+  try { if (R && (R.tpaOf(p) || R.verdict(p) === true)) return 'tpa'; } catch (e) {}
+  var gcName = [p.gc, p.gcName, p.generalContractor, p.gcCompany].map(s).filter(function(x){ return x && !/^gray\s*co\b/i.test(x); })[0]; if (p.gcJob !== false && gcName) return 'gc';
+  var com = p.isCommercial === true || p.commercial === true || /commercial|industrial|tenant|government|municipal|new construction \(com/i.test(s(p.type) + ' ' + s(p.jobType)); try { if (!com && T && T.kindOf && T.kindOf(p, {}) === 'commercial') com = true; } catch (e) {}
+  if (!com) return ''; if (p.gcJob !== false) { try { var c = T && T.comRole && T.comRole(p, {}); if (c && c.sure && c.role === 'sub') return 'gc'; } catch (e) {} }
+  return 'com';
+}
+var NAME = { gc: 'GC portal', tpa: 'TPA portal', com: 'Pay app portal' };
+function data(p){ var o = p && p.theirPortal; return o && typeof o === 'object' ? o : {}; }
+function name(p){ return NAME[kind(p)] || 'Their portal'; }
+function label(p){ return '🌐 ' + (s(data(p).url) ? name(p) : 'Add ' + name(p)); }
+function show(p){ return !!p && can() && !!(kind(p) || s(data(p).url) || s(data(p).req)); }
+/* what was pasted → a web link, or '' (only http / https; "portal.gc.com/x" gets https) */
+function url(t){
+  t = s(t); var m = /https?:\/\/[^\s<>"']+/i.exec(t); t = m ? m[0].replace(/[).,;]+$/, '') : t; if (!t || /\s/.test(t)) return '';
+  if (!/^[a-z][a-z0-9+.\-]*:/i.test(t)) t = 'https://' + t;
+  try { var u = new URL(t); return /^https?:$/.test(u.protocol) && /\.[a-z]{2,}$/i.test(u.hostname) && !u.username ? u.href : ''; } catch (e) { return ''; }
+}
+/* the same GC / customer / TPA already has a link on another job */
+function party(p){ var k = kind(p), t = ''; if (k === 'tpa') { try { t = W._gcInsRule.tpaOf(p); } catch (e) {} return t ? 'tpa|' + low(t) : ''; } t = [p.gc, p.gcName, p.generalContractor, p.gcCompany, p.client, p.customer].map(s).filter(Boolean)[0]; return t ? low(t).replace(/\b(llc|inc|co|corp|company)\b|[^a-z0-9]/g, '') : ''; }
+function same(p){ var k = party(p); if (!k) return null; return jobs().filter(function(x){ return x && s(x.id) !== s(p.id) && s(data(x).url) && party(x) === k; }).sort(function(a, b){ return s(data(b).at) < s(data(a).at) ? -1 : 1; })[0] || null; }
+
+function css(){
+  if (D.getElementById('gctp-css')) return; var st = D.createElement('style'); st.id = 'gctp-css'; st.setAttribute('data-gc-keep', '1');
+  st.textContent = '.gc-jobhead .gc-toprow>#gctp-head[data-jmk]{order:6}'
+    + '.gctp-ov{position:fixed;inset:0;z-index:2147483300;background:rgba(17,24,39,.45);display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px;overflow:auto}'
+    + '.gctp{background:#fff;color:#111827;border-radius:16px;width:min(520px,100%);box-sizing:border-box;padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.25);font:15px/1.4 Inter,-apple-system,system-ui,Arial,sans-serif}'
+    + '.gctp h2{margin:0 0 2px;font-size:18px}.gctp .sub{color:#4b5563;font-size:13.5px}.gctp label{display:block;font-weight:700;font-size:13.5px;margin:14px 0 6px}'
+    + '.gctp input,.gctp textarea{width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:10px;padding:10px 12px;font:16px Inter,-apple-system,system-ui,Arial,sans-serif;color:#111827;background:#fff}.gctp textarea{min-height:110px;resize:vertical}'
+    + '.gctp .req{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-top:12px}'
+    + '.gctp .ft{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.gctp .b{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:#1f2937;font:700 15px Inter,-apple-system,system-ui,Arial,sans-serif;cursor:pointer;text-decoration:none}'
+    + '.gctp .b.pri{background:#15803d;border-color:#15803d;color:#fff;flex:1 1 200px}.gctp .use{width:100%;margin-top:10px}.gctp .msg{color:#b91c1c;font-weight:700;min-height:1.2em;margin-top:8px}';
+  (D.head || D.documentElement).appendChild(st);
+}
+var O = null;
+function close(){ if (O) O.ov.remove(); O = null; D.removeEventListener('keydown', key, true); }
+function dirty(){ if (!O || !O.edit) return false; var d = data(proj(O.pid)), u = O.ov.querySelector('[data-gctp=url]'), r = O.ov.querySelector('[data-gctp=req]'); return s(u && u.value) !== s(d.url) || s(r && r.value) !== s(d.req); }
+function key(e){ if (e.key === 'Escape' && O && !dirty()) { e.preventDefault(); e.stopPropagation(); close(); } }
+function open(pid, edit){
+  var p = proj(pid); if (!p || !can()) return; close(); css(); var d = data(p), has = !!(s(d.url) || s(d.req)); edit = !!edit || !has;
+  var ov = D.createElement('div'); ov.className = 'gctp-ov'; ov.setAttribute('data-gc-keep', '1'); var x = edit ? same(p) : null;
+  ov.innerHTML = '<div class="gctp" role="dialog" aria-modal="true" aria-label="' + esc(name(p)) + '"><h2>🌐 ' + esc(name(p)) + '</h2><div class="sub">' + esc(p.name) + '</div>'
+    + (edit
+      ? (x ? '<button type="button" class="b use" data-gctp="use">Use the link from ' + esc(x.name) + '</button>' : '')
+        + '<label for="gctp-u">Their link</label><input id="gctp-u" data-gctp="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link they sent" value="' + esc(d.url) + '">'
+        + '<label for="gctp-r">What they require</label><textarea id="gctp-r" data-gctp="req" maxlength="4000" placeholder="Pay app due dates, forms, photos, who to send to (no passwords)">' + esc(d.req) + '</textarea>'
+        + '<div class="msg" role="alert" data-gctp="msg"></div><div class="ft"><button type="button" class="b pri" data-gctp="save">Save</button><button type="button" class="b" data-gctp="x">Cancel</button></div>'
+      : (s(d.req) ? '<div class="req">' + esc(d.req) + '</div>' : '')
+        + '<div class="ft">' + (url(d.url) ? '<a class="b pri" data-gctp="go" target="_blank" rel="noopener noreferrer" href="' + esc(url(d.url)) + '">Open their portal ↗</a>' : '') + '<button type="button" class="b" data-gctp="edit">Edit</button><button type="button" class="b" data-gctp="x">Close</button></div>')
+    + '</div>';
+  D.body.appendChild(ov); O = { ov: ov, pid: s(p.id), edit: edit }; D.addEventListener('keydown', key, true);
+  ov.addEventListener('click', function(e){
+    if (e.target === ov) { if (!dirty()) close(); return; }
+    var b = e.target.closest ? e.target.closest('[data-gctp]') : null, k = b && b.getAttribute('data-gctp'); if (!k) return;
+    if (k === 'x') close(); else if (k === 'edit') open(pid, true); else if (k === 'save') save(b);
+    else if (k === 'use' && x) { ov.querySelector('[data-gctp=url]').value = s(data(x).url); var r = ov.querySelector('[data-gctp=req]'); if (!s(r.value)) r.value = s(data(x).req); b.remove(); }
+  });
+  if (edit && !W.matchMedia('(pointer:coarse)').matches) { try { ov.querySelector('[data-gctp=url]').focus(); } catch (e) {} }
+}
+async function save(btn){
+  var o = O; if (!o) return; var msg = o.ov.querySelector('[data-gctp=msg]'), t = s(o.ov.querySelector('[data-gctp=url]').value), u = url(t), r = s(o.ov.querySelector('[data-gctp=req]').value).slice(0, 4000);
+  if (t && !u) { msg.textContent = 'That does not look like a web link. Paste the whole link from their e-mail.'; return; }
+  if (!t && !r && !s(data(proj(o.pid)).url) && !s(data(proj(o.pid)).req)) { msg.textContent = 'Paste their link first.'; return; }
+  btn.disabled = true; btn.textContent = 'Saving…'; msg.textContent = ''; var me = W._gcMeNow || {}, ok = false;
+  try { ok = await W._gcxPatchJob(o.pid, { theirPortal: { url: u, req: r, by: s(me.name) || s(me.email), at: new Date().toISOString() } }, name(proj(o.pid))); } catch (e) { ok = false; }
+  if (ok === false) { if (O === o) { btn.disabled = false; btn.textContent = 'Save'; msg.textContent = 'It did not save. Your text is still here; press Save again.'; } return; }
+  if (O === o) { close(); if (u || r) open(o.pid); }
+  try { if (W._gcBpHeadPaint) W._gcBpHeadPaint(); tile(); var np = proj(o.pid), old = D.querySelector('[data-gctp-open]'); if (old && np) { var h = D.createElement('div'); h.innerHTML = btn(np); if (h.firstChild) old.replaceWith(h.firstChild); } } catch (e) {}
+}
+/* the job header (called with the 📢 / 🤝 buttons' own paint) */
+function paint(p, before){
+  var b = D.getElementById('gctp-head'); if (!before || !show(p)) { if (b) b.remove(); return; } css();
+  if (!b) { b = D.createElement('button'); b.type = 'button'; b.id = 'gctp-head'; b.setAttribute('data-gc-keep', '1'); b.style.cssText = 'font-size:10px;padding:3px 10px'; b.addEventListener('click', function(e){ e.stopPropagation(); open(b.__pid); }); }
+  b.__pid = p.id; var t = label(p), out = s(data(p).url) || kind(p) === 'gc'; if (b.textContent !== t) b.textContent = t;
+  if (out) { if (b.getAttribute('data-jmk') !== 'their') b.setAttribute('data-jmk', 'their'); } else if (b.hasAttribute('data-jmk')) b.removeAttribute('data-jmk');
+  if (b.parentNode !== before.parentNode) before.parentNode.insertBefore(b, before);
+}
+/* the phone's job page: a tile; behind its More until there is a link */
+function tile(){
+  var g = D.querySelector('#_gcJobDash .gcfp-grid'), ov = D.getElementById('_gcJobDash'); if (!g || !ov) return; var p = proj(ov.getAttribute('data-gcfp') || (W._gcCurrentJob && W._gcCurrentJob.id)), b = g.querySelector('[data-fp="their"]');
+  if (!show(p)) { if (b) b.remove(); return; }
+  if (!b) { var m = g.querySelector('button[data-fp]'); if (!m) return; b = m.cloneNode(true); b.removeAttribute('id'); b.removeAttribute('data-ji'); b.setAttribute('data-fp', 'their'); b.onclick = null; b.style.display = '';
+    b.addEventListener('click', function(e){ e.stopPropagation(); e.preventDefault(); open(b.getAttribute('data-pid')); }, true); }
+  b.setAttribute('data-pid', p.id); var k = b.children; if (k.length >= 2) { k[0].textContent = '🌐'; k[1].textContent = label(p).replace(/^🌐 /, ''); while (k.length > 2) k[2].remove(); } else b.textContent = label(p);
+  var up = s(data(p).url) || kind(p) === 'gc'; b.classList.toggle('gcfm-ov', !up); var more = g.querySelector('.gcfm-more');
+  if (!b.parentNode) { if (up && more && !more.classList.contains('gcfm-ov')) g.insertBefore(b, g.querySelector('.gcfm-ov') || more); else g.appendChild(b); }
+}
+function wrap(){ var f = W._gcJobDashboard; if (typeof f !== 'function' || f.__gcTP) return; var w = function(){ var r = f.apply(this, arguments); try { tile(); } catch (e) {} return r; }; try { Object.keys(f).forEach(function(k){ w[k] = f[k]; }); } catch (e) {} w.__gcTP = true; W._gcJobDashboard = w; }
+/* the phone's job page: beside 🌐 Customer portal, on a GC's job or once a link is saved (else under ➕ More for this job) */
+function btn(p){ return show(p) && (s(data(p).url) || kind(p) === 'gc') ? '<button type="button" data-gctp-open="' + esc(p.id) + '"><span class="e">🌐</span><span>' + esc(label(p).replace(/^🌐 /, '')) + '</span></button>' : ''; }
+D.addEventListener('click', function(e){ var b = e.target && e.target.closest ? e.target.closest('[data-gctp-open]') : null; if (!b) return; e.preventDefault(); e.stopPropagation(); open(b.getAttribute('data-gctp-open')); }, true);
+W._gcTheirPortal = { btn: btn, kind: kind, can: can, open: open, paint: paint, tile: tile, url: url, same: same, label: label };
+wrap(); W.addEventListener('load', function(){ W.setTimeout(wrap, 1500); });
+})(window);
+</script>
+<script id="gc-patch-heldbids">
+/* patch HELDBIDS (owner 12/23: "we got the email from bids … for Mt Juliet but I don't see it on my CRM"): an e-mail to bids@ / leads@ from
+   someone the CRM has not met is held, and only ⚙ Admin → 🛡 Security showed it. Admins now see it on the Leads page: who, the subject, and
+   "Let it in" (the sender is known from then on and the e-mail becomes a lead) or "Not a bid" (kept in Security, archived).
+   The list comes with the Leads page's own load (bid-inbox ?leads=1, admins only); no new call, no timer. */
+(function(W){
+'use strict';
+var D = W.document, L = [], BUSY = '', MSG = '';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function inner(){
+  if (!L.length) return MSG ? '<div style="padding:8px 12px;font-size:13px;color:#166534">' + esc(MSG) + '</div>' : '';
+  var b = 'min-height:36px;padding:6px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;';
+  return '<div role="region" aria-label="E-mails from new senders" style="border:1px solid #f59e0b;background:#fffbeb;color:#1f2937;border-radius:10px;padding:10px 12px;margin:0 0 10px">'
+    + '<b style="font-size:14px">📨 ' + (L.length === 1 ? 'An e-mail from a new sender is waiting' : L.length + ' e-mails from new senders are waiting') + '</b>'
+    + L.slice(0, 5).map(function(x){ var off = BUSY === x.id ? ' disabled' : '';
+      return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px"><div style="flex:1 1 220px;min-width:0;overflow-wrap:anywhere;font-size:13px"><b>' + esc(x.subject || '(no subject)') + '</b><br>' + esc(x.name ? x.name + ' · ' + x.from : x.from) + '</div>'
+        + '<button type="button" data-gchb-in="' + esc(x.id) + '"' + off + ' style="' + b + 'border:0;background:#2563eb;color:#fff">' + (off ? 'One moment…' : 'Let it in') + '</button>'
+        + '<button type="button" data-gchb-no="' + esc(x.id) + '"' + off + ' style="' + b + 'border:1px solid #cbd5e1;background:#fff;color:#1f2937">Not a bid</button></div>'; }).join('')
+    + (L.length > 5 ? '<div style="margin-top:8px;font-size:12px">' + (L.length - 5) + ' more show here after these.</div>' : '') + (MSG ? '<div style="margin-top:8px;font-size:13px">' + esc(MSG) + '</div>' : '') + '</div>';
+}
+function html(){ return '<div data-gchb>' + inner() + '</div>'; }
+function paint(){ [].forEach.call(D.querySelectorAll('[data-gchb]'), function(e){ e.innerHTML = inner(); }); }
+function set(l){ if (BUSY) return; L = Array.isArray(l) ? l.filter(function(x){ return x && x.id; }) : []; paint(); }
+/* the page may still be busy with its own first load (refresh says false): a few more tries, then the normal check picks it up */
+function again(n){ var F = W._gcLeadInbox; if (!F || typeof F.refresh !== 'function' || n > 8) return; Promise.resolve(F.refresh()).then(function(r){ if (r === false) W.setTimeout(function(){ again(n + 1); }, 3000); }, function(){}); }
+function act(id, op){
+  if (BUSY) return Promise.resolve(false); BUSY = id; MSG = ''; paint();
+  return W.fetch('/.netlify/functions/mailguard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: op, id: id }) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok: r.ok && j.ok !== false, e: s(j.error) }; }); }, function(){ return { ok: false, e: 'No connection — try again.' }; })
+    .then(function(r){ BUSY = ''; if (r.ok || /already handled/i.test(r.e)) { L = L.filter(function(x){ return x.id !== id; }); MSG = op === 'approve' ? '✓ It is in. The lead shows here in a moment.' : '✓ Put away (kept in Security).'; if (op === 'approve') again(0); } else MSG = r.e || 'That did not work — try again.'; paint(); return r.ok; });
+}
+D.addEventListener('click', function(e){ var t = e.target && e.target.closest ? e.target.closest('[data-gchb-in],[data-gchb-no]') : null; if (!t) return; e.preventDefault(); e.stopPropagation(); var i = t.getAttribute('data-gchb-in'); act(i || t.getAttribute('data-gchb-no'), i ? 'approve' : 'archive'); }, true);
+W._gcHeldBids = { html: html, set: set, act: act, list: function(){ return L.slice(); } };
+})(window);
 </script>

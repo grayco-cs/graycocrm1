@@ -369,6 +369,21 @@ function typeOf(a){
   return t;
 }
 function keepType(type, name){ return !!OK_TYPES[type] || (type === 'application/octet-stream' && /\.(dwg|dxf)$/i.test(name)); }
+/* patch VIAGROUP (owner 12/23: "we got the email from bids to Glenn's email for Mt Juliet but I don't see it on my CRM"): when a sender's own
+   domain forbids forwarding (BuildingConnected, Yahoo, AOL …) Google hands a group's mail on as "'Name' via Bids" <bids@grayco-cs.com>. The CRM
+   took that for its own mail: leads@ dropped it with no trace, bids@ put it with the unknown senders. The real sender is in X-Original-From /
+   X-Original-Sender, else Reply-To. Only for our two group addresses with "via" in the name, and only to an address outside GrayCo. */
+function groupSender(raw, H, replyTo){
+  const f = addr(raw), name = s(f && f.name) || s(raw).split('<')[0];
+  if (!f || inboxAddrs().concat(leadAddrs()).indexOf(low(f.email)) < 0 || !/\bvia\s+\S/i.test(name)) return null;
+  const rt = Array.isArray(replyTo) ? replyTo[0] : replyTo;
+  for (const x of [H['x-original-from'], H['x-original-sender'], rt, H['reply-to']]) {
+    const o = x ? addr(typeof x === 'object' ? (x.email || x.address) : s(x)) : null, e = low(o && o.email);
+    if (!e || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e) || /@(in\.)?grayco-cs\.com$/.test(e) || /^(noreply|no-reply)@groups\.google\.com$/.test(e)) continue;
+    return Object.assign({}, o, { name: s(o.name) || s(name).replace(/\s+via\s+\S.*$/i, '').replace(/^['"\s]+|['"\s]+$/g, '') });
+  }
+  return null;
+}
 async function readMail(data){
   const d = data || {};
   const id = s(d.email_id || d.emailId || d.id);
@@ -406,7 +421,8 @@ async function readMail(data){
     files.push({ name, type, size: buf.length, buf });
   }
   const html = s(m.html);
-  return { id, from: addr(m.from || d.from), to: list(m.to || d.to), cc: list(m.cc || d.cc), subject: s(m.subject || d.subject),
+  const H0 = headerMap(m.headers || d.headers), via = groupSender(s(m.from || d.from), H0, m.reply_to || m.replyTo || d.reply_to);   /* patch VIAGROUP */
+  return { id, from: via || addr(m.from || d.from), viaGroup: via ? addr(m.from || d.from).email : '', to: list(m.to || d.to), cc: list(m.cc || d.cc), subject: s(m.subject || d.subject),
     text: (s(m.text) || htmlToText(html)).slice(0, 40000), html: html.slice(0, 400000), date: s(m.created_at || d.created_at),
     files, skipped, headers: headerMap(m.headers || d.headers), messageId: s(m.message_id || (headerMap(m.headers || d.headers)['message-id'])) };
 }
@@ -3278,7 +3294,8 @@ exports.handler = async function(event){
       const [items, settings] = [await kvRead(KV), await kvGet(KV_SET)];
       if (items.exists === false && !items.v) { /* nothing yet */ }
       const l = liteList(items.v); l.items = bfRole(l.items, who);   /* patch BIDFULL: plan-site links for Admins only */
-      return J(200, { ok: true, lite: true, items: l.items, open: l.open, screened: liteScreened(items.v) /* patch SPAM2 */, sig: leadSigOf(items.v), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), me: { email: who.email, admin: who.admin }, at: nowIso() }, C);
+      let held; if (bfAdmin(who)) { try { held = await require('./_lib/mailguard.js').heldBids(); } catch (e) {} }   /* patch HELDBIDS: Admins only (only they can let a new sender in) */
+      return J(200, { ok: true, lite: true, held, items: l.items, open: l.open, screened: liteScreened(items.v) /* patch SPAM2 */, sig: leadSigOf(items.v), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), me: { email: who.email, admin: who.admin }, at: nowIso() }, C);
     } catch (e) { return J(502, { error: 'Could not read the lead inbox: ' + s(e && e.message) }, C); }
   }
   /* the CRM: the inbox list (+ the watcher's last run, the bid portal's state, the alert queue) */

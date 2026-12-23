@@ -15,7 +15,7 @@
 const C = require('./mkt-content.js');
 const LEAD_DAYS = 10, HOUR = 9, END_HOUR = 20;
 const IMG = 'https://crm.grayco-cs.com/img/holiday/';
-const LINE = 'Water, fire or storm emergency? We answer 24/7: ' + C.BRAND.phone;
+const LINE = 'Water, fire or storm emergency? We answer 24/7: (901) 582-8255';   /* the emergency line (owner 12/23: "we answer 24/7 is the 582 number not 585"); 585 is the office */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 function p2(n){ return ('0' + n).slice(-2); }
