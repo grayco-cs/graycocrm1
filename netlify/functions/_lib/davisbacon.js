@@ -80,7 +80,7 @@ function blankPacket(pid, sub, week, by){ return { id: pdfId(pid, sub.id, week),
 /* open one week for one sub — once (idempotent) */
 async function open(pid, sub, week, by){
   const w = C.weekEnd(week); let made = false;
-  await edit(pid, function(v){ const k = s(sub.id) + '|' + w; if (v.packets[k]) return undefined; v.packets[k] = blankPacket(pid, sub, w, by); if (!v.first || w < v.first) v.first = w; logIt(v, 'Opened week ending ' + w + ' for ' + s(sub.name), by); made = true; return 1; });
+  await edit(pid, function(v){ const k = s(sub.id) + '|' + w; if (v.packets[k]) return undefined; v.packets[k] = blankPacket(pid, sub, w, by); if (!v.first || w < v.first) v.first = w; v.subFirst = obj(v.subFirst); if (!v.subFirst[s(sub.id)] || w < v.subFirst[s(sub.id)]) v.subFirst[s(sub.id)] = w; logIt(v, 'Opened week ending ' + w + ' for ' + s(sub.name), by); made = true; return 1; });
   await editSub(sub.id, function(v){ if (v.jobs.indexOf(s(pid)) > -1) return undefined; v.jobs.push(s(pid)); return 1; });
   return made;
 }
@@ -219,6 +219,28 @@ async function tell(R, sub, cur, what){
 }
 async function askSetup(p, cfg){ try { const n = C.needs(cfg).filter(function(x){ return x !== 'who we send it to'; }); if (n.length) await D.todo('davis_setup_' + s(p.id) + '_' + crypto.createHash('md5').update(n.join('|')).digest('hex').slice(0, 6), 'Davis-Bacon setup is missing on ' + (s(p.name) || 'a job') + ': ' + clip(n.join(', '), 160), { pid: s(p.id), by: 'CRM (Davis-Bacon)', note: 'The subs can’t sign their certified payroll until it is filled in: open the job → Edit Project → Davis-Bacon.' }); } catch (e) {} }
 
+/* ── every Saturday, 9 AM Central: this week (and any Saturday that was missed) opens for every sub on every Davis-Bacon job, once ──
+   A sub's first week: the week it was first opened for them; the first time = the job's "First payroll week" (typed in Edit Project) or this
+   week, never before the sub was put on the job. In the portal only: the 🏛 card on their Home. No text, no e-mail (owner). */
+function firstWeek(p, d, sub, now){
+  const have = s(obj(d.subFirst)[s(sub.id)]); if (have) return have;
+  const w = C.weekEnd(now), typed = C.weekEnd(C.cleanCfg(C.cfgOf(p)).firstWeek), base = typed && !(d.first && !sub.since) ? typed : w, since = sub.since ? C.weekEnd(sub.since) : '';
+  return since > base ? since : base;
+}
+async function saturday(){
+  const now = A.central(new Date(D.now())), out = { jobs: 0, opened: 0, subs: 0 };
+  if (!(await require('./automations.js').isOn('davis_saturday'))) return Object.assign(out, { off: true });
+  const data = await fullData(), we = C.weekEnd(now.ymd);
+  for (const j of await dbJobs(data)) {
+    out.jobs++; const d = await doc(j.p.id);
+    for (const sb of subsOn(j.p, data)) { let n = 0;
+      for (let w = firstWeek(j.p, d, sb, now.ymd), k = 0; w <= we && k < 26; w = C.addDays(w, 7), k++) if (!obj(d.packets)[sb.id + '|' + w] && await open(j.p.id, sb, w, 'Saturday')) { n++; out.opened++; }
+      if (n) out.subs++; }
+    await askSetup(j.p, C.cleanCfg(C.cfgOf(j.p)));
+  }
+  return out;
+}
+
 /* ── the office side ── */
 async function decide(id, yes, note, who, v){
   const q = parseId(id); if (!q) return { ok: false, status: 400, error: 'Which payroll?' }; let out = null, ver = 0;
@@ -261,5 +283,5 @@ async function staff(b, who, roles){
   if (op === 'ok' || op === 'back') { const note = clip(b.note, 400); if (op === 'back' && note.length < 3) return { status: 400, out: { ok: false, error: 'Say what to fix — the sub sees it.' } }; const r = await decide(b.id, op === 'ok', note, who, +b.v || 0); return { status: r.ok ? 200 : r.status || 409, out: r }; }
   return null;
 }
-module.exports = { PRE: PRE, SPRE: SPRE, KIND: KIND, D: D, C: C, parseId: parseId, pdfId: pdfId, world: world, onFor: onFor, subsOn: subsOn, rowOn: rowOn, dbJobs: dbJobs, fullData: fullData, doc: doc, subDoc: subDoc, edit: edit, open: open, docsOf: docsOf, projectLine: projectLine, siteOf: siteOf, company: company, fileName: fileName, askSetup: askSetup, inked: inked, Err: Err,
+module.exports = { PRE: PRE, SPRE: SPRE, KIND: KIND, D: D, C: C, parseId: parseId, pdfId: pdfId, world: world, onFor: onFor, subsOn: subsOn, rowOn: rowOn, dbJobs: dbJobs, fullData: fullData, doc: doc, subDoc: subDoc, edit: edit, open: open, docsOf: docsOf, projectLine: projectLine, siteOf: siteOf, company: company, fileName: fileName, askSetup: askSetup, firstWeek: firstWeek, saturday: saturday, inked: inked, Err: Err,
   partner: partner, forHome: forHome, staff: staff, decide: decide, onInboxDecision: onInboxDecision, obj: obj, today: today, nowIso: nowIso, logIt: logIt, _reset: function(){ WORLD = { at: 0, v: null }; } };

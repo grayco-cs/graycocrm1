@@ -1069,6 +1069,11 @@
 [functions."sub-notify-scheduled"]
   schedule = "2 * * * *"
 
+# patch DAVIS (owner 12/23): Saturday 9 AM Central — the week's certified payroll opens in the portal of each sub on each Davis-Bacon job (once; no
+# text, no e-mail). 14:00 UTC = 9 AM in summer, 15:00 UTC = 9 AM in winter; the function reads the Chicago clock and a second run opens nothing.
+[functions."davis-bacon-scheduled"]
+  schedule = "0 14,15 * * 6"
+
 # patch BIDNOTICE: 📣 notices to bidders — finishes a send whose page was closed, and sends quiet-hours notices at 7 AM (only notices a person pressed Send on)
 [functions."bid-notice-scheduled"]
   schedule = "9 * * * *"

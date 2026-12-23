@@ -91,6 +91,15 @@ try {
   await staff({ op: 'open', pid: 'PDB', subId: 'SUBE', week: '2026-12-12' }); const E = 'PDB|SUBE|2026-12-12';
   await p('SUBE', { op: 'upload', id: E, file: 'x', name: 'sheet.pdf' }); const us = await p('SUBE', { op: 'upload-send', id: E }); ok(us.status === 'signed' && (await staff({ op: 'packet', id: E })).data.files.length === 1, 'a photo / PDF of the filled-out sheet goes to the office too', us);
   ok(RESEND.length === mail0 && !CALLS.slice(calls0).some(c => /resend|twilio|telnyx|sms/i.test(JSON.stringify(c))), 'nothing e-mailed or texted to anybody', RESEND.slice(mail0).map(m => m.subject));
-  /*STAGE3+*/
+  console.log('7. every Saturday, by itself');
+  const AR = fn('_lib/automations.js'), run = async () => { W.resetCaches(); const r = await handlerCall('davis-bacon-scheduled', { next_run: 'x' }, {}); return r.data; };
+  ok((await handlerCall('davis-bacon-scheduled', {}, {})).status === 403, 'only the schedule can start it');
+  W.setAt('2026-12-25T16:00:00Z'); ok(/^Fri/.test((await run()).wait), 'Friday: nothing'); W.setAt('2026-12-26T14:05:00Z'); ok(/^Sat 8/.test((await run()).wait), 'Saturday 8 AM in Memphis: not yet');
+  W.setAt('2026-12-26T15:05:00Z'); const r1 = await run(), r2 = await run(); ok(r1.jobs === 2 && r1.opened === 3 && r2.opened === 0, 'Saturday 9 AM: one packet per sub per public job (3); a second run opens nothing; not the private job, not the bidder', [r1, r2]);
+  home = await PA._core.pHome(await ctxOf('SUBE')); ok(home.davis.open.length === 1 && home.davis.open[0].week === '2026-12-26', 'it is on that sub’s Home', home.davis.open);
+  W.setAt('2027-01-09T15:05:00Z'); const r3 = await run(); ok(r3.opened === 6, 'a missed Saturday is caught up (2 weeks × 3)', r3);
+  const on0 = AR.isOn; AR.isOn = async k => k === 'davis_saturday' ? false : on0(k); W.setAt('2027-01-16T15:05:00Z'); ok((await run()).off === true, 'the switch in ⚙ Automations stops it'); AR.isOn = on0;
+  ok(RESEND.length === mail0 && !CALLS.slice(calls0).some(c => /resend|twilio|telnyx|sms/i.test(JSON.stringify(c))), 'no text and no e-mail went out');
+  /*STAGE4+*/
 } catch (e) { fail++; console.log('  ✗ FAIL crashed: ' + (e && e.stack || e)); }
 console.log('DAVIS_fn ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);
