@@ -523,7 +523,7 @@ function hookField(){
 }
 /* the desk forms (Projects → New Project, 🚀 Launch Job) are the CRM's own: their other fields are folded away (not moved) */
 /* kept in view: the name and the address (asked for), and the customer's name next to it (the job's name in the Field form) */
-var REQ = /^\s*(project\s*name|job\s*name|name|customer\s*\/\s*job\s*name|client|customer|address|job\s*address|project\s*address|service\s*address)\s*\*?\s*$/i;
+var REQ = /^\s*(project\s*name|job\s*name|name|customer\s*\/\s*job\s*name|client|customer|address|job\s*address|project\s*address|service\s*address|(?:client|customer)\s*(?:phone|e-?mail))\s*\*?\s*$/i;   /* patch NEWJOBPHONE: one of the two is required */
 function decorateDesk(ctx){
   var host = D.querySelector('[data-gc-ja="' + ctx + '"]'); if (!host || !host.getClientRects().length) return;
   var form = host.parentElement; if (!form) return;

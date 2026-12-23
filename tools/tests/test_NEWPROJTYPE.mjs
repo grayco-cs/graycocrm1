@@ -38,10 +38,10 @@ for (const tab of ['Completed', 'All', 'Active']) {
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 }); await sleep(1500);
   /* and Create makes the job with exactly what he typed, clicking Create right after the last letter */
   const put = async (lab, txt) => { const x = await (await boxOf(lab)).asElement().boundingBox(); await p.mouse.click(x.x + 40, x.y + x.height / 2); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete'); await p.keyboard.type(txt, { delay: 25 }); };
-  await put('client phone', '9015550177').catch(() => {}); await put('client', 'Demo Fast Owner'); await put('address', '77 Fast St, Memphis, TN 38104'); await put('name', 'Demo Fast Job');
+  await put('client phone', '9015550177');   /* patch NEWJOBPHONE: in view, not behind More details */ await put('client', 'Demo Fast Owner'); await put('address', '77 Fast St, Memphis, TN 38104'); await put('name', 'Demo Fast Job');
   await p.locator('button:visible').filter({ hasText: /^Create$/ }).first().click(); await sleep(4000);
   const mk = await p.evaluate(() => { try { return (window._crm.projects || []).filter(x => x && x.name === 'Demo Fast Job').map(x => ({ c: x.client, a: x.address, ph: x.clientPhone })); } catch (e) { return String(e); } });
   if (SHOTS) await p.screenshot({ path: SHOTS + '/npt_made.png' });
-  ok(mk.length === 1 && mk[0].c === 'Demo Fast Owner' && /77 Fast St/.test(mk[0].a || ''), 'Create right after the last letter: the job has exactly what he typed', mk); }
+  ok(mk.length === 1 && /9015550177/.test(String(mk[0].ph).replace(/\D/g, '')) && mk[0].c === 'Demo Fast Owner' && /77 Fast St/.test(mk[0].a || ''), 'Create right after the last letter: the job has exactly what he typed', mk); }
 ok(!errs.length, 'no page errors', errs);
 console.log('NEWPROJTYPE: ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
