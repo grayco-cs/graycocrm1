@@ -14,6 +14,8 @@ const { sleep, cloud } = H;
 const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-wesley'), ME = H.ACCOUNTS[ADMIN].name;
 const ago = d => new Date(Date.now() - d * 864e5).toISOString(), pad = n => 'Made-up words. '.repeat(Math.ceil(n / 15)).slice(0, n);
 
+/* SEED=busy: hundreds of look-alike purchases and 200 jobs whose estimate was never read yet (the worst day); else a settled office with one trio of look-alikes */
+const BUSY = process.env.SEED === 'busy';
 /* ── the cloud: sizes of a busy office (docs/FASTOPEN.md: ~13 MB of lists), plus what the servers and backups keep beside them ── */
 H.resetCloud();
 const L = {};
@@ -23,9 +25,9 @@ list('leads', 200, 2800, i => ({ name: 'Lead ' + i, client: 'Lead Person ' + i, 
 list('schedule', 900, 700, i => ({ pid: 'PR' + (i % 200), title: 'Crew day ' + i, date: ago(i % 60 - 30).slice(0, 10), start: ago(i % 60 - 30).slice(0, 10), crew: 'Crew ' + (i % 9) }));
 list('customers', 400, 200, i => ({ name: 'Sample Customer ' + i }));
 list('invs', 300, 900, i => ({ pid: 'PR' + (i % 200), num: 'INV-' + i, amt: 500 + i, status: 'sent', type: 'client', date: ago(30).slice(0, 10) }));
-list('expenses', 900, 420, i => ({ pid: 'PR' + (i % 200), vendor: 'Demo Supply ' + i, amt: 50 + i, date: ago(40).slice(0, 10), cat: 'Materials', status: 'approved' }));
+list('expenses', 900, 420, i => ({ pid: 'PR' + (i % 200), vendor: BUSY ? 'Demo Supply ' + i : i < 3 ? 'Trio Dumpsters' : 'V' + i + ' Supply', amt: BUSY || i > 2 ? 50 + i : 90, date: ago(40).slice(0, 10), cat: 'Materials', status: 'approved' }));
 list('gcAcctRegister', 900, 420, i => ({ _id: 'R' + i, pid: 'PR' + (i % 200), type: 'expense', amount: 50 + i, date: ago(40).slice(0, 10), desc: 'Made-up line ' + i }));
-list('estimates', 220, 11000, i => ({ pid: 'PR' + (i % 200), name: 'Estimate ' + i, total: 9000 + i, date: ago(30) }));
+list('estimates', 220, 11000, i => ({ pid: 'PR' + (i % (BUSY ? 200 : 20)), name: 'Estimate ' + i, total: 9000 + i, date: ago(30) }));
 list('projectDocs', 1500, 260, i => ({ pid: 'PR' + (i % 200), name: 'Paper ' + i + '.pdf', ref: 'sb:crm-files/x' + i }));
 list('subs', 120, 600, i => ({ name: 'Sample Sub ' + i, trade: 'Drywall' })); list('vendors', 120, 300, i => ({ name: 'Demo Vendor ' + i }));
 H.cset('gc_office_tasks', JSON.stringify(Array.from({ length: 700 }, (_, i) => ({ id: 'T' + i, label: 'Made-up to-do ' + i + ' ' + pad(600), done: i % 3 === 0, addedAt: ago(9), updatedAt: ago(9) }))));
@@ -54,6 +56,16 @@ cloud.set = (k, r) => { set0(k, r); if (MODE === 'live') for (const S of socks) 
   const v = JSON.stringify(r.value).length, rec = v > 1e6 ? { key: k, updated_at: r.updated_at } : { key: k, value: r.value, updated_at: r.updated_at };
   const data = { type: 'UPDATE', schema: 'public', table: 'gc_kv', commit_timestamp: r.updated_at, columns: [], record: rec, old_record: { key: k }, errors: v > 1e6 ? ['Error 413: Payload Too Large'] : null };
   try { S.say(S.topic, 'postgres_changes', { ids, data }, null, S.jr); const n = JSON.stringify(data).length; wsBytes += n; wsBy[k] = (wsBy[k] || 0) + n; } catch (e) {} } return cloud; };
+
+/* ── who writes what (WLOG=projects,…): every new version of a list, with the records and fields that changed ── */
+const WL = (process.env.WLOG || '').split(',').filter(Boolean), wrote = {}; let ext = 0; const T00 = Date.now();
+const set1 = cloud.set.bind(cloud), un = v => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (e) { return v; } };
+cloud.set = (k, r) => { const w = wrote[k] || (wrote[k] = { page: 0, others: 0 }); ext ? w.others++ : w.page++;
+  if (WL.includes(k)) { const a = un((cloud.get(k) || {}).value), b = un(r.value); if (Array.isArray(a) && Array.isArray(b)) { const A0 = new Map(a.map(x => [x.id, x])), f = {}, ids = []; let add = 0, lostNote = [];
+    b.forEach(x => { const o = A0.get(x.id); if (!o) { add++; return; } A0.delete(x.id); let ch = 0; new Set([...Object.keys(o), ...Object.keys(x)]).forEach(c => { if (JSON.stringify(o[c]) !== JSON.stringify(x[c])) { f[c] = (f[c] || 0) + 1; ch = 1; } }); if (ch && ids.length < 6) ids.push(x.id); if (o.otherNote && o.otherNote !== x.otherNote) lostNote.push(x.id + ':' + o.otherNote + '>' + x.otherNote); });
+    const moved = a.length === b.length && a.some((x, i) => x.id !== b[i].id); console.log('    [' + ((Date.now() - T00) / 1000).toFixed(1) + '] ' + (ext ? 'OTHER' : 'page') + ' ' + k + ' ' + b.length + ' rows +' + add + ' -' + A0.size + (moved ? ' order changed' : '') + ' ' + JSON.stringify(f).slice(0, 220) + ' ' + ids.join(',') + (!ext && lostNote.length ? '  LOST ' + lostNote.slice(0, 3).join(' ') : '')); } }
+  return set1(k, r); };
+const others = (k, v) => { ext++; try { H.cset(k, v); } finally { ext--; } };
 
 /* ── the count: every read of gc_kv with its values ── */
 const T = { bytes: 0, reqs: 0, by: {}, had: new Map() }; let at = 0;
@@ -84,8 +96,8 @@ const TABS = ['leads', 'projects', 'schedule', 'dashboard', 'invoices'];
 let n = 0; const t0 = Date.now(), lost = []; let tick = 0;
 while (Date.now() - t0 < MIN * 60e3) {
   tick++;
-  if (tick % 6 === 0) { const k = ROT[n++ % ROT.length]; let v = H.cget(k); const str = typeof v === 'string'; if (str) v = JSON.parse(v); const r = v[(n * 7) % v.length]; r.otherNote = 'typed by someone else ' + n; r.updatedAt = new Date().toISOString(); H.cset(k, str ? JSON.stringify(v) : v); lost.push([k, r.id, r.otherNote]); }
-  if (tick % 4 === 0) { const k = SRV[(tick / 4) % 14]; H.cset(k, { at: new Date().toISOString(), rows: pad(300000) }); }
+  if (tick % 6 === 0) { const k = ROT[n++ % ROT.length]; let v = H.cget(k); const str = typeof v === 'string'; if (str) v = JSON.parse(v); const r = v[(n * 7) % v.length]; r.otherNote = 'typed by someone else ' + n; r.updatedAt = new Date().toISOString(); others(k, str ? JSON.stringify(v) : v); lost.push([k, r.id, r.otherNote]); }
+  if (tick % 4 === 0) { const k = SRV[(tick / 4) % 14]; others(k, { at: new Date().toISOString(), rows: pad(300000) }); }
   if (tick % 5 === 0) await A.ev(v => { try { if (window._crm && window._crm.setView) window._crm.setView(v); else if (window._setView) window._setView(v); } catch (e) {} }, TABS[(tick / 5) % TABS.length]).catch(() => {});
   if (tick % 24 === 0) await A.ev(m => { try { window._setLeads(p => p.map((l, i) => i === m ? Object.assign({}, l, { myNote: 'mine ' + m, updatedAt: new Date().toISOString() }) : l)); } catch (e) {} }, tick / 24).catch(() => {});
   await sleep(Math.max(0, t0 + tick * 5000 - Date.now()));
@@ -97,6 +109,7 @@ const again = Object.values(T.by).reduce((a, b) => a + b.again * b.size, 0) / 1e
 const srv = Object.entries(T.by).filter(([k]) => /^gc_srv_state/.test(k)).reduce((a, [, b]) => a + b.bytes, 0) / 1e6;
 console.log(`  ${MODE}: ${mins.toFixed(1)} min → per hour: ${per(T.bytes / 1e6).toFixed(0)} MB read (+ ${per(wsBytes / 1e6).toFixed(0)} MB on the live feed), ${per(T.reqs).toFixed(0)} reads; most-read key ${worst[0]} ${per(worst[1].n).toFixed(0)}×; the same version again ${per(again).toFixed(0)} MB; rows this page does not use ${per(srv).toFixed(0)} MB`);
 console.log('  by key: ' + top(14));
+console.log('  written by this page: ' + Object.entries(wrote).filter(x => x[1].page > 1).sort((a, b) => b[1].page - a[1].page).slice(0, 10).map(([k, w]) => k + ' ' + w.page + '×').join(' · '));
 console.log('  page: ' + JSON.stringify(await A.ev(() => { const s = window._gcStoreCut && window._gcStoreCut.state(); return s && { net: s.networkReads, unchanged: s.bigReadsUnchanged, mbSaved: s.mbNotDownloaded, kept: s.keptCopies, meter: s.meter }; })));
 /* nobody's change is missing on this screen or in the cloud */
 const miss = []; for (const [k, id, t] of lost.slice(-12)) { let v = H.cget(k); if (typeof v === 'string') v = JSON.parse(v); const newest = lost.filter(x => x[0] === k && x[1] === id).pop()[2]; if (!v.some(r => r.id === id && r.otherNote === newest)) miss.push([k, id, t]); }
