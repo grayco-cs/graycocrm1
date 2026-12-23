@@ -90,9 +90,12 @@ function recordsFor(ph){ try { return PT.matchRecords(W._crm || {}, ph); } catch
 
 /* ── the menu ── */
 var OPEN = null, BYPASS = null;
-function closeAll(){ if (OPEN) { try { OPEN.forEach(function(el){ el.remove(); }); } catch (e) {} OPEN = null; } D.removeEventListener('keydown', onKey, true); }
-function onKey(e){ if (e.key === 'Escape') { closeAll(); } }
+function closeAll(){ if (OPEN) { try { OPEN.forEach(function(el){ el.remove(); }); } catch (e) {} OPEN = null; } D.removeEventListener('keydown', onKey, true); ['pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach(function(k){ W.removeEventListener(k, away, true); }); }
+/* patch PHONEMENU (owner 12/23: "popup in way"): a click, tap or scroll anywhere else closes the box, and still does its own job */
+function away(e){ if (OPEN && !(e.target && OPEN[1].contains(e.target))) closeAll(); }
+function onKey(e){ if (e.key === 'Escape' && OPEN) { e.stopImmediatePropagation(); e.preventDefault(); closeAll(); } }   /* Esc closes this box only, not the lead behind it */
 function nameFor(ph, link){
+  if (link && link.closest && link.closest('#gcl-drawer')) return '';   /* on a lead's own page its name is on top; an older call from the same number would show another name */
   var r = recordsFor(ph)[0];
   return r && r.name ? r.name : '';
 }
@@ -104,7 +107,7 @@ function twin(a){
 function menu(link, ph){
   closeAll(); css();
   var name = nameFor(ph, link), st = INFO[ph] ? INFO[ph].o : null;
-  var back = D.createElement('div'); back.className = 'gcpt-back'; back.setAttribute('data-gc-pu-own', '1'); if ((W.innerWidth || 0) > 640) back.style.background = 'transparent'; back.addEventListener('click', closeAll);   /* on a phone: dimmed (own = not made a full page; a fully clear layer would let the tap through) */
+  var back = D.createElement('div'); back.className = 'gcpt-back'; back.setAttribute('data-gc-pu-own', '1'); back.addEventListener('click', closeAll);   /* on a phone: dimmed (own = not made a full page; a fully clear layer would let the tap through) */
   var m = D.createElement('div'); m.className = 'gcpt-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'Phone ' + PT.tidy(ph));
   function draw(){
     var notSet = st && st.ready === false;
@@ -122,9 +125,11 @@ function menu(link, ph){
     if (k === 'copy') { closeAll(); copy(PT.tidy(ph)); return; }
     if (k === 'text') { if (b.getAttribute('aria-disabled') === 'true') return; closeAll(); compose(ph, { link: link }); }
   });
-  D.body.appendChild(back); D.body.appendChild(m); OPEN = [back, m];
+  if ((W.innerWidth || 0) <= 640) D.body.appendChild(back);   /* a phone dims the page; a computer needs no layer over it */
+  D.body.appendChild(m); OPEN = [back, m];
   place(m, link);
   D.addEventListener('keydown', onKey, true);
+  ['pointerdown', 'mousedown', 'touchstart', 'wheel'].forEach(function(k){ W.addEventListener(k, away, { capture: true, passive: true }); });
   try { m.querySelector('[data-pt="call"]').focus({ preventScroll: true }); } catch (e) {}
   info(ph).then(function(o){ if (OPEN && OPEN[1] === m && o) { st = o; draw(); } });
   return m;

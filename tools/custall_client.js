@@ -98,9 +98,11 @@ function run(){
    window._setProjects), else window._setCustomers (that one is kept from the first time the CRM was drawn) */
 function setCust(fn){ return (typeof W.__gcSetCustomersNow === 'function' ? W.__gcSetCustomersNow : W._setCustomers)(fn); }
 /* the CRM's own list, read through its setter (nothing changes); the queue runs again once it is in */
-var probing = false, STAT = { writes: 0, applied: 0, waits: 0, refused: 0 };
+var probing = false, PROBED = 0, ASK = 0, TRIES = 0, STAT = { writes: 0, applied: 0, waits: 0, refused: 0 };
 function probe(){
-  if (probing || (typeof W._setCustomers !== 'function' && typeof W.__gcSetCustomersNow !== 'function')) return; probing = true;
+  if (probing || (typeof W._setCustomers !== 'function' && typeof W.__gcSetCustomersNow !== 'function')) return;
+  if (Date.now() - PROBED < 2000) { if (!ASK && TRIES++ < 30) ASK = (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ ASK = 0; if (Q.length) kick(); }, 2100); return; }
+  probing = true; PROBED = Date.now();   /* patch PROBELOOP: asking redraws the CRM, which asks again: never in a circle */
   try { setCust(function(prev){ probing = false; if (Array.isArray(prev) && prev.length && !LAST.customers) { LAST.customers = prev; kick(); } return prev; }); } catch (e) { probing = false; }
 }
 /* another part of the CRM may save the list from an older copy right after ours: what we added comes back

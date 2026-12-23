@@ -18,7 +18,7 @@ const LEAD_DAYS = 10, HOUR = 9, END_HOUR = 20;
 const IMG = 'https://crm.grayco-cs.com/img/holiday/';
 /* patch HOLVID (owner 12/23: "short videos animating our designs but not long, couple seconds"): the days that also have /img/holiday/<key>.mp4.
    Facebook and Instagram get the video; Google Business takes pictures only and gets the picture. */
-const VIDEO = { christmas: 1 };
+const VIDEO = { christmas: 1, wintertravel: 1, newyear: 1 };
 /* patch HOLTWO (owner 12/23: "give me a couple different designs, posts, videos for each holiday to approve too"): the days that also have a
    second design, /img/holiday/<key>_b.jpg (+ .mp4), with its own words. Each design is its own card; once one is approved the other goes away. */
 const SECOND = {};   /* key: { v: 1 when there is a video } */

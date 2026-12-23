@@ -83,7 +83,7 @@ at('2026-12-27T15:05:00Z'); await M.runDue({}); ok(social().length === 2, 'the t
 at('2026-12-31T03:00:00Z'); r = await H.scheduled({ now: NOW });
 ok(r.closed === 1 && q().find(x => x.id === tip.id).status === 'expired' && post('hol_2026_wintertravel').status === 'expired', 'after its days pass the card closes by itself (kept, not deleted)', r);
 r = await act(0, { op: 'approve', id: tip.id }); await M.runDue({}); ok(r.status !== 200 && social().length === 2, 'a late Approve does not post it', r);
-at('2027-01-01T15:01:00Z'); await M.runDue({}); ok(social().length === 3 && /Happy New Year/.test(social()[2].b), 'the office-approved New Year post goes out Jan 1 at 9 AM');
+at('2027-01-01T15:01:00Z'); await M.runDue({}); ok(social().length === 4 && /Happy New Year/.test(social()[2].b), 'the office-approved New Year post goes out Jan 1 at 9 AM');
 
 console.log('6. rejected / not connected');
 fresh(); PAUSE.reset(); at('2026-12-23T16:30:00Z'); await H.scheduled({ now: NOW });

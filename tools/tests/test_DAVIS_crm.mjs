@@ -39,7 +39,8 @@ try {
   const saved = await waitFor(c, () => { const p = window._crm.projects.find(x => x.id === 'P1'); return p && p.davisBacon && p.davisBacon.classes ? p.davisBacon : null; }, null, 6000);
   ok(saved && saved.contractNo === 'DEMO-77' && saved.classes[0].rate === '15.25' && saved.on === undefined, 'Save keeps the setup on the job; nobody picked On, so it stays automatic', saved);
   /* owner 12/23: a public job that was here before stays off until the office says so, on one line of the job page */
-  await c.ev(() => window._openJobDetail(window._crm.projects.find(x => x && x.id === 'P3'))); t = await waitFor(c, () => { const b = document.querySelector('[data-db-askrow]'); return b ? b.innerText : ''; }, null, 15000); ok(/Davis-Bacon is off/.test(t) && /Turn on/.test(t) && /Not needed/.test(t), 'an older public job: off, with Turn on / Not needed', t);
+  await c.ev(() => window._setView('projects')); await sleep(1200); await c.ev(() => window._openJobDetail(window._crm.projects.find(x => x && x.id === 'P3'))); t = await waitFor(c, () => { const b = document.querySelector('[data-db-askrow]'); return b ? b.innerText : ''; }, null, 15000); ok(/Davis-Bacon is off/.test(t) && /Turn on/.test(t) && /Not needed/.test(t), 'an older public job: off, with Turn on / Not needed', t);
+  await sleep(3500); t = await c.ev(() => document.querySelectorAll('main .gcdb-box').length); ok(t === 1, 'and it is there once, however long the page stays open', t);
   if (SHOTS) await c.page().screenshot({ path: path.join(SHOTS, 'office_ask.png') });
   await click('[data-db-ask="1"]'); t = await waitFor(c, () => { const d = (window._crm.projects.find(x => x.id === 'P3') || {}).davisBacon; return d && d.on === true && d.by && !document.querySelector('[data-db-askrow]') ? d : null; }, null, 10000); ok(!!t, 'the office turns it on, with their name', t);
   t = await openJob('P2'); ok(/Off by itself — not public work/.test(t), 'a private job: off', t);

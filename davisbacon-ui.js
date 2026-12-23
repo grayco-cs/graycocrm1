@@ -125,7 +125,7 @@ function paint(){
   if (D.hidden) return; var seen = {};
   Array.prototype.forEach.call(D.querySelectorAll('main .gcsub-row[data-pid]'), function(row){
     var pid = s(row.getAttribute('data-pid')); if (!pid || seen[pid]) return; seen[pid] = 1; var p = proj(pid), nx = row.nextElementSibling, mine = null;
-    while (nx && !mine && /gcdb-box|gcsr-hold/.test(s(nx.className))) { if (nx.classList.contains('gcdb-box')) mine = nx; nx = nx.nextElementSibling; }
+    while (nx) { var nxt = nx.nextElementSibling; if (nx.classList.contains('gcdb-box')) { if (mine) nx.remove(); else mine = nx; } nx = nxt; }   /* other parts put their own lines after the row too: one box per job, wherever it sits */
     if (p && !sees() && isPm() && W._gcSubReview.isJobPm(p) && stateOf(p).on) { if (!H.v && !H.busy && !H.bad) loadHolds(true); var ph = pmPanel(pid); if (!ph) { if (mine) mine.remove(); return; } if (mine && mine.__html === ph) return; var pe = D.createElement('div'); pe.className = 'gcdb-box'; pe.innerHTML = ph; pe.__html = ph; if (mine) mine.replaceWith(pe); else row.parentNode.insertBefore(pe, row.nextSibling); return; }
     /* a public job that was here before this started: the office says yes or no once (owner 12/23) */
     if (p && sees() && !(S.jobs[pid] && S.jobs[pid].on) && stateOf(p).by === 'ask') {
