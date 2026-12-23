@@ -103,7 +103,7 @@ try {
   const P = await boot('pm-phone', PMEM, { mobile: true }); ALL.push(P);
   await P.ev(() => window._navToJob('P1')); await sleep(3500);
   const btn = await waitFor(P, () => { const d = document.getElementById('_gcJobDash'); const b = d && d.querySelector('[data-chk-open="P1"]'); return !!(b && b.getClientRects().length); }, null, 15000);
-  ok(!!btn, 'the phone job screen has 🧾 Got a check (on the job\'s money panel)');
+  ok(!!btn, 'the phone job screen has 🧾 Got a check ');
   if (btn) {
     await tap(P, '#_gcJobDash [data-chk-open="P1"]'); await sleep(700);
     const form = await P.ev(() => { const o = document.getElementById('gc-chk-ov'); if (!o) return null; const g = k => (o.querySelector('[data-chk="' + k + '"]') || {}); return { payer: g('payer').value, inv: g('inv').value, date: g('date').value, cam: g('photo').getAttribute && g('photo').getAttribute('capture'), fit: document.documentElement.scrollWidth <= window.innerWidth + 1, invTxt: (o.querySelector('[data-chk="inv"]') || {}).textContent || '' }; });
@@ -134,9 +134,12 @@ try {
     const cJ = (cget('projects') || []).find(p => p.id === 'P1') || {};
     ok(/^complet/i.test(cJ.status), '…Completed in the cloud too', cJ.status);
     await P.ev(() => window._navToJob('P1')); await sleep(2500);
-    await waitFor(P, () => !!document.querySelector('#_gcJobDash [data-chk-money="P1"]'), null, 8000).catch(() => false);
-    const tl = await P.ev(() => { const el = document.querySelector('#_gcJobDash [data-chk-money="P1"]'); if (el) el.scrollIntoView({ block: 'center' }); return el ? el.innerText : ''; });
-    const sB2 = await shot(P, 'completed_job_timeline_phone_390.png');
+    await waitFor(P, () => !!document.querySelector('#_gcJobDash [data-chk-open="P1"]'), null, 8000).catch(() => false);
+    const lone = await P.ev(() => (document.querySelector('#_gcJobDash [data-chk-host]') || {}).innerText || '');
+    ok(lone.trim() === '🧾 Got a check', 'the job screen shows only the button — no payments box or words (owner 12/22)', lone);
+    await tap(P, '#_gcJobDash [data-chk-open="P1"]'); await sleep(500); await P.ev(() => { const d = document.querySelector('#gc-chk-ov .gc-chk-far'); if (d) d.open = true; });
+    const tl = await P.ev(() => { const el = document.querySelector('#gc-chk-ov [data-chk-money="P1"]'); if (el) el.scrollIntoView({ block: 'center' }); return el ? el.innerText : ''; });
+    const sB2 = await shot(P, 'completed_job_timeline_phone_390.png'); await P.ev(() => { const o = document.getElementById('gc-chk-ov'); if (o) o.remove(); });
     ok(/Check #1042 received by Demo PM on \d{4}-\d{2}-\d{2} — not deposited yet/.test(tl) && /Paid in full/.test(tl), 'the job\'s money panel: "Check #1042 received by Demo PM on …" and "✅ Paid in full … Completed" [' + sB2 + ']', tl);
     const act = (j1.activity || []).concat((await projOf(P, 'P1')).activity || []).map(a => a.text).join(' | ');
     ok(/Check #1042 received by Demo PM on/.test(act), 'the job\'s timeline says it too', act.slice(0, 300));
@@ -147,7 +150,7 @@ try {
   const PD = await boot('pm-desk', PMEM, { viewport: { width: 1280, height: 860 } }); ALL.push(PD);
   ok(await openDesk(PD, 'P3', 'Demo Two Invoice Job'), 'the desktop job page opens');
   const dbtn = await waitFor(PD, () => !!document.querySelector('main [data-chk-desk="P3"] [data-chk-open="P3"]'), null, 15000);
-  ok(!!dbtn, 'the desktop job page has 🧾 Got a check under its header buttons');
+  ok(!!dbtn, 'the desktop job page has 🧾 Got a check with its header buttons');
   if (dbtn) {
     await tap(PD, 'main [data-chk-open="P3"]'); await sleep(700);
     const inv0 = await PD.ev(() => (document.querySelector('[data-chk="inv"]') || {}).value);
@@ -181,7 +184,7 @@ try {
     const cp = ((cget('invoicePayments') || {}).I1 || []).find(x => x.checkNo === '1042') || {};
     ok(!after.includes('1042') && after.includes('777') && cp.depositedAt === TD && cp.deposited === true, '✅ Deposited → off the list, the date saved on the payment (cloud)', { after, dep: cp.depositedAt });
     await openDesk(O, 'P1', 'Demo Check Job'); await sleep(1500);
-    const tlO = await O.ev(() => { const el = document.querySelector('[data-chk-desk="P1"]'); if (el) el.scrollIntoView({ block: 'center' }); return el ? el.innerText : ''; });
+    const tlO = await O.ev(() => { return window._gcPaidChecks.timeline('P1').map(r => r.t).join('\n'); });   /* owner 12/22: not on the job page any more */
     const sD3 = await shot(O, 'completed_job_timeline_desktop_1280.png');
     ok(/Check #1042 received by Demo PM on \d{4}-\d{2}-\d{2}, deposited on \d{4}-\d{2}-\d{2}/.test(tlO) && /\$10,000\.00/.test(tlO) && /Paid in full/.test(tlO), 'the completed job\'s money timeline: "Check #1042 received by … on …, deposited on …" (the office sees the amount) [' + sD3 + ']', tlO);
   }
@@ -194,7 +197,7 @@ try {
   ok(i2.status === 'paid' && /^complet/i.test(j2.status) && j2.pmCloseout && j2.pmCloseout.how === 'paid', 'the online payment books itself → invoice paid → the job Completed, no tap', { inv: i2.status, job: j2.status, co: j2.pmCloseout });
   ok((await O.ev(() => (window.__q || []).filter(x => x.pid === 'P2' && x.o.via === 'paid in full').length)) === 1 && (await O.ev(() => (window.__q || []).filter(x => x.pid === 'P2' && x.ok).length)) <= 1, 'the commission for it is queued once');
   await O.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(1500); await openDesk(O, 'P2', 'Demo Online Job'); await sleep(1500);
-  const tl2 = await O.ev(() => (document.querySelector('[data-chk-desk="P2"]') || {}).innerText || window._gcPaidChecks.timeline('P2').map(r => r.t).join('\n'));
+  const tl2 = await O.ev(() => window._gcPaidChecks.timeline('P2').map(r => r.t).join('\n'));
   ok(/💳 Paid online/.test(tl2), 'the job\'s money timeline: "💳 Paid online …" (recorded by itself)', tl2);
 
   /* ── E2. a payment the office types in (💵 Record Payment: ACH / cash / card) ── */

@@ -85,6 +85,37 @@ function tradeHit(lineTrade, subT){
   return '';
 }
 
+/* patch GIVESCOPE: the budget is for the money roles and the job's own PM — an APM or a superintendent never sees it (by role) */
+function canBudget(pid){
+  try { if (typeof W._gcCanSeeMoney === 'function' && W._gcCanSeeMoney()) return true; } catch (e) {}
+  var em = ''; try { em = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) {}
+  var u = arr(crm().users).filter(function(x){ return em && low(x.email) === em; })[0], role = low(u && u.role);
+  if (!u || /assistant|(^|[^a-z])apm([^a-z]|$)|super/.test(role) || !(/project\s*manager/.test(role) || /(^|[^a-z])pm([^a-z]|$)/.test(role))) return false;
+  try { return arr(W._gcMyProjects()).some(function(p){ return s(p.id) === s(pid); }); } catch (e) {}
+  var p = proj(pid) || {}; return [p.pm, p.pmEmail].some(function(v){ v = low(v); return !!v && (v === em || v === low(u.name)); });
+}
+function r2(n){ return Math.round(num(n) * 100) / 100; }
+function usd(n){ return '$' + r2(n).toLocaleString('en-US', { minimumFractionDigits: r2(n) % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+/* a line's number: what was typed for it, else our cost on the estimate (never the sell price); none = empty, never made up */
+function costs(e){
+  var by = {}; arr(e && e.lines).forEach(function(l, i){ if (!l || typeof l !== 'object') return; var q = num(l.qty) || 1, uc = l.uc != null && s(l.uc) !== '' ? num(l.uc) : l.unitCost != null && s(l.unitCost) !== '' ? num(l.unitCost) : num(l.cost);
+    by[lineKey(l, i)] = r2(num(l.totalCost) || num(l.extCost) || uc * q || 0); });
+  return by;
+}
+function lineAmt(S, by, id){ return S.lp && S.lp[id] != null ? r2(S.lp[id]) : r2(by[id]); }
+function sums(S, C, P){ var by = costs(C.e), o = { by: by, sum: 0, none: 0, cost: 0 }; P.forEach(function(l){ var a = lineAmt(S, by, l.id); if (a > 0) o.sum += a; else o.none++; o.cost += num(by[l.id]); }); o.sum = r2(o.sum); o.cost = r2(o.cost); return o; }
+function later(host){ Promise.resolve().then(function(){ W.requestAnimationFrame(function(){ if (host.isConnected && !host.contains(D.activeElement)) paint(host); }); }); }   /* a number typed: the words follow once the person leaves the boxes */
+function pricing(S){ return S.price === 'budget' && canBudget(S.pid); }
+function priceHtml(S, C, P){
+  if (!canBudget(S.pid)) return '';
+  var nm = 'gcss-price-' + S.uid, k = sums(S, C, P); if (S.price === 'budget' && !S.amtT) S.amt = k.sum ? String(k.sum) : '';
+  var box = function(v, a, b){ return '<label class="gcss-mode' + ((S.price || '') === v ? ' on' : '') + '"><input type="radio" name="' + nm + '" value="' + v + '" data-gcss-price="' + v + '"' + ((S.price || '') === v ? ' checked' : '') + '><span style="min-width:0"><b>' + a + '</b><span>' + b + '</span></span></label>'; };
+  return '<div class="gcss-h" style="margin-top:10px">Price</div><div class="gcss-modes" role="radiogroup" aria-label="Price">' + box('', 'No price', 'They give us their price') + box('budget', 'With a budget', 'You set the price') + '</div>'
+    + (S.price === 'budget' ? '<div class="gcss-bud"><label for="gcss-amt-' + S.uid + '"><b>' + (S.mode === 'job' || !P.length ? 'Budget' : 'Total') + ' $</b></label> <input id="gcss-amt-' + S.uid + '" data-gcss-amt inputmode="decimal" autocomplete="off" value="' + esc(S.amt) + '" placeholder="0">'
+      + '<div class="gcss-m" data-gcss-cost="' + k.cost + '">' + (S.amtT && S.mode !== 'job' && P.length ? 'One total for all of it. Type a price on a line to go back to line prices.' : k.cost ? 'Starts at our cost on the estimate' + (k.none ? ' · ' + k.none + ' line' + (k.none === 1 ? ' has' : 's have') + ' no price yet' : '') + '.' : 'No cost on the estimate for this — type it.') + '</div>'
+      + '<label class="gcss-l" style="margin-left:0"><input type="checkbox" data-gcss-show' + (S.show ? ' checked' : '') + '><span class="gcss-d">Let the sub see this pricing</span></label></div>' : '');
+}
+
 /* ── who else has these lines (warn, never block) ── */
 function others(pid, subId){
   var p = proj(pid), me0 = subById(subId) || { id: subId }, out = [];
@@ -111,6 +142,7 @@ function css(){
     + '.gcss-ok{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:7px;padding:6px 8px;color:#065f46;font-size:12px;margin:6px 0}.gcss-sel{width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:7px;font:13px inherit;margin:2px 0 6px}'
     + '.gcss-btn{background:#fff;color:#0f766e;border:1px solid #0f766e;border-radius:7px;padding:6px 11px;font:700 12px Inter,-apple-system,sans-serif;cursor:pointer}.gcss-btn.g{background:#0f766e;color:#fff}.gcss-btn[disabled]{opacity:.5;cursor:not-allowed}'
     + '.gcss-card{font-size:12px;margin:6px 0;padding:6px 8px;border:1px dashed #cbd5e1;border-radius:7px;background:#fbfcfd;color:#1f2937;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gcss-card .gcss-t{flex:1;min-width:0;overflow-wrap:anywhere}'
+    + '.gcss-bud{border-top:1px solid #eef1f5;padding-top:8px;margin-bottom:6px}.gcss input.gcss-lp{width:86px;min-height:36px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:7px;font:600 14px Inter,-apple-system,sans-serif;text-align:right}.gcss-bud input[data-gcss-amt]{width:140px;max-width:60%;min-height:40px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font:700 15px Inter,-apple-system,sans-serif}'
     + '.gcss-hist{margin-top:8px}.gcss-hist summary{cursor:pointer;color:#475569;font-size:11px}.gcss-hist div{font-size:11px;color:#64748b;margin:2px 0}'
     + '#gcss-sheet .gcsub-head{background:#0f766e!important}#gcss-sheet .gcsub-body{background:#F6F3EC}';
   D.head.appendChild(st);
@@ -125,10 +157,10 @@ function mount(host, pid, subId, opt){
   var prev = host.__gcss;
   var cur = opt.scope || (p && sb ? (liveRowOf(p, sb) || {}).scope : null) || null;
   var S = { pid: s(pid), subFn: typeof subId === 'function' ? subId : function(){ return subId; }, tradeFn: opt.trade || function(){ return ''; }, mode: '', est: '', sel: {}, touched: false, uid: ++UID, cur: cur };
-  if (prev && prev.pid === S.pid && !opt.reset) { S.mode = prev.mode; S.est = prev.est; S.sel = prev.sel; S.touched = prev.touched; S.uid = prev.uid; }
-  else if (cur && MODES.indexOf(cur.mode) > -1) { S.mode = cur.mode; S.est = s(cur.estId); arr(cur.lineIds).forEach(function(id){ S.sel[s(id)] = true; }); S.touched = true; }
+  if (prev && prev.pid === S.pid && !opt.reset) { S.mode = prev.mode; S.est = prev.est; S.sel = prev.sel; S.touched = prev.touched; S.uid = prev.uid; S.price = prev.price; S.amt = prev.amt; S.amtT = prev.amtT; S.show = prev.show; S.lp = prev.lp; }
+  else if (cur && MODES.indexOf(cur.mode) > -1) { S.mode = cur.mode; S.est = s(cur.estId); arr(cur.lineIds).forEach(function(id){ S.sel[s(id)] = true; }); S.touched = true; if (num(cur.budget) > 0) { S.price = 'budget'; S.amt = String(num(cur.budget)); S.show = cur.budgetShow === true; S.lp = {}; var some = false; arr(cur.lines).forEach(function(l){ S.lp[s(l.id)] = num(l.budget) > 0 ? num(l.budget) : 0; if (num(l.budget) > 0) some = true; }); S.amtT = !some; if (!some) S.lp = {}; } }
   host.__gcss = S; host.setAttribute('data-gcss-picker', S.pid);
-  if (!host.__gcssWired) { host.__gcssWired = true; host.addEventListener('change', onChange); host.addEventListener('click', function(e){ e.stopPropagation(); }, false); }
+  if (!host.__gcssWired) { host.__gcssWired = true; host.addEventListener('change', onChange); host.addEventListener('input', function(e){ var t = e.target; var S = host.__gcss; if (!S || !t || !t.hasAttribute) return; if (t.hasAttribute('data-gcss-amt')) { S.amt = t.value; S.amtT = true; } else if (t.hasAttribute('data-gcss-lp')) { (S.lp = S.lp || {})[t.getAttribute('data-gcss-lp')] = t.value; S.amtT = false; var C = ctx(S), k = sums(S, C, picked(S, C)), b = host.querySelector('[data-gcss-amt]'); S.amt = k.sum ? String(k.sum) : ''; if (b) b.value = S.amt; } }); host.addEventListener('click', function(e){ e.stopPropagation(); }, false); }
   paint(host);
   return S;
 }
@@ -153,7 +185,7 @@ function paint(host){
   if (!C.L.length && S.mode !== 'job') S.mode = 'job';
   if (S.mode === 'trades' && !S.touched) { S.sel = {}; C.L.forEach(function(l){ if (C.match[l.id]) S.sel[l.id] = true; }); }
   var P = picked(S, C), nm = 'gcss-mode-' + S.uid, mt = Object.keys(C.hitT);
-  var h = '<div class="gcss" data-gcss-mode="' + S.mode + '"><div class="gcss-h">📋 ' + esc(C.sb.name || 'Their') + '\'s scope on this job <span class="gcss-m">(what shows in their portal — no prices)</span></div>';
+  var h = '<div class="gcss" data-gcss-mode="' + S.mode + '"><div class="gcss-h">📋 ' + esc(C.sb.name || 'Their') + '\'s scope on this job <span class="gcss-m">(shows in their portal)</span></div>';
   var tl = C.T.length ? 'their trades: ' + C.T.join(', ') : 'no trade on their profile';
   var modes = [['job', 'Entire job', C.L.length ? 'All ' + C.L.length + ' line' + (C.L.length === 1 ? '' : 's') + ' — the whole job' : 'The whole job scope'],
     ['trades', 'Their trades', !C.L.length ? 'No estimate lines yet' : mt.length ? 'Matched: ' + mt.join(', ') : 'No line matches ' + tl],
@@ -164,14 +196,14 @@ function paint(host){
   else if (C.e) h += '<div class="gcss-m">From the estimate “' + esc(C.e.name || C.e.num || 'Estimate') + '”.</div>';
   else h += '<div class="gcss-m" data-gcss-noest="1">No estimate with line items on this job yet — Entire job is the only choice for now.</div>';
   if (S.mode === 'trades') h += '<div class="' + (mt.length ? 'gcss-ok' : 'gcss-warn') + '" data-gcss-matched="' + esc(mt.join('|')) + '">' + (mt.length ? 'Matched trades: <b>' + mt.map(function(t){ return esc(t) + (norm(C.hitT[t]) !== norm(t) ? ' <span class="gcss-m">(their “' + esc(C.hitT[t]) + '”)</span>' : ''); }).join(', ') + '</b> · ' + esc(tl) : 'No estimate line matches ' + esc(tl) + ' — use Pick line items or Entire job.') + '</div>';
-  var G = byTrade(C.L), estId = C.e ? s(C.e.id) : '';
+  var G = byTrade(C.L), estId = C.e ? s(C.e.id) : '', LC = pricing(S) ? costs(C.e) : {};
   if (S.mode === 'job') {
     h += '<div class="gcss-m">' + (C.L.length ? G.map(function(g){ return esc(g.trade) + ' (' + g.lines.length + ')'; }).join(' · ') : '') + '</div>';
   } else if (C.L.length) {
     h += G.map(function(g){
       var on = g.lines.filter(function(l){ return S.sel[l.id]; }).length;
       return '<div class="gcss-g" data-gcss-group="' + esc(g.trade) + '"><label class="gcss-gh"><input type="checkbox" data-gcss-trade="' + esc(g.trade) + '"' + (on && on === g.lines.length ? ' checked' : '') + (on && on < g.lines.length ? ' data-gcss-part="1"' : '') + '> <span>' + esc(g.trade) + '</span> <span class="gcss-m">' + on + ' of ' + g.lines.length + (C.hitT[g.trade] ? ' · their trade' : '') + '</span></label>'
-        + g.lines.map(function(l){ var also = whoElse(C.O, estId, l.id); return '<label class="gcss-l"><input type="checkbox" data-gcss-line="' + esc(l.id) + '"' + (S.sel[l.id] ? ' checked' : '') + '><span class="gcss-d">' + esc(l.desc) + (also.length ? '<span class="gcss-also" data-gcss-also="' + esc(l.id) + '">⚠ also: ' + esc(also.join(', ')) + '</span>' : '') + '</span><span class="gcss-q">' + esc(qtyText(l)) + '</span></label>'; }).join('') + '</div>';
+        + g.lines.map(function(l){ var also = whoElse(C.O, estId, l.id); return '<label class="gcss-l"><input type="checkbox" data-gcss-line="' + esc(l.id) + '"' + (S.sel[l.id] ? ' checked' : '') + '><span class="gcss-d">' + esc(l.desc) + (also.length ? '<span class="gcss-also" data-gcss-also="' + esc(l.id) + '">⚠ also: ' + esc(also.join(', ')) + '</span>' : '') + '</span><span class="gcss-q">' + esc(qtyText(l)) + '</span>' + (pricing(S) && S.sel[l.id] ? '<span class="gcss-q">$ <input class="gcss-lp" data-gcss-lp="' + esc(l.id) + '" inputmode="decimal" autocomplete="off" aria-label="Price for ' + esc(l.desc.slice(0, 60)) + '" value="' + (S.amtT ? '' : esc(lineAmt(S, LC, l.id) || '')) + '"></span>' : '') + '</label>'; }).join('') + '</div>';
     }).join('');
   }
   var dup = {}; P.forEach(function(l){ whoElse(C.O, estId, l.id).forEach(function(n){ dup[n] = (dup[n] || 0) + 1; }); });
@@ -179,6 +211,7 @@ function paint(host){
   var dn = Object.keys(dup);
   if (dn.length) h += '<div class="gcss-warn" data-gcss-overlap="' + dn.length + '">⚠ ' + dn.map(function(n){ return esc(n) + ' also has ' + (dup[n] === 1 ? '1 of these lines' : dup[n] + ' of these lines'); }).join(' · ') + '. You can still save — both subs will see those lines.</div>';
   h += '<div class="gcss-m" data-gcss-sum="' + P.length + '">' + (S.mode === 'job' ? 'Their portal shows: Entire job' + (P.length ? ' (' + P.length + ' lines by trade)' : '') : P.length ? 'Their portal shows ' + P.length + ' line' + (P.length === 1 ? '' : 's') + ' in ' + byTrade(P).length + ' trade' + (byTrade(P).length === 1 ? '' : 's') + '.' : 'Nothing ticked yet.') + '</div>';
+  h += priceHtml(S, C, P);   /* patch GIVESCOPE */
   h += '</div>';
   if (host.__h !== h) { host.innerHTML = h; host.__h = h; }
   Array.prototype.forEach.call(host.querySelectorAll('[data-gcss-part]'), function(x){ x.indeterminate = true; });
@@ -188,7 +221,11 @@ function onChange(e){
   var host = e.currentTarget, S = host.__gcss, t = e.target; if (!S || !t || !t.getAttribute) return;
   e.stopPropagation();
   var C = ctx(S);
-  if (t.hasAttribute('data-gcss-mode-in')) { var m = t.value; if (MODES.indexOf(m) < 0) return; if (m === 'trades') S.touched = false; if (m === 'lines' && S.mode === 'job') { S.sel = {}; C.L.forEach(function(l){ S.sel[l.id] = true; }); } if (m === 'lines') S.touched = true; S.mode = m; return paint(host); }
+  if (t.hasAttribute('data-gcss-mode-in')) { var m = t.value; if (MODES.indexOf(m) < 0) return; if (m === 'trades') S.touched = false; if (m === 'lines' && S.mode === 'job') { S.sel = {}; C.L.forEach(function(l){ if (C.match[l.id]) S.sel[l.id] = true; }); } if (m === 'lines') S.touched = true; S.mode = m; return paint(host); }
+  if (t.hasAttribute('data-gcss-price')) { S.price = t.value === 'budget' ? 'budget' : ''; if (!S.price) { S.amtT = false; S.show = false; S.lp = {}; } return paint(host); }   /* patch GIVESCOPE */
+  if (t.hasAttribute('data-gcss-amt')) { S.amt = t.value; S.amtT = true; return later(host); }
+  if (t.hasAttribute('data-gcss-lp')) return later(host);
+  if (t.hasAttribute('data-gcss-show')) { S.show = !!t.checked; return paint(host); }
   if (t.hasAttribute('data-gcss-est')) { S.est = s(t.value); S.sel = {}; S.touched = S.mode === 'lines'; return paint(host); }
   var tr = t.getAttribute('data-gcss-trade');
   if (tr != null) { C.L.forEach(function(l){ if (l.trade === tr) S.sel[l.id] = !!t.checked; }); S.touched = true; if (S.mode === 'trades') S.mode = 'lines'; return paint(host); }
@@ -203,10 +240,13 @@ function valueOfState(S){
   var mode = S.mode || defaultMode(C), P = picked(S, C);
   if (mode !== 'job' && !P.length) return null;
   var trades = []; (mode === 'trades' ? Object.keys(C.hitT) : []).concat(P.map(function(l){ return l.trade; })).forEach(function(t){ if (trades.indexOf(t) < 0) trades.push(t); });
-  return { v: 1, mode: mode, trades: trades, lineIds: P.map(function(l){ return l.id; }), lines: P.map(function(l){ return { id: l.id, trade: l.trade, desc: l.desc, qty: l.qty, unit: l.unit }; }),
-    estId: C.e ? s(C.e.id) : '', estName: C.e ? s(C.e.name || C.e.num) : '', subTrades: mode === 'trades' ? C.T.slice() : [] };
+  var bud = {}, lb = {}, cur = S.cur, ids = P.map(function(l){ return l.id; }).sort().join('|');   /* patch GIVESCOPE */
+  if (canBudget(S.pid)) { var K = S.price === 'budget' ? sums(S, C, P) : null, amt = K ? (S.amtT ? r2(S.amt) : K.sum) : 0; if (amt > 0) { bud = { budget: amt, budgetShow: S.show === true }; if (!S.amtT) P.forEach(function(l){ var a = lineAmt(S, K.by, l.id); if (a > 0) lb[l.id] = a; }); } }
+  else if (cur && num(cur.budget) > 0) bud = { budget: num(cur.budget), budgetShow: cur.budgetShow === true && cur.mode === mode && arr(cur.lineIds).map(s).sort().join('|') === ids }, arr(cur.lines).forEach(function(l){ if (num(l.budget) > 0) lb[s(l.id)] = num(l.budget); });   /* a role that can't see it changed the lines: kept for us, no longer shown to the sub */
+  return Object.assign({ v: 1, mode: mode, trades: trades, lineIds: P.map(function(l){ return l.id; }), lines: P.map(function(l){ return Object.assign({ id: l.id, trade: l.trade, desc: l.desc, qty: l.qty, unit: l.unit }, lb[l.id] ? { budget: lb[l.id] } : {}); }),
+    estId: C.e ? s(C.e.id) : '', estName: C.e ? s(C.e.name || C.e.num) : '', subTrades: mode === 'trades' ? C.T.slice() : [] }, bud);
 }
-function sameScope(a, b){ if (!a || !b) return false; return a.mode === b.mode && s(a.estId) === s(b.estId) && JSON.stringify(arr(a.lineIds).map(s).sort()) === JSON.stringify(arr(b.lineIds).map(s).sort()) && JSON.stringify(arr(a.lines)) === JSON.stringify(arr(b.lines)); }
+function sameScope(a, b){ if (!a || !b) return false; if (num(a.budget) !== num(b.budget) || (a.budgetShow === true) !== (b.budgetShow === true)) return false; return a.mode === b.mode && s(a.estId) === s(b.estId) && JSON.stringify(arr(a.lineIds).map(s).sort()) === JSON.stringify(arr(b.lineIds).map(s).sort()) && JSON.stringify(arr(a.lines)) === JSON.stringify(arr(b.lines)); }
 /* on a copy of the job (changed in place): the sub's live row gets the scope; the one it replaces is archived in row.scopeLog */
 function apply(q, sb, scope, by){
   if (!q || !sb || !scope || MODES.indexOf(scope.mode) < 0) return 'none';
@@ -248,7 +288,7 @@ function cardHtml(pid, row, sb){
   if (!row || !sb) return '';
   css();
   var sc = row.scope, ov = overlapCount(pid, row, sb), staff = canStaff();
-  return '<div class="gcss-card" data-gcss-card="' + esc(s(sb.id)) + '"><span class="gcss-t">📋 Portal scope: <b>' + (sc ? esc(summary(sc)) : 'not picked yet') + '</b>' + (sc ? '' : ' <span class="gcss-m">(their portal shows only the scope papers you send)</span>')
+  return '<div class="gcss-card" data-gcss-card="' + esc(s(sb.id)) + '"><span class="gcss-t">📋 Portal scope: <b>' + (sc ? esc(summary(sc)) : 'not picked yet') + '</b>' + (sc && num(sc.budget) > 0 && canBudget(pid) ? ' · Budget <b>' + usd(sc.budget) + '</b> <span class="gcss-m">(' + (sc.budgetShow === true ? 'they see it' : 'only we see it') + ')</span>' : '') + (sc ? '' : ' <span class="gcss-m">(their portal shows only the scope papers you send)</span>')
     + (ov.length ? ' <span class="gcss-also">⚠ shares lines with ' + esc(ov.join(', ')) + '</span>' : '') + '</span>'
     + (staff ? '<button type="button" class="gcss-btn" data-gcss="edit" data-pid="' + esc(pid) + '" data-sub="' + esc(s(sb.id)) + '">' + (sc ? '✎ Change scope' : '📋 Pick scope') + '</button>' : '') + '</div>' + promptHtml(pid, s(sb.id));
 }
@@ -577,7 +617,7 @@ D.addEventListener('click', function(e){
 }, true);
 
 W._gcSubScope = { MARK: MARK, MODES: MODES, LABEL: LABEL, mount: mount, paint: paint, valueOf: valueOf, apply: apply, setScope: setScope, open: open, summary: summary, cardHtml: cardHtml, profileBtn: profileBtn,
-  mountAdd: mountAdd, applyFromHost: applyFromHost, mountPick: mountPick, pickValue: pickValue, estimatesOf: estimatesOf, linesOf: linesOf, subTrades: subTrades, tradeHit: tradeHit, others: others, canStaff: canStaff,
+  mountAdd: mountAdd, applyFromHost: applyFromHost, mountPick: mountPick, pickValue: pickValue, estimatesOf: estimatesOf, linesOf: linesOf, subTrades: subTrades, tradeHit: tradeHit, others: others, canStaff: canStaff, canBudget: canBudget, needsAmt: function(host){ var S = host && host.__gcss; return !!(S && pricing(S) && !num((valueOf(host) || {}).budget)); },
   autoScope: autoScope, assignFromInvoice: assignFromInvoice, runChecks: runChecks, waiting: waiting, fitOf: fitOf, laterJobs: laterJobs, prompts: prompts, promptHtml: promptHtml, attach: attach, declineInv: declineInv, dropDupInvs: dropDupInvs, street: street, hookInv: hookInv,
   state: function(){ return { log: LOG.slice(-30), staff: canStaff(), inv: { placed: IA.placed, assigned: IA.assigned, checks: IA.seen } }; } };
 try { console.log('[GC] 📋 Sub scopes — Entire job · Their trades · Pick line items, on the sub\'s job row; the sub portal shows only theirs (patch SUBSCOPE) — _gcSubScope.state()'); } catch (e) {}

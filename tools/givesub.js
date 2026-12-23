@@ -108,10 +108,9 @@ function open(pid){
   var ov = D.createElement('div'); ov.className = 'gcgs-ov'; ov.setAttribute('data-gc-keep', '1');
   ov.innerHTML = '<div class="gcgs-m" role="dialog" aria-modal="true" aria-label="Give this job to a sub"><div class="hd"><b>🤝 Give this job to a sub</b><button type="button" class="gcgs-b" data-gs="x" aria-label="Close">✕</button></div>' +
     '<div class="bd"><div style="color:#4b5563">' + esc(s(p.name) || 'This job') + (p.autoPO || p.po ? ' · PO ' + esc(s(p.autoPO || p.po)) : '') + '</div>' +
-    '<p style="margin:8px 0 0;color:#4b5563">The job goes in <b>their sub portal as their job</b> — it is <b>not</b> put on the bid portal and no other sub sees it.</p>' +
     '<label class="k" for="gcgs-q">Sub</label><input type="search" id="gcgs-q" data-gs="q" placeholder="Search subs — name, company, trade" autocomplete="off"><div class="gcgs-list" data-gs="list"></div>' +
     '<div data-gs="picked"></div>' +
-    '<label class="k" for="gcgs-tr">Trade</label><input type="text" id="gcgs-tr" data-gs="trade" placeholder="e.g. Plumbing">' +
+    '<label class="k" for="gcgs-tr">Trade</label><input type="text" id="gcgs-tr" data-gs="trade" placeholder="e.g. Plumbing"><div id="gcss-host"></div>' +
     '<label class="k">Files to put in their portal</label><div class="gcgs-files" data-gs="files"><div style="color:#6b7280">Loading the job\'s files…</div></div>' +
     '<div class="gcgs-msg" data-gs="msg" role="alert"></div></div>' +
     '<div class="ft"><button type="button" class="gcgs-b" data-gs="x">Cancel</button><button type="button" class="gcgs-b" data-gs="papers" hidden>📨 Send portal link to finish papers</button><button type="button" class="gcgs-b pri" data-gs="give" disabled>🤝 Give the job</button></div></div>';
@@ -119,6 +118,7 @@ function open(pid){
   M = { ov: ov, pid: s(p.id), sub: null, docs: [] };
   ov.addEventListener('click', onClick);
   ov.querySelector('[data-gs=q]').addEventListener('input', drawList);
+  ov.querySelector('[data-gs=trade]').addEventListener('input', function(){ drawScope(false); });   /* patch GIVESCOPE */
   drawList();
   jobDocs(p.id).then(function(docs){ if (!M || M.ov !== ov) return; M.docs = docs; drawFiles(); }, function(e){ warn(e); });
   try { ov.querySelector('[data-gs=q]').focus(); } catch (e) {}
@@ -133,6 +133,10 @@ function drawList(){
   M.ov.querySelector('[data-gs=list]').innerHTML = rows.length ? rows.map(function(x){ return '<button type="button" data-gs-sub="' + esc(x.id) + '" aria-pressed="' + (M.sub && s(M.sub.id) === s(x.id)) + '"><span style="flex:1">' + esc(s(x.name || x.company)) + ' <small>' + esc(s(x.trade)) + (on[s(x.id)] ? ' · already on this job' : '') + '</small></span></button>'; }).join('')
     : '<div style="padding:10px 12px;color:#6b7280">No sub matches. Add them in ⚑ Subs first.</div>';
 }
+/* patch GIVESCOPE (owner 12/22): the whole job, their trades or single line items; no price or with a budget — the same picker as the Subs tab */
+function SC(){ return W._gcSubScope && W._gcSubScope.canStaff && W._gcSubScope.canStaff() ? W._gcSubScope : null; }
+function scopeHost(){ return M && M.ov.querySelector('#gcss-host'); }
+function drawScope(fresh){ if (!M || !M.sub || !SC()) return; SC().mount(scopeHost(), M.pid, s(M.sub.id), { trade: function(){ return M ? M.ov.querySelector('[data-gs=trade]').value : ''; }, reset: !!fresh }); }
 function drawFiles(){
   if (!M) return;
   var el = M.ov.querySelector('[data-gs=files]'), sid = M.sub ? s(M.sub.id) : '';
@@ -144,6 +148,7 @@ function drawFiles(){
 }
 function pick(id){
   var sb = SJ().subById(id); if (!sb) return;
+  var fresh = !M.sub || s(M.sub.id) !== s(sb.id);
   M.sub = sb;
   var tr = M.ov.querySelector('[data-gs=trade]'); if (tr && (!tr.value || tr.value === M.autoTrade)) { tr.value = s(sb.trade); M.autoTrade = tr.value; }   /* a typed trade stays */
   var miss = papers(sb), give = M.ov.querySelector('[data-gs=give]'), pp = M.ov.querySelector('[data-gs=papers]');
@@ -152,7 +157,7 @@ function pick(id){
     : '<div class="gcgs-ok">✓ ' + esc(s(sb.name)) + ' — W-9, COI and workers\' comp on file.' + (sb.email ? '' : ' <b>No e-mail on file</b> — they won\'t get a note; send the portal link by text from ⚑ Subs.') + '</div>';
   give.disabled = !!miss.length; pp.hidden = !miss.length;
   M.ov.querySelector('[data-gs=msg]').textContent = '';
-  drawList(); drawFiles();
+  drawList(); drawFiles(); drawScope(fresh);
 }
 function say(m){ if (M) M.ov.querySelector('[data-gs=msg]').textContent = m || ''; }
 function api(body){ var h = HUB(); if (h && h.api) return h.api(body); return Promise.resolve({ ok: false, data: { error: 'Not ready yet — try again.' } }); }
@@ -168,10 +173,11 @@ function give(btn){
   var sb = M.sub, pid = M.pid; if (!sb) { say('Pick the sub.'); return; }
   if (papers(sb).length) { say('Paperwork first — send their portal link.'); return; }
   var trade = s(M.ov.querySelector('[data-gs=trade]').value).trim(); if (!trade) { say('Give the trade.'); return; }
+  var sc = null; if (SC()) { sc = SC().valueOf(scopeHost()); if (!sc) { say('Tick what they do, or choose Entire job.'); return; } if (SC().needsAmt(scopeHost())) { say('Type the price, or choose No price.'); return; } }   /* patch GIVESCOPE */
   var ids = Array.prototype.map.call(M.ov.querySelectorAll('[data-gs-doc]:checked'), function(x){ return x.getAttribute('data-gs-doc'); });
   btn.disabled = true; btn.textContent = '⏳ Giving the job…'; say('');
   var ov = M.ov;
-  SJ().addToJob(pid, s(sb.id), trade, { via: '🤝 give to sub', status: 'Awarded', by: undefined }).then(function(res){
+  SJ().addToJob(pid, s(sb.id), trade, { via: '🤝 give to sub', status: 'Awarded', by: undefined, scope: sc }).then(function(res){
     if (!res) throw new Error('The job did not save — try again.');
     return shareDocs(pid, s(sb.id), ids).then(function(n){ return { res: res, n: n }; });
   }).then(function(o){

@@ -185,6 +185,8 @@ function css(){
     + '#gc-chk-ov .ph img{width:64px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0}'
     + '#gc-chk-ov .act{display:flex;gap:8px;margin-top:14px}#gc-chk-ov .act button{flex:1;padding:12px;border-radius:10px;border:none;font-weight:800;font-size:15px;cursor:pointer}'
     + '#gc-chk-ov .go{background:#16a34a;color:#fff}#gc-chk-ov .no{background:#e2e8f0;color:#0f172a}#gc-chk-ov .msg{font-size:13px;margin-top:8px;min-height:18px}'
+    + '.gc-chk-btn{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;min-height:40px;border:1px solid #15803d;border-radius:10px;background:#f0fdf4;color:#14532d;font:700 13px Inter,Arial,sans-serif;cursor:pointer;margin-left:6px}.gc-chk-btn:hover{background:#dcfce7}#_gcJobDash .gc-chk-btn{margin-left:0;min-height:44px;font-size:14px}'
+    + '.gc-chk-far{border-top:1px solid #e2e8f0;margin-top:10px;padding-top:8px;font-size:13px}.gc-chk-far summary{cursor:pointer;font-weight:700;color:#334155}.gc-chk-far ul{list-style:none;margin:6px 0 0;padding:0}.gc-chk-far li{padding:5px 0;border-top:1px solid #f1f5f9;word-break:break-word}'
     + '.gc-chk-panel{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;margin:10px 0;color:#0f172a;font:13px/1.45 Inter,-apple-system,system-ui,sans-serif;box-sizing:border-box;max-width:100%}'
     + '.gc-chk-panel .hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:800;font-size:14px}'
     + '.gc-chk-panel .btn{padding:9px 12px;border-radius:9px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer}'
@@ -206,7 +208,7 @@ function open(pid, opts){
     return '<option value="' + esc(i.id) + '"' + (s(i.id) === s(first.id) ? ' selected' : '') + '>' + esc(invLabel(i) + (money2 ? ' · open ' + money(PAID.test(s(i.status)) ? 0 : bal) : '') + (PAID.test(s(i.status)) ? ' · paid' : '')) + '</option>'; }).join('');
   var ov = D.createElement('div'); ov.id = 'gc-chk-ov'; ov.setAttribute('data-chk-form', s(pid));
   ov.innerHTML = '<div class="bx" role="dialog" aria-label="Got a check">'
-    + '<h3>🧾 Got a check</h3><div class="sub">' + esc(p.name || 'Job') + ' — the check is written down on the job and goes on the office’s “Checks to deposit” list.</div>'
+    + '<h3>🧾 Got a check</h3><div class="sub">' + esc(p.name || 'Job') + '</div>'
     + '<div class="row2"><div><label for="gc-chk-amt">Amount</label><input id="gc-chk-amt" data-chk="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></div>'
     + '<div><label for="gc-chk-no">Check number</label><input id="gc-chk-no" data-chk="no" inputmode="numeric" placeholder="e.g. 1042"></div></div>'
     + '<div class="row2"><div><label for="gc-chk-date">Check date</label><input id="gc-chk-date" data-chk="date" type="date" value="' + esc(today()) + '"></div>'
@@ -215,7 +217,7 @@ function open(pid, opts){
     + '<label>Photo of the check (required)</label><label class="ph" data-chk-ph="1"><input data-chk="photo" type="file" accept="image/*" capture="environment" style="display:none"><span data-chk-phtxt="1">📷 Take a photo of the check</span></label>'
     + '<label for="gc-chk-note">Note (optional)</label><textarea id="gc-chk-note" data-chk="note" rows="2" placeholder="e.g. handed to me at the walkthrough"></textarea>'
     + '<div class="act"><button type="button" class="no" data-chk-act="close">Cancel</button><button type="button" class="go" data-chk-act="save">Save check</button></div>'
-    + '<div class="msg" data-chk-msg="1"></div></div>';
+    + '<div class="msg" data-chk-msg="1"></div>' + soFar(pid) + '</div>';
   D.body.appendChild(ov);
   var ph = ov.querySelector('[data-chk="photo"]');
   ph.addEventListener('change', function(){ var f = ph.files && ph.files[0], t = ov.querySelector('[data-chk-phtxt]'); if (!f || !t) return;
@@ -318,13 +320,14 @@ function timeline(pid){
   if (c && c.isDone(p.status) && pc.how === 'paid') rows.push({ k: 'paid', at: s(pc.at) + 'T23:59', t: '✅ Paid in full ' + d10(pc.at) + ' — the job is Completed (no closeout tap needed); the PM’s commission started' });
   return rows.sort(function(a, b){ return s(a.at).localeCompare(s(b.at)); });
 }
+/* owner 12/22: "Got a check button doesn't need the stuff" — the job page shows only the button; what came in so far opens inside it */
 function panelHtml(pid){
-  var p = proj(pid); if (!p) return '';
-  var rows = timeline(pid), can = canLog(p);
-  if (!can && !seesMoney() && !onJob(p, me())) return '';
-  return '<div class="gc-chk-panel" data-chk-money="' + esc(pid) + '"><div class="hd"><span>💵 Payments on this job</span>' + (can ? '<button type="button" class="btn" data-chk-open="' + esc(pid) + '">🧾 Got a check</button>' : '') + '</div>'
-    + (rows.length ? '<ul data-chk-timeline="1">' + rows.map(function(r){ return '<li data-chk-row="' + r.k + '">' + esc(r.t) + '</li>'; }).join('') + '</ul>' : '<div class="muted" style="margin-top:4px;">No payments yet. A paper check from the customer → 🧾 Got a check (photo + number); online payments write themselves down here.</div>')
-    + '</div>';
+  var p = proj(pid); if (!p || !canLog(p)) return '';
+  return '<button type="button" class="gc-chk-btn" data-chk-open="' + esc(pid) + '">🧾 Got a check</button>';
+}
+function soFar(pid){
+  var rows = timeline(pid); if (!rows.length) return '';
+  return '<details class="gc-chk-far" data-chk-money="' + esc(pid) + '"><summary>Payments so far (' + rows.length + ')</summary><ul data-chk-timeline="1">' + rows.map(function(r){ return '<li data-chk-row="' + r.k + '">' + esc(r.t) + '</li>'; }).join('') + '</ul></details>';
 }
 function fillPanel(host, pid){
   var h = panelHtml(pid), sig = h; if (host.__sig === sig) return; host.__sig = sig; host.innerHTML = h;
@@ -348,7 +351,7 @@ function mountPhone(){
   }
   fillPanel(host, pid);
 }
-/* the desktop job page: under the header buttons (next to ✏️ Edit Project) */
+/* the desktop job page: with the header buttons, right after ✏️ Edit Project */
 function deskPid(){
   var h1 = D.querySelector('main h1'), nm = h1 ? s(h1.textContent) : '', hit = null;
   if (nm) arr(C().projects).some(function(p){ if (s(p.name) && (nm === s(p.name) || nm.indexOf(s(p.name)) === 0)) { hit = p; return true; } return false; });
@@ -365,8 +368,8 @@ function mountDesk(){
   if (host && host.getAttribute('data-chk-desk') !== pid) { host.remove(); host = null; }
   if (!host) {
     host = D.createElement('div'); host.setAttribute('data-chk-desk', pid);
-    var row = edit.parentElement, anchor = row && row.parentElement ? row : edit;
-    try { anchor.parentNode.insertBefore(host, anchor.nextSibling); } catch (e) { return; }
+    host.style.cssText = 'display:inline-flex;align-items:stretch;';
+    try { edit.parentNode.insertBefore(host, edit.nextSibling); } catch (e) { return; }
   }
   fillPanel(host, pid);
 }
@@ -381,7 +384,7 @@ function mountPayments(){
 function paintAll(){ css(); loadPays().then(function(){ try { mountPhone(); } catch (e) {} try { mountDesk(); } catch (e) {} try { mountPayments(); } catch (e) {} }); }
 var pend = false;
 try { new MutationObserver(function(muts){
-  if (pend) return; if (muts.every(function(m){ var t = m.target; return t && t.closest && t.closest('.gc-chk-panel,#gc-chk-ov,#gc-chk-toast'); })) return;
+  if (pend) return; if (muts.every(function(m){ var t = m.target; return t && t.closest && t.closest('.gc-chk-panel,[data-chk-desk],[data-chk-host],#gc-chk-ov,#gc-chk-toast'); })) return;
   pend = true; ST.call(W, function(){ pend = false; paintAll(); }, 300); }).observe(D.body || D.documentElement, { childList: true, subtree: true }); } catch (e) {}
 try { W.addEventListener('gc-sync-updated', function(){ PAYS_AT = 0; paintAll(); }); W.addEventListener('gc:portal-paid', function(){ PAYS_AT = 0; paintAll(); }); } catch (e) {}
 

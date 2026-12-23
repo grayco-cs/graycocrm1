@@ -37,6 +37,7 @@ function view(rows, p){
       const k = s(r.scope.estId) + '|' + (s(l.id) || ('#' + i + ':' + s(l.desc)));
       if (seen[k]) return; seen[k] = 1;
       const o = lineOut(l, p); if (!o.desc) return;
+      if (r.scope.budgetShow === true && num(l.budget) > 0) o.price = Math.round(num(l.budget) * 100) / 100;   /* patch GIVESCOPE */
       const tr = clip(cleanText(l.trade, p), 60) || 'General';
       if (!groups[tr]) { groups[tr] = []; order.push(tr); }
       groups[tr].push(o);
@@ -47,13 +48,15 @@ function view(rows, p){
   order.forEach(function(t){ if (trades.indexOf(t) < 0) trades.push(t); });
   const at = mine.map(function(r){ return s(r.scope.at); }).sort().pop() || '';
   const price = mine.reduce(function(t, r){ return t + Math.max(0, num(r.bidAmt)); }, 0);
-  return {
+  /* patch GIVESCOPE: our budget reaches the sub only when staff ticked "Let the sub see this pricing" */
+  const bud = mine.reduce(function(t, r){ return t + (r.scope.budgetShow === true ? Math.max(0, num(r.scope.budget)) : 0); }, 0);
+  return Object.assign(bud > 0 ? { budget: Math.round(bud * 100) / 100 } : {}, {
     mode: job ? 'job' : (mine.every(function(r){ return r.scope.mode === 'trades'; }) ? 'trades' : 'lines'),
     trades: trades.slice(0, 40),
     groups: order.slice(0, 40).map(function(t){ return { trade: t, lines: groups[t] }; }),
     count: order.reduce(function(n, t){ return n + groups[t].length; }, 0),
     updated: at.slice(0, 10),
     price: price > 0 ? Math.round(price * 100) / 100 : null   /* the sub's own bid on their row (already their agreement in the portal) */
-  };
+  });
 }
 module.exports = { view: view, noPrice: noPrice, MODES: MODES };
