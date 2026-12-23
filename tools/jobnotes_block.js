@@ -9,7 +9,7 @@ var D = W.document, SHUT = false;
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-function link(v){ return s(v).split(/(https?:\/\/[^\s<>"']+)/g).map(function(x, i){ if (i % 2 === 0) return esc(x).replace(/^\s+|\s+$/g, function(m){ return m; }); var tail = (/[.,;:!?)\]]+$/.exec(x) || [''])[0], u = tail ? x.slice(0, -tail.length) : x; return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(u) + '</a>' + esc(tail); }).join(' '); }
+function link(v){ return s(v).split(/(https?:\/\/[^\s<>"']+)/g).map(function(x, i){ if (i % 2 === 0) return esc(x); var tail = (/[.,;:!?)\]]+$/.exec(x) || [''])[0], u = tail ? x.slice(0, -tail.length) : x; return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(u) + '</a>' + esc(tail); }).join(' '); }
 function crm(k){ return arr(W._crm && W._crm[k]); }
 function find(k, id){ id = s(id); return id ? crm(k).filter(function(x){ return x && s(x.id) === id; })[0] || null : null; }
 /* { lines: [text], photos: [{ ref, name }] } for a job and / or its lead; the same words once */

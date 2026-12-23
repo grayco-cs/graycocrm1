@@ -87,7 +87,8 @@ r = await txt(PM, 'Q032 note crew finished the tear-off');
 ok(rows().length === n0 && r && r.jobNote === 'added', '"Q032 note …" stays a job note (never the customer)', r);
 r = await txt(OFF, 'Q032 I can answer that');
 ok(rows().length === n0 && r && r.portal == null, 'office staff not assigned to the job, other phone → nothing posted', r);
-ok(to(OFF).every(x => !/side gate|Sample|thursday/i.test(x.body)), 'and nothing about the customer or the message is texted back', to(OFF));
+/* TEXTJOB (owner 12/23): the office may text a note to any job; it is filed as a staff note, and the answer says so */
+ok(to(OFF).every(x => !/side gate|thursday/i.test(x.body)) && to(OFF).some(x => /^GrayCo: added to Q032 .* notes\./.test(x.body)), 'it is a staff note on that job, and the customer\'s message is not texted back', to(OFF));
 r = await SA.staffInbound(STRANGER, 'Q032 hello', 'SMP2_X');
 ok(r === null && rows().length === n0, 'a non-staff phone → the normal customer-text path', r);
 T += 31 * 60e3; sent.length = 0;
