@@ -1,7 +1,7 @@
 /* ============================================================================
    GrayCo — CERTIFIED PAYROLL GOES WITH THE BILL (patch DAVIS, owner 12/23).   netlify/functions/_lib/davissend.js
 
-   A pay app / invoice card on a Davis-Bacon job: every OK'd payroll (ours + the subs', with their lien waivers) up to the bill's date that
+   A pay app / invoice card on a Davis-Bacon job: every OK'd payroll (ours + the subs'; the subs' lien waivers stay on the job, they show what we pay) up to the bill's date that
    has not gone out yet is added to that bill's own e-mail as ONE packet PDF. Nothing here sends: portal.js aqSend0 / gcp.js onApproved
    (the approved card) ask attach() for the files and tell done() after the e-mail really left.
      plan(item)            { ready: [{ id, week, who, what }], missing: [{ id, week, who, why }], choice, block, to, cc }   — no pay numbers
@@ -37,7 +37,7 @@ async function weeksTo(p, d, data, to){
   const B = DB(), C = B.C, ready = [], missing = [], pk = B.obj(d.packets), seen = {};
   const put = function(x, id, who, own, week){
     if (week > to || seen[id]) return; seen[id] = 1; if (x && x.sent) return; const o = { id: id, week: week, who: who, own: own };
-    if (x && x.status === 'ok') ready.push(Object.assign(o, { v: x.cur ? x.cur.v : 0, what: x.cur && x.cur.upload ? 'Their filled-out sheet (attached separately)' : own ? 'Payroll, statement of compliance' : 'Payroll, statement of compliance, lien waiver' + (arr(x.cur && x.cur.db3).length ? ', DB-3 forms' : '') }));
+    if (x && x.status === 'ok') ready.push(Object.assign(o, { v: x.cur ? x.cur.v : 0, what: x.cur && x.cur.upload ? 'Their filled-out sheet (attached separately). Look at it first: a lien waiver in it shows what we pay them' : own ? 'Payroll, statement of compliance' : 'Payroll, statement of compliance' + (arr(x.cur && x.cur.db3).length ? ', DB-3 forms' : '') }));
     else if (x && x.status === 'nowork') ready.push(Object.assign(o, { v: 0, nowork: true, what: 'No work on this job this week' }));
     else missing.push(Object.assign(o, { why: !x || x.status === 'open' ? 'not filled out' : x.status === 'signed' ? 'in, waiting for the office’s OK' : x.status === 'back' ? 'sent back to be fixed' : 'started, not signed' })); };
   const H = (await B.holds(data, [s(p.id)]))[s(p.id)] || { subs: {} };
@@ -63,7 +63,7 @@ function packet(P, to){
   const B = DB(), pk = B.obj(P.d.packets); let docs = [], up = [];
   P.ready.forEach(function(r){ const c = (B.obj(pk[r.id.split('|').slice(-2).join('|')])).cur; if (r.nowork || !c) return;
     if (c.upload) { arr(c.upload).forEach(function(f, i){ up.push({ ref: f.ref, name: 'Certified payroll ' + r.who + ' week ending ' + r.week + ' (' + (i + 1) + ')' + (/\.[a-z0-9]+$/i.exec(s(f.ref)) || ['.pdf'])[0] }); }); return; }
-    docs = docs.concat(B.docsOf({ own: r.own, p: P.p, cfg: c.cfg || P.cfg, company: c.company, address: c.address, sheet: c.sheet, rows: c.rows, sig: c.sig, db3: c.db3, week: r.week })); });
+    docs = docs.concat(B.docsOf({ own: r.own, p: P.p, cfg: c.cfg || P.cfg, company: c.company, address: c.address, sheet: c.sheet, rows: c.rows, sig: c.sig, db3: c.db3, week: r.week }).filter(function(x){ return x.t !== 'waiver'; })); });   /* a sub's lien waiver shows what we pay them: it stays on the job (never show sub prices to a customer) */
   const notes = P.missing.length ? [{ t: 'To follow: ' + P.missing.map(function(x){ return x.who + ', week ending ' + B.C.mdy(x.week); }).join('; ') + '.' }] : [];
   const cover = { t: 'cover', co: B.company(), project: B.projectLine(P.p), bill: P.bill, contractNo: P.cfg.contractNo, wdNo: P.cfg.wdNo, to: s(P.cfg.sendTo.name) || s(to), items: P.ready, notes: notes };
   return { buf: require('./davisbacon-pdf.js').build({ title: 'Certified payroll packet', docs: [cover].concat(docs) }), name: ('Certified payroll - ' + (P.bill || 'packet') + ' - ' + B.siteOf(P.p)).replace(/[^\w .()#-]+/g, ' ').replace(/\s+/g, ' ').slice(0, 110) + '.pdf', up: up };
