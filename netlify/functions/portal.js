@@ -733,9 +733,11 @@ function DSC(){ return require('../../docsuper-core.js'); }
    — a scope that names one of our subs / suppliers (Subs + Vendors, names read with the CRM data) never reaches a customer's portal */
 let SUBN = [];
 function custNeverDoc(d){ try { return !!DSC().custNever(d, { subs: SUBN }); } catch (e) { return false; } }
+function D3(){ return require('../../design3d-core.js'); }   /* patch PORTAL3D */
 function docShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid) return false;
   if (custNeverDoc(d)) return false;   /* patch DOCSUPER */
+  if (D3().isDesign(d)) return false;   /* patch PORTAL3D: a 3D design has its own button (action 'design'), it is not a paper */
   if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX: was any needsReview */
   if (secHides(d)) return false;   /* patch PORTALFIX3: never an index / README, never a paper left in 📂 Unsorted */
@@ -1608,6 +1610,7 @@ function insGroupOf(d){
 function insDocShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid || reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX */
   if (custNeverDoc(d)) return false;   /* patch DOCSUPER */
+  if (D3().isDesign(d)) return false;   /* patch PORTAL3D */
   if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (secHides(d)) return false;   /* patch PORTALFIX3 */
   if (insInternal(d)) return false;
@@ -1873,7 +1876,7 @@ async function cpreviewRow(sessTok, pid){
   const want = s(pid) ? (pids.indexOf(s(pid)) > -1 ? s(pid) : '') : (pids.length === 1 ? pids[0] : '');
   return want ? { project_id: want, token: '', revoked: false, preview: true } : null;
 }
-const CPREVIEW_OK = ['view', 'photos', 'invoice', 'crew', 'app', 'est-viewed', 'payapp-file'];   /* patch PORTALKIND2: + a pay app's PDF */
+const CPREVIEW_OK = ['view', 'photos', 'invoice', 'crew', 'app', 'est-viewed', 'payapp-file', 'design'];   /* patch PORTALKIND2: + a pay app's PDF */
 /* what went wrong, in plain words (shown on the job card) */
 function dbError(status, what){
   const e = new Error(what || 'db');
@@ -4482,7 +4485,7 @@ exports.handler = async function (event) {
   const action = s(body.action || 'view');
 
   /* STAFF */
-  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs', 'share-notice'].indexOf(action) >= 0) {   /* patch DOCSHARE: share-notice */
+  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs', 'share-notice', 'design-state'].indexOf(action) >= 0) {   /* patch DOCSHARE: share-notice */
     const who = await gcStaffAuth(event);
     if (!who.ok && who.statusCode === 403 && !svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (without it the staff list cannot be read).' });
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
@@ -4596,6 +4599,10 @@ exports.handler = async function (event) {
         const row = await activeFor(pid);
         return reply(200, headers, { ok: true, active: !!row, url: row ? linkFor(event, row.token) : '', lastViewedAt: row ? row.last_viewed_at : null });
       }
+      if (action === 'design-state') {   /* patch PORTAL3D: the job card's 🧊 3D design sheet — which plan builder model the customer gets now (its id only), and whether plans are hidden from them */
+        const data = await crmData(false), p = findProject(data, pid); if (!p) return reply(404, headers, { ok: false, error: 'That job is not on the portal.' });
+        return reply(200, headers, Object.assign({ ok: true, hidden: !(await pdOf(data, p, { preview: true }, {})).a.doc_plans }, await require('./_lib/design3d.js').state(exports._core, data, p)));
+      }
       if (action === 'revoke' || action === 'regenerate') await revokeFor(pid);
       if (action === 'revoke') return reply(200, headers, { ok: true, active: false });
       if (action === 'final-now') {
@@ -4615,7 +4622,7 @@ exports.handler = async function (event) {
   }
 
   /* PUBLIC */
-  if (action !== 'view' && action !== 'photos' && action !== 'invoice' && action !== 'referral' && action !== 'crew' && action !== 'app' && action !== 'est-viewed' && action !== 'photo-add' && action !== 'payapp-file' && action !== 'payapp-approve' && action !== 'reach') return reply(400, headers, { ok: false, error: 'Bad request' });   /* patch ESTPDF: est-viewed; patch CUSTPORTAL: photo-add */
+  if (action !== 'view' && action !== 'photos' && action !== 'invoice' && action !== 'referral' && action !== 'crew' && action !== 'app' && action !== 'est-viewed' && action !== 'photo-add' && action !== 'payapp-file' && action !== 'payapp-approve' && action !== 'reach' && action !== 'design') return reply(400, headers, { ok: false, error: 'Bad request' });   /* patch ESTPDF: est-viewed; patch CUSTPORTAL: photo-add */
   const ip = ipOf(event);
   if (limited(ip)) { await sleep(MIN_FAIL_MS); return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' }); }
   const token = s(gcHeader(event, 'x-portal-token') || body.t);
@@ -4683,6 +4690,11 @@ exports.handler = async function (event) {
     try { const ap = await require('./_lib/capp.js').portal(exports._core, data, p, body, { preview: body.preview === true }); return reply(ap.code || 200, headers, ap.body); }
     catch (e) { return reply(503, headers, { ok: false, error: 'We could not load that just now.' }); }
   }
+  if (action === 'design') {   /* patch PORTAL3D (owner 12/23): the job's 3D design — an attached page / PDF / picture, or its plan builder model (_lib/design3d.js) */
+    try { if (!(await pdOf(data, p, row, body)).a.doc_plans) return reply(200, headers, { ok: true, items: [] }); } catch (e) { return reply(200, headers, { ok: true, items: [] }); }
+    try { const d3 = await require('./_lib/design3d.js').portal(exports._core, data, p, body); return reply(d3.code, headers, d3.body); }
+    catch (e) { return reply(503, headers, { ok: false, error: 'We could not open the design just now. Please try again in a minute.' }); }
+  }
   if (action === 'crew') {   /* patch SUBCONTACT: the "Your crew" card (op state) / "Request your trade contacts" (op request) */
     try { if (!(await pdOf(data, p, row, body)).a.subNames) return reply(200, headers, { ok: true, off: true, crew: [] }); } catch (e) {}   /* patch PORTALDEF: no sub / crew names for this person */
     try { const cr = await subcLib().portal(exports._core, data, p, body, {}); return reply(cr.code || 200, headers, cr.body); }
@@ -4734,6 +4746,7 @@ exports.handler = async function (event) {
       if (!(view.show && view.show.pay === false) && pdA.doc_invoice) { view.payApps = await payAppsView(data, p); if (!pdA.doc_co) { view.payApps.cos = []; view.payApps.changeOrders = []; view.payApps.coTotal = 0; } }
     }
   } catch (e) { try { console.log('[portal] pay apps skipped: ' + clip(e && e.message || e, 120)); } catch (x) {} }
+  try { if ((await pdOf(data, p, row, body)).a.doc_plans && require('./_lib/design3d.js').hint(exports._core, data, p)) view.design3d = true; } catch (e) {}   /* patch PORTAL3D: the page asks for the design only then */
   /* when was it last opened (at most once every 10 minutes per link) */
   const last = row.last_viewed_at ? Date.parse(row.last_viewed_at) : 0;
   if (row.token && body.preview !== true && (!last || Date.now() - last > 10 * 60e3)) {   /* patch INSP: a staff preview is not a visit */
