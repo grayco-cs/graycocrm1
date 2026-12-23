@@ -49,6 +49,8 @@ LATE = [
 ("      if (/^gc-crm-shell-/.test(n) && W._gcFastOpen", "      if (/^gc-crm-gcb-/.test(n)) return null;   /* patch FRESH6: the script files are named by their content: never old, never thrown away here */\n      if (/^gc-crm-shell-/.test(n) && W._gcFastOpen"),
 ("  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (", "  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && !young() && ("),
 ("    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why;\n", "    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why; if (why && young()) ready();   /* patch FRESH6: fetched meanwhile */\n"),
+("    if (fr && /^(saving|uploading|not sent)/.test(why)) {", """    if (hidAt && away(t) && /^not sent/.test(why)) flush();   /* patch FRESH6: put away with something not sent: sent first */
+    if (fr && /^(saving|uploading|not sent)/.test(why)) {"""),
 ("  autoImpl = autoUpdate;\n", """  autoImpl = autoUpdate;
   /* once a night, at this device's own minute (4:00 – 5:30 AM Central: after the night's release), asked by the page's own once-a-minute version check: → true when it is time to look */
   W._gcNightLook = function(){

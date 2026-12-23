@@ -293,6 +293,7 @@
       }, fr ? 700 : 2000);
       return;
     }
+    if (hidAt && away(t) && /^not sent/.test(why)) flush();   /* patch FRESH6: put away with something not sent: sent first */
     if (fr && /^(saving|uploading|not sent)/.test(why)) {   /* a save on its way: send it now, then reload once it landed */
       var ep = Math.max(T0, U.vis || 0); if (saveEp !== ep) { saveEp = ep; saveUntil = t + 20000; }
       flush();

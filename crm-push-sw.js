@@ -143,8 +143,8 @@ self.addEventListener('fetch', function(e){
   }).catch(function(){ return null; }).then(function(s){
     /* patch FRESH6: a phone opens at once from the copy it saved in the last 36 hours, without asking anything first; the page looks for a newer
        version itself, fetches only what changed and is the new version at the next open (or once it is put away). The update's own reload
-       (?gcv=) and an older copy: as before. */
-    if (s && s.meta.mode === 'fast' && !/[?&]gcv=/.test(u.search) && Date.now() - (+s.meta.at || 0) < 36 * 3600e3 && Date.now() >= (+s.meta.at || 0)) {
+       (?gcv=), a person's own refresh when a newer version is known, and an older copy: as before. */
+    if (s && s.meta.mode === 'fast' && !/[?&]gcv=/.test(u.search) && !(s.meta.stale && /^(reload|no-cache|no-store)$/.test(req.cache || '')) && Date.now() - (+s.meta.at || 0) < 36 * 3600e3 && Date.now() >= (+s.meta.at || 0)) {
       remember(id, { from: 'cache', build: s.meta.build, mode: 'fast', live: s.meta.staleFor || '?', ms: Date.now() - t0 }); return s.hit;
     }
     if (s && s.meta.mode === 'fast' && !s.meta.stale) {
