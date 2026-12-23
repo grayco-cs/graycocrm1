@@ -67,7 +67,7 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   ok(!to(WES).length && !to(NICK).length, 'nobody has it → the Owners see it in the CRM, no text', sent);
   console.log('1. every lead text carries the code + the GOOD / BAD hint');
   reset();
-  await SA.leads([{ id: 'LSA1', key: 'LSA1', title: 'Roof', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSA1: { id: 'LSA1', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false);
+  await LEADS0([{ id: 'LSA1', key: 'LSA1', title: 'Roof', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSA1: { id: 'LSA1', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false);
   ok(!to(WES).length && !to(NICK).length && !to(STEVEN).length && !to(GLENN).length, 'ASGTEXT (owner 12/22): a new Google lead nobody has yet texts nobody', sent);
   reset();
   await SA.leads([{ id: 'LSA1', key: 'LSA1', title: 'Roof', source: 'Google LSA', emergency: true, contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSA1: { id: 'LSA1', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => true);

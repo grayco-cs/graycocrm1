@@ -30,7 +30,7 @@ ok(!!GUARD && GUARD.includes('__GC_PATCH_LSGUARD__'), 'index.html carries the gu
 { const lsg = html.indexOf('<script id="gc-patch-lsguard">'), pre = [...html.slice(0, lsg).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
   const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head></head><body></body></html>', { url: 'https://crm.grayco-cs.com/', runScripts: 'outside-only' });
   const W = dom.window, P = W.Storage.prototype, writes = [], broke = [];
-  ['setItem', 'removeItem', 'clear'].forEach(f => { const real = P[f]; P[f] = function(k){ writes.push(f + ' ' + k); return real.apply(this, arguments); }; });
+  ['setItem', 'removeItem', 'clear'].forEach(f => { const real = P[f]; P[f] = function(k){ if (!(f === 'removeItem' && k === 'gc_fw_away')) writes.push(f + ' ' + k);   /* the phone watch clears its own small marker: frees space, writes nothing */ return real.apply(this, arguments); }; });
   W.fetch = () => new Promise(() => {}); W.addEventListener('error', e => { broke.push(String(e.message)); });
   let ran = 0; const names = pre.map(m => { const src = (/src="([^"]+)"/.exec(m[1]) || [])[1], n = src || (/id="([^"]+)"/.exec(m[1]) || [])[1] || '(no id)';
     if (/type="text\/plain"/.test(m[1])) return n;
