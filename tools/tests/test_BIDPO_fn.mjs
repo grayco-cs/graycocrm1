@@ -162,6 +162,7 @@ const ADMIN = { ok: true, email: 'wjohnson@grayco-cs.com', name: 'Wesley Johnson
 const pj = await Hb.postjob(ADMIN, { pid: 'P_T1', title: 'Demo Warehouse Reroof', visibility: 'private', trades: ['Roofing'], po: 'ZZ999' });
 ok('G2 📢 Put on bid portal from a CRM job → the bid job has that job\'s PO (T777), whatever PO was sent', pj.ok && stored(pj.jobId).poNumber === 'T777' && stored(pj.jobId).poSource === 'crm', stored(pj.jobId));
 putRow('bids', 'b1', { id: 'b1', jobId: 'J_FIRE', userId: 'u_zz', userEmail: 'zz@demo.test', userCompany: 'Zz Framing', amount: 1000 }, { job_id: 'J_FIRE', user_id: 'u_zz' });
+putRow('jobs', 'J_FIRE', Object.assign({}, stored('J_FIRE'), { status: 'won' }), { job_id: 'J_FIRE' });   /* AWARDWON: a real award only on a job we won */
 const aw = await Hb.award(ADMIN, { jobId: 'J_FIRE', source: 'portal', id: 'b1', on: true, mail: false });
 const b1 = rowData('bids/b1') || {};
 ok('G3 🏆 award: the sub\'s bid carries the job\'s PO (H138) even when the CRM sent none', aw.ok && b1.awardPo === 'H138', { aw, b1 });

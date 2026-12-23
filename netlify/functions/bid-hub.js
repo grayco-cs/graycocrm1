@@ -1280,11 +1280,13 @@ async function award(who, b){
   const found = await jobRow(b.jobId).catch(() => null), job = found || { id: s(b.jobId), title: '' };
   if (!(await canAward(who, found))) return { code: 403, error: 'Only an admin, an estimator or this job\'s PM can award a sub bid.' };   /* patch SUBREVIEW: + the PM of this job */
   let pm = pmOf(b, who), planC = null; const exclusions = cleanList(b.exclusions);
+  if (on && b.auto === true && src !== 'email') { const h0 = await SP.getRow('bids', id).catch(() => null), hd = h0 && h0.data && h0.data.awardHeld; if (hd) { if (hd.pm && s(hd.pm.name)) pm = hd.pm; if (!exclusions.length) exclusions.push.apply(exclusions, cleanList(hd.exclusions)); } }   /* patch AWARDWON: the PM + the questions written when the bid was picked */
   /* patch SUBPLANS: the award e-mail / the sub's 🏆 never names an Owner / Admin / Executive (by role) as the PM — even when they are the
      job's PM or the one awarding (the fallback) → the office line; + who to ask about plans / scope (the estimator, else the office) */
   if (on) { try { if (require('./_lib/subplans.js').subPm(pm, await SP.subBoss({})) === null) pm = Object.assign({}, SP.SP_OFFICE); } catch (e) { pm = Object.assign({}, SP.SP_OFFICE); }
     try { planC = await SP.subPlanContact(job, {}); } catch (e) { planC = null; } }
   let wantMail = on && b.mail !== false;
+  const JW = require('./_lib/jobwon.js'), pick = on && !(await JW.wonNow(job));   /* patch AWARDWON: not won yet → the bid is only SELECTED: no e-mail, no text, the sub sees nothing new */
   const awardPo = on ? s(b.po) ? s(b.po).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 30) : s(job.poNumber).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 30) : '';   /* patch BIDMULTI: the job's PO for the awarded sub (the CRM sends its job's) · patch BIDPO: none sent → the bid job's PO (= the CRM job's) */
   const us = on ? await users() : [], uByEmail = {}; us.forEach(u => { if (u && u.email) uByEmail[low(u.email)] = u; });
   let crmByEmail = null; const langFor = async e => { if (!crmByEmail) { crmByEmail = {}; (await crmSubsRaw()).forEach(r => { if (r && r.email) crmByEmail[low(r.email)] = r; }); } return langOf(uByEmail[low(e)], crmByEmail[low(e)]); };
@@ -1310,6 +1312,10 @@ async function award(who, b){
     if (MQS().isOwnRec(cur)) return { code: 409, error: 'This is GrayCo\'s own e-mail, not a sub\'s bid.' };
     const er = emailRows(cur, (await jobFor(s(b.jobId) || s(cur.jobId))) || { id: s(b.jobId) || s(cur.jobId) }).find(r => r.id === id) || emailRows(cur, { id: s(cur.jobId) })[0];
     const email = low(cur.sub && cur.sub.email) && !MQS().isStaffEmail(cur.sub.email) ? low(cur.sub.email) : low(er && er.sub.email), trade = s(er && er.trade) || s(cur.trade), amount = er ? er.amount : null;
+    if (pick) { let hitS = null;   /* patch AWARDWON */
+      await L.kvCas(T.KV_SUBBIDS, v => { const l = arr(v), x = l.find(y => y && y.id === sp.id); if (!x) return undefined; if (sp.part) x.partPicks = Object.assign({}, x.partPicks, { [sp.part]: { at, by: who.email, trade } }); x.selected = true; x.selectedAt = at; x.selectedBy = who.email; x.awardHeld = { at, by: who.email, pm, exclusions }; hitS = x; return l; });
+      return hitS ? { ok: true, awarded: false, selected: true, notWon: true, notSelected: 0, mail: { sent: false, skipped: JW.WHY } } : { code: 404, error: 'No such sub bid.' }; }
+    if (b.auto === true) wantMail = !!cur.awardHeld;   /* patch AWARDWON: the job was won → the award e-mail that waited (never one for an old pick) */
     if (on) { const lh = await licHold(email, trade, us); if (lh.length) return licErr(lh); }   /* patch LICAWARD */
     awardedTrade = trade; awardedEmail = email;
     if (on) out.mail = await mailTo(email, trade, amount, s(cur.awardMailedAt));
@@ -1317,7 +1323,7 @@ async function award(who, b){
     await L.kvCas(T.KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === sp.id); if (!x) return undefined;
       if (sp.part || (x.partAwards && typeof x.partAwards === 'object')) { const P = Object.assign({}, x.partAwards || {}); if (on) P[sp.part] = { at, by: who.email, amount, trade }; else delete P[sp.part]; x.partAwards = P; }   /* patch MAILQUOTE */
       const onx = x.partAwards && typeof x.partAwards === 'object' ? Object.keys(x.partAwards).length > 0 : on;
-      x.awarded = onx; x.awardedAt = onx ? (on ? at : s(x.awardedAt)) : ''; x.awardedBy = who.email;
+      x.awarded = onx; x.awardedAt = onx ? (on ? at : s(x.awardedAt)) : ''; x.awardedBy = who.email; if (!on && b.keepSelected !== true) { x.selected = false; delete x.awardHeld; }   /* patch AWARDWON: Undo of a picked bid */
       if (on) { x.crmAwardedAt = at; x.autoAward = b.auto === true; x.selected = false; } else if (b.keepSelected === true && x.autoAward) { x.selected = true; x.crmAwardedAt = ''; x.autoAward = false; }   /* patch AWARDSUB: won job → auto award; the job lost → back to Selected */
       if (on) { x.awardPm = pm; x.awardExclusions = exclusions; x.awardPo = awardPo; } if (out.mail.sent) x.awardMailedAt = at; hit = x; return l; });
     if (!hit) return { code: 404, error: 'No such sub bid.' };
@@ -1342,12 +1348,16 @@ async function award(who, b){
     if (on) { const ph = await SP.apprHold(s(d.userId), s(row.job_id)); if (ph.length) return { code: 409, error: '⚠ Paperwork missing: ' + ph.join(', ') + '. This bid cannot be awarded until it is on file — tap 📨 Request papers.', paperHold: ph }; }   /* patch PLANDLHOT (owner 12/14) */
     if (on && require('./_lib/bidreview.js').held(d)) return { code: 409, error: require('./_lib/bidreview.js').pending(d) ? 'This bid has no PDF — the estimator must ✅ Include it first.' : 'This bid was not included (no PDF).' };   /* patch BIDPDF2 */
     if (on) { const qb = require('./_lib/bidprice.js').awardBlock(d); if (qb) return { code: 409, error: qb, quotesToSort: true }; }   /* patch BIDPATH BIDPRICE: several quotes — sorted first */
+    if (b.auto === true) wantMail = !!d.awardHeld && !d.manual;   /* patch AWARDWON */
     if (d.manual && b.mail !== true) wantMail = false;   /* patch MANUALBID: a bid GrayCo entered by hand → the award e-mail only when a person ticks it */
+    if (pick) { const sel = Object.assign({}, d, { accepted: true, rejected: false, acceptedAt: at, acceptedBy: who.email, awardHeld: { at, by: who.email, pm, exclusions } });   /* patch AWARDWON: = the bid site's Accept: Selected, pending our win. The other bids stay open */
+      try { const BPX3 = require('./_lib/bidparts.js'); if (BPX3.summary(d, 'bids').state === 'open') BPX3.setAll(sel, 'bids', 'accepted', { email: who.email, name: who.name }, at, '✅ selected in the CRM (job not won yet)'); } catch (e) {}
+      await SP.upsertRows([SP.rowFor('bids', sel)], who.email); return { ok: true, awarded: false, selected: true, notWon: true, notSelected: 0, mail: { sent: false, skipped: JW.WHY } }; }
     if (on) { const lh = await licHold(email, s(d.trade) || s(b.trade), us); if (lh.length) return licErr(lh); }   /* patch LICAWARD */
     awardedTrade = s(d.trade); awardedEmail = email;
     if (on) out.mail = await mailTo(email, s(d.trade) || s(b.trade), (function(){ try { const sm = require('./_lib/bidparts.js').summary(d, 'bids'); return sm.state === 'partial' ? sm.amount : d.amount; } catch (e) { return d.amount; } })(), s(d.awardMailedAt));   /* patch BIDMANUAL: the accepted amount */
     const keepSel = !on && b.keepSelected === true && d.autoAward === true;   /* patch AWARDSUB: an AUTO award taken off (the job was lost) → the bid is Selected again */
-    const bid = keepSel ? Object.assign({}, d, { crmAwardedAt: '', autoAward: false, awardPo: '' }) : Object.assign({}, d, on ? { accepted: true, rejected: false, acceptedAt: at, acceptedBy: who.email, awardPm: pm, awardExclusions: exclusions, awardPo: awardPo } : { accepted: false, acceptedAt: '', awardPo: '' }, out.mail.sent ? { awardMailedAt: at } : {});
+    const bid = keepSel ? Object.assign({}, d, { crmAwardedAt: '', autoAward: false, awardPo: '' }) : Object.assign({}, d, on ? { accepted: true, rejected: false, acceptedAt: at, acceptedBy: who.email, awardPm: pm, awardExclusions: exclusions, awardPo: awardPo } : { accepted: false, acceptedAt: '', awardPo: '', awardHeld: null /* patch AWARDWON */ }, out.mail.sent ? { awardMailedAt: at } : {});
     if (!keepSel) Object.assign(bid, on ? { crmAwardedAt: at, crmAwardedBy: who.email, autoAward: b.auto === true } : { crmAwardedAt: '' });   /* patch AWARDSUB: crmAwardedAt = GrayCo's award (the bid site's Accept alone = Selected) */
     if (keepSel) delete bid.awardPm;
     /* patch BIDMANUAL: 🏆 Award of a bid with no part picked = all of it; ↩ Undo → every part open again (kept in acceptLog) */

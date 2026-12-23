@@ -78,6 +78,7 @@ async function run(){
   /* patch BIDREMIND2: "Bid due in 3 days" / "Bid due today" to the subs / suppliers who said they are bidding or opened the job (the bid site's
      📧 Bid site e-mails → dueSoon, ON). The runs from 8 to 11:59 AM Central: the first one sends; the later ones find each reminder already
      recorded (one per step / person / job / due date), so a missed 8 AM run is made up the same morning. */
+  try { out.heldQuotes = await require('./_lib/bidmail.js').heldQuotes(); } catch (e) { out.heldQuotes = { error: L.s(e && e.message) }; }   /* patch AWARDWON */
   try { if (dueHour()) out.dueReminders = await require('./_lib/bidmail.js').dueReminders(); } catch (e) { out.dueReminders = { error: L.s(e && e.message) }; }
   /* patch INVONCE: the ONE "Are you bidding?" nudge per sub per bid job (automation bid_intent_nudge, ON; _lib/bidintent.js — quiet hours: the queue holds it for 7 AM) */
   try { out.intentNudge = await require('./_lib/bidintent.js').nudgeSweep(); } catch (e) { out.intentNudge = { error: L.s(e && e.message) }; }
