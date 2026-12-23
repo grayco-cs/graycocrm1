@@ -286,7 +286,7 @@ W._gcPastPayOpen = async function(_pe2){ _pe2=(_pe2&&_pe2.runId)?_pe2:null; var 
     if(rows.length && !confirm('Add '+nw.length+' rows to the '+rows.length+' already here?')) return;
     rows=rows.concat(nw); draw(); later(); };
   $('add').onclick=function(){ var l=rows[rows.length-1]; var d=l?l.payDate:firstFri(qs); rows.push({ payDate:d, from:addDays(d,-6), to:d, name:'', hours:'', gross:'', comm:'', fedMode:'calc', ficaMode:'calc', fed:'', ss:'', med:'', other:'', net:'', netTyped:false, checkNo:'', st:'', stMode:'calc', stw:'' }); draw(); later(); };
-  $('clear').onclick=function(){ if(rows.length && confirm('Clear all '+rows.length+' rows from this screen? (Nothing saved is touched.)')){ rows=[]; _loaded={}; draw(); saveDraft(rows); } };
+  $('clear').onclick=function(){ if(rows.length && (window._gcOk||window.confirm)('Clear all '+rows.length+' rows from this screen? (Nothing saved is touched.)')){ rows=[]; _loaded={}; draw(); saveDraft(rows); } };
   /* patch PASTPAYEDIT: load the checks already saved from paystubs back in, to fix them */
   var _loaded={};
   $('load').onclick=async function(){ var msg=$('msg'); var all=[]; try{ all=(await p.runs())||[]; }catch(e){}

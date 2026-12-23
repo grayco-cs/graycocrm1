@@ -210,7 +210,7 @@ try {
   ok(!(await ids(B)).includes('L_over') && !(await B.ev(() => ((window._crm && window._crm.leads) || []).some(l => l && l.id === 'L_over'))), 'B after a reload: still gone');
   ok(!inCloud('L_over'), 'the cloud: still gone after both reloads');
   ok((await ids(A)).includes('L_later') && (await ids(B)).includes('L_later'), 'the lead brought back by Undo is on both computers after the reload');
-  ok(await A.ev(() => window._gcLeadsHub.ui().lsort) === sortWas && sortWas !== 'prio', 'the list sort is remembered', sortWas);
+  ok(await A.ev(() => window._gcLeadsHub.ui().lsort) === 'prio' && sortWas === 'name', 'LEADPRIO (owner 12/22): after a reload everyone starts on ⭐ Priority again', sortWas);
   if (SHOTS) await pa.screenshot({ path: SHOTS + '/leadcols_desktop.png' });
   ok(!errsOf(A).length && !errsOf(B).length, 'no page errors (A, B)', errsOf(A).concat(errsOf(B)).slice(0, 4));
   await A.ctx.close(); await B.ctx.close();
@@ -232,12 +232,13 @@ try {
   await M.ev(() => { try { window._gcChooseView('desk'); } catch (e) {} }); await sleep(1500);
   ok(!!(await toList(M)), 'phone (estimator): the list is drawn');
   const pm = M.page();
+  await M.ev(() => { const b = [...document.querySelectorAll('button')].find(b => b.offsetParent && b.textContent.trim() === 'Later'); if (b) b.click(); }); await sleep(600);   /* the first-time welcome card */
   const lay = await M.ev(() => {
     const t = document.querySelector('#gc-leads-hub table.gcl-lc'), r = t && t.querySelector('tr[data-gcl-id="L_soon"]');
     const vis = el => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
     if (!r) return { none: true, ids: [...document.querySelectorAll('#gc-leads-hub tr[data-gcl-id]')].map(x => x.getAttribute('data-gcl-id')).slice(0, 5) };
-    const nb = r.querySelector('td.c-name').getBoundingClientRect(), tb = r.querySelector('.gcl-del').getBoundingClientRect();
-    return { head: vis(t.querySelector('thead')), name: vis(r.querySelector('td.c-name')), due: vis(r.querySelector('td.c-due')), badge: vis(r.querySelector('.gc-role')), trash: vis(r.querySelector('.gcl-del')),
+    const nb = r.querySelector('td.c-name').getBoundingClientRect(), tb = (r.querySelector('.gclu-rm') || r.querySelector('.gcl-del')).getBoundingClientRect();
+    return { head: vis(t.querySelector('thead')), name: vis(r.querySelector('td.c-name')), due: vis(r.querySelector('td.c-due')), badge: vis(r.querySelector('.gc-role')), trash: vis(r.querySelector('.gclu-rm')) /* PAGEMORE: 🗑 is in the row's ⋯ */,
       prio: vis(r.querySelector('td.c-prio')), bidto: vis(r.querySelector('td.c-bidto')), stage: vis(r.querySelector('td.c-stage')), others: ['role', 'src', 'who', 'dist'].some(k => vis(r.querySelector('td.c-' + k))), trashRight: tb.left > nb.left + nb.width * 0.5,
       scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth, rowW: r.getBoundingClientRect().width, vw: innerWidth };
   });
