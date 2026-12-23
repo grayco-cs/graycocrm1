@@ -320,7 +320,7 @@ function viaJsPdf(e){
     var total = num(est.totalCharge) || num(est.total);
     order.forEach(function(c, i){ line((i + 1) + '. ' + c + (groups[c].items.length ? ' — ' + groups[c].items.slice(0, 3).join(', ') : ''), 10); });
     if (!order.length && s(est.scopeNotes || (est.scope && est.scope.text))) line(s(est.scopeNotes || est.scope.text), 10);
-    y += 6; line('TOTAL: ' + money(total), 13, true, 10);
+    y += 8; if (y > 700) { doc.addPage(); y = 54; } doc.setDrawColor(31, 41, 55); doc.setLineWidth(1.2); doc.roundedRect(L + 72, y, Wd - 144, 40, 6, 6); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('TOTAL: ' + money(total), L + Wd / 2, y + 25, { align: 'center' }); y += 62;   /* patch AMTCENTER */
     line('This proposal is valid for 30 days. Payment terms per the contract. Thank you for choosing GrayCo.', 9, false, 16);
     line('Customer signature: ____________________________   Date: ____________', 10);
     return doc.output('blob');

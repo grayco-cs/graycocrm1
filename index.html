@@ -15328,7 +15328,7 @@ body{background:#ffffff !important;color:#000000 !important;}
       <table style="width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:10px;">
         <thead><tr style="background:#0f1d2f;color:#fff;"><th style="padding:5px 10px;text-align:left;font-size:8px;">DESCRIPTION</th><th style="padding:5px 10px;text-align:right;font-size:8px;">AMOUNT</th></tr></thead>
         <tbody>${y}</tbody>
-        <tfoot><tr style="background:#0f1d2f;color:#fff;"><td style="padding:6px 10px;font-weight:800;font-size:12px;">TOTAL ${_?"ESTIMATED RESTORATION COST":"PROJECT INVESTMENT"}</td><td style="padding:6px 10px;text-align:right;font-weight:800;font-size:12px;">${te(g.contractAmt)}</td></tr></tfoot>
+        <tfoot><tr style="background:#0f1d2f;color:#fff;"><td colspan="2" data-gc-amt="1" style="padding:9px 10px;text-align:center;font-weight:800;font-size:15px;background:#fff;color:#0f1d2f;border:1.5px solid #1f2937;">TOTAL ${_?"ESTIMATED RESTORATION COST":"PROJECT INVESTMENT"}: ${te(g.contractAmt)}</td></tr></tfoot>
       </table>`:`<div class="card" style="text-align:center;padding:20px;"><div style="font-size:32px;font-weight:800;color:#2563eb;">${te(g.contractAmt)}</div><div style="font-size:11px;color:#64748b;margin-top:4px;">Total ${_?"Estimated Restoration Cost":"Project Investment"}</div></div>`}
       <div class="st">Payment Schedule</div>
       <table style="width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:10px;">
@@ -38080,7 +38080,7 @@ function _estPrintablePDF(){
       +'<style>body{font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;max-width:760px;margin:30px auto;padding:0 24px}'
       +'h1{color:#2563eb;margin:0 0 4px}.sub{color:#666;font-size:13px;margin-bottom:18px}'
       +'table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}'
-      +'.tot{font-size:18px;font-weight:bold;text-align:right;margin-top:12px;color:#16a34a}'
+      +'.tot{font-size:20px;font-weight:bold;color:#16a34a;box-sizing:border-box;max-width:5.4in;margin:16px auto 14px;padding:12px 18px;border:1.5px solid #1f2937;border-radius:8px;text-align:center;break-inside:avoid;page-break-inside:avoid}'/* patch AMTCENTER */
       +'.notes{margin-top:16px;font-size:12px;color:#444;white-space:pre-wrap}'
       +'.hdr{border-bottom:3px solid #2563eb;padding-bottom:10px;margin-bottom:16px}</style></head><body>'
       +(window._gcPrintHead?window._gcPrintHead({job:(window._gcStateLic?window._gcStateLic.builder.job():null)}):'<div class="hdr"><h1>GrayCo Construction Services</h1><div class="sub">TN License #85034 BCB · AR License #0486990627 · MS License #27769 · grayco-cs.com</div></div>')
@@ -52045,8 +52045,8 @@ function generateHTML(docId, filled){
       '<table><tr><td style="min-height:80px;">'+esc(contractScope)+'<br></td></tr></table>',
 
       '<div class="hdr">2 — CONTRACT PRICE</div>',
+      '<div data-gc-amt="1" style="font-size:18px;font-weight:800;color:#1f2937;box-sizing:border-box;max-width:5.4in;margin:16px auto 14px;padding:12px 18px;border:1.5px solid #1f2937;border-radius:8px;text-align:center;break-inside:avoid;page-break-inside:avoid"><b>Total Contract Price:</b> '+contractTotal+'</div>',   /* patch AMTCENTER */
       '<table>',
-        '<tr><td style="width:40%"><b>Total Contract Price:</b></td><td style="font-size:16px;font-weight:800;color:#1a3a5f;">'+contractTotal+'</td></tr>',
         '<tr><td><b>Draw / Payment Schedule:</b></td><td>'+esc(drawSched)+'</td></tr>',
       '</table>',
       // ---- State-aware contractor's tax line (documented per state) ----
@@ -52065,7 +52065,7 @@ function generateHTML(docId, filled){
             return '<div class="hdr">CONTRACTOR\'S TAX (MISSISSIPPI)</div>'
               +'<table>'
               +'<tr><td style="width:55%">Mississippi Contractor\'s Tax (3.5%), included in the contract price</td><td style="text-align:right;font-weight:700">'+fmt$(_tax)+'</td></tr>'
-              +'<tr><td><b>Total Contract Price (contractor\'s tax included)</b></td><td style="text-align:right;font-weight:800;color:#1a3a5f">'+fmt$(_tot)+'</td></tr>'
+              +'<tr><td colspan="2" style="text-align:center;font-weight:800;color:#1f2937"><b>Total Contract Price (contractor\'s tax included):</b> '+fmt$(_tot)+'</td></tr>'
               +'</table>'
               +'<p style="font-size:9px;color:#666">'+(_gm&&_gm.contractNote?_gm.contractNote(j,_amt).included:'Mississippi imposes a 3.5% contractor\'s tax on non-residential construction where the total contract price exceeds $10,000 (Miss. Code Title 27, Ch. 65). This tax is included above and remitted by GrayCo as prime contractor.')+((_msLine||_msAll)&&(_isResidential||_amt<=10000)?' It is shown as its own line on the proposal and is part of the contract price.':'')+'</p>';
           }
@@ -75895,7 +75895,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
       +'.logo{height:78px}'
       +'h2{font-size:11pt;margin:18px 0 6px;text-transform:uppercase;letter-spacing:.02em}'
       +'.center{text-align:center}'
-      +'.total{margin:16px 0 12px;text-align:right;break-inside:avoid;page-break-inside:avoid}.total .trow{font-weight:700;font-size:12pt;margin:3px 0}.total .trow.tax{font-weight:400;font-size:11pt}.total .trow.inc{font-weight:400;font-size:10.5pt}'   /* patch PROPFIX: one clean right-aligned totals block, no rules */
+      +'.total{box-sizing:border-box;max-width:5.4in;margin:16px auto 14px;padding:12px 18px;border:1.5px solid #1f2937;border-radius:8px;text-align:center;break-inside:avoid;page-break-inside:avoid}.total .trow{font-weight:700;font-size:13pt;margin:3px 0}.total .trow.tax{font-weight:400;font-size:11pt}.total .trow.inc{font-weight:400;font-size:10.5pt}'   /* patch PROPFIX: one clean totals block, no rules · patch AMTCENTER: centered in its own box */
       +'ul.notes{margin:4px 0 4px 0;padding-left:20px} ul.notes li{margin:5px 0}'
       +'ol.scope{margin:6px 0 6px 0;padding-left:22px}'
       +'.small{font-size:9.5pt;color:#222}'
@@ -84663,9 +84663,9 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
         block('Exclusions (NOT Covered)', exc);
         block('Draw / Payment Schedule', draw);
         // Price
-        y+=14; if(y>690){doc.addPage();y=54;} doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(15,36,64); doc.text('Contract Amount', m, y);
-        y+=18; doc.setFontSize(15); doc.setTextColor(22,163,74); doc.text(money(price), m, y);
-        y+=22; doc.setFontSize(10); doc.setFont('helvetica','normal'); doc.setTextColor(30,30,30); doc.text('Payment Terms:', m, y);
+        y+=14; if(y>690){doc.addPage();y=54;} doc.setFontSize(12); doc.setFont('helvetica','bold'); doc.setTextColor(15,36,64); doc.setDrawColor(31,41,55); doc.setLineWidth(1.2); doc.roundedRect(W/2-150, y-6, 300, 48, 6, 6); doc.text('Contract Amount', W/2, y+11, {align:'center'});   /* patch AMTCENTER */
+        y+=31; doc.setFontSize(16); doc.setTextColor(22,163,74); doc.text(money(price), W/2, y, {align:'center'});
+        y+=34; doc.setFontSize(10); doc.setFont('helvetica','normal'); doc.setTextColor(30,30,30); doc.text('Payment Terms:', m, y);
         y+=14; doc.splitTextToSize(terms, W-2*m).forEach(function(ln){ if(y>690){doc.addPage();y=54;} doc.text(ln, m, y); y+=14; });
         // Basic terms
         y+=14; doc.setFontSize(9); doc.setTextColor(80,80,80);
@@ -122967,7 +122967,7 @@ window._gcEstimateProposalHTML = function(est){
     +'<style>body{font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;max-width:760px;margin:30px auto;padding:0 24px}'
     +'h1{color:#2563eb;margin:0 0 4px}.sub{color:#666;font-size:13px;margin-bottom:18px}'
     +'table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}'
-    +'.tot{font-size:18px;font-weight:bold;text-align:right;margin-top:12px;color:#16a34a}'
+    +'.tot{font-size:20px;font-weight:bold;color:#16a34a;box-sizing:border-box;max-width:5.4in;margin:16px auto 14px;padding:12px 18px;border:1.5px solid #1f2937;border-radius:8px;text-align:center;break-inside:avoid;page-break-inside:avoid}'/* patch AMTCENTER */
     +'.notes{margin-top:16px;font-size:12px;color:#444;white-space:pre-wrap}'
     +'.hdr{border-bottom:3px solid #2563eb;padding-bottom:10px;margin-bottom:16px}</style></head><body>'
     +(window._gcPrintHead?window._gcPrintHead({job:(window._gcStateLic?window._gcStateLic.jobOfEst(est):null)}):'<div class="hdr"><h1>GrayCo Construction Services</h1>'
@@ -203537,6 +203537,12 @@ function fill(html, f){
   });
 }
 function head(t){ try { if (W._gcPrintHead) return W._gcPrintHead(t && /payment terms/i.test(t.name) ? { email: brand().billingEmail || 'billing@grayco-cs.com' } : {}); } catch (e) {} return '<div style="text-align:center;font-weight:800;font-size:15pt">GrayCo Construction Services, LLC</div>'; }
+/* patch AMTCENTER: an agreement's "Contract amount" row stands alone, centered in its own box under the job's facts */
+function amtBox(body, name){
+  if (!/\b(agreement|contract)\b/i.test(s(name)) || /data-gc-amt=/.test(body)) return body;
+  return String(body).replace(/<tr>\s*<td[^>]*>\s*Contract amount\s*<\/td>\s*<td[^>]*>((?:(?!<\/td>)[\s\S])*)<\/td>\s*<\/tr>((?:(?!<\/table>)[\s\S])*<\/table>)/i, function(m, v, rest){
+    return rest + '<div data-gc-amt="1" style="font-size:14pt;font-weight:700;box-sizing:border-box;max-width:5.4in;margin:16px auto 14px;padding:12px 18px;border:1.5px solid #1f2937;border-radius:8px;text-align:center;break-inside:avoid;page-break-inside:avoid">Contract amount: ' + (s(v.replace(/<[^>]*>|&nbsp;/g, '')) ? v : '$ ____________') + '</div>'; });
+}
 /* the full printable page (letterhead + filled body) */
 function render(id, pid, opts){
   opts = opts || {};
@@ -203548,6 +203554,7 @@ function render(id, pid, opts){
     if (opts.fields) Object.keys(opts.fields).forEach(function(k){ if (FIELDS.indexOf(k) >= 0 && s(opts.fields[k])) f[k] = s(opts.fields[k]); });   /* HRDOCS-patch */
     var body = fill(t.html, f);
     try { if (typeof W._gcDocAutoFill === 'function') body = W._gcDocAutoFill(body, pj, f, id, t.html) || body; } catch (e) {}   /* EPAHUD: a blank row the CRM knows (year built, start date, renovator …) is filled */
+    body = amtBox(body, t.name);   /* patch AMTCENTER */
     var page = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(t.name + (pj ? ' — ' + pj.name : '')) + '</title>' +
       '<style>body{font-family:Arial,Helvetica,sans-serif;color:#111;max-width:780px;margin:24px auto;padding:0 18px;font-size:10.5pt}@media print{body{margin:0 auto}.noprint{display:none}}</style></head><body>' +
       head(t) + body + '<div style="margin-top:22px;font-size:8.5pt;color:#777;text-align:center">' + esc(GCO) + ' · ' + esc(f.office_phone) + ' · grayco-cs.com</div></body></html>';
@@ -221990,7 +221997,7 @@ function proposalHtml(e, o){   /* patch FIELDDOCS: o.tpl — a template id, or '
   var t = tpl(), lines = sellLines(e);
   var est = Object.assign({}, e, { lines: lines, totalCharge: totalOf(e) || lines.reduce(function(a, x){ return a + x.charge; }, 0) });
   var html = builtIn(est);
-  if (!html) html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>GrayCo Proposal</title></head><body><h1>GrayCo Construction Services, LLC</h1><div>(901) 585-0944 · billing@grayco-cs.com · ' + ((W._gcStateLic && W._gcStateLic.headLine(W._gcStateLic.jobOfEst(est))) || 'TN #85034 BCB · AR #0486990627 · MS #27769') + '</div><h2>' + esc(est.name) + '</h2><ol class="scope">' + lines.map(function(l){ return '<li><b>' + esc(l.cat || '') + ' - ' + esc(l.desc || '') + '</b> - <b>' + esc(money(l.charge)) + '</b></li>'; }).join('') + '</ol><div class="total">The total amount of this Proposal is: ' + esc(money(est.totalCharge)) + '</div><div class="sig">Customer Signature:______________ Date:________</div></body></html>';
+  if (!html) html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>GrayCo Proposal</title></head><body><h1>GrayCo Construction Services, LLC</h1><div>(901) 585-0944 · billing@grayco-cs.com · ' + ((W._gcStateLic && W._gcStateLic.headLine(W._gcStateLic.jobOfEst(est))) || 'TN #85034 BCB · AR #0486990627 · MS #27769') + '</div><h2>' + esc(est.name) + '</h2><ol class="scope">' + lines.map(function(l){ return '<li><b>' + esc(l.cat || '') + ' - ' + esc(l.desc || '') + '</b> - <b>' + esc(money(l.charge)) + '</b></li>'; }).join('') + '</ol><div class="total" style="font-weight:700;font-size:13pt;box-sizing:border-box;max-width:5.4in;margin:16px auto 14px;padding:12px 18px;border:1.5px solid #1f2937;border-radius:8px;text-align:center;break-inside:avoid;page-break-inside:avoid">The total amount of this Proposal is: ' + esc(money(est.totalCharge)) + '</div><div class="sig">Customer Signature:______________ Date:________</div></body></html>';
   var _gh = applyTpl(html, t, est);
   try { if (W._gcEstTpl && typeof W._gcEstTpl.wrap === 'function') return W._gcEstTpl.wrap(_gh, e, o && o.tpl); } catch (x) {}   /* patch FIELDDOCS (PORTALTPL) */
   return _gh;
@@ -233567,7 +233574,7 @@ function viaJsPdf(e){
     var total = num(est.totalCharge) || num(est.total);
     order.forEach(function(c, i){ line((i + 1) + '. ' + c + (groups[c].items.length ? ' — ' + groups[c].items.slice(0, 3).join(', ') : ''), 10); });
     if (!order.length && s(est.scopeNotes || (est.scope && est.scope.text))) line(s(est.scopeNotes || est.scope.text), 10);
-    y += 6; line('TOTAL: ' + money(total), 13, true, 10);
+    y += 8; if (y > 700) { doc.addPage(); y = 54; } doc.setDrawColor(31, 41, 55); doc.setLineWidth(1.2); doc.roundedRect(L + 72, y, Wd - 144, 40, 6, 6); doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('TOTAL: ' + money(total), L + Wd / 2, y + 25, { align: 'center' }); y += 62;   /* patch AMTCENTER */
     line('This proposal is valid for 30 days. Payment terms per the contract. Thank you for choosing GrayCo.', 9, false, 16);
     line('Customer signature: ____________________________   Date: ____________', 10);
     return doc.output('blob');
@@ -311916,7 +311923,7 @@ function apply(html, e, id){
   /* the lines: each with its quantity and unit price (a template; the GrayCo standard keeps its trade summary) */
   if (st.key !== 'std') {
     var L = lineItems(e);
-    if (L.length) html = html.replace(/<ol class="scope">[\s\S]*?<\/ol>(?=\s*(<h2|<div class="total"))/, '<ol class="scope" data-gc-pt-lines="1">' + L.map(function(x){ return '<li class="trade"><div class="th"><span>' + esc(lineText(x)) + '</span></div></li>'; }).join('') + '</ol>');
+    if (L.length) html = html.replace(/<ol class="scope">[\s\S]*?<\/ol>(?=\s*(<h2|<div class="total"))/, function(){ return '<ol class="scope" data-gc-pt-lines="1">' + L.map(function(x){ return '<li class="trade"><div class="th"><span>' + esc(lineText(x)) + '</span></div></li>'; }).join('') + '</ol>'; });   /* patch AMTCENTER: a function — in a plain string the "$1" of "$14,400.00" was read as a code and the line lost its price */
   }
   /* the customer's phone */
   var ph = phoneOf(e, st.job);

@@ -330,7 +330,7 @@ function apply(html, e, id){
   /* the lines: each with its quantity and unit price (a template; the GrayCo standard keeps its trade summary) */
   if (st.key !== 'std') {
     var L = lineItems(e);
-    if (L.length) html = html.replace(/<ol class="scope">[\s\S]*?<\/ol>(?=\s*(<h2|<div class="total"))/, '<ol class="scope" data-gc-pt-lines="1">' + L.map(function(x){ return '<li class="trade"><div class="th"><span>' + esc(lineText(x)) + '</span></div></li>'; }).join('') + '</ol>');
+    if (L.length) html = html.replace(/<ol class="scope">[\s\S]*?<\/ol>(?=\s*(<h2|<div class="total"))/, function(){ return '<ol class="scope" data-gc-pt-lines="1">' + L.map(function(x){ return '<li class="trade"><div class="th"><span>' + esc(lineText(x)) + '</span></div></li>'; }).join('') + '</ol>'; });   /* patch AMTCENTER: a function — in a plain string the "$1" of "$14,400.00" was read as a code and the line lost its price */
   }
   /* the customer's phone */
   var ph = phoneOf(e, st.job);
