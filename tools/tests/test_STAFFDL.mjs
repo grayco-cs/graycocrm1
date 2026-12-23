@@ -75,6 +75,25 @@ const c1 = await fu(T.own, QF), c2 = await fu(T.sup, QF);
 ok('C1 a quote file missing from storage → 410; staff are told it is missing from storage (re-upload), never "message the estimator"', c1.code === 410 && /missing from storage/i.test(c1.j.error || '') && /re-?upload/i.test(c1.j.error || '') && !/message/i.test(c1.j.error || ''), c1);
 ok('C2 the supplier gets 410 with the plain sub message', c2.code === 410 && !/storage/i.test(c2.j.error || ''), c2);
 
+/* ════ E. PLANHEAL (owner 12/23: Open on "018 C0.2B.pdf" of a job whose plans came in one ZIP → "missing from storage — re-upload it"; "files shouldn't be missing") ════ */
+const zlib = await import('zlib'), crcT = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }), crc = b => { let c = 0xFFFFFFFF; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+const zipOf = L => { const A = [], C = []; let off = 0; for (const [n, d] of L) { const nm = Buffer.from(n), z = zlib.deflateRawSync(d), h = Buffer.alloc(30), c = Buffer.alloc(46); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(8, 8); h.writeUInt32LE(crc(d), 14); h.writeUInt32LE(z.length, 18); h.writeUInt32LE(d.length, 22); h.writeUInt16LE(nm.length, 26);
+  c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 6); c.writeUInt16LE(8, 10); c.writeUInt32LE(crc(d), 16); c.writeUInt32LE(z.length, 20); c.writeUInt32LE(d.length, 24); c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(off, 42); A.push(h, nm, z); C.push(c, nm); off += 30 + nm.length + z.length; }
+  const cd = Buffer.concat(C), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(L.length, 8); e.writeUInt16LE(L.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16); return Buffer.concat([...A, cd, e]); };
+const JZ = 'j_sidewalk_demo', DIR = 'Demo Park Sidewalk/Plans/Bid Documents/', c02b = pdf('018 C0.2B'), c03 = pdf('019 C0.3'), man = pdf('Project Manual');
+putRow('jobs', JZ, { id: JZ, title: 'Demo Park Sidewalk', status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(9), tradesSought: 'Carpentry', postedBy: OWN, postedAt: ago(30), plans: [] }, { job_id: JZ }); putRow('invites', 'inv3', { id: 'inv3', jobId: JZ, email: SUB }, { job_id: JZ, email: SUB });
+let up = await call(T.own, { action: 'upload', name: 'Demo Park plans.zip', type: 'application/zip', size: 5000 }); STORE.set('subportal-files/' + up.j.path, zipOf([[DIR + '018 C0.2B.pdf', c02b], [DIR + '019 C0.3.pdf', c03], ['Demo Park Sidewalk/Specs/Bid Documents/Project Manual.pdf', man]]));
+const im = await call(T.own, { action: 'plans-import', jobId: JZ, fileRef: up.j.path, name: 'Demo Park plans.zip', size: 5000 });
+const its = () => W.DB.sp_rows.find(x => x.collection === 'plans' && x.job_id === JZ).data.items, refOf = n => its().find(x => x.name === n).fileRef, K = n => 'subportal-files/' + refOf(n);
+ok('E1 the ZIP is unpacked onto the job, folders kept', im.code === 200 && its().length === 3 && /Plans \/ Bid Documents/.test(its()[0].category), im);
+const all3 = ['018 C0.2B.pdf', '019 C0.3.pdf', 'Project Manual.pdf']; all3.forEach(n => STORE.delete(K(n)));
+let e = await fu(T.own, refOf('018 C0.2B.pdf'), JZ); ok('E2 the file is gone from the store: Open still opens it (back from its ZIP, the very same bytes)', e.code === 200 && STORE.get(K('018 C0.2B.pdf')) && STORE.get(K('018 C0.2B.pdf')).equals(c02b), e);
+ok('E3 the other lost files of that ZIP are back too', all3.every(n => STORE.has(K(n))));
+STORE.delete(K('019 C0.3.pdf')); STORE.delete('subportal-files/' + up.j.path); const ex = its().find(x => x.name === '019 C0.3.pdf'); STORE.set('crm-files/' + ex.sha + '.pdf', c03);
+e = await fu(T.sub, ex.fileRef, JZ); ok('E4 no ZIP any more: a sub opens it from the CRM\'s own copy', e.code === 200 && STORE.has(K('019 C0.3.pdf')), e);
+STORE.delete(K('Project Manual.pdf')); STORE.set('crm-files/' + its().find(x => x.name === 'Project Manual.pdf').sha + '.pdf', pdf('something else')); e = await fu(T.own, refOf('Project Manual.pdf'), JZ);
+ok('E5 a different file is never put in its place: the plain line', e.code === 410 && !STORE.has(K('Project Manual.pdf')), e);
+
 /* ════ D. the bid app's bar ════ */
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'staffdl-')), cp = path.join(tmp, 'dlfail.mjs');
 fs.copyFileSync(path.join(BUILD, 'subportal-app/src/dlfail.js'), cp);

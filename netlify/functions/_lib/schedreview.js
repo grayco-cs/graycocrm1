@@ -188,7 +188,7 @@ async function wxSend(card, me){
       if (n.to === 'sub' && n.subId) { await dp.sched.msgInsert(n.pid, 's:' + n.subId, 'gc', me, '🌧 ' + n.text, [], { kind: 'schedule_change', ctx: { workAt: okDay(n.first) ? n.first + 'T13:00:00Z' : '' } }); out.subs++; }
       else if (n.to === 'customer') {
         if (paused) { await holdCust(n, card, me); out.held++; }
-        else { await dp.sched.msgInsert(n.pid, 'c', 'gc', me, n.text, []); out.customers++; }
+        else { await dp.sched.msgInsert(n.pid, 'c', 'gc', me, n.text, [], { auto: true }); out.customers++; }
       }
     } catch (e) { out.failed++; }
   }
@@ -211,7 +211,7 @@ async function releaseHeld(){
   });
   if (!r || !r.ok) return { error: 'busy' };
   let sent = 0; const dp = go.length ? await D.pa().deps() : null;
-  for (const x of go) { try { await dp.sched.msgInsert(x.pid, 'c', 'gc', x.by || 'GrayCo', x.text, []); sent++; } catch (e) {} }
+  for (const x of go) { try { await dp.sched.msgInsert(x.pid, 'c', 'gc', x.by || 'GrayCo', x.text, [], { auto: true }); sent++; } catch (e) {} }
   return { sent: sent };
 }
 

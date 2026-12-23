@@ -100,7 +100,7 @@ const LIB = `window.__pu = (() => {
       const fg = rgb(cs(e).color), bg = bgOf(e); if (!fg) return; if (colored(bg)) return; n++;
       const k = ratio(fg, bg); if (k < 4.5) bad.push({ t: d.slice(0, 30), k: Math.round(k * 100) / 100, fg: cs(e).color, bg: 'rgb(' + bg.slice(0, 3).join(',') + ')' });
     });
-    const main = [...L.children].filter(c => shown(c) && !c.classList.contains('gc-pu-bar')).sort((x, y) => { const a = x.getBoundingClientRect(), b = y.getBoundingClientRect(); return b.width * b.height - a.width * a.height; })[0];
+    const main = [...L.children].filter(c => shown(c) && !c.classList.contains('gc-pu-bar') && c.id !== 'gc-lsa-dispute').sort((x, y) => { const a = x.getBoundingClientRect(), b = y.getBoundingClientRect(); return b.width * b.height - a.width * a.height; })[0];
     const cards = main ? [{ rad: cs(main).borderTopLeftRadius, w: Math.round(main.getBoundingClientRect().width), vw: innerWidth }] : [];
     const titleOk = (() => { const h = [...L.querySelectorAll('*')].filter(e => { if (!shown(e) || e.closest('button')) return false; let d = ''; for (let c = e.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) d += c.nodeValue; return /[A-Za-z]{3}/.test(d) && (parseFloat(cs(e).fontSize) >= 17 || (parseFloat(cs(e).fontSize) >= 15 && +cs(e).fontWeight >= 700)) && e.getBoundingClientRect().height > 0; })[0]; return h ? { t: txt(h).slice(0, 40), y: Math.round(h.getBoundingClientRect().top) } : null; })();
     const tabsHit = tabs && shown(tabs) ? (() => { const r = tabs.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width * 0.3, r.top + r.height / 2); return !!h && tabs.contains(h); })() : null;

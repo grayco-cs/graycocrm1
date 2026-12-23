@@ -33,6 +33,7 @@ function mkt2(){ return require('./mkt2.js'); }
 function soc(){ return require('./soc.js'); }   /* patch SOC */
 function SC(){ return require('./soc-content.js'); }
 function TT(){ return require('./mkttrends.js'); }   /* patch MKTTRENDS */
+function PC(){ return require('./postcal.js'); }   /* patch POSTCAL */
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -219,6 +220,7 @@ async function queueForApproval(body, who, core){
   const ttPost = (kind === 'social_post' || kind === 'soc_week') && TT().trendTimed(rec, weekPosts);   /* patch MKTTRENDS: a post timed by 📈 Trends always waits for an Owner or the Marketing Manager — never by itself, never the office alone */
   if (ttPost) { rt.auto = false; rt.office = false; meta.neverAuto = true; meta.trendTimed = true; }
   if (rec.holiday) { rt.auto = false; meta.neverAuto = true; meta.holiday = s(rec.holiday); }   /* patch HOLPOST (owner 12/23): a holiday post always waits for a person (an admin or the office) */
+  const calPost = kind === 'social_post' && rec.cal === true; if (calPost) { rt.auto = false; meta.neverAuto = true; }   /* patch POSTCAL: a post from the calendar too — never by itself, at any stage */
   meta.stage = rt.stage; meta.flags = rt.flags;
   if (rt.auto) {
     const veto = new Date(nowFn() + rt.veto * 3600e3).toISOString();
@@ -232,8 +234,8 @@ async function queueForApproval(body, who, core){
   let mmS = { approvesStage2: false }; try { mmS = await require('./mm.js').settings(); } catch (e) {}
   const mmOk = (rt.office && !rt.flags.length && kind !== 'mkt_addraft' && rt.stage >= 2 && mmS.approvesStage2 === true) || (ttPost && !rt.flags.length);   /* patch MKTTRENDS: + a trend-timed post with no flag */
   meta.mmOk = mmOk;
-  const ok = await core.queueApproval({ mmOk: mmOk, id: qid, kind: kind, title: title + (rt.flags.length && !rec.holiday ? ' ⚑ ' + rt.flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ') : ''), pid: s(rec.jobId), jobName: s(rec.jobName), pm: null, to: to, subject: subject, html: html, attachments: [], meta: meta, officeOk: rt.office || !!rec.holiday, flags: rt.flags });
-  if (ok && rt.office && !rec.holiday) { try { await core.officeTodo('mkt_appr_' + qid, '✅ Approve marketing: ' + (s(rec.title) || subject || 'a draft'), 'Approvals → ' + title + '. Stage ' + rt.stage + ': the office approves this one.'); } catch (e) {} }
+  const ok = await core.queueApproval({ mmOk: mmOk, id: qid, kind: kind, title: title + (rt.flags.length && !rec.holiday ? ' ⚑ ' + rt.flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ') : ''), pid: s(rec.jobId), jobName: s(rec.jobName), pm: null, to: to, subject: subject, html: html, attachments: [], meta: meta, officeOk: rt.office || !!rec.holiday || calPost, flags: rt.flags });
+  if (ok && rt.office && !rec.holiday && !calPost) { try { await core.officeTodo('mkt_appr_' + qid, '✅ Approve marketing: ' + (s(rec.title) || subject || 'a draft'), 'Approvals → ' + title + '. Stage ' + rt.stage + ': the office approves this one.'); } catch (e) {} }
   if (!ok) return { status: 502, out: { ok: false, error: 'Could not put it on the approvals list — try again.' } };
   await update(function(d){ const r = get(d, coll, id); if (!r) return null; r[stKey(coll)] = 'waiting'; r.apprId = qid; r.submits = n; r.submittedBy = low(who && who.email); r.submittedAt = nowIso(); r.reason = ''; return [[coll, id]]; });
   return { status: 200, out: { ok: true, id: qid, queued: true } };
@@ -257,6 +259,10 @@ async function onApproved(item){
     if (coll === 'posts' && item.editedAt && s(item.text)) rec.caption = s(item.text);
     if (coll === 'campaigns' && item.editedAt) { rec.subject = s(item.subject) || rec.subject; rec.approvedHtml = String(item.html || ''); }
     if (coll === 'posts' && !rec.scheduleAt) rec.scheduleAt = nowIso();
+    if (coll === 'posts' && rec.cal) {   /* patch POSTCAL: a retry forgets only what failed; a yes that came after the post's time gets the next good time */
+      if (s(item.kind) === 'mkt_postretry') { const res = Object.assign({}, rec.results || {}); Object.keys(res).forEach(function(n){ if (!(res[n] && (res[n].ok || res[n].notLinked))) delete res[n]; }); rec.results = res; }
+      else PC().late(d, rec, nowFn());
+    }
     const ch = [[coll, id]];
     if (coll === 'socweeks') soc().afterWeekApproved(d, rec, { by: last.by, email: last.email, apprId: item.id }).forEach(function(x){ ch.push(x); });   /* patch SOC */
     if (/admin/.test(low(last.role)) && SC().CONTENT_KINDS[item.kind]) {   /* patch SOC: an admin approved this kind of draft → a known template for stage 3 */
@@ -334,10 +340,19 @@ async function sendCampaign(rec, deadline){
 }
 async function publishPost(rec){
   const st = await soc().status();   /* patch SOC: + TikTok / LinkedIn */
-  const want = arr(rec.networks);
+  const cal = PC().dueNets(rec, nowFn());   /* patch POSTCAL: a calendar post goes to each network at that network's own time */
+  const want = cal || arr(rec.networks);
   /* patch SOC: the platforms that cannot post by themselves → one Ready-to-post To-Do (caption + picture + Open app) */
   const done0 = rec.results || {}, noMedia = !rec.photoRef && !rec.videoRef;
-  const manualNets = want.filter(function(n){ return (!st[n] || (noMedia && (n === 'instagram' || n === 'tiktok'))) && !(done0[n] && (done0[n].ok || done0[n].manual)); });
+  if (cal) {   /* patch POSTCAL: a network that is not linked is said so on the calendar — no copy-and-paste To-Do, and the others still post */
+    const offN = want.filter(function(n){ return !st[n] || (noMedia && n === 'instagram'); });
+    if (offN.length && !arr(rec.networks).some(function(n){ return st[n]; })) { if (!rec.needsManual) await update(function(d){ const r = get(d, 'posts', rec.id); if (!r || r.status !== 'approved') return null; r.needsManual = true; r.lastError = 'Not posted: Facebook, Instagram and Google are not linked yet.'; return [['posts', r.id]]; }); return { manual: true, notLinked: true }; }
+    if (offN.length) {
+      await update(function(d){ const r = get(d, 'posts', rec.id); if (!r || r.status !== 'approved') return null; r.results = Object.assign({}, r.results || {}); offN.forEach(function(n){ if (!r.results[n]) r.results[n] = { ok: false, manual: true, notLinked: true, at: nowIso() }; }); calStatus(r, ''); return [['posts', r.id]]; });
+      if (!want.some(function(n){ return offN.indexOf(n) < 0; })) return { notLinked: offN };
+    }
+  }
+  const manualNets = cal ? [] : want.filter(function(n){ return (!st[n] || (noMedia && (n === 'instagram' || n === 'tiktok'))) && !(done0[n] && (done0[n].ok || done0[n].manual)); });
   if (manualNets.length) {
     const tid = await soc().readyTodo(rec, manualNets);
     await update(function(d){ const r = get(d, 'posts', rec.id); if (!r) return null; r.results = Object.assign({}, r.results || {}); manualNets.forEach(function(n){ r.results[n] = { ok: false, manual: true, todo: tid, at: nowIso() }; }); r.readyTodo = tid; return [['posts', r.id]]; });
@@ -361,12 +376,21 @@ async function publishPost(rec){
     const r = get(d, 'posts', rec.id); if (!r || r.claim !== claim) return null;
     r.results = Object.assign({}, r.results || {}); Object.keys(res).forEach(function(k){ if (k !== '_error') r.results[k] = Object.assign({ at: nowIso() }, res[k]); });
     const oks = Object.keys(r.results).filter(function(k){ return r.results[k] && r.results[k].ok; });
+    if (cal) { nets.forEach(function(n){ if (!r.results[n]) r.results[n] = { ok: false, error: s(res._error) || 'No answer from the network.', at: nowIso() }; }); r.status = 'approved'; r.claim = ''; calStatus(r, s(res._error)); return [['posts', r.id]]; }   /* patch POSTCAL */
     if (res._error) { r.status = 'failed'; r.lastError = res._error; }
     else if (oks.length) { r.status = 'posted'; r.postedAt = r.postedAt || nowIso(); r.lastError = Object.keys(r.results).filter(function(k){ return !r.results[k].ok && !r.results[k].manual; }).map(function(k){ return r.results[k].error; }).join(' ').slice(0, 400); }
     else { r.status = 'failed'; r.lastError = Object.keys(r.results).filter(function(k){ return !r.results[k].manual; }).map(function(k){ return r.results[k].error; }).join(' ').slice(0, 400); }
     return [['posts', r.id]];
   });
   return res;
+}
+/* patch POSTCAL: where a calendar post stands after a network was tried: others still to come → approved; else posted (any went out) / failed */
+function calStatus(r, err){
+  const R0 = r.results || {}, nets = arr(r.networks), left = nets.filter(function(n){ return !R0[n]; }), ok = nets.some(function(n){ return R0[n] && R0[n].ok; }), errs = nets.filter(function(n){ return R0[n] && !R0[n].ok && !R0[n].manual; });
+  r.lastError = errs.map(function(n){ return s(R0[n].error); }).filter(Boolean).join(' ').slice(0, 400);
+  if (ok && !r.postedAt) r.postedAt = nowIso();
+  if (left.length) return;
+  if (ok) r.status = 'posted'; else if (errs.length) { r.status = 'failed'; r.lastError = r.lastError || err; } else r.needsManual = true;
 }
 async function runDue(o){
   o = o || {}; const deadline = nowFn() + (o.budgetMs || 18000), out = { campaigns: [], posts: [], reconciled: 0 };
@@ -377,8 +401,13 @@ async function runDue(o){
   for (const p of recs(doc, 'posts')) {
     if (nowFn() > deadline) break;
     if (require('./holpost.js').passed(p, now)) continue;   /* patch HOLPOST: a late holiday greeting never posts */
+    if (p.needsManual && now - (Date.parse(p.scheduleAt || p.approvedAt || p.updatedAt || p.at) || 0) > 2 * 864e5) continue;   /* patch FBLINK: the day Facebook is linked, old copy-and-paste posts do not all go out at once */
     if (p.vetoUntil && Date.parse(p.vetoUntil) > now) continue;   /* patch SOC: stage 3 — the 24-hour veto window */
     if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
+      if (p.cal) {   /* patch POSTCAL: only when one of its networks is due, and never within 3 hours of another post (read again: one may have just gone out) */
+        if (p.status === 'approved' && !PC().dueNets(p, now).length) continue;
+        if (PC().tooSoon(p, recs(await readDoc(), 'posts'), nowFn())) { out.posts.push({ id: p.id, later: true }); continue; }
+      }
       /* patch MKTTRENDS (owner 12/13): data-entry mode HOLDS an approved post — not posted, not marked posted (the pause would only
          pretend); it goes out at the first run after the mode is over */
       let held = true; try { held = await require('./pause.js').isPaused(); } catch (e) { held = true; }
@@ -540,11 +569,17 @@ async function approveReply(id, text, who){
 }
 async function refreshInsights(){
   const doc = await readDoc(), since = nowFn() - 45 * 864e5, out = [];
-  for (const p of recs(doc, 'posts').filter(function(p){ return p.status === 'posted' && Date.parse(p.postedAt || 0) > since; }).slice(0, 25)) {
+  /* patch POSTCAL: with a post a day there are more than 25 — the ones never read, then the ones read longest ago, come first (it was always the same oldest 25) */
+  const seen = function(p){ return s(p.insights && p.insights.at) || s(p.insightsTry); };
+  const list = recs(doc, 'posts').filter(function(p){ return p.status === 'posted' && Date.parse(p.postedAt || 0) > since; }).sort(function(a, b){ return seen(a) < seen(b) ? -1 : seen(a) > seen(b) ? 1 : 0; }).slice(0, 25), tried = {};
+  for (const p of list) {
+    tried[p.id] = 1;
     const ins = Object.assign(await social().insights(p.results || {}), await soc().insights(p.results || {}));   /* patch SOC: TikTok / LinkedIn */
     if (Object.keys(ins).length) out.push([p.id, ins]);
   }
-  if (out.length) await update(function(d){ return out.map(function(x){ const r = get(d, 'posts', x[0]); if (!r) return null; r.insights = Object.assign({}, x[1], { at: nowIso() }); return ['posts', x[0]]; }).filter(Boolean); });
+  const got = {}; out.forEach(function(x){ got[x[0]] = 1; });
+  const none = Object.keys(tried).filter(function(id){ return !got[id]; });
+  if (out.length || none.length) await update(function(d){ return out.map(function(x){ const r = get(d, 'posts', x[0]); if (!r) return null; r.insights = Object.assign({}, x[1], { at: nowIso() }); return ['posts', x[0]]; }).concat(none.map(function(id){ const r = get(d, 'posts', id); if (!r) return null; r.insightsTry = nowIso(); return ['posts', id]; })).filter(Boolean); });
   return out.length;
 }
 

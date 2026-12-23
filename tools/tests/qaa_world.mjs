@@ -72,6 +72,7 @@ export async function sbFetch(url, init){
   if ((mm = /^\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/.exec(u.pathname)) && m === 'PUT') { STORE.set(mm[1] + '/' + dec(mm[2]), Buffer.from(init.body || '')); return res(200, { Key: mm[2] }); }
   if ((mm = /^\/storage\/v1\/object\/sign\/([^/]+)$/.exec(u.pathname))) { const b = JSON.parse(init.body); return res(200, b.paths.map(p => ({ path: p, signedURL: '/object/sign/' + mm[1] + '/' + p + '?token=s' }))); }
   if ((mm = /^\/storage\/v1\/object\/sign\/([^/]+)\/(.+)$/.exec(u.pathname))) { const b = STORE.get(mm[1] + '/' + dec(mm[2])); return b ? res(200, b) : res(404, {}); }
+  if ((mm = /^\/storage\/v1\/object\/list\/([^/]+)$/.exec(u.pathname)) && m === 'POST') { const b = JSON.parse(init.body || '{}'), pre = mm[1] + '/' + (b.prefix ? b.prefix + '/' : ''); return res(200, [...STORE.keys()].filter(k => k.startsWith(pre) && !k.slice(pre.length).includes('/') && k.includes(b.search || '')).map(k => ({ name: k.slice(pre.length) }))); }
   if ((mm = /^\/storage\/v1\/object\/([^/]+)\/(.+)$/.exec(u.pathname))) {
     const k = mm[1] + '/' + dec(mm[2]).split('/').map(decodeURIComponent).join('/');
     if (m === 'POST' || m === 'PUT') { STORE.set(k, Buffer.from(init.body)); return res(200, { Key: k }); }

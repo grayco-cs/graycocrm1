@@ -336,7 +336,8 @@ async function fileUrl(who, body, ctx){
   /* patch PLANDL: is the file really in the store, what is it? (first 16 bytes: its size, stored type and real kind) → the download
      name always ends in the real extension, the type is a real MIME type, and a missing / empty file says so (410) instead of
      handing out a link that downloads an error page under the plan's name. A fresh link on every click (the bid app asks each time). */
-  const pr = await probeFile(ref);
+  let pr = await probeFile(ref);
+  if (pr.missing) pr = await planBack(f, ref, items, jobId);   /* patch PLANHEAL: look for the same file where we keep it, put it back, open it */
   if (pr.missing) throw Fail(410, who.isAdmin ? STAFF_MISSING : PDL().MISSING);   /* patch STAFFDL: staff are told to re-upload */
   const one = { name: s(f.name) || s(f.fileName), type: s(f.type), fileRef: ref };
   await signAll(one);
@@ -378,6 +379,19 @@ async function linkState(who, body, ctx){
   return { ok: true, open: false, shared: false, copy: copy };
 }
 function PDL(){ return require('./_lib/plandl.js'); }
+/* patch PLANHEAL (owner 12/23: "files shouldn't be missing"): asked once more (a slow store is not a lost file), then _lib/planheal.js */
+async function planBack(f, ref, items, jobId){
+  let pr = await probeFile(ref); if (!pr.missing) return pr;
+  const list = items && items.length ? items : await plansOf(jobId).catch(function(){ return []; }), it = list.find(function(x){ return x && s(x.fileRef) === ref; }) || f;
+  const get = async function(b, path){ const r = await fetch(sbUrl() + '/storage/v1/object/' + b + '/' + s(path).split('/').map(encodeURIComponent).join('/'), { headers: H() }); return r.ok ? Buffer.from(await r.arrayBuffer()) : null; };
+  let h = null;
+  try { h = await require('./_lib/planheal.js').heal(Object.assign({}, it, { fileRef: ref }), { BUCKET: BUCKET, items: list, get: get, unzip: unzip,
+    put: function(path, buf, type){ return storagePut(path, buf, type); }, has: async function(path){ return !(await probeFile(path)).missing; },
+    plans: async function(){ return (await listRows([eq('collection', 'plans')])).map(function(r){ return r.data; }); },
+    list: async function(b, prefix, search){ const r = await fetch(sbUrl() + '/storage/v1/object/list/' + b, { method: 'POST', headers: H(), body: JSON.stringify({ prefix: prefix, search: search, limit: 50, offset: 0 }) }); return r.ok ? arr(await r.json()).map(function(x){ return s(x && x.name); }) : []; } }); } catch (e) { h = null; }
+  try { console.log('[plan file] ' + (h && h.ok ? 'was not in the store, put back from ' + h.from + (h.also ? ' (+' + h.also + ' more)' : '') : 'not in the store and no other copy') + ' job ' + s(jobId).slice(0, 40)); } catch (e) {}
+  return h && h.ok ? await probeFile(ref) : pr;
+}
 /* patch PLANDL: the first bytes of a stored file (bucket subportal-files) — { missing, size, type, sniff } */
 async function probeFile(ref){
   let r = null;

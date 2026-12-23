@@ -53,6 +53,11 @@ STEPS += [
  ('class="_gcDavisSend"', "    (pdf ? '<div style=\"margin-top:6px\"><a class=\"_ap2PvDl\"", "    '<div class=\"_gcDavisSend\"></div>' +   /* patch DAVIS: the certified payroll that goes with it */\n    (pdf ? '<div style=\"margin-top:6px\"><a class=\"_ap2PvDl\""),
  ('window._gcDavis.sendBox(', "  document.body.appendChild(ov);\n  var fr = ov.querySelector('._ap2PvMail');", "  document.body.appendChild(ov);\n  if (window._gcDavis && window._gcDavis.sendBox) window._gcDavis.sendBox(ov.querySelector('._gcDavisSend'), x);   /* patch DAVIS */\n  var fr = ov.querySelector('._ap2PvMail');"),
 ]
+# what a sub typed about the company when signing a payroll fills the blanks of their record in Subs (nothing typed in the CRM is replaced)
+STEPS += [
+ ("ev.kind === 'contact' && !payrollFill(", "function onSub(sb, ev){ return !!(sb && (Array.isArray(sb.files)", "function payrollFill(sb, d, put){ var n = 0; ['address', 'contact', 'contactTitle'].forEach(function(k){ var v = s(d[k]); if (!v || s(sb[k]) || (k === 'contact' && s(sb.contactName || sb.ownerName)) || (sb._fe && sb._fe[k])) return; n++; if (put) sb[k] = v; }); return n; }   /* patch DAVIS */\nfunction onSub(sb, ev){ return !!(sb && (ev.kind === 'contact' && !payrollFill(sb, ev.data || {}) || Array.isArray(sb.files)"),
+ ("payrollFill(x, d, true)", "        } else if (ev.kind === 'scope') {\n          onProj(pid, function(q){\n            var k = rowIndex", "        } else if (ev.kind === 'contact') { if (!alreadyOnSub(ev)) onSub(ev.sub_id, function(x){ payrollFill(x, d, true); });   /* patch DAVIS (owner 12/23): their address / name / title from the certified payroll */\n        } else if (ev.kind === 'scope') {\n          onProj(pid, function(q){\n            var k = rowIndex"),
+]
 cp = os.path.join(HERE, 'adppay_block.js')
 if os.path.exists(cp):
     c0 = c = open(cp, encoding='utf-8', newline='').read()

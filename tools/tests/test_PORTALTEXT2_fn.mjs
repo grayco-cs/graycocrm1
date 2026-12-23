@@ -138,7 +138,7 @@ ok(todos.length === 1 && td.label === '💬 Customer waiting 24h — Sample · S
 const nOff = notices.find(x => /_office$/.test(x.id)) || {};
 ok(nOff.recipients && nOff.recipients.map(x => x.email).sort().join() === OFFICE.slice().sort().join() && nOff.channels.join() === 'crm', 'a message on the office staff\'s CRM profile — the office by role (Office + Office Manager), nobody else', nOff);
 ok(pushes.length === 1 && pushes[0].to.slice().sort().join() === OFFICE.slice().sort().join() && /\?portaled=PSAMPLE1$/.test(pushes[0].p.url), 'a CRM notification to the office (opens the thread)', pushes);
-ok(!officeTexted() && !sent.length, 'NO text to the office (or anyone) at 24 h', sent);
+ok(!officeTexted() && sent.length === 1 && to(PM).length === 1 && /⏰ 2 messages, no answer in 24 h/.test(sent[0].body), 'NO text to the office at 24 h; the PM has his second reminder (PORTALREPLY, owner 12/23)', sent);
 await later(2 * 60e3); await later(30 * 60e3);
 ok(todos.length === 1 && notices.length === 1 && pushes.length === 1, 'no duplicates on the next runs');
 

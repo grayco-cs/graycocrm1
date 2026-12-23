@@ -384,6 +384,7 @@ async function gcApprovePay(data, p, b, ip){
   const name = cleanName(b.name); if (name.length < 2) return { code: 400, out: { ok: false, error: 'Type your name to approve.' } };
   const x = await mutateJob(p.id, function(st){ const pa = st.payapps.find(function(y){ return y.id === s(b.id); }); if (!pa || !/sent/.test(pa.status)) return null; pa.status = 'approved'; pa.approvedAt = nowIso(); pa.approvedBy = name; pa.approvedIp = clip(ip, 60); pa.gcNote = clip(b.note, 400); logLine(st, name + ' (GC)', 'Pay app #' + pa.number + ' approved'); return Object.assign({}, pa); });
   if (!x) return { code: 409, out: { ok: false, error: 'That pay app is not waiting for approval.' } };
+  if (x.gcNote) { try { await require('./portalsaid.js').said(p, '✅ Pay app #' + x.number + ' approved. Note: ' + x.gcNote, { noReply: true, customer: name }); } catch (e) {} }   /* patch PORTALREPLY */
   await tellPm(data, p, '✅ GC approved pay app #' + x.number + ' (' + usd(x.amount) + ') — ' + (p.name || ''), para('<b>' + esc(name) + '</b> approved pay application <b>#' + esc(x.number) + '</b> for ' + usd(x.amount) + ' on ' + esc(p.name) + ' through the GC portal.' + (x.gcNote ? '<br>Their note: ' + esc(x.gcNote) : '')));
   return { code: 200, out: { ok: true, payapp: payOut(x) } };
 }
@@ -397,6 +398,7 @@ async function gcRequestCo(data, p, b){
   });
   const C = core(), pm = C.pmOf(data, p);
   await todo({ id: 'GCP_CO_' + x.id, label: '🏗 Price the GC’s change request #' + x.number + ': ' + title, note: (p.name || '') + ' — asked by ' + name + '. Price it on the job (🏗 GC portal → Change orders).', pid: s(p.id), assignees: pm && pm.name && activeUser(data, pm.name) ? [pm.name] : [], prio: 'high', kind: 'gcp_co_request' });
+  try { await require('./portalsaid.js').said(p, '🏗 Change requested: ' + title + (desc ? '. ' + desc : ''), { noReply: true, customer: name }); } catch (e) {}   /* patch PORTALREPLY */
   await tellPm(data, p, '🏗 The GC asked for a change: ' + title + ' — ' + (p.name || ''), para('<b>' + esc(name) + '</b> asked for change #' + esc(x.number) + ' on ' + esc(p.name) + ':') + para('<b>' + esc(title) + '</b><br>' + esc(desc).replace(/\n/g, '<br>')) + para('Price it on the job (🏗 GC portal → Change orders); it goes out for their signature after approval.'));
   return { code: 200, out: { ok: true, co: coOut(x) } };
 }
@@ -640,6 +642,7 @@ async function custCheckin(data, p, b, ip){
   let dup = false; const rec = { id: uid('CHK'), pid: s(p.id), mood: mood, note: clip(b.note, 1000), at: nowIso(), ip: clip(ip, 60) };
   await cas(K_CHECK, function(v){ const l = arr(v); if (l.some(function(x){ return x.pid === rec.pid && Date.parse(x.at) > now() - 864e5; })) { dup = true; return undefined; } l.push(rec); return l.slice(-3000); });
   if (dup) return { code: 200, out: { ok: true, already: true } };
+  if (rec.note) { try { await require('./portalsaid.js').said(p, ({ happy: '😊', ok: '😐', unhappy: '😟' })[mood] + ' Check-in: ' + rec.note, {}); } catch (e) {} }   /* patch PORTALREPLY */
   /* owner: a 😟 — or a 😐 with a comment — goes to the job's PM, the admins AND the office (e-mail + phone push), and
      ALWAYS makes one structured item on the shared Office To-Do ("Check in with <customer> — <job>": the comment, a
      Call button, Open job). It stays until someone marks it "Checked in" with what was done (logged on the job). */

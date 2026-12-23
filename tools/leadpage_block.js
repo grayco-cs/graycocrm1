@@ -16,7 +16,7 @@ var OPEN = {}, SEC = {}, MO = null, DR = null;
 var G = [['status', '📊 Status'], ['notes', '📝 Notes &amp; activity'], ['said', '💬 What they said'], ['bids', '🏗 Bidding &amp; subs'], ['at', '⚡ Auto takeoff'], ['plans', '📐 Plans'], ['who', '🧭 Whose lead'], ['more', '⋯ More on this lead']];
 function s(v){ return v == null ? '' : String(v); }
 var CSS = '#gcl-drawer[data-lp]{display:flex;flex-direction:column;width:min(640px,100vw)}#gcl-drawer[data-lp]>*{flex:0 0 auto;order:60}#gcl-drawer[data-lp]>.hd{order:0}#gcl-drawer[data-lp]>.gc-pu-bar{order:-1}#gcl-drawer[data-lp]>#gc-lead-said{order:6}'
- + '#gcl-drawer[data-lp]>[data-lps=contact]{order:1}#gcl-drawer[data-lp]>[data-lps=status]{order:6}#gcl-drawer[data-lp]>[data-lps=takeoff]{order:7}#gcl-drawer[data-lp]>[data-lps=bid]{order:3}#gcl-drawer[data-lp]>[data-lps=notes]{order:8}#gcl-drawer[data-lp]>#gc-spm-box{order:9}#gcl-drawer[data-lp]>[data-gcbs]{order:10}'
+ + '#gcl-drawer[data-lp]>#gc-lsa-dispute,#gcl-drawer[data-lp]>#gc-call-rec:not([data-lpg]){order:1;flex:0 0 auto;margin:10px 16px 0!important}#gcl-drawer[data-lp]>[data-lps=contact]{order:1}#gcl-drawer[data-lp]>[data-lps=status]{order:6}#gcl-drawer[data-lp]>[data-lps=takeoff]{order:7}#gcl-drawer[data-lp]>[data-lps=bid]{order:3}#gcl-drawer[data-lp]>[data-lps=notes]{order:8}#gcl-drawer[data-lp]>#gc-spm-box{order:9}#gcl-drawer[data-lp]>[data-gcbs]{order:10}'
  + '#gcl-drawer[data-lp]>#gcbf-lead{order:4}#gcl-drawer[data-lp]>#gcpb-lead{order:4}#gcl-drawer[data-lp]>#gcpp-lead{order:12}#gcl-drawer[data-lp]>#gcpr-lead{order:13}#gcl-drawer[data-lp]>.gclu-s-more{order:70}#gcl-drawer[data-lp]>#gc-lo-sec{order:71}#gcl-drawer[data-lp]>#gcbp-lead{order:20}#gcl-drawer[data-lp]>#gcsb-lead{order:80}'
  + '#gcl-drawer[data-lp] section h4{font-size:16px}'
  /* one size, one shape */
@@ -84,7 +84,7 @@ function tidy(){
 function group(x){
   if (wonJob(x)) return '';
   var i = x.id, k = x.getAttribute('data-lps'), h;
-  if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
+  if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gc-lsa-dispute' || (i === 'gc-call-rec' && x.querySelector('[data-rec-play],[data-rec-google],[data-rec-texts],[data-rec-mark]')) /* patch LSATOP */ /* patch CALLTEXTS */ || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
   if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';
   if (i === 'gcbp-lead' || x.hasAttribute('data-gcbs')) return 'bids'; if (i === 'gc-spm-box' || i === 'gc-lo-sec') return 'who';
   h = x.querySelector('h4'); if (h && /Messages/.test(h.textContent)) return 'said'; if (h && /^\W*Plans/.test(h.textContent)) return 'plans'; if (h && /Sub bid|Bidding to/.test(h.textContent)) return 'bids';

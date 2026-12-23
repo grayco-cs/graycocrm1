@@ -13,11 +13,15 @@
    * Off switch: ⚙ Admin → Automations → "Holiday posts" (mkt_holposts). */
 'use strict';
 const C = require('./mkt-content.js');
+const LATER = 6 * 36e5;   /* if a person approves both designs, the second goes out the same afternoon */
 const LEAD_DAYS = 10, HOUR = 9, END_HOUR = 20;
 const IMG = 'https://crm.grayco-cs.com/img/holiday/';
 /* patch HOLVID (owner 12/23: "short videos animating our designs but not long, couple seconds"): the days that also have /img/holiday/<key>.mp4.
    Facebook and Instagram get the video; Google Business takes pictures only and gets the picture. */
-const VIDEO = { christmas: 1 };
+const VIDEO = { christmas: 1, wintertravel: 1, newyear: 1 };
+/* patch HOLTWO (owner 12/23: "give me a couple different designs, posts, videos for each holiday to approve too"): the days that also have a
+   second design, /img/holiday/<key>_b.jpg (+ .mp4), with its own words. Each design is its own card; once one is approved the other goes away. */
+const SECOND = { christmas: { v: 1 }, wintertravel: { v: 1 }, newyear: { v: 1 } };   /* key: { v: 1 when there is a video } */
 const LINE = 'Water, fire or storm emergency? We answer 24/7: (901) 582-8255';   /* the emergency line (owner 12/23: "we answer 24/7 is the 582 number not 585"); 585 is the office */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -43,6 +47,20 @@ const LIST = [
   ['christmas', 'Christmas', function(y){ return ymd(y, 12, 25); }, 0, function(){ return 'Merry Christmas from all of us at GrayCo! 🎄\n\nWe hope your home is warm and full of the people you love.\n\n' + LINE; }],
   ['wintertravel', 'Holiday travel tip', function(y){ return ymd(y, 12, 27); }, 3, function(){ return 'Leaving town for the holidays? 🧳 Three things to do first:\n\n1. Know where your main water shut-off is, and turn it off if nobody will be home.\n2. Leave the heat on so the pipes don’t freeze.\n3. Unhook the garden hoses.\n\n' + LINE; }]
 ];
+const WORDS_B = {
+  newyear: function(y){ return 'Cheers to a new year, Mid-South! 🥂\n\nWhatever ' + y + ' brings to your home or business, GrayCo is here to help build it, fix it or make it right.'; },
+  easter: function(){ return 'Wishing you a bright and peaceful Easter. 🐣\n\nFrom our GrayCo family to yours.'; },
+  mothersday: function(){ return 'To every mom, grandma and mom at heart: happy Mother’s Day. 🌸\n\nThank you for all the love you build at home.'; },
+  memorialday: function(){ return 'Home of the free because of the brave. 🇺🇸\n\nThis Memorial Day, GrayCo remembers those who never came home.'; },
+  fathersday: function(){ return 'Here’s to the dads: the coaches, the grill masters and the weekend builders. 🧰\n\nHappy Father’s Day from GrayCo.'; },
+  july4: function(){ return 'Red, white and blue skies over the Mid-South. 🇺🇸\n\nHappy Independence Day from everyone at GrayCo. Celebrate safely!'; },
+  laborday: function(){ return 'Today we put the tools down. 🛠\n\nHappy Labor Day to the hard-working people who build and care for our community.'; },
+  halloween: function(){ return 'The only thing that should be haunted this week is the house on the corner. 👻\n\nHappy Halloween from GrayCo!'; },
+  veteransday: function(){ return 'Your service built more than we ever could. 🇺🇸\n\nThank you, veterans, from all of us at GrayCo.'; },
+  thanksgiving: function(){ return 'A full table, a warm house and good people around it. 🍂\n\nHappy Thanksgiving from the GrayCo family.'; },
+  christmas: function(){ return 'From our family to yours: warm lights, good food and a very merry Christmas. 🎁\n\nThank you for letting GrayCo be part of your home this year.\n\n' + LINE; },
+  wintertravel: function(){ return 'Going out of town while it’s cold? ❄️ Before you lock up:\n\n1. Set the heat no lower than 55.\n2. Open the cabinet doors under the sinks.\n3. Ask a neighbor to look in on the house.\n\n' + LINE; }
+};
 function day0(iso){ const q = iso.split('-').map(Number); return q; }
 /* every post whose window touches now … now + days: [{ key, id, title, day, at (ms), end (ms), caption, image }] */
 function due(nowMs, days){
@@ -51,6 +69,7 @@ function due(nowMs, days){
     const d = h[2](y), q = day0(d), at = C.ctToMs(q[0], q[1], q[2], HOUR, 0), e = new Date(Date.UTC(q[0], q[1] - 1, q[2] + h[3])), end = C.ctToMs(e.getUTCFullYear(), e.getUTCMonth() + 1, e.getUTCDate(), END_HOUR, 0);
     if (end <= nowMs || at - nowMs > (days == null ? LEAD_DAYS : days) * 864e5) return;
     out.push({ key: h[0], id: 'hol_' + y + '_' + h[0], title: h[1], day: d, at: at, end: end, caption: h[4](y) + '\n\n#GrayCo #MidSouth #BartlettTN', image: IMG + h[0] + '.jpg', video: VIDEO[h[0]] ? IMG + h[0] + '.mp4' : '' });
+    if (SECOND[h[0]]) out.push({ key: h[0], b: true, id: 'hol_' + y + '_' + h[0] + '_b', title: h[1] + ' (design 2)', day: d, at: at + LATER, end: end, caption: WORDS_B[h[0]](y) + '\n\n#GrayCo #MidSouth #BartlettTN', image: IMG + h[0] + '_b.jpg', video: SECOND[h[0]].v ? IMG + h[0] + '_b.mp4' : '' });
   }); });
   return out.sort(function(a, b){ return a.at - b.at; });
 }
@@ -61,7 +80,9 @@ async function draft(o){
   o = o || {}; const nowMs = o.now || Date.now(), m = M(), want = due(nowMs, LEAD_DAYS), made = [];
   const doc = await m.readDoc(), has = function(id){ return !!(doc.posts && doc.posts[id]); };   /* a deleted one counts: never made again */
   const nets = (function(){ const a = arr((m._cfg(doc).autopilot || {}).networks).filter(function(n){ return /^(facebook|instagram|gbp)$/.test(n); }); return a.length ? a : ['facebook', 'instagram', 'gbp']; })();
-  const fresh = want.filter(function(x){ return !has(x.id); });
+  /* no second design once the day's other one was approved */
+  const other = function(x){ const r = (doc.posts || {})[x.b ? x.id.replace(/_b$/, '') : x.id + '_b']; return !!r && /^(approved|posting|posted)$/.test(s(r.status)); };
+  const fresh = want.filter(function(x){ return !has(x.id) && !other(x); });
   if (fresh.length) {
     const w = await m.update(function(d){ const ch = []; fresh.forEach(function(x){ if (d.posts && d.posts[x.id]) return;
       ch.push(m._put(d, 'posts', { id: x.id, title: x.title, kind: 'holiday', holiday: x.key, caption: x.caption, photoRef: x.image, videoRef: x.video, networks: nets, scheduleAt: new Date(x.at).toISOString(), expireAt: new Date(x.end).toISOString(), status: 'draft', createdAt: new Date(nowMs).toISOString() })); }); return ch; });
@@ -76,6 +97,23 @@ async function draft(o){
   return { ok: true, made: made };
 }
 function passed(rec, nowMs){ return !!(rec && rec.holiday && Date.parse(rec.expireAt || 0) <= nowMs); }
+/* one design was approved: the other one of that day leaves ✅ Approvals (a person may still have approved both — then both stand) */
+async function pickOne(o){
+  const nowMs = o.now || Date.now(), m = M(), doc = await m.readDoc(), P = m._recs(doc, 'posts').filter(function(r){ return r && r.holiday && /^hol_\d{4}_/.test(s(r.id)); }), base = function(r){ return s(r.id).replace(/_b$/, ''); };
+  const drop = P.filter(function(r){ return /^(draft|waiting)$/.test(s(r.status)) && P.some(function(x){ return x !== r && base(x) === base(r) && /^(approved|posting|posted)$/.test(s(x.status)); }); }); if (!drop.length) return 0;
+  const ids = drop.map(function(r){ return s(r.apprId); }).filter(Boolean), at = new Date(nowMs).toISOString(), why = 'The other design was picked.';
+  await m.update(function(d){ return drop.map(function(x){ const r = m._get(d, 'posts', x.id); if (!r || !/^(draft|waiting)$/.test(s(r.status))) return null; r.status = 'expired'; r.lastError = why; return ['posts', x.id]; }).filter(Boolean); });
+  if (ids.length) await (o.core || core()).kvListUpdate('gc_approval_queue', function(l){ let n = 0; arr(l).forEach(function(x){ if (x && ids.indexOf(s(x.id)) >= 0 && x.status === 'waiting') { x.status = 'expired'; x.expiredAt = at; x.updatedAt = at; x.note = why; n++; } }); return n ? { list: l } : null; });
+  return drop.length;
+}
+/* a post made before its video was ready gets the video while it still waits for a yes (never after) */
+async function addVideos(o, want){
+  const m = M(), doc = await m.readDoc(), w = want.filter(function(x){ const r = m._get(doc, 'posts', x.id); return x.video && r && !r.deleted && /^(draft|waiting)$/.test(s(r.status)) && !s(r.videoRef) && s(r.photoRef) === x.image; }); if (!w.length) return 0;
+  await m.update(function(d){ return w.map(function(x){ const r = m._get(d, 'posts', x.id); if (!r || !/^(draft|waiting)$/.test(s(r.status)) || s(r.videoRef)) return null; r.videoRef = x.video; return ['posts', x.id]; }).filter(Boolean); });
+  const by = {}; w.forEach(function(x){ const r = m._get(doc, 'posts', x.id); if (s(r.apprId)) by[s(r.apprId)] = x.video; });
+  await (o.core || core()).kvListUpdate('gc_approval_queue', function(l){ let n = 0; arr(l).forEach(function(x){ if (x && by[s(x.id)] && x.status === 'waiting') { x.meta = Object.assign({}, x.meta, { video: by[s(x.id)] }); x.updatedAt = new Date(o.now || Date.now()).toISOString(); n++; } }); return n ? { list: l } : null; });
+  return w.length;
+}
 async function sweep(o){
   o = o || {}; const nowMs = o.now || Date.now(), m = M(), doc = await m.readDoc();
   const old = m._recs(doc, 'posts').filter(function(r){ return passed(r, nowMs) && /^(draft|waiting|approved|failed)$/.test(s(r.status)); });
@@ -86,5 +124,5 @@ async function sweep(o){
   if (ids.length) await K.kvListUpdate('gc_approval_queue', function(l){ let n = 0; arr(l).forEach(function(x){ if (x && ids.indexOf(s(x.id)) >= 0 && x.status === 'waiting') { x.status = 'expired'; x.expiredAt = at; x.updatedAt = at; x.note = 'The day passed — nothing was posted.'; n++; } }); return n ? { list: l } : null; });
   return { closed: old.length };
 }
-async function scheduled(o){ const a = await sweep(o); const b = await draft(o); return { closed: a.closed, made: b.made || [], error: b.error || '' }; }
-module.exports = { LIST: LIST, LEAD_DAYS: LEAD_DAYS, due: due, draft: draft, sweep: sweep, scheduled: scheduled, passed: passed, easter: easter };
+async function scheduled(o){ o = o || {}; const a = await sweep(o); await pickOne(o); const b = await draft(o); await addVideos(o, due(o.now || Date.now(), LEAD_DAYS)); return { closed: a.closed, made: b.made || [], error: b.error || '' }; }
+module.exports = { LIST: LIST, SECOND: SECOND, VIDEO: VIDEO, WORDS_B: WORDS_B, IMG: IMG, pickOne: pickOne, LEAD_DAYS: LEAD_DAYS, due: due, draft: draft, sweep: sweep, scheduled: scheduled, passed: passed, easter: easter };

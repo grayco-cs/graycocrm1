@@ -98,7 +98,7 @@ r = await TX._t.send(who, { to: '6015550103', text: 'Rick, call me', manual: tru
 const ms = kvMsgs.find(x => x.id === r.body.id);
 ok(r.code === 200 && ms && ms.recKind === 'sub' && ms.staffOnly === true && ms.pid === '' && ms.purpose === 'subs', 'server: a sub text is staff-only, on the sub, no customer job', ms);
 const queued = new Date(Math.max(CQ.nextRelease(T21C), Date.parse('2026-12-15T14:00:00Z'))).toISOString();
-ok(queued === '2026-12-15T14:00:00.000Z', 'server: queue release time = max(7 AM Central, 8 AM their time)');
+ok(queued === '2026-12-15T15:00:00.000Z', 'server: queue release time = 9 AM Central (owner 12/23: customers 9 AM to 5 PM only)', queued);
 
 /* ── page ── */
 const { chromium } = require('playwright');

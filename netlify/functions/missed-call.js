@@ -409,11 +409,13 @@ async function callOrder(ev, p, qs){
     const parent = s(qs.p) || s(p.ParentCallSid), row = await logGet(parent), step = parseInt(qs.step, 10) || 0;
     const ah = isAh(row, qs);
     const what = s(row && row.what) || (ah ? 'an emergency' : row && row.choice === '2' ? 'a current customer' : 'a new project');
-    const line = SAYV + (ah ? 'GrayCo EMERGENCY call: ' : 'GrayCo call: ') + esc(clip(what, 140)) + '. Press 1 to accept.</Say>';
+    const vm2 = !ah && await require('./_lib/automations.js').isOn('call_voicemail').catch(() => false);   /* patch VMCRM: 2 = our own voicemail, never the cell phone's (an emergency always goes to the next person) */
+    const line = SAYV + (ah ? 'GrayCo EMERGENCY call: ' : 'GrayCo call: ') + esc(clip(what, 140)) + '. Press 1 to accept' + (vm2 ? ', or 2 to send them to voicemail' : '') + '.</Say>';
     return twiml('<Gather numDigits="1" timeout="6" action="' + esc(hookUrl('accept', { step, p: parent })) + '" method="POST">' + line + '<Pause length="1"/>' + line + '</Gather><Hangup/>');
   }
   if (ev === 'accept') {
     const parent = s(qs.p) || s(p.ParentCallSid);
+    if (s(p.Digits) === '2' && !isAh(await logGet(parent), qs) && await require('./_lib/automations.js').isOn('call_voicemail').catch(() => false)) { await logPut(parent, { toVm: phone10(p.To || p.Called) || 'yes' }); return twiml('<Hangup/>'); }   /* patch VMCRM */
     if (s(p.Digits) !== '1') return twiml('<Hangup/>');
     await logPut(parent, { accepted: true, acceptedStep: parseInt(qs.step, 10) || 0, acceptedBy: phone10(p.To || p.Called) });
     return twiml('');   /* connects them to the caller */
@@ -427,7 +429,7 @@ async function callOrder(ev, p, qs){
     if (['1', '2', 'direct'].indexOf(c) < 0) return twiml('<Hangup/>');   /* never text a caller who did not press 1 or 2 */
     if (/^(completed|canceled)$/i.test(s(p.CallStatus))) return finishMissed(p, row || { choice: c }, 'call order: the caller hung up while it rang', ah);
     const miss = who ? { label: who.label, name: who.name || '', at: nowIso(), step } : null;   /* patch AHORDER: this person was rung and missed it */
-    if (step + 1 < list.length) { await logPut(sid, { step: step + 1, addMissed: miss }); return dialTwiml(cfg, list, step + 1, sid, '', c, ah); }
+    if (step + 1 < list.length && !(row && row.toVm && !ah)) { await logPut(sid, { step: step + 1, addMissed: miss }); return dialTwiml(cfg, list, step + 1, sid, '', c, ah); }
     const row2 = await logPut(sid, { addMissed: miss });
     return finishMissed(p, (row2 && row2.sid ? row2 : null) || row || { what: '', choice: c, missed: miss ? [miss] : [] }, 'call order: nobody answered (' + s(p.DialCallStatus || 'no-answer') + ')', ah);
   }
@@ -903,7 +905,7 @@ exports.handler = async function(event){
   }
 };
 /* ── LSAREC (owner 11/19: "can you also have the recording for us, the voicemail or phone recording from Brittany") ──
-   Two ⚡ Automations switches, both OFF by default (an admin turns them on):
+   Two ⚡ Automations switches (recording is OFF until an admin turns it on; voicemail is ON, patch VMCRM, owner 12/23):
      · call_recording — every <Dial> of a call that came in records both sides from the moment someone answers
        (record-from-answer-dual); the caller first hears "This call may be recorded." (Tennessee is a one-party-consent
        state; the notice is good practice). Only calls that ring through the GrayCo Twilio number can be recorded — a call

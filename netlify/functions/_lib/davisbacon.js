@@ -21,6 +21,7 @@ const { s, low, arr, clip, okEmail } = A;
 const PRE = 'gc_davis:', SPRE = 'gc_davis_sub:', KIND = 'davis_bacon';
 function X(){ return require('../bid-inbox.js')._lib; }
 function SEND(){ return require('./davissend.js'); }   /* goes with the pay app / invoice */
+function WEEK(){ return require('./davisweek.js'); }   /* one button: everything a week needs */
 function PDF(){ return require('./davisbacon-pdf.js'); }
 const OWN = require('./davisown.js');   /* our own people's payroll: the packet '<job>|OWN|<week>' */
 function ownSub(){ return { id: OWN.OWN, name: s(company().legalName) || 'GrayCo' }; }
@@ -89,6 +90,9 @@ async function open(pid, sub, week, by){
 }
 function payrollNoFor(d, subId, week){ let n = 0; Object.keys(obj(d.packets)).forEach(function(k){ const p = d.packets[k]; if (p.subId !== s(subId) || p.week >= week || p.status === 'nowork') return; n = Math.max(n, Math.round(C.num((p.cur && p.cur.sheet || p.draft || {}).payrollNo) || 0) || 0); });
   return n + 1; }
+function plain(v){ return low(v).replace(/[^a-z0-9]+/g, ' ').trim(); }
+/* the address on the form is the CRM's Subs record: only a different one they typed is kept with the week */
+function ownAddress(sheet, sub){ if (s(sheet.address) && plain(sheet.address) === plain(subAddress(sub))) sheet.address = ''; return sheet; }
 function ackKey(wd, w){ return s(wd) + '|' + C.personKey(w); }
 function acksFor(sd, wd){ const o = {}, pre = s(wd) + '|'; Object.keys(obj(sd.acks)).forEach(function(k){ if (k.indexOf(pre) === 0) o[k.slice(pre.length)] = true; }); return o; }
 /* the same sub's other sheets of that week (overtime counts all of them) */
@@ -132,7 +136,7 @@ function partnerJobs(sd, data){ return (sd.jobs || []).map(function(pid){ return
 async function listFor(ctx){
   const sd = await subDoc(ctx.sub.id), out = [];
   for (const p of partnerJobs(sd, ctx.data)) { const d = await doc(p.id); if (!onFor(p, d, ctx.data).on) continue;
-    Object.keys(obj(d.packets)).forEach(function(k){ const x = d.packets[k]; if (x.subId !== s(ctx.sub.id)) return; out.push({ id: x.id, pid: x.pid, job: siteOf(p) || projectLine(p), po: s(p.autoPO || p.po), week: x.week, status: x.status, note: x.status === 'back' && x.review ? s(x.review.note) : '', released: !!x.released, copy: !!(x.cur && x.cur.ref), nowork: x.nowork === true }); }); }
+    Object.keys(obj(d.packets)).forEach(function(k){ const x = d.packets[k]; if (x.subId !== s(ctx.sub.id)) return; out.push({ id: x.id, pid: x.pid, job: siteOf(p) || projectLine(p), po: s(p.autoPO || p.po), week: x.week, status: x.status, note: x.status === 'back' && x.review ? s(x.review.note) : '', asked: x.ask && !C.DONE[x.status] && x.status !== 'signed' ? s(x.ask.at) : '', released: !!x.released, copy: !!(x.cur && x.cur.ref), nowork: x.nowork === true }); }); }
   return out.sort(function(a, b){ return a.week < b.week ? 1 : a.week > b.week ? -1 : s(a.job).localeCompare(s(b.job)); });
 }
 /* the sub's own bills that wait for payroll papers (their unpaid ones on a Davis-Bacon job) */
@@ -163,12 +167,12 @@ async function partner(ctx, b, deps){
   }
   if (!open_) throw Err(409, pk.status === 'ok' ? 'The office already OK’d this week.' : 'You already signed this week. Call the office to change it.', { code: 'closed' });
   if (op === 'save') {
-    guardSsn(b.sheet); const sheet = C.cleanSheet(b.sheet), out = {};
+    guardSsn(b.sheet); const sheet = ownAddress(C.cleanSheet(b.sheet), sub), out = {};
     await edit(R.q.pid, function(v){ const x = v.packets[k]; if (!x || /^(signed|ok)$/.test(x.status)) { out.closed = true; return undefined; } const mine = !!s(b.dev) && s(x.dev) === clip(b.dev, 40); if (mine && +b.at && +b.at < (x.devAt || 0)) { out.rev = x.rev || 0; return undefined; }   /* the same phone's older save that arrived late */
       if (b.force !== true && !mine && (x.rev || 0) !== (+b.rev || 0)) { out.conflict = true; out.rev = x.rev || 0; out.sheet = x.draft || null; return undefined; }
       x.draft = sheet; x.rev = (x.rev || 0) + 1; x.draftAt = nowIso(); x.dev = clip(b.dev, 40); x.devAt = +b.at || 0; if (x.status === 'open' || x.status === 'nowork') { x.status = 'draft'; delete x.nowork; } out.rev = x.rev; return 1; });
     if (out.closed) throw Err(409, 'You already signed this week.', { code: 'closed' });
-    if (out.conflict) return { ok: false, conflict: true, rev: out.rev, sheet: C.cleanSheet(out.sheet || {}), error: 'This payroll was changed on another phone.' };
+    if (out.conflict) { const cs = C.cleanSheet(out.sheet || {}); if (!cs.address) cs.address = subAddress(sub); return { ok: false, conflict: true, rev: out.rev, sheet: cs, error: 'This payroll was changed on another phone.' }; }
     return { ok: true, rev: out.rev };
   }
   if (op === 'nowork') {
@@ -194,7 +198,7 @@ async function partner(ctx, b, deps){
   }
   if (op === 'upload') {   /* a photo / PDF of the sheet they filled out by hand */
     const f = await deps.storeFile(b.file, b.name); let n = 0;
-    await edit(R.q.pid, function(v){ const x = v.packets[k]; x.uploads = arr(x.uploads).concat([{ ref: f.ref, name: clip(f.name, 100), type: f.type, at: nowIso() }]).slice(-12); n = x.uploads.length; if (x.status === 'open') x.status = 'draft'; return 1; });
+    await edit(R.q.pid, function(v){ const x = v.packets[k]; x.uploads = arr(x.uploads).concat([{ ref: f.ref, name: clip(f.name, 100), type: f.type, at: nowIso() }]).slice(-12); n = x.uploads.length; x.draftAt = nowIso(); if (x.status === 'open') x.status = 'draft'; return 1; });
     return { ok: true, n: n };
   }
   if (op === 'upload-clear') { await edit(R.q.pid, function(v){ const x = v.packets[k]; x.uploadsOld = arr(x.uploadsOld).concat(arr(x.uploads)); x.uploads = []; return 1; }); return { ok: true }; }
@@ -215,6 +219,7 @@ async function partner(ctx, b, deps){
     const cur = { v: ((pk.cur && pk.cur.v) || 0) + 1, at: at, sheet: sheet, rows: rows, sig: Object.assign({}, sig, { ip: clip(ctx.ip, 60), ua: clip(ctx.ua, 200), esign: { agree: true, at: at, version: clip(b.esignConsent.version, 20) } }), company: cx.company, address: cx.address, cfg: { contractNo: R.cfg.contractNo, wdNo: R.cfg.wdNo, classes: R.cfg.classes }, project: projectLine(R.p), db3: db3, ref: f.ref, size: f.size, hash: f.hash, name: fileName(R.p, cx.company, pk.week) };
     await put(R, function(x){ archive(x); x.cur = cur; x.draft = sheet; x.status = 'signed'; x.review = null; delete x.nowork; });
     await editSub(sub.id, function(v){ v.last = { week: pk.week, workers: C.carryWorkers(sheet.workers), fringe: sheet.fringe, plan: sheet.plan, signer: name, title: title, address: cx.address }; return 1; });
+    if (deps.event && (plain(cx.address) !== plain(subAddress(sub)) || !s(sub.contact || sub.contactName || sub.ownerName) || !s(sub.contactTitle))) { try { await deps.event('contact', { address: cx.address, contact: name, contactTitle: title, from: 'certified payroll' }); } catch (e) {} }   /* the CRM's Subs record: a blank is filled, a different address shows beside it */
     await tell(R, sub, cur, '’s payroll for week ending ' + C.mdy(pk.week) + ' is in'); return { ok: true, status: 'signed', v: cur.v };
   }
   throw Err(400, 'Bad request');
@@ -288,8 +293,26 @@ async function decide(id, yes, note, who, v){
   return out;
 }
 /* ✅ Approvals: approve = OK; reject = send back */
-async function onInboxDecision(card, dec, who){ const m = obj(card && card.meta); if (dec !== 'approved' && dec !== 'rejected') return { ok: true }; const why = s(card && card.why); return decide(m.packet, dec === 'approved', dec === 'approved' ? '' : why && !/^Not approved/.test(why) ? why : 'The office sent it back — call the office.', who || {}, m.v); }
-function sumPacket(x){ const c = x.cur || null; return { id: x.id, pid: x.pid, subId: x.subId, sub: x.sub, week: x.week, status: x.status, nowork: x.nowork === true, at: c ? s(c.at) : '', v: c ? c.v : 0, payrollNo: c ? s((c.sheet || {}).payrollNo) : '', note: x.review && !x.review.ok ? s(x.review.note) : '', by: x.review ? s(x.review.by) : '', upload: !!(c && c.upload), released: x.released || null, sent: x.sent || null }; }
+async function onInboxDecision(card, dec, who){ if (card && card.kind === 'davis_week') return WEEK().onInboxDecision(card, dec, who); const m = obj(card && card.meta); if (dec !== 'approved' && dec !== 'rejected') return { ok: true }; const why = s(card && card.why); return decide(m.packet, dec === 'approved', dec === 'approved' ? '' : why && !/^Not approved/.test(why) ? why : 'The office sent it back — call the office.', who || {}, m.v); }
+function sumPacket(x){ const c = x.cur || null; return { id: x.id, pid: x.pid, subId: x.subId, sub: x.sub, week: x.week, status: x.status, nowork: x.nowork === true, at: c ? s(c.at) : '', v: c ? c.v : 0, payrollNo: c ? s((c.sheet || {}).payrollNo) : '', note: x.review && !x.review.ok ? s(x.review.note) : '', by: x.review ? s(x.review.by) : '', upload: !!(c && c.upload), released: x.released || null, sent: x.sent || null, ask: x.ask || null }; }
+/* a week that is not signed yet, as it stands in the sub's portal right now: how many workers, hours, wage rate forms, photos, what is still
+   missing. pm = the job's PM: no pay (rates, deductions, the waiver amount are one word) */
+const PAY = /^(rate|below|needrate|ded|otherwhat|net|waiver|exempt)$/;
+async function progress(p, d, data, pm){
+  const out = {}, M = {}, cfg = C.cleanCfg(C.cfgOf(p)), L = Object.keys(obj(d.packets)).map(function(k){ return d.packets[k]; }).filter(function(x){ return x.subId !== OWN.OWN && /^(open|draft|back)$/.test(x.status) && (x.draft || arr(x.uploads).length); });
+  const jd = function(id){ return M[id] = M[id] || (s(id) === s(p.id) ? Promise.resolve(d) : doc(id)); }, sdOf = {};
+  for (const x of L) {
+    const sd = await (sdOf[x.subId] = sdOf[x.subId] || subDoc(x.subId)), sub = subRec(data, x.subId, x.sub) || { id: x.subId, name: x.sub }, sheet = C.cleanSheet(x.draft || {}), others = othersOf(await Promise.all(Array.from(new Set([s(p.id)].concat(sd.jobs || []))).map(jd)), x), rows = C.calc(sheet, others, s(p.id)).rows, acks = acksFor(sd, cfg.wdNo);
+    if (!sheet.payrollNo) sheet.payrollNo = String(payrollNoFor(d, x.subId, x.week));
+    const first = rows.filter(function(r){ return r.first && s(r.name); }), ph = arr(x.uploads).length, bad = arr(sheet.workers).length || !ph ? C.check(sheet, { cfg: cfg, others: others, pid: s(p.id), week: x.week, today: today(), acks: acks, company: s(sub.company || sub.name), address: s(sheet.address) || subAddress(sub) }).filter(function(m){ return m.code !== 'early'; }) : [];
+    let miss = bad.filter(function(m){ return !pm || !PAY.test(m.code); }).map(function(m){ return m.en; }); if (pm && miss.length < bad.length) miss.push('Pay rates or deductions.');
+    miss = miss.filter(function(m, i, a){ return a.indexOf(m) === i; }); if (!miss.length) miss = [ph && !arr(sheet.workers).length ? 'The photos are not sent yet.' : 'Everything is typed. Not signed yet.'];
+    out[x.id] = { at: s(x.draftAt), workers: arr(sheet.workers).filter(function(w){ return s(w.name); }).length, hours: Math.round(rows.reduce(function(t, r){ return t + (+r.hours || 0); }, 0) * 100) / 100, db3: first.filter(function(r){ return acks[C.personKey(r)]; }).length, db3Of: first.length, photos: ph, missing: miss.slice(0, 12), more: Math.max(0, miss.length - 12), address: s(sheet.address) && plain(sheet.address) !== plain(subAddress(sub)) ? s(sheet.address) : '' };
+  }
+  return out;
+}
+/* photos they added and have not sent yet (opened like the filed ones, by op 'doc') */
+function pendOf(x){ return arr(x.uploads).map(function(f, i){ return { id: 'davis_up_' + i, packet: x.id, pid: x.pid, name: 'Photo ' + (i + 1) + ' (not sent yet)' + (/\.[a-z0-9]+$/i.exec(f.ref) || ['.pdf'])[0], type: f.type, real: f.ref, ref: 'sb:crm-files/' + crypto.createHash('sha256').update('davis|up|' + x.id + '|' + f.ref).digest('hex') + (/\.[a-z0-9]+$/i.exec(f.ref) || ['.pdf'])[0], at: s(f.at), week: x.week }; }); }
 /* the PDFs the CRM files on the job (each version once; an older version is archived). It is pay, and every signed-in staff page has the job's
    documents list — so the record carries a stand-in address (ref); the page asks for the real file by packet (op 'doc'), office / admins only. */
 function fileId(id, v, i){ return 'davis_' + crypto.createHash('md5').update(id).digest('hex').slice(0, 12) + '_v' + v + (i ? '_' + i : ''); }
@@ -300,18 +323,31 @@ function filesOf(x, p){ const out = []; const add = function(c, old){ if (!c || 
 function safeFile(f){ const o = Object.assign({}, f); delete o.real; return o; }
 async function dbJobs(data){ const W = await world(data), out = []; for (const p of arr(data.projects)) { if (p.deleted === true || !activeJob(p)) continue; const st = onFor(p, null, data, W); if (st.on) out.push({ p: p, st: st }); } return out; }
 async function fullData(){ const d = await D.crm(true); let ex = {}; try { ex = await D.kv(['subs', 'vendors', 'schedule']); } catch (e) {} return Object.assign({}, d, { subs: arr(ex.subs).length ? ex.subs : d.subs, vendors: arr(ex.vendors).length ? ex.vendors : d.vendors, schedule: arr(ex.schedule).length ? ex.schedule : d.schedule }); }
+/* one job for the page; pm = its PM: who, which week and how far, never a file, a pay number or an admin's reason */
+async function jobOut(p, st, d, data, pm){
+  const pk = Object.keys(obj(d.packets)).map(function(k){ return d.packets[k]; }), pg = await progress(p, d, data, pm), cfg = C.cleanCfg(C.cfgOf(p)), sp = function(x){ const o = Object.assign(sumPacket(x), { prog: pg[x.id] || null }), a = x.subId !== OWN.OWN && x.cur && x.cur.sheet ? s(x.cur.sheet.address) : '', cr = a && subAddress(subRec(data, x.subId, x.sub) || {}); if (a && plain(a) !== plain(cr)) o.address = { theirs: a, crm: cr }; if (!pm) return o; ['released', 'payrollNo', 'v', 'upload'].forEach(function(k){ delete o[k]; }); return o; }; if (!s(cfg.sendTo.email) && d.sendTo) cfg.sendTo = d.sendTo;
+  return { pid: s(p.id), name: s(p.name), po: s(p.autoPO || p.po), why: st.why, first: s(cfg.firstWeek) || s(d.first), needs: C.needs(cfg), sends: arr(d.sends).slice(-12).map(function(z){ return { at: z.at, to: z.to, bill: z.bill, how: z.how, by: z.by, week: s(z.week), n: (z.ids || []).length, ref: pm ? '' : z.ref, name: z.name }; }).reverse(), weeks: WEEK().weeksOf(d),
+    subs: subsOn(p, data), packets: pk.map(sp).sort(function(x, y){ return x.week < y.week ? 1 : -1; }), files: pm ? [] : [].concat.apply([], pk.map(function(x){ return filesOf(x, p).map(safeFile); })) };
+}
 /* roles: { admin, office } */
 async function staff(b, who, roles){
   const op = s(b.op), me = s(who.name) || low(who.email);
   if (op === 'holds') { if (!roles.admin && !roles.office && !roles.pm) return { status: 403, out: { ok: false, error: 'Not yours to see.' } }; return { status: 200, out: { ok: true, holds: await holds(await fullData()), today: today(), canRelease: roles.admin === true } }; }   /* no pay numbers: PMs see why a check waits */
   if (op === 'send-plan' && (roles.admin || roles.office || roles.pm)) return SEND().staff(b, who, roles);
+  if (/^week-(plan|ask|send)$/.test(op) || (op === 'state' && s(b.pid) && !roles.admin && !roles.office)) {   /* + the job's own PM (by role and the job's PM field): no pay */
+    const data = await fullData(), p = arr(data.projects).find(function(x){ return s(x.id) === s(b.pid || (parseId(b.id) || {}).pid); }), pm = !roles.admin && !roles.office; if (pm && !(roles.pm && p && require('./jobpm.js').isJobPm(who, p, data.users))) return { status: 403, out: { ok: false, error: 'Only the office, an admin or this job’s PM.' } };
+    if (!p) return { status: 404, out: { ok: false, error: 'That job is not there.' } };
+    if (op !== 'state') return WEEK().staff(b, who, { admin: roles.admin, office: roles.office, pm: pm }, data, p);
+    const d = await doc(p.id), st = onFor(p, d, data, await world(data)); if (!st.on) return { status: 200, out: { ok: true, on: false, why: st.why } }; const J = await jobOut(p, st, d, data, true);
+    return { status: 200, out: { ok: true, on: true, pm: true, admin: false, today: today(), jobs: [J] } };
+  }
   if (!roles.admin && !roles.office) return { status: 403, out: { ok: false, error: 'Only the office or an admin can see payroll papers.' } };
   if (/^(send-choice|pack|pack-sent|sent-file)$/.test(op)) return SEND().staff(b, who, roles);
+  if (op === 'week-list') return WEEK().list(b, await fullData());
   if (op === 'state') {   /* one job, or every Davis-Bacon job (the office list) */
     const data = await fullData(), jobs = s(b.pid) ? arr(data.projects).filter(function(p){ return s(p.id) === s(b.pid); }).map(function(p){ return { p: p, st: null }; }) : await dbJobs(data), W = await world(data), out = [];
     for (const j of jobs) { const d = await doc(j.p.id), st = j.st || onFor(j.p, d, data, W); if (!st.on) { if (s(b.pid)) return { status: 200, out: { ok: true, on: false, why: st.why } }; continue; }
-      const pk = Object.keys(obj(d.packets)).map(function(k){ return d.packets[k]; });
-      out.push({ pid: s(j.p.id), name: s(j.p.name), po: s(j.p.autoPO || j.p.po), why: st.why, first: s(C.cleanCfg(C.cfgOf(j.p)).firstWeek) || s(d.first), needs: C.needs(C.cleanCfg(C.cfgOf(j.p))), sends: arr(d.sends).slice(-12).map(function(z){ return { at: z.at, to: z.to, bill: z.bill, how: z.how, by: z.by, n: (z.ids || []).length, ref: z.ref, name: z.name }; }).reverse(), subs: subsOn(j.p, data), packets: pk.map(sumPacket).sort(function(x, y){ return x.week < y.week ? 1 : -1; }), files: [].concat.apply([], pk.map(function(x){ return filesOf(x, j.p).map(safeFile); })) }); }
+      out.push(await jobOut(j.p, st, d, data, false)); }
     return { status: 200, out: { ok: true, on: true, jobs: out, today: today(), admin: roles.admin } };
   }
   if (op === 'open') { const data = await fullData(), p = arr(data.projects).find(function(x){ return s(x.id) === s(b.pid); }), sb = p && (s(b.subId) === OWN.OWN ? ownSub() : subsOn(p, data).find(function(x){ return x.id === s(b.subId); })); if (!p || !sb || !C.ymd(b.week)) return { status: 400, out: { ok: false, error: 'Pick the sub and the week.' } };
@@ -327,11 +363,18 @@ async function staff(b, who, roles){
     const data = await fullData(), sb = subRec(data, q.subId), p = arr(data.projects).find(function(x){ return s(x.id) === q.pid; }); if (!p || !sb) return { status: 404, out: { ok: false, error: 'That sub or job is not there.' } };
     const r = await release(q.pid, { id: s(sb.id), name: s(sb.company || sb.name) }, q.week, why, who); return { status: r.ok ? 200 : r.status, out: r }; }
   const d = await doc(q.pid), x = obj(d.packets)[q.key]; if (!x) return { status: 404, out: { ok: false, error: 'That payroll is not there.' } };
-  if (op === 'doc') { const f = filesOf(x, {}).find(function(z){ return z.id === s(b.doc); }), u = f ? (await D.sign([f.real]))[f.real] : ''; return u ? { status: 200, out: { ok: true, url: u } } : { status: 404, out: { ok: false, error: 'That file is not there.' } }; }
+  if (op === 'doc') { const f = filesOf(x, {}).concat(pendOf(x)).find(function(z){ return z.id === s(b.doc); }), u = f ? (await D.sign([f.real]))[f.real] : ''; return u ? { status: 200, out: { ok: true, url: u } } : { status: 404, out: { ok: false, error: 'That file is not there.' } }; }
+  if (/^(open|draft|back)$/.test(x.status) && (op === 'packet' && b.draft === true || op === 'draft-pdf')) {   /* as it stands in their portal right now, not signed */
+    const data = await fullData(), p = arr(data.projects).find(function(z){ return s(z.id) === q.pid; }), sub = subRec(data, x.subId, x.sub) || { name: x.sub }; if (!p) return { status: 404, out: { ok: false, error: 'That job is not there.' } };
+    const sd = await subDoc(x.subId), cfg = C.cleanCfg(C.cfgOf(p)), sheet = C.cleanSheet(x.draft || {}), docs = await Promise.all(Array.from(new Set([q.pid].concat(sd.jobs || []))).map(doc)), rows = C.calc(sheet, othersOf(docs, x), q.pid).rows, adr = s(sheet.address) || subAddress(sub);
+    const db3 = rows.filter(function(r){ return r.first; }).map(function(r){ return obj(sd.acks)[ackKey(cfg.wdNo, r)]; }).filter(function(a){ return a && a.packet === x.id; });
+    if (op === 'draft-pdf') { const f = await D.store(PDF().build({ title: 'Draft payroll', docs: docsOf({ p: p, cfg: cfg, company: s(sub.company || sub.name), address: adr, sheet: sheet, rows: rows, sig: { name: sheet.signer, title: sheet.title, strokes: [[]] }, db3: db3, week: x.week, draft: true }) })); return { status: 200, out: { ok: true, url: (await D.sign([f.ref]))[f.ref] } }; }
+    return { status: 200, out: Object.assign({ ok: true, draft: true }, sumPacket(x), { prog: (await progress(p, await doc(q.pid), data, false))[x.id] || null, rows: rows.map(function(r){ return Object.assign({}, r, { min: C.minRate(C.required(cfg.classes, r.cls), sheet.fringe) }); }), db3: db3.map(function(a){ return { name: a.name, at: a.at }; }), files: pendOf(x).map(safeFile), admin: roles.admin }) };
+  }
   if (op === 'packet') { const c = x.cur || {}, sheet = c.sheet || x.draft || {}, cfg = c.cfg || {};
     return { status: 200, out: Object.assign({ ok: true }, sumPacket(x), { rows: arr(c.rows).map(function(r){ const q2 = C.required(cfg.classes, r.cls); return Object.assign({}, r, { min: C.minRate(q2, sheet.fringe) }); }), fringe: s(sheet.fringe), plan: s(sheet.plan), remarks: s(sheet.remarks), exceptions: s(sheet.exceptions), waiverAmt: C.num(sheet.waiverAmt), signer: c.sig ? c.sig.name + ', ' + c.sig.title : '', files: filesOf(x, {}).filter(function(f){ return !f.archived; }).map(safeFile), older: arr(x.archived).length, admin: roles.admin }) }; }
   if (op === 'ok' || op === 'back') { const note = clip(b.note, 400); if (op === 'back' && note.length < 3) return { status: 400, out: { ok: false, error: 'Say what to fix — the sub sees it.' } }; const r = await decide(b.id, op === 'ok', note, who, +b.v || 0); return { status: r.ok ? 200 : r.status || 409, out: r }; }
   return null;
 }
 module.exports = { payrollNoFor: payrollNoFor, own: OWN, PRE: PRE, SPRE: SPRE, KIND: KIND, D: D, C: C, parseId: parseId, pdfId: pdfId, world: world, onFor: onFor, subsOn: subsOn, rowOn: rowOn, dbJobs: dbJobs, fullData: fullData, doc: doc, subDoc: subDoc, edit: edit, open: open, docsOf: docsOf, projectLine: projectLine, siteOf: siteOf, company: company, fileName: fileName, askSetup: askSetup, firstWeek: firstWeek, saturday: saturday, holds: holds, holdsFor: holdsFor, release: release, inked: inked, Err: Err,
-  partner: partner, forHome: forHome, staff: staff, decide: decide, onInboxDecision: onInboxDecision, obj: obj, today: today, nowIso: nowIso, logIt: logIt, _reset: function(){ WORLD = { at: 0, v: null }; } };
+  partner: partner, forHome: forHome, staff: staff, decide: decide, onInboxDecision: onInboxDecision, obj: obj, today: today, nowIso: nowIso, logIt: logIt, subRec: subRec, _reset: function(){ WORLD = { at: 0, v: null }; } };

@@ -96,6 +96,7 @@ function assignedTo(p, staff){
   const byV = function(v){ if (v && typeof v === 'object') return byE(v.email) || (clean(v.name) && !/^office$/i.test(clean(v.name)) ? userBy(staff, v.name) : null); const n = clean(v); return !n || /^office$/i.test(n) ? null : (/@/.test(n) ? byE(n) : userBy(staff, n)); };
   if (!p) return out;
   add(byV(p.pm) || byE(p.pmEmail || p.projectManagerEmail), 'pm');
+  if (!out.length) add(byV(p.apm || p.assistantPm) || byE(p.apmEmail), 'apm');   /* PORTALREPLY: no PM → the APM runs the job */
   add(byE(p.estimatorEmail) || byV(p.estimator || p.estimatorName), 'estimator');
   (Array.isArray(p.estimators) ? p.estimators : []).forEach(function(x){ add(byV(x), 'estimator'); });
   return out;
@@ -152,15 +153,16 @@ async function run(who, b){
       const before = emails.slice();
       emails = require('./away.js').redirect(emails, am);
       before.forEach(function(e){ if (am[e]) { out.away = out.away || []; out.away.push(e); } });
-      const usersAll = arr(data.users);
-      emails.forEach(function(e){ if (!nameOf[e]) { const u = usersAll.filter(function(x){ return low(x.email) === e; })[0]; nameOf[e] = clean(u && u.name) || e; whyOf[e] = 'cover'; } });
+      const usersAll = arr(data.users), lead = before.some(function(e){ return am[e] && /^(pm|apm)$/.test(whyOf[e]); });   /* PORTALREPLY: who covers for the PM runs the job meanwhile */
+      emails.forEach(function(e){ if (!nameOf[e]) { const u = usersAll.filter(function(x){ return low(x.email) === e; })[0]; nameOf[e] = clean(u && u.name) || e; whyOf[e] = portal && !lead ? 'cover-est' : 'cover'; } });
     }
   } catch (e) {}
   emails = emails.filter(function(e, i, a){ return e && e !== sender.email && a.indexOf(e) === i; });
   /* PORTALTEXT: the coded text — its own bundling (~2 min) and quiet-hours hold, so not behind the 5-minute push throttle;
      PORTALTEXT2: always called (it starts the thread's escalation clock, also when nobody is assigned) */
   let ptx = null;
-  if (portal) { try { ptx = await _D.portalText({ pid: pid, msgId: msgId, text: s(portal.text) || msg, customer: s(portal.customer), job: jobLabel(project(data, pid), pid), po: poOf(project(data, pid), data.projects), noAssign: !R.list.length, to: emails.map(function(e){ return { email: e, name: nameOf[e] || e }; }) }); } catch (e) { ptx = { ok: false, error: s(e && e.message) }; }
+  const T0 = s(portal && portal.thread);   /* PORTALREPLY: a property board / a contractor's page is its own thread (never the job's PO as its code) */
+  if (portal) { try { ptx = await _D.portalText({ pid: T0 || pid, jobPid: T0 ? pid : '', noReply: !!portal.noReply, calm: !!portal.calm, msgId: msgId, text: s(portal.text) || msg, customer: s(portal.customer), job: jobLabel(project(data, pid), pid), po: T0 ? '' : poOf(project(data, pid), data.projects), noAssign: !R.list.length, to: emails.map(function(e){ return { email: e, name: nameOf[e] || e, why: whyOf[e] || '' }; }) }); } catch (e) { ptx = { ok: false, error: s(e && e.message) }; }
     out.portalText = ptx; }
   if (!emails.length) return out;
   /* throttle: one per person per job thread per 5 minutes; a message id is never notified twice */
@@ -189,11 +191,12 @@ async function run(who, b){
   let quiet = false; if (!emergency) { try { quiet = !!(await _D.quiet(t)); } catch (e) { quiet = false; } }
   out.quiet = quiet;
   /* the phone push (held by staffpush for the 7 AM bundle inside the quiet hours) */
-  const byMore = {}; go.forEach(function(e){ const m = more[e] || 0; (byMore[m] = byMore[m] || []).push(e); });
+  const NM = require('./nomoney.js'), nm = {}; if (portal) go.forEach(function(e){ nm[e] = NM.noMoney({ email: e }, data); });   /* PORTALREPLY: a customer's words to an APM / superintendent: no dollar amounts */
+  const byMore = {}; go.forEach(function(e){ const m = (more[e] || 0) + (nm[e] ? '.0' : ''); (byMore[m] = byMore[m] || []).push(e); });
   const res = {}; go.forEach(function(e){ res[e] = { email: e, name: nameOf[e] || e, why: whyOf[e] || '', pushed: false, texted: false, held: false }; });
   for (const m of Object.keys(byMore)) {
     let P = null;
-    try { P = await _D.push(byMore[m], { title: '💬 ' + clip(head, 100), body: clip(msg, 200) + (+m ? ' (+' + m + ' more)' : ''), url: link, tag: 'jobmsg-' + pid }, { noAway: true, emergency: emergency }); } catch (e) { P = { error: s(e && e.message) }; }
+    try { P = await _D.push(byMore[m], { title: '💬 ' + clip(head, 100), body: clip(nm[byMore[m][0]] ? NM.scrub(msg) : msg, 200) + (+m ? ' (+' + m + ' more)' : ''), url: link, tag: 'jobmsg-' + pid }, { noAway: true, emergency: emergency }); } catch (e) { P = { error: s(e && e.message) }; }
     (Array.isArray(P && P.to) ? P.to : []).forEach(function(e){ if (res[low(e)]) res[low(e)].pushed = true; });
     (Array.isArray(P && P.held) ? P.held : []).forEach(function(e){ if (res[low(e)]) res[low(e)].held = true; });
     if (P && P.why) out.pushWhy = P.why;

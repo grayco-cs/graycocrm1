@@ -82,6 +82,8 @@ async function submit(event, J, body){
   if (res.result === 'locked') return { status: 409, out: { ok: false, error: 'A choice was just locked — reload the page.' } };
   J.resps = J.resps.concat(recs);
   await tellStaff(J, sid, name, at);
+  { const said = recs.filter(function(r){ return s(r.note); }).map(function(r){ return r.title + (r.area ? ' (' + r.area + ')' : '') + ', ' + r.label + ': ' + s(r.note); });   /* patch PORTALREPLY: a note on a choice is a message to the PM */
+    if (said.length) { try { await require('./portalsaid.js').said(J.p, '🎨 My choices. ' + said.join(' · '), { by: name }); } catch (e) {} } }
   return { status: 200, out: Object.assign({ saved: recs.length }, await view(J)) };
 }
 /* the ✅ Approvals card (one per job: a newer submission replaces a waiting one) + the office To-Do — staff only, never sent */

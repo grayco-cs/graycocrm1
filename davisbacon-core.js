@@ -64,8 +64,16 @@ function publicWork(job, ctx){
   w = strongWord(job.name || job.title); if (w) return { on: true, why: 'the job name says ' + w };
   return { on: false, why: 'not public work' };
 }
+/* owner 12/23: a public job that was already in the CRM when this went live is never switched on by itself (that would hold its subs' pay): the
+   office turns each one on. No date on the job: the time inside its id (PRJ + time); neither: it counts as already here. */
+var SINCE = Date.parse('2026-12-24T00:00:00Z');
+function madeAt(job){ job = job || {}; var t = Date.parse(s(job.createdAt) || s(job.created) || s(job.addedAt) || ''); if (t) return t;
+  var m = /^PRJ([0-9a-z]{8})/i.exec(s(job.id)); t = m ? parseInt(m[1], 36) : 0; return t > 1.6e12 && t < 4e12 ? t : 0; }
+function wasHere(job){ return !(madeAt(job) >= SINCE); }
 function cfgOf(job){ var d = job && job.davisBacon; return d && typeof d === 'object' ? d : {}; }
-function isOn(job, ctx){ var d = cfgOf(job); if (d.on === true || d.on === false) return { on: d.on, by: 'person', why: (d.on ? 'turned on' : 'turned off') + (s(d.by) ? ' by ' + s(d.by) : '') }; var p = publicWork(job, ctx); return { on: p.on, by: 'auto', why: p.why }; }
+function isOn(job, ctx){ var d = cfgOf(job); if (d.on === true || d.on === false) return { on: d.on, by: 'person', why: (d.on ? 'turned on' : 'turned off') + (s(d.by) ? ' by ' + s(d.by) : '') }; var p = publicWork(job, ctx);
+  if (p.on && wasHere(job)) return { on: false, by: 'ask', why: 'it looks like public work (' + p.why + '), but it was in the CRM before this started. Turn it on if this job needs certified payroll' };
+  return { on: p.on, by: 'auto', why: p.why }; }
 function classesOf(cfg){ return arr((cfg || {}).classes).filter(function(c){ return s(c.name); }).map(function(c){ var r = num(c.rate), f = num(c.fringe); return { name: s(c.name).slice(0, 80), rate: r != null && r > 0 ? r : null, fringe: f != null && f >= 0 ? f : null }; }); }
 /* what a person still has to type on the job */
 function needs(cfg){
