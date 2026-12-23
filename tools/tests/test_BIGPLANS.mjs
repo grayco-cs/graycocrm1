@@ -158,7 +158,7 @@ const top = A => A.ev(() => { const row = document.querySelector('main .gc-topro
   const mail = document.querySelector('main .gc-jobhead ._gcJobMailBtn');
   return { items, mail: mail ? box(mail) : null, up: !!row.querySelector('#gc-bp-up [data-bp-pick]'), arc: !!row.querySelector('#gc-bp-arcbtn'), edit: [...row.children].some(e => /Edit Project/.test(e.textContent)), gen: [...row.children].some(e => /Generate Proposal/.test(e.textContent)),
     cardShown: (() => { const c = document.getElementById('gc-bp-card'); return !!(c && c.offsetHeight); })(), explain: /400-page plan sets|No big plan sets|sent in 6 MB pieces/.test(document.body.innerText), vw: innerWidth, sx: document.documentElement.scrollWidth }; });
-const same = t => { const all = t.items.concat(t.mail ? [t.mail] : []), hs = all.map(x => x.h), k = x => [x.fs, x.fw, x.pad, x.rad, x.disp, x.ai].join('|');
+const same = t => { const all = t.items.concat(t.mail && t.mail.h ? [t.mail] : [])   /* JOBMORE: ✉️ E-mail is under ⋯ More now */, hs = all.map(x => x.h), k = x => [x.fs, x.fw, x.pad, x.rad, x.disp, x.ai].join('|');
   return all.length >= 5 && Math.max(...hs) - Math.min(...hs) <= 1 && all.every(x => k(x) === k(all[0])) && t.items.every(x => t.items.every(y => Math.abs(y.mid - x.mid) <= 1 || Math.abs(y.mid - x.mid) >= x.h)); };   /* on one line = the same centre */
 async function shot(A, name, sel){
   if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true });

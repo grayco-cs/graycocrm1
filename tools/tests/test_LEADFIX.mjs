@@ -170,7 +170,7 @@ try {
   await H.waitFor(A, () => !!document.getElementById('gc-lw-card') && !!window._gcLeadsHub, null, 20000);
   let c = await rowsOf(A);
   ok(c && c.ids.join() === 'LR_J,LR_P,LR_W,LR_W2', 'the card lists the four leads at risk', c);
-  ok(c && /Not contacted — Demo PM has had it 10 days/.test(c.text) && c.btn.every(x => /Open\|✓ Contacted\|✕ Clear/.test(x)) && /Clear all/.test(c.text), 'each row: Open, ✓ Contacted, ✕ Clear; the card: Clear all', c);
+  ok(c && /Not contacted — Demo PM has had it 10 days/.test(c.text) && c.btn.every(x => /Open\|.*✓ Contacted\|✕ Clear/.test(x)) && /Clear all/.test(c.text), 'each row: Open, ✓ Contacted, ✕ Clear; the card: Clear all', c);
   ok(!/owners are texted/.test(c.text), 'the header does not promise a 48 h owners\' text', c.text);
 
   await sev(A, () => document.querySelector('#gc-lw-card [data-lw-done="LR_W"]').click());

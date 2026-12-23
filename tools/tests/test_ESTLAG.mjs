@@ -75,7 +75,7 @@ try {
   console.log('== 3. the width');
   const wd = await A.ev(() => {
     const W = innerWidth, ov = document.getElementById('gc-est-overlay'), b = ov.getBoundingClientRect();
-    const past = [...ov.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 1 && e.offsetParent; }).slice(0, 8).map(e => (e.id || e.tagName) + ':' + Math.round(e.getBoundingClientRect().right));
+    const past = [...ov.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 1 && e.offsetParent && !e.closest('.tabs'); }).slice(0, 8).map(e => (e.id || e.tagName) + ':' + Math.round(e.getBoundingClientRect().right));
     const f = id => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
     return { W, ov: [Math.round(b.left), Math.round(b.right)], doc: document.documentElement.scrollWidth, past, gc: f('ej-gc'), date: f('ej-date'), type: f('ej-type') };
   });

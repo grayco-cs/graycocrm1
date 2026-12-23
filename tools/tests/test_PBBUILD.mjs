@@ -74,6 +74,7 @@ const SETS = (() => {
 async function pb(opt) {
   const A = await H.computer('pb', Object.assign({ build }, opt || {}));
   const p = A.page(); p.setDefaultTimeout(120000);
+  await p.addInitScript(() => { try { localStorage.setItem('pb.noStart', '1'); } catch (e) {} });   /* PBEASY: the start page is not what this test is about */
   await p.goto('http://app.local/planbuilder/', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project && window.PlanBuilder.plan, null, { timeout: 90000 });
   await A.ev(() => { window._gcNotify = () => Promise.resolve({ ok: true }); });

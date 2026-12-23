@@ -50,7 +50,7 @@ ok(btns.join() === 'RHAND,RSTUB', 'each paid run card has ✏️ Edit', btns);
 let nd = A.dialogs.length;
 await A.ev(() => document.querySelector('[data-redit="RHAND"]').click()); await sleep(2500);
 const cf = A.dialogs.slice(nd);
-ok(cf.some(d => /^confirm: Edit the PAID payroll run/.test(d) && /already written/.test(d)), 'confirm warns the checks were already written', cf);
+ok(cf.map(d => typeof d === 'string' ? d : d.type + ': ' + d.message).some(d => /^confirm: Edit the PAID payroll run/.test(d) && /already written/.test(d)), 'confirm warns the checks were already written', cf);
 const r1 = await A.ev(async () => { const r = (await window.__GC_PAY.runs()).find(x => x.id === 'RHAND'); return { st: r.status, from: r.reopenedFrom, h: (r.history || []).map(h => h.note), ls: r.lines.map(L => L.status) }; });
 ok(r1.st === 'pending' && r1.from === 'paid' && r1.h.some(n => /^reopened for edit by /.test(n)) && r1.ls.join() === 'pending', 'run reopened: pending, history "reopened for edit by …"', r1);
 await A.ev(() => { const b = document.querySelector('[data-open="RHAND"]'); if (b) b.click(); }); await sleep(1500);
