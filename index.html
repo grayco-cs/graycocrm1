@@ -309296,16 +309296,19 @@ function notifyPm(p, title, body, kind){   /* patch QUIETTEXT: kind ('jobstatus'
 }
 /* once per job + what: remembered on the job (awardSubNotes) */
 /* patch DUPFIX: ONE "no sub picked yet" notice per job, every missing trade in it; each trade remembered (nosel:<trade>) */
+var TOLD = {};   /* patch NOTEONCE: asked on this screen already (the save may still be on its way) */
 function noSubOnce(p, keys, pk){
-  var notes = (p && p.awardSubNotes) || {}; keys = keys.filter(function(k){ return !notes['nosel:' + k] && !QTGEN(k); }); if (!keys.length) return Promise.resolve(false);   /* patch QUIETTEXT: never a generic scope */
+  var notes = (p && p.awardSubNotes) || {}, pre = s(p && p.id) + '|nosel:', had = {}, ran = 0; keys = keys.filter(function(k){ return !notes['nosel:' + k] && !TOLD[pre + k] && !QTGEN(k); }); keys.forEach(function(k){ TOLD[pre + k] = 1; }); if (!keys.length) return Promise.resolve(false);   /* patch QUIETTEXT: never a generic scope */
   var names = keys.map(function(k){ return pk[k] || k; });
-  return saveP(s(p.id), function(q){ q.awardSubNotes = Object.assign({}, q.awardSubNotes || {}); keys.forEach(function(k){ q.awardSubNotes['nosel:' + k] = nowIso(); }); }).then(function(ok){
-    if (ok) { var n = W._gcDupFixCore ? W._gcDupFixCore.noSubNotice(p, names) : { title: s(p.name) + (/^(won|contract|signed|awarded|approved)/i.test(s(p.status)) ? ' won' : ' is active') + ' — no sub picked yet for: ' + names.join(', '), body: 'Pick one in the estimate (👷 Subs) or select a bid on the bid hub.' }; notifyPm(p, n.title, n.body, 'jobstatus'); }
+  return saveP(s(p.id), function(q){ q.awardSubNotes = Object.assign({}, q.awardSubNotes || {}); keys.forEach(function(k){ if (!q.awardSubNotes['nosel:' + k]) q.awardSubNotes['nosel:' + k] = nowIso(); else if (!ran) had[k] = 1; }); ran = 1; }).then(function(ok){
+    if (!ok) keys.forEach(function(k){ delete TOLD[pre + k]; });
+    names = keys.filter(function(k){ return !had[k]; }).map(function(k){ return pk[k] || k; });
+    if (ok && names.length) { var n = W._gcDupFixCore ? W._gcDupFixCore.noSubNotice(p, names) : { title: s(p.name) + (/^(won|contract|signed|awarded|approved)/i.test(s(p.status)) ? ' won' : ' is active') + ' — no sub picked yet for: ' + names.join(', '), body: 'Pick one in the estimate (👷 Subs) or select a bid on the bid hub.' }; notifyPm(p, n.title, n.body, 'jobstatus'); }
     return ok; });
 }
 function onceNote(p, k, title, body, kind){   /* patch AWARDLIC */
-  var notes = (p && p.awardSubNotes) || {}; if (notes[k]) return Promise.resolve(false);
-  return saveP(s(p.id), function(q){ q.awardSubNotes = Object.assign({}, q.awardSubNotes || {}); q.awardSubNotes[k] = nowIso(); }).then(function(ok){ if (ok) notifyPm(p, title, body, kind); return ok; });
+  var notes = (p && p.awardSubNotes) || {}, tk = s(p && p.id) + '|' + k, had = false, ran = 0; if (notes[k] || TOLD[tk]) return Promise.resolve(false); TOLD[tk] = 1;
+  return saveP(s(p.id), function(q){ q.awardSubNotes = Object.assign({}, q.awardSubNotes || {}); if (!q.awardSubNotes[k]) q.awardSubNotes[k] = nowIso(); else if (!ran) had = true; ran = 1; }).then(function(ok){ if (!ok) delete TOLD[tk]; if (ok && !had) notifyPm(p, title, body, kind); return ok; });
 }
 /* patch AWARDLIC: a licensed trade with no license on file is not awarded — the PM is told once; the next look after the license is on file awards it */
 function licGap(rs, trade){   /* '' = fine · else the trade's name (the CRM's own license list; one of the sub's records holding it is enough) */
