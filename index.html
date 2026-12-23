@@ -143679,7 +143679,7 @@ function createJob(id){
   function makeJob(lead, bpo){
     var kind = kindOf(lead), pid = rid('PRJ');
     var _cn = ''; try { _cn = window._gcLeadWatch && window._gcLeadWatch.custName ? s(window._gcLeadWatch.custName(lead)) : ''; } catch (_e) {}   /* patch FAKEJOB: never "GrayCo" (a website lead's lead owner) */
-    var p = stamp({ id: pid, name: lead.name, client: _cn || lead.gc || (/^gray\s*co\b/i.test(s(lead.owner)) ? '' : lead.owner) || lead.contactName || lead.name, clientPhone: lead.phone || '', clientEmail: lead.email || '', address: lead.address || '',
+    var p = stamp({ id: pid, name: lead.name, client: _cn || lead.gc || (/^gray\s*co\b/i.test(s(lead.owner)) ? '' : lead.owner) || (/^gray\s*co\b/i.test(s(lead.client)) ? '' : s(lead.client)) || lead.contactName || lead.name,   /* patch LEADCUST */ clientPhone: lead.phone || '', clientEmail: lead.email || '', address: lead.address || '',
       type: kind === 'Insurance' ? 'Insurance Claim' : kind === 'Residential' ? (lead.type || 'Roofing') : 'Commercial Reno', status: 'bidding', pm: lead.pm || '', estimator: lead.estimator || '', contract: 0, estId: '',   /* patch BIDROLE */
       startDate: '', endDate: '', scope: lead.scope || '', autoPO: bpo || freePo(lead.autoPO || lead.po || lead.poNumber) || autoPO(), subs: [],   /* LEADWATCH: the lead's own PO when it has one */ created: today(), createdAt: nowIso(), isInsurance: kind === 'Insurance',   /* patch BIDPO: the bid job's PO */
       leadId: lead.id, leadSource: srcOf(lead), bidDue: lead.bidDue || '', preBid: lead.preBid || '', bidNumber: lead.bidNumber || '', plansLinks: arr(lead.plansLinks),
@@ -222044,7 +222044,7 @@ function ensureJob(e){
   var pos = list.map(function(x){ return x && (x.autoPO || x.po); }).filter(Boolean), po = '';
   try { po = (l && W._gcBidPoSync && W._gcBidPoSync(l)) || ''; } catch (x) {}   /* patch BIDPO: a lead on the bid site → the bid job's PO */
   try { if (!po) po = W.nextPO ? W.nextPO(pos) : ''; } catch (x) {} if (!po) po = 'PO-' + Date.now().toString().slice(-6);
-  p = { id: 'PRJ' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), name: s(e.name) || s(l && (l.name || l.company)) || 'Estimate', client: s(e.client) || s(l && (l.contact || l.name)),
+  p = { id: 'PRJ' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), name: s(e.name) || s(l && (l.name || l.company)) || 'Estimate', client: s(e.client) || (l && !/^gray\s*co\b/i.test(s(l.client)) ? s(l.client) : '') || s(l && (l.contact || l.name)),   /* patch LEADCUST */
     address: s(e.address) || s(l && l.address), autoPO: po, status: 'bidding', type: W._gcJobTypeFor ? W._gcJobTypeFor({ est: e, lead: l }) : (s(e.jobType || e.type) || s(l && l.projectType)), contract: 0, estimateId: s(e.id), _lastEstId: s(e.id),
     pm: NJ.pm, estimator: NJ.estimator, estimatorDefault: !!NJ.byDefault || undefined,   /* patch DUPJOB: the estimator is never made the PM */ clientEmail: s(e.clientEmail || e.email) || s(l && l.email), clientPhone: s(e.clientPhone || e.phone) || s(l && l.phone),
     leadId: l ? l.id : '', fromLeadId: l ? l.id : '', source: 'grayco', graycoOrigin: true, created: today(), createdAt: nowIso(), createdFrom: 'estimate (ESTIN)', createdBy: meName() };
@@ -233883,7 +233883,7 @@ function ensureJob(e){
   var l = leadOf(e), pos = projects().map(function(x){ return x && (x.autoPO || x.po); }).filter(Boolean), po = '';
   try { po = (l && W._gcBidPoSync && W._gcBidPoSync(l)) || ''; } catch (x) {}   /* patch BIDPO: a lead on the bid site → the bid job's PO */
   try { if (!po) po = W.nextPO ? W.nextPO(pos) : ''; } catch (x) {} if (!po) po = 'PO-' + Date.now().toString().slice(-6);
-  p = { id: 'PRJ' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), name: s(e.name) || s(l && l.name) || 'Estimate', client: s(e.client) || s(l && (l.contactName || l.name)),
+  p = { id: 'PRJ' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), name: s(e.name) || s(l && l.name) || 'Estimate', client: s(e.client) || (l && !/^gray\s*co\b/i.test(s(l.client)) ? s(l.client) : '') || s(l && (l.contactName || l.name)),   /* patch LEADCUST */
     address: s(e.address) || s(l && l.address), autoPO: po, status: 'bidding', type: W._gcJobTypeFor ? W._gcJobTypeFor({ est: e, lead: l }) : (s(e.jobType) || s(l && l.projectType)), contract: 0, estimateId: s(e.id), _lastEstId: s(e.id),
     pm: W._gcNewJobPeople ? W._gcNewJobPeople(e, l).pm : (s(e.pm) || s(l && l.pm)), estimator: W._gcNewJobPeople ? W._gcNewJobPeople(e, l).estimator : '', clientEmail: s(e.clientEmail || e.email) || s(l && l.email), clientPhone: s(e.clientPhone) || s(l && l.phone), leadId: l ? l.id : '', fromLeadId: l ? l.id : '',
     customerId: s(l && l.customerId) || s(e.customerId), source: 'grayco', graycoOrigin: true, created: today(), createdAt: nowIso(), createdFrom: 'estimate (📤 Send estimate)', createdBy: meName() };   /* SENDEST2 */

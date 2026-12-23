@@ -603,7 +603,7 @@ function ensureJob(e){
   var p = jobOf(e); if (p) return p;
   var l = leadOf(e), pos = projects().map(function(x){ return x && (x.autoPO || x.po); }).filter(Boolean), po = '';
   try { po = W.nextPO ? W.nextPO(pos) : ''; } catch (x) {} if (!po) po = 'PO-' + Date.now().toString().slice(-6);
-  p = { id: 'PRJ' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), name: s(e.name) || s(l && l.name) || 'Estimate', client: s(e.client) || s(l && (l.contactName || l.name)),
+  p = { id: 'PRJ' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), name: s(e.name) || s(l && l.name) || 'Estimate', client: s(e.client) || (l && !/^gray\s*co\b/i.test(s(l.client)) ? s(l.client) : '') || s(l && (l.contactName || l.name)),   /* patch LEADCUST */
     address: s(e.address) || s(l && l.address), autoPO: po, status: 'bidding', type: s(e.jobType) || s(l && l.projectType) || 'Construction', contract: 0, estimateId: s(e.id), _lastEstId: s(e.id),
     pm: s(e.pm) || s(l && l.pm), clientEmail: s(e.clientEmail || e.email) || s(l && l.email), clientPhone: s(e.clientPhone) || s(l && l.phone), leadId: l ? l.id : '', fromLeadId: l ? l.id : '',
     customerId: s(l && l.customerId), source: 'grayco', graycoOrigin: true, created: today(), createdAt: nowIso(), createdFrom: 'estimate (📤 Send estimate)', createdBy: meName() };
