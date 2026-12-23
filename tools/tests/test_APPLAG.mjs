@@ -149,10 +149,9 @@ try {
 
   /* 1. My Approvals from the Field bar */
   const pn0 = await c.ev(() => performance.now());
-  await c.ev(() => { const P = window.__al; P.seen = 0; P.t0 = performance.now(); const iv = setInterval(() => { const k = [...document.querySelectorAll('body > div')].filter(x => x.offsetWidth && x.querySelector('#_paExp, ._eaApprove') && /My Approvals/.test(x.textContent || '') && getComputedStyle(x).visibility !== 'hidden'); for (let i = k.length - 1; i >= 0; i--) { { P.seen = Math.max(1, performance.now() - P.t0); clearInterval(iv); return; } } }, 25); });
   const bb = await c.ev(() => { const b = document.querySelector('#gc-fh-tabs button[data-t="appr"]'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await p.touchscreen.tap(bb.x, bb.y);
-  let seen = 0; for (let i = 0; i < 60 && !seen; i++) { await sleep(250); seen = await c.ev(() => window.__al.seen); }
+  let seen = 0; const tT = Date.now(); while (!seen && Date.now() - tT < 15000) { if (await c.ev(() => { const b = document.querySelector('#_paExp'); if (!b || !b.offsetParent) return false; const q = b.closest('body > *'); return !!q && /My Approvals/.test(q.textContent || ''); })) seen = Date.now() - tT; else await sleep(100); }   /* timed from here: the CRM slows an in-page timer down */
   await sleep(1500);
   const ltOpen = await c.ev(t => window.__al.lt.filter(x => x[0] >= t).map(x => x[1]), pn0);
   console.log('    My Approvals: ' + JSON.stringify({ ms: Math.round(seen), longTasks: ltOpen }));

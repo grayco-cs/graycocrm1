@@ -380,6 +380,19 @@ try {
       await A.ev(id => { window._gcLeadsHub.open(id); }, L.id).catch(() => {});
       await waitFor(A, () => !!document.querySelector('#gcl-drawer [data-d="startest"]'), null, 15000);
       await A.ev(() => document.querySelector('#gcl-drawer [data-d="startest"]').click()).catch(() => {});
+      /* the simple estimate form (12/22): typed and saved the way a person does; the full builder below when that is what opens */
+      const which = await waitFor(A, () => document.querySelector('#gc-qe .in') ? 'qe' : ((document.getElementById('est-summary') || {}).offsetParent ? 'full' : null), null, 30000);
+      if (which === 'qe') {
+        const P = A.page(); let r = '';
+        try {
+          await P.click('#gc-qe [data-qe-st="q-blank"]'); await sleep(300); await P.fill('#gc-qe [data-qe-tr="0"]', 'Carpentry');
+          if (!(await P.$('#gc-qe [data-qe-lt="0:0"]'))) await P.click('#gc-qe [data-qe="edit"][data-k="0:0"]');
+          await P.fill('#gc-qe [data-qe-lt="0:0"]', nm); await P.click('#gc-qe [data-qe=save]');
+          r = await waitFor(A, () => { const m = (document.querySelector('#gc-qe [data-qe-msg]') || {}).textContent || ''; return /Saved ✓/.test(m) ? m : null; }, null, 15000) || 'no "Saved ✓"';
+        } catch (e) { r = 'err ' + String(e).slice(0, 200); }
+        EXPECT.push({ id: 'D1.' + p.key + '.est', what: p.name + ': estimate saved on his lead', key: 'estimates', f: x => J(x).indexOf(nm) >= 0 && !x._isDraft, path: 'Quick estimate 💾 Save → estimates list (tools/quickest_tail.js)' });
+        return [p.key, r];
+      }
       const open = await waitFor(A, () => { const sm = document.getElementById('est-summary'); return sm && sm.offsetParent && typeof lines !== 'undefined' ? true : null; }, null, 30000);
       const r = !open ? 'builder did not open' : await A.ev(async nm => { lines.push({ id: 'mpm1', cat: 'Carpentry', desc: 'Sample boards', qty: 1, unit: 'lump sum', cost: 900, type: 'sub' }); try { renderLines(); } catch (e) {} const n = document.getElementById('ej-name'); if (n) n.value = nm;
         askSave(); await new Promise(z => setTimeout(z, 700)); const m = document.getElementById('save-modal'); const b = m && [...m.querySelectorAll('button')].find(b => /💾 Save$|^Save$|Update existing/.test(b.innerText.trim())); if (b) b.click(); return b ? b.innerText.trim() : 'no save button'; }, nm).catch(e => 'err ' + e);
@@ -409,6 +422,7 @@ try {
     const race = [CTX.adm1 && CTX.adm1.ev(([id, to]) => window.GCLeadOriginUI.assign(id, to), [LX.id, PMS[3].name]).catch(e => 'err ' + e), CTX.office && CTX.office.ev(([id, to]) => window.GCLeadOriginUI.assign(id, to), [LX.id, PMS[4].name]).catch(e => 'err ' + e)];
     const t0 = Date.now();
     const res = await Promise.all([Promise.all(work), Promise.all(estWork), Promise.all(same), Promise.all(race)]);
+    num('D0e', 'the estimators: ' + J(res[1]), '');
     num('D0', 'the simultaneous edits were made in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s', J(res).slice(0, 600));
     /* 5. an older copy: PM Three's phone goes offline, edits his job's note; meanwhile the admin changes the same job's status */
     const J3 = jobOf(PMS[2]);
