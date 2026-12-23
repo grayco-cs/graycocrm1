@@ -51,6 +51,8 @@ try {
   const s1 = await p('SUBD', { op: 'save', id: ID, rev: 0, sheet: sheet({ fringe: '' }) }), sBad = await p('SUBD', { op: 'save', id: ID, rev: 1, sheet: sheet({ workers: [Object.assign({}, w1, { last4: '123-45-6789' })] }) });
   ok(s1.ok && s1.rev === 1 && sBad.status === 400 && !JSON.stringify(get('gc_davis:PDB') || W.TABLES.gc_lead_inbox_kv || '').includes('123-45-6789'), 'the draft is saved; nine digits are refused and not written', [s1, sBad]);
   const cf = await p('SUBD', { op: 'save', id: ID, rev: 0, sheet: sheet() }); ok(cf.conflict === true && cf.rev === 1 && cf.sheet.workers[0].name === 'Worker One', 'an old phone does not overwrite newer typing', cf);
+  { const sv = (dev, at, rev, fringe) => p('SUBD', { op: 'save', id: ID, rev, dev, at, sheet: sheet({ fringe }) }); const a1 = await sv('phoneA', 100, 1, 'plan'), a2 = await sv('phoneA', 200, 1, 'cash'), late = await sv('phoneA', 150, 1, 'plan'), other = await sv('phoneB', 300, 1, 'plan'), now = (await DB.doc('PDB')).packets['SUBD|2026-12-19'];
+    ok(a1.ok && a2.ok && late.ok && other.conflict === true && now.draft.fringe === 'cash', 'the page closed while a save was on its way: the same phone’s newest typing wins, a late old one is ignored, another phone still asks', [a1, a2, late, other]); }
   await p('SUBD', { op: 'save', id: ID2, rev: 0, sheet: sheet({ workers: [Object.assign({}, w1, { hrs: ['', '', '', '', '', '6', ''] })] }) });
 
   console.log('3. what can’t be signed');

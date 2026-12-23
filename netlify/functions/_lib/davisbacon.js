@@ -106,7 +106,7 @@ function checkCtx(R, sub, sheet){ return { cfg: R.cfg, others: R.others, pid: R.
 function outPacket(R, sub){
   const pk = R.pk, sheet = C.cleanSheet(pk.draft || (pk.cur && pk.cur.sheet) || {}); if (!sheet.payrollNo) sheet.payrollNo = String(payrollNoFor(R.d, pk.subId, pk.week));
   const last = obj(R.sd.last); if (!sheet.address) sheet.address = subAddress(sub) || s(last.address); if (!sheet.signer) sheet.signer = s(last.signer) || s(sub.contact || sub.contactName || sub.ownerName); if (!sheet.title) sheet.title = s(last.title) || 'Owner';
-  return { ok: true, id: pk.id, status: pk.status, week: pk.week, days: C.weekDays(pk.week), today: today(), rev: pk.rev || 0, note: pk.review && !pk.review.ok ? s(pk.review.note) : '', company: s(sub.company || sub.name), prime: PDF().LEGAL, project: projectLine(R.p), po: s(R.p.autoPO || R.p.po),
+  return { ok: true, id: pk.id, status: pk.status, week: pk.week, days: C.weekDays(pk.week), today: today(), rev: pk.rev || 0, dev: s(pk.dev), note: pk.review && !pk.review.ok ? s(pk.review.note) : '', company: s(sub.company || sub.name), prime: PDF().LEGAL, project: projectLine(R.p), po: s(R.p.autoPO || R.p.po),
     cfg: { contractNo: R.cfg.contractNo, wdNo: R.cfg.wdNo, classes: R.cfg.classes }, sheet: sheet, others: R.others, pid: R.q.pid, acks: Object.keys(acksFor(R.sd, R.cfg.wdNo)), lastWorkers: C.carryWorkers(last.workers), last: { fringe: s(last.fringe), plan: s(last.plan) },
     uploads: arr(pk.uploads).map(function(f){ return { name: f.name }; }), signedAt: pk.cur ? s(pk.cur.at) : '', v: pk.cur ? pk.cur.v : 0, released: !!pk.released };
 }
@@ -164,8 +164,9 @@ async function partner(ctx, b, deps){
   if (!open_) throw Err(409, pk.status === 'ok' ? 'The office already OK’d this week.' : 'You already signed this week. Call the office to change it.', { code: 'closed' });
   if (op === 'save') {
     guardSsn(b.sheet); const sheet = C.cleanSheet(b.sheet), out = {};
-    await edit(R.q.pid, function(v){ const x = v.packets[k]; if (!x || /^(signed|ok)$/.test(x.status)) { out.closed = true; return undefined; } if (b.force !== true && (x.rev || 0) !== (+b.rev || 0)) { out.conflict = true; out.rev = x.rev || 0; out.sheet = x.draft || null; return undefined; }
-      x.draft = sheet; x.rev = (x.rev || 0) + 1; x.draftAt = nowIso(); if (x.status === 'open' || x.status === 'nowork') { x.status = 'draft'; delete x.nowork; } out.rev = x.rev; return 1; });
+    await edit(R.q.pid, function(v){ const x = v.packets[k]; if (!x || /^(signed|ok)$/.test(x.status)) { out.closed = true; return undefined; } const mine = !!s(b.dev) && s(x.dev) === clip(b.dev, 40); if (mine && +b.at && +b.at < (x.devAt || 0)) { out.rev = x.rev || 0; return undefined; }   /* the same phone's older save that arrived late */
+      if (b.force !== true && !mine && (x.rev || 0) !== (+b.rev || 0)) { out.conflict = true; out.rev = x.rev || 0; out.sheet = x.draft || null; return undefined; }
+      x.draft = sheet; x.rev = (x.rev || 0) + 1; x.draftAt = nowIso(); x.dev = clip(b.dev, 40); x.devAt = +b.at || 0; if (x.status === 'open' || x.status === 'nowork') { x.status = 'draft'; delete x.nowork; } out.rev = x.rev; return 1; });
     if (out.closed) throw Err(409, 'You already signed this week.', { code: 'closed' });
     if (out.conflict) return { ok: false, conflict: true, rev: out.rev, sheet: C.cleanSheet(out.sheet || {}), error: 'This payroll was changed on another phone.' };
     return { ok: true, rev: out.rev };

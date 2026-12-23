@@ -14,17 +14,18 @@ put('subs', get('subs').concat([SUB])); W.resetCaches();
 await DB.open('PDB', { id: 'SUBD', name: SUB.name }, '2026-12-19', 'test');
 const SESSION = W.tok(), LINK = W.tok(); W.TABLES.gc_portal_session = W.TABLES.gc_portal_session || []; W.TABLES.gc_sub_link = W.TABLES.gc_sub_link || [];
 W.TABLES.gc_sub_link.push({ token: LINK, sub_id: 'SUBD', revoked: false, created_at: new Date().toISOString() });
-W.TABLES.gc_portal_session.push({ id: W.sha(SESSION), kind: 'partner', sub_id: 'SUBD', links: [LINK], revoked: false, expires_at: new Date(Date.now() + 864e5).toISOString(), last_seen_at: new Date().toISOString() });
+W.TABLES.gc_portal_session.push({ id: W.sha(SESSION), kind: 'partner', sub_id: 'SUBD', links: [LINK], revoked: false, expires_at: '2027-03-01T00:00:00Z', last_seen_at: new Date().toISOString() });
 { const h = await W.handlerCall('portal-access', { action: 'p-home' }, { 'x-portal-session': SESSION }); console.log('  home answers', h.status, JSON.stringify((h.data || {}).davis || h.data).slice(0, 300)); }
 if (process.env.DRY) process.exit(0);
 const srv = await W.startServer(), br = await W.launch();
 try {
   const ctx = await W.context(br, 'phone', { clock: true }); await ctx.addInitScript(([s]) => { try { localStorage.setItem('gc_portal_s', s); if (!localStorage.getItem('gc_lang')) localStorage.setItem('gc_lang', 'en'); } catch (e) {} }, [SESSION]);
   const pg = await ctx.newPage(), errs = []; pg.on('pageerror', e => errs.push(String(e))); const shot = async n => { if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, n + '.png') }); };
+  const nn = async p => { try { await p.locator('button', { hasText: /^(Not now|Ahora no)$/ }).first().click({ timeout: 5000 }); } catch (e) {} };   /* the "put it on your home screen" card: Not now, like a person */
   const T = () => pg.evaluate(() => document.body.innerText);
   const draw = async (sel, k) => { await pg.locator(sel).scrollIntoViewIfNeeded(); await sleep(250); const b = await pg.locator(sel).boundingBox(); await pg.mouse.move(b.x + 20, b.y + b.height / 2); await pg.mouse.down(); for (let i = 1; i < 14; i++) await pg.mouse.move(b.x + 20 + i * 16, b.y + b.height / 2 + (i % 2 ? 1 : -1) * (12 + k * 4)); await pg.mouse.up(); };
   await pg.goto(srv.ORIGIN + '/', { waitUntil: 'domcontentloaded' });
-  try { await pg.waitForSelector('[data-db-open]', { timeout: 40000 }); } catch (e) { console.log('  page:', (await T()).slice(0, 400).replace(/\n/g, ' | '), JSON.stringify(errs), JSON.stringify(srv.LOG.filter(x => x.status !== 200 || x.action || /davis|portal-app/.test(x.path)).slice(-14))); await shot('sub_fail'); throw e; } const home = await T();
+  try { await pg.waitForSelector('[data-db-open]', { timeout: 40000 }); } catch (e) { console.log('  page:', (await T()).slice(0, 400).replace(/\n/g, ' | '), JSON.stringify(errs), JSON.stringify(srv.LOG.filter(x => x.status !== 200 || x.action || /davis|portal-app/.test(x.path)).slice(-14))); await shot('sub_fail'); throw e; } await nn(pg); const home = await T();
   ok(/Certified payroll/.test(home) && /Week ending 12\/19\/2026/.test(home) && !/Secret/.test(await pg.evaluate(() => (document.querySelector('[data-davis]') || {}).innerText || '')), 'Home shows the week to fill out, by address (no customer name)'); await shot('sub_1_home');
   await pg.click('[data-db-open]'); await pg.waitForSelector('[data-db-add]', { timeout: 15000 }); let t = await T();
   ok(/Demo Paint LLC/.test(t) && /DEMO-77/.test(t) && /WD-DEMO-1/.test(t) && await pg.inputValue('[data-s=address]') === SUB.address && await pg.locator('[data-worker]').count() === 0, 'company, contract, wage determination and address are filled in; no worker is'); await shot('sub_2_form_blank');
@@ -34,7 +35,7 @@ try {
   t = await T(); ok(/below the required \$24\.00/.test(t) && !(await pg.isVisible('[data-db-send]')), 'a rate under rate + fringe: it says so and there is no Sign button'); await shot('sub_3_worker_below_rate');
   await pg.fill('[data-w=rate]', '26'); await pg.fill('[data-w=fica]', '91.49'); t = await T(); ok(/44 hours · 4 overtime · Gross \$1,196\.00 · Net \$1,104\.51/.test(t.replace(/\s+/g, ' ')), 'hours, overtime, gross and net are worked out', t.match(/44 hours[^\n]*/));
   /* the phone dies: reopen, everything is there */
-  await sleep(200); await pg.reload({ waitUntil: 'domcontentloaded' }); await pg.waitForSelector('[data-db-open]', { timeout: 40000 }); await pg.click('[data-db-open]'); await pg.waitForSelector('[data-worker]', { timeout: 15000 });
+  await sleep(200); await pg.reload({ waitUntil: 'domcontentloaded' }); await pg.waitForSelector('[data-db-open]', { timeout: 40000 }); await pg.click('[data-db-open]'); try { await pg.waitForSelector('[data-worker]', { timeout: 30000 }); } catch (e) { console.log('  reopened:', (await T()).slice(0, 700).replace(/\n/g, ' | '), JSON.stringify(srv.LOG.slice(-8))); await shot('sub_fail'); throw e; }
   ok(await pg.inputValue('[data-w=name]') === 'Worker One' && await pg.inputValue('[data-h="4"]') === '11' && await pg.inputValue('[data-w=rate]') === '26', 'closing the page a moment after typing loses nothing');
   /* no signal */
   await ctx.setOffline(true); await pg.fill('[data-s=waiverAmt]', '1500'); await sleep(2600); ok(/Saved on this phone/.test(await T()), 'no signal: saved on the phone'); await ctx.setOffline(false); await sleep(2500);
@@ -46,7 +47,7 @@ try {
   ok((get('gc_appr_cards') || []).filter(c => c.kind === 'davis_bacon').length === 1, 'the office gets one notice');
   /* next week: last week's workers, in Spanish */
   W.setAt('2026-12-26T16:00:00Z'); await DB.open('PDB', { id: 'SUBD', name: SUB.name }, '2026-12-26', 'test'); const ctx2 = await W.context(br, 'phone', { clock: true }); await ctx2.addInitScript(([s]) => { localStorage.setItem('gc_portal_s', s); localStorage.setItem('gc_lang', 'es'); }, [SESSION]); const p2 = await ctx2.newPage();
-  await p2.goto(srv.ORIGIN + '/', { waitUntil: 'domcontentloaded' }); await p2.waitForSelector('[data-db-open]', { timeout: 40000 }); await p2.click('[data-db-open]'); await p2.waitForSelector('[data-db-last]', { timeout: 15000 }); await p2.click('[data-db-last]');
+  await p2.goto(srv.ORIGIN + '/', { waitUntil: 'domcontentloaded' }); try { await p2.waitForSelector('[data-db-open]', { timeout: 60000 }); } catch (e) { console.log('  page 2:', (await p2.evaluate(() => document.body.innerText)).slice(0, 500).replace(/\n/g, ' | '), JSON.stringify(srv.LOG.slice(-10))); throw e; } await nn(p2); await p2.click('[data-db-open]'); await p2.waitForSelector('[data-db-last]', { timeout: 15000 }); await p2.click('[data-db-last]');
   ok(await p2.inputValue('[data-w=name]') === 'Worker One' && await p2.inputValue('[data-h="1"]') === '' && await p2.inputValue('[data-w=rate]') === '26' && /Todavía falta/.test(await p2.evaluate(() => document.body.innerText)), '“Usar los trabajadores de la semana pasada”: names and rate, hours blank, in Spanish'); if (SHOTS) await p2.screenshot({ path: path.join(SHOTS, 'sub_7_spanish_last_week.png') });
   ok(errs.length === 0, 'no page errors', errs);
 } catch (e) { ok(false, 'ran to the end', String(e && e.stack || e).slice(0, 500)); } finally { await br.close(); await srv.close(); }

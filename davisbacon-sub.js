@@ -50,13 +50,15 @@ window.GCDavisSub = function(E){
 
   /* ── one week ── */
   function key(id){ return 'gc_db_' + id; }
+  /* this phone's own mark: its newer typing is never taken for “another phone” (the page closed while a save was on its way) */
+  function dev(){ var k = 'gc_db_dev', v = ''; try { v = localStorage.getItem(k) || ''; if (!v) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 12); localStorage.setItem(k, v); } } catch (e) {} return v; }
   function local(id){ try { return JSON.parse(localStorage.getItem(key(id)) || 'null'); } catch (e) { return null; } }
   function open(id){
     css(); var body = h('div', { class: 'dbs' }, [h('div', { class: 'muted', text: '…' })]), sh = E.sheet(t('title'), [body]);
     E.api('p-db', { op: 'get', id: id }).then(function(r){ start(r, false); }, function(e){ var L = local(id); if (L && L.pk && !(e.data && e.data.error)) return start(L.pk, true); body.replaceChildren(h('div', { class: 'dbs-note', text: e.message })); });
     function start(pk, off){
       var L = local(id);
-      if (L && L.dirty && !off && L.rev !== pk.rev && /^(open|draft|back)$/.test(pk.status)) { body.replaceChildren(h('div', { class: 'dbs-note', text: t('other2') }), btn(t('keep'), function(){ pk.sheet = L.sheet; form(sh, body, pk, true, off); }, 'gold'), btn(t('take'), function(){ form(sh, body, pk, false, off); })); return; }
+      if (L && L.dirty && !off && L.rev !== pk.rev && !(pk.dev && pk.dev === dev()) && /^(open|draft|back)$/.test(pk.status)) { body.replaceChildren(h('div', { class: 'dbs-note', text: t('other2') }), btn(t('keep'), function(){ pk.sheet = L.sheet; form(sh, body, pk, true, off); }, 'gold'), btn(t('take'), function(){ form(sh, body, pk, false, off); })); return; }
       if (L && L.dirty) pk.sheet = L.sheet; form(sh, body, pk, !!(L && L.dirty), off);
     }
   }
@@ -68,7 +70,7 @@ window.GCDavisSub = function(E){
     function push(force){
       clearTimeout(tm); if (!dirty || locked || closed) return Promise.resolve(true); if (busySave) return busySave.then(function(){ return push(); });
       var sent = JSON.stringify(S);
-      busySave = E.api('p-db', { op: 'save', id: id, rev: rev, sheet: JSON.parse(sent), force: force === true || undefined }).then(function(r){ busySave = null; rev = r.rev; keep(JSON.stringify(S) !== sent); state.textContent = t('saved'); return dirty ? push() : true; }, function(e){ busySave = null; var d = e.data || {};
+      busySave = E.api('p-db', { op: 'save', id: id, rev: rev, dev: dev(), at: Date.now(), sheet: JSON.parse(sent), force: force === true || undefined }).then(function(r){ busySave = null; rev = r.rev; keep(JSON.stringify(S) !== sent); state.textContent = t('saved'); return dirty ? push() : true; }, function(e){ busySave = null; var d = e.data || {};
         if (d.conflict) { conflict(d); return false; } if (d.error) { state.textContent = d.error; return false; } state.textContent = t('offline'); return false; });
       return busySave;
     }
@@ -94,7 +96,7 @@ window.GCDavisSub = function(E){
       if (w.cls && !C.required(pk.cfg.classes, w.cls)) w.cls = ''; sel.value = w.cls; sel.addEventListener('change', function(){ w.cls = sel.value; changed(); });
       [['w2', 'w2'], ['1099', 'n1099'], ['owner', 'owner']].forEach(function(k){ seg.appendChild(h('button', { type: 'button', 'data-kind': k[0], 'aria-pressed': w.kind === k[0] ? 'true' : 'false', text: t(k[1]), on: { click: function(){ w.kind = k[0]; if (k[0] !== 'w2') w.exempt = ''; Array.prototype.forEach.call(seg.children, function(b){ b.setAttribute('aria-pressed', b.getAttribute('data-kind') === k[0] ? 'true' : 'false'); }); exF.style.display = k[0] === 'w2' ? '' : 'none'; changed(); } } })); });
       exF = E.field(t('exempt'), inp(w.exempt, function(v){ w.exempt = v; }, { inputmode: 'numeric', 'data-w': 'exempt' })); if (w.kind !== 'w2') exF.style.display = 'none';
-      var l4 = inp(w.last4, function(v, el){ var d = v.replace(/\D/g, ''); if (d.length > 4) { el.value = ''; w.last4 = ''; err4.textContent = t('last4Bad'); } else { if (d !== v) el.value = d; w.last4 = d; err4.textContent = ''; } }, { inputmode: 'numeric', 'data-w': 'last4', placeholder: '0000' });
+      var l4 = inp(w.last4, function(v, el){ var d = v.replace(/\D/g, ''); if (d.length > 4) { el.value = ''; w.last4 = ''; err4.textContent = t('last4Bad'); } else { if (d !== v) el.value = d; w.last4 = d; } }, { inputmode: 'numeric', 'data-w': 'last4', placeholder: '0000' });
       var db = btn('', function(){ db3(w); }, 'gold', { 'data-db-db3': '1' }), dl = DAYS[es() ? 'es' : 'en'];
       var el = h('div', { class: 'dbs-w', 'data-worker': String(i) }, [E.field(t('name'), inp(w.name, function(v){ w.name = v; }, { 'data-w': 'name' })), h('div', { class: 'dbs-2' }, [h('div', null, [E.field(t('last4'), l4), err4]), exF]), h('div', { class: 'fld' }, [h('span', { text: t('kind') }), seg]),
         E.field(t('cls'), sel), h('div', null, [E.field(t('rate'), inp(w.rate, function(v){ w.rate = v; }, { inputmode: 'decimal', 'data-w': 'rate' })), hint]),
