@@ -88213,7 +88213,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     document.body.appendChild(b);
     if(window._gcMakeDraggable) window._gcMakeDraggable(b, 'gc_pos_fieldhub');
   }
-  setInterval(addFieldHub,15000); setTimeout(addFieldHub, 700);
+  setInterval(addFieldHub,15000); setTimeout(addFieldHub, 700); window._gcAddFieldHub = addFieldHub;   /* patch MENUBTN: the phone Home asks too */
   console.log('[GC] Field-mode diamond button loaded.');
 })();
 </script>
@@ -224295,7 +224295,7 @@ function openHome(){
   var ov = keep;
   if (!ov) { ov = D.createElement('div'); ov.id = '_gcJobPick'; ov.className = 'gc-fh'; D.body.appendChild(ov);
     ov.addEventListener('click', onClick); pressWire(ov); }   /* patch FIELDTAP */
-  lastSig = ''; render(true); tabs(); setOn(); pullFset();
+  lastSig = ''; render(true); tabs(); setOn(); pullFset(); try { if (W._gcAddFieldHub) W._gcAddFieldHub(); } catch (e) {}   /* patch MENUBTN */
   return ov;
 }
 function closeHome(){ var el = D.getElementById('_gcJobPick'); if (el && el.classList.contains('gc-fh')) el.remove(); }
