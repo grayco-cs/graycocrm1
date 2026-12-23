@@ -313551,7 +313551,8 @@ function put(est){
   if (!done) { try { Promise.resolve(W.idbGet ? W.idbGet('estimates') : null).then(function(v){ var a = rep(arr(v)); try { W.idbSet('estimates', a); } catch (e) {} try { if (W._gcApplySync) W._gcApplySync('estimates', a); } catch (e) {} try { if (W._supaUpsert) W._supaUpsert('estimates', a); } catch (e) {} }); } catch (e) { warn(e); } }
   S.saves++; return est;
 }
-function seen(id, ms){ var t0 = Date.now(); return new Promise(function(res){ (function go(){ if (estById(id)) return res(true); if (Date.now() - t0 > (ms || 6000)) return res(false); later(go, 150); })(); }); }
+/* the very save just made is in the list (an estimate that is being edited is there already: its id alone says nothing) */
+function seen(e, ms){ var t0 = Date.now(), at = s(e.updatedAt); return new Promise(function(res){ (function go(){ var x = estById(e.id); if (x && (x === e || !at || s(x.updatedAt) >= at)) return res(true); if (Date.now() - t0 > (ms || 6000)) return res(false); later(go, 150); })(); }); }
 function ready(forSend, forPv){
   var st = S.cur;
   if (!st.pid && !st.leadId && !(st.nc.on && s(st.nc.name))) return 'Pick the job or lead first (or ＋ New customer and type the name).';
@@ -313572,7 +313573,7 @@ function save(mode){
   st.editing = {}; autoPrice(st);
   var e = build(mode); if (st.__lbLog && st.__lbLog.at) { e.lowBidLog = arr(e.lowBidLog).concat([st.__lbLog]).slice(-50); st.__lbLog = null; }   /* patch LOWBID */
   put(e); st.id = e.id; st.dirty = false;
-  return seen(e.id).then(function(ok){
+  return seen(e).then(function(ok){
     if (!ok) { status('Not saved — try 💾 Save again.', 'warn'); return null; }
     return remember(st).then(function(n){ if (S.cur !== st) return e; if (n) e.quick.sections = build(mode).quick.sections;
     var kp = n ? ' · ' + n + ' price' + (n === 1 ? '' : 's') + ' kept in the price list' : '';
