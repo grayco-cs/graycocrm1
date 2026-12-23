@@ -41,12 +41,12 @@ function ask(x, then, cancel, hold){
   var o = D.createElement('div'); o.id = 'gc-cg-ov'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'Phone or e-mail first');
   o.style.cssText = 'position:fixed;inset:0;z-index:2147483300;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;font:14px Inter,Arial,sans-serif';
   o.innerHTML = '<div style="background:#fff;color:#0f172a;border-radius:14px;max-width:420px;width:100%;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.3)">'
-    + '<div style="font-weight:800;font-size:17px;margin-bottom:4px">📇 Add the customer\'s phone or e-mail first</div>'
+    + '<div style="font-weight:800;font-size:17px;margin-bottom:4px">📇 Add a phone or e-mail first</div>'
     + '<div style="color:#475569;margin-bottom:8px"><b>' + esc(p.name || p.client || 'This job') + '</b> has no phone or e-mail. A job can\'t move forward without one — one is enough.</div>'
     + '<label style="display:block;font-weight:600">Phone<input data-cg="ph" type="tel" inputmode="tel" autocomplete="off" value="' + esc(ph0) + '" style="' + I + '"></label>'
     + '<label style="display:block;font-weight:600;margin-top:8px">or e-mail<input data-cg="em" type="email" autocomplete="off" value="' + esc(em0) + '" style="' + I + '"></label>'
     + '<div data-cg="err" role="alert" style="color:#b91c1c;font-size:12.5px;min-height:16px;margin-top:6px"></div>'
-    + '<div style="display:flex;gap:8px;margin-top:6px"><button type="button" data-cg="ok" style="flex:1;min-height:44px;border:0;border-radius:10px;background:#241968;color:#fff;font:700 15px Inter,Arial,sans-serif;cursor:pointer">Save and go on</button>'
+    + '<div style="display:flex;gap:8px;margin-top:6px"><button type="button" data-cg="ok" style="flex:1;min-height:44px;border:0;border-radius:10px;background:#15803d;color:#fff;font:700 15px Inter,Arial,sans-serif;cursor:pointer">Save and go on</button>'
     + '<button type="button" data-cg="x" style="min-height:44px;padding:0 14px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;cursor:pointer">Cancel</button></div></div>';
   D.body.appendChild(o);
   var q = function(k){ return o.querySelector('[data-cg="' + k + '"]'); }, busy = false;

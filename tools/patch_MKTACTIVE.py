@@ -17,6 +17,12 @@ A = "  { id: 'mmt_todo', ic: '✅', l: 'My To-Do', sec: 'mytodo', also: [] },\n"
 t = ed(t, A, A + "  { id: 'mmt_active', ic: '📍', l: 'Active jobs', sec: 'mmactive', also: [] },   /* patch MKTACTIVE (owner 12/23) */\n  { id: 'mmt_photos', ic: '📸', l: 'GrayCo Photos', sec: 'mmphotos', also: [] },\n", 'tabs')
 t = ed(t, "'Marketing Manager': ['marketing', 'mmt_todo', 'mmt_leads',", "'Marketing Manager': ['marketing', 'mmt_todo', 'mmt_active', 'mmt_photos', 'mmt_leads',", 'menu')
 t = ed(t, 'case"mmt_team":case"mmt_ideas":', 'case"mmt_team":case"mmt_active":case"mmt_photos":case"mmt_ideas":', 'router')
+t = ed(t, "  mkt:    { tiles: ['marketing', 'photos', 'msgs', 'todo'], sections: ['approvals', 'todos'] },", "  mkt:    { tiles: ['mkactive', 'photos', 'marketing', 'msgs'], sections: ['approvals', 'todos'] },   /* patch MKTACTIVE: his active jobs first; his To-Do is in Marketing */", 'home tiles')
+t = ed(t, "marketing: ['📣', 'Marketing', ''], viewas:", "marketing: ['📣', 'Marketing', ''], mkactive: ['📍', 'Active jobs', ''], viewas:", 'tile')
+t = ed(t, "  if (k === 'marketing') { closeHome(); if (W._setView) W._setView('marketing'); return; }\n", "  if (k === 'marketing') { closeHome(); if (W._setView) W._setView('marketing'); return; }\n  if (k === 'mkactive') { closeHome(); if (W._setView) W._setView('mmt_active'); return; }   /* patch MKTACTIVE */\n", 'tile tap')
+t = ed(t, "    if (k === 'jobs') { W.__gcFhAll = true;", "    if (k === 'jobs' && rk() === 'mkt') { closeHome(); if (W._setView) W._setView('mmt_active'); return; }   /* patch MKTACTIVE */\n    if (k === 'jobs') { W.__gcFhAll = true;", 'bar')
+t = ed(t, "'.gmt-btn{background:' + B.navy + ';color:#fff;border:none;border-radius:8px;padding:9px 14px;", "'.gmt-btn{background:#15803d;color:#fff;border:1px solid transparent;border-radius:8px;min-height:40px;padding:9px 14px;", 'buttons: green, same height')
+t = ed(t, "    if (k === 'photos') { openPhotos(); return; }   /* patch FIELDPORTAL", "    if (k === 'photos' && rk() === 'mkt') { closeHome(); if (W._setView) W._setView('mmt_photos'); return; }   /* patch MKTACTIVE: every GrayCo photo */\n    if (k === 'photos') { openPhotos(); return; }   /* patch FIELDPORTAL", 'bar photos')
 blk = rd('tools/mktactive_block.js').strip('\n')
 m = re.search(r'<script id="gc-patch-mktactive">.*?</script>', t, re.S)
 if m: t = t[:m.start()] + blk + t[m.end():]

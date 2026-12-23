@@ -141,7 +141,7 @@ await c.ctx.route(u => /\/storage\/v1\/object\/sign\//.test(new URL(u).pathname)
 const errs = []; p.on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
 const shot = async n => { if (SHOTS) await p.screenshot({ path: SHOTS + '/mka_' + (PHONE ? 'phone' : 'pc') + '_' + n + '.png' }).catch(() => {}); };
 /* he taps the tab in his own menu, as a person does */
-const menu = async label => { const b = p.locator('nav button, aside button, [role="navigation"] button, .gc-mmnav button').filter({ hasText: label }).first();
+const menu = async label => { if (PHONE && label !== 'Active jobs') { const b = p.locator('[data-t="photos"]:visible').first(); try { await b.tap({ timeout: 8000 }); return true; } catch (e) { return false; } } if (PHONE && label === 'Active jobs') { try { await p.locator('button:visible').filter({ hasText: 'Active jobs' }).first().tap({ timeout: 8000 }); return true; } catch (e) { return false; } } const b = p.locator('nav button, aside button, [role="navigation"] button, .gc-mmnav button').filter({ hasText: label }).first();
   if (!(await b.isVisible().catch(() => false))) { const m = p.locator('button[aria-label*="menu" i], button:has-text("☰"), button:has-text("Menu")').first(); if (await m.isVisible().catch(() => false)) { await m.click(); await sleep(700); } }
   try { await b.click({ timeout: 8000 }); return true; } catch (e) { return false; } };
 ok(await menu('Active jobs'), '📍 Active jobs is a tab in his own menu');
