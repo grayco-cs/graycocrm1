@@ -5022,7 +5022,7 @@ try {
   W._gcNightLook = function(){
     try {
       if (!night()) return false; var k = 'gc_night_look', o = {}; try { o = JSON.parse(get(k) || '{}') || {}; } catch (e) {}
-      if (!(o.m >= 0 && o.m < 270)) o.m = Math.floor(Math.random() * 270);
+      if (!(o.m >= 180 && o.m < 270)) o.m = 180 + Math.floor(Math.random() * 90);
       var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: 'numeric', hour12: false, day: 'numeric' }).formatToParts(new Date()), g = {}; f.forEach(function(x){ g[x.type] = +x.value; });
       if (o.d === g.day || (g.hour % 24 - 1) * 60 + g.minute < o.m) { set(k, JSON.stringify(o)); return false; }
       o.d = g.day; set(k, JSON.stringify(o));

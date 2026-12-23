@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """patch FRESH6 (owner 12/23: "After updates they should be updating and loading all info into people's CRMs at 6am. I don't want them opening up app and CRM desktop at 8 to
 work and it's loading, lagging and messing them up … computers shouldn't be reloading stuff that's already been loaded, just new stuff").   Run twice = already patched.
-1. Night: a computer left open looks for a new version once a night, at its own random minute between 1:00 and 5:30 AM Central, also behind a locked screen (the page's own
+1. Night: a computer left open looks for a new version once a night, at its own random minute between 4:00 and 5:30 AM Central, also behind a locked screen (the page's own
    once-a-minute version check asked nothing while hidden), and takes it there: files first, then one reload — never over typed text, an open sheet or a save on its way.
 2. Day: no reload in the person's face. A copy that is at most a day behind waits until the page is put away (15 s on a phone, 10 min on a computer) or 3 idle minutes; its
    new files are fetched before that, so the reload downloads nothing. An older copy still updates at once (STALEAPP's rule).
@@ -50,11 +50,11 @@ LATE = [
 ("  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (", "  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && !young() && ("),
 ("    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why;\n", "    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why; if (why && young()) ready();   /* patch FRESH6: fetched meanwhile */\n"),
 ("  autoImpl = autoUpdate;\n", """  autoImpl = autoUpdate;
-  /* once a night, at this device's own minute (1:00 – 5:30 AM Central), asked by the page's own once-a-minute version check: → true when it is time to look */
+  /* once a night, at this device's own minute (4:00 – 5:30 AM Central: after the night's release), asked by the page's own once-a-minute version check: → true when it is time to look */
   W._gcNightLook = function(){
     try {
       if (!night()) return false; var k = 'gc_night_look', o = {}; try { o = JSON.parse(get(k) || '{}') || {}; } catch (e) {}
-      if (!(o.m >= 0 && o.m < 270)) o.m = Math.floor(Math.random() * 270);
+      if (!(o.m >= 180 && o.m < 270)) o.m = 180 + Math.floor(Math.random() * 90);
       var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: 'numeric', hour12: false, day: 'numeric' }).formatToParts(new Date()), g = {}; f.forEach(function(x){ g[x.type] = +x.value; });
       if (o.d === g.day || (g.hour % 24 - 1) * 60 + g.minute < o.m) { set(k, JSON.stringify(o)); return false; }
       o.d = g.day; set(k, JSON.stringify(o));

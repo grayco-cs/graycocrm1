@@ -313,11 +313,11 @@
       t.textContent = 'Updating…'; (D.body || H).appendChild(t); NST.call(W, function(){ try { t.remove(); } catch (e) {} }, 4000); } catch (e) {}
   };
   autoImpl = autoUpdate;
-  /* once a night, at this device's own minute (1:00 – 5:30 AM Central), asked by the page's own once-a-minute version check: → true when it is time to look */
+  /* once a night, at this device's own minute (4:00 – 5:30 AM Central: after the night's release), asked by the page's own once-a-minute version check: → true when it is time to look */
   W._gcNightLook = function(){
     try {
       if (!night()) return false; var k = 'gc_night_look', o = {}; try { o = JSON.parse(get(k) || '{}') || {}; } catch (e) {}
-      if (!(o.m >= 0 && o.m < 270)) o.m = Math.floor(Math.random() * 270);
+      if (!(o.m >= 180 && o.m < 270)) o.m = 180 + Math.floor(Math.random() * 90);
       var f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: 'numeric', hour12: false, day: 'numeric' }).formatToParts(new Date()), g = {}; f.forEach(function(x){ g[x.type] = +x.value; });
       if (o.d === g.day || (g.hour % 24 - 1) * 60 + g.minute < o.m) { set(k, JSON.stringify(o)); return false; }
       o.d = g.day; set(k, JSON.stringify(o));
