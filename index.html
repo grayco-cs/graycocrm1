@@ -343873,6 +343873,17 @@ W._gcSheet = sheet;
 /* patch OKSHEET: window._gcOk(msg) — confirm(msg) for a click handler, asked on the page (see tools/patch_OKSHEET.py) */
 var OKD = null, OKN = Date.now, OKC = null;   /* OKC: the last press (a handler that waits for something before it asks has no event any more) */
 try { W.addEventListener('click', function(e){ OKC = { el: e.target, at: OKN() }; }, true); } catch (e) {}
+/* patch REPRESS: press the button again; a list drawn again / a closed menu took it off the page → its twin, else itself from a hidden holder */
+function same(a, b){ var f = function(e){ return Array.prototype.filter.call(e.attributes, function(x){ return !/^(style|class|aria-|disabled|title)/.test(x.name); }).map(function(x){ return x.name + '=' + x.value; }).sort().join('|') + '#' + s(e.textContent).trim(); }; return f(a) === f(b); }
+function press(el){
+  if (el.isConnected) return el.click();
+  var b = (el.closest && el.closest('button,a,label,[role=button],[data-a]')) || el, root = b, t = null;
+  if (b.attributes.length > 1) t = Array.prototype.filter.call(D.getElementsByTagName(b.tagName), function(x){ return same(x, b); });
+  if (t && t.length === 1) return t[0].click();
+  while (root.parentNode && root.parentNode.nodeType === 1) root = root.parentNode;
+  var h = D.createElement('div'); h.style.display = 'none'; h.setAttribute('data-gc-keep', '1'); h.appendChild(root); D.body.appendChild(h);
+  try { el.click(); } finally { h.remove(); }
+}
 W._gcOk = function(msg){
   var ev = W.event, el = ev && ev.type === 'click' ? ev.target : OKC && OKN() - OKC.at < 4000 ? OKC.el : null; msg = s(msg);
   if (OKD && OKD.msg === msg && OKD.text == null && OKN() - OKD.at < 8000) { OKD = null; return true; }
@@ -343881,7 +343892,7 @@ W._gcOk = function(msg){
   var m = /^(delete|remove|merge|dismiss|deny|sign out|send|hide|show|archive|record|mark)\b/i.exec(title), word = m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : 'Yes', bad = /^(delete|remove|deny)/i.test(word);
   sheet({ title: title, text: rest, choices: [{ label: word, value: 'yes', primary: !bad, danger: bad }] }).then(function(v){
     if (v !== 'yes') return; OKD = { msg: msg, at: OKN() };
-    try { el.click(); } catch (e) {} });
+    try { press(el); } catch (e) {} });
   var o = D.getElementById('gc-sheet'); if (o) o.style.zIndex = '2147483647';
   return false;
 };
@@ -343892,7 +343903,7 @@ W._gcIn = function(msg, val){   /* patch ASKTEXT: prompt(msg, val) for a click h
   var i = msg.search(/\n|\? | \(/), cut = i < 0 ? msg.length : msg.charAt(i) === '?' ? i + 1 : i;
   sheet({ title: msg.slice(0, cut).trim().replace(/:$/, ''), text: msg.slice(cut).trim().replace(/:$/, ''), input: { value: val }, choices: [{ label: /^add a note/i.test(msg) ? 'Approve' : /denying/i.test(msg) ? 'Deny' : 'Save', value: true, primary: true }] }).then(function(v){
     if (v == null) return; OKD = { msg: msg, text: s(v), at: OKN() };
-    try { el.click(); } catch (e) {} });
+    try { press(el); } catch (e) {} });
   var o = D.getElementById('gc-sheet'); if (o) o.style.zIndex = '2147483647';
   return null;
 };
