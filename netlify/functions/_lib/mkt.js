@@ -183,7 +183,7 @@ async function queueForApproval(body, who, core){
     title = (rec.holiday ? '📣 ' + s(rec.title) + ' post' : '📣 Marketing — social post (' + (nets || 'no network') + ')') + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : '');
     to = nets; subject = s(rec.title) || 'Social post';
     html = (img ? '<img src="' + C.esc(img) + '" alt="post picture" style="max-width:100%;border-radius:8px;display:block;margin:0 0 10px">' : '') + '<div>' + C.esc(rec.caption).replace(/\n/g, '<br>') + '</div>';
-    meta.image = img; meta.postAt = s(rec.scheduleAt);   /* patch HOLCARD: the card shows when it posts */
+    meta.image = img; meta.postAt = s(rec.scheduleAt); if (rec.holiday && /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef))) meta.video = s(rec.videoRef);   /* patch HOLCARD: the card shows when it posts */
     if (rec.versions) html += SC().PLATS.filter(function(x){ return rec.versions[x.v] && arr(rec.networks).indexOf(x.v) >= 0; }).map(function(x){ return '<div style="margin-top:8px"><b>' + C.esc(x.ic + ' ' + x.l) + '</b><br>' + C.esc(SC().captionFor(x.v, rec.versions[x.v])).replace(/\n/g, '<br>') + '</div>'; }).join('');   /* patch SOC */
   } else if (kind === 'mkt_campaign') {
     let aud; try { aud = await audienceFor(rec, data); } catch (e) { return { status: 503, out: { ok: false, error: 'The GrayCo News unsubscribe list cannot be read (run docs/news-unsubscribe.sql) — nothing can be queued blind.' } }; }

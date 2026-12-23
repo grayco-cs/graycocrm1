@@ -47,6 +47,7 @@ console.log('1. the days and the words');
 const all = H.due(Date.parse('2027-01-02T00:00:00Z'), 366), day = k => (all.find(x => x.key === k) || {}).day;
 ok(day('easter') === '2027-03-28' && day('mothersday') === '2027-05-09' && day('memorialday') === '2027-05-31' && day('fathersday') === '2027-06-20' && day('laborday') === '2027-09-06' && day('thanksgiving') === '2027-11-25' && day('christmas') === '2027-12-25', 'the 2027 dates are right', all.map(x => x.key + ' ' + x.day));
 ok(H.LIST.every(h => fs.existsSync(path.join(ROOT, 'img', 'holiday', h[0] + '.jpg'))), 'every holiday has its picture');
+ok(H.due(Date.parse('2026-12-23T18:00:00Z'), 20).every(x => !x.video || fs.existsSync(path.join(ROOT, 'img', 'holiday', x.key + '.mp4'))), 'a post that names a video has the video');
 ok(all.every(x => !C.guard(x.caption, []).length && !L('soc-content.js').flagsOf('social_post', { caption: x.caption }, null, {}).some(f => f !== 'new-template')), 'the words pass the marketing guard: no price, insurance or customer', all.map(x => C.guard(x.caption, [])).filter(x => x.length));
 
 console.log('2. the drafts');
@@ -71,17 +72,18 @@ r = await act(1, { op: 'approve', id: ny.id }); ok(r.status === 200 && r.out.ok 
 await M.runDue({}); ok(!social().length, 'not before its day');
 at('2026-12-25T14:50:00Z'); await M.runDue({}); ok(!social().length, 'not at 8:50 AM on Christmas');
 at('2026-12-25T15:05:00Z'); await M.runDue({});
-const b = social()[0] ? JSON.parse(social()[0].b) : {};
-ok(social().length === 1 && /Merry Christmas/.test(b.post) && /christmas\.jpg/.test(JSON.stringify(b.mediaUrls || '')) && (b.platforms || []).length === 3, '9 AM Christmas, data-entry mode on: posted once to Facebook, Instagram and Google with the picture', b);
+const bs = social().map(x => JSON.parse(x.b)), b = bs.find(x => x.isVideo) || {}, g = bs.find(x => !x.isVideo) || {};
+ok(bs.length === 2 && bs.every(x => /Merry Christmas/.test(x.post)) && /christmas\.mp4/.test(JSON.stringify(b.mediaUrls)) && (b.platforms || []).join() === 'facebook,instagram', '9 AM Christmas, data-entry mode on: the short video goes to Facebook and Instagram, once', bs);
+ok(/christmas\.jpg/.test(JSON.stringify(g.mediaUrls || '')) && !g.isVideo && (g.platforms || []).length === 1, 'and the picture to Google Business (it takes no video)', g);
 ok(post('hol_2026_christmas').status === 'posted', 'marked posted', post('hol_2026_christmas'));
-await M.runDue({}); ok(social().length === 1, 'never twice');
+await M.runDue({}); ok(social().length === 2, 'never twice');
 
 console.log('4. not approved');
-at('2026-12-27T15:05:00Z'); await M.runDue({}); ok(social().length === 1, 'the travel tip nobody approved did not post');
+at('2026-12-27T15:05:00Z'); await M.runDue({}); ok(social().length === 2, 'the travel tip nobody approved did not post');
 at('2026-12-31T03:00:00Z'); r = await H.scheduled({ now: NOW });
 ok(r.closed === 1 && q().find(x => x.id === tip.id).status === 'expired' && post('hol_2026_wintertravel').status === 'expired', 'after its days pass the card closes by itself (kept, not deleted)', r);
-r = await act(0, { op: 'approve', id: tip.id }); await M.runDue({}); ok(r.status !== 200 && social().length === 1, 'a late Approve does not post it', r);
-at('2027-01-01T15:01:00Z'); await M.runDue({}); ok(social().length === 2 && /Happy New Year/.test(social()[1].b), 'the office-approved New Year post goes out Jan 1 at 9 AM');
+r = await act(0, { op: 'approve', id: tip.id }); await M.runDue({}); ok(r.status !== 200 && social().length === 2, 'a late Approve does not post it', r);
+at('2027-01-01T15:01:00Z'); await M.runDue({}); ok(social().length === 3 && /Happy New Year/.test(social()[2].b), 'the office-approved New Year post goes out Jan 1 at 9 AM');
 
 console.log('6. rejected / not connected');
 fresh(); PAUSE.reset(); at('2026-12-23T16:30:00Z'); await H.scheduled({ now: NOW });

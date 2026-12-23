@@ -15,6 +15,9 @@
 const C = require('./mkt-content.js');
 const LEAD_DAYS = 10, HOUR = 9, END_HOUR = 20;
 const IMG = 'https://crm.grayco-cs.com/img/holiday/';
+/* patch HOLVID (owner 12/23: "short videos animating our designs but not long, couple seconds"): the days that also have /img/holiday/<key>.mp4.
+   Facebook and Instagram get the video; Google Business takes pictures only and gets the picture. */
+const VIDEO = { christmas: 1 };
 const LINE = 'Water, fire or storm emergency? We answer 24/7: (901) 582-8255';   /* the emergency line (owner 12/23: "we answer 24/7 is the 582 number not 585"); 585 is the office */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -47,7 +50,7 @@ function due(nowMs, days){
   [y0, y0 + 1].forEach(function(y){ LIST.forEach(function(h){
     const d = h[2](y), q = day0(d), at = C.ctToMs(q[0], q[1], q[2], HOUR, 0), e = new Date(Date.UTC(q[0], q[1] - 1, q[2] + h[3])), end = C.ctToMs(e.getUTCFullYear(), e.getUTCMonth() + 1, e.getUTCDate(), END_HOUR, 0);
     if (end <= nowMs || at - nowMs > (days == null ? LEAD_DAYS : days) * 864e5) return;
-    out.push({ key: h[0], id: 'hol_' + y + '_' + h[0], title: h[1], day: d, at: at, end: end, caption: h[4](y) + '\n\n#GrayCo #MidSouth #BartlettTN', image: IMG + h[0] + '.jpg' });
+    out.push({ key: h[0], id: 'hol_' + y + '_' + h[0], title: h[1], day: d, at: at, end: end, caption: h[4](y) + '\n\n#GrayCo #MidSouth #BartlettTN', image: IMG + h[0] + '.jpg', video: VIDEO[h[0]] ? IMG + h[0] + '.mp4' : '' });
   }); });
   return out.sort(function(a, b){ return a.at - b.at; });
 }
@@ -61,7 +64,7 @@ async function draft(o){
   const fresh = want.filter(function(x){ return !has(x.id); });
   if (fresh.length) {
     const w = await m.update(function(d){ const ch = []; fresh.forEach(function(x){ if (d.posts && d.posts[x.id]) return;
-      ch.push(m._put(d, 'posts', { id: x.id, title: x.title, kind: 'holiday', holiday: x.key, caption: x.caption, photoRef: x.image, networks: nets, scheduleAt: new Date(x.at).toISOString(), expireAt: new Date(x.end).toISOString(), status: 'draft', createdAt: new Date(nowMs).toISOString() })); }); return ch; });
+      ch.push(m._put(d, 'posts', { id: x.id, title: x.title, kind: 'holiday', holiday: x.key, caption: x.caption, photoRef: x.image, videoRef: x.video, networks: nets, scheduleAt: new Date(x.at).toISOString(), expireAt: new Date(x.end).toISOString(), status: 'draft', createdAt: new Date(nowMs).toISOString() })); }); return ch; });
     if (!w.ok) return { ok: false, error: 'busy' };
   }
   /* a draft that never reached ✅ Approvals (a busy save) is tried again on the next run */

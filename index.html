@@ -152415,7 +152415,9 @@ KIND.social_post = 'Post for our pages'; KIND.soc_week = 'A week of posts for ou
 function isPost(x){ return !!x && /^(social_post|soc_week)$/.test(x.kind); }
 function postSay(x){ var t = Date.parse((x.meta || {}).postAt || ''); if (x.kind === 'soc_week') return 'Approve: each one posts on its day'; if (!(t > Date.now())) return 'Approve posts it within 15 minutes';
   try { return 'Approve posts it ' + new Date(t).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return 'Approve posts it on its day'; } }
-function postPic(x){ var u = s((x.meta || {}).image); return isPost(x) && /^https:\/\//.test(u) ? '<img class="_ap2Pic gc-as-keep" loading="lazy" alt="The picture of this post" src="' + esc(u) + '" style="display:block;width:100%;max-width:300px;max-height:300px;object-fit:contain;border-radius:10px;margin:8px auto 0;background:#f1f5f9">' : ''; }
+function postPic(x){ var u = s((x.meta || {}).image), v = s((x.meta || {}).video);
+  if (isPost(x) && /^https:\/\/crm\.grayco-cs\.com\/img\/[\w\/-]+\.mp4$/.test(v)) return '<video class="_ap2Pic" controls muted loop playsinline preload="none" aria-label="The video of this post" poster="' + esc(u) + '" src="' + esc(v) + '" style="display:block;width:100%;max-width:300px;max-height:375px;object-fit:contain;border-radius:10px;margin:8px auto 0;background:#f1f5f9"></video>';   /* patch HOLVID */
+  return isPost(x) && /^https:\/\//.test(u) ? '<img class="_ap2Pic gc-as-keep" loading="lazy" alt="The picture of this post" src="' + esc(u) + '" style="display:block;width:100%;max-width:300px;max-height:300px;object-fit:contain;border-radius:10px;margin:8px auto 0;background:#f1f5f9">' : ''; }
 window._gcPostSay = function(x){ return isPost(x) ? postSay(x) : ''; };
 function titleOf(x){
   if(x.title) return isPost(x) ? s(x.title).replace(/^\u{1F4E3}\s*/u, '') : x.title;
