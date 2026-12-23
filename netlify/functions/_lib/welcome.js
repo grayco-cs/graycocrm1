@@ -234,7 +234,13 @@ function isBidding(p){ return /^(bidding|bid|bid_submitted|lead|new_lead|contact
    bid). Every older Bidding job, whoever made it, stays skipped. */
 const PHOTO_FROM = 'GrayCo Photos (phone Home)', BID_MS = 48 * HOUR;
 function photoBid(p, t){ const made = stamp(p && p.createdAt); return s(p && p.createdFrom) === PHOTO_FROM && isFinite(made) && made <= t + 5 * 60e3 && t - made <= BID_MS; }
-function bidOut(p, t){ return isBidding(p) && !photoBid(p, t); }
+/* TEXTJOB (owner 12/23: "if I type in a new lead or appointment in my Grayco text … making the job on our system and that should send that
+   auto welcome text with portal"): a job _lib/textjob.js made from a staff member's text, in its first 48 hours. The welcome waits 10
+   minutes for an appointment texted right after it; with an appointment ahead the appointment brings it (one message). */
+const TEXT_WAIT = 10 * MIN;
+function textBid(p, t){ const x = stamp(obj(p && p.textJob).at), made = stamp(p && p.createdAt); return s(p && p.createdVia) === 'staff text' && isFinite(x) && isFinite(made) && made <= t + 5 * 60e3 && t - made <= BID_MS; }
+function textWaits(data, p, ev, t){ return ev.kind === 'texted' && (t - ev.at < TEXT_WAIT || arr(data.schedule).some(r => isApptRow(r) && !rowCancelled(r) && s(r.pid) === s(p.id) && startOf(r.date, r.time) > t)); }
+function bidOut(p, t){ return isBidding(p) && !photoBid(p, t) && !textBid(p, t); }
 /* patch CUSTTEXT3 (owner 12/17: "only once we make an appointment or add photos … automatic only when something happens"): the job
    events that may bring the ONE welcome — the first photos added to the job, or the customer's estimate / contract signed — on / after
    sinceMs. Entering, importing or moving a job to a stage (Estimating, Approved, Active …) is NOT an event. → { kind, at } or null */
@@ -243,10 +249,11 @@ function eventOf(data, p, sinceMs){
   let best = null; const take = (kind, ms) => { if (isFinite(ms) && ms >= sinceMs && (!best || ms < best.at)) best = { kind, at: ms }; };
   arr(data.gc_sign_requests).forEach(q => { if (s(q.pid) !== pid || low(q.status) !== 'signed' || !/estimate|contract|proposal/.test(low(q.kind))) return; take('signed', stamp(obj(q.signed).at || q.signedAt)); });
   take('signed', stamp(p.contractSignedAt)); take('signed', stamp(p.signedAt));
+  if (s(p.createdVia) === 'staff text') take('texted', stamp(obj(p.textJob).at));   /* TEXTJOB */
   arr(data.gc_photos).forEach(ph => { if (s(ph.jobId || ph.pid) !== pid || s(ph.source) === 'ccflag' || (ph.shared === false && s(p.createdFrom) !== PHOTO_FROM) || ph.deleted || ph.imported || ph.importedHistory) return; take('photos', stamp(ph.at || ph.createdAt || ph.uploadedAt)); });
   return best;
 }
-const EV_SAY = { signed: 'estimate / contract signed', photos: 'first photos on the job' };
+const EV_SAY = { texted: 'lead texted in by staff', signed: 'estimate / contract signed', photos: 'first photos on the job' };
 function isDead(p){ return /lost|dead|cancel|declin|void|archiv/.test(stageOf(p)); }
 function emergencyOf(x){
   x = obj(x); const ex = obj(x.leadExtra);
@@ -561,7 +568,7 @@ async function tick0(opts){
      (Estimating, Approved, Active …) brings nothing. */
   projs.forEach(p => {
     const id = s(p.id); if (st0.base.jobs[id] || isDead(p) || bidOut(p, t) || importRec(p)) return;
-    const ev = eventOf(data, p, armedMs); if (!ev) return; const e = ev.kind;
+    const ev = eventOf(data, p, armedMs); if (!ev || textWaits(data, p, ev, t)) return; const e = ev.kind;
     const made = stamp(p.createdAt || p.created);
     events.push({ kind: e, key: 'j:' + id, job: p, lead: arr(data.leads).find(l => s(l.projectId || l.pid) === id || s(l.id) === s(p.leadId || p.fromLeadId)) || null, made: isFinite(made) ? made : t });
   });
@@ -826,11 +833,13 @@ async function apptWelcomePaused(t){
     if (!isFinite(made) || made < armMs) { skip('set before the exemption started'); continue; }
     if (!s(r.leadId) && !s(r.pid)) { skip('not on a lead or a job'); continue; }   /* CUSTTEXT3: a first appointment on a job counts too */
     if (!(startOf(r.date, r.time) > t)) { skip('the appointment time has passed'); continue; }
-    const lead = s(r.leadId) ? leadsById[s(r.leadId)] : { id: '' };
+    /* TEXTJOB: a lead texted in a moment ago is on its job before any CRM page has brought it into the leads list */
+    const tj = s(r.leadId) && !leadsById[s(r.leadId)] ? projects(data).find(p => s(p.id) === s(r.pid) && s(p.leadId) === s(r.leadId) && s(p.createdVia) === 'staff text') || null : null;
+    const lead = tj ? { id: s(r.leadId), createdAt: s(tj.createdAt), fromTextJob: true } : s(r.leadId) ? leadsById[s(r.leadId)] : { id: '' };
     if (!lead || lead.deleted || lead._deleted || lead.mergedInto) { skip('its lead is gone'); continue; }
     const job = s(lead.id) ? leadJob(data, lead, r) : (projects(data).find(p => s(p.id) === s(r.pid) && !isDead(p)) || null);
     if ([r, lead, job].some(importRec)) { skip('an imported / data-entry record'); continue; }
-    const c = (s(lead.id) ? customerOf(data, 'lead', lead) : null) || (job ? customerOf(data, 'job', job) : null);
+    const c = (s(lead.id) && !tj ? customerOf(data, 'lead', lead) : null) || (job ? customerOf(data, 'job', job) : null);
     if (c && c.cust && importRec(c.cust)) { skip('an imported / data-entry customer'); continue; }
     const nc = stamp(pend && pend.noContactSince), base = Math.min(made, isFinite(nc) ? nc : t);
     if (!(c && (c.phone || c.email))) {
@@ -915,7 +924,7 @@ async function jobWelcomePaused(t){
     const pid = s(p.id);
     if (st0.jobArm.seen[pid] || st0.base.jobs[pid]) continue;
     if (isDead(p) || bidOut(p, t)) continue;
-    const evo = eventOf(data, p, armMs); if (!evo) continue; const ev = evo.kind;   /* patch CUSTTEXT3: first photos / signing only — never a stage */
+    const evo = eventOf(data, p, armMs); if (!evo || textWaits(data, p, evo, t)) continue; const ev = evo.kind;   /* patch CUSTTEXT3: first photos / signing only — never a stage */
     const made = stamp(p.createdAt || p.created);
     if (!isFinite(made) || made < armMs) { decided[pid] = 'made before the welcome started'; continue; }
     if (jobOldRec(p)) { decided[pid] = 'an imported / data-entry / finished job'; continue; }

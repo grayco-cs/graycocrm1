@@ -143679,6 +143679,13 @@ function addPlansToJob(pid, docs, leadId){
     return list;
   }).then(function(){ return added; });
 }
+/* patch TEXTJOB: the job a staff text made for this lead has no PM yet → the lead's PM / estimator (never over one that is there) */
+function fillJob(leadId){
+  var l = findLead(leadId); if (!l) return Promise.resolve(false);
+  var on = function(p){ return p && s(p.createdVia) === 'staff text' && s(p.leadId) === s(l.id) && !p.deleted && ((s(l.pm) && !s(p.pm)) || (s(l.estimator) && !s(p.estimator))); };
+  if (!projects().some(on)) return Promise.resolve(false);
+  return setList('_setProjects', function(list){ var k = 0; list = list.map(function(p){ if (!on(p)) return p; k++; return stamp(Object.assign({}, p, s(p.pm) || !s(l.pm) ? {} : { pm: l.pm, pmEmail: s(l.pmEmail) }, s(p.estimator) || !s(l.estimator) ? {} : { estimator: l.estimator })); }); return k ? list : null; });
+}
 function createJob(id){
   var l = findLead(id); if (!l) return Promise.reject(new Error('Lead not found.'));
   if (isRs(l)) return Promise.reject(new Error('A RoofScout lead becomes a job from RoofScout ("Bring to CRM as a job").'));
@@ -143687,7 +143694,7 @@ function createJob(id){
   return Promise.resolve(l).then(function(lead){
     if (lead.pid && projects().some(function(p){ return p && p.id === lead.pid; })) return { ok: true, pid: lead.pid, existed: true, lead: lead };
     var _have = projects().filter(function(p){ return p && s(p.leadId) === s(lead.id) && !p.deleted && !/archiv|deleted/i.test(s(p.status)); })[0];   /* patch GOODJOB: a job made from this lead already (another computer) — linked, not made twice */
-    if (_have) return patchLead(lead.id, function(x){ x.pid = _have.id; x.inboxState = 'job'; }).then(function(){ return { ok: true, pid: _have.id, existed: true, lead: lead }; });
+    if (_have) return patchLead(lead.id, function(x){ x.pid = _have.id; x.inboxState = 'job'; }).then(function(){ return fillJob(lead.id); }).then(function(){ return { ok: true, pid: _have.id, existed: true, lead: lead }; });
     return bidPoFor(lead).then(function(bpo){ return makeJob(lead, bpo); }, function(){ return makeJob(lead, ''); });
   });
   function makeJob(lead, bpo){
@@ -144947,7 +144954,7 @@ function assignList(){
 }
 window._gcLeadInbox = {
   list: listOut, assignList: assignList, act: act,   /* patch BIDMERGE */
-  assign: assign, dismiss: dismiss, merge: merge, createJob: createJob, openTakeoff: openTakeoff, publish: publish,
+  assign: assign, dismiss: dismiss, merge: merge, createJob: createJob, fillJob: fillJob /* patch TEXTJOB */, openTakeoff: openTakeoff, publish: publish,
   reminders: reminders, count: newCount, refresh: function(){ return pull(true); },
   repaint: function(){ return readList('_setLeads').then(function(){ LDI_FORCE = true; render(); }); },   /* patch PRIMESUB: after a prime / sub tap */
   open: function(){ try { if (window._setView) window._setView('leads'); } catch (e) {} },
@@ -189235,6 +189242,7 @@ function paintBar(){
   var pw = D.getElementById('gc-est3-pw'); if (pw) { var t2 = M.pushPending ? 'Price log: saving…' : (M.pushedAt && Date.now() - M.pushedAt < 15000 ? 'Price log saved ✓' : ''); if (pw.textContent !== t2) pw.textContent = t2; }
   decorateLines();
   try { if (W._gcEstSimple) W._gcEstSimple.paint(); } catch (e) { warn(e); }   /* patch ESTSIMPLE */
+  try { if (W._gcJobNotes) W._gcJobNotes.paintBuilder(curRec()); } catch (e) { warn(e); }   /* patch TEXTJOB: 📝 Notes on this job */
 }
 /* ⚠️ on a line whose newest price is up more than 5% */
 function decorateLines(){
@@ -196803,6 +196811,7 @@ function llHideTap(l, h){
 function llHtml(l, c, m){
   var nm = s(c && c.name) || s(l.client || l.contactName) || 'the lead', f = m.from || {}, txt = s(m.text), one = txt.replace(/\s+/g, ' ').trim();
   var who = m.dir === 'out' ? '✉️ E-mail to ' + nm : '✉️ E-mail from ' + (s(f.name) || nm);
+  if (s(m.kind) === 'note' && /text/i.test(s(m.via))) who = '📱 Texted in by ' + (s(f.name) || 'staff');   /* patch TEXTJOB */
   var files = arr(m.files).length ? '<div class="note">📎 ' + esc(arr(m.files).join(', ')) + '</div>' : '';
   return '<details class="gcll-em"><summary>' + esc(who) + (s(m.subject) ? ' — <b>' + esc(m.subject) + '</b>' : '') + (one ? ' — <span class="gcll-sn">' + esc(one.slice(0, 90)) + (one.length > 90 ? '…' : '') + '</span>' : '') + '</summary>'
     + '<div class="gcll-emb"><div class="note">' + esc((m.dir === 'out' ? 'From ' + (s(f.name) || s(f.email)) : 'From ' + [s(f.name), s(f.email)].filter(Boolean).join(' ')) + (arr(m.to).length ? ' · To ' + arr(m.to).join(', ') : '')) + '</div>'
@@ -249878,6 +249887,13 @@ function textNotes(){
     if (forLead.length && typeof W._setLeads === 'function') { var need = forLead.filter(function(n){ var l = leadsL.find(function(x){ return x && s(x.id) === s(n.leadId); }); return l && s(l.notes).indexOf(lineL(n)) < 0; });
       if (need.length) W._setLeads(function(prev){ return (prev || []).map(function(l){ var add = need.filter(function(n){ return l && s(l.id) === s(n.leadId) && s(l.notes).indexOf(lineL(n)) < 0; }); if (!add.length) return l;
         return Object.assign({}, l, { notes: (s(l.notes) ? s(l.notes) + '\n' : '') + add.map(lineL).join('\n'), contactedAt: l.contactedAt || add[0].at, updatedAt: new Date().toISOString() }); }); }); }
+    /* patch TEXTJOB: a photo / file texted for a lead → on the lead (kept as a person's own file: it goes to the job with the lead) */
+    var filesL = all0.filter(function(n){ return n.leadId && Array.isArray(n.files) && n.files.length; });
+    if (filesL.length && typeof W._setLeads === 'function') { var lacks = function(l, n){ return n.files.filter(function(f){ return f && s(f.ref) && !(Array.isArray(l.docs) ? l.docs : []).some(function(d){ return d && s(d.ref) === s(f.ref); }); }); };
+      var needF = filesL.filter(function(n){ var l = leadsL.find(function(x){ return x && s(x.id) === s(n.leadId); }); return l && lacks(l, n).length; });
+      if (needF.length) W._setLeads(function(prev){ return (prev || []).map(function(l){ var mineF = needF.filter(function(n){ return l && s(l.id) === s(n.leadId); }); if (!mineF.length) return l;
+        var docs = (Array.isArray(l.docs) ? l.docs : []).slice(); mineF.forEach(function(n){ lacks({ docs: docs }, n).forEach(function(f){ docs.push({ ref: f.ref, name: s(f.name), type: s(f.type), size: f.size || 0, hash: s(f.hash), kind: 'other', addedBy: s(n.by), addedAt: s(n.at), via: 'text' }); }); });
+        return Object.assign({}, l, { docs: docs, updatedAt: new Date().toISOString() }); }); }); }
     var list = all0.filter(function(n){ return n.pid; }); if (!list.length) return;
     var line = function(n){ var dt = new Date(n.at); return '[' + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + s(n.by) + ', text] ' + s(n.text); };
     var projs = (W._crm && W._crm.projects) || [], todo = list.filter(function(n){ var p = projs.find(function(x){ return x && s(x.id) === s(n.pid); }); return p && s(p.notes).indexOf(line(n)) < 0; });
@@ -290180,7 +290196,7 @@ function makeJob(id, o){
   if (!goodLead(l)) return Promise.resolve(log({ skipped: 'not a GOOD customer lead' }));
   if (s(l.pid) && liveJob(l.pid)) return Promise.resolve(log({ skipped: 'has a job', pid: s(l.pid) }));
   var had = jobOfLead(l);
-  if (had) { patchLead(id, { pid: had.id, inboxState: 'job' }); return Promise.resolve(log({ linked: had.id })); }
+  if (had) { patchLead(id, { pid: had.id, inboxState: 'job' }); try { W._gcLeadInbox.fillJob(id); } catch (e) {} /* patch TEXTJOB: its PM too */ return Promise.resolve(log({ linked: had.id })); }
   var LI = W._gcLeadInbox; if (!LI || typeof LI.createJob !== 'function') return Promise.resolve(log({ skipped: 'not ready' }));
   if (o.sweep) { try { if (W._gcStaleGate && W._gcStaleGate.holdSweeps()) return Promise.resolve(log({ skipped: 'stale copy' })); } catch (e) {} }   /* a sweep never runs on a stale copy (a person's approval is that person's own save, like "Create bid job") */
   patchLead(id, { lwJobClaim: { by: myId(), at: new Date().toISOString() } });
@@ -312928,6 +312944,58 @@ W._gcPhoneEst = { want: want, open: open, close: close, build: build, tpls: tpls
 try { console.log('[GC] 📐 Simple phone estimate for PMs: template → lines → terms → portal (patch PHONEEST) — _gcPhoneEst.state()'); } catch (e) {}
 })();
 </script>
+<script id="gc-patch-jobnotes">
+/* patch TEXTJOB (owner 12/23: "it should flow into the CRM so when we make the estimate in the job we can also see the notes we made and
+   descriptions"): 📝 Notes on this job — read only, on the estimate (the simple builder on a computer and a phone, and the full builder):
+   the job's own notes (texted notes, links and who / when included), its description, the lead's notes, and its texted-in photos.
+   Staff only; nothing here goes on the proposal. No cloud calls, no timers: it draws what the CRM already has. */
+(function(W){
+'use strict';
+if (W._gcJobNotes) return;
+var D = W.document, SHUT = false;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function link(v){ return s(v).split(/(https?:\/\/[^\s<>"']+)/g).map(function(x, i){ if (i % 2 === 0) return esc(x).replace(/^\s+|\s+$/g, function(m){ return m; }); var tail = (/[.,;:!?)\]]+$/.exec(x) || [''])[0], u = tail ? x.slice(0, -tail.length) : x; return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(u) + '</a>' + esc(tail); }).join(' '); }
+function crm(k){ return arr(W._crm && W._crm[k]); }
+function find(k, id){ id = s(id); return id ? crm(k).filter(function(x){ return x && s(x.id) === id; })[0] || null : null; }
+/* { lines: [text], photos: [{ ref, name }] } for a job and / or its lead; the same words once */
+function of(pid, leadId){
+  var p = find('projects', pid) || (W._gcCurrentJob && s(W._gcCurrentJob.id) === s(pid) && s(pid) ? W._gcCurrentJob : null), l = find('leads', leadId || (p && (p.leadId || p.fromLeadId))), have = {}, all = '', lines = [];
+  var key = function(x){ return s(x).toLowerCase().replace(/^\[[^\]]*\]\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim(); };
+  var add = function(v, tag){ s(typeof v === 'string' ? v : arr(v).map(function(n){ return typeof n === 'string' ? n : s(n && (n.text || n.note)); }).join('\n')).split(/\r?\n+/).forEach(function(x){ var k = key(x); if (!k || have[k] || (k.length > 12 && all.indexOf(k) >= 0)) return; have[k] = 1; all += ' ' + k + ' |'; lines.push((tag ? tag + ' ' : '') + s(x)); }); };
+  if (p) { add(p.notes); add(p.scope || p.description, 'Description:'); }
+  if (l) { add(l.notes); add(l.scope, 'Description:'); }
+  var ph = [], seen = {}, put = function(ref, name){ ref = s(ref); if (ref && !seen[ref]) { seen[ref] = 1; ph.push({ ref: ref, name: s(name) || 'Photo' }); } };
+  try { if (p && W._gcPhotos && typeof W._gcPhotos.records === 'function') arr(W._gcPhotos.records()).forEach(function(r){ if (r && !r.deleted && s(r.source) === 'text' && s(r.jobId) === s(p.id)) put(r.ref, r.fileName || r.note); }); } catch (e) {}
+  if (l) arr(l.docs).forEach(function(d){ if (d && d.via === 'text') put(d.ref, d.name); });
+  return { lines: lines, photos: ph };
+}
+function css(){
+  if (D.getElementById('gc-jn-css')) return; var st = D.createElement('style'); st.id = 'gc-jn-css';
+  st.textContent = '.gcjn{border:1px solid #e5e7eb;border-radius:12px;background:#fffbeb;color:#1f2937;margin:12px 0;font:14px/1.45 Inter,-apple-system,Arial,sans-serif}.gcjn>summary{min-height:44px;display:flex;align-items:center;gap:8px;padding:8px 12px;font-weight:700;cursor:pointer;list-style:none}.gcjn>summary::-webkit-details-marker{display:none}.gcjn>summary::after{content:"▾";margin-left:auto;color:#92400e}.gcjn:not([open])>summary::after{content:"▸"}' +
+    '.gcjn .bd{padding:0 12px 12px;max-height:220px;overflow-y:auto;overflow-wrap:anywhere}.gcjn p{margin:0 0 6px}.gcjn a{color:#92400e;font-weight:600}.gcjn .ph{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.gcjn .ph button{min-height:44px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#1f2937;padding:6px 12px;font:600 13px Inter,Arial,sans-serif;cursor:pointer;max-width:100%}';
+  D.head.appendChild(st);
+}
+function html(pid, leadId){
+  var o = of(pid, leadId), n = o.lines.length + o.photos.length; if (!n) return ''; css();
+  return '<details class="gcjn" data-gcjn' + (SHUT ? '' : ' open') + '><summary>📝 Notes on this ' + (s(pid) ? 'job' : 'lead') + ' <span style="font-weight:500;color:#6b7280">' + n + ' · staff only</span></summary><div class="bd">' + o.lines.map(function(x){ return '<p>' + link(x) + '</p>'; }).join('') +
+    (o.photos.length ? '<div class="ph">' + o.photos.slice(0, 12).map(function(x, i){ return '<button type="button" data-gcjn-ref="' + esc(x.ref) + '" data-gcjn-name="' + esc(x.name) + '">📷 Texted photo ' + (i + 1) + '</button>'; }).join('') + '</div>' : '') + '</div></details>';
+}
+/* the full builder: on top of its page, under the bar */
+function paintBuilder(rec){
+  var w = D.getElementById('gc-est-wrap'); if (!w) return;
+  var h = rec ? html(rec.pid, rec.leadId) : '', b = D.getElementById('gc-jn-full');
+  if (!h) { if (b) b.remove(); return; }
+  if (!b) { b = D.createElement('div'); b.id = 'gc-jn-full'; b.setAttribute('data-gc-keep', '1'); b.style.cssText = 'max-width:1120px;margin:0 auto;padding:0 14px'; }
+  if (b.parentNode !== w) w.insertBefore(b, w.firstChild);
+  if (b.__h !== h) { b.__h = h; b.innerHTML = h; }
+}
+D.addEventListener('toggle', function(ev){ var t = ev.target; if (t && t.hasAttribute && t.hasAttribute('data-gcjn')) SHUT = !t.open; }, true);
+D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('[data-gcjn-ref]') : null; if (!b) return; ev.preventDefault(); ev.stopPropagation(); try { W._gcOpenRef(b.getAttribute('data-gcjn-ref'), b.getAttribute('data-gcjn-name')); } catch (e) {} }, true);
+W._gcJobNotes = { of: of, html: html, paintBuilder: paintBuilder };
+})(window);
+</script>
 <script id="gc-patch-quickest">
 /* __GC_PATCH_QUICKEST__ — 📐 QUICK ESTIMATE: the basic estimate form (owner 12/9).
    "I want that button very basic. The template and us editing it and saving and that's it. I do not want that difficult commercial
@@ -313402,6 +313470,7 @@ function paint(){
     '<div class="pg"><div class="pa"><div class="eaw">' + qeTop(st) + '</div>' +   /* patch ESTANY: 📎 From anything */
     '<div class="sec"><div class="h">Job or lead</div>' + jobSel() +
       (st.nc.on ? '<label for="gc-qe-ncn">Customer name</label><input id="gc-qe-ncn" data-qe-f="ncname" autocomplete="off" value="' + esc(st.nc.name) + '"><label for="gc-qe-nca">Job address</label><input id="gc-qe-nca" data-qe-f="ncaddr" autocomplete="off" value="' + esc(st.nc.address) + '">' : '') + '</div>' +
+    (W._gcJobNotes && (st.pid || st.leadId) ? W._gcJobNotes.html(st.pid, st.leadId) : '') +   /* patch TEXTJOB: 📝 Notes on this job (read only) */
     '<div class="sec"><div class="h">Template</div><div class="chips" role="radiogroup" aria-label="Template">' + stx.map(function(t){ var on = t.id === st.starter; return '<button type="button" class="chip" role="radio" data-qe-st="' + esc(t.id) + '" aria-pressed="' + on + '" aria-checked="' + on + '">' + esc(t.name) + '</button>'; }).join('') + '</div>' +
       (canEditTpl() ? '<button type="button" class="lnk" data-qe="tpledit">✏ Edit templates / ＋ add one</button>' : '') +
       (S.tplNew == null ? '<div><button type="button" class="lnk" data-qe="tpladd">⭐ Save this as a template</button></div>' : '<label for="gc-qe-tn">Template name</label><input id="gc-qe-tn" data-qe-ed="tn" autocomplete="off" value="' + esc(S.tplNew) + '"><div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="b" data-qe="tplsave">Save template</button><button type="button" class="b" data-qe="tplno">Cancel</button></div>') +   /* patch QELINES */

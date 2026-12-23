@@ -901,10 +901,14 @@ async function staffInbound0(ph, body, sid){
   if (!fresh) return { handled: true, staff: email, skipped: 'already handled' };
   try { const pt = await PTX().inbound(ph, body, { email, name: p.name }); if (pt) return pt; } catch (e) {}   /* PORTALTEXT: "G1FG your answer" → the job's portal thread */
   try { const rt = await RATE().staffText(ph, body, { email, name: p.name }); if (rt) return rt; } catch (e) {}   /* LSAMM: RATED <code> → rated in Google, nobody else is reminded */
-  try { const jn = await jobNote(ph, body, { email, name: p.name }); if (jn) return jn; } catch (e) {}   /* JOBNOTE: "S251 note…" → that job's notes */
+  try { const jn = await jobNote(ph, body, { email, name: p.name, role: (list.find(x => x.email === email) || {}).role || '' }); if (jn) return jn; } catch (e) {}   /* JOBNOTE: "S251 note…" → that job's notes */
   try { const ap = await apptText(ph, body, { email, name: p.name }); if (ap) return ap; } catch (e) {}   /* APPTTEXT: "appt John Smith thu 2pm" → my schedule */
   try { const et = await estText(ph, body, { email, name: p.name, role: (list.find(x => x.email === email) || {}).role || '' }, sid, !!(rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS)); if (et) return et; } catch (e) {}   /* ESTFLOW: "Sample St re-roof 23 squares at 420 …" → a DRAFT estimate on that job */
   try { const lr = await lsaReply(ph, body, { email, name: p.name, rep: !!(rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS) }); if (lr) return lr; } catch (e) {}   /* LSATEXT: GOOD / BAD for an LSA lead (LEADTXT: rep = a reply window to a customer is open) */
+  /* patch TEXTJOB (owner 12/23): words that name one job's address / name → that job's notes — before a customer's open alert or portal
+     message could get them (then only words that start with the place; anything else is still the answer to that customer) */
+  try { let open = rep && rep.to && t - Date.parse(rep.at || 0) <= REPLY_MS ? s(rep.at) : ''; if (!open) { try { if (await PTX().claims(ph, body)) open = at; } catch (e) { open = at; } }
+    const pn = await require('./textin.js').placeNote({ From: ph, Body: body, MessageSid: sid, To: s(process.env.TWILIO_FROM) }, { open }); if (pn) return pn; } catch (e) {}
   if (!rep || t - Date.parse(rep.at || 0) > REPLY_MS) {
     try { const pt = await PTX().inbound(ph, body, { email, name: p.name }, { noCode: true }); if (pt) return pt; } catch (e) {}   /* PORTALTEXT: no code — the one portal thread texted to this phone in the last 24 h (two → "Which one?") */
     /* a short "not sent" note, at most once a day per phone */
@@ -1587,7 +1591,7 @@ async function jobNote(ph, body, who){
   if (!jobs.length) return null;   /* not a job PO: the normal path goes on */
   const j = jobs[0], email = low(who.email), nm = low(who.name);
   const mine = [j.pm, j.apm, j.estimator, j.superintendent, j.super, j.pmName].map(low).filter(Boolean).some(x => x === nm || x === email) || [j.pmEmail, j.estimatorEmail].map(low).indexOf(email) >= 0;
-  if (lsaAdmins().indexOf(email) < 0 && !mine) { try { await sendL(ph, 'GrayCo: ' + po + ' is not one of your jobs — note not added.', fromNum()); } catch (e) {} return { handled: true, staff: email, jobNote: 'not yours', po }; }
+  if (lsaAdmins().indexOf(email) < 0 && !/admin|owner|office/i.test(s(who.role)) && !mine) {   /* TEXTJOB: an admin and the office add to any job (by role) */ try { await sendL(ph, 'GrayCo: ' + po + ' is not one of your jobs — note not added.', fromNum()); } catch (e) {} return { handled: true, staff: email, jobNote: 'not yours', po }; }
   const at = new Date(now()).toISOString(), row = { id: 'TN_' + po + '_' + at.replace(/\D/g, '').slice(0, 14), pid: s(j.id), po, text: note, by: s(who.name) || email, byEmail: email, at };
   let ok = false; try { ok = await _D.textNote(row); } catch (e) {}
   /* PMTEXT: the text itself is kept in the job's Job Messages too (staff only) */
