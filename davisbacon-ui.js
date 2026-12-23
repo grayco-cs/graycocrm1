@@ -63,6 +63,111 @@ W._gcDavisField = function(e, re, z, De, R){
   } catch (x) { return null; }
 };
 
-W._gcDavis = { on: function(p){ return !!p && stateOf(p).on; }, stateOf: stateOf, canSet: canSet, proj: proj };
+/* ── the server ── */
+var FN = '/.netlify/functions/davis-bacon', ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout, S = { jobs: {}, busy: {}, at: {}, admin: false };
+function ask(b){ return W.fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), cache: 'no-store' }).then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'No answer (' + r.status + ')' }; }); }, function(){ return { ok: false, error: 'No internet — try again.' }; }); }
+function toast(t){ try { if (W._gcToast) return W._gcToast(t); } catch (e) {} }
+function sees(){ return isAdmin() || isOffice(); }
+function load(pid, force){
+  pid = s(pid); if (!sees() || S.busy[pid]) return S.busy[pid] || Promise.resolve(null); if (!force && S.jobs[pid] && Date.now() - S.at[pid] < 60000) return Promise.resolve(S.jobs[pid]);
+  return S.busy[pid] = ask({ op: 'state', pid: pid }).then(function(j){ delete S.busy[pid]; S.at[pid] = Date.now(); if (j && j.ok) { S.admin = !!j.admin; S.today = j.today; S.jobs[pid] = j.on === false ? { on: false } : Object.assign({ on: true }, j.jobs[0]); if (j.on !== false) fileDocs(j.jobs[0]); } paint(); return S.jobs[pid]; });
+}
+/* every Davis-Bacon job at once (the list; and once after sign-in so signed papers are filed) */
+function loadAll(){ return ask({ op: 'state' }).then(function(j){ if (!j || !j.ok) return j; S.admin = !!j.admin; S.today = j.today; arr(j.jobs).forEach(function(x){ S.jobs[x.pid] = Object.assign({ on: true }, x); S.at[x.pid] = Date.now(); fileDocs(x); }); paint(); return j; }); }
+
+/* ── 3. file the signed PDFs on the job ── */
+function fileDocs(J){
+  var F = arr(J && J.files); if (!F.length) return Promise.resolve(0);
+  return Promise.resolve(W.idbGet ? W.idbGet('projectDocs') : null).catch(function(){ return null; }).then(function(all){
+    if (!Array.isArray(all)) all = arr(crm().projectDocs || W._gcProjectDocs).slice(); var at = new Date().toISOString(), n = 0;
+    var apply = function(list){ var out = list.slice(); F.forEach(function(f){ var k = out.findIndex(function(d){ return d && d.id === f.id; }), cur = out[k];
+        if (k < 0) { n++; out.push({ id: f.id, pid: s(f.pid), name: f.name, cat: 'Certified Payroll', type: f.type || 'application/pdf', size: f.size, ref: f.ref, hash: s(f.ref).slice(13, 77), uploaded: s(f.at).slice(0, 10), uploadedAt: f.at, by: f.by, portalShare: false, source: 'davis-bacon', davisPacket: f.packet, week: f.week, docArchived: f.archived === true || undefined, archivedAt: f.archived ? at : undefined, archivedWhy: f.archived ? 'replaced by a corrected payroll' : undefined, savedAt: at, updatedAt: at }); }
+        else if (f.archived && cur.docArchived !== true) { n++; out[k] = Object.assign({}, cur, { docArchived: true, archivedAt: at, archivedBy: 'CRM', archivedWhy: 'replaced by a corrected payroll', savedAt: at, updatedAt: at }); } });
+      return out; };
+    var next = apply(all); if (!n) return 0;
+    try { if (W.idbSet) W.idbSet('projectDocs', next); } catch (e) {}
+    try { if (W._setProjectDocs) W._setProjectDocs(function(prev){ return Array.isArray(prev) ? apply(prev) : next; }); } catch (e) {}
+    try { if (W._crm) W._crm.projectDocs = next; } catch (e) {} try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {}
+    return n; });
+}
+/* the page's file reader asks here first (index.html fileBlob): a payroll paper's stand-in address → the real file, office / admins only */
+W._gcDavisBlob = function(ref){
+  var d = arr(crm().projectDocs || W._gcProjectDocs).filter(function(x){ return x.davisPacket && x.ref === ref; })[0], f = d ? { packet: d.davisPacket, id: d.id } : null;
+  if (!f) Object.keys(S.jobs).some(function(k){ var z = arr(S.jobs[k].files).filter(function(x){ return x.ref === ref; })[0]; if (z) f = z; return !!z; });
+  if (!f) return null; if (!sees()) return Promise.reject(new Error('Payroll papers are for the office and admins.'));
+  return ask({ op: 'doc', id: f.packet, doc: f.id }).then(function(j){ if (!j || !j.ok) throw new Error((j && j.error) || 'The file did not open.'); return W.fetch(j.url).then(function(r){ if (!r.ok) throw new Error('The file did not open (' + r.status + ').'); return r.blob(); }); });
+};
+
+/* ── 2. the job page ── */
+var B = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:5px 11px;font-weight:700;cursor:pointer;font-size:12px', G = 'border:1px solid #166534;background:#166534;color:#fff;border-radius:8px;padding:6px 13px;font-weight:700;cursor:pointer;font-size:12px';
+var CHIP = { open: ['Not filled out', '#FEF3C7', '#92400E'], draft: ['Started', '#FEF3C7', '#92400E'], back: ['Sent back', '#FEE2E2', '#991B1B'], signed: ['Check it', '#DBEAFE', '#1E40AF'], ok: ['OK’d', '#DCFCE7', '#166534'], nowork: ['No work', '#F1F5F9', '#475569'] };
+function chip(x){ var c = CHIP[x.status] || CHIP.open; return '<span style="background:' + c[1] + ';color:' + c[2] + ';border-radius:999px;padding:2px 9px;font-weight:700;font-size:11px;white-space:nowrap">' + c[0] + '</span>'; }
+function rowsHtml(J){
+  var weeks = {}; arr(J.packets).forEach(function(p){ (weeks[p.week] = weeks[p.week] || []).push(p); });
+  return Object.keys(weeks).sort().reverse().slice(0, 8).map(function(w){ return '<div style="border-top:1px solid #e5e7eb;padding:7px 0"><b>Week ending ' + esc(C.mdy(w)) + '</b>' + weeks[w].map(function(p){
+    return '<div data-db-pk="' + esc(p.id) + '" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:4px 0">' + '<span style="min-width:180px">' + esc(p.sub) + '</span>' + chip(p) + (p.released ? '<span style="color:#92400E;font-size:12px">Pay released by ' + esc(p.released.by) + ' — ' + esc(p.released.why) + '</span>' : '') + (p.status === 'back' ? '<span style="color:#64748b;font-size:12px">' + esc(p.note) + '</span>' : '') +
+      (p.v ? '<button type="button" data-db-review="' + esc(p.id) + '" style="' + (p.status === 'signed' ? G : B) + '">' + (p.status === 'signed' ? 'Check it' : 'See it') + '</button>' : '') + (W._gcDavisMore ? W._gcDavisMore(p) : '') + '</div>'; }).join('') + '</div>'; }).join('') || '<div style="color:#64748b;padding:6px 0">No week is open yet. Every Saturday at 9 AM the week opens in each sub’s portal by itself.</div>';
+}
+function panel(pid){
+  var J = S.jobs[pid]; if (!J || !J.on) return '';
+  return '<div style="border:1px solid #d1d5db;border-left:4px solid #166534;background:#fff;color:#1f2937;border-radius:10px;padding:10px 12px;margin:8px 0;font-size:13px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:14px">Davis-Bacon payroll</b><span style="color:#64748b">On — ' + esc(J.why) + '</span><span style="flex:1"></span>' +
+    (arr(J.subs).length ? '<button type="button" data-db-openwk="' + esc(pid) + '" style="' + B + '">Open a week now</button>' : '') + '</div>' +
+    (arr(J.needs).length ? '<div data-db-needs="1" style="color:#92400E;margin-top:4px">Needs info (✏️ Edit Project → Davis-Bacon): ' + esc(J.needs.join(' · ')) + '</div>' : '') + rowsHtml(J) + (W._gcDavisOwn ? W._gcDavisOwn(J) : '') + '</div>';
+}
+function paint(){
+  if (D.hidden) return; var seen = {};
+  Array.prototype.forEach.call(D.querySelectorAll('main .gcsub-row[data-pid]'), function(row){
+    var pid = s(row.getAttribute('data-pid')); if (!pid || seen[pid]) return; seen[pid] = 1; var p = proj(pid), nx = row.nextElementSibling, mine = null;
+    while (nx && !mine && /gcdb-box|gcsr-hold/.test(s(nx.className))) { if (nx.classList.contains('gcdb-box')) mine = nx; nx = nx.nextElementSibling; }
+    if (!p || !sees() || !(stateOf(p).on || (S.jobs[pid] && S.jobs[pid].on)) || C.cfgOf(p).on === false) { if (mine) mine.remove(); return; }
+    if (!S.jobs[pid] && !S.busy[pid] && !S.at[pid]) load(pid);
+    var html = panel(pid); if (!html) { if (mine) mine.remove(); return; } if (mine && mine.__html === html) return;
+    var el = D.createElement('div'); el.className = 'gcdb-box'; el.setAttribute('data-pid', pid); el.innerHTML = html; el.__html = html; if (mine) mine.replaceWith(el); else row.parentNode.insertBefore(el, row.nextSibling);
+  });
+}
+/* ── a sheet on top (‹ Back / ✕ / Esc) ── */
+function modal(title, wide){
+  var ov = D.createElement('div'); ov.setAttribute('data-gcdb-modal', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', title); ov.style.cssText = 'position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:2147483605;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto';
+  ov.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:12px;max-width:' + (wide ? 1080 : 480) + 'px;width:100%;padding:16px;font:14px/1.45 Arial,sans-serif;box-sizing:border-box"><div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><b style="font-size:16px;flex:1">' + esc(title) + '</b><button type="button" data-x aria-label="Close" style="' + B + '">✕ Close</button></div><div data-b></div></div>';
+  var close = function(){ ov.remove(); D.removeEventListener('keydown', k, true); }, k = function(e){ if (e.key === 'Escape') { e.stopPropagation(); close(); } }; D.addEventListener('keydown', k, true); ov.querySelector('[data-x]').onclick = close; D.body.appendChild(ov); return { el: ov, body: ov.querySelector('[data-b]'), close: close };
+}
+var TD = 'padding:5px 7px;border:1px solid #e5e7eb;text-align:right;white-space:nowrap', TL = 'padding:5px 7px;border:1px solid #e5e7eb;text-align:left';
+function sheetTable(rows, days){
+  return '<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr style="background:#f3f4f6">' + ['Worker', 'Class', ''].concat(days.map(function(d, i){ return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i] + '<br>' + C.md(d); }), ['Hours', 'Rate', 'Gross job / all', 'Deductions', 'Net']).map(function(h, i){ return '<th style="' + (i < 2 ? TL : TD) + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function(r){
+    var low_ = r.min != null && r.rate < r.min; return '<tr><td rowspan="2" style="' + TL + '"><b>' + esc(r.name) + '</b><br>xxx-xx-' + esc(r.last4) + ' · ' + esc(r.kind === 'w2' ? 'employee' : r.kind) + '</td><td rowspan="2" style="' + TL + '">' + esc(r.cls) + '</td><td style="' + TD + '">O</td>' + r.ot.map(function(h){ return '<td style="' + TD + '">' + (h || '') + '</td>'; }).join('') + '<td style="' + TD + '">' + (r.otHours || '') + '</td><td style="' + TD + '">' + (r.otHours ? C.usd(r.otRate) : '') + '</td><td rowspan="2" style="' + TD + '">' + (r.rate ? C.usd(r.gross) + '<br>' + C.usd(r.grossAll) : 'Needs info') + '</td><td rowspan="2" style="' + TD + '">' + (r.needDed ? 'Needs info' : C.usd(r.ded)) + '</td><td rowspan="2" style="' + TD + '"><b>' + (r.net == null ? '' : C.usd(r.net)) + '</b></td></tr>' +
+      '<tr><td style="' + TD + '">S</td>' + r.st.map(function(h){ return '<td style="' + TD + '">' + (h || '') + '</td>'; }).join('') + '<td style="' + TD + '"><b>' + (r.stHours || '') + '</b></td><td style="' + TD + (low_ ? ';color:#991B1B;font-weight:700' : '') + '">' + (r.rate ? C.usd(r.rate) : 'Needs info') + (r.min != null ? '<br><span style="color:#64748b">min ' + C.usd(r.min) + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+}
+function review(id){
+  if (!sees()) return toast('Payroll papers are for the office and admins.');
+  var m = modal('Certified payroll', true); m.body.innerHTML = '<div style="color:#64748b">Opening…</div>';
+  ask({ op: 'packet', id: id }).then(function(p){
+    if (!p || !p.ok) { m.body.innerHTML = '<div style="color:#991B1B">' + esc((p && p.error) || 'It did not open.') + '</div>'; return; }
+    var days = C.weekDays(p.week), J = proj(p.pid) || {}, flags = [];
+    arr(p.rows).forEach(function(r){ if (r.min != null && r.rate < r.min) flags.push(r.name + ' is paid less than the required ' + C.usd(r.min)); if (r.min == null) flags.push(r.name + ': no required rate on file for “' + r.cls + '”'); if (r.weekHours > 60) flags.push(r.name + ': ' + r.weekHours + ' hours this week'); });
+    if (p.upload) flags.push('Filled out by hand — check every line on the photo: last 4, both signatures, dates, the fringe box'); if (p.nowork && p.status === 'signed') flags.push('They say nobody worked, but the schedule has them on this job that week');
+    m.body.innerHTML = '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px"><div><b>' + esc(p.sub) + '</b><br>' + esc(J.name || '') + '</div><div>Week ending <b>' + esc(C.mdy(p.week)) + '</b><br>Payroll no. ' + esc(p.payrollNo || '—') + '</div><div>' + chip(p) + (p.v > 1 ? ' <span style="color:#64748b">corrected copy, version ' + p.v + '</span>' : '') + '<br>' + (p.at ? 'Came in ' + esc(new Date(p.at).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : '') + '</div></div>' +
+      (flags.length ? '<div data-db-flags="1" style="background:#FEF3C7;border:1px solid #D97706;color:#78350F;border-radius:8px;padding:8px 10px;margin-bottom:10px"><b>Look at this:</b> ' + flags.map(esc).join(' · ') + '</div>' : '') + (arr(p.rows).length ? sheetTable(p.rows, days) : '') +
+      (p.upload || p.nowork ? '' : '<div style="margin-top:10px">Fringe: <b>' + (p.fringe === 'plan' ? 'paid to a plan (' + esc(p.plan) + ')' : 'paid in cash') + '</b> · Lien waiver for <b>' + C.usd(p.waiverAmt) + '</b> · Signed by <b>' + esc(p.signer) + '</b>' + (p.remarks ? ' · Remarks: ' + esc(p.remarks) : '') + (p.exceptions ? ' · Exceptions: ' + esc(p.exceptions) : '') + '</div>') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">' + arr(p.files).map(function(f, i){ return '<button type="button" data-f="' + i + '" style="' + B + '">Open ' + (arr(p.files).length > 1 ? 'page ' + (i + 1) : 'the signed papers (PDF)') + '</button>'; }).join('') + '</div>' +
+      (p.status === 'signed' ? '<div style="border-top:1px solid #e5e7eb;margin-top:14px;padding-top:12px"><textarea data-note rows="2" placeholder="What to fix (the sub sees this)" style="width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:8px;font:14px Arial"></textarea><div data-err style="color:#991B1B;min-height:18px"></div><div style="display:flex;gap:8px"><button type="button" data-ok style="' + G + ';font-size:14px;padding:10px 22px">OK</button><button type="button" data-back style="' + B + ';font-size:14px;padding:10px 18px">Send back with the note</button></div></div>' : p.by ? '<div style="margin-top:12px;color:#64748b">' + (p.status === 'back' ? 'Sent back by ' : 'OK’d by ') + esc(p.by) + (p.note ? ' — ' + esc(p.note) : '') + '</div>' : '');
+    Array.prototype.forEach.call(m.body.querySelectorAll('[data-f]'), function(b){ b.onclick = function(){ var f = p.files[+b.getAttribute('data-f')]; S.jobs['~'] = { files: [f] }; if (W._gcOpenRef) W._gcOpenRef(f.ref, f.name); }; });
+    var act = function(op){ var note = s((m.body.querySelector('[data-note]') || {}).value), er = m.body.querySelector('[data-err]'); if (op === 'back' && note.length < 3) { er.textContent = 'Write what to fix — the sub sees it.'; return; } er.textContent = '';
+      ask({ op: op, id: id, v: p.v, note: note }).then(function(j){ if (!j || !j.ok) { er.textContent = (j && j.error) || 'Not saved — try again.'; return; } m.close(); toast(op === 'ok' ? 'OK’d — ' + p.sub + ', week ending ' + C.mdy(p.week) : 'Sent back — ' + p.sub + ' sees your note'); load(p.pid, true); }); };
+    var y = m.body.querySelector('[data-ok]'), n = m.body.querySelector('[data-back]'); if (y) y.onclick = function(){ act('ok'); }; if (n) n.onclick = function(){ act('back'); };
+  });
+}
+function openWeek(pid){
+  var J = S.jobs[pid]; if (!J) return; var m = modal('Open a payroll week'), we = C.weekEnd(S.today || new Date().toISOString().slice(0, 10));
+  m.body.innerHTML = '<p style="margin:0 0 10px;color:#475569">It shows in the sub’s portal at once. No text and no e-mail goes out.</p><label style="display:block;margin-bottom:8px">Sub<br><select data-s style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px">' + arr(J.subs).map(function(x){ return '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>'; }).join('') + '</select></label><label style="display:block;margin-bottom:8px">Any day in the week<br><input type="date" data-w value="' + we + '" max="' + we + '" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:8px"></label><div data-err style="color:#991B1B;min-height:18px"></div><button type="button" data-go style="' + G + '">Open it</button>';
+  m.body.querySelector('[data-go]').onclick = function(){ ask({ op: 'open', pid: pid, subId: m.body.querySelector('[data-s]').value, week: m.body.querySelector('[data-w]').value }).then(function(j){ if (!j || !j.ok) { m.body.querySelector('[data-err]').textContent = (j && j.error) || 'Not opened — try again.'; return; } m.close(); toast(j.made ? 'Opened in their portal' : 'That week is open already'); load(pid, true); }); };
+}
+D.addEventListener('click', function(ev){ var t = ev.target && ev.target.closest ? ev.target.closest('[data-db-review],[data-db-openwk]') : null; if (!t) return; ev.preventDefault(); ev.stopPropagation(); if (t.hasAttribute('data-db-review')) review(t.getAttribute('data-db-review')); else openWeek(t.getAttribute('data-db-openwk')); }, true);
+function hash(){ var m = /[#&]davis=([^&]+)/.exec(s(W.location.hash)); if (!m) return; var id = ''; try { id = decodeURIComponent(m[1]); } catch (e) {} try { W.history.replaceState(null, '', W.location.pathname + W.location.search); } catch (e) {} if (id) review(id); }
+W.addEventListener('hashchange', hash);
+var pend = false; try { new MutationObserver(function(){ if (pend) return; pend = true; ST.call(W, function(){ pend = false; try { paint(); } catch (e) {} }, 400); }).observe(D.documentElement, { childList: true, subtree: true }); } catch (e) {}
+/* once after sign-in: is anything Davis-Bacon? then one read (files what was signed since) */
+var tries = 0; (function first(){ if (!arr(crm().projects).length || !s(me().email)) { if (++tries < 40) ST.call(W, first, 3000); return; } hash(); if (sees() && arr(crm().projects).some(function(p){ return stateOf(p).on; })) ST.call(W, loadAll, 9000); })();
+
+W._gcDavis = { on: function(p){ return !!p && stateOf(p).on; }, stateOf: stateOf, canSet: canSet, proj: proj, ask: ask, load: load, loadAll: loadAll, review: review, modal: modal, sheetTable: sheetTable, paint: paint, esc: esc, isAdmin: isAdmin, isOffice: isOffice, sees: sees, toast: toast, S: S, css: { B: B, G: G } };
 try { console.log('[GC] Davis-Bacon payroll papers (patch DAVIS): _gcDavis'); } catch (e) {}
 })();

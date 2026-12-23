@@ -1350,12 +1350,13 @@ function subOnJob(p, sub, scopePids){
 }
 /* the read-only previews a staff member opens from the CRM: only these actions run (nothing is signed, sent, uploaded, paid,
    marked read or logged as the sub / customer) */
-const PREVIEW_READ = ['p-home', 'p-job', 'p-msgs', 'p-photos', 'p-photo-state', 'p-bidjobs', 'p-score', 'p-avail', 'p-sched', 'p-paper-file', 'p-invoice-pdf'];
+const PREVIEW_READ = ['p-home', 'p-job', 'p-msgs', 'p-photos', 'p-photo-state', 'p-bidjobs', 'p-score', 'p-avail', 'p-sched', 'p-paper-file', 'p-invoice-pdf', 'p-db'];
 const CPREVIEW_READ = ['c-jobs', 'c-msgs'];
 const PREVIEW_MIN = 15;
 function previewAllowed(action, body){
   if (PREVIEW_READ.indexOf(action) < 0) return false;
   if (action === 'p-sched' && s(body && body.op) && s(body && body.op) !== 'list') return false;
+  if (action === 'p-db' && !/^(list|get|file)?$/.test(s(body && body.op))) return false;   /* patch DAVIS */
   return true;
 }
 function cPreviewAllowed(action){ return CPREVIEW_READ.indexOf(action) > -1; }
@@ -1591,11 +1592,13 @@ async function pHome(ctx){
     invoices: inv.slice(0, 60), papers: papers, deniedPapers: denied.notices, typedPapers: denied.waiting, bids: await bidsState(sub),
     poGuard: await srHome(ctx),   /* patch POGUARD: 🧾 their receipts + ✏️ Add PO */
     signPapers: await SSG().forSub(sub, pids).catch(function(){ return []; }),   /* patch PORTALDOCS2: ✍️ Waiting for your signature (+ ✅ signed, ⬇ copy) — their own papers only */
+    davis: await DB().forHome(ctx).catch(function(){ return null; }),   /* patch DAVIS: 🏛 payroll papers to fill out (+ what waits on GrayCo / is done) */
     holds: await SH().forPartner(ctx).catch(function(){ return { coi: null, lien: [] }; }),   /* patch SUBREVIEW: ⛔ expired COI (no new dates, pay held) · 📝 lien waiver needed to get paid — their own jobs only */
     payRule: 'wed-nextfri'
   };
 }
 /* patch X10: the sub's own schedule (60 days) and their busy days (the CRM's scheduler warns when a sub is booked on one) */
+function DB(){ return require('./_lib/davisbacon.js'); }   /* patch DAVIS */
 function x10Lib(){ return require('./bid-inbox.js')._lib; }
 function todayCentral(){ return require('./_lib/x10.js').wall(Date.now()).day; }
 async function pAvail(ctx, body, action){
@@ -1895,6 +1898,9 @@ async function partnerAction0(action, body, ctx){
     const k = s(sub.id) || 'x', now = Date.now(), c = DLE_N[k] && now - DLE_N[k].at < 3600e3 ? DLE_N[k] : (DLE_N[k] = { at: now, n: 0 });
     if (++c.n > 20) return { ok: true, limited: true };
     return HUB().clientError({ kind: 'download', message: 'portal download failed: ' + clip(body.reason, 160), where: 'portal-download', call: clip(s(body.call).replace(/[^\w:-]/g, ''), 40) || 'p-bid-file', status: body.status, build: 'portal' }, { headers: { 'user-agent': ctx.ua || '' } }, k);
+  }
+  if (action === 'p-db') {   /* patch DAVIS (owner 12/23): 🏛 the sub's certified payroll — this sub's own weeks only (_lib/davisbacon.js) */
+    return DB().partner(ctx, body, { cleanStrokes: cleanStrokes, signRefs: signRefs, storeFile: storeFile });
   }
   if (action === 'p-sign-paper') {   /* patch PORTALDOCS2: ✍️ sign a paper GrayCo posted (only here — the e-mail's link opens this) */
     const r = await SSG().sign({ sub: sub, ip: ctx.ip, ua: ctx.ua, cleanStrokes: cleanStrokes }, body);

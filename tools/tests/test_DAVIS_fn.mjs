@@ -1,0 +1,96 @@
+/* test_DAVIS_fn.mjs — patch DAVIS on the server: the REAL portal-access.js / davis-bacon.js / _lib/davisbacon.js on custportal_world's
+   fake database. Made-up job, subs and workers only; nothing leaves this computer. Data-entry mode is ON throughout.
+   Usage: env -u NODE_OPTIONS TZ=America/Chicago node tools/tests/test_DAVIS_fn.mjs [pdf dir] */
+import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const W = await import('./custportal_world.mjs');
+const { put, get, RESEND, CALLS, handlerCall, S } = W, OUT = process.argv[2] || '';
+let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 700) : '')); } };
+const fn = n => require(path.join(W.FNDIR, n));
+const ADMIN = { authorization: 'Bearer good-admin' }, PM = { authorization: 'Bearer good-pm' };
+const SUB = { id: 'SUBD', name: 'Demo Paint LLC', company: 'Demo Paint LLC', contact: 'Dana Example', address: '12 Sample Ave, Memphis, TN 38100', email: 'dana@demopaint.test' };
+const SUB2 = { id: 'SUBE', name: 'Example Floors LLC', contact: 'Eli Example', address: '14 Sample Ave, Memphis, TN 38100', email: 'eli@examplefloors.test' };
+const BIDDER = { id: 'SUBB', name: 'Only Bidding Co', email: 'b@bidding.test' };
+const INK = (k) => [Array.from({ length: 20 }, (_, i) => [20 + i * 12, 100 + (i % 2 ? 1 : -1) * (10 + k * 3)])];
+const CONSENT = { agree: true, version: 'v1' };
+try {
+  W.seedSample({ photos: 5, crmDocs: false }); W.resetCaches(); W.fullClock(); W.setAt('2026-12-19T16:00:00Z');   /* Saturday, 10 AM Central */
+  put('gc_automation_pause', { on: true, until: '2027-01-01', by: 'Demo Owner' }); try { fn('_lib/pause.js').reset(); } catch (e) {}
+  const DB = fn('_lib/davisbacon.js'), PA = fn('portal-access.js');
+  const row = (x, st) => ({ id: 'R' + x.id, subId: x.id, name: x.name, trade: 'Paint', status: st });
+  const base = { status: 'active', address: '200 Demo St, Memphis, TN 38100', pm: S.pm.name, type: 'Commercial Reno', sector: 'Commercial' };
+  put('projects', get('projects').concat([
+    Object.assign({}, base, { id: 'PDB', name: 'Secret Agency Repairs', client: 'City of Secretville', autoPO: 'D101', subs: [row(SUB, 'Awarded'), row(SUB2, 'Awarded'), row(BIDDER, 'Bidding')],
+      davisBacon: { contractNo: 'DEMO-77', wdNo: 'WD-DEMO-1', classes: [{ name: 'Painter', rate: 20, fringe: 4 }, { name: 'Laborer', rate: 15, fringe: 3 }], sendTo: { name: 'Demo Agency', email: 'payroll@agency.test' } } }),
+    Object.assign({}, base, { id: 'PDB2', name: 'Second Public Job', address: '300 Demo St, Memphis, TN 38100', client: 'City of Secretville', autoPO: 'D102', subs: [row(SUB, 'Awarded')], davisBacon: { contractNo: 'DEMO-78', wdNo: 'WD-DEMO-1', classes: [{ name: 'Painter', rate: 20, fringe: 4 }] } }),
+    Object.assign({}, base, { id: 'PRIV', name: 'Demo Cafe', client: 'Demo Cafe LLC', autoPO: 'D103', subs: [row(SUB, 'Awarded')] })]));
+  put('subs', get('subs').concat([SUB, SUB2, BIDDER])); W.resetCaches();
+  const mail0 = RESEND.length, calls0 = CALLS.length;
+  const ctxOf = async id => Object.assign(await PA._core.partnerCtx({ sub_id: id }), { ip: '10.1.2.3', ua: 'test' });
+  const deps = { cleanStrokes: x => (Array.isArray(x) ? x : []), signRefs: async refs => Object.fromEntries(refs.map(r => [r, 'https://files.test/' + r])), storeFile: async (b, n) => ({ ref: W.storeFile(Buffer.from('%PDF-1.4 hand'), 'pdf', 'application/pdf'), name: n, type: 'application/pdf' }) };
+  const p = async (sub, body) => { try { return await DB.partner(await ctxOf(sub), body, deps); } catch (e) { return Object.assign({ ok: false, status: e.status, error: e.message }, e.extra || {}); } };
+  const staff = (b, h) => handlerCall('davis-bacon', b, h || ADMIN);
+  const cards = () => (get('gc_appr_cards') || []).filter(c => c.kind === 'davis_bacon');
+
+  console.log('1. the week opens; the sub sees a packet with everything about the company and job, nothing about workers');
+  const o1 = await staff({ op: 'open', pid: 'PDB', subId: 'SUBD', week: '2026-12-19' }), o1b = await staff({ op: 'open', pid: 'PDB', subId: 'SUBD', week: '2026-12-16' });
+  ok(o1.data.made === true && o1b.data.made === false, 'opened once; the same week again opens nothing', [o1.data, o1b.data]);
+  await staff({ op: 'open', pid: 'PDB2', subId: 'SUBD', week: '2026-12-19' });
+  ok((await staff({ op: 'state' }, PM)).status === 403, 'a PM does not get the payroll list (pay)');
+  const st0 = (await staff({ op: 'state' })).data; ok(st0.ok && st0.jobs.map(j => j.pid).sort().join() === 'PDB,PDB2' && st0.jobs.find(j => j.pid === 'PDB').subs.map(x => x.id).join() === 'SUBD,SUBE', 'the office sees both public jobs, not the private one; a bidder is not on the job', st0.jobs && st0.jobs.map(j => [j.pid, j.subs]));
+  let home = await PA._core.pHome(await ctxOf('SUBD')); const ID = 'PDB|SUBD|2026-12-19', ID2 = 'PDB2|SUBD|2026-12-19';
+  ok(home.davis && home.davis.open.length === 2 && !JSON.stringify(home.davis).includes('Secret'), 'the portal’s home lists both weeks by address — never the customer or job name', home.davis);
+  let g = await p('SUBD', { op: 'get', id: ID });
+  ok(g.ok && g.company === 'Demo Paint LLC' && /12 Sample Ave/.test(g.sheet.address) && g.sheet.signer === 'Dana Example' && g.cfg.wdNo === 'WD-DEMO-1' && g.sheet.payrollNo === '1' && g.sheet.workers.length === 0 && g.lastWorkers.length === 0, 'company, owner, address, contract, wage determination, week and payroll no. are filled in; workers blank', g);
+  ok((await p('SUBE', { op: 'get', id: ID })).status === 404, 'another sub can’t open it');
+  const bl = await p('SUBD', { op: 'blank', id: ID }); ok(bl.ok && /^https/.test(bl.url), 'blank sheets to print', bl);
+
+  console.log('2. save as they type; a whole Social Security number is never kept');
+  const w1 = { id: 'w1', name: 'Worker One', last4: '1234', kind: 'w2', exempt: '1', cls: 'Painter', hrs: ['', '9', '9', '9', '9', '', ''], rate: '26', fica: '50', wh: '20', other: '', otherWhat: '' };
+  const sheet = o => Object.assign({ workers: [w1], fringe: 'cash', payrollNo: '1', waiverAmt: '1800', signer: 'Dana Example', title: 'Owner' }, o);
+  const s1 = await p('SUBD', { op: 'save', id: ID, rev: 0, sheet: sheet({ fringe: '' }) }), sBad = await p('SUBD', { op: 'save', id: ID, rev: 1, sheet: sheet({ workers: [Object.assign({}, w1, { last4: '123-45-6789' })] }) });
+  ok(s1.ok && s1.rev === 1 && sBad.status === 400 && !JSON.stringify(get('gc_davis:PDB') || W.TABLES.gc_lead_inbox_kv || '').includes('123-45-6789'), 'the draft is saved; nine digits are refused and not written', [s1, sBad]);
+  const cf = await p('SUBD', { op: 'save', id: ID, rev: 0, sheet: sheet() }); ok(cf.conflict === true && cf.rev === 1 && cf.sheet.workers[0].name === 'Worker One', 'an old phone does not overwrite newer typing', cf);
+  await p('SUBD', { op: 'save', id: ID2, rev: 0, sheet: sheet({ workers: [Object.assign({}, w1, { hrs: ['', '', '', '', '', '6', ''] })] }) });
+
+  console.log('3. what can’t be signed');
+  const SIGN = o => Object.assign({ op: 'sign', id: ID, sheet: sheet(), name: 'Dana Example', title: 'Owner', agree: true, esignConsent: CONSENT, strokes: INK(1) }, o);
+  const c1 = await p('SUBD', SIGN({ sheet: sheet({ fringe: '' }) })); ok(c1.status === 400 && c1.problems.some(x => x.code === 'fringe') && c1.problems.some(x => x.code === 'db3'), 'no fringe box, and the worker’s DB-3 is missing', c1);
+  ok((await p('SUBD', SIGN({ sheet: sheet({ workers: [] }) }))).problems.some(x => x.code === 'noworkers'), 'a blank sheet');
+  ok((await p('SUBD', { op: 'ack', id: ID, worker: w1, strokes: INK(1), rep: INK(1), repName: 'Dana Example', repTitle: 'Owner' })).status === 400, 'the owner’s signature on the worker’s line is refused');
+  const ak = await p('SUBD', { op: 'ack', id: ID, worker: w1, strokes: INK(2), rep: INK(1), repName: 'Dana Example', repTitle: 'Owner' }); ok(ak.ok, 'the worker signs their own DB-3', ak);
+  ok((await p('SUBD', SIGN({ sheet: sheet({ workers: [Object.assign({}, w1, { rate: '23.99' })] }) }))).problems.some(x => x.code === 'below'), 'a rate under rate + fringe');
+  ok((await p('SUBD', SIGN({ strokes: [] }))).status === 400, 'no finger signature');
+
+  console.log('4. signed → PDF, one card for the office + admins');
+  const sg = await p('SUBD', SIGN()); ok(sg.ok && sg.status === 'signed', 'signed', sg);
+  const D1 = await DB.doc('PDB'), pk = D1.packets['SUBD|2026-12-19'], r = pk.cur.rows[0];
+  ok(r.hours === 36 && r.otHours === 0 && r.weekHours === 42 && pk.cur.sig.date === '2026-12-19', 'hours, the week over both jobs, and the date the server set', r);
+  const file = W.FILES[pk.cur.ref.replace('sb:crm-files/', '')], buf = file && file.bytes; const txt = buf ? buf.toString('latin1') : '';
+  ok(/^%PDF/.test(txt) && (txt.match(/\/Type \/Page /g) || []).length === 4 && /CERTIFIED PAYROLL/.test(txt) && /STATEMENT OF COMPLIANCE/.test(txt) && /CONDITIONAL WAIVER/.test(txt) && /FORM DB-3/.test(txt) && !/Secret Agency|Secretville/.test(txt), 'one PDF: payroll, statement, waiver, the new worker’s DB-3; no customer name', txt.length);
+  if (OUT && buf) fs.writeFileSync(path.join(OUT, 'finished_packet.pdf'), buf);
+  ok(/Certified Payroll/.test(pk.cur.name) && /WE 2026-12-19/.test(pk.cur.name), 'named for the job files', pk.cur.name);
+  ok(cards().length === 1 && cards()[0].title === 'Demo Paint LLC’s payroll for week ending 12/19/2026 is in' && cards()[0].roles.join() === 'admin,office', 'ONE notice, to the admins and the office', cards());
+  ok((await p('SUBD', { op: 'save', id: ID, rev: 9, sheet: sheet() })).status === 409, 'a signed week can’t be changed');
+  const g2 = await p('SUBD', { op: 'get', id: ID2 }); ok(g2.lastWorkers.length === 1 && g2.lastWorkers[0].hrs.join('') === '' && g2.lastWorkers[0].rate === '26' && g2.acks.length === 1, '“last week’s workers” is offered (hours blank); the DB-3 is not asked again', g2.lastWorkers);
+  const other = fn('_lib/../../../davisbacon-core.js'); const cc = other.calc(sheet({ workers: [Object.assign({}, w1, { hrs: ['', '', '', '', '', '6', ''] })] }), g2.others, 'PDB2').rows[0]; ok(cc.otHours === 2 && cc.hours === 6, 'the second job carries the 2 overtime hours (36 + 6)', cc);
+
+  console.log('5. the office checks it');
+  const v = (await staff({ op: 'packet', id: ID })).data; ok(v.ok && v.rows[0].min === 24 && v.waiverAmt === 1800, 'the review shows rate against the required one', v);
+  ok((await staff({ op: 'ok', id: ID }, PM)).status === 403 && (await staff({ op: 'back', id: ID, note: '' })).status === 400, 'a PM can’t OK it; sending back needs a note');
+  ok((await staff({ op: 'back', id: ID, v: 1, note: 'Fix the Tuesday hours' })).data.ok, 'sent back with a note');
+  g = await p('SUBD', { op: 'get', id: ID }); ok(g.status === 'back' && g.note === 'Fix the Tuesday hours' && g.sheet.workers[0].name === 'Worker One', 'the sub sees the note and their numbers', g.note);
+  await p('SUBD', SIGN({ sheet: sheet({ workers: [Object.assign({}, w1, { hrs: ['', '9', '8', '9', '9', '', ''] })] }) }));
+  const st1 = (await staff({ op: 'state', pid: 'PDB' })).data.jobs[0]; ok(st1.files.length === 2 && st1.files[0].archived === true && !st1.files[1].archived && st1.files[0].id !== st1.files[1].id, 'the corrected one replaces it, the first is archived', st1.files);
+  ok(!JSON.stringify(st1.files).includes(pk.cur.ref) && (await staff({ op: 'doc', id: ID, doc: st1.files[1].id })).data.url && (await staff({ op: 'doc', id: ID, doc: st1.files[1].id }, PM)).status === 403, 'the job’s list has a stand-in address; the file itself only for the office and admins');
+  const inbox = await fn('_lib/davisbacon.js').onInboxDecision({ meta: { packet: ID, v: 2 } }, 'approved', { name: 'Demo Admin', email: 'a@x.test' }); ok(inbox.ok && inbox.status === 'ok', 'OK from ✅ Approvals', inbox);
+
+  console.log('6. no work, by hand');
+  await staff({ op: 'open', pid: 'PDB', subId: 'SUBE', week: '2026-12-19' });
+  const nw = await p('SUBE', { op: 'nowork', id: 'PDB|SUBE|2026-12-19' }); ok(nw.status === 'nowork', '“No work this week” is one tap', nw);
+  await staff({ op: 'open', pid: 'PDB', subId: 'SUBE', week: '2026-12-12' }); const E = 'PDB|SUBE|2026-12-12';
+  await p('SUBE', { op: 'upload', id: E, file: 'x', name: 'sheet.pdf' }); const us = await p('SUBE', { op: 'upload-send', id: E }); ok(us.status === 'signed' && (await staff({ op: 'packet', id: E })).data.files.length === 1, 'a photo / PDF of the filled-out sheet goes to the office too', us);
+  ok(RESEND.length === mail0 && !CALLS.slice(calls0).some(c => /resend|twilio|telnyx|sms/i.test(JSON.stringify(c))), 'nothing e-mailed or texted to anybody', RESEND.slice(mail0).map(m => m.subject));
+  /*STAGE3+*/
+} catch (e) { fail++; console.log('  ✗ FAIL crashed: ' + (e && e.stack || e)); }
+console.log('DAVIS_fn ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);

@@ -306,7 +306,7 @@ function api(action, body, again){
           ENDED = true; H.ended(); throw new Error(j.error);
         });
       }
-      if (!r.ok || !j.ok) throw new Error(j.error || t('failed')); return j; }); });
+      if (!r.ok || !j.ok) { var er = new Error(j.error || t('failed')); er.data = j; throw er; } return j; }); });   /* patch DAVIS: + the server's answer on the error */
 }
 /* a picked file → base64 (photos are made small first: longest side 1600 px, JPEG) */
 function readFile(file){
@@ -901,6 +901,7 @@ function home(){
   ssCss();
   var v = HOME, out = [];
   var hb = holdCard(); if (hb) out.push(hb);   /* patch SUBREVIEW: ⛔ expired COI / 📝 lien waiver needed — first */
+  var dv = dvCard('card'); if (dv) out.push(dv);   /* patch DAVIS: 🏛 certified payroll to fill out */
   var sp = spCard(); if (sp) out.push(sp);   /* patch PORTALDOCS2: ✍️ Waiting for your signature — at the top */
   var ts = tsCard(); if (ts) out.push(ts);
   var today = v.today || [], tIds = today.map(function(x){ return x.id; }), jIds = (v.jobs || []).map(function(j){ return j.id; });
@@ -936,6 +937,15 @@ function holdCard(){
     h('b', { text: (es ? '📝 Exención de gravamen requerida — ' : '📝 Lien waiver required — ') + (j.job || '') }),
     h('div', { style: 'margin-top:4px', text: es ? 'En este trabajo cada pago espera su exención de gravamen firmada. Fírmela aquí en su portal (✍️ Para firmar) cuando aparezca.' : 'On this job each payment waits for your signed lien waiver. Sign it here in your portal (✍️ To sign) when it shows up.' })])); });
   return kids.length ? h('section', { class: 'card', 'data-holds': '1' }, kids) : null;
+}
+/* patch DAVIS (owner 12/23): 🏛 Davis-Bacon certified payroll — its own files, loaded only when GrayCo opened a week for this sub */
+var DV = null, dvLoad = null;
+function dvCard(what){
+  var d = HOME && HOME.davis; if (!d || !((d.open || []).length + (d.rest || []).length + (d.hold || []).length)) return null;
+  if (DV) return DV[what]();
+  if (!dvLoad) dvLoad = ['/davisbacon-core.js', '/davisbacon-sub.js'].reduce(function(p, src){ return p.then(function(){ return new Promise(function(ok, bad){ var x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = bad; document.head.appendChild(x); }); }); }, Promise.resolve())
+    .then(function(){ DV = window.GCDavisSub({ h: h, api: api, sheet: sheet, makePad: makePad, field: field, toast: toast, busy: busy, readFile: readFile, picker: picker, lang: function(){ return LANG; }, home: function(){ return HOME; }, reload: reloadHome }); if (!JOB) draw(); }, function(){ dvLoad = null; });
+  return what === 'card' ? card(LANG === 'es' ? 'Nómina certificada' : 'Certified payroll', [h('div', { class: 'muted', text: '…' })]) : null;
 }
 function bidSiteCard(){
   var es = LANG === 'es', msg = h('div', { class: 'muted', style: 'margin-top:6px' });

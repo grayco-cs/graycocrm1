@@ -14,6 +14,8 @@ path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.htm
 src = open(path, encoding='utf-8', newline='').read()
 TAG = '<script src="subreview.js" defer></script>   <!-- patch SUBREVIEW: sub & bid portal decisions (owner 12/14) -->\n'
 STEPS = [
+ ('window._gcDavisBlob', "  if (!p) return Promise.reject(err('bad', 'not a file reference'));\n  if (sessionBlob.has(ref)) return Promise.resolve(sessionBlob.get(ref));\n",
+  "  if (!p) return Promise.reject(err('bad', 'not a file reference'));\n  if (window._gcDavisBlob) { var dvb = window._gcDavisBlob(ref); if (dvb) return dvb; }   /* patch DAVIS: a payroll paper (workers' pay) comes from the server, office / admins only */\n  if (sessionBlob.has(ref)) return Promise.resolve(sessionBlob.get(ref));\n"),
  # (mark that says it is done, find, replace)
  ('window._gcDavisField?', 'window._gcJp2GcField?window._gcJp2GcField(e,re,z,De,R):null/* patch JOBPAGE2 */,',
   'window._gcJp2GcField?window._gcJp2GcField(e,re,z,De,R):null/* patch JOBPAGE2 */,window._gcDavisField?window._gcDavisField(e,re,z,De,R):null/* patch DAVIS */,'),

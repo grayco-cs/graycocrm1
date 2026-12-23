@@ -11721,6 +11721,7 @@ var urlCache = new Map(), urlNow = new Map();
 function fileBlob(ref){
   var p = parseRef(ref);
   if (!p) return Promise.reject(err('bad', 'not a file reference'));
+  if (window._gcDavisBlob) { var dvb = window._gcDavisBlob(ref); if (dvb) return dvb; }   /* patch DAVIS: a payroll paper (workers' pay) comes from the server, office / admins only */
   if (sessionBlob.has(ref)) return Promise.resolve(sessionBlob.get(ref));
   return fget('pending', p.hash).catch(function(){ return null; }).then(function(pd){
     if (pd && pd.blob) { keepBlob(ref, pd.blob); return pd.blob; }

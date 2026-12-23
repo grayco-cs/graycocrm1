@@ -505,6 +505,19 @@
   status = 200
   force = true
 
+# patch DAVIS: certified payroll in the sub portal (loaded only when a week is open)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/davisbacon-core.js"
+  to = "/davisbacon-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/davisbacon-sub.js"
+  to = "/davisbacon-sub.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-logo.png"
   to = "/portal-logo.png"
