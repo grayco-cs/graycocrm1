@@ -148,4 +148,4 @@ function scope(viewer, people, projects){
    a PM / APM / estimator gets hours per person and $ per code / job */
 function strip(out, keep){ Object.keys(out.jobs || {}).forEach(function(k){ out.jobs[k].segs.forEach(function(x){ delete x.rate; if (!keep) { delete x.cost; delete x.ot; } }); }); return out; }
 
-module.exports = { weekOf: weekOf, compute: compute, scope: scope, strip: strip, punches: punches, segsOf: segsOf, payOf: payOf, code6: code6 };
+module.exports = { personOf: personOf, profileOf: profileOf /* patch DAVIS */, weekOf: weekOf, compute: compute, scope: scope, strip: strip, punches: punches, segsOf: segsOf, payOf: payOf, code6: code6 };

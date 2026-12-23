@@ -505,6 +505,19 @@
   status = 200
   force = true
 
+# patch DAVIS: certified payroll in the sub portal (loaded only when a week is open)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/davisbacon-core.js"
+  to = "/davisbacon-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/davisbacon-sub.js"
+  to = "/davisbacon-sub.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-logo.png"
   to = "/portal-logo.png"
@@ -1055,6 +1068,11 @@
 # first run out of quiet hours is 7:02 AM Central (CDT or CST: the run reads the Chicago clock); each held item goes once
 [functions."sub-notify-scheduled"]
   schedule = "2 * * * *"
+
+# patch DAVIS (owner 12/23): Saturday 9 AM Central — the week's certified payroll opens in the portal of each sub on each Davis-Bacon job (once; no
+# text, no e-mail). 14:00 UTC = 9 AM in summer, 15:00 UTC = 9 AM in winter; the function reads the Chicago clock and a second run opens nothing.
+[functions."davis-bacon-scheduled"]
+  schedule = "0 14,15 * * 6"
 
 # patch BIDNOTICE: 📣 notices to bidders — finishes a send whose page was closed, and sends quiet-hours notices at 7 AM (only notices a person pressed Send on)
 [functions."bid-notice-scheduled"]
