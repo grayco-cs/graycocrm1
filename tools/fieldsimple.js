@@ -182,7 +182,7 @@ function css(){
 var KIT = null, HS = { more: false, nums: false, inH: '', outH: '', k: '' };
 var MAIN = [
   ['data-pmf-a="update"', '✏️', 'Update a job', 'Stage · note · photo · next step'],
-  ['data-pmf-a="photo"', '📸', 'Add photos', 'The camera — pick the job'],
+  ['data-pmf-a="photo"', '📸', 'GrayCo Photos', 'Take photos, then pick or add the job'],
   ['data-pmf-a="receipt"', '🧾', 'Snap a receipt', 'Expense + photo on a job'],
   ['data-gcne="home"', '📐', 'New estimate', 'Notes · screenshot · file → our template'],   /* patch ESTANY */
   ['data-fs-a="docs"', '📄', 'Add documents', 'Scan or pick files for a job'],

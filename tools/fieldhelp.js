@@ -76,7 +76,7 @@ function makeList(){
       st: ['Tap ✏️ Update job on 🏠 Home.', 'Pick the job.', 'Set the stage and % done, add a note or a photo.', 'Add the next step and its date, then tap Save.'], go: function(){ PMF().update(); } },
     { id: 'photo', ic: '📸', t: 'Add a photo to a job', q: 'How do I add photos to a job?', k: 'photo photos picture pictures pic pics camera image take snap upload',
       r: ALL, ok: function(){ return raHas('camera') || raHas('photos') || !!(W._gcPhotos && W._gcPhotos.open); },
-      st: ['Tap 📸 Photo to a job on Home (or 📸 Photos).', 'Pick the job.', 'Take the photo or pick it from your phone.', 'Answer "Customer can see?" — it is saved on the job.'],
+      st: ['Tap 📸 GrayCo Photos on Home.', 'Take the photo or pick it from your phone.', 'Say if the customer can see it.', 'Tap the job, or ＋ New job and type it in.'],
       go: function(){ if (raHas('camera')) ra('camera'); else if (raHas('photos')) ra('photos'); else W._gcPhotos.open(); } },
     { id: 'receipt', ic: '🧾', t: 'Snap a receipt', q: 'How do I turn in a receipt?', k: 'receipt receipts expense expenses purchase bought material materials cost reimburse gas fuel store supply',
       r: STAFF, ok: function(){ return fn(W._gcFieldLogExpense); },
