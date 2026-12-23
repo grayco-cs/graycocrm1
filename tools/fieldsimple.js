@@ -84,6 +84,7 @@ var INS = [['carrier', 'Insurance company', ['insCarrier', 'carrier', 'insurance
 function insKey(p, keys){ for (var i = 0; i < keys.length; i++) if (s(p && p[keys[i]])) return keys[i]; return keys[0]; }
 function insVal(p, keys){ var k = insKey(p, keys); var v = p && p[k]; return v && typeof v === 'object' ? s(v.name || v.company) : s(v); }
 function isIns(p){
+  try { var v0 = window._gcInsRule ? window._gcInsRule.verdict(p) : null; if (v0 !== null) return v0; } catch (e) {}   /* patch CLAIMAUTO: the one rule */ 
   try { if (W._gcJobIsInsurance && W._gcJobIsInsurance(p)) return true; } catch (e) {}
   return /insur|claim|restor|water|fire|storm|mitig/i.test(s(p && (p.type || p.jobType))) || INS.some(function(f){ return !!insVal(p, f[2]); });
 }
