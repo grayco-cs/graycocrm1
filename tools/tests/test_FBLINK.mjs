@@ -1,5 +1,5 @@
 /* patch FBLINK in the browser (made-up data, a made-up answer from the server): an admin pastes one key in Marketing → Platform connections,
-   on a computer and on a phone; two Pages → picks one; a wrong key says why and the box stays; then both show "Posts by itself". */
+   on a computer (the phone has the list of accounts only); two Pages → picks one; a wrong key says why and the box stays; then both show "Posts by itself". */
 import { pathToFileURL } from 'url'; import fs from 'fs';
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_demo.mjs').href);
 const build = process.argv[2] || '.', SH = process.env.GC_SHOTS || ''; let bad = 0, n = 0;
@@ -20,7 +20,15 @@ try {
     console.log(nm); linked = false; sent = []; const c = await H.computer('fbl-' + nm, Object.assign({ build }, o)); await H.signIn(c, ADMIN, 9000); if (o.phone) await c.page().setViewportSize({ width: 390, height: 844 });
     await open(c);
     /* owner 12/23, a recording: Marketing logins → Facebook Page opened "This content isn't available right now" */
-    await c.ev(() => window._gcMktExt.go('logins')); await H.waitFor(c, () => document.querySelector('[data-gql-connect]') ? 1 : 0, null, 15000);
+    if (o.phone) {   /* as a person does: ☰ More → Marketing accounts */
+      await c.ev(() => { const b = [...document.querySelectorAll('button,a,[role=button]')].filter(x => x.offsetParent && /^\W*More$/.test((x.innerText || '').trim())).pop(); b && b.click(); });
+      ok(await H.waitFor(c, () => document.querySelector('[data-ra-a="gql"]') ? 1 : 0, null, 6000), 'More has Marketing accounts'); await c.page().click('[data-ra-a="gql"]');
+      /* the phone has the quick list only: linking is done on a computer (Marketing → Platform connections) */
+      await H.waitFor(c, () => document.querySelector('[data-gql-k="fbpage"]') ? 1 : 0, null, 8000); await H.sleep(600); await shot(c, nm + '_list');
+      ok(await c.ev(() => { const a = [...document.querySelectorAll('[data-gql-k="fbpage"]')].find(x => x.offsetParent), r = a && a.getBoundingClientRect(), h = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!a && /facebook\.com\/p\/GrayCo-Construction-Services-LLC-\d+\/$/.test(a.href) && a.contains(h) && !document.querySelector('[data-gql-connect]'); }), 'the phone list opens the real Page and can be tapped');
+      ok(!(c.errs || []).filter(e => !/ResizeObserver/.test(e)).length, 'no page errors', c.errs); await c.ctx.close().catch(() => {}); continue;
+    } else await c.ev(() => window._gcMktExt.go('logins'));
+    await H.waitFor(c, () => document.querySelector('[data-gql-connect]') ? 1 : 0, null, 15000);
     ok(await c.ev(() => /facebook\.com\/p\/GrayCo-Construction-Services-LLC-\d+\/$/.test(document.querySelector('[data-gql-k="fbpage"]').href) && !document.documentElement.innerHTML.includes('facebook.com/' + 'GrayCoConstructionServices"')), 'the Facebook Page button opens the real Page'); await shot(c, nm + '_logins');
     await c.page().click('[data-gql-connect]'); ok(await H.waitFor(c, () => document.getElementById('fbl-key') ? 1 : 0, null, 8000), 'Link for auto posting opens the key box');
     let x = await see(c); ok(x.box && x.box.type === 'password' && x.box.w > 180 && x.wide < 3, 'one box for the key, hidden as it is typed', x); await c.ev(() => { const e = document.querySelector('[data-fbl]'); e && e.scrollIntoView({ block: 'center' }); }); await shot(c, nm);

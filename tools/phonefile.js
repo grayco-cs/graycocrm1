@@ -362,6 +362,7 @@ function already(exp, list){
 function finish(r){ r.state = 'closed'; try { if (r.url) URL.revokeObjectURL(r.url); } catch (e) {} if (R === r) { R = null; closeSheet(); } if (r.done) r.done(); }
 function saveExpense(r){
   var q = function(id){ return D.getElementById(id); }, err = SH && SH.ov.querySelector('[data-pf-err]');
+  if (err && !err.__pfc) { err.__pfc = 1; SH.ov.addEventListener('input', function(){ err.style.display = 'none'; }); }   /* patch EXPERR */
   var vendor = s(q('gc-pf-vendor').value), total = num(q('gc-pf-total').value), tax = s(q('gc-pf-tax').value) === '' ? null : num(q('gc-pf-tax').value);
   var date = /^\d{4}-\d{2}-\d{2}$/.test(s(q('gc-pf-date').value)) ? s(q('gc-pf-date').value) : today(), cat = s(q('gc-pf-cat').value) || 'Materials';
   if (!(total > 0)) { if (err) { err.style.display = ''; err.textContent = 'Type the total first.'; } try { q('gc-pf-total').focus(); } catch (e) {} return; }

@@ -30,11 +30,11 @@ const errs = []; A.page().on('pageerror', e => errs.push(String(e.message).slice
 await signIn(A, 'wjohnson@grayco-cs.com', 15000); await sleep(9000);
 await A.ev(() => window._setView('leads')); await sleep(4000);
 const box = async (id, wait) => { await A.ev(id => window._gcLeadsHub.open(id), id); await sleep(wait || 2200); return A.ev(() => { const b = document.getElementById('gc-call-rec'); if (!b || b.style.display === 'none') return null;
-  return { t: b.innerText, play: !!b.querySelector('[data-rec-play]'), tx: !!b.querySelector('[data-rec-tx]'), g: (b.querySelector('[data-rec-google]') || {}).href || '', target: (b.querySelector('[data-rec-google]') || {}).target || '', afterDispute: !!(b.previousElementSibling && b.previousElementSibling.id === 'gc-lsa-dispute') }; }); };
+  return { t: b.innerText, play: !!b.querySelector('[data-rec-play]'), tx: !!b.querySelector('[data-rec-tx]'), g: (b.querySelector('[data-rec-google]') || {}).href || '', target: (b.querySelector('[data-rec-google]') || {}).target || '', onTop: (() => { const y = b.getBoundingClientRect().top, h = [...document.querySelectorAll('#gcl-drawer .gclp-hd')].filter(x => x.offsetParent); return h.length > 0 && h.every(x => x.getBoundingClientRect().top > y); })() }; }); };
 let b = await box('LA');
 ok('an LSA lead: 🎧 Call with the number, Google\'s time, the length and the job type', b && /\(901\) 555-0211/.test(b.t) && /from Google/.test(b.t) && /11\/18, 8:21 AM/.test(b.t) && /2m 14s call/.test(b.t) && /Roofer — roof repair/.test(b.t) && /Google lead 9001 · charged/.test(b.t), b);
 ok('▶ Play call, 🔗 Listen in Google (new tab), 📝 Transcribe', b && b.play && /▶ Play call \(2m 14s\)/.test(b.t) && /google\.com\/ads\/localservices\/recording\/DEMO/.test(b.g) && b.target === '_blank' && b.tx, b);
-ok('it sits right under the Google LSA bar', b && b.afterDispute, b);
+ok('it is on top of the lead, above the closed sections (CALLTEXTS, owner 12/23)', b && b.onTop, b);
 const asked = seen.find(x => x.q.lead === 'LI-A' && !x.q.play);
 ok('the box asks the server for the lead\'s inbox id (signed-in function)', !!asked, seen);
 await A.ev(() => document.querySelector('#gc-call-rec [data-rec-play]').click()); await sleep(1500);

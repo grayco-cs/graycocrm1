@@ -87,7 +87,9 @@ try {
   await F.ev(() => { try { window._gcRA && window._gcRA.hide && window._gcRA.hide(); } catch (e) {} window._setView('leads'); }); await sleep(3500);
   const rowBtns = await F.ev(() => [...document.querySelectorAll('#gc-leads-hub [data-spm-row]')].map(b => b.getAttribute('data-spm-row')));
   ok(rowBtns.includes('L-w1') && rowBtns.includes('LEADIN-g1') && rowBtns.includes('L-plain'), 'a 📤 on every Leads row (the office)', rowBtns);
-  await F.page().locator('#gc-leads-hub [data-spm-row="L-w1"]').first().click(); await sleep(2000);
+  /* the row's buttons live under ⋯ (PAGEMORE): open it, press Send like the office does */
+  await F.page().locator('#gc-leads-hub tr[data-gcl-id="L-w1"] .gclu-rm').first().click(); await sleep(500);
+  await F.page().locator('#gc-jobmore button', { hasText: /Send/ }).first().click(); await sleep(2000);
   const pk = await F.ev(() => { const b = document.getElementById('gc-spm-box'), d = document.getElementById('gcl-drawer'); return b && d && d.contains(b) ? { text: b.innerText, ppl: [...b.querySelectorAll('[data-spm-to]')].map(x => x.innerText.replace(/\s+/g, ' ')) } : null; });
   ok(pk && /Send this lead to/.test(pk.text) && pk.ppl.length === 4 && pk.ppl.some(x => /Demo PM PM/.test(x) && /1 open lead · 1 job/.test(x)) && pk.ppl.some(x => /Other PM/.test(x) && /📵 no cell/.test(x)), 'the 📤 opens the lead with the picker: PMs / estimators with their open leads / jobs, 📵 no cell', pk);
   await F.page().locator('#gc-spm-box [data-spm-to="' + mail('u-pm') + '"]').click(); await sleep(300);
@@ -126,7 +128,10 @@ try {
   await F.ev(() => { try { window._gcLeadsHub.close(); } catch (e) {} }); await sleep(1200);
   const rb = await F.ev(() => !!document.getElementById('gc-spm-rbtn'));
   ok(rb, 'Leads → "🧭 Lead trail" for the office');
-  await F.page().locator('#gc-spm-rbtn').click(); await sleep(1500);
+  await F.ev(() => { const x = document.querySelector('#gcl-drawer .hd button[aria-label*="lose"], #gcl-drawer .hd .x'); if (x) x.click(); }); await sleep(500);
+  await F.page().locator('#gc-leads-hub [data-gclu-more]').first().click(); await sleep(500);   /* the page's ⋯ More (PAGEMORE) */
+  console.log('  More: ' + await F.ev(() => [...document.querySelectorAll('.gclu-mi-it')].filter(b => b.getClientRects().length).map(b => b.textContent.trim()).join(' · ')));
+  await F.page().locator('.gclu-mi-it:visible', { hasText: /Lead trail/ }).first().click({ timeout: 5000 }); await sleep(1500);
   await F.page().locator('#gc-spm-rep [data-spm-pmx="' + mail('u-pm') + '"]').click(); await sleep(500);
   const rep = await F.ev(() => { const b = document.querySelector('#gc-spm-rep [data-spm-repbox]'); return b ? { text: b.innerText, red: [...b.querySelectorAll('tr[data-spm-pm]')].filter(r => /fef2f2/.test(r.getAttribute('style') || '')).length, go: [...b.querySelectorAll('[data-spm-go]')].map(x => x.getAttribute('data-spm-go')) } : null; });
   ok(rep && /Demo PM/.test(rep.text) && /Called ≤ 1 h/.test(rep.text) && /Not touched 24 h/.test(rep.text) && rep.red === 1 && rep.go.join() === 'L-w1,LEADIN-g1' && /not touched after 24 h/.test(rep.text) && /first call/.test(rep.text) && /Thu, 12\/3, 2:30 PM/.test(rep.text), 'per PM: sent / opened / called ≤ 1 h / ≤ 24 h / appointments / not touched (red), each lead with its link', rep);
@@ -155,7 +160,10 @@ try {
   await sleep(1500);
   if (SHOTS) { await P.page().evaluate(() => { document.getElementById('gc-spm-land').scrollTop = 0; }); await P.page().screenshot({ path: SHOTS + '/sendpm_pm_phone.png' }).catch(e => console.log('shot:', e.message)); }
   /* 📞 Call */
+  /* the phone-number menu is never hidden behind a full-screen page */
+  ok(await P.ev(async () => { window._gcPhoneText.open('9015550142'); await new Promise(r => setTimeout(r, 400)); const m = document.querySelector('.gcpt-menu'); if (!m) return false; const r = m.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const on = !!(e && m.contains(e)); window._gcPhoneText.close(); return on; }), 'the phone-number menu sits on top of a full-screen page');
   await P.page().locator('#gc-spm-land [data-spm-call]').click(); await sleep(500);
+  ok(await P.ev(() => !document.querySelector('.gcpt-menu') && /How did the call go/.test(document.getElementById('gc-spm-land').innerText)), 'tapping Call dials and asks how it went; no menu hidden behind the page');
   await P.page().locator('#gc-spm-land [data-spm-out="voicemail"]').click(); await sleep(200);
   await P.page().locator('#gc-spm-land [data-spm-cnotes]').fill('Left a message, will try again at 5'); await sleep(200);
   await P.page().locator('#gc-spm-land [data-spm-savecall]').click(); await sleep(2500);

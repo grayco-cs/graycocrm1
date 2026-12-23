@@ -12,7 +12,7 @@
 (function(W, D){
 'use strict';
 if (W._gcLeadPage) return; try { if (localStorage.getItem('gc_leadpage_off') === '1') return; } catch (e) {}
-var OPEN = {}, SEC = {}, MO = null, DR = null;
+var OPEN = {}, SEC = {}, MO = null, DR = null, PK = '';   /* patch SPMSHOW: the lead whose Send to PM list is open */
 var G = [['status', '📊 Status'], ['notes', '📝 Notes &amp; activity'], ['said', '💬 What they said'], ['bids', '🏗 Bidding &amp; subs'], ['at', '⚡ Auto takeoff'], ['plans', '📐 Plans'], ['who', '🧭 Whose lead'], ['more', '⋯ More on this lead']];
 function s(v){ return v == null ? '' : String(v); }
 var CSS = '#gcl-drawer[data-lp]{display:flex;flex-direction:column;width:min(640px,100vw)}#gcl-drawer[data-lp]>*{flex:0 0 auto;order:60}#gcl-drawer[data-lp]>.hd{order:0}#gcl-drawer[data-lp]>.gc-pu-bar{order:-1}#gcl-drawer[data-lp]>#gc-lead-said{order:6}'
@@ -94,7 +94,7 @@ function group(x){
 function wonJob(x){ var b = x.querySelector && x.querySelector('[data-d="convert"]'), l = b && lead(), on = !!(l && /^won/i.test(s(l.stage || l.status))); if (on !== (x.getAttribute('data-lpw') === '1')) { if (on) x.setAttribute('data-lpw', '1'); else x.removeAttribute('data-lpw'); } return on; }
 function nav(d, st){
   var has = {}, u = UID(), dt;
-  [].forEach.call(d.children, function(x){ var g = group(x); if (!g) { if (x.hasAttribute('data-lpg')) x.removeAttribute('data-lpg'); return; } if (x.getAttribute('data-lpg') !== g) x.setAttribute('data-lpg', g); if (x.textContent.trim() || x.querySelector('button,input,img')) has[g] = 1; var on = !!SEC[u + g]; if (x.hasAttribute('data-lpon') !== on) x.toggleAttribute('data-lpon', on); });
+  [].forEach.call(d.children, function(x){ var g = group(x); if (!g) { if (x.hasAttribute('data-lpg')) x.removeAttribute('data-lpg'); return; } if (x.getAttribute('data-lpg') !== g) x.setAttribute('data-lpg', g); if (x.textContent.trim() || x.querySelector('button,input,img')) has[g] = 1; var on = !!SEC[u + g] || (!!PK && x.id === 'gc-spm-box' && s((lead() || {}).id) === PK); if (x.hasAttribute('data-lpon') !== on) x.toggleAttribute('data-lpon', on); });
   if (SEC[u + 'more']) { dt = d.querySelector('.gclu-s-more>details:not([open])'); if (dt && !dt.__lpo) { dt.__lpo = 1; dt.open = true; } }
   var sel = st && st.querySelector('select[data-d="stage"]'), at = d.querySelector('.gclp-at'), m = at && /(\d+)\s+lines? to check/.exec(at.textContent), sub = { status: sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '', at: !at ? '' : at.querySelector('.tg.ok') ? '✅ Checked' : m ? '⚠ ' + m[1] + ' lines to check' : /reading the plans/.test(at.textContent) ? '⏳ Reading the plans' : /could not be read/.test(at.textContent) ? '⚠ Not read' : /No plans yet/.test(at.textContent) ? 'No plans yet' : '' };
   G.forEach(function(g){
@@ -130,7 +130,7 @@ function watch(){
    old layout is never seen first */
 function NMO(){ var M = W.MutationObserver, g = new M(function(){}), N = g._n && g._n.constructor; return typeof N === 'function' ? N : M; }
 function start(){ new (NMO())(watch).observe(D.body, { childList: true }); watch(); }
-W._gcLeadPage = { tidy: tidy, show: function(k){ SEC[UID() + k] = true; tidy(); } };
+W._gcLeadPage = { tidy: tidy, show: function(k){ SEC[UID() + k] = true; tidy(); }, pick: function(id){ PK = s(id); tidy(); } };
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 })(window, document);
 </script>

@@ -77,7 +77,7 @@ const ACCT0 = { id: 'P_ACCT', name: 'Demo Annandale Apartments', client: 'Demo A
 
 /* ════ B. the office (desk) ════ */
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
-const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'admin'), OFFICE = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'office'), PMAIL = Object.keys(H.ACCOUNTS).find(e => /^pm@/.test(e));
+const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'admin'), OFFICE = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'office'), PMAIL = Object.keys(H.ACCOUNTS).find(e => /^pm@/.test(e) || H.ACCOUNTS[e].name === 'Demo PM');
 H.resetCloud();
 H.cset('users', [{ id: 'u1', name: 'Demo Owner', email: ADMIN, role: 'Admin', payType: 'owner', active: true },
   { id: 'u3', name: 'Office Demo', email: OFFICE, role: 'Office Admin', active: true },
@@ -256,7 +256,7 @@ try {
   const ctx = await PW.context(browser, 'phone'); const p = await ctx.newPage(); p.on('pageerror', e => perrs.push(String(e.message).slice(0, 200)));
   await p.goto('http://' + PW.HOST + ':' + srv.PORT + '/#t=' + LINK, { waitUntil: 'domcontentloaded' });
   const card = await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 30000) { const c = await p.evaluate(() => { const c = document.getElementById('gcWorkOrders'); return c ? c.innerText : null; }).catch(() => null); if (c) return c; await sleep(300); } return null; })();
-  ok('D4 the customer\'s page shows "🧰 Work orders" with each one\'s status and invoice', !!card && /Work orders/.test(card) && /WO-1 · Leaky kitchen faucet/.test(card) && /Invoiced/.test(card) && /#1501/.test(card) && /Paid/.test(card), card);
+  ok('D4 the customer\'s page shows "🧰 Small jobs" with each one\'s status and invoice', !!card && /Small jobs/.test(card) && /WO-1 · Leaky kitchen faucet/.test(card) && /Invoiced/.test(card) && /#1501/.test(card) && /Paid/.test(card), card);
   if (SHOTS) { await p.evaluate(() => { const c = document.getElementById('gcWorkOrders'); if (c) c.scrollIntoView({ block: 'start' }); }); await p.screenshot({ path: path.join(SHOTS, 'acctjob_d_portal.png') }).catch(() => {}); }
   const body = await p.evaluate(() => document.body.innerText);
   ok('D5 …nothing internal on the page', !/INTERNAL|Demo Plumbing Sub|Demo Supply/.test(body));

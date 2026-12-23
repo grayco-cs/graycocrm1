@@ -259418,7 +259418,7 @@ try { console.log('[GC] 🏷 Document names (patch DOCNAMES) — gcDocName({ job
 (function(W, D){
 'use strict';
 if (W._gcLeadPage) return; try { if (localStorage.getItem('gc_leadpage_off') === '1') return; } catch (e) {}
-var OPEN = {}, SEC = {}, MO = null, DR = null;
+var OPEN = {}, SEC = {}, MO = null, DR = null, PK = '';   /* patch SPMSHOW: the lead whose Send to PM list is open */
 var G = [['status', '📊 Status'], ['notes', '📝 Notes &amp; activity'], ['said', '💬 What they said'], ['bids', '🏗 Bidding &amp; subs'], ['at', '⚡ Auto takeoff'], ['plans', '📐 Plans'], ['who', '🧭 Whose lead'], ['more', '⋯ More on this lead']];
 function s(v){ return v == null ? '' : String(v); }
 var CSS = '#gcl-drawer[data-lp]{display:flex;flex-direction:column;width:min(640px,100vw)}#gcl-drawer[data-lp]>*{flex:0 0 auto;order:60}#gcl-drawer[data-lp]>.hd{order:0}#gcl-drawer[data-lp]>.gc-pu-bar{order:-1}#gcl-drawer[data-lp]>#gc-lead-said{order:6}'
@@ -259500,7 +259500,7 @@ function group(x){
 function wonJob(x){ var b = x.querySelector && x.querySelector('[data-d="convert"]'), l = b && lead(), on = !!(l && /^won/i.test(s(l.stage || l.status))); if (on !== (x.getAttribute('data-lpw') === '1')) { if (on) x.setAttribute('data-lpw', '1'); else x.removeAttribute('data-lpw'); } return on; }
 function nav(d, st){
   var has = {}, u = UID(), dt;
-  [].forEach.call(d.children, function(x){ var g = group(x); if (!g) { if (x.hasAttribute('data-lpg')) x.removeAttribute('data-lpg'); return; } if (x.getAttribute('data-lpg') !== g) x.setAttribute('data-lpg', g); if (x.textContent.trim() || x.querySelector('button,input,img')) has[g] = 1; var on = !!SEC[u + g]; if (x.hasAttribute('data-lpon') !== on) x.toggleAttribute('data-lpon', on); });
+  [].forEach.call(d.children, function(x){ var g = group(x); if (!g) { if (x.hasAttribute('data-lpg')) x.removeAttribute('data-lpg'); return; } if (x.getAttribute('data-lpg') !== g) x.setAttribute('data-lpg', g); if (x.textContent.trim() || x.querySelector('button,input,img')) has[g] = 1; var on = !!SEC[u + g] || (!!PK && x.id === 'gc-spm-box' && s((lead() || {}).id) === PK); if (x.hasAttribute('data-lpon') !== on) x.toggleAttribute('data-lpon', on); });
   if (SEC[u + 'more']) { dt = d.querySelector('.gclu-s-more>details:not([open])'); if (dt && !dt.__lpo) { dt.__lpo = 1; dt.open = true; } }
   var sel = st && st.querySelector('select[data-d="stage"]'), at = d.querySelector('.gclp-at'), m = at && /(\d+)\s+lines? to check/.exec(at.textContent), sub = { status: sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '', at: !at ? '' : at.querySelector('.tg.ok') ? '✅ Checked' : m ? '⚠ ' + m[1] + ' lines to check' : /reading the plans/.test(at.textContent) ? '⏳ Reading the plans' : /could not be read/.test(at.textContent) ? '⚠ Not read' : /No plans yet/.test(at.textContent) ? 'No plans yet' : '' };
   G.forEach(function(g){
@@ -259536,7 +259536,7 @@ function watch(){
    old layout is never seen first */
 function NMO(){ var M = W.MutationObserver, g = new M(function(){}), N = g._n && g._n.constructor; return typeof N === 'function' ? N : M; }
 function start(){ new (NMO())(watch).observe(D.body, { childList: true }); watch(); }
-W._gcLeadPage = { tidy: tidy, show: function(k){ SEC[UID() + k] = true; tidy(); } };
+W._gcLeadPage = { tidy: tidy, show: function(k){ SEC[UID() + k] = true; tidy(); }, pick: function(id){ PK = s(id); tidy(); } };
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 })(window, document);
 </script>
@@ -288191,7 +288191,11 @@ function send(id, email, note, opt){   /* patch APPRPM2: opt.deep — the CRM li
   });
 }
 function rowBtn(l){ if (!l || !canSend()) return ''; return '<button type="button" class="gclu-nb" data-spm-row="' + esc(l.id) + '" title="📤 Send to PM / estimator (GrayCo text)" aria-label="Send to PM or estimator">📤</button>'; }
-function openPick(id){ S.pick = s(id); S.sel = ''; S.note = ''; S.msg = ''; loadPeople().then(paintSoon); paintSoon(); }
+function openPick(id){ S.pick = s(id); S.sel = ''; S.note = ''; S.msg = ''; loadPeople().then(paintSoon); paintSoon(); showPick(s(id), 0); }
+/* patch SPMSHOW: the list of PMs is in view on the lead page */
+function showPick(id, n){ if (S.pick !== id) return; try { if (W._gcLeadPage && W._gcLeadPage.pick) W._gcLeadPage.pick(id); } catch (e) {}
+  var b = D.getElementById('gc-spm-box'); if (b && b.offsetHeight && b.querySelector('[data-spm-to]')) { b.scrollIntoView({ block: 'center' }); return; }
+  if (n < 25) ST.call(W, function(){ showPick(id, n + 1); }, 200); }
 
 /* ── 2. the trail ── */
 function trail(id, force){
@@ -288340,7 +288344,7 @@ function landHtml(l){
     + '<div style="font-size:13px;color:#475569;margin-top:4px">' + esc([s(l.source || l.leadSource), stageOf(l), lsa && j.code ? 'Google LSA ' + j.code : ''].filter(Boolean).join(' · ')) + (rec ? ' · ' + rec : '') + '</div>'
     + (s(j.note) ? '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fefce8;border:1px solid #fde68a;font-size:14.5px">📝 <b>' + esc(s(j.sentBy).split(' ')[0]) + ':</b> ' + esc(j.note) + '</div>' : '')
     + '<div style="display:grid;gap:8px;margin-top:12px">'
-    + (ph ? '<a href="tel:' + ph + '" data-spm-call style="' + LB + 'border:1px solid #166534;background:#166534;color:#fff">📞 Call ' + esc(tidy(ph)) + '</a>' : '<button type="button" data-spm-call style="' + LB + 'border:1px solid #cbd5e1;background:#f1f5f9;color:#334155">📞 No number yet — log a call</button>')
+    + (ph ? '<a href="tel:' + ph + '" data-spm-call data-pt-skip="1" style="' + LB + 'border:1px solid #166534;background:#166534;color:#fff">📞 Call ' + esc(tidy(ph)) + '</a>' : '<button type="button" data-spm-call style="' + LB + 'border:1px solid #cbd5e1;background:#f1f5f9;color:#334155">📞 No number yet — log a call</button>')
     + '<div style="display:flex;gap:8px"><button type="button" data-spm-appt style="' + LB + 'border:1px solid #1d4ed8;background:#1d4ed8;color:#fff">📅 Set appointment</button><button type="button" data-spm-note style="' + LB + 'border:1px solid #cbd5e1;background:#fff;color:#0f172a">📝 Note</button></div>'
     + lsaRow + (W._gcLsaCall && lsa ? W._gcLsaCall.cbBtn(l) : '') + made + '</div>'   /* patch LSACALLRATE: 📞 Will call back tomorrow */
     + form + '<div data-spm-lmsg role="status" style="margin-top:8px;font-size:14px;font-weight:700;color:' + (/^✗|^Could/.test(LAND.msg) ? '#b91c1c' : '#166534') + '">' + esc(LAND.msg) + '</div>'
@@ -288485,7 +288489,7 @@ D.addEventListener('click', function(e){
   if (t.hasAttribute('data-spm-row')) { var rid = t.getAttribute('data-spm-row'); try { W._gcLeadsHub.open(rid); } catch (x) {} openPick(rid); return; }
   if (t.hasAttribute('data-spm-open')) { var oid = t.getAttribute('data-spm-open'); if (S.pick === oid) { S.pick = ''; paintSoon(); } else openPick(oid); return; }
   if (t.hasAttribute('data-spm-to')) { S.sel = t.getAttribute('data-spm-to'); S.msg = ''; var ta = D.querySelector('#gc-spm-box [data-spm-note]'); if (ta) S.note = ta.value; paintSoon(); return; }
-  if (t.hasAttribute('data-spm-cancel')) { S.pick = ''; paintSoon(); return; }
+  if (t.hasAttribute('data-spm-cancel')) { S.pick = ''; try { W._gcLeadPage.pick(''); } catch (x) {} paintSoon(); return; }
   if (t.hasAttribute('data-spm-send')) {
     var sid0 = t.getAttribute('data-spm-send'), ta2 = D.querySelector('#gc-spm-box [data-spm-note]'); if (ta2) S.note = ta2.value;
     if (!S.sel) { S.msg = 'Pick the PM or estimator first.'; paintSoon(); return; }
@@ -347267,6 +347271,7 @@ function already(exp, list){
 function finish(r){ r.state = 'closed'; try { if (r.url) URL.revokeObjectURL(r.url); } catch (e) {} if (R === r) { R = null; closeSheet(); } if (r.done) r.done(); }
 function saveExpense(r){
   var q = function(id){ return D.getElementById(id); }, err = SH && SH.ov.querySelector('[data-pf-err]');
+  if (err && !err.__pfc) { err.__pfc = 1; SH.ov.addEventListener('input', function(){ err.style.display = 'none'; }); }   /* patch EXPERR */
   var vendor = s(q('gc-pf-vendor').value), total = num(q('gc-pf-total').value), tax = s(q('gc-pf-tax').value) === '' ? null : num(q('gc-pf-tax').value);
   var date = /^\d{4}-\d{2}-\d{2}$/.test(s(q('gc-pf-date').value)) ? s(q('gc-pf-date').value) : today(), cat = s(q('gc-pf-cat').value) || 'Materials';
   if (!(total > 0)) { if (err) { err.style.display = ''; err.textContent = 'Type the total first.'; } try { q('gc-pf-total').focus(); } catch (e) {} return; }

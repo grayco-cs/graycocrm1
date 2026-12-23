@@ -45,15 +45,15 @@ function toast(msg, bad){
 function css(){
   if (D.getElementById('gcpt-css')) return;
   var st = D.createElement('style'); st.id = 'gcpt-css';
-  st.textContent = ''
-    + '.gcpt-menu{position:fixed;z-index:2147483200;background:#fff;color:#111827;border:1px solid #d1d5db;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:8px;min-width:230px;max-width:calc(100vw - 32px);font:14px Arial,sans-serif;box-sizing:border-box}'
+  st.textContent = ''   /* all at the very top (the order they are added keeps the dim behind the menu): a full-screen page hid the menu, so Call did nothing */
+    + '.gcpt-menu{position:fixed;z-index:2147483647;background:#fff;color:#111827;border:1px solid #d1d5db;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:8px;min-width:230px;max-width:calc(100vw - 32px);font:14px Arial,sans-serif;box-sizing:border-box}'
     + '.gcpt-menu .h{font:700 13px Arial,sans-serif;color:#374151;padding:4px 6px 8px;overflow-wrap:anywhere}'
     + '.gcpt-menu button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;border:0;background:#fff;color:#111827;border-radius:8px;padding:8px 10px;font:600 15px Arial,sans-serif;cursor:pointer;text-align:left}'
     + '.gcpt-menu button:hover,.gcpt-menu button:focus-visible{background:#f0fdf4;outline:none}'
     + '.gcpt-menu button[aria-disabled="true"]{color:#6b7280;cursor:default;background:#fff}'
     + '.gcpt-menu .why{font:12px Arial,sans-serif;color:#92400e;padding:0 10px 6px 38px}'
-    + '.gcpt-back{position:fixed;inset:0;z-index:2147483100;background:rgba(17,24,39,.35)}'
-    + '.gcpt-box{position:fixed;z-index:2147483210;left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#fff;color:#111827;border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.25);padding:16px;box-sizing:border-box;font:14px Arial,sans-serif}'
+    + '.gcpt-back{position:fixed;inset:0;z-index:2147483647;background:rgba(17,24,39,.35)}'
+    + '.gcpt-box{position:fixed;z-index:2147483647;left:50%;top:50%;transform:translate(-50%,-50%);width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#fff;color:#111827;border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.25);padding:16px;box-sizing:border-box;font:14px Arial,sans-serif}'
     + '.gcpt-box h3{margin:0 0 2px;font:800 17px Arial,sans-serif;color:#14532d;padding-right:44px;overflow-wrap:anywhere}'
     + '.gcpt-box .x{position:absolute;right:8px;top:8px;min-width:44px;min-height:44px;border:0;background:transparent;font-size:18px;cursor:pointer;color:#374151}'
     + '.gcpt-box .sub{color:#4b5563;font-size:13px;margin-bottom:10px}'
@@ -72,7 +72,7 @@ function css(){
     + '.gcpt-thread{margin-top:8px;max-height:150px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:6px;background:#f9fafb}'
     + '.gcpt-m{margin:4px 0;padding:6px 8px;border-radius:8px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:88%}'
     + '.gcpt-m.out{margin-left:auto;background:#dcfce7}.gcpt-m.in{background:#fff;border:1px solid #e5e7eb}.gcpt-m small{display:block;color:#6b7280;font-size:11px}'
-    + '.gcpt-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483300;background:#fff;color:#14532d;border:1px solid #86efac;padding:10px 16px;border-radius:10px;font:700 14px Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100vw - 32px)}'
+    + '.gcpt-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483647;background:#fff;color:#14532d;border:1px solid #86efac;padding:10px 16px;border-radius:10px;font:700 14px Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100vw - 32px)}'
     + '.gcpt-toast.bad{color:#991b1b;border-color:#fca5a5;background:#fef2f2}'
     + '@media (max-width:640px){.gcpt-menu{left:16px!important;right:16px;top:auto!important;bottom:calc(16px + env(safe-area-inset-bottom,0px));min-width:0;width:auto}'
     + '.gcpt-box{left:0;right:0;top:auto;bottom:0;transform:none;width:100%;max-height:92vh;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px))}}';

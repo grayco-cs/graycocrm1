@@ -38,6 +38,7 @@ try {
   } else {
     await openForm(); await pg.click('#gc-pf-ov [data-rc-a="save"]'); ok(/Type the total first/.test(await pg.innerText('[data-pf-err]')), 'an empty form says what is missing');
     await pg.fill('#gc-pf-total', '$45.50'); await pg.click('#gc-pf-ov [data-rc-a="save"]'); ok(/Type the store/.test(await pg.innerText('[data-pf-err]')), 'no store: it says so');
+    await pg.fill('#gc-pf-vendor', 'D'); ok(!(await pg.isVisible('[data-pf-err]')), 'the red line goes away as he types'); await pg.fill('#gc-pf-vendor', '');
     await pg.fill('#gc-pf-vendor', 'Demo Hardware'); await pg.fill('#gc-pf-note', 'Hinges'); await shot('pmexp_' + WHO + '_form'); await pg.click('#gc-pf-ov [data-rc-a="save"]');
     await pg.waitForSelector('#gc-pf-ov', { state: 'detached', timeout: 15000 });
     let l = await live(), e = l.find(x => x.vendor === 'Demo Hardware'); ok(e && e.amt === 45.5 && e.desc === 'Hinges' && e.by === 'Demo PM' && e.typed && e.receipt === false && e.status === 'approved', 'typed in: it is on the job under the PM\'s name', l);
