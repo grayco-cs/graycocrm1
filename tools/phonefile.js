@@ -97,6 +97,7 @@ var CSS = '#gc-pf-ov{position:fixed;inset:0;z-index:2147483200;background:rgba(1
   'body:has(#gc-pf-ov) [data-gc-nodupes-toast],html._fieldmode [data-gc-nodupes-toast]{pointer-events:none!important}' +   /* the "already in the CRM" note does not block the sheet's buttons or the phone tabs */
   '#gc-pf-toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top,0px));z-index:2147483300;pointer-events:none;max-width:92vw;background:#0f172a;color:#fff;padding:11px 16px;border-radius:12px;font:700 14px Inter,-apple-system,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)}' +
   '#gc-pf-stuck{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:2147482000;min-height:46px;border-radius:13px;border:1px solid #fca5a5;background:#fff1f2;color:#9f1239;font:800 14.5px Inter,-apple-system,sans-serif;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.15)}';
+CSS += '@media (min-width:800px){#gc-pf-ov{align-items:center}#gc-pf-ov .pf-card{border-radius:18px}}';   /* patch PMEXP: a computer: in the middle */
 function css(){ if (D.getElementById('gc-pf-css')) return; var st = D.createElement('style'); st.id = 'gc-pf-css'; st.textContent = CSS; D.head.appendChild(st); }
 function toast(t){ try { var o = D.getElementById('gc-pf-toast'); if (o) o.remove(); css(); o = D.createElement('div'); o.id = 'gc-pf-toast'; o.setAttribute('role', 'status'); o.textContent = t; D.body.appendChild(o); later(function(){ try { o.remove(); } catch (e) {} }, 4200); } catch (e) {} }
 var SH = null;
@@ -172,13 +173,13 @@ function receiptMenu(p){
     '<button type="button" class="pf-btn pick" data-rc-src="cam">📷 <span>Take photo<small>Use the camera</small></span></button>' +
     '<button type="button" class="pf-btn" data-rc-src="lib">🖼 <span>Choose photo<small>From your photos (one or more)</small></span></button>' +
     '<button type="button" class="pf-btn" data-rc-src="file">📄 <span>Choose file<small>A PDF or picture, like an e-mailed receipt</small></span></button>' +
-    (typeof W._gcFieldLogExpense === 'function' ? '<button type="button" class="pf-btn" data-rc-src="type">✏️ <span>Type it in<small>No picture</small></span></button>' : '') +
+    (typeof W._gcFieldLogExpense === 'function' ? '<button type="button" class="pf-btn" data-rc-src="type">✏️ <span>Type it in<small>You can add the PDF or photo there too</small></span></button>' : '') +
     '<button type="button" class="pf-btn ghost" data-rc-src="x">Cancel</button>';
   var sh = sheet(h); sh.ov.setAttribute('data-gc-rcmenu', s(p.id));
   sh.ov.addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('[data-rc-src]'); if (!b) { if (e.target === sh.ov) closeSheet(); return; }
     var k = b.getAttribute('data-rc-src'); closeSheet();
-    if (k === 'type') { try { W._gcFieldLogExpense(p); } catch (x) { warn(x); } }
+    if (k === 'type') typed(p);   /* patch PMEXP */
     else if (k !== 'x') receiptInput(p, k);
   });
   return sh;
@@ -249,7 +250,7 @@ function read(r){
   if (/pdf/i.test(s(f.type)) && f.size > PDF_MAX) return Promise.reject(new Error('this PDF is too big to read (' + Math.round(f.size / 1048576) + ' MB) — type in the store and total'));
   return timeout(A.readReceipt(f), READ_MS, 'reading took longer than ' + Math.round(READ_MS / 1000) + ' seconds');
 }
-function head(r, t){ return '<h3>' + t + '</h3><div class="pf-sub">' + esc(s(r.file.name) || 'Receipt') + ' · ' + esc(r.p.name) + (r.more ? ' · ' + r.more + ' more after this' : '') + '</div>'; }
+function head(r, t){ return '<h3>' + t + '</h3><div class="pf-sub">' + esc((r.file && s(r.file.name)) || 'Receipt') + ' · ' + esc(r.p.name) + (r.more ? ' · ' + r.more + ' more after this' : '') + '</div>'; }
 function paintReading(r){
   if (R !== r) return;
   var sh = SH && SH.ov.getAttribute('data-rc') === r.id ? SH : sheet(''); sh.ov.setAttribute('data-rc', r.id);
@@ -307,8 +308,56 @@ function bind(sh, r){
     if (a === 'manual') { r.state = 'form'; r.out = null; paintForm(r, null); }
     else if (a === 'again') { r.state = 'reading'; r.at = Date.now(); paintReading(r); read(r).then(function(o){ if (R === r && r.state === 'reading') { r.out = o; r.state = 'form'; paintForm(r, o); } }, function(er){ if (R === r && r.state === 'reading') { r.err = s(er && er.message || er); r.state = 'failed'; paintFailed(r); } }); }
     else if (a === 'save') saveExpense(r);
+    else if (a === 'attach') attach(r);   /* patch PMEXP */
     else if (a === 'x') finish(r);
   });
+}
+/* ── patch PMEXP: ✏️ type an expense on the job (phone, and ＋ Add expense on a computer); a PDF or photo can be attached and fills the empty boxes ── */
+function typed(p){
+  if (!p || !p.id) return null;
+  var r = R = { p: p, file: null, small: null, doc: null, state: 'form', typed: true, at: Date.now(), out: null, err: '', more: 0, id: uid('rc') };
+  var sh = sheet(''); sh.ov.setAttribute('data-rc', r.id); sh.ov.setAttribute('data-gc-exp-type', s(p.id));
+  sh.set('<h3>＋ Add expense</h3><div class="pf-sub">' + esc(p.name) + '. If the receipt or card charge comes in by itself later, it joins this one and is counted once.</div>' +
+    '<button type="button" class="pf-btn" data-rc-a="attach">📎 <span>Attach the PDF or a photo<small>It fills in the boxes. Not required.</small></span></button><div data-pf-att></div>' +
+    field('gc-pf-vendor', 'Store / vendor', '', 'text', '', ' autocomplete="off"') +
+    '<div class="pf-row"><div>' + field('gc-pf-date', 'Date', today(), 'date', '') + '</div><div>' + field('gc-pf-total', 'Total $', '', 'text', '', ' inputmode="decimal" placeholder="0.00"') + '</div></div>' +
+    '<div class="pf-row"><div>' + field('gc-pf-tax', 'Tax $', '', 'text', '', ' inputmode="decimal" placeholder="optional"') + '</div><div><label class="pf-f" for="gc-pf-cat">Category</label><select id="gc-pf-cat" class="pf-in">' + CATS.map(function(c){ return '<option>' + esc(c) + '</option>'; }).join('') + '</select></div></div>' +
+    field('gc-pf-note', 'What was it for?', '', 'text', '', ' placeholder="optional"') +
+    '<label style="display:flex;align-items:center;gap:10px;margin:12px 0 0;font-size:14px;cursor:pointer"><input id="gc-pf-own" type="checkbox" style="width:22px!important;height:22px!important;min-height:0!important;flex:none;-webkit-appearance:checkbox!important;appearance:auto!important;margin:0">I paid with my own card or cash. Pay me back.</label>' +
+    '<div class="pf-msg bad" data-pf-err style="display:none;margin-top:10px"></div>' +
+    '<button type="button" class="pf-btn go" data-rc-a="save" style="margin-top:12px">Save expense</button><button type="button" class="pf-btn ghost" data-rc-a="x">Cancel</button>');
+  bind(sh, r);
+  if (!/iPhone|iPad|Android/i.test(W.navigator.userAgent)) later(function(){ var v = D.getElementById('gc-pf-vendor'); if (v && !v.value) v.focus(); }, 60);
+  return sh;
+}
+function attach(r){
+  var i = D.createElement('input'); i.type = 'file'; i.accept = RC_SRC.file.accept;
+  i.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'; i.setAttribute('data-gc-keep', '1'); i.setAttribute('data-bp-pick', '1'); i.setAttribute('data-gc-rc', 'attach');
+  i.onchange = function(){ var f = i.files && i.files[0]; try { i.remove(); } catch (e) {} if (f && R === r) attached(r, f); };
+  D.body.appendChild(i); i.click(); return i;
+}
+function attached(r, f){
+  var say = function(c, h){ var o = SH && R === r && SH.ov.querySelector('[data-pf-att]'); if (o) o.innerHTML = '<div class="pf-msg ' + c + '" data-pf-att-st="' + c + '">' + h + '</div>'; };
+  r.file = f; r.small = null; r.doc = null; r.docErr = '';
+  say('wait', '<span class="pf-spin"></span>Reading ' + esc(f.name) + '… you can keep typing.');
+  r.wait = shrink(f, prep()).then(null, function(e){ if (f.size > CAP) throw e; return f; }).then(function(small){ r.small = small; return saveDoc(r.p, small, 'receipt'); })
+    .then(function(d){ r.doc = d; }, function(e){ r.docErr = s(e && e.message || e); warn(e); });
+  return r.wait.then(function(){ return r.small ? read(r) : Promise.reject(new Error(r.docErr)); }).then(function(o){
+    if (R !== r || !o) return; r.out = o;
+    var put = function(id, v){ var b = D.getElementById(id); if (b && v && !s(b.value)) b.value = v; };
+    put('gc-pf-vendor', s(o.vendor)); if (num(o.total) > 0) put('gc-pf-total', num(o.total).toFixed(2)); if (o.tax != null && o.tax !== '') put('gc-pf-tax', num(o.tax).toFixed(2));
+    var d = D.getElementById('gc-pf-date'); if (d && d.value === today() && /^\d{4}-\d{2}-\d{2}$/.test(s(o.date))) d.value = s(o.date);
+    try { var c = W._gcAUTAI && W._gcAUTAI.catFor ? s(W._gcAUTAI.catFor(s(o.vendor))) : '', q = D.getElementById('gc-pf-cat'); if (c && q && q.value === CATS[0] && CATS.indexOf(c) >= 0) q.value = c; } catch (e) {}
+    var t = D.getElementById('gc-pf-total'), off = t && num(o.total) > 0 && Math.abs(num(t.value) - num(o.total)) > 0.009;
+    say(off ? 'wait' : 'ok', '📎 ' + esc(f.name) + (off ? '. It says ' + money(num(o.total)) + ', you typed ' + money(num(t.value)) + '. Check the total.' : ' attached. Check the boxes, then save.'));
+  }).then(null, function(e){ if (R !== r) return; say(r.doc ? 'wait' : 'bad', '📎 ' + esc(f.name) + (r.doc ? ' is attached. ' + esc(plain(e && e.message)) + ' Type the store and total.' : ' was not saved: ' + esc(r.docErr || s(e && e.message)))); });
+}
+/* the same purchase is on the job already: a person's own → say so once; one that came in by itself → join it (one expense) */
+function already(exp, list){
+  var B = W._gcSameBuy, out = { auto: null, other: null }; if (!B || !B.handMatch) return out;
+  arr(list).forEach(function(e){ if (!e || !B.live(e)) return; var m = B.handMatch(exp, e); if (m && (!out.auto || m.diff < out.auto.m.diff)) out.auto = { e: e, m: m }; });
+  if (!out.auto) { var h = B.find(exp, arr(list).filter(function(e){ return e && s(e.pid) === s(exp.pid); })), id = h.sure ? h.sure.id : h.maybe[0] ? h.maybe[0].id : ''; if (id) out.other = arr(list).filter(function(e){ return e && s(e.id) === id; })[0] || null; }
+  return out;
 }
 function finish(r){ r.state = 'closed'; try { if (r.url) URL.revokeObjectURL(r.url); } catch (e) {} if (R === r) { R = null; closeSheet(); } if (r.done) r.done(); }
 function saveExpense(r){
@@ -319,15 +368,25 @@ function saveExpense(r){
   var u = me(), t = new Date().toISOString(), o = r.out || {};
   var exp = { id: uid('EXP'), pid: s(r.p.id), type: 'expense', vendor: vendor || '(receipt)', desc: 'Receipt - ' + (vendor || 'field purchase'), amt: Math.round(total * 100) / 100, tax: tax,
     category: cat, status: 'approved', date: date, source: 'field', by: s(u.name), at: t, savedAt: t, updatedAt: t, receipt: true,
-    receiptRef: r.doc ? r.doc.ref : '', receiptDocId: r.doc ? r.doc.id : '', receiptName: s((r.small || r.file).name), aiRead: !!r.out };
+    receiptRef: r.doc ? r.doc.ref : '', receiptDocId: r.doc ? r.doc.id : '', receiptName: s((r.small || r.file || {}).name), aiRead: !!r.out };
+  if (r.typed) { exp.typed = true; exp.receipt = !!r.doc; exp.desc = s(q('gc-pf-note').value).slice(0, 300) || (vendor ? 'Purchase - ' + vendor : 'Purchase'); if (q('gc-pf-own').checked) { exp.paidOwn = true; exp.paidOwnAt = t; } if (r.out && s(r.out.ticketNo)) exp.ticketNo = s(r.out.ticketNo); }   /* patch PMEXP */
+  if (r.typed && !vendor) { if (err) { err.style.display = ''; err.textContent = 'Type the store or vendor.'; } try { q('gc-pf-vendor').focus(); } catch (e) {} return; }
   if (r.out) { exp.aiVendor = s(o.vendor); try { var c = W._gcPhoneFile.confOf ? W._gcPhoneFile.confOf(o) : null; if (c && Object.keys(c).length) exp.readConfidence = c; } catch (e) {} }
   try { if (W._gcSuppliers && r.out) { var td = W._gcSuppliers.tender([s(o.tenderLines), s(o.paidWith)].join('\n')); if (td) { exp.paidWith = td.paidWith; if (td.card) exp.cardType = td.card; if (td.last4) exp.cardLast4 = td.last4; } } } catch (e) {}
   try { if (W._gcPayback) W._gcPayback.stamp(exp, null); } catch (e) {}
   var lej = null; try { if (W._gcLeJobs) lej = W._gcLeJobs.beforeSave(exp); } catch (e) {}
-  var btn = SH && SH.ov.querySelector('[data-rc-a="save"]'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-  Promise.resolve(W.idbGet ? W.idbGet('expenses') : null).then(null, function(){ return null; }).then(function(list){
+  var btn = SH && SH.ov.querySelector('[data-rc-a="save"]'), joined = null, stop = false; if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  Promise.resolve(r.wait || null).then(function(){ if (r.typed && r.doc) { exp.receipt = true; exp.receiptRef = r.doc.ref; exp.receiptDocId = r.doc.id; exp.receiptName = s(r.small && r.small.name); } return W.idbGet ? W.idbGet('expenses') : null; }).then(null, function(){ return null; }).then(function(list){
     if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = null; } }
     if (!Array.isArray(list)) list = arr(crm().expenses).slice();
+    if (r.typed) {   /* patch PMEXP */
+      var al = already(exp, list), at = new Date().toISOString();
+      if (al.other && r.sure !== s(al.other.id)) { r.sure = s(al.other.id); stop = true; if (btn) { btn.disabled = false; btn.textContent = 'It is a different one. Save it'; }
+        if (err) { err.style.display = ''; err.textContent = 'Already on this job: ' + (s(al.other.vendor) || 'an expense') + ', ' + money(num(al.other.amt)) + ' on ' + s(al.other.date).slice(0, 10) + (s(al.other.by) ? ' (' + s(al.other.by) + ')' : '') + '.'; err.scrollIntoView({ block: 'center' }); } return null; }
+      if (al.other) exp.notSameAs = [s(al.other.id)];
+      if (al.auto) { joined = al.auto.e; var J = joined, m = al.auto.m; exp = W._gcSameBuy.join(exp, J, m, at);
+        list = list.map(function(e){ return e && s(e.id) === s(J.id) ? Object.assign({}, e, { archived: true, _dupOf: exp.id, statusWas: s(e.status), status: 'duplicate', sameBuy: { keep: exp.id, why: m.why, at: at, by: 'same-purchase check', hand: true }, updatedAt: at }) : e; }); }
+    }
     list = list.concat([exp]);
     try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
     return Promise.resolve(W.idbSet ? W.idbSet('expenses', list) : null).then(null, function(){}).then(function(){
@@ -337,7 +396,8 @@ function saveExpense(r){
       later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
     });
   }).then(function(){
-    toast('✅ ' + money(exp.amt) + ' expense saved to ' + s(r.p.name) + (r.doc ? ' with the receipt' : '') + (lej ? ' — sent for approval' : ''));
+    if (stop) return;   /* patch PMEXP */
+    toast('✅ ' + money(exp.amt) + ' expense saved to ' + s(r.p.name) + (r.doc ? ' with the receipt' : '') + (joined ? '. It was already in from ' + (joined.mailId ? 'e-mail' : 'the card') + ', so it is counted once' : '') + (lej ? ' — sent for approval' : ''));
     try { if (lej && W._gcLeJobs.afterSave) W._gcLeJobs.afterSave(exp, null); } catch (e) {}
     finish(r);
     [500, 2000, 5000].forEach(function(ms){ later(function(){ refreshDash(r.p.id); }, ms); });   /* the saved list reaches the money tiles a moment later */
@@ -437,7 +497,7 @@ function stuckSheet(){
 W.addEventListener('gc-photos-stuck', stuckSoon);
 later(stuckPaint, 9000);
 
-W._gcPhoneFile = { pick: pick, choose: chooseKind, receiptMenu: receiptMenu, receiptInput: receiptInput, receipts: receipts, shrink: shrink, receipt: receipt, photos: photos, docs: docs, heal: heal, stuck: stuckPaint,
+W._gcPhoneFile = { pick: pick, choose: chooseKind, typed: typed, receiptMenu: receiptMenu, receiptInput: receiptInput, receipts: receipts, shrink: shrink, receipt: receipt, photos: photos, docs: docs, heal: heal, stuck: stuckPaint,
   stats: function(){ return { shrinks: STATS.n, last: STATS.last, heals: HEALS.slice(-10), receipt: R ? { state: R.state, err: R.err, doc: R.doc ? R.doc.id : '' } : null }; } };
 try { console.log('[GC] 📷 PHONEFILE: Add Photo/File reads receipts into job expenses, makes big photos small, and nothing is left covering the screen'); } catch (e) {}
 })();
