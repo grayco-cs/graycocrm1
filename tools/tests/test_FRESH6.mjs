@@ -42,5 +42,16 @@ for (let k = 0; k < 60; k++) { const d = dev(); let hit = null; for (let m = 0; 
 ok(per.every(n => n === 1), '60 devices: each looks once a night', per); ok(!day && worst <= 331, 'all between 4:00 and 5:31 AM Central (after a night release): done before 6 (last at minute ' + worst + ')'); ok(spread.size > 30, 'not together: ' + spread.size + ' different minutes');
 { const d = dev(); const a = d.at('2026-12-24T11:45:00Z'); d.at('2026-12-24T11:46:00Z'); const b = d.at('2026-12-25T11:45:00Z'); ok(a && b && d.looks() === 2 && d.pulls() === 2, 'the next night again, and the changed records are asked for with it'); }
 { const d = dev(); ok(!d.at('2026-12-24T14:00:00Z') && !d.at('2026-07-01T11:30:00Z') && d.looks() === 0, 'never by day (8:00 AM; 6:30 AM in summer time)'); }
+console.log('B2. a phone that is still opening');
+{ const h = fs.readFileSync('index.html', 'utf8'), body = id => { const i = h.indexOf('>', h.indexOf('id="' + id + '"')) + 1; return h.slice(i, h.indexOf('</script>', i)); }, NOW = '33.600-2026-12-23-r307', NEW = '33.600-2026-12-24-r999';
+  const run = start => new Promise(done => { const gone = [], T = Date.now(), LSm = {}, late = { textContent: body('gc-bw-late') }, el = () => ({ style: {}, setAttribute(){}, remove(){}, appendChild(){}, isConnected: true });
+    const D = { visibilityState: 'visible', activeElement: null, body: el(), documentElement: el(), scripts: [], getElementById: id => id === 'gc-bw-late' ? late : null, querySelector: () => null, querySelectorAll: () => [], addEventListener(){}, createElement: el };
+    const st = { getItem: k => k in LSm ? LSm[k] : null, setItem: (k, v) => { LSm[k] = v; }, removeItem: k => { delete LSm[k]; } };
+    const W = { document: D, localStorage: st, sessionStorage: st, navigator: { userAgent: 'iPhone', onLine: true }, performance: { now: () => Date.now() - T, getEntriesByType: () => [] }, location: { pathname: '/', search: '', replace: u => gone.push(u), reload: () => gone.push('reload') }, addEventListener(){},
+      setTimeout: (f, ms) => { const x = setTimeout(f, ms); x.unref && x.unref(); return x; }, setInterval: () => 0, clearTimeout, clearInterval(){}, console: { log(){}, warn(){} }, __GC_BUILD_ID__: NOW, fetch: async () => { await new Promise(r => setTimeout(r, 900)); return { ok: true, text: async () => NEW }; }, MutationObserver: class { observe(){} disconnect(){} } };
+    W.window = W; vm.runInContext(body('gc-patch-bootwatch'), vm.createContext(W)); start(W._gcBootWatch); setTimeout(() => done({ gone, why: W._gcBootWatch.state().boot.updWait }), 3500); });
+  const a = await run(b => b.check()), b = await run(x => x.auto());
+  ok(!a.gone.length && /quiet/.test(a.why), 'a new version is found while the page opens: no reload, it waits for a quiet moment', a);
+  ok(!b.gone.length && /quiet/.test(b.why), "told by the page's own check before the answer is in: still no reload in the person's face", b); }
 console.log('C. the patch'); { const b = fs.readFileSync('index.html'); const o = execFileSync('python3', ['tools/patch_FRESH6.py']).toString(); ok(/already patched/.test(o) && b.equals(fs.readFileSync('index.html')), 'a second run changes nothing'); }
 console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

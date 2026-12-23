@@ -26,7 +26,7 @@ LATE = [
   var dayNo = function(v){ var m = /(\\d{4}-\\d\\d-\\d\\d)/.exec(s(v)); return m ? Date.parse(m[1]) / 864e5 : 0; };
   var young = function(){ var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 60000); };
   /* the new version's files come first (FASTOPEN keeps them): the reload then downloads nothing. 4 min at most, three tries */
-  var prepV = '', prepAt = 0, prepOk = false, prepN = 0;
+  var askAt = 0, prepV = '', prepAt = 0, prepOk = false, prepN = 0;
   var ready = function(){
     try {
       var F = W._gcFastOpen && W._gcFastOpen.sw; if (!F || !F.refresh || !(NAV.serviceWorker && NAV.serviceWorker.controller)) return true;
@@ -48,7 +48,7 @@ LATE = [
 ("      if (!fr && t - U.vis < CFG.idle && (U.act || B.m.paint != null) && U.vis > T0 + 1000) return 'just back on screen';", "      if (!fr && !aw && t - U.vis < CFG.idle && (U.act || B.m.paint != null) && U.vis > T0 + 1000) return 'just back on screen';"),
 ("      if (/^gc-crm-shell-/.test(n) && W._gcFastOpen", "      if (/^gc-crm-gcb-/.test(n)) return null;   /* patch FRESH6: the script files are named by their content: never old, never thrown away here */\n      if (/^gc-crm-shell-/.test(n) && W._gcFastOpen"),
 ("  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && (", "  var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && !young() && ("),
-("    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why;\n", "    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why; if (why && young()) ready();   /* patch FRESH6: fetched meanwhile */\n"),
+("    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why;\n", "    if (!LIVE.v) { B.updWait = 'which version?'; if (Date.now() - askAt > 15000) { askAt = Date.now(); fetchLive(); } sched(1000); return; }   /* patch FRESH6: told by the page's own check before this one had its answer: never a reload on a guess */\n    var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why; if (why && young()) ready();   /* patch FRESH6: fetched meanwhile */\n"),
 ("    if (fr && /^(saving|uploading|not sent)/.test(why)) {", """    if (hidAt && away(t) && /^not sent/.test(why)) flush();   /* patch FRESH6: put away with something not sent: sent first */
     if (fr && /^(saving|uploading|not sent)/.test(why)) {"""),
 ("  autoImpl = autoUpdate;\n", """  autoImpl = autoUpdate;

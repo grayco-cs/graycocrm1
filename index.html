@@ -4944,7 +4944,7 @@ try {
   try { D.addEventListener('visibilitychange', function(){ hidAt = D.visibilityState === 'hidden' ? Date.now() : 0; if (hidAt && autoT0 && !going) sched(Math.min(night() ? CFG.night : 1e9, kind() === 'pc' ? CFG.awayPc : CFG.awayPhone) + 300); else if (!hidAt && autoT0 && !going) sched(500); }); } catch (e) {}
   var dayNo = function(v){ var m = /(\d{4}-\d\d-\d\d)/.exec(s(v)); return m ? Date.parse(m[1]) / 864e5 : 0; };
   var young = function(){ var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 60000); };
-  var prepV = '', prepAt = 0, prepOk = false, prepN = 0;
+  var askAt = 0, prepV = '', prepAt = 0, prepOk = false, prepN = 0;
   var ready = function(){
     try {
       var F = W._gcFastOpen && W._gcFastOpen.sw; if (!F || !F.refresh || !(NAV.serviceWorker && NAV.serviceWorker.controller)) return true;
@@ -4988,6 +4988,7 @@ try {
   var sched = function(wait){ var g = ++gen; autoT = NST.call(W, function(){ if (g === gen) tick(); }, wait); };
   var tick = function(){
     autoT = null; autoN++;
+    if (!LIVE.v) { B.updWait = 'which version?'; if (Date.now() - askAt > 15000) { askAt = Date.now(); fetchLive(); } sched(1000); return; }   /* patch FRESH6: told by the page's own check before this one had its answer: never a reload on a guess */
     var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why; if (why && young()) ready();   /* patch FRESH6: fetched meanwhile */
     if (!why) {
       B.autoUpd = ms(); if (fr) B.fg = ms(); dirty = true; autoToast(); going = true;
