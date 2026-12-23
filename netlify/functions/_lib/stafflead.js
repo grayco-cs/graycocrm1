@@ -184,7 +184,9 @@ function isEmerg(text){ const t = s(text); return EMERG.test(t) || (/\b(water|fi
 
 /* ── the words ── */
 const ASK = /\b(?:add|create|make|put|enter|save)\b[^.!?\n]{0,80}?\bas\s+(?:a\s+|new\s+|a\s+new\s+)?lead\b|\bnew\s+lead\b|\b(?:add|create|make|enter|log)\s+(?:a\s+|new\s+|a\s+new\s+|this\s+)?lead\b(?!\s+[A-Z0-9]{4}\b)|^\s*lead\s*[:\-–—]/i;
-const APPT_START = /^\s*(?:emerg(?:ency)?\s+)?(?:new\s+|add\s+(?:an?\s+)?|set\s+(?:an?\s+)?)?(?:emerg(?:ency)?\s+)?(?:appt|appointment)s?\b[\s:,.\-–—]*/i;
+const APPT_START = /^\s*(?:emerg(?:ency)?\s+)?(?:new\s+|(?:add|set(?:\s+up)?|schedule|book|make)\s+(?:an?\s+)?(?:new\s+)?)?(?:emerg(?:ency)?\s+)?(?:appt|appointment)s?\b[\s:,.\-–—]*/i;
+/* TEXTJOB: "new job <name> <phone> …" is a new lead; "estimate / site visit / inspection <name> <phone> … Mon 2pm" is an appointment (with a phone number only — else as before) */
+const JOB_START = /^\s*(?:please\s+)?(?:(?:add|create|make|start)\s+(?:an?\s+)?(?:new\s+)?|new\s+)job\b[\s:,.\-–—]*/i, VISIT_START = /^\s*(?:new\s+)?(?:estimate|site\s*visit|inspection|walk\s*-?\s*thr(?:ough|u))\b[\s:,.\-–—]*/i;
 const EMERG_START = /^\s*emerg(?:ency)?\b[\s:,.\-–—]*/i;
 const APPT_WORD = /\b(?:appt|appointment)s?\b/i;
 const SCHED_START = /^\s*schedule\b(?!\s+(?:an?\s+)?(?:appt|appointment))[\s:,.\-–—]*/i;
@@ -208,7 +210,7 @@ function parse(text){
   const one = s(text).replace(/\r/g, '').replace(/\s+/g, ' ');
   let rest = one; const m = ASK.exec(one);
   if (m) rest = (one.slice(0, m.index).replace(/^\s*(?:please|pls|hey|can you|could you)\b[\s,]*/i, '') + ' ' + one.slice(m.index + m[0].length)).trim();
-  rest = rest.replace(APPT_START, '').replace(/^[\s:,.;–—-]+/, '');
+  rest = rest.replace(JOB_START, '').replace(VISIT_START, '').replace(APPT_START, '').replace(/^[\s:,.;–—-]+/, '');
   const o = { name: '', phone: '', note: '', address: '', city: '', state: '', zip: '', email: '' };
   const pm = PHONE.exec(rest);
   let before = rest, after = '';
@@ -414,7 +416,7 @@ async function jobFor(who, lead, data, said, sid, at){
 async function inbound(p){
   const ph = phone10(p && p.From), body = s(p && p.Body);
   if (ph.length !== 10 || !body) return null;
-  const leadAsk = isLeadAsk(body), apptStart = APPT_START.test(body), sched = SCHED_START.test(body), ampmOnly = AMPM_ONLY.test(body);
+  const hasPh = PHONE.test(body), leadAsk = isLeadAsk(body) || (hasPh && JOB_START.test(body)), apptStart = APPT_START.test(body) || (!leadAsk && hasPh && VISIT_START.test(body) && when(body, Date.now()).timeSet), sched = SCHED_START.test(body), ampmOnly = AMPM_ONLY.test(body);
   const emergStart = !apptStart && EMERG_START.test(body) && when(body, Date.now()).timeSet;
   const bareWhen = !leadAsk && !apptStart && !sched && !emergStart && body.split(/\s+/).length <= 5 && /\d|today|tomorrow|tmrw|noon|\b(?:sun|mon|tue|wed|thu|fri|sat)/i.test(body);
   if (!leadAsk && !apptStart && !sched && !emergStart && !bareWhen && !ampmOnly) return null;

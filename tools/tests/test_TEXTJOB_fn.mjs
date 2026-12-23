@@ -209,6 +209,12 @@ async function world(day, paused){
   ok(!jobOf('9015550155').length && !smsTo('9015550155').length, 'a sub or an unknown number cannot make a job or a welcome');
   await text(PAUL, '77 Maple Dr Unit A left side'); await text(PAUL, 'Hill Kitchen customer is upset'); ok(!notes().some(x => x.pid === 'P1' && x.by === 'Paul Second'), 'a PM cannot add to another PM\'s job by text', { s: said(PAUL) });
 
+  console.log('8b. the other ways people say it');
+  await world('2026-12-22'); let i = 0;
+  for (const [w, appt] of [['new job Ivy One 901-555-0131 12 Pine St deck', ''], ['estimate Ivy Two 901-555-0132 14 Pine St Mon 2pm', '14:00'], ['Schedule an appointment with Ivy Three 901-555-0133x', null], ['book appointment Ivy Four 901-555-0134 16 Pine St Mon 9', '09:00'], ['site visit Ivy Five 901-555-0135 18 Pine St tomorrow 1pm', '13:00']]) {
+    i++; if (appt === null) continue; await text(ADM, w); const ph = '901555013' + i, j = jobOf(ph)[0], a = j && sched().find(x => x.pid === j.id);
+    ok(!!j && jobOf(ph).length === 1 && /^Ivy/.test(j.client) && (appt ? a && a.time === appt : !a), '"' + w.replace(/901-\S+/, '<phone>') + '"', { r: said(ADM), j: j && j.client, a: a && a.time });
+  }
   console.log('9. saves at the same moment, and a big list kept in pieces');
   await world('2026-12-22'); await Promise.all([text(ADM, 'new lead Ann One 901-555-0121 deck'), text(OFF, 'new lead Ben Two 901-555-0124 fence'), text(PAT, 'new lead Cal Three 901-555-0125 roof')]);
   ok(['0121', '0124', '0125'].every(x => jobOf('901555' + x).length === 1) && jobs().length === 6, 'three people at once: three jobs, none lost', jobs().map(p => p.name));
