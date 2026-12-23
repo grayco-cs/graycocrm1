@@ -1543,7 +1543,7 @@ async function custMsgNotify(p, msgId, text, o){   /* patch PORTALREPLY: o = { c
   o = o || {};
   const first = s(o.customer) || require('./_lib/greetname.js').who(p) || 'The customer';   /* patch GREETCO: "Head Start", never "Head" */
   return CMN.run({ email: 'customer@portal.invalid', name: first }, { pid: s(p.id), msgId: s(msgId), text: '💬 Portal: ' + clip(text, 1900), head: first + ' (customer portal) on ' + (s(p.name) || 'a job'), link: (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/?portaled=' + encodeURIComponent(s(p.id)),
-    portal: { customer: first, text: clip(text, 1200), thread: s(o.thread), noReply: !!o.noReply } });   /* patch PORTALTEXT: the PM's text carries a reply code (_lib/portaltext.js) */
+    portal: { customer: first, text: clip(text, 1200), thread: s(o.thread), noReply: !!o.noReply, calm: !!o.calm } });   /* patch PORTALTEXT: the PM's text carries a reply code (_lib/portaltext.js) */
 }
 async function pHome(ctx){
   const sub = ctx.sub, data = ctx.data, pids = ctx.jobs.map(function(p){ return s(p.id); });

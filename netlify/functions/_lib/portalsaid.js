@@ -13,6 +13,7 @@
        · o.board { cid, propId }: a property manager's board. It is its own thread: nothing is added to the job's, the answer goes on the board;
        · o.noReply: a contractor's own project page has no message thread, so the text points to the CRM and has no reply code;
        · o.files: photos already in our file store · o.by: who wrote (else the customer on the job) · o.customer: how the text names them;
+       · o.calm: never an emergency (a 24 to 48 hour service call): it keeps the quiet hours;
        · the same words on the same job inside 10 minutes are one message (ten photos with one note).
    Best effort: it never throws, and what the customer did is already saved. Nothing here goes to a customer.
    Tests: test_PORTALREPLY_fn.mjs.
@@ -35,7 +36,7 @@ async function said(p, words, o){
   try {
     const own = o.board ? 'pmb:' + s(o.board.cid) + ':' + s(o.board.propId) : o.noReply ? 'gcp:' + pid : '';
     const id = own ? s(o.id) || 'PS' + t.toString(36) + require('crypto').randomBytes(4).toString('hex') : await _D.insert(pid, 'c', 'them', s(o.by) || _D.who(p), words, o.files || []);
-    const n = await _D.notify(p, id, words, { customer: s(o.customer), thread: own, noReply: !!o.noReply });
+    const n = await _D.notify(p, id, words, { customer: s(o.customer), thread: own, noReply: !!o.noReply, calm: !!o.calm });
     return { ok: true, id, pmTold: !!(n && n.ok && Array.isArray(n.to) && n.to.length) };
   } catch (e) { delete last[k]; try { console.log('[portalsaid] ' + (e && e.message || e)); } catch (x) {} return { ok: false }; }
 }

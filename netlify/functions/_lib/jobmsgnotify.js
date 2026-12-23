@@ -162,7 +162,7 @@ async function run(who, b){
      PORTALTEXT2: always called (it starts the thread's escalation clock, also when nobody is assigned) */
   let ptx = null;
   const T0 = s(portal && portal.thread);   /* PORTALREPLY: a property board / a contractor's page is its own thread (never the job's PO as its code) */
-  if (portal) { try { ptx = await _D.portalText({ pid: T0 || pid, jobPid: T0 ? pid : '', noReply: !!portal.noReply, msgId: msgId, text: s(portal.text) || msg, customer: s(portal.customer), job: jobLabel(project(data, pid), pid), po: T0 ? '' : poOf(project(data, pid), data.projects), noAssign: !R.list.length, to: emails.map(function(e){ return { email: e, name: nameOf[e] || e, why: whyOf[e] || '' }; }) }); } catch (e) { ptx = { ok: false, error: s(e && e.message) }; }
+  if (portal) { try { ptx = await _D.portalText({ pid: T0 || pid, jobPid: T0 ? pid : '', noReply: !!portal.noReply, calm: !!portal.calm, msgId: msgId, text: s(portal.text) || msg, customer: s(portal.customer), job: jobLabel(project(data, pid), pid), po: T0 ? '' : poOf(project(data, pid), data.projects), noAssign: !R.list.length, to: emails.map(function(e){ return { email: e, name: nameOf[e] || e, why: whyOf[e] || '' }; }) }); } catch (e) { ptx = { ok: false, error: s(e && e.message) }; }
     out.portalText = ptx; }
   if (!emails.length) return out;
   /* throttle: one per person per job thread per 5 minutes; a message id is never notified twice */

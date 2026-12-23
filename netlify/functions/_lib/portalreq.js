@@ -306,8 +306,9 @@ async function queueCard(req, p, data){
     subject: (req.kind === 'project' ? 'New project request: ' : 'Change request: ') + clip(req.text, 100), html: cardHtml(req, p), attachments: [], pmEsc: true,
     priority: em ? 'urgent' : req.urgency === 'soon' ? 'high' : 'normal', meta: { preq: req.id, kind: req.kind, urgency: req.urgency, portal: req.portal, leadId: s(req.leadId) || undefined } });
   /* patch PORTALREPLY: the customer's words go in the job's portal thread and to the PM's phone (a text he can answer); no push to him on top of it */
-  let told = null; try { told = await require('./portalsaid.js').said(p, (em ? '🚨 ' : '') + (req.pmx ? pmTitle(req) + ': ' : req.kind === 'project' ? '🏗 Work request (' + (WORK[req.workType] || WORK.other).label + '): ' : '➕ Change request: ') + s(req.text) + (req.where && s(req.text).indexOf(s(req.where)) < 0 ? ' (' + s(req.where) + ')' : ''),
-    { by: req.by, customer: clip(req.by, 40), noReply: req.portal === 'gc' }); } catch (e) {}
+  const calm = !!(req.pmx && req.pmx.type === 'emergency' && req.pmx.asap !== true);   /* owner 12/22 (ASAPONLY): a 24 to 48 hour service call is no emergency text, whatever words they typed: it waits for 7 AM */
+  let told = null; try { told = await require('./portalsaid.js').said(p, (em && !calm ? '🚨 ' : '') + (req.pmx ? pmTitle(req) + ': ' : req.kind === 'project' ? '🏗 Work request (' + (WORK[req.workType] || WORK.other).label + '): ' : '➕ Change request: ') + s(req.text) + (req.where && s(req.text).indexOf(s(req.where)) < 0 ? ' (' + s(req.where) + ')' : ''),
+    { by: req.by, customer: clip(req.by, 40), noReply: req.portal === 'gc', calm: calm }); } catch (e) {}
   /* a phone push to the office (and to the PM when the text did not reach him; e-mail is not needed — it is on their To-Do) */
   try {
     const to = [told && told.pmTold ? '' : pm && pm.email].concat(C.officeEmails(data)).filter(okEmail);

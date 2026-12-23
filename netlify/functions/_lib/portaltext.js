@@ -197,7 +197,7 @@ async function queue(o){
   o = o || {};
   const pid = s(o.pid), text = s(o.text).slice(0, 1200), t = _D.now(), at = new Date(t).toISOString();
   if (!pid || !text) return { ok: false, error: 'nothing to send' };
-  const out = { ok: true, queued: [], noPhone: [], emergency: _D.emergency(text) };
+  const out = { ok: true, queued: [], noPhone: [], emergency: !o.calm && _D.emergency(text) };
   const po = PO_RE.test(s(o.po).toUpperCase()) ? s(o.po).toUpperCase() : '';
   const ph = await phonesOf(o.to), want = ph.want; out.noPhone = ph.noPhone;
   const avoid = want.length ? await _D.lsaCodes() : {};
