@@ -97,7 +97,7 @@ function chips(c, m, f){
     + (!on && m.live && f.ref && f.cls !== 'no' && !crew(m) ? '<button type="button" class="bt go" data-op="put" data-k="' + esc(f.key) + '">Put on the bid portal</button>' : '');
 }
 function rowHtml(c, m, f, own){
-  return '<div class="ro" data-op-row="' + esc(f.name) + '"><button type="button" class="nm" data-op="open" data-k="' + esc(f.key) + '">📄 ' + esc(f.name) + '</button>' + chips(c, m, f) + (own || crew(m) ? '' : '<button type="button" class="bt" data-op="hide" data-k="' + esc(f.key) + '" title="Hides it here only. The file stays where it was added.">Hide here</button>') + '</div>';
+  return '<div class="ro" data-op-row="' + esc(f.name) + '"><button type="button" class="nm" data-op="open" data-k="' + esc(f.key) + '">📄 ' + esc(f.name) + '</button>' + chips(c, m, f) + (own || crew(m) ? '' : '<button type="button" class="bt" data-op="hide" data-k="' + esc(f.key) + '" title="Hides it here only. The file stays where it was added.">Hide here</button>') + (W._gcPlanMark && f.bid[0] && !crew(m) ? W._gcPlanMark.btn(f.bid[0].jobId, { name: f.name, fileRef: f.bid[0].fileRef, type: '' }, 'bt') : '') + '</div>';
 }
 function html(c){
   var m = MEM[keyOf(c)]; if (!m) return '<div class="no">Looking for plans…</div>';

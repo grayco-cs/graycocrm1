@@ -110,7 +110,7 @@
   function pathLen(p) { var t = 0; for (var i = 1; i < p.length; i++) t += dist(p[i - 1], p[i]); return t; }
   function ringLen(p) { return p.length < 2 ? 0 : pathLen(p) + dist(p[p.length - 1], p[0]); }
   function shoelace(p) { var t = 0; for (var i = 0; i < p.length; i++) { var j = (i + 1) % p.length; t += p[i][0] * p[j][1] - p[j][0] * p[i][1]; } return Math.abs(t) / 2; }
-  function ring(m) { if (m.type !== 'rect' && m.type !== 'highlight') return m.pts || []; var a = m.pts[0], b = m.pts[1] || a; return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]; }
+  function ring(m) { if (m.type !== 'rect' && m.type !== 'highlight' && m.type !== 'box' && m.type !== 'cloud') return m.pts || []; var a = m.pts[0], b = m.pts[1] || a; return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]; }
   function centroid(p) { var x = 0, y = 0; p.forEach(function (q2) { x += q2[0]; y += q2[1]; }); return p.length ? [x / p.length, y / p.length] : [0, 0]; }
   /* hold Shift / ortho: the point snapped to 0 / 45 / 90° from the last one */
   function ortho(a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], ang = Math.atan2(dy, dx), s = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4), d = Math.hypot(dx, dy); return [a[0] + Math.cos(s) * d, a[1] + Math.sin(s) * d]; }
@@ -120,7 +120,7 @@
     if (!m) return {};
     if (m.type === 'count') return { ea: (m.pts || []).length };
     if (+m.ppf > 0) ppf = +m.ppf;   /* patch PLANTAKEOFF: the scale it was measured with (a sheet with several scales) */
-    if (m.type === 'note' || m.type === 'highlight' || !(ppf > 0)) return {};
+    if (isMark(m) || !(ppf > 0)) return {};
     var h = +m.height > 0 ? +m.height : 0, o;
     if (m.type === 'line' || m.type === 'wall') { o = { lf: pathLen(m.pts) / ppf }; if (h) o.wallSf = o.lf * h; return o; }
     if (m.type === 'perimeter') { o = { lf: ringLen(m.pts) / ppf }; if (h) o.wallSf = o.lf * h; return o; }
@@ -134,12 +134,50 @@
     if (h) o.wallSf = o.lf * h;
     return o;
   }
-  var TOOL_NAMES = { line: 'Linear', wall: 'Wall', perimeter: 'Perimeter', area: 'Area', rect: 'Area', count: 'Count', note: 'Note', highlight: 'Highlight' };
+  var TOOL_NAMES = { line: 'Linear', wall: 'Wall', perimeter: 'Perimeter', area: 'Area', rect: 'Area', count: 'Count', note: 'Note', highlight: 'Highlight', pen: 'Pen', marker: 'Highlighter', text: 'Text', arrow: 'Arrow', box: 'Box', cloud: 'Cloud' };
+  /* ── patch PLANMARK (owner 12/23: "people on bid portal should be able to edit, measure download"): marks on a plan. They have no quantity.
+     pen / marker = a freehand line · arrow = [tail, tip] · box / cloud = two corners · text = words at a point (their top left).
+     w (line width) and size (letter height) are in the sheet's own units, so a mark keeps its place and size at any zoom and in the PDF. ── */
+  var DRAWN = { pen: 1, marker: 1, arrow: 1, box: 1, cloud: 1, text: 1 };
+  function isDrawn(m) { return !!(m && DRAWN[m.type]); }
+  function isMark(m) { return !!(m && (m.type === 'note' || m.type === 'highlight' || DRAWN[m.type])); }
+  function words(m) { return String(m.text || '').replace(/\s*\n\s*/g, ' / '); }
+  function listed(m) { return !isDrawn(m) || m.type === 'text' || !!m.note; }   /* a pen line has nothing to say in a list */
+  /* the lines that make a mark, as points on the sheet: [{ pts, closed, fill }] (the screen and the PDF draw the same ones) */
+  function markLines(m) {
+    var p = m.pts || [], w = +m.w > 0 ? +m.w : 2;
+    if (m.type === 'pen' || m.type === 'marker') return [{ pts: p.length === 1 ? [p[0], p[0]] : p }];
+    if (m.type === 'arrow') {
+      var a = p[0], b = p[1] || a, d = dist(a, b); if (!d) return [];
+      var ux = (b[0] - a[0]) / d, uy = (b[1] - a[1]) / d, L = Math.min(d * 0.6, w * 6), S = L * 0.5, c = [b[0] - ux * L, b[1] - uy * L];
+      return [{ pts: [a, [b[0] - ux * L * 0.8, b[1] - uy * L * 0.8]] }, { pts: [b, [c[0] - uy * S, c[1] + ux * S], [c[0] + uy * S, c[1] - ux * S]], closed: true, fill: true }];
+    }
+    if (m.type === 'box') return [{ pts: ring(m), closed: true }];
+    if (m.type === 'cloud') {   /* small bumps, outward, all the way around */
+      var r = ring(m), x0 = Math.min(r[0][0], r[2][0]), x1 = Math.max(r[0][0], r[2][0]), y0 = Math.min(r[0][1], r[2][1]), y1 = Math.max(r[0][1], r[2][1]);
+      var B = Math.max(w * 5, Math.min(x1 - x0, y1 - y0) / 5, (x1 - x0 + y1 - y0) / 60), out = [];
+      [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]].forEach(function (s) {
+        var len = Math.hypot(s[2] - s[0], s[3] - s[1]); if (!len) return; var n = Math.max(1, Math.round(len / B)), ang = Math.atan2(s[3] - s[1], s[2] - s[0]), rr = len / n / 2;
+        for (var i = 0; i < n; i++) { var f = (i + 0.5) / n, cx = s[0] + (s[2] - s[0]) * f, cy = s[1] + (s[3] - s[1]) * f;
+          for (var k = i ? 1 : 0; k <= 8; k++) { var th = ang + Math.PI + Math.PI * k / 8; out.push([cx + Math.cos(th) * rr, cy + Math.sin(th) * rr]); } }
+      });
+      return [{ pts: out, closed: true }];
+    }
+    return [];
+  }
+  /* a freehand line with the points that do not matter taken out (at most `max` left) */
+  function thin(pts, tol, max) {
+    function sd(p, a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0; return Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy); }
+    function go(t2) { var keep = {}, st = [[0, pts.length - 1]]; keep[0] = keep[pts.length - 1] = 1;
+      while (st.length) { var s = st.pop(), bi = -1, bd = t2; for (var i = s[0] + 1; i < s[1]; i++) { var d = sd(pts[i], pts[s[0]], pts[s[1]]); if (d > bd) { bd = d; bi = i; } } if (bi > 0) { keep[bi] = 1; st.push([s[0], bi], [bi, s[1]]); } }
+      return pts.filter(function (x, i2) { return keep[i2]; }); }
+    if (pts.length < 3) return pts.slice(); var out = go(tol), n = 0; while (out.length > (max || 380) && n++ < 24) { tol *= 1.6; out = go(tol); } return out.slice(0, max || 380);
+  }
   /* the main figure of a measurement, for labels and lists */
   function mainText(m, ppf) {
     var x = measure(m, ppf); if (+m.ppf > 0) ppf = +m.ppf;
     if (m.type === 'count') return x.ea + ' EA';
-    if (m.type === 'note' || m.type === 'highlight') return '';
+    if (isMark(m)) return '';
     if (!(ppf > 0)) return 'set scale';
     if (m.type === 'line') return fmtFtIn(x.lf) + (x.wallSf ? ' · ' + fmtSf(x.wallSf) : '');
     if (m.type === 'wall') return x.wallSf ? fmtSf(x.wallSf) + ' (' + fmtFtIn(x.lf) + ')' : fmtFtIn(x.lf) + ' · height?';
@@ -158,7 +196,7 @@
       else if (m.type === 'perimeter') t.perimeter += x.lf || 0;
       else if (m.type === 'area' || m.type === 'rect') { if (m.pitch) t.roof += x.slopedSf || 0; else t.area += x.sf || 0; }
       else if (m.type === 'count') t.count += x.ea || 0;
-      if (m.type !== 'note' && m.type !== 'highlight') t.n++;
+      if (!isMark(m)) t.n++;
     });
     return t;
   }
@@ -183,16 +221,16 @@
   /* ── export: CSV rows and a one-file PDF summary (text only, made here — no library) ── */
   function rows(doc, fileName) {
     var out = [['Plan', 'Sheet', 'Scale', 'Tool', 'Name', 'Quantity', 'Unit', 'Feet-inches', 'Gross SF', 'Deduct SF', 'Pitch', 'Squares', 'Height ft', 'Wall SF', 'Note']];
-    (doc.items || []).forEach(function (m) {
+    (doc.items || []).filter(listed).forEach(function (m) {
       var pg = doc.pages && doc.pages[m.page] || {}, x = measure(m, pg.ppf), main = ['', ''];
       if (m.type === 'count') main = [x.ea, 'EA'];
       else if (m.type === 'line' || m.type === 'perimeter') main = [x.lf, 'LF'];
       else if (m.type === 'wall') main = [x.wallSf != null ? x.wallSf : x.lf, x.wallSf != null ? 'SF' : 'LF'];
       else if (m.type === 'area' || m.type === 'rect') main = [x.slopedSf != null ? x.slopedSf : x.sf, 'SF'];
-      else if (m.type === 'note' || m.type === 'highlight') main = ['', m.type];
+      else if (isMark(m)) main = ['', m.type];
       var r2 = function (v) { return v == null || v === '' ? '' : Math.round(v * 100) / 100; };
       out.push([fileName || (doc.file && doc.file.name) || '', (pg.sheet || ('Sheet ' + m.page)), pg.label || '', TOOL_NAMES[m.type] || m.type, m.name || '', r2(main[0]), main[1],
-        x.lf != null ? fmtFtIn(x.lf) : '', r2(x.grossSf), r2(x.deductSf), m.pitch || '', x.squares != null ? r2(x.squares) : '', m.height || '', r2(x.wallSf), m.type === 'note' || m.type === 'highlight' ? (m.text || '') : (m.note || '')]);
+        x.lf != null ? fmtFtIn(x.lf) : '', r2(x.grossSf), r2(x.deductSf), m.pitch || '', x.squares != null ? r2(x.squares) : '', m.height || '', r2(x.wallSf), isMark(m) ? words(m) : (m.note || '')]);
     });
     out.push([]); out.push(['TOTALS']);
     totals([doc]).forEach(function (t) { out.push(['', '', '', '', t.name, t.qty, t.unit]); });
@@ -216,9 +254,9 @@
     lines.push(['', '']); lines.push(['B', 'Totals by name']);
     totals([doc]).forEach(function (r) { lines.push(['', r.name + ': ' + num(r.qty) + ' ' + r.unit]); });
     lines.push(['', '']); lines.push(['B', 'Every measurement']);
-    (doc.items || []).forEach(function (m, i) {
+    (doc.items || []).filter(listed).forEach(function (m, i) {
       var pg = doc.pages && doc.pages[m.page] || {};
-      lines.push(['', (i + 1) + '. ' + (pg.sheet || 'Sheet ' + m.page) + ' · ' + (TOOL_NAMES[m.type] || m.type) + (m.name ? ' · ' + m.name : '') + ' · ' + (m.type === 'note' || m.type === 'highlight' ? (m.text || '') : mainText(m, pg.ppf)) + (pg.label ? ' · ' + pg.label : '') + (m.pitch ? ' · pitch ' + m.pitch : '')]);
+      lines.push(['', (i + 1) + '. ' + (pg.sheet || 'Sheet ' + m.page) + ' · ' + (TOOL_NAMES[m.type] || m.type) + (m.name ? ' · ' + m.name : '') + ' · ' + (isMark(m) ? words(m) : mainText(m, pg.ppf)) + (pg.label ? ' · ' + pg.label : '') + (m.pitch ? ' · pitch ' + m.pitch : '')]);
       if (m.note) lines.push(['', '      ' + m.note]);
     });
     return makePdf(lines);
@@ -289,8 +327,8 @@
   /* every note / markup / measurement of theirs on the job's plan files, without the sheets */
   function notesRows(docs) {
     var out = [['Plan file', 'Sheet', 'Page', 'Kind', 'Label', 'Quantity', 'Unit', 'Text / notes']];
-    (docs || []).forEach(function (d) { (d && d.items || []).forEach(function (m) {
-      var pg = d.pages && d.pages[m.page] || {}, x = toRow(m, pg.ppf, '', ''), txt = m.type === 'note' || m.type === 'highlight' ? (m.text || '') : '';
+    (docs || []).forEach(function (d) { (d && d.items || []).filter(listed).forEach(function (m) {
+      var pg = d.pages && d.pages[m.page] || {}, x = toRow(m, pg.ppf, '', ''), txt = isMark(m) ? words(m) : '';
       out.push([(d.file && d.file.name) || '', pg.sheet || ('Sheet ' + m.page), m.page, TOOL_NAMES[m.type] || m.type, m.name || '', x ? x.qty : '', x ? x.unit : '', [txt, m.note || ''].filter(Boolean).join(' — ')]);
     }); });
     return out;
@@ -301,11 +339,11 @@
     if (opt.who) lines.push(['', opt.who]);
     lines.push(['', 'Made ' + (opt.date || new Date().toISOString().slice(0, 10)) + ' · ' + (opt.sub || 'your notes, markups and measurements (no plan sheets)')]);
     var any = false;
-    (docs || []).forEach(function (d) { var its = d && d.items || []; if (!its.length) return; any = true;
+    (docs || []).forEach(function (d) { var its = (d && d.items || []).filter(listed); if (!its.length) return; any = true;
       lines.push(['', '']); lines.push(['B', (d.file && d.file.name) || 'Plan']);
       its.slice().sort(function (a, b) { return (a.page || 0) - (b.page || 0); }).forEach(function (m) {
-        var pg = d.pages && d.pages[m.page] || {}, txt = m.type === 'note' || m.type === 'highlight' ? (m.text || '') : mainText(m, pg.ppf);
-        lines.push(['', (pg.sheet || 'Sheet ' + m.page) + ' (page ' + m.page + ') · ' + (TOOL_NAMES[m.type] || m.type) + (m.name ? ' · ' + m.name : '') + (txt ? ' · ' + txt : '') + (pg.label && m.type !== 'note' && m.type !== 'highlight' ? ' · ' + pg.label : '')]);
+        var pg = d.pages && d.pages[m.page] || {}, txt = isMark(m) ? words(m) : mainText(m, pg.ppf);
+        lines.push(['', (pg.sheet || 'Sheet ' + m.page) + ' (page ' + m.page + ') · ' + (TOOL_NAMES[m.type] || m.type) + (m.name ? ' · ' + m.name : '') + (txt ? ' · ' + txt : '') + (pg.label && !isMark(m) ? ' · ' + pg.label : '')]);
         if (m.note) lines.push(['', '      ' + m.note]);
       }); });
     if (!any) { lines.push(['', '']); lines.push(['', '(no notes or measurements yet)']); }
@@ -313,7 +351,7 @@
     return makePdf(lines);
   }
 
-  return { isNts: isNts, sheetSize: sheetSize, toRow: toRow, withWaste: withWaste, listRows: listRows, listCsv: listCsv, listLines: listLines, listPdf: listPdf, notesRows: notesRows, notesCsv: notesCsv, notesPdf: notesPdf,
+  return { isMark: isMark, isDrawn: isDrawn, listed: listed, markLines: markLines, thin: thin, isNts: isNts, sheetSize: sheetSize, toRow: toRow, withWaste: withWaste, listRows: listRows, listCsv: listCsv, listLines: listLines, listPdf: listPdf, notesRows: notesRows, notesCsv: notesCsv, notesPdf: notesPdf,
     PT_IN: PT_IN, SCALES: SCALES, scaleByLabel: scaleByLabel, stdLabel: stdLabel, parseFraction: parseFraction, parseLen: parseLen, parseScaleText: parseScaleText,
     detectScale: detectScale, sheetNumber: sheetNumber, fmtFtIn: fmtFtIn, fmtSf: fmtSf, fmtSq: fmtSq, num: num, parsePitch: parsePitch, pitchFactor: pitchFactor,
     dist: dist, pathLen: pathLen, ringLen: ringLen, shoelace: shoelace, ring: ring, centroid: centroid, ortho: ortho, measure: measure, mainText: mainText,

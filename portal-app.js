@@ -780,7 +780,7 @@ function bidSheet(j){
   smAdd(j, kids);   /* patch SPECMATS: the specified materials for their trade — inside its scope box, or in the scope's place when none is written */
   [['scopeLbl', j.scope], ['specsLbl', j.specifications], ['notesLbl', j.notes]].forEach(function(r){ if (r[1]) kids.push(h('div', { class: 'box' }, [h('b', { text: t(r[0]) }), h('p', { class: 'pre', text: r[1] })])); });
   if ((j.plansLinks || []).length || (j.plans || []).length) kids.push(h('div', { class: 'box', 'data-bidplans': '1' }, [h('b', { text: t('plansLbl') }), planLinks(j), zipBtn(j)].concat((j.plans || []).map(function(f){
-    return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow' }, [h('span', { class: 'n', text: f.name }), f.category ? h('span', { class: 'muted', text: f.category }) : null]), h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', 'data-pfile': j.id, text: t('open') }), h('a', { class: 'btn sm', href: f.url, rel: 'noopener', 'data-pfile': j.id, 'data-pfile-dl': '1', text: '⬇' })]); }))));
+    return h('div', { class: 'doc plan' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow' }, [h('span', { class: 'n', text: f.name }), f.category ? h('span', { class: 'muted', text: f.category }) : null]), h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', 'data-pfile': j.id, text: t('open') }), h('a', { class: 'btn sm', href: f.url, rel: 'noopener', 'data-pfile': j.id, 'data-pfile-dl': '1', 'aria-label': t('dlPlan') + ' ' + f.name, text: '⬇' }), measureBtn(j.id, f, true)]); }))));
   if ((j.addenda || []).length) kids.push(h('div', { class: 'box', 'data-bidaddenda': j.id }, [h('b', { text: '📎 ' + t('sfAddenda') })].concat(j.addenda.map(function(a){   /* patch SUBFLOW: the job's addenda, as on the bid site */
     return h('div', { class: 'doc', 'data-addendum': a.num, style: 'flex-direction:column;align-items:flex-start' }, [h('b', { text: t('sfAddN') + a.num + (a.title ? ' — ' + a.title : '') + (a.date ? ' · ' + dt(a.date) : '') }), a.updatedAt ? h('span', { class: 'muted', 'data-addupd': a.num, text: '✎ ' + t('sfAddUpd') + ' ' + dt(a.updatedAt) }) : null, a.dueTo ? h('span', { class: 'muted', text: '⏰ ' + t('sfDueTo') + ' ' + a.dueTo }) : null, a.dueTo && j.bidDueDate && String(a.dueTo).slice(0, 10) !== j.bidDueDate ? h('b', { 'data-nowdue': a.num, text: '📅 ' + t('sfNowDue') + ' ' + dt(j.bidDueDate) }) : null,   /* patch ADDEDIT: the job's due date moved after the addendum */ a.text ? h('p', { class: 'pre', text: a.text }) : null].concat(a.files.map(function(f){ return h('a', { class: 'btn sm', href: f.url, target: '_blank', rel: 'noopener', 'data-pfile': j.id, text: '📄 ' + f.name }); }))); }))));
   var prb = planReqBox(j); if (prb) kids.push(prb);   /* patch PLANREQ */
@@ -1379,13 +1379,15 @@ function myJobRow(j){
 Object.assign(L.en, { wcP: 'Workers’ comp certificate', licP: 'Contractor license' });   /* patch PAPERS1 */
 Object.assign(L.es, { wcP: 'Certificado de compensación al trabajador', licP: 'Licencia de contratista' });
 /* patch MEASURE: 📐 Measure — a PDF / picture plan opens in the bid site's measure tool (scale, LF / SF / EA, notes; saved to them) */
-Object.assign(L.en, { measureBtn: '📐 Open & measure', measureErr: 'The measure tool could not open. Try again.' });
-Object.assign(L.es, { measureBtn: '📐 Abrir y medir', measureErr: 'No se pudo abrir la herramienta de medir. Intente otra vez.' });
-function measureBtn(pid, f){
-  if (!pid || !/pdf|image/.test(f.type || '')) return null;
+Object.assign(L.en, { measureBtn: '📐 Measure & mark up', measureErr: 'The measure tool could not open. Try again.' });
+Object.assign(L.en, { dlPlan: 'Download' }); Object.assign(L.es, { dlPlan: 'Descargar' });
+Object.assign(L.es, { measureBtn: '📐 Medir y marcar', measureErr: 'No se pudo abrir la herramienta de medir. Intente otra vez.' });
+function measureBtn(pid, f, bid){   /* patch PLANMARK: bid = a plan of a bid job (📋 Jobs to bid) → the same saved takeoff as on the bid site */
+  if (!pid || !/pdf|image/.test((f.type || '') + ' ' + (/\.pdf$/i.test(f.name || '') ? 'pdf' : /\.(png|jpe?g|webp|gif)$/i.test(f.name || '') ? 'image' : ''))) return null;
+  var bref = bid ? pfileRef(f.url) : ''; if (bid && !bref) return null;
   return h('button', { type: 'button', class: 'btn', 'data-measure': f.name, text: t('measureBtn'), on: { click: function(){
     var app = window.GCAppOpen && window.GCAppOpen.app(), w = null; if (!app) try { w = window.open('', '_blank'); } catch (e) {}   /* patch PORTALTAPS: never a blank window in the installed app */
-    api('p-measure', { projectId: pid, name: f.name }).then(function(r){ if (app) window.GCAppOpen.sheet(r.url, t('measureBtn') + ' · ' + f.name); else if (w) w.location.href = r.url; else location.href = r.url; },
+    api('p-measure', bid ? { jobId: pid, fileRef: bref } : { projectId: pid, name: f.name }).then(function(r){ if (app) window.GCAppOpen.sheet(r.url, t('measureBtn') + ' · ' + f.name); else if (w) w.location.href = r.url; else location.href = r.url; },
       function(){ if (w) try { w.close(); } catch (e) {} toast(t('measureErr'), true); }); } } });
 }
 var SS_BIDOPEN = false;
@@ -1716,21 +1718,23 @@ function jobDetails(){
 /* patch SUBPORTAL3: the job's plans / drawings / specs and files shared with subs (opened in the portal) + 📐 Measure */
 function docsCard(){
   var docs = JOB.docs || [], pid = JOB.job.id;
-  return h('section', { class: 'card', 'data-subdocs': '1' }, [h('h2', { text: t('jobDocs') })].concat(docs.length ? docs.map(function(f){ return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow', text: f.name }), h('button', { type: 'button', class: 'btn', 'data-subdoc': f.name, text: t('open'), on: { click: function(){ docOpen(f); } } }), measureBtn(pid, f)]); }) : [h('div', { class: 'empty', text: t('spNoPlans') }), jobPlanReq()]));   /* patch SUBPLANS: 📄 Request plans */
+  return h('section', { class: 'card', 'data-subdocs': '1' }, [h('h2', { text: t('jobDocs') })].concat(docs.length ? docs.map(function(f){ return h('div', { class: 'doc plan' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow', text: f.name }), h('button', { type: 'button', class: 'btn', 'data-subdoc': f.name, text: t('open'), on: { click: function(){ docOpen(f); } } }), h('button', { type: 'button', class: 'btn sm', 'data-subdoc-save': f.name, 'aria-label': t('dlPlan') + ' ' + f.name, text: '⬇', on: { click: function(){ docOpen(f, true); } } }), measureBtn(pid, f)]); }) : [h('div', { class: 'empty', text: t('spNoPlans') }), jobPlanReq()]));   /* patch SUBPLANS: 📄 Request plans */
 }
 /* patch DLFIX: a job's plan / document link is signed for 1 hour when the job opens — a sub who left the page open longer got the file store's
    "expired" error inside the viewer. Now: a link that has run out (or will within 2 minutes) is fetched fresh (p-job, with a quiet retry)
    before it opens; nothing comes back → the "message the estimator / PM" box with ↻ Try again. */
 function pSignedOut(u){ var m = /[?&]token=([^&#]+)/.exec(String(u || '')); if (!m) return false; try { var p = JSON.parse(atob(decodeURIComponent(m[1]).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return !!p.exp && p.exp * 1000 < Date.now() + 120000; } catch (e) { return false; } }
-function docOpen(f){
-  if (f.url && !pSignedOut(f.url)) { viewer(f); return; }
+/* patch PLANMARK: ⬇ on a job's plan — saves the file itself (a fresh link when the page's one ran out) */
+function docSave(f){ var x = document.createElement('a'); x.href = f.url + (/\?/.test(f.url) ? '&' : '?') + 'download=' + encodeURIComponent(f.name); x.rel = 'noopener'; x.setAttribute('data-docsave', f.name); document.body.appendChild(x); x.click(); setTimeout(function(){ x.remove(); }, 0); }
+function docOpen(f, save){
+  if (f.url && !pSignedOut(f.url)) { (save ? docSave : viewer)(f); return; }
   var pid = JOB && JOB.job && JOB.job.id;
   dlTwice(function(){ return api('p-job', { projectId: pid }); }).then(function(r){
     if (JOB && r && r.docs) JOB.docs = r.docs;
     var g = (r && r.docs || []).find(function(x){ return x.name === f.name; });
     if (!g || !g.url) throw new Error('no link');
-    viewer(g);
-  }).catch(function(e){ dlFail({ name: f.name, jobId: null, retry: function(){ docOpen(f); }, reason: (e && e.message) || 'doc', call: 'p-job' }); });
+    (save ? docSave : viewer)(g);
+  }).catch(function(e){ dlFail({ name: f.name, jobId: null, retry: function(){ docOpen(f, save); }, reason: (e && e.message) || 'doc', call: 'p-job' }); });
 }
 function jobPlanReq(){
   var q = JOB.planReq, pid = JOB.job.id;

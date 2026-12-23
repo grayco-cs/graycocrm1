@@ -4283,6 +4283,13 @@ async function takeoffsAct(who, body){
   if (body.mt) {
     tk = T.read(body.mt); if (!tk) throw Fail(403, 'This measure link has expired. Open the plan again from your portal.');
     owner = 'crm.' + tk.s; job = 'crm.' + tk.p; file = { name: tk.n, type: tk.t };
+    if (tk.b) {   /* patch PLANMARK: a bid job's plan opened from the portal — the sub's own takeoff on the bid site; the plan must still be on the job and theirs to see */
+      if (!okId(tk.b) || !okId(tk.u) || /^(gc|crm\.)/.test(tk.u)) throw Fail(403, 'This measure link has expired. Open the plan again from your portal.');
+      owner = tk.u; job = tk.b; const jr = await getRow('jobs', job);
+      if (!jr || !subPlans(await plansOf(job), jr.data).some(function(f){ return s(f.fileRef) === tk.r; })) throw Fail(403, 'That plan file is not open to you any more. Open the job again from your portal.');
+      if (op === 'open') { const one = { name: tk.n, type: tk.t, fileRef: tk.r }; await signAll(one); if (!/^https:\/\//.test(s(one.dataUrl))) throw Fail(404, 'The plan file could not be opened. Try again from your portal.');
+        return { ok: true, file: { name: file.name, type: file.type, url: one.dataUrl }, job: s(tk.j) }; }
+    }
   } else {
     needSub(who, true);
     if (who.isSupplier) throw Fail(403, 'Subcontractors only.');
@@ -4344,6 +4351,10 @@ async function tkStaffView(jobId, subId){
   jobId = s(jobId); subId = s(subId); const T = TK();
   if (!okId(jobId)) throw Fail(400, 'Which bid job?');
   const isSubId = function(u){ return okId(u) && !/^(gc|crm\.)/.test(u); };
+  /* patch PLANMARK: + what the same subs marked on the linked CRM job's plans from portal.grayco-cs.com (rows crm.<sub> on crm.<project>) */
+  const jr0 = await getRow('jobs', jobId).catch(function(){ return null; }), cpid = s(jr0 && jr0.data && jr0.data.crmProjectId), cjob = cpid ? 'crm.' + cpid : '';
+  const isPortalId = function(u){ return !!cjob && /^crm\.[^:]+$/.test(u) && u.length < 160; };
+  const portalSub = async function(u){ let x = null; try { const A = PAX()._acct, d = await A.crmData(); x = A.subById(d, u.slice(4)); } catch (e) {} return { id: u, name: s(x && (x.contact || x.contactName)), company: s(x && (x.company || x.name)), email: s(x && x.email), trades: [], portal: true }; };
   const who1 = async function(u){ const r = await getRow('users', u).catch(function(){ return null; }); const d = (r && r.data) || {};
     return { id: u, name: s(d.name), company: s(d.company), email: s(d.email), trades: Array.isArray(d.trades) ? d.trades.map(s).slice(0, 12) : [] }; };
   if (!subId) {
@@ -4355,13 +4366,21 @@ async function tkStaffView(jobId, subId){
       b.rows = Array.isArray(d.rows) ? d.rows.length : 0; b.notes = !!s(d.notes); if (s(d.updatedAt) > b.updatedAt) b.updatedAt = s(d.updatedAt); });
     const ids = Object.keys(by).filter(function(u){ const b = by[u]; return b.items || b.rows || b.notes; }).slice(0, 200);
     const subs = await Promise.all(ids.map(async function(u){ return Object.assign(await who1(u), by[u]); }));
+    if (cjob) { const pr = (await listRows([eq('collection', 'takeoffs'), eq('job_id', cjob)]).catch(function(){ return []; })).filter(function(r){ return isPortalId(s(r.user_id)) && arr(r.data && r.data.items).length; }), pb = {};
+      pr.forEach(function(r){ const u = s(r.user_id), b = pb[u] = pb[u] || { files: 0, items: 0, rows: 0, notes: false, updatedAt: '' }; b.files++; b.items += r.data.items.length; if (s(r.data.updatedAt) > b.updatedAt) b.updatedAt = s(r.data.updatedAt); });
+      for (const u of Object.keys(pb).slice(0, 60)) subs.push(Object.assign(await portalSub(u), pb[u])); }
     return { ok: true, jobId: jobId, subs: subs.sort(function(a, b){ return s(b.updatedAt).localeCompare(s(a.updatedAt)); }) };
   }
-  if (!isSubId(subId)) throw Fail(400, 'Pick a sub.');
-  const got = await Promise.all([listRows([eq('collection', 'takeoffs'), eq('user_id', subId), eq('job_id', jobId)]), getRow('matlists', T.listId(subId, jobId)).catch(function(){ return null; }), who1(subId)]);
+  const pt = isPortalId(subId), tjob = pt ? cjob : jobId; if (!isSubId(subId) && !pt) throw Fail(400, 'Pick a sub.');
+  const got = await Promise.all([listRows([eq('collection', 'takeoffs'), eq('user_id', subId), eq('job_id', tjob)]), getRow('matlists', T.listId(subId, tjob)).catch(function(){ return null; }), pt ? portalSub(subId) : who1(subId)]);
   const docs = got[0].map(function(r){ return r.data || {}; }).filter(function(d){ return d.file && Array.isArray(d.items); })
     .map(function(d){ return { file: { name: s(d.file.name), type: s(d.file.type) }, pages: d.pages || {}, items: d.items, updatedAt: s(d.updatedAt) }; })
     .sort(function(a, b){ return a.file.name.localeCompare(b.file.name); });
+  /* patch PLANMARK: the plan itself, to look at their marks on it (a short-lived link; read only) */
+  try { const pl = pt ? await require('./portal-access.js')._planRefs(cpid, subId.slice(4)) : (await plansOf(jobId)).map(function(f){ return { name: s(f.name), ref: s(f.fileRef), f: f }; });
+    for (const d of docs) { const hit = pl.find(function(f){ return low(f.name) === low(d.file.name); }); if (!hit) continue;
+      if (hit.f) { const one = { name: hit.name, type: s(hit.f.type), fileRef: hit.ref }; await signAll(one); if (/^https:\/\//.test(s(one.dataUrl))) { d.url = one.dataUrl; if (!d.file.type) d.file.type = s(hit.f.type); } }
+      else if (hit.url) d.url = hit.url; } } catch (e) {}
   const L = got[1] && got[1].data ? got[1].data : { v: 1, rows: [], notes: '' };
   return { ok: true, jobId: jobId, sub: got[2], docs: docs, matList: { rows: Array.isArray(L.rows) ? L.rows : [], notes: s(L.notes), updatedAt: s(L.updatedAt) }, readOnly: true };
 }

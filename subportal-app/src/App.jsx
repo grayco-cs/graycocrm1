@@ -239,7 +239,7 @@ const T = {
     tradeNamePlaceholder: 'e.g. Drywall, Framing, Roofing',
     tradeScopePlaceholder: 'What this trade covers on this specific project…',
     // Takeoff / measure tool
-    measure: 'Open & measure',   // patch PLANMEASURE
+    measure: 'Measure & mark up',   // patch PLANMEASURE / PLANMARK
     takeoff: 'Takeoff',
     setScale: 'Set Scale',
     measureLine: 'Line', measureRect: 'Rectangle', measurePoly: 'Area (Polygon)',
@@ -570,7 +570,7 @@ const T = {
     removeTradeScope: 'Eliminar',
     tradeNamePlaceholder: 'ej. Tabla Roca, Estructura, Techado',
     tradeScopePlaceholder: 'Qué cubre esta especialidad en este proyecto…',
-    measure: 'Abrir y medir', takeoff: 'Medición',
+    measure: 'Medir y marcar', takeoff: 'Medición',
     setScale: 'Configurar Escala',
     undo: 'Deshacer', clearAll: 'Borrar Todo',
     scaleNotSet: 'Escala no configurada. Haga clic en "Configurar Escala", elija dos puntos y escriba la distancia real.',
