@@ -104322,6 +104322,7 @@ window._gcPayApprove = function(day){
 
   window._gcJobIsInsurance = function(proj){
     if(!proj) return false;
+    try{ var v0=window._gcInsRule?window._gcInsRule.verdict(proj):null; if(v0!==null) return v0; }catch(e){}   /* patch CLAIMAUTO: the one rule */
     return !!(proj.isInsurance || proj.claimNumber ||
               /insurance|claim/i.test(String(proj.type||'')));
   };
@@ -107963,6 +107964,7 @@ window._gcInsuranceWords = INS;
 
 window._gcIsInsuranceJob = function(job){
   if(!job) return false;
+  try{ var v0=window._gcInsRule?window._gcInsRule.verdict(job):null; if(v0!==null) return v0; }catch(e){}   /* patch CLAIMAUTO: the one rule (a claim number always counts) */
   if(job.isInsurance===true) return true;              // set by hand — final
   if(job.isInsurance===false) return false;            // ruled out by hand — also final
   var hay=[job.source, job.leadSource, job.type, job.jobType, job.category,
@@ -141045,7 +141047,7 @@ function proj(pid){
   return (p && window._gcInsOverlay) ? window._gcInsOverlay(p) : p;   /* patch BB2: the claim's values (one set of claim data) */
 }
 function me(){ try { var n = localStorage.getItem('grayco_user'); if (n) return n; } catch (e) {} try { if (window.__GC_AUTH__) return window.__GC_AUTH__.email(); } catch (e) {} return ''; }
-function isIns(p){ if (!p) return false; if (p.isInsurance === true) return true; if (p.isInsurance === false) return false; return /insurance\s*claim/i.test(s(p.type) + ' ' + s(p.jobType)); }
+function isIns(p){ if (!p) return false; try { var v0 = window._gcInsRule ? window._gcInsRule.verdict(p) : null; if (v0 !== null) return v0; } catch (e) {}   /* patch CLAIMAUTO: the one rule */ return /insurance\s*claim/i.test(s(p.type) + ' ' + s(p.jobType)); }
 function carrierOf(p){ var k = ['insCarrier', 'carrier', 'insurer', 'insuranceCompany', 'insuranceCarrier', 'insCompany', 'insuranceCo', 'carrierName']; for (var i = 0; i < k.length; i++) if (s(p[k[i]])) return s(p[k[i]]); return ''; }
 function docText(d){ return [d.cat, d.name, d.kind, d.insKind, d.title].filter(function(v){ return typeof v === 'string'; }).join(' | '); }
 function internalDoc(d){ return d.internal === true || d.portalNever === true || INTERNAL.test(docText(d)); }
@@ -143182,6 +143184,7 @@ function fromItem(it, prev){
   l.sources = arr(it.sources).map(function(x){ return x.name; }); l.alsoOn = arr(it.alsoOn); l.inboxFlag = s(it.flag); l.addendumCount = it.addendumCount || 0;
   l.matchNotes = arr(it.notes).slice(-6); l.needsReview = !!it.needsReview; l.origin = s(it.origin); if (it.envScope) { l.envScope = true; l.envWords = arr(it.envWords).slice(0, 8); }   /* patch LEADBOTH: the server's ☢️ tag (asbestos / lead / mold) */ if (window._gcBidMerge) { try { window._gcBidMerge.fromItem(l, it, prev); } catch (e) {} }   /* patch BIDMERGE */
   if (it.portal && it.portal.jobId) l.bidPortalJob = it.portal.jobId;
+  try { var IR = window._gcInsRule, cn = IR && !IR.claimNoOf(l) && IR.claimNoOf(it); if (cn) { l.claimNumber = cn; l.isInsurance = true; } } catch (e) {}   /* patch CLAIMAUTO */
   if (it.planRoom || it.questionsDue || it.preBidLocation) { try { if (window._gcPlanRoom) window._gcPlanRoom.fromItem(l, it, prev); } catch (e) {} }   /* patch PLANROOM: the server's 📐 plan room details → leadExtra.planRoom, the pre-bid place / mandatory, questions due */
   if (it.hold && window._gcLeadHold) { try { window._gcLeadHold.fromItem(l, it, fresh); } catch (e) {} }   /* patch LEADHOLD: the server's hold / its 5 PM release */
   if (fresh && it.leadExtra && typeof it.leadExtra === 'object') Object.keys(it.leadExtra).forEach(function(k){ if (/^[a-zA-Z][a-zA-Z0-9]{0,40}$/.test(k)) l[k] = it.leadExtra[k]; });   /* patch WEB: a new website / Brain lead's own fields (owner GrayCo, commission source…), set once */
@@ -169498,7 +169501,8 @@ function leadOf(f){
   if (heard === 'Referral' && detail) L.referredBy = detail;
   if (x.sector) L.sector = x.sector;
   if (em) { L.emergency = true; L.urgency = 'Emergency'; }
-  if (f.insurance === 'yes') { L.isInsurance = true; L.insurance = 'yes'; if (s(f.carrier)) L.carrier = s(f.carrier); if (s(f.claim)) L.claimNumber = s(f.claim); }
+  var cNo = W._gcInsRule ? W._gcInsRule.claimNoOf({ claimNumber: f.claim }) || (f.insurance === 'no' ? '' : W._gcInsRule.claimNoInText(f.need)) : '';   /* patch CLAIMAUTO: a claim number = insurance */
+  if (f.insurance === 'yes' || cNo) { L.isInsurance = true; L.insurance = 'yes'; if (s(f.carrier)) L.carrier = s(f.carrier); if (cNo || s(f.claim)) L.claimNumber = cNo || s(f.claim); }
   else if (f.insurance === 'no') { L.isInsurance = false; L.insurance = 'no'; }
   var u = s(f.to) ? users().filter(function(z){ return low(z.email) === low(f.to); })[0] : null;
   if (u) { if (x.k === 'bid') L.estimator = nm(u); else L.pm = nm(u); L.pmEmail = low(u.email); L.assignedBy = by + ' (phone call)'; L.assignedAt = at; }
@@ -169507,7 +169511,7 @@ function leadOf(f){
 function saveCall(f){
   var L = leadOf(f);
   if (isMM()) {
-    return W.fetch('/.netlify/functions/soc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'mm_call_lead', name: f.name, phone: f.phone, need: f.need, service: L.service, type: L.type, companyId: L.companyId, address: f.address, howHeard: s(f.howHeard), howHeardDetail: s(f.howHeardDetail), mkChannel: L.mkChannel, emergency: !!f.emergency }) })
+    return W.fetch('/.netlify/functions/soc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'mm_call_lead', name: f.name, phone: f.phone, need: f.need, service: L.service, type: L.type, companyId: L.companyId, address: f.address, howHeard: s(f.howHeard), howHeardDetail: s(f.howHeardDetail), mkChannel: L.mkChannel, emergency: !!f.emergency, insurance: s(f.insurance), carrier: s(f.carrier), claim: s(f.claim) }) })
       .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'HTTP ' + r.status }; }); }, function(){ return { ok: false, error: 'No connection — not saved.' }; })
       .then(function(j){ return j && j.ok ? { ok: true, inbox: true, lead: { id: j.leadId, name: L.name }, channel: L.mkChannel } : { ok: false, error: s(j && j.error) || 'Not saved.' }; });
   }
@@ -174299,6 +174303,196 @@ W._gcVoiceLog = { open: open, close: close, btn: btnHtml, sbBtn: sbBtn, sbHtml: 
 try { console.log('[GC] 🎤 Talk my daily log (patch VOICELOG) — _gcVoiceLog.open(pid)'); } catch (e) {}
 })();
 </script>
+<script id="gc-patch-claimauto">
+/* __GC_PATCH_CLAIMAUTO__ netlify/functions/_lib/insrule.js, word for word: */
+/* netlify/functions/_lib/insrule.js — patch CLAIMAUTO (owner 12/23: "Insurance, TPA and word-of-mouth jobs that get into the system
+   automatically as insurance go into the Insurance tab too, as a lead and a claim, with TPA or not. If anything gets in the system with
+   a claim number it's automatically insurance."). Pure, no I/O. The SAME text is in index.html (window._gcInsRule, tools/patch_CLAIMAUTO.py).
+   ONE RULE, for leads and jobs, whatever door they came in:
+     1. a claim number in a field → insurance, always;
+     2. a person said "not insurance" (isInsurance / insuranceClaim false, insurance "no") → not insurance;
+     3. flagged insurance, insurance "yes", a claim record, a TPA / program, or a type / source that says insurance → insurance;
+     4. "Claim # …" in the words that came with it (message, notes) → insurance;
+     5. else null: the caller's own words decide (water damage, storm …).
+   verdict(r) → true | false | null · claimNoOf(r) · claimNoInText(t) · textClaimNo(r) · tpaOf(r) → name or '' · saidNo(r)
+   stamp(rec, f) → puts the claim number / TPA / flag on a new Lead Inbox record (server intake) */
+var GC_INSRULE = (function(){
+'use strict';
+function s(v){ return v == null ? '' : typeof v === 'object' ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function key(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
+var NO_KEYS = ['claimNumber', 'claimNo', 'claimNum', 'claim_number', 'insClaimNumber', 'insuranceClaimNumber', 'claim'];
+/* a typed claim number: something with a digit in it ("none", "n/a", "pending", "0" are not) */
+function okTyped(v){ v = s(v); var k = key(v); return k.length >= 3 && /\d/.test(k) && !/^0+$/.test(k) && !/^\d{4}-\d{2}-\d{2}T/.test(v) && !/^(none|na|tbd|pending|no|yes)$/.test(k) ? v.slice(0, 60) : ''; }
+function fieldNo(o){
+  for (var i = 0; i < NO_KEYS.length; i++) { var v = o[NO_KEYS[i]]; if (v && typeof v === 'object') v = v.number || v.claimNumber || v.claimNo; v = okTyped(v); if (v) return v; }
+  return '';
+}
+function claimNoOf(r){ r = obj(r); return fieldNo(r) || fieldNo(obj(r.leadExtra)); }
+/* "Claim #: 12-34B56", "claim number is 0012345678", "Claim No. AB-99812" — never a phone number, a date or a warranty / lien claim */
+var TX = /(^|[^a-z])((?:warranty|lien|small)\s+)?claims?\s*(?:(?:#|no\b\.?|num(?:ber)?\b\.?|id\b)(?:\s*(?:is\b|=|:|#|\u2013|\u2014|-))*\s*|:\s*)([a-z0-9][a-z0-9\-\/]{3,29})/ig;
+function claimNoInText(t){
+  t = s(t); if (!/claim/i.test(t)) return ''; t = t.slice(0, 20000); TX.lastIndex = 0; var m;
+  while ((m = TX.exec(t))) {
+    var v = m[3].replace(/[\-\/]+$/, ''), d = v.replace(/\D/g, ''), named = /#|no\b|num|id\b/i.test(m[0].slice(0, m[0].length - m[3].length).replace(/claims?/i, ''));
+    if (m[2] || d.length < (named ? 3 : 5) || key(v).length < (named ? 5 : 6) || /^0+$/.test(d)) continue;
+    if (/^\d{3}-\d{3}-\d{4}$/.test(v) || /^\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}$/.test(v) || /^\d{4}-\d{2}-\d{2}$/.test(v)) continue;
+    return v;
+  }
+  return '';
+}
+function words(r){
+  r = obj(r); var x = obj(r.leadExtra), out = [];
+  [r.message, r.subject, r.title, r.scope, r.desc, r.description, r.need, x.message, obj(x.said).message].forEach(function(v){ v = s(v); if (v) out.push(v); });
+  [r.notes, r.matchNotes].forEach(function(n){ if (Array.isArray(n)) n.slice(0, 12).forEach(function(y){ out.push(s(y) || s(obj(y).text) || s(obj(y).note)); }); else if (s(n)) out.push(s(n)); });
+  return out;
+}
+function textClaimNo(r){ var l = words(r); for (var i = 0; i < l.length; i++) { var v = claimNoInText(l[i]); if (v) return v; } return ''; }
+/* the TPA / program: its own field, else a program we know named as the source */
+var KNOWN = [['Contractor Connection', /contractor\s*connection/i], ['Alacrity', /\balacrity\b/i], ['Altimeter', /\baltimeter\b/i], ['Code Blue', /\bcode\s*blue\b/i], ['Accuserve', /\baccuserve\b/i], ['Sedgwick', /\bsedgwick\b/i], ['Westhill', /\bwesthill\b/i], ['Lionsbridge', /\blionsbridge\b/i]];
+function okName(v){ v = s(v); return v.length >= 2 && !/^(none|no|n\/?a|tbd|direct|not set|-+)\b/i.test(v) && !/^(yes|true)$/i.test(v) ? v.slice(0, 60) : ''; }
+function tpaOf(r){
+  r = obj(r); var x = obj(r.leadExtra), i, v;
+  var f = [r.tpa, r.tpaName, r.tpaProgram, r.insuranceProgram, x.tpa, x.tpaName, x.insuranceProgram]; for (i = 0; i < f.length; i++) { v = okName(f[i]); if (v) return v; }
+  var src = [r.program, r.source, r.leadSource, r.sourceRef, r.company, r.gc, r.partner, r.fromEmail, r.referredBy, x.program, x.leadSource, x.partner, x.company].map(s).join(' | ');
+  for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][1].test(src)) return KNOWN[i][0];
+  v = okName(r.program); return v && /\btpa\b|insur/i.test(v) ? v : '';
+}
+function saidNo(r){
+  r = obj(r); var x = obj(r.leadExtra), no = /^(no|false|none)$/i;
+  return r.isInsurance === false || r.insuranceClaim === false || no.test(String(r.insurance == null ? '' : r.insurance).trim()) || no.test(String(x.insurance == null ? '' : x.insurance).trim());
+}
+var TYPE_INS = /\binsur(?:ance|ed)\b|\bclaims?\b|\btpa\b|third.party.admin|(?:insurance|carrier|tpa|managed.repair|restoration)\s+(?:program|network)/i;
+function verdict(r){
+  r = obj(r); if (claimNoOf(r)) return true;
+  if (saidNo(r)) return false;
+  var x = obj(r.leadExtra);
+  if (r.isInsurance === true || r.insuranceClaim === true || x.isInsurance === true || x.insuranceClaim === true || s(r.claimId) || low(r.leadRole) === 'insurance' || /^(yes|true|y)$/i.test(String(r.insurance == null ? '' : r.insurance).trim()) || /^(yes|true|y)$/i.test(String(x.insurance == null ? '' : x.insurance).trim())) return true;
+  if (tpaOf(r)) return true;
+  if (TYPE_INS.test([r.type, r.jobType, r.leadKind, r.projectType, r.category, r.source, r.leadSource, r.sourceRef, r.origin].map(s).join(' | '))) return true;
+  if (textClaimNo(r)) return true;
+  return null;
+}
+/* a new record from an intake (form, call, text, e-mail, partner): the number and the TPA found go in their fields */
+function stamp(rec, f){
+  if (!rec || typeof rec !== 'object') return rec; f = obj(f);
+  var x = rec.leadExtra = obj(rec.leadExtra), no = claimNoOf(rec) || okTyped(f.claimNumber) || claimNoInText(f.message) || textClaimNo(rec), tpa = okName(f.tpa) || tpaOf(rec);
+  var filed = /^(y|yes|true|filed|already)\b/i.test(s(f.claimFiled));
+  if (!no && saidNo(rec)) return rec;
+  if (!no && !tpa && !filed && verdict(rec) !== true) return rec;
+  rec.isInsurance = true; x.isInsurance = true; x.insurance = 'yes';
+  if (no) { rec.claimNumber = no; x.claimNumber = no; }
+  if (tpa) { rec.tpa = tpa; x.tpa = tpa; }
+  return rec;
+}
+return { verdict: verdict, claimNoOf: claimNoOf, claimNoInText: claimNoInText, textClaimNo: textClaimNo, tpaOf: tpaOf, saidNo: saidNo, key: key, stamp: stamp };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = GC_INSRULE;
+
+/* patch CLAIMAUTO (owner 12/23): every insurance lead / job is in the 🛡 Insurance tab as a lead AND a claim. (tools/claimauto_block.js, word for word)
+   The claim of a lead or job that has none yet is made HERE, at read time, from the record itself (auto: 'lead' | 'job'): nothing is written on
+   load. The first thing a person changes on it (stage, note, upload, PM …) saves it as a real claim under a fixed id (CLM-J-<job> / CLM-L-<lead>),
+   so two devices can never make two. Matching: the job / lead id, the claim number, the address.
+   window._gcInsRule = the one rule (netlify/functions/_lib/insrule.js) · window._gcInsAuto = { list, byId, real, isLead, isJob, jobOfLead, leadOf, passLead, coveredJob, tpa } */
+(function(){
+'use strict';
+var W = window, R = GC_INSRULE; W._gcInsRule = R;
+function s(v){ return v == null || typeof v === 'object' ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function crm(){ return W._crm || {}; }
+function projects(){ return arr(crm().projects); }
+function leads(){
+  var l = []; try { if (typeof W._gcLaLeads === 'function') l = arr(W._gcLaLeads()); } catch (e) {}
+  if (!l.length) l = arr(crm().leads);
+  if (!l.length) { try { if (typeof W._gcIns4bPeek === 'function') l = arr(W._gcIns4bPeek()); } catch (e) {} }
+  return l;
+}
+function isLead(l){
+  if (!l) return false; var v = R.verdict(l); if (v !== null) return v;
+  try { if (W._gcLeadRoles && W._gcLeadRoles.classify) return W._gcLeadRoles.classify(l) === 'insurance'; } catch (e) {}
+  return /insurance|claim|water damage|fire|storm|mitigation|restoration/i.test(s(l.type) + ' ' + s(l.desc || l.notes || l.message));
+}
+function openLead(l){ return !!l && !!s(l.id) && l.deleted !== true && l.archived !== true && l.converted !== true && !l.mergedInto && !l.softLead && !/won|lost|closed|dead|archiv|convert|dismiss|spam|duplicate|merged/i.test(s(l.status) + ' ' + s(l.stage)); }
+function openJob(p){ return !!p && !!s(p.id) && p.deleted !== true && p.archived !== true && !/closed|complete|lost|cancel|dead|void|spam|duplicate|merged|warranty|paid in full/i.test(s(p.status) + ' ' + s(p.stage)); }
+function leadIdsOf(p){ return [p.leadId, p.fromLeadId, p.fromLead, p.convertedFrom].map(s).filter(Boolean); }
+function street(a){ var k = low(a).split(',')[0].replace(/[^a-z0-9]/g, ''); return k.length >= 6 && /^\d/.test(k) && /[a-z]/.test(k) ? k : ''; }
+function numKey(v){ var k = R.key(v); return k.length >= 4 ? k : ''; }
+function first(o, ks){ for (var i = 0; i < ks.length; i++) if (s(o && o[ks[i]])) return s(o[ks[i]]); return ''; }
+function iso(){ for (var i = 0; i < arguments.length; i++) { var t = Date.parse(s(arguments[i])); if (isFinite(t)) return new Date(t).toISOString(); } return new Date().toISOString(); }
+function cause(t){ t = low(t); return /fire|smoke/.test(t) ? 'Fire / smoke' : /mold/.test(t) ? 'Mold' : /hail/.test(t) ? 'Wind / hail' : /water|flood|leak|pipe|sewage/.test(t) ? 'Water' : /wind/.test(t) ? 'Wind / hail' : /storm|tree/.test(t) ? 'Storm' : ''; }
+var PROG = [[/contractor\s*connection/i, 'Contractor Connection'], [/alacrity|altimeter/i, 'Alacrity / Altimeter'], [/code\s*blue/i, 'Code Blue'], [/accuserve/i, 'Accuserve'], [/sedgwick/i, 'Sedgwick Repair Solutions']];
+function progOf(t){ if (!t) return 'None (direct to carrier)'; for (var i = 0; i < PROG.length; i++) if (PROG[i][0].test(t)) return PROG[i][1]; return 'Other TPA'; }
+/* the TPA shown on a claim: its own, its program, the job's or lead's; '' = no TPA */
+function tpa(c, p, l){ var g = s(c && c.program); return s(c && c.tpa) || (g && !/^(none|no|n\/a|-|other tpa$)/i.test(g) ? g : '') || (p ? R.tpaOf(p) : '') || (l ? R.tpaOf(l) : '') || (/^other tpa$/i.test(g) ? g : ''); }
+function make(kind, r, x){
+  /* r = the job or lead; x = the job's own lead (or null) */
+  var id = (kind === 'job' ? 'CLM-J-' : 'CLM-L-') + s(r.id).replace(/[|<>"'\s]/g, '_'), le = r.leadExtra && typeof r.leadExtra === 'object' ? r.leadExtra : {}, two = function(ks){ return first(r, ks) || first(le, ks) || first(x, ks); };
+  var no = R.claimNoOf(r) || (x && R.claimNoOf(x)) || R.textClaimNo(r) || (x && R.textClaimNo(x)) || '', tp = R.tpaOf(r) || (x ? R.tpaOf(x) : '');
+  var born = iso(r.createdAt, r.created, r.receivedAt, r.updatedAt), work = kind === 'job' && /active|progress|scheduled|started|punch/i.test(s(r.status)), at = work ? iso(r.updatedAt, r.createdAt, r.created) : born, ph = work ? 'Work' : 'New loss';
+  var ad = r.adjuster && typeof r.adjuster === 'object' ? r.adjuster : {};
+  var c = { id: id, auto: kind, projectId: kind === 'job' ? s(r.id) : '', leadId: kind === 'lead' ? s(r.id) : s(x && x.id), createdAt: born, updatedAt: iso(r.updatedAt, r.createdAt, r.created), createdBy: 'CRM (insurance ' + kind + ')',
+    phase: ph, phaseHistory: [{ id: 'PH-' + id, phase: ph, at: at, by: 'CRM' }], title: kind === 'job' ? s(r.name) : '', insured: two(['insured', 'client', 'customer', 'contactName']) || (kind === 'lead' ? s(r.name || r.title) : ''),
+    address: [s(r.address), /,/.test(s(r.address)) ? '' : s(r.city)].filter(Boolean).join(', '), carrier: two(['insCarrier', 'carrier', 'insuranceCompany', 'insuranceCarrier', 'insuranceCo']), claimNumber: no, policyNumber: two(['policyNumber', 'policyNo']), program: progOf(tp), tpa: tp, scope: 'reconstruction',
+    causeOfLoss: cause([two(['lossType', 'causeOfLoss']), r.type, r.service, r.name, r.scope, r.message, r.notes].map(s).join(' ')), dateOfLoss: two(['dateOfLoss', 'lossDate', 'damageDate']).slice(0, 10), deductible: parseFloat(two(['deductible']).replace(/[^0-9.]/g, '')) || 0,
+    adjuster: { name: s(ad.name) || two(['adjusterName']) || s(r.adjuster), phone: s(ad.phone) || two(['adjusterPhone']), email: s(ad.email) || two(['adjusterEmail']) }, deskAdjuster: {}, mortgageCo: two(['mortgageCo']), loanNumber: '',
+    notes: [], estimates: [], payments: [], docs: [], moisture: [], checks: {}, links: {}, pm: s(r.pm) || s(r.projectManager) || (kind === 'lead' ? s(r.assignedTo) : '') };
+  if (s(r.companyId) && s(r.companyId) !== 'construction') c.companyId = s(r.companyId);
+  return c;
+}
+var C = null;
+function maxU(l){ var m = ''; for (var i = 0; i < l.length; i++) { var u = s(l[i] && l[i].updatedAt); if (u > m) m = u; } return m; }
+function roleSig(){ return W._gcLeadRoles ? 1 : 0; }
+function build(real, map){
+  var P = projects(), L = leads(), sig = P.length + '|' + L.length + '|' + real.length + '|' + maxU(real) + '|' + roleSig();
+  if (C && C.P === P && C.L === L && C.sig === sig && Date.now() - C.at < 15000) return C;
+  var o = { P: P, L: L, sig: sig, at: Date.now(), list: [], by: {}, jobOf: {}, lead: {}, covered: {}, onClaim: {} }, jobs = {}, hp = {}, hl = {}, hn = {}, ha = {};
+  P.forEach(function(p){ if (p && s(p.id) && p.deleted !== true) { jobs[s(p.id)] = p; leadIdsOf(p).forEach(function(i){ if (i !== s(p.id)) o.jobOf[i] = s(p.id); }); } });
+  L.forEach(function(l){ if (!l || !s(l.id)) return; o.lead[s(l.id)] = l; if (o.jobOf[s(l.id)]) return; [l.projectId, l.pid, l.convertedTo, l.jobId].map(s).concat([s(l.id)]).some(function(i){ if (i && jobs[i]) { o.jobOf[s(l.id)] = i; return true; } }); });
+  real.forEach(function(c){
+    if (s(c.projectId)) hp[s(c.projectId)] = c.id; if (s(c.leadId)) hl[s(c.leadId)] = c.id;
+    var n = numKey(c.claimNumber); if (n) hn[n] = c.id;
+    var a = street(c.address || (jobs[s(c.projectId)] || {}).address); if (a && !/closed/i.test(s(c.phase))) ha[a] = { id: c.id, n: n, own: !!s(c.projectId) };
+  });
+  var leadOfJob = {}; Object.keys(o.jobOf).forEach(function(i){ if (o.lead[i] && !leadOfJob[o.jobOf[i]]) leadOfJob[o.jobOf[i]] = o.lead[i]; });
+  function add(c, k){ if (map && map[c.id]) return false;   /* saved before, or taken away by a person */
+    o.list.push(c); o.by[c.id] = c; var n = numKey(c.claimNumber); if (n) hn[n] = c.id; var a = street(c.address); if (a) ha[a] = { id: c.id, n: n, own: k === 'job', nm: low(c.insured) }; return true; }
+  P.forEach(function(p){
+    if (!openJob(p) || hp[s(p.id)]) return; var l = leadOfJob[s(p.id)] || null;
+    var yes = isJob(p) || (l && p.isInsurance !== false && R.verdict(l) === true); if (!yes) return;
+    if (l && hl[s(l.id)]) { o.covered[s(p.id)] = hl[s(l.id)]; return; }
+    var c = make('job', p, l), n = numKey(c.claimNumber), a = street(c.address), h = a && ha[a];
+    if (n && hn[n]) { o.covered[s(p.id)] = hn[n]; return; }
+    if (h && !h.own && !(n && h.n && h.n !== n)) { o.covered[s(p.id)] = h.id; return; }   /* a claim with no job yet at this address: that is this job's */
+    add(c, 'job'); hp[s(p.id)] = c.id;
+  });
+  L.forEach(function(l){
+    if (!openLead(l) || hl[s(l.id)] || o.jobOf[s(l.id)] || o.by['CLM-L-' + s(l.id)] || !isLead(l)) return;
+    var c = make('lead', l, null), n = numKey(c.claimNumber), a = street(c.address), h = a && ha[a];
+    if (n && hn[n]) { o.onClaim[s(l.id)] = hn[n]; return; }
+    if (h && !(n && h.n && h.n !== n)) { o.onClaim[s(l.id)] = h.id; return; }
+    add(c, 'lead');
+  });
+  return (C = o);
+}
+function isJob(p){ try { return typeof W._gcIsInsuranceJob === 'function' ? !!W._gcIsInsuranceJob(p) : R.verdict(p) === true; } catch (e) { return false; } }
+function last(){ return C || { by: {}, jobOf: {}, lead: {}, covered: {}, onClaim: {} }; }
+function leadOf(id){ id = s(id); if (!id) return null; var l = last().lead[id]; return l || leads().filter(function(x){ return x && s(x.id) === id; })[0] || null; }
+W._gcInsAuto = {
+  list: function(real, map){ return build(arr(real), map || {}).list; },
+  byId: function(id, real, map){ if (!/^CLM-[JL]-/.test(s(id))) return null; return build(arr(real), map || {}).by[s(id)] || null; },
+  /* the saved copy of an automatic claim (a person changed it) */
+  real: function(c, by){ var o = JSON.parse(JSON.stringify(c)), t = new Date().toISOString(); delete o.auto; o.savedFrom = c.auto; o.savedBy = s(by); o.savedAt = t; return o; },
+  idFor: function(f){ f = f || {}; return s(f.projectId) ? 'CLM-J-' + s(f.projectId).replace(/[|<>"'\s]/g, '_') : s(f.leadId) ? 'CLM-L-' + s(f.leadId).replace(/[|<>"'\s]/g, '_') : ''; },
+  jobOfLead: function(id){ id = s(id); if (!id) return ''; var P = projects(), L = leads(); if (!C || C.P !== P || C.L !== L) { for (var i = 0; i < P.length; i++) if (P[i] && P[i].deleted !== true && leadIdsOf(P[i]).indexOf(id) >= 0) return s(P[i].id); var l = leadOf(id), pid = s(l && (l.projectId || l.convertedTo || l.jobId)); return pid && P.some(function(p){ return p && s(p.id) === pid && p.deleted !== true; }) ? pid : ''; } return C.jobOf[id] || ''; },
+  leadOf: leadOf, isLead: isLead, isJob: isJob, openLead: openLead, coveredJob: function(pid){ return last().covered[s(pid)] || ''; }, claimOfLead: function(id){ return last().onClaim[s(id)] || ''; } /* its claim # or address is on a claim we have */, tpa: tpa,
+  passLead: function(c, CO){ var l = leadOf(c.leadId); if (!l) return CO.filter() === (s(c.companyId) || 'construction'); return CO.passLead ? !!CO.passLead(l, CO.filter()) : CO.ofLead(l) === CO.filter(); },
+  status: function(){ var o = last(); return { auto: arr(o.list).length, jobs: arr(o.list).filter(function(c){ return c.auto === 'job'; }).length, leads: arr(o.list).filter(function(c){ return c.auto === 'lead'; }).length }; }
+};
+try { console.log('[GC] Insurance leads and jobs are claims by themselves (patch CLAIMAUTO) — _gcInsAuto.status()'); } catch (e) {}
+})();
+</script>
 <script id="gc-patch-bb">
 /* ============================================================================
    GrayCo — INSURANCE RESTORATION (claims), modeled on DASH.   patch BB   __GC_PATCH_BB__
@@ -175499,8 +175693,12 @@ function Synced(key, kind){
 var CL = Synced(K_CLAIMS, 'claims'), OB = Synced(K_OUT, 'list'), ST = Synced(K_SET, 'obj');
 
 /* ── claims ── */
-function claims(){ return CL.all().filter(function(c){ return c && c.deleted !== true; }); }
-function claim(id){ var c = CL.map[s(id)]; return c && c.deleted !== true ? c : null; }
+/* patch CLAIMAUTO: a lead's claim follows the job made from that lead; every insurance lead / job with no claim yet has one by itself (window._gcInsAuto) */
+function onJob(c){ if (c.projectId || !c.leadId || !window._gcInsAuto) return c; var pid = ''; try { pid = window._gcInsAuto.jobOfLead(c.leadId); } catch (e) {} return pid ? Object.assign({}, c, { projectId: pid }) : c; }
+function autoClaims(){ try { return window._gcInsAuto ? window._gcInsAuto.list(claims(), CL.map) : []; } catch (e) { return []; } }
+function autoClaim(id){ try { return window._gcInsAuto && !CL.map[s(id)] ? window._gcInsAuto.byId(s(id), claims(), CL.map) : null; } catch (e) { return null; } }
+function claims(){ return CL.all().filter(function(c){ return c && c.deleted !== true; }).map(onJob); }
+function claim(id){ var c = CL.map[s(id)]; return c ? (c.deleted !== true ? onJob(c) : null) : autoClaim(id); }
 function claimForProject(pid){ pid = s(pid); return claims().filter(function(c){ return s(c.projectId) === pid; }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; })[0] || null; }
 function claimTitle(c){ var p = proj(c.projectId); return s(c.title) || (p && s(p.name)) || s(c.insured) || 'Claim ' + s(c.claimNumber); }
 function settings(){ var o = ST.value(); o.programs = o.programs || {}; CONNECTORS.forEach(function(x){ if (!o.programs[x.k]) o.programs[x.k] = { on: false }; });   /* nothing goes out until the owner switches a program on */ return o; }
@@ -175521,9 +175719,19 @@ function newClaim(f){
   return c;
 }
 function saveClaim(c, quiet){ return CL.put(c, quiet); }
-function mutate(id, fn, quiet){ var c = CL.map[s(id)]; if (!c) return Promise.resolve(null); var copy = JSON.parse(JSON.stringify(c)); var r = fn(copy); return saveClaim(copy, quiet).then(function(){ return r === undefined ? copy : r; }); }
+function mutate(id, fn, quiet){
+  var c = CL.map[s(id)], au = c ? null : autoClaim(id); if (!c && !au) return Promise.resolve(null);
+  var copy = au ? window._gcInsAuto.real(au, myName()) : JSON.parse(JSON.stringify(onJob(c))); var r = fn(copy);   /* patch CLAIMAUTO: the first change saves an automatic claim */
+  return saveClaim(copy, quiet).then(function(){ if (au && copy.projectId) flagJob(copy.projectId); return r === undefined ? copy : r; });
+}
+function flagJob(pid){ try { if (typeof window._gcSetInsuranceJob === 'function' && !(proj(pid) || {}).isInsurance) window._gcSetInsuranceJob(pid, true); } catch (e) {} }
 function createClaim(f){
-  var c = newClaim(f);
+  f = f || {};
+  /* patch CLAIMAUTO: one claim per lead / job: a claim the lead already has is filled in; else the fixed id (two devices make the same one) */
+  var ex = s(f.leadId) ? claims().filter(function(x){ return s(x.leadId) === s(f.leadId) && (!s(x.projectId) || s(x.projectId) === s(f.projectId)); })[0] : null;
+  if (ex) return mutate(ex.id, function(x){ if (s(f.projectId)) x.projectId = s(f.projectId); ['title', 'insured', 'address', 'carrier', 'claimNumber', 'policyNumber', 'causeOfLoss', 'dateOfLoss', 'tpa'].forEach(function(k){ if (s(f[k]) && !s(x[k])) x[k] = s(f[k]); }); if (f.adjuster && !s((x.adjuster || {}).name)) x.adjuster = f.adjuster; }).then(function(x){ if (x.projectId) flagJob(x.projectId); return x; });
+  var c = newClaim(f), fid = window._gcInsAuto && !(s(f.projectId) && claimForProject(f.projectId)) ? window._gcInsAuto.idFor(f) : '';
+  if (fid && !CL.map[fid]) c.id = fid; if (s(f.leadId)) c.leadId = s(f.leadId); if (s(f.tpa)) c.tpa = s(f.tpa);
   return saveClaim(c).then(function(){
     if (c.projectId) { try { if (typeof window._gcSetInsuranceJob === 'function' && !(proj(c.projectId) || {}).isInsurance) window._gcSetInsuranceJob(c.projectId, true); } catch (e) {} }
     return c;
@@ -177698,9 +177906,9 @@ document.addEventListener('change', function(ev){
 
 /* ── 💧 the mitigation view ── */
 var MIT_TYPES = { water: 1, mold: 1, fire: 1 };
-function isMitClaim(c){ return !!c && c.deleted !== true && (c.scope === 'mitigation' || c.scope === 'both' || !!MIT_TYPES[c.jobType] || liveEquip(c).length > 0 || arr(c.moisture).length > 0 || /water|mold|fire|smoke|flood|sewage/i.test(s(c.causeOfLoss))); }
+function isMitClaim(c){ return !!c && c.deleted !== true && !c.auto /* patch CLAIMAUTO: not a drying job until someone works it */ && (c.scope === 'mitigation' || c.scope === 'both' || !!MIT_TYPES[c.jobType] || liveEquip(c).length > 0 || arr(c.moisture).length > 0 || /water|mold|fire|smoke|flood|sewage/i.test(s(c.causeOfLoss))); }
 /* who sees which claims (patch RP: a PM sees the claims of his own jobs; everyone else with the tab, all) */
-function visClaims(){ var f = window._gcInsVisible, CO = window._gcCo; return claims().filter(function(c){ try { if (CO && CO.filter() !== 'all') { var p = proj(c.projectId); if (p ? !CO.passJob(p) : CO.filter() !== 'construction') return false; } } catch (e) {} /* patch COLEAK2: the picked company's claims (a claim follows its job) */ try { return typeof f !== 'function' || f(c, proj(c.projectId)); } catch (e) { return true; } }); }
+function visClaims(){ var f = window._gcInsVisible, CO = window._gcCo; return claims().concat(autoClaims()).filter(function(c){ try { if (CO && CO.filter() !== 'all') { var p = proj(c.projectId); if (!p && c.leadId && window._gcInsAuto) { if (!window._gcInsAuto.passLead(c, CO)) return false; } else if (p ? !CO.passJob(p) : CO.filter() !== 'construction') return false; } } catch (e) {} /* patch COLEAK2: the picked company's claims (a claim follows its job) */ try { return typeof f !== 'function' || f(c, proj(c.projectId)); } catch (e) { return true; } }); }
 function mitClaims(){ return visClaims().filter(isMitClaim); }
 function mitDay(c){ var st = arr(liveEquip(c)).map(function(e){ return ymd(e.placedAt); }).filter(Boolean).sort()[0]; return st ? Math.max(1, dayDiff(st, ymd(nowIso())) + 1) : null; }
 function mitKpis(list){
@@ -177871,7 +178079,7 @@ if (!DEMO) {
 
 window._gcClaims = {
   open: openOverlay, close: closeOverlay, mount: function(el, o){ ensureCss(); return App(el, o || {}); },
-  list: claims, get: claim, forProject: claimForProject, create: createClaim, move: movePhase, note: addNote, doc: addDoc, del: deleteClaim, update: mutate,
+  listAll: function(){ return claims().concat(autoClaims()); } /* patch CLAIMAUTO */, list: claims, get: claim, forProject: claimForProject, create: createClaim, move: movePhase, note: addNote, doc: addDoc, del: deleteClaim, update: mutate,
   addEstimate: addEstimate, importPdf: importPdf, importEsx: importEsx, outbox: outbox, retry: retry, runOutbox: runOutbox, settings: settings,
   saveSettings: function(o){ return ST.put(o); }, serverStatus: serverStatus, sync: function(){ return Promise.all([CL.push(), OB.push(), ST.push()]).then(function(){ return pullAll(true); }); },
   status: function(){ return { claims: claims().length, inbox: inboxItems().length, toMatch: toMatch().length, approvals: approvalsList(true).length, dirty: { claims: CL.dirty, outbox: OB.dirty, settings: ST.dirty, inbox: IB.dirty }, errors: { claims: CL.err, outbox: OB.err }, outbox: outboxBadge(outbox()), apps: APPS.length }; },
@@ -180897,7 +181105,7 @@ function money0(n){ return '$' + Math.round(num(n)).toLocaleString('en-US'); }
 
 /* ── what kind of job ───────────────────────────────────────────────────────── */
 function jobText(p){ return low([p.type, p.jobType, p.name, p.scope, p.scopeOfWork, p.category, p.trade].filter(function(x){ return typeof x === 'string'; }).join(' ')); }
-function isInsurance(p, claim){ var t = jobText(p || {}); return !!claim || (p && p.isInsurance === true) || /insurance|claim|restoration|storm|fire damage|water damage|mitigation/.test(t); }
+function isInsurance(p, claim){ if (!claim && p) { try { var v0 = window._gcInsRule ? window._gcInsRule.verdict(p) : null; if (v0 !== null) return v0; } catch (e) {}   /* patch CLAIMAUTO: the one rule */ } var t = jobText(p || {}); return !!claim || (p && p.isInsurance === true) || /insurance|claim|restoration|storm|fire damage|water damage|mitigation/.test(t); }
 function jobKind(p, claim){
   var t = jobText(p || {}), jt = low(claim && claim.jobType);
   if (/mitigation|dry.?out|water extraction/.test(t) || jt === 'water' && /mitig/.test(t)) return 'water';
@@ -190189,6 +190397,7 @@ function lrIsBid(l){ try { return typeof W._gcIsBidLead === 'function' && !!W._g
 function lrClassify(l){
   if (!l) return '';
   if (l.softLead || (l.leadExtra && l.leadExtra.softLead) || LR_SOFT.test(s(l.source)) || /^(careers|partner)$/i.test(s(l.type))) return '';
+  if (W._gcInsRule && W._gcInsRule.claimNoOf(l)) return 'insurance';   /* patch CLAIMAUTO: a claim number is always insurance (same as _lib/lead-roles.js) */
   if (LR_INS_PROGRAM.test(lrText(l) + ' | ' + s(l.source) + ' | ' + s(l.fromEmail || l.from) + ' | ' + s(l.gc || l.company))) return 'insurance';   /* LEADROUTE2 */
   if (lrIsBid(l)) return 'bid';
   var typ = low(l.leadKind || l.type);
@@ -212357,7 +212566,7 @@ function kpis(list){
   K.outstanding = r2(K.acvPending + K.depToRecover + K.suppPending + K.deductible);
   return K;
 }
-function stuck(c){ var k = stageOf(c); return k !== 'closed' && daysInStage(c) > 7; }
+function stuck(c){ var k = stageOf(c); return k !== 'closed' && !c.auto /* patch CLAIMAUTO */ && daysInStage(c) > 7; }
 
 /* ══ DOCUMENTS: what a claim needs, by where it is ═════════════════════════════════════════════════ */
 function photoCount(c){
@@ -212409,7 +212618,7 @@ function lastAdjContact(c){
 }
 function needs(c){
   var out = [], k = stageOf(c), x = c.ins4 || {}, C = cfg(), L = ledger(c);
-  if (k === 'closed') return out;
+  if (k === 'closed' || c.auto) return out;   /* patch CLAIMAUTO */
   var title = claimTitle(c);
   function add(kind, prio, text, btn, act, v){ out.push({ claimId: c.id, title: title, kind: kind, prio: prio, text: text, btn: btn, act: act, v: v || c.id }); }
   /* the adjuster */
@@ -212652,6 +212861,8 @@ var CSS = '.ins4 .ins4-kpis{display:grid;grid-template-columns:repeat(auto-fit,m
 function ensureCss(){ if (D.getElementById('gc-ins4-css')) return; var st = D.createElement('style'); st.id = 'gc-ins4-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
 
 function visible(){ try { return G().visible(); } catch (e) { return []; } }
+function isLeadClaim(c){ return !!c && !!s(c.leadId) && !s(c.projectId); }   /* patch CLAIMAUTO */
+function tpaName(c){ var IA = W._gcInsAuto; return IA ? s(IA.tpa(c, proj(c.projectId), IA.leadOf(c.leadId))) : s(c.tpa); }
 function pmOf(c){ var p = proj(c.projectId) || {}; return s(p.pm || p.projectManager || c.pm); }
 function filtered(A, list){
   var F = A.S.f4 || {}, q = low(A.S.q);
@@ -212669,6 +212880,7 @@ function kpiTile(cls, label, val, sub, key){ return '<div class="ins4-kpi ' + (c
 function card(c, money_){
   var k = stageOf(c), L = ledger(c), d = daysInStage(c), chips = [];
   chips.push('<span class="ins4-chip">' + esc(LOSSN[lossOf(c)]) + '</span>');
+  try { if (isLeadClaim(c)) chips.push('<span class="ins4-chip warn">📥 Lead</span>'); chips.push('<span class="ins4-chip">' + esc(tpaName(c) || 'No TPA') + '</span>'); } catch (e) {}   /* patch CLAIMAUTO */
   if (d > 7) chips.push('<span class="ins4-chip bad">' + d + ' d in stage</span>'); else chips.push('<span class="ins4-chip">' + d + ' d</span>');
   if (money_ && L.hasEstimate) chips.push('<span class="ins4-chip ok">RCV ' + money0(L.rcv) + '</span>');
   if (money_ && L.mortgageHeld) chips.push('<span class="ins4-chip warn">🏦 ' + money0(L.mortgageHeld) + ' to endorse</span>');
@@ -212754,7 +212966,7 @@ function factsHtml(c){
   var k = stageOf(c), opts = STAGES.map(function(y){ return '<option value="' + y.k + '"' + (y.k === k ? ' selected' : '') + '>' + esc(y.l) + '</option>'; }).join('');
   return '<div class="ins4-sec" data-ins4="facts"><h3>🛡 Claim <span class="ins4-chip" style="background:' + STAGE_COLOR[SK[k].i] + '22;color:' + STAGE_COLOR[SK[k].i] + '">' + esc(SK[k].l) + ' · ' + daysInStage(c) + ' d</span>' +
     '<label style="margin-left:auto;font-size:12px;font-weight:600">Stage <select data-a="ins4stage" data-id="' + esc(c.id) + '">' + opts + '</select></label></h3>' +
-    '<div class="ins4-facts">' + f('Claim #', c.claimNumber) + f('Policy #', M ? c.policyNumber : (s(c.policyNumber) ? '•••' : '')) + f('Date of loss', md(c.dateOfLoss)) + f('Loss type', LOSSN[lossOf(c)]) + f('Cause', c.causeOfLoss) +
+    '<div class="ins4-facts">' + f('Claim #', c.claimNumber) + f('TPA', tpaName(c) || 'No TPA') /* patch CLAIMAUTO */ + f('Policy #', M ? c.policyNumber : (s(c.policyNumber) ? '•••' : '')) + f('Date of loss', md(c.dateOfLoss)) + f('Loss type', LOSSN[lossOf(c)]) + f('Cause', c.causeOfLoss) +
       (M ? f('Carrier (staff only)', c.carrier) : '') + f('IA firm', M ? s(a.company) : '') + f('Mortgage company', c.mortgageCo) + f('Deductible', M && num(c.deductible) ? money(c.deductible) : (num(c.deductible) ? '•••' : '')) + f('PM', pmOf(c)) + f('Insured', s(c.insured || p.client)) + f('Loss address', s(c.address || p.address)) + '</div>' +
     '<div style="margin-top:8px">' + person('Field adjuster', a, 'adj') + person('Desk adjuster', dk, 'desk') +
       '<div class="ins4-row">' + (x.waitAdj ? '<span class="ins4-chip warn">⏳ Waiting on the adjuster since ' + esc(md(x.waitAdj.since)) + '</span><button class="ins4-btn" data-a="ins4wait" data-v="off">✓ The adjuster answered</button>' : '<button class="ins4-btn" data-a="ins4wait" data-v="on">⏳ Waiting on the adjuster</button>') +
@@ -212919,7 +213131,7 @@ function todoItems(){
   if (!G() || !G().visible) return [];
   var out = [], hold = holderName();
   visible().forEach(function(c){
-    var k = stageOf(c), st = SK[k]; if (k === 'closed' || !st.todo) return;
+    var k = stageOf(c), st = SK[k]; if (k === 'closed' || !st.todo || c.auto /* patch CLAIMAUTO */) return;
     var since = stageSince(c), due = ymd(new Date((Date.parse(since) || Date.now()) + st.days * 864e5).toISOString());
     var n = needs(c), pm = pmOf(c), who = [pm, hold].filter(Boolean);
     var late = due < today();
@@ -212952,7 +213164,7 @@ var hooked = false;
 (function tryHook(n){ if (hook()) { hooked = true; return; } if (n < 200) later(function(){ tryHook(n + 1); }, 300); })(0);
 
 W._gcIns4 = {
-  _int: { home: home, pipeInner: pipeInner, filtered: filtered, kpiTile: kpiTile, card: card, ledgerHtml: ledgerHtml, factsHtml: factsHtml, docsHtml: docsHtml, timelineHtml: timelineHtml, suppBuilderHtml: suppBuilderHtml,
+  _int: { isLeadClaim: isLeadClaim, tpaName: tpaName, home: home, pipeInner: pipeInner, filtered: filtered, kpiTile: kpiTile, card: card, ledgerHtml: ledgerHtml, factsHtml: factsHtml, docsHtml: docsHtml, timelineHtml: timelineHtml, suppBuilderHtml: suppBuilderHtml,
     openDraft: openDraft, goTab: goTab, ensureCss: ensureCss, modal: modal, toastA: toastA, visible: visible, pmOf: pmOf, adjOf: adjOf, claimTitle: claimTitle, stuck: stuck, approvedOrLater: approvedOrLater,
     lastAdjContact: lastAdjContact, cfg: cfg, paused: paused, logOn: logOn, mutate: mutate, contactLog: contactLog, suppDraft: suppDraft, stageSince: stageSince, isMit: isMit, SK: SK, STAGE_COLOR: STAGE_COLOR, LOSS: LOSS, LOSSN: LOSSN, pref: pref, setPref: setPref, summaryTab: summaryTab, wireActions: wireActions },
   home: function(A){ try { return home(A); } catch (e) { warn(e); return ''; } },
@@ -213051,13 +213263,13 @@ function rowOf(c){
   var p = proj(c.projectId) || {}, L = C4().ledger(c), k = C4().stageOf(c), n = C4().needs(c), Dd = C4().docs(c), st = (stagesK().filter(function(y){ return y.k === k; })[0] || {});
   var since = I().stageSince(c), due = st.days ? ymd(new Date((Date.parse(since) || Date.now()) + st.days * 864e5).toISOString()) : '';
   var adj = I().adjOf(c);
-  return { id: c.id, claim: c, pid: s(c.projectId), customer: s(c.insured || p.client), job: jobLabel(p, c), title: I().claimTitle(c), loss: C4().lossOf(c), lossDate: ymd(c.dateOfLoss), stage: k, stageL: stageLabel(k),
+  return { tpa: I().tpaName(c) || 'No TPA', lead: I().isLeadClaim(c), auto: s(c.auto), /* patch CLAIMAUTO */ id: c.id, claim: c, pid: s(c.projectId), customer: s(c.insured || p.client), job: jobLabel(p, c), title: I().claimTitle(c), loss: C4().lossOf(c), lossDate: ymd(c.dateOfLoss), stage: k, stageL: stageLabel(k),
     days: C4().daysInStage(c), claimNo: s(c.claimNumber), carrier: s(c.carrier), adjuster: adj.name, pm: I().pmOf(c), rcv: L.rcv, acv: L.acv, collected: L.paidToDate, owed: r2(L.carrierOwes + L.ownerOwes),
-    next: n[0] ? n[0].text : (st.todo || ''), nextDue: n[0] && n[0].prio === 'high' ? today() : due, docs: Dd.total ? Math.round(Dd.done / Dd.total * 100) : 0, contact: lastContact(c), needs: n.length,
+    next: n[0] ? n[0].text : (st.todo || ''), nextDue: n[0] && n[0].prio === 'high' ? today() : due, docs: Dd.total ? Math.round(Dd.done / Dd.total * 100) : 0, contact: lastContact(c), needs: n.length || (c.auto ? 1 : 0) /* patch CLAIMAUTO */,
     mit: I().isMit(c) && arr(c.equipment).some(function(e){ return e && !e.deleted && !e.removedAt; }), dep: L.depOutstanding, closedAt: k === 'closed' ? (I().stageSince(c) || '') : '' };
 }
 function rowNoClaim(p){
-  return { id: 'P:' + p.id, claim: null, pid: s(p.id), customer: s(p.client), job: jobLabel(p, null), title: s(p.name), loss: lossFromText(s(p.type) + ' ' + s(p.name) + ' ' + s(p.notes)), lossDate: '', stage: '', stageL: 'No claim yet',
+  return { tpa: (W._gcInsRule && W._gcInsRule.tpaOf(p)) || 'No TPA', id: 'P:' + p.id, claim: null, pid: s(p.id), customer: s(p.client), job: jobLabel(p, null), title: s(p.name), loss: lossFromText(s(p.type) + ' ' + s(p.name) + ' ' + s(p.notes)), lossDate: '', stage: '', stageL: 'No claim yet',
     days: 0, claimNo: s(p.claimNumber), carrier: s(p.insCarrier), adjuster: '', pm: s(p.pm), rcv: 0, acv: 0, collected: 0, owed: 0, next: 'Open the claim (carrier, claim #, adjuster)', nextDue: '', docs: 0, contact: '', needs: 1, mit: false, dep: 0, closedAt: '' };
 }
 function lossFromText(t){ t = low(t); return /fire|smoke/.test(t) ? 'fire' : /mold/.test(t) ? 'mold' : /hail/.test(t) ? 'hail' : /water|flood|leak|pipe/.test(t) ? 'water' : /wind/.test(t) ? 'wind' : /storm|tree/.test(t) ? 'storm' : 'other'; }
@@ -213068,6 +213280,7 @@ function maxOf(l, k){ var m = ''; for (var i = 0; i < l.length; i++) { var v = s
 function rows(){
   var raw = []; try { raw = G().list(); } catch (e) {}
   var pr = projects(), sig = raw.length + '|' + maxOf(raw, 'updatedAt') + '|' + pr.length + '|' + maxOf(pr, 'updatedAt') + '|' + s(W._gcRP && W._gcRP.role && W._gcRP.role()) + '|' + today();
+  var LL = allLeads(); sig += '|' + LL.length + '|' + maxOf(LL, 'updatedAt') + '|' + (W._gcCo ? W._gcCo.filter() : '');   /* patch CLAIMAUTO: leads are claims too */
   if (sig === ROWS_SIG && ROWS.length) return ROWS;
   PMS = null;
   var cl = I().visible ? I().visible() : [];
@@ -213075,14 +213288,14 @@ function rows(){
   var out = cl.map(function(c){ var k = s(c.updatedAt) + '|' + (byP[c.projectId] || ''), x = ROWC[c.id]; if (x && x.k === k) return x.r; var r = rowOf(c); ROWC[c.id] = { k: k, r: r }; return r; }), have = {};
   cl.forEach(function(c){ have[s(c.projectId)] = 1; });
   var pmOnly = !canMoney() && /Project Manager/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role()));
-  projects().forEach(function(p){ if (!have[p.id] && isInsJob(p) && !/closed|complete|lost|cancel/i.test(s(p.status)) && (!pmOnly || low(p.pm) === low(myName()))) out.push(rowNoClaim(p)); });
+  projects().forEach(function(p){ if (!have[p.id] && !(W._gcInsAuto && W._gcInsAuto.coveredJob(p.id)) /* patch CLAIMAUTO: its claim is there already */ && isInsJob(p) && !/closed|complete|lost|cancel/i.test(s(p.status)) && (!pmOnly || low(p.pm) === low(myName()))) out.push(rowNoClaim(p)); });
   ROWS_SIG = sig; ROWS = out; return out;
 }
 
 /* ══ LIST VIEW ═══════════════════════════════════════════════════════════════════════════════════════ */
 var COLS = [
   ['customer', 'Customer', 1], ['job', 'Job (PO · street)', 1], ['loss', 'Loss', 1], ['lossDate', 'Loss date', 0], ['stageL', 'Stage', 1], ['days', 'Days', 1],
-  ['claimNo', 'Claim #', 1], ['carrier', 'Carrier', 0, 'money'], ['adjuster', 'Adjuster', 1], ['pm', 'PM', 1], ['rcv', 'RCV', 1, 'money'], ['acv', 'ACV', 0, 'money'],
+  ['claimNo', 'Claim #', 1], ['tpa', 'TPA', 1] /* patch CLAIMAUTO */, ['carrier', 'Carrier', 0, 'money'], ['adjuster', 'Adjuster', 1], ['pm', 'PM', 1], ['rcv', 'RCV', 1, 'money'], ['acv', 'ACV', 0, 'money'],
   ['collected', 'Collected', 0, 'money'], ['owed', 'Owed', 1, 'money'], ['next', 'Next action', 1], ['nextDue', 'Due', 1], ['docs', 'Docs', 1], ['contact', 'Last contact', 0]
 ];
 var VIEWS = [['all', 'All'], ['mine', 'My claims'], ['needs', 'Needs action'], ['waiting', 'Waiting on carrier'], ['dep', 'Depreciation to recover'], ['mit', 'Mitigation active'], ['closed', 'Closed this month']];
@@ -213101,7 +213314,7 @@ function listRows(A){
     if (L.loss && r.loss !== L.loss) return false;
     if (L.stage && r.stage !== L.stage) return false;
     if (L.pm && low(r.pm) !== low(L.pm)) return false;
-    if (q && low([r.customer, r.job, r.title, r.claimNo, canMoney() ? r.carrier : '', r.adjuster, r.pm].join(' ')).indexOf(q) < 0) return false;
+    if (q && low([r.customer, r.job, r.title, r.claimNo, r.tpa, canMoney() ? r.carrier : '', r.adjuster, r.pm].join(' ')).indexOf(q) < 0) return false;
     return true;
   });
   var k = L.sort, d = L.dir;
@@ -213121,7 +213334,8 @@ function cell(r, k, M){
     return '<select data-a="ins4stage" data-id="' + esc(r.id) + '" aria-label="Stage">' + stagesK().map(function(x){ return '<option value="' + x.k + '"' + (x.k === r.stage ? ' selected' : '') + '>' + esc(x.l) + '</option>'; }).join('') + '</select>';
   }
   if (k === 'pm' && r.claim) return '<select data-a="ins4bpm" data-id="' + esc(r.id) + '" aria-label="PM"><option value="">—</option>' + pms().map(function(n){ return '<option value="' + esc(n) + '"' + (low(n) === low(v) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + (v && pms().map(low).indexOf(low(v)) < 0 ? '<option value="' + esc(v) + '" selected>' + esc(v) + '</option>' : '') + '</select>';
-  if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>';
+  if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>' + (r.lead ? ' <span class="ins4-chip warn">📥 Lead</span>' : '');   /* patch CLAIMAUTO */
+  if (k === 'tpa') return v === 'No TPA' ? '<span style="color:#64748b">No TPA</span>' : esc(v);
   return esc(v);
 }
 /* PM <option>s always carry the name as their value: another patch adds "— 3 jobs · …" to PM names shown in selects */
@@ -213139,7 +213353,7 @@ function listView(A){
     '<div class="ins4b-top"><button class="ins4-btn pri ins4b-big" data-a="ins4bnew" data-v="">⚡ + New claim</button><label class="ins4-btn ins4b-big" title="ESX or PDF — many at once">⬆ Upload Xactimate files<input type="file" multiple accept=".esx,.pdf,application/pdf,application/zip" data-a="ins4bulk" style="display:none"></label>' +
       '<input class="ins4-in ins4b-q" data-a="q" type="search" placeholder="Search customer, PO, claim #, adjuster…  ( / )" value="' + esc(A.S.q) + '" aria-label="Search insurance jobs"></div>' +
     (leads.length ? '<div class="ins4-sec ins4b-leads" data-ins4b="leads"><h3>📥 New insurance leads <span class="ins4-chip warn">' + leads.length + '</span><span style="font-weight:400;font-size:12px;color:#64748b">one tap makes the job and the claim</span></h3>' +
-      leads.slice(0, 5).map(function(l){ return '<div class="ins4-need"><i class="ins4-dot med"></i><div class="t"><b>' + esc(s(l.name || l.customer || l.title)) + '</b><span>' + esc([s(l.address), s(l.phone), s(l.desc || l.notes || l.message).slice(0, 90)].filter(Boolean).join(' · ')) + '</span></div><button class="ins4-btn pri" data-a="ins4blead" data-v="' + esc(l.id) + '">→ Open claim</button></div>'; }).join('') + '</div>' : '') +
+      leads.slice(0, 5).map(function(l){ return '<div class="ins4-need"><i class="ins4-dot med"></i><div class="t"><b>' + esc(s(l.name || l.customer || l.title)) + '</b><span>' + esc([W._gcInsRule && (W._gcInsRule.claimNoOf(l) || W._gcInsRule.textClaimNo(l)) ? 'Claim #' + (W._gcInsRule.claimNoOf(l) || W._gcInsRule.textClaimNo(l)) : '', (W._gcInsRule && W._gcInsRule.tpaOf(l)) || 'No TPA' /* patch CLAIMAUTO */, s(l.address), s(l.phone), s(l.desc || l.notes || l.message).slice(0, 90)].filter(Boolean).join(' · ')) + '</span></div>' + (W._gcInsRule && W._gcInsRule.claimNoOf(l) ? '' : '<button class="ins4-btn" data-a="ins4bnot" data-v="' + esc(l.id) + '" title="Takes it off the Insurance tab; it stays a lead">Not insurance</button>') /* patch CLAIMAUTO */ + '<button class="ins4-btn pri" data-a="ins4blead" data-v="' + esc(l.id) + '">→ Open claim</button></div>'; }).join('') + '</div>' : '') +
     '<div class="ins4b-views" role="tablist">' + VIEWS.map(function(v){ return '<button class="ins4b-view' + (L.view === v[0] ? ' on' : '') + '" data-a="ins4bview" data-v="' + v[0] + '" role="tab" aria-selected="' + (L.view === v[0]) + '">' + esc(v[1]) + ' <span>' + counts[v[0]] + '</span></button>'; }).join('') + '</div>' +
     '<div class="ins4-filters">' + fsel('loss', 'Every loss type', I().LOSS || []) + fsel('stage', 'Every stage', stagesK().map(function(x){ return [x.k, x.l]; })) + fsel('pm', 'Every PM', pms().map(function(x){ return [x, x]; })) +
       '<details class="ins4b-colpick"><summary class="ins4-btn">☰ Columns</summary><div>' + COLS.filter(function(c){ return c[3] !== 'money' || M; }).map(function(c){ return '<label><input type="checkbox" data-a="ins4bcol" data-v="' + c[0] + '"' + (colsOn().indexOf(c[0]) >= 0 ? ' checked' : '') + '> ' + esc(c[1]) + '</label>'; }).join('') + '</div></details>' +
@@ -213156,8 +213370,8 @@ function listView(A){
   return h + '</div>';
 }
 function phoneCard(r, M){
-  return '<div class="ins4b-card" data-row="' + esc(r.id) + '"><div class="ins4-row" style="justify-content:space-between"><b>' + esc(r.customer || r.title) + '</b>' + (r.claim ? '<span class="ins4-chip">' + esc(r.stageL) + ' · ' + r.days + ' d</span>' : '') + '</div>' +
-    '<div class="m">' + esc([r.job, (I().LOSSN || {})[r.loss], r.claimNo ? '#' + r.claimNo : '', r.pm ? 'PM ' + r.pm : ''].filter(Boolean).join(' · ')) + '</div>' +
+  return '<div class="ins4b-card" data-row="' + esc(r.id) + '"><div class="ins4-row" style="justify-content:space-between"><b>' + esc(r.customer || r.title) + '</b>' + (r.lead ? '<span class="ins4-chip warn">📥 Lead</span>' : '') /* patch CLAIMAUTO */ + (r.claim ? '<span class="ins4-chip">' + esc(r.stageL) + ' · ' + r.days + ' d</span>' : '') + '</div>' +
+    '<div class="m">' + esc([r.job, (I().LOSSN || {})[r.loss], r.claimNo ? '#' + r.claimNo : '', r.tpa, r.pm ? 'PM ' + r.pm : ''].filter(Boolean).join(' · ')) + '</div>' +
     (r.claim && M ? '<div class="m">RCV ' + money0(r.rcv) + ' · collected ' + money0(r.collected) + ' · owed <b>' + money0(r.owed) + '</b></div>' : '') +
     (r.next ? '<div class="m">➜ ' + esc(r.next) + (r.nextDue ? ' · ' + esc(md(r.nextDue)) : '') + '</div>' : '') +
     '<div class="ins4-row">' + (r.claim ? '<button class="ins4-btn pri" data-a="ins4open" data-v="' + esc(r.id) + '">Open</button>' : '<button class="ins4-btn gold" data-a="ins4bnew" data-v="' + esc(r.pid) + '">+ Open claim</button>') + '</div></div>';
@@ -213192,12 +213406,14 @@ function allLeads(){
   else if (!PEEK.t) PEEK.t = later(function(){ PEEK.t = 0; peekLeads(); }, 3100 - (Date.now() - PEEK.at));   /* one look again once the wait is over (only after a paint asked) */
   return PEEK.list;
 }
+W._gcIns4bPeek = function(){ return PEEK.list; };   /* patch CLAIMAUTO */
 function insLeads(){
   var LR = W._gcLeadRoles;
   return allLeads().filter(function(l){
     if (!l || l.deleted || /won|lost|closed|dead|archiv|convert/i.test(s(l.status) + ' ' + s(l.stage))) return false;
     if (l.projectId && claimFor(l.projectId)) return false;
     try { var CO = W._gcCo; if (CO && CO.filter() !== 'all' && !(CO.passLead ? CO.passLead(l, CO.filter()) : CO.ofLead(l) === CO.filter())) return false; } catch (e) {}   /* patch LEADBOTH */   /* patch COLEAK2: the picked company's insurance leads */
+    try { var IA = W._gcInsAuto; if (IA) return IA.openLead(l) && !IA.jobOfLead(l.id) && (typeof W._gcInsVisible !== 'function' || W._gcInsVisible({ pm: s(l.pm || l.assignedTo) }, null)) && IA.isLead(l); } catch (e) {}   /* patch CLAIMAUTO: the one rule; a PM: his own */
     try { if (LR && LR.classify) return LR.classify(l) === 'insurance'; } catch (e) {}
     return /insurance|claim|water damage|fire|storm|mitigation|restoration/i.test(s(l.type) + ' ' + s(l.desc || l.notes || l.message));
   });
@@ -213206,7 +213422,7 @@ function insLeads(){
 /* ══ QUICK-CREATE ═══════════════════════════════════════════════════════════════════════════════════ */
 function makeProject(f){
   var id = 'PRJ' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), t = nowIso();
-  var p = { id: id, name: s(f.name), client: s(f.client), clientPhone: s(f.phone), clientEmail: s(f.email), address: s(f.address), status: 'bidding', type: 'Insurance Restoration', isInsurance: true, insuranceTaggedBy: 'claim', insCarrier: s(f.carrier), created: t.slice(0, 10), createdAt: t, updatedAt: t };
+  var p = { id: id, name: s(f.name), client: s(f.client), clientPhone: s(f.phone), clientEmail: s(f.email), address: s(f.address), status: 'bidding', type: 'Insurance Restoration', isInsurance: true, insuranceTaggedBy: 'claim', insCarrier: s(f.carrier), claimNumber: s(f.claimNumber), tpaName: s(f.tpa), leadId: s(f.leadId), fromLeadId: s(f.leadId) /* patch CLAIMAUTO */, created: t.slice(0, 10), createdAt: t, updatedAt: t };
   try { if (typeof W._setProjects === 'function') W._setProjects(function(prev){ return [p].concat(Array.isArray(prev) ? prev : []); }); else if (W._crm) W._crm.projects = [p].concat(arr(W._crm.projects)); } catch (e) { warn(e); }
   return new Promise(function(res){ var n = 0; (function wait(){ if (proj(id) || n++ > 30) return res(id); later(wait, 120); })(); });
 }
@@ -213214,12 +213430,12 @@ var LOSS_CAUSE = { water: 'Water', fire: 'Fire / smoke', storm: 'Storm', hail: '
 function quickCreate(f){
   f = f || {};
   if (!s(f.customer) && !s(f.projectId)) return Promise.reject(new Error('Who is the customer?'));
-  var go = s(f.projectId) ? Promise.resolve(s(f.projectId)) : makeProject({ name: s(f.customer) + (f.loss ? ' — ' + (LOSS_CAUSE[f.loss] || '') : ''), client: f.customer, address: f.address, phone: f.phone, email: f.email, carrier: f.carrier });
+  var go = s(f.projectId) ? Promise.resolve(s(f.projectId)) : makeProject({ name: s(f.customer) + (f.loss ? ' — ' + (LOSS_CAUSE[f.loss] || '') : ''), client: f.customer, address: f.address, phone: f.phone, email: f.email, carrier: f.carrier, claimNumber: f.claimNumber, tpa: f.tpa, leadId: f.leadId });
   return go.then(function(pid){
     var p = proj(pid) || {};
     var ex = claimFor(pid); if (ex) return ex;
     var loss = s(f.loss), jobType = /water|mold|fire/.test(loss) ? loss : (/storm|hail|wind/.test(loss) ? 'storm' : '');
-    return G().create({ projectId: pid, title: s(p.name), insured: s(f.customer) || s(p.client), address: s(f.address) || s(p.address), carrier: s(f.carrier), claimNumber: s(f.claimNumber), dateOfLoss: s(f.lossDate), causeOfLoss: LOSS_CAUSE[loss] || '',
+    return G().create({ leadId: s(f.leadId), tpa: s(f.tpa), program: s(f.program), /* patch CLAIMAUTO */ projectId: pid, title: s(p.name), insured: s(f.customer) || s(p.client), address: s(f.address) || s(p.address), carrier: s(f.carrier), claimNumber: s(f.claimNumber), dateOfLoss: s(f.lossDate), causeOfLoss: LOSS_CAUSE[loss] || '',
       scope: /water|mold|fire/.test(loss) ? 'both' : 'reconstruction', adjuster: { name: s(f.adjName), phone: s(f.adjPhone), email: s(f.adjEmail) } })
       .then(function(c){ if (!jobType) return c; return G().update(c.id, function(x){ x.jobType = jobType; x.ins4 = x.ins4 || {}; x.ins4.fnolAt = nowIso(); }).then(function(){ return G().get(c.id); }); });
   });
@@ -213240,6 +213456,7 @@ function quickForm(A, pre){
     var go = function(){
       var f = {}; Array.prototype.forEach.call(ov.querySelectorAll('[data-q]'), function(el){ f[el.getAttribute('data-q')] = el.value; });
       if (pre.projectId) f.projectId = pre.projectId;
+      if (pre.leadId) { f.leadId = pre.leadId; f.tpa = pre.tpa; f.program = pre.program; }   /* patch CLAIMAUTO */
       var b = ov.querySelector('[data-i4go]'); b.disabled = true; b.textContent = 'Opening…';
       quickCreate(f).then(function(c){
         ov.remove();
@@ -213256,6 +213473,7 @@ function markLead(id, pid){
   try { if (typeof W._setLeads === 'function') W._setLeads(function(prev){ return arr(prev).map(function(l){ return l && s(l.id) === s(id) ? Object.assign({}, l, { status: 'Won', stage: 'Won', projectId: pid, convertedAt: nowIso(), convertedTo: 'claim', updatedAt: nowIso() }) : l; }); }); } catch (e) { warn(e); }
 }
 function leadPre(l){ var t = s(l.type) + ' ' + s(l.desc || l.notes || l.message); return { customer: s(l.name || l.customer), phone: s(l.phone), email: s(l.email), address: s(l.address), loss: lossFromText(t), leadId: l.id }; }
+function leadPre2(l){ var o = leadPre(l), IA = W._gcInsAuto, c = null; try { c = IA && G().get('CLM-L-' + s(l.id)); } catch (e) {} if (c) { o.claimNumber = s(c.claimNumber); o.carrier = s(c.carrier); o.tpa = s(c.tpa); o.program = s(c.program); o.lossDate = ymd(c.dateOfLoss); o.adjName = s((c.adjuster || {}).name); o.adjEmail = s((c.adjuster || {}).email); } return o; }   /* patch CLAIMAUTO: what the lead already says */
 
 /* ══ XACTIMATE: read ESX (zip + XML) and PDF (text) here ═════════════════════════════════════════════ */
 function u8(b){ return b instanceof Uint8Array ? b : new Uint8Array(b); }
@@ -213413,7 +213631,7 @@ function importRead(claimId, file, r, side){
 function normAddr(a){ return low(a).replace(/[.,#]/g, ' ').replace(/\b(street|st|road|rd|avenue|ave|lane|ln|drive|dr|court|ct|boulevard|blvd|circle|cir)\b/g, '').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' '); }
 function normName(n){ return low(n).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim(); }
 function matchClaim(est){
-  var h = (est && est.header) || {}, list = G().list();
+  var h = (est && est.header) || {}, list = G().listAll();   /* patch CLAIMAUTO */
   var cn = low(h.claimNumber).replace(/[^a-z0-9]/g, '');
   if (cn) { var m1 = list.filter(function(c){ return low(c.claimNumber).replace(/[^a-z0-9]/g, '') === cn; }); if (m1.length === 1) return { claim: m1[0], by: 'claim #' }; }
   var nm = normName(h.insured);
@@ -213429,7 +213647,7 @@ function bulk(A, files){
   return Promise.all(files.map(function(f){ return read(f).then(function(r){ return { file: f, r: r, m: r.ok ? matchClaim(r.est) : null }; }, function(e){ return { file: f, r: { ok: false, why: s(e && e.message) }, m: null }; }); })).then(function(items){
     A.busy('');
     W.__gcIns4bBulk = items;
-    var opts = G().list().map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(I().claimTitle(c)) + (c.claimNumber ? ' · #' + esc(c.claimNumber) : '') + '</option>'; }).join('');
+    var opts = G().listAll().map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(I().claimTitle(c)) + (c.claimNumber ? ' · #' + esc(c.claimNumber) : '') + '</option>'; }).join('');
     var body = items.map(function(it, i){
       var h = it.r.ok ? it.r.est.header : {}, t = it.r.ok ? it.r.est.totals : {};
       return '<tr data-bi="' + i + '"><td><b>' + esc(it.file.name) + '</b><div style="font-size:11.5px;color:#64748b">' + (it.r.ok ? esc([h.insured, h.claimNumber ? '#' + h.claimNumber : '', h.priceList, t.rcv ? 'RCV ' + money0(t.rcv) : '', arr(it.r.est.lines).length + ' lines'].filter(Boolean).join(' · ')) : esc(it.r.why)) + '</div></td>' +
@@ -213639,7 +213857,8 @@ function wire(){
     });
   };
   X.ins4bnew = function(A, v){ return quickForm(A, v ? { projectId: v } : {}); };
-  X.ins4blead = function(A, v){ var l = allLeads().filter(function(x){ return x && s(x.id) === s(v); })[0]; if (l) return quickForm(A, leadPre(l)); };
+  X.ins4bnot = function(A, v){ try { if (typeof W._setLeads === 'function') W._setLeads(function(prev){ return arr(prev).map(function(l){ return l && s(l.id) === s(v) ? Object.assign({}, l, { isInsurance: false, insurance: 'no', insuranceSetBy: myName(), leadRole: l.leadRole === 'insurance' ? '' : l.leadRole, updatedAt: nowIso() }) : l; }); }); } catch (e) { warn(e); } I().toastA(A, 'Marked: not insurance. It is still a lead.'); later(function(){ rr(A); }, 300); };   /* patch CLAIMAUTO */
+  X.ins4blead = function(A, v){ var l = allLeads().filter(function(x){ return x && s(x.id) === s(v); })[0]; if (l && W._gcInsAuto && W._gcInsAuto.claimOfLead(l.id) && G().get(W._gcInsAuto.claimOfLead(l.id))) return I().goTab(A, W._gcInsAuto.claimOfLead(l.id), 'cc'); if (l) return quickForm(A, leadPre2(l)); };
   X.ins4bulk = function(A, v, t){ var f = t.files; var r = bulk(A, f); try { t.value = ''; } catch (e) {} return r; };
   X.ins4bxup = function(A, v, t, ev, c){
     var files = Array.prototype.slice.call(t.files || []), side = (A.root.querySelector('[data-x4="side"]') || {}).value || ''; try { t.value = ''; } catch (e) {}
@@ -233181,7 +233400,7 @@ function fileDoc(e, p, v, portal){
 
 /* ════ 2. THE PDF (the customer copy) ═══════════════════════════════════════════════════════════════════════ */
 function claimOf(p){ try { var c = arr(crm().gc_claims).filter(function(x){ return x && x.deleted !== true && s(x.projectId) === s(p && p.id); })[0]; return c || null; } catch (e) { return null; } }
-function isIns(p){ if (!p) return false; if (p.isInsurance === true) return true; if (p.isInsurance === false) return false; return /insurance\s*claim|insurance|restoration|mitigation/i.test(s(p.type) + ' ' + s(p.jobType)) || !!claimOf(p); }
+function isIns(p){ if (!p) return false; try { var v0 = window._gcInsRule ? window._gcInsRule.verdict(p) : null; if (v0 !== null) return v0; } catch (e) {}   /* patch CLAIMAUTO: the one rule */ return /insurance\s*claim|insurance|restoration|mitigation/i.test(s(p.type) + ' ' + s(p.jobType)) || !!claimOf(p); }
 /* patch BIDSITE3 G (owner 11/20): the customer's OWN carrier and claim # are shown on their copy; another carrier's name (the common
    list), a TPA / program and the adjusting company still read "your insurance company" */
 function ownIns(e, p){
@@ -237701,6 +237920,7 @@ var INS = [['carrier', 'Insurance company', ['insCarrier', 'carrier', 'insurance
 function insKey(p, keys){ for (var i = 0; i < keys.length; i++) if (s(p && p[keys[i]])) return keys[i]; return keys[0]; }
 function insVal(p, keys){ var k = insKey(p, keys); var v = p && p[k]; return v && typeof v === 'object' ? s(v.name || v.company) : s(v); }
 function isIns(p){
+  try { var v0 = window._gcInsRule ? window._gcInsRule.verdict(p) : null; if (v0 !== null) return v0; } catch (e) {}   /* patch CLAIMAUTO: the one rule */ 
   try { if (W._gcJobIsInsurance && W._gcJobIsInsurance(p)) return true; } catch (e) {}
   return /insur|claim|restor|water|fire|storm|mitig/i.test(s(p && (p.type || p.jobType))) || INS.some(function(f){ return !!insVal(p, f[2]); });
 }
@@ -300780,7 +301000,7 @@ function compute(tab, y, r){
     out.cards.push(card(L, L.add('ins:supp', 'Supplements not approved yet', sp), 'Supplements pending'));
     out.cards.push(card(L, L.add('ins:dep', 'Recoverable depreciation still to collect', open.map(function(c){ var m = calc(c); return { a: cn(c), b: 'Phase: ' + s(c.phase), amt: r2(num(m.depOutstanding)), pid: c.projectId }; }).filter(function(x){ return x.amt > 0.005; })), 'Depreciation to collect'));
     out.cards.push(card(L, L.add('ins:owes', 'Carrier still owes', open.map(function(c){ var m = calc(c); return { a: cn(c), b: 'Phase: ' + s(c.phase), amt: r2(num(m.carrierOwes)), pid: c.projectId }; }).filter(function(x){ return x.amt > 0.005; })), 'Carrier still owes'));
-    var withClaim = {}; list.forEach(function(c){ if (c && c.projectId) withClaim[s(c.projectId)] = 1; });
+    var withClaim = {}; list.forEach(function(c){ if (c && c.projectId && !c.auto /* patch CLAIMAUTO */) withClaim[s(c.projectId)] = 1; });
     out.cards.push(card(L, L.add('ins:noclaim', 'Insurance jobs with no claim record (no carrier numbers to track)', S.jobs.filter(function(p){ return p.isInsurance === true && !withClaim[s(p.id)] && !/^(lost|cancell?ed)$/.test(status(p)); }).map(function(p){ return { a: jobName(p.id), b: 'Status ' + status(p), amt: r2(num(p.contract)), pid: p.id }; })), 'Insurance jobs, no claim'));
   } else if (tab === 'cos') {
     var M3 = DM(), cl = arr(crm().changeOrders).length ? arr(crm().changeOrders) : arr(crm().cos);

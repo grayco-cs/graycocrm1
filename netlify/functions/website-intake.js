@@ -384,6 +384,7 @@ async function fileLead(f, extra){
   if (T.kind === 'commercial') { rec.isCommercial = true; leadExtra.isCommercial = true; }   /* LEADNAME: a commercial inquiry ticks the job's 🏢 Commercial */
   if (extra.leadExtra) Object.assign(leadExtra, extra.leadExtra);
   if (extra.patch) Object.assign(rec, extra.patch);   /* patch AUTO5: a referral is not a website lead */
+  if (!/^(careers|partner|magnet)$/.test(s(f.type))) { try { require('./_lib/insrule.js').stamp(rec, { claimNumber: f.claimNumber, claimFiled: f.claimFiled || (/^yes$/i.test(s(f.carrier)) ? 'yes' : ''), message: f.message }); } catch (e) {} }   /* patch CLAIMAUTO: a claim number (typed, or "Claim #…" in the words) = insurance */
   /* MULTICO (owner 11/11: "Mitigation will do all emergency board-ups and emergency calls"): a NEW emergency lead, or board-up / tarp
      work, is filed under GrayCo Mitigation. A lead that is already on file is never moved. */
   const ex0 = rec.leadExtra || {}, emTxt = [rec.title, rec.name, rec.service, rec.type, ex0.workType, ex0.what].map(x => String(x || '')).join(' ');

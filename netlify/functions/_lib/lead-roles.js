@@ -45,6 +45,7 @@ function textOf(l){
 function classify(l, isBid){
   if (!l) return '';
   if (l.softLead || (l.leadExtra && l.leadExtra.softLead) || SOFT.test(s(l.source)) || /^(careers|partner)$/i.test(s(l.type))) return '';
+  if (require('./insrule.js').claimNoOf(l)) return 'insurance';   /* patch CLAIMAUTO: a claim number is always insurance */
   if (insProgram(l)) return 'insurance';   /* LEADROUTE2 */
   if (typeof isBid === 'function' && isBid(l)) return 'bid';
   const typ = low(l.leadKind || l.type);

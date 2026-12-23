@@ -258,7 +258,7 @@ function fileDoc(e, p, v, portal){
 
 /* ════ 2. THE PDF (the customer copy) ═══════════════════════════════════════════════════════════════════════ */
 function claimOf(p){ try { var c = arr(crm().gc_claims).filter(function(x){ return x && x.deleted !== true && s(x.projectId) === s(p && p.id); })[0]; return c || null; } catch (e) { return null; } }
-function isIns(p){ if (!p) return false; if (p.isInsurance === true) return true; if (p.isInsurance === false) return false; return /insurance\s*claim|insurance|restoration|mitigation/i.test(s(p.type) + ' ' + s(p.jobType)) || !!claimOf(p); }
+function isIns(p){ if (!p) return false; try { var v0 = window._gcInsRule ? window._gcInsRule.verdict(p) : null; if (v0 !== null) return v0; } catch (e) {}   /* patch CLAIMAUTO: the one rule */ return /insurance\s*claim|insurance|restoration|mitigation/i.test(s(p.type) + ' ' + s(p.jobType)) || !!claimOf(p); }
 function wordsFor(e, p){
   var w = [];
   var c = claimOf(p) || {};

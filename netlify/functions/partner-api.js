@@ -156,6 +156,7 @@ async function postLead(key, b){
     leadExtra: { partnerLead: true, partner: src, leadSource: src, owner: 'GrayCo', grayCoLead: true, contactName: f.name, receivedAt: at, unassigned: true, externalId: f.externalId },
     needsReview: false, dueUnknown: false
   };
+  try { require('./_lib/insrule.js').stamp(rec, { claimNumber: pick(b, ['claim_number', 'claim_no', 'claimnumber', 'claimno', 'claim']), tpa: pick(b, ['tpa', 'tpa_name', 'insurance_program']), message: f.message }); } catch (e) {}   /* patch CLAIMAUTO */
   let action = '';
   await L().kvCas(L().KV, v => { const o = L().upsert(arr(v), rec); action = o.action; return o.items; });
   if (action === 'added') { try { const p = await L().routeLead(rec.id); if (p) Object.assign(rec, p); } catch (e) {} }   /* patch HOT2: routed by its type (lead roles) */
