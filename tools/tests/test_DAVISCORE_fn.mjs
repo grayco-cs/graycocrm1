@@ -4,7 +4,7 @@ import { createRequire } from 'module'; import path from 'path'; import { fileUR
 const require = createRequire(import.meta.url), ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const C = require(path.join(ROOT, 'davisbacon-core.js'));
 let pass = 0, fail = 0; const ok = (n, c, i) => { if (c) pass++; else { fail++; } console.log((c ? '  ✓ ' : '  ✗ ') + n + (c || i === undefined ? '' : ' — ' + JSON.stringify(i).slice(0, 400))); };
-const on = (job, ctx) => C.isOn(job, ctx).on;
+const on = (job, ctx) => C.isOn(Object.assign({ createdAt: '2027-01-05T15:00:00Z' }, job), ctx).on;
 /* 1. which jobs */
 ok('public customers turn it on', ['State of Tennessee', 'City of Demo', 'Demo County Schools', 'Demo County Government', 'Sample Head Start', 'Demo Housing Authority', 'Department of Veterans Affairs', 'Demo Public Schools', 'Demo State University'].every(c => on({ client: c, type: 'Commercial Reno', sector: 'Commercial' })));
 ok('private names do not', ['State Farm', 'Bluff City Auto', 'County Line BBQ', 'Federal Express Demo', 'Demo Christian School', 'St. Demo Elementary School', 'Old School Pizza', 'Capital City Cafe', 'Sample Homeowner'].filter(c => on({ client: c, type: 'Commercial Reno', sector: 'Commercial', name: c + ' remodel' })).length === 0);
@@ -15,6 +15,11 @@ const bids = C.bidsOf({ id: 'P1', fromLead: 'L1' }, { bids: [{ id: 'B1', pid: 'P
 ok('the job’s own bid records are found by id only', bids.map(b => b.id).join() === 'B1,L1,J1', bids);
 ok('a bid that asks for prevailing wage / certified payroll', on({ client: 'Demo GC LLC', type: 'Commercial TI' }, { bids: [{ requirements: { certifiedPayroll: true } }] }) && on({ client: 'Demo GC LLC' , type: 'Commercial TI' }, { bids: [{ prevailingWage: true }] }) && !on({ client: 'Demo GC LLC', type: 'Commercial TI' }, { bids: [{ requirements: { bond: true } }] }));
 ok('a person’s Off always wins, and so does On', !on({ client: 'City of Demo', davisBacon: { on: false } }) && on({ client: 'Sample Homeowner', sector: 'Residential', davisBacon: { on: true } }));
+/* owner 12/23: public jobs that were already in the CRM wait for the office */
+const old = { client: 'City of Demo', createdAt: '2026-11-02T15:00:00Z' }, oldR = C.isOn(old);
+ok('a public job from before never turns itself on, and says why', !oldR.on && oldR.by === 'ask' && /turn it on/i.test(oldR.why), oldR);
+ok('the office turns it on', C.isOn(Object.assign({ davisBacon: { on: true } }, old)).on);
+ok('no date: the time in the job id decides', C.isOn({ client: 'City of Demo', id: 'PRJ' + Date.parse('2027-01-05').toString(36).toUpperCase() + 'AB' }).on && C.isOn({ client: 'City of Demo', id: 'PRJ' + Date.parse('2026-10-05').toString(36).toUpperCase() + 'AB' }).by === 'ask' && C.isOn({ client: 'City of Demo', id: 'P7' }).by === 'ask');
 const cfg0 = C.cleanCfg({ on: true, classes: [{ name: 'Laborer', rate: '', fringe: '' }, { name: 'Painter', rate: '$20.50', fringe: '4' }] });
 ok('a blank rate stays Needs info, never a number', cfg0.classes[0].rate === null && cfg0.classes[0].fringe === null && C.needs(cfg0).some(x => /Laborer: rate and fringe/.test(x)) && cfg0.classes[1].rate === 20.5, cfg0);
 /* 2. the week and the math */

@@ -18,13 +18,16 @@ b = "  try { if (W._gcTheirPortal) W._gcTheirPortal.paint(p, ed); } catch (e) {}
 if b not in t:
     if t.count(a) != 1: sys.exit('THEIRPORTAL: %d of the header paint' % t.count(a))
     t = t.replace(a, b); n += 1
-# the phone's newer job page (tools/fieldsimple.js is its word-for-word copy): the button next to Customer portal
+# the phone's newer job page (tools/fieldsimple.js is its word-for-word copy): the button is the first thing under More for this job
 FS_A = """<span>Customer portal</span></button><button type="button" data-fs-j="auto">"""
 FS_B = """<span>Customer portal</span></button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL */ + '<button type="button" data-fs-j="auto">"""
+MORE_A = """aria-expanded="false">➕ More for this job</button></div>';"""
+MORE_B = """aria-expanded="false">➕ More for this job</button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL: first under More */ + '</div>';"""
 def fs(x, what):
-    if FS_B in x: return x, 0
-    if x.count(FS_A) != 1: sys.exit('THEIRPORTAL: the phone buttons found %d times in %s' % (x.count(FS_A), what))
-    return x.replace(FS_A, FS_B), 1
+    if MORE_B in x and FS_B not in x: return x, 0
+    x = x.replace(FS_B, FS_A)   # it stood beside Customer portal for a day (r307)
+    if x.count(MORE_A) != 1: sys.exit('THEIRPORTAL: the phone More button found %d times in %s' % (x.count(MORE_A), what))
+    return x.replace(MORE_A, MORE_B), 1
 t, k = fs(t, 'index.html'); n += k
 fp = os.path.join(here, 'fieldsimple.js'); ft, k = fs(open(fp, encoding='utf-8', newline='').read(), 'fieldsimple.js')
 if k: open(fp, 'w', encoding='utf-8', newline='').write(ft); n += k

@@ -333,8 +333,8 @@ function jobHtml(p, c){
   var B = [['update', '✏️', 'Update'], ['photos', '📸', 'Photos'], ['receipt', '🧾', 'Receipt'], ['sched', '📅', 'Schedule'], ['msg', '💬', 'Message'],
     bid ? ['est', '📐', 'Estimate'] : ['co', '🔁', 'Change order'], ['docs', '📄', 'Documents'], acct ? ['wo', '🧰', 'Work orders'] : ['punch', '☐', 'Punch / final']];
   h += '<div class="gc-fs-jm" data-fs-main="1">' + B.map(function(b){ return '<button type="button" data-fs-j="' + b[0] + '"><span class="e">' + b[1] + '</span><span>' + esc(b[2]) + '</span></button>'; }).join('') + '</div>' +
-    '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL */ + '<button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
-    (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button></div>';
+    '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button><button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
+    (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL: first under More */ + '</div>';
   return h;
 }
 function jobPaint(){

@@ -127,6 +127,14 @@ function paint(){
     var pid = s(row.getAttribute('data-pid')); if (!pid || seen[pid]) return; seen[pid] = 1; var p = proj(pid), nx = row.nextElementSibling, mine = null;
     while (nx && !mine && /gcdb-box|gcsr-hold/.test(s(nx.className))) { if (nx.classList.contains('gcdb-box')) mine = nx; nx = nx.nextElementSibling; }
     if (p && !sees() && isPm() && W._gcSubReview.isJobPm(p) && stateOf(p).on) { if (!H.v && !H.busy && !H.bad) loadHolds(true); var ph = pmPanel(pid); if (!ph) { if (mine) mine.remove(); return; } if (mine && mine.__html === ph) return; var pe = D.createElement('div'); pe.className = 'gcdb-box'; pe.innerHTML = ph; pe.__html = ph; if (mine) mine.replaceWith(pe); else row.parentNode.insertBefore(pe, row.nextSibling); return; }
+    /* a public job that was here before this started: the office says yes or no once (owner 12/23) */
+    if (p && sees() && !(S.jobs[pid] && S.jobs[pid].on) && stateOf(p).by === 'ask') {
+      if (mine && mine.__ask) return; if (mine) mine.remove(); var q = D.createElement('div'); q.className = 'gcdb-box'; q.__ask = 1; q.setAttribute('data-pid', pid);
+      q.innerHTML = '<div data-db-askrow="1" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid #d1d5db;background:#fff;color:#1f2937;border-radius:10px;padding:7px 12px;margin:8px 0;font-size:13px"><span style="flex:1 1 240px"><b>Davis-Bacon is off.</b> This looks like a public job.</span><button type="button" data-db-ask="1" style="' + G + '">Turn on</button><button type="button" data-db-ask="0" style="' + B + '">Not needed</button></div>';
+      q.addEventListener('click', function(ev){ var b = ev.target.closest && ev.target.closest('[data-db-ask]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); var on = b.getAttribute('data-db-ask') === '1', bs = q.querySelectorAll('button'); bs[0].disabled = bs[1].disabled = true;
+        Promise.resolve(W._gcxPatchJob(pid, { davisBacon: Object.assign({}, C.cfgOf(proj(pid)), { on: on, by: s(me().name) || s(me().email), at: new Date().toISOString() }) }, 'Davis-Bacon')).then(function(ok){ if (ok === false) throw 0; q.remove(); paint(); }).catch(function(){ bs[0].disabled = bs[1].disabled = false; toast('It did not save — press it again.'); }); });
+      row.parentNode.insertBefore(q, row.nextSibling); return;
+    }
     if (!p || !sees() || !(stateOf(p).on || (S.jobs[pid] && S.jobs[pid].on)) || C.cfgOf(p).on === false) { if (mine) mine.remove(); return; }
     if (!S.jobs[pid] && !S.busy[pid] && !S.at[pid]) load(pid);
     var html = panel(pid); if (!html) { if (mine) mine.remove(); return; } if (mine && mine.__html === html) return;

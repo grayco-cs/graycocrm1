@@ -18,7 +18,7 @@ try {
   put('gc_automation_pause', { on: true, until: '2027-01-01', by: 'Demo Owner' }); try { fn('_lib/pause.js').reset(); } catch (e) {}
   const DB = fn('_lib/davisbacon.js'), PA = fn('portal-access.js');
   const row = (x, st) => ({ id: 'R' + x.id, subId: x.id, name: x.name, trade: 'Paint', status: st });
-  const base = { status: 'active', address: '200 Demo St, Memphis, TN 38100', pm: S.pm.name, type: 'Commercial Reno', sector: 'Commercial' };
+  const base = { createdAt: '2026-12-26T15:00:00Z' /* new since it went live */, status: 'active', address: '200 Demo St, Memphis, TN 38100', pm: S.pm.name, type: 'Commercial Reno', sector: 'Commercial' };
   put('projects', get('projects').concat([
     Object.assign({}, base, { id: 'PDB', name: 'Secret Agency Repairs', client: 'City of Secretville', autoPO: 'D101', subs: [row(SUB, 'Awarded'), row(SUB2, 'Awarded'), row(BIDDER, 'Bidding')],
       davisBacon: { contractNo: 'DEMO-77', wdNo: 'WD-DEMO-1', classes: [{ name: 'Painter', rate: 20, fringe: 4 }, { name: 'Laborer', rate: 15, fringe: 3 }], sendTo: { name: 'Demo Agency', email: 'payroll@agency.test' } } }),

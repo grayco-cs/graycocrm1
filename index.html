@@ -238303,8 +238303,8 @@ function jobHtml(p, c){
   var B = [['update', '✏️', 'Update'], ['photos', '📸', 'Photos'], ['receipt', '🧾', 'Receipt'], ['sched', '📅', 'Schedule'], ['msg', '💬', 'Message'],
     bid ? ['est', '📐', 'Estimate'] : ['co', '🔁', 'Change order'], ['docs', '📄', 'Documents'], acct ? ['wo', '🧰', 'Work orders'] : ['punch', '☐', 'Punch / final']];
   h += '<div class="gc-fs-jm" data-fs-main="1">' + B.map(function(b){ return '<button type="button" data-fs-j="' + b[0] + '"><span class="e">' + b[1] + '</span><span>' + esc(b[2]) + '</span></button>'; }).join('') + '</div>' +
-    '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL */ + '<button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
-    (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button></div>';
+    '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button><button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
+    (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL: first under More */ + '</div>';
   return h;
 }
 function jobPaint(){
@@ -265979,8 +265979,8 @@ function open(anchor, list){
 }
 /* every other button in the header row, by its own name */
 function headItems(row){
-  var out = [];
-  [].forEach.call(row.children, function(el){
+  var out = [], L = [].slice.call(row.children), g = D.getElementById('gctp-head'); if (g && L.indexOf(g) > 0) { L.splice(L.indexOf(g), 1); L.unshift(g); }   /* the GC's portal on top (patch THEIRPORTAL) */
+  L.forEach(function(el){
     if (el.hasAttribute('data-jmk') || el.id === '_gcCCLinkRow' || el.id === 'gcgs-head' || el.hasAttribute('hidden') || el.style.display === 'none') return;
     var bs = /^(BUTTON|A|LABEL)$/.test(el.tagName) ? [el] : [].slice.call(el.querySelectorAll('button,a,label'));
     bs.forEach(function(b){ var t = s(b.textContent) || s(b.getAttribute('aria-label')) || s(b.title); if (t) out.push({ name: t, title: s(b.title), off: !!b.disabled, run: function(){ b.click(); } }); });
@@ -348720,8 +348720,8 @@ W._gcEstSigned = { info: info, is: is, line: line, open: openSigned, changeOrder
 /* __GC_PATCH_THEIRPORTAL__ — 🌐 THE GC'S / COMMERCIAL CUSTOMER'S / TPA'S OWN PORTAL ON THE JOB (owner 12/23: a GC "sent us a portal link for
    their job that we won under them, we need a spot where we can add that portal link … only for GCs"; "some commercial customers have
    portal links for their pay apps too … no residential has that, TPAs have their own links too sometimes and their own requirements").
-   One button on the job: GC jobs show it in the header; commercial and insurance / TPA jobs have it under ⋯ More until a link is saved,
-   then in the header. Never on a residential job. It keeps their link and what they require (job.theirPortal = { url, req, by, at }).
+   One button at the top of ⋯ More (owner 12/23: "that gc portal button only should show up on gc jobs in more up top … click that button to see
+   the portal link and click it"); commercial and insurance / TPA jobs have theirs there too. Never on a residential job, never beside the main buttons. It keeps their link and what they require (job.theirPortal = { url, req, by, at }).
    Staff only: admins, office, PMs and estimators — not supers, APMs, crews, customers or subs. Nothing is sent to anyone.
    API: window._gcTheirPortal = { kind(p), can(), open(pid), paint(p, before), url(text), same(p) } */
 (function(W){
@@ -348763,7 +348763,7 @@ function same(p){ var k = party(p); if (!k) return null; return jobs().filter(fu
 
 function css(){
   if (D.getElementById('gctp-css')) return; var st = D.createElement('style'); st.id = 'gctp-css'; st.setAttribute('data-gc-keep', '1');
-  st.textContent = '.gc-jobhead .gc-toprow>#gctp-head[data-jmk]{order:6}'
+  st.textContent = '.gctp-m{display:none}.gc-fs-open .gctp-m{display:block;margin:0 0 10px}.gctp-m button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border:1px solid #d1d5db;border-radius:14px;background:#fff;color:#1f2937;font:800 16px Inter,Arial,sans-serif;cursor:pointer}'
     + '.gctp-ov{position:fixed;inset:0;z-index:2147483300;background:rgba(17,24,39,.45);display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px;overflow:auto}'
     + '.gctp{background:#fff;color:#111827;border-radius:16px;width:min(520px,100%);box-sizing:border-box;padding:16px;box-shadow:0 20px 60px rgba(0,0,0,.25);font:15px/1.4 Inter,-apple-system,system-ui,Arial,sans-serif}'
     + '.gctp h2{margin:0 0 2px;font-size:18px}.gctp .sub{color:#4b5563;font-size:13.5px}.gctp label{display:block;font-weight:700;font-size:13.5px;margin:14px 0 6px}'
@@ -348806,29 +348806,28 @@ async function save(btn){
   try { ok = await W._gcxPatchJob(o.pid, { theirPortal: { url: u, req: r, by: s(me.name) || s(me.email), at: new Date().toISOString() } }, name(proj(o.pid))); } catch (e) { ok = false; }
   if (ok === false) { if (O === o) { btn.disabled = false; btn.textContent = 'Save'; msg.textContent = 'It did not save. Your text is still here; press Save again.'; } return; }
   if (O === o) { close(); if (u || r) open(o.pid); }
-  try { if (W._gcBpHeadPaint) W._gcBpHeadPaint(); tile(); var np = proj(o.pid), old = D.querySelector('[data-gctp-open]'); if (old && np) { var h = D.createElement('div'); h.innerHTML = btn(np); if (h.firstChild) old.replaceWith(h.firstChild); } } catch (e) {}
+  try { if (W._gcBpHeadPaint) W._gcBpHeadPaint(); tile(); var np = proj(o.pid), old = D.querySelector('[data-gctp-open]'); if (old && np) { var h = D.createElement('div'); h.innerHTML = btn(np); if (h.firstChild) old.parentNode.replaceWith(h.firstChild); } } catch (e) {}
 }
 /* the job header (called with the 📢 / 🤝 buttons' own paint) */
 function paint(p, before){
   var b = D.getElementById('gctp-head'); if (!before || !show(p)) { if (b) b.remove(); return; } css();
   if (!b) { b = D.createElement('button'); b.type = 'button'; b.id = 'gctp-head'; b.setAttribute('data-gc-keep', '1'); b.style.cssText = 'font-size:10px;padding:3px 10px'; b.addEventListener('click', function(e){ e.stopPropagation(); open(b.__pid); }); }
-  b.__pid = p.id; var t = label(p), out = s(data(p).url) || kind(p) === 'gc'; if (b.textContent !== t) b.textContent = t;
-  if (out) { if (b.getAttribute('data-jmk') !== 'their') b.setAttribute('data-jmk', 'their'); } else if (b.hasAttribute('data-jmk')) b.removeAttribute('data-jmk');
+  b.__pid = p.id; var t = label(p); if (b.textContent !== t) b.textContent = t;
+  if (b.hasAttribute('data-jmk')) b.removeAttribute('data-jmk');   /* no mark = it is listed under ⋯ More (tools/jobmore.js puts it first) */
   if (b.parentNode !== before.parentNode) before.parentNode.insertBefore(b, before);
 }
 /* the phone's job page: a tile; behind its More until there is a link */
 function tile(){
   var g = D.querySelector('#_gcJobDash .gcfp-grid'), ov = D.getElementById('_gcJobDash'); if (!g || !ov) return; var p = proj(ov.getAttribute('data-gcfp') || (W._gcCurrentJob && W._gcCurrentJob.id)), b = g.querySelector('[data-fp="their"]');
-  if (!show(p)) { if (b) b.remove(); return; }
+  if (!show(p) || D.querySelector('#_gcJobDash .gc-fs-job')) { if (b) b.remove(); return; }   /* the newer job page has its own (btn) */
   if (!b) { var m = g.querySelector('button[data-fp]'); if (!m) return; b = m.cloneNode(true); b.removeAttribute('id'); b.removeAttribute('data-ji'); b.setAttribute('data-fp', 'their'); b.onclick = null; b.style.display = '';
     b.addEventListener('click', function(e){ e.stopPropagation(); e.preventDefault(); open(b.getAttribute('data-pid')); }, true); }
   b.setAttribute('data-pid', p.id); var k = b.children; if (k.length >= 2) { k[0].textContent = '🌐'; k[1].textContent = label(p).replace(/^🌐 /, ''); while (k.length > 2) k[2].remove(); } else b.textContent = label(p);
-  var up = s(data(p).url) || kind(p) === 'gc'; b.classList.toggle('gcfm-ov', !up); var more = g.querySelector('.gcfm-more');
-  if (!b.parentNode) { if (up && more && !more.classList.contains('gcfm-ov')) g.insertBefore(b, g.querySelector('.gcfm-ov') || more); else g.appendChild(b); }
+  b.classList.add('gcfm-ov'); if (!b.parentNode) g.insertBefore(b, g.querySelector('.gcfm-ov'));
 }
 function wrap(){ var f = W._gcJobDashboard; if (typeof f !== 'function' || f.__gcTP) return; var w = function(){ var r = f.apply(this, arguments); try { tile(); } catch (e) {} return r; }; try { Object.keys(f).forEach(function(k){ w[k] = f[k]; }); } catch (e) {} w.__gcTP = true; W._gcJobDashboard = w; }
-/* the phone's job page: beside 🌐 Customer portal, on a GC's job or once a link is saved (else under ➕ More for this job) */
-function btn(p){ return show(p) && (s(data(p).url) || kind(p) === 'gc') ? '<button type="button" data-gctp-open="' + esc(p.id) + '"><span class="e">🌐</span><span>' + esc(label(p).replace(/^🌐 /, '')) + '</span></button>' : ''; }
+/* the phone's job page: the first thing under ➕ More for this job */
+function btn(p){ if (!show(p)) return ''; css(); return '<div class="gctp-m"><button type="button" data-gctp-open="' + esc(p.id) + '"><span class="e">🌐</span><span>' + esc(label(p).replace(/^🌐 /, '')) + '</span></button></div>'; }
 D.addEventListener('click', function(e){ var b = e.target && e.target.closest ? e.target.closest('[data-gctp-open]') : null; if (!b) return; e.preventDefault(); e.stopPropagation(); open(b.getAttribute('data-gctp-open')); }, true);
 W._gcTheirPortal = { btn: btn, kind: kind, can: can, open: open, paint: paint, tile: tile, url: url, same: same, label: label };
 wrap(); W.addEventListener('load', function(){ W.setTimeout(wrap, 1500); });
