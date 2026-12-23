@@ -252,6 +252,35 @@ rep('function balance(i){ var b = num(', 'function balance(i){ var _mf = (window
 # the Dashboard: the tab numbers under the tiles are redrawn with the tiles (their timer waits while a form is open: two different "Collected")
 rep("_paid=_YM.collected(Ba,_year);_exp=_YM.costs(_year);}", "_paid=_YM.collected(Ba,_year);_exp=_YM.costs(_year);try{clearTimeout(window.__gcDvT);window.__gcDvT=(window.__GC_NATIVE_SETTIMEOUT__||window.setTimeout).call(window,function(){try{window._gcDashViews&&window._gcDashViews.paint(false);}catch(e){}},80);}catch(_e){}}")
 # ── writers: every way a payment is recorded writes the same fields ──────
+# the invoice editor + "customer payment" (invoice tools): read only the disk and handed the screen a whole list, which the "do not redraw while
+# someone works" hold throws away when it has waited 8 s — a saved invoice was in the cloud but not on the screen or in the books (ACCT100 H2)
+rep("""  async function getInvs(){
+    var v=await window.idbGet('invs');
+    return Array.isArray(v)?v:[];
+  }
+  async function setInvs(list){
+    await window.idbSet('invs', list);
+    try{ if(window._gcApplySync) window._gcApplySync('invs', list); }catch(e){}
+    try{ if(window._setInvoices) window._setInvoices(list.slice()); }catch(e){}
+    try{ if(window._crm) window._crm.invoices=list; }catch(e){}
+""", """  /* patch MONEYFLOW: both copies are read (disk + screen, the newer of each invoice) and the screen is told as a change, not as a whole list */
+  function _mfM(){ var M=window.GCOneSrc&&window.GCOneSrc.inv; return M&&M.mergeLive?M:null; }
+  async function getInvs(){
+    var v=await window.idbGet('invs'), M=_mfM(), live=(window._crm&&window._crm.invoices)||[];
+    v=Array.isArray(v)?v:[];
+    return M&&Array.isArray(live)?M.mergeLive(live, v).map(function(x){ return x&&typeof x==='object'?Object.assign({}, x):x; }):v;
+  }
+  async function setInvs(list, goneId){
+    await window.idbSet('invs', list);
+    try{ if(window._setInvoices) window._setInvoices(function(prev){ var M=_mfM(), p=(Array.isArray(prev)?prev:[]).filter(function(x){ return !(x&&goneId&&x.id===goneId); }); return M?M.mergeLive(list, p):list.slice(); }); }catch(e){}
+    try{ if(window._crm) window._crm.invoices=list; }catch(e){}
+""")
+rep("""      await setInvs(list);
+      // permanent delete — clears every backup copy so it cannot return
+""", """      try{ if(window._gcTombstone) window._gcTombstone('invs', inv.id); }catch(e){}   /* patch MONEYFLOW: marked as deleted first, so no older list brings it back */
+      await setInvs(list, inv.id);
+      // permanent delete — clears every backup copy so it cannot return
+""")
 # the type box started on "Deductible", so every payment typed in was filed as a deductible
 i0=t.index("window.gcPaymentLedger = {"); k=t.rfind("'<option value=\"Deductible\">Deductible</option>',",0,i0); assert k>0; t=t[:k]+"'<option value=\"Payment\">Payment</option>',"+t[k:]
 rep("""      var invs = await _gcPLIDB('invs') || [];
