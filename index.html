@@ -347112,7 +347112,8 @@ function read(k){ return Promise.all([Promise.resolve(W.idbGet ? W.idbGet(k) : n
 function save(k, rows){ return read(k).then(function(cur){
   if (/_auto_/.test(k)) { var had = {}; cur.forEach(function(e){ had[e.list + ':' + e.id] = 1; }); rows = rows.filter(function(e){ return e.back || !had[e.list + ':' + e.id]; }); if (!rows.length) return cur; }   /* the same clean-up on every computer = one row, one save */
   var all = merge(cur, rows); if (W.idbSet) W.idbSet(k, all); push(k, all); return all; }); }
-function push(k, v){ try { W.__GC_MANUAL_SAVE__ = true; if (W._supaUpsertNow) W._supaUpsertNow(k, v); else if (W._supaUpsert) W._supaUpsert(k, v); } catch (e) { warn(e); } setTimeout(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 2500); }
+var PT = null, AGAIN = 0;
+function push(k, v){ try { W.__GC_MANUAL_SAVE__ = true; if (W._supaUpsertNow) W._supaUpsertNow(k, v); else if (W._supaUpsert) W._supaUpsert(k, v); } catch (e) { warn(e); } clearTimeout(PT); PT = setTimeout(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 2500); }   /* (several one after another: until 2.5 s after the last) */
 function flush(){ var q = WAIT; WAIT = []; if (!q.length) return; var by = {}; q.forEach(function(e){ (by[keyOf(e)] = by[keyOf(e)] || []).push(e); }); Object.keys(by).forEach(function(k){ save(k, by[k]).catch(function(e){ warn(e); WAIT = WAIT.concat(by[k]); }); }); }
 function wrap(name, f){ var o = W[name]; if (typeof o !== 'function' || o.__gcKeep) return; var w = function(){ try { f.apply(null, arguments); } catch (e) { warn(e); } return o.apply(this, arguments); }; Object.keys(o).forEach(function(k){ w[k] = o[k]; }); w.__gcKeep = true; W[name] = w; }
 function hook(){ wrap('_gcxDel', function(k, x){ note(k, x, true); }); wrap('_gcTombstoneMany', function(k, ids){ arr(ids).forEach(function(x){ note(k, x); }); }); wrap('_gcTombstoneProject', function(id){ note('projects', id); }); wrap('_gcDeleteProject', function(){ LAB = '🗑 Delete job'; }); wrap('_gcTombstone', note); wrap('_gcTombstoneInv', function(id){ note('invs', id); }); wrap('_gcDeleteEstimate', function(id){ note('estimates', id); }); }
@@ -347133,12 +347134,16 @@ function back(sig){
   var at = new Date().toISOString(), rec = Object.assign({}, e.rec, { updatedAt: at }), k = e.list;
   var put = function(){
     ['invs', 'invoices', 'vendors', 'subs', 'cos', 'changeOrders', k].filter(function(q){ return (ALIAS[q] || q) === k; }).forEach(function(q){ try { W._gcClearTombstone(q, e.id); } catch (x) { warn(x); } });
+    try { if (W._gcxRestored) W._gcxRestored(k, [e.id], true); } catch (x) { warn(x); }   /* a person's edit now: else the old-copy rule ("the cloud lost it, nobody edited it here") kept it from going up */
     var add = function(l){ l = arr(l); return l.some(function(r){ return r && s(r.id) === e.id; }) ? l : l.concat([rec]); };
     return Promise.resolve(W.idbGet ? W.idbGet(k) : null).then(function(l){ var n = add(arr(l).length ? l : live(k)); if (W.idbSet) W.idbSet(k, n); push(k, n); var f = W.__gcListSetterOf && W.__gcListSetterOf(k); if (f) f(add); });
   };
   /* a lead goes back by the Leads screen's own Restore (it also lifts the RoofScout mark) */
   if (k === 'leads' && W._gcLDEL && W._gcLDEL.restore) { var put0 = put; put = function(){ return Promise.resolve(W._gcLDEL.restore([e.id])).then(function(r){ return r && r.restored ? r : put0(); }, put0); }; }
-  [3000, 8000, 15000, 40000].forEach(function(ms){ setTimeout(function(){ if (k !== 'leads' && !live(k).some(function(r){ return r && s(r.id) === e.id; })) put(); }, ms); });   /* an older copy must not take it off again */
+  /* an older copy must not take it off again; and it counts as back only once the cloud has it too (looked at twice) */
+  var is = function(l){ return arr(l).some(function(r){ return r && s(r.id) === e.id; }); };
+  [3000, 8000, 15000, 40000].forEach(function(ms, i){ setTimeout(function(){ if (k === 'leads') return; if (!is(live(k))) { put(); return; }
+    if (i % 2 && W._gcCloudGet) Promise.resolve(W._gcCloudGet(k)).then(function(v){ v = val(v); if (v.length && !is(v)) { AGAIN++; put(); } }).catch(warn); }, ms); });
   return put().then(function(){ return save(keyOf(e), [Object.assign({}, e, { back: at, backBy: me() })]); }).then(function(){ ROWS = ROWS.filter(function(x){ return x !== e; }); try { W._gcToast('↩ ' + label(e) + ' is back.'); } catch (x) {} return true; });
 }
 function shown(){ var q = Q.toLowerCase(); return ROWS.filter(function(e){ return (!KIND || (KIND === 'auto' ? !!e.auto : KIND === 'person' ? !e.auto : e.list === KIND)) && (!q || (label(e) + ' ' + s(NAMES[e.list]) + ' ' + who(e.by) + ' ' + s(e.why) + ' ' + ['address', 'client', 'autoPO', 'po', 'invNum', 'vendor', 'amt', 'amount'].map(function(f){ return s(e.rec[f]); }).join(' ')).toLowerCase().indexOf(q) >= 0); }); }
@@ -347155,7 +347160,7 @@ W._gcOpenKeptDeletes = function(){
   D.body.appendChild(o); o.querySelector('input').addEventListener('input', function(e){ Q = s(e.target.value); paint(); }); o.querySelector('select').addEventListener('change', function(e){ KIND = e.target.value; paint(); });
   load().then(paint, function(e){ warn(e); paint(); });
 };
-W._gcKeepDel = { note: note, load: load, back: back, state: function(){ return { waiting: WAIT.length, rows: ROWS.length, tooMany: MORE }; } };
+W._gcKeepDel = { note: note, load: load, back: back, state: function(){ return { waiting: WAIT.length, rows: ROWS.length, tooMany: MORE, again: AGAIN }; } };
 })();
 </script>
 <script id="gc-patch-estsimple">
