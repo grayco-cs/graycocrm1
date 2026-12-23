@@ -2,7 +2,7 @@
 //   ✍️ a paper unsigned 7 days after it was sent (day 7, not day 6; once) · 🧾 an invoice sent · 📅 3 days and 1 day before the due date
 //   (net 15 / net 30; never once paid) · 🙏 thank-you + Google review when the job is Completed (paid in full; once per job).
 //   All four ON by default (no wait for the go-live, no approval card, data-entry mode does not stop them); every other automatic
-//   customer message is OFF by default; quiet hours hold (7 AM–6 PM); a switched-off kind sends nothing; a commercial job never gets a text.
+//   customer message is OFF by default; quiet hours hold (9 AM–5 PM, owner 12/23); a switched-off kind sends nothing; a commercial job never gets a text.
 // Offline: the customer-portal world (in-memory Supabase); Twilio is recorded here, never sent. Made-up people.
 import { createRequire } from 'module';
 import path from 'path';
@@ -88,7 +88,9 @@ ok(mine().length === nE && r && r.quiet, 'at 8 PM → nothing (held for the morn
 at('2026-12-22 06:30'); await sweep();
 ok(mine().length === nE, '6:30 AM → still nothing', mine().length);
 at('2026-12-22 07:05'); await sweep();
-ok(mine().filter(x => /3003/.test(x.Body)).length === 1, '7:05 AM → the one invoice text', mine().length);
+ok(!mine().some(x => /3003/.test(x.Body)), '7:05 AM → still nothing (owner 12/23: customers 9 AM to 5 PM)', mine().length);
+at('2026-12-22 09:05'); await sweep();
+ok(mine().filter(x => /3003/.test(x.Body)).length === 1, '9:05 AM → the one invoice text', mine().length);
 
 console.log('F. a switched-off kind sends nothing');
 W.put('gc_automations', { ctext_invoice: false });
