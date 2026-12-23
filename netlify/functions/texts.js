@@ -112,6 +112,7 @@ async function send(who, b){
   const has = l => l.some(m => m && s(m.id) === id);
   try { await core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); } catch (e) {}
   try { await require('./_lib/textlead.js').onOutbound({ ph: to, text, who: s(who.name || who.email), id }); } catch (e) {}   /* patch TEXTLEAD: on the lead's conversation too */
+  if (pid && !held && purpose !== 'subs' && !staffTo) await require('./_lib/portaltext.js').recheck(pid);   /* patch PORTALREPLY: their portal message is answered: no reminder */
   if (pid) { try { await require('./_lib/comms.js').addMessage(pid, { id: 'sms_' + id, kind: 'text', dir: 'out', at, from: s(who.email), fromName: s(who.name), to: [S.tidy(to)], text }); } catch (e) {} }
   return { code: 200, body: held ? { ok: true, id, message: msg, held: true, scheduled: true, releaseAt: held.releaseAt, cqId: held.id, say: ptHold ? 'Scheduled for ' + heldSay.replace(/^ · ⏰ Scheduled /, '') + ' (their time)' : CQ.SAY } : { ok: true, id, message: msg } };
 }

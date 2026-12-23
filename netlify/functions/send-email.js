@@ -246,6 +246,7 @@ async function sendPersonal(body, who, key, headers){
     attachments: att.files.map(function(f){ return f.filename; }), resendId: data && data.id || '' };
   if (data && data.paused) entry.held = true;   /* patch MSGONE: data-entry mode held it: the thread says "Not sent" */
   let logged = false; try { logged = await logSent(entry); } catch (e) {}
+  if (logged && entry.pid && !entry.held) await require('./_lib/portaltext.js').recheck(entry.pid);   /* patch PORTALREPLY */
   await noteEstAttachments(body, { to: to.join(', '), by: name, byEmail: me, via: 'compose', emailId: entry.id, pid: body.pid });   /* patch ESTPDF */
   return { statusCode: 200, headers, body: JSON.stringify({ ok: true, id: data && data.id, from: payload.from, logged: logged, entry: entry, paused: !!(data && data.paused) }) };   /* patch SCOPESEND: say when ⏸ data-entry mode held it */
 }

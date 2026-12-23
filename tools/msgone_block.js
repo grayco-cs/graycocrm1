@@ -184,6 +184,9 @@ function paintThread(o){
   var L = items(o), n = o.max || 120, cut = L.length - n, note = '';
   if (o.x.mine && runsJobs() && ext(o.x.key).err) note = '<div class="mo-sys">' + esc(ext(o.x.key).err) + '</div>';
   var h = (cut > 0 ? '<button type="button" class="mo-more" data-mo="more">Show earlier messages (' + cut + ')</button>' : '') + (L.length ? L.slice(-n).map(function(i){ return bubble(i, o.x); }).join('') : '<div class="mo-sys">No messages yet. Write the first one below.</div>') + note;
+  /* patch PORTALREPLY: the customer wrote in the portal and nobody has answered: since when, and the way to say it is taken care of */
+  var wt = o.x.mine && runsJobs() && o.x.kind === 'job' ? ext(o.x.key).wait : null;
+  if (wt) h += '<div class="mo-sys mo-wait"><b>' + (+wt.n > 1 ? (+wt.n) + ' portal messages wait' : 'The portal message waits') + ' for an answer</b> since ' + esc(when(wt.since)) + '.<br><button type="button" class="mo-more" data-mo="answered" style="margin:8px auto 0">\u2713 No reply needed</button></div>';
   if (o.html === h) return;
   if (t.querySelector('textarea,input') && t.contains(D.activeElement)) return;   /* someone is answering inside the thread: never redraw under them */
   var end = !o.html || t.scrollHeight - t.scrollTop - t.clientHeight < 90; o.html = h; t.innerHTML = h; if (end || o.jump) t.scrollTop = t.scrollHeight; o.jump = false;
@@ -197,7 +200,7 @@ function loadPortal(o){
   var E = ext(x.key); if (x.kind !== 'job') return Promise.resolve();   /* a sub's portal messages are in the job messages already */
   return W._gcSubHub.api({ action: 's-thread', projectId: x.pid, party: party }).then(function(r){
     E.at = Date.now(); if (!r.ok) { if (!E.portal && !r.status) E.err = 'No signal: the portal messages and e-mails show when it is back.'; else if (r.status) E.err = ''; repaint(); return; }
-    E.err = ''; E.portal = arr(r.data.messages);
+    E.err = ''; E.portal = arr(r.data.messages); E.wait = r.data.waiting || null;
     try { var u = W._gcSubHub.state().unread[x.pid]; if (u && u.c) { u.total -= u.c; u.c = 0; if (W._gcRpMsgDraw) W._gcRpMsgDraw(); } } catch (e) {}
     refresh(o);
   });
@@ -347,6 +350,7 @@ function wire(o){
     if (b.hasAttribute('data-mo-way')) { setWay(o, b.getAttribute('data-mo-way')); return; }
     if (a === 'clip') { el(o, '[data-mo-file]').click(); return; }
     if (a === 'unfile') { o.files.splice(+b.getAttribute('data-i'), 1); paintBox(o); return; }
+    if (a === 'answered') { b.disabled = true; W._gcSubHub.api({ action: 's-answered', projectId: o.x.pid }).then(function(r){ if (r && r.ok) { ext(o.x.key).wait = null; repaint(); note(o, 'Marked as answered. No more reminders for it.'); } else { b.disabled = false; note(o, 'That did not save. Try again.'); } }).catch(function(){ b.disabled = false; note(o, 'No signal. Try again.'); }); return; }   /* patch PORTALREPLY */
     if (a === 'more') { o.max = (o.max || 120) + 200; paintThread(o); return; }
     if (a === 'ask-keep' || a === 'ask-clear') { var k = o.ask; if (a === 'ask-clear') { ta.value = ''; o.files.length = 0; ta.dispatchEvent(new Event('input', { bubbles: true })); } o.ask = ''; o.way = k; o.touched = true; o.d.way = k; paintBox(o); fromSay(o); try { ta.focus(); } catch (x1) {} return; }
     if (a === 'ask-stay') { o.ask = ''; paintBox(o); return; }

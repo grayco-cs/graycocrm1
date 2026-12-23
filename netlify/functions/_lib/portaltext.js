@@ -59,6 +59,7 @@ const BUNDLE_MS = 90 * 1000;
 const CODE_MS = 14 * 864e5;
 const NOCODE_MS = 24 * 3600e3;
 const STEP_MS = 24 * 3600e3, WAIT_KEEP_MS = 14 * 864e5;   /* PORTALTEXT2 */
+const REMIND_MS = 3 * 3600e3, RECHECK_MS = 30 * 60e3;   /* PORTALREPLY: the PM's first reminder; the second is at STEP_MS */
 const KEEP_MS = 30 * 864e5;
 const LET = 'ABCDEFGHJKMNPQRSTUVWXYZ', DIG = '123456789';
 const CODE_RE = /^[A-HJKMNP-Z][1-9][A-HJKMNP-Z]{2}$/;
@@ -84,8 +85,10 @@ const _D = {
   projects: async () => arr((await require('../portal.js')._core.kvRead(['projects'])).projects),
   optouts: () => SA()._D.optouts(),
   autoOn: () => require('./automations.js').isOn('staff_text_alerts'),
+  remindOn: () => require('./automations.js').isOn('portal_pm_remind'),   /* PORTALREPLY */
   send: (ph, body) => SA()._r.sendStaff(ph, body),                  /* the GrayCo Text number (TWILIO_FROM), logged, tagged staff */
-  post: (pid, author, text) => require('../portal-access.js')._core.msgInsert(pid, 'c', 'gc', author, text, [], { via: 'text' }),
+  post: (pid, author, text) => { const b = /^pmb:(.+):([^:]+)$/.exec(pid);   /* PORTALREPLY: the answer to a property board goes on that board */
+    return b ? require('./propmgr.js').boardAnswer(b[1], b[2], author, text) : require('../portal-access.js')._core.msgInsert(pid, 'c', 'gc', author, text, [], { via: 'text' }); },
   quietFn: async () => {                                            /* (email, ms) → quiet now? — the staff quiet rule by tier */
     const SQ = require('./staffquiet.js'), set = await SQ.settings(), ow = {};
     try { const pp = await _D.people(); require('./owners.js').admins(arr(pp && pp.users), arr(pp && pp.staff)).forEach(x => { ow[low(x.email)] = true; }); } catch (e) {}
@@ -108,7 +111,7 @@ const _D = {
   push: (emails, payload) => require('./staffpush.js').send(emails, payload, { noAway: true }),
   team: async email => { try { const pp = await SA()._D.people(); try { await SA().loadOwners(pp); } catch (e) {} return require('./pmtextonly.js').isTeam(pp, SA().ownerEmails(), email); } catch (e) { return false; } },   /* PMTEXTSTRICT */
   bell: async (email, o) => require('./stafftext.js').bell([email], o),
-  answeredSince: async (pid, iso) => { try { return !!(await require('../portal-access.js')._core.gcSince(pid, iso)); } catch (e) { return false; } }
+  answeredSince: async (pid, iso) => { try { return !!(await require('./portalanswer.js').since(pid, iso)); } catch (e) { return false; } }   /* PORTALREPLY: the thread, a text, an e-mail, a logged call */
 };
 
 function loadState(v){
@@ -138,14 +141,15 @@ function quoteAll(msgs, room){
   return l.map(x => '"' + clip(x, each) + '"').join(' · ');
 }
 function head(x){ return clip(s(x.cust) || 'Customer', 30) + ' (portal) · ' + clip(s(x.job) || 'a job', 44); }
+function crmTail(x){ return ' Answer in the CRM: ' + site().replace(/^https?:\/\//, '') + '/?jobmsg=' + encodeURIComponent(s(x.jobPid || x.pid)); }   /* PORTALREPLY: a page with no message thread */
 function textOne(x){
-  const pre = 'GrayCo: ' + (x.late ? '⏰ No answer in ' + x.late + ' — ' : '') + '💬 ' + head(x) + ': ', tail = ' Reply ' + x.code + ' + your answer to post it in the portal.';
+  const pre = 'GrayCo: ' + (x.late ? '⏰ ' + (x.lateSay || 'No answer in ' + x.late) + ' — ' : '') + '💬 ' + head(x) + ': ', tail = x.nr ? crmTail(x) : ' Reply ' + x.code + ' + your answer to post it in the portal.';
   return pre + quoteAll(x.msgs, MAX1 - pre.length - tail.length) + tail;
 }
 /* several threads for one person → bundled texts (a line per thread with its code), each ≤ MAXB */
 function textBundle(items, held){
   const top = 'GrayCo: ' + items.length + ' portal messages' + (held ? ' (held overnight)' : '') + ':', end = '\nReply with the code + your answer to post it in the portal.';
-  const lines = items.map(x => '\n' + x.code + ' ' + (x.late ? '⏰ ' + x.late + ' ' : '') + head(x) + ': ' + quoteAll(x.msgs, 150));
+  const lines = items.map(x => '\n' + (x.nr ? '(in the CRM)' : x.code) + ' ' + (x.late ? '⏰ ' + (x.lateSay || x.late) + ' ' : '') + head(x) + ': ' + quoteAll(x.msgs, 150));
   const out = []; let cur = top;
   lines.forEach(l => { if ((cur + l + end).length > MAXB && cur !== top) { out.push(cur + end); cur = 'GrayCo (more):'; } cur += l; });
   out.push(cur + end);
@@ -156,6 +160,8 @@ const WHICH = 'Which one? Start your reply with the code, e.g. ';
 /* ── a customer's portal message → queued for the people it tells ──
    o = { pid, msgId, text, to: [{ email, name }], customer, job } → { ok, queued: [emails], noPhone: [emails], emergency, flushed } */
 /* the people's cells: their 📱 Text alerts row (switched off = none), else the CRM people record → { want: [{ email, name, phone }], noPhone } */
+const LEAD = /^(pm|apm|cover)$/;   /* PORTALREPLY: the person who runs the job (or who covers for them): the text and the reminders */
+function noMoney(e, pp){ try { return !!require('./nomoney.js').noMoney({ email: e }, pp); } catch (er) { return false; } }
 async function phonesOf(list){
   let pp = {}, set = { people: {} }; try { pp = await _D.people(); } catch (e) {} try { set = (await _D.alertSet()) || set; } catch (e) {}
   const sl = {}; SA()._r.staffList(pp).forEach(x => { sl[x.email] = x; });
@@ -163,7 +169,7 @@ async function phonesOf(list){
   arr(list).forEach(r => { const e = low(r.email); if (!e || want.some(w => w.email === e) || noPhone.indexOf(e) >= 0) return;
     const sp = obj(obj(set.people)[e]), ph = sp.on === false ? '' : phone10(sp.phone || (sl[e] && sl[e].phone));
     if (ph.length !== 10) { noPhone.push(e); return; }
-    want.push({ email: e, name: s(r.name) || (sl[e] && sl[e].name) || e, phone: ph }); });
+    want.push({ email: e, name: s(r.name) || (sl[e] && sl[e].name) || e, phone: ph, pm: LEAD.test(s(r.why)), nm: noMoney(e, pp) }); });
   return { want, noPhone };
 }
 /* a text waiting to go (one per person per job thread; its code kept) — inside a kvCas */
@@ -177,9 +183,11 @@ function addPend(st, w, pid, msgs, o, avoid, t){
     p = st.pend[k] = { key: k, email: w.email, pid, code, msgs: [], first: t, due: t + (o.now ? 0 : BUNDLE_MS) };
   }
   const c = st.codes[p.code]; if (c) { c.phone = w.phone; c.name = w.name; c.cust = s(o.customer) || c.cust; c.job = s(o.job) || c.job; }
+  if (c && o.jobPid) c.jobPid = o.jobPid; if (c && o.nr) c.nr = true; if (w.pm) p.pm = true;   /* PORTALREPLY */
+  if (w.nm) msgs = msgs.map(m => Object.assign({}, m, { text: require('./nomoney.js').scrub(m.text) }));   /* an APM / superintendent: no dollar amounts */
   msgs.forEach(m => { if (!p.msgs.some(x => x.id === m.id)) p.msgs.push(m); }); p.msgs = p.msgs.slice(-8);
   if (o.emergency) { p.emergency = true; p.due = t; }
-  if (o.esc) { p.esc = o.esc; p.late = o.late; p.due = Math.min(+p.due, t); }
+  if (o.esc) { p.esc = o.esc; p.late = o.late; p.lateSay = o.lateSay || ''; p.due = Math.min(+p.due, t); }
   return p;
 }
 
@@ -195,17 +203,25 @@ async function queue(o){
   const avoid = want.length ? await _D.lsaCodes() : {};
   const mk = s(o.msgId) || ('X' + t), msg = { id: mk, text, at };
   const noAssign = o.noAssign != null ? !!o.noAssign : !arr(o.to).length;
+  /* PORTALREPLY: who runs the job (the reminders go there); nobody does → the office at once. The reminder clock starts when that person
+     could see the message: a message written at 8 PM is on their phone at 7 AM, so 3 hours is 10 AM. */
+  const lead = arr(o.to).filter(x => LEAD.test(s(x.why))).map(x => ({ email: low(x.email), name: s(x.name) })), known = arr(o.to).some(x => x.why), base = out.emergency || !lead.length ? t : await awake(lead[0].email, t);
+  /* answered some other way since (a call, a text, an e-mail)? Then this message starts a new clock */
+  let peek0 = null; await _D.kvCas(v => { peek0 = loadState(v).wait[pid] || null; return undefined; });
+  if (peek0 && !arr(peek0.msgs).some(x => x.id === mk) && await _D.answeredSince(pid, peek0.since)) await answered(pid, 'answered before the next message');
   await _D.kvCas(v => {
     const st = loadState(v); out.queued = [];
     /* PORTALTEXT2: the thread now waits for a staff answer (the clock starts at the first unanswered message) */
     let w = st.wait[pid];
-    if (!w) w = st.wait[pid] = { pid, since: at, step: 0, noAssign, msgs: [], cust: s(o.customer), job: s(o.job), po };
-    if (!w.msgs.some(x => x.id === mk)) w.msgs = w.msgs.concat([msg]).slice(-8);
-    w.cust = s(o.customer) || w.cust; w.job = s(o.job) || w.job;
+    if (!w && !o.noReply) w = st.wait[pid] = { pid, since: at, base: new Date(base).toISOString(), step: 0, noAssign, noPm: known && !lead.length, msgs: [], cust: s(o.customer), job: s(o.job), po };   /* PORTALREPLY: a page with no message thread has no clock (its To-Do stays) */
+    if (w) {
+      if (!w.msgs.some(x => x.id === mk)) { w.msgs = w.msgs.concat([msg]).slice(-8); w.n = (+w.n || 0) + 1; }
+      w.cust = s(o.customer) || w.cust; w.job = s(o.job) || w.job; if (lead.length) w.pm = lead; if (o.jobPid) w.jobPid = s(o.jobPid);
+    }
     want.forEach(x => {
       const sk = x.email + '|' + pid + '|' + mk;
       if (st.seen[sk]) return; st.seen[sk] = at;
-      addPend(st, x, pid, [msg], { customer: o.customer, job: o.job, po, emergency: out.emergency }, avoid, t);
+      addPend(st, x, pid, [msg], { customer: o.customer, job: o.job, po, emergency: out.emergency, jobPid: s(o.jobPid), nr: !!o.noReply }, avoid, t);
       out.queued.push(x.email);
     });
     return st;
@@ -215,7 +231,50 @@ async function queue(o){
 }
 
 /* ── PORTALTEXT2: the escalation ── */
-function officeDue(w){ return Date.parse(w.since) + (w.noAssign ? 0 : STEP_MS); }
+/* PORTALREPLY: the first hour this person's phone is not quiet (the quiet hours start and end on the hour) */
+async function awake(email, t){
+  let q = () => false; try { q = await _D.quietFn(); } catch (e) { return t; }
+  let x = t; for (let i = 0; i < 120; i++) { let no = false; try { no = !!q(email, x); } catch (e) { no = false; } if (!no) return x; x = (Math.floor(x / 3600e3) + 1) * 3600e3; }
+  return t;
+}
+function baseOf(w){ return Date.parse(s(w.base) || s(w.since)); }
+function remindStep(w, t){ if (!arr(w.pm).length) return ''; return !w.pm24At && t >= baseOf(w) + STEP_MS ? '24' : !w.pm3At && !w.pm24At && t >= baseOf(w) + REMIND_MS ? '3' : ''; }
+function whenC(ms){ return new Date(ms).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }); }
+/* the PM's reminders: 3 hours, then 24 hours, each at most once per thread; by text, or by phone push when he has no text on, never both.
+   In his quiet time nothing is marked: the run after 7 AM sends one (both due → one). */
+async function remind(out, waits, t){
+  const due = waits.filter(w => remindStep(w, t)); if (!due.length) return;
+  let on = true; try { on = await _D.remindOn(); } catch (e) { on = true; } if (!on) return;
+  let quiet = () => false; try { quiet = await _D.quietFn(); } catch (e) {}
+  let texts = true; try { texts = await _D.autoOn(); } catch (e) {}
+  let opt = {}; try { opt = (await _D.optouts()) || {}; } catch (e) {}
+  for (const w0 of due) {
+    const who = arr(w0.pm).filter(x => { try { return !quiet(x.email, t); } catch (e) { return true; } }); if (!who.length) continue;
+    if (await _D.answeredSince(w0.pid, w0.since)) { await answered(w0.pid, 'answered'); out.answered.push(w0.pid); continue; }
+    let w = null, step = '';
+    await _D.kvCas(v => { const st = loadState(v), x = st.wait[w0.pid]; w = null; step = ''; if (!x || x.since !== w0.since) return undefined; step = remindStep(x, t); if (!step) return undefined;
+      const at = new Date(t).toISOString(); if (step === '24') x.pm24At = at; if (!x.pm3At) x.pm3At = at; w = JSON.parse(JSON.stringify(x)); return st; });   /* claimed: one reminder per step */
+    if (!step) continue;
+    const n = +w.n || arr(w.msgs).length, h = step === '24' ? 24 : 3, onTime = Date.parse(w.since) + h * 3600e3 > t - 30 * 60e3;   /* late (quiet hours) → since when, not a wrong number of hours */
+    const say = (n > 1 ? n + ' messages, no answer ' : 'No answer ') + (onTime ? 'in ' + h + ' h' : 'since ' + whenC(Date.parse(w.since)));
+    const ph = texts ? await phonesOf(who.map(x => Object.assign({ why: 'pm' }, x))) : { want: [] }, go = ph.want.filter(x => !opt[x.phone]), avoid = go.length ? await _D.lsaCodes() : {};
+    if (go.length) await _D.kvCas(v => { const st = loadState(v); if (!st.wait[w.pid]) return undefined;
+      go.forEach(x => addPend(st, x, w.pid, arr(w.msgs), { customer: w.cust, job: w.job, po: w.po, jobPid: w.jobPid, esc: 'pm', late: h + ' h', lateSay: say, now: true }, avoid, t)); return st; });
+    const rest = who.filter(x => !go.some(y => y.email === x.email)), pushed = []; let pp = {}; if (rest.length) { try { pp = await _D.people(); } catch (e) {} }
+    for (const x of rest) {
+      const link = site() + '/?jobmsg=' + encodeURIComponent(s(w.jobPid || w.pid)), title = '⏰ ' + say + ': ' + clip(s(w.cust) || 'Customer', 30), body = clip(noMoney(x.email, pp) ? require('./nomoney.js').scrub(lastMsg(w)) : lastMsg(w), 140) + ' · ' + clip(w.job, 50);
+      let r = null; try { r = await _D.push([x.email], { title, body, url: link, tag: 'ptr-' + w.pid }); } catch (e) { r = null; }
+      if (r && Array.isArray(r.to) && r.to.map(low).indexOf(x.email) >= 0) pushed.push(x.email);
+      else try { await _D.bell(x.email, { kind: 'a_cust', key: 'portalremind:' + w.pid + ':' + sinceKey(w) + ':' + step, title, link }); } catch (e) {}   /* no text, no push: the 🔔 in the CRM */
+    }
+    out.pm.push({ pid: w.pid, step, texted: go.map(x => x.email), pushed });
+  }
+}
+/* is this thread waiting for a staff answer? (the CRM's thread: "Waiting since …  ✓ No reply needed") */
+async function waiting(pid){ let w = null; await _D.kvCas(v => { w = loadState(v).wait[s(pid)] || null; return undefined; }); return w ? { since: w.since, n: +w.n || arr(w.msgs).length } : null; }
+/* a text or an e-mail just went to this customer from the CRM (texts.js, send-email.js): when a thread waits, look now */
+async function recheck(pid){ try { const w = await waiting(pid); if (!w || !(await _D.answeredSince(s(pid), w.since))) return false; await answered(s(pid), 'answered'); return true; } catch (e) { return false; } }
+function officeDue(w){ return Date.parse(w.since) + (w.noAssign || w.noPm ? 0 : STEP_MS); }
 function ownersDue(w){ return Date.parse(w.since) + (w.noAssign ? STEP_MS : 2 * STEP_MS); }
 function lastMsg(w){ const l = arr(w.msgs); return l.length ? s(l[l.length - 1].text) : ''; }
 function waitLine(w, hrs){ return '💬 Customer waiting ' + hrs + ' — ' + clip(s(w.cust) || 'Customer', 30) + ' · ' + clip(s(w.job) || 'a job', 50) + ': "' + clip(lastMsg(w), 120) + '"'; }
@@ -229,7 +288,7 @@ function officeOf(pp){
   return out;
 }
 async function inApp(w, who, step, hrs, line){
-  const at = new Date(_D.now()).toISOString(), link = site() + '/?portaled=' + encodeURIComponent(w.pid), id = 'AM_ptw_' + w.pid + '_' + sinceKey(w) + '_' + step;
+  const at = new Date(_D.now()).toISOString(), link = site() + '/?portaled=' + encodeURIComponent(s(w.jobPid || w.pid)), id = 'AM_ptw_' + w.pid + '_' + sinceKey(w) + '_' + step;
   const text = line + '\nNobody has answered it in the portal yet. Open the thread: ' + link + (step === 'office' ? '\nAnswer there (💬 Send in the portal) — the PM is still on it.' : '');
   let n = false; try { n = await _D.notice({ id, at, by: 'portal', byName: 'Customer portal', subject: line.slice(0, 140), text, to: { mode: 'people', label: step === 'office' ? 'Office' : 'Owners' },
     recipients: who.map(x => ({ id: s(x.id), name: s(x.name), email: low(x.email) })), channels: ['crm'], readBy: {}, kind: 'portal_wait', pid: w.pid, link }); } catch (e) { n = false; }
@@ -237,9 +296,15 @@ async function inApp(w, who, step, hrs, line){
   return { id, notice: n, pushed: pu && Array.isArray(pu.to) ? pu.to : [] };
 }
 async function tick(){
-  const t = _D.now(), out = { office: [], owners: [], answered: [] };
+  const t = _D.now(), out = { office: [], owners: [], answered: [], pm: [] };
   let peek = null; await _D.kvCas(v => { peek = loadState(v); return undefined; });
-  const due = Object.keys(peek.wait).map(k => peek.wait[k]).filter(w => (+w.step < 1 && t >= officeDue(w)) || (+w.step < 2 && t >= ownersDue(w)));
+  await remind(out, Object.keys(peek.wait).map(k => peek.wait[k]), t);
+  /* PORTALREPLY: the office has a To-Do for it: a call, a text or an e-mail since then closes it (looked at every 30 minutes) */
+  for (const w of Object.keys(peek.wait).map(k => peek.wait[k]).filter(w => +w.step >= 1 && t - (Date.parse(s(w.chkAt)) || Date.parse(s(w.officeAt)) || 0) >= RECHECK_MS)) {
+    if (out.answered.indexOf(w.pid) < 0 && await _D.answeredSince(w.pid, w.since)) { await answered(w.pid, 'answered'); out.answered.push(w.pid); }
+    else await _D.kvCas(v => { const st = loadState(v), x = st.wait[w.pid]; if (!x) return undefined; x.chkAt = new Date(t).toISOString(); return st; });
+  }
+  const due = Object.keys(peek.wait).map(k => peek.wait[k]).filter(w => out.answered.indexOf(w.pid) < 0).filter(w => (+w.step < 1 && t >= officeDue(w)) || (+w.step < 2 && t >= ownersDue(w)));
   for (const w0 of due) {
     if (await _D.answeredSince(w0.pid, w0.since)) { await answered(w0.pid, 'answered in the portal'); out.answered.push(w0.pid); continue; }
     let step = '', w = null;
@@ -251,9 +316,9 @@ async function tick(){
     if (!step) continue;
     let pp = {}; try { pp = await _D.people(); } catch (e) {}
     if (step === 'office') {
-      const hrs = w.noAssign ? '(no PM or estimator)' : '24h', line = waitLine(w, hrs), todoId = 'PTWAIT_' + w.pid + '_' + sinceKey(w);
+      const hrs = w.noAssign ? '(no PM or estimator)' : w.noPm ? '(no PM)' : '24h', line = waitLine(w, hrs), todoId = 'PTWAIT_' + w.pid + '_' + sinceKey(w);
       const office = officeOf(pp);
-      let td = false; try { td = await _D.todo(todoId, line, 'Nobody on staff has answered this portal message' + (w.noAssign ? ' (the job has no PM or estimator).' : ' in 24 hours.') + ' Open the thread and answer in the portal — the Owners hear about it 24 hours from now if it is still waiting.', { kind: 'portal_wait', pid: w.pid, assignees: ['office'], prio: 'high', addedBy: 'Customer portal' }); } catch (e) { td = false; }
+      let td = false; try { td = await _D.todo(todoId, line, 'Nobody on staff has answered this portal message' + (w.noAssign ? ' (the job has no PM or estimator).' : w.noPm ? ' (the job has no PM).' : ' in 24 hours.') + ' Open the thread and answer in the portal — the Owners hear about it ' + (w.noPm && !w.noAssign ? '48' : '24') + ' hours from now if it is still waiting.', { kind: 'portal_wait', pid: s(w.jobPid || w.pid), assignees: ['office'], prio: 'high', addedBy: 'Customer portal' }); } catch (e) { td = false; }
       const ia = office.length ? await inApp(w, office, 'office', hrs, line) : { id: '', notice: false, pushed: [] };
       await _D.kvCas(v => { const st = loadState(v), x = st.wait[w.pid]; if (!x) return undefined; x.todoId = todoId; x.notes = (Array.isArray(x.notes) ? x.notes : []).concat(ia.id ? [ia.id] : []).filter((a, i, l) => typeof a === 'string' && l.indexOf(a) === i); return st; }).catch(() => {});
       out.office.push({ pid: w.pid, todo: td, to: office.map(x => x.email), notice: ia.notice, pushed: ia.pushed });
@@ -262,7 +327,7 @@ async function tick(){
       let owners = []; try { owners = await _D.owners(); } catch (e) { owners = []; }
       const ph = await phonesOf(owners), avoid = ph.want.length ? await _D.lsaCodes() : {};
       await _D.kvCas(v => { const st = loadState(v); if (!st.wait[w.pid]) return undefined;
-        ph.want.forEach(x => addPend(st, x, w.pid, arr(w.msgs), { customer: w.cust, job: w.job, po: w.po, esc: 'owners', late: hrs.replace('h', ' h'), now: true }, avoid, t)); return st; });
+        ph.want.forEach(x => addPend(st, x, w.pid, arr(w.msgs), { customer: w.cust, job: w.job, po: w.po, jobPid: w.jobPid, esc: 'owners', late: hrs.replace('h', ' h'), now: true }, avoid, t)); return st; });
       const ia = owners.length ? await inApp(w, owners, 'owners', hrs, line) : { id: '', notice: false, pushed: [] };
       await _D.kvCas(v => { const st = loadState(v), x = st.wait[w.pid]; if (!x) return undefined; x.notes = (Array.isArray(x.notes) ? x.notes : []).concat(ia.id ? [ia.id] : []).filter((a, i, l) => typeof a === 'string' && l.indexOf(a) === i); return st; }).catch(() => {});
       out.owners.push({ pid: w.pid, texted: ph.want.map(x => x.email), noPhone: ph.noPhone, notice: ia.notice, pushed: ia.pushed });
@@ -304,7 +369,7 @@ async function flush(){
     Object.keys(st.pend).forEach(k => {
       const p = st.pend[k]; if (+p.due > t) return;
       const c = st.codes[p.code]; delete st.pend[k]; if (!c) return;
-      const item = { code: c.code || p.code, ck: p.code, pid: p.pid, cust: c.cust, job: c.job, phone: c.phone, msgs: p.msgs, at, emergency: !!p.emergency, esc: p.esc || '', late: p.late || '' };
+      const item = { code: c.code || p.code, ck: p.code, pid: p.pid, cust: c.cust, job: c.job, phone: c.phone, msgs: p.msgs, at, emergency: !!p.emergency, esc: p.esc || '', late: p.late || '', lateSay: p.lateSay || '', pm: !!p.pm, nr: !!c.nr, jobPid: c.jobPid || '' };
       if (!p.emergency && qq(p.email)) { const l = arr(st.held[p.email]), same = l.find(x => (x.ck || x.code) === p.code);
         if (same) same.msgs = arr(same.msgs).concat(p.msgs).slice(-8); else l.push(item); st.held[p.email] = l.slice(-25); moved = true; return; }
       (go[p.email] = go[p.email] || { now: [], held: [] }).now.push(item);
@@ -318,9 +383,10 @@ async function flush(){
   const sentCodes = [], back = [];
   for (const e of Object.keys(go)) {
     const g = go[e]; let all = g.held.concat(g.now); if (!all.length) continue;
-    /* PMTEXTSTRICT (owner 12/22): a PM / APM / estimator / field person gets a customer's portal message in 💬 Messages + a 🔔, not a text (an emergency texts) */
-    if (await _D.team(e)) { const quietOnes = all.filter(x => !x.emergency); for (const x of quietOnes) { try { await _D.bell(e, { kind: 'a_cust', key: 'portaltext:' + x.pid + ':' + s(x.at), title: '💬 ' + s(x.cust || 'Customer') + ' wrote in the portal — ' + s(x.job), link: site() + '/?jobmsg=' + encodeURIComponent(s(x.pid)) }); } catch (er) {} }
-      out.bell = (out.bell || 0) + quietOnes.length; all = all.filter(x => x.emergency); g.held = g.held.filter(x => x.emergency); if (!all.length) continue; }
+    /* PMTEXTSTRICT (owner 12/22): a team member gets a 🔔, not a text (an emergency texts). PORTALREPLY (owner 12/23): the person who RUNS the
+       job (x.pm: its PM, or its APM when it has no PM, or who covers for them) gets a customer's portal message as a text and answers it there. */
+    if (await _D.team(e)) { const mine = x => x.emergency || x.pm, quietOnes = all.filter(x => !mine(x)); for (const x of quietOnes) { try { await _D.bell(e, { kind: 'a_cust', key: 'portaltext:' + x.pid + ':' + s(x.at), title: '💬 ' + s(x.cust || 'Customer') + ' wrote in the portal — ' + s(x.job), link: site() + '/?jobmsg=' + encodeURIComponent(s(x.jobPid || x.pid)) }); } catch (er) {} }
+      out.bell = (out.bell || 0) + quietOnes.length; all = all.filter(mine); g.held = g.held.filter(mine); if (!all.length) continue; }
     const ph2 = phone10(all[all.length - 1].phone || (peek.codes[all[0].ck || all[0].code] || {}).phone); if (ph2.length !== 10 || opt[ph2]) continue;
     const bodies = all.length === 1 ? [textOne(all[0])] : textBundle(all, !!g.held.length);
     let ok = false;
@@ -331,7 +397,7 @@ async function flush(){
     const st = loadState(v);
     sentCodes.forEach(c => { if (st.codes[c]) st.codes[c].last = at; });
     back.forEach(b => { b.all.forEach(x => { const ck = x.ck || x.code, c = st.codes[ck]; if (!c) return; const k = c.email + '|' + c.pid; const p = st.pend[k];
-      if (p) p.msgs = x.msgs.concat(p.msgs).slice(-8); else st.pend[k] = { key: k, email: c.email, pid: c.pid, code: ck, msgs: x.msgs, first: t, due: t + 120e3, emergency: x.emergency, esc: x.esc, late: x.late }; }); });
+      if (p) p.msgs = x.msgs.concat(p.msgs).slice(-8); else st.pend[k] = { key: k, email: c.email, pid: c.pid, code: ck, msgs: x.msgs, first: t, due: t + 120e3, emergency: x.emergency, esc: x.esc, late: x.late, lateSay: x.lateSay, pm: x.pm }; }); });
     return st;
   });
   return out;
@@ -344,7 +410,7 @@ function tokens(body){
   while ((m = rx.exec(s(body)))) { const c = m[3].toUpperCase(); out.push({ code: c, po: PO_RE.test(c), at: m.index + m[1].length, len: m[2].length + m[3].length }); }
   return out;
 }
-function entries(st, code){ return Object.keys(st.codes).map(k => Object.assign({ ck: k }, st.codes[k])).filter(x => x.code === code); }
+function entries(st, code){ return Object.keys(st.codes).map(k => Object.assign({ ck: k }, st.codes[k])).filter(x => x.code === code && !x.nr); }
 /* the answer = the text without the code (and the "-" / ":" right after it) */
 function answerOf(body, tk){
   const b = s(body), before = b.slice(0, tk.at).replace(/[\s\-–—:,;"'“‘(\[]+$/, ''), after = b.slice(tk.at + tk.len).replace(/^["'”’)\]\s\-–—:.,;!]+/, '');
@@ -364,7 +430,7 @@ async function claims(ph, body){
   ph = phone10(ph); let st = null; await _D.kvCas(v => { st = loadState(v); return undefined; });
   const t = _D.now();
   if (tokens(body).some(x => entries(st, x.code).some(y => open(y, t)))) return true;
-  return Object.keys(st.codes).some(c => st.codes[c].phone === ph && open(st.codes[c], t));
+  return Object.keys(st.codes).some(c => st.codes[c].phone === ph && !st.codes[c].nr && open(st.codes[c], t));
 }
 /* who = { email, name } (a staff phone, smsalert decided); o.noCode = this is the last stop for the text (nothing else took it)
    → null (not a portal reply) | { handled: true, staff, portal: 'posted' | 'refused' | 'which' | 'empty', pid, code } */
@@ -399,14 +465,14 @@ async function inbound(ph, body, who, o){
     if (!ck) {   /* the random code */
       const x = entries(st, code)[0]; ck = x.ck;
       let ok = x.phone === ph && open(x, t);
-      if (!ok && open(x, t) && email) ok = await isAssigned(x.pid);
+      if (!ok && open(x, t) && email) ok = await isAssigned(s(x.jobPid) || x.pid);
       if (!ok) { await say('GrayCo: ' + code + ' is not an open portal code for you (codes last 14 days) — nothing was sent. Answer in the CRM instead.'); return { handled: true, staff: email, portal: 'refused', code }; }
     }
     text = answerOf(body, tk);
   } else {
     if (!o.noCode) return null;
     if (tokens(body).some(x => x.at === s(body).search(/\S/))) return null;   /* it starts with some other code (a lead code, a job PO …): not ours */
-    const mine = Object.keys(st.codes).map(c => Object.assign({ ck: c }, st.codes[c])).filter(x => x.phone === ph && open(x, t) && x.last && t - Date.parse(x.last) <= NOCODE_MS)
+    const mine = Object.keys(st.codes).map(c => Object.assign({ ck: c }, st.codes[c])).filter(x => x.phone === ph && !x.nr && open(x, t) && x.last && t - Date.parse(x.last) <= NOCODE_MS)
       .sort((a, b) => Date.parse(b.last) - Date.parse(a.last));
     const one = mine.filter((x, i) => mine.findIndex(y => y.pid === x.pid) === i);
     if (!one.length) return null;
@@ -425,4 +491,4 @@ async function inbound(ph, body, who, o){
   return { handled: true, staff: email, portal: 'posted', pid: x.pid, code, msg: id };
 }
 
-module.exports = { PO_RE, STEP_MS, tick, answered, officeOf, KEY, BUNDLE_MS, CODE_MS, NOCODE_MS, CODE_RE, WHICH, _D, queue, flush, inbound, claims, tokens, answerOf, assigned, textOne, textBundle, loadState };
+module.exports = { PO_RE, STEP_MS, REMIND_MS, waiting, recheck, tick, answered, officeOf, KEY, BUNDLE_MS, CODE_MS, NOCODE_MS, CODE_RE, WHICH, _D, queue, flush, inbound, claims, tokens, answerOf, assigned, textOne, textBundle, loadState };

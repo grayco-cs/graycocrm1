@@ -39,7 +39,8 @@ const cas = k => async f => { const nv = f(kv[k] == null ? null : JSON.parse(JSO
 Object.assign(SA._D, { now: () => T, kvGet: async k => kv[k], kvCas: (k, f) => cas(k)(f), send: async (to, body, from) => { sent.push({ to, body, from }); return { ok: true }; },
   paused: async () => false, optouts: async () => ({}), consentNo: async () => false, hours: async () => null, people: async () => ({ users: W.get('users'), staff: [] }), textLog: async () => true });
 const ownersMap = () => { const m = {}; require(FN + '/_lib/owners.js').admins(W.get('users'), []).forEach(x => { m[x.email] = true; }); return m; };
-/* PMTEXTSTRICT (owner 12/22): a PM gets a 🔔, not a text. TEAM = that rule on (checked first); off = the text + code mechanics below, which the
+/* PMTEXTSTRICT (owner 12/22): a team member gets a 🔔, not a text; PORTALREPLY (owner 12/23): the PM who runs the job gets a customer's portal
+   message as a text (test_PORTALREPLY_fn.mjs). TEAM = that rule on (checked first); off = the text + code mechanics below, which the
    Owners' escalation and an answer by code still use. */
 let TEAM = true; const pbells = [];
 Object.assign(PT._D, { team: async e => TEAM && !ownersMap()[String(e).toLowerCase()], bell: async (e, o) => { pbells.push({ e, o }); return { added: [e] }; }, now: () => T, kvCas: cas('gc_portal_text'), autoOn: async () => true, lsaCodes: async () => ({}), projects: async () => W.get('projects'),
@@ -57,10 +58,11 @@ const proj = id => W.get('projects').find(p => p.id === id);
 function setJob(id, patch){ const l = W.get('projects'); const p = l.find(x => x.id === id); Object.keys(patch).forEach(k => { if (patch[k] === undefined) delete p[k]; else p[k] = patch[k]; }); W.put('projects', l); W.resetCaches(); }
 function reset(){ sent.length = 0; pushes.length = 0; plain.length = 0; }
 
-console.log('0. a customer writes in the portal → the PM gets a 🔔 and no text');
+console.log('0. a customer writes in the portal → the PM gets the text, the job\'s estimator a 🔔');
+setJob(S.pid, { estimator: 'Eli Estimator' });
 reset(); await cmsg('Is the crew coming today?'); await later(100e3);
-ok(!to(PM).length && pbells.length === 1 && /wrote in the portal/.test(pbells[0].o.title) && /jobmsg=/.test(pbells[0].o.link), 'no text to the PM; one 🔔 with a link to the job\'s messages', { sent, pbells });
-await later(30 * 60e3); ok(!to(PM).length && pbells.length === 1, 'nothing more later', pbells.length);
+ok(to(PM).length === 1 && !to(EST).length && pbells.length === 1 && pbells[0].e === 'est.sample@grayco-cs.com' && /wrote in the portal/.test(pbells[0].o.title) && /jobmsg=/.test(pbells[0].o.link), 'one text to the PM; the estimator: no text, one 🔔 with a link to the job\'s messages', { sent, pbells });
+await later(30 * 60e3); ok(to(PM).length === 1 && pbells.length === 1, 'nothing more later', pbells.length); setJob(S.pid, { estimator: undefined }); delete kv.gc_portal_text; delete kv.jm;
 TEAM = false;
 console.log('1. a customer message → the PM\'s text with a code');
 reset();

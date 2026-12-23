@@ -639,6 +639,7 @@ async function decline(event, pid, body){
   if (res.result === 'conflict') return { status: 409, out: { ok: false, error: 'This was already done — reload the page.' } };
   const T = scrubber(p), pm = pmFull(data, p), label = KINDS[r.kind] || 'Document';
   try { await core().officeTodo('portal_declined_' + id, '↩️ ' + (s(p.client) || 'The customer') + ' did not sign the ' + label.toLowerCase() + ' — ' + T(p.name), '“' + T(r.title) + '”' + (reason ? ' — their note: “' + reason + '”' : '') + '. Call them' + (pm ? ' (PM: ' + pm.name + ')' : '') + '.'); } catch (e) {}
+  if (reason) { try { await require('./_lib/portalsaid.js').said(p, '↩️ I did not sign “' + T(r.title) + '”: ' + reason, {}); } catch (e) {} }   /* patch PORTALREPLY */
   if (pm && okEmail(pm.email)) await resend({ to: pm.email, from: 'GrayCo CRM <office@grayco-cs.com>', subject: 'Not signed: ' + label + ' — ' + jobTag(p, T), area: 'area:Portal',
     html: shell(T(p.name), '<p>' + esc(s(p.client) || 'The customer') + ' chose not to sign <b>' + esc(T(r.title)) + '</b> in the portal.</p>' + (reason ? '<p>Their note: “' + esc(reason) + '”</p>' : '') + '<p>Give them a call.</p>') });
   return { status: 200, out: { ok: true } };
