@@ -231,16 +231,20 @@ async function sendPersonal(body, who, key, headers){
   const payload = { from: name + ' <' + me + '>', reply_to: me, to: to, subject: subject, html: await shellOut(html, who, body), bcc: [me], headers: { 'X-GrayCo-CRM': 'personal' } };   /* patch X9: the job's e-mail history shows it from the CRM's log, not twice */
   if (cc.length) payload.cc = cc;
   if (att.files.length) payload.attachments = att.files;
+  /* patch MSGONE: one tap = one e-mail. The page's own id (cid) goes to the e-mail service, which sends one key once */
+  const cid = /^[A-Za-z0-9]{10,40}$/.test(String(body.cid || '')) ? String(body.cid) : '';
   let data = {}, resp;
   try {
-    resp = await fetch(RESEND_URL, { method: 'POST', headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    resp = await fetch(RESEND_URL, { method: 'POST', headers: Object.assign({ 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' }, cid ? { 'Idempotency-Key': 'crm-' + cid } : {}), body: JSON.stringify(payload) });
     data = await resp.json().catch(function(){ return {}; });
   } catch (e) { return { statusCode: 502, headers, body: JSON.stringify({ error: 'The e-mail service did not answer.' }) }; }
+  if (cid && resp.status === 409) return /concurrent/i.test(String(data && data.name || '')) ? { statusCode: 409, headers, body: JSON.stringify({ busy: true, error: 'Still sending.' }) } : { statusCode: 200, headers, body: JSON.stringify({ ok: true, dup: true }) };
   if (!resp.ok) return { statusCode: resp.status, headers, body: JSON.stringify({ error: (data && data.message) || 'Send failed' }) };
-  const entry = { id: 'em_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), kind: 'personal',
+  const entry = { id: 'em_' + (cid || Date.now().toString(36) + Math.random().toString(36).slice(2, 7)), at: new Date().toISOString(), kind: 'personal',
     by: name, from: me, to: to, cc: cc, subject: subject, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300),
     pid: String(body.pid || '').slice(0, 80), customer: String(body.customer || '').slice(0, 120), about: String(body.about || '').slice(0, 40),
     attachments: att.files.map(function(f){ return f.filename; }), resendId: data && data.id || '' };
+  if (data && data.paused) entry.held = true;   /* patch MSGONE: data-entry mode held it: the thread says "Not sent" */
   let logged = false; try { logged = await logSent(entry); } catch (e) {}
   await noteEstAttachments(body, { to: to.join(', '), by: name, byEmail: me, via: 'compose', emailId: entry.id, pid: body.pid });   /* patch ESTPDF */
   return { statusCode: 200, headers, body: JSON.stringify({ ok: true, id: data && data.id, from: payload.from, logged: logged, entry: entry, paused: !!(data && data.paused) }) };   /* patch SCOPESEND: say when ⏸ data-entry mode held it */
