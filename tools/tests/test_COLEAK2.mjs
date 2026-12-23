@@ -128,7 +128,7 @@ ok('…and Conzz Carpenter now shows on Mitigation\'s lists', await A.ev(() => w
 /* the full-screen Insurance and Mitigation boards (they stay over the page, so they come last) */
 await co('mitigation');
 const boards = {};
-for (const v of ['insurance', 'mitigation']) { await go(v); t = await text(); const l = lines(t, CON); if (l.length) boards[v] = l.slice(0, 4); await shot('mit_' + v); }
+for (const v of ['insurance', 'mitigation']) { await go(v); t = await text(); const l = lines(t, CON).filter(x => !/^\W*Conzz Carpenter\W*$/.test(x)); /* he was just ticked for Mitigation above: his name belongs here now */ if (l.length) boards[v] = l.slice(0, 4); await shot('mit_' + v); }
 ok('Mitigation: the Insurance board (its insurance leads and claims) and the Mitigation board show nothing of Construction\'s', !Object.keys(boards).length, boards);
 await co('construction'); await go('insurance'); t = await text();
 ok('Construction: the Insurance board shows nothing of Mitigation\'s', !MIT.test(t), lines(t, MIT).slice(0, 4));

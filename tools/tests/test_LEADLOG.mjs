@@ -22,6 +22,7 @@ let mailAsks = 0;
 onFn('lead-mail', ({ query }) => { mailAsks++; return { ok: true, address: 'lead+x@in.grayco-cs.com', entries: MAIL[query.lead] || [] }; });
 let TX = { ready: true, paused: true }; const texts = [];
 onFn('texts', ({ query, body }) => {
+  if (query.phonetext) return { ok: true, ready: true, from: '(901) 555-0100' };
   if (query.status) return { ok: true, ready: TX.ready, paused: TX.paused, number: '(901) 555-0100' };
   if (query.send) { if (TX.paused) return { status: 409, body: { ok: false, paused: true, error: '⏸ Data-entry mode is on — no texts go out until an admin turns it off.' } }; texts.push(body); return { ok: true, id: 'SMSO_1', message: { id: 'SMSO_1' } }; }
   return { ok: true };
@@ -94,18 +95,20 @@ async function run(A, label, phone){
   c1 = await lead('LCALL1');
   ok(label + ': ✕ Not now → the plain "📞 Called from the Leads tab" entry stays as it was', (c1.activity || []).filter(a => a.type === 'call').map(a => a.text).join('|') === 'Called from the Leads tab — ✅ Answered: Wants a quote by Friday|Called from the Leads tab' && !(await A.ev(() => !!document.querySelector('#gcl-drawer .gcll-strip'))), c1.activity);
 
-  /* 💬 Text (a desktop: the page never left → the strip after a moment) */
+  /* 💬 Text → the number's menu (PHONETEXT) → Text from GrayCo number → type → Send: on the lead's notes, ✅ Contacted (TEXTLOG) */
+  TX = { ready: true, paused: false };
   await open('LTXT1');
-  await A.ev(() => document.querySelector('#gcl-drawer a[data-d="log"][data-k="text"]').click());
-  await waitFor(A, () => !!document.querySelector('#gcl-drawer .gcll-strip[data-gcll="text"]'), null, 6000);
-  const ts = await A.ev(() => (document.querySelector('#gcl-drawer .gcll-strip[data-gcll="text"]') || {}).innerText || '');
-  ok(label + ': 💬 Text → "What did you send?" box + Save', /What did you send\?/.test(ts) && /Save/.test(ts), ts);
-  await A.ev(() => document.querySelector('#gcl-drawer [data-d="lltxt"]').click()); await sleep(600);
-  ok(label + ': an empty box is not saved (no popup)', (await A.ev(() => !!document.querySelector('#gcl-drawer .gcll-strip[data-gcll="text"]'))) && !((await lead('LTXT1')).activity || []).some(a => /: "/.test(a.text)));
-  await A.page().click('#gcl-drawer [data-gcll-in="note"]'); await A.page().keyboard.type('Hi Tex, this is Wesley with GrayCo. When can we come by?');
-  await A.ev(() => document.querySelector('#gcl-drawer [data-d="lltxt"]').click()); await sleep(1500);
+  await A.ev(() => document.querySelector('#gcl-drawer a[data-d="log"][data-k="text"]').click()); await sleep(500);
+  await A.ev(() => { const b = document.querySelector('.gcpt-menu [data-pt="text"]'); if (b) b.click(); });
+  const on = await waitFor(A, () => { const b = document.querySelector('.gcpt-box'), r = b && b.querySelector('#gcpt-rec'), q = b && b.querySelector('[data-px="send"]'); return q && !q.disabled ? (r ? r.options[r.selectedIndex].text : 'none') : null; }, null, 8000);
+  ok(label + ': 💬 Text → the box opens, saving on this lead', /Lead: /.test(on || ''), on);
+  await A.page().fill('.gcpt-box #gcpt-text', 'Hi Tex, this is Wesley with GrayCo. When can we come by?');
+  await A.ev(() => document.querySelector('.gcpt-box [data-px="send"]').click()); await sleep(500);
+  await A.ev(() => { const b = document.querySelector('.gcpt-box [data-px="anyway"]'); if (b) b.click(); });   /* the test may run at night: the box asks first */
+  await waitFor(A, () => !document.querySelector('.gcpt-box'), null, 8000); await sleep(1500);
   const x1 = await lead('LTXT1'), tx = (x1.activity || []).filter(a => a.type === 'text');
-  ok(label + ': Saved — "💬 Texted from the Leads tab: "…"" with who / when; ✅ Contacted', tx.length === 1 && tx[0].text === 'Texted from the Leads tab: "Hi Tex, this is Wesley with GrayCo. When can we come by?"' && /Wesley/.test(tx[0].by) && tx[0].at && !!x1.contactedAt, tx);
+  ok(label + ': the text is on Notes & activity once, with who / when; ✅ Contacted', tx.length === 1 && tx[0].text === '💬 Text from the GrayCo number: "Hi Tex, this is Wesley with GrayCo. When can we come by?"' && /Wesley/.test(tx[0].by) && tx[0].at && !!x1.contactedAt, { tx, c: x1.contactedAt });
+  ok(label + ': …and it shows on the open lead', /When can we come by\?/.test(await drawer()));
 
   /* 🏢 Text from the GrayCo number — data-entry mode first */
   TX = { ready: true, paused: true };

@@ -231,7 +231,7 @@ function compose(ph, opts){
       if (res.message) keepMsg(res.message);
       closeBox();
       toast(res.held ? '⏰ ' + (res.say || 'Scheduled') + ' — saved on the record' : '✅ Sent from the GrayCo number — saved on the record');
-      try { W.dispatchEvent(new CustomEvent('gc-phonetext-sent', { detail: { id: res.id, pid: payload.pid, rec: payload.rec, held: !!res.held } })); } catch (e) {}
+      try { W.dispatchEvent(new CustomEvent('gc-phonetext-sent', { detail: { id: res.id, pid: payload.pid, rec: payload.rec, held: !!res.held, text: body } })); } catch (e) {}
     });
   }
   return box;

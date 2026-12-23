@@ -196800,6 +196800,11 @@ function llFetch(id, force){
     llContacted(id, list);
   }, function(){ LLG.log[id] = { at: Date.now(), list: prev }; });
 }
+/* patch TEXTLOG: a text sent from the phone-number menu (phonetext.js) → on this lead too: Notes & activity + ✅ Contacted */
+W.addEventListener('gc-phonetext-sent', function(ev){
+  var d = ev && ev.detail || {}, r = d.rec || {}; if (r.kind !== 'lead' || !s(r.id) || !s(d.text)) return;
+  try { Promise.resolve(patchLead(s(r.id), function(x){ llAct(x, '', 'text', '💬 Text from the GrayCo number: "' + s(d.text) + '"' + (d.held ? ' (scheduled)' : '')); if (!d.held) llFirst(x, nowIso()); })).then(function(){ if (UI.open === s(r.id) && D.getElementById('gcl-drawer')) openDrawer(s(r.id)); }, function(){}); } catch (e) {}
+});
 W._gcLLFetch = function(id){ llFetch(id, true); };   /* patch OWNERDEC: after ✉️ E-mail from the CRM */
 function llContacted(id, list){
   var out = arr(list).filter(function(m){ return m.dir === 'out'; }).sort(function(a, b){ return s(a.at).localeCompare(s(b.at)); });
