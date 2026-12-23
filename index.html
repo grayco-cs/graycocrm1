@@ -83771,6 +83771,16 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     }
     var SRC={ p:null, l:null };
     var PF={ sub:subHtml, inv:invHtml, eq:emHtml, wire:wireCards, act:phAct, again:phAgain, admin:function(){ return adm; }, now:fresh,
+      /* everything the page listed before it had sections (the same rules), whoever it waits on: what is not in the approval set (a bill with the job's PM, on a finished job …) is still listed */
+      rest:function(){
+        fresh(); var o=[], J={}; projects.forEach(function(p){ if(p) J[p.id]=p; });
+        function ls(k){ try{ var v=JSON.parse(localStorage.getItem(k)||'[]'); return Array.isArray(v)?v:[]; }catch(e){ return []; } }
+        ls('gc_sub_approvals').forEach(function(a){ if(a&&a.status==='pending_pm'&&(adm||a.pmName===mn)) o.push({k:'sub',ids:[a.invId,a.id],pid:a.pid,pm:a.pmName,t:a.sub||a.desc,at:a.createdAt}); });
+        invoices.forEach(function(iv){ if(!iv||iv.type!=='client') return; var st=(iv.status||'').toLowerCase(); if(st!=='draft'&&st!=='pending'&&st!=='pm_review') return; var j=J[iv.pid]; if(j&&(adm||j.pm===mn)) o.push({k:'inv',ids:[iv.id],pid:iv.pid,pm:j.pm,t:iv.desc||'Invoice',at:iv.createdAt||iv.date}); });
+        ls('gc_email_queue').forEach(function(e){ if(e&&e.status==='pending'&&(adm||(e.pid&&J[e.pid]&&J[e.pid].pm===mn))) o.push({k:'eq',ids:[e.id],pid:e.pid,pm:(J[e.pid]||{}).pm,t:e.subject,at:e.createdAt||e.at}); });
+        try{ (window._gcExpenseApprovalsFor?window._gcExpenseApprovalsFor():[]).forEach(function(b){ if(b) o.push({k:'exp',ids:[b.expId,b.id],pid:b.jobId||b.pid,pm:b.pm,t:b.vendor||b.desc,at:b.enteredAt||b.createdAt}); }); }catch(e){}
+        return o;
+      },
       expAll:function(box){ box.innerHTML='<button id="_paExp" type="button"></button>'; wireCards(box); },
       src:{
         count:function(){ fresh(); if(SRC.p!==projects){ SRC.p=projects; SRC.l=unsourced(); } return { n:SRC.l.length, key:SRC.l.slice(0,26).map(function(p){ return p.id; }).join('|')+'|'+SRC.l.length }; },
@@ -346850,9 +346860,15 @@ function build(set, sg){
   function secOf(name, gs){ return arr(gs).map(function(g){ return { id: name + ':' + g.type, type: g.type, label: g.label, rows: g.rows.map(row) }; }); }
   var m = { sig: sg, by: by, set: set, only: secOf('only', X.only), shared: secOf('shared', X.shared), over: null, away: null };
   if (X.overLine) m.over = { id: 'over', label: X.overLine, one: true, rows: X.over.map(function(c){ return row(Object.assign({}, c, { key: 'o~' + c.key, id: c.key })); }) };
-  if (arr(X.away).length) m.away = { id: 'away', label: 'With the job’s PM or the office', rows: X.away.map(function(c){ return row(Object.assign({}, c, { key: 'w~' + c.key, id: c.key })); }) };
+  /* still waiting but not in this person's count (with the job's PM or the office, on a finished job …): never dropped, in one closed group at the end */
+  var have = {}; [m.only, m.shared, m.over ? [m.over] : []].forEach(function(l){ l.forEach(function(g){ g.rows.forEach(function(r){ have[nid(r.id)] = 1; }); }); });
+  var aw = arr(X.away).filter(function(c){ return !have[nid(c.key)]; }); aw.forEach(function(c){ have[nid(c.key)] = 1; });
+  try { arr(P && P.F.rest && P.F.rest()).forEach(function(x){ var ids = x.ids.map(s).filter(Boolean); if (!ids.length || ids.some(function(i){ return have[nid(x.k + ':' + i)]; })) return; ids.forEach(function(i){ have[nid(x.k + ':' + i)] = 1; });
+    aw.push({ key: x.k + ':' + ids[0], kind: '', title: s(x.t), pid: s(x.pid), pm: s(x.pm), since: +x.at || Date.parse(x.at || '') || 0 }); }); } catch (e) { warn(e); }
+  if (aw.length) m.away = { id: 'away', label: 'Also waiting — with the PM or office, or a finished job', rows: aw.map(function(c){ return row(Object.assign({}, c, { key: 'w~' + c.key, id: c.key })); }) };
   return m;
 }
+function nid(i){ return s(i).replace(/^(sub|exp|eq|inv):(?:expId|invId):/, '$1:'); }
 function count(gs){ return gs.reduce(function(n, g){ return n + g.rows.length; }, 0); }
 
 /* ── records by id, made once per change ── */

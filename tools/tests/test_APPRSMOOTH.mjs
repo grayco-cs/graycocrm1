@@ -23,7 +23,7 @@ const SHOTS = process.env.SHOTS || '';
 const build = path.resolve(process.argv[2] || '.');
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 1200) : '')); } };
-function baseRef(){ try { const c = execFileSync('git', ['-C', ROOT, 'log', '-n1', '--diff-filter=A', '--format=%H', '--', 'tools/patch_APPRSMOOTH.py'], { encoding: 'utf8' }).trim(); if (c) return c + '^'; } catch (e) {} return 'HEAD'; }
+function baseRef(){ if (process.env.GC_BASE_REF) return process.env.GC_BASE_REF; /* a named version to compare with (a repository without the old history) */ try { const c = execFileSync('git', ['-C', ROOT, 'log', '-n1', '--diff-filter=A', '--format=%H', '--', 'tools/patch_APPRSMOOTH.py'], { encoding: 'utf8' }).trim(); if (c) return c + '^'; } catch (e) {} return 'HEAD'; }
 
 /* ── A. node ── */
 console.log('A. node');
@@ -135,7 +135,7 @@ const PAGE = `[...document.body.children].filter(k => k.getAttribute && k.getAtt
 function baseBuild(){
   const ref = baseRef();
   const html = execFileSync('git', ['-C', ROOT, 'show', ref + ':index.html'], { encoding: 'utf8', maxBuffer: 256 << 20 });
-  if (/__GC_PATCH_APPRSMOOTH__/.test(html)) return null;
+  if (!process.env.GC_BASE_REF && /__GC_PATCH_APPRSMOOTH__/.test(html)) return null;
   const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'apprsmooth-base-'));
   for (const n of fs.readdirSync(build)) { if (n === 'index.html' || n === '.git') continue; fs.symlinkSync(path.join(build, n), path.join(dir, n)); }
   fs.writeFileSync(path.join(dir, 'index.html'), html);
@@ -251,6 +251,7 @@ try {
       console.log('D. answer in place');
       const d0 = c.dialogs.length;
       await c.ev(() => { window.__asEmpty = []; const f = () => { const pg = document.querySelector('body > [data-gc-ap2="green"]'); if (pg && !pg.querySelector('._ap2Card')) window.__asEmpty.push(Math.round(performance.now())); if (!window.__asStop) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+      await c.page().locator('._ap2Card[data-id="appr_web_A1"] ._ap2Yes').first().scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);   /* where the person is when they tap (the card can be further down in its group) */
       const y0 = await c.ev(sel => { const p = eval(sel); return { st: p.scrollTop, next: Math.round(p.querySelector('._ap2Card[data-id="appr_t4"], ._ap2Card:nth-of-type(2)').getBoundingClientRect().top) }; }, PAGE);
       await tap(c, '._ap2Card[data-id="appr_web_A1"] ._ap2Yes');
       await sleep(250);

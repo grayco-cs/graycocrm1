@@ -49,9 +49,15 @@ function build(set, sg){
   function secOf(name, gs){ return arr(gs).map(function(g){ return { id: name + ':' + g.type, type: g.type, label: g.label, rows: g.rows.map(row) }; }); }
   var m = { sig: sg, by: by, set: set, only: secOf('only', X.only), shared: secOf('shared', X.shared), over: null, away: null };
   if (X.overLine) m.over = { id: 'over', label: X.overLine, one: true, rows: X.over.map(function(c){ return row(Object.assign({}, c, { key: 'o~' + c.key, id: c.key })); }) };
-  if (arr(X.away).length) m.away = { id: 'away', label: 'With the job’s PM or the office', rows: X.away.map(function(c){ return row(Object.assign({}, c, { key: 'w~' + c.key, id: c.key })); }) };
+  /* still waiting but not in this person's count (with the job's PM or the office, on a finished job …): never dropped, in one closed group at the end */
+  var have = {}; [m.only, m.shared, m.over ? [m.over] : []].forEach(function(l){ l.forEach(function(g){ g.rows.forEach(function(r){ have[nid(r.id)] = 1; }); }); });
+  var aw = arr(X.away).filter(function(c){ return !have[nid(c.key)]; }); aw.forEach(function(c){ have[nid(c.key)] = 1; });
+  try { arr(P && P.F.rest && P.F.rest()).forEach(function(x){ var ids = x.ids.map(s).filter(Boolean); if (!ids.length || ids.some(function(i){ return have[nid(x.k + ':' + i)]; })) return; ids.forEach(function(i){ have[nid(x.k + ':' + i)] = 1; });
+    aw.push({ key: x.k + ':' + ids[0], kind: '', title: s(x.t), pid: s(x.pid), pm: s(x.pm), since: +x.at || Date.parse(x.at || '') || 0 }); }); } catch (e) { warn(e); }
+  if (aw.length) m.away = { id: 'away', label: 'Also waiting — with the PM or office, or a finished job', rows: aw.map(function(c){ return row(Object.assign({}, c, { key: 'w~' + c.key, id: c.key })); }) };
   return m;
 }
+function nid(i){ return s(i).replace(/^(sub|exp|eq|inv):(?:expId|invId):/, '$1:'); }
 function count(gs){ return gs.reduce(function(n, g){ return n + g.rows.length; }, 0); }
 
 /* ── records by id, made once per change ── */

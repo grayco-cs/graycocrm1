@@ -131,6 +131,16 @@ HANDOFF = """    /* patch APPRPHONESEC: the cards and their buttons as functions
     function phAgain(){ try{ if(window._gcApprovalSetFresh) window._gcApprovalSetFresh(); }catch(e){} render(); }
 """ + fns + """    var SRC={ p:null, l:null };
     var PF={ sub:subHtml, inv:invHtml, eq:emHtml, wire:wireCards, act:phAct, again:phAgain, admin:function(){ return adm; }, now:fresh,
+      /* everything the page listed before it had sections (the same rules), whoever it waits on: what is not in the approval set (a bill with the job's PM, on a finished job \u2026) is still listed */
+      rest:function(){
+        fresh(); var o=[], J={}; projects.forEach(function(p){ if(p) J[p.id]=p; });
+        function ls(k){ try{ var v=JSON.parse(localStorage.getItem(k)||'[]'); return Array.isArray(v)?v:[]; }catch(e){ return []; } }
+        ls('gc_sub_approvals').forEach(function(a){ if(a&&a.status==='pending_pm'&&(adm||a.pmName===mn)) o.push({k:'sub',ids:[a.invId,a.id],pid:a.pid,pm:a.pmName,t:a.sub||a.desc,at:a.createdAt}); });
+        invoices.forEach(function(iv){ if(!iv||iv.type!=='client') return; var st=(iv.status||'').toLowerCase(); if(st!=='draft'&&st!=='pending'&&st!=='pm_review') return; var j=J[iv.pid]; if(j&&(adm||j.pm===mn)) o.push({k:'inv',ids:[iv.id],pid:iv.pid,pm:j.pm,t:iv.desc||'Invoice',at:iv.createdAt||iv.date}); });
+        ls('gc_email_queue').forEach(function(e){ if(e&&e.status==='pending'&&(adm||(e.pid&&J[e.pid]&&J[e.pid].pm===mn))) o.push({k:'eq',ids:[e.id],pid:e.pid,pm:(J[e.pid]||{}).pm,t:e.subject,at:e.createdAt||e.at}); });
+        try{ (window._gcExpenseApprovalsFor?window._gcExpenseApprovalsFor():[]).forEach(function(b){ if(b) o.push({k:'exp',ids:[b.expId,b.id],pid:b.jobId||b.pid,pm:b.pm,t:b.vendor||b.desc,at:b.enteredAt||b.createdAt}); }); }catch(e){}
+        return o;
+      },
       expAll:function(box){ box.innerHTML='<button id="_paExp" type="button"></button>'; wireCards(box); },
       src:{
         count:function(){ fresh(); if(SRC.p!==projects){ SRC.p=projects; SRC.l=unsourced(); } return { n:SRC.l.length, key:SRC.l.slice(0,26).map(function(p){ return p.id; }).join('|')+'|'+SRC.l.length }; },

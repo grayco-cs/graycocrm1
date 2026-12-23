@@ -36,7 +36,7 @@ function seed(o){
   const users = [{ id: 'u1', name: AN, email: ADM, role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: PMN, email: PMM, role: 'Project Manager', payType: 'salary', active: true }];
   for (let i = 0; i < (o.staff || 0); i++) users.push({ id: 'us' + i, name: 'Demo Staff ' + i, email: 'staff' + i + '@example.com', role: 'Crew', active: true });
   H.cset('users', users);
-  const projects = []; for (let i = 0; i < o.jobs; i++) projects.push({ id: 'P' + i, name: 'Demo Job ' + i, client: 'Sample Customer ' + i, address: (100 + i) + ' Example St', autoPO: 'T' + (1000 + i), pm: i % 3 === 2 ? PMN : AN, status: 'Active', commissionSource: i % 5 === 4 ? '' : 'company', createdAt: ago(900), updatedAt: ago(50) });
+  const projects = []; for (let i = 0; i < o.jobs; i++) projects.push({ id: 'P' + i, name: 'Demo Job ' + i, client: 'Sample Customer ' + i, address: (100 + i) + ' Example St', autoPO: 'T' + (1000 + i), pm: i % 3 === 2 ? PMN : AN, status: i === 11 ? 'Complete' : 'Active', ...(i % 5 === 4 ? {} : { commissionSource: 'company' }) /* no source yet = no field */, createdAt: ago(900), updatedAt: ago(50) });
   H.cset('projects', projects);
   const Q = []; KQ.forEach(([k, t]) => { for (let i = 0; i < (o.q || 0); i++) { const n = (i * 3) % o.jobs; Q.push(q('appr_' + k + '_' + i, k, n, { title: t + ' ' + i + ' — Demo Job ' + n })); } });
   for (let i = 0; i < (o.hist || 0); i++) Q.push(q('appr_old_' + i, 'weekly_update', i % o.jobs, { status: 'sent', sentAt: ago(300) }));
@@ -85,6 +85,14 @@ if (want('phone')) {
     const desk = await c.ev(() => { const o = {}; const set = window._gcApprovalCurrent(); return Object.keys(set.groups).reduce((a, k) => a + set.groups[k].length, 0); }); ok(desk === r.total, 'the set itself adds up', desk);
     const setup = r.g.find(x => x.id === 'setup:src'); ok(setup && !setup.open && r.src === 0 && r.g[r.g.length - 1].id === 'setup:src', '"Jobs still need a source" is a closed group at the very bottom', setup);
     ok(r.over <= 1, 'nothing sticks out sideways', r.over);
+    /* what the page listed before (every waiting bill, expense, invoice, whoever has it) is still on it: open every group and look */
+    const aw = r.g.find(x => x.id === 'away'); ok(aw && !aw.open && aw.n === 4, 'the PM\'s bills (one on a finished job) are in one closed group at the end, outside the count', aw);
+    const miss = await c.ev(async p => { const o = eval(p), Z = t => new Promise(r => setTimeout(r, t)), st = window._gcApprPhoneSec; const was = [...o.querySelectorAll('.aps-gh[aria-expanded="true"]')].length;
+      const ids = new Set(), look = () => o.querySelectorAll('[data-aps-c]').forEach(e => { const b = e.querySelector('[data-sub]'); ids.add((e.getAttribute('data-aps-c') || '').replace(/^(\w+):(?:expId|invId):/, '$1:')); if (b) ids.add('sub:' + b.getAttribute('data-sub')); });
+      for (let k = 0; k < 40; k++) { const h = [...o.querySelectorAll('.aps-gh[aria-expanded="false"]')].find(x => !x.closest('[data-aps-g^="setup"]')), m = [...o.querySelectorAll('[data-aps-more]')].find(b => b.getClientRects().length); if (!h && !m) break; (h || m).click(); await Z(150); } look();
+      for (const h of [...o.querySelectorAll('.aps-gh[aria-expanded="true"]')]) h.click(); await Z(200); o.scrollTop = 0;
+      const L = k => JSON.parse(localStorage.getItem(k) || '[]'), want = L('gc_sub_approvals').filter(a => a.status === 'pending_pm').map(a => 'sub:' + a.invId).concat(L('gc_expense_approvals').filter(a => /^(pending_pm|escalated)$/.test(a.status)).map(a => 'exp:' + a.expId), window._crm.invoices.filter(i => i.type === 'client' && /^(draft|pending|pm_review)$/.test(i.status || '')).map(i => 'inv:' + i.id));
+      return { want: want.length, seen: ids.size, was, miss: want.filter(x => !ids.has(x)) }; }, PG); ok(miss.want >= 17 && !miss.miss.length, 'every bill, expense and invoice still waiting can be found on the page (' + miss.want + ')', miss);
     /* a chip opens its group and scrolls to it */
     ok(await tap(c, '[data-aps-chip="bills"]'), 'the "Bills & receipts" chip can be tapped'); await sleep(700); r = await read(c); let b = r.g.find(x => /:bills$/.test(x.id));
     ok(b.open && b.cards === Math.min(20, b.n) && b.y > 0 && b.y < 420, 'the chip opens that group and brings it up', b); await shot(c, 'after_phone_open');
@@ -118,7 +126,8 @@ if (want('phone')) {
     /* setup: the source list still works */
     await tap(c, '[data-aps-g="setup:src"] .aps-gh'); await sleep(600); const so = await c.ev(p => { const s = eval(p).querySelectorAll('[data-srcpid]'); if (s[0]) s[0].dispatchEvent(new Event('pointerdown', { bubbles: true })); return [s.length, s[0] && s[0].options.length]; }, PG); await shot(c, 'after_phone_setup');
     ok(so[0] === 8 && so[1] >= 3, 'the source list opens with its pull-downs', so); const pid = await c.ev(p => { const s = eval(p).querySelector('[data-srcpid]'); s.value = '__grayco__'; s.onchange ? s.onchange() : s.dispatchEvent(new Event('change', { bubbles: true })); return s.getAttribute('data-srcpid'); }, PG); await sleep(1500);
-    const sv = await H.waitFor(c, i => (window._crm.projects.find(p => p.id === i) || {}).commissionSource === 'company', pid, 12000); ok(sv, 'and setting one saves it', await c.ev(i => { const p = window._crm.projects.find(p => p.id === i) || {}, s = document.querySelector('[data-srcpid="' + i + '"]'); return [i, p.commissionSource, p.leadSource, p.updatedAt, s && s.disabled, typeof window._setProjects]; }, pid));
+    /* the stored job: with or without this patch the list on the screen can lose commissionSource again a second later (the lead-credit rules), the stored one is right */
+    const sv = await H.waitFor(c, async i => ((await window.idbGet('projects') || []).find(p => p.id === i) || {}).commissionSource === 'company', pid, 12000); ok(sv, 'and setting one is stored on the job', await c.ev(i => { const p = window._crm.projects.find(p => p.id === i) || {}, s = document.querySelector('[data-srcpid="' + i + '"]'); return [i, p.commissionSource, p.leadSource, p.updatedAt, s && s.disabled, typeof window._setProjects]; }, pid));
     /* closed and opened again: what was open stays open */
     await tap(c, '#gc-fh-tabs button[data-t="home"]'); await sleep(1500); await openPage(c); r = await read(c); ok(r.g.find(x => /:bills$/.test(x.id)).open && r.g.some(x => !x.open), 'back on the page: what was opened is still open, the rest closed', r.g);
     ok(!c.dialogs.length, 'no pop-up dialog the whole time', c.dialogs); ok(!c.errs.length, 'no page errors', c.errs.slice(0, 3));
@@ -131,8 +140,9 @@ if (want('few') && !BASE) {
 }
 if (want('pm') && !BASE) {
   console.log('D. a PM on a phone'); seed(MOST); const c = await phone(PMM, 3); OPEN.push(c); await openPage(c); const r = await read(c); console.log('    ' + JSON.stringify(r)); await shot(c, 'after_phone_pm');
-  ok(r.secs.length >= 1 && r.sum === r.total && r.total >= 4 && !r.g.some(x => x.id === 'setup:src'), 'his own approvals in the same sections; no source list (admins and the office only)', r);
-  const s = await c.ev(p => [...eval(p).querySelectorAll('[data-aps-c^="sub:"]')].map(e => e.innerText.replace(/\s+/g, ' ')), PG); ok(s.length === 4 && s.every(x => /Other Sub/.test(x)), 'only his own bills', s); await c.close(); OPEN.pop();
+  ok(r.secs.length >= 1 && r.sum === r.total && r.total >= 3 && (r.g.find(x => x.id === 'away') || {}).n === 1 && !r.g.some(x => x.id === 'setup:src'), 'his own approvals in the same sections; no source list (admins and the office only)', r);
+  await tap(c, '[data-aps-g="away"] .aps-gh'); await sleep(700);   /* his 4th bill: its job is finished */
+  const s = await c.ev(p => [...eval(p).querySelectorAll('[data-sub]')].map(e => e.innerText.replace(/\s+/g, ' ')), PG); ok(s.length === 4 && s.every(x => /Other Sub/.test(x)), 'only his own bills', s); await c.close(); OPEN.pop();
 }
 if (want('desk') && !BASE) {
   console.log('E. the computer'); seed(MOST); const c = await H.computer('desk', { build, viewport: { width: 1360, height: 900 } }); OPEN.push(c); await H.signIn(c, ADM, 60000); await H.waitFor(c, () => { const s = window._gcApprovalCurrent && window._gcApprovalCurrent(); return s && s.total >= 30; }, null, 90000); await sleep(5000);
