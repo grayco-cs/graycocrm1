@@ -112,6 +112,7 @@ try {
   await shot(A, 'jobinfo_01_job_page');
 
   // ── progress → active ──
+  await A.ev(() => window._gcxPatchJob('PB', { clientEmail: 'outdoor@example.com' }, 'test'));   /* CONTACTGATE: a job needs a phone or e-mail to go Active */
   await tap(A, '#_gcJobDash .gcfp-grid [data-fn="progress"]');
   await H.waitFor(A, () => !!document.getElementById('_fpSave'), null, 8000);
   await tap(A, '._fpQuick[data-v="25"]'); await sleep(200);
