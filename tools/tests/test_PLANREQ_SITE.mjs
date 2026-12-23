@@ -188,6 +188,7 @@ await A.waitForSelector('[data-vis-toggle]');
 await A.click('[data-vis-toggle="private"]');
 ok('3 🌐 Public ⇄ — one click makes it 🔒 Private', !!(await waitFor(() => rowOf('jobs/j_np').visibility === 'private')) && !!(await A.waitForSelector('[data-vis-toggle="public"]', { timeout: 8000 }).catch(() => null)));
 await A.click('[data-vis-toggle="public"]');
+await A.locator('[data-ask-yes]').first().click({ timeout: 6000 }).catch(() => {});   /* SUBUX: asked on the page */
 ok('3 🔒 Private ⇄ — one click (it asks first) makes it 🌐 Public again', !!(await waitFor(() => rowOf('jobs/j_np').visibility === 'public')));
 const acc = await A.getAttribute('[data-plans="file"]', 'accept');
 ok('3 the upload takes every common type (Word, Excel, PowerPoint, text, pictures, DWG, ZIP)', ['.docx', '.xlsx', '.pptx', '.txt', '.csv', '.heic', '.dwg', '.zip', '.pdf'].every(x => acc.indexOf(x) > -1), acc);
