@@ -20,8 +20,10 @@ rep("    row('Deleted records', 'What anyone deleted (documents, customers, esti
 rep("You can restore it with 💎 → Recover jobs; its bid posting", "You can restore it in ⚙ Admin → Data → Recently deleted; its bid posting")
 # the delete lists let go of what a person brought back
 rep("/* JOBBTNS */ function saveCL(){", """/* patch DELLIST: a record a person brought back (CL is later than its mark) leaves the shared map; every other mark stays */
-function letGo(o){ try{ for(var k in CL){ if(k in o && !dead(k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)) && ts(o[k]) <= ts(CL[k])) delete o[k]; } }catch(e){} return o; }
+function akas(k){ var i = k.indexOf(':'), t = k.slice(0, i), o = [k]; for(var a in ALIAS){ if(ALIAS[a] === t) o.push(a + k.slice(i)); } return o; }   /* an invoice is marked under both names of its list */
+function letGo(o){ try{ for(var k in CL){ if(dead(k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1))) continue; akas(k).forEach(function(q){ if(q in o && ts(o[q]) <= ts(CL[k])) delete o[q]; }); } }catch(e){} return o; }
 /* JOBBTNS */ function saveCL(){""")
+rep("(k in M) && !dead(k.slice(0,i), k.slice(i+1))) o.push(k); }", "(k in M) && !dead(k.slice(0,i), k.slice(i+1))) o.push.apply(o, akas(k)); }   /* DELLIST: both names of the invoice list */")
 rep("""    var out = Object.assign({}, (c && typeof c==='object' && !Array.isArray(c)) ? c : {}, M);
     if(JSON.stringify(out) !== JSON.stringify(c)) await postRow(TK, out);""",
 """    var out = letGo(Object.assign({}, (c && typeof c==='object' && !Array.isArray(c)) ? c : {}, M));   /* DELLIST */

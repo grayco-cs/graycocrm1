@@ -136110,13 +136110,14 @@ function deadIds(type){
 }
 function effective(){ if(effCacheV === mver && effCache) return effCache; var o = {}; for(var k in M){ var i = k.indexOf(':'); if(dead(k.slice(0,i), k.slice(i+1))) o[k] = M[k]; } effCache = o; effCacheV = mver; return o; }
 /* patch DELLIST: a record a person brought back (CL is later than its mark) leaves the shared map; every other mark stays */
-function letGo(o){ try{ for(var k in CL){ if(k in o && !dead(k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1)) && ts(o[k]) <= ts(CL[k])) delete o[k]; } }catch(e){} return o; }
+function akas(k){ var i = k.indexOf(':'), t = k.slice(0, i), o = [k]; for(var a in ALIAS){ if(ALIAS[a] === t) o.push(a + k.slice(i)); } return o; }   /* an invoice is marked under both names of its list */
+function letGo(o){ try{ for(var k in CL){ if(dead(k.slice(0, k.indexOf(':')), k.slice(k.indexOf(':') + 1))) continue; akas(k).forEach(function(q){ if(q in o && ts(o[q]) <= ts(CL[k])) delete o[q]; }); } }catch(e){} return o; }
 /* JOBBTNS */ function saveCL(){ try{ var cs = JSON.stringify(CL); if(lsWrite(CK, cs)) lsRaw[CK] = cs; if(window.idbSet) window.idbSet(CK, Object.assign({}, CL)); }catch(e){} }   /* the “brought back” marks learnt from the cloud survive a reload */
 window._gcxDead = dead;
 window._gcxDeadIds = deadIds;
 /* LDEL: the marks a person lifted on purpose (Restore, a backup import) and nobody set again since */
 var clearedCache = null, clearedV = -1;
-window._gcxClearedKeys = function(){ if(clearedV === mver && clearedCache) return clearedCache; var o = []; for(var k in CL){ var i = k.indexOf(':'); if(i > 0 && (k in M) && !dead(k.slice(0,i), k.slice(i+1))) o.push(k); } clearedCache = o; clearedV = mver; return o; };
+window._gcxClearedKeys = function(){ if(clearedV === mver && clearedCache) return clearedCache; var o = []; for(var k in CL){ var i = k.indexOf(':'); if(i > 0 && (k in M) && !dead(k.slice(0,i), k.slice(i+1))) o.push.apply(o, akas(k)); }   /* DELLIST: both names of the invoice list */ clearedCache = o; clearedV = mver; return o; };
 window._gcxTombstones = function(){ return { marked:Object.keys(M).length, live:Object.keys(effective()).length, broughtBack:Object.keys(CL).length }; };
 
 var lsRaw = {};
