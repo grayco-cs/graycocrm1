@@ -198,13 +198,13 @@ const emailed = () => ({ id: 'LI-mail-1', title: 'Website lead — Google LSA ca
   Object.assign(SA._D, { now: () => Date.parse('2026-10-29T15:00:00Z'), kvGet: async k => k === 'gc_lead_inbox' ? [] : skv[k], kvCas: async (k, f) => { if (k === 'gc_lead_inbox') return { ok: true }; const nv = f(skv[k] == null ? null : clone(skv[k])); if (nv !== undefined) skv[k] = nv; return { ok: true }; },
     send: async (to, body) => { sent.push({ to, body }); return { ok: true }; }, paused: async () => false, optouts: async () => ({}), consentNo: async () => false, hours: async () => null,
     people: async () => ({ users: USERS, staff: [] }), vetTodo: async () => true, textLog: async () => true, lsaVerified: async () => true, jobs: async () => ({ projects: [], gc_deleted_projects: [] }), postReply: async m => ({ id: m.id }) });
-  await SA.leads([{ id: 'LSAX', key: 'LSAX', title: 'Roof', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSAX: { id: 'LSAX', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaDurSec: 134, lsaJob: 'Roofer — roof repair' } } }, () => false);
+  await SA.leads([{ id: 'LSAX', key: 'LSAX', assigneeEmail: 'wjohnson@grayco-cs.com', title: 'Roof', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSAX: { id: 'LSAX', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaDurSec: 134, lsaJob: 'Roofer — roof repair' } } }, () => false);
   const wb = (sent.find(x => x.to === '9015550002') || {}).body || '';
   /* BEFORE→AFTER: LSAREC capped this text at 300 characters → LEADINFO (_lib/leadinfo.js MAX) lets a lead text run to 3 SMS segments
      (459) so the source / facts and "Listen / read all: <the lead>" fit; the number, length and job type are still checked */
   ok(/from \(901\) 555-0211 Pat Smith \(2m 14s call, Roofer — roof repair\)/.test(wb) && /Listen \/ read all: crm\.test\/#leads&lead=LSAX/.test(wb) && wb.length <= require(path.join(WT, 'netlify/functions/_lib/leadinfo.js')).MAX, 'the Google LSA lead text to Wesley has the number, length and job type (≤ 3 segments, LEADINFO)', wb);
   sent.length = 0;
-  await SA.leads([{ id: 'LSAY', key: 'LSAY', title: 'Roof', source: 'Google LSA', contact: { name: 'Jo Doe', phone: '(901) 555-0212' } }], { LSAY: { id: 'LSAY', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false);
+  await SA.leads([{ id: 'LSAY', key: 'LSAY', assigneeEmail: 'wjohnson@grayco-cs.com', title: 'Roof', source: 'Google LSA', contact: { name: 'Jo Doe', phone: '(901) 555-0212' } }], { LSAY: { id: 'LSAY', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false);
   const wb2 = (sent.find(x => x.to === '9015550002') || {}).body || '';
   ok(/from \(901\) 555-0212 Jo Doe[. ]/.test(wb2) && !/call,/.test(wb2), 'no Google details → the text is as before', wb2);
 
