@@ -3847,7 +3847,7 @@ W.setInterval = function(fn, ms){
      that moment is on a dead socket — it is cancelled and asked again at once (the RESUME catch-up pull then finds the
      network working instead of waiting behind a hung read);
    • a WRITE is never repeated here (a send / text / e-mail must not go twice): it starts at once (no queue) and has a long
-     limit that grows with its size (20 s + 1 s per 25 KB; a function 30 s, a server function 60 s); past it, it fails like
+     limit that grows with its size (20 s + 1 s per 25 KB, from 50 KB on 1 s per 6 KB; a function 30 s, a server function 60 s); past it, it fails like
      a dropped connection and the app's own save queue sends it again ("Saved on phone, will send");
    • sign-in (/auth/v1), keepalive beacons, requests that are not ours and Request objects: untouched.
    window.__gcNet.stuck() — the network is not answering (offline, a read waiting > 5 s, or reads failing with none
@@ -3909,7 +3909,7 @@ function classify(input, init){
     o.tmo = kind === 'rest' ? [8000, 10000, 15000] : kind === 'file' ? [15000, 30000] : [12000, 20000];
   } else {
     var n = 0; try { var b = init && init.body; n = typeof b === 'string' ? b.length : (b && (b.size || b.byteLength)) || 0; } catch (e) {}
-    o.tmo = [kind === 'fn' ? 30000 + n / 25 : kind === 'edge' ? 60000 + n / 25 : 20000 + n / 25];
+    o.tmo = [kind === 'fn' ? 30000 + n / 25 : kind === 'edge' ? 60000 + n / 25 : n < 50000 ? 20000 + n / 25 : Math.min(300000, 20000 + n / 6)];   /* patch BIGSAVE: a big list on one bar */
   }
   return o;
 }

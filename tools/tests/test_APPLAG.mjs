@@ -93,9 +93,33 @@ function downBytes(u, m){
   const val = /value|\*/.test(u.searchParams.get('select') || '*');
   return 200 + rows.reduce((a, r) => a + 70 + r.key.length + (val ? JSON.stringify(r.value).length : 0), 0);
 }
-const pools = { up: [], down: [] };
-const tick = setInterval(() => { for (const k of ['up', 'down']) { const P = pools[k]; if (!P.length) continue; const share = KBPS * 1000 / 8 * 0.05 / P.length; for (const x of P.slice()) { x.rem -= share; if (x.rem <= 0) { P.splice(P.indexOf(x), 1); x.done(); } } } }, 50);
-const xfer = (k, n) => new Promise(res => pools[k].push({ rem: n, done: res }));
+/* The line itself is in the page, under every layer of the app: the answer's start comes first and its body trickles in, and a
+   request the app cancels stops using the line — as on a real phone. (Before 12/23 the whole answer was held back here and a
+   cancelled one kept downloading: every list over ~400 KB missed the 8 s "answer must start" limit, forever.) */
+const LINE = `(() => {
+  try { if (sessionStorage.getItem('__line') !== '1') return; } catch (e) { return; }
+  const KBPS = ${KBPS}, LAT = ${LAT}, HOST = ${JSON.stringify('@@HOST')}, nf = window.fetch, sT = window.setTimeout, sI = window.setInterval, RS = window.ReadableStream, RP = window.Response;
+  const pools = { up: [], down: [] }, stat = window.__line = { down: 0, up: 0, cancelled: 0, big: {} };
+  sI.call(window, () => { for (const k of ['up', 'down']) { const P = pools[k]; if (!P.length) continue; const share = KBPS * 1000 / 8 * 0.05 / P.length; for (const x of P.slice()) { x.rem -= share; if (x.rem <= 0) { P.splice(P.indexOf(x), 1); x.res(); } } } }, 50);
+  const gone = () => { try { return new DOMException('The operation was aborted.', 'AbortError'); } catch (e) { return new Error('aborted'); } };
+  const xfer = (k, n, sig) => new Promise((res, rej) => { if (sig && sig.aborted) return rej(gone()); stat[k] += n; const x = { rem: n, res }; pools[k].push(x); if (sig) sig.addEventListener('abort', () => { const i = pools[k].indexOf(x); if (i >= 0) { pools[k].splice(i, 1); stat.cancelled++; rej(gone()); } }, { once: true }); });
+  const wait = (ms, sig) => new Promise((res, rej) => { if (sig && sig.aborted) return rej(gone()); sT.call(window, res, ms); if (sig) sig.addEventListener('abort', () => rej(gone()), { once: true }); });
+  window.fetch = async function (i, init) {
+    let u; try { u = new URL(typeof i === 'string' ? i : (i && i.url) || String(i), location.href); } catch (e) { return nf.call(window, i, init); }
+    if (u.host !== HOST) return nf.call(window, i, init);
+    const sig = init && init.signal, body = init && init.body;
+    await wait(LAT / 2, sig); await xfer('up', (typeof body === 'string' ? body.length : 0) + 600, sig);
+    const r = await nf.call(window, i, init);
+    await wait(LAT / 2, sig); await xfer('down', 300, sig);
+    if (r.status === 204 || r.status === 304 || !r.body) return r;
+    const buf = new Uint8Array(await r.arrayBuffer()); let at = 0;
+    if (buf.length > 100000) { const q = decodeURIComponent(u.search).slice(0, 60); stat.big[q] = (stat.big[q] || 0) + 1; }
+    const st = new RS({ async pull(c) { if (at >= buf.length) { c.close(); return; } const n = Math.min(8192, buf.length - at); try { await xfer('down', n, sig); } catch (e) { c.error(e); return; } c.enqueue(buf.slice(at, at + n)); at += n; if (at >= buf.length) c.close(); } });
+    const out = new RP(st, { status: r.status, statusText: r.statusText, headers: r.headers });
+    try { Object.defineProperty(out, 'type', { value: r.type }); Object.defineProperty(out, 'url', { value: r.url }); } catch (e) {}
+    return out;
+  };
+})()`.replace('@@HOST', H.SBH);
 async function line(r){
   const rq = r.request(); let u; try { u = new URL(rq.url()); } catch (e) { return r.fallback(); }
   if (!NET.on || u.host !== H.SBH || rq.method() === 'OPTIONS') return r.fallback();
@@ -103,9 +127,7 @@ async function line(r){
   let keys = [u.searchParams.get('key') || '']; if (m === 'POST') { try { keys = [].concat(JSON.parse(body)).map(x => x && x.key); } catch (e) {} }
   const e = { t: Date.now(), m, kv: /\/rest\/v1\/gc_kv/.test(u.pathname), keys, up, down, sel: u.searchParams.get('select') || '' };
   NET.log.push(e);
-  await sleep(LAT / 2); await xfer('up', up); await sleep(LAT / 2);
   if (m === 'POST' && NET.slowKey && keys.includes(NET.slowKey) && Date.now() < NET.slowUntil) await sleep(NET.slowUntil - Date.now());   /* everything for that list waits on the line until then */
-  await xfer('down', down);
   e.end = Date.now();
   return r.fallback();
 }
@@ -114,12 +136,12 @@ const OPEN = [];
 try {
   seed();
   console.log('B. admin on an iPhone, one bar of signal (400 kbps / 300 ms), storage nearly full');
-  const c = await H.computer('Phone', { build, mobile: true, init: INIT }); OPEN.push(c);
+  const c = await H.computer('Phone', { build, mobile: true, init: LINE + ';' + INIT }); OPEN.push(c);
   const p = c.page();
   const CLOG = [], ESTK = []; p.on('console', m => { if (CLOG.length < 3000) CLOG.push(m.text().slice(0, 200)); }); p.on('pageerror', e => { if (ESTK.length < 3) ESTK.push(String(e && e.stack || e).slice(0, 700)); });
   ok(await H.signIn(c, ADMIN, 30000), 'the admin signs in on the phone');
   await sleep(30000);                                   // first open on a good line: the phone has the data
-  await c.ctx.route('**/*', line); NET.on = true;
+  await c.ctx.route('**/*', line); NET.on = true; await c.ev(() => sessionStorage.setItem('__line', '1'));
   await p.reload({ waitUntil: 'domcontentloaded' });    // opened again on one bar
   const t0 = Date.now();
   ok(!!(await H.waitFor(c, () => !!document.querySelector('#gc-fh-tabs button[data-t="appr"]'), null, 90000)), 'GrayCo Field opens with its Approvals button');
@@ -127,7 +149,7 @@ try {
 
   /* 1. My Approvals from the Field bar */
   const pn0 = await c.ev(() => performance.now());
-  await c.ev(() => { const P = window.__al; P.seen = 0; P.t0 = performance.now(); const iv = setInterval(() => { const k = document.body.children; for (let i = k.length - 1; i >= Math.max(0, k.length - 6); i--) { if ((k[i].textContent || '').indexOf('My Approvals') >= 0) { P.seen = Math.max(1, performance.now() - P.t0); clearInterval(iv); return; } } }, 25); });
+  await c.ev(() => { const P = window.__al; P.seen = 0; P.t0 = performance.now(); const iv = setInterval(() => { const k = [...document.querySelectorAll('body > div')].filter(x => x.offsetWidth && x.querySelector('#_paExp, ._eaApprove') && /My Approvals/.test(x.textContent || '') && getComputedStyle(x).visibility !== 'hidden'); for (let i = k.length - 1; i >= 0; i--) { { P.seen = Math.max(1, performance.now() - P.t0); clearInterval(iv); return; } } }, 25); });
   const bb = await c.ev(() => { const b = document.querySelector('#gc-fh-tabs button[data-t="appr"]'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await p.touchscreen.tap(bb.x, bb.y);
   let seen = 0; for (let i = 0; i < 60 && !seen; i++) { await sleep(250); seen = await c.ev(() => window.__al.seen); }
@@ -220,9 +242,10 @@ try {
   ok(worst[1] <= 3, 'no list uploaded more than 3 times (' + worst.join(': ') + ')', per);
   ok(posts.length < 40 && upMB < 4, 'fewer than 40 uploads, under 4 MB up (' + posts.length + ', ' + upMB.toFixed(2) + ' MB)', per);
   { const g = {}; kv.filter(e => e.m === 'GET').forEach(e => { const k = (e.keys[0] || '(bulk)').slice(0, 40) + ' [' + e.sel + ']'; const x = g[k] || (g[k] = [0, 0]); x[0]++; x[1] += e.down; }); console.log('    GETs: ' + JSON.stringify(Object.entries(g).sort((a, b) => b[1][1] - a[1][1]).slice(0, 14))); }
+  console.log('    the line: ' + JSON.stringify(await c.ev(() => window.__line || null)));
   console.log('    big-row readers: ' + JSON.stringify(Object.entries(await c.ev(() => window.__al.rd)).sort((a, b) => b[1] - a[1]).slice(0, 8)));
   ok(!c.errs.length, 'no page errors', { errs: c.errs.slice(0, 3), stacks: ESTK });
 } catch (e) { fail++; console.log('  ✗ FAIL threw: ' + (e && e.stack || e)); }
-finally { clearInterval(tick); for (const c of OPEN) { try { await c.close(); } catch (e) {} } }
+finally { for (const c of OPEN) { try { await c.close(); } catch (e) {} } }
 console.log(`APPLAG ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);
