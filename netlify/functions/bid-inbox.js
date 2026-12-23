@@ -1252,6 +1252,16 @@ async function notLost(mail, data, rc, all, sk, g){
   const gone = back.map(f => why[out.indexOf(f)]); mail.skipped = arr(mail.skipped).filter(x => gone.indexOf(x) < 0);
   return g && g.body && g.body.guard === 'dup' ? null : g;
 }
+/* patch BIDCOPY: the copy of a bid board's invite to a person's own GrayCo inbox (the Google routing copies: invoicecopy@ / the e-mail history) */
+const BOARD_MAIL = /(^|\.)(buildingconnected\.com|planhub\.com|planhubprojects\.com|isqft\.com|constructconnect\.com|smartbidnet\.com|pantera(tools|bid)\.com|bidclerk\.com|procoretech\.com|procore\.com)$/i;
+function isBoardCopy(mail, data){
+  try {
+    const dom = low((mail.from && mail.from.domain) || s(mail.from && mail.from.email).split('@')[1]); if (!BOARD_MAIL.test(dom)) return false;
+    if (forBids(mail, data) || forLeads(mail, data)) return false;   /* that inbox gets its own copy */
+    const rc = recipients(mail, data); if (!require('./_lib/invmail.js').isCopy(data, []) && !require('./_lib/comms.js').isJournal(mail, data, rc)) return false;
+    return /\b(bid invite|rfp invite|invited you to (?:bid|submit)|invitation to bid|invited to bid|request for proposals?|shared an invitation|addend(?:um|a)|add\s*0?\d+|asi\s*0?\d+|bids? (?:is|are|due)|bid date)\b/i.test(s(mail.subject) + '\n' + s(mail.text).slice(0, 4000));
+  } catch (e) { return false; }
+}
 async function processEventCore(evt, opts){
   opts = opts || {};
   const type = s(evt && evt.type);
@@ -1266,8 +1276,12 @@ async function processEventCore(evt, opts){
   /* patch INVMAIL: a Google routing-rule copy of mail to the owners (Owner 1 / Owner 2) / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from
      e-mail); anything else is thrown away unseen, like the e-mail-history copies. Never a lead, a bid, an order or job history. */
+  /* patch BIDCOPY (owner 12/23: "we got an email from BuildingConnected for a job … did I get that lead in the CRM?"): a bid board's invite
+     that went only to an owner's / office@'s own inbox was read for invoices and thrown away, so it never became a lead. Such a copy (the
+     sender's own domain is a bid board, an invite / addendum by _lib/subbids.js, not also sent to leads@ / bids@) takes the bid path. */
+  const boardCopy = isBoardCopy(mail, data);
   { const IM = require('./_lib/invmail.js');
-    if (IM.isCopy(data, [])) {
+    if (!boardCopy && IM.isCopy(data, [])) {
       if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
       try { await require('./_lib/owners.js').load(); } catch (e) {}   /* NONAMES: the owners' mailboxes come from the people list (by role) — read it before IM.watchedIn */
       const mk0 = require('./_lib/money-mail.js').kindOf(recipients(mail, data).filter(x => !IM.copyAddrs().includes(x)), {});   /* also sent to invoices@ / receipts@: exactly that inbox's way */
@@ -1354,7 +1368,7 @@ async function processEventCore(evt, opts){
      on the whole message, so the copy the invoices@ group hands invoices@in.grayco-cs.com looked like a history copy and was
      thrown away ("newsletter" / "not a job e-mail") with a 200 and no trace. The same e-mail twice is kept once (Message-ID). */
   const mk = require('./_lib/money-mail.js').kindOf(recipients(mail, data), mail.headers);
-  try { const CM = require('./_lib/comms.js'); if (!mk && (CM.isJournal(mail, data, recipients(mail, data)) || CM.isBccCopy(recipients(mail, data), forBids(mail, data) || forLeads(mail, data)))) { if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+  try { const CM = require('./_lib/comms.js'); if (!mk && !boardCopy && (CM.isJournal(mail, data, recipients(mail, data)) || CM.isBccCopy(recipients(mail, data), forBids(mail, data) || forLeads(mail, data)))) { if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
     /* patch SUBBLOCK: the history copy of a ⛔ blocked sub's e-mail → the quiet blocked-sub log only: never the job's e-mail
        history, a lead, a bid reply, the invoice detector or a permit — nobody told */
     { const bh0 = await blockedSender(mail);
@@ -1399,6 +1413,8 @@ async function processEventCore(evt, opts){
   /* patch EST4: leads@ carries bid invitations too (they take the bid path below); bids@ is only for subcontractors'
      bids (unless it is plainly an old-style invitation still sent to bids@) */
   const SB = require('./_lib/subbids.js');
+  if (boardCopy) { const ob = ownOrAuto(mail); if (ob) return { status: 200, body: { ok: true, ignored: ob } }; if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+    const rb = await bidPath(mail, opts); if (rb && rb.body && typeof rb.body === 'object') rb.body.via = 'an own inbox'; return rb; }   /* patch BIDCOPY: never forwarded, never an account e-mail */
   const toBids = forBids(mail, data), toLeads = forLeads(mail, data);
   /* patch LEADROUTE: an e-mail addressed to BOTH leads@ and bids@ is a lead when it reached us through leads@ (the webhook's
      own recipient) — before, being on bids@ too sent a homeowner's request down the bid path, where it was dropped */

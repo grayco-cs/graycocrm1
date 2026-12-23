@@ -6315,6 +6315,7 @@ var ROWS = [
   ['social_drafts', 'cust', 'C', 0, 0, 'server', 'Before / after social drafts', 'Daily before/after social post drafts for ✅ Approvals.'],
   ['mkt_autopilot', 'cust', 'C', 0, 0, 'server', 'Marketing autopilot', 'Weekly posts, monthly e-mail, door-hanger lists, review replies, Sunday plan. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['mkt_trends', 'staff', 'B', 0, 1, 'server', 'Marketing trends + spend suggestions', 'Monday morning: the 📈 Trends snapshot, the best posting times for the Week plan / Autopilot, and ad spend suggestions on ✅ Approvals (Owner / Admin). Nothing changes and nothing posts until a person approves.'],   /* patch MKTTRENDS */
+  ['mkt_holposts', 'staff', 'B', 0, 1, 'server', '🎄 Holiday posts (drafts)', 'Owner 12/23: 10 days before each holiday, one post with a picture for GrayCo\'s own pages goes on ✅ Approvals for the admins and the office. Nothing posts until one of them approves it.'],   /* patch HOLPOST */
   ['mkt_monthplan', 'staff', 'B', 0, 1, 'server', 'Monthly post plan (drafts)', 'The 1st: next month\'s 30 days of Facebook post drafts (2–3 options a day, best finished photos only) for the Marketing Manager to pick and an admin to approve; marketing To-Dos go to the Marketing Manager, then admins after 3 days. Nothing posts until an admin approves.'],   /* patch MKTPLAN */
   ['mkt_ad_days', 'staff', 'B', 0, 1, 'server', 'Ad budget by weekday (suggestions)', 'Mondays: suggested daily budgets per weekday for Google LSA / Google Ads from lead and won-job data. Nothing changes until an admin taps ✅ Apply; an applied LSA plan then sets each morning\'s budget through Google Ads.'],   /* patch MKTPLAN */
   ['adjuster_followups', 'cust', 'A', 0, 0, 'server', 'Adjuster closeout follow-ups', 'Follow-up to the adjuster every 7 days after the packet / supplement went out: the FIRST one per claim is an Approvals card for the PM; after a person approves it, the next ones go by themselves while the adjuster has not answered (they stop when the adjuster replies or the claim moves). Keep OFF until data-entry mode ends (Jan 1).'],
@@ -152408,8 +152409,15 @@ var KIND = { pchoice_submit:'Customer submitted choices' /*PORTALCHOICES*/, port
 var ICON = { pchoice_submit:'🎨' /*PORTALCHOICES*/, bid_review:'📨' /*BIDPDF2*/, portal_publish:'📄', invoice:'🧾', final_invoice:'🧾', final_reminder:'⏰', thank_you:'🎉', portal_link:'🔗', portal_docs:'📄', lien_waiver:'📜', contract:'✍️', selection_sign:'🎨', pay_app:'🏗', offer_letter:'🤝', walkthrough_sign:'🏁' };
 KIND.bid_review = 'Bid with no PDF — include it?';   /* patch BIDPDF2 */
 KIND.dup_review = 'Possible duplicate'; ICON.dup_review = '⧉';   /* patch NODUPES */
+/* patch HOLCARD (owner 12/23): a post for our pages — its picture, and when it posts */
+KIND.social_post = 'Post for our pages'; KIND.soc_week = 'A week of posts for our pages'; ICON.social_post = ICON.soc_week = '📣';
+function isPost(x){ return !!x && /^(social_post|soc_week)$/.test(x.kind); }
+function postSay(x){ var t = Date.parse((x.meta || {}).postAt || ''); if (x.kind === 'soc_week') return 'Approve: each one posts on its day'; if (!(t > Date.now())) return 'Approve posts it within 15 minutes';
+  try { return 'Approve posts it ' + new Date(t).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return 'Approve posts it on its day'; } }
+function postPic(x){ var u = s((x.meta || {}).image); return isPost(x) && /^https:\/\//.test(u) ? '<img class="_ap2Pic gc-as-keep" loading="lazy" alt="The picture of this post" src="' + esc(u) + '" style="display:block;width:100%;max-width:300px;max-height:300px;object-fit:contain;border-radius:10px;margin:8px auto 0;background:#f1f5f9">' : ''; }
+window._gcPostSay = function(x){ return isPost(x) ? postSay(x) : ''; };
 function titleOf(x){
-  if(x.title) return x.title;
+  if(x.title) return isPost(x) ? s(x.title).replace(/^\u{1F4E3}\s*/u, '') : x.title;
   return (KIND[x.kind] || s(x.kind).replace(/_/g, ' ')) + ' — ' + (x.jobName || x.jobId || '') + (x.to ? ' to ' + x.to : '');
 }
 function lastStep(x){ return isAdmin() || !!(window._gcApOfficeTakes && window._gcApOfficeTakes(x)) || (x.steps || []).indexOf(x.step) >= (x.steps || []).length - 1; }   /* patch APOFFICE4 */
@@ -152425,6 +152433,7 @@ function card(x){
     '<div style="font-weight:800;font-size:15px;line-height:1.3">' + (ICON[x.kind] || '✉️') + ' ' + esc(titleOf(x)) + '</div>' +
     '<div style="font-size:12px;color:#475569;margin-top:3px">' + esc(KIND[x.kind] || x.kind) + (x.jobName ? ' · ' + esc(x.jobName) : '') + ' · ' + (x.channel === 'crm' ? '🔒 in the CRM — nothing is sent' : x.channel === 'sms' ? '💬 text' : x.channel === 'portal' ? '📄 customer portal — no e-mail' : '✉️ ' + esc(x.to)) + '</div>' +
     '<div style="font-size:12px;color:#92400e;margin-top:2px">' + who + esc(chain) + '</div>' +
+    postPic(x) +
     (window._gcApprSay ? '<div style="font-size:13px;color:#0f172a;background:#f1f5f9;border-radius:8px;padding:6px 8px;margin-top:6px">' + esc(window._gcApprSay(x, last)) + '</div>' : '') +   /* patch APPTCONF */
     ((x.attachments || []).length ? '<div style="font-size:12px;color:#475569;margin-top:2px">📎 ' + x.attachments.map(function(a){ return esc(a.name || a); }).join(', ') + '</div>' : '') +
     (x.lastError ? '<div style="font-size:12px;color:#b91c1c;margin-top:2px">Last try: ' + esc(x.lastError) + '</div>' : '') +
@@ -152437,7 +152446,7 @@ function card(x){
     '</div>' +
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px">' +
       '<button type="button" class="_ap2Prev" style="background:none;border:none;color:#2563eb;font-size:13px;font-weight:700;cursor:pointer;padding:4px 0;text-decoration:underline">Preview / Edit</button>' +
-      '<span style="font-size:11px;color:#64748b">' + (x.kind === 'dup_review' ? 'Merge keeps the older one, archives the other (never deleted)' : (x.kind === 'portal_publish' || last) && window._gcCQ && window._gcCQ.quiet() ? '⏰ Approve now — it goes out at 7:00 AM' /* patch CUSTQUIET */ : x.kind === 'bid_review' ? 'Include counts it in the bid leveling' : x.kind === 'portal_publish' ? 'Approve puts it in the customer’s portal' : last ? 'Approve sends it now' : 'Approve passes it to Owner 1 or Owner 2') + '</span>' +   /* patch APPTCONF: the plain sentence is above the buttons */
+      '<span style="font-size:11px;color:#64748b">' + (isPost(x) ? postSay(x) : x.kind === 'dup_review' ? 'Merge keeps the older one, archives the other (never deleted)' : (x.kind === 'portal_publish' || last) && window._gcCQ && window._gcCQ.quiet() ? '⏰ Approve now — it goes out at 7:00 AM' /* patch CUSTQUIET */ : x.kind === 'bid_review' ? 'Include counts it in the bid leveling' : x.kind === 'portal_publish' ? 'Approve puts it in the customer’s portal' : last ? 'Approve sends it now' : 'Approve passes it to Owner 1 or Owner 2') + '</span>' +   /* patch APPTCONF: the plain sentence is above the buttons */
     '</div></div>';
 }
 function act(id, op, extra){
@@ -226931,6 +226940,7 @@ function firstLine(html){
 }
 W._gcApprSay = function(x, last){
   if (!x) return '';
+  if (/^(social_post|soc_week)$/.test(x.kind)) return (W._gcPostSay ? W._gcPostSay(x) : 'Approve posts it') + ' on ' + (s(x.to) || 'our pages') + '. Don’t approve: it never posts. No customer gets an e-mail or a text.';   /* patch HOLCARD */
   if (x.kind === 'dup_review') return 'Merge: the older one stays and the copy is archived. Deny: not a duplicate, both stay and it is never asked again. Nothing is sent to anyone.';   /* patch APPROFFICE */
   if (x.kind === 'bid_review') return 'Include: the bid counts in the bid leveling like any other. Don’t include: it is archived as not included (kept). Nothing is sent to the sub — their bid page shows the result.';   /* patch BIDPDF2 */
   var p = proj(x.jobId || x.pid), who = s(p && (p.client || p.customerName)) || s(x.jobName) || 'the customer';
@@ -322792,13 +322802,15 @@ function leadName(x){
 function titleOf(x, kindL, old){
   var t;
   if (LEADK.test(s(x.kind)) || /^(website lead|new lead)\b/i.test(s(x.jobName))) t = kindL.replace(/\bto a new lead\b/i, 'to new lead') + ' — ' + (leadName(x) || s(x.to));
-  else if (s(x.title)) t = s(x.title);
+  else if (s(x.title)) t = postOf(x) ? s(x.title).replace(/^\u{1F4E3}\s*/u, '') : s(x.title);
   else t = kindL + (s(x.jobName || x.jobId) ? ' — ' + s(x.jobName || x.jobId) : '');
   if (s(x.to)) t = t.split(' to ' + s(x.to)).join('');
   return t || old;
 }
+function postOf(x){ return /^(social_post|soc_week)$/.test(s(x && x.kind)); }   /* patch HOLCARD: a post for our pages, not an e-mail */
 function whereOf(x){
   var m = (x && x.meta) || {}, out = [];
+  if (postOf(x)) return '📣 ' + (s(x.to) || 'our pages');   /* patch HOLCARD */
   out.push(x.channel === 'sms' ? '💬 ' + (s(x.to) || 'text') : x.channel === 'portal' ? '📄 customer portal — no e-mail' : '✉️ ' + (s(x.to) || 'e-mail'));
   if (s(m.address)) out.push(s(m.address));
   else if (!LEADK.test(s(x.kind)) && s(x.jobName) && s(x.title)) out.push(s(x.jobName));
@@ -322852,13 +322864,14 @@ function compact(c){
   if (title) { var t0 = txt(title), ic = (/^(\S+)\s/.exec(t0) || [])[1] || '✉️'; title.classList.add('gc-as-title'); title.title = t0; title.textContent = ic + ' ' + titleOf(x, kindL, t0.replace(/^\S+\s/, '')); }
   if (sub) { sub.classList.add('gc-as-meta'); sub.textContent = whereOf(x); }
   /* what it says: 2 lines, "More" for the rest */
-  var body = plain(x.text || x.html || ''), sj = s(x.subject), prev = (sj ? '“' + sj + '”' : '') + (body ? (sj ? ' — ' : '') + body : '');
+  var body = plain(x.text || x.html || ''), sj = postOf(x) ? '' : s(x.subject), prev = (sj ? '“' + sj + '”' : '') + (body ? (sj ? ' — ' : '') + body : '');
   if (say) {
     var why = el('div', 'gc-as-why', txt(say)); c.insertBefore(why, say.nextSibling);
     say.classList.add('gc-as-prev'); if (prev) say.textContent = prev.slice(0, 600);
   } else if (prev) {
     say = el('div', 'gc-as-prev', prev.slice(0, 600)); c.insertBefore(say, acts || foot || null);
   }
+  if (say && postOf(x)) say.classList.add('gc-as-full');   /* patch HOLCARD: a post is read whole */
   /* the buttons */
   if (acts) {
     acts.classList.add('gc-as-acts');
@@ -323057,7 +323070,7 @@ var CSS = (function(){
     P + ' .gc-as-title{font-size:15px!important;line-height:1.3!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     P + ' .gc-as-meta{font-size:12px!important;color:#64748b!important;margin-top:1px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     P + ' .gc-as-prev{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:13px!important;line-height:18px!important;max-height:36px;margin-top:6px!important;padding:0 8px!important;border-top:5px solid #f1f5f9;border-bottom:5px solid #f1f5f9;color:#334155!important}' +
-    P + ' .gc-as-open .gc-as-prev{display:block!important;-webkit-line-clamp:unset;line-clamp:none;max-height:none}' +
+    P + ' .gc-as-open .gc-as-prev,' + P + ' .gc-as-prev.gc-as-full{display:block!important;-webkit-line-clamp:unset;line-clamp:none;max-height:none}' +
     P + ' .gc-as-why{font-size:12.5px;color:#0f172a;margin-top:6px}' +
     P + ' .gc-as-acts{display:flex!important;gap:6px!important;margin-top:8px!important;flex-wrap:nowrap!important}' +
     P + ' .gc-as-acts > button{flex:1 1 0!important;min-width:0!important;height:46px;min-height:46px!important;padding:0 6px!important;font-size:14px!important;line-height:1.15!important;border-radius:10px!important;white-space:normal}' +
