@@ -342220,7 +342220,7 @@ function assignTo(id, to, asEst){
     if (c && c.taken) {
       var at = new Date().toISOString(), win = s(c.taken);
       toast('✋ Already sent to ' + win + (c.by ? ' (by ' + c.by + ')' : '') + ' — not changed.');
-      return save(id, function(x){ var f = asEst ? 'estimator' : 'pm'; if (low(x[f]) !== low(win) && !s(x[f])) x[f] = win;
+      return save(id, function(x){ var bid = false; try { bid = !!(W._gcBidRole && W._gcBidRole.isBid(x)) && !s(x.pm); } catch (e) {} var f = asEst || bid ? 'estimator' : 'pm';   /* patch ASGBID: on a bid the pick is the estimator */ if (low(x[f]) !== low(win) && !s(x[f])) x[f] = win;
         x.trail = arr(x.trail).concat([{ k: 'assign_refused', at: at, by: a.name, text: '✋ Not saved — Assigned to ' + to + ' by ' + a.name + ' (' + a.kind + '): already sent to ' + win, ref: 'asgrace:' + at }]).slice(-200); return x; })
         .then(function(){ drawAll(); return false; });
     }

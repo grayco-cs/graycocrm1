@@ -460,8 +460,8 @@ try {
     ok('D8', stale.length === 0, 'after the reload no browser shows an older copy of an edited lead / job', stale.slice(0, 12).join('; '));
     /* the assignment race: one answer everywhere, and the trail says who */
     const lx = cloudArr('leads').find(l => l.id === LX.id) || {};
-    const lxViews = Object.keys(views).map(k => (views[k].leads.find(l => l.id === LX.id) || {}).pm).filter(Boolean);
-    ok('D4', [PMS[3].name, PMS[4].name].includes(lx.pm) && new Set(lxViews).size <= 1, 'two people assign the same lead at once: one PM in the store and on every screen', J({ store: lx.pm, screens: [...new Set(lxViews)], trail: (lx.trail || []).filter(t => /assign/i.test(t.k || t.text || '')).map(t => t.text).slice(-3) }));
+    const lxViews = Object.keys(views).map(k => (x => x.pm || x.estimator)(views[k].leads.find(l => l.id === LX.id) || {})).filter(Boolean);   /* on a bid the pick is the estimator */
+    ok('D4', [PMS[3].name, PMS[4].name].includes(lx.pm || lx.estimator) && new Set(lxViews).size <= 1, 'two people assign the same lead at once: one PM in the store and on every screen', J({ store: lx.pm || lx.estimator, screens: [...new Set(lxViews)], trail: (lx.trail || []).filter(t => /assign/i.test(t.k || t.text || '')).map(t => t.text).slice(-3) }));
     const both = (lx.trail || []).filter(t => /Assigned to/.test(t.text || '')).length;
     if (both < 2) note('D4n', 'the losing assignment leaves no trace on the lead (the trail has ' + both + ' "Assigned to" line(s)) — whoever saved last wins silently', '');
     for (const p of SIGNED) { const A = CTX[p.key]; if (A && errsOf(A).length) note('D9.' + p.key, p.key + ': page errors during the team run', J(errsOf(A).slice(0, 3))); }
