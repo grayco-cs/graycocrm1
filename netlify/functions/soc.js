@@ -180,7 +180,7 @@ async function mmOps(op, body, who, headers){
   if (op === 'mm_tasks') {
     const cur = await core().kvListRead('gc_office_tasks'), doc = await M.readDoc(), nowMs = Date.now();
     const posts = M._recs(doc, 'posts').filter(function(p){ return p.scheduleAt && Date.parse(p.scheduleAt) >= nowMs - 864e5 && Date.parse(p.scheduleAt) <= nowMs + 7 * 864e5; }).sort(function(a, b){ return a.scheduleAt < b.scheduleAt ? -1 : 1; });
-    const drafts = M._recs(doc, 'posts').filter(function(p){ return p.status === 'draft' || p.status === 'rejected'; }).length;
+    const drafts = M._recs(doc, 'posts').filter(function(p){ return (p.status === 'draft' && !p.daily) || p.status === 'rejected'; }).length;   /* patch POSTCAL: the ready daily posts are not a to-do */
     const q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [];
     return R(200, { ok: true, tasks: MM.myTasks(cur && cur.list, who.email, who.marketing === true), plan: { posts: posts.map(function(p){ return { id: p.id, title: p.title, when: p.scheduleAt, status: p.status }; }), drafts: drafts,
       approvals: q.filter(function(x){ return x && x.status === 'waiting' && x.mmOk === true; }).length, week: M._recs(doc, 'socweeks').filter(function(w){ return w.status === 'draft' || w.status === 'rejected'; }).map(function(w){ return w.id; }) } });

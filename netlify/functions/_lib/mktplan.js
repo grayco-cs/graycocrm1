@@ -242,8 +242,8 @@ async function change(f){ let res; await D.kvCas(KEY, function(v){ v = obj(v); v
 /* the CRM's records for the pool (CompanyCam photos only for jobs whose CompanyCam photos are ⭐ or tagged finished / before) */
 async function loadPool(){
   const M = D.M();
-  const [data, doc, tags] = await Promise.all([M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), M.readDoc(), D.kvGet('gc_photo_ai').catch(function(){ return null; })]);
-  const tmap = obj(obj(tags).map), media = obj(doc.media), want = {};
+  const [data, doc, tags] = await Promise.all([M.crmData(['projects', 'gc_photos', 'gc_deleted_projects', 'gc_photo_ai']), M.readDoc(), D.kvGet('gc_photo_ai').catch(function(){ return null; })]);
+  const tmap = obj(obj(data.gc_photo_ai || tags).map), media = obj(doc.media), want = {};   /* patch POSTCAL: the photo tags are kept in gc_kv (_lib/phototag.js); they were read from the lead-inbox table, where there are none */
   Object.keys(tmap).forEach(function(k){ const t = tmap[k]; if (/^cc:/.test(k) && t && (t.stage === 'final' || t.stage === 'before') && s(t.jobId)) want[s(t.jobId)] = 1; });
   Object.keys(media).forEach(function(k){ const m = media[k]; if (/^ph_cc_/.test(k) && m && m.best && s(m.jobId)) want[s(m.jobId)] = 1; });
   const cc = []; let n = 0;
@@ -251,7 +251,7 @@ async function loadPool(){
     if (!want[s(p.id)] || n >= 25) continue; n++;
     let ids = []; try { ids = D.CC().ccIdsOf(p); } catch (e) {}
     for (const cid of ids.slice(0, 2)) {
-      let row = null; try { row = await D.kvGet('ccidx:' + cid); } catch (e) {}
+      let row = null; try { row = (await M.kvRow('ccidx:' + cid)).v; } catch (e) {} if (!row) { try { row = await D.kvGet('ccidx:' + cid); } catch (e) {} }   /* patch POSTCAL: kept in gc_kv too (_lib/cc-photos.js) */
       if (!row) continue;
       D.CC().unpackRow(row).forEach(function(x){ if (x.removed && !x.gpath) return; cc.push({ id: x.id, jobId: s(p.id), ref: x.gpath ? 'sb:crm-files/' + x.gpath : x.web, thumbRef: x.gthumb ? 'sb:crm-files/' + x.gthumb : (x.thumb || x.web), tag: x.tag, at: x.at ? new Date(x.at * 1000).toISOString() : '' }); });
     }
@@ -685,5 +685,5 @@ async function scheduled(o){
   return out;
 }
 
-module.exports = { KEY, DAYS, AD_DEF, _D: D, ctParts, ctDay, ctIso, nextMonth, daysOf, isCommercialJob, jobPhotoOk, qualityOk, photoPool, photosAllowed, truthProblems, caption, postText, draftMonth, timeFor,
+module.exports = { KEY, DAYS, AD_DEF, _D: D, ctParts, ctDay, ctIso, nextMonth, daysOf, isCommercialJob, jobPhotoOk, qualityOk, photoPool, photosAllowed, truthProblems, cityOf, caption, postText, draftMonth, timeFor,
   store, change, syncPosted, loadPool, whoIs, addTask, sweepTasks, draftNext, polish, act, approveMonth, withdrawIfChanged, bellFailures, adDays, adWeekly, adDecide, adMorning, manualAdSteps, mmView, hasMoney, view, poolView, star, jobOk, exportCsv, scheduled, TIPS };
