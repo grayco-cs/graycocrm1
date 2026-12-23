@@ -637,7 +637,7 @@ function welcome(force){
     + (pm && W._gcRdStart ? W._gcRdStart.html(u) : '')   /* patch ROLEDAY2: your first days */
     + '<div style="display:flex;gap:8px"><button type="button" id="_hwTour" style="flex:1;padding:12px;border-radius:10px;border:0;background:' + GREEN + ';color:#fff;font:800 14px Inter,Arial,sans-serif;cursor:pointer">▶ Take the tour</button>'
     + '<button type="button" id="_hwDismiss" style="padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">Later</button></div>';
-  D.body.appendChild(t);
+  D.body.appendChild(t); if (!force) markSeen();   /* patch TAPAWAY (owner 12/23): a new hire sees it once, never again by itself; a tap anywhere closes it */
   var lift0 = function(){ if (!t.parentNode || t.hasAttribute('data-gc-welcome-folded')) return; try {   /* sit above a full-width bar fixed at the bottom (the Connect Google bar …), never under it (again once, 2.5 s in: such a bar can come later) */
     if (phone) {   /* patch HEALTH2: on a phone the sheet sits ABOVE the bottom tab bar (#gc-fh-tabs) — it never covers 🏠 Home or any other tab */
       var bar = D.getElementById('gc-fh-tabs'), up = 0, vh0 = W.innerHeight || 800;

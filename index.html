@@ -28200,7 +28200,7 @@ fmBtn.onclick = function() {
 };
 
 // First-time help (a desk's: never on a phone or in the Field — owner 11/19, it sat over his lead on his iPhone)
-if (!localStorage.getItem("_helpShown")) {
+if (false && !localStorage.getItem("_helpShown")) { /* patch TAPAWAY: never by itself */
   setTimeout(function() {
     try { if (document.documentElement.classList.contains("_fieldmode") || /iPhone|iPod|iPad|Android/i.test(navigator.userAgent || "") || (window.innerWidth || 0) < 820) return; } catch (e) {}
     var tip = document.createElement("div");
@@ -66734,7 +66734,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
 
   function onDash(){ try{ return (localStorage.getItem('grayco_view')||'dashboard')==='dashboard'; }catch(e){ return false; } }   /* patch GBAR: the Dashboard only — it covered the buttons at the bottom of the other pages */
   document.addEventListener('click', function(){ if(document.getElementById('_gConnBar')) [350,1500].forEach(function(ms){ setTimeout(function(){ var b=document.getElementById('_gConnBar'); if(b && !onDash()) b.remove(); }, ms); }); }, true);
-  function showBanner(){
+  function showBanner(){ return; /* patch TAPAWAY: never by itself */
     if(!onDash()){ var _nd=document.getElementById('_gConnBar'); if(_nd) _nd.remove(); return; }
     if(window._gcIsMM && window._gcIsMM()){ var _mx=document.getElementById('_gConnBar'); if(_mx) _mx.remove(); return; }   /* patch MMTABS: not for the Marketing Manager */
     if(connected() || dismissedRecently()) { var ex=document.getElementById('_gConnBar'); if(ex) ex.remove(); return; }
@@ -67739,6 +67739,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
   // One-time welcome nudge for a brand-new person (points them at Help; offers the tour).
   setTimeout(function(){
     try{
+      return; /* patch TAPAWAY: never by itself */
       if(localStorage.getItem('gc_help_welcomed')==='1') return;
       if(!window._crm) { return; }
       /*FIX150-welcome*/ var _hb=document.getElementById('_gcHelpBtn'); function _hbOn(){ var x=document.getElementById('_gcHelpBtn'); return !!(x && x.getClientRects().length && getComputedStyle(x).visibility!=='hidden'); }
@@ -73578,7 +73579,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
   // Weekly reminder: if it's a new week and no backup downloaded, show an alert banner (admin only).
   function isAdmin(){ try{ var r=String((window.meUser&&window.meUser().role)||'').toLowerCase(); return r==='admin'||r==='owner'; }catch(e){ return false; } }
   function weekStamp(d){ d=new Date(+(d||new Date())); d.setHours(0,0,0,0); d.setDate(d.getDate()+3-((d.getDay()+6)%7)); var w1=new Date(d.getFullYear(),0,4); return d.getFullYear()+'-W'+(1+Math.round(((d-w1)/864e5-3+((w1.getDay()+6)%7))/7)); }   /* patch YEARROLL: ISO week — Dec 28 2026 – Jan 3 2027 is one week */
-  function checkWeekly(){
+  function checkWeekly(){ return; /* patch TAPAWAY: never by itself */
     try{
       if(!isAdmin()) return;
       if(document.getElementById('_gcBackupNag')) return;
@@ -89237,7 +89238,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
     try{ if(window._gcFieldAlerts){ (window._gcFieldAlerts()||[]).forEach(function(a){ n+=(a.n||0); }); } }catch(e){}
     return n;
   }
-  function showEntryAlert(){
+  function showEntryAlert(){ return; /* patch TAPAWAY: never by itself */
     if(shown) return;
     // Only once per browser session.
     try{ if(sessionStorage.getItem('gc_entry_alert_shown')) { shown=true; return; } }catch(e){}
@@ -258758,27 +258759,35 @@ try { console.log('[GC] 🏷 Document names (patch DOCNAMES) — gcDocName({ job
 /* patch LEADPAGE (owner 12/23): "all the stuff at the top that grows … could be somewhere else, maybe down under the lead and its introduction"; "make it
    easier to click the buttons … group them together more, make it more uniform and use more button with pull downs"; "don't take stuff off".
    The open lead page, tidied without moving a single box in the page's code (the parts that add themselves keep finding their place):
-     1. order (CSS): the lead's name → what they said → Contact → ⚡ Auto takeoff → Status → Bid → Notes → everything else below.
+     1. order (CSS): the lead's name, then the rest as below.
+     1b. The lead's profile (contact, address, due date, who the bid goes to, site walk, estimator, PM, priority) is one part on top and always shows (owner 12/23). Every other part stays its own section, closed to one line with a small More ▾ on the right that opens
+        it right there (owner 12/23: "the little more button … you click it and it opens all that stuff under it … shrink this long lead page … I do like it
+        split like it is"). 🧊 Open the 3D model is always out. A part nobody named here lands under ⋯ More on this lead, so nothing can get lost.
      2. buttons one size, in a grid; the everyday ones stay out, the rest open with "More ▾" in the same section. Nothing is removed.
      3. Priority 1–10 is a pull-down (it presses the same button).
    Kill switch: localStorage gc_leadpage_off = '1'. No cloud call, no timer. */
 (function(W, D){
 'use strict';
 if (W._gcLeadPage) return; try { if (localStorage.getItem('gc_leadpage_off') === '1') return; } catch (e) {}
-var OPEN = {}, MO = null, DR = null;
+var OPEN = {}, SEC = {}, MO = null, DR = null;
+var G = [['status', '📊 Status'], ['notes', '📝 Notes &amp; activity'], ['said', '💬 What they said'], ['bids', '🏗 Bidding &amp; subs'], ['at', '⚡ Auto takeoff'], ['plans', '📐 Plans'], ['who', '🧭 Whose lead'], ['more', '⋯ More on this lead']];
 function s(v){ return v == null ? '' : String(v); }
-var CSS = '#gcl-drawer[data-lp]{display:flex;flex-direction:column;width:min(640px,100vw)}#gcl-drawer[data-lp]>*{flex:0 0 auto;order:60}#gcl-drawer[data-lp]>.hd{order:0}#gcl-drawer[data-lp]>#gc-lead-said{order:1}'
- + '#gcl-drawer[data-lp]>[data-lps=contact]{order:2}#gcl-drawer[data-lp]>[data-lps=status]{order:4}#gcl-drawer[data-lp]>[data-lps=takeoff]{order:3}#gcl-drawer[data-lp]>[data-lps=bid]{order:5}#gcl-drawer[data-lp]>[data-lps=notes]{order:6}#gcl-drawer[data-lp]>#gc-spm-box{order:7}#gcl-drawer[data-lp]>[data-gcbs]{order:8}'
- + '#gcl-drawer[data-lp]>#gcbf-lead{order:10}#gcl-drawer[data-lp]>#gcpb-lead{order:11}#gcl-drawer[data-lp]>#gcpp-lead{order:12}#gcl-drawer[data-lp]>#gcpr-lead{order:13}#gcl-drawer[data-lp]>.gclu-s-more{order:70}#gcl-drawer[data-lp]>#gc-lo-sec{order:71}#gcl-drawer[data-lp]>#gcbp-lead{order:20}#gcl-drawer[data-lp]>#gcsb-lead{order:80}'
+var CSS = '#gcl-drawer[data-lp]{display:flex;flex-direction:column;width:min(640px,100vw)}#gcl-drawer[data-lp]>*{flex:0 0 auto;order:60}#gcl-drawer[data-lp]>.hd{order:0}#gcl-drawer[data-lp]>#gc-lead-said{order:6}'
+ + '#gcl-drawer[data-lp]>[data-lps=contact]{order:1}#gcl-drawer[data-lp]>[data-lps=status]{order:6}#gcl-drawer[data-lp]>[data-lps=takeoff]{order:7}#gcl-drawer[data-lp]>[data-lps=bid]{order:3}#gcl-drawer[data-lp]>[data-lps=notes]{order:8}#gcl-drawer[data-lp]>#gc-spm-box{order:9}#gcl-drawer[data-lp]>[data-gcbs]{order:10}'
+ + '#gcl-drawer[data-lp]>#gcbf-lead{order:4}#gcl-drawer[data-lp]>#gcpb-lead{order:4}#gcl-drawer[data-lp]>#gcpp-lead{order:12}#gcl-drawer[data-lp]>#gcpr-lead{order:13}#gcl-drawer[data-lp]>.gclu-s-more{order:70}#gcl-drawer[data-lp]>#gc-lo-sec{order:71}#gcl-drawer[data-lp]>#gcbp-lead{order:20}#gcl-drawer[data-lp]>#gcsb-lead{order:80}'
  + '#gcl-drawer[data-lp] section h4{font-size:16px}'
  /* one size, one shape */
- + '#gcl-drawer[data-lp] section .row button.b,#gcl-drawer[data-lp] section .row a.b,#gcl-drawer[data-lp] .gclp-acts button.b,#gcl-drawer[data-lp] .gclp-more{box-sizing:border-box;min-height:44px!important;border-radius:10px!important;font:700 14px Arial!important;padding:6px 10px!important;margin:0!important;display:inline-flex;align-items:center;justify-content:center;text-align:center;line-height:1.2!important;white-space:normal;text-decoration:none;cursor:pointer}'
+ + '#gcl-drawer[data-lp] section .row button.b,#gcl-drawer[data-lp] section .row a.b,#gcl-drawer[data-lp] .gclp-acts button.b,#gcl-drawer[data-lp] .gclp-more{box-sizing:border-box;min-height:44px!important;border-radius:10px!important;font:700 14px Arial!important;padding:6px 10px!important;margin:0!important;display:inline-flex!important;align-items:center;justify-content:center;text-align:center;line-height:1.2!important;white-space:normal;text-decoration:none;cursor:pointer}'
  + '#gcl-drawer[data-lp] .gclp-more{border:1px solid #cfc8ea;background:#f4f2fb;color:#241968}#gcl-drawer[data-lp] .gclp-more[aria-expanded=true]{background:#ede9fe;border-color:#5b21b6}'
  + '#gcl-drawer[data-lp] .gclp-g{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px!important;align-items:stretch;margin:8px 0}#gcl-drawer[data-lp] .gclp-g>:not(button):not(a):not([data-lpx=btn]){grid-column:1/-1;min-width:0}'
  + '#gcl-drawer[data-lp] .gclp-g>button,#gcl-drawer[data-lp] .gclp-g>a{width:100%}#gcl-drawer[data-lp] .gclp-g.gclp-4{grid-template-columns:repeat(4,minmax(0,1fr))}'
- + '#gcl-drawer[data-lp] [data-lps]:not(.gclp-open) [data-lph]{display:none!important}'
+ + '#gcl-drawer[data-lp] [data-lps]:not(.gclp-open) [data-lph]{display:none!important}#gcl-drawer[data-lp]>[data-lps=contact]{display:contents}#gcl-drawer[data-lp]>[data-lps=contact]>*{order:1;flex:0 0 auto;margin-left:16px!important;margin-right:16px!important}#gcl-drawer[data-lp]>[data-lps=contact]>h4{margin-top:14px!important}#gcl-drawer[data-lp]>[data-lps=contact]>.gclp-f{order:2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;margin-top:4px}#gcl-drawer[data-lp]>[data-lps=contact]>.kv{font-size:15px}#gcl-drawer[data-lp]>#gcbf-lead .gcbf{border:0;margin:0;font:14px/1.45 Arial}#gcl-drawer[data-lp]>#gcbf-lead .gcbf-hd{display:none}#gcl-drawer[data-lp]>#gcbf-lead .gcbf-in{padding:0}#gcl-drawer[data-lp]>#gcbf-lead .gcbf-sec{padding:4px 0;border-top:0}#gcl-drawer[data-lp]>#gcbf-lead .gcbf-row .k{font-size:13px}#gcl-drawer[data-lp]>[data-lps=bid]{padding-bottom:4px}#gcl-drawer[data-lp]>[data-lps=bid]>.kv,#gcl-drawer[data-lp] .gclp-f>div{font-size:14px;line-height:1.5;padding:2px 0}#gcl-drawer[data-lp]>#gcpb-lead,#gcl-drawer[data-lp]>#gcbf-lead{margin:0 16px 10px!important}.gclp-f span{color:#5b5675}.gclp-f a{color:#241968;font-weight:700}'
  + '#gcl-drawer[data-lp] .gcl-prio-row .gcl-pp{display:none!important}#gcl-drawer[data-lp] .gclp-pr{min-height:44px;font:700 14px Arial;border-radius:10px;padding:6px 10px;background:#fff}#gcl-drawer[data-lp] [data-lps=status] select[data-d=stage]{min-height:44px;font:700 14px Arial;border-radius:10px;padding:6px 10px;background:#fff}'
- + '@media (max-width:640px){#gcl-drawer[data-lp]{width:100vw}#gcl-drawer[data-lp] .gclp-g{gap:7px!important}#gcl-drawer[data-lp] .gclp-g.gclp-4{grid-template-columns:repeat(2,minmax(0,1fr))}#gcl-drawer[data-lp] section .row button.b,#gcl-drawer[data-lp] section .row a.b{padding:6px!important}}';
+ + '#gcl-drawer[data-lp]>[data-lpg]:not([data-lpon]){display:none!important}#gcl-drawer[data-lp]>[data-lps=status]>h4:first-child,#gcl-drawer[data-lp]>[data-lps=notes]>h4:first-child{display:none!important}#gcl-drawer[data-lp]>[data-lpg]{padding-top:4px!important}#gcl-drawer[data-lp]>[data-lps=bid]>h4,#gcl-drawer[data-lp] .gclp-at .gclp-3d{display:none!important}#gcl-drawer[data-lp]>[data-lps=bid]{padding-top:0;border-bottom:0!important}'
+ + G.map(function(g, n){ return '#gcl-drawer[data-lp]>[data-lpg=' + g[0] + ']{order:' + (12 + n * 10) + '!important}#gcl-drawer[data-lp]>.gclp-hd[data-k=' + g[0] + ']{order:' + (10 + n * 10) + '}'; }).join('')
+ + '#gcl-drawer[data-lp]>.gclp-hd{padding:0 16px;border-top:1px solid #e9e6f5;border-bottom:0}.gclp-hd .gclp-ho{width:100%;min-height:54px;display:flex;align-items:center;gap:10px;border:0;background:none;padding:4px 0;margin:0;cursor:pointer;text-align:left;color:#1b1640;font:700 16px Arial}.gclp-hd .gclp-ho>span{flex:1;min-width:0}.gclp-hd small{font:400 13px Arial;color:#5b5675;margin-left:8px;white-space:nowrap}'
+ + '.gclp-hd i{font:700 13px Arial;border:1px solid #cfc8ea;background:#f4f2fb;color:#241968;border-radius:10px;padding:9px 12px;white-space:nowrap}.gclp-hd [aria-expanded=true] i{background:#ede9fe;border-color:#5b21b6}.gclp-hd .gclp-3n{width:100%;min-height:50px;display:flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:12px;background:#2b2f33;color:#fff;font:700 15px Arial;cursor:pointer;margin:0 0 12px}'
+ + '@media (max-width:640px){#gcl-drawer[data-lp]>[data-lps=contact]>.gclp-f{grid-template-columns:1fr!important}#gcl-drawer[data-lp]{width:100vw}#gcl-drawer[data-lp] .gclp-g{gap:7px!important}#gcl-drawer[data-lp] .gclp-g.gclp-4{grid-template-columns:repeat(2,minmax(0,1fr))}#gcl-drawer[data-lp] section .row button.b,#gcl-drawer[data-lp] section .row a.b{padding:6px!important}}';
 function hide(x, on){ if (!x) return; if (on) { if (!x.hasAttribute('data-lph')) x.setAttribute('data-lph', ''); } else if (x.hasAttribute('data-lph')) x.removeAttribute('data-lph'); }
 function grid(x){ if (x && !x.classList.contains('gclp-g')) x.classList.add('gclp-g'); }
 function more(sec, host, key){   /* the section's own More ▾: always the last button of its grid */
@@ -258798,43 +258807,83 @@ function tidy(){
   if (!d.hasAttribute('data-lp')) d.setAttribute('data-lp', '1');
   var con = sec(d, 'contact', /^Contact/), st = sec(d, 'status', /^Status/), bid = sec(d, 'bid', /Bid$/), nt = sec(d, 'notes', /Notes & activity/);
   if (con) {
+    var ch = con.querySelector('h4'); if (ch && bid && ch.textContent === 'Contact') ch.textContent = 'Contact & bid info';
+    facts(con);
     var row = con.querySelector('.row'); if (row) {
       grid(row);
       /* out: Call, Text, E-mail, Set appointment, Log a call. The rest, and the small print, behind More */
       [].forEach.call(row.children, function(x){ if (x.classList.contains('gclp-more')) return; var keep = (x.tagName === 'A' && x.getAttribute('data-d') === 'log') || x.hasAttribute('data-gc-pmappt') || x.getAttribute('data-d') === 'lognote'; hide(x, !keep); });
       [].forEach.call(con.children, function(x){ if (x !== row && x.classList.contains('gcll-cap')) hide(x, true); });
-      more(con, row, 'c'); }
+      if (bid) [].forEach.call(bid.children, function(x){ if (x.classList.contains('gclu-plans') || x.classList.contains('note') || (x.classList.contains('row') && x.querySelector('input'))) hide(x, true); });
+      more(con, row, 'c'); if (bid) bid.classList.toggle('gclp-open', con.classList.contains('gclp-open'));
+      var bf = D.getElementById('gcbf-lead');   /* 📋 Bid info (BIDFACTS): its facts are in the profile; the score, documents and the e-mail open with More */
+      if (bf && bf.parentNode === d) { if (bf.getAttribute('data-lps') !== 'facts') bf.setAttribute('data-lps', 'facts'); bf.classList.toggle('gclp-open', con.classList.contains('gclp-open'));
+        [].forEach.call(bf.querySelectorAll('.gcbf-sec'), function(x){ var h = x.querySelector('h5'); if (h && /Fit|Documents|Original e-mail/.test(h.textContent)) hide(x, true); }); [].forEach.call(bf.querySelectorAll('.gcbf-row .k'), function(x){ if (/^\s*Bid due/.test(x.textContent)) hide(x.parentNode, true); }); } }
   }
   if (st) {
     var sel = st.querySelector('select[data-d="stage"]'), r1 = sel && sel.parentNode, se = st.querySelector('[data-gcl-se] .row'), gi = st.querySelector('[data-d="segive"]');
     if (r1) { grid(r1); r1.classList.toggle('gclp-4', r1.querySelectorAll('button:not(.gclp-more)').length === 3); if (sel.previousElementSibling) hideLabel(sel.previousElementSibling); sel.setAttribute('data-lpx', 'btn'); sel.style.width = '100%'; }
     if (se) grid(se);
-    hide(st.querySelector('[data-d="seinv"]'), true);
-    [].forEach.call(st.querySelectorAll('.gclu-asg .gcn-dr,[data-gcls2],.mko-heard'), function(x){ hide(x, true); });
-    [].forEach.call(st.children, function(x){ if (x.classList.contains('kv') && /Environmental:|Came in:/.test(x.textContent)) hide(x, true); });
-    more(st, se || r1, 's');
     var pr = st.querySelector('.gcl-prio-row'), pp = pr && pr.querySelector('.gcl-pp');
     if (pp && !pr.querySelector('.gclp-pr')) { var on = pp.querySelector('.on,[aria-pressed="true"]'), v = on ? on.getAttribute('data-gcl-prio') : '', q = D.createElement('select'); q.className = 'gclp-pr'; q.setAttribute('aria-label', 'Priority'); q.innerHTML = '<option value="">Set priority</option>' + [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(function(n){ return '<option value="' + n + '"' + (s(n) === s(v) ? ' selected' : '') + '>' + n + (n === 10 ? ' (first)' : n === 1 ? ' (last)' : '') + '</option>'; }).join('');
       q.onchange = function(ev){ ev.stopPropagation(); var b = pp.querySelector('[data-gcl-prio="' + q.value + '"]'); if (b) b.click(); }; pr.insertBefore(q, pp); }
   }
-  if (nt) { var nr = nt.querySelector('.row'); if (nr) { grid(nr); hide(nr.querySelector('[data-d="wlmove"]'), true); more(nt, nr, 'n'); } }
-  /* ⚡ Auto takeoff (autotakeoff-ui.js draws it): right under Contact */
+  if (nt) { var nr = nt.querySelector('.row'); if (nr) { grid(nr); } }
+  /* ⚡ Auto takeoff (autotakeoff-ui.js draws it): under Bid */
   var T = W._gcAutoTakeoff, l = T && T.lead && lead(), at = d.querySelector('.gclp-at');
   if (l && st) {
     if (!at) { at = D.createElement('section'); at.className = 'gclp-at'; at.setAttribute('data-lps', 'takeoff'); at.setAttribute('data-gc-keep', '1'); at.style.display = 'none'; d.insertBefore(at, st.nextSibling); }
     at.__lead = l; at.__bid = !!bid; T.lead(at, l, !!bid);
     if (bid) { var tb = bid.querySelector('[data-d="takeoff"]'), rw = tb && tb.closest('.row'); if (rw) { var dup = !!at.innerHTML; if ((rw.style.display === 'none') !== dup) rw.style.display = dup ? 'none' : ''; } }
   }
+  nav(d, st);
+}
+function group(x){
+  var i = x.id, k = x.getAttribute('data-lps'), h;
+  if (x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
+  if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';
+  if (i === 'gcbp-lead' || x.hasAttribute('data-gcbs')) return 'bids'; if (i === 'gc-spm-box' || i === 'gc-lo-sec') return 'who';
+  h = x.querySelector('h4'); if (h && /Messages/.test(h.textContent)) return 'said'; if (h && /^\W*Plans/.test(h.textContent)) return 'plans'; if (h && /Sub bid|Bidding to/.test(h.textContent)) return 'bids';
+  return 'more';
+}
+function nav(d, st){
+  var has = {}, u = UID(), dt;
+  [].forEach.call(d.children, function(x){ var g = group(x); if (!g) { if (x.hasAttribute('data-lpg')) x.removeAttribute('data-lpg'); return; } if (x.getAttribute('data-lpg') !== g) x.setAttribute('data-lpg', g); if (x.textContent.trim() || x.querySelector('button,input,img')) has[g] = 1; var on = !!SEC[u + g]; if (x.hasAttribute('data-lpon') !== on) x.toggleAttribute('data-lpon', on); });
+  if (SEC[u + 'more']) { dt = d.querySelector('.gclu-s-more>details:not([open])'); if (dt && !dt.__lpo) { dt.__lpo = 1; dt.open = true; } }
+  var sel = st && st.querySelector('select[data-d="stage"]'), at = d.querySelector('.gclp-at'), m = at && /(\d+)\s+lines? to check/.exec(at.textContent), sub = { status: sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '', at: !at ? '' : at.querySelector('.tg.ok') ? '✅ Checked' : m ? '⚠ ' + m[1] + ' lines to check' : /reading the plans/.test(at.textContent) ? '⏳ Reading the plans' : /could not be read/.test(at.textContent) ? '⚠ Not read' : /No plans yet/.test(at.textContent) ? 'No plans yet' : '' };
+  G.forEach(function(g){
+    var k = g[0], x = d.querySelector('.gclp-hd[data-k="' + k + '"]'), on = !!SEC[u + k]; if (!has[k]) { if (x) x.remove(); return; }
+    if (!x) { x = D.createElement('section'); x.className = 'gclp-hd'; x.setAttribute('data-k', k); x.setAttribute('data-gc-keep', '1'); d.appendChild(x);
+      x.onclick = function(ev){ var b = ev.target.closest('button'); if (!b) return; ev.stopPropagation(); if (b.hasAttribute('data-lp3')) { var r = d.querySelector('.gclp-at .gclp-3d'); if (r) r.click(); return; }
+        var v = UID() + k; SEC[v] = !SEC[v]; tidy(); if (SEC[v] && x.getBoundingClientRect().top > W.innerHeight * 0.6) x.scrollIntoView({ block: 'start', behavior: 'smooth' }); }; }
+    var h = '<button type="button" class="gclp-ho" data-lpn="' + k + '" aria-expanded="' + on + '"><span>' + g[1] + (sub[k] ? '<small>' + sub[k].replace(/[<>&]/g, '') + '</small>' : '') + '</span><i>' + (on ? 'Less ▴' : 'More ▾') + '</i></button>' + (k === 'at' && at && at.querySelector('.gclp-3d') ? '<button type="button" class="gclp-3n" data-lp3="1"><span style="font-size:22px">🧊</span>Open the 3D model</button>' : '');
+    if (x.__h !== h) { x.__h = h; x.innerHTML = h; }
+  });
+}
+/* the rest of the profile, from the lead itself: a line only when it is known */
+function facts(con){
+  var l = lead(), f = con.querySelector('.gclp-f'), h = ''; if (!l) return;
+  function e(v){ return s(v).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function ln(k, v){ if (v) h += '<div><span>' + k + ':</span> ' + v + '</div>'; }
+  var ad = s(l.address || l.addr || l.location).trim(); if (ad && l.city && ad.toLowerCase().indexOf(s(l.city).toLowerCase()) < 0) ad += ', ' + s(l.city) + (l.state ? ', ' + s(l.state) : '') + (l.zip ? ' ' + s(l.zip) : '');
+  var who = [l.dueToContact, l.dueToPhone, l.dueToEmail].map(s).filter(Boolean).join(' · '), bidder = !!l.bidDue || /commercial|government/i.test(s(l.type || l.leadType));
+  var bx = D.querySelector('#gcbf-lead .gcbf-in'), site = bx && /Job site/.test(bx.textContent);
+  ln('Address', ad && !site && '<a target="_blank" rel="noopener" href="https://maps.google.com/?q=' + encodeURIComponent(ad) + '">' + e(ad) + '</a>'); ln('Bid contact', e(who)); ln('Bid #', e(l.bidNumber)); ln('Claim #', e(l.claimNumber || l.claimNo)); ln('Insurance', e(l.insuranceCompany || l.carrier));
+  ln(bidder ? 'Estimator' : 'Assigned to', e(l.estimator || l.assignedTo || l.assignee || l.pm)); ln('PM', bidder && s(l.pm) !== s(l.estimator || l.pm) && e(l.pm)); ln('Priority', l.priority && e(l.priority));
+  if (!f) { f = D.createElement('div'); f.className = 'gclp-f'; var rw = con.querySelector('.row'); con.insertBefore(f, rw && rw.parentNode === con ? rw : null); }
+  if (f.__h !== h) { f.__h = h; f.innerHTML = h; }
 }
 function hideLabel(x){ if (x && x.classList.contains('kv') && x.style.display !== 'none') x.style.display = 'none'; }
 function watch(){
   var d = D.getElementById('gcl-drawer'); if (d === DR) return; DR = d; if (MO) { MO.disconnect(); MO = null; } if (!d) return;
-  var busy = false; MO = new MutationObserver(function(){ if (busy) return; busy = true; try { tidy(); } catch (e) { try { console.warn('[GC LEADPAGE]', e && e.message); } catch (x) {} } MO.takeRecords(); busy = false; });
+  var q = 0; MO = new (NMO())(function(){ if (q) return; q = 1; (W.requestAnimationFrame || setTimeout)(function(){ q = 0; if (DR !== d || !MO) return; try { tidy(); } catch (e) { try { console.warn('[GC LEADPAGE]', e && e.message); } catch (x) {} } MO.takeRecords(); }); });
   MO.observe(d, { childList: true, subtree: true }); try { tidy(); } catch (e) {}
 }
-/* the lead page is one element added to the page's body */
-function start(){ new MutationObserver(watch).observe(D.body, { childList: true }); watch(); }
-W._gcLeadPage = { tidy: tidy };
+/* the lead page is one element added to the page's body. The page's shared watcher waits for a quiet moment: this one works before the next frame, so the
+   old layout is never seen first */
+function NMO(){ var M = W.MutationObserver, g = new M(function(){}), N = g._n && g._n.constructor; return typeof N === 'function' ? N : M; }
+function start(){ new (NMO())(watch).observe(D.body, { childList: true }); watch(); }
+W._gcLeadPage = { tidy: tidy, show: function(k){ SEC[UID() + k] = true; tidy(); } };
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 })(window, document);
 </script>
@@ -313014,6 +313063,64 @@ W._gcPhoneEst = { want: want, open: open, close: close, build: build, tpls: tpls
 try { console.log('[GC] 📐 Simple phone estimate for PMs: template → lines → terms → portal (patch PHONEEST) — _gcPhoneEst.state()'); } catch (e) {}
 })();
 </script>
+<script id="gc-patch-tapaway">
+/* __GC_PATCH_TAPAWAY__ — owner 12/23: "I don't want pop-ups coming up every time we open the app and definitely nothing making me manually
+   close it before I can use the app. If anything does pop up I can click anywhere that's not the buttons it needs and that will close it, I
+   don't have to only click the x, for pop-ups like that or notifications."   (tools/patch_TAPAWAY.py)
+   1. A window over a dimmed page: a tap on the dimmed part closes it (a finger too: an iPhone sends no mouse press for a tap on an empty
+      area, so the older mouse-only rule never worked there). The window's own handler goes first; this only finishes what is still open.
+   2. A card, bar or notice that came up BY ITSELF (nobody had tapped just before) goes away with a tap anywhere else; that tap still does
+      what it was for. Its own Later / Dismiss button is used, so it is not shown again right away.
+   Never closed: a window somebody typed in or put a file in, sign-in, anything marked data-gc-keep (writing an e-mail, a recording), "not saved",
+   Undo, a full white page of the phone app. No timers; nothing is sent. Kill switch: localStorage gc_tapaway_off = '1'. */
+(function(){
+'use strict';
+var W = window, D = document; if (W.__GC_PATCH_TAPAWAY__) return; W.__GC_PATCH_TAPAWAY__ = true;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+var X = /^(✕|✖|×|x|close|cancel|dismiss|got it!?|later|not now|no thanks|maybe later|ok|okay|hide)$/i, KEEPW = /not saved|recording|undo|clocked in|clock out|uploading|no signal/i;
+var PROT = /^gc-(auth|fresh|epoch|sel|fh)|^_gcHold|^gc-hold|^root$|^_gcJobPick$|^_gcAppHead$|^_masterSearch$/i, BYSELF = { 'gc-in-pop': 1, '_gcHelpWelcome': 1 };   /* a notice that holds against the older clean-up, not against a tap */
+var KNOWN = /^(gc-ls2-bar|gc-nn-owners|_gcBcastBanner|_gcAssignBanner|gc-est-contract-offer|gc-lb-offer|gc-nn-reassign)$/;   /* these always come by themselves, also when somebody happened to be tapping */
+var auto = [], gest = 0, down = null, closed = [];
+function off(){ try { return localStorage.getItem('gc_tapaway_off') === '1'; } catch (e) { return false; } }
+function txt(e){ return String((e && e.textContent) || '').replace(/\s+/g, ' ').trim(); }
+function vis(e){ if (!e || !e.isConnected) return false; var r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; var c = W.getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden' && +c.opacity !== 0; }
+function keep(e){ return PROT.test(e.id || '') || (!BYSELF[e.id] && e.closest('[data-gc-keep]')) || !!e.querySelector('[id^="gc-auth"],[id^="gc-fresh"]'); }
+function typed(e){ if (e.__gcTyped) return true; var i = e.querySelectorAll('input[type=file]'); for (var k = 0; k < i.length; k++) if (i[k].files && i[k].files.length) return true; return false; }
+function xBtn(e){ var b = e.querySelectorAll('button,[role=button],a'), f = null; for (var i = 0; i < b.length && i < 80; i++) if (X.test(txt(b[i])) && vis(b[i])) { f = b[i]; if (!/^(ok|okay)$/i.test(txt(f))) return f; } return f; }
+function shut(e, why){ var b = xBtn(e); closed.push([why, e.id || String(e.className).slice(0, 30)]); if (closed.length > 20) closed.shift(); try { if (b) b.click(); } catch (x) {} ST.call(W, function(){ if (vis(e) && !typed(e) && e.parentNode === D.body && why === 'dim') e.remove(); else if (why === 'self' && vis(e) && e.parentNode) e.remove(); }, 60); }
+/* the dimmed part of a window: a fixed element over the whole screen that can be seen through, with something in it */
+function dimOf(t){
+  if (!t || t.nodeType !== 1 || t === D.body || t === D.documentElement || !t.firstElementChild) return null;
+  var c = W.getComputedStyle(t); if (c.position !== 'fixed') return null;
+  var r = t.getBoundingClientRect(); if (r.width < W.innerWidth * 0.95 || r.height < W.innerHeight * 0.9) return null;
+  var m = /rgba?\(([^)]+)\)/.exec(c.backgroundColor), a = m ? m[1].split(',') : [], al = a.length > 3 ? parseFloat(a[3]) : 1;
+  if (!(al > 0.03 && al < 0.985)) return null;
+  return keep(t) ? null : t;
+}
+function pick(){ return auto.filter(function(o){ return o.e.isConnected; }); }
+D.addEventListener('pointerdown', function(ev){ if (!ev.isTrusted) return; gest = Date.now(); down = off() ? null : { x: ev.clientX, y: ev.clientY, t: ev.target, dim: dimOf(ev.target), self: pick().filter(function(o){ return Date.now() - o.at > 700 && !o.e.contains(ev.target); }) }; }, true);
+D.addEventListener('keydown', function(ev){ if (ev.isTrusted) gest = Date.now(); }, true);
+D.addEventListener('input', function(ev){ if (!ev.isTrusted) return; var e = ev.target; while (e && e.parentNode && e.parentNode !== D.body) e = e.parentNode; if (e && e.nodeType === 1 && e.id !== 'root') e.__gcTyped = 1; var o = ev.target.closest && ev.target.closest('[style*="fixed"]'); if (o) o.__gcTyped = 1; }, true);
+D.addEventListener('pointerup', function(ev){
+  var d = down; down = null; if (!d || !ev.isTrusted || Math.abs(ev.clientX - d.x) + Math.abs(ev.clientY - d.y) > 12) return;
+  if (d.dim && ev.target === d.t) { var w = d.dim; ST.call(W, function(){ if (vis(w) && !typed(w)) shut(w, 'dim'); }, 420); }   /* its own handler had its turn */
+  d.self.forEach(function(o){ if (vis(o.e) && !typed(o.e) && !keep(o.e) && !KEEPW.test(txt(o.e).slice(0, 400))) shut(o.e, 'self'); });
+}, true);
+/* what came up by itself: only things put straight on the page, small, with a way to put them away */
+function saw(e){
+  if (!e || e.nodeType !== 1 || /^(SCRIPT|STYLE|LINK|IFRAME)$/.test(e.tagName) || (Date.now() - gest < 1500 && !KNOWN.test(e.id))) return;
+  ST.call(W, function(){
+    if (!vis(e) || W.getComputedStyle(e).position !== 'fixed') return; var r = e.getBoundingClientRect();
+    if (r.width * r.height > W.innerWidth * W.innerHeight * 0.6 || (!xBtn(e) && !/tap to|click to/i.test(txt(e)))) return;
+    auto = pick(); if (!auto.some(function(o){ return o.e === e; })) auto.push({ e: e, at: Date.now() });
+  }, 0);
+}
+/* the page's shared watcher waits until nobody is touching the page: too late to know who opened what, so this one listens directly */
+function start(){ try { var M = W.MutationObserver, g = new M(function(){}), N = g._n && g._n.constructor; if (typeof N !== 'function') N = M; new N(function(ms){ for (var i = 0; i < ms.length; i++) for (var j = 0; j < ms[i].addedNodes.length; j++) saw(ms[i].addedNodes[j]); }).observe(D.body, { childList: true }); } catch (e) {} }
+if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
+W._gcTapAway = { state: function(){ return { waiting: pick().map(function(o){ return o.e.id || String(o.e.className).slice(0, 30); }), closed: closed.slice() }; } };
+})();
+</script><!-- /gc-patch-tapaway -->
 <script id="gc-patch-quickest">
 /* __GC_PATCH_QUICKEST__ — 📐 QUICK ESTIMATE: the basic estimate form (owner 12/9).
    "I want that button very basic. The template and us editing it and saving and that's it. I do not want that difficult commercial
@@ -344655,7 +344762,7 @@ function welcome(force){
     + (pm && W._gcRdStart ? W._gcRdStart.html(u) : '')   /* patch ROLEDAY2: your first days */
     + '<div style="display:flex;gap:8px"><button type="button" id="_hwTour" style="flex:1;padding:12px;border-radius:10px;border:0;background:' + GREEN + ';color:#fff;font:800 14px Inter,Arial,sans-serif;cursor:pointer">▶ Take the tour</button>'
     + '<button type="button" id="_hwDismiss" style="padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">Later</button></div>';
-  D.body.appendChild(t);
+  D.body.appendChild(t); if (!force) markSeen();   /* patch TAPAWAY (owner 12/23): a new hire sees it once, never again by itself; a tap anywhere closes it */
   var lift0 = function(){ if (!t.parentNode || t.hasAttribute('data-gc-welcome-folded')) return; try {   /* sit above a full-width bar fixed at the bottom (the Connect Google bar …), never under it (again once, 2.5 s in: such a bar can come later) */
     if (phone) {   /* patch HEALTH2: on a phone the sheet sits ABOVE the bottom tab bar (#gc-fh-tabs) — it never covers 🏠 Home or any other tab */
       var bar = D.getElementById('gc-fh-tabs'), up = 0, vh0 = W.innerHeight || 800;
