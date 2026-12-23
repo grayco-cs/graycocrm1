@@ -148,5 +148,20 @@ console.log('D the Data check');
   const mm = inv.mergeLive ? inv.mergeLive(disk, live) : []; ok(mm.length === 3 && mm[0].amt === 9 && mm[1].amt === 2 && mm[2].id === 'new', 'D13 saving a payment never drops an invoice the disk does not have yet; the newer copy of each is kept', mm);
 }
 
+/* the "newest copy wins" guard, taken out of index.html as it is */
+{
+  const src = fs.readFileSync(path.join(build, 'index.html'), 'utf8'), a = src.indexOf('var MONEY={invs:1'), b = src.indexOf('/* ── 1. the real floor', a);
+  const window = { _gcTombstones: () => window.T, T: {} }; if (a > 0 && b > a) new Function('window', src.slice(a, b))(window);
+  const G = window._gcNewestMoney || ((k, l) => l), now = Date.now(), at = s => new Date(now + s * 1000).toISOString();
+  const old = { id: 'i1', amt: 100, updatedAt: at(-60) }, paid = { id: 'i1', amt: 100, amountPaid: 100, updatedAt: at(-1) }, other = { id: 'i2', amt: 5 };
+  G('invs', [paid, other]);
+  const r1 = G('invs', [old, other]); ok(r1[0].amountPaid === 100 && r1.length === 2, 'G1 an older copy of an invoice never writes over the payment just typed in', r1);
+  const r2 = G('invs', [other]); ok(r2.length === 2, 'G2 an older list that misses the invoice does not lose it', r2);
+  window.T = { 'invs:i1': 1 }; const r3 = G('invs', [other]); ok(r3.length === 1, 'G3 a deleted invoice is not brought back', r3);
+  const co = { id: 'c1', amt: 5, updatedAt: at(-1) }; G('changeOrders', [co]); window.T = { 'cos:c1': 1 }; const r6 = G('changeOrders', [{ id: 'c2' }]); ok(r6.length === 1, 'G6 a deleted change order is not brought back, whichever of its two list names was used', r6); window.T = {};
+  window.__GC_RESTORING__ = true; const r4 = G('invs', [old, other]); window.__GC_RESTORING__ = false; ok(!r4[0].amountPaid, 'G4 a restore from a backup puts the older copy back on purpose', r4);
+  G('invs', [paid, other]); if (G.forget) G.forget(); const r5 = G('invs', [old, other]); ok(!r5[0].amountPaid, 'G5 the other restore buttons too', r5);
+}
+
 console.log('\nMONEYFLOW_fn ' + (fail ? 'FAILED' : 'passed') + ' — ' + pass + ' ok, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -214,7 +214,7 @@ window._gcNewestMoney=function(key, list){
       else if(N[id] && at) delete N[id];
     }
     var gone=null;
-    for(k in N){ if(have[k] || now-N[k].at>120000 || !list.length) continue; gone=gone||(window._gcTombstones&&window._gcTombstones())||{}; if(!gone[key+':'+k]){ out=out||list.slice(); out.push(N[k].r); } }
+    for(k in N){ if(have[k] || now-N[k].at>120000 || !list.length) continue; gone=gone||(window._gcTombstones&&window._gcTombstones())||{}; if(!gone[key+':'+k] && !gone[({invs:'invoices',cos:'changeOrders',changeOrders:'cos'}[key]||key)+':'+k]){ out=out||list.slice(); out.push(N[k].r); } }
     return out||list;
   }catch(e){ return list; }
 };
