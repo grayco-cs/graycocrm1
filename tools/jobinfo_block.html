@@ -165,6 +165,8 @@ function afterPct(pid, val, st0, person){
     if (pctOf(p) < 1) return;   /* a start gate (Lead 01 / Asbestos 01) put the % back: the job is not started */
     var haz = []; try { haz = arr(W._gcHazGate && W._gcHazGate.missing(p)); } catch (e) {}
     if (haz.length) { toast('Not marked Active yet — the lead / asbestos / mold papers must be in the customer\'s hands first (📄 Documents).'); return; }
+    /* patch CONTACTGATE: no customer phone or e-mail → the job does not go Active; add one from the note */
+    if (W._gcContactGate && W._gcContactGate.need(p, 'active')) { toast('Not marked Active yet — add the customer\'s phone or e-mail first.', 'Add it', function(){ W._gcContactGate.ask(pid, function(){ afterPct(pid, pctOf(proj(pid)), st0, person); }); }); return; }
     setStatus(pid, 'active', 'progress ' + pct + '%', { pct: pct, _pctUpdatedAt: nowIso() }).then(function(ok){
       if (!ok) return; STATS.activated++;
       if (pct >= 100 && typeof W._gcMarkJobCompleted === 'function' && canEdit(proj(pid))) toast('✅ Job marked Active (progress ' + pct + '%) — at 100 %, mark it complete?', 'Mark complete?', function(){ markComplete(pid); });
