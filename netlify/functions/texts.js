@@ -95,7 +95,7 @@ async function send(who, b){
   if (!r.ok) return { code: 502, body: { ok: false, error: 'Twilio did not send it' + (r.status ? ' (' + r.status + ')' : r.why ? ' (' + r.why + ')' : '') + '.' } };
   try { await LNS().afterSend(to, pk); } catch (e) {}   /* patch LOCALNUMS: this customer stays on this number */
   const held = r.held || null;
-  let heldSay = ' · ⏰ Scheduled 7:00 AM';
+  let heldSay = b.auto === true ? ' · ⏰ Scheduled 9 AM–5 PM' : ' · ⏰ Scheduled 7:00 AM';
   if (held && ptHold) { try { const PT = require('../../phonetext-core.js'); heldSay = ' · ⏰ Scheduled ' + PT.timeLabel(ptTz, Date.parse(held.releaseAt)) + ' ' + PT.zoneLabel(ptTz); } catch (e) {} }
   const msg = { id, pid, authorId: low(who.email), authorName: s(who.name || who.email) + ' 📱 (text to ' + S.tidy(to) + ')' + (held ? heldSay : ''), text, tags: [], at, source: 'sms', channel: 'sms', dir: 'out', smsTo: to, smsFromNum: RT.phone10(from), purpose };
   if (manual) { msg.manual = true; msg.via = 'phonetext'; if (rec0 && rec0.kind) { msg.recKind = rec0.kind; msg.recId = rec0.id; msg.recName = rec0.name; } if (purpose === 'subs' || (rec0 && /^(sub|vendor)$/.test(rec0.kind))) msg.staffOnly = true; }   /* patch PHONETEXT: which record; a sub's text is staff-only */
@@ -557,3 +557,5 @@ exports._t = { send, number, staffPhone, pickFrom, shareText, phoneTextInfo, est
     return CP.gate(event, _handler, { auth: function(ev){ return T().staffAuth(ev); }, headers: function(ev){ return cors(ev); },
       collect: function(b){ return { phones: [b.to] }; } });
   }; }
+/* patch NOMASS: what a signed-in staff member sends from here is their own click (12 people an hour with the same message; the rest wait on one card) */
+exports.handler = require('./_lib/custquiet.js').personWrap(exports.handler);

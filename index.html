@@ -6300,12 +6300,12 @@ var ROWS = [
   ['todo_extras', 'staff', 'D', 0, 0, 'page', 'Extra To-Do reminders for everyone', 'Owner 12/22: OFF for everyone. ON: “Update progress”, “No scope written”, old estimates, “Follow up on bid”, training and backup reminders show on every To-Do. A person can turn them on or off for themselves in ⚙ My automations; that choice wins.'],   /* patch TODOEXTRAS */
   ['photo_nudge', 'staff', 'D', 0, 1, 'page', '📷 "No photos in N days" nudge', 'Owner 12/4: an active job with no photos in 7 days shows "📷 No photos in N days" on the job and in the PM’s 📋 My day. A nudge only — nothing ever blocks closing a job. OFF: no chip.'],   /* patch AUTOIDEAS E */
   /* ── customer sends (A) ── */
-  ['cust_release', 'cust', 'A', 0, 1, 'server', 'CUSTQUIET 7 AM release', 'At 7 AM sends what was held overnight — only items a person already approved or sent.'],
+  ['cust_release', 'cust', 'A', 0, 1, 'server', 'CUSTQUIET 9 AM release', 'From 9 AM, one at a time a few minutes apart, sends what was held (customers: 9 AM–5 PM only) — only items a person already approved or sent.'],
   ['scheduled_posts', 'cust', 'A', 0, 1, 'server', 'Approved scheduled posts', 'Posts approved social posts and approved news@ campaigns at their scheduled time.'],
   ['invoice_email_queue', 'cust', 'C', 0, 0, 'server', 'Invoice e-mail queueing', 'Every new client invoice gets an "Invoice … to customer" item on ✅ Approvals. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['final_invoice_reminders', 'cust', 'A', 0, 0, 'server', 'Final-invoice e-mail + 15-day reminders', 'Final invoice e-mail, then a reminder every 15 days while unpaid (later ones go by themselves). Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['portal_docs_notice', 'cust', 'A', 0, 0, 'server', '"Something new in your portal" e-mails', 'Tells the customer new papers are in the portal. Owner 12/13 (PORTALREVIEW): OFF — the PM tells the customer; go-live keeps it off. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
-  ['estimate_followups', 'cust', 'A', 0, 0, 'server', 'Estimate follow-up texts', 'Owner 12/4 (GOLIVE2): a short TEXT from the GrayCo / local number 3 and 7 days after an estimate or contract was sent while it is still unsigned, with the portal link and the PM’s work phone. Owner 12/13: EVERY one is a ✅ Approvals card (never sent by itself, never by the Feb 1 24-hour rule). Only estimates sent on / after the go-live cutoff; STOP, 🔕, consent, quiet hours (7 AM) and weekends (Monday 8 AM) apply. The old e-mail nudges are gone. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['estimate_followups', 'cust', 'A', 0, 0, 'server', 'Estimate follow-up texts', 'Owner 12/4 (GOLIVE2): a short TEXT from the GrayCo / local number 3 and 7 days after an estimate or contract was sent while it is still unsigned, with the portal link and the PM’s work phone. Owner 12/13: EVERY one is a ✅ Approvals card (never sent by itself, never by the Feb 1 24-hour rule). Only estimates sent on / after the go-live cutoff; STOP, 🔕, consent, customer hours (9 AM–5 PM) and weekends (Monday 9 AM) apply. The old e-mail nudges are gone. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['sign_kickoff_cards', 'cust', 'A', 0, 1, 'server', 'Signed estimate → kickoff cards', 'Owner 12/13: when a customer signs an estimate / contract in the portal, three ✅ Approvals cards for the PM — deposit invoice draft (then the normal invoice approval), welcome note, draft schedule from the job type’s template. Nothing is sent or scheduled until approved; made in data-entry mode too (nothing leaves).'],
   ['customer_app_push', 'cust', 'A', 0, 0, 'server', 'Customer app pushes (held overnight)', 'Portal-app push notifications held overnight go out.'],
   ['weekly_update', 'cust', 'C', 0, 0, 'server', 'Weekly customer update queueing', 'Friday: a drafted weekly update per active portal job goes on ✅ Approvals; approved, it is posted in the customer portal only (GOLIVE2: never e-mailed). Owner 12/13 (PORTALREVIEW): OFF — the go-live no longer turns it on.'],
@@ -6332,15 +6332,15 @@ var ROWS = [
   ['text_auto_answers', 'cust', 'A', 0, 0, 'server', 'Text auto-answers', 'Automatic replies to customers’ texts (rules, hours). STOP / HELP always answer.'],
   /* patch CUSTTEXT3 (owner 12/17): THE complete list of automatic customer TEXTS — _lib/custtext3.js, run hourly by portal-reminders.js.
      OFF until automation is turned on (the go-live switches them on; in January each is an ✅ Approvals card first). */
-  ['ctext_sign7', 'cust', 'A', 0, 1, 'server', '✍️ Text: paper unsigned 7 days', 'ONE text when a paper waiting for the customer’s signature in their portal is still unsigned 7 days after it was sent (once per paper; never once signed or archived). Text: “GrayCo: a reminder — "Estimate #1042 — Kitchen remodel" is still waiting for your signature in your GrayCo Portal: portal.grayco-cs.com/#t=… Questions? Call Dana at 901-555-0142. Reply STOP to opt out.” 7 AM–6 PM only; mobile number + STOP / caps apply. Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
-  ['ctext_invoice', 'cust', 'A', 0, 1, 'server', '🧾 Text: invoice sent', 'ONE text when an invoice is sent to the customer (staff sent it, or it was approved). Text: “GrayCo: your invoice #1002 for $19,300.00 is ready, due Mon, Dec 14. See it and pay in your GrayCo Portal: portal.grayco-cs.com/#t=… Reply STOP to opt out.” 7 AM–6 PM only; mobile number + STOP / caps apply. Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
-  ['ctext_due', 'cust', 'A', 0, 1, 'server', '📅 Text: invoice due in 3 days / 1 day', 'A text 3 days and 1 day before the invoice’s own due date (net 15 / net 30 / pay on completion), only while it still has a balance — checked right before sending; never a paid, void or archived invoice. Text: “GrayCo: a friendly reminder — invoice #1002 ($19,300.00 left) is due in 3 days (Mon, Dec 14). Your GrayCo Portal: portal.grayco-cs.com/#t=… Already paid? Thank you! Reply STOP to opt out.” 7 AM–6 PM only. Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
+  ['ctext_sign7', 'cust', 'A', 0, 1, 'server', '✍️ Text: paper unsigned 7 days', 'ONE text when a paper waiting for the customer’s signature in their portal is still unsigned 7 days after it was sent (once per paper; never once signed or archived). Text: “GrayCo: a reminder — "Estimate #1042 — Kitchen remodel" is still waiting for your signature in your GrayCo Portal: portal.grayco-cs.com/#t=… Questions? Call Dana at 901-555-0142. Reply STOP to opt out.” 9 AM–5 PM only, one automatic message a day at most (3 a week); mobile number + STOP / caps apply. Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
+  ['ctext_invoice', 'cust', 'A', 0, 1, 'server', '🧾 Text: invoice sent', 'ONE text when an invoice is sent to the customer (staff sent it, or it was approved). Text: “GrayCo: your invoice #1002 for $19,300.00 is ready, due Mon, Dec 14. See it and pay in your GrayCo Portal: portal.grayco-cs.com/#t=… Reply STOP to opt out.” 9 AM–5 PM only, one automatic message a day at most (3 a week); mobile number + STOP / caps apply. Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
+  ['ctext_due', 'cust', 'A', 0, 1, 'server', '📅 Text: invoice due in 3 days / 1 day', 'A text 3 days and 1 day before the invoice’s own due date (net 15 / net 30 / pay on completion), only while it still has a balance — checked right before sending; never a paid, void or archived invoice. Text: “GrayCo: a friendly reminder — invoice #1002 ($19,300.00 left) is due in 3 days (Mon, Dec 14). Your GrayCo Portal: portal.grayco-cs.com/#t=… Already paid? Thank you! Reply STOP to opt out.” 9 AM–5 PM only, one automatic message a day at most (3 a week). Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
   ['portal_gate_queue', 'cust', 'C', 0, 1, 'server', 'New portal items → Approvals', 'Owner 12/13 (PORTALREVIEW): papers the CRM MAKES (a proposal once its send is approved, invoices, signed papers, the schedule, change orders to sign, generated papers) show by themselves; files people UPLOAD for the customer wait for the PM on ✅ Approvals (a card per file — nothing is sent to the customer). OFF: uploads stay hidden, no card.'],
-  ['portal_invite_email', 'cust', 'A', 0, 0, 'both', 'New-job portal link e-mail', 'Owner 12/13 (PORTALREVIEW): automatic — each new job’s portal link e-mail goes by itself (no approval), only from the go-live (Jan 1, when data-entry mode ends; the go-live turns this on). Quiet hours hold it for 7 AM; STOP / consent / the job’s switches and the customer welcome (one portal e-mail, never two) apply. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. (The welcome text already carries the portal link.) Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on. The new-job portal link is never sent by itself — the ONE welcome (first appointment / first photos / signing) carries it.'],
+  ['portal_invite_email', 'cust', 'A', 0, 0, 'both', 'New-job portal link e-mail', 'Owner 12/13 (PORTALREVIEW): automatic — each new job’s portal link e-mail goes by itself (no approval), only from the go-live (Jan 1, when data-entry mode ends; the go-live turns this on). Outside 9 AM–5 PM it waits for 9 AM; STOP / consent / the job’s switches and the customer welcome (one portal e-mail, never two) apply. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. (The welcome text already carries the portal link.) Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on. The new-job portal link is never sent by itself — the ONE welcome (first appointment / first photos / signing) carries it.'],
   ['customer_welcome', 'cust', 'A', 0, 1, 'server', '👋 Customer welcome + appointment notices', 'Owner 12/4 (approved): ONE welcome text + e-mail to a NEW customer (first appointment, a job in Estimating, or a signed job with no welcome) with the portal link and their PM; appointment notices, updated time / cancelled, the 1-hour reminder; the short "new project" text for repeat homeowner / insurance customers. Quiet hours, weekends, STOP and data-entry mode apply. Owner 12/10: while data-entry mode is on, ONLY the welcome for a new customer\'s FIRST appointment set from a lead (welcome + the appointment + the portal link, one message) is on — appointments set from now on only, never imported / data-entry records; everything else here stays held until Jan 1 (APPT_WELCOME_OFF=1 turns that one off). GC / commercial customers (owner 12/10): never a text and no separate welcome e-mail — their portal link goes only with our bid e-mail to the company e-mail on file. OFF: nothing goes (staff can still send it by hand on the customer).'],   /* patch WELCOME, APPTWELCOME */
   ['welcome_profile', 'staff', 'B', 0, 1, 'server', '👋 New-hire profile link in the welcome text', 'Owner 12/10 (preview): the staff welcome text (📱 Send welcome text, admins and the office) carries “Finish your profile (2 min): <link>” — a signed link for that one person, 7 days, the newest only. Not done in 3 days → one Office To-Do (no text). Never SSN, bank, tax or W-4.', 0, 1],   /* patch WELCOMEPROFILE: owner 12/10 wants to send it now — ON by default */
-  ['appt_confirmations', 'cust', 'A', 0, 0, 'server', 'Appointment confirmations', 'SCHEDREVIEW (owner 12/13, approved): a customer appointment made or moved (14 days out or less) gets a confirmation, and a reminder at 4 PM the day before. OFF until data-entry mode ends Jan 1 2027 (the go-live turns it on), then automatic — never in the customer quiet hours (waits for 7 AM), never a sub / crew name or a price, never a sub work day, commercial jobs only when turned on for the job. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand.'],   /* patch SCHEDREVIEW */
-  ['thank_you_queue', 'cust', 'A', 0, 1, 'server', '🙏 Text: thank-you + Google review (paid completion)', 'ONE text when a job becomes Completed (a job can only be Completed once every customer invoice is paid and the contract is fully billed): thank you + the Google review link (the review-link setting). Text: “Hi Sample, thank you for choosing GrayCo for Roof & Kitchen! It was a pleasure working with you. If you have a minute, a Google review helps us a lot: https://g.page/… — Dana. Reply STOP to opt out.” Once per job (never again on a re-open / re-complete); 7 AM–6 PM only; mobile number + STOP / caps apply; none for a commercial job, a customer with an open warranty claim, or when no review link is set. Before 12/17 it was an ✅ Approvals card when a job was paid off (OFF; go-live kept it off). Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],   /* patch CUSTTEXT3 (was: page, a card when paid off) */
+  ['appt_confirmations', 'cust', 'A', 0, 0, 'server', 'Appointment confirmations', 'SCHEDREVIEW (owner 12/13, approved): a customer appointment made or moved (14 days out or less) gets a confirmation, and a reminder at 4 PM the day before. OFF until data-entry mode ends Jan 1 2027 (the go-live turns it on), then automatic — 9 AM–5 PM only (else it waits for 9 AM), never a sub / crew name or a price, never a sub work day, commercial jobs only when turned on for the job. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand.'],   /* patch SCHEDREVIEW */
+  ['thank_you_queue', 'cust', 'A', 0, 1, 'server', '🙏 Text: thank-you + Google review (paid completion)', 'ONE text when a job becomes Completed (a job can only be Completed once every customer invoice is paid and the contract is fully billed): thank you + the Google review link (the review-link setting). Text: “Hi Sample, thank you for choosing GrayCo for Roof & Kitchen! It was a pleasure working with you. If you have a minute, a Google review helps us a lot: https://g.page/… — Dana. Reply STOP to opt out.” Once per job (never again on a re-open / re-complete); 9 AM–5 PM only, one automatic message a day at most (3 a week); mobile number + STOP / caps apply; none for a commercial job, a customer with an open warranty claim, or when no review link is set. Before 12/17 it was an ✅ Approvals card when a job was paid off (OFF; go-live kept it off). Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],   /* patch CUSTTEXT3 (was: page, a card when paid off) */
   ['proposal_maker', 'cust', 'C', 0, 1, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none). A save never posts it or sends it (owner 12/18: "sometimes we save and still have to edit") — 📋 Post to portal, 📲 Text customer, ✉️ E-mail customer or 📤 Send on the estimate do. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now" (ONE "Put proposal in customer portal + send" item on ✅ Approvals), uploads and 📤 Send estimate still make it.'],
   ['expense_job_autofill', 'rec', 'C', 0, 1, 'server', 'Put card charges on a job by PO in the memo', 'Owner 12/17 (CLOSEOUT2): ON — the server sweep (every 15 min, no browser timer) puts a card charge on no job whose memo carries exactly ONE job\'s PO on that job. Never twice, never a charge someone already put on a job by hand. Two POs or none → it waits in 🔗 Unmatched expenses.'],   /* patch CLOSEOUT2 */
   ['supplier_po_drafts', 'rec', 'C', 0, 1, 'server', 'Supplier order drafts', 'Owner 12/17 (CLOSEOUT2): ON, no approval. When an estimate is finished or its job is signed, the server drafts the supplier material list — one DRAFT purchase order per supplier — from the material lines wherever they are (estimate items, the job\'s takeoff, plan builder materials). The drafts sit on the job\'s 🚚 Supplier orders. Nothing is e-mailed to a supplier until a person taps 📨 Send on the draft; that tap e-mails the supplier right away with the PO PDF (no ✅ Approvals card; 7 PM–7 AM it goes at 7 AM) and the PO records who sent it.'],   /* patch CLOSEOUT2, CLOSEOUT2b */
@@ -141640,7 +141640,7 @@ function act0(id, op, extra){   /* patch APPRCLEAR: the raw door — act() below
       delete busy[id];
       if(j.item) take(j.item);
       if(j.ok){
-        notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET: approved 7 PM–7 AM → 7:00 AM */ : j.sent ? (j.subPortal ? '✅ In ' + j.subPortal + '’s portal to sign — not the customer’s.' /* patch SUBSIGN */ : '✅ Sent to ' + s(j.item && j.item.to)) : (op === 'reject' ? 'Rejected.' : (j.next === 'admin' ? 'Approved — now waiting on Owner 1 or Owner 2.' : 'Done.'));
+        notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled') /* patch CUSTQUIET: approved 7 PM–7 AM → 7:00 AM */ : j.sent ? (j.subPortal ? '✅ In ' + j.subPortal + '’s portal to sign — not the customer’s.' /* patch SUBSIGN */ : '✅ Sent to ' + s(j.item && j.item.to)) : (op === 'reject' ? 'Rejected.' : (j.next === 'admin' ? 'Approved — now waiting on Owner 1 or Owner 2.' : 'Done.'));
         if(j.sent && j.invoiceId) markInvoiceSent(j.invoiceId);
       } else notes[id] = '⚠ ' + (j.error || ('The server answered ' + j.__status));
       paint(); load();
@@ -152433,7 +152433,7 @@ function card(x){
     '</div>' +
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px">' +
       '<button type="button" class="_ap2Prev" style="background:none;border:none;color:#2563eb;font-size:13px;font-weight:700;cursor:pointer;padding:4px 0;text-decoration:underline">Preview / Edit</button>' +
-      '<span style="font-size:11px;color:#64748b">' + (x.kind === 'dup_review' ? 'Merge keeps the older one, archives the other (never deleted)' : (x.kind === 'portal_publish' || last) && window._gcCQ && window._gcCQ.quiet() ? '⏰ Approve now — it goes out at 7:00 AM' /* patch CUSTQUIET */ : x.kind === 'bid_review' ? 'Include counts it in the bid leveling' : x.kind === 'portal_publish' ? 'Approve puts it in the customer’s portal' : last ? 'Approve sends it now' : 'Approve passes it to Owner 1 or Owner 2') + '</span>' +   /* patch APPTCONF: the plain sentence is above the buttons */
+      '<span style="font-size:11px;color:#64748b">' + (x.kind === 'dup_review' ? 'Merge keeps the older one, archives the other (never deleted)' : (x.kind === 'portal_publish' || last) && window._gcCQ && window._gcCQ.quiet() ? (x.kind === 'portal_publish' ? '⏰ Approve now — it shows in the portal 7 AM–7 PM' : '⏰ Approve now — it goes out 9 AM–5 PM') /* patch CUSTQUIET */ : x.kind === 'bid_review' ? 'Include counts it in the bid leveling' : x.kind === 'portal_publish' ? 'Approve puts it in the customer’s portal' : last ? 'Approve sends it now' : 'Approve passes it to Owner 1 or Owner 2') + '</span>' +   /* patch APPTCONF: the plain sentence is above the buttons */
     '</div></div>';
 }
 function act(id, op, extra){
@@ -152442,7 +152442,7 @@ function act(id, op, extra){
   return Promise.resolve(window._gcApprovalAct(id, op, extra)).then(function(j){
     delete busy[id]; kept[id] = Date.now();
     j = j || {};
-    if(j.ok) notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET */ : j.sent ? (j.item && j.item.kind === 'bid_review' ? '✅ Included — it counts in the bid leveling' : j.item && j.item.kind === 'portal_publish' ? '✅ Approved — now in the customer’s portal' : '✅ Sent to ' + s(j.item && j.item.to)) : (op === 'reject' ? (j.item && j.item.kind === 'bid_review' ? '✖ Not included — archived (kept)' : j.item && j.item.kind === 'dup_review' ? '✓ Not a duplicate — remembered, never asked again' : '✖ Not approved — it will not be sent.') : (j.next === 'admin' ? '✅ Approved — now waiting on Owner 1 or Owner 2.' : '✅ Done.'));
+    if(j.ok) notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled') /* patch CUSTQUIET */ : j.sent ? (j.item && j.item.kind === 'bid_review' ? '✅ Included — it counts in the bid leveling' : j.item && j.item.kind === 'portal_publish' ? '✅ Approved — now in the customer’s portal' : '✅ Sent to ' + s(j.item && j.item.to)) : (op === 'reject' ? (j.item && j.item.kind === 'bid_review' ? '✖ Not included — archived (kept)' : j.item && j.item.kind === 'dup_review' ? '✓ Not a duplicate — remembered, never asked again' : '✖ Not approved — it will not be sent.') : (j.next === 'admin' ? '✅ Approved — now waiting on Owner 1 or Owner 2.' : '✅ Done.'));
     else notes[id] = j.alreadySay ? j.alreadySay : j.queuedSay ? j.queuedSay : '⚠ ' + (j.error || 'Try again.');   /* patch APPRCLEAR */
     paintAll(true);
     try{ if(window._gcApprovalsRefresh) window._gcApprovalsRefresh().then(function(){ paintAll(true); }); }catch(e){}
@@ -185689,7 +185689,7 @@ function rowQueue(x, mine, now){
   var amt = num(m.amount || m.amt || m.total) || (inv ? num(inv.amt || inv.amount) : 0);
   var esc8 = escalatedQ(x, now), since = Date.parse((x.step === 'admin' ? x.adminSince : '') || x.createdAt || x.updatedAt || 0) || now;
   var step = x.status === 'scheduled' ? 'scheduled' : x.status === 'sending' ? 'sending' : x.step === 'pm' ? 'pm' : esc8 ? 'office' : 'admin';   /* patch CUSTQUIET */
-  var waits = step === 'scheduled' ? (x.pauseHeld === true ? '✅ Approved — held until Jan 1 (data-entry mode)' /* patch WELCOMEAPPR */ : '⏰ Scheduled 7:00 AM') /* patch CUSTQUIET */ : step === 'sending' ? 'Sending now…' : step === 'pm' ? 'PM ' + (s(x.pm) ? s(x.pm) + ' ' : '') + 'or the office' :   /* patch APOFFICE */ step === 'office' ? 'Office — escalated (Owner 1 / Owner 2 did not answer in 24 h)' : 'Owner 1 or Owner 2';
+  var waits = step === 'scheduled' ? (x.pauseHeld === true ? '✅ Approved — held until Jan 1 (data-entry mode)' /* patch WELCOMEAPPR */ : '⏰ Scheduled ' + (window._gcCQWhen ? window._gcCQWhen(x.releaseAt) : '9 AM–5 PM')) /* patch CUSTQUIET */ : step === 'sending' ? 'Sending now…' : step === 'pm' ? 'PM ' + (s(x.pm) ? s(x.pm) + ' ' : '') + 'or the office' :   /* patch APOFFICE */ step === 'office' ? 'Office — escalated (Owner 1 / Owner 2 did not answer in 24 h)' : 'Owner 1 or Owner 2';
   if (step === 'admin' && ap4Kind(x)) waits = 'Owner 1, Owner 2 or the office';   /* patch APOFFICE4 */
   var orOff = x.step === 'office' && x.status === 'waiting';   /* patch OWNRULES (owner 12/9): a change order on a job with no PM — the office approves */
   if (orOff) { step = 'office'; waits = 'the office (no PM on this job)'; }
@@ -186399,7 +186399,7 @@ function approveQueue(id){
   busy[id] = 1; paintSoon();
   return Promise.resolve(W._gcApprovalAct(id, 'approve')).then(function(j){
     delete busy[id]; j = j || {}; if (j.ok || j.alreadySay) goneNow('ap2:' + id);   /* patch APPRCLEAR */   /* patch APPRCOUNT */
-    if (!j.alreadySay) toast(j.ok ? (j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET */ : j.sent ? (j.subPortal ? '✅ In ' + j.subPortal + '’s portal to sign — not the customer’s.' /* patch SUBSIGN */ : '✅ Approved and sent.') : (j.next === 'admin' ? '✅ Approved — now waiting on Owner 1 or Owner 2.' : '✅ Approved.')) : '⚠ ' + (j.error || 'Try again.'));
+    if (!j.alreadySay) toast(j.ok ? (j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled') /* patch CUSTQUIET */ : j.sent ? (j.subPortal ? '✅ In ' + j.subPortal + '’s portal to sign — not the customer’s.' /* patch SUBSIGN */ : '✅ Approved and sent.') : (j.next === 'admin' ? '✅ Approved — now waiting on Owner 1 or Owner 2.' : '✅ Approved.')) : '⚠ ' + (j.error || 'Try again.'));
     try { if (W._gcAp2Refresh) W._gcAp2Refresh(); else if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {}
     paintSoon();
     return j;   /* patch OFFICEFIX: finish() sees ok:false — the card stays */
@@ -230432,15 +230432,16 @@ try { console.log('[GC] 📱 Field: portals, photos & messages on every job, the
 </script>
 <script id="gc-patch-custquiet">
 /* patch CUSTQUIET: customer quiet hours (owner: "never post to portal or send texts anything after 7pm -7am").
-   Staff work and approve at night; nothing goes to customers or subs 7:00 PM – 7:00 AM Central. The servers hold it and
-   send it at 7:00 AM (netlify/functions/_lib/custquiet.js, cust-release.js). This page: the same clock, the toast, the
-   "Scheduled 7:00 AM" line on an approval, and an admin-only "Send now (emergency)" for one item. */
+   Staff work and approve at night; customers get texts and e-mails 9 AM – 5 PM Central (patch CUST95); portal posts and
+   subs 7 AM – 7 PM. The servers hold the rest and send it in its turn (netlify/functions/_lib/custquiet.js, cust-release.js). This page: the same clock, the toast, the
+   "Scheduled" line on an approval, and an admin-only "Send now (emergency)" for one item. */
 (function(){
 'use strict';
 var W = window, D = document;
 if (W.__GC_PATCH_CUSTQUIET__) return; W.__GC_PATCH_CUSTQUIET__ = true;
-var SAY = '⏰ Scheduled for 7:00 AM — customers don\'t get posts or texts 7 PM–7 AM';
-var TZ = 'America/Chicago', START_H = 19, END_H = 7;
+/* patch CUST95: customers get texts and e-mails 9 AM–5 PM Central, a few minutes apart, one automatic message a day at most */
+var SAY = '⏰ Scheduled — customers get texts and e-mails 9 AM–5 PM only';
+var TZ = 'America/Chicago', START_H = 17, END_H = 9;
 function s(v){ return v == null ? '' : String(v); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function nowMs(){ return typeof W._gcCQNow === 'function' ? W._gcCQNow() : Date.now(); }
@@ -230455,7 +230456,10 @@ function atCentral(y, mo, d, h){ var g = Date.UTC(y, mo - 1, d, h, 0, 0); for (v
 function nextRelease(ms){ ms = ms == null ? nowMs() : ms; var p = parts(ms), t = p.h < END_H ? p : (function(){ var x = new Date(Date.UTC(p.y, p.mo - 1, p.d + 1)); return { y: x.getUTCFullYear(), mo: x.getUTCMonth() + 1, d: x.getUTCDate() }; })(); return atCentral(t.y, t.mo, t.d, END_H); }
 function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 W._gcCQ = { quiet: quiet, nextRelease: nextRelease, say: SAY, isAdmin: isAdmin, parts: parts };
-W._gcCQSay = function(j){ return SAY; };
+W._gcCQ.postQuiet = function(ms){ var h = parts(ms == null ? nowMs() : ms).h; return h >= 19 || h < 7; };   /* portal posts, subs, a person's own */
+W._gcCQSay = function(j){ return s(j && j.say) || SAY; };
+/* when a waiting item goes: "Dec 28, 9:00 AM" from the server's own releaseAt */
+W._gcCQWhen = function(at){ var t = Date.parse(at || ''); if (!isFinite(t)) return '9 AM–5 PM'; if (t <= nowMs()) return '— next in line'; try { return new Date(t).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return '9 AM–5 PM'; } };
 
 /* the toast (one at a time); an admin gets "Send now (emergency)" for that one item */
 var lastToast = null;
@@ -230526,7 +230530,7 @@ try {
     + '.apx-w.scheduled{color:#1e3a8a;font-weight:700}';
   (D.head || D.documentElement).appendChild(st);
 } catch (e) {}
-try { console.log('[GC] ⏰ Customer quiet hours 7 PM–7 AM Central: approvals / texts go at 7:00 AM (patch CUSTQUIET) — _gcCQ'); } catch (e) {}
+try { console.log('[GC] ⏰ Customer texts and e-mails 9 AM–5 PM Central (patch CUSTQUIET / CUST95) — _gcCQ'); } catch (e) {}
 })();
 </script>
 <script id="gc-patch-fieldportal2">
@@ -233634,7 +233638,7 @@ function wireDesign(ov, p, e, toUpload){
     kvWrite('gc_estpdf_design', S.designs).then(function(ok){ toast(ok ? '⚙ New ' + g + ' jobs now default to: ' + DESIGNS[v] : 'Could not save the default — try again.', !ok); });
   };
 }
-function quietNow(){ try { return !!(W._gcCQ && W._gcCQ.quiet()); } catch (e) { return false; } }
+function quietNow(){ try { return !!(W._gcCQ && (W._gcCQ.postQuiet || W._gcCQ.quiet)()); } catch (e) { return false; } }
 /* SENDEST2 */
 function standaloneApp(){ try { return W.navigator.standalone === true || !!(W.matchMedia && (W.matchMedia('(display-mode: standalone)').matches || W.matchMedia('(display-mode: fullscreen)').matches)); } catch (e) { return false; } }
 /* a PDF on screen INSIDE the CRM (the CRM's viewer: ‹ Back, Download, Share) — never a new window */
@@ -233799,7 +233803,7 @@ function openSend(estId, opts){   /* patch ESTSEND */
   var to = s(prof.email || v.email), cust = s(prof.name || v.name || v.company);
   var feat = p ? featuresHtml(p) : '<div class="sub" style="margin-top:8px">⚙ Customer features: chosen on the job when it is made at this send.</div>';
   var ov = overlay('gc-estpdf-send', '<h3>📤 Send estimate</h3>' +
-    '<div class="sub"><b>' + esc(e.name || e.num || 'Estimate') + '</b>' + (num(e.totalCharge) ? ' · ' + money(e.totalCharge) : '') + (p ? ' · PO ' + esc(p.autoPO) : '') + (quietNow() ? '<br><b style="color:#92400e">⏰ 7 PM–7 AM: it is saved now and goes to the customer at 7:00 AM.</b>' : '') + '</div>' +
+    '<div class="sub"><b>' + esc(e.name || e.num || 'Estimate') + '</b>' + (num(e.totalCharge) ? ' · ' + money(e.totalCharge) : '') + (p ? ' · PO ' + esc(p.autoPO) : '') + (quietNow() ? '<br><b style="color:#92400e">⏰ It is late: saved now, and it goes to the customer from 9:00 AM.</b>' : '') + '</div>' +
     fromPickHtml(p, e) +   /* ESTSEND2 */
     '<label for="gcep-to">To</label><input id="gcep-to" type="email" inputmode="email" data-to value="' + esc(to) + '">' +
     '<label for="gcep-cc">CC</label><input id="gcep-cc" type="email" inputmode="email" data-cc placeholder="(optional)">' +
@@ -233807,7 +233811,7 @@ function openSend(estId, opts){   /* patch ESTSEND */
     '<label for="gcep-body">Message</label><textarea id="gcep-body" rows="7" data-body>' + esc(defaultBody(e, p, v)) + '</textarea>' +
     '<label for="gcep-ph">Mobile for 📲 Text</label><input id="gcep-ph" type="tel" inputmode="tel" autocomplete="off" data-ph value="' + esc(s(prof.phone || v.phone)) + '">' +   /* patch ESTSEND */
     '<label for="gcep-tx">Text message (the PDF and the portal link are added)</label><input id="gcep-tx" type="text" data-tx maxlength="300" value="' + esc(textDefault(e, p, v)) + '">' +
-    '<div class="sub" style="margin-top:12px">📄 The same PDF goes into ' + esc(cust || 'the customer') + '’s portal to accept / e-sign (after the portal approval; 7 PM–7 AM it waits for 7:00 AM).</div>' +
+    '<div class="sub" style="margin-top:12px">📄 The same PDF goes into ' + esc(cust || 'the customer') + '’s portal to accept / e-sign (after the portal approval; at night it waits for the morning).</div>' +
     designHtml(p, e) +
     feat +
     '<div class="sub" style="margin-top:10px">The PDF you pick is made from this estimate (the customer copy), saved in the CRM first and published to the portal; if it cannot be saved, nothing is sent.</div>' +
@@ -233920,14 +233924,14 @@ function send(estId, o, msg){
       sentTo: mj ? s(o.to) : textTo, cc: mj ? s(o.cc) : '', sentBy: meName(), sentByEmail: myEmail(), from: s(mj && mj.from), via: via, method: via, name: file.name, how: pdfHow, design: s(o.design) || 'simple',
       channels: sentCh.concat(['portal']), textTo: textTo, auto: o.auto === true, contentSig: csig };   /* patch ESTSEND */
     S.sends++; note('sent ' + s(e.name) + ' v' + ver + ' by ' + (sentCh.join(' + ') || 'portal') + (held ? ' (held)' : ''));
-    var line = via === 'crm-email' && !textTo ? '📤 Estimate "' + s(e.name) + '" e-mailed from the CRM to ' + s(o.to) + ' (PDF v' + ver + (held ? ', goes out 7:00 AM' : '') + ')'
-      : '📤 Estimate "' + s(e.name) + '" ' + (sentCh.length ? 'sent from the CRM by ' + sentCh.map(function(c){ return c === 'email' ? 'e-mail to ' + s(o.to) : 'text (PDF + portal link)'; }).join(' and ') : 'put in the customer portal from the CRM') + ' (PDF v' + ver + (held ? ', goes out 7:00 AM' : '') + ')';
+    var line = via === 'crm-email' && !textTo ? '📤 Estimate "' + s(e.name) + '" e-mailed from the CRM to ' + s(o.to) + ' (PDF v' + ver + (held ? ', goes out from 9:00 AM' : '') + ')'
+      : '📤 Estimate "' + s(e.name) + '" ' + (sentCh.length ? 'sent from the CRM by ' + sentCh.map(function(c){ return c === 'email' ? 'e-mail to ' + s(o.to) : 'text (PDF + portal link)'; }).join(' and ') : 'put in the customer portal from the CRM') + ' (PDF v' + ver + (held ? ', goes out from 9:00 AM' : '') + ')';
     return afterSent(e, p, l, row, o, line).then(function(pr){
-      var tw = tj && tj.ok ? (tj.held ? '⏰ The text goes at 7:00 AM (automatic texts go 7 AM–6 PM).' : '📲 Texted the PDF' + (tj.mms === false ? ' link' : '') + ' + the portal link.') : '', tbad = wantText && !(tj && tj.ok);
-      if (via === 'crm-email' && !wantText) msg(held ? '⏰ Saved in the CRM — it goes to ' + s(o.to) + ' at 7:00 AM (v' + ver + ').' : '✅ Sent to ' + s(o.to) + ' — PDF v' + ver + ' is in the CRM.' + (pr && pr.ok ? ' Waiting for the portal approval.' : ''));
+      var tw = tj && tj.ok ? (tj.held ? '⏰ The text waits its turn (automatic texts go 9 AM–5 PM).' : '📲 Texted the PDF' + (tj.mms === false ? ' link' : '') + ' + the portal link.') : '', tbad = wantText && !(tj && tj.ok);
+      if (via === 'crm-email' && !wantText) msg(held ? '⏰ Saved in the CRM — it goes to ' + s(o.to) + ' from 9:00 AM (v' + ver + ').' : '✅ Sent to ' + s(o.to) + ' — PDF v' + ver + ' is in the CRM.' + (pr && pr.ok ? ' Waiting for the portal approval.' : ''));
       else if (via === 'portal') msg('📋 Posted for the customer portal — PDF v' + ver + ' is in the CRM.' + (pr && pr.ok ? ' It shows once the portal approval is given.' : '') + ' Nothing was e-mailed or texted.');
-      else msg([mj ? (mj.held ? '⏰ The e-mail goes at 7:00 AM.' : '✅ E-mailed to ' + s(o.to) + '.') : '', tw, tbad ? '⚠ The text did not go: ' + s(tj && tj.error) : '', 'PDF v' + ver + ' is in the CRM.'].filter(Boolean).join(' '), tbad);
-      toast(via === 'portal' ? '📋 Estimate posted for the portal — nothing e-mailed or texted.' : held ? '⏰ Estimate saved — goes out 7:00 AM (customer quiet hours).' : '📤 Estimate sent — the PDF is on the job.');
+      else msg([mj ? (mj.held ? '⏰ The e-mail goes from 9:00 AM.' : '✅ E-mailed to ' + s(o.to) + '.') : '', tw, tbad ? '⚠ The text did not go: ' + s(tj && tj.error) : '', 'PDF v' + ver + ' is in the CRM.'].filter(Boolean).join(' '), tbad);
+      toast(via === 'portal' ? '📋 Estimate posted for the portal — nothing e-mailed or texted.' : held ? '⏰ Estimate saved — goes out from 9:00 AM (customer hours).' : '📤 Estimate sent — the PDF is on the job.');
       S.busy = false;
       return { ok: true, version: ver, held: held, ref: file.ref, sha256: file.sha256, docId: s(S.lastDocId), portal: pr, channels: sentCh, via: via, text: tj, mail: mj };   /* WKSTALE2: send's answer reads the job-file id afterSent kept (it was a ReferenceError after the e-mail went) */
     });
@@ -241833,7 +241837,7 @@ try { console.log('[GC] 📸 Photo coverage (patch PHOTOCOVER) — _gcPhotoCover
       "Insurance claim help steps" is on (job.features.claimHelp — ON by default for those jobs): under the 🏠 Portal card
       "🛡 Claim step: <step> ▾" and "👁 What the customer sees" (the customer's card, a short note the customer sees,
       the feature switch). Changing the step never tells the customer by itself: "📣 Tell the customer" puts a portal
-      post on ✅ Approvals (never a text; CUSTQUIET holds it 7 PM – 7 AM).
+      post on ✅ Approvals (never a text; CUSTQUIET holds it at night).
    Stored on the job (synced like everything else): claimHelp = { step, note, noteAt, at, by, hideAdjuster },
    features.claimHelp (only when someone turns it on / off here).
    Console: _gcClaimHelp.state()
@@ -296416,7 +296420,7 @@ function decorateCards(){
   } catch (e) { warn(e); }
 }
 function after(aq, j, okMsg){
-  NOTE[aq] = j.ok ? (j.scheduled ? '⏰ Approved — it goes at 7:00 AM (customers get nothing 7 PM–7 AM).' : okMsg) : '⚠ ' + (j.error || 'Try again.');
+  NOTE[aq] = j.ok ? (j.scheduled ? s(j.say) || '⏰ Approved — it goes out in its turn (customers: 9 AM–5 PM).' : okMsg) : '⚠ ' + (j.error || 'Try again.');
   PICK[aq] = j.ok ? null : PICK[aq];
   loadCard(aq, true);
   try { if (W._gcApprovalsRefresh) ST.call(W, function(){ Promise.resolve(W._gcApprovalsRefresh()).then(decorateCards, function(){}); }, 400); } catch (e) {}
@@ -343833,7 +343837,7 @@ function sendWhen(iso){ try { return new Date(iso).toLocaleString('en-US', { tim
 function sendSay(j, what, to){
   j = j || {}; what = s(what) || 'It'; to = s(to) || s(j.to) || 'the customer';
   if (j.sent) return '✅ Sent to ' + to + (j.portal ? ' — in their portal' : '');
-  if (j.scheduled) return '🕖 ' + what + ' goes to ' + to + ' ' + (j.releaseAt ? sendWhen(j.releaseAt) : 'at 7 AM') + ' (quiet hours)';
+  if (j.scheduled) return '🕖 ' + what + ' goes to ' + to + ' ' + (j.releaseAt ? sendWhen(j.releaseAt) : '9 AM–5 PM') + ' (customer hours)';
   if (j.held) return '⏸ Saved — data-entry mode is on, so nothing went to ' + to + ' yet';
   if (j.failed) return '⚠ ' + what + ' did not go to ' + to + ': ' + s(j.error) + ' — it is on ✅ Approvals to try again';
   if (j.card) return what + ' is waiting in ✅ Approvals — it goes to ' + to + ' once approved';

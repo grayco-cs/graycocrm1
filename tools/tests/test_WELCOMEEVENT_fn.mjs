@@ -128,7 +128,7 @@ const firstCount = (txt, first) => (txt.match(new RegExp('\\b' + first + '\\b', 
   const n4 = SMS.length;
   addAppt('S-1b', { leadId: 'L-1', pid: 'P-1', date: '2026-12-29', time: '09:00', address: '9 Oak St' }); T += 10 * 60e3; await run();
   setKv('gc_photos', [{ id: 'ph1', jobId: 'P-1', at: iso(T), by: 'Pat Miller' }]); T += 10 * 60e3; await run();
-  ok(SMS.length === n4 + 1 && !/^Welcome/.test(SMS[SMS.length - 1].Body) && /your appointment is set for/.test(SMS[SMS.length - 1].Body), 'a second appointment / photos on the same job → no second welcome (CUSTMSG 12/17: the second appointment gets its one confirmation)', { n: SMS.length - n4, b: SMS.slice(n4).map(x => x.Body.slice(0, 50)) });
+  ok(SMS.length === n4, 'a second appointment / photos on the same job → no second welcome; its one confirmation waits for tomorrow (CUST95: one automatic message a day)', { n: SMS.length - n4, b: SMS.slice(n4).map(x => x.Body.slice(0, 50)) });
 
   console.log('5. the first photos added to a job with no welcome → ONE welcome');
   T = CT('2026-12-17 12:00');
@@ -147,7 +147,7 @@ const firstCount = (txt, first) => (txt.match(new RegExp('\\b' + first + '\\b', 
   setKv('gc_sign_requests', [{ id: 'sr_P-4_estimate_E4', pid: 'P-4', kind: 'estimate', status: 'signed', signed: { name: 'Sam Signer', at: iso(T) } }]); T += 10 * 60e3; await run();
   ok(smsTo('9015557601').length === 1 && /^Welcome to GrayCo!/.test(smsTo('9015557601')[0].Body), 'estimate signed → one welcome', smsTo('9015557601').length);
   addAppt('S-4', { leadId: 'L-4', pid: 'P-4', date: '2026-12-23', time: '10:00', address: '4 Sign St' }); T += 10 * 60e3; await run();
-  ok(smsTo('9015557601').length === 2 && /your appointment is set for/.test(smsTo('9015557601')[1].Body), 'an appointment after that → no second welcome (CUSTMSG 12/17: one appointment confirmation)', smsTo('9015557601').map(x => x.Body.slice(0, 50)));
+  ok(smsTo('9015557601').length === 1, 'an appointment after that → no second welcome; its confirmation waits for tomorrow (CUST95)', smsTo('9015557601').map(x => x.Body.slice(0, 50)));
 
   console.log('7. nothing for the hand-typed lead / entered job all along; quiet hours hold');
   ok(!smsTo('9015557401').length && !smsTo('9015557402').length && !smsTo('9015557403').length, 'the hand-typed lead / added lead / entered job got no text of any kind', SMS.length);
@@ -156,7 +156,10 @@ const firstCount = (txt, first) => (txt.match(new RegExp('\\b' + first + '\\b', 
   addAppt('S-5', { leadId: 'L-5', pid: 'P-5', date: '2026-12-21', time: '10:00', address: '5 Hush St' }); await run();
   ok(!smsTo('9015557701').length, 'an appointment set at 8 PM → held overnight (quiet hours)', smsTo('9015557701').length);
   T = CT('2026-12-18 07:05'); await run();
-  ok(smsTo('9015557701').length === 1, '7 AM → the one welcome goes', smsTo('9015557701').length);
+  ok(!smsTo('9015557701').length, '7 AM → not yet (customers 9 AM–5 PM)', smsTo('9015557701').length);
+  T = CT('2026-12-18 09:00'); { const n = SMS.length; await run(); ok(SMS.length === n + 1, 'CUST95: 9:00 AM with three waiting → ONE goes', SMS.length - n); for (let i = 0; i < 4; i++) { T += 5 * 60e3; await run(); } ok(SMS.length === n + 3, '… the other two one by one, 5 minutes apart', SMS.length - n); }
+  ok(smsTo('9015557301').length === 2 && /your appointment is set for/.test(smsTo('9015557301')[1].Body) && smsTo('9015557601').length === 2 && /your appointment is set for/.test(smsTo('9015557601')[1].Body), 'each second appointment got its one confirmation the next morning');
+  ok(smsTo('9015557701').length === 1, '9 AM → the one welcome goes', smsTo('9015557701').length);
 
   console.log('\nthe welcome text (sample): ' + SAMPLE.replace(/#t=[A-Za-z0-9_-]+/, '#t=<token>'));
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

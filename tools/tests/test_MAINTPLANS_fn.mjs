@@ -133,8 +133,9 @@ ok('never twice', out.invoices === 0 && APPROVALS.filter(function(a){ return a.k
 out = await SCHED._run(Date.now() + 175 * 864e5);
 inv = APPROVALS.filter(function(a){ return a.kind === 'maint_invoice'; });
 ok('6 months on: the gutter plan\'s second half (1.2), the roof plan nothing', out.invoices === 1 && inv[2].meta.year === '1.2' && inv[2].meta.contractId === gut.id, JSON.stringify(out));
-const sent = await X.maintInvoiceSend(Object.assign({}, gi, { to: 'ann@example.com' }), new Date().toISOString());
-const sent2 = await X.maintInvoiceSend(Object.assign({}, ri, { to: 'ann@example.com' }), new Date().toISOString());
+const byP = require(path.join(new URL('../../netlify/functions/', import.meta.url).pathname, '_lib/custquiet.js')).byPerson;   /* patch NOMASS: an approved card is a person's click */
+const sent = await byP(() => X.maintInvoiceSend(Object.assign({}, gi, { to: 'ann@example.com' }), new Date().toISOString()));
+const sent2 = await byP(() => X.maintInvoiceSend(Object.assign({}, ri, { to: 'ann@example.com' }), new Date().toISOString()));
 const nums = KV.gc_maint.filter(function(c){ return c.status === 'signed'; }).map(function(c){ return (c.invoices.find(function(x){ return x.status === 'sent'; }) || {}).number; });
 ok('the approved invoices go out, each with its own number', sent.ok && sent2.ok && nums[0] && nums[1] && nums[0] !== nums[1], JSON.stringify(nums));
 ok('no OTHER carrier\'s name in the e-mails (the invoices went out; BIDSITE3 G: their own carrier may show)', MAILS.length >= 2 && MAILS.every(function(m){ return !/allstate|usaa|geico|liberty\s*mutual/i.test(m.subject + m.html); }));

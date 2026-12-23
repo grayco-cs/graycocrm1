@@ -33,7 +33,7 @@
      every 15 minutes finds appointments 45–75 minutes out; each once). Reply C / confirm / yes / ok / 👍 → ✓ Confirmed, no
      PM text; anything else → the person coming (else the PM) is texted on their work number at once, and ⚠ Customer replied
      shows on the job's messages and the appointment. Never an automatic reply to the customer (STOP stays with missed-call.js).
-   TIMING: quiet hours: automatic customer texts go 7 AM–6 PM Central only (custquiet.textQuiet), else they wait for 7 AM; Saturday / Sunday hold until Monday 8 AM unless the lead /
+   TIMING (patch CUST95, owner 12/23): automatic customer messages go 9 AM–5 PM Central only (custquiet.quiet), else they wait for 9 AM; Saturday / Sunday hold until Monday 9 AM unless the lead /
      job is marked an emergency. The 1-hour reminder and the PM's reply alert follow the appointment / the reply, not these rules.
      Held items wait in this store and go out on the existing scheduled runs (cust-release every 10 minutes) — no browser timers.
    WORDING BY KIND (patch CUSTWELCOME, owner 12/9): the welcome text + e-mail say what THIS customer's portal does for them —
@@ -186,22 +186,22 @@ function newId(st, p){ st.seq = (st.seq || 0) + 1; return (p || 'w') + now().toS
 
 /* ── Central time: quiet hours, weekends ── */
 function parts(ms){ return CQ().parts(ms); }
-function quiet(ms){ return CQ().textQuiet(ms); }   /* patch TEXTWINDOW: every automatic customer text 7 AM–6 PM (custquiet.textQuiet, the one rule) */
+function quiet(ms){ return CQ().quiet(ms); }   /* patch CUST95: every automatic customer text / e-mail 9 AM–5 PM (custquiet.quiet, the one rule) */
 function dow(ms){ const p = parts(ms); return new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay(); }   /* 0 Sun … 6 Sat (Central date) */
 function ymdC(ms){ const p = parts(ms); return p.y + '-' + String(p.mo).padStart(2, '0') + '-' + String(p.d).padStart(2, '0'); }
 function weekend(ms){ const d = dow(ms); return d === 0 || d === 6; }
-function mondayAt8(ms){ const p = parts(ms), d = dow(ms), add = d === 6 ? 2 : d === 0 ? 1 : 0; const t = new Date(Date.UTC(p.y, p.mo - 1, p.d + add)); return CQ().atCentral(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate(), 8); }
-/* when an automatic notice may go: now, else 7 AM (quiet hours), else Monday 8 AM (weekend, not an emergency) */
+function mondayAt9(ms){ const p = parts(ms), d = dow(ms), add = d === 6 ? 2 : d === 0 ? 1 : 0; const t = new Date(Date.UTC(p.y, p.mo - 1, p.d + add)); return CQ().atCentral(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate(), CQ().END_H); }
+/* when an automatic notice may go: now, else 9 AM (outside 9–5), else Monday 9 AM (weekend, not an emergency) */
 function sendAt(t, emergency){
   let r = t;
   if (quiet(r)) r = CQ().nextRelease(r);
-  if (!emergency && weekend(r)) r = mondayAt8(r);
+  if (!emergency && weekend(r)) r = mondayAt9(r);
   return r;
 }
-/* patch CUSTMSG / TEXTWINDOW: appointment notices follow the same 7 AM–6 PM window as every automatic customer text (sendAt) */
+/* patch CUSTMSG / CUST95: appointment notices follow the same 9 AM–5 PM window as every automatic customer text (sendAt) */
 function apptSendAt(t, emergency){ return sendAt(t, emergency); }
 function relAt(kind, t, emergency){ return sendAt(t, emergency); }
-function whyHeld(t, at){ return at > t ? (parts(at).h === 8 ? 'weekend — goes Monday 8:00 AM' : 'quiet hours — goes 7:00 AM') : ''; }
+function whyHeld(t, at){ return at > t ? (weekend(t) || at - t > 24 * HOUR ? 'weekend — goes Monday from 9 AM' : 'customers get messages 9 AM–5 PM — goes from 9 AM') : ''; }
 /* "Tue 12/8 at 10:00 AM" */
 function whenLabel(date, time){
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s(date)); if (!m) return s(date);
@@ -693,7 +693,7 @@ function applyChanges(st, changes, t, extra){
      · a LATER appointment (the customer already has their welcome, or is a known customer) → 📅 the appointment confirmation;
      · a tracked appointment moved by staff → 🔁 the updated time; cancelled by staff → ❌ the cancellation notice.
    The same guards as the welcome exemption: only appointments added after the exemption stamp, still in the future, never an imported /
-   data-entry record, never a GC / commercial / bid contact, a mobile or e-mail on file. Quiet hours (7 AM–6 PM / 7 PM–7 AM hold), STOP,
+   data-entry record, never a GC / commercial / bid contact, a mobile or e-mail on file. Customer hours (9 AM–5 PM), STOP,
    🔕, once per appointment (st.appts) all apply; the 1-hour reminder stays OFF. The job's / PM's switches decide in deliver(). */
 const LATER_WHY = /already on the welcome list|not the first appointment|has another job with us|an earlier lead|a customer from before this lead/;
 async function apptNoticesPaused(t){
@@ -953,17 +953,29 @@ async function skipHeld(why, keepPass){
 }
 
 /* ── sending what is due ── */
+function whoIds(i){ const o = []; if (phone10(i.phone)) o.push('t:' + phone10(i.phone)); if (low(i.email)) o.push('e:' + low(i.email)); if (s(i.custId)) o.push('c:' + s(i.custId)); if (s(i.pid)) o.push('p:' + s(i.pid)); return o; }   /* custquiet's own names for a customer */
 async function sendDue(o){
   o = o || {};
   const t = now(), claim = 'c' + t.toString(36) + Math.random().toString(36).slice(2, 6);
   let claimed = [];
+  /* patch CUST95 (owner 12/23: no mass texts, "I don't want to do it too many times"): ONE automatic welcome / notice per run, and only
+     when the customer has room today (custquiet.slot — 1 a day, 3 a week over every automatic message, some minutes between two) */
+  let pick = '', later = {}, callNow = '';
+  if (!CQ().off()) { try {
+    const st0 = (await readState()).st, startOfIt = i => { const a = i.apptId && st0.appts[i.apptId]; return a && a.startMs ? a.startMs : Infinity; };
+    const cand = st0.items.filter(i => i.status === 'held' && i.auto && i.kind !== 'reminder' && !(o.passOnly && !i.pausePass) && Date.parse(i.releaseAt || 0) <= t).sort((a, b) => startOfIt(a) - startOfIt(b) || s(a.createdAt).localeCompare(s(b.createdAt)));
+    for (const i of cand) { const r = await CQ().slot({ peek: true, auto: true, key: i.kind + ':' + i.id, who: whoIds(i) }); if (r.ok) { pick = i.id; break; } if (r.why === 'gap' || r.why === 'hours') break;
+      if (/^appt/.test(i.kind) && startOfIt(i) <= r.at) { pick = callNow = i.id; break; }   /* today's one message is used and the appointment comes first: the office calls instead */
+      later[i.id] = iso(r.at); }
+  } catch (e) { pick = ''; } } else pick = '*';
   await change(st => {
     let ch = false;
     st.items.forEach(i => {
       if (i.status === 'sending' && t - Date.parse(i.claimAt || 0) > 10 * MIN) { i.status = 'failed'; i.doneAt = iso(t); i.result = { why: 'stopped while sending — not sent again' }; ch = true; }
       if (i.status === 'held' && o.passOnly && !i.pausePass) return;   /* patch APPTWELCOME: data-entry mode — only the exempt welcome */
-      if (i.status === 'held' && (i.pausePass || APPT_PASS[i.kind]) && Date.parse(i.releaseAt || 0) <= t && relAt(i.kind, t, i.emergency) > t) { i.releaseAt = iso(relAt(i.kind, t, i.emergency)); ch = true; return; }   /* CUSTMSG: appointment notices 7 AM–6 PM */   /* a late sweep in quiet hours / a weekend: wait again */
-      if (i.status === 'held' && Date.parse(i.releaseAt || 0) <= t) { i.status = 'sending'; i.claim = claim; i.claimAt = iso(t); ch = true; }
+      if (i.status === 'held' && (i.pausePass || APPT_PASS[i.kind]) && Date.parse(i.releaseAt || 0) <= t && relAt(i.kind, t, i.emergency) > t) { i.releaseAt = iso(relAt(i.kind, t, i.emergency)); ch = true; return; }   /* CUSTMSG: appointment notices 9 AM–5 PM */   /* a late sweep in quiet hours / a weekend: wait again */
+      if (i.status === 'held' && i.auto && i.kind !== 'reminder' && pick !== '*' && i.id !== pick) { if (later[i.id] && Date.parse(i.releaseAt || 0) <= t) { i.releaseAt = later[i.id]; ch = true; } return; }   /* CUST95: its turn is later */
+      if (i.status === 'held' && Date.parse(i.releaseAt || 0) <= t) { i.status = 'sending'; i.claim = claim; i.claimAt = iso(t); if (callNow === i.id) i.callNow = true; ch = true; }
     });
     claimed = st.items.filter(i => i.claim === claim).map(i => JSON.parse(JSON.stringify(i)));
     archiveOld(st, t, o);
@@ -994,6 +1006,7 @@ async function sendDue(o){
     res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email, january: r.january || undefined, held: r.hold || undefined });
     await finishItem(it, claim, r);
     if (r.ok || r.skip) await logJob(it, r).catch(() => {});
+    if (r.callThem) { try { await core().officeTodo('appt_call_' + it.id, '📞 Call ' + clip(it.name || 'the customer', 60) + ' — the appointment notice did not go', 'The automatic appointment notice was not sent: ' + r.why + '.', { kind: 'appt_notice', pid: s(it.pid) }); } catch (e) {} }
   }
   return res;
 }
@@ -1011,7 +1024,7 @@ async function finishItem(it, claim, r, by){
         if (y.kind === 'welcome' && e.welcome && e.welcome.itemId === y.id) { e.welcome.status = y.status; e.welcome.sentAt = r.ok ? y.doneAt : e.welcome.sentAt; e.welcome.how = r.how; e.welcome.noLink = r.ok && !r.link; if (r.link) e.welcome.link = true; }
         logC(e, (r.ok ? SAY[y.kind] + ' ' + (r.january ? 'waits on ✅ Approvals' : r.text === 'sent' && r.email === 'sent' ? 'text + e-mail sent' : r.text === 'sent' ? 'text sent' : 'e-mail sent') : SAY[y.kind] + ' not sent') + (r.why ? ' (' + r.why + ')' : ''), { by: y.by || (y.auto ? 'automatic' : '') });
       }
-      if (y.apptId && st.appts[y.apptId] && r.ok) { st.appts[y.apptId].notifiedAt = y.doneAt; if (y.kind === 'reminder') st.appts[y.apptId].reminderAt = y.doneAt; }
+      if (y.apptId && st.appts[y.apptId] && r.ok) { y.sentKey = st.appts[y.apptId].key; st.appts[y.apptId].notifiedAt = y.doneAt; if (y.kind === 'reminder') st.appts[y.apptId].reminderAt = y.doneAt; }
       return true;
     }).catch(() => {});
 }
@@ -1047,6 +1060,12 @@ async function deliver(it, data){
     if (!(startOf(live.date, live.time) > now())) return { ok: false, skip: true, why: 'the appointment time passed before the welcome went' };
     a = Object.assign({}, a, { date: s(live.date), time: s(live.time), address: s(live.address) || a.address, startMs: startOf(live.date, live.time), assigneeEmail: low(live.assigneeEmail) || a.assigneeEmail, assignee: s(live.assignee) || a.assignee });
   }
+  if (it.auto && a && /^(appt|appt_update|appt_cancel|reminder)$/.test(it.kind) && isFinite(a.startMs) && a.startMs <= now()) return { ok: false, skip: true, callThem: true, why: 'the appointment time passed before the notice could go' };   /* CUST95: never a late notice */
+  if (it.callNow) return { ok: false, skip: true, callThem: true, why: 'this customer already got today\'s automatic message and the appointment comes before the next one could go' };   /* CUST95 */
+  if (it.kind === 'reminder' && !CQ().off()) {   /* CUST95: the 1-hour reminder (off by default) keeps the same hours and the same daily limit */
+    let r1 = null; try { r1 = await CQ().slot({ auto: true, free: true, key: 'reminder:' + s(it.id), who: whoIds(it) }); } catch (e) { r1 = { ok: false }; }
+    if (!r1.ok) return { ok: false, skip: true, why: 'the reminder was not sent (customers: 9 AM–5 PM, one automatic message a day)' };
+  }
   if (it.auto && a && a.status === 'cancelled' && it.kind !== 'appt_cancel' && it.kind !== 'welcome') return { ok: false, skip: true, why: 'the appointment was cancelled' };
   const job = it.pid ? projects(data).find(p => s(p.id) === s(it.pid)) || null : null;
   const lead = it.leadId ? arr(data.leads).find(l => s(l.id) === s(it.leadId)) || null : null;
@@ -1068,7 +1087,7 @@ async function deliver(it, data){
   const link = linkJob ? await linkFor(linkJob.id, it.by || 'auto: welcome') : '';
   if (it.kind === 'newproj' && !link) return { ok: false, skip: false, why: 'the portal link could not be made' };
   if (it.pausePass && it.kind === 'welcome' && !link) return { ok: false, skip: false, why: 'the portal link could not be made — not sent' };   /* APPTWELCOME: always with the link */
-  const passRun = fn => (it.kind === 'welcome' || APPT_PASS[it.kind]) && it.auto ? CQ().run('customer', fn, Object.assign({ mainFive: it.kind + ':' + s(it.id) }, pass && it.kind === 'welcome' ? { apptWelcome: s(it.id) } : {})) : pass ? CQ().run('customer', fn, { apptWelcome: s(it.id) }) : fn();   /* CUSTMSG: the appointment notices pass like the main five (no card, data-entry mode) */   /* CUSTTEXT3: the automatic welcome is one of the main 5 — never a card */   /* APPTWELCOME: marks ONLY this text / e-mail for pause.js */
+  const passRun = fn => (it.kind === 'welcome' || APPT_PASS[it.kind]) && it.auto ? CQ().run('customer', fn, Object.assign({ mainFive: it.kind + ':' + s(it.id), cust: s(it.custId), pid: s(it.pid) }, pass && it.kind === 'welcome' ? { apptWelcome: s(it.id) } : {})) : pass ? CQ().run('customer', fn, { apptWelcome: s(it.id) }) : fn();   /* CUSTMSG: the appointment notices pass like the main five (no card, data-entry mode) */   /* CUSTTEXT3: the automatic welcome is one of the main 5 — never a card */   /* APPTWELCOME: marks ONLY this text / e-mail for pause.js */
   const o = { pm, link, appt, jobName: s((linkJob && (linkJob.name || linkJob.address)) || it.jobName), first: (c && c.first) || s(it.name).split(/\s+/)[0], newProj: !!it.newProj && !!link,
     kind: kindNow };   /* patch CUSTWELCOME: only the wording follows the customer's kind */
   const body = compose(it.kind, o);
@@ -1097,7 +1116,7 @@ async function deliver(it, data){
   }
   const okAny = text === 'sent' || email === 'sent';
   if (!okAny) { const blocks = [text, email].filter(x => x && x !== 'failed' && x !== 'text only'); return { ok: false, skip: !why.length, text, email, why: why.concat(blocks).join('; ') || 'nothing to send it to', body, link: !!link }; }
-  return { ok: true, text, email, heldTo, why: [heldTo ? 'quiet hours: it goes 7:00 AM' : '', text !== 'sent' ? 'text: ' + text : '', email !== 'sent' && email !== 'text only' ? 'e-mail: ' + email : ''].filter(Boolean).join('; '), body, subject, link: !!link, how: [text === 'sent' ? 'text' : '', email === 'sent' ? 'e-mail' : ''].filter(Boolean).join(' + ') };
+  return { ok: true, text, email, heldTo, why: [heldTo ? 'waits its turn (customers: 9 AM–5 PM, a few minutes apart)' : '', text !== 'sent' ? 'text: ' + text : '', email !== 'sent' && email !== 'text only' ? 'e-mail: ' + email : ''].filter(Boolean).join('; '), body, subject, link: !!link, how: [text === 'sent' ? 'text' : '', email === 'sent' ? 'e-mail' : ''].filter(Boolean).join(' + ') };
 }
 /* the job's Job Messages (staff) + its 💬 timeline: "👋 Welcome text sent" */
 async function logJob(it, r){
@@ -1112,7 +1131,7 @@ async function logJob(it, r){
    portal is live it should go out" — "make sure it's in its own approval category"). Data-entry mode keeps pausing every other customer
    automation until 2027-01-01; the ONE automatic welcome with the portal link (the triggers above: first appointment from a lead, first
    photos, signing) goes by itself — through the same sender, wording, "one welcome per customer ever", STOP / 🔕 / consent and the customer
-   quiet hours (7 AM–6 PM; held for the morning) — and only while the customer portal answers (portalLive: one HEAD of the portal page,
+   hours (9 AM–5 PM; held for the morning) — and only while the customer portal answers (portalLive: one HEAD of the portal page,
    remembered 5 minutes; not answering / a server error → held, tried again on the next cust-release run, nothing in the browser).
    ✅ Approvals, its own type "👋 Welcome texts" (kind welcome_text, type welcome_texts; admins + the office decide):
      · sent by itself → a record "👋 Welcome text sent ✓ — <name>" (status sent, the time; no action) that leaves the list a day later
@@ -1144,7 +1163,7 @@ function cardWant(it, t){
   if (it.status === 'held') {
     if (it.portalDown) return { state: 'held', why: 'portal', short: 'portal not answering', say: 'the customer portal is not answering — it goes by itself when the portal is back' };
     const rel = Date.parse(it.releaseAt || 0);
-    if (rel > t) { const wk = parts(rel).h === 8, when = whenLabel(ymdC(rel), hhmm(rel)); return { state: 'held', why: 'quiet:' + it.releaseAt, short: (wk ? 'weekend' : 'quiet hours') + ', goes ' + when, say: (wk ? 'the weekend' : 'customer quiet hours') + ' — it goes by itself ' + when }; }
+    if (rel > t) { const wk = weekend(t), when = whenLabel(ymdC(rel), hhmm(rel)); return { state: 'held', why: 'quiet:' + it.releaseAt, short: (wk ? 'weekend' : 'after hours') + ', goes ' + when, say: (wk ? 'the weekend' : 'customers get messages 9 AM–5 PM') + ' — it goes by itself from ' + when }; }
     return null;
   }
   if (it.status === 'sent') return it.viaCard ? null : { state: 'sent', why: 'sent', say: s(it.result && it.result.why) };
@@ -1159,7 +1178,7 @@ function cardBody(it, w, t, old){
   const at = iso(t), who = clip(s(it.name) || 'a new customer', 40), job = clip(s(it.jobName), 60), sent = w.state === 'sent';
   const title = (sent ? '👋 Welcome text sent ✓ — ' : '👋 Welcome text waiting — ') + who + (job ? ' · ' + job : '') + (sent ? '' : ' (' + w.short + ')');
   const text = sent ? 'Sent by itself (owner 12/21: the welcome text with the portal link goes automatically while the portal is live)' + (w.say ? ' · ' + w.say : '') + '. Nothing to do — this clears itself after a day.'
-    : 'Held: ' + w.say + '. Send sends the welcome text (and e-mail) with their portal link now — customer quiet hours still wait for 7 AM. Don\'t send keeps it from going.';
+    : 'Held: ' + w.say + '. Send sends the welcome text (and e-mail) with their portal link now — outside 9 AM–5 PM it waits for 9 AM. Don\'t send keeps it from going.';
   const c = Object.assign({}, old || { id: cardId(it), createdAt: at, adminSince: at, approvals: [], attachments: [], log: [] }, {
     kind: CARD_KIND, type: CARD_TYPE, group: CARD_GROUP, typeLabel: CARD_GROUP, title, subject: '👋 Welcome text with the portal link', text, html: '<p>' + esc(text) + '</p>',
     jobId: s(it.pid), pid: s(it.pid), jobName: job, pm: '', pmEmail: '', channel: 'sms', to: '', steps: ['admin'], step: 'admin', officeOk: true, priority: 'normal', urgency: 'normal', updatedAt: at,
@@ -1445,4 +1464,5 @@ async function covers(pid){ try { const st = (await readState()).st; return Obje
 async function trackedAppts(){ try { const st = (await readState()).st; const o = {}; Object.keys(st.appts).forEach(k => { o[k] = 1; }); Object.keys(st.base.appts).forEach(k => { o[k] = 1; }); return o; } catch (e) { return null; } }
 module.exports = { cardSend, syncCards, CARD_KIND, CARD_TYPE, trackedAppts, askMove, replyIntent, KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
   compose, mailHtml, subjectOf, custKind, WORDS, sendAt, whenLabel, timeLabel, startOf, custType, pmCard, officeCard, isApptRow, isEstimating, isGreen, CONFIRM, linkOf, _D,
-  _t: { load, knownBefore, customerOf, weekend, mondayAt8, importRec, apptNotNew, apptWelcomeOff, jobNotNew, jobWelcomePaused, waOn, portalLive, portalReset: () => { portalSeen = { at: 0, up: false, why: '' }; }, cardWant } };
+  _state: async () => (await readState()).st,   /* patch CUST95: custstale.js reads what a waiting notice is about */
+  _t: { load, knownBefore, customerOf, weekend, mondayAt9, importRec, apptNotNew, apptWelcomeOff, jobNotNew, jobWelcomePaused, waOn, portalLive, portalReset: () => { portalSeen = { at: 0, up: false, why: '' }; }, cardWant } };

@@ -412,7 +412,7 @@ async function sendEstimate(body, who, key, headers){
   let data = {}, resp;
   try {
     const go = function(){ return fetch(RESEND_URL, { method: 'POST', headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); };
-    resp = CQ ? await CQ.run('customer', go, { estSentId: sentId, estId: estId }) : await go();   /* a customer e-mail: held 7 PM–7 AM */
+    resp = CQ ? await CQ.run('customer', go, { estSentId: sentId, estId: estId, person: true, pid: String(body.pid || '') }) : await go();   /* a person's Send: goes 7 AM–7 PM at once; held at night → from 9 AM (patch CUST95) */
     data = await resp.json().catch(function(){ return {}; });
   } catch (e) { return J(502, { error: 'The e-mail service did not answer — not sent.' }); }
   if (!resp.ok) return J(resp.status, { error: (data && (data.message || data.error)) || 'Send failed — not sent.' });
@@ -593,3 +593,5 @@ exports.handler = async function (event) {
   }; }
 exports._jobshare = { sendJobShare: sendJobShare };
 exports._bid = { sendBid: sendBid, bidPortalLine: bidPortalLine };   /* patch GCNOTEXT (tests) */   /* patch FIELDSIMPLE (tests) */
+/* patch NOMASS: what a signed-in staff member sends from here is their own click (12 people an hour with the same message; the rest wait on one card) */
+exports.handler = require('./_lib/custquiet.js').personWrap(exports.handler);

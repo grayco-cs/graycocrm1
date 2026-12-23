@@ -24,11 +24,11 @@ exports.handler = async function(event){
   try {
     if (m === 'GET') {
       let items = []; try { items = (await CQ.list()).filter(x => x.status === 'held' || x.status === 'sending').slice(-200).map(view); } catch (e) {}
-      return J(200, { ok: true, quiet: CQ.quiet(t), releaseAt: new Date(CQ.nextRelease(t)).toISOString(), say: CQ.SAY, admin: !!who.admin, items }, C);
+      return J(200, { ok: true, quiet: CQ.quiet(t), releaseAt: new Date(CQ.quiet(t) ? CQ.nextRelease(t) : t).toISOString(), say: CQ.SAY, admin: !!who.admin, items }, C);
     }
     if (m === 'POST') {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
-      if (!who.admin) return J(403, { ok: false, adminOnly: true, error: 'Only Owner 1 or Owner 2 (an admin) can send before 7 AM.' }, C);
+      if (!who.admin) return J(403, { ok: false, adminOnly: true, error: 'Only Owner 1 or Owner 2 (an admin) can send before its time.' }, C);
       if (b.op === 'sendnow') { CQ.setAfterSend(require('./cust-release.js')._t.jobMsgReleased); const r = await CQ.sendNow(s(b.id)); return J(r.ok ? 200 : 409, r, C); }
       if (b.op === 'release') return J(200, await require('./cust-release.js')._t.runRelease({}), C);
     }

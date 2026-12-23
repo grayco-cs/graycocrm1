@@ -270,7 +270,7 @@ async function invite(m, actor, deps){
     out = { ok: r.ok || !!r.held, how: 'email', to: low(m.email), held: r.held || null, paused: !!r.paused, why: r.ok || r.held ? '' : r.why };
     if (!out.ok && phone10(m.phone)) out.sms = 'sms:' + phone10(m.phone) + '?body=' + encodeURIComponent(mail.text);
   } else out = { ok: true, how: 'sms', sms: 'sms:' + phone10(m.phone) + '?body=' + encodeURIComponent(mail.text) };
-  if (out.ok) await noteInvite(m, actor, out.how + (out.held ? ' (held for 7 AM)' : ''));
+  if (out.ok) await noteInvite(m, actor, out.how + (out.held ? ' (held for 9 AM)' : ''));
   return out;
 }
 

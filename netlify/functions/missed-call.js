@@ -221,10 +221,10 @@ async function missed(p, how, extra){
     await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {});
   }
   if (textIt) {
-    /* patch CUSTQUIET: 7 PM–7 AM Central this text-back is queued for 7 AM — unless the caller has an EMERGENCY (after-hours
+    /* patch CUSTQUIET / CUST95: outside 9 AM–5 PM Central this text-back is queued for 9 AM — unless the caller has an EMERGENCY (after-hours
        "press 1", or emergency words in what they said): that reply goes now, as before */
     let emerg0 = !!extra.emergency; if (!emerg0 && s(extra.what)) { try { emerg0 = require('./_lib/emergency.js').isEmergency({ title: s(extra.what), detail: s(extra.what) }); } catch (e) {} }
-    out.text = await require('./_lib/custquiet.js').run(emerg0 ? 'emergency' : 'customer', () => sendSms(ph, s(extra.text) || TEXT));   /* patch AFTERHOURS: the after-hours wording */
+    out.text = await require('./_lib/custquiet.js').run(emerg0 ? 'emergency' : 'customer', () => sendSms(ph, s(extra.text) || TEXT), { answer: true });   /* patch AFTERHOURS: the after-hours wording */
     if (out.text && out.text.held) out.heldUntil = out.text.held.releaseAt;
     if (!out.text.ok) await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {});
   } else if (!out.text) out.text = { skipped: 'texted recently or opted out' };
@@ -775,10 +775,10 @@ async function inboundSms(p){
   else noticeNow = false;
   if (reply) { try { if (await require('./_lib/nocommtext.js').isCommercialBidNumber(ph)) { reply = ''; why = 'a commercial / bid contact — never an automatic answer (owner 12/17)'; out.autoCommercial = true; } } catch (e) {} }   /* patch NOCOMMTEXT */
   if (reply) {
-    /* patch CUSTQUIET: 7 PM–7 AM Central the automatic answer is queued for 7 AM — unless the texter reported an EMERGENCY
+    /* patch CUSTQUIET / CUST95: outside 9 AM–5 PM Central the automatic answer is queued for 9 AM — unless the texter reported an EMERGENCY
        (emergency words, the emergency answer, menu 5): that reply goes now, as before */
     let emergT = !!(rule && rule.id === 'emergency') || (menu && menu.choice === '5'); if (!emergT) { try { emergT = !!RT.topics(body).emergency; } catch (e) {} }
-    out.reply = await require('./_lib/custquiet.js').run(emergT ? 'emergency' : S.HELP.test(body) ? 'reply' : 'customer', () => sendSms(ph, reply, RT.isOurs(toNum, set, env) || lnTo ? '+1' + toNum : ''));   /* patch SMSROUTE: answered from the number they texted (patch LOCALNUMS: a local number too) */
+    out.reply = await require('./_lib/custquiet.js').run(emergT ? 'emergency' : S.HELP.test(body) ? 'reply' : 'customer', () => sendSms(ph, reply, RT.isOurs(toNum, set, env) || lnTo ? '+1' + toNum : ''), { answer: true });   /* patch SMSROUTE: answered from the number they texted (patch LOCALNUMS: a local number too) */
     if (out.reply && out.reply.held) out.replyHeldUntil = out.reply.held.releaseAt;
     if (out.reply.ok && noticeNow) { out.notice = true; await stateCas(st => { st.welcomed = st.welcomed && typeof st.welcomed === 'object' ? st.welcomed : {}; st.welcomed[ph] = at; return true; }).catch(() => {}); }   /* patch SMSCONSENT */
     if (out.reply.ok) {
