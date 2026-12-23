@@ -4,6 +4,7 @@
 
 import { DEFAULT_CATALOG } from './catalog.js';
 import { normalize } from './model.js';
+import { LOOK } from './look.js';   // patch PHONELIGHT: a look saves nothing
 
 const K_INDEX = 'pb.projects.v1';
 const K_PRJ = id => 'pb.project.v1.' + id;
@@ -34,6 +35,7 @@ if (typeof window !== 'undefined') {
 
 function get(k, d) { if (pend && (k === K_INDEX || k === K_LAST || k === K_PRJ(pend.p.id))) flushSave(); try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
 function put(k, v) {
+  if (LOOK) return true;
   try { localStorage.setItem(k, JSON.stringify(v)); return true; }
   catch (e) { console.warn('Save failed', e); return false; }
 }

@@ -1,5 +1,6 @@
 // PlanBuilder app: ties the plan editor, 3D view, catalog, estimate and saving together.
 
+import { LOOK, lookSay } from './look.js';   // patch PHONELIGHT
 import { Plan2D } from './plan2d.js';
 import { fmtFtIn, parseFtIn, wallLength, wallDir, roofMeasure, bbox } from './geom.js';
 import { newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, isRestoration, isCommercial, typeName, buildingKind, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase, addRoom, addItem, addOpening } from './model.js';
@@ -62,6 +63,7 @@ const app = {
 
   // ---------- startup ----------
   async init() {
+    if (LOOK) { document.body.classList.add('pb-look'); lookSay('Opening the 3D…'); }   // patch PHONELIGHT: js/look.js
     this.catalog = store.loadCatalog();
     const last = store.lastProjectId();
     const p = last && store.loadProject(last);
@@ -72,7 +74,7 @@ const app = {
     installCmd(this);
     document.body.classList.toggle('mit-off', !FEATURES.mitigation);   // owner 12/7: mitigation hidden (features.js)
     installWater(this);   // water / fire damage: marking, moisture map, drying log, repairs, imports, customer drying view
-    try { this.setCustomer(localStorage.getItem('pb.customer') === '1', true); } catch (e) { /* storage blocked */ }
+    if (LOOK) { this.customer = true; document.body.classList.add('customer'); } else try { this.setCustomer(localStorage.getItem('pb.customer') === '1', true); } catch (e) { /* storage blocked */ }
     try { this.setTheme(localStorage.getItem('pb.theme') || 'dark', true); } catch (e) { this.setTheme('dark', true); }
     if (p) this.open(p); else this.open(fromTemplate('ranch', this.catalog), false);   // the sample is kept only once you change it
     this.renderPicker();
@@ -131,6 +133,7 @@ const app = {
   },
   standards() { return mergeStandards(store.pref('standards', null)); },
   commit(label) {
+    if (LOOK) return;
     try { this.autoStandards(); } catch (e) { console.warn(e); }
     try { if (this.syncWater) this.syncWater(); } catch (e) { console.warn(e); }
     const now = JSON.stringify(this.project);

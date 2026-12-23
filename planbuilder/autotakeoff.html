@@ -41,6 +41,7 @@ async function api(action, body = {}) {
 }
 const st = document.createElement('style'); st.textContent = T3D_CSS; document.head.append(st);
 let pdfLib = null; const lib = async () => pdfLib || (pdfLib = await import('./vendor/pdfjs/pdf.min.mjs').then(m => { m.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.mjs'; return m; }));
+const LOOK = /[?&]look=1(&|$)/.test(location.search);   /* patch PHONELIGHT: the model only — turn, zoom, walk (js/look.js) */
 await requireSignIn();
 document.body.classList.remove('locked');
 try { if (window.top !== window) document.querySelector('.at-top').style.paddingRight = '104px'; } catch (e) { /* framed elsewhere */ }   /* + PBSWEEP: in the CRM's 🧊 View 3D the CRM's ✕ Close sits top-right — keep the PlanBuilder link clear of it */
@@ -68,9 +69,15 @@ if (q.get('rough') === '1') {   /* 🧱 rough model from one sheet / photo — n
 } else await openJob();
 async function openJob() {
 if (!jobId) { msg('Which job? Open the 3D model from the job’s ⚡ Auto takeoff in the CRM.'); throw new Error('no job'); }
-const [m, g, mk] = await Promise.all([api('model-get'), api('get'), api('marks-list')]).catch(() => [{ ok: false, error: 'Could not reach GrayCo. Check the internet connection.' }, {}, {}]);
+const [m, g, mk] = await Promise.all(LOOK ? [api('model-get'), {}, {}] : [api('model-get'), api('get'), api('marks-list')]).catch(() => [{ ok: false, error: 'Could not reach GrayCo. Check the internet connection.' }, {}, {}]);
 if ((!m || !m.ok || !m.plan || !m.plan.data) && q.get('submittal') && q.get('plan')) { location.replace('./' + location.search + '&pins3d=0'); throw new Error('no model — plan set'); }   /* + PBSWEEP */
 if (!m || !m.ok || !m.plan || !m.plan.data) { msg((m && m.error) || 'No 3D model for this job yet — run ⚡ Auto takeoff on its plan set.'); throw new Error('no model'); }
+if (LOOK) {
+  msg(''); document.querySelector('.at-top').remove(); document.getElementById('v').style.inset = '0';
+  const { lookTrade } = await import('./js/look.js');
+  lookTrade(new Trade3D(document.getElementById('v'), m.plan.data, { trades: {} }, { catalog: DEFAULT_CATALOG, subView: true, low: true }), m.plan.data);
+  window.__ready = true; return;
+}
 const project = m.plan.data, record = (g && g.record) || { trades: {} }, can = (g && g.can) || {};
 document.getElementById('st').textContent = (m.plan.updatedAt ? 'Model of ' + String(m.plan.updatedAt).slice(0, 10) : '') + ' · ' + (project.levels || []).length + ' level' + ((project.levels || []).length === 1 ? '' : 's');
 // the plan set (📐 Plan sets in the CRM): a signed link, opened with range requests the first time a sheet is asked for
