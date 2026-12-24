@@ -118,9 +118,9 @@ function follow(f){
   return to;
 }
 /* the note for a program's own system, from the finished steps only: dates and facts, no amounts */
-function note(f, r, since, day){
+function note(f, r, since, day, plain){   /* plain = the steps are off for this person: what was done, no "Next:" */
   var l = r.steps.filter(function(o){ return o.state === 'done' && o.at && (!since || s(o.at) > s(since)); }).map(function(o){ return day(o.at) + ': ' + o.l + (o.why && !/^(Called|Signed|Sent|Closed)$|on the claim$/.test(o.why) ? ' (' + o.why + ')' : '') + '.'; });
-  if (!l.length) return ''; if (r.cur) l.push('Next: ' + s(r.cur.n || r.cur.l).toLowerCase() + '.'); return l.join('\n');
+  if (!l.length) return ''; if (r.cur && !plain) l.push('Next: ' + s(r.cur.n || r.cur.l).toLowerCase() + '.'); return l.join('\n');
 }
 var API = { materials: materials, STEPS: STEPS.map(function(x){ return { k: x.k, l: x.l }; }), KEYS: KEYS, PHASES: PH, build: build, follow: follow, note: note };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; root._gcClaimStepsCore = API;

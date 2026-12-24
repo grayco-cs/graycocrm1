@@ -88,7 +88,7 @@ function program(c){ var p = s(c.program); return /^(none|no\b|direct|—|-)|^$/
 function jobMail(c){ var a = s(((c.links || {}).dash || {}).email); return /^[^@\s,;]+@[^@\s,;]+$/.test(a) && mailOn() ? a : ''; }
 function mailOn(){ try { return !!G().settings().programs.email.on; } catch (e) { return false; } }   /* e-mail to carriers and programs is switched off: only copying is offered */   /* the program's own address for this job (Sync page); nothing else is offered */
 function noteHtml(A, c, r){
-  var p = program(c); if (!p) return ''; var since = s((c.steps || {}).notedAt), t = K.note(r.f, r, since, md);
+  var p = program(c); if (!p) return ''; var since = s((c.steps || {}).notedAt), t = K.note(r.f, r, since, md, !stepsOn());
   return '<div class="cst-note" data-cstnote><b>Note for ' + esc(p) + '</b>' + (t ? '<pre>' + esc(t) + '</pre><div class="cst-b"><button type="button" class="cst-alt" data-a="cstcopy">Copy the note</button>' + (jobMail(c) ? '<button type="button" class="cst-alt" data-a="cstmail">Put it in Approvals for ' + esc(jobMail(c)) + '</button>' : '') + '</div>' : '<p>Nothing new since ' + esc(md(since) || 'the start') + '.</p>' + (s((c.steps || {}).noteText) ? '<div class="cst-b"><button type="button" class="cst-alt" data-a="cstcopy" data-v="last">Copy the last note again</button></div>' : '')) + '</div>';
 }
 /* the claim page puts these where the ten status buttons and the seventeen tabs were */
@@ -164,12 +164,12 @@ function wire(){
     return done(A, G().update(c.id, function(x){ x.steps = Object.assign({}, x.steps || {}); x.steps[k] = { state: st, why: why, by: me(), at: iso() }; }).then(function(){ return G().note(c.id, 'Step “' + l + '”: ' + (st === 'done' ? 'marked done.' : st === 'skip' ? 'skipped. ' + why : 'opened again.'), { internal: true }); }), st === 'open' ? 'Opened again' : st === 'skip' ? 'Skipped' : 'Done');
   };
   X.cstcopy = function(A, v, t, ev, c){
-    var r = of(c), last = v === 'last', x = last ? s((c.steps || {}).noteText) : K.note(r.f, r, s((c.steps || {}).notedAt), md), cb = W.navigator.clipboard; if (!x) return;
+    var r = of(c), last = v === 'last', x = last ? s((c.steps || {}).noteText) : K.note(r.f, r, s((c.steps || {}).notedAt), md, !stepsOn()), cb = W.navigator.clipboard; if (!x) return;
     /* copied = noted; nobody presses "posted" (patch CLAIMSWITCH). The words stay on the claim, to copy again */
     return (cb && cb.writeText ? cb.writeText(x) : Promise.reject(new Error('no clipboard'))).then(function(){ A.toast('Copied. Paste it in ' + program(c) + '.', 5000); if (!last) return X.cstposted(A, 'copy', t, ev, c, x); }, function(){ var p = A.root.querySelector('[data-cstnote] pre'); if (p) { var g = D.createRange(), z = W.getSelection(); g.selectNodeContents(p); z.removeAllRanges(); z.addRange(g); } A.toast('The note is marked: copy it.', 5000); });
   };
   X.cstmail = function(A, v, t, ev, c){   /* only into Approvals: nothing leaves before somebody approves it there, where the address is shown */
-    var r = of(c), x = K.note(r.f, r, s((c.steps || {}).notedAt), md), to = jobMail(c); if (!x || !to) return;
+    var r = of(c), x = K.note(r.f, r, s((c.steps || {}).notedAt), md, !stepsOn()), to = jobMail(c); if (!x || !to) return;
     if (!G().ext.enqueue(c, 'note', 'PN' + Date.now().toString(36), x, null, { manual: true, only: ['email'], what: 'note for ' + program(c), item: { to: to, what: 'the note for ' + program(c) } }).length) { A.S.err = 'It could not be prepared: e-mail is off in Settings. Copy the note instead.'; return A.render(true); }
     return X.cstposted(A, 'mail', t, ev, c);
   };

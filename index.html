@@ -178463,7 +178463,7 @@ function easyHome(A, c){
 var P2PANELS = {};
 P2PANELS.type = function(A, c){
   var w = c.water || {}, st = c.storm || {}, m = c.mold || {}, f = c.fire || {}, W = waterClass(c), cfg = eqCfg(settings());
-  var pick = '<div class="gcbb-panel"><h3>What kind of job is it?</h3>' + what('It sets up the checklist, the papers and the photos you need.') + '<div class="gcbb-types">' + JOB_TYPES.map(function(t){ return '<button class="gcbb-type' + (c.jobType === t.k ? ' on' : '') + '" data-a="settype" data-v="' + t.k + '"><span class="ic">' + t.ic + '</span><b>' + esc(t.l) + '</b><span>' + esc(t.hint) + '</span></button>'; }).join('') + '</div></div>';
+  var pick = '<div class="gcbb-panel"><h3>What kind of job is it?</h3>' + what('It sets up the papers and the photos for this kind of job.') + '<div class="gcbb-types">' + JOB_TYPES.map(function(t){ return '<button class="gcbb-type' + (c.jobType === t.k ? ' on' : '') + '" data-a="settype" data-v="' + t.k + '"><span class="ic">' + t.ic + '</span><b>' + esc(t.l) + '</b><span>' + esc(t.hint) + '</span></button>'; }).join('') + '</div></div>';
   var more = '';
   if (c.jobType === 'water') more = '<div class="gcbb-panel gcbb-typeform" data-kind="water"><h3>💧 Water</h3><div class="gcbb-form">' +
     selN('Category (how dirty is the water?)', 'category', [{ k: '', l: '— pick —' }, { k: '1', l: '1 — clean (supply line, rain)' }, { k: '2', l: '2 — gray (dishwasher, washer, toilet bowl)' }, { k: '3', l: '3 — black (sewage, flood water)' }], w.category, { what: 'IICRC S500 category. Category 3 needs air scrubbers.' }) +
