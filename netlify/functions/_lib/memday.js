@@ -9,7 +9,7 @@ function of(ms){ const o = {}; F.formatToParts(new Date(ms)).forEach(function(p)
 function plus(d, n){ return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
 function day(add, from){
   let d;
-  if (from === undefined) d = of(Date.now());
+  if (from === undefined) d = of(new Date().getTime());
   else if (typeof from === 'number') { if (!isFinite(from)) return ''; d = of(from); }
   else {
     const t = from instanceof Date ? (isNaN(from) ? '' : from.toISOString()) : String(from == null ? '' : from).trim();
