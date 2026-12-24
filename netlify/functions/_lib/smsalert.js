@@ -1872,14 +1872,14 @@ async function teamAssignText(pm, leadId, rec, o){
    C 48 h) → ONE text in the assignment-text format with the rule's opening ("GrayCo: 🚨 Mitigation lead — it's yours: <name> · <phone> ·
    CRM: <link> · LSA: <link>"). Once per lead (the same st.pmAsg claim as teamAssignText, so the CRM's copy of it never texts again).
    A (an emergency): sent now, the emergency way (no hold added); B / C: the staff quiet hours hold it to 7 AM. */
-async function ruleText(h, leadId, rec, rule){
+async function ruleText(h, leadId, rec, rule, headIs){
   h = obj(h); rec = obj(rec); const em = low(h.email); let R = null; try { R = require('./roleassign.js').RULES[rule]; } catch (e) { R = null; }
   if (!em || !R) return { sent: 0, to: [], why: 'no role holder' };
   const key = PT().canon(leadId, rec), at = new Date(now()).toISOString(); let claim = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; st.pmAsg = obj(st.pmAsg); if (low(obj(st.pmAsg[key]).e) === em) return undefined;
     st.pmAsg[key] = { e: em, at, by: R.by, role: 'rule:' + rule }; claim = true; return st; }).catch(() => { claim = true; });
   if (!claim) return { sent: 0, already: true, to: [em], rule };
-  const text = PT().line({ head: R.head, rec, key }), lsaL = !!isLsaLead(rec, rec), ph = PT().phoneOf(rec), nm = PT().nameOf(rec);
+  const text = PT().line({ head: s(headIs) || R.head, rec, key }), lsaL = !!isLsaLead(rec, rec), ph = PT().phoneOf(rec), nm = PT().nameOf(rec);
   const res = await notify(Object.assign({ type: 'assigned', pmAsg: true, stKey: 'rule:' + rule + ':' + key + ':' + em, stKeyOnly: true, text, body: () => text, link: site() + '/#leads', only: [em], mine: [em], force: true, thread: 'lead:' + key + ':pm:' + em, leadId: key,
     lsa: { leadId: key, code: lsaCode(key), name: nm, phone: ph, link: lsaL ? PT().lsaLinkOf(rec) : '', said: '', em: !!R.emergency, isLsa: lsaL, fu: true, label: lsaL ? 'Google LSA lead' : 'lead', staffEmail: em, staffName: s(h.name), codeOnly: false, adminsOnly: false, done: '' } },
     R.emergency ? { emergency: true } : { hold: true, sqOnly: true }));

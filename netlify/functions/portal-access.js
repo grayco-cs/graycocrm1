@@ -3499,6 +3499,8 @@ async function subHoldStaff(data, body, who, me){
 exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments); },   /* patch SUBTXT */
   /* patch PORTALTEXT2: has GrayCo written in this customer thread after `iso`? (the escalation's check before each step) */
   gcSince: async function(pid, iso){ const r = await dbGet('gc_portal_msg', 'select=id&project_id=' + eq(pid) + '&party=eq.c&side=eq.gc&created_at=gt.' + encodeURIComponent(s(iso)) + '&limit=50'); return Array.isArray(r) && r.some(function(x){ return !/^MAU/.test(s(x.id)); }); },
+  /* patch CLAIMMSGS: what GrayCo wrote in these customer threads after `iso` (read only; the claim's list asks if the customer was answered) */
+  portalOut: async function(pids, iso){ const l = (Array.isArray(pids) ? pids : []).map(s).filter(okId); if (!l.length) return []; return dbGet('gc_portal_msg', 'select=id,project_id,side,created_at&project_id=in.(' + l.map(function(x){ return encodeURIComponent('"' + x + '"'); }).join(',') + ')&party=eq.c&side=eq.gc&created_at=gt.' + encodeURIComponent(s(iso)) + '&order=created_at.desc&limit=2000'); },
   subLinkActive: function(){ return subLinkActive.apply(null, arguments); }, portalBase: portalBase, partnerCtx: function(){ return partnerCtx.apply(null, arguments); }, partnerAction: function(){ return partnerAction.apply(null, arguments); }, pJob: function(){ return pJob.apply(null, arguments); }, pHome: function(){ return pHome.apply(null, arguments); },   /* patch SUBPHOTOS */
   _reset: function(){ kvCache = null; hits.clear(); }, payDateFor: payDateFor, sha: sha, hmac: hmac, linkFor: linkFor, cleanScope: cleanScope, crmSubs: crmSubs, pwHash: pwHash, pwOk: pwOk, starterOf: starterOf };
 
