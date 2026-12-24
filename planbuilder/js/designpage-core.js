@@ -110,7 +110,7 @@ export function pageModel(P, CORE, o = {}) {
   else roomsOf(P).forEach(q => { let x = q.b.x + q.b.w / 2, y = q.b.y + q.b.h / 2; if (!inPoly(x, y, q.r.points)) { x = q.r.points.reduce((a, p) => a + p.x, 0) / q.r.points.length; y = q.r.points.reduce((a, p) => a + p.y, 0) / q.r.points.length; } const c = clearOf(P, q); M.labels.push({ l: q.li, r: s(q.r.id), x, y, a: q.a, n: q.name, s: c ? C.feet(c.w) + ' × ' + C.feet(c.d) : sizeOf(q), o: !!q.r.outdoor }); });
   try { roomPart(P, M, CORE, o.catalog); } catch (e) { console.warn('rooms', e); }
   if (O.hasOutdoor(P)) { M.out = true; M.mats = outMats(P, o.catalog); M.under = arr(P.levels).some(l => O.itemsOf(l).some(i => i.od.k === 'cover')); if (!M.rooms) M.labels = M.labels.filter(q => q.o && !/bed|path/i.test(q.n)); M.notes = ['This is a design. Every size is to be measured on site before anything is ordered, and the final layout may change.', 'Colors on a screen are close, not exact. Furniture, TVs and plants show how it could look.']; }   /* patch OUTDOOR */
-  M.note = wordsOnly(my.note, 300); if (o.no3d) { M.no3d = true; M.text = M.text.replace(/ ?Drag to turn it[^.]*\.(?= |$)/, ''); }   /* patch PBSIMPLE: the note of the Send step; a page of pictures only */
+  { const nt = wordsOnly(my.note, 300); if (nt) M.note = nt; } if (o.no3d) { M.no3d = true; M.text = M.text.replace(/ ?Drag to turn it[^.]*\.(?= |$)/, ''); }   /* patch PBSIMPLE: the note of the Send step; a page of pictures only */
   M.photos = arr(o.photos).filter(p => p && PIC.test(s(p.src))).slice(0, 10).map(p => ({ src: p.src, cap: wordsOnly(p.cap, 100) }));
   return M;
 }

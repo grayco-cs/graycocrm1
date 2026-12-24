@@ -8,6 +8,7 @@
 //   { where: 'design',   id, label, note, ready(app), first(app), run(app) }                             a choice under Design (first → on top)
 //   { where: 'download', id, label, note, ready(app), run(app), replaces: 'page' }                       More → Downloads (on top)
 //   { where: 'send',     id, label, note, ready(app), on, build(app) → { name, type, blob } }            a tick in Send to customer
+//                        (no build but go(app): a row in Send that opens that part's own screen)
 //   { where: 'motion',   id, ready(app), start(app), stop(app) }                                         moves with Play in 3D
 import { bridge } from './ebsync.js';
 
@@ -26,6 +27,10 @@ export function installFrame(app) {
   const wf = () => !!(app.walkFile && app.walkFile.has && app.walkFile.has());
   slots.push({ where: 'download', id: 'walk', label: 'Walk-in file (HTML)', note: 'One file that opens without internet', ready: wf, run: () => app.walkFile.open(), replaces: 'page' },
     { where: 'send', id: 'walk', label: 'Walk-in 3D they can open without internet', note: 'One file they can keep', on: false, ready: wf, build: async () => ({ blob: new Blob([(await app.walkFile.build()).html], { type: 'text/html' }), type: 'text/html' }) });
+  /* the plan set (drawset-ui.js): app.planSet = { open() }, and build() → { blob } once it can make the file by itself */
+  const ps = () => !!(app.planSet && app.planSet.open);
+  slots.push({ where: 'download', id: 'planset', label: 'Plan set (PDF)', note: 'The drawing sheets, to scale', ready: ps, run: () => app.planSet.open() },
+    { where: 'send', id: 'planset', label: 'Plan set (PDF)', note: 'The drawing sheets, to scale', on: false, ready: ps, go: () => app.planSet.open(), get build() { return app.planSet && app.planSet.build ? async () => { const r = await app.planSet.build(); return { blob: r.blob || r, type: 'application/pdf' }; } : null; } });
   F.slots = where => slots.filter(s => { try { return s && s.where === where && (!s.ready || s.ready(app)); } catch (e) { return false; } });
   F.role = () => { try { const B = bridge(); return B && typeof B.walkRole === 'function' ? String(B.walkRole() || '') : ''; } catch (e) { return ''; } };
   const btn = (id, html, on, title) => { const b = document.createElement('button'); b.type = 'button'; b.id = id; b.innerHTML = html; if (title) b.title = title; b.onclick = on; return b; };
@@ -44,7 +49,7 @@ export function installFrame(app) {
   // ───────────────────────────────────────── More: the old buttons, moved
   const panel = document.createElement('aside'); panel.id = 'pbf-panel'; panel.className = 'pbf-more'; panel.hidden = true; panel.setAttribute('aria-label', 'More');
   panel.innerHTML = `<div class="pbf-mh"><input type="search" placeholder="Find a tool" aria-label="Find a tool"><button type="button" data-close aria-label="Close More">✕</button></div><div class="pbf-mb">${[['plans', 'Plans'], ['look', '3D view'], ['down', 'Downloads'], ['money', 'Money']].map(([k, t]) => `<section class="pbf-g" data-g="${k}"><button type="button" class="pbf-gh" aria-expanded="false">${t}</button><div class="pbf-gl"></div></section>`).join('')}<p class="pbf-none" hidden>Nothing by that name.</p></div>`;
-  body.append(panel); const G = k => $(`[data-g="${k}"] .pbf-gl`, panel), find = $('input', panel);
+  body.append(panel); const top = document.createElement('div'); top.className = 'pbf-gl pbf-top'; $('.pbf-mb', panel).prepend(top); const G = k => $(`[data-g="${k}"] .pbf-gl`, panel), find = $('input', panel);
   /* the few that were only inside other screens: a plain way in from here */
   const own = (id, label, note, run) => btn('pbf-' + id, `<span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span>`, run), E = () => app.easy || {};
   const OWN = {
@@ -57,7 +62,7 @@ export function installFrame(app) {
     plans: ['#btn-pbe-start', '#btn-projects', '[data-file=save]', '[data-file=open]', '[data-file=close]', '#btn-rend', OWN.setup, OWN.remodel, OWN.standards, '#btn-dry', '#btn-theme', '#btn-signout'],
     look: [split, studio, '#v-level', '#v-phase', 'L#v-roof', 'L#v-cut', 'L#v-ceil', 'L#v-new', 'L#v-dmg', 'L#v-water', '#v-layers', '#v-pbt-trades', '#v-pbt-choices', '#v-present', '#v-holo', '#v-spin', '#btn-make3d', '#v-pbe-rec'],
     down: ['[data-exp=print]', '[data-exp=planpng]', '[data-exp=png]', '[data-exp=glb]', OWN.page, '#btn-pbe-rec'],
-    money: [OWN.est, '#btn-pbm-eb', '#btn-pbt', '#v-price', '#btn-catalog', '[data-exp=csv]', '[data-exp=lines]', '#btn-customer']
+    money: ['#btn-pbm-eb', '#btn-pbt', '#v-price', '#btn-catalog', '[data-exp=csv]', '[data-exp=lines]', '#btn-customer']
   };
   const NAME = { '#btn-pbe-start': 'Start page', '#btn-projects': 'Projects and templates', '[data-file=save]': 'Save a copy to this computer', '[data-file=open]': 'Open a saved copy', '[data-file=close]': 'Save a copy, then clear it from this browser', '#btn-rend': 'Versions of this house', '#btn-dry': 'Drying and repairs', '#btn-theme': 'Light or dark',
     '#v-layers': 'Layers and X-ray', '#v-pbt-trades': 'Trades', '#v-pbt-choices': 'Fixtures', '#v-present': 'Sky and yard', '#v-holo': 'Glowing view', '#v-spin': 'Turn slowly', '#btn-make3d': 'Watch it build', '#v-pbe-rec': 'Record a video',
@@ -81,13 +86,13 @@ export function installFrame(app) {
   }
   const STAY = 'select,label,#v-present,#v-holo,#v-spin,#btn-theme,[data-view=split],#btn-customer';
   let open = 'plans'; const show = g => { open = g; $$('.pbf-g', panel).forEach(s => { const o = s.dataset.g === g; s.classList.toggle('open', o); $('.pbf-gh', s).setAttribute('aria-expanded', String(o)); }); };
-  function search() { const t = find.value.trim().toLowerCase(), ws = t.split(/\s+/).filter(Boolean); panel.classList.toggle('q', !!t); let n = 0; $$('.pbf-g', panel).forEach(s => { let k = 0; $$('.pbf-gl > *', s).forEach(el => { const w = (words(el) + ' ' + $('.pbf-gh', s).textContent).toLowerCase(), hit = !t || ws.every(x => w.includes(x)); el.classList.toggle('x', !hit); if (hit && !el.hidden) k++; }); s.classList.toggle('x', !!t && !k); n += k; }); $('.pbf-none', panel).hidden = !t || n > 0; }
+  function search() { const t = find.value.trim().toLowerCase(), ws = t.split(/\s+/).filter(Boolean); panel.classList.toggle('q', !!t); let n = 0; $$('.pbf-g', panel).forEach(s => { let k = 0; $$('.pbf-gl > *', s).forEach(el => { const w = (words(el) + ' ' + $('.pbf-gh', s).textContent).toLowerCase(), hit = !t || ws.every(x => w.includes(x)); el.classList.toggle('x', !hit); if (hit && !el.hidden) k++; }); s.classList.toggle('x', !!t && !k); n += k; }); { const el = OWN.est, hit = !t || ws.every(x => words(el).toLowerCase().includes(x)); el.classList.toggle('x', !hit); if (hit && t && phone()) n++; } $('.pbf-none', panel).hidden = !t || n > 0; }
   const fit = () => requestAnimationFrame(() => { app.plan.resize(); if (app.view3d && app.view3d.visible) app.view3d.resize(); });
   F.more = (on, g) => {
     on = on == null ? panel.hidden : on; if (on) { sync(); arrange(); show(g || (is3D() ? 'look' : app.view === 'estimate' && !body.classList.contains('pbf-nm') ? 'money' : open)); } if (panel.hidden === !on) return; panel.hidden = !on; find.value = ''; search(); body.classList.toggle('pbf-mo', on); more.classList.toggle('on', on); more.setAttribute('aria-expanded', String(on)); fit(); if (on) { guard(); if (!phone()) find.focus(); } else if (document.activeElement && panel.contains(document.activeElement)) more.focus();
   };
   /* open More at one of its buttons (tests, and "where did it go?") */
-  F.reveal = q => { F.more(true); const el = $(q), g = el && el.closest('.pbf-g'); if (g) show(g.dataset.g); return !!g; };
+  F.reveal = q => { F.more(true); const el = $(q), g = el && el.closest('.pbf-g'); if (g) show(g.dataset.g); return !!(g || (el && panel.contains(el))); };
   find.oninput = search; $('[data-close]', panel).onclick = () => F.more(false); panel.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') F.more(false); });
   const is3D = () => app.view === '3d' || app.view === 'split';
   /* a 3D switch pressed while the plan is on the screen: go to 3D first, then do it */
@@ -98,6 +103,7 @@ export function installFrame(app) {
     if (b && !b.matches(STAY)) setTimeout(() => F.more(false), 0);
   }, true);
   panel.addEventListener('change', e => { const t = e.target; if (t === find || t.__pbfGo || !needs3(t)) return; e.stopImmediatePropagation(); app.setView('3d').then(() => { t.__pbfGo = 1; try { t.dispatchEvent(new Event('change', { bubbles: true })); } finally { t.__pbfGo = 0; } }); }, true);
+  top.append(OWN.est);   /* on a phone the estimate is not in the bottom bar: it is the first line of More */
   arrange(); const later = new MutationObserver(() => arrange2()); let t2 = 0; const arrange2 = () => { clearTimeout(t2); t2 = setTimeout(arrange, 0); };
   [$('.tb-actions'), $('#view-pane .view-btns'), $('#menu-export'), $('#menu-file')].forEach(el => el && later.observe(el, { childList: true }));
 
@@ -126,13 +132,12 @@ export function installFrame(app) {
   /* the phone's own Back does the same: one entry of history is kept while there is something to go back to */
   let held = false; const guard = () => { if (held || !can()) return; try { history.pushState({ pbf: 1 }, ''); held = true; } catch (e) { /* no history here */ } };
   window.addEventListener('popstate', () => { if (!held) return; held = false; if (can()) F.back(); setTimeout(guard, 60); });
-  new MutationObserver(() => { if (overlay()) guard(); }).observe(body, { childList: true });
+  new MutationObserver(() => { if (overlay()) guard(); }).observe(body, { childList: true }); new MutationObserver(guard).observe($('#modal'), { attributes: true, attributeFilter: ['hidden'] });
 
   // ───────────────────────────────────────── the screen in view
   function sync() {
     const v = app.view; body.classList.toggle('pbf-3d', v === '3d'); body.classList.toggle('pbf-est', v === 'estimate' || v === 'studio'); [split, studio].forEach(b => b.classList.toggle('on', b.dataset.view === v)); if (v === 'split') V('plan').classList.add('on'); if (v === 'studio') V('3d').classList.add('on');
     const nm = F.role() === 'apm'; app.noMoney = nm; body.classList.toggle('pbf-nm', nm); V('estimate').textContent = app.customer || nm ? 'Scope' : 'Estimate'; const e1 = $('span', OWN.est); if (e1) e1.textContent = V('estimate').textContent;
-    if (nm && $('[data-g=plans] .pbf-gl', panel) && OWN.est.parentNode === G('money')) G('plans').prepend(OWN.est);
     photo.hidden = !F.slots('photo').length; blank(); side(); cad();
   }
   F.sync = sync;
@@ -142,7 +147,7 @@ export function installFrame(app) {
   const cust0 = app.setCustomer.bind(app); app.setCustomer = function (a, b) { const r = cust0(a, b); sync(); arrange(); return r; };
   const tool0 = app.setTool.bind(app); app.setTool = function (t) { const r = tool0(t); if (t !== 'select') blankOff = P() && P().id; blank(); side(); return r; };
   /* the Estimate screen: the next step is a button on it */
-  const est0 = app.renderEstimate.bind(app); app.renderEstimate = function () { const r = est0(), row = $('#eb-panel .eb-row'); if (row && app.trades && !app.customer && !app.noMoney && !$('#pbf-ebgo')) row.prepend(Object.assign(btn('pbf-ebgo', 'Send all trades to the estimate', () => app.trades.open(), 'One draft in the Estimate Builder, a section per trade'), { className: 'btn primary' })); return r; };
+  const est0 = app.renderEstimate.bind(app); app.renderEstimate = function () { const r = est0(), row = $('#est-pane .est-head .row'); if (row && app.trades && !app.customer && !app.noMoney && !$('#pbf-ebgo')) row.prepend(Object.assign(btn('pbf-ebgo', 'Send all trades to the estimate', () => app.trades.open(), 'One draft in the Estimate Builder, a section per trade'), { className: 'btn primary' })); return r; };
   /* the typed commands: on a phone under the tools, not over the plan */
   const cadBox = document.createElement('div'); cadBox.className = 'pbf-cad'; const cmd = $('#cmd-wrap'), tg = $('.cad-tg'), spot = cmd && cmd.nextSibling, foot = cmd && cmd.parentNode;
   function cad() { if (!cmd || !tg) return; const small = phone(); if (small && cmd.parentNode === foot) { $('.left .toggles').before(cadBox); cadBox.append(cmd, tg); } else if (!small && cmd.parentNode === cadBox) { foot.insertBefore(cmd, $('#coords') || spot); $('#totals').before(tg); cadBox.remove(); } }

@@ -5,7 +5,7 @@
 body.pbf .tb-actions,body.pbf .tb-sys .menu-wrap,body.pbf #plan-layers,body.pbf #plan-price{display:none!important}
 .topbar .pbf-back{flex:0 0 auto;width:auto;min-width:40px;padding:0 12px 0 9px;gap:4px;font-weight:600}.pbf-back svg{width:18px;height:18px}
 body.pbf .topbar .save-state{display:block;font-size:12px;max-width:150px;overflow:hidden;text-overflow:ellipsis}
-body.pbf .tb-sys{border-left:0;padding-left:0}body.pbf .topbar .prj-name{max-width:230px;text-overflow:ellipsis}
+body.pbf .tb-sys{border-left:0;padding-left:0}body.pbf .topbar .pbf-back,body.pbf .topbar .tb-sys .icon{height:40px;min-width:40px}body.pbf .topbar .prj-name{max-width:230px;text-overflow:ellipsis}
 body.pbf .topbar{overflow:visible}body.pbf .topbar .spacer{display:none}body.pbf .views{margin-left:auto}
 .pbf-ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 body.pbf .views{background:none;border:0;padding:0;gap:4px;border-radius:0}
@@ -47,7 +47,7 @@ body.pbf-mo .main{margin-right:336px}body.pbf-mo .right{display:none!important}
 .pbf-none{padding:14px 4px;color:var(--muted)}
 /* searching: every group open, only what fits shows */
 .pbf-more.q .pbf-g>.pbf-gl{display:grid;grid-template-columns:minmax(0,1fr)}.pbf-more.q .pbf-g>.pbf-gh{min-height:34px;font-size:13px;color:var(--muted);pointer-events:none}.pbf-more.q .pbf-gh::after{display:none}.pbf-more.q .pbf-g.x{display:none}
-#pbf-est{display:none!important}
+#pbf-est{display:none!important}.pbf-gl.pbf-top{display:block;padding:8px 0 0}
 
 /* ── in 3D: camera, walk, play ── */
 body.pbf .view-btns{right:auto;max-width:calc(100% - 20px);flex-wrap:wrap}
@@ -57,6 +57,9 @@ body.pbf-3d .left .tools,body.pbf-3d .left .phase-bar,body.pbf-3d .left .toggles
 /* PlanBuilder's own "3D" strip repeats Walk, Record and 2D plan: only what it assumed stays */
 body.pbf #pbe-3dbar [data-w=walk],body.pbf #pbe-3dbar [data-w=rec],body.pbf #pbe-3dbar [data-w=plan]{display:none}
 body.pbf #pbe-3dbar:not(:has(.as,.msg)){display:none}
+
+/* the Estimate screen: one main button */
+body.pbf #pbf-ebgo~.btn.primary{background:none;color:var(--text);border:1px solid var(--line2);box-shadow:none}
 
 /* ── side panels ── */
 body.pbf-nord .left .tools [data-tool=rd]{display:none}
@@ -97,6 +100,8 @@ body.pbf-nm .price-only,body.pbf-nm [data-g=money]{display:none!important}
   body.pbf .views #pbf-photo,body.pbf .views [data-view=estimate]{display:none}.pbf-long{display:none}.pbf-short{display:inline}
   body.pbf .main{padding:0 6px 6px}
   body.pbf .center{height:calc(100dvh - 52px - 62px - 128px);min-height:330px}body.pbf-3d .center,body.pbf-est .center{height:calc(100dvh - 52px - 62px - 8px)}body.pbf-est .center{height:auto;min-height:0}
+  /* designing a room: its pieces come right under the plan, the drawing tools after them */
+  body.pbf.rd-on:not(.pbf-3d):not(.pbf-est) .center{height:calc(100dvh - 52px - 62px - 280px)}body.pbf.rd-on .left #od-side,body.pbf.rd-on .left #rd-pal,body.pbf.rd-on .left #od-pal{order:-1}body.pbf.rd-on .left .import-btn{display:none}
   body.pbf .left .tools{padding:8px 6px 6px;gap:5px}body.pbf .left .tools button{min-height:50px;padding:4px 0}
   body.pbf .left .tools [data-tool=rd]{grid-column:auto}
   body.pbf .left{overflow:visible}.pbf-set summary{min-height:44px}
@@ -106,7 +111,7 @@ body.pbf-nm .price-only,body.pbf-nm [data-g=money]{display:none!important}
   body.pbf-mo .main{margin-right:0}body.pbf-mo .right{display:block!important}
   .pbf-mh button{flex-basis:44px;height:44px}.pbf-mh input{height:44px}
   .pbf-more .pbf-gl>button,.pbf-more .pbf-gl>label,.pbf-more .pbf-gl>select{min-height:46px}
-  #pbf-est{display:flex!important}
+  #pbf-est:not(.x){display:flex!important}.pbf-gl.pbf-top>#pbf-est{border-color:var(--accent);font-weight:700}
   body.pbf .view-btns{flex-wrap:nowrap;left:8px;top:8px}body.pbf .view-btns button,body.pbf .view-btns select{height:44px;min-height:44px;padding:0 11px}.view-btns #v-preset{max-width:128px}
   .pbf-blank{align-items:flex-start;padding:16px}.pbf-blank>div{grid-template-columns:minmax(0,1fr);width:100%;gap:10px}.pbf-blank button{flex-direction:row;align-items:center;min-height:76px;padding:12px 14px;gap:14px}
   .pbe-3{grid-template-columns:minmax(0,1fr);gap:10px}.pbe-3>.pbe-c{min-height:84px;padding:14px;display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center}.pbe-two{grid-column:1/-1;margin-top:0}
