@@ -38,10 +38,13 @@ await A.ev(() => { const b = document.createElement('button'); b.textContent = '
 await A.ev(() => { function dropDuplicates(){ window._gcTombstone('schedule', 'S3'); } dropDuplicates(); });
 ok('what a clean-up took off is kept too, marked as the CRM\'s own with the reason', await until(() => kept().some(e => e.id === 'S3' && e.auto === 1 && /double/.test(e.why)), 15000), kept().filter(e => e.id === 'S3'));
 ok('the job and the customer are gone from the lists', await until(() => !has('projects', 'P1') && !has('customers', 'C1'), 30000), [has('projects', 'P1'), has('customers', 'C1')]);
-/* ── 2 · the list ── */
+{ const t0 = Date.now(), gone = await until(async () => !(await A.ev(() => (window._crm.schedule || []).some(r => r && r.id === 'S3'))), 60000); ok('what the clean-up marked goes off the screen by itself', gone); console.log('  (after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)'); }
+/* ── 2 · the list ── (another open computer took the customer off its own screen a moment after the person did, and wrote it down as the CRM's own) */
+{ const k = 'gc_kept_auto_' + new Date().toISOString().slice(0, 7).replace('-', '_'), l = H.cget(k) || []; if (!l.some(e => e.list === 'customers' && e.id === 'C1')) H.cset(k, l.concat([{ list: 'customers', id: 'C1', at: new Date().toISOString(), by: PM, why: 'Taken off by the CRM itself', auto: 1, rec: { id: 'C1', name: 'Demo Cust 1' } }])); }
 await A.ev(() => window._gcOpenKeptDeletes()); await H.waitFor(A, () => document.querySelectorAll('#gc-kd .kd-r').length >= 7, null, 20000).catch(() => {});
 const t = await A.ev(() => (document.getElementById('gc-kd') || {}).innerText || '');
 ok('one list: job, lead, customer, invoice, expense, schedule and the clean-up', ['Demo Job 1', 'Demo Lead 1', 'Demo Cust 1', 'Job · deleted', 'Lead · deleted', 'Invoice · deleted', 'Expense · deleted', 'Schedule entry · deleted'].every(x => t.includes(x)), t);
+ok('what a person deleted is listed once, as theirs', (t.match(/Demo Cust 1\nCustomer · deleted/g) || []).length === 1 && !/on Pat Pm/.test(t), t);
 ok('who and why, in plain words', /by Ada Admin/.test(t) && /Why: Pressed “🗑 Delete/.test(t) && /by the CRM \(on Ada Admin’s computer\)/.test(t) && /Why: Clean-up by the CRM: it was a double/.test(t), t);
 if (process.env.SHOT) await A.page().screenshot({ path: process.env.SHOT });
 await A.page().fill('#gc-kd input', 'demo job'); ok('search finds the job', await A.ev(() => { const r = document.querySelectorAll('#gc-kd .kd-r'); return r.length >= 1 && /Demo Job 1/.test(r[0].innerText) && !/Demo Lead/.test(document.querySelector('#gc-kd .kd-b').innerText); }));

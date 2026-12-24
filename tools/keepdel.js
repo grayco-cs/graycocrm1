@@ -50,8 +50,12 @@ function merge(a, b){ var m = {}; arr(a).concat(arr(b)).forEach(function(e){ if 
 function val(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return arr(v); }
 function read(k){ return Promise.all([Promise.resolve(W.idbGet ? W.idbGet(k) : null).catch(function(){ return null; }), Promise.resolve(W._gcCloudGet ? W._gcCloudGet(k) : null).catch(function(){ return null; })]).then(function(v){ return merge(val(v[0]), val(v[1])); }); }
 function save(k, rows){ return read(k).then(function(cur){
-  if (/_auto_/.test(k)) { var had = {}; cur.forEach(function(e){ had[e.list + ':' + e.id] = 1; }); rows = rows.filter(function(e){ return e.back || !had[e.list + ':' + e.id]; }); if (!rows.length) return cur; }   /* the same clean-up on every computer = one row, one save */
-  var all = merge(cur, rows); if (W.idbSet) W.idbSet(k, all); push(k, all); return all; }); }
+  if (/_auto_/.test(k)) { var had = {}; cur.forEach(function(e){ had[e.list + ':' + e.id] = 1; }); rows = rows.filter(function(e){ return e.back || !had[e.list + ':' + e.id]; }); if (!rows.length) return cur;   /* the same clean-up on every computer = one row, one save */
+    return read(k.replace('auto_', '')).then(function(pl){ var P = byPerson(pl); rows = rows.filter(function(e){ return e.back || !P[e.list + ':' + e.id]; }); return rows.length ? put(cur) : cur; }); }
+  function put(cur){ var all = merge(cur, rows); if (W.idbSet) W.idbSet(k, all); push(k, all); return all; }
+  return put(cur); }); }
+/* what a person deleted: another open computer takes the same record off its own screen a moment later — that echo is not a clean-up by the CRM */
+function byPerson(l){ var P = {}; l.forEach(function(e){ if (e && !e.auto && !e.back) P[e.list + ':' + e.id] = 1; }); return P; }
 var PT = null, AGAIN = 0;
 function push(k, v){ try { W.__GC_MANUAL_SAVE__ = true; if (W._supaUpsertNow) W._supaUpsertNow(k, v); else if (W._supaUpsert) W._supaUpsert(k, v); } catch (e) { warn(e); } clearTimeout(PT); PT = setTimeout(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 2500); }   /* (several one after another: until 2.5 s after the last) */
 function flush(){ var q = WAIT; WAIT = []; if (!q.length) return; var by = {}; q.forEach(function(e){ (by[keyOf(e)] = by[keyOf(e)] || []).push(e); }); Object.keys(by).forEach(function(k){ save(k, by[k]).catch(function(e){ warn(e); WAIT = WAIT.concat(by[k]); }); }); }
@@ -66,8 +70,8 @@ hook(); [1500, 6000, 15000].forEach(function(ms){ setTimeout(hook, ms); });
 function months(){ var o = [], d = new Date(); for (var i = 0; i < 6; i++) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15).toISOString(); o.push(key(m)); if (i < 3) o.push(key(m, 1)); } return o; }
 /* leads deleted before this list held them (Leads → Recently deleted keeps its own copies) */
 function oldLeads(){ return Promise.resolve(W._gcCloudGet ? W._gcCloudGet('gc_leads_deleted') : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } var m = (v && v.leads) || {}; return Object.keys(m).filter(function(id){ var e = m[id]; return e && e.rec && !(e.restoredAt && s(e.restoredAt) >= s(e.deletedAt)); }).map(function(id){ var e = m[id]; return { list: 'leads', id: id, at: s(e.deletedAt), by: s(e.by), why: 'Deleted on Leads', rec: e.rec, ld: 1 }; }); }).catch(function(){ return []; }); }
-function load(){ return Promise.all(months().map(read).concat([oldLeads()])).then(function(l){ var seen = {}, all = [].concat.apply([], l); all.forEach(function(e){ if (e && !e.ld) seen[e.list + ':' + e.id] = 1; });
-  ROWS = all.filter(function(e){ return e && e.rec && !e.back && !(e.ld && seen[e.list + ':' + e.id]) && !(e.auto && live(e.list).some(function(r){ return r && s(r.id) === e.id; })); }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); return ROWS; }); }
+function load(){ return Promise.all(months().map(read).concat([oldLeads()])).then(function(l){ var seen = {}, all = [].concat.apply([], l); all.forEach(function(e){ if (e && !e.ld) seen[e.list + ':' + e.id] = 1; }); var P = byPerson(all);
+  ROWS = all.filter(function(e){ return e && e.rec && !e.back && !(e.auto && P[e.list + ':' + e.id]) && !(e.ld && seen[e.list + ':' + e.id]) && !(e.auto && live(e.list).some(function(r){ return r && s(r.id) === e.id; })); }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); return ROWS; }); }
 function label(e){ var r = e.rec; return s(r.name || r.title || r.company || r.client || r.desc || r.invNum || r.num || r.po || r.vendor || r.id); }
 function back(sig){
   if (!office()) return Promise.resolve(false); var e = ROWS.filter(function(x){ return x.list + ':' + x.id === sig; })[0]; if (!e) return Promise.resolve(false);
