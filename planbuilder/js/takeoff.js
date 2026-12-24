@@ -1,6 +1,7 @@
 // PlanBuilder takeoff: turns a drawn plan into quantities and a priced estimate.
 // Pure functions (no page code) so tests can check the numbers.
 
+import { accentArea } from './accent.js';
 import { insetPoly, polyArea, polyPerimeter, centroid, pointInPoly, projectOnSeg, wallLength, wallPieces, wallHeight, openingArea, roofMeasure, ridgeAxis } from './geom.js';
 import { findProduct, categoryName, DEFAULT_CATALOG } from './catalog.js';
 import { structureEstimateLines, RATE_LIST, crmRateKeys } from './systems.js';
@@ -160,7 +161,9 @@ export function computeTakeoff(project, catalog, opts = {}) {
       }
       lv.floorArea += st.area;
       if (r.floorId) add(r.floorId, st.area, 'SF', where, s.floorWaste);
-      if (r.wallFinishId) add(r.wallFinishId, st.wallArea, 'SF', where, s.wallWaste);
+      const acc = Math.min(st.wallArea, accentArea(level, r));   // patch ROOMDESIGN: one wall in its own color
+      if (r.wallFinishId) add(r.wallFinishId, st.wallArea - acc, 'SF', where, s.wallWaste);
+      if (acc > 0) add(r.accentId, acc, 'SF', where, s.wallWaste);
       const ceil = r.ceilingId || s.ceilingFinishId;
       if (ceil) add(ceil, st.area, 'SF', where, s.wallWaste, r.ceilingId ? '' : 'ceilings');
       const base = r.baseboardId || s.baseboardId;

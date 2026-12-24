@@ -15,6 +15,7 @@
 
 import { polyArea, wallLength, roofMeasure, bbox, pointInPoly, fmtFtIn, parseFtIn } from './geom.js';
 import { roomStats, wallFaceArea, gableArea } from './takeoff.js';
+import { accentArea } from './accent.js';
 import { findProduct } from './catalog.js';
 import { changeList, isRemodel } from './pbsetup.js';
 
@@ -107,8 +108,10 @@ export function tradeTakeoff(P, catalog, opts = {}) {
     baseLF += r.baseboard === false ? 0 : st.baseLF;
     if (H[L.id] != null || r.height > 0) {
       wallSF += st.wallArea;
+      const acc = Math.min(st.wallArea, accentArea({ ...L, height: H[L.id] || L.height }, r));   // patch ROOMDESIGN: one wall in its own color
       const pn = pname(r.wallFinishId) || 'Interior paint (color not picked)';
-      (paintBy[pn] = paintBy[pn] || { sf: 0, rooms: [], id: r.wallFinishId }).sf += st.wallArea; paintBy[pn].rooms.push(r.name);
+      (paintBy[pn] = paintBy[pn] || { sf: 0, rooms: [], id: r.wallFinishId }).sf += st.wallArea - acc; paintBy[pn].rooms.push(r.name);
+      if (acc > 0) { const an = pname(r.accentId) || 'Interior paint (color not picked)'; (paintBy[an] = paintBy[an] || { sf: 0, rooms: [], id: r.accentId }).sf += acc; if (!paintBy[an].rooms.includes(r.name)) paintBy[an].rooms.push(r.name); }
     }
     ceilSF += st.area;
   });

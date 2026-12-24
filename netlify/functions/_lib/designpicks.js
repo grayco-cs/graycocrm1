@@ -54,7 +54,7 @@ function clean(b, ctx){
   return out;
 }
 const PAIR = { cab: 1, isl: 1 }, TILES = { splash: 1, tile: 1, pan: 1 };
-function sameSlot(a, b){ return a === b || (PAIR[a] && PAIR[b]) || (TILES[a] && TILES[b]) || (a === 'floor' && b === 'pan'); }
+function sameSlot(a, b){ return a === b || (PAIR[a] && PAIR[b]) || (TILES[a] && TILES[b]) || (a === 'floor' && b === 'pan') || (a === 'paint' && b === 'acc'); }
 
 /* a picture without where it was taken: JPEG APP1.. / comments, PNG eXIf / text and WebP EXIF / XMP are left out (the page already shrinks and
    redraws it; this is for a page that did not). null = not a picture we can clean */

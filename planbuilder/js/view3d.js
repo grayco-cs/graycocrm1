@@ -12,6 +12,7 @@ import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildRoomFix, mergeGroup, tileMat as roomTile } from './roomfix3d.js';   // patch ROOMDESIGN
+import { paintOn } from './accent.js';   // patch ROOMDESIGN: one wall in its own color
 import { outdoorMat, buildOutdoor, buildOutdoorOpening, finishOutdoor } from './outdoor3d.js';   // patch OUTDOOR
 import { opensUp } from './room-core.js';
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
@@ -515,7 +516,7 @@ export class View3D {
       const m = lerp(w.a, w.b, 0.5);
       const side = (sg) => ({ x: m.x + right.x * sg * (t / 2 + 0.5), y: m.y + right.y * sg * (t / 2 + 0.5) });
       let matR, matL;
-      const roomColor = (pt) => { const r = this.roomAt(pt, level); return r && r.wallFinishId ? this.productMat(r.wallFinishId, '#f1efe9') : this.mat('#efede7'); };
+      const roomColor = (pt) => { const r = this.roomAt(pt, level), id = paintOn(r, w); return id ? this.productMat(id, '#f1efe9') : this.mat('#efede7'); };
       if (w.exterior) {
         const sg = this.outsideSign(w, level);   // +1: right side (local +z) is inside
         const outM = this.productMat(w.finishOut || s.exteriorFinishId, '#d9d4c5', 4);

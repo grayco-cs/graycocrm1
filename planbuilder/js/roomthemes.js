@@ -2,6 +2,7 @@
 // "Also have different styles 32+ for kitchen and bathroom"). Every theme is a set of picks from the catalog (ids only): a tap changes the looks
 // AND the pieces (door style, hood, sink, faucet, lights, mirror, tub, shower front), never the layout. Data first, then applyTheme. No prices.
 import * as R from './room-core.js';
+import { noAccent } from './accent.js';
 import { findProduct } from './catalog.js';
 
 export const TAGS = ['Light', 'Dark', 'Warm wood', 'Colorful', 'Classic', 'Modern'], T = { L: 'Light', D: 'Dark', W: 'Warm wood', C: 'Colorful', K: 'Classic', M: 'Modern' };
@@ -132,6 +133,6 @@ export function applyTheme(P, level, th, cat, o = {}) {
     }
     else if (on('metal')) L.metal = K.metal;
   });
-  arr(level.rooms).filter(r => !r.outdoor && (o.room ? r === o.room : arr(level.runs).some(q => { const F = R.frame(level, q); return F && R.roomOf(level, R.at(F, (R.ends(q)[0] + R.ends(q)[1]) / 2, 1)) === r; }) || level.items.some(i => !i.run && i.look && R.roomOf(level, i) === r))).forEach(r => { if (on('floor') && K.floor) { r.floorId = K.floor; delete r.floorLay; } if (on('paint') && K.paint) r.wallFinishId = K.paint; });
+  arr(level.rooms).filter(r => !r.outdoor && (o.room ? r === o.room : arr(level.runs).some(q => { const F = R.frame(level, q); return F && R.roomOf(level, R.at(F, (R.ends(q)[0] + R.ends(q)[1]) / 2, 1)) === r; }) || level.items.some(i => !i.run && i.look && R.roomOf(level, i) === r))).forEach(r => { if (on('floor') && K.floor) { r.floorId = K.floor; delete r.floorLay; } if (on('paint') && K.paint) { r.wallFinishId = K.paint; if (th.id) noAccent(r); } if (K.acw === 'no') noAccent(r); else if (K.acw && K.acc) { r.accentId = K.acc; r.accentWall = +K.acw.slice(1) - 1; } });
   return R.applyRooms(P, cat);
 }

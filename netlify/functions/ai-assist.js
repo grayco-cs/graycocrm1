@@ -3,6 +3,7 @@
    POST { action: 'extract', text, kind: 'lead'|'job', jobType }  → the visit note's fields (staff)
    GET  ?usage=1                                                  → photo-tag usage today (staff)
    POST { action: 'plan-words', text, plan }                      → a plan change said in plain words (_lib/planwords.js)
+   POST { action: 'room-drawing', image }                         → a room drawn on paper, its sizes as written (_lib/roomread.js)
    POST { action: 'tag-now' }                                     → tag a batch of new photos now (admins)
    The AI key stays on the server (ANTHROPIC_API_KEY). Nothing is saved here: the CRM shows the fields for the
    person to check and edit, and saves them only when they press Save.
@@ -102,6 +103,10 @@ exports.handler = async function(event){
   if (b.action === 'plan-words') {   /* patch ATTICPLAN: a plan change said in plain words (PlanBuilder); who may: estimate-read's rule */
     if (!(await require('./estimate-read.js')._t.allowed(who))) return J(event, 403, { ok: false, error: 'Plans are for the admins, the office, the PMs and the estimators.' });
     const r = await require('./_lib/planwords.js').run(b); return J(event, r.code, r.body);
+  }
+  if (b.action === 'room-drawing') {   /* patch ROOMDESIGN: a photo of a room drawn on paper (PlanBuilder, Design a room); who may: estimate-read's rule */
+    if (!(await require('./estimate-read.js')._t.allowed(who))) return J(event, 403, { ok: false, error: 'Reading a drawing is for the admins, the office, the PMs and the estimators.' });
+    const r = await require('./_lib/roomread.js').run(b); return J(event, r.code, r.body);
   }
   return J(event, 400, { ok: false, error: 'Unknown action.' });
 };
