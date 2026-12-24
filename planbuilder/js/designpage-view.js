@@ -41,7 +41,7 @@ export function start(M) {
     const fr = D && D.on && focusRoom(P, DEFAULT_CATALOG, D.id), fc = fr && clearSize(fr.level, fr.room); if (fr) { const X = fr.room.points.map(p => p.x), Z = fr.room.points.map(p => p.y); b.min.set(Math.min(...X), fr.level.elevation, Math.min(...Z)); b.max.set(Math.max(...X), fr.level.elevation + (fr.room.height || fr.level.height || 9), Math.max(...Z)); } disc.visible = !fr && !M.out;
     if (b.isEmpty()) v.root.children.forEach(o => { if (!o.userData.contact) b.expandByObject(o); }); if (b.isEmpty()) b.set(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 5, 5)); B = b;
     const c = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()); disc.geometry.dispose(); disc.geometry = plate(z.x + 6, z.z + 6); disc.position.set(c.x, b.min.y - 0.55, c.z); v._fitShadows(c, z);
-    dims.clear(); const pts = [], y = b.min.y + 0.1, off = 2, w = at && C.shape(P.attic).box, X0 = w ? w.x : b.min.x, X1 = w ? w.x + w.w : b.max.x, Z0 = w ? w.y : b.min.z, Z1 = w ? w.y + w.d : b.max.z; const line = (a, q) => pts.push(new THREE.Vector3(...a), new THREE.Vector3(...q));
+    dims.clear(); if (M.nodims) { S.dims = false; dims.userData.t = []; return; } const pts = [], y = b.min.y + 0.1, off = 2, w = at && C.shape(P.attic).box, X0 = w ? w.x : b.min.x, X1 = w ? w.x + w.w : b.max.x, Z0 = w ? w.y : b.min.z, Z1 = w ? w.y + w.d : b.max.z; const line = (a, q) => pts.push(new THREE.Vector3(...a), new THREE.Vector3(...q));
     line([X0, y, Z1 + off], [X1, y, Z1 + off]); [X0, X1].forEach(q => line([q, y, Z1 + off - 0.7], [q, y, Z1 + off + 0.7])); line([X1 + off, y, Z0], [X1 + off, y, Z1]); [Z0, Z1].forEach(q => line([X1 + off - 0.7, y, q], [X1 + off + 0.7, y, q]));
     dims.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#0b1f4b' }))); dims.visible = S.dims;
     dims.userData.t = [[(X0 + X1) / 2, y, Z1 + off, C.feet(fc ? fc.w : X1 - X0)], [X1 + off, y, (Z0 + Z1) / 2, C.feet(fc ? fc.d : Z1 - Z0)]]; if (at) { const F = C.figures(C.shape(P.attic)), G = C.shape(P.attic), m = G.A.main; if (F.peak) dims.userData.t.push([m.w / 2, C.atticLevel(P).elevation + Math.min(F.peak, S.roof === 'off' ? 9 : F.peak), m.d / 2, C.feet(F.peak) + ' at the ridge']); }
@@ -86,7 +86,7 @@ export function start(M) {
     if (k === 'light') { (app.odView || (app.odView = {})).eve = val === 'eve'; build(); press(k, val); v.render(); return; }   /* patch OUTDOOR */
     if (k === 'roof') { S.roof = val; if (at) { app.atticShow.roof = val; showAttic(v, app.atticShow); measure(); labels(); v.render(); } else build(); }
     else if (k === 'cam') { S.cam = val; fit(700); } else if (k === 'floor') { S.floor = +val; build(); fit(500); }
-    else if (k === 'names' || k === 'dims') { S[k] = !!val; dims.visible = S.dims; labels(); if (k === 'dims' && val) fit(400); v.render(); }
+    else if (k === 'names' || (k === 'dims' && !M.nodims)) { S[k] = !!val; dims.visible = S.dims; labels(); if (k === 'dims' && val) fit(400); v.render(); }
     else { app.atticShow[k] = !!val; showAttic(v, app.atticShow); labels(); v.render(); }
     if (['roof', 'cam', 'floor'].includes(k)) press(k, val);
   }

@@ -23,6 +23,7 @@ import { wallSvg, wallsToShow, pieceSvg } from './room-elev.js';
 import { installRoom3D, roomFit, wallFit, focusRoom, walkIn } from './room3d.js';
 import { modelUrl } from './roomthumb.js';
 import * as store from './store.js';
+import { noSizesOut, sheetsOpen, bareName } from './takeoff.js';
 
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), $ = q => document.querySelector(q), small = () => matchMedia('(max-width: 820px)').matches;
 const ic = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -333,13 +334,13 @@ export function installRoomUI(app) {
 
   /* ── straight-on wall drawings ── */
   const theRoom = () => { const F = focusRoom(P(), cat(), U.room); return F; };
-  function wallsHtml(o = {}) { const out = []; P().levels.forEach(l => l.rooms.filter(r => !r.outdoor && l.items.some(i => isRd(i) && pointInPoly(i, r.points))).forEach(r => wallsToShow(P(), l, r, cat()).forEach(w => out.push(`<figure class="rd-pw"><figcaption>${esc((r.name || 'Room') + ', ' + w.title.toLowerCase())}</figcaption>${wallSvg(w.v, l, cat(), { ...o })}</figure>`)))); return out; }
-  U.wallsHtml = wallsHtml; const NOTE = 'This is a design. Sizes are to be measured on site before anything is ordered. Colors on a screen are close; check a real sample.';
+  function wallsHtml(o = {}, paper) { const out = []; P().levels.forEach(l => l.rooms.filter(r => !r.outdoor && l.items.some(i => isRd(i) && pointInPoly(i, r.points))).forEach(r => wallsToShow(P(), l, r, cat()).forEach(w => out.push(`<figure class="rd-pw"><figcaption>${esc((paper && noSizesOut(l) ? bareName(r.name) : r.name || 'Room') + ', ' + w.title.toLowerCase())}</figcaption>${wallSvg(w.v, l, cat(), paper && noSizesOut(l) ? { ...o, sizes: false, total: false } : { ...o })}</figure>`)))); return out; }
+  U.wallsHtml = wallsHtml; const waitNote = () => { const q = app.customer ? [] : sheetsOpen(P()); return q.length ? `<div class="print-wait">Sizes not checked: sheet ${esc(q.join(', '))}</div>` : ''; };   /* patch PBSIMPLE: paper only */ const NOTE = 'This is a design. Sizes are to be measured on site before anything is ordered. Colors on a screen are close; check a real sample.';
   U.walls = () => {
     let o = $('#rd-walls'); if (o) o.remove(); const H = wallsHtml(); o = document.createElement('div'); o.className = 'pbe-ov wide'; o.id = 'rd-walls'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'The walls'); o.innerHTML = `<div class="pbe-in"><div class="pbe-hd"><h3>The walls, straight on</h3><button type="button" class="pbe-x" data-x aria-label="Close">✕</button></div><div class="pbe-body"><p class="pbe-note">${NOTE}</p>${H.join('') || '<p>Nothing stands on a wall yet.</p>'}<div class="pbe-acts"><button type="button" class="pbe-b wide" data-print>Print</button></div></div></div>`; document.body.append(o);
-    o.querySelector('[data-x]').onclick = () => o.remove(); o.addEventListener('keydown', e => { if (e.key === 'Escape') o.remove(); }); o.querySelector('[data-print]').onclick = () => { const q = $('#print'); q.innerHTML = `<div class="pg"><h1>${esc(P().name)}</h1><p>${NOTE}</p>${H.join('')}</div>`; app._printing = true; setTimeout(() => { window.print(); app._printing = false; }, 100); };
+    o.querySelector('[data-x]').onclick = () => o.remove(); o.addEventListener('keydown', e => { if (e.key === 'Escape') o.remove(); }); o.querySelector('[data-print]').onclick = () => { const q = $('#print'); q.innerHTML = `<div class="pg"><h1>${esc(P().name)}</h1>${waitNote()}<p>${NOTE}</p>${wallsHtml({}, true).join('')}</div>`; app._printing = true; setTimeout(() => { window.print(); app._printing = false; }, 100); };
   };
-  const print0 = app.buildPrint.bind(app); app.buildPrint = async function (x) { const r = await print0(x); if (has()) { const H = wallsHtml(), out = $('#print'), pg = out.querySelectorAll('.pg')[P().levels.length - 1]; if (H.length) { const d = document.createElement('div'); d.className = 'pg'; d.innerHTML = `<h2>The walls, straight on</h2><p>${NOTE}</p>${H.join('')}`; if (pg) pg.after(d); else out.append(d); } } return r; };
+  const print0 = app.buildPrint.bind(app); app.buildPrint = async function (x) { const r = await print0(x); if (has()) { const H = wallsHtml({}, true), out = $('#print'), pg = out.querySelectorAll('.pg')[P().levels.length - 1]; if (H.length) { const d = document.createElement('div'); d.className = 'pg'; d.innerHTML = `${waitNote()}<h2>The walls, straight on</h2><p>${NOTE}</p>${H.join('')}`; if (pg) pg.after(d); else out.append(d); } } return r; };
 
   /* sizes in the room as you measure it: wall to wall, inside */
   U.clear = r => P().roomKind || has() ? R.clearSize(L(), r) : null;

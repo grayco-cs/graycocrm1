@@ -8,7 +8,7 @@ import { structureEstimateLines, RATE_LIST, crmRateKeys } from './systems.js';
 import { normCode, convertUnit } from './pricebook.js';
 import { isPlaceholder } from './crm.js';
 import { estimateParts, areaQuantities } from './outdoor-core.js';   // patch OUTDOOR
-import { floorGuess } from './model.js';   // patch NOFLOOR
+import { floorGuess, restack } from './model.js';   // patch NOFLOOR
 export { floorGuess };
 
 // patch PBEST: the starting products, to tell a placeholder price from one a person set (crm.js isPlaceholder)
@@ -116,6 +116,20 @@ export const floorRead = L => !!(L && L.planSrc && (L.walls || []).length && !(L
 export const waits = l => !!(l && (l.measure || l.held));
 /* patch PBSIMPLE: a floor nobody has checked against its sheet: no size and no area of it goes to anybody outside (page, PDF, picture) */
 export const noSizesOut = L => floorRead(L) || wallsNotSure(L);
+/** the sheets nobody has checked, by name */
+export const sheetsOpen = P => [...new Set((P.levels || []).filter(noSizesOut).map(L => (L.wallsRead && L.wallsRead.sheet) || (L.planSrc && L.planSrc.sheet) || L.name))];
+/** "Bedroom 12'-0" x 14'-6"" → "Bedroom": a size that was read into a room's name goes out no more than the others */
+export function bareName(n) {
+  const q = "['’′]", i = '(?:["”″]|\'\'|in\\.|inch(?:es)?\\b)', d = '\\d+(?:[.,]\\d+)?', D = `(?:${d}\\s*(?:${q}|(?:ft|feet|foot)\\b\\.?)(?:\\s*-?\\s*\\d+(?:[ -]\\d+/\\d+)?\\s*${i})?|\\d+(?:[ -]\\d+/\\d+)?\\s*${i}|${d}(?:-\\d+)?)`, no = '(?<![\\w.])';
+  const o = String(n == null ? '' : n), t = [`${no}\\d[\\d,]*(?:\\.\\d+)?\\s*(?:SF\\b|S\\.F\\.|sq\\.?\\s*(?:ft|feet)\\b\\.?|sqft\\b|square f(?:ee|oo)t\\b|ft²|m²)`, `${no}${D}(?:\\s*(?:x|×|by)\\s*${D}){1,2}(?![\\w])`, `${no}${d}\\s*(?:${q}|(?:ft|feet|foot)\\b\\.?)(?:\\s*-?\\s*\\d+(?:[ -]\\d+/\\d+)?\\s*${i})?`, `${no}\\d+(?:[ -]\\d+/\\d+)?\\s*${i}`].reduce((s, r) => s.replace(new RegExp(r, 'gi'), ' '), o);
+  return t === o ? o : t.replace(/\b(?:clg|ht|aff|c\.?h)\b\.?/gi, ' ').replace(/[([]\s*[-,;x×/]*\s*[)\]]/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:@/+=–—-]+|[\s,;:@/+=(–—-]+$/g, '') || 'Room';
+}
+/** the plan as somebody outside may get it: a floor nobody checked without the heights that were read and without sizes in its room names. A height a person typed stays */
+export function forOut(P) {
+  if (!(P.levels || []).some(noSizesOut)) return P; const levels = P.levels.map(L => !noSizesOut(L) ? { ...L } : { ...L, height: /^(you entered|answer)$/.test(L.heightSrc || '') ? L.height : 9, rooms: (L.rooms || []).map(r => { const q = { ...r, name: bareName(r.name) }; delete q.height; return q; }) }), Q = { ...P, levels }; restack(Q); return Q;
+}
+/** an amount on paper: blank while it waits */
+export const paperQty = l => waits(l) ? '' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 });
 export const wallsUnchecked = L => !!(L && L.planSrc && !L.wallsRead && (L.walls || []).length);
 
 // opts.book: a price list ({ name, items: {CODE: {desc, unit, replace, remove, material}} }) to price from

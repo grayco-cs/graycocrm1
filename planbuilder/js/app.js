@@ -9,7 +9,7 @@ import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
 import { normCode, parseEstimateText } from './pricebook.js';
 import { DEFAULT_CATALOG, CATEGORIES, UNITS, KINDS, findProduct, categoryName, CSV_COLUMNS, toCSV, catalogFromCSV, EXTERIOR_CATS, OUTDOOR_CATS } from './catalog.js';
-import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD, NOT_PROVEN, waits, waitNames, noSizesOut } from './takeoff.js';
+import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD, NOT_PROVEN, waits, waitNames, noSizesOut, sheetsOpen, bareName, paperQty, provenTotal } from './takeoff.js';
 import { isPlaceholder } from './crm.js';
 import { priceBookFromCSV } from './pricebook.js';
 import * as store from './store.js';
@@ -219,19 +219,20 @@ const app = {
   },
   /* patch WALLSTOP2: before a customer's page, a print or a bid scope leaves, the staff member hears which lines are not measured. Always on the
      staff screen: in a meeting the customer looks at the customer view, so there it is never asked and not a word is said.
-     how: 'open' (the customer view) | 'print' (from the staff screen: the lines are on it, marked) | 'send' (a bid scope). true = go on. */
+     how: 'open' (the customer view) | 'print' (from the staff screen: goes on, the paper says it) | 'send' (a bid scope). true = go on. */
   async missingOk(t, how) {
     if (LOOK) return true;
     const w = waitNames(t), P = this.project, key = P.id + '|' + w.n + '|' + w.names.join(); if (!w.n) return true;
     if (this.customer) { if (this._missOk === key) return true; this.toast('Please do this from the staff view.'); return false; }
-    const none = how !== 'print' && !t.groups.some(g => g.lines.some(l => !waits(l)));
+    if (how === 'print') return true;   /* patch PBSIMPLE: the paper itself leaves those sizes blank and says so on every page: nothing to ask */
+    const none = !t.groups.some(g => g.lines.some(l => !waits(l)));
     let y;
     if (none) y = !(await ask(`Nothing is measured yet, so this ${how === 'send' ? 'scope' : 'page'} would be empty.`, { ok: 'Measure now', cancel: 'Close' })) ? null : false;
-    else y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} ${how === 'print' ? 'marked "not proven" on this print' : 'missing here'}: ${w.names.join(', ')}`, { ok: { open: 'Open anyway', print: 'Print anyway' }[how] || 'Send anyway', cancel: 'Measure now', danger: true });
+    else y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} missing here: ${w.names.join(', ')}`, { ok: how === 'open' ? 'Open anyway' : 'Send anyway', cancel: 'Measure now', danger: true });
     if (y === null) return false;
     if (!y) { await this.setView('estimate'); const e = $('[data-walls]'); if (e) e.scrollIntoView({ block: 'center' }); return false; }
     if (how === 'open') this._missOk = key;
-    P.missLog = (P.missLog || []).concat({ at: new Date().toISOString(), by: this.who ? this.who() : '', how: { open: 'opened the customer view', print: 'printed' }[how] || 'sent the bid scope', n: w.n, names: w.names }).slice(-40);   // staff only: also kept on the job's estimate (ebsync.js)
+    P.missLog = (P.missLog || []).concat({ at: new Date().toISOString(), by: this.who ? this.who() : '', how: how === 'open' ? 'opened the customer view' : 'sent the bid scope', n: w.n, names: w.names }).slice(-40);   // staff only: also kept on the job's estimate (ebsync.js)
     this.lastSaved = JSON.stringify(P); P.dirty = true; this.save();
     return true;
   },
@@ -1327,15 +1328,17 @@ const app = {
   async buildPrint(with3D) {
     const P = this.project, t = this.takeoffNow(), s = P.settings;
     const out = $('#print'); out.innerHTML = '';
-    const phead = (title) => h('div', { class: 'print-head' }, h('div', {}, h('h1', {}, title || P.name), h('div', { style: 'color:#555' }, [P.address, P.client].filter(Boolean).join(' · '))), h('img', { class: 'print-logo', src: 'img/grayco-logo-navy.png', alt: 'GrayCo Construction Services' }));
+    /* patch PBSIMPLE: sizes of a floor nobody checked are blank on paper, by the Print button and by Ctrl+P. Ours names the sheet on every page; a customer's copy says nothing */
+    const open = sheetsOpen(P), waitNote = () => open.length && !this.customer ? h('div', { class: 'print-wait' }, `Sizes not checked: sheet ${open.join(', ')}`) : null;
+    const phead = (title) => h('div', { class: 'print-head' }, h('div', {}, h('h1', {}, title || P.name), h('div', { style: 'color:#555' }, [P.address, P.client].filter(Boolean).join(' · '))), waitNote(), h('img', { class: 'print-logo', src: 'img/grayco-logo-navy.png', alt: 'GrayCo Construction Services' }));
     const pfoot = () => h('div', { class: 'print-foot' }, `GrayCo Construction Services · Prepared ${new Date().toLocaleDateString()} with GrayCo PlanBuilder 3D · Drawings are for estimating; verify all dimensions in the field.`);
     const head = h('div', {}, phead(), h('div', { class: 'meta' },
-      ...[['Client', P.client], ['Address', P.address], ['Claim #', P.claimNo], ['Carrier', P.carrier], ['Adjuster', P.adjuster], ['Date of loss', P.dateOfLoss], ['Prepared', new Date().toLocaleDateString()], ['Floor area', (t.wallsNotSure || []).length || (this.customer && t.held.length) ? '' : Math.round(t.summary.floorArea).toLocaleString() + ' SF']].filter(x => x[1]).map(([k, v]) => h('div', {}, h('b', {}, k + ': '), String(v)))));
+      ...[['Client', P.client], ['Address', P.address], ['Claim #', P.claimNo], ['Carrier', P.carrier], ['Adjuster', P.adjuster], ['Date of loss', P.dateOfLoss], ['Prepared', new Date().toLocaleDateString()], ['Floor area', open.length ? '' : Math.round(t.summary.floorArea).toLocaleString() + ' SF']].filter(x => x[1]).map(([k, v]) => h('div', {}, h('b', {}, k + ': '), String(v)))));
     // one page per level
     const curLevel = this.level;
     this.project.levels.forEach((L, i) => {
       this.level = L;
-      const img = this.plan.snapshot(1600, 1150);
+      const img = this.plan.snapshot(1600, 1150, 'paper');
       out.append(h('div', { class: 'pg' }, i === 0 ? head : phead(), h('h2', {}, `${L.name} plan`), h('img', { src: img, alt: L.name + ' plan' }),
         roomTable(L, t), pfoot()));
     });
@@ -1357,7 +1360,7 @@ const app = {
     const photoRooms = []; P.levels.forEach(l => l.rooms.forEach(r => { if ((r.photos || []).length || (damageOn() && r.damaged)) photoRooms.push([l, r]); }));
     if (P.cover || photoRooms.length) out.append(h('div', { class: 'pg' }, phead(), h('h2', {}, 'Photos & damage'),
       P.cover ? h('img', { src: P.cover, style: 'max-height:3in;object-fit:contain;margin-bottom:8px' }) : null,
-      ...photoRooms.map(([l, r]) => h('div', { style: 'margin:8px 0;page-break-inside:avoid' }, h('b', {}, `${l.name}: ${r.name}`), damageOn() && r.damaged ? h('div', { style: 'color:#b03020' }, 'Damage: ' + (r.damage || 'marked damaged')) : null,
+      ...photoRooms.map(([l, r]) => h('div', { style: 'margin:8px 0;page-break-inside:avoid' }, h('b', {}, `${l.name}: ${noSizesOut(l) ? bareName(r.name) : r.name}`), damageOn() && r.damaged ? h('div', { style: 'color:#b03020' }, 'Damage: ' + (r.damage || 'marked damaged')) : null,
         h('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px' }, ...(r.photos || []).map(src => h('img', { src, style: 'aspect-ratio:4/3;object-fit:cover' }))))), pfoot()));
     if (this.customer || this.noMoney) {   // customer copy: scope of work, no prices
       const keep = s.estimateLayout; s.estimateLayout = 'room'; const sc = this.takeoffNow(); s.estimateLayout = keep;
@@ -1368,10 +1371,10 @@ const app = {
     // estimate
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Code'), h('th', {}, 'Item'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'), h('th', { class: 'n' }, 'Unit price'), h('th', { class: 'n' }, 'Total'))));
     const tb = h('tbody');
-    t.groups.forEach(g => { tb.append(h('tr', {}, h('td', { colspan: 5 }, h('b', {}, g.name)), h('td', { class: 'n' }, h('b', {}, money(g.total))))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.code || ''), h('td', {}, l.name + (l.held ? ' (not proven)' : '')), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit), h('td', { class: 'n' }, money(l.price + l.labor)), h('td', { class: 'n' }, money(l.total))))); });
+    t.groups.forEach(g => { tb.append(h('tr', {}, h('td', { colspan: 5 }, h('b', {}, g.name)), h('td', { class: 'n' }, h('b', {}, g.lines.some(waits) ? '' : money(g.total))))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.code || ''), h('td', {}, l.name + (l.held ? ' (not checked)' : l.measure ? ' (not measured yet)' : '')), h('td', { class: 'n' }, paperQty(l)), h('td', {}, l.unit), h('td', { class: 'n' }, money(l.price + l.labor)), h('td', { class: 'n' }, waits(l) ? '' : money(l.total))))); });
     tbl.append(tb);
     const T = t.totals;
-    const tot = h('table', { style: 'width:50%;margin:10px 0 0 auto' }, h('tbody', {}, ...[...(t.book ? [['Line items', T.material + T.labor]] : [['Material', T.material], ['Labor', T.labor]]), [`Tax ${s.taxRate}%`, T.tax], ['Subtotal', T.subtotal], [`Overhead ${s.overheadPct}%`, T.overhead], [`Profit ${s.profitPct}%`, T.profit], ['Total', T.grand]].map(([k, v]) => h('tr', {}, h('td', {}, k === 'Total' ? h('b', {}, k) : k), h('td', { class: 'n' }, k === 'Total' ? h('b', {}, money(v)) : money(v))))));
+    const tot = h('table', { style: 'width:50%;margin:10px 0 0 auto' }, h('tbody', {}, ...(t.lines.some(l => l.held) ? [['Total without the lines not checked', provenTotal(t, s)]] : [...(t.book ? [['Line items', T.material + T.labor]] : [['Material', T.material], ['Labor', T.labor]]), [`Tax ${s.taxRate}%`, T.tax], ['Subtotal', T.subtotal], [`Overhead ${s.overheadPct}%`, T.overhead], [`Profit ${s.profitPct}%`, T.profit], ['Total', T.grand]]).map(([k, v]) => h('tr', {}, h('td', {}, k === 'Total' ? h('b', {}, k) : k), h('td', { class: 'n' }, k === 'Total' ? h('b', {}, money(v)) : money(v))))));
     out.append(h('div', {}, phead(), h('h2', {}, 'Estimate'), h('div', { style: 'color:#555;margin-bottom:4px' }, 'Prices from: ' + t.pricedFrom), tbl, tot, P.notes ? h('p', {}, h('b', {}, 'Notes: '), P.notes) : null, pfoot()));
   },
 };
@@ -1425,7 +1428,7 @@ function swatch(p) {
 /* patch WALLSTOP: a line that waits for measuring is ours to finish — a customer never sees it, nor a word about it */
 export const forCustomer = groups => groups.map(g => Object.assign({}, g, { lines: g.lines.filter(l => !waits(l)) })).filter(g => g.lines.length);
 function roomTable(L, t) {
-  if ((t.wallsNotSure || []).some(x => x.id === L.id) || (app.customer && t.held.some(x => x.id === L.id))) return null;
+  if (noSizesOut(L)) return null;
   const lv = t.summary.levels.find(x => x.id === L.id); if (!lv || !lv.rooms.length) return null;
   return h('table', { style: 'margin-top:8px' }, h('thead', {}, h('tr', {}, h('th', {}, 'Room'), h('th', { class: 'n' }, 'Floor SF'), h('th', { class: 'n' }, 'Wall SF'), h('th', { class: 'n' }, 'Perimeter'), h('th', { class: 'n' }, 'Ceiling ht'), h('th', {}, 'Floor'))),
     h('tbody', {}, lv.rooms.map(r => { const room = L.rooms.find(x => x.id === r.id); const fp = findProduct(app.catalog, room && room.floorId); return h('tr', {}, h('td', {}, r.name), h('td', { class: 'n' }, Math.round(r.area)), h('td', { class: 'n' }, Math.round(r.wallArea)), h('td', { class: 'n' }, fmtFtIn(r.perim)), h('td', { class: 'n' }, fmtFtIn(r.height)), h('td', {}, fp ? fp.name : '')); }),
