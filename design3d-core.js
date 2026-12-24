@@ -35,7 +35,15 @@ function missingParts(html){
 }
 
 /* ── plan builder plans ── */
+/* drawn = there is something for staff to look at in the CRM */
 function drawn(P){ return arr(P && P.levels).some(function(l){ return arr(l && l.walls).length >= 3 || arr(l && l.rooms).some(function(r){ return arr(r && r.points).length >= 3; }); }); }
+/* real = there is a 3D for a customer (owner 12/24: "If there is no 3D rendering don't show it on the portal, show it if there is one"): a room or a yard with
+   a size, or an outdoor building. A few walls without a room, an empty plan or one that was saved broken is none; staff still see it */
+function roomSF(r){ var a = 0, p = arr(r && r.points), i; if (p.length < 3) return 0; for (i = 0; i < p.length; i++){ var q = p[(i + 1) % p.length]; if (!p[i] || !q || typeof p[i].x !== 'number' || typeof p[i].y !== 'number') return 0; a += p[i].x * q.y - q.x * p[i].y; } return isFinite(a) ? Math.abs(a) / 2 : 0; }
+function real(x){ var P = x && x.data; return arr(P && P.levels).some(function(l){ return arr(l && l.rooms).some(function(r){ return roomSF(r) >= 4; }) || arr(l && l.items).some(function(i){ return i && i.od && +i.w > 0 && +i.d > 0; }); }); }
+/* a floor read from a plan sheet that nobody has checked against the sheet yet (patch WALLSTOP2): it is still being read, so it does not go out by itself.
+   A floor drawn by hand has no planSrc */
+function reading(x){ return arr(x && x.data && x.data.levels).some(function(l){ var w = l && l.wallsRead; return !!(l && !(w && w.ok) && ((w && w.sure === false) || (l.planSrc && arr(l.walls).length))); }); }
 function isAuto(x){ var P = x && x.data || {}; return /^auto[_-]/i.test(s(x && x.id)) || /^auto[_-]/i.test(s(P.id)) || !!P.autoTakeoff || !!(x && x.autoTakeoff); }
 /* an attic plan (data.attic) is shown to a customer only as its customer page: the plain model has no sloped walls */
 function usable(x){ return !!(x && s(x.id) && x.archived !== true && x.deleted !== true && drawn(x.data) && !x.data.attic); }
@@ -48,12 +56,12 @@ function plansOf(plans, ids){ var w = {}; arr(ids).forEach(function(i){ if (s(i)
    the newest plan a person saved (never an automatic draft), except on a job where we are the sub (gc) — there a person puts it on */
 function pick(job, plans, ids, o){
   var c = job && job.design3dPlan && typeof job.design3dPlan === 'object' ? job.design3dPlan : {}, L = plansOf(plans, ids);
-  var made = newest(L.filter(personMade)), any = made || newest(L);
+  var own = L.filter(personMade), made = newest(own.filter(function(x){ return real(x) && !reading(x); })), any = made || newest(own) || newest(L);
   if (c.mode === 'off') return { plan: null, last: L.filter(function(x){ return s(x.id) === s(c.id); })[0] || any, why: 'off' };
   var page = {}; arr(o && o.pages).forEach(function(i){ page[s(i)] = 1; });   /* o.pages: plans whose customer page is on the portal — never the same plan twice */
-  if (c.mode === 'on') { var hit = L.filter(function(x){ return s(x.id) === s(c.id); })[0]; if (hit && page[s(hit.id)]) return { plan: null, last: hit, why: 'page' }; if (hit) return { plan: hit, last: hit, why: 'on' }; }
+  if (c.mode === 'on') { var hit = L.filter(function(x){ return s(x.id) === s(c.id); })[0]; if (hit && !real(hit)) return { plan: null, last: hit, why: 'none' }; if (hit && page[s(hit.id)]) return { plan: null, last: hit, why: 'page' }; if (hit) return { plan: hit, last: hit, why: 'on' }; }
   if (!any) return { plan: null, last: null, why: 'none' };
-  if (!made) return { plan: null, last: any, why: 'draft' };
+  if (!made) return { plan: null, last: any, why: own.length ? (real(any) ? 'read' : 'none') : 'draft' };
   if (page[s(made.id)]) return { plan: null, last: made, why: 'page' };
   if (o && o.gc) return { plan: null, last: made, why: 'gc' };
   return { plan: made, last: made, why: 'auto' };
@@ -112,6 +120,6 @@ function forCustomer(P, o){
     settings: { exteriorFinishId: id(set.exteriorFinishId), ceilingFinishId: id(set.ceilingFinishId), dress: dress }
   };
 }
-return { MAX_MB: MAX_MB, kindOf: kindOf, isDesign: isDesign, docOn: docOn, tooBig: tooBig, title: title, onePerPlan: onePerPlan, pagesOn: pagesOn, missingParts: missingParts, drawn: drawn, isAuto: isAuto, personMade: personMade,
+return { MAX_MB: MAX_MB, kindOf: kindOf, isDesign: isDesign, docOn: docOn, tooBig: tooBig, title: title, onePerPlan: onePerPlan, pagesOn: pagesOn, missingParts: missingParts, drawn: drawn, real: real, reading: reading, isAuto: isAuto, personMade: personMade,
   plansOf: plansOf, pick: pick, mayHave: mayHave, forCustomer: forCustomer };
 });

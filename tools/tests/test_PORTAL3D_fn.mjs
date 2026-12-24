@@ -51,6 +51,7 @@ ok((await view(S.link)).design3d === undefined && await items(S.link) === '', '"
 console.log('C. the plan builder model');
 const E1 = EST('plan1', { pid: S.pid });
 seed({ plans: [plan('plan1', S.pid), plan('planO', S.other)], ests: [E1, EST('planO', { pid: S.other })] });
+await require(path.join(build, 'netlify/functions/_lib/portaldef.js')).load(true);   /* the portal settings are kept 20 seconds: a fast run would still see "hidden" from the lines above */
 ok((await view(S.link)).design3d === true && await items(S.link) === 'model:m:plan1', 'a plan a person saved on this job shows by itself');
 o = await ask(S.link, { op: 'open', id: 'm:plan1' }); const J = JSON.stringify(o.data);
 ok(o.data.model.levels[0].walls.length > 3 && o.data.model.levels[0].items.length > 0 && o.data.model.roofs.length > 0 && o.data.model.levels[0].rooms[0].name === 'Deck', 'the model has its walls, fixtures and roof');
@@ -59,12 +60,24 @@ ok(!(await ask(S.link)).raw.includes(SECRET), 'the list does not carry the plan\
 ok(await items(S.otherLink) === 'model:m:planO', 'the other customer gets only their own model');
 seed({ plans: [plan('planL', 'LEAD1'), plan('planX', 'LEAD9')], ests: [EST('planL', { leadId: 'LEAD1' })], job: { leadId: 'LEAD1' }, leads: [{ id: 'LEAD1', name: 'a' }, { id: 'LEAD9', name: 'b' }] });
 ok(await items(S.link) === 'model:m:planL', 'a plan drawn on the lead the job came from; never another lead\'s');
-for (const [name, pl] of [['the automatic takeoff\'s draft', plan('auto_' + S.pid, S.pid)], ['a plan no signed-in person saved', plan('plan1', S.pid, { by: '' })], ['an archived plan', plan('plan1', S.pid, { archived: true })], ['a plan with nothing drawn', plan('plan1', S.pid, { data: { levels: [{ walls: [], rooms: [] }] } })]]) {
+for (const [name, pl] of [['the automatic takeoff\'s draft', plan('auto_' + S.pid, S.pid)], ['a plan no signed-in person saved', plan('plan1', S.pid, { by: '' })], ['an archived plan', plan('plan1', S.pid, { archived: true })], ['a plan with nothing drawn', plan('plan1', S.pid, { data: { levels: [{ walls: [], rooms: [] }] } })],
+  /* owner 12/24: "If there is no 3D rendering don't show it on the portal, show it if there is one" */
+  ['a few walls and no room', plan('plan1', S.pid, { data: { levels: [{ walls: [1, 2, 3].map(i => ({ id: 'w' + i, a: { x: 0, y: i }, b: { x: 9, y: i } })), rooms: [] }] } })], ['a room without a size', plan('plan1', S.pid, { data: { levels: [{ walls: [], rooms: [{ id: 'r', points: [{ x: 1, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 1 }] }] }] } })], ['a plan saved broken', plan('plan1', S.pid, { data: { levels: [{ walls: null, rooms: [{ id: 'r', points: [{ x: null, y: 1 }, null, { x: 'a' }] }, null] }, null] } })], ['a plan without its drawing', plan('plan1', S.pid, { data: null })],
+  ['a plan still being read from a sheet', (x => { x.data = JSON.parse(JSON.stringify(x.data)); x.data.levels[0].planSrc = { sheet: 'A1.1' }; return x; })(plan('plan1', S.pid))]]) {
   seed({ plans: [pl], ests: [EST(pl.id, { pid: S.pid })] }); ok(await items(S.link) === '', name + ' is not shown'); }
 seed({ plans: [plan('auto_' + S.pid, S.pid)], job: { design3dPlan: { mode: 'on', id: 'auto_' + S.pid } } }); ok(await items(S.link) === 'model:m:auto_' + S.pid, 'the draft shows once a person looked and put it on');
 seed({ plans: [plan('plan1', S.pid)], ests: [E1], job: { design3dPlan: { mode: 'off', id: 'plan1' } } }); ok((await view(S.link)).design3d === undefined && await items(S.link) === '', 'taken off the portal: gone'); o = await ask(S.link, { op: 'open', id: 'm:plan1' }); ok(o.status === 404, 'taken off: an old page cannot open it either');
 seed({ plans: [plan('plan1', S.pid)], ests: [E1], job: { portalStyle: 'gc' } }); ok(await items(S.link) === '', 'a job where we are the sub: our bid drawing is not shown by itself');
 seed({ plans: [plan('plan1', S.pid)], ests: [E1], job: { portalStyle: 'gc', design3dPlan: { mode: 'on', id: 'plan1' } } }); ok(await items(S.link) === 'model:m:plan1', '…only when a person puts it on');
+
+{ const x = plan('plan1', S.pid); x.data = JSON.parse(JSON.stringify(x.data)); x.data.levels[0].planSrc = { sheet: 'A1.1' }; x.data.levels[0].wallsRead = { ok: { by: 'Dana Rivers', at } }; seed({ plans: [x], ests: [E1] }); ok(await items(S.link) === 'model:m:plan1', 'read from a sheet and checked by a person: it shows by itself'); }
+
+{ /* staff keep their own drawing in the CRM; only the customer's button goes */
+  const wl = x => { x.data = { levels: [{ walls: [1, 2, 3].map(i => ({ id: 'w' + i, a: { x: 0, y: i }, b: { x: 9, y: i } })), rooms: [] }] }; return x; }, rd = x => { x.data = JSON.parse(JSON.stringify(x.data)); x.data.levels[0].planSrc = { sheet: 'A1.1' }; delete x.data.levels[0].wallsRead; return x; }, J = o => ({ id: S.pid, ...(o ? { design3dPlan: o } : {}) });
+  for (const [n, f, why] of [['a few walls', wl, 'none'], ['still being read', rd, 'read']]) { const x = f(plan('plan1', S.pid)), k = C.pick(J(), [x], [S.pid], {}); ok(!k.plan && k.last === x && k.why === why, n + ': no customer button, and staff still see their drawing', [k.why, !!k.last]); }
+  const bad = wl(plan('plan2', S.pid)); bad.updatedAt = '2026-10-31T12:00:00.000Z'; ok((C.pick(J(), [plan('plan1', S.pid), bad], [S.pid], {}).plan || {}).id === 'plan1', 'a newer half drawing beside a real one: the real one stays');
+  ok(C.pick(J({ mode: 'on', id: 'plan1' }), [wl(plan('plan1', S.pid))], [S.pid], {}).plan === null, 'put on by a person but nothing real in it: no button'); ok((C.pick(J({ mode: 'on', id: 'plan1' }), [rd(plan('plan1', S.pid))], [S.pid], {}).plan || {}).id === 'plan1', 'a plan from a sheet that a person put on: it shows');
+  const hand = plan('plan1', S.pid, { data: { levels: [{ walls: [], rooms: [{ id: 'r', points: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 10 }, { x: 0, y: 10 }] }] }] } }); seed({ plans: [hand], ests: [E1] }); ok(await items(S.link) === 'model:m:plan1', 'one real room drawn by hand by staff: it is real'); }
 
 console.log('D. staff, and nothing sent');
 seed({ plans: [plan('plan1', S.pid)], ests: [E1], docs: [doc('D1', S.pid)] });
