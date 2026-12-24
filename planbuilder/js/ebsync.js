@@ -355,7 +355,8 @@ export function installEB(app) {
     s.textContent = other ? 'What you just drew is on the plan of ' + (P.crmJob.name || 'another job') + (j.name ? ', not on ' + j.name : '') + '.' : 'What you just drew is not on a job yet.' + (j.name ? ' You opened ' + j.name + '.' : ''); b.append(mini(P), s);
     const btn = (t, f) => { const q = document.createElement('button'); q.type = 'button'; q.className = 'btn'; q.style.minHeight = '40px'; q.textContent = t; q.onclick = f; b.append(q); }, end = () => { asking = null; app.jobSoon = false; lateOff(); };
     if (!other) btn('Put it on this job', () => { end(); const N = app.project; N.client = N.client || j.client || ''; N.address = N.address || j.address || ''; app.tieJob(j); });
-    else if (wasBare) btn('Put a copy on this job', () => { app.save(); end(); const N = JSON.parse(JSON.stringify(app.project)), e = newProject(j.name || 'Plan', 'custom'); ['cloudAt', 'updated'].forEach(k => { delete N[k]; }); Object.assign(N, { id: e.id, created: e.created, name: j.name || 'Plan' }); app.open(tieTo(N, j)); app.save(); app.ebSend(true); });
+    else if (wasBare) btn('Put a copy on this job', () => { app.save(); end(); const O = JSON.parse(JSON.stringify(app.project)), N = newProject(j.name || 'Plan', O.type);   /* a new plan with only what he drew: never the other customer's claim, notes, lines, prices or estimate */
+      ['levels', 'roofs', 'attic', 'roomKind', 'looks'].forEach(k => { if (O[k]) N[k] = O[k]; }); Object.keys(O.settings || {}).forEach(k => { if (!/^(taxRate|overheadPct|profitPct|pricing|xmActivity|estimateLayout|sysRates)$/.test(k)) N.settings[k] = O.settings[k]; }); app.open(tieTo(N, j)); app.save(); app.ebSend(true); });
     btn('Open the job’s plan', () => { app.save(); end(); show(); }); btn('Stay on this one', end); at.parentNode.insertBefore(b, at);
   };
   { const open0 = app.open; app.open = function (p) { if (asking) { const j = asking; asking = null; app.jobSoon = false; if (p && p.id === app.tieLate && !(p.crmJob && p.crmJob.pid)) tieTo(p, j); } lateOff(); return open0.apply(this, arguments); }; }
@@ -384,7 +385,7 @@ export function installEB(app) {
     if (!job) return;
     /* patch PLANLATE: on a slow signal the job's answer can come after somebody opened or started another plan. That one stays on the screen, and a new
        one gets the job (without it the plan would only be in this browser, never on the job or in the cloud). By id: Undo makes a new copy of the same plan */
-    const was = app.project && app.project.id, drawing = () => JSON.stringify([app.project.levels, app.project.roofs]), before = app.project ? drawing() : '', wasBare = !!app.project && bare(app.project);
+    const was = app.project && app.project.id, drawing = () => JSON.stringify([app.project.levels, app.project.roofs]), before = app.project ? drawing() : '', wasBare = !!app.project && bare(app.project) && !(app.project.levels || []).some(L => L.underlay);   /* with a plan sheet under it, it is that customer's house */
     const moved = async () => {
       const N = app.project; if (!N || N.id === was) return false; app.jobSoon = false;
       if (!(N.crmJob && N.crmJob.pid)) {   /* a plan on another job stays there */
