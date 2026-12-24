@@ -104,8 +104,11 @@ function autoMarks(x){
   if (h.state === 'auto' && (!s(h.doneBy) || low(h.doneBy) === 'auto')) why.push('hold released by the clock');
   if (s(obj(x.lwSent).at)) why.push('sent to the PM by the 5 PM rule');
   if (AUTO_BY.test(s(x.assignedBy))) why.push('assigned by "' + clip(x.assignedBy, 40) + '"');
+  if (byPosition(x)) why.push('given by position (app notice only)');
   return why;
 }
+/* patch CLAIMSTRAIGHT (owner 12/24): a claims@ claim that went straight to the insurance PM (claim-lead.js). It is theirs — but no text, no e-mail says so */
+function byPosition(x){ x = obj(x); const pa = obj(x.pmAssign), e = low(x.pmEmail); return pa.role === 'position' && !!s(x.pm) && (e ? e === low(pa.email) : low(x.pm) === low(pa.name)); }
 /* → { ok, why, role, by, auto } for this person on this lead (email: the PM / estimator; default the lead's PM) */
 function verdict(x, email, c){
   x = obj(x); c = c || { admin: {}, office: {}, mm: [], byName: {}, nameOf: {} };
@@ -302,4 +305,4 @@ async function undo(who){
   return { ok: true, undone: n, run: run.id };
 }
 
-module.exports = { need, findPhone, NEED, verdict, allowed, asgOf, ctx, roleOf, roleOfEmail, stamp, ownLead, autoMarks, phoneOf, noPhone, flagged, sweep, addPhone, preview, apply, undo, target, NOPH_LABEL, TODO, LOG_KEY, AUTO_BY, _D };
+module.exports = { need, findPhone, NEED, verdict, allowed, asgOf, ctx, roleOf, roleOfEmail, stamp, ownLead, autoMarks, byPosition, phoneOf, noPhone, flagged, sweep, addPhone, preview, apply, undo, target, NOPH_LABEL, TODO, LOG_KEY, AUTO_BY, _D };

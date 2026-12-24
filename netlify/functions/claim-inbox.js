@@ -341,7 +341,7 @@ async function fromMail(mail, o){
   }
   await CM.setRow(key, { lock: undefined, filed, what: (item.sender && item.sender.label) || item.status });
   const made = !!(leadRes && leadRes.made), on = (claims || []).find(c => c && c.id === (match.claimId || match.suggested)) || null;   /* who hears of it: _lib/claimmail.js notice() */
-  const tell = show === 'held' || show === 'auto' ? null : { kind: made ? 'claim' : rings || (unsure && isNew()) ? 'unsure' : item.status === 'matched' ? 'reply' : item.status === 'lead' ? 'again' : 'look', item, claim: on, projects, adjuster: !!(snd && snd.kind === 'adjuster'), lead: leadId || '', name: isLead ? s((facts || {}).insured_name || (facts || {}).insured) : '', alerts: made ? leadRes.alerts : null };
+  const tell = show === 'held' || show === 'auto' ? null : { kind: made ? 'claim' : rings || (unsure && isNew()) ? 'unsure' : item.status === 'matched' ? 'reply' : item.status === 'lead' ? 'again' : 'look', item, claim: on, projects, adjuster: !!(snd && snd.kind === 'adjuster'), lead: leadId || '', name: isLead ? s((facts || {}).insured_name || (facts || {}).insured) : '', alerts: made ? leadRes.alerts : null, given: made ? leadRes.given : null };
   return { status: 200, tell, body: { ok: true, id, ask: ask || undefined, claimId: match.claimId, conf: match.conf, files: files.length, read: !!facts.ok, lead: leadRes ? { id: leadId || '', made: !!leadRes.made, duplicate: !!leadRes.duplicate, assignedTo: leadRes.assignedTo || null, why: leadRes.why || '' } : undefined } };
 }
 /* patch INSREVIEW: put a matched e-mail on its claim (gc_kv gc_claims) — read, add (same ids as the CRM), re-read just before writing so a

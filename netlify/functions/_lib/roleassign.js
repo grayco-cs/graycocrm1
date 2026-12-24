@@ -59,7 +59,7 @@ function kindOf(l){
   return k === 'insurance' ? 'ins' : '';
 }
 /* a PM / estimator a PERSON set (automation's marks do not count — pmlsa.autoMarks) */
-function personHas(l){ l = obj(l); if (!LW().assignee(l)) return false; let a = []; try { a = PL().autoMarks(l); } catch (e) { a = []; } return !a.length; }
+function personHas(l){ l = obj(l); if (!LW().assignee(l)) return false; try { if (PL().byPosition(l)) return true; } catch (e) {} /* CLAIMSTRAIGHT */ let a = []; try { a = PL().autoMarks(l); } catch (e) { a = []; } return !a.length; }
 function ownLead(l){ try { const LO = require('./lead-origin.js'); return /^(approved|pending)$/.test(LO.ownState(l)) || LO.legacyOwn(l) || !!s(l.createdByPm); } catch (e) { return !!s(l && l.createdByPm); } }
 /* → '' when the rules may look at it, else why not */
 function skipWhy(it, c){

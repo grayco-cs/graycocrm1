@@ -3,6 +3,9 @@
 //   GET  ?job=<job id>   → every e-mail with the customer / adjuster / sub / GC (the Google routing copies, _lib/comms.js),
 //                          the CRM's own e-mails about the job (✉️ sends — gc_email_log; approved e-mails — the approval
 //                          queue), text messages, portal posts and what the customer signed in the portal. Newest first.
+//   GET  ?job=<id>&all=1 or ?claim=<id> → an insurance claim's whole list with who each line is with (_lib/claimmsgs.js, patch CLAIMMSGS)
+//   GET  ?claims=1      → the open claims with messages nobody has answered: how many, since when
+//   POST ?move=1        → { id, from, to }: "Which claim is this?" answered
 //   GET  ?status=1       → is the routing rule on, the last e-mail filed, how many were kept / thrown away per day
 //   POST ?settings=1     → { routingConfirmed: true|false } (admins) — while it is off, the CRM's ✉️ / Gmail buttons BCC
 //                          mail@in.grayco-cs.com themselves
@@ -24,9 +27,9 @@ function cors(event){
 }
 function text(html){ return s(String(html || '').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n')).slice(0, 8000); }
 
-async function timeline(pid){
+async function timeline(pid, d0){   /* patch CLAIMMSGS: d0 = these lists when the caller has them already */
   const own = await CM.read(pid);
-  let d = {}; try { d = await core().kvRead(['gc_email_log', 'gc_approval_queue', 'gc_portal_auto_posts', 'selectionResponses']); } catch (e) {}
+  let d = d0 || {}; if (!d0) try { d = await core().kvRead(['gc_email_log', 'gc_approval_queue', 'gc_portal_auto_posts', 'selectionResponses']); } catch (e) {}
   const out = own.slice();
   arr(d.gc_email_log).forEach(function(x){ if (s(x.pid) !== s(pid)) return;
     out.push({ id: 'log_' + s(x.id), kind: 'email', dir: 'out', via: 'crm', at: s(x.at), from: { name: s(x.by), email: s(x.from) }, to: Array.isArray(x.to) ? x.to : s(x.to) ? [s(x.to)] : [] /* patch CLAIMMSGS: to whom, it was always empty */, cc: x.cc || [], subject: s(x.subject), text: s(x.text), held: x.held === true || undefined, files: (x.attachments || []).map(function(n){ return { name: s(n) }; }) }); });
@@ -50,12 +53,30 @@ exports.handler = async function(event){
   try {
     if (event.httpMethod === 'GET' && qs.job) {
       const pid = s(qs.job); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return J(400, { ok: false, error: 'Bad job id.' }, C);
-      /* patch CARRIERMAIL: an insurance job: the adjuster's, the carrier's and the program's side only for the people of the claim */
+      /* patch CLAIMMSGS: an insurance job: everything with the adjuster, the program and the customer in one list, for the people who may work on the
+         claim (the rule of claims@). Everybody else: the job's history without the carrier's side (patch CARRIERMAIL). */
+      if (qs.all) { const all = await require('./_lib/kvpieces.js').list('gc_claims'), c = all.filter(function(x){ return x && x.id && x.deleted !== true && s(x.projectId) === pid; }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; })[0];
+        if (c) { const r = await require('./_lib/claimmsgs.js').forStaff(who, c.id, all); if (r) return J(200, Object.assign({ ok: true, job: pid }, r), C); } }
       let items = await require('./_lib/carriermail.js').forPerson(who, pid, await timeline(pid), core().kvRead);
       /* patch MSGONE: an APM / super reads the history from 💬 Messages: no amounts, no priced papers (by role) */
       const NM = require('./_lib/nomoney.js'), U = await core().kvRead(['users']);
       if (NM.noMoney(who, U)) items = NM.thread({ items: items }).items.map(function(x){ return Object.assign({}, x, { subject: NM.scrub(x.subject) }); });
       return J(200, { ok: true, job: pid, items: items }, C);
+    }
+    /* patch CLAIMMSGS: a claim (also one without a job yet) · how many messages on each claim wait for an answer */
+    if (event.httpMethod === 'GET' && qs.claim) {
+      const id = s(qs.claim); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return J(400, { ok: false, error: 'Bad claim id.' }, C);
+      const r = await require('./_lib/claimmsgs.js').forStaff(who, id); if (!r) return J(403, { ok: false, notYou: true, error: 'This claim is not one of yours.' }, C);
+      return J(200, Object.assign({ ok: true }, r), C);
+    }
+    if (event.httpMethod === 'GET' && qs.claims) return J(200, { ok: true, claims: await require('./_lib/claimmsgs.js').waiting({ who: who }) }, C);
+    /* "Which claim is this?": a person puts an e-mail on the right claim's job */
+    if (event.httpMethod === 'POST' && qs.move) {
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      const from = s(b.from), to = s(b.to), all = await require('./_lib/kvpieces.js').list('gc_claims'), on = function(pid){ return all.find(function(c){ return c && c.deleted !== true && pid && s(c.projectId) === pid; }); }, a = on(from), z = on(to);
+      if (!a || !z) return J(400, { ok: false, error: 'Pick a claim.' }, C);
+      const M = require('./_lib/claimmsgs.js'), d = await M.base(all); if (!(await M.may(who, d, a)) || !(await M.may(who, d, z))) return J(403, { ok: false, error: 'This claim is not one of yours.' }, C);
+      const r = await CM.place(from, to, s(b.id)); return J(r.ok ? 200 : 404, r.ok ? { ok: true } : { ok: false, error: 'This message is not there any more.' }, C);
     }
     if (event.httpMethod === 'GET' && qs.status) {
       const st = (await L().kvGet(CM.STATUS)) || {}, set = (await L().kvGet(SET)) || {};
