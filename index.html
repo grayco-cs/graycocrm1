@@ -47750,6 +47750,9 @@ overlay.addEventListener('click', function(e){ if(e.target===overlay) closePL();
 var _currentInv = null;
 var _allPayments = {};
 
+/* patch PAYREST: the page keeps what was typed in a box for 15 minutes and puts it back into an empty one (gc_field_drafts): never the amount or the check number of
+   the payment before, on this invoice or the next */
+function _gcPLForget(){ try{ var d = JSON.parse(localStorage.getItem('gc_field_drafts')||'{}'), n = 0; Object.keys(d).forEach(function(k){ if(k.indexOf('|gc-pl-') > -1){ delete d[k]; n++; } }); if(n) localStorage.setItem('gc_field_drafts', JSON.stringify(d)); }catch(e){} }
 async function loadPayments(){ var d = await _gcPLIDB(PAYMENTS_KEY) || {}, _pj = window.GCOneSrc && window.GCOneSrc.inv; _allPayments = _pj && _pj.joinMap ? _pj.joinMap(_allPayments, d) : d; }   /* patch PAYJOIN: a payment still being saved stays in the list when another invoice is opened */
 async function savePayments(){ try{ var _pj = window.GCOneSrc && window.GCOneSrc.inv; if(_pj && _pj.joinMap) _allPayments = _pj.joinMap(_allPayments, await _gcPLIDB(PAYMENTS_KEY) || {}); }catch(e){}   /* patch PAYJOIN */ await _gcPLSet(PAYMENTS_KEY, _allPayments); /*__GC_PAIDCHECKS_CLOUD__*/try{ window.__GC_MANUAL_SAVE__ = true; if(window.idbSet) window.idbSet(PAYMENTS_KEY, _allPayments); if(window._supaUpsert) window._supaUpsert(PAYMENTS_KEY, _allPayments); if(window._gcManualNow) window._gcManualNow('payment recorded'); }catch(e){} setTimeout(function(){ try{ window.__GC_MANUAL_SAVE__ = false; }catch(e){} }, 1500); }
 
@@ -47931,7 +47934,7 @@ window.gcPaymentLedger = {
     _currentInv = invs.find(function(i){return i.id===invId;}) || {id:invId, amt:0, po:'', pid:''};
     if(!overlay.isConnected) document.body.appendChild(overlay); overlay.classList.add('visible');   /* HUBFIX: the ‹ Back helper takes a screen off the page when its own close did not hide it — put it back, or this button shows nothing until a reload */
     if(_pjS.state === 'ok') _pjS.state = '';   /* patch PAYLINE: that was about the payment before */
-    renderPL();
+    renderPL(); _gcPLForget();
   },
   close: closePL,
   addPayment: async function(){
@@ -47955,6 +47958,7 @@ window.gcPaymentLedger = {
     _allPayments[_ci.id].push(payment);
     if(window._gcPayNote) window._gcPayNote(_ci.id, payment);   /* patch PAYJOIN */
     _pjSent(_ci.id);
+    _gcPLForget(); ['gc-pl-amount','gc-pl-note'].forEach(function(k){ var x = document.getElementById(k); if(x) x.value = ''; });   /* patch PAYREST: used up */
     await savePayments();
 
     // If fully paid, update the invoice's paidDate in IDB
