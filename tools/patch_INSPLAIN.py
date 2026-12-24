@@ -44,7 +44,7 @@ r("A.toast(suppAddress(c) ? 'Supplement request saved and prepared for the adjus
 # ── the phone: one button for the four ──
 def tail(x):
     for a, b in (("  w.innerHTML = pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');\n",
-        "  w.innerHTML = '<button type=\"button\" class=\"gcbb-btn sm gcxb-m\" aria-expanded=\"false\">' + pl.progs.map(function(k){ return PROG[k].name; }).join(', ') + ' ▾</button>' + pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');\n"
+        "  w.innerHTML = '<button type=\"button\" class=\"gcbb-btn sm gcxb-m\" aria-expanded=\"false\" aria-label=\"' + pl.progs.map(function(k){ return PROG[k].name; }).join(', ') + '\">' + (pl.where === 'claim' ? 'More' : pl.progs.map(function(k){ return PROG[k].name; }).join(', ')) + ' ▾</button>' + pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');\n"
         "  var mb = w.querySelector('.gcxb-m'), fold = function(){ w.classList.toggle('open', !!A.S.gcxbOpen); mb.setAttribute('aria-expanded', String(!!A.S.gcxbOpen)); }; mb.onclick = function(e){ e.stopPropagation(); A.S.gcxbOpen = !A.S.gcxbOpen; fold(); }; fold();   /* patch INSPLAIN: one button on a phone */\n"),
         ("st.textContent = '.gcxb-wrap{display:inline-flex;", "st.textContent = '.gcxb-m{display:none!important}@media (max-width:700px){.gcxb-m{display:inline-flex!important;min-height:44px}.gcxb-wrap:not(.open)>.gcxb{display:none}}.gcxb-wrap{display:inline-flex;")):
         if x.count(a) != 1: sys.exit('INSPLAIN tail: %d of %r' % (x.count(a), a[:80]))
