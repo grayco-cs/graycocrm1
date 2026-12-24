@@ -1263,16 +1263,12 @@ async function buildView(data, p, opts){
       woId: s(r.woId) ? clip(r.woId, 20) : Array.isArray(r.woIds) && r.woIds.length ? clip(r.woIds.map(s).join(', '), 80) : undefined /* patch ACCTBOARD */, woTitle: s(r.woId) || (Array.isArray(r.woIds) && r.woIds.length) ? clip((s(r.woUnit) ? s(r.woUnit) + ' — ' : '') + s(r.woTitle), 120) : undefined };   /* the PDF: action 'invoice' with this id */   /* patch ACCTJOB: the work order it is for */
   }).sort(function(a, b){ return a.date < b.date ? -1 : 1; });
   let payments = [];
-  arr(p.drawPayments).concat(arr(p.payments)).forEach(function(x){ const a = money(num(x.amt != null ? x.amt : x.amount)); if (a > 0) payments.push({ date: ymd(x.date || x.at), amount: a, method: methodOf(x) }); });
-  arr(data.projectPayments).filter(function(x){ return pidOf(x) === pid && x.deleted !== true; }).forEach(function(x){
-    const a = money(num(x.amt != null ? x.amt : x.amount)); if (a > 0) payments.push({ date: ymd(x.date || x.at), amount: a, method: methodOf(x) });
-  });
-  if (!payments.length) invoices.forEach(function(r){ if (invPaid(r)) payments.push({ date: ymd(r.paidDate || r.payDate || r.date), amount: money(num(r.amt != null ? r.amt : r.amount)), method: methodOf(r) });
-    else { const part = money(invAmount(r) - invBalance(r)); if (part > 0) payments.push({ date: ymd(r.lastPaidDate || r.paidDate || r.payDate || r.date), amount: part, method: methodOf(r) }); } });   /* patch PORTALQA: a part payment counts in "Paid so far" */
-  const dedupe = {}; payments = payments.filter(function(x){ const k = x.date + '|' + x.amount; if (dedupe[k]) return false; dedupe[k] = 1; return true; })
-    .sort(function(a, b){ return a.date < b.date ? -1 : 1; });
+  const jobPays = arr(p.drawPayments).concat(arr(p.payments)).concat(arr(data.projectPayments).filter(function(x){ return pidOf(x) === pid && x.deleted !== true; }));
+  /* patch MONEYFLOW: every payment once — the ones on the invoices and the ones kept on the job (/onesource-core.js jobReceipts, the same
+     rule as the CRM); two equal payments on one day are two payments */
+  payments = OS1().inv.jobReceipts(invoices.filter(function(r){ return !(invAmount(r) < 0); }), jobPays).map(function(x){ return { date: x.date, amount: x.amount, method: methodOf(x.row || x.inv || {}) }; });
   const paid = money(payments.reduce(function(t, x){ return t + x.amount; }, 0));
-  const due = money(invOut.reduce(function(t, x){ return t + x.balance; }, 0));
+  const due = Math.max(0, money(invOut.reduce(function(t, x){ return t + x.balance; }, 0)));   /* patch MONEYFLOW: a credit (below 0) comes off what is due */
   const paySched = paySchedView(p, invoices, cos);   /* patch PAYTERMS */
 
   const stage = stageOf(p, { invoices: invoices, openPunch: openPunch, proposals: ests.length + (pgOk ? 1 : 0), leadStage: lead && (lead.stage || lead.status) });

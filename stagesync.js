@@ -31,15 +31,8 @@ function proj(pid){ var l = arr(crm().projects); for (var i = 0; i < l.length; i
 function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_id)); }
 /* the portal's own invoice rules (netlify/functions/portal.js invFinal / invBalance) */
 function invFinal(r){ return r.isFinal === true || r.final === true || /^final/i.test(s(r.drawType)) || /^final/i.test(s(r.draw)); }
-function invPaid(r){ return /paid/.test(low(r.status)) && !/unpaid|partial/.test(low(r.status)) || r.paidInFull === true; }
-function invBalance(r){
-  if (invPaid(r)) return 0;
-  if (r.openBalance != null && r.openBalance !== '' && isFinite(num(r.openBalance))) return num(r.openBalance);
-  if (r.balance != null && r.balance !== '') return num(r.balance);
-  var amt = num(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total));
-  var paid = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount || r.partialPaid || r.paidAmt);
-  return Math.max(0, amt - paid);
-}
+function invPaid(r){ return window.GCOneSrc ? window.GCOneSrc.inv.paid(r) : /paid/.test(low(r.status)) && !/unpaid|partial/.test(low(r.status)); }   /* patch MONEYFLOW: the one paid / owed rule */
+function invBalance(r){ return window.GCOneSrc ? window.GCOneSrc.inv.balance(r) : invPaid(r) ? 0 : num(r.amt != null ? r.amt : r.amount); }
 function ctx(p){
   var pid = s(p && p.id), c = crm();
   var invs = arr(c.invoices).concat(arr(c.invs)).filter(function(r, i, l){ return r && pidOf(r) === pid && (r.type === 'client' || !r.type) && r.deleted !== true && !/void|cancel|draft/i.test(s(r.status)) && l.indexOf(r) === i; });

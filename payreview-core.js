@@ -301,7 +301,16 @@ function closeoutChecklist(f){
 var M_VOID = /void|cancel|archiv|delet|declin|reject|written.?off/i, M_DRAFT = /draft|review|pending approval/i, M_PAID = /^(paid|paid in full|closed)$/i;
 function custInv(i){ var ty = low(i.type); return !i.vendor && !i.sub && !i.subId && (ty === 'client' || ty === 'customer' || ty === 'invoice' || !ty); }
 function invAmt(i){ return n2(i.amt != null ? i.amt : i.amount != null ? i.amount : i.total); }
-function invPaidAmt(i){ var p = n2(i.paidAmt || i.amountPaid || i.received); arr(i.payments).forEach(function(x){ p += n2(x.amount || x.amt); }); return p; }
+/* patch MONEYFLOW: what was received — the rule of /onesource-core.js inv.got written out (this file stands alone; tools/tests/test_MONEYFLOW_fn.mjs
+   checks both give the same number): the payment rows (a voided / bounced one does not count), else the total kept on the invoice */
+function invPaidAmt(i){
+  var a = invAmt(i), all = arr(i.payments), sum = 0; if (i.paid === true) return a;
+  all.forEach(function(x){ if (x.deleted === true || x.voided === true || /void|bounced|reversed|failed|returned|declined/.test(low(x.status))) return; sum += n2(x.amount != null && x.amount !== '' ? x.amount : x.amt); });
+  sum = Math.round(sum * 100) / 100; var has = i.openBalance != null && i.openBalance !== '', ob = n2(i.openBalance), ap = n2(i.amountPaid);
+  if (all.length) return ap > sum && has && Math.abs(ap + ob - a) < 0.01 ? ap : sum;
+  var p = Math.max(ap, n2(i.paidAmount), n2(i.partialPaid), n2(i.paidAmt), n2(i.received), typeof i.paid === 'number' ? i.paid : 0); if (p > 0) return Math.min(p, a);
+  return has && ob >= 0 && ob < a ? a - ob : 0;
+}
 function moneyOpen(p, invs, cos){
   p = p || {}; var pid = s(p.id), unpaidAmt = 0, unpaidCount = 0, billed = 0;
   arr(invs).forEach(function(i){
