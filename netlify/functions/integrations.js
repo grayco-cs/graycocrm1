@@ -117,15 +117,26 @@ async function sentMap(){
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   } catch (e) { return null; }
 }
-async function markSent(id, rec){
-  if (!svcKey()) return;
-  try {
-    const m = (await sentMap()) || {};
-    m[id] = rec;
-    const keys = Object.keys(m); if (keys.length > 5000) keys.sort(function(a, b){ return s(m[a].at) < s(m[b].at) ? -1 : 1; }).slice(0, keys.length - 5000).forEach(function(k){ delete m[k]; });
-    await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: SH({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: 'gc_integration_sent', value: m, updated_at: new Date().toISOString() }) });
-  } catch (e) {}
+/* patch SENDONCE: who sends this number? It is written down BEFORE the e-mail goes out, and only one can write it (compare and swap on the one row), so two
+   requests at the same moment, or a second one because the first answer was lost, never send twice.
+   → { mine } go · { done: record } it is out · { busy } another request is sending it now · { unsure } one began long ago and never said how it ended · { down } */
+const TAKE_MS = 2 * 60e3, SURE_MS = 23 * 36e5;   /* inside a day the mail service itself sends one number once, so a broken-off try may be finished */
+const now = () => require('./_lib/mailguard.js').D.now();
+function change(fn){ return require('./_lib/claimmail.js').change('gc_kv', 'gc_integration_sent', v => fn(v && typeof v === 'object' && !Array.isArray(v) ? v : {})); }
+function trim(m){ const keys = Object.keys(m); if (keys.length > 5000) keys.sort(function(a, b){ return s(m[a].at) < s(m[b].at) ? -1 : 1; }).slice(0, keys.length - 5000).forEach(function(k){ delete m[k]; }); return m; }
+async function take(id){
+  if (!svcKey()) return { down: true };
+  const me = crypto.randomBytes(9).toString('hex'); let out = {};
+  const r = await change(m => { const x = m[id], age = x ? now() - Date.parse(x.first || x.at) : 0; out = { mine: me };
+    if (x && !x.taking) { out = { done: x }; return undefined; }
+    if (x && now() - Date.parse(x.at) < TAKE_MS) { out = { busy: true }; return undefined; }
+    if (x && age > SURE_MS) { out = { unsure: true }; return undefined; }
+    m[id] = { at: new Date(now()).toISOString(), first: x ? x.first || x.at : new Date(now()).toISOString(), taking: me }; return trim(m); });
+  return r.ok ? out : { down: true };
 }
+async function markSent(id, rec){ return change(m => { if (m[id] && !m[id].taking) return undefined; m[id] = rec; return trim(m); }); }
+/* not sent: the number is free again. lost = no answer at all: free too, but the day it began stays, so it is never sent on a guess later */
+async function giveBack(id, me, lost){ return change(m => { if (!m[id] || m[id].taking !== me) return undefined; if (lost) m[id].at = new Date(now() - TAKE_MS).toISOString(); else delete m[id]; return m; }); }
 /* a document from the private bucket: bytes (to attach) or a 7-day signed link (for webhooks) */
 function refPath(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref)); return m ? m[1] : ''; }
 async function fileBytes(ref){
@@ -224,12 +235,20 @@ function mailTo(item){ const c = item.claim || {}; return item.program === 'emai
 async function send(item, who){
   if (!item || !s(item.id) || !ADAPTERS[item.program]) return { ok: false, permanent: true, error: 'Bad outbox item.' };
   const sent = await sentMap();
-  if (sent && sent[item.id]) return { ok: true, duplicate: true, remoteId: s(sent[item.id].remoteId) };
+  if (sent && sent[item.id] && !sent[item.id].taking) return { ok: true, duplicate: true, remoteId: s(sent[item.id].remoteId) };
   const G = require('./_lib/claimsend.js'), may = await G.check(who, item, mailTo(item)); if (!may.ok) return may; item = Object.assign({}, item, { claim: Object.assign({}, item.claim, may.facts) });   /* number and names come from the claim itself */   /* patch CLAIMSEND: who, to whom, how many: decided here, not on the page */
-  let res;
+  let T = await take(item.id);
+  for (let i = 0; T.busy && i < 4; i++) { await new Promise(r => setTimeout(r, 1200)); T = await take(item.id); }   /* the other request is almost done: say what it says */
+  if (T.done) return { ok: true, duplicate: true, remoteId: s(T.done.remoteId) };
+  if (T.busy) return { ok: false, wait: 60e3, error: 'It is being sent right now.' };
+  if (T.unsure) return { ok: false, permanent: true, error: 'It may have gone out already. Look at the claim\'s messages before you send it again.' };
+  if (!T.mine) return { ok: false, error: 'The CRM database did not answer. Nothing was sent; it is tried again.' };
+  let res, lost = false;
   try { res = await ADAPTERS[item.program](item); }
-  catch (e) { res = { ok: false, error: s(item.program) + ': ' + s(e && e.message || e) }; }
-  const kept = res.ok && /^guard-/.test(s(res.remoteId)), held = res.ok && /^held-/.test(s(res.remoteId)); if (kept && !/exact message/.test(s(res.skipped))) return { ok: false, wait: 60 * 60e3, error: 'Not sent yet: too many e-mails went to this address today. It is tried again by itself.' };   /* the mail guard kept it: never say "sent" */
+  catch (e) { lost = true; res = { ok: false, error: s(item.program) + ': ' + s(e && e.message || e) }; }
+  const kept = res.ok && /^guard-/.test(s(res.remoteId)), held = res.ok && /^held-/.test(s(res.remoteId)), late = kept && !/exact message/.test(s(res.skipped));
+  if (!res.ok || late) await giveBack(item.id, T.mine, lost);
+  if (late) return { ok: false, wait: 60 * 60e3, error: 'Not sent yet: too many e-mails went to this address today. It is tried again by itself.' };   /* the mail guard kept it: never say "sent" */
   if (res.ok && !kept) await G.log(may, item, describe(item).what, mailTo(item), item.program, held);
   if (res.ok) await markSent(item.id, { at: new Date().toISOString(), program: item.program, remoteId: s(res.remoteId) });
   return res;
