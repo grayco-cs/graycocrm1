@@ -13,7 +13,8 @@ import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildRoomFix, mergeGroup, tileMat as roomTile } from './roomfix3d.js';   // patch ROOMDESIGN
 import { paintOn } from './accent.js';   // patch ROOMDESIGN: one wall in its own color
-import { outdoorMat, buildOutdoor, buildOutdoorOpening, finishOutdoor } from './outdoor3d.js';   // patch OUTDOOR
+import { outdoorMat, buildOutdoor, buildOutdoorOpening, finishOutdoor, doorGround } from './outdoor3d.js';
+import { garagesOf, stepsOf, garageDrop, slabBoxes, lowerHeads } from './outdoor-core.js';   // patch OUTDOOR
 import { opensUp } from './room-core.js';
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
@@ -473,14 +474,17 @@ export class View3D {
   buildLevel(level, g, cut) {
     const P = this.app.project, s = P.settings;
     const tag = (o, step, kind) => { o.userData.build = { stage: (this._stage || 0) + step, kind }; return o; };
+    const gar = this._gar = this.opts.holo || this.opts.studio ? null : garagesOf(P, level); this._steps = this.opts.holo || this.opts.studio ? [] : stepsOf(P, level);   // patch OUTDOOR2: a garage slab is lower
     // subfloor / slab under the walls and inside rooms (not under yards, patios and drives)
     const pts = []; level.walls.forEach(w => pts.push(w.a, w.b)); level.rooms.filter(r => !r.outdoor).forEach(r => pts.push(...r.points));
     if (pts.length) {
       const b = bbox(pts), pad = 0.35;
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(b.w + pad * 2, FLOOR_DEPTH, b.h + pad * 2), this.mat('#b9b5ab'));
-      slab.position.set(b.x + b.w / 2, -FLOOR_DEPTH / 2, b.y + b.h / 2); slab.receiveShadow = true; slab.castShadow = true;
-      slab.userData.L3 = 'found'; slab.userData.xshell = true;
-      g.add(tag(slab, 0, 'grow'));
+      slabBoxes({ x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, gar).forEach(q => {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(q.w, FLOOR_DEPTH, q.h), this.mat('#b9b5ab'));
+        slab.position.set(q.x + q.w / 2, -FLOOR_DEPTH / 2, q.y + q.h / 2); slab.receiveShadow = true; slab.castShadow = true;
+        slab.userData.L3 = 'found'; slab.userData.xshell = true;
+        g.add(tag(slab, 0, 'grow'));
+      });
     }
     // floors
     level.rooms.forEach(r => {
@@ -492,12 +496,12 @@ export class View3D {
       if (m.map) this._uvPlanar(geo, m.userData.repeatFt || 2);
       const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true;
       // outside areas sit on the ground (first level only); rooms sit on the slab
-      mesh.position.y = r.outdoor ? (level.elevation > 0 ? 0.02 : -FLOOR_DEPTH + 0.03 + (/deck/i.test(r.name) ? 0.5 : 0)) : 0.02;
+      mesh.position.y = r.outdoor ? (level.elevation > 0 ? 0.02 : -FLOOR_DEPTH + 0.03 + (/deck/i.test(r.name) ? 0.5 : 0)) : 0.02 - (gar && gar.rooms.includes(r) ? gar.drop : 0);
       mesh.userData.pick = { kind: 'room', id: r.id, levelId: level.id };
       if (r.outdoor) mesh.userData.L3 = 'site';
       g.add(tag(mesh, r.outdoor ? 0 : 1, 'rise'));
       if (r.outdoor) { const n0 = g.children.length; this._outdoorExtras(r, mesh, g, level); g.children.slice(n0).forEach(c => { c.userData.L3 = 'site'; }); }
-      else { const fa = floorAO(r.points, 0.035); fa.userData.fao = 1; g.add(fa); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
+      else { const fa = floorAO(r.points, 0.035); fa.userData.fao = 1; const low = gar && gar.rooms.includes(r); if (low) fa.position.y -= gar.drop; g.add(fa); if (r.baseboard !== false && !this.opts.holo && !low) this._baseboards(r, level, g, cut); }
       if (this.opts.ceilings && !cut && !r.outdoor) {
         const cg = geo.clone(); const cm = new THREE.Mesh(cg, this.productMat(r.ceilingId || s.ceilingFinishId, '#fafafa', 2, { side: THREE.BackSide }));
         cm.position.y = (r.height || level.height) - 0.01; g.add(cm);
@@ -526,7 +530,7 @@ export class View3D {
       } else { matR = roomColor(side(1)); matL = roomColor(side(-1)); }
       const edgeM = this.mat('#d8d4cc');
       const mats = [edgeM, edgeM, edgeM, edgeM, matR, matL];
-      const pieces = wallPieces(w, level.openings, H);
+      const pieces = lowerHeads(gar, w, level, wallPieces(w, level.openings, H), H);
       pieces.forEach(pc => {
         let z0 = pc.z0, z1 = pc.z1;
         if (cutH != null) { if (z0 >= cutH) return; z1 = Math.min(z1, cutH); }
@@ -585,6 +589,7 @@ export class View3D {
         if (sill > 0) add(new THREE.BoxGeometry(width + cw * 2.4, 0.09, ct + 0.18), trimM, 0, -h / 2 - 0.05, z + sd * 0.06);
       });
     }
+    doorGround(this, grp, o, w, level, width, t, g);   // patch OUTDOOR2: a garage door comes down to its apron, other outside doors get a step
     if (!this.opts.holo && buildOutdoorOpening(this, grp, p, o, width, h, t)) { /* patch OUTDOOR: garage, entry and patio doors */ }
     else if (o.type === 'window') {
       add(new THREE.BoxGeometry(width - fr * 2, h - fr * 2, 0.04), glass, 0, 0, 0);
@@ -767,7 +772,7 @@ export class View3D {
     } else {
       add(RB(W, H, D), m, 0, H / 2, 0);
     }
-    if (p && ['landscape', 'hardscape', 'outdoor'].includes(p.category) && level.elevation === 0) grp.position.y -= FLOOR_DEPTH * (this._onSlab(it, level) ? 0 : 1);
+    if (p && ['landscape', 'hardscape', 'outdoor'].includes(p.category) && level.elevation === 0) grp.position.y -= this._onSlab(it, level) ? garageDrop(this._gar, it) : FLOOR_DEPTH; else if (this._gar) grp.position.y -= garageDrop(this._gar, it);
     g.add(this._tag(grp, 4, type === 'tree' || type === 'shrub' ? 'pop' : 'drop'));
   }
   // Is a placed item inside a (non-outdoor) room, i.e. standing on the slab rather than the ground?

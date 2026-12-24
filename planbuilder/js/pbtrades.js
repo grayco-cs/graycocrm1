@@ -23,6 +23,7 @@ import { addItem } from './model.js';
 import { resolveLink } from './crm.js';
 import { crmM } from './calcbridge.js';
 import * as SU from './pbsetup.js';
+import { OUT_TRADES } from './outdoor-core.js';   // patch OUTDOOR2
 import { tradeTakeoff, ebTradeLines, priceLine, nameMatch, TRADE_LIST } from './pbtrades-core.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -130,7 +131,10 @@ export function installTrades(app) {
     if (typeof M.draftAll !== 'function') { try { const w = window.parent !== window ? window.parent : window.opener; if (w && w.__gcPbtradesInstall) w.__gcPbtradesInstall(); } catch (e) { /* ignore */ } }
     if (typeof M.draftAll !== 'function') { say('The Estimate Builder on the CRM page is an older version — reload the CRM, then send again.', 'warn'); return { ok: false }; }
     // the picked trades in the 14 trades' order; a trade with nothing but its labor line is empty and skipped
-    const list = r.trades.filter(t => T.pick[t.id] && t.lines.some(l => l.status !== 'sub-needed')); if (!list.length) { say('Nothing to send: the picked trades have nothing drawn or asked yet.', 'warn'); return { ok: false }; }
+    const list = r.trades.filter(t => T.pick[t.id] && t.lines.some(l => l.status !== 'sub-needed'));
+    // patch OUTDOOR2: a section sent before with nothing drawn in it any more (the pool was taken out): one "nothing drawn now" line takes the place of its old lines
+    { const last = (p.tradeSends || [])[(p.tradeSends || []).length - 1]; ((last && last.trades) || []).forEach(o => { const t = r.trades.find(q => q.id === o.trade); if (list.length && (!t || !t.lines.some(l => l.status !== 'sub-needed'))) list.push({ id: o.trade, name: (t && t.name) || (OUT_TRADES.find(q => q[0] === o.trade) || [])[1] || o.trade, lines: [{ desc: 'nothing drawn for this now', status: 'needs-info', why: 'taken out of the plan since the last send' }] }); }); }
+    if (!list.length) { say('Nothing to send: the picked trades have nothing drawn or asked yet.', 'warn'); return { ok: false }; }
     btn.disabled = true; say('Sending…');
     const J = p.crmJob || {}; let lastId = '';
     (p.tradeSends || []).forEach(s => { if (s.estId) lastId = s.estId; });

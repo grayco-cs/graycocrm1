@@ -97,7 +97,7 @@ export function installRoomUI(app) {
     else if (k === 'job') app.atticUI.jobPhotos(under); else if (k === 'off') { delete L().underlay; app.commit('Picture taken out'); palette(); } else if (u) { if (app.view === '3d') await app.setView('plan'); U.back = true; app.setTool(k === 'move' ? 'umove' : 'ucal'); app.toast(k === 'move' ? 'Drag the picture until it lines up.' : 'Tap both ends of something you know the length of, then type its length.', 6000); }
   }
   /* after the scale is set, back to drawing on it */
-  const sel0 = app.setTool; app.setTool = function (t) { if (t === 'select' && U.back && app.tool === 'ucal') { U.back = false; setTimeout(() => { if (P().roomKind || has()) sel0.call(app, 'rd'); }, 0); } return sel0.call(app, t); };
+  const sel0 = app.setTool; app.setTool = function (t) { if (t === 'select' && U.back && app.tool === 'ucal') { U.back = false; setTimeout(() => { if (P().roomKind || has() || P().outdoor) sel0.call(app, 'rd'); }, 0); } return sel0.call(app, t); };
 
   /* ── drawing ── */
   const like = () => { let k = null; P().levels.forEach(l => (l.runs || []).forEach(r => { k = r.look; })); return k; }, metalNow = () => { let m = null; P().levels.forEach(l => l.items.forEach(i => { if (!i.run && i.look && i.look.metal) m = i.look.metal; })); return m || (like() || {}).metal || 'nickel'; };
