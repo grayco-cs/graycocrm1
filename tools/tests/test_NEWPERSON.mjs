@@ -53,7 +53,7 @@ async function start(P){
     for (const [r, ms] of [['Home$', 1500], ['More$', 2000], ['Team access', 2500], ['^\\+ Add a person$', 3500]]) { const y = await tap(P, r, ms); st.push(r + ':' + (y ? 1 : 0)); if (!y) break; }
     if (st.length === 4 && / ?:1$/.test(st[3])) return true; console.log('  (try ' + (i + 1) + ': ' + st.join(' ') + ')'); await pic(P, 'try_' + i);
   }
-  await emps(P); return tap(P, '^\\+ Add Employee$', 3000);
+  for (let i = 0; i < 3; i++) { await emps(P); if (await tap(P, '^\\+ Add Employee$', 3000)) return true; } return false;   /* a slow computer: Admin draws late */
 }
 const A = await boot(OWN, false, DESK);
 async function form(p, P){ P = P || A; taps = 0; const again = await P.ev(() => { const b = document.querySelector('[data-gpt] [data-a="again"]'); return !!(b && b.offsetParent); });
@@ -102,6 +102,7 @@ const LIM = { pm: { jobs: 0, leads: 0 }, apm: { jobs: 1, leads: 0, nomoney: 1 },
 for (const p of NEW) {
   if (!STAFF[p.email]) { ok('IN ' + p.k + ': can sign in', false, 'no sign-in was made'); continue; }
   const B = await boot(p.email, true, DESK); await H.waitFor(B, () => !!(window._crm && Array.isArray(window._crm.leads) && Array.isArray(window._crm.projects) && (!document.documentElement.classList.contains('_fieldmode') || document.querySelector('#_gcJobPick.gc-fh'))), null, 90000); await H.waitFor(B, e => window._crm.projects.length > 0 && (window._crm.users || []).some(u => u && String(u.email).toLowerCase() === e), p.email, 60000).catch(() => 0); await H.waitFor(B, () => typeof window._gcIAmApm === 'function' && !!window._gcLeadScope && !!window._gcPayReviewCore && typeof window._gcApprovalSet === 'function', null, 90000).catch(() => 0); /* a slow phone: the last pieces of the page */ await H.sleep(5000); await pic(B, 'in_' + p.k); const L = LIM[p.k];
+  await H.waitFor(B, () => !!(window._crm && Array.isArray(window._crm.leads) && Array.isArray(window._crm.projects) && window._crm.projects.length && typeof window._gcIAmApm === 'function' && window._gcLeadScope), null, 90000).catch(() => 0);   /* a busy machine: the page may have loaded itself once more meanwhile */
   const v = await B.ev(() => { const jobs = window._gcProjSeesAll && window._gcProjSeesAll() ? window._crm.projects : window._gcProjScope(window._crm.projects), LS = window._gcLeadScope; return { role: (window._gcRP && window._gcRP.role()) || '', pos: (window.GC && GC.position && GC.position() || {}).id, jobs: jobs.length, leads: window._crm.leads.filter(l => !LS || LS.has(l)).length, admin: !!window.__GC_AUTH__.isAdmin(), w: document.documentElement.scrollWidth, t: document.body.innerText }; });
   ok('IN ' + p.k + ': signs in on the ' + (DESK ? 'computer' : 'phone') + ' (' + (v.role || v.pos) + ')', B.in && !v.admin && v.t.length > 150, { in: B.in, t: v.t.slice(0, 200) });
   ok('IN ' + p.k + ': the right limits (' + L.jobs + ' of the other PM\'s jobs, ' + L.leads + ' of his leads)', v.jobs === L.jobs && v.leads === L.leads, { jobs: v.jobs, leads: v.leads, role: v.role, pos: v.pos });
