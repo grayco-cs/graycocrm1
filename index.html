@@ -176741,7 +176741,9 @@ function serverStatus(force){
     SERVER.at = Date.now(); emit(); return SERVER;
   });
 }
-function outbox(){ return OB.all().filter(function(x){ return x && x.deleted !== true; }); }
+/* patch HELDMAIL: marked "sent", but data-entry mode kept it back: it never went out. Only a person sends it again, one by one */
+function neverWent(x){ return !!x && x.status === 'sent' && /^(paused|golive|jan)-/.test(s(x.remoteId)); }
+function outbox(){ return OB.all().filter(function(x){ return x && x.deleted !== true; }).map(function(x){ return neverWent(x) ? Object.assign({}, x, { status: 'failed', never: true, nextAt: 8.64e15, lastError: 'This one did not go out. Data-entry mode kept it back.' }) : x; }); }
 function outboxFor(claimId, refId){ return outbox().filter(function(x){ return s(x.claimId) === s(claimId) && (refId == null || s(x.refId) === s(refId)); }); }
 /* queue one event for every program this claim sends to (sendTo narrows it for one note) */
 /* OWNER RULE: nothing leaves GrayCo by itself. Every outbound item is PREPARED here (status "approval")
@@ -176871,7 +176873,7 @@ function sendOne(it0){
 }
 function sentLastHour(cid){ var t = Date.now() - 36e5; return outbox().filter(function(x){ return x.claimId === cid && x.status === 'sent' && Date.parse(x.sentAt) > t; }).length; }
 function retry(ids){
-  arr(ids).forEach(function(id){ var x = OB.map[id]; if (!x || x.status === 'sent' || x.status === 'approval' || x.status === 'denied') return; delete OB_NOTYOU[id]; OB.put(Object.assign({}, x, { status: 'queued', nextAt: 0, tries: x.status === 'needs-access' ? num(x.tries) : 0, lastError: x.lastError }), true); });
+  arr(ids).forEach(function(id){ var x = OB.map[id]; if (!x || (x.status === 'sent' && !neverWent(x)) || x.status === 'approval' || x.status === 'denied') return; delete OB_NOTYOU[id]; OB.put(Object.assign({}, x, neverWent(x) ? { sentAt: '', remoteId: '' } : {}, { status: 'queued', nextAt: 0, tries: x.status === 'needs-access' ? num(x.tries) : 0, lastError: x.lastError }), true); });
   emit(); return runOutbox();
 }
 function outboxBadge(list){
@@ -177695,7 +177697,7 @@ function App(root, opts){
       case 'note': return c && doNote(c);
       case 'notesend': return c && doNote(c, true);   /* INSREVIEW-N4 */
       case 'retry': return retry(String(v || '').split(',').filter(Boolean)).then(function(){ toast('Sending again…'); });
-      case 'retryall': return retry(outbox().filter(function(x){ return x.status === 'failed' || x.status === 'needs-access'; }).map(function(x){ return x.id; }));
+      case 'retryall': return retry(outbox().filter(function(x){ return !x.never && (x.status === 'failed' || x.status === 'needs-access'); }).map(function(x){ return x.id; }));
       case 'pdf': case 'esx': return c && t.files && t.files[0] && doImport(c, a, t.files[0]);
       case 'estv': A.S.estV = v; return A.render(true);
       case 'group': A.S.group = v; return A.render(true);
@@ -177891,7 +177893,9 @@ function App(root, opts){
   }
   function syncPill(){
     var ob = outboxBadge(outbox()), t = [];
+    var nv = outbox().filter(function(x){ return x.never; }).length; ob.failed -= nv;   /* patch HELDMAIL */
     if (ob.failed) t.push('<button class="gcbb-tag bad" data-a="retryall" style="border:0">✕ ' + ob.failed + ' not sent — retry</button>');
+    if (nv) t.push('<span class="gcbb-tag warn">' + nv + ' did not go out. Look in the claim’s Sync tab</span>');
     if (ob.queued || ob.sending) t.push('<span class="gcbb-tag info">⟳ ' + (ob.queued + ob.sending) + ' sending</span>');
     if (ob['needs-access']) t.push('<span class="gcbb-tag warn" title="Waiting for the DASH / XactAnalysis agreements">🔒 ' + ob['needs-access'] + ' waiting for API access</span>');
     if (CL.err) t.push('<span class="gcbb-tag bad" title="' + esc(CL.err) + '">cloud: retrying</span>');
@@ -178037,7 +178041,7 @@ function App(root, opts){
   }
   function chipsFor(c, refId){
     var l = outboxFor(c.id, refId), wait = l.find(function(x){ return x.status === 'approval'; });
-    return l.map(function(x){ var t = STATUS_TAG[x.status] || STATUS_TAG.queued; return '<span class="gcbb-tag ' + t[0] + '" title="' + esc(x.lastError || '') + '">' + esc(PROG_LABEL[x.program] || x.program) + ' ' + t[1] + '</span>' + (x.status === 'failed' || x.status === 'needs-access' ? '<button class="gcbb-btn sm" data-a="retry" data-v="' + esc(x.id) + '">Retry</button>' : ''); }).join('') +
+    return l.map(function(x){ var t = STATUS_TAG[x.status] || STATUS_TAG.queued; return '<span class="gcbb-tag ' + t[0] + '" title="' + esc(x.lastError || '') + '">' + esc(PROG_LABEL[x.program] || x.program) + ' ' + t[1] + '</span>' + (x.status === 'failed' || x.status === 'needs-access' ? '<button class="gcbb-btn sm" data-a="retry" data-v="' + esc(x.id) + '">' + (x.never ? 'Send again' : 'Retry') + '</button>' : ''); }).join('') +
       (l[0] && l[0].approvedBy ? '<span class="gcbb-tag ok">✓ approved by ' + esc(l[0].approvedBy) + '</span>' : '') +
       (wait && canApprove(wait, c) ? '<button class="gcbb-btn sm pri" data-a="apprgo" data-v="' + esc(wait.refId) + '">✓ Approve & send</button><button class="gcbb-btn sm bad" data-a="apprno" data-v="' + esc(wait.refId) + '">Stop</button>' : wait ? '<span class="gcbb-tag mut">needs the ' + (nextStepFor(wait) === 'owner' ? 'owner' : 'PM') + '</span>' : '');
   }
@@ -178089,8 +178093,8 @@ function App(root, opts){
       '<div class="gcbb-form" style="margin-top:12px"><label>DASH job #<input class="gcbb-in" name="dashJobId" value="' + esc((L.dash || {}).jobId) + '"></label><label>DASH job e-mail address (if your DASH has one)<input class="gcbb-in" name="dashEmail" type="email" value="' + esc((L.dash || {}).email) + '"></label>' +
       '<label>XactAnalysis assignment #<input class="gcbb-in" name="xaId" value="' + esc((L.xa || {}).assignmentId) + '"></label><label>E-mail notes to (adjuster, TPA inbox …; commas)<input class="gcbb-in" name="emailTo" value="' + esc((L.email || {}).to) + '" placeholder="' + esc((st.programs.email || {}).to || 'desk.adjuster@carrier.com') + '"></label></div>' +
       '<div class="gcbb-bar" style="margin-top:10px"><button class="gcbb-btn pri" data-a="syncsave">Save</button></div></div>' +
-      '<div class="gcbb-panel"><h3>Outbox for this claim<span class="gcbb-sp"></span>' + (items.some(function(x){ return x.status === 'failed' || x.status === 'needs-access'; }) ? '<button class="gcbb-btn sm" data-a="retry" data-v="' + esc(items.filter(function(x){ return x.status === 'failed' || x.status === 'needs-access'; }).map(function(x){ return x.id; }).join(',')) + '">Retry all</button>' : '') + '</h3>' +
-      (items.length ? '<table class="gcbb-tbl"><thead><tr><th>When</th><th>Program</th><th>What</th><th>Status</th></tr></thead><tbody>' + items.map(function(x){ var t = STATUS_TAG[x.status] || STATUS_TAG.queued; return '<tr data-ob="' + esc(x.id) + '"><td>' + esc(when(x.createdAt)) + '</td><td>' + esc(PROG_LABEL[x.program]) + '</td><td>' + esc(x.kind) + ': ' + esc(s(x.text).slice(0, 90)) + '</td><td><span class="gcbb-tag ' + t[0] + '">' + t[1] + '</span>' + (x.lastError && x.status !== 'sent' ? '<div style="font-size:12px;color:var(--muted)">' + esc(x.lastError) + (x.tries ? ' · try ' + x.tries : '') + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p style="color:var(--muted);margin:0">Nothing sent yet.</p>') + '</div>';
+      '<div class="gcbb-panel"><h3>Outbox for this claim<span class="gcbb-sp"></span>' + (items.some(function(x){ return !x.never && (x.status === 'failed' || x.status === 'needs-access'); }) ? '<button class="gcbb-btn sm" data-a="retry" data-v="' + esc(items.filter(function(x){ return !x.never && (x.status === 'failed' || x.status === 'needs-access'); }).map(function(x){ return x.id; }).join(',')) + '">Retry all</button>' : '') + '</h3>' +
+      (items.length ? '<table class="gcbb-tbl"><thead><tr><th>When</th><th>Program</th><th>What</th><th>Status</th></tr></thead><tbody>' + items.map(function(x){ var t = STATUS_TAG[x.status] || STATUS_TAG.queued; return '<tr data-ob="' + esc(x.id) + '"><td>' + esc(when(x.createdAt)) + '</td><td>' + esc(PROG_LABEL[x.program]) + '</td><td>' + esc(x.kind) + ': ' + esc(s(x.text).slice(0, 90)) + '</td><td><span class="gcbb-tag ' + t[0] + '">' + t[1] + '</span>' + (x.lastError && x.status !== 'sent' ? '<div style="font-size:12px;color:var(--muted)">' + esc(x.lastError) + (x.tries && !x.never ? ' · try ' + x.tries : '') + '</div>' : '') + (x.never ? '<button class="gcbb-btn sm" data-a="retry" data-v="' + esc(x.id) + '">Send again</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p style="color:var(--muted);margin:0">Nothing sent yet.</p>') + '</div>';
   }
   function settingsView(){
     var st = settings(), sv = SERVER.programs || {}, ob = outboxBadge(outbox());
