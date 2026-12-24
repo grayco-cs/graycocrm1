@@ -2006,42 +2006,15 @@ async function patchMail(invId, fields){
 }
 /* The office to-do list (gc_kv "gc_office_tasks") is the CRM's: it keeps it as JSON TEXT (a string), and its sync
    reads it that way. An array written here was dropped by the CRM and then written over, so the to-do never showed.
-   Read either shape, add the to-do once (stable id), write it back as the CRM writes it (a string), and look again
-   just before writing and right after, so a save from the CRM in between never loses either side's to-dos. */
-function taskListOf(v){
-  if (v == null || v === '') return [];
-  if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } }
-  return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : null;
-}
-async function kvListRead(key){
-  const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: H() });
-  if (!r.ok) return null;
-  const rows = await r.json().catch(function(){ return null; });
-  if (!Array.isArray(rows)) return null;
-  const list = taskListOf(rows[0] && rows[0].value);
-  return list ? { list: list, at: s(rows[0] && rows[0].updated_at) } : null;   /* unreadable: never write over it */
-}
-/* change a shared list in gc_kv without losing anybody's save: read, change, read again just before writing
-   (changed meanwhile: start over), write it as JSON text (the CRM's format), read back (a save that landed at
-   the same moment took ours out: start over). mutate(list) returns null (nothing to write) or { list, check, result }. */
-async function kvListUpdate(key, mutate){
-  for (let tries = 0; tries < 5; tries++) {
-    const cur = await kvListRead(key);
-    if (!cur) return { ok: false, error: 'unreadable' };
-    const m = mutate(JSON.parse(JSON.stringify(cur.list)));
-    if (!m || !m.list) return { ok: true, result: m && m.result, list: cur.list, unchanged: true };
-    const again = await kvListRead(key);                        /* re-read just before writing */
-    if (!again) return { ok: false, error: 'unreadable' };
-    if (again.at !== cur.at || JSON.stringify(again.list) !== JSON.stringify(cur.list)) { await sleep(150 + 200 * tries); continue; }
-    const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
-      body: JSON.stringify({ key: key, value: JSON.stringify(m.list), updated_at: new Date().toISOString() }) });
-    if (!w.ok) return { ok: false, error: 'write ' + w.status };
-    const after = await kvListRead(key);
-    if (!after || !m.check || m.check(after.list)) return { ok: true, result: m.result, list: after ? after.list : m.list };
-    await sleep(150 + 200 * tries);
-  }
-  return { ok: false, error: 'busy' };
-}
+   Read either shape, add the to-do once (stable id), write it back as the CRM writes it (a string).
+   Reading and changing a shared list is one piece of code for the whole server: _lib/kvlist.js (a save is written only over the
+   version it was made from, so two saves at the same moment both stay). kvListRead(key) → { list, at } or null (unreadable: never
+   write over it). kvListUpdate(key, mutate, opts): mutate(list) returns null (nothing to write) or { list, check, result };
+   → { ok, result, list, unchanged } or { ok: false, error }. */
+const KVL = require('./_lib/kvlist.js').make({ url: function(){ return sbUrl(); }, headers: function(x){ return H(x); } });
+const taskListOf = require('./_lib/kvlist.js').listOf;
+async function kvListRead(key){ return KVL.read(key); }
+async function kvListUpdate(key, mutate, opts){ return KVL.update(key, mutate, opts); }
 async function officeTodo(id, label, note, extra){
   try {
     id = s(id);
@@ -2482,7 +2455,7 @@ async function queueApproval(o){
   }
   let mine = false;
   const has = function(l){ return l.some(function(x){ return s(x.id) === item.id; }); };
-  const r = await kvListUpdate(AQ_KEY, function(l){ if (has(l)) return null; mine = true; return { list: l.concat([item]), check: has }; });
+  const r = await kvListUpdate(AQ_KEY, function(l){ mine = false; if (has(l)) return null; mine = true; return { list: l.concat([item]), check: has }; });   /* the list may be read again: only the last look counts */
   if (r.ok && mine && !(tp && tp.direct) && item.status === 'waiting') { try { await apprTodo(item); } catch (e) {} }   /* owner 12/17: one To-Do per waiting card */
   if (r.ok && mine && tp && tp.direct) {
     const by = tp.direct === 'click' ? (item.byClick.name || item.byClick.email) : 'Automatic (🤝 Trust)';
