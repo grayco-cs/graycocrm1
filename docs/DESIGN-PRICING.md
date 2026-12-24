@@ -3,29 +3,60 @@
 A budget price sheet for designs ($ / $$ / $$$, Good / Better / Best). Each row and level holds the typical range GrayCo would **charge** for a type of
 work, material and labor together. It is **not** the estimate: estimates stay cost plus margin from their normal places (Rate Book, Products, quotes).
 
-One row = a type of work or material, never a color or a product. Every color, door style or fixture in the design tools points at one row and one level.
+A surface or an assembly is one row, never one per color. A counted thing is a product, and **every cabinet kind and width is its own product**; the design
+counts what it has and adds it up. Every color, door style or fixture in the design tools points at one row and one level.
 There are no prices in this file or in any public file.
 
 ## The rows
 
 <!-- ROWS -->
-**99 rows** (35 big-ticket, marked ★ and listed first), three levels each.
+**212 rows** (114 big-ticket, marked ★ and listed first), three levels each.
 
-### Kitchen (18 rows)
+Cabinets are priced one by one: **119 cabinet products** (every kind and width its own), and a design adds up the ones it has. The other 93 rows are surfaces, assemblies and counted fixtures.
+
+### Kitchen (13 rows and 110 cabinets)
+
+Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-custom line: slim shaker, raised panel or beadboard doors, or oak, maple or hickory. Best = Custom line: walnut, cherry, teak or white oak, or reeded fronts.
+
+| | Cabinet | Sizes, each its own price | Unit | What's included | Id |
+|---|---|---|---|---|---|
+| ★ | Base cabinet, door and drawer | 9″, 12″, 15″, 18″, 21″, 24″, 27″, 30″, 33″, 36″ wide | each |  | `c.base.9` … |
+| ★ | Drawer base cabinet | 12″, 15″, 18″, 21″, 24″, 27″, 30″, 33″, 36″ wide | each | Three or four drawers. | `c.drw.12` … |
+| ★ | Sink base cabinet | 24″, 27″, 30″, 33″, 36″, 39″, 42″ wide | each |  | `c.sink.24` … |
+| ★ | Corner base cabinet | 36″ wide | each | With shelves or a lazy susan. | `c.corner.36` |
+| ★ | Blind corner base cabinet | 36″ wide | each | With shelves or swing-out trays. | `c.blind.36` |
+| ★ | Wall cabinet | 9″, 12″, 15″, 18″, 21″, 24″, 27″, 30″, 33″, 36″ wide, each in 30″, 36″, 42″ tall | each |  | `c.wall.9x30` … |
+| ★ | Corner wall cabinet | 24″ wide, each in 30″, 36″, 42″ tall | each |  | `c.wcorner.24x30` … |
+| ★ | Short wall cabinet over a range or microwave | 30″, 33″, 36″ wide | each | 12 to 18 inches tall. | `c.short.30` … |
+| ★ | Cabinet over the refrigerator | 30″, 33″, 36″, 39″ wide | each | 24 inches deep. | `c.fridge.30` … |
+| ★ | Pantry cabinet | 18″, 24″, 30″, 36″ wide | each | About 7 1/2 feet tall. | `c.pantry.18` … |
+| ★ | Tall oven and microwave cabinet | 30″, 33″ wide | each | About 7 1/2 feet tall. | `c.oven.30` … |
+|  | Trash pull-out cabinet | 15″, 18″, 21″, 24″ wide | each |  | `c.trash.15` … |
+|  | Spice or utensil pull-out | 3″, 6″, 9″ wide | each |  | `c.pull.3` … |
+|  | Tray and baking sheet cabinet | 9″, 12″, 15″ wide | each |  | `c.tray.9` … |
+|  | Microwave base cabinet | 24″, 27″, 30″ wide | each | For a drawer or built-in microwave. | `c.micro.24` … |
+|  | Wine rack cabinet | 12″, 15″, 18″, 24″, 30″, 36″ wide | each |  | `c.wine.12` … |
+|  | Open shelf base cabinet | 12″, 15″, 18″, 24″, 30″, 36″ wide | each |  | `c.open.12` … |
+|  | Glass doors for one wall cabinet | one | each | Added to the wall cabinet. Lights inside are in Under-cabinet lights. | `c.glass` |
+|  | Pull-out trays inside one cabinet | one | each | Added to the cabinet. | `c.roll` |
+|  | Filler strip | one | each |  | `c.filler` |
+|  | End panel, base cabinet | one | each |  | `c.endb` |
+|  | End panel, wall cabinet | one | each |  | `c.endw` |
+|  | Tall side panel by the refrigerator | one | each |  | `c.endf` |
+| ★ | Island back and end panels | one | lin ft | Per foot of island. The boxes are counted as base cabinets. | `c.islback` |
+|  | Crown molding on cabinets | one | lin ft |  | `c.crown` |
+|  | Second row of small cabinets to the ceiling | one | lin ft |  | `c.stack` |
+|  | Light rail under wall cabinets | one | lin ft |  | `c.rail` |
+|  | Toe kick | one | lin ft |  | `c.kick` |
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
-| ★ | Base cabinets | lin ft | Stock cabinets, painted, shaker or flat slab doors | Semi-custom: slim shaker, raised panel or beadboard doors, or oak, maple or hickory | Custom: walnut, cherry, teak or white oak, or reeded fronts | Boxes, drawers and setting. No tops or hardware. | `k.base` |
-| ★ | Wall cabinets | lin ft | Stock cabinets, painted, 30 inches tall | Semi-custom doors or oak, maple, hickory, 36 to 42 inches tall | Custom wood, up to the ceiling, or glass fronts with lights inside |  | `k.wall` |
-| ★ | Island cabinets | lin ft | Stock cabinets with a plain back panel | Semi-custom, finished back and ends, room for stools | Custom wood, furniture-style ends, posts or fluted panels | Measured along the island. The top is in Countertops. | `k.isl` |
 | ★ | Countertops | sq ft | Laminate, butcher block, plain white quartz or basic granite | Veined quartz, most granite, concrete or terrazzo | Marble, quartzite, soapstone, travertine or bold-veined slabs | Template, cutouts and setting. Waterfall ends count as more square feet. | `k.top` |
 | ★ | Backsplash tile | sq ft | White or solid ceramic subway, plain porcelain | Handmade look, glass, terracotta, slate, patterns or mosaics | Marble or stone, or one slab matching the countertop |  | `k.splash` |
 | ★ | Range and oven | set | Freestanding range, 30 inches | Cooktop with a wall oven | Pro-style range, 36 inches or wider, or a cooktop with double ovens |  | `k.range` |
 | ★ | Refrigerator | each | French door, side by side or top freezer | Counter-depth French door | Built-in behind cabinet panels, or tall columns |  | `k.fridge` |
-|  | Pantry and tall cabinets | each | Stock pantry cabinet, 7 feet tall | Oven tower or pantry with pull-outs | Custom floor-to-ceiling pantry, or panels around the refrigerator |  | `k.tall` |
 |  | Open shelves | lin ft | Painted shelves | Solid wood shelves | Thick hardwood shelves with hidden brackets | Per foot of shelf. | `k.shelf` |
-|  | Cabinet hardware | lin ft | Round knobs or slim bar pulls | Cup pulls or edge pulls | Solid brass, leather or oversized pulls | Per foot of cabinets, set. | `k.hw` |
-|  | Crown, light rail and finishing pieces | lin ft | Small crown | Crown and light rail | Stacked crown, toe-kick and end details |  | `k.trim` |
+|  | Cabinet handle | each | Round knobs or slim bar pulls | Cup pulls or edge pulls | Solid brass, leather or oversized pulls | One knob or pull, set. The design counts them. | `k.hw` |
 |  | Countertop edge upgrade | lin ft | Rounded or beveled edge | Thick, built-up mitered edge | Ogee or a full thick edge all around | The plain square edge is already in Countertops. | `k.edge` |
 |  | Range hood | each | Hidden insert or under-cabinet hood | Steel chimney hood | Wood-wrapped or plaster hood |  | `k.hood` |
 |  | Kitchen sink | each | Steel undermount, one bowl | Steel undermount with two bowls, or steel apron front | White fireclay farmhouse apron |  | `k.sink` |
@@ -48,11 +79,17 @@ There are no prices in this file or in any public file.
 |  | Baseboard and door trim | lin ft | Simple painted, 3 inches | Tall painted, 5 inches or more | Stained wood or detailed craftsman trim |  | `f.base` |
 |  | Inside doors | each | Hollow painted panel door | Solid door | Real wood, French or barn door |  | `f.door` |
 
-### Bath (15 rows)
+### Bath (14 rows and 9 cabinets)
+
+Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-custom line: slim shaker, raised panel or beadboard doors, or oak, maple or hickory. Best = Custom line: walnut, cherry, teak or white oak, or reeded fronts.
+
+| | Cabinet | Sizes, each its own price | Unit | What's included | Id |
+|---|---|---|---|---|---|
+| ★ | Vanity cabinet | 24″, 30″, 36″, 42″, 48″, 60″, 72″, 84″ wide | each | No top, sink or faucet. Floating, on legs or a plain cabinet: the line sets the level. | `c.van.24` … |
+|  | Tall linen cabinet | 18″ wide | each | About 7 feet tall. | `c.linen.18` |
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
-| ★ | Vanity cabinet | lin ft | Classic cabinet or open console, painted | Floating, or oak and other stained wood | Furniture style, or walnut and other custom wood | No top, sink or faucet. | `b.van` |
 | ★ | Vanity top | sq ft | White quartz, basic granite or a molded top | Veined quartz, most granite, concrete or terrazzo | Marble, quartzite, soapstone or travertine |  | `b.top` |
 | ★ | Bathtub | each | Built-in tub, 60 inches, white | Freestanding oval or rectangle | Clawfoot, stone, black or copper tub, or a jetted tub | Drain and setting. Tile is in Wall and shower tile. | `b.tub` |
 | ★ | Shower base and waterproofing | each | Ready-made white base | Tiled floor with a waterproof pan | Curbless tiled floor with a long drain | About 3 by 5 feet. | `b.base` |

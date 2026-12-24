@@ -1,5 +1,5 @@
-/* designprice-rows.js — patch DESIGNPRICE (owner 12/24): the ROWS of the budget price sheet. One row = a type of work or material (never a color or a
-   product); Good / Better / Best = the three levels of it, in plain words, with the size where the size changes the price. NO PRICE IS IN THIS FILE (it
+/* designprice-rows.js — patch DESIGNPRICE (owner 12/24): the ROWS of the budget price sheet. A surface or an assembly = one row (never a color); a counted thing = one
+   product, and every cabinet is its own product by kind and width; Good / Better / Best = the three levels of it, in plain words, with the size where the size changes the price. NO PRICE IS IN THIS FILE (it
    is public): prices live in the CRM's staff-only store. A row id is permanent: prices, designs and docs/DESIGN-PRICING.md point at it. The table in the
    doc is made from this list (tools/build_designprice_doc.mjs).   id | big ticket first (*) | name | unit | Good | Better | Best | note */
 (function (root, make) { var m = make(); if (typeof module === 'object' && module.exports) module.exports = m; if (root) root.GCDesignRows = m; })(typeof window !== 'undefined' ? window : null, function () {
@@ -7,17 +7,12 @@
 var ROOMS = [['kitchen', 'Kitchen'], ['floors', 'Floors, walls and ceilings'], ['bath', 'Bath'], ['lighting', 'Lighting'], ['outdoor', 'Outdoor'], ['garage', 'Garage'], ['attic', 'Attic'], ['project', 'Whole project']];
 var T = {
 kitchen: `
-k.base|*|Base cabinets|lin ft|Stock cabinets, painted, shaker or flat slab doors|Semi-custom: slim shaker, raised panel or beadboard doors, or oak, maple or hickory|Custom: walnut, cherry, teak or white oak, or reeded fronts|Boxes, drawers and setting. No tops or hardware.
-k.wall|*|Wall cabinets|lin ft|Stock cabinets, painted, 30 inches tall|Semi-custom doors or oak, maple, hickory, 36 to 42 inches tall|Custom wood, up to the ceiling, or glass fronts with lights inside|
-k.isl|*|Island cabinets|lin ft|Stock cabinets with a plain back panel|Semi-custom, finished back and ends, room for stools|Custom wood, furniture-style ends, posts or fluted panels|Measured along the island. The top is in Countertops.
 k.top|*|Countertops|sq ft|Laminate, butcher block, plain white quartz or basic granite|Veined quartz, most granite, concrete or terrazzo|Marble, quartzite, soapstone, travertine or bold-veined slabs|Template, cutouts and setting. Waterfall ends count as more square feet.
 k.splash|*|Backsplash tile|sq ft|White or solid ceramic subway, plain porcelain|Handmade look, glass, terracotta, slate, patterns or mosaics|Marble or stone, or one slab matching the countertop|
 k.range|*|Range and oven|set|Freestanding range, 30 inches|Cooktop with a wall oven|Pro-style range, 36 inches or wider, or a cooktop with double ovens|
 k.fridge|*|Refrigerator|each|French door, side by side or top freezer|Counter-depth French door|Built-in behind cabinet panels, or tall columns|
-k.tall||Pantry and tall cabinets|each|Stock pantry cabinet, 7 feet tall|Oven tower or pantry with pull-outs|Custom floor-to-ceiling pantry, or panels around the refrigerator|
 k.shelf||Open shelves|lin ft|Painted shelves|Solid wood shelves|Thick hardwood shelves with hidden brackets|Per foot of shelf.
-k.hw||Cabinet hardware|lin ft|Round knobs or slim bar pulls|Cup pulls or edge pulls|Solid brass, leather or oversized pulls|Per foot of cabinets, set.
-k.trim||Crown, light rail and finishing pieces|lin ft|Small crown|Crown and light rail|Stacked crown, toe-kick and end details|
+k.hw||Cabinet handle|each|Round knobs or slim bar pulls|Cup pulls or edge pulls|Solid brass, leather or oversized pulls|One knob or pull, set. The design counts them.
 k.edge||Countertop edge upgrade|lin ft|Rounded or beveled edge|Thick, built-up mitered edge|Ogee or a full thick edge all around|The plain square edge is already in Countertops.
 k.hood||Range hood|each|Hidden insert or under-cabinet hood|Steel chimney hood|Wood-wrapped or plaster hood|
 k.sink||Kitchen sink|each|Steel undermount, one bowl|Steel undermount with two bowls, or steel apron front|White fireclay farmhouse apron|
@@ -36,7 +31,6 @@ f.ceil||Feature ceiling|sq ft|Beadboard or painted planks|Tongue and groove wood
 f.base||Baseboard and door trim|lin ft|Simple painted, 3 inches|Tall painted, 5 inches or more|Stained wood or detailed craftsman trim|
 f.door||Inside doors|each|Hollow painted panel door|Solid door|Real wood, French or barn door|`,
 bath: `
-b.van|*|Vanity cabinet|lin ft|Classic cabinet or open console, painted|Floating, or oak and other stained wood|Furniture style, or walnut and other custom wood|No top, sink or faucet.
 b.top|*|Vanity top|sq ft|White quartz, basic granite or a molded top|Veined quartz, most granite, concrete or terrazzo|Marble, quartzite, soapstone or travertine|
 b.tub|*|Bathtub|each|Built-in tub, 60 inches, white|Freestanding oval or rectangle|Clawfoot, stone, black or copper tub, or a jetted tub|Drain and setting. Tile is in Wall and shower tile.
 b.base|*|Shower base and waterproofing|each|Ready-made white base|Tiled floor with a waterproof pan|Curbless tiled floor with a long drain|About 3 by 5 feet.
@@ -114,7 +108,53 @@ p.plumb||Move or add plumbing, one room|each|Same spots, new valves|Move one or 
 p.elec||Move or add wiring, one room|each|Same spots, new devices|New lights and a few circuits|New layout or a panel upgrade|
 p.care||Permits, protection and cleanup, one job|each|Cleanup and floor protection|Plus a permit|Plus drawings or an engineer|`
 };
-var ROWS = []; ROOMS.forEach(function (r) { T[r[0]].trim().split('\n').forEach(function (l) { var a = l.split('|'); ROWS.push({ id: a[0], room: r[0], big: a[1] === '*', n: a[2], unit: a[3], lv: { g: a[4], b: a[5], x: a[6] }, note: a[7] || '' }); }); });
+/* cabinets: every kind and width is its own product, and a design adds them up. kind | big | name | widths in inches | heights of wall cabinets | note */
+var LINE = { g: 'Stock line: painted, shaker or flat slab doors', b: 'Semi-custom line: slim shaker, raised panel or beadboard doors, or oak, maple or hickory', x: 'Custom line: walnut, cherry, teak or white oak, or reeded fronts' };
+var CABS = {
+kitchen: `
+base|*|Base cabinet, door and drawer|9 12 15 18 21 24 27 30 33 36||
+drw|*|Drawer base cabinet|12 15 18 21 24 27 30 33 36||Three or four drawers.
+sink|*|Sink base cabinet|24 27 30 33 36 39 42||
+corner|*|Corner base cabinet|36||With shelves or a lazy susan.
+blind|*|Blind corner base cabinet|36||With shelves or swing-out trays.
+wall|*|Wall cabinet|9 12 15 18 21 24 27 30 33 36|30 36 42|
+wcorner|*|Corner wall cabinet|24|30 36 42|
+short|*|Short wall cabinet over a range or microwave|30 33 36||12 to 18 inches tall.
+fridge|*|Cabinet over the refrigerator|30 33 36 39||24 inches deep.
+pantry|*|Pantry cabinet|18 24 30 36||About 7 1/2 feet tall.
+oven|*|Tall oven and microwave cabinet|30 33||About 7 1/2 feet tall.
+trash||Trash pull-out cabinet|15 18 21 24||
+pull||Spice or utensil pull-out|3 6 9||
+tray||Tray and baking sheet cabinet|9 12 15||
+micro||Microwave base cabinet|24 27 30||For a drawer or built-in microwave.
+wine||Wine rack cabinet|12 15 18 24 30 36||
+open||Open shelf base cabinet|12 15 18 24 30 36||
+glass||Glass doors for one wall cabinet||| Added to the wall cabinet. Lights inside are in Under-cabinet lights.
+roll||Pull-out trays inside one cabinet|||Added to the cabinet.
+filler||Filler strip|||
+endb||End panel, base cabinet|||
+endw||End panel, wall cabinet|||
+endf||Tall side panel by the refrigerator|||
+islback|*|Island back and end panels|lin ft||Per foot of island. The boxes are counted as base cabinets.
+crown||Crown molding on cabinets|lin ft||
+stack||Second row of small cabinets to the ceiling|lin ft||
+rail||Light rail under wall cabinets|lin ft||
+kick||Toe kick|lin ft||`,
+bath: `
+van|*|Vanity cabinet|24 30 36 42 48 60 72 84||No top, sink or faucet. Floating, on legs or a plain cabinet: the line sets the level.
+linen||Tall linen cabinet|18||About 7 feet tall.`
+};
+var KIND = {};
+function mk(k, w, h) { var K = KIND[k]; return { id: 'c.' + k + (w ? '.' + w : '') + (h ? 'x' + h : ''), room: K.room, cab: k, w: w, h: h, big: K.big, n: K.n + (w ? ', ' + w + '″ wide' : '') + (h ? ', ' + h + '″ tall' : ''), kind: K.n, unit: K.unit, lv: LINE, note: K.note }; }
+function cabs(room) { var out = [];
+  (CABS[room] || '').trim().split('\n').filter(Boolean).forEach(function (l) { var a = l.split('|'), lf = a[3] === 'lin ft', ws = lf || !a[3].trim() ? [0] : a[3].split(' ').map(Number), hs = a[4] ? a[4].split(' ').map(Number) : [0];
+    KIND[a[0]] = { room: room, big: a[1] === '*', n: a[2], unit: lf ? 'lin ft' : 'each', note: (a[5] || '').trim(), ws: ws[0] ? ws : null, hs: hs[0] ? hs : null };
+    hs.forEach(function (h) { ws.forEach(function (w) { out.push(mk(a[0], w, h)); }); }); });
+  return out; }
+/* a size that is not on the list (a 40 inch base in somebody's design) is still a product of its own: same kind, its own id, no price until typed */
+function get(id) { id = String(id || ''); if (Object.prototype.hasOwnProperty.call(BY, id)) return BY[id]; var m = /^c\.([a-z]+)\.(\d{1,3})(?:x(\d{1,3}))?$/.exec(id), K = m && Object.prototype.hasOwnProperty.call(KIND, m[1]) && KIND[m[1]];
+  if (!K || !K.ws || !!K.hs !== !!m[3] || +m[2] < 3 || +m[2] > 144 || m[3] && (+m[3] < 6 || +m[3] > 120)) return null; var r = mk(m[1], +m[2], +m[3] || 0); if (r.id !== id) return null; r.extra = true; return r; }
+var ROWS = []; ROOMS.forEach(function (r) { ROWS = ROWS.concat(cabs(r[0])); T[r[0]].trim().split('\n').forEach(function (l) { var a = l.split('|'); ROWS.push({ id: a[0], room: r[0], big: a[1] === '*', n: a[2], unit: a[3], lv: { g: a[4], b: a[5], x: a[6] }, note: a[7] || '' }); }); });
 var BY = {}; ROWS.forEach(function (r) { BY[r.id] = r; });
-return { ROOMS: ROOMS, ROWS: ROWS, BY: BY, LEVELS: [['g', 'Good'], ['b', 'Better'], ['x', 'Best']], UNITS: ['each', 'sq ft', 'lin ft', 'set'] };
+return { ROOMS: ROOMS, ROWS: ROWS, BY: BY, get: get, KIND: KIND, LINE: LINE, LEVELS: [['g', 'Good'], ['b', 'Better'], ['x', 'Best']], UNITS: ['each', 'sq ft', 'lin ft', 'set'] };
 });
