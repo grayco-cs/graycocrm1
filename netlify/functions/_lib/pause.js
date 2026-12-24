@@ -162,7 +162,7 @@ function insurerOnly(mail){
 }
 /* patch PERSONWALL: an automatic customer message the limit stopped waits for the next day (_lib/custquiet.js), so it is neither lost nor "sent" */
 async function waitTurn(url, o, lk, w){
-  let h = null; try { const at = w.fake && w.fake.headers && w.fake.headers.get ? s(w.fake.headers.get('x-gc-retry-at')) : ''; h = await require('./custquiet.js').holdStopped(url, o, at); } catch (e) { h = null; }
+  let h = null; try { const at = w.fake && w.fake.headers && w.fake.headers.get ? s(w.fake.headers.get('x-gc-retry-at')) : ''; h = await require('./custquiet.js').holdStopped(url, o, at, !!w.wait); } catch (e) { h = null; }
   if (h) await logSend(lk, o, h.ok ? (w.wait ? 'waits: automatic messages are stopped' : 'waits: daily limit reached') : 'not sent, daily limit reached', h);
   return h;
 }

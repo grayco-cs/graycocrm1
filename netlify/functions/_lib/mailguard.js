@@ -597,6 +597,22 @@ async function wall(lk, o, info){
   return null;
 }
 async function wallFailed(lk, o, info){ try { for (const a of outAddrs(lk, o)) { const k = wallKey(lk, o, a); await wallHit('w:cf:86400' + k, 86400); await wallHit('w:cf:120' + k, 120); } } catch (e) {} }
+/* PERSONWALL: who got nothing while automatic messages were stopped → ONE office To-Do per day with who, when and the first words (no push, no e-mail) */
+async function stoppedList(day, rows){
+  const L = list(rows).map(x => '• ' + new Date(Date.parse(x.at)).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' · ' + (list(x.to).join(', ') || s(x.to)).slice(0, 80) + ' · ' + s(x.words).split('\n')[0].slice(0, 70)); if (!L.length) return true;
+  const id = 'cust_stopped_' + day, now = new Date().toISOString(), C = require('../portal.js')._core, head = 'Automatic messages were stopped, so these did not go and will not go late by themselves. Look at each one: call, or send it yourself if it is still needed.';
+  const w = await C.kvListUpdate('gc_office_tasks', l => { const i = l.findIndex(x => s(x && x.id) === id), was = i > -1 && !l[i].done ? l[i] : null, had = was ? s(was.note).split('\n').slice(1) : [], all = had.concat(L.filter(x => had.indexOf(x) < 0)), note = [head].concat(all.slice(0, 150)).join('\n') + (all.length > 150 ? '\n… and ' + (all.length - 150) + ' more: Sent by the CRM' : '');
+    const it = Object.assign({ addedBy: 'Customer portal', addedAt: now, kind: 'cust_missed' }, was || {}, { id: was || i < 0 ? id : id + '_' + D.now().toString(36), label: '📨 ' + all.length + ' customer message' + (all.length === 1 ? '' : 's') + ' did not go: please look', note: note, updatedAt: now, done: false });
+    return { list: was ? l.map(x => x === was ? it : x) : l.concat([it]), check: l2 => l2.some(x => s(x && x.id) === it.id && s(x.note) === note) }; });
+  return !!(w && w.ok);
+}
+/* r328 and before switched an automation off when the limit per person was met: those marks go, and what they swallowed ("skipped: guard") is listed once */
+async function oldMarks(S){
+  const A = obj(S.autoPaused), ks = Object.keys(A).filter(k => /per-address cap/.test(s(A[k].why))); if (!ks.length) return 0;
+  const from = ks.map(k => s(A[k].at)).sort()[0], rows = (await require('./mailidx.js').crmRows()).filter(x => x && s(x.at) >= from && /^skipped: guard \((automation paused|per-address cap)\)/.test(s(x.status)));
+  if (!(await stoppedList(chicago(D.now()).day, rows.map(x => ({ at: x.at, to: list(x.to).length ? x.to : s(x.subject).replace(/^Text to /, ''), words: list(x.to).length ? x.subject : x.snippet }))))) return 0;   /* not saved: next hour */
+  await setState(o => { o.autoPaused = obj(o.autoPaused); ks.forEach(k => { delete o.autoPaused[k]; }); }); return rows.length;
+}
 /* mail-events.js: a bounce / complaint storm pauses automatic sends */
 async function onDelivery(evt){
   const t = low(evt && evt.type); if (!/bounced|complained/.test(t)) return null;
@@ -604,7 +620,7 @@ async function onDelivery(evt){
   const n = await D.hit('ob', 3600);
   if (n > st.out.bounceHour) {
     let first = false; await setState(x => { first = false; if (x.outPaused) return undefined; first = true; x.outPaused = { at: new Date(D.now()).toISOString(), why: n + ' bounces / complaints in one hour' }; });
-    if (first) { try { await require('../portal.js')._core.officeTodo('auto_stopped_' + chicago(D.now()).day, '⏸ Automatic messages to customers and subs are stopped', 'Too many e-mails came back in one hour. Customer messages wait up to 3 days, then the office gets a To-Do for each. An Admin looks at ⚙ Admin → 🛡 Security and presses Resume.', { kind: 'cust_missed' }); } catch (e) {} }   /* PERSONWALL: seen the same hour, not only in the 7 AM summary (no push, no e-mail) */
+    if (first) { try { await require('../portal.js')._core.officeTodo('auto_stopped_' + chicago(D.now()).day, '⏸ Automatic messages to customers and subs are stopped', 'Too many e-mails came back in one hour. Customer messages wait one day; older ones come here as a list and never go late. An Admin looks at ⚙ Admin → 🛡 Security and presses Resume.', { kind: 'cust_missed' }); } catch (e) {} }   /* PERSONWALL: seen the same hour, not only in the 7 AM summary (no push, no e-mail) */
     await incident('bounce-storm', 'all', 'Bounce storm — automatic sends paused until an Admin resumes them', 'critical');
     return { paused: true };
   }
@@ -621,6 +637,7 @@ function digestHtml(incs, blk, held){
 async function tick(opts){
   opts = opts || {};
   const now = opts.now == null ? D.now() : opts.now, c = chicago(now), st = await settings(true), S = await state(true), out = { ok: true };
+  try { const om = await oldMarks(S); if (om) out.oldMarks = om; } catch (e) { out.oldMarksError = s(e && e.message).slice(0, 120); }
   const incs = list((await D.read(KEYS.inc)).v), b = obj((await D.read(KEYS.blocks)).v), q = list((await D.read(KEYS.q)).v);
   const nBlk = Object.keys(b).filter(k => !/^_lifted_/.test(k)).length, held = q.filter(x => x.status === 'held').length;
   if (c.hour === st.alerts.digestHour && S.lastDigest !== c.day) {
@@ -753,5 +770,5 @@ async function unlockFinish(email, code, ip){
 }
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
-module.exports = { codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
+module.exports = { stoppedList, codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
   pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, asked, isAsked, ASK_DAY, sbKey, request, noteStaff, staffPressed, seen, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };

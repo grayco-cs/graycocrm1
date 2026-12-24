@@ -267,7 +267,7 @@ async function hold(c, extra){
   const wait = extra && extra.at ? +extra.at : quietFor(c, t) ? (rule === 'post' ? nextPost(t) : nextRelease(t)) : 0;
   const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined, media: c.kind === 'sms' && Array.isArray(c.media) && c.media.length ? c.media.slice(0, 3) : undefined,
     payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(Math.max(wait, Date.parse(s(meta.holdUntil)) || 0) || nextRelease(t)), status: 'held', tries: 0, meta: meta,   /* patch PHONETEXT: holdUntil (never before 7 AM Central) */
-    rule: rule, auto: au || undefined, autoKind: ak ? s(ak.kind) : undefined, expiresAt: ak && isFinite(ak.expiresAt) ? iso(ak.expiresAt) : s(meta.expiresAt) || undefined, who: whoOf(c, meta), key: keyOf(meta) || undefined, why: extra && extra.why ? s(extra.why) : undefined };
+    rule: rule, auto: au || undefined, autoKind: ak ? s(ak.kind) : undefined, expiresAt: ak && isFinite(ak.expiresAt) ? iso(ak.expiresAt) : s(meta.expiresAt) || undefined, who: whoOf(c, meta), key: keyOf(meta) || undefined, why: extra && extra.why ? s(extra.why) : undefined, stopped: extra && extra.stopped ? iso(t) : undefined };
   await cas(st => { st.items.push(item); return true; });
   return { id: item.id, releaseAt: item.releaseAt };
 }
@@ -299,9 +299,9 @@ async function guard(url, opts){
 }
 /* PERSONWALL: the limit per person (or a stop by the guard) met an automatic customer message → it waits for its next turn instead of being lost.
    Never: a sub's, staff, one that comes from the queue already (that one is kept there), what nobody marked as automatic (its sender hears "not sent") */
-async function holdStopped(url, opts, at){
+async function holdStopped(url, opts, at, stopped){
   const m = (ctx() || {}).meta || {}, c = classify(url, opts); if (!c || off() || subCtx() || m.own || tag() === 'release' || tag() === 'override' || !(autoKind() || isAuto())) return null;
-  return holdIt(c, { at: Date.parse(at) || nextRelease(now()), why: 'limit' });
+  return holdIt(c, { at: Date.parse(at) || nextRelease(now()), why: 'limit', stopped: stopped });
 }
 async function holdIt(c, ex){
   try {
@@ -491,8 +491,10 @@ function innerOf(h){ h = s(h); const m = /<tr><td style="padding:22px 24px;[^"]*
 function groupItem(l){
   if (l.length < 2) return l[0];
   const esc = v => s(v).replace(/[&<>"]/g, k => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[k])), P = l[0].payload, files = [].concat.apply([], l.map(x => arr(x.payload.attachments)));
+  /* the same project manager on every job: name and numbers once, at the end */
+  const SIG = /<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 0;border-top:1px solid #E5E0D3;[\s\S]*?<\/table>/g, body = l.map(x => innerOf(x.payload.html)), sigs = body.map(b => (b.match(SIG) || []).join('')), one = sigs[0] && sigs.every(v => v === sigs[0]) ? sigs[0] : '';
   const html = '<p>To keep your inbox light, here are ' + l.length + ' updates from GrayCo in one e-mail:</p><ol style="padding-left:20px">' + l.map(x => '<li>' + esc(x.payload.subject) + '</li>').join('') + '</ol>'
-    + l.map((x, i) => '<div style="border-top:2px solid #D4A017;margin-top:22px;padding-top:12px"><p style="font-size:17px;font-weight:bold;margin:0 0 8px">' + (i + 1) + '. ' + esc(x.payload.subject) + '</p>' + innerOf(x.payload.html) + '</div>').join('');
+    + l.map((x, i) => '<div style="border-top:2px solid #D4A017;margin-top:22px;padding-top:12px"><p style="font-size:17px;font-weight:bold;margin:0 0 8px">' + (i + 1) + '. ' + esc(x.payload.subject) + '</p>' + (one ? body[i].replace(SIG, '') : body[i]) + '</div>').join('') + (one ? '<div style="border-top:2px solid #D4A017;margin-top:22px">' + one + '</div>' : '');
   return Object.assign({}, l[0], { payload: Object.assign({}, P, { subject: l.length + ' updates from GrayCo', html: require('./brand.js').shell(html, { sender: false }), text: undefined, attachments: files.length ? files : undefined }) });
 }
 let sender = sendItem;
@@ -513,7 +515,7 @@ async function sendClaimed(claimed, how, together){   /* together: these go as O
     const all = x.all || [x];
     await cas(st => { let hit = false; all.forEach(x1 => {
       const y = st.items.find(z => z.id === x1.id); if (!y || y.claim !== x1.claim) return; hit = true;
-      if (r.capped) { y.status = 'held'; y.releaseAt = r.retryAt || iso(nextRelease(now())); y.error = s(r.error); delete y.claim; return; }   /* the limit per person: it waits for the next day, never lost, never "sent" */
+      if (r.capped) { y.status = 'held'; y.releaseAt = r.retryAt || iso(nextRelease(now())); y.error = s(r.error); if (/stopped in Security/.test(y.error)) { y.stopped = y.stopped || iso(now()); y.releaseAt = iso(now() + 3600e3); } delete y.claim; return; }   /* the limit per person: it waits for the next day, never lost, never "sent" */
       y.tries = (y.tries || 0) + 1;
       if (r.ok) { y.status = r.paused ? 'skipped' : 'sent'; y.doneAt = iso(now()); y.how = how; if (r.paused) y.error = 'not sent (data-entry mode / before go-live)'; }
       else if (r.retry && y.tries < MAX_TRIES) { y.status = 'held'; y.error = s(r.error || r.status); }
@@ -528,10 +530,12 @@ async function sendClaimed(claimed, how, together){   /* together: these go as O
    Idempotent: a claimed item is never taken twice; a second run at once finds no slot. */
 function ruleIt(x){ return x.rule || (x.meta && x.meta.manual ? 'post' : 'cust'); }
 function prio(x){ const k = s(x.key || x.autoKind); return /appt/.test(k) ? 0 : !x.auto ? 1 : 2; }
-let staleFn = null, dropFn = null;
+let staleFn = null, dropFn = null, stopFn = null;
+/* PERSONWALL: an automatic message that met a stop in Security and is older than a day never goes late: the office gets them as ONE list */
+function stoppedOld(x, t){ return !!(x.stopped && (x.auto || x.autoKind) && t - Date.parse(x.heldAt || 0) > 24 * 3600e3); }
 async function staleWhy(x, t){
   if (x.expiresAt && Date.parse(x.expiresAt) <= t) return 'its time passed';
-  if (x.auto && t - Date.parse(x.heldAt || 0) > DROP_MS) return 'it waited more than 3 days';
+  if ((x.auto || x.why === 'limit') && t - Date.parse(x.heldAt || 0) > DROP_MS) return 'it waited more than 3 days';
   try { return s(await (staleFn || require('./custstale.js').why)(x, t)); } catch (e) { return '?'; }   /* unreadable: keep it, not sent */
 }
 async function release(opts){
@@ -539,19 +543,21 @@ async function release(opts){
   const t = now(), out = { ok: true, sent: 0, failed: 0, items: [], dropped: [], notices: false };
   if (postQuiet(t) && !opts.force) return { ok: true, quiet: true, sent: 0, releaseAt: iso(nextRelease(t)) };
   const claim = 'r' + t.toString(36) + Math.random().toString(36).slice(2, 6), closed = quiet(t) && !opts.force;
-  let claimed = [], late = [];
+  let claimed = [], late = [], halted = [];
   await cas(st => {
-    let ch = false, np = 0; late = []; out.notices = false;   /* a retried attempt starts clean */
+    let ch = false, np = 0; late = []; halted = []; out.notices = false;   /* a retried attempt starts clean */
     st.items.forEach(x => {
       if (x.status === 'sending' && t - Date.parse(x.claimAt || 0) > STALE_MS) { x.status = 'failed'; x.error = 'stopped while sending — not sent again (check by hand)'; x.doneAt = iso(t); delete x.claim; ch = true; }
       if (x.status === 'mass' && t - Date.parse(x.heldAt || 0) > DROP_MS) { x.status = 'skipped'; x.error = 'nobody approved it in 3 days'; x.doneAt = iso(t); ch = true; }   /* NOMASS */
-      if (x.status === 'held' && ruleIt(x) === 'cust' && ((x.auto && t - Date.parse(x.heldAt || 0) > DROP_MS) || (x.expiresAt && Date.parse(x.expiresAt) <= t))) { x.status = 'skipped'; x.dropped = true; x.error = x.expiresAt && Date.parse(x.expiresAt) <= t ? 'its time passed' : 'it waited more than 3 days'; x.doneAt = iso(t); late.push(JSON.parse(JSON.stringify(x))); ch = true; }   /* never late */
+      if (x.status === 'held' && ruleIt(x) === 'cust' && stoppedOld(x, t)) { x.status = 'skipped'; x.dropped = true; x.error = 'automatic messages were stopped in Security for more than a day'; x.doneAt = iso(t); halted.push(JSON.parse(JSON.stringify(x))); ch = true; }
+      if (x.status === 'held' && ruleIt(x) === 'cust' && (((x.auto || x.why === 'limit') && t - Date.parse(x.heldAt || 0) > DROP_MS) || (x.expiresAt && Date.parse(x.expiresAt) <= t))) { x.status = 'skipped'; x.dropped = true; x.error = x.expiresAt && Date.parse(x.expiresAt) <= t ? 'its time passed' : 'it waited more than 3 days'; x.doneAt = iso(t); late.push(JSON.parse(JSON.stringify(x))); ch = true; }   /* never late */
       if (x.status === 'held' && ruleIt(x) === 'post' && Date.parse(x.releaseAt || 0) <= t && ++np <= POST_RUN) { x.status = 'sending'; x.claim = claim; x.claimAt = iso(t); ch = true; }
     });
     if (st.notices && !closed) { out.notices = true; delete st.notices; ch = true; }
     claimed = st.items.filter(x => x.claim === claim).map(x => JSON.parse(JSON.stringify(x)));
     return ch;
   });
+  if (halted.length) { halted.forEach(x => out.dropped.push({ id: x.id, why: x.error })); if (stopFn) { try { await stopFn(halted); } catch (e) {} } }
   for (const x of late) { out.dropped.push({ id: x.id, why: x.error }); if (dropFn) { try { await dropFn(x, x.error); } catch (e) {} } }
   { const go = []; for (const x of claimed) { const w = await massAgain(x); if (!w) go.push(x); else if (w === 'wait') await cas(st => { unclaim(st, x.id); return true; }); } claimed = go; }   /* NOMASS */
   let res = await sendClaimed(claimed, 'release');
@@ -615,4 +621,4 @@ module.exports = { holdStopped, massClass, mass, massApprove, massReject, massSw
     return { read: async () => row ? { exists: true, v: JSON.parse(JSON.stringify(row.v)), at: row.at } : { exists: false, v: null, at: '' },
       write: async (cur, v) => { if ((row ? row.at : '') !== cur.at) return false; row = { v: JSON.parse(JSON.stringify(v)), at: 't' + (++n) }; return true; }, peek: () => row && row.v };
   }, sendItem, dbStore },
-  setAfterSend: f => { afterSend = f || null; }, setOnDrop: f => { dropFn = f || null; } };
+  setAfterSend: f => { afterSend = f || null; }, setOnDrop: f => { dropFn = f || null; }, setOnStopped: f => { stopFn = f || null; } };
