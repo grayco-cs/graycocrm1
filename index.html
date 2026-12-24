@@ -177426,7 +177426,8 @@ var CSS = [
 '.gcbb-owed div b{display:block;font:800 19px/1.2 Archivo,sans-serif;overflow-wrap:anywhere}',
 '.gcbb-steps{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px;max-width:100%}',
 '.gcbb-step{flex:1 0 auto;min-height:38px;padding:0 10px;border:0;border-radius:8px;background:#E8E9F1;color:var(--muted);font-size:13px;font-weight:700;white-space:nowrap}',
-'.gcbb-step.done{background:#DCD8F5;color:var(--brand)}.gcbb-step.on{background:var(--brand);color:#fff}',
+'.gcbb-step.done{background:#DCF3E4;color:#166534}.gcbb-step.on{background:#166534;color:#fff}',   /* patch CLAIMMSGS: the steps are green, no navy */
+'@media (max-width:760px){html:has(.gcbb) #_gcHelpWelcome[data-gc-welcome-folded]{display:none!important}}',   /* the folded "Start here" lay on the logo and the claim number */
 '.gcbb-tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;border-bottom:2px solid var(--line);max-width:100%}',
 '.gcbb-tabs::-webkit-scrollbar{display:none}',
 '.gcbb-tab{flex-shrink:0;min-height:44px;padding:0 14px;border:0;background:none;font-weight:700;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-2px;white-space:nowrap}',
@@ -297601,6 +297602,7 @@ function watch(o, id, n){
   if (!o.ov.isConnected || n > 60) { free(o); return; } var b = arr(W._gcClaims.outbox()).filter(function(z){ return z && z.id === id; })[0], st = s(b && b.status); if (st !== 'queued' && st !== 'sending') free(o); repaint();
   if (st === 'sent') { loadClaim(o); loadN(true); return; } if (!b || st === 'approval' || st === 'denied') return; later(function(){ watch(o, id, n + 1); }, 1000);
 }
+function okIsMine(x){ try { return !!W._gcClaims.approvals.roles(x.claim.id).pm; } catch (e) { return false; } }   /* the PM of the claim: his Send is the OK. Everybody else's waits for the PM (the claims' own rule, approveGroup) */
 function carOff(x){ try { var st = W._gcClaims.settings(), sy = (x.claim || {}).sync || {}; return !((st.programs || {}).email || {}).on || sy.email === false; } catch (e) { return false; } }
 function sideList(o){ return o.x.claim ? carriers(o.x) : []; }
 function setSide(o, p){ var l = sideList(o).filter(function(z){ return z.p === p; }); if (p === 'cust') o.side = ''; else if (l.length) o.side = l[0].mail; else { l = sideList(o); o.side = l.length ? l[0].mail : ''; } }
@@ -297708,7 +297710,7 @@ function paintBox(o){
   var to = el(o, '[data-mo-to]'), bar = el(o, '.gctx-bar'), ml = el(o, '[data-mo-mail]'), tm = el(o, '[data-mo-team]');
   bar.hidden = w !== 'text' || (!!no && !no[2]); ml.hidden = w !== 'email' || (!!no && !no[2]); tm.hidden = w !== 'team' || !!no; to.hidden = !(w === 'team' || w === 'portal') || !!no;
   var ws = el(o, '[data-mo-who]'), car = x.claim ? carriers(x) : [], cr = !!x.claim && w === 'email' && !!o.side; if (ws) { ws.hidden = !(x.claim && w === 'email' && car.length); if (cr) ml.hidden = true;
-    var oh = '<option value="">Customer: ' + esc(x.name) + '</option>' + car.map(function(z){ return '<option value="' + esc(z.mail) + '">' + esc(z.what + ': ' + (z.name !== z.what ? z.name + ', ' : '') + z.mail) + '</option>'; }).join(''), sl = ws.querySelector('select'); if (sl.__h !== oh) { sl.innerHTML = oh; sl.__h = oh; } if (sl.value !== s(o.side)) sl.value = s(o.side); ws.querySelector('small').textContent = o.side ? 'From claims@. It goes out after the OK, as every message to a carrier.' : ''; }
+    var oh = '<option value="">Customer: ' + esc(x.name) + '</option>' + car.map(function(z){ return '<option value="' + esc(z.mail) + '">' + esc(z.what + ': ' + (z.name !== z.what ? z.name + ', ' : '') + z.mail) + '</option>'; }).join(''), sl = ws.querySelector('select'); if (sl.__h !== oh) { sl.innerHTML = oh; sl.__h = oh; } if (sl.value !== s(o.side)) sl.value = s(o.side); ws.querySelector('small').textContent = o.side ? 'From claims@. ' + (okIsMine(x) ? 'It goes out when you press Send.' : 'It goes out after the PM\'s OK in Approvals.') : ''; }
   el(o, '.mo-clip').hidden = cr;
   var h = w === 'team' ? '👥 <b>To: the GrayCo team.</b> The customer never sees this.' : x.kind === 'sub' ? 'To: <b>' + esc(x.name) + '</b>, in their portal, on ' + (arr(x.jobs).length > 1 ? '<select data-mo-job aria-label="Job">' + x.jobs.map(function(p){ return '<option value="' + esc(p.id) + '"' + (o.job === p.id ? ' selected' : '') + '>' + esc(jobTag(p)) + '</option>'; }).join('') + '</select>' : esc(jobTag(arr(x.jobs)[0] || {}))) : 'To: <b>' + esc(x.name) + '</b>, in the customer portal';
   if (to.__h !== h) { to.innerHTML = h; to.__h = h; }

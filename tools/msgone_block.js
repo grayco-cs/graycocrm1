@@ -318,6 +318,7 @@ function watch(o, id, n){
   if (!o.ov.isConnected || n > 60) { free(o); return; } var b = arr(W._gcClaims.outbox()).filter(function(z){ return z && z.id === id; })[0], st = s(b && b.status); if (st !== 'queued' && st !== 'sending') free(o); repaint();
   if (st === 'sent') { loadClaim(o); loadN(true); return; } if (!b || st === 'approval' || st === 'denied') return; later(function(){ watch(o, id, n + 1); }, 1000);
 }
+function okIsMine(x){ try { return !!W._gcClaims.approvals.roles(x.claim.id).pm; } catch (e) { return false; } }   /* the PM of the claim: his Send is the OK. Everybody else's waits for the PM (the claims' own rule, approveGroup) */
 function carOff(x){ try { var st = W._gcClaims.settings(), sy = (x.claim || {}).sync || {}; return !((st.programs || {}).email || {}).on || sy.email === false; } catch (e) { return false; } }
 function sideList(o){ return o.x.claim ? carriers(o.x) : []; }
 function setSide(o, p){ var l = sideList(o).filter(function(z){ return z.p === p; }); if (p === 'cust') o.side = ''; else if (l.length) o.side = l[0].mail; else { l = sideList(o); o.side = l.length ? l[0].mail : ''; } }
@@ -425,7 +426,7 @@ function paintBox(o){
   var to = el(o, '[data-mo-to]'), bar = el(o, '.gctx-bar'), ml = el(o, '[data-mo-mail]'), tm = el(o, '[data-mo-team]');
   bar.hidden = w !== 'text' || (!!no && !no[2]); ml.hidden = w !== 'email' || (!!no && !no[2]); tm.hidden = w !== 'team' || !!no; to.hidden = !(w === 'team' || w === 'portal') || !!no;
   var ws = el(o, '[data-mo-who]'), car = x.claim ? carriers(x) : [], cr = !!x.claim && w === 'email' && !!o.side; if (ws) { ws.hidden = !(x.claim && w === 'email' && car.length); if (cr) ml.hidden = true;
-    var oh = '<option value="">Customer: ' + esc(x.name) + '</option>' + car.map(function(z){ return '<option value="' + esc(z.mail) + '">' + esc(z.what + ': ' + (z.name !== z.what ? z.name + ', ' : '') + z.mail) + '</option>'; }).join(''), sl = ws.querySelector('select'); if (sl.__h !== oh) { sl.innerHTML = oh; sl.__h = oh; } if (sl.value !== s(o.side)) sl.value = s(o.side); ws.querySelector('small').textContent = o.side ? 'From claims@. It goes out after the OK, as every message to a carrier.' : ''; }
+    var oh = '<option value="">Customer: ' + esc(x.name) + '</option>' + car.map(function(z){ return '<option value="' + esc(z.mail) + '">' + esc(z.what + ': ' + (z.name !== z.what ? z.name + ', ' : '') + z.mail) + '</option>'; }).join(''), sl = ws.querySelector('select'); if (sl.__h !== oh) { sl.innerHTML = oh; sl.__h = oh; } if (sl.value !== s(o.side)) sl.value = s(o.side); ws.querySelector('small').textContent = o.side ? 'From claims@. ' + (okIsMine(x) ? 'It goes out when you press Send.' : 'It goes out after the PM\'s OK in Approvals.') : ''; }
   el(o, '.mo-clip').hidden = cr;
   var h = w === 'team' ? '👥 <b>To: the GrayCo team.</b> The customer never sees this.' : x.kind === 'sub' ? 'To: <b>' + esc(x.name) + '</b>, in their portal, on ' + (arr(x.jobs).length > 1 ? '<select data-mo-job aria-label="Job">' + x.jobs.map(function(p){ return '<option value="' + esc(p.id) + '"' + (o.job === p.id ? ' selected' : '') + '>' + esc(jobTag(p)) + '</option>'; }).join('') + '</select>' : esc(jobTag(arr(x.jobs)[0] || {}))) : 'To: <b>' + esc(x.name) + '</b>, in the customer portal';
   if (to.__h !== h) { to.innerHTML = h; to.__h = h; }

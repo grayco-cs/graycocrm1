@@ -28,6 +28,9 @@ ed("""data-a="ins4open" data-v="' + esc(r.id) + '">Open</button>' : '<button cla
 ed("""aria-label="Stage of ' + esc(claimTitle(c)) + '">' + opts + '</select></label></div>';""", """aria-label="Stage of ' + esc(claimTitle(c)) + '">' + opts + '</select></label>' + """ + BTN % ", 'ins4-btn mo-lb'" + """ + '</div>';   /* patch CLAIMMSGS */""")
 ed("var n = { id: uid('N'), at: nowIso(), by: myName(), text: text, internal: !!opt.internal, sendTo: opt.sendTo || null };\n  return mutate(id, function(c){ c.notes = arr(c.notes).concat([n]); })",
    "var n = { id: s(opt.id) || uid('N'), at: nowIso(), by: myName(), text: text, internal: !!opt.internal, sendTo: opt.sendTo || null };\n  return mutate(id, function(c){ c.notes = arr(c.notes).filter(function(x){ return !(opt.id && x && x.id === n.id); }).concat([n]); })")   # an answer's own number: tried again = the same note, not a second one
+ed(""".gcbb-step.done{background:#DCD8F5;color:var(--brand)}.gcbb-step.on{background:var(--brand);color:#fff}',""",
+   """.gcbb-step.done{background:#DCF3E4;color:#166534}.gcbb-step.on{background:#166534;color:#fff}',   /* patch CLAIMMSGS: the steps are green, no navy */
+'@media (max-width:760px){html:has(.gcbb) #_gcHelpWelcome[data-gc-welcome-folded]{display:none!important}}',   /* the folded "Start here" lay on the logo and the claim number */""")
 b = open(os.path.join(here, 'msgone_block.js'), encoding='utf-8', newline='').read().strip(); head = '<script id="gc-patch-msgone">'; i = t.find(head)
 if i < 0: sys.exit('CLAIMMSGS: gc-patch-msgone not found')
 i += len(head); e = t.find('</script>', i)
