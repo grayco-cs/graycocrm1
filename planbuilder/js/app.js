@@ -169,7 +169,8 @@ const app = {
   restore(json) {
     const lvId = this.level && this.level.id;
     const keepLayers = this.project && this.project.settings ? this.project.settings.layers3d : undefined;   // the layer view is not undone
-    this.project = normalize(JSON.parse(json));
+    const keepLog = this.project && this.project.missLog;
+    this.project = normalize(JSON.parse(json)); if (keepLog) this.project.missLog = keepLog;   // who went on with lines missing: never undone (patch WALLSTOP2)
     if (keepLayers) this.project.settings.layers3d = keepLayers; else delete this.project.settings.layers3d;
     this.lastSaved = JSON.stringify(this.project);
     this.level = this.project.levels.find(l => l.id === lvId) || this.project.levels[0];
@@ -209,15 +210,23 @@ const app = {
   offerSent() {
     setTimeout(() => $('#modal').hidden && this.toast('Sent this job off?', 10000, { label: '✅ Done – save & remove', run: () => this.saveAndClose() }), 800);
   },
-  /* patch WALLSTOP2: before a customer's page or a bid scope leaves with lines missing, the staff member (never the customer) hears which.
-     true = go on; "Measure now" opens the estimate, where the floors to check are listed. */
-  async missingOk(t, go) {
-    const w = waitNames(t), key = this.project.id + '|' + w.n + '|' + w.names.join(); if (!w.n || this._missOk === key) return true;   // asked once: never again with the customer beside you
-    const y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} missing here: ${w.names.join(', ')}`, { ok: go || 'Send anyway', cancel: 'Measure now', danger: true });
-    if (y) this._missOk = key;
-    if (!y && this.customer) { if (await ask('Leave customer view and show prices again?', { ok: 'Show prices' })) this.setCustomer(false, 'asked'); else return false; }
-    if (!y) await this.setView('estimate');
-    return y;
+  /* patch WALLSTOP2: before a customer's page, a print or a bid scope leaves, the staff member hears which lines are not measured. Always on the
+     staff screen: in a meeting the customer looks at the customer view, so there it is never asked and not a word is said.
+     how: 'open' (the customer view) | 'print' (from the staff screen: the lines are on it, marked) | 'send' (a bid scope). true = go on. */
+  async missingOk(t, how) {
+    if (LOOK) return true;
+    const w = waitNames(t), P = this.project, key = P.id + '|' + w.n + '|' + w.names.join(); if (!w.n) return true;
+    if (this.customer) { if (this._missOk === key) return true; this.toast('Please do this from the staff view.'); return false; }
+    const none = how !== 'print' && !t.groups.some(g => g.lines.some(l => !waits(l)));
+    let y;
+    if (none) y = !(await ask(`Nothing is measured yet, so this ${how === 'send' ? 'scope' : 'page'} would be empty.`, { ok: 'Measure now', cancel: 'Close' })) ? null : false;
+    else y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} ${how === 'print' ? 'marked "not proven" on this print' : 'missing here'}: ${w.names.join(', ')}`, { ok: { open: 'Open anyway', print: 'Print anyway' }[how] || 'Send anyway', cancel: 'Measure now', danger: true });
+    if (y === null) return false;
+    if (!y) { await this.setView('estimate'); const e = $('[data-walls]'); if (e) e.scrollIntoView({ block: 'center' }); return false; }
+    if (how === 'open') this._missOk = key;
+    P.missLog = (P.missLog || []).concat({ at: new Date().toISOString(), by: this.who ? this.who() : '', how: { open: 'opened the customer view', print: 'printed' }[how] || 'sent the bid scope', n: w.n, names: w.names }).slice(-40);   // staff only: also kept on the job's estimate (ebsync.js)
+    this.lastSaved = JSON.stringify(P); P.dirty = true; this.save();
+    return true;
   },
   // Offered after a save / print / export: take this job out of the browser.
   offerRemove(msg) {
@@ -347,7 +356,7 @@ const app = {
     try { $('#v-present').classList.toggle('on', localStorage.getItem('pb.present') === '1'); } catch (e) { /* storage blocked */ }
     $$('#phase-seg button').forEach(b => b.addEventListener('click', () => this.setPhase(b.dataset.phase)));
     $('#btn-rend').addEventListener('click', () => this.showRenditions());
-    $('#btn-customer').addEventListener('click', async () => { if (this.customer || await this.missingOk(this.takeoffNow(), 'Show anyway')) this.setCustomer(!this.customer); });
+    $('#btn-customer').addEventListener('click', async () => { if (this.customer || await this.missingOk(this.takeoffNow(), 'open')) this.setCustomer(!this.customer); });
     $('#v-phase').addEventListener('change', e => { const v = this.ensure3D(); v.opts.phaseView = e.target.value; v.rebuild(); });
     $('#v-new').addEventListener('change', e => { const v = this.ensure3D(); v.opts.highlightNew = e.target.checked; v.rebuild(); });
     $('#v-dmg').addEventListener('change', e => { const v = this.ensure3D(); v.opts.damage = e.target.checked; v.rebuild(); });
@@ -981,6 +990,7 @@ const app = {
       h('div', {}, h('b', {}, nsw ? '—' : fmtFtIn(sm.extWallLF)), h('span', {}, 'Outside walls')),
       h('div', {}, h('b', {}, nsw ? '—' : String(sm.openings)), h('span', {}, 'Doors & windows')),
       h('div', {}, h('b', {}, money0(t.totals.grand)), h('span', {}, 'Total'))));
+    if ((P.missLog || []).length) wrap.append(h('div', { class: 'sub', 'data-misslog': '1', style: 'color:var(--muted);margin-top:8px' }, 'Staff note: ' + P.missLog.slice(-3).reverse().map(x => `${x.by || 'Someone'} ${x.how} on ${new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} with ${x.n} line${x.n === 1 ? '' : 's'} not measured: ${(x.names || []).join(', ')}`).join('. ') + '.'));   // patch WALLSTOP2
     // patch WALLSTOP: a floor whose walls were not read for sure (no wall amounts), or one read before that check
     const okWalls = (L, why) => this.okWalls([L.id], why);
     const hd = t.held.filter(x => !(t.wallsNotSure || []).concat(t.wallsUnchecked || []).some(y => y.id === x.id));   // patch WALLSTOP2
@@ -1296,7 +1306,7 @@ const app = {
       if (kind === 'png') { const a = document.createElement('a'); a.href = await brandStamp(v.screenshot()); a.download = base + '-3d.png'; a.click(); }
       else { const blob = await v.exportGLB(); store.download(base + '.glb', blob); }
     } else if (kind === 'print') {
-      if (this.customer && !(await this.missingOk(this.takeoffNow()))) return;   // patch WALLSTOP2
+      if (!(await this.missingOk(this.takeoffNow(), 'print'))) return;   // patch WALLSTOP2
       this._printing = true;
       await this.buildPrint(true);
       setTimeout(() => { window.print(); this._printing = false; this.offerSent(); }, 300);

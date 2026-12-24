@@ -203,7 +203,7 @@ async function create(body, who, R, data){
   const email = low(v.orderEmail || v.email || v.contactEmail), now = new Date().toISOString();
   const po = { id: 'PO_' + (src === 'takeoff' ? 'TO_' : 'PA_') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: pid, estimateId: estId, supplier: s(v.name || v.company), supplierEmail: email, vendorId: s(v.id),
     items: items.map(function(i){ return { desc: i.desc, qty: i.qty, unit: i.unit, cat: i.cat, spec: i.spec, sheet: i.sheet, cost: i.cost }; }), status: email ? 'waiting' : 'needs-supplier',
-    createdAt: now, updatedAt: now, by: R.name + ' (PO paper, ' + src + ')', source: src };
+    createdAt: now, updatedAt: now, by: R.name + ' (PO paper, ' + src + ')', source: src, ...(src === 'takeoff' ? { gate: 1 } : {}) };
   let no = '';
   const w = await C.kvListUpdate(KEY, function(l){ no = P.mint(l, pid, p); po.poNo = no; po.paperNo = no; po.missingQty = P.blankQty(po); return { list: l.concat([po]), check: function(a){ return a.some(function(x){ return x.id === po.id; }); } }; });
   if (!w || !w.ok) return { ok: false, error: 'The PO list is busy — try again.' };

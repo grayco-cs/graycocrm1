@@ -100,7 +100,7 @@ export function planRecord(app) {
     updatedAt: P.updated || new Date().toISOString(), base: P.cloudAt || '', by: app.who ? app.who() : '',
     pictures: n.k, data,
     est: { lines: eb.lines, mult: eb.mult, tax: eb.tax, overheadPct: +P.settings.overheadPct || 0, profitPct: +P.settings.profitPct || 0,
-      layout: t.byRoom ? 'room' : 'category', total: r2(t.held.length || t.wallsNotSure.length ? provenTotal(t, P.settings) : t.totals.grand), gate: 1, totals: t.totals, placeholdersExcluded: excludesPlaceholders(P) },
+      layout: t.byRoom ? 'room' : 'category', total: r2(t.held.length || t.wallsNotSure.length ? provenTotal(t, P.settings) : t.totals.grand), gate: 1, anyway: P.missLog || [], totals: t.totals, placeholdersExcluded: excludesPlaceholders(P) },
   };
 }
 
@@ -142,7 +142,7 @@ export function installEB(app) {
     const W = subScopeApi();
     if (!W) { app.toast('Open PlanBuilder from the CRM (its 📐 PlanBuilder tab, or the job) to put the scope on the sub bid portal.', 6000); return { ok: false, why: 'no CRM' }; }
     const tk = app.takeoffNow(), lines = scopeLines(tk);
-    if (!(await app.missingOk(tk))) return { ok: false, why: 'measure first' };   /* patch WALLSTOP2 */
+    if (!(await app.missingOk(tk, 'send'))) return { ok: false, why: 'measure first' };   /* patch WALLSTOP2 */
     if (!lines.length) { app.toast(tk.held.length ? 'Nothing measured yet: check the walls against the sheet first.' : 'Nothing on the plan to put in a scope yet.'); return { ok: false, why: 'empty' }; }
     const title = 'Scope from the PlanBuilder plan "' + P.name + '"';
     let text = '';

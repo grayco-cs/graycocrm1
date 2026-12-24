@@ -88,7 +88,7 @@ function run(jobId, src, opts){
           if (scans.length) out.record.flags = arr(out.record.flags).concat([{ kind: 'scan', text: scans.length + ' scanned page' + (scans.length > 1 ? 's' : '') + ' — couldn\'t read lines: ' + scans.slice(0, 20).join(', ') + (scans.length > 20 ? ' …' : '') + ' (their text is read only where the PDF has text; no quantities are taken from a picture).' }]);
           out.record.needsPricing = arr(out.record.needsPricing).map(function(n){ return Object.assign({}, n, { whereToFind: whereToFind(n) }); });
           var gaps = arr(out.record.gaps);
-          return fn({ action: 'save', jobId: jobId, record: out.record, source: s(opts.source) || 'page' }).then(function(r){
+          return (S.rec[jobId] ? Promise.resolve() : load(jobId)).then(function(){ return fn({ action: 'save', jobId: jobId, record: M.at.keepLists(S.rec[jobId], out.record, pricesNow()), source: s(opts.source) || 'page' }); }).then(function(r){   /* patch WALLSTOP2: typed and confirmed amounts are in the new lists too */
             if (r.ok && gaps.length) fn({ action: 'gaps-merge', jobId: jobId, gaps: gaps, where: s(opts.jobName) || jobId });
             if (!r.ok) throw new Error(r.error || 'Could not save the takeoff.');
             S.rec[jobId] = r.record;
@@ -365,7 +365,7 @@ function layersHtml(jobId){
     + '</div>';
 }
 function npHtml(jobId){
-  var r = S.rec[jobId], L = arr(r.needsPricing), f = S.npf || 'open';
+  var r = S.rec[jobId], L = arr(r.needsPricing), f = S.npf || 'open', NOW = C.npNow(r), SAFE = C.provenOnly(r).needsPricing;   /* patch WALLSTOP2: the amounts as the takeoff has them now */
   L = L.map(function(x){ return Object.assign({}, x, { whereToFind: whereToFind(x) }); }); r.needsPricing = L;   /* our lists change: where-to-find is worked out again each time it is shown */
   var list = L.map(function(x, i){ return { x: x, i: i }; }).filter(function(o){ return f === 'all' || (f === 'open' ? o.x.status !== 'priced' : o.x.stated); });
   var st = { new: '🆕 New', requested: '⏳ Requested', priced: '✅ Priced' };
@@ -375,7 +375,7 @@ function npHtml(jobId){
     + '<table><thead><tr><th>Item</th><th>Brand / model</th><th>Qty</th><th>Where to find it</th><th>Status</th><th></th></tr></thead><tbody>'
     + list.map(function(o){ var x = o.x; return '<tr><td><b>' + esc(x.item) + '</b><div class="muted">' + esc(TR[x.trade] || x.trade) + (x.specSection ? ' · spec ' + esc(x.specSection) : '') + (x.refs ? ' · ' + esc(x.refs) : '') + '</div>' + (x.description && x.description !== x.item ? '<div class="muted">' + esc(x.description) + '</div>' : '') + (x.chosenBy ? '<div class="muted">✎ chosen by staff — ' + esc(x.chosenBy) + ' (3D finish picker)</div>' : '') + (x.needsInfo ? '<div class="need">Needs info: ' + esc(x.needsInfo) + '</div>' : '') + '</td>'
       + '<td>' + (x.chosenBy && !/^brand not specified/.test(x.brand) ? '✎ <b>' + esc(x.brand) + '</b>' + (x.model ? '<div class="muted">' + esc(x.model) + '</div>' : '') : x.stated ? '🔵 <b>' + esc(x.brand) + '</b>' + (x.model ? '<div class="muted">' + esc(x.model) + '</div>' : '') + (x.orEqual ? '<div class="muted">or equal</div>' : '') : '<span class="need">' + esc(x.brand) + '</span>') + '</td>'
-      + '<td>' + (x.qty == null ? '<span class="need">blank</span>' : n(x.qty)) + ' ' + esc(x.unit) + '</td>'
+      + '<td>' + (NOW[o.i].qty == null ? '<span class="need">blank</span>' : n(NOW[o.i].qty)) + ' ' + esc(NOW[o.i].unit) + (NOW[o.i].qty != null && arr(SAFE)[o.i].qty == null ? '<div class="need">Not proven</div>' : '') + '</td>'
       + '<td>' + (arr(x.whereToFind).length ? arr(x.whereToFind).map(function(w){ return '<div>' + esc(w.name) + ' <span class="muted">· ' + esc(w.type) + ' · ' + esc(w.source) + '</span></div>'; }).join('') : '<span class="muted">nothing in our lists yet</span>') + '</td>'
       + '<td>' + esc(st[x.status] || x.status) + (x.rateRef ? '<div class="muted">' + esc(x.rateRef) + '</div>' : '') + '</td>'
       + '<td style="white-space:nowrap"><button class="gc-at-btn" data-p="npreq" data-i="' + o.i + '">✉️ Request price</button> <button class="gc-at-btn" data-p="npsub" data-i="' + o.i + '">👷 Find a sub</button> ' + (x.status !== 'priced' ? '<button class="gc-at-btn" data-p="nppriced" data-i="' + o.i + '">✅ Priced</button>' : '') + '</td></tr>'; }).join('')

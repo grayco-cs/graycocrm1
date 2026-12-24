@@ -354,6 +354,10 @@ async function act(deps, who, body){
       C.carryApprovedPrices(old, inc);   /* + ROUND 5: approved prices stay approved */
       inc.approved = null; inc.editedAt = now; inc.editedBy = me;
       out.trades = out.trades || {}; out.trades[trade] = inc;
+      if (Array.isArray(out.needsPricing)) {   /* patch WALLSTOP2: the list a confirmed amount makes now: its materials without a price are asked for too */
+        const have = new Set(out.needsPricing.filter(n => n && n.trade === trade).map(n => s(n.item)));
+        inc.materials.filter(m => m.unitPrice == null && !have.has(s(m.item))).forEach(m => { const n = cleanNP({ item: m.item, trade: trade, description: m.basis || m.item, qty: m.qty, unit: m.unit }); if (n && out.needsPricing.length < 600) out.needsPricing.push(n); });
+      }
       return out;
     });
     return r.ok ? { ok: true, record: can.prices ? view(r.value, secret, jobId) : C.stripPrices(view(r.value, secret, jobId)) } : r;

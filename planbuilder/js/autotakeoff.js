@@ -995,6 +995,14 @@ export function repriceTrade(trade, tr, rules, prices) {
   return Object.assign({}, tr, fresh, { approved: null });
 }
 
+/** patch WALLSTOP2: a new run keeps what a person typed or confirmed, and the material lists of those trades are made with it. */
+export function keepLists(prev, rec, prices) {
+  if (!prev || !prev.trades) return rec;
+  const out = AC.keepManual(prev, rec);
+  Object.keys(out.trades).forEach(k => { if ((out.trades[k].items || []).some(i => i.method === 'manual')) out.trades[k] = Object.assign(repriceTrade(k, out.trades[k], out.rulesUsed || DEFAULT_RULES, prices || {}), { approved: rec.trades[k] && rec.trades[k].approved || null }); });
+  return out;
+}
+
 // ---------------------------------------------------------------- manual wins
 /** a person's edits: [{ id, qty, unit?, note? }] or new items [{ item, qty, unit }] → method 'manual' (kept on every re-run). */
 export function applyManual(record, trade, edits, who, at) {
