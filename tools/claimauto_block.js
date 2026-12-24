@@ -36,7 +36,7 @@ function progOf(t){ if (!t) return 'None (direct to carrier)'; for (var i = 0; i
 function tpa(c, p, l){ var g = s(c && c.program); return s(c && c.tpa) || (g && !/^(none|no|n\/a|-|other tpa$)/i.test(g) ? g : '') || (p ? R.tpaOf(p) : '') || (l ? R.tpaOf(l) : '') || (/^other tpa$/i.test(g) ? g : ''); }
 function make(kind, r, x){
   /* r = the job or lead; x = the job's own lead (or null) */
-  var id = (kind === 'job' ? 'CLM-J-' : 'CLM-L-') + s(r.id).replace(/[|<>"'\s]/g, '_'), le = r.leadExtra && typeof r.leadExtra === 'object' ? r.leadExtra : {}, two = function(ks){ return first(r, ks) || first(le, ks) || first(x, ks); };
+  var id = (kind === 'job' ? 'CLM-J-' : 'CLM-L-') + s(r.id).replace(/[|<>"'\s]/g, '_'), le = r.leadExtra && typeof r.leadExtra === 'object' ? r.leadExtra : {}, two = function(ks){ return first(r, ks) || first(le, ks) || first(x, ks) || first(x && x.leadExtra, ks) /* patch CLAIMWAY */; };
   var no = R.claimNoOf(r) || (x && R.claimNoOf(x)) || R.textClaimNo(r) || (x && R.textClaimNo(x)) || '', tp = R.tpaOf(r) || (x ? R.tpaOf(x) : '');
   var born = iso(r.createdAt, r.created, r.receivedAt, r.updatedAt), work = kind === 'job' && /active|progress|scheduled|started|punch/i.test(s(r.status)), at = work ? iso(r.updatedAt, r.createdAt, r.created) : born, ph = work ? 'Work' : 'New loss';
   var ad = r.adjuster && typeof r.adjuster === 'object' ? r.adjuster : {};
