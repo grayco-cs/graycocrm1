@@ -64,6 +64,7 @@ const AUTO = require(path.join(SRC, '_lib/automations.js'));
 let AUTO_ON = AUTO.before(); AUTO._t.setStore({ get: async k => k === AUTO.KEY ? AUTO_ON : null, put: async () => true });
 const setAuto = (k, v) => { AUTO_ON = Object.assign({}, AUTO_ON, { [k]: v }); AUTO._t.setStore({ get: async kk => kk === AUTO.KEY ? AUTO_ON : null, put: async () => true }); };
 const SA = require(path.join(SRC, '_lib/smsalert.js'));
+require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 const WEB = require(path.join(SRC, 'website-intake.js'));
 const BI = require(path.join(SRC, 'bid-inbox.js'));
 const LR = require(path.join(SRC, '_lib/lsarec.js'));

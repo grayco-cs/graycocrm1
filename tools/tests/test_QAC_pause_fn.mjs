@@ -17,6 +17,7 @@ globalThis.fetch = async (url, opts) => {
   return new Response(JSON.stringify({ id: 'real-1', sid: 'SMreal' }), { status: 200 });
 };
 const P = require(FN + '/_lib/pause.js'); P.install();
+require(FN + '/_lib/newcust.js')._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 try { require(FN + '/_lib/staff-mail.js')._t && require(FN + '/_lib/staff-mail.js')._t.set && require(FN + '/_lib/staff-mail.js')._t.set([]); } catch (e) {}
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); } };
 const mail = to => ({ method: 'POST', body: JSON.stringify({ from: 'GrayCo <office@grayco-cs.com>', to, subject: 'Zedd test', html: '<p>hi</p>' }) });

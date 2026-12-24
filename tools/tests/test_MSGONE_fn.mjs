@@ -26,6 +26,7 @@ inject('bid-inbox.js', { _lib: { kvGet: async () => null, kvCas: async () => ({}
 const core = { kvRead: async ks => { const o = {}; ks.forEach(k => { o[k] = JSON.parse(JSON.stringify(KV[k] || [])); }); return o; }, kvListUpdate: async (k, f) => { const r = f((KV[k] || []).slice()); if (r && r.list) KV[k] = r.list; return { ok: true }; }, kvGet: async () => null };
 inject('portal.js', { _core: core });
 const P = require(path.join(FN, '_lib/pause.js')); P.isPaused = async () => PAUSED;
+require(path.join(FN, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 const X = require(path.join(FN, 'texts.js')); X._now = () => Date.parse('2026-12-23T16:00:00Z');
 console.log('texts.js');
 const T = b => X._t.send(WHO, Object.assign({ to: '9015550100', text: 'Friday at 9 works', pid: 'P1', checkQuiet: true }, b));

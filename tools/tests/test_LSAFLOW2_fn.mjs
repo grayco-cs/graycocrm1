@@ -61,6 +61,7 @@ const AUTO = require(path.join(SRC, '_lib/automations.js'));
 const AUTO_ON = Object.assign(AUTO.defaults(), { staff_text_alerts: true });   /* the real defaults: NOCUSTTEXT (no customer texts) and LSAHOLD on */
 AUTO._t.setStore({ get: async k => k === AUTO.KEY ? AUTO_ON : null, put: async () => true });
 const SA = require(path.join(SRC, '_lib/smsalert.js'));
+require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 const TX = require(path.join(SRC, 'texts.js'));
 const MC = require(path.join(SRC, 'missed-call.js'));
 const BA = require(path.join(SRC, '_lib/bid-alerts.js'));
