@@ -71,7 +71,7 @@ async function mailOut(P, to, by){   /* the packet on its own (no bill waits for
   const m = { from: BR.billingFrom(), reply_to: BR.billingEmail(), to: [to], subject: 'Certified payroll, week ending ' + C.mdy(P.week) + ' - ' + B.projectLine(p) + (s(P.J.cfg.contractNo) ? ' - contract ' + P.J.cfg.contractNo : ''), html: html, attachments: F.files };
   try { const dj = await core.crmData(false), CB = require('./cobrand.js'); CB.apply(m, CB.info(p, dj.gc_companies)); } catch (e) {}
   let r = null; try { r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' }, body: JSON.stringify(m) }); } catch (e) { return { ok: false, error: 'The e-mail did not go out (no answer). Nothing was marked — try again.' }; }
-  if (!r.ok) return { ok: false, error: 'The e-mail did not go out (' + r.status + '). Nothing was marked — try again.' };
+  if (!r.ok) return { ok: false, error: (require('./personwall.js').capped(r) || {}).error || 'The e-mail did not go out (' + r.status + '). Nothing was marked — try again.' };
   const h = function(k){ try { return s(r.headers.get(k)); } catch (e) { return ''; } }; if (h('x-gc-contact-off')) return { ok: false, error: 'E-mail to ' + to + ' is switched off in the CRM, so it was not sent.' };
   if (h('x-gc-held') || !(await DS().left(r))) return { ok: false, error: 'It was held, not sent' + (h('x-gc-mass') ? ' (the same message went to many people — see Approvals)' : h('x-gc-paused') ? ' (data-entry mode)' : '') + '. Nothing was marked.' };
   let ref = ''; try { ref = (await B.D.store(F.buf)).ref; } catch (e) {}

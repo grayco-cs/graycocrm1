@@ -249,3 +249,4 @@ exports.handler = async function(event){
   } catch (e) { return J(500, { ok: false, error: s(e && e.message) || 'Something went wrong.' }, C); }
 };
 exports._lib = { run, handleReply, portalLate, alertPm, getSettings, getState, firstDayRun, FIRST_KEY };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

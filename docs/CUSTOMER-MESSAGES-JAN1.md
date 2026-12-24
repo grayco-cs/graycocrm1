@@ -1,8 +1,14 @@
-# Automatic customer messages from January 1
+# Automatic customer messages from January 4
 
-Every message the CRM sends a customer by itself once we go live (12:00 AM, January 1, Central time).
+Every message the CRM sends a customer by itself once we go live (9 AM, January 4, 2027, Central time).
 
-> **Owner 12/16 — go-live scope (GOLIVESCOPE).** On January 1 the go-live turns ON the company's own staff / internal automations,
+> **Owner 12/24, new customers only.** Automatic texts and e-mails go only to people who were first added on or after January 4, 2027.
+> It goes by the person (phone, e-mail or address), not by the job: a customer from before with a new job stays "from before", and an
+> unknown date counts as from before. Customers from before see everything on their portal page only. Nothing that was waiting, held or
+> approved before January 4 is sent, ever; it is archived with the reason and the office gets one list. What a person sends by hand,
+> sign-in codes a customer asks for, STOP / HELP and emergency replies always go. The rule is in `netlify/functions/_lib/newcust.js`.
+
+> **Owner 12/16 — go-live scope (GOLIVESCOPE).** At the start the go-live turns ON the company's own staff / internal automations,
 > everything to subs, and customer portal publishing. For customers, **only the 👋 welcome text (+ e-mail) with the portal link goes by
 > itself** — a trial. Every other automatic customer e-mail or text below is switched **OFF** at go-live (lead texts, text auto-answers,
 > appointment confirmations / reminders / new-time / cancelled notices, estimate follow-ups, invoice e-mails, final-invoice and past-due
@@ -49,7 +55,7 @@ Each customer has one setting, "How they want to hear from us." The choices are 
 ## Rules that always apply
 
 - Nothing goes between 7 PM and 7 AM. It waits until 7 AM.
-- Nothing goes about anything dated before January 1.
+- Nothing goes about anything dated before January 4, and nothing to a customer from before (portal only).
 - If someone turned a customer's e-mail or texts off (🔕), they stay off.
 - **January:** every automatic message waits as a card on ✅ Approvals, and a person sends it or dismisses it.
 - **From February 1:** a card nobody acts on goes by itself after 24 hours, on weekdays from 8 AM to 6 PM. The thank-you never goes by itself.

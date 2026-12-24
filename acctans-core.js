@@ -13,7 +13,11 @@
    ========================================================================== */
 (function(root, make){ var C = make(typeof module !== 'undefined' && module.exports ? function(){ return require('./onesource-core.js'); } : function(){ return root.GCOneSrc; }); if (typeof module !== 'undefined' && module.exports) module.exports = C; else root.GCAcctAns = C; })(typeof window !== 'undefined' ? window : this, function(OS){
 'use strict';
-var HOLD_THROUGH = '2027-02-01';   /* the last day (Memphis) a waiting invoice stays hidden */
+/* patch INVRULE (owner 12/24: "If pm sends invoice send invoice if pm has an automatic invoice then approve until Feb 1 then we can go live"):
+   THE one date (Memphis). Before it an invoice the CRM made by itself waits on ONE card; from 12:00 AM that day a NEW one goes out by itself.
+   A card that is already waiting stays, and its invoice stays hidden from the customer, until a person decides. Nothing else holds this date:
+   netlify/functions/_lib/golive.js, _lib/apprtrust.js, _lib/invsend.js, invsend.js and invhold.js read it here. */
+var SEND_FROM = '2027-02-01';
 var MADE_MS = 24 * 3600e3;          /* a new invoice before the CRM has made its approval card */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -26,15 +30,14 @@ function I(){ return OS().inv; }
 function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId)); }
 
 /* ── hold ── */
-function holdOn(now){ return dayOf(now) <= HOLD_THROUGH; }
 /* it went out, a person approved it, or money came in on it */
 function issued(r){
-  if (s(r.shownAt) || s(r.sentAt) || s(r.emailedAt) || s(r.firstSentDate) || s(r.sentHow) || s(r._approvedAt) || r.approved === true || r._sentNow === true || (r.apprNoSend && typeof r.apprNoSend === 'object')) return true;
+  if (s(r.shownAt) || s(r.sentAt) || s(r.emailedAt) || s(r.firstSentDate) || s(r.sentHow) || s(r._approvedAt) || r.approved === true || r._sentNow === true || byHand(r) || (r.apprNoSend && typeof r.apprNoSend === 'object')) return true;
   return arr(r.payments).length > 0 || (Array.isArray(r.onlinePays) && r.onlinePays.length > 0) || I().paid(r) || I().got(r) > 0;
 }
 function historyRec(r){ return r.importedHistory === true || r.noSend === true || r.historyOnly === true || r.recordOnly === true || !!s(r.fromPayment) || /quickbooks|^qb/i.test(s(r.source)) || !!r.qbId || !!r.qbKey || (s(r.source) === 'pay-app' && !!s(r.payAppId)); }
 /* could it be held at all? (looks at the invoice only — the lists are read just for these) */
-function candidate(r, now){ return holdOn(now) && !!r && !!s(r.id) && I().isCustomer(r) && !issued(r) && !historyRec(r) && I().balance(r) > 0; }
+function candidate(r, now){ return !!r && !!s(r.id) && I().isCustomer(r) && !issued(r) && !historyRec(r) && I().balance(r) > 0; }
 var GONE = /^(sent|recorded|approved|scheduled|sending|failed)$/;
 /* '' = shown; else why it is not. c: { now, cards: the approvals list, seen: ids the customer already saw, wanted(r): the CRM makes an approval card for it } */
 function why(r, c){
@@ -42,7 +45,9 @@ function why(r, c){
   if (!candidate(r, now)) return '';
   if ((c.seen || []).some(function(x){ return s(x) === id; })) return '';
   var mine = arr(c.cards).filter(function(x){ return s((x.meta || {}).invoiceId) === id || s(x.id) === 'appr_inv_' + id; });
-  if (mine.some(function(x){ return GONE.test(low(x.status)); })) return '';
+  var turn = function(x){ return low(x.status) === 'scheduled' && (x.meta || {}).goesAlone === true; };   /* one the CRM sends by itself, still in line (or stopped by the daily limit): not sent yet */
+  if (mine.some(function(x){ return GONE.test(low(x.status)) && !turn(x); })) return '';
+  if (mine.some(turn)) return 'waiting for its turn to be sent';
   if (/pending|ready_for_review/.test(low(r.status))) return 'waiting for approval';
   var ask = mine.filter(function(x){ return /^(invoice|final_invoice)$/.test(s(x.kind)) || s(x.id) === 'appr_inv_' + id; });
   if (ask.some(function(x){ return low(x.status) === 'waiting'; })) return 'waiting for approval';
@@ -61,6 +66,26 @@ function stuckCO(r, c){
 /* a person showed it: sent, by whom and when. shownAt = no automatic "invoice ready" text for it (custtext3.js) */
 function showCO(r, who, at){ return Object.assign({}, r, { status: 'sent', shownBy: s(who) || 'CRM', shownAt: at, updatedAt: at }); }
 var HOLD_SAY = 'Not shown to the customer until approved';
+
+/* ── who sends it (patch INVRULE) ── */
+function sendFromMs(){ for (var h = 5; h < 7; h++) { var t = Date.parse(SEND_FROM + 'T0' + h + ':00:00Z'); if (dayOf(t) === SEND_FROM) return t; } return Date.parse(SEND_FROM + 'T06:00:00Z'); }
+function autoOn(now){ return (now == null ? Date.now() : +now) >= sendFromMs(); }
+/* the CRM made it by itself: a draw, a stage, the deposit after signing, the billing setup, a walkthrough, retainage, a finished change order */
+var CRM_MADE = /auto-?draw|^draw-plan$|^progress drag$|kickoff|walkthrough signed|^retainage|pay on completion|^server job|\(BILLMETHODS\)$|^schedule$|^system$/i;
+function crmMade(r){ return !!r && (!!s(r.autoMade) || CRM_MADE.test(s(r.createdBy)) || (!s(r.createdBy) && /^system$/i.test(s(r.by))) || /^INV_(AUTO|DEP|FIN|WT|RET|BM)_/.test(s(r.id))); }
+/* a person's own Send on it: { by, email, at } */
+function press(r){ var p = r && r.sendPress; return p && typeof p === 'object' && s(p.email) && isFinite(Date.parse(s(p.at))) ? { by: s(p.by), email: low(p.email), at: s(p.at) } : null; }
+/* a person sent it another way (own e-mail, a text with the PDF, handed over): no card and no second message */
+function byHand(r){ return !!r && !press(r) && (r._sentFromField === true || !!s(r.sentHow) || (Array.isArray(r.sendLog) && r.sendLog.length > 0)); }
+/* when it was ready: made, or its change-order work marked done */
+function readyAt(r){ if (!r) return NaN; var made = s(r.createdAt) || s(r.created), l = (made ? [made] : [r.savedAt, r.date]).concat([r.coWaitReleasedAt]);   /* a later save or a new date does not make an old draft new */
+  l = l.map(s).filter(Boolean).map(function(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T12:00:00Z') : Date.parse(v); }).filter(isFinite); return l.length ? Math.max.apply(null, l) : NaN; }
+/* may it go out by itself? only one the CRM made, ready on or after the date (what waited before stays with a person) */
+/* the invoice's own payment terms ("net15", "receipt"); without any it is Net 30 */
+function term(r){ var t = s(r && r.payTerms).toLowerCase().replace(/[^a-z0-9]/g, ''), m = /net(\d{1,3})/.exec(t) || /(\d{1,3})days?/.exec(t), n = m ? +m[1] : /receipt|immediate/.test(t) ? 0 : 30; return { days: n, label: n ? 'Net ' + n : 'Due on receipt' }; }
+/* the due date it has when it is sent on that day (YYYY-MM-DD): one a person typed, or one still to come, stays; none, or one already passed → its terms from that day on */
+function dueOn(r, day){ var have = s(r && (r.due || r.dueDate)).slice(0, 10); if (have && (r.dueTyped || have > day)) return have; var d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + term(r).days); return d.toISOString().slice(0, 10); }
+function goesAlone(r, now){ return autoOn(now) && crmMade(r) && readyAt(r) >= sendFromMs() && I().amount(r) > 0 && r.needsAmount !== true; }
 
 /* ── refund due ── */
 function name(p){ return s(p && p.name) || 'the job'; }
@@ -140,6 +165,6 @@ function loose(p, invs, rows){
   var have = {}; mine.forEach(function(r){ if (s(r.fromPayment)) have[s(r.fromPayment)] = 1; arr(r.payments).concat(arr(r.voidedPayments)).forEach(function(x){ if (s(x.id)) have[s(x.id)] = 1; }); });
   return I().jobReceipts(mine.filter(function(r){ return I().isCustomer(r); }), L.filter(function(x){ return !have[s(x.id)]; })).filter(function(x){ return !x.invId && x.amount > 0 && x.row; }).map(function(x){ return x.row; });
 }
-return { hold: { THROUGH: HOLD_THROUGH, on: holdOn, issued: issued, candidate: candidate, why: why, stuckCO: stuckCO, showCO: showCO, SAY: HOLD_SAY }, refund: { of: refundOf, due: refundsDue, kept: kept, split: splitRefund },
+return { send: { FROM: SEND_FROM, fromMs: sendFromMs, on: autoOn, crmMade: crmMade, press: press, byHand: byHand, readyAt: readyAt, goesAlone: goesAlone, term: term, dueOn: dueOn }, hold: { issued: issued, candidate: candidate, why: why, stuckCO: stuckCO, showCO: showCO, SAY: HOLD_SAY }, refund: { of: refundOf, due: refundsDue, kept: kept, split: splitRefund },
   payinv: { id: invId, payId: payId, make: make, room: room, plan: plan, addTo: addTo, said: said, loose: loose, amount: payAmt }, day: dayOf, usd: usd };
 });

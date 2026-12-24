@@ -84,7 +84,7 @@ async function onSigned(o){
   if (await _D.queue(Object.assign({}, base, { id: 'appr_kick_dep_' + pid, kind: 'draw_draft', title: ('🧾 Deposit invoice draft — ' + job).slice(0, 120), channel: 'crm', to: '',
     subject: ('Deposit invoice draft — ' + job).slice(0, 200),
     html: cardHtml(['The customer signed — ' + job + (po ? ' (PO ' + po + ')' : '') + '.', 'Deposit: ' + (dep.amount == null ? 'enter value' : money(dep.amount)) + ' — ' + dep.how + '.'].concat(dem)) +
-      '<p style="color:#55626F">Approve → the CRM makes the draft invoice, and it goes through the normal invoice approval before the customer sees it. Nothing is sent from this card.</p>',
+      '<p style="color:#55626F">' + require('./invsend.js').cardSay(dep.amount) + '</p>',
     meta: Object.assign({}, meta0, { risk: 'medium', amount: dep.amount, apply: { op: 'create_invoice', target: invId, pid: pid, data: { invoice: inv } } }) }))) out.cards.push('deposit');
 
   /* (b) the welcome note (customer e-mail, waits for the PM) */

@@ -69,19 +69,21 @@ try {
   {
     W.resetCaches();
     const call = b => W.handlerCall('portal-access', b);
-    const good = await call({ action: 'addr-signin', address: '123 sample street', last4: '0123' });
-    ok(good.status === 200 && good.data.ok && good.data.session, 'address (loose: "123 sample street") + the last 4 of the phone on file → signed in', good.data);
+    /* patch FIRSTCODE 2: the address + digits send the 6-digit code; the code signs in */
+    W.RESEND.length = 0; const ask = await call({ action: 'addr-signin', address: '123 sample street', last4: '0123' });
+    const good = await call({ action: 'addr-code-verify', address: '123 sample street', last4: '0123', code: W.lastCode() });
+    ok(ask.data.step === 'code' && !ask.data.session && good.status === 200 && good.data.ok && good.data.session, 'address (loose: "123 sample street") + the last 4 of the phone on file → the code → signed in', [ask.data, good.data]);
     const jobs = good.data.session ? (await W.handlerCall('portal-access', { action: 'c-jobs' }, { 'x-portal-session': good.data.session })).data : {};
     const ids = JSON.stringify(jobs);
     ok(ids.indexOf(S.pid) >= 0 && ids.indexOf(S.other) < 0, 'they see only their own job — not another customer\'s', (jobs.jobs || []).map(j => j.id || j.projectId));
-    const wrong = await call({ action: 'addr-signin', address: '123 Sample St', last4: '9999' });
+    W.RESEND.length = 0; const wrong = await call({ action: 'addr-signin', address: '123 Sample St', last4: '9999' });
     const none = await call({ action: 'addr-signin', address: '777 Nowhere Ave', last4: '0123' });
-    ok(wrong.status === 401 && none.status === 401 && wrong.data.error === none.data.error, 'a wrong last 4 and an address not on file get the same answer (never says whether the address exists)', [wrong.data, none.data]);
-    const cross = await call({ action: 'addr-signin', address: '9 Elsewhere Rd', last4: '0123' });
-    ok(cross.status === 401, 'one customer\'s phone does not open another customer\'s address', cross.data);
+    ok(JSON.stringify(wrong.data) === JSON.stringify(none.data) && JSON.stringify(wrong.data) === JSON.stringify(ask.data), 'a wrong last 4, an address not on file and the right ones get the same answer', [wrong.data, none.data]);
+    await call({ action: 'addr-signin', address: '9 Elsewhere Rd', last4: '0123' });
+    ok(W.RESEND.length === 0, 'one customer\'s phone does not open another customer\'s address; no code for a wrong one', W.RESEND.map(m => m.to));
     for (let i = 0; i < 4; i++) await call({ action: 'addr-signin', address: '123 Sample St', last4: '000' + i });
-    const lock = await call({ action: 'addr-signin', address: '123 Sample St', last4: '0123' });
-    ok(lock.status === 429, 'five wrong tries for an address → wait (even with the right digits)', lock.data);
+    await call({ action: 'addr-signin', address: '123 Sample St', last4: '0123' });
+    ok(W.RESEND.length === 0, 'five tries for an address → no code even with the right digits', W.RESEND.map(m => m.to));
     const lr = (W.TABLES.gc_lead_inbox_kv || []).find(x => x.key === 'gc_portal_addr_log');   /* service-only table */
     let rows = lr ? lr.value : []; if (typeof rows === 'string') rows = JSON.parse(rows);
     ok(rows.length >= 7 && rows.some(x => x.ok) && rows.some(x => !x.ok) && !JSON.stringify(rows).includes('0123') && !JSON.stringify(rows).includes('9999'), 'every try logged (ok / why), never the digits typed', rows.slice(0, 3));

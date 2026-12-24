@@ -1,0 +1,177 @@
+/* ============================================================================
+   GrayCo — Send on an invoice is the send (patch INVRULE, owner 12/24)   /invsend.js   (the date and the rules: /acctans-core.js send)
+
+   "If pm sends invoice send invoice if pm has an automatic invoice then approve until Feb 1 then we can go live."
+   · The job's own PM, the office or an admin presses Send → the customer gets it at once, the way he always gets GrayCo messages (e-mail, text or
+     portal). No approval card. An APM or a superintendent never sees invoice money, so they have no Send.
+   · One small window: how much, to whom, Send. The server is asked first (nothing is changed when it cannot go) and sends it once — two presses,
+     a slow phone or two computers still make one message.
+   · An OK on "Invoice to sign off" is the same Send. The old "Send ALL" button is gone: invoices go one at a time.
+   · From the one date on, a draft the CRM made that day or later is sent by itself: it is only marked here, the server sends one per run in
+     customer hours. Drafts from before stay with a person.
+   No repeating timer; the sweep runs inside the page's existing invoice check. Console: _gcInvSend.state()
+   ========================================================================== */
+(function (W, D) {
+'use strict';
+if (!W || !D || W._gcInvSend) return;
+var R = W.GCAcctAns && W.GCAcctAns.send; if (!R) { try { console.warn('[GC INVRULE] acctans-core.js did not load'); } catch (e) {} return; }
+var FN = '/.netlify/functions/portal', ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, BUSY = {}, LOG = [];
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function wait(ms){ return new Promise(function(r){ later(r, ms); }); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function num(v){ var n = parseFloat(s(v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(n){ return '$' + (Math.round(num(n) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function crm(){ return W._crm || {}; }
+function warn(e){ try { console.warn('[GC INVRULE]', e && e.message || e); } catch (x) {} }
+function invOf(id){ return arr(crm().invoices).filter(function(x){ return s(x.id) === s(id); })[0] || null; }
+function jobOf(iv){ var id = s(iv && (iv.pid || iv.projectId)); return id ? arr(crm().projects).filter(function(p){ return s(p.id) === id; })[0] || null : null; }
+function numOf(iv){ return s(iv.invNum || iv.number || iv.invoiceNumber) || s(iv.id).slice(-6); }
+function amtOf(iv){ return num(iv.amt != null ? iv.amt : iv.amount); }
+function me(){ var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (x) {}
+  var u = arr(crm().users).filter(function(x){ return e && low(x.email) === e; })[0]; return { email: e, name: s(u && u.name) || e, role: s(u && u.role), pay: low(u && u.payType) }; }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+/* may this person send this job's invoices? by role; the server decides again */
+function may(iv){ var u = me(), p = jobOf(iv); if (!u.email) return false; if (isAdmin() || /^(admin|owner)$/i.test(u.role) || u.pay === 'owner' || /office/i.test(u.role)) return true;
+  if (/\bapm\b|assistant p|superintendent|^super\b/i.test(u.role)) return false; return !!(p && ((s(p.pmEmail) && low(p.pmEmail) === u.email) || (u.name && low(p.pm || p.projectManager) === low(u.name)))); }
+function toast(m, bad){ var t = D.getElementById('gc-is-toast'); if (t) t.remove(); t = D.createElement('div'); t.id = 'gc-is-toast'; t.setAttribute('role', 'status'); t.setAttribute('data-gc-keep', '1'); t.textContent = m;
+  t.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:2147483600;max-width:min(92vw,460px);box-sizing:border-box;padding:12px 16px;border-radius:12px;font:600 14px/1.4 Inter,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);'
+    + (bad ? 'background:#fff7ed;color:#9a3412;border:1px solid #fdba74' : 'background:#ecfdf5;color:#065f46;border:1px solid #6ee7b7');
+  D.body.appendChild(t); later(function(){ t.remove(); }, bad ? 9000 : 5000); }
+function post(body){ return W.fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'approval' }, body)) })
+  .then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) { j = { error: '' }; } j.__status = r.status; return j; }); }, function(){ return { ok: false, offline: true, __status: 0 }; }); }
+/* one invoice changed on this computer and saved (merged by id, stamped) */
+function put(id, f){ var one = null, map = function(l){ return (Array.isArray(l) ? l : []).map(function(x){ if (!x || s(x.id) !== s(id)) return x; one = Object.assign({}, x, typeof f === 'function' ? f(x) : f); return one; }); };
+  if (typeof W._setInvoices === 'function') W._setInvoices(map); else if (typeof W._gcApplySync === 'function') W._gcApplySync('invoices', map(arr(crm().invoices)));
+  try { if (W._crm && Array.isArray(W._crm.invoices)) W._crm.invoices = map(W._crm.invoices); } catch (e) {}
+  if (one) save();
+  return one; }
+/* the whole list, the CRM's own save (merged by id) */
+function save(){ try { var l = W._crm && W._crm.invoices; if (Array.isArray(l) && l.length && typeof W._supaUpsert === 'function') W._supaUpsert('invs', l); } catch (e) { warn(e); } }
+var KEYS = ['status', 'sentDate', 'sentBy', 'sendPress', 'autoSentAt'];
+function today(){ return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); }
+function stamp(id, press, auto){ var iv = invOf(id), was = {}, at = new Date().toISOString(); KEYS.forEach(function(k){ was[k] = iv[k]; });
+  var due = R.dueOn(iv, s(iv.sentDate) || today()); was.due = iv.due; was.dueDate = iv.dueDate;
+  put(id, Object.assign({ due: due, dueDate: due, status: /^paid/.test(low(iv.status)) ? iv.status : 'sent', sentDate: s(iv.sentDate) || today(), updatedAt: at, savedAt: at }, press ? { sentBy: press.by, sendPress: press } : auto ? { autoSentAt: at } : {}));
+  return was; }
+function unstamp(id, was){ var at = new Date().toISOString(); put(id, function(x){ return Object.assign({}, was, { updatedAt: at, savedAt: at }); }); }
+/* what followed a send before: the income line, and the old list on this computer */
+function after(iv){
+  try { if (W._gcAddToRegister && iv.pid && iv.type === 'client') W._gcAddToRegister({ srcInvId: iv.id, pid: iv.pid, type: 'income', category: 'Invoice', desc: iv.desc || ('Invoice ' + iv.id), amt: amtOf(iv), date: today(), status: 'invoiced' }); } catch (e) { warn(e); }
+  try { var q = JSON.parse(localStorage.getItem('gc_invoice_approvals') || '[]'), ch = false; q.forEach(function(a){ if (a && s(a.invId) === s(iv.id) && a.status === 'pending') { a.status = 'sent'; ch = true; } }); if (ch) localStorage.setItem('gc_invoice_approvals', JSON.stringify(q)); } catch (e) {}
+  try { if (W._gcApprHist && W._gcApprHist.log) W._gcApprHist.log({ key: 'inv:' + s(iv.id), src: 'inv', kind: 'Invoice sent', title: 'Invoice sent — ' + numOf(iv), pid: s(iv.pid), decision: 'approved' }); } catch (e) {}
+  try { if (W._gcReconcileAccounting) later(W._gcReconcileAccounting, 500); } catch (e) {}
+}
+function redraw(){ try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (e) {} try { if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); } catch (e) {} }
+/* the papers a final invoice waits for (patch JOBREQ) → the labels */
+function papers(iv){ var p = jobOf(iv); if (!p || !(iv.isFinal === true || /final/i.test(s(iv.drawType)))) return []; try { return arr(W._gcJobReq && W._gcJobReq.finalMissing(p)); } catch (e) { return []; } }
+var NOTMINE = 'Only the job’s PM, the office or an admin sends this invoice.';
+/* the send → { ok, say } | { ok:false, error } — the invoice is unchanged when it cannot go */
+async function go(id, o){
+  o = o || {}; id = s(id); var iv = invOf(id);
+  if (!iv) return { ok: false, error: 'This invoice is not on this computer yet.' };
+  if (BUSY[id]) return { ok: false, busy: true, error: 'It is being sent.' };
+  if (!may(iv)) return { ok: false, notYours: true, error: NOTMINE };
+  if (!(amtOf(iv) > 0) || iv.needsAmount === true) return { ok: false, noAmount: true, error: 'Type the amount on this invoice first.' };
+  var miss = papers(iv); if (miss.length && !(o.noPapers && isAdmin())) return { ok: false, papers: true, error: 'The final invoice waits for: ' + miss.map(function(x){ return s(x.label); }).join(', ') + '. (Job → Paperwork)' };
+  BUSY[id] = Date.now();
+  try {
+    var c = await post({ op: 'invsend', invoiceId: id, check: true, inv: iv });
+    if (c.offline) return { ok: false, offline: true, error: 'No internet. Nothing was sent. Press Send again when you are back online.' };
+    if (c.already) { if (!/sent|paid/.test(low(iv.status))) { stamp(id, null); after(iv); } return { ok: true, already: true, say: c.say || 'Already sent.' }; }
+    if (!c.ok && !c.retry) return { ok: false, error: c.error || 'It could not be sent. Try again.' };
+    var u = me(), press = { by: u.name, email: u.email, at: new Date().toISOString() }, base = s(iv.updatedAt), was = stamp(id, press), j = null, T = [1200, 4000];
+    for (var i = 0; i <= T.length; i++) {   /* the invoice goes with the press (this computer's own save can take half a minute); a dropped line: twice more */
+      if (i) await wait(T[i - 1]);
+      j = await post({ op: 'invsend', invoiceId: id, inv: invOf(id), was: base });   /* base: the invoice's own time before the stamp */
+      if (j.ok || !(j.retry || j.offline || j.__status >= 500)) break;
+    }
+    LOG.push({ id: id, at: press.at, n: i + 1, ok: !!j.ok, why: s(j.error) }); if (LOG.length > 30) LOG.shift();
+    if (j.ok) { after(invOf(id) || iv); return { ok: true, say: j.say || 'Sent.' }; }
+    if (j.retry || j.offline || j.__status >= 500) { after(invOf(id) || iv); return { ok: true, later: true, say: 'Saved. The connection is slow: it goes out by itself as soon as it is through. No need to press again.' }; }
+    if (j.failed || j.card) return { ok: false, error: j.say || j.error || 'It could not be sent. It waits in Approvals.' };
+    unstamp(id, was); return { ok: false, error: j.error || 'It could not be sent. Nothing was changed.' };
+  } finally { delete BUSY[id]; redraw(); }
+}
+
+/* ── the window ── */
+var CSS = '#gc-is{position:fixed;inset:0;z-index:2147483000;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Inter,Arial,sans-serif}'
+  + '#gc-is .b{background:#fff;color:#111827;border-radius:16px;width:100%;max-width:420px;max-height:92vh;overflow:auto;padding:20px;box-sizing:border-box;box-shadow:0 18px 50px rgba(0,0,0,.25)}'
+  + '#gc-is h3{margin:0 0 2px;font-size:18px}#gc-is .a{font-size:26px;font-weight:800;margin:8px 0 2px}#gc-is .t{color:#4b5563;font-size:14px;line-height:1.45}'
+  + '#gc-is button{display:block;width:100%;min-height:48px;border-radius:12px;font:700 15px Inter,Arial,sans-serif;cursor:pointer;margin-top:10px;border:1px solid #d1d5db;background:#fff;color:#111827}'
+  + '#gc-is button.go{background:#15803d;border-color:#15803d;color:#fff;margin-top:16px}#gc-is button[disabled]{opacity:.55;cursor:default}#gc-is .two{display:flex;gap:10px}'
+  + '#gc-is button.ln{border:0;min-height:44px;font-weight:600;font-size:13px;color:#4b5563;text-decoration:underline}#gc-is .m{margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-size:14px;line-height:1.4}#gc-is .m.ok{background:#ecfdf5;color:#065f46}';
+function css(){ if (D.getElementById('gc-is-css')) return; var c = D.createElement('style'); c.id = 'gc-is-css'; c.textContent = CSS; D.head.appendChild(c); }
+function nice(d){ var x = new Date(s(d).slice(0, 10) + 'T12:00:00Z'); return isNaN(x) ? s(d) : x.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); }
+/* the due date the customer gets with this Send; a date that had passed starts again from today (one a person typed stays) */
+function dueSay(iv, done){ var have = s(iv.due || iv.dueDate).slice(0, 10), due = done && have ? have : R.dueOn(iv, s(iv.sentDate).slice(0, 10) || today());
+  return '<b>Due ' + esc(nice(due)) + '</b>' + (have && have !== due ? ' (new: ' + esc(nice(have)) + ' has passed)' : due < today() ? ' (already passed)' : ''); }
+function close(){ var o = D.getElementById('gc-is'); if (o) o.remove(); }
+function ask(id){
+  var iv = invOf(id); if (!iv) { toast('This invoice is not on this computer yet.', true); return; }
+  if (!may(iv)) { toast(NOTMINE, true); return; }
+  css(); close();
+  var p = jobOf(iv), who = s(iv.client || iv.customer || (p && (p.client || p.customer))) || 'the customer', st = low(iv.status), done = /sent|paid/.test(st) && !/unsent|unpaid/.test(st), miss = papers(iv), o = D.createElement('div');
+  o.id = 'gc-is'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'Send invoice');
+  o.innerHTML = '<div class="b"><h3>Send invoice</h3><div class="t"><b>Invoice #' + esc(numOf(iv)) + '</b> · ' + esc(s(p && p.name) || s(iv.project)) + '</div><div class="a">' + esc(money(amtOf(iv))) + '</div>'
+    + '<div class="t" data-is-due>' + dueSay(iv, done) + '</div><div class="t">' + (done ? 'Marked sent' + (s(iv.sentDate) ? ' on ' + esc(iv.sentDate) : '') + (s(iv.sentBy) ? ' by ' + esc(iv.sentBy) : '') + '.' : 'To ' + esc(who) + ', the way they get our messages (e-mail, text or portal).') + '</div>'
+    + (miss.length ? '<div class="m">The final invoice waits for: ' + esc(miss.map(function(x){ return s(x.label); }).join(', ')) + '. (Job → Paperwork)</div>' : '')
+    + '<div class="m" data-is-msg hidden></div>'
+    + '<button type="button" class="go" data-is="send"' + (miss.length && !isAdmin() ? ' disabled' : '') + '>' + (miss.length && isAdmin() ? 'Send anyway' : 'Send to ' + esc(who.length > 28 ? 'the customer' : who)) + '</button>'
+    + '<div class="two"><button type="button" data-is="pdf">Open PDF</button><button type="button" data-is="x">Cancel</button></div>'
+    + (done ? '' : '<button type="button" class="ln" data-is="hand">I already gave it to them another way</button>') + '</div>';
+  D.body.appendChild(o);
+  var say = function(m, good){ var x = o.querySelector('[data-is-msg]'); if (x) { x.hidden = false; x.className = 'm' + (good ? ' ok' : ''); x.textContent = m; } }, b = o.querySelector('[data-is="send"]');
+  o.addEventListener('click', function(e){
+    if (e.target === o) return close();
+    var t = e.target.closest && e.target.closest('[data-is]'), a = t && t.getAttribute('data-is'); if (!a) return;
+    if (a === 'x') return close();
+    if (a === 'pdf') { try { if (W._gcViewInvoicePDF) W._gcViewInvoicePDF(iv.id, iv.pid); } catch (x) { warn(x); } return; }
+    if (a === 'hand') { hand(iv.id); close(); return; }
+    if (b.disabled) return; b.disabled = true; var was = b.textContent; b.textContent = 'Sending…';
+    go(iv.id, { noPapers: miss.length > 0 }).then(function(r){ if (r.ok) { close(); toast(r.say); return; } if (!o.isConnected) { if (!r.busy) toast(r.error, true); return; } b.disabled = false; b.textContent = was; say(r.error); }, function(x){ warn(x); b.disabled = false; b.textContent = was; say('It could not be sent. Try again.'); });
+  });
+  b.focus();
+}
+/* handed over or sent from his own phone: recorded with who and when; no "your invoice is ready" text for it (custtext3.js reads handedAt) */
+function hand(id){ try { var iv = invOf(id); if (!iv || !may(iv)) return toast(NOTMINE, true); if (W._gcMarkInvoiceSentFromField) W._gcMarkInvoiceSentFromField(id); var at = new Date().toISOString();
+  put(id, function(x){ return { handedAt: at, handedBy: me().name, sentHow: 'already had it', sentBy: s(x.sentBy) || me().name, sentDate: s(x.sentDate) || today(), updatedAt: at, savedAt: at }; });
+  toast('Noted: they already have it. No “invoice is ready” text goes out.'); redraw(); } catch (e) { warn(e); } }
+
+/* ── from the one date on: the drafts the CRM made (called by the page's own invoice check) ── */
+function sweep(now){
+  now = now || Date.now(); if (!R.on(now)) return 0;
+  try { if (W._gcStaleGate && W._gcStaleGate.holdSweeps()) return 0; } catch (e) {}
+  var n = 0; arr(crm().invoices).forEach(function(r){
+    if (n >= 3 || r.type !== 'client' || low(r.status) !== 'draft' || r.deleted === true || r.archived || r.coWait || r._pmDenied === true || r.needsReview === true || BUSY[s(r.id)]) return;
+    if (r.autoSentAt || s(r.draftBy) || (W.GCSentProof && W.GCSentProof.ofRecord(r))) return;   /* it went out before and somebody put it back to draft: a person decides now */
+    if (!R.goesAlone(r, now) || !jobOf(r) || !may(r) || papers(r).length) return;
+    n++; stamp(s(r.id), null, true); });
+  return n;
+}
+/* an approved "make this invoice" card (index.html srvApplyOne): the person's OK is the Send; made by itself after the date → sent by itself */
+function made(inv, a){
+  var p = arr(crm().projects).filter(function(x){ return s(x.id) === s(inv.pid); })[0], at = new Date().toISOString();
+  if (!(amtOf(inv) > 0) || inv.needsAmount === true || low(inv.status) !== 'draft' || inv.coWait) return inv;
+  if ((inv.isFinal === true || /final/i.test(s(inv.drawType))) && p && papers(inv).length) return inv;
+  if (s(a && a.approvedEmail)) return Object.assign({}, inv, { status: 'sent', sentDate: today(), sentBy: s(a.approvedBy), sendPress: { by: s(a.approvedBy), email: low(a.approvedEmail), at: at } });
+  if (a && a.approvedEmail === '' && R.goesAlone(inv)) return Object.assign({}, inv, { status: 'sent', sentDate: today(), autoSentAt: at });
+  return inv;
+}
+
+/* ── every old way to send goes through it ── */
+function keep(f, g){ try { Object.keys(f || {}).forEach(function(k){ g[k] = f[k]; }); } catch (e) {} g.__gcXr = true; g.__gcApprHist = true; g.__clears = true; g.__payall = true; g.__gcIS = true; return g; }
+function quick(id){ return go(id).then(function(r){ if (!r.busy) toast(r.ok ? r.say : r.error, !r.ok); return r; }, function(e){ warn(e); return { ok: false }; }); }
+var oldApprove = W._gcApproveInvoice;
+W._gcSendInvoiceAsUser = keep(W._gcSendInvoiceAsUser, function(id){ ask(id); });
+W._gcInvoiceSendMenu = keep(W._gcInvoiceSendMenu, function(id){ ask(id); });
+W._gcSendInvoiceNow = keep(W._gcSendInvoiceNow, function(id){ quick(id); return true; });
+W._gcSendAllInvoicesNow = function(){ toast('Invoices go out one at a time. Press Send on each one.', true); };
+W._gcApproveInvoice = keep(oldApprove, function(id, who, adm){
+  var iv = invOf(id); if (/^auto/i.test(s(who)) || !iv || iv.type !== 'client') return oldApprove ? oldApprove.apply(this, arguments) : { sent: false };
+  return { sent: true, done: quick(id) }; });   /* done: the answer, for the old lists that draw themselves again */
+
+W._gcInvSend = { ask: ask, go: go, may: may, sweep: sweep, made: made, hand: hand, state: function(){ return { from: R.FROM, on: R.on(), busy: Object.keys(BUSY), log: LOG.slice() }; } };
+})(window, document);

@@ -45,6 +45,25 @@ function typedLead(l){
   if (/^bad$/i.test(s(l.lsaCheck)) || l.archived || l.dismissed || l.notBidding || l.noBid || [l.stage, l.status, l.inboxState].some(v => GONE.test(s(v)))) return false;   /* Won / converted is still our customer */
   try { return C.isCustomer(l) && !C.isLsa(l) && !/^(website)$/.test(C.kindOf(l)); } catch (e) { return false; }
 }
+/* patch LEADWELCOME (owner 12/10 + 12/21; found 12/24): the Lead Inbox writes bidStatus 'Reviewing' on EVERY lead it brings in, and that one word
+   made each website / Google / phone homeowner lead "a bid lead": staff booked the visit and no welcome followed. What makes a lead a bid, never
+   the word in bidStatus. '' = a homeowner's lead, else the sign that says no:
+     a GC on it · a bid role (prime / sub) · kind or type commercial / government / bid / GC job · a bid due date, due-to company, bid number,
+     pre-bid or a bid page · found on a bid board / plan room / by the bid watcher / a public body · plans to bid (a homeowner's own plans on a
+     website lead are not that) · bid-role.js says prime or sub · a sub / supplier looking for work, RoofScout, a permit, a job copy, a soft lead ·
+     where it came from is not known and nothing says it is a home · marked bad, lost, dead, spam, dismissed, archived, merged, not bidding */
+function bidWhy(l){
+  if (!l || !s(l.id)) return 'nothing to read'; const x = obj(l.leadExtra), any = k => s(l[k]) || s(x[k]);
+  if (l.deleted || l._deleted || s(l.mergedInto) || l.archived || l.dismissed || l.notBidding || l.noBid || l.stub) return 'closed'; if (/bad$/i.test(any('lsaCheck'))) return 'a Google lead marked bad';
+  if ([l.stage, l.status, l.inboxState, l.bidStatus].some(v => GONE.test(s(v)))) return 'lost / dismissed / not a lead';
+  if (s(l.gc) || l.gcJob === true || /^gc$/i.test(any('hiredBy'))) return 'a GC';
+  if (/^(prime|sub)$/i.test(any('bidRole'))) return 'a bid role'; if (/commercial|government|\bgov\b|\bbid\b/i.test([l.leadKind, l.type, x.leadKind].map(s).join(' '))) return 'a commercial / public bid';
+  if (['bidDue', 'dueToCompany', 'bidNumber', 'bidPortalJob'].some(any) || s(l.preBid) || s(l.dueUnknown) || l.fromBidBoard) return 'bid dates / bid papers';
+  const site = !!(l.websiteLead || x.websiteLead); if (!site && Array.isArray(l.plansLinks) && l.plansLinks.length) return 'plans to bid';
+  let C; try { C = LW(); if (/^(prime|sub)$/.test(s(require('./bid-role.js').role(l)))) return 'a bid (' + s(require('./bid-role.js').role(l)) + ')'; } catch (e) { return 'the rules could not be read'; }
+  let k = ''; try { k = C.kindOf(l); } catch (e) { return 'the rules could not be read'; }
+  if (/^(lsa|website|phone|referral|source)$/.test(k)) return ''; return k === 'other' && /resid|home|insur/i.test(s(l.leadKind) + ' ' + s(l.type)) ? '' : 'not a homeowner lead (' + k + ')';
+}
 /* a customer's appointment put straight on the schedule: { name, phone, email } from the row's own boxes, else the one phone number in its title */
 const WORDS = /appoint|site\s*visit|estimate|inspection|walk\s*-?\s*through|consult|measure|meeting|assessment/i;
 function rowContact(r){
@@ -81,6 +100,7 @@ async function step(data, st, t, h){
   for (const r of sched) {
     const id = s(r.id); if (!id || s(r.pid) || seen['a:' + id] || h.importRec(r)) continue;
     const at = madeAt(r); if (!fresh(at) || t - at < 3 * MIN) continue;
+    if (h.stale && s(r.leadId) && h.stale(data, byId[s(r.leadId)], r)) continue;   /* LEADWELCOME: booked before this rule came */
     if (!(h.startOf(r.date, r.time) > at - 60 * MIN)) continue;   /* a visit from the past written down later */
     if (s(r.leadId)) { const l = byId[s(r.leadId)]; if (!l || !h.isApptRow(r) || l.deleted || l._deleted || l.mergedInto || h.importRec(l) || /^(lost|dead|declined|dismissed|archived)/i.test(s(l.stage) || s(l.status))) continue; if (!want.some(w => w.lead === l)) want.push({ lead: l, row: r, at }); }
     else if (entryRow(r)) want.push({ row: r, at, contact: rowContact(r) });
@@ -117,4 +137,4 @@ async function step(data, st, t, h){
 }
 /* the first run: everything in the CRM now is "seen" */
 function armWith(data, t){ const seen = {}; arr(data.leads).forEach(l => { if (s(l.id)) seen['l:' + s(l.id)] = 1; }); arr(data.schedule).forEach(r => { if (s(r.id)) seen['a:' + s(r.id)] = 1; }); return { at: new Date(t).toISOString(), seen }; }
-module.exports = { step, armWith, entryOf, entryRow, rowContact, typedLead, madeAt, VIA, KEEP, SETTLE };
+module.exports = { step, armWith, bidWhy, entryOf, entryRow, rowContact, typedLead, madeAt, VIA, KEEP, SETTLE };

@@ -81,7 +81,7 @@ const A = await open('A', ADM[0]);
       are saved elsewhere (the server's 🔔 Cell-for-texts writer: phone + phoneAt + updatedAt) and reach the cloud */
 {
   ok(await openEmployees(A), '⚙ Admin → 👤 Employees opens');
-  const foc = await A.ev(() => { const i = [...document.querySelectorAll('input')].filter(__vis).find(x => !x.closest('form,[role="dialog"]')); if (!i) return ''; i.focus(); return document.activeElement === i ? (i.placeholder || i.type || 'box') : ''; });
+  const foc = await A.ev(() => { const i = [...document.querySelectorAll('input')].filter(__vis).find(x => !x.closest('form,[role="dialog"],#gc-otv-goals,#gc-otv-lobbycard')); /* not the 📺 office TV strip: it takes its own boxes off the page for a moment by itself */ if (!i) return ''; i.focus(); return document.activeElement === i ? (i.placeholder || i.type || 'box') : ''; });
   ok(!!foc, 'a box on the page has focus (' + foc + ')');
   const t0 = new Date().toISOString();
   H.cset('users', people().map(u => u.id === 'u3' ? Object.assign({}, u, { phone: '(901) 555-0103', phoneAt: t0, updatedAt: t0 }) : u.id === 'u4' ? Object.assign({}, u, { phone: '(901) 555-0104', phoneAt: t0, updatedAt: t0 }) : u));

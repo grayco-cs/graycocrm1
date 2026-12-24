@@ -195,6 +195,7 @@ let sid0 = 0; const txt = (ph, body) => SA.staffInbound(ph, body, 'SMT' + (++sid
   world(); T = TUE10;
   setKv('gc_automation_pause', { on: true, by: EM.o1, at: iso(T) });
   const PZ = require(path.join(SRC, '_lib/pause.js')); PZ.install(); await PZ.isPaused({ fresh: true });
+  require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
   r = await SP.send({ leadId: 'L-w1', to: EM.pat, lead: WEBL }, OFFICE);
   ok(r.ok && r.sms === 'sent' && toPh(PAT).length === 1, 'data-entry mode on → the staff text still goes (tag staff)', r);
   const MC = require(path.join(SRC, 'missed-call.js'))._test;

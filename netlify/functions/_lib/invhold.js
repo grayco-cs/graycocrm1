@@ -50,7 +50,7 @@ async function forCustomer(data, o){
   o = o || {}; const now = o.now != null ? o.now : Date.now();
   if (!data) return data;
   const held = {}; let n = 0; C().listOf(data, ['invs', 'invoices']).forEach(function(r){ if (workWait(data, r, now)) { held[s(r.id)] = 1; n++; } });   /* patch COLOCK2 */
-  const L = HOLD.on(now) ? await lists(data, now) : { none: true }; if (L.none && !n) return data;
+  const L = await lists(data, now); if (L.none && !n) return data;   /* patch INVRULE: a card still waiting on Feb 1 keeps its invoice hidden */
   if (!L.none) C().listOf(data, ['invs', 'invoices']).forEach(function(r){ if (!held[s(r.id)] && s(o.keep) !== s(r.id) && whyOf(r, L)) { held[s(r.id)] = 1; n++; } });
   if (!n) return data;
   const cut = function(l){ return Array.isArray(l) ? l.filter(function(r){ return !(r && held[s(r.id)]); }) : l; };
@@ -70,14 +70,13 @@ async function payWait(r){
 }
 /* the ids for the CRM page (it shows "Not shown to the customer until approved"); getData is asked only the very first time */
 async function seenIds(getData){
-  if (!HOLD.on()) return [];
   try { const c = C(), l = await c.kvListRead(SEEN); let L = l ? l.list : null; if (!L) return [];
     if (!L.some(function(x){ return s(x.id) === '_start'; })) { const now = Date.now(); L = await seed(c, c.listOf(await getData(), ['invs', 'invoices']).filter(function(r){ return HOLD.candidate(r, now); })) || []; }
     return L.map(function(x){ return s(x.id); }); } catch (e) { return []; }
 }
 /* a real customer's visit: what was on the page is theirs from now on */
 async function sawAll(data, ids){
-  if (!HOLD.on()) return 0; const c = C(), want = {}; arr(ids).forEach(function(x){ if (s(x.id)) want[s(x.id)] = 1; });
+  const c = C(), want = {}; arr(ids).forEach(function(x){ if (s(x.id)) want[s(x.id)] = 1; });
   const add = c.listOf(data, ['invs', 'invoices']).filter(function(r){ return want[s(r.id)] && HOLD.candidate(r); }).map(function(r){ return s(r.id); }); if (!add.length) return 0;
   const cur = await c.kvListRead(SEEN); if (!cur) return 0; const have = {}; cur.list.forEach(function(x){ have[s(x.id)] = 1; }); const need = add.filter(function(id){ return !have[id]; }); if (!need.length) return 0;
   const at = new Date().toISOString();
