@@ -143664,7 +143664,17 @@ function isNew(l){
   if (isRs(l)) return !l.pm && !l.pid && !l.jobId && (!l.stage || l.stage === 'New Lead') && Date.now() - Date.parse(l.createdAt || 0) < 14 * 86400000;
   return (l.inboxState === 'new' || !l.inboxState) && !l.pm && !l.pid;
 }
-function newCount(){ return inboxLeads().filter(isNew).length; }
+/* patch PMINBOX: what THIS person may see in the inbox: the Leads page's own rule (_gcLeadScope), one answer per list for 3 s */
+var SEEN_C = { ref: null, k: '', at: 0, ids: null };
+function seenLeads(){
+  var list = inboxLeads(), LS = window._gcLeadScope, sc = null;
+  try { sc = LS && LS.of ? LS.of() : null; } catch (e) {}
+  if (!sc || sc.kind === 'all') return list;
+  var k = s(sc.kind) + '|' + s(sc.label), L = leads();
+  if (!(SEEN_C.ids && SEEN_C.ref === L && SEEN_C.k === k && Date.now() - SEEN_C.at < 3000)) { var o = {}; try { LS.visible().forEach(function(id){ o[id] = 1; }); } catch (e) {} SEEN_C = { ref: L, k: k, at: Date.now(), ids: o }; }
+  return list.filter(function(l){ return SEEN_C.ids[l.id] === 1; });
+}
+function newCount(){ return seenLeads().filter(isNew).length; }
 /* patch LEADPERF-1: one answer per list (the same array, the same inbox, within 4 s) — it was rebuilt for every badge */
 var LP_C = { ref: null, n: -1, at: 0, al: null };
 function lpFresh(){ var L = leads(), n = S && S.items ? S.items.length : 0; if (LP_C.ref === L && LP_C.n === n && Date.now() - LP_C.at < 4000) return true; LP_C.ref = L; LP_C.n = n; LP_C.at = Date.now(); LP_C.al = null; return false; }
@@ -143708,7 +143718,7 @@ function reasonOf(l){
   return bits.join(' · ');
 }
 function filtered(){
-  var list = inboxLeads();
+  var list = seenLeads();
   if (UI.show === 'new') list = list.filter(isNew);
   else if (UI.show === 'assigned') list = list.filter(function(l){ return !isNew(l); });
   var all = list;
@@ -144337,7 +144347,7 @@ function lxRenderPane(root, sk){
   var wrap = sk.querySelector('.lx-wrap'), pane = wrap.querySelector('.lx-pane') || (LX_PH && LX_PH.querySelector('.lx-pane'));
   var gone = function(){ if (pane) pane.remove(); wrap.classList.remove('has-pane'); lxPhoneOff(); };
   if (!LX.open) return gone();
-  var l = inboxLeads().filter(function(x){ return x.id === LX.open; })[0];
+  var l = seenLeads().filter(function(x){ return x.id === LX.open; })[0];
   if (!l) { LX.open = ''; return gone(); }
   var t0 = lxNow(), ix = LX.ids.indexOf(l.id); if (ix >= 0) LX.ix = ix;
   if (!pane) { pane = document.createElement('div'); pane.className = 'lx-pane card'; pane.setAttribute('role', 'region'); pane.tabIndex = -1; }
@@ -144381,7 +144391,7 @@ function render(){
   if (UI.fopen) lxSet(fl, '<select data-f="show" aria-label="Which leads">' + opt('new', 'New', UI.show) + opt('open', 'All open', UI.show) + opt('assigned', 'Assigned', UI.show) + '</select>'
       + '<select data-f="src" aria-label="Source">' + opt('', 'All sources', UI.src) + SRC_LIST.map(function(x){ return opt(x, x, UI.src); }).join('') + '</select>'
       + '<select data-f="type" aria-label="Type">' + opt('', 'All types', UI.type) + ['Commercial', 'Insurance', 'Residential', 'Government'].map(function(x){ return opt(x, x, UI.type); }).join('') + '</select>'
-      + (window._gcPrimeSub ? (function(){ var rc = { prime: 0, sub: 0, unset: 0 }, P = window._gcPrimeSub; inboxLeads().forEach(function(l){ if (UI.show === 'new' ? !isNew(l) : UI.show === 'assigned' ? isNew(l) : false) return; var r = P.of(l); if (r) rc[r]++; else if (!isRs(l) && typeof window._gcIsBidLead === 'function' && window._gcIsBidLead(l)) rc.unset++; });   /* patch PRIMESUB */
+      + (window._gcPrimeSub ? (function(){ var rc = { prime: 0, sub: 0, unset: 0 }, P = window._gcPrimeSub; seenLeads().forEach(function(l){ if (UI.show === 'new' ? !isNew(l) : UI.show === 'assigned' ? isNew(l) : false) return; var r = P.of(l); if (r) rc[r]++; else if (!isRs(l) && typeof window._gcIsBidLead === 'function' && window._gcIsBidLead(l)) rc.unset++; });   /* patch PRIMESUB */
           return '<select data-f="role" aria-label="Prime or sub">' + opt('', 'Prime & sub', UI.role) + opt('prime', '🏛 Prime: to the owner (' + rc.prime + ')', UI.role) + opt('sub', '🔧 Sub: to a GC (' + rc.sub + ')', UI.role) + opt('unset', '❔ Not marked (' + rc.unset + ')', UI.role) + '</select>'; })() : '')
       + '<select data-f="due" aria-label="Due date">' + opt('', 'Any due date', UI.due) + opt('3', 'Due in 3 days', UI.due) + opt('7', 'Due in 7 days', UI.due) + opt('14', 'Due in 14 days', UI.due) + opt('past', 'Past due', UI.due) + opt('none', 'No date', UI.due) + '</select>');
   lxRenderList(root, sk);
@@ -144527,7 +144537,7 @@ function renderCards(){   /* patch INBOXLIST: LD2's card grid, kept for the kill
     h += '<div class="fl"><select data-f="show">' + opt('new', 'New', UI.show) + opt('open', 'All open', UI.show) + opt('assigned', 'Assigned', UI.show) + '</select>'
       + '<select data-f="src">' + opt('', 'All sources', UI.src) + SRC_LIST.map(function(x){ return opt(x, x, UI.src); }).join('') + '</select>'
       + '<select data-f="type">' + opt('', 'All types', UI.type) + ['Commercial', 'Insurance', 'Residential', 'Government'].map(function(x){ return opt(x, x, UI.type); }).join('') + '</select>'
-      + (window._gcPrimeSub ? (function(){ var rc = { prime: 0, sub: 0, unset: 0 }, P = window._gcPrimeSub; inboxLeads().forEach(function(l){ if (UI.show === 'new' ? !isNew(l) : UI.show === 'assigned' ? isNew(l) : false) return; var r = P.of(l); if (r) rc[r]++; else if (!isRs(l) && typeof window._gcIsBidLead === 'function' && window._gcIsBidLead(l)) rc.unset++; });   /* patch PRIMESUB */
+      + (window._gcPrimeSub ? (function(){ var rc = { prime: 0, sub: 0, unset: 0 }, P = window._gcPrimeSub; seenLeads().forEach(function(l){ if (UI.show === 'new' ? !isNew(l) : UI.show === 'assigned' ? isNew(l) : false) return; var r = P.of(l); if (r) rc[r]++; else if (!isRs(l) && typeof window._gcIsBidLead === 'function' && window._gcIsBidLead(l)) rc.unset++; });   /* patch PRIMESUB */
           return '<select data-f="role" aria-label="Prime or sub">' + opt('', 'Prime & sub', UI.role) + opt('prime', '🏛 Prime: to the owner (' + rc.prime + ')', UI.role) + opt('sub', '🔧 Sub: to a GC (' + rc.sub + ')', UI.role) + opt('unset', '❔ Not marked (' + rc.unset + ')', UI.role) + '</select>'; })() : '')
       + '<select data-f="due">' + opt('', 'Any due date', UI.due) + opt('3', 'Due in 3 days', UI.due) + opt('7', 'Due in 7 days', UI.due) + opt('14', 'Due in 14 days', UI.due) + opt('past', 'Past due', UI.due) + opt('none', 'No date', UI.due) + '</select></div>';
     h += list.length ? '<div class="grid">' + list.slice(0, LDI_LIM).map(card).join('') + '</div>' + (list.length > LDI_LIM ? '<div style="padding:0 12px 12px"><button class="b pri" data-a="more">Show ' + Math.min(40, list.length - LDI_LIM) + ' more (' + (list.length - LDI_LIM) + ' not shown)</button></div>' : '')
@@ -145093,7 +145103,7 @@ function start(){
 /* ── the public face ──────────────────────────────────────────────────────── */
 function listOut(o){
   o = o || {};
-  var out = inboxLeads().filter(function(l){ return !o.unassigned || isNew(l); }).map(function(l){
+  var out = seenLeads().filter(function(l){ return !o.unassigned || isNew(l); }).map(function(l){
     var sg = suggestPm(l), k = kindOf(l), p = portalOf(l);
     return { id: l.id, title: l.name, type: k, source: srcOf(l), bidDue: l.bidDue || '', suggestPm: sg.name, suggestWhy: sg.why, reason: reasonOf(l), pm: l.pm || '', flag: l.inboxFlag || '',
       leadId: l.id, kind: isRs(l) ? 'roofscout' : 'lead', priority: /^(Commercial|Insurance)$/.test(k) ? 1 : 0, bidPortal: p ? p.state : '', at: l.createdAt || '' };
