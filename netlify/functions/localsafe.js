@@ -122,6 +122,25 @@ async function liftCloud(restores){
   return { ok: !!w.ok, lifted };
 }
 
+/* patch LSDEAD: a record that is not in the cloud on purpose. asks: [{ key, rid }] → { 'key:rid': { kind: 'merged' | 'archived' | 'deleted', at, into } }.
+   A merged or archived sub is kept whole in gc_sub_merges and has its own way back (Undo / Put back): "Restore" would make the duplicate again. */
+async function goneMarks(asks){
+  const want = arr(asks).filter(a => a && a.key && a.rid), out = {}; if (!want.length) return out;
+  const read = async k => { let v = (await kvRead(k, 'gc_kv')).value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return obj(v); };
+  const T0 = await read('gc_tombstones'), M = want.some(a => a.key === 'subs' || a.key === 'vendors') ? obj((await read('gc_sub_merges')).merges) : {};
+  want.forEach(a => {
+    const k = a.key + ':' + a.rid, m = a.key === 'subs' || a.key === 'vendors' ? M[a.rid] : null, t = T0[k];
+    if (m && !m.undone && (m.archived || m.mainId)) out[k] = m.archived ? { kind: 'archived', at: s(m.at).slice(0, 25) } : { kind: 'merged', at: s(m.at).slice(0, 25), into: clip(m.mainName, 80) };
+    else if (t != null) { const d = new Date(typeof t === 'number' ? t : Date.parse(s(t))); out[k] = { kind: 'deleted', at: isNaN(d) ? '' : d.toISOString() }; }
+  });
+  return out;
+}
+function goneWhy(m){
+  if (m && m.kind === 'merged') return 'This one was merged into ' + (m.into || 'another sub') + '. Restoring it would make the duplicate again. To take the merge back, open that sub and tap Undo.';
+  if (m && m.kind === 'archived') return 'This sub was archived. To bring it back, open Archived subs on the Subs page and tap Put back.';
+  return '';
+}
+
 /* ── the notice: 🔔 For you + a phone push by the quiet-hour rules (shared with localsafe-scheduled.js) ── */
 async function notify(text, opt){
   opt = opt || {}; const now = D.now(), out = { to: [] };
@@ -260,7 +279,8 @@ exports.handler = async function(event){
         const offers = (await kvList(PRE_OFF, since)).map(x => x.value).filter(x => x && x.ask);
         const devices = (await kvList(PRE_DEV, since)).map(x => x.value).filter(x => x && x.status && x.status.n > 0)
           .map(x => ({ dk: x.dk, at: x.at, since: x.since || '', status: x.status, text: Object.keys(obj(x.status.reasons)).map(w => C.alertText(x.status, w, now)) }));
-        return J(headers, 200, { ok: true, asks: arr(st.asks).slice(-30), offers, devices, flags: arr(st.flags).slice(-20), checkedAt: st.checkedAt || '' });
+        const asks = arr(st.asks).slice(-30); let gone = {}; try { gone = await goneMarks(asks.filter(x => x && !x.done)); } catch (e) { gone = {}; }   /* patch LSDEAD */
+        return J(headers, 200, { ok: true, asks: asks.map(x => { const m = x && gone[x.key + ':' + x.rid]; return m && !x.done ? Object.assign({}, x, { mark: Object.assign({ why: goneWhy(m) }, m) }) : x; }), offers, devices, flags: arr(st.flags).slice(-20), checkedAt: st.checkedAt || '' });
       }
       return J(headers, 400, { ok: false, error: 'Unknown request.' });
     }
@@ -313,6 +333,11 @@ exports.handler = async function(event){
     }
     if (b.op === 'restored') {
       const a = await admin(event); if (!a.who) return J(headers, a.code, a.body);
+      /* patch LSDEAD: a merged / archived sub is not brought back here; check: true = only asks, before the page changes anything */
+      { const v0 = obj((await kvRead(STATE)).value), a0 = arr(v0.asks).find(x => x && x.id === s(b.ask)), rid0 = s(b.rid || (a0 && a0.rid));
+        const why = a0 && okRid(rid0) ? goneWhy((await goneMarks([{ key: a0.key, rid: rid0 }]))[a0.key + ':' + rid0]) : '';
+        if (why) return J(headers, 409, { ok: false, error: why });
+        if (b.check === true) return J(headers, a0 ? 200 : 404, a0 ? { ok: true, check: true } : { ok: false, error: 'That request is closed.' }); }
       let rest = null;
       const w = await kvCas(STATE, cur => { const v = obj(cur); let hit = false; v.asks = arr(v.asks).map(x => { if (x && x.id === s(b.ask)) { hit = true; return Object.assign({}, x, { done: new Date(now).toISOString(), doneBy: low(a.who.email), restored: okRid(b.rid) ? s(b.rid) : '' }); } return x; });
         const ask = arr(v.asks).find(x => x && x.id === s(b.ask));
@@ -325,4 +350,4 @@ exports.handler = async function(event){
     return J(headers, 400, { ok: false, error: 'Unknown request.' });
   } catch (e) { return J(headers, 500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message, 100) }); }
 };
-exports._test = { D, MEM, notify, decide, devKey, originOk, kvRead, kvCas, kvList, kvPut, liftCloud, restoresOf, LIMITS: { MAX_BYTES, MAX_OFFER, DEV_DAY } };
+exports._test = { D, MEM, notify, decide, devKey, originOk, kvRead, kvCas, kvList, kvPut, liftCloud, goneMarks, restoresOf, LIMITS: { MAX_BYTES, MAX_OFFER, DEV_DAY } };

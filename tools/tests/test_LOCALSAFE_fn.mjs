@@ -280,6 +280,33 @@ console.log('8 · server: restore requests (Owner / admin), offers (staff), the 
   ok(r.status === 404, 'a closed request takes no more offers');
 }
 
+console.log('8 · subs that were merged, archived or deleted on purpose are not missing (12/24: "subs: 6–50 less in the cloud" after a day of merges)');
+{
+  for (const k of [...KV.gc_admin_kv.keys()]) if (/^gc_ls_(dig_|state)/.test(k)) KV.gc_admin_kv.delete(k);
+  const N0 = NOW, ids = n => Array.from({ length: n }, (_, i) => ({ id: 'S' + i, name: 'Sample Sub ' + i })), dig = l => { const d = C.digestList(l); return { subs: d, vendors: d }; };
+  const report = (d, hoursAgo, l) => KV.gc_admin_kv.set('gc_ls_dig_' + d, { value: { dk: d, at: new Date(NOW - hoursAgo * 3600e3).toISOString(), lists: dig(l) }, updated_at: new Date(NOW - hoursAgo * 3600e3).toISOString() });
+  const cloud = l => ['subs', 'vendors'].forEach(k => KV.gc_kv.set(k, { value: l, updated_at: new Date(NOW).toISOString() })), all = ids(120), mark = (list, h) => { const o = {}; list.forEach(i => ['subs', 'vendors'].forEach(k => { o[k + ':S' + i] = new Date(NOW - h * 3600e3).toISOString(); })); return o; };
+  const marks = (o, text) => KV.gc_kv.set('gc_tombstones', { value: text ? JSON.stringify(o) : o, updated_at: 'tm' + (++SEQ) }), night = async () => { const x = (await S._test.run()).flags; return x.map(f => f.key + ' ' + f.cloud + '/' + f.have).sort().join(', '); };
+  ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'].forEach(d => report(d, 30, all)); cloud(all.slice(8)); marks(mark([0, 1, 2, 3, 4, 5, 6, 7], 10));
+  let f = await night(); ok(f === '', '8 subs merged after the devices reported: not flagged', f);
+  marks(mark([0, 1, 2, 3, 4, 5, 6, 7], 10), true); f = await night(); ok(f === '', '… the delete list kept as text: the same', f);
+  cloud(all.slice(13)); f = await night(); ok(f === 'subs 107/112, vendors 107/112', '5 more are gone that nobody deleted, on the same day: flagged, and only those 5 counted', f);
+  cloud(all.slice(8)); marks(mark([0, 1, 2, 3, 4, 5, 6, 7], 40)); f = await night(); ok(f === 'subs 112/120, vendors 112/120', 'deleted BEFORE the report, so the device had already left them out: not subtracted again', f);
+  marks({}); f = await night(); ok(f === 'subs 112/120, vendors 112/120', 'no delete marks at all: flagged as before', f);
+  marks(mark([0, 1, 2, 3, 4, 5, 6, 7], 10)); { const f1 = D.fetch; D.fetch = async (u, o) => /gc_tombstones/.test(u) ? { ok: false, status: 503, json: async () => ({}) } : f1(u, o); f = await night(); D.fetch = f1; } ok(f === 'subs 112/120, vendors 112/120', 'the delete list could not be read: flagged (never silent because of it)', f);
+  /* Restore: a merged or archived sub has its own way back, a deleted record says so */
+  KV.gc_kv.set('gc_sub_merges', { value: { v: 1, merges: { S0: { dup: { id: 'S0', name: 'Sample Sub 0' }, mainId: 'S50', mainName: 'Sample Roofing', at: new Date(NOW - 36e6).toISOString() }, S1: { dup: { id: 'S1' }, archived: true, at: new Date(NOW - 36e6).toISOString() }, S2: { dup: { id: 'S2' }, mainId: 'S50', mainName: 'Sample Roofing', at: new Date(NOW - 36e6).toISOString(), undone: { at: new Date(NOW - 18e6).toISOString() } } } }, updated_at: 'mg0' });
+  const askFor = async rid => (await call('POST', { op: 'ask', key: 'vendors', rid }, { tok: 'tok-admin' })).j.ask, a0 = await askFor('S0'), a1 = await askFor('S1'), a3 = await askFor('S3'), a9 = await askFor('S9');
+  let g = await call('GET', null, { q: { op: 'inbox' }, tok: 'tok-admin' }); const mk = a => (g.j.asks.find(x => x.id === a.id) || {}).mark || null;
+  ok(mk(a0) && mk(a0).kind === 'merged' && mk(a0).into === 'Sample Roofing' && mk(a1).kind === 'archived' && mk(a3).kind === 'deleted' && mk(a9) === null, 'the admin\'s inbox says: merged into whom, archived, deleted on purpose, or nothing', [mk(a0), mk(a1), mk(a3), mk(a9)]);
+  const st0 = JSON.stringify(KV.gc_kv.get('gc_tombstones').value);
+  for (const [a, w] of [[a0, /^This one was merged into Sample Roofing.*Undo/], [a1, /^This sub was archived.*Put back/]]) { const x = await call('POST', { op: 'restored', ask: a.id, key: 'vendors', rid: a.rid }, { tok: 'tok-admin' }); ok(x.status === 409 && w.test(x.j.error) && JSON.stringify(KV.gc_kv.get('gc_tombstones').value) === st0, 'Restore is refused in plain words, the mark stays: ' + x.j.error, x); }
+  let c3 = await call('POST', { op: 'restored', check: true, ask: a3.id, key: 'vendors', rid: 'S3' }, { tok: 'tok-admin' }); ok(c3.status === 200 && c3.j.ok && JSON.stringify(KV.gc_kv.get('gc_tombstones').value) === st0 && !KV.gc_admin_kv.get('gc_ls_state').value.asks.find(x => x.id === a3.id).done, 'asking first changes nothing', c3);
+  c3 = await call('POST', { op: 'restored', ask: a3.id, key: 'vendors', rid: 'S3' }, { tok: 'tok-admin' }); ok(c3.status === 200 && !('vendors:S3' in KV.gc_kv.get('gc_tombstones').value), 'a record somebody deleted can still be brought back by an admin', c3);
+  const pmx = await call('POST', { op: 'restored', check: true, ask: a0.id, key: 'vendors', rid: 'S0' }, { tok: 'tok-pm' }); ok(pmx.status === 403 && !/Sample Roofing/.test(JSON.stringify(pmx.j)), 'nobody but an admin learns whom a sub was merged into', pmx);
+  g = await call('GET', null, { q: { digest: '1' } }); ok(!/Sample|merged|mark/.test(JSON.stringify(g.j)), 'the open answer says nothing of it', g.j); NOW = N0;
+}
+
 console.log('9 · the nightly cross-check (server schedule)');
 {
   POSTS.length = 0;
