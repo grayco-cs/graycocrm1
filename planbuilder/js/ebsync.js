@@ -91,9 +91,9 @@ export function ebLines(t, settings) {
   return { lines: out, mult, tax: +s.taxRate || 0 };
 }
 
-export function planRecord(app) {
-  const P = app.project, n = { k: 0 }, data = slim(JSON.parse(JSON.stringify(P)), n);
-  if (!P.crmJob || !P.crmJob.pid) return { id: P.id, name: P.name, pid: '', jobName: '', kind: '', loose: true, practice: !!P.practice, updatedAt: P.updated || new Date().toISOString(), base: P.cloudAt || '', by: app.who ? app.who() : '', pictures: n.k, data };   /* patch PLANHASJOB: on no job yet: the drawing only */
+export function planRecord(app, hold) {
+  const P = app.project, n = { k: 0 }, data = slim(JSON.parse(JSON.stringify(P)), n); if (hold) { delete data.crmJob; Object.assign(data, hold.was); }
+  if (hold || !P.crmJob || !P.crmJob.pid) return { id: P.id, name: P.name, pid: '', jobName: '', kind: '', loose: true, practice: !!P.practice, updatedAt: P.updated || new Date().toISOString(), base: P.cloudAt || '', by: app.who ? app.who() : '', pictures: n.k, data };   /* patch PLANHASJOB: on no job yet: the drawing only */
   const t = app.takeoffNow();
   const eb = ebLines(t, P.settings);
   return {
@@ -114,10 +114,11 @@ export function installEB(app) {
   // send this plan to the CRM (a moment after the last edit; at once when asked)
   app.ebSend = async (now) => {
     if (LOOK) return null;
-    clearTimeout(tmr); tmr = null; const hold = app.tieHold;   /* patch PLANHASJOB: just put on a job by itself: "Change" must leave nothing there */
-    if (hold && now !== 'leave') { if (hold.id === app.project.id && Date.now() < hold.till) { tmr = setTimeout(() => app.ebSend(), hold.till - Date.now() + 50); return null; } app.tieHold = null; }
+    clearTimeout(tmr); tmr = null; const hold = app.tieHold;
+    /* patch PLANHASJOB: just put on a job by itself. Until the person taps something or leaves, the cloud keeps the plan on no job, so "Change" leaves nothing on that job */
+    if (hold) { if (hold.id === app.project.id && (hold.fresh || !now)) { hold.fresh = false; return sendLoose(hold); } app.tieHold = null; if (app.hasJob) app.hasJob.off(); }
     if (!tied()) return loose() ? sendLoose() : null;
-    const rec = planRecord(app);
+    const rec = inStep(planRecord(app));
     const B = bridge();
     if (!B) { queue({ op: 'savePlan', rec }); app.eb.last = { queued: true, at: rec.updatedAt }; paint(); return app.eb.last; }
     app.eb.sending = true;
@@ -136,19 +137,23 @@ export function installEB(app) {
   };
   /* patch PLANHASJOB: a plan on no job is kept in the cloud too (no estimate). Never one that was on a job: that job's copy stays as it is */
   const loose = () => { const P = app.project; return !!P && !tied() && !P.wasJob && !P.putOn && !app.customer && !!bridge() && !bare(P) && (!P.practice || !!P.cloudAt); };
-  async function sendLoose() {
-    const rec = planRecord(app); let r = null; try { r = await bridge().savePlan(rec); } catch (e) { return null; } if (!r) return r; const here = app.project && app.project.id === rec.id;
-    if (r.ok && r.plan) { store.noteOn(rec.id, { cloudAt: r.plan.updatedAt }); if (here) app.project.cloudAt = r.plan.updatedAt; }
-    if (r.onJob && here && !tied()) { app.project.crmJob = { pid: String(r.onJob.id), name: r.onJob.name || '', kind: r.onJob.kind || 'job' }; app.toast(`This plan is on ${r.onJob.name || 'a job'} already.`, 6000); app.save(); }
+  /* two saves of this page close together: the second is in step with the first, also before the first is answered */
+  let seen = null; const inStep = rec => { if (seen && seen.id === rec.id && seen.at > rec.base) rec.base = seen.at; return rec; };
+  async function sendLoose(hold) {
+    if (hold && (app.customer || !bridge() || bare(app.project))) return null;
+    const rec = inStep(planRecord(app, hold)); seen = { id: rec.id, at: rec.updatedAt }; let r = null; try { r = await bridge().savePlan(rec); } catch (e) { return null; } if (!r) return r; if (!r.ok) seen = null; const here = app.project && app.project.id === rec.id;
+    if (r.ok && r.plan) { store.noteOn(rec.id, { cloudAt: r.plan.updatedAt }); if (here && String(r.plan.updatedAt) > String(app.project.cloudAt || '')) app.project.cloudAt = r.plan.updatedAt; }
+    if (r.onJob && here && (!tied() || app.tieHold)) { app.tieHold = null; if (app.hasJob) app.hasJob.off(); app.project.crmJob = { pid: String(r.onJob.id), name: r.onJob.name || '', kind: r.onJob.kind || 'job' }; app.toast(`This plan is on ${r.onJob.name || 'a job'} already.`, 6000); app.save(); }
     return r;
   }
-  const soon = () => { if (!tied() && !loose()) return; clearTimeout(tmr); tmr = setTimeout(() => app.ebSend(), tied() ? 1800 : 6000); };
+  const soon = () => { if (!tied() && !loose()) return; clearTimeout(tmr); tmr = setTimeout(() => app.ebSend(), tied() && !app.tieHold ? 1800 : 6000); };
   const save0 = app.save.bind(app);
   app.save = function () { save0(); soon(); };
-  window.addEventListener('pagehide', () => { if (tmr) app.ebSend('leave'); });
+  window.addEventListener('pagehide', () => { if (tmr || app.tieHold) app.ebSend('leave'); });
 
   // ---- the bid portal: this plan's scope (no prices) on the job's private sub bid job ----
   app.sendScope = async () => {
+    if (app.hasJob && !app.hasJob.need('send the scope')) return { ok: false, why: 'not tied' };   /* patch PLANHASJOB */
     const P = app.project;
     if (!tied()) { app.toast('Pick the CRM job first: the scope goes on that job\'s sub bid portal.'); return { ok: false, why: 'not tied' }; }
     const W = subScopeApi();

@@ -10,13 +10,14 @@ import { bridge } from './ebsync.js';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const drawn = p => (p.levels || []).some(L => (L.walls || []).length || (L.rooms || []).length || (L.items || []).length);
 const facts = P => ({ client: P.client || '', address: P.address || '', claim: P.claimNo || '', name: P.name || '' });
-const HOLD = 45000, LATER = 600000, TYPES = ['Residential', 'Commercial', 'Insurance'];
+const LATER = 600000, TYPES = ['Residential', 'Commercial', 'Insurance'];
 const CSS = `#pj-card{padding:12px 14px;border-bottom:1px solid var(--line2,#8885);background:var(--panel-solid,#fff);color:var(--text,#111);max-height:62vh;overflow:auto}
 #pj-card p{margin:0}#pj-card .pj-t{font-weight:700;font-size:15px}#pj-card .pj-s{font-size:13px;color:var(--muted,#666);margin-top:2px}
 #pj-card .pj-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#pj-card button{min-height:44px;padding:6px 14px}#pj-card .pj-b.line{margin-top:0;align-items:center}
 #pj-card .pj-j{text-align:left;max-width:100%}#pj-card .pj-j b,#pj-card .pj-j small{display:block}#pj-card small{color:var(--muted,#666);font-weight:400}#pj-card .primary small{color:inherit;opacity:.85}
 #pj-card .pj-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 12px;margin-top:10px;max-width:900px}#pj-card label{display:block;font-size:13px;min-width:0}
 #pj-card input,#pj-card select{display:block;width:100%;min-height:44px;margin-top:3px;box-sizing:border-box;font-size:16px}#pj-card .pj-e{color:var(--danger,#b91c1c);font-weight:600;margin-top:8px}
+.customer #pj-card{display:none}
 .pj-list td{vertical-align:middle}.pj-list .btn{min-height:40px;margin:2px 6px 2px 0}`;
 
 export function installHasJob(app) {
@@ -27,19 +28,23 @@ export function installHasJob(app) {
   const tied = p => !!(p && p.crmJob && p.crmJob.pid), free = p => p && !tied(p) && !p.practice && !p.putOn && !p.archived && drawn(p);
   const find = f => { const b = B(); try { return b && b.findJob(f) || { sure: null, list: [] }; } catch (e) { return { sure: null, list: [] }; } };
   let shown = null, offT = 0;   /* { id, key, mode } of the card on the screen */
-  const off = () => { clearTimeout(offT); const c = document.getElementById('pj-card'); if (c) c.remove(); shown = null; };
+  const off = () => { clearTimeout(offT); const c = document.getElementById('pj-card'); if (c) c.remove(); shown = null; }; H.off = off;
   function card(mode, html) {
     off(); const at = document.getElementById('levels'); if (!at) return null; const c = document.createElement('div'); c.id = 'pj-card'; c.setAttribute('role', mode === 'form' ? 'group' : 'status'); c.setAttribute('aria-label', 'The job of this plan');
     c.innerHTML = html; at.parentNode.insertBefore(c, at); shown = { id: app.project.id, key: JSON.stringify(facts(app.project)), mode }; return c;
   }
-  const say = (t, ms, btn) => { const c = card('say', `<div class="pj-b line"><p style="flex:1 1 220px">${esc(t)}</p>${btn ? `<button type="button" class="btn" data-x>${esc(btn.label)}</button>` : ''}<button type="button" class="btn" data-ok>OK</button></div>`); if (!c) { app.toast(t, 7000); return; } c.querySelector('[data-ok]').onclick = () => { off(); if (app.tieHold) { app.tieHold = null; app.ebSend(true); } };   /* OK: it is the right job */ if (btn) c.querySelector('[data-x]').onclick = btn.run; offT = setTimeout(off, ms); };
+  const say = (t, ms, btn) => { const c = card('say', `<div class="pj-b line"><p style="flex:1 1 220px">${esc(t)}</p>${btn ? `<button type="button" class="btn" data-x>${esc(btn.label)}</button>` : ''}<button type="button" class="btn" data-ok>OK</button></div>`); if (!c) { app.toast(t, 7000); return; } c.querySelector('[data-ok]').onclick = () => { off(); if (app.tieHold) app.ebSend(true); };   /* OK: it is the right job */ if (btn) c.querySelector('[data-x]').onclick = btn.run; if (ms) offT = setTimeout(off, ms); };
   const where = j => (j.kind === 'lead' ? 'the lead ' : '') + (j.name || 'the job');
 
-  /* one sure job: on it by itself. The cloud waits a moment, so "Change" takes it off again with nothing left on that job */
+  /* one sure job: on it by itself. The card stays until the person taps something or leaves; until then the cloud has the plan on no job (ebsync.js), so "Change" leaves nothing on that job */
+  const held = () => !!app.tieHold && !!app.project && app.tieHold.id === app.project.id, undo = () => { const h = app.tieHold, N = app.project; app.tieHold = null; delete N.crmJob; Object.assign(N, h.was, { askJob: true }); };
+  const tie0 = app.tieJob;
   function auto(P, j) {
-    const was = { client: P.client, address: P.address }; app.tieHold = { id: P.id, till: Date.now() + HOLD }; app.tieJob(j);
-    say(`Saved on ${where(j)}. Not right?`, HOLD, { label: 'Change', run: () => { const N = app.project; if (N.id !== P.id || !app.tieHold) { off(); return; } app.tieHold = null; delete N.crmJob; Object.assign(N, was, { askJob: true }); app.save(); ask(find(facts(N)).list); } });
+    app.tieHold = { id: P.id, fresh: true, was: { client: P.client, address: P.address } }; tie0(j);
+    say(`Saved on ${where(j)}. Not right?`, 0, { label: 'Change', run: () => { if (held()) { undo(); app.save(); } ask(find(facts(app.project)).list); } });
   }
+  /* another job picked somewhere else (Estimate, Untie) while the card is there: the same as Change; the same job: yes, right */
+  app.tieJob = function (j) { if (held()) { if (j && String(j.id) === app.project.crmJob.pid) { app.ebSend(true); return; } undo(); } off(); return tie0.apply(this, arguments); };
   const put = j => { app.tieJob(j); say(`Saved on ${where(j)}.`, 6000); };
 
   function ask(list) {   /* which one is it? or: none yet */
@@ -82,9 +87,9 @@ export function installHasJob(app) {
     const r = find(facts(P)); if (r.sure && !P.askJob && !P.wasJob && !P.ebEstId && !app.otherJob(P, r.sure)) { auto(P, r.sure); return; } ask(r.list);
   }
   const save0 = app.save; app.save = function () { save0.apply(this, arguments); try { look(); } catch (e) { console.warn('PLANHASJOB', e); } };
-  const open0 = app.open; app.open = function () { off(); return open0.apply(this, arguments); };
+  const open0 = app.open; app.open = function () { if (held()) app.ebSend(true); off(); return open0.apply(this, arguments); };
   /* sending, printing and the customer page need the job first */
-  H.need = what => { const P = app.project; if (tied(P) && app.tieHold && app.tieHold.id === P.id) { off(); app.tieHold = null; app.ebSend(true); }   /* he saw the job and goes on: it is right */
+  H.need = what => { const P = app.project; if (held()) app.ebSend(true);   /* he saw the job and goes on: it is right */
     if (tied(P) || !B() || !info().can) return true; const r = P.askJob || P.wasJob ? { list: find(facts(P)).list } : find(facts(P)); if (r.sure && !app.otherJob(P, r.sure)) { put(r.sure); app.toast(`Look at the job first, then ${what}.`, 6000); return false; } if (r.list.length) ask(r.list); else form({}); app.toast(`Put the plan on a job first, then ${what}.`, 6000); const c = document.getElementById('pj-card'); if (c) c.scrollIntoView({ block: 'nearest' }); return false; };
 
   /* Projects: the plans that are on no job. Admins and the office see everybody's, a PM his own. Nothing happens by itself */
