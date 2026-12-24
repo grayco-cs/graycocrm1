@@ -170,6 +170,7 @@ function css(){
     '.gc-pj-empty{color:#6b7280;font-size:13.5px;padding:8px 2px;line-height:1.4}',
     '.gc-pj-sm{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #d1d5db;background:#fff;font:700 13.5px Inter,sans-serif;color:#111827;text-decoration:none;cursor:pointer;margin:8px 8px 0 0}',
     '.gc-pj-sm.pri{background:#2563eb;color:#fff;border-color:#2563eb}',
+    '.gc-pj-co [data-pmco-card],.gc-pj-co [data-pmco-card] div,.gc-pj-co [data-pmco-card] li{font-size:14px!important;line-height:1.45}.gc-pj-co [data-pmco-banner]{font-size:16px!important}.gc-pj-co [data-pmco-paidnote]{font-size:13px!important;color:#4b5563!important}.gc-pj-co [data-pmco-list],.gc-pj-co [data-pmco-papers]{columns:1!important}.gc-pj-co [data-pmco]{min-height:48px;flex:1 1 100%;font-size:16px!important}',   /* patch CLOSEPHONE */
     '.gc-pj-f label{display:block;font:700 13px Inter,sans-serif;margin:12px 2px 5px;color:#374151}.gc-pj-f input,.gc-pj-f textarea,.gc-pj-f select{width:100%;box-sizing:border-box;font:16px Inter,sans-serif;padding:11px 12px;border:1px solid #d1d5db;border-radius:12px;background:#fff;color:#111827}',
     '.gc-pj-f .note{color:#6b7280;font-size:12.5px;margin:8px 2px;line-height:1.4}.gc-pj-st{display:none;margin:10px 2px;font:600 13.5px Inter,sans-serif;color:#166534}.gc-pj-st.on{display:block}.gc-pj-st.warn{color:#b45309}',
     '@media (min-width:700px){.gc-pj-sh{left:auto;width:480px;box-shadow:-8px 0 30px rgba(15,23,42,.18)}}',
@@ -320,6 +321,9 @@ var SHEETS = {
   },
   /* ☐ Punch & closeout */
   punch: function(p){
+    /* patch CLOSEPHONE: the closeout card; only who may close the job out (its PM, an admin, the office) — it names money */
+    var CO = W._gcPmCloseout, mayCo = false; try { var cm = CO && CO.me(); mayCo = !!cm && (cm.admin || cm.office || CO.core.isJobPm(cm, p)); } catch (e) {}
+    var co = mayCo ? '<div class="gc-pj-sec">Close out the job</div><span class="gc-pj-co" data-pmco-pid="' + esc(p.id) + '" style="display:block"></span>' : '', coUp = finished(p) || +p.pct >= 100;
     var pid = s(p.id), L = punchOf(pid), O = L.filter(punchOpen), Dn = L.filter(function(x){ return !punchOpen(x); });
     var item = function(x, open){ return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + esc(s(x.item || x.text || x.title) || 'Punch item') + '</b><div class="m">' + esc([s(x.assignee), dt(x.date)].filter(Boolean).join(' · ')) + '</div></div>' +
       (W._gcPunch2 && W._gcPunch2.done && s(x.id) ? '<button type="button" class="gc-pj-sm' + (open ? ' pri' : '') + '" style="margin:0" data-pj="pdone:' + esc(x.id) + '" data-on="' + (open ? '1' : '0') + '" data-pid="' + esc(pid) + '">' + (open ? '✓ Done' : '↺ Reopen') + '</button>' : chip(open ? 'Open' : 'Done', open ? 'o' : 'g')) + '</div></div>'; };
@@ -327,7 +331,7 @@ var SHEETS = {
       (Dn.length ? '<div class="gc-pj-sec">Done (' + Dn.length + ')</div>' + Dn.map(function(x){ return item(x, false); }).join('') : '') +
       '<div class="gc-pj-sec">Finish the job</div><div class="gc-pj-card"><button type="button" class="gc-pj-sm" data-pj="walk" data-pid="' + esc(pid) + '">🏁 Final walkthrough</button>' +
       (W._gcCloseout ? '<button type="button" class="gc-pj-sm" data-pj="closeout" data-pid="' + esc(pid) + '">📦 Closeout papers</button>' : '') + (W._gcWarranty && W._gcWarranty.open ? '<button type="button" class="gc-pj-sm" data-pj="warranty" data-pid="' + esc(pid) + '">🛡 Warranty</button>' : '') + '</div>';
-    return frame('☐ Punch & closeout', p.name, h, btn('punchadd', '＋ Punch item', pid, 'pri full'));
+    return frame('☐ Punch & closeout', p.name, coUp ? co + h : h + co, btn('punchadd', '＋ Punch item', pid, 'pri full'));
   },
   /* 📐 Estimate & plans (PlanBuilder's plans: read only) */
   est: function(p){

@@ -221,7 +221,11 @@ function cardHtml(pid){
     + '<div style="font-size:11px;font-weight:700;">Closeout papers — encouraged, not required</div><ul data-pmco-papers="1" style="list-style:none;padding:0;margin:2px 0 4px;font-size:12px;columns:2 260px;">' + (CORE.closeoutPapers ? CORE.closeoutPapers(f) : []).concat(list.filter(function(x){ return x.req !== true; })).map(li).join('') + '</ul>';
   h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">';
   var mo = CORE.isDone(p.status) ? null : f.money;   /* COMPLETE GATE (a job already Completed stays as it is): money open → say so; paid + work done → "✅ Mark completed" */
-  if (!fin && mo && mo.ok === false) h += '<div data-pmco-moneymsg="1" style="font-size:12px;font-weight:700;color:#92400e;margin:2px 0 4px;">' + esc(mo.msg) + '.</div>';
+  if (!fin && mo && mo.ok === false) h += '<div data-pmco-moneymsg="1" style="font-size:12px;font-weight:700;color:#92400e;margin:2px 0 4px;">' + esc(mo.msg) + '.</div>'
+    /* patch CLOSEPHONE: and what to do about it */
+    + '<div data-pmco-todo="1" style="font-size:12px;margin:0 0 4px;"><b>What to do:</b> ' + [mo.unbilled ? 'Bill the rest of the contract.' : '', mo.unpaidCount ? 'Get the open invoice' + (mo.unpaidCount === 1 ? '' : 's') + ' paid and record the payment.' : ''].filter(Boolean).join(' ') + ' Once everything is billed and paid, this job closes out by itself.</div>';
+  else if (!fin && may && !f.invoices && mo && !(mo.contractTotal > 0)) h += '<div data-pmco-nocharge="1" style="font-size:12px;margin:2px 0 4px;">This job has no contract price and no invoice. Close it out only if the work was no-charge (warranty). Otherwise bill it first.</div>'
+    + '<label data-pmco-whybox="1" style="display:block;width:100%;font-size:12px;font-weight:700;">Why no charge?<input data-pmco-why="1" type="text" maxlength="60" placeholder="for example: warranty" style="display:block;box-sizing:border-box;width:min(420px,100%);min-height:44px;margin:4px 0;padding:6px 10px;border:1px solid #9ca3af;border-radius:8px;font-size:16px;font-weight:400;"></label>' + btn('complete', '✅ Close out job', 'go');
   else if (!fin && may) h += btn('complete', '✅ Close out job', 'go');   /* CLOSEOUT2 (money paid → the PM closes out the job) */
   if (!fin && !isPm && (m.admin || m.office) && p.closeoutWaiting && list.some(function(x){ return !x.ok && x.req === true; }) && !(mo && mo.ok === false)) h += btn('force', 'Close out anyway', 'warn');   /* STAFFCLOSE */
   if (!fin && isPm && (st.k === 'waiting_pm' || st.k === 'legacy' || p.closeoutAsk)) h += btn('confirm', '✅ Confirm my closeout', 'go');
@@ -233,8 +237,10 @@ function cardHtml(pid){
     + '</div>';
   return h;
 }
+var DONE1 = {};
 function act(box, pid, a){
-  var p = proj(pid); if (!p) return; var m = me(), f = facts(p), r = null, msg = box.querySelector('[data-pmco-msg]');
+  if (DONE1[pid] && Date.now() - DONE1[pid] < 5000) return;   /* patch CLOSEPHONE: two quick taps close it once */
+  var p = proj(pid); if (!p) return; var m = me(), f = facts(p), r = null, msg = box.querySelector('[data-pmco-msg]'); f.whyFree = s((box.querySelector('[data-pmco-why]') || {}).value).slice(0, 60);
   if (a === 'complete') r = CORE.pressComplete(p, m, f);
   else if (a === 'force') r = CORE.pressComplete(p, m, f, undefined, true);   /* STAFFCLOSE: admin / office only (the core checks) */
   else if (a === 'confirm') r = CORE.confirmCloseout(p, m, f);
@@ -242,6 +248,7 @@ function act(box, pid, a){
   else if (a === 'waive') { var w = box.querySelector('[data-pmco-waive]'); if (w) w.style.display = 'block'; return; }
   else if (a === 'waiveok') { var why = s((box.querySelector('[data-pmco-reason]') || {}).value); r = CORE.waiveCloseout(p, m, f, pmActive(p), why); }
   if (!r) return;
+  if (r.ok && r.final) DONE1[pid] = Date.now();
   if (r.patch) saveJob(pid, r.patch);
   if (r.ok && r.final) { closeTask(pid); closedOut(pid, m, r); }
   if (r.ok && !r.final && r.patch && !(m.admin || m.office)) askPm(p, 'The closeout checklist passed (' + (m.name || 'office') + ').');

@@ -347,7 +347,7 @@ const PMEM = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === 'u-pm'), PMID = 
 const TD = TODAY;
 /* PAIDCHECKS (owner 12/19): a paid job is Completed by itself — these jobs had their status put back to "active" by a person AFTER the
    payment (statusPickedAt), so the paid-in-full rule leaves them and the manual closeout buttons below can still be checked */
-const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', client: 'Demo Customer', statusPickedAt: TD + 'T23:59:00.000Z', statusPickedBy: 'Tess Owner' });
+const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', client: 'Demo Customer', clientPhone: '9015550160', clientEmail: 'demo.customer@example.test', statusPickedAt: TD + 'T23:59:00.000Z', statusPickedBy: 'Tess Owner' });
 cset('users', [{ id: ACCOUNTS[ADMIN].id, name: 'Tess Owner', email: ADMIN, role: 'Admin', payType: 'owner', active: true },
   { id: 'u-office', name: 'Office Demo', email: OFFICE, role: 'Office', active: true },
   { id: PMID, name: PMNAME, email: PMEM, role: 'PM', active: true }, { id: 'u-gone', name: 'Gone PM', email: 'gone.pm@example.test', role: 'PM', active: false, departed: true }]);
@@ -406,7 +406,7 @@ ok(pW.status === 'completed' && pW.pmCloseout && pW.pmCloseout.how === 'waived' 
 await openJob(AD, 'JF'); const cAD = await card(AD, 'JF');
 ok(cAD && !cAD.btns.includes('confirm'), 'F31 admin never sees ✅ Confirm my closeout (the PM only)');
 /* the PM */
-const LD = TD < PR.PM_GATE_START ? PR.PM_GATE_START : TD;   /* on/after the day the rule starts (money paid before it keeps the old rule) */
+const LD = [PR.PM_GATE_START, CUR.start, TD > CUR.end ? CUR.end : TD].sort().pop();   /* on/after the day the rule starts (money paid before it keeps the old rule) */
 const LEDGER = { JF: { pm: PMNAME, amount: 700, payDate: LD, job: 'Demo Finished Job' }, JM: { pm: PMNAME, amount: 300, payDate: LD, job: 'Demo Money Job' } };
 cset('gc_commission_paid', LEDGER);
 const PMC = await computer('pm-co', { build: BUILD, init: [`try{localStorage.setItem('grayco_user','${PMEM}');}catch(e){}`] });
@@ -433,7 +433,7 @@ await signIn(PMM, PMEM, 30000);
 await waitFor(PMM, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JM')), null, 120000); await sleep(2500);
 await openJob(PMM, 'JM'); const cPM = await card(PMM, 'JM');
 if (SHOTS) { await PMM.page().screenshot({ path: SHOTS + '/phone_closeout_card.png', fullPage: false }); }
-ok(cPM && cPM.btns.includes('complete') && (await PMM.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 2)), 'F37 phone: the closeout card fits, ✅ Complete for the PM');
+ok(cPM && !cPM.btns.includes('complete') && /still unpaid on 1 invoice/.test(cPM.txt) && /What to do:/.test(cPM.txt) && (await PMM.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 2)), 'F37 phone: the closeout card fits; the job is not paid: it says why and what to do, no button that cannot work (the whole way on a phone: test_CLOSEPHONE)', cPM);
 const coErrs = AD.errs.concat(PMC.errs, PMM.errs).filter(e => /pmcloseout|_gcPmCloseout|PMCLOSEOUT/i.test(e));
 ok(!coErrs.length, 'F38 no page errors from the closeout part', coErrs);
 const errs = A.errs.concat(M.errs, _offA.errs, OM.errs).filter(e => /payreview|_gcPayReview|PAYREVIEW|contractadmin|_gcContractAdmin|_gcPayContract/i.test(e));

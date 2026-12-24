@@ -277,11 +277,13 @@ function pmCloseoutAt(p){
 /* the closeout checklist from facts the page / server gathers about one job:
    { invoices: n, unpaid: [names], retainageHeld: $, billsUnpaid: [names], contractSigned: bool, cosUnsigned: [names], lienNeeded: bool,
      lienOnFile: bool, closeoutDocs: bool, inspectionTracked: bool, inspectionClosed: bool, punchOpen: n } */
+function noCharge(f){ var m = f && f.money; return !!m && m.ok === true && !(n2(m.contractTotal) > 0) && !(n2(m.billed) > 0); }
 function closeoutChecklist(f){
   f = f || {}; var un = arr(f.unpaid && f.unpaid.map ? f.unpaid.map(function(x){ return typeof x === 'object' ? x : { name: x }; }) : []).map(function(x){ return s(x.name); });
   var bills = (Array.isArray(f.billsUnpaid) ? f.billsUnpaid : []).map(s), cos = (Array.isArray(f.cosUnsigned) ? f.cosUnsigned : []).map(s);
   var L = [
-    { k: 'paid', req: true, l: 'Every customer invoice paid in full', ok: n2(f.invoices) > 0 && !un.length, why: !(n2(f.invoices) > 0) ? 'no customer invoice on the job yet' : un.length ? un.length + ' not paid: ' + un.slice(0, 4).join(', ') : '' },
+    /* patch CLOSEPHONE: no contract price and no invoice = no-charge / warranty work (owner 12/19): nothing to wait for; with a contract price it still waits (COMPLETE GATE) */
+    { k: 'paid', req: true, l: !(n2(f.invoices) > 0) && noCharge(f) ? 'Nothing to bill (no contract price, no invoice)' : 'Every customer invoice paid in full', ok: (n2(f.invoices) > 0 || noCharge(f)) && !un.length, why: !(n2(f.invoices) > 0) ? (noCharge(f) ? '' : 'no customer invoice on the job yet') : un.length ? un.length + ' not paid: ' + un.slice(0, 4).join(', ') : '' },
     { k: 'retainage', req: true, l: 'Retainage released and collected', ok: !(n2(f.retainageHeld) > 0.005), why: n2(f.retainageHeld) > 0.005 ? money(f.retainageHeld) + ' retainage still held' : '' },
     { k: 'bills', l: 'Every sub / vendor bill paid', ok: !bills.length, why: bills.length ? bills.length + ' not paid: ' + bills.slice(0, 4).join(', ') : '' },
     { k: 'contract', l: 'Signed contract on file', ok: !!f.contractSigned, why: f.contractSigned ? '' : 'no signed contract on the job' },
@@ -340,7 +342,7 @@ function closeoutPapers(f){ var pp = (f && f.papers) || {}; return CO_PAPERS.map
 /* the job's closeout stage (status names the owner uses) */
 function jobStage(p, f){
   p = p || {}; var miss = f ? closeoutMissing(f) : [], pc = pmCloseoutAt(p), pm = pmNameOf(p) || 'the PM';
-  if (pc && isDone(p.status)) return { k: 'final', label: 'Complete (final)', note: p.pmCloseout.how === 'waived' ? 'PM closeout waived by ' + s(p.pmCloseout.by) + ' ' + pc + (p.pmCloseout.reason ? ' — ' + s(p.pmCloseout.reason) : '') : 'Closed out by ' + s(p.pmCloseout.by || pm) + ' ' + pc, missing: [] };
+  if (pc && isDone(p.status)) return { k: 'final', label: 'Complete (final)', note: p.pmCloseout.how === 'waived' ? 'PM closeout waived by ' + s(p.pmCloseout.by) + ' ' + pc + (p.pmCloseout.reason ? ' — ' + s(p.pmCloseout.reason) : '') : 'Closed out by ' + s(p.pmCloseout.by || pm) + ' ' + pc + (s(p.pmCloseout.noCharge) ? ' — no charge: ' + s(p.pmCloseout.noCharge) : ''), missing: [] };
   if (isDone(p.status) && !pc) return { k: 'legacy', label: 'Complete (no PM closeout on file)', note: pm + ' has not confirmed the closeout — the PM’s pay for this job waits on it', missing: miss };
   var blk = miss.filter(function(x){ return x.req === true; });   /* CLOSEOUT2: only the money holds the closeout */
   if (blk.length && (p.closeoutReady || p.closeoutWaiting || n2(p.pct) >= 100)) return { k: 'waiting', label: 'Closeout — waiting on: ' + blk.map(function(x){ return x.l; }).join(' · '), missing: miss };
@@ -358,14 +360,16 @@ function pressComplete(p, who, f, now, force){
   if (!may) return { ok: false, refused: true, msg: 'Only the job’s PM, an admin or the office can press ✅ Complete.' };
   if (pmCloseoutAt(p) && isDone(p.status)) return { ok: true, final: true, already: true, patch: null, msg: 'Already Complete (final).' };
   if (f && f.money && f.money.ok === false && !isDone(p.status)) return { ok: false, money: f.money, msg: f.money.msg };   /* COMPLETE GATE: never while money is open — not even "Close out anyway" (a job already Completed keeps its status; its PM may still confirm the closeout) */
+  /* patch CLOSEPHONE: no-charge work: one short reason, kept with the name and the day */
+  var free = noCharge(f) && !(n2(f.invoices) > 0) && !isDone(p.status), why = s(f && f.whyFree).slice(0, 60); if (free && why.length < 3) return { ok: false, needWhy: true, msg: 'Type why it was no charge (for example: warranty), then tap Close out job again.' };
   var miss = closeoutMissing(f), blk = miss.filter(function(x){ return x.req === true; }), staff = !pm && (who.admin === true || who.office === true);   /* CLOSEOUT2: blk = what stops it (the money) */
   /* STAFFCLOSE (owner 12/15: "admin can closeout anything they want … office can closeout too"): an admin / the office closes out any
      job — the checklist passing, or "Close out anyway" (force) with what was still open logged; the PM closes out their own */
   if (staff && (!blk.length || force === true)) {
     var dayS = now.slice(0, 10), roleS = who.admin ? 'admin' : 'office', openS = miss.map(function(x){ return x.l; });
     return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || dayS, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: roleS,
-      pmCloseout: { how: 'staff', role: roleS, at: now, by: by, byId: s(who.id), byEmail: low(who.email), forced: blk.length ? true : undefined, open: miss.length ? openS : undefined }, closeoutWaiting: null, closeoutAsk: null,
-      closeoutLog: logLine(p, { at: now, by: by, what: 'closed out by ' + roleS + ' — ✅ Complete (final)' + (miss.length ? '; still open: ' + openS.join(', ') : '') }) },
+      pmCloseout: { how: 'staff', noCharge: free ? why : undefined, role: roleS, at: now, by: by, byId: s(who.id), byEmail: low(who.email), forced: blk.length ? true : undefined, open: miss.length ? openS : undefined }, closeoutWaiting: null, closeoutAsk: null,
+      closeoutLog: logLine(p, { at: now, by: by, what: 'closed out by ' + roleS + ' — ✅ Complete (final)' + (free ? ' — no charge: ' + why : '') + (miss.length ? '; still open: ' + openS.join(', ') : '') }) },
       msg: '✅ Complete — closed out by ' + by + (miss.length ? ' (still open: ' + openS.join(', ') + ')' : '') + '.' };
   }
   if (blk.length) return { ok: false, missing: miss, blocking: blk, patch: { closeoutWaiting: { at: now, by: by, missing: miss.map(function(x){ return x.l; }) }, closeoutLog: logLine(p, { at: now, by: by, what: 'pressed ✅ Close out job — waiting on: ' + blk.map(function(x){ return x.l; }).join(', ') }) },
@@ -373,7 +377,7 @@ function pressComplete(p, who, f, now, force){
   if (pm) {
     var day = now.slice(0, 10);
     return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: 'pm',
-      pmCloseout: { how: 'pm', at: now, by: by, byId: s(who.id), byEmail: low(who.email), open: miss.length ? miss.map(function(x){ return x.l; }) : undefined }, closeoutWaiting: null, closeoutLog: logLine(p, { at: now, by: by, what: 'PM closed out the job — ✅ Complete (final)' + (miss.length ? '; not on file (encouraged): ' + miss.map(function(x){ return x.l; }).join(', ') : '') }) }, msg: '✅ Complete — closed out by ' + by + '.' };
+      pmCloseout: { how: 'pm', noCharge: free ? why : undefined, at: now, by: by, byId: s(who.id), byEmail: low(who.email), open: miss.length ? miss.map(function(x){ return x.l; }) : undefined }, closeoutWaiting: null, closeoutLog: logLine(p, { at: now, by: by, what: 'PM closed out the job — ✅ Complete (final)' + (free ? ' — no charge: ' + why : '') + (miss.length ? '; not on file (encouraged): ' + miss.map(function(x){ return x.l; }).join(', ') : '') }) }, msg: '✅ Complete — closed out by ' + by + '.' };
   }
   return { ok: true, final: false, patch: { closeoutReady: { at: now, by: by, byId: s(who.id), role: who.admin ? 'admin' : 'office' }, closeoutWaiting: null,
     closeoutLog: logLine(p, { at: now, by: by, what: 'checklist passed — waiting on ' + (pmNameOf(p) || 'the PM') + ' to close out' }) },
