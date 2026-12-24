@@ -120,7 +120,9 @@ ok('19 bid-acct: a new company / e-mail is not on the portal', r.code === 200 &&
 r = await call('tk-owner', { action: 'bid-acct', email: 'other@x.test', company: 'Demo Plumbing L.L.C.' });
 ok('20 bid-acct: matched by company name when the e-mail differs (the shared sub matcher)', r.b.onPortal === true && r.b.userId === 'u_plumb' && /company/.test(r.b.why), r.b);
 r = await call('tk-owner', { action: 'bid-acct', email: '', company: 'Nobody Co', phone: '901.555.0122' });
-ok('21 bid-acct: matched by phone', r.b.onPortal === true && r.b.userId === 'u_plumb', r.b);
+ok('21 bid-acct: the same phone but another company name is not taken for that company, only named as a maybe (patch SUBASK)', r.b.onPortal === false && !r.b.userId && /same phone, another company name/.test(JSON.stringify(r.b.maybe || '')), r.b);
+r = await call('tk-owner', { action: 'bid-acct', email: '', company: '', phone: '901.555.0122' });
+ok('21b bid-acct: matched by phone when no company name is typed', r.b.onPortal === true && r.b.userId === 'u_plumb', r.b);
 m0 = MAIL.length;
 r = await call('tk-est', { action: 'bid-manual', kind: 'bids', jobId: 'J1', company: 'Delta Plumbing & Gas', contact: 'Gus Gas', email: 'NEW@deltaplumb.test', phone: '901-555-0199', trade: 'Plumbing', amount: '12,500',
   lines: [{ desc: 'Rough-in', amount: 7500 }, { desc: 'Fixtures set', amount: 5000 }], inclusions: 'All rough-in and trim', exclusions: 'Permits', validUntil: DAY(30), receivedAt: DAY(-1), via: 'paper',
