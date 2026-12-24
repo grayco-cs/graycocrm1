@@ -19,7 +19,7 @@ var FLAG = 'canEstimate';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 var EST = /estimat/;
-var APM = /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)/;
+var APM = /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/;
 var PM = /project\s*manager|(^|[^a-z])pm([^a-z]|$)/;
 /* patch INSPICK: the Insurance PM (position insurance_pm / senior_insurance_pm): only the names that lead to that position. + Add Employee writes his
    role as "Insurance", the sign-in row's profile "insurance". "Insurance Coordinator", "Insurance Billing" and the like are not PMs. */

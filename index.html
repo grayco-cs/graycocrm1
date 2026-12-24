@@ -23115,9 +23115,9 @@ var LABELS = { owner1: 'Owner 1', owner2: 'Owner 2', office: 'Office', estimator
 var TESTS = {
   office: function(u){ return isOffice(u); },
   estimator: function(u){ return !isOffice(u) && /estimat/.test(txt(u)); },
-  pm: function(u){ return !isOffice(u) && /project manager|\bpm\b/.test(txt(u)) && !/assistant/.test(txt(u)); },
-  apm: function(u){ return /assistant\s*(project\s*manager|pm)|(^|[^a-z])apm([^a-z]|$)/.test(txt(u)); },
-  'super': function(u){ return /superintendent|\bsuper\b|foreman/.test(txt(u)); },
+  pm: function(u){ return !isOffice(u) && /project manager|\bpm\b/.test(txt(u)) && !/\b(assist|assistant|asst|apm)\b/.test(txt(u)); },
+  apm: function(u){ return /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/i.test(txt(u)); },
+  'super': function(u){ return /superintendent|\b(super|supt)\b|foreman/.test(txt(u)); },
   marketing: function(u){ return /marketing/.test(txt(u)); },
   mitigation: function(u){ return /mitig/.test(txt(u)) && /manag|lead|supervis|director|chief/.test(txt(u)); }
 };
@@ -25177,7 +25177,7 @@ var FLAG = 'canEstimate';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 var EST = /estimat/;
-var APM = /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)/;
+var APM = /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/;
 var PM = /project\s*manager|(^|[^a-z])pm([^a-z]|$)/;
 /* patch INSPICK: the Insurance PM (position insurance_pm / senior_insurance_pm): only the names that lead to that position. + Add Employee writes his
    role as "Insurance", the sign-in row's profile "insurance". "Insurance Coordinator", "Insurance Billing" and the like are not PMs. */
@@ -191177,7 +191177,7 @@ function isActive(u){
   return !!u && u.active !== false && u.departed !== true && u.fired !== true && u.deleted !== true && !/^(terminated|inactive|former|departed|fired)$/i.test(s(u.status)) && !departed(u.name);
 }
 function roleText(u){ return [u && u.role, u && u.profile, u && u.title, u && u.jobTitle, u && u.position, (u && W._gcRole2Of) ? W._gcRole2Of(u) : ''].map(low).join(' | '); }   /* APMLEADS */
-function isApm(u){ var t = roleText(u); return /assistant\s*(project\s*manager|pm)/.test(t) || /(^|[^a-z])apm([^a-z]|$)/.test(t); }
+function isApm(u){ var t = roleText(u); return /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/i.test(t); }
 function isPm(u){ if (!u || isApm(u)) return false; var t = roleText(u); return /project\s*manager/.test(t) || /(^|[^a-z])pm([^a-z]|$)/.test(t); }
 function isSuper(u){ var t = roleText(u); return /superintendent|field\s*supervisor|(^|[^a-z])super([^a-z]|$)/.test(t); }
 function isAdminUser(u){ return !!u && (s(u.role) === 'Admin' || low(u.payType) === 'owner'); }
@@ -334483,7 +334483,7 @@ try { console.log('[GC] 📄 papers to the sub portal by themselves (patch SUBPA
 var W = window;
 if (W.__GC_PATCH_APMROLE__) return; W.__GC_PATCH_APMROLE__ = true;
 var LABEL = 'Assistant Project Manager', SHORT = 'APM';
-var RE = /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)/i;
+var RE = /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/i;
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -350081,7 +350081,7 @@ function isApm(r){
   try { if (W._gcApmRole && r && W._gcApmRole(r)) return true; } catch (e) {}
   return /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\b|project\s*manager)/i.test(r);
 }
-function isSuperTxt(r){ return /^(superintendent|field supervisor)$/i.test(r) || (/super/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
+function isSuperTxt(r){ return /^(superintendent|field supervisor)$/i.test(r) || (/super|\bsupt\b/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
 function adminish(r){ return /admin|owner|office|book|account/i.test(r); }
 function apmNow(){ var r = roleTxt(); if (isApm(r)) return true; try { return !!(W._gcIAmApm && W._gcIAmApm() && !(W._gcVAS && W._gcVAS.active())); } catch (e) { return false; } }
 /* APM / super: no customer-side money, no customer portal */

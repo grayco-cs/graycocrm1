@@ -53,9 +53,9 @@ var LABELS = { owner1: 'Owner 1', owner2: 'Owner 2', office: 'Office', estimator
 var TESTS = {
   office: function(u){ return isOffice(u); },
   estimator: function(u){ return !isOffice(u) && /estimat/.test(txt(u)); },
-  pm: function(u){ return !isOffice(u) && /project manager|\bpm\b/.test(txt(u)) && !/assistant/.test(txt(u)); },
-  apm: function(u){ return /assistant\s*(project\s*manager|pm)|(^|[^a-z])apm([^a-z]|$)/.test(txt(u)); },
-  'super': function(u){ return /superintendent|\bsuper\b|foreman/.test(txt(u)); },
+  pm: function(u){ return !isOffice(u) && /project manager|\bpm\b/.test(txt(u)) && !/\b(assist|assistant|asst|apm)\b/.test(txt(u)); },
+  apm: function(u){ return /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/i.test(txt(u)); },
+  'super': function(u){ return /superintendent|\b(super|supt)\b|foreman/.test(txt(u)); },
   marketing: function(u){ return /marketing/.test(txt(u)); },
   mitigation: function(u){ return /mitig/.test(txt(u)) && /manag|lead|supervis|director|chief/.test(txt(u)); }
 };
