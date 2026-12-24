@@ -90,16 +90,16 @@ const sw = await R.sweep({ force: true });
 const fref = (await R.referrals()).find(x => /Fran/.test(x.name));
 const card = AQ().find(x => x.kind === 'refcredit' && x.meta && x.meta.referralId === (fref && fref.id));
 ok(sw.proposed >= 1 && card && card.status === 'waiting', 'the sweep proposes the credit on ✅ Approvals (waiting)', { sw, card: card && card.status });
-/* patch REFTIERS (owner 12/24): $100 / $400 / over $50,000 $1,000 */
-{ const st = R.cleanSettings(null), at = c => R.suggest(c, st); ok([500, 10000, 10001, 50000, 50001, 400000].map(at).join() === '100,100,400,400,1000,1000', 'the three steps: $100, $400, over $50,000 $1,000', [500, 10000, 10001, 50000, 50001, 400000].map(at));
+/* patch REFTIERS (owner 12/24): $100 / $250 / $400 / over $50,000 $1,000 */
+{ const st = R.cleanSettings(null), at = c => R.suggest(c, st); ok([500, 10000, 10001, 25000, 25001, 50000, 50001, 400000].map(at).join() === '100,100,250,250,400,400,1000,1000', 'the four steps: $100, $250, $400, over $50,000 $1,000', [10000, 25000, 50000, 50001].map(at));
   const old = R.cleanSettings({ tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 0, amount: 500 }], adCopy: [{ id: 'short', text: 'Earn $100–$500 with us' }] }); ok(R.suggest(60000, old) === 1000 && /\$100–\$1,000 with us/.test(old.adCopy.find(x => x.id === 'short').text), 'a saved copy of the old amounts and ads follows the new ones', old.tiers);
   ok(R.suggest(20000, R.cleanSettings({ tiers: [{ upTo: 15000, amount: 150 }, { upTo: 0, amount: 300 }] })) === 300, 'amounts an admin typed stay'); }
-ok(card && card.meta.amount === 400, 'suggested by the contract ($18,000 → $400)', card && card.meta.amount);
+ok(card && card.meta.amount === 250, 'suggested by the contract ($18,000 → $250)', card && card.meta.amount);
 ok((await R.balance(mem.id)) === 0, 'nothing is added before an admin approves');
 r = await W.handlerCall('portal', { action: 'approval', op: 'approve', id: card && card.id }, { Authorization: 'Bearer good-admin' });
-ok(r.status === 200 && (await R.balance(mem.id)) === 400, 'an admin approves → $400 on the member\'s balance', r.data);
+ok(r.status === 200 && (await R.balance(mem.id)) === 250, 'an admin approves → $250 on the member\'s balance', r.data);
 r = await portal({ op: 'state' });
-ok(r.data.balance === 400 && r.data.referrals.some(x => /Credit earned/.test(x.status)), 'the portal shows the $400 balance and "Credit earned"', { bal: r.data.balance, refs: r.data.referrals });
+ok(r.data.balance === 250 && r.data.referrals.some(x => /Credit earned/.test(x.status)), 'the portal shows the $250 balance and "Credit earned"', { bal: r.data.balance, refs: r.data.referrals });
 const sw2 = await R.sweep({ force: true });
 ok(sw2.proposed === 0, 'the next sweep proposes nothing again (once per referral)', sw2);
 

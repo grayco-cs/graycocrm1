@@ -68,7 +68,7 @@ D('referral_terms', 'Referral Program Terms', 'Marketing & Referrals', MKT, True
     ('p', 'Tennessee law governs these terms. Any dispute that cannot be settled by talking will be brought in the state or federal courts for Shelby County, Tennessee, unless the law requires otherwise. If any part of these terms is unenforceable, the rest stays in effect.'),
     ('p', 'Questions: (901) 585-0944 · office@grayco-cs.com'),
 ], subtitle='GrayCo Referral Program',
-  flags=['Credit amounts are blank fields; the owner sets them (the CRM suggests $100 / $400 / $1,000 by job size and an admin approves each credit).',
+  flags=['Credit amounts are blank fields; the owner sets them (the CRM suggests $100 / $250 / $400 / $1,000 by job size and an admin approves each credit).',
          'Credits and gift codes "never expire" in the CRM today. Please confirm stored-value / gift-certificate and unclaimed-property rules (TN, MS, AR) and whether a no-expiration promise should be kept.',
          'Deductible language: TN, MS and AR restrict paying, waiving or rebating an insurance deductible and inducing insurance claims. The terms bar using credit against a deductible; please confirm the wording and whether a referral credit to a claim customer is ever safe.',
          'Referrals by realtors / insurance agents / property managers are routed to the Partner Agreement; please check licensing rules (see that agreement).',

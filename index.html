@@ -186360,7 +186360,7 @@ var AD = { st: null, err: '', box: null };
 function adminHtml(){
   if (AD.err) return '<div id="gc-ref-adm"><div class="w" style="color:#b91c1c">' + esc(AD.err) + '</div></div>';
   if (!AD.st) return '<div id="gc-ref-adm"><div class="w">Loading…</div></div>';
-  var st = AD.st, tiers = arr(st.tiers).slice(0, 3); while (tiers.length < 3) tiers.push({ upTo: 0, amount: MAX });
+  var st = AD.st, tiers = arr(st.tiers).slice(0, 6); while (tiers.length < 3) tiers.push({ upTo: 0, amount: MAX });
   return '<div id="gc-ref-adm"><div class="w">Every successful referral earns the member $' + MIN + '–$' + MAX.toLocaleString('en-US') + ' of GrayCo credit. Credits stack on one balance and never expire; the member uses them on any GrayCo work or turns them into a one-time gift code. The CRM proposes the credit on ✅ Approvals; nothing changes until an admin approves it.</div>'
     + '<label>Suggested credit by the referred job\'s contract</label>' + tiers.map(function(t, i){ return '<div class="row">' + (i < tiers.length - 1 ? 'Up to $<input type="number" min="0" step="1000" style="width:110px" data-ra="up' + i + '" value="' + esc(t.upTo || '') + '">' : 'Larger jobs') + ' → $<input type="number" min="' + MIN + '" max="' + MAX + '" step="25" style="width:90px" data-ra="amt' + i + '" value="' + esc(t.amount) + '"></div>'; }).join('')
     + '<label>Propose the credit when the referred job…</label><select data-ra="trigger"><option value="first_payment"' + (st.trigger === 'first_payment' ? ' selected' : '') + '>takes its first payment (recommended)</option><option value="signed"' + (st.trigger === 'signed' ? ' selected' : '') + '>has a signed contract</option><option value="manual"' + (st.trigger === 'manual' ? ' selected' : '') + '>never — admins add credit by hand</option></select>'
@@ -186378,7 +186378,7 @@ D.addEventListener('click', function(ev){
   ev.preventDefault();
   var box = D.getElementById('gc-ref-adm'), v = function(k){ var el = box.querySelector('[data-ra="' + k + '"]'); return el ? el.value : ''; };
   if (b.getAttribute('data-ra-act') === 'save') {
-    var tiers = [0, 1, 2].map(function(i){ return { upTo: i < 2 ? num(v('up' + i)) : 0, amount: num(v('amt' + i)) }; });
+    var tiers = [].map.call(box.querySelectorAll('[data-ra^="amt"]'), function(el, i, all){ return { upTo: i < all.length - 1 ? num(v('up' + i)) : 0, amount: num(el.value) }; });   /* patch REFTIERS: as many steps as are shown */
     if (tiers.some(function(t){ return !(t.amount >= MIN && t.amount <= MAX); })) { toast('Every amount must be $' + MIN + '–$' + MAX + '.', true); return; }
     api('?settings=1', { tiers: tiers, trigger: v('trigger'), siteUrl: v('site') }).then(function(j){ AD.st = j.settings; paintAdmin(); toast('Referral program saved'); }, function(e){ toast(e.message, true); });
   } else {

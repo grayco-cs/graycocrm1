@@ -11,7 +11,7 @@
              GrayCo lead in Leads → 📥 Lead Inbox, "Referred by <member>"; the admins are told.
    CREDIT    when a referred job takes its first payment (Admin setting: or has a signed contract) the CRM PROPOSES
              $100–$1,000 of GrayCo credit for the member on the approvals list (owner rule: nothing to a customer without
-             approval; suggested by the job's contract: under $10k $100, $10k–$50k $400, over $50k $1,000; the admin can
+             approval; suggested by the job's contract: under $10k $100, $10k–$25k $250, $25k–$50k $400, over $50k $1,000; the admin can
              change it). Approved → added to the member's ONE balance (a ledger: every credit, every use, every gift code).
              Credits STACK and NEVER EXPIRE. An admin can also add credit by hand (same approval).
    USE       staff apply all or part of a member's balance to an invoice or an estimate (the job's next invoice): the
@@ -31,7 +31,7 @@ const crypto = require('crypto');
 
 const K = { members: 'gc_ref_members', referrals: 'gc_ref_referrals', ledger: 'gc_ref_ledger', cards: 'gc_ref_cards', settings: 'gc_ref_settings', rl: 'gc_ref_rl' };
 const ALPHA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   /* 32 letters, no 0/O/1/I: 12 of them = 60 bits */
-const MIN = 100, MAX = 1000, GIFT_MIN = 10;   /* patch REFTIERS (owner 12/24): "400$ credit for second stage and 1000 credit for third stage over 50k job" */
+const MIN = 100, MAX = 1000, GIFT_MIN = 10;   /* patch REFTIERS (owner 12/24): "250 from 10-25k and 400 25-50k", "1000 credit ... over 50k job" */
 const RL = { ip: 8, all: 150 };   /* wrong codes per hour: per address, and for everybody together */
 const OFFICE = '901-585-0944';
 const AD_COPY = [
@@ -41,7 +41,7 @@ const AD_COPY = [
   { id: 'flyer', label: 'Flyer / door hanger blurb', autopilot: false, text: 'GRAYCO REFERRAL PROGRAM — Know someone who needs a roof, remodel or repair? Send them to GrayCo. When they hire us, you earn $100–$1,000 in GrayCo credit. Your credits add up and never expire: put them toward a new kitchen, bathroom, floors, roof or maintenance — or gift them to family as a one-time code. Join free at grayco-cs.com or ask your Project Manager. GrayCo Construction Services · 901-585-0944' }
 ];
 const OLD_TIERS = '10000:100,25000:250,0:500';   /* the amounts before 12/24: a saved copy of exactly these follows the new ones; amounts an admin changed stay */
-const DEFAULTS = { tiers: [{ upTo: 10000, amount: 100 }, { upTo: 50000, amount: 400 }, { upTo: 0, amount: 1000 }], trigger: 'first_payment', siteUrl: 'https://grayco-cs.com', adCopy: AD_COPY };
+const DEFAULTS = { tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 50000, amount: 400 }, { upTo: 0, amount: 1000 }], trigger: 'first_payment', siteUrl: 'https://grayco-cs.com', adCopy: AD_COPY };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
