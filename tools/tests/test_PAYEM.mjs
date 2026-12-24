@@ -120,7 +120,7 @@ const zl = await A.ev(() => { const S = window.__GC_PAY.S; const L = (S.lines ||
 ok(zl && Math.abs(zl.gross - want) < 0.02 && Math.abs(zl.em - em) < 0.001 && zl.rate === 20.5 && zl.parts.join() === 'Regular hours,Emergency call-out 1.5×,Overtime', 'Zedd: 38 regular + ' + em + ' 🚨 at the raised $20.50 → ' + x.straight.toFixed(2) + ' × $20.50 + ' + em + ' × $30.75 🚨 + ' + x.ot.toFixed(2) + ' × $30.75 OT = $' + want, zl);
 ok(/🚨/.test(zr) && /Emergency call-out 1\.5×: [\d.]+ h · \$[\d,.]+ \(in gross\)/.test(run.tot) && /Bonus — PM year-end: \$2,500\.00/.test(run.tot), 'run table: the 🚨 hours on the line; totals row "🚨 Emergency call-out 1.5×" and "🏆 Bonus — PM year-end"', run);
 const pat = await A.ev(() => { const L = (window.__GC_PAY.S.lines || []).find(l => l.name === 'Pat Demo'); return L && { parts: L.grossParts.map(g => g.label + ' ' + g.amount), fed: L.fed, pm: L.pmBonus }; });
-ok(pat && pat.parts.join() === 'Salary 1000,Bonus — PM year-end 2500' && pat.pm === 2500, 'Pat: Salary + "Bonus — PM year-end" $2,500 on this check', pat);
+ok(pat && pat.parts.join() === 'Salary 2000,Bonus — PM year-end 2500' && pat.pm === 2500, 'Pat: Salary (every 2 weeks) + "Bonus — PM year-end" $2,500 on this check', pat);
 await A.ev(() => { const b = [...document.querySelectorAll('#_pOut [data-math]')].find(x => /Zedd Demo/.test(x.closest('tr').innerText)); b.click(); }); await sleep(600);
 const math = await A.ev(() => document.querySelector('#_pOut').innerText);
 ok(/Emergency call-out 1\.5×/.test(math) && /never stacked/.test(math), 'Show math explains the 🚨 line (never stacked)');
