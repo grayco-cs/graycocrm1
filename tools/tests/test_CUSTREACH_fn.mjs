@@ -54,7 +54,8 @@ global.fetch = async function(url, init = {}){
   if (u.host === 'api.resend.com') { try { MAIL.push(JSON.parse(init.body)); } catch (e) {} return J(200, { id: 'm' + MAIL.length }); }
   return J(404, {});
 };
-const P = require(path.join(SRC, '_lib/pause.js')); P.install();
+const P = require(path.join(SRC, '_lib/pause.js')); P.install(); if (P._hold) P._hold.until = 0;   /* HOLDREMIND has its own test; this one checks the texts themselves */
+
 const G = require(path.join(SRC, '_lib/golive.js'));
 const ET = require(path.join(SRC, '_lib/estfollow.js'));
 const SA = require(path.join(SRC, '_lib/smsalert.js'));
