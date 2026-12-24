@@ -671,7 +671,7 @@ function dxfOf(b){
   var L = decode(b).split(/\r\n|\r|\n/), sec = '', ent = '', lines = 0, T = [], i = 0, got = false; while (i < L.length && !s(L[i])) i++;
   for (; i + 1 < L.length; i += 2) {
     var c = s(L[i]), v = L[i + 1]; if (!/^-?\d+$/.test(c)) return no('This DXF is damaged. Export it from Xactimate again.');
-    if (c === '0') { ent = s(v).toUpperCase(); if (ent === 'SECTION') { got = true; sec = '?'; } else if (ent === 'ENDSEC') sec = ''; else if ((sec === 'ENTITIES' || sec === 'BLOCKS') && /^(LINE|LWPOLYLINE|POLYLINE)$/.test(ent)) lines++; }
+    if (c === '0') { ent = s(v).toUpperCase(); if (ent === 'EOF') break; if (ent === 'SECTION') { got = true; sec = '?'; } else if (ent === 'ENDSEC') sec = ''; else if ((sec === 'ENTITIES' || sec === 'BLOCKS') && /^(LINE|LWPOLYLINE|POLYLINE)$/.test(ent)) lines++; }
     else if (c === '2' && sec === '?') sec = s(v).toUpperCase();
     else if ((c === '1' || c === '3') && /^(TEXT|MTEXT|ATTRIB)$/.test(ent) && T.length < 5000) T.push(s(v.replace(/\\P/g, ' ').replace(/\\[A-Za-z][^;\\{}]*;/g, '').replace(/[{}]/g, '')));
   }
