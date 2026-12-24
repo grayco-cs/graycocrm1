@@ -1,5 +1,5 @@
 // test_ADDRSIGN_fn.mjs [repo] — patch ADDRSIGN (12/24): somebody still signed in from before with only the job address + the last 4 digits can look at
-// the job, but cannot sign a paper: the signing pages ask for a sign-in with the 6-digit code first. Real functions, made-up job, nothing leaves here.
+// the job, but cannot sign or turn down a paper: the signing pages ask for a sign-in with the 6-digit code first. Real functions, made-up job, nothing leaves here.
 import path from 'path'; import { pathToFileURL } from 'url';
 const build = path.resolve(process.argv[2] || '.'), W = await import(pathToFileURL(build + '/tools/tests/custportal_world.mjs').href);
 Object.assign(process.env, { SUPABASE_URL: W.SB, SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_KEY || 'made-up', RESEND_API_KEY: 're_made_up' }); delete process.env.PORTAL_MAIL_OFF;
@@ -16,6 +16,7 @@ const fresh = () => { W.seedSample(); W.resetCaches(); W.RESEND.length = 0; };
 try {
   for (const how of ['mark', 'log']) { fresh(); const h = sess(how), v = await call('portal-sign', { action: 'view', projectId: S.pid }, h), r = await call('portal-sign', paper(), h);
     ok('1 ' + how + ': the change order shows, signing asks for a sign-in with the code; nothing signed, nothing sent', v.data.items.some(x => x.id === CO2 && x.status === 'pending') && r.status === 403 && r.data.needCode && /6-digit code/.test(r.data.error) && state() === 'pending' && !W.RESEND.length, [v.status, r]);
+    const no = await call('portal-sign', { action: 'decline', projectId: S.pid, id: CO2, reason: 'Not wanted' }, h); ok('1b ' + how + ': saying no to the paper asks for the code too, the paper still waits', no.status === 403 && no.data.needCode && state() === 'pending' && !W.RESEND.length, no);
     const o = [await call('selections', { action: 'sign', projectId: S.pid, choiceIds: ['x'], name: 'Sample Customer', agree: true }, h), await call('selections', { action: 'pick', projectId: S.pid, picks: [], name: 'Sample Customer', agree: true }, h), await call('walkthrough', { action: 'sign', projectId: S.pid, name: 'Sample Customer', agree: true }, h)];
     ok('2 ' + how + ': the same for selections and the final walkthrough', o.every(x => x.status === 403 && x.data.needCode), o);
     ok('3 ' + how + ': the job still opens', (await call('portal', { action: 'view', projectId: S.pid }, h)).data.ok); }
@@ -29,5 +30,6 @@ try {
   { fresh(); sess('mark'); await call('portal-access', { action: 'addr-signin', address: '123 Sample St', last4: '0123' }); const v = await call('portal-access', { action: 'addr-code-verify', address: '123 Sample St', last4: '0123', code: W.lastCode() });
     const r = await call('portal-sign', paper(), { 'x-portal-session': v.data.session }); ok('6 signed in again with the address and the code: the same person signs', v.data.session && r.data.ok && state() === 'signed', [v, r]); }
   for (const [n, h] of [['a sign-in with a code from before', () => sess('code')], ['an e-mail / own password sign-in', () => sess('')], ['the link we sent', () => ({ 'x-portal-token': S.link })]]) { fresh(); T.gc_portal_lock = []; const r = await call('portal-sign', paper(), h()); ok('7 ' + n + ' signs as before', r.data.ok && state() === 'signed', r); }
+  { fresh(); const r = await call('portal-sign', { action: 'decline', projectId: S.pid, id: CO2, reason: 'Not wanted' }, sess('')); ok('8 saying no from an e-mail / own password sign-in works as before', r.data.ok && state() === 'declined', [r, state()]); }
 } catch (e) { ok('threw ' + (e && e.stack || e), false); }
 const f = R.filter(x => !x).length; say('ADDRSIGN ' + (R.length - f) + '/' + R.length); process.exit(f ? 1 : 0);

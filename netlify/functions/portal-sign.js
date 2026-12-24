@@ -844,7 +844,7 @@ exports.handler = async function(event){
     if (pdA && !pdA.sign && (action === 'sign' || action === 'decline')) return reply(403, headers, { ok: false, error: 'Signing is not on your portal. Please call GrayCo ' + OFFICE_PHONE + '.' });
     if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can sign or send a referral.' });
     if (tooManyWrites(row.token)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' });
-    if (action === 'sign') { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an address + last 4 sign-in from before the code cannot sign */
+    if (action === 'sign' || action === 'decline') { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an address + last 4 sign-in from before the code cannot sign */
     if (action === 'refer') { let off = false; try { const C = core(), d1 = await C.crmData(false), p1 = C.findProject(d1, pid); off = !!p1 && (await C.portalShowFor(d1, p1)).referral === false; } catch (e) { off = false; } if (off) return reply(403, headers, { ok: false, off: true, error: 'That is not on your portal.' }); }   /* patch CUSTHOME: the referral cards hidden (company or job) → no referral is filed */
     const r = action === 'sign' ? await sign(event, pid, body) : action === 'decline' ? await decline(event, pid, body) : await refer(event, pid, body);
     return reply(r.status, headers, r.out);

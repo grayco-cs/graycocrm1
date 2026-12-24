@@ -513,7 +513,7 @@ exports.handler = async function(event){
   if (action === 'heard' ? !SH.heard : !plansVis(A, p, SH).visible) return reply(403, headers, { ok: false, error: 'That is not on your portal — call GrayCo ' + OFFICE_PHONE + '.' });   /* patch PORTALSEE: a hidden section takes no answers */
   if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can do this.' });
   if (tooManyWrites(row.token || sess)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' });
-  if (action === 'maint-sign' || action === 'repair-ok') { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an address + last 4 sign-in from before the code cannot sign */
+  if (action === 'maint-sign' || action === 'maint-decline' || action === 'repair-ok') { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an address + last 4 sign-in from before the code cannot sign */
   try {
     const fn = { heard: heard, 'maint-request': request, 'maint-sign': sign, 'maint-decline': decline, 'maint-ask': ask, 'handyman-book': hdBook, 'repair-ok': repairOk }[action];
     const r = await fn(event, row, body, A, p);
