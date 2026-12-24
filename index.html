@@ -293398,7 +293398,7 @@ try {
       var owns = Array.prototype.filter.call(L.querySelectorAll('button,a,[role=button]'), function(b){ if (b.closest('.gc-pu-bar') || !closeish(b) || !shown(b)) return false; var r = b.getBoundingClientRect(); return r.top < sat() + 220; });
       if (true) {
         var te = mine ? null : titleEl(L), hide = te && te.getBoundingClientRect().top < sat() + 160 && !te.querySelector('button,input');
-        var br = bar(mine ? 'My Approvals' : (te ? txt(te).slice(0, 48) : ''), function(){ closeLayer(L); });
+        var br = bar(mine ? 'My Approvals' : ((L.querySelector('.gcbb-hd:not(.in) .gcbb-brand b') ? (/mitig/i.test(txt(L.querySelector('.gcbb-hd:not(.in) .gcbb-brand b'))) ? 'Mitigation' : 'Insurance') : '') /* patch CLAIMSWITCH */ || (te ? txt(te).slice(0, 48) : '')), function(){ closeLayer(L); });
         /* a flex panel: at the end, drawn first (order:-1), so code that reads the panel's first child still finds its own */
         if (L.classList.contains('gc-pu-flex')) L.appendChild(br); else L.insertBefore(br, L.firstChild);
         L.setAttribute('data-gc-pu-bar', '1');

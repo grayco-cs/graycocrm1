@@ -111,6 +111,9 @@ once(".ins4b-tbl select{", ".ins4b-tbl td:last-child,.ins4b-tbl th:last-child{po
 # ── ⚙ who gets a claims@ claim: the page names the same person as the server (one insurance PM: he does) ──
 once("  try { var h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); if (h && s(h.name)) return { name: s(h.name), from: 'role' }; } catch (e) {}\n",
 "  var h = null; try { h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); } catch (e) {}\n  var one = people().filter(function(u){ var x = s(u.role) + ' ' + s(u.title); return (/^insurance$/i.test(s(u.role)) || (/insur/i.test(x) && /(\\bpm\\b|project\\s*manager)/i.test(x))) && !/\\b(senior|sr\\.?)\\b/i.test(x) && low(u.email) !== low(h && h.email); });\n  if (one.length === 1) return { name: s(one[0].name), from: 'title' };   /* the one insurance PM gets it, as on the server; several: the Senior picks */\n  if (h && s(h.name)) return { name: s(h.name), from: 'role' };\n", 'who gets a new claim')
+
+# ── the phone's title bar over the claims list: the name of the tab, not the first line of the page ──
+once("(te ? txt(te).slice(0, 48) : ''), function(){ closeLayer(L); });", "((L.querySelector('.gcbb-hd:not(.in) .gcbb-brand b') ? (/mitig/i.test(txt(L.querySelector('.gcbb-hd:not(.in) .gcbb-brand b'))) ? 'Mitigation' : 'Insurance') : '') /* patch CLAIMSWITCH */ || (te ? txt(te).slice(0, 48) : '')), function(){ closeLayer(L); });", 'the title on the phone')
 if n:
     open(P, 'w', encoding='utf-8', newline='').write(t); print('CLAIMSWITCH patched (%d)' % n)
 else: print('CLAIMSWITCH already patched')
