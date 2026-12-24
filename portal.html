@@ -837,6 +837,7 @@ function coBrand(c){
   if (hd) { hd.setAttribute('src', c.logo); hd.setAttribute('alt', c.legal); }
   if (ft) ft.innerHTML = CO0.foot.replace('GrayCo Construction Services, LLC', c.legal.replace(/[<>&]/g, '')).replace('TN #85034 BCB &middot; AR #0486990627 &middot; MS #27769', String(c.license || '').replace(/[<>&]/g, ''));
 }
+window._gcPortalReload = function(){ return loadView(); };   /* patch ESTSIGN: a newer paper: the estimate card is read again too */
 function loadView(){
   $('main').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
   return api('view').then(function(r){
@@ -1307,6 +1308,7 @@ function estCards(){
       if (TAB !== 'home') { go('home'); setTimeout(function(){ if (!go2()) noPaper(); }, 700); } else if (!go2()) noPaper(); } } }));
     act.appendChild(h('button', { type: 'button', class: 'btn', 'data-est-ask': '1', text: '💬 ' + (LANG === 'es' ? 'Hacer una pregunta' : 'Ask a question'), on: { click: function(){
       go('msgs'); setTimeout(function(){ var ta = $('cMsgText'); if (ta) { ta.value = (V && V.commercial ? 'About bid / proposal' : 'About estimate') + (x.num ? ' #' + x.num : '') + ' (' + x.title + '): '; ta.focus(); } }, 300); } } }));
+    if (x.hold) { var sb = act.querySelector('[data-est-sign]'); if (sb) act.removeChild(sb); estNote.hidden = false; estNote.setAttribute('data-est-hold', '1'); estNote.textContent = LANG === 'es' ? 'Estamos actualizando este estimado. Le enviaremos el nuevo.' : "We're updating this estimate. We'll send you the new one."; }   /* patch ESTSIGN */
     var note = x.status === 'Accepted' ? h('div', { class: 'muted', text: (LANG === 'es' ? 'Aceptado ' : 'Accepted ') + dt(x.signedAt) }) : null;
     return h('section', { class: 'card', 'data-est-card': x.id }, [head, meta, total, scope, act, estNote, note]);
   });
@@ -2360,6 +2362,7 @@ function itemBox(x){
   var box = h('div', { class: 'es-item', 'data-id': x.id, 'data-status': x.status }, [
     window.gcDocHead ? window.gcDocHead() : null,
     h('div', { class: 'row' }, [h('b', { text: x.label + ': ' + x.title }), x.status === 'pending' ? h('span', { class: 'pill now', text: 'To sign' }) : x.status === 'signed' ? h('span', { class: 'pill ok', text: '✓ Signed' }) : x.status === 'replaced' ? h('span', { class: 'pill skip', text: 'Replaced' }) : h('span', { class: 'pill skip', text: 'Not signed' })])]);
+  if (x.status === 'pending' && note['newer_' + x.id]) box.appendChild(h('div', { class: 'sel-msg', role: 'status', 'data-gc-newer': '1', style: 'font-weight:700', text: note['newer_' + x.id] }));   /* patch ESTSIGN */
   if (x.status === 'replaced') {   /* patch PORTALDOCS: a replaced version can never be signed — point to the new one */
     var to = x.replaced && x.replaced.to;
     box.appendChild(h('div', { class: 'muted', 'data-gc-replaced': '1', text: 'This document was replaced' + (x.replaced && x.replaced.at ? ' on ' + dt(String(x.replaced.at).slice(0, 10) + 'T12:00:00') : '') + ' — open the new one.' }));
@@ -2367,6 +2370,11 @@ function itemBox(x){
       if (to.id) { var el = document.querySelector('#gcesign .es-item[data-id="' + String(to.id).replace(/["\\]/g, '') + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
       var tb = document.querySelector('#tabs button[data-tab="docs"]'); if (tb) tb.click();
     } } }));
+    return box;
+  }
+  if (x.status === 'stopped') {   /* patch ESTSIGN: what was sent can be read; it cannot be signed now */
+    box.appendChild(h('div', { class: 'muted', 'data-gc-stopped': x.why, text: x.why === 'changed' ? "We're updating this estimate. We'll send you the new one." : 'This estimate is closed. Nothing to sign.' }));
+    if (x.doc) box.appendChild(h('a', { class: 'btn', href: x.doc, target: '_blank', rel: 'noopener', text: '📄 Read the ' + x.label.toLowerCase() }));
     return box;
   }
   var chs = x.choices && x.choices.length ? x.choices : null, pickEls = {}, sensEl = null;   /* patch SDS: Approve / Do not use on each product */
@@ -2448,9 +2456,10 @@ function itemBox(x){
     var picks = null; if (chs) { picks = {}; for (var ci = 0; ci < chs.length; ci++) { var pe = pickEls[chs[ci].id] || []; picks[chs[ci].id] = pe[0] && pe[0].checked ? 'yes' : pe[1] && pe[1].checked ? 'no' : ''; if (!picks[chs[ci].id]) { msg.textContent = 'Please choose Approve or Do not use for every product.'; try { pe[0].scrollIntoView({ block: 'center' }); } catch (e2) {} return; } } }   /* patch SDS */
     if (!nm.value.trim()) { msg.textContent = 'Please type your full name.'; nm.focus(); return; } if (!ag.checked) { msg.textContent = 'Please tick the box to agree.'; return; } if (opAck && !opAck.checked) { msg.textContent = 'Please tick the box to acknowledge the Cancellation / Overhead & Profit paragraph.'; return; } if (denAck && !denAck.checked) { msg.textContent = 'Please tick the box to acknowledge the Emergency and mitigation services payment paragraph.'; return; }
     busy = true; go.disabled = true; msg.textContent = 'Signing…';
-    api({ action: 'sign', id: x.id, name: nm.value, agree: true, picks: picks || undefined, sens: sensEl ? sensEl.value : undefined, emergencyPayAck: denAck ? true : undefined, opAck: opAck ? true : undefined /* SIGNACK-patch */, esignConsent: esg.record(), cancelNotice: cnc ? { ack: true, state: (D && D.job && D.job.state) || 'TN' } : undefined, strokes: pad.strokes(), smsConsent: smsBox ? { agree: !!smsBox.checked, phone: smsPh.value } : undefined, smsMarketing: mktBox ? { agree: !!mktBox.checked, phone: smsPh.value } : undefined }).then(function(r){
+    api({ action: 'sign', id: x.id, v: x.v, name: nm.value, agree: true, picks: picks || undefined, sens: sensEl ? sensEl.value : undefined, emergencyPayAck: denAck ? true : undefined, opAck: opAck ? true : undefined /* SIGNACK-patch */, esignConsent: esg.record(), cancelNotice: cnc ? { ack: true, state: (D && D.job && D.job.state) || 'TN' } : undefined, strokes: pad.strokes(), smsConsent: smsBox ? { agree: !!smsBox.checked, phone: smsPh.value } : undefined, smsMarketing: mktBox ? { agree: !!mktBox.checked, phone: smsPh.value } : undefined }).then(function(r){
       busy = false;
       if (r.data && r.data.ok) { keep['a_' + x.id] = false; note[x.id] = ''; note._top = '✓ Thank you — signed. Your copy is below' + (r.data.emailed ? ' and in your e-mail.' : '.'); pad.clear(); return load(); }
+      if (r.data && r.data.newer) { keep['a_' + x.id] = false; note['newer_' + x.id] = r.data.error; pad.clear(); return Promise.resolve(window._gcPortalReload ? window._gcPortalReload() : null).then(load).then(function(){ signNow(x.id); note['newer_' + x.id] = ''; }); }   /* patch ESTSIGN: show her the paper as it is now */
       msg.textContent = (r.data && r.data.error) || 'That did not work — please call GrayCo ' + OFFICE + '.'; go.disabled = false;
     });
   });
@@ -2465,25 +2474,26 @@ function itemBox(x){
 }
 function paint(){
   var items = (D && D.items) || [];
-  var todo = items.filter(function(x){ return x.status === 'pending'; }), done = items.filter(function(x){ return x.status !== 'pending' && x.status !== 'replaced'; }), gone = items.filter(function(x){ return x.status === 'replaced'; });   /* patch PORTALDOCS */
-  if (!items.length || (!todo.length && !done.some(function(x){ return x.status === 'signed'; }))) { if (card && card.parentNode) card.parentNode.removeChild(card); card = null; }   /* patch PORTALFIX3: only when something needs signing, or once something was signed */
+  var todo = items.filter(function(x){ return x.status === 'pending'; }), done = items.filter(function(x){ return x.status !== 'pending' && x.status !== 'replaced' && x.status !== 'stopped'; }), held = items.filter(function(x){ return x.status === 'stopped'; }), gone = items.filter(function(x){ return x.status === 'replaced'; });   /* patch PORTALDOCS */
+  if (!items.length || (!todo.length && !held.length && !done.some(function(x){ return x.status === 'signed'; }))) { if (card && card.parentNode) card.parentNode.removeChild(card); card = null; }   /* patch PORTALFIX3: only when something needs signing, or once something was signed */
   else {
     var c = card || h('section', { class: 'card es', id: 'gcesign' }); c.innerHTML = '';
     c.setAttribute('data-to-sign', String(todo.length));
     /* patch PORTALFIX2 (owner 12/3): "✍️ Papers to sign (N)" — each waiting paper with Sign now (its signing box below); all signed →
        "✓ All papers signed" with the signed copies to download */
-    c.appendChild(h('div', { class: 'row' }, [h('h2', { id: 'gcesign-h', text: todo.length ? '✍️ Papers to sign (' + todo.length + ')' : '✓ All papers signed' }), h('span', { class: 'pill ' + (todo.length ? 'now' : 'ok'), text: todo.length ? todo.length + ' to sign' : 'All signed' })]));
+    c.appendChild(h('div', { class: 'row' }, [h('h2', { id: 'gcesign-h', text: todo.length ? '✍️ Papers to sign (' + todo.length + ')' : held.length ? '📄 Papers' : '✓ All papers signed' }), !todo.length && held.length ? null : h('span', { class: 'pill ' + (todo.length ? 'now' : 'ok'), text: todo.length ? todo.length + ' to sign' : 'All signed' })]));
     if (PREVIEW) c.appendChild(h('div', { class: 'muted', text: 'Preview — only the customer can sign.' }));
     if (note._top) c.appendChild(h('div', { class: 'sel-msg', id: 'gcesign-msg', text: note._top }));
     if (todo.length) c.appendChild(h('div', { class: 'es-list', id: 'gcesign-list' }, todo.map(function(x){
       return h('div', { class: 'es-row', 'data-id': x.id }, [h('span', { class: 'grow' }, [h('b', { text: x.label + ': ' + x.title }), x.amount != null ? h('span', { class: 'muted', text: ' · ' + usd(x.amount) }) : null]),
         h('button', { type: 'button', class: 'btn gold es-now', 'data-sign-now': x.id, disabled: PREVIEW, title: PREVIEW ? 'Preview — only the customer can sign' : null, text: 'Sign now', on: { click: function(){ signNow(x.id); } } })]); })));
     if (todo.length) { var a = h('div', { class: 'es-sec', id: 'gcesign-todo' }); todo.forEach(function(x){ a.appendChild(itemBox(x)); }); c.appendChild(a); }
-    if (!todo.length && done.length) {
+    if (!todo.length && !held.length && done.length) {
       var cps = done.filter(function(x){ return x.status === 'signed' && x.signed && x.signed.url; });
       c.appendChild(h('div', { class: 'es-allok', id: 'gcesign-allok' }, [h('div', { class: 'muted', text: 'Every paper on this job is signed. Your signed copies:' })].concat(cps.map(function(x){ return h('a', { class: 'btn', href: x.signed.url, target: '_blank', rel: 'noopener', download: '', 'data-signed-copy': x.id, text: '⬇ ' + x.label + ': ' + x.title }); }))));
     }
     if (done.length) { var b = h(todo.length ? 'div' : 'details', { class: 'es-sec', id: 'gcesign-done' }, [h(todo.length ? 'h3' : 'summary', { text: '📄 Signed papers' + (todo.length ? '' : ' (' + done.length + ')') })]); done.forEach(function(x){ b.appendChild(itemBox(x)); }); c.appendChild(b); }
+    if (held.length) { var hd = h('div', { class: 'es-sec', id: 'gcesign-stopped' }, [h('h3', { text: 'Not to sign now' })]); held.forEach(function(x){ hd.appendChild(itemBox(x)); }); c.appendChild(hd); }   /* patch ESTSIGN */
     if (gone.length) { var g = h('div', { class: 'es-sec', id: 'gcesign-replaced' }, [h('h3', { text: 'Replaced papers' })]); gone.forEach(function(x){ g.appendChild(itemBox(x)); }); c.appendChild(g); }   /* patch PORTALDOCS */
     c.appendChild(h('div', { class: 'muted', text: 'Questions about a paper? Call ' + ((D.pm && D.pm.name) || 'your Project Manager') + (D.pm && D.pm.phone ? ' at ' + D.pm.phone : '') + ' or the office at ' + OFFICE + '.' }));
     card = c;
@@ -2821,11 +2831,11 @@ function paint(){
   var other = document.getElementById('gcrefer');   /* patch REFTEXT: one card — the program sits inside "🎁 Refer a friend" */
   var c = h(other ? 'div' : 'section', { class: other ? '' : 'card', style: other ? 'display:flex;flex-direction:column;gap:10px;border-top:1px solid #E2DCCD;padding-top:12px' : null, id: 'gcRefCard', 'data-gc-referral-program': '1' }, [
     h('div', { class: 'row' }, [h(other ? 'h3' : 'h2', { text: '🎁 Referral program' }), mem ? h('span', { class: 'pill ok', text: 'You are a member' }) : null]),
-    other ? h('div', { class: 'muted', text: 'Credits stack and never expire. Use them on your own GrayCo project, or turn them into a gift code for family.' }) : h('div', { class: 'muted', text: D.realtor ? D.program.text : 'Need a new kitchen or bathroom? Every friend you refer earns you $100–$1,000 in GrayCo credit when they hire us. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' })]);
+    other ? h('div', { class: 'muted', text: D.realtor ? 'Every client or friend you refer counts. Credits stack and never expire. Use them on your own GrayCo project, or turn them into a gift code.' : 'Credits stack and never expire. Use them on your own GrayCo project, or turn them into a gift code for family.' }) : h('div', { class: 'muted', text: D.realtor ? D.program.text : 'Need a new kitchen or bathroom? Every friend you refer earns you $100–$1,000 in GrayCo credit when they hire us. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' })]);
   if (!mem) {
-    c.appendChild(h('button', { type: 'button', class: 'btn gold', disabled: busy || undefined, text: busy ? 'One moment…' : 'Join the referral program', on: { click: function(){ act({ op: 'join' }); } } }));
+    c.appendChild(h('button', { type: 'button', class: 'btn', id: 'gcRefJoin', disabled: busy || undefined, text: busy ? 'One moment…' : 'Get my own referral link', on: { click: function(){ act({ op: 'join' }); } } }));
   } else {
-    c.appendChild(h('div', { class: 'row', style: 'align-items:baseline' }, [h('span', { class: 'muted', text: 'Your GrayCo credit' }), h('b', { id: 'gcRefBal', style: 'font-size:26px;color:#1D5E2C', text: usd(D.balance) })]));
+    if (D.balance > 0) c.appendChild(h('div', { class: 'row', style: 'align-items:baseline' }, [h('span', { class: 'muted', text: 'Your GrayCo credit' }), h('b', { id: 'gcRefBal', style: 'font-size:26px;color:#1D5E2C', text: usd(D.balance) })]));
     if (D.realtor) c.appendChild(h('div', { 'data-ref-slot': '1' }));   /* patch REALTORREF: their credit is used here, never beside the customer's own data */
     c.appendChild(h('div', { class: 'grow' }, [h('span', { class: 'muted', text: 'Your referral link — anyone who contacts us through it counts as your referral:' }), h('span', { class: 'sel', style: 'font-weight:600', text: mem.link })]));
     var cb = h('button', { type: 'button', class: 'btn', text: 'Copy my link' }); cb.addEventListener('click', function(){ copy(mem.link, cb, 'Copy my link'); });

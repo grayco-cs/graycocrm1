@@ -182,7 +182,8 @@ function signedLine(r){
   var amt = '';
   if (r.kind === 'change_order' && r.amount != null) amt = ', change ' + money(r.amount);
   else { var c = num(p.contract != null && p.contract !== '' ? p.contract : p.contractAmount) || ((r.kind === 'contract' || r.kind === 'estimate') ? num(r.amount) : 0); if (c > 0) amt = ', contract ' + money(c); }
-  return { who: who, what: s(r.title) || kind, job: s(p.name), text: who + ' signed ' + (s(r.title) ? '“' + s(r.title) + '”' : 'the ' + kind) + ' — in the system' + amt };
+  var ttl = W._gcJobUpdates ? W._gcJobUpdates.words(r.title) : '';   /* patch UPDNOMONEY: an amount in the paper's name too */
+  return { who: who, what: ttl || kind, job: s(p.name), text: who + ' signed ' + (ttl ? '“' + ttl + '”' : 'the ' + kind) + ' — in the system' + (W._gcJobUpdates && !W._gcJobUpdates.noMoney() ? amt : '') };
 }
 
 /* ══ send one paper to the customer's portal for signing (the existing request: portal-sign.js through patch AUTO5) ══ */

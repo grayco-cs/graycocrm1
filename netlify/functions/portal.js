@@ -716,6 +716,49 @@ function proposalShown(e, pid, p){
   if (yesStatus(e.status, /sent|sign|approv|accept|final|won|contract/)) return true;
   return !!gdocInfo(e.gdocUrl);   /* a Google Doc proposal linked to the job (gdocs-sync) */
 }
+/* patch ESTSIGN: the one rule for "this estimate is on this customer's page" — buildView (the page) and portal-sign.js (can it be signed?) ask it here.
+   estOnJob: the job's, not hidden, not switched off on 📄 Paperwork. estSettled: the card says Accepted / Declined, so it has no "Accept & sign".
+   estPaper → { st: 'on' the page, to be signed · 'off' taken away (deleted, hidden, replaced, switched off, a person's ✕: x = when) · 'wait' not shown (yet) }.
+   A settled one, and one on a job that is over or already signed (estfollow.js), is asked for only when a person approved it for the portal. Unknown (no job, no record, gate unreadable) = 'wait'. */
+function estOnJob(e, p, sel){ return proposalShown(e, s(p.id), p) && !(sel.off.proposal && s(e.id) === sel.estId); }
+function estSettled(st){ st = low(st); return /won|signed|accept|contract/.test(st) ? 'Accepted' : /lost|declin|reject/.test(st) ? 'Declined' : ''; }
+/* estStop: why a paper that was sent may be read but not signed (r = its signature request): 'closed' · 'changed' · '' (sign it).
+   closed: the job is lost, cancelled, archived, deleted or finished, the estimate is lost, or the job was signed after this was asked for.
+   changed: the estimate is no longer what was sent. A newer PDF went out; or the fingerprint the CRM keeps with that PDF (index.html contentSig: name,
+   total, lines, scope; numbers read as the CRM reads them, "12 SF" is 12) is another one now; or, nothing kept, its total is not the paper's amount (an uploaded PDF has none: it carries its own). */
+function estSig(e, sees){
+  const L = (Array.isArray(e.lines) ? e.lines : Array.isArray(e.mats) ? e.mats : []).map(function(x){ x = x || {}; return [s(x.desc || x.name || x.description), num(x.qty), num(x.charge || x.price || x.total || x.sell), s(x.unit)].join('~'); });
+  const t = JSON.stringify([s(e.name), num(e.totalCharge), L, s(e.scopeText || (e.scope && e.scope.text)), s(e.sourceRef), sees]); let h = 5381;
+  for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+  return 'c' + (h >>> 0).toString(36) + '.' + t.length;
+}
+function estChanged(e, r){
+  const L = arr(e.sentPdfs), ref = s(r.docRef), row = ref ? L.filter(function(x){ return s(x.ref) === ref; }).pop() : null, cur = s(e.sentPdf && e.sentPdf.ref) || s((L[L.length - 1] || {}).ref);
+  if (row && cur && cur !== ref) return true;
+  if (row && s(row.contentSig)) return [s(e.customerSees), '', 'pdf', 'template'].every(function(c){ return estSig(e, c) !== s(row.contentSig); });   /* the CRM noted which PDF goes out just after it took the fingerprint: that alone is no change (another PDF is seen above) */
+  if (r.amount == null || r.amount === '') return false;
+  const own = num(e.totalCharge), T = own ? [own] : [e.quoteTotal, e.contract, e.total, e.priceVal].map(num).filter(Boolean);
+  return T.length > 0 && !T.some(function(v){ return Math.abs(v - num(r.amount)) < 0.011; });
+}
+function jobOver(p){ return !p || require('./_lib/acctjob.js').gone(p) || /lost|dead|cancel|declin|no.?bid|not.?bidding|^(complete|completed|closed|done)$/i.test(s(p.status)); }
+function jobSigned(p){ return low(p.contractStatus) === 'signed' || !!s(p.contractSignedAt) || !!p.contractSigned; }
+function estStop(data, p, r){
+  if (jobOver(p)) return 'closed';
+  const e = arr(data && data.estimates).find(function(x){ return x && s(x.id) === s(r.refId); }); if (!e) return data && data.estimates == null ? '' : 'closed';   /* deleted in the CRM: its row is gone */
+  if (e.deleted === true || e.archived === true || estSettled(e.status) === 'Declined') return 'closed';
+  if (jobSigned(p)) { const on = s(p.contractSignedAt || (p.contractSigned && p.contractSigned.at)), asked = s(r.updatedAt || r.createdAt); if (!on || asked.slice(0, on.length) <= on) return 'closed'; }
+  return estChanged(e, r) ? 'changed' : '';
+}
+function estPaper(data, p, estId, G){
+  const e = p && s(estId) ? arr(data && data.estimates).find(function(x){ return x && s(x.id) === s(estId); }) : null;
+  if (!e) return { st: 'wait' };
+  const key = gateKeyOf('e', e), en = G && G.ok ? G.map[key] : null, sel = PDL().PD.paperSel(p);
+  if (en && /rejected|recorded/.test(s(en.st))) return { st: 'off', x: s(en.decidedAt || en.at) || '9' };
+  if (e.deleted === true || e.archived === true || e.portalHide === true || s(e.signedReplacedBy) || (sel.off.proposal && s(e.id) === sel.estId)) return { st: 'off' };
+  if (!G || !G.ok || !estOnJob(e, p, sel) || !gateAllows(G, p, key, e, null, null)) return { st: 'wait' };
+  const open = !estSettled(e.status) && !jobOver(p) && !jobSigned(p) && !require('./_lib/estfollow.js').stopWhy(p, {});
+  return { st: open || (en && en.st === 'approved') || (G.gf[s(p.id)] && G.gf[s(p.id)][key]) ? 'on' : 'wait' };
+}
 /* patch PORTALFIX: the CRM's "over 1 MB" flag (oversize → needsReview) was meant for files kept INSIDE the job file. A file kept in
    storage (ref sb:crm-files/…, no inline data) is not in the job file at all — a survey report or signed contract over 1 MB that
    someone ticked for the portal is shown. needsReview set for any other reason (a quick-add / phone upload or import still
@@ -1172,7 +1215,7 @@ async function buildView(data, p, opts){
   const invoices = listOf(data, ['invs', 'invoices']).filter(function(r){ return invOfProject(r, p) && isCustomerInvoice(r); });   /* invoices: not gated (owner, 10/24) */
   const cos = listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && coShown(r); });
   const paperSel = PDL().PD.paperSel(p);   /* patch PORTALDEF add-on: the job's 📄 Paperwork "In portal" switches — a paper switched off is never sent (no link is made for it) */
-  const rawEsts = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p) && !(paperSel.off.proposal && s(e.id) === paperSel.estId); });
+  const rawEsts = arr(data.estimates).filter(function(e){ return estOnJob(e, p, paperSel); });
   const rawEst = {}; rawEsts.forEach(function(e){ rawEst[s(e.id)] = 1; });
   const ests = rawEsts.filter(function(e){ return gateAllows(G, p, gateKeyOf('e', e), e, gatePend, { type: 'e', title: s(e.name) || 'Proposal', refId: s(e.id) }); });   /* patch PORTALGATE */
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
@@ -1495,14 +1538,16 @@ async function estPortalCards(data, p, ests, signed){
     if (!scope.length) { const st = strip(e.scopeNotes || e.description || (e.scope && e.scope.text)); if (st) scope = [{ label: clip(st, 300), amount: null }]; }
     const req = arr(reqs).filter(function(r){ return r && s(r.kind) === 'estimate' && s(r.refId) === s(e.id) && s(r.pid) === pid && r.status !== 'void'; }).sort(function(a, b){ return s(b.updatedAt || b.createdAt).localeCompare(s(a.updatedAt || a.createdAt)); })[0] || null;
     const seen = arr(views).filter(function(v){ return v && s(v.estId) === s(e.id); }).map(function(v){ return s(v.at); }).sort()[0] || '';
-    const st = low(e.status);
-    const status = (req && req.status === 'signed') || /won|signed|accept|contract/.test(st) ? 'Accepted' : (req && req.status === 'declined') || /lost|declin|reject/.test(st) ? 'Declined' : seen ? 'Viewed' : 'Sent';
+    const set = estSettled(e.status);   /* patch ESTSIGN */
+    const status = (req && req.status === 'signed') || set === 'Accepted' ? 'Accepted' : (req && req.status === 'declined') || set === 'Declined' ? 'Declined' : seen ? 'Viewed' : 'Sent';
     /* patch CUSTPORTAL: when what the customer gets is the estimate's OWN uploaded PDF, the card shows no numbers read off it (no
        re-made total / sections — the PDF says them, tax included, exactly as it was made) */
     const ownPdf = !!x.pdf && (/^(estin-source|estimate-upload)$/.test(s(x.pdf.source)) || (s(e.sourceRef) && s(x.pdf.ownRef || x.pdf.ref) === s(e.sourceRef)));
     if (ownPdf) scope = [];
-    const total = ownPdf ? 0 : num(e.totalCharge || e.quoteTotal || e.total);
-    return { id: clip(e.id, 90), title: clip(strip(e.name) || 'Your estimate', 90), num: clip(e.num, 20), date: ymd(e.sentDate || (e.sentPdf && e.sentPdf.sentAt) || e.date || e.updatedAt),
+    const hold = !!(req && req.status === 'pending' && estStop(data, p, req) === 'changed');   /* patch ESTSIGN: "We're updating this estimate" in place of Accept & sign; the price she was sent, never the one not sent yet */
+    if (hold) scope = arr(req.lines).slice(0, 14).map(function(l){ return { label: clip(strip(l.l), 60), amount: num(l.r) > 0 ? money(num(l.r)) : null }; });
+    const total = ownPdf ? 0 : hold ? num(req.amount) : num(e.totalCharge || e.quoteTotal || e.total);
+    return { id: clip(e.id, 90), hold: hold || undefined, title: clip(strip(e.name) || 'Your estimate', 90), num: clip(e.num, 20), date: ymd(e.sentDate || (e.sentPdf && e.sentPdf.sentAt) || e.date || e.updatedAt),
       total: total > 0 ? money(total) : null, scope: scope, pdf: x.pdf ? (signed[x.pdf.ref] || '') : '', version: x.pdf ? (+x.pdf.version || (e.sentPdf && +e.sentPdf.version) || 1) : null,
       status: status, viewedAt: seen ? ymd(seen) : '', signId: req && req.status === 'pending' ? clip(req.id, 120) : '', signedAt: req && req.status === 'signed' && req.signed ? ymd(req.signed.at) : '' };
   });
@@ -5020,7 +5065,7 @@ async function payAppsView(data, p){
 }
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
-exports._core = { invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
+exports._core = { estPaper: estPaper, estStop: estStop, invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
   verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
   newToken: newToken, invoiceAndJob: invoiceAndJob, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprTodo: apprTodo, aqOutcome: aqOutcome, mktTodoSweep: mktTodoSweep, isMktTodo: isMktTodo, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,

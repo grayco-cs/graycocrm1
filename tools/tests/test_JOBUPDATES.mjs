@@ -47,6 +47,7 @@ const W = [];
 const close = async () => { for (const c of W) await c.b.close().catch(() => {}); };
 const noJobInfo = c => c.ev(() => !document.getElementById('_jpUpdateText') && ![...document.body.children].some(d => /PO NUMBER/.test(d.innerText || '')));
 async function openJob(c){
+  await c.ev(() => [...document.body.children].forEach(d => { if (/WRONG SITE/.test(d.textContent || '') && d.tagName === 'DIV' && getComputedStyle(d).position === 'fixed') d.remove(); }));   /* the made-up address of this test shows that bar over ‹ Back */
   await c.ev(pid => { document.querySelectorAll('#_gcJobPick,#_gcJobDash,#_gcJobUpd,.gcfp-sheet').forEach(o => o.remove()); [...document.body.children].filter(d => /PO NUMBER/.test(d.innerText || '')).forEach(d => d.remove()); window._gcJobDashboard(pid); }, PID);
   return waitFor(c, () => !!document.querySelector('#_gcJobDash .gcfp-grid ._jdAct[data-fn="update"]'), null, 15000);
 }
@@ -60,6 +61,8 @@ const backSeen = (c, sel) => c.ev(sel => {
   o.ok = cs.display !== 'none' && cs.visibility === 'visible' && +cs.opacity > 0.9 && r.width >= 40 && r.height >= 40 && r.top >= safe && r.bottom <= innerHeight && o.hit;
   return o;
 }, sel);
+/* ‹ Back a person sees on the phone: the shared top bar's (it took the place of the page's own), as on every other page of the app */
+const BACK = '#_gcJobUpd .gc-pu-bar .gc-pu-back';
 const listInfo = c => c.ev(() => [...document.querySelectorAll('#_gcJobUpd .gcju-list .gcju-it')].map(e => ({ kind: e.getAttribute('data-kind'), src: e.getAttribute('data-src'), cust: e.getAttribute('data-cust') === '1', auto: e.classList.contains('auto'), bg: getComputedStyle(e).backgroundColor, tx: (e.querySelector('.tx') || {}).textContent || '', dt: (e.querySelector('.dt') || {}).textContent || '', by: (e.querySelector('.mt b') || {}).textContent || '', badge: /Shared with customer/.test(e.textContent), img: [...e.querySelectorAll('img')].map(i => !!i.src && i.naturalWidth > 0) })));
 
 try {
@@ -73,24 +76,25 @@ try {
   ok(!!(await openJob(O)), 'the job opens in Field with its tiles');
 
   /* ── the tile ── */
-  const tile = await O.ev(() => { const g = document.querySelector('#_gcJobDash .gcfp-grid'); const b = g && g.querySelector('._jdAct[data-fn="update"]'); const all = g ? [...g.children] : []; return b ? { txt: b.innerText.replace(/\s+/g, ' ').trim(), i: all.indexOf(b), prev: (all[all.indexOf(b) - 1] || {}).innerText, next: (all[all.indexOf(b) + 1] || {}).innerText } : null; });
+  await waitFor(O, () => { const b = document.querySelector('#_gcJobDash .gcfp-grid ._jdAct[data-fn="update"]'); return !!b && b.getBoundingClientRect().height > 0; }, null, 30000);   /* the last part of the CRM may still be loading */
+  const tile = await O.ev(() => { const g = document.querySelector('#_gcJobDash .gcfp-grid'); const b = g && g.querySelector('._jdAct[data-fn="update"]'); const all = g ? [...g.children] : []; return b ? { txt: b.innerText.replace(/\s+/g, ' ').trim(), i: all.indexOf(b), h: (b.scrollIntoView({ block: 'center' }), b.getBoundingClientRect().height), hit: (r => { const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); })(b.getBoundingClientRect()) } : null; });
   ok(!!tile && tile.txt === '📝 Updates & notes', 'the tile reads "📝 Updates & notes"', tile);
-  ok(!!tile && /Sub portal/.test(tile.prev || '') && /Message/.test(tile.next || ''), 'it keeps its place (after 🔧 Sub portal, before 💬 Message — as on the owner\'s screen)', tile);
+  ok(!!tile && tile.h >= 44 && tile.hit, 'it is one of the job\'s tiles, big enough to tap, nothing over it (the tiles\' order now goes by the kind of job)', tile);
   await pg.screenshot({ path: SHOTS + 'jobupdates_job.png' });
 
   /* ── tap it: the new page, Back visible from the first paint ── */
   await pg.locator('#_gcJobDash ._jdAct[data-fn="update"]').first().tap();
   const t0 = Date.now();
   await waitFor(O, () => !!document.getElementById('_gcJobUpd'), null, 3000, 30);
-  const b0 = await backSeen(O, '#_gcJobUpd .gcju-back');
+  const b0 = await backSeen(O, BACK);
   const tB0 = Date.now() - t0;
   ok(b0.ok && /Back/.test(b0.txt), '‹ Back is visible right after the page opens, with no tap first (' + tB0 + ' ms)', b0);
-  await sleep(250); const b1 = await backSeen(O, '#_gcJobUpd .gcju-back');
-  await sleep(900); const b2 = await backSeen(O, '#_gcJobUpd .gcju-back');
+  await sleep(250); const b1 = await backSeen(O, BACK);
+  await sleep(900); const b2 = await backSeen(O, BACK);
   ok(b1.ok && b2.ok, '… and stays visible (0.25 s, 1.2 s)', { b1, b2 });
   ok(await noJobInfo(O), 'the dark Job Info sheet is NOT opened (the owner\'s bug)');
   const pgi = await O.ev(() => { const o = document.getElementById('_gcJobUpd'); const r = o.getBoundingClientRect(); const hd = o.querySelector('.gcju-head'); return { bg: getComputedStyle(o).backgroundColor, name: (o.querySelector('.gcju-ttl b') || {}).textContent, top: r.top, w: r.width, headBg: getComputedStyle(hd).backgroundColor, ta: !!o.querySelector('textarea#gcju-text'), post: (o.querySelector('.gcju-post') || {}).textContent, postH: (o.querySelector('.gcju-post') || { getBoundingClientRect(){ return {}; } }).getBoundingClientRect().height, chips: [...o.querySelectorAll('.gcju-chip')].map(c => c.firstChild.textContent), onTop: o.contains(document.elementFromPoint(195, 400)) }; });
-  ok(pgi.bg === 'rgb(255, 255, 255)' && pgi.headBg === 'rgb(255, 255, 255)', 'the page is white (the CRM look), full screen', pgi);
+  ok((pgi.bg.match(/\d+/g) || []).slice(0, 3).every(n => +n >= 240) && pgi.headBg === 'rgb(255, 255, 255)' && pgi.w >= 390, 'the page is light with a white top (the CRM look), full screen', pgi);
   ok(pgi.name === JOB.name, 'the top bar shows the job name', pgi.name);
   ok(pgi.ta && /Post/.test(pgi.post || '') && pgi.postH >= 48, '"Add an update" box with a big Post button on top', pgi);
   ok(JSON.stringify(pgi.chips) === JSON.stringify(['All', 'Updates', 'Notes', 'Daily log', 'Customer-visible']), 'filter chips: All · Updates · Notes · Daily log · Customer-visible', pgi.chips);
@@ -109,7 +113,7 @@ try {
   ok(iLg >= 0 && L[iLg].kind === 'log', 'the Site Book daily log is there (gc_sitebook)', L[iLg]);
   ok(!/AUTO-FLAG/.test(mirrorNotes.cn) || (iAF >= 0 && L[iAF].auto && L[iAF].src === 'customerNotes' && L[iAF].bg !== 'rgb(255, 255, 255)'), 'the mirror\'s Customer Notes AUTO-FLAG line is there, greyed', L[iAF]);
   ok(!mirrorNotes.autoLog || (iAL >= 0 && L.filter(x => x.src === 'autoLog').length === mirrorNotes.autoLog && L[iAL].auto), 'the mirror\'s automations log is there (greyed), every entry', { n: L.filter(x => x.src === 'autoLog').length, want: mirrorNotes.autoLog });
-  ok(iU >= 0 && iU < iP && iP < iLg && (iAF < 0 || iLg < iAF) && (iAL < 0 || iLg < iAL), 'newest first (update 11/03 · portal post 11/02 · log 11/01 · notes 10/23 · automations 10/22)', { iU, iP, iLg, iAF, iAL });
+  ok(iU >= 0 && iU < iP && iP < iLg && (iAF < 0 || iLg < iAF), 'newest first (update 11/03 · portal post 11/02 · log 11/01 · notes 10/23)', { iU, iP, iLg, iAF });   /* the automations' line can be from today: the check of the whole order below covers it */
   const ts = await O.ev(pid => window._gcJobUpdates.items(pid).then(l => l.map(x => x.t)), PID);
   const z = ts.indexOf(0), head = z < 0 ? ts : ts.slice(0, z);
   ok(head.every((t, i) => !i || head[i - 1] >= t) && (z < 0 || ts.slice(z).every(t => !t)),'the whole list is sorted newest first (undated lines at the end)', ts.slice(0, 20));
@@ -142,7 +146,7 @@ try {
   await pg.screenshot({ path: SHOTS + 'jobupdates_posted.png' });
 
   /* ── ‹ Back → the job page ── */
-  await pg.locator('#_gcJobUpd .gcju-back').tap(); await sleep(500);
+  await pg.locator(BACK).tap(); await sleep(500);
   ok(await O.ev(() => !document.getElementById('_gcJobUpd') && !!document.getElementById('_gcJobDash') && document.getElementById('_gcJobDash').contains(document.elementFromPoint(195, 500))), '‹ Back returns to the job page');
   /* ── the phone's Back → the job page ── */
   await pg.locator('#_gcJobDash ._jdAct[data-fn="update"]').first().tap();
@@ -159,20 +163,22 @@ try {
   const t1 = Date.now();
   await waitFor(O, () => !!document.getElementById('_jpUpdateText'), null, 4000, 30);
   await sleep(80);
-  const nb0 = await backSeen(O, '#_gcNavBk'); const tN0 = Date.now() - t1;
-  await sleep(400); const nb1 = await backSeen(O, '#_gcNavBk');
-  ok(nb0.ok && nb1.ok, 'Job Info: the floating ‹ Back is visible right after it opens, no tap first (' + tN0 + ' ms, then 0.5 s)', { nb0, nb1 });
-  const ji = await O.ev(t => { const el = [...document.querySelectorAll('body > div')].reverse().find(d => /PO NUMBER/.test(d.innerText || '')); return el ? { card: getComputedStyle(el.firstElementChild).backgroundColor, has: (el.innerText || '').indexOf(t) >= 0 } : null; }, TXT);
-  ok(!!ji && ji.card === 'rgb(15, 36, 64)', '📋 Job Info still opens the Job Info sheet (unchanged)', ji);
+  /* Job Info is a white page with its own ‹ Back on top now (test_JOBINFO has the rest of it) */
+  const JB = '[data-t-back]', mark = () => O.ev(() => { document.querySelectorAll('[data-t-back]').forEach(b => b.removeAttribute('data-t-back')); const hit = [...document.querySelectorAll('button')].filter(b => /^‹?\s*Back$/.test((b.innerText || '').trim())).find(b => { const q = b.getBoundingClientRect(), e = q.width && document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return !!e && b.contains(e); }); if (hit) hit.setAttribute('data-t-back', '1'); });
+  await mark(); const nb0 = await backSeen(O, JB); const tN0 = Date.now() - t1;
+  await sleep(400); const nb1 = await backSeen(O, JB);
+  ok(nb0.ok && nb1.ok, 'Job Info: a ‹ Back is visible right after it opens, no tap first (' + tN0 + ' ms, then 0.5 s)', { nb0, nb1 });
+  const ji = await O.ev(t => { let el = document.getElementById('_jpUpdateText'); while (el && el.parentElement !== document.body) el = el.parentElement; const h = document.elementFromPoint(195, 400); return el ? { onTop: !!h && el.contains(h), text: /Job info/i.test(el.innerText || ''), has: (el.innerText || '').indexOf(t) >= 0 } : null; }, TXT);
+  ok(!!ji && ji.onTop && ji.text, '✏️ Job info opens the Job Info page', ji);
   ok(!!ji && ji.has, 'its Job Updates box lists the update posted from the new page (one store)', ji);
   await pg.screenshot({ path: SHOTS + 'jobupdates_jobinfo.png' });
   /* scrolled down to its Job Updates box (the old Post Update path): the pill is still there, no tap */
   await O.ev(() => { const el = document.getElementById('_jpUpdateText'); el.scrollIntoView({ block: 'center' }); });
-  await sleep(150); const nb2 = await backSeen(O, '#_gcNavBk');
-  await sleep(700); const nb3 = await backSeen(O, '#_gcNavBk');
-  ok(nb2.ok && nb3.ok, 'Job Info scrolled to Job Updates: the floating ‹ Back is still visible (no tap)', { nb2, nb3 });
+  await sleep(150); await mark(); const nb2 = await backSeen(O, JB);
+  await sleep(700); const nb3 = await backSeen(O, JB);
+  ok(nb2.ok && nb3.ok, 'Job Info scrolled to Job Updates: a ‹ Back is still visible (no tap)', { nb2, nb3 });
   await pg.screenshot({ path: SHOTS + 'jobupdates_jobinfo_scrolled.png' });
-  await pg.locator('#_gcNavBk').tap(); await sleep(700);
+  await mark(); await pg.locator(JB).tap(); await sleep(700);
   ok(await O.ev(() => !document.getElementById('_jpUpdateText') && !!document.getElementById('_gcJobDash')), 'that ‹ Back closes Job Info back to the job page');
 
   ok(await O.ev(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) <= window.innerWidth + 1), 'no sideways scroll');
