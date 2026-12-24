@@ -261326,7 +261326,7 @@ function doMerge(cur, pairs, why, manual){
   if (why !== 'check') [4000, 8000, 15000, 40000].forEach(function(ms){ later(function(){ run('check'); }, ms); });   /* another save from an older copy of the list in between: put the merge back (local check; writes only if something was lost) */
   try { refsFix(refMap()); } catch (e) { warn(e); }
   LASTRUN = { at: Date.now(), merged: names, why: why || '' };
-  if (names.length && !pairs.some(function(p){ return p.kind === 'company'; })) toast('🔗 Merged ' + names.length + ' duplicate sub' + (names.length === 1 ? '' : 's') + ' (nothing lost — Undo on the sub): ' + names.slice(0, 3).join(' · ') + (names.length > 3 ? '…' : ''));
+  if (names.length && !pairs.some(function(p){ return p.kind === 'company'; })) toast('🔗 Merged ' + names.length + ' duplicate sub' + (names.length === 1 ? '' : 's') + ' (nothing lost): ' + names.slice(0, 3).join(' · ') + (names.length > 3 ? '…' : ''));
   return arr(cur).filter(function(p){ return !(p && gone[s(p.id)]); }).map(function(p){ return p && upd[s(p.id)] ? upd[s(p.id)] : p; });
 }
 function lostFrom(main, dup){ var M = SM(), have = {}; arr(main.files).forEach(function(f){ have[M.fileSig(f)] = 1; }); return arr(dup.files).some(function(f){ return f && typeof f === 'object' && !have[M.fileSig(f)]; }) || arr(main.portalAliases).indexOf(s(dup.id)) < 0; }
