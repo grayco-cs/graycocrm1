@@ -248,7 +248,7 @@ export function installEB(app) {
     const tags = [];
     const ph = l.placeholder || {};
     if (ph.price != null || ph.labor != null) tags.push(['ph', `placeholder — enter your price (${[ph.price != null ? 'material' : '', ph.labor != null ? 'labor' : ''].filter(Boolean).join(' and ')}${excludesPlaceholders(app.project) ? ': not priced' : `: starting price ${[ph.price != null ? money(ph.price) : '', ph.labor != null ? money(ph.labor) : ''].filter(Boolean).join(' + ')} counted`})`]);
-    if (l.needPrice) tags.push(['need', 'price needed']);
+    if (l.needPrice && !l.measure) tags.push(['need', 'price needed']);
     const span = document.createElement('div'); span.className = 'src';
     tags.forEach(([c, t]) => { const b = document.createElement('span'); b.className = 'pb-tag ' + c; b.textContent = t; span.append(b, ' '); });
     return tags.length ? span : null;

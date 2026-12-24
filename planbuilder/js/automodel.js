@@ -54,6 +54,7 @@ export function projectFromSet(set, record, meta = {}) {
     PL.levelMap[Ls.n] = L.id;
     if (Ls.doubtful && Ls.doubtful.length) L.doubtfulWalls = Ls.doubtful.slice(0, 3000).map(w => ({ a: { x: +w.a.x.toFixed(2), y: +w.a.y.toFixed(2) }, b: { x: +w.b.x.toFixed(2), y: +w.b.y.toFixed(2) } }));   /* + AUTOTAKEOFF: drawn faint, never counted */
     if (Ls.wallCheck) L.wallCheck = Ls.wallCheck;
+    if (Ls.wallsRead) L.wallsRead = { sure: Ls.wallsRead.sure, sheet: Ls.sheet, why: Ls.wallsRead.why };   /* patch WALLSTOP: takeoff.js gives no wall amount from a floor that is not sure */
     return { L, Ls };
   });
   restack(P);
@@ -69,7 +70,7 @@ export function projectFromSet(set, record, meta = {}) {
   const pitchRead = (() => { try { return roofPitchFrom(set.sheets); } catch (e) { return null; } })(), comm = P.type && /^commercial/.test(P.type);
   try { autoRoof(P, P.levels[P.levels.length - 1], comm ? { style: 'flat', pitch: 0.25, overhang: 0 } : { style: 'gable', pitch: pitchRead ? pitchRead.rise : 6, overhang: 1 }); } catch (e) { flags.push('No roof could be framed (a model without a roof).'); }
   /* + AUTOTAKEOFF round 3: the pitch only from a printed slope ratio — else the roof is drawn as a placeholder and asked */
-  (P.roofs || []).forEach(r => { if (comm) return; if (pitchRead) r.pitchFrom = { sheet: pitchRead.sheet, text: pitchRead.text }; else r.pitchUnknown = true; });
+  (P.roofs || []).forEach(r => { r.fromWalls = true; if (comm) return; if (pitchRead) r.pitchFrom = { sheet: pitchRead.sheet, text: pitchRead.text }; else r.pitchUnknown = true; });
   if (!comm && (P.roofs || []).length) P.roofPitch = pitchRead ? { rise: pitchRead.rise, sheet: pitchRead.sheet, text: pitchRead.text, others: pitchRead.others } : { rise: null, why: 'no slope ratio (x:12) is printed on the roof plan, elevations or sections' };
   Object.entries(set.layers || {}).forEach(([d, Lr]) => { PL[d] = Lr; PL.on[d] = true; });
   if (set.grid || set.baseBox) PL.frame = { grid: set.grid || null, baseBox: set.baseBox || null };

@@ -14,7 +14,7 @@
 // marked to come out.
 
 import { polyArea, wallLength, roofMeasure, bbox, pointInPoly, fmtFtIn, parseFtIn } from './geom.js';
-import { roomStats, wallFaceArea, gableArea } from './takeoff.js';
+import { roomStats, wallFaceArea, gableArea, wallsNotSure, roofsFromWalls } from './takeoff.js';
 import { findProduct } from './catalog.js';
 import { changeList, isRemodel } from './pbsetup.js';
 
@@ -62,7 +62,9 @@ export function heightOf(L, answers) {
 export function tradeTakeoff(P, catalog, opts = {}) {
   const A = opts.answers || {};
   const T = {}; TRADE_LIST.forEach(([id, name]) => { T[id] = { id, name, lines: [] }; });
-  const m = (t, desc, qty, unit, why, match, room, pid) => { if (!(qty > 0)) return; T[t].lines.push({ desc, qty: unit === 'EA' ? Math.round(qty) : r1(qty), unit, status: 'measured', why: why || 'measured from the drawing', match: match || null, room: room || '', pid: pid || '' }); };
+  /* patch WALLSTOP: no amount from walls that were not read for sure — the line stays, "needs measuring" */
+  const nsW = (P.levels || []).filter(wallsNotSure).map(L => L.wallsRead.sheet || L.name), fromWalls = /wall length|room perimeters|room wall area|outside wall|room (floor )?areas|gable triangles|per new door|around each opening|sizes from the drawing|inside doors counted|marked to come out · length/i, roofW = roofsFromWalls(P);
+  const m = (t, desc, qty, unit, why, match, room, pid) => { if (!(qty > 0)) return; if ((nsW.length && fromWalls.test(why || '')) || (roofW && /roof (area from the )?(roof )?drawn/i.test(why || ''))) return need(t, desc, 'Needs measuring: the walls on ' + nsW.join(', ') + ' could not be read for sure'); T[t].lines.push({ desc, qty: unit === 'EA' ? Math.round(qty) : r1(qty), unit, status: 'measured', why: why || 'measured from the drawing', match: match || null, room: room || '', pid: pid || '' }); };
   const need = (t, desc, why) => { if (!T[t].lines.some(l => l.status === 'needs-info' && l.desc === desc)) T[t].lines.push({ desc, qty: 0, unit: '', status: 'needs-info', why: why || 'not on the drawing or the setup answers' }); };
   const prod = id => findProduct(catalog, id);
   const pname = id => { const p = prod(id); return p ? p.name : ''; };
