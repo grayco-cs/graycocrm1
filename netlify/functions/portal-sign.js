@@ -656,7 +656,16 @@ async function decline(event, pid, body){
 
 /* ── PUBLIC: refer a friend (owner: "contact your PM about our referral program") ── */
 function cleanText(v, n){ return clip(String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' '), n); }
-async function refer(event, pid, body){
+/* patch REALTORREF / REFTEXT: may this viewer refer, and as whom → { off } | { kind, me: a realtor | null, name: the customer on the job } */
+async function refGate(event, pid, body){
+  try {
+    const C = core(), PSW = require('./_lib/portalshow.js'), d1 = await C.crmData(false), p1 = C.findProject(d1, pid); if (!p1) return { kind: '', me: null, name: '' };
+    const w1 = await require('./_lib/portaldef.js').forEvent(C, event, d1, p1, body), kind = PSW.referralFor(w1);
+    if ((await C.portalShowFor(d1, p1)).referral === false || !kind) return { off: true };
+    return { kind: kind, me: kind === 'own' ? w1.realtor : null, name: s(p1.client || p1.clientName || p1.customer) };
+  } catch (e) { return { off: true }; }
+}
+async function refer(event, pid, body, me){   /* patch REALTORREF: me = a realtor on this job → the referral is theirs, not the customer's */
   const name = sel().cleanName(body.name);
   if (!name) return { status: 400, out: { ok: false, error: 'Please add your friend\'s name.', field: 'name' } };
   const email = low(body.email), phone = s(body.phone).replace(/[^\d+()\-. ]/g, '').slice(0, 30), digits = phone.replace(/\D/g, '');
@@ -664,22 +673,28 @@ async function refer(event, pid, body){
   if (!okEmail(email) && digits.length < 10) return { status: 400, out: { ok: false, error: 'Please add a phone number or an e-mail so your Project Manager can reach them.', field: 'phone' } };
   const data = await jobData(true), p = core().findProject(data, pid);
   if (!p) return { status: 404, out: { ok: false, error: NOT_ACTIVE } };
-  const pm = pmFull(data, p), referrer = s(p.client || p.clientName || p.customer) || 'a GrayCo customer';
+  const pm = pmFull(data, p), referrer = me ? s(me.name) || 'a realtor' : s(p.client || p.clientName || p.customer) || 'a GrayCo customer';
+  if (me) { try { await require('./_lib/referral.js').realtorMember(me, p); } catch (e) { return { status: e && e.plain ? 409 : 503, out: { ok: false, error: (e && e.plain) || 'We could not send it just now. Please try again in a minute.' } }; } }
+  /* patch REFTEXT: asked before the lead exists (their own new lead would say "a lead") */
+  const RX = require('./_lib/reftext.js'); let pre = {}; try { pre = await RX.check({ phone: phone, email: email, ok: body.okToText === true }); } catch (e) { pre = {}; }
   let r;
   try {
     r = await require('./website-intake.js').fromReferral({ name: name, email: email, phone: phone, address: cleanText(body.address, 200), note: cleanText(body.note, 1000),
-      referrer: referrer, referrerPid: pid, referrerJob: s(p.name), referrerEmail: custEmail(p), pm: pm });
+      referrer: referrer, referrerPid: me ? '' : pid, referrerJob: me ? '' : s(p.name), referrerEmail: me ? me.email : custEmail(p), realtor: !!me, pm: pm });
   } catch (e) { return { status: 503, out: { ok: false, error: 'We could not send it just now. Please call ' + (pm && pm.phone ? pm.name + ' at ' + pm.phone : 'GrayCo at ' + OFFICE_PHONE) + '.' } }; }
-  try { await require('./_lib/referral.js').fromPortalReferral(p, { name: name, email: email, phone: phone, address: cleanText(body.address, 200), note: cleanText(body.note, 1000) }, r && r.id); } catch (e) {}   /* patch REF: the referrer earns credit when the friend pays */
+  let rr = null, tx = {};
+  try { rr = await require('./_lib/referral.js').fromPortalReferral(p, { name: name, email: email, phone: phone, address: cleanText(body.address, 200), note: cleanText(body.note, 1000) }, r && r.id, me); } catch (e) {}   /* patch REF: the referrer earns credit when the friend pays */
+  if (rr && r && r.action === 'added') { try { tx = await RX.send({ pre: pre, member: { id: rr.memberId, name: referrer }, friend: { name: name }, leadId: r.id, referralId: rr.id, shown: cleanText(body.okShown, 300), lang: body.lang, by: me ? s(me.name) + ' (realtor)' : 'the portal of ' + referrer }); } catch (e) { tx = {}; } }
   /* the PM: a new lead for them, and a thank-you to the customer who referred them */
   const leadLine = name + (phone ? ' · ' + phone : '') + (email ? ' · ' + email : '') + (s(body.address) ? ' · ' + cleanText(body.address, 200) : '');
   const to = pm && okEmail(pm.email) ? pm.email : '';
   if (to) await resend({ to: to, from: 'GrayCo CRM <office@grayco-cs.com>', subject: '🎁 Referral from ' + referrer + ': ' + name, area: 'area:Leads',
-    html: shell('New referral', '<p><b>' + esc(referrer) + '</b> (' + esc(s(p.name)) + ') referred a friend in their GrayCo Portal:</p><p><b>' + esc(leadLine) + '</b></p>' + (s(body.note) ? '<p>Their note: “' + esc(cleanText(body.note, 1000)) + '”</p>' : '') +
+    html: shell('New referral', '<p><b>' + esc(referrer) + '</b> (' + (me ? 'realtor on ' : '') + esc(s(p.name)) + ') referred ' + (me ? 'someone' : 'a friend') + ' in their GrayCo Portal:</p><p><b>' + esc(leadLine) + '</b></p>' + (s(body.note) ? '<p>Their note: “' + esc(cleanText(body.note, 1000)) + '”</p>' : '') +
+      (tx.sent ? '<p>GrayCo ' + (tx.when === 'now' ? 'texted them' : 'texts them in the text hours (9 AM to 5 PM)') + ' once, that ' + esc(firstName(referrer)) + ' referred them. Their answer goes on the lead.</p>' : '') +
       '<p>It is on Leads → 📥 Lead Inbox, assigned to you. Please reach out to them, and thank ' + esc(firstName(referrer)) + ' for the referral (our referral program).</p>') });
   try { await core().officeTodo('portal_referral_' + (r && r.id || Date.now()), '🎁 Thank ' + referrer + ' for referring ' + name + (pm ? ' — PM ' + pm.name : ''),
     referrer + ' referred ' + leadLine + ' from their GrayCo Portal. ' + (pm ? pm.name + ' follows up with the new lead and with ' + firstName(referrer) + ' (referral program).' : 'Assign the lead to a PM.')); } catch (e) {}
-  return { status: 200, out: { ok: true, pmTold: !!to } };
+  return { status: 200, out: { ok: true, pmTold: !!to, text: tx.sent && /^(now|today|tomorrow)$/.test(tx.when) ? tx.when : '', first: RX.firstOf(name) } };   /* why no text goes is never said here */
 }
 
 /* ── SCHEDULED: estimate follow-ups — now TEXTS on day 3 and 7, always an ✅ Approvals card (_lib/estfollow.js). The old day 2 / 5 / 10 e-mail code below is disabled, kept for the record. ── */
@@ -849,13 +864,15 @@ exports.handler = async function(event){
   try {
     let paperEst = ''; try { const C = core(), ps0 = require('./_lib/portaldef.js').PD.paperSel(C.findProject(await C.crmData(false), pid)); if (ps0.off.proposal) paperEst = ps0.estId; } catch (e) { paperEst = ''; }   /* patch PORTALDEF add-on: the proposal switched off on the job's 📄 Paperwork */
     if (paperEst && (action === 'sign' || action === 'decline')) { try { const l0 = await core().kvListRead(KEY), it0 = arr(l0 && l0.list).find(function(x){ return s(x.id) === s(body.id); }); if (it0 && it0.kind === 'estimate' && s(it0.refId) === paperEst) return reply(404, headers, { ok: false, error: 'That paper is not in your portal.' }); } catch (e) {} }
-    if (action === 'view') { const v = await view(pid); if (v && paperEst) v.items = arr(v.items).filter(function(x){ return !(x.kind === 'estimate' && s(x.refId) === paperEst); }); if (v && pdA && !pdA.sign) { v.items = []; v.off = true; } if (v && pdA && !pdA.pmContact) v.pm = { name: '', phone: '' }; return v ? reply(200, headers, v) : notActive(headers, t0); }
+    if (action === 'view') { const v = await view(pid); if (v && paperEst) v.items = arr(v.items).filter(function(x){ return !(x.kind === 'estimate' && s(x.refId) === paperEst); }); if (v && pdA && !pdA.sign) { v.items = []; v.off = true; } if (v && pdA && !pdA.pmContact) v.pm = { name: '', phone: '' };
+      if (v) { v.refer = null; try { const g = await refGate(event, pid, body); if (!g.off) v.refer = Object.assign({ credit: g.kind !== 'card' }, await require('./_lib/reftext.js').state(g.me ? g.me.name : g.name)); } catch (e) {} }   /* patch REFTEXT: what the card may promise, and the exact text */
+      return v ? reply(200, headers, v) : notActive(headers, t0); }
     if (pdA && !pdA.sign && (action === 'sign' || action === 'decline')) return reply(403, headers, { ok: false, error: 'Signing is not on your portal. Please call GrayCo ' + OFFICE_PHONE + '.' });
     if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can sign or send a referral.' });
     if (tooManyWrites(row.token)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' });
     if (action === 'sign' || action === 'decline') { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an address + last 4 sign-in from before the code cannot sign */
-    if (action === 'refer') { let off = false; try { const C = core(), d1 = await C.crmData(false), p1 = C.findProject(d1, pid); if (p1) { const w1 = await require('./_lib/portaldef.js').forEvent(C, event, d1, p1, body); off = (await C.portalShowFor(d1, p1)).referral === false || w1.unsure === true || !require('./_lib/portalshow.js').referralKind(w1.kind); } } catch (e) { off = true; } if (off) return reply(403, headers, { ok: false, off: true, error: 'That is not on your portal.' }); }   /* patch CUSTHOME: the referral cards hidden (company or job) → no referral is filed */
-    const r = action === 'sign' ? await sign(event, pid, body) : action === 'decline' ? await decline(event, pid, body) : await refer(event, pid, body);
+    let refMe = null; if (action === 'refer') { const g = await refGate(event, pid, body); if (g.off) return reply(403, headers, { ok: false, off: true, error: 'That is not on your portal.' }); refMe = g.me; }   /* patch CUSTHOME: the referral cards hidden (company or job) → no referral is filed */
+    const r = action === 'sign' ? await sign(event, pid, body) : action === 'decline' ? await decline(event, pid, body) : await refer(event, pid, body, refMe);
     return reply(r.status, headers, r.out);
   } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
 };

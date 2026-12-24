@@ -4898,16 +4898,18 @@ exports.handler = async function (event) {
       list.forEach(function(x){ const k = /^cc_/.test(s(x.id)) ? 'cc:' + s(x.id).slice(3) : s(x.id), lab = X12.portalLabel(map[k]); if (lab) x.stage = lab; }); } catch (e) {}
     return reply(200, headers, { ok: true, photos: list, expiresIn: SIGN_SECS });
   }
+  let refMe = null;   /* patch REALTORREF: a realtor's own membership, never the job's */
   if (action === 'referral') {
     try {
       const rk = await pdOf(data, p, row, body);
       /* the household: only the "Refer a friend" card (portal-sign refer) — the credit, codes and membership are the customer's alone; not certain who it is → not now */
-      if ((await portalShowFor(data, p)).referral === false || rk.kind === 'team' || rk.unsure === true || !PS().referralKind(rk.kind)) return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' });   /* patch PORTALSEE + REFWHO */
+      if ((await portalShowFor(data, p)).referral === false || ['own', 'job'].indexOf(PS().referralFor(rk)) < 0) return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' });   /* patch PORTALSEE + REFWHO */
+      if (PS().referralFor(rk) === 'own') refMe = rk.realtor;
     } catch (e) { return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' }); }
   }
   if (action === 'referral') {   /* patch REF: the referral program card — join, refer a friend, the member's gift cards, use a gift card on this job */
     if (body.preview === true && s(body.op) && s(body.op) !== 'state') return reply(200, headers, { ok: false, error: 'Preview — nothing is saved.' });
-    const rr = await require('./_lib/referral.js').portal(data, p, body, { ip: ip });
+    const rr = await require('./_lib/referral.js').portal(data, p, body, { ip: ip, me: refMe });
     return reply(rr.code || 200, headers, rr.body);
   }
   if (action === 'app') {   /* patch PORTALAPP: the numbers on the portal / the app icon, and "Turn on notifications" (_lib/capp.js) */
@@ -4962,7 +4964,7 @@ exports.handler = async function (event) {
       view.dailyLogs = PDL().PD.logsFor(lg, p.id, names, 14); }
     if (pd.kind === PDL().baseOf(exports._core, data, p).kind) pd.a._paperOn = PDL().PD.paperSel(p).on;   /* the customer: a paper switched ON on the job shows even where the default hides its kind */
     PDL().PD.applyView(view, pd.a); view.viewer = pd.kind;
-    if (view.show && !PS().referralKind(pd.kind)) view.show.referral = false;   /* patch REFWHO */
+    if (view.show && !(pd.realtor ? PS().referralFor(pd) === 'own' : PS().referralKind(pd.kind))) view.show.referral = false;   /* patch REFWHO */
   } catch (e) { try { PDL().PD.scrubNever(view); } catch (x) {} }
   try { view.welcome = view.viewer === 'ins' || view.viewer === 'guest' ? null : welcomeOf(data, p, row); } catch (e) { view.welcome = null; }   /* patch PORTALWELCOME: 👋 the Home welcome card — the kind is decided HERE */
   try {   /* patch PORTALKIND2 (owner 12/11): a GC / commercial customer — commercial wording on the page, and the pay apps (retainage, approve) */
