@@ -80,9 +80,15 @@ function welcomeApprPass(){
    back to held (data-entry mode) / approval cards. */
 function portalInviteAutoOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.MAIN5_AUTO_OFF).trim()); }
 function mainFiveMeta(){ try { const c = require('./custquiet.js').ctx(); return c && c.meta && c.meta.mainFive ? s(c.meta.mainFive) : ''; } catch (e) { return ''; } }
+/* patch HOLDREMIND (owner 12/24: "No old messages or texts are going out, it's only for all new customers"; the start is Monday January 4, 9 AM):
+   the three reminders nobody presses (unsigned paper, invoice due soon, thank-you + review) wait for the start too. The invoice-sent text stays:
+   a person sent that invoice. The one welcome with the portal link stays (owner 12/21). _lib/custtext3.js does not even make them before it. */
+const _hold = { until: ENDS_AT };
+const REMINDERS = /^(ctext_sign7|ctext_due|thank_you_queue)(:|$)/;
+function reminderHeld(key){ return REMINDERS.test(s(key)) && _clock.now() < _hold.until; }
 function portalInvitePass(){
   if (portalInviteAutoOff() || !(_clock.now() < ENDS_AT)) return false;
-  return !!mainFiveMeta();
+  const k = mainFiveMeta(); return !!k && !reminderHeld(k);
 }
 function s(v){ return v == null ? '' : String(v); }
 /* patch HOLPOST (owner 12/23: "if we press approve it'll post for us"): a social post a PERSON approved (_lib/mkt.js runDue marks exactly that
@@ -414,4 +420,4 @@ async function trackSkips(fn){ const box = { skipped: [] }; const result = await
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, portalInviteAutoOff, mainFiveMeta, portalInvitePass, davisWeekPass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, portalInviteAutoOff, mainFiveMeta, portalInvitePass, reminderHeld, _hold, davisWeekPass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };

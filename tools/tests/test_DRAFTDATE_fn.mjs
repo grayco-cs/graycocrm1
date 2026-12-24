@@ -9,7 +9,8 @@ const require = createRequire(import.meta.url);
 Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok-test', TWILIO_FROM: '+19015550000' });
 const W = await import('./custportal_world.mjs'), S = W.S, FN = W.FNDIR, SMS = [], wf = globalThis.fetch;
 globalThis.fetch = async (url, o) => { const u = new URL(String(url)); if (u.hostname === 'api.twilio.com') { SMS.push(Object.fromEntries(new URLSearchParams(String((o || {}).body || '')))); return { ok: true, status: 201, json: async () => ({ sid: 'SM' + SMS.length }), text: async () => '{}', headers: { get: () => 'application/json' } }; } return wf(url, o); };
-const P = require(path.join(FN, '_lib/pause.js')); P.install(); const clock = () => Date.now();
+const P = require(path.join(FN, '_lib/pause.js')); P.install(); if (P._hold) P._hold.until = 0;   /* HOLDREMIND has its own test; this one checks the texts themselves */
+ const clock = () => Date.now();
 try { require(path.join(FN, '_lib/smsalert.js'))._D.now = clock; } catch (e) {} try { require(path.join(FN, '_lib/custquiet.js'))._t.setNow(clock); } catch (e) {} try { P._clock.now = clock; } catch (e) {}
 W.setAt('2026-12-22T16:00:00Z'); if (W.fullClock) W.fullClock(); W.seedSample({ photos: 0 }); W.put('gc_automation_pause', { on: true, at: '2026-12-01T12:00:00Z', by: 'office' });
 /* the page's own two passes, cut from index.html */
