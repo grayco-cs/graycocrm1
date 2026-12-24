@@ -211,8 +211,9 @@ const app = {
   /* patch WALLSTOP2: before a customer's page or a bid scope leaves with lines missing, the staff member (never the customer) hears which.
      true = go on; "Measure now" opens the estimate, where the floors to check are listed. */
   async missingOk(t, go) {
-    const w = waitNames(t); if (!w.n) return true;
-    const y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} missing here: ${w.names.join(', ')}`, { ok: go || 'Send anyway', cancel: 'Measure now' });
+    const w = waitNames(t), key = this.project.id + '|' + w.n + '|' + w.names.join(); if (!w.n || this._missOk === key) return true;   // asked once: never again with the customer beside you
+    const y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} missing here: ${w.names.join(', ')}`, { ok: go || 'Send anyway', cancel: 'Measure now', danger: true });
+    if (y) this._missOk = key;
     if (!y && this.customer) { if (await ask('Leave customer view and show prices again?', { ok: 'Show prices' })) this.setCustomer(false, 'asked'); else return false; }
     if (!y) await this.setView('estimate');
     return y;
