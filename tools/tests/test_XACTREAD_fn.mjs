@@ -32,5 +32,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   ok('every line of every made-up estimate: ' + n + ' of ' + all + ' right', n === all && all > 100);
   for (const [name, b] of [['empty.pdf', Buffer.alloc(0)], ['x.pdf', Buffer.from('%PDF-1.4 broken')], ['old.xls', Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1, 2, 3, 4])], ['photo.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2])]]) { const R = await X.read(b, { name }); ok(name + ': an answer in words, no crash', !R.ok && R.message.length > 10, R.message); }
   const src = fs.readFileSync(path.join(ROOT, 'xactread-core.js'), 'utf8'); ok('the reader calls nothing outside: no fetch, no timers, no key', !/\bfetch\(|XMLHttp|setInterval|setTimeout|api\.|apikey/i.test(src));
-  console.log((fail ? 'FAILED' : 'PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
+  /* layouts met in public sample estimates, written again with made-up rooms and prices */
+{
+  const words = (y, list, z = 9, bold = false) => list.map(([x, s, zz]) => ({ s, x, y, w: s.length * (zz || z) * 0.5, size: zz || z, bold })), HEAD = y => words(y, [[36, 'DESCRIPTION'], [230, 'QTY'], [290, 'RESET'], [340, 'REMOVE'], [395, 'REPLACE'], [450, 'TAX'], [495, 'O&P'], [545, 'TOTAL']], 9, true);
+  const line = (y, d, q, u, rs, rm, rp, tx, op, tot) => words(y, [[36, d], [228, q + ' ' + u], [300, rs], [350, rm], [405, rp], [452, tx], [495, op]].concat(tot ? [[545, tot]] : []).filter(x => x[1]));
+  const pg = items => ({ w: 612, h: 792, items: [].concat(...items) });
+  const p1 = pg([words(60, [[100, "8' 9\"", 6], [140, "2' 6\"", 6], [170, 'Demo Bath', 10], [480, "Height: 8'", 10]], 10, true), HEAD(90), line(108, '1. Demo tile floor', '10.00', 'SF', '', '1.00', '2.00', '0.50', '6.10', '36.60'), words(130, [[36, 'Totals: Demo Bath'], [452, '0.50'], [495, '6.10'], [545, '36.60']], 9, true),
+    words(170, [[200, 'Rear Side']], 10, true), HEAD(190), line(208, '2. Demo gutter', '20.00', 'LF', '', '0.50', '1.50', '1.00', '8.20', '49.20'), words(230, [[36, 'Totals: Rear Side'], [452, '1.00'], [495, '8.20'], [545, '49.20']], 9, true),
+    words(270, [[200, 'Rear Side']], 10, true), HEAD(290), line(308, '3. Demo window', '1.00', 'EA', '', '20.00', '300.00', '10.00', '66.00', '')]);   /* no total printed for this line */
+  const p2 = pg([words(60, [[170, 'CONTINUED - Rear Side']], 10, true), HEAD(90), line(108, '4. Demo awning detach', '1.00', 'EA', '40.00', '0.00', '0.00', '0.00', '8.00', '48.00'), words(130, [[36, 'Totals: Rear Side'], [452, '10.00'], [495, '74.00'], [545, '444.00']], 9, true), words(160, [[36, 'Line Item Totals: DEMO'], [452, '11.50'], [495, '88.30'], [545, '529.80']], 9, true),
+    words(220, [[240, 'Summary for Dwelling']], 12, true), words(240, [[36, 'Line Item Total'], [540, '430.00']]), words(254, [[36, 'Overhead'], [540, '44.15']]), words(268, [[36, 'Profit'], [540, '44.15']]), words(282, [[36, 'Total Tax'], [545, '11.50']]), words(300, [[36, 'Replacement Cost Value'], [540, '$529.80']], 10, true)]);
+  const r = X.fromPages([p1, p2], { name: 'made-up.pdf' }), rm = r.rooms.map(x => x.name);
+  ok('sketch sizes printed in front of a room are not its name', rm[0] === 'Demo Bath', rm); ok('two rooms with one name, the second goes on over the page: each keeps its lines', rm.length === 3 && r.lines.filter(l => l.room === rm[2]).length === 2, [rm, r.lines.map(l => l.room)]);
+  ok('a line without a printed total is worked out and must fit the room total', r.lines[2].rcv === 396 && r.lines[2].worked === true && r.checks.some(c => c.k === 'rooms' && c.ok), r.lines[2]); ok('"Total Tax" is tax; the whole file adds up', r.totals.tax === 11.5 && r.verified, [r.totals, r.warnings]);
+  const Z = createRequire(import.meta.url)('zlib'), big = Z.deflateSync(Buffer.alloc(120 * 1048576, 32)), pdf = Buffer.concat([Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R>>endobj\n4 0 obj<</Filter/FlateDecode/Length ' + big.length + '>>stream\n'), big, Buffer.from('\nendstream endobj\ntrailer<</Root 1 0 R>>')]);
+  const m0 = process.memoryUsage().rss, b = await X.read(pdf, { name: 'big.pdf' }); ok('a small file that unpacks to 120 MB is stopped', !b.ok && process.memoryUsage().rss - m0 < 150e6, Math.round((process.memoryUsage().rss - m0) / 1e6) + ' MB');
+}
+console.log((fail ? 'FAILED' : 'PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
 }

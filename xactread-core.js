@@ -45,19 +45,22 @@ function feet(t){ t = s(t).replace(/[’′]/g, "'").replace(/[”″]|''/g, '"'
 function u8(b){ return b instanceof Uint8Array ? b : b instanceof ArrayBuffer ? new Uint8Array(b) : b && b.buffer instanceof ArrayBuffer ? new Uint8Array(b.buffer, b.byteOffset || 0, b.byteLength) : new Uint8Array(b || 0); }
 function latin(b){ var o = [], n = b.length; for (var i = 0; i < n; i += 8192) o.push(String.fromCharCode.apply(null, b.subarray(i, Math.min(n, i + 8192)))); return o.join(''); }
 var ZLIB = null; try { if (typeof process !== 'undefined' && process.versions && process.versions.node && typeof require === 'function') ZLIB = require('zlib'); } catch (e) {}
-function inflate(b, raw){
-  if (ZLIB) { try { return Promise.resolve(u8(raw ? ZLIB.inflateRawSync(b) : ZLIB.inflateSync(b, { finishFlush: ZLIB.constants.Z_SYNC_FLUSH }))); } catch (e) { return Promise.resolve(null); } }
+/* a small file can unpack to gigabytes: one part may give 30 MB, a whole file 80 MB. b.left = what this file may still use */
+var ONE = 30 * 1048576, ALL = 80 * 1048576;
+function inflate(b, raw, bud){
+  bud = bud || { left: ALL }; var cap = Math.min(ONE, bud.left); if (cap <= 0) { bud.over = true; return Promise.resolve(null); }
+  if (ZLIB) { try { var z = u8(raw ? ZLIB.inflateRawSync(b, { maxOutputLength: cap }) : ZLIB.inflateSync(b, { finishFlush: ZLIB.constants.Z_SYNC_FLUSH, maxOutputLength: cap })); bud.left -= z.length; return Promise.resolve(z); } catch (e) { if (e && e.code === 'ERR_BUFFER_TOO_LARGE') { bud.over = true; bud.left -= cap; } return Promise.resolve(null); } }
   if (typeof DecompressionStream !== 'function') return Promise.resolve(null);
   try {
     var rd = new Blob([b]).stream().pipeThrough(new DecompressionStream(raw ? 'deflate-raw' : 'deflate')).getReader(), parts = [], n = 0;
-    var done = function(){ if (!n) return null; var o = new Uint8Array(n), p = 0; parts.forEach(function(x){ o.set(x, p); p += x.length; }); return o; };
-    var next = function(){ return rd.read().then(function(r){ if (r.done) return done(); parts.push(r.value); n += r.value.length; return next(); }, done); };   /* trailing bytes after the data: keep what came out */
+    var done = function(){ bud.left -= n; if (!n) return null; var o = new Uint8Array(n), p = 0; parts.forEach(function(x){ o.set(x, p); p += x.length; }); return o; };
+    var next = function(){ return rd.read().then(function(r){ if (r.done) return done(); n += r.value.length; if (n > cap || n > bud.left) { bud.over = true; bud.left -= n; try { rd.cancel(); } catch (e) {} return null; } parts.push(r.value); return next(); }, done); };   /* trailing bytes after the data: keep what came out */
     return next();
   } catch (e) { return Promise.resolve(null); }
 }
 /* every object of the PDF: number → { body, raw } ; later copies (saved changes) win */
 function pdfObjects(b){
-  var src = latin(b), out = {}, re = /(\d+)[ \r\n\t]+(\d+)[ \r\n\t]+obj\b/g, m, jobs = [];
+  var bud = { left: ALL }, src = latin(b), out = {}, re = /(\d+)[ \r\n\t]+(\d+)[ \r\n\t]+obj\b/g, m, jobs = [];
   while ((m = re.exec(src))) {
     var at = re.lastIndex, eo = src.indexOf('endobj', at), st = src.indexOf('stream', at); if (eo < 0) eo = src.length;
     var rec = { body: '' }; out[+m[1]] = rec;
@@ -72,7 +75,7 @@ function pdfObjects(b){
   function dec(r){   /* the decoded bytes; pictures and anything else we do not need stay undecoded */
     if (r.stream !== undefined) return Promise.resolve(r.stream);
     if (!r.raw) return Promise.resolve(r.stream = null);
-    return filt(r).reduce(function(p, f){ return p.then(function(d){ return !d ? null : /^Fl(ateDecode)?$/.test(f) ? inflate(d) : /^(ASCII85Decode|A85)$/.test(f) ? a85(d) : /^(ASCIIHexDecode|AHx)$/.test(f) ? ahx(d) : null; }); }, Promise.resolve(r.raw)).then(function(d){ if (d && /\/Predictor\s+1[0-5]/.test(r.body)) d = unpredict(d, +(/\/Columns\s+(\d+)/.exec(r.body) || [0, 1])[1]); return (r.stream = d); });
+    return filt(r).reduce(function(p, f){ return p.then(function(d){ return !d ? null : /^Fl(ateDecode)?$/.test(f) ? inflate(d, false, bud) : /^(ASCII85Decode|A85)$/.test(f) ? a85(d) : /^(ASCIIHexDecode|AHx)$/.test(f) ? ahx(d) : null; }); }, Promise.resolve(r.raw)).then(function(d){ if (d && /\/Predictor\s+1[0-5]/.test(r.body)) d = unpredict(d, +(/\/Columns\s+(\d+)/.exec(r.body) || [0, 1])[1]); return (r.stream = d); });
   }
   Object.keys(out).forEach(function(k){ if (/\/Type\s*\/ObjStm/.test(out[k].body)) jobs.push(k); });
   return Promise.all(jobs.map(function(k){ var o = out[k]; return dec(o).then(function(d){
@@ -328,7 +331,7 @@ function measure(r, R){
   return hit;
 }
 /* the summary: one block per coverage. Every printed amount is kept; a label we do not know goes to `other` */
-var SUM = [[/^line item totals?\b/i, 'lineItems'], [/^sub-?total\b/i, 'subtotal'], [/^(contractors? |general contractor )?(overhead (and|&) profit|o&p)\b/i, 'op'], [/^(contractors? |general contractor )?overhead\b/i, 'overhead'], [/^(contractors? |general contractor )?profit\b/i, 'profit'], [/^(replacement cost value|total replacement cost( value)?|rcv|replacement cost)\b/i, 'rcv'],
+var SUM = [[/^line item totals?\b/i, 'lineItems'], [/^total (sales |cleaning |material )*tax(es)?\b/i, 'tax'], [/^sub-?total\b/i, 'subtotal'], [/^(contractors? |general contractor )?(overhead (and|&) profit|o&p)\b/i, 'op'], [/^(contractors? |general contractor )?overhead\b/i, 'overhead'], [/^(contractors? |general contractor )?profit\b/i, 'profit'], [/^(replacement cost value|total replacement cost( value)?|rcv|replacement cost)\b/i, 'rcv'],
   [/^less.*non.?-?recoverable.*dep/i, 'nonRecDep'], [/^less.*recoverable.*dep/i, 'recDep'], [/^less.*dep/i, 'dep'], [/^(total )?(actual cash value|acv)\b/i, 'acv'], [/^less.*deductible/i, 'deductible'], [/^less.*prior pay/i, 'prior'], [/^less.*limit/i, 'overLimit'], [/^total recoverable dep/i, 'recDepBack'], [/^total (non-?recoverable|depreciation)/i, 'skip'],
   [/^net (claim|estimate|actual cash value).*(if|recovered)/i, 'netRecovered'], [/^(net claim|net actual cash value( payment)?|net estimate|net payment|net)\b/i, 'net'], [/^(grand )?total\b/i, 'grand'], [/\btax(es)?\b/i, 'tax']];
 function sumLine(r){
@@ -351,18 +354,22 @@ function fromPages(pages, meta){
   var H = R.header, rows = [].concat.apply([], dropFurniture(raw)); readHeader(rows, H);
   var cols = null, inTable = false, item = null, pre = [], room = null, sumBlk = null, recap = '', levelFrom = 0, afterTotals = true, roomsBy = {}, printed = {}, lineTot = null, contd = false;
   function textRoom(name){ return s(name).replace(/^CONTINUED\s*-\s*/i, '').replace(/\s*(?:Ceiling )?Height\s*:.*$/i, '').replace(/\s*L\s*x\s*W\s*x\s*H.*$/i, '').replace(/^(Room|Area)\s*:\s*/i, ''); }
+  function headName(r){   /* "8' 9"  Main Bathroom   Height: 8'": the sketch's sizes stand in the same row in small print */
+    var k = -1; r.w.forEach(function(w, i){ if (k < 0 && /^Height:?/i.test(w.t)) k = i; }); if (k < 1) return textRoom(r.t);
+    var z = r.w[k].z, a = r.w.slice(0, k).filter(function(w){ return Math.abs(w.z - z) < 0.7; }); while (a.length && !/[A-Za-z]{2}/.test(a[0].t) && /['"]$/.test(a[0].t)) a.shift(); return textRoom(words(a)) || textRoom(r.t);
+  }
   function newRoom(name, p){ var k = low(name), r = roomsBy[k]; if (r && !r.closed) return r; if (r) { var q = 2; while (roomsBy[k + ' #' + q]) q++; r = null; if (name) k = k + ' #' + q; } r = { name: s(name), page: p }; roomsBy[k] = r; r.key = k; R.rooms.push(r); return r; }
   function flushNotes(list){ if (item) list.forEach(function(r){ if (!measure(r, {})) item.notes.push(r); }); }
   /* the rows between the last line and a new table heading: which one names the room? */
   function openSection(){
     var buf = pre, hi = -1, i, q; pre = [];
-    for (i = buf.length - 1; i >= 0; i--) if (/\bHeight\s*:/i.test(buf[i].t) && textRoom(buf[i].t) && !/^Subroom/i.test(buf[i].t)) { hi = i; break; }
+    for (i = buf.length - 1; i >= 0; i--) if (/\bHeight\s*:/i.test(buf[i].t) && headName(buf[i]) && !/^Subroom/i.test(buf[i].t)) { hi = i; break; }
     if (hi < 0) for (i = buf.length - 1; i >= 0 && hi < 0; i--) if (/L\s*x\s*W\s*x\s*H/i.test(buf[i].t) && !/^Subroom/i.test(buf[i].t)) { if (textRoom(buf[i].t)) hi = i; else for (q = i - 1; q >= 0 && hi < 0; q--) if (looksHead(buf[q])) hi = q; }
     if (hi < 0) { var meas = -1; for (i = 0; i < buf.length && meas < 0; i++) if (measure(buf[i], {})) meas = i; for (i = meas - 1; i >= 0 && hi < 0; i--) if (looksHead(buf[i])) hi = i; }
     if (hi < 0) for (i = buf.length - 1; i >= 0 && hi < 0; i--) if (looksHead(buf[i]) && (afterTotals || !item || buf[i].b || buf[i].z > (item.z || 0) + 0.6)) hi = i;
     if (hi < 0) { flushNotes(buf); return; }
     flushNotes(buf.slice(0, hi)); item = null;
-    var nm = textRoom(buf[hi].t), tgt; room = newRoom(nm, buf[hi].p); tgt = room; room.above = buf.slice(Math.max(0, hi - 3), hi).filter(looksHead).map(function(r){ return r.t; });
+    var nm = headName(buf[hi]), tgt; room = newRoom(nm, buf[hi].p); tgt = room; room.above = buf.slice(Math.max(0, hi - 3), hi).filter(looksHead).map(function(r){ return r.t; });
     buf.slice(hi).forEach(function(r){ var sm = /^Subroom\s*:?\s*(.+)/i.exec(r.t); if (sm) { tgt = { name: textRoom(sm[1]), parent: nm, page: r.p }; R.rooms.push(tgt); } measure(r, tgt); });
   }
   function putDesc(it, W){ if (!W.length) return; it.desc = s(it.desc + ' ' + words(W)); it.dr = W[W.length - 1].r; if (it.dx == null) it.dx = W[0].x; }
@@ -372,6 +379,7 @@ function fromPages(pages, meta){
     if (n('unitPrice') != null) it.unitPrice = n('unitPrice'); else if (it.remove != null || it.replace != null || it.reset != null) it.unitPrice = r2((it.remove || 0) + (it.replace || 0) + (it.reset || 0));
     if (it.op == null && (it.overhead != null || it.profit != null)) it.op = r2((it.overhead || 0) + (it.profit || 0));
     if (n('dep') != null) { it.dep = Math.abs(n('dep')); it.recoverable = !v.dep.nr; } if (v.agelife && v.agelife.t === 'age') { it.age = v.agelife.age; if (v.agelife.life != null) it.life = v.agelife.life; } if (n('depPct') != null) it.depPct = n('depPct'); if (v.cond && v.cond.t === 'txt') it.cond = v.cond.v;
+    if (it.rcv == null && cols.has.rcv && it.unitPrice != null) { it.rcv = r2(it.qty * it.unitPrice + (it.tax || 0) + (it.op || 0)); it.worked = true; }   /* the file prints no total for this line: worked out, and it must fit the room total */
     it.got = true; it.page = r.p; it.qx = W[i].x; return true;
   }
   /* where do the printed values start in this row? the quantity that sits under the QTY heading, with only values after it */
@@ -525,17 +533,17 @@ function finish(R, X){
 }
 
 /* ══ 7. EXCEL / CSV ═════════════════════════════════════════════════════════════════════════════ */
-function unzip(b){
-  var o = {}, eo = -1, d2 = function(i){ return b[i] | b[i + 1] << 8; }, d4 = function(i){ return (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0; };
+function unzip(b, bud){
+  bud = bud || { left: ALL }; var o = {}, eo = -1, d2 = function(i){ return b[i] | b[i + 1] << 8; }, d4 = function(i){ return (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0; };
   for (var i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (d4(i) === 0x06054b50) { eo = i; break; } if (eo < 0) return Promise.resolve(null);
   var n = d2(eo + 10), p = d4(eo + 16), jobs = [];
   function one(){
     var fl = d2(p + 8), me = d2(p + 10), cs = d4(p + 20), nl = d2(p + 28), xl = d2(p + 30), cl = d2(p + 32), lo = d4(p + 42), name = new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl; if (d4(lo) !== 0x04034b50) return;
     var st = lo + 30 + d2(lo + 26) + d2(lo + 28), data = b.subarray(st, st + cs);
-    if (fl & 1 || me === 99) o[name] = { locked: true }; else if (me === 0) o[name] = { d: data }; else if (me === 8) jobs.push(inflate(data, true).then(function(x){ o[name] = x ? { d: x } : { bad: true }; })); else o[name] = { bad: true };
+    if (fl & 1 || me === 99) o[name] = { locked: true }; else if (me === 0) o[name] = { d: data }; else if (me === 8) jobs.push(function(){ return inflate(data, true, bud).then(function(x){ o[name] = x ? { d: x } : { bad: true }; }); }); else o[name] = { bad: true };
   }
   for (var k = 0; k < n && p + 46 <= b.length && d4(p) === 0x02014b50; k++) one();
-  return Promise.all(jobs).then(function(){ return o; });
+  return jobs.reduce(function(q, j){ return q.then(j); }, Promise.resolve()).then(function(){ return o; });   /* one after the other: never the whole file unpacked at once */
 }
 function unent(t){ return t.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, function(_, e){ return ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" })[e.toLowerCase()] || String.fromCodePoint(/^#x/i.test(e) ? parseInt(e.slice(2), 16) : +e.slice(1)); }); }
 function decode(b){ return b[0] === 0xff && b[1] === 0xfe ? new TextDecoder('utf-16le').decode(b.subarray(2)) : b[0] === 0xfe && b[1] === 0xff ? new TextDecoder('utf-16be').decode(b.subarray(2)) : new TextDecoder('utf-8').decode(b).replace(/^\ufeff/, ''); }
