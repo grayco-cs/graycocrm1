@@ -725,11 +725,10 @@ function estSettled(st){ st = low(st); return /won|signed|accept|contract/.test(
 /* estStop: why a paper that was sent may be read but not signed (r = its signature request): 'closed' · 'changed' · '' (sign it).
    closed: the job is lost, cancelled, archived, deleted or finished, the estimate is lost, or the job was signed after this was asked for.
    changed: the estimate is no longer what was sent. A newer PDF went out; or the fingerprint the CRM keeps with that PDF (index.html contentSig: name,
-   total, lines, scope) is another one now; or, nothing kept, its total is not the paper's amount (an uploaded PDF has none: it carries its own). */
+   total, lines, scope; numbers read as the CRM reads them, "12 SF" is 12) is another one now; or, nothing kept, its total is not the paper's amount (an uploaded PDF has none: it carries its own). */
 function estSig(e, sees){
-  const n = function(v){ const x = Number(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) ? x : 0; };
-  const L = (Array.isArray(e.lines) ? e.lines : Array.isArray(e.mats) ? e.mats : []).map(function(x){ x = x || {}; return [s(x.desc || x.name || x.description), n(x.qty), n(x.charge || x.price || x.total || x.sell), s(x.unit)].join('~'); });
-  const t = JSON.stringify([s(e.name), n(e.totalCharge), L, s(e.scopeText || (e.scope && e.scope.text)), s(e.sourceRef), sees]); let h = 5381;
+  const L = (Array.isArray(e.lines) ? e.lines : Array.isArray(e.mats) ? e.mats : []).map(function(x){ x = x || {}; return [s(x.desc || x.name || x.description), num(x.qty), num(x.charge || x.price || x.total || x.sell), s(x.unit)].join('~'); });
+  const t = JSON.stringify([s(e.name), num(e.totalCharge), L, s(e.scopeText || (e.scope && e.scope.text)), s(e.sourceRef), sees]); let h = 5381;
   for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
   return 'c' + (h >>> 0).toString(36) + '.' + t.length;
 }
@@ -745,8 +744,8 @@ function jobOver(p){ return !p || require('./_lib/acctjob.js').gone(p) || /lost|
 function jobSigned(p){ return low(p.contractStatus) === 'signed' || !!s(p.contractSignedAt) || !!p.contractSigned; }
 function estStop(data, p, r){
   if (jobOver(p)) return 'closed';
-  const e = arr(data && data.estimates).find(function(x){ return x && s(x.id) === s(r.refId); }); if (!e) return '';
-  if (estSettled(e.status) === 'Declined') return 'closed';
+  const e = arr(data && data.estimates).find(function(x){ return x && s(x.id) === s(r.refId); }); if (!e) return data && data.estimates == null ? '' : 'closed';   /* deleted in the CRM: its row is gone */
+  if (e.deleted === true || e.archived === true || estSettled(e.status) === 'Declined') return 'closed';
   if (jobSigned(p)) { const on = s(p.contractSignedAt || (p.contractSigned && p.contractSigned.at)), asked = s(r.updatedAt || r.createdAt); if (!on || asked.slice(0, on.length) <= on) return 'closed'; }
   return estChanged(e, r) ? 'changed' : '';
 }
@@ -755,7 +754,7 @@ function estPaper(data, p, estId, G){
   if (!e) return { st: 'wait' };
   const key = gateKeyOf('e', e), en = G && G.ok ? G.map[key] : null, sel = PDL().PD.paperSel(p);
   if (en && /rejected|recorded/.test(s(en.st))) return { st: 'off', x: s(en.decidedAt || en.at) || '9' };
-  if (e.deleted === true || e.portalHide === true || s(e.signedReplacedBy) || (sel.off.proposal && s(e.id) === sel.estId)) return { st: 'off' };
+  if (e.deleted === true || e.archived === true || e.portalHide === true || s(e.signedReplacedBy) || (sel.off.proposal && s(e.id) === sel.estId)) return { st: 'off' };
   if (!G || !G.ok || !estOnJob(e, p, sel) || !gateAllows(G, p, key, e, null, null)) return { st: 'wait' };
   const open = !estSettled(e.status) && !jobOver(p) && !jobSigned(p) && !require('./_lib/estfollow.js').stopWhy(p, {});
   return { st: open || (en && en.st === 'approved') || (G.gf[s(p.id)] && G.gf[s(p.id)][key]) ? 'on' : 'wait' };
