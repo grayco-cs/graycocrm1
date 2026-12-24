@@ -54,5 +54,5 @@ function sentBy(r, name, at){
   at = at || new Date().toISOString(); name = s(name) || 'Staff';
   return Object.assign({}, r, { sentBy: name, sendLog: arr(r && r.sendLog).concat([{ by: name, at: at }]).slice(-20) });
 }
-return { proof: proof, ofRecord: ofRecord, ofCards: ofCards, unsent: unsent, sentBy: sentBy };
+return { known: known, proof: proof, ofRecord: ofRecord, ofCards: ofCards, unsent: unsent, sentBy: sentBy };
 });
