@@ -4141,9 +4141,10 @@ function docsMailHtml(view, titles, link){
    path has (data-entry mode, 🔕, STOP, quiet hours, go-live, the job's ⚙ Automations). Who: admins, the office and PMs (by role).
    The files are marked in gc_portal_notice (doc:<id>, batch) so the automatic notice never announces them again. Never a sub's money
    paper or payroll (docsuper-core.js custNever), whatever the page sent. ── */
-function dsShareRoleOk(who, data){
+function dsShareRoleOk(who, data, pid){
   if (!who || low(who.role) === 'marketing') return false;
   try { if (require('./_lib/staff-role.js').isOfficeOrAdmin(who)) return true; } catch (e) {}
+  { const JP = require('./_lib/jobpm.js'); if (JP.insRole(who, data && data.users)) return JP.insOwnJob(who, data, findProject(data, pid)); }   /* patch INSDOORS: the Insurance PM, his own jobs only */
   const u = arr(data && data.users).find(function(x){ return x && low(x.email) === low(who.email) && x.active !== false; });   /* the CRM user's role (gc_staff only says staff) */
   const r = low(who.role) + ' ' + low(u && u.role);
   return /project\s*manager|\bpm\b|\bapm\b|assistant\s*(pm|project)|office|admin|owner/.test(r) && !/marketing|crew|field|labor|helper|viewer/.test(r);
@@ -4159,7 +4160,7 @@ async function shareNotice(pid, body, who){
   const files = (Array.isArray(body.files) ? body.files : []).slice(0, 60).map(function(f){ return { id: clip(s(f && f.id), 80), name: clip(s(f && f.name), 160) }; }).filter(function(f){ return f.name; });
   if (!files.length) return { status: 400, out: { ok: false, error: 'No files to tell the customer about.' } };
   const data = await crmData(true);
-  if (!dsShareRoleOk(who, data)) return { status: 403, out: { ok: false, error: 'Telling a customer about new documents is for admins, the office and PMs.' } };
+  if (!dsShareRoleOk(who, data, pid)) return { status: 403, out: { ok: false, error: 'Telling a customer about new documents is for admins, the office and PMs.' } };
   const p = findProject(data, pid);
   if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet — try again in a minute.' } };
   if (/lost|dead|cancel/.test(low(p.status))) return { status: 200, out: { ok: false, error: 'The job is lost / cancelled — nothing is sent.' } };
