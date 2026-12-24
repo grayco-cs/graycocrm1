@@ -154,8 +154,8 @@ function startPlan(S) {
   while (left.length) { var best = null; left.forEach(function (r) { var m = miss(r), w = m.reduce(function (a, id) { return a + step[id].use; }, 0) / (m.length || 1); if (!best || m.length < best.m.length || m.length === best.m.length && w > best.w) best = { r: r, m: m, w: w }; }); best.m.sort(function (a, b) { return rk[step[a].type] - rk[step[b].type] || step[b].use - step[a].use; }).forEach(function (id) { got[id] = 1; out.push(step[id]); }); left.splice(left.indexOf(best.r), 1); }
   var P0 = { steps: out, rooms: rooms }; try { Object.defineProperty(S, '_start', { value: P0, enumerable: false }); } catch (e) {} return P0;
 }
-/* how far it is: questions answered, rooms with every price, rooms customers can see a range for */
-function startCount(S, at) { var Z = startPlan(S), all = function (l) { return l.every(function (k) { return !!at(k); }); }; return { n: Z.steps.filter(function (z) { return all(z.cells); }).length, of: Z.steps.length, rooms: Z.rooms.length, priced: Z.rooms.filter(function (r) { return all(r.cells); }).length, shown: Z.rooms.filter(function (r) { return r.cells.every(function (k) { var p = at(k); return p && p.ok; }); }).length }; }
+/* how far it is: questions answered (priced and OK to show), rooms with every price, rooms customers can see a range for */
+function startCount(S, at) { var Z = startPlan(S), all = function (l) { return l.every(function (k) { return !!at(k); }); }, okd = function (l) { return l.every(function (k) { var p = at(k); return p && p.ok; }); }; return { n: Z.steps.filter(function (z) { return okd(z.cells); }).length, of: Z.steps.length, rooms: Z.rooms.length, priced: Z.rooms.filter(function (r) { return all(r.cells); }).length, shown: Z.rooms.filter(function (r) { return okd(r.cells); }).length }; }
 
 /* ── 3. a plan builder design: its own product list → rows. First match wins. 'in' = already inside its assembly's row, 'look' = no price of its own,
    'no' = not part of this sheet (roofing, siding, framing, staging). Nothing found = null: tools/check_designprice_rows.mjs lists it ── */
