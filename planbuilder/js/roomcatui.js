@@ -3,12 +3,13 @@
 // sections with pictures → tap one → it goes on the piece that is picked, or on the only one there is; else it waits for a tap where it goes.
 // The products and the sections are in roomcat.js; what a piece may take is decided here. No prices.
 import * as R from './room-core.js';
+import { pickedFloor } from './model.js';
 import { SECTIONS, SPLASH } from './roomcat.js';
 import { insideOf } from './roominside.js';
 
 /* a section's looks: which tab of the panel they belong to, and what to tap when nothing fits by itself */
-const LOOKS = { ext: 'the cabinets', bs: 'the counter or the vanity', tile: 'the shower or the tub', top: 'a counter or a vanity', door: 'the cabinets', fau: 'the sink', trim: 'the shower or the tub', glass: 'the shower', floor: 'the room' };
-const FACE = { inside: 'rd-in-roll', bar: 'rd-in-winelat', ext: 'rd-x-crown', bs: /subway-3-6-white$/, tub: 'rd-tub-oval', van: /w48/, wc: 'rd-wc-skirted', cook: /gas30/, top: /calacatta|white-with-gold/, fau: 'rd-fau-kspring', trim: 'rd-trim-bar', glass: 'rd-gdoor-hinged', floor: /check|star/, tile: /zellige.*green|hex/, appl: 'rd-range-classic-cream', sink: /farm/, door: /shaker-(navy|sage|green)|shaker-white/, shower: 'rd-shower-tile', mir: 'rd-mir-arch', light: 'rd-pend-globe' };
+const LOOKS = { ext: 'the cabinets', bs: 'the counter or the vanity', tile: 'the shower or the tub', top: 'a counter or a vanity', door: 'the cabinets', fau: 'the sink', trim: 'the shower or the tub', drain: 'the shower', glass: 'the shower', floor: 'the room' };
+const FACE = { inside: 'rd-in-roll', bar: 'rd-in-winelat', ext: 'rd-x-crown', bs: /subway-3-6-white$/, tub: 'rd-tub-oval', van: /w48/, wc: 'rd-wc-skirted', cook: /gas30/, top: /calacatta|white-with-gold/, fau: 'rd-fau-kspring', trim: 'rd-trim-bar', glass: 'rd-gdoor-hinged', floor: /check|star/, tile: /zellige.*green|hex/, appl: 'rd-range-classic-cream', sink: /farm/, door: /shaker-(navy|sage|green)|shaker-white/, shower: 'rd-shower-tile', mir: 'rd-mir-arch', acc: 'rd-acc-bar24', light: 'rd-pend-globe' };
 const PIC = { bs: 'tile', tile: 'tile', floor: 'floor', top: 'top', door: 'door' };
 
 export function installRoomCatalog(app, U, H) {
@@ -45,7 +46,7 @@ export function installRoomCatalog(app, U, H) {
     if (q && q.rk === 'in') return !!r && R.insideKind(it, pt) === q.on && (/^u?c$/.test(q.on) || (n => n >= insideOf(q.v).lo - 0.1 && n <= insideOf(q.v).hi + 0.1)(it.w * 12)); if (sec === 'ext') return !!r && (/^(crown|stack|rail|valance|corbel|ucl|ucout)$/.test(q.v) ? r.up : /^(posts|feet|level|books|round|bench|stools)$/.test(q.v) ? r.kind === 'island' : q.v === 'surround' ? r.parts.some(x => x.k === 'fridge') : /^(airsw|wdisp|soap)$/.test(q.v) ? r.parts.some(x => x.k === 'sink') : q.v === 'downd' ? r.parts.some(x => x.k === 'cook') : r.base || r.up);
     if (sec === 'bs') return r ? r.kind !== 'island' && !!r.base : R.canSplash(p); if (sec === 'top') return r ? !!r.base : R.canSplash(p); if (sec === 'door') return r ? true : vanTop(it) || p.rk === 'box' || p.v === 'panel';
     if (sec === 'fau') return q && q.rk === 'fill' ? p.rk === 'tub' && !/^alcove/.test(p.v || '') : q && /^b/.test(q.v) ? p.rk === 'van' || p.rk === 'ped' : q && q.v === 'pot' ? !!pt && /^(range|cook)$/.test(pt.k) : !!pt && pt.k === 'sink'; if (sec === 'sink' && q && q.rk === 'basin') return vanTop(it);
-    const wetT = p.rk === 'shower' && p.v !== 'panel' || p.rk === 'tub' && /alcove|deck/.test(p.v || ''); if (sec === 'tile') return wetT; if (sec === 'trim') return p.rk === 'shower' || /^alcove/.test(p.v || '') && p.rk === 'tub'; if (sec === 'glass') return p.rk === 'shower'; void K; return false;
+    const wetT = p.rk === 'shower' && p.v !== 'panel' || p.rk === 'tub' && /alcove|deck/.test(p.v || ''); if (sec === 'tile') return wetT; if (sec === 'trim') return p.rk === 'shower' || /^alcove/.test(p.v || '') && p.rk === 'tub'; if (sec === 'glass') return p.rk === 'shower'; if (sec === 'drain') return p.rk === 'shower' && p.v !== 'panel'; void K; return false;
   }
   /* put a look on a piece */
   function put(it, sec, q) {
@@ -60,14 +61,14 @@ export function installRoomCatalog(app, U, H) {
   const only = (sec, q) => { const m = new Map(); H.L().items.forEach(i => { if (fits(i, sec, q)) { const k = sec === 'fau' && i.part || i.run || i.id; if (!m.has(k)) m.set(k, i); } }); return m.size === 1 ? [...m.values()][0] : null; };
   function high(v) { const it = H.sel(), r = H.runOf(it); if (!it) return; if (v === 'range' && !r.parts.some(q => /^(range|cook)$/.test(q.k))) return app.toast('There is no range or cooktop on this wall yet.'); if (r) { if (v === 'slab') { r.look.bst = 'slab'; if (!r.splash) r.splash = true; } else r.splash = v === 'no' ? false : v === 'full' ? true : v; } else { const K = it.look = it.look || {}; if (v === 'slab') { K.bst = 'slab'; if (!/^(low|full|ceil)$/.test(K.bs || '')) K.bs = 'full'; } else K.bs = v; } H.end('Backsplash'); C.paint(); }
   function take(q) {
-    if (!q) return; const sec = C.sec && SECTIONS.find(s => s[0] === C.sec)[2](q) ? C.sec : secOf(q), look = !!LOOKS[sec] || q.rk === 'basin' || (q.rk === 'in' && /^(c|uc|s)$/.test(q.on)), it = H.sel(); C.arm = null; if (U.mode === 'cat') U.mode = '';
+    if (!q) return; const sec = q.rk === 'drain' ? 'drain' : C.sec && SECTIONS.find(s => s[0] === C.sec)[2](q) ? C.sec : secOf(q), look = !!LOOKS[sec] || q.rk === 'basin' || (q.rk === 'in' && /^(c|uc|s)$/.test(q.on)), it = H.sel(); C.arm = null; if (U.mode === 'cat') U.mode = '';
     if (!H.L().walls.length) return app.toast('First the size of the room.');
     if (sec === 'floor') { const s = app.selection, rs = H.L().rooms.filter(r => !r.outdoor), rm = s && s.kind === 'room' ? H.roomFor() : rs.length === 1 ? rs[0] : null; if (rm) return floor(rm, q); }
     else if (q.rk === 'in' && it && fits(it, sec, q)) return put(it, sec, q); else if (look) { const t = it && fits(it, sec, q) ? it : only(sec, q); if (t) return put(t, sec, q); if (q.rk === 'in' && !H.L().items.some(i => fits(i, sec, q))) return app.toast(q.on === 's' ? 'Put the sink in first. Then this goes under it.' : 'This goes where two rows of cabinets meet in a corner. There is no corner yet.', 6000); if (q.rk === 'ext' && !H.L().items.some(i => fits(i, sec, q))) return app.toast(q.v === 'surround' ? 'Put the refrigerator in first.' : /^(airsw|wdisp|soap)$/.test(q.v) ? 'Put the sink in first.' : q.v === 'downd' ? 'Put a cooktop in first.' : q.grp === 'Island' ? 'Draw an island first.' : 'Draw the cabinets first.', 6000); if (!H.L().items.some(i => fits(i, sec, q))) return app.toast(sec === 'fau' || sec === 'sink' ? 'Put the ' + (q.rk === 'fill' ? 'tub' : /^b/.test(q.v) || q.rk === 'basin' ? 'vanity' : q.v === 'pot' ? 'range' : 'sink') + ' in first. Then this goes on it.' : `There is nothing for it yet. First put in ${LOOKS[sec]}.`, 6000); }
     else if (it && swap(it, q)) return;
     C.arm = { p: q, sec, bas: q.rk === 'basin' || (look && q.rk === 'in'), inn: look && q.rk === 'in' }; U.mode = 'cat'; C.paint(); pal.dataset.k = ''; app.plan.cv.style.cursor = 'crosshair'; if (app.view === '3d' && !look) app.setView(H.small() ? 'plan' : 'split'); app.status(C.hint()); app.toast(C.hint(), 5000); if (H.small()) { const s = document.querySelector('#stage'); if (s) s.scrollIntoView({ block: 'nearest' }); }
   }
-  function floor(rm, q) { rm.floorId = q.id; delete rm.floorLay; app.selection = { kind: 'room', id: rm.id }; U.tab = 'floor'; U.last = 'room' + rm.id; H.end(H.short(q)); app.select(app.selection); H.palette(); app.status(H.short(q) + ' is on.'); seen(H.short(q) + ' is on.'); }
+  function floor(rm, q) { rm.floorId = q.id; pickedFloor(rm); delete rm.floorLay; app.selection = { kind: 'room', id: rm.id }; U.tab = 'floor'; U.last = 'room' + rm.id; H.end(H.short(q)); app.select(app.selection); H.palette(); app.status(H.short(q) + ' is on.'); seen(H.short(q) + ' is on.'); }
   /* the picked piece is of the same kind: this one takes its place */
   function swap(it, q) {
     const pt = H.partOf(it), p = H.prod(it.productId) || {}, k = R.partKind(q); if (pt ? pt.k !== k || !k : it.run || !p.rk || p.rk !== q.rk && !(k && R.partKind(p) === k)) return false; if (p.rk === 'light' && /van|sconce/.test(p.v) !== /van|sconce/.test(q.v)) return false;
@@ -95,7 +96,7 @@ export function installRoomCatalog(app, U, H) {
     if (q.rk === 'small') { const a = R.runAt(l, p); if (!a || !a.run.base) { app.toast('Tap a counter for it.'); return false; } const c = R.at(a.F, a.u, a.run.kind === 'island' ? a.run.d / 2 : q.d / 2 + 0.25), it = H.put(q.id, { x: H.RD(c.x), y: H.RD(c.y) }, { rot: a.F.rot, elev: R.TOP }, { metal }); H.done(H.short(q), it.id); return true; }
     if (q.rk === 'light' && !/van|sconce/.test(q.v)) { const it = H.put(q.id, p, {}, { metal }), a = R.runAt(l, p); if (a && a.run.kind === 'island') { const c = R.at(a.F, a.u, a.run.d / 2); it.x = H.RD(c.x); it.y = H.RD(c.y); it.rot = a.F.rot; } H.done(H.short(q), it.id); return true; }
     const it = H.put(q.id, p, {}, q.rk === 'van' ? { cab: cab.cab, counter: cab.counter, metal, hw: 'bar' } : { metal }); if (q.rk === 'mir') { const v = l.items.find(i => (H.prod(i.productId) || {}).rk === 'van' && Math.hypot(i.x - p.x, i.y - p.y) < 2.6); if (v) it.w = Math.min(it.w, H.RD((v.w >= 5 ? v.w / 2 : v.w) - 0.3)); }
-    const okd = R.snapBack(l, it, q, H.cat()); if (!okd && /^(mir|light|van|wc|ped)$/.test(q.rk || '')) { l.items = l.items.filter(i => i !== it); app.toast('Tap next to a wall.'); return false; } H.done(H.short(q), it.id); return true;
+    const okd = R.snapBack(l, it, q, H.cat()); if (!okd && /^(mir|light|van|wc|ped|acc)$/.test(q.rk || '')) { l.items = l.items.filter(i => i !== it); app.toast('Tap next to a wall.'); return false; } H.done(H.short(q), it.id); return true;
   }
   return C;
 }

@@ -225,7 +225,7 @@ try {
   const btns = await H.waitFor(A, () => { const a = document.querySelector('.mws-pbh [data-p3d-open]'), b = document.querySelector('.mws-pbh [data-p3de-pull]'); return a ? { p3d: !!a, pull: b ? b.textContent.trim() : '' } : null; }, null, 30000);
   ok(btns && btns.pull === '⚡ Electrical → estimate', 'PlanBuilder shows "⚡ Electrical → estimate" next to "🧊 3D model" for the PM', btns);
   await A.ev(() => { document.querySelectorAll('#_dailyDig,#_gcHelpWelcome').forEach(o => o.remove()); });
-  await H.mclick(A.page(), '.mws-pbh [data-p3d-open]');
+  await H.mclick(A.page(), '.mws-pbmore > summary'); /* patch PBSIMPLE */ await H.mclick(A.page(), '.mws-pbh [data-p3d-open]');
   for (let i = 0; i < 120 && !fr; i++) { await sleep(500); fr = frame(); }
   const ready = fr && await fwait(() => window.__p3d && window.__p3d.conversion() && window.__p3d.walls().length >= 6 && /All saved/.test(window.__p3d.status().text), null, 180000);
   ok(ready, 'the 3D model opened from the plan and saved (6 walls)', fr && await fe(() => window.__p3d && { conv: window.__p3d.conversion(), st: window.__p3d.status() }).catch(e => String(e)));
@@ -348,7 +348,7 @@ try {
   /* the CRM's button: into the job's estimate, no prices from the model */
   await A.ev(() => { try { sessionStorage.setItem('grayco_openpid', 'P1'); } catch (e) {} window._setView('planbuilder'); });
   await H.waitFor(A, () => !!document.querySelector('.mws-pbh [data-p3de-pull]'), null, 20000);
-  await H.mclick(A.page(), '.mws-pbh [data-p3de-pull]');
+  await H.mclick(A.page(), '.mws-pbmore > summary'); /* patch PBSIMPLE */ await H.mclick(A.page(), '.mws-pbh [data-p3de-pull]');
   const noteTxt = await H.waitFor(A, () => { const n = window._gcP3DE && window._gcP3DE.lastNote(); return n && /electrical lines/.test(n) ? n : null; }, null, 30000);
   ok(!!noteTxt, 'the CRM button says how many electrical lines went into the estimate', noteTxt || await A.ev(() => window._gcP3DE && window._gcP3DE.lastNote()));
   const est = await A.ev(async () => { const PB = window._gcPBEST; const L = (window._crm && window._crm.estimates) || []; let e = L.find(x => x && /^est_p3de_P1$/.test(x.id)); if (!e && PB && PB._newestEst) e = await PB._newestEst('est_p3de_P1'); return e ? { id: e.id, pid: e.pid, name: e.name, lines: (e.lines || []).map(l => ({ desc: l.desc, qty: l.qty, unit: l.unit, cost: l.cost, notes: l.notes, cat: l.cat, key: l.p3de && l.p3de.key })) } : null; });

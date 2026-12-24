@@ -6,6 +6,7 @@ import { layerState } from './layers.js';
 import { dist, lerp, snapPt, snapAngle, projectOnSeg, pointInPoly, centroid, polyArea, fmtFtIn, wallLength, wallDir, wallOpenings, ridgeAxis, bbox, EPS } from './geom.js';
 import { addWall, addRoom, addOpening, addItem, addRoof, wallsAtPoint, wallsForRoom, rectPts, removeWall } from './model.js';
 import { findProduct } from './catalog.js';
+import { noSizesOut, bareName } from './takeoff.js';
 import { parseFtIn as parseLen } from './geom.js';
 import { ask } from './ask.js';
 
@@ -49,12 +50,15 @@ export class Plan2D {
   fit() {
     const pts = [];
     this.project.levels.forEach(l => { l.walls.forEach(w => pts.push(w.a, w.b)); l.rooms.forEach(r => pts.push(...r.points)); });
+    if (!pts.length) { const u = this.level && this.level.underlay, im = this._uimg; if (u && u.src && u.photo && u.pw) { const w = u.pw * u.scale, h = im && im.src === u.src && im.width ? w * im.height / im.width : w * 0.7; pts.push({ x: u.x, y: u.y }, { x: u.x + w, y: u.y + h }); } }   // patch OUTDOOR2: only a picture so far: the whole picture
     if (!pts.length) { this.view = { scale: 14, ox: this.w / 2 - 20 * 14, oy: this.h / 2 - 15 * 14 }; this.draw(); return; }
-    const b = bbox(pts), pad = 60;
+    const b = bbox(pts); let pad = 60;
     // pbfix: keep the plan clear of the zoom buttons on its right edge (plus a finger's width): on a phone the building's
     // corner sat right beside them, and a tap there went to "Zoom out" (the browser moves a tap onto a button next to it)
     const zb = this.cv.parentElement && this.cv.parentElement.querySelector('.plan-btns');
-    const padR = zb && zb.offsetWidth ? Math.max(pad, zb.offsetWidth + 12 + 30) : pad;
+    let padR = zb && zb.offsetWidth ? Math.max(pad, zb.offsetWidth + 12 + 30) : pad;
+    /* patch PBSIMPLE: a phone: the plan uses the whole width when it lies clear of (below) the zoom buttons */
+    if (this.w < 520) { const m = 22, s1 = Math.min((this.w - m * 2) / Math.max(b.w, 5), (this.h - m * 2) / Math.max(b.h, 5)), low = zb && zb.offsetWidth ? zb.getBoundingClientRect().bottom - this.cv.getBoundingClientRect().top + 14 : 0; pad = m; if (this.h / 2 - b.h * s1 / 2 > low) padR = m; }
     const s = Math.min((this.w - pad - padR) / Math.max(b.w, 5), (this.h - pad * 2) / Math.max(b.h, 5));
     this.view.scale = Math.max(2, Math.min(80, s));
     this.view.ox = (pad + this.w - padR) / 2 - (b.x + b.w / 2) * this.view.scale;
@@ -337,7 +341,7 @@ export class Plan2D {
     if (dist(from, p) < 0.2) { this.finishTool(); return; }
     const ext = this.app.wallExterior;
     addWall(this.level, from, p, { exterior: ext, thickness: ext ? this.settings.extThick : this.settings.intThick });
-    this.chain.made++;
+    this.chain.made++; this.app.save();   // every wall is kept at once: a page that loads again in the middle of a run loses none (the run is still one step for Undo)
     if (dist(p, this.chain.pts[0]) < 0.05 && this.chain.pts.length > 1) { this.chain.pts.push(p); this.finishTool(); return; }
     this.chain.pts.push(p);
     this.app.refresh(false);
@@ -553,9 +557,9 @@ export class Plan2D {
     const LS = layerState(this.project); this._ls = LS;
     if (this.app.showRoofs && LS.roof.on) this.drawRoofs();
     if (!archOff) { this.drawWalls(); this.drawOpenings(); if (LS.furn.on) this.drawItems(); }
-    if (this.app.drawWater) this.app.drawWater(this);
+    if (this.app.drawWater && this.out !== 'send') this.app.drawWater(this);
     if (!archOff) this.drawRoomLabels();
-    if (this.app.drawPlanLayers && LS.notes.on) this.app.drawPlanLayers(this);   // plan-set layers + unverified marks (planset.js)
+    if (this.app.drawPlanLayers && LS.notes.on && this.out !== 'send') this.app.drawPlanLayers(this);   // plan-set layers + unverified marks (planset.js)
     this.drawSelectionDims();
     this._keepBase();
     this.drawTools();
@@ -573,7 +577,7 @@ export class Plan2D {
 
   // A picture (scan, sketch, photo of a plan, satellite view) under the drawing, at a set scale.
   drawUnderlay() {
-    const u = this.level.underlay; if (!u || !u.src || u.hidden) return;
+    const u = this.level.underlay; if (!u || !u.src || u.hidden || (this.out && this.noSizes())) return;
     if (!this._uimg || this._uimg.src !== u.src) { this._uimg = new Image(); this._uimg.onload = () => this.draw(); this._uimg.src = u.src; return; }
     if (!this._uimg.complete) return;
     const s0 = this.toScreen({ x: u.x, y: u.y }), k = u.scale * this.view.scale;
@@ -592,7 +596,8 @@ export class Plan2D {
       for (let y = Math.floor(w0.y / st) * st; y <= w1.y; y += st) { const Y = Math.round(y * s + this.view.oy) + 0.5; c.moveTo(0, Y); c.lineTo(this.w, Y); }
       c.stroke();
     }
-    // scale bar
+    // scale bar (patch PBSIMPLE: never on what goes out: anybody could measure the rest with it)
+    if (/^(send|file)$/.test(this.out || '') || (this.out && this.app.customer) || this.noSizes()) return;
     c.fillStyle = C.dim; c.font = '11px system-ui, sans-serif';
     let bar = 1; while (bar * s < 60) bar = bar < 5 ? bar + 4 : bar * 2;
     const y = this.h - 16; c.fillRect(14, y, bar * s, 3); c.fillText(fmtFtIn(bar), 18 + bar * s, y + 5);
@@ -619,15 +624,17 @@ export class Plan2D {
       }
     });
   }
+  /* patch PBSIMPLE: no size of a floor nobody checked on a drawing for somebody else: the PDF ('send'), the picture ('file'), the paper ('paper'), the customer view */
+  noSizes() { return !!(this.out || this.app.customer) && noSizesOut(this.level); }
   drawRoomLabels() {
-    const c = this.ctx;
+    const c = this.ctx, no = this.noSizes();
     this.level.rooms.forEach(r => {
       const ct = this.app.rooms ? this.app.rooms.nameAt(r, centroid(r.points)) : centroid(r.points), s = this.toScreen(ct), cl = this.app.rooms && this.app.rooms.clear(r);
       if (this.view.scale > 5) {
         c.fillStyle = this.colors.text; c.textAlign = 'center';
         c.font = `600 ${Math.min(14, Math.max(10, this.view.scale * 0.8))}px system-ui, sans-serif`;
         c.lineJoin = 'round'; c.strokeStyle = this.colors.bg; c.lineWidth = 3.5;
-        c.strokeText(r.name, s.x, s.y - 2); c.fillText(r.name, s.x, s.y - 2);
+        const nm = no ? bareName(r.name) : r.name; c.strokeText(nm, s.x, s.y - 2); c.fillText(nm, s.x, s.y - 2); if (no) { c.textAlign = 'start'; return; }
         c.font = `${Math.min(12, Math.max(9, this.view.scale * 0.65))}px system-ui, sans-serif`;
         c.fillStyle = this.colors.dim;
         const bb = bbox(r.points);
@@ -669,7 +676,7 @@ export class Plan2D {
         if (isSel) { this.handle(w.a); this.handle(w.b); }
       }
       // length label
-      if (this.app.showDims && this.view.scale > 4) {
+      if (this.app.showDims && this.view.scale > 4 && !this.noSizes()) {
         const L = this.app.rooms ? this.app.rooms.wallLen(w, wallLength(w)) : wallLength(w); if (L < 1.5) return;
         const m = lerp(w.a, w.b, 0.5), d = wallDir(w), off = (w.thickness / 2) + 10 / this.view.scale;
         const n = { x: -d.y, y: d.x };
@@ -868,17 +875,17 @@ export class Plan2D {
   }
 
   // PNG of the plan for printing (white background, fitted).
-  snapshot(widthPx = 1600, heightPx = 1100) {
+  snapshot(widthPx = 1600, heightPx = 1100, out = '') {
     const saved = { view: { ...this.view }, w: this.w, h: this.h, dpr: this.dpr, sel: this.app.selection };
     const cv = document.createElement('canvas'); cv.width = widthPx; cv.height = heightPx;
     const oldCv = this.cv, oldCtx = this.ctx;
     this.cv = cv; this.ctx = cv.getContext('2d'); this.w = widthPx; this.h = heightPx; this.dpr = 1;
-    this.app.selection = null; const oldTool = this.app.tool; this.app.tool = 'none'; this.snapMark = null;
-    document.documentElement.classList.add('print-colors');
-    this.fit();
+    this.app.selection = null; const oldTool = this.app.tool; this.app.tool = 'none'; this.snapMark = null; const tape = this.measure; this.measure = null;   /* patch PBSIMPLE: a tape line left on the screen is on no picture */
+    document.documentElement.classList.add('print-colors'); this.out = out;
+    try { this.fit(); } finally { this.out = ''; }
     document.documentElement.classList.remove('print-colors');
     const url = cv.toDataURL('image/png');
-    this.cv = oldCv; this.ctx = oldCtx; this.view = saved.view; this.w = saved.w; this.h = saved.h; this.dpr = saved.dpr; this.app.selection = saved.sel; this.app.tool = oldTool;
+    this.measure = tape; this.cv = oldCv; this.ctx = oldCtx; this.view = saved.view; this.w = saved.w; this.h = saved.h; this.dpr = saved.dpr; this.app.selection = saved.sel; this.app.tool = oldTool;
     this.draw();
     return url;
   }

@@ -233,15 +233,30 @@ function seesPrices(who){ return C.canSeePrices(who) && (who.seesPrices != null 
 /* everything that goes back to somebody without prices leaves without them, whatever the action: no price, cost or total key, no "$" amount in a text */
 async function act(deps, who, body){
   const r = await actAll(deps, who, body); if (!r || !C.canRead(who) || seesPrices(who)) return r;
-  const out = C.stripPrices(r); if (r.can) out.can = Object.assign({}, r.can, { prices: false }); if (r.settings) out.settings = r.settings;
+  const out = hide(r, !r.plan); if (r.can) out.can = Object.assign({}, r.can, { prices: false }); if (r.settings) out.settings = r.settings;
   if (r.estimate && r.estimate.lines) out.estimate = { noPrices: true, total: null, lines: r.estimate.lines.map(l => ({ trade: l.trade, item: C.stripPrices(l.item), qty: l.qty, unit: l.unit, need: l.need === 'needs measuring' ? l.need : '' })) };
   return out;
 }
-/* somebody without prices saves a trade: his page never had them, so the ones we keep stay (same material and unit), and none is taken from him */
+/* what somebody without prices is sent: no price field, no "$" amount; in our own notes also an amount written without "$" (nomoney.js scrub) */
+function hide(v, notes, k, d){ d = d || 0; if (d > 40 || v == null) return v;
+  if (typeof v === 'string') { const t = C.stripPrices(v); return notes && /^(text|note|notes)$/.test(k || '') ? require('./nomoney.js').scrub(t) : t; }
+  if (Array.isArray(v)) return v.map(x => hide(x, notes, k, d + 1)); if (typeof v !== 'object') return v;
+  const o = {}; Object.keys(v).forEach(x => { if (!C.PRICE_KEYS.test(x)) o[x] = hide(v[x], notes, x, d + 1); }); return o; }
+/* and what he sends back: every price field we hold stays as it was, whatever the page sent; a price he sends is dropped; a text he got without its amount gets it back.
+   Lines are matched by id, else by name and unit, else by their place in a list of the same length */
+function keepMoney(old, inc, notes, k, d){ d = d || 0; if (d > 40 || inc == null) return inc;
+  if (typeof inc === 'string') return typeof old === 'string' && old !== inc && hide(old, notes, k) === inc ? old : inc;
+  if (typeof inc !== 'object') return inc;
+  if (Array.isArray(inc)) { const O = arr(old), by = new Map(), key = x => x && typeof x === 'object' ? (x.id != null ? 'i' + x.id : x.item != null || x.name != null ? 'n' + s(x.item != null ? x.item : x.name) + '|' + s(x.unit) : '') : ''; O.forEach(x => { const q = key(x); if (q && !by.has(q)) by.set(q, x); });
+    return inc.map((x, n) => { const q = key(x); return keepMoney(q ? by.get(q) : O.length === inc.length ? O[n] : undefined, x, notes, k, d + 1); }); }
+  const o = old && typeof old === 'object' && !Array.isArray(old) ? old : {}, out = {};
+  Object.keys(inc).forEach(x => { if (!C.PRICE_KEYS.test(x)) out[x] = keepMoney(o[x], inc[x], notes, x, d + 1); }); Object.keys(o).forEach(x => { if (C.PRICE_KEYS.test(x)) out[x] = o[x]; }); return out; }
+/* a trade: the same, and its own totals follow the amounts; a scope price goes only with the line it belongs to */
 function keepPrices(old, inc){
-  arr(inc.materials).forEach(m => { m.unitPrice = null; m.priceSource = null; delete m.suggested; delete m.priceApproved; const o = arr(old && old.materials).find(x => x && s(x.item) === s(m.item) && s(x.unit) === s(m.unit)); if (!o) return;
-    if (o.unitPrice != null) { m.unitPrice = o.unitPrice; m.priceSource = o.priceSource || null; if (o.priceApproved) m.priceApproved = o.priceApproved; } else if (o.suggested) m.suggested = o.suggested; });
-  if (!inc.laborHours && old && old.laborHours) inc.laborHours = old.laborHours; inc.total = C.tradeTotal ? C.tradeTotal(inc.materials) : inc.materials.length && inc.materials.every(m => m.unitPrice != null) ? Math.round(inc.materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null;
+  const out = keepMoney(old, inc, true); arr(out.materials).forEach(m => { if (m.unitPrice == null) { m.unitPrice = null; m.priceSource = null; } });
+  out.total = C.tradeTotal(out.materials); out.laborHours = out.laborHours || null; out.scopeTotal = out.scopeTotal == null ? null : out.scopeTotal;
+  const gone = new Set(arr(old && old.items).map(i => s(i.id)).filter(id => id && !arr(inc.items).some(i => s(i.id) === id)));
+  out.scopePrices = arr(out.scopePrices).filter(x => !gone.has(s(x && x.id).replace(/:[ml]$/, ''))); return out;
 }
 async function actAll(deps, who, body){
   body = body || {}; const a = s(body.action);
@@ -349,7 +364,7 @@ async function actAll(deps, who, body){
         if (!arr(out.trades[k].items).some(i => i && i.method === 'manual' && !L.some(x => x && (x.id === i.id || s(x.item) === s(i.item)) && x.qty === i.qty))) return;
         stale = true; const t = out.trades[k]; out.trades[k] = Object.assign({}, t, { materials: arr(t.materials).map(m => Object.assign({}, m, { qty: null })), total: null }); });
       if (stale && body.lists) return null;
-      if (!can.prices) Object.keys(out.trades).forEach(k => keepPrices(prev && prev.trades && prev.trades[k], out.trades[k]));
+      if (!can.prices) Object.keys(out.trades).forEach(k => { out.trades[k] = keepPrices(prev && prev.trades && prev.trades[k], out.trades[k]); });
       Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryApprovedPrices(prev.trades[k], out.trades[k]); });   /* + ROUND 5: approved prices stay on a re-run */
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
@@ -386,7 +401,7 @@ async function actAll(deps, who, body){
         else i.manual = was.manual;
         if (i.qty != null) i.confidence = 'manual';
       });
-      if (!can.prices) keepPrices(old, inc);
+      if (!can.prices) Object.assign(inc, keepPrices(old, inc));
       C.carryApprovedPrices(old, inc);   /* + ROUND 5: approved prices stay approved */
       inc.approved = null; inc.editedAt = now; inc.editedBy = me;
       out.trades = out.trades || {}; out.trades[trade] = inc;
@@ -451,7 +466,7 @@ async function actAll(deps, who, body){
     const k3 = C.key3d(jobId), sum = body.model3d && typeof body.model3d === 'object' ? body.model3d : {};
     /* the same record shape as a PlanBuilder plan in the cloud (gc_pb_plans) — in its own staff-only key, so the CRM's plan
        sync and the Estimate Builder are never touched; saving it from PlanBuilder makes it an ordinary plan of the job */
-    const w1 = await write(deps, k3, () => ({ id: s(P.id) || 'auto_' + jobId, name: clip(P.name, 120), pid: jobId, kind: 'job', auto: true, updatedAt: now, by: me, data: P }));
+    const w1 = await write(deps, k3, old3 => ({ id: s(P.id) || 'auto_' + jobId, name: clip(P.name, 120), pid: jobId, kind: 'job', auto: true, updatedAt: now, by: me, data: can.prices ? P : keepMoney(old3 && old3.data, P) }));
     if (!w1.ok) return w1;
     const m3 = { ref: k3, at: now, levels: P.levels.length, rooms: num(sum.rooms), openings: num(sum.openings), blankMarked: num(sum.blankMarked) || 0, flags: arr(sum.flags).slice(0, 20).map(f => clip(f, 300)) };
     const r = await write(deps, key, prev => Object.assign({}, prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} }, { model3d: m3 }));

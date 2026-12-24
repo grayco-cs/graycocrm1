@@ -21,7 +21,9 @@ export function surf(kind, color, color2, seed, o = {}) {
 }
 export const flat = (color, rough = 0.6, metal = 0, o = {}) => once('f|' + [color, rough, metal, JSON.stringify(o)].join('|'), () => { const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...o }); return m; });
 const PAL = { steel: ['#c9ccce', 0.3, 0.92], brushed: ['#b9bcbf', 0.38, 0.9], black: ['#1c1d1f', 0.42, 0.5], iron: ['#19191a', 0.6, 0.6], chrome: ['#eceeef', 0.08, 1], brass: ['#b88d45', 0.28, 0.95], rubber: ['#161617', 0.8, 0], ceramic: ['#f3f1ea', 0.25, 0], soot: ['#17130f', 0.98, 0], soil: ['#33261b', 1, 0], white: ['#f4f3ef', 0.5, 0], paper: ['#efe9da', 0.9, 0] };
-export const pal = k => flat(...PAL[k]);
+/* steel mirrors a blue sky and orange lamps: most of that tint is taken out, so it is a neutral gray day and evening (patch OUTDOOR2) */
+const NEUTRAL = new Set(['steel', 'brushed', 'chrome']);
+export const pal = k => NEUTRAL.has(k) ? once('steel|' + k, () => { const [color, roughness, metalness] = PAL[k], m = new THREE.MeshStandardMaterial({ color, roughness, metalness }); m.onBeforeCompile = q => { q.fragmentShader = q.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight = mix(vec3(dot(outgoingLight, vec3(0.3, 0.55, 0.15))), outgoingLight, 0.14);\n#include <opaque_fragment>'); }; m.customProgramCacheKey = () => 'odsteel'; return m; }) : flat(...PAL[k]);
 export const glass = (tint = '#cfe3e6', op = 0.2) => once('g|' + tint + op, () => new THREE.MeshPhysicalMaterial({ color: tint, roughness: 0.03, transparent: true, opacity: op, envMapIntensity: 1.8, side: THREE.DoubleSide, depthWrite: false }));
 /* lights that are off in the day and lit in the evening */
 const LIT = new Set(); export const lit = (color, day = 0.35, eve = 2.4) => once('l|' + color + day + eve, () => { const m = new THREE.MeshStandardMaterial({ color: '#fffaf0', emissive: color, emissiveIntensity: day, roughness: 0.5 }); m.userData.day = day; m.userData.eve = eve; LIT.add(m); return m; });
@@ -220,6 +222,15 @@ export function buildOutdoorOpening(v, grp, p, o, width, h, t) {
     [1, -1].forEach(k => { const hx = x + side * (w / 2 - 0.2); B.box(hw, 0.16, 1.7, 0.03, hx, y0 + 3.5, k * 0.1); B.tube(hw, [[hx, y0 + 2.95, k * 0.11], [hx, y0 + 3.05, k * 0.27], [hx, y0 + 3.6, k * 0.27], [hx, y0 + 3.72, k * 0.11]], 0.032); B.cyl(hw, 0.07, 0.05, hx, y0 + 4.05, k * 0.12, { rx: HALF, seg: 14 }); }); };
   if (ov === 'double') { dl(-W / 4, W / 2 - 0.02, 'double', 1); dl(W / 4, W / 2 - 0.02, 'double', -1); } else if (ov === 'side') { dl(0, W * 0.54, 'craft', 1); [-1, 1].forEach(s => { const x = s * W * 0.39, w = W * 0.2; B.rb(m, w, 1.9, 0.15, 0.012, x, y0 + 0.95, 0, { grain: 'y' }); B.box(m, w, 0.25, 0.15, x, y0 + H - 0.13, 0); [-1, 1].forEach(q => B.box(m, 0.13, H, 0.17, x + q * (w / 2 + 0.03), y0 + H / 2, 0, { grain: 'y' })); B.box(g, w, H - 2.1, 0.03, x, y0 + 1.9 + (H - 2.1) / 2, 0, { ns: 1 }); [0.33, 0.66].forEach(q => B.box(m, w, 0.06, 0.08, x, y0 + 1.9 + (H - 2.1) * q, 0)); }); } else dl(0, W, ov, o.hinge === 'right' ? -1 : 1);
   B.done(); return true;
+}
+
+/* the ground at an outside door (patch OUTDOOR2): a garage door comes down to a small apron, any other door has a stoop or a step */
+export function doorGround(v, grp, o, w, level, width, t, g) {
+  const G = v._gar, gd = G && G.doors.find(d => d.o.id === o.id), st = gd ? null : v._steps.find(q => q.o.id === o.id); if (!gd && !st) return false;
+  const n = (gd || st).n, side = new THREE.Group(), ang = grp.rotation.y; side.position.set(grp.position.x, 0, grp.position.z); side.rotation.y = ang; side.userData.pick = grp.userData.pick; side.userData.L3 = 'site'; const B = new Batch(side, grp.userData.pick), z = n.x * Math.sin(ang) + n.y * Math.cos(ang) > 0 ? 1 : -1, f = t / 2, m = surf('od-smooth', '#bcb7ac', '', 'apron');
+  if (gd) { const y = -G.drop, X = width / 2, out = f + 2, E = X + 0.5, e = -FD + 0.075; grp.position.y -= G.drop; B.box(m, width, 0.3, t + 0.35, 0, y - 0.15, -z * 0.175); const face = l => { B.plane(m, l); B.plane(m, l.slice().reverse()); }; face([[-E, y, z * f], [E, y, z * f], [E, e, z * out], [-E, e, z * out]]); face([[-E, e, z * out], [E, e, z * out], [E, -FD - 0.05, z * out], [-E, -FD - 0.05, z * out]]); [-E, E].forEach(x => face([[x, y, z * f], [x, e, z * out], [x, -FD - 0.05, z * out], [x, -FD - 0.05, z * f]])); }
+  else { const W = width + (st.stoop ? 2 : 0.8), D = st.stoop ? 3.5 : 0; if (D) B.rb(m, W, FD - 0.06, D, 0.03, 0, -0.08 - (FD - 0.06) / 2, z * (f + D / 2)); B.rb(m, W, 0.54, 1.25, 0.03, 0, -0.77, z * (f + D + 0.6)); }
+  B.done(); g.add(v._tag(side, 1, 'rise')); return true;
 }
 
 /* ── pools ── */

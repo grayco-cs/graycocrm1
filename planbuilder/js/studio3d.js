@@ -2,6 +2,7 @@
 // blueprint stage. X-ray colors per system, the selected system lit up and the rest ghosted,
 // a step timeline (pieces drop or rise into place), explode, cutaway and hover labels.
 
+import { paintOn } from './accent.js';
 import * as THREE from 'three';
 import { wallLength, wallHeight, wallPieces, wallOpenings, bbox, polyArea, centroid } from './geom.js';
 import { storefrontPlan } from './dress.js';
@@ -193,7 +194,7 @@ export class StudioScene {
       const layers = m.existing ? [[0, t, 'exist']] : m.sheath ? [[outN * (t / 2 + 0.03), 0.05, 'sheath']] : m.skin === 'out' ? [[outN * (t / 2 + 0.11), 0.09, 'out']]
         : w.exterior ? [[-outN * (t / 2 - 0.02), 0.05, 'in']] : [[t / 2 - 0.02, 0.05, 'in'], [-(t / 2 - 0.02), 0.05, 'in']];
       const realOut = v.productMat(w.finishOut || P.settings.exteriorFinishId, '#d9d4c5', 4);
-      const room = side => { const mm = { x: (w.a.x + w.b.x) / 2 + right.x * side * (t / 2 + 0.5), y: (w.a.y + w.b.y) / 2 + right.y * side * (t / 2 + 0.5) }; const r = v.roomAt(mm, L); return r && r.wallFinishId ? v.productMat(r.wallFinishId, '#f1efe9') : v.mat('#efede7'); };
+      const room = side => { const mm = { x: (w.a.x + w.b.x) / 2 + right.x * side * (t / 2 + 0.5), y: (w.a.y + w.b.y) / 2 + right.y * side * (t / 2 + 0.5) }; const r = v.roomAt(mm, L), id = paintOn(r, w); return id ? v.productMat(id, '#f1efe9') : v.mat('#efede7'); };
       wallPieces(w, L.openings, H).forEach(pc => {
         let u0 = pc.u0, u1 = pc.u1; if (u0 < 0.001) u0 -= t / 2; if (u1 > Lw - 0.001) u1 += t / 2;
         const len = u1 - u0, h = pc.z1 - pc.z0; if (len < 0.01 || h < 0.01) return;

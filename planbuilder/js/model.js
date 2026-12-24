@@ -158,6 +158,11 @@ export function swingDoorsIntoRooms(level) {
   return changed;
 }
 
+/* patch NOFLOOR (owner: "Never invent quantities: unknown = Needs info"): the first save puts our usual floor into a new room so the picture has one, and notes it
+   (o.std.floor). Until a person picks a floor (also the same one), or the plans name it, it is a look only: no list counts it. o.std.ok = a person said so */
+export const floorGuess = r => !!(r && !r.outdoor && r.std && !r.std.ok && !(r.plan && r.plan.floor && r.plan.floor === r.floorId) && (!r.floorId || r.std.floor === r.floorId));
+export const pickedFloor = r => { if (r && r.std) r.std.ok = 1; else if (r) r.own = [...new Set([...(r.own || []), 'floorId'])]; return r; };
+
 // ---- Rooms ----
 export function addRoom(level, points, opts = {}) {
   const r = { id: uid('rm'), name: opts.name || 'Room', points: points.map(p => ({ x: p.x, y: p.y })), floorId: opts.floorId ?? 'flr-lvp-oak', wallFinishId: opts.wallFinishId ?? 'pnt-int-white', ceilingId: opts.ceilingId ?? '', height: opts.height || 0, baseboard: opts.baseboard ?? true, notes: '', phase: opts.phase || drawPhase };
