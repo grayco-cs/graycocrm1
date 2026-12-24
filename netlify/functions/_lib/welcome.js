@@ -135,7 +135,7 @@ const _D = {
   sendMail: async (msg, tag) => {
     const key = s(process.env.RESEND_API_KEY); if (!key) return { ok: false, why: 'e-mail is not set up' };
     if (/^(1|true)$/i.test(s(process.env.PORTAL_MAIL_OFF))) return { ok: false, why: 'customer e-mail is off (PORTAL_MAIL_OFF)' };
-    try { const r = await CQ().run(tag || 'customer', () => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) })); return Object.assign({ ok: !!r.ok, status: r.status }, r.ok ? null : { why: (require('./personwall.js').capped(r) || {}).error || undefined }); }
+    try { const r = await CQ().run(tag || 'customer', () => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) })); return Object.assign({ ok: !!r.ok, status: r.status, held: CQ().heldOf(r) || undefined }, r.ok ? null : { why: (require('./personwall.js').capped(r) || {}).error || undefined }); }
     catch (e) { return { ok: false, why: 'Resend unreachable' }; }
   },
   portalToken: async (pid, by) => core().createFor(pid, by || 'auto: welcome'),
@@ -1075,7 +1075,7 @@ async function sendDue(o){
     res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email, january: r.january || undefined, held: r.hold || undefined });
     await finishItem(it, claim, r);
     if (r.ok || r.skip) await logJob(it, r).catch(() => {});
-    if (r.callThem) await callTodo(it, ap, 0, r.why); else if (r.ok && !r.january && /^appt/.test(it.kind)) await calledDone('appt_call_' + it.id);
+    if (r.callThem) await callTodo(it, ap, 0, r.why); else if (r.ok && /^appt/.test(it.kind) && Date.parse(r.heldTo) - now() > 2 * 3600e3) await callTodo(it, ap, Date.parse(r.heldTo)); else if (r.ok && !r.january && /^appt/.test(it.kind)) await calledDone('appt_call_' + it.id);
   }
   return res;
 }
@@ -1181,6 +1181,7 @@ async function deliver(it, data){
     subject = subjectOf(it.kind, o);
     const replyTo = /@grayco-cs\.com$/i.test(pm.email) && !/^office@/i.test(pm.email) ? pm.email : (s(process.env.REPLY_TO_ADMIN) || 'replies@grayco-cs.com');
     const r = await passRun(() => _D.sendMail({ from: 'GrayCo Construction Services <portal@grayco-cs.com>', reply_to: replyTo, to: [em], subject, html: mailHtml(it.kind, o), text: body }, tag));
+    if (r && r.held && !heldTo) heldTo = s(r.held.releaseAt);
     email = r && r.ok ? 'sent' : 'failed'; if (!(r && r.ok)) why.push('e-mail: ' + s((r && (r.why || r.status)) || 'not sent'));
   }
   const okAny = text === 'sent' || email === 'sent';

@@ -297,6 +297,12 @@ async function guard(url, opts){
   }
   return holdIt(c, null);
 }
+/* PERSONWALL: the limit per person (or a stop by the guard) met an automatic customer message → it waits for its next turn instead of being lost.
+   Never: a sub's, staff, one that comes from the queue already (that one is kept there), what nobody marked as automatic (its sender hears "not sent") */
+async function holdStopped(url, opts, at){
+  const m = (ctx() || {}).meta || {}, c = classify(url, opts); if (!c || off() || subCtx() || m.own || tag() === 'release' || tag() === 'override' || !(autoKind() || isAuto())) return null;
+  return holdIt(c, { at: Date.parse(at) || nextRelease(now()), why: 'limit' });
+}
 async function holdIt(c, ex){
   try {
     if (ex && ex.error) throw new Error('the limit could not be read');
@@ -494,7 +500,7 @@ let afterSend = null;   /* hook (cust-release.js): a released text's Job Message
 
 /* patch INVITEAUTO: the new-job portal invite held overnight keeps its data-entry pass (meta.portalInvite) when it is released at 7 AM —
    without it the release ran with no pass and data-entry mode skipped it. Only that key; nothing else of the stored meta is carried. */
-function passMeta(m){ return m && typeof m === 'object' && (m.mainFive || m.massOk || m.click || m.person || m.manual) ? { mainFive: m.mainFive, massOk: m.massOk, click: m.click || m.person || m.manual ? 1 : undefined } : undefined; }   /* PERSONWALL: click = a person pressed Send; it stays a person's message when it goes in the morning */   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
+function passMeta(m){ return m && typeof m === 'object' && (m.mainFive || m.massOk || m.click || m.person || m.manual || m.own) ? { own: m.own ? 1 : undefined, mainFive: m.mainFive, massOk: m.massOk, click: m.click || m.person || m.manual ? 1 : undefined } : undefined; }   /* PERSONWALL: click = a person pressed Send; it stays a person's message when it goes in the morning */   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
 /* claim → send → mark. Only items this run claimed are sent; a claimed item is never sent by anyone else. */
 async function sendClaimed(claimed, how, together){   /* together: these go as ONE e-mail */
   const out = [];
@@ -503,7 +509,7 @@ async function sendClaimed(claimed, how, together){   /* together: these go as O
     /* patch GOLIVE2: a send held before the go-live cutoff is never released after it (pause.js refuses it: "skipped: before go-live") */
     let GLs = null; try { GLs = require('./golive.js'); } catch (e) { GLs = null; }
     const how1 = how === 'release' && x.meta && x.meta.manual ? 'manual' : how;   /* patch PHONETEXT: a person's own scheduled text is still theirs at release (data-entry mode lets it go) */
-    let r; try { r = await run(how1, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x), passMeta(x.meta)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
+    let r; try { r = await run(how1, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x), passMeta(x.auto || x.autoKind ? Object.assign({ own: 1 }, x.meta) : x.meta)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
     const all = x.all || [x];
     await cas(st => { let hit = false; all.forEach(x1 => {
       const y = st.items.find(z => z.id === x1.id); if (!y || y.claim !== x1.claim) return; hit = true;
@@ -602,7 +608,7 @@ async function sendNow(id){
 async function noteNotices(){ try { await cas(st => { if (st.notices) return false; st.notices = true; return true; }); } catch (e) {} }
 async function list(){ const cur = await store.read(); return load(cur.v).items; }
 
-module.exports = { massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
+module.exports = { holdStopped, massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
   classify, decide, guard, hold, heldResponse, heldOf, release, sendNow, noteNotices, list, staffMail,
   _t: { groupItem, innerOf, setNow: f => { nowFn = f; }, setStore: st => { store = st || dbStore; massStore = st ? module.exports._t.memStore() : null; massMem = { c: [] }; }, setMassStore: st => { massStore = st || null; massMem = { c: [] }; }, massMemReset: () => { massMem = { c: [] }; }, setMassCard: f => { massCard = f || null; }, setSender: f => { sender = f || sendItem; }, setAfterSend: f => { afterSend = f || null; }, setStale: f => { staleFn = f || null; }, memStore: function(){
     let row = null, n = 0;

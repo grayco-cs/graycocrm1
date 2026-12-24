@@ -414,11 +414,14 @@ function outAddrs(lk, o){
   return lk === 'batch' && Array.isArray(b) ? [].concat.apply([], b.map(one)) : one(b);
 }
 /* patch PERSONWALL: a limit stopped it → an answer that is NOT ok, so no caller can say "sent" */
-function limitOut(lk, why){
-  const at = PW().retryAt(), body = { error: PW().SAY, message: PW().SAY, skipped: why, capped: true, retryAt: at }, headers = { 'Content-Type': 'application/json', 'x-gc-guard': 'limit', 'x-gc-retry-at': at };
+function limitOut(lk, why, say){   /* never answered like a send */
+  say = say || PW().SAY; const at = PW().retryAt(), body = { error: say, message: say, skipped: why, capped: true, retryAt: at }, headers = { 'Content-Type': 'application/json', 'x-gc-guard': 'limit', 'x-gc-retry-at': at, 'x-gc-say': say };
   if (typeof Response === 'function') return new Response(JSON.stringify(body), { status: 429, headers: headers });
   return { ok: false, status: 429, headers: { get: k => headers[k] || null }, json: async () => body, text: async () => JSON.stringify(body) };
 }
+/* paused by the guard: not sent, said so, and an automatic one waits (pause.js) until an Admin resumes */
+function stopped(lk, why, short){ return { fake: limitOut(lk, why, 'Not sent: automatic messages are stopped in Security'), why: short, wait: true }; }
+function ownHeld(){ try { const c = require('./custquiet.js').ctx(); return !!(c && c.meta && c.meta.own); } catch (e) { return false; } }   /* an automatic message that waited in the queue and goes now */
 function fakeOut(lk, why){
   const body = lk === 'sms' ? { sid: 'SMguard' + Date.now().toString(36), status: 'skipped', skipped: why } : lk === 'batch' ? { data: [{ id: 'guard-' + Date.now().toString(36) }], skipped: why } : { id: 'guard-' + Date.now().toString(36), skipped: why };
   const headers = { 'Content-Type': 'application/json', 'x-gc-guard': '1' };
@@ -505,8 +508,8 @@ async function outGuard(lk, o, info){
   const triggered = !!(autoKind || info.tag === 'reply' || ctxKind());
   try {
     const S = await state();
-    if (triggered && S.outPaused) return { fake: fakeOut(lk, 'automatic sends paused by the guard (🛡 Security)'), why: 'out paused' };
-    if (autoKind && S.autoPaused && S.autoPaused[autoKind]) return { fake: fakeOut(lk, 'this automation is paused by the guard'), why: 'automation paused' };
+    if ((triggered || ownHeld()) && S.outPaused) return stopped(lk, 'automatic sends paused by the guard (🛡 Security)', 'out paused');
+    if (autoKind && S.autoPaused && S.autoPaused[autoKind] && !/per-address cap/.test(s(S.autoPaused[autoKind].why))) return stopped(lk, 'this automation is paused by the guard', 'automation paused');   /* PERSONWALL: a limit never switches an automation off for everybody (r328 and before did; such a mark is ignored) */
     const addrs = outAddrs(lk, o).filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a));
     if (!addrs.length) return null;
     const nAll = await D.hit('oa', 3600, 1);
@@ -514,16 +517,16 @@ async function outGuard(lk, o, info){
     if (isSubMail(lk, o, info)) return await subGuard(lk, o, info, addrs);   /* patch BIDPATH SUBNOCAP: subs have no daily limit */
     const ask = isAsked() && !autoKind;   /* patch SVRESEND */
     if (isCode(lk, o, info)) return null;   /* PERSONWALL: codes are counted at the last wall */
-    let queued = false; if (autoKind) try { const CQ = require('./custquiet.js'); queued = !CQ.off() && CQ.isAuto() && !isSubMail(lk, o, info); } catch (e) {}
+    let queued = false; if (autoKind) try { const CQ = require('./custquiet.js'); queued = !CQ.off() && (CQ.isAuto() || !!require('./golive.js').autoOf()); } catch (e) {}
     for (const a of addrs) {
       const nAuto = triggered && !ask ? await D.hit('odt:' + h(a), 86400) : 0, nAsk = ask ? await D.hit('oask:' + h(a), 86400) : 0;   /* everything together: 8 a day at the last wall (PERSONWALL) */
-      /* PERSONWALL: an automatic customer message waits for its turn (one a day, the rest in one e-mail: custquiet.js), so it is not refused here;
-         20 a day to one address is a loop */
+      /* PERSONWALL: an automatic customer message waits for its turn (one a day, the rest in one e-mail: custquiet.js), and the limit per person is counted at the last wall,
+         so it is not refused here; more than 20 a day to one address is a loop: those are refused, the automation goes on for everybody else, the office gets a To-Do */
       if ((triggered && !ask && nAuto > (queued ? 20 : st.out.perAddrDay)) || (ask && nAsk > ASK_DAY)) {
         await incident('out-cap', h(a), 'Too many messages to one address today — further sends to it skipped', 'medium');
-        if (autoKind) { const t = await D.hit('otrip:' + autoKind, 3600); if (t >= 3) { await setState(x => { x.autoPaused = obj(x.autoPaused); if (x.autoPaused[autoKind]) return undefined; x.autoPaused[autoKind] = { at: new Date(D.now()).toISOString(), why: 'hit the per-address cap 3 times in an hour (a loop?)' }; });
-          await incident('auto-loop', autoKind, 'Automation "' + autoKind + '" paused — it kept messaging the same people (a loop?)', 'critical'); } }
-        return { fake: limitOut(lk, 'daily limit to this address reached (🛡 guard)'), why: 'per-address cap', limit: true };
+        if (queued && nAuto === 21) { await incident('auto-loop', autoKind, 'Automation "' + autoKind + '" kept messaging one person (a loop?) — only that person\'s messages were stopped', 'high');
+          try { await require('../portal.js')._core.officeTodo('auto_loop_' + h(a) + '_' + chicago(D.now()).day, '📵 One person was about to get more than 20 automatic messages today', 'They were stopped. Kind: ' + autoKind + '. Look at ⚙ Admin → 🛡 Security, and call the customer if something is still needed.', { kind: 'cust_missed' }); } catch (e) {} }
+        return { fake: limitOut(lk, 'daily limit to this address reached (🛡 guard)'), why: 'per-address cap', limit: true, loop: queued };
       }
     }
   } catch (e) {}
@@ -578,7 +581,7 @@ async function wall(lk, o, info){
   if (cls === 'strict' && !auto && !meta.mainFive && !meta.apptWelcome && !meta.auto && (meta.click || staffPressed())) cls = 'person';
   const kind = inCodeSend() ? 'code' : info.tag === 'manual' || cls === 'typed' || cls === 'person' ? 'typed' : isC ? 'code' : 'auto';   /* a person's "Question about the code" is not a sign-in code */
   const free = info.tag === 'manual' || code || sub, mine = addrs.filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a)); if (!mine.length) return null;
-  const byItself = !!(auto || ctxKind() || meta.mainFive || meta.apptWelcome);
+  const byItself = !!(auto || ctxKind() || meta.mainFive || meta.apptWelcome || meta.own);
   if (!free) for (const a of mine) {
     const k = wallKey(lk, o, a), win = byItself ? 86400 : 120, n = await wallHit('w:c:' + win + k, win), f = await wallHit('w:cf:' + win + k, win, 0);
     if (n - f > 1) return stop('this customer already got this exact message', h(a), 'The same message was about to go to one customer twice — the second was stopped', 'medium');
@@ -587,7 +590,7 @@ async function wall(lk, o, info){
   if (no) { try { const b = codeAls.getStore(); if (b && b.out) b.out.stopped = no; } catch (e) {} await stop('', h(addrs[0]), no === 'unreadable' ? 'A message was not sent: the count per person could not be read' : 'One person reached the daily limit of messages: the rest was not sent', 'medium'); return { fake: limitOut(lk, 'limit per person (' + no + ')'), why: 'limit per person (' + no + ')', limit: true }; }
   if (byItself && !free) {
     let S = {}; try { S = await state(); } catch (e) {}
-    if (S.outPaused) return { fake: fakeOut(lk, 'automatic sends paused by the guard (🛡 Security)'), why: 'out paused' };
+    if (S.outPaused) return stopped(lk, 'automatic sends paused by the guard (🛡 Security)', 'out paused');
     const n = await wallHit('w:ch', 3600);   /* NOTOTAL: counted, never stopped */
     if (n === out.custHour + 1) { try { await incident('busy-hour', 'cust', 'More than ' + out.custHour + ' automatic customer messages in one hour (nothing was stopped: the limit is per customer)', 'info'); } catch (e) {} }
   }
@@ -600,7 +603,8 @@ async function onDelivery(evt){
   let st; try { st = await settings(); } catch (e) { return null; }
   const n = await D.hit('ob', 3600);
   if (n > st.out.bounceHour) {
-    await setState(x => { if (x.outPaused) return undefined; x.outPaused = { at: new Date(D.now()).toISOString(), why: n + ' bounces / complaints in one hour' }; });
+    let first = false; await setState(x => { first = false; if (x.outPaused) return undefined; first = true; x.outPaused = { at: new Date(D.now()).toISOString(), why: n + ' bounces / complaints in one hour' }; });
+    if (first) { try { await require('../portal.js')._core.officeTodo('auto_stopped_' + chicago(D.now()).day, '⏸ Automatic messages to customers and subs are stopped', 'Too many e-mails came back in one hour. Customer messages wait up to 3 days, then the office gets a To-Do for each. An Admin looks at ⚙ Admin → 🛡 Security and presses Resume.', { kind: 'cust_missed' }); } catch (e) {} }   /* PERSONWALL: seen the same hour, not only in the 7 AM summary (no push, no e-mail) */
     await incident('bounce-storm', 'all', 'Bounce storm — automatic sends paused until an Admin resumes them', 'critical');
     return { paused: true };
   }

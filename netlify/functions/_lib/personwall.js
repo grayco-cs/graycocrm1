@@ -62,8 +62,8 @@ async function lists(){
   if (Object.keys(d || {}).length) CACHE = { at: Date.now(), data: d }; return d || {};
 }
 /* → { keys: every address of this person, known, sub }. extra: the pairs a sign-up form brought (not in the CRM yet) */
-async function person(addrs, data){
-  const mine = Array.from(new Set(arr(addrs).map(clean).filter(Boolean))), M = mapOf(data || await lists()), rq = MG().request(), keys = new Set(mine); let known = false, sub = false;
+async function person(addrs){
+  const mine = Array.from(new Set(arr(addrs).map(clean).filter(Boolean))), M = mapOf(await lists()), rq = MG().request(), keys = new Set(mine); let known = false, sub = false;
   mine.forEach(a => { const e = M.get(a); if (e) { known = true; sub = sub || e.sub; if (e.with.size <= LINK_MAX) e.with.forEach(b => keys.add(b)); } });
   if (rq && rq.together && mine.some(a => rq.together.indexOf(a) > -1)) rq.together.forEach(a => keys.add(a));
   return { keys: Array.from(keys), known, sub };
@@ -97,10 +97,10 @@ async function typedToday(keys, n){ const l = await Promise.all(keys.map(k => MG
 
 /* may a code go to this person now? Asked BEFORE the code is made, so a refused ask never replaces the code that still works. Takes its place in
    the counts. → { ok } | { ok: false, why: 'hour' | 'day' | 'wall' | 'unreadable' } */
-async function codeTake(addrs, data){
+async function codeTake(addrs){
   const rq = MG().request();
   try {
-    const p = await person(addrs, data); if (!p.keys.length) return { ok: false, why: 'no address' };
+    const p = await person(addrs); if (!p.keys.length) return { ok: false, why: 'no address' };
     if (rq && rq.coded && p.keys.some(k => rq.coded.indexOf(k) > -1)) return { ok: true, again: true };
     const no = await take(p.keys, [['h', CODE_HOUR, HOUR, 'hour'], ['d', CODE_DAY, DAY, 'day'], ['w', WALL_DAY, DAY, 'wall']]); if (no) return { ok: false, why: no };
     if (rq) { rq.coded = p.keys; rq.together = p.keys; rq.paid = 1; }
@@ -127,5 +127,10 @@ async function gate(kind, addrs, o){
 /* what a sender does with a stopped one: keep it "scheduled" and try again then (the next day, customer hours); never "sent", never "failed" */
 function retryAt(){ try { const CQ = require('./custquiet.js'), t = MG().D.now(), h = CQ.hour(t); return new Date(CQ.nextRelease(h < 9 ? t + 9 * 3600e3 : t)).toISOString(); } catch (e) { return new Date(Date.now() + DAY * 60e3).toISOString(); } }
 /* the answer of a text / e-mail service call → null, or { ok: false, capped: true, retryAt, error } when the limit per person stopped it (nothing left the server) */
-function capped(r){ try { return r && r.headers && s(r.headers.get('x-gc-guard')) === 'limit' ? { ok: false, capped: true, retryAt: s(r.headers.get('x-gc-retry-at')), error: SAY } : null; } catch (e) { return null; } }
-module.exports = { capped, retryAt, gate, codeTake, together, person, clean, contactsOf, mapOf, CODE_HOUR, CODE_DAY, AUTO_DAY, SUB_AUTO, WALL_DAY, SAY, _reset: () => { CACHE = { at: 0, data: null }; Object.keys(MEM).forEach(k => { delete MEM[k]; }); } };
+function capped(r){ try { return r && r.headers && s(r.headers.get('x-gc-guard')) === 'limit' ? { ok: false, capped: true, retryAt: s(r.headers.get('x-gc-retry-at')), error: s(r.headers.get('x-gc-say')) || SAY } : null; } catch (e) { return null; } }
+/* was this message meant for that job's customer? every address is on the job, or on its customer record */
+async function onJob(pid, addrs){
+  const d = await lists(), p = arr(d.projects).find(x => x && s(x.id) === s(pid)), mine = arr(addrs).map(clean); if (!s(pid) || !p || !mine.length) return false;
+  const c = arr(d.customers).find(x => x && s(x.id) && s(x.id) === s(p.customerId)), has = contactsOf(p).concat(c ? contactsOf(c) : []); return mine.every(a => a && has.indexOf(a) > -1);
+}
+module.exports = { onJob, capped, retryAt, gate, codeTake, together, person, clean, contactsOf, mapOf, CODE_HOUR, CODE_DAY, AUTO_DAY, SUB_AUTO, WALL_DAY, SAY, _reset: () => { CACHE = { at: 0, data: null }; Object.keys(MEM).forEach(k => { delete MEM[k]; }); } };

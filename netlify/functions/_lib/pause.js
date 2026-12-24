@@ -160,6 +160,12 @@ function insurerOnly(mail){
   const out = all.filter(function(a){ return !STAFF_DOMAIN.test(a.split('@')[1] || ''); });
   return out.length === 1 && addrList(mail && mail.to).indexOf(out[0]) >= 0;
 }
+/* patch PERSONWALL: an automatic customer message the limit stopped waits for the next day (_lib/custquiet.js), so it is neither lost nor "sent" */
+async function waitTurn(url, o, lk, w){
+  let h = null; try { const at = w.fake && w.fake.headers && w.fake.headers.get ? s(w.fake.headers.get('x-gc-retry-at')) : ''; h = await require('./custquiet.js').holdStopped(url, o, at); } catch (e) { h = null; }
+  if (h) await logSend(lk, o, h.ok ? (w.wait ? 'waits: automatic messages are stopped' : 'waits: daily limit reached') : 'not sent, daily limit reached', h);
+  return h;
+}
 function bodyText(opts){ const b = opts && opts.body; return typeof b === 'string' ? b : (b && typeof b.toString === 'function' && !(b instanceof ArrayBuffer) ? s(b) : ''); }
 function bodyJson(opts){ try { return JSON.parse(bodyText(opts)); } catch (e) { return null; } }
 
@@ -346,6 +352,7 @@ async function guardedFetch(raw, url, opts){
       const so = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
       let g = null; try { g = await MGo.outGuard(lk, o, { tag: safetyTag(), auto: GLo && GLo.autoOf ? GLo.autoOf() : null, staffOnly: so }); } catch (e) { g = null; }
       if (g && g.fake && g.grouped) { await logSend(lk, o, 'queued: ' + g.why, g.fake); return g.fake; }   /* patch BIDPATH SUB3: grouped = it will go (never reported as skipped) */
+      if (g && g.wait) { const hw = await waitTurn(target, o, lk, g); if (hw) return hw; }
       if (g && g.fake) { try { console.log('[mailguard] outbound skipped (' + g.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + g.why); } catch (e) {} await logSend(lk, o, g.limit ? 'not sent, daily limit reached' : 'skipped: guard (' + g.why + ')', g.fake); return g.fake; }   /* patch SVRESEND: a guard skip is a skip too (trackSkips) — never reported as sent */
     }
   }
@@ -391,6 +398,7 @@ async function guardedFetch(raw, url, opts){
     const sw = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
     wi = { tag: safetyTag(), auto: GLw && GLw.autoOf ? GLw.autoOf() : null, staffOnly: sw, meta: meta };
     let w = null; try { w = await MGw.wall(lk, o, wi); } catch (e) { w = null; }
+    if (w && (w.limit || w.wait)) { const hw = await waitTurn(target, o, lk, w); if (hw) return hw; }
     if (w && w.fake) { try { console.log('[sendwall] not sent (' + w.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + w.why); } catch (e) {} await logSend(lk, o, w.limit ? 'not sent, daily limit reached' : 'skipped: guard (' + w.why + ')', w.fake); return w.fake; }
   }
   const res = await guardAls.run(true, function(){ return SA ? SA.deliver(raw, url, opts) : raw.call(globalThis, url, opts); });

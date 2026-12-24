@@ -779,8 +779,8 @@ async function askState(typed){ try { return !(await slotTake('ah', typed, ASKS_
    and the real e-mail on the record, never by a name (_lib/personwall.js). Asked before a code is made, so a refused ask leaves the newest code
    alone. The page cannot know this count without telling a stranger that he guessed right, so its words are always "if what you typed matches".
    The office hears when the day is used up. m = who was found: { name, email, phone, sub, member } */
-async function personOk(id, m, data){
-  const r = await PW.codeTake([id.value, m.email, m.phone].concat(m.member ? [m.member.email, m.member.phone] : m.sub ? [m.sub.email, m.sub.phone] : []), data);
+async function personOk(id, m){   /* PERSONWALL: who belongs together is read by _lib/personwall.js itself (customers, jobs, leads, subs): a caller's shorter list missed a lead */
+  const r = await PW.codeTake([id.value, m.email, m.phone].concat(m.member ? [m.member.email, m.member.phone] : m.sub ? [m.sub.email, m.sub.phone] : []));
   if (!r.ok && r.why !== 'hour') officeNoMore(id, m.name || (m.sub && m.sub.name)); return r.ok;
 }
 const evenPace = require('./_lib/evenpace.js').pace;   /* patch EVENTIME: every way that sends a code answers after the same time */
@@ -798,7 +798,7 @@ async function signinStart(body, ip){
   const m = (await partnerMatch(data, id)) || (await customerMatch(data, id));
   if (st) { if (m) officeNoMore(id, m.name || (m.sub && m.sub.name)); await evenPace(t0); return say; }
   if (!m && !(await bidSiteAccount(id))) codeBlocked(id, 'someone asked for a portal code with an e-mail / phone that is not on any sub or customer', 'If it is one of our subs, add this e-mail / phone to their record in Subs (then they ask for the code again).');   /* patch CODEFIX */
-  if (m) await codeSend(id, m, ip, m.lang, data);
+  if (m) await codeSend(id, m, ip, m.lang);
   if (id.kind === 'email' && !(m && m.kind === 'customer')) {   /* patch SELFRESET: every sub / supplier account (linked or not) also gets the reset link */
     /* patch SUBRESET (owner 11/20: a sub signed up, was approved, then "password doesn't match" — and "Forgot password?" sent nothing):
        a sub portal sign-up not yet linked to a CRM sub gets no code (no portal link yet), so its bid-site password is reset instead:
@@ -810,8 +810,8 @@ async function signinStart(body, ip){
 }
 /* the 6-digit code to the person on file (who = m, found by the e-mail / mobile on their record) — "Forgot password" and, patch FIRSTCODE, the
    first sign-in with the starting password */
-async function codeSend(id, m, ip, lng, data){
-  if (!(await personOk(id, m, data))) return;   /* patches CODEDAY + PERSONWALL */
+async function codeSend(id, m, ip, lng){
+  if (!(await personOk(id, m))) return;   /* patches CODEDAY + PERSONWALL */
   {
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
     const rid = newId('C');
@@ -919,7 +919,7 @@ async function addrSignin(body, ip){
   const go = await slotTake('ad', k.id, ADDR_TRIES, ADDR_MIN), st = go ? await askState('a|' + k.id + '|' + digits(body.last4)) : 'hour', data = await crmData(true), hit = go ? await addrHit(data, k, body.last4) : null;   /* st: patch CODEDAY */
   if (hit && st === 'day') officeNoMore({ kind: 'phone', value: hit.phone, key: 'p:' + hit.phone }, s(hit.jobs[0].client));
   else if (hit && !st) await codeSend({ kind: 'phone', value: hit.phone, key: 'p:' + hit.phone },
-    { kind: 'customer', name: s(hit.jobs[0].client), email: A.emailsOf(hit.jobs[0], data.customers)[0] || '', pids: hit.jobs.map(function(p){ return s(p.id); }) }, ip, body.lang, data);
+    { kind: 'customer', name: s(hit.jobs[0].client), email: A.emailsOf(hit.jobs[0], data.customers)[0] || '', pids: hit.jobs.map(function(p){ return s(p.id); }) }, ip, body.lang);
   await addrLog({ ok: !!(hit && !st), how: 'last4, code asked', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: !go ? 'too many tries for this address' : hit ? (st ? 'no more codes this ' + st : 'code sent') : 'no match, or the portal link is off' });
   await evenPace(t0);
   return Object.assign({}, st ? NOT_SENT[st] : ADDR_SAY);
@@ -932,7 +932,7 @@ async function addrCodeStart(body, ip){
   const data = await crmData(true), jobs = A.jobsAt(liveProjects(data), k), c = A.contactOf(jobs, data.customers);
   const cid = c.phone ? { kind: 'phone', value: c.phone, key: 'p:' + c.phone } : { kind: 'email', value: c.email, key: 'e:' + c.email }; let sent = '';
   if (st) { if (jobs.length && (c.phone || c.email)) officeNoMore(cid, s(jobs[0].client)); }
-  else if (jobs.length && (c.phone || c.email) && await personOk(cid, { name: s(jobs[0].client), email: c.email, phone: c.phone }, data)) {
+  else if (jobs.length && (c.phone || c.email) && await personOk(cid, { name: s(jobs[0].client), email: c.email, phone: c.phone })) {
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'), rid = newId('C');
     await dbPost('gc_portal_code', { id: rid, purpose: 'signin', ident: ident, code_hash: hmac(rid + ':' + code), link_token: null, sub_id: null, expires_at: new Date(Date.now() + CODE_MIN * 60e3).toISOString(), tries: 0, ip: clip(ip, 60) });
     const L = MAIL.en;   /* a code the customer asked for this moment (custquiet 'reply' — like every sign-in code) */
@@ -1395,7 +1395,7 @@ async function deviceStart(event){
   const data = await crmData(false);
   const sub = await subResolve(data, l.sub_id); if (!sub) return null;
   const key = 'd:' + token;
-  if (!(await PW.codeTake([sub.email, sub.phone], data)).ok) return { ok: true, sent: false, noMore: 'day', to: maskEmail(sub.email) };   /* patch PERSONWALL: 3 an hour, 5 a day; the newest code keeps working */
+  if (!(await PW.codeTake([sub.email, sub.phone])).ok) return { ok: true, sent: false, noMore: 'day', to: maskEmail(sub.email) };   /* patch PERSONWALL: 3 an hour, 5 a day; the newest code keeps working */
   const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'), rid = newId('C');
   await dbPost('gc_portal_code', { id: rid, purpose: 'device', ident: hmac(key), code_hash: hmac(rid + ':' + code), link_token: token, sub_id: s(sub.id),
     expires_at: new Date(Date.now() + CODE_MIN * 60e3).toISOString(), tries: 0 });
