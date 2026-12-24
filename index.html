@@ -254481,8 +254481,8 @@ function peopleRec(p){
   var cur = arr(W._crm && W._crm.users), hit = cur.filter(function(u){ return u && (p.recId ? s(u.id) === s(p.recId) : low(u.email) === low(p.email)); })[0];
   if (hit) { p = Object.assign({}, p, { payType: hit.payType || p.payType, phone: hit.phone || p.phone }); try { if (W._gcHasDeparted && W._gcHasDeparted(hit.name) && W._gcRehireEmployee) W._gcRehireEmployee(hit.name); } catch (e) {} }   /* patch NEWPERSON: pay and phone on file stay; back at work */
   var next;
-  if (hit) next = cur.map(function(u){ return u === hit ? Object.assign({}, u, { departed: false, tombstoned: false }, backClean(u), stampP(u, { role: p.role, title: p.title, email: p.email }), { email: p.email }, { role: p.role, title: p.title, positionId: p.positionId, active: true, phone: u.phone || p.phone, payType: p.payType || u.payType, hireDate: u.hireDate || p.startDate }, ce) : u; });
-  else next = cur.concat([{ id: newId(), name: p.name, email: p.email, password: '', role: p.role, title: p.title, phone: p.phone, payType: p.payType, active: true, hireDate: p.startDate || today(), positionId: p.positionId, addedFrom: 'positions', canEstimate: ce.canEstimate, canEstimateAt: ce.canEstimateAt }]);
+  if (hit) next = cur.map(function(u){ return u === hit ? Object.assign({}, u, { departed: false, tombstoned: false }, backClean(u), stampP(u, { role: p.role, title: p.title, email: p.email }), { email: p.email, signInEmail: low(p.email) }, { role: p.role, title: p.title, positionId: p.positionId, active: true, phone: u.phone || p.phone, payType: p.payType || u.payType, hireDate: u.hireDate || p.startDate }, ce) : u; });
+  else next = cur.concat([{ id: newId(), name: p.name, email: p.email, signInEmail: low(p.email), password: '', role: p.role, title: p.title, phone: p.phone, payType: p.payType, active: true, hireDate: p.startDate || today(), positionId: p.positionId, addedFrom: 'positions', canEstimate: ce.canEstimate, canEstimateAt: ce.canEstimateAt }]);
   try { if (W._setUsers) W._setUsers(function(c){ c = arr(c); var h2 = c.filter(function(u){ return u && (hit ? s(u.id) === s(hit.id) : low(u.email) === low(p.email)); })[0]; var a = h2 ? c.map(function(u){ return u === h2 ? next.filter(function(x){ return low(x.email) === low(p.email); })[0] : u; }) : c.concat(next.filter(function(x){ return low(x.email) === low(p.email); })); if (W._crm) W._crm.users = a; return a; }); else if (W._crm) W._crm.users = next; } catch (e) {}
   try { if (W._gcApplySync) W._gcApplySync('users', (W._crm && W._crm.users) || next); } catch (e) {}
   return true;
@@ -266771,35 +266771,55 @@ var OT = 'gc_office_tasks';
 function saveTasks(l){ try { W.localStorage.setItem(OT, JSON.stringify(l)); } catch (e) { return; } try { if (W._gcApplySync) W._gcApplySync(OT, l); } catch (e) {} try { if (typeof W._gcOfficeTasksPush === 'function') W._gcOfficeTasksPush(); else if (typeof W._supaUpsertNow === 'function') W._supaUpsertNow(OT, JSON.stringify(l)); } catch (e) {} }
 function tasks(){ try { return arr(JSON.parse(W.localStorage.getItem(OT) || '[]')); } catch (e) { return []; } }
 function todo(u, done){
-  var key = 'endsign_' + low(u.email).replace(/[^a-z0-9]+/g, '_'), at = new Date().toISOString(), l = tasks(), by = s((W._gcMeNow || {}).name);
-  if (done) { if (l.some(function(t){ return t && s(t.id).indexOf(key) === 0 && !t.done; })) saveTasks(l.map(function(t){ return t && s(t.id).indexOf(key) === 0 && !t.done ? Object.assign({}, t, { done: true, doneAt: at, doneBy: by, updatedAt: at }) : t; })); return; }
+  var key = 'endsign_' + low(u.email || u.name).replace(/[^a-z0-9]+/g, '_'), at = new Date().toISOString(), l = tasks(), by = s((W._gcMeNow || {}).name);
+  var mine = function(t){ return t && !t.done && s(t.source) === 'leftperson' && (s(t.id).indexOf(key) === 0 || s(t.label) === '🔑 End the sign-in of ' + s(u.name)); };
+  if (done) { if (l.some(mine)) saveTasks(l.map(function(t){ return mine(t) ? Object.assign({}, t, { done: true, doneAt: at, doneBy: by, updatedAt: at }) : t; })); return; }
   var adm = arr(W._crm && W._crm.users).filter(function(x){ return W._gcPeople.isActive(x) && s(x.email) && (/^admin$/i.test(s(x.role)) || low(x.payType) === 'owner'); }), have = {};
   l.forEach(function(t){ if (t && !t.done) have[s(t.id)] = 1; });
   var add = adm.map(function(x){ return { id: key + '_' + s(x.id), label: '🔑 End the sign-in of ' + s(u.name), note: 'Marked as no longer employed, but the sign-in is still on. Admin → 🧮 Data check, or More → 👥 Team access.', addedBy: by, addedAt: at, updatedAt: at, done: false, assignee: s(x.name), assigneeEmail: low(x.email), due: today(), source: 'leftperson', link: '#onesource' }; }).filter(function(t){ return !have[t.id]; });
   if (add.length) saveTasks(l.filter(function(t){ return !(t && add.some(function(a){ return a.id === s(t.id); })); }).concat(add));
 }
-/* → { ok, error } — ok only when the server confirmed it */
-function endSign(u){
-  if (!u || !s(u.email)) return Promise.resolve({ ok: false, error: 'There is no e-mail on their record.' });
-  if (arr(W._crm && W._crm.users).some(function(x){ return low(x && x.email) === low(u.email) && W._gcPeople.isActive(x); })) return Promise.resolve({ ok: false, error: 'Somebody who works here uses the same e-mail.' });
-  return call({ action: 'remove', email: low(u.email) }).then(function(r){ var ok = !!(r && r.ok === true && r.removed === true); todo(u, ok); if (ok) { LS.list = LS.list && LS.list.filter(function(x){ return low(x.email) !== low(u.email); }); } return ok ? { ok: true } : { ok: false, error: s(r && r.error) || 'The server did not confirm it.' }; });
-}
-/* ── 🧮 Data check: marked as left, sign-in still on ── */
+/* which sign-in is whose: the link on the people record first (signInEmail, kept by + Add Employee), then the e-mail. The same name or cell is only a
+   hint for a person to look at, never taken by itself. */
 var LS = { list: null, at: 0 };
-function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
-function flags(){
-  if (!admin() || !LS.list) return []; var us = arr(W._crm && W._crm.users), P = W._gcPeople;
-  return LS.list.filter(function(x){ if (!x || x.active === false) return false; var r = us.filter(function(u){ return u && low(u.email) === low(x.email); }); return r.length > 0 && !r.some(P.isActive); }).map(function(x){
-    var u = us.filter(function(y){ return y && low(y.email) === low(x.email); })[0];
-    return { id: 'left_signin:' + low(x.email), key: 'left_' + low(x.email), sev: 'high', area: 'people', code: 'left_signin', what: s(u.name) + ' is ' + (u.departed ? 'marked as no longer employed' : 'switched off on the Employees list') + ', but the sign-in is still on.', where: { kind: 'sign-in' }, fix: { label: '🔑 End their sign-in', act: 'leftEnd', email: low(x.email), name: s(u.name) } };
+function people(){ return arr(W._crm && W._crm.users).filter(Boolean); }
+function cell(v){ var d = s(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }
+function mail(u){ return low(u && (u.signInEmail || u.email)); }
+function owners(x){ var e = low(x.email), us = people(), r = us.filter(function(u){ return low(u.signInEmail) === e; }); return r.length ? r : us.filter(function(u){ return !s(u.signInEmail) && low(u.email) === e; }); }
+function alike(u, x){
+  var c = cell(u.phone || u.cell); if (norm(u.name) && norm(u.name) === norm(x.name)) return 'name';
+  return c && (cell(x.phone) === c || people().some(function(y){ return y !== u && low(y.email) === low(x.email) && cell(y.phone || y.cell) === c; })) ? 'cell' : '';
+}
+function maybe(u){ return arr(LS.list).filter(function(x){ return x && x.active !== false && alike(u, x) && !owners(x).some(W._gcPeople.isActive); }); }
+/* → { ok, none, error } — ok only when the server took somebody off the list, or blocked the sign-in itself */
+function endSign(u, email){
+  var e = low(email) || mail(u); if (!e) return Promise.resolve({ ok: false, none: true, error: 'There is no e-mail on their record.' });
+  if (owners({ email: e }).some(W._gcPeople.isActive)) return Promise.resolve({ ok: false, error: 'Somebody who works here uses the same e-mail.' });
+  return call({ action: 'remove', email: e }).then(function(r){
+    var yes = !!(r && r.ok === true), ok = yes && (r.removed === true || r.signInBlocked === true); todo(u, ok);
+    if (ok) { LS.list = LS.list && LS.list.filter(function(x){ return low(x.email) !== e; }); return { ok: true }; }
+    return yes ? { ok: false, none: true, error: 'No sign-in with this e-mail (' + e + ').' } : { ok: false, error: s(r && r.error) || 'The server did not confirm it.' };
   });
 }
-function pullList(){
-  if (!admin() || (LS.at && Date.now() - LS.at < 120000)) return Promise.resolve(false); LS.at = Date.now(); var was = JSON.stringify(flags());
+/* ── 🧮 Data check: marked as left, sign-in still on ── */
+function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function flags(){
+  if (!admin() || !LS.list) return []; var on = W._gcPeople.isActive, out = [];
+  LS.list.forEach(function(x){
+    if (!x || x.active === false) return; var r = owners(x), sure = r.length > 0; if (r.some(on)) return;
+    if (!sure) { r = people().filter(function(u){ return alike(u, x); }); if (!r.length || r.some(on)) return; }
+    var u = r[0], how = u.departed ? 'marked as no longer employed' : 'switched off on the Employees list', e = low(x.email);
+    out.push({ id: 'left_signin:' + e, key: 'left_' + e, sev: sure ? 'high' : 'med', area: 'people', code: 'left_signin', what: sure ? s(u.name) + ' is ' + how + ', but the sign-in is still on' + (low(u.email) === e ? '.' : ' (they sign in as ' + e + ').')
+      : 'Check this one: ' + s(u.name) + ' is ' + how + ', and a sign-in with the same ' + alike(u, x) + ' is still on (' + e + ').', where: { kind: 'sign-in' }, fix: { label: sure ? '🔑 End their sign-in' : '🔑 It is theirs: end it', act: 'leftEnd', email: e, name: s(u.name) } });
+  });
+  return out;
+}
+function pullList(now){
+  if (!admin() || (!now && LS.at && Date.now() - LS.at < 120000)) return Promise.resolve(false); LS.at = Date.now(); var was = JSON.stringify(flags());
   var f = typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch;
   return Promise.resolve(f('/.netlify/functions/staff-admin?action=list')).then(function(r){ return r && r.ok ? r.json() : null; }).then(function(j){ if (j && Array.isArray(j.staff)) LS.list = j.staff; return JSON.stringify(flags()) !== was; }, function(){ LS.at = 0; return false; });
 }
-W._gcLeftCheck = { flags: flags, pull: pullList, end: function(a){ var u = arr(W._crm && W._crm.users).filter(function(y){ return y && low(y.email) === low(a.email); })[0] || { name: a.name, email: a.email }; return endSign(u); } };
+W._gcLeftCheck = { flags: flags, pull: pullList, end: function(a){ return endSign(people().filter(function(y){ return s(y.name) === s(a.name); })[0] || { name: a.name, email: a.email }, a.email); } };
 var B = 'min-height:44px;border:0;border-radius:8px;font:700 14px Inter,Arial,sans-serif;padding:0 16px;cursor:pointer;';
 W._gcLeftCard = function(box, name){
   if (!box) return; var u = person(name), P = W._gcPeople, j = jobs(u).length, l = leads(u).length, v = visits(u).length, first = s(u.name).split(' ')[0];
@@ -266817,14 +266837,25 @@ W._gcLeftCard = function(box, name){
         var n = moveVisits(u, to), w = say(nj, nl, n); c.querySelector('[data-left-work]').innerHTML = '<b>✓ ' + esc(w ? w + ' given to ' + to.name + '.' : 'Nothing was left to give.') + '</b><div style="color:#374151">Closed jobs and past visits keep ' + esc(first) + '’s name.</div>';
       }, function(){ give.disabled = sel.disabled = false; give.textContent = 'Give'; said.textContent = 'That did not work. Try again.'; });
     }; }
-  /* the same press ends the sign-in; the work above it can wait */
-  function end(){
+  /* the same press ends the sign-in; the work under it can wait */
+  function box2(head, text, btn){ sg.innerHTML = '<div style="border:1px solid #b45309;background:#fffbeb;border-radius:8px;padding:10px"><b>' + head + '</b><div style="margin-top:4px">' + text + '</div>' + btn + '</div>'; }
+  function btn(attr, label){ return '<button type="button" ' + attr + ' style="' + B + 'background:#166534;color:#fff">' + label + '</button>'; }
+  function end(email){
     sg.innerHTML = '<b>Ending their sign-in…</b>';
-    endSign(u).then(function(r){
+    endSign(u, email).then(function(r){
       if (r.ok) { sg.innerHTML = '<b>✓ Their sign-in has ended.</b><div style="color:#374151">' + esc(first) + ' cannot sign in any more. A page they still have open gets nothing new and cannot save.</div>'; return; }
-      sg.innerHTML = '<div style="border:1px solid #b45309;background:#fffbeb;border-radius:8px;padding:10px"><b>Their sign-in: not ended yet, try again.</b><div style="margin-top:4px">' + esc(r.error) + (s(u.email) ? ' A To-Do is with the admins.' : '') + '</div><div style="margin-top:8px"><button type="button" ' + (s(u.email) ? 'data-left-end' : 'data-left-list') + ' style="' + B + 'background:#166534;color:#fff">' + (s(u.email) ? 'End their sign-in' : 'Open the sign-in list') + '</button></div></div>';
-      var b = sg.querySelector('button'); b.onclick = function(){ if (s(u.email)) { b.disabled = true; end(); } else if (W._gcTeamAccess) W._gcTeamAccess(true); };
+      if (r.none) return pullList(true).then(function(){ other(r.error); });
+      box2('Their sign-in: not ended yet, try again.', esc(r.error) + ' A To-Do is with the admins.', '<div style="margin-top:8px">' + btn('data-left-end', 'End their sign-in') + '</div>');
+      sg.querySelector('button').onclick = function(){ end(email); };
     });
+  }
+  /* another e-mail signs in: the ones that look like theirs, a person picks */
+  function other(why){
+    var l = maybe(u);
+    box2('Their sign-in is not ended.', esc(why) + (l.length ? ' Is it one of these? The same name or cell:' : ' No sign-in has the same name or cell.'),
+      l.map(function(x){ return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px"><span style="flex:1 1 160px;overflow-wrap:anywhere">' + esc(x.email) + '<br><span style="color:#374151">' + esc(x.name) + '</span></span>' + btn('data-left-pick="' + esc(low(x.email)) + '"', 'End this one') + '</div>'; }).join('') + '<div style="margin-top:8px">' + btn('data-left-list', 'Open the sign-in list') + '</div>');
+    sg.querySelectorAll('[data-left-pick]').forEach(function(b){ b.onclick = function(){ end(b.getAttribute('data-left-pick')); }; });
+    sg.querySelector('[data-left-list]').onclick = function(){ if (W._gcTeamAccess) W._gcTeamAccess(true); };
   }
   end();
 };

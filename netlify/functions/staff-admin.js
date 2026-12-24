@@ -334,7 +334,7 @@ exports.handler = async function (event) {
       const u = await findAuthUser(email);
       let banned = false;
       if (u) banned = await setAuthUser(u.id, { ban_duration: '876000h' });
-      return J(200, { ok: true, email: email, removed: true, signInBlocked: banned });
+      return J(200, { ok: true, email: email, removed: !!target, signInBlocked: banned });   /* patch LEFTPERSON: "removed" only when it was on the list */
     }
 
     if (action === 'reset') {

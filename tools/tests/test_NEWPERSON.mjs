@@ -68,7 +68,7 @@ for (const p of NEW) {
   const f = await form(p); if (p.k === 'pm') { await pic(A, 'add_1_form'); ok('ADD the form with everything on it opens on the phone: More, Team access, Add a person', f.up, f); }
   if (f.up) { ok('ADD ' + p.k + ': no sideways scroll', await A.ev(() => document.documentElement.scrollWidth <= 392)); await add(); }
   const okc = await wait(() => recs(u => u.email === p.email).length === 1), a = await answer(); if (p.k === 'pm') { await A.ev(() => { const x = document.querySelector('[data-added]'); if (x) x.scrollIntoView({ block: 'center' }); }); await pic(A, 'add_2_done'); }
-  ok('ADD ' + p.k + ': one form, ' + taps + ' taps: on the list once as ' + p.role + ', and they have a sign-in', okc && recs(u => u.email === p.email)[0].role === p.role && !!STAFF[p.email] && /Demo7TempPass9xY/.test(a), { on: recs(u => u.email === p.email), signin: !!STAFF[p.email], a: a.slice(0, 200) });
+  ok('ADD ' + p.k + ': one form, ' + taps + ' taps: on the list once as ' + p.role + ', and they have a sign-in', okc && recs(u => u.email === p.email)[0].role === p.role && recs(u => u.email === p.email)[0].signInEmail === p.email && !!STAFF[p.email] && /Demo7TempPass9xY/.test(a), { on: recs(u => u.email === p.email), signin: !!STAFF[p.email], a: a.slice(0, 200) });
 }
 if (!ONLY || ONLY.test('twice')) {
   ok('ADD the sign-in can be copied, and it says what to do next', !!(await A.ev(() => document.querySelector('[data-a="copysign"]'))) && /give them a lead/.test(await answer()));
