@@ -17,7 +17,7 @@ exports.handler = async function(){
     /* patch CUST95: one held customer message, when it is its turn (9 AM–5 PM Central; the 10-minute cust-release run does the same — custquiet
        keeps at least 4.5 minutes between two) */
     try { const CQ = require('./_lib/custquiet.js'); if (!CQ.quiet() && !(await require('./_lib/automations.js').gate('cust_release'))) out.custTurn = await require('./cust-release.js')._t.customerTurn({}); } catch (e) { out.custTurn = { error: String(e && e.message || e).slice(0, 120) }; }
-    /* patch PORTALPOL: the one-time portal links for the active jobs (nothing sent) and the Jan 1, 2027 go-live (00:00 Central) — _lib/golive.js */
+    /* patch PORTALPOL: the one-time portal links for the active jobs (nothing sent) and the January 4, 2027 go-live (9:00 AM Central) — _lib/golive.js */
     try { out.golive = await require('./_lib/golive.js').tick(); } catch (e) { out.golive = { error: String(e && e.message || e).slice(0, 120) }; }
     try { console.log('[appr-ping]', JSON.stringify({ sent: (out.sent || []).length, held: (out.held || []).length, unchanged: !!out.unchanged, golive: out.golive || null })); } catch (e) {}
     return { statusCode: out.ok ? 200 : 502, headers, body: JSON.stringify(out) };
