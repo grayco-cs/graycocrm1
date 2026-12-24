@@ -36,13 +36,41 @@ async function cloudCount(key){
   return Array.isArray(v) ? C.digestList(v).n : null;
 }
 
-async function run(){
-  const now = D.now(), today = new Date(now).toISOString().slice(0, 10);
+/* patch LSDEAD (12/24: "subs: 6–50 less in the cloud" after a day of merges): a sub that was merged, archived or deleted leaves the cloud's list at once
+   and gets a delete mark; a device that reported before that still counted it. What was marked AFTER a device's report is taken off that report's count.
+   A report is only a number, so this is not exact: a record made AND deleted after the report was never in it. When its id says so (many carry the time they
+   were made) it is not taken off; else as many truly missing ones go unflagged until that device's next report. A mark later than now comes from a wrong clock:
+   it would be taken off every report until that day, so it does not count (one flag too many instead).
+   → { list: [{ at, born }, …] } */
+const AHEAD = 10 * 60e3;
+function markAt(v){ if (v && typeof v === 'object') v = v.at || v.deletedAt || ''; if (typeof v === 'string' && /^\d{12,14}$/.test(v)) v = +v; return typeof v === 'number' ? v : Date.parse(s(v)); }
+function bornAt(id){ const x = /(?:^|\D)(1[5-9]\d{11})(?:\D|$)/.exec(id); return x ? +x[1] : 0; }
+async function deadTimes(now){
+  const m = obj((await L._test.kvRead('gc_tombstones', 'gc_kv')).value), by = {};
+  Object.keys(m).forEach(k => {
+    const i = k.indexOf(':'), t = markAt(m[k]); if (i < 1 || !isFinite(t) || t > now + AHEAD) return;
+    const list = k.slice(0, i) === 'invoices' ? 'invs' : k.slice(0, i); (by[list] = by[list] || {})[k.slice(i + 1)] = { at: t, born: bornAt(k.slice(i + 1)) };
+  });
+  Object.keys(by).forEach(k => { by[k] = Object.keys(by[k]).map(id => by[k][id]); });
+  return by;
+}
+function lessDead(r, dead){
+  const at = Date.parse(s(r.at)), lists = {};
+  Object.keys(obj(r.lists)).forEach(k => { const x = r.lists[k], n = arr(dead[k === 'invoices' ? 'invs' : k]).filter(d => d.at > at && !(d.born > at)).length; lists[k] = n && x ? Object.assign({}, x, { n: Math.max(0, +x.n - n) }) : x; });
+  return Object.assign({}, r, { lists });
+}
+
+/* what the devices have and the cloud does not, now. only: just these lists. Only reads → { flags, reps, cloud, marked: were the delete marks readable } */
+async function find(now, only){
   const reps = (await L._test.kvList('gc_ls_dig_', new Date(now - 3 * 864e5).toISOString())).map(x => Object.assign({ dev: x.value.dk }, x.value));
-  const keys = {}; reps.forEach(r => Object.keys(obj(r.lists)).forEach(k => { if (/^[A-Za-z0-9_]{1,40}$/.test(k)) keys[k] = 1; }));
+  const keys = {}; reps.forEach(r => Object.keys(obj(r.lists)).forEach(k => { if (/^[A-Za-z0-9_]{1,40}$/.test(k) && (!only || only.indexOf(k) > -1)) keys[k] = 1; }));
   const cloud = {};
   for (const k of Object.keys(keys)) { const n = await cloudCount(k); if (n != null) cloud[k] = { n }; }
-  const flags = C.crossCheck(cloud, reps, { now });
+  let dead = null; try { dead = await deadTimes(now); } catch (e) { dead = null; }   /* not readable: compared as it is (a flag too many) */
+  return { flags: C.crossCheck(cloud, dead ? reps.map(r => lessDead(r, dead)) : reps, { now }), reps, cloud, marked: !!dead };
+}
+async function run(){
+  const now = D.now(), today = new Date(now).toISOString().slice(0, 10), { flags, reps, cloud } = await find(now);
   const send = [];
   await L._test.kvCas('gc_ls_state', cur => {
     const v = obj(cur); v.flagged = obj(v.flagged); send.length = 0;
@@ -63,4 +91,4 @@ exports.handler = async function(){
     return { statusCode: 200, body: JSON.stringify(Object.assign({ ok: true }, out)) };
   } catch (e) { return { statusCode: 500, body: JSON.stringify({ ok: false, error: s(e && e.message).slice(0, 120) }) }; }
 };
-exports._test = { run, cloudCount, D };
+exports._test = { run, find, cloudCount, D };
