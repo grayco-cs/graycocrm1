@@ -214243,7 +214243,7 @@ function rows(){
   var out = cl.map(function(c){ var k = s(c.updatedAt) + '|' + (byP[c.projectId] || ''), x = ROWC[c.id]; if (x && x.k === k) return x.r; var r = rowOf(c); ROWC[c.id] = { k: k, r: r }; return r; }), have = {};
   cl.forEach(function(c){ have[s(c.projectId)] = 1; });
   var pmOnly = !canMoney() && /Project Manager/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role()));
-  projects().forEach(function(p){ if (!have[p.id] && !(W._gcInsAuto && W._gcInsAuto.coveredJob(p.id)) /* patch CLAIMAUTO: its claim is there already */ && isInsJob(p) && !/closed|complete|lost|cancel/i.test(s(p.status)) && (!pmOnly || low(p.pm) === low(myName()))) out.push(rowNoClaim(p)); });
+  projects().forEach(function(p){ if (!have[p.id] && !(W._gcInsAuto && W._gcInsAuto.coveredJob(p.id)) /* patch CLAIMAUTO: its claim is there already */ && isInsJob(p) && !/closed|complete|lost|cancel/i.test(s(p.status)) && !raw.some(function(c){ return c && !c.deleted && s(c.projectId) === s(p.id); }) && (!W._gcInsVisible || W._gcInsVisible({}, p)) /* patch INSOWN: his jobs only */ && (!pmOnly || low(p.pm) === low(myName()))) out.push(rowNoClaim(p)); });
   ROWS_SIG = sig; ROWS = out; return out;
 }
 
