@@ -176661,8 +176661,8 @@ function movePhase(id, phase){
 function addNote(id, text, opt){
   opt = opt || {};
   text = s(text); if (!text) return Promise.reject(new Error('empty note'));
-  var n = { id: uid('N'), at: nowIso(), by: myName(), text: text, internal: !!opt.internal, sendTo: opt.sendTo || null };
-  return mutate(id, function(c){ c.notes = arr(c.notes).concat([n]); }).then(function(c){ if (!n.internal && opt.send) enqueue(c, 'note', n.id, text, n.sendTo, { manual: true, selfApprove: true }); return n; });   /* INSREVIEW-N: a note is prepared for the carrier only when the PM taps ✉ Send to carrier */
+  var n = { id: s(opt.id) || uid('N'), at: nowIso(), by: myName(), text: text, internal: !!opt.internal, sendTo: opt.sendTo || null };
+  return mutate(id, function(c){ c.notes = arr(c.notes).filter(function(x){ return !(opt.id && x && x.id === n.id); }).concat([n]); }).then(function(c){ if (!n.internal && opt.send) enqueue(c, 'note', n.id, text, n.sendTo, { manual: true, selfApprove: true }); return n; });   /* INSREVIEW-N: a note is prepared for the carrier only when the PM taps ✉ Send to carrier */
 }
 function addDoc(id, d){
   var doc = Object.assign({ id: uid('D'), at: nowIso(), by: myName(), kind: 'other' }, d);
@@ -297586,16 +297586,19 @@ function which(o, id, b){
 /* an e-mail to the adjuster or the program: the claim's own way (a note to the carrier, its approval, from claims@) */
 function sendCarrier(o, t){
   var x = o.x, c = x.claim, to = carriers(x).filter(function(z){ return z.mail === o.side; })[0], C = W._gcClaims; if (!to) return;
+  if (o.wait) return; o.wait = true;   /* one answer at a time: Send is off until this one has its answer, and its number was made when the box opened, not by the tap */
   o.sentAt = Date.now(); done(o); note(o, '');   /* the box is empty at once: a second tap has nothing to send */
-  C.note(c.id, t, { sendTo: null }).then(function(n){
+  C.note(c.id, t, { sendTo: null, id: 'N' + o.no }).then(function(n){
+    o.no = newCid();   /* saved: the next answer is a new one */
     var c2 = C.get(c.id), id = 'OB-' + n.id + '-email'; x.claim = c2;
     try { C.ext.enqueue(c2, 'note', n.id, t, null, { manual: true, selfApprove: true, only: ['email'], item: { to: to.mail } }); } catch (e) { warn(e); }
-    if (!arr(C.outbox()).some(function(b){ return b && b.id === id; })) { note(o, 'Your words are saved on the claim, but the e-mail did not go out.'); return; } watch(o, id, 0);
-  }, function(e){ warn(e); var ta = el(o, '#_jmText'); if (ta && !s(ta.value)) { ta.value = t; ta.dispatchEvent(new Event('input', { bubbles: true })); } note(o, 'Not saved. Try again.'); });   /* only words that are not saved come back: never twice to an adjuster */
+    if (!arr(C.outbox()).some(function(b){ return b && b.id === id; })) { free(o); note(o, 'Your words are saved on the claim, but the e-mail did not go out.'); return; } watch(o, id, 0);
+  }, function(e){ warn(e); free(o); var ta = el(o, '#_jmText'); if (ta && !s(ta.value)) { ta.value = t; ta.dispatchEvent(new Event('input', { bubbles: true })); } note(o, 'Not saved. Try again.'); });   /* only words that are not saved come back: never twice to an adjuster */
 }
 /* the line follows its e-mail (this page's own list, no cloud call): Sending, then Sent; the list is loaded once when it is out */
+function free(o){ if (!o.wait) return; o.wait = false; paintBox(o); }
 function watch(o, id, n){
-  if (!o.ov.isConnected || n > 60) return; var b = arr(W._gcClaims.outbox()).filter(function(z){ return z && z.id === id; })[0], st = s(b && b.status); repaint();
+  if (!o.ov.isConnected || n > 60) { free(o); return; } var b = arr(W._gcClaims.outbox()).filter(function(z){ return z && z.id === id; })[0], st = s(b && b.status); if (st !== 'queued' && st !== 'sending') free(o); repaint();
   if (st === 'sent') { loadClaim(o); loadN(true); return; } if (!b || st === 'approval' || st === 'denied') return; later(function(){ watch(o, id, n + 1); }, 1000);
 }
 function carOff(x){ try { var st = W._gcClaims.settings(), sy = (x.claim || {}).sync || {}; return !((st.programs || {}).email || {}).on || sy.email === false; } catch (e) { return false; } }
@@ -297675,7 +297678,7 @@ function css(){
 }
 function draft(k){ return DR[k] || (DR[k] = { way: '', to: {}, subj: '', files: [], typed: false }); }
 function shell(ov, x){
-  css(); var d = draft(x.key), o = { ov: ov, x: x, d: d, way: d.way, to: d.to, files: d.files, touched: !!d.way, tx: null, html: '', sentAt: 0 }; ov.__mo = o; OV = ov;
+  css(); var d = draft(x.key), o = { ov: ov, x: x, d: d, way: d.way, to: d.to, files: d.files, touched: !!d.way, tx: null, html: '', sentAt: 0, no: newCid(), wait: false }; ov.__mo = o; OV = ov;
   ov.classList.add('mo'); ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gc-pu-own', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Messages');
   var job = x.kind === 'job', head = { job: 'Job Messages', lead: 'Lead messages', cust: 'Messages', sub: 'Sub messages', user: 'Messages', claim: 'Claim messages' }[x.kind]; if (x.claim) head = 'All messages';
   ov.innerHTML = '<div class="mo-card"><div class="mo-hd"><div><b>💬 ' + head + '</b><small>' + esc(x.title) + (x.name && x.title.indexOf(x.name) < 0 && (x.kind !== 'job' || x.name !== 'Customer') ? ' — ' + esc(x.name) : '') + '</small></div><button type="button" id="_jmX">Close</button></div>'
@@ -297715,7 +297718,7 @@ function paintBox(o){
   el(o, '[data-mo="savemail"]').hidden = !(w === 'email' && canSave(x) && !MAILOK.test(x.mail) && MAILOK.test(s(el(o, '[data-mo-mailto]').value)));
   var ta = el(o, '#_jmText'), ph = w === 'team' ? 'Message the team…' : w === 'text' ? 'Text from the GrayCo number…' : w === 'portal' ? 'Message in the portal…' : 'E-mail from your address…'; if (ta.placeholder !== ph) ta.placeholder = ph; ta.maxLength = w === 'text' ? 560 : 4000;
   if (cr) ta.placeholder = 'E-mail to ' + (car.filter(function(z){ return z.mail === o.side; })[0] || { what: 'the carrier' }).what.toLowerCase().replace('tpa', 'the TPA') + '…';
-  var sd = el(o, '#_jmSend'), lab = GO[w]; if (sd.textContent !== lab) sd.textContent = lab; sd.disabled = !!no || !!o.ask || o.files.some(function(f){ return !f.ref; });
+  var sd = el(o, '#_jmSend'), lab = GO[w]; if (sd.textContent !== lab) sd.textContent = lab; sd.disabled = !!no || !!o.ask || (o.wait && w === 'email' && !!o.side) || o.files.some(function(f){ return !f.ref; });
   var fl = o.files.map(function(f, i){ return '<button type="button" data-mo="unfile" data-i="' + i + '" aria-label="Remove ' + esc(f.name) + '">' + (f.ref ? '📎 ' : '⏳ ') + esc(f.name) + ' ✕</button>'; }).join(''), fb = el(o, '.mo-fl'); if (fb.__h !== fl) { fb.innerHTML = fl; fb.__h = fl; }
   var ak = el(o, '.mo-ask'); ak.hidden = !o.ask; if (o.ask && ak.__h !== o.ask) { ak.__h = o.ask; ak.innerHTML = '<b>These words were for the team.</b> Send them to ' + esc(x.name) + ' instead?<div><button type="button" data-mo="ask-keep">Yes, use these words</button><button type="button" data-mo="ask-clear">No, start empty</button><button type="button" data-mo="ask-stay">Stay on Team</button></div>'; } if (!o.ask) ak.__h = '';
 }

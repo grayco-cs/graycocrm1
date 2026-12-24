@@ -26,6 +26,8 @@ ed("""(r.lead ? ' <span class="ins4-chip warn">📥 Lead</span>' : '');   /* pat
 ed("""data-a="ins4open" data-v="' + esc(r.id) + '">Open</button>' : '<button class="ins4-btn gold""",
    """data-a="ins4open" data-v="' + esc(r.id) + '">Open</button>' + """ + ROW % "window._gcMsgOne.claimBtn(r.claim, 'ins4-btn')" + """ : '<button class="ins4-btn gold""")
 ed("""aria-label="Stage of ' + esc(claimTitle(c)) + '">' + opts + '</select></label></div>';""", """aria-label="Stage of ' + esc(claimTitle(c)) + '">' + opts + '</select></label>' + """ + BTN % ", 'ins4-btn mo-lb'" + """ + '</div>';   /* patch CLAIMMSGS */""")
+ed("var n = { id: uid('N'), at: nowIso(), by: myName(), text: text, internal: !!opt.internal, sendTo: opt.sendTo || null };\n  return mutate(id, function(c){ c.notes = arr(c.notes).concat([n]); })",
+   "var n = { id: s(opt.id) || uid('N'), at: nowIso(), by: myName(), text: text, internal: !!opt.internal, sendTo: opt.sendTo || null };\n  return mutate(id, function(c){ c.notes = arr(c.notes).filter(function(x){ return !(opt.id && x && x.id === n.id); }).concat([n]); })")   # an answer's own number: tried again = the same note, not a second one
 b = open(os.path.join(here, 'msgone_block.js'), encoding='utf-8', newline='').read().strip(); head = '<script id="gc-patch-msgone">'; i = t.find(head)
 if i < 0: sys.exit('CLAIMMSGS: gc-patch-msgone not found')
 i += len(head); e = t.find('</script>', i)
