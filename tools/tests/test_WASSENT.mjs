@@ -36,6 +36,8 @@ ok(/^(sent|overdue)$/.test(x.status) && x.sentDate === D(-60) && x.due === D(-30
 await wait(9000); x = await get(A, '1041'); ok(/^(sent|overdue)$/.test(x.status) && x.sentDate === D(-60) && x.due === D(-30), '1h the page’s own checks leave it so', x);
 ok(await A.ev(() => { const o = window._gcOneSrc.core.inv, r = window._crm.invoices.find(y => y.id === '1041'); return o.balance(r) === 4800 && o.isCustomer(r); }), '1i its money counts as owed');
 
+{ const z = await A.ev(() => { const r = JSON.parse(JSON.stringify(window._crm.invoices.find(y => y.id === '1041'))); r.status = 'draft'; const old = window.__GC_MANUAL_AT__; window.__GC_MANUAL_AT__ = Date.now(); window._gcNormalizeInvoice(r); window.__GC_MANUAL_AT__ = old; return r; }); ok(z.status === 'draft' && !z.wasSent && !z.shownAt && !z.sentHow && z.draftAt, '1j a person puts it back to draft: the mark is gone, the next Send is a real one', z); }
+
 const P = await open(ADM, 'ws-phone', { mobile: true });
 console.log('2 on a phone'); await P.ev(() => window._gcOpenOneSrc()); await H.waitFor(P, () => document.querySelectorAll('[data-os-flag="was_sent"]').length > 0, null, 30000); await P.ev(() => document.querySelector('[data-os-flag="was_sent"]').scrollIntoView({ block: 'center' })); await wait(300); await shot(P, 'list_phone');
 ok(await P.ev(() => document.documentElement.scrollWidth <= innerWidth + 1), '2a nothing sticks out'); await press(P, '1042', 'It is a draft'); await wait(300); await P.ev(() => document.querySelector('[data-os-confirm] [data-os-yes]').click()); await wait(1500);

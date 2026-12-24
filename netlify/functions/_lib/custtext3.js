@@ -169,7 +169,7 @@ async function sweep(opts){
         const left = daysBetween(today, due);
         if (left !== 3 && left !== 1) continue;
         if (today < sinceDay) continue;
-        if (r.wasSent) { tally({ skipped: 'put back as sent on Data check: no automatic reminder' }); continue; }   /* patch WASSENT */
+        if (require('./wassent.js').marked(r)) { tally({ skipped: 'put back as sent on Data check: no automatic reminder' }); continue; }   /* patch WASSENT */
         /* paid status checked again right before sending (the newest CRM copy) */
         const fresh = await C.crmData(true).catch(function(){ return data; });
         const r2 = arr(fresh.invs).concat(arr(fresh.invoices)).find(function(x){ return s(x.id) === s(r.id); }) || r;

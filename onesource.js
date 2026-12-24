@@ -223,7 +223,7 @@ function wsSave(id, make, say){
 }
 /* sentHow and shownAt: the CRM makes no card and no "invoice is ready" message for it */
 function itWasSent(id, sd, du){ wsSave(id, function(r, who, now){ var n = Object.assign({}, r, { status: 'sent', sentDate: sd, due: du, dueDate: du, dueTyped: true, sentHow: 'sent before', shownBy: who, shownAt: now, wasSent: { by: who, at: now }, updatedAt: now }); delete n.draftOk; delete n.draftBy; delete n.draftAt; return n; }, 'It is marked sent again. No message went out.'); }
-function itsDraft(id){ wsSave(id, function(r, who, now){ return Object.assign({}, r, { draftOk: { by: who, at: now }, updatedAt: now }); }, 'It stays a draft.'); }
+function itsDraft(id){ wsSave(id, function(r, who, now){ var n = Object.assign({}, r, { draftOk: { by: who, at: now }, updatedAt: now }); if (n.wasSent) { delete n.wasSent; delete n.shownAt; delete n.shownBy; delete n.sentHow; } return n; }, 'It stays a draft.'); }
 /* patch NOPROOF (12/24): customer invoices marked sent with nothing on them that says a person sent, approved or handed them over (/sentproof-core.js).
    It only lists them: the office and admins see all, a PM those of his jobs; a person decides. Never "not sent": it may have gone by e-mail or on paper. */
 function noProof(p){

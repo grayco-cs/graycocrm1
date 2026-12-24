@@ -106522,6 +106522,7 @@ window._gcNormalizeInvoice = function(inv){
     }
     var _bs=before.split('|')[3], _bd=String(inv.due||inv.dueDate||'').slice(0,10);
     if(/^\d{4}-\d{2}-\d{2}/.test(_bs) && !inv.sentDate && !inv.dueTyped && _bd===ymd(plus(new Date(_bs.slice(0,10)+'T12:00:00'),window._gcInvTerm(inv).days))){ inv.due=''; inv.dueDate=''; }   /* patch INVRULE: only the date this check had counted from the sent date goes with it; one a person typed stays */
+    if(inv.wasSent){ delete inv.wasSent; delete inv.shownAt; delete inv.shownBy; if(inv.sentHow==='sent before') delete inv.sentHow; inv.draftAt=new Date().toISOString(); }   /* patch WASSENT: "It was sent" is taken back: the next Send is a real one */
     return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;
   }
 

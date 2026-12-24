@@ -30,5 +30,15 @@ window._gcFixInvoiceDates = async function(quiet){
 """)
 rep("      if(!Array.isArray(list)||!list.length) continue;\n      var changed=0;\n      list.forEach(function(inv){ if(window._gcNormalizeInvoice(inv))", "      if(!Array.isArray(list)||!list.length) continue;\n      if(i===0) list=_wsNewer(list,(window._crm&&window._crm.invoices)||null).map(function(x){ return x&&typeof x==='object'?Object.assign({},x):x; });\n      var changed=0;\n      list.forEach(function(inv){ if(window._gcNormalizeInvoice(inv))")
 rep("          try{ if(window._setInvoices) window._setInvoices(list.slice()); }catch(e){}\n          try{ if(window._supaUpsert) window._supaUpsert('invs', list); }catch(e){}\n        }\n      }\n    }\n    // and whatever", "          try{ if(window._setInvoices) window._setInvoices(function(l){ return Array.isArray(l)&&l.length?_wsNewer(l, list, true):list.slice(); }); }catch(e){}\n          try{ if(window._supaUpsert) window._supaUpsert('invs', _wsNewer(list,(window._crm&&window._crm.invoices)||null)); }catch(e){}\n        }\n      }\n    }\n    // and whatever")
+rep("""    inv.due=''; inv.dueDate='';
+    return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;
+  }
+
+  var s=window._gcInvSentDate(inv);""", """    inv.due=''; inv.dueDate='';
+    if(inv.wasSent){ delete inv.wasSent; delete inv.shownAt; delete inv.shownBy; if(inv.sentHow==='sent before') delete inv.sentHow; inv.draftAt=new Date().toISOString(); }   /* patch WASSENT: "It was sent" is taken back: the next Send is a real one */
+    return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;
+  }
+
+  var s=window._gcInvSentDate(inv);""")
 open(path, 'w', encoding='utf-8').write(t)
 print('patched')

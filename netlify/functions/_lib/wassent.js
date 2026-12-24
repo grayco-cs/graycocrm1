@@ -54,8 +54,13 @@ function rowOf(r, x){
   return { id: s(r.id), seenAt: new Date().toISOString(), traces: t.map(function(y){ return { say: y.say, at: y.at }; }), sentDate: b ? b.sentDate : f[0] || '', due: (t.find(function(y){ return y.due; }) || {}).due || day(r.dueDate || r.due) || '' };
 }
 /* put back as sent on Data check: no automatic reminder (text or e-mail) goes for it until a person sent one after that ("Send payment reminder") */
+/* the mark counts until a person puts it back to draft or sends it again: then it is an invoice like any other */
+function marked(r){
+  const w = r && r.wasSent; if (!w || isDraft(r)) return false; const t = Date.parse(s(w.at)) || 0, later = function(v){ return Date.parse(s(v)) > t; };
+  return !(later((r.sendPress || {}).at) || later(r.draftAt) || later(r._approvedAt) || arr(r.sendLog).some(function(x){ return later(x.at); }));
+}
 function noRemind(r, cards){
-  const w = r && r.wasSent; if (!w) return false; const t = Date.parse(s(w.at)) || 0;
+  if (!marked(r)) return false; const t = Date.parse(s(r.wasSent.at)) || 0;
   return !arr(cards).some(function(c){ return /^(payment|final)_reminder$/.test(s(c.kind)) && s((c.meta || {}).invoiceId) === s(r.id) && low(c.status) === 'sent' && Date.parse(s(c.sentAt)) > t; });
 }
 async function nights(C){
@@ -81,7 +86,14 @@ async function look(C){
   const cur = await C.kvListRead(WAS), all = await nights(C); if (!cur || !all) return { ok: false, error: 'The backups could not be read.' };
   const read = arr1(split(cur.list).st.read), b = all.find(function(x){ return read.indexOf(s(x.id)) < 0; }); if (!b) return { ok: true, left: 0, found: 0 };
   const r = await fetch(C.sbUrl() + '/rest/v1/gc_backups?select=snapshot&id=eq.' + Number(b.id), { headers: C.H() }), rows = r.ok ? await r.json() : null, snap = parse(rows && rows[0] && rows[0].snapshot);
-  if (!Array.isArray(snap)) return { ok: false, error: 'That backup could not be read.' };
+  if (!Array.isArray(snap)) {   /* one bad night never stops the older ones: a broken copy is passed over at once, one that did not come after the third try */
+    const w = await C.kvListUpdate(WAS, function(l){
+      const S = split(l), rd = arr1(S.st.read), bad = Object.assign({}, S.st.bad), id = s(b.id), n = (Number(bad[id]) || 0) + 1; if (r.ok || n >= 3) { if (rd.indexOf(id) < 0) rd.push(id); delete bad[id]; } else bad[id] = n;
+      return { list: [{ id: '_nights', read: rd.slice(-90), bad: bad }].concat(Object.keys(S.by).map(function(k){ return S.by[k]; })), check: function(l2){ const z = split(l2).st; return arr1(z.read).indexOf(id) >= 0 || Number((z.bad || {})[id]) >= n; }, result: rd.indexOf(id) >= 0 };
+    });
+    if (!w || !w.ok || !w.result) return { ok: false, error: 'That backup could not be read.' };
+    return { ok: true, night: s(b.taken_at), found: 0, skipped: true, left: all.filter(function(x){ return read.concat([s(b.id)]).indexOf(s(x.id)) < 0; }).length };
+  }
   const by = {}; snap.forEach(function(x){ if (x && /^(invs|invoices)(__|$)/.test(s(x.key))) by[s(x.key)] = x; });
   const hits = {}; ['invs', 'invoices'].forEach(function(k){
     let l = arr(parse(by[k] && by[k].value)); const m = parse(by[k + '__manifest'] && by[k + '__manifest'].value);
@@ -91,7 +103,7 @@ async function look(C){
   const w = await C.kvListUpdate(WAS, function(l){
     const S = split(l), rd = arr1(S.st.read); if (rd.indexOf(s(b.id)) < 0) rd.push(s(b.id));
     Object.keys(hits).forEach(function(k){ if (!S.by[k] || !(Date.parse(S.by[k].at) >= Date.parse(hits[k].at))) S.by[k] = hits[k]; });
-    return { list: [{ id: '_nights', read: rd.slice(-90) }].concat(Object.keys(S.by).map(function(k){ return S.by[k]; })), check: function(l2){ return arr1(split(l2).st.read).indexOf(s(b.id)) >= 0; } };
+    return { list: [{ id: '_nights', read: rd.slice(-90), bad: S.st.bad || {} }].concat(Object.keys(S.by).map(function(k){ return S.by[k]; })), check: function(l2){ return arr1(split(l2).st.read).indexOf(s(b.id)) >= 0; } };
   });
   if (!w || !w.ok) return { ok: false, error: 'Not saved, try again.' };
   return { ok: true, night: s(b.taken_at), found: Object.keys(hits).length, left: all.filter(function(x){ return read.concat([s(b.id)]).indexOf(s(x.id)) < 0; }).length };
@@ -101,4 +113,4 @@ async function staff(C, body, who){
   if (s(body.op) === 'look') return { status: 200, out: await look(C) };
   return { status: 200, out: await list(C) };
 }
-module.exports = { noRemind: noRemind, staff: staff, list: list, look: look, traces: traces, rowOf: rowOf, isDraft: isDraft, WAS: WAS };
+module.exports = { marked: marked, noRemind: noRemind, staff: staff, list: list, look: look, traces: traces, rowOf: rowOf, isDraft: isDraft, WAS: WAS };
