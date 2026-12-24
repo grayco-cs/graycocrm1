@@ -314,7 +314,7 @@ console.log('C1. server: the to-sign counts, the job switcher, the push on a new
   W.put('gc_sign_requests', reqs); W.resetCaches();
   ok((await PS.toSignCounts([S.pid]))[S.pid] === n0, 'a signed paper is not counted');
   ok(JSON.stringify(await PS.toSignCounts(['NOPE123'])) === '{"NOPE123":0}', 'a job that is not in the CRM → 0');
-  const sin = await W.handlerCall('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample' });
+  const sin = await W.firstSignin(S.customer.email, 'Sample');   /* patch FIRSTCODE: + the e-mailed 6-digit code */
   if (sin.data.session) { const np = await W.handlerCall('portal-access', { action: 'c-password', password: 'Sample-Own-77' }, { 'x-portal-session': sin.data.session }); if (np.data && np.data.session) sin.data.session = np.data.session; }   /* the starter password: their own first */
   const cj = sin.data.session ? (await W.handlerCall('portal-access', { action: 'c-jobs' }, { 'x-portal-session': sin.data.session })).data : {};
   const j = (cj.jobs || []).find(x => x.id === S.pid);

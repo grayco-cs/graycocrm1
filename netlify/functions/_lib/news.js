@@ -143,6 +143,7 @@ async function sendNews(o){
   if (o.text) body.text = String(o.text) + '\n\n--\nYou’re receiving GrayCo news because you’re a GrayCo customer. Unsubscribe: ' + unsubUrl(to) + '\nGrayCo Construction Services · ' + ADDR() + ' · ' + PHONE;
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const nb = require('./newcust.js').stopped(r); if (nb) return { ok: true, skipped: 'a customer from before January 4 (portal only)' };   /* patch NEWONLY: not sent, not tried again */
     return { ok: r.ok, status: r.status };
   } catch (e) { return { ok: false, error: 'no answer' }; }
 }

@@ -26,7 +26,6 @@ const NEUTRAL = 'If that e-mail is on the team, a reset link is on its way. It c
 const KV_KEY = 'gc_pwreset_limits';
 const HOUR = 3600e3;
 const LIMIT_EMAIL = 3, LIMIT_IP = 10;
-const MIN_MS = 900;   /* every answer takes about as long, sent or not */
 
 function s(v){ return v == null ? '' : String(v); }
 function hdr(event, name){
@@ -161,8 +160,7 @@ exports.handler = async function (event) {
   let res = 'done';
   try { res = await handle(Object.assign({}, event, { __body: body })); } catch (e) { console.log('[password-reset] error: ' + s(e && e.message).slice(0, 200)); }
   if (res === 'bad') return { statusCode: 400, headers, body: JSON.stringify({ error: 'Enter your work e-mail address.' }) };
-  const left = (exports._minMs == null ? MIN_MS : exports._minMs) - (Date.now() - t0);
-  if (left > 0) await wait(left + Math.floor(Math.random() * 200));
+  if (exports._minMs == null) await require('./_lib/evenpace.js').pace(t0); else await wait(Math.max(0, exports._minMs - (Date.now() - t0)));   /* patch EVENTIME: every answer takes the same time, sent or not */
   return { statusCode: 200, headers, body: JSON.stringify({ ok: true, message: NEUTRAL }) };
 };
 exports._test = { NEUTRAL, hk, mem, crmUrl, LIMIT_EMAIL, LIMIT_IP };

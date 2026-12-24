@@ -169,7 +169,7 @@ let card1 = null;
   const pw = await pas(si.b.session, 'c-password', { password: 'Spouse-Pass-1' });
   const pl = await pa('signin-password', { email: NEW1, password: 'Spouse-Pass-1' });
   const st1 = await pa('signin-password', { email: NEW1, password: 'Jordan' });
-  ok('3 … and can pick their own password (the job customer\'s first-name starter is not theirs)', pw.st === 200 && pl.st === 200 && pl.b.kind === 'customer' && st1.st === 401, { pw, pl, st1 });
+  ok('3 … and can pick their own password (the job customer\'s first-name starter is not theirs)', pw.st === 200 && pl.st === 200 && pl.b.kind === 'customer' && !st1.b.session, { pw, pl, st1 });
 }
 
 /* ═══ 4. "Not this job" → another job (office) · ✖ Deny ═══ */
