@@ -11,6 +11,7 @@
 //     "Send to carrier" → a PM card; a supplement → PM only; a claim paper → portal e-sign request (refId <paper>_<claim>) + "Print
 //     instead"; the carrier tag says the homeowner sees it; the margin line says 40 % / alert 30 %; no dialogs, no page errors.
 // Usage: NODE_PATH=/opt/node22/lib/node_modules node tools/tests/test_INSREVIEW.mjs <dir with index.html>   (INSREVIEW_SHOTS=<dir>)
+import { crmReady } from './lib/crmready.mjs';   // the CRM loads a second time after a first sign-in on a slow computer
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { createRequire } from 'module'; import { pathToFileURL, fileURLToPath } from 'url'; import { execFileSync } from 'child_process';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '..', '..');
@@ -140,7 +141,7 @@ const errs = []; let A;
 try {
   A = await computer('wjohnson@grayco-cs.com', { build: BUILD });
   A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
-  await signIn(A, 'wjohnson@grayco-cs.com', 15000);
+  await signIn(A, 'wjohnson@grayco-cs.com', 15000); await crmReady(A);
   await waitFor(A, () => !!window._gcClaims && window._gcClaims.list().length >= 1 && !!window._gcPortalESign, null, 60000);
   await sleep(3000);
   await A.ev(() => { let n = 0; window._gcStoreFile = (f, o) => Promise.resolve({ ref: 'sb:crm-files/' + String(++n).padStart(64, 'a') + '.pdf', name: f.name }); });

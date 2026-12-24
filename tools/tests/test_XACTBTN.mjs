@@ -11,6 +11,7 @@
 //   · Mitigation role (staff): the MICA pair shows, no link editor, saveLinks refused. Project Manager: no buttons at all.
 //   · Role rule unit check; no dialogs (alert / confirm / prompt), no page errors, nothing posted to integrations.
 // Usage: node test_XACTBTN.mjs <dir with index.html>   (XACTBTN_SHOTS=<dir> → screenshots at deviceScaleFactor 2)
+import { crmReady } from './lib/crmready.mjs';   // the CRM loads a second time after a first sign-in on a slow computer
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
@@ -59,7 +60,7 @@ try {
   /* ═══ 1. ADMIN ═══ */
   const A = await computer('wjohnson@grayco-cs.com', { build: BUILD }); OPEN.push(A);
   A.page().on('pageerror', e => errs.push('A ' + String(e.message).slice(0, 200))); A.page().on('console', m => { if (/XACTBTN/.test(m.text())) console.log('    [console] ' + m.text().slice(0, 300)); });
-  await signIn(A, 'wjohnson@grayco-cs.com', 15000);
+  await signIn(A, 'wjohnson@grayco-cs.com', 15000); await crmReady(A);
   await waitFor(A, () => !!window._gcXactBtn && !!window._gcClaims && window._gcClaims.list().length >= 2, null, 45000);
   await sleep(4000); await fullCrm(A); await sleep(600); await setup(A);
   const unit = await A.ev(() => ['Admin', 'Insurance', 'Mitigation', 'Mitigation PM', 'Mitigation Technician', 'Estimator', 'Senior Estimator', 'Project Manager', 'Office', 'Field Supervisor', 'Superintendent', ''].map(r => r + ':' + window._gcXactBtn.roleAllowed(r, '')).concat(['PM+est:' + window._gcXactBtn.roleAllowed('Project Manager', 'Estimator')]));
@@ -177,7 +178,7 @@ try {
   cset('users', USERS('Mitigation PM'));
   const B = await computer('sbiffle@grayco-cs.com', { build: BUILD }); OPEN.push(B);
   B.page().on('pageerror', e => errs.push('B ' + String(e.message).slice(0, 200)));
-  await signIn(B, 'sbiffle@grayco-cs.com', 15000);
+  await signIn(B, 'sbiffle@grayco-cs.com', 15000); await crmReady(B);
   await waitFor(B, () => !!window._gcXactBtn && !!window._gcClaims && window._gcClaims.list().length >= 2, null, 45000);
   await sleep(6000); await fullCrm(B); await sleep(800);
   await B.ev(() => window._setView('mitigation'));
@@ -190,7 +191,7 @@ try {
   /* ═══ 3. PROJECT MANAGER — no buttons ═══ */
   const C = await computer('pm@grayco-cs.com', { build: BUILD }); OPEN.push(C);
   C.page().on('pageerror', e => errs.push('C ' + String(e.message).slice(0, 200)));
-  await signIn(C, 'pm@grayco-cs.com', 15000);
+  await signIn(C, 'pm@grayco-cs.com', 15000); await crmReady(C);
   await waitFor(C, () => !!window._gcXactBtn && !!window._gcClaims && window._gcClaims.list().length >= 2, null, 45000);
   await sleep(6000); await fullCrm(C); await sleep(800);
   await C.ev(() => window._setView('insurance')); await sleep(2500);
