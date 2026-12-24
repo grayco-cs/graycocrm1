@@ -748,7 +748,8 @@ function docSig(d){ return [d.id, d.name || '', d.size || 0, d.uploaded || '', d
 function learnDocs(list){ arr(list).forEach(function(d){ if (d && d.id) CLOUDDOC[s(d.id)] = docSig(d); }); }
 W._gcDocCloudSame = function(d){ var ok = !!(d && d.id && CLOUDDOC[s(d.id)] && CLOUDDOC[s(d.id)] === docSig(d)); if (ok) UH.docKnown++; return ok; };
 function unwrapList(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } } if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; return Array.isArray(v) ? v : null; }
-function learn(key, value){
+function skChanged(key){ try { if (W._gcXactIn && W._gcXactIn.changed) W._gcXactIn.changed(key); } catch (e) {} }   /* patch XACTSKETCH: a file in the Files that may be an estimate or a sketch */
+function learn(key, value){ skChanged(key);
   if (!key || NOSKIP.test(key)) return;
   try { KNOWN[key] = hashOf(value); UH.learned++; } catch (e) {}
   if (/^projectDocs(__chunk\d+)?$/.test(key)) { try { learnDocs(unwrapList(value)); } catch (e) {} }
@@ -779,7 +780,7 @@ W._gcUpHash = { stats: function(){ return Object.assign({ known: Object.keys(KNO
       UH.sent += send.length;
       return below.call(self, input, init2).then(function(res){
         /* learned only from the database's own answer (a page-made "ok" — a held or blocked upload — teaches nothing); documents are learned from reads only */
-        try { if (res && res.ok && res.type !== 'default') send.forEach(function(r, i){ if (hs[i] && r && r.key) KNOWN[s(r.key)] = hs[i]; }); else send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); } catch (e) {}
+        try { if (res && res.ok && res.type !== 'default') send.forEach(function(r, i){ if (r && r.key) skChanged(r.key); if (hs[i] && r && r.key) KNOWN[s(r.key)] = hs[i]; }); else send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); } catch (e) {}
         return res;
       }, function(e){ send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); throw e; });
     }

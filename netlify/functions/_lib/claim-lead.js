@@ -126,6 +126,15 @@ function assigneeFor(settings, team, users, staff){
   return { name: '', email: '', source: '', why: NO_CLAIM_SET };
 }
 
+/* owner 12/24: a new claim from claims@ is given at once to the person who holds the Insurance Project Manager position. Leads ⚙ can say "admins
+   decide". Nobody holds it, or two do and none is picked there → null: the admins decide, with the suggestion as before. */
+async function giveNow(env, settings){
+  const set = (settings && settings.claimsTo) || {}; if (s(set.mode) === 'admins' || !env.holders) return null;
+  let l = []; try { l = arr(await env.holders()).filter(h => h && EMAIL.test(low(h.email))); } catch (e) { return null; }
+  const picked = l.filter(h => low(h.email) === low(set.email)); if (picked.length) l = picked; else if (EMAIL.test(low(set.email))) return null;   /* an admin picked somebody who does not hold it: a suggestion, not a rule */
+  return l.length === 1 ? { name: s(l[0].name) || low(l[0].email), email: low(l[0].email) } : null;
+}
+
 /* ── 5. the same claim never makes two leads (claim #, phone, address) ── */
 function findDup(items, c){
   const cn = alnum(c.claimNumber), ph = phone10(c.phone), st = street(c.address);
@@ -168,7 +177,7 @@ async function newClaimLead(env, inp){
     return { made: false, duplicate: true, id: dup.id, why: 'already a lead (same ' + dup.by + ')' };
   }
   const settings = await L.kvGet(L.KV_SET), team = await env.kv('gc_team_settings'), users = await env.kv('users'), staff = env.staff ? await env.staff() : [];
-  const who = assigneeFor(settings, team, users, staff);
+  const now1 = await giveNow(env, settings), who = now1 ? { name: now1.name, email: now1.email, source: 'position', why: 'the Insurance Project Manager position' } : assigneeFor(settings, team, users, staff);
   const files = arr(inp.files).filter(f => f && f.ref).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, hash: s(f.ref).replace(/^.*\//, '').replace(/\.[^.]+$/, ''), kind: f.kind || 'claim-doc', at }));
   const sid = 'claims@|' + (alnum(c.claimNumber).length >= 5 ? 'cn:' + alnum(c.claimNumber) : phone10(c.phone).length === 10 ? 'ph:' + phone10(c.phone) : street(loc.address).length >= 8 ? 'ad:' + street(loc.address) : 'mail:' + s(mail.id || mail.subject + mail.date));
   const notes = ['Insurance claim — new ' + (nw.kind || 'assignment').replace(/_/g, ' ') + ' from claims@grayco-cs.com, ' + at.slice(0, 16).replace('T', ' ') + ' UTC (' + nw.why + ').'];
@@ -180,19 +189,20 @@ async function newClaimLead(env, inp){
   if (s(facts.adjuster_name) || s(facts.adjuster_phone) || s(facts.adjuster_email)) notes.push('Adjuster: ' + [facts.adjuster_name, facts.adjuster_phone, facts.adjuster_email].map(s).filter(Boolean).join(' · '));
   notes.push('From: ' + (mail.from.name ? mail.from.name + ' ' : '') + '<' + mail.from.email + '> — "' + clip(mail.subject, 120) + '"');
   if (files.length) notes.push(files.length + ' attachment' + (files.length > 1 ? 's' : '') + ' kept on the lead.');
-  notes.push(who.email ? 'Suggested: ' + who.name + ' (' + who.why + ') — an Owner assigns it.' : NO_CLAIM_SET + ' — until then an admin assigns this lead.');
+  notes.push(now1 ? 'Given to ' + who.name + ' (Insurance Project Manager) by the claims@ rule. An admin can move it.' : who.email ? 'Suggested: ' + who.name + ' (' + who.why + ') — an Owner assigns it.' : NO_CLAIM_SET + ' — until then an admin assigns this lead.');
   const f = { type: 'storm', name: c.name, email: c.email, phone: c.phone, address: loc.address, city: loc.city, state: loc.state, zip: loc.zip,
     message: clip(s(facts.summary) || s(mail.text), 600), service: c.lossType, carrier: c.carrier || c.tpa, claimNumber: c.claimNumber, damageDate: c.dateOfLoss, claimFiled: 'Yes', company: '' };
   const where = s(loc.address).split(',')[0] || loc.city;
   const patch = { origin: 'claims', sourceKind: 'claims-email', websiteLead: false, websiteForm: '', type: 'insurance', isInsurance: true,
     claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss,
     files, emails: [emailRow], emailIds: s(mail.id) ? [mail.id] : [], claimInboxId: inp.inboxId };
-  if (who.email) Object.assign(patch, { hold: require('./leadsadm.js').suggestion({ field: 'pm', name: who.name, email: who.email, label: 'Insurance claims', k: 'insurance' }, Date.now(), s(who.why) || 'claims@ e-mail'), leadRole: 'insurance' });   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
+  if (now1) { const f1 = require('./roleassign.js').fields({}, 'clm', now1, Date.now()); delete f1.notes; Object.assign(patch, f1, { leadRole: 'insurance' }); }
+  else if (who.email) Object.assign(patch, { hold: require('./leadsadm.js').suggestion({ field: 'pm', name: who.name, email: who.email, label: 'Insurance claims', k: 'insurance' }, Date.now(), s(who.why) || 'claims@ e-mail'), leadRole: 'insurance' });   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
   const r = await WI.fileLead(f, { sid, source: 'Claims e-mail (claims@)', how: 'from an e-mail to claims@grayco-cs.com', formLabel: 'Insurance claim', notes: notes.slice(1).concat([]),
     title: ['Insurance claim', c.name, where, c.claimNumber ? '#' + c.claimNumber : ''].filter(Boolean).join(' — '), patch,
-    leadExtra: { unassigned: true, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '' }, customer: null });
+    leadExtra: { unassigned: !now1, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '' }, customer: null });
   let alerts = null;
   if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await WI.alertLead(r.rec); } catch (e) { alerts = { error: s(e && e.message) }; } }
-  return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts };
+  return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source, now: !!now1 } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts };
 }
-module.exports = { looksNew, insuredFacts, splitAddress, existingJob, assigneeFor, findDup, newClaimLead, people, titleCandidates, NO_CLAIM_SET, KINDS };
+module.exports = { looksNew, insuredFacts, splitAddress, existingJob, assigneeFor, giveNow, findDup, newClaimLead, people, titleCandidates, NO_CLAIM_SET, KINDS };

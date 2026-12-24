@@ -6985,7 +6985,7 @@ function rewrite(u){
   var q = qs(u); if (!q || /(?:^|&)key=eq\./.test(q)) return u;
   var sel = selOf(q); if (!/\bvalue\b/.test(sel) || !/\bupdated_at\b/.test(sel)) return u;
   var add = '&key=not.like.projectDocs__*&key=not.like.estimates__chunk*';   /* old chunk generations: never in a bulk read */
-  if (!/(?:^|&)key=/.test(q)) add += '&key=not.like.gc_activity_*&key=not.like.gc_problem_*';   /* patch TEAMACTIVITY: the activity log / problem reports — only the admin screens read them */
+  if (!/(?:^|&)key=/.test(q)) add += '&key=not.like.gc_activity_*&key=not.like.gc_problem_*&key=not.like.gc_skm_*' /* patch XACTSKETCH */;   /* patch TEAMACTIVITY: the activity log / problem reports — only the admin screens read them */
   var pend = HEAVY.filter(function(k){ return !H.allowed[k]; });
   if (!H.allowed.estimates) pend = pend.concat(['estimates__manifest']);      /* the start-up manifest scan: not before the estimates load */
   if (pend.length) add += '&key=not.in.(' + pend.map(function(k){ return '%22' + k + '%22'; }).join(',') + ')';
@@ -11601,7 +11601,7 @@ var MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'ima
   json: 'application/json', rtf: 'application/rtf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip', mp4: 'video/mp4', mov: 'video/quicktime',
-  mp3: 'audio/mpeg', m4a: 'audio/mp4', eml: 'message/rfc822', msg: 'application/vnd.ms-outlook', bin: 'application/octet-stream' };
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', eml: 'message/rfc822', msg: 'application/vnd.ms-outlook', bin: 'application/octet-stream', dxf: 'application/octet-stream', esx: 'application/octet-stream', skx: 'application/octet-stream', sfz: 'application/octet-stream' /* patch XACTSKETCH */ };
 function nameExt(name){ var m = /\.([a-z0-9]{1,5})$/i.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; }
 function sniff(b){
   if (!b || b.length < 4) return '';
@@ -140883,7 +140883,7 @@ function paintButton(t, page){
 
 var css = D.createElement('style'); css.id = '_gcNavCSS';
 css.textContent =
-  '#_gcNavBk{position:fixed;left:10px;top:calc(8px + env(safe-area-inset-top,0px));height:44px;min-width:88px;padding:0 16px 0 12px;border-radius:22px;border:1px solid rgba(255,255,255,.25);background:#0f2440;color:#fff;font:800 15px Inter,-apple-system,sans-serif;display:none;align-items:center;gap:6px;box-shadow:0 4px 16px rgba(0,0,0,.45);cursor:pointer;-webkit-tap-highlight-color:transparent}' +
+  '#_gcNavBk{position:fixed;left:10px;top:calc(8px + env(safe-area-inset-top,0px));height:44px;min-width:88px;padding:0 16px 0 12px;border-radius:22px;border:1px solid #94a3b8;background:#fff;color:#1e293b;font:800 15px Inter,-apple-system,sans-serif;display:none;align-items:center;gap:6px;box-shadow:0 2px 10px rgba(0,0,0,.22);cursor:pointer;-webkit-tap-highlight-color:transparent}' +
   '[data-gcnav-pad]{padding-top:calc(60px + env(safe-area-inset-top,0px))!important}' +
   /* while a screen is open, the field header bar and the Desk View pill step aside (they covered "‹ Jobs" and sheets\' ✕) */
   'html._gcNavLayer #_gcAppHead{display:none!important}' +
@@ -170000,7 +170000,7 @@ function mitPm(){ var l = byRole(/mitigation/i), m = l.filter(function(u){ retur
 function envLead(){ var u = byRole(/environment/i)[0]; return u ? { name: nm(u), email: low(u.email) } : null; }
 /* patch BIDSITE3: by ROLE, never by name — the Insurance Restoration Manager role, and Owner 1 / Owner 2 (Admin settings → 👥 Team roles,
    the server's _lib/owners.js; not picked → an admin whose Employee title says Owner 1 / Owner 2; else not set — never guessed) */
-function irm(){ var u = byRole(/insurance\s+restoration\s+manager/i)[0]; return u ? { name: nm(u), email: low(u.email) } : null; }
+function irm(){ var u = users().filter(function(x){ return s(x.position) === 'insurance_pm' || /^insurance$/i.test(s(x.role)); })[0] || byRole(/insurance\s+(restoration|project)\s+manager/i)[0];   /* patch INSTITLE: whoever holds the position */ return u ? { name: nm(u), email: low(u.email) } : null; }
 var OWNC = { list: null, at: 0 };
 function owner(n){
   if (!OWNC.at || Date.now() - OWNC.at > 60000) { OWNC.at = Date.now(); try { if (W._gcLsaPm && W._gcLsaPm.owners && W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin())   /* FIELDALL: the server answers admins only */ W._gcLsaPm.owners().then(function(o){ if (o && arr(o.owners).length) OWNC.list = arr(o.owners); }, function(){}); } catch (e) {} }
@@ -170015,10 +170015,10 @@ function routes(){
   var o1 = owner(1), o2 = owner(2), ir = irm();
   return {
     emergency: { rule: 'on call = the Mitigation PM (after hours the main line forwards to them); backup Owner 1', who: mitPm() || o1 },
-    mit: { rule: 'the Insurance Restoration Manager (role); nobody has it yet → Owner 1', who: ir || o1 },
+    mit: { rule: 'the Insurance Project Manager (position); nobody has it yet → Owner 1', who: ir || o1 },
     env: { rule: 'the Environmental lead (the environmental role), else Owner 1', who: envLead() || o1 },
     res: { rule: 'the PM by the default rules (Senior PM)', who: seniorPm() },
-    ins: { rule: 'the Insurance Restoration Manager (role), else the Senior Insurance PM, else Owner 1', who: ir || holder('insurance') || o1 },
+    ins: { rule: 'the Insurance Project Manager (position), else the Senior Insurance PM, else Owner 1', who: ir || holder('insurance') || o1 },
     legal: { rule: 'Owner 2, then Owner 1', who: o2 || o1 },
     media: { rule: 'Owner 1', who: o1 },
     adjuster: { rule: 'the job\'s PM; no job or no PM → Owner 2', who: o2, pre: 'the job\'s PM, else ' },
@@ -170112,10 +170112,10 @@ var DEF_SCRIPT = {
   ],
   routing: [
     ['emergency', '🚨 Emergency now (water coming in, fire / smoke, tree on the house, sewage)', 'On call = the Mitigation PM — call them now (after hours the main line forwards to them); no answer: Owner 1. Then log the lead as Emergency'],
-    ['mit', '💧 Water, fire, smoke, storm or mold damage', 'The Insurance Restoration Manager — until someone has that role: Owner 1'],
+    ['mit', '💧 Water, fire, smoke, storm or mold damage', 'The Insurance Project Manager; until someone has that position: Owner 1'],
     ['env', '☢️ Asbestos, lead paint, air quality testing', 'The Environmental lead'],
     ['res', '🏠 Construction — residential (kitchens, baths, additions, whole-home, new homes)', 'The PM by the default rules'],
-    ['ins', '🛡 Insurance repair (rebuild after a claim)', 'The Insurance Restoration Manager (else the Senior Insurance PM)'],
+    ['ins', '🛡 Insurance repair (rebuild after a claim)', 'The Insurance Project Manager (else the Senior Insurance PM)'],
     ['roof', '🏠 Roofing', 'The Senior Roofing PM'],
     ['com', '🏢 Commercial / tenant build-outs (all sizes)', 'The PM by the default rules'],
     ['lsa', '📍 Called from the Google LSA ad', 'The Default PM for Google LSA leads (Owner 2 by default)'],
@@ -175425,7 +175425,7 @@ function mergeById(a, b){
   });
   return order.map(function(k){ return by[k]; });
 }
-var SUBLISTS = ['notes', 'estimates', 'payments', 'docs', 'moisture', 'phaseHistory', 'tasks', 'compares', 'supplements', 'rooms', 'atmos', 'equipment', 'contents', 'photosReq'];
+var SUBLISTS = ['notes', 'estimates', 'payments', 'docs', 'moisture', 'phaseHistory', 'tasks', 'compares', 'supplements', 'rooms', 'atmos', 'equipment', 'contents', 'photosReq', 'estIn' /* patch XACTIN: came by e-mail, waits for "Looks right" */, 'sketches' /* patch XACTSKETCH */];
 /* a claim edited on two devices: the newer claim's fields win, the lists inside are UNIONED */
 function mergeClaim(a, b){
   if (!a) return b; if (!b) return a;
@@ -175454,7 +175454,7 @@ function normLine(x, i){
   return { id: s(x.id) || ('L' + (i + 1)), line: s(x.line || x.lineNum || x.line_number || (i + 1)), room: s(x.room || x.group || x.area) || 'General',
     cat: s(x.cat || x.category).toUpperCase(), sel: s(x.sel || x.selector).toUpperCase(), act: s(x.act || x.action), desc: s(x.desc || x.description),
     qty: r2(qty), unit: s(x.unit || x.uom).toUpperCase(), unitPrice: r2(unitPrice), tax: r2(tax), op: r2(op), rcv: r2(rcv), dep: r2(dep), acv: r2(acv),
-    recoverable: x.recoverable !== false && !/non.?rec/i.test(s(x.depType || x.dep_type)) };
+    recoverable: x.recoverable !== false && !/non.?rec/i.test(s(x.depType || x.dep_type)), page: num(x.page) || undefined /* patch XACTIN */ };
 }
 function sumBy(lines, k){ return r2(lines.reduce(function(t, l){ return t + num(l[k]); }, 0)); }
 function normEstimate(raw, meta){
@@ -175738,6 +175738,7 @@ function matchLines(C, G, opt){
   return { pairs: pairs, onlyC: C.map(function(l, i){ return uc[i] ? -1 : i; }).filter(function(i){ return i >= 0; }), onlyG: G.map(function(l, i){ return ug[i] ? -1 : i; }).filter(function(i){ return i >= 0; }) };
 }
 function leftovers(carrierEst, graycoEst, opt){
+  if (window.GCXactCmp) { var X = window.GCXactCmp.match(carrierEst, graycoEst, opt || {}); return { carrier: X.onlyC, grayco: X.onlyG }; }   /* patch XACTCMP */
   var C = arr(carrierEst && carrierEst.lines), G = arr(graycoEst && graycoEst.lines), M = matchLines(C, G, opt || {});
   return { carrier: M.onlyC.map(function(i){ return C[i]; }), grayco: M.onlyG.map(function(i){ return G[i]; }) };
 }
@@ -175763,15 +175764,17 @@ function aiMatch(carrierEst, graycoEst, opt){
 
 /* ── the comparison ── */
 var CMP_SECTIONS = [
-  ['missing', 'Missing from carrier', 'We have it, the carrier does not — they took it away'],
-  ['carrierOnly', 'Carrier only', 'The carrier added it, or we missed it'],
-  ['qty', 'Quantity differences', 'Same item, different amount (squares, SF, waste %)'],
-  ['price', 'Price differences', 'Same item and amount, different unit price or price list'],
-  ['adj', 'O&P / tax / depreciation', 'Overhead & profit, sales tax and depreciation'],
-  ['same', 'Matched the same', 'Both estimates agree']
+  /* patch XACTCMP: in the order a person reads them */
+  ['missing', 'They took out', 'On our estimate, not on theirs.'],
+  ['qty', 'They cut the quantity', 'The same item with another quantity. A minus sign means theirs is higher.'],
+  ['price', 'They lowered the price', 'The same item and quantity at another price. A minus sign means theirs is higher.'],
+  ['carrierOnly', 'They added', 'On their estimate, not on ours.'],
+  ['adj', 'O&P, tax and depreciation', 'Overhead and profit, sales tax and what they hold back.'],
+  ['same', 'Same', 'Both estimates agree.']
 ];
 function lineAmt(l){ return l ? r2(l.rcv) : 0; }
 function compareEstimates(ce, ge, opt){
+  if (window.GCXactCmp) return window.GCXactCmp.compare(ce, ge, Object.assign({ tradeOf: tradeOf }, opt));   /* patch XACTCMP: /xactcmp-core.js, the same on the server */
   opt = opt || {}; ce = ce || { lines: [], totals: {} }; ge = ge || { lines: [], totals: {} };
   var C = arr(ce.lines), G = arr(ge.lines), M = matchLines(C, G, opt), items = [];
   var cT = ce.totals || {}, gT = ge.totals || {}, dedC = num(cT.deductible) || num(opt.deductible), dedG = num(gT.deductible) || num(opt.deductible) || dedC;
@@ -175834,7 +175837,7 @@ function cmpGroups(R, by, sort){
 /* what goes in the supplement request: every line marked "Request in supplement" */
 function supplementItems(R, marks){
   marks = marks || {};
-  return R.items.filter(function(x){ return (marks[x.key] || {}).mark === 'request' && num(x.delta) > 0.004; }).map(function(x){
+  return R.items.filter(function(x){ return (marks[x.key] || {}).mark === 'request' && num(x.delta) > 0.004 && !x.possible; }).map(function(x){
     var m = marks[x.key] || {}, gl = x.g, cl = x.c, qty, unit, price;
     if (x.section === 'qty' && gl && cl) { qty = r2(x.dqty); unit = x.unitC; price = r2(cl.unitPrice); }
     else if (x.section === 'price' && cl) { qty = r2(cl.qty); unit = normUnit(cl.unit); price = cl.qty ? r2(x.delta / cl.qty) : x.delta; }
@@ -176183,6 +176186,14 @@ function jobPhotosOf(c){ try { var P = window._gcPhotos; if (!P || typeof P.reco
 
 /* ── SLA timers: contact, on site, estimate (per program), adjuster follow-up ── */
 function slaCfg(c, st){ var base = eqCfg(st).sla, per = ((st && st.slaByProgram) || {})[s(c.program)] || {}; return Object.assign({}, base, per); }
+function mailTouch(c, only){   /* patch CLAIMSTEPS: the last e-mail with the insurance side on this claim; only 'in' = theirs */
+  try {
+    var cu = low((proj(c.projectId) || {}).email) || '-', own = low(c.email) || '-', P = function(e){ e = low(e); return !!e && e !== cu && e !== own; }, l = [];
+    inboxItems().forEach(function(x){ if (x.match && s(x.match.claimId) === s(c.id) && /^(applied|applying|matched)$/.test(s(x.status)) && P((x.from || {}).email) && !/customer|homeowner/i.test(s((x.sender || {}).kind))) l.push(s(x.at)); });
+    if (only !== 'in') outboxFor(c.id).forEach(function(o){ if (o.program === 'email' && o.status === 'sent' && P(o.to)) l.push(s(o.sentAt)); });
+    return l.filter(Boolean).sort().pop() || '';
+  } catch (e) { return ''; }
+}
 function slas(c, st, now){
   now = now || Date.now(); var S = slaCfg(c, st), start = Date.parse(c.createdAt) || now, out = [];
   function add(k, l, dueMs, doneAt){ var due = start + dueMs, done = !!doneAt, left = due - (done ? Date.parse(doneAt) : now); out.push({ k: k, l: l, due: new Date(due).toISOString(), done: done, onTime: done ? Date.parse(doneAt) <= due : null, leftMs: left, overdue: !done && left < 0, color: done ? 'ok' : left < 0 ? 'bad' : left < dueMs * 0.25 ? 'warn' : 'ok' }); }
@@ -176190,7 +176201,7 @@ function slas(c, st, now){
   add('onsite', 'On site (' + S.onsiteH + ' h)', S.onsiteH * 36e5, c.onsiteAt || phaseAt(c, 'Inspection'));
   add('estimate', 'Estimate written (' + S.estimateH + ' h)', S.estimateH * 36e5, phaseAt(c, 'Estimate written'));
   if (phaseIdx(c.phase) >= phaseIdx('Submitted to carrier') && c.phase !== 'Closed') {
-    var last = [phaseAt(c, 'Submitted to carrier')].concat(arr(c.notes).filter(function(n){ return n && !n.internal; }).map(function(n){ return n.at; })).concat(arr(c.followups).map(function(f){ return f.at; })).filter(Boolean).sort().pop();
+    var last = [phaseAt(c, 'Submitted to carrier')].concat(arr(c.notes).filter(function(n){ return n && !n.internal; }).map(function(n){ return n.at; })).concat(arr(c.followups).map(function(f){ return f.at; })).concat([mailTouch(c)]).filter(Boolean).sort().pop();
     var d = S.followupD * 864e5, due = (isFinite(Date.parse(last)) ? Date.parse(last) : start) /* INS3-sla */ + d, left = due - now;
     out.push({ k: 'followup', l: 'Follow up with the adjuster (every ' + S.followupD + ' days)', due: new Date(due).toISOString(), done: false, leftMs: left, overdue: left < 0, color: left < 0 ? 'bad' : left < d * 0.25 ? 'warn' : 'ok', recurring: true });
   }
@@ -176362,7 +176373,7 @@ function parseEsx(buf, meta){
     var best = null, why = '';
     xmls.forEach(function(x){ try { var r = parseXactXml(x.text); r.part = x.name; if (!best || r.lines.length > best.lines.length) best = r; } catch (e) { why = e.message; } });
     if (!best || !best.lines.length) {
-      var e = esxErr('esx-unreadable', 'This ESX keeps its line items in a part Xactware does not publish' + (locked ? ' (encrypted)' : '') + '. Upload the estimate PDF instead (Xactimate → Print → PDF) — Claude reads it.');
+      var e = esxErr('esx-unreadable', 'This ESX keeps its line items in a part Xactware does not publish' + (locked ? ' (encrypted)' : '') + '. Upload the estimate PDF instead (Xactimate → Print → PDF).');
       e.detail = { parts: parts.length, xml: xmls.length, locked: locked, unreadable: unread, images: images, why: why };
       throw e;
     }
@@ -176529,9 +176540,11 @@ function newClaim(f){
   return c;
 }
 function saveClaim(c, quiet){ return CL.put(c, quiet); }
+function mailsOn(c){ var m = {}, L = c.links || {}; [(c.adjuster || {}).email, (c.deskAdjuster || {}).email, (c.ia || {}).email, (L.email || {}).to, (L.dash || {}).email, (L.xa || {}).email].concat(arr(c.recipients)).forEach(function(v){ s(v).toLowerCase().split(/[,;\s]+/).forEach(function(e){ if (/@/.test(e)) m[e] = 1; }); }); return m; }   /* patch CLAIMBOX */
 function mutate(id, fn, quiet){
   var c = CL.map[s(id)], au = c ? null : autoClaim(id); if (!c && !au) return Promise.resolve(null);
-  var copy = au ? window._gcInsAuto.real(au, myName()) : JSON.parse(JSON.stringify(onJob(c))); var r = fn(copy);   /* patch CLAIMAUTO: the first change saves an automatic claim */
+  var copy = au ? window._gcInsAuto.real(au, myName()) : JSON.parse(JSON.stringify(onJob(c))), had = mailsOn(copy); var r = fn(copy);
+  Object.keys(mailsOn(copy)).filter(function(e){ return !had[e]; }).forEach(function(e){ copy.notes = arr(copy.notes).concat([{ id: uid('N'), at: nowIso(), by: myName(), text: 'Address saved on the claim: ' + e, internal: true, auto: true }]); });   /* patch CLAIMBOX: mail may go there from now on */   /* patch CLAIMAUTO: the first change saves an automatic claim */
   return saveClaim(copy, quiet).then(function(){ if (au && copy.projectId) flagJob(copy.projectId); return r === undefined ? copy : r; });
 }
 function flagJob(pid){ try { if (typeof window._gcSetInsuranceJob === 'function' && !(proj(pid) || {}).isInsurance) window._gcSetInsuranceJob(pid, true); } catch (e) {} }
@@ -176547,6 +176560,7 @@ function createClaim(f){
     return c;
   });
 }
+function archiveClaim(id, on){ return mutate(id, function(c){ c.deleted = !!on; if (on) { c.archivedAt = nowIso(); c.archivedBy = myName(); } else { c.restoredAt = nowIso(); c.restoredBy = myName(); } }); }   /* patch XACTIN */
 function deleteClaim(id){
   try { if (typeof window._gcTombstone === 'function') window._gcTombstone(K_CLAIMS, id); } catch (e) {}
   try { if (typeof window._gcxDel === 'function') window._gcxDel(K_CLAIMS, id); } catch (e) {}
@@ -176658,8 +176672,11 @@ function canApprove(it, c){
 }
 /* the person who prepared it counts for the steps they hold (a PM pressing "Send" is the PM's OK) */
 function selfApprove(c, refId){ var g = approvalGroup(refId); if (g.length && canApprove(g[0], c) && nextStepFor(g[0]) === 'pm' && myRoles(c).pm) approveGroup(refId, true); }
-function approveGroup(refId, quiet){
+/* patch CLAIMBOX: an estimate, an invoice or a package leaves only with an admin's OK of exactly that file; the server keeps the OK */
+function needsFileOk(it){ var ev = payloadFor(it).event; return /^(estimate|invoice|package|final)$/.test(s(it.kind)) || !!(ev.doc || ev.estimate || (ev.reply && ev.reply.files.length)); }
+function approveGroup(refId, quiet, kept){
   var g = approvalGroup(refId); if (!g.length) return Promise.resolve({ done: false });
+  if (!kept && !DEMO && !SENDER && isOwnerUser() && canApprove(g[0], CL.map[g[0].claimId] || {}) && g.some(needsFileOk)) return fnPost(FN_INT, { action: 'approve', claimId: g[0].claimId, items: g.map(payloadFor) }).then(function(j){ if (!j || !j.ok) throw new Error(s(j && j.error) || 'The OK could not be saved. Try again.'); return approveGroup(refId, quiet, true); });
   var c = CL.map[g[0].claimId] || {}; if (!canApprove(g[0], c)) return Promise.reject(new Error(nextStepFor(g[0]) === 'owner' ? 'Waiting for an owner (Owner 1 or Owner 2) to approve.' : 'Waiting for the claim’s PM (' + (claimPm(c) || 'PM') + ') to approve.'));
   var me = myName(), at = nowIso(), r = myRoles(c), done = false;
   var ps = g.map(function(it){
@@ -176694,6 +176711,7 @@ function payloadFor(it){
   var ev = { kind: it.kind, text: it.text, at: it.createdAt, by: it.by, what: s(it.what) };
   if (it.kind === 'note') { var n = arr(c.notes).find(function(x){ return x.id === it.refId; }); if (n) { ev.text = n.text; ev.at = n.at; ev.by = n.by; } }
   var d = arr(c.docs).find(function(x){ return x.id === it.refId || x.id === it.docId; }); if (d && d.ref) ev.doc = { name: d.name, kind: d.kind, type: d.type, ref: d.ref, size: d.size };
+  if (it.kind === 'reply') ev.reply = { subject: s(it.subject), mid: s(it.mid), files: arr(it.files).map(function(f){ return { name: f.name, ref: f.ref }; }) };   /* patch CLAIMBOX */
   if (it.kind === 'estimate') { var e = arr(c.estimates).find(function(x){ return x.id === it.refId; }); if (e) ev.estimate = { label: e.label, version: e.version, totals: e.totals, ref: e.fileRef, name: e.fileName }; }
   return { id: it.id, program: it.program, event: ev,
     claim: { id: c.id, claimNumber: s(c.claimNumber), policyNumber: s(c.policyNumber), carrier: s(c.carrier), program: s(c.program), phase: c.phase, insured: s(c.insured || p.client), address: s(c.address || p.address),
@@ -176728,6 +176746,7 @@ function sendOne(it0){
   return go.then(function(j){
     var x = Object.assign({}, OB.map[it.id] || it); delete x.lock;
     if (j && (j.notYou || j.wait)) { if (j.notYou) OB_NOTYOU[x.id] = 1; x.status = 'failed'; x.lastError = s(j.error); x.lastTry = nowIso(); x.nextAt = j.wait ? Date.now() + num(j.wait) : 0; return OB.put(x, true); }   /* patch CLAIMSEND: not a failed try */
+    if (j && j.needsOk) { x.status = 'approval'; x.needs = ['pm', 'owner']; x.approvals = (x.approvals || {}).pm ? { pm: x.approvals.pm } : {}; x.lastError = s(j.error); x.lastTry = nowIso(); return OB.put(x, true); }   /* patch CLAIMBOX: it goes to the admins' approvals */
     x.tries = num(x.tries) + 1; x.lastTry = nowIso();
     if (j && j.ok) { x.status = 'sent'; x.sentAt = nowIso(); x.remoteId = s(j.remoteId || j.id); x.lastError = ''; x.duplicate = !!j.duplicate; }
     else if (j && j.needsAccess) { x.status = 'needs-access'; x.lastError = s(j.error) || 'needs API access'; }
@@ -176763,8 +176782,19 @@ function readImport(jobId){
     return v && v[jobId] ? v[jobId] : null;
   }).catch(function(){ return null; });
 }
-function importPdf(claimId, file, onStep, side){
+/* patch XACTIN: the reader without a key first; only a scan goes on to the second reader */
+function ownImport(claimId, file, side, onScan){
+  var c = claim(claimId); if (!c) return Promise.reject(new Error('claim not found'));
+  return window._gcXactIn.read(file).then(function(r){
+    if (!r.ok) return onScan && r.kind === 'scan' ? onScan() : Promise.reject(new Error(r.why));
+    var est = r.est, pick = side === 'carrier' || side === 'grayco'; est.side = pick ? side : detectSide(est, c); est.sideFrom = pick ? 'picked' : (est.side ? 'detected' : '');
+    var keep = typeof window._gcStoreFile === 'function' ? window._gcStoreFile(file, { kind: 'doc', pid: c.projectId, name: file.name }).then(function(m){ est.fileRef = (m && m.ref) || ''; }, function(){}) : Promise.resolve();
+    return keep.then(function(){ return addEstimate(claimId, est); }).then(function(){ if (est.fileRef) addDoc(claimId, { kind: 'estimate', name: file.name, ref: est.fileRef, type: file.type || '', size: file.size, estimateId: est.id }); return est; });
+  });
+}
+function importPdf(claimId, file, onStep, side, opt){
   onStep = onStep || function(){};
+  if (!IMPORTER && window._gcXactIn && !(opt && opt.scan)) { onStep('Reading ' + file.name + '…'); return ownImport(claimId, file, side, function(){ return importPdf(claimId, file, onStep, side, { scan: true }); }); }
   var c = claim(claimId); if (!c) return Promise.reject(new Error('claim not found'));
   if (file.size > 30 * 1024 * 1024) return Promise.reject(new Error('That PDF is over 30 MB — print the estimate again without photos.'));
   var jobId = uid('XI'), meta = { name: file.name, type: 'application/pdf', size: file.size };
@@ -176778,7 +176808,7 @@ function importPdf(claimId, file, onStep, side){
     var inline = !meta.ref && file.size < 180 * 1024 ? fileB64(file).then(function(b){ body.pdf = b; }) : Promise.resolve();
     return inline.then(function(){
       if (!meta.ref && !body.pdf) throw new Error('The PDF could not be saved to the job files (file storage is not ready) — try again in a minute.');
-      onStep('Claude is reading the estimate (about a minute)…');
+      onStep('Reading the scan (about a minute)…');
       return fnPost(FN_IMPORT, body);
     }).then(function(j){
       if (j.__status && j.__status !== 202 && j.__status !== 200) throw new Error(s(j.error) || ('The import could not start (HTTP ' + j.__status + ').'));
@@ -176787,8 +176817,8 @@ function importPdf(claimId, file, onStep, side){
         (function poll(){
           readImport(jobId).then(function(r){
             if (r && r.status === 'done' && r.estimate) return res(r.estimate);
-            if (r && r.status === 'error') return rej(new Error(s(r.error) || 'Claude could not read this PDF.'));
-            if (Date.now() - t0 > 6 * 60e3) return rej(new Error('No answer after 6 minutes — try again, or check ANTHROPIC_API_KEY on Netlify.'));
+            if (r && r.status === 'error') return rej(new Error(s(r.error) || 'This scan could not be read.'));
+            if (Date.now() - t0 > 6 * 60e3) return rej(new Error('No answer after 6 minutes. Try again.'));
             later(poll, 2500);
           });
         })();
@@ -176804,6 +176834,7 @@ function importPdf(claimId, file, onStep, side){
 }
 function importEsx(claimId, file, side){
   var c = claim(claimId); if (!c) return Promise.reject(new Error('claim not found'));
+  if (!IMPORTER && window._gcXactIn && /\.(xlsx|csv)$/i.test(file.name)) return ownImport(claimId, file, side);   /* patch XACTIN: the Excel export */
   return file.arrayBuffer().then(function(buf){ return parseEsx(buf, { fileName: file.name, by: myName() }); }).then(function(est){
     est.side = side === 'carrier' || side === 'grayco' ? side : detectSide(est, c); est.sideFrom = side === 'carrier' || side === 'grayco' ? 'picked' : (est.side ? 'detected' : '');
     var keep = typeof window._gcStoreFile === 'function' ? window._gcStoreFile(file, { kind: 'doc', pid: c.projectId, name: file.name }).then(function(m){ est.fileRef = (m && m.ref) || ''; }, function(){}) : Promise.resolve();
@@ -176893,7 +176924,8 @@ function suppState(sp){ var g = suppGroup(sp); if (!g.length) return { st: 'draf
 function buildSupplement(claimId, carrierId, graycoId){
   var c = claim(claimId); if (!c) return Promise.reject(new Error('claim not found'));
   var R = runCompare(c, carrierId, graycoId); if (!R) return Promise.reject(new Error('Pick a carrier and a GrayCo estimate first.'));
-  var items = supplementItems(R, (R.rec || {}).marks); if (!items.length) return Promise.reject(new Error('Mark at least one line “Request in supplement” first (lines where the carrier is lower).'));
+  var XA = window._gcXactCmpUI ? window._gcXactCmpUI.chosen(c, R) : { items: [], need: [] }; if (XA.need.length) return Promise.reject(new Error('Quantity or price needed: ' + XA.need.join(', ') + '.'));   /* patch XACTCMP */
+  var items = supplementItems(R, (R.rec || {}).marks).concat(XA.items); if (!items.length) return Promise.reject(new Error('Press “We did or need this” on at least one line first.'));
   var at = nowIso(), id = uid('SUP'), L = supplementBlocks(c, R, items, { at: at, by: myName() });
   var name = 'Supplement request — ' + claimTitle(c) + ' — ' + at.slice(0, 10) + '.pdf';
   return logoJpeg().then(function(logo){
@@ -176911,7 +176943,7 @@ function buildSupplement(claimId, carrierId, graycoId){
         /* …and the job's Files & Docs, never shared to the customer portal */
         try { if (ref && typeof window._setProjectDocs === 'function') window._setProjectDocs(function(prev){ prev = Array.isArray(prev) ? prev : []; if (prev.some(function(d){ return d && d.ref === ref; })) return prev; return prev.concat([{ id: 'DOC' + docId, pid: c.projectId, projectId: c.projectId, name: name, ref: ref, type: 'application/pdf', size: bytes.length, cat: 'Insurance (internal)', kind: 'supplement', portalShare: false, internal: true, by: myName(), createdAt: at, uploadedAt: at }]); }); } catch (e) {}
         /* auto-PREPARED for the adjuster (never sent): it waits for the PM, then an owner, in 📋 Approvals */
-        if (suppAddress(claim(claimId))) prepareSupplement(claimId, id, '', false);
+        if (suppAddress(claim(claimId)) && settings().programs.email.on) return prepareSupplement(claimId, id, '', false).then(function(){ return sp; }, function(){ return sp; });
         return sp;
       });
     });
@@ -177179,19 +177211,49 @@ function applyInbound(x){
     var have = {}; arr(cc.suggestions).forEach(function(g){ have[g.id] = 1; });
     cc.suggestions = arr(cc.suggestions).concat(factsToSuggestions(x).filter(function(g){ return !have[g.id]; }));
   }).then(function(){
-    return files.reduce(function(p, f, i){ return p.then(function(){ return f.ref && (f.kind === 'xactimate' || f.kind === 'esx') ? importInbound(c.id, x, f, i) : null; }); }, Promise.resolve());
+    return files.reduce(function(p, f, i){ return p.then(function(){ return f.ref && (f.kind === 'xactimate' || f.kind === 'esx' || f.kind === 'sketch' /* patch XACTSKETCH */) ? importInbound(c.id, x, f, i) : null; }); }, Promise.resolve());
   });
 }
 /* a Xactimate PDF / ESX that came by e-mail → a new CARRIER version → compared with GrayCo's latest */
 function importInbound(claimId, x, f, i){
   var estId = 'EST-' + x.id + '-' + i, c = claim(claimId);
-  if (arr(c.estimates).some(function(e){ return e.id === estId; })) return Promise.resolve();
+  if (arr(c.estimates).some(function(e){ return e.id === estId; })) return settleInbound(claimId, estId);
   var meta = { id: estId, source: f.kind === 'esx' ? 'esx' : 'pdf', fileName: f.name, fileRef: f.ref, by: '✉ ' + s(x.from && x.from.email), label: 'Carrier estimate (e-mail ' + md(x.at) + ')' };
+  if (!IMPORTER && window._gcXactIn) return ownInbound(claimId, x, f, meta);   /* patch XACTIN */
   var read = f.kind === 'esx' ? fileBytesOf(f.ref).then(function(buf){ return parseEsx(buf, meta); }) : readPdfRef(claimId, f).then(function(raw){ var e = normEstimate(raw, meta); if (!e.lines.length && !e.totals.rcv) throw new Error('No lines in ' + f.name); return e; });
   return read.then(function(est){
     est.id = estId; est.label = meta.label; est.fileRef = f.ref; est.inbound = x.id;
     var side = detectSide(est, claim(claimId)); est.side = side === 'grayco' && !/grayco/i.test(s(x.from && x.from.email)) ? 'carrier' : (side || 'carrier'); est.sideFrom = 'e-mail';
     return addEstimate(claimId, est).then(function(){ return autoCompare(claimId, est.id, x); });
+  });
+}
+/* patch XACTCMP: the server filed and compared it already (_lib/claimest.js): the page does its own part once — empty fields, the step, our own version to approve */
+function settleInbound(claimId, estId){
+  var e = arr((claim(claimId) || {}).estimates).find(function(x){ return x.id === estId; }); if (!e || !e.server || e.settled || e.deleted) return Promise.resolve();
+  return mutate(claimId, function(c){ var x = arr(c.estimates).find(function(y){ return y.id === estId; }); x.settled = nowIso(); x.updatedAt = nowIso(); autoFillFrom(c, x); if (!c.inboxReview && sideOf(x) === 'carrier') { var r = arr(c.compares).find(function(y){ return y && y.carrierId === estId; }); if (!c.inboxReviewSeen || c.inboxReviewSeen.estId !== estId) c.inboxReview = { estId: estId, graycoId: r ? r.graycoId : '', at: nowIso(), text: 'The adjuster’s estimate ' + (x.via === 'files' /* patch XACTSKETCH */ ? 'came in from the Files.' : 'came by e-mail.') + (r ? '' : ' Add our estimate to compare them.') }; } }).then(function(c){
+    if (sideOf(e) === 'grayco') enqueue(c, 'estimate', e.id, e.label + ' (v' + e.version + '): RCV ' + money(e.totals.rcv) + ', depreciation ' + money(e.totals.dep) + ', ACV ' + money(e.totals.acv), null, { what: 'GrayCo estimate' });
+    if (c.phase === 'New loss' || c.phase === 'Inspection') return movePhase(c.id, 'Estimate written');
+    if (e.kind === 'supplement' && phaseIdx(c.phase) >= phaseIdx('Approved') && phaseIdx(c.phase) < phaseIdx('Work')) return movePhase(c.id, 'Supplement');
+  });
+}
+/* patch XACTIN: read here; clear → the next version (and compared); not looked at yet → claim.estIn (nothing on the claim changes) */
+function ownInbound(claimId, x, f, meta){
+  if (arr((claim(claimId) || {}).estIn).some(function(q){ return q.id === meta.id; })) return Promise.resolve();
+  if (arr((claim(claimId) || {}).sketches).some(function(q){ return q.id === 'SK-' + s(meta.id).slice(4); })) return Promise.resolve();   /* patch XACTSKETCH */
+  var skDone = null; return fileBytesOf(f.ref).then(function(b){ return window._gcXactIn.read(b, f.name); }).then(function(r){
+    if (r.sk) { var c0 = claim(claimId) || {}, no = function(v){ return low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }; if (no(r.sk.claimNumber) && no(c0.claimNumber) && no(r.sk.claimNumber) !== no(c0.claimNumber)) return { why: 'It carries claim number ' + r.sk.claimNumber + ', this claim is ' + s(c0.claimNumber) + '.', sketch: true };
+      skDone = window._gcXactIn.addSketch(claimId, { id: 'SK-' + s(meta.id).slice(4), type: r.sk.type, open: !!r.sk.open, ref: f.ref, name: s(f.name), size: num(f.size), at: nowIso(), updatedAt: nowIso(), by: meta.by, via: f.zip ? 'zip' : 'mail', proof: window._gcXactIn.proofOf(r.sk, c0, 'mail'), claimNumber: s(r.sk.claimNumber), lossAddress: s(r.sk.lossAddress), estId: '', say: s(r.sk.say) }, r.sk.type === 'esx'); return skDone.then(function(){ return null; }); }   /* patch XACTSKETCH */
+    if (!r.ok && r.kind === 'scan' && f.kind !== 'esx') return readPdfRef(claimId, f).then(function(raw){ return { est: normEstimate(raw, meta), wait: true }; }, function(){ return { why: r.why }; });
+    return r.ok ? { est: r.est, wait: !window._gcXactIn.clear(r.R) } : { why: r.why };
+  }).then(function(r){
+    if (!r) return null;   /* patch XACTSKETCH: it was a sketch, done */
+    var fromUs = /@grayco-cs\.com$/i.test(s(x.from && x.from.email)), side = r.est ? detectSide(r.est, claim(claimId)) : ''; side = side === 'grayco' && !fromUs ? '' : side || (fromUs ? '' : 'carrier');   /* patch XACTCMP: our own estimate sent back: a person says whose it is */
+    /* patch XACTCMP: only the adjuster on this claim (or a colleague at the same company) changes it by himself; same rule as the server's _lib/claimest.js notBy() */
+    var no2 = (function(c, S, from){ if (fromUs && !S) return ''; if (S && (S.hold || S.kind !== 'adjuster')) return 'Sent by ' + (S.kind === 'contact' ? 'someone in our contacts, not the adjuster' : 'a sender the CRM could not confirm, not the adjuster') + '. Whose estimate is it?'; var on = [c.adjuster, c.deskAdjuster].map(function(a){ return low(a && a.email); }).filter(Boolean), d = from.split('@')[1] || ''; return !on.length || on.indexOf(from) >= 0 || (d && !/^(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|aol|icloud|me|mac|comcast|att|bellsouth|sbcglobal|verizon|proton|protonmail|gmx|mail|zoho)\./.test(d) && on.some(function(y){ return y.split('@')[1] === d; })) ? '' : 'Sent by ' + (from || 'someone') + ', who is not the adjuster on this claim.'; })(claim(claimId) || {}, x.sender, low(x.from && x.from.email));
+    if (no2) { r = { est: r.est, wait: true, why: no2 }; if (x.sender) side = ''; }
+    if (!r.est || r.wait || !side) return mutate(claimId, function(cc){ if (arr(cc.estIn).some(function(q){ return q.id === meta.id; })) return; cc.estIn = arr(cc.estIn).concat([{ id: meta.id, at: s(x.at) || nowIso(), name: f.name, ref: f.ref, type: s(f.type), from: s(x.from && (x.from.name || x.from.email)), mailId: x.id, side: side, status: 'wait', why: s(r.why), sketch: r.sketch /* patch XACTSKETCH */ }]); });
+    var est = Object.assign(r.est, { id: meta.id, label: meta.label, fileName: f.name, fileRef: f.ref, inbound: x.id, by: meta.by, side: side, sideFrom: 'e-mail' });
+    return addEstimate(claimId, est).then(function(){ return side === 'carrier' ? autoCompare(claimId, est.id, x) : null; });
   });
 }
 function readPdfRef(claimId, f){
@@ -177205,7 +177267,7 @@ function readPdfRef(claimId, f){
 }
 function autoCompare(claimId, carrierId, x){
   var c = claim(claimId), g = liveEstimates(c).filter(function(e){ return sideOf(e) === 'grayco'; }).pop() || compareChoices(c).grayco[0];
-  if (!g) return mutate(claimId, function(cc){ cc.inboxReview = { estId: carrierId, at: nowIso(), text: 'The carrier sent a revised estimate by e-mail. Import or build GrayCo’s estimate to compare it.' }; });
+  if (!g) return mutate(claimId, function(cc){ cc.inboxReview = { estId: carrierId, at: nowIso(), text: 'The adjuster’s estimate came by e-mail. Add our estimate to compare them.' }; });
   return updateCompare(claimId, carrierId, g.id, null, true).then(function(){
     var R = runCompare(claim(claimId), carrierId, g.id); if (!R) return;
     var u = R.under, txt = '⚖ Compare (automatic, from the e-mail): ' + s(R.carrier.label) + ' vs ' + s(R.grayco.label) + ' — ' + (u > 0.004 ? 'carrier is ' + money(u) + ' lower' : u < -0.004 ? 'carrier is ' + money(-u) + ' higher' : 'the same') + '. ' + R.counts.missing + ' missing from carrier · ' + R.counts.carrierOnly + ' carrier only · ' + R.counts.qty + ' quantity · ' + R.counts.price + ' price differences.';
@@ -177259,7 +177321,7 @@ function prepareFinal(c){
 
 /* ══ LOOK (GrayCo: indigo header + white logo, gold actions; works from 320 px to a wide desk) ══ */
 var CSS = [
-'.gcbb{--ink:#171A2B;--muted:#5B5F75;--bg:#F2F3F7;--card:#fff;--line:#E4E6EE;--brand:' + BRAND + ';--head:' + INDIGO + ';--head2:#2A2170;--gold:' + GOLD + ';--ok:#1F7A4D;--warn:#B45309;--bad:#C2312F;--info:#2563EB;',
+'.gcbb{--ink:#171A2B;--muted:#5B5F75;--bg:#F2F3F7;--card:#fff;--line:#E4E6EE;--brand:#1e293b;--head:#1e293b;--head2:#475569;/* patch INSPLAIN: no navy */--gold:' + GOLD + ';--ok:#1F7A4D;--warn:#B45309;--bad:#C2312F;--info:#2563EB;',
 '  container-type:inline-size;container-name:gcbb;box-sizing:border-box;width:100%;max-width:100%;min-height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 "Source Sans 3","Segoe UI",Inter,-apple-system,sans-serif;text-align:left;overflow-x:hidden}',
 '.gcbb *{box-sizing:border-box}',
 '.gcbb button,.gcbb input,.gcbb select,.gcbb textarea{font:inherit;color:inherit}',
@@ -177267,7 +177329,7 @@ var CSS = [
 '.gcbb :focus-visible{outline:3px solid var(--gold);outline-offset:2px}',
 '.gcbb h2,.gcbb h3{font-family:Archivo,"Source Sans 3",sans-serif;margin:0}',
 '.gcbb-hd{background:var(--head);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5}',
-'.gcbb-brand{display:flex;align-items:center;gap:10px;min-width:0}',
+'[data-gcnav-pad] .gcbb-hd{box-shadow:0 -60px 0 #fff}.gcbb-brand{display:flex;align-items:center;gap:10px;min-width:0}',
 '.gcbb-brand img{height:30px;width:auto;display:block}',
 '.gcbb-brand b{font:800 16px/1 Archivo,sans-serif;letter-spacing:.06em;border-left:1px solid #4A3FA0;padding-left:10px;white-space:nowrap}',
 '.gcbb-ttl{display:flex;flex-direction:column;min-width:0;flex:1}',
@@ -177293,7 +177355,7 @@ var CSS = [
 '.gcbb-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;max-width:100%;padding-bottom:2px}',
 '.gcbb-chips::-webkit-scrollbar{display:none}',
 '.gcbb-chip{flex-shrink:0;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid #D5D7E3;background:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}',
-'.gcbb-chip.on{background:var(--brand);border-color:var(--brand);color:#fff}',
+'.gcbb-chip.on{background:#e2e8f0;border-color:#94a3b8;color:#1e293b}',
 '.gcbb-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(230px,1fr);gap:10px;overflow-x:auto;padding-bottom:8px;max-width:100%}',
 '.gcbb-col{background:#E8E9F1;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px;min-height:120px;min-width:0}',
 '.gcbb-col.over{outline:3px dashed var(--gold)}',
@@ -177331,7 +177393,7 @@ var CSS = [
 '.gcbb-owed div b{display:block;font:800 19px/1.2 Archivo,sans-serif;overflow-wrap:anywhere}',
 '.gcbb-steps{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px;max-width:100%}',
 '.gcbb-step{flex:1 0 auto;min-height:38px;padding:0 10px;border:0;border-radius:8px;background:#E8E9F1;color:var(--muted);font-size:13px;font-weight:700;white-space:nowrap}',
-'.gcbb-step.done{background:#DCD8F5;color:var(--brand)}.gcbb-step.on{background:var(--brand);color:#fff}',
+'.gcbb-step.done{background:#e7f1ea;color:var(--brand)}.gcbb-step.on{background:#F2A51A;color:#1e293b}',
 '.gcbb-tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;border-bottom:2px solid var(--line);max-width:100%}',
 '.gcbb-tabs::-webkit-scrollbar{display:none}',
 '.gcbb-tab{flex-shrink:0;min-height:44px;padding:0 14px;border:0;background:none;font-weight:700;color:var(--muted);border-bottom:3px solid transparent;margin-bottom:-2px;white-space:nowrap}',
@@ -177340,7 +177402,7 @@ var CSS = [
 '.gcbb-tbl th{text-align:left;font-size:12px;color:var(--muted);text-transform:uppercase;padding:6px;border-bottom:2px solid var(--line);white-space:nowrap}',
 '.gcbb-tbl td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}',
 '.gcbb-tbl td.n,.gcbb-tbl th.n{text-align:right;white-space:nowrap}',
-'.gcbb-tbl tr.room td{background:#F1EFFA;font-weight:800;color:var(--brand)}',
+'.gcbb-tbl tr.room td{background:#f4f5f7;font-weight:800;color:var(--brand)}',
 '.gcbb-tbl tr.add td{background:#EAF7EF}.gcbb-tbl tr.rem td{background:#FDECEC;text-decoration:line-through}.gcbb-tbl tr.chg td{background:#FFF6E5}',
 '.gcbb-lines{display:none;flex-direction:column;gap:6px}',
 '.gcbb-line{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;font-size:14px}',
@@ -177364,7 +177426,7 @@ var CSS = [
 '.gcbb-ov{position:fixed;inset:0;z-index:100090;background:var(--bg,#F2F3F7);overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}',
 '.gcbb-badge{display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 7px;border-radius:999px;background:' + INDIGO + ';color:#fff;font-size:11px;font-weight:800;vertical-align:middle;white-space:nowrap;cursor:pointer}',
 /* ⚖ compare */
-'.gcbb-btn.on{background:var(--brand);border-color:var(--brand);color:#fff}',
+'.gcbb-btn.on{background:#e2e8f0;border-color:#94a3b8;color:#1e293b}',
 '.gcbb-cmpb{background:rgba(27,20,82,.12);border-radius:999px;padding:1px 8px;font-size:12px}',
 '.gcbb-imp-side{display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:700;color:var(--muted);min-width:200px}',
 '.gcbb-cmppick{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:end}',
@@ -177407,7 +177469,7 @@ var CSS = [
 '.gcbb-x{border:0;background:none;color:inherit;font-weight:800;padding:0 2px}',
 '.gcbb-supp{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}',
 '.gcbb-letter{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:8px;font-size:13px}',
-'.gcbb-letter .lh{background:var(--head);color:#fff;display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:3px solid var(--gold)}',
+'.gcbb-letter .lh{background:#1B1452;color:#fff;display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:3px solid var(--gold)}',
 '.gcbb-letter .lh img{height:26px}.gcbb-letter p{margin:8px 12px}.gcbb-letter .lic{font-weight:700;color:var(--muted);font-size:12px}',
 '.gcbb-letter .m{font-size:12px;color:var(--muted)}',
 /* easy mode (big text, big buttons) + phase 2 panels */
@@ -177438,7 +177500,7 @@ var CSS = [
 '.gcbb-form label.gcbb-tog{flex-direction:row;align-items:center}',
 '.gcbb-tile span:last-child,.gcbb-type span:last-child{font-size:.78em;color:var(--muted)}',
 '.gcbb-tile.warn{border-color:#E08A00;background:#FFF8EC}',
-'.gcbb-type.on{border-color:var(--brand);background:#EEEDF8;box-shadow:inset 0 0 0 2px var(--brand)}',
+'.gcbb-type.on{border-color:var(--brand);background:#FFF7E6;box-shadow:inset 0 0 0 2px var(--brand)}',
 '.gcbb-what{display:block;font-weight:400;font-size:.85em;color:var(--muted);margin:2px 0 4px}',
 '.gcbb-mic{min-width:48px;min-height:48px;border-radius:12px;border:1px solid #C9CBD8;background:#fff;font-size:1.2em;flex-shrink:0}',
 '.gcbb-inmic{display:flex;gap:6px;align-items:stretch}.gcbb-inmic .gcbb-in{flex:1;min-width:0}',
@@ -177583,7 +177645,8 @@ function App(root, opts){
       case 'syncsave': return c && doSyncSave(c);
       case 'setsave': return doSetSave();
       case 'project': return goProject(c && c.projectId);
-      case 'delclaim': if (!c || !window.confirm('Delete this claim? The project stays; the claim is removed for everyone.')) return; return deleteClaim(c.id).then(function(){ A.S.screen = 'board'; A.S.claimId = ''; A.render(true); });
+      case 'delclaim': if (!c) return; return archiveClaim(c.id, true).then(function(){ A.S.screen = 'board'; A.S.claimId = ''; A.S.undo = { id: c.id, name: claimTitle(c) }; A.render(true); });   /* patch XACTIN: archive, never delete */
+      case 'unarchive': return archiveClaim(v, false).then(function(){ A.S.undo = null; A.S.screen = 'claim'; A.S.claimId = v; A.render(true); });
       case 'close': if (A.opts.onClose) A.opts.onClose(); return;
       default: if (EXT_ACT[a]) return EXT_ACT[a](A, v, t, ev, c);
     }
@@ -177622,6 +177685,7 @@ function App(root, opts){
     return addNote(c.id, text, { internal: internal, sendTo: sendTo, send: !!send && !internal }).then(function(){ delete A.S.drafts['note-' + c.id]; A.render(true); toast(internal ? 'Internal note saved' : (send ? '📋 Note saved — on 📋 Approvals for the PM; nothing is sent until then' : 'Note saved (not sent — tap ✉ Send to carrier on it to send)'), 3500); }, fail);   /* INSREVIEW-N2 */
   }
   function doImport(c, kind, file){
+    if (!IMPORTER && window._gcXactIn && file) return window._gcXactIn.take([file], { A: A, claimId: c.id });   /* patch XACTIN */
     var want = val('[name="impSide"]') || 'auto'; A.S.impSide = want;
     var p = kind === 'pdf' ? importPdf(c.id, file, busy, want) : (busy('Reading the ESX…'), importEsx(c.id, file, want));
     return p.then(function(est){ busy(''); if (!sideOf(est)) A.S.askSide = est.id; A.S.tab = 'estimate'; A.S.estV = est.id; var l = liveEstimates(cur()); if (l.length > 1) { A.S.cmpA = l[l.length - 2].id; A.S.cmpB = est.id; } toast('Estimate v' + est.version + ' imported — RCV ' + money(est.totals.rcv)); A.render(true); }, function(e){ busy(''); A.S.tab = 'estimate'; A.S.err = s(e && e.message || e); A.render(true); });
@@ -177799,12 +177863,13 @@ function App(root, opts){
     var i = phaseIdx(c.phase);
     var steps = '<div class="gcbb-steps" role="list" aria-label="Claim phase">' + PHASES.map(function(ph, k){ return '<button role="listitem" class="gcbb-step' + (k < i ? ' done' : k === i ? ' on' : '') + '" data-a="step" data-v="' + esc(ph) + '"' + (k === i ? ' aria-current="step"' : '') + '>' + (k + 1) + '. ' + esc(ph) + '</button>'; }).join('') + '</div>';
     var body = P2TABS[A.S.tab] ? function(c){ return P2TABS[A.S.tab](A, c); } : ({ overview: overviewTab, estimate: estimateTab, notes: notesTab, docs: docsTab, checklist: checklistTab, sync: syncTab }[A.S.tab] || overviewTab);
+    var page = body(c, m, p), cst = window._gcClaimSteps ? window._gcClaimSteps.wrap(A, c, tabs, page, steps) : '';   /* patch CLAIMSTEPS */
     return head(claimTitle(c), [c.claimNumber ? 'Claim #' + c.claimNumber : '', c.address || p.address].filter(Boolean).join(' · '), A.opts.projectId ? null : 'board') +
       '<div class="gcbb-main">' + errBox() +
       '<div class="gcbb-bar">' + phaseTag(c.phase) + '<span class="gcbb-tag mut">' + esc(SCOPES[c.scope] || 'Reconstruction') + '</span>' + (c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') +
-        slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">Easy view</button>' + cmpButton(c, 'hdr') + (c.projectId && !A.opts.projectId ? '<button class="gcbb-btn sm" data-a="project">Open project ›</button>' : '') + '</div>' +
-      steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(function(t){ return '<button role="tab" class="gcbb-tab' + (A.S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-v="' + t[0] + '" aria-selected="' + (A.S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-      body(c, m, p) + '</div>';
+        (cst ? '' : slaChips(c)) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">Easy view</button>' + cmpButton(c, 'hdr') + (c.projectId && !A.opts.projectId ? '<button class="gcbb-btn sm" data-a="project">Open project ›</button>' : '') + '</div>' +
+      (cst || steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(function(t){ return '<button role="tab" class="gcbb-tab' + (A.S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-v="' + t[0] + '" aria-selected="' + (A.S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+      page) + '</div>';
   }
   function syncTag(c){ var b = outboxBadge(outboxFor(c.id)); return b.failed ? '✕' + b.failed : (b.queued + b.sending ? '⟳' : ''); }
   function overviewTab(c, m, p){
@@ -177859,16 +177924,16 @@ function App(root, opts){
     var cy = cycle(c);
     function d(v){ return v == null ? '—' : v + ' days'; }
     var cyc = '<div class="gcbb-panel"><h3>Cycle times</h3><dl class="gcbb-kv"><dt>Loss → assigned</dt><dd>' + d(cy.lossToAssigned) + '</dd><dt>Assigned → inspected</dt><dd>' + d(cy.toInspection) + '</dd><dt>Assigned → estimate</dt><dd>' + d(cy.toEstimate) + '</dd><dt>Submitted → approved</dt><dd>' + d(cy.submittedToApproved) + '</dd><dt>Approved → work</dt><dd>' + d(cy.approvedToWork) + '</dd><dt>Final invoice → depreciation</dt><dd>' + d(cy.finalToDepreciation) + '</dd><dt>Open for</dt><dd>' + d(cy.total) + '</dd></dl>' +
-      '<div class="gcbb-bar" style="margin-top:12px">' + (p.id ? '<span class="gcbb-tag mut">Project: ' + esc(p.name) + '</span>' : '<span class="gcbb-tag warn">Not linked to a project</span>') + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm bad" data-a="delclaim">Delete claim</button></div></div>';
+      '<div class="gcbb-bar" style="margin-top:12px">' + (p.id ? '<span class="gcbb-tag mut">Project: ' + esc(p.name) + '</span>' : '<span class="gcbb-tag warn">Not linked to a project</span>') + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm bad" data-a="delclaim">Archive this claim</button></div></div>';
     return '<div class="gcbb-grid2">' + claimPanel + '<div style="display:flex;flex-direction:column;gap:14px;min-width:0">' + money1 + cyc + '</div></div>' + milestonePanel(c) + payPanel;
   }
   function estimateTab(c){
     var l = liveEstimates(c), e = l.find(function(x){ return x.id === A.S.estV; }) || l[l.length - 1];
-    var up = cmpPanel(c, l) + '<div class="gcbb-panel"><h3>Import from Xactimate</h3><div class="gcbb-bar">' +
+    var up = cmpPanel(c, l, A) + '<div class="gcbb-panel"><h3>Import from Xactimate</h3><div class="gcbb-bar">' +
       '<label class="gcbb-imp-side">Who wrote it?<select class="gcbb-in" name="impSide" aria-label="Who wrote this estimate">' + opt([{ k: 'auto', l: 'Detect from the PDF header' }, { k: 'carrier', l: 'Carrier (adjuster / desk)' }, { k: 'grayco', l: 'GrayCo (ours)' }], A.S.impSide || 'auto') + '</select></label>' +
       '<label class="gcbb-btn pri">⬆ Estimate PDF<input type="file" accept="application/pdf,.pdf" data-a="pdf" hidden></label>' +
-      '<label class="gcbb-btn">⬆ ESX file<input type="file" accept=".esx,application/zip" data-a="esx" hidden></label>' +
-      '<span style="font-size:13px;color:var(--muted);flex:1;min-width:200px">The PDF always works (Claude reads it — lines, rooms, RCV / depreciation / ACV / O&amp;P / tax). An ESX is read here when its parts are readable; if not, we ask for the PDF. Each import is a new version (supplements).</span></div>' +
+      '<label class="gcbb-btn">⬆ ESX or sketch file<input type="file" accept=".esx,.dxf,.skx,.sfz,.zip,application/zip,*/*" data-a="esx" hidden></label>' +
+      '<span style="font-size:13px;color:var(--muted);flex:1;min-width:200px">The PDF always works: lines, rooms, RCV, depreciation, ACV, O&amp;P and tax. An ESX is read here when its parts are readable; if not, we ask for the PDF. Each import is a new version (supplements).</span></div>' +
       '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">No file? Type the summary totals</summary><div class="gcbb-form gcbb-manualest" style="margin-top:8px">' +
       '<label>Label<input class="gcbb-in" name="label" placeholder="e.g. Adjuster estimate"></label><label>RCV<input class="gcbb-in" name="rcv" inputmode="decimal"></label><label>Depreciation<input class="gcbb-in" name="dep" inputmode="decimal"></label><label>Recoverable depreciation<input class="gcbb-in" name="recDep" inputmode="decimal" placeholder="= depreciation"></label><label>O&amp;P<input class="gcbb-in" name="op" inputmode="decimal"></label><label>Tax<input class="gcbb-in" name="tax" inputmode="decimal"></label><label>Deductible<input class="gcbb-in" name="deductible" inputmode="decimal" value="' + (num(c.deductible) ? r2(c.deductible) : '') + '"></label>' +
       '</div><button class="gcbb-btn" data-a="manualest" style="margin-top:8px">Save totals as a version</button></details></div>';
@@ -177876,7 +177941,7 @@ function App(root, opts){
     var vers = askSide(A, c) + '<div class="gcbb-chips">' + l.map(function(x){ return '<button class="gcbb-chip' + (x.id === e.id ? ' on' : '') + '" data-a="estv" data-v="' + esc(x.id) + '">v' + x.version + ' · ' + (sideOf(x) ? (sideOf(x) === 'carrier' ? '🏢 ' : '🟨 ') : '') + esc(x.label) + ' · ' + money0(x.totals.rcv) + '</button>'; }).join('') + '</div>';
     var T = e.totals;
     var head1 = '<div class="gcbb-panel"><h3>' + esc(e.label) + ' — v' + e.version + '<span class="gcbb-sp"></span><select class="gcbb-in" style="width:auto;min-height:34px" data-a="setside" data-id="' + esc(e.id) + '" aria-label="Who wrote this version">' + opt([{ k: '', l: 'Source: not set' }, { k: 'carrier', l: 'Source: Carrier' }, { k: 'grayco', l: 'Source: GrayCo' }], sideOf(e)) + '</select><select class="gcbb-in" style="width:auto;min-height:34px" data-a="eststatus" data-id="' + esc(e.id) + '" aria-label="Carrier status of this version">' + opt(EST_STATUS, e.status) + '</select></h3>' +
-      '<div style="font-size:13px;color:var(--muted);margin-bottom:8px">From ' + esc(e.source === 'pdf' ? 'the PDF (read by Claude)' : e.source === 'esx' ? 'the ESX' : 'typed totals') + (e.fileName ? ' · ' + esc(e.fileName) : '') + ' · ' + esc(when(e.importedAt)) + (e.by ? ' · ' + esc(e.by) : '') + (e.header && e.header.priceList ? ' · price list ' + esc(e.header.priceList) : '') + '</div>' +
+      '<div style="font-size:13px;color:var(--muted);margin-bottom:8px">From ' + esc(e.source === 'pdf' ? 'the PDF' : e.source === 'esx' ? 'the ESX' : 'typed totals') + (e.fileName ? ' · ' + esc(e.fileName) : '') + ' · ' + esc(when(e.importedAt)) + (e.by ? ' · ' + esc(e.by) : '') + (e.header && e.header.priceList ? ' · price list ' + esc(e.header.priceList) : '') + '</div>' +
       arr(e.warnings).map(function(w){ return '<div class="gcbb-warn" style="margin-bottom:6px">⚠ ' + esc(w) + '</div>'; }).join('') +
       '<div class="gcbb-grid3">' + [['Line items', T.lineItems], ['Tax', T.tax], ['O&P', T.op], ['RCV', T.rcv], ['Depreciation', T.dep], ['ACV', T.acv]].map(function(x){ return '<div class="gcbb-kpi"><span>' + esc(x[0]) + '</span><b>' + money(x[1]) + '</b></div>'; }).join('') + '</div></div>';
     var rs = rooms(e), tr = trades(e), lines = '';
@@ -178007,9 +178072,10 @@ function makeProject(f){
 /* ══ ⚖ COMPARE SCREEN: carrier vs GrayCo (desk + phone), PM actions, supplement request ═════════ */
 function cmpButton(c, where){
   var b = compareBadge(c);
-  return '<button class="gcbb-btn ' + (where === 'hdr' ? 'pri sm' : 'pri') + ' gcbb-cmpbtn" data-a="cmpopen" data-where="' + where + '">⚖ Compare: Carrier vs GrayCo' + (b && where === 'hdr' ? ' <span class="gcbb-cmpb">' + esc(b.text.replace(/^⚖ /, '')) + '</span>' : '') + '</button>';
+  return '<button class="gcbb-btn ' + (where === 'hdr' ? 'pri sm' : 'pri') + ' gcbb-cmpbtn" data-a="cmpopen" data-where="' + where + '">Compare the estimates' + (b && where === 'hdr' ? ' <span class="gcbb-cmpb">' + esc(b.text.replace(/^⚖ /, '')) + '</span>' : '') + '</button>';
 }
-function cmpPanel(c, l){
+function cmpPanel(c, l, A){
+  if (window._gcXactCmpUI && A) return window._gcXactCmpUI.slots(A, c);   /* patch XACTCMP: ours and the adjuster's side by side (xactcmp-ui.js) */
   var ch = compareChoices(c), nC = ch.carrier.length, nG = ch.grayco.length;
   return '<div class="gcbb-panel gcbb-cmpintro"><h3>⚖ Carrier vs GrayCo<span class="gcbb-sp"></span>' + cmpButton(c, 'est') + '</h3>' +
     '<p style="margin:0;font-size:14px;color:var(--muted)">What the carrier took away, what they added, quantity and price differences, O&amp;P / tax / depreciation — line by line. ' +
@@ -178024,13 +178090,14 @@ function askSide(A, c){
 function cmpPick(A, c){
   var ch = compareChoices(c), rec = latestCompare(c);
   var has = function(list, id){ return list.some(function(e){ return e.id === id; }); };
+  if (rec) { var newer = function(list){ var e = list.filter(function(x){ return x.source !== 'builder'; }).pop(); return !!e && s(e.importedAt) > s(rec.savedAt); }; if (newer(ch.carrier) || newer(ch.grayco)) rec = null; }   /* patch XACTCMP */
   if (!has(ch.carrier, A.S.cmpC)) A.S.cmpC = rec && has(ch.carrier, rec.carrierId) ? rec.carrierId : (ch.carrier.length ? ch.carrier[ch.carrier.length - 1].id : '');
   if (!has(ch.grayco, A.S.cmpG)) A.S.cmpG = rec && has(ch.grayco, rec.graycoId) ? rec.graycoId : (function(){ var x = ch.grayco.filter(function(e){ return e.source !== 'builder'; }); return x.length ? x[x.length - 1].id : (ch.grayco.length ? ch.grayco[0].id : ''); })();
   return ch;
 }
 function sideLine(l, unit){
   if (!l) return '<span class="no">— not in this estimate</span>';
-  return '<b>' + (Math.round(num(l.qty) * 100) / 100) + ' ' + esc(normUnit(l.unit)) + '</b> @ ' + money(l.unitPrice) + '<span class="r">' + money(l.rcv) + (num(l.dep) ? ' · dep ' + money(l.dep) : '') + (num(l.op) ? ' · O&amp;P ' + money(l.op) : '') + '</span>';
+  return '<b>' + (Math.round(num(l.qty) * 100) / 100) + ' ' + esc(normUnit(l.unit)) + '</b> @ ' + money(l.unitPrice) + '<span class="r">' + money(l.rcv) + (num(l.dep) ? ' · dep ' + money(l.dep) : '') + (num(l.op) ? ' · O&amp;P ' + money(l.op) : '') + (num(l.page) ? ' · page ' + num(l.page) : '') + '</span>' + (l.parts ? '<span class="r">' + l.parts.map(function(p){ return 'line ' + esc(p.line) + ' ' + esc(p.desc) + ': ' + money(p.rcv) + (num(p.page) ? ', page ' + num(p.page) : ''); }).join('<br>') + '</span>' : '') /* patch XACTCMP */;
 }
 function deltaTag(d, dacv){
   var v = Math.abs(num(d)) > 0.004 ? d : 0, cls = v > 0 ? 'up' : v < 0 ? 'dn' : 'eq';
@@ -178039,16 +178106,16 @@ function deltaTag(d, dacv){
 function cmpItem(A, c, R, x){
   var m = ((R.rec || {}).marks || {})[x.key] || {}, key = esc(x.key), open = A.S.cmpNote === x.key, ph = A.S.cmpPhoto === x.key;
   var tags = [];
-  if (x.possible) tags.push('<span class="gcbb-tag warn">possible match · ' + Math.round(x.conf * 100) + ' %</span>');
+  if (x.possible) tags.push('<span class="gcbb-tag warn">Same item?' + (x.ask ? ' ' + esc(x.ask.charAt(0).toUpperCase() + x.ask.slice(1)) : '') + '</span>');   /* patch XACTCMP: why it asks */
   else if (x.how === 'ai') tags.push('<span class="gcbb-tag info">AI match' + (x.confirmed ? ' ✓' : '') + '</span>');
   else if (x.how === 'code') tags.push('<span class="gcbb-tag mut">' + esc([x.c && x.c.cat, x.c && x.c.sel].filter(Boolean).join(' ')) + '</span>');
   if (m.mark === 'request') tags.push('<span class="gcbb-tag bad">→ supplement</span>'); else if (m.mark === 'accept') tags.push('<span class="gcbb-tag ok">✓ accept carrier</span>');
   var acts = '';
-  if (x.possible || (x.how === 'ai' && !x.confirmed)) acts += '<button class="gcbb-btn sm" data-a="cmpconfirm" data-v="' + key + '">✓ Same item</button><button class="gcbb-btn sm" data-a="cmpsplit" data-v="' + key + '">✕ Not the same — split</button>';
+  if (x.possible || (x.how === 'ai' && !x.confirmed)) acts += '<button class="gcbb-btn sm" data-a="cmpconfirm" data-v="' + key + '">✓ Same item</button><button class="gcbb-btn sm" data-a="cmpsplit" data-v="' + key + '">Not the same</button>';
   if (x.section !== 'same') {
     acts += '<button class="gcbb-btn sm" data-a="cmpnote" data-v="' + key + '">📝 Note' + (m.note ? ' ✓' : '') + '</button><button class="gcbb-btn sm" data-a="cmpphoto" data-v="' + key + '">📷 Photo' + (arr(m.photos).length ? ' (' + arr(m.photos).length + ')' : '') + '</button>';
-    if (!x.summary || num(x.delta) > 0) acts += '<button class="gcbb-btn sm' + (m.mark === 'request' ? ' on' : '') + '" data-a="cmpmark" data-m="request" data-v="' + key + '"' + (num(x.delta) > 0.004 ? '' : ' disabled title="Only lines where the carrier is lower"') + '>Request in supplement</button>';
-    acts += '<button class="gcbb-btn sm' + (m.mark === 'accept' ? ' on' : '') + '" data-a="cmpmark" data-m="accept" data-v="' + key + '">Accept carrier</button>';
+    if (!x.summary || num(x.delta) > 0) acts += '<button class="gcbb-btn sm' + (m.mark === 'request' ? ' on' : '') + '" data-a="cmpmark" data-m="request" data-v="' + key + '"' + (num(x.delta) > 0.004 && !x.possible ? '' : ' disabled title="' + (x.possible ? 'First say if it is the same item' : 'Only lines where they pay less') + '"') + '>We did or need this</button>';   /* patch XACTCMP: never asked for before a person said what it is */
+    acts += '<button class="gcbb-btn sm' + (m.mark === 'accept' ? ' on' : '') + '" data-a="cmpmark" data-m="accept" data-v="' + key + '">Leave it</button>';
   }
   var photos = arr(m.photos).length ? '<div class="gcbb-cphotos">' + arr(m.photos).map(function(p, i){ return '<span class="gcbb-tag info">📷 ' + esc(p.name || 'photo') + ' <button class="gcbb-x" data-a="cmpphotodel" data-v="' + key + '" data-i="' + i + '" aria-label="Remove photo">✕</button></span>'; }).join('') + '</div>' : '';
   var noteEd = open ? '<div class="gcbb-cnote"><textarea class="gcbb-in" data-draft="cmpnote-' + key + '" placeholder="e.g. photo shows 4 layers · code-required drip edge" aria-label="Note for this line">' + esc(A.S.drafts['cmpnote-' + x.key] != null ? A.S.drafts['cmpnote-' + x.key] : m.note || '') + '</textarea><div class="gcbb-bar"><button class="gcbb-btn pri sm" data-a="cmpnotesave" data-v="' + key + '">Save note</button><button class="gcbb-btn sm" data-a="cmpnote" data-v="">Cancel</button></div></div>' : '';
@@ -178072,7 +178139,7 @@ function photoPicker(c, key){
 }
 EXT_VIEW.compare = function(A, c){
   var ch = cmpPick(A, c), S = A.S;
-  var hd = '<div class="gcbb-hd in"><button class="gcbb-back" data-a="cmpback" aria-label="Back to the claim">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>⚖ Carrier vs GrayCo</b><span>' + esc(claimTitle(c)) + (c.claimNumber ? ' · Claim #' + esc(c.claimNumber) : '') + '</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div>';
+  var hd = '<div class="gcbb-hd in"><button class="gcbb-back" data-a="cmpback" aria-label="Back to the claim">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>Compare the estimates</b><span>' + esc(claimTitle(c)) + (c.claimNumber ? ' · Claim #' + esc(c.claimNumber) : '') + '</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div>';
   var err = S.err ? '<div class="gcbb-err" role="alert">' + esc(S.err) + '</div>' : '';
   var vo = function(list, sel){ return list.map(function(e){ return '<option value="' + esc(e.id) + '"' + (e.id === sel ? ' selected' : '') + '>' + (e.source === 'builder' ? '🧮 ' : 'v' + e.version + ' · ') + esc(e.label) + ' · ' + money0(e.totals.rcv) + '</option>'; }).join(''); };
   var untag = ch.untagged.length ? '<div class="gcbb-info" style="margin-top:10px"><b>Tag these versions first:</b>' + ch.untagged.map(function(e){ return '<div class="gcbb-bar" style="margin-top:6px"><span style="flex:1;min-width:160px">v' + e.version + ' · ' + esc(e.label) + ' · ' + money0(e.totals.rcv) + '</span><button class="gcbb-btn sm" data-a="setside" data-id="' + esc(e.id) + '" data-v="carrier">🏢 Carrier</button><button class="gcbb-btn sm" data-a="setside" data-id="' + esc(e.id) + '" data-v="grayco">🟨 GrayCo</button></div>'; }).join('') + '</div>' : '';
@@ -178080,17 +178147,17 @@ EXT_VIEW.compare = function(A, c){
     '<span class="vs">vs</span><label>🟨 GrayCo estimate<select class="gcbb-in" data-a="cmpG" aria-label="GrayCo estimate">' + (ch.grayco.length ? vo(ch.grayco, S.cmpG) : '<option value="">— none tagged “GrayCo” yet —</option>') + '</select></label></div>' + untag + '</div>';
   var R = S.cmpC && S.cmpG ? runCompare(c, S.cmpC, S.cmpG) : null;
   if (!R) return hd + '<div class="gcbb-main">' + err + pick + '<div class="gcbb-empty">Import the carrier’s estimate and GrayCo’s (Estimate tab — or build ours in the Estimate Builder on this job), tag who wrote each, and the comparison shows here.</div></div>';
-  var T = R.totals, u = R.under, head = u > 0.004 ? 'Carrier is ' + money(u) + ' lower' : u < -0.004 ? 'Carrier is ' + money(-u) + ' higher' : 'Carrier and GrayCo match';
+  var T = R.totals, u = R.under, head = u > 0.004 ? 'Theirs is ' + money(u) + ' lower' : u < -0.004 ? 'Theirs is ' + money(-u) + ' higher' : 'Both come to the same total';
   var row = function(l, k, cls){ var d = T.delta[k]; return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + l + '</td><td>' + money(T.carrier[k]) + '</td><td>' + money(T.grayco[k]) + '</td><td class="' + (d > 0.004 ? 'up' : d < -0.004 ? 'dn' : '') + '">' + (d > 0.004 ? '+' : '') + money(d) + '</td></tr>'; };
-  var marks = (R.rec || {}).marks || {}, req = supplementItems(R, marks), reqTot = r2(req.reduce(function(t, x){ return t + x.amount; }, 0));
-  var counts = CMP_SECTIONS.filter(function(x){ return x[0] !== 'same'; }).map(function(x){ return '<span class="gcbb-tag ' + (x[0] === 'missing' ? 'bad' : x[0] === 'carrierOnly' ? 'info' : 'warn') + '">' + esc(x[1]) + ' ' + R.counts[x[0]] + '</span>'; }).join('') + '<span class="gcbb-tag ok">Same ' + R.counts.same + '</span>' + (R.possible ? '<span class="gcbb-tag warn">' + R.possible + ' possible match' + (R.possible === 1 ? '' : 'es') + ' to check</span>' : '');
+  var marks = (R.rec || {}).marks || {}, XA = window._gcXactCmpUI ? window._gcXactCmpUI.chosen(c, R) : { items: [], need: [] }, req = supplementItems(R, marks).concat(XA.items), reqTot = r2(req.reduce(function(t, x){ return t + x.amount; }, 0));
+  var counts = CMP_SECTIONS.filter(function(x){ return x[0] !== 'same'; }).map(function(x){ return '<span class="gcbb-tag ' + (x[0] === 'missing' ? 'bad' : x[0] === 'carrierOnly' ? 'info' : 'warn') + '">' + esc(x[1]) + ' ' + R.counts[x[0]] + '</span>'; }).join('') + '<span class="gcbb-tag ok">Same ' + R.counts.same + '</span>' + (R.possible ? '<span class="gcbb-tag warn">' + R.possible + ' to check: same item?</span>' : '');
   var left = leftovers(R.ce, R.ge, { decisions: (R.rec || {}).decisions, manual: (R.rec || {}).manual, ai: (R.rec || {}).ai }), nLeft = Math.min(left.carrier.length, left.grayco.length);
   var summary = '<div class="gcbb-panel gcbb-cmpsum"><div class="gcbb-cmphl ' + (u > 0.004 ? 'under' : u < -0.004 ? 'over' : 'eq') + '" data-cmp-under="' + r2(u) + '">' + esc(head) + '<small>' + esc(R.carrier.label) + ' vs ' + esc(R.grayco.label) + ' · RCV</small></div>' +
     '<table class="gcbb-cmptot"><thead><tr><th></th><th>Carrier</th><th>GrayCo</th><th>Difference</th></tr></thead><tbody>' +
     row('RCV', 'rcv', 'tot') + row('Depreciation', 'dep') + row('ACV', 'acv', 'tot') + row('O&amp;P', 'op') + row('Tax', 'tax') + row('Deductible', 'deductible') + row('ACV − deductible', 'net') + '</tbody></table>' +
     '<div class="gcbb-chips" style="flex-wrap:wrap;margin-top:10px">' + counts + '</div>' +
     '<div class="gcbb-bar" style="margin-top:12px">' + (nLeft ? '<button class="gcbb-btn" data-a="cmpai">🤖 AI match the ' + (left.carrier.length + left.grayco.length) + ' leftover lines</button>' : '') + '<button class="gcbb-btn" data-a="cmpsave">💾 Save comparison</button><button class="gcbb-btn pri" data-a="cmpsupp"' + (req.length ? '' : ' disabled') + '>📄 Build supplement request' + (req.length ? ' · ' + req.length + ' · ' + money0(reqTot) : '') + '</button></div>' +
-    (req.length ? '' : '<p style="margin:8px 0 0;font-size:13px;color:var(--muted)">Mark lines “Request in supplement” to build the request.</p>') + '</div>';
+    (req.length ? '' : '<p style="margin:8px 0 0;font-size:13px;color:var(--muted)">Press “We did or need this” on a line and it goes into the supplement.</p>') + '</div>';
   var by = S.cmpBy || 'section', sort = S.cmpSort || 'impact';
   var ctl = '<div class="gcbb-bar gcbb-cmpctl"><span class="gcbb-chips"><button class="gcbb-chip' + (by === 'section' ? ' on' : '') + '" data-a="cmpby" data-v="section">What changed</button><button class="gcbb-chip' + (by === 'room' ? ' on' : '') + '" data-a="cmpby" data-v="room">By room</button><button class="gcbb-chip' + (by === 'trade' ? ' on' : '') + '" data-a="cmpby" data-v="trade">By trade</button></span><span class="gcbb-chips"><button class="gcbb-chip' + (sort === 'impact' ? ' on' : '') + '" data-a="cmpsort" data-v="impact">Biggest $ first</button><button class="gcbb-chip' + (sort === 'room' ? ' on' : '') + '" data-a="cmpsort" data-v="room">A–Z</button></span></div>';
   var body = '';
@@ -178104,7 +178171,7 @@ EXT_VIEW.compare = function(A, c){
       return '<div class="gcbb-panel gcbb-csec" data-sec="' + x[0] + '">' + h + inner + '</div>';
     }).join('');
   } else body = cmpGroups(R, by, sort).map(function(g){ return '<div class="gcbb-panel gcbb-csec" data-grp="' + esc(g.k) + '"><h3>' + esc(g.k) + ' <span class="gcbb-tag">' + g.items.length + '</span><span class="gcbb-sp"></span>' + deltaTag(g.delta) + '</h3>' + g.items.map(function(it){ return '<div class="gcbb-csl">' + esc((CMP_SECTIONS.find(function(z){ return z[0] === it.section; }) || [])[1]) + '</div>' + cmpItem(A, c, R, it); }).join('') + '</div>'; }).join('');
-  return hd + '<div class="gcbb-main gcbb-cmp">' + err + pick + summary + suppPanel(A, c, R) + ctl + body + historyPanel(c, R) + '<p class="gcbb-csub" style="text-align:center">Internal to GrayCo — nothing on this screen is ever shown in the customer portal.</p></div>';
+  return hd + '<div class="gcbb-main gcbb-cmp">' + err + pick + summary + suppPanel(A, c, R) + ctl + body + (window._gcXactCmpUI ? window._gcXactCmpUI.panel(A, c, R) : '') + historyPanel(c, R) + '<p class="gcbb-csub" style="text-align:center">Internal to GrayCo — nothing on this screen is ever shown in the customer portal.</p></div>';
 };
 function suppPanel(A, c, R){
   var list = arr(c.supplements).filter(function(x){ return x && !x.deleted && x.compareId === cmpId(R.carrier.id, R.grayco.id); }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; });
@@ -178166,7 +178233,7 @@ EXT_ACT.cmpai = function(A, v, t, ev, c){
 };
 EXT_ACT.cmpsupp = function(A, v, t, ev, c){
   var k = cmpKeys(A); A.busy('Making the supplement request…');
-  return updateCompare(c.id, k[0], k[1], null, true).then(function(){ return buildSupplement(c.id, k[0], k[1]); }).then(function(sp){ A.busy(''); A.S.cmpSupp = sp.id; A.toast(suppAddress(c) ? 'Supplement request saved and prepared for the adjuster — waiting for approval (📋)' : 'Supplement request saved — add the adjuster’s e-mail, then Send'); A.render(true); }, A.fail);
+  return updateCompare(c.id, k[0], k[1], null, true).then(function(){ return buildSupplement(c.id, k[0], k[1]); }).then(function(sp){ A.busy(''); A.S.cmpSupp = sp.id; A.toast(!settings().programs.email.on ? 'Supplement request saved. E-mail to the insurance company is switched off: download it and send it yourself' : suppAddress(c) ? 'Supplement request saved and prepared for the adjuster — waiting for approval (📋)' : 'Supplement request saved — add the adjuster’s e-mail, then Send'); A.render(true); }, A.fail);
 };
 EXT_ACT.cmpreview = function(A, v){ A.S.cmpSupp = v || ''; return A.render(true); };
 EXT_ACT.cmppdf = function(A, v, t, ev, c){
@@ -178223,7 +178290,8 @@ function easyHome(A, c){
     (window._gcVoice && typeof window._gcVoice.open === 'function' ? '<button class="gcbb-tile" data-a="speak"><span class="ic">🎤</span><b>Speak update</b><span>talk to update the job</span></button>' : '') +
     '</div>';
   var ap = apprRowsFor(c);
-  return next + auto + suggPanel(c) + (ap.length ? '<div class="gcbb-panel"><h3>📋 Waiting for approval (' + ap.length + ')</h3>' + ap.map(function(g){ return apprRow(g, false); }).join('') + '</div>' : '') + '<div class="gcbb-etimers">' + slaChips(c) + '</div>' + strip + tiles;
+  { var cst = window._gcClaimSteps ? window._gcClaimSteps.easy(A, c) : null; if (cst) { next = cst.next; strip = cst.strip; } }   /* patch CLAIMSTEPS: the same next step here */
+  return next + auto + suggPanel(c) + (ap.length ? '<div class="gcbb-panel"><h3>📋 Waiting for approval (' + ap.length + ')</h3>' + ap.map(function(g){ return apprRow(g, false); }).join('') + '</div>' : '') + (cst ? '' : '<div class="gcbb-etimers">' + slaChips(c) + '</div>') + strip + tiles;
 }
 
 /* ── panels (easy mode; most also show as tabs in the full view) ── */
@@ -178357,7 +178425,7 @@ EXT_ACT.typesave = function(A, v, t, ev, c){
   }), 'Saved');
 };
 EXT_ACT.roomedit = function(A, v){ A.S.roomEdit = v; return A.render(true); };
-EXT_ACT.roomdel = function(A, v, t, ev, c){ if (!window.confirm('Remove this room?')) return; return p2do(A, delRoom(c.id, v)); };
+EXT_ACT.roomdel = function(A, v, t, ev, c){ if (!window._gcOk('Remove this room?')) return; return p2do(A, delRoom(c.id, v)); };
 EXT_ACT.roomsave = function(A, v, t, ev, c){
   var f = A.form('.gcbb-roomform'); if (!s(f.name) || !num(f.l) || !num(f.w)) { A.S.err = 'Give the room a name, a length and a width.'; return A.render(true); }
   var r = { name: s(f.name) }; ['l', 'w', 'h', 'missingLF', 'openingsSF', 'wetFloorSF', 'wetWallSF', 'wickH', 'wetCeilingSF', 'insets'].forEach(function(k){ r[k] = num(f[k]); }); if (v) r.id = v;
@@ -178467,14 +178535,16 @@ EXT_VIEW.approvals = function(A){
     '<div class="gcbb-info">Prepared by themselves: status changes, supplement requests and invoices (the completion package too). Notes, photos, drying reports and other papers: only when the PM taps ✉ Send to carrier. Supplements, notes, photos and status updates: the claim’s PM approves. Estimates, invoices and the completion package: the PM, then an owner (Owner 1 or Owner 2). One tap sends it at once and logs it in the claim’s journal.<!-- INSREVIEW-S3 --></div>' +
     (show.length ? show.map(function(g){ return apprRow(g, true); }).join('') : '<div class="gcbb-empty">Nothing waiting' + (A.S.apprAll ? '' : ' for you') + '.</div>') + '</div>';
 };
-EXT_VIEW.mailmatch = function(A){
+EXT_VIEW.mailmatch = function(A, only){
+  if (window._gcClaimBox && !only) return '<div class="gcbb-hd in"><button class="gcbb-back" data-a="board" aria-label="Back">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>Claims mail</b><span>Every e-mail to claims@ and our answers</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div><div class="gcbb-main">' + (A.S.err ? '<div class="gcbb-err" role="alert">' + esc(A.S.err) + '</div>' : '') + window._gcClaimBox.page(A, function(){ var h = EXT_VIEW.mailmatch(A, true), k = h.indexOf('<div class="gcbb-main">') + 23; return h.slice(k, h.lastIndexOf('</div>')); }) + '</div>';   /* patch CLAIMBOX */
   var l = toMatch(), cl = claims().slice().sort(function(a, b){ return claimTitle(a).localeCompare(claimTitle(b)); });
   return '<div class="gcbb-hd in"><button class="gcbb-back" data-a="board" aria-label="Back">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>📥 Claim mail to match</b><span>E-mails to claims@ the CRM could not place on a claim by itself</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div><div class="gcbb-main">' +
     (l.length ? l.map(function(x){ var hold = x.status === 'loading' || !!(x.sender && x.sender.hold); return '<div class="gcbb-panel gcbb-mail" data-mail="' + esc(x.id) + '"><div class="gcbb-bar"><b style="flex:1;min-width:200px">' + esc(x.subject || '(no subject)') + '</b>' + mailTag(x) + '<span class="gcbb-tag">' + esc(when(x.at)) + '</span></div><div class="m">From ' + esc((x.from || {}).name ? x.from.name + ' <' + x.from.email + '>' : (x.from || {}).email) + mailFiles(x) + '</div><div class="txt">' + esc(s(x.text).slice(0, 500)) + '</div>' +
       (hold ? (x.status === 'loading' ? '' : '<p class="m">' + (/not confirmed/i.test(s(x.sender.label)) ? 'The CRM has not met this sender and the mail check could not prove who it is. The files stay closed until the sender is let in.' : 'The CRM has not met this sender. The files stay closed until the sender is let in.') + '</p><div class="gcbb-bar">' + (!x.sender.qid ? '' : mailAdmin() ? '<button class="gcbb-btn pri" data-a="mailin" data-v="' + esc(x.id) + '">Let it in</button><button class="gcbb-btn" data-a="mailjunk" data-v="' + esc(x.id) + '">Junk</button>' : '<span class="m">An admin lets a new sender in.</span>') + '</div>') + '</div>' : '') + (hold ? '' : (/not confirmed/i.test(s(x.sender && x.sender.label)) ? '<p class="m">The mail check could not prove this sender. Make sure it is really the adjuster before you put it on the claim; amounts in it change nothing by themselves.</p>' : '') +
       '<p class="m">Best guess: ' + esc((x.match || {}).why || '—') + ' (' + Math.round(num((x.match || {}).conf) * 100) + ' % sure)</p><div class="gcbb-bar">' + arr((x.match || {}).candidates).map(function(k){ return '<button class="gcbb-btn pri" data-a="mailput" data-v="' + esc(x.id) + '" data-claim="' + esc(k.claimId) + '">Put on ' + esc(k.title || k.claimNumber) + ' · ' + Math.round(k.conf * 100) + ' %</button>'; }).join('') +
-      '<select class="gcbb-in" style="width:auto;min-width:200px" data-a="mailputsel" data-id="' + esc(x.id) + '" aria-label="Pick the claim"><option value="">Another claim…</option>' + cl.map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(claimTitle(c)) + (c.claimNumber ? ' · #' + esc(c.claimNumber) : '') + '</option>'; }).join('') + '</select><button class="gcbb-btn bad" data-a="mailno" data-v="' + esc(x.id) + '">Not claim mail</button></div></div>'); }).join('') : '<div class="gcbb-empty">Every e-mail found its claim. 🎉</div>') +
-    (function(){ var j = mailJunk(); return j.length ? '<details class="gcbb-panel" data-mailjunk="1"><summary style="cursor:pointer;font-weight:700">Junk and automatic replies (' + j.length + ')</summary>' + j.slice(0, 200).map(function(x){ return '<div class="m" style="padding:8px 0;border-top:1px solid #e5e7eb"><b>' + esc(x.subject || '(no subject)') + '</b><br>' + esc((x.from || {}).email) + ' · ' + esc(when(x.at)) + ' · ' + esc(x.status === 'auto' ? 'automatic reply' : x.status === 'held' ? s(x.sender && x.sender.label) : 'put away' + (x.ignoredBy ? ' by ' + x.ignoredBy : '')) + (s(x.text) ? '<details><summary style="cursor:pointer">Read it</summary><div class="txt">' + esc(s(x.text).slice(0, 4000)) + '</div></details>' : '') + (x.status === 'held' && x.sender && x.sender.qid && mailAdmin() ? ' <button class="gcbb-btn sm" data-a="mailin" data-v="' + esc(x.id) + '">Let it in</button>' : x.status === 'ignored' && !(x.sender && x.sender.hold) ? ' <button class="gcbb-btn sm" data-a="mailback" data-v="' + esc(x.id) + '">Put back</button>' : '') + '</div>'; }).join('') + '</details>' : ''; })() + '</div>';
+      (window._gcClaimBox && arr(x.files).some(function(f){ return f.ref && (f.kind === 'xactimate' || f.kind === 'esx'); }) ? '<button class="gcbb-btn pri" data-a="cbxmake" data-v="' + esc(x.id) + '">Make the claim from this estimate</button>' : '') +   /* patch CLAIMBOX */
+      '<select class="gcbb-in" style="width:auto;min-width:200px" data-a="mailputsel" data-id="' + esc(x.id) + '" aria-label="Pick the claim"><option value="">Another claim…</option>' + cl.map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(claimTitle(c)) + (c.claimNumber ? ' · #' + esc(c.claimNumber) : '') + '</option>'; }).join('') + '</select><button class="gcbb-btn bad" data-a="mailno" data-v="' + esc(x.id) + '">Not claim mail</button></div></div>'); }).join('') : '<div class="gcbb-empty">Every e-mail found its claim.</div>') +
+    (function(){ if (only) return ''; var j = mailJunk(); return j.length ? '<details class="gcbb-panel" data-mailjunk="1"><summary style="cursor:pointer;font-weight:700">Junk and automatic replies (' + j.length + ')</summary>' + j.slice(0, 200).map(function(x){ return '<div class="m" style="padding:8px 0;border-top:1px solid #e5e7eb"><b>' + esc(x.subject || '(no subject)') + '</b><br>' + esc((x.from || {}).email) + ' · ' + esc(when(x.at)) + ' · ' + esc(x.status === 'auto' ? 'automatic reply' : x.status === 'held' ? s(x.sender && x.sender.label) : 'put away' + (x.ignoredBy ? ' by ' + x.ignoredBy : '')) + (s(x.text) ? '<details><summary style="cursor:pointer">Read it</summary><div class="txt">' + esc(s(x.text).slice(0, 4000)) + '</div></details>' : '') + (x.status === 'held' && x.sender && x.sender.qid && mailAdmin() ? ' <button class="gcbb-btn sm" data-a="mailin" data-v="' + esc(x.id) + '">Let it in</button>' : x.status === 'ignored' && !(x.sender && x.sender.hold) ? ' <button class="gcbb-btn sm" data-a="mailback" data-v="' + esc(x.id) + '">Put back</button>' : '') + '</div>'; }).join('') + '</details>' : ''; })() + '</div>';
 };
 function p3Pills(){
   var a = approvalsList(true).length, m = toMatch().length;
@@ -178504,7 +178574,7 @@ function confirmNewAddresses(refId){
   var st = settings(), known = arr(st.confirmedAddrs).map(low), fresh = [];
   approvalGroup(refId).filter(function(x){ return x.program === 'email'; }).forEach(function(x){ s(payloadFor(x).claim.emailTo).split(/[,;\s]+/).map(low).filter(function(e){ return /@/.test(e) && known.indexOf(e) < 0 && fresh.indexOf(e) < 0; }).forEach(function(e){ fresh.push(e); }); });
   if (!fresh.length) return Promise.resolve(true);
-  if (!window.confirm('First e-mail to ' + fresh.join(', ') + ' — is the address right?')) return Promise.resolve(false);
+  if (!window._gcOk('First e-mail to ' + fresh.join(', ') + ' — is the address right?')) return Promise.resolve(false);
   var o = JSON.parse(JSON.stringify(st)); o.confirmedAddrs = arr(o.confirmedAddrs).concat(fresh);
   return ST.put(o).then(function(){ return true; });
 }
@@ -178514,7 +178584,7 @@ EXT_ACT.apprgo = function(A, v){
     return approveGroup(v).then(function(r){ A.toast(r.done ? '✓ Approved — sending now' : '✓ Approved — now waiting for an owner'); A.render(true); });
   }).catch(A.fail);
 };
-EXT_ACT.apprno = function(A, v){ if (!window.confirm('Stop it — it will not be sent?')) return; return denyGroup(v).then(function(){ A.toast('Stopped — not sent'); A.render(true); }, A.fail); };
+EXT_ACT.apprno = function(A, v){ if (!window._gcOk('Stop it — it will not be sent?')) return; return denyGroup(v).then(function(){ A.toast('Stopped — not sent'); A.render(true); }, A.fail); };
 EXT_ACT.approvals = function(A){ A.S.screen = 'approvals'; A.S.err = ''; return A.render(true); };
 EXT_ACT.apprall = function(A, v){ A.S.apprAll = !!v; return A.render(true); };
 EXT_ACT.approther = function(A){ try { A.S.fromGreen(); } catch (e) {} };
@@ -178921,8 +178991,9 @@ if (!DEMO) {
 }
 
 window._gcClaims = {
+  mailTouch: mailTouch,   /* patch CLAIMSTEPS */
   open: openOverlay, close: closeOverlay, mount: function(el, o){ ensureCss(); return App(el, o || {}); },
-  listAll: function(){ return claims().concat(autoClaims()); } /* patch CLAIMAUTO */, list: claims, get: claim, forProject: claimForProject, create: createClaim, move: movePhase, note: addNote, doc: addDoc, del: deleteClaim, update: mutate,
+  listAll: function(){ return claims().concat(autoClaims()); } /* patch CLAIMAUTO */, list: claims, get: claim, forProject: claimForProject, create: createClaim, move: movePhase, note: addNote, doc: addDoc, del: deleteClaim, update: mutate, settle: settleInbound /* patch XACTSKETCH */,
   addEstimate: addEstimate, importPdf: importPdf, importEsx: importEsx, outbox: outbox, retry: retry, runOutbox: runOutbox, settings: settings,
   saveSettings: function(o){ return ST.put(o); }, serverStatus: serverStatus, sync: function(){ return Promise.all([CL.push(), OB.push(), ST.push()]).then(function(){ return pullAll(true); }); },
   status: function(){ return { claims: claims().length, inbox: inboxItems().length, toMatch: toMatch().length, approvals: approvalsList(true).length, dirty: { claims: CL.dirty, outbox: OB.dirty, settings: ST.dirty, inbox: IB.dirty }, errors: { claims: CL.err, outbox: OB.err }, outbox: outboxBadge(outbox()), apps: APPS.length }; },
@@ -178935,7 +179006,7 @@ window._gcClaims = {
   /* AUTO7-ext */ ext: { EXT_ACT: EXT_ACT, P2TABS: P2TABS, prepareFinal: prepareFinal, enqueue: enqueue, outboxFor: outboxFor, suppAddress: suppAddress, compareChoices: compareChoices, runCompare: runCompare,
     latestCompare: latestCompare, money: money, claimTitle: claimTitle, logoJpeg: logoJpeg, pdfReport: pdfReport, bytesToFile: bytesToFile, LICENSE_LINE: LICENSE_LINE, claimCo: claimCo /* patch QAB */ },
   core: { calc: calc, normEstimate: normEstimate, diffEstimates: diffEstimates, parseEsx: parseEsx, parseXactXml: parseXactXml, mergeClaim: mergeClaim, mergeClaims: mergeClaims, kpis: kpis, cycle: cycle, checklist: checklist, rooms: rooms, PHASES: PHASES },
-  _test: { IB: IB, setSender: function(f){ SENDER = f; }, setAi: function(f){ AI_SENDER = f; }, setImporter: function(f){ IMPORTER = f; }, CL: CL, OB: OB, ST: ST, payloadFor: payloadFor, SERVER: SERVER, apps: function(){ return APPS; } }
+  _test: { importer: function(){ return IMPORTER; } /* patch XACTIN */, IB: IB, setSender: function(f){ SENDER = f; }, setAi: function(f){ AI_SENDER = f; }, setImporter: function(f){ IMPORTER = f; }, CL: CL, OB: OB, ST: ST, payloadFor: payloadFor, SERVER: SERVER, apps: function(){ return APPS; } }
 };
 try { if (!DEMO) console.log('[GC] Insurance restoration ready (patch BB): _gcClaims.open() · _gcClaims.status()'); } catch (e) {}
 })();
@@ -179086,7 +179157,19 @@ function rerender(){ try { var m = me(); if (m && typeof W._gcSetMeUser === 'fun
 /* ── a PM's own claims (patch BB2) ── */
 function vasClaimsPerson(){ var p = viewAs() && vasPerson(); if (!p && viewAs() === 'Assistant PM') p = arr(W._crm && W._crm.users).filter(function(u){ return u && u.active !== false && s(u.role) === 'Project Manager'; })[0] || null; return p; }   /* patch VAS4 */
 function samePM(p){ var m = vasClaimsPerson() || me() || {};   /* patch VAS */ try { if (typeof W._gcSamePM === 'function') return !!W._gcSamePM(p.pm, m, p); } catch (e) {} return !!p && low(p.pm) === low(m.name); }
+/* patch INSOWN: the senior sees every claim; the others their own, and what nobody has */
+function insSenior(){
+  var m = vasPerson() || me() || {}, st = null; if (/^senior_insurance_pm$/.test(s(m.position)) || /senior/i.test(s(m.role))) return true;
+  try { if (!viewAs()) st = W._gcPos && W._gcPos.state(); if (st && st.preset === 'senior_insurance_pm') return true; } catch (e) {}
+  try { var h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); return !!h && ((!!low(h.email) && low(h.email) === low(m.email)) || (!low(h.email) && !!low(h.name) && low(h.name) === low(m.name))); } catch (e) { return false; }
+}
+var INSS = { at: 0, v: false };
+function insAll(){ if (Date.now() - INSS.at > 3000) INSS = { at: Date.now(), v: insSenior() }; return INSS.v; }
 W._gcInsVisible = function(c, p){
+  if (effRole() === 'Insurance' && !(viewAs() && !vasPerson())) {
+    if (insAll()) return true; var own = low((vasPerson() || {}).name || myName()), jobs = p ? [p.pm, p.apm, p.insurancePm].map(low).filter(Boolean) : [];
+    return low(c.pm) === own || low(c.owner) === own || jobs.indexOf(own) >= 0 || (!!p && samePM(p)) || (!low(c.pm) && !jobs.length);
+  }
   if (effRole() !== 'Project Manager') return true;
   return (!!p && samePM(p)) || (!!s(c.pm) && low(c.pm) === low((vasClaimsPerson() || {}).name || myName()));   /* patch VAS4 */
 };
@@ -182597,11 +182680,11 @@ function hook(){
   E.EXT_ACT.a7none = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var list = candidates(c), why = s((D.getElementById('a7reason') || {}).value);
     if (list.length && !why) { toast('Say why none of the ' + list.length + ' found items are supplementable.', true); return; }
     return setCo(c.id, function(x){ x.supp = { state: 'none', by: myName(), at: nowIso(), reason: why, found: list.length }; }).then(function(){ toast('✓ No supplement — checked. The depreciation packet is next.'); re(A); }); };
-  E.EXT_ACT.a7suppundo = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Undo the supplement step?')) return; return setCo(c.id, function(x){ x.supp = { state: '', undoneBy: myName(), undoneAt: nowIso() }; }).then(function(){ re(A); }); };
+  E.EXT_ACT.a7suppundo = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Undo the supplement step?')) return; return setCo(c.id, function(x){ x.supp = { state: '', undoneBy: myName(), undoneAt: nowIso() }; }).then(function(){ re(A); }); };
   E.EXT_ACT.a7suppsend = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var sp = (c.closeout || {}).supp || {}; return g.compare.prepare(c.id, sp.suppId, '', true).then(function(){ toast('📋 Ready for the PM’s approval.' /* INSREVIEW-S6 */); re(A); }, function(e){ toast(e && e.message || 'Could not prepare it', true); }); };
   E.EXT_ACT.a7suppok = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var amt = num((D.getElementById('a7suppamt') || {}).value) || num(((c.closeout || {}).supp || {}).requested);
     return setCo(c.id, function(x){ x.supp = Object.assign({}, x.supp || {}, { state: 'approved', approved: amt, decidedBy: myName(), decidedAt: nowIso() }); }, false).then(function(cc){ try { g.update(c.id, function(x){ var y = arr(x.supplements).filter(function(z){ return z.id === ((x.closeout || {}).supp || {}).suppId; })[0]; if (y) { y.status = 'approved'; y.approved = amt; } }, true); } catch (e) {} re(A); }); };
-  E.EXT_ACT.a7suppno = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Mark the supplement denied?')) return; return setCo(c.id, function(x){ x.supp = Object.assign({}, x.supp || {}, { state: 'denied', decidedBy: myName(), decidedAt: nowIso() }); }).then(function(){ re(A); }); };
+  E.EXT_ACT.a7suppno = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Mark the supplement denied?')) return; return setCo(c.id, function(x){ x.supp = Object.assign({}, x.supp || {}, { state: 'denied', decidedBy: myName(), decidedAt: nowIso() }); }).then(function(){ re(A); }); };
   E.EXT_ACT.a7mark = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var d = s((D.getElementById('a7mdesc') || {}).value); if (!d) { toast('Say what the item is.', true); return; }
     var it = { id: 'SM' + Date.now().toString(36), desc: d, room: s((D.getElementById('a7mroom') || {}).value), amount: num((D.getElementById('a7mamt') || {}).value), by: myName(), at: nowIso() };
     return g.update(c.id, function(x){ x.suppMarks = arr(x.suppMarks).concat([it]); }).then(function(){ re(A); }); };
@@ -182610,8 +182693,8 @@ function hook(){
     return setCo(c.id, function(x){ x.dep = Object.assign({}, x.dep || {}, { requestedAt: nowIso(), requestedBy: myName() }); }).then(function(){ toast('📋 Depreciation packet ready for approval (PM, then owner).'); re(A); }); };
   E.EXT_ACT.a7depgot = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var amt = num((D.getElementById('a7depamt') || {}).value);
     return setCo(c.id, function(x){ x.dep = Object.assign({}, x.dep || {}, { received: { amount: amt, at: nowIso(), by: myName() } }); }).then(function(){ toast('✓ Depreciation received ' + money(amt) + '. Record the check on Papers & money.'); re(A); }); };
-  E.EXT_ACT.a7depno = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Mark the depreciation denied?')) return; return setCo(c.id, function(x){ x.dep = Object.assign({}, x.dep || {}, { denied: true, deniedAt: nowIso(), deniedBy: myName() }); }).then(function(){ re(A); }); };
-  E.EXT_ACT.a7depundo = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Reopen the depreciation step?')) return; return setCo(c.id, function(x){ var d = Object.assign({}, x.dep || {}); delete d.received; delete d.denied; x.dep = d; x.done = false; }).then(function(){ re(A); }); };
+  E.EXT_ACT.a7depno = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Mark the depreciation denied?')) return; return setCo(c.id, function(x){ x.dep = Object.assign({}, x.dep || {}, { denied: true, deniedAt: nowIso(), deniedBy: myName() }); }).then(function(){ re(A); }); };
+  E.EXT_ACT.a7depundo = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Reopen the depreciation step?')) return; return setCo(c.id, function(x){ var d = Object.assign({}, x.dep || {}); delete d.received; delete d.denied; x.dep = d; x.done = false; }).then(function(){ re(A); }); };
   E.EXT_ACT.a7mtg = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var stg = t.getAttribute('data-s');
     return g.update(c.id, function(x){ arr(x.payments).forEach(function(p){ if (s(p.id) !== s(v)) return; var m = Object.assign({}, p.mtg || {}); m.stage = stg; m.history = arr(m.history).concat([{ stage: stg, at: nowIso(), by: myName() }]); p.mtg = m; if (stg === 'endorsed' && !p.endorsedAt) p.endorsedAt = nowIso(); if (stg === 'released') p.status = 'Received'; p.updatedAt = nowIso(); }); }).then(function(){ re(A); }); };
   E.EXT_ACT.a7mtgnone = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; return g.update(c.id, function(x){ arr(x.payments).forEach(function(p){ if (s(p.id) === s(v)) { p.mtgNone = true; p.updatedAt = nowIso(); } }); }).then(function(){ re(A); }); };
@@ -192770,24 +192853,25 @@ function mailTab(A, c){
   var mails = cm && cm.items ? cm.items.filter(function(x){ return x.kind === 'email' || !x.kind; }) : null;
   var adj = '';
   try { if (W._gcAdjMail && typeof W._gcAdjMail.panel === 'function') adj = s(W._gcAdjMail.panel(c)); } catch (e) {}
-  return '<div class="gcbb-panel"><h3>👥 People on this claim</h3>' + (ppl.length ? ppl.map(function(x){ return '<div class="gcbb-bar" style="padding:6px 0;border-bottom:1px solid var(--line,#eee)"><span style="flex:1;min-width:180px"><b>' + esc(x.name || '—') + '</b><br><small>' + esc(x.l) + (x.co ? ' · ' + esc(x.co) : '') + (x.email ? ' · ' + esc(x.email) : '') + (x.phone ? ' · ' + esc(x.phone) : '') + '</small></span>' +
+  var box = ''; try { if (W._gcClaimBox) { box = W._gcClaimBox.convo(A, c); mails = null; } } catch (e) { warn(e); box = ''; }   /* patch CLAIMBOX: one conversation, answered here */
+  return box + '<div class="gcbb-panel"><h3>👥 People on this claim</h3>' + (ppl.length ? ppl.map(function(x){ return '<div class="gcbb-bar" style="padding:6px 0;border-bottom:1px solid var(--line,#eee)"><span style="flex:1;min-width:180px"><b>' + esc(x.name || '—') + '</b><br><small>' + esc(x.l) + (x.co ? ' · ' + esc(x.co) : '') + (x.email ? ' · ' + esc(x.email) : '') + (x.phone ? ' · ' + esc(x.phone) : '') + '</small></span>' +
       (x.phone ? '<a class="gcbb-btn sm" href="tel:' + esc(x.phone.replace(/[^0-9+]/g, '')) + '">📞 Call</a>' : '') + (x.email ? '<button class="gcbb-btn sm" data-a="i3mail" data-v="' + x.k + '">✉️ E-mail</button>' : '') + '</div>'; }).join('') : '<div style="color:var(--muted,#666)">Add the adjuster on the Overview tab to e-mail and call from here.</div>') + '</div>' +
     '<div class="gcbb-panel"><h3>✉️ Ready-made e-mails</h3><div style="font-size:12px;color:var(--muted,#666);margin-bottom:6px">Opens from your own @grayco-cs.com address with the claim # and job in the subject; it is logged on the job (💬 history).</div><div class="gcbb-bar" style="flex-wrap:wrap">' +
       MAIL_T.map(function(t){ return '<button class="gcbb-btn sm" data-a="i3tpl" data-v="' + t.k + '">' + esc(t.l) + '</button>'; }).join('') + '</div></div>' + adj +
-    '<div class="gcbb-panel"><h3>📨 E-mails on this job' + (mails ? ' (' + mails.length + ')' : '') + '</h3>' + (mails == null ? '<div style="color:var(--muted,#666)">' + (W._gcX9 ? 'Loading…' : 'E-mail history is not on this build.') + '</div>' : mails.length ? mails.slice(0, 60).map(function(x){ return '<div style="padding:6px 0;border-bottom:1px solid var(--line,#eee)"><b>' + esc(x.subject || '(no subject)') + '</b><br><small>' + esc(when(x.at)) + ' · ' + esc(s(x.from && (x.from.name || x.from.email))) + '</small><div style="font-size:13px;white-space:pre-wrap;max-height:4.5em;overflow:hidden">' + esc(s(x.text).slice(0, 400)) + '</div></div>'; }).join('') : '<div style="color:var(--muted,#666)">No e-mails on this job yet.</div>') +
-      (W._gcX9 && W._gcX9.comms && W._gcX9.comms.open ? '<button class="gcbb-btn sm" data-a="i3comms" style="margin-top:8px">Open full 💬 history</button>' : '') + '</div>';
+    (box ? '' : '<div class="gcbb-panel"><h3>📨 E-mails on this job' + (mails ? ' (' + mails.length + ')' : '') + '</h3>' + (mails == null ? '<div style="color:var(--muted,#666)">' + (W._gcX9 ? 'Loading…' : 'E-mail history is not on this build.') + '</div>' : mails.length ? mails.slice(0, 60).map(function(x){ return '<div style="padding:6px 0;border-bottom:1px solid var(--line,#eee)"><b>' + esc(x.subject || '(no subject)') + '</b><br><small>' + esc(when(x.at)) + ' · ' + esc(s(x.from && (x.from.name || x.from.email))) + '</small><div style="font-size:13px;white-space:pre-wrap;max-height:4.5em;overflow:hidden">' + esc(s(x.text).slice(0, 400)) + '</div></div>'; }).join('') : '<div style="color:var(--muted,#666)">No e-mails on this job yet.</div>') +
+      (W._gcX9 && W._gcX9.comms && W._gcX9.comms.open ? '<button class="gcbb-btn sm" data-a="i3comms" style="margin-top:8px">Open full 💬 history</button>' : '') + '</div>');
 }
 function xactTab(A, c){
   var l = liveEsts(c), sc = UI.scope[c.id];
   var list = l.length ? l.slice().reverse().map(function(e){ var t = e.totals || {}; return '<div class="gcbb-panel" style="margin:8px 0;padding:10px"><div class="gcbb-bar"><b style="flex:1">v' + num(e.version) + ' · ' + esc(e.side === 'carrier' ? 'Carrier' : e.side === 'grayco' ? 'GrayCo' : 'Side not set') + ' · ' + esc(md(e.importedAt)) + ' · ' + arr(e.lines).length + ' lines</b></div>' +
       '<div style="font-size:13px;margin:4px 0 8px">RCV <b>' + money(t.rcv) + '</b> · Depreciation ' + money(t.dep) + ' · ACV ' + money(t.acv) + ' · O&amp;P ' + money(t.op) + ' · Tax ' + money(t.tax) + '</div>' +
-      '<div class="gcbb-bar" style="flex-wrap:wrap"><button class="gcbb-btn sm pri" data-a="i3est" data-v="' + esc(e.id) + '">📐 Write our estimate from this</button><button class="gcbb-btn sm" data-a="i3scope" data-v="' + esc(e.id) + '">📋 Make a scope (no prices)</button><button class="gcbb-btn sm" data-a="tab" data-v="estimate">⚖ Compare / supplement</button></div></div>'; }).join('') : '<div style="color:var(--muted,#666)">No Xactimate estimate on this claim yet — import the PDF or ESX above.</div>';
+      '<div class="gcbb-bar" style="flex-wrap:wrap"><button class="gcbb-btn sm pri" data-a="i3est" data-v="' + esc(e.id) + '">📐 Write our estimate from this</button><button class="gcbb-btn sm" data-a="i3scope" data-v="' + esc(e.id) + '">📋 Make a scope (no prices)</button>' + (W._gcClaimSteps ? '<button class="gcbb-btn sm" data-a="cstmats" data-v="' + esc(e.id) + '">Materials list</button>' : '') + '<button class="gcbb-btn sm" data-a="tab" data-v="estimate">⚖ Compare / supplement</button></div></div>'; }).join('') : '<div style="color:var(--muted,#666)">No Xactimate estimate on this claim yet — import the PDF or ESX above.</div>';
   var saved = arr(c.scopes).filter(function(x){ return x && !x.deleted; });
   return '<div class="gcbb-panel"><h3>📐 Xactimate</h3><div class="gcbb-bar" style="flex-wrap:wrap">' +
       '<a class="gcbb-btn pri" href="https://www.xactimate.com/" target="_blank" rel="noopener" data-i3="xact">🔗 Open Xactimate</a>' +
       '<label class="gcbb-imp-side">Who wrote it?<select class="gcbb-in" name="impSide"><option value="auto">Detect from the PDF</option><option value="carrier">Carrier (adjuster / desk)</option><option value="grayco">GrayCo (ours)</option></select></label>' +
       '<label class="gcbb-btn">⬆ Xactimate PDF<input type="file" accept="application/pdf,.pdf" data-a="pdf" hidden></label>' +
-      '<label class="gcbb-btn">⬆ ESX file<input type="file" accept=".esx,application/zip" data-a="esx" hidden></label></div>' +
+      '<label class="gcbb-btn">⬆ ESX or sketch file<input type="file" accept=".esx,.dxf,.skx,.sfz,.zip,application/zip,*/*" data-a="esx" hidden></label></div>' +
       '<div style="font-size:12px;color:var(--muted,#666);margin-top:6px">Xactimate desktop: export the estimate as PDF (or ESX) and drop it here. Xactimate Online opens in a new tab. Each import is a new version.</div></div>' +
     (sc ? scopeBuilder(A, c, sc) : '') +
     '<div class="gcbb-panel"><h3>Estimates on this claim</h3>' + list + '</div>' +
@@ -192893,7 +192977,7 @@ function hook(){
   function savedScope(c, id){ return arr(c.scopes).filter(function(x){ return x && x.id === id; })[0]; }
   X.i3scpdf = function(A, v, t, ev, c){ c = cur(A, c); var sc = c && savedScope(c, v); if (sc) printHtml(scopeHtml(sc, c)); };
   X.i3sccopy = function(A, v, t, ev, c){ c = cur(A, c); var sc = c && savedScope(c, v); if (sc) copyText(scopeText(sc)); };
-  X.i3scdel = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Remove this saved scope?')) return; return g.update(c.id, function(x){ x.scopes = arr(x.scopes).map(function(y){ return y && y.id === v ? Object.assign({}, y, { deleted: true, updatedAt: nowIso() }) : y; }); x.updatedAt = nowIso(); }).then(function(){ re(A); }); };
+  X.i3scdel = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Remove this saved scope?')) return; return g.update(c.id, function(x){ x.scopes = arr(x.scopes).map(function(y){ return y && y.id === v ? Object.assign({}, y, { deleted: true, updatedAt: nowIso() }) : y; }); x.updatedAt = nowIso(); }).then(function(){ re(A); }); };
   X.i3scsub = function(A, v, t, ev, c){ c = cur(A, c); var sc = c && savedScope(c, v); if (!sc) return; var api = W._gcSubBidScope || W._gcLeadsScope; try { Promise.resolve(api.attach(s(c.projectId), { title: sc.title, text: scopeText(sc), lines: sc.rooms, noPrices: true, private: true })).then(function(){ toast('📨 Scope attached to the private sub bid'); }, function(e){ toast(s(e && e.message) || 'Could not attach the scope', true); }); } catch (e) { toast('The sub bid portal is not ready on this build.', true); } };
   X.i3grp = function(A, v){ UI.group = v === 'tag' ? 'tag' : 'date'; return re(A); };
   X.i3reload = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; loadPhotos(c.projectId, true, function(){ re(A); }); toast('Refreshing photos…'); };
@@ -193157,7 +193241,13 @@ function photoSearch(p){
     g.innerHTML = hits.slice(0, 120).map(function(r, i){ var t = tagOf(r); return '<div><img data-i="' + i + '" alt=""><br>' + esc(t ? t.stage + (arr(t.damage).length ? ' · ' + t.damage.join(', ') : '') : s(r.tag) || '—') + '</div>'; }).join('') || '<div class="gcx12-mut">No photos match.</div>';
     hits.slice(0, 120).forEach(function(r, i){ url(r).then(function(u){ var im = g.querySelector('img[data-i="' + i + '"]'); if (im && u) im.src = u; }); });
   }
-  q.oninput = paint; loadTags().then(paint);
+  q.oninput = paint; loadTags().then(paint).then(function(){   /* patch PHOTOTAGJOB */
+    var adm = false; try { adm = !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) {} var left = list.filter(function(r){ return !tagOf(r); }).length; if (!adm || !left) return;
+    var row = D.createElement('div'); row.className = 'gcx12-row'; row.innerHTML = '<button type="button" class="gcx12-b" data-tagjob style="min-height:44px">Tag these photos (' + left + ')</button> <span class="gcx12-mut" role="status">Older photos are tagged only when you ask, so search finds them.</span>'; O.body.insertBefore(row, g);
+    var b = row.querySelector('button'), m = row.querySelector('span'), done = 0;
+    function step(){ return W.fetch('/.netlify/functions/ai-assist', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'tag-now', jobId: s(p.id) }) }).then(function(r){ return r.json(); }).then(function(j){ if (!j || j.ok === false) throw new Error(s(j && j.error)); done += num(j.tagged); m.textContent = done + ' tagged' + (j.left ? ', ' + j.left + ' to go' : ''); if (j.tagged && j.left && O.ov.isConnected) return step(); if (!j.tagged && /limit/.test(s(j.why))) m.textContent = done + ' tagged. That is all for today, the rest tomorrow.'; else if (!j.tagged && !done) m.textContent = 'Nothing to tag right now.'; }); }
+    b.onclick = function(){ b.disabled = true; m.textContent = 'Working…'; step().then(function(){ return loadTags(true); }).then(function(){ b.disabled = false; paint(); }, function(e){ b.disabled = false; m.textContent = s(e && e.message) || 'That did not work. Try again in a minute.'; }); };
+  });
 }
 
 /* ══ 2. visit notes: talk OR type → fields ══════════════════════════════════ */
@@ -211549,6 +211639,7 @@ function esc(v){ return s(v).replace(/[&<>"]/g, function(c){ return { '&': '&amp
 function cache(){ try { return JSON.parse(localStorage.getItem('gc_ldi_cache_v2') || 'null') || {}; } catch (e) { return {}; } }
 function saveCache(k){ try { localStorage.setItem('gc_ldi_cache_v2', JSON.stringify(k)); } catch (e) {} }
 function claimsTo(){ var k = cache(), c = k.settings && k.settings.claimsTo; return c && low(c.email) ? { name: s(c.name), email: low(c.email) } : null; }
+function mode(){ var k = cache(), c = k.settings && k.settings.claimsTo; return c && s(c.mode) === 'admins' ? 'admins' : ''; }   /* patch CLAIMGIVE: 'admins' = the admins decide; else the position */
 function people(){
   var seen = {}, list = (W._crm && Array.isArray(W._crm.users)) ? W._crm.users : [];
   return list.filter(function(u){ return u && s(u.name) && s(u.email) && u.active !== false && !seen[low(u.email)] && (seen[low(u.email)] = 1); })
@@ -211561,6 +211652,7 @@ function isAdmin(){
 }
 /* who gets a claim: the setting, else the Senior Insurance PM of the lead roles */
 function who(){
+  if (mode() === 'admins') return { name: 'the admins decide', from: 'admins' };
   var c = claimsTo(); if (c) return { name: c.name || c.email, from: 'setting' };
   try { var h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); if (h && s(h.name)) return { name: s(h.name), from: 'role' }; } catch (e) {}
   /* no lead-roles mapping: the one person whose role / title says insurance PM (the server does the same) */
@@ -211571,9 +211663,9 @@ function who(){
 }
 function barHtml(){
   var w = who(), adm = isAdmin();
-  return '<span style="font-weight:700">⚙ Insurance claims go to:</span> '
-    + (w ? '<b>' + esc(w.name) + '</b> <span style="color:#64748b">(' + (w.from === 'role' ? 'Senior Insurance PM' : w.from === 'title' ? 'by role' : 'picked here') + ')</span>' : '<span style="color:#b45309">Set the senior insurance PM in Lead settings</span>')
-    + ' <span style="color:#64748b">— new claims from claims@ also land in the Lead Inbox, assigned to them.</span>'
+  return '<span style="font-weight:700">New claims from claims@ go to:</span> '
+    + (w ? '<b>' + esc(w.name) + '</b> <span style="color:#64748b">(' + (w.from === 'role' || w.from === 'title' ? 'Insurance Project Manager' : w.from === 'admins' ? 'nobody gets it by itself' : 'picked here') + ')</span>' : '<span style="color:#b45309">the Insurance Project Manager position. Nobody holds it yet, so the admins decide</span>')
+    + ' <span style="color:#64748b">Admins hear of every new claim and can move it.</span>'
     + (adm ? ' <button type="button" data-cl="pick" style="margin-left:6px;padding:2px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer">Change</button>' : '');
 }
 function mount(){
@@ -211596,23 +211688,23 @@ function pick(btn){
   close();
   var cur = claimsTo(), list = people(), r = btn.getBoundingClientRect();
   var z = 2147483002;
-  var p = document.createElement('div'); p.id = 'gc-claimlead-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Insurance claims go to'); p.setAttribute('data-gc-keep', '1');
+  var p = document.createElement('div'); p.id = 'gc-claimlead-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'New claims from claims@ go to'); p.setAttribute('data-gc-keep', '1');
   p.style.cssText = 'position:fixed;z-index:' + z + ';background:#fff;color:#1a1a1a;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:14px;width:min(340px,calc(100vw - 24px));left:' + Math.max(12, Math.min(W.innerWidth - 352, r.left)) + 'px;top:' + Math.max(12, Math.min(W.innerHeight - 260, r.bottom + 6)) + 'px';
-  p.innerHTML = '<div style="font-weight:700;margin-bottom:6px">⚙ Insurance claims go to</div>'
-    + '<div style="font-size:12px;color:#475569;margin-bottom:8px">A new claim e-mailed to claims@ becomes a lead in the Lead Inbox, assigned to this person. Admins can reassign it there.</div>'
-    + '<select class="gc-cl-sel" style="width:100%;padding:6px"><option value="">— the Senior Insurance PM (lead roles) —</option>' + list.map(function(u){ return '<option value="' + esc(low(u.email)) + '" data-n="' + esc(u.name) + '"' + (cur && cur.email === low(u.email) ? ' selected' : '') + '>' + esc(u.name) + (u.role ? ' · ' + esc(u.role) : '') + '</option>'; }).join('') + '</select>'
+  p.innerHTML = '<div style="font-weight:700;margin-bottom:6px">New claims from claims@ go to</div>'
+    + '<div style="font-size:12px;color:#475569;margin-bottom:8px">A new claim e-mailed to claims@ is given at once, with an app notice to that person and the admins. If nobody or more than one person holds the position, the admins decide. All other leads stay as they are.</div>'
+    + '<select class="gc-cl-sel" aria-label="New claims from claims@ go to" style="width:100%;padding:8px;min-height:44px;font-size:16px"><option value="">Insurance Project Manager (the position)</option><option value="admins"' + (mode() === 'admins' ? ' selected' : '') + '>The admins decide</option>' + list.map(function(u){ return '<option value="' + esc(low(u.email)) + '" data-n="' + esc(u.name) + '"' + (cur && cur.email === low(u.email) ? ' selected' : '') + '>' + esc(u.name) + (u.role ? ' · ' + esc(u.role) : '') + '</option>'; }).join('') + '</select>'
     + '<div class="gc-cl-err" role="alert" style="color:#b91c1c;font-size:12px;min-height:16px;margin-top:6px"></div>'
-    + '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" data-cl="save" style="padding:5px 14px;background:#241968;color:#fff;border:0;border-radius:6px;cursor:pointer">Save</button><button type="button" data-cl="x" style="padding:5px 12px;border:1px solid #cbd5e1;background:#fff;border-radius:6px;cursor:pointer">Cancel</button></div>';
+    + '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" data-cl="save" style="padding:5px 14px;background:#1f1d1a;color:#fff;border:0;border-radius:6px;cursor:pointer">Save</button><button type="button" data-cl="x" style="padding:5px 12px;border:1px solid #cbd5e1;background:#fff;border-radius:6px;cursor:pointer">Cancel</button></div>';
   document.body.appendChild(p); POP = p;
 }
 function save(){
   var p = POP; if (!p) return;
-  var sel = p.querySelector('.gc-cl-sel'), o = sel.options[sel.selectedIndex], email = sel.value, name = email ? s(o.getAttribute('data-n')) : '';
+  var sel = p.querySelector('.gc-cl-sel'), o = sel.options[sel.selectedIndex], adm = sel.value === 'admins', email = adm ? '' : sel.value, name = email ? s(o.getAttribute('data-n')) : '', set = { name: name, email: email, mode: adm ? 'admins' : '' };
   var btn = p.querySelector('[data-cl="save"]'); btn.disabled = true; btn.textContent = 'Saving…';
-  W.fetch('/.netlify/functions/bid-inbox?settings=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimsTo: { name: name, email: email } }), cache: 'no-store' })
+  W.fetch('/.netlify/functions/bid-inbox?settings=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ claimsTo: set }), cache: 'no-store' })
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) throw new Error(j.error || 'The setting could not be saved (' + r.status + ').'); return j; }); })
     .then(function(){
-      var k = cache(); k.settings = Object.assign({}, k.settings || {}, { claimsTo: { name: name, email: email } }); saveCache(k);
+      var k = cache(); k.settings = Object.assign({}, k.settings || {}, { claimsTo: set }); saveCache(k);
       close(); mount();
     }, function(e){ btn.disabled = false; btn.textContent = 'Save'; p.querySelector('.gc-cl-err').textContent = s(e && e.message); });
 }
@@ -211623,9 +211715,9 @@ document.addEventListener('click', function(e){
 /* the server's copy of the setting, once, for a sign-in that has no cache yet */
 var asked = false;
 function load(){
-  if (asked || claimsTo()) return; if (!(W.__GC_AUTH__ && typeof W.__GC_AUTH__.email === 'function' && W.__GC_AUTH__.email())) return;   /* patch OFFICEFIX: not before the sign-in (it was a 401) */ asked = true;
+  if (asked || claimsTo() || mode()) return; if (!(W.__GC_AUTH__ && typeof W.__GC_AUTH__.email === 'function' && W.__GC_AUTH__.email())) return;   /* patch OFFICEFIX: not before the sign-in (it was a 401) */ asked = true;
   try { W.fetch('/.netlify/functions/bid-inbox?list=1', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
-    var c = j && j.settings && j.settings.claimsTo; if (c && low(c.email)) { var k = cache(); k.settings = Object.assign({}, k.settings || {}, { claimsTo: { name: s(c.name), email: low(c.email) } }); saveCache(k); mount(); }
+    var c = j && j.settings && j.settings.claimsTo; if (c && (low(c.email) || s(c.mode))) { var k = cache(); k.settings = Object.assign({}, k.settings || {}, { claimsTo: { name: s(c.name), email: low(c.email), mode: s(c.mode) } }); saveCache(k); mount(); }
   }, function(){}); } catch (e) {}
 }
 W._gcClaimsTo = { get: claimsTo, who: who, mount: mount };
@@ -213565,7 +213657,7 @@ function timeline(c){
 /* ══ NEEDS ACTION TODAY ═════════════════════════════════════════════════════════════════════════════ */
 function cfg(){ var o = {}; try { o = (G().settings() || {}).ins4 || {}; } catch (e) {} return { nudgeDays: num(o.nudgeDays) || 5, waitHours: num(o.waitHours) || 48, suppDays: num(o.suppDays) || 7 }; }
 function lastAdjContact(c){
-  var x = c.ins4 || {}, l = [s(x.adjLast), phaseAt(c, 'Submitted to carrier')].concat(arr(c.followups).map(function(f){ return s(f && f.at); })).filter(Boolean).sort();
+  var x = c.ins4 || {}, l = [s(x.adjLast), G().mailTouch ? G().mailTouch(c) : '', phaseAt(c, 'Submitted to carrier')].concat(arr(c.followups).map(function(f){ return s(f && f.at); })).filter(Boolean).sort();
   return l.pop() || '';
 }
 function needs(c){
@@ -213574,11 +213666,13 @@ function needs(c){
   var title = claimTitle(c);
   function add(kind, prio, text, btn, act, v){ out.push({ claimId: c.id, title: title, kind: kind, prio: prio, text: text, btn: btn, act: act, v: v || c.id }); }
   /* the adjuster */
-  if (x.waitAdj && x.waitAdj.since && daysBetween(x.waitAdj.since) * 24 >= C.waitHours) add('adjwait', 'high', 'Adjuster has not answered in ' + Math.floor(daysBetween(x.waitAdj.since) * 24) + ' h', '✉️ Nudge draft', 'ins4draft', c.id + '|nudge');
+  if (x.waitAdj && x.waitAdj.since && !(G().mailTouch && G().mailTouch(c, 'in') > s(x.waitAdj.since)) && daysBetween(x.waitAdj.since) * 24 >= C.waitHours) add('adjwait', 'high', 'Adjuster has not answered in ' + Math.floor(daysBetween(x.waitAdj.since) * 24) + ' h', '✉️ Nudge draft', 'ins4draft', c.id + '|nudge');
   else if (/^(est|review|supp)$/.test(k)) {
     var lc = lastAdjContact(c), dd = lc ? daysBetween(lc) : daysInStage(c);
     if (dd != null && dd >= C.nudgeDays) add('followup', 'med', 'Follow up with the adjuster — last contact ' + Math.floor(dd) + ' day(s) ago', '✉️ Nudge draft', 'ins4draft', c.id + '|nudge');
   }
+  /* patch INSTITLE: one estimate is here, the other one is missing */
+  (function(){ var e = arr(c.estimates).filter(function(q){ return q && !q.deleted && arr(q.lines).length; }), o = e.some(function(q){ return q.side === 'grayco'; }), a = e.some(function(q){ return q.side === 'carrier'; }); if (o !== a && /^(est|review|supp)$/.test(k)) add('oneside', 'med', o ? 'Add the adjuster’s estimate to compare the two' : 'Add our estimate to compare the two', 'Add it', 'ins4tab', c.id + '|estimate'); })();
   /* supplements waiting on an answer */
   L.supplements.forEach(function(sp){ var st = low(sp.status); if (/approv|paid|partial|den|reject/.test(st)) return; var since = s(sp.sentAt || sp.updatedAt || sp.at); var d = daysBetween(since); if (/sent|prepared/.test(st) && d != null && d >= C.suppDays) add('supp', 'high', 'Supplement ' + money0(sp.total) + ' unanswered for ' + Math.floor(d) + ' days', '📋 Open', 'ins4open', c.id); });
   /* checks */
@@ -213788,22 +213882,22 @@ function setPref(v){ try { localStorage.setItem(PREF, v); } catch (e) {} }
 var CSS = '.ins4 .ins4-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px}.ins4-dash{display:flex;flex-direction:column}' +
   '.ins4-kpi{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-height:64px}' +
   '.ins4-kpi span{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#64748b}.ins4-kpi b{font-size:21px;color:#0f172a}.ins4-kpi small{font-size:11.5px;color:#64748b}' +
-  '.ins4-kpi.big{background:#1B1452;border-color:#1B1452}.ins4-kpi.big span,.ins4-kpi.big small{color:#d8d4f5}.ins4-kpi.big b{color:#fff}.ins4-kpi.bad b{color:#b91c1c}.ins4-kpi.warn b{color:#b45309}' +
-  '.ins4-sec{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin:0 0 12px}.ins4-sec h3{margin:0 0 8px;font-size:15px;color:#1B1452;display:flex;gap:8px;align-items:center;flex-wrap:wrap}' +
+  '.ins4-kpi.big{background:#FFF7E6;border-color:#F2A51A}.ins4-kpi.big span,.ins4-kpi.big small{color:#475569}.ins4-kpi.big b{color:#1e293b}.ins4-kpi.bad b{color:#b91c1c}.ins4-kpi.warn b{color:#b45309}' +
+  '.ins4-sec{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin:0 0 12px}.ins4-sec h3{margin:0 0 8px;font-size:15px;color:#1e293b;display:flex;gap:8px;align-items:center;flex-wrap:wrap}' +
   '.ins4-need{display:flex;gap:10px;align-items:center;padding:8px 4px;border-top:1px solid #f1f5f9}.ins4-need:first-of-type{border-top:0}.ins4-need .t{flex:1;min-width:0}.ins4-need .t b{display:block;font-size:13.5px;color:#0f172a}.ins4-need .t span{font-size:12.5px;color:#475569}' +
   '.ins4-dot{width:9px;height:9px;border-radius:50%;flex:none}.ins4-dot.high{background:#dc2626}.ins4-dot.med{background:#f59e0b}.ins4-dot.low{background:#94a3b8}' +
   '.ins4-pipe{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}.ins4-col{flex:0 0 220px;background:#f1f5f9;border-radius:10px;padding:8px;min-height:120px}.ins4-col.over{outline:2px dashed #2563eb}' +
   '.ins4-colh{font-size:12px;font-weight:800;color:#1e293b;display:flex;align-items:center;gap:6px;margin-bottom:6px}.ins4-colh i{width:8px;height:8px;border-radius:50%;display:inline-block}.ins4-colh em{margin-left:auto;font-style:normal;color:#64748b}' +
   '.ins4-card{background:#fff;border:1px solid #e2e8f0;border-left:4px solid #94a3b8;border-radius:8px;padding:8px;margin-bottom:6px;cursor:pointer;font-size:12.5px;display:flex;flex-direction:column;gap:3px}' +
   '.ins4-card b{font-size:13px;color:#0f172a}.ins4-card .m{color:#475569}.ins4-card select{font-size:12px;padding:3px;border:1px solid #cbd5e1;border-radius:6px;max-width:100%}' +
-  '.ins4-chip{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#eef2ff;color:#3730a3;margin:1px 2px 1px 0}.ins4-chip.bad{background:#fee2e2;color:#991b1b}.ins4-chip.warn{background:#fef3c7;color:#92400e}.ins4-chip.ok{background:#dcfce7;color:#166534}' +
+  '.ins4-chip{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#eef1f5;color:#334155;margin:1px 2px 1px 0}.ins4-chip.bad{background:#fee2e2;color:#991b1b}.ins4-chip.warn{background:#fef3c7;color:#92400e}.ins4-chip.ok{background:#dcfce7;color:#166534}' +
   '.ins4-filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 8px}.ins4-filters select{padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;background:#fff}' +
   '.ins4-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}.ins4-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 12px;font-size:13px}.ins4-facts div span{display:block;font-size:11px;color:#64748b;font-weight:700;text-transform:uppercase}' +
   '.ins4-led td{padding:4px 6px;border-top:1px solid #f1f5f9;font-size:13px}.ins4-led td:last-child{text-align:right;font-variant-numeric:tabular-nums}.ins4-led tr.tot td{font-weight:800;border-top:2px solid #cbd5e1}' +
   '.ins4-bar{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin:4px 0 8px}.ins4-bar i{display:block;height:100%;background:#16a34a}' +
   '.ins4-doc{display:flex;gap:8px;align-items:center;padding:5px 0;font-size:13px;border-top:1px solid #f1f5f9}.ins4-doc .ck{width:20px;text-align:center}.ins4-doc .l{flex:1}' +
   '.ins4-tl{max-height:360px;overflow:auto}.ins4-tl div{display:flex;gap:8px;padding:5px 0;border-top:1px solid #f1f5f9;font-size:12.5px}.ins4-tl div em{font-style:normal;color:#64748b;white-space:nowrap}' +
-  '.ins4-btn{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 10px;font-weight:700;font-size:12.5px;cursor:pointer;color:#1B1452;white-space:nowrap}.ins4-btn.pri{background:#1B1452;color:#fff;border-color:#1B1452}.ins4-btn.gold{background:#F2A51A;border-color:#F2A51A;color:#1B1452}' +
+  '.ins4-btn{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 10px;font-weight:700;font-size:12.5px;cursor:pointer;color:#1e293b;white-space:nowrap}.ins4-btn.pri{background:#F2A51A;color:#1e293b;border-color:#F2A51A}.ins4-btn.gold{background:#F2A51A;border-color:#F2A51A;color:#1e293b}' +
   '.ins4-in{padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;min-width:0}.ins4-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}' +
   '.ins4-tbl{width:100%;border-collapse:collapse;font-size:13px}.ins4-tbl th{text-align:left;font-size:11px;text-transform:uppercase;color:#64748b;padding:4px 6px}.ins4-tbl td{padding:5px 6px;border-top:1px solid #f1f5f9}' +
   '.ins4-warnbar{background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:700;margin:0 0 10px}' +
@@ -214040,7 +214134,7 @@ function wireActions(){
   };
   X.ins4pay = function(A, v, t, ev, c){ var q = function(n){ var el = A.root.querySelector('.ins4-payform [name="' + n + '"]'); return el ? el.value : ''; };
     return addPayment(c.id, { amount: q('i4amt'), kind: q('i4kind'), from: q('i4from'), checkNo: q('i4check'), payer: q('i4payer'), status: q('i4stat'), date: q('i4date') }).then(function(){ toastA(A, 'Check recorded'); }, function(e){ A.fail(e); }); };
-  X.ins4suppst = function(A, v, t, ev, c){ var ap = null; if (v === 'partial') { var x = W.prompt('Approved amount?', ''); if (x == null) return A.render(true); ap = num(x); } return suppStatus(c.id, t.getAttribute('data-id'), v, ap); };
+  X.ins4suppst = function(A, v, t, ev, c){ var ap = null; var id = t.getAttribute('data-id'); if (v === 'partial') return W._gcSheet({ title: 'Approved amount?', text: 'What the insurance company approved on this supplement.', input: { value: '', placeholder: '0.00' }, choices: [{ label: 'Save', primary: true }] }).then(function(x){ if (x == null || !num(x)) return A.render(true); return suppStatus(c.id, id, v, num(x)); }); return suppStatus(c.id, id, v, ap); };   /* patch INSASK */
   X.ins4suppsend = function(A, v, t, ev, c){ return sendSupplement(c, v).then(function(){ toastA(A, 'Waiting for approval (PM, then owner)'); }, function(e){ A.fail(e); }); };
   X.ins4note = function(A, v, t, ev, c){ var el = A.root.querySelector('[name="i4note"]'), tx = el ? s(el.value) : ''; if (!tx) return; return G().note(c.id, tx, { internal: true }).then(function(){ toastA(A, 'Note added'); }); };
   X.ins4sadd = function(A, v, t, ev, c){ suppDraft(c.id).items.push({ room: '', desc: '', qty: '', unit: '', amount: '', photo: '' }); return A.render(true); };
@@ -214240,15 +214334,15 @@ function rows(){
   var out = cl.map(function(c){ var k = s(c.updatedAt) + '|' + (byP[c.projectId] || ''), x = ROWC[c.id]; if (x && x.k === k) return x.r; var r = rowOf(c); ROWC[c.id] = { k: k, r: r }; return r; }), have = {};
   cl.forEach(function(c){ have[s(c.projectId)] = 1; });
   var pmOnly = !canMoney() && /Project Manager/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role()));
-  projects().forEach(function(p){ if (!have[p.id] && !(W._gcInsAuto && W._gcInsAuto.coveredJob(p.id)) /* patch CLAIMAUTO: its claim is there already */ && isInsJob(p) && !/closed|complete|lost|cancel/i.test(s(p.status)) && (!pmOnly || low(p.pm) === low(myName()))) out.push(rowNoClaim(p)); });
+  projects().forEach(function(p){ if (!have[p.id] && !(W._gcInsAuto && W._gcInsAuto.coveredJob(p.id)) /* patch CLAIMAUTO: its claim is there already */ && isInsJob(p) && !/closed|complete|lost|cancel/i.test(s(p.status)) && !raw.some(function(c){ return c && !c.deleted && s(c.projectId) === s(p.id); }) && (!W._gcInsVisible || W._gcInsVisible({}, p)) /* patch INSOWN: his jobs only */ && (!pmOnly || low(p.pm) === low(myName()))) out.push(rowNoClaim(p)); });
   ROWS_SIG = sig; ROWS = out; return out;
 }
 
 /* ══ LIST VIEW ═══════════════════════════════════════════════════════════════════════════════════════ */
 var COLS = [
-  ['customer', 'Customer', 1], ['job', 'Job (PO · street)', 1], ['loss', 'Loss', 1], ['lossDate', 'Loss date', 0], ['stageL', 'Stage', 1], ['days', 'Days', 1],
-  ['claimNo', 'Claim #', 1], ['tpa', 'TPA', 1] /* patch CLAIMAUTO */, ['carrier', 'Carrier', 0, 'money'], ['adjuster', 'Adjuster', 1], ['pm', 'PM', 1], ['rcv', 'RCV', 1, 'money'], ['acv', 'ACV', 0, 'money'],
-  ['collected', 'Collected', 0, 'money'], ['owed', 'Owed', 1, 'money'], ['next', 'Next action', 1], ['nextDue', 'Due', 1], ['docs', 'Docs', 1], ['contact', 'Last contact', 0]
+  ['customer', 'Customer', 1], ['job', 'Job (PO · street)', 0], ['loss', 'Loss', 0], ['lossDate', 'Loss date', 0], ['stageL', 'Stage', 1], ['days', 'Days', 0],
+  ['claimNo', 'Claim #', 1], ['tpa', 'TPA', 1] /* patch CLAIMAUTO */, ['carrier', 'Carrier', 0, 'money'], ['adjuster', 'Adjuster', 1], ['pm', 'PM', 1], ['rcv', 'RCV', 0, 'money'], ['acv', 'ACV', 0, 'money'],
+  ['collected', 'Collected', 0, 'money'], ['owed', 'Owed', 1, 'money'], ['next', 'Next action', 1], ['nextDue', 'Due', 1], ['docs', 'Docs', 0], ['contact', 'Last contact', 0]
 ];
 var VIEWS = [['all', 'All'], ['mine', 'My claims'], ['needs', 'Needs action'], ['waiting', 'Waiting on carrier'], ['dep', 'Depreciation to recover'], ['mit', 'Mitigation active'], ['closed', 'Closed this month']];
 function colsOn(){ var v = lsGet('gc_ins4b_cols', ''); if (!v) return COLS.filter(function(c){ return c[2]; }).map(function(c){ return c[0]; }); return v.split(','); }
@@ -214257,7 +214351,7 @@ function listRows(A){
   var L = S4(A), q = low(A.S.q), t0 = today(), ym = t0.slice(0, 7), me = low(myName());
   var out = rows().filter(function(r){
     if (L.view === 'all' && r.stage === 'closed') return false;
-    if (L.view === 'mine' && low(r.pm) !== me) return false;
+    if (L.view === 'mine' && (low(r.pm) !== me || r.stage === 'closed')) return false;
     if (L.view === 'needs' && !r.needs) return false;
     if (L.view === 'waiting' && !/^(est|review|supp)$/.test(r.stage)) return false;
     if (L.view === 'dep' && !(r.dep > 0 && r.stage !== 'closed')) return false;
@@ -214286,7 +214380,7 @@ function cell(r, k, M){
     return '<select data-a="ins4stage" data-id="' + esc(r.id) + '" aria-label="Stage">' + stagesK().map(function(x){ return '<option value="' + x.k + '"' + (x.k === r.stage ? ' selected' : '') + '>' + esc(x.l) + '</option>'; }).join('') + '</select>';
   }
   if (k === 'pm' && r.claim) return '<select data-a="ins4bpm" data-id="' + esc(r.id) + '" aria-label="PM"><option value="">—</option>' + pms().map(function(n){ return '<option value="' + esc(n) + '"' + (low(n) === low(v) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + (v && pms().map(low).indexOf(low(v)) < 0 ? '<option value="' + esc(v) + '" selected>' + esc(v) + '</option>' : '') + '</select>';
-  if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>' + (r.lead ? ' <span class="ins4-chip warn">📥 Lead</span>' : '');   /* patch CLAIMAUTO */
+  if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>' + (r.job && colsOn().indexOf('job') < 0 ? '<small class="ins4b-sub">' + esc(r.job) + '</small>' : '') + (r.lead ? ' <span class="ins4-chip warn">📥 Lead</span>' : '');   /* patch CLAIMAUTO */
   if (k === 'tpa') return v === 'No TPA' ? '<span style="color:#64748b">No TPA</span>' : esc(v);
   return esc(v);
 }
@@ -214302,11 +214396,12 @@ function listView(A){
   var leads = insLeads();
   var h = '<div class="ins4 ins4b">' +
     (I().paused && I().paused() ? '<div class="ins4-warnbar">⏸ Data-entry mode is on — nothing goes to adjusters or homeowners until it is turned off.</div>' : '') +
-    '<div class="ins4b-top"><button class="ins4-btn pri ins4b-big" data-a="ins4bnew" data-v="">⚡ + New claim</button><label class="ins4-btn ins4b-big" title="ESX or PDF — many at once">⬆ Upload Xactimate files<input type="file" multiple accept=".esx,.pdf,application/pdf,application/zip" data-a="ins4bulk" style="display:none"></label>' +
+    '<div class="ins4b-top"><button class="ins4-btn pri ins4b-big" data-a="ins4bnew" data-v="">⚡ + New claim</button><label class="ins4-btn ins4b-big" title="PDF, Excel or ESX, many at once. You can also drop them anywhere on this page.">⬆ Add estimate files<input type="file" multiple accept=".esx,.pdf,.xlsx,.csv,.dxf,.skx,.sfz,.zip,application/pdf,application/zip,*/*" data-a="ins4bulk" style="display:none"></label>' +
       '<input class="ins4-in ins4b-q" data-a="q" type="search" placeholder="Search customer, PO, claim #, adjuster…  ( / )" value="' + esc(A.S.q) + '" aria-label="Search insurance jobs"></div>' +
-    (function(){ var m = 0; try { m = W._gcClaims.inbox.toMatch().length; } catch (e) {} return m ? '<button class="ins4-btn ins4b-big" data-a="mailmatch" data-ins4b="mail" style="width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px;border-color:#b45309;color:#92400e">📥 ' + m + ' claims e-mail' + (m === 1 ? '' : 's') + ' to look at</button>' : ''; })() +   /* patch CLAIMSMAIL: the list opens first, and it never said that e-mails wait */
+    (function(){ var m = 0; try { m = W._gcClaims.inbox.toMatch().length; } catch (e) {} if (!m && W._gcClaimBox) { var u = W._gcClaimBox.count().unread; return '<button class="ins4-btn ins4b-big" data-a="mailmatch" data-ins4b="mail" style="width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px">Claims mail' + (u ? ' (' + u + ' new)' : '') + '</button>'; } /* patch CLAIMBOX */ return m ? '<button class="ins4-btn ins4b-big" data-a="mailmatch" data-ins4b="mail" style="width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px;border-color:#b45309;color:#92400e">📥 ' + m + ' claims e-mail' + (m === 1 ? '' : 's') + ' to look at</button>' : ''; })() +   /* patch CLAIMSMAIL: the list opens first, and it never said that e-mails wait */
     (leads.length ? '<div class="ins4-sec ins4b-leads" data-ins4b="leads"><h3>📥 New insurance leads <span class="ins4-chip warn">' + leads.length + '</span><span style="font-weight:400;font-size:12px;color:#64748b">one tap makes the job and the claim</span></h3>' +
       leads.slice(0, 5).map(function(l){ return '<div class="ins4-need"><i class="ins4-dot med"></i><div class="t"><b>' + esc(s(l.name || l.customer || l.title)) + '</b><span>' + esc([W._gcInsRule && (W._gcInsRule.claimNoOf(l) || W._gcInsRule.textClaimNo(l)) ? 'Claim #' + (W._gcInsRule.claimNoOf(l) || W._gcInsRule.textClaimNo(l)) : '', (W._gcInsRule && W._gcInsRule.tpaOf(l)) || 'No TPA' /* patch CLAIMAUTO */, s(l.address), s(l.phone), s(l.desc || l.notes || l.message).slice(0, 90)].filter(Boolean).join(' · ')) + '</span></div>' + (W._gcInsRule && W._gcInsRule.claimNoOf(l) ? '' : '<button class="ins4-btn" data-a="ins4bnot" data-v="' + esc(l.id) + '" title="Takes it off the Insurance tab; it stays a lead">Not insurance</button>') /* patch CLAIMAUTO */ + '<button class="ins4-btn pri" data-a="ins4blead" data-v="' + esc(l.id) + '">→ Open claim</button></div>'; }).join('') + '</div>' : '') +
+    (W._gcClaimSteps ? W._gcClaimSteps.todayHtml(A) : '') + /* patch CLAIMSTEPS */
     '<div class="ins4b-views" role="tablist">' + VIEWS.map(function(v){ return '<button class="ins4b-view' + (L.view === v[0] ? ' on' : '') + '" data-a="ins4bview" data-v="' + v[0] + '" role="tab" aria-selected="' + (L.view === v[0]) + '">' + esc(v[1]) + ' <span>' + counts[v[0]] + '</span></button>'; }).join('') + '</div>' +
     '<div class="ins4-filters">' + fsel('loss', 'Every loss type', I().LOSS || []) + fsel('stage', 'Every stage', stagesK().map(function(x){ return [x.k, x.l]; })) + fsel('pm', 'Every PM', pms().map(function(x){ return [x, x]; })) +
       '<details class="ins4b-colpick"><summary class="ins4-btn">☰ Columns</summary><div>' + COLS.filter(function(c){ return c[3] !== 'money' || M; }).map(function(c){ return '<label><input type="checkbox" data-a="ins4bcol" data-v="' + c[0] + '"' + (colsOn().indexOf(c[0]) >= 0 ? ' checked' : '') + '> ' + esc(c[1]) + '</label>'; }).join('') + '</div></details>' +
@@ -214375,7 +214470,7 @@ function insLeads(){
 /* ══ QUICK-CREATE ═══════════════════════════════════════════════════════════════════════════════════ */
 function makeProject(f){
   var id = 'PRJ' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), t = nowIso();
-  var p = { id: id, name: s(f.name), client: s(f.client), clientPhone: s(f.phone), clientEmail: s(f.email), address: s(f.address), status: 'bidding', type: 'Insurance Restoration', isInsurance: true, insuranceTaggedBy: 'claim', insCarrier: s(f.carrier), claimNumber: s(f.claimNumber), tpaName: s(f.tpa), leadId: s(f.leadId), fromLeadId: s(f.leadId) /* patch CLAIMAUTO */, created: t.slice(0, 10), createdAt: t, updatedAt: t };
+  var p = { id: id, name: s(f.name), client: s(f.client), clientPhone: s(f.phone), clientEmail: s(f.email), address: s(f.address), pm: s(f.pm) /* patch XACTIN */, status: 'bidding', type: 'Insurance Restoration', isInsurance: true, insuranceTaggedBy: 'claim', insCarrier: s(f.carrier), claimNumber: s(f.claimNumber), tpaName: s(f.tpa), leadId: s(f.leadId), fromLeadId: s(f.leadId) /* patch CLAIMAUTO */, created: t.slice(0, 10), createdAt: t, updatedAt: t };
   try { if (typeof W._setProjects === 'function') W._setProjects(function(prev){ return [p].concat(Array.isArray(prev) ? prev : []); }); else if (W._crm) W._crm.projects = [p].concat(arr(W._crm.projects)); } catch (e) { warn(e); }
   return new Promise(function(res){ var n = 0; (function wait(){ if (proj(id) || n++ > 30) return res(id); later(wait, 120); })(); });
 }
@@ -214383,7 +214478,7 @@ var LOSS_CAUSE = { water: 'Water', fire: 'Fire / smoke', storm: 'Storm', hail: '
 function quickCreate(f){
   f = f || {};
   if (!s(f.customer) && !s(f.projectId)) return Promise.reject(new Error('Who is the customer?'));
-  var go = s(f.projectId) ? Promise.resolve(s(f.projectId)) : makeProject({ name: s(f.customer) + (f.loss ? ' — ' + (LOSS_CAUSE[f.loss] || '') : ''), client: f.customer, address: f.address, phone: f.phone, email: f.email, carrier: f.carrier, claimNumber: f.claimNumber, tpa: f.tpa, leadId: f.leadId });
+  var go = s(f.projectId) ? Promise.resolve(s(f.projectId)) : makeProject({ name: s(f.customer) + (f.loss ? ' — ' + (LOSS_CAUSE[f.loss] || '') : ''), client: f.customer, address: f.address, phone: f.phone, email: f.email, carrier: f.carrier, claimNumber: f.claimNumber, tpa: f.tpa, leadId: f.leadId, pm: f.pm /* patch XACTIN */ });
   return go.then(function(pid){
     var p = proj(pid) || {};
     var ex = claimFor(pid); if (ex) return ex;
@@ -214545,7 +214640,7 @@ function readPdf(buf, meta){
     if (!r.lines.length && !Object.keys(r.totals).length) return { ok: false, why: 'Stored — couldn’t read the details (no Xactimate totals or line items found in the text).', text: lines.length };
     var est = G().core.normEstimate({ header: r.header, lines: r.lines, totals: r.totals, source: 'pdf' }, Object.assign({ source: 'pdf' }, meta || {}));
     est.header.priceList = s(r.header.priceList); est.header.lossAddress = s(r.header.lossAddress) || est.header.lossAddress;
-    if (!r.lines.length) est.warnings.push('Only the totals could be read from this PDF. “Read with Claude” in the panel below reads every line.');
+    if (!r.lines.length) est.warnings.push('Only the totals could be read from this PDF. “Read the scan” in the panel below tries again.');
     return { ok: true, est: est };
   }, function(e){ return { ok: false, why: 'Stored — couldn’t read the details (' + s(e && e.message) + ').' }; });
 }
@@ -214566,6 +214661,7 @@ function storeFile(file, c){
   if (typeof W._gcStoreFile !== 'function') return Promise.resolve('');
   return W._gcStoreFile(file, { kind: 'doc', pid: c.projectId, name: file.name }).then(function(m){ return (m && m.ref) || ''; }, function(){ return ''; });
 }
+function oneDoor(){ try { return !!W._gcXactIn && !G()._test.importer(); } catch (e) { return false; } }   /* patch XACTIN */
 function importRead(claimId, file, r, side){
   var c = G().get(claimId); if (!c) return Promise.reject(new Error('claim not found'));
   return storeFile(file, c).then(function(ref){
@@ -214574,7 +214670,7 @@ function importRead(claimId, file, r, side){
     var dup = arr(c.estimates).filter(function(e){ return e && !e.deleted && (e.fp === fp || fingerprint(e) === fp); })[0];
     if (dup) return { duplicate: true, version: dup.version };
     est.fp = fp; est.fileRef = ref; est.fileName = file.name;
-    est.side = side === 'carrier' || side === 'grayco' ? side : (G().cmp && G().cmp.detectSide ? G().cmp.detectSide(est, c) || 'carrier' : 'carrier');
+    est.side = side === 'carrier' || side === 'grayco' ? side : (G().cmp && G().cmp.detectSide ? G().cmp.detectSide(est, c) || 'carrier' : 'carrier'); est.sideFrom = est.sideFrom || (side ? 'picked' : 'detected');   /* patch XACTIN */
     return G().addEstimate(claimId, est).then(function(){ return G().doc(claimId, { kind: 'estimate', name: file.name, ref: ref, type: file.type || '', size: file.size, estimateId: est.id, internal: true }); })
       .then(function(){ try { if (W._gcInsPriceBook && W._gcInsPriceBook.capture) W._gcInsPriceBook.capture(G().get(claimId), est); } catch (e) { warn(e); } return { est: est }; });
   });
@@ -214695,7 +214791,7 @@ function xactTab(A, c){
   var a = X.a && ests.some(function(e){ return e.id === X.a; }) ? X.a : (ests.length > 1 ? ests[ests.length - 2].id : ''), b = X.b && ests.some(function(e){ return e.id === X.b; }) ? X.b : (ests.length ? ests[ests.length - 1].id : '');
   var unread = arr(c.docs).filter(function(d){ return d && !d.deleted && d.kind === 'estimate' && d.unread; });
   var h = '<div class="ins4"><div class="ins4-sec" data-ins4b="xup"><h3>📐 Xactimate</h3><div class="ins4-row">' +
-    '<label class="ins4-btn pri ins4b-big">⬆ Upload ESX or PDF<input type="file" multiple accept=".esx,.pdf,application/pdf,application/zip" data-a="ins4bxup" style="display:none"></label>' +
+    '<label class="ins4-btn pri ins4b-big">⬆ Add an estimate file<input type="file" multiple accept=".esx,.pdf,.xlsx,.csv,.dxf,.skx,.sfz,.zip,application/pdf,application/zip,*/*" data-a="ins4bxup" style="display:none"></label>' +
     '<select class="ins4-in" data-x4="side" aria-label="Whose estimate"><option value="">Whose estimate? auto</option><option value="carrier">Carrier’s</option><option value="grayco">Ours (GrayCo)</option></select>' +
     '<span style="font-size:12.5px;color:#475569">Read right here — ESX (zip) and PDF. The original file always stays on the claim.</span></div>' +
     (unread.length ? '<div style="margin-top:6px">' + unread.map(function(d){ return '<div class="ins4-chip warn">📎 ' + esc(d.name) + ' — ' + esc(d.note || 'stored, couldn’t read the details') + '</div>'; }).join(' ') + '</div>' : '') + '</div>';
@@ -214716,21 +214812,21 @@ function xactTab(A, c){
   }
   if (ests.length && W._gcInsPriceBook) h += W._gcInsPriceBook.underpaidHtml(c);
   var ins3 = ''; try { var P2 = G().ext.P2TABS; if (P2 && P2.xact) ins3 = P2.xact(A, c); } catch (e) { warn(e); }
-  return h + '<div class="ins4-sec"><h3>🤖 Read with Claude · scope without prices · open Xactimate</h3>' + ins3 + '</div></div>';
+  return h + '<div class="ins4-sec"><h3>Read a scan, scope without prices, open Xactimate</h3>' + ins3 + '</div></div>';
 }
 
 /* ══ CSS ════════════════════════════════════════════════════════════════════════════════════════════ */
 var CSS = '.ins4b-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px}.ins4b-big{font-size:14px;padding:9px 14px;min-height:40px;display:inline-flex;align-items:center;gap:6px}.ins4b-q{flex:1;min-width:220px;font-size:14px;padding:9px 12px}' +
-  '.ins4b-views{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}.ins4b-view{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:6px 12px;font-weight:700;font-size:12.5px;cursor:pointer;color:#1e293b}.ins4b-view span{color:#64748b;font-weight:600;margin-left:3px}.ins4b-view.on{background:#1B1452;color:#fff;border-color:#1B1452}.ins4b-view.on span{color:#d8d4f5}' +
+  '.ins4b-views{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}.ins4b-view{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:6px 12px;font-weight:700;font-size:12.5px;cursor:pointer;color:#1e293b}.ins4b-view span{color:#64748b;font-weight:600;margin-left:3px}.ins4b-view.on{background:#e2e8f0;color:#1e293b;border-color:#94a3b8}.ins4b-view.on span{color:#475569}' +
   '.ins4b-count{margin-left:auto;font-size:12.5px;color:#64748b;align-self:center}.ins4b-colpick{position:relative}.ins4b-colpick>div{position:absolute;z-index:30;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;min-width:320px;box-shadow:0 10px 30px rgba(0,0,0,.15);font-size:13px}.ins4b-colpick summary{list-style:none}' +
   '.ins4b-bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:8px 10px;margin:0 0 8px;font-size:13px}.ins4b-bulk select{padding:5px 8px;border:1px solid #cbd5e1;border-radius:8px}' +
   '.ins4b-tblwrap{overflow-x:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.ins4b-tbl{width:100%;border-collapse:collapse;font-size:13px}.ins4b-tbl th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:0;border-bottom:1px solid #e2e8f0;white-space:nowrap}' +
-  '.ins4b-sort{border:0;background:none;padding:8px 8px;font-size:11px;font-weight:800;text-transform:uppercase;color:#64748b;cursor:pointer;width:100%;text-align:left}.ins4b-sort.on{color:#1B1452}.ins4b-tbl td{padding:6px 8px;border-top:1px solid #f1f5f9;vertical-align:middle;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}' +
-  '.ins4b-tbl tr:hover td{background:#f8fafc}.ins4b-tbl tr:focus{outline:2px solid #2563eb;outline-offset:-2px}.ins4b-tbl tr.need td:first-child{box-shadow:inset 3px 0 0 #f59e0b}.ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:170px}.ins4b-tbl td[data-c="next"]{white-space:normal;min-width:180px;max-width:260px}' +
+  '.ins4b-sort{border:0;background:none;padding:8px 8px;font-size:11px;font-weight:800;text-transform:uppercase;color:#64748b;cursor:pointer;width:100%;text-align:left}.ins4b-sort.on{color:#1e293b}.ins4b-tbl td{padding:6px 8px;border-top:1px solid #f1f5f9;vertical-align:middle;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}' +
+  '.ins4b-tbl tr:hover td{background:#f8fafc}.ins4b-tbl tr:focus{outline:2px solid #2563eb;outline-offset:-2px}.ins4b-tbl tr.need td:first-child{box-shadow:inset 3px 0 0 #f59e0b}.ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:150px}.ins4b-sub{display:block;color:#64748b;font-size:12px;max-width:210px;overflow:hidden;text-overflow:ellipsis}.ins4b-tbl td[data-c="tpa"]{max-width:130px}.ins4b-tbl td[data-c="next"]{white-space:normal;min-width:150px;max-width:260px}' +
   '.ins4b-bad{color:#b91c1c;font-weight:800}.ins4b-pct{display:inline-block;width:40px;height:6px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle}.ins4b-pct i{display:block;height:100%;background:#16a34a}' +
   '.ins4b-cards{display:flex;flex-direction:column;gap:8px}.ins4b-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px;font-size:13px;display:flex;flex-direction:column;gap:4px}.ins4b-card .m{color:#475569}' +
   '.ins4b-form{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}.ins4b-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700;color:#334155}.ins4b-form .full{grid-column:1/-1}.ins4b-form input,.ins4b-form select{padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;font-weight:400}' +
-  '.ins4b-seg{display:inline-flex;border:1px solid rgba(255,255,255,.35);border-radius:10px;overflow:hidden}.ins4b-seg button{border:0;background:transparent;color:#fff;padding:7px 11px;font-weight:700;font-size:12.5px;cursor:pointer}.ins4b-seg button.on{background:#F2A51A;color:#1B1452}' +
+  '.ins4b-seg{display:inline-flex;border:1px solid rgba(255,255,255,.35);border-radius:10px;overflow:hidden}.ins4b-seg button{border:0;background:transparent;color:#fff;padding:7px 11px;font-weight:700;font-size:12.5px;cursor:pointer}.ins4b-seg button.on{background:#F2A51A;color:#1e293b}' +
   '@media (max-width:700px){.ins4b-form{grid-template-columns:1fr}.ins4b-q{min-width:0;width:100%;flex-basis:100%;order:-1}.ins4b-colpick>div{min-width:240px;grid-template-columns:1fr}}';
 function css(){ if (D.getElementById('gc-ins4b-css')) return; var st = D.createElement('style'); st.id = 'gc-ins4b-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
 
@@ -214812,10 +214908,11 @@ function wire(){
   X.ins4bnew = function(A, v){ return quickForm(A, v ? { projectId: v } : {}); };
   X.ins4bnot = function(A, v){ try { if (typeof W._setLeads === 'function') W._setLeads(function(prev){ return arr(prev).map(function(l){ return l && s(l.id) === s(v) ? Object.assign({}, l, { isInsurance: false, insurance: 'no', insuranceSetBy: myName(), leadRole: l.leadRole === 'insurance' ? '' : l.leadRole, updatedAt: nowIso() }) : l; }); }); } catch (e) { warn(e); } I().toastA(A, 'Marked: not insurance. It is still a lead.'); later(function(){ rr(A); }, 300); };   /* patch CLAIMAUTO */
   X.ins4blead = function(A, v){ var l = allLeads().filter(function(x){ return x && s(x.id) === s(v); })[0]; if (l && W._gcInsAuto && W._gcInsAuto.claimOfLead(l.id) && G().get(W._gcInsAuto.claimOfLead(l.id))) return I().goTab(A, W._gcInsAuto.claimOfLead(l.id), 'cc'); if (l) return quickForm(A, leadPre2(l)); };
-  X.ins4bulk = function(A, v, t){ var f = t.files; var r = bulk(A, f); try { t.value = ''; } catch (e) {} return r; };
+  X.ins4bulk = function(A, v, t){ var f = Array.prototype.slice.call(t.files || []); var r = oneDoor() ? W._gcXactIn.take(f, W._gcXactIn.ctxOf(A)) : bulk(A, f); /* patch XACTIN */ try { t.value = ''; } catch (e) {} return r; };
   X.ins4bxup = function(A, v, t, ev, c){
     var files = Array.prototype.slice.call(t.files || []), side = (A.root.querySelector('[data-x4="side"]') || {}).value || ''; try { t.value = ''; } catch (e) {}
     if (!files.length || !c) return;
+    if (oneDoor()) return W._gcXactIn.take(files, { A: A, claimId: c.id });   /* patch XACTIN */
     /* one upload at a time (a double tap on a phone must not read the same file twice) */
     var key = files.map(function(f){ return f.name + ':' + f.size; }).join('|');
     if (A.__ins4bUp && A.__ins4bUp.key === key && Date.now() - A.__ins4bUp.at < 15000) return;
@@ -214874,7 +214971,7 @@ W._gcTodoExt = arr(W._gcTodoExt); W._gcTodoExt.push(function(){
 var hooked = false;
 (function tryHook(n){ if (wire()) { hooked = true; try { G()._test.apps().forEach(function(a){ a.render(true); }); } catch (e) {} return; } if (n < 300) later(function(){ tryHook(n + 1); }, 300); })(0);
 W._gcIns4b = { status: function(){ return { hooked: hooked, view: homeView(), rows: rows().length }; }, rows: function(){ ROWS_SIG = ''; return rows(); }, read: read, pdfLines: pdfLines, parsePdfText: parsePdfText, readEsx: readEsx, fingerprint: fingerprint,
-  matchClaim: matchClaim, importRead: importRead, quickCreate: quickCreate, csv: function(A){ return csv(A); }, insLeads: insLeads, tabs: tabs };
+  matchClaim: matchClaim, importRead: importRead, markLead: markLead, pdfjs: pdfjs /* patch XACTIN */, quickCreate: quickCreate, csv: function(A){ return csv(A); }, insLeads: insLeads, tabs: tabs };
 try { console.log('[GC] 🛡 Insurance mini-CRM: list, workspace, Xactimate ESX / PDF (patch INS4b) — _gcIns4b.status()'); } catch (e) {}
 })();
 
@@ -215143,13 +215240,13 @@ function setOverride(k, val){
 
 /* ══ UI ══════════════════════════════════════════════════════════════════════════════════════════ */
 var CSS = '.ins4c-tbl th{padding:8px;font-size:11px;font-weight:800;text-transform:uppercase;color:#64748b}.ins4c-trades{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))!important}.ins4c-spark{vertical-align:middle}.ins4c-tbl td{white-space:nowrap}.ins4c-tbl td.d{white-space:normal;min-width:220px}.ins4c-tbl tr[data-pbk]{cursor:pointer}.ins4c-tbl tr[data-pbk]:hover td{background:#f8fafc}' +
-  '.ins4c-up{color:#b91c1c;font-weight:800}.ins4c-down{color:#166534;font-weight:800}.ins4c-gc{color:#1B1452;font-weight:800}.ins4c-hint{position:absolute;z-index:9999;background:#1B1452;color:#fff;border-radius:8px;padding:6px 8px;font:12px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.3);display:flex;gap:6px;align-items:center;max-width:360px}.ins4c-hint button{background:#F2A51A;color:#1B1452;border:0;border-radius:6px;font-weight:800;padding:3px 8px;cursor:pointer}';
+  '.ins4c-up{color:#b91c1c;font-weight:800}.ins4c-down{color:#166534;font-weight:800}.ins4c-gc{color:#1e293b;font-weight:800}.ins4c-hint{position:absolute;z-index:9999;background:#1e293b;color:#fff;border-radius:8px;padding:6px 8px;font:12px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.3);display:flex;gap:6px;align-items:center;max-width:360px}.ins4c-hint button{background:#F2A51A;color:#1e293b;border:0;border-radius:6px;font-weight:800;padding:3px 8px;cursor:pointer}';
 function css(){ if (D.getElementById('gc-ins4c-css')) return; var st = D.createElement('style'); st.id = 'gc-ins4c-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
 function spark(sp){
   if (!sp || sp.length < 2) return '<span style="color:#94a3b8;font-size:11px">—</span>';
   var ps = sp.map(function(x){ return x.p; }), mn = Math.min.apply(null, ps), mx = Math.max.apply(null, ps), w = 70, h = 18;
   var pts = sp.map(function(x, i){ return (i * (w / (sp.length - 1))).toFixed(1) + ',' + (mx === mn ? h / 2 : (h - 2 - (x.p - mn) / (mx - mn) * (h - 4))).toFixed(1); }).join(' ');
-  return '<svg class="ins4c-spark" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(sp.map(function(x){ return monLabel(x.mon) + ' ' + money(x.p); }).join(', ')) + '"><polyline fill="none" stroke="#1B1452" stroke-width="1.6" points="' + pts + '"/></svg>';
+  return '<svg class="ins4c-spark" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(sp.map(function(x){ return monLabel(x.mon) + ' ' + money(x.p); }).join(', ')) + '"><polyline fill="none" stroke="#1e293b" stroke-width="1.6" points="' + pts + '"/></svg>';
 }
 function F_(A){ return A.S.pb = A.S.pb || { trade: '', reg: '', from: '', to: '', q: '', sort: 'trade', open: '', mon: '' }; }
 function view(A){
@@ -253695,7 +253792,7 @@ var PRESETS = {
     apm: { title: "Assistant PM", acts_as: "Project Manager", scope: {"leads":"own","jobs":"team","money":"own","people":"own"}, slots: [], caps: ["customers.edit","customers.view","estimates.build","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.create","jobs.edit","jobs.view","leads.create","leads.view","maint.sell","messages.customer","messages.route","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
     estimator: { title: "Estimator", acts_as: "Estimator", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["senior_estimator"], caps: ["bids.manage","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.photos","jobs.create","jobs.view","leads.create","leads.view","messages.customer","messages.route","money.commissions.own","money.expenses","payroll.own","subs.view","ui.desk","ui.field"] },
     senior_estimator: { title: "Senior Estimator", acts_as: "Estimator", scope: {"leads":"team","jobs":"own","money":"own","people":"own"}, slots: ["senior_estimator"], caps: ["bids.manage","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.photos","jobs.create","jobs.view","leads.create","leads.inbox.settings","leads.reassign.area","leads.view","messages.customer","messages.route","money.commissions.own","money.expenses","payroll.own","subs.view","ui.desk","ui.field"] },
-    insurance_pm: { title: "Insurance Restoration PM", acts_as: "Insurance", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["senior_insurance_pm"], caps: ["approvals.pmstep","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.close","jobs.create","jobs.edit","jobs.view","leads.create","leads.view","maint.sell","messages.customer","messages.route","mitigation.drying","money.commissions.own","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
+    insurance_pm: { title: "Insurance Project Manager", acts_as: "Insurance", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["senior_insurance_pm"], caps: ["approvals.pmstep","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.close","jobs.create","jobs.edit","jobs.view","leads.create","leads.view","maint.sell","messages.customer","messages.route","mitigation.drying","money.commissions.own","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
     senior_insurance_pm: { title: "Senior Insurance PM", acts_as: "Insurance", scope: {"leads":"team","jobs":"team","money":"own","people":"own"}, slots: ["senior_insurance_pm", "senior_roofing_pm"], caps: ["approvals.pmstep","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.close","jobs.create","jobs.edit","jobs.view","leads.create","leads.reassign.area","leads.view","maint.sell","messages.customer","messages.route","mitigation.drying","money.commissions.own","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
     mitigation_manager: { title: "Mitigation Manager", acts_as: "Mitigation", scope: {"leads":"own","jobs":"company","money":"own","people":"team"}, slots: ["mitigation_manager", "oncall"], caps: ["customers.view","estimates.build","estimates.view","field.clock","field.dailylog","field.oncall","field.photos","insurance.claims","jobs.edit","jobs.view","leads.create","leads.view","messages.customer","messages.route","mitigation.drying","money.expenses","money.jobcosts","payroll.own","subs.view","ui.desk","ui.field"] },
     superintendent: { title: "Superintendent", acts_as: "Superintendent", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["oncall"], caps: ["customers.view","field.clock","field.dailylog","field.photos","jobs.edit","jobs.view","leads.create","messages.customer","messages.route","money.expenses","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
@@ -253990,7 +254087,7 @@ var PICKER = [
   { id: 'roofing_manager', label: 'Roofing Manager' },
   { id: 'marketing_manager', label: 'Marketing Manager' },
   { id: 'sales_canvasser', label: 'Sales / Canvasser' },
-  { id: 'insurance_pm', label: 'Insurance Restoration Manager' },
+  { id: 'insurance_pm', label: 'Insurance Project Manager' },
   { id: 'bookkeeper', label: 'Bookkeeper' },
   { id: 'field_tech', label: 'Crew / hourly' },
   { id: 'office', label: 'Office' },
@@ -254090,7 +254187,7 @@ var ROUTING = {
              spread: 'Always the least-busy estimator (the seat is ignored)' } },
   insurance: { label: 'Insurance / restoration leads', seat: 'Senior Insurance PM', positions: ['insurance_pm', 'senior_insurance_pm'],
     modes: { seat: 'The Senior Insurance PM seat gets them; no seat → nobody (an Owner / the office assigns, as today)',
-             spread: 'No seat → the least-busy Insurance Restoration Manager / PM' } },
+             spread: 'No seat → the least-busy Insurance Project Manager' } },
   roofing: { label: 'Residential roofing leads', seat: 'Senior Roofing PM', positions: ['roofing_manager'],
     modes: { seat: 'The Senior Roofing PM seat gets them; no seat → nobody — the CRM suggests a Roofing Manager to an Owner, it never assigns one by itself' } }
 };
@@ -266351,7 +266448,7 @@ function saveDoc(c, meta, name, type, size){
     later(function(){ try { if (W._supaUpsertNow && Array.isArray(crm().leads)) W._supaUpsertNow('leads', crm().leads); } catch (e) {} }, 700);
   }
 }
-var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|zip|docx?|xlsx?)$/i;
+var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|esx|skx|sfz|zip|docx?|xlsx?)$/i;
 function upload(list){
   var c = UI.c, files = Array.prototype.slice.call(list || []); if (!files.length) return Promise.resolve(0);
   if (W.GCPlanSplit && !list.__split) return W.GCPlanSplit.expand(files, upMsg).then(function(fs){ fs.__split = true; return upload(fs); }, function(){ list.__split = true; return upload(list); });   /* patch PLANSPLIT: big plans → loadable parts first */
@@ -266414,7 +266511,7 @@ function draw(pj, jl){
     + '<label class="f" for="gcbp-specs">Specs / notes for bidders</label><textarea id="gcbp-specs" rows="3" maxlength="20000" placeholder="e.g. Colors: body SW 7036, trim SW 7006. Work hours 8–5, occupied home.">' + esc(specs) + '</textarea>'
     + '<label class="f">Plans / files to share</label><div data-bp-fbox>' + filesBox() + '</div>'   /* patch BIDSITE3 J */
     + '<div class="upz" data-bp-drop style="border:2px dashed #d6d1e6;border-radius:10px;padding:10px;margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="b" data-bp="upload">＋ Upload plans / files</button><button type="button" class="b" data-bp="addlink">＋ Add link</button>'
-    + '<input type="file" data-bp-upfile multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none">'
+    + '<input type="file" data-bp-upfile multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.esx,.skx,.sfz,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none">'
     + '<span class="mut" data-bp-upmsg>or drop files here — PDF, pictures (phone camera too), DWG, ZIP. They are saved on the ' + (p ? 'job' : 'lead') + '\'s documents and shared to the bid portal (plans / specs / addenda / scopes visible to subs; an invitation / bid form stays hidden).</span></div>'
     + '<label class="f" for="gcbp-link">Plan room / Drive link (optional)</label><input type="text" id="gcbp-link" placeholder="https://drive.google.com/…">'
     + '<div class="err" data-bp-err></div>'
@@ -271038,7 +271135,7 @@ function signedIn(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.email && W._
 
 /* ── 2. the role ── */
 var ROLE = 'Insurance Restoration Manager';
-(function(){ var prev = W._gcRoles; W._gcRoles = function(){ var base = []; try { base = typeof prev === 'function' ? arr(prev()) : arr(prev); } catch (e) {} return base.indexOf(ROLE) < 0 ? base.concat([ROLE]) : base; }; })();
+(function(){ var prev = W._gcRoles; W._gcRoles = function(){ var base = []; try { base = typeof prev === 'function' ? arr(prev()) : arr(prev); } catch (e) {} return base; }; })();   /* patch INSTITLE: one title for the job. New people get the position Insurance Project Manager in Team; who still has the older role keeps it */
 
 /* ── 1. material requests ── */
 var MR = { list: [], at: 0, busy: null, err: '' };
@@ -297747,7 +297844,7 @@ function draw(){
     + (lk ? '<div class="pick" data-nb-linked="' + esc(lk.kind + ':' + lk.id) + '"><span>' + esc(labelOf(lk)) + '</span><button type="button" class="b" data-nb-a="unlink">✕ Unlink</button></div>'
       + (ex ? '<div class="warn" data-nb-existing="' + esc(ex.id) + '">This ' + (lk.kind === 'pid' ? 'job' : 'lead') + ' is already on the bid portal' + (ex.deleted ? ' (🗄 archived)' : '') + ': <b>' + esc(ex.title || 'Bid job') + '</b>. It is not changed from here — <button type="button" class="b" data-nb-a="manage" data-job="' + esc(ex.id) + '">📂 Manage it</button> or unlink to make a separate job.</div>' : '')
       : '<input type="search" data-nb="q" placeholder="Search leads and jobs — name, PO, address" aria-label="Search CRM leads and jobs" value="' + esc(F.q) + '"><div class="hits" data-nb-hits style="display:none"></div>')
-    + '<label class="f">Plans</label><div class="row"><button type="button" class="b" data-nb-a="upload">＋ Upload plans / files</button><input type="file" data-nb-file multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none"><span class="mut" data-nb-upmsg></span></div>'
+    + '<label class="f">Plans</label><div class="row"><button type="button" class="b" data-nb-a="upload">＋ Upload plans / files</button><input type="file" data-nb-file multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.esx,.skx,.sfz,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none"><span class="mut" data-nb-upmsg></span></div>'
     + '<div class="row" style="margin-top:6px"><input type="url" data-nb="link" placeholder="or a Drive / Dropbox link — https://…" aria-label="Plans link (Drive / Dropbox)"><button type="button" class="b" data-nb-a="addlink">＋ Add link</button></div>'
     + '<ul class="fl" data-nb-files>' + F.files.map(function(f, i){ return '<li>📄 ' + esc(f.name) + ' <button type="button" class="b" data-nb-a="rmfile" data-i="' + i + '" aria-label="Remove">✕</button></li>'; }).join('')
       + F.links.map(function(x, i){ return '<li>🔗 ' + esc(x.label) + ' <span class="mut">' + esc(x.url) + '</span> <button type="button" class="b" data-nb-a="rmlink" data-i="' + i + '" aria-label="Remove">✕</button></li>'; }).join('') + '</ul>'
@@ -297787,7 +297884,7 @@ function pickLink(k){
   draw(); putVals(v);
   existingFor(k).then(function(j){ if (F.link !== k) return; F.existing = j; if (j) redraw(); });
 }
-var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|zip|docx?|xlsx?)$/i;
+var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|esx|skx|sfz|zip|docx?|xlsx?)$/i;
 function upMsg(t){ var b = box(), x = b && b.querySelector('[data-nb-upmsg]'); if (x) x.textContent = t; }
 function upload(list){
   var files = Array.prototype.slice.call(list || []); if (!files.length) return Promise.resolve(0);
@@ -340272,7 +340369,7 @@ function G(){ return W._gcClaims && W._gcClaims.settings ? W._gcClaims : null; }
 
 var DEFAULTS = { xactimate: 'https://www.xactimate.com', mica: 'https://www.xactware.com' };
 var PROG = {
-  xact: { k: 'xactimate', name: 'Xactimate', accept: '.pdf,.esx,application/pdf' },
+  xact: { k: 'xactimate', name: 'Xactimate', accept: '.pdf,.esx,.dxf,.skx,.sfz,.zip,application/pdf,*/*' },
   mica: { k: 'mica', name: 'MICA', accept: '.pdf,.esx,application/pdf' }
 };
 var DRY_RX = /dry(ing)?[\s_-]*(log|report|out)|moisture|psychrometric|atmospheric|readings?\b|monitoring/i;
@@ -340353,7 +340450,8 @@ function paintRoot(root, A0){
   Array.prototype.forEach.call(old, function(n){ if (!have || !have.contains(n)) n.remove(); });
   if (have) have.remove();
   var w = D.createElement('span'); w.className = 'gcxb-wrap'; w.setAttribute('data-k', key); w.setAttribute('data-claim', pl.claimId);
-  w.innerHTML = pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');
+  w.innerHTML = '<button type="button" class="gcbb-btn sm gcxb-m" aria-expanded="false" aria-label="' + pl.progs.map(function(k){ return PROG[k].name; }).join(', ') + '">' + (pl.where === 'claim' ? 'More' : pl.progs.map(function(k){ return PROG[k].name; }).join(', ')) + ' ▾</button>' + pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');
+  var mb = w.querySelector('.gcxb-m'), fold = function(){ w.classList.toggle('open', !!A.S.gcxbOpen); mb.setAttribute('aria-expanded', String(!!A.S.gcxbOpen)); }; mb.onclick = function(e){ e.stopPropagation(); A.S.gcxbOpen = !A.S.gcxbOpen; fold(); }; fold();   /* patch INSPLAIN: one button on a phone */
   var before = hd.querySelector('[data-a="settings"]') || hd.querySelector('[data-a="mitall"]') || hd.querySelector('[data-a="close"]');
   if (before && before.parentNode === hd) hd.insertBefore(w, before); else hd.appendChild(w);
 }
@@ -340374,7 +340472,7 @@ W._gcbbAfterRender = function(A){ try { if (!A || !A.root || PAINTING) return; c
 function css(){
   if (D.getElementById('gcxb-css')) return;
   var st = D.createElement('style'); st.id = 'gcxb-css';
-  st.textContent = '.gcxb-wrap{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}.gcxb{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}' +
+  st.textContent = '.gcxb-m{display:none!important}@media (max-width:700px){.gcxb-m{display:inline-flex!important;min-height:44px}.gcxb-wrap:not(.open)>.gcxb{display:none}}.gcxb-wrap{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}.gcxb{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}' +
     '.gcxb a.gcbb-btn{text-decoration:none}.gcbb-hd .gcxb .gcxb-imp{background:#fff;color:var(--brand,#241968);border-color:#fff}' +
     '.gcxb-ov{position:fixed;inset:0;z-index:2147483200;background:rgba(15,12,40,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px;min-height:0}' +
     '.gcxb-ov .gcxb-sh{width:100%;max-width:560px;background:var(--card,#fff);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.3);padding:16px}' +
@@ -340444,6 +340542,7 @@ function importDrying(claimId, file){
 function runImport(prog, claimId, file, kind){
   var program = PROG[prog].name;
   if (!file) return Promise.resolve(null);
+  if (prog === 'xact' && W._gcXactIn && G() && G()._test.importer && !G()._test.importer()) return W._gcXactIn.take([file], { A: apps().filter(function(a){ return a && !a.dead && a.root && a.root.isConnected; })[0], claimId: claimId });   /* patch XACTIN */
   if (prog === 'mica' && (kind === 'dry' || (isPdf(file) && DRY_RX.test(s(file.name))))) {   /* a PDF named "drying / moisture …" is the report */
     return importDrying(claimId, file).then(function(d){ busy(''); toast('📄 Drying report saved to the claim’s documents (Mitigation / moisture)'); afterImport(claimId, 'dry'); return { kind: 'dry', doc: d }; });
   }
@@ -340483,8 +340582,10 @@ function openSheet(prog, claimId){
   var S = { kind: 'estimate', q: '' };
   function rows(){
     var q = low(S.q), l = claimList(prog).filter(function(c){ return !q || low([titleOf(c), c.insured, c.address, c.claimNumber, c.carrier].join(' ')).indexOf(q) >= 0; });
+    var own = !mica && !q && W._gcXactIn ? '<button type="button" class="gcxb-row" data-gcxb-claim=""><b>New claim, or let the file find it</b><span>By claim number and address. In doubt it asks you.</span></button>' : '';   /* the first estimate of a new customer: there is no claim to pick yet */
+    if (!l.length && own) return own;
     if (!l.length) return '<div class="gcbb-empty">' + (q ? 'No claim matches “' + esc(S.q) + '”.' : mica ? 'No mitigation jobs yet — start one with “+ New mitigation job”.' : 'No claims yet — open one with “+ New claim”.') + '</div>';
-    return l.slice(0, 80).map(function(c){ return '<button type="button" class="gcxb-row" data-gcxb-claim="' + esc(c.id) + '"><b>' + esc(titleOf(c)) + '</b><span>' + esc([c.claimNumber ? '#' + c.claimNumber : '', c.carrier, c.address, c.phase].filter(Boolean).join(' · ')) + '</span></button>'; }).join('');
+    return own + l.slice(0, 80).map(function(c){ return '<button type="button" class="gcxb-row" data-gcxb-claim="' + esc(c.id) + '"><b>' + esc(titleOf(c)) + '</b><span>' + esc([c.claimNumber ? '#' + c.claimNumber : '', c.carrier, c.address, c.phase].filter(Boolean).join(' · ')) + '</span></button>'; }).join('');
   }
   function kindBox(){
     if (!mica) return '';
@@ -340621,6 +340722,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="eleccalc-core.js"></script>   <!-- patch ELECCALC: the electrical takeoff (pure; the plan builder can call it) -->
 <script src="eleccalc-ui.js"></script>   <!-- patch ELECCALC (__GC_PATCH_ELECCALC__): ⚡ Electrical takeoff in the Estimate Builder Calculators -->
 <script src="codeask-ui.js"></script>   <!-- patch ELECCALC: 📘 Ask a code question (search bar, job page, builder), ⚙ Code profiles -->
+<script src="xactread-core.js" defer></script><script src="xactcmp-core.js" defer></script><script src="xactin-ui.js" defer></script><script src="xactcmp-ui.js" defer></script><script src="claimbox-ui.js" defer></script><script src="claimsteps-core.js" defer></script><script src="claimsteps-ui.js" defer></script>   <!-- patch XACTIN: Xactimate files (PDF, Excel, ESX) read without a key, one door into the claim -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
@@ -347717,7 +347819,8 @@ function docSig(d){ return [d.id, d.name || '', d.size || 0, d.uploaded || '', d
 function learnDocs(list){ arr(list).forEach(function(d){ if (d && d.id) CLOUDDOC[s(d.id)] = docSig(d); }); }
 W._gcDocCloudSame = function(d){ var ok = !!(d && d.id && CLOUDDOC[s(d.id)] && CLOUDDOC[s(d.id)] === docSig(d)); if (ok) UH.docKnown++; return ok; };
 function unwrapList(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } } if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; return Array.isArray(v) ? v : null; }
-function learn(key, value){
+function skChanged(key){ try { if (W._gcXactIn && W._gcXactIn.changed) W._gcXactIn.changed(key); } catch (e) {} }   /* patch XACTSKETCH: a file in the Files that may be an estimate or a sketch */
+function learn(key, value){ skChanged(key);
   if (!key || NOSKIP.test(key)) return;
   try { KNOWN[key] = hashOf(value); UH.learned++; } catch (e) {}
   if (/^projectDocs(__chunk\d+)?$/.test(key)) { try { learnDocs(unwrapList(value)); } catch (e) {} }
@@ -347748,7 +347851,7 @@ W._gcUpHash = { stats: function(){ return Object.assign({ known: Object.keys(KNO
       UH.sent += send.length;
       return below.call(self, input, init2).then(function(res){
         /* learned only from the database's own answer (a page-made "ok" — a held or blocked upload — teaches nothing); documents are learned from reads only */
-        try { if (res && res.ok && res.type !== 'default') send.forEach(function(r, i){ if (hs[i] && r && r.key) KNOWN[s(r.key)] = hs[i]; }); else send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); } catch (e) {}
+        try { if (res && res.ok && res.type !== 'default') send.forEach(function(r, i){ if (r && r.key) skChanged(r.key); if (hs[i] && r && r.key) KNOWN[s(r.key)] = hs[i]; }); else send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); } catch (e) {}
         return res;
       }, function(e){ send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); throw e; });
     }

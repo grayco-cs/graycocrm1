@@ -117,7 +117,7 @@ The button is on the claim header, on the Estimate tab, in easy mode and on the 
 **Owner rule: nothing goes to a carrier without approval.** Everything is prepared automatically and waits in **📋 Approvals** (also counted on the CRM's green 📋 APPROVE button, which opens it):
 - **prepared by themselves** (owner decision 12/13): status changes, supplement requests, invoices (+ the completion package and GrayCo estimate versions). **Only when the PM taps ✉ Send to carrier:** notes, photos (no more hourly photo batches), drying reports and other papers;
 - notes, photos, status changes, drying reports and **supplement requests** → the claim's **PM** (an owner may approve these too);
-- GrayCo estimate versions, invoices, the completion package (certificate of completion + depreciation request) → the **PM, then an owner** (Wesley or Nick; not the same person twice);
+- GrayCo estimate versions, invoices, the completion package (certificate of completion + depreciation request) → the **PM, then an owner** (any Admin; not the same person twice);
 - one tap on **Approve & send** sends it at once and logs it in the journal; **Stop** means it is never sent;
 - the first e-mail to a new address asks once whether the address is right; internal notes, costs and margins never go out; at most 40 e-mails per claim an hour; failed sends retry ("✕ not sent — retry").
 Per claim (Sync tab): who gets the updates (adjuster, desk adjuster, DASH job e-mail, TPA, or anyone from the contacts) and "Prepare updates for the carrier automatically" (on by default). DASH and XactAnalysis still use their API adapters when their keys exist.

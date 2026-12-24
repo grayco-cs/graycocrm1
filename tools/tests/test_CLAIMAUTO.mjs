@@ -4,6 +4,7 @@
 //   CRM: leads and jobs that came in by every door are in 🛡 Insurance as a lead and a claim, once each; opening the page writes nothing; the
 //   first change saves one claim, the same one on a second computer; the phone-call form with a claim number; "Not insurance"; a PM sees his own.
 //   Offline harness, made-up people and jobs only.
+import { crmReady } from './lib/crmready.mjs';   // the CRM loads a second time after a first sign-in on a slow computer
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module'; import { pathToFileURL } from 'url';
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const R = []; const ok = (c, n, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (!c && i !== undefined ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
@@ -46,7 +47,7 @@ const rowsOf = c => c.ev(() => window._gcIns4b.rows().map(r => ({ id: r.id, who:
 const open = async c => { await H.waitFor(c, () => !!(window._setView && window._gcIns4b && window._gcIns4b.status().hooked && window._crm && (window._crm.projects || []).length), null, 60000); await c.ev(() => window._setView('insurance')); await H.waitFor(c, () => !!document.querySelector('.ins4b-tbl, .ins4b-cards'), null, 40000); await H.sleep(5000); };
 const c = await H.computer('Admin', { build: BUILD, viewport: { width: 1500, height: 950 } }); let c2 = null, c3 = null;
 try {
-  await H.signIn(c, ADMIN, 60000); await open(c);
+  await H.signIn(c, ADMIN, 60000); await crmReady(c); await open(c);
   let r = await rowsOf(c); const by = w => r.filter(x => x.who === w);
   ok(by('Mouth Demo').length === 1 && by('Mouth Demo')[0].claim && by('Mouth Demo')[0].no === '88-10001' && by('Mouth Demo')[0].tpa === 'No TPA' && by('Mouth Demo')[0].lead, 'a word-of-mouth lead with a claim number is a claim in the list, "No TPA"', by('Mouth Demo'));
   ok(by('Tpa Demo').length === 1 && by('Tpa Demo')[0].tpa === 'Contractor Connection', 'a TPA lead shows its TPA', by('Tpa Demo'));
@@ -80,10 +81,10 @@ try {
     await c.ev(() => window._setView('insurance')); await H.sleep(2500); r = await rowsOf(c); ok(r.filter(x => x.who === 'Phone Demo' && x.no === '88-40004').length === 1, 'and it is in the Insurance tab at once', r.map(x => x.who)); }
   ok(!c.errs.length, 'no page errors', c.errs);
   /* a second computer: the same claim, no second one */
-  c2 = await H.computer('Admin2', { build: BUILD, viewport: { width: 1500, height: 950 } }); await H.signIn(c2, ADMIN, 60000); await open(c2); r = await rowsOf(c2);
+  c2 = await H.computer('Admin2', { build: BUILD, viewport: { width: 1500, height: 950 } }); await H.signIn(c2, ADMIN, 60000); await crmReady(c2); await open(c2); r = await rowsOf(c2);
   ok(r.filter(x => x.who === 'Mouth Demo').length === 1 && r.find(x => x.who === 'Mouth Demo').id === 'CLM-L-LW1' && claims().length === 2, 'a second computer shows the same claim, not a new one', { r: r.filter(x => x.who === 'Mouth Demo'), n: claims().length }); await c2.close(); c2 = null;
   /* a PM: his own only */
-  c3 = await H.computer('PM', { build: BUILD, viewport: { width: 1400, height: 900 } }); await H.signIn(c3, PM, 60000); await H.waitFor(c3, () => !!(window._gcIns4b && window._gcIns4b.status().hooked), null, 60000); await H.sleep(6000); await c3.ev(() => { try { window._setView('insurance'); } catch (e) {} }); await H.sleep(4000);
+  c3 = await H.computer('PM', { build: BUILD, viewport: { width: 1400, height: 900 } }); await H.signIn(c3, PM, 60000); await crmReady(c3); await H.waitFor(c3, () => !!(window._gcIns4b && window._gcIns4b.status().hooked), null, 60000); await H.sleep(6000); await c3.ev(() => { try { window._setView('insurance'); } catch (e) {} }); await H.sleep(4000);
   r = await rowsOf(c3); const names = r.map(x => x.who).sort(); ok(names.includes('Ima Import') && !names.some(n => /Tpa Demo|Text Demo|Already Demo|Converted Demo|Phone Demo/.test(n)), 'a PM sees his own insurance work only', names);
   const pl2 = await c3.ev(() => window._gcIns4b.insLeads().map(l => l.name)); ok(!pl2.some(n => !/Mouth Demo/.test(n)), 'and only his own insurance leads', pl2);
   ok(!c3.errs.length, 'no page errors (PM)', c3.errs);

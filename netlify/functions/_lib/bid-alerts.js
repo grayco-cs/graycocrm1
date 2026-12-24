@@ -433,11 +433,13 @@ function make(d){
     /* patch EMERG: an emergency lead gets the 🚨 alert (on call + office [+ mitigation people], patch OWNER4) + its assignee INSTEAD of the normal one */
     const raw0 = {}; arr(items).forEach(it => { if (it && it.id) raw0[s(it.id)] = it; });
     const isEm = x => { if (env('EMERG_OFF') === '1') return false; try { return require('./emergency.js').isEmergency(Object.assign({}, raw0[x.id] || {}, x)); } catch (e) { return false; } };
-    const urgentL = mine.filter(isEm), normalL = mine.filter(x => !isEm(x));
+    /* claims@ (owner 12/24): a new claim is told by its own app notice (_lib/claimmail.js, the insurance position and the Admins): no second e-mail or text from here. An emergency keeps its alarm. */
+    const byClaims = x => { const l = raw0[x.id] || x; return s(l.sourceKind) === 'claims-email' && !isEm(x); };
+    const urgentL = mine.filter(isEm), normalL = mine.filter(x => !isEm(x) && !byClaims(x));
     const groups = !normalL.length ? [] : o.group ? [normalL] : normalL.map(x => [x]);
     const out = { sent: 0, messages: 0, failed: 0, to: [] }; if (sgDrop) out.salesblock = sgDrop;
     /* TEXTFIRST: the lead texts go out FIRST; whoever got the text gets no lead e-mail / push for it (the 🚨 emergency path keeps its e-mail + calls) */
-    try { out.cell = await require('./smsalert.js').leads(mine.filter(x => !(raw0[x.id] && raw0[x.id].emergPortal)) /* patch PMCARE: a property manager's 🚨 is texted by the emergency chain (emergladder), never a second time here */, raw0, isEm); } catch (e) { out.cell = { error: s(e && e.message) }; }   /* patch SMSALERT: text alerts to staff cells */
+    try { out.cell = await require('./smsalert.js').leads(mine.filter(x => !(raw0[x.id] && raw0[x.id].emergPortal) && !byClaims(x)) /* patch PMCARE: a property manager's 🚨 is texted by the emergency chain (emergladder), never a second time here */, raw0, isEm); } catch (e) { out.cell = { error: s(e && e.message) }; }   /* patch SMSALERT: text alerts to staff cells */
     /* patch GCINVITE (owner 12/23): a GC's invitation to bid → the Admins' text, a few minutes later (_lib/gcinvite.js) */
     try { out.gcInvite = await require('./gcinvite.js').arrive(normalL.map(x => raw0[s(x.id)]).filter(Boolean), { released: !!o.released, first: !!o.first }); } catch (e) { out.gcInvite = { error: s(e && e.message) }; }
     const texted = Array.from(new Set([].concat.apply([], arr(out.cell).map(c => Array.isArray(c && c.to) ? c.to : [])).map(low)));
