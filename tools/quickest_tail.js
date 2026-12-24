@@ -471,15 +471,15 @@ function open(ctx){
   ctx = ctx || {}; css(); close(); wrapPaper();
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
   if (!pid && lead) { var lp = proj(lead.projectId || lead.pid || lead.convertedTo || lead.jobId); if (lp) pid = s(lp.id); }
-  var dr = ctx.estId ? estById(ctx.estId) : draftOf(pid);
+  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid);   /* patch DESIGNPRICE: a design's list starts its own estimate */
   S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) });
   var o = D.createElement('div'); o.id = 'gc-qe'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'New estimate');
   if (!phone()) o.className = 'desk';
   o.innerHTML = '<div class="in"></div>';
   D.body.appendChild(o); beside();
   o.addEventListener('click', onClick); o.addEventListener('input', onInput); o.addEventListener('change', onChange);
-  var bk = !dr && !ctx.estId ? keptHere(S.cur.pid, S.cur.leadId) : null; if (bk) S.cur = Object.assign(S.cur, bk, { busy: false });
-  autoPrice(S.cur); S.cur.dirty = !!bk; paint(); watchView(); if (bk) status('Here is what you typed before. Pick a template to start over.', 'ok');
+  var bk = !dr && !ctx.estId && !ctx.sections ? keptHere(S.cur.pid, S.cur.leadId) : null; var dz = arr(ctx.sections).length; if (dz) { S.cur.sections = ctx.sections.map(function(x){ var y = secOf(x); y.lines.forEach(function(l, i){ if (l.i) l.i.q = s(x.lines[i].q); }); return y; }); S.cur.starter = ''; S.cur.rough = s(ctx.rough); fillPrices(S.cur); } if (bk) S.cur = Object.assign(S.cur, bk, { busy: false });
+  autoPrice(S.cur); S.cur.dirty = !!bk || !!dz; paint(); watchView(); if (bk) status('Here is what you typed before. Pick a template to start over.', 'ok');
   var cu = S.cur; loadPrices().then(function(){ if (S.cur === cu && D.getElementById('gc-qe') === o && fillPrices(cu)) paint(); else if (S.cur === cu) sums(); });
   loadSaved().then(function(){ if (S.cur && D.getElementById('gc-qe') === o && !S.cur.dirty && !S.cur.id && S.cur.starter) { var t = starter(S.cur.starter); if (t) { S.cur.sections = t.sections.map(secOf); fillPrices(S.cur); } } if (D.getElementById('gc-qe') === o) paint(); });
   return o;
@@ -554,7 +554,7 @@ function paint(){
   var opt = function(val, t, cur){ return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
   var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← ' + (curView() === 'estbuilder' ? 'Estimates' : 'Back') + '</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
       (dk ? '<button type="button" class="b hdb save" data-qe="save">💾 Save</button><button type="button" class="b hdb" data-qe="pv">📄 Make proposal</button><button type="button" class="b hdb" data-qe="send">📤 Send for approval</button>' : '<button type="button" class="x" data-qe="x" aria-label="Close">✕</button>') + '</div>' +
-    '<div class="pg"><div class="pa"><div class="eaw">' + qeTop(st) + '</div>' +   /* patch ESTANY: 📎 From anything */
+    '<div class="pg"><div class="pa"><div class="eaw">' + qeTop(st) + '</div>' + (st.rough ? '<div class="sec" data-qe-rough style="background:#f6f5f1"><b>Rough budget of the design: ' + esc(st.rough) + '</b><br>Only to compare. It is not in this estimate; the prices here come from the Rate Book and Products.</div>' : '') +   /* patch ESTANY: 📎 From anything */
     '<div class="sec"><div class="h">Job or lead</div>' + jobSel() +
       (st.nc.on ? '<label for="gc-qe-ncn">Customer name</label><input id="gc-qe-ncn" data-qe-f="ncname" autocomplete="off" value="' + esc(st.nc.name) + '"><label for="gc-qe-nca">Job address</label><input id="gc-qe-nca" data-qe-f="ncaddr" autocomplete="off" value="' + esc(st.nc.address) + '">' : '') + '</div>' +
     (W._gcJobNotes && (st.pid || st.leadId) ? W._gcJobNotes.html(st.pid, st.leadId) : '') +   /* patch TEXTJOB: 📝 Notes on this job (read only) */
