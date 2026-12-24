@@ -369,16 +369,16 @@ function applyRules(d, R){
    Never the 🏠 self-perform mark, never a price, never a material list. */
 /* patch COUNTSTOP: a count the computer read from the plans is not proven, so it is not in what a sub reads; the item stays, the sub counts on the
    drawings. An amount staff typed stays. (Also for drafts made before: their lines already hold the words "Doors: 14 EA — stated".) */
-const readCount = c => ATC().gate('count', c) == null, out1 = (x, d) => E6().outLine(x, d);
+const readCount = c => ATC().gate('count', c) == null, out1 = (x, d) => E6().outLine(x, d), ref1 = t => ATC().gate('words', { text: t, ref: true });
 function ATC(){ return require('../../../autotakeoff-core.js'); }
 function scopeText(d){
   const L = [];
-  if (arr(d.inclusions).length) { L.push('INCLUDES:'); d.inclusions.forEach(x => L.push('• ' + out1(x, d) + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
-  if (arr(d.exclusions).length) { L.push('', 'EXCLUDED / BY OTHERS:'); d.exclusions.forEach(x => L.push('• ' + out1(x, d) + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
+  if (arr(d.inclusions).length) { L.push('INCLUDES:'); d.inclusions.forEach(x => L.push('• ' + out1(x, d) + (x.ref && x.ref !== '⚙ rule' ? ' (' + ref1(x.ref) + ')' : ''))); }
+  if (arr(d.exclusions).length) { L.push('', 'EXCLUDED / BY OTHERS:'); d.exclusions.forEach(x => L.push('• ' + out1(x, d) + (x.ref && x.ref !== '⚙ rule' ? ' (' + ref1(x.ref) + ')' : ''))); }
   const read = arr(d.counts).filter(c => c.qty != null && readCount(c)), cs = arr(d.counts).filter(c => c.qty != null && !readCount(c) && (c.conf === 'stated' || c.conf === 'derived'));
-  if (read.length) { L.push('', 'COUNT THESE ON THE DRAWINGS:'); Array.from(new Set(read.map(c => '• ' + c.item + (c.source ? ' — ' + c.source : '')))).forEach(x => L.push(x)); }
+  if (read.length) { L.push('', 'COUNT THESE ON THE DRAWINGS:'); Array.from(new Set(read.map(c => '• ' + ATC().gate('words', { text: c.item, name: true }) + (c.source ? ' — ' + ref1(c.source) : '')))).forEach(x => L.push(x)); }
   if (cs.length) { L.push('', 'COUNTS STATED ON THE PLANS (verify on the drawings):'); cs.forEach(c => L.push('• ' + c.item + ': ' + c.qty + (c.unit ? ' ' + c.unit : '') + ' — ' + c.source + (c.conf === 'derived' ? ' (added up)' : ''))); }
-  if (arr(d.refs).length) L.push('', 'REFERENCES: ' + d.refs.map(r => r.ref).slice(0, 20).join(' · '));
+  if (arr(d.refs).length) L.push('', 'REFERENCES: ' + d.refs.map(r => ref1(r.ref)).slice(0, 20).join(' · '));
   if (arr(d.checklist).length) { L.push('', 'YOUR BID MUST COVER / STATE:'); d.checklist.forEach(x => L.push('☐ ' + out1(x, d))); }
   return scrub(L.join('\n')).slice(0, 20000);
 }
@@ -494,12 +494,12 @@ function flags(trades, bids, set, job){
       bidTexts(b).lines.concat(arr(obj(b.read).scopeItems).map(x => ({ desc: x }))).forEach(l => {
         const desc = s(l && l.desc); if (!words.some(w => keyWords(desc).indexOf(w) > -1)) return;
         const n = l && l.qty != null && l.qty !== '' ? Number(String(l.qty).replace(/[^0-9.]/g, '')) : Number((/(\d{1,5})\s*(ea|each|pcs?|units?|doors?|windows?|fixtures?|rooms?)\b/i.exec(desc) || [])[1]);
-        if (isFinite(n) && n > 0 && n < c.qty && !F.low.some(x => x.trade === tr && x.company === (s(b.company || b.sub) || 'Sub') && x.count)) F.low.push({ trade: tr, company: s(b.company || b.sub) || 'Sub', count: true, item: c.item, has: n, stated: c.qty, source: c.source });
+        if (isFinite(n) && n > 0 && n < c.qty && !F.low.some(x => x.trade === tr && x.company === (s(b.company || b.sub) || 'Sub') && x.count)) F.low.push({ trade: tr, company: s(b.company || b.sub) || 'Sub', count: true, item: c.item, has: n, stated: c.qty, source: c.source, ...(readCount(c) ? { read: true } : {}) });
       });
     }));
     lb.forEach(b => { const c = checkBid(b, d); if (c.read && (c.gaps.length || c.hits.length)) F.gap.push({ trade: tr, company: s(b.company || b.sub) || 'Sub', gaps: c.gaps.slice(0, 4), hits: c.hits.slice(0, 3) }); });
     if (add) lb.forEach(b => { if (s(b.at) && s(b.at) < add.at) F.addendum.push({ trade: tr, company: s(b.company || b.sub) || 'Sub', num: add.num }); });
-    arr(d.counts).filter(c => c.conf === 'derived').forEach(c => F.yellow.push({ trade: tr, item: c.item, qty: c.qty, source: c.source }));
+    arr(d.counts).filter(c => c.conf === 'derived').forEach(c => F.yellow.push({ trade: tr, item: c.item, qty: c.qty, source: c.source, ...(readCount(c) ? { read: true } : {}) }));
   });
   return F;
 }
@@ -510,13 +510,13 @@ function alertContent(kind, job, F, est, link){
   const L = [];
   if (F.none.length) L.push('❌ No bids: ' + F.none.join(', '));
   F.one.forEach(x => L.push('⚠ Only one bid: ' + x.trade + ' (' + x.company + ')'));
-  F.low.forEach(x => L.push(x.count ? '📉 ' + x.trade + ' — ' + x.company + ' lists ' + x.has + ' ' + low(x.item) + '; ' + x.source + ' states ' + x.stated : '📉 ' + x.trade + ' — ' + x.company + ' ' + money(x.amount) + ' is ' + x.pct + '% below the others (' + money(x.vs) + ')'));
+  F.low.forEach(x => L.push(x.count ? '📉 ' + x.trade + ' — ' + x.company + ' lists ' + x.has + ' ' + low(x.item) + (x.read ? ': count them on ' + ref1(x.source) : '; ' + x.source + ' states ' + x.stated) : '📉 ' + x.trade + ' — ' + x.company + ' ' + money(x.amount) + ' is ' + x.pct + '% below the others (' + money(x.vs) + ')'));
   F.high.forEach(x => L.push('📈 ' + x.trade + ' — ' + x.company + ' ' + money(x.amount) + ' is ' + x.pct + '% above the others (' + money(x.vs) + ')'));
   F.gap.forEach(x => L.push('📋 ' + x.trade + ' — ' + x.company + ': ' + x.gaps.concat(x.hits.map(h => 'excludes "' + h.exc + '"')).slice(0, 4).join('; ')));
   F.addendum.forEach(x => L.push('🔁 ' + x.trade + ' — ' + x.company + ' bid before addendum #' + x.num));
   if (kind === 'ourdue2d') {
     if (est) L.push('🧮 Estimate: ' + (est.adoptedEstId ? 'adopted into estimate ' + (est.adoptedName || est.adoptedEstId) : est.status === 'ready' ? 'auto draft READY FOR REVIEW' : 'auto draft (not adopted yet)') + (est.missing ? ' · ' + est.missing + ' trade' + (est.missing === 1 ? '' : 's') + ' need pricing' : '') + (est.takeoff ? ' · ' + est.takeoff + ' takeoff needed' : ''));
-    if (F.yellow.length) L.push('🟡 Check: ' + F.yellow.slice(0, 4).map(y => y.trade + ' ' + low(y.item) + ' ' + y.qty + ' (' + y.source + ')').join('; '));
+    if (F.yellow.length) L.push('🟡 Check: ' + F.yellow.slice(0, 4).map(y => y.trade + ' ' + low(y.item) + (y.read ? '' : ' ' + y.qty) + ' (' + ref1(y.source) + ')').join('; '));
   }
   if (!L.length) L.push('✅ Every trade has 2+ bids and nothing is flagged.');
   const counts = [F.none.length ? '❌' + F.none.length : '', F.one.length ? '⚠' + F.one.length : '', F.low.length ? '📉' + F.low.length : '', F.high.length ? '📈' + F.high.length : '', F.gap.length ? '📋' + F.gap.length : '', F.addendum.length ? '🔁' + F.addendum.length : ''].filter(Boolean).join(' ');

@@ -160,7 +160,7 @@ function cited(x){ return !!s(x && (x.ref || x.source || x.sheet)); }
 function AC(){ return typeof module === 'object' && module.exports ? require('./autotakeoff-core.js') : (typeof self !== 'undefined' ? self : this).GCAutoTakeoffCore; }
 /* a line staff typed (own, or an old draft that staff edited, without a sheet) is not touched */
 function outLine(x, d){ x = typeof x === 'string' ? { text: x } : x || {}; return AC().gate('words', { text: x.text, quote: !!x.quote, typed: !!(x.own || x.rule || s(x.ref) === '⚙ rule' || (!x.by && !x.quote && !s(x.ref) && d && d.editedAt)) }); }
-function lineOut(x, d){ var ref = s(x.ref || x.source); return (ref && ref !== '⚙ rule' ? '✅ ' : x.rule ? '✅ ' : '⚠ ') + outLine(x, d) + (ref && ref !== '⚙ rule' ? ' (' + ref + ')' : x.rule ? ' (your scope rule)' : ' (no sheet cited — check)'); }
+function lineOut(x, d){ var ref = AC().gate('words', { text: x.ref || x.source, ref: true }); return (ref && ref !== '⚙ rule' ? '✅ ' : x.rule ? '✅ ' : '⚠ ') + outLine(x, d) + (ref && ref !== '⚙ rule' ? ' (' + ref + ')' : x.rule ? ' (your scope rule)' : ' (no sheet cited — check)'); }
 function scopeSections(drafts, opt){
   opt = opt || {}; var T = [], I = [], X = [], Q = [], n = 0;
   arr(drafts).forEach(function(d){
@@ -172,7 +172,7 @@ function scopeSections(drafts, opt){
     n++;
     T.push(head);
     inc.forEach(function(x){ T.push('  ' + lineOut(x, d)); });
-    cs.forEach(function(c){ if (AC().gate('count', c) == null) { T.push('  ⚠ ' + s(c.item) + ': count on the drawings (' + s(c.source) + ')'); return; } T.push('  ' + (c.conf === 'stated' ? '✅ ' : '⚠ ') + s(c.item) + ': ' + c.qty + (c.unit ? ' ' + s(c.unit) : '') + ' (' + s(c.source) + (c.conf === 'derived' ? ', added up — check' : '') + ')'); });
+    cs.forEach(function(c){ if (AC().gate('count', c) == null) { T.push('  ⚠ ' + AC().gate('words', { text: c.item, name: true }) + ': count on the drawings (' + AC().gate('words', { text: c.source, ref: true }) + ')'); return; } T.push('  ' + (c.conf === 'stated' ? '✅ ' : '⚠ ') + s(c.item) + ': ' + c.qty + (c.unit ? ' ' + s(c.unit) : '') + ' (' + s(c.source) + (c.conf === 'derived' ? ', added up — check' : '') + ')'); });
     T.push('');
     inc.forEach(function(x){ I.push(head + ' — ' + lineOut(x, d)); });
     exc.forEach(function(x){ X.push(head + ' — ' + lineOut(x, d)); });
