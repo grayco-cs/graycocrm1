@@ -55,11 +55,17 @@ function facts(c){
   if (sup.length) out.push(['Supplement', sup.map(function(x){ return (/sent/i.test(s(x.status)) ? 'Sent ' + md(x.sentAt || x.updatedAt) : 'Not sent yet') + (M && parseFloat(x.total) ? ', ' + money(x.total) : ''); }).join('; ')]);
   return { rows: out.filter(function(r){ return r[1]; }), adj: { name: s(a.name), tel: tel(a.phone), mail: s(a.email) }, next: step };
 }
+/* the carrier, the numbers and the adjuster: only for the people of the claim, the same rule as the claim itself (patch CARRIERMAIL); everybody else: the kind of loss */
+function ofClaim(c){
+  if (typeof W._gcClaimRole !== 'function') return true; var r = W._gcClaimRole(); if (r !== 'pm') return r === 'all';
+  var p = proj(c.projectId); if (!s(c.pm) && !s(p && (p.pm || p.projectManager))) return true; try { return !!W._gcInsVisible(c, p); } catch (e) { return false; }
+}
+function msgBtn(c){ var m = W._gcMsgOne, h = ''; if (!m || !m.claimBtn || !m.claimOpen) return ''; try { h = m.claimBtn(c, 'gcw-msg').replace('data-a="msgs"', 'data-gcw-mail="' + esc(c.id) + '"'); } catch (e) { warn(e); } return h; }
 function inner(c, btn){
-  var f = facts(c), a = f.adj;
-  return '<div class="gcw-h"><b>Insurance claim</b>' + (f.next && c.phase !== 'Closed' ? '<span>Next: ' + esc(f.next) + '</span>' : '') + (btn ? '<button type="button" class="gcw-open" data-gcw-open="' + esc(c.id) + '">Open claim</button>' : '') + '</div><dl>'
+  var f = facts(c), a = f.adj, all = ofClaim(c); if (!all) { f.rows = f.rows.filter(function(r){ return r[0] === 'Loss'; }); a = {}; }
+  return '<div class="gcw-h"><b>Insurance claim</b>' + (f.next && c.phase !== 'Closed' ? '<span>Next: ' + esc(f.next) + '</span>' : '') + (all ? msgBtn(c) : '') + (btn ? '<button type="button" class="gcw-open" data-gcw-open="' + esc(c.id) + '">Open claim</button>' : '') + '</div><dl>'
     + f.rows.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('')
-    + (a.name || a.tel || a.mail ? '<div><dt>Adjuster</dt><dd>' + esc(a.name || 'No name yet') + (a.tel ? ' <a href="tel:' + esc(a.tel) + '">Call</a>' : '') + (a.mail ? ' <button type="button" data-gcw-mail="' + esc(c.id) + '">Messages</button>' : '') + '</dd></div>' : '') + '</dl>';
+    + (a.name || a.tel || a.mail ? '<div><dt>Adjuster</dt><dd>' + esc(a.name || 'No name yet') + (a.tel ? ' <a href="tel:' + esc(a.tel) + '">Call</a>' : '') + '</dd></div>' : '') + '</dl>';
 }
 /* the desk: a box the page keeps for it (React leaves its inside alone) */
 function card(e, j){ try { return j && e && e.jsx ? e.jsx('div', { id: 'gc-claim-card', 'data-gcw-pid': s(j.id), ref: paint }, 'gcw-' + s(j.id)) : null; } catch (x) { return null; } }
@@ -71,7 +77,8 @@ function paint(el){
 function dash(jobId, body){ try { var c = claimOf(jobId); if (!c || !body || body.querySelector('.gcw-card')) return; css(); var d = D.createElement('div'); d.className = 'gcw-card'; d.innerHTML = inner(c, false); body.insertBefore(d, body.firstChild); } catch (e) { warn(e); } }
 D.addEventListener('click', function(ev){
   var t = ev.target && ev.target.closest && ev.target.closest('[data-gcw-open],[data-gcw-mail]'); if (!t || !G()) return; ev.preventDefault(); ev.stopPropagation();
-  var m = t.getAttribute('data-gcw-mail'), A = G().open({ claimId: m || t.getAttribute('data-gcw-open') }); if (m && A && A.S) { A.S.tab = 'notes'; A.S.easy = false; A.render(true); }
+  var m = t.getAttribute('data-gcw-mail'); if (m) { var mc = arr(G().list()).filter(function(x){ return s(x.id) === m; })[0]; if (mc && W._gcMsgOne) W._gcMsgOne.claimOpen(mc); return; }
+  G().open({ claimId: t.getAttribute('data-gcw-open') });
 });
 
 /* ══ GIVE IT TO ANOTHER INSURANCE PM ═════════════════════════════════════════════════════════════ */
@@ -175,7 +182,7 @@ if (!wire()) D.addEventListener('DOMContentLoaded', wire);
 
 var CSS = '.gcw-n{font:600 12px/1.35 Inter,Arial,sans-serif;color:#7a4b00;margin-top:2px}#gcl-drawer[data-lp]>.gcw-box{order:0}.gcw-box{border-left:4px solid #F2A51A;background:#fff8ea;color:#1f2937;padding:10px 14px;margin:0 0 6px;font:14px Inter,Arial,sans-serif}.gcw-box small{display:block;color:#5B5F75;font-size:12px}.gcw-box b{font-size:16px}'
   + '.gcw-card{background:#fff;color:#1f2937;border:1px solid #e2e5ee;border-left:4px solid #F2A51A;border-radius:8px;padding:10px 14px;margin:0 0 12px;font:13.5px/1.4 Inter,Arial,sans-serif;text-align:left}.gcw-h{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:6px}.gcw-h>b{font-size:14.5px}.gcw-h>span{color:#7a4b00;font-weight:600;flex:1 1 160px}'
-  + '.gcw-open{margin-left:auto;background:#241968;color:#fff;border:0;border-radius:8px;min-height:36px;padding:6px 16px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}.gcw-open:focus-visible,.gcw-card a:focus-visible,.gcw-card button:focus-visible{outline:3px solid #F2A51A;outline-offset:2px}'
+  + '.gcw-msg{margin-left:auto;background:#fff;color:#1f2937;border:1px solid #8a8f98;border-radius:8px;min-height:36px;padding:6px 14px;font:600 13px Inter,Arial,sans-serif;cursor:pointer}.gcw-msg+.gcw-open{margin-left:0}.gcw-open{margin-left:auto;background:#166534;color:#fff;border:0;border-radius:8px;min-height:36px;padding:6px 16px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}.gcw-open:focus-visible,.gcw-card a:focus-visible,.gcw-card button:focus-visible{outline:3px solid #F2A51A;outline-offset:2px}'
   + '.gcw-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 16px;margin:0}.gcw-card dl>div{min-width:0}.gcw-card dt{color:#5B5F75;font-size:12px}.gcw-card dd{margin:0;font-weight:600;overflow-wrap:anywhere}.gcw-card dd a,.gcw-card dd button{color:#241968;background:none;border:0;padding:4px 6px 4px 2px;font:700 13px Inter,Arial,sans-serif;text-decoration:underline;cursor:pointer}'
   + '.gcw-pm{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px;font-size:14px;color:#1f2937}.gcw-list{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;background:#fff;border:1px solid #d9dce8;border-radius:8px;padding:10px 12px}.gcw-list button{min-height:44px}.gcw-list p{flex-basis:100%;margin:0;color:#5B5F75;font-size:13px}'
   + '.gcw-pm button.gcbb-btn.sm{font-size:14px;padding:0 14px}.gcw-cu{font-size:14px;color:#1f2937;margin:0 0 12px}.gcw-seen{border:1px solid #d9dde3;border-radius:12px;background:#fff;color:#1f2937;padding:14px 16px;margin:16px 0;font:14px Inter,Arial,sans-serif}.gcw-seen p{margin:6px 0 10px}.gcw-seen button{min-height:44px;padding:0 14px;border:1px solid #8a8f98;border-radius:8px;background:#fff;color:#1f2937;font:600 14px Inter,Arial,sans-serif;cursor:pointer}.gcw-sj{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:14px}.gcw-sj span{display:flex;gap:8px}.gcw-sr{display:flex;gap:8px;align-items:center;border-top:1px solid #e5e7eb;padding:8px 0;margin-top:6px}.gcw-sr>span{flex:1;min-width:0;overflow-wrap:anywhere}.gcw-sr small{display:block;color:#5B5F75}'

@@ -112,6 +112,7 @@ async function tryButton(c, where, sel, label){
   const e0 = c.errs.length;
   const loc = c.page().locator(sel).first();
   await loc.waitFor({ state: 'attached', timeout: 4000 }).catch(() => {});
+  /* the same button stands in the big row on top: the page hides this second one on purpose */ if (await loc.evaluate(b => b.classList.contains('gc-hq-dup') && [...document.querySelectorAll('.gc-hq [data-hq="' + b.dataset.hqId + '"],.gc-hq [data-hq-b="' + b.dataset.hqId + '"],.gc-hq [data-ra-a="' + b.dataset.raA + '"]')].some(x => x !== b && x.getClientRects().length)).catch(() => false)) return { ok: true, dup: true };
   if (!(await loc.count())) { await c.page().screenshot({ path: SHOTS + 'nobutton_' + label + '.png' }).catch(() => {}); return { ok: false, why: 'no button ' + sel, home: await c.ev(() => { const h = document.getElementById('_gcJobPick'); return h ? h.className + ' :: ' + h.innerHTML.slice(0, 300) : 'none'; }), have: await c.ev(() => [...document.querySelectorAll('[data-ra-a]')].map(b => b.getAttribute('data-ra-a')).join(',') + ' | ' + JSON.stringify(window._gcRA.state())) }; }
   await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
   try { if (c.mobile) await loc.tap({ timeout: 15000 }); else await loc.click({ timeout: 15000 }); } catch (e) { return { ok: false, why: 'tap: ' + String(e.message).slice(0, 700) }; }
@@ -180,7 +181,7 @@ async function roleRun(role, where){
   await sleep(1500);
   const bl = await barLabels(c, where);
   ok(JSON.stringify(bl) === JSON.stringify(R[where]), `${role} ${where}: bottom bar ${R[where].join(' · ')}`, bl);
-  const btns = await c.ev(([w, a]) => [...document.querySelectorAll(w === 'field' ? '#_gcJobPick .gc-ra-q [data-ra-a]' : '#gc-ra-desk .gc-ra-tiles [data-ra-a]')].map(b => b.getAttribute('data-ra-a')), [where, R.app]);
+  const btns = await c.ev(([w, a]) => [...document.querySelectorAll(w === 'field' ? '#_gcJobPick .gc-ra-q [data-ra-a]:not(.gc-hq-dup)' : '#gc-ra-desk .gc-ra-tiles [data-ra-a]')].map(b => b.getAttribute('data-ra-a')), [where, R.app]);
   if (where === 'field' && DASH[R.app]) ok(btns.length > 0 && (await c.ev(() => !!document.querySelector('#_gcJobPick .gc-pmf .gc-pmf-q [data-pmf-a="appt"]'))), `${role} field: the Home dashboard (quick actions + the role's tiles: ${btns.join(', ')})`, btns);   /* patch PMFIELD */
   else { const want = where === 'field' && SPEAK[R.app] ? (R.app === 'ins' ? HOMEBTN[R.app].concat(['speak']) : ['speak'].concat(HOMEBTN[R.app])) : HOMEBTN[R.app];   /* SPEAKTILE: 🎤 Speak in GrayCo Field */
     ok(JSON.stringify(btns) === JSON.stringify(want), `${role} ${where}: the home buttons ${want.join(', ')}`, btns); }
