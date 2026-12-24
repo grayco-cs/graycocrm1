@@ -7,7 +7,7 @@ SW = [("var FN = '/.netlify/functions/referral', MIN = 100, MAX = 500, GMIN = 10
       ("Stacking $100–$500 credit per referral", "Stacking $100–$1,000 credit per referral"),
       ("d: '$100–$500 of stacking credit per referral", "d: '$100–$1,000 of stacking credit per referral"),
       ("'–$' + MAX + ' of GrayCo credit.", "'–$' + MAX.toLocaleString('en-US') + ' of GrayCo credit."),
-      ("(i < tiers.length - 1 ? 'Under $<input type=\"number\" min=\"0\" step=\"1000\"", "(i < tiers.length - 1 ? 'Up to $<input type=\"number\" min=\"0\" step=\"1000\"")]
+      ("(i < tiers.length - 1 ? 'Under $<input type=\"number\" min=\"0\" step=\"1000\"", "(i < tiers.length - 1 ? (i < tiers.length - 2 ? 'Under $' : 'Up to $') + '<input type=\"number\" min=\"0\" step=\"1000\"")]
 SW.append(("tiers = arr(st.tiers).slice(0, 3); while (tiers.length < 3)", "tiers = arr(st.tiers).slice(0, 6); while (tiers.length < 3)"))
 SW.append(("var tiers = [0, 1, 2].map(function(i){ return { upTo: i < 2 ? num(v('up' + i)) : 0, amount: num(v('amt' + i)) }; });", "var tiers = [].map.call(box.querySelectorAll('[data-ra^=\"amt\"]'), function(el, i, all){ return { upTo: i < all.length - 1 ? num(v('up' + i)) : 0, amount: num(el.value) }; });   /* patch REFTIERS: as many steps as are shown */"))
 if all(b in t for a, b in SW): print('REFTIERS: already patched'); sys.exit(0)

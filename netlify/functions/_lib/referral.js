@@ -109,7 +109,8 @@ async function saveSettings(v, by){
 /* the suggested credit for a referred job's contract value */
 function suggest(contract, st){
   st = st || cleanSettings(null); const c = num(contract);
-  for (const t of st.tiers) if (!t.upTo || c <= t.upTo) return t.amount;   /* "over 50k": a job of exactly $50,000 is still the second step */
+  const last = st.tiers.length - 2;   /* owner 12/24: "from 10-25k", "25-50k", "over 50k": $10,000 is already the second step, exactly $50,000 is not over $50,000 yet */
+  for (let i = 0; i < st.tiers.length; i++) { const t = st.tiers[i]; if (!t.upTo || c < t.upTo || (i === last && c === t.upTo)) return t.amount; }
   return st.tiers[st.tiers.length - 1].amount;
 }
 function memberLink(m, st){ return (st ? st.siteUrl : DEFAULTS.siteUrl) + '/?ref=' + encodeURIComponent(m.code) + '#referrals'; }
@@ -584,10 +585,9 @@ async function realtorJoin(me, p){
 }
 /* the customer's own contact first; a typed e-mail / phone never opens somebody else's membership */
 async function customerJoin(p, body){
-  const cu = custOf(p), own = await memberForJob(p), o = { name: s(body.name) || cu.name, email: cu.email || s(body.email), phone: cu.phone || s(body.phone), how: s(body.how) || 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal' };
-  const other = function(x){ return !(own && x.id === own.id) && sameMember(x, o) && !sameMember(x, cu); };
-  if ((await members()).some(other)) { if (!isEmail(cu.email) && phone10(cu.phone).length !== 10) throw plain('That e-mail or phone is already on another referral account. Please use your own, or call GrayCo ' + OFFICE + '.'); o.email = cu.email; o.phone = cu.phone; }
-  return upsertMember(o);
+  const cu = custOf(p);
+  /* only what is on the job, never what is typed: a typed e-mail opened somebody else's membership (security 12/24) */
+  return upsertMember({ name: s(body.name) || cu.name, email: cu.email, phone: cu.phone, how: s(body.how) || 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal' });
 }
 function historyLine(e){
   const a = money(Math.abs(num(e.amount)));

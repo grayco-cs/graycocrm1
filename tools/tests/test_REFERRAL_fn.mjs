@@ -91,9 +91,12 @@ const fref = (await R.referrals()).find(x => /Fran/.test(x.name));
 const card = AQ().find(x => x.kind === 'refcredit' && x.meta && x.meta.referralId === (fref && fref.id));
 ok(sw.proposed >= 1 && card && card.status === 'waiting', 'the sweep proposes the credit on ✅ Approvals (waiting)', { sw, card: card && card.status });
 /* patch REFTIERS (owner 12/24): $100 / $250 / $400 / over $50,000 $1,000 */
-{ const st = R.cleanSettings(null), at = c => R.suggest(c, st); ok([500, 10000, 10001, 25000, 25001, 50000, 50001, 400000].map(at).join() === '100,100,250,250,400,400,1000,1000', 'the four steps: $100, $250, $400, over $50,000 $1,000', [10000, 25000, 50000, 50001].map(at));
+{ const st = R.cleanSettings(null), at = c => R.suggest(c, st); ok([500, 10000, 10001, 25000, 25001, 50000, 50001, 400000].map(at).join() === '100,250,250,400,400,400,1000,1000', 'the four steps: under $10,000 $100, from $10,000 $250, from $25,000 $400, over $50,000 $1,000', [10000, 25000, 50000, 50001].map(at));
   const old = R.cleanSettings({ tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 0, amount: 500 }], adCopy: [{ id: 'short', text: 'Earn $100–$500 with us' }] }); ok(R.suggest(60000, old) === 1000 && /\$100–\$1,000 with us/.test(old.adCopy.find(x => x.id === 'short').text), 'a saved copy of the old amounts and ads follows the new ones', old.tiers);
   ok(R.suggest(20000, R.cleanSettings({ tiers: [{ upTo: 15000, amount: 150 }, { upTo: 0, amount: 300 }] })) === 300, 'amounts an admin typed stay'); }
+/* security 12/24: typing somebody else's e-mail or phone into "join" must never open their credit */
+{ const w = (await R.upsertMember({ name: 'Webb Joiner', email: 'webb@example.test', phone: '9015550177', source: 'website' })).member; const no = { id: 'ZZOTHER', name: 'Other job', client: 'Olive Other', clientEmail: 'olive@example.test', clientPhone: '9015550178' };
+  for (const op of ['join', 'refer']) for (const b of [{ email: 'webb@example.test' }, { phone: '901-555-0177' }]) { let j = null; try { j = await R.portal({}, no, Object.assign({ op, referred: { name: 'Fay Friend', phone: '9015550179' } }, b), {}); } catch (e) { j = { threw: String(e.message) }; } const k = (await R.members()).find(x => x.id === w.id); ok(!k.pid && !JSON.stringify(j).includes(w.code), 'another customer types ' + Object.keys(b)[0] + ' of a member (' + op + '): not their membership', { j, pid: k.pid }); } }
 ok(card && card.meta.amount === 250, 'suggested by the contract ($18,000 → $250)', card && card.meta.amount);
 ok((await R.balance(mem.id)) === 0, 'nothing is added before an admin approves');
 r = await W.handlerCall('portal', { action: 'approval', op: 'approve', id: card && card.id }, { Authorization: 'Bearer good-admin' });
