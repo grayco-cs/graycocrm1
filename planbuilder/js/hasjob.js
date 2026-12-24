@@ -48,7 +48,7 @@ export function installHasJob(app) {
   const put = j => { app.tieJob(j); say(`Saved on ${where(j)}.`, 6000); };
 
   function ask(list) {   /* which one is it? or: none yet */
-    const some = list && list.length; const c = card('ask', `<p class="pj-t">${some ? 'Which job is this plan for?' : 'This plan is not on a job yet.'}</p><p class="pj-s">${some ? 'Nothing is put on a job until you pick one.' : 'Your drawing is saved. Keep drawing if you like.'}</p><div class="pj-b">
+    const some = list && list.length; const c = card('ask', `<p class="pj-t">${!some ? 'This plan is not on a job yet.' : list.length === 1 && !app.project.askJob ? `Is this for ${esc(where(list[0]))}?` : 'Which job is this plan for?'}</p><p class="pj-s">${some ? list.length === 1 ? 'It is on no job until you tap it.' : 'It is on no job until you pick one.' : 'Your drawing is saved. Keep drawing if you like.'}</p><div class="pj-b">
       ${(list || []).map((j, i) => `<button type="button" class="btn pj-j" data-j="${i}"><b>${esc(j.name)}</b><small>${esc([j.kind === 'lead' ? 'Lead' : 'Job', j.client, j.address].filter(Boolean).join(' · '))}</small></button>`).join('')}
       <button type="button" class="btn${some ? '' : ' primary'}" data-new>${some ? 'None of these, a new one' : 'Put it on a job'}</button><button type="button" class="btn" data-later>Later</button><button type="button" class="btn" data-practice>Practice plan, no job</button></div>`); if (!c) return;
     c.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.j) put(list[+b.dataset.j]); else if ('new' in b.dataset) form({}, !!some); else if ('later' in b.dataset) { later[app.project.id] = Date.now(); off(); } else H.practice(); };
@@ -74,7 +74,7 @@ export function installHasJob(app) {
       c.querySelectorAll('button').forEach(x => { x.disabled = true; }); b.firstChild.textContent = 'Saving…'; const r = await B().makeJob({ planId: P.id, planName: P.name, kind: b.dataset.make, name: f.name, address: f.address, phone: f.phone, email: f.email, type: f.type, claim: P.claimNo || '', pm: f.pm });
       if (!r || !r.ok) { if (document.contains(c)) { c.querySelectorAll('button').forEach(x => { x.disabled = false; }); b.firstChild.textContent = b.dataset.make === 'lead' ? 'Not sold yet' : 'Already our job'; bad(r && r.error || 'It could not be saved. Try again.'); } return; }
       const j = { id: r.id, name: r.name, kind: r.kind, client: r.client, address: r.address }; if (app.project.id !== P.id) { P.crmJob = { pid: j.id, name: j.name, kind: j.kind }; P.client = P.client || j.client; P.address = P.address || j.address; store.saveProject(P); return; }   /* he opened another plan meanwhile */
-      P.client = j.client || f.name; P.address = j.address || f.address; app.tieJob(j); say(r.made ? `Made ${r.kind === 'lead' ? 'the lead' : 'the job'} ${j.name} with this plan on it. The customer got no message.` : `This plan already had ${where(j)}. It is on it now.`, 9000);
+      P.client = j.client || (r.made ? f.name : P.client); P.address = j.address || (r.made ? f.address : P.address); P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; app.tieJob(j); /* this plan’s own record: never a second plan */ say(r.made ? `Made ${r.kind === 'lead' ? 'the lead' : 'the job'} ${j.name} with this plan on it. The customer got no message.` : `This plan already had ${where(j)}. It is on it now.`, 9000);
     };
   }
 

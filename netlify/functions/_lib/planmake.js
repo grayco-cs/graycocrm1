@@ -25,7 +25,10 @@ const _D = {
 };
 const LIST = { lead: 'leads', job: 'projects' }, gone = r => !r || r.deleted || r._deleted || !!s(r.mergedInto);
 async function find(kind, id){ const l = await TJ.readList(LIST[kind]); if (!l) throw new Error('list'); const r = l.list.find(x => x && s(x.id) === id); return gone(r) || l.dead.indexOf(id) >= 0 ? null : r; }
-const answer = (kind, r, made) => ({ ok: true, made, kind, id: s(r.id), name: s(r.name), client: s(r.client), address: s(r.address), pm: s(r.pm), rec: r });
+/* the whole record only to the one who made it just now: an existing job has money and phone numbers in it */
+const answer = (kind, r, made) => ({ ok: true, made, kind, id: s(r.id), name: s(r.name), ...(made ? { client: s(r.client), address: s(r.address), pm: s(r.pm), rec: r } : {}) });
+/* the record this plan has already, of either kind */
+async function has(planId){ for (const kind of ['lead', 'job']) { const l = await TJ.readList(LIST[kind]); if (!l) throw new Error('list'); const r = l.list.find(x => x && s(x.planId) === planId && x.createdVia === VIA && !gone(x) && l.dead.indexOf(s(x.id)) < 0); if (r) return { kind, r }; } return null; }
 
 /* what the form gave; '' or what is missing, in plain words */
 function clean(b){
@@ -42,7 +45,7 @@ function record(f, who, user, users, id, at, lists){
   if (f.kind === 'lead') return Object.assign(r, { contactName: f.name, contact: f.name, phone: tidy(f.phone), email: f.email, stage: 'New Lead', status: 'new', priority: 'Medium', estVal: 0, estValue: 0, source: 'PlanBuilder', date: day, addedBy: by, holdSkip: true, companyId: 'construction' });
   return Object.assign(r, { clientPhone: tidy(f.phone), clientEmail: f.email, status: 'active', contract: 0, estId: '', startDate: '', endDate: '', subs: [], keepAsJob: true, autoPO: require('./bidpo.js').nextPO({ projects: lists.projects, leads: [], gc_deleted_projects: [] }, lists.bids) }, pm ? {} : { needsPm: true });
 }
-/* → { ok, made, kind, id, name, client, address, rec } | { ok: false, code, error } */
+/* → { ok, made, kind, id, name, client, address, pm, rec } (from client on only when made just now) | { ok: false, code, error } */
 async function make(who, body){
   if (/market/i.test(s(who.role)) && !who.admin && !who.office) return { ok: false, code: 403, error: 'The marketing sign-in does not make jobs. Ask the office.' };
   const { f, why } = clean(body || {}); if (why) return { ok: false, code: 400, error: why };
@@ -56,16 +59,20 @@ async function make(who, body){
     }
     if (!mine) return { ok: false, code: 409, error: 'Somebody is making it right now. Try again in a moment.' };
   }
-  const free = async v => { const r = await _D.read(key).catch(() => null); if (r) await _D.swap(key, s(r.updated_at), v).catch(() => {}); };
+  const me = low(who.email), own = r => !!r && s(r.value && r.value.at) === at && low(r.value.by) === me && !s(r.value.id);
+  const free = async v => { const r = await _D.read(key).catch(() => null); if (own(r)) await _D.swap(key, s(r.updated_at), v).catch(() => {}); };
   const idOf = k => (k === 'lead' ? 'LEADPB' : 'PRJPB') + hash(f.planId + '|' + n), id = idOf(f.kind);
   try {
     /* taken over from one that never answered: what it had already written is the one */
     if (row) for (const k of ['lead', 'job']) { const r = await find(k, idOf(k)); if (r) { await free({ at, by: low(who.email), kind: k, id: idOf(k), n }); return answer(k, r, false); } }
     const users = await _D.people(), user = users.find(u => low(u.email) === low(who.email)) || null; let bids = []; if (f.kind === 'job') { try { bids = await TJ._D.bidJobs(); } catch (e) { bids = []; } }
-    const out = await TJ.addTo(LIST[f.kind], list => { const have = list.find(x => x && s(x.id) === id); return have ? { have } : { rec: record(f, who, user, users, id, at, { projects: list, bids }) }; });
+    /* right before writing: is it still mine, and is there really none? (a slow call may have been taken over meanwhile) */
+    const now2 = await has(f.planId); if (now2) { await free({ at, by: me, kind: now2.kind, id: s(now2.r.id), n }); return answer(now2.kind, now2.r, false); }
+    const busy = { ok: false, code: 409, error: 'Somebody is making it right now. Try again in a moment.' }; if (!own(await _D.read(key))) return busy;
+    const out = await TJ.addTo(LIST[f.kind], list => { const have = list.find(x => x && s(x.id) === id); if (!have && _D.now() - now > BUSY - 15000) throw new Error('late'); return have ? { have } : { rec: record(f, who, user, users, id, at, { projects: list, bids }) }; });
     if (!out.ok || !out.rec) { await free({ at: '', n }); return { ok: false, code: 503, error: 'It could not be saved just now. Your plan is safe. Try again.' }; }
     await free({ at, by: low(who.email), kind: f.kind, id, n }); return answer(f.kind, out.rec, !!out.added);
-  } catch (e) { await free({ at: '', n }); throw e; }
+  } catch (e) { await free({ at: '', n }); if (e && e.message === 'late') return { ok: false, code: 409, error: 'Somebody is making it right now. Try again in a moment.' }; throw e; }
 }
 _D.wait = ms => new Promise(r => setTimeout(r, ms));
 module.exports = { make, clean, VIA, KEY, TYPES, _D };
