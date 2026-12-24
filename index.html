@@ -177050,8 +177050,20 @@ function autoFillFrom(c, est){
    id, so two computers doing it at once make the same records (merged, never doubled). */
 var K_INBOX = 'gc_claim_inbox', IB = Synced(K_INBOX, 'list');
 function inboxItems(){ return IB.all().filter(function(x){ return x && x.deleted !== true; }); }
-function toMatch(){ return inboxItems().filter(function(x){ return x.status === 'to-match'; }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); }
+function toMatch(){ return inboxItems().filter(function(x){ return (x.status === 'to-match' || x.status === 'loading') && !MAIL_LET[x.id]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); }
 function markInbox(x, patch){ return IB.put(Object.assign({}, IB.map[x.id] || x, patch), true).then(function(){ emit(); }); }
+var MAIL_LET = {};   /* patch CLAIMSMAIL: let in or put away on this computer a moment ago; the server's copy follows */
+function mailAdmin(){ try { if (window.__GC_AUTH__ && window.__GC_AUTH__.isAdmin && window.__GC_AUTH__.isAdmin()) return true; } catch (e) {} return isOwnerUser(); }
+function mailTag(x){ var l = x.status === 'loading' ? 'Still loading' : s(x.sender && x.sender.label); return l ? '<span class="gcbb-tag ' + (/not confirmed|not the adjuster/i.test(l) ? 'bad' : 'warn') + '" data-mailtag="1">' + esc(l) + '</span>' : ''; }
+function mailFiles(x){
+  var f = arr(x.files), k = arr(x.skipped);
+  return (f.length ? ' · 📎 ' + esc(f.map(function(y){ return y.name; }).join(', ')) + (f.some(function(y){ return y.held; }) ? ' (not opened)' : '') : '') + (k.length ? ' · not kept: ' + esc(k.map(function(y){ return y.name + ' (' + y.why + ')'; }).join(', ')) : '');
+}
+function mailJunk(){ return inboxItems().filter(function(x){ return x.status === 'auto' || x.status === 'held' || x.status === 'ignored'; }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); }
+function mailGuard(A, id, op){
+  var x = IB.map[id], q = x && x.sender && x.sender.qid; if (!q) return Promise.reject(new Error('This e-mail is not waiting any more.'));
+  return window.fetch('/.netlify/functions/mailguard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: op, id: q }) }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if ((!r.ok || j.ok === false) && !/already handled/i.test(s(j.error))) throw new Error(s(j.error) || 'That did not work. Try again.'); MAIL_LET[id] = 1; return op === 'approve' ? null : markInbox(x, { status: 'ignored', ignoredBy: myName(), ignoredAt: nowIso() }); }); });
+}
 var INB_BUSY = false;
 function processInbox(){
   if (INB_BUSY || (!DEMO && !ready())) return Promise.resolve();
@@ -177074,7 +177086,7 @@ function factsToSuggestions(x){
   if (s(f.site_visit)) out.push({ id: base + 'visit', kind: 'visit', when: s(f.site_visit), text: 'Site visit / re-inspection: ' + when(f.site_visit), btn: '📅 Add to the schedule' });
   if (arr(f.requested_items).length) out.push({ id: base + 'req', kind: 'requested', items: arr(f.requested_items).map(s), text: 'The adjuster asks for: ' + arr(f.requested_items).map(s).join(', '), btn: '✓ Add to the checklist' });
   /* patch X12: the claim's own facts (claim #, adjuster, inspection, amounts, supplement decision) — one Review & apply */
-  try { if (typeof window._gcX12ClaimUpdates === 'function') { var x12c = x.match && claim(x.match.claimId), ups = window._gcX12ClaimUpdates(x12c, f); if (ups.length) out.push({ id: base + 'fields', kind: 'fields', updates: ups, text: '📨 From the adjuster e-mail: ' + ups.length + ' update' + (ups.length > 1 ? 's' : '') + ' — ' + ups.map(function(u){ return u.label; }).join(', '), btn: '🔎 Review & apply' }); } } catch (e) {}
+  try { if (!(x.sender && x.sender.label) && typeof window._gcX12ClaimUpdates === 'function') { /* patch CLAIMSMAIL: only a proven adjuster changes the claim's facts */ var x12c = x.match && claim(x.match.claimId), ups = window._gcX12ClaimUpdates(x12c, f); if (ups.length) out.push({ id: base + 'fields', kind: 'fields', updates: ups, text: '📨 From the adjuster e-mail: ' + ups.length + ' update' + (ups.length > 1 ? 's' : '') + ' — ' + ups.map(function(u){ return u.label; }).join(', '), btn: '🔎 Review & apply' }); } } catch (e) {}
   return out.map(function(o){ return Object.assign(o, { at: x.at, from: s(x.from && x.from.email), mailId: x.id, status: 'new' }); });
 }
 function applyInbound(x){
@@ -178398,9 +178410,11 @@ EXT_VIEW.approvals = function(A){
 EXT_VIEW.mailmatch = function(A){
   var l = toMatch(), cl = claims().slice().sort(function(a, b){ return claimTitle(a).localeCompare(claimTitle(b)); });
   return '<div class="gcbb-hd in"><button class="gcbb-back" data-a="board" aria-label="Back">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>📥 Claim mail to match</b><span>E-mails to claims@ the CRM could not place on a claim by itself</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div><div class="gcbb-main">' +
-    (l.length ? l.map(function(x){ return '<div class="gcbb-panel gcbb-mail" data-mail="' + esc(x.id) + '"><div class="gcbb-bar"><b style="flex:1;min-width:200px">' + esc(x.subject || '(no subject)') + '</b><span class="gcbb-tag">' + esc(when(x.at)) + '</span></div><div class="m">From ' + esc((x.from || {}).name ? x.from.name + ' <' + x.from.email + '>' : (x.from || {}).email) + (arr(x.files).length ? ' · 📎 ' + esc(x.files.map(function(f){ return f.name; }).join(', ')) : '') + '</div><div class="txt">' + esc(s(x.text).slice(0, 500)) + '</div>' +
+    (l.length ? l.map(function(x){ var hold = x.status === 'loading' || !!(x.sender && x.sender.hold); return '<div class="gcbb-panel gcbb-mail" data-mail="' + esc(x.id) + '"><div class="gcbb-bar"><b style="flex:1;min-width:200px">' + esc(x.subject || '(no subject)') + '</b>' + mailTag(x) + '<span class="gcbb-tag">' + esc(when(x.at)) + '</span></div><div class="m">From ' + esc((x.from || {}).name ? x.from.name + ' <' + x.from.email + '>' : (x.from || {}).email) + mailFiles(x) + '</div><div class="txt">' + esc(s(x.text).slice(0, 500)) + '</div>' +
+      (hold ? (x.status === 'loading' ? '' : '<p class="m">' + (/not confirmed/i.test(s(x.sender.label)) ? 'The CRM has not met this sender and the mail check could not prove who it is. The files stay closed until the sender is let in.' : 'The CRM has not met this sender. The files stay closed until the sender is let in.') + '</p><div class="gcbb-bar">' + (!x.sender.qid ? '' : mailAdmin() ? '<button class="gcbb-btn pri" data-a="mailin" data-v="' + esc(x.id) + '">Let it in</button><button class="gcbb-btn" data-a="mailjunk" data-v="' + esc(x.id) + '">Junk</button>' : '<span class="m">An admin lets a new sender in.</span>') + '</div>') + '</div>' : '') + (hold ? '' : (/not confirmed/i.test(s(x.sender && x.sender.label)) ? '<p class="m">The mail check could not prove this sender. Make sure it is really the adjuster before you put it on the claim; amounts in it change nothing by themselves.</p>' : '') +
       '<p class="m">Best guess: ' + esc((x.match || {}).why || '—') + ' (' + Math.round(num((x.match || {}).conf) * 100) + ' % sure)</p><div class="gcbb-bar">' + arr((x.match || {}).candidates).map(function(k){ return '<button class="gcbb-btn pri" data-a="mailput" data-v="' + esc(x.id) + '" data-claim="' + esc(k.claimId) + '">Put on ' + esc(k.title || k.claimNumber) + ' · ' + Math.round(k.conf * 100) + ' %</button>'; }).join('') +
-      '<select class="gcbb-in" style="width:auto;min-width:200px" data-a="mailputsel" data-id="' + esc(x.id) + '" aria-label="Pick the claim"><option value="">Another claim…</option>' + cl.map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(claimTitle(c)) + (c.claimNumber ? ' · #' + esc(c.claimNumber) : '') + '</option>'; }).join('') + '</select><button class="gcbb-btn bad" data-a="mailno" data-v="' + esc(x.id) + '">Not claim mail</button></div></div>'; }).join('') : '<div class="gcbb-empty">Every e-mail found its claim. 🎉</div>') + '</div>';
+      '<select class="gcbb-in" style="width:auto;min-width:200px" data-a="mailputsel" data-id="' + esc(x.id) + '" aria-label="Pick the claim"><option value="">Another claim…</option>' + cl.map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(claimTitle(c)) + (c.claimNumber ? ' · #' + esc(c.claimNumber) : '') + '</option>'; }).join('') + '</select><button class="gcbb-btn bad" data-a="mailno" data-v="' + esc(x.id) + '">Not claim mail</button></div></div>'); }).join('') : '<div class="gcbb-empty">Every e-mail found its claim. 🎉</div>') +
+    (function(){ var j = mailJunk(); return j.length ? '<details class="gcbb-panel" data-mailjunk="1"><summary style="cursor:pointer;font-weight:700">Junk and automatic replies (' + j.length + ')</summary>' + j.slice(0, 200).map(function(x){ return '<div class="m" style="padding:8px 0;border-top:1px solid #e5e7eb"><b>' + esc(x.subject || '(no subject)') + '</b><br>' + esc((x.from || {}).email) + ' · ' + esc(when(x.at)) + ' · ' + esc(x.status === 'auto' ? 'automatic reply' : x.status === 'held' ? s(x.sender && x.sender.label) : 'put away' + (x.ignoredBy ? ' by ' + x.ignoredBy : '')) + (s(x.text) ? '<details><summary style="cursor:pointer">Read it</summary><div class="txt">' + esc(s(x.text).slice(0, 4000)) + '</div></details>' : '') + (x.status === 'held' && x.sender && x.sender.qid && mailAdmin() ? ' <button class="gcbb-btn sm" data-a="mailin" data-v="' + esc(x.id) + '">Let it in</button>' : x.status === 'ignored' && !(x.sender && x.sender.hold) ? ' <button class="gcbb-btn sm" data-a="mailback" data-v="' + esc(x.id) + '">Put back</button>' : '') + '</div>'; }).join('') + '</details>' : ''; })() + '</div>';
 };
 function p3Pills(){
   var a = approvalsList(true).length, m = toMatch().length;
@@ -178447,6 +178461,9 @@ EXT_ACT.approther = function(A){ try { A.S.fromGreen(); } catch (e) {} };
 EXT_ACT.mailmatch = function(A){ A.S.screen = 'mailmatch'; return A.render(true); };
 EXT_ACT.mailput = function(A, v, t){ return matchMail(v, t.getAttribute('data-claim')).then(function(){ A.toast('Put on the claim'); A.render(true); }, A.fail); };
 EXT_ACT.mailputsel = function(A, v, t){ if (!v) return; return matchMail(t.getAttribute('data-id'), v).then(function(){ A.toast('Put on the claim'); A.render(true); }, A.fail); };
+EXT_ACT.mailin = function(A, v){ return mailGuard(A, v, 'approve').then(function(){ A.toast('Let in. It shows on its claim or as a new lead in a minute.'); A.render(true); }, A.fail); };   /* patch CLAIMSMAIL */
+EXT_ACT.mailjunk = function(A, v){ return mailGuard(A, v, 'archive').then(function(){ A.render(true); }, A.fail); };
+EXT_ACT.mailback = function(A, v){ return markInbox(IB.map[v], { status: 'to-match' }).then(function(){ A.render(true); }, A.fail); };
 EXT_ACT.mailno = function(A, v){ return matchMail(v, '').then(function(){ A.render(true); }, A.fail); };
 EXT_ACT.suggok = function(A, v, t, ev, c){ return applySuggestion(c.id, v).then(function(){ A.toast('Done'); A.render(true); }, A.fail); };
 EXT_ACT.suggno = function(A, v, t, ev, c){ return dismissSuggestion(c.id, v).then(function(){ A.render(true); }, A.fail); };
@@ -178769,6 +178786,20 @@ function mountTick(){
 }
 /* the full-screen view (phones; also _gcClaims.open() from anywhere) */
 var OV = null;
+/* patch CLAIMSMAIL: a notice opens the e-mail it is about: ?app=claims&mail=<id> (still to look at) · &claim=<id>&mail=<id> (on the claim) */
+function mailLink(){
+  var q = new URLSearchParams(location.search), id = s(q.get('mail')).replace(/[^\w.@|-]/g, '').slice(0, 120), cid = s(q.get('claim')).replace(/[^\w.@|-]/g, '').slice(0, 120), o = openOverlay(), t = 0; if (!id && !cid) return;
+  var iv = every(function(){
+    t++; if (OV !== o || t > 60) return clearInterval(iv);
+    if (cid) { if (!claim(cid)) return; clearInterval(iv); o.S.screen = 'claim'; o.S.claimId = cid; o.S.tab = 'notes'; o.S.easy = false; o.render(true); }
+    else { var x = IB.map[id]; if (!x) return; clearInterval(iv); if (x.status === 'matched' || x.status === 'applied') { o.S.screen = 'claim'; o.S.claimId = s(x.match && x.match.claimId); o.S.tab = 'notes'; o.S.easy = false; } else o.S.screen = 'mailmatch'; o.render(true); }
+    var k = 0, seen = false, mark = every(function(){   /* the page may repaint when the cloud's copy lands: the mark stays for a few seconds */
+      k++; if (OV !== o || k > 24) return clearInterval(mark);
+      var e = o.root.querySelector(cid ? '[data-note="N-' + id + '"]' : '[data-mail="' + id + '"]'); if (!e || e.style.outline) return;
+      e.style.outline = '3px solid #c9971c'; if (!seen) { seen = true; e.scrollIntoView({ block: 'center' }); }
+    }, 400);
+  }, 500);
+}
 function openOverlay(o){
   o = o || {}; ensureCss(); closeOverlay();
   var ov = document.createElement('div'); ov.className = 'gcbb-ov'; ov.id = 'gcbb-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', o.mode === 'mitigation' ? 'Mitigation jobs' : 'Insurance claims'); ov.setAttribute('data-gc-keep', '1');
@@ -178826,7 +178857,7 @@ if (!DEMO) {
   window.addEventListener('online', function(){ CL.schedule(1500); OB.schedule(1500); ST.schedule(1500); IB.schedule(1500); kickOutbox(2500); });
   document.addEventListener('visibilitychange', function(){ if (!document.hidden) { pullAll(); kickOutbox(1500); } });
   /* /?app=claims opens straight into the claims view (a home-screen shortcut on a phone) */
-  if (/[?&]app=claims\b/.test(location.search)) { var n0 = 0, iv = every(function(){ n0++; var gate = document.getElementById('gc-auth-gate'); if ((gate && gate.offsetParent !== null) || !Array.isArray(crm().projects)) { if (n0 > 600) clearInterval(iv); return; } clearInterval(iv); openOverlay(); }, 500); }
+  if (/[?&]app=claims\b/.test(location.search)) { var n0 = 0, iv = every(function(){ n0++; var gate = document.getElementById('gc-auth-gate'); if ((gate && gate.offsetParent !== null) || !Array.isArray(crm().projects)) { if (n0 > 600) clearInterval(iv); return; } clearInterval(iv); mailLink(); }, 500); }
 }
 
 window._gcClaims = {
@@ -214213,6 +214244,7 @@ function listView(A){
     (I().paused && I().paused() ? '<div class="ins4-warnbar">⏸ Data-entry mode is on — nothing goes to adjusters or homeowners until it is turned off.</div>' : '') +
     '<div class="ins4b-top"><button class="ins4-btn pri ins4b-big" data-a="ins4bnew" data-v="">⚡ + New claim</button><label class="ins4-btn ins4b-big" title="PDF, Excel or ESX, many at once. You can also drop them anywhere on this page.">⬆ Add estimate files<input type="file" multiple accept=".esx,.pdf,.xlsx,.csv,application/pdf,application/zip" data-a="ins4bulk" style="display:none"></label>' +
       '<input class="ins4-in ins4b-q" data-a="q" type="search" placeholder="Search customer, PO, claim #, adjuster…  ( / )" value="' + esc(A.S.q) + '" aria-label="Search insurance jobs"></div>' +
+    (function(){ var m = 0; try { m = W._gcClaims.inbox.toMatch().length; } catch (e) {} return m ? '<button class="ins4-btn ins4b-big" data-a="mailmatch" data-ins4b="mail" style="width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px;border-color:#b45309;color:#92400e">📥 ' + m + ' claims e-mail' + (m === 1 ? '' : 's') + ' to look at</button>' : ''; })() +   /* patch CLAIMSMAIL: the list opens first, and it never said that e-mails wait */
     (leads.length ? '<div class="ins4-sec ins4b-leads" data-ins4b="leads"><h3>📥 New insurance leads <span class="ins4-chip warn">' + leads.length + '</span><span style="font-weight:400;font-size:12px;color:#64748b">one tap makes the job and the claim</span></h3>' +
       leads.slice(0, 5).map(function(l){ return '<div class="ins4-need"><i class="ins4-dot med"></i><div class="t"><b>' + esc(s(l.name || l.customer || l.title)) + '</b><span>' + esc([W._gcInsRule && (W._gcInsRule.claimNoOf(l) || W._gcInsRule.textClaimNo(l)) ? 'Claim #' + (W._gcInsRule.claimNoOf(l) || W._gcInsRule.textClaimNo(l)) : '', (W._gcInsRule && W._gcInsRule.tpaOf(l)) || 'No TPA' /* patch CLAIMAUTO */, s(l.address), s(l.phone), s(l.desc || l.notes || l.message).slice(0, 90)].filter(Boolean).join(' · ')) + '</span></div>' + (W._gcInsRule && W._gcInsRule.claimNoOf(l) ? '' : '<button class="ins4-btn" data-a="ins4bnot" data-v="' + esc(l.id) + '" title="Takes it off the Insurance tab; it stays a lead">Not insurance</button>') /* patch CLAIMAUTO */ + '<button class="ins4-btn pri" data-a="ins4blead" data-v="' + esc(l.id) + '">→ Open claim</button></div>'; }).join('') + '</div>' : '') +
     '<div class="ins4b-views" role="tablist">' + VIEWS.map(function(v){ return '<button class="ins4b-view' + (L.view === v[0] ? ' on' : '') + '" data-a="ins4bview" data-v="' + v[0] + '" role="tab" aria-selected="' + (L.view === v[0]) + '">' + esc(v[1]) + ' <span>' + counts[v[0]] + '</span></button>'; }).join('') + '</div>' +
