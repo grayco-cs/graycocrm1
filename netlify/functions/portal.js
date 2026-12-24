@@ -3631,7 +3631,7 @@ async function releaseScheduled(opts){
       if (turn || CQ().quiet(nowMs)) { out.waiting = (out.waiting || 0) + 1; continue; }
       let hv = {}; if (!pauseStale(x, nowMs)) { try { hcData = hcData || await crmData(true); hv = await HC().check(x, nowMs, hcData); } catch (e) { hv = { later: 'x' }; } }
       if (!pauseStale(x, nowMs) && !hv.drop && !hv.again && !hv.later) {   /* HELDCHECK: what does not go takes no turn */
-        let sl = null; try { sl = await CQ().slot({ who: cqWho(x), key: 'aq:' + s(x.id), auto: !!x.autoApproved }); } catch (e) { sl = { ok: false }; }
+        let sl = null; try { sl = await CQ().slot({ who: cqWho(x), key: (janPass(x) || {}).apptWelcome || 'aq:' + s(x.id) /* the welcome asks for its turn once more under its own key: the same turn */, auto: !!x.autoApproved }); } catch (e) { sl = { ok: false }; }
         if (!sl.ok) { out.waiting = (out.waiting || 0) + 1; continue; }
         turn = true;
       }
