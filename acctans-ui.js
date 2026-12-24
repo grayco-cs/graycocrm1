@@ -42,7 +42,7 @@ function redraw(){ try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } c
 
 /* ── A. "Not shown to the customer until approved" ── */
 function heldInv(r){
-  if (!r || !R.hold.on()) return '';
+  if (!r) return '';
   var c = null; try { c = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {}
   var seen = W._gcInvSeen; if (!Array.isArray(seen)) return /pending|ready_for_review/i.test(s(r.status)) && R.hold.why(r, {}) ? R.hold.SAY : '';   /* what the customer saw is not read yet */
   return R.hold.why(r, { cards: arr(c && c.all), seen: seen, wanted: function(v){ try { return !W._gcJA || W._gcJA.allows(v.pid || v.projectId, 'invoiceEmail'); } catch (e) { return true; } } }) ? R.hold.SAY : '';

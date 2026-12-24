@@ -34,3 +34,4 @@ exports.handler = async function(event){
     return { statusCode: 502, headers, body: JSON.stringify({ ok: false, error: /busy/i.test(m) ? 'The log was busy — try again.' : 'Could not reach the submittal log (' + m.slice(0, 120) + ').' }) };
   }
 };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

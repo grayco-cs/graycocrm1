@@ -81,7 +81,7 @@ const _D = {
   now: () => Date.now(),
   kvGet: k => L().kvGet(k),
   kvCas: (k, f) => L().kvCas(k, f),
-  send: (to10, body, from, tag) => require('./custquiet.js').run(tag || 'staff', () => MC().sendSms(to10, body, from)),   /* patch CUSTQUIET: alerts go to staff cells (not held); a reply relayed to a customer is tagged by the caller */
+  send: (to10, body, from, tag, click) => require('./custquiet.js').run(tag || 'staff', () => MC().sendSms(to10, body, from), click ? { click: 1 } : undefined),   /* patch CUSTQUIET: alerts go to staff cells (not held); a reply relayed to a customer is tagged by the caller */
   /* the saved 📞 Call order business hours (defaults when never saved); null when it can't be read → per-person window only */
   hours: async () => { try { const CO = require('./callorder.js'); const raw = await _D.kvGet(CO.KEY); return (raw && typeof raw === 'object' ? CO.clean(raw) : CO.defaults()).hours || null; } catch (e) { return null; } },
   paused: async () => { try { return await require('./pause').isPaused(); } catch (e) { return true; } },
@@ -613,8 +613,11 @@ async function sendC(ph, body, tag, ctx){
   return r;
 }
 async function sendL(ph, body, from, tag, ctx){
-  const r = await _D.send(ph, body, from, tag);
-  if (r && r.ok) await tlog(Object.assign({ dir: 'out', phone: phone10(ph), text: body, kind: tag || 'staff' }, ctx || {}));
+  const byHand = !!(ctx && ctx.byHand); if (byHand) { ctx = Object.assign({}, ctx); delete ctx.byHand; }   /* NEWONLY: a staff member's own words, sent on for him */
+  const r = byHand ? await _D.send(ph, body, from, tag, true) : await _D.send(ph, body, from, tag);
+  /* PERSONWALL: a customer text that waits says so on the lead ("planned for …"), it is not shown as gone */
+  const hAt = r && r.held ? Date.parse(s(r.held.releaseAt)) : NaN, plan = hAt ? '(planned for ' + new Date(hAt).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ') ' : '';
+  if (r && r.ok) await tlog(Object.assign({ dir: 'out', phone: phone10(ph), text: plan + body, kind: tag || 'staff' }, ctx || {}));
   return r;
 }
 
@@ -932,7 +935,7 @@ async function staffInbound0(ph, body, sid){
   signed = signed.slice(0, 600);
   /* patch CUSTQUIET: a staff reply relayed to a customer is a customer text — 7 PM–7 AM Central it waits for 7 AM, except the
      answer to an EMERGENCY the customer started (rep.emergency), which goes now */
-  const r = await sendC(to, signed, rep.emergency ? 'emergency' : 'customer');
+  const r = await sendC(to, signed, rep.emergency ? 'emergency' : 'customer', { byHand: true });
   if (!r || !r.ok) return { handled: true, staff: email, notSent: 'Twilio did not send it' };
   const id = 'SMSC_' + (sid || t.toString(36));
   if (rep.emergency) { try { await emqArm(to, { pid: rep.pid, leadId: rep.leadId, staff: p.name || email }); } catch (e) {} }   /* EMQ: we answered — the questions come next */
@@ -1701,7 +1704,7 @@ async function webAsk(ph, o){
     { t: ' Reply here with any details or photos that help.', opt: 2 }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]);   /* patch CUSTREACH: + how they want updates (480 max, optional parts trimmed first) */
   /* patch GOLIVE2 JANUARY: in January the lead's first text is a ✅ Approvals card (an emergency still goes — tagged emergency) */
   const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, FIRST_MAX), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* CUSTTEXT2: the customer quiet hours hold it */
-  return { sent: !!(r && r.ok), night, january: r && r.january || undefined };
+  return { sent: !!(r && r.ok && !r.held), held: r && r.held ? s(r.held.releaseAt) : undefined, night, january: r && r.january || undefined };
 }
 async function lsaAsk(ph, o){
   if (env('LSA_QUALIFY_OFF') === '1' || phone10(ph).length !== 10) return { skipped: 'no cell / off' };

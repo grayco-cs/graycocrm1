@@ -14,7 +14,7 @@ const L = f => require(path.join(build, 'netlify/functions/_lib', f));
 const MG = L('mailguard.js');
 let NOW = Date.parse('2026-12-16T21:00:00Z');   /* 3 PM Central */
 const KV = {}, HITS = {}, DELIV = [];
-function resetStore(){ for (const k of Object.keys(KV)) delete KV[k]; for (const k of Object.keys(HITS)) delete HITS[k]; DELIV.length = 0; MG._reset(); }
+function resetStore(){ for (const k of Object.keys(KV)) delete KV[k]; for (const k of Object.keys(HITS)) delete HITS[k]; for (const k of Object.keys(LOCK)) delete LOCK[k]; DELIV.length = 0; MG._reset(); }
 Object.assign(MG.D, {
   now: () => NOW, table: async () => 'gc_guard_kv',
   read: async k => ({ exists: k in KV, v: k in KV ? JSON.parse(JSON.stringify(KV[k])) : null, at: '' }),
@@ -26,17 +26,21 @@ Object.assign(MG.D, {
 });
 const SENT = []; let PAUSED = false;
 const res = (status, body) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body), clone(){ return this; } });
-globalThis.fetch = async (url, init) => { const u = String(url); if (u.startsWith('https://api.resend.com/')) { SENT.push(JSON.parse(init.body)); return res(200, { id: 'em' + SENT.length }); } if (u.startsWith('https://api.twilio.com/')) { SENT.push({ sms: String(init.body) }); return res(201, { sid: 'SM' + SENT.length }); } if (u.startsWith('https://sb.test/rest/v1/gc_kv')) return res(200, PAUSED ? [{ value: { on: true, at: '2026-12-01T00:00:00Z' } }] : []); return res(200, []); };
+globalThis.fetch = async (url, init) => { const u = String(url); if (u.includes('gc_automation_pause')) return res(200, [{ value: { on: false } }]); if (u.startsWith('https://api.resend.com/')) { SENT.push(JSON.parse(init.body)); return res(200, { id: 'em' + SENT.length }); } if (u.startsWith('https://api.twilio.com/')) { SENT.push({ sms: String(init.body) }); return res(201, { sid: 'SM' + SENT.length }); } if (u.startsWith('https://sb.test/rest/v1/gc_kv')) return res(200, PAUSED ? [{ value: { on: true, at: '2026-12-01T00:00:00Z' } }] : []); return res(200, []); };
+/* patch PERSONWALL: the places of the limit per person (gc_portal_lock) in memory */
+const LOCK = {}, plain = globalThis.fetch; globalThis.fetch = async (url, o) => { const u = new URL(String(url)); if (!u.pathname.endsWith('/gc_portal_lock')) return plain(url, o); const me = (o && o.method) || 'GET', at = new Date(NOW).toISOString(), f = u.searchParams.get('id') || '';
+  if (me === 'POST') { const b = JSON.parse(o.body); if (LOCK[b.id]) return res(409, {}); LOCK[b.id] = at; return res(201, {}); }
+  const ids = f.startsWith('in.') ? f.slice(4, -1).split(',') : [f.slice(3)], lt = (u.searchParams.get('updated_at') || '').slice(3), rows = ids.filter(i => LOCK[i] && (!lt || LOCK[i] < lt)); if (me === 'PATCH') rows.forEach(i => { LOCK[i] = JSON.parse(o.body).updated_at < '2001' ? '2000-01-01T00:00:00.000Z' : at; }); return res(200, rows.map(i => ({ id: i, updated_at: LOCK[i] }))); };
+const places = () => Object.keys(LOCK).filter(k => k.startsWith('pwd:') && LOCK[k] > '2001').length;
 const P = L('pause.js'), CQ = L('custquiet.js');
 P.install(); L('brand.js').installResend(); P.install();   /* what subportal.js does: pause, brand, then require('./portal-access.js') installs pause again */
 const mail = (to, subject, html, extra) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ from: 'GrayCo Portal <portal@grayco-cs.com>', to: [to], subject, html }, extra || {})) });
-const odHits = a => Object.keys(HITS).filter(k => k.startsWith('od:' + MG.h(a) + '|')).reduce((n, k) => n + HITS[k], 0);
 
 console.log('part A — CODEFIX:130 one code e-mail counts once');
 resetStore(); SENT.length = 0;
 for (let i = 1; i <= 3; i++) await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail('pat.customer@example.test', 'Your GrayCo code', '<p>Your code: 10000' + i + '</p>')));
 ok('A1 three code e-mails the person asked for (cap 3) all go out', SENT.length === 3, SENT.map(m => m.subject));
-ok('A2 each e-mail is counted once against the per-address cap (3 sends → 3 hits)', odHits('pat.customer@example.test') === 3, odHits('pat.customer@example.test'));
+ok('A2 each code is counted once against the limit per person (3 sends → 3 of the 5 places)', places() === 3, places());
 
 /* the sub-notice gate (_lib/subnotify.js) in memory: its queue / day counts, its settings (defaults), its sends through the guarded fetch */
 const SN = L('subnotify.js'); let SNST = null; const STAMPS = [];
@@ -60,7 +64,7 @@ console.log('part B — sub mail: no customer caps; loop guard; codes never held
 resetAll(); NOW = CT(16, 10);
 const SUBA = 'sam@sampledrywall.example.test', SUBRT = { reply_to: 'sub+bj1.u_sam.abcdef123456@in.grayco-cs.com' };
 for (let i = 1; i <= 6; i++) await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(SUBA, 'Your GrayCo code', '<p>Code ' + (200000 + i) + '</p>', { reply_to: 'subs@in.grayco-cs.com' })));
-ok('B1 a sub gets 6 sign-in codes in one day — every one goes', SENT.length === 6, SENT.length);
+ok('B1 a sub asks for 6 sign-in codes in an hour: 3 go (owner 12/24, was: every one)', SENT.length === 3, SENT.length);
 await CQ.run('trade', () => fetch('https://api.resend.com/emails', mail('new.sub@example.test', 'Bid invite — Sample Clinic', '<p>x</p>')));
 await CQ.run('trade', () => fetch('https://api.resend.com/emails', mail('new.sub@example.test', 'Bid invite — Sample Clinic', '<p>x</p>')));
 ok('B3 an identical repeat (same template, job, address) within 10 minutes is sent once (and not queued either)', SENT.filter(m => m.to && m.to[0] === 'new.sub@example.test').length === 1 && waitingFor('new.sub@example.test').length === 0);
@@ -70,10 +74,9 @@ ok('B3 …the same message 11 minutes later goes again (2nd of the day)', SENT.f
 resetAll(); NOW = CT(16, 10);
 const LOOP = 'loop.sub@example.test';
 for (let i = 1; i <= 50; i++) await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(LOOP, 'Your GrayCo code', '<p>Code ' + (300000 + i) + '</p>', SUBRT)));
-ok('B4 50 sign-in codes to one sub in a day all go, no 🔔 yet', SENT.length === 50 && DELIV.length === 0, { n: SENT.length, d: DELIV.length });
-await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(LOOP, 'Your GrayCo code', '<p>Code 909090</p>', SUBRT)));
-await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(LOOP, 'Your GrayCo code', '<p>Code 909091</p>', SUBRT)));
-ok('B5 the 51st code still goes (a sub can always sign in) and staff get ONE 🔔 for the runaway', SENT.length === 52 && DELIV.length === 1 && /🔔/.test(DELIV[0].title) && DELIV[0].admins.length === 2, DELIV);
+ok('B4 50 asks for a sign-in code at once: 3 go (was: all 50)', SENT.length === 3 && DELIV.length === 0, { n: SENT.length, d: DELIV.length });
+NOW += 3 * 3600e3; for (let i = 0; i < 4; i++) await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(LOOP, 'Your GrayCo code', '<p>Code 90909' + i + '</p>', SUBRT)));
+ok('B5 …3 hours later the 4th and the 5th go, then no more that day', SENT.length === 5, SENT.length);
 ok('B7 no message says "daily limit" for a sub', !/daily limit/i.test(JSON.stringify(DELIV)) && !/daily limit/i.test(require('fs').readFileSync(path.join(build, 'netlify/functions/_lib/mailguard.js'), 'utf8').split('async function subGuard')[1].split('/* info:')[0]));
 resetAll();
 const auto = { kind: 'est_follow' };
@@ -88,7 +91,7 @@ for (let i = 0; i < notices.length; i++) {
   NOW += 60e3; await fetch('https://api.resend.com/emails', mail(SUBE, notices[i], '<p>' + notices[i] + ' <a href="https://bids.grayco-cs.com/?open=j' + i + '">Open</a></p>', SUBRT));
   NOW += 60e3; await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(SUBE, 'Your GrayCo code', '<p>Code ' + (400000 + i) + '</p>', { reply_to: 'subs@in.grayco-cs.com' })));
 }
-ok('E1 6 notices + 6 sign-in codes in one morning: all 6 codes go; only the first 2 notices go now', codesTo(SUBE).length === 6 && notCodes(SUBE).length === 2, { codes: codesTo(SUBE).length, notices: notCodes(SUBE).map(m => m.subject) });
+ok('E1 6 notices + 6 sign-in codes in one morning: 3 codes go (owner 12/24: 3 an hour); only the first 2 notices go now', codesTo(SUBE).length === 3 && notCodes(SUBE).length === 2, { codes: codesTo(SUBE).length, notices: notCodes(SUBE).map(m => m.subject) });
 ok('E1 …the other 4 wait for the grouped e-mail (nothing dropped), sending 4:00 PM', waitingFor(SUBE).length === 4 && waitingFor(SUBE).every(x => Date.parse(x.sendsAt) === CT(16, 16)), waitingFor(SUBE).map(x => [x.subject, x.sendsAt]));
 NOW = CT(16, 15, 2); await SN.flush();
 ok('E2 the 3 PM run sends nothing yet', notCodes(SUBE).length === 2);
@@ -99,7 +102,7 @@ ok('E3 4 PM: ONE grouped e-mail (the 3rd of the day) listing the 4 others in ord
 NOW = CT(16, 17); await fetch('https://api.resend.com/emails', mail(SUBE, 'Bid note — Sample Clinic', '<p>note</p>', SUBRT));
 NOW = CT(16, 19); await fetch('https://api.resend.com/emails', mail(SUBE, 'Awarded — Sample Clinic', '<p>award</p>', SUBRT));
 await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(SUBE, 'Your GrayCo code', '<p>Code 499999</p>', { reply_to: 'subs@in.grayco-cs.com' })));
-ok('E4 after the 3rd: a 5 PM and a 7 PM notice wait (never a 4th e-mail today) — sends tomorrow 7:00 AM; a code at 7 PM still goes', notCodes(SUBE).length === 3 && waitingFor(SUBE).length === 2 && waitingFor(SUBE).every(x => Date.parse(x.sendsAt) === CT(17, 7)) && codesTo(SUBE).length === 7, waitingFor(SUBE).map(x => [x.subject, x.sendsAt]));
+ok('E4 after the 3rd: a 5 PM and a 7 PM notice wait (never a 4th e-mail today) — sends tomorrow 7:00 AM; a code at 7 PM still goes', notCodes(SUBE).length === 3 && waitingFor(SUBE).length === 2 && waitingFor(SUBE).every(x => Date.parse(x.sendsAt) === CT(17, 7)) && codesTo(SUBE).length === 4, waitingFor(SUBE).map(x => [x.subject, x.sendsAt]));
 NOW = CT(16, 20, 2); await SN.flush(); NOW = CT(17, 6, 2); await SN.flush();
 ok('E4 …nothing overnight', notCodes(SUBE).length === 3);
 NOW = CT(17, 7, 2); await SN.flush();

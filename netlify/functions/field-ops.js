@@ -31,7 +31,7 @@ async function twilioSend(to, body){
     method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ To: to, From: from, Body: body }).toString() });
   let held = null; try { held = require('./_lib/custquiet.js').heldOf(r); } catch (e) {}   /* patch CUSTQUIET */
-  return held ? { ok: r.ok, status: r.status, held } : { ok: r.ok, status: r.status };
+  return held ? { ok: r.ok, status: r.status, held } : Object.assign({ ok: r.ok, status: r.status }, require('./_lib/personwall.js').capped(r));
 }
 const CREW_TEXT = {
   arrived: function(p){ return 'GrayCo Construction: our crew just arrived at your job' + (s(p.address) ? ' (' + clip(s(p.address).split(',')[0], 60) + ')' : '') + '. Questions? Call 901-585-0944.'; },
@@ -55,7 +55,7 @@ async function crewText(body, who){
   if (claim.result === 'dup') return { status: 200, out: { ok: true, sms: false, already: true } };
   let r; try { r = await twilioSend(to, CREW_TEXT[kind](p)); } catch (e) { r = { ok: false }; }
   if (r.held) return { status: 200, out: { ok: true, sms: true, held: true, scheduled: true, releaseAt: r.held.releaseAt, say: require('./_lib/custquiet.js').SAY } };   /* patch CUSTQUIET: 7 PM–7 AM it waits (CUST95: 9 AM–5 PM) */
-  return { status: 200, out: { ok: true, sms: !!r.ok, why: r.ok ? '' : 'The text did not go out (' + (r.status || 'no answer') + ').' } };
+  return { status: 200, out: { ok: true, sms: !!r.ok, why: r.ok ? '' : r.capped ? r.error : 'The text did not go out (' + (r.status || 'no answer') + ').' } };
 }
 async function queueDoc(body, who){
   const kind = s(body.kind), C = core();
@@ -117,3 +117,4 @@ exports.handler = async function(event){
   } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong: ' + clip(e && e.message || e, 120) }); }
 };
 exports._fo = { crewText: crewText, queueDoc: queueDoc, e164: e164, twilioReady: twilioReady, CREW_TEXT: CREW_TEXT };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

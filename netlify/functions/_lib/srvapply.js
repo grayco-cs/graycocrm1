@@ -32,7 +32,8 @@ async function onApproved(item, now){
   const iso = s(now) || new Date(D.now()).toISOString();
   const last = (item.approvals || []).slice(-1)[0] || {};
   const rec = { id: 'apply_' + s(item.id), card: s(item.id), op: s(a.op), target: s(a.target), pid: s(a.pid || item.jobId), data: a.data || {},
-    status: 'approved', approvedBy: s(last.by || last.name || last.email), approvedAt: iso, createdAt: iso };
+    status: 'approved', approvedBy: s(last.by || last.name || last.email), approvedAt: iso, createdAt: iso,
+    approvedEmail: last.auto === true || /^auto$/i.test(s(last.role)) ? '' : s(last.email).toLowerCase() };   /* patch INVRULE: a person's OK on an invoice card is also the send (invsend.js) */
   const has = function(l){ return l.some(function(x){ return s(x.id) === rec.id; }); };
   const r = await D.update(KEY, function(l){ return has(l) ? null : { list: l.concat([rec]).slice(-500), check: has }; });
   if (!r || !r.ok) return { ok: false, error: 'Could not record the approved change — try again.' };

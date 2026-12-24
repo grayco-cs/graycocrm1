@@ -119,7 +119,7 @@ let J1, J2;
     && pool.filter(x => /borealisdemo/.test(x.email)).length === 2, pool.filter(x => /borealis/.test(x.email)));
   const m0 = MAIL.length;
   r = await hubCall(OWNER, 'POST', { op: 'invite', jobId: J1, emails: [mary.email, jake.email] });
-  ok('F4b the company picked ("Borealis" = both) → 2 invites, 2 e-mails, each to that one person only', r.code === 200 && r.j.invited === 2 && MAIL.length - m0 === 2 && MAIL.slice(m0).map(x => (x.to || []).join()).sort().join('|') === 'jake@borealisdemo.test|mary@borealisdemo.test', r.j);
+  ok('F4b the company picked ("Borealis" = both) → both can open the job, but the company gets ONE e-mail (owner 12/14), to one of the two only', r.code === 200 && MAIL.length - m0 === 1 && /^(mary|jake)@borealisdemo\.test$/.test((MAIL[m0].to || []).join()) && rowsOf('invites').filter(x => x.job_id === J1).map(x => x.email).sort().join('|') === 'jake@borealisdemo.test|mary@borealisdemo.test', [r.j, rowsOf('invites').map(x => [x.job_id === J1, x.email]), MAIL.slice(m0).map(x => x.to)]);
   const m1 = MAIL.length;
   r = await hubCall(OWNER, 'POST', { op: 'invite', jobId: J2, emails: [jake.email] });
   /* SUBQUIET (r157): at most one non-transactional e-mail per sub per day — Jake was e-mailed in F4b, so this one may wait in the morning digest */

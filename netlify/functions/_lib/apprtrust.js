@@ -107,7 +107,7 @@ var CATALOG = {
 };
 var MKT_RE = /^(mkt_(?!payout|feature)|social_post|soc_|review_reply|gbp_reply)/;
 function isMkt(k){ return MKT_RE.test(low(k)); }
-var NOKEEP = { sub_invoice: 1, sub_bill: 1, dup_merge: 1, contact_update: 1, record_fix: 1, supplier_po: 1, material_request: 1, supplier_order: 1, sub_lien_request: 1, sub_coi_expired: 1, sub_doc_request: 1, proposal_send: 1, estimate_send: 1, contract: 1, sign_contract: 1 };   /* the owner's split: these are the PM's / office's even though the risk map calls them money / merge */
+var NOKEEP = { draw_draft: 1, sub_invoice: 1, sub_bill: 1, dup_merge: 1, contact_update: 1, record_fix: 1, supplier_po: 1, material_request: 1, supplier_order: 1, sub_lien_request: 1, sub_coi_expired: 1, sub_doc_request: 1, proposal_send: 1, estimate_send: 1, contract: 1, sign_contract: 1 };   /* the owner's split: these are the PM's / office's even though the risk map calls them money / merge */
 function def(kind){ var d = CATALOG[low(kind)]; return d ? { kind: low(kind), label: d[0], aud: d[1], level: d[2], auto: !!d[3] } : null; }
 function deps(){
   var R = null, OR = null;
@@ -220,6 +220,20 @@ function limitCheck(x, job, cfg){
 var LIMIT_L = { over_limit: 'over the PM limit → an admin approves', over_budget: 'over the job budget → an admin approves', field_over: 'over the field limit → APM / PM' };
 
 /* ── who it goes to ── */
+/* patch INVRULE (owner 12/24: APMs see no money): an invoice card is the job's PM's, never an APM's or a super's — not in the chain, the count or the
+   notice; no PM on the job → the office. A card made before this rule reads the same way (moneyFix, the 15-minute sweep). */
+var INV_KIND = /^(invoice|final_invoice|final_reminder|payment_reminder|invoice_statement|maint_invoice|pay_app|draw_draft)$/;
+function noField(x){ return INV_KIND.test(low(x && x.kind)); }
+function moneyFix(x, nowIso){
+  if (!x || x.status !== 'waiting' || x.step !== 'pm' || !noField(x)) return false;
+  var ch = arr(x.chain), ok = ch.filter(function(p){ return !/^(apm|super)$/.test(p.role); });
+  if (ok.length === ch.length && !(x.holder && /^(apm|super)$/.test(x.holder.role))) return false;
+  if (ok.length) { x.chain = ok; x.holder = Object.assign({}, ok[0]); x.holderSince = nowIso; x.chainSay = chainSay(ok); }
+  else if (s(x.pmEmail) || s(x.pm)) { x.chain = [{ role: 'pm', name: s(x.pm), email: low(x.pmEmail) }]; x.holder = Object.assign({}, x.chain[0]); x.holderSince = nowIso; x.chainSay = chainSay(x.chain); }
+  else { delete x.chain; delete x.holder; x.step = 'office'; x.steps = ['office']; x.officeSince = nowIso; x.chainSay = 'For: Office → admins (no PM on the job)'; }
+  delete x.watch; x.log = arr(x.log).concat([{ at: nowIso, by: 'GrayCo', what: 'An invoice is the PM’s or the office’s (not the APM’s)' }]).slice(-30);
+  return true;
+}
 function levelOf(x, cfg){ var c = cfgOf(cfg), k = low(x && x.kind), m = (x && x.meta) || {}; if (c.route[k]) return c.route[k]; var d = def(k); if (d) return d.level; if (m.kickoff) return 'pm'; return 'pm'; }
 function namesOf(v){ if (v == null) return []; if (Array.isArray(v)) return v.reduce(function(a, x){ return a.concat(namesOf(x)); }, []); if (typeof v === 'object') return namesOf(v.email || v.name); return s(v).split(/\s*[,;]\s*/).filter(Boolean); }
 function findUser(users, key){ var k = low(key), n = norm(key); if (!k) return null; return arr(users).find(function(u){ return low(u.email) === k || (n && norm(u.name) === n) || s(u.id) === s(key); }) || null; }
@@ -240,6 +254,7 @@ function chainFor(level, x, ctx){
   var est = person(users, s(job.estimatorEmail || job.estimator || lead.estimatorEmail || lead.estimator), 'estimator');
   var setter = person(users, m.setBy && typeof m.setBy === 'object' ? m.setBy : s(m.setBy || m.setByEmail), 'setter');
   if (level === 'marketing') return arr(users).filter(function(u){ return activeU(u) && /marketing/i.test(s(u.role)); }).slice(0, 3).map(function(u){ return { role: 'marketing', name: s(u.name), email: low(u.email) }; });
+  if (noField(x)) sup = apm = null;
   var l = level === 'super' ? [sup, apm, pm] : level === 'pm' ? [apm, pm] : level === 'estimator' ? [est, pm] : level === 'setter' ? [setter, pm] : [];
   var seen = {}, out = [];
   l.forEach(function(p){ if (!p) return; var key = p.email || norm(p.name); if (!key || seen[key]) return; seen[key] = 1; out.push(p); });
@@ -248,19 +263,25 @@ function chainFor(level, x, ctx){
 function chainSay(chain){ return chain.length ? 'For: ' + chain.map(function(p){ return ROLE_L[p.role] || p.role; }).join(' → ') : ''; }
 function inChain(x, who){
   if (!x || !who) return false; var e = low(who.email), n = norm(who.name);
-  return arr(x.chain).some(function(p){ return (e && low(p.email) === e) || (n && norm(p.name) === n); });
+  return arr(x.chain).some(function(p){ if (noField(x) && /^(apm|super)$/.test(p.role)) return false; return (e && low(p.email) === e) || (n && norm(p.name) === n); });
 }
-function holderIs(x, who){ var h = x && x.holder; if (!h || !who) return false; var e = low(who.email), n = norm(who.name); return !!((e && low(h.email) === e) || (n && h.name && norm(h.name) === n)); }
+function holderIs(x, who){ var h = x && x.holder; if (!h || !who || (noField(x) && /^(apm|super)$/.test(h.role))) return false; var e = low(who.email), n = norm(who.name); return !!((e && low(h.email) === e) || (n && h.name && norm(h.name) === n)); }
 
 /* ── the mode of an automatic kind ── */
 function testingLocked(kind, nowMs, janEndMs){ var d = def(kind); return !!d && d.aud === 'customer' && isFinite(janEndMs) && nowMs < janEndMs; }
+var ALONE = { invoice: 1, maint_invoice: 1, draw_draft: 1 };   /* patch INVRULE: from the one date on, one the CRM made goes by itself unless somebody chose "Ask each time" */
+function SEND(){ var m = null; try { if (typeof require === 'function') m = require('../../../acctans-core.js'); } catch (e) {} if (!m && root) m = root.GCAcctAns; return m && m.send; }
+function chosen(kind, cfg, pmEmail){ var c = cfgOf(cfg), p = pmEmail ? c.pm[low(pmEmail)] : null, m = (p && p.mode[low(kind)]) || c.mode[low(kind)]; return m ? m.mode : ''; }
+/* the CRM made it (meta.goesAlone), the date has come, and neither the job's PM nor an admin chose "Ask each time" for invoices */
+function alone(o, cfg, nowMs, pmEmail){ return !!(ALONE[low(o && o.kind)] && o.meta && o.meta.goesAlone === true && SEND() && SEND().on(nowMs) && chosen('invoice', cfg, pmEmail) !== 'ask' && chosen(o.kind, cfg, pmEmail) !== 'ask' && !keepReason(o)); }
 function modeOf(kind, cfg, nowMs, janEndMs, pmEmail){
   var d = def(kind); if (!d || !d.auto) return 'ask';
   if (keepReason({ kind: kind })) return 'ask';
   if (testingLocked(kind, nowMs, janEndMs)) return 'ask';
   var c = cfgOf(cfg), p = pmEmail ? c.pm[low(pmEmail)] : null, pm = p && p.mode[low(kind)];
   if (pm) return pm.mode === 'auto' ? 'auto' : 'ask';   /* the job's PM decides for his own jobs */
-  var m = c.mode[low(kind)]; return m && m.mode === 'auto' ? 'auto' : 'ask';
+  var m = c.mode[low(kind)]; if (m) return m.mode === 'auto' ? 'auto' : 'ask';
+  return ALONE[low(kind)] && SEND() && SEND().on(nowMs) ? 'auto' : 'ask';
 }
 
 /* owner 12/17: "things a PM puts into the system don't need approval by the same person that entered the info". Who entered a card:
@@ -306,7 +327,7 @@ function plan(o, ctx){
   var pmP = chainFor('pm', o, ctx).filter(function(x){ return x.role === 'pm'; })[0] || null, pmEm = pmP ? pmP.email : '';
   out.pmEmail = pmEm;
   if (o && o.clickBy && (s(o.clickBy.email) || s(o.clickBy.name))) { out.direct = 'click'; out.why = 'their own click — no approval needed'; }
-  else if (modeOf(k, cfg, ctx.nowMs || Date.now(), ctx.janEndMs, level === 'marketing' || level === 'office' || level === 'admin' ? '' : pmEm) === 'auto') { out.direct = 'auto'; out.why = 'Automatic (trusted)'; }
+  else if (alone(o, cfg, ctx.nowMs || Date.now(), pmEm) || ((!ALONE[k] || chosen(k, cfg, pmEm) === 'auto') && modeOf(k, cfg, ctx.nowMs || Date.now(), ctx.janEndMs, level === 'marketing' || level === 'office' || level === 'admin' ? '' : pmEm) === 'auto')) { out.direct = 'auto'; out.why = 'Automatic (trusted)'; }
   var pmSet = pmEm ? cfg.pm[pmEm] : null;
   out.officeMay = !!(pmSet && pmSet.office); out.adminMay = !!(pmSet && pmSet.admin);
   if (level === 'admin') { out.steps = ['admin']; return out; }
@@ -377,7 +398,7 @@ function escalate(x, nowMs){
   x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: '👀 Not handled by the PM in 1 business day — on the office / admin watch list (no text)' }]).slice(-30);
   return { what: 'watch', from: from, to: 'watch' };
 }
-function sweep(list, nowMs){ var out = []; arr(list).forEach(function(x){ var c = escalate(x, nowMs); if (c) out.push(Object.assign({ id: s(x.id), kind: s(x.kind) }, c)); }); return out; }
+function sweep(list, nowMs){ var out = [], iso = new Date(nowMs).toISOString(); arr(list).forEach(function(x){ if (moneyFix(x, iso)) { out.push({ id: s(x.id), kind: s(x.kind), what: 'money', from: 'apm', to: x.step === 'office' ? 'office' : 'pm' }); return; } var c = escalate(x, nowMs); if (c) out.push(Object.assign({ id: s(x.id), kind: s(x.kind) }, c)); }); return out; }
 
 /* ── trust stats ── */
 function decidedAt(x){ var ap = arr(x.approvals), last = ap[ap.length - 1]; return Date.parse(s(x.rejectedAt || (last && last.at) || x.sentAt || x.updatedAt)); }
@@ -414,7 +435,7 @@ function rows(list, cfg, nowMs, janEndMs, pmEmail){
 }
 
 return { KEY: KEY, LIMITS: LIMITS, LEVELS: LEVELS, LEVEL_L: LEVEL_L, ROLE_L: ROLE_L, CATALOG: CATALOG, KEEP_L: KEEP_L, LIMIT_L: LIMIT_L, def: def, audOf: audOf, cfgOf: cfgOf, cleanSet: cleanSet,
-  keepReason: keepReason, creatorOf: creatorOf, isCo: isCo, isPo: isPo, amountOf: amountOf, overBudget: overBudget, limitCheck: limitCheck, levelOf: levelOf, chainFor: chainFor, chainSay: chainSay, inChain: inChain, holderIs: holderIs,
+  keepReason: keepReason, creatorOf: creatorOf, isCo: isCo, isPo: isPo, amountOf: amountOf, overBudget: overBudget, limitCheck: limitCheck, levelOf: levelOf, chainFor: chainFor, chainSay: chainSay, inChain: inChain, holderIs: holderIs, noField: noField, moneyFix: moneyFix,
   testingLocked: testingLocked, modeOf: modeOf, plan: plan, apply: apply, endOfDay: endOfDay, businessDayAfter: businessDayAfter, dueOf: dueOf, escalate: escalate, sweep: sweep,
   isMkt: isMkt, outcome: outcome, stats: stats, suggest: suggest, statLine: statLine, rows: rows, atCentral: atCentral };
 });

@@ -223,7 +223,7 @@ async function finalCard(data, p){
     amt: amt, date: day, due: day, status: 'draft', createdBy: 'pay on completion (approved card)', created: day, createdAt: iso(), needsAmount: amt == null || undefined };
   if (amt != null && amt <= 0) return false;
   return card({ id: 'appr_gcdocs_final_' + safeId(pid), kind: 'draw_draft', pid: pid, jobName: job, pm: _D.pmOf(data, p), title: ('🧾 Final invoice draft (pay on completion) — ' + job).slice(0, 120), subject: ('Final invoice draft — ' + job).slice(0, 200),
-    html: '<p>' + esc(job) + ' is complete and is billed <b>pay on completion</b>.</p><p>Final invoice: <b>' + (amt == null ? 'enter value' : esc(money(amt))) + '</b>' + (k.amount > 0 ? ' — contract ' + esc(money(k.amount)) + (cos ? ' + approved change orders ' + esc(money(cos)) : '') + (billed ? ' − already invoiced ' + esc(money(billed)) : '') : ' — no contract amount on the job') + '.</p><p style="color:#55626F">Approve → the CRM makes the draft invoice; it goes through the normal invoice approval before the customer sees it. Nothing is sent from this card.</p>',
+    html: '<p>' + esc(job) + ' is complete and is billed <b>pay on completion</b>.</p><p>Final invoice: <b>' + (amt == null ? 'enter value' : esc(money(amt))) + '</b>' + (k.amount > 0 ? ' — contract ' + esc(money(k.amount)) + (cos ? ' + approved change orders ' + esc(money(cos)) : '') + (billed ? ' − already invoiced ' + esc(money(billed)) : '') : ' — no contract amount on the job') + '.</p><p style="color:#55626F">' + require('./invsend.js').cardSay(amt) + '</p>',
     meta: { risk: 'medium', amount: amt, kickoff: true, apply: { op: 'create_invoice', target: invId, pid: pid, data: { invoice: inv } } } });
 }
 

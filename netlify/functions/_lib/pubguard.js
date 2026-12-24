@@ -56,7 +56,7 @@ function honey(event, body){
 function failed(res, action){
   if (!res) return false;
   if (res.statusCode === 401 || res.statusCode === 403) return true;
-  if (res.statusCode === 200 && LOGIN_ACTIONS.test(action)) { try { const b = JSON.parse(res.body || '{}'); return b && b.ok === false && !b.locked && !/wait|too many/i.test(s(b.error)); } catch (e) { return false; } }
+  if (res.statusCode === 200 && LOGIN_ACTIONS.test(action)) { try { const b = JSON.parse(res.body || '{}'); return b && (b.ok === false || b.step === 'code' /* patch FIRSTCODE: a starting password that signs nobody in counts as a try */) && !b.locked && !/wait|too many/i.test(s(b.error)); } catch (e) { return false; } }
   return false;
 }
 
@@ -68,9 +68,9 @@ function wrap(name, handler, opts){
     const m = s(event.httpMethod).toUpperCase();
     if (m === 'OPTIONS') return handler(event, context);
     let st = null; try { st = await MG.settings(); } catch (e) { st = null; }
-    if (!st || !st.on) return MG.within('public', () => handler(event, context));
+    if (!st || !st.on) return MG.within('public', () => handler(event, context), event);
     const ip = ipOf(event), fp = fpOf(event, ip), write = m !== 'GET' && m !== 'HEAD';
-    if (!ip) return MG.within('public', () => handler(event, context));   /* a call from another GrayCo function (no visitor IP) */
+    if (!ip) return MG.within('public', () => handler(event, context), event);   /* a call from another GrayCo function (no visitor IP) */
     try {
       if (ip && (await MG.isBlocked('ip', ip) || await MG.isBlocked('fp', fp))) return J(429, { ok: false, blocked: true, error: 'Too many requests from this connection. If you are a GrayCo customer or partner, please call the office.' }, { 'Retry-After': '3600' });
     } catch (e) {}
@@ -112,7 +112,7 @@ function wrap(name, handler, opts){
       } catch (e) {}
     }
     let res;
-    try { res = await MG.within('public', () => handler(event, context)); }
+    try { res = await MG.within('public', () => handler(event, context), event); }
     catch (e) { res = J(500, { ok: false, error: 'Something went wrong — try again.' }); }
     try {
       if (res && res.statusCode >= 500) { const n = await MG.D.hit('pe:' + name, 600); if (n === st.pub.errSpike) await MG.incident('pub-errors', name, 'Server errors spiking on ' + name + ' (' + n + ' in 10 min)', 'medium'); }

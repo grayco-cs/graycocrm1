@@ -53,6 +53,11 @@ only if its ⚡ Automations switch is ON. ON by default today, so these start th
 missed-call text-back, the 7 AM release of held items and approved scheduled posts. Everything else listed below for customers is OFF
 in ⚡ Automations and stays off until someone turns it on.
 
+**New customers only** (owner 12/24, _lib/newcust.js): from 2027-01-04, 9 AM, automatic texts and e-mails go only to people first added on
+or after that day (by phone, e-mail or address, not by job; unknown = from before). Customers from before see things on their portal page only.
+Nothing that was waiting, held or approved before then is sent; it is archived and the office gets one list. What a person sends by hand,
+codes a customer asks for, STOP / HELP and emergencies always go.
+
 `;
 for (const [aud, name] of AUD) {
   const rows = ST.ROWS.filter(r => r.aud === aud); if (!rows.length) continue;
