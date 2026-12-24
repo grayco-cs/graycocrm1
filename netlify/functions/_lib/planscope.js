@@ -529,7 +529,7 @@ function oursOf(tr, ours, tk){
   const typed = ours[norm(tr)] != null && isFinite(+ours[norm(tr)]) && +ours[norm(tr)] > 0 ? +ours[norm(tr)] : null;
   if (typed != null) return { amount: typed, status: 'priced', from: 'typed on the review' };
   const T = obj(tk && tk.trades), k = Object.keys(T).find(x => tmatch(x, tr)), e = k ? obj(T[k]) : null;
-  if (e && e.measure) return { amount: null, status: 'measure the walls first', from: 'our takeoff' };   /* patch WALLSTOP (autotakeoff-core.js wallsSafe) */
+  if (e && e.measure) return { amount: null, status: 'measure or confirm the amounts first', from: 'our takeoff' };   /* patch WALLSTOP2 (autotakeoff-core.js provenOnly) */
   if (e && e.approved && isFinite(+e.total) && +e.total > 0) return { amount: +e.total, status: 'priced', from: 'our takeoff (approved ' + s(obj(e.approved).by) + ')' };
   if (e) return { amount: null, status: 'draft — needs approval', from: 'our takeoff' };
   return { amount: null, status: 'takeoff needed', from: '' };
