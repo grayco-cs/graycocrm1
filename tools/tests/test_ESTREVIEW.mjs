@@ -62,7 +62,7 @@ const req = { id: 'q1', kind: 'estimate', refId: 'E9', status: 'pending', portal
 ok('portal: a proposal posted without an approved Send is hidden', PS.visible(req, []) === false);
 ok('portal: shown once the Send is approved (sent)', PS.visible(req, [{ id: 'appr_sign_q1', status: 'sent' }]) === true);
 const aq = []; aq.__gate = { ok: true, map: { 'e:E9': { st: 'approved' } }, gf: {} };
-ok('portal: shown once the portal gate is approved for that estimate', PS.visible(req, aq) === true);
+ok('portal: shown once the portal gate is approved for that estimate', PS.visible(req, aq, { estimates: [{ id: 'E9', pid: 'pj1', portalShare: true }] }, { id: 'pj1' }) === true && PS.visible(req, aq) === false);
 ok('portal: older posted proposals and other papers stay as they were', PS.visible(Object.assign({}, req, { createdAt: '2026-12-01T10:00:00Z' }), []) === true && PS.visible(Object.assign({}, req, { kind: 'doc' }), []) === true);
 
 /* ── the page (index.html) ── */
