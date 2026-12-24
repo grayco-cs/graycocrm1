@@ -614,7 +614,7 @@ function tbl(h, rows){ return '<div style="overflow-x:auto;"><table style="width
 function payNowCard(run, crs){
   var open = invs().filter(function(iv){ return iv && iv.type === 'sub' && !isPaid(iv) && !(ppOf() && ppOf()(iv).done); });
   return '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay now (outside the run)</div><div style="' + C.sub + '">For a sub who must be paid right away. A reason is required and kept in the log.</div>'
-    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;"><select id="_pnInv" style="' + C.inp + 'max-width:320px;">' + open.map(function(iv){ return '<option value="' + esc(iv.id) + '" data-left="' + leftOf(iv) + '">' + esc((iv.sub || '(no sub)') + ' · ' + money(leftOf(iv)) + (ppOf() && ppOf()(iv).part ? ' left' : '') + (iv.invNum ? ' · inv ' + iv.invNum : '')) + '</option>'; }).join('') + '</select>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;"><select id="_pnInv" style="' + C.inp + 'max-width:320px;">' + open.map(function(iv){ return '<option value="' + esc(iv.id) + '" data-left="' + leftOf(iv) + '">' + esc((iv.sub || '(no sub)') + ' · ' + money(leftOf(iv)) + (ppOf() && ppOf()(iv).part ? ' left' : '') + (iv.invNum ? ' · inv ' + iv.invNum : '') + (ppOf() && ppOf().cleared && !ppOf().cleared(iv) ? ' · not approved yet' : '')) + '</option>'; }).join('') + '</select>'
     + '<input id="_pnReason" placeholder="Reason (required)" style="' + C.inp + 'width:220px;"><input id="_pnRef" placeholder="Check # / ACH ref" style="' + C.inp + 'width:130px;">'
     + '<button data-sr="payNow" style="' + C.btnW + '">Pay now</button></div>'
     + (crs.payNowLog.length ? '<div style="font-size:11px;color:#6b7280;margin-top:8px;" data-sr-log>' + crs.payNowLog.slice(-10).reverse().map(function(x){ return esc(s(x.at).slice(0, 16).replace('T', ' ') + ' ' + x.by + ' paid ' + x.sub + ' ' + money(x.amt) + ' — ' + x.reason); }).join('<br>') + '</div>' : '')
@@ -638,6 +638,12 @@ async function srAct(a, b, body, run, crs){
   if (a === 'paid') {
     var id = b.getAttribute('data-id'), ref = s((body.querySelector('[data-srref="' + id + '"]') || {}).value), via = s((body.querySelector('[data-srvia="' + id + '"]') || {}).value) || 'check';
     if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(id)) return;   /* patch DAVIS */
+    if (ppOf() && ppOf().pay) {   /* patch BILLONCE: one place pays a bill; the bank file closes only what it paid, the retainage stays held back */
+      var sh = (run.lines.filter(function(l){ return l.id === id; })[0] || {}).amt, amt = null;
+      if (via === 'bank') { var bfs = (Array.isArray(crs.bankFiles) ? crs.bankFiles : []).filter(function(f){ return f && f.date === run.date && f.paid && f.paid[id] != null; }), nf = bfs.length ? null : W._gcMoneyReview && W._gcMoneyReview.bankFile ? W._gcMoneyReview.bankFile(run, invs()) : null; amt = bfs.length ? bfs[bfs.length - 1].paid[id] : nf && nf.paid && nf.paid[id] != null ? nf.paid[id] : null; if (nf && nf.paid && nf.paid[id] == null) { SR.msg = 'The bank file does not pay this bill. Nothing was recorded.'; SR.bad = true; return renderSubs(body); } }
+      var rp = await ppOf().pay(id, { shown: via === 'bank' ? null : sh, amount: amt, checkNo: ref, method: via, by: me(), more: { paidRun: run.date } });
+      SR.msg = !rp.ok ? rp.error : rp.left > 0.004 ? 'Paid ' + money(rp.amount) + '. ' + money(rp.left) + ' is still owed' + (ppOf()(ppOf().find(id)).retOnly ? ': the retainage stays held back.' : '.') : 'Marked paid.'; SR.bad = !rp.ok; return renderSubs(body);
+    }
     var pp = ppOf(), b0 = pp && pp.find(id), old = !pp ? '' : pp.stale(b0, (run.lines.filter(function(l){ return l.id === id; })[0] || {}).amt); if (old) { SR.msg = old; SR.bad = true; return renderSubs(body); }   /* patch PARTPAID */
     setInv(id, Object.assign(pp ? pp.close(b0, { date: today(), checkNo: ref, method: via, by: me() }) : {}, { status: 'paid', paid: true, paidDate: today(), checkNo: via === 'check' ? ref : '', payRef: ref, paidVia: via, paidBy: me(), paidRun: run.date, updatedAt: new Date().toISOString() }));
     SR.msg = 'Marked paid.'; return renderSubs(body);
@@ -648,6 +654,11 @@ async function srAct(a, b, body, run, crs){
     if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(iid)) return;   /* patch DAVIS */
     if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }
     var iv = invs().filter(function(x){ return x && x.id === iid; })[0] || {}, at = new Date().toISOString(), left = leftOf(iv);
+    if (ppOf() && ppOf().pay) {   /* patch BILLONCE */
+      var o1 = body.querySelector('#_pnInv').selectedOptions[0], rn = await ppOf().pay(iid, { shown: o1 && o1.getAttribute('data-left'), checkNo: rf, method: 'check', by: me(), anyway: true /* outside the run on purpose, with a reason */, more: { paidVia: 'pay-now', payNow: { at: at, by: me(), reason: why } } });
+      if (!rn.ok) { SR.msg = rn.error; SR.bad = true; return renderSubs(body); }
+      crsSave({ payNowLog: crs.payNowLog.concat([{ at: at, by: me(), invId: iid, sub: s(iv.sub), amt: rn.amount, reason: why, ref: rf }]) }); SR.msg = 'Paid now — logged with the reason.'; return renderSubs(body);
+    }
     var pn = ppOf(), po = body.querySelector('#_pnInv').selectedOptions[0], od = !pn ? '' : pn.stale(iv, po && po.getAttribute('data-left')); if (od) { SR.msg = od; SR.bad = true; return renderSubs(body); }   /* patch PARTPAID */
     setInv(iid, Object.assign(pn ? pn.close(iv, { date: today(), checkNo: rf, method: 'check', by: me() }) : {}, { status: 'paid', paid: true, paidDate: today(), checkNo: rf, payRef: rf, paidVia: 'pay-now', paidBy: me(), payNow: { at: at, by: me(), reason: why }, updatedAt: at }));
     crsSave({ payNowLog: crs.payNowLog.concat([{ at: at, by: me(), invId: iid, sub: s(iv.sub), amt: left, reason: why, ref: rf }]) });

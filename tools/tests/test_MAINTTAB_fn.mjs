@@ -24,7 +24,7 @@ const FN = path.join(ROOT, 'netlify/functions');
   const RD = globalThis.Date, real = RD.now();
   const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new RD(real));
   const hourC = ms => +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour12: false, hour: '2-digit' }).format(new RD(ms)) % 24;
-  const noon = [17, 18].map(h => RD.parse(day + 'T' + h + ':00:00Z')).find(ms => hourC(ms) === 12), OFF = noon - real;
+  const noon = [17, 18].map(h => RD.parse(day + 'T' + h + ':00:00Z')).find(ms => hourC(ms) === 12), OFF = Math.max(noon, RD.parse('2027-02-10T18:00:00Z')) - real;   /* NEWONLY: automatic messages start January 4, 2027: never earlier than this February day */
   function FD(...a){ if (!new.target) return new RD(FD.now()).toString(); return a.length ? new RD(...a) : new RD(FD.now()); }
   FD.prototype = RD.prototype; FD.now = () => RD.now() + OFF; FD.parse = RD.parse; FD.UTC = RD.UTC; globalThis.Date = FD;
 }
@@ -210,7 +210,7 @@ ok('service area: Bartlett / Southaven in, Nashville out; snow only Bartlett + S
 ok('every customer-facing item went to ✅ Approvals (only the signed copy the customer just signed goes at once, as before)', SENT.every(m => /grayco-cs\.com$/.test(m.to[0]) || /^Your GrayCo maintenance plan —/.test(m.subject) || AQ().some(a => a.status === 'sent' && a.to === m.to[0])), SENT.filter(m => !/grayco-cs/.test(m.to[0])).map(m => m.subject).join(' | '));
 
 console.log('9. monthly subscriptions, the commission ledger, the Handyman Day, routing, the documents');
-put('projects', PJ.concat([{ id: 'R1', name: 'Lopez Home', type: 'Residential', client: 'Rita Lopez', clientEmail: 'rita@example.test', address: '9 Elm St, Germantown, TN 38138', pm: 'Pat Pm' }, { id: 'R2', name: 'Kim Home', type: 'Residential', client: 'Joe Kim', clientEmail: 'joe@example.test', address: '3 Ash St, Bartlett, TN 38134', pm: 'Pat Pm' }]));
+put('projects', PJ.concat([{ id: 'R1', createdAt: '2027-01-20T18:00:00Z', name: 'Lopez Home', type: 'Residential', client: 'Rita Lopez', clientEmail: 'rita@example.test', address: '9 Elm St, Germantown, TN 38138', pm: 'Pat Pm' }, { id: 'R2', createdAt: '2027-01-20T18:00:00Z', name: 'Kim Home', type: 'Residential', client: 'Joe Kim', clientEmail: 'joe@example.test', address: '3 Ash St, Bartlett, TN 38134', pm: 'Pat Pm' }]));
 const P2 = id => get('projects').find(p => p.id === id);
 r = await act({ action: 'settings-set', set: { areaDays: { Germantown: 3 } } }, OFFICE);
 r = await act({ action: 'quote-many', pid: 'R1', tier: 'silver', items: [{ planId: 'home', price: 600, addOns: [{ id: 'handyman', qty: 2, tasks: ['Caulk & sealant touch-ups', 'Filter changes'], other: ['Hang a mirror'] }] }] });
@@ -233,6 +233,9 @@ const batch = AQ().filter(a => a.meta && a.meta.batch);
 ok('monthly invoices: ONE approval "Send all N subscription invoices"', batch.length === nb + 1 && batch[batch.length - 1].meta.parts.length === 2 && /Send all 2 subscription invoices/.test(batch[batch.length - 1].subject), JSON.stringify(batch.map(b => b.subject)));
 const s0 = SENT.length; const apb = await approve(batch[batch.length - 1].id);
 ok('…approved once → each customer gets their own invoice', apb.status === 200 && SENT.slice(s0).filter(m => /maintenance plan invoice/.test(m.subject)).map(m => m.to[0]).sort().join() === 'joe@example.test,rita@example.test', JSON.stringify(apb.out).slice(0, 200));
+{ const b0 = batch[batch.length - 1], s1 = SENT.length; put('gc_approval_queue', AQ().concat([Object.assign({}, b0, { id: b0.id + '_old', status: 'waiting', log: [], approvals: [], meta: Object.assign({}, b0.meta, { parts: b0.meta.parts.filter(x => x.to === 'joe@example.test') }) })])); put('projects', get('projects').map(p => { if (p.id !== 'R2') return p; const q = Object.assign({}, p); delete q.createdAt; return q; }));
+  for (const m of ['personwall', 'newcust']) { require(FN + '/_lib/' + m + '.js')._reset(); }   /* the lists are kept a minute */
+  const r2 = await approve(b0.id + '_old'); ok('…a customer without a "first added" date counts as from before January 4: held, nothing sent', SENT.length === s1 && r2.out.sent === false && /before January 4/.test(r2.out.say || ''), JSON.stringify(r2.out).slice(-300)); }
 r = await act({ action: 'contract-set', contractId: hdC.id, cost: 360 }, OFFICE);
 r = await act({ action: 'invoice-paid', contractId: hdC.id, year: '1.1' }, OFFICE);
 ok('monthly, self-performed: (102.50 − 360/12) × 50% = 36.25 credited when paid', r.status === 200 && r.out.lines.length === 1 && r.out.lines[0].amount === 36.25, JSON.stringify(r.out) + JSON.stringify(get('gc_maint').find(c => c.id === hdC.id).invoices));

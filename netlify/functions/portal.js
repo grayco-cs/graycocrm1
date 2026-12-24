@@ -4854,7 +4854,11 @@ exports.handler = async function (event) {
     return reply(200, headers, { ok: true, photos: list, expiresIn: SIGN_SECS });
   }
   if (action === 'referral') {
-    try { if ((await portalShowFor(data, p)).referral === false) return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' }); } catch (e) {}   /* patch PORTALSEE */
+    try {
+      const rk = await pdOf(data, p, row, body);
+      /* the household: only the "Refer a friend" card (portal-sign refer) — the credit, codes and membership are the customer's alone; not certain who it is → not now */
+      if ((await portalShowFor(data, p)).referral === false || rk.kind === 'team' || rk.unsure === true || !PS().referralKind(rk.kind)) return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' });   /* patch PORTALSEE + REFWHO */
+    } catch (e) { return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' }); }
   }
   if (action === 'referral') {   /* patch REF: the referral program card — join, refer a friend, the member's gift cards, use a gift card on this job */
     if (body.preview === true && s(body.op) && s(body.op) !== 'state') return reply(200, headers, { ok: false, error: 'Preview — nothing is saved.' });
@@ -4913,6 +4917,7 @@ exports.handler = async function (event) {
       view.dailyLogs = PDL().PD.logsFor(lg, p.id, names, 14); }
     if (pd.kind === PDL().baseOf(exports._core, data, p).kind) pd.a._paperOn = PDL().PD.paperSel(p).on;   /* the customer: a paper switched ON on the job shows even where the default hides its kind */
     PDL().PD.applyView(view, pd.a); view.viewer = pd.kind;
+    if (view.show && !PS().referralKind(pd.kind)) view.show.referral = false;   /* patch REFWHO */
   } catch (e) { try { PDL().PD.scrubNever(view); } catch (x) {} }
   try { view.welcome = view.viewer === 'ins' || view.viewer === 'guest' ? null : welcomeOf(data, p, row); } catch (e) { view.welcome = null; }   /* patch PORTALWELCOME: 👋 the Home welcome card — the kind is decided HERE */
   try {   /* patch PORTALKIND2 (owner 12/11): a GC / commercial customer — commercial wording on the page, and the pay apps (retainage, approve) */

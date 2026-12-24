@@ -14,7 +14,7 @@
 // marked to come out.
 
 import { polyArea, wallLength, roofMeasure, bbox, pointInPoly, fmtFtIn, parseFtIn } from './geom.js';
-import { roomStats, wallFaceArea, gableArea, wallsNotSure, roofsFromWalls, floorRead, NOT_PROVEN, floorGuess } from './takeoff.js';
+import { roomStats, wallFaceArea, gableArea, wallsNotSure, roofsFromWalls, floorRead, opensRead, NOT_PROVEN, floorGuess } from './takeoff.js';
 import { accentArea } from './accent.js';
 import { findProduct } from './catalog.js';
 import { changeList, isRemodel } from './pbsetup.js';
@@ -285,17 +285,17 @@ export function tradeTakeoff(P, catalog, opts = {}) {
 
   // ---- every trade: labor is a sub's ----
   /* patch WALLSTOP2: a plan read from a sheet that nobody checked yet: the number stays on the screen, marked; the draft gets the line without it */
-  const held = levels.filter(floorRead);
+  const held = levels.filter(floorRead), opens = levels.filter(opensRead), ofOpen = (id, l) => (id === 'doors' && l.desc !== 'Baseboard') || /^Headers over |^Doors \(paint\)/.test(l.desc);   /* patch TICKKEEP */
   const out = LIST.map(([id]) => {
     const t = T[id];
-    if (held.length) t.lines.forEach(l => { if (l.status !== 'measured') return; l.read = l.qty; l.status = 'needs-info'; l.qty = 0; l.why = NOT_PROVEN + ' · ' + l.why; });
+    if (held.length || opens.length) t.lines.forEach(l => { if (l.status !== 'measured' || (!held.length && !ofOpen(id, l))) return; l.read = l.qty; l.status = 'needs-info'; l.qty = 0; l.why = NOT_PROVEN + ' · ' + l.why; });
     t.lines.forEach(l => { if (l.status === 'measured' && !l.price) { const p = (l.pid && typeof opts.linked === 'function' && opts.linked(l.pid, l.unit)) || priceLine(l, opts.prices); if (p) l.price = p; } });
     t.measured = t.lines.filter(l => l.status === 'measured').length;
     t.needs = t.lines.filter(l => l.status === 'needs-info' && l.read == null).length; t.read = t.lines.filter(l => l.read != null).length;
     t.lines.push({ desc: `${t.name} labor`, qty: 1, unit: 'LS', status: 'sub-needed', why: 'Sub needed — labor stays with the sub; no labor price is made up' });
     return t;
   });
-  return { trades: out, remodel, heights: H, held: held.map(L => ({ id: L.id, sheet: (L.planSrc && L.planSrc.sheet) || L.name })) };
+  return { trades: out, remodel, heights: H, opens: opens.map(L => ({ id: L.id, sheet: (L.planSrc && L.planSrc.sheet) || L.name })), held: held.map(L => ({ id: L.id, sheet: (L.planSrc && L.planSrc.sheet) || L.name })) };
 }
 
 // GElecCalc's input from the plan: rooms (size and place from the drawing), devices counted inside each room, appliances placed,

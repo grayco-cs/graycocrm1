@@ -110,6 +110,7 @@ export function installTrades(app) {
     body.innerHTML = `<div class="pbe-sec">
         ${need.length ? `<div class="pbe-need"><b>Setup questions open (${need.length})</b> — they come in as “Needs info” lines, never a guess.<ul>${need.slice(0, 6).map(x => `<li>${esc(x.label)}</li>`).join('')}${need.length > 6 ? `<li>… ${need.length - 6} more</li>` : ''}</ul></div><button type="button" class="pbe-lnk" data-setup>❓ Answer the setup questions</button>` : '<div class="pbe-st ok">✓ The setup questions are answered.</div>'}
         ${r.held.length ? `<div class="pbe-need" data-held="1"><b>Not proven: measure before you use this.</b> The computer read the walls from ${esc([...new Set(r.held.map(x => x.sheet))].join(', '))}. Until a person checked them the draft gets these lines without an amount.</div><button type="button" class="pbe-lnk" data-okwalls>✓ I checked the walls against the sheet</button>` : ''}
+        ${r.opens.length ? `<div class="pbe-need" data-opens="1"><b>Doors and windows: count them before you use this.</b> The computer read them from ${esc([...new Set(r.opens.map(x => x.sheet))].join(', '))}.</div><button type="button" class="pbe-lnk" data-okopens>✓ I counted the doors and windows</button>` : ''}
         ${!hasRoom ? '<div class="pbe-st warn">No rooms drawn yet: floors, paint and ceilings need rooms (R).</div>' : ''}
       </div>
       <div class="pbe-sec" data-trades>${r.trades.map(t => `<details class="pbt-tr" data-tr="${t.id}"><summary><input type="checkbox" data-pick="${t.id}" ${pick[t.id] ? 'checked' : ''} aria-label="Send ${esc(t.name)}"><span>${esc(t.name)}</span><span class="n">${t.measured ? t.measured + ' measured' : t.read ? t.read + ' not proven' : 'nothing drawn yet'}${t.needs ? ' · ' + t.needs + ' needs info' : ''}</span></summary>
@@ -120,6 +121,7 @@ export function installTrades(app) {
     body.onclick = e => {
       if (e.target.closest('[data-pick]')) return;
       if (e.target.closest('[data-setup]')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); if (app.easy && app.easy.openSetup) app.easy.openSetup({ then: () => T.open() }); return; }
+      if (e.target.closest('[data-okopens]')) { app.okOpens(r.opens.map(x => x.id)); paint(body); return; }
       if (e.target.closest('[data-okwalls]')) { app.okWalls(r.held.map(x => x.id), 'Walls checked against the sheet'); paint(body); return; }
       if (e.target.closest('[data-send]')) { if (app.hasJob && !app.hasJob.need('send the estimate')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); return; } send(body); }   /* patch PLANHASJOB */
     };

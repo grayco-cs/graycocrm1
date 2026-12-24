@@ -16,7 +16,7 @@ function portal(data, p, ident, members, lang){
   return G.forLogin(p, custs(data), isMe, m, { lang: lang });
 }
 /* the portal team rows of this job's customer (read only; [] on any error) */
-async function members(data, p){
-  try { const TM = require('./portalteam.js'); const keys = TM.custKeys(p, TM.custOf(p, custs(data))); return keys.length ? await TM.ofCompany(keys) : []; } catch (e) { return []; }
+async function members(data, p, strict){   /* strict: say so (throw) when the list could not be read */
+  try { const TM = require('./portalteam.js'); const keys = TM.custKeys(p, TM.custOf(p, custs(data))); return keys.length ? await TM.ofCompany(keys) : []; } catch (e) { if (strict) throw e; return []; }
 }
 module.exports = Object.assign(function(o, opt){ return G(o, opt); }, { G: G, greet: greet, label: label, portal: portal, members: members, hmac: hmac, hi: G.hi, who: G.who, firstWord: G.firstWord });
