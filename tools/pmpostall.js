@@ -32,7 +32,7 @@ function isApm(r){
   try { if (W._gcApmRole && r && W._gcApmRole(r)) return true; } catch (e) {}
   return /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\b|project\s*manager)/i.test(r);
 }
-function isSuperTxt(r){ return /^(superintendent|field supervisor)$/i.test(r) || (/super/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
+function isSuperTxt(r){ return /^(superintendent|field supervisor)$/i.test(r) || (/super|\bsupt\b/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
 function adminish(r){ return /admin|owner|office|book|account/i.test(r); }
 function apmNow(){ var r = roleTxt(); if (isApm(r)) return true; try { return !!(W._gcIAmApm && W._gcIAmApm() && !(W._gcVAS && W._gcVAS.active())); } catch (e) { return false; } }
 /* APM / super: no customer-side money, no customer portal */

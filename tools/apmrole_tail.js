@@ -14,7 +14,7 @@
 var W = window;
 if (W.__GC_PATCH_APMROLE__) return; W.__GC_PATCH_APMROLE__ = true;
 var LABEL = 'Assistant Project Manager', SHORT = 'APM';
-var RE = /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)/i;
+var RE = /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/i;
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }

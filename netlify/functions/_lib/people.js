@@ -36,7 +36,7 @@ function isActive(u){
 }
 function roleText(u){ return [u && u.role, u && u.profile, u && u.title, u && u.jobTitle, u && u.position].map(low).join(' | '); }
 /* an APM (Assistant PM / Assistant Project Manager / profile "apm") */
-function isApm(u){ const t = roleText(u); return /assistant\s*(project\s*manager|pm)/.test(t) || /(^|[^a-z])apm([^a-z]|$)/.test(t); }
+function isApm(u){ const t = roleText(u); return /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/.test(t); }   /* patch APMSPELL: any spelling */
 /* a PM by role / profile / title (Project Manager, PM, the RP profile "pm") — not an APM */
 function isPm(u){ if (!u || isApm(u)) return false; const t = roleText(u); return /project\s*manager/.test(t) || /(^|[^a-z])pm([^a-z]|$)/.test(t); }
 /* a Superintendent (the RP profile "superintendent", Field Supervisor, Super) */
