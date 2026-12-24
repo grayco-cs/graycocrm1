@@ -6,9 +6,12 @@
 //   The pieces are one set only when each has the fingerprint the page wrote into the manifest (sig; index.html _gcChunkSig, the same rule here), or,
 //   for a manifest without fingerprints, when the manifest is the same before and after and no piece is newer than it (the manifest is always written last):
 //   a right count alone may be two saves mixed.
+//   That is refused only while something moves. A manifest can also stay behind its pieces for good: a computer whose clock runs ahead, a page left open since
+//   before the fingerprints, a server job that changed one record in its piece. Refusing for ever would stop the claims mail and every job that needs the list
+//   until the next save. So when no row was written in the last few minutes, the count is right and no record is there twice, the list is taken (and logged).
 //   keysOf(key)     → the names of every row that may hold the list (for a search over the raw rows)
 'use strict';
-const D = { wait: ms => new Promise(r => setTimeout(r, ms)) };
+const D = { wait: ms => new Promise(r => setTimeout(r, ms)), now: () => Date.now() }, QUIET = 5 * 60e3;
 const URL0 = 'https://ieeonhpfahmwwecizdut.supabase.co', s = v => v == null ? '' : String(v), arr = v => Array.isArray(v) ? v : [];
 /* the page's _gcChunkSig, word for word in what it computes (test_CLAIMSMAIL_fn.mjs compares both) */
 function h32(x){ let h = 2166136261; for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
@@ -19,11 +22,15 @@ async function row(key, f){
   if (!r.ok) throw new Error(key + ': read ' + r.status); const rows = await r.json(); if (!Array.isArray(rows)) throw new Error(key + ': no rows');
   let v = rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return { is: !!rows[0], v, at: rows[0] ? s(rows[0].updated_at) : '' };
 }
+/* a stamp far ahead is a wrong clock, not a save of this moment */
+function still(ats){ const n = D.now(); return ats.every(a => { const t = Date.parse(a); return !isFinite(t) || Math.abs(n - t) >= QUIET; }); }
+function twice(l){ const o = new Set(); return l.some(x => { const id = s(x && x.id); if (!id) return false; if (o.has(id)) return true; o.add(id); return false; }); }
 async function list(key, f){
   for (let t = 0; ; t++) {
     try { const one = await row(key, f), man = await row(key + '__manifest', f), m = man.v; if (!(m && m.chunked && +m.count > 0 && (!one.is || man.at >= one.at))) return arr(one.v);
-      const out = []; for (let i = 0; i < Math.min(+m.count, 200); i++) { const p = await row(key + '__chunk' + i, f); if (!Array.isArray(p.v)) throw new Error(key + ': a piece is missing'); if (Array.isArray(m.sig) && m.sig[i] !== sig(p.v)) throw new Error(key + ': a piece is of another save'); if (!Array.isArray(m.sig) && p.at > man.at) throw new Error(key + ': a save is under way'); p.v.forEach(x => out.push(x)); }
-      if (typeof m.total === 'number' && m.total !== out.length) throw new Error(key + ': the pieces are not one set'); if (!Array.isArray(m.sig) && (await row(key + '__manifest', f)).at !== man.at) throw new Error(key + ': it was saved just now'); return out; }
+      const out = [], ats = [man.at]; let why = ''; for (let i = 0; i < Math.min(+m.count, 200); i++) { const p = await row(key + '__chunk' + i, f); if (!Array.isArray(p.v)) throw new Error(key + ': a piece is missing'); if (Array.isArray(m.sig) && m.sig[i] !== sig(p.v)) why = 'a piece is of another save'; if (!Array.isArray(m.sig) && p.at > man.at) why = 'a save is under way'; ats.push(p.at); p.v.forEach(x => out.push(x)); }
+      if (typeof m.total === 'number' && m.total !== out.length) throw new Error(key + ': the pieces are not one set'); if (why) { if (!still(ats) || twice(out)) throw new Error(key + ': ' + why); console.warn('[kvpieces] ' + key + ': ' + why + ', but nothing has moved for minutes and the count is right: taken'); }
+      if ((why || !Array.isArray(m.sig)) && (await row(key + '__manifest', f)).at !== man.at) throw new Error(key + ': it was saved just now'); return out; }
     catch (e) { if (t >= 2) throw e; await D.wait(500 * (t + 1)); }
   }
 }
