@@ -146,11 +146,19 @@ function coLinkOf(inv, cos){
 }
 function coPct(c){ if (!c) return 0; var v = [c.progress, c.pct, c.percentComplete, c.pctComplete, c.complete].filter(function(x){ return x != null && x !== ''; })[0]; return num(v); }
 /* → null (not a CO invoice, or already billed) | { waiting, done, how, coId, label, reason, until } */
+/* the customer's already: money came in on it, it is void, or after the wait mark a person sent it or showed it on purpose. Never pulled back (patch COLOCK2, 12/24) */
+function coOut(inv){
+  if (/^(paid|partial|void|voided|deleted|cancel+ed)$/.test(low(inv.status)) || inv.paid === true || (Array.isArray(inv.onlinePays) && inv.onlinePays.length) || num(inv.paidAmt || inv.amtPaid || inv.amountPaid || inv.partialPaid) > 0) return true;
+  if (arr(inv.payments).some(function(x){ return x && !/void|revers/i.test(s(x.status)) && num(x.amount != null ? x.amount : x.amt) > 0; })) return true;
+  var at = Date.parse(s(inv.coWait && inv.coWait.at)); return [inv.shownAt, inv.sentAt, inv.emailedAt, inv.sentToCustomerAt].some(function(x){ var t = Date.parse(s(x)); return isFinite(t) && isFinite(at) && t > at; });
+}
+/* the wait mark is on it and the work is not done: not the customer's yet, whatever the status says */
+function coWaitOpen(inv, cos, now){ if (!inv || !inv.coWait || coOut(inv) || (inv.coWorkDone && typeof inv.coWorkDone === 'object')) return false; var cw = coWorkState(inv, cos, now); return !cw || !!cw.waiting; }
 function coWorkState(inv, cos, now){
   var lk = coLinkOf(inv, cos); if (!lk) return null;
   now = isFinite(now) ? +now : Date.now();
-  var st = low(inv.status);
-  if (!inv.coWait && (/paid|partial|void|deleted|cancel/.test(st) || arr(inv.payments).length || num(inv.paidAmt || inv.amtPaid) > 0 || inv.qbId || inv.qbKey || s(inv.sentAt || inv.emailedAt || inv.sentToCustomerAt))) return null;   /* already out the door: a record, never pulled back */
+  var st = low(inv.status); if (inv.coWait && coOut(inv)) return null;
+  if (!inv.coWait && (coOut(inv) || s(inv.shownAt) || /paid|partial|void|deleted|cancel/.test(st) || arr(inv.payments).length || num(inv.paidAmt || inv.amtPaid) > 0 || inv.qbId || inv.qbKey || s(inv.sentAt || inv.emailedAt || inv.sentToCustomerAt))) return null;   /* already out the door: a record, never pulled back */
   var co = lk.co, label = 'CO' + (lk.n ? '-' + (lk.n < 10 ? '0' : '') + lk.n : '') + (co && s(co.desc || co.title) ? ' “' + s(co.desc || co.title).slice(0, 60) + '”' : '');
   var mk = (co && (co.workDone && typeof co.workDone === 'object' ? co.workDone : (co.workDoneAt ? { at: co.workDoneAt, by: s(co.workDoneBy) } : null))) || (inv.coWorkDone && typeof inv.coWorkDone === 'object' ? inv.coWorkDone : null);
   if (mk) return { waiting: false, done: true, how: 'marked', by: s(mk.by), at: s(mk.at), coId: lk.coId, label: label };
@@ -246,7 +254,7 @@ function madeBy(rec, item, ctx){
 }
 
 var API = { parseDay: parseDay, dayLabel: dayLabel, scan: scan, holdOf: holdOf, holdFor: holdFor, sourcesFor: sourcesFor, madeBy: madeBy, recLine: recLine, cardLine: cardLine,
-  AUTO_NAMES: AUTO_NAMES, WHERE_OF: WHERE_OF, cday: cday, coLinkOf: coLinkOf, coWorkState: coWorkState, coGraceUntil: coGraceUntil, coWaitHold: coWaitHold };
+  AUTO_NAMES: AUTO_NAMES, WHERE_OF: WHERE_OF, cday: cday, coLinkOf: coLinkOf, coWorkState: coWorkState, coOut: coOut, coWaitOpen: coWaitOpen, coGraceUntil: coGraceUntil, coWaitHold: coWaitHold };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else root.GCCardSrc = API;
 })(typeof window !== 'undefined' ? window : this);

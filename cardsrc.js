@@ -226,8 +226,8 @@ function coWaitKey(k){
 }
 function patchInv(id, f){ if (typeof W._setInvoices !== 'function') return false; W._setInvoices(function(l){ return arr(l).map(function(x){ return x && s(x.id) === s(id) ? f(Object.assign({}, x)) : x; }); }); return true; }
 /* the wait is over: the status it had before. The cloud's waiting copy can come back after that with the status already right again (a person's
-   decision stays) but without coWaitWas: then it keeps the status it has; 'pending' hid a sent invoice from the customer (patch COWAIT, 12/24) */
-function released(x){ var o = x, st = s(o.status); o.status = s(o.coWaitWas) || (st && !/^draft$/i.test(st) ? st : 'pending'); o.coWaitReleasedAt = new Date().toISOString(); delete o.coWait; delete o.coWaitWas; return o; }
+   decision stays; paid, part-paid, void, sent stay) but without coWaitWas: then it keeps the status it has; 'pending' hid a sent invoice from the customer (patch COWAIT, 12/24) */
+function released(x){ var o = x, st = s(o.status); if (/^(|draft|pending)$/i.test(st)) o.status = s(o.coWaitWas) || st.replace(/^draft$/i, '') || 'pending'; o.coWaitReleasedAt = new Date().toISOString(); delete o.coWait; delete o.coWaitWas; return o; }
 /* "✅ CO work done" — on a card (key) or a change order (co:<id>): the CO is marked done, its invoice comes out of draft and gets its
    normal e-mail approval card (nothing is sent: Approve & send is still a person's tap) */
 /* patch COWAIT: the tap is a person's save: newer than every waiting copy, so that copy can't come back */
@@ -254,6 +254,10 @@ function coDone(key){
 /* a change order's invoice made (or found) before its work is done → a draft (status kept in coWaitWas, so it comes back as it was);
    work done (a tap, or 100 % + the grace) → out of draft. Local data only — no cloud reads. */
 var REP = { drafted: [], released: [] };
+/* put on draft, with the time of it: the copy that is still in the cloud as "sent" had the same time and took the status back at the next sync (12/24) */
+function drafted(x, at){ var o = Object.assign({}, x); o.coWaitWas = s(x.status) || 'pending'; o.status = 'draft'; o.coWait = { at: at, why: 'change order work not done yet' }; return newer(o, at); }
+/* the wait mark is on it but the older status came back with an older time: no person did that (somebody who changes the status saves it later than the mark) */
+function undone(x){ var st = s(x.status); return !!(x.coWait && st && !/^draft$/i.test(st) && st === s(x.coWaitWas) && !(s(x.updatedAt) > s(x.coWait.at))); }
 function repair(){
   try {
     if (typeof W._setInvoices !== 'function') return;
@@ -261,13 +265,13 @@ function repair(){
     invList().forEach(function(iv){
       if (!iv || !iv.id) return;
       var cw = CS.coWorkState(iv, L, now);
-      if (cw && cw.waiting && !iv.coWait && !/^draft$/i.test(s(iv.status))) dr.push(s(iv.id));
+      if (cw && cw.waiting && (!iv.coWait || undone(iv)) && !/^draft$/i.test(s(iv.status))) dr.push(s(iv.id));
       else if (iv.coWait && !(cw && cw.waiting)) rl.push(s(iv.id));
     });
     if (!dr.length && !rl.length) return;
     W._setInvoices(function(l){ return arr(l).map(function(x){
       if (!x) return x; var id = s(x.id);
-      if (dr.indexOf(id) >= 0 && !x.coWait) { var o = Object.assign({}, x); o.coWaitWas = s(x.status) || 'pending'; o.status = 'draft'; o.coWait = { at: new Date().toISOString(), why: 'change order work not done yet' }; return o; }
+      if (dr.indexOf(id) >= 0 && (!x.coWait || undone(x))) return drafted(x, new Date().toISOString());
       if (rl.indexOf(id) >= 0 && x.coWait) return released(Object.assign({}, x));
       return x; }); });
     REP.drafted = REP.drafted.concat(dr).slice(-50); REP.released = REP.released.concat(rl).slice(-50);
