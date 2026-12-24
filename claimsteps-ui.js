@@ -3,7 +3,7 @@
    · on a claim: the steps on the left (a computer) or folded under the next step (a phone), one next button, at most six tabs and "More";
    · on the Insurance page: "Do these today", one line per claim;
    · for a claim from a program with its own system: the note, written from the finished steps, to copy.
-   The rules are in claimsteps-core.js. Every button runs an action the claims app already has; nothing is sent from here. No timers.
+   The rules are in claimsteps-core.js. Every button runs an action the claims app already has; nothing is sent from here. No repeating timers.
    ========================================================================== */
 (function(W, D){
 'use strict';
@@ -151,6 +151,15 @@ function wire(){
     var r = of(c), x = K.note(r.f, r, s((c.steps || {}).notedAt), md), to = jobMail(c); if (!x || !to) return;
     if (!G().ext.enqueue(c, 'note', 'PN' + Date.now().toString(36), x, null, { manual: true, selfApprove: true, only: ['email'], what: 'note for ' + program(c), item: { to: to } }).length) { A.S.err = 'It could not be prepared: e-mail is off in Settings. Copy the note instead.'; return A.render(true); }
     return X.cstposted(A, 'mail', t, ev, c);
+  };
+  /* the material of one estimate, to print or save as PDF: no prices, net quantities */
+  X.cstmats = function(A, v, t, ev, c){
+    var e = live(c.estimates).filter(function(y){ return y.id === v; })[0], l = K.materials(e && e.lines), cat = '', p = proj(c.projectId) || {}; if (!l.length) { A.toast('No material lines in this estimate.', 4000); return; }
+    var h = '<!doctype html><html><head><meta charset="utf-8"><title>Materials list</title><style>body{font:13px Arial,sans-serif;color:#1b1640;margin:28px}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 6px;border-bottom:2px solid #F2A51A;padding-bottom:3px}table{width:100%;border-collapse:collapse}td,th{padding:5px 6px;border-bottom:1px solid #e5e5ee;text-align:left}.q{text-align:right;white-space:nowrap}.m{color:#555}</style></head><body>' + (W._gcDocHeader ? W._gcDocHeader({}) : '') + '<h1>Materials list</h1><div class="m">' + esc([s(p.name) || s(c.insured), s(c.address) || s(p.address)].filter(Boolean).join(' · ')) + '</div>';
+    l.forEach(function(x){ if (x.cat !== cat) { h += (cat ? '</table>' : '') + '<h2>' + esc(x.cat) + '</h2><table><tr><th>Item</th><th>Rooms</th><th class="q">Quantity</th></tr>'; cat = x.cat; } h += '<tr><td>' + esc(x.desc) + ' <span class="m">' + esc(x.code) + '</span></td><td>' + esc(x.rooms.join(', ')) + '</td><td class="q">' + esc(x.qty) + ' ' + esc(x.unit) + '</td></tr>'; });
+    h += '</table><p class="m">Quantities as in the insurance estimate, version ' + esc(e.version) + '. Waste is not added. Check them before ordering.</p></body></html>';
+    var w = W.open('', '_blank'); if (!w) { A.S.err = 'The browser blocked the new window. Allow it for this page and tap again.'; return A.render(true); }
+    w.document.write(W._gcBrandPrintHtml ? W._gcBrandPrintHtml(h) : h); w.document.close(); W.setTimeout(function(){ try { w.focus(); w.print(); } catch (x) {} }, 400);
   };
   X.cstposted = function(A, v, t, ev, c){ return done(A, G().update(c.id, function(x){ x.steps = Object.assign({}, x.steps || {}, { notedAt: iso(), notedBy: me() }); }).then(function(){ return G().note(c.id, (v === 'mail' ? 'Note e-mailed to the job address of ' : 'Note posted in ') + program(c) + '.', { internal: true }); }), v === 'mail' ? 'Prepared' : 'Marked as posted'); };
   return true;

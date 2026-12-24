@@ -93,6 +93,19 @@ function build(f, man){
 var AFTER = { dry: ['contact'], est: ['inspect'], appr: ['est'], build: ['appr', 'auth'], coc: ['build', 'dry'], final: ['coc', 'appr'], paid: ['final'] };
 function ready(k, out){ return arr(AFTER[k]).every(function(q){ var x = out.filter(function(o){ return o.k === q; })[0]; return !x || x.state !== 'open'; }); }
 
+/* what the approved lines need as material: the same item of all rooms together, quantities exactly as in the estimate; labor, cleaning, tear-out and equipment lines are no material. No prices leave here */
+var NOMAT = /^(LBR|LAB|CLN|DMO|WTR|HMR|FEE|PRM|EQU|EQP|MLD|TMP|CON|USR)$/, NOLINE = /\b(labou?r|hourly|per hour|minimum charge|clean(ing)?|deodori[sz]e|tear[\s-]?out|demolition|haul|debris|dumpster|permit|inspection|supervis\w*|monitor\w*|equipment|air mover|dehumidifier|content manipulation|detach (&|and) reset|mask|protect)\b/i;
+function materials(lines){
+  var by = {}, out = [];
+  (Array.isArray(lines) ? lines : []).forEach(function(l){
+    if (!l || l.deleted) return; var d = s(l.desc), a = s(l.act).toUpperCase(), cat = s(l.cat).toUpperCase(), u = s(l.unit).toUpperCase(), q = parseFloat(l.qty);
+    if (!d || !(q > 0) || NOMAT.test(cat) || /^(HR|DA|MO|WK|LS)$/.test(u) || /^[-MI]$/.test(a) || NOLINE.test(d) || /^(remove|demo|refinish)\b/i.test(d)) return;
+    d = d.replace(/^(R\s*&\s*R|remove (and|&) replace|replace|install)\s*:?\s+/i, '').replace(/\$\s?[\d,.]+/g, '').trim(); var k = [cat, s(l.sel).toUpperCase(), d.toLowerCase(), u].join('|'), x = by[k], room = s(l.room) || 'General';
+    if (!x) { x = by[k] = { cat: cat || 'Other', code: [cat, s(l.sel)].filter(Boolean).join(' '), desc: d.charAt(0).toUpperCase() + d.slice(1), unit: u, qty: 0, rooms: [] }; out.push(x); }
+    x.qty = Math.round((x.qty + q) * 100) / 100; if (x.rooms.indexOf(room) < 0) x.rooms.push(room);
+  });
+  return out.sort(function(a, b){ return a.cat < b.cat ? -1 : a.cat > b.cat ? 1 : 0; });
+}
 /* the claim's status follows the proof, forward only. The final invoice, the released depreciation and closing stay a person's tap. */
 function follow(f){
   var j = PH.indexOf(f.phase), to = '';
@@ -104,6 +117,6 @@ function note(f, r, since, day){
   var l = r.steps.filter(function(o){ return o.state === 'done' && o.at && (!since || s(o.at) > s(since)); }).map(function(o){ return day(o.at) + ': ' + o.l + (o.why && !/^(Called|Signed|Sent|Closed)$/.test(o.why) ? ' (' + o.why + ')' : '') + '.'; });
   if (!l.length) return ''; if (r.cur) l.push('Next: ' + r.cur.l + '.'); return l.join('\n');
 }
-var API = { STEPS: STEPS.map(function(x){ return { k: x.k, l: x.l }; }), KEYS: KEYS, PHASES: PH, build: build, follow: follow, note: note };
+var API = { materials: materials, STEPS: STEPS.map(function(x){ return { k: x.k, l: x.l }; }), KEYS: KEYS, PHASES: PH, build: build, follow: follow, note: note };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; root._gcClaimStepsCore = API;
 })(typeof window !== 'undefined' ? window : globalThis);

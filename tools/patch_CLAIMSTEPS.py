@@ -46,5 +46,6 @@ once("""window._gcClaims = {
 once("""var x = c.ins4 || {}, l = [s(x.adjLast), phaseAt(c, 'Submitted to carrier')]""", """var x = c.ins4 || {}, l = [s(x.adjLast), G().mailTouch ? G().mailTouch(c) : '', phaseAt(c, 'Submitted to carrier')]""", 'last contact')
 once("""  if (x.waitAdj && x.waitAdj.since && daysBetween(x.waitAdj.since) * 24 >= C.waitHours) add(""", """  if (x.waitAdj && x.waitAdj.since && !(G().mailTouch && G().mailTouch(c, 'in') > s(x.waitAdj.since)) && daysBetween(x.waitAdj.since) * 24 >= C.waitHours) add(""", 'waiting for him')
 once("""<script src="claimbox-ui.js" defer></script>""", """<script src="claimbox-ui.js" defer></script><script src="claimsteps-core.js" defer></script><script src="claimsteps-ui.js" defer></script>""", 'the script tag')
+once("""data-v="' + esc(e.id) + '">📋 Make a scope (no prices)</button>""", """data-v="' + esc(e.id) + '">📋 Make a scope (no prices)</button>' + (W._gcClaimSteps ? '<button class="gcbb-btn sm" data-a="cstmats" data-v="' + esc(e.id) + '">Materials list</button>' : '') + '""", 'the materials button')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t)
 print('CLAIMSTEPS patched (%d)' % n if n else 'CLAIMSTEPS already patched')
