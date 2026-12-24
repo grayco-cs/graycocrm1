@@ -185,7 +185,7 @@ async function refuseSend(){
    A time-sensitive card (an appointment notice, the 1-hour reminder) carries its deadline (meta.expiresAt): not approved by then
    → it expires and is never sent late. From the January end on everything runs as designed; a card made in January never goes
    by itself (autoappr.js: meta.january → a person). ── */
-const JANUARY_END = '2027-02-01';
+const JANUARY_END = require('../../../acctans-core.js').send.FROM;   /* patch INVRULE: the one date (2027-02-01) */
 function januaryEndOf(st){ const c = obj(obj(st).cutoff), d = s(c.januaryEnd); return /^\d{4}-\d{2}-\d{2}$/.test(d) && midnightUtc(d) ? d : JANUARY_END; }
 function januaryEndMs(){ return cutCache.janMs || Date.parse(midnightUtc(cutCache.janDate || JANUARY_END)); }
 function januaryEndDay(){ return cutCache.janDate || JANUARY_END; }

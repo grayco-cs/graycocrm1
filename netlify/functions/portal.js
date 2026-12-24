@@ -135,8 +135,9 @@ const STAGES = ['Lead', 'Contacted', 'Appointment booked', 'Estimate sent', 'Con
 const REVIEW_URL = 'https://share.google/quDuhdlL0ckxPLLY3';
 const FACEBOOK_URL = 'https://www.facebook.com/p/GrayCo-Construction-Services-LLC-100092932745320/';
 const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimates', 'projectDocs', 'users',
-                 'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_tombstones' /* patch DELCASCADE */, 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
+                 'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_tombstones' /* patch DELCASCADE */, 'gc_tombstones_cleared' /* patch INVRULE: brought back */, 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
                  'gc_app_news',   /* patch APPNEWS: news and offers on every customer's portal */
+                 'gc_inv_sent',   /* patch INVRULE: an invoice a person just sent, until that computer's own save is in the list (_lib/invsend.js late) */
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
                  'gc_doc_categories',   /* patch PORTALFIX3: the company's own document categories (customer-visible ones are portal sections) */
                  'gc_senior_pm', 'gc_team_settings',   /* patch PMG: the Senior PM, "APMs may approve" (Admin → Employees) */
@@ -232,6 +233,7 @@ async function crmData(force){
   if (!force && kvCache && Date.now() - kvCache.at < KV_TTL) return kvCache.data;
   const data = await kvRead(KV_KEYS);
   try { const sv = await kvRead(['subs', 'vendors']); SUBN = DSC().subNameList(sv); } catch (e) {}   /* patch SCOPERULE: only the names are kept */
+  { const IS0 = require('./_lib/invsend.js'); IS0.dropDeleted(data); IS0.late(data); }   /* patch INVRULE: a deleted invoice is not the customer's; one just sent shows as it was sent */
   kvCache = { at: Date.now(), data: data };
   return data;
 }
@@ -2168,7 +2170,10 @@ async function queueInvoiceMail(invId, who, opts){
   }
   if (!isCustomerInvoice(r)) return { status: 400, out: { ok: false, notReady: true, error: 'A draft (or an invoice still in review) is not e-mailed.' } };
   try { await GL().loadCutoff(); } catch (e) {}
-  if (GL().isOld(invSourceAt(r))) return { status: 200, out: { ok: true, queued: false, beforeGoLive: true, error: 'This invoice is dated before the go-live cutoff — it is never e-mailed automatically (it is in the customer portal).' } };   /* patch GOLIVE2 */
+  if (!opts.press && !require('./_lib/invsend.js').rule().press(r) && GL().isOld(invSourceAt(r))) return { status: 200, out: { ok: true, queued: false, beforeGoLive: true, error: 'This invoice is dated before the go-live cutoff — it is never e-mailed automatically (it is in the customer portal).' } };   /* patch GOLIVE2 */
+  /* patch INVRULE (owner 12/24): a person's own Send (stamped on the invoice) needs no card; one a person already sent another way gets none either */
+  const IS = require('./_lib/invsend.js'), SR = IS.rule(), pressed = opts.press || await IS.pressOf(r, p, data, { pmOf: pmOf, kvListRead: kvListRead, AQ_KEY: AQ_KEY });
+  if (!pressed && SR.byHand(r)) return { status: 200, out: { ok: true, queued: false, byHand: true, error: 'A person already sent this one.' } };
   const qid = 'appr_inv_' + s(r.id);
   const cur = await kvListRead(AQ_KEY);
   if (cur && cur.list.some(function(x){ return s(x.id) === qid || (x.status !== 'rejected' && s((x.meta || {}).invoiceId) === s(r.id)); })) {
@@ -2182,9 +2187,9 @@ async function queueInvoiceMail(invId, who, opts){
     if (!rr || !/^(portal|text)$/.test(rr.route)) return { status: 200, out: { ok: false, noEmail: true, error: 'No customer e-mail on this job.' } };
   }
   const f = invCardParts(data, p, r, to), title = f.title;
-  const q = await queueApproval({ id: qid, kind: 'invoice', pid: s(p.id), jobName: p.name, pm: pmOf(data, p), to: to, title: title,
+  const q = await queueApproval({ clickBy: pressed ? { name: pressed.by, email: pressed.email } : undefined, id: qid, kind: 'invoice', pid: s(p.id), jobName: p.name, pm: pmOf(data, p), to: to, title: title,
     subject: f.subject, html: f.html, attachments: [{ name: 'Invoice ' + f.meta.invoiceNumber + ' (the CRM\u2019s invoice — opens in any browser, Download PDF inside)', kind: 'pdf', invoiceId: s(r.id) }],   /* patch CUSTPORTAL */
-    meta: Object.assign({ by: who && who.email || 'server' }, f.meta),
+    meta: Object.assign({}, f.meta, { by: pressed ? pressed.email : who && who.email || 'server', goesAlone: !pressed && SR.goesAlone(r) || undefined }, pressed ? { sourceAt: pressed.at } : {}),
     madeBy: { kind: 'automation', name: 'Invoice e-mail queueing', auto: 'invoice_email_queue' } });
   return { status: q ? 200 : 502, out: { ok: !!q, id: qid, queued: !!q, title: title } };
 }
@@ -2430,6 +2435,7 @@ async function queueApproval(o){
   if (o && AM().isMoneyKind(o.kind) && o.channel !== 'sms' && !(reachR && /^(portal|text)$/.test(reachR.route)) && (o.pid || (o.meta && o.meta.customer))) {   /* patch APEMAILS */
     try { const d = await crmData(false), jp = o.pid ? findProject(d, o.pid) : null, cu = jp ? null : AM().custOf(d, null, o.meta && o.meta.customer); if (jp || cu) o = AM().addressItem(d, jp, o, cu); } catch (e) {}
   }
+  if (o && s(o.kind) === 'draw_draft') { const dr = o.meta && o.meta.apply && o.meta.apply.data && o.meta.apply.data.invoice; if (dr && require('./_lib/invsend.js').rule().goesAlone(dr)) o = Object.assign({}, o, { meta: Object.assign({}, o.meta, { goesAlone: true }) }); }   /* patch INVRULE: from Feb 1 the invoice behind it is made and sent by itself */
   const now = new Date().toISOString();
   const steps = Array.isArray(o.steps) && o.steps.length && o.steps.every(function(x){ return x === 'admin'; }) ? ['admin'] : stepsFor(o.kind, o.pm);   /* patch WELCOMEAPPR: a card that is an admin's only */
   const item = { id: s(o.id), kind: o.kind, title: s(o.title), jobId: s(o.pid), jobName: s(o.jobName), pm: o.pm ? o.pm.name : '', pmEmail: o.pm ? o.pm.email : '', channel: o.channel || 'email',
@@ -2573,9 +2579,20 @@ async function aqSendHold(item, now){
   const bx = await CQ().massBox(function(){ const go = function(){ return P.trackSkips(function(){ return aqSend(item, now); }); }; return item && (item.autoApproved || item.trustAuto) ? go() : CQ().byPerson(go); });
   const r = bx.result, sent = r.result || { ok: false, error: 'No answer.' };
   if (bx.held && sent.ok) sent.note = 'Not out yet: the same message was going to many people — it waits on the ✋ card in ✅ Approvals.';
+  /* patch INVRULE: stopped by the daily limit of automatic messages per person (mailguard.js): not sent. It keeps its place and goes the next day; never "sent", no failed card */
+  const cap = r.skipped.some(function(w){ return /daily limit/i.test(s(w)); });
+  if (cap && (sent.posted || sent.portalOnly)) return Object.assign({}, sent, { pauseNote: 'Posted in the portal; no message went out (daily limit of automatic messages).' });
+  if (cap) return { ok: false, capped: true, retryAt: capNext(Date.now()), error: CAP_SAY };
   if (!sent.ok || !r.skipped.length) return sent;
   if (sent.posted || sent.portalOnly) return Object.assign({}, sent, { pauseNote: 'Posted in the portal; its ' + r.skipped.join(' / ') + ' was not sent (data-entry mode).' });
   return { ok: false, pauseHeld: true, skipped: r.skipped, error: PAUSE_HELD_SAY, seen: await HC().snapNow(item) };
+}
+const CAP_SAY = 'Not sent yet: this customer already got the most automatic messages for one day. It goes tomorrow.';
+/* the next day, 9 AM Memphis time */
+function capNext(nowMs){ const d = new Date(new Date(nowMs + 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) + 'T15:00:00Z'), h = +d.toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' }); return new Date(d.getTime() + (9 - h) * 3600000).toISOString(); }
+function capHoldOn(x, me, at, sent){
+  x.status = 'scheduled'; x.releaseAt = s(sent.retryAt); x.scheduledAt = s(x.scheduledAt) || at; x.scheduledBy = s(me && me.by) || s(x.scheduledBy) || 'GrayCo'; if (me && !x.scheduledMe) x.scheduledMe = me; x.lastError = ''; x.updatedAt = at;
+  if (!x.cappedAt) x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: CAP_SAY }]).slice(-30); x.cappedAt = at;
 }
 function pauseHoldOn(x, me, at, seen){
   if (seen && (me || !x.seen)) x.seen = seen;   /* HELDCHECK: what was approved */
@@ -3014,6 +3031,7 @@ async function approvalAction(body, who){
     const itemsA = arr(ra.result);
     return { status: 200, out: { ok: true, sent: false, archived: op === 'archive', items: itemsA, item: itemsA.length === 1 ? itemsA[0] : undefined, skipped: bad } };
   }
+  if (op === 'invsend') return require('./_lib/invsend.js').send(body, who, { admin: admin, office: admin ? false : await isOffice(who), crmData: crmData, listOf: listOf, invoiceAndJob: invoiceAndJob, pmOf: pmOf, coWaitOf: coWaitOf, holdForItem: holdForItem, holdSay: holdSay, jaAllows: jaAllows, buildView: buildView, kvListRead: kvListRead, kvListUpdate: kvListUpdate, AQ_KEY: AQ_KEY, queueInvoiceMail: queueInvoiceMail, autoSendOne: autoSendOne, aqOutcome: aqOutcome, amount: invAmount, balance: invBalance, paid: invPaid, isCustomerInvoice: isCustomerInvoice, isHistoryInvoice: isHistoryInvoice, invNumber: invNumber, freshCard: freshInvoiceCard });   /* patch INVRULE: a person's own Send on an invoice */
   if (op === 'queue') {
     /* the CRM's automatic thank-you e-mail (job complete + paid): it waits here for the PM, then an admin.
        The recipient is the job's own customer e-mail (never one the page sends). */
@@ -3119,7 +3137,7 @@ async function approvalAction(body, who){
   let isPm = (it0.pmEmail && low(it0.pmEmail) === low(who.email)) || (it0.pm && myName && low(it0.pm) === low(myName));
   /* patch PMG: the job's APM may take the PM's step only when an admin turned "APMs may approve" on (Admin → Employees) */
   let isApmStep = false;
-  if (!isPm && it0.step === 'pm') {
+  if (!isPm && it0.step === 'pm' && !AT().noField(it0)) {   /* patch INVRULE: never an APM on an invoice card */
     try {
       const d = await crmData(false); let ts = d.gc_team_settings; if (typeof ts === 'string') { try { ts = JSON.parse(ts); } catch (e) { ts = {}; } }
       if (ts && ts.apmCanApprove === true) {
@@ -3401,14 +3419,16 @@ async function approvalAction(body, who){
   if (!last) return { status: 200, out: { ok: true, item: r.result, next: r.result.step } };
   if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: cqSay(it0), overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
   const sent = await CQ().run(dvW ? 'manual' : cqOverride ? 'override' : null, function(){ return aqSendHold(r.result, now); });   /* patch CUSTQUIET: an admin's emergency send goes now */   /* WELCOMEAPPR item 4: aqSendHold */
-  const stOk = sent.ok ? 'sent' : sent.pauseHeld ? 'scheduled' : 'waiting';
+  const stOk = sent.ok ? 'sent' : sent.pauseHeld || sent.capped ? 'scheduled' : 'waiting';
   r = await upd(function(x){
     if (x.claim !== claim) return false;
     if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = me.by; x.lastError = ''; if (sent.pauseNote || sent.note) x.note = sent.pauseNote || sent.note; }
+    else if (sent.capped) capHoldOn(x, me, new Date().toISOString(), sent);
     else if (sent.pauseHeld) pauseHoldOn(x, me, new Date().toISOString(), sent.seen);   /* patch WELCOMEAPPR item 4 */
     else { x.status = 'waiting'; x.lastError = sent.error; }
   }, function(z){ return z.status === stOk; });
   const item = r.result || it0;
+  if (sent.capped) return { status: 200, out: { ok: true, item: item, sent: false, scheduled: true, releaseAt: s(item.releaseAt), say: CAP_SAY } };
   if (sent.pauseHeld) return { status: 200, out: { ok: true, item: item, sent: false, held: true, pauseHeld: true, say: PAUSE_HELD_SAY } };   /* patch WELCOMEAPPR item 4 */
   if (sent.ok && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, me); } catch (e) {} }   /* patch PORTALGATE */
   if (sent.ok) { try { await require('./_lib/capp.js').onPublished(exports._core, item); } catch (e) {} }   /* patch PORTALAPP: one push to the customer's installed app (consent + keys; held 7 PM–7 AM) */
@@ -3432,17 +3452,19 @@ async function sendScheduled(id, how, me){
   if (hv.later || hv.drop || hv.again) return heldOutcome(r.result, claim, hv);
   const sent = stale ? { ok: false, expired: true, error: 'Expired, not sent — ' + stale + '.' } : await CQ().run(how, function(){ return aqSendHold(wasHeld ? Object.assign({}, r.result, { _pauseRelease: true }) : r.result, at0); });
   const who0 = me || r.result.scheduledMe || { by: r.result.scheduledBy || 'GrayCo' };
-  const stOk = sent.ok ? 'sent' : sent.pauseHeld ? 'scheduled' : sent.expired ? 'expired' : 'waiting';
+  const stOk = sent.ok ? 'sent' : sent.pauseHeld || sent.capped ? 'scheduled' : sent.expired ? 'expired' : 'waiting';
   r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.claim !== claim) return null;
     const t1 = new Date().toISOString();
     if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = s(who0.by); x.releasedAt = t1; x.releasedHow = how; x.lastError = ''; if (sent.pauseNote) x.note = sent.pauseNote; if (wasHeld) x.pauseReleased = t1; }
+    else if (sent.capped) capHoldOn(x, null, t1, sent);
     else if (sent.pauseHeld) pauseHoldOn(x, null, t1, sent.seen);   /* still in data-entry mode (e.g. "Send now"): held again, never "sent" */
     else if (stOk === 'expired') { x.status = 'expired'; x.expiredAt = t1; x.lastError = ''; x.note = sent.error; x.log = arr(x.log).concat([{ at: t1, by: 'GrayCo', what: sent.error }]).slice(-30); }   /* kept on the list, never deleted */
     else { x.status = 'waiting'; x.lastError = sent.error; }
     x.updatedAt = t1;
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === stOk); }, result: x };
   });
+  if (sent.capped) return { ok: false, held: true, capped: true, item: (r && r.result) || null, error: CAP_SAY };
   if (sent.pauseHeld) return { ok: false, held: true, pauseHeld: true, item: (r && r.result) || null, error: PAUSE_HELD_SAY };
   const item = (r && r.result) || null;
   if (sent.ok && item && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, who0); } catch (e) {} }   /* patch PORTALGATE */
@@ -3473,6 +3495,7 @@ async function heldOutcome(item, claim, v){
 function heldBack(x, say, at){
   if (x.pauseHeld === true) x.wasHeld = true;
   x.status = 'waiting'; x.lastError = say; x.autoFailed = { at: at, error: clip(say, 160) }; if (x.step === 'admin') x.adminSince = at;
+  if (x.meta && x.meta.goesAlone) { x.meta = Object.assign({}, x.meta); delete x.meta.goesAlone; }   /* a person decides now */
   ['pauseHeld', 'pauseHeld0', 'heldSay', 'releaseAt', 'scheduledAt', 'scheduledBy', 'scheduledMe', 'unreadSince', 'seen', 'autoApproved', 'trustRun'].forEach(function(k){ delete x[k]; });
 }
 /* one To-Do for the job's PM, else the office: why it did not go */
@@ -3483,11 +3506,11 @@ async function heldTodo(x, say){
   return kvListUpdate('gc_office_tasks', function(l){ return { list: l.filter(function(t){ return s(t && t.id) !== f.id; }).concat([f]), check: function(l2){ return l2.some(function(t){ return t && s(t.id) === f.id && t.updatedAt === at; }); } }; });
 }
 /* the invoice's card made new from the invoice as it is now (nobody changed its words) */
-async function freshInvoiceCard(item){
-  const d = await crmData(true), ij = invoiceAndJob(d, s((item.meta || {}).invoiceId)); if (!ij) return null;
+async function freshInvoiceCard(item, d0){
+  const d = d0 || await crmData(true), ij = invoiceAndJob(d, s((item.meta || {}).invoiceId)); if (!ij) return null;
   const f = invCardParts(d, ij.p, ij.r), had = arr(item.edits).length ? {} : { to: s(item.to) };
   let o = { id: s(item.id), kind: 'invoice', channel: 'email', to: s((((item.meta || {}).reach || {}).was || {}).to) || had.to || s(item.to), title: f.title, subject: f.subject, html: f.html, meta: Object.assign({}, item.meta, f.meta) };
-  const mail = low(ij.p.clientEmail || ij.p.customerEmail || ij.p.email); if (mail && item.seen && item.seen.job && low(o.to) === s(item.seen.job.email)) o.to = mail;
+  const mail = low(ij.p.clientEmail || ij.p.customerEmail || ij.p.email); if (mail && (!arr(item.edits).some(function(e){ return (e.fields || []).indexOf('to') >= 0; }) || (item.seen && item.seen.job && low(o.to) === s(item.seen.job.email)))) o.to = mail;
   delete o.meta.reach; delete o.meta.coWait;
   let rr = null; try { rr = await CR().routeFor(d, ij.p, 'invoice', { email: o.to, phone: '' }); } catch (e) { rr = null; }
   if (!rr || !/^(portal|text)$/.test(rr.route)) { try { o = AM().addressItem(d, ij.p, o, null); } catch (e) {} }
@@ -3539,7 +3562,7 @@ async function releaseScheduled(opts){
     }
     const r = await sendScheduled(x.id, 'release', null);
     if (r.skipped) continue;
-    if (r.pauseHeld) { out.held = (out.held || 0) + 1; continue; }   /* WELCOMEAPPR item 4 */
+    if (r.pauseHeld || r.capped) { out.held = (out.held || 0) + 1; continue; }   /* WELCOMEAPPR item 4 */
     if (r.heldCheck) { out[r.heldCheck] = (out[r.heldCheck] || 0) + 1; continue; }   /* HELDCHECK */
     if (r.ok) out.sent++; else out.failed++;
     out.items.push({ id: s(x.id), kind: s(x.kind), ok: !!r.ok, error: r.error || '' });
@@ -3695,13 +3718,13 @@ async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), no
   let cqHold = false, hcSeen; { const c0 = await kvListRead(AQ_KEY), x0 = c0 && c0.list.find(function(y){ return y && s(y.id) === s(id); }); hcSeen = x0 ? await HC().snapNow(x0) : undefined; }   /* HELDCHECK */
   let r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); });
-    cqHold = !!x && !CQ().off() && (cqClosed(x, nowMs) || (cqCust(x) && !trustRun));   /* patch CUST95: nobody clicked → it takes its turn (releaseScheduled), never a burst */
+    cqHold = !!x && !CQ().off() && (cqClosed(x, nowMs) || (cqCust(x) && (!trustRun || (x.meta && x.meta.goesAlone === true))));   /* patch INVRULE: an invoice that goes by itself takes its turn too */   /* patch CUST95: nobody clicked → it takes its turn (releaseScheduled), never a burst */
     if (!x || !(ro && ro.ok ? ro.ok(x) : AA.isDue(x, cfg, nowMs))) return { list: null, result: x };
     x.approvals = arr(x.approvals).concat([Object.assign({ step: x.step }, me)]);
     if (trustRun) x.trustRun = { at: at, note: note, rule: s(ro.rule) };   /* patch APPRTRUST: a click / a trusted kind — not an auto-approval */
     else x.autoApproved = ro ? { at: at, note: note, rule: s(ro.rule) } : { at: at, note: note, hours: AA.cfgOf(cfg).hours, dueAt: new Date(AA.dueAt(x, cfg)).toISOString() };
     x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: note + ' — ' + AA.whenL(nowMs) }]).slice(-30);
-    x.seen = hcSeen;
+    x.seen = hcSeen; delete x.changed; delete x.stillSend; delete x.note;
     if (cqHold) { x.status = 'scheduled'; x.releaseAt = cqClosed(x, nowMs) ? cqNext(x, nowMs) : at; x.scheduledAt = at; x.scheduledBy = note; x.scheduledMe = me; }
     else x.status = 'sending';
     x.claim = claim; x.lastError = ''; x.updatedAt = at;
@@ -3715,14 +3738,14 @@ async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), no
   r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.claim !== claim) return null;
     const t1 = new Date().toISOString();
-    if (sent.pauseHeld) { pauseHoldOn(x, me, t1, sent.seen); return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === 'scheduled'); }, result: x }; }   /* WELCOMEAPPR item 4 */
+    if (sent.pauseHeld || sent.capped) { if (sent.capped) capHoldOn(x, me, t1, sent); else pauseHoldOn(x, me, t1, sent.seen); return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === 'scheduled'); }, result: x }; }   /* WELCOMEAPPR item 4 */
     if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = note; x.lastError = ''; }
     else { x.status = 'waiting'; x.lastError = s(sent.error); x.autoFailed = { at: t1, error: clip(sent.error, 160) }; x.log = arr(x.log).concat([{ at: t1, by: 'GrayCo', what: 'The automatic send failed — needs a person: ' + clip(sent.error, 120) }]).slice(-30); }
     x.updatedAt = t1;
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === (sent.ok ? 'sent' : 'waiting')); }, result: x };
   });
   const item = (r && r.result) || it0;
-  if (sent.pauseHeld) return { ok: true, held: true, pauseHeld: true, item: item };   /* WELCOMEAPPR item 4 */
+  if (sent.pauseHeld || sent.capped) return { ok: true, held: true, pauseHeld: !!sent.pauseHeld, capped: !!sent.capped, item: item };   /* WELCOMEAPPR item 4 */
   if (sent.ok && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, me); } catch (e) {} }
   if (sent.ok) { try { await require('./_lib/capp.js').onPublished(exports._core, item); } catch (e) {} }
   return { ok: !!sent.ok, item: item, error: sent.ok ? '' : s(sent.error) };
