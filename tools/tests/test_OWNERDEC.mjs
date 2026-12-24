@@ -240,31 +240,31 @@ async function cpf(tok, who, method, body){
   ok('C17. a bad request is refused, nothing changed', r.status === 400 && !(kv('gc_contact_prefs').people['customer:C9']));
 }
 
-/* ═════ 3. data-entry mode ends Jan 1 ═════ */
+/* ═════ 3. data-entry mode ends January 4 ═════ */
 {
   seed();
-  const END = Date.parse('2027-01-01T06:00:00Z');
-  ok('3a. the end is 2027-01-01 00:00 America/Chicago (06:00 UTC) — "Jan 1"', PZ.ENDS_AT === END && PZ.ENDS_LABEL === 'Jan 1');
+  const END = Date.parse('2027-01-04T15:00:00Z');
+  ok('3a. the end is 2027-01-04 09:00 America/Chicago (15:00 UTC) — "Jan 4"', PZ.ENDS_AT === END && PZ.ENDS_LABEL === 'Jan 4');
   const before = { on: true, at: '2026-12-04T15:00:00.000Z', since: '2026-12-04T15:00:00.000Z' };
-  ok('3b. on before Jan 1 → still on Dec 31 at 11:59 PM Central', PZ.autoEnded(before, END - 60000) === false);
-  ok('3c. …off at midnight (a date rule read on each check — no timer)', PZ.autoEnded(before, END) === true && PZ.autoEnded(before, END + 864e5 * 40) === true);
-  ok('3d. turned on again by staff after Jan 1 → it stays on', PZ.autoEnded({ on: true, at: '2027-01-02T15:00:00.000Z' }, END + 864e5 * 2) === false);
+  ok('3b. on before January 4 → still on at 8:59 AM Central', PZ.autoEnded(before, END - 60000) === false);
+  ok('3c. …off at 9 AM (a date rule read on each check — no timer)', PZ.autoEnded(before, END) === true && PZ.autoEnded(before, END + 864e5 * 40) === true);
+  ok('3d. turned on again by staff after January 4 → it stays on', PZ.autoEnded({ on: true, at: '2027-01-05T15:00:00.000Z' }, END + 864e5 * 2) === false);
   const clock0 = PZ._clock.now;
   put('gc_kv', 'gc_automation_pause', before); PZ.reset();
   PZ._clock.now = () => END - 1000;
   const p0 = await PZ.isPaused({ fresh: true });
   PZ._clock.now = () => END + 1000; PZ.reset();
   const p1 = await PZ.isPaused({ fresh: true });
-  ok('3e. the send guard: paused on Dec 31, sending again on Jan 1 with nothing saved by anyone', p0 === true && p1 === false, { p0, p1 });
+  ok('3e. the send guard: paused at 8:59, sending again at 9:00 on January 4 with nothing saved by anyone', p0 === true && p1 === false, { p0, p1 });
   const g = await AP.handler({ httpMethod: 'GET', headers: { authorization: 'Bearer tok-pm', origin: 'https://crm.grayco-cs.com' } });
   const gb = JSON.parse(g.body);
-  ok('3f. the button reads it: GET → off (autoEnded), endsLabel "Jan 1"', g.statusCode === 200 && gb.paused === false && gb.flag.on === false && gb.flag.autoEnded === true && gb.endsLabel === 'Jan 1' && gb.ended === true, gb);
+  ok('3f. the button reads it: GET → off (autoEnded), endsLabel "Jan 4"', g.statusCode === 200 && gb.paused === false && gb.flag.on === false && gb.flag.autoEnded === true && gb.endsLabel === 'Jan 4' && gb.ended === true, gb);
   const pr = await AP.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer tok-admin', origin: 'https://crm.grayco-cs.com' }, body: JSON.stringify({ on: true, note: 'more catch-up' }) });
   PZ.reset(); const p2 = await PZ.isPaused({ fresh: true });
-  ok('3g. staff turn it back on after Jan 1 → on (and it stays on)', pr.statusCode === 200 && p2 === true && Date.parse(kv('gc_automation_pause').at) >= END, { st: pr.statusCode, body: pr.body });
+  ok('3g. staff turn it back on after January 4 → on (and it stays on)', pr.statusCode === 200 && p2 === true && Date.parse(kv('gc_automation_pause').at) >= END, { st: pr.statusCode, body: pr.body });
   PZ._clock.now = clock0; PZ.reset();
   const idx = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-  ok('3h. the button and its tooltip say "Data entry ends Jan 1"', /Data entry ends Jan 1/.test(idx) && /ends Jan 1/.test(idx));
+  ok('3h. the button and its tooltip say when it ends (January 4, 9 AM)', /Data entry ends ' \+ \(STATE\.ends \|\| 'Jan 4'\) \+ ' \(9:00 AM Central/.test(idx));
 }
 
 /* ═════ 4. reminders for the invoices the CRM makes ═════ */

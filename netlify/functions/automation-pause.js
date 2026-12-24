@@ -109,7 +109,7 @@ exports.handler = async function(event){
     const paused = await pause.isPaused({ fresh: true });
     let flag = null, readError = '';
     try { flag = await kvGet(pause.KEY); } catch (e) { readError = String(e && e.message || e); }
-    const ended = pause.autoEnded(flag);   /* patch OWNERDEC: on before Jan 1 2027 → off from then on */
+    const ended = pause.autoEnded(flag);   /* patch OWNERDEC: on before January 4, 2027 → off from then on */
     return J(200, { paused: paused, why: pause.why(), flag: ended ? Object.assign({}, flag, { on: false, autoEnded: true }) : (flag || { on: false }), endsAt: new Date(pause.ENDS_AT).toISOString(), endsLabel: pause.ENDS_LABEL, ended: pause._clock.now() >= pause.ENDS_AT, readError: readError || undefined });
   }
   if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' });
@@ -122,7 +122,7 @@ exports.handler = async function(event){
   const flag = { on: body.on, by: who.email, byName: who.name || '', at: now, note: String(body.note || '').slice(0, 300) };
   try {
     let prev = null; try { prev = await kvGet(pause.KEY); } catch (e) {}
-    const prevOn = !!(prev && prev.on && !pause.autoEnded(prev));   /* patch OWNERDEC: a flag that ended by itself on Jan 1 counts as off */
+    const prevOn = !!(prev && prev.on && !pause.autoEnded(prev));   /* patch OWNERDEC: a flag that ended by itself on January 4 counts as off */
     if (body.on) flag.since = prevOn && prev.since ? prev.since : now;
     else if (prevOn) { flag.lastPause = { from: prev.since || prev.at, to: now }; }
     else if (prev && prev.on) { flag.lastPause = { from: prev.since || prev.at, to: new Date(pause.ENDS_AT).toISOString(), autoEnded: true }; }

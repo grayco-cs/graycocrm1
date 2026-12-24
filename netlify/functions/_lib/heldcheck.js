@@ -1,5 +1,5 @@
 /* netlify/functions/_lib/heldcheck.js — HELDCHECK (12/24): an approved message that waited (after hours → 9 AM, its turn, data-entry mode →
-   January 1) is looked at again right before it goes. The records are read fresh:
+   January 4) is looked at again right before it goes. The records are read fresh:
      gone    (voided, deleted, back to draft, paid, signed, lead lost, portal off)  → never sent; the card is closed and says why
      changed (amount, due date, e-mail / cell, address, archived job)               → not sent with the old text; back to Approvals
      not readable                                                                    → it keeps waiting, the next run asks again — never sent blind
