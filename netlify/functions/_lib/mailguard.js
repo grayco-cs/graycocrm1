@@ -412,6 +412,9 @@ function fakeOut(lk, why){
    It is not counted against the automatic per-address cap (their sign-up mails already use it up); it has its own small daily cap
    (ASK_DAY, on top of the caller's one-a-minute limit) and still counts toward perAddrDayAll. */
 const ASK_DAY = 5;
+/* patch CODEDAY (12/24): a sign-in code a customer just asked for (codeSend(fn)) is not a notice: it has its own count, CODE_DAY a day to one address,
+   and never uses up, or is stopped by, the automatic messages' counts. Before, the 4th code of a day never came while the page said it was sent. */
+const CODE_DAY = 20;   /* the last wall behind portal-access.js, which stops at 10 a day for each way to ask and says so on the page */
 const askAls = new (require('async_hooks').AsyncLocalStorage)();
 function asked(fn){ return askAls.run({ asked: true }, fn); }
 function isAsked(){ try { const b = askAls.getStore(); return !!(b && b.asked); } catch (e) { return false; } }
@@ -502,7 +505,12 @@ async function outGuard(lk, o, info){
     if (nAll === st.out.allHour + 1 && triggered) await incident('busy-hour', 'all', 'More than ' + st.out.allHour + ' messages to outside people in one hour (nothing was stopped: the limit is per customer)', 'info');   /* NOTOTAL (owner 12/22) */
     if (isSubMail(lk, o, info)) return await subGuard(lk, o, info, addrs);   /* patch BIDPATH SUBNOCAP: subs have no daily limit */
     const ask = isAsked() && !autoKind;   /* patch SVRESEND */
+    const askedCode = inCodeSend() && !autoKind;   /* patch CODEDAY */
     for (const a of addrs) {
+      if (askedCode) {
+        if (await D.hit('ocode:' + h(a), 86400) > CODE_DAY) { await incident('out-cap', h(a), 'More than ' + CODE_DAY + ' sign-in codes to one address today: no more codes to it today', 'medium'); return { fake: fakeOut(lk, 'daily limit of sign-in codes to this address reached (🛡 guard)'), why: 'codes per address' }; }
+        continue;
+      }
       const nAny = await D.hit('od:' + h(a), 86400), nAuto = triggered && !ask ? await D.hit('odt:' + h(a), 86400) : 0, nAsk = ask ? await D.hit('oask:' + h(a), 86400) : 0;
       if ((triggered && !ask && nAuto > st.out.perAddrDay) || (ask && nAsk > ASK_DAY) || nAny > st.out.perAddrDayAll) {
         await incident('out-cap', h(a), 'Too many messages to one address today — further sends to it skipped', 'medium');
@@ -727,4 +735,4 @@ async function unlockFinish(email, code, ip){
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
 module.exports = { codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, CODE_DAY, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };
