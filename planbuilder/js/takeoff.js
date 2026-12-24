@@ -120,8 +120,9 @@ export const noSizesOut = L => floorRead(L) || wallsNotSure(L);
 export const sheetsOpen = P => [...new Set((P.levels || []).filter(noSizesOut).map(L => (L.wallsRead && L.wallsRead.sheet) || (L.planSrc && L.planSrc.sheet) || L.name))];
 /** "Bedroom 12'-0" x 14'-6"" → "Bedroom": a size that was read into a room's name goes out no more than the others */
 export function bareName(n) {
-  const q = "['’′]", i = '(?:["”″]|\'\'|in\\.|inch(?:es)?\\b)', d = '\\d+(?:[.,]\\d+)?', D = `(?:${d}\\s*(?:${q}|(?:ft|feet|foot)\\b\\.?)(?:\\s*-?\\s*\\d+(?:[ -]\\d+/\\d+)?\\s*${i})?|\\d+(?:[ -]\\d+/\\d+)?\\s*${i}|${d}(?:-\\d+)?)`, no = '(?<![\\w.])';
-  const o = String(n == null ? '' : n), t = [`${no}\\d[\\d,]*(?:\\.\\d+)?\\s*(?:SF\\b|S\\.F\\.|sq\\.?\\s*(?:ft|feet)\\b\\.?|sqft\\b|square f(?:ee|oo)t\\b|ft²|m²)`, `${no}${D}(?:\\s*(?:x|×|by)\\s*${D}){1,2}(?![\\w])`, `${no}${d}\\s*(?:${q}|(?:ft|feet|foot)\\b\\.?)(?:\\s*-?\\s*\\d+(?:[ -]\\d+/\\d+)?\\s*${i})?`, `${no}\\d+(?:[ -]\\d+/\\d+)?\\s*${i}`].reduce((s, r) => s.replace(new RegExp(r, 'gi'), ' '), o);
+  const e = '(?![a-wyz])', q = `(?:['’′]|(?:ft|feet|foot)${e}\\.?)`, i = `(?:["”″]|''|in\\.|inch(?:es)?${e})`, d = '\\d+(?:[.,]\\d+)?', f = '\\d+(?:[ -]\\d+/\\d+)?', no = '(?<![\\w.])';
+  const F = `${d}\\s*${q}(?:\\s*-?\\s*${f}\\s*${i})?`, D = `(?:${F}|${f}\\s*${i}|${d}\\s*m${e}|\\d+[⁰¹²³⁴-⁹]+|${d}(?:-\\d+)?)`;
+  const o = String(n == null ? '' : n), t = [`${no}\\d[\\d,]*(?:\\.\\d+)?\\s*(?:SF\\b|S\\.F\\.|sq\\.?\\s*(?:ft|feet|m)\\b\\.?|sqft\\b|square f(?:ee|oo)t\\b|ft²|m²|m2\\b)`, `\\barea\\s*[:=]?\\s*\\d[\\d,.]*`, `${no}${D}(?:\\s*(?:x|×|\\*|by)\\s*${D}){1,2}(?!\\w)`, `${no}\\d{2}\\s*/\\s*\\d{2}(?!\\w)`, `${no}${D}\\s*(?:clg|ceiling|ht|aff|c\\.?h)\\b\\.?`, `${no}${F}`, `${no}${f}\\s*${i}`, `${no}${d}\\s*m(?!\\w)`, `${no}\\d+[⁰¹²³⁴-⁹]+`].reduce((s, r) => s.replace(new RegExp(r, 'gi'), ' '), o);
   return t === o ? o : t.replace(/\b(?:clg|ht|aff|c\.?h)\b\.?/gi, ' ').replace(/[([]\s*[-,;x×/]*\s*[)\]]/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:@/+=–—-]+|[\s,;:@/+=(–—-]+$/g, '') || 'Room';
 }
 /** the plan as somebody outside may get it: a floor nobody checked without the heights that were read and without sizes in its room names. A height a person typed stays */

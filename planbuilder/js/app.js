@@ -618,7 +618,7 @@ const app = {
     });
     bar.append(h('button', { title: 'Add a level above', onclick: () => this.addLevel() }, '＋ Level'));
     const lv = this.takeoff && this.takeoff.summary.levels.find(x => x.id === this.level.id);
-    if (lv) bar.append(h('span', { class: 'lv-meta' }, h('span', { class: 'lv-hi' }, this.level.name + ': '), (this.takeoff.wallsNotSure || []).some(x => x.id === this.level.id) || (this.customer && this.takeoff.held.some(x => x.id === this.level.id)) ? (this.customer ? '' : 'walls not sure, needs measuring') : `${Math.round(lv.floorArea).toLocaleString()} SF`, h('span', { class: 'lv-hi' }, ` · walls ${fmtFtIn(this.level.height)} high · ${this.level.walls.length} walls`), ` · ${this.level.rooms.length} rooms`));
+    if (lv) bar.append(h('span', { class: 'lv-meta' }, h('span', { class: 'lv-hi' }, this.level.name + ': '), (this.takeoff.wallsNotSure || []).some(x => x.id === this.level.id) || (this.customer && this.takeoff.held.some(x => x.id === this.level.id)) ? (this.customer ? '' : 'walls not sure, needs measuring') : `${Math.round(lv.floorArea).toLocaleString()} SF`, h('span', { class: 'lv-hi' }, (this.customer && noSizesOut(this.level) ? '' : ` · walls ${fmtFtIn(this.level.height)} high`) + ` · ${this.level.walls.length} walls`), ` · ${this.level.rooms.length} rooms`));
     if (this.view3d) this.renderLevelSelect();
   },
   addLevel() {
