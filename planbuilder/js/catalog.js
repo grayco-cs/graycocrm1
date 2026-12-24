@@ -10,6 +10,8 @@
 // price = material per unit; labor = labor per unit. Line total = qty × (price + labor).
 
 import { LIBRARY } from './library.js';
+import { ROOMLIB } from './roomlib.js';   // patch ROOMDESIGN: kitchen and bath looks (no prices)
+import { OUTDOORLIB } from './outdoorlib.js';   // patch OUTDOOR: outdoor living pieces and looks (no prices)
 
 export const CATEGORIES = [
   ['flooring', 'Flooring'], ['paint', 'Paint & wall coverings'], ['drywall', 'Drywall'], ['siding', 'Siding'], ['masonry', 'Brick & stone'],
@@ -18,7 +20,7 @@ export const CATEGORIES = [
   ['electrical', 'Electrical'], ['landscape', 'Landscape'], ['hardscape', 'Patios, walks & drives'], ['outdoor', 'Decks, fences & outdoor'],
   ['furniture', 'Furniture'], ['commercial', 'Commercial'], ['structure', 'Structure, MEP & site'], ['labor', 'Labor & fees'], ['mitigation', 'Water / fire mitigation'], ['other', 'Other'],
 ];
-export const UNITS = ['EA', 'SF', 'SY', 'LF', 'SQ', 'GAL', 'SHEET', 'CY', 'HR', 'LS'];
+export const UNITS = ['EA', 'SF', 'SY', 'LF', 'SQ', 'GAL', 'SHEET', 'CY', 'HR', 'LS', 'SET'];
 // Categories that finish the outside of a wall, and categories that make an area an outdoor one.
 export const EXTERIOR_CATS = ['siding', 'masonry'];
 export const OUTDOOR_CATS = ['landscape', 'hardscape', 'outdoor'];
@@ -137,7 +139,7 @@ const BASE_CATALOG = [
   P('obj-stairs', 'structure', 'object', 'Stairs – one flight', 'EA', 0, 0, '#b8936a', { w: 3, d: 10, h: 9, objType: 'box', priceNeeded: true, laborNeeded: true }),
 ];
 
-export const DEFAULT_CATALOG = BASE_CATALOG.concat(LIBRARY.filter(p => !BASE_CATALOG.some(b => b.id === p.id)));
+export const DEFAULT_CATALOG = BASE_CATALOG.concat(LIBRARY.filter(p => !BASE_CATALOG.some(b => b.id === p.id)), ROOMLIB, OUTDOORLIB);
 
 // By id, through an index of the catalog (the plan and the takeoff look products up thousands of times per draw). The index is
 // only a hint: a hit is checked against the catalog itself, and anything else falls back to the plain search, so an edited,

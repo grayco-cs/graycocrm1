@@ -20,6 +20,7 @@ if (up !== window) {
       const app = { project: P, catalog: DEFAULT_CATALOG, level: P.levels[0], selection: null, customer: true, plan: { drawSoon: none }, select: none, pickFrom3D: none, commit: none };
       const v = new View3D(document.getElementById('view-pane'), app);
       v.opts.present = true; if (v._applyLook) v._applyLook(); v.resize(); v.rebuild(); v.fit();
+      try { const Y = await import('/planbuilder/js/outdoorcam.js'); Y.yardView(v, P, 0); } catch (x) { console.warn(x); }   /* patch OUTDOOR: an outdoor design is seen from the yard */
       window.addEventListener('resize', () => v.resize());
       const L = lookBar({ walk: w => { if (!!v.walk !== w) v.toggleWalk(w); }, reset: () => v.setPreset('iso'), key: (k, d) => { if (d) v._keys.add(k); else v._keys.delete(k); } });
       const es = e.data.lang === 'es';

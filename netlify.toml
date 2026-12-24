@@ -792,6 +792,74 @@
   status = 200
   force = true
 
+# patch ROOMDESIGN: kitchens and baths in the customer's 3D (looks and shapes only, no prices)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomfix3d.js"
+  to = "/planbuilder/js/roomfix3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomlib.js"
+  to = "/planbuilder/js/roomlib.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/room-core.js"
+  to = "/planbuilder/js/room-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/tilelook.js"
+  to = "/planbuilder/js/tilelook.js"
+  status = 200
+  force = true
+
+# patch OUTDOOR: porches, outdoor kitchens and pools in the customer's 3D (looks and shapes only, no prices)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/outdoor-core.js"
+  to = "/planbuilder/js/outdoor-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/outdoorlib.js"
+  to = "/planbuilder/js/outdoorlib.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/outdoortex.js"
+  to = "/planbuilder/js/outdoortex.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/outdoor3d.js"
+  to = "/planbuilder/js/outdoor3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/outdoorset3d.js"
+  to = "/planbuilder/js/outdoorset3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/outdoorgame3d.js"
+  to = "/planbuilder/js/outdoorgame3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/outdoorcam.js"
+  to = "/planbuilder/js/outdoorcam.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/planbuilder/vendor/*"
   to = "/planbuilder/vendor/:splat"

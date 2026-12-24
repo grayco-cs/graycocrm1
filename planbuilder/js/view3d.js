@@ -11,6 +11,8 @@ import { findProduct } from './catalog.js';
 import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
+import { buildRoomFix, mergeGroup, tileMat as roomTile } from './roomfix3d.js';   // patch ROOMDESIGN
+import { outdoorMat, buildOutdoor, buildOutdoorOpening, finishOutdoor } from './outdoor3d.js';   // patch OUTDOOR
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
@@ -153,7 +155,7 @@ export class View3D {
     this.scene.fog.color.set(sky ? '#d9e4ee' : holo ? '#06101f' : '#0b0d10');
     this.scene.fog.near = sky ? 260 : 400; this.scene.fog.far = sky ? 1400 : 1600;
     this.hemi.color.set(sky ? 0xe4eefc : 0xe6ecf5); this.hemi.groundColor.set(sky ? 0x4f5a44 : 0x3a3f46); this.hemi.intensity = sky ? 0.62 : 0.85;
-    this.sun.intensity = sky ? 2.15 : 2.2; this.renderer.toneMappingExposure = sky ? 0.95 : 1.0;
+    this.sun.intensity = sky ? 2.15 : 2.2; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = sky ? 0.95 : 1.0;
     this.scene.environmentIntensity = studio ? 0.75 : sky ? 0.55 : 0.7;
     return sky;
   }
@@ -302,12 +304,14 @@ export class View3D {
   productMat(productId, fallback, repeatFt = 2, opts = {}) {
     const p = findProduct(this.app.catalog, productId);
     const color = p ? p.color : fallback;
+    const om = outdoorMat(p, opts); if (om) return om;   /* patch OUTDOOR: stamped concrete, flagstone, tongue-and-groove … */
     const t = this.tex(p);
     if (t) {
       const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, side: opts.side ?? THREE.FrontSide });
       m.userData.repeatFt = p.textureSize || repeatFt;
       return m;
     }
+    if (p && p.tw && p.category !== 'countertop') { const m = roomTile(p); m.userData.repeatFt = 1; if (opts.side) m.side = opts.side; return m; }   /* patch ROOMDESIGN: tile and plank floors at their true size */
     // a real-looking surface drawn in the product's color
     const kind = surfaceKind(p);
     if (!p || kind === 'plain') return this.mat(color, { ...opts, roughness: opts.roughness ?? 0.88 });
@@ -377,6 +381,8 @@ export class View3D {
       if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) { site.userData.L3 = 'site'; this.root.add(site); } }
     }
     if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
+    if (this.app.attic3d && !this.opts.holo) this.app.attic3d(this);   // patch ATTICPLAN: an attic plan (attic3d.js)
+    finishOutdoor(this, P);   // patch OUTDOOR: sky, lawn, pools, evening light
     if (this.app.planLayers3D && !this.opts.holo) { const lg = this.app.planLayers3D(); if (lg) this.root.add(lg); }   // plan-set layers (planset.js)
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
@@ -481,7 +487,7 @@ export class View3D {
       if (r.outdoor) mesh.userData.L3 = 'site';
       g.add(tag(mesh, r.outdoor ? 0 : 1, 'rise'));
       if (r.outdoor) { const n0 = g.children.length; this._outdoorExtras(r, mesh, g, level); g.children.slice(n0).forEach(c => { c.userData.L3 = 'site'; }); }
-      else { g.add(floorAO(r.points, 0.035)); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
+      else { const fa = floorAO(r.points, 0.035); fa.userData.fao = 1; g.add(fa); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
       if (this.opts.ceilings && !cut && !r.outdoor) {
         const cg = geo.clone(); const cm = new THREE.Mesh(cg, this.productMat(r.ceilingId || s.ceilingFinishId, '#fafafa', 2, { side: THREE.BackSide }));
         cm.position.y = (r.height || level.height) - 0.01; g.add(cm);
@@ -569,7 +575,8 @@ export class View3D {
         if (sill > 0) add(new THREE.BoxGeometry(width + cw * 2.4, 0.09, ct + 0.18), trimM, 0, -h / 2 - 0.05, z + sd * 0.06);
       });
     }
-    if (o.type === 'window') {
+    if (!this.opts.holo && buildOutdoorOpening(this, grp, p, o, width, h, t)) { /* patch OUTDOOR: garage, entry and patio doors */ }
+    else if (o.type === 'window') {
       add(new THREE.BoxGeometry(width - fr * 2, h - fr * 2, 0.04), glass, 0, 0, 0);
       add(new THREE.BoxGeometry(width - fr * 2, 0.12, 0.16), frameM, 0, 0, 0.02);   // meeting rail
       [-1, 1].forEach(sd => add(new THREE.BoxGeometry(width - fr * 2, 0.08, 0.1), frameM, 0, sd * (h / 2 - fr - 0.04), 0.04));
@@ -645,7 +652,9 @@ export class View3D {
     const fk = this.opts.holo ? null : fixtureKind(p, type);
     // is there a wall right behind this local point of the item? (tile surrounds only go where there is a wall)
     const near = (lx, lz) => { const a = -it.rot * Math.PI / 180, wx = it.x + lx * Math.cos(a) + lz * Math.sin(a), wz = it.y - lx * Math.sin(a) + lz * Math.cos(a); return level.walls.some(w => projectOnSeg({ x: wx, y: wz }, w.a, w.b).d < (w.thickness || 0.5) / 2 + 0.7); };
-    if (fk && buildFixture(fk, add, it, p, m, this.counterMat(it, level), level, near)) { /* detailed piece */ }
+    if (!this.opts.holo && it.od && buildOutdoor(this, grp, it, level)) { /* patch OUTDOOR: roofs, outdoor kitchens, fireplaces, yard, furniture */ }
+    else if (!this.opts.holo && p && (it.look || p.rk) && buildRoomFix(this, grp, add, it, p, level)) { mergeGroup(grp); }   /* patch ROOMDESIGN: kitchen and bath pieces */
+    else if (fk && buildFixture(fk, add, it, p, m, this.counterMat(it, level), level, near)) { /* detailed piece */ }
     else if (type === 'base') {
       add(RB(W, H - 0.15, D - 0.1), m, 0, (H - 0.15) / 2, 0.05);
       add(RB(W + 0.05, 0.15, D + 0.05, 0.04), this.counterMat(), 0, H - 0.075, 0);
@@ -894,7 +903,7 @@ export class View3D {
       if (L - inset > u + 0.1) runs.push([u, L - inset]);
       runs.forEach(([u0, u1]) => {
         const bb = new THREE.Mesh(new THREE.BoxGeometry(u1 - u0, 0.36, 0.05), m);
-        const c = (u0 + u1) / 2; bb.position.set(a.x + d.x * c + n.x * inset, 0.2, a.y + d.y * c + n.y * inset); bb.rotation.y = -Math.atan2(d.y, d.x); bb.raycast = () => {};
+        const c = (u0 + u1) / 2; bb.position.set(a.x + d.x * c + n.x * inset, 0.2, a.y + d.y * c + n.y * inset); bb.rotation.y = -Math.atan2(d.y, d.x); bb.raycast = () => {}; bb.userData.base = 1;
         g.add(bb);
       });
     }
@@ -1085,7 +1094,7 @@ export class View3D {
   _liveRebuild() { if (this._lrT) return; this._lrT = setTimeout(() => { this._lrT = null; this.rebuild(); }, 70); }
   _pUp(e) {
     const d = this._drag; this._drag = null;
-    if (d) { this.controls.enabled = !this.walk; if (d.active) { this.app.commit('Moved in 3D'); return; } }
+    if (d) { this.controls.enabled = !this.walk; if (d.active) { if (d.kind === 'item' && this.app.rooms && this.app.rooms.moved3D) this.app.rooms.moved3D(d, d.obj.x - d.x0, d.obj.y - d.y0); this.app.commit('Moved in 3D'); return; } }
     if (!this._down || Math.hypot(e.clientX - this._down.x, e.clientY - this._down.y) >= 4) return;
     if (this._anim) return;
     if (this.walk) {   // click a floor to glide there
@@ -1114,13 +1123,14 @@ export class View3D {
       this.camera.position.set(c.x, this.walk.eye, c.y);
       this.controls.enabled = false;
       const el = this.renderer.domElement;
-      this._look = e => { if (e.buttons !== 1 || this._drag) return; this.walk.yaw -= e.movementX * 0.004; this.walk.pitch = Math.max(-1.2, Math.min(1.2, this.walk.pitch - e.movementY * 0.004)); };
+      this._look = e => { const q = this._lk; this._lk = { x: e.clientX, y: e.clientY }; if (e.buttons !== 1 || this._drag || !q) return; const s = (this.lookDir || 1) * 0.004; this.walk.yaw -= (e.clientX - q.x) * s; this.walk.pitch = Math.max(-1.2, Math.min(1.2, this.walk.pitch - (e.clientY - q.y) * s)); };   /* patch ROOMDESIGN: from where the finger is (movementX is empty on some phones) */
+      this._lk = null; this._lkDown = e => { this._lk = { x: e.clientX, y: e.clientY }; }; el.addEventListener('pointerdown', this._lkDown);
       el.addEventListener('pointermove', this._look);
       this.rebuild();
       this.app.onWalk && this.app.onWalk(true);
       this._walkStep();
     } else if (!on && this.walk) {
-      this.renderer.domElement.removeEventListener('pointermove', this._look);
+      this.renderer.domElement.removeEventListener('pointermove', this._look); this.renderer.domElement.removeEventListener('pointerdown', this._lkDown);
       this.walk = null; this.opts.ceilings = this._ceilBefore; this.roomLight.intensity = 0;
       this.controls.enabled = true; this.rebuild(); this.fit();
       this.app.onWalk && this.app.onWalk(false);

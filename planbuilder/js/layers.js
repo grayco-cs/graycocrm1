@@ -70,7 +70,7 @@ function itemLayer(app, pk) {
   const p = it && findProduct(app.catalog, it.productId);
   if (!p) return 'furn';
   if (['outdoor', 'hardscape', 'landscape'].includes(p.category)) return 'site';
-  if (p.category === 'electrical' && !isFixture(p)) return 'mep';
+  if (p.category === 'electrical' && !isFixture(p) && !p.rk) return 'mep';
   if (p.category === 'appliance' && /hvac|furnace|condens|air hand/i.test(p.id + ' ' + p.name)) return 'mep';
   return 'furn';
 }
