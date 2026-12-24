@@ -50,12 +50,14 @@ function addresses(c, job, settings, inbox){
   arr(inbox).forEach(x => { if (x && x.match && s(x.match.claimId) === s(c.id) && /^(matched|applying|applied)$/.test(x.status) && !(x.sender && x.sender.label)) add(x.from && x.from.email); });
   return out;
 }
-/* data-entry mode: an e-mail a person sends to the insurance side of the claim goes out; the customer stays in the pause. The claim's own adjusters and
-   program addresses count, never the customer of the job; anybody else on the claim only when no customer record has that address */
+/* data-entry mode: an e-mail a person sends to the insurance side of the claim goes out; the customer stays in the pause. Never the customer of
+   the job and never an address that a customer record has, whichever box of the claim it stands in; somebody who is not the claim's adjuster or program
+   address also not when he is one of the job's contacts */
 async function business(l, c, job, st){
   if (!l.length) return false; const L = c.links || {}, set = v => new Set([].concat.apply([], v.map(split))), home = set([job && job.clientEmail, job && job.customerEmail, c.insuredEmail, c.clientEmail, c.email]);
   const firm = set([c.adjuster, c.deskAdjuster, c.ia, L.dash, L.xa].map(p => p && p.email).concat((L.email || {}).to, (((st || {}).programs || {}).email || {}).to));
-  for (const x of l) { if (home.has(x)) return false; if (firm.has(x)) continue; const w = await require('./newcust.js').who([x]); if (w !== 'none' && w !== 'sub') return false; }
+  const near = set(arr(job && job.contacts).map(x => x && x.email));   /* a spouse on the job's own contacts */
+  for (const x of l) { if (home.has(x) || (!firm.has(x) && near.has(x))) return false; const w = await require('./newcust.js').who([x]); if (w === 'before' || w === 'new' || (!firm.has(x) && w !== 'none' && w !== 'sub')) return false; }
   return true;
 }
 const no = (error, x) => Object.assign({ ok: false, error }, x);
