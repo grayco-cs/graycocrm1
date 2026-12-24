@@ -29,7 +29,8 @@ const press = (screens, skip) => A.ev(async ([screens, CASES, skip]) => {   /* e
   out.left = Date.now() - t0 > 200000; removeEventListener('error', on); removeEventListener('unhandledrejection', on); return out; }, [screens, CASES, skip]);
 try {
   A = await computer(ME, { build: BUILD }); A.page().on('pageerror', e => errs.push(String(e).slice(0, 300))); A.page().on('dialog', d => { errs.push('browser pop-up: ' + d.message()); d.dismiss(); }); await signIn(A, ME, 15000);
-  { let last = Date.now(); const h = f => { if (f === A.page().mainFrame()) { last = Date.now(); console.log('    (page loaded)'); } }; A.page().on('framenavigated', h); const t0 = Date.now(); while (Date.now() - last < 10000 && Date.now() - t0 < 90000) await sleep(500); }   /* a busy computer loads the page once more after the sign-in */
+  const RING = [], SAID = () => RING.splice(0).slice(-6).map(x => '      ' + x).join('\n'); A.page().on('console', m => { RING.push(m.text().slice(0, 160)); if (RING.length > 40) RING.shift(); });
+  { let last = Date.now(); const h = f => { if (f === A.page().mainFrame()) { last = Date.now(); console.log('    (page loaded)\n' + SAID()); } }; A.page().on('framenavigated', h); const t0 = Date.now(); while (Date.now() - last < 10000 && Date.now() - t0 < 90000) await sleep(500); }   /* a busy computer loads the page once more after the sign-in */
  
   ok('claims are there', await A.ev(async () => { for (let i = 0; i < 90; i++) { try { await window._gcClaims.sync(); if (window._gcClaims.list().length >= 3) return true; } catch (e) {} await new Promise(r => setTimeout(r, 1000)); } return false; }));
   const vis = () => A.ev(() => window._gcClaims.visible().filter(c => !c.auto).map(c => c.id).sort().join()); ok('he sees his claim and the one nobody has, not the other person’s', await vis() === 'CL1,CL3', await vis());
