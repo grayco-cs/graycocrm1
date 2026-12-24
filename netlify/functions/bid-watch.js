@@ -798,8 +798,9 @@ async function runAll(opts){
     }
   }
   /* BuildingConnected's Bid Board, when the owner has given the API keys */
+  let bcFirst = false;
   if (bcReady() && (!opts.only || opts.only === 'buildingconnected')) {
-    const bs = status.sources.buildingconnected || {};
+    const bs = status.sources.buildingconnected || {}; bcFirst = !bs.since;
     const out = await bcRun(bs, f).catch(e => ({ ok: false, why: s(e && e.message), records: [] }));
     const fresh = out.records.filter(r => { const k = r.bcId + '|' + r.bidDue; const m = seen.buildingconnected = seen.buildingconnected || {}; const n = !m[k]; m[k] = m[k] || nowIso().slice(0, 10); return n; });
     records.push.apply(records, fresh);
@@ -811,7 +812,7 @@ async function runAll(opts){
   if (records.length) {
     const results = []; let stored = [];
     await kvCas(KV, v => { let items = arr(v); results.length = 0; records.forEach(r => { const o = upsert(items, r); items = o.items; results.push(o); }); stored = items; return items; });
-    after = await L.afterStore(results, stored);
+    after = await L.afterStore(results, stored, { first: bcFirst });   /* patch GCINVITE: the bid board's first import texts nobody */
     added = results.filter(x => x.action === 'added').length;
     records.forEach((r, i) => { const res = results[i]; const sid = (r.watchKeys[0] || '').split(':')[1] || (r.bcId ? 'buildingconnected' : ''); if (res && res.action === 'added' && status.sources[sid]) status.sources[sid].added = (status.sources[sid].added || 0) + 1; });
   }

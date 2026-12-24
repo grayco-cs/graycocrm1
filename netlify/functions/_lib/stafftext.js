@@ -43,6 +43,7 @@ const KINDS = [
   { id: 'n_lead', group: 'Leads', def: 'bell', since: '12/16', label: 'Lead notices from the CRM (new lead assigned, PM on a won bid, pick denied)', who: 'The PM / estimator', when: 'A person assigns / decides', often: 'Per lead' },
   { id: 'a_lead', group: 'Leads', def: 'bell', since: '12/16', label: 'Leads (a new customer lead / an emergency texts; office notes, bid invitations and follow-ups 🔔)', who: 'The lead\'s assigned person (an Owner only when it is theirs) + whoever turned it on', when: 'A new lead', often: 'Per lead (7 AM bundle overnight)', chatty: true, uncapped: true, today: 'Bell only; an emergency or a new customer lead still texts (12/16)' },   /* TEXTRULES 1 */
   { id: 'a_bidreq', group: 'Leads', def: 'text', label: 'Bid reminders (a text only the morning a Priority 10 bid is due; every other step 🔔)', who: 'The person assigned on the bid', when: 'The morning a Priority 10 bid is due (7 AM on)', often: 'Once per Priority 10 bid', chatty: true, today: 'Text: P10 bid-due morning only; the rest 🔔 (12/11)' },   /* TEXTRULES 4 */
+  { id: 'a_gcinvite', group: 'Leads', def: 'text', label: 'A GC invited us to bid (job, GC, city, due date + the lead\'s link; answered with a priority and a name)', who: 'Admins', when: 'A GC\'s invitation becomes a lead', often: 'Once per job; more than 3 at once = one text', today: 'Text (12/23)' },
   { id: 'a_approvals', group: 'Approvals', def: 'text', label: 'Approvals waiting on you — only urgent ones (marked urgent, emergency, or due within 4 h); tax deadlines', who: 'The approver', when: 'An urgent approval with a time crunch (the rest: 🔔 / ✅ Approvals)', often: 'Rare — once per urgent approval', chatty: true, today: 'Text: urgent only; the rest 🔔 (12/11)' },   /* TEXTRULES 3 */
   { id: 'n_approval', group: 'Approvals', def: 'bell', since: '12/16', label: 'Approval notices (sent back to you, price changes)', who: 'The person', when: 'An approval is sent back / a price changes', often: 'Per approval' },
   { id: 'a_cust', group: 'Conversations', def: 'text', label: 'Customer texts to the GrayCo number', who: 'Per the 📱 Text alerts card', when: 'A customer texts', often: 'Per text', convo: true },
@@ -67,6 +68,7 @@ const BUCKET = {
   n_lead: ['useful', 'Bell only (12/16).', 0],
   a_lead: ['useful', 'Bell only (12/16); an emergency or a new customer lead (a customer waiting on a call) still texts.', 0],
   a_bidreq: ['useful', 'A text only the morning a Priority 10 bid is due (owner 12/11); every other bid reminder 🔔.', 1],
+  a_gcinvite: ['useful', 'Keep — answer with a priority and a name.', 0],
   a_approvals: ['useful', 'Urgent with a time crunch only (owner 12/11); everything else 🔔 / ✅ Approvals.', 1],
   n_approval: ['useful', 'Bell only (12/16).', 0],
   a_cust: ['useful', 'Keep — a customer is waiting.', 0],

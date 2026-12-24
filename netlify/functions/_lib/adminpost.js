@@ -55,7 +55,8 @@ const _D = {
   textsOn: () => JA()._D.textsOn(),
   text: (e, body, link) => JA()._D.text(e, body, link),
   target: async () => { const R = RT(); return R.targetOf('admin_post', await R.settings()); },
-  once: k => RT().once(k)
+  once: k => RT().once(k),
+  start: id => require('./autotakeoff.js').startNow(null, { id })
 };
 
 /* gc_kv (the CRM's own table): read → change → write only if nobody wrote in between (compare-and-set on updated_at), retried.
@@ -170,6 +171,7 @@ async function after(old, job, poster, opts){
   opts = opts || {}; job = obj(job); const ap = obj(job.adminPost), out = { told: 0, texted: 0, to: [], skip: {}, list: [] };
   if (!poster || !s(ap.at) || !s(job.id)) return out;
   try { out.lead = s(job.crmLeadId) ? await leadPrio(job.crmLeadId, ap.at) : { ok: false, why: 'no CRM lead on the job' }; } catch (e) { out.lead = { ok: false, why: s(e && e.message) }; }
+  if (out.lead && out.lead.ok) { try { out.takeoff = await _D.start(s(job.crmLeadId)); } catch (e) { out.takeoff = { error: s(e && e.message) }; } }   /* patch GCINVITE: priority 10 → its plans are read now */
   const ix = opts.ix || await JA().index(), me = low(poster.email);
   const est = await estimatorOf(job, ix, opts);
   if (!est) {   /* owner 12/10: no estimator → nobody is told; the job is open to all (the priority 10 above still stands) */

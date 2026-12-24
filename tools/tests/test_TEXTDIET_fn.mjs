@@ -80,7 +80,7 @@ const ROUTINE = [
 (async () => {
   console.log('1. defaults: only urgent kinds text');
   {
-    const keep = ['emergency', 'a_approvals', 'a_bidreq', 'a_system', 'a_cust', 'a_subs', 'a_missed', 'a_direct'];
+    const keep = ['emergency', 'a_approvals', 'a_bidreq', 'a_gcinvite' /* owner 12/23: a GC's invite is a text to the Admins */, 'a_system', 'a_cust', 'a_subs', 'a_missed', 'a_direct'];
     keep.forEach(id => ok(ST.BY[id] && ST.BY[id].def === 'text', id + ' still defaults to text'));
     ok(!ST.BY.nudge || ST.BY.nudge.def === 'text', 'nudge (when present) defaults to text');
     ROUTINE.forEach(([id]) => ok(ST.BY[id] && ST.BY[id].def === 'bell', id + ' defaults to 🔔 bell', ST.BY[id] && ST.BY[id].def));
