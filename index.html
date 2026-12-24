@@ -98271,6 +98271,7 @@ function subRun(runDate, invs, crs, cfg, today, termsOf){
 /* the next run dates: each weekly pay day + each payroll pay date */
 function subRunDates(crs, cfg, today, n){
   var first = weeklyPayDate(today, crs), set = {}, i;
+  var wd = dow(today); if (wd >= 0) set[addDays(today, (crs.payDay - wd + 7) % 7)] = 'weekly';   /* patch PAYFRI: this week's pay day, also on Thursday and Friday */
   for (i = -1; i < (n || 3); i++) set[addDays(first, 7 * i)] = 'weekly';
   periodsAround(cfg, today, 1, 1).forEach(function(p){ set[p.payDate] = set[p.payDate] ? 'both' : 'payroll'; });
   return Object.keys(set).sort().map(function(d){ return { date: d, kind: set[d] }; });
