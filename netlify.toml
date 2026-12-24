@@ -350,6 +350,67 @@
   status = 404
   force = true
 
+# a bid invitation and test pictures left in the repo: for the company only, never served
+[[redirects]]
+  from = "/bid.pdf"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/a_desktop_portal_home_all_jobs.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/a_desktop_portal_home_all_jobs_full.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/b_phone_portal_home_all_jobs.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/c_desktop_job_clarendon.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/c_desktop_job_clarendon_full.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/c_phone_job_clarendon.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/c_phone_job_clarendon_full.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/d_desktop_job_documents.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/d_phone_job_documents.png"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
 # The Claude memory file and settings (how we work, owner decisions) are not public
 [[redirects]]
   from = "/CLAUDE.md"

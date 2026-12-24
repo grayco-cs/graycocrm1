@@ -47,6 +47,7 @@ function isOffice(u){
 function role(){
   if (W.__GC_DV_ROLE__) return W.__GC_DV_ROLE__;
   var u = meUser();
+  try { if ((W._gcNoCustMoney && W._gcNoCustMoney()) || (W._gcIsMM && W._gcIsMM())) return ''; } catch (e) {}   /* NOMONEYDASH: an APM, a superintendent, marketing: never drawn */
   if (isExec(u)) return 'exec';
   if (isOwner(u)) return 'owner';
   if (isOffice(u)) return 'office';
