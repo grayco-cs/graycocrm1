@@ -614,7 +614,9 @@ async function sendC(ph, body, tag, ctx){
 }
 async function sendL(ph, body, from, tag, ctx){
   const r = await _D.send(ph, body, from, tag);
-  if (r && r.ok) await tlog(Object.assign({ dir: 'out', phone: phone10(ph), text: body, kind: tag || 'staff' }, ctx || {}));
+  /* PERSONWALL: a customer text that waits says so on the lead ("planned for …"), it is not shown as gone */
+  const hAt = r && r.held ? Date.parse(s(r.held.releaseAt)) : NaN, plan = hAt ? '(planned for ' + new Date(hAt).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ') ' : '';
+  if (r && r.ok) await tlog(Object.assign({ dir: 'out', phone: phone10(ph), text: plan + body, kind: tag || 'staff' }, ctx || {}));
   return r;
 }
 
