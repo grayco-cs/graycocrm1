@@ -127812,7 +127812,7 @@ function onScreen(){
 }
 function push(list){
   try{
-    if(typeof window.__GC_SET_SUBLIST__ === 'function'){ window.__GC_SET_SUBLIST__(list.slice()); return true; }
+    if(typeof window.__GC_SET_SUBLIST__ === 'function'){ window.__GC_SET_SUBLIST__(list.slice()); try{ if(window._crm) window._crm.subs = list; }catch(e2){} return true; }   /* patch SUBSAVE: current at once, the redraw comes later */
   }catch(e){}
   return false;
 }
@@ -127914,15 +127914,20 @@ async function writeSubsKey(full){
   return next;
 }
 
-var writing = false;
+var writing = null, waiting = null;   /* patch SUBSAVE: the list being written, and the newest one that came meanwhile (it was skipped before = lost) */
+function sameRows(a, b){ return a.length === b.length && a.every(function(r, i){ return r === b[i]; }); }
 async function saveBoth(list, why){
   if(!safeToSave(list)) return;
-  if(writing) return; writing = true;
+  if(writing){ waiting = list; return; }
   try{
     try{ window.__GC_MANUAL_SAVE__ = true; }catch(e){}
-    try{ await window.idbSet('vendors', list); }catch(e){}
-    var justSubs = await writeSubsKey(list);
-    try{ if(window._crm) window._crm.subs = list; }catch(e){}
+    var justSubs = null, js;
+    do{
+      writing = list; waiting = null;
+      try{ await window.idbSet('vendors', list); }catch(e){}
+      js = await writeSubsKey(list); if(js) justSubs = js;
+      if(waiting) list = waiting;
+    }while(waiting);
     try{
       if(window._supaUpsert){
         window._supaUpsert('vendors', list);
@@ -127930,7 +127935,7 @@ async function saveBoth(list, why){
       }
     }catch(e){}
     setTimeout(function(){ try{ window.__GC_MANUAL_SAVE__ = false; }catch(e){} }, 2500);
-  } finally { writing = false; }
+  } finally { writing = null; }
 }
 
 /* the setters the rest of this file has been calling into thin air */
@@ -127971,6 +127976,8 @@ async function run(force){
   if(!force && busy()) return;
   var V = await read('vendors');
   var S = await read('subs');
+  live = onScreen() || live;   /* patch SUBSAVE: as it is now, not before the disk answered */
+  if(!force && busy()) return;
   var one = unify(V, S, live);
   if(!one.length) return;
   var inS = {}; S.forEach(function(r){ var k=idOf(r); if(k) inS[k]=1; });
@@ -128011,8 +128018,8 @@ async function run(force){
 var notifyPending = null;
 window.__GC_SUBLIST_CHANGED__ = function(list){
   try{
-    if(writing) return;
     if(!Array.isArray(list) || !list.length) return;
+    if(writing){ if(!sameRows(list, waiting || writing)){ clearTimeout(notifyPending); saveBoth(list, 'changed while it was being written'); } return; }   /* patch SUBSAVE */
     var snap = list.slice();
     clearTimeout(notifyPending);
     notifyPending = setTimeout(function(){ land(snap, 0); }, 600);
@@ -128045,7 +128052,7 @@ function land(snap, attempt){
 RI.call(window, function(){ run(false); }, 120000);
 
 window._gcOneList = function(){ return run(true); };
-window._gcOneListState = function(){ return { writing:writing, biggestSeen:biggestSeen }; };
+window._gcOneListState = function(){ return { writing:!!writing, biggestSeen:biggestSeen }; };
 window._gcSubVendorCounts = async function(){
   var V = await read('vendors'), S = await read('subs'), live = onScreen() || [];
   var r = { savedAsVendors:V.length, savedAsSubs:S.length, onScreen:live.length,
