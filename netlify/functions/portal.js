@@ -1179,7 +1179,7 @@ async function buildView(data, p, opts){
   let vLeadIds = []; try { vLeadIds = VP().leadIdsOf(data, p); } catch (e) { vLeadIds = []; }   /* patch VISITPORTAL */
   const pdocs0 = arr(data.projectDocs).filter(function(d){ return !(s(d.paperId) && paperSel.off[s(d.paperId)]); }).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst) || (vLeadIds.length && VP().leadReport(d, vLeadIds)); })   /* patch VISITPORTAL: + the first visit's reports filed on the lead */
     .filter(function(d){ const ek = s(d.estimateId); return !(ek && rawEst[ek] && estPick[ek] && d.source !== 'portal-signature' && d.sentPdf !== true && /\.pdf$/i.test(s(d.ref)) && s(d.id) !== estPick[ek]); })   /* never both: only the chosen estimate PDF */
-    .filter(function(d){ const ek = s(d.estimateId); if (ek && rawEst[ek]) return !!shownEst[ek] || gateAllows(G, p, gateKeyOf('d', d), d, null, null);   /* an estimate's own PDF follows the estimate's approval */
+    .filter(function(d){ const ek = s(d.estimateId); if (ek && rawEst[ek]) return shownEst[ek] ? s(d.source) === 'portal-signature' || notDraftPdf(rawEst[ek], d) : gateAllows(G, p, gateKeyOf('d', d), d, null, null);   /* an estimate's own PDF follows the estimate's approval */
       return gateAllows(G, p, gateKeyOf('d', d), d, gatePend, { type: 'd', title: s(d.name) || 'Document', refId: s(d.id) }); });
   const dver = await docVerOf(data, pdocs0);   /* patch PORTALDOCS: a newer posted version replaces an unsigned one; a signed one stays beside it */
   let sreqs = []; try { sreqs = arr(await signReqsList(data)).filter(function(q){ return s(q.pid) === pid; }); } catch (e) { sreqs = []; }   /* patch PORTALFIX3 */
@@ -1642,23 +1642,28 @@ const INS_EST_PAPER = /estimate|scope|proposal|quote|supplement|xactimate/i;
 /* patch OFFERDRAFT (owner 12/24: "no drafts should show to customers anywhere"): the same on every job for what a customer takes for an offer or a bill */
 const OFFER_PAPER = /estimate|proposal|quot(e|ation)|contract|change.?order|\binvoice|receipt/i, OFFER_NOT = /work.?auth|authorization|completion|warrant|\blien|waiver|inspection|sign.?off|closeout|letter|endorsement/i;
 const OFFER_FROM = '2026-12-24';   /* the day of the rule */
-const DRAFT_WORD = /\b(draft|rough|projected|working copy|not final|preliminary|(not|un)[ -]?(signed|approved|sent))\b/i;
+/* called a draft. "rough", "preliminary" and "projected" are building words too ("Rough-in plumbing invoice"): they count only right next to the paper's own word */
+const DRAFT_SURE = /\b(draft|working copy|not final|(not|un)[ -]?(signed|approved|sent))\b/i, DW = '(?:rough|preliminary|projected)', DP = '(?:estimate|proposal|quote|quotation|invoice|contract|change ?order|scope|supplement|budget|pricing|prices?|numbers?)', DEND = '(?=\\s*(?:$|[|,;()]|\\.\\w{2,5}\\b|-(?!\\s*ins?\\b)|' + DP + '\\b|' + DW + '\\b))';
+const DRAFT_NEXT = new RegExp('\\b' + DW + '[ -]+(?:' + DW + '|' + DP + ')\\b|\\b(?:' + DP + '|v?\\d+)[ -]+' + DW + '\\b' + DEND, 'i');
+const DRAFT_WORD = { test: function(t){ return DRAFT_SURE.test(t) || DRAFT_NEXT.test(t); } };
 function paperWords(d){ return [d.cat, d.name, d.kind, d.insKind, d.title].filter(function(v){ return typeof v === 'string'; }).join(' | ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' '); }
 function paperDone(d, t){   /* sent, signed or switched on by a person (approved is the gate's own answer) */
   if (d.portalShare === true || d.sentPdf === true || s(d.source) === 'estimate-sent' || VP().visitReport(d)) return true;
   if (low(d.portalGroup || d.insKind) === 'carrier' || low(d.side) === 'carrier' || BB_KIND_GROUP[low(d.kind)] === 'carrier') return true;   /* stored as the adjuster's when it came in: not ours */
   if (d.customerSigned === true || s(d.signedAt) || s(d.signedBy) || d.signedCopy === true || s(d.bsSigned) === 'signed') return true;   /* the customer signed it, or the CRM read it as signed */
   if (/\b(not|un|to be|needs? to be|waiting to be|for)[ -]?(signed|executed|signature)\b/i.test(t)) return false;
+  if (/\bdraft\b/i.test(t)) return false;   /* "Contract signed DRAFT": only the real signature above counts */
   let r = 0; try { r = PSEC().signRank(d); } catch (e) {} return r > 0 || /\b(signed|executed)\b/i.test(t);
 }
 function offerOpen(p, d){
   if (!d) return false; if (insEstOpen(p, d)) return true;
   const t = paperWords(d); if (!OFFER_PAPER.test(t) || paperDone(d, t)) return false;
   if (s(d.uploadedAt || d.savedAt || d.uploaded).slice(0, 10) < OFFER_FROM && !DRAFT_WORD.test(t)) return false;   /* the customer may have used it already: only one that is called a draft goes; the rest is on the office's Keep / Hide list */
-  return !OFFER_NOT.test(t) || /estimate|proposal|quot(e|ation)/i.test(t) && DRAFT_WORD.test(t);
+  if (/\blien|waiver/i.test(t)) return false;
+  return !OFFER_NOT.test(t) || /estimate|proposal|quot(e|ation)|\binvoice|change.?order/i.test(t);   /* "Invoice final inspection" is still an invoice; "Welcome letter with contract terms" is a letter */
 }
 /* a status that says yes: "sent", "approved", "signed" … — never "not signed", "unsigned", "needs-sign", "waiting for approval" */
-function yesStatus(st, re){ st = low(st); return re.test(st) && !/\b(not|un|needs?|to be|waiting|awaiting|pending|for)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept|final|execut)|\bapproval\b|pending|declin|reject|draft|void/.test(st); }
+function yesStatus(st, re){ st = low(st); if (re.test(st) && require('./_lib/portalpapers.js').saidYes(st)) return true;   /* "Signed, deposit pending" */ return re.test(st) && !/\b(not|un|needs?|to be|waiting|awaiting|pending|for)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept|final|execut)|\bapproval\b|pending|declin|reject|draft|void/.test(st); }
 function coShown(r, extra){ return r.deleted !== true && yesStatus(r.status, extra || /approv|sign|accept/); }
 function insEstOpen(p, d){
   if (!p || !d || !(isInsJob(p) || INS_KNOWN.has(p))) return false;
