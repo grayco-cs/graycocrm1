@@ -111,6 +111,12 @@ var RX_PARK = [
 var RX_NOTED = new RegExp('\\b' + Q_NUM + '\\s*(' + Q_SF + '|L\\.?F\\.?|S\\.?Y\\.?|C\\.?Y\\.?)\\s+(?:OF\\s+)?(?:NEW\\s+)?([A-Z][A-Z0-9\\-\\/& ]{2,40})', 'i');
 var RX_NOTED2 = new RegExp('\\b(EIFS|STUCCO|CMU|BLOCK\\s+WALL|ASPHALT|CONCRETE\\s+PAVING|SIDEWALK|CURB)\\b[A-Z \\-\\/&]{0,30}?\\s*[:=\\-]?\\s*' + Q_NUM + '\\s*(' + Q_SF + '|L\\.?F\\.?|S\\.?Y\\.?)\\b', 'i');
 function unitTxt(u){ var x = s(u).toUpperCase().replace(/[.\s]/g, ''); if (/^(SF|SQFT|SQUAREFEET|SQFEET)$/.test(x)) return 'SF'; if (/^AC/.test(x)) return 'AC'; if (x === 'LF') return 'LF'; if (x === 'SY') return 'SY'; if (x === 'CY') return 'CY'; return x; }
+/* patch COUNTSTOP: a printed estimate (an adjuster's, or ours from the estimating program) is not a plan. Its room lines ("812.46 SF Walls & Ceiling",
+   "32.50 SY Flooring") and its sums were read as amounts printed on a plan: the floor counted twice, the walls went to the ceilings. */
+var RX_EST = [/\bSF\s+WALLS\s*(&|AND)\s*CEILING\b/i, /\bSY\s+FLOORING\b/i, /\bLF\s+(FLOOR|CEIL(ING)?\.?)\s+PERIMETER\b/i, /\bSF\s+(WALLS|CEILING|FLOOR|SHORT\s+WALL|LONG\s+WALL)\b/i, /\bRCV\b[\s\S]{0,60}\bACV\b|\bDEPREC(IATION|\.)/i, /\bREPLACEMENT\s+COST\s+VALUE\b|\bACTUAL\s+CASH\s+VALUE\b/i, /\bLINE\s+ITEM\s+TOTAL/i, /\bQUANTITY\s+UNIT\s+PRICE\b|\bUNIT\s+PRICE\b[\s\S]{0,40}\bTOTAL\b/i, /\b(OVERHEAD|PROFIT)\b[\s\S]{0,40}\b(OVERHEAD|PROFIT)\b/i, /\bGRAND\s+TOTAL\s+AREAS\b/i];
+function isEstimatePage(text){ var t = s(text), n = 0; RX_EST.forEach(function(r){ if (r.test(t)) n++; }); return n >= 2; }
+/* pages: [{ sheet, text }] → the ones that belong to a printed estimate: when most pages with words are estimate pages, all of them */
+function estimatePages(pages){ var P = arr(pages).filter(function(p){ return s(p.text).length > 20; }), hit = P.filter(function(p){ return isEstimatePage(p.text); }); return hit.length && hit.length * 2 >= P.length ? arr(pages).slice() : hit; }
 function statedQuantities(pages){
   var out = [], seen = {};
   var put = function(o){ var k = o.kind + '|' + (o.kind === 'building' ? '' : o.scope || '') + '|' + o.qty + '|' + o.unit, x = seen[k];
@@ -194,6 +200,6 @@ function markOf(it, price){
 }
 
 return { SCOPES: SCOPES, SCOPE: SCOPE, scopeOf: scopeOf, unitOf: unitOf, readability: readability, UNREADABLE: UNREADABLE, isSentence: isSentence, normDesc: normDesc, inLegend: inLegend,
-  wallSystems: wallSystems, statedQuantities: statedQuantities, TEMPLATES: TEMPLATES, TEMPLATE_NAME: TEMPLATE_NAME, templatesFor: templatesFor, templateLines: templateLines,
+  isEstimatePage: isEstimatePage, estimatePages: estimatePages, wallSystems: wallSystems, statedQuantities: statedQuantities, TEMPLATES: TEMPLATES, TEMPLATE_NAME: TEMPLATE_NAME, templatesFor: templatesFor, templateLines: templateLines,
   BOOK_KEY: BOOK_KEY, PRICE_NEEDED: PRICE_NEEDED, SUB_NEEDED: SUB_NEEDED, markOf: markOf, liveText: liveText };
 });
