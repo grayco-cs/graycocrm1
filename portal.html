@@ -973,7 +973,12 @@ function loadD3(pid){
   api('design').then(function(r){ if (PID !== pid || !V) return; V.design3d = false; D3 = r.data && r.data.ok && Array.isArray(r.data.items) && r.data.items.length ? r.data.items : null; D3AT = Date.now();
     var old = $('gcD3'), c = D3 && d3Card(); if (old) { if (c) old.replaceWith(c); else old.remove(); } }, function(){});   /* put in its waiting place: Home is not drawn again under the customer's hands */
 }
+/* patch ROOMDESIGN: "Pick your colors and styles" — the page in the frame asks, this page (which knows who is signed in) sends. No signal = it says so and keeps it */
+function d3Act(x){ return function(op, d){
+  return post(FN, Object.assign({}, d, { action: 'design', op: op, id: x.id }, PREVIEW ? { preview: true } : { projectId: PID || undefined }), cred()).then(function(r){ return r.data && (r.data.ok || r.data.error) ? r.data : { ok: false }; }, function(){ return { ok: false, offline: true }; }); }; }
 function d3Open(x){
+  if (x.kind === 'choose') return window.GCDesign3D.open({ kind: 'model', title: LANG === 'es' ? 'Elija sus colores y estilos' : 'Pick your colors and styles', lang: LANG, id: x.id.slice(2), act: d3Act(x), load: function(){
+    return post(FN, Object.assign({ action: 'design', op: 'open', id: x.id }, PREVIEW ? { preview: true } : { projectId: PID || undefined }), cred()).then(function(r){ if (r.data && r.data.ok) return r.data; var e = new Error('design ' + r.status); e.plain = LANG === 'es' ? '' : r.data && r.data.error; throw e; }); } });
   window.GCDesign3D.open({ kind: x.kind, title: x.title, lang: LANG, load: function(){
     return post(FN, Object.assign({ action: 'design', op: 'open', id: x.id }, PREVIEW ? { preview: true } : { projectId: PID || undefined }), cred()).then(function(r){
       if (r.data && r.data.ok) return r.data; var e = new Error('design ' + r.status); e.plain = LANG === 'es' ? '' : r.data && r.data.error; throw e; }); } });
@@ -981,10 +986,10 @@ function d3Open(x){
 function d3Card(){
   if (!D3 && V && V.design3d) return h('section', { id: 'gcD3', hidden: true });   /* its place, unseen until the list is here */
   if (!D3 || !D3.length) return null; var es = LANG === 'es', one = D3.length === 1;
-  var say = { html: es ? 'Gírelo y véalo por todos lados' : 'Turn it and look around', model: es ? 'Gírelo, acérquese o camine adentro' : 'Turn it, zoom in or walk inside', pdf: 'PDF', image: es ? 'Imagen' : 'Picture' };
+  var say = { html: es ? 'Gírelo y véalo por todos lados' : 'Turn it and look around', model: es ? 'Gírelo, acérquese o camine adentro' : 'Turn it, zoom in or walk inside', pdf: 'PDF', image: es ? 'Imagen' : 'Picture', choose: es ? 'Cambie estilos y colores en 3D y envíenos lo que le gusta' : 'Change styles and colors in 3D and send us what you like' };
   return h('section', { class: 'card', id: 'gcD3' }, [h('h2', { text: es ? 'Su diseño 3D' : 'Your 3D design' })].concat(D3.map(function(x){
     var kids = [h('span', { 'aria-hidden': 'true', style: 'color:#D4A017;font-size:22px', text: '🧊' }),
-      h('span', { style: 'flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left' }, [h('span', { style: 'overflow-wrap:anywhere', text: one ? (es ? 'Ver su diseño 3D' : 'See your 3D design') : (x.kind === 'model' ? (es ? 'Modelo 3D' : '3D model') : x.title) }), h('span', { class: 'muted', style: 'color:#C9D3DF', text: say[x.kind] || '' })]),
+      h('span', { style: 'flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left' }, [h('span', { style: 'overflow-wrap:anywhere', text: x.kind === 'choose' ? (es ? 'Elija sus colores y estilos' : 'Pick your colors and styles') : one ? (es ? 'Ver su diseño 3D' : 'See your 3D design') : (x.kind === 'model' ? (es ? 'Modelo 3D' : '3D model') : x.title) }), h('span', { class: 'muted', style: 'color:#C9D3DF', text: say[x.kind] || '' })]),
       h('span', { 'aria-hidden': 'true', style: 'color:#D4A017;font-size:20px', text: '›' })];
     var st = 'justify-content:flex-start;min-height:56px;margin-top:8px;text-decoration:none';
     if (x.kind === 'pdf') return h('a', { class: 'cc btn navy', style: st, 'data-d3': x.id, 'data-d3-kind': 'pdf', href: x.url, target: '_blank', rel: 'noopener noreferrer', on: { click: function(ev){

@@ -19,7 +19,7 @@
 //      7. no page errors, no blocking pop-ups.
 //   B. iPhone-size (390 px, touch): the layers and pricing sheets open on screen, take taps, no sideways scroll, X-ray
 //      works, no page errors.
-import { pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs';
+import { press, reveal } from './pbframe_press.mjs'; import { pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = path.resolve(process.argv[2] || '.'), shots = process.argv[3] || '';
@@ -36,7 +36,7 @@ async function open(opt) {
   A.downloads = []; p.on('download', async d => { const f = path.join(TMP, d.suggestedFilename()); await d.saveAs(f).catch(() => {}); A.downloads.push(f); });
   await p.goto('http://app.local/planbuilder/', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.PlanBuilder && PlanBuilder.project && PlanBuilder.plan, null, { timeout: 60000 });
-  await sleep(800);
+  await sleep(800); if (await p.locator('#pbe-start [data-x]').count()) await p.click('#pbe-start [data-x]');   // the start page, closed the way a person does
   return A;
 }
 const TMP = fs.mkdtempSync(path.join(process.env.TMPDIR || '/dev/shm', 'pblayers-'));
@@ -87,7 +87,7 @@ try {
   await A.ev(() => PlanBuilder.setView('3d'));
   await p.waitForFunction(() => PlanBuilder.view3d && PlanBuilder.view3d.root.children.length > 0, null, { timeout: 240000 });
   await sleep(1500);
-  await p.click('#v-layers'); await sleep(300);
+  await press(p, '#v-layers'); await sleep(300);
   const L0 = await A.ev(() => ({ open: !document.querySelector('#layers-pop').hidden, rows: [...document.querySelectorAll('#layers-pop .ly-row')].map(r => r.dataset.ly) }));
   ok(L0.open && L0.rows.length === 9 && ['found', 'frame', 'mep', 'walls', 'roof', 'finish', 'furn', 'site', 'notes'].every(x => L0.rows.includes(x)), 'A2. ▤ Layers opens with the nine layers', L0);
   const w0 = await shown3D(p, 'walls');
@@ -116,7 +116,7 @@ try {
   } else ok(false, 'A2. the sample has a placed product to test with');
 
   // 3. X-ray
-  await p.click('#v-xray'); await sleep(800);
+  await p.click('#layers-pop [data-xray]'); await sleep(800);
   await p.waitForFunction(() => !!PlanBuilder.view3d._sysLayer, null, { timeout: 30000 }).catch(() => {});
   const X = await A.ev(() => { const s = PlanBuilder.project.settings.layers3d; return { xray: s.xray, frame: s.frame.on, mep: s.mep.on, found: (s.found || {}).on !== false, pressed: document.querySelector('#v-xray').getAttribute('aria-pressed') }; });
   ok(X.xray && X.frame && X.mep && X.found && X.pressed === 'true', 'A3. ◎ X-ray turns on framing, foundation and MEP', X);
@@ -144,7 +144,7 @@ try {
   await A.ev(() => document.querySelector('#layers-pop [data-on="site"]').click());
 
   // 5. pricing
-  await p.click('#v-price'); await sleep(600);
+  await press(p, '#v-price'); await sleep(600);
   const P0 = await A.ev(() => { const d = document.querySelector('#price-dock'); return { open: !d.hidden, text: d.innerText, groups: [...d.querySelectorAll('details[data-g]')].map(g => g.dataset.g), missing: +((d.querySelector('[data-missing]') || {}).dataset || {}).missing || 0, noprice: d.querySelectorAll('.noprice').length, grand: PlanBuilder.takeoffNow().totals.grand, lines: PlanBuilder.takeoffNow().lines.length }; });
   ok(P0.open && P0.groups.includes('walls') && P0.groups.includes('roof') && P0.groups.includes('finish'), 'A5. 💲 Pricing opens with lines by layer', P0.groups);
   ok(P0.grand === 0 && P0.missing === P0.lines && P0.noprice === P0.lines && /no price — not in the total/.test(P0.text), 'A5. nothing priced at the start (no made-up prices): every line "— no price", counted', { grand: P0.grand, missing: P0.missing, lines: P0.lines });
@@ -199,7 +199,7 @@ try {
   await p.waitForFunction(() => PlanBuilder.view3d && PlanBuilder.view3d.root.children.length > 0, null, { timeout: 240000 });
   await sleep(1500);
   const tapSel = async sel => { const b = await A.ev(s => { const e = document.querySelector(s); if (!e) return null; e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, hit: !!hit && (hit === e || e.contains(hit)) }; }, sel); if (b && b.hit) await p.touchscreen.tap(b.x, b.y); return b || {}; };
-  let t = await tapSel('#v-layers'); await sleep(500);
+  await reveal(p, '#v-layers'); let t = await tapSel('#v-layers'); await sleep(500);
   const sheet = await A.ev(() => { const e = document.querySelector('#layers-pop'), r = e.getBoundingClientRect(); return { open: !e.hidden, inside: r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.top >= 0, w: Math.round(r.width) }; });
   ok(t.hit && sheet.open && sheet.inside, 'B. ▤ Layers opens as a sheet on screen', { t, sheet });
   t = await tapSel('#layers-pop [data-xray]'); await sleep(800);
@@ -207,7 +207,7 @@ try {
   ok((await shown3D(p, 'frame')).n > 0, 'B. …the framing shows');
   await shot(A, 'pblayers-B-phone-xray');
   t = await tapSel('#layers-pop [data-x]'); await sleep(300);
-  t = await tapSel('#v-price'); await sleep(800);
+  await reveal(p, '#v-price'); t = await tapSel('#v-price'); await sleep(800);
   const ps = await A.ev(() => { const e = document.querySelector('#price-dock'), r = e.getBoundingClientRect(); return { open: !e.hidden, inside: r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1, inner: e.querySelector('.pr-groups').scrollWidth - e.querySelector('.pr-groups').clientWidth }; });
   ok(t.hit && ps.open && ps.inside && ps.inner <= 1, 'B. 💲 Pricing opens as a sheet on screen, nothing cut off sideways', { t, ps });
   ok(await docOver(p) <= 1, 'B. no sideways page scroll', await docOver(p));

@@ -12,7 +12,7 @@
 //   6. an empty labor rate is never guessed ("labor rate needed", $0) — also in the estimate it is added to;
 //   7. PlanBuilder in a window of its own opens the CRM's estimates (same sign-in) on the job;
 //   8. the same templates; no page errors.
-import { pathToFileURL } from 'url';
+import { press, reveal } from './pbframe_press.mjs'; import { pathToFileURL } from 'url';
 import fs from 'fs';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
@@ -95,8 +95,8 @@ try {
     p.levels[0].rooms.forEach(r => { r.floorId = 'flr-lvp-oak'; r.wallFinishId = 'pnt-int-white'; });
     PBA.open(p, true); return PBA.project.id;
   });
-  const topbar = await fr.evaluate(() => { const b = document.getElementById('btn-pbm-eb'), c = document.getElementById('btn-customer'); return { text: b && b.textContent, next: !!(b && c && c.nextElementSibling === b), inBar: !!(b && b.closest('.topbar')) }; });
-  ok(topbar.text === '📋 Estimate Builder' && topbar.inBar, 'PlanBuilder\'s top bar has "📋 Estimate Builder" (next to 👁 Customer view)', topbar);
+  const seenEB = await reveal(fr, '#btn-pbm-eb'), topbar = await fr.evaluate(() => { const b = document.getElementById('btn-pbm-eb'), c = document.getElementById('btn-customer'); return { text: b && b.textContent, next: !!(b && c && c.closest('[data-g=money]') === b.closest('[data-g=money]')), inMore: !!(b && b.closest('#pbf-panel [data-g=money]')) }; });   /* patch PBSIMPLE: it moved from the bar into More, Money */
+  ok(topbar.text === 'Estimate Builder' && topbar.inMore && topbar.next && seenEB, 'PlanBuilder\'s More has "Estimate Builder" under Money, with the price switch', topbar);
 
   // ── 1. the button opens the CRM's Estimate Builder with every saved estimate
   await fclick(fr, '#btn-pbm-eb');
@@ -303,7 +303,7 @@ try {
   await pg.goto('http://app.local/planbuilder/?plan=' + encodeURIComponent(planId), { waitUntil: 'domcontentloaded' });
   await pg.waitForFunction(() => window.PlanBuilder && PlanBuilder.project && document.getElementById('btn-pbm-eb'), null, { timeout: 60000 });
   await pg.waitForFunction(id => PlanBuilder.project.id === id, planId, { timeout: 20000 }).catch(() => {});
-  const [pop] = await Promise.all([A.ctx.waitForEvent('page', { timeout: 30000 }), pg.click('#btn-pbm-eb')]);
+  const [pop] = await Promise.all([A.ctx.waitForEvent('page', { timeout: 30000 }), press(pg, '#btn-pbm-eb')]);
   const u = pop.url();
   ok(/[?&]pbmanual=P1/.test(u) && /pbest=E1/.test(u) && /#estimates$/.test(u), 'in its own window the button opens the CRM\'s estimates for the job / the linked estimate', u);
   const perr2 = []; pop.on('pageerror', e => perr2.push(String(e.message)));

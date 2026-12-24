@@ -3,7 +3,7 @@
 // and a furniture palette. Apply to the whole house, only the new work (an addition), or one room.
 // Auto-furnish lays out furniture, rugs, lights and art in each room by its type, in the style's colors.
 
-import { addItem, addRoof, uid, phaseOf } from './model.js';
+import { addItem, addRoof, uid, phaseOf, pickedFloor } from './model.js';
 import { bbox, polyArea, pointInPoly, centroid, dist } from './geom.js';
 
 export const STYLES = [
@@ -102,7 +102,7 @@ export function applyStyle(project, styleId, scope, catalog) {
       if (r.outdoor || phaseOf(r) === 'demo') return;
       const t = roomType(r.name);
       const f = t === 'bath' || t === 'laundry' ? st.floors.wet : t === 'kitchen' ? st.floors.kitchen : t === 'bed' || t === 'closet' ? st.floors.bed : t === 'garage' ? 'flr-sealed-conc' : st.floors.main;
-      if (has(f)) r.floorId = f;
+      if (has(f)) { r.floorId = f; pickedFloor(r); }
       if (t !== 'garage' && has(st.paint)) r.wallFinishId = st.paint;
       r.style = st.id; done.add('rooms');
       // cabinets and counters inside the room

@@ -582,7 +582,7 @@ try {
   const b = await H.waitFor(A, () => { const x = document.querySelector('.mws-pbh [data-p3ds-pull]'); return x ? x.textContent.trim() : null; }, null, 30000);
   ok(b === '🎨 Finishes → estimate', 'PlanBuilder shows "🎨 Finishes → estimate" for the PM', b);
   await A.ev(() => { document.querySelectorAll('#_dailyDig,#_gcHelpWelcome').forEach(o => o.remove()); });
-  await H.mclick(pg(), '.mws-pbh [data-p3ds-pull]');
+  await H.mclick(pg(), '.mws-pbmore > summary'); /* patch PBSIMPLE */ await H.mclick(pg(), '.mws-pbh [data-p3ds-pull]');
   const note = await H.waitFor(A, () => { const n = window._gcP3DS && window._gcP3DS.lastNote(); return n && /finish lines/.test(n) ? n : null; }, null, 30000);
   ok(!!note, 'the CRM says how many finish lines went into the estimate', note || await A.ev(() => window._gcP3DS && window._gcP3DS.lastNote()));
   const est = await A.ev(async () => { const PB = window._gcPBEST; const L2 = (window._crm && window._crm.estimates) || []; let e = L2.find(x => x && /^est_p3ds_P1$/.test(x.id)); if (!e && PB && PB._newestEst) e = await PB._newestEst('est_p3ds_P1'); return e ? { pid: e.pid, lines: (e.lines || []).map(l => ({ desc: l.desc, qty: l.qty, unit: l.unit, cost: l.cost, notes: l.notes, cat: l.cat, key: l.p3ds && l.p3ds.key })) } : null; });
