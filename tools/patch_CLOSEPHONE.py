@@ -7,7 +7,7 @@ R = [
  ("  /* ☐ Punch & closeout */\n  punch: function(p){\n    var pid = s(p.id),", """  /* ☐ Punch & closeout */
   punch: function(p){
     /* patch CLOSEPHONE: the closeout card; only who may close the job out (its PM, an admin, the office) — it names money */
-    var CO = W._gcPmCloseout, mayCo = false; try { var cm = CO && CO.me(); mayCo = !!cm && (cm.admin || cm.office || CO.core.isJobPm(cm, p)); } catch (e) {}
+    var CO = W._gcPmCloseout, mayCo = false; try { var cm = CO && CO.me(); mayCo = !!cm && (cm.admin || cm.office || CO.core.closerPm(cm, p)); } catch (e) {}
     var co = mayCo ? '<div class="gc-pj-sec">Close out the job</div><span class="gc-pj-co" data-pmco-pid="' + esc(p.id) + '" style="display:block"></span>' : '', coUp = finished(p) || +p.pct >= 100;
     var pid = s(p.id),"""),
  ("    return frame('☐ Punch & closeout', p.name, h, btn('punchadd',", "    return frame('☐ Punch & closeout', p.name, coUp ? co + h : h + co, btn('punchadd',"),
@@ -17,6 +17,8 @@ R = [
 ]
 def go(p):
     t = open(p, encoding='utf-8', newline='').read(); n = 0
+    old = 'CO.core.isJobPm(cm, p)'   # an earlier build of this patch: by name only, now also by role
+    if old in t: t = t.replace(old, 'CO.core.closerPm(cm, p)'); n += 1
     for a, b in R:
         if b in t: continue
         if t.count(a) != 1: sys.exit('CLOSEPHONE: %d of %s in %s' % (t.count(a), a[:70], os.path.basename(p)))

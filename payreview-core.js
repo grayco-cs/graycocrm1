@@ -269,6 +269,9 @@ function isJobPm(u, p){
   function is(v){ v = low(v); return !!v && (v === e || v === id); }
   return is(p.pmEmail) || is(p.pmId) || is(p.pmUserId) || (!!nm && (low(p.pm) === nm || low(p.pmName) === nm));
 }
+/* patch CLOSEPHONE: who may close out as the job's PM: never an Assistant PM or a superintendent, not even when typed in as the job's PM (then an
+   admin or the office closes the job). One rule for the press, the confirm and the card. isJobPm (pay, reminders) stays as it is. */
+function closerPm(u, p){ return isJobPm(u, p) && !/\bapm\b|assistant p|superintendent|^super\b/i.test(s(u && u.role)); }
 /* the PM's closeout date ('' = not closed out). Only a PM press / confirm, or an Admin's waiver, counts — never an automation. */
 function pmCloseoutAt(p){
   var c = p && p.pmCloseout; if (!c || typeof c !== 'object' || c.auto === true || c.undone) return '';
@@ -360,7 +363,7 @@ function logLine(p, line){ return arr(p && p.closeoutLog).concat([line]).slice(-
    passes records closeoutReady and leaves the job "Closeout — waiting on <PM>". */
 function pressComplete(p, who, f, now, force){
   p = p || {}; who = who || {}; now = s(now) || new Date().toISOString();
-  var pm = isJobPm(who, p), may = pm || who.admin === true || who.office === true, by = s(who.name) || low(who.email);
+  var pm = closerPm(who, p), may = pm || who.admin === true || who.office === true, by = s(who.name) || low(who.email);
   if (!may) return { ok: false, refused: true, msg: 'Only the job’s PM, an admin or the office can press ✅ Complete.' };
   if (pmCloseoutAt(p) && isDone(p.status)) return { ok: true, final: true, already: true, patch: null, msg: 'Already Complete (final).' };
   if (f && f.money && f.money.ok === false && !isDone(p.status)) return { ok: false, money: f.money, msg: f.money.msg };   /* COMPLETE GATE: never while money is open — not even "Close out anyway" (a job already Completed keeps its status; its PM may still confirm the closeout) */
@@ -389,7 +392,7 @@ function pressComplete(p, who, f, now, force){
 }
 /* ✅ Confirm my closeout — the job's PM only (the same as his own ✅ Complete) */
 function confirmCloseout(p, who, f, now){
-  if (!isJobPm(who, p)) return { ok: false, refused: true, msg: 'Only ' + (pmNameOf(p) || 'the job’s PM') + ' can confirm this closeout.' };
+  if (!closerPm(who, p)) return { ok: false, refused: true, msg: isJobPm(who, p) ? 'An admin or the office closes this job out.' : 'Only ' + (pmNameOf(p) || 'the job’s PM') + ' can confirm this closeout.' };
   return pressComplete(p, who, f, now);
 }
 /* Admin: "PM closeout waived" — only when the job's PM is no longer active; logged; the checklist must still pass */
@@ -554,7 +557,7 @@ var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN:
   snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
   addDays: addDays, dow: dow, money: money,
   is1099: is1099, payFreqOf: payFreqOf, allowedFreqs: allowedFreqs, fixFreq: fixFreq, normalizeFreqs: normalizeFreqs, runPerYear: runPerYear,   /* PAYBIWEEKLY */
-  PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
+  PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, closerPm: closerPm, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
   jobStage: jobStage, pressComplete: pressComplete, confirmCloseout: confirmCloseout, waiveCloseout: waiveCloseout, guardSave: guardSave, gateJobs: gateJobs, moneyOpen: moneyOpen, looksFree: looksFree, noCharge: noCharge, paidCloseout: paidCloseout };
 if (root) root._gcPayReviewCore = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;

@@ -341962,7 +341962,7 @@ var SHEETS = {
   /* ☐ Punch & closeout */
   punch: function(p){
     /* patch CLOSEPHONE: the closeout card; only who may close the job out (its PM, an admin, the office) — it names money */
-    var CO = W._gcPmCloseout, mayCo = false; try { var cm = CO && CO.me(); mayCo = !!cm && (cm.admin || cm.office || CO.core.isJobPm(cm, p)); } catch (e) {}
+    var CO = W._gcPmCloseout, mayCo = false; try { var cm = CO && CO.me(); mayCo = !!cm && (cm.admin || cm.office || CO.core.closerPm(cm, p)); } catch (e) {}
     var co = mayCo ? '<div class="gc-pj-sec">Close out the job</div><span class="gc-pj-co" data-pmco-pid="' + esc(p.id) + '" style="display:block"></span>' : '', coUp = finished(p) || +p.pct >= 100;
     var pid = s(p.id), L = punchOf(pid), O = L.filter(punchOpen), Dn = L.filter(function(x){ return !punchOpen(x); });
     var item = function(x, open){ return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + esc(s(x.item || x.text || x.title) || 'Punch item') + '</b><div class="m">' + esc([s(x.assignee), dt(x.date)].filter(Boolean).join(' · ')) + '</div></div>' +

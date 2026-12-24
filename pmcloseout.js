@@ -59,7 +59,7 @@ function me(){
   admin = admin || u.admin === true || /^(admin|administrator|owner)/.test(role);
   var mkt = u.marketing === true || role === 'marketing';
   var office = !mkt && (u.office === true || /^office/.test(role) || low(u.profile) === 'office' || e.indexOf('office@') === 0);
-  return { id: s(u.id), name: s(u.name) || e, email: e, admin: admin && !mkt, office: office, role: role, active: u.active !== false };
+  return { id: s(u.id), name: s(u.name) || e, email: e, admin: admin && !mkt, office: office, role: role && role !== 'staff' && role !== 'user' ? role : low(u.profile || u.title) || role /* patch CLOSEPHONE: an Assistant PM or superintendent known only by the profile */, active: u.active !== false };
 }
 function userByName(nm){ nm = low(nm); return arr(C().users).filter(function(u){ return nm && low(u.name) === nm; })[0] || null; }
 function pmUser(p){
@@ -233,7 +233,7 @@ function btn(a, label, tone, extra){ var bg = tone === 'go' ? '#16a34a' : tone =
   return '<button type="button" data-pmco="' + a + '"' + (extra || '') + ' style="padding:7px 12px;border-radius:8px;border:1px solid ' + (tone ? bg : '#d1d5db') + ';background:' + bg + ';color:' + fg + ';font-weight:700;font-size:12px;cursor:pointer;">' + label + '</button>'; }
 function cardHtml(pid){
   var p = proj(pid); if (!p) return '';
-  var f = facts(p), list = CORE.closeoutChecklist(f), st = CORE.jobStage(p, f), m = me(), isPm = CORE.isJobPm(m, p), pmN = CORE.pmNameOf(p) || 'the PM';
+  var f = facts(p), list = CORE.closeoutChecklist(f), st = CORE.jobStage(p, f), m = me(), isPm = CORE.closerPm(m, p), pmN = CORE.pmNameOf(p) || 'the PM';
   var fin = st.k === 'final', may = isPm || m.admin || m.office, act = pmActive(p);
   var tone = fin ? 'background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;' : st.k === 'waiting_pm' || st.k === 'legacy' ? 'background:#fffbeb;border:1px solid #fcd34d;color:#92400e;' : 'background:#f8fafc;border:1px solid #e5e7eb;color:#1f2937;';
   var h = '<div data-pmco-card="' + esc(pid) + '" data-pmco-stage="' + esc(st.k) + '" style="width:100%;box-sizing:border-box;border-radius:10px;padding:10px 12px;margin:6px 0 2px;' + tone + '">'
