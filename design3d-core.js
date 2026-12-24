@@ -105,7 +105,7 @@ function forCustomer(P, o){
     levels: arr(P.levels).slice(0, 12).map(function(l){
       l = l || {}; var r = { id: id(l.id), name: '', elevation: num(l.elevation) || 0, height: num(l.height) || 9 };
       r.walls = list(l.walls, SHAPE.walls); r.openings = list(l.openings, SHAPE.openings); r.items = list(l.items, SHAPE.items);
-      r.rooms = arr(l.rooms).filter(Boolean).slice(0, 1000).map(function(x){ var y = take(x, SHAPE.rooms); y.name = /deck/i.test(s(x.name)) ? 'Deck' : ''; return y; });
+      r.rooms = arr(l.rooms).filter(Boolean).slice(0, 1000).map(function(x){ var y = take(x, SHAPE.rooms); y.name = /deck/i.test(s(x.name)) ? 'Deck' : /garage/i.test(s(x.name)) ? 'Garage' : ''; return y; });
       return r;
     }),
     roofs: list(P.roofs, SHAPE.roofs, 200),
