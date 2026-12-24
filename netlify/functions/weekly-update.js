@@ -90,7 +90,7 @@ function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_i
 function dayOf(v){ const t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10); const d = new Date(t); return isNaN(d) ? '' : d.toISOString().slice(0, 10); }
 function shared(r){ return r.shared === true || (r.shared == null && s(r.tag) !== 'Damage'); }
 function factsFor(p, d, now, prevPct){
-  const pid = s(p.id), since = new Date(now - 7 * DAY).toISOString().slice(0, 10), today = new Date(now).toISOString().slice(0, 10), nextEnd = new Date(now + 9 * DAY).toISOString().slice(0, 10);
+  const pid = s(p.id), since = require('./_lib/memday.js').day(-7, now), today = require('./_lib/memday.js').day(0, now), nextEnd = require('./_lib/memday.js').day(9, now);
   const photos = arr(d.gc_photos).filter(function(r){ return r.deleted !== true && r.source !== 'ccflag' && s(r.jobId) === pid && shared(r) && dayOf(r.at) >= since && /^sb:crm-files\//.test(s(r.annotatedRef || r.ref)); });
   const seen = {}, uniq = photos.filter(function(r){ const k = s(r.hash) || s(r.ref); if (seen[k]) return false; seen[k] = 1; return true; })
     .sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; });
