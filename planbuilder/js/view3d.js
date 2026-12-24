@@ -1189,13 +1189,11 @@ export class View3D {
       this._look = e => { const q = this._lk; this._lk = { x: e.clientX, y: e.clientY }; if (e.buttons !== 1 || this._drag || !q) return; const s = (this.lookDir || 1) * 0.004; this.walk.yaw -= (e.clientX - q.x) * s; this.walk.pitch = Math.max(-1.2, Math.min(1.2, this.walk.pitch - (e.clientY - q.y) * s)); };   /* patch ROOMDESIGN: from where the finger is (movementX is empty on some phones) */
       this._lk = null; this._lkDown = e => { this._lk = { x: e.clientX, y: e.clientY }; }; el.addEventListener('pointerdown', this._lkDown);
       el.addEventListener('pointermove', this._look);
-      this.rebuild();
-      this.app.onWalk && this.app.onWalk(true);
-      this._walkStep();
+      this.hold(); try { this.rebuild(); this.app.onWalk && this.app.onWalk(true); this._walkStep(); } finally { this.release(); }   /* one drawing */
     } else if (!on && this.walk) {
       this.renderer.domElement.removeEventListener('pointermove', this._look); this.renderer.domElement.removeEventListener('pointerdown', this._lkDown);
       this.walk = null; this.opts.ceilings = this._ceilBefore; this.roomLight.intensity = 0;
-      this.controls.enabled = true; this.rebuild(); this.fit();
+      this.controls.enabled = true; this.hold(); try { this.rebuild(); this.fit(); } finally { this.release(); }
       this.app.onWalk && this.app.onWalk(false);
     }
   }
@@ -1223,7 +1221,7 @@ export class View3D {
       const now = performance.now(), dt = Math.min(0.1, Math.max(0.005, (now - (w.lastT || now - 16)) / 1000)); w.lastT = now;
       const sp = Math.min(3.5 * dt, gd); if (gd > 1e-3) { cam.position.x += gx / gd * sp; cam.position.z += gz / gd * sp; }
       if (gd < 0.08) { w.pathI++; if (w.pathI >= w.path.length) { const f = w.onPathDone; w.path = null; if (f) setTimeout(f, 0); } }
-      cam.position.y = w.eye; cam.rotation.set(w.pitch, w.yaw, 0, 'YXZ'); this.render(); return;
+      cam.position.y = w.eye; cam.rotation.set(w.pitch, w.yaw, 0, 'YXZ'); this.render(true); return;
     }
     if (w.glide) {
       const gx = w.glide.x - cam.position.x, gz = w.glide.z - cam.position.z, gd = Math.hypot(gx, gz);
@@ -1248,8 +1246,10 @@ export class View3D {
       else this._lightTo = 0;
       this.app.onEnterRoom && this.app.onEnterRoom(room);
     }
-    if (this._lightTo != null) this.roomLight.intensity += (this._lightTo - this.roomLight.intensity) * 0.1;
-    this.render();
+    if (this._lightTo != null) { const d = this._lightTo - this.roomLight.intensity; this.roomLight.intensity = Math.abs(d) < 0.2 ? this._lightTo : this.roomLight.intensity + d * 0.1; }
+    /* patch PBSIMPLE: standing still draws nothing (it drew everything with its shadows 60 times a second, and on a slow computer Back could not get in) */
+    const at = [cam.position.x, cam.position.y, cam.position.z, w.yaw, w.pitch, this.roomLight.intensity], was = w.drawn; if (was && at.every((v, i) => Math.abs(v - was[i]) < 0.0005)) return;
+    w.drawn = at; this.render(true);
   }
 
   pick(e) {

@@ -87,10 +87,10 @@ function memDeps(users){
 
 /* ---------------------------------------------------------------- B–D. the browser */
 console.log('== B. the CRM: PlanBuilder → 🧊 3D model');
-const baseRef = (() => { for (const ref of ['origin/main', 'e3d7557d']) { try { return execFileSync('git', ['-C', repo, 'merge-base', 'HEAD', ref], { encoding: 'utf8' }).trim(); } catch (e) {} } return 'e3d7557d'; })();
-const baseSize = (() => { try { return +execFileSync('bash', ['-c', 'git -C "$0" cat-file -s "$1":index.html', repo, baseRef], { encoding: 'utf8' }).trim(); } catch (e) { return 0; } })();
-const nowSize = fs.statSync(path.join(repo, 'index.html')).size;
-ok(baseSize > 0 && nowSize - baseSize < 10240, 'the CRM page grew less than 10 KB (' + (nowSize - baseSize) + ' bytes over ' + baseRef.slice(0, 8) + ')', { baseSize, nowSize });
+/* The rule: the 3D editor stays out of the CRM page; only its button and its loader line are there. The check used to be the growth of the whole
+   page since main, so every other feature on the branch counted too (12/24: 14 KB, of which the 3D model had 1 KB). It counts this feature's own lines now. */
+const ownBytes = fs.readFileSync(path.join(repo, 'index.html'), 'utf8').split('\n').filter(l => /pascal3d|_gcP3D\b/i.test(l)).reduce((a, l) => a + Buffer.byteLength(l) + 1, 0);
+ok(ownBytes > 0 && ownBytes < 10240, 'the 3D model puts less than 10 KB on the CRM page (' + ownBytes + ' bytes)', ownBytes);
 ok(fs.readFileSync(path.join(repo, 'index.html'), 'utf8').search(/three\.module|@pascal-app|pascal3d\/assets/) < 0, 'no Pascal or three.js inside the CRM page');
 if (!exists('pascal3d/index.html')) { ok(false, 'the built 3D page exists (pascal3d/index.html)'); done(); }
 const p3dIndex = fs.readFileSync(path.join(repo, 'pascal3d/index.html'), 'utf8');
