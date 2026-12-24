@@ -31,6 +31,7 @@ const DAY = 864e5, NOW = Date.now(), iso = d => new Date(NOW - d * DAY).toISOStr
 const T = { gc_kv: new Map(), gc_lead_inbox_kv: new Map() }; let tk = 0;
 const stamp = () => new Date(NOW + (++tk) * 1000).toISOString();
 const put = (key, value, t = 'gc_kv') => T[t].set(key, { key, value, updated_at: stamp() });
+put('gc_automation_pause', { on: false });   /* data-entry mode is off here (a missing setting counts as on) */
 const get = (key, t = 'gc_kv') => { const r = T[t].get(key); if (!r) return undefined; let v = r.value; if (typeof v === 'string' && /^[\[{]/.test(v)) { try { v = JSON.parse(v); } catch (e) {} } return v; };
 const STAFF = { 'wjohnson@grayco-cs.com': { email: 'wjohnson@grayco-cs.com', name: 'Wesley Johnson', role: 'admin', active: true },
   'nthomas@grayco-cs.com': { email: 'nthomas@grayco-cs.com', name: 'Nick Thomas', role: 'admin', active: true },
@@ -150,7 +151,7 @@ const st0 = get('gc_mktfeat_v1', 'gc_lead_inbox_kv'); delete st0.ba.jobs.PW; put
 doc = get('gc_mkt_v1'); delete doc.posts[F.baPostId('PW')]; put('gc_mkt_v1', doc);
 const r4 = await F.runBeforeAfter({});
 ok(r4.dataEntryMode === true && !get('gc_mkt_v1').posts[F.baPostId('PW')], '⏸ data-entry mode: no drafts', r4);
-T.gc_kv.delete('gc_automation_pause'); pauseLib.reset();
+put('gc_automation_pause', { on: false }); pauseLib.reset();
 const r5 = await F.runBeforeAfter({});
 ok(r5.made.length === 1, 'after data-entry mode the job gets its one draft', r5);
 
@@ -275,7 +276,7 @@ put('leads', get('leads').concat([{ id: 'WB7', name: 'Demo Paused', email: 'paus
 put('gc_automation_pause', { on: true }); pauseLib.reset();
 const w3 = await WB.run(core);
 ok(w3.followUp30.dataEntryMode === true && !get('gc_approval_queue').some(x => x.id === 'appr_winback30_WB7'), '⏸ data-entry mode: no new win-back drafts', w3.followUp30);
-T.gc_kv.delete('gc_automation_pause'); pauseLib.reset();
+put('gc_automation_pause', { on: false }); pauseLib.reset();
 
 console.log('the scheduled function');
 const FN = require(path.join(build, 'netlify/functions/mkt-feat.js'));

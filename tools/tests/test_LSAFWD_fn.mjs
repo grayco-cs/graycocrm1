@@ -76,7 +76,7 @@ SA._D.now = clock; BI._now = clock; MC._now = clock; LR._D.now = clock;
 const NICK = '9015551001', WES = '9015551002', PAT = '9015551003', WES_REAL_CELL = '901-692-7255';
 function world(o){
   o = o || {};
-  KV.clear(); SMS.length = 0; CALLS.length = 0; MAIL.length = 0;
+  KV.clear(); setKv('gc_automation_pause', { on: false }); SMS.length = 0; CALLS.length = 0; MAIL.length = 0;
   setKv('users', [
     { id: 'u-nick', name: 'Nick Thomas', email: 'nthomas@grayco-cs.com', role: 'Admin', title: 'Owner 2', phone: '(901) 555-1001', active: o.nickInactive ? false : true, createdAt: '2020-03-01T12:00:00Z' },   /* OWNERROLE: the second admin created = Owner 2 */
     { id: 'u-wes', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', title: 'Owner 1', cell: o.wesCell || '901-555-1002', active: true, createdAt: '2019-03-01T12:00:00Z' },   /* Owner 1 */

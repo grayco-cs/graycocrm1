@@ -71,7 +71,7 @@ SA._D.now = clock; MC._now = clock;
 const O1 = '9015552001', O2 = '9015552002', PAT = '9015552003', OFF = '9015552004', EST = '9015552005';
 const CUST = ['9015557001', '9015557002', '9015557003', '9015557004', '9015557005', '9015557006', '9015557007', '9015557008'];
 function world(){
-  KV.clear(); SMS.length = 0; CALLS.length = 0;
+  KV.clear(); setKv('gc_automation_pause', { on: false }); SMS.length = 0; CALLS.length = 0;
   setKv('users', [
     { id: 'u-pat', name: 'Pat Miller', email: EM.pat, role: 'Project Manager', cell: PAT, active: true, createdAt: '2022-01-01T12:00:00Z' },
     { id: 'u-ben', name: 'Ben Owner', email: EM.o2, role: 'Admin', title: 'Owner 2', cell: O2, active: true, createdAt: '2020-06-01T12:00:00Z' },

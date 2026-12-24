@@ -56,9 +56,11 @@ r = await send('https://api.resend.com/emails', mail(['zedd.customer@example.tes
 ok(r.went, 'OFF: a customer e-mail goes', r);
 r = await send('https://api.twilio.com/2010-04-01/Accounts/AC0/Messages.json', { method: 'POST', body: 'To=%2B19015550100&Body=hi' });
 ok(r.went, 'OFF: a text goes', r);
-P.reset(); FLAG = null;
-r = await send('https://api.resend.com/emails', mail(['zedd.customer@example.test']));
-ok(r.went, 'no flag row at all → not paused', r);
+{ const n0 = P._clock.now;
+  P.reset(); FLAG = null; P._clock.now = () => Date.parse('2027-01-04T14:59:00Z'); r = await send('https://api.resend.com/emails', mail(['zedd.customer@example.test']));
+  ok(!r.went && r.j && r.j.paused === true, 'no flag row at all, before January 4, 9 AM → counts as paused', r);
+  P.reset(); P._clock.now = () => Date.parse('2027-01-04T15:01:00Z'); r = await send('https://api.resend.com/emails', mail(['zedd.customer@example.test']));
+  ok(r.went, '… after it → not paused', r); P._clock.now = n0; }
 
 /* every function file installs the guard (db-watch texts staff when the database — where the flag lives — is down; gdrive only talks to Google) */
 { const fs = require('fs'); const NOT = { 'db-watch-scheduled.js': 1, 'gdrive.js': 1 };

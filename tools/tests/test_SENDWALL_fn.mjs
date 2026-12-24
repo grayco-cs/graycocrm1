@@ -4,6 +4,7 @@
 import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url), build = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '../..')), L = f => require(path.join(build, 'netlify/functions/_lib', f));
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); } };
+L('newcust.js')._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 ['SUPABASE_SERVICE_ROLE_KEY'].forEach(k => delete process.env[k]); process.env.SUPABASE_SERVICE_KEY = 'made-up'; process.env.SUPABASE_URL = 'https://db.example.test'; process.env.CUSTQUIET_OFF = '1';
 const KV = {}, LOCK = {}, OUT = []; let refuse = false, RPC = false;   /* RPC false = the counter table was never made: the shared row is used */
 const hits = {}; const J = (b, st) => new Response(JSON.stringify(b), { status: st || 200, headers: { 'Content-Type': 'application/json' } });
