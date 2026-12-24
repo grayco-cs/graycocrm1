@@ -109,6 +109,13 @@ function davisWeekPass(opts){
     const m = bodyJson(opts); if (!m || Array.isArray(m) || !Array.isArray(m.attachments) || !m.attachments.length || addrList(m.to).concat(addrList(m.cc)).indexOf(s(k.to).toLowerCase()) < 0) return false;
     k.left--; return true; } catch (e) { return false; }
 }
+/* patch CLAIMPAUSE (owner: "a person pressing Send still sends"): an e-mail a signed-in person sends from a claim to the adjuster's side passes data-entry
+   mode: exactly that one send (integrations.js marks it after _lib/claimsend.js checked person and address), nobody else on it. A customer never. */
+function claimSendPass(opts){
+  try { const c = require('./custquiet.js').ctx(), k = c && c.meta && c.meta.claimSend; if (!k || !(k.left > 0) || !Array.isArray(k.to) || !require('./mailguard.js').staffPressed()) return false;
+    const m = bodyJson(opts); if (!m || Array.isArray(m)) return false; const all = addrList(m.to).concat(addrList(m.cc), addrList(m.bcc)); if (!all.length || !all.every(function(a){ return k.to.indexOf(a) >= 0; })) return false;
+    k.left--; return true; } catch (e) { return false; }
+}
 function envHosts(){
   return ['URL', 'DEPLOY_URL', 'DEPLOY_PRIME_URL', 'CRM_URL', 'PORTAL_BASE_URL', 'SUPABASE_URL', 'SITE_URL'].map(function(k){
     try { return new URL(s(process.env[k])).hostname.toLowerCase(); } catch (e) { return ''; }
@@ -300,6 +307,7 @@ async function guardedFetch(raw, url, opts){
   if (c && (c.mail || c.twilio) && portalInvitePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (the main 5: ' + mainFiveMeta() + ', owner 12/17)'); } catch (e) {} c = null; }   /* patch CUSTTEXT3 */
   if (c && !c.mail && !c.twilio && !c.push && approvedPostPass(target) && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (approved by a person, owner 12/23)'); } catch (e) {} c = null; }   /* patch HOLPOST */
   if (c && c.kind === 'e-mail' && await isPaused() && davisWeekPass(o)) { try { console.log('[pause] let through ' + c.kind + ' (certified payroll a person sent, owner 12/23)'); } catch (e) {} c = null; }   /* patch DAVISWEEK */
+  if (c && c.kind === 'e-mail' && await isPaused() && claimSendPass(o)) { try { console.log('[pause] let through ' + c.kind + ' (a person sent it from a claim to the adjuster)'); } catch (e) {} c = null; }   /* patch CLAIMPAUSE */
   if (c && c.push && safetyTag() === 'staff') c = null;   /* AWAY: a staff phone push */
   if (c && c.twilio && PASS_TAGS[safetyTag()] && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (tagged ' + safetyTag() + ')'); } catch (e) {} c = null; }
   if (c && await isPaused()) {
