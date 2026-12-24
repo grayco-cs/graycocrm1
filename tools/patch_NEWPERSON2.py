@@ -31,5 +31,6 @@ def go(p, rules, must):
         t = t.replace(a, b); n += 1
     if n: open(p, 'w', encoding='utf-8', newline='').write(t)
     return n
+if 'function pmWord(){' in open(P, encoding='utf-8', newline='').read(): print('NEWPERSON2 already patched'); sys.exit()   # patch NEWPERSON3 changed some of its lines afterwards
 n = go(P, R, True) + go(os.path.join(T, 'patch_NEWPERSON.py'), PLUS, False) + go(os.path.join(T, 'patch_POSTEAM.py'), PLUS, False)
 print('NEWPERSON2 patched (%d)' % n if n else 'NEWPERSON2 already patched')

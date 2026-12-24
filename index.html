@@ -225320,7 +225320,8 @@ function model(){ var L = layout(), has = function(x){ return L.sections.indexOf
 /* patch NEWPERSON2: an Assistant PM works the PM's screens but never reads as a PM; no word until the people list or the sign-in's position is here */
 function pmWord(){
   try { if (W._gcIAmApm && W._gcIAmApm()) return 'Assistant PM'; if (!(W._gcRP && W._gcRP.profile && W._gcRP.profile()) && !arr(W._crm && W._crm.users).length) return ''; } catch (e) {}
-  return ROLE_NAMES.pm;
+  try { var gp = W.GC && W.GC.position && W.GC.position(); if (gp && gp.title && /(pm|roofing_manager)$/.test(s(gp.id))) return s(gp.title); } catch (e) {}   /* patch NEWPERSON3: the position that was picked */
+  return 'Project Manager';
 }
 function sigOf(m){
   return JSON.stringify([rk(), pmWord(), myName(), JSON.stringify(fset().roles || {}), PLAN_DOCS.list.length, m.J.today, m.J.company, TOOLS.map(function(t){ return t.id; }), m.J.list.map(function(p){ var d = dayState(p.id); return [p.id, p.name, p.address, p.client, pctOf(p), signed(p), d.started, d.ended, d.lines, phoneOf(p), (schedToday(p)[0] || {}).title, plansOf(p).length]; }), m.ap.slice(0, 5).map(function(x){ return [x.id, x.title, x.sub, x.tier]; }), m.n, m.est.map(function(l){ return l.id; }), m.bids.map(function(b){ return [b.id, b.due, b.name]; }), m.claims, m.dry, m.score, m.todo, commissionLine()]);
@@ -254281,7 +254282,7 @@ W._gcNewPerson = function(old, opened){
   }).catch(function(){ old(); });
 };
 var LV = {}; T.LEVELS.forEach(function(l){ LV[l.id] = l; });
-var S = { tab: 'add', d: null, loading: false, err: '', box: null, form: { name: '', email: '', cell: '', title: '', position: 'pm', start: today(), pay: 'hourly', extras: [] },
+var S = { tab: 'add', d: null, loading: false, err: '', box: null, form: { name: '', email: '', cell: '', title: '', position: 'pm', start: today(), pay: '', extras: [] },
   result: null, sending: false, edit: '', draft: null, note: '', hist: null, newPos: { title: '', base: 'pm' }, showNew: false, custom: false, pnote: {} };
 
 function css(){
@@ -254298,6 +254299,7 @@ function css(){
     + '.gpt input[type=text],.gpt input[type=email],.gpt input[type=tel],.gpt input[type=date],.gpt select{width:100%;min-height:42px;border:1px solid #d1d5db;border-radius:9px;padding:0 10px;font:15px Inter,Arial,sans-serif;background:#fff;color:#1f2937}'
     + '.gpt-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.gpt-row>*{flex:1 1 140px;min-width:0}'
     + '.gpt-b{min-height:42px;padding:0 14px;border-radius:10px;border:1px solid #0f766e;background:#0f766e;color:#fff;font:700 14px Inter,Arial,sans-serif;cursor:pointer}'
+    + '[data-gpt] button.gpt-b:not(.g):not(.r){background:#15803d;color:#fff;border-color:#15803d}'   /* patch NEWPERSON3: the phone's dark-to-light pass bleached the darker green */
     + '.gpt-b.g{background:#fff;color:#0f766e}.gpt-b.r{background:#fff;color:#b91c1c;border-color:#fca5a5}.gpt-b[disabled]{opacity:.5;cursor:default}'
     + '.gpt-chip{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;background:#f3f4f6;color:#374151;margin:2px 4px 2px 0}.gpt-chip.c{background:#fef3c7;color:#92400e}.gpt-chip.k{background:#e0f2fe;color:#075985}.gpt-chip.l{background:#fee2e2;color:#991b1b}'
     + '.gpt ul{margin:4px 0 4px 18px;padding:0}.gpt li{margin:2px 0;font-size:13px;line-height:1.4}'
@@ -254371,7 +254373,7 @@ function addHtml(){
     + '<label class="f">Position</label>' + pickerHtml()
     + (S.custom ? customHtml() : '')
     + '<div class="gpt-row"><div><label class="f">Start date</label><input type="date" data-f="start" value="' + esc(F.start) + '"></div>'
-    + '<div><label class="f">Pay (for the ADP set-up)</label><select data-f="pay">' + (pos && pos.tier === 'owner' ? '<option value="owner" selected>Owner</option>' : '') + '<option value="hourly"' + (F.pay === 'hourly' ? ' selected' : '') + '>Hourly</option><option value="salary"' + (F.pay === 'salary' ? ' selected' : '') + '>Salary</option></select></div></div>'
+    + '<div><label class="f">Pay (for the ADP set-up)</label><select data-f="pay">' + (pos && pos.tier === 'owner' ? '<option value="owner" selected>Owner</option>' : F.pay ? '' : '<option value="" selected>Pick one</option>') + '<option value="hourly"' + (F.pay === 'hourly' ? ' selected' : '') + '>Hourly</option><option value="salary"' + (F.pay === 'salary' ? ' selected' : '') + '>Salary</option></select><div class="n" style="margin:4px 0 0">Hourly people clock in.</div></div></div>'   /* patch NEWPERSON3 */
     + '<label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:13px"><input type="checkbox" data-f="canEst"' + (F.canEst ? ' checked' : '') + '> Can estimate <span class="n" style="margin:0">— also in the estimator pickers (Estimators, PMs, APMs and Owners are by role)</span></label>'   /* patch PICKROLES */
     + (pos ? extrasHtml(pos) : '')
     + (S.err ? '<div class="bad" data-err>' + esc(S.err) + '</div>' : '')
@@ -254529,12 +254531,13 @@ function onClick(e){
   if (a === 'payonly') { var og = OLDADD; OLDADD = null; sheetX(); if (og) og(); try { var top = D.querySelector('main'); if (top) top.scrollTop = 0; W.scrollTo(0, 0); } catch (e2) {} return; }   /* patch NEWPERSON */
   if (a === 'copysign' && S.result) { var RS = S.result, tx = 'GrayCo CRM: https://crm.grayco-cs.com\nE-mail: ' + s(RS.email) + '\nFirst password: ' + s(RS.tempPassword) + '\nYou choose your own password when you sign in.';
     var done = function(){ b.textContent = '✓ Copied'; }; try { W.navigator.clipboard.writeText(tx).then(done, function(){ b.textContent = 'Press and hold the password to copy it'; }); } catch (e3) { b.textContent = 'Press and hold the password to copy it'; } return; }
-  if (a === 'again') { S.result = null; S.form = { name: '', email: '', cell: '', title: '', position: S.form.position, start: today(), pay: 'hourly', extras: [] }; paint(); return; }
+  if (a === 'again') { S.result = null; S.form = { name: '', email: '', cell: '', title: '', position: S.form.position, start: today(), pay: '', extras: [] }; paint(); return; }
   if (a === 'twin') { var tw = b.getAttribute('data-id'); S.twin = null; S.twinOk = tw || 'other'; var ab = S.box.querySelector('[data-a="add"]'); if (ab) { paint(); ab = S.box.querySelector('[data-a="add"]'); if (ab) ab.click(); } return; }   /* patch NEWPERSON */
   if (a === 'add') {
     var F = S.form;
     if (!s(F.name)) { S.err = 'Type their name.'; paint(); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s(F.email))) { S.err = 'Type a valid work e-mail (it is their sign-in).'; paint(); return; }
+    if (posById(F.position).tier !== 'owner' && !/^(hourly|salary)$/.test(F.pay)) { S.err = 'Pick Hourly or Salary under Pay.'; paint(); return; }   /* patch NEWPERSON3 */
     if (!S.twinOk) { S.twin = sameName(F); if (S.twin) { S.err = ''; paint(); return; } }   /* patch NEWPERSON: typed in before with another e-mail */
     var recId = S.twinOk && S.twinOk !== 'other' ? S.twinOk : ''; S.twinOk = '';
     S.sending = true; S.err = ''; paint();
@@ -347577,9 +347580,9 @@ function welcome(force){
   var fold = function(any){ try {   /* patch WELCOMEWAIT-2 */
     if (shut || (touched && any !== true) || !t.isConnected || t.hasAttribute('data-gc-welcome-folded')) return;
     html = t.innerHTML; t.setAttribute('data-gc-welcome-folded', '1');
-    t.style.cssText = 'position:fixed;z-index:2147482900;' + (phone ? 'top:calc(3px + env(safe-area-inset-top,0px));right:62px' : 'right:24px;bottom:' + (s(t.style.bottom) || '24px')) /* patch NEWPERSON2: not over the home's own buttons */ + ';background:#fff;color:' + GREEN + ';border:2px solid ' + GREEN + ';border-radius:999px;' + (phone ? 'padding:4px 12px;font:800 12px/18px' : 'padding:8px 14px;font:800 13px') + ' Inter,Arial,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer';
+    t.style.cssText = 'position:fixed;z-index:2147482900;' + (phone ? 'top:calc(58px + env(safe-area-inset-top,0px));left:14px' : 'right:24px;bottom:' + (s(t.style.bottom) || '24px')) /* patch NEWPERSON2: not over the home's own buttons */ + ';background:#fff;color:' + GREEN + ';border:2px solid ' + GREEN + ';border-radius:999px;' + (phone ? 'padding:4px 12px;font:800 12px/18px' : 'padding:8px 14px;font:800 13px') + ' Inter,Arial,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer';
     t.innerHTML = '👋 Start here';
-    if (phone && !D.getElementById('gc-starttag-css')) { var stc = D.createElement('style'); stc.id = 'gc-starttag-css'; stc.textContent = 'html._fieldmode:not(:has(#_gcJobPick.gc-fh)) #_gcHelpWelcome[data-gc-welcome-folded],html._fieldmode:has(#_gcJobDash) #_gcHelpWelcome[data-gc-welcome-folded]{display:none!important}'; D.head.appendChild(stc); }   /* patch NEWPERSON2: on the home only */
+    if (phone && !D.getElementById('gc-starttag-css')) { var stc = D.createElement('style'); stc.id = 'gc-starttag-css'; stc.textContent = 'html._fieldmode:has(#_gcHelpWelcome[data-gc-welcome-folded]) #_gcJobPick.gc-fh>.fh-top{padding-bottom:42px!important}html._fieldmode:has(#_gcHelpWelcome[data-gc-welcome-folded]) #_gcJobPick.gc-fh>.fh-top>#gc-rpb-q{bottom:44px!important}html._fieldmode:not(:has(#_gcJobPick.gc-fh)) #_gcHelpWelcome[data-gc-welcome-folded],html._fieldmode:has(#_gcJobDash) #_gcHelpWelcome[data-gc-welcome-folded]{display:none!important}'; D.head.appendChild(stc); }   /* patch NEWPERSON2: on the home only */
     t.onclick = function(){ if (!html) return; t.onclick = null; t.removeAttribute('data-gc-welcome-folded'); t.style.cssText = full; t.innerHTML = html; html = null; touched = true; lift0(); wire(); };   /* patch HEALTH2: lift0 — opened again: above the tab bar */
   } catch (e) {} };
   setTimeout(fold, 30000);
