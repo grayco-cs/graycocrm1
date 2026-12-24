@@ -176,16 +176,25 @@ function noMoney(f){ const o = {}; if (!f) return f; KEEPF.forEach(k => { if (f[
    the kind of mail, no amounts and nothing from the text, and opens that e-mail. It runs after the e-mail is saved; a failure stops nothing. */
 const PM_POS = ['insurance_pm', 'senior_insurance_pm'];
 const SOON = /\b(?:with)?in (?:the next )?(?:24|twenty[- ]?four) hours\b|\b(?:by|due|before) (?:end of (?:the )?day|eod|cob|close of business|today|tomorrow)\b/i;
-/* rings at night only when something is happening now: water in the house, fire or smoke, sewage, an open roof, a tree on the house, no heat. Wind, hail or storm
-   damage alone (a storm of today or yesterday does ring), and a loss that is old (its date, or the words say so) wait until 7 AM, unless the words say it goes on ("still leaking", "right now"). */
+/* rings at night: a loss that is happening now or happened today or yesterday, whatever old things the mail also mentions. Silent until 7 AM: only a mail that
+   clearly speaks of old damage (its date, or the words) with nothing happening now, and wind, hail or storm damage without a date. In doubt it rings. */
 const NOWL = [/\bwater\b(?!\s*(?:heater|proof|mark))|\bflood|\bburst|\bbroken pipe|\bleak(?:s|ing|age)?\b|\bsew(?:age|er)\b/i, /\bfire\b|\bsmoke\b|\bsoot\b/i, /\bboard(?:ed|ing)?[ -]?up\b|\btarp|\b(?:hole|opening) in (?:the|my|our|a) (?:roof|wall)|\broof (?:is |was )?(?:open|off|gone|blown|blew|collapsed|caved)|\bopen roof\b/i,
   /\b(?:tree|limb)\b.{0,40}\b(?:on|onto|through|into|hit)\b.{0,20}\b(?:roof|house|home|garage|building)\b/i, /\b(?:no|without) heat\b|\b(?:heat|furnace) (?:is |went )?out\b/i, /(?<!non[- ])\bemergenc/i];
-const ONGOING = /\bright now\b|\bstill (?:leaking|coming|running|wet|open|burning)\b|\b(?:is|are|keeps?) (?:coming|pouring|leaking|running|flooding|rising)\b|\bactive(?:ly)? (?:leak|water|fire)|\bstanding water\b|\bsewage\b|(?<!non[- ])\bemergenc|\basap\b|\bno heat\b|\bopen roof\b/i;
-const OLDL = /\bold(?:er)? (?:\w+ )?(?:hail|storm|wind|water|fire|smoke|roof|leak|damage|loss|claim)|\b(?:previous|prior|earlier|existing|historic\w*) (?:\w+ )?(?:damage|loss|leak|claim|fire|storm)|\blast (?:year|month|spring|summer|fall|autumn|winter|season|january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:\d+|a|several|few|two|three|four|six) (?:weeks?|months?|years?) ago\b|\bre-?inspect|\bre-?open|\balready (?:dried|dry|repaired|mitigated|tarped)|\bdry(?:ing|[- ]?out) (?:is )?(?:complete|done|finished)|\bno (?:active|current) (?:leak|water)|\brebuild only\b/i;
+const MOREL = /\boverflow|\bcollaps|\bcaved?\b|\bcoming in\b|\bsump pump\b|\b(?:car|truck|vehicle|suv|van)\b.{0,30}\b(?:into|through|hit|struck)\b.{0,20}\b(?:house|home|building|wall|garage|store|shop|office|porch|kitchen|room|apartment|unit)\b|\b(?:house|home|building|wall|garage|store|shop|office|apartment)\b.{0,20}\b(?:hit|struck) by an? (?:\w+ )?(?:car|truck|vehicle|suv|van)\b|\bwall is open\b|\bexplosion|\bexploded|\blightning\b|\btornado|\bgas leak/i;
+const ONGOING = /\bright now\b|\bstill (?:leaking|coming|running|wet|open|burning|dripping)\b|\b(?:is|are|keeps?) (?:still )?(?:coming|pouring|leaking|running|flooding|rising|dripping)\b|\bcoming in\b|\bactive(?:ly)? (?:leak|water|fire)|\bstanding water\b|\b(?:feet|foot|ft|inch(?:es)?) of water\b|\bsewage\b|(?<!non[- ])\bemergenc|\basap\b|\b(?:no|without) heat\b|\bopen roof\b/i;
+const TODAY = /\btonight\b|\btoday\b|\byesterday\b|\bthis (?:morning|afternoon|evening|night)\b|\blast night\b|\bjust (?:now|happened|burst|broke|started|flooded|collapsed)\b|\b(?:an|one|two|three|a few|\d+) (?:minutes?|hours?) ago\b/i;
+const OLDL = /\bold(?:er)? (?:\w+ )?(?:hail|storm|wind|water|fire|smoke|roof|leak|damage|loss|claim)|\b(?:previous|prior|earlier|existing|historic\w*) (?:\w+ )?(?:damage|loss|leak|claim|fire|storm)|\blast (?:week|year|month|spring|summer|fall|autumn|winter|season|january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:\d+|a|several|few|two|three|four|six) (?:weeks?|months?|years?) ago\b/i;
+/* these words speak of the whole claim, not of something beside it */
+const OLDALL = /\bre-?inspect|\bre-?open(?:ed|ing)?\b|\balready (?:dried|dry|repaired|mitigated|tarped)|\bdry(?:ing|[- ]?out) (?:is )?(?:complete|done|finished)|\brebuild only\b|\bnon[- ]?emergenc|\b(?:loss|damage|leak|fire|it|this|that) (?:was|is|happened|occurred|took place|dates?|goes back)\b[^.!?\n]{0,30}(?:\blast (?:week|year|month|spring|summer|fall|autumn|winter)\b|\b(?:weeks?|months?|years?) ago\b)/i;
+/* "no active leak", "nothing is leaking now", "send the photos today" say that nothing happens, or only when an answer is due */
+const NOTNOW = /\bno (?:more |longer |active |current |further )(?:\w+ )?(?:leak\w*|water|coming in|running|sewage)(?: (?:right )?now| today)?|\b(?:not|nothing)(?: is)? (?:leaking|coming in|running|active|wet|an emergency)(?: (?:right )?now| any ?more| today)?|\b(?:estimate|report|invoice|photos?|documents?|paperwork|supplement|appointment|quote)\b[^.!?\n]{0,25}\b(?:today|tonight|asap|this (?:morning|afternoon|evening))\b/ig;
 function nowLoss(text, lossDate){
-  const x = s(text), v = Date.parse(s(lossDate)), fresh = isFinite(v) && D.now() - v < 2 * 864e5;
-  if (!NOWL.some(r => r.test(x))) return fresh && /\bstorm|\btornado|\bhurricane/i.test(x); if (ONGOING.test(x)) return true; if (OLDL.test(x)) return false;
-  return !(isFinite(v) && D.now() - v > 14 * 864e5);
+  const x = s(text).replace(NOTNOW, ' '), v = Date.parse(s(lossDate)), age = isFinite(v) ? D.now() - v : null, isL = t => NOWL.some(r => r.test(t)) || MOREL.test(t);
+  if (age !== null && age < 2 * 864e5) return true;                                /* a loss of today or yesterday */
+  if (!isL(x)) return /\bstorm|\bhurricane/i.test(x) && TODAY.test(x);
+  if (ONGOING.test(x) || TODAY.test(x)) return true;
+  if (age !== null && age > 14 * 864e5) return false; if (OLDALL.test(x)) return false;
+  return x.split(/[.!?\n;]+/).some(t => isL(t) && !OLDL.test(t));                  /* one sentence about the loss that says nothing of "old" is enough */
 }
 function urgent(o){
   const x = o.item || {}, all = [s(x.subject), s(x.text)].concat(arr(x.files).map(f => s(f && f.name).replace(/[_-]+/g, ' '))).join(' \n');
