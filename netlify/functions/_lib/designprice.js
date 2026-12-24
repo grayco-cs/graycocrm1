@@ -54,7 +54,7 @@ function priceOf(doc, B, c){
 function pricer(doc, B, pub){
   /* customers: no margin saved in the Estimate Builder, or no width picked for the range = no range at all */
   if (pub && (C.mult(B.margin) == null || !WIDTHS.includes(doc.set.spread))) { const no = () => null; no.marks = () => ({ g: 0, b: 0, x: 0 }); no.at = no; return no; }
-  const memo = {}, at = (row, lv) => { const k = row + '|' + lv; if (!own(memo, k)) memo[k] = own(doc.p, k) ? priceOf(doc, B, doc.p[k]) : null; const p = memo[k]; return p && p.priced && (!pub || p.ok) ? p : null; };
+  const memo = {}, at = (row, lv) => { if (/^x\./.test(row)) lv = 'g'; /* a product outside the list has one price, no levels */ const k = row + '|' + lv; if (!own(memo, k)) memo[k] = own(doc.p, k) ? priceOf(doc, B, doc.p[k]) : null; const p = memo[k]; return p && p.priced && (!pub || p.ok) ? p : null; };
   const f = (row, lv, l) => { const ids = l && l.ids; if (ids && !/^c\./.test(row)) for (const id of ids) if (own(doc.items, id)) { const p = priceOf(doc, B, doc.items[id]); if (p && p.priced && (!pub || p.ok)) return p; } return at(row, lv); };
   f.marks = row => { const p = { g: at(row, 'g'), b: at(row, 'b'), x: at(row, 'x') }, m = C.marks(p, doc.set.cuts); for (const l of ['g', 'b', 'x']) if (p[l] && p[l].mk) m[l] = p[l].mk; return m; }; f.at = at; return f;
 }
@@ -106,17 +106,21 @@ async function closeTodo(on, who){ const pre = await load(true), B = await book(
 
 /* ── a design → its list, its rough budget at its own levels and at Good / Better / Best ── */
 function linesOf(b){
-  b = obj(b); if (Array.isArray(b.plan)) { const x = C.planLines(b.plan); return { space: 'plan', lines: x.lines, none: x.none }; }
+  b = obj(b); if (Array.isArray(b.plan)) { const x = C.planLines(b.plan); return { space: 'plan', lines: x.lines, none: x.none, out: x.out }; }
   const space = s(b.space || b.room), picks = arr(b.picks).slice(0, 80).map(p => s(p && p.id || p)), lay = Object.assign({}, obj(b.layout)); picks.forEach(p => { const c = C.split(p); if (c && c.part === 'layout') lay[c.attr] = c.opt; });
   const sel = C.selOf(S, space, s(obj(b.style).id || b.style), picks.filter(p => !/\.layout\./.test(p)), lay); if (!sel) return null; const lines = C.design(space, sel); return lines && { space, sel, lines, none: [], sized: !!lay.size };
 }
 /* appliances stay out of every range until an Admin says we supply them: named, never counted, never missing */
 function kept(doc, lines){ return doc.set.appl ? lines : lines.filter(l => !K.APPL[l.row]); }
+/* what the range leaves out by its plain name. A product without a line of its own (hot tub) counts only when an Admin gave it a price — and, for a customer,
+   ticked it. In the list of names it is never a missing price: the range stands, with the names next to it */
+function beside(D0, P){ const add = [], names = []; arr(D0.out).forEach(o => { const r = o.row && R.get(o.row); if (r && r.unit && P.at(o.row, 'g')) add.push({ row: o.row, lv: 'g', q: r2(o.q), part: 'other', by: [] }); else names.push(o.n); }); return { add, names: [...new Set(names.concat(C.optNames(D0.lines)))] }; }
+const says = names => names.length ? 'Not in this range: ' + names.join(', ') : '';
 function rough(doc, B, D0, pub){
-  const D = Object.assign({}, D0, { lines: kept(doc, D0.lines) }), appl = D.lines.length < D0.lines.length, P = pricer(doc, B, pub), own1 = C.sum(D.lines, P), lv = {}; for (const [k] of R.LEVELS) { const z = C.sum(C.atLevel(D.lines.map(l => Object.assign({}, l, { ids: null })), k), P); lv[k] = { lo: z.lo, hi: z.hi, ok: z.ok, miss: z.miss.length }; }
+  const P = pricer(doc, B, pub), Z = beside(D0, P), D = Object.assign({}, D0, { lines: kept(doc, D0.lines).concat(Z.add) }), appl = kept(doc, D0.lines).length < D0.lines.length, own1 = C.sum(D.lines, P), lv = {}; for (const [k] of R.LEVELS) { const z = C.sum(C.atLevel(D.lines.map(l => Object.assign({}, l, { ids: null })), k), P); lv[k] = { lo: z.lo, hi: z.hi, ok: z.ok, miss: z.miss.length }; }
   const name = l => { const r = R.get(l.row) || {}; return Object.assign({}, l, { ans: own(doc.p, l.row + '|' + l.lv) && doc.p[l.row + '|' + l.lv].ans || undefined, ids: undefined, by: undefined, name: r.n, unit: r.unit, big: !!r.big, words: (r.lv || {})[l.lv] || '' }); };
   const lines = own1.lines.map(name).sort((a, b) => (b.big ? 1 : 0) - (a.big ? 1 : 0) || (b.hi || 0) - (a.hi || 0)), rows = {}; own1.miss.forEach(m => { const k = m.row + '|' + m.lv + '|' + m.why; rows[k] = Object.assign({ n: (R.get(m.row) || {}).n }, m); });
-  return { lo: C.soft(own1.lo, true), hi: C.soft(own1.hi, true), exact: [own1.lo, own1.hi], full: own1.ok, n: own1.n, lines, miss: Object.values(rows), none: D.none, cabs: C.cabCount(D.lines), levels: Object.fromEntries(Object.entries(lv).map(([k, z]) => [k, { lo: C.soft(z.lo, true), hi: C.soft(z.hi, true), ok: z.ok, miss: z.miss }])), mark: markOf(P, own1.lines.filter(l => !l.no && !l.skip), doc), sized: D.sized !== false, appl: appl || undefined, margin: B.margin == null ? null : 1, width: WIDTHS.includes(doc.set.spread) ? doc.set.spread : null };
+  return { lo: C.soft(own1.lo, true), hi: C.soft(own1.hi, true), exact: [own1.lo, own1.hi], full: own1.ok && !arr(D.none).length, n: own1.n, lines, miss: Object.values(rows), none: D.none, out: Z.names, cabs: C.cabCount(D.lines), levels: Object.fromEntries(Object.entries(lv).map(([k, z]) => [k, { lo: C.soft(z.lo, true), hi: C.soft(z.hi, true), ok: z.ok, miss: z.miss }])), mark: markOf(P, own1.lines.filter(l => !l.no && !l.skip), doc), sized: D.sized !== false, appl: appl || undefined, margin: B.margin == null ? null : 1, width: WIDTHS.includes(doc.set.spread) ? doc.set.spread : null };
 }
 async function sample(b){ const D = linesOf(b); if (!D) return { ok: false, error: 'This design could not be read.' }; const doc = await load(), B = await book(doc); return Object.assign({ ok: true }, rough(doc, B, D, false)); }
 
@@ -126,7 +130,7 @@ function unitOf(row, l){ const r = R.get(row); return (UNIT[r.unit] || r.unit); 
 function setOf(P, doc, lines, opt){ const z = C.sum(lines, P, { opt }), rows = [...new Set(lines.map(l => l.row))]; if (!z.ok) return null; const cabs = C.cabCount(lines); if (rows.length === 1 && !cabs && new Set(lines.map(l => l.lv)).size === 1) { const p = P(lines[0].row, lines[0].lv, lines[0]), e = p.how !== 'typed'; return { mark: markOf(P, lines, doc), low: e ? C.soft(p.lo, true) : p.lo, high: e ? C.soft(p.hi, true) : p.hi, unit: unitOf(lines[0].row) }; } return { mark: markOf(P, lines, doc), low: C.soft(z.lo, true), high: C.soft(z.hi, true), unit: cabs ? 'for ' + cabs + ' cabinet' + (cabs === 1 ? '' : 's') : 'for this design' }; }
 function sizeless(lines){ return lines.map(l => l.q == null ? Object.assign({}, l, { q: 1 }) : l); }
 function answer(doc, B, D0, b, sure){
-  const D = Object.assign({}, D0, { lines: kept(doc, D0.lines) }), P = pricer(doc, B, true), bud = C.budget(b.budget), ib = obj(b.items), out = { ok: true, choices: {}, sets: {} }, base = C.sum(D.lines, P), wide = C.label(base, bud); if (wide) out.label = wide; if (D.lines.length < D0.lines.length) out.note = 'Appliances not included';
+  const P = pricer(doc, B, true), Z = beside(D0, P), D = Object.assign({}, D0, { lines: kept(doc, D0.lines).concat(Z.add) }), bud = C.budget(b.budget), ib = obj(b.items), out = { ok: true, choices: {}, sets: {} }, base = C.sum(D.lines, P); if (arr(D.none).length) base.ok = false; const wide = C.label(base, bud); if (wide) out.label = wide; const notes = [kept(doc, D0.lines).length < D0.lines.length ? 'Appliances not included' : '', says(Z.names)].filter(Boolean); if (notes.length) out.note = notes.join('. ');
   const parts = [...new Set(D.lines.map(l => l.part))], partB = p => own(ib, p) ? C.budget(ib[p]) : null, dollar = m => m ? '$'.repeat(m) : '';
   parts.forEach(p => { const L0 = D.lines.filter(l => l.part === p), z = setOf(P, doc, L0, true), cabs = C.cabCount(L0), o = {}; if (cabs) o.count = cabs; if (z) { o.mark = dollar(z.mark); const all = C.sum(L0, P, { opt: true }); o.low = C.soft(all.lo, true); o.high = C.soft(all.hi, true); } const lb = C.label(C.sum(L0, P, { opt: true }), partB(p)); if (lb) o.label = lb; if (Object.keys(o).length) out.sets[p] = o; });
   if (D.sel) for (const [k, a] of Object.entries(S.OPTS[D.space])) for (const [opt] of a.o) {
@@ -135,8 +139,9 @@ function answer(doc, B, D0, b, sure){
     const pb = partB(c.part), lb = pb ? C.label(C.sum(L1.filter(l => l.part === c.part), P, { opt: true }), pb) : C.label(C.sum(L1, P), bud); if (lb) o.label = lb; if (Object.keys(o).length) out.choices[id] = o; }
   /* over the budget: one level down for whatever saves the most */
   if (D.sel && (wide === 'over' || Object.values(out.sets).some(z => z.label === 'over'))) { const L2 = []; for (const [k, a] of Object.entries(S.OPTS[D.space])) { const c0 = C.split(D.space + '.' + k + '.x'); if (!c0 || c0.kind !== 'level') continue; if (wide !== 'over' && !(out.sets[c0.part] && out.sets[c0.part].label === 'over')) continue; const cur = obj(D.sel[c0.part])[c0.attr], now = D.lines.filter(l => l.by.includes(k)), m0 = C.sum(now, P, { opt: true }); if (!cur || !now.length || !m0.ok) continue; let best = null; a.o.forEach(([opt]) => { if (opt === cur) return; const t = C.design(D.space, C.withOpt(D.sel, Object.assign({}, c0, { opt }))).filter(l => l.by.includes(k) && (doc.set.appl || !K.APPL[l.row])), z = C.sum(t, P, { opt: true }); if (!z.ok) return; const save = (m0.lo + m0.hi - z.lo - z.hi) / 2, step = Math.max(...now.map(l => C.RANK[l.lv])) - Math.max(...t.map(l => C.RANK[l.lv])); if (save > 0 && step === 1 && (!best || nearer(cur, opt, best.opt))) best = { opt, save }; }); if (best) L2.push({ from: D.space + '.' + k + '.' + cur, to: D.space + '.' + k + '.' + best.opt, save: best.save }); } out.swaps = L2.sort((x, y) => y.save - x.save).slice(0, 4).map(x => ({ from: x.from, to: x.to })); }
-  /* the whole design only when every part of it has a price he ticked: never a range with something left out */
-  if (sure) { if (base.ok && !(D.none || []).length) out.total = { low: C.soft(base.lo, true), high: C.soft(base.hi, true) }; out.left = new Set(base.miss.map(m => m.row)).size + (D.none || []).length; }
+  /* the whole design only when every part of it that has a line has a price he ticked. What has no line is named in the note next to it; a product nobody
+     has looked at yet (none) stops the range */
+  if (sure) { if (base.ok) out.total = { low: C.soft(base.lo, true), high: C.soft(base.hi, true) }; out.left = new Set(base.miss.map(m => m.row)).size + (D.none || []).length; }
   want(base.miss.concat()); return out;
 }
 /* a swap that keeps the look: the closest lighter / darker relative first */

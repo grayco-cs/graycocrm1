@@ -39,7 +39,7 @@ It makes `window.GCDesignPrice`. It asks the server a moment after a change and 
 | `range(choiceId)` | `{ low, high, unit, mark }` or null |
 | `set(part)` | the whole set: `set('cabinets')` → `{ count, low, high, mark, label }` |
 | `total()`, `textTotal()` | the whole design, or null / '' until the number is confirmed. Only when **every** part has a price that is OK to show; else "We'll price this for you" |
-| `without()` | what is outside the range, today "Appliances not included", or ''. Show it next to the total (`textTotal()` has it already) |
+| `without()` | what is outside the range: "Appliances not included", "Not in this range: hot tub, putting green", both, or ''. **Always** show it next to the total (`textTotal()` has it already) |
 | `swaps()` | `[{ from, to }]`: one level down, the largest saving first, when it is over budget |
 | `note` | the quiet line under the prices. Show it wherever a price shows |
 
@@ -58,6 +58,7 @@ the page's own option ids, and save it with the design as picks (`kitchen.layout
 | `id` | the product id of the tool's own catalog; or a row id from the list below together with `lv: 'g' / 'b' / 'x'` |
 | `q`, `unit` | how many: EA, SF, LF, SQ (100 sq ft), SY |
 | `w`, `d`, `h` | feet; a cabinet needs `w`, a wall cabinet `h` too |
+| `st` | 1 = only there to show the place (furniture, a car): never counted, but named as not in the range |
 | `k`, `in`, `cab`, `island` | a cabinet: its kind, what is inside, its door product, whether it stands in an island |
 | `wet` | true for shower and tub walls, vanity tops and bath sinks |
 | `whole`, `len`, `face` | an outdoor cover or kitchen priced as one: its size, its front length, its stone |
@@ -80,6 +81,15 @@ One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` make
 
 Appliances are left out and the page says so, unless an Admin switches "We supply them" on in Settings.
 
+**Things without a line** (hot tub, putting green, golf simulator, crown molding: `MORE` in `designprice-rows.js`) are never priced and never guessed, and nobody is asked about them.
+The range stands and names them next to it: "Not in this range: hot tub, putting green". A range never leaves something out silently:
+
+- a part a product promises but the design does not have (a sink "with faucet" and no faucet) and a piece whose main thing is missing (pool equipment without a pool) are named too;
+- furniture and games are named, because they are only counted when we buy them;
+- a product nobody has looked at yet (a new item of a design tool) stops the range until it is on a line or in `MORE`.
+
+An Admin can give one of them a price: Design pricing → Whole list → "Things without a price line". One price, no levels; customers get it only after "OK to show".
+
 ## Start here (the first tab)
 
 One room, at most ten short questions; nothing else is pushed. The first room is the "Modern Minimal" kitchen (`FIRST` in `designprice-known.js`), 10 questions.
@@ -97,11 +107,12 @@ One room, at most ten short questions; nothing else is pushed. The first room is
 
 ## Pictures of the products
 
-`img/designprice/<row id>-<g, b or x>.webp`, 480 by 338. `tools/build_designprice_pics.mjs` makes them and the list `designprice-pics.js`. A better picture only has to replace the file of the same name.
+`img/designprice/<row id>-<g, b or x>.webp`, 480 by 338. `tools/build_designprice_pics.mjs` makes them and the list `designprice-pics.js`. A level without a picture there is drawn by `designprice-draw.js`. A better picture only has to replace the file of the same name.
 
 ## When a design tool gets new choices
 
-1. `node tools/check_designprice_rows.mjs <planbuilder folder>` lists every design item that has no row. It must say "Every design item has a row."
+1. `node tools/check_designprice_rows.mjs <planbuilder folder>` lists every design item that has neither a row nor a plain name in `MORE`. It must say "Every design item has a row."
+   Put it on a line only when the line's own words name it. There are no catch-alls in `P` on purpose: a rolling ice chest once counted as a grill.
 2. New styles or options on the website: `node tools/build_designprice_styles.mjs <webdesigner folder>`.
    Then `node tools/check_designprice_studio.cjs <webdesigner folder>`: the budget must count what the studio draws.
 3. A new row: add it to `designprice-rows.js`, then `node tools/build_designprice_doc.mjs`. Never reuse or rename an id: saved prices hang on it.
@@ -114,9 +125,9 @@ One room, at most ten short questions; nothing else is pushed. The first room is
 ## The rows
 
 <!-- ROWS -->
-**233 rows** (120 big-ticket, marked ★ and listed first), three levels each.
+**234 rows** (120 big-ticket, marked ★ and listed first), three levels each.
 
-Cabinets are priced one by one: **119 cabinet products** (every kind and width its own), and a design adds up the ones it has. The other 114 rows are surfaces, assemblies and counted fixtures.
+Cabinets are priced one by one: **119 cabinet products** (every kind and width its own), and a design adds up the ones it has. The other 115 rows are surfaces, assemblies and counted fixtures.
 
 ### Kitchen (17 rows and 110 cabinets)
 
@@ -157,7 +168,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |---|---|---|---|---|---|---|---|
 | ★ | Countertops | sq ft | Laminate, butcher block, plain white quartz or basic granite | Veined quartz, most granite, concrete or terrazzo | Marble, quartzite, soapstone, travertine or bold-veined slabs | Template, cutouts and setting. Waterfall ends count as more square feet. | `k.top` |
 | ★ | Backsplash tile | sq ft | White or solid ceramic subway, plain porcelain | Handmade look, glass, terracotta, slate, patterns or mosaics | Marble or stone, or one slab matching the countertop |  | `k.splash` |
-| ★ | Range, stove and oven in one | each | Electric or gas, 30 inches | Slide-in, two ovens or induction, 30 inches | Pro style, 36 inches or wider |  | `k.range` |
+| ★ | Range, stove and oven in one | each | Electric or gas, 30 inches | Two ovens, induction or black stainless, 30 inches | Pro style, 36 inches or wider |  | `k.range` |
 | ★ | Cooktop | each | Smooth electric, 30 inches | Gas or induction, 30 to 36 inches | Pro style, or one with its own downdraft vent | Goes with a wall oven. | `k.cook` |
 | ★ | Wall oven | each | One oven | Two ovens, or an oven with a microwave | Steam or speed oven, or a second specialty oven |  | `k.oven` |
 | ★ | Refrigerator | each | French door, side by side or top freezer | Counter-depth French door | Built-in behind cabinet panels, or tall columns |  | `k.fridge` |
@@ -165,15 +176,15 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Cabinet handle | each | Round knobs or slim bar pulls | Cup pulls or edge pulls | Solid brass, leather or oversized pulls | One knob or pull, set. The design counts them. | `k.hw` |
 |  | Countertop edge upgrade | lin ft | Rounded or beveled edge | Thick, built-up mitered edge | Ogee or a full thick edge all around | The plain square edge is already in Countertops. | `k.edge` |
 |  | Range hood | each | Hidden insert or under-cabinet hood | Steel chimney hood | Wood-wrapped or plaster hood |  | `k.hood` |
-|  | Kitchen sink | each | Steel undermount, one bowl | Steel undermount with two bowls, or steel apron front | White fireclay farmhouse apron |  | `k.sink` |
-|  | Kitchen faucet | each | High arc, one handle | Pro spring or modern square | Bridge faucet, or with a pot filler |  | `k.faucet` |
-|  | Dishwasher | each | 24 inches, standard front | 24 inches, quiet, stainless or black stainless | Hidden behind a cabinet panel |  | `k.dw` |
+|  | Kitchen sink | each | Steel undermount or drop-in | Steel undermount with two bowls, steel apron front, or composite | Farmhouse apron in white fireclay or copper |  | `k.sink` |
+|  | Kitchen faucet | each | High arc, one handle | Pro spring or modern square | Bridge faucet with a side spray |  | `k.faucet` |
+|  | Dishwasher | each | 24 inches, standard front | 24 inches, black stainless, or two drawers | Hidden behind a cabinet panel |  | `k.dw` |
 |  | Microwave | each | Over the range | Built-in with trim | Drawer under the counter |  | `k.micro` |
 |  | Warming drawer, compactor or coffee maker | each | Trash compactor | Warming drawer | Built-in coffee maker |  | `k.extra` |
 |  | Washer and dryer | set | Side by side, white | Front loading on drawers, or stacked | Large, steel or black finish |  | `k.wash` |
 |  | Under-counter cooler | each | 15-inch wine or drink fridge | 24-inch wine or drink fridge | Tall wine column, or panel-front drawers |  | `k.wine` |
 
-### Floors, walls and ceilings (11 rows)
+### Floors, walls and ceilings (12 rows)
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
@@ -188,6 +199,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Window, up to 3 by 6 feet | each | White vinyl | Black or bronze vinyl, or a crank-out window | Wood inside, a bay, or an escape window for a bedroom |  | `f.window` |
 |  | Window shades and drapes | each | Roller shades or wood blinds | Linen, velvet or blackout drapes | Shutters | One window. | `f.shade` |
 |  | Inside doors | each | Hollow painted panel door | Solid door | Real wood, French or barn door |  | `f.door` |
+|  | Front door | each | Painted door, plain or with a small window | Full glass, or stained wood with glass | Extra wide, double, or with side glass | With its frame, lock and trim. | `f.entry` |
 
 ### Bath (14 rows and 9 cabinets)
 
@@ -208,9 +220,9 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Shower head and valve | set | Wall head | Slide bar with hand shower | Ceiling rain head plus hand shower | With the valve in the wall. | `b.trim` |
 |  | Tub faucet | each | Wall or deck spout | Deck-mounted with hand shower | Floor-standing or vintage style | Freestanding tubs only. | `b.fill` |
 |  | Shower niche or bench | each | One tiled niche | Wide niche with a stone shelf | Built-in tiled bench |  | `b.niche` |
-|  | Bath sink | each | Oval undermount or drop-in | Vessel bowl | Long trough or stone bowl |  | `b.sink` |
+|  | Bath sink | each | Oval undermount or drop-in | Vessel bowl, pedestal or wall-mounted | Long trough or stone bowl |  | `b.sink` |
 |  | Bath faucet | each | Single lever | Widespread or tall modern | Wall-mounted |  | `b.faucet` |
-|  | Toilet | each | Two-piece | One-piece, smooth sides, comfort height | Wall-hung or smart toilet |  | `b.wc` |
+|  | Toilet | each | Two-piece | One-piece, smooth sides, comfort height | Wall-hung, smart, or old style with a high tank |  | `b.wc` |
 |  | Mirror | each | Plain or framed rectangle | Round, arched or pill shape | Full width, lighted, or a medicine cabinet |  | `b.mirror` |
 |  | Towel bars and accessories | set | Basic set | Matching finish set | Solid brass, or a heated towel rail |  | `b.acc` |
 |  | Bath fan | each | Quiet fan | Fan with a light | Fan with a light and heat or humidity control |  | `b.fan` |
@@ -219,7 +231,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
-| ★ | Hanging lights and pendants | each | Metal dome or glass globe | Woven shade or drum | Lantern, long linear bar or chandelier |  | `l.pend` |
+| ★ | Hanging lights and pendants | each | Metal dome, glass globe or a flush ceiling light | Woven shade or drum | Lantern, long linear bar or chandelier |  | `l.pend` |
 | ★ | Yard lighting set | set | About 6 path lights | About 10: path lights plus uplights on trees and the house | About 16 or more: path, up, step and post lights with a controller | One yard, with power supply and wire. Use this or count the lights one by one, not both. | `l.land` |
 | ★ | Pavilion light set | set | Recessed or beam spots, about 4 | Lanterns or a long hanging bar, with spots | Chandelier, beam uplights and dimmers | One covered porch or pavilion. | `l.pav` |
 | ★ | Fire bowl | each | Steel or concrete, gas, hand lit | Concrete or copper, with a hidden gas line | Fire and water bowl, lit by a switch | The gas line to the yard is priced by hand. | `l.fire` |
@@ -249,14 +261,14 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |---|---|---|---|---|---|---|---|
 | ★ | Covered porch or pavilion | sq ft | Shed or flat roof, painted posts | Gable or hip roof, cedar or fir posts | Heavy timber frame with trusses | Posts, beams, roof and footings. Ceiling boards are their own row. | `o.cover` |
 | ★ | Pergola | sq ft | Treated or painted wood | Cedar or stained beams | Heavy timber or an opening louvered roof |  | `o.perg` |
-| ★ | Patio | sq ft | Broom-finish concrete | Stamped concrete, concrete pavers or brick | Bluestone, flagstone, travertine or large porcelain |  | `o.patio` |
+| ★ | Patio | sq ft | Broom-finish or smooth concrete | Stamped, colored or pebble concrete, concrete pavers or brick | Bluestone, flagstone, travertine or large porcelain |  | `o.patio` |
 | ★ | Deck | sq ft | Treated wood | Cedar or composite | Premium composite or ipe hardwood | Framing and footings. Rails and steps are their own rows. | `o.deck` |
 | ★ | Outdoor kitchen base | lin ft | Stucco or painted brick | Stacked stone or red brick | Natural stone, with steel or teak doors | No top and no appliances. | `o.kit` |
-| ★ | Grill or main cooker | each | 30-inch gas, charcoal or a griddle | 36-inch gas, kamado or smoker | 42-inch gas, pizza oven or teppan |  | `o.grill` |
+| ★ | Grill or main cooker | each | 30-inch gas, charcoal or a griddle | 36-inch gas, kamado or smoker | 42-inch gas, pizza oven or hibachi |  | `o.grill` |
 | ★ | Outdoor fireplace | each | Small fireplace, about 5 feet tall | Classic hearth with wood boxes, or a long modern gas flame | Full-height stone with a chimney |  | `o.fire` |
 | ★ | Fire pit | each | Round block or stone, wood burning, about 4 feet | Square stone with gas | Gas fire table |  | `o.pit` |
 | ★ | Pool | sq ft | White plaster, plain rectangle | Colored or pebble finish, sun shelf and steps | Pebble finish, raised walls or a natural shape | Per square foot of water, with equipment. | `o.pool` |
-|  | Spa or water feature | each | Pair of water bowls | Falling-water wall | Raised spa or rock waterfall |  | `o.spa` |
+|  | Spa or water feature | each | Pair of water bowls | Falling-water wall or a tiered fountain | Raised spa or rock waterfall |  | `o.spa` |
 |  | Pool edge | lin ft | Concrete | Travertine or brick | Bluestone or limestone |  | `o.cop` |
 |  | Porch ceiling boards | sq ft | White or painted boards | Pine or fir, stained | Cedar, oak or walnut |  | `o.ceil` |
 |  | Screens and glass sides | sq ft | Screens | Screens over a low wall, with a door | Glass panels |  | `o.screen` |
@@ -264,28 +276,28 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Side burner, sink, drawers | each | Steel doors, drawers or trash pull-out | Side burner or sink | Power burner, warming drawer or ice maker |  | `o.kx` |
 |  | Outdoor fridge | each | Steel-door fridge, 24 inches | Glass-door or drawer fridge | Beer tap or wine cooler |  | `o.cold` |
 |  | Stone or brick facing | sq ft | Stucco or thin brick | Stacked ledgestone | Fieldstone, river rock or cut limestone | Fireplaces, chimneys, post bases. | `o.stone` |
-|  | Deck and porch rail | lin ft | Wood, 36 inches tall | Black iron | Cable or glass |  | `o.rail` |
+|  | Deck and porch rail | lin ft | Wood, 36 inches tall | Black iron or composite | Cable or glass |  | `o.rail` |
 |  | Steps | lin ft | Wood or concrete | Brick or pavers | Stone treads | Per foot of step. | `o.steps` |
 |  | Seat wall or garden wall, up to 2 feet | lin ft | Block | Stucco or brick | Natural stone | Taller walls hold back soil and are priced by hand. | `o.wall` |
-|  | Fence, 6 feet tall | lin ft | Wood boards or chain link | Vinyl or flat wood slats | Black iron or aluminum |  | `o.fence` |
+|  | Fence, 4 to 6 feet tall | lin ft | Wood boards, pickets, split rail or chain link | Vinyl, flat wood slats, boards on both sides, a lattice top or wire panels in a wood frame | Black iron or aluminum | Gates are not in it. | `o.fence` |
 |  | Gravel or turf | sq ft | Pea gravel | Packed stone fines | Artificial grass |  | `o.ground` |
 |  | Shrubs and flowers | each | Flowers and grasses | Small shrubs | Large shrubs, 3 feet or more |  | `o.shrub` |
 |  | Trees and boulders | each | Young tree, about 6 feet | About 10 feet, or a boulder | 12 feet or more |  | `o.tree` |
 |  | Patio door | each | Single glass door | French doors, about 6 feet wide | Wide sliding glass wall, 9 feet or more |  | `o.door` |
-|  | Outdoor TV and sound | each | 55 inches or smaller | 65 to 75 inches | 85 inches or larger, or a video wall |  | `o.tv` |
+|  | Outdoor TV | each | 55 inches or smaller | 65 to 75 inches | 85 inches or larger, or a video wall |  | `o.tv` |
 |  | Outdoor furniture | set | Dining table and chairs | Sofa and chairs | Both, or a large sectional | Only when we are buying it for them. | `o.furn` |
 
 ### Garage (7 rows)
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
-| ★ | Garage floor | sq ft | Sealed concrete | Flake epoxy | Metallic epoxy or tile |  | `g.floor` |
+| ★ | Garage floor | sq ft | Sealed, stained or polished concrete | Flake epoxy, wood-look planks or rubber | Metallic epoxy or tile |  | `g.floor` |
 | ★ | Garage door, two cars, 16 feet wide | each | Raised panel, steel | Carriage style | Glass and aluminum, or a flush wood look |  | `g.door2` |
 | ★ | Garage door, one car, 8 to 10 feet wide | each | Raised panel, steel | Carriage style | Glass and aluminum, or a flush wood look |  | `g.door1` |
 | ★ | Bar, about 8 feet | each | Bar counter | Bar counter with a wood or stone front | Full bar: back bar, lit shelves, sink and stools |  | `g.bar` |
 |  | Garage storage | lin ft | Shelves | Wall and base cabinets | Full cabinet wall with a workbench |  | `g.cab` |
 |  | Games | each | Darts, cornhole or hoop | Foosball, poker table or arcade | Pool table or shuffleboard | Only when we are buying it for them. | `g.game` |
-|  | Finish walls and ceiling | sq ft | Drywall, taped and painted | Insulated drywall, painted | Insulated, with wood or metal panels |  | `g.wall` |
+|  | Finish walls and ceiling | sq ft | Drywall, taped and painted, or an open ceiling painted | Insulated drywall, painted | Insulated, with wood, metal or slotted panels |  | `g.wall` |
 
 ### Attic (11 rows)
 

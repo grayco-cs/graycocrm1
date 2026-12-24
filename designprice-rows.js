@@ -9,7 +9,7 @@ var T = {
 kitchen: `
 k.top|*|Countertops|sq ft|Laminate, butcher block, plain white quartz or basic granite|Veined quartz, most granite, concrete or terrazzo|Marble, quartzite, soapstone, travertine or bold-veined slabs|Template, cutouts and setting. Waterfall ends count as more square feet.
 k.splash|*|Backsplash tile|sq ft|White or solid ceramic subway, plain porcelain|Handmade look, glass, terracotta, slate, patterns or mosaics|Marble or stone, or one slab matching the countertop|
-k.range|*|Range, stove and oven in one|each|Electric or gas, 30 inches|Slide-in, two ovens or induction, 30 inches|Pro style, 36 inches or wider|
+k.range|*|Range, stove and oven in one|each|Electric or gas, 30 inches|Two ovens, induction or black stainless, 30 inches|Pro style, 36 inches or wider|
 k.cook|*|Cooktop|each|Smooth electric, 30 inches|Gas or induction, 30 to 36 inches|Pro style, or one with its own downdraft vent|Goes with a wall oven.
 k.oven|*|Wall oven|each|One oven|Two ovens, or an oven with a microwave|Steam or speed oven, or a second specialty oven|
 k.fridge|*|Refrigerator|each|French door, side by side or top freezer|Counter-depth French door|Built-in behind cabinet panels, or tall columns|
@@ -17,9 +17,9 @@ k.shelf||Open shelves|lin ft|Painted shelves|Solid wood shelves|Thick hardwood s
 k.hw||Cabinet handle|each|Round knobs or slim bar pulls|Cup pulls or edge pulls|Solid brass, leather or oversized pulls|One knob or pull, set. The design counts them.
 k.edge||Countertop edge upgrade|lin ft|Rounded or beveled edge|Thick, built-up mitered edge|Ogee or a full thick edge all around|The plain square edge is already in Countertops.
 k.hood||Range hood|each|Hidden insert or under-cabinet hood|Steel chimney hood|Wood-wrapped or plaster hood|
-k.sink||Kitchen sink|each|Steel undermount, one bowl|Steel undermount with two bowls, or steel apron front|White fireclay farmhouse apron|
-k.faucet||Kitchen faucet|each|High arc, one handle|Pro spring or modern square|Bridge faucet, or with a pot filler|
-k.dw||Dishwasher|each|24 inches, standard front|24 inches, quiet, stainless or black stainless|Hidden behind a cabinet panel|
+k.sink||Kitchen sink|each|Steel undermount or drop-in|Steel undermount with two bowls, steel apron front, or composite|Farmhouse apron in white fireclay or copper|
+k.faucet||Kitchen faucet|each|High arc, one handle|Pro spring or modern square|Bridge faucet with a side spray|
+k.dw||Dishwasher|each|24 inches, standard front|24 inches, black stainless, or two drawers|Hidden behind a cabinet panel|
 k.micro||Microwave|each|Over the range|Built-in with trim|Drawer under the counter|
 k.extra||Warming drawer, compactor or coffee maker|each|Trash compactor|Warming drawer|Built-in coffee maker|
 k.wash||Washer and dryer|set|Side by side, white|Front loading on drawers, or stacked|Large, steel or black finish|
@@ -35,7 +35,8 @@ f.ceil||Feature ceiling|sq ft|Beadboard or painted planks|Tongue and groove wood
 f.base||Baseboard and door trim|lin ft|Simple painted, 3 inches|Tall painted, 5 inches or more|Stained wood or detailed craftsman trim|
 f.window||Window, up to 3 by 6 feet|each|White vinyl|Black or bronze vinyl, or a crank-out window|Wood inside, a bay, or an escape window for a bedroom|
 f.shade||Window shades and drapes|each|Roller shades or wood blinds|Linen, velvet or blackout drapes|Shutters|One window.
-f.door||Inside doors|each|Hollow painted panel door|Solid door|Real wood, French or barn door|`,
+f.door||Inside doors|each|Hollow painted panel door|Solid door|Real wood, French or barn door|
+f.entry||Front door|each|Painted door, plain or with a small window|Full glass, or stained wood with glass|Extra wide, double, or with side glass|With its frame, lock and trim.`,
 bath: `
 b.top|*|Vanity top|sq ft|White quartz, basic granite or a molded top|Veined quartz, most granite, concrete or terrazzo|Marble, quartzite, soapstone or travertine|
 b.tub|*|Bathtub|each|Built-in tub, 60 inches, white|Freestanding oval or rectangle|Clawfoot, stone, black or copper tub, or a jetted tub|Drain and setting. Tile is in Wall and shower tile.
@@ -45,14 +46,14 @@ b.glass|*|Shower glass|set|Slim framed door, or a curtain rod|Semi-frameless, bl
 b.trim||Shower head and valve|set|Wall head|Slide bar with hand shower|Ceiling rain head plus hand shower|With the valve in the wall.
 b.fill||Tub faucet|each|Wall or deck spout|Deck-mounted with hand shower|Floor-standing or vintage style|Freestanding tubs only.
 b.niche||Shower niche or bench|each|One tiled niche|Wide niche with a stone shelf|Built-in tiled bench|
-b.sink||Bath sink|each|Oval undermount or drop-in|Vessel bowl|Long trough or stone bowl|
+b.sink||Bath sink|each|Oval undermount or drop-in|Vessel bowl, pedestal or wall-mounted|Long trough or stone bowl|
 b.faucet||Bath faucet|each|Single lever|Widespread or tall modern|Wall-mounted|
-b.wc||Toilet|each|Two-piece|One-piece, smooth sides, comfort height|Wall-hung or smart toilet|
+b.wc||Toilet|each|Two-piece|One-piece, smooth sides, comfort height|Wall-hung, smart, or old style with a high tank|
 b.mirror||Mirror|each|Plain or framed rectangle|Round, arched or pill shape|Full width, lighted, or a medicine cabinet|
 b.acc||Towel bars and accessories|set|Basic set|Matching finish set|Solid brass, or a heated towel rail|
 b.fan||Bath fan|each|Quiet fan|Fan with a light|Fan with a light and heat or humidity control|`,
 lighting: `
-l.pend|*|Hanging lights and pendants|each|Metal dome or glass globe|Woven shade or drum|Lantern, long linear bar or chandelier|
+l.pend|*|Hanging lights and pendants|each|Metal dome, glass globe or a flush ceiling light|Woven shade or drum|Lantern, long linear bar or chandelier|
 l.land|*|Yard lighting set|set|About 6 path lights|About 10: path lights plus uplights on trees and the house|About 16 or more: path, up, step and post lights with a controller|One yard, with power supply and wire. Use this or count the lights one by one, not both.
 l.pav|*|Pavilion light set|set|Recessed or beam spots, about 4|Lanterns or a long hanging bar, with spots|Chandelier, beam uplights and dimmers|One covered porch or pavilion.
 l.fire|*|Fire bowl|each|Steel or concrete, gas, hand lit|Concrete or copper, with a hidden gas line|Fire and water bowl, lit by a switch|The gas line to the yard is priced by hand.
@@ -78,14 +79,14 @@ l.fan||Ceiling fan|each|White or black, about 52 inches|Wood blades with a light
 outdoor: `
 o.cover|*|Covered porch or pavilion|sq ft|Shed or flat roof, painted posts|Gable or hip roof, cedar or fir posts|Heavy timber frame with trusses|Posts, beams, roof and footings. Ceiling boards are their own row.
 o.perg|*|Pergola|sq ft|Treated or painted wood|Cedar or stained beams|Heavy timber or an opening louvered roof|
-o.patio|*|Patio|sq ft|Broom-finish concrete|Stamped concrete, concrete pavers or brick|Bluestone, flagstone, travertine or large porcelain|
+o.patio|*|Patio|sq ft|Broom-finish or smooth concrete|Stamped, colored or pebble concrete, concrete pavers or brick|Bluestone, flagstone, travertine or large porcelain|
 o.deck|*|Deck|sq ft|Treated wood|Cedar or composite|Premium composite or ipe hardwood|Framing and footings. Rails and steps are their own rows.
 o.kit|*|Outdoor kitchen base|lin ft|Stucco or painted brick|Stacked stone or red brick|Natural stone, with steel or teak doors|No top and no appliances.
-o.grill|*|Grill or main cooker|each|30-inch gas, charcoal or a griddle|36-inch gas, kamado or smoker|42-inch gas, pizza oven or teppan|
+o.grill|*|Grill or main cooker|each|30-inch gas, charcoal or a griddle|36-inch gas, kamado or smoker|42-inch gas, pizza oven or hibachi|
 o.fire|*|Outdoor fireplace|each|Small fireplace, about 5 feet tall|Classic hearth with wood boxes, or a long modern gas flame|Full-height stone with a chimney|
 o.pit|*|Fire pit|each|Round block or stone, wood burning, about 4 feet|Square stone with gas|Gas fire table|
 o.pool|*|Pool|sq ft|White plaster, plain rectangle|Colored or pebble finish, sun shelf and steps|Pebble finish, raised walls or a natural shape|Per square foot of water, with equipment.
-o.spa||Spa or water feature|each|Pair of water bowls|Falling-water wall|Raised spa or rock waterfall|
+o.spa||Spa or water feature|each|Pair of water bowls|Falling-water wall or a tiered fountain|Raised spa or rock waterfall|
 o.cop||Pool edge|lin ft|Concrete|Travertine or brick|Bluestone or limestone|
 o.ceil||Porch ceiling boards|sq ft|White or painted boards|Pine or fir, stained|Cedar, oak or walnut|
 o.screen||Screens and glass sides|sq ft|Screens|Screens over a low wall, with a door|Glass panels|
@@ -93,24 +94,24 @@ o.ktop||Outdoor countertop|sq ft|Concrete|Granite or porcelain slab|Soapstone, l
 o.kx||Side burner, sink, drawers|each|Steel doors, drawers or trash pull-out|Side burner or sink|Power burner, warming drawer or ice maker|
 o.cold||Outdoor fridge|each|Steel-door fridge, 24 inches|Glass-door or drawer fridge|Beer tap or wine cooler|
 o.stone||Stone or brick facing|sq ft|Stucco or thin brick|Stacked ledgestone|Fieldstone, river rock or cut limestone|Fireplaces, chimneys, post bases.
-o.rail||Deck and porch rail|lin ft|Wood, 36 inches tall|Black iron|Cable or glass|
+o.rail||Deck and porch rail|lin ft|Wood, 36 inches tall|Black iron or composite|Cable or glass|
 o.steps||Steps|lin ft|Wood or concrete|Brick or pavers|Stone treads|Per foot of step.
 o.wall||Seat wall or garden wall, up to 2 feet|lin ft|Block|Stucco or brick|Natural stone|Taller walls hold back soil and are priced by hand.
-o.fence||Fence, 6 feet tall|lin ft|Wood boards or chain link|Vinyl or flat wood slats|Black iron or aluminum|
+o.fence||Fence, 4 to 6 feet tall|lin ft|Wood boards, pickets, split rail or chain link|Vinyl, flat wood slats, boards on both sides, a lattice top or wire panels in a wood frame|Black iron or aluminum|Gates are not in it.
 o.ground||Gravel or turf|sq ft|Pea gravel|Packed stone fines|Artificial grass|
 o.shrub||Shrubs and flowers|each|Flowers and grasses|Small shrubs|Large shrubs, 3 feet or more|
 o.tree||Trees and boulders|each|Young tree, about 6 feet|About 10 feet, or a boulder|12 feet or more|
 o.door||Patio door|each|Single glass door|French doors, about 6 feet wide|Wide sliding glass wall, 9 feet or more|
-o.tv||Outdoor TV and sound|each|55 inches or smaller|65 to 75 inches|85 inches or larger, or a video wall|
+o.tv||Outdoor TV|each|55 inches or smaller|65 to 75 inches|85 inches or larger, or a video wall|
 o.furn||Outdoor furniture|set|Dining table and chairs|Sofa and chairs|Both, or a large sectional|Only when we are buying it for them.`,
 garage: `
-g.floor|*|Garage floor|sq ft|Sealed concrete|Flake epoxy|Metallic epoxy or tile|
+g.floor|*|Garage floor|sq ft|Sealed, stained or polished concrete|Flake epoxy, wood-look planks or rubber|Metallic epoxy or tile|
 g.door2|*|Garage door, two cars, 16 feet wide|each|Raised panel, steel|Carriage style|Glass and aluminum, or a flush wood look|
 g.door1|*|Garage door, one car, 8 to 10 feet wide|each|Raised panel, steel|Carriage style|Glass and aluminum, or a flush wood look|
 g.bar|*|Bar, about 8 feet|each|Bar counter|Bar counter with a wood or stone front|Full bar: back bar, lit shelves, sink and stools|
 g.cab||Garage storage|lin ft|Shelves|Wall and base cabinets|Full cabinet wall with a workbench|
 g.game||Games|each|Darts, cornhole or hoop|Foosball, poker table or arcade|Pool table or shuffleboard|Only when we are buying it for them.
-g.wall||Finish walls and ceiling|sq ft|Drywall, taped and painted|Insulated drywall, painted|Insulated, with wood or metal panels|`,
+g.wall||Finish walls and ceiling|sq ft|Drywall, taped and painted, or an open ceiling painted|Insulated drywall, painted|Insulated, with wood, metal or slotted panels|`,
 attic: `
 a.room|*|Finish an attic room|sq ft|Insulation, drywall and paint|Plus knee-wall storage and better trim|Plus wood ceiling and built-ins|Per square foot of floor. Flooring, lights and doors are their own rows.
 a.stair|*|Stairs to the attic|each|Pull-down ladder|Closed staircase, carpeted or painted|Open staircase, wood treads|The railing is its own row.
@@ -129,6 +130,150 @@ p.plumb||Move or add plumbing, one room|each|Same spots, new valves|Move one or 
 p.elec||Move or add wiring, one room|each|Same spots, new devices|New lights and a few circuits|New layout or a panel upgrade|
 p.care||Permits, protection and cleanup, one job|each|Cleanup and floor protection|Plus a permit|Plus drawings or an engineer|`
 };
+/* what the design tools can show and this sheet has NO line for: never priced, never guessed, always NAMED next to a range ("Not in this range: hot tub").
+   Nobody is asked about these. An Admin can still give one a price of its own (its id is 'x.' + the name, so a name is permanent, one price, no levels); the
+   ones without a unit are only named. name | unit | which products */
+var MORE = `
+hot tub|each|^oe-hottub
+cold plunge tub|each|^oe-plunge
+outdoor shower|each|^oe-shower
+garden pond|each|^oe-pond
+garden stream|each|^oe-stream
+bubbling stones|each|^oe-bubble
+pool slide|each|^oe-slide
+swim-up bar|each|^oe-swimbar
+trellis with vines|each|^oe-vines
+privacy screen|each|^oe-privacy
+roll-down shade|each|^oe-shade$
+outdoor curtains|each|^oe-drapes
+misting fan|each|^oe-mist
+hammock|each|^oe-hammock
+outdoor daybed|each|^oe-daybed
+swing bed|each|^oe-swingbed
+shade sail|each|^oe-sail
+putting green|each|^oe-putting
+play tower|each|^oe-playset
+bocce court|each|^oe-bocce
+sport court|each|^oe-court
+trampoline|each|^oe-tramp
+horseshoe pits|each|^oe-shoes
+giant chess board|each|^oe-chess
+raised garden beds|each|^oe-garden|^ls-raised
+garden arbor|each|^oe-arbor
+drive gate|each|^oe-gate
+fence gate|each|^od-gate
+firewood rack|each|^oe-woodrack
+dog run|each|^oe-dogrun
+garden bridge|each|^oe-bridge
+potting bench|each|^oe-potting
+chicken coop|each|^oe-coop
+covered walkway|each|^oe-walk
+shed|each|^oe-shed|^od-shed
+greenhouse|each|^oe-greenhouse
+gazebo|each|^oe-gazebo
+garden studio|each|^oe-studio
+carport|each|^os-carport
+game room|each|^os-gameroom
+sunroom|each|^os-sunroom
+room addition|each|^os-addition
+stepping stones|each|^hs-stepping
+retaining wall|lin ft|^hs-retaining|^oy-retain
+tall garden wall|lin ft|^oy-wall
+rolling ice chest|each|^oc-c-icechest
+projector screen|each|^of-screen
+speakers|each|^og-(speaker|wallspk)
+lit wall shelf|each|^og-shelf
+barrel table|each|^oe-barrel
+cigar cabinet|each|^oe-humidor
+back bar|each|^oe-backbar
+popcorn cart|each|^oe-popcorn
+golf simulator|each|^oe-golf
+jukebox|each|^oe-jukebox
+raised theater floor|each|^oe-theater
+car lift|each|^oe-lift
+workbench|each|^oe-bench
+tool chest|each|^oe-chest
+storage racks|each|^oe-(bins|overhead)
+gym equipment||^oe-(rack|treadmill|bells|bag)
+gym mirrors|each|^oe-mirror
+music equipment||^oe-(drums|guitars|amp)
+low stage|each|^oe-stage
+sound panels|each|^oe-panels
+wall decorations||^oe-(jerseys|mount|signs|fishes)
+lit signs|each|^oe-club|^og-neon
+cars and motorcycles||^oe-(coupe|sport|moto)
+half bath|each|^oe-half
+loft|each|^oe-loft
+garage heater|each|^oe-unith
+special ceiling lights|each|^oe-(hexl|bars|edge)|^at-light-star
+track lights|each|^oe-track
+security light|each|^ol-flood
+lights in the trees|each|^ol-(moon|tree)
+fire column|each|^ol-fire
+floating lights|each|^ol-float
+small deck lights|each|^ol-dot
+smart light control|each|^ol-smart
+garden torches|each|^ol-torch
+paper lanterns|each|^ol-string-paper
+laundry sink|each|^rd-sink-laundry|^rd-util
+pot filler|each|^rd-fau-pot
+bidet|each|^rd-bidet
+ice maker|each|^rd-uc-ice
+countertop microwave|each|^rd-micro-top
+hot and cold water tap|each|^rd-x-wdisp
+soap pump|each|^rd-x-soap
+downdraft vent|each|^rd-x-downd
+outlets under the cabinets|lin ft|^rd-x-ucout
+counter outlets and buttons|each|^rd-x-(popout|airsw)
+raised bar top|lin ft|^rd-x-level
+corbels|each|^rd-x-corbel
+decorative posts and feet|each|^rd-x-(flute|posts|feet)
+end bookshelf|each|^rd-x-books
+round table end|each|^rd-x-round
+bench seat|lin ft|^rd-x-bench
+wood valance|lin ft|^rd-x-valance
+special cabinet inserts|each|^rd-in-(table|pots|lids|cutlery|spicedr|knife|charge|pets|bread|mixer|step|vac|hidebar|tip|sinktrash|cdraw|lift|plate|spicedoor|pulldown|garage|coffee|stem|walkin|broom|hiddoor|tbar)
+wet bar|each|^rd-set-wetbar
+dry bar|each|^rd-set-drybar
+coffee station|each|^rd-set-coffee
+pantry cabinet|each|^cab-tall
+kitchen island|each|^cab-island
+stainless steel countertop|sq ft|^ctr-stainless
+crown molding|lin ft|^trm-crown
+chair rail|lin ft|^trm-chair
+wood floor refinishing|sq ft|^flr-stain
+rubber floor|sq ft|^flr-rubber
+commercial vinyl tile|sq ft|^flr-vct
+plastic wall panels|sq ft|^wc-frp
+storefront glass||^dr-sf|^wn-storefront
+furniture||^fn-|^of-s-|^og-(recl|barstool|hightop)|^rd-x-stools|^at-(bed|seat|rug|night|desk|chair|table|lamp|crib|tv|art)
+water heater|each|^pl-wh|^oe-heater
+electrical panel|each|^el-panel|^oe-panelbox
+outlets and switches||^el-(recep|gfci|wp|switch|dimmer)
+smoke alarms||^el-smoke
+heating and air||^ap-hvac|^hv-
+outside paint and stain||^pnt-ext|^pnt-stain
+entry canopy|each|^ext-canopy
+metal screens and caps||^ext-(fin|cap)
+planter boxes|each|^ext-planter
+asphalt driveway|sq ft|^hs-asphalt
+grass and sod||^ls-(sod|grass)
+mulch, soil and pine straw||^ls-(mulch|pine|fabric|topsoil)
+landscape edging|lin ft|^ls-edging
+sprinklers||^ls-irrigation
+yard drain|lin ft|^ls-drain
+tear-out and haul-away||^lb-(demo|dumpster)
+permits||^lb-permit
+supervision||^lb-super
+commercial fixtures||^cm-
+block and masonry||^msn-
+framing||^fr-|^lb-|^oe-post
+drywall||^dw-
+insulation||^ins-
+siding||^sid-
+roofing||^rf-`;
+var XS = MORE.trim().split('\n').map(function (l) { var a = l.split('|'), n = a[0]; return { id: 'x.' + n.toLowerCase().replace(/[^a-z0-9]+/g, '-'), room: 'more', n: n.charAt(0).toUpperCase() + n.slice(1), say: n, unit: a[1], more: true, big: false, lv: { g: '', b: '', x: '' }, note: '', re: new RegExp(a.slice(2).join('|')) }; }), XBY = {}; XS.forEach(function (x) { XBY[x.id] = x; });
+function moreOf(id) { for (var i = 0; i < XS.length; i++) if (XS[i].re.test(id)) return XS[i]; return null; }
 /* cabinets: every kind and width is its own product, and a design adds them up. kind | big | name | widths in inches | heights of wall cabinets | note */
 var LINE = { g: 'Stock line: painted, shaker or flat slab doors', b: 'Semi-custom line: slim shaker, raised panel or beadboard doors, or oak, maple or hickory', x: 'Custom line: walnut, cherry, teak or white oak, or reeded fronts' };
 var CABS = {
@@ -173,9 +318,9 @@ function cabs(room) { var out = [];
     hs.forEach(function (h) { ws.forEach(function (w) { out.push(mk(a[0], w, h)); }); }); });
   return out; }
 /* a size that is not on the list (a 40 inch base in somebody's design) is still a product of its own: same kind, its own id, no price until typed */
-function get(id) { id = String(id || ''); if (Object.prototype.hasOwnProperty.call(BY, id)) return BY[id]; var m = /^c\.([a-z]+)\.(\d{1,3})(?:x(\d{1,3}))?$/.exec(id), K = m && Object.prototype.hasOwnProperty.call(KIND, m[1]) && KIND[m[1]];
+function get(id) { id = String(id || ''); if (Object.prototype.hasOwnProperty.call(BY, id)) return BY[id]; if (Object.prototype.hasOwnProperty.call(XBY, id)) return XBY[id]; var m = /^c\.([a-z]+)\.(\d{1,3})(?:x(\d{1,3}))?$/.exec(id), K = m && Object.prototype.hasOwnProperty.call(KIND, m[1]) && KIND[m[1]];
   if (!K || !K.ws || !!K.hs !== !!m[3] || +m[2] < 3 || +m[2] > 144 || m[3] && (+m[3] < 6 || +m[3] > 120)) return null; var r = mk(m[1], +m[2], +m[3] || 0); if (r.id !== id) return null; r.extra = true; return r; }
 var ROWS = []; ROOMS.forEach(function (r) { ROWS = ROWS.concat(cabs(r[0])); T[r[0]].trim().split('\n').forEach(function (l) { var a = l.split('|'); ROWS.push({ id: a[0], room: r[0], big: a[1] === '*', n: a[2], unit: a[3], lv: { g: a[4], b: a[5], x: a[6] }, note: a[7] || '' }); }); });
 var BY = {}; ROWS.forEach(function (r) { BY[r.id] = r; });
-return { ROOMS: ROOMS, ROWS: ROWS, BY: BY, get: get, KIND: KIND, LINE: LINE, LEVELS: [['g', 'Good'], ['b', 'Better'], ['x', 'Best']], UNITS: ['each', 'sq ft', 'lin ft', 'set'] };
+return { ROOMS: ROOMS, ROWS: ROWS, BY: BY, get: get, MORE: XS, moreOf: moreOf, KIND: KIND, LINE: LINE, LEVELS: [['g', 'Good'], ['b', 'Better'], ['x', 'Best']], UNITS: ['each', 'sq ft', 'lin ft', 'set'] };
 });
