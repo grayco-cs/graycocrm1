@@ -30,7 +30,7 @@ W._gcTodoExt = arr(W._gcTodoExt); W._gcTodoExt.push(function(){
   try {
     var d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); if (day < '2027-01-04' || !isAdmin()) return [];
     if (!TD && Date.now() - ASK > 600000) { ASK = Date.now(); call({ op: 'todo' }).then(function(j){ if (j && j.ok) TD = j.todo; }); } if (!TD || !TD.on) return [];
-    return [{ key: 'designprice:go', thing: 'designprice|go', cat: 'money', prio: 'med', vis: 'company', due: '2027-01-04', title: 'Go over design prices (' + TD.n + ' of ' + TD.of + ' priced)', sub: TD.fresh ? TD.fresh + ' new ones need a price' : 'One product at a time: a low and a high. Stop any time.', act: { l: 'Go', f: function(){ open('one'); } } }];
+    return [{ key: 'designprice:go', thing: 'designprice|go', cat: 'money', prio: 'med', vis: 'company', due: '2027-01-04', title: 'Go over design prices (' + (TD.first && TD.first.n < TD.first.of ? TD.first.n + ' of the first ' + TD.first.of + ' done' : TD.n + ' of ' + TD.of + ' priced') + ')', sub: TD.fresh ? TD.fresh + ' new ones need a price' : 'One product at a time: a low and a high. Stop any time.', act: { l: 'Go', f: function(){ open('start'); } } }];
   } catch (e) { return []; }
 });
 /* 3. a design somewhere in the CRM → its rough budget */
@@ -50,7 +50,7 @@ function more(){
 }
 function soon(){ [120, 400, 1200, 3000].forEach(function(ms){ setTimeout(function(){ look(); more(); }, ms); }); }
 /* on the window, before the phone page's own handler (it stops every tap it does not know) */
-W.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-dzp]'); if (b) { e.preventDefault(); e.stopImmediatePropagation(); var o = b.closest('.gc-fh-sheet'); if (o) o.remove(); open('one'); return; } soon(); }, true); W.addEventListener('hashchange', soon);
-W.addEventListener('hashchange', function(){ if (/^#designpricing\b/.test(location.hash)) open('one'); });
+W.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-dzp]'); if (b) { e.preventDefault(); e.stopImmediatePropagation(); var o = b.closest('.gc-fh-sheet'); if (o) o.remove(); open('start'); return; } soon(); }, true); W.addEventListener('hashchange', soon);
+W.addEventListener('hashchange', function(){ if (/^#designpricing\b/.test(location.hash)) open('start'); });
 W._gcDesignPrice = { open: open, load: load, can: can, look: look, todo: function(){ return TD; } };
 })(window, document);

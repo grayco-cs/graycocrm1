@@ -70,6 +70,19 @@ One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` make
 - `netlify/functions/_lib/designprice.js`: storage and rules. `designprice-core.js`: what a design has, sums and labels, used by both sides.
 - Confirmed number: `_lib/designlead.js` exports `me({ pass })` → the person's record, or null. The lead's designs: `card(leadId, who)`.
 
+## Start here (the first tab)
+
+`startPlan(styles)` in `designprice-core.js` works out the fewest questions that let every ready kitchen and bath show a range. Today: 153 prices for 68 rooms, asked as 105 questions (100 typed, 5 suggestions to confirm). It counts again by itself when styles change.
+
+- Order: the room that needs the fewest more answers comes first; between equals, the answers that most rooms use.
+- Cabinet kinds with many widths ask for the narrowest, the middle and the widest. The others are suggested between them.
+- Better and Best cabinets are suggested from Good with a percent the Admin types. No percent is filled in for him.
+- A suggestion is not saved before Save, and not shown to customers before he ticks "OK to show customers". A question counts as done only when its prices are ticked.
+
+## Pictures of the products
+
+`img/designprice/<row id>-<g, b or x>.webp`, 480 by 338. `tools/build_designprice_pics.mjs` makes them and the list `designprice-pics.js`. A better picture only has to replace the file of the same name.
+
 ## When a design tool gets new choices
 
 1. `node tools/check_designprice_rows.mjs <planbuilder folder>` lists every design item that has no row. It must say "Every design item has a row."

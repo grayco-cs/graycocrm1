@@ -57,8 +57,10 @@ function sheet(doc, B){
 }
 const allCells = () => R.ROWS.flatMap(r => R.LEVELS.map(l => r.id + '|' + l[0]));
 function progress(doc, B){ const all = allCells(), P = pricer(doc, B, false); let n = 0, shown = 0; const left = []; for (const k of all) { const [r, l] = k.split('|'), p = P.at(r, l); if (p) { n++; if (p.ok) shown++; } else left.push(k); } return { n, of: all.length, shown, left }; }
+/* 'Start here': the questions that let every ready kitchen and bath show a range */
+function first(doc, B){ const P = pricer(doc, B, false), q = C.startCount(S, k => { const [r, l] = k.split('|'); return P.at(r, l); }); return { n: q.n, of: q.of }; }
 /* the January To-Do (one for all Admins, the same progress): from START until everything is priced or an Admin closes it; back only when something NEW needs a price */
-function todo(doc, B){ const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(_D.now())), g = progress(doc, B), cl = doc.todo.closed, known = new Set(arr(cl && cl.known)), fresh = cl ? g.left.filter(k => !known.has(k)) : g.left; return { on: day >= START && fresh.length > 0, start: START, n: g.n, of: g.of, shown: g.shown, fresh: cl ? fresh.length : 0, closed: cl ? { at: cl.at, by: cl.by } : null }; }
+function todo(doc, B){ const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(_D.now())), g = progress(doc, B), cl = doc.todo.closed, known = new Set(arr(cl && cl.known)), fresh = cl ? g.left.filter(k => !known.has(k)) : g.left; return { on: day >= START && fresh.length > 0, start: START, n: g.n, of: g.of, shown: g.shown, first: first(doc, B), fresh: cl ? fresh.length : 0, closed: cl ? { at: cl.at, by: cl.by } : null }; }
 
 /* ── changes: checked, written with who and when, one history entry that can be undone ── */
 function cleanCalc(c){ if (!c || typeof c !== 'object') return null; const mat = v => { if (v && typeof v === 'object') { if (!/^(rate|prod)$/.test(v.src) || !s(v.id)) return null; const x = num(v.x); return { src: v.src, id: s(v.id).slice(0, 80), n: s(v.n).slice(0, 120), x: x > 0 ? x : 1 }; } return num(v); }, o = { m: [mat(arr(c.m)[0]), mat(arr(c.m)[1])], l: [num(arr(c.l)[0]), num(arr(c.l)[1])], mg: num(c.mg) }; return o.m[0] == null && o.m[1] == null && o.l[0] == null && o.l[1] == null && o.mg == null ? null : o; }
