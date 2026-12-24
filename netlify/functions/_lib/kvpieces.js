@@ -4,7 +4,8 @@
 // is not whole (a save is under way) is read again and then an error, never half a list.
 //   await list(key) → the records ; throws when the database did not answer or the pieces are not one set
 //   The pieces are one set only when each has the fingerprint the page wrote into the manifest (sig; index.html _gcChunkSig, the same rule here), or,
-//   for a manifest without fingerprints, when the manifest is the same before and after: a right count alone may be two saves mixed.
+//   for a manifest without fingerprints, when the manifest is the same before and after and no piece is newer than it (the manifest is always written last):
+//   a right count alone may be two saves mixed.
 //   keysOf(key)     → the names of every row that may hold the list (for a search over the raw rows)
 'use strict';
 const D = { wait: ms => new Promise(r => setTimeout(r, ms)) };
@@ -21,10 +22,13 @@ async function row(key){
 async function list(key){
   for (let t = 0; ; t++) {
     try { const one = await row(key), man = await row(key + '__manifest'), m = man.v; if (!(m && m.chunked && +m.count > 0 && (!one.is || man.at >= one.at))) return arr(one.v);
-      const out = []; for (let i = 0; i < Math.min(+m.count, 200); i++) { const p = await row(key + '__chunk' + i); if (!Array.isArray(p.v)) throw new Error(key + ': a piece is missing'); if (Array.isArray(m.sig) && m.sig[i] !== sig(p.v)) throw new Error(key + ': a piece is of another save'); p.v.forEach(x => out.push(x)); }
+      const out = []; for (let i = 0; i < Math.min(+m.count, 200); i++) { const p = await row(key + '__chunk' + i); if (!Array.isArray(p.v)) throw new Error(key + ': a piece is missing'); if (Array.isArray(m.sig) && m.sig[i] !== sig(p.v)) throw new Error(key + ': a piece is of another save'); if (!Array.isArray(m.sig) && p.at > man.at) throw new Error(key + ': a save is under way'); p.v.forEach(x => out.push(x)); }
       if (typeof m.total === 'number' && m.total !== out.length) throw new Error(key + ': the pieces are not one set'); if (!Array.isArray(m.sig) && (await row(key + '__manifest')).at !== man.at) throw new Error(key + ': it was saved just now'); return out; }
     catch (e) { if (t >= 2) throw e; await D.wait(500 * (t + 1)); }
   }
 }
+/* for server code that changes pieces: the manifest's fingerprints after it, from the pieces before and after. A piece that did not fit before (somebody's save
+   is under way) keeps its old one, so a half-saved list never looks whole. No fingerprints: none. */
+function refit(man, before, after){ if (!man || !Array.isArray(man.sig)) return man; return Object.assign({}, man, { sig: man.sig.map((g, i) => before[i] && after[i] && g === sig(before[i]) ? sig(after[i]) : g) }); }
 function keysOf(key){ return [key].concat(Array.from({ length: 24 }, (_, i) => key + '__chunk' + i)); }
-module.exports = { D, list, keysOf, sig };
+module.exports = { D, list, keysOf, sig, refit };
