@@ -1,12 +1,20 @@
 // designbudget.js — patch DESIGNPRICE (owner 12/24): the design as one counted list for the CRM's budget price sheet: every cabinet by its width, every sink,
 // light and door once, floors, tops and tile by their real size. No price is in here: the CRM page that holds PlanBuilder adds the list up
 // (index.html patch DESIGNPRICE, window._gcDesignRough) and only for people who may see that sheet. The contract: docs/DESIGN-PRICING.md.
-import { selections } from './room-core.js';
+import { selections, roomOf } from './room-core.js';
 import { findProduct } from './catalog.js';
 import * as OD from './outdoor-core.js';
 const arr = v => Array.isArray(v) ? v : [], r2 = v => Math.round(v * 100) / 100, gone = i => i.phase === 'existing' || i.phase === 'demo';
-/** the drawing → [{ id, q, unit, w, d, h, k, in, cab, wet, whole, … }] for GCDesignCore.planLines */
-export function budgetItems(P, catalog) {
+/** the whole drawing. RL = roomlist.js (patch ROOMLIST), the one list of a designed room: kitchens, baths and every room with cabinets or fixtures come
+    from it; the other rooms and everything outdoors from here. Without RL (it is not in this version yet) all of it is counted here. */
+export function budgetItems(P, catalog, RL) {
+  if (!RL || typeof RL.roomLists !== 'function') return listItems(P, catalog); const lists = RL.roomLists(P, catalog), ids = new Set(lists.map(l => l.room.id).filter(Boolean)), loose = lists.some(l => !l.room.id), rows = lists.flatMap(l => l.rows), ops = new Set(rows.filter(r => /^(Door|Window)$/.test(r.part)).map(r => r.id));
+  const rest = { ...P, levels: arr(P.levels).map(L => ({ ...L, rooms: arr(L.rooms).filter(r => !ids.has(r.id)), runs: [], items: arr(L.items).filter(i => { if (i.od) return true; const r = roomOf(L, i); return r ? !ids.has(r.id) : !(loose && (i.run || i.look)); }), openings: arr(L.openings).filter(o => !ops.has(o.productId)) })) };
+  /* "part" is the design tool's own word for the piece; the sheet has its own */
+  return rows.map(({ part, ...r }) => ({ id: r.id, q: r.q, unit: r.unit, w: r.w, d: r.d, h: r.h, k: r.k, in: r.in, cab: r.cab, island: r.island || undefined, wet: r.wet })).concat(listItems(rest, catalog));
+}
+/* [{ id, q, unit, w, d, h, k, in, cab, wet, whole, … }] for GCDesignCore.planLines */
+function listItems(P, catalog) {
   const out = [], find = id => findProduct(catalog, id) || catalog.find(p => p.id === id);
   arr(P.levels).forEach(L => {
     arr(L.items).forEach(i => {
@@ -34,6 +42,7 @@ function outdoor(P, L, it, cat, out) {
 export function installBudget(app) {
   const up = () => { const ok = w => { try { return w && w !== window && typeof w._gcDesignRough === 'function' && w._gcDesignRough.can() ? w : null; } catch (e) { return null; } }; return ok(window.parent) || ok(window.opener); }, tb = document.querySelector('.tb-actions'); if (!tb || document.getElementById('btn-dbudget')) return;
   const b = document.createElement('button'); b.id = 'btn-dbudget'; b.type = 'button'; b.className = 'btn price-only'; b.textContent = 'Rough budget'; b.title = 'About what this design costs, from the design price list. Not a quote.'; b.hidden = !up();
-  b.onclick = () => { const w = up(), P = app.project; if (!w || !P) return; const J = P.crmJob || {}; w._gcDesignRough(budgetItems(P, app.catalog), { name: P.name || '', pid: J.kind === 'lead' ? '' : J.pid || '', leadId: J.kind === 'lead' ? J.pid || '' : '' }); };
-  const a = document.getElementById('btn-pbt'); a && a.parentNode === tb ? a.after(b) : tb.append(b); app.budgetItems = () => budgetItems(app.project, app.catalog);
+  const list = async () => budgetItems(app.project, app.catalog, await import('./roomlist.js').catch(() => null));
+  b.onclick = async () => { const w = up(), P = app.project; if (!w || !P) return; const J = P.crmJob || {}, L = await list(); w._gcDesignRough(L, { name: P.name || '', pid: J.kind === 'lead' ? '' : J.pid || '', leadId: J.kind === 'lead' ? J.pid || '' : '' }); };
+  const a = document.getElementById('btn-pbt'); a && a.parentNode === tb ? a.after(b) : tb.append(b); app.budgetItems = list;
 }

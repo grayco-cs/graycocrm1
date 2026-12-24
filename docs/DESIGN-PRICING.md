@@ -7,6 +7,80 @@ A surface or an assembly is one row, never one per color. A counted thing is a p
 counts what it has and adds it up. Every color, door style or fixture in the design tools points at one row and one level.
 There are no prices in this file or in any public file.
 
+## Who sees what
+
+| | Sees |
+|---|---|
+| Admins (by role) | everything: CRM → Admin → Design pricing; on a phone More → Design pricing |
+| Office | nothing, until an Admin turns it on under Settings on that page |
+| PM, super, APM, marketing, subs | nothing |
+| Customers and visitors | per choice: $ mark, low, high, unit, under / within / over. Only prices an Admin marked "OK to show" |
+
+A visitor's whole-design range is sent only after the number is confirmed. That is a courtesy step, **not a lock**: the approved ranges are public and
+anyone can add them up. Never put something private behind it.
+
+## For a customer page
+
+```html
+<script src="https://crm.grayco-cs.com/designprice-client.js"></script>
+```
+It makes `window.GCDesignPrice`. It asks the server a moment after a change and keeps the answers, so choices are labelled at once.
+
+| Call | What it does |
+|---|---|
+| `design({ space, style, picks, layout, sizes })` | call after every change. `space`: kitchen, bath or outdoor. `picks`: ids like `kitchen.counter.material.s_quartz` |
+| `design({ plan: [...] })` | instead, for a tool with its own counted list (below) |
+| `budget(x)` | the whole project: `{ low, high }`, "20k" or "$15,000 to 25,000" |
+| `item(part, x)` | a budget for one thing: `counter`, `cabinets`, `floor`… That thing is then judged by its own budget |
+| `pass(text)` | the pass from the design-lead page after the number is confirmed |
+| `on(fn)` | `fn` runs when there is something new to show |
+| `text(choiceId)` | the line to show: the range with its unit, "No change in price", or "We'll price this for you" |
+| `label(choiceId)`, `words[label]` | `under`, `within`, `over` or null (not known: show no label) |
+| `range(choiceId)` | `{ low, high, unit, mark }` or null |
+| `set(part)` | the whole set: `set('cabinets')` → `{ count, low, high, mark, label }` |
+| `total()`, `textTotal()` | the whole design, or null / '' until confirmed. `left` = how many things are not in it |
+| `swaps()` | `[{ from, to }]`: one level down, the largest saving first, when it is over budget |
+| `note` | the quiet line under the prices. Show it wherever a price shows |
+
+Rules for the page: no price or no label means say so, never guess. Show `note` once near the prices.
+
+**The layout must be sent.** Without it cabinets are counted for the style's standard room. Send `layout: { shape, island, size, sinks, pool, cave }` with
+the page's own option ids, and save it with the design as picks (`kitchen.layout.shape.L`) so the lead in the CRM counts the same cabinets.
+**Outdoors, real sizes too:** `sizes: { cover, kitchen, pool, coping, screens, patio }` in feet and square feet. A missing size shows staff "Needs a size" and gives no label.
+
+## For a tool that counts (the plan builder)
+
+`plan` is a list of what is in the drawing, `{ id, q, unit }`, plus what helps to price it:
+
+| Field | For |
+|---|---|
+| `id` | the product id of the tool's own catalog; or a row id from the list below together with `lv: 'g' / 'b' / 'x'` |
+| `q`, `unit` | how many: EA, SF, LF, SQ (100 sq ft), SY |
+| `w`, `d`, `h` | feet; a cabinet needs `w`, a wall cabinet `h` too |
+| `k`, `in`, `cab`, `island` | a cabinet: its kind, what is inside, its door product, whether it stands in an island |
+| `wet` | true for shower and tub walls, vanity tops and bath sinks |
+| `whole`, `len`, `face` | an outdoor cover or kitchen priced as one: its size, its front length, its stone |
+
+One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` makes this list (rooms from the one room list, `planbuilder/js/roomlist.js`; outdoors and plain rooms by itself); `window._gcDesignRough(list, { name, pid, leadId })` in the CRM shows it.
+
+## The functions
+
+- `netlify/functions/design-price.js` (public): the page's questions. Same rate limits as the other public functions. Nothing about the visitor is kept.
+- `netlify/functions/design-prices.js` (staff): the sheet, Excel, sample check, a lead's rough budget. Checks the role on every call.
+- `netlify/functions/_lib/designprice.js`: storage and rules. `designprice-core.js`: what a design has, sums and labels, used by both sides.
+- Confirmed number: `_lib/designlead.js` exports `me({ pass })` → the person's record, or null. The lead's designs: `card(leadId, who)`.
+
+## When a design tool gets new choices
+
+1. `node tools/check_designprice_rows.mjs <planbuilder folder>` lists every design item that has no row. It must say "Every design item has a row."
+2. New styles or options on the website: `node tools/build_designprice_styles.mjs <webdesigner folder>`.
+3. A new row: add it to `designprice-rows.js`, then `node tools/build_designprice_doc.mjs`. Never reuse or rename an id: saved prices hang on it.
+4. A new row starts blank, and the To-Do for the Admins comes back by itself.
+
+## Tests
+
+`tools/tests/test_DESIGNPRICE_fn.mjs` (rules and server), `_ui.mjs` (the page), `_crm.mjs` (the whole CRM), `_lead.mjs` (with the design-lead part) and `_plan.mjs` (with the room list). The last two say NOT RUN and stop with 2 until those branches are joined.
+
 ## The rows
 
 <!-- ROWS -->

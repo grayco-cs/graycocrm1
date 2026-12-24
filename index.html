@@ -351640,8 +351640,13 @@ function look(){
   var d = D.getElementById('gcl-drawer'), have = D.getElementById('gcdp-lead'); if (!d) return; var l = leadNow(), z = l && ((l.design && l.design.key ? l.design : null) || (l.leadExtra && l.leadExtra.design)) || (d.querySelector('#gc-design-card') ? { key: 1 } : null); if (!l || !z || !can()) { if (have) have.remove(); return; }
   if (have && have.parentNode === d && have.getAttribute('data-id') === s(l.id)) return; if (have) have.remove(); have = D.createElement('section'); have.id = 'gcdp-lead'; have.setAttribute('data-id', s(l.id)); have.setAttribute('data-gc-keep', '1'); have.style.cssText = 'order:2;padding:10px 16px'; have.innerHTML = '<button type="button" class="b" style="min-height:44px;width:100%">Rough budget for this design</button>'; have.querySelector('button').onclick = function(){ sheet('Rough budget: ' + (s(l.name || l.client) || 'website design'), { lead: s(l.id) }); }; var c = d.querySelector('#gc-design-card'); if (c && c.parentNode === d) c.after(have); else d.appendChild(have);
 }
-function soon(){ [250, 1200, 3000].forEach(function(ms){ setTimeout(look, ms); }); }
-D.addEventListener('click', soon, true); W.addEventListener('hashchange', soon);
+/* 5. the phone: ☰ More → Money (the Admin page itself is not in the phone's menu) */
+function more(){
+  D.querySelectorAll('.gc-fh-sheet[data-ra-more] .pick').forEach(function(pk){ if (!can() || pk.querySelector('[data-dzp]')) return; var b = D.createElement('button'); b.type = 'button'; b.className = 'gc-fm-r'; b.setAttribute('data-dzp', '1'); b.innerHTML = '<span class="e">🏷</span><span>Design pricing<small>What we charge, low to high</small></span>'; (pk.querySelector('[data-fs-grp="money"]') || pk).appendChild(b); });
+}
+function soon(){ [120, 400, 1200, 3000].forEach(function(ms){ setTimeout(function(){ look(); more(); }, ms); }); }
+/* on the window, before the phone page's own handler (it stops every tap it does not know) */
+W.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-dzp]'); if (b) { e.preventDefault(); e.stopImmediatePropagation(); var o = b.closest('.gc-fh-sheet'); if (o) o.remove(); open('one'); return; } soon(); }, true); W.addEventListener('hashchange', soon);
 W.addEventListener('hashchange', function(){ if (/^#designpricing\b/.test(location.hash)) open('one'); });
 W._gcDesignPrice = { open: open, load: load, can: can, look: look, todo: function(){ return TD; } };
 })(window, document);
