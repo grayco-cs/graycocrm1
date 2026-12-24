@@ -33,5 +33,6 @@ const [a, ta] = fresh(), [b, tb] = fresh(); r = await Promise.all([ask(a, ta), a
 [id, t] = fresh(); M.refuse = 1; r = await ask(id, t); const no = r; r = await ask(id, t); ok('the mail service refused: the next try goes out, once', !no.ok && r.ok && !r.duplicate && got(id) === 1, [no, r]);
 [id, t] = fresh(); M.cut = 1; r = await ask(id, t); ok('the line to the mail service broke after it took the e-mail: not called sent', !r.ok && got(id) === 1, r); r = await ask(id, t); ok('… the next try settles it, the adjuster has one', r.ok && got(id) === 1, r);
 [id, t] = fresh(); M.cut = 1; await ask(id, t); shift += 26 * 36e5; r = await ask(id, t); ok('… and a day later it is not sent on a guess', !r.ok && r.permanent && got(id) === 1, [got(id), r]);
+[id, t] = fresh(); M.cut = 1; await ask(id, t); M.refuse = 1; await ask(id, t); shift += 26 * 36e5; r = await ask(id, t); ok('… also when the try in between was refused', !r.ok && r.permanent && got(id) === 1, [got(id), r]);
 [id, t] = fresh(); M.dbDown = true; r = await ask(id, t); ok('the database does not answer: nothing goes out', M.posts === 0 && !r.ok && !r.permanent, r); M.dbDown = false; r = await ask(id, t); ok('… then it does, once', got(id) === 1 && r.ok, r);
 console.log('\n' + (fail ? 'FAILED' : 'PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

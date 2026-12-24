@@ -131,12 +131,12 @@ async function take(id){
     if (x && !x.taking) { out = { done: x }; return undefined; }
     if (x && now() - Date.parse(x.at) < TAKE_MS) { out = { busy: true }; return undefined; }
     if (x && age > SURE_MS) { out = { unsure: true }; return undefined; }
-    m[id] = { at: new Date(now()).toISOString(), first: x ? x.first || x.at : new Date(now()).toISOString(), taking: me }; return trim(m); });
+    m[id] = { at: new Date(now()).toISOString(), first: x ? x.first || x.at : new Date(now()).toISOString(), taking: me }; if (x) m[id].again = true; return trim(m); });
   return r.ok ? out : { down: true };
 }
 async function markSent(id, rec){ return change(m => { if (m[id] && !m[id].taking) return undefined; m[id] = rec; return trim(m); }); }
-/* not sent: the number is free again. lost = no answer at all: free too, but the day it began stays, so it is never sent on a guess later */
-async function giveBack(id, me, lost){ return change(m => { if (!m[id] || m[id].taking !== me) return undefined; if (lost) m[id].at = new Date(now() - TAKE_MS).toISOString(); else delete m[id]; return m; }); }
+/* not sent: the number is free again. lost = no answer at all, or an earlier try of this number never said how it ended: free too, but the day it began stays, so it is never sent on a guess later */
+async function giveBack(id, me, lost){ return change(m => { if (!m[id] || m[id].taking !== me) return undefined; if (lost || m[id].again) m[id].at = new Date(now() - TAKE_MS).toISOString(); else delete m[id]; return m; }); }
 /* a document from the private bucket: bytes (to attach) or a 7-day signed link (for webhooks) */
 function refPath(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref)); return m ? m[1] : ''; }
 async function fileBytes(ref){
