@@ -44,7 +44,7 @@ H.cset('projects', [
 H.cset('gc_claims', [{ id: 'CLM1', projectId: 'PR1', claimNumber: '88 20002', insured: 'Already Demo', address: '22 Real Demo St', phase: 'Approved', phaseHistory: [{ id: 'h1', phase: 'Approved', at: ago(48), by: 'Demo Owner' }], program: 'Alacrity / Altimeter', createdAt: ago(300), updatedAt: ago(48) }]);
 const claims = () => (H.cget('gc_claims') || []).filter(c => c && !c.deleted);
 const rowsOf = c => c.ev(() => window._gcIns4b.rows().map(r => ({ id: r.id, who: r.customer || r.title, no: r.claimNo, tpa: r.tpa, lead: !!r.lead, claim: !!r.claim, stage: r.stageL, pid: r.pid, pm: r.pm })));
-const open = async c => { await H.waitFor(c, () => !!(window._setView && window._gcIns4b && window._gcIns4b.status().hooked && window._crm && (window._crm.projects || []).length), null, 60000); await c.ev(() => window._setView('insurance')); await H.waitFor(c, () => !!document.querySelector('.ins4b-tbl, .ins4b-cards'), null, 40000); await H.sleep(5000); };
+const open = async c => { await H.waitFor(c, () => !!(window._setView && window._gcIns4b && window._gcIns4b.status().hooked && window._crm && (window._crm.projects || []).length), null, 60000); await c.ev(() => window._setView('insurance')); await H.waitFor(c, () => !!document.querySelector('.ins4b-tbl, .ins4b-cards'), null, 40000); await H.waitFor(c, () => window._gcClaims.list().some(x => x && !x.auto && !/^CLM-[JL]-/.test(x.id)), null, 60000); await H.sleep(5000); };   /* the saved claims are there, also on a busy computer */
 const c = await H.computer('Admin', { build: BUILD, viewport: { width: 1500, height: 950 } }); let c2 = null, c3 = null;
 try {
   await H.signIn(c, ADMIN, 60000); await crmReady(c); await open(c);
