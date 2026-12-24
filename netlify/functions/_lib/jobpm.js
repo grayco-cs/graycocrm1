@@ -12,14 +12,14 @@
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
-const PM_RX = /project\s*manager|\bpm\b|\bapm\b|senior\s*pm/i, FIELD_RX = /superintendent|\bsuper\b|foreman|field|crew|laborer|technician|\btech\b|helper/i;
-/* patch INSPICK: the Insurance PM (people list role "Insurance", sign-in profile "insurance") is the PM of his own jobs, as his position says */
-const INS_RX = /^(senior\s+)?insurance(\s+restoration)?(\s+manager)?$/i;
+const PM_RX = /project\s*manager|\bpm\b|\bapm\b|senior\s*pm/i, FIELD_RX = /superintendent|supervisor|\bsuper\b|\bsupt\b|foreman|field|crew|laborer|technician|\btech\b|helper/i;
+/* patch INSPICK: the Insurance PM is the PM of his own jobs, as his position says; his names: pickroles.js insPm */
+function insPm(x){ return require('./pickroles.js').insPm(x); }
 function meRow(who, users){ const e = low(who && who.email); return e ? arr(users).find(function(u){ return low(u.email) === e && u.active !== false; }) || null : null; }
 function pmRole(who, users){
   const u = meRow(who, users);
   const t = low(s(who && who.role) + ' ' + s(who && who.prof) + ' ' + (u ? s(u.role) + ' ' + s(u.title) + ' ' + s(u.profile) : ''));
-  if (!FIELD_RX.test(t) && [who && who.role, who && who.prof, u && u.role, u && u.profile].some(function(x){ return INS_RX.test(s(x)); })) return true;
+  if (!FIELD_RX.test(t) && [who && who.role, who && who.prof, u && u.role, u && u.profile].some(insPm)) return true;
   return PM_RX.test(t) && !(FIELD_RX.test(t) && !/project\s*manager/i.test(t));
 }
 /* the job (CRM project or bid job) names this person as its PM */

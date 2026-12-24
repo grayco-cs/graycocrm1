@@ -79,7 +79,7 @@ function fromPeopleRole(r){
   r = low(r);
   if (!r) return '';
   if (/estimat/.test(r)) return 'estimator';
-  if (/^insurance/.test(r)) return 'insurance_pm';
+  if (/^(senior )?insurance$|^(senior )?insurance( restoration)?( project)? (manager|pm)$/.test(r.replace(/\./g, '').replace(/[_\s]+/g, ' '))) return 'insurance_pm';   /* patch INSPICK: only his own names (pickroles.js insPm), never "Insurance Coordinator" */
   if (/mitig/.test(r) && /manag|lead|supervis|director|chief/.test(r)) return 'mitigation_manager';
   if (/superintendent/.test(r)) return 'superintendent';
   if (/^(assistant\s*(pm|project\s*manager)|apm)$/.test(r)) return 'apm';

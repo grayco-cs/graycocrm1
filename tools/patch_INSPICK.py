@@ -17,8 +17,10 @@ if new not in t:
     assert t.count(old) == 1; t = t.replace(old, new)
 # "Asst. Project Manager" (any spelling) is an Assistant PM, not a full PM: the same line as netlify/functions/_lib/positions-core.js
 new = [l for l in open(os.path.join(ROOT, 'netlify', 'functions', '_lib', 'positions-core.js'), encoding='utf-8').read().split('\n') if 'patch INSPICK' in l]
-assert len(new) == 1; old = "  if (/project\\s*manager/.test(r)) return 'pm';\n"
-if new[0] + '\n' not in t:
-    assert t.count(old) == 1, t.count(old); t = t.replace(old, new[0] + '\n')
+olds = ["  if (/^insurance/.test(r)) return 'insurance_pm';\n", "  if (/project\\s*manager/.test(r)) return 'pm';\n"]
+assert len(new) == 2 and 'insurance_pm' in new[0]
+for old, n in zip(olds, new):
+    if n + '\n' not in t:
+        assert t.count(old) == 1, (old, t.count(old)); t = t.replace(old, n + '\n')
 if t == t0: print('INSPICK: already patched'); sys.exit(0)
 open(p, 'w', encoding='utf-8').write(t); print('INSPICK: patched')
