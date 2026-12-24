@@ -178334,7 +178334,7 @@ EXT_ACT.typesave = function(A, v, t, ev, c){
   }), 'Saved');
 };
 EXT_ACT.roomedit = function(A, v){ A.S.roomEdit = v; return A.render(true); };
-EXT_ACT.roomdel = function(A, v, t, ev, c){ if (!window.confirm('Remove this room?')) return; return p2do(A, delRoom(c.id, v)); };
+EXT_ACT.roomdel = function(A, v, t, ev, c){ if (!window._gcOk('Remove this room?')) return; return p2do(A, delRoom(c.id, v)); };
 EXT_ACT.roomsave = function(A, v, t, ev, c){
   var f = A.form('.gcbb-roomform'); if (!s(f.name) || !num(f.l) || !num(f.w)) { A.S.err = 'Give the room a name, a length and a width.'; return A.render(true); }
   var r = { name: s(f.name) }; ['l', 'w', 'h', 'missingLF', 'openingsSF', 'wetFloorSF', 'wetWallSF', 'wickH', 'wetCeilingSF', 'insets'].forEach(function(k){ r[k] = num(f[k]); }); if (v) r.id = v;
@@ -178483,7 +178483,7 @@ function confirmNewAddresses(refId){
   var st = settings(), known = arr(st.confirmedAddrs).map(low), fresh = [];
   approvalGroup(refId).filter(function(x){ return x.program === 'email'; }).forEach(function(x){ s(payloadFor(x).claim.emailTo).split(/[,;\s]+/).map(low).filter(function(e){ return /@/.test(e) && known.indexOf(e) < 0 && fresh.indexOf(e) < 0; }).forEach(function(e){ fresh.push(e); }); });
   if (!fresh.length) return Promise.resolve(true);
-  if (!window.confirm('First e-mail to ' + fresh.join(', ') + ' — is the address right?')) return Promise.resolve(false);
+  if (!window._gcOk('First e-mail to ' + fresh.join(', ') + ' — is the address right?')) return Promise.resolve(false);
   var o = JSON.parse(JSON.stringify(st)); o.confirmedAddrs = arr(o.confirmedAddrs).concat(fresh);
   return ST.put(o).then(function(){ return true; });
 }
@@ -178493,7 +178493,7 @@ EXT_ACT.apprgo = function(A, v){
     return approveGroup(v).then(function(r){ A.toast(r.done ? '✓ Approved — sending now' : '✓ Approved — now waiting for an owner'); A.render(true); });
   }).catch(A.fail);
 };
-EXT_ACT.apprno = function(A, v){ if (!window.confirm('Stop it — it will not be sent?')) return; return denyGroup(v).then(function(){ A.toast('Stopped — not sent'); A.render(true); }, A.fail); };
+EXT_ACT.apprno = function(A, v){ if (!window._gcOk('Stop it — it will not be sent?')) return; return denyGroup(v).then(function(){ A.toast('Stopped — not sent'); A.render(true); }, A.fail); };
 EXT_ACT.approvals = function(A){ A.S.screen = 'approvals'; A.S.err = ''; return A.render(true); };
 EXT_ACT.apprall = function(A, v){ A.S.apprAll = !!v; return A.render(true); };
 EXT_ACT.approther = function(A){ try { A.S.fromGreen(); } catch (e) {} };
@@ -182577,11 +182577,11 @@ function hook(){
   E.EXT_ACT.a7none = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var list = candidates(c), why = s((D.getElementById('a7reason') || {}).value);
     if (list.length && !why) { toast('Say why none of the ' + list.length + ' found items are supplementable.', true); return; }
     return setCo(c.id, function(x){ x.supp = { state: 'none', by: myName(), at: nowIso(), reason: why, found: list.length }; }).then(function(){ toast('✓ No supplement — checked. The depreciation packet is next.'); re(A); }); };
-  E.EXT_ACT.a7suppundo = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Undo the supplement step?')) return; return setCo(c.id, function(x){ x.supp = { state: '', undoneBy: myName(), undoneAt: nowIso() }; }).then(function(){ re(A); }); };
+  E.EXT_ACT.a7suppundo = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Undo the supplement step?')) return; return setCo(c.id, function(x){ x.supp = { state: '', undoneBy: myName(), undoneAt: nowIso() }; }).then(function(){ re(A); }); };
   E.EXT_ACT.a7suppsend = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var sp = (c.closeout || {}).supp || {}; return g.compare.prepare(c.id, sp.suppId, '', true).then(function(){ toast('📋 Ready for the PM’s approval.' /* INSREVIEW-S6 */); re(A); }, function(e){ toast(e && e.message || 'Could not prepare it', true); }); };
   E.EXT_ACT.a7suppok = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var amt = num((D.getElementById('a7suppamt') || {}).value) || num(((c.closeout || {}).supp || {}).requested);
     return setCo(c.id, function(x){ x.supp = Object.assign({}, x.supp || {}, { state: 'approved', approved: amt, decidedBy: myName(), decidedAt: nowIso() }); }, false).then(function(cc){ try { g.update(c.id, function(x){ var y = arr(x.supplements).filter(function(z){ return z.id === ((x.closeout || {}).supp || {}).suppId; })[0]; if (y) { y.status = 'approved'; y.approved = amt; } }, true); } catch (e) {} re(A); }); };
-  E.EXT_ACT.a7suppno = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Mark the supplement denied?')) return; return setCo(c.id, function(x){ x.supp = Object.assign({}, x.supp || {}, { state: 'denied', decidedBy: myName(), decidedAt: nowIso() }); }).then(function(){ re(A); }); };
+  E.EXT_ACT.a7suppno = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Mark the supplement denied?')) return; return setCo(c.id, function(x){ x.supp = Object.assign({}, x.supp || {}, { state: 'denied', decidedBy: myName(), decidedAt: nowIso() }); }).then(function(){ re(A); }); };
   E.EXT_ACT.a7mark = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var d = s((D.getElementById('a7mdesc') || {}).value); if (!d) { toast('Say what the item is.', true); return; }
     var it = { id: 'SM' + Date.now().toString(36), desc: d, room: s((D.getElementById('a7mroom') || {}).value), amount: num((D.getElementById('a7mamt') || {}).value), by: myName(), at: nowIso() };
     return g.update(c.id, function(x){ x.suppMarks = arr(x.suppMarks).concat([it]); }).then(function(){ re(A); }); };
@@ -182590,8 +182590,8 @@ function hook(){
     return setCo(c.id, function(x){ x.dep = Object.assign({}, x.dep || {}, { requestedAt: nowIso(), requestedBy: myName() }); }).then(function(){ toast('📋 Depreciation packet ready for approval (PM, then owner).'); re(A); }); };
   E.EXT_ACT.a7depgot = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var amt = num((D.getElementById('a7depamt') || {}).value);
     return setCo(c.id, function(x){ x.dep = Object.assign({}, x.dep || {}, { received: { amount: amt, at: nowIso(), by: myName() } }); }).then(function(){ toast('✓ Depreciation received ' + money(amt) + '. Record the check on Papers & money.'); re(A); }); };
-  E.EXT_ACT.a7depno = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Mark the depreciation denied?')) return; return setCo(c.id, function(x){ x.dep = Object.assign({}, x.dep || {}, { denied: true, deniedAt: nowIso(), deniedBy: myName() }); }).then(function(){ re(A); }); };
-  E.EXT_ACT.a7depundo = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Reopen the depreciation step?')) return; return setCo(c.id, function(x){ var d = Object.assign({}, x.dep || {}); delete d.received; delete d.denied; x.dep = d; x.done = false; }).then(function(){ re(A); }); };
+  E.EXT_ACT.a7depno = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Mark the depreciation denied?')) return; return setCo(c.id, function(x){ x.dep = Object.assign({}, x.dep || {}, { denied: true, deniedAt: nowIso(), deniedBy: myName() }); }).then(function(){ re(A); }); };
+  E.EXT_ACT.a7depundo = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Reopen the depreciation step?')) return; return setCo(c.id, function(x){ var d = Object.assign({}, x.dep || {}); delete d.received; delete d.denied; x.dep = d; x.done = false; }).then(function(){ re(A); }); };
   E.EXT_ACT.a7mtg = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; var stg = t.getAttribute('data-s');
     return g.update(c.id, function(x){ arr(x.payments).forEach(function(p){ if (s(p.id) !== s(v)) return; var m = Object.assign({}, p.mtg || {}); m.stage = stg; m.history = arr(m.history).concat([{ stage: stg, at: nowIso(), by: myName() }]); p.mtg = m; if (stg === 'endorsed' && !p.endorsedAt) p.endorsedAt = nowIso(); if (stg === 'released') p.status = 'Received'; p.updatedAt = nowIso(); }); }).then(function(){ re(A); }); };
   E.EXT_ACT.a7mtgnone = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; return g.update(c.id, function(x){ arr(x.payments).forEach(function(p){ if (s(p.id) === s(v)) { p.mtgNone = true; p.updatedAt = nowIso(); } }); }).then(function(){ re(A); }); };
@@ -192874,7 +192874,7 @@ function hook(){
   function savedScope(c, id){ return arr(c.scopes).filter(function(x){ return x && x.id === id; })[0]; }
   X.i3scpdf = function(A, v, t, ev, c){ c = cur(A, c); var sc = c && savedScope(c, v); if (sc) printHtml(scopeHtml(sc, c)); };
   X.i3sccopy = function(A, v, t, ev, c){ c = cur(A, c); var sc = c && savedScope(c, v); if (sc) copyText(scopeText(sc)); };
-  X.i3scdel = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !confirm('Remove this saved scope?')) return; return g.update(c.id, function(x){ x.scopes = arr(x.scopes).map(function(y){ return y && y.id === v ? Object.assign({}, y, { deleted: true, updatedAt: nowIso() }) : y; }); x.updatedAt = nowIso(); }).then(function(){ re(A); }); };
+  X.i3scdel = function(A, v, t, ev, c){ c = cur(A, c); if (!c || !window._gcOk('Remove this saved scope?')) return; return g.update(c.id, function(x){ x.scopes = arr(x.scopes).map(function(y){ return y && y.id === v ? Object.assign({}, y, { deleted: true, updatedAt: nowIso() }) : y; }); x.updatedAt = nowIso(); }).then(function(){ re(A); }); };
   X.i3scsub = function(A, v, t, ev, c){ c = cur(A, c); var sc = c && savedScope(c, v); if (!sc) return; var api = W._gcSubBidScope || W._gcLeadsScope; try { Promise.resolve(api.attach(s(c.projectId), { title: sc.title, text: scopeText(sc), lines: sc.rooms, noPrices: true, private: true })).then(function(){ toast('📨 Scope attached to the private sub bid'); }, function(e){ toast(s(e && e.message) || 'Could not attach the scope', true); }); } catch (e) { toast('The sub bid portal is not ready on this build.', true); } };
   X.i3grp = function(A, v){ UI.group = v === 'tag' ? 'tag' : 'date'; return re(A); };
   X.i3reload = function(A, v, t, ev, c){ c = cur(A, c); if (!c) return; loadPhotos(c.projectId, true, function(){ re(A); }); toast('Refreshing photos…'); };
@@ -214031,7 +214031,7 @@ function wireActions(){
   };
   X.ins4pay = function(A, v, t, ev, c){ var q = function(n){ var el = A.root.querySelector('.ins4-payform [name="' + n + '"]'); return el ? el.value : ''; };
     return addPayment(c.id, { amount: q('i4amt'), kind: q('i4kind'), from: q('i4from'), checkNo: q('i4check'), payer: q('i4payer'), status: q('i4stat'), date: q('i4date') }).then(function(){ toastA(A, 'Check recorded'); }, function(e){ A.fail(e); }); };
-  X.ins4suppst = function(A, v, t, ev, c){ var ap = null; if (v === 'partial') { var x = W.prompt('Approved amount?', ''); if (x == null) return A.render(true); ap = num(x); } return suppStatus(c.id, t.getAttribute('data-id'), v, ap); };
+  X.ins4suppst = function(A, v, t, ev, c){ var ap = null; var id = t.getAttribute('data-id'); if (v === 'partial') return W._gcSheet({ title: 'Approved amount?', text: 'What the insurance company approved on this supplement.', input: { value: '', placeholder: '0.00' }, choices: [{ label: 'Save', primary: true }] }).then(function(x){ if (x == null || !num(x)) return A.render(true); return suppStatus(c.id, id, v, num(x)); }); return suppStatus(c.id, id, v, ap); };   /* patch INSASK */
   X.ins4suppsend = function(A, v, t, ev, c){ return sendSupplement(c, v).then(function(){ toastA(A, 'Waiting for approval (PM, then owner)'); }, function(e){ A.fail(e); }); };
   X.ins4note = function(A, v, t, ev, c){ var el = A.root.querySelector('[name="i4note"]'), tx = el ? s(el.value) : ''; if (!tx) return; return G().note(c.id, tx, { internal: true }).then(function(){ toastA(A, 'Note added'); }); };
   X.ins4sadd = function(A, v, t, ev, c){ suppDraft(c.id).items.push({ room: '', desc: '', qty: '', unit: '', amount: '', photo: '' }); return A.render(true); };
