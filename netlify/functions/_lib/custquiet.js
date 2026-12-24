@@ -132,9 +132,9 @@ function off(){ return s(process.env.CUST_QUIET_OFF) === '1'; }
 let als = null;
 try { als = new (require('async_hooks').AsyncLocalStorage)(); } catch (e) { als = null; }
 function run(tag, fn, meta){
-  if (!als || !tag) return fn();
+  if (!als || (!tag && !meta)) return fn();   /* no tag but a mark (made / self): the mark must not get lost */
   const parent = als.getStore() || {};
-  return als.run({ tag: s(tag), meta: Object.assign({}, parent.meta || {}, meta || {}) }, fn);
+  return als.run({ tag: s(tag) || s(parent.tag), meta: Object.assign({}, parent.meta || {}, meta || {}) }, fn);
 }
 function ctx(){ return als ? als.getStore() || null : null; }
 function tag(){ const c = ctx(); return c ? c.tag : ''; }

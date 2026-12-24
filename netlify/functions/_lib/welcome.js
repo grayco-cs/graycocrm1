@@ -1060,6 +1060,10 @@ async function callTodo(i, a, at, why){
   const what = i.kind === 'appt_cancel' ? 'the appointment' + (when ? ' on ' + when : '') + ' is cancelled' : i.kind === 'appt_update' ? 'the appointment changed to ' + (when || 'a new time') : 'they have an appointment' + (when ? ' on ' + when : '');
   try { return await core().officeTodo('appt_call_' + i.id, '📞 Call ' + who + ': ' + what + '. They did not get a message.', (at ? 'Customers get one automatic message a day, and today\'s already went. This one goes by itself ' + whenLabel(ymdC(at), hhmm(at)) + ', if it is still true then.' : 'It will not be sent by itself: ' + s(why) + '.') + (phone10(i.phone) ? ' Phone: ' + tidy(i.phone) + '.' : ''), { kind: 'appt_notice', pid: s(i.pid) }); } catch (e) { return false; }
 }
+/* the text / e-mail service did not take the welcome: nobody tries again by itself, the office gets ONE To-Do (closed when a welcome goes) */
+async function welcomeTodo(i, r){
+  try { return await core().officeTodo('welcome_failed_' + s(i.custId || i.id), '👋 The welcome text to ' + clip(s(i.name) || 'the customer', 60) + " didn't go out. Press Send welcome", 'Open the customer and press 👋 Send welcome. Why: ' + clip(s(r && r.why) || 'the text and e-mail service did not answer', 160) + '.' + (phone10(i.phone) ? ' Phone: ' + tidy(i.phone) + '.' : ''), { kind: 'welcome_failed', pid: s(i.pid) }); } catch (e) { return false; }
+}
 /* the notice went after all: its "call them" To-Do is done */
 async function calledDone(id){ try { await core().kvListUpdate('gc_office_tasks', l => { const x = l.find(y => y && s(y.id) === id); if (!x || x.done) return null; x.done = true; x.doneAt = x.updatedAt = iso(now()); x.doneBy = 'GrayCo (automatic): the message went'; return { list: l, check: l2 => l2.some(y => y && s(y.id) === id && y.done) }; }); } catch (e) {} }
 async function sendDue(o){
@@ -1116,6 +1120,7 @@ async function sendDue(o){
     res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email, january: r.january || undefined, held: r.hold || undefined });
     await finishItem(it, claim, r);
     if (r.ok || r.skip) await logJob(it, r).catch(() => {});
+    if (it.kind === 'welcome') { if (r.ok) await calledDone('welcome_failed_' + s(it.custId || it.id)); else if (!r.skip && !r.hold) await welcomeTodo(it, r); }
     if (r.callThem) await callTodo(it, ap, 0, r.why); else if (r.ok && /^appt/.test(it.kind) && Date.parse(r.heldTo) - now() > 2 * 3600e3) await callTodo(it, ap, Date.parse(r.heldTo)); else if (r.ok && !r.january && /^appt/.test(it.kind)) await calledDone('appt_call_' + it.id);
   }
   return res;

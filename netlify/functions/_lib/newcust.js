@@ -94,7 +94,8 @@ async function inSnap(f){ const S = await snap(); return !!(S.salt && S.set.size
 async function who(addrs, o){
   o = o || {}; const mine = Array.from(new Set((addrs || []).map(PW().clean).filter(Boolean))); if (hook && hook.off) return 'new'; if (hook && hook.who) return hook.who(mine, o);
   try {
-    const data = await PW().lists(!!o.fresh); if (!Object.keys(data || {}).length) return 'unreadable'; if (!mine.length) return 'none';
+    const data = await PW().lists(!!o.fresh); if (!((data && data.customers) || []).length && !((data && data.projects) || []).length) return 'unreadable';   /* empty lists = the database did not really answer */
+    if (!mine.length) return 'none';
     const f = firstOf(data, mine), from = o.from || NEW_DAY;
     if (!f.known) { const e = PW().mapOf(data).get(mine[0]); if (e && e.sub) return 'sub'; return from === NEW_DAY && await inSnap(f) ? 'before' : 'none'; }
     if (!(f.at >= from)) return 'before'; return from === NEW_DAY && await inSnap(f) ? 'before' : 'new';

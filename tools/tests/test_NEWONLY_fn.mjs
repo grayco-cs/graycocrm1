@@ -12,8 +12,8 @@ const require = createRequire(import.meta.url), W = await import('./custportal_w
 const only = process.argv.slice(2), on = k => !only.length || only.includes(k);
 let pass = 0, fail = 0; const ok = (c, m, x) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m + (c || x === undefined ? '' : '  ' + JSON.stringify(x).slice(0, 900))); };
 Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok-test', TWILIO_FROM: '+19015550000' });
-const SMS = [], f0 = globalThis.fetch;   /* texts are recorded, never sent */
-globalThis.fetch = async (u, o) => /api\.twilio\.com/.test(String((u && u.url) || u)) ? (SMS.push(Object.fromEntries(new URLSearchParams(o.body))), new Response(JSON.stringify({ sid: 'SM' + SMS.length }), { status: 201 })) : f0(u, o);
+const SMS = [], DOWN = { f: null }, f0 = globalThis.fetch;   /* texts are recorded, never sent */
+globalThis.fetch = async (u, o) => DOWN.f && DOWN.f(u) ? DOWN.f(u, 1) : /api\.twilio\.com/.test(String((u && u.url) || u)) ? (SMS.push(Object.fromEntries(new URLSearchParams(o.body))), new Response(JSON.stringify({ sid: 'SM' + SMS.length }), { status: 201 })) : f0(u, o);
 const S = W.S; W.setAt('2027-01-12T18:00:00Z'); W.fullClock(); W.newOnly(true);
 const L = f => require(path.join(W.FNDIR, f)), C = L('portal.js')._core, P = L('_lib/pause.js'), PW = L('_lib/personwall.js'), CQ = L('_lib/custquiet.js'), G = L('_lib/golive.js'), WEL = L('_lib/welcome.js'), REL = L('cust-release.js');
 const fresh = () => { C._reset(); if (W.resetCaches) W.resetCaches(); try { P.reset(); } catch (e) {} try { PW._reset(); } catch (e) {} try { G.resetCutoff(); } catch (e) {} try { L('_lib/newcust.js')._reset(); } catch (e) {} };
@@ -113,5 +113,25 @@ if (on('6')) { console.log('6 who is new');
   world('2026-12-28T17:00:00Z', true); add('customers', cust('F601', { createdAt: '2026-12-28T16:00:00Z' })); add('customers', cust('F602', { createdAt: '2026-12-10T16:00:00Z' }));
   const w1 = await auto('caseyF601@example.com', { mainFive: 'welcome:a', apptWelcome: 'a' }), w2 = await auto('caseyF602@example.com', { mainFive: 'welcome:b', apptWelcome: 'b' }), w3 = await auto('caseyF601@example.com', { mainFive: 'ctext_due:a' }), w4 = (W.put('invs', [inv({ id: 'N6', createdAt: '2026-12-28T16:30:00Z', emailedAt: '2026-12-28T16:30:00Z', date: '2026-12-28', sentDate: '2026-12-28', dueDate: '2027-01-28', due: '2027-01-28' })]), await auto(S.customer.email, { mainFive: 'ctext_invoice:inv|N6', pid: S.pid })), b4 = out() - w4.sent; await run('2026-12-28T17:20:00Z'); w4.sent = out() - b4;   /* a few minutes after the one before */
   ok(w1.sent === 1 && !w2.sent && !w3.sent && w4.sent === 1, '6h December 28: the welcome to somebody added today goes, and the short text with an invoice a person sent; a welcome to one from December 10 and every other automatic text do not', [w1.sent, w2.sent, w3.sent, w4.sent]);
+}
+if (on('7')) { console.log('7 found by the security tester on December 24');
+  /* January 5 in the daytime an admin presses OK on a card the CRM made for a customer from before (it went out: the mark was lost without a tag) */
+  const left = [];
+  for (const [kind, o] of [['autoemail', {}], ['jan_welcome', {}], ['estimate_followup', { pid: '' }], ['thank_you', { pid: 'GONE' }], ['receipt', { pid: '' }]]) { world('2027-01-04T15:30:00Z'); await run('2027-01-04T15:30:00Z'); W.setAt('2027-01-05T17:00:00Z');
+    await queue(Object.assign({ id: 'F_' + kind, kind, subject: 'About ' + kind, html: '<p>Words</p>', text: 'Words' }, o)); const r = await call('admin', { op: 'approve', id: 'F_' + kind }); await run('2027-01-06T15:05:00Z'); await run('2027-01-06T15:15:00Z'); if (out() || r.sent) left.push([kind, out(), r]); }
+  ok(!left.length, '7a five kinds of cards the CRM made, no job found, OK pressed at 11 AM: nothing goes', left);
+  /* the database answers, but with empty lists */
+  world('2027-01-05T17:00:00Z'); ['customers', 'projects', 'leads', 'subs', 'vendors'].forEach(k => W.put(k, [])); let e = await auto(S.customer.email, {}, 'x'); const e2 = await auto('+19015550133', { auto: true }), e3 = await auto(S.customer.email, {}, 'reply', 'Your sign-in code is 123456');
+  ok(!e.sent && !e2.sent && e3.sent === 1, '7b all lists come back empty: nothing automatic goes (a code still does)', [e.sent, e2.sent, e3.sent]);
+  /* the welcome of a new customer meets a text and e-mail service that is down */
+  world('2027-01-04T15:30:00Z'); await run('2027-01-04T15:30:00Z'); const c = cust('N701', { createdAt: '2027-01-05T15:00:00Z' }), T = '2027-01-05T16:00:00Z'; W.setAt(T); add('customers', c); WEL._D.portalUp = async () => ({ up: true });
+  add('projects', { id: 'PN7', name: c.name + ' — Bath', client: c.name, customerId: c.id, clientEmail: c.email, clientPhone: c.phone, address: c.address, pm: S.pm.name, status: 'estimating', createdAt: '2027-01-05T15:01:00Z' }); W.TABLES.gc_portal.push({ token: W.tok(), project_id: 'PN7', revoked: false, created_at: T });
+  W.put('schedule', [{ id: 'AP7', type: 'Appointment', title: 'Appointment', appointment: true, apptKind: 'estimate', pid: 'PN7', customerId: c.id, date: '2027-01-07', time: '10:00 AM', createdAt: '2027-01-05T15:55:00Z', addedAt: '2027-01-05T15:55:00Z' }]);
+  let tried = 0; const down = (u, go) => /^https:\/\/api\.(twilio|resend)\.com/.test(String((u && u.url) || u)) && (!go || (tried++, new Response('{"message":"unavailable"}', { status: 503 })));
+  DOWN.f = down; await run(T); await run('2027-01-05T16:10:00Z'); await run('2027-01-05T16:20:00Z'); await day('2027-01-05', 11, 6); const n1 = tried; DOWN.f = null; await day('2027-01-05', 13, 6);
+  const td = tasks().filter(x => /^welcome_failed_/.test(x.id)); ok(n1 > 0 && td.length === 1 && /The welcome text to Casey N701 didn't go out\. Press Send welcome/.test(td[0].label) && !td[0].done, '7c both failed: ONE office To-Do', [n1, tasks().map(x => [x.id, x.label])]);
+  ok(out() === 0, '7d and no second try by itself', said());
+  W.setAt('2027-01-05T21:00:00Z'); fresh(); const who = { name: 'Olive Office', email: 'office.sample@grayco-cs.com', office: true, role: 'office' }; const m = await WEL.manual({ op: 'send', custId: c.id, pid: 'PN7', kind: 'welcome', again: true, force: true }, who); const cd = q().find(x => x.kind === 'customer_welcome'); if (cd) await call('admin', { op: 'approve', id: cd.id }); await run('2027-01-05T21:10:00Z');
+  ok(out() >= 1 && tasks().filter(x => /^welcome_failed_/.test(x.id)).every(x => x.done), '7e the office presses Send welcome: it goes and the To-Do is done', [out(), m, cd && (card(cd.id) || {}).status, tasks().map(x => [x.id, x.done])]);
 }
 console.log(`NEWONLY ${pass}/${pass + fail}`); process.exit(fail ? 1 : 0);
