@@ -29,6 +29,28 @@ function noMoney(who, data){
   if (u && adminish(s(u.role) + ' ' + s(u.payType))) return false;
   return isNoMoneyRole(u ? u.role : who.role);
 }
+/* patch TKNOMONEY: may this person see our prices and costs (the takeoff)? Admins and the office yes; else the role in the people list decides (a PM, an
+   estimator, a position that may see estimates in positions-core, sales); a superintendent, an APM, the field, marketing and a role nobody knows: no.
+   data = the CRM lists (users); null = they could not be read: then only admins and the office */
+const isOff = function(u){ return u.active === false || !!(u.offboarded || u.deactivated || u.deleted || u.archived) || /^(inactive|deactivated|disabled|offboarded|terminated)$/i.test(s(u.status)); };
+const rowsOf = function(who, data){ const em = low(who && who.email); return arr(data && data.users).filter(function(x){ return x && em && low(x.email) === em; }); };
+/* switched off in the people list (on every row with this e-mail): nothing, also when the sign-in still works */
+function switchedOff(who, data){ const R = rowsOf(who, data); return R.length > 0 && R.every(isOff); }
+function seesPrices(who, data){
+  if (!who || who.ok === false || who.active === false || switchedOff(who, data)) return false;
+  try { if (who.admin || require('./staff-role.js').isAdmin(who)) return true; } catch (e) {}
+  if (who.office === true) return true;
+  if (!data || noMoney(who, data)) return false;
+  const P = require('./positions-core.js'), R = rowsOf(who, data).filter(function(x){ return !isOff(x) && s(x.role || x.title); });
+  const ofRole = function(r){ r = s(r); if (!r) return null; if (isNoMoneyRole(r)) return false; if (/^(owner|admin|administrator|office|office manager|bookkeeper|accounting|accountant)$/i.test(r) || /^sales\b/i.test(r)) return true;
+    const id = P.fromPeopleRole(r), p = P.PRESETS[id] || Object.keys(P.PRESETS).map(function(k){ return P.PRESETS[k]; }).find(function(x){ return low(x.title) === low(r); });
+    if (p) return p.caps.indexOf('estimates.view') > -1;
+    return /estimat/i.test(r) || postAll(r) ? true : null; };
+  if (R.length) return R.every(function(u){ return ofRole(u.role || u.title) === true; });   /* two rows for one e-mail: the one with fewer rights decides */
+  const a = P.derive({ role: 'staff', profile: who.profile }), byProfile = s(who.profile) ? a.ok && a.caps.indexOf('estimates.view') > -1 && a.preset !== 'apm' : null, byRole = ofRole(who.role);
+  if (byProfile === false || byRole === false) return false;
+  return byRole === true || byProfile === true || who.estimator === true;
+}
 /* PM / APM: every job takes their posts */
 function postAll(r){ r = s(r); if (!r || adminish(r)) return false; return isApm(r) || (/project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(r) && !isSuper(r)); }
 
@@ -77,4 +99,4 @@ function thread(out){
   return o;
 }
 const REFUSE = 'That is customer portal / pricing information — it is for PMs, the office and admins. Reply to the customer from 💬 Messages.';
-module.exports = { isApm: isApm, isSuper: isSuper, isNoMoneyRole: isNoMoneyRole, noMoney: noMoney, postAll: postAll, scrub: scrub, docPriced: docPriced, thread: thread, REFUSE: REFUSE };
+module.exports = { isApm: isApm, isSuper: isSuper, isNoMoneyRole: isNoMoneyRole, noMoney: noMoney, seesPrices: seesPrices, switchedOff: switchedOff, postAll: postAll, scrub: scrub, docPriced: docPriced, thread: thread, REFUSE: REFUSE };
