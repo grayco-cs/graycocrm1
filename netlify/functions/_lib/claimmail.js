@@ -176,12 +176,22 @@ function noMoney(f){ const o = {}; if (!f) return f; KEEPF.forEach(k => { if (f[
    the kind of mail, no amounts and nothing from the text, and opens that e-mail. It runs after the e-mail is saved; a failure stops nothing. */
 const PM_POS = ['insurance_pm', 'senior_insurance_pm'];
 const SOON = /\b(?:with)?in (?:the next )?(?:24|twenty[- ]?four) hours\b|\b(?:by|due|before) (?:end of (?:the )?day|eod|cob|close of business|today|tomorrow)\b/i;
-const LOSS = /\bwater\b|\bflood|\bburst\b|\bsew(?:age|er)\b|\bfire\b|\bsmoke\b|\bstorm|\btornado|\btree\b|\bboard(?:ed|ing)?[ -]?up\b|\btarp/i;
+/* rings at night only when something is happening now: water in the house, fire or smoke, sewage, an open roof, a tree on the house, no heat. Wind, hail or storm
+   damage alone (a storm of today or yesterday does ring), and a loss that is old (its date, or the words say so) wait until 7 AM, unless the words say it goes on ("still leaking", "right now"). */
+const NOWL = [/\bwater\b(?!\s*(?:heater|proof|mark))|\bflood|\bburst|\bbroken pipe|\bleak(?:s|ing|age)?\b|\bsew(?:age|er)\b/i, /\bfire\b|\bsmoke\b|\bsoot\b/i, /\bboard(?:ed|ing)?[ -]?up\b|\btarp|\b(?:hole|opening) in (?:the|my|our|a) (?:roof|wall)|\broof (?:is |was )?(?:open|off|gone|blown|blew|collapsed|caved)|\bopen roof\b/i,
+  /\b(?:tree|limb)\b.{0,40}\b(?:on|onto|through|into|hit)\b.{0,20}\b(?:roof|house|home|garage|building)\b/i, /\b(?:no|without) heat\b|\b(?:heat|furnace) (?:is |went )?out\b/i, /(?<!non[- ])\bemergenc/i];
+const ONGOING = /\bright now\b|\bstill (?:leaking|coming|running|wet|open|burning)\b|\b(?:is|are|keeps?) (?:coming|pouring|leaking|running|flooding|rising)\b|\bactive(?:ly)? (?:leak|water|fire)|\bstanding water\b|\bsewage\b|(?<!non[- ])\bemergenc|\basap\b|\bno heat\b|\bopen roof\b/i;
+const OLDL = /\bold(?:er)? (?:\w+ )?(?:hail|storm|wind|water|fire|smoke|roof|leak|damage|loss|claim)|\b(?:previous|prior|earlier|existing|historic\w*) (?:\w+ )?(?:damage|loss|leak|claim|fire|storm)|\blast (?:year|month|spring|summer|fall|autumn|winter|season|january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:\d+|a|several|few|two|three|four|six) (?:weeks?|months?|years?) ago\b|\bre-?inspect|\bre-?open|\balready (?:dried|dry|repaired|mitigated|tarped)|\bdry(?:ing|[- ]?out) (?:is )?(?:complete|done|finished)|\bno (?:active|current) (?:leak|water)|\brebuild only\b/i;
+function nowLoss(text, lossDate){
+  const x = s(text), v = Date.parse(s(lossDate)), fresh = isFinite(v) && D.now() - v < 2 * 864e5;
+  if (!NOWL.some(r => r.test(x))) return fresh && /\bstorm|\btornado|\bhurricane/i.test(x); if (ONGOING.test(x)) return true; if (OLDL.test(x)) return false;
+  return !(isFinite(v) && D.now() - v > 14 * 864e5);
+}
 function urgent(o){
   const x = o.item || {}, all = [s(x.subject), s(x.text)].concat(arr(x.files).map(f => s(f && f.name).replace(/[_-]+/g, ' '))).join(' \n');
   /* patch XACTIN: a new loss with one of these words goes out at once, at night too; also when a sender we have not met writes it like an assignment */
-  if (o.kind === 'claim' || (o.kind === 'look' && s(x.sender && x.sender.kind) === 'new')) { let fresh = o.kind === 'claim'; if (!fresh) try { fresh = require('./claim-lead.js').looksNew({ subject: s(x.subject), text: s(x.text) }, {}).yes; } catch (e) {} if (!fresh) return false; if (LOSS.test(all)) return true; try { return !!require('./emergency.js').isEmergency({ title: s(x.subject), detail: s(x.text) }); } catch (e) { return false; } }
-  if (o.kind === 'late') { try { return !!require('./emergency.js').isEmergency({ title: s(x.subject), detail: s(x.text) }); } catch (e) { return false; } }
+  if (o.kind === 'claim' || (o.kind === 'look' && s(x.sender && x.sender.kind) === 'new')) { let fresh = o.kind === 'claim'; if (!fresh) try { fresh = require('./claim-lead.js').looksNew({ subject: s(x.subject), text: s(x.text) }, {}).yes; } catch (e) {} return fresh && nowLoss(all, (x.facts || {}).date_of_loss); }
+  if (o.kind === 'late') return nowLoss(all, (x.facts || {}).date_of_loss);
   if (o.kind !== 'reply') return false; const v = Date.parse(s((x.facts || {}).site_visit)); return (isFinite(v) && v > D.now() && v - D.now() < 864e5) || SOON.test(s(x.subject) + ' ' + s(x.text));
 }
 async function pmHolders(P){ const PS = require('./positions-store.js'); return arr(PS.holders(PM_POS, await PS.load(), P || await MG.D.people())); }
@@ -268,4 +278,4 @@ async function log(days){
   c.agree = c.in === c.shown + c.copies + c.own + c.notClaims + c.working;
   return { ok: true, days: days || 7, count: c, rows: rows.map(r => ({ id: s(r.id), at: r.at, st: r.st, what: s(r.what), claimId: s(r.claimId), itemId: s(r.itemId), tries: r.tries || 0, verdict: s(r.verdict), open: !!r.open })).sort((a, b) => a.at < b.at ? 1 : -1).slice(0, 2000) };
 }
-module.exports = { D, K_LIST, PRE, receive, lock, close, release, setRow, row, firstOf, messageKey, eventKey, putItem, merge, addItems, trim, change, readKv, writeKv, pmHolders, leadMark, late, pendingItems, openRows, loading, senderOf, verified, noMoney, notice, sweep, log };
+module.exports = { D, K_LIST, PRE, receive, lock, close, release, setRow, row, firstOf, messageKey, eventKey, putItem, merge, addItems, trim, change, readKv, writeKv, pmHolders, nowLoss, leadMark, late, pendingItems, openRows, loading, senderOf, verified, noMoney, notice, sweep, log };
