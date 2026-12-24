@@ -890,6 +890,8 @@ function gateAllows(G, p, key, rec, pending, info){
     return false;
   }
   if (gateExempt(p, key, rec)) return true;   /* the insurance Work Authorization (owner, 10/24) */
+  if (/^(carrier|final)$/.test(s(rec && rec.claimSide)) && rec.portalShare !== false) { const gw = G || GATE_LAST, ew = gw && gw.ok ? gw.map[key] : null; if (!(ew && /rejected|recorded/.test(s(ew.st)))) return true; }   /* patch CLAIMWAY */
+  if (rec && rec.claimSide === 'ours' && insEstOpen(p, rec)) { const go = G || GATE_LAST, eo = go && go.ok ? go.map[key] : null; if (!(eo && eo.st === 'approved')) return false; }
   try { if (!historyJob(p) && require('./_lib/portalpapers.js').crmMade(key, rec)) { const gc = G || GATE_LAST, ec = gc && gc.ok ? gc.map[key] : null; if (!(ec && /rejected|recorded/.test(s(ec.st)))) return true; } } catch (e) {}   /* patch PORTALREVIEW (owner 12/13): a paper the CRM made shows by itself; a person's ✕ still wins */
   if (staffLiveDoc(key, rec)) {   /* patch PORTALPOL */
     const g0 = G || GATE_LAST, e0 = g0 && g0.ok ? g0.map[key] : null;
@@ -1163,6 +1165,7 @@ async function buildView(data, p, opts){
   opts = opts || {};
   try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); data = require('./_lib/invhold.js').safe(data); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
   const pid = s(p.id);
+  try { data = claimPapersIn(data, p); } catch (e) { console.error('[claim papers]', e && e.message); }   /* patch CLAIMWAY */
   let schedNow = data.schedule;   /* patch SCHEDPICK: the plan steps are checked against the real schedule */
   if (!Array.isArray(schedNow)) { try { schedNow = arr((await kvRead(['schedule'])).schedule); } catch (e) { schedNow = []; } }
   const G = await gateGet(data), gatePend = [];   /* patch PORTALGATE */
@@ -1665,8 +1668,25 @@ function offerOpen(p, d){
 /* a status that says yes: "sent", "approved", "signed" … — never "not signed", "unsigned", "needs-sign", "waiting for approval" */
 function yesStatus(st, re){ st = low(st); if (re.test(st) && require('./_lib/portalpapers.js').saidYes(st)) return true;   /* "Signed, deposit pending" */ return re.test(st) && !/\b(not|un|needs?|to be|waiting|awaiting|pending|for)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept|final|execut)|\bapproval\b|pending|declin|disapprov|reject|draft|void/.test(st); }
 function coShown(r, extra){ return r.deleted !== true && yesStatus(r.status, extra || /approv|sign|accept/); }
+/* patch CLAIMWAY (owner 12/24: "all estimates from adjuster and final ones from us show in the insurance customer portal"): the claim record says whose each estimate is.
+   The adjuster's versions show with their date, the newest first, also one that was only put on the claim; of ours only the one marked final. Only their PDF files.
+   Any other of ours on the claim waits, whatever its file is called. Nobody gets a message about it. A person's switch (portalShare false) or "no" in Approvals wins. */
+function claimPapersIn(data, p){
+  if (!insJobOf(data, p)) return data; const c = insClaim(data, s(p.id)); if (!c) return data;
+  const E = arr(c.estimates).filter(function(e){ return e && e.deleted !== true && /^sb:/.test(s(e.fileRef)); }), by = {}, have = {}; if (!E.length) return data;
+  const when = function(e){ return s(e.importedAt || e.createdAt || e.at); }, day = function(e){ const d = new Date(when(e)); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }); };
+  const theirs = E.filter(function(e){ return low(e.side) === 'carrier' && !/gr[ae]yco/i.test([e.fileName, (e.header || {}).company, (e.header || {}).estimateName].map(s).join(' ')); }).sort(function(a, b){ return when(a) < when(b) ? -1 : 1; });
+  E.forEach(function(e){ const n = theirs.indexOf(e), fin = n < 0 && low(e.side) === 'grayco' && s(c.finalEstId) === s(e.id) && !!s(c.finalEstAt);
+    by[s(e.fileRef)] = { kind: n >= 0 ? 'carrier' : fin ? 'final' : low(e.side) === 'grayco' ? 'ours' : '', e: e, name: n >= 0 ? 'Insurance company estimate' + (theirs.length > 1 ? ', version ' + (n + 1) : '') + (day(e) ? ' (' + day(e) + ')' : '') : fin ? 'Our final estimate' + (day(e) ? ' (' + day(e) + ')' : '') : '' }; });
+  const docs = arr(data.projectDocs).map(function(d){ const x = d && pidOf(d) === s(p.id) && by[s(d.ref)]; if (!x || !x.kind) return d; have[s(d.ref)] = 1; return x.kind === 'ours' ? Object.assign({}, d, { claimSide: 'ours' }) : Object.assign({}, d, { claimSide: x.kind, portalGroup: x.kind === 'final' ? 'grayco' : 'carrier', name: x.name, title: x.name, uploadedAt: when(x.e) || d.uploadedAt }); });
+  const add = Object.keys(by).filter(function(r){ const x = by[r]; return (x.kind === 'carrier' || x.kind === 'final') && !have[r] && /\.pdf$/i.test(r); }).map(function(r){ const x = by[r], e = x.e; return { id: 'clmest_' + s(e.id), pid: s(p.id), projectId: s(p.id), name: x.name, title: x.name, cat: 'Insurance', type: 'application/pdf', ref: r, source: 'claim-estimate', portalGroup: x.kind === 'final' ? 'grayco' : 'carrier', claimSide: x.kind, portalShare: e.portalShare, uploadedAt: when(e), savedAt: when(e) }; });
+  const mine = docs.concat(add).filter(function(d){ return d && /^(carrier|final)$/.test(s(d.claimSide)); }).sort(function(a, b){ return s(a.uploadedAt) < s(b.uploadedAt) ? 1 : -1; });
+  return Object.assign({}, data, { projectDocs: mine.concat(docs.filter(function(d){ return mine.indexOf(d) < 0; })) });
+}
 function insEstOpen(p, d){
   if (!p || !d || !(isInsJob(p) || INS_KNOWN.has(p))) return false;
+  if (d.claimSide === 'carrier' || d.claimSide === 'final') return false;
+  if (d.claimSide === 'ours') return !(d.portalShare === true || d.sentPdf === true || d.customerSigned === true || s(d.signedAt));   /* the claim says it is ours and not the final one */
   const g = insGroupOf(d), t = paperWords(d);
   if (!INS_EST_PAPER.test(t) && g !== 'grayco' && g !== 'supplement') return false;
   if (g === 'auth' || g === 'coc') return false;   /* the work authorization, the contract, the certificate */
