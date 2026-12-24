@@ -294,10 +294,11 @@ function summary(est, st, plan, res){
 /* ── plans ── */
 PB.plans = function(){ return newestList(K_PLANS).then(function(l){ return l.filter(function(p){ return !p.archived; }); }); };
 PB.savePlan = function(rec){
-  if (!rec || !rec.id || !rec.pid) return Promise.resolve({ ok: false, why: 'the plan is not tied to a job' });
+  if (!rec || !rec.id || !(rec.pid || rec.loose)) return Promise.resolve({ ok: false, why: 'the plan is not tied to a job' });   /* patch PLANHASJOB: loose = on no job yet, kept in the cloud without an estimate */
   var stale = null;
   return mutate(K_PLANS, function(list){
     var i = list.findIndex(function(p){ return p.id === rec.id; }), ex = i >= 0 ? list[i] : null;
+    if (!rec.pid && ex && s(ex.pid)) return { skip: true, value: { onJob: ex } };   /* patch PLANHASJOB: a job keeps its plan */
     /* the cloud copy changed since this PlanBuilder copy was last in step with it (another computer / person): never
        written over — PlanBuilder offers the newer copy, or "keep mine" (a person's choice) */
     if (ex && stamp(ex) > s(rec.base) && stamp(ex) !== s(rec.updatedAt)) { stale = ex; return { skip: true, value: null }; }
@@ -306,6 +307,8 @@ PB.savePlan = function(rec){
     return { list: list, value: r };
   }).then(function(saved){
     if (stale) return { ok: false, stale: stale, why: 'a newer copy of this plan was saved by ' + (stale.by || 'someone') + ' at ' + stale.updatedAt };
+    if (saved && saved.onJob) return { ok: false, onJob: { id: s(saved.onJob.pid), name: s(saved.onJob.jobName), kind: s(saved.onJob.kind) }, why: 'the plan is on a job already' };
+    if (!saved || !s(saved.pid)) return { ok: !!saved, plan: saved ? { id: saved.id, updatedAt: saved.updatedAt } : undefined };   /* patch PLANHASJOB */
     return PB.upsertEstimate(saved).then(function(est){ return { ok: true, plan: { id: saved.id, updatedAt: saved.updatedAt }, est: est }; });
   });
 };
