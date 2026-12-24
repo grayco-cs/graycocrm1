@@ -343,7 +343,7 @@ function closeoutPapers(f){ var pp = (f && f.papers) || {}; return CO_PAPERS.map
 /* the job's closeout stage (status names the owner uses) */
 function jobStage(p, f){
   p = p || {}; var miss = f ? closeoutMissing(f) : [], pc = pmCloseoutAt(p), pm = pmNameOf(p) || 'the PM';
-  if (pc && isDone(p.status)) return { k: 'final', label: 'Complete (final)', note: p.pmCloseout.how === 'waived' ? 'PM closeout waived by ' + s(p.pmCloseout.by) + ' ' + pc + (p.pmCloseout.reason ? ' — ' + s(p.pmCloseout.reason) : '') : 'Closed out by ' + s(p.pmCloseout.by || pm) + ' ' + pc + (s(p.pmCloseout.noCharge) ? ' — no charge: ' + s(p.pmCloseout.noCharge) : ''), missing: [] };
+  if (pc && isDone(p.status)) return { k: 'final', label: 'Complete (final)', note: p.pmCloseout.how === 'waived' ? 'PM closeout waived by ' + s(p.pmCloseout.by) + ' ' + pc + (p.pmCloseout.reason ? ' — ' + s(p.pmCloseout.reason) : '') : (s(p.pmCloseout.how) === 'paid' ? 'Closed out by itself: paid in full' : 'Closed out by ' + s(p.pmCloseout.by || pm)) + ' ' + pc + (s(p.pmCloseout.noCharge) ? ' — no charge: ' + s(p.pmCloseout.noCharge) : ''), missing: [] };
   if (isDone(p.status) && !pc) return { k: 'legacy', label: 'Complete (no PM closeout on file)', note: pm + ' has not confirmed the closeout — the PM’s pay for this job waits on it', missing: miss };
   var blk = miss.filter(function(x){ return x.req === true; });   /* CLOSEOUT2: only the money holds the closeout */
   if (blk.length && (p.closeoutReady || p.closeoutWaiting || n2(p.pct) >= 100)) return { k: 'waiting', label: 'Closeout — waiting on: ' + blk.map(function(x){ return x.l; }).join(' · '), missing: miss };

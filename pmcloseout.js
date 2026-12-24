@@ -273,7 +273,7 @@ function closedOut(pid, m, r){
 function fill(sp, force){
   var pid = sp.getAttribute('data-pmco-pid'); if (!pid) return; loadDocs();
   var p = proj(pid), sig = p ? [p.status, p.pct, JSON.stringify(p.pmCloseout || ''), JSON.stringify(p.closeoutReady || ''), JSON.stringify(p.closeoutAsk || ''), invs().length, arr(C().projectDocs).length + DOCS.list.length, myEmail()].join('|') : '';
-  if (!force && sp.__sig === sig) return; sp.__sig = sig;
+  if (!force && sp.__sig === sig && sp.firstChild) return; sp.__sig = sig;   /* patch CLOSEPHONE: an empty card is drawn again */
   sp.style.display = 'block'; sp.style.width = '100%';
   var w0 = sp.querySelector('[data-pmco-why]'), v0 = w0 ? w0.value : '', on0 = !!w0 && D.activeElement === w0;   /* what is being typed stays */
   sp.innerHTML = cardHtml(pid);
