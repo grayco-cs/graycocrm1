@@ -82,7 +82,7 @@ function tidy(){
   nav(d, st);
 }
 function group(x){
-  if (wonJob(x)) return '';
+  if (wonJob(x) || x.hasAttribute('data-gcw-box')) return '';
   var i = x.id, k = x.getAttribute('data-lps'), h;
   if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gc-lsa-dispute' || (i === 'gc-call-rec' && x.querySelector('[data-rec-play],[data-rec-google],[data-rec-texts],[data-rec-mark]')) /* patch LSATOP */ /* patch CALLTEXTS */ || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
   if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';

@@ -30,7 +30,7 @@ function css(){
 /* ══ 1. THE TWO SLOTS ═════════════════════════════════════════════════════════════════════════════ */
 function jobFiles(c){ var P = W._crm || {}, seen = {}; arr(c.estimates).forEach(function(e){ if (e && !e.deleted && e.fileRef) seen[e.fileRef] = 1; }); return arr(c.docs).concat(arr(P.projectDocs).filter(function(d){ return d && s(d.pid || d.projectId) === s(c.projectId); })).filter(function(d){ var ok = d && !d.deleted && d.ref && !seen[d.ref] && EST.test(s(d.name)); if (ok) seen[d.ref] = 1; return ok; }).slice(0, 60); }
 function slots(A, c){
-  css(); var ch = G().compare.choices(c), $ = canMoney(), files = jobFiles(c), ce = ch.carrier[ch.carrier.length - 1], up = ch.grayco.filter(function(e){ return e.source !== 'builder'; }), ge = up[up.length - 1] || ch.grayco[0];
+  css(); var ch = G().compare.choices(c), $ = canMoney(), files = jobFiles(c), ce = ch.carrier[ch.carrier.length - 1], up = ch.grayco.filter(function(e){ return e.source !== 'builder'; }), ge = (W._gcClaimWay && W._gcClaimWay.ourFinal(c)) || up[up.length - 1] || ch.grayco[0];
   function one(side, name, e, n){
     return '<section class="xcu-slot' + (e ? '' : ' none') + '" data-xside="' + side + '" aria-label="' + name + '"><h4>' + name + '</h4>' + (e ? ($ ? '<span class="v">' + m$(e.totals.rcv) + '</span>' : '') + '<p>' + (e.source === 'builder' ? 'From the Estimate Builder' : 'Version ' + e.version + ', ' + esc(day(e.importedAt))) + (n > 1 ? '. ' + (n - 1) + ' older kept.' : '') + '<br>' + esc(e.fileName || e.label) + '</p>' : '<p>Drop the PDF, Excel or ESX here.</p>') +
       '<div class="b"><label class="gcbb-btn' + (e ? '' : ' pri') + '">' + (e ? 'Add a newer one' : 'Choose the file') + '<input type="file" accept="' + FILES + '" data-a="xcufile" data-side="' + side + '" hidden></label>' + (files.length ? '<select class="gcbb-in" style="width:auto" data-a="xcujob" data-side="' + side + '" aria-label="' + name + ': use a file already on this job"><option value="">Use a file on this job</option>' + files.map(function(d){ return '<option value="' + esc(d.ref) + '">' + esc(s(d.name).slice(0, 70)) + '</option>'; }).join('') + '</select>' : '') + '</div></section>';
@@ -43,7 +43,7 @@ function slots(A, c){
 /* after a file is in: both there → the comparison, with the newest pair */
 function openIf(A, claimId, estId){
   var c = G().get(claimId); if (!c || !A || !A.S) return false; var e = arr(c.estimates).filter(function(x){ return x && x.id === estId && !x.deleted; })[0]; if (!e || !e.side) return false;
-  var ch = G().compare.choices(c), up = ch.grayco.filter(function(x){ return x.source !== 'builder'; }), ce = e.side === 'carrier' ? e : ch.carrier[ch.carrier.length - 1], ge = e.side === 'grayco' ? e : up[up.length - 1] || ch.grayco[0]; if (!ce || !ge) return false;
+  var ch = G().compare.choices(c), up = ch.grayco.filter(function(x){ return x.source !== 'builder'; }), ce = e.side === 'carrier' ? e : ch.carrier[ch.carrier.length - 1], ge = e.side === 'grayco' ? e : (W._gcClaimWay && W._gcClaimWay.ourFinal(c)) || up[up.length - 1] || ch.grayco[0]; if (!ce || !ge) return false;
   A.S.screen = 'compare'; A.S.claimId = claimId; A.S.cmpC = ce.id; A.S.cmpG = ge.id; A.S.err = ''; G().compare.update(claimId, ce.id, ge.id, null, true); return true;
 }
 

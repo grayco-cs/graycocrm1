@@ -62,6 +62,42 @@ once("""function setPm(ids, name){
   if (CW && s(name) && CW.people().some(function(u){ return low(u.name) === low(name); })) return ids.reduce(function(p, id){ return p.then(function(){ return CW.give(id, name); }); }, Promise.resolve());
   var pids = {};""", 'the list’s PM')
 once("""aria-label="PM"><option value="">—</option>' + pms().map(""", """aria-label="PM"><option value="">—</option>' + (W._gcClaimWay && low(W._gcRP && W._gcRP.role && W._gcRP.role()) === 'insurance' ? W._gcClaimWay.people().map(function(u){ return u.name; }) : pms()) /* patch CLAIMWAY */.map(""", 'the list’s names')
+# our final estimate
+once("""(sideOf(x) ? (sideOf(x) === 'carrier' ? '🏢 ' : '🟨 ') : '') + esc(x.label) + ' · ' + money0(x.totals.rcv)""", """(sideOf(x) ? (sideOf(x) === 'carrier' ? '🏢 ' : '🟨 ') : '') + esc(x.label) + (window._gcClaimWay ? ' (' + esc(window._gcClaimWay.tag(c, x)) + ')' : '') /* patch CLAIMWAY */ + ' · ' + money0(x.totals.rcv)""", 'the versions')
+once("""return '<div class="gcbb-kpi"><span>' + esc(x[0]) + '</span><b>' + money(x[1]) + '</b></div>'; }).join('') + '</div></div>';
+    var rs = rooms(e)""", """return '<div class="gcbb-kpi"><span>' + esc(x[0]) + '</span><b>' + money(x[1]) + '</b></div>'; }).join('') + '</div></div>' + (window._gcClaimWay ? window._gcClaimWay.finalHtml(A, c, e) : '') /* patch CLAIMWAY */;
+    var rs = rooms(e)""", 'the final button')
+once("""if (!nextStepFor(x)) { x.status = 'queued'; x.nextAt = 0; x.approvedAt = at; x.approvedBy = me; done = true; }
+    return OB.put(x, true);
+  });
+  return Promise.all(ps).then(function(){
+""", """if (!nextStepFor(x)) { x.status = 'queued'; x.nextAt = 0; x.approvedAt = at; x.approvedBy = me; done = true; }
+    return OB.put(x, true);
+  });
+  return Promise.all(ps).then(function(){
+    if (done && g[0].kind === 'estimate' && window._gcClaimWay) window._gcClaimWay.approved(c.id, refId);   /* patch CLAIMWAY */
+""", 'the OK of an estimate')
+once("""  return { carrier: carrier, grayco: grayco.concat(builder)""", """  var fin = window._gcClaimWay && window._gcClaimWay.ourFinal(c); if (fin) grayco = grayco.filter(function(e){ return e.id !== fin.id; }).concat([fin]);   /* patch CLAIMWAY: our final one is the one compared */
+  return { carrier: carrier, grayco: grayco.concat(builder)""", 'the comparison')
+once("""g = liveEstimates(c).filter(function(e){ return sideOf(e) === 'grayco'; }).pop() || compareChoices(c).grayco[0];
+  if (!g) return mutate""", """g = (window._gcClaimWay && window._gcClaimWay.ourFinal(c)) /* patch CLAIMWAY */ || liveEstimates(c).filter(function(e){ return sideOf(e) === 'grayco'; }).pop() || compareChoices(c).grayco[0];
+  if (!g) return mutate""", 'the automatic comparison')
+once("""var ch = E.compareChoices(c), gr = ch.grayco[0]; if (car && gr) R""", """var ch = E.compareChoices(c), gr = (W._gcClaimWay && W._gcClaimWay.ourFinal(c)) /* patch CLAIMWAY */ || ch.grayco[0]; if (car && gr) R""", 'the closeout comparison')
+once("""  if (wonJob(x)) return '';""", """  if (wonJob(x) || x.hasAttribute('data-gcw-box')) return '';""", 'the next step stays on top of the lead')
+once("""  html += '<div data-gc-trust-host="1"></div></div>';   /* patch APPRTRUST: 🤝 Trust */""", """  html += '<div data-gcw-seen="1"></div><div data-gc-trust-host="1"></div></div>';   /* patch APPRTRUST: 🤝 Trust */""", 'the office list')
+once("""  try { if (W._gcApprTrust) W._gcApprTrust.panel(box.querySelector('[data-gc-trust-host]')); } catch (eTr) {}""", """  try { if (W._gcApprTrust) W._gcApprTrust.panel(box.querySelector('[data-gc-trust-host]')); } catch (eTr) {}
+  try { if (W._gcClaimWay) W._gcClaimWay.seen(box.querySelector('[data-gcw-seen]')); } catch (eSn) {}   /* patch CLAIMWAY */""", 'the office list, painted')
+# "Insurance PMs still get other tabs like the PMs, they just get insurance": the PM's menu and phone buttons, with the insurance ones on top
+once("""Insurance:["dashboard","insurance","leads","projects","estbuilder","estimates","customers","docs","allphotos","schedule","todo","messages","myprofile"]""", """Insurance:["dashboard","insurance","leads","projects","estbuilder","estimates","customers","docs","allphotos","schedule","todo","messages","myprofile","approvals","mitigation","roofscout","cordova","scopes","changeorders","dailylogs","punchlist","gmail","claude","subs","products","quickadd","crewboard","warranties","templates","forms","mastercrm","sitebook"]/* patch CLAIMWAY: a PM's tabs + insurance */""", 'the tabs')
+once("""    if (TAILORED[role] && Array.isArray(order)) {""", """    if (role === 'Insurance' && Array.isArray(order)) return arr(Uf).filter(function(g){ return g && (order.indexOf(g.id) >= 0 || arr(list).some(function(x){ return x && x.id === g.id; })); });   /* patch CLAIMWAY: the same menu, in the same order, as a PM */
+    if (TAILORED[role] && Array.isArray(order)) {""", 'the menu')
+once("""  ins:    ['camera', 'receipt', 'log', 'msgs', 'todo', 'search', 'addjob'],""", """  ins:    ['camera', 'receipt', 'sched', 'log', 'msgs', 'todo', 'search', 'cust', 'sub', 'sendest', 'addjob'],   /* patch CLAIMWAY */""", 'More, at the job')
+once("""ins: ['appr'], crew: [], office""", """ins: ['appr', 'leads', 'estimates', 'maint'], crew: [], office""", 'More, office')
+once("""  ins:    ['emerg', 'oncall', 'drying', 'equip', 'photos', 'claims', 'tpa', 'speak'],""", """  ins:    ['claims', 'leads', 'photos', 'sched', 'msgs', 'appr', 'log', 'punch', 'drying', 'equip', 'tpa', 'emerg', 'oncall', 'speak'],   /* patch CLAIMWAY: a PM's buttons + insurance */""", 'the home buttons')
+once("""  ins:    ['msgs', 'appr', 'addjob', 'receipt', 'todo', 'search'],""", """  ins:    ['maint', 'cust', 'sub', 'estimates', 'sendest', 'addjob', 'receipt', 'todo', 'search'],   /* patch CLAIMWAY */""", 'More')
+once("""['ra-claims', '🛡', 'Claims'], ['ra-leads', '📥', 'Leads'], ['photos', '📸', 'Photos'], ['more', '☰', 'More']],
+""", """['ra-claims', '🛡', 'Claims'], ['jobs', '◫', 'My Jobs'], ['photos', '📸', 'Photos'], ['more', '☰', 'More']],   /* patch CLAIMWAY */
+""", 'the bar')
 once("""<script src="claimsteps-ui.js" defer></script>""", """<script src="claimsteps-ui.js" defer></script><script src="claimway-ui.js" defer></script>""", 'the script tag')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t)
 print('CLAIMWAY patched (%d)' % n if n else 'CLAIMWAY already patched')

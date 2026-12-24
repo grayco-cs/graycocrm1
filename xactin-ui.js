@@ -206,7 +206,7 @@ function card(it){
   if (!it.r.ok) return h + '<p>' + esc(it.r.sk && it.r.sk.open ? 'This is a floor plan from Xactimate.' + (it.r.sk.claimNumber || it.r.sk.lossAddress ? ' It says ' + [it.r.sk.claimNumber && 'claim ' + it.r.sk.claimNumber, it.r.sk.lossAddress].filter(Boolean).join(', ') + '.' : ' It does not say whose it is.') : it.r.why) + '</p>' + pickHtml(it, it.r.sk && it.r.sk.open ? 'Which claim is it for?' : 'Keep it with which claim?') + (it.err ? '<div class="xin-err" role="alert">' + esc(it.err) + '</div>' : '') + '<div class="xin-row">' + (it.r.kind === 'scan' ? '<button class="xin-b go" data-x="scan">Read the scan (about a minute)</button>' : '') + '<button class="xin-b' + (it.r.sk ? ' go' : '') + '" data-x="keep"' + (it.busy ? ' disabled' : '') + '>' + (it.r.sk && it.r.sk.open ? 'Add it to the claim' : it.r.sk ? 'Keep it on the claim' : 'Keep it in the claim’s documents') + '</button><button class="xin-b" data-x="skip">Skip this file</button></div></div>';
   h += '<p>' + esc(facts(it)) + '</p>';
   if (it.look) return h + lookHtml(it) + '</div>';
-  if (!it.side || it.askSide) h += '<h3 style="margin-top:12px">Whose estimate is it?</h3><div class="xin-pick">' + [['carrier', 'The adjuster’s (the insurance company)'], ['grayco', 'Ours']].map(function(o){ return '<label class="' + (it.side === o[0] ? 'on' : '') + '"><input type="radio" name="side' + it.i + '" data-k="side" value="' + o[0] + '"' + (it.side === o[0] ? ' checked' : '') + '><span>' + o[1] + '</span></label>'; }).join('') + '</div>';
+  if (!it.side || it.askSide) h += '<h3 style="margin-top:12px">Whose estimate is it?</h3><div class="xin-pick">' + [['carrier', 'The adjuster’s (the insurance company)'], ['final', 'Ours, final'], ['grayco', 'Ours, draft']].map(function(o){ var on = o[0] === 'final' ? it.side === 'grayco' && it.fin : it.side === o[0] && !(o[0] === 'grayco' && it.fin); return '<label class="' + (on ? 'on' : '') + '"><input type="radio" name="side' + it.i + '" data-k="side" value="' + o[0] + '"' + (on ? ' checked' : '') + '><span>' + o[1] + '</span></label>'; }).join('') + '</div>';
   if (it.found.claim) h += '<p>It goes on <b>' + esc(titleOf(it.found.claim)) + '</b>' + (it.found.by === 'the open claim' ? '' : ', found by ' + esc(it.found.by)) + '.</p>';
   else h += pickHtml(it, it.found.clash ? 'The file says claim ' + s(it.r.est.header.claimNumber) + ', but ' + titleOf(S.here) + ' is claim ' + s(S.here.claimNumber) + '. Where does it go?' : it.found.ask ? 'Which claim is it?' : 'No claim has this number or address yet.');
   if (it.mode === 'new') h += formHtml(it);
@@ -250,7 +250,7 @@ function itemOf(t){ var f = t.closest && t.closest('.xin-f'); return f ? OPEN.it
 function onInput(e){ var t = e.target, it = itemOf(t), k = t.getAttribute && t.getAttribute('data-f'); if (it && k) it.f[k] = t.value; }
 function onChange(e){
   var t = e.target, it = itemOf(t), k = t.getAttribute && t.getAttribute('data-k'); if (!it) return; if (t.getAttribute('data-f')) { it.f[t.getAttribute('data-f')] = t.value; return; } if (!k) return;
-  it.err = ''; if (k === 'side') { it.side = t.value; it.askSide = true; } else if (t.value === '__new') { it.mode = 'new'; it.to = ''; } else if (t.value) { it.mode = 'claim'; it.to = t.value; } draw();
+  it.err = ''; if (k === 'side') { it.fin = t.value === 'final'; it.side = it.fin ? 'grayco' : t.value; it.askSide = true; } else if (t.value === '__new') { it.mode = 'new'; it.to = ''; } else if (t.value) { it.mode = 'claim'; it.to = t.value; } draw();
 }
 function onClick(e){
   if (e.target === OPEN.ov) return; var b = e.target.closest && e.target.closest('[data-x]'); if (!b) return; var a = b.getAttribute('data-x'), it = itemOf(b);
@@ -264,7 +264,7 @@ function onClick(e){
   if (a === 'keep') return keep(it); if (a === 'scan') return scan(it); if (a === 'save') return save(it);
 }
 function after(){ var S = OPEN; if (!S) return; draw(); var A = S.A; if (A && A.render && S.items.every(function(x){ return x.done; })) { var one = S.items.filter(function(x){ return x.done && !x.done.skipped; }); if (one.length === 1 && S.items.length === 1) { S.ov.remove(); OPEN = null; show(A, one[0]); say(A, one[0].said); } A.render(true); } }
-function finish(it, p){ it.busy = true; it.err = ''; draw(); return p.then(function(x){ it.busy = false; it.done = x; it.said = said(x, G().get(it.to)); if (it.after) Promise.resolve(it.after(it.to)).catch(warn); after(); return x; }, function(e){ it.busy = false; it.err = s(e && e.message) || 'It could not be saved. Try again.'; draw(); }); }
+function finish(it, p){ it.busy = true; it.err = ''; draw(); return p.then(function(x){ it.busy = false; it.done = x; it.said = said(x, G().get(it.to)); if (it.fin && x && x.est && W._gcClaimWay) W._gcClaimWay.setFinal(it.to, x.est.id).catch(warn);   /* patch CLAIMWAY: our final one, picked at the upload */ if (it.after) Promise.resolve(it.after(it.to)).catch(warn); after(); return x; }, function(e){ it.busy = false; it.err = s(e && e.message) || 'It could not be saved. Try again.'; draw(); }); }
 function save(it){
   if (it.busy) return; if (!it.side) { it.err = 'Is it the adjuster’s estimate or ours?'; return draw(); }
   if (it.mode === 'claim' && (it.to || it.found.claim)) { it.to = it.to || it.found.claim.id; return finish(it, put(it.to, it, it.side)); }

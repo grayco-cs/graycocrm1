@@ -32,4 +32,13 @@ v = await view(J(), { gc_claims: [cl({ estimates: [e('a', 'carrier', '02', { por
 ok('switched off, deleted, whose is not known, ours read as theirs, an ESX file: none shows', !list(v).some(t => /estimate/i.test(t)) && !'abcdf'.split('').some(c => url(v, c)), list(v));
 v = await view(J(), { gc_claims: [cl({ estimates: [e('0', 'carrier', '02')] })] }); ok('a no in Approvals wins', !list(v).some(t => /estimate/i.test(t)), list(v));
 v = await view(J({ isInsurance: false, type: 'Kitchen Remodel' }), { gc_claims: [] }); ok('a job that is no claim is as before', !/claimSide|clmest/.test(page(v)));
+/* the office's list: papers of ours nobody sent, approved or signed that a customer can already see */
+{ const old = f('Contract roof.pdf', { id: 'old1', uploaded: '2026-12-20', uploadedAt: '2026-12-20T15:00:00.000Z' }), oct = f('Demo siding proposal.pdf', { id: 'oct1', uploaded: '2026-10-01', uploadedAt: '2026-10-01T15:00:00.000Z', source: 'x' }), sent = f('Proposal gutters.pdf', { id: 'sent1', uploaded: '2026-12-20', uploadedAt: '2026-12-20T15:00:00.000Z', sentPdf: true }), pic = f('Warranty letter.pdf', { id: 'let1', uploaded: '2026-12-20', uploadedAt: '2026-12-20T15:00:00.000Z' });
+  KV.gc_portal_gate = { key: 'gc_portal_gate', value: JSON.stringify([{ id: '_meta', since: '2026-10-24T00:00:00.000Z', gf: { J1: ['d:oct1'] } }]), updated_at: T };
+  const job = J({ isInsurance: false, type: 'Roof Replacement', name: 'Demo Roof' }), x = { projectDocs: [old, oct, sent, pic] }; KV.users = undefined; delete KV.users;
+  let L = await C.gateSeen(); await view(job, x); L = await C.gateSeen(); const keys = () => (L.jobs || []).flatMap(j => j.rows.map(r => r.key)).sort().join();
+  ok('the list has the two nobody sent; not the sent one, not the letter', L.ok && keys() === 'd:oct1,d:old1' && L.n === 2, L);
+  v = await view(job, x); ok('until somebody decides both stay in the portal', list(v).filter(t => /roof|siding/i.test(t)).length === 2, list(v));
+  const h = await C.gateSeenSet('J1', ['d:oct1', 'd:sent1'], true, 'office@crm.test'), k = await C.gateSeenSet('J1', ['d:old1'], false, 'office@crm.test'); L = await C.gateSeen(); v = await view(job, x);
+  ok('Hide takes that one away, Keep leaves the other, both are off the list, a sent one cannot be hidden here', h.ok && h.n === 1 && k.ok && L.n === 0 && !list(v).some(t => /siding/i.test(t)) && list(v).some(t => /roof/i.test(t)) && list(v).some(t => /gutters/i.test(t)), [h, k, L, list(v)]); ok('nobody was contacted', !OUT.length, OUT); }
 console.log((fail ? 'FAILED' : 'PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

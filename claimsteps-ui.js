@@ -27,7 +27,7 @@ function phaseAt(c, name){ return arr(c.phaseHistory).filter(function(h){ return
 /* ══ THE FACTS ═══════════════════════════════════════════════════════════════════════════════════ */
 function facts(c){
   var ld = {}; try { ld = W._gcInsAuto.leadOf(c.leadId) || {}; } catch (e) {}   /* patch CLAIMWAY: the first call and the appointment are on its lead */
-  var p = proj(c.projectId) || {}, X = G().ext, P2 = G().p2, st = G().settings(), m = G().core.calc(c), docs = live(c.docs), ests = live(c.estimates), ours = ests.filter(function(e){ return e.side === 'grayco'; }), theirs = ests.filter(function(e){ return e.side !== 'grayco'; }), mine = ours[ours.length - 1];
+  var p = proj(c.projectId) || {}, X = G().ext, P2 = G().p2, st = G().settings(), m = G().core.calc(c), docs = live(c.docs), ests = live(c.estimates), ours = ests.filter(function(e){ return e.side === 'grayco'; }), theirs = ests.filter(function(e){ return e.side !== 'grayco'; }), mine = (W._gcClaimWay && W._gcClaimWay.ourFinal(c)) || ours[ours.length - 1];
   var ph = []; try { ph = arr(W._gcPhotos.records()).filter(function(r){ return r && !r.deleted && r.source !== 'ccflag' && s(c.projectId) && s(r.jobId) === s(c.projectId); }); } catch (e) {}
   var req = live(c.photosReq), need = []; try { need = P2.photoStatus(c, ph).missing.map(function(q){ return q.l; }); } catch (e) {}
   var out = arr(X.outboxFor(c.id)), wait = function(k){ return out.some(function(o){ return o.kind === k && o.status === 'approval'; }); }, sent = function(k){ return out.filter(function(o){ return o.kind === k && o.status === 'sent'; }).map(function(o){ return s(o.sentAt || o.updatedAt || o.createdAt); }).sort()[0] || ''; };

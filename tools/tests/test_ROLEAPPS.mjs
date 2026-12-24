@@ -62,7 +62,7 @@ const ROLES = {
   admin:  { app: 'admin',  field: ['Home', 'Jobs', 'Approvals', 'Photos', 'More'], desk: ['Home', 'Jobs', 'Approvals', 'Photos', 'More'] },
   pm:     { app: 'pm',     field: ['Home', 'My Jobs', 'Approvals', 'Photos', 'More'], desk: ['Home', 'My Jobs', 'Approvals', 'Photos', 'More'] },
   est:    { app: 'est',    field: ['Home', 'Leads', 'Estimates', 'Photos', 'More'], desk: ['Home', 'Leads', 'Estimates', 'Photos', 'More'] },
-  ins:    { app: 'ins',    field: ['Home', 'Claims', 'Leads', 'Photos', 'More'], desk: ['Home', 'Claims', 'Leads', 'Photos', 'More'] },
+  ins:    { app: 'ins',    field: ['Home', 'Claims', 'My Jobs', 'Photos', 'More'], desk: ['Home', 'Claims', 'My Jobs', 'Photos', 'More'] },
   mit:    { app: 'mit',    field: ['Home', 'Drying', 'Jobs', 'Photos', 'More'], desk: ['Home', 'Drying', 'Jobs', 'Photos', 'More'] },   /* MITWS (owner 11/12): Mitigation has its own app */
   crew:   { app: 'crew',   field: ['Home', 'Today', 'Photos', 'Messages'], desk: null },
   office: { app: 'office', field: ['Home', 'Approvals', 'Messages', 'More'], desk: ['Home', 'Approvals', 'Messages', 'More'] }
@@ -76,7 +76,7 @@ const HOMEBTN = { admin: ['appr', 'leads', 'money', 'viewas', 'systems', 'addjob
    pm, ins, mit) get the Home dashboard: its quick actions + the role's own tiles (the role tiles follow the jobs, so only "some") */
 /* patch PHONEFIELD (owner 12/12): 🏠 Home first, then the role's buttons, 📅 My Schedule, ☰ More */
 const FIELDBAR = { admin: ['Home', 'Approvals', 'Jobs', 'My Schedule', 'More'], pm: ['Home', 'Approvals', 'My Jobs', 'My Schedule', 'More'], est: ['Home', 'Leads', 'Estimates', 'My Schedule', 'More'],
-  ins: ['Home', 'Claims', 'Leads', 'My Schedule', 'More'], mit: ['Home', 'Drying', 'Jobs', 'My Schedule', 'More'], crew: ['Home', 'Today', 'Photos', 'Messages'], office: ['Home', 'Approvals', 'Messages', 'My Schedule', 'More'] };
+  ins: ['Home', 'Claims', 'My Jobs', 'My Schedule', 'More'], mit: ['Home', 'Drying', 'Jobs', 'My Schedule', 'More'], crew: ['Home', 'Today', 'Photos', 'Messages'], office: ['Home', 'Approvals', 'Messages', 'My Schedule', 'More'] };
 Object.keys(ROLES).forEach(k => { ROLES[k].field = FIELDBAR[k]; });
 const DASH = { admin: 1, pm: 1, ins: 1, mit: 1 };
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;

@@ -46,7 +46,7 @@ function seesMoney(){ try { return !!W._gcIns4.core.canMoney(); } catch (e) { re
 function live(l){ return arr(l).filter(function(x){ return x && x.deleted !== true; }); }
 function total(e){ var t = e && e.totals || {}; return parseFloat(t.rcv) || parseFloat(t.lineItems) || 0; }
 function facts(c){
-  var M = seesMoney(), a = c.adjuster || {}, ests = live(c.estimates), ours = ests.filter(function(e){ return e.side === 'grayco'; }), fin = ours.filter(function(e){ return s(e.id) === s(c.finalEstId); })[0], mine = fin || ours[ours.length - 1];
+  var M = seesMoney(), a = c.adjuster || {}, l0 = ests(c), ours = l0.filter(function(e){ return e.side === 'grayco' && !isSupp(e); }), fin = s(c.finalEstAt) ? ourFinal(c) : null, mine = fin || ours[ours.length - 1];
   var sup = live(c.supplements).filter(function(x){ return !/approved|denied|answered|cancel/i.test(s(x.status)); }), step = ''; try { step = (W._gcClaimSteps.of(c).cur || {}).t || ''; } catch (e) {}
   var out = [['Insurance company', s(c.carrier)], ['Claim #', s(c.claimNumber)], ['Loss', [s(c.causeOfLoss), md(c.dateOfLoss)].filter(Boolean).join(', ')], ['TPA', s(c.tpa) || (/^(none|no\b|n\/a|direct)/i.test(s(c.program)) ? '' : s(c.program))]];
   if (M && parseFloat(c.deductible) > 0) out.push(['Deductible', money(c.deductible)]);
@@ -103,22 +103,85 @@ function giveHtml(A, c){
   return '<div class="gcw-pm"><span>Insurance PM: <b>' + esc(p || 'Nobody yet') + '</b></span><button type="button" class="gcbb-btn sm" data-a="asgn" data-v="' + esc(c.id) + '" aria-expanded="' + on + '">' + (p ? 'Give it to' : 'Pick the PM') + '</button>'
     + (on ? '<div class="gcw-list" role="group" aria-label="Insurance PMs">' + (l.length ? l.map(function(u){ var me = low(u.name) === low(p); return '<button type="button" class="gcbb-btn sm" data-a="asgnto" data-asgn-to="' + esc(u.name) + '" data-v="' + esc(u.name) + '"' + (me ? ' disabled' : '') + '>' + esc(u.name) + (me ? ' (has it)' : '') + '</button>'; }).join('') + '<p>The claim, its lead and its job move together. Notes, photos and papers stay on it.</p>' : '<p>Nobody has the Insurance Project Manager position yet. An admin sets it in Admin, Team roles.</p>') + '</div>' : '') + '</div>';
 }
+/* ══ WHOSE AND WHICH: OURS, FINAL ════════════════════════════════════════════════════════════════
+   one "Our final estimate" per claim, set by one tap. It counts once the people who must approve it have (the claim's PM, then an owner) or it went to the insurance company;
+   until then it waits. A supplement is never the final one and never added to it. The customer's page, the comparison and the claim block read this mark, not the newest file. */
+function ests(c){ return live(c && c.estimates).slice().sort(function(a, b){ return (parseFloat(a.version) || 0) - (parseFloat(b.version) || 0) || (s(a.importedAt) < s(b.importedAt) ? -1 : 1); }); }
+function isSupp(e){ return /supplement/i.test(s(e && e.label)); }
+function okAt(c, e){
+  var l = []; try { l = G().ext.outboxFor(c.id, e.id); } catch (x) {} var o = l.filter(function(x){ return s(x.approvedAt) || x.status === 'sent'; })[0]; if (o) return s(o.approvedAt || o.sentAt) || iso();
+  if (/approved|sent|submitted/i.test(s(e.status))) return iso(); return '';
+}
+function ownerHere(){ try { return typeof W._gcOwnerUsers === 'function' && W._gcOwnerUsers().some(function(u){ return s(u.name).toLowerCase() === s(myName()).toLowerCase(); }); } catch (e) { return false; } }
+function asked(c, e){ try { return G().ext.outboxFor(c.id, e.id).some(function(x){ return x.status === 'approval'; }); } catch (x) { return false; } }
+function ourFinal(c){ return s(c && c.finalEstId) ? ests(c).filter(function(e){ return s(e.id) === s(c.finalEstId) && e.side === 'grayco'; })[0] || null : null; }
+function tag(c, e){
+  if (e.side === 'carrier') return 'Adjuster’s'; if (isSupp(e)) return e.label && /\d/.test(e.label) ? s(e.label) : 'Supplement'; if (e.side !== 'grayco') return 'Whose is it?';
+  var f = ourFinal(c); if (f && f.id === e.id) return s(c.finalEstAt) ? 'Ours, final' : 'Ours, final once approved'; return arr(c.finalBefore).indexOf(e.id) >= 0 ? 'Ours, earlier version' : 'Ours, draft';
+}
+function finalHtml(A, c, e){ return e ? finHtml(A, c, e) + custHtml(c, e) : ''; }
+function finHtml(A, c, e){
+  if (e.side !== 'grayco' || isSupp(e)) return ''; css(); var f = ourFinal(c), is = f && f.id === e.id, ask = A.S.finAsk === e.id;
+  if (is) return '<div class="gcw-fin on"><b>' + (s(c.finalEstAt) ? 'This is our final estimate' : 'Our final estimate, once it is approved') + '</b><span>' + (s(c.finalEstAt) ? 'Since ' + md(c.finalEstAt) + (c.finalEstBy ? ', ' + esc(c.finalEstBy) : '') + '. The customer sees it without supplements.' : asked(c, e) ? 'The customer sees it after the OK in Approvals.' : ownerHere() ? 'It waits for your OK.' : 'An owner opens this claim and presses OK. The customer sees it after that.') + '</span>' + (!s(c.finalEstAt) && !asked(c, e) && ownerHere() ? '<button type="button" class="gcbb-btn pri" data-a="csfinal" data-v="' + esc(e.id) + '">OK, it is final</button>' : '') + '</div>';
+  return '<div class="gcw-fin">' + (ask ? '<span>Version ' + esc(f ? f.version : '') + ' is the final one now. It stays here as an earlier version.</span><button type="button" class="gcbb-btn pri" data-a="csfinal" data-v="' + esc(e.id) + '|yes">Make this one final</button><button type="button" class="gcbb-btn" data-a="csfinal" data-v="">Keep version ' + esc(f ? f.version : '') + '</button>'
+    : '<button type="button" class="gcbb-btn pri" data-a="csfinal" data-v="' + esc(e.id) + '">This is our final estimate</button>') + '</div>';
+}
+/* the customer's page: the adjuster's versions and our final one, each can be switched off */
+function custHtml(c, e){
+  if (e.side !== 'carrier' && !(ourFinal(c) && ourFinal(c).id === e.id && s(c.finalEstAt))) return e.side === 'grayco' ? '<p class="gcw-cu">Not shown to the customer.</p>' : '';
+  if (!/^sb:.*\.pdf$/i.test(s(e.fileRef))) return '<p class="gcw-cu">Not shown to the customer: there is no PDF of it here.</p>'; var off = e.portalShare === false;
+  return '<p class="gcw-cu">' + (off ? 'Not shown to the customer.' : 'The customer sees it in the portal.') + ' <button type="button" class="gcbb-btn sm" data-a="cscust" data-v="' + esc(e.id) + '">' + (off ? 'Show it' : 'Hide it') + '</button></p>';
+}
+function setFinal(id, estId){
+  var c = G().get(id), e = c && ests(c).filter(function(x){ return s(x.id) === s(estId); })[0]; if (!e || e.side !== 'grayco' || isSupp(e)) return Promise.resolve(''); var ok = okAt(c, e) || (ownerHere() && !asked(c, e) ? iso() : ''), by = myName();
+  return Promise.resolve(G().update(id, function(x){ var was = s(x.finalEstId); if (was && was !== e.id) x.finalBefore = arr(x.finalBefore).concat([was]).filter(function(y, i, l){ return l.indexOf(y) === i && y !== e.id; }); x.finalEstId = e.id; x.finalEstAt = ok ? iso() : ''; x.finalEstBy = by; })).then(function(){ return G().note(id, 'Our final estimate: version ' + s(e.version) + (ok ? '.' : ', once it is approved.'), { internal: true }); }).then(function(){ return ok ? 'final' : 'waits'; });
+}
+/* the OK came: the final one counts from now on (called by the approval) */
+function approved(claimId, refId){ try { var c = G().get(claimId); if (c && s(c.finalEstId) === s(refId) && !s(c.finalEstAt)) G().update(claimId, function(x){ x.finalEstAt = iso(); }); } catch (e) { warn(e); } }
+
+/* ══ ESTIMATES CUSTOMERS CAN ALREADY SEE: one list for the office, in Approvals. Nothing is hidden by itself, nobody gets a message ══ */
+var SEEN = { j: null, msg: '', busy: false }, SH = null;
+function officeRole(){ try { return /^(Admin|Office)/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role())); } catch (e) { return false; } }
+function call(b){ return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'gate' }, b)) }).then(function(r){ return r.json(); }).catch(function(){ return { ok: false, error: 'No answer. Try again.' }; }); }
+function seenPaint(){
+  if (!SH || !SH.isConnected) return; css(); var j = SEEN.j, h = '<div class="gcw-seen"><b>Estimates customers can already see</b><p>Offers and bills of ours in a customer’s portal that nobody sent, approved or signed in the CRM. Keep them, or hide them. The customer gets no message.</p>';
+  if (!j) h += '<button type="button" data-gcw-s="load"' + (SEEN.busy ? ' disabled' : '') + '>' + (SEEN.busy ? 'Looking…' : 'Open the list') + '</button>';
+  else if (!j.n) h += '<p><b>Nothing left to decide.</b></p>';
+  else h += j.jobs.map(function(g, n){ return '<div class="gcw-sj"><b>' + esc(g.job) + '</b>' + (g.rows.length > 1 ? '<span><button type="button" data-gcw-s="keep" data-j="' + n + '">Keep all ' + g.rows.length + '</button><button type="button" data-gcw-s="hide" data-j="' + n + '">Hide all</button></span>' : '') + '</div>' + g.rows.map(function(r, m){ return '<div class="gcw-sr"><span>' + esc(r.title) + (r.at ? '<small>' + md(r.at) + '</small>' : '') + '</span><button type="button" data-gcw-s="keep" data-j="' + n + '" data-r="' + m + '">Keep</button><button type="button" data-gcw-s="hide" data-j="' + n + '" data-r="' + m + '">Hide</button></div>'; }).join(''); }).join('');
+  SH.innerHTML = h + (SEEN.msg ? '<p role="status">' + esc(SEEN.msg) + '</p>' : '') + '</div>';
+}
+function seen(host){ if (!host || !officeRole()) return; SH = host; if (!host.__gcw) { host.__gcw = 1; host.addEventListener('click', seenClick); } seenPaint(); }
+function seenClick(ev){
+  var b = ev.target.closest && ev.target.closest('[data-gcw-s]'), a = b && b.getAttribute('data-gcw-s'); if (!b || SEEN.busy) return; ev.stopPropagation(); SEEN.msg = ''; SEEN.busy = true;
+  if (a === 'load') { seenPaint(); return call({ op: 'seen' }).then(function(j){ SEEN.busy = false; if (j && j.ok) SEEN.j = j; else SEEN.msg = s(j && j.error) || 'No answer. Try again.'; seenPaint(); }); }
+  var g = SEEN.j.jobs[+b.getAttribute('data-j')], r = b.getAttribute('data-r'), l = r === null ? g.rows.slice() : [g.rows[+r]]; b.disabled = true;
+  return call({ op: a === 'hide' ? 'seen_hide' : 'seen_keep', projectId: g.pid, keys: l.map(function(x){ return x.key; }) }).then(function(j){ SEEN.busy = false;
+    if (j && j.ok) { g.rows = g.rows.filter(function(x){ return l.indexOf(x) < 0; }); SEEN.j.jobs = SEEN.j.jobs.filter(function(x){ return x.rows.length; }); SEEN.j.n -= l.length; SEEN.msg = l[0].title + (l.length > 1 ? ' and ' + (l.length - 1) + ' more' : '') + (a === 'hide' ? ': hidden.' : ': stays in the portal.'); } else SEEN.msg = s(j && j.error) || 'That did not save. Try again.'; seenPaint(); });
+}
+
 function wire(){
   var X = G() && G().ext && G().ext.EXT_ACT; if (!X) return false;
+  X.csfinal = function(A, v, t, ev, c){
+    var id = s(v).split('|')[0], f = ourFinal(c); if (!id) { A.S.finAsk = ''; return A.render(true); } if (f && f.id !== id && !/\|yes$/.test(v)) { A.S.finAsk = id; return A.render(true); } A.S.finAsk = '';
+    return setFinal(c.id, id).then(function(r){ if (A.toast) A.toast(r === 'final' ? 'Marked as our final estimate.' : r ? 'It is the final one as soon as it is approved.' : 'That did not save. Try again.', 5000); return A.render(true); });
+  };
+  X.cscust = function(A, v, t, ev, c){ var off; return Promise.resolve(G().update(c.id, function(x){ arr(x.estimates).forEach(function(e){ if (e && e.id === s(v)) { off = e.portalShare !== false; e.portalShare = off ? false : null; e.updatedAt = iso(); } }); })).then(function(){ if (A.toast) A.toast(off ? 'The customer does not see it any more.' : 'The customer sees it in the portal. No message was sent.'); return A.render(true); }); };
   X.asgn = function(A, v, t, ev, c){ A.S.asgnFor = A.S.asgnFor === c.id ? '' : c.id; return A.render(true); };
   X.asgnto = function(A, v, t, ev, c){ if (!c || t.disabled) return; t.disabled = true; return give(c.id, v).then(function(ok){ A.S.asgnFor = ''; if (A.toast) A.toast(ok ? 'This claim is with ' + v + ' now.' : 'That did not save. Try again.', 4000); return A.render(true); }); };
   return true;
 }
 if (!wire()) D.addEventListener('DOMContentLoaded', wire);
 
-var CSS = '.gcw-n{font:600 12px/1.35 Inter,Arial,sans-serif;color:#7a4b00;margin-top:2px}.gcw-box{border-left:4px solid #F2A51A;background:#fff8ea;color:#1f2937;padding:10px 14px;margin:0 0 6px;font:14px Inter,Arial,sans-serif}.gcw-box small{display:block;color:#5B5F75;font-size:12px}.gcw-box b{font-size:16px}'
+var CSS = '.gcw-n{font:600 12px/1.35 Inter,Arial,sans-serif;color:#7a4b00;margin-top:2px}#gcl-drawer[data-lp]>.gcw-box{order:0}.gcw-box{border-left:4px solid #F2A51A;background:#fff8ea;color:#1f2937;padding:10px 14px;margin:0 0 6px;font:14px Inter,Arial,sans-serif}.gcw-box small{display:block;color:#5B5F75;font-size:12px}.gcw-box b{font-size:16px}'
   + '.gcw-card{background:#fff;color:#1f2937;border:1px solid #e2e5ee;border-left:4px solid #F2A51A;border-radius:8px;padding:10px 14px;margin:0 0 12px;font:13.5px/1.4 Inter,Arial,sans-serif;text-align:left}.gcw-h{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:6px}.gcw-h>b{font-size:14.5px}.gcw-h>span{color:#7a4b00;font-weight:600;flex:1 1 160px}'
   + '.gcw-open{margin-left:auto;background:#241968;color:#fff;border:0;border-radius:8px;min-height:36px;padding:6px 16px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}.gcw-open:focus-visible,.gcw-card a:focus-visible,.gcw-card button:focus-visible{outline:3px solid #F2A51A;outline-offset:2px}'
   + '.gcw-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 16px;margin:0}.gcw-card dl>div{min-width:0}.gcw-card dt{color:#5B5F75;font-size:12px}.gcw-card dd{margin:0;font-weight:600;overflow-wrap:anywhere}.gcw-card dd a,.gcw-card dd button{color:#241968;background:none;border:0;padding:4px 6px 4px 2px;font:700 13px Inter,Arial,sans-serif;text-decoration:underline;cursor:pointer}'
   + '.gcw-pm{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 10px;font-size:14px;color:#1f2937}.gcw-list{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;background:#fff;border:1px solid #d9dce8;border-radius:8px;padding:10px 12px}.gcw-list button{min-height:44px}.gcw-list p{flex-basis:100%;margin:0;color:#5B5F75;font-size:13px}'
+  + '.gcw-cu{font-size:14px;color:#1f2937;margin:0 0 12px}.gcw-seen{border:1px solid #d9dde3;border-radius:12px;background:#fff;color:#1f2937;padding:14px 16px;margin:16px 0;font:14px Inter,Arial,sans-serif}.gcw-seen p{margin:6px 0 10px}.gcw-seen button{min-height:44px;padding:0 14px;border:1px solid #8a8f98;border-radius:8px;background:#fff;color:#1f2937;font:600 14px Inter,Arial,sans-serif;cursor:pointer}.gcw-sj{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:14px}.gcw-sj span{display:flex;gap:8px}.gcw-sr{display:flex;gap:8px;align-items:center;border-top:1px solid #e5e7eb;padding:8px 0;margin-top:6px}.gcw-sr>span{flex:1;min-width:0;overflow-wrap:anywhere}.gcw-sr small{display:block;color:#5B5F75}'
+  + '.gcw-fin{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px;font-size:14px;color:#1f2937}.gcw-fin.on{background:#eef7f0;border-left:4px solid #15803d;padding:10px 14px;border-radius:0 8px 8px 0}.gcw-fin button{min-height:44px}'
   + '@media (max-width:600px){.gcw-card dl{grid-template-columns:1fr 1fr}.gcw-card dd a,.gcw-card dd button{display:inline-block;min-height:32px}}';
 function css(){ if (D.getElementById('gc-gcw-css')) return; var t = D.createElement('style'); t.id = 'gc-gcw-css'; t.textContent = CSS; (D.head || D.documentElement).appendChild(t); }
 
-W._gcClaimWay = { leadNext: leadNext, leadRow: leadRow, leadBox: leadBox, card: card, paint: paint, dash: dash, facts: facts, people: people, canGive: canGive, give: give, giveHtml: giveHtml, wire: wire };
+W._gcClaimWay = { leadNext: leadNext, leadRow: leadRow, leadBox: leadBox, card: card, paint: paint, dash: dash, facts: facts, people: people, canGive: canGive, give: give, giveHtml: giveHtml, ourFinal: ourFinal, tag: tag, finalHtml: finalHtml, setFinal: setFinal, approved: approved, seen: seen, wire: wire };
 css();
 })(window, document);
