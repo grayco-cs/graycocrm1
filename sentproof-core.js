@@ -17,9 +17,10 @@
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
-function person(v){ v = s(v); return !!v && !/^(auto\b|automatic|auto-|system|server|crm\b|cron|robot|the crm)/i.test(v); }
-function ofRecord(r){
-  if (!r) return null;
+function isPerson(v){ v = s(v); return !!v && !/^(auto|automatic|automation|system|server|crm|cron|robot|the crm|grayco|schedule|approved card)\b/i.test(v); }
+/* may(name): optional, may this person send invoices? (the texts ask it: not an APM or a superintendent) */
+function ofRecord(r, may){
+  if (!r) return null; var person = function(v){ return isPerson(v) && (!may || may(s(v))); };
   var l = arr(r.sendLog).filter(function(x){ return person(x.by); }).pop(); if (l) return { how: 'marked sent', by: s(l.by), at: s(l.at) };
   if (person(r.sentBy)) return { how: 'marked sent', by: s(r.sentBy), at: s(r.sentAt || r.sentDate) };
   if (r._sentFromField === true && person(r._sentBy)) return { how: 'sent from the phone', by: s(r._sentBy), at: s(r.sentDate) };
@@ -35,16 +36,20 @@ function ofCards(r, cards){
   var id = s(r && r.id), hit = null; if (!id) return null;
   arr(cards).forEach(function(x){
     if (hit || !(s(x.id) === 'appr_inv_' + id || (s((x.meta || {}).invoiceId) === id && /^(invoice|final_invoice)$/.test(low(x.kind)))) || !/^(sent|recorded)$/.test(low(x.status))) return;
-    var a = arr(x.approvals).filter(function(y){ return y.auto !== true && low(y.role) !== 'auto' && (s(y.email) || person(y.by)); }).pop(); if (a || (x.meta || {}).goesAlone === true) hit = { how: a ? 'approved on Approvals' : 'sent by the Feb 1 rule', by: a ? s(a.by || a.email) : '', at: s(x.sentAt || (a && a.at)) };
+    var a = arr(x.approvals).filter(function(y){ return y.auto !== true && low(y.role) !== 'auto' && (s(y.email) || isPerson(y.by)); }).pop(); if (a || (x.meta || {}).goesAlone === true) hit = { how: a ? 'approved on Approvals' : 'sent by the Feb 1 rule', by: a ? s(a.by || a.email) : '', at: s(x.sentAt || (a && a.at)) };
   });
   return hit;
 }
-function proof(r, cards){ return ofRecord(r) || ofCards(r, cards); }
+function proof(r, cards, may){ return ofRecord(r, may) || ofCards(r, cards); }
 /* from the old books, or money came in on it: not a draft nobody sent */
 function known(r){
   return r.importedHistory === true || r.historyOnly === true || !!r.qbId || !!s(r.qbKey) || /quickbooks|^qb/i.test(s(r.source)) || r.paid === true || arr(r.payments).length > 0 || ['paidAmt', 'amtPaid', 'amountPaid', 'partialPaid'].some(function(k){ return parseFloat(r[k]) > 0; });
 }
-function unsent(r){ return !!r && /^(draft|pending|pm_review)$/.test(low(r.status)) && !known(r) && !ofRecord(r); }
+function unsent(r){
+  if (!r || !/^(draft|pending|pm_review)$/.test(low(r.status)) || known(r)) return false;
+  if (low(r.status) === 'draft' && !(s(r.sentDate) || s(r.sentOn) || s(r.dateSent) || s(r.sent))) return true;   /* a person put it back to draft: the older send does not count any more */
+  return !ofRecord(r);
+}
 function sentBy(r, name, at){
   at = at || new Date().toISOString(); name = s(name) || 'Staff';
   return Object.assign({}, r, { sentBy: name, sendLog: arr(r && r.sendLog).concat([{ by: name, at: at }]).slice(-20) });

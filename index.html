@@ -59152,7 +59152,7 @@ window.gcCreateInvoice = async function(preselJobId){
     var p=projs.find(function(x){return x.id===jid;})||{};
     // Save the client invoice record so it shows on the Invoices tab + P&L
     var invRec={id:'INV_'+Date.now(),pid:jid,type:'client',sub:'',po:p.autoPO||'',amt:amt,desc:desc,drawNum:draw,drawType:'Draw #'+draw,status:'sent',recvDate:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),due:new Date(Date.now()+30*86400000-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),client:p.client||'',by:'Invoices'};
-    invRec=window._gcSaidSent(invRec,null);   /* patch SENTPROOF */
+    if(doEmail) invRec=window._gcSaidSent(invRec,null);   /* patch SENTPROOF: a look at the PDF is no send */
     var freshInvs=await _gcIDBget('invs'); freshInvs.push(invRec); await _gcIDBput('invs', freshInvs);
     // reflect live in React
     if(window._crm){ try{ window._crm.invoices && window._crm.invoices.push(invRec); }catch(e){} }
@@ -102907,8 +102907,8 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
       var proj=projects.find(function(p){ return p&&p.id===pid; });
       var sent=sentEl.value||'';
       var due=dueEl.value||'';
-      /* patch SENTPROOF: the box shows the invoice date when there is no sent date; a draft nobody dated does not get it */
-      if(!_typed && !_was.sentDate && document.getElementById('_ie_status').value==='draft'){ sent=''; due=''; }
+      /* patch SENTPROOF: the box shows the invoice date when there is no sent date; a draft nobody dated does not get it, and one put back to draft loses it; its due date stays */
+      if(!_typed && (!_was.sentDate || !/^(draft|)$/i.test(String(_was.status||''))) && document.getElementById('_ie_status').value==='draft') sent='';
       if(sent && !due){
         var d2=new Date(sent+'T12:00:00'); d2.setDate(d2.getDate()+30); due=d2.toISOString().slice(0,10);
       }

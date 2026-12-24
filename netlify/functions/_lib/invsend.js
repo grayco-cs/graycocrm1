@@ -40,12 +40,11 @@ async function pressOf(r, p, data, D){
      · nobody deleted it (the delete mark);
      · the press is less than an hour old. A save that never came: the office is told (unsaved). */
 const SENT = 'gc_inv_sent', LAY_MS = 3600e3;
-const MONEY = ['payments', 'onlinePays', 'paid', 'paidInFull', 'paidAt', 'paidDate', 'paidAmt', 'amtPaid', 'amountPaid', 'partialPaid', 'openBalance'];   /* never from a press */
+const SR = require('../../../samerec-core.js');   /* what is a person's change, what is money */
 function ms(v){ const t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
-function over(r, rec){ const o = Object.assign({}, r || {}, rec); MONEY.forEach(function(k){ if (r && r[k] !== undefined) o[k] = r[k]; else delete o[k]; }); return o; }
 function lay(data, rec){
-  let hit = false; ['invs', 'invoices'].forEach(function(k){ if (!Array.isArray(data[k])) return; data[k] = data[k].map(function(r){ if (!r || s(r.id) !== s(rec.id)) return r; hit = true; return over(r, rec); }); });
-  if (!hit) data.invs = arr(data.invs).concat([over(null, rec)]); return data;
+  let hit = false; ['invs', 'invoices'].forEach(function(k){ if (!Array.isArray(data[k])) return; data[k] = data[k].map(function(r){ if (!r || s(r.id) !== s(rec.id)) return r; hit = true; return SR.over(r, rec); }); });
+  if (!hit) data.invs = arr(data.invs).concat([SR.over(null, rec)]); return data;
 }
 /* deleted in the CRM: the shared delete mark, unless somebody brought it back later. "Not in the list" is never a delete. */
 function deleted(data, id){
@@ -83,11 +82,6 @@ async function note(D, e){
     return { list: arr(l).filter(function(x){ return !(s(x.id) === s(e.id) && (e.inv || !x.inv)) && now - ms(x.at) < 8 * 86400000; }).slice(-400).concat([e]), check: function(l2){ return arr(l2).some(function(x){ return s(x.id) === s(e.id) && s(x.at) === s(e.at) && s(x.by) === s(e.by); }); } }; });
   return other ? { other: s(other.by) } : !!(k && k.ok);
 }
-/* what counts as a change by somebody else: anything but the stamps the CRM puts on by itself */
-const STAMPS = { updatedAt: 1, savedAt: 1, sendPress: 1, sentBy: 1, sentDate: 1, sendLog: 1, status: 1, autoSentAt: 1 };
-function same(a, b){ const k = {}; Object.keys(a).concat(Object.keys(b)).forEach(function(x){ if (!STAMPS[x] && x.charAt(0) !== '_') k[x] = 1; });
-  const v = function(o, x){ const y = o[x]; return y == null || y === '' || y === false || (Array.isArray(y) && !y.length) ? '' : JSON.stringify(y); };
-  return Object.keys(k).every(function(x){ return v(a, x) === v(b, x); }) && /^(draft|pending|pm_review|sent|)$/.test(low(b.status)); }
 const NOT_YET = { retry: true, notSaved: true, error: 'The invoice is not saved in the cloud yet.' }, CHANGED = 'This invoice was changed on another computer. Close it, open it again, then press Send.';
 /* the record that came with the press → { inv, base } | { error } | null (none came) */
 function brought(body, data, D, who, em){
@@ -96,8 +90,8 @@ function brought(body, data, D, who, em){
   if (deleted(data, body.invoiceId)) return { gone: true, error: 'This invoice was deleted.' };
   if (typeof v !== 'object' || Array.isArray(v) || s(v.id) !== s(body.invoiceId)) return NOT_YET;
   if (JSON.stringify(v).length > 300000 || v.type !== 'client' || !s(v.pid)) return old && s(old.pid || old.projectId) === s(v.pid) && Math.abs(D.amount(v) - D.amount(old)) < 0.005 ? null : NOT_YET;   /* too big to send along: the saved one only when it is the same money */
-  const was = ms(typeof body.was === 'string' ? body.was : v.updatedAt), mine = old && old.sendPress && v.sendPress && s(old.sendPress.at) === s(v.sendPress.at) && low(old.sendPress.email) === low(v.sendPress.email);
-  if (old && ms(old.updatedAt) > was && !mine && !same(v, old)) return { changed: true, error: CHANGED };
+  const was = typeof body.was === 'string' ? body.was : v.updatedAt, mine = old && old.sendPress && v.sendPress && s(old.sendPress.at) === s(v.sendPress.at) && low(old.sendPress.email) === low(v.sendPress.email);
+  if (!mine && SR.newerEdit(old, was, v)) return { changed: true, error: CHANGED };
   if (old && s(old.pid || old.projectId) && s(old.pid || old.projectId) !== s(v.pid)) { const p0 = D.invoiceAndJob(data, s(v.id)); if (p0 && !(D.admin || D.office || roleFor(data, p0.p, em, D.pmOf))) return { error: NOTMINE }; }
   const w = old && old.coWait && !v.coWaitReleasedAt ? { coWait: old.coWait } : {}, co = old && s(old.coId) && !s(v.coId) ? { coId: old.coId } : {};   /* the wait for unfinished work is never dropped by a press */
   const now = Date.now(), at = ms(v.updatedAt) > now ? { updatedAt: new Date(now).toISOString() } : {};   /* a computer whose clock is ahead */

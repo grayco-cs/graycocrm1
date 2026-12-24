@@ -74,7 +74,8 @@ async function claim(k, extra){
 async function sentProof(data, r, cards){
   let l = null; try { l = cards ? { list: cards } : await core().kvListRead(core().AQ_KEY); } catch (e) { l = null; }
   if (!l || !Array.isArray(l.list)) return { skip: 'the approvals could not be read', unread: true };
-  if (!require('../../../sentproof-core.js').proof(r, l.list)) return { skip: 'no record that a person sent it' };
+  const field = function(name){ const u = arr(data && data.users).find(function(x){ return low(x.name) === low(name) || low(x.email) === low(name); }); return !!u && /\bapm\b|assistant p|superintendent|^super\b/i.test(s(u.role)); };   /* they never send invoices */
+  if (!require('../../../sentproof-core.js').proof(r, l.list, function(name){ return !field(name); })) return { skip: 'no record that a person sent it' };
   let h = ''; try { h = await require('./invhold.js').held(data, r); } catch (e) { return { skip: 'the approvals could not be read', unread: true }; }
   return h ? { skip: 'waits for its approval' } : { ok: true };
 }
