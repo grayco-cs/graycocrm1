@@ -12619,7 +12619,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.619-2026-12-24-r324 -->
+<!-- GrayCo CRM Build: 33.622-2026-12-24-r327 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13608,7 +13608,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.619-2026-12-24-r324");
+  console.log("[GC] Build 33.622-2026-12-24-r327");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13656,7 +13656,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.619-2026-12-24-r324"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.622-2026-12-24-r327"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -47757,6 +47757,9 @@ overlay.addEventListener('click', function(e){ if(e.target===overlay) closePL();
 var _currentInv = null;
 var _allPayments = {};
 
+/* patch PAYREST: the page keeps what was typed in a box for 15 minutes and puts it back into an empty one (gc_field_drafts): never the amount or the check number of
+   the payment before, on this invoice or the next */
+function _gcPLForget(){ try{ var d = JSON.parse(localStorage.getItem('gc_field_drafts')||'{}'), n = 0; Object.keys(d).forEach(function(k){ if(k.indexOf('|gc-pl-') > -1){ delete d[k]; n++; } }); if(n) localStorage.setItem('gc_field_drafts', JSON.stringify(d)); }catch(e){} }
 async function loadPayments(){ var d = await _gcPLIDB(PAYMENTS_KEY) || {}, _pj = window.GCOneSrc && window.GCOneSrc.inv; _allPayments = _pj && _pj.joinMap ? _pj.joinMap(_allPayments, d) : d; }   /* patch PAYJOIN: a payment still being saved stays in the list when another invoice is opened */
 async function savePayments(){ try{ var _pj = window.GCOneSrc && window.GCOneSrc.inv; if(_pj && _pj.joinMap) _allPayments = _pj.joinMap(_allPayments, await _gcPLIDB(PAYMENTS_KEY) || {}); }catch(e){}   /* patch PAYJOIN */ await _gcPLSet(PAYMENTS_KEY, _allPayments); /*__GC_PAIDCHECKS_CLOUD__*/try{ window.__GC_MANUAL_SAVE__ = true; if(window.idbSet) window.idbSet(PAYMENTS_KEY, _allPayments); if(window._supaUpsert) window._supaUpsert(PAYMENTS_KEY, _allPayments); if(window._gcManualNow) window._gcManualNow('payment recorded'); }catch(e){} setTimeout(function(){ try{ window.__GC_MANUAL_SAVE__ = false; }catch(e){} }, 1500); }
 
@@ -47774,6 +47777,8 @@ async function _gcPLPut(list, id){   /* patch PAYJOIN: the invoice this save is 
 }
 /* patch MONEYFLOW: the invoice with this list's payments on it — one writer (/onesource-core.js withPayment / withoutPayment), so the invoice,
    Accounting, the job's money and the customer portal all say the same. A removed payment is kept on the invoice as void. */
+/* patch PAYOFF: who took a payment off */
+function _gcPLWho(){ try{ var e=String((window.__GC_AUTH__&&window.__GC_AUTH__.email&&window.__GC_AUTH__.email())||localStorage.getItem('grayco_user')||'').toLowerCase(), u=(((window._crm||{}).users)||[]).filter(function(x){ return x&&String(x.email||'').toLowerCase()===e; })[0]; return (u&&u.name)||e||'staff'; }catch(x){ return 'staff'; } }
 function _gcPLFields(inv, list, removedId, added){
   var M = window.GCOneSrc && window.GCOneSrc.inv; if(!M || !M.withLedger) return null;
   var y = inv;
@@ -47781,6 +47786,7 @@ function _gcPLFields(inv, list, removedId, added){
   if(removedId){
     var f = M.withoutPayment(y, removedId, 'Removed in the payment ledger');
     if(!f && !(Array.isArray(y.payments) && y.payments.length)){ y = Object.assign({}, y, {payments:[], paid:false, partialPaid:0, amountPaid:0, openBalance:'', status:'sent', paidDate:''}); (list||[]).forEach(function(p){ var g = M.withPayment(y, p); if(g) y = Object.assign({}, y, g); }); f = {openBalance:M.balance(y)}; }
+    if(f && Array.isArray(f.voidedPayments)) f.voidedPayments = f.voidedPayments.map(function(p){ return p && String(p.id)===String(removedId) && !p.voidedBy ? Object.assign({}, p, {voidedBy:_gcPLWho()}) : p; });   /* patch PAYOFF */
     if(f) y = Object.assign({}, y, f);
   }
   y = M.withLedger(y, list||[]);
@@ -47886,7 +47892,8 @@ function renderPL0(){
             '</select>',
           '</div>',
           '<div><div style="font-size:11px;color:#64748b;margin-bottom:4px;">Amount *</div>',
-            '<input type="number" id="gc-pl-amount" class="gc-pl-inp" step="0.01" placeholder="0.00" value="'+(remaining > 0 && payments.length===0 ? invAmt.toFixed(2) : remaining > 0 ? remaining.toFixed(2) : '')+'">',
+            '<input type="number" id="gc-pl-amount" class="gc-pl-inp" step="0.01" placeholder="0.00" value="'+(remaining > 0 && payments.length===0 ? invAmt.toFixed(2) : '')+'">',   /* patch PAYREST: empty once there is a payment; one tap too many must not book the rest */
+            (remaining > 0.004 && payments.length ? '<button type="button" id="gc-pl-rest" onclick="document.getElementById(\'gc-pl-amount\').value=\''+remaining.toFixed(2)+'\'" style="margin-top:6px;background:none;border:1px solid #cbd5e1;border-radius:8px;padding:4px 10px;font-size:12px;color:#374151;cursor:pointer">Rest: '+_gcPLFmt$(remaining)+'</button>' : ''),
           '</div>',
           '<div><div style="font-size:11px;color:#64748b;margin-bottom:4px;">Date *</div>',
             '<input type="date" id="gc-pl-date" class="gc-pl-inp" value="'+_gcPLToday()+'">',
@@ -47934,7 +47941,7 @@ window.gcPaymentLedger = {
     _currentInv = invs.find(function(i){return i.id===invId;}) || {id:invId, amt:0, po:'', pid:''};
     if(!overlay.isConnected) document.body.appendChild(overlay); overlay.classList.add('visible');   /* HUBFIX: the ‹ Back helper takes a screen off the page when its own close did not hide it — put it back, or this button shows nothing until a reload */
     if(_pjS.state === 'ok') _pjS.state = '';   /* patch PAYLINE: that was about the payment before */
-    renderPL();
+    renderPL(); _gcPLForget();
   },
   close: closePL,
   addPayment: async function(){
@@ -47958,6 +47965,7 @@ window.gcPaymentLedger = {
     _allPayments[_ci.id].push(payment);
     if(window._gcPayNote) window._gcPayNote(_ci.id, payment);   /* patch PAYJOIN */
     _pjSent(_ci.id);
+    _gcPLForget(); ['gc-pl-amount','gc-pl-note'].forEach(function(k){ var x = document.getElementById(k); if(x) x.value = ''; });   /* patch PAYREST: used up */
     await savePayments();
 
     // If fully paid, update the invoice's paidDate in IDB
@@ -48003,12 +48011,22 @@ window.gcPaymentLedger = {
     await _gcPLPut(invs, invId);
     return {ok:true};
   },
+  /* patch PAYOFF: a person puts a payment back that was taken off: the same payment, recorded again now */
+  putBack: async function(invId, payId){
+    await loadPayments(); var invs = await _gcPLInvs(), inv = invs.find(function(i){ return i && i.id===invId; }), off = inv && (inv.voidedPayments||[]).filter(function(p){ return p && String(p.id)===String(payId); }).pop(); if(!off) return {ok:false, why:'That payment is not on this computer yet. Try again in a moment.'};
+    if((inv.payments||[]).some(function(p){ return p && String(p.id)===String(payId); })) return {ok:true, already:true};
+    var _late = (inv.voidedPayments||[]).concat(_allPayments[invId]||[]).reduce(function(m,p){ return p && String(p.id)===String(payId) && Date.parse(p.voidedAt)>=m ? Date.parse(p.voidedAt)+1 : m; }, Date.now());   /* the computer that took it off may have a clock that is ahead */
+    var row = Object.assign({}, off, {at:new Date(_late).toISOString(), putBackBy:_gcPLWho()}), amt = parseFloat(off.amount)||parseFloat(off.amountWas)||0; ['status','voided','voidedAt','voidedBy','voidWhy','amt','amountWas','updatedAt'].forEach(function(k){ delete row[k]; }); row.amount = amt; if(!(amt>0)) return {ok:false, why:'The amount of that payment is not known. Record it again.'};
+    _allPayments[invId] = (_allPayments[invId]||[]).filter(function(p){ return p && String(p.id)!==String(payId); }).concat([row]); if(window._gcPayNote) window._gcPayNote(invId, row); await savePayments();
+    await _gcPLPut((await _gcPLInvs()).map(function(i){ return i && i.id===invId ? _gcPLFields(i, _allPayments[invId], null, row) || i : i; }), invId);
+    var _now = (await _gcPLInvs()).find(function(i){ return i && i.id===invId; }); return ((_now||{}).payments||[]).some(function(p){ return p && String(p.id)===String(payId) && !p.voided; }) ? {ok:true} : {ok:false, why:'It is not on the invoice yet. Try again in a moment.'};
+  },
   deletePayment: async function(payId){
     if(!(window._gcOk||window.confirm)('Remove this payment record?')) return;
     var _ci = _currentInv;   /* patch PAYJOIN */
     if(_allPayments[_ci.id]){
       var _pj = window.GCOneSrc && window.GCOneSrc.inv, _pjAt = new Date().toISOString();
-      _allPayments[_ci.id] = _pj && _pj.offRow ? _allPayments[_ci.id].map(function(p){ return p.id===payId ? _pj.offRow(p, _pjAt, '') : p; }) : _allPayments[_ci.id].filter(function(p){return p.id!==payId;});   /* patch PAYJOIN: stays as void, or another computer's list brings it back */
+      _allPayments[_ci.id] = _pj && _pj.offRow ? _allPayments[_ci.id].map(function(p){ return p.id===payId ? _pj.offRow(p, _pjAt, _gcPLWho()) : p; }) : _allPayments[_ci.id].filter(function(p){return p.id!==payId;});   /* patch PAYJOIN: stays as void, or another computer's list brings it back */
     }
     await savePayments();
 
@@ -77548,7 +77566,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     if(!iv || iv.type!=='client') return iv;
     var needClient = !(iv.client||iv.customer);
     var needPO = !(iv.po||iv.autoPO);
-    var needDates = !(iv.sentDate) || !(iv.due);
+    var needDates = (!(iv.sentDate) || !(iv.due)) && !iv.coWait && !/^(draft|pending|pm_review)$/i.test(String(iv.status||'').trim());   /* patch DRAFTDATE: not sent yet = no sent date, no due date */
     if(!needClient && !needPO && !needDates) return iv;
     var p = iv.pid ? byId[iv.pid] : null;
     if(!p && !needDates) return iv;
@@ -77557,7 +77575,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     if(needClient && (p.client||p.customer)){ out.client=p.client||p.customer; out.customer=out.client; ch=true; }
     if(needPO && (p.autoPO||p.po)){ out.po=p.autoPO||p.po; out.autoPO=out.po; ch=true; }
     if(!out.project && p.name){ out.project=p.name; }
-    var _base=out.sentDate||out.date||out.recvDate;
+    var _base=needDates?(out.sentDate||out.date||out.recvDate):'';
     if(!out.sentDate && _base){ out.sentDate=_base; ch=true; }
     if(!out.due && _base){ try{ var _d=new Date(_base); _d.setDate(_d.getDate()+30); out.due=_d.toISOString().slice(0,10); ch=true; }catch(e){} }
     return ch ? out : iv;
@@ -294920,9 +294938,11 @@ function cloudGet(sel){
     .then(function(r){ return r && r.ok ? r.json() : undefined; }).then(function(rows){ if (!Array.isArray(rows)) return undefined; var row = rows[0] || null; if (!row) return { v: null, at: '' }; var v = row.value; if (typeof v === 'string') v = jparse(v, null); return { v: v, at: s(row.updated_at) }; }, function(){ return undefined; }),
     new Promise(function(res){ later(function(){ res(undefined); }, 25000); })]);
 }
-function cloudPut(value){
+/* patch PAYSEEN: does the shared copy lack something this page has decided? (it is not changed here) */
+function lacks(d){ try { return mergeInto(clone(isObj(d) ? d : {}), DL); } catch (e) { warn(e); return false; } }
+function cloudPut(value, stop){
   var k = s(lsGet('grayco_sb_key')); if (!k || !W.fetch) return Promise.resolve(false);
-  return W.fetch(sbBase() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: { apikey: k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+  return W.fetch(sbBase() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', signal: stop ? stop.signal : undefined, headers: { apikey: k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ key: KEY, value: value, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; });
 }
 var pushing = false, pushT = 0, pulling = false;
@@ -294951,7 +294971,10 @@ async function push(){
     LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     prune(false);
     /* patch PAYLINE: what is decided while this copy is on its way is not in it: DIRTY again, and it goes up next */
-    DIRTY = false; SENDING = true; var ok = false; try { ok = await Promise.race([cloudPut({ v: 1, at: nowIso(), d: DL }), new Promise(function(res){ later(function(){ res(false); }, 30000); })]); } catch (e) { warn(e); } SENDING = false;
+    DIRTY = false; SENDING = true; var ok = false, stop = typeof W.AbortController === 'function' ? new W.AbortController() : null, done = false;
+    try { ok = await Promise.race([cloudPut({ v: 1, at: nowIso(), d: DL }, stop), new Promise(function(res){ later(function(){ if (!done && stop) stop.abort(); res(false); }, 30000); })]); } catch (e) { warn(e); } done = true;
+    if (ok) { var seen = await cloudGet(); if (seen === undefined) ok = false; else if (lacks(seen.v && seen.v.d)) DIRTY = true; }   /* patch PAYSEEN: read back before it counts as saved */
+    SENDING = false;
     if (ok) { STATS.pushes++; saveLocal(); if (DIRTY) schedulePush(); } else { DIRTY = true; saveLocal(); STATS.pushFail++; later(schedulePush, 8000); }
     return ok;
   } finally { pushing = false; }
@@ -294962,6 +294985,7 @@ async function pull(force){
     if (!force) { var p = await cloudGet('updated_at'); if (p === undefined || (p.at && p.at === CLOUD_AT)) return false; }
     var c = await cloudGet(); if (c === undefined) return false;
     CLOUD_AT = c.at; STATS.pulls++;
+    if (!DIRTY && !SENDING && lacks(c.v && c.v.d)) { DIRTY = true; schedulePush(); }   /* patch PAYSEEN */
     if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { LEDGER_OK = true; saveLocal(); await applyAll(); return true; }
     LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     return false;
