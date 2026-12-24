@@ -441,7 +441,7 @@ export class View3D {
     if (this.opts.studio) { this._sel = sel; return; }
     if (this._hl) this._hl.forEach(([o, m]) => { o.material = m; });
     this._hl = []; this._sel = sel;
-    if (sel) {
+    if (sel && sel.id !== (this.openId || '-')) {   /* an open cabinet keeps its true colors */
       this.root.traverse(o => {
         if (!o.isMesh || !o.userData.pick || o.userData.pick.id !== sel.id) return;
         const tint = m => { const c = m.clone(); if (c.emissive) { c.emissive.set('#3d7cff'); c.emissiveIntensity = 0.45; } return c; };
