@@ -175315,6 +175315,8 @@ W._gcInsAuto = {
   /* the saved copy of an automatic claim (a person changed it) */
   real: function(c, by){ var o = JSON.parse(JSON.stringify(c)), t = new Date().toISOString(); delete o.auto; o.savedFrom = c.auto; o.savedBy = s(by); o.savedAt = t; return o; },
   idFor: function(f){ f = f || {}; return s(f.projectId) ? 'CLM-J-' + s(f.projectId).replace(/[|<>"'\s]/g, '_') : s(f.leadId) ? 'CLM-L-' + s(f.leadId).replace(/[|<>"'\s]/g, '_') : ''; },
+  /* patch CLAIMWAY: what the job and its lead already say, for a claim somebody (or a step) makes on that job: nothing is typed twice */
+  fromJob: function(pid){ var p = projects().filter(function(x){ return x && s(x.id) === s(pid); })[0]; if (!p) return null; var l = leadIdsOf(p).map(leadOf).filter(Boolean)[0] || null; return make('job', p, l); },
   jobOfLead: function(id){ id = s(id); if (!id) return ''; var P = projects(), L = leads(); if (!C || C.P !== P || C.L !== L) { for (var i = 0; i < P.length; i++) if (P[i] && P[i].deleted !== true && leadIdsOf(P[i]).indexOf(id) >= 0) return s(P[i].id); var l = leadOf(id), pid = s(l && (l.projectId || l.convertedTo || l.jobId)); return pid && P.some(function(p){ return p && s(p.id) === pid && p.deleted !== true; }) ? pid : ''; } return C.jobOf[id] || ''; },
   leadOf: leadOf, isLead: isLead, isJob: isJob, openLead: openLead, coveredJob: function(pid){ return last().covered[s(pid)] || ''; }, claimOfLead: function(id){ return last().onClaim[s(id)] || ''; } /* its claim # or address is on a claim we have */, tpa: tpa,
   passLead: function(c, CO){ var l = leadOf(c.leadId); if (!l) return CO.filter() === (s(c.companyId) || 'construction'); return CO.passLead ? !!CO.passLead(l, CO.filter()) : CO.ofLead(l) === CO.filter(); },
@@ -176575,6 +176577,8 @@ function createClaim(f){
   if (ex) return mutate(ex.id, function(x){ if (s(f.projectId)) x.projectId = s(f.projectId); ['title', 'insured', 'address', 'carrier', 'claimNumber', 'policyNumber', 'causeOfLoss', 'dateOfLoss', 'tpa'].forEach(function(k){ if (s(f[k]) && !s(x[k])) x[k] = s(f[k]); }); if (f.adjuster && !s((x.adjuster || {}).name)) x.adjuster = f.adjuster; }).then(function(x){ if (x.projectId) flagJob(x.projectId); return x; });
   var c = newClaim(f), fid = window._gcInsAuto && !(s(f.projectId) && claimForProject(f.projectId)) ? window._gcInsAuto.idFor(f) : '';
   if (fid && !CL.map[fid]) c.id = fid; if (s(f.leadId)) c.leadId = s(f.leadId); if (s(f.tpa)) c.tpa = s(f.tpa);
+  /* patch CLAIMWAY: a claim made on a job takes what the job and its lead already have; only empty fields */
+  try { var jb = c.projectId && window._gcInsAuto && window._gcInsAuto.fromJob(c.projectId); if (jb) { ['title', 'insured', 'address', 'carrier', 'claimNumber', 'policyNumber', 'tpa', 'causeOfLoss', 'dateOfLoss', 'deductible', 'leadId', 'pm'].forEach(function(k){ if (!(k === 'deductible' ? num(c[k]) : s(c[k])) && jb[k]) c[k] = jb[k]; }); if (!s(f.program) && s(jb.tpa)) c.program = jb.program; if (!s((c.adjuster || {}).name) && !s((c.adjuster || {}).email)) c.adjuster = jb.adjuster; } } catch (e) {}
   return saveClaim(c).then(function(){
     if (c.projectId) { try { if (typeof window._gcSetInsuranceJob === 'function' && !(proj(c.projectId) || {}).isInsurance) window._gcSetInsuranceJob(c.projectId, true); } catch (e) {} }
     return c;
@@ -213532,7 +213536,7 @@ function canMoney(){
 
 /* ══ STAGES: 12 stages, each tied to one of patch BB's 10 phases ══════════════════════════════════ */
 var STAGES = [
-  { k: 'fnol', l: 'New loss / FNOL', ph: 'New loss', days: 1, todo: 'Call the insured and set the inspection' },
+  { k: 'fnol', l: 'New loss / FNOL', ph: 'New loss', days: 1, todo: 'Call the customer and set the appointment' },
   { k: 'insp', l: 'Inspection scheduled', ph: 'Inspection', days: 2, todo: 'Inspect: photos, measurements, cause of loss, signed work authorization' },
   { k: 'mit', l: 'Mitigation', ph: 'Inspection', days: 1, todo: 'Mitigation: moisture readings and the equipment log today' },
   { k: 'est', l: 'Estimate submitted', ph: 'Submitted to carrier', days: 3, todo: 'Make sure the adjuster has the estimate and photos' },
@@ -214343,7 +214347,7 @@ function rowOf(c){
   var adj = I().adjOf(c);
   return { tpa: I().tpaName(c) || 'No TPA', lead: I().isLeadClaim(c), auto: s(c.auto), /* patch CLAIMAUTO */ id: c.id, claim: c, pid: s(c.projectId), customer: s(c.insured || p.client), job: jobLabel(p, c), title: I().claimTitle(c), loss: C4().lossOf(c), lossDate: ymd(c.dateOfLoss), stage: k, stageL: stageLabel(k),
     days: C4().daysInStage(c), claimNo: s(c.claimNumber), carrier: s(c.carrier), adjuster: adj.name, pm: I().pmOf(c), rcv: L.rcv, acv: L.acv, collected: L.paidToDate, owed: r2(L.carrierOwes + L.ownerOwes),
-    next: n[0] ? n[0].text : (st.todo || ''), nextDue: n[0] && n[0].prio === 'high' ? today() : due, docs: Dd.total ? Math.round(Dd.done / Dd.total * 100) : 0, contact: lastContact(c), needs: n.length || (c.auto ? 1 : 0) /* patch CLAIMAUTO */,
+    next: n[0] ? n[0].text : ((k === 'fnol' && W._gcClaimWay && W._gcClaimWay.rowNext(c)) || st.todo || ''), /* patch CLAIMWAY */ nextDue: n[0] && n[0].prio === 'high' ? today() : due, docs: Dd.total ? Math.round(Dd.done / Dd.total * 100) : 0, contact: lastContact(c), needs: n.length || (c.auto ? 1 : 0) /* patch CLAIMAUTO */,
     mit: I().isMit(c) && arr(c.equipment).some(function(e){ return e && !e.deleted && !e.removedAt; }), dep: L.depOutstanding, closedAt: k === 'closed' ? (I().stageSince(c) || '') : '' };
 }
 function rowNoClaim(p){

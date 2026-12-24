@@ -93,6 +93,8 @@ W._gcInsAuto = {
   /* the saved copy of an automatic claim (a person changed it) */
   real: function(c, by){ var o = JSON.parse(JSON.stringify(c)), t = new Date().toISOString(); delete o.auto; o.savedFrom = c.auto; o.savedBy = s(by); o.savedAt = t; return o; },
   idFor: function(f){ f = f || {}; return s(f.projectId) ? 'CLM-J-' + s(f.projectId).replace(/[|<>"'\s]/g, '_') : s(f.leadId) ? 'CLM-L-' + s(f.leadId).replace(/[|<>"'\s]/g, '_') : ''; },
+  /* patch CLAIMWAY: what the job and its lead already say, for a claim somebody (or a step) makes on that job: nothing is typed twice */
+  fromJob: function(pid){ var p = projects().filter(function(x){ return x && s(x.id) === s(pid); })[0]; if (!p) return null; var l = leadIdsOf(p).map(leadOf).filter(Boolean)[0] || null; return make('job', p, l); },
   jobOfLead: function(id){ id = s(id); if (!id) return ''; var P = projects(), L = leads(); if (!C || C.P !== P || C.L !== L) { for (var i = 0; i < P.length; i++) if (P[i] && P[i].deleted !== true && leadIdsOf(P[i]).indexOf(id) >= 0) return s(P[i].id); var l = leadOf(id), pid = s(l && (l.projectId || l.convertedTo || l.jobId)); return pid && P.some(function(p){ return p && s(p.id) === pid && p.deleted !== true; }) ? pid : ''; } return C.jobOf[id] || ''; },
   leadOf: leadOf, isLead: isLead, isJob: isJob, openLead: openLead, coveredJob: function(pid){ return last().covered[s(pid)] || ''; }, claimOfLead: function(id){ return last().onClaim[s(id)] || ''; } /* its claim # or address is on a claim we have */, tpa: tpa,
   passLead: function(c, CO){ var l = leadOf(c.leadId); if (!l) return CO.filter() === (s(c.companyId) || 'construction'); return CO.passLead ? !!CO.passLead(l, CO.filter()) : CO.ofLead(l) === CO.filter(); },

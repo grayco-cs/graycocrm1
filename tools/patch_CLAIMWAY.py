@@ -98,6 +98,14 @@ once("""  ins:    ['msgs', 'appr', 'addjob', 'receipt', 'todo', 'search'],""", "
 once("""['ra-claims', '🛡', 'Claims'], ['ra-leads', '📥', 'Leads'], ['photos', '📸', 'Photos'], ['more', '☰', 'More']],
 """, """['ra-claims', '🛡', 'Claims'], ['jobs', '◫', 'My Jobs'], ['photos', '📸', 'Photos'], ['more', '☰', 'More']],   /* patch CLAIMWAY */
 """, 'the bar')
+once("""  jobOfLead: function(id){ id = s(id); if (!id) return ''; var P = projects()""", """  /* patch CLAIMWAY: what the job and its lead already say, for a claim somebody (or a step) makes on that job: nothing is typed twice */
+  fromJob: function(pid){ var p = projects().filter(function(x){ return x && s(x.id) === s(pid); })[0]; if (!p) return null; var l = leadIdsOf(p).map(leadOf).filter(Boolean)[0] || null; return make('job', p, l); },
+  jobOfLead: function(id){ id = s(id); if (!id) return ''; var P = projects()""", 'what the job and its lead say')
+once("""  if (fid && !CL.map[fid]) c.id = fid; if (s(f.leadId)) c.leadId = s(f.leadId); if (s(f.tpa)) c.tpa = s(f.tpa);""", """  if (fid && !CL.map[fid]) c.id = fid; if (s(f.leadId)) c.leadId = s(f.leadId); if (s(f.tpa)) c.tpa = s(f.tpa);
+  /* patch CLAIMWAY: a claim made on a job takes what the job and its lead already have; only empty fields */
+  try { var jb = c.projectId && window._gcInsAuto && window._gcInsAuto.fromJob(c.projectId); if (jb) { ['title', 'insured', 'address', 'carrier', 'claimNumber', 'policyNumber', 'tpa', 'causeOfLoss', 'dateOfLoss', 'deductible', 'leadId', 'pm'].forEach(function(k){ if (!(k === 'deductible' ? num(c[k]) : s(c[k])) && jb[k]) c[k] = jb[k]; }); if (!s(f.program) && s(jb.tpa)) c.program = jb.program; if (!s((c.adjuster || {}).name) && !s((c.adjuster || {}).email)) c.adjuster = jb.adjuster; } } catch (e) {}""", 'a claim made on a job is filled in')
+once("""todo: 'Call the insured and set the inspection' },""", """todo: 'Call the customer and set the appointment' },""", 'the same words everywhere')
+once("""    next: n[0] ? n[0].text : (st.todo || ''), nextDue""", """    next: n[0] ? n[0].text : ((k === 'fnol' && W._gcClaimWay && W._gcClaimWay.rowNext(c)) || st.todo || ''), /* patch CLAIMWAY */ nextDue""", 'the list says the same next step')
 once("""<script src="claimsteps-ui.js" defer></script>""", """<script src="claimsteps-ui.js" defer></script><script src="claimway-ui.js" defer></script>""", 'the script tag')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t)
 print('CLAIMWAY patched (%d)' % n if n else 'CLAIMWAY already patched')
