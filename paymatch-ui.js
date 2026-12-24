@@ -51,7 +51,7 @@ function draw(id, c){
   else {
     h += ch.map(function(x, i){ var part = (parseFloat(p.amount) || 0) < (parseFloat(x.balance) || 0) - 0.005;
       return '<button type="button" class="ch" data-pmx-pick="' + esc(x.invoiceId) + '"><b><span class="n">' + (i + 1) + '</span>' + esc(x.label) + '</b><span>Open balance ' + esc(money(x.balance)) + (part ? ' — a part payment: the balance goes down to ' + esc(money((parseFloat(x.balance) || 0) - (parseFloat(p.amount) || 0))) : ' — this pays it') + '</span>' + (x.why ? '<span>Matched on: ' + esc(x.why) + '</span>' : '') + '</button>'; }).join('')
-      + '<button type="button" class="ch none" data-pmx-pick="none"><b>None of these</b><span>' + (c.payment && c.payment.pid ? 'The CRM makes its own invoice for it on this job, already paid.' : 'Nothing is recorded — the office records it by hand.') + '</span></button><div class="msg" data-pmx-msg="1"></div>';
+      + '<button type="button" class="ch none" data-pmx-pick="none"><b>None of these</b><span>' + (c.payment && c.payment.pid ? 'The CRM records it on this job: its own paid invoice, or the last paid one when the contract is all billed.' : 'Nothing is recorded — the office records it by hand.') + '</span></button><div class="msg" data-pmx-msg="1"></div>';
   }
   var o = sheet(h);
   Array.prototype.forEach.call(o.querySelectorAll('[data-pmx-pick]'), function(b){ b.onclick = function(){ pick(id, b.getAttribute('data-pmx-pick'), o); }; });

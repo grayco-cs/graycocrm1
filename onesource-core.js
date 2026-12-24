@@ -194,6 +194,14 @@ function projById(D, pid){ return D.projects.filter(function(p){ return s(p.id) 
 function contractOf(p){ return money(num(p.contractAmount) || num(p.contract) || num(p.contractAmt)); }
 function coApproved(c){ return /approv|sign|accept/.test(low(c.status)) && !/unsign|pending|declin|reject/.test(low(c.status)); }
 function coAmount(c){ return money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))); }
+/* patch ACCTANS: what the customer agreed to pay on a job = the contract + the approved change orders (0 = the contract amount is not known);
+   waiting = change orders nobody approved yet (never counted) */
+function contractWith(p, cos){
+  var base = contractOf(p), seen = {}, ok = 0, wait = 0;
+  arr(cos).forEach(function(c){ var id = s(c.id), st = low(c.status), a = coAmount(c); if (pidOf(c) !== s(p.id) || (id && seen[id]) || c.deleted === true || c.archived === true || c._filed || /declin|reject|void|cancel|archiv|draft|deleted/.test(st)) return; if (id) seen[id] = 1;
+    if (coApproved(c) && !/unapprov|await|wait|need|review|for approval|not /.test(st)) ok += a; else wait += a; });
+  return { total: base > 0 ? money(base + ok) : 0, waiting: money(wait) };
+}
 function jobCos(D, p){ return D.cos.filter(function(c){ return pidOf(c) === s(p.id); }); }
 function jobInvs(D, p){ return D.invs.filter(function(r){ return !isSubBill(r) && invOfJob(r, p); }); }
 function custInvs(D, p){ return D.invs.filter(function(r){ return invOfJob(r, p) && isCustomerInvoice(r); }); }
@@ -481,5 +489,5 @@ function checkAll(data, opts){
 }
 
 return { STAGES: STAGES, CO_IDS: CO_IDS, inv: inv, norm: N, folderRows: folderRows, folderCount: folderCount, jobFlags: jobFlags, companyFlags: companyFlags, checkAll: checkAll,
-  contractOf: contractOf, impliedStage: impliedStage, addrKey: addrKey, _u: { usd: usd, ymd: ymd, money: money, h32: h32 } };
+  contractOf: contractOf, contractWith: contractWith, impliedStage: impliedStage, addrKey: addrKey, _u: { usd: usd, ymd: ymd, money: money, h32: h32 } };
 });
