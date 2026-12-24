@@ -341,6 +341,10 @@ console.log('8c · the check counts the copy of a list that counts: the newer of
   wipe(); pieces(ids(112), 2); devs(112); r = await see(); ok(is(r, false, ''), 'only pieces, no one row: nothing is missing', r);
   wipe(); pieces(ids(100), 90); row(JSON.stringify(ids(112)), 2); devs(112); r = await see(); ok(is(r, false, ''), 'the newer one row kept as text, 112: nothing is missing', r);
   row(JSON.stringify(ids(90)), 2); r = await see(); ok(is(r, true, both(90, 112)), '… kept as text, 90: missing', r);
+  /* found by a second tester: two ways a real loss stayed quiet */
+  const mk = (l, h) => { const o = {}; l.forEach(x => two.forEach(k => { o[k + ':' + x.id] = iso(h); })); KV.gc_kv.set('gc_tombstones', { value: o, updated_at: 'tc' + (++SEQ) }); };
+  wipe(); devs(120); row(ids(115, 5), 2); mk(ids(8, 5), 1); r = await see(); ok(is(r, true, both(107, 112)), '8 deleted after the reports still lie in the cloud\'s list, 5 others are truly gone: missing', r);
+  wipe(); devs(120); row(ids(110).concat(ids(10)), 2); r = await see(); ok(is(r, true, both(110, 120)), '10 truly gone and 10 others twice in the cloud\'s list: missing', r);
   /* not certain: null and no notice, never a number */
   row('[{"id":"S1"', 2); r = await see(); ok(is(r, null, ''), 'the newer one row is a broken text: cannot be told', r);
   row(null); two.forEach(k => KV.gc_kv.delete(k + '__chunk1')); r = await see(); ok(is(r, null, ''), 'a piece is missing: cannot be told', r);
