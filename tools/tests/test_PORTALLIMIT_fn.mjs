@@ -20,6 +20,10 @@ try {
     MAIL.length = 0; await ad('40 Sample St', '0150', ip(302)); ok('A5 …another job\'s address is not affected', MAIL.length === 1);
     tick(31 * 60e3); MAIL.length = 0; await ad('10 Sample St', '0142', ip(303)); ok('A6 …after half an hour the address works again', MAIL.length === 1); }
 
+  place(); { await ad('10 Sample St', '0142'); looked = 0; const r = await many(60, i => acc({ action: 'addr-code-verify', address: '10 Sample St', last4: String(2000 + i), code: '123456' }, ip(i)));
+    ok('A7 60 guesses of the digits at the code step from 60 places: at most 10 looked at, one answer', looked <= 10 && !r.some(x => x.d.session) && new Set(r.map(x => x.st + x.raw)).size === 1, { looked, a: r[0].d });
+    place(); const t = async l => { const a = performance.now(); await acc({ action: 'addr-code-verify', address: '10 Sample St', last4: l, code: '123456' }); return performance.now() - a; }; const [a, b] = [await t('0142'), await t('9999')]; ok('A8 …right and wrong digits take the same time there', a > 2100 && b > 2100 && Math.abs(a - b) < 400, [a, b]); }
+
   say('B. guessing first names on a login with no password of its own');
   world(); { const r = await many(300, i => pw('pat@example.com', 'n' + String.fromCharCode(97 + i % 26) + i, ip(i))); ok('B1 300 wrong names at once, then the right one: no code goes out', !r.some(x => x.d.session) && !(await pw('pat@example.com', 'pat', ip(301))).d.session && MAIL.length === 0, MAIL.length);
     ok('B2 …always the same answer, never "locked"', new Set(r.map(x => x.st + x.d.error)).size === 1, r[0].d);

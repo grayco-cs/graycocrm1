@@ -872,16 +872,8 @@ async function addrSession(data, jobs, ident, app){
    'av:<session id>' in gc_portal_lock; older ones: a "last4 · ok" line in the address log at the very moment they were made). They stay signed in,
    but a password or team change from them needs a sign-in with a code first. The installed app's session keeps the mark. */
 async function addrMark(toks, how){ if (how) await dbPost('gc_portal_lock?on_conflict=id', toks.map(function(x){ return { id: 'av:' + sha(x), fails: how, locked_until: null, updated_at: new Date().toISOString() }; }), 'resolution=merge-duplicates,return=minimal'); }
-async function addrHow(sid){ const r = (await dbGet('gc_portal_lock', 'select=fails&id=' + eq('av:' + sid)))[0]; return r ? Number(r.fails) || 1 : 0; }
-async function addrNeedsCode(sid){
-  let how = await addrHow(sid);
-  if (!how) {
-    const row = (await dbGet('gc_portal_session', 'select=created_at&id=' + eq(sid)))[0], at = row ? Date.parse(row.created_at) : 0, cur = (await dbGet('gc_lead_inbox_kv', 'select=value&key=eq.gc_portal_addr_log'))[0];
-    let l = cur ? cur.value : []; if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = []; } }
-    if (arr(l).some(function(x){ return x.ok === true && x.how === 'last4' && Date.parse(x.at) - at >= -1000 && Date.parse(x.at) - at < 5000; })) how = 1;
-  }
-  if (how === 1) throw Fail(403, 'To keep your project safe, sign in with a 6-digit code first: sign out, then tap "Forgot password?".', { needCode: true });
-}
+const ADM = require('./_lib/addrmark.js'), addrHow = ADM.how;   /* patch ADDRSIGN: one place for the mark; the pages that take a signature ask it too */
+async function addrNeedsCode(sid){ let n; try { n = await ADM.needsCode(sid); } catch (e) { throw Fail(503, 'The portal cannot reach the database just now. Try again in a minute.'); } if (n) throw Fail(403, ADM.SAY, { needCode: true }); }
 const ADDR_TRIES = 5, ADDR_MIN = 30;
 /* patch FIRSTCODE 2: the address + the last 4 digits open nothing by themselves (both can be known to a stranger): they send the same 6-digit
    code to the mobile / e-mail on the job. Right or wrong, the answer is the same — also no half-hidden address: seeing one would tell that both
@@ -929,11 +921,12 @@ async function addrCodeVerify(body, ip){
   const t0 = Date.now(), A = AS(), k = A.key(body.address), bad = Fail(401, 'That code is not right or has run out. Ask for a new one.');
   if (!k) { await padTo(t0); throw bad; }
   if (body.last4 !== undefined) {   /* patch FIRSTCODE 2: the code sent after the address + last 4 digits */
-    const d2 = await crmData(true), hit = await addrHit(d2, k, body.last4), good = hit ? await codeCheck('p:' + hit.phone, body.code, 'signin') : null;
+    /* patch ADDRSIGN: 10 tries per address in 30 minutes here too, and the same pause as addr-signin: the time must not tell whether the 4 digits are right */
+    const go = await slotTake('vt', k.id, 10, ADDR_MIN), d2 = await crmData(true), hit = go ? await addrHit(d2, k, body.last4) : null, good = hit ? await codeCheck('p:' + hit.phone, body.code, 'signin') : null;
     const r2 = good ? await addrSession(d2, hit.jobs, { kind: 'phone', value: hit.phone, key: 'p:' + hit.phone }, body.app) : null;
-    await addrLog({ ok: !!r2, how: 'last4 + code', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: r2 ? 'signed in' : 'wrong or old code' });
-    if (!r2) { await padTo(t0); throw bad; }
-    return r2;
+    await addrLog({ ok: !!r2, how: 'last4 + code', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: r2 ? 'signed in' : !go ? 'too many tries for this address' : 'wrong or old code' });
+    if (!r2) { await padTo(t0, 1500); throw bad; }
+    await slotFree([go]); return r2;
   }
   const row = await codeCheck('a:' + k.id, body.code, 'signin');
   const data = row ? await crmData(true) : null, jobs = row ? A.jobsAt(liveProjects(data), k) : [], c = row ? A.contactOf(jobs, data.customers) : {};
@@ -3154,7 +3147,7 @@ async function teamMemberBySession(sess, kind){
 }
 async function loginOthers(p, tKeys, keys){
   const TM = TEAM(), out = TM.members(await TM.ofCompany(tKeys)).filter(TM.active).map(function(m){ return { kind: 'team', id: s(m.id), name: s(m.name), email: low(m.email), phone: s(m.phone), at: s(m.restoredAt || m.addedAt), by: s(m.addedBy && (m.addedBy.name || m.addedBy.email)) }; });
-  (await SUL().grantedOn(suDeps(), s(p.id))).forEach(function(x){ if (!(x.keys || []).every(function(k){ return keys.indexOf(k) > -1; })) out.push({ kind: 'signup', id: x.id, name: x.name, email: x.email, phone: x.phone, at: x.at, by: x.by }); });
+  (await SUL().grantedOn(suDeps(), s(p.id))).forEach(function(x){ if (!((x.keys || []).length && x.keys.every(function(k){ return keys.indexOf(k) > -1; }))) out.push({ kind: 'signup', id: x.id, name: x.name, email: x.email, phone: x.phone, at: x.at, by: x.by }); });
   return out.sort(function(a, b){ return b.at.localeCompare(a.at); });
 }
 async function teamRevoke(m){

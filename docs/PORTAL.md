@@ -82,7 +82,7 @@ Tries are counted first, by the database (`slotTake` in portal-access.js, rows i
 - 6-digit codes: 5 tries per code, 5 codes an hour per login or address.
 At the limit the customer still gets in with their own link or with "Forgot password?".
 "Sign in with your job address" keeps its two fields and then sends the 6-digit code to the e-mail or mobile on the job (patch FIRSTCODE 2). The page looks the same whether the address and digits were right or not. The device then stays signed in.
-Sign-ins from before that (address + last 4 only) stay signed in, but a password or team change from them asks for a sign-in with a code first.
+Sign-ins from before that (address + last 4 only) stay signed in, but a password change, a team change and a signature (contract, change order, waiver, selections, walkthrough, care plan) from them ask for a sign-in with a code first (`_lib/addrmark.js`). There is no saved card in the portal; paying opens the card company's own page.
 Owners see "Who else can open this job" on the job's Subs & portal sheet, with End for each: resetting the customer's login does not end the sign-ins of people added to the household / team.
 
 ## GrayCo Care (maintenance plans) in the portal
