@@ -210,6 +210,20 @@ async function copies(now){
   }
   return out;
 }
+/* "subs" in the same answer: the last nightly finding for Subs / Vendors, is it explained by delete marks (a merge, an archive, a delete leaves one) and did the CRM merge
+   duplicates by itself in those days (it does on an office load: gc_sub_merges auto)? Yes / no only. null = could not be looked at. Comes out together with "copies". */
+async function subsWhy(st, now){
+  const out = {}; const fl = arr(obj(st).flags).filter(f => f && Date.parse(f.at) > now - 14 * DAY);
+  const one = async key => { const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?select=value&key=eq.' + key, { headers: H(), signal: AbortSignal.timeout(COPY_MS) }); if (!r || !r.ok) throw new Error('read'); const row = arr(await r.json())[0]; let v = row && row.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return obj(v); };
+  const when = v => typeof v === 'number' ? v : Date.parse(s(v)); let T = null, M = null; try { T = await one('gc_tombstones'); } catch (e) {} try { M = obj((await one('gc_sub_merges')).merges); } catch (e) {}
+  ['subs', 'vendors'].forEach(k => {
+    const f = fl.filter(x => s(x.key) === k).slice(-1)[0]; if (!f) { out[k] = { gap: false }; return; }
+    const to = Date.parse(f.at) + 6e5, from = Date.parse(f.at) - 3 * DAY, inside = t => t > from && t <= to;   /* the check compares reports up to three days old */
+    const marks = T && Object.keys(T).filter(x => x.indexOf(k + ':') === 0 && inside(when(T[x]))).length, ms = M && Object.keys(M).map(x => obj(M[x])).filter(x => !x.undone && inside(Date.parse(s(x.at))));
+    out[k] = { gap: true, marksExplainIt: marks == null ? null : marks >= (+f.have || 0) - (+f.cloud || 0), crmMergedByItself: ms && ms.some(x => x.auto === true), mergedOrArchivedByHand: ms && ms.some(x => x.auto !== true) };
+  });
+  return out;
+}
 const DIG = new Map(); let DCACHE = null, COPYC = null;
 async function digest(event, headers, now){
   const h = event.headers || {}, ip = s(h['x-nf-client-connection-ip'] || s(h['x-forwarded-for']).split(',')[0] || 'unknown').trim().slice(0, 64), k = hash('lsd|' + ip).slice(0, 16);
@@ -222,9 +236,9 @@ async function digest(event, headers, now){
     const devices = (await kvList(PRE_DEV, new Date(now - 14 * DAY).toISOString())).map(x => x.value).filter(x => x && x.status && x.status.n > 0).map(x => {
       const c = C.cleanStatus(x.status) || {}, r = {}; Object.keys(obj(c.reasons)).forEach(w => { r[w] = { n: +c.reasons[w].n || 0, since: s(c.reasons[w].since) }; });
       return { d: hash('lsd|' + s(x.dk)).slice(0, 8), role: s(c.role), kind: s(c.kind), build: s(x.build), n: +c.n || 0, reasons: r, since: s(x.since), at: s(x.at) }; });
-    if (!COPYC || now - COPYC.at >= 60e3) COPYC = { at: now, p: copies(now).catch(() => null) };   /* also when it failed, also when two ask at once: once a minute at most */
-    const cp = await COPYC.p;
-    DCACHE = { at: now, body: { ok: true, copies: cp, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), checkedAt: s(st.checkedAt) } };
+    if (!COPYC || now - COPYC.at >= 60e3) COPYC = { at: now, p: copies(now).catch(() => null), w: subsWhy(st, now).catch(() => null) };   /* also when it failed, also when two ask at once: once a minute at most */
+    const cp = await COPYC.p, sw = await COPYC.w;
+    DCACHE = { at: now, body: { ok: true, copies: cp, subs: sw, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), checkedAt: s(st.checkedAt) } };
   }
   return J(Object.assign({}, plain, { 'Cache-Control': 'public, max-age=300' }), 200, DCACHE.body);
 }

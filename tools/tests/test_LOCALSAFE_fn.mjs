@@ -309,7 +309,7 @@ console.log('8 · subs that were merged, archived or deleted on purpose are not 
   let c3 = await call('POST', { op: 'restored', check: true, ask: a3.id, key: 'vendors', rid: 'S3' }, { tok: 'tok-admin' }); ok(c3.status === 200 && c3.j.ok && JSON.stringify(KV.gc_kv.get('gc_tombstones').value) === st0 && !KV.gc_admin_kv.get('gc_ls_state').value.asks.find(x => x.id === a3.id).done, 'asking first changes nothing', c3);
   c3 = await call('POST', { op: 'restored', ask: a3.id, key: 'vendors', rid: 'S3' }, { tok: 'tok-admin' }); ok(c3.status === 200 && !('vendors:S3' in KV.gc_kv.get('gc_tombstones').value), 'a record somebody deleted can still be brought back by an admin', c3);
   const pmx = await call('POST', { op: 'restored', check: true, ask: a0.id, key: 'vendors', rid: 'S0' }, { tok: 'tok-pm' }); ok(pmx.status === 403 && !/Sample Roofing/.test(JSON.stringify(pmx.j)), 'nobody but an admin learns whom a sub was merged into', pmx);
-  g = await call('GET', null, { q: { digest: '1' } }); ok(!/Sample|merged|mark/.test(JSON.stringify(g.j)), 'the open answer says nothing of it', g.j); NOW = N0;
+  g = await call('GET', null, { q: { digest: '1' } }); ok(!/Sample|"into"|"mark"|"S\d/.test(JSON.stringify(g.j)), 'the open answer names nobody and no record', g.j); NOW = N0;
 }
 
 console.log('9 · the nightly cross-check (server schedule)');
