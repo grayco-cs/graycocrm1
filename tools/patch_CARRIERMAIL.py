@@ -16,7 +16,7 @@ once("""/* the 🛡 badge (React element) next to a job's name */
 function claimRole(){
   try { if (window._gcNoCustMoney && window._gcNoCustMoney()) return ''; } catch (e) { return ''; }
   if (!window._gcRP || !window._gcRP.role) return 'all';   /* the preview of this block on its own */
-  var r = s(window._gcRP.role()); if (/admin|owner|office|book|account|insurance|mitigation|environmental/i.test(r)) return 'all';
+  var r = s(window._gcRP.role()); if (/admin|owner|office|book|account|insurance|mitigation|environmental/i.test(r) && !/tech|field|crew/i.test(r)) return 'all';
   try { if (window._gcIsOfficeFull && window._gcIsOfficeFull()) return 'all'; } catch (e) {}
   try { if (window._gcLeadRoles && window._gcLeadRoles.mine({ isInsurance: true })) return 'all'; } catch (e) {}   /* holds the insurance seat of the team roles */
   return /project\\s*manager|\\bpm\\b/i.test(r) ? 'pm' : '';
@@ -44,6 +44,7 @@ once("""title: c ? 'Insurance claim · ' + c.phase + (c.claimNumber ?""", """tit
 once("""    var c = cur(), sc = A.S.screen;
     if (A.opts.projectId && !c && sc !== 'new') return projectEmpty();""", """    var c = cur(), sc = A.S.screen, pj = proj(A.opts.projectId || (c && c.projectId)); A.S.work = false;
     if (!mayClaim(c, pj)) return workView(A, c, pj);   /* patch CARRIERMAIL */
+    if (sc === 'mailmatch' && claimRole() !== 'all') sc = A.S.screen = 'board';   /* mail nobody has put on a claim yet may be about anybody's claim */
     if (A.opts.projectId && !c && sc !== 'new') return projectEmpty();""", 'the screen')
 once("""  if (c && liveEstimates(c).length) { var b2 = b.cloneNode(false);""", """  if (c && liveEstimates(c).length && mayClaim(c, p)) { var b2 = b.cloneNode(false);""", 'the compare button on the phone')
 once("""(nNew ? '<button class="gcbb-big pri" data-a="photosend">""", """(nNew && !A.S.work ? '<button class="gcbb-big pri" data-a="photosend">""", 'photos to the carrier')
@@ -63,5 +64,7 @@ once("""    var role = effRole(n), l = ux()[role];
     if (typeof W._gcClaimRole === 'function' && W._gcClaimRole() === '') return false;   /* patch CARRIERMAIL: no Insurance tab without a claim to show */
 """, 'the tab in the menu')
 once("""      return order.map(function(id){ return by[id]; }).filter(Boolean);   /* exactly the profile's tabs, in its order */""", """      return order.filter(function(id){ return id !== 'insurance' || typeof W._gcClaimRole !== 'function' || !!W._gcClaimRole(); }).map(function(id){ return by[id]; }).filter(Boolean);   /* exactly the profile's tabs, in its order; patch CARRIERMAIL: no Insurance tab without a claim to show */""", 'the tailored menu')
+once("""function toMatch(){ return inboxItems()""", """function toMatch(){ if (claimRole() !== 'all') return [];   /* patch CARRIERMAIL */ return inboxItems()""", 'the mail to match')
+once("""g.claim.deleted !== true && (!mine || g.can); })""", """g.claim.deleted !== true && (!mine || g.can) && (g.can || mayClaim(g.claim, proj(g.claim.projectId))); })""", 'the approvals of other claims')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t); print('CARRIERMAIL: patched (%d)' % n)
 else: print('CARRIERMAIL: already patched')

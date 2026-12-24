@@ -176688,7 +176688,7 @@ function denyGroup(refId, why){
 function approvalsList(mine){
   var by = {}, order = [];
   outbox().filter(function(x){ return x.status === 'approval'; }).forEach(function(x){ var k = s(x.refId); if (!by[k]) { by[k] = { refId: k, items: [], claimId: x.claimId, kind: x.kind, text: x.text, needs: x.needs, approvals: x.approvals || {}, createdAt: x.createdAt, by: x.by, what: x.what, to: x.to }; order.push(k); } by[k].items.push(x); });
-  return order.map(function(k){ var g = by[k], c = CL.map[g.claimId]; g.claim = c; g.can = !!c && c.deleted !== true && canApprove(g.items[0], c); g.step = nextStepFor(g.items[0]); return g; }).filter(function(g){ return g.claim && g.claim.deleted !== true && (!mine || g.can); }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; });
+  return order.map(function(k){ var g = by[k], c = CL.map[g.claimId]; g.claim = c; g.can = !!c && c.deleted !== true && canApprove(g.items[0], c); g.step = nextStepFor(g.items[0]); return g; }).filter(function(g){ return g.claim && g.claim.deleted !== true && (!mine || g.can) && (g.can || mayClaim(g.claim, proj(g.claim.projectId))); }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; });
 }
 function gtoast(msg){ try { if (DEMO && !document.body) return; var b = document.getElementById('gcbb-busy'); if (!b) { b = document.createElement('div'); b.id = 'gcbb-busy'; b.className = 'gcbb-busy'; b.setAttribute('role', 'status'); document.body.appendChild(b); } b.textContent = msg; later(function(){ if (b.textContent === msg) b.remove(); }, 3200); } catch (e) {} }
 /* what the server needs to send one item: the claim's identifiers + the event itself */
@@ -177129,7 +177129,7 @@ function autoFillFrom(c, est){
    id, so two computers doing it at once make the same records (merged, never doubled). */
 var K_INBOX = 'gc_claim_inbox', IB = Synced(K_INBOX, 'list');
 function inboxItems(){ return IB.all().filter(function(x){ return x && x.deleted !== true; }); }
-function toMatch(){ return inboxItems().filter(function(x){ return (x.status === 'to-match' || x.status === 'loading') && !MAIL_LET[x.id]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); }
+function toMatch(){ if (claimRole() !== 'all') return [];   /* patch CARRIERMAIL */ return inboxItems().filter(function(x){ return (x.status === 'to-match' || x.status === 'loading') && !MAIL_LET[x.id]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); }
 function markInbox(x, patch){ return IB.put(Object.assign({}, IB.map[x.id] || x, patch), true).then(function(){ emit(); }); }
 var MAIL_LET = {};   /* patch CLAIMSMAIL: let in or put away on this computer a moment ago; the server's copy follows */
 function mailAdmin(){ try { if (window.__GC_AUTH__ && window.__GC_AUTH__.isAdmin && window.__GC_AUTH__.isAdmin()) return true; } catch (e) {} return isOwnerUser(); }
@@ -177687,6 +177687,7 @@ function App(root, opts){
   function view(){
     var c = cur(), sc = A.S.screen, pj = proj(A.opts.projectId || (c && c.projectId)); A.S.work = false;
     if (!mayClaim(c, pj)) return workView(A, c, pj);   /* patch CARRIERMAIL */
+    if (sc === 'mailmatch' && claimRole() !== 'all') sc = A.S.screen = 'board';   /* mail nobody has put on a claim yet may be about anybody's claim */
     if (A.opts.projectId && !c && sc !== 'new') return projectEmpty();
     if (sc === 'claim' && !c) sc = A.S.screen = 'board';
     if (sc === 'claim' && A.S.easy && c) return EXT_VIEW.easy(A, c);
@@ -178804,7 +178805,7 @@ window._gcInsAllowed = function(yi, n){
 function claimRole(){
   try { if (window._gcNoCustMoney && window._gcNoCustMoney()) return ''; } catch (e) { return ''; }
   if (!window._gcRP || !window._gcRP.role) return 'all';   /* the preview of this block on its own */
-  var r = s(window._gcRP.role()); if (/admin|owner|office|book|account|insurance|mitigation|environmental/i.test(r)) return 'all';
+  var r = s(window._gcRP.role()); if (/admin|owner|office|book|account|insurance|mitigation|environmental/i.test(r) && !/tech|field|crew/i.test(r)) return 'all';
   try { if (window._gcIsOfficeFull && window._gcIsOfficeFull()) return 'all'; } catch (e) {}
   try { if (window._gcLeadRoles && window._gcLeadRoles.mine({ isInsurance: true })) return 'all'; } catch (e) {}   /* holds the insurance seat of the team roles */
   return /project\s*manager|\bpm\b/i.test(r) ? 'pm' : '';
