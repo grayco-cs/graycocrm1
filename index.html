@@ -12610,7 +12610,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.612-2026-12-24-r317 -->
+<!-- GrayCo CRM Build: 33.613-2026-12-24-r318 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13599,7 +13599,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.612-2026-12-24-r317");
+  console.log("[GC] Build 33.613-2026-12-24-r318");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13647,7 +13647,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.612-2026-12-24-r317"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.613-2026-12-24-r318"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -176615,6 +176615,7 @@ function payloadFor(it){
       emailTo: s(it.to) || arr(c.recipients).join(',') || s((links.email || {}).to) || s((settings().programs.email || {}).to) || [s((c.adjuster || {}).email), s((c.deskAdjuster || {}).email)].filter(Boolean).join(','), adjusterEmail: s((c.adjuster || {}).email) } };
 }
 var DEVICE = (function(){ try { var d = localStorage.getItem('gcbb_device'); if (!d) { d = uid('dev'); localStorage.setItem('gcbb_device', d); } return d; } catch (e) { return uid('dev'); } })();
+var OB_NOTYOU = {};   /* patch CLAIMSEND: the items the server said this person may not send; somebody who may sends them */
 var obBusy = false, obT = null, SENDER = null;  /* SENDER: tests / preview replace the network call */
 function kickOutbox(ms){ if (obT) clearTimeout(obT); obT = later(runOutbox, ms == null ? 0 : ms); }
 function backoff(tries){ return Math.min(30 * 60e3, 15e3 * Math.pow(2, Math.max(0, tries - 1))); }
@@ -176625,7 +176626,7 @@ function runOutbox(){
   var now = Date.now();
   var due = outbox().filter(function(x){
     if (x.status === 'sent' || x.status === 'needs-access' || x.status === 'off' || x.status === 'approval' || x.status === 'denied') return false;   /* never before approval */
-    if (sentLastHour(x.claimId) >= 40) return false;                                  /* rate limit per claim */
+    if (OB_NOTYOU[x.id] || sentLastHour(x.claimId) >= 40) return false;                                  /* rate limit per claim */
     if (x.status === 'sending' && x.lock && x.lock.by !== DEVICE && now - Date.parse(x.lock.at) < 120e3) return false;   /* another device is on it */
     return (num(x.nextAt) || 0) <= now && num(x.tries) < 8;
   }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? -1 : 1; }).slice(0, 10);
@@ -176639,6 +176640,7 @@ function sendOne(it0){
   var go = SENDER ? Promise.resolve().then(function(){ return SENDER(payloadFor(it)); }) : fnPost(FN_INT, { action: 'send', item: payloadFor(it) });
   return go.then(function(j){
     var x = Object.assign({}, OB.map[it.id] || it); delete x.lock;
+    if (j && (j.notYou || j.wait)) { if (j.notYou) OB_NOTYOU[x.id] = 1; x.status = 'failed'; x.lastError = s(j.error); x.lastTry = nowIso(); x.nextAt = j.wait ? Date.now() + num(j.wait) : 0; return OB.put(x, true); }   /* patch CLAIMSEND: not a failed try */
     x.tries = num(x.tries) + 1; x.lastTry = nowIso();
     if (j && j.ok) { x.status = 'sent'; x.sentAt = nowIso(); x.remoteId = s(j.remoteId || j.id); x.lastError = ''; x.duplicate = !!j.duplicate; }
     else if (j && j.needsAccess) { x.status = 'needs-access'; x.lastError = s(j.error) || 'needs API access'; }
@@ -176652,7 +176654,7 @@ function sendOne(it0){
 }
 function sentLastHour(cid){ var t = Date.now() - 36e5; return outbox().filter(function(x){ return x.claimId === cid && x.status === 'sent' && Date.parse(x.sentAt) > t; }).length; }
 function retry(ids){
-  arr(ids).forEach(function(id){ var x = OB.map[id]; if (!x || x.status === 'sent' || x.status === 'approval' || x.status === 'denied') return; OB.put(Object.assign({}, x, { status: 'queued', nextAt: 0, tries: x.status === 'needs-access' ? num(x.tries) : 0, lastError: x.lastError }), true); });
+  arr(ids).forEach(function(id){ var x = OB.map[id]; if (!x || x.status === 'sent' || x.status === 'approval' || x.status === 'denied') return; delete OB_NOTYOU[id]; OB.put(Object.assign({}, x, { status: 'queued', nextAt: 0, tries: x.status === 'needs-access' ? num(x.tries) : 0, lastError: x.lastError }), true); });
   emit(); return runOutbox();
 }
 function outboxBadge(list){
