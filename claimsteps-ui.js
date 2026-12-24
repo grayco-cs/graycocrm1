@@ -36,15 +36,16 @@ function facts(c){
   try { wet = !!G().mit.isMit(c) && (/water|mold|flood|sewage|pipe|leak/i.test(s(c.causeOfLoss) + ' ' + s(c.jobType)) || c.scope === 'mitigation' || c.scope === 'both' || live(c.moisture).length > 0); } catch (e) {}
   if (wet) try { D1 = P2.dryingState(c, dayKey()); } catch (e) {}
   var sla = {}; try { P2.slas(c, st).forEach(function(x){ if (!x.done) sla[x.k] = { at: x.due, late: !!x.overdue, left: x.leftMs }; }); } catch (e) {}
-  var sup = live(c.supplements).filter(function(x){ return /sent|prepared/i.test(s(x.status)); }).pop(), cmp = null; try { cmp = X.latestCompare(c); } catch (e) {}
+  var co = c.closeout || {}, cs = null; try { cs = W._gcInsCloseout.state(c.id); } catch (e) {}   /* the last supplement check comes before the final invoice; a supplement asked for there goes with it and does not hold it up */
+  var sup = live(c.supplements).filter(function(x){ return /sent|prepared/i.test(s(x.status)) && s(x.id) !== s((co.supp || {}).suppId); }).pop(), cmp = null; try { cmp = X.latestCompare(c); } catch (e) {}
   var phots = ph.concat(req).map(function(r){ return s(r.at || r.addedAt); }).filter(Boolean).sort();
   return { phase: s(c.phase) || 'New loss', createdAt: s(c.createdAt), insured: s(c.insured) || s(p.client), address: s(c.address) || s(p.address), carrier: s(c.carrier), claimNumber: s(c.claimNumber), phone: s(c.phone) || s(p.phone) || s(p.clientPhone), projectId: p.id ? s(p.id) : '',
     contactedAt: s(c.contactedAt), onsiteAt: s(c.onsiteAt), jobType: s(c.jobType), photos: ph.length + req.length + docs.filter(function(d){ return d.kind === 'photos'; }).length, photoAt: phots[0] || '', photosMissing: need,
     authSigned: a.signed, authMade: a.made && a.made.id, authMadeOn: a.made && md(a.made.at), cocSigned: coc.signed, cocMade: coc.made && coc.made.id,
     wet: wet, dryStarted: live(c.moisture).length > 0 || live(c.equipment).length > 0, rooms: live(c.rooms).length, equip: live(c.equipment).length, allDry: !!(D1 && D1.allDry), readToday: live(c.moisture).some(function(x){ return s(x.date || dayKey(x.at)).slice(0, 10) === dayKey(); }), dryDone: !!(D1 && D1.complete), dryDoneAt: s((c.drying || {}).completeAt), drySent: !!(c.drying && (c.drying.sentAt || c.drying.preparedAt)),
     ours: ours.length, oursId: mine && mine.id, oursAt: ours.map(function(e){ return s(e.importedAt || e.createdAt || e.at); }).filter(Boolean).sort()[0] || '', theirs: theirs.length, compared: !!cmp, review: !!c.inboxReview, diffText: c.inboxReview ? s(c.inboxReview.text) : '', sentAt: sent('estimate') || phaseAt(c, 'Submitted to carrier'), sentWait: wait('estimate'), adjEmail: s(X.suppAddress(c)),
-    suppOpen: !!sup, suppOn: sup ? md(sup.sentAt || sup.updatedAt || sup.at) : '', approvedAt: phaseAt(c, 'Approved'), mitOnly: c.scope === 'mitigation', workDoneAt: s(c.workDoneAt), finalAt: sent('final') || sent('invoice'), finalWait: wait('final') || wait('invoice'), depReqAt: s(c.depRequestedAt), hasMoney: !!m.hasEstimate || live(c.payments).length > 0,
-    owes: { carrier: Math.max(0, num(m.carrierOwes) - num(m.depOutstanding)), owner: num(m.ownerOwes), dep: num(m.depOutstanding) }, sla: sla, phaseAt: phaseAt(c), closedAt: phaseAt(c, 'Closed') };
+    suppOpen: !!sup, suppOn: sup ? md(sup.sentAt || sup.updatedAt || sup.at) : '', approvedAt: phaseAt(c, 'Approved'), mitOnly: c.scope === 'mitigation', workDoneAt: s(c.workDoneAt), finalAt: sent('final') || sent('invoice'), finalWait: wait('final') || wait('invoice'), suppCheck: !!cs && !cs.suppDone, depReqAt: s(c.depRequestedAt) || s((co.dep || {}).sentAt) || sent('final'), hasMoney: !!m.hasEstimate || live(c.payments).length > 0,
+    owes: { carrier: Math.max(0, num(m.carrierOwes) - num(m.depOutstanding)), owner: num(m.ownerOwes), dep: Math.min(num(m.depOutstanding), num(m.carrierOwes)) }, sla: sla, phaseAt: phaseAt(c), closedAt: phaseAt(c, 'Closed') };
 }
 function of(c){ var f = facts(c); return Object.assign(K.build(f, c.steps), { f: f }); }
 function whoGets(c, ref){ var l = []; try { arr(G().ext.outboxFor(c.id)).forEach(function(o){ if (o && s(o.refId) === s(ref) && o.program === 'email') l.push(s(G()._test.payloadFor(o).claim.emailTo)); }); } catch (e) {} l = l.filter(Boolean); return l.length ? ' It goes to ' + l.join(', ') + '.' : ''; }
@@ -120,7 +121,7 @@ function todayHtml(A){
 }
 
 /* ══ ACTIONS ═════════════════════════════════════════════════════════════════════════════════════ */
-var GO = { form: ['overview', ''], type: ['rooms', 'type'], photos: ['photos', 'photos'], rooms: ['rooms', 'rooms'], drying: ['drying', 'drying'], papers: ['papers', 'papers'], est: ['xa4', 'upload'], people: ['ct4', ''], money: ['mn4', 'money'] };
+var GO = { form: ['overview', ''], type: ['rooms', 'type'], photos: ['photos', 'photos'], rooms: ['rooms', 'rooms'], drying: ['drying', 'drying'], papers: ['papers', 'papers'], est: ['xa4', 'upload'], people: ['ct4', ''], money: ['mn4', 'money'], closeout: ['closeout', ''] };
 function wire(){
   var X = G() && G().ext && G().ext.EXT_ACT; if (!X || X.csgo) return !!X;
   var done = function(A, pr, msg){ return pr.then(function(){ if (msg) A.toast(msg); A.render(true); }, A.fail); };
