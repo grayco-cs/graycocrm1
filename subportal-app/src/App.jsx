@@ -8600,11 +8600,11 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
 }
 
 /* patch INVITEHOLD: " · ⏰ 2 go at 7:00 AM" — invites made 6 PM – 7 AM Central wait for the morning */
-function invQueuedNote(n) { return n ? ' · ⏰ ' + n + ' ' + Ls('go at 7:00 AM (after 6 PM)', 'salen a las 7:00 AM (después de las 6 PM)') : ''; }
+function invQueuedNote(n) { return n ? ' · ⏰ ' + n + ' ' + Ls('go the next work morning, 7:00 AM', 'salen la próxima mañana hábil, 7:00 AM') : ''; }
 /* patch INVITEHOLD: "7:00 AM" when this invite's e-mail waits for the morning (the server clears sendsAt when it goes) */
 function invHeldAt(inv) {
   const at = Date.parse((inv && inv.sendsAt) || ''); if (!isFinite(at) || at < Date.now() - 3 * 3600e3) return '';
-  try { return new Date(at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }); } catch (e) { return '7:00 AM'; }
+  try { return new Date(at).toLocaleString('en-US', Object.assign({ timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }, at - Date.now() > 14 * 3600e3 ? { weekday: 'short' } : {})); } catch (e) { return '7:00 AM'; }   /* INVITEMON: a weekend invite says "Mon 7:00 AM" */
 }
 function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users }) {
   const [email, setEmail] = useState('');
