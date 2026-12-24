@@ -18,7 +18,7 @@ const build = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 1200) : '')); } };
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 
-function baseRef(){ try { const c = execFileSync('git', ['-C', ROOT, 'log', '-n1', '--diff-filter=A', '--format=%H', '--', 'tools/patch_APPRLAG.py'], { encoding: 'utf8' }).trim(); if (c) return c + '^'; } catch (e) {} return 'HEAD'; }
+function baseRef(){ if (process.env.GC_BASE_REF) return process.env.GC_BASE_REF; /* a named version to compare with (a repository without the old history) */ try { const c = execFileSync('git', ['-C', ROOT, 'log', '-n1', '--diff-filter=A', '--format=%H', '--', 'tools/patch_APPRLAG.py'], { encoding: 'utf8' }).trim(); if (c) return c + '^'; } catch (e) {} return 'HEAD'; }
 /* ── A. node ── */
 console.log('A. node');
 const T = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
@@ -115,7 +115,7 @@ const APPROVE = 'SI' + mine[0], DENY = 'SI' + mine[1];
 function baseBuild(){
   const ref = baseRef();
   const html = execFileSync('git', ['-C', ROOT, 'show', ref + ':index.html'], { encoding: 'utf8', maxBuffer: 256 << 20 });
-  if (/\/\* APPRLAG \*\//.test(html)) return null;
+  if (!process.env.GC_BASE_REF && /\/\* APPRLAG \*\//.test(html)) return null;
   const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'apprlag-base-'));
   for (const n of fs.readdirSync(build)) { if (n === 'index.html' || n === '.git') continue; fs.symlinkSync(path.join(build, n), path.join(dir, n)); }
   fs.writeFileSync(path.join(dir, 'index.html'), html);
@@ -134,7 +134,9 @@ const INIT = `(() => {
   window.alert = function(m){ (P.alerts = P.alerts || []).push(String(m)); };
 })()`;
 
-const OV = `[...document.body.children].filter(k => k.querySelector && k.style.display !== 'none' && k.querySelector('[data-sub]')).pop()`;
+const OV = `[...document.body.children].filter(k => k.querySelector && k.style.display !== 'none' && k.querySelector('[data-sub], .aps-secs')).pop()`;
+/* patch APPRPHONESEC: the bills are in their type's group — opened, with Show more tapped until every card is there (the page before it: nothing to open) */
+const OPENBILLS = `(async o => { if (!o || !o.querySelector('.aps-secs')) return; const Z = t => new Promise(r => setTimeout(r, t)); for (let k = 0; k < 40; k++) { const g = [...o.querySelectorAll('[data-aps-g$=":bills"], [data-aps-g="away"], [data-aps-g="over"]')], h = g.map(e => e.querySelector('.aps-gh[aria-expanded="false"]')).find(Boolean), m = g.map(e => e.querySelector('[data-aps-more]')).find(b => b && b.getClientRects().length); if (!h && !m) return; (h || m).click(); await Z(500); } })(${OV})`;
 async function run(dir, label){
   seed();
   const c = await H.computer('Phone ' + label, { build: dir, mobile: true, init: INIT });
@@ -178,6 +180,8 @@ async function run(dir, label){
     }
     R.open = R.opens[0]; R.loafOpen = R.opens.map(o => o.frames);
     R.pu = await c.ev(() => { try { const c = window.__gcPhoneUI.state().cost; return { slowest: c.slowest, parts: c.parts, light: Math.round(c.light), els: c.els, runMax: Math.round(c.runMax) }; } catch (e) { return null; } });
+    await c.ev(x => eval(x), OPENBILLS); await sleep(1000);
+    R.groups = await c.ev(ov => { const o = eval(ov); return o ? [...o.querySelectorAll('[data-aps-g]')].filter(g => g.querySelector('[data-sub]')).map(g => g.getAttribute('data-aps-g') + ' ' + g.querySelectorAll('[data-sub]').length) : []; }, OV); console.log('    ' + label + ': bills by group ' + JSON.stringify(R.groups));
     /* the screen as drawn: the list is drawn again when the approvals change, and its pay-check flags and the green summary are put on
        it by their own timers a moment later — so it is read only when the flags are on every card that fails the check and the summary is there */
     const DRAWN = `(o => { if (!o) return false; const cards = [...o.querySelectorAll('[data-sub]')]; const want = cards.filter(x => { const r = window._gcSubPayCheck(x.getAttribute('data-sub')); return r && !r.ok; }).length; return o.querySelectorAll('.gc-a6-flag').length === want && /to approve/.test((o.querySelector('[data-gc-appr-total]') || {}).textContent || ''); })(${OV})`;
@@ -264,8 +268,9 @@ ok(after.after && !after.after.cards.some(x => x.startsWith(APPROVE + ' ')) && J
 ok(!after.errs.length, 'after: no page errors', after.errs);
 if (before) {
   const B = before.screen || {};
-  ok(JSON.stringify(S.cards) === JSON.stringify(B.cards), 'the same cards, word for word, before and after (' + (B.cards || []).length + ')', { before: (B.cards || []).filter(x => !(S.cards || []).includes(x)).slice(0, 3), after: (S.cards || []).filter(x => !(B.cards || []).includes(x)).slice(0, 3) });
-  ok(S.flags === B.flags && JSON.stringify(S.secs) === JSON.stringify(B.secs) && JSON.stringify(S.btns) === JSON.stringify(B.btns), 'the same pay-check flags (' + S.flags + '), section titles and buttons', { a: [S.flags, S.secs, S.btns], b: [B.flags, B.secs, B.btns] });
+  const srt = l => (l || []).slice().sort();   /* (in sections now: the order is by group) */
+  ok(JSON.stringify(srt(S.cards)) === JSON.stringify(srt(B.cards)), 'the same cards, word for word, before and after (' + (B.cards || []).length + ')', { before: (B.cards || []).filter(x => !(S.cards || []).includes(x)).slice(0, 3), after: (S.cards || []).filter(x => !(B.cards || []).includes(x)).slice(0, 3) });
+  ok(S.flags === B.flags && JSON.stringify(S.btns) === JSON.stringify(B.btns), 'the same pay-check flags (' + S.flags + ') and buttons', { a: [S.flags, S.secs, S.btns], b: [B.flags, B.secs, B.btns] });
   ok(S.headSub === B.headSub && S.badge === B.badge, 'the same summary (sub invoices / ZIP imports) and the same ✅ badge (' + S.badge + ')', { a: [S.headSub, S.badge], b: [B.headSub, B.badge] });
   /* the decision as written the moment the card answers (a few seconds later a background pull can still replace the queue
      on the build before the patch — that is not what is compared here) */

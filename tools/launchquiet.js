@@ -86,6 +86,7 @@ function phoneBlock(){
   for (var i = 0; i < pills.length; i++) if (pills[i].getClientRects().length) { pill = pills[i]; break; }
   var box = D.getElementById('gc-lq-notices');
   if (!pill) return;
+  if (W._gcApprPhoneSec && W._gcApprPhoneSec.own(pill.closest('body > *'))) { if (box) box.remove(); return; }   /* patch APPRPHONESEC: they are the page's "Notices" group */
   var l = list(), sig = l.map(function(x){ return x.id + x.title + x.sub; }).join('|');
   if (!l.length) { if (box) box.remove(); return; }
   if (box && box.previousElementSibling === pill && box.__sig === sig) return;
