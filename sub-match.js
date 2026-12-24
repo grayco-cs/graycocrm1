@@ -69,6 +69,8 @@ function match(x, list, opts){
     if (xc.length && (cosOf(r).some(function(c){ return xc.indexOf(c) > -1; }) || sameCompact(xc, cosOf(r)) /* patch SUBMERGE2: spacing */)) why.push('company name');
     if (why.length) hits.push({ rec: r, why: why.join(' + ') });
   });
+  /* patch SUBJOIN: only the phone is the same and the company has another name: a person is asked */
+  if (hits.length === 1 && hits[0].why === 'phone' && xc.length && cosOf(hits[0].rec).length) { hits[0].why = 'the same phone, another company name'; return { kind: 'weak', rec: null, why: hits[0].why, cands: hits }; }
   if (hits.length === 1) return { kind: 'strong', rec: hits[0].rec, why: hits[0].why, cands: hits };
   if (hits.length > 1) return { kind: 'weak', rec: null, why: 'more than one CRM sub matches', cands: hits.slice(0, 5) };
   /* 3. weak: a similar company name, or the same person in the same city / state */
@@ -300,12 +302,12 @@ function relate(a, b, ctx){
   var noName = !ca.length || !cb.length, why = [];
   var sg = dupSignals(a, b, ea, eb);   /* patch SUBMERGE2: same contact first name / same trade / near-identical e-mail */
   var phOk = ph && phoneSolo(a, b, pa, pb, ctx);   /* patch SUBMERGE2: the same phone alone is enough (not a shared office line, not GrayCo's own, not two separate company domains) */
-  if (same) why.push('same company name'); else if (simi) why.push('similar company name');
+  if (same) why.push('same company name'); else if (simi) why.push('similar company name'); else if (!noName && ph) why.push('different company names');
   if (em) why.push('same e-mail'); if (ph) why.push('same phone'); if (ln) why.push('same portal sign-in');
   if (same) sg.why.forEach(function(w){ why.push(w); });
   var sameKind = isSubRec(a) === isSubRec(b);
-  var certain = sameKind && ((same && (em || ph || ln || sg.any || !hasContact(a) || !hasContact(b))) || ((em || ln) && (same || simi || noName)) || phOk);
-  var unsure = !certain && (same || ((simi || noName) && (em || ph || ln)) || (em || ln) || (ph && (simi || same)));
+  var certain = sameKind && ((same && (em || ph || ln || sg.any || !hasContact(a) || !hasContact(b))) || ((em || ln) && (same || simi || noName)) || (phOk && noName));   /* patch SUBJOIN: another company name with the same phone is asked, never joined by itself */
+  var unsure = !certain && (same || ((simi || noName) && (em || ph || ln)) || (em || ln) || phOk);
   return { certain: certain, unsure: unsure, why: why.join(' + ') || 'same company name' };
 }
 /* ── patch SUBMERGE2 (owner 12/10, the invite picker: "Uniteddrywall construction · Luis · uniteddrywall@gmail.com" and "Uniteddrywall
@@ -313,7 +315,8 @@ function relate(a, b, ctx){
    (normalized; spacing too) with nothing ELSE identical was only ever a "Possible duplicate" card, and the e-mails were on gmail (a free-mail
    domain proves nothing). Now the same name + ONE supporting signal is certain: the same contact first name, a trade in common, or e-mails
    that are near-identical (the part before @ without dots / digits / "construction"-like words, edit distance ≤ 2; never info@ / office@ …).
-   The same phone (last 10 digits) alone is certain too — unless 3+ records share it (an office line / answering service), it is GrayCo's
+   The same phone (last 10 digits) with no company name on one of them is certain too (patch SUBJOIN: with two different company names a
+   person is asked) — unless 3+ records share it (an office line / answering service), it is GrayCo's
    own number, or the two have different company e-mail domains (two legal entities: SUBCO's Combine, never auto). */
 var EML_WORDS = /(constructions?|contracting|contractors?|services?|company|enterprises?|builders?|group)/g;
 var GENERIC_LOCAL = { info: 1, office: 1, admin: 1, sales: 1, contact: 1, billing: 1, accounts: 1, accounting: 1, estimating: 1, estimates: 1, estimate: 1, bids: 1, bid: 1, service: 1,
@@ -359,6 +362,8 @@ function dupSignals(a, b, ea, eb){
   if (nearEmail(ea || emailsReal(a), eb || emailsReal(b))) why.push('near-identical e-mail');
   return { any: why.length > 0, why: why };
 }
+/* patch SUBJOIN: two records that name two different companies (what the CRM joined by itself before, for the list with Undo) */
+function otherName(a, b){ var ca = cosOf(a), cb = cosOf(b); return !!ca.length && !!cb.length && !ca.some(function(c){ return cb.indexOf(c) > -1; }) && !sameCompact(ca, cb); }
 function phoneSolo(a, b, pa, pb, ctx){
   var shared = pa.filter(function(p){ return pb.indexOf(p) > -1 && !GC_PHONES[p] && !(ctx && ctx.phoneN && ctx.phoneN[p] > 2); });
   if (!shared.length) return false;
@@ -711,7 +716,7 @@ function coPlan(list, opts){
   return out.sort(function(x, y){ return y.why.split('+').length - x.why.split('+').length || coNameOf(x.a).localeCompare(coNameOf(y.a)); });
 }
 var API = { portalApply: portalApply, portalMerge: portalMerge, portalRec: portalRec, portalBlock: portalBlock, match: match, merge: merge, normCo: normCo, phone10: phone10, emailsOf: emailsOf, phonesOf: phonesOf, keyOf: keyOf, sbpId: sbpId, similarCo: similarCo,
-  dupPlan: dupPlan, relate: relate, dupSignals: dupSignals, nearEmail: nearEmail, fullerContact: fullerContact, samePersonName: samePersonName, emailCore: emailCore,   /* patch SUBMERGE2 */
+  dupPlan: dupPlan, otherName: otherName, relate: relate, dupSignals: dupSignals, nearEmail: nearEmail, fullerContact: fullerContact, samePersonName: samePersonName, emailCore: emailCore,   /* patch SUBMERGE2 */
   mergeSubs: mergeSubs, undoMerge: undoMerge, resplit: resplit, papersOf: papersOf, staffOnly: staffOnly, resolve: resolve, resolveName: resolveName, mergedIdsOf: mergedIdsOf, fileSig: fileSig, pairKey: pairKey,   /* patch SUBMERGE */
   peopleOf: peopleOf, coItems: coItems, coSearch: coSearch, coPlan: coPlan, coRelate: coRelate, freeMail: freeMail, domainOf: domainOf, tradesOfRec: tradesOfRec, foreignDomain: foreignDomain, contactForeign: contactForeign };   /* patch INVONCE */   /* patch SUBCO */
 if (typeof module !== 'undefined' && module.exports) module.exports = API;

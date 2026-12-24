@@ -12618,7 +12618,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.624-2026-12-24-r335 -->
+<!-- GrayCo CRM Build: 33.624-2026-12-24-r337 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13607,7 +13607,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.624-2026-12-24-r335");
+  console.log("[GC] Build 33.624-2026-12-24-r337");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13655,7 +13655,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.624-2026-12-24-r335"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.624-2026-12-24-r337"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -261326,7 +261326,7 @@ function doMerge(cur, pairs, why, manual){
   if (why !== 'check') [4000, 8000, 15000, 40000].forEach(function(ms){ later(function(){ run('check'); }, ms); });   /* another save from an older copy of the list in between: put the merge back (local check; writes only if something was lost) */
   try { refsFix(refMap()); } catch (e) { warn(e); }
   LASTRUN = { at: Date.now(), merged: names, why: why || '' };
-  if (names.length && !pairs.some(function(p){ return p.kind === 'company'; })) toast('🔗 Merged ' + names.length + ' duplicate sub' + (names.length === 1 ? '' : 's') + ' (nothing lost — Undo on the sub): ' + names.slice(0, 3).join(' · ') + (names.length > 3 ? '…' : ''));
+  if (names.length && !pairs.some(function(p){ return p.kind === 'company'; })) toast('🔗 Merged ' + names.length + ' duplicate sub' + (names.length === 1 ? '' : 's') + ' (nothing lost): ' + names.slice(0, 3).join(' · ') + (names.length > 3 ? '…' : ''));
   return arr(cur).filter(function(p){ return !(p && gone[s(p.id)]); }).map(function(p){ return p && upd[s(p.id)] ? upd[s(p.id)] : p; });
 }
 function lostFrom(main, dup){ var M = SM(), have = {}; arr(main.files).forEach(function(f){ have[M.fileSig(f)] = 1; }); return arr(dup.files).some(function(f){ return f && typeof f === 'object' && !have[M.fileSig(f)]; }) || arr(main.portalAliases).indexOf(s(dup.id)) < 0; }
@@ -261389,6 +261389,7 @@ function keepSplit(mainId, dupId, entry, d0){   /* patch SUBCO: an older copy ca
 }
 function undo(mainId, dupId){
   if (!admin()) return Promise.resolve({ error: 'Only an owner / admin can undo a merge.' });
+  var held = 'Undo is being fixed. Nothing was changed.'; if (held) { toast(held, true); return Promise.resolve({ error: held }); }   /* patch SUBASK: it left the other company's jobs, invoices and sign-in behind */
   return loadStore().then(function(){
     var M = SM(), cur = crmList(), main = byId(cur, mainId), e = STORE.merges[s(dupId)];
     if (!M || !main) return { error: 'That sub is not on this computer.' };
@@ -261469,7 +261470,7 @@ function mergesHtml(w){
   }).join('');
 }
 function cardHtml(v){
-  return '<div class="gcsm-card" data-gcsm-card="' + esc(v.key) + '"><b>Possible duplicate</b> — <b>' + esc(nameOf(v.a)) + '</b> and <b>' + esc(nameOf(v.b)) + '</b> <span class="gcsm-m">(' + esc(v.why) + ')</span>'
+  return '<div class="gcsm-card" data-gcsm-card="' + esc(v.key) + '"><b>Same company?</b> <b>' + esc(nameOf(v.a)) + '</b> and <b>' + esc(nameOf(v.b)) + '</b> <span class="gcsm-m">(possible duplicate: ' + esc(v.why) + ')</span>'
     + '<div class="gcsm-m">Not merged on its own — it is not certain they are one company.</div>'
     + '<button type="button" class="gcsm-b" data-gcsm-merge="' + esc(s(v.a.id)) + '" data-gcsm-dup="' + esc(s(v.b.id)) + '">🔗 Merge</button><button type="button" class="gcsm-b n" data-gcsm-notsame="' + esc(s(v.a.id)) + '" data-gcsm-dup="' + esc(s(v.b.id)) + '">Not the same</button></div>';
 }
