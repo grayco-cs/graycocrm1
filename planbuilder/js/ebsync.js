@@ -92,8 +92,9 @@ export function ebLines(t, settings) {
 }
 
 export function planRecord(app) {
-  const P = app.project, t = app.takeoffNow(), n = { k: 0 };
-  const data = slim(JSON.parse(JSON.stringify(P)), n);
+  const P = app.project, n = { k: 0 }, data = slim(JSON.parse(JSON.stringify(P)), n);
+  if (!P.crmJob || !P.crmJob.pid) return { id: P.id, name: P.name, pid: '', jobName: '', kind: '', loose: true, practice: !!P.practice, updatedAt: P.updated || new Date().toISOString(), base: P.cloudAt || '', by: app.who ? app.who() : '', pictures: n.k, data };   /* patch PLANHASJOB: on no job yet: the drawing only */
+  const t = app.takeoffNow();
   const eb = ebLines(t, P.settings);
   return {
     id: P.id, name: P.name, pid: P.crmJob.pid, jobName: P.crmJob.name || '', kind: P.crmJob.kind || 'job',
@@ -113,8 +114,9 @@ export function installEB(app) {
   // send this plan to the CRM (a moment after the last edit; at once when asked)
   app.ebSend = async (now) => {
     if (LOOK) return null;
-    clearTimeout(tmr); tmr = null;
-    if (!tied()) return null;
+    clearTimeout(tmr); tmr = null; const hold = app.tieHold;   /* patch PLANHASJOB: just put on a job by itself: "Change" must leave nothing there */
+    if (hold && now !== 'leave') { if (hold.id === app.project.id && Date.now() < hold.till) { tmr = setTimeout(() => app.ebSend(), hold.till - Date.now() + 50); return null; } app.tieHold = null; }
+    if (!tied()) return loose() ? sendLoose() : null;
     const rec = planRecord(app);
     const B = bridge();
     if (!B) { queue({ op: 'savePlan', rec }); app.eb.last = { queued: true, at: rec.updatedAt }; paint(); return app.eb.last; }
@@ -132,10 +134,18 @@ export function installEB(app) {
     app.eb.sending = false; paint();
     return app.eb.last;
   };
-  const soon = () => { if (!tied()) return; clearTimeout(tmr); tmr = setTimeout(() => app.ebSend(), 1800); };
+  /* patch PLANHASJOB: a plan on no job is kept in the cloud too (no estimate). Never one that was on a job: that job's copy stays as it is */
+  const loose = () => { const P = app.project; return !!P && !tied() && !P.wasJob && !P.putOn && !app.customer && !!bridge() && !bare(P) && (!P.practice || !!P.cloudAt); };
+  async function sendLoose() {
+    const rec = planRecord(app); let r = null; try { r = await bridge().savePlan(rec); } catch (e) { return null; } if (!r) return r; const here = app.project && app.project.id === rec.id;
+    if (r.ok && r.plan) { store.noteOn(rec.id, { cloudAt: r.plan.updatedAt }); if (here) app.project.cloudAt = r.plan.updatedAt; }
+    if (r.onJob && here && !tied()) { app.project.crmJob = { pid: String(r.onJob.id), name: r.onJob.name || '', kind: r.onJob.kind || 'job' }; app.toast(`This plan is on ${r.onJob.name || 'a job'} already.`, 6000); app.save(); }
+    return r;
+  }
+  const soon = () => { if (!tied() && !loose()) return; clearTimeout(tmr); tmr = setTimeout(() => app.ebSend(), tied() ? 1800 : 6000); };
   const save0 = app.save.bind(app);
   app.save = function () { save0(); soon(); };
-  window.addEventListener('pagehide', () => { if (tmr) app.ebSend(true); });
+  window.addEventListener('pagehide', () => { if (tmr) app.ebSend('leave'); });
 
   // ---- the bid portal: this plan's scope (no prices) on the job's private sub bid job ----
   app.sendScope = async () => {
@@ -179,6 +189,7 @@ export function installEB(app) {
   const samePerson = (a, b) => { const x = words(a), y = words(b), [s, l] = x.length < y.length ? [x, y] : [y, x]; return s.length && s.every(w => l.includes(w)) ? s.length === l.length ? 2 : 1 : 0; };
   const others = (P, j) => { const J = P.crmJob && P.crmJob.pid ? P.crmJob : P.wasJob; if (J && J.pid) return !same(J.pid, j.id); if (P.ebEstId === 'est_pb_' + P.id) return true;
     const c = street(P.address), d = street(j.address); if (c && d && c !== d) return true; if (!flat(P.client)) return false; const p = samePerson(P.client, j.client || j.name); return !p || p < 2 && !(c && c === d); };   /* a name that fits only in part, and no address: a new plan (nothing is lost, the old one stays) */
+  app.otherJob = others;
   const mark = P => { const t = JSON.stringify([P.levels, P.roofs]); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return t.length + '.' + h; };
   const PRICE = /^(taxRate|overheadPct|profitPct|pricing|xmActivity|estimateLayout|sysRates)$/, NOT = /^(notes?|underlay|notPlaced|cover|photos?|pics?|pictures?|by)$|damage/i;
   const ROOMS = /^(hall|bath|room|kitchen|bedroom|living|dining|family|great|master|primary|guest|closet|pantry|laundry|utility|garage|porch|deck|patio|office|study|entry|foyer|stair|stairs|attic|storage|shop|demo)$/;
@@ -194,13 +205,13 @@ export function installEB(app) {
     const P = app.project, J = P.crmJob, F = P.madeFrom; if (tied() && tmr) app.ebSend(true); store.saveProject(P);
     /* a wrong pick: back to the job he came from with nothing drawn since = that job's own plan again */
     if (F && same(F.pid, j.id) && F.mark === mark(P)) { const B = store.loadProject(F.id); if (B && B.crmJob && same(B.crmJob.pid, j.id)) { app.open(B); paint(); app.toast(`Back on the plan of ${j.name || 'that job'}.`); return; } }
-    app.open(app.planFor(P, j), true); const N = app.project; app.eb.last = null; if (J && J.pid) N.madeFrom = { id: P.id, pid: J.pid, mark: mark(N) }; app.save(); app.ebSend(true); paint(); app.toast(`New plan for ${j.name || 'this job'} with your drawing. The old one is unchanged, in Projects.`, 6000);
+    app.open(app.planFor(P, j), true); const N = app.project; app.eb.last = null; if (!(J && J.pid) && !P.wasJob) { P.putOn = N.id; store.saveProject(P); store.saveProject(N); } if (J && J.pid) N.madeFrom = { id: P.id, pid: J.pid, mark: mark(N) }; app.save(); app.ebSend(true); paint(); app.toast(`New plan for ${j.name || 'this job'} with your drawing. The old one is unchanged, in Projects.`, 6000);
   }
   app.tieJob = (job) => {
     const P = app.project;
     if (job && others(P, job)) { toOther(job); return; }
     if (!job) { if (P.crmJob && P.crmJob.pid) P.wasJob = { pid: P.crmJob.pid, name: P.crmJob.name || '' }; delete P.crmJob; app.commit('Not tied to a CRM job'); paint(); return; }
-    P.crmJob = { pid: String(job.id), name: job.name || '', kind: job.kind || 'job' }; delete P.wasJob;
+    P.crmJob = { pid: String(job.id), name: job.name || '', kind: job.kind || 'job' }; ['wasJob', 'askJob', 'practice', 'putOn'].forEach(k => { delete P[k]; });
     if (!P.client && job.client) P.client = job.client;
     if (!P.address && job.address) P.address = job.address;
     app.commit('Tied to ' + (job.name || job.id));
@@ -230,7 +241,7 @@ export function installEB(app) {
     const box = document.createElement('div'); box.className = 'eb-plans';
     box.innerHTML = '<h4 style="margin-top:18px">Plans saved in the CRM</h4><p class="hint">Reading the CRM…</p>';
     app.ebPlans().then(list => {
-      list = list.filter(r => r && r.id && !r.archived).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      list = list.filter(r => r && r.id && r.pid && !r.archived).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
       if (!list.length) { box.innerHTML = '<h4 style="margin-top:18px">Plans saved in the CRM</h4><p class="hint">None yet. A plan tied to a CRM job (Estimate screen → Pick the CRM job) is saved there for the team and your other devices.</p>'; return; }
       box.innerHTML = '<h4 style="margin-top:18px">Plans saved in the CRM (' + list.length + ')</h4><table class="cat-table"><thead><tr><th>Plan</th><th>Job</th><th>Saved</th><th></th></tr></thead><tbody>' +
         list.slice(0, 200).map(r => `<tr><td><b>${esc(r.name)}</b>${app.project && r.id === app.project.id ? ' (open)' : ''}</td><td>${esc(r.jobName || r.pid)}</td><td>${esc(new Date(r.updatedAt).toLocaleString())}${r.by ? ' · ' + esc(r.by) : ''}</td><td><button class="btn small" data-open="${esc(r.id)}">Open</button></td></tr>`).join('') + '</tbody></table>';

@@ -32,6 +32,7 @@ import { installOutdoorUI } from './outdoorui.js';   // patch OUTDOOR
 import { installAttic3D } from './attic3d.js';
 import { installAtticUI } from './atticui.js';   // patch ATTICPLAN: attic build-outs from a few questions
 import { installDesignPage } from './designpage-ui.js';   // patch ATTICPLAN: the customer's design page of any plan
+import { installHasJob } from './hasjob.js';   // patch PLANHASJOB: every plan has its job
 import { installTrades } from './pbtrades.js';   // patch PBTRADES: all trades → Estimate Builder drafts, trades + choices in 3D
 // owner 12/7: water / fire damage (mitigation) is hidden until it is good (features.js); the code stays
 const mitOn = t => FEATURES.mitigation && isRestoration(t);
@@ -92,6 +93,7 @@ const app = {
     if (!LOOK) { try { installOutdoorUI(this); } catch (e) { console.warn('OUTDOOR', e); } }   // patch OUTDOOR (outdoorui.js)
     try { installEasy(this); } catch (e) { console.warn('PBEASY', e); }   // patch PBEASY (pbeasy.js)
     try { installTrades(this); } catch (e) { console.warn('PBTRADES', e); }   // patch PBTRADES (pbtrades.js)
+    try { installHasJob(this); } catch (e) { console.warn('PLANHASJOB', e); }   // patch PLANHASJOB (hasjob.js; last: it looks after every save)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
     if (!p && !(this.easy && document.getElementById('pbe-start'))) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
@@ -1192,6 +1194,7 @@ const app = {
     tbl.append(tb); body.append(tbl);
     const arch = store.listProjects({ archived: true });
     if (arch.length) body.append(h('details', { class: 'prj-arch' }, h('summary', {}, `Archived jobs (${arch.length})`), h('table', { class: 'cat-table' }, h('tbody', {}, arch.map(x => h('tr', {}, h('td', {}, h('b', {}, x.name)), h('td', {}, x.archivedAt ? 'archived ' + new Date(x.archivedAt).toLocaleDateString() : ''), h('td', {}, h('button', { class: 'btn small', onclick: () => { store.archiveProject(x.id, false); const p = store.loadProject(x.id); if (p) { this.open(p); this.closeModal(); } } }, 'Restore & open'))))))));
+    if (this.hasJob) body.append(this.hasJob.box());   // patch PLANHASJOB
     if (this.ebPlansBox) body.append(this.ebPlansBox());   // patch PBEST: plans saved in the CRM (other computers, the team)
     body.append(h('p', { class: 'hint', style: 'margin:12px 0 0' }, 'Jobs are kept in this browser only while you work on them. 💾 Save to computer keeps a file (a new version each time); Save & close job, or Clear all jobs, takes them out of the browser. 📂 Open a job from computer brings one back.'));
     this.modal(body);
@@ -1306,6 +1309,7 @@ const app = {
       if (kind === 'png') { const a = document.createElement('a'); a.href = await brandStamp(v.screenshot()); a.download = base + '-3d.png'; a.click(); }
       else { const blob = await v.exportGLB(); store.download(base + '.glb', blob); }
     } else if (kind === 'print') {
+      if (this.hasJob && !this.hasJob.need('print the plan set')) return;   // patch PLANHASJOB
       if (!(await this.missingOk(this.takeoffNow(), 'print'))) return;   // patch WALLSTOP2
       this._printing = true;
       await this.buildPrint(true);
