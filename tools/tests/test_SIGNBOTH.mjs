@@ -22,7 +22,7 @@ import path from 'path'; import crypto from 'crypto'; import { pathToFileURL } f
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || '.');
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
+let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, +process.env.SB_LEN || 900) : '')); } };
 const FN = path.join(build, 'netlify/functions');
 const WD = await import(pathToFileURL(path.join(build, 'tools/tests/custportal_world.mjs')).href);   /* the server's world (sets the fake fetch) */
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
@@ -307,7 +307,8 @@ try {
   ok(und[0] && und[1] && (await back('PA')) && (await back('PB')), 'U ↩ Undo → both back to estimating, no contract, contractStatus / contractSigned cleared', [und, await job(N1, 'PA'), await job(N1, 'PB')].map(x => x && x.status !== undefined ? { st: x.status, c: x.contract, cs: x.contractStatus, sg: !!x.contractSigned } : x));
   const pu = await job(N1, 'PA'), pbu = await job(N1, 'PB');
   ok(pu.contractSignUndone.was.contractStatus === 'signed' && !!pu.contractSignUndone.was.contractSigned && pbu.contractSignUndone.was.paper && pbu.paperSigned.contract.undone, 'U archived, not deleted: what was signed is kept on the job (contractSignUndone), the paper record marked undone', { a: pu.contractSignUndone.was.contractStatus, p: !!(pbu.paperSigned && pbu.paperSigned.contract && pbu.paperSigned.contract.undone) });
-  ok(!(await signedOf(N1, 'PA')).signed && !(await signedOf(N1, 'PB')).signed && !(await stepOf(N1, 'PA')).done && !(await stepOf(N1, 'PB')).done, 'U _gcPaperSigned and 🧭 "Contract signed": no longer signed (the portal request and the paper copy do not count again)');
+  await waitFor(N1, () => (window._crm.projectDocs || []).some(d => d.pid === 'PA' && /signed/i.test(d.name || '')) ? 1 : 0, null, 20000);   /* patch SIGNUNDO: the signed file is on this computer too */
+  ok(!(await signedOf(N1, 'PA')).signed && !(await signedOf(N1, 'PB')).signed && !(await stepOf(N1, 'PA')).done && !(await stepOf(N1, 'PB')).done, 'U _gcPaperSigned and 🧭 "Contract signed": no longer signed (the portal request and the paper copy do not count again)', await (async () => ({ now: [await signedOf(N1, 'PA'), await signedOf(N1, 'PB'), await stepOf(N1, 'PA'), await stepOf(N1, 'PB')], jobs: [await job(N1, 'PA'), await job(N1, 'PB')].map(p => ({ u: p.contractSignUndoneAt, un: p.contractSignUndone && p.contractSignUndone.at, cs: p.contractStatus, st: p.status, c: p.contract, ps: p.paperSigned })) }))());
   await N1.ev(async () => { await window._gcAuto5.pull(true); window._gcStatusAuto.run(); await window._gcCAmt.run(); });
   await sleep(8000);
   const snapU = () => (cget('projects') || []).filter(p => p.id === 'PA' || p.id === 'PB').map(p => [p.id, p.status, +p.contract || 0, p.contractStatus || '', !!p.contractSigned]);
