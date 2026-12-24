@@ -93,6 +93,9 @@ var MAXV = 4000;   /* a value bigger than this (as text) is not kept as a decisi
 var KEY = 'gc_decisions', LSK = 'gc_decisions_v1';
 var DL = {}, DIRTY = false, CLOUD_AT = '', STATS = { recorded: 0, explicit: 0, restored: 0, merges: 0, disk: 0, ls: 0, pulls: 0, pushes: 0, pushFail: 0, seeded: 0, skippedSweep: 0 };
 (function load(){ var v = jparse(lsGet(LSK), null); if (isObj(v) && isObj(v.d)) { DL = v.d; DIRTY = !!v.dirty; } })();
+/* patch LSFULL: the ledger lives in IndexedDB (LSSIDE); read before it answered, its decisions are taken in when it does */
+try { W.addEventListener('gc-lsside-ready', function(e){ try { if (((e && e.detail && e.detail.early) || []).indexOf(LSK) < 0) return; var v = jparse(lsGet(LSK), null);
+  if (isObj(v) && isObj(v.d) && mergeInto(DL, v.d)) { if (v.dirty) DIRTY = true; saveLocal(); } } catch (x) {} }); } catch (e) {}
 function saveLocal(){ try { lsPut(LSK, JSON.stringify({ d: DL, dirty: DIRTY, at: nowIso() })); } catch (e) { prune(true); try { lsPut(LSK, JSON.stringify({ d: DL, dirty: DIRTY, at: nowIso() })); } catch (x) {} } }
 /* which of two entries for one field stands: a person beats an automatic fix; else the newer */
 function better(a, b){
@@ -107,7 +110,7 @@ function mergeInto(dst, src){
     var SL = src[L]; if (!isObj(SL)) return; var DLL = dst[L] = dst[L] || {};
     Object.keys(SL).forEach(function(id){
       var SR = SL[id]; if (!isObj(SR)) return; var DR = DLL[id] = DLL[id] || {};
-      Object.keys(SR).forEach(function(f){ var e = SR[f]; if (!isObj(e) || !e.at) return; var w = better(DR[f], e); if (w !== DR[f]) { DR[f] = e; ch = true; } });
+      Object.keys(SR).forEach(function(f){ var e = SR[f]; if (!isObj(e) || !e.at) return; var w = better(DR[f], e); if (f === 'payments' && L === 'invs' && DR[f] && payLost(id, w, w === e ? DR[f] : e)) ch = true; if (w !== DR[f]) { DR[f] = e; ch = true; } });
     });
   });
   return ch;
@@ -117,7 +120,14 @@ function prune(hard){
   Object.keys(DL).forEach(function(L){ Object.keys(DL[L]).forEach(function(id){ var R = DL[L][id]; Object.keys(R).forEach(function(f){ if (s(R[f].at) < cut) delete R[f]; }); if (!Object.keys(R).length) delete DL[L][id]; }); });
 }
 function entry(v, at, by, src, what){ var e = { at: at, by: by, src: src || 'person' }; if (v === undefined) e.del = 1; else e.v = clone(v); if (what) e.what = s(what).slice(0, 80); return e; }
-function put(L, id, f, e){ if (!L || !id || !f) return false; var R = (DL[L] = DL[L] || {})[id] = DL[L][id] || {}; var w = better(R[f], e); if (w === R[f]) return false; R[f] = e; return true; }
+/* patch PAYJOIN: two whole lists meet and the newer one is written by this version (it never drops a payment without a mark): a payment only the other
+   one has was typed on a page that still runs the old version, so it is kept as a fact of its own */
+function payLost(id, win, lose){
+  var I = IV(); if (!I || !win.j || win.del || !Array.isArray(win.v) || lose.del || !Array.isArray(lose.v)) return false; var has = {}, n = 0; I.keyed(id, win.v).forEach(function(e){ has[e.k] = 1; });
+  I.keyed(id, lose.v).forEach(function(e){ if (!has[e.k] && e.own && !((DL.invpay || {})[id] || {})[e.k] && I.rows({ payments: [e.x] }).length && payPut(id, e.k, e.x, false, s(lose.at), s(lose.by))) n++; });
+  return n > 0;
+}
+function put(L, id, f, e){ if (!L || !id || !f) return false; if (L === 'invs' && f === 'payments') e.j = 1; var R = (DL[L] = DL[L] || {})[id] = DL[L][id] || {}; var w = better(R[f], e); if (w === R[f]) return false; R[f] = e; return true; }
 /* window._gcDecide: code acting for a person (or an automatic fix, src:'fix') says what was decided */
 function decide(list, idOrRec, fields, opt){
   opt = opt || {}; var L = lk(list); if (!L) return 0;
@@ -127,14 +137,61 @@ function decide(list, idOrRec, fields, opt){
   if (n) { STATS.explicit += n; dirty(); }
   return n;
 }
-function dirty(){ DIRTY = true; saveLocal(); schedulePush(); }
+var saveSoon = false;   /* SYNCCPU (DECSAVE): the ledger is in memory; written once when this burst of decisions is over (same task) */
+function dirty(){ DIRTY = true; if (!saveSoon) { saveSoon = true; Promise.resolve().then(function(){ saveSoon = false; saveLocal(); }); } schedulePush(); }
 
+/* __GC_PATCH_PAYJOIN__ patch PAYJOIN: an invoice's payments are kept as single facts — "payment X added", "payment Y taken off" — in their own list
+   (DL.invpay = { invoice id: { payment id: { v: row } | { del: 1, v: mark } } }), never as the whole list: the whole list one person's computer
+   remembered was put back over the payment someone else had added meanwhile. The old whole-list entry (invs … payments) still comes from pages that
+   run the old version and is still written for them (it always holds the joined list, so they show the same); here it only ever ADDS its rows. */
+var MONEYF = { status: 1, paid: 1, paidDate: 1, lastPaidDate: 1, amountPaid: 1, partialPaid: 1, openBalance: 1 };   /* worked out from the payments */
+function IV(){ var M = W.GCOneSrc && W.GCOneSrc.inv; return M && M.join ? M : null; }
+function payFacts(id, r){
+  var P = (DL.invpay || {})[id], M = DL.invs && DL.invs[id], whole = M && M.payments && !M.payments.del && Array.isArray(M.payments.v) ? M.payments : null;
+  if (!P && !whole) return null; var o = { id: id, payments: [], voidedPayments: [], __at: {} }, I = IV();
+  Object.keys(P || {}).forEach(function(k){ var E = P[k]; if (!E || !isObj(E.v)) return; if (E.del) o.voidedPayments.push(Object.assign({ id: k }, E.v, { voidedAt: s(E.v.voidedAt) || s(E.at) })); else { o.payments.push(s(E.v.id) ? E.v : Object.assign({}, E.v, { id: k })); o.__at[k] = s(E.at); } });
+  if (whole) o.payments = I.joinRows(id, o.payments, whole.v, {}); return o;
+}
+function payPut(id, k, v, del, at, by){ var L = DL.invpay = DL.invpay || {}, R = L[id] = L[id] || {}, e = { at: at, by: by, src: 'person', v: clone(v) }; if (del) e.del = 1; if (R[k] && !!R[k].del === !!del && canon(R[k].v) === canon(e.v)) return false; var w = better(R[k], e); if (w === R[k]) return false; R[k] = e; return true; }
+/* what a person's save changed in the payments of one invoice */
+function payDiff(id, a, b, at, by){
+  var I = IV(); if (!I) return 0; var n = 0, A = {}, was = {}; I.keyed(id, a.payments).forEach(function(e){ A[e.k] = e.x; }); I.keyed(id, a.voidedPayments).forEach(function(e){ was[e.k] = 1; });
+  I.keyed(id, b.payments).forEach(function(e){ if ((!A[e.k] || canon(A[e.k]) !== canon(e.x)) && payPut(id, e.k, e.x, false, at, by)) n++; });
+  I.keyed(id, b.voidedPayments).forEach(function(e){ if (!was[e.k] && payPut(id, e.k, e.x, true, at, by)) n++; });
+  return n;
+}
+/* window._gcPayNote(invoice id, row, taken off?): the payment screen says it itself */
+W._gcPayNote = function(id, row, off){ try { id = s(id); var k = s(row && row.id); if (!id || !k) return; if (payPut(id, k, row, !!off, nowIso(), me())) { STATS.recorded++; dirty(); } } catch (e) { warn(e); } };
+/* the invoice with every payment fact on it; the entry older pages read follows */
+function payFix(id, r){
+  var I = IV(); if (!I) return r; var F = payFacts(id, r); if (!F && !arr(r.voidedPayments).length) return r;
+  var n = 0; I.keyed(id, r.voidedPayments).forEach(function(e){ var P = (DL.invpay || {})[id]; if (P && P[e.k] && !P[e.k].del && payPut(id, e.k, e.x, true, s(e.x.voidedAt) || s(r.updatedAt) || nowIso(), 'someone')) n++; });
+  if (n) F = payFacts(id, r);
+  var y = F ? I.join(r, F) : r, M = DL.invs && DL.invs[id], E = M && M.payments;
+  if (E && canon(E.v) !== canon(arr(y.payments))) { var at0 = s(E.at0) || s(E.at), now = nowIso(); if (now <= s(E.at)) now = new Date((Date.parse(s(E.at)) || 0) + 1).toISOString();
+    Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
+  if (n) { DIRTY = true; if (!payFix.t) payFix.t = later(function(){ payFix.t = 0; saveLocal(); schedulePush(); }, 50); }
+  return y;
+}
+/* a write that lost a payment this computer already had gets it back (a screen that had not caught up) */
+function payKeep(L, list){
+  var I = L === 'invs' ? IV() : null, S = SNAP[L]; if (!I || !S || !Array.isArray(list)) return list; var out = null;
+  for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var p = S[rid(L, r)]; if (!p || !p.r || p.r === r || (!arr(p.r.payments).length && !arr(p.r.voidedPayments).length)) continue; var y = I.join(r, p.r); if (y !== r) { out = out || list.slice(); out[i] = y; STATS.payKept = (STATS.payKept || 0) + 1; } }
+  return out || list;
+}
 /* ── a list corrected to the decisions (the same array when nothing to do) ── */
 function fixRec(L, r){
+  if (L !== 'invs' || !IV()) return fixRec0(L, r, null);
+  var id = rid(L, r); if (!id) return null; var a = payFix(id, r), M = DL.invs && DL.invs[id], b = M ? fixRec0(L, a, { payments: 1, at: M.payments ? s(M.payments.at0) || s(M.payments.at) : '', live: IV().rows(a).length }) : null;
+  return b || (a !== r ? a : null);
+}
+function fixRec0(L, r, pay){
   var id = rid(L, r); if (!id) return null; var M = DL[L] && DL[L][id]; if (!M) return null;
   var o = null, top = '';
   Object.keys(M).forEach(function(f){
-    var E = M[f]; if (!E) return; if (s(E.at) > top) top = s(E.at);
+    var E = M[f]; if (!E) return;
+    if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
+    if (s(E.at) > top) top = s(E.at);
     if (E.del) { if (r[f] !== undefined && r[f] !== null && r[f] !== '' && !(Array.isArray(r[f]) && !r[f].length)) { o = o || Object.assign({}, r); delete o[f]; } return; }
     if (canon(r[f]) !== canon(E.v)) { o = o || Object.assign({}, r); o[f] = clone(E.v); }
   });
@@ -147,7 +204,7 @@ function fixRec(L, r){
   return o;
 }
 function guard(key, list){
-  var L = lk(key); if (!L || !Array.isArray(list) || !DL[L]) return list;
+  var L = lk(key); if (!L || !Array.isArray(list) || (!DL[L] && !(L === 'invs' && DL.invpay))) return list;
   var out = null;
   for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var f = fixRec(L, r); if (f) { out = out || list.slice(); out[i] = f; } }
   if (out) STATS.restored += out.filter(function(x, i){ return x !== list[i]; }).length;
@@ -183,6 +240,7 @@ function record(L, list){
   var at = nowIso(), by = me(), n = 0, hit = {};
   ch.forEach(function(id){
     var a = jparse(prev[id].b, {}), b = next[id].r, ks = {};
+    if (L === 'invs') { var np = payDiff(id, a, b, at, by); if (np) { n += np; hit[id] = 1; } }   /* patch PAYJOIN */
     Object.keys(a).concat(Object.keys(b)).forEach(function(k){ ks[k] = 1; });
     Object.keys(ks).forEach(function(f){
       var bv = b[f]; if (canon(a[f]) === canon(bv)) return;
@@ -242,7 +300,7 @@ function wrapPull(){
           else if (isObj(value) && Array.isArray(value.value)) { list = value.value; shape = 2; }
         }
         if (L && Array.isArray(list)) {
-          var rr = record(L, list), g0 = stampIds(L, list, rr), g = guard(kn, g0);
+          var lk0 = payKeep(L, list), rr = record(L, lk0), g0 = stampIds(L, lk0, rr), g = guard(kn, g0);   /* patch PAYJOIN: payKeep */
           if (g !== list) {
             arguments[0] = value = shape === 1 ? Object.assign({}, value, { v: JSON.stringify(g) }) : shape === 2 ? Object.assign({}, value, { value: g }) : g;
             STATS.disk++; SNAP[L] = snapOf(L, g); screenSoon(kn);
@@ -301,9 +359,9 @@ function screen(key){
   var L = lk(key);
   try {
     var c = W._crm || {}, fixed = false;
-    (L === 'invs' ? ['invs', 'invoices'] : [L]).forEach(function(k){ if (Array.isArray(c[k])) { var g = guard(L, c[k]); if (g !== c[k]) { c[k] = g; fixed = true; } } });
+    (L === 'invs' ? ['invs', 'invoices'] : [L]).forEach(function(k){ if (Array.isArray(c[k])) { var g = guard(L, payKeep(L, c[k])); if (g !== c[k]) { c[k] = g; fixed = true; } } });
     var fn = W[SETTER[L]];
-    if (typeof fn === 'function') fn(function(prev){ var g = Array.isArray(prev) ? guard(L, prev) : prev; return g; });
+    if (typeof fn === 'function') fn(function(prev){ var g = Array.isArray(prev) ? guard(L, payKeep(L, prev)) : prev; return g; });
     return fixed;
   } catch (e) { warn(e); return false; }
 }
@@ -522,7 +580,8 @@ W._gcDecisions = {
   all: function(){ return DL; }, guard: guard, applyAll: applyAll, pull: pull, push: push, seed: seedFixes, settleSubQueue: settleSubQueue,
   stats: function(){ var n = 0; Object.keys(DL).forEach(function(L){ Object.keys(DL[L]).forEach(function(id){ n += Object.keys(DL[L][id]).length; }); }); return Object.assign({ fields: n, dirty: DIRTY, ledger: LEDGER_OK ? 'read' : LEDGER_GAVEUP ? 'not read (gave up waiting)' : 'not read yet' }, STATS); },
   forget: function(list, id, f){ var L = lk(list) || list; if (DL[L] && DL[L][id]) { if (f) delete DL[L][id][f]; else delete DL[L][id]; dirty(); } },
-  isPersonNow: function(list){ return personWindow(lk(list) || list); }
+  isPersonNow: function(list){ return personWindow(lk(list) || list); },
+  merge: function(d){ return mergeInto(DL, d); }   /* patch PAYJOIN: another computer's decisions, as they come from the cloud */
 };
 W._gcStick = { lookSettled: lookSettled, lookMerge: lookMerge, lookPending: lookPending, lookIsDone: lookIsDone, toast: toast, canon: canon };
 try { console.log('[GC] A person\'s decision stays decided: older copies, re-stamped copies, automatic fixes and imports cannot undo it (patch ACCTSTICK) — _gcDecisions.stats()'); } catch (e) {}

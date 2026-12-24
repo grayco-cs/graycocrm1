@@ -48,6 +48,16 @@ async function forCustomer(data, o){
 }
 /* is this one held? '' = no */
 async function held(data, r, now){ now = now != null ? now : Date.now(); if (!HOLD.candidate(r, now)) return ''; return whyOf(r, await lists(data, now)); }
+/* patch PAYJOIN (12/24): a payment somebody recorded is in the CRM's payment list but not on this invoice (⚠ Data check lists it, the office puts it
+   back) → no reminder asks the customer for that money. '' = nothing waiting. The list cannot be read → no reminder this time. */
+let PAYL = { at: 0, map: null };
+async function payWait(r){
+  try {
+    if (typeof C().kvRead !== 'function') return '';
+    if (!PAYL.map || Date.now() - PAYL.at > 45e3) { let m = (await C().kvRead(['invoicePayments'])).invoicePayments; if (typeof m === 'string') m = JSON.parse(m); PAYL = { at: Date.now(), map: m && typeof m === 'object' && !Array.isArray(m) ? m : {} }; }
+    const l = PAYL.map[s(r && r.id)]; return Array.isArray(l) && require('../../../onesource-core.js').inv.missing(r, l).length ? 'a recorded payment is not on this invoice yet (Data check)' : '';
+  } catch (e) { return 'the payment list could not be read'; }
+}
 /* the ids for the CRM page (it shows "Not shown to the customer until approved"); getData is asked only the very first time */
 async function seenIds(getData){
   if (!HOLD.on()) return [];
@@ -64,4 +74,4 @@ async function sawAll(data, ids){
   const w = await c.kvListUpdate(SEEN, function(l){ const h = {}; l.forEach(function(x){ h[s(x.id)] = 1; }); const n = need.filter(function(id){ return !h[id]; }); if (!n.length) return null; return { list: l.concat(n.map(function(id){ return { id: id, at: at, how: 'visit' }; })).slice(-MAX), check: function(l2){ const k = {}; l2.forEach(function(x){ k[s(x.id)] = 1; }); return n.every(function(id){ return k[id]; }); } }; });
   return w && w.ok ? need.length : 0;
 }
-module.exports = { forCustomer, held, seenIds, sawAll, SEEN, SAY: HOLD.SAY };
+module.exports = { payWait, _payReset: function(){ PAYL = { at: 0, map: null }; }, forCustomer, held, seenIds, sawAll, SEEN, SAY: HOLD.SAY };

@@ -157,7 +157,7 @@ const LIBS = [
 let BROWSER = null;
 async function browser(headless){
   if (BROWSER && BROWSER.isConnected()) return BROWSER;
-  BROWSER = await chromium.launch({ headless: headless !== false, args: ['--proxy-server=http://127.0.0.1:9', '--disable-features=TranslateUI', '--no-default-browser-check'] });
+  BROWSER = await chromium.launch({ headless: headless !== false, args: ['--proxy-server=http://127.0.0.1:9', '--disable-features=TranslateUI', '--no-default-browser-check'].concat((process.env.GC_ARGS || '').split(' ').filter(Boolean)) });   /* PAYJOIN: GC_ARGS="--disable-gpu" for a computer with little memory */
   return BROWSER;
 }
 const ACAO = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' };
