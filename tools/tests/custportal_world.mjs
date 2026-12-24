@@ -73,6 +73,7 @@ globalThis.fetch = async (url, o) => {
   const hd = o.headers || {};
   if (u.pathname === '/auth/v1/user') { const a = hd.Authorization || hd.authorization || ''; const e = STAFF_TOKENS[a]; return e ? res(200, { id: 'u', email: e }) : res(401, {}); }
   if (u.pathname.startsWith('/auth/v1/')) return res(400, { error: 'invalid_grant' });
+  if (u.pathname.startsWith('/storage/v1/object/sign/crm-files/') && method === 'GET') { const f = FILES[u.pathname.slice('/storage/v1/object/sign/crm-files/'.length)]; return f ? new Response(f.bytes, { status: 200, headers: { 'Content-Type': f.type || 'application/octet-stream' } }) : res(404, {}); }   /* a signed link opened by the server */
   if (u.pathname.startsWith('/storage/v1/object/sign/')) { const b = body(o) || {}; return res(200, (b.paths || []).map(p => ({ path: p, signedURL: '/object/sign/crm-files/' + p + '?token=t' + sha(p).slice(0, 8) }))); }
   if (u.pathname.startsWith('/storage/v1/object/crm-files/')) {
     const name = u.pathname.slice('/storage/v1/object/crm-files/'.length);
@@ -341,5 +342,6 @@ export function resetCaches(){
   try { require(FNDIR + '/portal.js')._core._reset(); } catch (e) {}
   try { require(FNDIR + '/_lib/cc-vis.js')._reset(); } catch (e) {}
   try { require(FNDIR + '/_lib/design3d.js')._reset(); } catch (e) {}   /* patch PORTAL3D */
+  try { require(FNDIR + '/_lib/portaldef.js')._reset(); } catch (e) {}   /* the "what customers see" table is kept 20 s: without this a quick computer still had the table of the step before (test_PORTAL3D_fn) */
   try { require(FNDIR + '/portal-sign.js')._ps._reset(); } catch (e) {}
 }
