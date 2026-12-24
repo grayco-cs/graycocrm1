@@ -88,7 +88,7 @@ function roomPart(P, M, CORE, catalog) {
   n.forEach((k, i) => {
     const Q = JSON.parse(JSON.stringify({ type: P.type, name: '', levels: P.levels, roofs: P.roofs || [], settings: P.settings || {} })); if (k) R.putLook(Q, k.L, catalog); const rooms = ids.map(q => Q.levels[q.li].rooms.find(r => r.id === q.id));
     const mats = R.materials(Q, catalog, rooms).map(m => ({ part: m.part, id: m.id, kind: m.kind, lay: m.lay || '', ...(m.kind === 'door' ? { metal: m.metal || '', hw: m.hw || '' } : {}), n: matName(m.name) })).filter(m => m.n).slice(0, 44); R.metalsOf(Q).slice(0, 2).forEach(m => { const q = METALS.find(x => x[0] === m); if (q) mats.push({ part: 'Metal', id: m, kind: 'metal', n: q[1] }); });
-    const walls = ids.flatMap((q, j) => wallsToShow(Q, Q.levels[q.li], rooms[j], catalog).map(w => ({ r: q.id, i: w.v.i, t: w.title, svg: wallSvg(w.v, Q.levels[q.li], catalog, { sizes: false }) })));
+    const walls = ids.flatMap((q, j) => wallsToShow(Q, Q.levels[q.li], rooms[j], catalog).map((w, n) => ({ r: q.id, i: w.v.i, t: w.title, svg: wallSvg(w.v, Q.levels[q.li], catalog, { sizes: false, id: 'w' + i + '_' + j + '_' + n + '_' }) })));   /* its own names, the same every time: a page that did not change is not stored a second time (patch PBSIMPLE) */
     S.push({ n: k ? wordsOnly(k.name, 24) || 'Look ' + (i + 1) : '', model: CORE.forCustomer(Q), mats, walls });
   });
   const inner = roomsOf(P).filter(q => !q.r.outdoor); M.rooms = ids.map(({ li, id, n }) => ({ li, id, n })); M.inside = LAY_ROOMS.test(M.kind) || inner.length <= 1; M.looks = S; M.model = S[0].model;
