@@ -9153,7 +9153,7 @@ async function signIn(email, password){
   if (!email || !password) { say('Enter your work email and password.'); return false; }
   busy = true; say('Signing in…', true);
   try {
-    var prevEmail = (S && S.email) || (function(){ try { return localStorage.getItem('gc_auth_last_email') || ''; } catch (e) { return ''; } })();
+    var prevEmail = (S && S.email) || (function(){ try { return window._gcSeesMoney.who.before(); } catch (e) { return ''; } })() /* MONEYFLASH: who this page was open for */ || (function(){ try { return localStorage.getItem('gc_auth_last_email') || ''; } catch (e) { return ''; } })();
     var r = await authPost('token?grant_type=password', { email: email, password: password });
     if (r.net || (r.status >= 500 && r.status < 600)) { say(r.net && navigator.onLine === false ? 'No internet connection — check Wi-Fi or signal and try again.' : 'The CRM\'s database is not answering right now (not your password). The owners get a text automatically — try again in a few minutes.'); return false; }   /* patch DBWATCH */
     if (!r.ok || !r.json.access_token) {
@@ -9168,6 +9168,7 @@ async function signIn(email, password){
       say('This account is not on the GrayCo staff list. Ask Owner 1 or Owner 2 to add you.');
       return false;
     }
+    try { window._gcSeesMoney.who.in(email, prevEmail); } catch (e) {}   /* patch MONEYFLASH */
     if (needsChange()) {   /* patch PWRESET: a starting / temporary password — choose your own first */
       try { localStorage.setItem('gc_auth_last_email', email); } catch (e) {}
       touch(true); pushTokenToClients(); scheduleRefresh();
@@ -9213,13 +9214,16 @@ async function findAppUser(email){
   lists.push(await idb('get', 'users'));
   try { lists.push(window._uDef); } catch (e) {}
   try {   /* patch FIELDFAST: not on this phone's lists — the cloud's people list (a first sign-in on this phone) */
-    var here = lists.some(function(L){ return Array.isArray(L) && L.some(function(u){ return u && low(u.email) === email && u.active !== false; }); });
+    var here = lists.some(function(L){ return Array.isArray(L) && L.some(function(u){ return u && (low(u.email) === email || low(u.signInEmail) === email) && u.active !== false && (!S || !S.staffName || low(u.name) === low(S.staffName)); }); });   /* MONEYFLASH: another name than the sign-in list has: ask the cloud */
     if (!here && document.readyState === 'complete') {   /* the whole page is here: a reload now is quick (on a weak signal, still downloading, it would start the download again — as before, the CRM opens and finds the person later) */
       var cr = await Promise.race([window.fetch(SB_URL + '/rest/v1/gc_kv?key=eq.users&select=value', { headers: { Accept: 'application/json' }, cache: 'no-store' }).then(function(r){ return r && r.ok ? r.json() : null; }, function(){ return null; }), new Promise(function(res){ nST(function(){ res(null); }, 6000); })]);
       var cv = cr && cr[0] && cr[0].value; if (typeof cv === 'string') { try { cv = JSON.parse(cv); } catch (e) { cv = null; } }
       if (Array.isArray(cv)) lists.push(cv);
+      try { if (cv && window._gcSeesMoney) window._gcSeesMoney.heard(cv); } catch (e) {}   /* patch MONEYFLASH: the server's own list says the role */
     }
   } catch (e) {}
+  /* patch MONEYFLASH: one rule for whose sign-in it is (_gcSeesMoney.pick), the cloud's list before this device's */
+  try { var G = window._gcSeesMoney, nm = S && S.staffName, adm = !!(S && low(S.role) === 'admin'); return (Array.isArray(cv) && G.opens(cv, email, nm, adm)) || G.opens([].concat.apply([], lists.filter(Array.isArray)), email, nm, adm); } catch (e) {}
   var hits = [];   /* audit B: every list, then the real person over the "Office" placeholder */
   for (var i = 0; i < lists.length; i++) {
     var L = lists[i]; if (!Array.isArray(L)) continue;
@@ -9231,20 +9235,23 @@ async function findAppUser(email){
 }
 async function matchAppUser(email, prevEmail){
   try {
+    var stale = false; try { stale = window._gcSeesMoney.who.stale(); } catch (e) {}   /* patch MONEYFLASH: this page is still open as the person before */
     var match = await findAppUser(email);
     if (!match && S && S.marketing === true) match = { id: 'mm_' + low(email).replace(/[^a-z0-9]/g, ''), name: S.mmName || low(email).split('@')[0], email: low(email), role: 'Marketing Manager', active: true };   /* patch MKTFIX1: not on the employee list yet */
     if (!match && S && S.roleKnown && low(S.role) === 'admin') { var _sd = window.__GC_AUTH__.seedUsers(); match = _sd[0] || null; }   /* patch NONAMES: an admin not on this device's list yet opens as themself */
+    /* patch MONEYFLASH: another person was signed in here and this one is on no list yet: open as nobody known (no role), never as the one before */
+    if (!match && prevEmail && low(prevEmail) !== email) match = window._gcSeesMoney.nobody(email, S && S.staffName);
     if (!match) return false;                       /* not a CRM user yet: the app's own screen stays */
     var cur = await idb('get', 'user');
-    if (cur && low(cur.email) === email) {
+    if (cur && ((low(cur.email) === email && (!cur.__gcUnlisted || match.__gcUnlisted)) || (cur.id && cur.id === match.id))) {
       /* already open as this person */
-      return false;
+      if (!stale) return false;
     }
     var shown = ''; try { shown = localStorage.getItem('grayco_user') || ''; } catch (e) {}
     try {
       var g = sessionStorage.getItem('gc_auth_reloaded');
-      if (g && g === email) return false;           /* never loop */
-      sessionStorage.setItem('gc_auth_reloaded', email);
+      if (g && g === email && !stale) return false;           /* never loop */
+      sessionStorage.setItem('gc_auth_reloaded', match.__gcUnlisted ? '' : email);
     } catch (e) {}
     var put = await idb('put', 'user', match);
     if (!put) return false;
@@ -9256,13 +9263,14 @@ async function matchAppUser(email, prevEmail){
 
 /* ── sign out / lock ───────────────────────────────────────────────────── */
 function lock(msg){
-  var t = S && S.access_token;
+  var t = S && S.access_token, was = S && S.email;
   S = null; store(null); closePw();   /* patch PWRESET */
   keepForget();   /* STAYSIGNEDIN: the device's backup goes too, and this device stays signed out */
   if (refreshTimer) nCT(refreshTimer);
   if (t) authPost('logout', {}, t);
   setMode('none');
   pushTokenToClients();
+  try { window._gcSeesMoney.who.out(was); } catch (e) {}   /* patch MONEYFLASH: nobody reads the person who left */
   showGate(msg || '');
 }
 window.__gcAuthSignOut = function(msg){ lock(msg || 'Signed out.'); };
@@ -9281,7 +9289,7 @@ function wrapAppLogout(){
   var w = function(){
     var had = null; try { had = localStorage.getItem('grayco_current_user_id'); } catch (e) {}
     var r = o.apply(this, arguments);
-    try { if (had !== null && localStorage.getItem('grayco_current_user_id') === null) { var t = S && S.access_token; S = null; store(null); if (t) authPost('logout', {}, t); } } catch (e) {}
+    try { if (had !== null && localStorage.getItem('grayco_current_user_id') === null) { var t = S && S.access_token; try { window._gcSeesMoney.who.out(S && S.email); } catch (x) {} /* MONEYFLASH */ S = null; store(null); if (t) authPost('logout', {}, t); } } catch (e) {}
     return r;
   };
   w.__gcAuth = true; window.gcLogout = w;
@@ -9291,9 +9299,12 @@ function wrapAppLogout(){
 window.addEventListener('storage', function(e){
   if (e.key !== KEY) return;
   var d = load();
-  if (!d && S) { S = null; setMode('none'); pushTokenToClients(); closePw(); showGate('Signed out in another window.'); }
+  if (!d && S) { try { window._gcSeesMoney.who.out(S.email); } catch (x) {} /* MONEYFLASH */ S = null; setMode('none'); pushTokenToClients(); closePw(); showGate('Signed out in another window.'); }
   else if (d && (!S || d.access_token !== S.access_token)) {
-    var wasOut = !S; S = d; pushTokenToClients(); scheduleRefresh();
+    var wasOut = !S, was = S ? S.email : ''; try { was = was || window._gcSeesMoney.who.before(); } catch (x) {}
+    S = d; pushTokenToClients(); scheduleRefresh(); try { window._gcSeesMoney.who.in(d.email, was); } catch (x) {}
+    /* patch MONEYFLASH: another person signed in there: this window opens as them too, and shows nothing of the one before until then */
+    if (was && low(was) !== low(d.email) && !needsChange()) { setMode('online'); if (!wasOut) showGate('Opening the CRM…'); checkStaff().then(function(st){ if (st === 'not-staff') { lock('This account is no longer on the GrayCo staff list.'); return true; } return matchAppUser(low(d.email), was); }).then(function(y){ if (!y) hideGate(); }); return; }
     if (wasOut) { if (needsChange()) { hideGate(); showMustChange(null, ''); } else { setMode('online'); hideGate(); } }   /* patch PWRESET */
   }
 });
@@ -9396,6 +9407,7 @@ window.__GC_AUTH__ = {
       return [{ id: 'U_' + e.split('@')[0].replace(/[^a-z0-9]/g, ''), name: n, email: e, role: 'Admin', active: true, payType: 'owner', _seed: true }];   /* _seed: gives way to the real record (_healUsers) */
     } catch (x) { return []; }
   },
+  who: function(){ return S ? { role: low(S.role), profile: low(S.profile), known: !!S.roleKnown, name: S.staffName || '' } : null; },   /* patch MONEYFLASH: the server's row for this sign-in */
   marketing: function(){ return !!(S && S.marketing === true); },   /* patch MM: the Marketing Manager profile */
   signOut: function(){ lock('Signed out.'); },
   /* RoofScout runs as the 🏠 RoofScout tab (same site, in a frame). It uses THIS sign-in — the one the CRM
@@ -9839,6 +9851,133 @@ window.addEventListener('load', wrapAppLogout);
 console.log('[GC] Company sign-in active' + (S ? ' (' + S.email + ')' : ' — waiting for sign-in') + '.');
 })();
 
+</script>
+<script id="gc-patch-moneyflash">
+/* __GC_PATCH_MONEYFLASH__ (owner rule: superintendents, APMs, field people and marketing see no money) — the ONE place that decides whether the
+   signed-in person may see money, loaded before the first screen is drawn. (12/24: an APM and a superintendent saw contract amounts while
+   the page was still loading: the screens draw from line 15,000 of the page, the part that takes the money out, patch PMPOSTALL, stood at
+   line 349,000, and until then nobody asked.)
+     _gcSeesMoney.state()  'yes'   an admin / the office (the server's sign-in says so), or a role that sees prices which the server confirmed on this
+                               device for this same e-mail
+                       'no'    superintendent, APM, field, marketing, a position the CRM does not know or
+                               nobody found in the list (then a line says "Ask an admin to set your position"); an admin's View as follows the role viewed
+                       'wait'  not known yet: counts as no, but only the numbers are covered
+   Until it is 'yes' an amount is never drawn: its place stays empty. For 'no' also after the page has loaded: the page slows down every watcher
+   (one look per 120-250 ms, none while somebody scrolls, taps or moves the mouse), so PMPOSTALL came too late there as well, each time a screen
+   was drawn. This watcher starts before that and is not slowed down: a new amount is covered at once and stays covered until PMPOSTALL has
+   looked at it (it calls looked()): then it is a dash, or it is one they may see (a sub's bid). By role, never by name.
+   No cloud call. The short local timer runs only while numbers are covered. */
+(function(W, D){
+'use strict';
+if (W._gcSeesMoney) return;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+/* the positions the CRM itself offers (⚙ Admin → 👤 Employees → Role, 🧩 Team & positions): the ones whose powers hold estimates and prices. Any other title is not guessed */
+var YES = /^(admin|administrator|owner|owner ?\/ ?admin|admin ?\/ ?owner|office( manager| admin)?|book ?keeper|((senior|sr\.?|lead|insurance( restoration)?|roofing|environmental|mitigation|residential|commercial) )*(project manager|p\.?m\.?|estimator)|roofing manager|insurance( restoration)?( manager)?|mitigation( manager)?)$/i,
+  NO = /super|foreman|(^|[^a-z])a\.?p\.?m\.?([^a-z]|$)|(^|[^a-z])ass(is)?t(ant)?\.?\s*(p\.?\s*m|project)|field|crew|\btech|labor|helper|install|apprentice|marketing/i,
+  SALES = /\bsales|canvass/i, SALES_SEES = true;   /* owner 12/24: sales see dollar amounts (false would hide them). Owner 12/24: the Marketing Manager sees customers' phones and e-mails, no amounts: only amounts are covered here */
+var
+  PROF = { apm: 'APM', 'super': 'Superintendent', field: 'Field Supervisor', marketing: 'Marketing', office: 'Office', pm: 'PM', estimator: 'Estimator', insurance: 'Insurance', mitigation: 'Mitigation' };
+/* a role's words: 'yes' / 'no' / '' = nobody knows this role */
+function kind(r){ r = s(r).replace(/\s+/g, ' '); if (!r) return ''; if (NO.test(r)) return 'no'; if (YES.test(r)) return 'yes';
+  if (/[\/,&+]/.test(r) && (r.split(/\s*[\/,&+]\s*/).filter(function(x){ return !SALES.test(x); }).map(function(x){ return YES.test(x) ? 1 : 0; }).sort()[0])) return 'yes';   /* Project Manager / Estimator: every part */
+  if (SALES.test(r)) return SALES_SEES ? 'yes' : 'no';
+  try { var g = W.__GC_ROLES__ ? s(W.__GC_ROLES__.gateText(r)) : r; if (g && g !== r) return NO.test(g) ? 'no' : YES.test(g) ? 'yes' : ''; } catch (e) {} return ''; }   /* a role an admin made: the built-in one it works like */
+/* "the server said on this device: this e-mail's role sees prices" (nothing else is kept) */
+var KEY = 'gc_money_ok', okFor = null;
+function okd(em){ if (okFor === null) { try { okFor = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { okFor = {}; } } return okFor[em] === 1; }
+function keep(em, on){ if (okd(em) === on) return; if (on) okFor[em] = 1; else delete okFor[em]; try { localStorage.setItem(KEY, JSON.stringify(okFor)); } catch (e) {} }
+/* whose sign-in it is, for the amounts and for the sign-in itself (findAppUser): the record whose link (signInEmail) and e-mail both match; then a link, or an
+   e-mail on a record without a link; an e-mail whose link is another address only when nobody else fits. Two people still fit (an address given to
+   somebody new, the old link left behind): u is the one the sign-in list names, if it does, and nobody sees amounts by it */
+function low2(u){ return low(u.signInEmail); }
+function pick(l, em, name){
+  var seen = {}; l = (Array.isArray(l) ? l : []).filter(function(u){ if (!em || !u || u.active === false || u.departed === true || (low(u.email) !== em && low2(u) !== em)) return false; if (u.id && seen[u.id]) return false; if (u.id) seen[u.id] = 1; return true; });
+  var c = l.filter(function(u){ return low2(u) === em && low(u.email) === em; }); if (!c.length) c = l.filter(function(u){ return low2(u) === em || !low2(u); }); if (!c.length) c = l;
+  var r = c.filter(function(u){ return !/^(grayco )?office$/i.test(s(u.name)); }); if (r.length) c = r;
+  var two = c.some(function(u){ return low(u.name) !== low(c[0].name); }); return { u: two ? c.filter(function(u){ return low(name) && low(u.name) === low(name); })[0] || null : c[0] || null, two: two, names: c.map(function(u){ return s(u.name); }).filter(function(n, i, a){ return a.indexOf(n) === i; }) };
+}
+/* the record the CRM opens as (at the sign-in, and when the list came too late for that) → null: nobody fits. Two people share the address: the one the sign-in
+   list names, but never an admin's record for a sign-in that is no admin; else signed in with no role */
+function opens(l, em, name, adm){ em = low(em); var x = pick(l, em, name), u = x.u; if (x.two && !adm && (!u || /admin|owner/i.test(s(u.role)) || low(u.payType) === 'owner')) return nobody(em, name); return u; }
+function nobody(em, name){ return { id: 'si_' + low(em).replace(/[^a-z0-9]/g, ''), name: s(name) || low(em).split('@')[0], email: low(em), role: '', active: true, __gcUnlisted: true }; }
+/* addresses two people who work here both fit → [{ email, names }] (🧮 Data check, and a line for the admins) */
+function shared(l){ var out = [], done = {}; (Array.isArray(l) ? l : []).forEach(function(u){ if (!u || u.active === false || u.departed === true) return; [low(u.email), low2(u)].forEach(function(em){ if (!em || done[em]) return; done[em] = 1; var x = pick(l, em); if (x.two) out.push({ email: em, names: x.names }); }); }); return out; }
+function one1(l, em){ var x = pick(l, em); return x.two ? { role: '', email: em } : x.u; }
+function rec(em){ var l = []; try { l = (W._crm && W._crm.users) || []; } catch (e) {} return one1(l, em) || one1([W._gcMeNow], em); }
+function rk(u){ return u ? s(u.role) + '|' + s(u.payType) : ''; }
+/* the people list as the server has just sent it (the sign-in reads it, and every download of the lists): says it before the whole download is through */
+var HEARD = '', HU = null, HL = '', TWO = '';
+function heard(L){ try { if (typeof L === 'string') L = JSON.parse(L); var A = W.__GC_AUTH__, em = low(A && A.email && A.email()); if (!em || !Array.isArray(L) || !L.length) return;
+  TWO = A.isAdmin && A.isAdmin() ? shared(L).map(function(x){ return 'Two people share one sign-in address: ' + x.names.join(' and ') + ' (' + x.email + '). Correct it on Employees.'; })[0] || '' : '';
+  HEARD = em; HU = one1(L, em); HL = rk(rec(em)); if (HU) keep(em, low(HU.payType) === 'owner' || kind(HU.role) === 'yes'); check(); } catch (e) {} }
+var ROLE = '', ASK = false;
+function state(){
+  try {
+    ROLE = ''; ASK = false; var A = W.__GC_AUTH__; if (!A) return 'wait'; var em = low(A.email && A.email());
+    if (A.isAdmin && A.isAdmin()) { var va = ''; try { va = s(sessionStorage.getItem('gc_rp_viewas:' + em)); } catch (e) {} ROLE = va || 'Admin'; return kind(va) === 'no' ? 'no' : 'yes'; }
+    if (A.marketing && A.marketing()) { ROLE = 'Marketing'; return 'no'; }
+    if (!em) return 'wait';
+    var w = A.who ? A.who() || {} : {}; if (w.profile && PROF[w.profile]) { ROLE = PROF[w.profile]; return kind(ROLE); } if (low(w.role) === 'office') { ROLE = 'Office'; return 'yes'; }
+    /* the server's word goes before this device's own list, until that list has moved on as well */
+    var u = rec(em), pulled = !!W.__gcPulledOkAt || HEARD === em; if (HEARD === em && HU) { var h = rk(u); if (!HL && h) HL = h; if (h !== rk(HU) && h === HL) u = HU; else HU = null; }
+    if (!u) { if (!pulled) return okd(em) ? 'yes' : 'wait'; keep(em, false); ASK = true; return 'no'; }
+    ROLE = s(u.role); var k = low(u.payType) === 'owner' ? 'yes' : kind(ROLE);
+    if (k === 'yes') { if (pulled) keep(em, true); return okd(em) ? 'yes' : 'wait'; }
+    if (k === 'no' || pulled) { keep(em, false); ASK = k !== 'no'; return 'no'; }
+    return 'wait';
+  } catch (e) { return 'wait'; }
+}
+/* ── the cover: the amount's own place stays, the number is not drawn ── */
+var RX = /\$\s?-?\d|USD\s?-?\d/, HALF = /\$\s?-?$|^\s*-?\d/, FLD = 'input[type=number],input[inputmode=decimal]', MARK = 'data-gc-mw', HOLD = 'data-gc-mb', ON = false, T = null, N = 0;
+try { var st = D.createElement('style'); st.id = 'gc-moneyflash-css'; st.textContent = '[' + MARK + '],[' + HOLD + ']{visibility:hidden!important}html[data-gc-money=wait] [' + MARK + ']{font-size:0!important}html[data-gc-money=wait] [' + MARK + ']::after{content:"Loading…";visibility:visible;font-size:12px;font-weight:400;color:#6b7280}html[data-gc-money] main canvas{visibility:hidden!important}'; (D.head || D.documentElement).appendChild(st); } catch (e) {}
+function one(t){ var p = t.parentElement; if (p && p.tagName === 'OPTION') p = p.closest('select'); if (p && !/^(SCRIPT|STYLE|TEXTAREA|HEAD|BODY|HTML)$/.test(p.tagName) && !p.hasAttribute(MARK)) { var v = t.nodeValue || ''; if (RX.test(v)) p.setAttribute(MARK, ''); else if (HALF.test(v)) half(p); } }
+/* an amount drawn in two pieces ("$" and "27,311"): the smallest short part around both */
+function half(p){ for (var i = 0; p && i < 3 && !/^(BODY|HTML|MAIN|TABLE|TBODY|TR)$/.test(p.tagName); i++, p = p.parentElement) { var x = p.textContent != null ? p.textContent : ''; if (x.length > 60) return; if (RX.test(x)) { p.setAttribute(MARK, ''); return; } } }
+function scan(e){ if (e.nodeType === 3) return one(e); if (e.nodeType !== 1 || /^(SCRIPT|STYLE|LINK|META)$/.test(e.tagName) || (!e.firstChild && e.tagName !== 'INPUT')) return; if (e.matches) { if (e.matches(FLD)) e.setAttribute(MARK, ''); [].forEach.call(e.querySelectorAll(FLD), function(i){ i.setAttribute(MARK, ''); }); }   /* a number to fill in (Edit Project: Contract $): hidden until the rule has looked at the form */ var w = D.createTreeWalker(e, NodeFilter.SHOW_TEXT, null), n; while ((n = w.nextNode())) one(n); }
+/* the phone's job page: the buttons these roles may not open (Customer portal, Change order, Enter invoice …) are not drawn before PMPOSTALL has said which stay */
+var DASH = '#_gcJobDash,#_gcFieldHomeOv', BTN = /portal|change orders?|invoice|estimate|proposal|payment|financials|got a check|contract|💰/i;
+function btns(e){ if (e.nodeType !== 1 || !e.matches || !D.getElementById || !(D.getElementById('_gcJobDash') || D.getElementById('_gcFieldHomeOv'))) return; var l = e.closest(DASH) ? e.closest('button,a,[role=button]') ? [e.closest('button,a,[role=button]')] : e.querySelectorAll('button,a,[role=button]') : e.querySelectorAll('#_gcJobDash button,#_gcJobDash a,#_gcFieldHomeOv button,#_gcFieldHomeOv a');
+  [].forEach.call(l, function(b){ var t = b.textContent || ''; if (t.length < 60 && BTN.test(t) && !/\bsubs?\b/i.test(t)) b.setAttribute(HOLD, ''); }); }
+function added(l){ for (var i = 0; l && i < l.length; i++) for (var k = 0; k < l[i].addedNodes.length; k++) btns(l[i].addedNodes[k]); }
+function looked(){ if (ON) return; try { if (W._gcClaimMoney) W._gcClaimMoney.clean(); } catch (e) {}   /* the claims screens have their own cleaner (patch CLAIMMONEY), equally slowed down */
+  [].forEach.call(D.querySelectorAll('[' + MARK + ']'), function(e){ e.removeAttribute(MARK); }); [].forEach.call(D.querySelectorAll('[' + HOLD + ']'), function(e){ e.removeAttribute(HOLD); }); }
+function lift(){ ON = false; D.documentElement.removeAttribute('data-gc-money'); looked(); if (state() === 'no') try { W._gcPMPostAll.paint(); } catch (e) {} }   /* same moment: no frame in between */
+function check(l){
+  var k0 = state(), P = W._gcPMPostAll;
+  line(k0 === 'no' && ASK && P ? 'Amounts are hidden. Ask an admin to set your position.' : k0 === 'yes' && P ? TWO : '');
+  if (k0 === 'yes') { if (ON) lift(); return; }
+  if (k0 === 'no' && P) { if (ON) lift(); else added(l); if (!ON && l && !(P.allow && P.allow())) marks(l); return; }
+  if (D.documentElement.getAttribute('data-gc-money') !== k0) D.documentElement.setAttribute('data-gc-money', k0);   /* 'wait' says Loading…, so nobody reads an empty number as zero; 'no' stays empty */
+  if (!ON) { ON = true; N = 0; scan(D.documentElement); btns(D.documentElement); again(); return; }
+  marks(l); added(l);
+}
+/* a position nobody has set: say it once, never "Loading…" for ever */
+var SHUT = false, LINE = '';
+function line(txt){
+  if (!txt && !LINE) return; LINE = txt; var b = D.getElementById && D.getElementById('gc-money-ask'); if (b && txt && b.firstChild.textContent !== txt) { b.remove(); b = null; } if (!txt || SHUT) { if (b) b.remove(); return; } if (b || !D.body || !D.getElementById) return;
+  b = D.createElement('div'); b.id = 'gc-money-ask'; b.setAttribute('role', 'status'); b.style.cssText = 'position:fixed;left:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:9000;max-width:min(360px,calc(100vw - 24px));background:#fffbeb;color:#78350f;border:1px solid #fcd34d;border-radius:10px;padding:8px 8px 8px 12px;font:600 13px/1.4 Arial,sans-serif;display:flex;gap:8px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.12)';
+  var t = D.createElement('span'), x = D.createElement('button'); t.textContent = txt; x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Close'); x.style.cssText = 'border:0;background:none;color:inherit;font-size:16px;min-width:44px;min-height:44px;cursor:pointer'; x.onclick = function(){ SHUT = true; b.remove(); };
+  b.appendChild(t); b.appendChild(x); D.body.appendChild(b);
+}
+function marks(l){
+  for (var i = 0; l && i < l.length; i++) { if (l[i].type === 'characterData') one(l[i].target); else for (var k = 0; k < l[i].addedNodes.length; k++) scan(l[i].addedNodes[k]); }
+}
+function again(){ if (T) return; T = W.setTimeout(function(){ T = null; check(); if (ON) again(); }, N++ < 100 ? 200 : 2000); }
+var ST = W.setTimeout, MO = W.MutationObserver; try { if (!W.__GC_NATIVE_MO__) W.__GC_NATIVE_MO__ = MO; } catch (e) {}   /* before the page's governors make every later watcher wait */
+try { new MO(check).observe(D.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) {}
+/* ── a shared computer: who was signed in before is not read any more, from the sign-out until the page has opened again as the next person ── */
+var OUT = false, NEXT = '', WAS = '', LEFT = null, ME = W._gcMeNow;
+function gone(v){ return OUT || !!(NEXT && v && (v === LEFT || (LEFT && LEFT.id && v.id === LEFT.id) || !pick([v], NEXT).u)); }
+var who = { out: function(em){ if (ME && !gone(ME)) LEFT = ME; OUT = true; WAS = WAS || low(em); HEARD = ''; HU = null; who.name(''); check(); },
+  before: function(){ return WAS; },   /* who this page was open for, whatever another window did since */
+  in: function(em, before){ before = WAS || low(before); if (ME && !gone(ME)) LEFT = ME; OUT = false; NEXT = before && before !== low(em) ? low(em) : ''; if (!NEXT) { LEFT = null; WAS = ''; if (ME && ME.name) who.name(ME.name); } check(); },
+  stale: function(){ return !!(ME && gone(ME)); },
+  name: function(v){ try { localStorage.setItem('grayco_user', v); } catch (e) {} } };
+try { Object.defineProperty(W, '_gcMeNow', { configurable: true, enumerable: true, get: function(){ return gone(ME) ? null : ME; }, set: function(v){ ME = v; } }); } catch (e) {}
+check();
+W._gcSeesMoney = { who: who, pick: pick, opens: opens, nobody: nobody, shared: shared, ask: function(){ state(); return ASK; }, state: state, no: function(){ return state() === 'no'; }, yes: function(){ return state() === 'yes'; }, role: function(){ state(); return ROLE; }, kind: kind, check: function(){ check(); }, looked: looked, heard: heard, soon: function(f){ ST.call(W, f, 300); }, covered: function(){ return ON; } };
+})(window, document);
 </script>
 <script id="gc-patch-mm-early">
 /* ═══ patch MM (early) — the Marketing Manager profile: his data comes ONLY through netlify/functions/soc.js ═══════════════
@@ -60944,6 +61083,7 @@ async function pullAll(force){
 
       var _val = row.value, _cloudRaw = row.value;   /* SAVES: what the cloud has, before this computer's copy is merged in */
       try{ if(window._gcCloudSeen) window._gcCloudSeen(row.key, _val); }catch(_cs){}   /* patch CUSTSYNC */
+      try{ if(row.key === 'users' && window._gcSeesMoney) window._gcSeesMoney.heard(row.value); }catch(_ms){}   /* patch MONEYFLASH: as the cloud has it, before any merge */
       if(window._gcPullSkip && window._gcPullSkip(row.key)) continue;   /* patch D: per-computer key */
       try{ if(window._gcScope) window._gcScope.seen(row.key, _cloudRaw); }catch(_sn){}   /* patch SCOPESTORE */
       // STRIP test entries + tombstoned records coming down from the cloud.
@@ -84963,7 +85103,7 @@ W._gcPartPaid = now;
       var updates=(job.updates||[]);
       var recent=updates.slice(0,4).map(function(u){
         var dt=u.at?new Date(u.at).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
-        return '<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:9px;padding:9px 11px;margin-bottom:6px;"><div style="color:#e2e8f0;font-size:13px;">'+(u.text||'').replace(/</g,'&lt;')+'</div><div style="color:#64748b;font-size:10px;margin-top:2px;">'+(u.by||'')+(dt?(' \u2022 '+dt):'')+'</div></div>';
+        return '<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:9px;padding:9px 11px;margin-bottom:6px;"><div style="color:#e2e8f0;font-size:13px;">'+(window._gcJobUpdates?window._gcJobUpdates.words(u.text):'').replace(/</g,'&lt;')+'</div><div style="color:#64748b;font-size:10px;margin-top:2px;">'+(u.by||'')+(dt?(' \u2022 '+dt):'')+'</div></div>';
       }).join('');
       sec.innerHTML='<div style="color:#f0c451;font-weight:700;font-size:13px;margin:10px 0 8px;">\uD83D\uDCAC Job Updates</div>'+
         '<textarea id="_jpUpdateText" placeholder="Type a quick update for this job..." style="width:100%;min-height:64px;padding:11px;border-radius:10px;border:1px solid #1e3a5f;background:#0a1628;color:#e2e8f0;font-size:14px;box-sizing:border-box;resize:vertical;"></textarea>'+
@@ -94131,6 +94271,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
           if(CORE.indexOf(key)<0) continue;
           try{ if(window._gcScope){ if(window._gcScope.pullSkip(key)) continue; window._gcScope.seen(key, val); } }catch(_sn){}   /* patch SCOPESTORE */
           try{ if(window._gcCloudSeen) window._gcCloudSeen(key, val); }catch(_cs){}   /* patch CUSTSYNC */
+          try{ if(key === 'users' && window._gcSeesMoney) window._gcSeesMoney.heard(val); }catch(_ms){}   /* patch MONEYFLASH */
           if(key==='gc_tombstones'){
             // merge tombstones (union) so deletes from any machine apply here
             try{
@@ -100590,7 +100731,11 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
       }
     }catch(e){}
   }
-  window._gcCanSeeProject = canSee;
+  /* patch MONEYFLASH: a job without a PM is not a PM's job, from the first moment (PMPOSTALL said so only at the end of the page). An APM: every job */
+  window._gcCanSeeProject = function(u, proj){
+    var r = String((u && u.role) || ''); if (proj && !proj.pm && !isPrivileged(u) && /project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(r) && !/assistant|super/i.test(r)) return !!(window._gcProjVisible && window._gcProjVisible(proj, u));
+    return canSee(u, proj);
+  };
   window._gcRequestProjectAccess = requestAccess;
 
   // ── Gate the real entry points into a project's detail view ──────────────
@@ -138952,7 +139097,7 @@ async function check(){
     var guard = 'gc_signin_late'; try { if (sessionStorage.getItem(guard) === em) { done = true; return; } } catch (e) {}
     var cur = await idb('get', 'user'); if (cur && low(cur.email) === em) return;
     var list = await idb('get', 'users'); if (!Array.isArray(list)) return;
-    var hit = list.find(function(u){ return u && low(u.email) === em && u.active !== false; }); if (!hit) return;
+    var A9 = window.__GC_AUTH__, w9 = (A9 && A9.who && A9.who()) || {}, hit = window._gcSeesMoney ? window._gcSeesMoney.opens(list, em, w9.name, !!(A9 && A9.isAdmin && A9.isAdmin())) : list.find(function(u){ return u && low(u.email) === em && u.active !== false; }); if (!hit) return;   /* patch MONEYFLASH: whose sign-in it is */
     try { sessionStorage.setItem(guard, em); } catch (e) {}
     if (!(await idb('put', 'user', hit))) return;
     done = true;
@@ -139527,6 +139672,7 @@ window._gcMeUser = function(){
     var nm = low(localStorage.getItem('grayco_user') || ''), em = authEmail(), U = users();
     var hit = nm && U.filter(function(u){ return u && (low(u.name) === nm || low(u.email) === nm); });
     if (hit && hit.length) return bestFor(hit);
+    if (em && window._gcSeesMoney) { var x9 = window._gcSeesMoney.pick(U, em); return x9.u && !x9.two ? bestFor([x9.u]) : me || null; }   /* patch MONEYFLASH: whose sign-in it is */
     hit = em && U.filter(function(u){ return u && low(u.email) === em && u.active !== false; });
     if (hit && hit.length) return bestFor(hit);
     return me || null;
@@ -139636,6 +139782,7 @@ function follow(){
     if (!me || !me.id || typeof set !== 'function' || busy()) return;
     var U = users(); if (!U.length) return;
     var target = null;
+    if (me.__gcUnlisted && window._gcSeesMoney) target = window._gcSeesMoney.pick(U.filter(function(u){ return u && !isPlaceholder(u); }), low(me.email), me.name).u;   /* patch MONEYFLASH: on the list now */
     if (isPlaceholder(me) && me.email) {
       var real = U.filter(function(u){ return u && !isPlaceholder(u) && u.active !== false && low(u.email) === low(me.email); });
       if (real.length) target = real[0];
@@ -248383,6 +248530,53 @@ function pics(list){
   }).filter(Boolean);
 }
 
+/* patch UPDNOMONEY: a superintendent, an Assistant PM and field people read the same lines without the amounts (contract, change order …),
+   old lines too: nothing saved is changed, the amount is left out when it is shown. By role: the page's one rule window._gcNoCustMoney
+   (tools/pmpostall.js), and everybody whose title is not one the CRM knows as working with prices (a title typed in by hand too). */
+var NM = (function(){
+/* NOMONEY-RULE: netlify/functions/_lib/nomoney.js word for word, put here by tools/patch_UPDNOMONEY.py */
+/* the positions the CRM itself offers whose work is with prices. Any other title, also one typed in by hand, counts as one that sees no money */
+const SEES = /^(admin|administrator|owner|owner ?\/ ?admin|admin ?\/ ?owner|office( manager| admin)?|book ?keeper|accountant|accounting|((senior|sr\.?|lead|insurance( restoration)?|roofing|environmental|mitigation|residential|commercial) )*(project manager|p\.?m\.?|estimator)|roofing manager|insurance( restoration)?( manager)?|mitigation( manager)?|sales.*|canvasser)$/i;
+function moneyRole(r){ return s(r).split(/\s*[\/,&+]\s*/).every(function(x){ return SEES.test(x.replace(/\s+/g, ' ')); }); }
+const MONEY_G = /[-−]?[$€£](?:\s?[-−]?\d(?:[\d,]*\d)?(?:\.\d+)?|\.\d\d?(?![\d,.]))(?:\s?(?:[km]|million|thousand|grand)\b)?/gi;
+/* patch CARRIERMAIL: amounts without a dollar sign too ("18,450", "18450.22", "18.4k", "USD 900", "we paid 900"). Dates, times, phone numbers, sizes and
+   counts with a unit, claim / PO / permit / invoice numbers stay readable. In doubt an amount word right before the number decides. */
+const NUM_G = /(\b(?:usd|us)\s?|^|[^\w.,#\/])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?)(\s?(?:k|million|thousand|grand)\b)?(\s?(?:(?:dollars?|usd|bucks)\b|\$(?!\s?\d)))?(?!\w)/gi;
+const UNIT = /^\s?-?(?:%|percent|°|['"′″’”]|[x×]\s?\d|(?:s\.?\s?f|l\.?\s?f|s\.?\s?y|sq|squares?|square|linear|lineal|ft|foot|feet|inch(?:es)?|yds?|yards?|c[yf]|cu|cubic|gals?|gallons?|lbs?|pounds?|tons?|btus?|cfm|psi|amps?|volts?|watts?|kw|gpp|rpm|mph|mi|miles?|h(?:ou)?rs?|days?|min(?:ute)?s?|weeks?|months?|years?|people|sheets?|pcs|pieces?|box(?:es)?|bundles?|rolls?|tiles?|bricks?|blocks?|screws?|nails?|windows?|doors?|rooms?|steps?|stairs?|lumens?|mm|cm)\b)/i;
+const ID_ANY = /\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|id)\s*(?:#|no\.?|numbers?|num\.?|nr\.?)\s*:?\s*(?:is\s+)?$/i;
+const ID_ID = /\bid\s*:?\s*$/i, ADDRESS = /^\s+(?:[NSEW]\.?\s+)?(?:[A-Z][\w.'-]{0,20}\s+){1,3}(?:St|Ave|Rd|Dr|Ln|Blvd|Ct|Cir|Cv|Cove|Pl|Way|Hwy|Pkwy|Street|Avenue|Road|Drive|Lane|Boulevard|Court|Circle|Place|Highway|Parkway)\b/;
+const ID_LOOSE = /(?:\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|job|lot|unit|suite|ste|apt|room|gate|code|zip|invoice|estimate|check|order|ref|slip|id|no\.?|number)|#)\s*:?\s*(?:is\s+)?$/i;
+const PAY = 'quotes?|quoted|bids?|contracts?|zelle[ds]?|venmo(?:ed)?|cash(?:app)?|paid|pays?|owe[ds]?|costs?|priced?|deductible|balance|deposit|amount|payment|budget|charge[ds]?|billed|worth|rcv|acv|holdback|hold back', PAY_NEXT = new RegExp('\\b(?:' + PAY + ')\\s*:?\\s*(?:(?:is|was|of|for|about|only|us|you|them|him|her|the|a|an|be|will|now|just)\\s+){0,3}$', 'i'),
+  PAY_NEAR = new RegExp('\\b(?:' + PAY + '|totals?|supplements?|approved?s?|depreciation|settle\\w*|profit|margin|(?:invoice|check|estimate|change order|proposal) (?:for|of|is|was))\\b[^.;\\n\\d]{0,25}$', 'i'), YEAR = /\b(?:in|since|by|until|from|jan\w*|feb\w*|mar\w*|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\.?\s$/i;
+/* a phone number or a ZIP code: never an amount, also right after "deposit" */
+const KEEP = /(?:\(\d{3}\)|\b\d{3})[\s.\-]{0,2}\d{3}[\s.\-]\d{4}(?!\d)|\b(?:TN|MS|AR|MO|KY|AL)\.?\s+\d{5}(?!\d)/g;
+function kept(str, off){ const a = Math.max(0, off - 24), w = str.slice(a, off + 60), i = off - a; let m; KEEP.lastIndex = 0; while ((m = KEEP.exec(w)) && m.index <= i) { if (i < m.index + m[0].length) return true; } return false; }
+function amount(all, pre, n, big, post, off, str){
+  const after = str.slice(off + all.length, off + all.length + 14), before = str.slice(Math.max(0, off - 60), off), comma = n.indexOf(',') > 0;
+  if (pre || post) return true; if (!big && !comma && kept(str, off)) return false;
+  if (UNIT.test((big || '') + after) && !(/^\s?["'′″’”]/.test(after) && (comma || parseFloat(n) >= 1000 || /“[^”]*$/.test(before)))) return false;   /* a closing quote is no inch mark: “Kitchen, 21,507” */
+  if (ID_ANY.test(before) || ID_ID.test(before)) return false; if (big) return true;
+  if (comma) return true;
+  if (ADDRESS.test(str.slice(off + all.length, off + all.length + 70))) return false;
+  if ((/^[\/\-:]\d/.test(after) && !(after[0] === '/' && n.length > 4)) || /[\w)]-$|\d:$|\)\s?$/.test(before)) return false;   /* a date, a time, a phone number, a part of a longer number */
+  if (/^\d{3,}\.\d{2}$/.test(n) || /^\s?(?:(?:by|via|through|in)\s(?:zelle|cash|venmo|check)\b|(?:to|and|-)\s?[\d,.]+\s?(?:dollars|usd|bucks)\b)/i.test(str.slice(off + all.length, off + all.length + 30))) return true; if (ID_LOOSE.test(before) || n.length >= 9 || (/^(19|20)\d\d$/.test(n) && YEAR.test(before))) return false;
+  const v = parseFloat(n); return (v >= 10 && PAY_NEXT.test(before)) || (v >= 100 && PAY_NEAR.test(before));
+}
+function scrub(t){ return s(t).replace(MONEY_G, '—').replace(NUM_G, function(all, lead, n, big, post, off, str){
+  const pre = /^us/i.test(lead), k = lead.length; return amount(all.slice(k), pre, n, big, post, off + k, str) ? (pre ? '' : lead) + '—' : all; }); }
+/* NOMONEY-RULE-END */
+return { scrub: scrub, moneyRole: moneyRole };
+})();
+function hideMoney(){
+  try { if (typeof W._gcProjSeesAll === 'function' && W._gcProjSeesAll()) return false; } catch (e) {}
+  try { if (W._gcNoCustMoney && W._gcNoCustMoney()) return true; } catch (e) {}
+  var r = ''; try { r = s(W._gcRP && W._gcRP.role && W._gcRP.role()); } catch (e) {}
+  if (NM.moneyRole(r)) return false;
+  try { var g = W.__GC_ROLES__ ? s(W.__GC_ROLES__.gateText(r)) : ''; if (g && g !== r && NM.moneyRole(g)) return false; } catch (e) {}   /* a role an admin made: the built-in one it works like */
+  return true;
+}
+function words(t){ t = s(t); return !t || !hideMoney() ? t : NM.scrub(t).replace(/\s*\(\s*—\s*\)/g, ''); }
+
 /* ── the sources (read only) ── */
 function siteLogs(pid){
   var logs = null;
@@ -248414,7 +248608,7 @@ function pmScope(){
 function items(pid, sync){
   var p = proj(pid); if (!p) return sync ? [] : Promise.resolve([]);
   var out = [], seq = 0;
-  function add(o){ var w = o.w || { t: 0, day: false }; o.t = w.t; o.day = w.day; o.n = seq++; out.push(o); }
+  function add(o){ o.text = words(o.text); var w = o.w || { t: 0, day: false }; o.t = w.t; o.day = w.day; o.n = seq++; out.push(o); }
   arr(p.updates).forEach(function(u){ if (u && s(u.text || u.note)) add({ src: 'updates', kind: 'update', label: 'Job update', by: nameOf(u.by || u.author), text: s(u.text || u.note), w: stamp(u.at || u.date), photos: pics(u.photos || u.files) }); });
   var logIds = {};
   siteLogs(pid).forEach(function(x){
@@ -248561,7 +248755,7 @@ function load(ov, pid){
 function sig(pid){
   var p = proj(pid) || {};
   var sl = siteLogs(pid);
-  return [arr(p.updates).length, arr(p.updates)[0] && arr(p.updates)[0].at, arr(p.portalPosts).length, s(p.notes).length, s(p.customerNotes).length, arr(p.autoLog).length, arr(p.activity).length, arr(p.dailyLogs).length, sl.length, sl.map(function(x){ return s(x.updatedAt); }).join()].join('|');
+  return [hideMoney() ? 1 : 0, arr(p.updates).length, arr(p.updates)[0] && arr(p.updates)[0].at, arr(p.portalPosts).length, s(p.notes).length, s(p.customerNotes).length, arr(p.autoLog).length, arr(p.activity).length, arr(p.dailyLogs).length, sl.length, sl.map(function(x){ return s(x.updatedAt); }).join()].join('|');
 }
 function close(){
   var ov = D.getElementById('_gcJobUpd'); if (!ov) return false;
@@ -248661,7 +248855,7 @@ function wrapDash(){
 wrapDash(); later(wrapDash, 800); later(wrapDash, 3000);
 every(function(){ wrapDash(); if (D.getElementById('_gcJobDash')) retile(); }, 1500);
 
-W._gcJobUpdates = { open: open, close: close, items: function(pid, sync){ return items(pid, sync === true); }, post: post };
+W._gcJobUpdates = { open: open, close: close, items: function(pid, sync){ return items(pid, sync === true); }, post: post, words: words, noMoney: hideMoney };
 try { console.log('[GC] JOBUPDATES: 📝 Updates & notes — the job\'s own page (updates, notes, daily logs, portal posts)'); } catch (e) {}
 })();
 </script>
@@ -254909,12 +255103,13 @@ function backClean(u){ return u.departed || u.active === false ? { role2: '', pr
 function peopleRec(p){
   if (!p || !p.email) return false;
   var ce = p.canEstimate === true ? { canEstimate: true, canEstimateAt: new Date().toISOString(), updatedAt: new Date().toISOString() } : {};   /* patch PICKROLES */
+  function own(l, id){ var e = low(p.email); return l.map(function(u){ return u && low(u.signInEmail) === e && low(u.email) !== e && s(u.id) !== s(id) ? Object.assign({}, u, { signInEmail: '', updatedAt: new Date().toISOString() }) : u; }); }   /* patch MONEYFLASH: the sign-in link is on this person only */
   var cur = arr(W._crm && W._crm.users), hit = cur.filter(function(u){ return u && (p.recId ? s(u.id) === s(p.recId) : low(u.email) === low(p.email)); })[0];
   if (hit) { p = Object.assign({}, p, { payType: hit.payType || p.payType, phone: hit.phone || p.phone }); try { if (W._gcHasDeparted && W._gcHasDeparted(hit.name) && W._gcRehireEmployee) W._gcRehireEmployee(hit.name); } catch (e) {} }   /* patch NEWPERSON: pay and phone on file stay; back at work */
   var next;
   if (hit) next = cur.map(function(u){ return u === hit ? Object.assign({}, u, { departed: false, tombstoned: false }, backClean(u), stampP(u, { role: p.role, title: p.title, email: p.email }), { email: p.email, signInEmail: low(p.email) }, { role: p.role, title: p.title, positionId: p.positionId, active: true, phone: u.phone || p.phone, payType: p.payType || u.payType, hireDate: u.hireDate || p.startDate }, ce) : u; });
   else next = cur.concat([{ id: newId(), name: p.name, email: p.email, signInEmail: low(p.email), password: '', role: p.role, title: p.title, phone: p.phone, payType: p.payType, active: true, hireDate: p.startDate || today(), positionId: p.positionId, addedFrom: 'positions', canEstimate: ce.canEstimate, canEstimateAt: ce.canEstimateAt }]);
-  try { if (W._setUsers) W._setUsers(function(c){ c = arr(c); var h2 = c.filter(function(u){ return u && (hit ? s(u.id) === s(hit.id) : low(u.email) === low(p.email)); })[0]; var a = h2 ? c.map(function(u){ return u === h2 ? next.filter(function(x){ return low(x.email) === low(p.email); })[0] : u; }) : c.concat(next.filter(function(x){ return low(x.email) === low(p.email); })); if (W._crm) W._crm.users = a; return a; }); else if (W._crm) W._crm.users = next; } catch (e) {}
+  try { if (W._setUsers) W._setUsers(function(c){ c = arr(c); var h2 = c.filter(function(u){ return u && (hit ? s(u.id) === s(hit.id) : low(u.email) === low(p.email)); })[0]; var a = h2 ? c.map(function(u){ return u === h2 ? next.filter(function(x){ return low(x.email) === low(p.email); })[0] : u; }) : c.concat(next.filter(function(x){ return low(x.email) === low(p.email); })); a = own(a, hit && hit.id); if (W._crm) W._crm.users = a; return a; }); else if (W._crm) W._crm.users = own(next, hit && hit.id); } catch (e) {}
   try { if (W._gcApplySync) W._gcApplySync('users', (W._crm && W._crm.users) || next); } catch (e) {}
   return true;
 }
@@ -267237,7 +267432,10 @@ function endSign(u, email){
 /* ── 🧮 Data check: marked as left, sign-in still on ── */
 function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 function flags(){
-  if (!admin() || !LS.list) return []; var on = W._gcPeople.isActive, out = [];
+  if (!admin()) return []; var on = W._gcPeople.isActive, out = [];
+  /* patch MONEYFLASH: an address given to somebody new while the record before still has it */
+  if (W._gcSeesMoney) W._gcSeesMoney.shared(people()).forEach(function(x){ out.push({ id: 'two_signin:' + x.email, key: 'two_' + x.email, sev: 'high', area: 'people', code: 'two_signin', what: 'Two people share one sign-in address: ' + x.names.join(' and ') + ' (' + x.email + '). Until it is on one of them only, it opens without amounts. Correct the e-mail on the Employees list.', where: { kind: 'sign-in' } }); });
+  if (!LS.list) return out;
   LS.list.forEach(function(x){
     if (!x || x.active === false) return; var r = owners(x), sure = r.length > 0; if (r.some(on)) return;
     if (!sure) { r = people().filter(function(u){ return alike(u, x); }); if (!r.length || r.some(on)) return; }
@@ -302843,7 +303041,8 @@ function signedLine(r){
   var amt = '';
   if (r.kind === 'change_order' && r.amount != null) amt = ', change ' + money(r.amount);
   else { var c = num(p.contract != null && p.contract !== '' ? p.contract : p.contractAmount) || ((r.kind === 'contract' || r.kind === 'estimate') ? num(r.amount) : 0); if (c > 0) amt = ', contract ' + money(c); }
-  return { who: who, what: s(r.title) || kind, job: s(p.name), text: who + ' signed ' + (s(r.title) ? '“' + s(r.title) + '”' : 'the ' + kind) + ' — in the system' + amt };
+  var ttl = W._gcJobUpdates ? W._gcJobUpdates.words(r.title) : '';   /* patch UPDNOMONEY: an amount in the paper's name too */
+  return { who: who, what: ttl || kind, job: s(p.name), text: who + ' signed ' + (ttl ? '“' + ttl + '”' : 'the ' + kind) + ' — in the system' + (W._gcJobUpdates && !W._gcJobUpdates.noMoney() ? amt : '') };
 }
 
 /* ══ send one paper to the customer's portal for signing (the existing request: portal-sign.js through patch AUTO5) ══ */
@@ -350632,6 +350831,7 @@ function adminish(r){ return /admin|owner|office|book|account/i.test(r); }
 function apmNow(){ var r = roleTxt(); if (isApm(r)) return true; try { return !!(W._gcIAmApm && W._gcIAmApm() && !(W._gcVAS && W._gcVAS.active())); } catch (e) { return false; } }
 /* APM / super: no customer-side money, no customer portal */
 function noCust(){
+  if (W._gcSeesMoney) return W._gcSeesMoney.no();   /* patch MONEYFLASH: one place decides (field people and marketing too) */
   if (seesAll()) return false;
   var r = roleTxt(); if (adminish(r)) return false;
   return apmNow() || isSuperTxt(r);
@@ -350701,6 +350901,7 @@ var TAB_HIDE = /^cos?$|^change orders?$|invoice|payment|estimate|expense|financ|
 var TAB_SUB = /subs?\b|vendor|bidding|bids?\b/i;
 var BTN_HIDE = /portal documents|who sees this job.s documents|customer billing portal|generate proposal|proposal|customer portal|make portal|portal invite|post to (the )?customer|invoice|request payment|send estimate|record payment|financials/i;
 var TILE_HIDE = /^(estimates?|change orders?|contract|contract value|spent|profit|margin|gross profit|net profit|invoiced|paid|collected|balance|balance due|budget|estimate total|estimates? total|revenue|commission|change orders total|retainage|deposit)$/i;
+var FIELD_HIDE = /^contract( amount| value)?\s*(\$|$)|^(deductible|retainage)/i;
 var CARD_HIDE = /^(financial summary|financials?|profit( & loss)?|p\s*&\s*l|budgets?|commissions?|job costing|draw payment tracker|payment tracker|payments? received|invoices?|customer portal|proposals?|estimates? total)$/i;
 var DOC_PRICED = /estimate|proposal|invoice|contract|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
 var DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|sub's|lien waiver|plan|spec|permit|photo|scope of work|drawing|w-?9|coi\b|insurance cert/i;
@@ -350708,7 +350909,8 @@ var DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|sub's|lien waiver|plan|sp
 function vis(e){ return !!e && !!e.offsetParent; }
 function txt(e){ return s(e && (e.innerText || e.textContent)).replace(/\s+/g, ' '); }
 function bare(t){ return s(String(t || '').replace(/^[^A-Za-z0-9$]+/, '').replace(/\s*\(\d+(\/\d+)?\)\s*$/, '')); }
-function hide(e, why){ if (!e || e.getAttribute('data-gc-nm')) return; e.setAttribute('data-gc-nm', why || '1'); e.style.setProperty('display', 'none', 'important'); }
+function hide(e, why){ if (!e || (e.getAttribute('data-gc-nm') && e.style.display === 'none')) return;   /* MONEYFLASH: shown again by somebody else: hidden again */
+  e.setAttribute('data-gc-nm', why || '1'); e.style.setProperty('display', 'none', 'important'); }
 function mainEl(){ return D.querySelector('main') || D.body; }
 function deskJobPage(m){ var bs = m.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 80; i++) if (/^\s*←\s*All Projects\s*$/.test(bs[i].textContent || '')) return true; return false; }
 function activeTab(m){
@@ -350720,11 +350922,20 @@ function activeTab(m){
   });
   return best;
 }
+function halves(root, hit){
+  var tw = D.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n, d = null, m;
+  while ((n = tw.nextNode())) { var v = n.nodeValue || ''; if (!s(v)) continue;
+    if (d && (m = /^\s*-?\d[\d,]*(\.\d+)?[kKmM]?/.exec(v)) && !hit.some(function(h){ return h === d || h === n; }) && near(d, n) && !d.parentElement.closest('[data-gc-nm-keep],textarea,select,script,style')) { d.nodeValue = d.nodeValue.replace(/-?\$\s?-?$/, ''); n.nodeValue = '—' + v.slice(m[0].length); }
+    d = /\$\s?-?$/.test(v) ? n : null; }
+}
+function near(a, b){ var p = a.parentElement; for (var i = 0; p && i < 3; i++, p = p.parentElement) if (p.contains(b)) return (p.textContent || '').length <= 60 || p === a.parentElement; return false; }
 function scrubText(root){
   var tw = D.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n, hit = [];
   while ((n = tw.nextNode())) { if (MONEY_RE.test(n.nodeValue || '')) hit.push(n); }
+  /* patch MONEYFLASH: an amount in two pieces, "$" and "27,311" */
+  halves(root, hit);
   hit.forEach(function(t){
-    var p = t.parentElement; if (!p || p.closest('[data-gc-nm-keep],input,textarea,select,script,style')) return;
+    var p = t.parentElement; if (!p || p.closest(p.tagName === 'OPTION' && p.hasAttribute('value') ? '[data-gc-nm-keep]' : '[data-gc-nm-keep],input,textarea,select,script,style') || p.isContentEditable) return;   /* the words of a list to pick from as well (a PM's total next to his name); what it picks stays */
     t.nodeValue = t.nodeValue.replace(MONEY_G, '—');
   });
 }
@@ -350734,6 +350945,8 @@ function hideByLabel(root){
     var e = els[i]; if (e.children.length > 1) continue;
     var t = bare(txt(e)); if (!t || t.length > 40) continue;
     if (/^(📄\s*)?portal documents$|^👁?\s*who sees this job.s documents|^customer billing portal$|^🔗?\s*portals$/i.test(t.replace(/^[▸▾▶▼\s]+/, ''))) { var pr = e.parentElement; hide(pr && pr !== root && txt(pr).length < 300 ? pr : e, 'portal'); continue; }
+    /* patch MONEYFLASH: the field and its label; the box keeps its value, so saving the form changes nothing */
+    if (e.tagName === 'LABEL' && FIELD_HIDE.test(t) && e.parentElement !== root && e.parentElement.querySelector('input')) { hide(e.parentElement, 'field'); continue; }
     if (TILE_HIDE.test(t)) { var tile = e.parentElement; if (tile && tile !== root && txt(tile).length < 160) hide(tile, 'tile'); continue; }
     if (CARD_HIDE.test(t) && /^(b|strong|h1|h2|h3|h4|div|span)$/i.test(e.tagName)) {
       /* the card: the first ancestor holding more than the heading (never the page, the tab strip or the back button) */
@@ -350783,14 +350996,28 @@ function navHide(){
     var t = bare(txt(b)).replace(/\s*\d+$/, ''); if (NAV_HIDE.test(t)) hide(b, 'nav');
   });
 }
+/* patch MONEYFLASH: first, and on its own: neither the screen behind it nor a fault there may leave it out. The phone job screen and its sheets (outside main) */
+function phone(){ ['_gcJobDash', '_gcFieldHomeOv'].forEach(function(id){ var o = D.getElementById(id); if (o) { hideByLabel(o); docRows(o); [].forEach.call(o.querySelectorAll('button'), function(b){ var t = bare(txt(b)); if (t && t.length < 50 && (BTN_HIDE.test(t) || /^(customer portal|financials, invoices & cos|💰)/i.test(t)) && !/sub/i.test(t)) hide(b, 'btn'); }); scrubText(o); } }); }
 var BUSY = false;
+/* patch MONEYFLASH */
+function isMk(){ return /marketing/i.test(W._gcSeesMoney ? W._gcSeesMoney.role() : ''); }
+function ownView(v, mk){ return mk ? /^(marketing|mmt_|myprofile|systems)/.test(v) : v === 'myprofile' && !apmNow() && !isSuperTxt(roleTxt()); }
+function allow(){ var v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {} if (ownView(v, isMk())) return true; var m = mainEl(); return m && deskJobPage(m) ? TAB_SUB.test(activeTab(m)) : /^(subs|vendors|subportal|bidportal)$/.test(v); }
+/* the windows over the page (search, notices, approvals, claims …): an amount reads a dash, except in a window about subs, bids from subs, receipts or the
+   person's own pay and time, going by the window's first words; text somebody is writing is never touched */
+var WIN_OK = /\bsubs?\b|subcontract|vendor|supplier|\bbids?\b|pay ?stub|my pay|time ?clock|timesheet|receipt/i;
+function windows(m){ [].forEach.call(D.body.children, function(o){
+  if (o === m || o.contains(m) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|LINK|IFRAME)$/.test(o.tagName) || /^(_gcJobDash|_gcFieldHomeOv)$/.test(o.id) || !MONEY_RE.test(o.textContent || '')) return;
+  if (o.querySelector('main')) return; var h = s(o.innerText || o.textContent).slice(0, 90); if (WIN_OK.test(h) && !/^\W*search|proposal|invoice|contract\b/i.test(h) && !/^_?gc.?(univ|search)/i.test(o.id)) return; scrubText(o); }); }
 function paint(){
   if (BUSY) return; if (!noCust()) return;
-  BUSY = true;
+  BUSY = true; var bad = false; try { phone(); } catch (e) { bad = true; warn(e); }   /* patch MONEYFLASH */
   try {
-    navHide();
-    var m = mainEl(); if (!m) return;
-    var v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {}
+    var m = mainEl(), v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {}
+    /* patch MONEYFLASH: marketing keeps the marketing tabs (what an ad costs is their work); a field person keeps their own pay on My Profile */
+    var mk = isMk(); if (ownView(v, mk)) return;
+    if (!mk) navHide();
+    if (!D.querySelector('main')) { windows(D.body); return; }   /* no screen of the CRM yet (its own sign-in screen): nothing of it is hidden */
     if (VIEW_HIDE[v] && W._setView) { try { scrubText(m); } catch (e) {} try { W._setView('projects'); } catch (e) {} return; }
     if (deskJobPage(m)) {
       var tabs = [].slice.call(m.querySelectorAll('button'));
@@ -350810,19 +351037,21 @@ function paint(){
       if (/^(forms|docs|projects|dashboard|sitebook|schedule|dailylogs|punchlist|messages|todo|allphotos)$/.test(v) || !v) { hideByLabel(m); docRows(m); }
       if (v !== 'subs' && v !== 'vendors' && v !== 'subportal' && v !== 'bidportal') scrubText(m);
     }
-    /* the phone job screen and its sheets (outside main) */
-    ['_gcJobDash', '_gcFieldHomeOv'].forEach(function(id){ var o = D.getElementById(id); if (o) { hideByLabel(o); docRows(o); [].forEach.call(o.querySelectorAll('button'), function(b){ var t = bare(txt(b)); if (t && t.length < 50 && (BTN_HIDE.test(t) || /^(customer portal|financials, invoices & cos|💰)/i.test(t)) && !/sub/i.test(t)) hide(b, 'btn'); }); scrubText(o); } });
-  } catch (e) { warn(e); } finally { BUSY = false; }
+    windows(m);
+  } catch (e) { bad = true; warn(e); } finally { BUSY = false; if (!bad && W._gcSeesMoney) W._gcSeesMoney.looked(); }   /* MONEYFLASH: what is left may be seen */
 }
 var QUEUED = false;
-function queue(){ if (QUEUED) return; QUEUED = true; Promise.resolve().then(function(){ QUEUED = false; paint(); }); }
+/* patch MONEYFLASH (first built as NOMONEYNOW): the page's own watchers wait until the mouse or the finger is still; this one is the browser's, and the
+   full rule runs at most 0.3 s after a change. Until then _gcSeesMoney keeps a new amount covered */
+var NOW = W.__GC_NATIVE_MO__ || W.MutationObserver, LATER = W._gcSeesMoney ? W._gcSeesMoney.soon : function(f){ Promise.resolve().then(f); };
+function queue(){ if (QUEUED) return; QUEUED = true; LATER(function(){ QUEUED = false; paint(); }); }
 function start(){
-  try { new MutationObserver(function(){ if (!BUSY) queue(); }).observe(D.body || D.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) { warn(e); }
+  try { new NOW(function(){ if (!BUSY && noCust()) queue(); }).observe(D.body || D.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) { warn(e); }
   queue();
 }
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 /* the screens an APM / super never opens (estimates, invoices, payments, accounting, customer portals …): paint() sends them to Projects */
-W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(t); } };
+W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, allow: allow, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(t); } };
 try { console.log('[GC] PMPOSTALL: a PM sees his own jobs and can post on any job; an APM sees every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
 })();
 </script><!-- /PMPOSTALL -->
