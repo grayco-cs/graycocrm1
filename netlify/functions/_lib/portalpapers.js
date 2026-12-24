@@ -24,12 +24,12 @@ function recOff(rec){ return !rec || rec.deleted === true || rec.portalShare ===
   rec.importedHistory === true || rec.noSend === true || rec.historyOnly === true || rec.recordOnly === true; }
 /* key: the gate key ('e:<estimate id>' | 'd:<doc id>' | 'l:…' | 'g:…'); rec: the estimate / document */
 /* patch OFFERDRAFT: "Signed, deposit pending", "Sent, awaiting signature", "sent for signature": the first word says it went out */
-function saidYes(st){ st = low(st); return /^(sent|signed|approved|accepted)\s*([,;:(\u2013-]|for (the )?(customer'?s? )?sign|to (the )?(customer|client|owner)\b)/.test(st) && !/\bnot\b|declin|reject|draft|void/.test(st); }
+function saidYes(st){ st = low(st); return /^(sent|signed|approved|accepted)\s*([,;:(\u2013-]|for (the )?(customer'?s? )?sign|to (the )?(customer|client|owner)\b|pending (?!approval|review|pm|sign))|^approval received/.test(st) && !/\bnot\b|declin|reject|draft|void/.test(st); }
 function crmMade(key, rec){
   key = s(key); if (recOff(rec)) return false;
   if (key.slice(0, 2) === 'e:') {
     if (rec.gdocUrl || UPLOAD_EST_SOURCES.test(low(rec.source)) || s(rec.fileRef) || rec._isDraft === true) return false;
-    return SENT_RE.test(low(rec.status)) && (saidYes(rec.status) || !/\b(not|un|needs?|waiting|awaiting|pending)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept)|\bapproval\b|draft/.test(low(rec.status)));   /* patch OFFERDRAFT: "not signed" is not signed */
+    return SENT_RE.test(low(rec.status)) && (saidYes(rec.status) || !/\b(not|un|needs?|waiting|awaiting|pending)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept)|\bapproval\b|draft|disapprov/.test(low(rec.status)));   /* patch OFFERDRAFT: "not signed" is not signed */
   }
   if (key.slice(0, 2) === 'd:') {
     if (rec.needsReview === true || rec.estinWaiting === true) return false;

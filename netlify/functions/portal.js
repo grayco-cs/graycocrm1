@@ -1660,10 +1660,10 @@ function offerOpen(p, d){
   const t = paperWords(d); if (!OFFER_PAPER.test(t) || paperDone(d, t)) return false;
   if (s(d.uploadedAt || d.savedAt || d.uploaded).slice(0, 10) < OFFER_FROM && !DRAFT_WORD.test(t)) return false;   /* the customer may have used it already: only one that is called a draft goes; the rest is on the office's Keep / Hide list */
   if (/\blien|waiver/i.test(t)) return false;
-  return !OFFER_NOT.test(t) || /estimate|proposal|quot(e|ation)|\binvoice|change.?order/i.test(t);   /* "Invoice final inspection" is still an invoice; "Welcome letter with contract terms" is a letter */
+  return !OFFER_NOT.test(t) || /estimate|proposal|quot(e|ation)|\binvoice|change.?order|contract letter/i.test(t);   /* "Invoice final inspection" is still an invoice; "Welcome letter with contract terms" is a letter */
 }
 /* a status that says yes: "sent", "approved", "signed" … — never "not signed", "unsigned", "needs-sign", "waiting for approval" */
-function yesStatus(st, re){ st = low(st); if (re.test(st) && require('./_lib/portalpapers.js').saidYes(st)) return true;   /* "Signed, deposit pending" */ return re.test(st) && !/\b(not|un|needs?|to be|waiting|awaiting|pending|for)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept|final|execut)|\bapproval\b|pending|declin|reject|draft|void/.test(st); }
+function yesStatus(st, re){ st = low(st); if (re.test(st) && require('./_lib/portalpapers.js').saidYes(st)) return true;   /* "Signed, deposit pending" */ return re.test(st) && !/\b(not|un|needs?|to be|waiting|awaiting|pending|for)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept|final|execut)|\bapproval\b|pending|declin|disapprov|reject|draft|void/.test(st); }
 function coShown(r, extra){ return r.deleted !== true && yesStatus(r.status, extra || /approv|sign|accept/); }
 function insEstOpen(p, d){
   if (!p || !d || !(isInsJob(p) || INS_KNOWN.has(p))) return false;
