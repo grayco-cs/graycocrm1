@@ -77,5 +77,12 @@ function superOf(p, users){
 }
 /* patch REFWHO: the program is the customer's own — never an adjuster / TPA or somebody the office let in (portaldef.js kinds) */
 function referralKind(kind){ return ['ins', 'guest', 'gc', 'pm'].indexOf(s(kind)) < 0; }
+/* patch REALTORREF (owner 12/24: "Realtors get the referral program too"): whose program may this person open here (w = portaldef.js forRow)?
+   'own' = a realtor's own membership (residential jobs) · 'job' = the job's customer · 'card' = the household, "Refer a friend" only · '' = nothing */
+function referralFor(w){
+  if (!w || w.unsure === true) return '';
+  if (w.realtor) return w.base === 'home' ? 'own' : '';
+  return !referralKind(w.kind) ? '' : w.kind === 'team' ? 'card' : 'job';
+}
 function forPage(r){ const out = { commercial: !!r.commercial }; KEYS.forEach(function(k){ out[k] = r[k] !== false; }); return out; }
-module.exports = { KEYS: KEYS, CONTENT: CONTENT, norm: norm, commercial: commercial, resolve: resolve, referralKind: referralKind, forPage: forPage, superOf: superOf };
+module.exports = { KEYS: KEYS, CONTENT: CONTENT, norm: norm, commercial: commercial, resolve: resolve, referralKind: referralKind, referralFor: referralFor, forPage: forPage, superOf: superOf };

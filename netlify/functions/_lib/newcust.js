@@ -123,6 +123,7 @@ async function gate(lk, o, info){
   if (w === 'unreadable') return { fake: M.limitOut(lk, 'the customer list could not be read', 'Not sent: the customer list could not be read'), why: 'the customer list could not be read', wait: true, limit: true };
   if (w === 'sub' && !ours) return null;
   if (w === 'none' && (!ours || (M.ctxKind() && !meta.made))) return null;   /* a company on no record, or somebody who is asking right now */
+  if (w === 'none' && on && (meta.friend || /^friend_text:/.test(s(meta.msgKey)))) return null;   /* patch REFTEXT: a referred friend nobody had before is new (somebody on any older record is "before", as always) */
   if (w === 'new' && (on || hello)) return null; if (!on && beforeAsNow(meta.mainFive)) return null;
   const say = !on && w === 'new' ? SAY_WAIT : SAY; return { fake: out(say), why: say.replace(/^Not sent: /, ''), before: true };
 }

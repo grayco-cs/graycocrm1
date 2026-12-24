@@ -4,7 +4,7 @@
 //      ("Referral — <customer>", referred by), counted as the member's referral.
 //   2  the other card, "🎁 Refer a friend" (portal-sign refer) → a lead and the SAME member's referral (no second member).
 //   3  someone who comes in through the member's link (website form with ?ref=) → a lead marked "referred by" + the member's referral.
-//   4  the friend hires us (a job, first payment) → the hourly sweep PROPOSES the credit on ✅ Approvals (suggested by the contract), never
+//   4  the friend hires us (a signed contract on an active job) → the hourly sweep PROPOSES the credit on ✅ Approvals (suggested by the contract), never
 //      added by itself; an admin approves → the member's balance; the portal shows it.
 //   5  ⚙ Admin → 🏠 Customer portal home: referral Hidden → no card data, and both portal doors refuse (nothing filed).
 // Failure details never print a customer's phone or e-mail.
@@ -83,9 +83,10 @@ lead = (await inbox()).find(x => /Hal Linkclick/.test(JSON.stringify(x)));
 ok(lead && /referred|Referral/i.test(JSON.stringify(lead)), 'Hal\'s lead is marked referred by the member', lead && lead.source);
 
 console.log('4 the friend hires us → credit proposed on ✅ Approvals → approved → balance');
-{ const ps = W.get('projects'); ps.push({ id: 'PFRAN', name: 'Friendly Roof', client: FRAN.name, clientEmail: FRAN.email, clientPhone: FRAN.phone, address: '9 Friendly Rd, Memphis, TN 38103', pm: S.pm.name, status: 'active', contract: 18000, createdAt: new Date(Date.now() + 60e3).toISOString(), created: '2026-12-15' }); W.put('projects', ps);
+{ const ps = W.get('projects'); ps.push({ id: 'PFRAN', name: 'Friendly Roof', client: FRAN.name, clientEmail: FRAN.email, clientPhone: FRAN.phone, address: '9 Friendly Rd, Memphis, TN 38103', pm: S.pm.name, status: 'active', contract: 18000, contractStatus: 'signed', contractSignedAt: new Date(Date.now() + 60e3).toISOString(), statusChangedAt: new Date(Date.now() + 60e3).toISOString(), createdAt: new Date(Date.now() + 60e3).toISOString(), created: '2026-12-15' }); W.put('projects', ps);
   const iv = W.get('invs'); iv.push({ id: 'INVFRAN1', pid: 'PFRAN', invNum: '3001', type: 'client', amt: 6000, status: 'Paid', date: '2026-12-15', paidDate: '2026-12-15', payMethod: 'Check' }); W.put('invs', iv); W.resetCaches(); }
 W.setAt('2026-12-15T17:00:00Z');
+await R.saveSettings({ auto: 'ask' }, 'test');   /* REFAUTO: "Ask first"; the credit that goes on by itself is in test_REFTEXT_fn.mjs */
 const sw = await R.sweep({ force: true });
 const fref = (await R.referrals()).find(x => /Fran/.test(x.name));
 const card = AQ().find(x => x.kind === 'refcredit' && x.meta && x.meta.referralId === (fref && fref.id));

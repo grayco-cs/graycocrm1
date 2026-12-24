@@ -3,9 +3,9 @@
    The rules and the store: netlify/functions/_lib/referral.js. The website joins through website-intake.js
    (type "referral"); the customer portal through portal.js (action "referral").
 
-   SCHEDULED (netlify.toml, every hour at :37): referrals → the referred person's job → its first payment (or a signed
-   contract, Admin setting) → $100–$1,000 of credit PROPOSED on the approvals list for the member (suggested by the job's
-   contract). Never adds or sends anything by itself: an admin approves (owner rule). Credits stack and never expire.
+   SCHEDULED (netlify.toml, every hour at :37): referrals → the referred person's job → signed contract AND an active
+   project → $100–$1,000 of credit PROPOSED on the approvals list for the member (suggested by the job's
+   contract). Added by itself only when everything is certain (patch REFAUTO, owner 12/24; Admin: On / Ask first), else an admin approves. Credits stack and never expire.
 
    STAFF (CRM sign-in, gc_staff):
      POST ?act=apply  { memberId, amount, pid, invoiceId }  use all or part of a member's credit on a job (atomic)
@@ -134,6 +134,8 @@ exports.handler = async function(event){
       if (kind === 'gift' && !(amt >= R.GIFT_MIN)) return J(event, 400, { ok: false, error: 'A gift code is at least $' + R.GIFT_MIN + '.', field: 'amount' });
       const r = await R.setAmount(s(b.approvalId), amt, by); return J(event, r.ok ? 200 : 409, r);
     }
+    if (act === 'restep') { if (!who.admin) return J(event, 403, { ok: false, error: 'Only an owner or an admin can change a credit.' }); const r = await R.restep(s(b.ledgerId), by); return J(event, r.ok ? 200 : 404, r); }
+    if (act === 'takeback') { if (!who.admin) return J(event, 403, { ok: false, error: 'Only an owner or an admin can take a credit back.' }); const r = await R.takeBack(s(b.ledgerId), by); return J(event, r.ok ? 200 : 404, r); }   /* patch REFAUTO */
     if (act === 'void') { const r = await R.voidCard(s(b.id), by, b.reason); return J(event, r.ok ? 200 : 409, r); }
     if (act === 'sweep') return J(event, 200, Object.assign({ ok: true }, await R.sweep({ force: true })));
     return J(event, 400, { ok: false, error: 'Unknown request.' });

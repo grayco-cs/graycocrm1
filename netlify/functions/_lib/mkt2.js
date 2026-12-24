@@ -416,6 +416,14 @@ function findPartner(doc, by){
   if (by.email) return list.find(function(p){ return low(p.email) === low(by.email); }) || null;
   return null;
 }
+/* patch REALTORREF: the active realtor partners (they are paid a fee, so no referral credit on top). A read that fails throws: the caller decides. */
+let RP = { at: 0, list: null };
+async function realtorPartners(fresh){
+  if (!fresh && RP.list && nowFn() - RP.at < 60000 && nowFn() >= RP.at) return RP.list;
+  const list = recs(await M().readDoc(), 'partners').filter(function(p){ return p.status === 'active' && p.type === 'realtor' && okEmail(p.email); });
+  RP = { at: nowFn(), list: list }; return list;
+}
+async function realtorPartner(email, fresh){ const e = low(email); return e ? (await realtorPartners(fresh)).find(function(p){ return low(p.email) === e; }) || null : null; }
 /* a website "Become a referral partner" form → a pending partner (an admin turns it on) */
 async function partnerJoin(f){
   const type = partnerType(f.partnerType || f.company_type || f.service || f.property);
@@ -962,7 +970,7 @@ module.exports = {
   cleanCode, withParams, linkTarget, countClick, clicks, e164, trackNumber, forwardTo, logCall, calls,
   adsStatus, authUrl, callback, syncAds, applyChange, draftCopy, toRecords, forget, googleCustomers, metaAccounts, LIMITS,
   siteData, CITIES, cityKey, kindKey,
-  PARTNER_TYPES, partnerType, partnerJoin, partnerToken, readPartnerToken, partnerLink, sendPartnerLink, partnerView, partnerRefer, partnerFor, findPartner, feeFor, newCode,
+  PARTNER_TYPES, partnerType, partnerJoin, partnerToken, readPartnerToken, partnerLink, sendPartnerLink, partnerView, partnerRefer, partnerFor, realtorPartners, realtorPartner, _rpReset: function(){ RP = { at: 0, list: null }; }, findPartner, feeFor, newCode,
   addSignup, signups, draftNewsletter, ensureNewsletter, NL_TIPS,
   newsSlug, cleanNewsHtml, newsPublic, newsPosts, newsWeb,
   approvalFor, afterApproved, makeState, readState,

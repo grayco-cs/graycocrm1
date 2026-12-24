@@ -53,6 +53,9 @@ function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typ
 function okEmail(e){ return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s(e)) && s(e).length <= 200; }
 function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }
 function L(v){ return low(v) === 'es' ? 'es' : 'en'; }
+/* patch REALTORREF (owner 12/24: "Realtors get the referral program too"): who = 'realtor' on a sign-up — they said so ("Other" → I am a: Realtor) or staff said so (s-su-who) */
+function isRealtor(x){ return !!x && low(x.who) === 'realtor'; }
+function canMatch(x){ return !!x && x.status === 'todo' && (x.kind === 'customer' || (x.kind === 'other' && isRealtor(x))); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function sha(v){ return crypto.createHash('sha256').update(String(v)).digest('hex'); }
 function nowIso(){ return new Date().toISOString(); }
@@ -167,7 +170,7 @@ async function start(body, ip, D){
   const jt = s(body.job) ? linkRead(D, body.job) : null;
   const token = crypto.randomBytes(32).toString('base64url');
   const row = { id: 'SU' + t.toString(36) + crypto.randomBytes(4).toString('hex'), kind: kind, status: 'unconfirmed', lang: lang, name: name, email: email, phone: phone,
-    address: addresses[0] || '', addresses: addresses, zip: clip(s(body.zip).replace(/[^0-9-]/g, ''), 10), po: clip(body.po, 40), contractName: clip(body.contractName, 120), message: clip(body.message, 2000),
+    address: addresses[0] || '', addresses: addresses, zip: clip(s(body.zip).replace(/[^0-9-]/g, ''), 10), po: clip(body.po, 40), contractName: clip(body.contractName, 120), message: clip(body.message, 2000), who: kind === 'other' && s(body.who) === 'realtor' ? 'realtor' : '',
     link: jt ? (jt.ok ? { pid: jt.pid, exp: jt.exp } : { bad: jt.why }) : null, verifyHash: sha(token), verifyExp: new Date(t + VERIFY_MS).toISOString(),
     ipKey: D.hmac('ip|' + ip).slice(0, 16), createdAt: nowIso(), updatedAt: nowIso(), mailedAt: nowIso(), history: [] };
   log(row, 'signed up on the portal (' + kind + ')' + (jt ? (jt.ok ? ' through a GrayCo sign-up link' : ' with a ' + jt.why + ' sign-up link') : ''));
@@ -197,6 +200,13 @@ async function confirm(body, ip, D){
   const row = await upd(D, row0.id, function(x){ if (x.status !== 'unconfirmed' || x.verifyHash !== row0.verifyHash) return false; x.status = 'confirmed'; x.confirmedAt = nowIso(); x.confirmNonce = nonce; delete x.verifyHash; delete x.verifyExp; log(x, 'confirmed the e-mail'); });
   if (!row || row.confirmNonce !== nonce) throw Fail(400, 'That confirm link was already used. Sign in, or sign up again.');
   const lang = L(row.lang);
+  if (row.kind === 'other' && isRealtor(row)) {   /* patch REALTORREF: the office may let them in to a job (a person's click), as an invited guest */
+    await D.core().officeTodo('psu_' + row.id, '🏡 Portal sign-up (Realtor): ' + row.name + ' — ' + row.email + (row.phone ? ' · ' + row.phone : ''),
+      'Signed up on portal.grayco-cs.com as a realtor (e-mail confirmed).\nMessage: ' + row.message + '\nTo let them see a job: tap 🔗 Match to jobs… and pick it. They see it as "Realtor / other invited" (⚙ Admin → 🌐 Portal defaults) and get the referral program for themselves, never the customer’s credit. Ask the customer first if you are not sure.',
+      { kind: 'portal_signup_match', signupId: row.id });
+    await upd(D, row.id, function(x){ x.status = 'todo'; x.outcome = 'other'; log(x, 'office To-Do (realtor)'); });
+    return { ok: true, done: true, message: MSG[lang].other };
+  }
   if (row.kind === 'other') {
     await D.core().officeTodo('psu_' + row.id, '✉️ Portal sign-up (Other): ' + row.name + ' — ' + row.email + (row.phone ? ' · ' + row.phone : ''),
       'Signed up on portal.grayco-cs.com as "Other" (e-mail confirmed).\nMessage: ' + row.message + '\nReply to them by e-mail or phone. If they are a customer, open the job → 🏠 Portal → 🔗 Portal sign-up link and send it to them.');
@@ -322,7 +332,7 @@ async function onApproved(item, now, D){
 /* "Your GrayCo Portal is ready" (the approver's / matcher's click sent it) */
 async function connectedMail(D, row, ps){
   const es = L(row.lang) === 'es', first = s(row.name).split(/\s+/)[0], p = ps[0] || {}, n = ps.length;
-  const where = n > 1 ? (es ? 'sus ' + n + ' proyectos' : 'your ' + n + ' projects') : (es ? 'su proyecto' + (p.address ? ' en ' + s(p.address) : '') : 'your project' + (p.address ? ' at ' + s(p.address) : ''));
+  const where = isRealtor(row) ? (n > 1 ? (es ? n + ' proyectos' : n + ' projects') : (es ? 'el proyecto' : 'the project') + (p.address ? (es ? ' en ' : ' at ') + s(p.address) : '')) : n > 1 ? (es ? 'sus ' + n + ' proyectos' : 'your ' + n + ' projects') : (es ? 'su proyecto' + (p.address ? ' en ' + s(p.address) : '') : 'your project' + (p.address ? ' at ' + s(p.address) : ''));
   return D.sendMail(row.email, es ? 'Su Portal GrayCo está listo' : 'Your GrayCo Portal is ready',
     D.mailHtml(es ? 'Ya está conectado' : 'You are connected',
       es ? 'Hola ' + first + ', GrayCo conectó su cuenta con ' + where + '. Entre en ' + D.portalBase().replace(/^https:\/\//, '') + ' con ' + row.email + ' — toque "¿Olvidó su contraseña?" para recibir un código.'
@@ -353,7 +363,7 @@ async function staff(action, body, who, D){
     if (!p) throw Fail(404, 'That job is not active (or not in the cloud yet).');
     const tok = linkMakeToken(D, pid, LINK_DAYS), url = D.portalBase() + '/?signup=customer&job=' + tok;
     const list = (await rows(D)).filter(function(x){ return s(x.pid) === pid || s(x.link && x.link.pid) === pid; }).map(function(x){
-      return { id: x.id, name: x.name, email: x.email, phone: x.phone, status: x.status, via: x.outcome || '', at: x.updatedAt, by: x.grant && x.grant.by ? x.grant.by.name || x.grant.by.email : '', removedBy: x.removedBy ? x.removedBy.name || x.removedBy.email : '' }; });
+      return { id: x.id, name: x.name, email: x.email, phone: x.phone, status: x.status, via: x.outcome || '', who: s(x.who), at: x.updatedAt, by: x.grant && x.grant.by ? x.grant.by.name || x.grant.by.email : '', removedBy: x.removedBy ? x.removedBy.name || x.removedBy.email : '' }; });
     const c = custOf(data, p), first = require('./greetname.js').hi(p, data.customers, { fallback: '' });   /* patch GREETCO */
     return { ok: true, url: url, expires: new Date(Date.now() + LINK_DAYS * 86400e3).toISOString(), linkOn: !p.portalOff, email: low(p.clientEmail || p.email || c.email), phone: s(p.clientPhone || p.phone || c.phone),
       message: 'Hi ' + (first || 'there') + ', this is GrayCo. Sign up for your GrayCo Portal here (your project page: updates, photos, documents and payments): ' + url + ' — it works for ' + LINK_DAYS + ' days.', signups: list, canRemove: isOfficeOrAdmin(D, who) };
@@ -365,7 +375,7 @@ async function staff(action, body, who, D){
     return { ok: true, signup: { id: x.id, kind: x.kind, status: x.status, name: x.name, email: x.email, phone: x.phone, address: x.address, addresses: addrsOf(x), zip: x.zip, po: x.po, contractName: x.contractName, link: x.link || null, createdAt: x.createdAt, confirmedAt: x.confirmedAt, history: x.history || [] },
       job: p ? jobBrief(p) : null, evidence: p ? evidenceFor(data, p, x).why : [], canMove: isOfficeOrAdmin(D, who),
       customer: p ? s(p.client) : '', related: p ? relatedFor(D, data, x, p) : [],   /* patch PORTALJOBS(2) */
-      granted: x.status === 'granted' ? grantList(x.grant) : [], canMatch: x.kind === 'customer' && x.status === 'todo' && isOfficeOrAdmin(D, who) };
+      granted: x.status === 'granted' ? grantList(x.grant) : [], who: s(x.who), canMatch: canMatch(x) && isOfficeOrAdmin(D, who) };
   }
   if (action === 's-su-decide') {   /* ✅ Approve · ↪ Not this job → another job · ✖ Deny — the approval list's own rules (role: the job's PM, office, admin) */
     const op = s(body.op), list = await rows(D), x = list.find(function(r){ return s(r.id) === s(body.id) || s(r.apprId) === s(body.id); });
@@ -409,7 +419,7 @@ async function staff(action, body, who, D){
   if (action === 's-su-match') {   /* patch PORTALJOBS: 🔗 Match to jobs… on the "no job matched" To-Do — the office / an admin picks the job(s) */
     if (!isOfficeOrAdmin(D, who) && !(await C.isOffice(who))) throw Fail(403, 'Only the office or an admin matches a sign-up to jobs.');
     const x = (await rows(D)).find(function(r){ return s(r.id) === s(body.id); });
-    if (!x || x.kind !== 'customer' || x.status !== 'todo') throw Fail(404, 'That sign-up is not waiting to be matched.');
+    if (!canMatch(x)) throw Fail(404, 'That sign-up is not waiting to be matched.');
     const want = (Array.isArray(body.pids) ? body.pids : []).map(s).filter(Boolean);
     if (!want.length) throw Fail(400, 'Pick at least one job.');
     const data = await D.crmData(true), live = D.liveProjects(data);
@@ -421,6 +431,14 @@ async function staff(action, body, who, D){
     try { const tid = 'psu_' + x.id; await C.kvListUpdate('gc_office_tasks', function(l){ const t = l.find(function(y){ return y && s(y.id) === tid; }); if (!t || t.done) return null; t.done = true; t.doneAt = t.updatedAt = nowIso(); t.resolution = 'matched to ' + ps.map(function(p){ return s(p.name); }).join(', ') + ' by ' + (s(who.name) || low(who.email));
       return { list: l, check: function(l2){ return l2.some(function(y){ return y && s(y.id) === tid && y.done; }); } }; }); } catch (e) {}
     return { ok: true, matched: true, jobs: g.pids.length, linkOn: g.links.length > 0, mailed: !!(sent && sent.ok) };
+  }
+  if (action === 's-su-who') {   /* patch REALTORREF: 🏡 Realtor on / off for somebody a sign-up let in (office / admin) */
+    if (!isOfficeOrAdmin(D, who) && !(await C.isOffice(who))) throw Fail(403, 'Only the office or an admin changes this.');
+    const v = s(body.who) === 'realtor' ? 'realtor' : '';
+    const x = (await rows(D)).find(function(r){ return s(r.id) === s(body.id); });
+    if (!x || x.status !== 'granted') throw Fail(404, 'That person has no portal access from a sign-up.');
+    await upd(D, x.id, function(r){ r.who = v; log(r, v ? 'marked as a realtor' : 'no longer marked as a realtor', who); });
+    return { ok: true, who: v };
   }
   if (action === 's-su-remove') {   /* 🗄 Remove access (archived: who / when kept; their devices signed out) */
     if (!isOfficeOrAdmin(D, who) && !(await C.isOffice(who))) throw Fail(403, 'Only the office or an admin removes portal access.');
@@ -434,4 +452,4 @@ async function staff(action, body, who, D){
   throw Fail(400, 'Bad request');
 }
 
-module.exports = { connectedMail, KEY, KIND, MSG, start, confirm, staff, grantPids, grantedOn, grantKeysForIdent, onApproved, onRejected, linkMakeToken, linkRead, nameMatch, addrMatch, evidenceFor };
+module.exports = { isRealtor, connectedMail, KEY, KIND, MSG, start, confirm, staff, grantPids, grantedOn, grantKeysForIdent, onApproved, onRejected, linkMakeToken, linkRead, nameMatch, addrMatch, evidenceFor };
