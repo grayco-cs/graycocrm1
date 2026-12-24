@@ -1159,7 +1159,7 @@ const app = {
       h('td', {}, h('b', {}, x.name), x.id === this.project.id ? ' (open)' : ''), h('td', {}, [x.client, x.address].filter(Boolean).join(' · ')), h('td', {}, x.claimNo || ''), h('td', {}, new Date(x.updated).toLocaleString(), h('div', { class: 'job-state ' + (x.savedAt && !x.dirty ? 'ok' : 'warn') }, x.savedAt ? `💾 v${x.version || '?'} on computer` + (x.dirty ? ' – changed since' : '') : 'Not saved to computer')),
       h('td', { style: 'white-space:nowrap' },
         h('button', { class: 'btn small', onclick: () => { const p = store.loadProject(x.id); if (p) { this.open(p); this.closeModal(); } } }, 'Open'), ' ',
-        h('button', { class: 'btn small', onclick: () => { const p = store.loadProject(x.id); if (!p) return; p.id = uid('prj'); p.name += ' (copy)'; store.saveProject(p); this.showProjects(); } }, 'Copy'), ' ',
+        h('button', { class: 'btn small', onclick: () => { const p = store.loadProject(x.id); if (!p) return; p.id = uid('prj'); p.name += ' (copy)'; delete p.ebEstId; delete p.cloudAt; /* patch PLANJOB: it gets its own estimate */ store.saveProject(p); this.showProjects(); } }, 'Copy'), ' ',
         h('button', { class: 'btn small', title: 'Archive: hidden from this list, kept in this browser; Restore brings it back', onclick: () => { store.archiveProject(x.id); if (x.id === this.project.id) this.open(fromTemplate('blank', this.catalog), false); this.showProjects(); this.toast(`"${x.name}" archived.`, 6000, { label: 'Restore', run: () => { store.archiveProject(x.id, false); this.showProjects(); } }); } }, 'Archive')))));
     tbl.append(tb); body.append(tbl);
     const arch = store.listProjects({ archived: true });

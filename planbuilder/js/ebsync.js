@@ -118,14 +118,16 @@ export function installEB(app) {
     const B = bridge();
     if (!B) { queue({ op: 'savePlan', rec }); app.eb.last = { queued: true, at: rec.updatedAt }; paint(); return app.eb.last; }
     app.eb.sending = true;
+    const mine = () => !!app.project && app.project.id === rec.id;   /* patch PLANJOB: another plan may be open when the answer comes */
     try {
       const r = await B.savePlan(rec);
+      if (!mine()) { if (r && r.ok) store.noteOn(rec.id, { ...(r.plan ? { cloudAt: r.plan.updatedAt } : {}), ...(r.est && r.est.id ? { ebEstId: r.est.id } : {}) }); app.eb.sending = false; return r || null; }
       app.eb.last = r || null; app.eb.err = '';
       if (r && r.ok && r.plan) app.project.cloudAt = r.plan.updatedAt;
       if (r && r.est && r.est.id) app.project.ebEstId = r.est.id;
       if (r && r.ok) store.saveProject(app.project);
       if (r && r.stale) app.eb.last = { stale: r.stale, why: r.why };
-    } catch (e) { app.eb.err = String(e && e.message || e); queue({ op: 'savePlan', rec }); }
+    } catch (e) { if (mine()) app.eb.err = String(e && e.message || e); queue({ op: 'savePlan', rec }); }
     app.eb.sending = false; paint();
     return app.eb.last;
   };
@@ -167,10 +169,31 @@ export function installEB(app) {
       .map(p => ({ id: String(p.id), name: p.name || p.po || String(p.id), client: p.client || '', address: p.address || '', kind: 'job' }))
       .concat(arr(v.leads).filter(l => l && l.id).map(l => ({ id: String(l.id), name: l.name || String(l.id), client: l.company || '', address: l.address || '', kind: 'lead' })));
   };
+  /* patch PLANJOB: a plan belongs to one job. The estimate goes by the plan (est_pb_<plan>), so the same plan on another job rewrote the first job's
+     estimate and took that customer's name, notes and photo along. Another job gets a new plan with the drawing only; the old one stays as it is */
+  const same = (a, b) => String(a) === String(b) || app.jobIds(b).includes(String(a)), flat = v => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), house = v => (/^\s*(\d+)/.exec(String(v || '')) || [])[1];
+  const others = (P, j) => { const J = P.crmJob && P.crmJob.pid ? P.crmJob : P.wasJob; if (J && J.pid) return !same(J.pid, j.id); if (P.ebEstId === 'est_pb_' + P.id) return true;
+    const a = flat(P.client), b = flat(j.client); if (a && b && !a.includes(b) && !b.includes(a)) return true; const c = house(P.address), d = house(j.address); return !!(c && d && c !== d); };
+  const mark = P => { const t = JSON.stringify([P.levels, P.roofs]); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return t.length + '.' + h; };
+  const PRICE = /^(taxRate|overheadPct|profitPct|pricing|xmActivity|estimateLayout|sysRates)$/, NOT = /^(notes?|underlay|notPlaced|cover|photos?|pics?|pictures?|by)$|damage/i;
+  app.planFor = (O, j) => {
+    const N = newProject(j.name || 'Plan', O.type), who = [O.client, O.address].map(flat).filter(x => x.length > 3);
+    const only = (v, k) => { if (typeof v === 'string') return /^data:/.test(v) ? '' : /^(name|label|text|title)$/.test(k) && who.some(w => flat(v).includes(w)) ? (k === 'name' ? 'Room' : '') : v; if (Array.isArray(v)) return v.map(x => only(x, k)); if (!v || typeof v !== 'object') return v; const o = {}; Object.keys(v).forEach(q => { if (!NOT.test(q)) o[q] = only(v[q], q); }); return o; };
+    ['levels', 'roofs', 'attic', 'roomKind', 'outdoor', 'looks'].forEach(k => { if (O[k]) N[k] = only(O[k], k); }); Object.keys(O.settings || {}).forEach(k => { if (!PRICE.test(k)) N.settings[k] = only(O.settings[k], k); }); if (O.setup && O.setup.remodel) N.setup = { v: 1, answers: {}, changes: [], remodel: O.setup.remodel };
+    N.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; N.client = j.client || ''; N.address = j.address || ''; return N;
+  };
+  const SAY = 'Another job: makes a new plan for that job with your drawing. The old job keeps its own.';
+  function toOther(j) {
+    const P = app.project, J = P.crmJob, F = P.madeFrom; if (tied() && tmr) app.ebSend(true); store.saveProject(P);
+    /* a wrong pick: back to the job he came from with nothing drawn since = that job's own plan again */
+    if (F && same(F.pid, j.id) && F.mark === mark(P)) { const B = store.loadProject(F.id); if (B && B.crmJob && same(B.crmJob.pid, j.id)) { app.open(B); paint(); app.toast(`Back on the plan of ${j.name || 'that job'}.`); return; } }
+    app.open(app.planFor(P, j), true); const N = app.project; app.eb.last = null; if (J && J.pid) N.madeFrom = { id: P.id, pid: J.pid, mark: mark(N) }; app.save(); app.ebSend(true); paint(); app.toast(`New plan for ${j.name || 'this job'} with your drawing. The old one is unchanged, in Projects.`, 6000);
+  }
   app.tieJob = (job) => {
     const P = app.project;
-    if (!job) { delete P.crmJob; app.commit('Not tied to a CRM job'); paint(); return; }
-    P.crmJob = { pid: String(job.id), name: job.name || '', kind: job.kind || 'job' };
+    if (job && others(P, job)) { toOther(job); return; }
+    if (!job) { if (P.crmJob && P.crmJob.pid) P.wasJob = { pid: P.crmJob.pid, name: P.crmJob.name || '' }; delete P.crmJob; app.commit('Not tied to a CRM job'); paint(); return; }
+    P.crmJob = { pid: String(job.id), name: job.name || '', kind: job.kind || 'job' }; delete P.wasJob;
     if (!P.client && job.client) P.client = job.client;
     if (!P.address && job.address) P.address = job.address;
     app.commit('Tied to ' + (job.name || job.id));
@@ -271,6 +294,7 @@ export function installEB(app) {
       (tied() ? '<button class="btn" id="eb-untie" title="The plan stays; its Estimate Builder estimate stays on the job">Untie</button> <button class="btn" id="eb-send">⟳ Update the Estimate Builder now</button>' : '') +
       (P.ebEstId ? ' <button class="btn primary" id="eb-open">Open in Estimate Builder</button>' : '') +
       (tied() && subScopeApi() ? ' <button class="btn" id="eb-scope" title="What is to be built (no prices) onto the job\'s private sub bid job: nobody is contacted">🏗 Scope to the sub bid portal</button>' : '') + '</div>';
+    if (tied() || P.wasJob) html += `<p class="hint" id="eb-other" style="margin:6px 0 0">${SAY}</p>`;
     if (app.eb.scope) html += app.eb.scope.ok ? `<div class="eb-note ok">🏗 Scope on the sub bid portal (private): ${app.eb.scope.lines} lines, no prices · ${esc(new Date(app.eb.scope.at).toLocaleString())}</div>` : `<div class="eb-note bad">⚠ Scope not taken: ${esc(app.eb.scope.why)}</div>`;
     if (tied()) {
       if (last && last.stale) html += `<div class="eb-note warn">${esc(last.why || 'A newer copy of this plan is in the CRM.')} <button class="btn small" id="eb-newer">Open the newer copy</button> <button class="btn small" id="eb-mine">Keep mine (save it as the newest)</button></div>`;
@@ -316,7 +340,7 @@ export function installEB(app) {
   const lineOff = () => { const b = document.getElementById('job-line'); if (b) b.remove(); };
   function jobLine(from) {
     lineOff(); const at = document.getElementById('levels'); if (!at) return; const b = document.createElement('div'); b.id = 'job-line'; b.setAttribute('role', 'status'); b.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px';
-    const s = document.createElement('span'); s.textContent = 'This plan is not on a job yet.'; const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Put it on a job'); sel.style.cssText = 'min-height:40px;max-width:100%';
+    const s = document.createElement('span'); s.textContent = 'This plan is not on a job yet.' + (app.project.client || app.project.wasJob ? ' ' + SAY : ''); const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Put it on a job'); sel.style.cssText = 'min-height:40px;max-width:100%';
     let jobs = []; const fill = l => { jobs = [from].concat((l || []).filter(j => String(j.id) !== from.id)); sel.textContent = ''; [['', 'Pick the job…']].concat(jobs.slice(0, 800).map((j, i) => [String(i), i ? j.name + (j.client ? ', ' + j.client : '') + (j.kind === 'lead' ? ' (lead)' : '') : from.name || 'The job you came from'])).forEach(([v, n]) => sel.append(new Option(n, v))); };
     fill([]); const get = () => { if (jobs.length < 2) app.ebJobs().then(l => { if (l && l.length && !sel.value) { const mine = l.find(j => String(j.id) === from.id); if (mine) from = { ...mine, id: String(mine.id) }; fill(l); } }).catch(() => {}); }; sel.onfocus = get;
     sel.onchange = () => { const j = jobs[+sel.value]; if (sel.value === '' || !j) return; lineOff(); app.tieJob(j); }; b.append(s, sel); at.parentNode.insertBefore(b, at); get();
