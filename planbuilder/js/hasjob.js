@@ -10,7 +10,7 @@ import { bridge } from './ebsync.js';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const drawn = p => (p.levels || []).some(L => (L.walls || []).length || (L.rooms || []).length || (L.items || []).length);
 const facts = P => ({ client: P.client || '', address: P.address || '', claim: P.claimNo || '', name: P.name || '' });
-const HOLD = 25000, LATER = 600000, TYPES = ['Residential', 'Commercial', 'Insurance'];
+const HOLD = 45000, LATER = 600000, TYPES = ['Residential', 'Commercial', 'Insurance'];
 const CSS = `#pj-card{padding:12px 14px;border-bottom:1px solid var(--line2,#8885);background:var(--panel-solid,#fff);color:var(--text,#111);max-height:62vh;overflow:auto}
 #pj-card p{margin:0}#pj-card .pj-t{font-weight:700;font-size:15px}#pj-card .pj-s{font-size:13px;color:var(--muted,#666);margin-top:2px}
 #pj-card .pj-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#pj-card button{min-height:44px;padding:6px 14px}#pj-card .pj-b.line{margin-top:0;align-items:center}
