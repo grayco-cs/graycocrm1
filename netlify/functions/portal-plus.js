@@ -475,7 +475,7 @@ async function maintInvoiceSend(item, now){
     attachments: [(function(){ const a = require('./_lib/invoice-view.js').attachment(require('./_lib/invoice-view.js').fromDoc(doc)); return { filename: a.filename, content: a.content }; })()], headers: { 'X-GrayCo-CRM': 'maint-invoice' } };   /* patch CUSTPORTAL: the ONE invoice look (the CRM's) */
   if (Array.isArray(item.cc) && item.cc.length) payload.cc = item.cc.slice(0, 5);
   let r; try { r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); } catch (e) { return { ok: false, error: 'The e-mail service did not answer.' }; }
-  if (!r.ok) return { ok: false, error: 'Resend answered ' + r.status };
+  if (!r.ok) return { ok: false, error: require('./_lib/newcust.js').stopped(r) || 'Resend answered ' + r.status };
   await contractChange(c.id, function(x){ x.invoices = arr(x.invoices).map(function(v){ return s(v.year) === year ? Object.assign({}, v, { status: 'sent', sentAt: nowIso(), number: number }) : v; }); });
   try { await core().officeTodo('maint_inv_' + c.id + '_' + year, '🧾 Record maintenance invoice ' + number + ' (' + usd(amount) + ') — ' + scrub(p.name, words), 'The yearly ' + s(c.planName) + ' invoice went to ' + to + ' after approval. Enter it in QuickBooks / the job\'s invoices so the payment can be matched.'); } catch (e) {}
   return { ok: true };

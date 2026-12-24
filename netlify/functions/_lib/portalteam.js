@@ -236,7 +236,7 @@ async function sendEmail(to, subject, html, from){
     let held = null; try { held = CQ.heldOf(r); } catch (e) {}
     let paused = false; try { paused = !!(r && r.headers && r.headers.get && r.headers.get('x-gc-paused') === '1'); } catch (e) {}
     return { ok: !!(r && r.ok) && !paused, held: held, paused: paused, why: paused ? 'GrayCo has sending paused right now.' : (r && r.ok ? '' : (require('./personwall.js').capped(r) || {}).error || 'The e-mail did not go out (' + (r ? r.status : 'no answer') + ').') };
-  });
+  }, { click: 1 });   /* a person's click (the customer or staff), never an automatic message */
 }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function inviteMail(o){

@@ -146,8 +146,8 @@ function byCrm(o, item){
 function core(){ return require('../portal.js')._core; }
 function custCard(x){ return !!x && core().glCustomerKind(x) && !NOT_A_MESSAGE.test(s(x.kind)); }
 /* a card's customer is from before → its words go on the portal page instead. Changes the card. */
-async function cardToPortal(item, data, p){
-  if ((hook && hook.off) || !started() || !item.byCrm || !custCard(item) || OWN_WAY.test(s(item.kind)) || !p || !/^(email|sms)$/.test(s(item.channel) || 'email') || !(await portalOnly(data, p))) return false;
+async function cardToPortal(item, data, p, own){
+  if ((hook && hook.off) || !started() || !item.byCrm || !custCard(item) || (OWN_WAY.test(s(item.kind)) && !own) || !p || !/^(email|sms)$/.test(s(item.channel) || 'email') || !(await portalOnly(data, p))) return false;
   const had = (item.meta || {}).reach || {}, post = (s(had.post) || (s(item.channel) === 'sms' ? '' : s(item.subject) + '\n') + plain(s(item.html) || s(item.text))).slice(0, 1500);
   item.meta = Object.assign({}, item.meta, { reach: { route: 'portal', label: 'Portal', why: 'a customer from before January 4: portal only', only: true, post, at: new Date(now()).toISOString(), was: { channel: s(item.channel), to: s(item.to) }, emailHtml: s(item.channel) === 'sms' ? '' : s(item.html) } });
   item.channel = 'portal'; item.to = 'Customer portal' + (s(item.jobName) ? ' — ' + s(item.jobName) : ''); item.text = post; return true;
@@ -169,8 +169,8 @@ async function sweep(){
     return hit.length ? { list: l, check: l2 => !l2.some(old) } : null; });
   if (!r || r.ok === false) return { ok: false, error: 'the approvals list could not be written' };
   hit.forEach(x => rows.push(line(x.madeAt || x.createdAt, x.jobName || x.to, x.subject || x.title)));
-  /* 2 the waiting texts and e-mails · 3 the welcome list */
-  for (const part of [() => CQ.dropBefore(START, REASON), () => require('./welcome.js').dropBefore(START, REASON)]) { try { (await part()).forEach(x => rows.push(line(x.at, x.who, x.what))); } catch (e) { ok = false; try { console.log('[newonly] start sweep: ' + s(e && e.message).slice(0, 120)); } catch (e2) {} } }
+  /* 2 the waiting texts and e-mails · 3 the welcome list · 4 the weather-day notes */
+  for (const part of [() => CQ.dropBefore(START, REASON), () => require('./welcome.js').dropBefore(START, REASON), () => require('./schedreview.js').dropBefore(START, REASON)]) { try { (await part()).forEach(x => rows.push(line(x.at, x.who, x.what))); } catch (e) { ok = false; try { console.log('[newonly] start sweep: ' + s(e && e.message).slice(0, 120)); } catch (e2) {} } }
   if (rows.length && !(await officeList(rows))) return { ok: false, error: 'the office list could not be saved' };
   try { if (hit.length) await C.apprCloseCopies(hit); } catch (e) {}
   if (ok) await D.cas(DONE, () => ({ done: true, at, n: rows.length })); return { ok, stopped: rows.length };

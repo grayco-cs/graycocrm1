@@ -2676,7 +2676,7 @@ async function aqSend0(item, now){
     const jp = d && findProject(d, item.jobId), k = jp ? JA.blockedKind(jp, item.kind, jaAdmin(d)) : '';
     if (k) return { ok: false, off: k, error: 'Turned off for this job (⚙ Automations) — not sent. Turn it back on on the job to send it.' };
   }
-  if (s(item.kind) === 'autoemail') return require('./_lib/autoemail.js').onApproved(item, now);   /* patch APPRSEND: ✉️ Auto e-mails — from the person (Gmail), every guard */
+  if (s(item.kind) === 'autoemail' && !(((item.meta || {}).reach || {}).only === true && s(item.channel) === 'portal')) return require('./_lib/autoemail.js').onApproved(item, now);   /* patch APPRSEND: ✉️ Auto e-mails — from the person (Gmail), every guard */
   if (s(item.kind) === 'portal_publish') return gateOnApproved(item, now);
   if (s(item.kind) === 'portal_signup') return require('./portal-access.js')._signup.onApproved(item, now);   /* patch PORTALSIGNUP: approved → the person may open that job; their "you are connected" e-mail */
   if (/^preq_/.test(s(item.kind))) return require('./_lib/portalreq.js').onApproved(item, now);   /* patch PORTALREQ: a reply / "not possible" note shows in the customer's My requests (no e-mail) */
@@ -4253,6 +4253,7 @@ async function notifyDocs(pid, event, opts){
     await mark(apprD ? 'approval' : 'todo');
     return { ok: true, todo: true, approval: apprD, keys: done };
   }
+  if (await NCU().portalOnly(data, p)) { await mark('portal'); return { ok: true, skipped: 'a customer from before January 4: the papers show on the portal page, no e-mail', keys: done }; }   /* patch NEWONLY */
   let token;
   try { token = await createFor(pid, 'auto: new document'); } catch (e) { await revert(); return { ok: false, retry: true, error: 'no link' }; }
   async function revert(){ await fetch(sbUrl() + '/rest/v1/gc_portal_notice?batch_id=eq.' + batch, { method: 'PATCH', headers: H({ Prefer: 'return=minimal' }), body: JSON.stringify({ sent_at: null, batch_id: null }) }); }
@@ -4492,6 +4493,7 @@ async function autaiReceipt0(body, who, invId, amt){
   const to = s(doc.email);
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to)) return { status: 200, out: { ok: false, noEmail: true, error: 'No customer e-mail on this job.' } };
   if (!s(process.env.RESEND_API_KEY) || mailOff()) return { status: 200, out: { ok: false, error: 'E-mail is not set up on Netlify (RESEND_API_KEY).' } };
+  if (await NCU().portalOnly(data, ij.p)) return { status: 200, out: { ok: false, portalOnly: true, error: 'A customer from before January 4: the payment shows on their portal page, no receipt e-mail goes out.' } };   /* patch NEWONLY */
   let token = ''; try { token = await createFor(s(ij.p.id), 'receipt'); } catch (e) {}
   let html = autaiReceiptHtml(doc, amt, ymd(body.date), clip(body.method, 40)).split(LINK_PH).join(token ? esc(linkFor(null, token)) : esc(baseUrl({}) + '/portal.html'));
   try { html = await require('./_lib/brand.js').shellFor(html, { email: billingEmail(), name: 'GrayCo Billing' }); } catch (e) {}
@@ -4562,7 +4564,7 @@ async function receiptSweep(opts){
       let rc; try { rc = await autaiReceipt({ invoiceId: s(r.id), amount: x.amount, date: x.date, method: x.method, paymentId: x.paymentId || undefined }, { email: 'receipts (scheduled)', name: 'GrayCo CRM' }); }
       catch (e) { rc = { out: { ok: false } }; }
       const o = (rc && rc.out) || {};
-      if (o.already) out.already++; else if (o.card) out.carded = (out.carded || 0) + 1; else if (o.ok) out.sent++; else if (o.noEmail || o.beforeGoLive) out.skipped++; else out.failed++;
+      if (o.already) out.already++; else if (o.card) out.carded = (out.carded || 0) + 1; else if (o.ok) out.sent++; else if (o.noEmail || o.beforeGoLive || o.portalOnly) out.skipped++; else out.failed++;
     }
   }
   return out;
