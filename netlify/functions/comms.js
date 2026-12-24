@@ -50,7 +50,8 @@ exports.handler = async function(event){
   try {
     if (event.httpMethod === 'GET' && qs.job) {
       const pid = s(qs.job); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return J(400, { ok: false, error: 'Bad job id.' }, C);
-      let items = await timeline(pid);
+      /* patch CARRIERMAIL: an insurance job: the adjuster's, the carrier's and the program's side only for the people of the claim */
+      let items = await require('./_lib/carriermail.js').forPerson(who, pid, await timeline(pid), core().kvRead);
       /* patch MSGONE: an APM / super reads the history from 💬 Messages: no amounts, no priced papers (by role) */
       const NM = require('./_lib/nomoney.js'), U = await core().kvRead(['users']);
       if (NM.noMoney(who, U)) items = NM.thread({ items: items }).items.map(function(x){ return Object.assign({}, x, { subject: NM.scrub(x.subject) }); });
