@@ -11,7 +11,7 @@
 #   🔀 Routing      how bids / insurance / roofing leads go when several people hold the position (Owners).
 #   👥 People       everyone's position; change it in place.      📜 History   every change (gc_position_audit).
 # The rules are netlify/functions/_lib/positions-team.js, copied in verbatim (test_POSTEAM.mjs checks they are identical); the server
-# is netlify/functions/positions.js. Idempotent: run it again → "already patched" (the block is refreshed when it changed).
+# is netlify/functions/positions.js. Idempotent: run it again → "already patched" (the block is never written over: later patches changed it).
 #   python3 tools/patch_POSTEAM.py [index.html]
 import os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -398,9 +398,9 @@ if MARK in t:
     assert m, 'marker present but the block is not whole'
     if m.group(0) == BLOCK:
         print('POSTEAM already patched'); sys.exit(0)
-    t = t[:m.start()] + BLOCK + t[m.end():]
-    open(P, 'w', encoding='utf-8').write(t)
-    print('POSTEAM already patched — block refreshed'); sys.exit(0)
+    # the block in the page is newer: LEFTPERSON, ROLEADMIN and PICKROLES changed lines in it after this script. It is never written back from here
+    # (that dropped the access clean-up of somebody who comes back, the created roles and "Can estimate"); a change to it gets its own patch script.
+    print('POSTEAM already patched (later patches changed the block; left as it is)'); sys.exit(0)
 assert t.count(ANCHOR) == 1, ('anchor', t.count(ANCHOR))
 assert t.index(NEED) < t.index(ANCHOR), 'POSACCESS must come before the anchor'
 t = t.replace(ANCHOR, BLOCK + ANCHOR)

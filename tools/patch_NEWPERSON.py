@@ -131,6 +131,7 @@ W._gcNewPerson = function(old, opened){
 };
 var LV = {}; T.LEVELS.forEach("""),
 ]
+if 'W._gcNewPerson = function(old, opened){' in open(os.path.join(root, 'index.html'), encoding='utf-8', newline='').read(): print('NEWPERSON already patched'); sys.exit()   # patch LEFTPERSON changed some of its lines afterwards
 n = 0
 for p in [os.path.join(root, 'index.html'), os.path.join(here, 'patch_POSTEAM.py'), os.path.join(here, 'patch_OFFICEFIX.py')]:
     page = p.endswith('index.html'); t = open(p, encoding='utf-8', newline='').read(); k = 0
