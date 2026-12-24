@@ -3,7 +3,8 @@
    📐 Open & measure — the bid site opens the plan viewer + takeoff tools that live in their own files at the site root
    (/planmeasure-core.js = the math, /planmeasure.js = the viewer; the same files the server's totals use). This file only loads them
    and connects them to the saved takeoff (subportal.js action 'takeoffs', _lib/takeoffs.js): per person + job + plan file, private to
-   that sub and GrayCo. GrayCo staff can open a sub's takeoff read-only (sub = the sub's id). */
+   that sub and GrayCo. GrayCo staff can open a sub's takeoff read-only (sub = the sub's id).
+   patch PLANMARK (owner 12/23): the same viewer also marks up (pen, highlighter, text, arrow, box, cloud, erase); saved in the same takeoff. */
 import React, { useEffect, useState } from 'react';
 import { api } from './auth.js';
 

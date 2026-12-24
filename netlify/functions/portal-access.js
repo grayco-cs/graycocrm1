@@ -2150,6 +2150,7 @@ function subDocPick(data, p, sub){
 /* patch MEASURE: 📐 Measure on a plan in the job's Plans & documents → the bid site's measure tool for that one file (a signed 12-hour
    ticket: this sub, this job, this file; their takeoff is saved to them on the server) */
 async function pMeasure(ctx, body){
+  if (body.jobId) return pBidMeasure(ctx.sub, body);
   const p = jobOf(ctx, body.projectId);
   const d = subDocPick(ctx.data, p, ctx.sub).find(function(x){ return clip(SS().clean(x.name) || 'File', 120) === s(body.name); });
   if (!d) throw Fail(404, 'That plan is not shared with you.');
@@ -2399,6 +2400,25 @@ async function pBidFile(sub, body){
   const f = (r && r.file) || {};
   return { ok: true, name: s(f.name), url: body.download === true ? s(f.downloadUrl) : s(f.url), size: Number(f.size) || 0 };
 }
+/* patch PLANMARK (owner 12/23: "people on bid portal should be able to edit, measure download from portal and bid site"): 📐 Measure & mark up on a
+   plan of a bid job they may see → the same viewer and the same saved takeoff as on the bid site (a 12-hour ticket: this sub, this job, this file) */
+async function pBidMeasure(sub, body){
+  const jobId = bidJobId(body.jobId), ref = s(body.fileRef); if (!jobId || !ref) throw Fail(400, 'Pick a plan.');
+  const c = await bidCtx(sub);
+  if (!c.linked) throw Fail(403, 'Join GrayCo bids first (📋 Jobs to bid on Home).');
+  if (!c.approved) throw Fail(403, 'Your company is waiting for GrayCo to approve it for bids.');
+  if (!c.sc.jobs[jobId]) throw Fail(403, 'That job is not open to you.');
+  const H2 = HUB(), job = c.sc.jobs[jobId].data, r = (await H2.listRows([H2.eq('collection', 'plans'), H2.inList('id', [jobId])]))[0];
+  const f = H2.subPlans(r && r.data && r.data.items, job).find(function(x){ return s(x.fileRef) === ref; });
+  if (!f) throw Fail(404, 'That plan is not open to you.');
+  if (!/pdf|image\//i.test(s(f.type)) && !/\.(pdf|png|jpe?g|webp|gif)$/i.test(s(f.name))) throw Fail(415, 'Only a PDF or a picture can be measured.');
+  return { ok: true, url: bidsBase() + '/#measure=' + require('./_lib/takeoffs.js').mint({ sub: sub.id, bidJob: jobId, bidUser: c.profile.id, ref: ref, name: s(f.name), type: s(f.type) || (/\.pdf$/i.test(s(f.name)) ? 'application/pdf' : ''), job: clip(job.title, 120) }) };
+}
+/* a CRM job's plan files by the name a sub sees (staff looking at a sub's marks) */
+exports._planRefs = async function(pid, subId){
+  const data = await crmData(), docs = subDocPick(data, { id: pid }, subById(data, subId)), signed = await signRefs(docs.map(function(d){ return d.ref; }));
+  return docs.map(function(d){ return { name: clip(SS().clean(d.name) || 'File', 120), url: signed[s(d.ref)] || '' }; });
+};
 async function pBidZip(sub, body){   /* patch SUBFLOW: every plan file of a bid job this sub may open, in one ZIP (subportal.js plansZip) */
   const jobId = bidJobId(body.jobId); if (!jobId) throw Fail(400, 'Pick a job.');
   const c = await bidCtx(sub);

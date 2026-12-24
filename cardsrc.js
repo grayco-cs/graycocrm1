@@ -113,7 +113,20 @@ function rawGet(k){ try { return Storage.prototype.getItem.call(W.localStorage, 
 
 /* ── 1 + 3. the card ───────────────────────────────────────────────────── */
 function invList(){ var c = crm(); return arr(c.invoices).length ? arr(c.invoices) : arr(c.invs); }
-function byId(l, id){ id = s(id); return id ? arr(l).filter(function(x){ return x && s(x.id) === id; })[0] || null : null; }
+/* patch APPRPHONESEC: where each id sits in a list, kept with the list (400 approvals × 2,000 invoices were read end to end, once per card);
+   the row found is checked, so a list changed in place is looked through again */
+var AT = typeof WeakMap === 'function' ? new WeakMap() : null;
+function byId(l, id){
+  id = s(id); l = arr(l); if (!id || !l.length) return null;
+  if (!AT || l.length < 30) return l.filter(function(x){ return x && s(x.id) === id; })[0] || null;
+  for (var k = 0; k < 2; k++) {
+    var m = AT.get(l);
+    if (!m || m.n !== l.length || k) { m = { n: l.length, at: new Map() }; for (var i = 0; i < l.length; i++) { var j = l[i] && s(l[i].id); if (j && !m.at.has(j)) m.at.set(j, i); } AT.set(l, m); }
+    var p = m.at.get(id); if (p == null) { if (m.miss === l.length) return null; m.miss = l.length; continue; }
+    var x = l[p]; if (x && s(x.id) === id) return x;
+  }
+  return null;
+}
 function queueItem(id){ try { var c = W._gcCustApprovals ? W._gcCustApprovals() : null; return arr(c && c.all).filter(function(x){ return x && s(x.id) === s(id); })[0] || null; } catch (e) { return null; } }
 var RELEASED = {};   /* released here, before the list reloads */
 function cardOf(r){
@@ -127,7 +140,7 @@ function cardOf(r){
     else if (s(item && item.kind) === 'portal_publish') { rec = byId(W._gcProjectDocs || crm().projectDocs, m.refId) || byId(crm().estimates, m.refId); noun = /^e$/.test(s(m.type)) ? 'Estimate' : 'Document'; }
     if (item && RELEASED[id] && !item.holdRelease) item = Object.assign({}, item, { holdRelease: RELEASED[id] });
   } else if (src === 'inv') { rec = byId(invList(), id); noun = 'Invoice'; }
-  else if (src === 'sub') { var a = arr(safeJson(rawGet('gc_sub_approvals'))).filter(function(x){ return x && (s(x.id) === id || s(x.invId) === id); })[0] || null, iv = byId(invList(), id); rec = iv && iv.madeBy ? iv : (a || iv); noun = 'Sub bill'; }
+  else if (src === 'sub') { var a = subRows().filter(function(x){ return x && (s(x.id) === id || s(x.invId) === id); })[0] || null, iv = byId(invList(), id); rec = iv && iv.madeBy ? iv : (a || iv); noun = 'Sub bill'; }
   else if (src === 'exp') { rec = byId(crm().expenses, s(r.eid || id).replace(/^expId:/, '')); noun = 'Expense'; }
   else if (src === 'mat') { noun = 'Materials request'; }
   else if (src === 'other') { try { rec = arr(W._gcTD2 && W._gcTD2.__lastItems).filter(function(x){ return x && x.key === id; })[0] || null; } catch (e) { rec = null; } noun = 'Item'; }
@@ -138,6 +151,8 @@ function cardOf(r){
   return { key: s(r.key), src: src, id: id, item: item, rec: rec, hold: hold, made: mb };
 }
 function safeJson(t){ try { return JSON.parse(t || '[]'); } catch (e) { return []; } }
+var SR = { r: 0, v: null };
+function subRows(){ var r = rawGet('gc_sub_approvals'); if (SR.r !== r || !SR.v) SR = { r: r, v: arr(safeJson(r)) }; return SR.v; }   /* patch APPRPHONESEC: read again only when it changed (it was read once per bill) */
 function held(r){ var c = cardOf(r); return !!(c && c.hold && c.hold.active); }
 function rowHtml(r){
   var c = cardOf(r); if (!c) return '';
@@ -198,7 +213,17 @@ function coWaitGroup(list, render){
     + '<div class="apx-list csrc-cow-list">' + list.map(function(r){ try { return render(r); } catch (e) { warn(e); return ''; } }).join('') + '</div></details>';
 }
 D.addEventListener('toggle', function(e){ var d = e.target; if (d && d.getAttribute && d.getAttribute('data-csrc-cow')) COW_OPEN = !!d.open; }, true);
-function coWaitKey(k){ var r = rowFor(String(k || '').replace(/#\d+$/, '')); if (!r) return false; try { return !!coWaitOf(cardOf(r)); } catch (e) { return false; } }
+var QL = { at: 0, v: null };
+function queueAll(){ var t = Date.now(); if (!QL.v || t - QL.at > 50) { var c = null; try { c = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {} QL = { at: t, v: arr(c && c.all) }; } return QL.v; }
+/* asked for every approval each time the badge is counted: only what the answer needs (cardOf also writes the whole "made by" line) */
+function coWaitKey(k){
+  var r = rowFor(String(k || '').replace(/#\d+$/, '')); if (!r) return false;
+  try {
+    var item = r.src === 'queue' ? byId(queueAll(), r.id) : null, inv = byId(invList(), r.src === 'queue' ? invIdOfCard({ src: 'queue', item: item }) : r.id);
+    var cw = inv ? CS.coWorkState(inv, cos()) : item && item.meta && item.meta.coWait;
+    return !!(cw && cw.waiting);
+  } catch (e) { return false; }
+}
 function patchInv(id, f){ if (typeof W._setInvoices !== 'function') return false; W._setInvoices(function(l){ return arr(l).map(function(x){ return x && s(x.id) === s(id) ? f(Object.assign({}, x)) : x; }); }); return true; }
 function released(x){ var o = x; o.status = s(o.coWaitWas) || 'pending'; o.coWaitReleasedAt = new Date().toISOString(); delete o.coWait; delete o.coWaitWas; return o; }
 /* "✅ CO work done" — on a card (key) or a change order (co:<id>): the CO is marked done, its invoice comes out of draft and gets its

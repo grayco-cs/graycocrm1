@@ -90,8 +90,10 @@ for (let bi = 0; bi < blocks.length; bi++) {
 close();
 
 /* 2b · patch FWSPLIT: code written in from a /gcb file has no file name in an error's stack ("<anonymous>:20:55"). Each moved
-   script ends with a sourceURL naming the line of index.html (the source) it starts on: "/index.html?gcbL=<line>" — FIELDWATCH
-   (fieldwatch.js) reads it back as index.html:<line + that line − 1>. Found by its opening tag + first 300 chars in the source,
+   script ends with a sourceURL naming the script by its content: "/index.html?gcbL=x<hash>"; the page's window.__gcbL says on which
+   line of index.html (the source) that script starts — FIELDWATCH (fieldwatch.js) reads it back as index.html:<line + that line − 1>.
+   patch FRESH6 (12/23): the line itself used to stand in the file. One line added near the top of index.html moved every number after it, so
+   every release gave 156–179 of the 180 files a new name and every phone and computer downloaded the whole CRM again (9 MB on the wire). Found by its opening tag + first 300 chars in the source,
    in order; a script the LOADLEAN step rewrote (not in the source as is) gets none. */
 {
   let cur0 = 0, line0 = 1, cnt = 0;
@@ -106,7 +108,9 @@ close();
   }
   blocks.srcUrls = cnt;
 }
-const SRCURL = b => '\n//# sourceURL=/index.html?gcbL=' + b.srcLine;
+const SRCID = b => 'x' + ('0000000' + fnv(b.text + '|' + b.text.length).toString(16)).slice(-8), LINES = {};
+for (const b of blocks) if (b.srcLine) { const i = SRCID(b); if (!(i in LINES)) LINES[i] = b.srcLine; }   /* the same script twice: its first line */
+const SRCURL = b => '\n//# sourceURL=/index.html?gcbL=' + SRCID(b);
 function markupOf(pc){ let o = '', at = pc.start; for (const b of pc.list) if (b.srcLine) { o += html.slice(at, b.textEnd) + SRCURL(b); at = b.textEnd; } return o + html.slice(at, pc.end); }
 
 /* 3 · the files and the page */
@@ -124,7 +128,7 @@ out += html.slice(at);
 for (const f of LEAN.extra) files.push({ name: f.name, body: f.body, n: 0 });   /* loaded only when needed; kept with the others */
 const LOADER = '<script id="gc-gcb-loader">\n/* patch LOADSPLIT (tools/build_split.mjs): the page\'s inline scripts come from /gcb/<hash>.js files, which hand the same\n' +
   '   markup back to the parser in place. A file that cannot be loaded: one reload from the network, then BOOTSAFE. */\n' +
-  '(function(){var W=window;W.__gcbBuild=' + JSON.stringify(BUILD) + ';W.__gcbFiles=' + JSON.stringify(files.map(f => '/' + f.name)) + ';\n' +
+  '(function(){var W=window;W.__gcbBuild=' + JSON.stringify(BUILD) + ';W.__gcbFiles=' + JSON.stringify(files.map(f => '/' + f.name)) + ';W.__gcbL=' + JSON.stringify(LINES) + ';\n' +
   'W.__gcbFail=function(el){var u=(el&&el.src)||"";(W.__gcbFailed=W.__gcbFailed||[]).push(u);try{if(W.navigator.onLine!==false&&!W.sessionStorage.getItem("gc_gcb_retry")){W.sessionStorage.setItem("gc_gcb_retry",String(Date.now()));W.location.replace("/?nosw=1&gcb="+Date.now());}}catch(e){}};\n' +
   'W.addEventListener("load",function(){try{setTimeout(function(){try{W.sessionStorage.removeItem("gc_gcb_retry");}catch(e){}},30000);}catch(e){}});})();\n' + HOLD + '</script>\n';
 const first = out.indexOf('<script src="/gcb/');

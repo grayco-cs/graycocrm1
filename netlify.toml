@@ -1166,6 +1166,10 @@
 [functions."davis-bacon-scheduled"]
   schedule = "0 14,15 * * 6"
 
+# patch ONEPLAN (owner 12/23): plans added to a lead / project go on its posted bid job — twice an hour, for what no open page did
+[functions."oneplan-scheduled"]
+  schedule = "12,42 * * * *"
+
 # patch BIDNOTICE: 📣 notices to bidders — finishes a send whose page was closed, and sends quiet-hours notices at 7 AM (only notices a person pressed Send on)
 [functions."bid-notice-scheduled"]
   schedule = "9 * * * *"

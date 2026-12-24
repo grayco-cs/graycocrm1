@@ -51,7 +51,7 @@ function tidy(){
   var con = sec(d, 'contact', /^Contact/), st = sec(d, 'status', /^Status/), bid = sec(d, 'bid', /Bid$/), nt = sec(d, 'notes', /Notes & activity/);
   if (con) {
     var ch = con.querySelector('h4'); if (ch && bid && ch.textContent === 'Contact') ch.textContent = 'Contact & bid info';
-    facts(con);
+    facts(con, bid);
     var row = con.querySelector('.row'); if (row) {
       grid(row);
       /* out: Call, Text, E-mail, Set appointment, Log a call. The rest, and the small print, behind More */
@@ -61,7 +61,7 @@ function tidy(){
       more(con, row, 'c'); if (bid) bid.classList.toggle('gclp-open', con.classList.contains('gclp-open'));
       var bf = D.getElementById('gcbf-lead');   /* 📋 Bid info (BIDFACTS): its facts are in the profile; the score, documents and the e-mail open with More */
       if (bf && bf.parentNode === d) { if (bf.getAttribute('data-lps') !== 'facts') bf.setAttribute('data-lps', 'facts'); bf.classList.toggle('gclp-open', con.classList.contains('gclp-open'));
-        [].forEach.call(bf.querySelectorAll('.gcbf-sec'), function(x){ var h = x.querySelector('h5'); if (h && /Fit|Documents|Original e-mail/.test(h.textContent)) hide(x, true); }); [].forEach.call(bf.querySelectorAll('.gcbf-row .k'), function(x){ if (/^\s*Bid due/.test(x.textContent)) hide(x.parentNode, true); }); } }
+        [].forEach.call(bf.querySelectorAll('.gcbf-sec'), function(x){ var h = x.querySelector('h5'); if (h && /Fit|Documents|Original e-mail/.test(h.textContent)) hide(x, true); }); [].forEach.call(bf.querySelectorAll('.gcbf-row .k'), function(x){ if (/^\s*Bid due/.test(x.textContent)) hide(x.parentNode, true); if (/^\s*Job site/.test(x.textContent)) mapIt(x.nextElementSibling); }); } }
   }
   if (st) {
     var sel = st.querySelector('select[data-d="stage"]'), r1 = sel && sel.parentNode, se = st.querySelector('[data-gcl-se] .row'), gi = st.querySelector('[data-d="segive"]');
@@ -107,7 +107,7 @@ function nav(d, st){
   });
 }
 /* the rest of the profile, from the lead itself: a line only when it is known */
-function facts(con){
+function facts(con, bid){
   var l = lead(), f = con.querySelector('.gclp-f'), h = ''; if (!l) return;
   function e(v){ return s(v).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function ln(k, v){ if (v) h += '<div><span>' + k + ':</span> ' + v + '</div>'; }
@@ -116,9 +116,16 @@ function facts(con){
   var bx = D.querySelector('#gcbf-lead .gcbf-in'), site = bx && /Job site/.test(bx.textContent);
   ln('Address', ad && !site && '<a target="_blank" rel="noopener" href="https://maps.google.com/?q=' + encodeURIComponent(ad) + '">' + e(ad) + '</a>'); ln('Bid contact', e(who)); ln('Bid #', e(l.bidNumber)); ln('Claim #', e(l.claimNumber || l.claimNo)); ln('Insurance', e(l.insuranceCompany || l.carrier));
   ln(bidder ? 'Estimator' : 'Assigned to', e(l.estimator || l.assignedTo || l.assignee || l.pm)); ln('PM', bidder && s(l.pm) !== s(l.estimator || l.pm) && e(l.pm)); ln('Priority', l.priority && e(l.priority));
+  /* patch GCINVITE (owner 12/23: the lead's link in the text shows where it is and its plans): the plans and the bid site from ⋯ More, one tap from the top */
+  var pf = [].slice.call(con.parentNode.querySelectorAll('.gclu-plans button[data-d="file"]')), bs = bid ? [].slice.call(bid.querySelectorAll('.gclu-plans a[href^="http"]')).filter(function(a, i, L){ return L.findIndex(function(b){ return b.href === a.href; }) === i; }) : [];
+  ln('Plans', pf.slice(0, 2).map(function(b){ return '<a href="#" data-lpf="' + e(b.getAttribute('data-i')) + '">' + e(b.textContent.trim()) + '</a>'; }).join(' ') + (pf.length > 2 ? ' +' + (pf.length - 2) : ''));
+  ln('Bid site', bs.slice(0, 1).map(function(a){ return '<a target="_blank" rel="noopener" href="' + e(a.href) + '">' + e(a.textContent.trim()) + '</a>'; }).join(''));
   if (!f) { f = D.createElement('div'); f.className = 'gclp-f'; var rw = con.querySelector('.row'); con.insertBefore(f, rw && rw.parentNode === con ? rw : null); }
   if (f.__h !== h) { f.__h = h; f.innerHTML = h; }
+  f.onclick = function(ev){ var a = ev.target.closest('[data-lpf]'); if (!a) return; ev.preventDefault(); ev.stopPropagation(); var b = con.parentNode.querySelector('.gclu-plans button[data-d="file"][data-i="' + a.getAttribute('data-lpf') + '"]'); if (b) b.click(); };
 }
+/* patch GCINVITE: 📋 Bid info's "Job site" is plain words — a tap on the address opens the map, like the Address line it replaces */
+function mapIt(v){ var t = v && !v.querySelector('a,button') && v.firstChild; while (t && !s(t.textContent).trim()) t = t.nextSibling; if (!t || (t.nodeType === 1 && t.className === 'gcbf-src')) return; var a = D.createElement('a'); a.target = '_blank'; a.rel = 'noopener'; a.href = 'https://maps.google.com/?q=' + encodeURIComponent(s(t.textContent).trim()); a.style.cssText = 'color:inherit;font-weight:700'; v.insertBefore(a, t); a.appendChild(t); }
 function hideLabel(x){ if (x && x.classList.contains('kv') && x.style.display !== 'none') x.style.display = 'none'; }
 function watch(){
   var d = D.getElementById('gcl-drawer'); if (d === DR) return; DR = d; if (MO) { MO.disconnect(); MO = null; } if (!d) return;

@@ -1,7 +1,7 @@
 // test_FASTOPEN.mjs <build-dir> — patch FASTOPEN: the CRM opens from a saved copy and a warm open pulls only what changed.
 // MADE-UP data only, offline harness (nothing leaves the machine). The harness must allow a service worker on a secure origin:
-// GC_HARNESS_SW = a copy of the offline harness with computer(..., { sw: true, https: true }) and onStatic(fn) (default: the
-// session scratchpad's fastopen/harness_fo.mjs). Fast link: this checks behaviour; the timing is in docs/FASTOPEN.md.
+// GC_HARNESS_SW = a copy of the offline harness with computer(..., { sw: true, https: true }) and onStatic(fn) (default:
+// lib/load/swharness.mjs makes one). Fast link: this checks behaviour; the timing is in docs/FASTOPEN.md.
 //   A. node: the patch is in the page once and idempotent; the worker answers only GET navigations of / and /index.html;
 //      AWAY keeps the saved page; BOOTWATCH counts it as a cached copy and its update keeps it only when it is the live build.
 //   B. first open of a phone (GrayCo Field): signs in, the sync's marks are kept, the worker is registered and the page saved.
@@ -16,7 +16,7 @@
 //   G. kill switch: gc_fastopen_sw_off = 1 → the page comes from the network and the saved copy is gone.
 // Usage: node tools/tests/test_FASTOPEN.mjs <dir with index.html>
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { pathToFileURL } from 'url'; import { execFileSync } from 'child_process';
-const HARNESS = process.env.GC_HARNESS_SW || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/fastopen/harness_fo.mjs';
+const HARNESS = process.env.GC_HARNESS_SW || '';   /* default: a copy of the offline harness with a working service worker (lib/load/swharness.mjs) */
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_FASTOPEN.mjs <dir with index.html>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
@@ -29,11 +29,11 @@ ok((page0.match(/<script id="gc-patch-fastopen">/g) || []).length === 1 && page0
   const out = execFileSync('python3', [path.join(build, 'tools', 'patch_FASTOPEN.py'), tmp]).toString(); ok(/already applied/.test(out) && fs.readFileSync(tmp, 'utf8') === page0, 'the patch is idempotent'); fs.unlinkSync(tmp); }
 ok(/req\.method !== 'GET' \|\| req\.mode !== 'navigate'\) return;/.test(sw) && /u\.pathname !== '\/' && u\.pathname !== '\/index\.html'/.test(sw), 'the worker answers only GET page navigations of / and /index.html');
 ok(/addEventListener\('push'/.test(sw) && /notificationclick/.test(sw), 'the worker still shows the phone notifications');
-ok(/if\(!\/\^gc-crm-shell-\/\.test\(n\)\)caches\.delete\(n\)/.test(page0), 'AWAY keeps the saved page (and still empties every other cache)');
+ok(/if\(!\/\^gc-crm-\(shell\|gcb\)-\/\.test\(n\)\)caches\.delete\(n\)/.test(page0), 'AWAY keeps the saved page (and still empties every other cache)');
 ok(/return 'sw-shell';/.test(page0) && /W\._gcFastOpen\.sw\.keep\(n, LIVE\.v\)/.test(page0), 'BOOTWATCH: a saved copy is a cached copy; its update keeps the copy only when it is the live build');
 ok(/if\(h\.updated_at === _pmSeedHeads\[h\.key\]\)/.test(page0) && /if\(DT\.has\(k\)\)\{ _pmStat\.mismatch\+\+/.test(page0) && page0.indexOf('<script id="gc-patch-fastopen-dirty">') < page0.indexOf('<script id="gc-patch-bootsafe">'), 'marks: a kept list is skipped only with the exact cloud stamp and no write here since (the write watch runs before the app)');
 
-const H = await import(pathToFileURL(HARNESS).href);
+const H = HARNESS ? await import(pathToFileURL(HARNESS).href) : await (await import('./lib/load/swharness.mjs')).load();
 const sleep = H.sleep;
 const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-wesley');
 const ANAME = H.ACCOUNTS[ADMIN].name;

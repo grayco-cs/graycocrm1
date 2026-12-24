@@ -874,6 +874,8 @@ async function staffInbound(ph, body, sid){   /* TEXTLOG: a staff text in (that 
 async function staffInbound0(ph, body, sid){
   ph = phone10(ph); if (ph.length !== 10) return null;
   try { const er = await emergReply(ph, body, sid); if (er) return er; } catch (e) {}   /* PMTEXTONLY: a text back to an emergency ladder text — first */
+  /* patch GCINVITE: an Admin's answer to a "BID INVITE" text — "9 Pat", "8", "pass" (only a text that is nothing but an answer) */
+  try { const gi = await require('./gcinvite.js').reply(ph, body, sid, async () => { let fresh = true; if (sid) await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.seen[sid]) { fresh = false; return undefined; } st.seen[sid] = new Date(now()).toISOString(); fresh = true; return st; }); return fresh; }); if (gi) return gi; } catch (e) {}
   /* LSAMM: the Marketing Manager's cell — RATED <code> / assign an unassigned lead; BAD / junk refused (read-only); anything else goes on as before */
   try { const claim = async () => { let fresh = true; if (sid) await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.seen[sid]) { fresh = false; return undefined; } st.seen[sid] = new Date(now()).toISOString(); return st; }).catch(() => {}); return fresh; };
     const mr = await RATE().mmInbound(ph, body, claim); if (mr) return mr; } catch (e) {}
@@ -2644,11 +2646,11 @@ async function lsaAgeCheck(){
 }
 
 /* LSAMM: helpers for _lib/lsarate.js */
-const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, officeEmails, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
+const _r = { leadNum, lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, officeEmails, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
 function isQualifyReply(lc, o){ return require('./leadqueue.js').isQualifyReply(lc, o); }   /* patch LEADQUEUE */
 module.exports = { isQualifyReply, _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, reachReply, parseReach, fitFirst, REACH_ASK, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
-module.exports.staffDirect = staffDirect;
+module.exports.staffDirect = staffDirect; module.exports.lsaTextTo = lsaTextTo;   /* GCINVITE */
 module.exports.nudgeText = nudgeText;   /* NUDGETEXT */
 module.exports.asgLine = asgLine;   /* patch ASSIGNTEXT: the bid portal's PM / estimator text (jobassign.js) is the same new-lead text */
 module.exports.usersPhone = usersPhone;

@@ -237,7 +237,7 @@ try {
   /* ── 1. page errors and unhandled rejections ── */
   /* the CRM's published page runs most of index.html from /gcb/ files; each such script names the index.html line it starts on
      ("…/index.html?gcbL=<line>", tools/build_split.mjs): the line reported is the line in index.html */
-  function lineAt(u, l){ var m = /[?&]gcbL=(\d{1,7})(?![\d])/.exec(s(u)); return m && l > 0 ? +m[1] + l - 1 : l; }
+  function lineAt(u, l){ var m = /[?&]gcbL=(\d{1,7}|x[0-9a-f]{8})(?![\da-f])/.exec(s(u)), a = m ? (m[1].charAt(0) === 'x' ? +((root && root.__gcbL) || {})[m[1]] || 0 : +m[1]) : 0; return a && l > 0 ? a + l - 1 : l; }   /* patch FRESH6: x<hash> → the page's list of lines */
   function frameOf(st){ var m = /((?:https?:)?\/\/[^\s()]+|\/[^\s():]+\.(?:js|html|mjs)[^\s():]*):(\d+):(\d+)/.exec(s(st)); return m ? { f: CORE.fileOf(m[1], host), l: lineAt(m[1], +m[2]), c: +m[3] } : null; }
   try { W.addEventListener('error', function(ev){
     try {
@@ -403,6 +403,7 @@ try {
     set: function(o){ try { if (o && typeof o === 'object') { if (o.app) CTX.app = s(o.app); if (o.role) CTX.role = s(o.role); if (o.view != null) CTX.view = s(o.view); if (o.ready) CTX.ready = true; } } catch (e) {} },
     state: function(){ return { app: app(), role: role(), view: view(), build: build(), queued: QN, sent: sentN, usableAt: usableAt, log: log.slice() }; },
     on: function(fn){ try { if (typeof fn === 'function' && LIS.length < 5) LIS.push(fn); } catch (e) {} },   /* patch CRMWATCH: fn({ k, m, s }, fromTimer) for every problem */
+    add: function(it){ add(it); },   /* patch DATALOAD: a page's own finding (counts only, scrubbed like every other) */
     queue: function(){ return Object.keys(Q).map(function(k){ var q = Q[k]; return { k: q.k, m: q.m, n: q.n }; }); },
     core: CORE
   };

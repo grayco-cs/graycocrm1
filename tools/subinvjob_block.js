@@ -7,8 +7,18 @@ var W = window; if (W._gcSubInvJob) return;
 function s(v){ return v == null ? '' : String(v); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 function crm(){ return W._crm || {}; }
-function invOf(id){ id = s(id); return arr(crm().invoices).filter(function(iv){ return iv && s(iv.id) === id; })[0] || null; }
-function rowOf(id){ id = s(id); var q = []; try { q = arr(JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]')); } catch (e) {} return q.filter(function(a){ return a && (s(a.invId) === id || s(a.id) === id); })[0] || null; }
+var IXI = { l: null, n: -1, m: null }, QC = { r: 0, v: null };   /* patch APPRPHONESEC: where each invoice is, once per list; the bills read again only when they changed (both were read once per card) */
+function invOf(id){
+  id = s(id); var l = crm().invoices; if (!id || !Array.isArray(l)) return null;
+  for (var k = 0; k < 2; k++) {
+    if (k || IXI.l !== l || IXI.n !== l.length) { IXI = { l: l, n: l.length, m: new Map() }; l.forEach(function(iv, i){ var j = iv ? s(iv.id) : ''; if (j && !IXI.m.has(j)) IXI.m.set(j, i); }); }
+    var p = IXI.m.get(id), x = p == null ? null : l[p]; if (x && s(x.id) === id) return x;
+    if (p == null && !k && IXI.miss === l.length) return null; if (k) IXI.miss = l.length;
+  }
+  return null;
+}
+function subQ(){ var r = null; try { r = localStorage.getItem('gc_sub_approvals'); } catch (e) {} if (QC.r !== r || !QC.v) { var v = []; try { v = arr(JSON.parse(r || '[]')); } catch (e) {} QC = { r: r, v: v }; } return QC.v; }
+function rowOf(id){ id = s(id); return subQ().filter(function(a){ return a && (s(a.invId) === id || s(a.id) === id); })[0] || null; }
 function projOf(pid){ pid = s(pid); return pid ? arr(crm().projects).filter(function(p){ return p && s(p.id) === pid; })[0] || null : null; }
 function SJ(){ return W._gcSubJobs || null; }
 /* → { subId, pid, sub, on: true|false|null, typed } — on = null when it can't be told */

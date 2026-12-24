@@ -13,7 +13,9 @@ const until = async (fn, ms) => { for (let i = 0; i < ms / 500; i++) { if (await
 const boot = async (n, em) => { const c = await H.computer(n, { build: B }); let d = 0; c.page().on('dialog', x => { d++; x.dismiss(); }); c.dlg = () => d; await H.signIn(c, em, 5000); await H.waitFor(c, () => (window._gcProjectDocs || []).length === 2 && !!window._gcKeepDel && !!(window._gcxDel || {}).__gcKeep && !document.querySelector('#gc-boot-cover'), null, 90000); return c; };
 const c = await boot('pm', PM);
 /* the screens' own delete: a tap, then the delete call and the list without the row (what the 🗑 buttons run) */
-await c.ev(() => { document.body.dispatchEvent(new MouseEvent('click', { bubbles: true })); window._gcxDel('projectDocs', 'D1'); window._setProjectDocs(l => l.filter(d => d.id !== 'D1')); });
+/* (a real press with the mouse: the page lets a person's own change through at once, a script's change waits for a quiet moment) */
+await c.ev(() => { const b = document.createElement('button'); b.id = 'kd-press'; b.textContent = '🗑'; b.title = '🗑 Delete'; b.style.cssText = 'position:fixed;left:40%;top:40%;width:60px;height:60px;z-index:2147483647'; b.onclick = () => { b.remove(); window._gcxDel('projectDocs', 'D1'); window._setProjectDocs(l => l.filter(d => d.id !== 'D1')); }; document.body.appendChild(b); });
+await c.page().click('#kd-press');
 ok('a PM deletes a document → the whole record is kept in the cloud', await until(() => kept().some(e => e.id === 'D1' && e.list === 'projectDocs' && e.rec.ref === 'sb:demo' && e.by === PM), 15000), kept());
 ok('it is off the job\'s documents', await until(async () => !(await c.ev(() => window._gcProjectDocs.some(d => d.id === 'D1'))), 10000));
 await c.ev(() => window._gcOpenKeptDeletes()); await H.sleep(500); ok('a PM has no "Deleted records" page', !(await c.ev(() => !!document.getElementById('gc-kd')))); 

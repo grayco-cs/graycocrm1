@@ -139,7 +139,7 @@ for (const kind of DEVS) {
         if (!said) throw new Error('the page does not say the bid was submitted');
         return 'subportal bid → $' + b.amount + ', ' + (b.docs || []).length + ' PDF · the page: "' + said.replace(/\s+/g, ' ').slice(0, 60) + '"'; });
       await step('plan viewer', 'the job → 📐 Open & measure → + + zooms in past the screen → Fit puts the whole sheet back on the screen', async () => {
-        await openJob(); await pg.click('button:has-text("Open & measure")'); await pg.waitForSelector('[data-pm-zoomin]', { timeout: 30000 });
+        await openJob(); await pg.click('button:has-text("Measure & mark up")'); await pg.waitForSelector('[data-pm-zoomin]', { timeout: 30000 });
         const box = () => pg.evaluate(() => { const c = document.querySelector('.gcpm-stage'); if (!c || !(c.getBoundingClientRect().width > 50)) return null; const r = c.getBoundingClientRect(); return Math.round(r.width); });
         const w0 = await C.until(box, 30000); if (!w0) throw new Error('no plan sheet on the screen');
         await pg.click('[data-pm-zoomin]'); await C.sleep(300); await pg.click('[data-pm-zoomin]'); const w1 = await C.until(async () => { const w = await box(); return w > w0 * 1.6 && w; }, 8000);   /* twice: bigger than the screen */
