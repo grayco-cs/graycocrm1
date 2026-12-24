@@ -15,6 +15,7 @@
      usage helpers                  — the daily photo-tag cap (PHOTO_TAG_DAILY_MAX, default 300).
    ========================================================================== */
 'use strict';
+const { whose, d10 } = require('./claimwho.js');   /* patch CLAIMPHONE */
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -53,8 +54,9 @@ function ruleClaimFacts(subject, text, opts){
   if (adjName) f.adjuster_name = adjName;
   const desk = after(t, /\bdesk\s+adjuster\s*[:\-]\s*([A-Z][A-Za-z.'\- ]{2,40}?)(?=\s*(?:\n|,|\||phone|tel|e-?mail|$))/i);
   if (desk) f.desk_adjuster_name = desk;
-  const ph = /\b(?:phone|tel|cell|direct|office)\s*[:\-]?\s*(\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4})(?:\s*(?:x|ext\.?)\s*\d{1,5})?/i.exec(t);
-  if (ph) f.adjuster_phone = s(ph[1]);
+  /* patch CLAIMPHONE: a phone or e-mail is the person's whose heading it stands under (_lib/claimwho.js), never "the first phone = the adjuster" */
+  const W = whose(subject, text);
+  Object.keys(W).forEach(function(k){ if (f[k] == null || f[k] === '') f[k] = W[k]; });
   const inspect = /\b(?:inspection|re-?inspection|site visit|appointment|meet(?:ing)? you|scheduled)\b[^\n]{0,60}/i.exec(t);
   if (inspect) { const d = dateOf(inspect[0], year) || dateOf(t.slice(inspect.index, inspect.index + 90).split('\n')[0], year); if (d) f.inspection_at = d; }
   const dol = /\b(?:date of loss|loss date|DOL)\s*[:\-]?\s*([^\n]{4,30})/i.exec(t);
@@ -71,11 +73,31 @@ function ruleClaimFacts(subject, text, opts){
   return f;
 }
 /* AI facts win; the rules only fill what the AI left out (or when there is no AI) */
-const FACT_KEYS = ['claim_number', 'policy_number', 'carrier', 'adjuster_name', 'adjuster_phone', 'adjuster_email', 'adjuster_company', 'desk_adjuster_name', 'desk_adjuster_phone', 'desk_adjuster_email',
+const FACT_KEYS = ['insured_name', 'insured_phone', 'insured_email', 'whose', 'others', 'claim_number', 'policy_number', 'carrier', 'adjuster_name', 'adjuster_phone', 'adjuster_email', 'adjuster_company', 'desk_adjuster_name', 'desk_adjuster_phone', 'desk_adjuster_email',
   'inspection_at', 'date_of_loss', 'rcv', 'acv', 'depreciation', 'deductible', 'approved_amount', 'supplement_decision', 'supplement_amount', 'payment_amount', 'check_number', 'payment_is_depreciation', 'site_visit'];
 function mergeFacts(ai, rules){
-  const out = Object.assign({}, ai && ai.ok !== false ? ai : {});
-  FACT_KEYS.forEach(function(k){ const v = out[k]; if ((v == null || v === '') && rules && rules[k] != null && rules[k] !== '') out[k] = rules[k]; });
+  const out = Object.assign({}, ai && ai.ok !== false ? ai : {}), R = rules || {}, key = function(v){ return /@/.test(s(v)) ? low(v) : d10(v); };
+  /* patch CLAIMPHONE: the reader and the rule do not agree whose number it is → it is nobody's, a person says whose. The insured's number gets
+     our welcome text, so what stands with somebody else or with the sender is not his either, whatever was read (unless he wrote the mail himself). */
+  const F = Object.assign({}, R), ask = (R.whose || []).slice(), W = ['insured_', 'adjuster_', 'desk_adjuster_'], him = function(w){ return w === 'insured_' ? 'c' : 'a'; };
+  const self = low(R.signer) && low(R.signer) === low(out.insured_name);
+  ['phone', 'email'].forEach(function(k){
+    const nobody = function(v){ const n = key(v); W.forEach(function(w){ if (key(out[w + k]) === n) out[w + k] = ''; if (key(F[w + k]) === n) F[w + k] = ''; }); if (!ask.some(function(x){ return key(x.v) === n; })) ask.push({ k: k, v: s(v), hint: '' }); };
+    W.forEach(function(a){ W.forEach(function(b){ if (him(a) !== him(b) && key(R[a + k]) && key(R[a + k]) === key(out[b + k])) nobody(out[b + k]); }); });
+    const c = key(out['insured_' + k]); if (!c) return;
+    if (key(out['adjuster_' + k]) === c || key(out['desk_adjuster_' + k]) === c) return nobody(out['insured_' + k]);
+    if ((R.others || []).some(function(x){ return key(x.v) === c && !/^the customer/.test(x.who); }) || (!self && (R.whose || []).some(function(x){ return x.from && key(x.v) === c; }))) nobody(out['insured_' + k]);
+  });
+  if (ask.length) F.whose = ask;
+  FACT_KEYS.forEach(function(k){ const v = out[k]; if ((v == null || v === '') && F[k] != null && F[k] !== '') out[k] = F[k]; });
+  /* the customer's phone only from an unmistakable form line, and only when the reader says the same; else the lead asks which number it is */
+  { const ai1 = ai && ai.ok !== false ? key(ai.insured_phone) : '', sure = (R.insured_sure || []).filter(function(v){ return key(v) === ai1; })[0], was = out.insured_phone;
+    if (sure && key(was) === ai1) out.phone_ask = []; else {
+      const adj = [out.adjuster_phone, out.desk_adjuster_phone].map(key).filter(Boolean), c = [];
+      const add = function(v, hint){ if (s(v) && adj.indexOf(key(v)) < 0) c.push({ v: s(v), hint: s(hint) }); };
+      (R.insured_sure || []).forEach(function(v){ add(v, 'the form says customer'); }); add(was, 'maybe the customer'); add(R.insured_phone, 'near the customer’s name'); if (ai1) add(ai.insured_phone, 'maybe the customer');
+      (R.others || []).concat(out.whose || []).forEach(function(x){ if (x.k === 'phone') add(x.v, x.who ? (/^the customer/.test(x.who) ? 'near the customer’s name' : 'with ' + x.who) : x.hint); });
+      out.insured_phone = ''; out.phone_ask = c; } }
   if (!out.inspection_at && out.site_visit) out.inspection_at = out.site_visit;
   if (!out.site_visit && out.inspection_at) out.site_visit = out.inspection_at;
   out.rules = Object.keys(rules || {}).length;

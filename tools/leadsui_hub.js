@@ -572,7 +572,7 @@ function drawerHtml(l){
     + (due ? due[0] : '')
     + '<div class="gclu-plans"><div class="kv"><span>Plans & links:</span></div>' + secBody(pl) + '</div>'
     + '</section>'
-    + '<section><h4>Contact</h4>' + secBody(con) + '</section>'
+    + '<section><h4>Contact</h4>' + (W._gcClaimPhone ? W._gcClaimPhone.box(l) : '') /* patch CLAIMPHONE */ + secBody(con) + '</section>'
     + '<section><h4>📝 Notes & activity</h4>' + (notes ? '<div class="gclu-notes">' + esc(notes.slice(-2000)) + '</div>' : '<div class="note">No notes yet.</div>') + '<div class="row"><button type="button" class="b" data-d="lognote">📝 Add a note / log a call</button></div>' + secBody(act) + '</section>'
     + '<section class="gclu-s-more"><details><summary><b>More on this lead</b> — details, sub bid portal, estimate &amp; job</summary>'
     + '<div class="gclu-ov">' + ovRest + (edit ? '<div class="row">' + edit[0] + '</div>' : '') + '</div>'

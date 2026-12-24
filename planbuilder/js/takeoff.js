@@ -1,12 +1,15 @@
 // PlanBuilder takeoff: turns a drawn plan into quantities and a priced estimate.
 // Pure functions (no page code) so tests can check the numbers.
 
+import { accentArea, isTile } from './accent.js';
 import { insetPoly, polyArea, polyPerimeter, centroid, pointInPoly, projectOnSeg, wallLength, wallPieces, wallHeight, openingArea, roofMeasure, ridgeAxis } from './geom.js';
 import { findProduct, categoryName, DEFAULT_CATALOG } from './catalog.js';
 import { structureEstimateLines, RATE_LIST, crmRateKeys } from './systems.js';
 import { normCode, convertUnit } from './pricebook.js';
 import { isPlaceholder } from './crm.js';
-import { quantities, areaQuantities } from './outdoor-core.js';   // patch OUTDOOR
+import { estimateParts, areaQuantities } from './outdoor-core.js';   // patch OUTDOOR
+import { floorGuess, restack } from './model.js';   // patch NOFLOOR
+export { floorGuess };
 
 // patch PBEST: the starting products, to tell a placeholder price from one a person set (crm.js isPlaceholder)
 let DEFAULTS = null;
@@ -111,6 +114,23 @@ export const roofsFromWalls = P => { const L = (P.levels || [])[(P.levels || [])
 export const NOT_PROVEN = 'Not proven: measure before you use this';
 export const floorRead = L => !!(L && L.planSrc && (L.walls || []).length && !(L.wallsRead && L.wallsRead.ok));
 export const waits = l => !!(l && (l.measure || l.held));
+/* patch PBSIMPLE: a floor nobody has checked against its sheet: no size and no area of it goes to anybody outside (page, PDF, picture) */
+export const noSizesOut = L => floorRead(L) || wallsNotSure(L);
+/** the sheets nobody has checked, by name */
+export const sheetsOpen = P => [...new Set((P.levels || []).filter(noSizesOut).map(L => (L.wallsRead && L.wallsRead.sheet) || (L.planSrc && L.planSrc.sheet) || L.name))];
+/** "Bedroom 12'-0" x 14'-6"" → "Bedroom": a size that was read into a room's name goes out no more than the others */
+export function bareName(n) {
+  const e = '(?![a-wyz])', q = `(?:['’′]|(?:ft|feet|foot)${e}\\.?)`, i = `(?:["”″]|''|in\\.|inch(?:es)?${e})`, d = '\\d+(?:[.,]\\d+)?', f = '\\d+(?:[ -]\\d+/\\d+)?', no = '(?<![\\w.])';
+  const F = `${d}\\s*${q}(?:\\s*-?\\s*${f}\\s*${i})?`, D = `(?:${F}|${f}\\s*${i}|${d}\\s*m${e}|\\d+[⁰¹²³⁴-⁹]+|${d}(?:-\\d+)?)`;
+  const o = String(n == null ? '' : n), t = [`${no}\\d[\\d,]*(?:\\.\\d+)?\\s*(?:SF\\b|S\\.F\\.|sq\\.?\\s*(?:ft|feet|m)\\b\\.?|sqft\\b|square f(?:ee|oo)t\\b|ft²|m²|m2\\b)`, `\\barea\\s*[:=]\\s*\\d[\\d,.]*`, `\\b(?:clg|ceiling|aff)\\b\\.?\\s*(?:ht\\b\\.?)?\\s*[:=@]?\\s*${D}(?!\\w)`, `${no}${D}(?:\\s*(?:x|×|\\*|by)\\s*${D}){1,2}(?!\\w)`, `${no}\\d{2}\\s*/\\s*\\d{2}(?!\\w)`, `${no}${D}\\s*(?:clg|ceiling|ht|aff|c\\.?h)\\b\\.?`, `${no}${F}`, `${no}${f}\\s*${i}`, `${no}${d}\\s*m(?!\\w)`, `${no}\\d+[⁰¹²³⁴-⁹]+`].reduce((s, r) => s.replace(new RegExp(r, 'gi'), ' '), o);
+  return t === o ? o : t.replace(/\b(?:clg|ht|aff|c\.?h)\b\.?/gi, ' ').replace(/[([]\s*[-,;x×/]*\s*[)\]]/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s,;:@/+=–—-]+|[\s,;:@/+=(–—-]+$/g, '') || 'Room';
+}
+/** the plan as somebody outside may get it: a floor nobody checked without the heights that were read and without sizes in its room names. A height a person typed stays */
+export function forOut(P) {
+  if (!(P.levels || []).some(noSizesOut)) return P; const levels = P.levels.map(L => !noSizesOut(L) ? { ...L } : { ...L, height: /^(you entered|answer)$/.test(L.heightSrc || '') ? L.height : 9, rooms: (L.rooms || []).map(r => { const q = { ...r, name: bareName(r.name) }; delete q.height; return q; }) }), Q = { ...P, levels }; restack(Q); return Q;
+}
+/** an amount on paper: blank while it waits */
+export const paperQty = l => waits(l) ? '' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 });
 export const wallsUnchecked = L => !!(L && L.planSrc && !L.wallsRead && (L.walls || []).length);
 
 // opts.book: a price list ({ name, items: {CODE: {desc, unit, replace, remove, material}} }) to price from
@@ -136,7 +156,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const summary = { levels: [], floorArea: 0, outdoorArea: 0, extWallLF: 0, intWallLF: 0, roofSquares: 0, roofArea: 0, roofs: [], openings: 0 };
 
   const measure = new Map();   // patch WALLSTOP: product + group → the sheets whose walls a person has to measure
-  const stopped = [];
+  const stopped = [], noFloor = [];
   const toMeasure = (level, id, group) => { const p = findProduct(catalog, id); if (!p) return; const k = id + '|' + group, m = measure.get(k) || { p, group, sheets: [] }; const sh = (level.wallsRead && level.wallsRead.sheet) || level.name; if (!m.sheets.includes(sh)) m.sheets.push(sh); measure.set(k, m); };
   project.levels.forEach(level => {
     const stop = wallsNotSure(level), addW = stop ? (id, q, base, src, waste, group) => { if (id && q > 0) toMeasure(level, id, group || ''); } : add;   // patch WALLSTOP: nothing from these walls, their outline or the gaps in them
@@ -177,8 +197,10 @@ export function computeTakeoff(project, catalog, opts = {}) {
         return;
       }
       lv.floorArea += st.area;
-      if (r.floorId) addW(r.floorId, st.area, 'SF', where, s.floorWaste);
-      if (r.wallFinishId) addW(r.wallFinishId, st.wallArea, 'SF', where, s.wallWaste);
+      if (floorGuess(r)) noFloor.push(r.name); else if (r.floorId) addW(r.floorId, st.area, 'SF', where, s.floorWaste);   // patch NOFLOOR
+      const acc = Math.min(st.wallArea, accentArea(level, r));   // patch ROOMDESIGN: one wall in its own color
+      if (r.wallFinishId) addW(r.wallFinishId, st.wallArea - acc, 'SF', where, s.wallWaste);
+      if (acc > 0 && !isTile(r.accentId)) addW(r.accentId, acc, 'SF', where, s.wallWaste);
       const ceil = r.ceilingId || s.ceilingFinishId;
       if (ceil) addW(ceil, st.area, 'SF', where, s.wallWaste, r.ceilingId ? '' : 'ceilings');
       const base = r.baseboardId || s.baseboardId;
@@ -217,7 +239,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
       if (ph(it) === 'demo') { add('lb-demo-item', 1, 'EA', `${level.name}: items to remove`); return; }
       const p = findProduct(catalog, it.productId);
       if (!p) { warnings.push(`A placed item uses "${it.productId}", which is not in the catalog.`); return; }
-      if (it.od) { if (it.od.st !== '1') quantities(project, it, catalog).forEach(z => add(z.id, z.qty, z.base || findProduct(catalog, z.id).unit, `${level.name}: outdoor living`)); return; }   // patch OUTDOOR: every part measured from the drawing; staging is never on an estimate
+      if (it.od) { if (it.od.st !== '1') estimateParts(project, it, catalog).forEach(z => add(z.id, z.qty, z.base || findProduct(catalog, z.id).unit, `${level.name}: outdoor living`)); return; }   // patch OUTDOOR: every part measured from the drawing; staging is never on an estimate
       const q = p.unit === 'LF' ? it.w : (p.unit === 'SF' ? (p.objType === 'panel' || (it.look && it.look.k === 'splash') ? it.w * it.h : it.w * it.d) : 1);
       add(it.productId, q, p.unit === 'SF' ? 'SF' : (p.unit === 'LF' ? 'LF' : 'EA'), `${level.name}: placed items`);
       if (it.look && it.look.tile && findProduct(catalog, it.look.tile)) { const sd = it.look.sides || '', tub = p.objType === 'tub', H = (tub ? 8 - it.h : it.h) || 0; add(it.look.tile, ((sd.includes('b') ? it.w : 0) + (sd.includes('f') ? it.w : 0) + (sd.includes('l') ? it.d : 0) + (sd.includes('r') ? it.d : 0)) * Math.max(0, H), 'SF', `${level.name}: placed items`); }   // patch ROOMDESIGN: the tiled walls of a shower
@@ -363,6 +385,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const gkey = l => byRoom ? (l.sources && l.sources[0]) || l.source || 'Other' : l.category;
   out.forEach(l => { const k = gkey(l); let g = groups.find(x => x.key === k); if (!g) { g = { key: k, category: l.category, name: byRoom ? k : categoryName(l.category), lines: [], total: 0 }; groups.push(g); } g.lines.push(l); g.total += l.total; });
   if (byRoom) groups.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (noFloor.length) warnings.push(`Needs info: the floor of ${[...new Set(noFloor)].join(', ')}. Nobody picked it, so it is not counted. Tap the room and pick its floor.`);   // patch NOFLOOR
   return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom, noPlaceholders: noPh, held: heldF.map(L => ({ id: L.id, name: L.name, sheet: (L.planSrc && L.planSrc.sheet) || '' })),
     wallsNotSure: project.levels.filter(wallsNotSure).map(L => ({ id: L.id, name: L.name, sheet: L.wallsRead.sheet || '', why: L.wallsRead.why || [] })), wallsUnchecked: project.levels.filter(wallsUnchecked).map(L => ({ id: L.id, name: L.name, sheet: L.planSrc.sheet || '' })) };   /* patch WALLSTOP */
 }
@@ -375,13 +398,14 @@ export function waitNames(t) { const L = t.lines.filter(waits), by = []; L.forEa
 export function estimateCSV(project, t) {
   const q = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const rows = [['Group', 'Code', 'Item', 'Qty', 'Unit', 'Material/unit', 'Labor/unit', 'Material', 'Labor', 'Total', 'Priced from', 'Where']];
-  t.groups.forEach(g => g.lines.forEach(l => rows.push([g.name, l.code || '', l.name, l.measure ? '' : l.qty.toFixed(2), l.unit, l.price.toFixed(2), l.labor.toFixed(2), l.material.toFixed(2), l.laborTotal.toFixed(2), l.total.toFixed(2), l.priced === 'list' ? t.pricedFrom : 'Catalog', (l.held ? NOT_PROVEN + '. ' : '') + l.source])));
+  t.groups.forEach(g => g.lines.forEach(l => rows.push([g.name, l.code || '', l.name, waits(l) ? '' : l.qty.toFixed(2), l.unit, l.price.toFixed(2), l.labor.toFixed(2), ...[l.material, l.laborTotal, l.total].map(v => l.held ? '' : v.toFixed(2)), l.priced === 'list' ? t.pricedFrom : 'Catalog', (l.held ? NOT_PROVEN + ` (read from the sheet: ${l.qty.toFixed(2)} ${l.unit}). ` : '') + l.source])));
   rows.push([]);
   const T = t.totals, st = project.settings;
   const tot = (label, v) => rows.push(['', '', label, '', '', '', '', '', '', v.toFixed(2)]);
+  if (t.lines.some(l => l.held)) tot('Total without the lines not proven', provenTotal(t, st)); else {   /* patch PBSIMPLE: what waits is in no total that leaves */
   tot(t.book ? 'Line items' : 'Material', t.book ? T.material + T.labor : T.material);
   if (!t.book) tot('Labor', T.labor);
-  tot(`Tax ${st.taxRate}% on material`, T.tax); tot(`Overhead ${st.overheadPct}%`, T.overhead); tot(`Profit ${st.profitPct}%`, T.profit); tot('Total', T.grand);
+  tot(`Tax ${st.taxRate}% on material`, T.tax); tot(`Overhead ${st.overheadPct}%`, T.overhead); tot(`Profit ${st.profitPct}%`, T.profit); tot('Total', T.grand); }
   rows.push([]); rows.push(['', '', 'Prices from: ' + t.pricedFrom]);
   return rows.map(r => r.map(q).join(',')).join('\r\n');
 }
