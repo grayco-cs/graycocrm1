@@ -38,6 +38,26 @@ function api(q, body){
     .then(function(r){ return r.json().then(function(j){ j = j || {}; if (!r.ok && !j.error) j.error = 'The server answered ' + r.status; j._status = r.status; return j; }, function(){ return { ok: false, error: 'The server answered ' + r.status }; }); },
           function(e){ return { ok: false, error: 'Could not reach the server (' + s(e && e.message) + ').' }; });
 }
+/* patch NEWPERSON: + Add Employee → this form; old = the page's own form (kept: a pay record only, or when the server cannot be asked) */
+var OLDADD = null;
+/* a sheet over any screen, computer or phone: the form and 👥 People */
+function sheetX(){ var o = D.getElementById('gc-np'); if (o) o.remove(); S.only = false; S.box = null; }
+function sheetP(){
+  sheetX(); css(); var o = D.createElement('div'); o.id = 'gc-np'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Add a person');
+  o.style.cssText = 'position:fixed;inset:0;z-index:100090;background:rgba(17,24,39,.5);display:flex;justify-content:center;align-items:flex-start;padding:max(10px,env(safe-area-inset-top,0px)) 10px 10px;box-sizing:border-box;font:15px Inter,Arial,sans-serif';
+  o.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:16px;width:100%;max-width:640px;max-height:100%;overflow:auto;padding:12px 14px 18px;box-sizing:border-box"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:18px">Add a person</b><button type="button" data-np-x aria-label="Close" style="border:0;background:#f3f4f6;border-radius:10px;min-width:44px;min-height:44px;font-size:18px;color:#1f2937;cursor:pointer">✕</button></div><div data-np-box></div></div>';
+  D.body.appendChild(o); o.querySelector('[data-np-x]').onclick = sheetX;
+  S.only = true; render(o.querySelector('[data-np-box]'));
+}
+W._gcNewPerson = function(old, opened){
+  var ask = S.d && S.d.me ? Promise.resolve(S.d) : Promise.race([api('?action=list'), new Promise(function(r){ ST.call(W, function(){ r(null); }, 6000); })]);
+  ask.then(function(j){
+    if (j && j.ok && j.me) S.d = j;
+    if (!(S.d && S.d.me && S.d.me.canAdd)) return old();
+    if (opened) opened();
+    OLDADD = old; S.tab = 'add'; S.result = null; S.err = ''; S.twin = null; sheetP();
+  }).catch(function(){ old(); });
+};
 var LV = {}; T.LEVELS.forEach(function(l){ LV[l.id] = l; });
 var S = { tab: 'add', d: null, loading: false, err: '', box: null, form: { name: '', email: '', cell: '', title: '', position: 'pm', start: today(), pay: 'hourly', extras: [] },
   result: null, sending: false, edit: '', draft: null, note: '', hist: null, newPos: { title: '', base: 'pm' }, showNew: false, custom: false, pnote: {} };
@@ -112,7 +132,7 @@ function addHtml(){
   if (S.result) {
     var R = S.result;
     return '<div class="good" data-added><div style="font-weight:800;font-size:15px">✓ ' + esc(R.person && R.person.name) + ' is on the team as ' + esc(R.position && R.position.title) + '</div>'
-      + (R.tempPassword ? '<div style="margin-top:6px">Their sign-in: <b>' + esc(R.email) + '</b> at crm.grayco-cs.com, temporary password (shown once — give it to them in person or by phone):</div><div class="pw" data-pw>' + esc(R.tempPassword) + '</div><div class="n">At the first sign-in they choose their own password.</div>'
+      + (R.tempPassword ? '<div style="margin-top:6px">Their sign-in: <b>' + esc(R.email) + '</b> at crm.grayco-cs.com, temporary password (shown once — give it to them in person or by phone):</div><div class="pw" data-pw>' + esc(R.tempPassword) + '</div> <button type="button" class="gpt-b g" data-a="copysign">📋 Copy the sign-in</button><div class="n">At the first sign-in they choose their own password. Next: give them a lead (Leads → 👤 Assign) or put them on a job (the job → 👥 Job team). They see only what is theirs.</div>'
         : '<div class="n">' + esc(R.note || 'Their sign-in was switched back on.') + '</div>')
       + (R.tempPassword && R.note ? '<div class="n">' + esc(R.note) + '</div>' : '')
       + '<div class="gpt-row" style="margin-top:10px"><button type="button" class="gpt-b" data-a="again">➕ Add another person</button><button type="button" class="gpt-b g" data-a="tab" data-t="people">👥 See everyone</button></div></div>';
@@ -129,8 +149,10 @@ function addHtml(){
     + '<div><label class="f">Pay (for the ADP set-up)</label><select data-f="pay">' + (pos && pos.tier === 'owner' ? '<option value="owner" selected>Owner</option>' : '') + '<option value="hourly"' + (F.pay === 'hourly' ? ' selected' : '') + '>Hourly</option><option value="salary"' + (F.pay === 'salary' ? ' selected' : '') + '>Salary</option></select></div></div>'
     + (pos ? extrasHtml(pos) : '')
     + (S.err ? '<div class="bad" data-err>' + esc(S.err) + '</div>' : '')
-    + '<div class="gpt-row" style="margin-top:12px"><button type="button" class="gpt-b" data-a="add"' + (S.sending || S.custom ? ' disabled' : '') + '>' + (S.sending ? 'Adding…' : '➕ Add and send the sign-in') + '</button></div>'
-    + '<div class="n" style="margin-top:6px">They get the normal CRM sign-in (a temporary password shown here once; they choose their own at the first sign-in). Pay amounts stay in Payroll.</div></div>';
+    + (S.twin ? '<div class="warn" data-twin><b>' + esc(S.twin.name) + '</b> is already on the Employees list (' + esc([S.twin.email, S.twin.role].filter(Boolean).join(', ')) + '). Is it the same person?<div class="gpt-row" style="margin-top:8px"><button type="button" class="gpt-b" data-a="twin" data-id="' + esc(S.twin.id) + '">Yes, use that record</button><button type="button" class="gpt-b g" data-a="twin">No, somebody else</button></div></div>' : '')   /* patch NEWPERSON */
+    + '<div class="gpt-row" style="margin-top:12px"><button type="button" class="gpt-b" data-a="add"' + (S.sending || S.custom ? ' disabled' : '') + '>' + (S.sending ? 'Adding…' : '➕ Add them and make the sign-in') + '</button></div>'
+    + '<div class="n" style="margin-top:6px">They get the normal CRM sign-in (a temporary password shown here once; they choose their own at the first sign-in). Pay amounts stay in Payroll.</div>'
+    + (OLDADD ? '<div style="margin-top:8px"><button type="button" class="gpt-b g" data-a="payonly">' + esc(OLDADD.lbl || 'Pay record only, no sign-in') + '</button></div>' : '') + '</div>';   /* patch NEWPERSON */
   return '<div class="gpt-grid"><div class="gpt-col">' + form + '</div><div class="gpt-col">' + (pos ? previewHtml(pos, F.extras) : '<div class="gpt-card pv n">Make the new position first; its preview shows here.</div>') + '</div></div>';
 }
 function baseSel(cur, attr){
@@ -223,20 +245,52 @@ function paint(){
   var box = S.box; if (!box || !box.isConnected) return;
   css();
   var body = S.tab === 'add' ? addHtml() : S.tab === 'positions' ? positionsHtml() : S.tab === 'alerts' ? alertsHtml() : S.tab === 'routing' ? routingHtml() : S.tab === 'people' ? peopleHtml() : historyHtml();
-  box.innerHTML = '<div class="gpt" data-gpt><div class="gpt-tabs" role="tablist">' + TABS.map(function(t){ return '<button type="button" role="tab" class="gpt-tab' + (S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-t="' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>'
-    + (S.d && !S.d.ready && S.tab === 'add' ? '<div class="n" style="margin-bottom:6px">docs/positions.sql is not run yet: the person gets today’s fields for the position (that is what decides access today); the position itself is kept once it is run.</div>' : '')
+  box.innerHTML = '<div class="gpt" data-gpt><div class="gpt-tabs" role="tablist">' + TABS.filter(function(t){ return !S.only || /^(add|people)$/.test(t[0]); }).map(function(t){ return '<button type="button" role="tab" class="gpt-tab' + (S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-t="' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>'
+    + (S.d && !S.d.ready && S.tab === 'add' && !S.only ? '<div class="n" style="margin-bottom:6px">docs/positions.sql is not run yet: the person gets today’s fields for the position (that is what decides access today); the position itself is kept once it is run.</div>' : '')
     + (S.err && S.tab !== 'add' ? '<div class="bad">' + esc(S.err) + '</div>' : '') + body + '</div>';
 }
 function draftOf(p){ return { title: p.title, caps: p.caps.slice(), scope: Object.assign({}, p.scope), alerts: JSON.parse(JSON.stringify(p.alerts)) }; }
 function newId(){ return 'USR' + Date.now().toString(36) + Math.floor(Math.random() * 9999).toString(36); }
+/* patch NEWPERSON */
+function stampP(u, o){ try { return (W._gcPeopleStamp && W._gcPeopleStamp(u, o)) || {}; } catch (e) { return {}; } }
+function onList(em){ return arr(W._crm && W._crm.users).filter(function(u){ return u && low(u.email) === low(em); })[0] || null; }
+function nameKey(v){ return low(v).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim(); }
+function sameName(F){ if (onList(F.email)) return null; var k = nameKey(F.name); return k && arr(W._crm && W._crm.users).filter(function(u){ return u && u.id && !u.deleted && nameKey(u.name) === k && !/^(admin|owner)/i.test(s(u.role)); })[0] || null; }
+/* they can sign in already: put them on the Employees list with this position; the sign-in stays as it is */
+function hasSignIn(j, F){
+  if (!j || j.ok || !/already on the team/i.test(s(j.error))) return j;
+  var u = onList(F.email); if (u && u.active !== false && !u.departed) { j.error = s(u.name) + ' is already on the team and can sign in. To change what they do: 👥 People, above.'; return j; }
+  if (arr(S.d && S.d.people).some(function(x){ return x && low(x.email) === low(F.email) && /^(owner|executive)$/.test(s(x.position)); })) return j;   /* never changes an Owner */
+  var pid = W._gcRoleAdm ? W._gcRoleAdm.presetFor(F.position) : F.position;
+  return api('', { action: 'assign', email: low(F.email), position: pid }).then(function(r){
+    if (!r || !r.ok) return r || j; var L = r.legacy || {};
+    return { ok: true, email: low(F.email), position: r.position, legacy: L, note: 'They could sign in already: that stays as it is, with their own password. Now they are on the Employees list too.',
+      person: { name: s(F.name), email: low(F.email), role: L.peopleRole, title: s(F.title) || r.position.title, phone: s(F.cell), payType: L.payType || F.pay, startDate: F.start, positionId: r.position.id } };
+  });
+}
+function sayP(m){ var t = D.createElement('div'); t.textContent = m; t.setAttribute('role', 'status'); t.setAttribute('data-gc-np-say', '1'); t.style.cssText = 'position:fixed;left:12px;right:12px;bottom:84px;margin:auto;max-width:460px;background:#1f2937;color:#fff;padding:12px 16px;border-radius:12px;z-index:100200;font:14px/1.4 Inter,Arial,sans-serif'; D.body.appendChild(t); ST.call(W, function(){ t.remove(); }, 7000); }
+/* ⚙ Admin → Employees → EDIT → another role: what they can open follows (the sign-in list kept the old position) */
+W._gcPersonRole = function(was, now){
+  try {
+    if (!was || !now || !s(now.role) || low(was.role) === low(now.role) || /^(admin|owner)/i.test(s(was.role)) || !low(now.email || was.email)) return;
+    var id = Object.keys(T.LEGACY).filter(function(k){ return low(T.LEGACY[k].peopleRole) === low(now.role); })[0] || (W.__GC_POSCORE__ ? W.__GC_POSCORE__.fromPeopleRole(now.role) : ''), L = T.LEGACY[id], em = low(now.email || was.email), nm = s(now.name || was.name);
+    if (!L || L.role === 'admin' || L.payroll || L.restricted) { sayP(nm + ' is ' + s(now.role) + ' on the list. Set what they can open in 🧩 Team & positions → 👥 People.'); return; }
+    now.positionId = id;
+    api('', { action: 'assign', email: em, position: id }).then(function(r){
+      if (r && r.ok) sayP('✓ ' + nm + ' now has the ' + s(r.position && r.position.title) + ' screens. They see them the next time they open the CRM.');
+      else if (r && r._status !== 404 && !/not on the Team access list/i.test(s(r.error))) sayP(nm + ' is ' + s(now.role) + ' on the list, but what they can open did not change: ' + s(r && r.error));
+    });
+  } catch (e) {}
+};
 /* the people-list record (the same way a hired candidate is added: _setUsers + the sync) */
 function peopleRec(p){
   if (!p || !p.email) return false;
-  var cur = arr(W._crm && W._crm.users), hit = cur.filter(function(u){ return u && low(u.email) === low(p.email); })[0];
+  var cur = arr(W._crm && W._crm.users), hit = cur.filter(function(u){ return u && (p.recId ? s(u.id) === s(p.recId) : low(u.email) === low(p.email)); })[0];
+  if (hit) { p = Object.assign({}, p, { payType: hit.payType || p.payType, phone: hit.phone || p.phone }); try { if (W._gcHasDeparted && W._gcHasDeparted(hit.name) && W._gcRehireEmployee) W._gcRehireEmployee(hit.name); } catch (e) {} }   /* patch NEWPERSON: pay and phone on file stay; back at work */
   var next;
-  if (hit) next = cur.map(function(u){ return u === hit ? Object.assign({}, u, { role: p.role, title: p.title, positionId: p.positionId, active: true, phone: u.phone || p.phone, payType: p.payType || u.payType, hireDate: u.hireDate || p.startDate }) : u; });
+  if (hit) next = cur.map(function(u){ return u === hit ? Object.assign({}, u, { departed: false, tombstoned: false }, stampP(u, { role: p.role, title: p.title, email: p.email }), { email: p.email }, { role: p.role, title: p.title, positionId: p.positionId, active: true, phone: u.phone || p.phone, payType: p.payType || u.payType, hireDate: u.hireDate || p.startDate }) : u; });
   else next = cur.concat([{ id: newId(), name: p.name, email: p.email, password: '', role: p.role, title: p.title, phone: p.phone, payType: p.payType, active: true, hireDate: p.startDate || today(), positionId: p.positionId, addedFrom: 'positions' }]);
-  try { if (W._setUsers) W._setUsers(function(c){ c = arr(c); var h2 = c.filter(function(u){ return u && low(u.email) === low(p.email); })[0]; var a = h2 ? c.map(function(u){ return u === h2 ? next.filter(function(x){ return low(x.email) === low(p.email); })[0] : u; }) : c.concat(next.filter(function(x){ return low(x.email) === low(p.email); })); if (W._crm) W._crm.users = a; return a; }); else if (W._crm) W._crm.users = next; } catch (e) {}
+  try { if (W._setUsers) W._setUsers(function(c){ c = arr(c); var h2 = c.filter(function(u){ return u && (hit ? s(u.id) === s(hit.id) : low(u.email) === low(p.email)); })[0]; var a = h2 ? c.map(function(u){ return u === h2 ? next.filter(function(x){ return low(x.email) === low(p.email); })[0] : u; }) : c.concat(next.filter(function(x){ return low(x.email) === low(p.email); })); if (W._crm) W._crm.users = a; return a; }); else if (W._crm) W._crm.users = next; } catch (e) {}
   try { if (W._gcApplySync) W._gcApplySync('users', (W._crm && W._crm.users) || next); } catch (e) {}
   return true;
 }
@@ -244,13 +298,20 @@ function onClick(e){
   var b = e.target.closest && e.target.closest('[data-a]'); if (!b || !S.box.contains(b)) return;
   var a = b.getAttribute('data-a');
   if (a === 'tab') { S.tab = b.getAttribute('data-t'); S.err = ''; if (S.tab === 'history') api('?action=history').then(function(j){ S.hist = arr(j && j.audit); paint(); }); paint(); return; }
+  if (a === 'payonly') { var og = OLDADD; OLDADD = null; sheetX(); if (og) og(); try { var top = D.querySelector('main'); if (top) top.scrollTop = 0; W.scrollTo(0, 0); } catch (e2) {} return; }   /* patch NEWPERSON */
+  if (a === 'copysign' && S.result) { var RS = S.result, tx = 'GrayCo CRM: https://crm.grayco-cs.com\nE-mail: ' + s(RS.email) + '\nFirst password: ' + s(RS.tempPassword) + '\nYou choose your own password when you sign in.';
+    var done = function(){ b.textContent = '✓ Copied'; }; try { W.navigator.clipboard.writeText(tx).then(done, function(){ b.textContent = 'Press and hold the password to copy it'; }); } catch (e3) { b.textContent = 'Press and hold the password to copy it'; } return; }
   if (a === 'again') { S.result = null; S.form = { name: '', email: '', cell: '', title: '', position: S.form.position, start: today(), pay: 'hourly', extras: [] }; paint(); return; }
+  if (a === 'twin') { var tw = b.getAttribute('data-id'); S.twin = null; S.twinOk = tw || 'other'; var ab = S.box.querySelector('[data-a="add"]'); if (ab) { paint(); ab = S.box.querySelector('[data-a="add"]'); if (ab) ab.click(); } return; }   /* patch NEWPERSON */
   if (a === 'add') {
     var F = S.form;
     if (!s(F.name)) { S.err = 'Type their name.'; paint(); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s(F.email))) { S.err = 'Type a valid work e-mail (it is their sign-in).'; paint(); return; }
+    if (!S.twinOk) { S.twin = sameName(F); if (S.twin) { S.err = ''; paint(); return; } }   /* patch NEWPERSON: typed in before with another e-mail */
+    var recId = S.twinOk && S.twinOk !== 'other' ? S.twinOk : ''; S.twinOk = '';
     S.sending = true; S.err = ''; paint();
-    api('', { action: 'add-person', name: F.name, email: low(F.email), cell: F.cell, title: F.title, position: F.position, startDate: F.start, pay: posById(F.position).tier === 'owner' ? 'owner' : F.pay, extras: { add: F.extras } }).then(function(j){
+    api('', { action: 'add-person', name: F.name, email: low(F.email), cell: F.cell, title: F.title, position: F.position, startDate: F.start, pay: posById(F.position).tier === 'owner' ? 'owner' : F.pay, extras: { add: F.extras } }).then(function(j){ return hasSignIn(j, F); }).then(function(j){   /* patch NEWPERSON */
+      if (j && j.person && recId) j.person.recId = recId;
       S.sending = false;
       if (j && j.ok) { S.result = j; peopleRec(j.person); load(); } else S.err = (j && j.error) || 'Not added.';
       paint();
