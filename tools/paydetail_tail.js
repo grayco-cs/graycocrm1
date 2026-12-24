@@ -131,6 +131,7 @@ function save(id, f){
   var r = findInv(id); if (!r) return Promise.resolve({ ok: false, error: 'That invoice is not loaded.' });
   if (typeof W._setInvoices !== 'function') return Promise.resolve({ ok: false, error: 'Invoices are not ready on this screen yet — try again in a moment.' });
   f = f || {};
+  if (isBill(r) && !isPaid(r) && !f.asked && W._gcPartPaid && W._gcPartPaid.look) return W._gcPartPaid.look(r.id, W._gcPartPaid(r).left).then(function(x){ return x.error ? { ok: false, error: x.error } : save(id, Object.assign({}, f, { asked: true })); });   /* patch BILLONCE */
   var A = amtOf(r), before = get(r), pays = arr(r.payments).map(clone), amt = r2(f.amount), date = s(f.date).slice(0, 10), mk = methodKey(f.method) || 'check';
   var add = !!f.add || before.paid <= 0.004;
   if (!(amt > 0)) return Promise.resolve({ ok: false, error: 'Enter the amount paid.' });
