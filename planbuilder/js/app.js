@@ -27,6 +27,7 @@ import { ask, tell } from './ask.js';
 import { FEATURES } from './features.js';
 import { installLayersUI } from './layersui.js';
 import { installEasy } from './pbeasy.js';   // patch PBEASY: start page, setup questions, photo → remodel, pop out 3D, walk-through
+import { installRoomUI } from './roomui.js';
 import { installAttic3D } from './attic3d.js';
 import { installAtticUI } from './atticui.js';   // patch ATTICPLAN: attic build-outs from a few questions
 import { installDesignPage } from './designpage-ui.js';   // patch ATTICPLAN: the customer's design page of any plan
@@ -86,6 +87,7 @@ const app = {
     installPlanSet(this);   // plan sets: sheets, layers, questions (after installEB: it wraps the estimate panel)
     installLayersUI(this);   // ▤ Layers (show / hide, opacity, X-ray) and 💲 Pricing by layer (layersui.js)
     if (!LOOK) { try { installDesignPage(this); installAtticUI(this); } catch (e) { console.warn('ATTICPLAN', e); } } else installAttic3D(this);   // patch ATTICPLAN
+    if (!LOOK) { try { installRoomUI(this); } catch (e) { console.warn('ROOMDESIGN', e); } }   // patch ROOMDESIGN (roomui.js)
     try { installEasy(this); } catch (e) { console.warn('PBEASY', e); }   // patch PBEASY (pbeasy.js)
     try { installTrades(this); } catch (e) { console.warn('PBTRADES', e); }   // patch PBTRADES (pbtrades.js)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }

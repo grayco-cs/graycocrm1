@@ -25,11 +25,11 @@ export function installDesignPage(app) {
   function sheet(id, title) { const old = document.getElementById(id); if (old) old.remove(); const o = document.createElement('div'); o.className = 'pbe-ov wide at-sheet'; o.id = id; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', title); o.innerHTML = `<div class="pbe-in"><div class="pbe-hd"><h3>${esc(title)}</h3><button type="button" class="pbe-x" data-x aria-label="Close">✕</button></div><div class="pbe-body"></div></div>`; o.addEventListener('keydown', e => { if (e.key === 'Escape') o.remove(); }); o.querySelector('[data-x]').onclick = () => o.remove(); document.body.append(o); return { o, body: o.querySelector('.pbe-body') }; }
 
   /* which job or lead is it for? */
-  X.pickJob = async then => {
+  X.pickJob = async (then, only) => {   /* only: just say which one, the open plan stays as it is */
     const { o, body } = sheet('dp-job', 'Which job or lead is this for?'); body.innerHTML = '<input type="search" placeholder="Search jobs and leads" aria-label="Search jobs and leads" style="width:100%;margin-top:14px"><div class="pbe-recent" data-jl style="margin-top:10px"><p class="pbe-note">Loading the CRM’s jobs…</p></div>';
     const q = body.querySelector('input'), box = body.querySelector('[data-jl]'); let L = []; try { L = await app.ebJobs(); } catch (e) { L = []; }
     const paint = () => { const t = q.value.toLowerCase(), l = L.filter(j => !t || (j.name + ' ' + j.client + ' ' + j.address).toLowerCase().includes(t)).slice(0, 30); box.innerHTML = l.length ? l.map(j => `<button type="button" data-job="${esc(j.id)}" data-k="${esc(j.kind)}">${esc(j.name)}<small>${esc([j.kind === 'lead' ? 'Lead' : 'Job', j.client, j.address].filter(Boolean).join(' · '))}</small></button>`).join('') : `<p class="pbe-note">${L.length ? 'Nothing found.' : 'The CRM’s jobs are not here. Open PlanBuilder from the CRM.'}</p>`; };
-    paint(); q.oninput = paint; q.focus(); box.onclick = e => { const b = e.target.closest('[data-job]'); if (!b) return; const j = L.find(x => String(x.id) === b.dataset.job && x.kind === b.dataset.k); if (!j) return; o.remove(); if (P().attic && P().name === 'Attic plan') P().name = 'Attic plan — ' + j.name; app.tieJob(j); if (then) then(j); };
+    paint(); q.oninput = paint; q.focus(); box.onclick = e => { const b = e.target.closest('[data-job]'); if (!b) return; const j = L.find(x => String(x.id) === b.dataset.job && x.kind === b.dataset.k); if (!j) return; o.remove(); if (only) { then(j); return; } if (P().attic && P().name === 'Attic plan') P().name = 'Attic plan — ' + j.name; app.tieJob(j); if (then) then(j); };
   };
 
   const slug = t => (t.replace(/[^A-Za-z0-9 ]+/g, '').trim().replace(/\s+/g, ' ') || 'Design').slice(0, 60);
@@ -53,6 +53,7 @@ export function installDesignPage(app) {
     const stale = P().designPage && P().designPage.text && P().designPage.base !== D.text;
     body.innerHTML = `<div class="dp-g"><div>
       <label><span>Title</span><input type="text" data-t maxlength="80" value="${esc((P().designPage || {}).title || D.title)}"></label>
+      ${(P().looks || []).length > 1 ? `<p class="pbe-note" style="margin:0 0 8px">The customer can flip between ${esc(P().looks.map(k => k.name).join(', '))}, as you saved them.</p>` : ''}
       <label style="margin-bottom:4px"><span>Description</span><textarea data-d maxlength="600">${esc((P().designPage || {}).text || D.text)}</textarea></label>
       <p class="at-warn" data-stale ${stale ? '' : 'hidden'} style="margin:0 0 6px">The plan changed after this was written. Check the words.</p>
       <button type="button" class="at-lnk" data-own ${(P().designPage || {}).text ? '' : 'hidden'}>Use the words from the plan</button>

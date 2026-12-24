@@ -113,7 +113,7 @@ export function installEasy(app) {
         <button type="button" class="pbe-c" data-go="recent"><span class="i">🕘</span><span><b>Open recent</b><small>Plans in this browser</small></span></button>
         <button type="button" class="pbe-c" data-go="pop3d" ${cur ? '' : 'disabled'}><span class="i">🧊</span><span><b>Pop out 3D</b><small>${cur ? 'See this plan in 3D and walk it' : 'Open or draw a plan first'}</small></span></button>
       </div></div>
-      <div class="pbe-sec"><button type="button" class="pbe-c" data-go="attic"><span class="i">🏠</span><span><b>Attic plan</b><small>A few questions make the attic, its rooms and the 3D</small></span></button></div>
+      <div class="pbe-sec"><button type="button" class="pbe-c" data-go="design"><span class="i">🏠</span><span><b>Design a room</b><small>Kitchen, bathroom, attic or any room, in 3D, with a page for the customer</small></span></button></div>
       <div class="pbe-sec" data-more-wrap><button type="button" class="pbe-lnk" data-go="more" aria-expanded="false">⋯ More tools</button><div data-more hidden></div></div>
       <div class="pbe-sec" data-recent hidden></div>
       <div class="pbe-sec" data-jobs hidden></div>
@@ -128,7 +128,7 @@ export function installEasy(app) {
     if (what === 'photo') { close('pbe-start'); openPhoto(); return; }
     if (what === 'draw') { close('pbe-start'); const p = fromTemplate('blank', app.catalog); p.name = 'New plan'; if (app.carryTie) app.carryTie(p); app.open(p, true); openSetup({ title: 'A few questions first', then: () => { app.setTool('wall'); app.toast('Draw the walls: click each corner. Type a length + Enter for exact walls.', 7000); } }); return; }
     if (what === 'pop3d') { close('pbe-start'); popOut3D(); return; }
-    if (what === 'attic') { close('pbe-start'); if (app.atticUI) app.atticUI.start(); return; }   // patch ATTICPLAN
+    if (what === 'design') { close('pbe-start'); if (app.rooms && app.rooms.openStart) app.rooms.openStart(); return; }   // patch ROOMDESIGN: kitchen, bath, attic, any room
     if (what === 'more') {
       const m = body.querySelector('[data-more]'); m.hidden = !m.hidden; btn.setAttribute('aria-expanded', String(!m.hidden));
       if (!m.hidden && !m.innerHTML) {

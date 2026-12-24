@@ -1089,7 +1089,7 @@ export class View3D {
   _liveRebuild() { if (this._lrT) return; this._lrT = setTimeout(() => { this._lrT = null; this.rebuild(); }, 70); }
   _pUp(e) {
     const d = this._drag; this._drag = null;
-    if (d) { this.controls.enabled = !this.walk; if (d.active) { this.app.commit('Moved in 3D'); return; } }
+    if (d) { this.controls.enabled = !this.walk; if (d.active) { if (d.kind === 'item' && this.app.rooms && this.app.rooms.moved3D) this.app.rooms.moved3D(d, d.obj.x - d.x0, d.obj.y - d.y0); this.app.commit('Moved in 3D'); return; } }
     if (!this._down || Math.hypot(e.clientX - this._down.x, e.clientY - this._down.y) >= 4) return;
     if (this._anim) return;
     if (this.walk) {   // click a floor to glide there
@@ -1118,13 +1118,14 @@ export class View3D {
       this.camera.position.set(c.x, this.walk.eye, c.y);
       this.controls.enabled = false;
       const el = this.renderer.domElement;
-      this._look = e => { if (e.buttons !== 1 || this._drag) return; this.walk.yaw -= e.movementX * 0.004; this.walk.pitch = Math.max(-1.2, Math.min(1.2, this.walk.pitch - e.movementY * 0.004)); };
+      this._look = e => { const q = this._lk; this._lk = { x: e.clientX, y: e.clientY }; if (e.buttons !== 1 || this._drag || !q) return; const s = (this.lookDir || 1) * 0.004; this.walk.yaw -= (e.clientX - q.x) * s; this.walk.pitch = Math.max(-1.2, Math.min(1.2, this.walk.pitch - (e.clientY - q.y) * s)); };   /* patch ROOMDESIGN: from where the finger is (movementX is empty on some phones) */
+      this._lk = null; this._lkDown = e => { this._lk = { x: e.clientX, y: e.clientY }; }; el.addEventListener('pointerdown', this._lkDown);
       el.addEventListener('pointermove', this._look);
       this.rebuild();
       this.app.onWalk && this.app.onWalk(true);
       this._walkStep();
     } else if (!on && this.walk) {
-      this.renderer.domElement.removeEventListener('pointermove', this._look);
+      this.renderer.domElement.removeEventListener('pointermove', this._look); this.renderer.domElement.removeEventListener('pointerdown', this._lkDown);
       this.walk = null; this.opts.ceilings = this._ceilBefore; this.roomLight.intensity = 0;
       this.controls.enabled = true; this.rebuild(); this.fit();
       this.app.onWalk && this.app.onWalk(false);
