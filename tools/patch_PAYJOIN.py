@@ -9,7 +9,7 @@ same invoice: the newer copy of the invoice, or the remembered "decision", repla
   - the sent / overdue sweep no longer gives an invoice a newer stamp than a person's edit (its own stamp + 1 ms)
   - each payment save keeps its own invoice, also when the next one is opened while it saves
   - the payment screen says when the payment reached everyone, or shows "Not sent yet" with Try again
-Changes index.html and tools/acctstick_tail.js (the block's source). A second run says "already patched"."""
+Changes index.html, tools/acctstick_tail.js and tools/paydetail_tail.js (the blocks' sources). A second run says "already patched"."""
 import os, sys
 here = os.path.dirname(os.path.abspath(__file__)); root = os.path.dirname(here)
 MARK = '__GC_PATCH_PAYJOIN__'
@@ -187,13 +187,18 @@ def pin(t):
     dl = swap(dl, "    _ci = invs.find(function(i){return i.id===_ci.id;}) || _ci;\n    renderPL();\n", "    if(_currentInv && _currentInv.id===_ci.id){ _currentInv = invs.find(function(i){return i.id===_ci.id;}) || _currentInv; renderPL(); }\n", 'pin')
     t = t[:a] + add + t[b:c] + dl + t[d:]
     return swap(t, "var _pjS = { id:'', t:0, state:'' };\n", "var _pjS = { id:'', t:0, state:'' }, _pjBusy = {};\n", 'pin')
+def paydetail(t):
+    """tools/paydetail_tail.js is the payment-details block word for word: written only when it differs"""
+    q = os.path.join(here, 'paydetail_tail.js'); i = t.index('>', t.index('<script id="gc-patch-paydetail">')) + 1; b = t[i:t.index('</script>', i)].strip('\n') + '\n'
+    if os.path.exists(q) and open(q, encoding='utf-8', newline='').read() != b: open(q, 'w', encoding='utf-8', newline='').write(b)
+
 def main():
     p = os.path.join(root, 'index.html'); t = open(p, encoding='utf-8', newline='').read(); q = os.path.join(here, 'acctstick_tail.js'); j = open(q, encoding='utf-8', newline='').read()
-    if MARK in t and MARK in j: print('already patched'); return
+    if MARK in t and MARK in j: paydetail(t); print('already patched'); return
     if MARK in t or MARK in j: sys.exit('PAYJOIN: only one of index.html / tools/acctstick_tail.js is patched')
     i = t.index('>', t.index('<script id="gc-patch-acctstick">')) + 1; e = t.index('</script>', i); block = t[i:e]; b2 = stick(block, 'decisions block')
     t = t[:i] + b2 + t[e:]; j2 = b2.strip('\n') + '\n'   # the copy had missed two later patches: it is the block again, word for word
     for a, b in INDEX: t = swap(t, a, b, 'index')
     t = pin(t)
-    open(p, 'w', encoding='utf-8', newline='').write(t); open(q, 'w', encoding='utf-8', newline='').write(j2); print('patched')
+    open(p, 'w', encoding='utf-8', newline='').write(t); open(q, 'w', encoding='utf-8', newline='').write(j2); paydetail(t); print('patched')
 main()
