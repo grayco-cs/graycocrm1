@@ -74,6 +74,44 @@ function cleanProspect(x, old){
   return o;
 }
 
+/* ── patch MAINTMONEY (24 Dec): WHO SEES WHAT, decided here on the server, by role, for every staff action of portal-plus.js ──
+     all    admins and the office: everything
+     pm     who may sell maintenance plans (capability maint.sell: PM, Senior PM, Insurance PM …), never an Assistant PM: only the plans of the jobs he
+            is the PM of, with their price; never another person's commission, nor the cost it could be worked out from
+     work   superintendent, Assistant PM, field, marketing, a role we do not know: the signed plans of the jobs they are on, without any money
+     out    turned off in the people list → 401 (turned off in gc_staff: portal-plus.js staff())
+   The roles come from positions-store.js / nomoney.js / jobpm.js; there is no list of roles here. */
+const NM = require('./nomoney.js'), JP = require('./jobpm.js'), PE = require('./people.js');
+const NOT_YOURS = 'Only the PM of this job, the office or an admin can do this.', NO_MONEY = 'Prices and plan contracts are for the PM of the job, the office and admins.';
+/* actions with money, a contract or outreach in them: never the work level. The office-only ones refuse further down, as before. */
+const SELL = ['quote', 'quote-many', 'prospect-save', 'outreach', 'portfolio-save', 'pamphlet-mail', 'pcr'];
+async function levelOf(who, data){
+  const e = low(who && who.email), mine = arr(data && data.users).filter(function(u){ return e && low(u.email) === e; });
+  if (!who || (mine.length && !mine.some(PE.isActive) && require('./staff-role.js').ownerEmails().indexOf(e) < 0)) return 'out';
+  if (who.admin || who.office) return 'all';
+  const row = who.row || { email: e, role: who.role || 'staff', active: true }, u = mine.find(PE.isActive) || {};
+  if (low(row.role) === 'marketing' || low(row.profile) === 'marketing' || row.mkt_active === true) return 'work';
+  if (NM.noMoney(who, data) || (!s(u.role) && NM.isNoMoneyRole(row.profile))) return 'work';
+  let pos = null; try { const PS = require('./positions-store.js'); pos = PS.positionOf(row, arr(data && data.users), await PS.load()); } catch (x) { pos = null; }
+  if (pos && s(pos.id)) return s(pos.id) !== 'apm' && Array.isArray(pos.caps) && pos.caps.indexOf('maint.sell') >= 0 ? 'pm' : 'work';
+  return JP.pmRole({ email: e, role: who.role, prof: row.profile }, arr(data && data.users)) && !/\bass(is|t)/i.test(s(u.role) + ' ' + s(u.title)) ? 'pm' : 'work';
+}
+function words(v){ return NM.scrub(M.plainIncludes(s(v))); }
+function keep(o, keys){ const r = {}; keys.forEach(function(k){ if (o && o[k] !== undefined) r[k] = o[k]; }); return r; }
+/* what the work needs: named fields only, so a new money field never slips in */
+function workContract(c){
+  const o = keep(c, ['id', 'pid', 'planId', 'planName', 'status', 'market', 'freq', 'visitsPerYear', 'tier', 'signedAt', 'signName', 'nextVisit', 'lastVisit', 'performer', 'sub', 'updatedAt']);
+  o.includes = words(c.includes); o.visits = arr(c.visits).map(function(v){ return Object.assign(keep(v, ['at', 'by', 'photos', 'kind']), { note: NM.scrub(v.note) }); });
+  o.addOns = arr(c.addOns).map(function(a){ return { id: s(a.id), name: s(a.name) }; });
+  if (c.handyman) o.handyman = keep(c.handyman, ['days', 'tasks', 'other', 'hours']);
+  return o;
+}
+function workVisit(v){ const o = keep(v, ['id', 'area', 'contractId', 'pid', 'planId', 'planName', 'kind', 'hours', 'tasks', 'tasksDone', 'property', 'customer', 'date', 'oncall', 'pm', 'sub', 'status', 'n', 'doneAt', 'doneBy']); if (v.note) o.note = NM.scrub(v.note); return o; }
+function workSettings(st){
+  const tiers = {}; Object.keys(st.tiers || {}).forEach(function(k){ tiers[k] = { name: s(st.tiers[k].name) }; });
+  return { plans: arr(st.plans).map(function(x){ return Object.assign(keep(x, ['id', 'name', 'freq', 'visits', 'market', 'on', 'kinds']), { includes: words(x.includes) }); }), tiers: tiers, addOns: [], products: [], unitPrices: [], templates: {}, handymanTasks: st.handymanTasks || [], areaDays: st.areaDays || {}, commercialFirst: st.commercialFirst === true, offerOn: [] };
+}
+
 function make(ctx){
   /* ctx: { core(), readAll(), listUpdate(key, fn), contractChange(id, fn), storePdf(buf, name), sel(), pmOf(d, p), carrierWords(p), scrub(t, w) } */
   const C = ctx.core;
@@ -98,9 +136,52 @@ function make(ctx){
     return u ? { name: s(u.name) || s(u.email), email: s(u.email) } : (okEmail(k) ? { name: k, email: k } : { name: s(nameOrEmail), email: '' });
   }
 
-  async function act(body, who){
-    const a = s(body.action), A = await ctx.readAll();
+  /* patch MAINTMONEY: this person's glasses → { level, own(pid), seller(contract), contract(c), list(contracts), settings(st), prospect(p) } */
+  async function scope(who, A){
+    const level = await levelOf(who, A.data), e = low(who && who.email), users = arr(A.data.users), u = users.find(function(x){ return low(x.email) === e && PE.isActive(x); }) || {}, name = low(u.name || (who && who.name)), memo = {};
+    function own(pid){
+      if (level === 'all') return true; if (level === 'out') return false; const k = s(pid); if (!k) return false; if (memo[k] !== undefined) return memo[k];
+      const p = ctx.findProject(A.data, k); if (!p) return (memo[k] = false);
+      const pm = ctx.pmOf(A.data, p), isPm = pm && s(pm.email) ? low(pm.email) === e : JP.assigned(who, p, users);
+      return (memo[k] = !!(isPm || (level === 'work' && (require('./x10.js').onJobTeam(p, e, name) || require('./fieldcall.js').onJob(p, name) || PE.apmsFor(users, p, pm).some(function(x){ return x.email === e; })))));
+    }
+    const me = function(v){ v = low(v); return !!v && (v === e || v === name); };
+    function seller(c){ return level === 'all' || !s(c.soldBy) || me(c.soldBy); }
+    function contract(c){ if (!c || level === 'all') return c; if (level === 'work') return workContract(c); if (seller(c)) return c; c = Object.assign({}, c); delete c.cost; delete c.subCost; return c; }
+    return { level: level, own: own, seller: seller, contract: contract,
+      list: function(l){ return level === 'all' ? l : l.filter(function(c){ return own(c.pid) && (level === 'pm' || c.status === 'signed'); }).map(contract); },
+      settings: function(st){ return level === 'all' || level === 'pm' ? st : workSettings(st); },
+      prospect: function(p){ return level === 'all' || (level === 'pm' && (me(p.assigned) || me(p.createdBy) || own(p.pid))); } };
+  }
+  /* may this person do this? null = yes, else the answer. Every staff action passes here first (portal-plus.js staffAct too). */
+  function gate(body, S, A){
+    if (S.level === 'out') return { status: 401, out: { ok: false, error: 'This sign-in is turned off. Ask the office.' } };
+    if (S.level === 'all') return null;
+    const no = function(e){ return { status: 403, out: { ok: false, error: e } }; }, a = s(body.action);
+    if (S.level === 'work' && (SELL.indexOf(a) >= 0 || (a === 'update' && body.cancel) || (a === 'visit-post' && arr(body.repairs).length))) return no(a === 'visit-post' ? 'Write what you found in the update; the PM or the office puts the price on a repair.' : NO_MONEY);
+    if (a === 'tab' || a === 'list' || a === 'portfolio-save') return null;   /* filtered below */
+    const cids = [body.contractId].concat(Array.isArray(body.items) ? body.items.map(function(x){ return x && x.contractId; }) : []).map(s).filter(Boolean);
+    for (const id of cids) { const c = A.list.find(function(x){ return s(x.id) === id; }); if (c && !S.own(c.pid)) return no(NOT_YOURS); }
+    if (s(body.pid) && ctx.findProject(A.data, s(body.pid)) && !S.own(body.pid)) return no(NOT_YOURS);
+    return null;
+  }
+
+  async function act(body, who, SC, A0){
+    const a = s(body.action), A = A0 || await ctx.readAll(), Z = SC || await scope(who, A);
+    const stop = gate(body, Z, A); if (stop) return stop;
     const staffOk = !!(who.admin || who.office);
+    if (a === 'tab' && Z.level !== 'all') {
+      const X = await readExtra(), L = Z.list(A.list), work = Z.level === 'work', byPid = function(x){ return Z.own(x.pid); }, comm = {}, area = {}, props = {}, gold = {};
+      L.forEach(function(c){ const p = ctx.findProject(A.data, c.pid) || {}; area[s(c.pid)] = M.areaOf(p.address || p.jobAddress);
+        if (!work && Z.seller(c) && (c.status === 'signed' || c.status === 'quoted')) comm[c.id] = M.commission(c);
+        if (!work && c.status === 'signed' && M.tierOf(c) === 'gold') gold[s(c.pid)] = { pid: s(c.pid), name: s(p.client || p.name), since: s(c.signedAt) }; });
+      Object.keys(X.props).forEach(function(k){ if (Z.own(k)) props[k] = work ? keep(X.props[k], ['emready']) : X.props[k]; });
+      const D = require('./maint-docs.js');
+      return { status: 200, out: { ok: true, see: work ? 'work' : 'own', ledger: work ? [] : [].concat.apply([], A.list.filter(function(c){ return byPid(c) && Z.seller(c); }).map(M.commissionLines)), routeAreas: M.ROUTE.map(function(r){ return r[0]; }), commission: comm, area: area, contracts: L, settings: Z.settings(A.settings),
+        prospects: X.prospects.filter(Z.prospect), props: props, stages: STAGES, visits: X.visits.filter(byPid).map(function(v){ return work ? workVisit(v) : v; }),
+        portfolios: work ? [] : X.portfolios.filter(function(p){ return (Array.isArray(p.pids) ? p.pids : []).some(Z.own) || low(p.createdBy) === low(who.email); }).map(function(p){ return Object.assign({}, p, { pids: (Array.isArray(p.pids) ? p.pids : []).filter(Z.own) }); }),
+        priority: M.priorityList(A.list, A.data.projects, A.settings).filter(byPid), goldEntries: Object.keys(gold).map(function(k){ return gold[k]; }), letters: work ? {} : D.lettersOf(A.settings.letters), audiences: work ? [] : Object.keys(D.AUD) } };
+    }
     if (a === 'tab') {
       const X = await readExtra();
       const gold = {}; A.list.forEach(function(c){ if (c.status === 'signed' && M.tierOf(c) === 'gold') { const p = ctx.findProject(A.data, c.pid) || {}; gold[s(c.pid)] = { pid: s(c.pid), name: s(p.client || p.name), since: s(c.signedAt) }; } });
@@ -140,6 +221,9 @@ function make(ctx){
     if (a === 'prospect-save') {
       const x = body.prospect && typeof body.prospect === 'object' ? body.prospect : null; if (!x) return { status: 400, out: { ok: false, error: 'Nothing to save.' } };
       if (!s(x.id) && !s(x.company) && !s(x.contact)) return { status: 400, out: { ok: false, error: 'Add a company or a contact name.' } };
+      if (Z.level !== 'all') { const L = (await readExtra()).prospects, ph = function(v){ return s(v).replace(/\D/g, '').slice(-10); }, cur = s(x.id) ? L.find(function(p){ return s(p.id) === s(x.id); }) : null;   /* patch MAINTMONEY */
+        if (cur && !Z.prospect(cur)) return { status: 403, out: { ok: false, error: 'This prospect is with somebody else. Ask the office.' } };
+        if (!cur && !s(x.id) && L.some(function(p){ return !Z.prospect(p) && ((s(x.email) && low(p.email) === low(x.email)) || (ph(x.phone).length === 10 && ph(p.phone) === ph(x.phone))); })) return { status: 409, out: { ok: false, error: 'This contact is already on the prospect list with somebody else. Ask the office.' } }; }
       const id = s(x.id) || rid('mp_'), at = nowIso(); let rec = null;
       const r = await ctx.listUpdate(PROS_KEY, function(l){
         const i = l.findIndex(function(p){ return s(p.id) === id; });
@@ -157,6 +241,7 @@ function make(ctx){
     }
     if (a === 'outreach') {
       const X = await readExtra(); let pr = s(body.prospectId) ? X.prospects.find(function(p){ return s(p.id) === s(body.prospectId); }) : null;
+      if (pr && !Z.prospect(pr)) return { status: 403, out: { ok: false, error: 'This prospect is with somebody else. Ask the office.' } };   /* patch MAINTMONEY */
       const p = s(body.pid) ? ctx.findProject(A.data, s(body.pid)) : null;
       const to = s(body.to) || (pr ? pr.email : '') || (p ? s(p.clientEmail || p.customerEmail || p.email) : '');
       if (!okEmail(to)) return { status: 400, out: { ok: false, error: 'No e-mail address for this contact — add one first (texts are not used: e-mail only).' } };
@@ -236,7 +321,7 @@ function make(ctx){
           return { list: l };
         });
       }
-      return { status: 200, out: { ok: true, postId: postId, repairId: repairId, contract: r.c } };
+      return { status: 200, out: { ok: true, postId: postId, repairId: repairId, contract: Z.contract(r.c) } };
     }
     if (a === 'snow-event') {
       if (!staffOk) return { status: 403, out: { ok: false, error: 'An admin or the office starts a snow event.' } };
@@ -282,13 +367,20 @@ function make(ctx){
     }
     if (a === 'portfolio-save') {
       const x = body.portfolio && typeof body.portfolio === 'object' ? body.portfolio : {}; if (!s(x.name)) return { status: 400, out: { ok: false, error: 'Name the property manager / company.' } };
-      const id = s(x.id) || rid('pf_'); let rec = null;
+      const id = s(x.id) || rid('pf_'); let rec = null; const mineP = function(k){ return Z.own(k); };
       const r = await ctx.listUpdate(PORT_KEY, function(l){ const i = l.findIndex(function(p){ return s(p.id) === id; }), old = i >= 0 ? l[i] : { id: id, createdAt: nowIso(), createdBy: who.email };
+        if (Z.level !== 'all') {   /* patch MAINTMONEY: a PM only puts his own jobs in or takes them out; a portfolio with other PMs' jobs keeps its name, e-mail and invoice setting */
+          const had = Array.isArray(old.pids) ? old.pids.map(s) : [], foreign = had.filter(function(k){ return !mineP(k); });
+          if (i >= 0 && !had.some(mineP) && low(old.createdBy) !== low(who.email)) return { list: null, result: 'not yours' };
+          x.pids = foreign.concat((Array.isArray(x.pids) ? x.pids.map(s) : had).filter(mineP));
+          if (foreign.length) ['name', 'contact', 'email', 'phone', 'combined'].forEach(function(k){ x[k] = old[k]; });
+        }
         rec = Object.assign({}, old, { name: clip(x.name, 120), contact: clip(x.contact, 120), email: okEmail(x.email) ? s(x.email) : s(old.email), phone: clip(x.phone, 40), combined: x.combined === true,
           pids: Array.isArray(x.pids) ? x.pids.map(s).filter(Boolean).slice(0, 200) : (Array.isArray(old.pids) ? old.pids : []), updatedAt: nowIso() });
         if (i >= 0) l[i] = rec; else l.push(rec); return { list: l }; });
-      if (r.ok && rec) for (const c of A.list.filter(function(c){ return rec.pids.indexOf(s(c.pid)) >= 0 && s(c.portfolioId) !== id && !/^(cancelled|declined)$/.test(s(c.status)); })) await ctx.contractChange(c.id, function(y){ y.portfolioId = id; });
-      return r.ok ? { status: 200, out: { ok: true, portfolio: rec } } : { status: 503, out: { ok: false, error: 'Could not save — try again.' } };
+      if (r.result === 'not yours') return { status: 403, out: { ok: false, error: NOT_YOURS } };
+      if (r.ok && rec) for (const c of A.list.filter(function(c){ return rec.pids.indexOf(s(c.pid)) >= 0 && s(c.portfolioId) !== id && Z.own(c.pid) && !/^(cancelled|declined)$/.test(s(c.status)); })) await ctx.contractChange(c.id, function(y){ y.portfolioId = id; });
+      return r.ok ? { status: 200, out: { ok: true, portfolio: Object.assign({}, rec, { pids: rec.pids.filter(mineP) }) } } : { status: 503, out: { ok: false, error: 'Could not save — try again.' } };
     }
     if (a === 'letter') {
       const pid = s(body.pid), p = ctx.findProject(A.data, pid); if (!p) return { status: 404, out: { ok: false, error: 'The job is not in the cloud yet.' } };
@@ -321,6 +413,6 @@ function make(ctx){
     }
     return null;
   }
-  return { act: act, scheduleFor: scheduleFor };
+  return { act: act, scope: scope, gate: gate, scheduleFor: scheduleFor };
 }
 module.exports = { make, STAGES, PROS_KEY, PROPS_KEY, VISITS_KEY, PORT_KEY, visitRows, cleanProspect };
