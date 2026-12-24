@@ -32,7 +32,7 @@ export function installHasJob(app) {
     off(); const at = document.getElementById('levels'); if (!at) return null; const c = document.createElement('div'); c.id = 'pj-card'; c.setAttribute('role', mode === 'form' ? 'group' : 'status'); c.setAttribute('aria-label', 'The job of this plan');
     c.innerHTML = html; at.parentNode.insertBefore(c, at); shown = { id: app.project.id, key: JSON.stringify(facts(app.project)), mode }; return c;
   }
-  const say = (t, ms, btn) => { const c = card('say', `<div class="pj-b line"><p style="flex:1 1 220px">${esc(t)}</p>${btn ? `<button type="button" class="btn" data-x>${esc(btn.label)}</button>` : ''}<button type="button" class="btn" data-ok>OK</button></div>`); if (!c) { app.toast(t, 7000); return; } c.querySelector('[data-ok]').onclick = off; if (btn) c.querySelector('[data-x]').onclick = btn.run; offT = setTimeout(off, ms); };
+  const say = (t, ms, btn) => { const c = card('say', `<div class="pj-b line"><p style="flex:1 1 220px">${esc(t)}</p>${btn ? `<button type="button" class="btn" data-x>${esc(btn.label)}</button>` : ''}<button type="button" class="btn" data-ok>OK</button></div>`); if (!c) { app.toast(t, 7000); return; } c.querySelector('[data-ok]').onclick = () => { off(); if (app.tieHold) { app.tieHold = null; app.ebSend(true); } };   /* OK: it is the right job */ if (btn) c.querySelector('[data-x]').onclick = btn.run; offT = setTimeout(off, ms); };
   const where = j => (j.kind === 'lead' ? 'the lead ' : '') + (j.name || 'the job');
 
   /* one sure job: on it by itself. The cloud waits a moment, so "Change" takes it off again with nothing left on that job */
