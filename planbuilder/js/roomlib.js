@@ -3,7 +3,8 @@
 // showers, toilets, vanities, faucets and pulls, sinks, appliances, lights, mirrors, tile sizes and layouts, more paint and shingle colors.
 // NO PRICE AND NO LABOR on anything here (priceNeeded / laborNeeded): prices come only from the Rate Book / Products.
 // Colors are screen approximations. A maker is named only with a color that maker is known to sell; everything else is described plainly.
-// rk = which piece the 3D draws (roomfix3d.js), v = which model of it. Pure data: no page, no 3D.
+// rk = which piece the 3D draws (roomfix3d.js), v = which model of it. Pure data: no page, no 3D. The rest of the list is in roomcat.js.
+import { ROOMCAT, DOORS2, LAYN } from './roomcat.js';
 
 const slug = s => String(s).toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const out = [];
@@ -17,7 +18,7 @@ export const PULLS = [['bar', 'Bar pull'], ['square', 'Square bar pull'], ['cup'
 /* what a cabinet box is */
 export const BOXES = { base: [['doors', 'Doors with a drawer'], ['drawers', 'Three drawers'], ['drawers4', 'Four drawers'], ['full', 'Full-height doors'], ['trash', 'Trash pull-out'], ['shelf', 'Open shelves'], ['wine', 'Wine rack']], up: [['doors', 'Doors'], ['glass', 'Glass doors'], ['shelf', 'Open shelves']] };
 /* how tile is laid */
-export const LAYS = [['brick', 'Brick (offset)'], ['stack', 'Straight stack'], ['vstack', 'Vertical stack'], ['vbrick', 'Vertical offset'], ['herring', 'Herringbone']];
+export const LAYS = Object.entries(LAYN);
 export const GLASS = [['frameless', 'Clear glass, no frame'], ['framed', 'Clear glass, framed'], ['frosted', 'Frosted glass'], ['grid', 'Clear glass with a grid']];
 export const DOORS = [['hinged', 'Hinged glass door'], ['slider', 'Sliding glass doors'], ['open', 'Walk-in, no door'], ['curtain', 'Curtain rod']];
 export const HEADS = [['rain', 'Rain head from the ceiling'], ['wall', 'Wall head'], ['both', 'Wall head and hand shower']];
@@ -103,4 +104,4 @@ O('rd-sconce', 'electrical', 'Wall light – glass and metal', '#b8935a', 0.45, 
 [['GAF', 'Timberline HDZ', 'gaf-hdz', [['Oyster Gray', '#8b8a86'], ['Fox Hollow Gray', '#6d6a66'], ['Birchwood', '#9a8d7a'], ['Copper Canyon', '#7f5139']]], ['Owens Corning', 'Duration', 'oc-duration', [['Colonial Slate', '#5f6467'], ['Harbor Blue', '#4f6070'], ['Chateau Green', '#4a5a4b'], ['Terra Cotta', '#8b5238']]], ['CertainTeed', 'Landmark', 'ct-landmark', [['Pewter', '#77797a'], ['Driftwood', '#7a6c5b'], ['Resawn Shake', '#80634a'], ['Cobblestone Gray', '#8f8f8b'], ['Hunter Green', '#3e4c40']]]].forEach(([brand, line, k, L]) => L.forEach(([cn, c]) => add(`rf-${k}-${slug(cn)}`, 'roofing', 'roof', `${brand} ${line} – ${cn}`, 'SQ', c, { brand, colorName: cn, material: 'Architectural shingle' })));
 [['light gray', '#a5a6a4'], ['blue gray', '#5c6873'], ['dark brown', '#46362c'], ['tan', '#a69377'], ['black', '#29292a'], ['red brown', '#6d4237']].forEach(([n, c]) => add(`rf-arch-plain-${slug(n)}`, 'roofing', 'roof', `Architectural shingle – ${n}`, 'SQ', c, { material: 'Architectural shingle' }));
 
-export const ROOMLIB = out;
+export const ROOMLIB = [...out, ...ROOMCAT];
