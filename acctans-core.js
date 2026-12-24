@@ -49,8 +49,6 @@ function why(r, c){
   if (ask.some(function(x){ return low(x.status) === 'rejected'; })) return 'not approved';
   var made = [r.createdAt, r.created].map(s).filter(function(x){ return /T\d/.test(x); }).map(Date.parse).filter(isFinite)[0];
   if (!ask.length && made && now - made < MADE_MS && now >= made - 6e5 && (!c.wanted || c.wanted(r))) return 'waiting for approval';
-  /* patch COSHOW: its change-order work was just marked done: the approval card is on its way */
-  var rel = Date.parse(s(r.coWaitReleasedAt)); if (!ask.length && isFinite(rel) && now - rel < MADE_MS && now >= rel - 6e5 && (!c.wanted || c.wanted(r))) return 'waiting for approval';
   return '';
 }
 /* patch COSHOW (12/24): a change-order invoice that had been sent, whose work is done, left on "waiting for approval" with no approval anywhere: the
