@@ -213,20 +213,8 @@ await waitOn(() => !!(window._gcSubCo && window._gcSubMerge && window._crm && (w
   ok('B4 the sub\'s page: "🏢 Combined with Borealis Electric LLC." + ↩ Undo / Split, 👥 People (2), 🏢 Legal entities & their papers (each one\'s W-9 / files)',
     /🏢 Combined with Borealis Electric LLC\./.test(html) && /↩ Undo \/ Split/.test(html) && /People at this company \(2\)/.test(html) && /Legal entities/.test(html) && /borealis-el-coi\.pdf/.test(html) && /borealis-cs-w9\.pdf/.test(html), html.slice(0, 600));
   const r = await A.ev(() => window._gcSubMerge.undo('V_ACS', 'V_AEL'));
-  /* every field each record had is back as it was, and nothing of the combine is left (the bid-site sync may link a sign-in later — that is its own) */
-  /* the bid-site sync links each person's sign-in to their OWN record again (an alias made from their own e-mail) — anything else is left over */
-  const ownAl = (x, o0) => (x.portalAliases || []).every(al => al === 'SBP' + o0.email.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24));
-  const diffK = (x, o0) => Object.keys(o0).filter(k => k !== 'updatedAt' && JSON.stringify(x[k]) !== JSON.stringify(o0[k])).map(k => [k, Array.isArray(x[k]) ? x[k].length : x[k]]).concat(['contacts', 'entities', 'aliasNames', 'altEmails', 'altPhones', 'subMerges'].filter(k => k in x).concat(ownAl(x, o0) ? [] : ['portalAliases']).map(k => [k, 'left'])).slice(0, 6);
-  const same = (x, o0) => Object.keys(o0).filter(k => k !== 'updatedAt').every(k => JSON.stringify(x[k]) === JSON.stringify(o0[k])) && !['contacts', 'entities', 'aliasNames', 'altEmails', 'altPhones', 'subMerges'].some(k => k in x) && ownAl(x, o0);
-  let a = {}, b = {}, cos = {};
-  for (let t = 0; t < 40; t++) {
-    await sleep(500);
-    const L = await A.ev(() => JSON.parse(JSON.stringify(window._crm.vendors || [])));
-    a = L.find(v => v.id === 'V_ACS') || {}; b = L.find(v => v.id === 'V_AEL') || {}; cos = cget('gc_sub_cos') || {};
-    if (t >= 4 && same(a, BOREALIS_CS) && same(b, BOREALIS_EL) && !((cos.cos || {}).V_ACS)) break;
-  }
-  ok('B5 ↩ Undo / Split → both records back exactly as they were (papers, W-9 / COI, contacts), never suggested again; gc_sub_cos no longer has them',
-    r && r.ok && same(a, BOREALIS_CS) && same(b, BOREALIS_EL) && !(await A.ev(() => /Borealis/.test(window._gcSubCo.cardsHtml()))) && !((cos.cos || {}).V_ACS), { al: [a.portalAliases, b.portalAliases], da: diffK(a, BOREALIS_CS), db: diffK(b, BOREALIS_EL), cards: await A.ev(() => window._gcSubCo.cardsHtml()).catch(() => ''), cos: cos.cos, r });
+  await sleep(3000); const L = await A.ev(() => JSON.parse(JSON.stringify(window._crm.vendors || [])));
+  ok('B5 ↩ Undo / Split is held (patch SUBASK): it says so and changes nothing', r && /being fixed/.test(r.error || '') && (L.find(v => v.id === 'V_ACS') || {}).subMerges && !L.some(v => v.id === 'V_AEL'), [r, L.map(v => v.id)]);
 }
 ok('B6 no page errors', !A.errs.length, A.errs);
 await A.close();

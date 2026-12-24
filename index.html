@@ -261389,6 +261389,7 @@ function keepSplit(mainId, dupId, entry, d0){   /* patch SUBCO: an older copy ca
 }
 function undo(mainId, dupId){
   if (!admin()) return Promise.resolve({ error: 'Only an owner / admin can undo a merge.' });
+  var held = 'Undo is being fixed. Nothing was changed.'; if (held) { toast(held, true); return Promise.resolve({ error: held }); }   /* patch SUBASK: it left the other company's jobs, invoices and sign-in behind */
   return loadStore().then(function(){
     var M = SM(), cur = crmList(), main = byId(cur, mainId), e = STORE.merges[s(dupId)];
     if (!M || !main) return { error: 'That sub is not on this computer.' };
@@ -261469,7 +261470,7 @@ function mergesHtml(w){
   }).join('');
 }
 function cardHtml(v){
-  return '<div class="gcsm-card" data-gcsm-card="' + esc(v.key) + '"><b>Possible duplicate</b> — <b>' + esc(nameOf(v.a)) + '</b> and <b>' + esc(nameOf(v.b)) + '</b> <span class="gcsm-m">(' + esc(v.why) + ')</span>'
+  return '<div class="gcsm-card" data-gcsm-card="' + esc(v.key) + '"><b>Same company?</b> <b>' + esc(nameOf(v.a)) + '</b> and <b>' + esc(nameOf(v.b)) + '</b> <span class="gcsm-m">(possible duplicate: ' + esc(v.why) + ')</span>'
     + '<div class="gcsm-m">Not merged on its own — it is not certain they are one company.</div>'
     + '<button type="button" class="gcsm-b" data-gcsm-merge="' + esc(s(v.a.id)) + '" data-gcsm-dup="' + esc(s(v.b.id)) + '">🔗 Merge</button><button type="button" class="gcsm-b n" data-gcsm-notsame="' + esc(s(v.a.id)) + '" data-gcsm-dup="' + esc(s(v.b.id)) + '">Not the same</button></div>';
 }
