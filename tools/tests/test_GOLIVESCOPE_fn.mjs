@@ -1,7 +1,7 @@
 // test_GOLIVESCOPE_fn.mjs [worktree] — patch GOLIVESCOPE (owner 12/16: "all data entry for our company that's on hold starts January 1
 // auto but all texts and emails that go out maybe we can try portal … and just keep it in portals"; "… customer emails and texts beside the
 // welcome text we can do a trial run as welcome text with portal and everything else do in portal or in person").
-// The go-live stays 2027-01-01 00:00 Central. It turns ON: staff / internal automations, everything to subs, customer portal publishing,
+// The go-live: 2027-01-04 09:00 Central (owner 12/24). It turns ON: staff / internal automations, everything to subs, customer portal publishing,
 // and for customers ONLY the 👋 welcome text with the portal link. Every other automatic customer e-mail / text is turned OFF.
 // Node only; everything mocked (Supabase REST = an in-memory gc_kv + gc_portal; Twilio / Resend recorded, never sent). Fake clock.
 // MADE-UP people, numbers and jobs; roles only. Usage: node tools/tests/test_GOLIVESCOPE_fn.mjs [worktree]
@@ -68,8 +68,8 @@ const iso = ms => new Date(ms).toISOString();
 
 (async () => {
   /* ═════ A. the go-live itself (state in a made-up gc_kv) ═════ */
-  console.log('A. the go-live switch list and the run at 2027-01-01 00:00 Central');
-  ok(G.DEFAULT_DATE === '2027-01-01' && G.midnightUtc(G.DEFAULT_DATE) === '2027-01-01T06:00:00.000Z' && P.ENDS_AT === Date.parse('2027-01-01T06:00:00Z'), 'the date stays Jan 1, 2027 12:00 AM Central (go-live and the end of data-entry mode)');
+  console.log('A. the go-live switch list and the run at 2027-01-04 09:00 Central');
+  ok(G.DEFAULT_DATE === '2027-01-04' && G.startMs() === Date.parse('2027-01-04T15:00:00Z') && P.ENDS_AT === G.startMs(), 'one moment: January 4, 2027, 9:00 AM Central (go-live and the end of data-entry mode)');
   ok(G.SWITCH_CUST.join() === 'customer_welcome,portal_gate_queue,ctext_sign7,ctext_invoice,ctext_due,thank_you_queue', 'customers: ONLY the welcome + portal publishing + the main-5 texts (CUSTTEXT3, owner 12/17) switch on', G.SWITCH_CUST);
   ok(G.SWITCH.join() === G.SWITCH_CUST.join(), 'JANQUIET (owner 12/22): only the customer list switches on; staff and sub automations stay as they are set', G.SWITCH);
   ok(A.LIST.filter(a => a.group === 'cust' && G.SWITCH.includes(a.key)).map(a => a.key).sort().join() === 'ctext_due,ctext_invoice,ctext_sign7,customer_welcome,portal_gate_queue,thank_you_queue', 'no other customer automation is in the ON list');
@@ -88,22 +88,22 @@ const iso = ms => new Date(ms).toISOString();
   G._D.announce = async rec => { ANN.push(rec); return true; };
   G.resetCutoff();
 
-  T = CT('2026-12-31 00:10'); await G.tick();
+  T = CT('2027-01-03 09:10'); await G.tick();
   const an = ANN[0] || {};
-  ok(ANN.length === 1 && /ONLY the 👋 welcome text/.test(an.text) && /Every other automatic customer e-mail or text stays OFF/.test(an.text), 'Dec 31: the staff announcement says exactly what turns on and what stays off', an.text);
-  ok(GK.get(P.KEY).on === true && !(GK.get('gc_golive').golive || {}).state, 'Dec 31: nothing switched yet, data-entry mode still on');
-  ok(G.trialBlocks('appt', CT('2026-12-31 23:59')) === false, 'before go-live the trial rule is not in play (data-entry mode holds everything)');
+  ok(ANN.length === 1 && /ONLY the 👋 welcome text/.test(an.text) && /Every other automatic customer e-mail or text stays OFF/.test(an.text), 'January 3: the staff announcement says exactly what turns on and what stays off', an.text);
+  ok(GK.get(P.KEY).on === true && !(GK.get('gc_golive').golive || {}).state, 'January 3: nothing switched yet, data-entry mode still on');
+  ok(G.trialBlocks('appt', CT('2027-01-04 08:59')) === false, 'before go-live the trial rule is not in play (data-entry mode holds everything)');
 
-  T = CT('2027-01-01 00:05'); await G.tick();
+  T = CT('2027-01-04 09:05'); await G.tick();
   const row = GK.get(A.KEY), gst = GK.get('gc_golive');
-  ok((gst.golive || {}).state === 'done' && GK.get(P.KEY).on === false, 'Jan 1 12:05 AM: go-live ran, data-entry mode OFF', gst.golive);
-  ok(A.valueOf(row, 'daily_plan') === false, 'Jan 1: a staff automation an admin turned off stays off');
-  ok(row.sub_doc_expiry === false, 'Jan 1: a sub automation an admin turned off stays off');
-  ok(A.valueOf(row, 'portal_gate_queue') === true, 'Jan 1: customer portal publishing is ON (it had been turned off)');
-  ok(A.valueOf(row, 'customer_welcome') === true, 'Jan 1: the customer welcome is ON');
-  ok(G.SWITCH_OFF.every(k => A.valueOf(row, k) === false) && row.estimate_followups === false && row.lead_good_text === true, 'Jan 1: every other customer e-mail / text is OFF (also ones someone had turned on); the lead intake texts stay as they are (owner 12/16)');
+  ok((gst.golive || {}).state === 'done' && GK.get(P.KEY).on === false, 'January 4, 9:05 AM: go-live ran, data-entry mode OFF', gst.golive);
+  ok(A.valueOf(row, 'daily_plan') === false, 'January 4: a staff automation an admin turned off stays off');
+  ok(row.sub_doc_expiry === false, 'January 4: a sub automation an admin turned off stays off');
+  ok(A.valueOf(row, 'portal_gate_queue') === true, 'January 4: customer portal publishing is ON (it had been turned off)');
+  ok(A.valueOf(row, 'customer_welcome') === true, 'January 4: the customer welcome is ON');
+  ok(G.SWITCH_OFF.every(k => A.valueOf(row, k) === false) && row.estimate_followups === false && row.lead_good_text === true, 'January 4: every other customer e-mail / text is OFF (also ones someone had turned on); the lead intake texts stay as they are (owner 12/16)');
   ok(row.call_recording === false && A.valueOf(row, 'bid_result_emails') === false && A.valueOf(row, 'adjuster_followups') === false, 'the ones the owner decides himself stay as they were');
-  ok((P.autoEnded(GK.get(P.KEY)) === false) && P.autoEnded({ on: true, at: '2026-11-02T15:00:00.000Z' }, CT('2027-01-01 00:05')) === true, 'data-entry mode also ends by its own date rule on Jan 1 (a sub e-mail is no longer held)');
+  ok((P.autoEnded(GK.get(P.KEY)) === false) && P.autoEnded({ on: true, at: '2026-11-02T15:00:00.000Z' }, CT('2027-01-04 09:05')) === true, 'data-entry mode also ends by its own date rule on January 4 (a sub e-mail is no longer held)');
   const v = await G.view();
   ok(v.keys.find(k => k.key === 'customer_welcome').group === 'customer' && /ONLY the welcome text/.test(v.keys.find(k => k.key === 'customer_welcome').desc) && !v.keys.some(k => k.group !== 'customer'), 'Admin → ⚡ Automations → Go-live: the list holds only customer items and the welcome says "trial"');
   ok(v.steps.some(x => /ONLY the 👋 welcome text/.test(x) && /every other automatic customer e-mail or text/.test(x)) && v.off.some(k => k.key === 'appt_confirmations'), 'the Go-live steps say exactly what turns on and what stays off', v.steps);
@@ -118,14 +118,14 @@ const iso = ms => new Date(ms).toISOString();
   let schedule = [];
   const save = () => { setKv('projects', projects); setKv('customers', customers); setKv('leads', []); setKv('schedule', schedule); };
   setKv('users', USERS); setKv('gc_sms_state', { optout: {} }); setKv('gc_job_messages', []); setKv('gc_automations', row);
-  setKv('gc_automation_pause', { on: false, at: '2027-01-01T06:05:00.000Z', by: 'go-live' });
+  setKv('gc_automation_pause', { on: false, at: '2027-01-04T15:05:00.000Z', by: 'go-live' });
   const run = async () => { save(); P.reset(); return W.tick({}); };
   const store = () => getKv('gc_welcome') || {};
   const smsTo = d => SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith(d));
   const mailTo = e => MAIL.filter(x => (x.to || []).indexOf(e) >= 0);
   const cards = () => (getKv('gc_approval_queue') || []).filter(x => x && typeof x === 'object');
 
-  T = CT('2027-01-01 00:10'); await run();   /* the first run arms (what is already in the CRM counts as known) */
+  T = CT('2027-01-04 09:10'); await run();   /* the first run arms (what is already in the CRM counts as known) */
   T = CT('2027-01-05 10:00');
   customers.push({ id: 'C-1', name: 'Cara Samplenew', type: 'homeowner', phone: '9015557301', email: 'cara@example.com', created: '2027-01-05', createdAt: iso(T) });
   projects.push({ id: 'P-1', name: 'Samplenew Kitchen', client: 'Cara Samplenew', customerId: 'C-1', clientPhone: '9015557301', clientEmail: 'cara@example.com', address: '9 Oak St', status: 'bidding', pm: 'Pat Sample', createdAt: iso(T) });
