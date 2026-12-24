@@ -234739,11 +234739,13 @@ function fold(){
     if (have && (have.status === v.status || v.status !== 'sent')) return;
     var row = { id: s(v.id), ref: s(v.ref), sha256: s(v.sha256), size: v.size || 0, version: +v.version || 0, status: s(v.status), sentAt: s(v.sentAt), heldAt: s(v.heldAt), releaseAt: s(v.releaseAt),
       sentTo: s(v.sentTo), sentBy: s(v.sentBy), via: s(v.via), name: s(v.name), portalAt: s(v.portalAt) };
+    var share = row.status === 'sent' && /^crm-(email|text)$/.test(row.via);   /* patch ESTSENTSHARE */
+    if (v.paper && s(v.paper.contentSig)) row.contentSig = s(v.paper.contentSig);
     setEst(e.id, function(x){ var l = arr(x.sentPdfs).filter(function(y){ return !(s(y.id) === row.id || (y.sha256 && y.sha256 === row.sha256)); }).concat([Object.assign({}, have || {}, row)]);
       l.sort(function(a, b){ return (+a.version || 0) - (+b.version || 0); }); var cur = l[l.length - 1];
-      return { sentPdfs: l, sentPdf: summary(cur), status: /^(won|signed|accepted|approved|lost|declined)/i.test(s(x.status)) ? x.status : 'Sent', sentDate: s(cur.sentAt || cur.heldAt).slice(0, 10) || x.sentDate }; });
+      return Object.assign({ sentPdfs: l, sentPdf: summary(cur), status: /^(won|signed|accepted|approved|lost|declined)/i.test(s(x.status)) ? x.status : 'Sent', sentDate: s(cur.sentAt || cur.heldAt).slice(0, 10) || x.sentDate }, share ? { portalShare: true, sentTo: row.sentTo || x.sentTo, sentMethod: row.via } : {}); });
     var p = proj(v.pid || e.pid);
-    if (p) fileDoc(e, p, row, v.via === 'portal');
+    if (p) fileDoc(e, p, row, v.via === 'portal' || share);
     touched++;
   });
   if (touched) note('folded ' + touched + ' send record(s) into the estimates');
@@ -235480,7 +235482,7 @@ function send(estId, o, msg){
     msg('Sending from ' + (s(o.fromEmail) || myEmail()) + '…');
     var html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14202E;white-space:pre-wrap">' + esc(o.body) + '</div>';
     return call('send-email', { mode: 'estimate', estId: e.id, pid: p ? p.id : '', leadId: l ? l.id : '', to: o.to, cc: o.cc, subject: o.subject, html: html, fromName: meName(), customer: s(p && p.client), fromEmail: s(o.fromEmail), estimator: s(e.estimator || e.by),
-      pdf: { ref: f.ref, sha256: f.sha256, name: f.name } }).then(function(j){
+      paper: p ? paperFor(estById(estId) || e, p, f.ref, 'crm-email', csig) : null, pdf: { ref: f.ref, sha256: f.sha256, name: f.name } }).then(function(j){
       if (!j || !j.ok) { var er = new Error(j && j.blocked ? BLOCK : ('Not sent: ' + s(j && j.error || 'try again'))); er.block = !!(j && j.blocked); throw er; }
       if (j.paused) { var ep = new Error('Data-entry mode is on — nothing goes to customers, so it was not sent.'); throw ep; }
       mj = j; return j;
@@ -235490,7 +235492,7 @@ function send(estId, o, msg){
     if (!wantText) return null;
     if (!p) { var er1 = new Error('A text needs the job — not texted.'); throw er1; }
     msg('Texting the PDF and the portal link…');
-    return call('texts?estsend=1', { estId: e.id, pid: p.id, leadId: l ? l.id : '', to: ph, text: s(o.text), auto: o.auto === true, pdf: { ref: file.ref, sha256: file.sha256, name: file.name } }).then(function(j){
+    return call('texts?estsend=1', { estId: e.id, pid: p.id, leadId: l ? l.id : '', to: ph, text: s(o.text), auto: o.auto === true, paper: p ? paperFor(estById(estId) || e, p, file.ref, 'crm-text', csig) : null, pdf: { ref: file.ref, sha256: file.sha256, name: file.name } }).then(function(j){
       if (j && j.ok) { tj = j; return j; }
       if (mj) { tj = { ok: false, error: s(j && j.error) || 'not texted' }; return tj; }   /* the e-mail went: say the text did not */
       var er = new Error(j && j.blocked ? BLOCK : (j && j.paused ? 'Data-entry mode is on — the text was not sent.' : 'Not texted: ' + s(j && j.error || 'try again'))); er.block = !!(j && j.blocked); throw er;
@@ -235535,9 +235537,12 @@ function afterSent(e, p, l, row, o, line){
 }
 /* the same file into the customer portal: the estimate + its document are portal papers; the "Put in the customer portal"
    approval (PORTALGATE) decides when it shows, and the portal's e-sign paper points at the same file (no second e-mail) */
+function paperFor(e, p, ref, via, sig){   /* patch ESTSENTSHARE: title and amount of the paper she signs, for the server and for the page's own request */
+  return { title: ('Estimate' + (s(e.num) ? ' #' + s(e.num) : '') + ' — ' + scrub(s(e.name || p.name), wordsFor(e, p))).slice(0, 120), amount: (isUploadPdf(e) && s(ref) === s(e.sourceRef)) || /upload/i.test(s(via)) ? null : (num(e.totalCharge) || null), contentSig: s(sig) };
+}
 function portalPublish(e, p, row, docId){
-  var title = 'Estimate' + (s(e.num) ? ' #' + s(e.num) : '') + ' — ' + scrub(s(e.name || p.name), wordsFor(e, p));
-  return call('portal-sign', { action: 'request', projectId: String(p.id), kind: 'estimate', refId: s(e.id), title: title.slice(0, 120), amount: (isUploadPdf(e) && s(row.ref) === s(e.sourceRef)) || /upload/i.test(s(row.via)) ? null : (num(e.totalCharge) || null), lines: [], docRef: row.ref,   /* patch CUSTPORTAL: an uploaded PDF carries its own numbers */ docName: row.name, mailed: true, again: true,
+  var pp = paperFor(e, p, row.ref, row.via), title = pp.title;
+  return call('portal-sign', { action: 'request', projectId: String(p.id), kind: 'estimate', refId: s(e.id), title: title.slice(0, 120), amount: pp.amount, lines: [], docRef: row.ref,   /* patch CUSTPORTAL: an uploaded PDF carries its own numbers */ docName: row.name, mailed: true, again: true,
       sentAt: s(row.sentAt || row.releaseAt) || nowIso(), sentVia: s(row.method || row.via) })
     .then(function(j){ return call('portal', { action: 'gate', op: 'scan', projectId: String(p.id) }).then(function(){ return j; }, function(){ return j; }); });
 }

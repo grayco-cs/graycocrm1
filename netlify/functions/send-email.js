@@ -428,7 +428,8 @@ async function sendEstimate(body, who, key, headers){
   try {
     rec = await EP().record(portalCore(), { id: sentId, estId: estId, pid: String(body.pid || '').slice(0, 80), leadId: String(body.leadId || '').slice(0, 80), name: fname, ref: ref, sha256: got.sha256, size: got.size,
       status: held ? 'held' : (paused ? 'paused' : 'sent'), sentAt: held || paused ? '' : nowIso, heldAt: held ? nowIso : '', releaseAt: held ? String(held.releaseAt || '') : '',
-      sentTo: to.join(', '), cc: cc.join(', '), sentBy: name, sentByEmail: me, via: 'crm-email', resendId: data && data.id || '' });
+      sentTo: to.join(', '), cc: cc.join(', '), sentBy: name, sentByEmail: me, via: 'crm-email', resendId: data && data.id || '', paper: EP().paperOf(body) });
+    if (!held && !paused && data && data.id) await EP().toPortal(portalCore(), rec, { name: name, email: me });   /* patch ESTSENTSHARE */
   } catch (e) { rec = null; }
   const entry = { id: 'em_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: nowIso, kind: 'estimate',
     by: name, from: me, to: to, cc: cc, subject: subject, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300),
