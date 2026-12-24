@@ -49,6 +49,17 @@ reset([inv('1003', { pid: 'J3' })]); r = await D.run({ now: CT('2027-02-05 08:00
 REACH.J1 = { email: '', phone: '9015550101' }; reset([inv('1004')]); await D.run({ now: CT('2027-02-05 08:00') }); ok(cards()[0].channel === 'sms' && cards()[0].to === '9015550101' && !cards()[0].attachments.length, 'only a cell → a text card', cards()[0]);
 PAUSED = true; reset([inv('1005')]); r = await D.run({ now: CT('2027-02-05 08:00') }); ok(r.dataEntryMode && !cards().length, 'data-entry mode → nothing'); PAUSED = false;
 
+console.log('B2. a recorded payment that is not on the invoice (Data check): no reminder until it is settled');
+{ const IH = require(path.join(FN, '_lib/invhold.js')), AR = require(path.join(FN, '_lib/auto-ar.js')); let LEDGER = { 1006: [{ id: 'PAY-1', amount: 5000, date: '2027-01-20', method: 'Check' }] }, broken = false;
+  core.kvRead = async () => { if (broken) throw new Error('down'); return { invoicePayments: LEDGER }; }; REACH.J1 = { email: 'pat@example.test', phone: '9015550101' };
+  const go = async () => { IH._payReset(); return D.run({ now: CT('2027-02-05 08:00') }); };
+  reset([inv('1006')]); r = await go(); ok(!cards().length && r.payWaiting === 1 && !Object.keys(TODO).length, 'the lost payment is known → no card, no call', { r, c: cards() });
+  IH._payReset(); let a = await AR.run({ now: CT('2027-02-20 08:00') }); ok(!cards().length && a.payWaiting === 1, 'the 7 / 15 / 30-day reminders: none either', a);
+  DATA.invs[0].payments = LEDGER[1006]; DATA.invs[0].paid = 0; r = await go(); ok(cards().length === 1 && !r.payWaiting, 'put back on the invoice, and still open → reminders as always', r);
+  reset([inv('1006', { voidedPayments: [{ id: 'PAY-1', amount: 5000, status: 'void', voidedAt: '2027-01-21T15:00:00.000Z' }] })]); r = await go(); ok(cards().length === 1, 'taken off on purpose → it does not hold the reminder', r);
+  reset([inv('1006', { payments: [{ id: 'PAY-9', amount: 5000, date: '2027-01-22', method: 'Check' }] })]); r = await go(); ok(cards().length === 1 && !r.payWaiting, 'the list has the same amount two days earlier under another id (perhaps typed twice) → the reminder goes on', r);
+  broken = true; reset([inv('1007')]); r = await go(); ok(!cards().length && r.payWaiting === 1, 'the payment list cannot be read → no reminder this time', r); delete core.kvRead; }
+
 console.log('C. offers and news: the app only');
 const N = require(path.join(FN, '_lib/appnews.js')), src = fs.readFileSync(path.join(FN, '_lib/appnews.js'), 'utf8') + fs.readFileSync(path.join(FN, 'app-news.js'), 'utf8');
 ok(!/resend|twilio|sendC\(|sendText|sendNews|queueApproval|smsalert/i.test(src), 'no text or e-mail sender in it');

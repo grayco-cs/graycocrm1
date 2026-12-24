@@ -225,9 +225,13 @@ function coWaitKey(k){
   } catch (e) { return false; }
 }
 function patchInv(id, f){ if (typeof W._setInvoices !== 'function') return false; W._setInvoices(function(l){ return arr(l).map(function(x){ return x && s(x.id) === s(id) ? f(Object.assign({}, x)) : x; }); }); return true; }
-function released(x){ var o = x; o.status = s(o.coWaitWas) || 'pending'; o.coWaitReleasedAt = new Date().toISOString(); delete o.coWait; delete o.coWaitWas; return o; }
+/* the wait is over: the status it had before. The cloud's waiting copy can come back after that with the status already right again (a person's
+   decision stays) but without coWaitWas: then it keeps the status it has; 'pending' hid a sent invoice from the customer (patch COWAIT, 12/24) */
+function released(x){ var o = x, st = s(o.status); o.status = s(o.coWaitWas) || (st && !/^draft$/i.test(st) ? st : 'pending'); o.coWaitReleasedAt = new Date().toISOString(); delete o.coWait; delete o.coWaitWas; return o; }
 /* "✅ CO work done" — on a card (key) or a change order (co:<id>): the CO is marked done, its invoice comes out of draft and gets its
    normal e-mail approval card (nothing is sent: Approve & send is still a person's tap) */
+/* patch COWAIT: the tap is a person's save: newer than every waiting copy, so that copy can't come back */
+function newer(x, at){ var t = Date.parse(s(x.updatedAt)); x.updatedAt = isFinite(t) && t >= Date.parse(at) ? new Date(t + 1).toISOString() : at; return x; }
 function coDone(key){
   if (!canCoDone()) { toast('Only the PM, the office or an admin can mark change-order work done.'); return false; }
   var coId = '', invIds = [], m = /^co:(.+)$/.exec(s(key));
@@ -238,8 +242,8 @@ function coDone(key){
   if (coId && typeof W._gcSetCOs === 'function') { try { W._gcSetCOs(function(l){ return arr(l).map(function(x){ return x && s(x.id) === coId ? Object.assign({}, x, { workDone: mark, workDoneAt: at, workDoneBy: by }) : x; }); }); } catch (e) { warn(e); } }
   var crmL = crm(); if (coId) arr(crmL.changeOrders).forEach(function(x){ if (x && s(x.id) === coId) { x.workDone = mark; x.workDoneAt = at; x.workDoneBy = by; } });   /* the page reads it before the next save comes back */
   invIds.forEach(function(id){
-    patchInv(id, function(x){ x.coWorkDone = mark; return x.coWait ? released(x) : x; });
-    var iv = invById(id); if (iv) { iv.coWorkDone = mark; if (iv.coWait) released(iv); }
+    patchInv(id, function(x){ x.coWorkDone = mark; return newer(x.coWait ? released(x) : x, at); });
+    var iv = invById(id); if (iv) { iv.coWorkDone = mark; if (iv.coWait) released(iv); newer(iv, at); }
     W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'queue', kind: 'invoice', invoiceId: id }), cache: 'no-store' }).catch(function(){});   /* its normal e-mail approval card (waits for a person) */
   });
   toast('✅ CO work done' + (invIds.length ? ' — the invoice is out of draft and waits for Approve & send (nothing was sent).' : ' — marked on the change order.'));

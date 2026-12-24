@@ -3754,6 +3754,7 @@ async function runReminders(opts){
       if (!first && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < REMIND_EVERY) { report.skipped++; continue; }
       if (first && prev && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < DAY) { report.skipped++; continue; }   /* a try today already */
       if (!first) { try { if (await require('./_lib/invhold.js').held(data, inv, now.getTime())) { report.skipped++; continue; } } catch (e) {} }   /* patch ACCTANS */
+      if (!first && await require('./_lib/invhold.js').payWait(inv)) { report.skipped++; report.payWaiting = (report.payWaiting || 0) + 1; continue; }   /* patch PAYJOIN: a recorded payment waits on Data check */
       const view = await buildView(data, p, { keepInv: invId });
       const to = s(view.customer.email) || AM().firstTo(data, p, '');   /* patch APEMAILS */
       const okEmail = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to);
