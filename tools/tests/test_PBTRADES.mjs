@@ -177,6 +177,10 @@ try {
     ests = await p.evaluate(() => Object.values(window.__T.ests));
     ok(ests.length === 2 && (await p.evaluate(id => JSON.stringify(window.__T.ests[id]), d1.id)) === before && ests.find(e => e.id !== d1.id).pbTradesAll, 'a sent estimate is never touched: a new draft is made', ests.map(e => e.name + ':' + e.status));
     await shot(p, 'trades_sent_desktop');
+    // patch ONEEST: a person changed the estimate: PlanBuilder asks once, in the sheet, and "Keep it" sends nothing
+    await p.evaluate(() => { const M = window._gcPBMANUAL; window.__modes = []; window.__da = M.draftAll; M.draftAll = o => { window.__modes.push(o.mode); return Promise.resolve({ ok: false, ask: true, kept: o.mode === 'keep', name: 'Kitchen estimate' }); }; });
+    await fr.click('#pbt-sheet [data-send]'); await fr.waitForSelector('#pbt-sheet [data-ask]', { timeout: 20000 }); const askT = await fr.$eval('#pbt-sheet [data-msg]', e => e.innerText); await shot(p, 'trades_ask_desktop'); await fr.click('#pbt-sheet [data-estmode="keep"]'); await fr.waitForSelector('#pbt-sheet [data-kept]', { timeout: 20000 });
+    ok(/Update your estimate or keep it\?/.test(askT) && /Update it/.test(askT) && /Keep it/.test(askT) && (await p.evaluate(() => { const m = window.__modes.join(); window._gcPBMANUAL.draftAll = window.__da; return m; })) === ',keep', 'an estimate a person changed: asked once, Keep it sends nothing', askT);
     await p.evaluate(() => { window.__T.can = false; });
     await fr.click('#pbt-sheet [data-send]'); await sleep(600);
     ok(/admins, the office, estimators/.test(await fr.$eval('#pbt-sheet [data-msg]', e => e.textContent)), 'not an estimating role → nothing is sent (by role)');
