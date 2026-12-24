@@ -82,7 +82,7 @@ ok('the switch stays OFF by default (adjuster_followups)', require(FN('_lib/auto
 /* ═══ 3. claims@ mail filed on the claim by the server ═══ */
 const CF = require(FN('_lib/claimfile.js'));
 const mail = { id: 'IN-abc', status: 'matched', at: '2027-02-10T15:00:00.000Z', match: { claimId: 'CL1', conf: 0.98 }, from: { name: 'Adj', email: 'adj@carrier.test' }, subject: 'Claim D-200 update', text: 'Approved.',
-  files: [{ name: 'photo1.jpg', kind: 'photo', ref: 'sb:crm-files/a.jpg', type: 'image/jpeg', size: 10 }, { name: 'est.pdf', kind: 'xactimate', ref: 'sb:crm-files/b.pdf', type: 'application/pdf', size: 10 }, { name: 'letter.pdf', kind: 'letter', ref: 'sb:crm-files/c.pdf' }],
+  files: [{ name: 'photo1.jpg', kind: 'photo', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.jpg', type: 'image/jpeg', size: 10 }, { name: 'est.pdf', kind: 'xactimate', ref: 'sb:crm-files/' + 'b'.repeat(64) + '.pdf', type: 'application/pdf', size: 10 }, { name: 'letter.pdf', kind: 'letter', ref: 'sb:crm-files/' + 'c'.repeat(64) + '.pdf' }],
   facts: { approved_amount: 5000, payment_amount: 2500, check_number: '77', summary: 'Approved' } };
 const cl0 = [{ id: 'CL1', projectId: 'P1', updatedAt: '2027-01-01T00:00:00.000Z', notes: [], docs: [] }, { id: 'CL2', deleted: true }];
 const f1 = CF.fileMail(cl0, mail), c1 = f1.list[0];
@@ -98,14 +98,15 @@ ok('… a deleted claim / an unmatched mail is skipped', CF.fileMail(cl0, Object
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only';
   const rows = { gc_claims: { value: cl0, updated_at: '2027-01-01T00:00:00Z' } }; let puts = 0;
   const realFetch = global.fetch;
-  global.fetch = async (u, o) => { const url = new URL(u); const key = decodeURIComponent((url.searchParams.get('key') || '').replace(/^eq\./, ''));
+  const FILE = (await import('fs')).readFileSync(new URL('./fixtures/xactin/files/15_photo_report.pdf', import.meta.url));   /* patch XACTIN: the server opens the mail's files, so the storage answers */
+  global.fetch = async (u, o) => { const url = new URL(u); if (/\/storage\//.test(url.pathname)) return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => new Uint8Array(FILE).buffer }; const key = decodeURIComponent((url.searchParams.get('key') || '').replace(/^eq\./, ''));
     if (!o || !o.method || o.method === 'GET') { const r0 = rows[key]; return { ok: true, json: async () => r0 ? [{ value: r0.value, updated_at: r0.updated_at }] : [] }; }
     const b = JSON.parse(o.body), k = b.key || key, at = url.searchParams.get('updated_at'); if (at && at !== 'eq.' + (rows[k] || {}).updated_at) return { ok: true, status: 200, json: async () => [] };   /* patch CLAIMSMAIL: the write is a compare-and-set now */
     rows[k] = { value: b.value, updated_at: b.updated_at || new Date().toISOString() + (puts + 1) }; puts++; return { ok: true, status: 200, json: async () => [rows[k]] }; };
   const CI = require(FN('claim-inbox.js'));
-  const a = await CI._test.fileOnClaim(mail), b = await CI._test.fileOnClaim(mail);
+  const a = await CI._test.fileOnClaim(mail), first = puts, b = await CI._test.fileOnClaim(mail);
   global.fetch = realFetch;
-  ok('claim-inbox fileOnClaim writes gc_claims once and checks it (second call: already there)', a.ok && a.claimId === 'CL1' && b.ok && b.already && puts === 1 && rows.gc_claims.value[0].notes[0].id === 'N-IN-abc', { a, b, puts });
+  ok('claim-inbox fileOnClaim: the mail and what the file says are on the claim after the first call, the second call writes nothing', a.ok && a.claimId === 'CL1' && b.ok && b.already && first <= 2 && puts === first && rows.gc_claims.value[0].notes.length === new Set(rows.gc_claims.value[0].notes.map(n => n.id)).size && rows.gc_claims.value[0].notes[0].id === 'N-IN-abc', { a, b, puts });
 }
 
 /* ═══ 4. the patch: idempotent; page copy = server ═══ */

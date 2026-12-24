@@ -52,4 +52,4 @@ async function since(pid, iso){
   try { mail = await require('./comms.js').read(pid); } catch (e) { mail = []; }
   return inLists(d, pid, iso, mail);
 }
-module.exports = { since, inLists, centralMs };
+module.exports = { since, inLists, centralMs, custOf };   /* custOf: patch CLAIMMSGS */
