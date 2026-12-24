@@ -31,7 +31,8 @@ await t('re-sending with a changed product list updates the same pending paper (
   const r = (W.get('gc_sign_requests') || []).filter(x => String(x.id).startsWith(id));
   assert.strictEqual(r.length, 1); assert.deepStrictEqual(r[0].choices.map(c => c.id), ['quat_disinfectant', 'bleach_solution', 'ozone_generator']);
 });
-const SIGN = extra => Object.assign({ action: 'sign', id, name: 'Sample Customer', agree: true, esignConsent: { agree: true, version: 'v1', at: new Date().toISOString() }, strokes: [[[10, 10], [60, 40]]] }, extra);
+const V = ((await call('portal-sign', { action: 'view' }, L())).data.items.find(x => x.id === id) || {}).v;   /* patch ESTSIGN: the page sends back which version it showed */
+const SIGN = extra => Object.assign({ action: 'sign', id, v: extra && extra.id ? undefined : V, name: 'Sample Customer', agree: true, esignConsent: { agree: true, version: 'v1', at: new Date().toISOString() }, strokes: [[[10, 10], [60, 40]]] }, extra);
 await t('signing without an answer for every product is refused', async () => {
   const r = await call('portal-sign', SIGN({ picks: { quat_disinfectant: 'yes', bleach_solution: 'yes' } }), L());
   assert.strictEqual(r.status, 400); assert.ok(/every product/.test(r.data.error), r.data.error);
