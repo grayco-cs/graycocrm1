@@ -19,7 +19,7 @@
      Autodesk, geocoding / solar, Turnstile, staff web-push (web-push only ever goes to staff phones).
    FAIL CLOSED: when the flag cannot be read (no service key, Supabase down, bad answer) the CRM counts as PAUSED.
    The flag is read only when something is about to be sent, and cached 30 s per function instance.
-   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF at 2027-01-01 00:00 America/Chicago — a date rule read here,
+   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF on Monday 2027-01-04 at 9:00 AM America/Chicago (owner 12/24, was January 1) — a date rule read here,
    no timer: a flag turned on before that moment counts as OFF from that moment on (customer automations resume). Staff can
    turn it on again afterwards (a flag saved on / after the end date is obeyed as usual). */
 'use strict';
@@ -37,8 +37,8 @@ const ALLOW_WRITE_HOSTS = [
   /^localhost$/i, /^127\.0\.0\.1$/i
 ];
 let state = { at: 0, paused: null, why: '' };
-const ENDS_AT = Date.parse('2027-01-01T06:00:00Z');   /* = 2027-01-01 00:00 America/Chicago (CST, UTC-6) */
-const ENDS_LABEL = 'Jan 1';
+const ENDS_AT = Date.parse('2027-01-04T15:00:00Z');   /* = Monday 2027-01-04 09:00 America/Chicago (CST, UTC-6); golive.js starts at the same moment */
+const ENDS_LABEL = 'Jan 4';
 const _clock = { now: function(){ return Date.now(); } };
 /* a flag turned on before the end date, read at / after it → ended (the flag's own `at` is when it was last saved) */
 function autoEnded(v, now){
@@ -64,7 +64,7 @@ function apptWelcomePass(){
 }
 /* patch WELCOMEAPPR (owner 12/15: "Let the welcome to Grayco texts and customer portals send out but keep all other auto texts and emails
    until January 1 … as approvals to admin"): an ADMIN-APPROVED "👋 Welcome to GrayCo" or customer-portal invite card (portal.js aqSend marks
-   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the Jan 1 end date (from then
+   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the January 4 end date (from then
    on the normal rules apply), never when WELCOME_APPR_OFF=1. Everything after this guard still applies (STOP, 🔕, quiet hours 7 PM–7 AM). */
 function welcomeApprOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.WELCOME_APPR_OFF).trim()); }
 function welcomeApprPass(){
@@ -407,7 +407,7 @@ function install(){
 async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; if (c && (c.mail || c.twilio) && apptWelcomePass()) return false; if (c && (c.mail || c.twilio) && welcomeApprPass()) return false; return !!(c && await isPaused()); }
 
 /* patch WELCOMEAPPR item 4 (owner 12/15): portal.js runs an approved card's send inside trackSkips — a customer e-mail / text this guard
-   skipped (data-entry mode) is reported back, so the card is kept "✅ Approved — held until Jan 1 (data-entry mode)" (not "sent") and
+   skipped (data-entry mode) is reported back, so the card is kept "✅ Approved — held until January 4 (data-entry mode)" (not "sent") and
    goes when the pause ends (cust-release, quiet hours kept). Only the kinds are recorded — never an address or a phone number. */
 const skipAls = new (require('async_hooks').AsyncLocalStorage)();
 async function trackSkips(fn){ const box = { skipped: [] }; const result = await skipAls.run(box, fn); return { result: result, skipped: box.skipped.slice() }; }

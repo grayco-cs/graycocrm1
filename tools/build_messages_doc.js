@@ -47,8 +47,8 @@ Quiet hours stay: employees 6 PM – 7 AM, Owners until 9 PM, weekends quiet (st
 **Staff daily digest** (off by default): the notice kinds marked "digest" go into ONE summary text or e-mail a day (default 4 PM)
 instead of one text each.
 
-**Data-entry mode**: every customer send is held until **2027-01-01** (_lib/pause.js), except a reply the customer asked for
-(sign-in code / reset, STOP / HELP), an emergency reply and the first-appointment welcome. On 2027-01-01 a customer kind starts
+**Data-entry mode**: every customer send is held until **2027-01-04** (_lib/pause.js), except a reply the customer asked for
+(sign-in code / reset, STOP / HELP), an emergency reply and the first-appointment welcome. On 2027-01-04 a customer kind starts
 only if its ⚡ Automations switch is ON. ON by default today, so these start then: lead texts (qualify / "a PM will reach out"),
 missed-call text-back, the 7 AM release of held items and approved scheduled posts. Everything else listed below for customers is OFF
 in ⚡ Automations and stays off until someone turns it on.
@@ -57,7 +57,7 @@ in ⚡ Automations and stays off until someone turns it on.
 for (const [aud, name] of AUD) {
   const rows = ST.ROWS.filter(r => r.aud === aud); if (!rows.length) continue;
   o += `## ${name}\n\n| Message | Channel | Trigger | How often | Who approves | Today | Bucket | Recommendation | Setting now | Wired |\n|---|---|---|---|---|---|---|---|---|---|\n`;
-  rows.forEach(r => { o += '| ' + [r.label, r.ch, r.trigger, r.often, r.approves, r.today + (r.paused ? ' (waits for 2027-01-01)' : ''), B[r.bucket], r.locked ? 'Locked: ' + r.why : r.rec,
+  rows.forEach(r => { o += '| ' + [r.label, r.ch, r.trigger, r.often, r.approves, r.today + (r.paused ? ' (waits for 2027-01-04)' : ''), B[r.bucket], r.locked ? 'Locked: ' + r.why : r.rec,
     r.locked ? 'Locked' : (r.modes && r.modes.length ? ML[r.def] : '-'), r.wired === 'yes' ? 'yes' : 'listed'].map(cell).join(' | ') + ' |\n'; });
   o += '\n';
 }

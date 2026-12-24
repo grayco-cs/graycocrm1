@@ -6,7 +6,7 @@
        and day — a person reviews it and presses Save. Nothing moves by itself.
      · 🌧 Weather-day note (decision 4): after a 🌧 Weather day is saved, ONE short note for the affected subs + customers is put on the PM's
        Approvals (server builds it from the CRM's records — each sub only their own work, customers no sub names / prices). Never sent
-       without approval; customer copies wait while data-entry mode is on (until Jan 1 2027).
+       without approval; customer copies wait while data-entry mode is on (until January 4, 2027).
      · 📅 Sub schedules (decision 2): a sub's pick / change waits for the PM — ✅ Approve · 📅 Move (approve on other days) · ✖ Decline right on
        the entry (the same as the Approvals card). Pending picks are not on the schedule.
      · 👤 The schedule view each person picked last (decision 8): Home (Mine / Company / a person), the Dashboard card, the PM phone

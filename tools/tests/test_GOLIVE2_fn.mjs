@@ -77,37 +77,37 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
 
 (async () => {
   console.log('0. the cutoff — one helper');
-  ok(G.GOLIVE_AT === '2027-01-01T00:00' && new Date(G.cutoffMs()).toISOString() === '2027-01-01T06:00:00.000Z', 'GOLIVE_AT = 2027-01-01 00:00 America/Chicago', new Date(G.cutoffMs()).toISOString());
-  ok(!G.isOld('2026-12-31', CT('2026-12-31 12:00')) && G.isOld('2026-12-31', CT('2027-01-02 09:00')) && !G.isOld('2027-01-01', CT('2027-01-02 09:00')) && G.isOld('2026-12-31T23:59:00-06:00', CT('2027-02-02 09:00')),
+  ok(G.GOLIVE_AT === '2027-01-04T09:00' && new Date(G.startMs()).toISOString() === '2027-01-04T15:00:00.000Z' && new Date(G.cutoffMs()).toISOString() === '2027-01-04T06:00:00.000Z', 'GOLIVE_AT = 2027-01-04 09:00 America/Chicago; old = dated before that day', new Date(G.cutoffMs()).toISOString());
+  ok(!G.isOld('2027-01-03', CT('2027-01-04 08:59')) && G.isOld('2027-01-03', CT('2027-01-05 09:00')) && !G.isOld('2027-01-04', CT('2027-01-05 09:00')) && G.isOld('2027-01-03T23:59:00-06:00', CT('2027-02-02 09:00')),
     'isOld: before the cutoff nothing is "old" (data-entry mode is the gate); from it, anything dated before it is');
   {
     let st = {}; G._D.kvGet = async () => st; G._D.kvPut = async (k, v) => { st = v; return true; };
     T = CT('2026-12-10 10:00');
     const v0 = await G.view();
-    ok(v0.cutoff && v0.cutoff.date === '2027-01-01' && v0.cutoff.isDefault === true && /Nothing dated before/.test(v0.cutoff.say), 'Admin → ⚡ Automations → Go-live shows the cutoff', v0.cutoff);
-    const r = await G.admin('cutoff', { date: '2027-01-04' }, { name: 'Admin Person', email: 'a@grayco-cs.com' });
-    ok(r.ok && r.cutoff.date === '2027-01-04' && st.cutoff.by === 'Admin Person' && /cutoff changed from 2027-01-01 to 2027-01-04/.test(st.log[0].what), 'an admin changes the cutoff — logged (who / what)', { c: r.cutoff, log: st.log && st.log[0] });
+    ok(v0.cutoff && v0.cutoff.date === '2027-01-04' && v0.cutoff.isDefault === true && /Nothing dated before/.test(v0.cutoff.say), 'Admin → ⚡ Automations → Go-live shows the cutoff', v0.cutoff);
+    const r = await G.admin('cutoff', { date: '2027-01-06' }, { name: 'Admin Person', email: 'a@grayco-cs.com' });
+    ok(r.ok && r.cutoff.date === '2027-01-06' && st.cutoff.by === 'Admin Person' && /cutoff changed from 2027-01-04 to 2027-01-06/.test(st.log[0].what), 'an admin changes the cutoff — logged (who / what)', { c: r.cutoff, log: st.log && st.log[0] });
     const bad = await G.admin('cutoff', { date: 'soon' }, { name: 'x' });
     ok(!bad.ok && bad.code === 400, 'a bad date is refused', bad);
     G.resetCutoff(); G._D.cutoffRead = async () => ({});
     await G.loadCutoff(true);
-    ok(G.cutoffDay() === '2027-01-01', 'back to the default for the rest of the test');
+    ok(G.cutoffDay() === '2027-01-04', 'back to the default for the rest of the test');
   }
   const AUTOS = require(path.join(SRC, 'automations.js'));
   ok(/isAdmin\(who\)\) return J\(403, \{ error: 'Only an admin can change the go-live/.test(require('fs').readFileSync(path.join(SRC, 'automations.js'), 'utf8')) && !!AUTOS, 'changing it is admin-only (automations.js op golive checks the role)');
 
-  console.log('1. an old invoice, an old estimate, an old job anniversary, an old open request — nothing on Jan 1, nothing Feb 2');
+  console.log('1. an old invoice, an old estimate, an old job anniversary, an old open request — nothing on January 4, nothing Feb 2');
   world();
   const projects = [
     { id: 'P-old', name: 'Oldham Roof', client: 'Ellen Oldham', clientEmail: 'ellen@example.com', clientPhone: '9015557100', status: 'estimate sent', pm: 'Pat Miller', createdAt: '2026-11-01T15:00:00Z', proposalSentAt: '2026-12-20T16:00:00Z' },
-    { id: 'P-done', name: 'Dunn Gutters', client: 'Dale Dunn', clientEmail: 'dale@example.com', clientPhone: '9015557101', status: 'completed', pm: 'Pat Miller', type: 'residential', completionDate: '2026-01-02', createdAt: '2025-11-01T15:00:00Z' },
+    { id: 'P-done', name: 'Dunn Gutters', client: 'Dale Dunn', clientEmail: 'dale@example.com', clientPhone: '9015557101', status: 'completed', pm: 'Pat Miller', type: 'residential', completionDate: '2026-01-05', createdAt: '2025-11-01T15:00:00Z' },
     { id: 'P-done2', name: 'Frost Siding', client: 'Fay Frost', clientEmail: 'fay@example.com', status: 'completed', pm: 'Pat Miller', type: 'residential', completionDate: '2026-01-31', createdAt: '2025-11-01T15:00:00Z' },
     { id: 'P-ins', name: 'Ivy Claim', client: 'Ivy Inez', clientEmail: 'ivy@example.com', status: 'active', pm: 'Pat Miller', createdAt: '2026-10-01T15:00:00Z' }];
   setKv('projects', projects);
   setKv('invs', [{ id: 'INV-old', pid: 'P-ins', projectId: 'P-ins', num: '1001', amount: 5000, amt: 5000, status: 'sent', date: '2026-11-20', dueDate: '2026-12-01', createdAt: '2026-11-20T15:00:00Z', client: 'Ivy Inez' }]);
   setKv('gc_cust_needs', [{ id: 'CN-old', pid: 'P-ins', kind: 'adjuster', label: 'Adjuster name, phone and e-mail', status: 'open', createdAt: '2026-12-15T15:00:00Z' }]);
   setKv('gc_field_auto_state', '[]');
-  for (const when of ['2027-01-01 00:30', '2027-01-04 10:00', '2027-02-02 10:00']) {
+  for (const when of ['2027-01-04 09:30', '2027-01-05 10:00', '2027-02-02 10:00']) {
     T = CT(when); P.reset();
     let q1 = null; try { q1 = await C.queueNewInvoices({}); } catch (e) { q1 = { error: e.message }; }
     let ar = null; try { ar = await AR.run({ now: T }); } catch (e) { ar = { error: e.message }; }
@@ -118,9 +118,9 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     ok(!custKinds.length && !SMS.length && !MAIL.length, when + ' Central: no invoice card, no past-due card, no estimate text, no "we need" card, no one-year note', { q1, ar, fu, nd, an, custKinds, sms: SMS.length, mail: MAIL.length });
   }
   {   /* the one-year note that would go by itself (one was approved before) — still not for a job completed before the cutoff */
-    T = CT('2027-01-03 10:00');
+    T = CT('2027-01-06 10:00');
     let an = null; try { an = await FAUTO.runAnniversary({ force: true }); } catch (e) { an = { error: e.message }; }
-    ok(!MAIL.length && an && JSON.stringify(an).indexOf('completed before go-live') >= 0, 'the Jan 3 one-year anniversary of a job completed Jan 2, 2026: skipped "completed before go-live"', an);
+    ok(!MAIL.length && an && JSON.stringify(an).indexOf('completed before go-live') >= 0, 'the January 6 one-year anniversary of a job completed January 5, 2026: skipped "completed before go-live"', an);
   }
 
   console.log('2. the last guard — a send whose source predates the cutoff is refused and logged "skipped: before go-live"');
@@ -293,11 +293,11 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
        estimate follow-up → 'estimate_followup', welcome / appointment / reminder → 'customer_welcome', lead GOOD text → 'lead_good_text' */
     const KIND = k => k === 'estimate_followup' ? 'estimate_followup' : k === 'lead_good_text' ? 'lead_good_text' : /^welcome_/.test(k) ? 'customer_welcome' : 'jan_' + k;
     T = CT('2027-01-08 10:00');
-    ok(G.inJanuary(CT('2027-01-01 00:00')) && G.inJanuary(CT('2027-01-31 23:59')) && !G.inJanuary(CT('2027-02-01 00:00')) && !G.inJanuary(CT('2026-12-31 23:59')), 'January = Jan 1 12:00 AM to Feb 1 12:00 AM Central');
+    ok(G.inJanuary(CT('2027-01-04 09:00')) && G.inJanuary(CT('2027-01-31 23:59')) && !G.inJanuary(CT('2027-02-01 00:00')) && !G.inJanuary(CT('2027-01-04 08:59')), 'January = January 4, 9:00 AM to Feb 1 12:00 AM Central');
     {   /* admin-viewable, stored with the cutoff, admin-changeable, logged */
       let st = {}; const g0 = G._D.kvGet, p0 = G._D.kvPut; G._D.kvGet = async () => st; G._D.kvPut = async (k, v) => { st = v; return true; };
       const v = await G.view();
-      ok(v.january && v.january.from === '2027-01-01' && v.january.until === '2027-02-01' && /waits on ✅ Approvals/.test(v.january.say) && /STOP \/ HELP/.test(v.january.say), 'Admin → ⚡ Automations → Go-live shows the January window and the exceptions', v.january);
+      ok(v.january && v.january.from === '2027-01-04' && v.january.until === '2027-02-01' && /waits on ✅ Approvals/.test(v.january.say) && /STOP \/ HELP/.test(v.january.say), 'Admin → ⚡ Automations → Go-live shows the January window and the exceptions', v.january);
       const r = await G.admin('january', { date: '2027-02-08' }, { name: 'Admin Person' });
       ok(r.ok && r.january.until === '2027-02-08' && st.cutoff.januaryEnd === '2027-02-08' && /ends 2027-02-08 \(was 2027-02-01\)/.test(st.log[0].what), 'an admin moves the end (stored with the cutoff, logged)', { j: r.january, log: st.log && st.log[0] });
       const bad = await G.admin('january', { date: '2026-12-20' }, { name: 'x' });
