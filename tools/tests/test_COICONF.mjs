@@ -89,6 +89,7 @@ const ph = await H.computer('Phone', { build, mobile: true, init: "try{localStor
 try {
   ok(await H.signIn(ph, ADMIN, 25000), 'admin signs in (phone)');
   await H.waitFor(ph, () => !!window._gcAUTAI && !!window._gcCoiAppr && !!window._gcOpenPmApprovals, null, 30000);
+  await H.waitFor(ph, () => ['S1', 'S2', 'S3'].every(i => (window._crm.subs || []).some(x => x.id === i)), null, 60000);   /* a slow start: the subs list first, else the scan has nothing to look at */
   await ph.ev(() => window._gcAUTAI.scanSubDocs()); await H.sleep(2500);
   ok((await refsOn(ph)) === 'b', 'only the W-9 nobody confirmed is waiting on the phone', await refsOn(ph));
   await ph.ev(() => window._gcOpenPmApprovals()); await H.sleep(3500);
