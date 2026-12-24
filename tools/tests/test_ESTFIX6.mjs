@@ -59,7 +59,7 @@ ok(!/scopebook|learnSent/.test(fs.readFileSync(ROOT + '/netlify/functions/_lib/e
 const OLD_BOOK = { list: [{ scope: 'metal-erection', desc: 'Metal building erection', kind: 'lump', sell: 21000, job: 'pA', jobName: 'Sample Car Wash A' }] };
 const D1 = fakeDeps({ [EF.BOOK_KEY]: OLD_BOOK, [C.PRICE_HIST_KEY]: { list: [{ item: 'Drywall board', unit: 'SHEET', unitPrice: 14, job: 'pA' }] } });
 for (const a of ['book-get', 'book-build', 'scope-approve']) { const r = await LIB.act(D1, EST, { action: a, jobId: 'pW', trade: 'metal', all: true }); ok(!r.ok && r.code === 410, 'A3 ' + a + ' → 410 removed', r); }
-const MS = await runAutoTakeoff({ lib, data: metalSet(), meta: { jobId: 'pW' }, prices: { rateBook: [{ type: 'material', desc: 'Metal building kit', cost: 9, unit: 'SF', date: '2026-11-03' }], past: [{ item: 'Metal building erection', unit: 'SF', unitPrice: 7, job: 'pA', jobName: 'Sample Car Wash A' }], scopeBook: OLD_BOOK.list } });
+const MS = await runAutoTakeoff({ lib, data: metalSet(), meta: { matOnly: false /* the list of takeoffs saved before MATONLY; the new one: test_MATONLY_fn */, jobId: 'pW' }, prices: { rateBook: [{ type: 'material', desc: 'Metal building kit', cost: 9, unit: 'SF', date: '2026-11-03' }], past: [{ item: 'Metal building erection', unit: 'SF', unitPrice: 7, job: 'pA', jobName: 'Sample Car Wash A' }], scopeBook: OLD_BOOK.list } });
 let r = await LIB.act(D1, PM, { action: 'save', jobId: 'pW', record: MS.record }); ok(r.ok, 'A4 a run saves');
 r = await LIB.act(D1, EST, { action: 'get', jobId: 'pW' });
 ok(r.ok && r.scopeBook === undefined && r.pastPrices === undefined, 'A5 get sends no sent-proposal book and no past-job prices to the page', Object.keys(r));
@@ -107,9 +107,9 @@ const TPL = o => EF.templatesFor(Object.assign({ text: 'NEW 3,300 S.F. PRE-ENGIN
 ok(TPL({ role: 'prime' })[0] === 'gc' && !TPL({ role: '' }).includes('gc') && !TPL({ role: 'sub' }).includes('gc'), 'D1 templates: the GC block only for a prime bid');
 ok(!MS.record.trades.gc || !MS.record.trades.gc.items.some(i => /Mobilization/.test(i.item)), 'D2 role unknown → no precon / mobilization / demob lines');
 ok(MS.record.flags.some(f => f.kind === 'gcAsk' && f.text.startsWith('⚠ Are we the prime? Add GC items')) && MS.record.facts.gcAsk, 'D3 … one "⚠ Are we the prime? Add GC items" instead');
-const MP = await runAutoTakeoff({ lib, data: metalSet(), meta: { jobId: 'pP', role: 'prime' } });
+const MP = await runAutoTakeoff({ lib, data: metalSet(), meta: { matOnly: false, jobId: 'pP', role: 'prime' } });
 ok(['Preconstruction / project management', 'Mobilization', 'Demobilization & final clean-up'].every(n => MP.record.trades.gc.items.some(i => i.item === n)) && MP.record.trades.gc.scopePrices.every(x => x.state === 'gc' && x.sellPrice == null) && !MP.record.flags.some(f => f.kind === 'gcAsk'), 'D4 prime → the GC block is added, scope only (no price)', MP.record.trades.gc.scopePrices);
-const MSUB = await runAutoTakeoff({ lib, data: metalSet(), meta: { jobId: 'pS', role: 'sub' } });
+const MSUB = await runAutoTakeoff({ lib, data: metalSet(), meta: { matOnly: false, jobId: 'pS', role: 'sub' } });
 ok(!(MSUB.record.trades.gc && MSUB.record.trades.gc.items.some(i => /Mobilization/.test(i.item))) && !MSUB.record.flags.some(f => f.kind === 'gcAsk'), 'D5 sub → no GC lines, no question');
 const gcU = PS.generalConditions({ projectType: 'Commercial' }, {}, {}, { users: [], laborRates: [] }, 0, '');
 ok(!gcU.on && gcU.ask && /Are we the prime/.test(gcU.why) && PS.generalConditions({ projectType: 'Commercial' }, {}, {}, { users: [], laborRates: [] }, 0, 'prime').on, 'D6 Plans → Scopes general conditions: unknown role → off + the question; prime → on');
@@ -126,7 +126,7 @@ const dwD = dW.find(d => d.trade === 'Drywall'), maD = dW.find(d => /Masonry/.te
 ok(dwD && dwD.question && dwD.skip && dwD.mark === '⚠', 'E3 an AI scope with no sheet cited, for work the plans never call for → ⚠ question (unticked), not a line', dwD);
 ok(maD && !maD.question && maD.mark === '✅' && !maD.inclusions.some(x => /by others/i.test(x.text)), 'E4 cited lines stay ✅; "by others" is never an inclusion', maD);
 // the browser auto takeoff: metal building + CMU walls, no gypsum on the documents → no drywall wall board
-const H1 = await runAutoTakeoff({ lib, data: G.houseOne().bytes, meta: { jobId: 'JH' } });
+const H1 = await runAutoTakeoff({ lib, data: G.houseOne().bytes, meta: { matOnly: false, jobId: 'JH' } });
 const hs = JSON.parse(JSON.stringify(H1.set)); hs.sheets.forEach(sh => { sh.texts = sh.texts.filter(t => !/gyp|gwb|drywall|sheetrock|stud/i.test(t.text)); }); hs.sheets[0].texts.push({ text: 'NEW 3,300 S.F. PRE-ENGINEERED METAL BUILDING', x: 200, y: 200, h: 10 }, { text: '8" CMU WAINSCOT WALLS', x: 200, y: 230, h: 10 });
 const HM = AT.buildRecord(hs, { jobId: 'JHM' });
 ok(!(HM.trades.drywall && HM.trades.drywall.items.some(i => /^Wall board/.test(i.item))) && !HM.trades.framing.items.some(i => /^(Exterior|Interior) wall$/.test(i.item)) && HM.flags.some(f => f.kind === 'question' && /never call for gypsum board or studs/.test(f.text)), 'E5 auto takeoff: metal building + CMU and no gypsum / studs on the plans → no drywall, no stud walls — a ⚠ question', HM.flags.map(f => f.text));
@@ -163,7 +163,7 @@ const bl = items.find(i => /^Building area/.test(i.item)), park = R.trades.site 
 ok(bl && bl.qty === 3300 && /A-?1/.test(bl.ref) && bl.mark === '✅' && park && park.qty === 43560 && /1 AC × 43,560/.test(park.method), 'K1 stated building SF / parking acres with the sheet');
 ok(!items.some(i => /veneer/i.test(i.item)), 'K2 no veneer from a material legend alone');
 ok(!PDFT.readable(PDFT.text(Buffer.from(scannedPdf()))).ok && /garbled/.test(PDFT.readable(PDFT.text(Buffer.from(garbledPdf()))).why), 'K3 scanned / garbled text detected');
-const SCN = await runAutoTakeoff({ lib, data: scannedPdf(), meta: { jobId: 'JSCAN' } });
+const SCN = await runAutoTakeoff({ lib, data: scannedPdf(), meta: { matOnly: false, jobId: 'JSCAN' } });
 ok(SCN.record.flags.some(f => f.kind === 'unreadable' && f.text.startsWith('⚠ Unreadable plans — scan/OCR needed')), 'K4 a scan → "⚠ Unreadable plans — scan/OCR needed", never a silent 0');
 const base = JSON.parse(JSON.stringify(MS.set));
 base.symbols = [{ disc: 'P', desc: 'GAS LINE', kind: 'dot', legendSheet: 'P-0', n: 27, per: ['floor 1: 27 (P-1)'], sheets: ['P-1'], skipped: [] }, { disc: 'M', desc: 'GAS LINE', kind: 'dot', legendSheet: 'M-0', n: 27, per: ['floor 1: 27 (M-1)'], sheets: ['M-1'], skipped: [] }];
