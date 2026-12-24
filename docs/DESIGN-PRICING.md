@@ -15,7 +15,7 @@ There are no prices in this file or in any public file.
 | Office | nothing, until an Admin turns it on under Settings on that page |
 | PM, super, APM, marketing, subs | nothing |
 | Customers and visitors | per choice and part: **only** $, $$ or $$$, and "Confirm your number to see the budget". No dollar number and no under / within / over |
-| after name and number are confirmed | the low and high of the whole design, and of the appliances they buy; under / within / over. Still no dollars per part. Only prices an Admin marked "OK to show" |
+| after name and number are confirmed | the low and high of the whole design, and of the appliances they buy; under / within / over **once**, for the whole design. A part still has only its $ mark. Only prices an Admin marked "OK to show" |
 
 Why no under / within / over before: with a budget and a size of his own a visitor could work out our price from the word (owner 12/24: "yes only the 3 $").
 After it, everything is made from each price rounded to a step (24 steps from 1 to 10, at most about 5% off), so changing budgets or sizes finds the step at
@@ -28,21 +28,20 @@ The mark of several things together is the mark of the main one, so no size move
 ```html
 <script src="https://crm.grayco-cs.com/designprice-client.js"></script>
 ```
-It makes `window.GCDesignPrice`. It asks the server a moment after a change and keeps the answers, so choices are labelled at once.
+It makes `window.GCDesignPrice`. It asks the server a moment after a change and keeps the answers, so choices show their mark at once.
 
 | Call | What it does |
 |---|---|
 | `design({ space, style, picks, layout, sizes })` | call after every change. `space`: kitchen, bath or outdoor. `picks`: ids like `kitchen.counter.material.s_quartz` |
 | `design({ plan: [...] })` | instead, for a tool with its own counted list (below) |
 | `budget(x)` | the whole project: `{ low, high }`, or what the visitor typed ("20k", a range with a dash or "to") |
-| `item(part, x)` | a budget for one thing: `counter`, `cabinets`, `floor`… That thing is then judged by its own budget |
 | `pass(text)` | the pass from the design-lead page after the number is confirmed |
 | `on(fn)` | `fn` runs when there is something new to show |
 | `text(choiceId)` | the line to show: the $ mark, "No change in price", or "We'll price this for you" |
-| `label(choiceId)`, `words[label]` | `under`, `within`, `over` or null (not known, or the number is not confirmed yet: show no label) |
+| `whole()`, `words[whole]` | the whole design: `under`, `within`, `over` or null (not confirmed yet, no budget, or no range). `card()` shows it next to the range. A part or a choice never has one; `label()` is always null |
 | `ask()` | "Confirm your number to see the budget" until it is confirmed, else ''. `textTotal()` and `card()` say it too |
 | `mark(choiceId)`, `range(choiceId)` | the mark; the same as `{ mark }` or null. Never a number |
-| `set(part)` | the whole set: `set('cabinets')` → `{ count, mark, label }` |
+| `set(part)` | the whole set: `set('cabinets')` → `{ count, mark }` |
 | `appliances()` | the box "Appliances you buy": `{ title, names, mark, text, note }` or null. `text` ("About … to …"), `low`, `high`, `levels` only once confirmed |
 | `card()` | a ready element with the whole range and that box beside it |
 | `total()`, `textTotal()` | the whole design, or null until the number is confirmed (`textTotal()` then says `ask()`). Only when **every** part has a price that is OK to show; else "We'll price this for you" |
@@ -50,11 +49,11 @@ It makes `window.GCDesignPrice`. It asks the server a moment after a change and 
 | `swaps()` | `[{ from, to }]`: one level down, the largest saving first, when it is over budget (only once confirmed) |
 | `note` | the quiet line under the prices. Show it wherever a price shows |
 
-Rules for the page: no price or no label means say so, never guess. Show `note` once near the prices.
+Rules for the page: no price means say so, never guess. Show `note` once near the prices.
 
 **The layout must be sent.** Without it cabinets are counted for the style's standard room. Send `layout: { shape, island, size, sinks, pool, cave }` with
 the page's own option ids, and save it with the design as picks (`kitchen.layout.shape.L`) so the lead in the CRM counts the same cabinets.
-**Outdoors, real sizes too:** `sizes: { cover, kitchen, pool, coping, screens, patio }` with `cover`, `pool`, `screens` and `patio` in square feet, `kitchen` and `coping` in feet. A missing size shows staff "Needs a size" and gives no label.
+**Outdoors, real sizes too:** `sizes: { cover, kitchen, pool, coping, screens, patio }` with `cover`, `pool`, `screens` and `patio` in square feet, `kitchen` and `coping` in feet. A missing size shows staff "Needs a size" and gives no range.
 
 ## For a tool that counts (the plan builder)
 
