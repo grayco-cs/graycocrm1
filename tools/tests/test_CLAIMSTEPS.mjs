@@ -3,6 +3,7 @@
 import fs from 'fs'; import path from 'path'; import { pathToFileURL, fileURLToPath } from 'url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), BUILD = process.argv[2] || '.', SHOT = process.env.CLAIMSTEPS_SHOTS || ''; if (SHOT) fs.mkdirSync(SHOT, { recursive: true });
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS } = await import(pathToFileURL(path.join(HERE, 'lib/wN/harness_N.mjs')).href);
+const { crmReady } = await import(pathToFileURL(path.join(HERE, 'lib/crmready.mjs')).href);
 let pass = 0, fail = 0; const ok = (m, c, i) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 700))); };
 resetCloud(); const now = new Date().toISOString(), ago = h => new Date(Date.now() - h * 36e5).toISOString(), day = d => ago(d * 24).slice(0, 10);
 ACCOUNTS['holder.demo@grayco-cs.com'] = { id: 'u2', name: 'Demo Holder', role: 'staff' };
@@ -27,7 +28,7 @@ const before = async (n, o) => { await A.ev(() => { window.__cst = window._gcCla
 try {
   await signIn(A, 'holder.demo@grayco-cs.com', 15000);
   const RING = [], SAID = () => RING.splice(0).slice(-6).map(x => '      ' + x).join('\n'); A.page().on('console', m => { RING.push(m.text().slice(0, 160)); if (RING.length > 40) RING.shift(); });
-  { let last = Date.now(); const h = f => { if (f === A.page().mainFrame()) { last = Date.now(); console.log('    (page loaded)\n' + SAID()); } }; A.page().on('framenavigated', h); const t0 = Date.now(); while (Date.now() - last < 10000 && Date.now() - t0 < 90000) await sleep(500); }   /* a busy computer loads the page once more after the sign-in */
+  ok('the CRM is open as him', await crmReady(A) > 0); A.page().on('framenavigated', f => { if (f === A.page().mainFrame()) A.ev(() => { const x = window.__crmReady; window.__crmReady = 1; return x; }).then(x => { if (!x) console.log('    (page loaded new)\n' + SAID()); }, () => {}); });
   ok('claims are there', await A.ev(async () => { for (let i = 0; i < 90; i++) { try { await window._gcClaims.sync(); if (window._gcClaims.list().length >= 4 && window._gcClaimSteps) return true; } catch (e) {} await new Promise(r => setTimeout(r, 1000)); } return false; }));
   await A.ev(() => { localStorage.setItem('gcbb_easy', '0'); const h = document.createElement('div'); h.id = 'xh'; h.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#fff;overflow:auto'; document.body.appendChild(h); window.__xa = window._gcClaims.mount(h, {}); }); await sleep(1200);
   await before('steps-list-before-computer', { screen: 'board' }); await nav({ screen: 'board' }); await shot('steps-list-after-computer'); let t = await txt('#xh [data-cst="today"]');

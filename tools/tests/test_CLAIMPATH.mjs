@@ -3,6 +3,7 @@
 import fs from 'fs'; import path from 'path'; import { pathToFileURL, fileURLToPath } from 'url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), BUILD = process.argv[2] || '.', SHOT = process.env.CLAIMPATH_SHOTS || ''; if (SHOT) fs.mkdirSync(SHOT, { recursive: true });
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS } = await import(pathToFileURL(path.join(HERE, 'lib/wN/harness_N.mjs')).href);
+const { crmReady } = await import(pathToFileURL(path.join(HERE, 'lib/crmready.mjs')).href);
 let pass = 0, fail = 0; const ok = (m, c, i) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 700))); };
 resetCloud(); const now = new Date().toISOString(), ago = h => new Date(Date.now() - h * 36e5).toISOString(), day = d => ago(d * 24).slice(0, 10);
 ACCOUNTS['holder.demo@grayco-cs.com'] = { id: 'u2', name: 'Demo Holder', role: 'staff' };
@@ -28,7 +29,7 @@ const before = async (n, o) => { await A.ev(() => { window.__cst = window._gcCla
 try {
   await signIn(A, 'holder.demo@grayco-cs.com', 15000);
   const RING = [], SAID = () => RING.splice(0).slice(-6).map(x => '      ' + x).join('\n'); A.page().on('console', m => { RING.push(m.text().slice(0, 160)); if (RING.length > 40) RING.shift(); });
-  { let last = Date.now(); const h = f => { if (f === A.page().mainFrame()) { last = Date.now(); console.log('    (page loaded)\n' + SAID()); } }; A.page().on('framenavigated', h); const t0 = Date.now(); while (Date.now() - last < 10000 && Date.now() - t0 < 90000) await sleep(500); }   /* a busy computer loads the page once more after the sign-in */
+  ok('the CRM is open as him', await crmReady(A) > 0); A.page().on('framenavigated', f => { if (f === A.page().mainFrame()) A.ev(() => { const x = window.__crmReady; window.__crmReady = 1; return x; }).then(x => { if (!x) console.log('    (page loaded new)\n' + SAID()); }, () => {}); });
   ok('claims are there', await A.ev(async () => { for (let i = 0; i < 90; i++) { try { await window._gcClaims.sync(); if (window._gcClaims.list().length >= 4 && window._gcClaimSteps) return true; } catch (e) {} await new Promise(r => setTimeout(r, 1000)); } return false; }));
   /* mount the claims page the same way as CLAIMSTEPS */ 
   await A.ev(() => { localStorage.setItem('gcbb_easy', '0'); const h = document.createElement('div'); h.id = 'xh'; h.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#fff;overflow:auto'; document.body.appendChild(h); window.__xa = window._gcClaims.mount(h, {}); }); await sleep(1200);
@@ -41,6 +42,7 @@ try {
   await at('contact'); await tap('.cst-go');
   await at('inspect'); await tap('[data-a="cstopen"][data-v="inspect"]', 500); await tap('[data-a="cstmark"][data-v="inspect|done"]');
   await at('auth'); await tap('.cst-go', 3500); ok('the authorization waits, the next step is free', await next() !== 'auth', [await next(), await txt('#xh .cst-next'), (await claim(ID)).docs]);
+  const paperIn = async k => { for (let i = 0; i < 40; i++) { if (((await claim(ID)).docs || []).some(d => d.kind === k)) return true; await sleep(500); } return false; }; ok('the paper is on the claim', await paperIn('workauth'), (await claim(ID)).docs);
   await upd("c => { c.docs.filter(d => d.kind === 'workauth').forEach(d => { d.signedAt = new Date().toISOString(); }); c.rooms = [{ id: 'R1', name: 'Kitchen', l: 12, w: 10, h: 8, affected: true }]; c.equipment = [{ id: 'Q1', kind: 'airmover', type: 'Air mover', qty: 3, room: 'Kitchen', placedAt: new Date(Date.now() - 3 * 864e5).toISOString() }]; c.moisture = [{ id: 'M1', date: new Date().toLocaleDateString('en-CA'), at: new Date().toISOString(), room: 'Kitchen', material: 'Drywall', reading: 9, goal: 12 }]; }");
   await at('dry', 'signed; every point is dry: the drying report is next'); await tap('.cst-go', 2500);
   if (await next() === 'dry') console.log('    (drying) ' + (await txt('#xh .cst-next')).replace(/\n/g, ' | '));
@@ -52,7 +54,7 @@ try {
   await E('carrier', 2); await sleep(800); await at('appr', 'his estimate came in: compare'); await tap('.cst-go', 1500); ok('the comparison is open', /Compare the estimates/.test(await txt()) && /Theirs is/.test(await txt()), (await txt()).slice(0, 300)); await tap('[data-a="cmpsave"]', 1500);
   await at('appr', 'seen: is it agreed?'); await tap('.cst-go');
   await at('build'); await tap('.cst-go'); await at('build', 'started; now the end of the work'); await A.page().setViewportSize({ width: 390, height: 844 }); console.log('    (from here on a phone)'); await sleep(500); await tap('.cst-go');
-  await at('coc'); await tap('.cst-go', 3500); await upd("c => { c.docs.filter(d => d.kind === 'coc').forEach(d => { d.signedAt = new Date().toISOString(); }); }");
+  await at('coc'); await tap('.cst-go', 3500); await paperIn('coc'); await upd("c => { c.docs.filter(d => d.kind === 'coc').forEach(d => { d.signedAt = new Date().toISOString(); }); }");
   await at('final', 'signed: the final invoice'); await tap('.cst-go', 2500); ok('it waits for the OK', /approval/.test(await waits('final') + await waits('invoice')), [await waits('final'), await waits('invoice'), await txt('#xh .cst-next')]); await out('final'); await out('invoice'); await sleep(500);
   await at('paid'); if (/I asked for the depreciation/.test(await txt('#xh .cst-next'))) { await tap('.cst-go'); await at('paid', 'asked; now the check'); } await tap('.cst-go'); ok('the check form is there, on the phone too', await has('[data-a="ins4pay"]') && await fits());
   await A.ev(() => { const f = document.querySelector('#xh .ins4-payform'); console.log('PAYFORM ' + f.innerHTML.replace(/<option[\s\S]*?<\/option>/g, '').slice(0, 900)); });
