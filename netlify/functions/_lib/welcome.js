@@ -135,7 +135,7 @@ const _D = {
   sendMail: async (msg, tag) => {
     const key = s(process.env.RESEND_API_KEY); if (!key) return { ok: false, why: 'e-mail is not set up' };
     if (/^(1|true)$/i.test(s(process.env.PORTAL_MAIL_OFF))) return { ok: false, why: 'customer e-mail is off (PORTAL_MAIL_OFF)' };
-    try { const r = await CQ().run(tag || 'customer', () => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) })); return { ok: !!r.ok, status: r.status }; }
+    try { const r = await CQ().run(tag || 'customer', () => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) })); return Object.assign({ ok: !!r.ok, status: r.status }, r.ok ? null : { why: (require('./personwall.js').capped(r) || {}).error || undefined }); }
     catch (e) { return { ok: false, why: 'Resend unreachable' }; }
   },
   portalToken: async (pid, by) => core().createFor(pid, by || 'auto: welcome'),
@@ -1014,20 +1014,29 @@ async function skipHeld(why, keepPass){
 
 /* ── sending what is due ── */
 function whoIds(i){ const o = []; if (phone10(i.phone)) o.push('t:' + phone10(i.phone)); if (low(i.email)) o.push('e:' + low(i.email)); if (s(i.custId)) o.push('c:' + s(i.custId)); if (s(i.pid)) o.push('p:' + s(i.pid)); return o; }   /* custquiet's own names for a customer */
+/* patch PERSONWALL: an appointment notice that cannot go today (one automatic message a day) → an office To-Do at once, once per notice */
+async function callTodo(i, a, at, why){
+  const who = clip(s(i.name) || 'the customer', 60), when = a ? whenLabel(a.date, a.time) : '';
+  const what = i.kind === 'appt_cancel' ? 'the appointment' + (when ? ' on ' + when : '') + ' is cancelled' : i.kind === 'appt_update' ? 'the appointment changed to ' + (when || 'a new time') : 'they have an appointment' + (when ? ' on ' + when : '');
+  try { return await core().officeTodo('appt_call_' + i.id, '📞 Call ' + who + ': ' + what + '. They did not get a message.', (at ? 'Customers get one automatic message a day, and today\'s already went. This one goes by itself ' + whenLabel(ymdC(at), hhmm(at)) + ', if it is still true then.' : 'It will not be sent by itself: ' + s(why) + '.') + (phone10(i.phone) ? ' Phone: ' + tidy(i.phone) + '.' : ''), { kind: 'appt_notice', pid: s(i.pid) }); } catch (e) { return false; }
+}
+/* the notice went after all: its "call them" To-Do is done */
+async function calledDone(id){ try { await core().kvListUpdate('gc_office_tasks', l => { const x = l.find(y => y && s(y.id) === id); if (!x || x.done) return null; x.done = true; x.doneAt = x.updatedAt = iso(now()); x.doneBy = 'GrayCo (automatic): the message went'; return { list: l, check: l2 => l2.some(y => y && s(y.id) === id && y.done) }; }); } catch (e) {} }
 async function sendDue(o){
   o = o || {};
   const t = now(), claim = 'c' + t.toString(36) + Math.random().toString(36).slice(2, 6);
   let claimed = [];
   /* patch CUST95 (owner 12/23: no mass texts, "I don't want to do it too many times"): ONE automatic welcome / notice per run, and only
      when the customer has room today (custquiet.slot — 1 a day, 3 a week over every automatic message, some minutes between two) */
-  let pick = '', later = {}, callNow = '';
+  let pick = '', later = {}, callNow = '', waits = [];
   if (!CQ().off()) { try {
     const st0 = (await readState()).st, startOfIt = i => { const a = i.apptId && st0.appts[i.apptId]; return a && a.startMs ? a.startMs : Infinity; };
     const cand = st0.items.filter(i => i.status === 'held' && i.auto && i.kind !== 'reminder' && !(o.passOnly && !i.pausePass) && Date.parse(i.releaseAt || 0) <= t).sort((a, b) => startOfIt(a) - startOfIt(b) || s(a.createdAt).localeCompare(s(b.createdAt)));
     for (const i of cand) { const r = await CQ().slot({ peek: true, auto: true, key: i.kind + ':' + i.id, who: whoIds(i) }); if (r.ok) { pick = i.id; break; } if (r.why === 'gap' || r.why === 'hours') break;
       if (/^appt/.test(i.kind) && startOfIt(i) <= r.at) { pick = callNow = i.id; break; }   /* today's one message is used and the appointment comes first: the office calls instead */
-      later[i.id] = iso(r.at); }
+      later[i.id] = iso(r.at); if (/^appt/.test(i.kind)) waits.push({ i, a: st0.appts[i.apptId] || null, at: r.at }); }
   } catch (e) { pick = ''; } } else pick = '*';
+  for (const w of waits) await callTodo(w.i, w.a, w.at);   /* PERSONWALL: the office calls at once, not only when the notice is lost */
   await change(st => {
     let ch = false;
     st.items.forEach(i => {
@@ -1066,7 +1075,7 @@ async function sendDue(o){
     res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email, january: r.january || undefined, held: r.hold || undefined });
     await finishItem(it, claim, r);
     if (r.ok || r.skip) await logJob(it, r).catch(() => {});
-    if (r.callThem) { try { await core().officeTodo('appt_call_' + it.id, '📞 Call ' + clip(it.name || 'the customer', 60) + ' — the appointment notice did not go', 'The automatic appointment notice was not sent: ' + r.why + '.', { kind: 'appt_notice', pid: s(it.pid) }); } catch (e) {} }
+    if (r.callThem) await callTodo(it, ap, 0, r.why); else if (r.ok && !r.january && /^appt/.test(it.kind)) await calledDone('appt_call_' + it.id);
   }
   return res;
 }
@@ -1175,7 +1184,7 @@ async function deliver(it, data){
     email = r && r.ok ? 'sent' : 'failed'; if (!(r && r.ok)) why.push('e-mail: ' + s((r && (r.why || r.status)) || 'not sent'));
   }
   const okAny = text === 'sent' || email === 'sent';
-  if (!okAny) { const blocks = [text, email].filter(x => x && x !== 'failed' && x !== 'text only'); return { ok: false, skip: !why.length, text, email, why: why.concat(blocks).join('; ') || 'nothing to send it to', body, link: !!link }; }
+  if (!okAny) { const blocks = [text, email].filter(x => x && x !== 'failed' && x !== 'text only'); return { ok: false, skip: !why.length, callThem: (/daily limit/.test(why.join()) && /^appt/.test(it.kind)) || undefined /* PERSONWALL: the office calls instead */, text, email, why: why.concat(blocks).join('; ') || 'nothing to send it to', body, link: !!link }; }
   return { ok: true, text, email, heldTo, why: [heldTo ? 'waits its turn (customers: 9 AM–5 PM, a few minutes apart)' : '', text !== 'sent' ? 'text: ' + text : '', email !== 'sent' && email !== 'text only' ? 'e-mail: ' + email : ''].filter(Boolean).join('; '), body, subject, link: !!link, how: [text === 'sent' ? 'text' : '', email === 'sent' ? 'e-mail' : ''].filter(Boolean).join(' + ') };
 }
 /* the job's Job Messages (staff) + its 💬 timeline: "👋 Welcome text sent" */

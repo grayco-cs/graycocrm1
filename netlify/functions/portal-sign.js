@@ -702,7 +702,7 @@ async function sendFromPm(item, p, pm){
   if (Array.isArray(item.attachments) && item.attachments.length) payload.attachments = item.attachments.slice(0, 10);   /* DOCAUTO2 */
   try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     if (await pausedAnswer(r)) return { ok: false, held: true, error: 'data-entry mode' };   /* patch PORTALFIX: pause.js answers a skipped send like a success — it was NOT sent */
-    return { ok: r.ok, error: r.ok ? '' : String(r.status) }; }
+    return { ok: r.ok, error: r.ok ? '' : (require('./_lib/personwall.js').capped(r) || {}).error || String(r.status) }; }
   catch (e) { return { ok: false, error: 'no answer' }; }
 }
 /* patch PORTALFIX: pause.js (⏸ data-entry mode) skips the send and answers like Resend would (x-gc-paused: 1, body paused: true).

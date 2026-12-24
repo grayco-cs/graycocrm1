@@ -259,10 +259,11 @@ async function cas(change){
   throw new Error('the customer queue was busy');
 }
 
+function clicked(){ if (isAuto()) return false; if (massClass() === 'person' || massClass() === 'typed') return true; try { return require('./mailguard.js').staffPressed(); } catch (e) { return false; } }
 function newId(){ return 'cq_' + now().toString(36) + Math.random().toString(36).slice(2, 8); }
 /* store a held send; → { id, releaseAt } (throws when it cannot be stored — the caller then does NOT send) */
 async function hold(c, extra){
-  const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}, (extra && extra.meta) || {}), rule = meta.manual || subCtx() ? 'post' : 'cust', au = isAuto(), ak = autoKind();
+  const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}, (extra && extra.meta) || {}, clicked() ? { click: 1 } : {}), rule = meta.manual || subCtx() ? 'post' : 'cust', au = isAuto(), ak = autoKind();
   const wait = extra && extra.at ? +extra.at : quietFor(c, t) ? (rule === 'post' ? nextPost(t) : nextRelease(t)) : 0;
   const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined, media: c.kind === 'sms' && Array.isArray(c.media) && c.media.length ? c.media.slice(0, 3) : undefined,
     payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(Math.max(wait, Date.parse(s(meta.holdUntil)) || 0) || nextRelease(t)), status: 'held', tries: 0, meta: meta,   /* patch PHONETEXT: holdUntil (never before 7 AM Central) */
@@ -461,38 +462,58 @@ async function sendItem(x){
     const r = await f('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
       headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
       body: (function(){ const fm = new URLSearchParams({ To: x.to, From: x.from || s(process.env.TWILIO_FROM), Body: s(x.body) }); (Array.isArray(x.media) ? x.media : []).forEach(u => fm.append('MediaUrl', s(u))); return fm.toString(); })() });   /* patch ESTSEND: + the held PDF (MMS) */
-    return { ok: !!r.ok, retry: !r.ok && r.status >= 500, status: r.status, paused: pausedOf(r) };
+    return Object.assign({ ok: !!r.ok, retry: !r.ok && r.status >= 500, status: r.status, paused: pausedOf(r) }, require('./personwall.js').capped(r));
   }
   const key = s(process.env.RESEND_API_KEY);
   if (!key) return { ok: false, retry: false, error: 'e-mail is not set up' };
   const r = await f('https://api.resend.com/emails' + (x.kind === 'email_batch' ? '/batch' : ''), { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(x.payload) });
-  return { ok: !!r.ok, retry: !r.ok && r.status >= 500, status: r.status, paused: pausedOf(r) };
+  return Object.assign({ ok: !!r.ok, retry: !r.ok && r.status >= 500, status: r.status, paused: pausedOf(r) }, require('./personwall.js').capped(r));
 }
 function pausedOf(r){ try { return !!(r && r.headers && r.headers.get && (s(r.headers.get('x-gc-paused')) === '1' || s(r.headers.get('x-gc-golive')) === 'skipped')); } catch (e) { return false; } }   /* GOLIVE2: or refused as "before go-live" */   /* _lib/pause.js skipped it (data-entry mode) */
+/* patch PERSONWALL (owner 12/24: "do not text or email people too much"): the automatic e-mails that wait for ONE address go together as one
+   e-mail when its turn comes (a property manager with 10 jobs: one e-mail with every job's notice, not one a day until the rest is dropped).
+   Only automatic e-mails to the same single address from the same sender; never an appointment, news with an unsubscribe line, or one whose text goes with it. */
+const GROUP_MAX = 20;
+function grouping(){ return s(process.env.CUST_GROUP_MAIL) === '1'; }   /* OFF until the owner said yes to this e-mail (Netlify CUST_GROUP_MAIL=1). Off: one a day in turn; what waited 3 days goes on the portal page (cust-release.js) */
+function canGroup(x){ const p = x && x.payload; return !!(x && x.auto && x.kind === 'email' && ruleIt(x) === 'cust' && p && !Array.isArray(p) && addrs(p.to).length === 1 && !addrs(p.cc).length && !addrs(p.bcc).length && p.html && !/appt/.test(s(x.key || x.autoKind)) && !Object.keys(p.headers || {}).some(k => /^list-/i.test(k))); }
+function groupWith(x, due){
+  if (!canGroup(x)) return []; const P = x.payload, a = addrs(P.to)[0], m = x.meta || {}; let size = JSON.stringify(P).length, files = arr(P.attachments).length;
+  return due.filter(y => { if (y === x || !canGroup(y) || addrs(y.payload.to)[0] !== a || s(y.payload.from) !== s(P.from) || !!(y.meta || {}).mainFive !== !!m.mainFive || (y.key && due.some(z => z !== y && z.key === y.key && z.kind !== 'email' && meets(z.who, y.who)))) return false;
+    const n = JSON.stringify(y.payload).length, f = arr(y.payload.attachments).length; if (size + n > 8e6 || files + f > 10) return false; size += n; files += f; return true; }).slice(0, GROUP_MAX - 1);
+}
+function innerOf(h){ h = s(h); const m = /<tr><td style="padding:22px 24px;[^"]*">([\s\S]*)<\/td><\/tr><tr><td style="background:[^"]*;padding:14px 24px/.exec(h); if (m) return m[1]; const b = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(h); return b ? b[1] : h; }
+function groupItem(l){
+  if (l.length < 2) return l[0];
+  const esc = v => s(v).replace(/[&<>"]/g, k => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[k])), P = l[0].payload, files = [].concat.apply([], l.map(x => arr(x.payload.attachments)));
+  const html = '<p>To keep your inbox light, here are ' + l.length + ' updates from GrayCo in one e-mail:</p><ol style="padding-left:20px">' + l.map(x => '<li>' + esc(x.payload.subject) + '</li>').join('') + '</ol>'
+    + l.map((x, i) => '<div style="border-top:2px solid #D4A017;margin-top:22px;padding-top:12px"><p style="font-size:17px;font-weight:bold;margin:0 0 8px">' + (i + 1) + '. ' + esc(x.payload.subject) + '</p>' + innerOf(x.payload.html) + '</div>').join('');
+  return Object.assign({}, l[0], { payload: Object.assign({}, P, { subject: l.length + ' updates from GrayCo', html: require('./brand.js').shell(html, { sender: false }), text: undefined, attachments: files.length ? files : undefined }) });
+}
 let sender = sendItem;
 let afterSend = null;   /* hook (cust-release.js): a released text's Job Messages line loses its "Scheduled" label */
 
 /* patch INVITEAUTO: the new-job portal invite held overnight keeps its data-entry pass (meta.portalInvite) when it is released at 7 AM —
    without it the release ran with no pass and data-entry mode skipped it. Only that key; nothing else of the stored meta is carried. */
-function passMeta(m){ return m && typeof m === 'object' && (m.mainFive || m.massOk) ? { mainFive: m.mainFive, massOk: m.massOk } : undefined; }   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
+function passMeta(m){ return m && typeof m === 'object' && (m.mainFive || m.massOk || m.click || m.person || m.manual) ? { mainFive: m.mainFive, massOk: m.massOk, click: m.click || m.person || m.manual ? 1 : undefined } : undefined; }   /* PERSONWALL: click = a person pressed Send; it stays a person's message when it goes in the morning */   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
 /* claim → send → mark. Only items this run claimed are sent; a claimed item is never sent by anyone else. */
-async function sendClaimed(claimed, how){
+async function sendClaimed(claimed, how, together){   /* together: these go as ONE e-mail */
   const out = [];
+  if (together && claimed.length > 1) { const l = claimed; claimed = [Object.assign(groupItem(l), { all: l })]; }
   for (const x of claimed.sort((a, b) => s(a.heldAt).localeCompare(s(b.heldAt)) || s(a.id).localeCompare(s(b.id)))) {
     /* patch GOLIVE2: a send held before the go-live cutoff is never released after it (pause.js refuses it: "skipped: before go-live") */
     let GLs = null; try { GLs = require('./golive.js'); } catch (e) { GLs = null; }
     const how1 = how === 'release' && x.meta && x.meta.manual ? 'manual' : how;   /* patch PHONETEXT: a person's own scheduled text is still theirs at release (data-entry mode lets it go) */
     let r; try { r = await run(how1, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x), passMeta(x.meta)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
-    await cas(st => {
-      const y = st.items.find(z => z.id === x.id); if (!y || y.claim !== x.claim) return false;
+    const all = x.all || [x];
+    await cas(st => { let hit = false; all.forEach(x1 => {
+      const y = st.items.find(z => z.id === x1.id); if (!y || y.claim !== x1.claim) return; hit = true;
+      if (r.capped) { y.status = 'held'; y.releaseAt = r.retryAt || iso(nextRelease(now())); y.error = s(r.error); delete y.claim; return; }   /* the limit per person: it waits for the next day, never lost, never "sent" */
       y.tries = (y.tries || 0) + 1;
       if (r.ok) { y.status = r.paused ? 'skipped' : 'sent'; y.doneAt = iso(now()); y.how = how; if (r.paused) y.error = 'not sent (data-entry mode / before go-live)'; }
       else if (r.retry && y.tries < MAX_TRIES) { y.status = 'held'; y.error = s(r.error || r.status); }
       else { y.status = 'failed'; y.doneAt = iso(now()); y.error = s(r.error || r.status || 'not sent'); }
-      delete y.claim; return true;
-    });
-    if (r.ok && !r.paused && afterSend) { try { await afterSend(x, how); } catch (e) {} }
-    out.push({ id: x.id, kind: x.kind, ok: !!r.ok, paused: !!r.paused });
+      delete y.claim; }); return hit; });
+    for (const x1 of all) { if (r.ok && !r.paused && afterSend) { try { await afterSend(x1, how); } catch (e) {} } out.push({ id: x1.id, kind: x1.kind, ok: !!r.ok, paused: !!r.paused, capped: r.capped ? true : undefined }); }
   }
   return out;
 }
@@ -556,6 +577,11 @@ async function release(opts){
       { const w = await massAgain(one[0]); if (w) { one.forEach(x => { kept[x.id] = 1; }); await cas(st => { one.forEach(x => unclaim(st, x.id)); return true; }); continue; } }   /* NOMASS: the same message to many → not this hour / the card */
       let got = false; const o1 = { who: [].concat.apply([], one.map(x => x.who || [])), key: s(one[0].key), auto: !!one[0].auto };
       await cas(st => { const r = room(st, o1, t); got = r.ok; if (got && !r.pair) { record(st, o1, t); return true; } if (got) return false; st.items.forEach(y => { if (y.claim === c2) { delete y.claim; delete y.claimAt; y.status = 'held'; } }); return true; });
+      if (got && grouping() && one.length === 1 && canGroup(one[0])) {   /* PERSONWALL: what else waits for this address goes in the same e-mail */
+        let more = []; await cas(st => { more = groupWith(st.items.find(x => x.id === one[0].id) || {}, st.items.filter(x => x.status === 'held' && !kept[x.id] && Date.parse(x.releaseAt || 0) <= t)); more.forEach(y => { y.status = 'sending'; y.claim = c2; y.claimAt = iso(t); }); more = more.map(x => JSON.parse(JSON.stringify(x))); return more.length > 0; });
+        for (const x of more) { const w0 = await staleWhy(x, t), w = w0 || await massAgain(x); if (!w) { one.push(x); continue; } if (w0 && w0 !== '?') { await cas(st => { const y = st.items.find(z => z.id === x.id); if (!y) return false; delete y.claim; delete y.claimAt; y.status = 'skipped'; y.dropped = true; y.error = w0; y.doneAt = iso(t); return true; }); out.dropped.push({ id: x.id, why: w0 }); if (dropFn) { try { await dropFn(x, w0); } catch (e) {} } } else await cas(st => { unclaim(st, x.id); return true; }); }
+        res = res.concat(await sendClaimed(one, 'release', true)); break;
+      }
       if (got) res = res.concat(await sendClaimed(one, 'release'));
       break;
     }
@@ -576,9 +602,9 @@ async function sendNow(id){
 async function noteNotices(){ try { await cas(st => { if (st.notices) return false; st.notices = true; return true; }); } catch (e) {} }
 async function list(){ const cur = await store.read(); return load(cur.v).items; }
 
-module.exports = { mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
+module.exports = { massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
   classify, decide, guard, hold, heldResponse, heldOf, release, sendNow, noteNotices, list, staffMail,
-  _t: { setNow: f => { nowFn = f; }, setStore: st => { store = st || dbStore; massStore = st ? module.exports._t.memStore() : null; massMem = { c: [] }; }, setMassStore: st => { massStore = st || null; massMem = { c: [] }; }, massMemReset: () => { massMem = { c: [] }; }, setMassCard: f => { massCard = f || null; }, setSender: f => { sender = f || sendItem; }, setAfterSend: f => { afterSend = f || null; }, setStale: f => { staleFn = f || null; }, memStore: function(){
+  _t: { groupItem, innerOf, setNow: f => { nowFn = f; }, setStore: st => { store = st || dbStore; massStore = st ? module.exports._t.memStore() : null; massMem = { c: [] }; }, setMassStore: st => { massStore = st || null; massMem = { c: [] }; }, massMemReset: () => { massMem = { c: [] }; }, setMassCard: f => { massCard = f || null; }, setSender: f => { sender = f || sendItem; }, setAfterSend: f => { afterSend = f || null; }, setStale: f => { staleFn = f || null; }, memStore: function(){
     let row = null, n = 0;
     return { read: async () => row ? { exists: true, v: JSON.parse(JSON.stringify(row.v)), at: row.at } : { exists: false, v: null, at: '' },
       write: async (cur, v) => { if ((row ? row.at : '') !== cur.at) return false; row = { v: JSON.parse(JSON.stringify(v)), at: 't' + (++n) }; return true; }, peek: () => row && row.v };

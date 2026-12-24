@@ -2494,17 +2494,18 @@ async function janReplay(item, now){
     const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
       headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); }, janPass(item));
     if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
-    return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: 'The text did not go out (' + s(r && r.status) + ').' };
+    return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: limitSay(r) || 'The text did not go out (' + s(r && r.status) + ').' };
   }
   const key = s(process.env.RESEND_API_KEY); if (!key || mailOff()) return { ok: false, error: 'E-mail is not set up on Netlify (RESEND_API_KEY).' };
   let m = {}; try { m = JSON.parse(s(rp.body)); } catch (e) { return { ok: false, error: 'The saved message could not be read.' }; }
   if (s(item.editedBy)) { if (s(item.subject)) m.subject = s(item.subject); if (s(item.html)) m.html = s(item.html); }
   const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(m) }); }, janPass(item));
   if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
-  return r && r.ok ? { ok: true, via: 'email' } : { ok: false, error: 'The e-mail did not go out (' + s(r && r.status) + ').' };
+  return r && r.ok ? { ok: true, via: 'email' } : { ok: false, error: limitSay(r) || 'The e-mail did not go out (' + s(r && r.status) + ').' };
 }
 /* APPRINBOX: an approved first-appointment welcome card (made while data-entry mode is on) passes data-entry mode for exactly that message, as the welcome itself did */
 function janPass(item){ const id = s(item && item.meta && item.meta.apptWelcome); return id && s(item.meta.autoCard) === 'customer_welcome' ? { apptWelcome: id } : undefined; }
+function limitSay(r){ const c = require('./_lib/personwall.js').capped(r); return c ? c.error : ''; }   /* patch PERSONWALL: "Not sent: daily limit reached" on the card */
 function pzHeld(r){ try { return require('./_lib/pause.js').heldAnswer(r) || !!(r && r.headers && r.headers.get && s(r.headers.get('x-gc-golive')) === 'skipped'); } catch (e) { return false; } }
 /* patch GOLIVE2: an approved customer text through the one Twilio path (smsalert.sendC, tag customer): STOP, declined texts and
    🔕 are checked here; quiet hours hold it to 7 AM (pause.js / custquiet). */
@@ -4362,7 +4363,7 @@ async function autaiReceipt0(body, who, invId, amt){
   }
   const r = await CQ().run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
     body: JSON.stringify(payload) }); }, { auto: true, msgKey: rid, pid: s(ij.p.id) });   /* patch CUST95: 9 AM–5 PM, the one limit */
-  if (!r.ok) return { status: 502, out: { ok: false, error: 'The receipt did not go out (' + r.status + ').' } };
+  if (!r.ok) return { status: 502, out: { ok: false, error: limitSay(r) || 'The receipt did not go out (' + r.status + ').' } };
   const now = new Date().toISOString();
   const item = { id: rid, kind: 'receipt', title: '🧾 Payment receipt — ' + clip(doc.job, 80), jobId: s(ij.p.id), jobName: s(ij.p.name), pm: '', pmEmail: '', channel: 'email', to: to, subject: subject,
     html: html, text: htmlText(html), attachments: [], steps: [], step: '', approvals: [], status: 'sent', createdAt: now, updatedAt: now, sentAt: now, sentBy: s(who.name) || who.email,

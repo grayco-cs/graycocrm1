@@ -21,7 +21,7 @@ globalThis.fetch = async (url, o = {}) => {
   if (u.host === 'api.twilio.com') { TEXT.push(String(o.body)); return J({ sid: 'S1' }); }
   if (u.host !== 'db.test') return J({}, 404);
   if (u.pathname === '/auth/v1/user') { const a = String((o.headers || {}).Authorization || ''); return /good-admin/.test(a) ? J({ id: 'ua', email: 'owner@grayco-cs.com' }) : /good-pm/.test(a) ? J({ id: 'up', email: 'pam@grayco-cs.com' }) : J({}, 401); }
-  if (u.pathname.startsWith('/auth/')) return J({ error: 'no' }, 400); if (u.pathname.startsWith('/storage/')) return J([]); if (u.pathname.includes('/rpc/')) { if (!HITS.on || !/gc_guard_hit/.test(u.pathname)) return J(1); const b = JSON.parse(o.body), k = b.p_k + '|' + Math.floor(Date.now() / 1000 / b.p_win); return J(HITS.n[k] = (HITS.n[k] || 0) + (b.p_n || 1)); }   /* HITS.on: the send counts for real (the 3 a day to one person) */
+  if (u.pathname.startsWith('/auth/')) return J({ error: 'no' }, 400); if (u.pathname.startsWith('/storage/')) return J([]); if (u.pathname.includes('/rpc/')) { if (!HITS.on || !/gc_guard_hit/.test(u.pathname)) return J(1); const b = JSON.parse(o.body), k = b.p_k + '|' + Math.floor(Date.now() / 1000 / b.p_win); return J(HITS.n[k] = (HITS.n[k] || 0) + (b.p_n == null ? 1 : b.p_n)); }   /* HITS.on: the send counts for real (the 3 a day to one person) */
   const t = u.pathname.split('/').pop(), L = T[t] = T[t] || [], pk = PK[t] || 'id', q = [...u.searchParams].filter(([k]) => !['select', 'order', 'limit', 'on_conflict', 'offset', 'or'].includes(k)), rows = L.filter(r => q.every(([k, c]) => hit(r, k, c)));
   const at = new Date().toISOString(), pref = String((o.headers || {}).Prefer || '');
   if (me === 'GET') { let l = rows.slice(); const [c, d] = (u.searchParams.get('order') || '').split('.'); if (c) l.sort((a, b) => (String(a[c]) < String(b[c]) ? -1 : 1) * (d === 'desc' ? -1 : 1)); return J(l.slice(0, +u.searchParams.get('limit') || 1e6)); }
@@ -31,7 +31,7 @@ globalThis.fetch = async (url, o = {}) => {
 const kv = (k, v) => { T.gc_kv = (T.gc_kv || []).filter(r => r.key !== k); T.gc_kv.push({ key: k, value: v, updated_at: new Date().toISOString() }); };
 const tk = c => (c + 'k'.repeat(43)).slice(0, 43);
 function world(){
-  HITS.n = {};
+  HITS.n = {}; try { require(F + '_lib/personwall.js')._reset(); } catch (e) {}
   for (const k of Object.keys(T)) T[k] = []; MAIL.length = TEXT.length = 0;
   kv('gc_automation_pause', { on: true }); kv('invs', []);
   kv('users', [{ id: 'ua', name: 'Owner One', email: 'owner@grayco-cs.com', role: 'Admin', active: true }, { id: 'up', name: 'Pam Pm', email: 'pam@grayco-cs.com', role: 'Project Manager', active: true }, { id: 'uo', name: 'Olive Office', email: 'olive@grayco-cs.com', role: 'Office', active: true }]);

@@ -729,7 +729,7 @@ function deviceScreen(info){
   main.appendChild(h('section', { class: 'card signin', id: 'deviceBox' }, [h('h2', { text: tr('device') }), h('p', { class: 'muted', text: tr('deviceNote', { to: info.to || '' }) }), send, code, ok, err, h('p', { class: 'muted', text: tr('remember') })]));
   send.addEventListener('click', function(){
     send.disabled = true;
-    post(ACC, { action: 'device-start' }, { token: token }).then(function(r){ send.disabled = false; if (!r.data.ok) { err.textContent = r.data.error || tr('notActive'); return; } code.hidden = false; ok.hidden = false; send.textContent = tr('resend'); err.textContent = ''; try { code.focus(); } catch (e) {} });
+    post(ACC, { action: 'device-start' }, { token: token }).then(function(r){ send.disabled = false; if (!r.data.ok) { err.textContent = r.data.error || tr('notActive'); return; } code.hidden = false; ok.hidden = false; send.textContent = tr('resend'); err.textContent = r.data.sent === false ? tr('fcNoMore') : ''; try { code.focus(); } catch (e) {} });
   });
   ok.addEventListener('click', function(){
     ok.disabled = true;

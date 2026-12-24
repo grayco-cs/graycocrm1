@@ -37,9 +37,19 @@ async function customerTurn(out){
 /* patch CUST95: a waiting message that is not true any more was dropped — the job's 💬 says so; an appointment notice → the office calls */
 async function onDropped(item, why){
   const m = (item && item.meta) || {}, pid = s(m.pid), appt = /^appt/.test(s(item && item.key)), at = new Date().toISOString();
+  /* patch PERSONWALL: it only waited too long (one automatic message a day) and is still true → its words go on the job's portal page, no text, no e-mail, no push */
+  let posted = false; if (/more than 3 days/.test(why) && item.auto && !appt) { try {
+    if (pid && !(await require('./_lib/pause.js').isPaused()) && !(await require('./_lib/custstale.js').why(item, Date.now()))) { const w = wordsOf(item); posted = !!(w && (await require('./_lib/custreach.js').postPortal(pid, w, 'waited', item.id, true)).ok); } } catch (e) { posted = false; }
+    if (!posted) { try { await core().officeTodo('cust_missed_' + s(item.id), '📨 A customer message did not go: ' + (wordsOf(item).split('\n')[0].slice(0, 80) || 'see the job'), 'It waited more than 3 days (customers get one automatic message a day). Send it yourself if it is still needed. To: ' + s(item.to).slice(0, 120) + '.', { kind: 'cust_missed', pid: pid }); } catch (e) {} } }
   if (pid) { const id = 'CQDROP_' + s(item.id), has = function(l){ return l.some(function(x){ return x && s(x.id) === id; }); };
-    try { await core().kvListUpdate('gc_job_messages', function(l){ return has(l) ? null : { list: l.concat([{ id: id, pid: pid, authorId: 'gc:custquiet', authorName: 'GrayCo (automatic)', text: 'An automatic customer message was not sent: ' + why + '.', at: at, source: 'custquiet', staffOnly: true, tags: [] }]), check: has }; }); } catch (e) {} }
+    try { await core().kvListUpdate('gc_job_messages', function(l){ return has(l) ? null : { list: l.concat([{ id: id, pid: pid, authorId: 'gc:custquiet', authorName: 'GrayCo (automatic)', text: 'An automatic customer message was not sent: ' + why + (posted ? ' — it is on their portal page instead' : '') + '.', at: at, source: 'custquiet', staffOnly: true, tags: [] }]), check: has }; }); } catch (e) {} }
   if (appt) { try { await core().officeTodo('appt_call_' + s(item.id), '📞 Call the customer — an appointment notice did not go', 'The automatic appointment notice was not sent: ' + why + '.', { kind: 'appt_notice', pid: pid }); } catch (e) {} }
+}
+/* the words of a waiting text / e-mail, as plain text without links */
+function wordsOf(x){
+  const p = (x && x.payload) || {}, html = require('./_lib/custquiet.js')._t.innerOf(p.html || '');
+  const t = x && x.kind === 'sms' ? s(x.body) : s(p.subject) + '\n' + s(html ? html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<a\b[\s\S]*?<\/a>/gi, '').replace(/<(br|\/p|\/div|\/li|\/tr)[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') : p.text);
+  return t.replace(/https?:\/\/\S+/g, '').replace(/\s*(Reply STOP[^.\n]*\.?)/gi, '').replace(/[ \t]+/g, ' ').replace(/ *\n[\s]*/g, '\n').trim().slice(0, 900);
 }
 async function runRelease(opts){
   opts = opts || {};

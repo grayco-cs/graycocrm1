@@ -95,7 +95,7 @@ async function sendMail(to, subject, html, ro){
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       /* patch SUBREPLY: a sub's paper to sign comes From GrayCo Portal <portal@>; replies go to the CRM (that job's sub thread / subs@in), not office@ */
       body: JSON.stringify(await (async function(){ const SR = require('./subreply.js'), so = SR.opts(Object.assign({ kind: 'portal' }, SR.current(), ro || {}), subject); return { from: SR.fromFor(so.kind), reply_to: await SR.replyTo(so, [to]), to: [to], subject: clip(subject, 200), html: require('./brand.js').shell(html, { sender: false }), headers: { 'X-GrayCo-CRM': 'sub-sign' } }; })()) });
-    return r.ok ? { ok: true } : { ok: false, error: 'The e-mail did not go out (' + r.status + ').' };
+    return r.ok ? { ok: true } : { ok: false, error: (require('./personwall.js').capped(r) || {}).error || 'The e-mail did not go out (' + r.status + ').' };
   } catch (e) { return { ok: false, error: 'The e-mail did not go out (no answer).' }; }
 }
 /* has GrayCo already e-mailed this sub a paper to sign (a lien waiver or one of these)? — then later ones go on their own */

@@ -224318,7 +224318,8 @@ function css(){
 function statusChip(r){
   if (r.dlv === 'bounced' || r.dlv === 'complained') return '<span class="gc-sl-c bad">' + (r.dlv === 'bounced' ? 'Bounced' : 'Marked spam') + '</span>';
   if (r.status === 'paused') return '<span class="gc-sl-c warn">⏸ Paused</span>';
-  if (r.status === 'failed') return '<span class="gc-sl-c bad">Failed</span>';
+  if (/^not sent/.test(r.status)) return '<span class="gc-sl-c bad">Not sent, daily limit reached</span>';   /* patch PERSONWALL */
+  if (/^failed/.test(r.status)) return '<span class="gc-sl-c bad">Failed</span>';
   if (r.dlv === 'delivered') return '<span class="gc-sl-c ok">Delivered</span>';
   if (r.dlv === 'delayed') return '<span class="gc-sl-c warn">Delayed</span>';
   return '<span class="gc-sl-c ok">Sent</span>';
@@ -224387,7 +224388,7 @@ function waitingHtml(){
 function sentHtml(){
   var L = S.list, f = L.f;
   var h = '<div class="gc-sl-f"><select data-sl-f="type" aria-label="Type">' + typeOptions(f.type) + '</select>'
-    + '<select data-sl-f="status" aria-label="Status">' + [['', 'Any status'], ['sent', 'Sent'], ['delivered', 'Delivered'], ['bounced', 'Bounced'], ['paused', '⏸ Paused'], ['failed', 'Failed']].map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === f.status ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>'
+    + '<select data-sl-f="status" aria-label="Status">' + [['', 'Any status'], ['sent', 'Sent'], ['delivered', 'Delivered'], ['bounced', 'Bounced'], ['paused', '⏸ Paused'], ['not sent, daily limit reached', 'Not sent, daily limit reached'], ['failed', 'Failed']].map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === f.status ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>'
     + '<select data-sl-f="pid" aria-label="Job" style="max-width:220px">' + jobOptions(f.pid) + '</select>'
     + (wide() ? '<label style="display:flex;gap:4px;align-items:center;font-size:13px"><input type="checkbox" data-sl-f="waiting"' + (f.waiting ? ' checked' : '') + '> Waiting on a reply</label>' : '')
     + '<form data-sl-q style="display:inline-flex;gap:4px"><input type="search" name="q" value="' + esc(f.q) + '" placeholder="To, subject, job…"><button class="gc-sl-b" type="submit">Search</button></form></div>';

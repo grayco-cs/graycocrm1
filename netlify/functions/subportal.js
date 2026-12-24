@@ -2094,7 +2094,7 @@ async function register(body){
   if (tlLics.length) { try { await TL().saveSignup(profile, tlLics, tlDeps()); } catch (e) { console.warn('[subportal] license papers', e.message); } }   /* patch TRADELIC: the license(s) → My Documents */
   await PSUBS().mark('signup');   /* patch PORTALSUBS: a new sign-up → the CRM's Subs list within seconds */
   await TRV().queueFrom(profile);   /* patch SUBTRADES: a typed trade / area nobody knows → ✅ Approvals (the office) */
-  if (svTok) { const sent = await svMail(profile, svTok); await svText(profile, svCode); return { ok: true, approved: false, verify: true, sent: !!sent, message: SV_MSG }; }   /* SIGNUPVERIFY · LATECODE: + the code by GrayCo text */
+  if (svTok) { require('./_lib/personwall.js').together([profile.email, profile.phone]); const sent = await svMail(profile, svTok); await svText(profile, svCode); return { ok: true, approved: false, verify: true, sent: !!sent, message: SV_MSG }; }   /* SIGNUPVERIFY · LATECODE: + the code by GrayCo text */
   if (tmatch.ask) { try { await TEAM().add(TEAM().keySub(tmatch.ask.id), { name: p.name, email: email, phone: p.phone }, { email: email, name: s(p.name), role: 'signup' }, { kind: 'sub', companyName: tmatch.ask.company, status: 'requested', via: 'request', primary: { email: tmatch.ask.email, phone: tmatch.ask.phone } }); } catch (e) { console.warn('[subportal] join request', e.message); } }
   if (invited) await upsertRows([rowFor('invites', Object.assign({}, inv.data, { usedAt: new Date().toISOString(), usedBy: profile.id }))], email);
   try { await bmLinkSignup(profile, invited ? inv.data : null); } catch (e) { console.warn('[subportal] manual bids', e.message); }   /* patch BIDMANUAL: the bids GrayCo entered for them */
@@ -2129,6 +2129,7 @@ async function svResend(email, opt){   /* patch LATECODE: opt.text — the perso
   SV_SEEN.set(email, Date.now()); if (SV_SEEN.size > 2000) SV_SEEN.clear();
   const row = (await listRows([eq('collection', 'users'), eq('email', email)]))[0], prof = row && row.data;
   if (!svUnconfirmed(prof)) return same;
+  if (opt && opt.text && !(await require('./_lib/personwall.js').codeTake([email, prof.phone])).ok) return Object.assign({}, same, { sent: false, message: SV_HELD });   /* patch PERSONWALL: 3 an hour, 5 a day; asked first, so the link and the code they already have keep working */
   const v = TEAM().verifyToken(), ov = prof.emailVerify || {}, next = Object.assign({}, prof, { emailVerify: { hash: v.hash, exp: v.exp } });
   if (ov.codeHash) Object.assign(next.emailVerify, { codeHash: ov.codeHash, codeExp: ov.codeExp, codeTries: ov.codeTries || 0 });   /* patch LATECODE: a code already texted keeps working */
   const code = opt && opt.text ? svCodeIssue(next) : '';   /* patch LATECODE: a fresh text code with the fresh link (an older code stays until it runs out) */
@@ -2431,6 +2432,7 @@ function pwTextLib(){
     signIn: async function(email, pw){
       try { const r = await fetch(sbUrl() + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: anonKey(), 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: pw }) }); return r.ok ? await r.json() : null; } catch (e) { return null; }
     },
+    pair: function(l){ require('./_lib/personwall.js').together(l); },
     bell: function(key, title, sub){ return MG.staffBell(key, title, sub); },
     hit: function(key, win){ return MG.D.hit(key, win); }
   });
@@ -2444,6 +2446,7 @@ async function resetPassword(body){
   RESET_SEEN.set(email, now); if (RESET_SEEN.size > 2000) RESET_SEEN.clear();
   { const ur = (await listRows([eq('collection', 'users'), eq('email', email)]).catch(function(){ return []; }))[0];   /* patch SUBSEC: a removed account gets no reset link (the same answer) */
     if (await GONE().hit({ email: email, createdAt: ur && ur.data ? s(ur.data.createdAt) || '0' : '' }).catch(function(){ return null; })) return { ok: true, sent: true }; }
+  if (!(await require('./_lib/personwall.js').codeTake([email])).ok) return { ok: true, sent: true };   /* patch PERSONWALL: 3 an hour, 5 a day; the last link keeps working, the answer is the same as for an e-mail nobody knows */
   const back = resetBack(body.back);
   let link = '';
   try {
