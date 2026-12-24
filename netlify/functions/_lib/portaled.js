@@ -62,7 +62,7 @@ function attach(view, p){
   view.scopes = x.scopes;
   if (x.milestones.length) {
     /* patch SCHEDSYNC: a milestone is also a row on the job's schedule (pms_…, already in the steps) — once; the 2-week window */
-    const t = new Date(Date.now()).toISOString().slice(0, 10), have = {};
+    const t = require('./memday.js').day(), have = {};
     const steps = arr(view.job.steps).map(function(y){ const o = Object.assign({}, y); delete o.now; have[s(o.name).toLowerCase() + '|' + s(o.date)] = 1; return o; })
       .concat(x.milestones.filter(function(m){ return !have[s(m.name).toLowerCase() + '|' + s(m.date)]; }).map(function(m){ return { name: m.name, date: m.date, end: m.end, done: m.done || false, completion: /complet|final|finish/i.test(m.name) }; }));
     const Y = require('./schedsync.js'), w = Y.custWindow(steps, t, { relaxed: Y.modeOf(p) === 'relaxed' });

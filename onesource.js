@@ -108,6 +108,7 @@ function act(a){
   a = a || {};
   try {
     if (a.act === 'invoicePdf') { if (typeof W._gcViewInvoicePDF === 'function') return W._gcViewInvoicePDF(a.id, a.pid); if (typeof W.gcOpenInvoicePDF === 'function') return W.gcOpenInvoicePDF(a.id); return toast('The invoice PDF maker is not loaded yet.'); }
+    if (a.act === 'leftEnd') return W._gcLeftCheck.end(a).then(function(r){ toast(r.ok ? 'Their sign-in has ended.' : 'Not ended yet, try again. ' + r.error); CACHE = {}; if (D.querySelector('[data-os-modal="admin"]')) openAll(); });   /* patch LEFTPERSON */
     if (a.act === 'url') return W.open(a.url, '_blank', 'noopener');
     if (a.act === 'data') { var x = arr(crm().expenses).filter(function(e){ return s(e.id) === s(a.id); })[0]; if (x && typeof W._viewFile === 'function') return W._viewFile(x.receiptData, x.receiptName || 'Receipt'); return go('expenses'); }
     if (a.act === 'subCoi') { if (typeof W._gcOpenSubCOI === 'function') return Promise.resolve(W._gcOpenSubCOI(a.id || a.name)).then(function(ok){ if (ok === false) toast('No COI file on this sub yet.'); }); return go('subs'); }
@@ -238,11 +239,12 @@ function repaint(){
 }
 
 /* ── 3 · ⚙ Admin → 🧮 Data check (company-wide) ── */
-var AREAS = { all: 'All', portal: 'Portal ↔ CRM', job: 'Jobs · duplicates', ar: 'Customers / A/R', ap: 'Sub bills / A/P', costs: 'Costs', company: 'Wrong company', payroll: 'Payroll' };
+var AREAS = { all: 'All', portal: 'Portal ↔ CRM', job: 'Jobs · duplicates', ar: 'Customers / A/R', ap: 'Sub bills / A/P', costs: 'Costs', company: 'Wrong company', payroll: 'Payroll', people: 'People' };
 var VIEW = { area: 'all' };
 function allFlags(){ return cached('all', function(){ var r = C.checkAll(data(), {}); var have = {}; r.flags.forEach(function(f){ have[f.id] = 1; });
   arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (/^(ledger_off|ledger_like|inv_no_job|overpaid|lines_sum)$/.test(f.code)) return;   /* patch MONEYFLOW: this page works these out itself — a fixed one must not stay until tomorrow's check */ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
   try { arr(W._gcDupJob && W._gcDupJob.undoFlags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch DUPJOB5: merges of the last 7 days → ↩ Undo */
+  try { arr(W._gcLeftCheck && W._gcLeftCheck.flags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch LEFTPERSON: left, sign-in still on */
   return r; }); }
 function openAll(){
   if (outsider() || !books()) return;
@@ -258,6 +260,7 @@ function openAll(){
   wire(ov, list);
   ov.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('[data-os-area]') : null; if (!b) return; VIEW.area = b.getAttribute('data-os-area'); openAll(); });
   pull(false).then(function(ch){ if (ch && D.querySelector('[data-os-modal="admin"]')) openAll(); });
+  if (W._gcLeftCheck) W._gcLeftCheck.pull().then(function(ch){ if (ch) { CACHE = {}; if (D.querySelector('[data-os-modal="admin"]')) openAll(); } });   /* patch LEFTPERSON */
 }
 /* the card on ⚙ Admin, right under the settings hub (the page is React: a node we add is put back when it is drawn again) */
 function adminCard(){

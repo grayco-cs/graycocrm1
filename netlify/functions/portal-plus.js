@@ -423,7 +423,7 @@ async function staffAct(body, who){
         : 'appr_mtq_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) + '_' + crypto.createHash('sha256').update(done.map(function(c){ return c.id + ':' + money(c.price); }).sort().join('|')).digest('hex').slice(0, 12);
       /* owner decision 4: the Maintenance Agreement (DRAFT for lawyer review) goes with every plan sign request and into the portal */
       let agRef = '';
-      try { const T = A.settings.tiers[tierQ] || {}; const ag = require('./_lib/maint-docs.js').agreement({ customer: custName(p), property: s(p.address) || job, plans: done.map(function(c){ return { planName: c.planName, freq: c.freq, price: c.price, includes: c.includes, handyman: c.handyman }; }), tierName: T.name, discount: T.discount, autoRenew: false, date: nowIso().slice(0, 10) }, sel());
+      try { const T = A.settings.tiers[tierQ] || {}; const ag = require('./_lib/maint-docs.js').agreement({ customer: custName(p), property: s(p.address) || job, plans: done.map(function(c){ return { planName: c.planName, freq: c.freq, price: c.price, includes: c.includes, handyman: c.handyman }; }), tierName: T.name, discount: T.discount, autoRenew: false, date: require('./_lib/memday.js').day() }, sel());
         agRef = await storePdf(ag, 'Maintenance Agreement (DRAFT) — ' + job + '.pdf');
         if (agRef) for (const c of done) await contractChange(c.id, function(x){ x.agreementRef = agRef; }); } catch (e) {}
       queued = await core().queueApproval({ id: qid, kind: 'maint_quote', pid: pid, jobName: job, pm: pm, to: to, subject: 'Your maintenance plan quote' + (done.length > 1 ? 's' : '') + ' — ' + job, html: html,

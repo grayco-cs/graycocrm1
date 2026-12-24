@@ -273,6 +273,11 @@ async function addPerson(actor, body){
   if (L.restricted) Object.assign(row, { profile: 'marketing', mkt_active: true });
   else if (L.profile) row.profile = L.profile;
   if (L.payroll && L.role !== 'admin') row.payroll = true;
+  if (had) {   /* a switched-off row that comes back: nothing of the old position stays (payroll, office, marketing, executive) */
+    const old = k => Object.prototype.hasOwnProperty.call(had, k);
+    if (old('payroll')) row.payroll = row.payroll === true; if (old('profile')) row.profile = row.profile || null; if (old('mkt_active')) row.mkt_active = row.mkt_active === true;
+    ['admin_tier', 'exec_locked_at'].forEach(k => { if (old(k) && had[k] != null) row[k] = null; }); if (old('exec_grants')) row.exec_grants = {};
+  }
   if (st.ready) Object.assign(row, { position_id: pos.id, cap_add: extras.add, cap_remove: extras.remove, start_date: /^\d{4}-\d\d-\d\d$/.test(s(body.startDate)) ? s(body.startDate) : null, pay_kind: /^(hourly|salary|owner)$/.test(s(body.pay)) ? s(body.pay) : null });
   if (L.role === 'admin' && pos.tier === 'executive') row.role = 'staff';   /* made an Executive below — never an Owner for a moment */
   let up = await _D.sb('gc_staff?on_conflict=email', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row) });

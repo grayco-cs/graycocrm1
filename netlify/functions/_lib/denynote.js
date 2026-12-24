@@ -124,7 +124,7 @@ function typedFields(b, company){
   }
   const tin = digits(b.tin), tinType = b.tinType === 'ssn' ? 'ssn' : 'ein';
   const f = { legalName: clip(b.legalName, 120), businessName: clip(b.businessName, 120), taxClass: CLASSES.indexOf(s(b.taxClass)) > -1 ? s(b.taxClass) : clip(b.taxClass, 60), address: clip(b.address, 200), tinType: tinType,
-    signedName: clip(b.signName, 80), signed: ymd(b.signDate) || new Date().toISOString().slice(0, 10) };
+    signedName: clip(b.signName, 80), signed: ymd(b.signDate) || require('./memday.js').day() };
   if (!f.legalName) need.push('the legal name');
   if (!f.taxClass) need.push('the tax classification');
   if (!f.address) need.push('the address');
