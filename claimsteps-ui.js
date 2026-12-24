@@ -47,8 +47,9 @@ function facts(c){
     owes: { carrier: Math.max(0, num(m.carrierOwes) - num(m.depOutstanding)), owner: num(m.ownerOwes), dep: num(m.depOutstanding) }, sla: sla, phaseAt: phaseAt(c), closedAt: phaseAt(c, 'Closed') };
 }
 function of(c){ var f = facts(c); return Object.assign(K.build(f, c.steps), { f: f }); }
+function whoGets(c, ref){ var l = []; try { arr(G().ext.outboxFor(c.id)).forEach(function(o){ if (o && s(o.refId) === s(ref) && o.program === 'email') l.push(s(G()._test.payloadFor(o).claim.emailTo)); }); } catch (e) {} l = l.filter(Boolean); return l.length ? ' It goes to ' + l.join(', ') + '.' : ''; }
 /* what waits for this person's OK comes before the next step (the same card the easy screen always had) */
-function first(c, r){ var n = null; try { n = G().p2.nextStep(c, { settings: G().settings() }); } catch (e) {} if (n && n.k === 'approve') return { k: 'approve', l: n.title, hint: n.hint, missing: [], btn: { t: n.btn.replace(/^✓ /, ''), a: n.act, v: n.v } }; return r.cur; }
+function first(c, r){ var n = null; try { n = G().p2.nextStep(c, { settings: G().settings() }); } catch (e) {} if (n && n.k === 'approve') return { k: 'approve', l: n.title, hint: n.hint + whoGets(c, n.v), missing: [], btn: { t: n.btn.replace(/^✓ /, ''), a: n.act, v: n.v } }; return r.cur; }
 
 /* ══ ON THE CLAIM ════════════════════════════════════════════════════════════════════════════════ */
 function dueText(d){ if (!d) return ''; if (d.today) return 'due today'; var a = Math.abs(d.left), h = a / 36e5, t = h < 1 ? Math.max(1, Math.round(a / 6e4)) + ' min' : h < 48 ? Math.round(h) + (Math.round(h) === 1 ? ' hour' : ' hours') : Math.round(h / 24) + ' days'; return d.late ? t + ' late' : 'due in ' + t; }
