@@ -28,6 +28,17 @@ once("suppDays: num(o.suppDays) || 7 }; }", "suppDays: num(o.suppDays) || 14 }; 
 once("ours = ests.filter(function(e){ return e.side === 'grayco'; }).slice(-1)[0];\n    if (!ours) { var be", "ours = (W._gcClaimWay && W._gcClaimWay.ourFinal(c)) /* patch INSEND */ || ests.filter(function(e){ return e.side === 'grayco'; }).slice(-1)[0];\n    if (!ours) { var be", 'the suggestions compare our final one')
 line('netlify/functions/_lib/fa-core.js', '  var nextFollow = function(', 'the next follow-up')
 line('netlify/functions/_lib/fa-core.js', '    followSupp: supp.sentAt', 'the 14 days of a supplement')
+def lines(path, start, end, what):
+    """several lines of a server file, word for word, in the page"""
+    global t, n
+    f = open(os.path.join(R, path), encoding='utf-8').read(); i = f.index(start); b = f[i:f.index(end, i) + len(end)]
+    if b in t: return
+    j = t.index("function closeoutState(c, p, opts){"); j = t.index("  var depOpen = !(dep.received", j) if t.find("  var paidAll", j, j + 4000) < 0 else t.index("  var paidAll", j); t = t[:j] + b + t[t.index(end, j) + len(end):]; n += 1
+lines('netlify/functions/_lib/fa-core.js', '  var paidAll = ', "'Not requested yet' });", 'one check that pays everything')
+line('netlify/functions/_lib/fa-core.js', '  var open = due && ', 'a closed claim has nothing open')
+once("var auto = st.due && st.suppDone && !dep.requestedAt &&", "var auto = st.due && st.suppDone && st.depOpen /* patch INSEND */ && !dep.requestedAt &&", 'nothing to ask for')
+once("function srcExt(out){   /* AUTO7-td2src", "function insPmHere(){ try { return /^Insurance$/i.test(s(window._gcRP && window._gcRP.role && window._gcRP.role())); } catch (e) { return false; } }   /* patch INSEND */\nfunction srcExt(out){   /* AUTO7-td2src", 'who is here')
+once("arr(l).forEach(function(o){ if (o && o.key && o.title) out.push(item(Object.a", "arr(l).forEach(function(o){ if (o && o.key && o.title && !(/^(ins4:|a7:(co|mtg):)/.test(o.key) && insPmHere()) /* patch INSEND: his morning list and the claim's own list have it */) out.push(item(Object.a", 'the to-do list of an Insurance PM')
 line('netlify/functions/_lib/automations.js', "  ['adjuster_followups', ", 'the switch')
 once("SERIES_AUTO = Object.freeze({ adjuster_followup: 'Adjuster follow-ups (every 7 days):", "SERIES_AUTO = Object.freeze({ adjuster_followup: 'Depreciation follow-ups to the adjuster (every 7 days):", 'the series')
 once("then the depreciation packet. Follow-ups go to the adjuster every 7 days until each is marked received / approved / denied.</p>", "then the depreciation packet. A supplement with no answer comes back to the PM every 14 days with the mail ready. The depreciation is followed up every 7 days, the first time after the PM’s OK, until it is received or denied.</p>", 'the words on the Closeout tab')
