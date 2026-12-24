@@ -131,7 +131,7 @@ function undoToast(inv, label){
     if (!el) { el = D.createElement('div'); el.id = 'gcpt2-toast'; el.setAttribute('role', 'status'); el.setAttribute('data-gc-keep', '1'); D.body.appendChild(el);
       el.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-pt2t]'); if (!b) return; e.preventDefault(); e.stopPropagation();
         if (b.getAttribute('data-pt2t') === 'undo') undo(b.getAttribute('data-inv')); el.style.display = 'none'; }); }
-    el.innerHTML = '<span>🧾 ' + esc(label) + ' · ' + esc(money(inv.amt)) + ' → customer portal in 2 min</span><button type="button" data-pt2t="undo" data-inv="' + esc(inv.id) + '">↩ Undo</button><button type="button" data-pt2t="x" aria-label="Close">✕</button>';
+    el.innerHTML = '<span>🧾 ' + esc(label) + ' · ' + esc(money(inv.amt)) + ' → ' + (goesNow() ? 'goes to the customer by itself' : 'waits for the PM’s OK in Approvals') + '</span><button type="button" data-pt2t="undo" data-inv="' + esc(inv.id) + '">↩ Undo</button><button type="button" data-pt2t="x" aria-label="Close">✕</button>';
     el.setAttribute('data-inv', s(inv.id)); el.style.display = 'flex';
     clearTimeout(el.__t); el.__t = later(function(){ el.style.display = 'none'; }, Math.max(1000, Date.parse(inv.visibleAt) - Date.now()));   /* the note only — nothing is sent or read */
   } catch (e) { warn(e); }
@@ -145,8 +145,10 @@ function setInvs(f){
   try { if (W._crm && Array.isArray(W._crm.invoices)) W._crm.invoices = f(W._crm.invoices); } catch (e) {}
 }
 function invById(id){ return arr(C().invoices).filter(function(x){ return x && s(x.id) === s(id); })[0] || null; }
+/* patch INVRULE: until the one date (acctans-core.js send) an invoice the CRM makes waits on its card; moving the bar is not the OK */
+function goesNow(){ try { return !!W.GCAcctAns.send.on(); } catch (e) { return false; } }
 function visibleFields(now, p, from, to){
-  return { status: 'sent', sentDate: ymd(new Date(now)), _approvedBy: myName() + ' (progress drag)', _approvedAt: new Date(now).toISOString(), visibleAt: new Date(now + WIN_MS).toISOString(),
+  return { status: 'sent', sentDate: ymd(new Date(now)), visibleAt: new Date(now + WIN_MS).toISOString(),
     byDrag: { by: myName(), email: meEmail(), from: from, to: to, at: new Date(now).toISOString() }, updatedAt: new Date(now).toISOString() };
 }
 function drag(p, val){

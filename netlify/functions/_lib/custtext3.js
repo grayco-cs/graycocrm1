@@ -159,7 +159,7 @@ async function sweep(opts){
       const num = C.invNumber(r), amt = C.invAmount(r), due = ymd(r.dueDate || r.due);
       if (on.ctext_invoice && C.invBalance(r) > 0) {
         const sd = sentDay(r);
-        if (sd && !s(r.shownAt) && daysBetween(sd, today) <= 3 && sd >= sinceDay) {   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
+        if (sd && !s(r.shownAt) && !s(r.handedAt) /* a person gave it to them: they have it */ && daysBetween(sd, today) <= 3 && sd >= sinceDay) {   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
           const pf = await sentProof(data, r);   /* patch SENTPROOF */
           if (pf.skip) tally({ skipped: pf.skip }); else tally(await textOne({ data, p, kind: 'ctext_invoice', key: 'inv|' + s(r.id), sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '🧾 Invoice ' + num,
             text: fill(WORDS.ctext_invoice, { num: num, amount: usd(amt), due: due ? ', due ' + when(due) : '' }) }));
@@ -169,6 +169,7 @@ async function sweep(opts){
         const left = daysBetween(today, due);
         if (left !== 3 && left !== 1) continue;
         if (today < sinceDay) continue;
+        if (require('./wassent.js').marked(r)) { tally({ skipped: 'put back as sent on Data check: no automatic reminder' }); continue; }   /* patch WASSENT */
         /* paid status checked again right before sending (the newest CRM copy) */
         const fresh = await C.crmData(true).catch(function(){ return data; });
         const r2 = arr(fresh.invs).concat(arr(fresh.invoices)).find(function(x){ return s(x.id) === s(r.id); }) || r;

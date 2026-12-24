@@ -28,9 +28,11 @@ function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && 
 function myName(){ var e = myEmail(); var u = arr((W._crm || {}).users).filter(function(x){ return low(x.email) === e; })[0]; return s(u && u.name); }
 function norm(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
 function isMe(p){ if (!p) return false; var e = myEmail(), n = norm(myName()); return !!((e && low(p.email) === e) || (n && p.name && norm(p.name) === n)); }
-function inChain(x){ return !!x && arr(x.chain).some(isMe); }
-function holderMe(x){ return !!(x && x.holder && isMe(x.holder)); }
-function myRole(x){ var m = arr(x && x.chain).filter(isMe)[0]; return m ? s(m.role) : ''; }
+/* patch INVRULE: APMs and superintendents see no money — an invoice card is never theirs, also one made before this rule */
+function fits(x, p){ try { return !(p && /^(apm|super)$/.test(s(p.role)) && T() && T().noField && T().noField(x)); } catch (e) { return true; } }
+function inChain(x){ return !!x && arr(x.chain).some(function(p){ return isMe(p) && fits(x, p); }); }
+function holderMe(x){ return !!(x && x.holder && isMe(x.holder) && fits(x, x.holder)); }
+function myRole(x){ var m = arr(x && x.chain).filter(function(p){ return isMe(p) && fits(x, p); })[0]; return m ? s(m.role) : ''; }
 /* waiting on me: the holder; the APM also for a super's card ("APMs get super and PM approvals") */
 function waitsOnMe(x){ if (!x || x.status !== 'waiting' || x.step !== 'pm' || !x.holder) return false; return holderMe(x) || (x.holder.role === 'super' && myRole(x) === 'apm'); }
 function qItem(id){ try { var c = W._gcCustApprovals ? W._gcCustApprovals() : null; return arr(c && c.all).filter(function(y){ return s(y.id) === s(id); })[0] || null; } catch (e) { return null; } }

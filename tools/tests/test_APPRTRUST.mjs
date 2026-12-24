@@ -97,7 +97,7 @@ const allErrs = [];
   const it = Q().find(x => x.kind === 'document' && x.jobId === 'PT1');
   ok('A4 his own click (a paper from the library) makes no card: not waiting, recorded who + when', !!it && it.status !== 'waiting' && it.byClick && it.byClick.name === 'Demo PM', { r, st: it && it.status, trust: it && it.trust, byClick: it && it.byClick, fail: it && it.autoFailed, log: it && it.log, holder: it && it.holder });
   const t2 = await apText(A);
-  ok('A5 … and nothing new waits on him', !/Your paper/.test(t2) || !/Waits on: you/.test((t2.split('Your paper')[1] || '').slice(0, 200)));
+  ok('A5 … and nothing new waits on him', !/Your paper/.test(t2) || !/Waits on: you/.test((t2.split('Your paper')[1] || '').slice(0, 200)), (t2.split('Your paper')[1] || '').slice(0, 400));
   /* owner 12/16 (later): 🤝 My approvals — his own Ask / Automatic per action and "the office may approve my cards" */
   await A.ev(() => window._gcApprTrust.openMine());
   const mj = await waitFor(A, () => { const el = document.querySelector('#gc-gtr-sheet [data-gtr-aud="mine"]'); return el && el.querySelector('[data-gtr-mine]') ? el.textContent : ''; }, null, 20000);
