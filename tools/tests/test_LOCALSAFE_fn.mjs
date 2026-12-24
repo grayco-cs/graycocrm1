@@ -322,10 +322,39 @@ console.log('8 · subs that were merged, archived or deleted on purpose are not 
   g = await call('GET', null, { q: { digest: '1' } }); ok(!/Sample|"into"|"mark"|"S\d/.test(JSON.stringify(g.j)), 'the open answer names nobody and no record', g.j); NOW = N0;
 }
 
+console.log('8c · the check counts the copy of a list that counts: the newer of the one row and its pieces');
+{ /* 12/24: Subs and Vendors had old pieces and a newer one row; the check compared the devices with the size written on the old pieces */
+  const N0 = NOW, KP = require(ROOT + '/netlify/functions/_lib/kvpieces.js'), w0 = KP.D.wait, n0 = KP.D.now; KP.D.wait = async () => {}; KP.D.now = () => NOW; NOW += 3 * 864e5;   /* past the answer kept from the part before */
+  const ids = (n, from) => Array.from({ length: n }, (_, i) => ({ id: 'S' + (i + (from || 0)), name: 'Secret Sub ' + i, updatedAt: at(-900) })), two = ['subs', 'vendors'], iso = h => new Date(NOW - h * 3600e3).toISOString();
+  const devs = n => ['d1', 'd2', 'd3', 'd4'].forEach(d => KV.gc_admin_kv.set('gc_ls_dig_' + d, { value: { dk: d, role: 'Office', kind: 'computer', at: iso(5), lists: { subs: { n, live: n, h: 'h' }, vendors: { n, live: n, h: 'h' } } }, updated_at: iso(5) }));
+  const row = (l, h) => two.forEach(k => l === null ? KV.gc_kv.delete(k) : KV.gc_kv.set(k, { value: l, updated_at: iso(h) }));
+  const wipe = () => { [...KV.gc_kv.keys()].filter(k => /^(subs|vendors)(__|$)/.test(k)).forEach(k => KV.gc_kv.delete(k)); [...KV.gc_admin_kv.keys()].filter(k => /^gc_ls_(dig_|state)/.test(k)).forEach(k => KV.gc_admin_kv.delete(k)); KV.gc_kv.set('gc_tombstones', { value: {}, updated_at: 'tc' + (++SEQ) }); };
+  const pieces = (l, h, x) => two.forEach(k => { const c = [l.slice(0, l.length >> 1), l.slice(l.length >> 1)]; c.forEach((p, i) => KV.gc_kv.set(k + '__chunk' + i, { value: p, updated_at: iso(h) })); KV.gc_kv.set(k + '__manifest', { value: { chunked: true, count: 2, total: l.length, at: iso(h), gen: 'g', sig: c.map(KP.sig), ...x }, updated_at: iso(h) }); });
+  const see = async () => { NOW += 31 * 60e3; const g = (await call('GET', null, { q: { digest: '1' } })).j.subs, f = (await S._test.run()).flags.filter(x => two.indexOf(x.key) > -1).map(x => x.key + ' ' + x.cloud + '/' + x.have).sort().join(', '); return { now: [g.subs.missingNow, g.vendors.missingNow], f }; };
+  const is = (x, now, f) => x.now.every(y => y === now) && x.f === f;
+  const both = (c, h) => 'subs ' + c + '/' + h + ', vendors ' + c + '/' + h; let r;
+  wipe(); pieces(ids(100), 90); row(ids(112), 2); devs(112); r = await see(); ok(is(r, false, ''), 'old pieces (100), a newer and longer one row (112), devices 112: nothing is missing', r);
+  row(ids(90), 2); r = await see(); ok(is(r, true, both(90, 112)), '… a newer and SHORTER one row (90): missing, with the right number', r);
+  devs(100); r = await see(); ok(is(r, true, both(90, 100)), '… also when the devices have just what the old pieces say (100): it was hidden before', r);
+  wipe(); row(ids(60), 90); pieces(ids(112), 2); devs(112); r = await see(); ok(is(r, false, ''), 'the pieces (112) are the newer ones, an old one row of 60: nothing is missing', r);
+  pieces(ids(95), 2); r = await see(); ok(is(r, true, both(95, 112)), '… the newer pieces lost records: missing', r);
+  wipe(); pieces(ids(112), 2); devs(112); r = await see(); ok(is(r, false, ''), 'only pieces, no one row: nothing is missing', r);
+  wipe(); pieces(ids(100), 90); row(JSON.stringify(ids(112)), 2); devs(112); r = await see(); ok(is(r, false, ''), 'the newer one row kept as text, 112: nothing is missing', r);
+  row(JSON.stringify(ids(90)), 2); r = await see(); ok(is(r, true, both(90, 112)), '… kept as text, 90: missing', r);
+  /* not certain: null and no notice, never a number */
+  row('[{"id":"S1"', 2); r = await see(); ok(is(r, null, ''), 'the newer one row is a broken text: cannot be told', r);
+  row(null); two.forEach(k => KV.gc_kv.delete(k + '__chunk1')); r = await see(); ok(is(r, null, ''), 'a piece is missing: cannot be told', r);
+  wipe(); pieces(ids(112), 0); two.forEach(k => KV.gc_kv.set(k + '__chunk0', { value: ids(50), updated_at: iso(0) })); devs(112); r = await see(); ok(is(r, null, ''), 'the pieces are of two saves: cannot be told', r);
+  wipe(); devs(112); r = await see(); ok(r.now.every(x => x === null) && r.f === '', 'no such list in the cloud: cannot be told', r);
+  wipe(); row(ids(90), 2); devs(112); { const f1 = D.fetch; D.fetch = async (u, o) => /value/.test(u) && /subs|vendors/.test(u) && !/tombstones/.test(u) ? { ok: false, status: 503, json: async () => ({}) } : f1(u, o); r = await see(); D.fetch = f1; } ok(is(r, null, ''), 'the database does not answer: cannot be told', r);
+  { let n = 0; const f1 = D.fetch; D.fetch = async (u, o) => { const a = await f1(u, o); if (/select=value/.test(u) && /eq\.subs(&|$)/.test(u) && n++ === 0) { pieces(ids(112), -0.01); } return a; }; const c = await S._test.cloudCount('subs'); D.fetch = f1; ok(c === 112, 'saved in pieces while it was being read: the new one is counted', c); }
+  wipe(); KP.D.wait = w0; KP.D.now = n0; NOW = N0;
+}
+
 console.log('9 · the nightly cross-check (server schedule)');
 {
   POSTS.length = 0;
-  KV.gc_kv.set('projects__manifest', { value: { chunked: true, count: 2, total: 360 }, updated_at: 'x' });
+  { const l = Array.from({ length: 360 }, (_, i) => ({ id: 'P' + i })); KV.gc_kv.delete('projects'); [0, 1].forEach(i => KV.gc_kv.set('projects__chunk' + i, { value: l.slice(i * 180, i * 180 + 180), updated_at: at(-90) })); KV.gc_kv.set('projects__manifest', { value: { chunked: true, count: 2, total: 360, at: at(-90) }, updated_at: at(-90) }); }
   KV.gc_kv.set('leads', { value: Array.from({ length: 40 }, (_, i) => ({ id: 'L' + i })), updated_at: 'x' });
   const dig = (dev, n) => call('POST', { op: 'digest', dev, role: 'Office', kind: 'computer', lists: { projects: { n, live: n, h: 'h1' }, leads: { n: 40, live: 40, h: 'h2' } } }, { tok: 'tok-pm' });
   let r = await call('POST', { op: 'digest', dev: 'Pdig0001', lists: { projects: { n: 375 } } });

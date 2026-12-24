@@ -17,7 +17,7 @@ function svcKey(){ return s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPA
 function H(){ const k = svcKey(); return { apikey: k, Authorization: 'Bearer ' + k }; }
 const D = L._test.D;
 
-/* the cloud's count of one shared list (gc_kv; a chunked list counts by its manifest) */
+/* how many records the cloud's copy of one shared list has; null = cannot be told */
 async function cloudCount(key){
   /* patch QUIETCRM: photos and documents are kept one record each (gc_kv "doc:<id>"), not in the list — "cloud has 61, 4 devices have 2745"
      (12/18) was this count reading only the old list, nothing was missing */
@@ -26,14 +26,19 @@ async function cloudCount(key){
     const n = h && h.ok && h.headers && h.headers.get ? /\/(\d+)$/.exec(s(h.headers.get('content-range'))) : null;
     return n ? +n[1] : null;
   }
-  const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?select=key,value&key=in.(' + encodeURIComponent(key) + ',' + encodeURIComponent(key + '__manifest') + ')', { headers: H() });
-  if (!r || !r.ok) return null;
-  const rows = arr(await r.json());
-  const man = rows.find(x => x && x.key === key + '__manifest'), main = rows.find(x => x && x.key === key);
-  const mv = man && obj(man.value);
-  if (mv && mv.chunked && isFinite(+mv.total)) return +mv.total;
-  let v = main ? main.value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
-  return Array.isArray(v) ? C.digestList(v).n : null;
+  /* patch LISTCOUNT (12/24: "subs: cloud has less" counted from old pieces while a newer one row was the list): of the one row and its pieces only the NEWER copy counts,
+     as everywhere in the CRM, and its records are counted, never the size written on the pieces. Not whole, not readable, or saved just while we looked: null */
+  const get = async q => { const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?' + q, { headers: H() }); if (!r || !r.ok) throw new Error('read ' + (r && r.status)); return arr(await r.json())[0] || null; };
+  const at = async k => { const x = await get('select=updated_at&key=eq.' + encodeURIComponent(k)); return x ? s(x.updated_at) : ''; }, us = require('./_lib/kvlist.js').micros;
+  for (let t = 0; t < 2; t++) try {
+    const one = await at(key), man = await at(key + '__manifest'); if (!one && !man) return null;
+    let l = null;
+    if (man && !(one && us(one) > us(man)) && obj((await get('select=value&key=eq.' + encodeURIComponent(key + '__manifest')) || {}).value).chunked) l = await require('./_lib/kvpieces.js').list(key, D.fetch);
+    else if (one) { l = (await get('select=value&key=eq.' + encodeURIComponent(key)) || {}).value; if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = null; } } }
+    if (await at(key) !== one || await at(key + '__manifest') !== man) continue;   /* saved meanwhile: once more */
+    return Array.isArray(l) ? C.digestList(l).n : null;
+  } catch (e) { return null; }
+  return null;
 }
 
 /* patch LSDEAD (12/24: "subs: 6–50 less in the cloud" after a day of merges): a sub that was merged, archived or deleted leaves the cloud's list at once
