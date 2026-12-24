@@ -15,7 +15,7 @@
            rooms  [{ name, level, parent, page, height, length, width (feet), wallSF, ceilingSF, floorSF, floorPerimLF, ceilPerimLF, roofSF, roofSQ …, openings [{ kind, w, h, into }], printed { rcv … } }],
            lines  [{ line, room, level, cat, sel, act, desc, qty, unit, unitPrice, remove, replace, reset, tax, op, rcv, age, life, depPct, dep, acv, recoverable, notes [], page }],
            totals { lineItems, tax, overhead, profit, op, other, rcv, dep, recDep, nonRecDep, acv, deductible, prior, net }, coverages [{ name, … }],
-           checks [{ k, ok, text, page }], verified, warnings [] }
+           checks [{ k, ok, text, page }], verified, warnings [], layout 'pdf|<columns>' (the same for every file of one report style) }
      Only what is printed is in R: a column that is not printed is left out of the line, never worked out.  verified = every printed total was
      compared with the lines and agrees. When something does not agree, a check with ok:false says what, how much and on which page.
    ========================================================================== */
@@ -343,7 +343,9 @@ function sumLine(r){
 /* ══ 5. ROWS → THE ESTIMATE ═════════════════════════════════════════════════════════════════════ */
 function actOf(d){ var m = /^(R&R|Remove and replace|Remove & Replace|Detach & Reset|Detach and reset|D&R|Remove|Replace|Install|Reset|Tear off|Tear out|Clean)\b/i.exec(d); if (!m) return ''; var t = low(m[1]); return /r&r|remove (and|&) rep/.test(t) ? 'R&R' : /detach|d&r/.test(t) ? 'Detach & reset' : /tear|^remove/.test(t) ? 'Remove' : t === 'replace' ? 'Replace' : t === 'install' ? 'Install' : t === 'reset' ? 'Reset' : 'Clean'; }
 var ITEM_RX = /^(\*?\s*)(\d{1,4}[a-z]?)\.(?=\s|$|[A-Za-z*])/;
-function blankR(source, meta, pages){ return { ok: false, kind: 'other', message: '', source: source, reader: VERSION, fileName: s(meta && meta.name), pages: pages || 0, header: {}, rooms: [], lines: [], totals: {}, coverages: [], checks: [], verified: false, warnings: [] }; }
+/* which columns this file prints: one name per layout, so a person looks at a new one once */
+function seenLay(R, ks){ var k = ks.sort().join('.'), l = R.layout.split('|'); if (l.indexOf(k) < 0) R.layout = [l[0]].concat(l.slice(1).concat(k).sort()).join('|'); }
+function blankR(source, meta, pages){ return { ok: false, kind: 'other', message: '', source: source, layout: source, reader: VERSION, fileName: s(meta && meta.name), pages: pages || 0, header: {}, rooms: [], lines: [], totals: {}, coverages: [], checks: [], verified: false, warnings: [] }; }
 function words(W){ return W.map(function(w){ return w.t; }).join(' '); }
 function looksHead(r){ return r.t.length < 90 && /[A-Za-z]{2}/.test(r.t) && !/\d\.\d\d(\s|$)/.test(r.t) && !/[.;,]$/.test(r.t) && !measure(r, {}) && !/^(note|includes?|totals?\b|page|\()/i.test(r.t) && !DIM_ONLY.test(r.t) && !fields(r).length; }
 function fromPages(pages, meta){
@@ -398,7 +400,7 @@ function fromPages(pages, meta){
     if (hd) {   /* a table heading (one or two rows) */
       var nx = rows[ri + 1], h2 = nx && nx.p === r.p && nx.y - r.y < r.z * 2.4 ? headRow(nx) : null;
       if (h2) { ri++; cols = hd.concat(h2.filter(function(c){ return !hd.some(function(d){ return d.k === c.k; }); })); } else cols = hd.slice();
-      cols.sort(function(a, b){ return a.x - b.x; }); cols.has = {}; cols.forEach(function(c){ cols.has[c.k] = c; }); if (!cols.has.qty) { cols = null; continue; }
+      cols.sort(function(a, b){ return a.x - b.x; }); cols.has = {}; cols.forEach(function(c){ cols.has[c.k] = c; }); if (!cols.has.qty) { cols = null; continue; } seenLay(R, Object.keys(cols.has));
       if (contd) { flushNotes(pre); pre = []; } else openSection(); contd = false; inTable = true; afterTotals = false; recap = ''; sumBlk = null; continue;
     }
     if ((m = /^CONTINUED\s*-\s*(.+)$/i.exec(r.t))) { contd = true; var cn = textRoom(m[1]); if (!room || room.closed || low(room.name) !== low(cn)) { flushNotes(pre); pre = []; room = newRoom(cn, r.p); item = null; } continue; }
@@ -568,7 +570,7 @@ function fromRows(sh, meta){
     rows.forEach(function(row, i){
       var cells = row.map(function(c){ return s(c); }), full = cells.filter(Boolean), hit = {}, n = 0; if (!full.length) return; txt += full.join(' ') + '\n';
       cells.forEach(function(c, j){ var t = low(c).replace(/\s+/g, ' '); for (var k = 0; k < XL.length; k++) if (XL[k][0].test(t)) { if (hit[XL[k][1]] == null) { hit[XL[k][1]] = j; n++; } break; } });
-      if (n >= 3 && hit.desc != null && (hit.qty != null || hit.rcv != null)) { map = hit; return; }
+      if (n >= 3 && hit.desc != null && (hit.qty != null || hit.rcv != null)) { map = hit; seenLay(R, Object.keys(hit)); return; }
       var g = function(k){ return map && map[k] != null ? cells[map[k]] || '' : ''; }, gn = function(k){ var v = g(k); return v === '' ? null : /e[-+]?\d+$/i.test(v) && isFinite(+v) ? +v : numOf(v); };
       if (map && g('desc') && (gn('qty') != null || gn('rcv') != null) && !/^(sub|line item )?totals?\b|^grand total/i.test(g('desc')) && !(!g('unit') && SUM.some(function(z){ return z[1] !== 'tax' && z[0].test(g('desc')); })) && !(!g('unit') && map.unit != null && /\btax\b/i.test(g('desc')))) {
         var rm = g('room') || g('group') || room || 'General', l = { line: g('line') || String(R.lines.length + 1), room: rm, desc: g('desc'), page: 0, row: i + 1, got: true, notes: g('note') ? [g('note')] : [] };

@@ -212,6 +212,7 @@ function importDrying(claimId, file){
 function runImport(prog, claimId, file, kind){
   var program = PROG[prog].name;
   if (!file) return Promise.resolve(null);
+  if (prog === 'xact' && W._gcXactIn && G() && G()._test.importer && !G()._test.importer()) return W._gcXactIn.take([file], { A: apps().filter(function(a){ return a && !a.dead && a.root && a.root.isConnected; })[0], claimId: claimId });   /* patch XACTIN */
   if (prog === 'mica' && (kind === 'dry' || (isPdf(file) && DRY_RX.test(s(file.name))))) {   /* a PDF named "drying / moisture …" is the report */
     return importDrying(claimId, file).then(function(d){ busy(''); toast('📄 Drying report saved to the claim’s documents (Mitigation / moisture)'); afterImport(claimId, 'dry'); return { kind: 'dry', doc: d }; });
   }
