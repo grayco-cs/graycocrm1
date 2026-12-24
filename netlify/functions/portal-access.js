@@ -1105,10 +1105,10 @@ async function passwordSignin(body, ip){
   }
   /* patch FIRSTCODE (12/24: a stranger who knew a customer's e-mail and first name could sign in before them, pick the password, see the job
      and sign). The starting password (first name / the company's first word) opens NOTHING: it only sends the "Forgot password" code to the
-     e-mail / mobile on the job, once (until they have their own password), at most 5 tries per login in 15 minutes. Whatever was typed —
+     e-mail / mobile on the job, at most 5 codes an hour (until they have their own password). As many tries as they want (owner 11/13). Whatever was typed —
      right, wrong, unknown, or an account with its own password — a word that looks like a starting password gets the same answer. */
   const word = starterOf(password), looks = !!word && low(password).replace(/\s+/g, '') === word && (word.length < 8 || !/\d/.test(word));
-  if (looks && await slotTake('st', id.key, STARTER_TRIES, LOCK_MIN) && cl && !cl.member && !(cl.row && cl.row.pw_hash) && cl.starters.indexOf(word) > -1) {
+  if (looks && cl && !cl.member && !(cl.row && cl.row.pw_hash) && cl.starters.indexOf(word) > -1) {
     if (await slotTake('cd', id.key, 5, 60)) await codeSend(id, cl.m, ip, body.lang);
   }
   const fails = await failCount(keys);
@@ -1116,7 +1116,6 @@ async function passwordSignin(body, ip){
   if (looks) return Object.assign({}, FIRST_SAY);
   throw Fail(401, BADLOGIN);
 }
-const STARTER_TRIES = 5;
 const FIRST_SAY = { ok: true, step: 'code', help: 'No code after a few minutes? Open the link we sent you, or call the office: ' + OFFICE_PHONE + '.',
   error: 'First time here? If that is right, we just sent a 6-digit code to the e-mail or mobile on your job — tap "Forgot password?" if you do not see where to type it. If not, that e-mail and password don\'t match: try again.' };   /* error: a page left open from before this change shows it */
 /* patch PORTALREVIEW: the "set your own password first" session (a starter sign-in) — c-password only. patch FIRSTCODE: a new kind, given only

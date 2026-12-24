@@ -50,10 +50,10 @@ try {
 
   say('F. many tries at the same moment');
   world(); { const names = ['james', 'mary', 'john', 'linda', 'robert', 'susan', 'david', 'karen', 'mike', 'lisa', 'paul', 'anna']; await Promise.all(names.map(n => pw('pat@example.com', n))); const r = await pw('pat@example.com', 'pat');
-    ok('F1 after 5 wrong first names in 15 minutes the right one is not even looked at (12 at once)', !r.d.session && MAIL.length === 0, MAIL.length);
-    ok('F2 …the real customer\'s link still opens', (await view('P1', '', tk('L0'))).d.ok); 
-    await acc({ action: 'signin-start', who: 'pat@example.com' }); ok('F3 …and "Forgot password" still sends the code', MAIL.length === 1);
-    tick(15 * 60e3 + 1000); await pw('pat@example.com', 'pat'); ok('F4 15 minutes later the starter works again', MAIL.length === 2, MAIL.length); }
+    ok('F1 no limit on tries (owner 11/13): after 12 wrong first names at once the right one still sends the code, and only to the job', !r.d.session && r.d.step === 'code' && MAIL.length === 1 && [].concat(MAIL[0].to).join() === 'pat@example.com', MAIL.length);
+    ok('F2 …none of the 13 tries gave a session or a password', !(T.gc_portal_login || []).length && !/session/.test(JSON.stringify(r.d)));
+    for (let i = 0; i < 9; i++) await pw('pat@example.com', 'pat'); ok('F3 …asked for again and again: 5 codes an hour at most', MAIL.length >= 2 && MAIL.length <= 5, MAIL.length);
+    ok('F4 …the real customer\'s link still opens', (await view('P1', '', tk('L0'))).d.ok); }
   world(); { await Promise.all(Array.from({ length: 30 }, () => pw('pat@example.com', 'pat'))); ok('F5 30 right ones at the same moment → 5 codes at most', MAIL.length >= 1 && MAIL.length <= 5, MAIL.length); }
   world(); { await Promise.all(Array.from({ length: 30 }, () => acc({ action: 'signin-start', who: 'pat@example.com' }))); ok('F6 "Forgot password" 30 times at the same moment → 5 codes at most', MAIL.length >= 1 && MAIL.length <= 5, MAIL.length); }
   world(); { await pw('pat@example.com', 'pat'); const good = lastCode('pat@example.com'), bad = Array.from({ length: 40 }, (_, i) => String((+good + 1 + i) % 1e6).padStart(6, '0')); await Promise.all(bad.map(c => verify('pat@example.com', c)));

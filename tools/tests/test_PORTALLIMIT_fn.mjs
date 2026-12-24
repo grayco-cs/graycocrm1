@@ -25,7 +25,8 @@ try {
     place(); const t = async l => { const a = performance.now(); await acc({ action: 'addr-code-verify', address: '10 Sample St', last4: l, code: '123456' }); return performance.now() - a; }; const [a, b] = [await t('0142'), await t('9999')]; ok('A8 …right and wrong digits take the same time there', a > 2100 && b > 2100 && Math.abs(a - b) < 400, [a, b]); }
 
   say('B. guessing first names on a login with no password of its own');
-  world(); { const r = await many(300, i => pw('pat@example.com', 'n' + String.fromCharCode(97 + i % 26) + i, ip(i))); ok('B1 300 wrong names at once, then the right one: no code goes out', !r.some(x => x.d.session) && !(await pw('pat@example.com', 'pat', ip(301))).d.session && MAIL.length === 0, MAIL.length);
+  world(); { const r = await many(300, i => pw('pat@example.com', 'n' + String.fromCharCode(97 + i % 26) + i, ip(i))); ok('B1 300 wrong names at once open nothing and send nothing', !r.some(x => x.d.session) && MAIL.length === 0, MAIL.length);
+    const y = await pw('pat@example.com', 'pat', ip(301)); ok('B1b …then the right one (no limit on tries, owner 11/13): one code, to the job only, and still no session', !y.d.session && MAIL.length === 1 && [].concat(MAIL[0].to).join() === 'pat@example.com', MAIL.length);
     ok('B2 …always the same answer, never "locked"', new Set(r.map(x => x.st + x.d.error)).size === 1, r[0].d);
     ok('B3 …the link and "Forgot password" work', (await view('P1', '', tk('L0'))).d.ok && await acc({ action: 'signin-start', who: 'pat@example.com' }).then(() => acc({ action: 'signin-verify', who: 'pat@example.com', code: lastCode('pat@example.com') })).then(x => !!x.d.session)); }
 

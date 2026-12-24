@@ -78,7 +78,7 @@ Open the job → **Customer portal → More → Turn link off**. The old link st
 ## Sign-in tries (patch PORTALLIMIT, 12/24)
 Tries are counted first, by the database (`slotTake` in portal-access.js, rows in gc_portal_lock), so many tries at the same moment do not slip through:
 - job address + last 4 digits: 5 tries per address in 30 minutes;
-- the starting password on a login with no password of its own: 5 tries in 15 minutes, then no code goes out (the answer stays the same); a login with its own password: no limit (owner 11/13);
+- passwords, the starting one too: no limit on tries (owner 11/13); the starting password only sends a 6-digit code, at most 5 an hour;
 - 6-digit codes: 5 tries per code, 5 codes an hour per login or address.
 At the limit the customer still gets in with their own link or with "Forgot password?".
 "Sign in with your job address" keeps its two fields and then sends the 6-digit code to the e-mail or mobile on the job (patch FIRSTCODE 2). The page looks the same whether the address and digits were right or not. The device then stays signed in.
