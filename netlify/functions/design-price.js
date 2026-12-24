@@ -10,7 +10,8 @@ const DP = require('./_lib/designprice.js'), s = v => v == null ? '' : String(v)
 function originOk(o){ try { return require('./website-intake.js')._test.originOk(o); } catch (e) { return false; } }
 function head(e, k){ const h = (e && e.headers) || {}, f = Object.keys(h).find(x => x.toLowerCase() === k); return f ? s(h[f]) : ''; }
 function J(e, code, body){ const o = head(e, 'origin').replace(/\/$/, ''); return { statusCode: code, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Access-Control-Allow-Origin': originOk(o) ? o : 'https://grayco-cs.com', Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Max-Age': '600' }, body: JSON.stringify(body) }; }
-async function confirmed(pass, deps){ if (!s(pass)) return false; try { return !!(deps.me ? await deps.me({ pass: s(pass) }) : await require('./_lib/designlead.js').me({ pass: s(pass) })); } catch (e) { return false; } }
+/* the confirmed person comes from the design-lead part of the CRM: me({ pass }) → their record, or null */
+async function confirmed(pass, deps){ if (!s(pass)) return false; try { const DL = deps.me ? deps : require('./_lib/designlead.js'), me = DL.me || (DL.X && DL.X.me); if (typeof me !== 'function') throw new Error('no way to check a confirmed number'); return !!await me({ pass: s(pass) }); } catch (e) { try { console.log('[design-price] confirmed: ' + s(e && e.message).slice(0, 120)); } catch (x) {} return false; } }
 const seen = new Map();   /* the same question again within a few seconds is answered from memory */
 async function handle(event, deps){
   deps = deps || {}; const m = String(event.httpMethod || '').toUpperCase(); if (m === 'OPTIONS') return J(event, 204, {}); if (m !== 'POST') return J(event, 405, { ok: false });
