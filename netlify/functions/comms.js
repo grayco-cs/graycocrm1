@@ -29,7 +29,7 @@ async function timeline(pid){
   let d = {}; try { d = await core().kvRead(['gc_email_log', 'gc_approval_queue', 'gc_portal_auto_posts', 'selectionResponses']); } catch (e) {}
   const out = own.slice();
   arr(d.gc_email_log).forEach(function(x){ if (s(x.pid) !== s(pid)) return;
-    out.push({ id: 'log_' + s(x.id), kind: 'email', dir: 'out', via: 'crm', at: s(x.at), from: { name: s(x.by), email: s(x.from) }, to: arr(x.to).length ? x.to : [], cc: x.cc || [], subject: s(x.subject), text: s(x.text), held: x.held === true || undefined, files: (x.attachments || []).map(function(n){ return { name: s(n) }; }) }); });
+    out.push({ id: 'log_' + s(x.id), kind: 'email', dir: 'out', via: 'crm', at: s(x.at), from: { name: s(x.by), email: s(x.from) }, to: Array.isArray(x.to) ? x.to : s(x.to) ? [s(x.to)] : [] /* patch CLAIMMSGS: to whom, it was always empty */, cc: x.cc || [], subject: s(x.subject), text: s(x.text), held: x.held === true || undefined, files: (x.attachments || []).map(function(n){ return { name: s(n) }; }) }); });
   arr(d.gc_approval_queue).forEach(function(x){ if (s(x.jobId) !== s(pid) || !/^(sent|posted|done)$/.test(s(x.status))) return;
     out.push({ id: 'aq_' + s(x.id), kind: x.channel === 'sms' ? 'text' : (x.channel === 'portal' ? 'portal' : 'email'), dir: 'out', via: 'crm', at: s(x.sentAt || x.updatedAt || x.createdAt), from: { name: 'GrayCo (approved by ' + (arr(x.approvals).map(function(a){ return s(a.by || a.name); }).filter(Boolean).join(', ') || 'the team') + ')', email: '' },
       to: s(x.to) ? [s(x.to)] : [], subject: s(x.subject) || s(x.title), text: s(x.text) || text(x.html), files: (x.attachments || []).map(function(a){ return { name: s(a.name || a.filename || a.kind) }; }) }); });
