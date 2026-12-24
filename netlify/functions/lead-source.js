@@ -222,6 +222,14 @@ function thorough(j, L, c){
 }
 function isAdmin(who){ return require('./_lib/staff-role.js').isAdmin(who); }   /* patch AUTHFIX: the one admin rule */   /* patch OFFICEFIX: owner 11/01 — lead-source admin is for the admins only (the CRM page shows the review / Change to admins only; the office's own 'auto' log line still goes) */
 
+/* patch PMMERGE (owner 12/24: "pms can merge duplicate leads if they make it to them but admin should fix those"): a PM's merge is
+   written to the history when both records are his own; the office and admins as before */
+async function ownMerge(who, en){
+  const kv = await kvRead(['leads', 'projects', 'users']), em = s(who.email).toLowerCase();
+  const u = arr(kv.users).find(x => x && em && s(x.email).toLowerCase() === em), n = s(u && u.name).toLowerCase(); if (!n) return false;
+  const all = arr(kv.leads).concat(arr(kv.projects)), mine = id => { const r = s(id) && all.find(x => x && s(x.id) === s(id)); return !!r && ['pm', 'createdBy', 'addedBy', 'assignedTo'].some(f => s(r[f]).toLowerCase() === n); };
+  return s(en.from) !== s(en.to) && mine(en.from) && mine(en.to);
+}
 async function handle(event){
   if (event.httpMethod === 'OPTIONS') return J(event, 200, {});
   const who = await require('./_lib/office-access.js').withOffice(await gcStaffAuth(event)); if (!who.ok) return J(event, who.statusCode, { ok: false, error: who.error });   /* patch OFFICEFULL: who.office */
@@ -340,7 +348,7 @@ async function handle(event){
   }
   if (b.action === 'log') {
     const en = obj(b.entry);
-    if (s(en.action) !== 'auto' && !isAdmin(who) && !(/^(office|merge)$/.test(s(en.action)) && who.office)) return J(event, 403, { ok: false, error: 'Only an admin can change a lead source.' });   /* patch LEADSRC2: the office confirms a lead source / merges a duplicate (role, not a name) */   /* 'auto' = a new job the CRM set by the rule */
+    if (s(en.action) !== 'auto' && !isAdmin(who) && !(/^(office|merge)$/.test(s(en.action)) && who.office) && !(s(en.action) === 'merge' && await ownMerge(who, en))) return J(event, 403, { ok: false, error: 'Only an admin can change a lead source.' });   /* patch LEADSRC2: the office confirms a lead source / merges a duplicate (role, not a name) */   /* 'auto' = a new job the CRM set by the rule */
     const line = { at: new Date().toISOString(), by: s(who.name) || who.email, email: who.email, job: s(en.job).slice(0, 80), name: s(en.name).slice(0, 160),
       action: s(en.action).slice(0, 20), from: s(en.from).slice(0, 20), to: s(en.to).slice(0, 20), pm: s(en.pm).slice(0, 80), note: s(en.note).slice(0, 500), reason: s(en.reason).slice(0, 300) };
     if (!line.job || !/^(apply|keep|override|auto|office|merge|unmerge)$/.test(line.action)) return J(event, 400, { ok: false, error: 'A log line needs a job and an action.' });

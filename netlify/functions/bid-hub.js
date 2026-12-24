@@ -951,7 +951,7 @@ async function suggestFor(jobId){
   let mail = []; try { mail = arr(await L.kvGet(T.KV_SUBBIDS)).filter(x => x && !MQS().isOwnRec(x)).map(x => { try { return MQS().fixRec(x); } catch (e) { return x; } }); } catch (e) { mail = []; }
   let V = {}; try { V = await require('./_lib/tradereview.js').vocab(); } catch (e) { V = {}; }
   let nPlans = 0; try { nPlans = SP.plansCount(job, plans); } catch (e) { nPlans = arr(plans).length; }
-  let hold = null; try { const SN = require('./_lib/subnotify.js'), set = await SN.settings(), t = SN._D.now(); const held = SN.quiet(t, set) && s(process.env.SUB_BID_HOLD_OFF) !== '1'; hold = { held, sendsAt: held ? new Date(SN.nextOpen(t, set)).toISOString() : '' }; } catch (e) { hold = null; }
+  let hold = null; try { const SN = require('./_lib/subnotify.js'), set = await SN.settings(), t = SN._D.now(); const held = (SN.quiet(t, set) || SN.wkend('bid_invite', t)) && s(process.env.SUB_BID_HOLD_OFF) !== '1'; hold = { held, sendsAt: held ? new Date(SN.nextFor('bid_invite', t, set)).toISOString() : '' };   /* INVITEMON: a weekend → Monday */ } catch (e) { hold = null; }
   let licRule = false; try { licRule = typeof require('./_lib/trades.js').licMissing === 'function'; } catch (e) { licRule = false; }   /* claude/tradelic: the picker rows carry licNeeded */
   const r = SG.build(job, pool, { recOf: x => rawById[s(x.crmId)] || null, userOf: x => uById[s(x.portalUserId)] || null, history: SG.history(bids, mail, awSel), licRule, plans: nPlans, hold, vocab: V });
   return Object.assign({ ok: true, jobId: s(jobId), title: s(job.title) }, r);

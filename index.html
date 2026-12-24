@@ -262674,11 +262674,11 @@ function toast(t, bad){ try { if (W._gcSys && W._gcSys.toast) return W._gcSys.to
 /* "7:00 AM" (Central) while it waits; '' once it went (the server clears sendsAt) or when the stamp is hours old */
 function when(iso){
   var t = Date.parse(s(iso)); if (!isFinite(t) || t < Date.now() - 3 * 3600e3) return '';
-  try { return new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }); } catch (e) { return '7:00 AM'; }
+  try { return new Date(t).toLocaleString('en-US', Object.assign({ timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }, t - Date.now() > 14 * 3600e3 ? { weekday: 'short' } : {})); } catch (e) { return '7:00 AM'; }   /* INVITEMON */
 }
 function chip(x, jobId){
   var w = when(x && x.sendsAt); if (!w) return '';
-  return '<span data-invhold="' + esc(x.email) + '"' + (x && x.sendsWhy === 'grouped' ? ' data-invhold-grouped="1" title="Subs get at most 3 GrayCo e-mails a day — the rest go together in one grouped e-mail (Send now: admins; it counts toward the 3)"' : ' title="Invites made after 6 PM go at 7:00 AM Central"') + ' style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;white-space:nowrap">' + (x && x.sendsWhy === 'grouped' ? '📦 Grouped — sends ' + esc(w) + ' (3-a-day limit)' : '⏰ Sends ' + esc(w)) /* patch BIDPATH SUB3 v1 */
+  return '<span data-invhold="' + esc(x.email) + '"' + (x && x.sendsWhy === 'grouped' ? ' data-invhold-grouped="1" title="Subs get at most 3 GrayCo e-mails a day — the rest go together in one grouped e-mail (Send now: admins; it counts toward the 3)"' : ' title="Invites made after 6 PM or on a weekend go the next work morning, 7:00 AM Central"') + ' style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;white-space:nowrap">' + (x && x.sendsWhy === 'grouped' ? '📦 Grouped — sends ' + esc(w) + ' (3-a-day limit)' : '⏰ Sends ' + esc(w)) /* patch BIDPATH SUB3 v1 */
     + ' <button type="button" data-invhold-now="' + esc(x.email) + '" data-invhold-job="' + esc(jobId) + '" style="border:0;border-radius:999px;background:#15803d;color:#fff;font-weight:700;font-size:11.5px;padding:2px 8px;cursor:pointer">Send now</button></span>';
 }
 function sendNow(btn){
@@ -298087,7 +298087,7 @@ function draw(){
     }
     if (L.length && !(+r.plans > 0)) h += '<div class="gcsi-plans" data-gcsi-noplans>⚠ No plans on this job yet — subs may skip it</div>';
     if (L.length) h += '<div class="gcsi-ft"><button type="button" class="gcsi-send" data-gcsi="send"' + (n && !S.busy ? '' : ' disabled') + '>📨 Send ' + n + ' invite' + (n === 1 ? '' : 's') + '</button>'
-      + (r.hold && r.hold.held ? '<span class="gcsi-hold" data-gcsi-hold title="Invites made 6 PM – 7 AM wait for the morning">⏰ Sends 7:00 AM</span>' : '')
+      + (r.hold && r.hold.held ? '<span class="gcsi-hold" data-gcsi-hold title="Invites made 6 PM – 7 AM or on a weekend wait for the next work morning">⏰ Sends ' + (r.hold.sendsAt && Date.parse(r.hold.sendsAt) - Date.now() > 14 * 3600e3 ? new Date(r.hold.sendsAt).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' }) + ' ' : '') + '7:00 AM</span>' : '')
       + '<span class="gcsi-mut">Each sub gets their own e-mail (nobody sees who else was invited).</span></div>';
   }
   h += '<div class="gcsi-msg" role="status" data-gcsi-msg style="color:' + (S.bad ? '#b91c1c' : '#166534') + '">' + esc(S.msg) + '</div></div></div>';

@@ -56,6 +56,13 @@ ok('7 …and takes it on a lead nothing ties to GrayCo (pending, archived on gc_
 const s3 = await call({ action: 'origin-decide', leadId: 'LFREE', choice: 'approve' });
 ok('8 a PM cannot approve on the server (Admin role only)', s3.status === 403, s3);
 
+/* patch PMMERGE (owner 12/24: "pms can merge duplicate leads if they make it to them"): the history line of a PM's merge saves — only when both records are his */
+{ KV.projects = [{ id: 'PMINE', name: 'Mine', pm: 'Demo PM' }, { id: 'POTHER', name: 'Other', pm: 'Another PM' }];
+  const mg = (from, to, action) => call({ action: 'log', entry: { job: to, name: 'x', action: action || 'merge', from, to, note: 'merged lead', reason: 'Demo PM' } });
+  const m1 = await mg('LSAME', 'LFREE'), m2 = await mg('LFREE', 'PMINE'), m3 = await mg('LFREE', 'POTHER'), m4 = await mg('LW', 'LFREE'), m5 = await mg('LSAME', 'LFREE', 'unmerge'), m6 = await mg('LSAME', 'LFREE', 'override');
+  ok('8b a PM merges two records of his own → the history line is saved', m1.ok === true && m2.ok === true, { m1, m2 });
+  ok('8c …not into another PM\'s record, not a lead that is not his, no undo, no lead-source change', [m3, m4, m5, m6].every(x => x.status === 403), [m3, m4, m5, m6]); }
+
 /* ── 4. the nightly check inside data-check.js: fills, lists, migrates — zero texts / e-mails ── */
 const night = { leads: [
   { id: 'NWEB', name: 'Night Web', websiteLead: true, origin: 'website', stage: 'New Lead', createdAt: ago(3) },

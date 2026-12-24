@@ -52,6 +52,7 @@ ok(all.every(x => !C.guard(x.caption, []).length && !L('soc-content.js').flagsOf
 
 console.log('2. the drafts');
 ok(await PAUSE.isPaused() === true, 'data-entry mode is on in this test');
+const SKIPS = Object.assign({}, H.SKIP); Object.keys(H.SKIP).forEach(k => delete H.SKIP[k]);   // parts 1 to 8: nothing skipped
 const SHIP = Object.assign({}, H.SECOND); Object.keys(H.SECOND).forEach(k => delete H.SECOND[k]);   // parts 1 to 7: one design a day
 let r = await H.scheduled({ now: NOW });
 ok(r.made.join() === 'hol_2026_christmas,hol_2026_wintertravel,hol_2027_newyear' && q().length === 3, 'Christmas, the travel tip and New Year are on ✅ Approvals', { r, q: q().map(x => x.id) });
@@ -121,4 +122,10 @@ ok(['christmas', 'newyear', 'wintertravel'].every(k => H.SECOND[k]) && H.due(Dat
 const NM = id => ({ id, caption: 'Thank you Memphis ' + id, networks: ['facebook'], status: 'approved', approvedBy: 'Ann Owner', approvedEmail: 'owner1@grayco-cs.com', needsManual: true });
 KV.gc_mkt_v1 = { posts: { oldnm: Object.assign(NM('oldnm'), { scheduleAt: new Date(NOW - 7 * 864e5).toISOString() }), newnm: Object.assign(NM('newnm'), { scheduleAt: new Date(NOW - 36e5).toISOString() }) } }; OUT = [];
 await M.runDue({}); ok(social().length === 1 && /newnm/.test(social()[0].b), 'the day Facebook is linked, last week\'s waiting post does not jump out; today\'s does', social().map(x => x.b.slice(0, 80)));
+/* owner 12/24: he posted "Leaving town" himself — the CRM's own one for Dec 27 is not made; one already approved or waiting is closed and never posts */
+{ const W = (id, st) => ({ id, holiday: 'wintertravel', kind: 'holiday', caption: 'Leaving town', networks: ['facebook'], status: st, approvedBy: 'Ann Owner', approvedEmail: 'owner1@grayco-cs.com', scheduleAt: '2026-12-27T15:00:00Z', expireAt: '2026-12-31T02:00:00Z' });
+  Object.assign(H.SKIP, SKIPS); at('2026-12-24T16:00:00Z'); KV.gc_approval_queue = []; KV.gc_mkt_v1 = { posts: { hol_2026_wintertravel: W('hol_2026_wintertravel', 'approved'), hol_2026_wintertravel_b: W('hol_2026_wintertravel_b', 'waiting') } }; OUT = [];
+  await H.scheduled({ now: NOW }); ok(post('hol_2026_wintertravel').status === 'expired' && post('hol_2026_wintertravel_b').status === 'expired' && post('hol_2026_christmas'), 'the skipped post is closed (approved or waiting); Christmas is still made', KV.gc_mkt_v1.posts);
+  at('2026-12-27T15:05:00Z'); await M.runDue({}); ok(!social().some(x => /Leaving town/.test(x.b)), 'and nothing about leaving town posts on Dec 27');
+  ok(H.due(Date.parse('2027-12-20T16:00:00Z'), 10).some(x => x.id === 'hol_2027_wintertravel'), 'next year\'s is made as usual'); }
 Date.now = RD; console.log('HOLPOST ' + pass + ' pass, ' + fail + ' fail'); process.exit(fail ? 1 : 0);

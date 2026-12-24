@@ -78,20 +78,22 @@ ok('A11 6:59 AM → held for 7:00 AM; 7:00 AM → now', r.mail === 'queued' && r
 /* daylight saving (2027: starts Sun Mar 14, ends Sun Nov 7) */
 reset(Z('2027-03-14T04:00:00Z'));   /* Sat Mar 13 10 PM CST */
 r = await inv('i4');
-ok('A12 DST starts: Sat 10 PM CST → Sun 7:00 AM CDT (12:00 UTC, not 13:00)', r.mail === 'queued' && r.sendsAt === '2027-03-14T12:00:00.000Z', r);
-A.now = Z('2027-03-14T11:02:00Z'); f = await SN.flush();   /* 6:02 AM CDT */
-const f2a = f.quiet; A.now = Z('2027-03-14T12:02:00Z'); f = await SN.flush();
-ok('A13 …the 6:02 AM CDT run waits, the 7:02 AM CDT run sends it', f2a === true && f.mailed === 1 && A.mail.length === 1);
+ok('A12 DST starts: Sat 10 PM CST → Monday 7:00 AM CDT (12:00 UTC, not 13:00)', r.mail === 'queued' && r.sendsAt === '2027-03-15T12:00:00.000Z', r);
+A.now = Z('2027-03-14T15:02:00Z'); const sun = await SN.flush(); A.now = Z('2027-03-15T11:02:00Z'); f = await SN.flush();   /* Sunday 10 AM; Monday 6:02 AM CDT */
+const f2a = f.quiet && !sun.mailed; A.now = Z('2027-03-15T12:02:00Z'); f = await SN.flush();
+ok('A13 …Sunday sends nothing, Monday\'s 6:02 AM run waits, the 7:02 AM CDT run sends it', f2a === true && f.mailed === 1 && A.mail.length === 1);
 reset(Z('2027-11-07T02:00:00Z'));   /* Sat Nov 6 9 PM CDT */
 r = await inv('i5');
-ok('A14 DST ends: Sat 9 PM CDT → Sun 7:00 AM CST (13:00 UTC)', r.mail === 'queued' && r.sendsAt === '2027-11-07T13:00:00.000Z', r);
-A.now = Z('2027-11-07T12:02:00Z'); const f3a = (await SN.flush()).quiet; A.now = Z('2027-11-07T13:02:00Z'); f = await SN.flush();
+ok('A14 DST ends: Sat 9 PM CDT → Monday 7:00 AM CST (13:00 UTC)', r.mail === 'queued' && r.sendsAt === '2027-11-08T13:00:00.000Z', r);
+A.now = Z('2027-11-08T12:02:00Z'); const f3a = (await SN.flush()).quiet; A.now = Z('2027-11-08T13:02:00Z'); f = await SN.flush();
 ok('A15 …12:02 UTC (6:02 AM CST) waits, 13:02 UTC (7:02 AM CST) sends', f3a === true && f.mailed === 1);
 ok('A16 the clock: 5:59 PM / 6 PM and 6:59 AM / 7 AM in summer (CDT) too', SN.quiet(Z('2027-07-14T23:00:00Z')) && !SN.quiet(Z('2027-07-14T22:59:00Z')) && SN.quiet(Z('2027-07-14T11:59:00Z')) && !SN.quiet(Z('2027-07-14T12:00:00Z')));
 
-/* weekends: no weekend rule for bid-site notices — 7 AM – 6 PM every day */
+/* weekends (owner 12/24: "bid invites wait until Monday if in weekend"): an invite goes Monday 7:00 AM; a person's Send now still goes at once */
 reset(CST('2026-12-19', 10)); r = await inv('i6');   /* Saturday 10 AM */
-ok('A17 Saturday 10 AM → now (no weekend rule for the bid site); Saturday 8 PM → Sunday 7:00 AM', r.mail === 'sent' && ((A.now = CST('2026-12-19', 20)), (await inv('i6b')).sendsAt === new Date(CST('2026-12-20', 7)).toISOString()));
+const MON = new Date(CST('2026-12-21', 7)).toISOString();
+ok('A17 Saturday 10 AM → Monday 7:00 AM; Sunday 2 PM and Friday 8 PM too', r.mail === 'queued' && r.held === 'quiet' && r.sendsAt === MON && ((A.now = CST('2026-12-20', 14)), (await inv('i6b')).sendsAt === MON) && ((A.now = CST('2026-12-18', 20)), (await inv('i6c')).sendsAt === MON), r);
+A.now = CST('2026-12-19', 12); const sa = await SN.flush(); A.now = CST('2026-12-21', 7) + 120e3; const mo = await SN.flush(); ok('A18 the Saturday run sends no invite; Monday 7:02 AM sends them', !sa.mailed && mo.mailed >= 1, { sa, mo });
 
 /* Send now */
 reset(CST('2026-12-16', 21)); await inv('i7');
