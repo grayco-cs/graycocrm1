@@ -186,15 +186,17 @@ console.log('8. add-on: portal accounts — starter password = the first word of
   const cs = W.get('customers'); Object.assign(cs.find(x => x.id === 'CUSAMPLE'), { name: NEWCO, company: NEWCO }); W.put('customers', cs);
   editJob({ client: NEWCO });
   const PW = (password, who) => W.handlerCall('portal-access', { action: 'signin-password', email: who || S.customer.email, password });
-  let r = await PW('moser'); ok(r.data.ok && r.data.kind === 'customer' && r.data.starter === true, 'user name = their e-mail, starter = the company\'s first word', r.status);
-  r = await PW('MoSeR'); ok(r.data.ok, 'case does not matter', r.status);
+  /* patch FIRSTCODE: a starting password signs nobody in — it sends the 6-digit code (once an hour ≤ 5: the counters are cleared between checks) */
+  const FC = async (w, who) => { W.TABLES.gc_portal_lock = []; W.TABLES.gc_portal_code = []; const n = W.RESEND.length, a = await W.firstSignin(who || S.customer.email, w); return Object.assign(a, { mailed: W.RESEND.length - n }); };
+  let r = await FC('moser'); ok(r.data.ok && r.data.kind === 'customer' && r.data.starter === true && r.mailed === 1, 'user name = their e-mail, starter = the company\'s first word', r.status);
+  r = await FC('MoSeR'); ok(r.data.session && r.mailed === 1, 'case does not matter', r.status);
   r = await PW(S.customer.phone); ok(!r.data.ok && r.status === 401, 'a wrong word is refused', r.status);
-  r = await PW('Moser', S.customer.phone); ok(r.data.ok && r.data.kind === 'customer', 'the mobile number still works as the user name', r.status);
-  r = await PW('Sample'); ok(r.data.ok, 'not reset: the first name (what they were told before) still opens an account that never chose a password', r.status);
+  r = await FC('Moser', S.customer.phone); ok(r.data.session && r.data.kind === 'customer', 'the mobile number still works as the user name', r.status);
+  r = await FC('Sample'); ok(r.data.session, 'not reset: the first name (what they were told before) still opens an account that never chose a password', r.status);
   const login = await W.handlerCall('portal-access', { action: 's-login', projectId: S.pid }, PMH);
   ok(login.data.ok && login.data.starterCo === true && login.data.starterSays === 'first word of company name' && login.data.loginWorks, 'the staff strip: "starter password = first word of company name"', { co: login.data.starterCo, says: login.data.starterSays });
   const wel = await W.handlerCall('portal-access', { action: 's-login', op: 'welcome', projectId: S.pid, via: 'pm-phone' }, PMH);
-  ok(/Your password is the first word of your company name: Moser \(you will pick your own password the first time you sign in\)/.test(wel.data.message || ''), 'the Welcome note says so');   /* wording now: they pick their own password at the first sign-in (portal.js pwSentence) */
+  ok(/Your password is the first word of your company name: Moser \(the first time, we send you a 6-digit code and you pick your own password\)/.test(wel.data.message || ''), 'the Welcome note says so');   /* wording now: they pick their own password at the first sign-in (portal.js pwSentence) */
   const C = require(FN + '/portal.js')._core, d = await C.crmData(true), pj = C.findProject(d, S.pid);
   const sentence = C.pwSentence(C.starterFirst(d, pj));
   ok(/^Your password is the first word of your company name: Moser /.test(sentence) && C.withPwLine('<p>{{PORTAL_LINK}}</p>', C.starterFirst(d, pj)).includes('first word of your company name'), 'the portal e-mails / texts say the same');
@@ -203,12 +205,12 @@ console.log('8. add-on: portal accounts — starter password = the first word of
   const PA = require(FN + '/portal-access.js');
   const hashOf = PA._core.pwHash;
   W.TABLES.gc_portal_login = [{ login: 'e:' + S.customer.email, pw_hash: hashOf(own), changed: true }];
-  r = await PW('moser'); ok(!r.data.ok, 'an account that chose its own password: the company word does not open it', r.status);
+  r = await FC('moser'); ok(!r.data.session && r.mailed === 0, 'an account that chose its own password: the company word does not open it', r.status);
   r = await PW(own); ok(r.data.ok && r.data.starter === false, '…its own password still does (nobody reset)', r.status);
   W.TABLES.gc_portal_login = [];
   /* a person (not a company): unchanged */
   seed();
-  r = await PW('Sample'); ok(r.data.ok, 'a person: the first name, as before', r.status);
+  r = await FC('Sample'); ok(r.data.session, 'a person: the first name, as before', r.status);
   const l2 = await W.handlerCall('portal-access', { action: 's-login', projectId: S.pid }, PMH);
   ok(l2.data.starterCo === false && l2.data.starterSays === 'first name', 'the strip: "starter password = first name"', l2.data.starterSays);
 }

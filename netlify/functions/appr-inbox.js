@@ -53,3 +53,4 @@ exports.handler = async function(event){
   try { const a = await act(body, who); return { statusCode: a.status, headers, body: JSON.stringify(a.out) }; }
   catch (e) { return { statusCode: 502, headers, body: JSON.stringify({ ok: false, error: 'Something went wrong: ' + s(e && e.message).slice(0, 120) }) }; }
 };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

@@ -167,3 +167,4 @@ exports.handler = async function(event){
   } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
 };
 exports._test = { storeFile: storeFile, wcheckPage: wcheckPage };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

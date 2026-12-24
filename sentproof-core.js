@@ -36,7 +36,7 @@ function ofCards(r, cards){
   var id = s(r && r.id), hit = null; if (!id) return null;
   arr(cards).forEach(function(x){
     if (hit || !(s(x.id) === 'appr_inv_' + id || (s((x.meta || {}).invoiceId) === id && /^(invoice|final_invoice)$/.test(low(x.kind)))) || !/^(sent|recorded)$/.test(low(x.status))) return;
-    var a = arr(x.approvals).filter(function(y){ return y.auto !== true && low(y.role) !== 'auto' && (s(y.email) || isPerson(y.by)); }).pop(); if (a) hit = { how: 'approved on Approvals', by: s(a.by || a.email), at: s(x.sentAt || a.at) };
+    var a = arr(x.approvals).filter(function(y){ return y.auto !== true && low(y.role) !== 'auto' && (s(y.email) || isPerson(y.by)); }).pop(); if (a || (x.meta || {}).goesAlone === true) hit = { how: a ? 'approved on Approvals' : 'sent by the Feb 1 rule', by: a ? s(a.by || a.email) : '', at: s(x.sentAt || (a && a.at)) };
   });
   return hit;
 }
@@ -54,5 +54,5 @@ function sentBy(r, name, at){
   at = at || new Date().toISOString(); name = s(name) || 'Staff';
   return Object.assign({}, r, { sentBy: name, sendLog: arr(r && r.sendLog).concat([{ by: name, at: at }]).slice(-20) });
 }
-return { proof: proof, ofRecord: ofRecord, ofCards: ofCards, unsent: unsent, sentBy: sentBy };
+return { known: known, proof: proof, ofRecord: ofRecord, ofCards: ofCards, unsent: unsent, sentBy: sentBy };
 });

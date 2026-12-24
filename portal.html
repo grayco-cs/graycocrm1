@@ -346,22 +346,22 @@ function payCardH(){ if (V && V.payNow && V.payNow.on) return [h('span', { style
 var V = null, PHOTOS = null, TAB = 'home', token = '', session = '', JOBS = null, PID = '', MSGS = null, UNREAD = 0, UNREADQ = 0, PMMODE = false;   /* patch PROPMGR: 🏢 a property manager's Home */
 var S = {
   en: { title: 'GrayCo Portal', welcome: 'Welcome to your GrayCo Portal', openLink: 'Sign in with your e-mail (or mobile number) and password — or just open the link we sent you.', who: 'E-mail or mobile number', sendCode: 'Send me a code',
-    codeNote: 'We send a 6-digit code to the e-mail we have for you (texting is coming soon). It works for 10 minutes.', codeSent: 'If that is on file with GrayCo, a 6-digit code (or, for a new sub account, a "Choose a new password" link) is on its way. Check your e-mail.',
+    codeNote: 'We send a 6-digit code to the e-mail we have for you (texting is coming soon). It works for 10 minutes.', codeSent: 'If what you typed matches our records, a code is on its way (a new sub account gets a "Choose a new password" link instead). Use the newest one you got. Nothing after 5 minutes? Call (901) 585-0944.',
     code: '6-digit code', signIn: 'Sign in', other: 'Use a different e-mail or number', resend: 'Send a new code', badCode: 'That code is not right or has run out. Ask for a new one.', wait: 'Too many tries. Wait a few minutes.',
     needWho: 'Enter your e-mail or mobile number.', signOut: 'Sign out', pick: 'Your projects', pickNote: 'Pick a project to open it.', home: 'Home', photos: 'Photos', docs: 'Documents', pay: 'Payments', msgs: 'Messages',
     device: 'Confirm this phone', deviceNote: 'The first time this link opens on a new phone or computer, we send a 6-digit code to {to}.', deviceSend: 'Send the code', remember: 'This phone is remembered after that.',
     notActive: 'This link is not active — call GrayCo ' + OFFICE, msgPh: 'Write a message to your GrayCo team', send: 'Send', noMsgs: 'No messages yet. Write to your Project Manager here.', you: 'You', read: 'Read', sentM: 'Sent',
     yourTeam: 'your GrayCo team', loadFail: 'We could not load your job just now. Check your signal and try again, or call GrayCo ' + OFFICE + '.', photosAll: 'Every photo of your job', seeAll: 'See your job photos',
-    allProjects: '‹ All projects', emailL: 'E-mail or mobile number', pwL: 'Password', pwHint: 'New here? Your password is your first name — for a company, the first word of the company name.', forgot: 'Forgot password? E-mail me a code', sendReset: '📧 E-mail me a reset link', back2: '‹ Back to sign in',
+    allProjects: '‹ All projects', emailL: 'E-mail or mobile number', pwL: 'Password', fcT: 'One more step', fcNote: 'If what you typed matches our records, a code is on its way. We send only a few codes a day, so use the newest one you got. Nothing after 5 minutes? Call (901) 585-0944.', fcOwn: 'Already have your own password? Go back and type that one.', fcHelp: 'No code after a few minutes? Open the link we sent you, or call the office: {name}', fcNoMore: 'No more codes can be sent today. The last code still works for 10 minutes after it was sent. Or open the link we sent you, or call the office: 901-585-0944.', fcHour: 'No new code was sent: that is enough for one hour. The last code still works for 10 minutes after it was sent. Please wait an hour and ask again, or open the link we sent you, or call the office: 901-585-0944.', /* patch FIRSTCODE: the starting password is told in the invitation only, never on this public page */ forgot: 'Forgot password? E-mail me a code', sendReset: '📧 E-mail me a reset link', back2: '‹ Back to sign in',
     ownPw: 'Make your own password', ownPwNote: 'You signed in with your starter password. You can pick your own password (8 or more characters) — or keep using the starter one.', newPw: 'New password', savePw: 'Save password', later: 'Not now', pwSaved: 'Your password is saved.', setPwT: 'Set your own password', setPwNote: 'You signed in with the starting password GrayCo gave you. Before you go on, pick your own password — 8 or more characters, not your first name. You will use it from now on.', setPw2: 'Type it again', setPwGo: 'Save and continue', setPwShort: 'Use at least 8 characters.', setPwSame: 'The two passwords do not match.', setPwStarter: 'Pick a password that is not the starting one (not your first name).', signupBtn: 'New subcontractor? Create your account' },
   es: { title: 'Portal GrayCo', welcome: 'Bienvenido a su Portal GrayCo', openLink: 'Entre con su correo (o número de celular) y contraseña — o abra el enlace que le enviamos.', who: 'Correo o número de celular', sendCode: 'Enviarme un código',
-    codeNote: 'Enviamos un código de 6 dígitos al correo que tenemos de usted (los mensajes de texto llegarán pronto). Sirve por 10 minutos.', codeSent: 'Si eso está en el archivo de GrayCo, le llega un código de 6 dígitos (o, para una cuenta nueva de subcontratista, un enlace para elegir una contraseña nueva). Revise su correo.',
+    codeNote: 'Enviamos un código de 6 dígitos al correo que tenemos de usted (los mensajes de texto llegarán pronto). Sirve por 10 minutos.', codeSent: 'Si lo que escribió coincide con nuestros registros, va un código en camino (una cuenta nueva de subcontratista recibe un enlace para elegir una contraseña nueva). Use el más reciente que recibió. ¿Nada después de 5 minutos? Llame al (901) 585-0944.',
     code: 'Código de 6 dígitos', signIn: 'Entrar', other: 'Usar otro correo o número', resend: 'Enviar un código nuevo', badCode: 'Ese código no es correcto o ya venció. Pida uno nuevo.', wait: 'Demasiados intentos. Espere unos minutos.',
     needWho: 'Escriba su correo o número de celular.', signOut: 'Salir', pick: 'Sus proyectos', pickNote: 'Escoja un proyecto para abrirlo.', home: 'Inicio', photos: 'Fotos', docs: 'Documentos', pay: 'Pagos', msgs: 'Mensajes',
     device: 'Confirme este teléfono', deviceNote: 'La primera vez que este enlace se abre en un teléfono o computadora nueva, enviamos un código de 6 dígitos a {to}.', deviceSend: 'Enviar el código', remember: 'Después, este teléfono queda recordado.',
     notActive: 'Este enlace no está activo — llame a GrayCo ' + OFFICE, msgPh: 'Escriba un mensaje a su equipo de GrayCo', send: 'Enviar', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', you: 'Usted', read: 'Leído', sentM: 'Enviado',
     yourTeam: 'su equipo de GrayCo', loadFail: 'No pudimos cargar su trabajo. Revise su señal e intente otra vez, o llame a GrayCo ' + OFFICE + '.', photosAll: 'Todas las fotos de su trabajo', seeAll: 'Ver las fotos de su trabajo',
-    allProjects: '‹ Todos los proyectos', emailL: 'Correo o número de celular', pwL: 'Contraseña', pwHint: '¿Primera vez? Su contraseña es su primer nombre — para una empresa, la primera palabra del nombre de la empresa.', forgot: '¿Olvidó la contraseña? Envíenme un código', sendReset: '📧 Envíenme un enlace para cambiarla', back2: '‹ Volver a entrar',
+    allProjects: '‹ Todos los proyectos', emailL: 'Correo o número de celular', pwL: 'Contraseña', fcT: 'Un paso más', fcNote: 'Si lo que escribió coincide con nuestros registros, va un código en camino. Solo enviamos unos pocos códigos al día, así que use el más reciente que recibió. ¿Nada después de 5 minutos? Llame al (901) 585-0944.', fcOwn: '¿Ya tiene su propia contraseña? Regrese y escriba esa.', fcHelp: '¿No llega el código en unos minutos? Abra el enlace que le enviamos o llame a la oficina: {name}', fcNoMore: 'Hoy ya no se pueden enviar más códigos. El último código sirve 10 minutos desde que se envió. O abra el enlace que le enviamos, o llame a la oficina: 901-585-0944.', fcHour: 'No se envió otro código: ya son suficientes por una hora. El último código sirve 10 minutos desde que se envió. Espere una hora y pídalo de nuevo, o abra el enlace que le enviamos, o llame a la oficina: 901-585-0944.', forgot: '¿Olvidó la contraseña? Envíenme un código', sendReset: '📧 Envíenme un enlace para cambiarla', back2: '‹ Volver a entrar',
     ownPw: 'Cree su propia contraseña', ownPwNote: 'Entró con su contraseña inicial. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando la inicial.', newPw: 'Contraseña nueva', savePw: 'Guardar contraseña', later: 'Ahora no', pwSaved: 'Su contraseña quedó guardada.', setPwT: 'Cree su propia contraseña', setPwNote: 'Entró con la contraseña inicial que GrayCo le dio. Antes de seguir, escoja su propia contraseña — 8 caracteres o más, que no sea su nombre. La usará de ahora en adelante.', setPw2: 'Escríbala otra vez', setPwGo: 'Guardar y seguir', setPwShort: 'Use 8 caracteres o más.', setPwSame: 'Las dos contraseñas no son iguales.', setPwStarter: 'Escoja una contraseña distinta a la inicial.', signupBtn: '¿Subcontratista nuevo? Cree su cuenta' }
 };
 var LANG = 'en';
@@ -488,7 +488,8 @@ function relang(){
   if (window.GCPartner && window.GCPartner._state && window.GCPartner._state().home) { window.GCPartner.setLang(LANG, true); return; }
   if (V) { try { var hc = V.customer || {}, hm = $('hi').textContent || '';   /* patch PUBSWEEP: the greeting follows EN / ES too (it stayed "Hola …" in English) */
     if (/^(Hi|Hola) /.test(hm) || window.GCI18N) $('hi').textContent = (LANG === 'es' ? 'Hola ' : 'Hi ') + ((LANG === 'es' ? hc.greetEs : hc.greet) || hc.firstName || (hc.company && hc.name ? hc.name : (LANG === 'es' ? '' : 'there'))) + (LANG === 'es' ? ' — su proyecto' : ' — your project'); } catch (e) {} }
-  if ($('setPwStep')) setPwStep(); else if (V) draw(); else if (JOBS) picker(); else if ($('signinBox')) signin(); else if ($('signupBox')) signup(); else if ($('deviceBox')) deviceScreen(lastDevice); else if ($('pendBox')) startPending();   /* patch SUBPEND */
+  if ($('setPwStep')) setPwStep(); else if (V) draw(); else if (JOBS) picker(); else if ($('signinBox') || $('firstCodeBox')) { var ci = $('siCode') || $('siAddrCodeIn'), cv = ci ? ci.value : ''; signin.apply(null, SI_AT); ci = $('siCode') || $('siAddrCodeIn'); if (ci) ci.value = cv; }   /* patch CODEDAY: another language keeps the step (it threw people on the code screen back to the start) */
+  else if ($('signupBox')) signup(); else if ($('deviceBox')) deviceScreen(lastDevice); else if ($('pendBox')) startPending();   /* patch SUBPEND */
 }
 var LANGSRV = { got: false };
 function langSave(code){ if (PREVIEW || window.__GC_PREVIEW__ || !V) return; acc('c-lang', { op: 'set', lang: code }).catch(function(){}); }
@@ -528,7 +529,11 @@ function notActive(msg){
 }
 
 /* ── SIGN IN (no password: a 6-digit code to the e-mail on file) ── */
-function signin(step, who){
+/* patch CODEDAY: the server said no code went out (this hour / today) → the text that says so; '' = the usual "if it fits, we sent it" */
+function notSent(d){ return !d || !d.noMore ? '' : d.noMore === 'hour' ? 'fcHour' : 'fcNoMore'; }
+var SI_AT = [];
+function signin(step, who, l4d, noMore){
+  SI_AT = [step, who, l4d, noMore];
   $('tabs').hidden = true; $('hello').hidden = true;
   var main = $('main'); main.innerHTML = '';
   var err = h('div', { class: 'err', role: 'alert', id: 'siErr' });
@@ -542,7 +547,6 @@ function signin(step, who){
     box.appendChild(h('p', { class: 'muted', text: tr('openLink') }));
     box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('emailL') }), em]));
     box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('pwL') }), pw]));
-    box.appendChild(h('p', { class: 'muted', text: tr('pwHint') }));
     box.appendChild(enter); box.appendChild(err);
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siForgot', text: tr('forgot'), on: { click: function(){ signin('who', em.value.trim()); } } }));
     box.appendChild(h('button', { type: 'button', class: 'btn gold', id: 'siAddr', text: LANG === 'es' ? '🏠 Entrar con la dirección de su obra' : '🏠 Sign in with your job address', on: { click: function(){ signin('addr'); } } }));   /* patch ESTFLOW */
@@ -550,8 +554,9 @@ function signin(step, who){
     function login(){
       if (!em.value.trim() || !pw.value) { err.textContent = tr('needWho'); return; }
       enter.disabled = true;
-      post(ACC, { action: 'signin-password', email: em.value.trim(), password: pw.value, app: APPMODE || undefined }).then(function(r){
+      post(ACC, { action: 'signin-password', email: em.value.trim(), password: pw.value, lang: LANG, app: APPMODE || undefined }).then(function(r){
         enter.disabled = false;
+        if (r.data.ok && r.data.step === 'code') { GAVE_PW = pw.value; return signin('first', em.value.trim(), '', notSent(r.data)); }   /* patch FIRSTCODE: a starting password opens nothing by itself — the code sent to the e-mail / mobile on the job does */
         if (!r.data.ok || !r.data.session) { err.textContent = r.data.error || tr('badCode');
           if (r.data.supplier) { if (!$('siBidsGo')) err.parentNode.insertBefore(h('a', { id: 'siBidsGo', class: 'btn gold', href: 'https://bids.grayco-cs.com', text: '🏗 ' + (document.documentElement.lang === 'es' ? 'Abrir bids.grayco-cs.com' : 'Open bids.grayco-cs.com') }), err.nextSibling); return; }   /* patch SUPPORTAL: a supplier → the bid site */
           if (r.data.unconfirmed) svOffer(); else resetOffer(); return; }   /* SIGNUPVERIFY: not confirmed → "Resend link" */
@@ -574,7 +579,7 @@ function signin(step, who){
     function resetOffer(){
       var w = em.value.trim(); if (!w || $('siReset')) return;
       var b = h('button', { type: 'button', class: 'btn gold', id: 'siReset', text: tr('sendReset'), on: { click: function(){
-        b.disabled = true; post(ACC, { action: 'signin-start', who: w }).then(function(){ signin('code', w); }, function(){ b.disabled = false; err.textContent = tr('loadFail'); });
+        b.disabled = true; post(ACC, { action: 'signin-start', who: w }).then(function(r){ if (r.status >= 400) { b.disabled = false; err.textContent = r.status === 429 ? tr('wait') : r.data.error || tr('loadFail'); return; } signin('code', w, '', notSent(r.data)); }, function(){ b.disabled = false; err.textContent = tr('loadFail'); });
       } } });
       err.parentNode.insertBefore(b, err.nextSibling);
     }
@@ -594,14 +599,15 @@ function signin(step, who){
       box.appendChild(go4); box.appendChild(err);
       box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siAddrCode', text: es ? 'Mejor envíenme un código' : 'Send me a code instead', on: { click: function(){
         var a0 = ad.value.trim(); if (!a0) { err.textContent = es ? 'Escriba la dirección.' : 'Type the address first.'; return; }
-        post(ACC, { action: 'addr-code-start', address: a0 }).then(function(r){ if (r.status === 429) { err.textContent = tr('wait'); return; } if (r.status >= 400) { err.textContent = r.data.error || tr('loadFail'); return; } signin('addrcode', a0); }, function(){ err.textContent = tr('loadFail'); });
+        post(ACC, { action: 'addr-code-start', address: a0 }).then(function(r){ if (r.status === 429) { err.textContent = tr('wait'); return; } if (r.status >= 400) { err.textContent = r.data.error || tr('loadFail'); return; } signin('addrcode', a0, '', notSent(r.data)); }, function(){ err.textContent = tr('loadFail'); });
       } } }));
       var go = function(){
         var a0 = ad.value.trim(), d4 = l4.value.replace(/\D/g, '');
         if (!a0 || d4.length !== 4) { err.textContent = es ? 'Escriba la dirección y 4 dígitos.' : 'Type the address and 4 digits.'; return; }
         go4.disabled = true;
-        post(ACC, { action: 'addr-signin', address: a0, last4: d4, app: APPMODE || undefined }).then(function(r){
+        post(ACC, { action: 'addr-signin', address: a0, last4: d4, lang: LANG }).then(function(r){
           go4.disabled = false;
+          if (r.data.ok && r.data.step === 'code') return signin('addr4', a0, d4, notSent(r.data));   /* patch FIRSTCODE 2: the same 6-digit code, to the e-mail / mobile on the job */
           if (r.status === 429) { err.textContent = r.data.error || tr('wait'); return; }
           if (!r.data.ok || !r.data.session) { err.textContent = r.data.error || tr('badCode'); return; }
           session = r.data.session; store('gc_portal_s', session); store('gc_portal_t', ''); token = '';
@@ -614,7 +620,7 @@ function signin(step, who){
     } else {
       var cd = h('input', { class: 'inp code', id: 'siAddrCodeIn', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6' });
       var gc = h('button', { type: 'button', class: 'btn gold', id: 'siAddrCodeGo', text: tr('signIn') });
-      box.appendChild(h('p', { class: 'muted', id: 'siAddrSent', text: es ? 'Si la dirección está en nuestros registros, enviamos un código al teléfono o correo que tenemos.' : 'If that address is on file, we sent a code to the phone or e-mail we have for that job.' }));
+      box.appendChild(h('p', { class: 'muted', id: 'siAddrSent', role: 'status', text: tr(noMore || 'fcNote') }));
       box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('code') }), cd]));
       box.appendChild(gc); box.appendChild(err);
       gc.addEventListener('click', function(){
@@ -632,7 +638,7 @@ function signin(step, who){
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siAddrBack', text: tr('back2'), on: { click: function(){ signin('pw'); } } }));
     return;
   }
-  if (step !== 'code') {
+  if (step !== 'code' && step !== 'first' && step !== 'addr4') {
     var inp = h('input', { class: 'inp', id: 'siWho', type: 'text', inputmode: 'email', autocomplete: 'email', value: who || '' });
     var go = h('button', { type: 'button', class: 'btn gold', id: 'siSend', text: tr('sendCode') });
     box.appendChild(h('p', { class: 'muted', text: tr('openLink') }));
@@ -647,7 +653,7 @@ function signin(step, who){
         go.disabled = false;
         if (r.status === 429) { err.textContent = tr('wait'); return; }
         if (r.status >= 400) { err.textContent = r.data.error || tr('needWho'); return; }
-        signin('code', w);
+        signin('code', w, '', notSent(r.data));
       }, function(){ go.disabled = false; err.textContent = tr('loadFail'); });
     }
     go.addEventListener('click', send);
@@ -656,19 +662,23 @@ function signin(step, who){
   }
   var code = h('input', { class: 'inp code', id: 'siCode', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6' });
   var ok = h('button', { type: 'button', class: 'btn gold', id: 'siVerify', text: tr('signIn') });
-  box.appendChild(h('p', { class: 'muted', id: 'siSent', text: tr('codeSent') }));
+  var a4 = step === 'addr4', first = step === 'first' || a4, sent = h('p', { class: first ? '' : 'muted', id: 'siSent', role: 'status', text: tr(noMore || (first ? 'fcNote' : 'codeSent')) });   /* patch FIRSTCODE */
+  if (first) { box.id = 'firstCodeBox'; box.querySelector('h2').textContent = tr('fcT'); box.appendChild(h('p', { class: 'muted', 'data-i18n-skip': '1', text: who })); }
+  box.appendChild(sent);
   box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('code') }), code]));
   box.appendChild(ok); box.appendChild(err);
-  box.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', text: tr('resend'), on: { click: function(){ post(ACC, { action: 'signin-start', who: who }); err.textContent = ''; } } }),
-    h('button', { type: 'button', class: 'btn', text: tr('other'), on: { click: function(){ signin('who', who); } } })]));
+  box.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', id: 'siResend', text: tr('resend'), on: { click: function(){ var b = this; b.disabled = true; setTimeout(function(){ b.disabled = false; }, 4000); post(ACC, a4 ? { action: 'addr-signin', address: who, last4: l4d, lang: LANG } : { action: 'signin-start', who: who }).then(function(r){ if (r.status >= 400) { err.textContent = r.status === 429 ? tr('wait') : r.data.error || tr('loadFail'); return; } err.textContent = ''; SI_AT[3] = notSent(r.data); sent.textContent = tr(notSent(r.data) || (first ? 'fcNote' : 'codeSent')); }, function(){ err.textContent = tr('loadFail'); }); } } }),
+    h('button', { type: 'button', class: 'btn', id: 'siOther', text: tr(first ? 'back2' : 'other'), on: { click: function(){ signin(a4 ? 'addr' : first ? 'pw' : 'who', who); } } })]));
+  if (first) { if (!a4) box.appendChild(h('p', { class: 'muted', text: tr('fcOwn') })); box.appendChild(h('p', { class: 'muted', id: 'siHelp' }, [h('a', { href: 'tel:9015850944', text: tr('fcHelp', { name: '901-585-0944' }) })])); }
   function verify(){
     ok.disabled = true;
-    post(ACC, { action: 'signin-verify', who: who, code: code.value.trim(), app: APPMODE || undefined }).then(function(r){
+    post(ACC, a4 ? { action: 'addr-code-verify', address: who, last4: l4d, code: code.value.trim(), app: APPMODE || undefined } : { action: 'signin-verify', who: who, code: code.value.trim(), first: first || undefined, app: APPMODE || undefined }).then(function(r){
       ok.disabled = false;
       if (r.status === 429) { err.textContent = tr('wait'); return; }
       if (!r.data.ok || !r.data.session) { err.textContent = tr('badCode'); return; }
       session = r.data.session; store('gc_portal_s', session); store('gc_portal_t', ''); token = '';
       if (APPMODE && r.data.kind === 'customer') store('gc_portal_app', session);   /* patch PORTALAPP */
+      store('gc_portal_must', r.data.kind === 'customer' && r.data.mustChange ? '1' : ''); if (!r.data.mustChange) GAVE_PW = '';   /* patch FIRSTCODE: the code was right → "Set your own password" */
       route(r.data.kind);
     }, function(){ ok.disabled = false; err.textContent = tr('loadFail'); });
   }
@@ -719,7 +729,7 @@ function deviceScreen(info){
   main.appendChild(h('section', { class: 'card signin', id: 'deviceBox' }, [h('h2', { text: tr('device') }), h('p', { class: 'muted', text: tr('deviceNote', { to: info.to || '' }) }), send, code, ok, err, h('p', { class: 'muted', text: tr('remember') })]));
   send.addEventListener('click', function(){
     send.disabled = true;
-    post(ACC, { action: 'device-start' }, { token: token }).then(function(r){ send.disabled = false; if (!r.data.ok) { err.textContent = r.data.error || tr('notActive'); return; } code.hidden = false; ok.hidden = false; send.textContent = tr('resend'); err.textContent = ''; try { code.focus(); } catch (e) {} });
+    post(ACC, { action: 'device-start' }, { token: token }).then(function(r){ send.disabled = false; if (!r.data.ok) { err.textContent = r.data.error || tr('notActive'); return; } code.hidden = false; ok.hidden = false; send.textContent = tr('resend'); err.textContent = r.data.sent === false ? tr('fcNoMore') : ''; try { code.focus(); } catch (e) {} });
   });
   ok.addEventListener('click', function(){
     ok.disabled = true;

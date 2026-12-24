@@ -44,3 +44,4 @@ exports.handler = async function(event){
     }
   } catch (e) { return J(502, { ok: false, error: 'Could not do that right now: ' + s(e && e.message) }); }
 };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

@@ -11,7 +11,7 @@
      · only to the number they typed or the number on THEIR record (the caller passes it) — a 10-digit US number, never one of ours;
      · never to a phone that texted STOP (missed-call.js's opt-out list, the same one smsalert respects) or that declined texts
        (_lib/smsconsent.js); if that list cannot be read, no text (the e-mail still goes);
-     · at most one text a minute and five an hour per number (this instance; the callers keep their own per-address limits);
+     · at most one text a minute and three an hour per number (this instance); all servers together, by text and e-mail: 3 an hour, 5 a day (_lib/personwall.js);
      · tagged custquiet 'reply' — what they asked for this moment (a sign-in code goes at night too, as the e-mailed one does);
      · Twilio not set up (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM) or PORTAL_MAIL_OFF → nothing is texted.
    The code never goes in a log; the result says only sent / skipped (why).
@@ -24,7 +24,7 @@ function env(k){ return s(process.env[k]); }
 function ready(){ return !!(env('TWILIO_ACCOUNT_SID') && env('TWILIO_AUTH_TOKEN') && env('TWILIO_FROM')) && !(env('PORTAL_MAIL_OFF') === '1' || env('PORTAL_MAIL_OFF') === 'true'); }
 function cell(v){ const p = phone10(v); return /^[2-9]\d{2}[2-9]\d{6}$/.test(p) ? p : ''; }
 function ours(p){ return ['TWILIO_FROM', 'TWILIO_FROM_SUBS', 'TWILIO_FROM_ALERTS', 'TWILIO_FROM_CUSTOMERS', 'TWILIO_FROM_LEADS', 'TWILIO_FROM_BILLING', 'TWILIO_FROM_INSURANCE'].some(function(k){ return phone10(env(k)) === p; }); }
-const MIN_GAP = 60e3, HOUR_MAX = 5;
+const MIN_GAP = 60e3, HOUR_MAX = 3;
 const SENT = new Map();   /* phone → [times] (this instance) */
 
 /* ── dependencies (tests swap these) ── */

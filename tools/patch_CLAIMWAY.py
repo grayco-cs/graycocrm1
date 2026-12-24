@@ -113,6 +113,9 @@ once('function canTab(){ return seesAll() || ((isPm() || isSuper())', "function 
 once('    return /^(project manager|office( admin| manager)?|assistant pm|apm)$/i.test(r);\n  } catch (e) { return false; }', '    return /^(project manager|insurance|office( admin| manager)?|assistant pm|apm)$/i.test(r);   /* patch CLAIMWAY */\n  } catch (e) { return false; }', 'Maintenance')
 once('function isPM(){ try { return /^project manager$/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role()));', 'function isPM(){ try { return /^(project manager|insurance)$/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role())); /* patch CLAIMWAY */', 'Running accounts, his own')
 once('    if (!m || !H || !TAILORED[role] || !Array.isArray(l)) return;', "    if (!m || !H || !TAILORED[role] || role === 'Insurance' /* patch CLAIMWAY: the same tabs are put away as for a PM */ || !Array.isArray(l)) return;", 'tabs a PM has put away')
+# another person's estimate and no claim number to compare: a person looks (the server's rule, _lib/claimest.js)
+once("""    /* patch XACTCMP: only the adjuster on this claim (or a colleague at the same company) changes it by himself;""", """    if (r.est && window.GCXactRead.stranger) { var c9 = claim(claimId) || {}, odd = window.GCXactRead.stranger(r.est.header, c9, proj(c9.projectId)); if (odd) r = { est: r.est, wait: true, why: odd }; }   /* patch CLAIMWAY */
+    /* patch XACTCMP: only the adjuster on this claim (or a colleague at the same company) changes it by himself;""", 'whose estimate')
 once("""<script src="claimsteps-ui.js" defer></script>""", """<script src="claimsteps-ui.js" defer></script><script src="claimway-ui.js" defer></script>""", 'the script tag')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t)
 print('CLAIMWAY patched (%d)' % n if n else 'CLAIMWAY already patched')

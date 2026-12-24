@@ -370,7 +370,7 @@ async function jobDraws(ctx){
     const inv = { id: invId, pid: p.id, type: 'client', drawType: label, client: s(p.client), customer: s(p.client), po: s(p.autoPO || p.po), autoPO: s(p.autoPO || p.po), project: s(p.name),
       desc: label + ' at ' + pct + '% complete — ' + s(p.name), amt: amt, date: d, due: addDays(d, 30), status: 'draft', createdBy: 'server job (milestone, approved)', isFinal: top.at >= 100, created: d, createdAt: ctx.iso };
     if (await fixCard(ctx, { id: cid, kind: 'draw_draft', pid: p.id, title: '🧾 Draw invoice draft — ' + label + ' · ' + s(p.name), risk: 'medium',
-      html: cardHtml(['Job: ' + s(p.name) + ' (PO ' + s(p.autoPO) + ')', 'Progress: ' + pct + '% — milestone ' + top.at + '% reached', 'Contract ' + money(contract) + ' × ' + top.at + '% = ' + money(target) + '; already invoiced ' + money(billed), 'Proposed draft invoice: ' + money(amt) + ' (status draft — it still goes through the usual invoice approval before the customer sees it)']),
+      html: cardHtml(['Job: ' + s(p.name) + ' (PO ' + s(p.autoPO) + ')', 'Progress: ' + pct + '% — milestone ' + top.at + '% reached', 'Contract ' + money(contract) + ' × ' + top.at + '% = ' + money(target) + '; already invoiced ' + money(billed), 'Proposed invoice: ' + money(amt) + '. ' + require('./invsend.js').cardSay(amt)]),
       apply: { op: 'create_invoice', target: invId, pid: p.id, data: { invoice: inv } }, meta: { amount: amt, milestone: top.at } })) out.cards++;
     markDone(L, key, cid, ctx.iso);
   }

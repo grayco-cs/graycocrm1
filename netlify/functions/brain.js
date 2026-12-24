@@ -260,7 +260,7 @@ async function execute(who, prop){
   if (again.type === 'approval_email') {
     const p = job ? d.jobs.find(x => String(x.id) === job.id) : null;
     const pm = p ? core().pmOf(raw, p) : null;
-    const ok = await core().queueApproval({ id: 'appr_brain_' + again.id, kind: 'brain_email', pid: job ? job.id : '', jobName: job ? job.name : 'Customer e-mail', pm, to: f.to, subject: f.subject, html: textHtml(f.body), attachments: [], meta: { by: v.name, source: 'Business Brain' } });
+    const ok = await core().queueApproval({ id: 'appr_brain_' + again.id, kind: 'brain_email', pid: job ? job.id : '', jobName: job ? job.name : 'Customer e-mail', pm, to: f.to, subject: f.subject, html: textHtml(f.body), attachments: [], madeBy: { kind: 'person', name: v.name }, meta: { by: v.name, source: 'Business Brain' } });
     return ok ? { code: 200, body: { ok: true, done: '✅ On the ✅ Approvals list — it goes to ' + f.to + ' once ' + (pm ? pm.name : 'an admin') + ' approves it.' } } : { code: 503, body: { ok: false, error: 'Could not put it on the approvals list. Try again.' } };
   }
   if (again.type === 'lead') {

@@ -16,7 +16,7 @@ L = [
  ("holds all of them until Jan 1)", "holds all of them until January 4)"),
  ("esc(L.goLiveDay || 'Jan 1')", "esc(L.goLiveDay || 'January 4')"),
 ]
-if all(a not in x and b in x for a, b in L): print('STARTDATE: already patched')
+if not any(a in x for a, b in L): print('STARTDATE: already patched')
 else:
     for a, b in L:
         assert x.count(a) == 1, (x.count(a), a); x = x.replace(a, b)

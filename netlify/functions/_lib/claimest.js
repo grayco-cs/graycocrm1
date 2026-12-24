@@ -73,18 +73,18 @@ function add(claims, item, f, i, R, known, mate){
   const sk = R.sk || RD.sketchOf(R); if (sk && !(no2k(sk, c))) return SKI.put(c, SKI.entry({ id: 'SK-' + item.id + '-' + i, sk, c, ref: f.ref, name: f.name, size: f.size, by: byWho, via: s(f.zip) ? 'zip' : F_ ? s(item.via) : 'mail', proof: F_ ? 'person' : 'mail', estId: mate || '' }), sk.type === 'esx') ? { did: 'sketch', claimId: c.id } : { did: 'there', claimId: c.id };
   const at = new Date().toISOString(), from = s(item.from && (item.from.name || item.from.email)), ours = F_ || /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(low(item.from && item.from.email)), other = no && s(c.claimNumber) && cn(c.claimNumber) !== no;
   let side = R.ok ? RD.sideFrom(R.header, c.carrier) : ''; side = side === 'grayco' && !ours ? '' : side || (ours ? '' : 'carrier');   /* our own estimate sent back by an adjuster: a person says whose it is */
-  const no2 = notBy(c, item); if (no2 && (item.sender || F_)) side = '';
+  const no2 = notBy(c, item), odd = R.ok ? RD.stranger(R.header, c) : ''; if (no2 && (item.sender || F_)) side = '';
   const same = e => (h && RD.refHash(e.fileRef || e.ref) === h) || (R.ok && RD.sameEst(e, R)), waits = arr(c.estIn).filter(q => q && q.status === 'wait' && same(q));
   if ((F_ ? arr(c.estimates).concat(arr(c.estIn)) : live(c)).some(e => e && same(e))) return { did: 'there', claimId: c.id };   /* patch XACTSKETCH: once is enough. Taken off by a person: the Files do not bring it back */
   if (R.ok && live(c).some(e => (e.side === side || no2) && Math.abs(num((e.totals || {}).rcv) - num((R.totals || {}).rcv)) < 0.005 && arr(e.lines).length === arr(R.lines).length && s(e.fileRef) === s(f.ref))) return { did: 'there', claimId: c.id };   /* the very same file sent again */
-  if (R.ok && R.verified && known[RD.layKey(R.layout)] && side && !other && !no2) {
+  if (R.ok && R.verified && known[RD.layKey(R.layout)] && side && !other && !no2 && !odd) {
     const l = live(c), est = RD.toEstimate(R, { id, version: l.length ? num(l[l.length - 1].version) + 1 : 1, kind: l.length ? 'supplement' : 'original', label: (side === 'grayco' ? 'Our estimate' : 'Adjuster’s estimate') + (F_ ? ' (Files ' : ' (e-mail ') + new Date(Date.parse(s(item.at)) || Date.now()).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }) + ')', fileName: s(f.name), fileRef: s(f.ref), by: '✉ ' + s(item.from && item.from.email), importedAt: at, side });
     est.sideFrom = F_ ? 'the file' : 'e-mail'; if (F_) { est.via = 'files'; est.by = byWho; } else est.inbound = item.id; est.server = true; waits.forEach(q => { q.status = 'done'; q.updatedAt = at; });   /* server: the page still does its own part once (step, papers to approve) */
     c.estimates = arr(c.estimates).concat([est]); fill(c, est); if (side === 'carrier') compare(c, est, at); return { did: 'version', claimId: c.id, side };
   }
-  const H = R.header || {}, why = !R.ok && !(sk && other) ? s(R.message) : no2 ? no2 : other ? 'It carries claim number ' + s(H.claimNumber) + ', this claim is ' + s(c.claimNumber) + '.' : !R.verified ? 'Some totals in it do not agree.' : !side ? 'Whose estimate is it?' : 'The first file in this report style.';
+  const H = R.header || {}, why = !R.ok && !(sk && other) ? s(R.message) : no2 ? no2 : other ? 'It carries claim number ' + s(H.claimNumber) + ', this claim is ' + s(c.claimNumber) + '.' : odd ? odd : !R.verified ? 'Some totals in it do not agree.' : !side ? 'Whose estimate is it?' : 'The first file in this report style.';
   if (waits.length) return { did: 'there', claimId: c.id };   /* it waits already, from the other way in */
-  const q = { id, at, updatedAt: at, name: s(f.name), ref: s(f.ref), type: s(f.type), from: F_ ? byWho : from, mailId: F_ ? '' : item.id, side, status: 'wait', why }; if (R.kind === 'scan') q.scan = true; if (sk) q.sketch = true; if (other) q.other = true; if (F_) q.via = 'files';
+  const q = { id, at, updatedAt: at, name: s(f.name), ref: s(f.ref), type: s(f.type), from: F_ ? byWho : from, mailId: F_ ? '' : item.id, side, status: 'wait', why }; if (R.kind === 'scan') q.scan = true; if (sk) q.sketch = true; if (other || odd) q.other = true; if (F_) q.via = 'files';
   c.estIn = arr(c.estIn).concat([q]); return { did: 'wait', claimId: c.id, side };
 }
 /* D = { change(fn), settings(), bytes(ref) } */

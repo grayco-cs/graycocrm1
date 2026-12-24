@@ -121,7 +121,7 @@ try {
   const vis = await A.ev(id => { const i = window._crm.invoices.find(x => x.id === id), O = window.GCOneSrc, real = Date.now; const a = O.inv.isCustomer(i); Date.now = () => real() + 121e3; const b = O.inv.isCustomer(i); Date.now = real; return [a, b]; }, iv[0] && iv[0].id);
   ok(vis[0] === false && vis[1] === true, 'the portal rule: hidden for 2 minutes, then shown', vis);
   const toast = await A.ev(() => { const t = document.getElementById('gcpt2-toast'); return t && t.style.display !== 'none' ? t.textContent : ''; });
-  ok(/🧾 Draw #1 · \$5,000 → customer portal in 2 min/.test(toast) && /Undo/.test(toast), 'the note: "🧾 Draw #1 · $5,000 → customer portal in 2 min · ↩ Undo"', toast);
+  ok(/🧾 Draw #1 · \$5,000 → waits for the PM’s OK in Approvals/.test(toast) && /Undo/.test(toast), 'the note: "🧾 Draw #1 · $5,000 → waits for the PM’s OK in Approvals · ↩ Undo"', toast);
   await person(); await A.ev(() => window._gcSetProjectPct('PD', 40)); await sleep(1000);
   ok((await invsOf(A, 'PD')).length === 1, 'a re-drag inside the same step → no second invoice');
 

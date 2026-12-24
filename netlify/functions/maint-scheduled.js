@@ -66,7 +66,7 @@ async function run(now){
       }
       let queued = false;
       if (to) queued = await C.queueApproval({ id: id, kind: 'maint_invoice', pid: c.pid, jobName: job, pm: pm, to: to, subject: 'Your GrayCo maintenance plan invoice — ' + s(c.planName) + ', ' + label, html: html,
-        attachments: [{ name: 'Invoice PDF (made when approved)', kind: 'maint-pdf' }], meta: { contractId: c.id, planName: s(c.planName), year: year, amount: amount, period: period } });
+        attachments: [{ name: 'Invoice PDF (made when approved)', kind: 'maint-pdf' }], meta: { contractId: c.id, planName: s(c.planName), year: year, amount: amount, period: period, goesAlone: require('./_lib/invsend.js').rule().on(now) || undefined } });   /* patch INVRULE: from Feb 1 by itself, in its turn (the monthly batch stays a card: never a mass send) */
       else queued = await C.officeTodo('maint_inv_noemail_' + c.id + '_' + year, '🧾 Bill the maintenance plan, ' + label + ' — ' + job, s(c.planName) + ' ' + usd(amount) + ' (' + period + '). No customer e-mail on file — send the invoice by hand.');
       if (queued) {
         await C.kvListUpdate(M.LIST_KEY, function(l){
@@ -95,7 +95,7 @@ async function run(now){
     const id = 'appr_mtic_' + s(cb.port.id).replace(/[^A-Za-z0-9_-]/g, '') + '_' + cb.month, total = Math.round(cb.parts.reduce(function(t, x){ return t + x.amount; }, 0) * 100) / 100;
     const html = '<p>Hi ' + (s(cb.port.contact).split(/\s+/)[0] || 'there') + ',</p><p>Here is the combined maintenance invoice for your properties (' + cb.month + '):</p><ul>' + cb.parts.map(function(x){ return '<li>' + x.job + ' — ' + x.planName + ': ' + usd(x.amount) + '</li>'; }).join('') + '</ul><p>Total: <b>' + usd(total) + '</b>. The invoice is attached.</p>';
     const q = await C.queueApproval({ id: id, kind: 'maint_invoice', pid: '', jobName: s(cb.port.name), pm: null, to: to, subject: 'Your GrayCo maintenance invoice — ' + s(cb.port.name) + ' (' + cb.month + ')', html: html,
-      attachments: [{ name: 'Invoice PDF (made when approved)', kind: 'maint-pdf' }], meta: { combined: true, portfolioId: cb.port.id, parts: cb.parts, amount: total } });
+      attachments: [{ name: 'Invoice PDF (made when approved)', kind: 'maint-pdf' }], meta: { combined: true, portfolioId: cb.port.id, parts: cb.parts, amount: total, goesAlone: require('./_lib/invsend.js').rule().on(now) || undefined } });
     if (!q) continue;
     for (const x of cb.parts) await C.kvListUpdate(M.LIST_KEY, function(l){ const i = l.findIndex(function(y){ return s(y.id) === s(x.contractId); }); if (i < 0 || arr(l[i].invoices).some(function(v){ return s(v.year) === x.year; })) return null;
       l[i].invoices = arr(l[i].invoices).concat([{ year: x.year, amount: x.amount, approvalId: id, combined: true, at: new Date(now).toISOString(), status: 'waiting' }]); return { list: l }; });
