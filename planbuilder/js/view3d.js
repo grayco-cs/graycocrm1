@@ -377,6 +377,7 @@ export class View3D {
       if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) { site.userData.L3 = 'site'; this.root.add(site); } }
     }
     if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
+    if (this.app.attic3d && !this.opts.holo) this.app.attic3d(this);   // patch ATTICPLAN: an attic plan (attic3d.js)
     if (this.app.planLayers3D && !this.opts.holo) { const lg = this.app.planLayers3D(); if (lg) this.root.add(lg); }   // plan-set layers (planset.js)
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();

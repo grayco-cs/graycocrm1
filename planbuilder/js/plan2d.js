@@ -419,7 +419,7 @@ export class Plan2D {
     if (!(real > 0)) { this.app.status('Scale not changed.'); return; }
     const k = real / drawn;
     // scale about point a, so a stays where it is
-    u.x = a.x + (u.x - a.x) * k; u.y = a.y + (u.y - a.y) * k; u.scale *= k;
+    u.x = a.x + (u.x - a.x) * k; u.y = a.y + (u.y - a.y) * k; u.scale *= k; u.set = true;
     this.app.setTool('select'); this.app.commit('Picture scaled'); this.fit();
   }
 
@@ -543,6 +543,7 @@ export class Plan2D {
     const li = this.project.levels.indexOf(this.level);
     if (li > 0) this.drawGhost(this.project.levels[li - 1]);
     const PLo = this.project.planLayers && this.project.planLayers.on, archOff = !!(PLo && PLo.A === false);   // plan-set layer "Architectural" off
+    if (this.app.drawAttic) this.app.drawAttic(this);   // patch ATTICPLAN: headroom colours (atticui.js)
     if (!archOff) this.drawRooms();
     // model layers (layers.js): a layer turned off is not drawn on the plan either (walls always are: they are edited here)
     const LS = layerState(this.project); this._ls = LS;

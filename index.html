@@ -135637,6 +135637,7 @@ async function openDocs(pid){
   var sh = sheet('gcq-docs', '📄 What ' + (window.gcGreetName.who(p) || 'the customer') + ' sees');
   var docs = await jobDocs(pid);
   try { if (window._gcDocEdit) docs = window._gcDocEdit.currentDocs(docs); } catch (e) {}   /* DOCEDIT: the newest version of an edited paper */
+  docs = docs.filter(function(d){ return !(d.archived === true && d.design3d); });   /* patch ATTICPLAN: an earlier customer page of a plan is kept, not listed */
   var links = (Array.isArray(p.portalLinks) ? p.portalLinks : []).filter(function(l){ return l && !l.hidden; });
   var h = '<div style="font-size:13px;color:#55626F;margin-bottom:10px">Proposals, contracts, change orders, invoices, warranty, welcome packet, completion papers and lien waivers show by themselves. Internal papers never do. Turn any file on or off. All CompanyCam photos always show.</div>' +
     '<label style="' + BTN + 'background:' + NAVY + ';border-color:' + NAVY + ';color:#fff;min-height:50px;margin-bottom:6px">⬆ Upload PDF or Word for the customer<input id="gcq-up" type="file" multiple accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none"></label>' +
@@ -350520,7 +350521,7 @@ W._gcWordFile.make = make;
    show or take off the plan builder's model, and 👁 See it exactly as the customer does. Taking off never deletes the file.
    Rules and the customer's cut-down model: /design3d-core.js (the server uses the same file). An attached page runs only in the closed box of
    /design3d-view.js — never as the CRM. Nobody is texted, e-mailed or pushed by anything here. No timers.
-   API: window._gcDesign3D = { open(pid), isOne(doc), on(doc), tick(pid, doc, on) } — copy of tools/portal3d_crm.js, word for word.
+   API: window._gcDesign3D = { open(pid), isOne(doc), on(doc), tick(pid, doc, on), pages } (pages: PlanBuilder's customer pages, patch ATTICPLAN) — copy of tools/portal3d_crm.js, word for word.
    ============================================================================ */
 (function(W){
 'use strict';
@@ -350539,7 +350540,7 @@ function viewer(){ return lib('/design3d-view.js', 'GCDesign3D'); }
 /* an .html page somebody attached — not one of the CRM's own papers (proposals, templates, estimates, material lists, completion packets) */
 function htmlFile(d){ return !!d && (/html/i.test(s(d.type || d.mime)) || /\.html?$/i.test(s(d.name)) || /\.html?$/i.test(s(d.ref))); }
 function made(d){ return !!(d.fromTemplate || d.completionPacket || d.estimateId || d.estId || d.materialList || d.scopeDoc || d.editHtml || d.sentForSignature || d.generated || d.content || /^(DOC_EST_|matlist)/i.test(s(d.id)) || /— Proposal\.html$/.test(s(d.name)) || (s(d.source) && !/upload|portal|drop|3d/i.test(s(d.source)))); }
-function isOne(d){ return !!d && ((d.design3d && d.design3d.on === true) || (htmlFile(d) && !made(d))); }
+function isOne(d){ return !!d && d.archived !== true && ((d.design3d && d.design3d.on === true) || (htmlFile(d) && !made(d))); }
 function on(d){ return !!(d && d.design3d && d.design3d.on === true); }
 
 function set(q, v){ q.design3d = Object.assign({}, q.design3d, { on: v, at: now(), by: P().me() }); q.portalShare = false; q.portalLive = false; q.hideFromSubs = true; }
@@ -350581,21 +350582,21 @@ function open(pid, note){
   function msg(t, bad){ var m = sh.body.querySelector('#gc-d3-msg'); if (m) { m.textContent = t || ''; m.style.color = bad ? '#b91c1c' : '#5b5a56'; } }
   function load(){
     p = A.proj(pid) || p;
-    return Promise.all([A.jobDocs(pid), plans(), S.srv ? S.srv : A.api({ action: 'design-state', projectId: pid }).then(function(r){ return r.ok ? r.data : { off: true }; })]).then(function(r){
-      S.docs = r[0]; S.srv = r[2]; var ids = idsOf(p), gc = S.srv.off ? true : !!S.srv.gc, k = C.pick(p, r[1], ids, { gc: gc });
+    return Promise.all([docsAll(p), plans(), S.srv ? S.srv : A.api({ action: 'design-state', projectId: pid }).then(function(r){ return r.ok ? r.data : { off: true }; })]).then(function(r){
+      S.docs = r[0]; S.srv = r[2]; var ids = idsOf(p), gc = S.srv.off ? true : !!S.srv.gc, k = C.pick(p, r[1], ids, { gc: gc, pages: C.pagesOn(S.docs) });
       S.pick = k; S.model = k.plan;
       if (k.why === 'auto' && !S.srv.off && S.srv.plan !== s(k.plan.id)) S.model = null;   /* the customer's page has the last word */
       paint();
     });
   }
   function paint(){
-    var des = S.docs.filter(function(d){ return d.design3d; }).sort(function(a, b){ return s(a.design3d.at) < s(b.design3d.at) ? 1 : -1; }), any = des.some(on) || !!S.model;
-    var cand = S.docs.filter(function(d){ return !d.design3d && !made(d) && (htmlFile(d) || (C.kindOf(d) && /\b3d\b|render/i.test(s(d.name) + ' ' + s(d.cat)))); }).slice(0, 12);
+    var des = C.onePerPlan(S.docs.filter(function(d){ return d.design3d && d.archived !== true; })), any = des.some(on) || !!S.model;
+    var cand = S.docs.filter(function(d){ return !d.design3d && d.archived !== true && !made(d) && (htmlFile(d) || (C.kindOf(d) && /\b3d\b|render/i.test(s(d.name) + ' ' + s(d.cat)))); }).slice(0, 12);
     var h = '<div style="font-size:14px;color:#5b5a56;margin-bottom:12px" data-d3-state="' + (any ? '1' : '0') + '">' + (S.srv.hidden ? 'Plans are turned off for this customer in the portal settings, so they do not see a 3D design.' : any ? 'The customer has a “3D design” button in their portal.' : 'Nothing here yet, so the customer sees no 3D design button.') + '</div>' +
       '<label style="' + GOLDB + ';width:100%;min-height:50px;box-sizing:border-box;font-size:16px">＋ Add 3D design<input type="file" id="gc-d3-up" data-bp-pick="1" accept=".html,.htm,.pdf,.png,.jpg,.jpeg,.webp,text/html,application/pdf,image/*" style="display:none"></label>' +
       '<div id="gc-d3-msg" role="status" style="font-size:13px;color:#5b5a56;margin:8px 0 10px">A 3D page (.html), a PDF or a picture, up to ' + C.MAX_MB + ' MB.</div>';
     h += des.map(function(d){ var k = C.kindOf(d); return row(ICON[k] || '📄', C.title(d), KIND[k] || '', on(d), btn('see', d.id, '👁 See it') + (on(d) ? btn('off', d.id, 'Take off the portal') : btn('on', d.id, 'Put on the portal', true))); }).join('');
-    var x = S.pick && S.pick.last; if (x) { var auto = !C.personMade(x);
+    var x = S.pick && S.pick.why !== 'page' && S.pick.last; if (x) { var auto = !C.personMade(x);
       h += row('📐', 'Plan builder 3D model', (auto ? 'Automatic draft. Look at it before a customer does.' : 'Saved by ' + who(x.by) + (day(x.updatedAt || x.savedAt) ? ' · ' + day(x.updatedAt || x.savedAt) : '')) + ' · No prices or notes go with it.', S.srv.off && S.pick.why === 'gc' ? null : !!S.model,
         btn('mseen', x.id, '👁 See it') + (S.model ? btn('moff', x.id, 'Take off the portal') : btn('mon', x.id, 'Put on the portal', true))); }
     if (cand.length) h += '<div style="font-weight:800;font-size:13px;color:#8A5A00;margin:14px 0 2px">ALREADY IN THIS JOB’S DOCUMENTS</div>' + cand.map(function(d){ var k = C.kindOf(d); return row(ICON[k] || '📄', d.name || 'File', s(d.cat), null, btn('see', d.id, '👁 See it') + btn('on', d.id, 'Use as the 3D design', true)); }).join('');
@@ -350646,6 +350647,45 @@ function hook(){
   V.open.__d3 = true;
 }
 hook();
-W._gcDesign3D = { open: open, isOne: isOne, on: on, tick: tick };
+/* ── patch ATTICPLAN (owner 12/24): "Make customer page" in PlanBuilder. The page is a document of the job (or the lead) with design3d
+   { on, at, by, title, planId }; one per plan: a new one takes over the earlier one's on / off and the earlier one is archived, never deleted.
+   Saving: whoever may plan (admin, office, estimator, PM, APM — walkRole). On the portal: whoever may change that job's portal, never an APM. */
+function home(id){   /* a plan tied to a lead that is a job now belongs to the job */
+  id = s(id); var p = P() && P().proj(id); if (p) return { pid: s(p.id), p: p, name: s(p.name || p.po) || 'this job', place: 'job', ids: idsOf(p) };
+  var j = arr(W._crm && W._crm.projects).filter(function(x){ return x && x.deleted !== true && idsOf(x).indexOf(id) > 0; })[0]; if (j) return { pid: s(j.id), p: j, name: s(j.name || j.po) || 'this job', place: 'job', ids: idsOf(j) };
+  var l = arr(W._crm && W._crm.leads).filter(function(x){ return x && x.deleted !== true && s(x.id) === id; })[0]; return l ? { pid: id, p: null, name: s(l.name) || 'this lead', place: 'lead', ids: [id] } : null;
+}
+function docsAll(p, ids){ return Promise.all((ids || idsOf(p)).map(function(i, n){ return P().jobDocs(i).then(function(l){ return n ? arr(l).filter(function(d){ return d.design3d && d.design3d.planId; }) : arr(l); }, function(){ return []; }); })).then(function(r){ return [].concat.apply([], r); }); }
+function role(){ try { return s(W._gcPBEST && W._gcPBEST.walkRole && W._gcPBEST.walkRole()); } catch (e) { return ''; } }
+function mayPortal(h){ return !!(h && h.place === 'job' && role() !== 'apm' && W._gcPortalEd && W._gcPortalEd.can(h.pid)); }
+function pagesOf(h, planId){ return docsAll(h.p, h.ids).then(function(l){ return l.filter(function(d){ return d.design3d && s(d.design3d.planId) === s(planId) && d.archived !== true; }).sort(function(a, b){ return s(a.design3d.at) < s(b.design3d.at) ? 1 : -1; }); }); }
+var NO = 'Only office staff, estimators, PMs and admins can save a page with a job.';
+var pages = {
+  state: function(pid, planId){ var h = home(pid); if (!h) return Promise.resolve({ save: false, why: 'That job is not on this screen yet. Try again in a moment.' }); if (!role()) return Promise.resolve({ save: false, why: NO });
+    return pagesOf(h, planId).then(function(l){ var on1 = l.some(on), d = l[0], ok = !on1 || mayPortal(h); return { place: h.place, pid: h.pid, name: h.name, save: ok, why: ok ? '' : 'This page is on the customer’s portal, so the job’s PM, the office or an admin changes it.', portal: mayPortal(h), doc: d ? { id: d.id, on: on1, at: s(d.design3d.at) } : null }; }); },
+  save: function(o){ var h = home(o && o.pid), A = P(), C; if (!h || !role()) return Promise.resolve({ ok: false, error: h ? NO : 'the job was not found' }); if (typeof W._gcStoreFile !== 'function') return Promise.resolve({ ok: false, error: 'file storage is not ready, try again in a moment' });
+    return core().then(function(c){ C = c; return pagesOf(h, o.planId); }).then(function(old){
+      var was = old.some(on), t = s(o.title).slice(0, 80) || '3D design', nm = t.replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim() + '.html', b = new Blob([s(o.html)], { type: 'text/html' }), big = C.tooBig(b.size), f;
+      if (was && !mayPortal(h)) return { ok: false, error: 'this page is on the customer’s portal, so the job’s PM, the office or an admin changes it' }; if (big) return { ok: false, error: big }; if (!/^<!doctype html>/i.test(s(o.html))) return { ok: false, error: 'the page came out empty' };
+      try { f = new File([b], nm, { type: 'text/html' }); } catch (e) { b.name = nm; f = b; }
+      return W._gcStoreFile(f, { kind: 'doc', pid: h.pid, name: nm }).then(function(m){
+        if (!m || !m.ref) throw new Error('the file was not stored'); var t0 = now(), id = 'd3_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        return A.addJobDoc({ id: id, pid: h.pid, name: nm, cat: '3D design', type: 'text/html', size: b.size, ref: m.ref, hash: m.hash || '', uploaded: t0.slice(0, 10), uploadedAt: t0, by: A.me(), design3d: { on: was, at: t0, by: A.me(), title: t, planId: s(o.planId) }, portalShare: false, hideFromSubs: true, source: '3d-design-planbuilder', savedAt: t0, updatedAt: t0 })
+          .then(function(){ return old.reduce(function(pr, d){ return pr.then(function(){ return A.saveDoc(d.id, function(q){ q.design3d = Object.assign({}, q.design3d, { on: false }); q.archived = true; q.archivedAt = t0; q.archivedBy = A.me(); q.replacedBy = id; q.portalShare = false; q.portalLive = false; }); }); }, Promise.resolve()); })
+          .then(function(){ return { ok: true, id: id, on: was, place: h.place, archived: old.length }; });
+      });
+    }).catch(function(e){ return { ok: false, error: s(e && e.message || e) }; }); },
+  put: function(pid, planId, v){ var h = home(pid); if (!mayPortal(h)) return Promise.resolve({ ok: false, error: 'only the job’s PM, the office or an admin changes what the customer sees' });
+    return pagesOf(h, planId).then(function(l){ if (!l[0]) return { ok: false, error: 'save the page first' }; return mark(h.pid, l[0], v).then(function(){ return { ok: true, on: v }; }); }).catch(function(e){ return { ok: false, error: s(e && e.message || e) }; }); },
+  /* the job's own pictures: GrayCo Photos (with CompanyCam) and pictures among its documents */
+  photos: function(pid){ var h = home(pid), out = [], seen = {}; if (!h || !role()) return Promise.resolve([]); function add(x){ var k = x.ref || x.url; if (k && !seen[k]) { seen[k] = 1; out.push(x); } }
+    try { arr(W._gcPhotos && W._gcPhotos.psJobPhotos && W._gcPhotos.psJobPhotos(h.pid)).forEach(function(r){ if (r && r.deleted !== true && r.archived !== true && !/\.(mp4|mov|webm)$/i.test(s(r.ref))) add({ name: s(r.note || r.tag) || 'Job photo', ref: s(r.gRef || r.ref), thumb: s(r.gThumb || r.thumbRef || r.gRef || r.ref), url: r.gRef || r.ref ? '' : s(r.fullUrl), turl: s(r.thumbUrl) }); }); } catch (e) {}
+    return docsAll(h.p, h.ids.slice(0, 1)).then(function(l){ l.forEach(function(d){ if (d.archived !== true && d.ref && !d.design3d && (/^image\/(jpe?g|png|webp)/i.test(s(d.type)) || /\.(jpe?g|png|webp)$/i.test(s(d.name)))) add({ name: s(d.name) || 'Picture', ref: s(d.ref), thumb: s(d.thumbRef || d.ref) }); }); return out.slice(0, 80); }); },
+  thumb: function(x){ return x.thumb && W._gcFileUrl ? Promise.resolve(W._gcFileUrl(x.thumb)) : Promise.resolve(x.turl || ''); },
+  photo: function(x){ return x.ref ? pages.file(x.ref) : W.fetch(x.url).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }); },
+  file: function(ref){ return Promise.resolve(W._gcFileBlob(ref)); },
+  store: function(pid, blob, name){ var h = home(pid); if (!h || !role()) return Promise.resolve(null); var f; try { f = new File([blob], name, { type: blob.type || 'image/jpeg' }); } catch (e) { blob.name = name; f = blob; } return W._gcStoreFile(f, { kind: 'photo', pid: h.pid, name: name }); }
+};
+W._gcDesign3D = { open: open, isOne: isOne, on: on, tick: tick, pages: pages };
 })(window);
 </script>

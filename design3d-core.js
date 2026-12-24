@@ -21,9 +21,12 @@ function kindOf(d){
   return '';
 }
 function isDesign(d){ return !!(d && d.design3d && typeof d.design3d === 'object'); }
-function docOn(d){ return isDesign(d) && d.design3d.on === true && d.deleted !== true && !!s(d.ref) && !!kindOf(d); }
+function docOn(d){ return isDesign(d) && d.design3d.on === true && d.deleted !== true && d.archived !== true && !!s(d.ref) && !!kindOf(d); }
 function tooBig(bytes){ return +bytes > MAX_MB * 1048576 ? 'This file is ' + Math.round(+bytes / 1048576) + ' MB. The limit is ' + MAX_MB + ' MB. Save a smaller one from the design program and try again.' : ''; }
 function title(d){ var n = s(d && d.design3d && d.design3d.title) || s(d && d.name).replace(/\.[a-z0-9]{1,8}$/i, '').replace(/[_]+/g, ' ').trim(); return n.slice(0, 80) || '3D design'; }
+/* patch ATTICPLAN: customer pages made by PlanBuilder (design3d.planId). One page per plan: the newest one counts */
+function onePerPlan(docs){ var seen = {}; return arr(docs).slice().sort(function(a, b){ return s(a.design3d.at) < s(b.design3d.at) ? 1 : -1; }).filter(function(d){ var k = s(d.design3d.planId); if (!k) return true; if (seen[k]) return false; return seen[k] = true; }); }
+function pagesOn(docs){ return arr(docs).filter(function(d){ return docOn(d) && s(d.design3d.planId); }).map(function(d){ return s(d.design3d.planId); }); }
 /* a page that was saved with its files beside it (a texture, a script, a model) cannot show them here: which ones */
 function missingParts(html){
   var out = [], seen = {}, re = /<(?:script|img|link|source|model-viewer|iframe)\b[^>]*?\s(?:src|href)\s*=\s*["']([^"']+)["']/gi, m, t = String(html || '').replace(/<!--[\s\S]*?-->/g, '');
@@ -34,7 +37,8 @@ function missingParts(html){
 /* ── plan builder plans ── */
 function drawn(P){ return arr(P && P.levels).some(function(l){ return arr(l && l.walls).length >= 3 || arr(l && l.rooms).some(function(r){ return arr(r && r.points).length >= 3; }); }); }
 function isAuto(x){ var P = x && x.data || {}; return /^auto[_-]/i.test(s(x && x.id)) || /^auto[_-]/i.test(s(P.id)) || !!P.autoTakeoff || !!(x && x.autoTakeoff); }
-function usable(x){ return !!(x && s(x.id) && x.archived !== true && x.deleted !== true && drawn(x.data)); }
+/* an attic plan (data.attic) is shown to a customer only as its customer page: the plain model has no sloped walls */
+function usable(x){ return !!(x && s(x.id) && x.archived !== true && x.deleted !== true && drawn(x.data) && !x.data.attic); }
 function personMade(x){ return usable(x) && !isAuto(x) && !!s(x.by) && !/^(system|auto|automatic|robot)\b/i.test(s(x.by)); }
 function when(x){ return s(x && (x.updatedAt || x.savedAt)); }
 function newest(l){ return l.slice().sort(function(a, b){ return when(a) < when(b) ? 1 : -1; })[0] || null; }
@@ -46,9 +50,11 @@ function pick(job, plans, ids, o){
   var c = job && job.design3dPlan && typeof job.design3dPlan === 'object' ? job.design3dPlan : {}, L = plansOf(plans, ids);
   var made = newest(L.filter(personMade)), any = made || newest(L);
   if (c.mode === 'off') return { plan: null, last: L.filter(function(x){ return s(x.id) === s(c.id); })[0] || any, why: 'off' };
-  if (c.mode === 'on') { var hit = L.filter(function(x){ return s(x.id) === s(c.id); })[0]; if (hit) return { plan: hit, last: hit, why: 'on' }; }
+  var page = {}; arr(o && o.pages).forEach(function(i){ page[s(i)] = 1; });   /* o.pages: plans whose customer page is on the portal — never the same plan twice */
+  if (c.mode === 'on') { var hit = L.filter(function(x){ return s(x.id) === s(c.id); })[0]; if (hit && page[s(hit.id)]) return { plan: null, last: hit, why: 'page' }; if (hit) return { plan: hit, last: hit, why: 'on' }; }
   if (!any) return { plan: null, last: null, why: 'none' };
   if (!made) return { plan: null, last: any, why: 'draft' };
+  if (page[s(made.id)]) return { plan: null, last: made, why: 'page' };
   if (o && o.gc) return { plan: null, last: made, why: 'gc' };
   return { plan: made, last: made, why: 'auto' };
 }
@@ -101,6 +107,6 @@ function forCustomer(P, o){
     settings: { exteriorFinishId: id(set.exteriorFinishId), ceilingFinishId: id(set.ceilingFinishId), dress: dress }
   };
 }
-return { MAX_MB: MAX_MB, kindOf: kindOf, isDesign: isDesign, docOn: docOn, tooBig: tooBig, title: title, missingParts: missingParts, drawn: drawn, isAuto: isAuto, personMade: personMade,
+return { MAX_MB: MAX_MB, kindOf: kindOf, isDesign: isDesign, docOn: docOn, tooBig: tooBig, title: title, onePerPlan: onePerPlan, pagesOn: pagesOn, missingParts: missingParts, drawn: drawn, isAuto: isAuto, personMade: personMade,
   plansOf: plansOf, pick: pick, mayHave: mayHave, forCustomer: forCustomer };
 });
