@@ -383,9 +383,11 @@ function paintAdm(box){
 function cmpIds(box, a, mine){
   idbGet(a.key).then(function(l){
     var have = {}; arr(l).forEach(function(r){ var id = C.idOf(r); if (id) have[id] = 1; });
-    var miss = {}; mine.forEach(function(o){ arr(o.ids).forEach(function(x){ if (!have[x[0]]) (miss[x[0]] = miss[x[0]] || []).push(o.role + ' on ' + o.kind); }); });
+    var T = tombs(), purp = {}, miss = {}; mine.forEach(function(o){ arr(o.ids).forEach(function(x){ if (!have[x[0]]) (T[a.key + ':' + x[0]] ? purp : miss)[x[0]] = 1; }); });   /* patch LSDEAD: merged, archived or deleted on purpose is not missing */
+    mine.forEach(function(o){ arr(o.ids).forEach(function(x){ if (miss[x[0]]) (Array.isArray(miss[x[0]]) ? miss[x[0]] : miss[x[0]] = []).push(o.role + ' on ' + o.kind); }); });
     var ids = Object.keys(miss), el = box.querySelector('[data-ls-ids="' + a.id + '"]'); if (!el) return;
-    el.innerHTML = ids.length ? '<div>' + ids.length + ' record' + (ids.length === 1 ? '' : 's') + ' on devices that the cloud does not have:</div>' + ids.slice(0, 50).map(function(id){ return '<div style="margin-top:4px">' + esc(id) + ' <span style="color:#6b7280">(' + esc(miss[id].slice(0, 3).join(', ')) + ')</span> <button type="button" data-ls="askrec" data-key="' + esc(a.key) + '" data-rid="' + esc(id) + '" style="' + BTN + ';padding:2px 8px">Ask for this record</button></div>'; }).join('') : '<div style="color:#15803d">✅ The cloud has every record the devices hold.</div>';
+    var np = Object.keys(purp).length, note = np ? '<div class="gc-ls-purp" style="margin-top:6px;color:#4b5563">' + np + ' more ' + (np === 1 ? 'was' : 'were') + ' merged, archived or deleted on purpose. Nothing is missing there.</div>' : '';
+    el.innerHTML = (ids.length ? '<div>' + ids.length + ' record' + (ids.length === 1 ? '' : 's') + ' on devices that the cloud does not have:</div>' + ids.slice(0, 50).map(function(id){ return '<div style="margin-top:4px">' + esc(id) + ' <span style="color:#6b7280">(' + esc(miss[id].slice(0, 3).join(', ')) + ')</span> <button type="button" data-ls="askrec" data-key="' + esc(a.key) + '" data-rid="' + esc(id) + '" style="' + BTN + ';padding:2px 8px">Ask for this record</button></div>'; }).join('') : '<div style="color:#15803d">✅ The cloud has every record the devices hold.</div>') + note;
   });
 }
 function cmpRec(box, a, mine){
@@ -394,8 +396,10 @@ function cmpRec(box, a, mine){
     var R = C.restoreRows(cur, mine.map(function(o){ return { dev: o.dk, role: o.role, kind: o.kind, at: o.at, rec: o.rec }; }));
     var el = box.querySelector('[data-ls-cmp="' + a.id + '"]'); if (!el) return;
     var th = 'padding:4px 6px;border-bottom:1px solid #e5e7eb;text-align:left;vertical-align:top', h = '';
+    var mk = !a.done && a.mark || null, why = mk && s(mk.why), say = why || (R.cloudMissing && (dead || mk) ? 'Somebody deleted this one on purpose' + ((dead || mk.at) ? ' (' + when(dead || mk.at) + ')' : '') + '. Restore brings it back for everyone.' : '');   /* patch LSDEAD */
+    if (say) h += '<div class="gc-ls-mark" style="margin:0 0 8px;padding:8px 10px;border:1px solid #fde68a;background:#fffbeb;border-radius:8px">' + esc(say) + '</div>';
     h += '<div style="overflow-x:auto"><table class="gc-ls-cmp" style="border-collapse:collapse;min-width:100%;font-size:12.5px"><thead><tr><th style="' + th + '">Field</th><th style="' + th + '">Cloud now' + (R.cloudMissing ? ' (missing' + (dead ? ' — deleted ' + esc(when(dead)) : '') + ')' : '') + '</th>' +
-      R.copies.map(function(c, i){ return '<th style="' + th + '">' + esc(c.role + ' on ' + c.kind) + '<br><span style="font-weight:400;color:#6b7280">saved ' + esc(when(c.stamp)) + '</span><br><button type="button" data-ls="restore" data-ask="' + esc(a.id) + '" data-i="' + i + '" style="' + BTNOK + ';margin-top:4px;padding:3px 10px">Restore this copy</button></th>'; }).join('') + '</tr></thead><tbody>';
+      R.copies.map(function(c, i){ return '<th style="' + th + '">' + esc(c.role + ' on ' + c.kind) + '<br><span style="font-weight:400;color:#6b7280">saved ' + esc(when(c.stamp)) + '</span>' + (why ? '' : '<br><button type="button" data-ls="restore" data-ask="' + esc(a.id) + '" data-i="' + i + '" style="' + BTNOK + ';margin-top:4px;padding:3px 10px">Restore this copy</button>') + '</th>'; }).join('') + '</tr></thead><tbody>';
     R.rows.forEach(function(r){ h += '<tr style="' + (r.differs ? 'background:#fff7ed' : '') + '"><td style="' + th + ';font-weight:600">' + esc(r.field) + '</td><td style="' + th + '">' + show(r.cloud) + '</td>' + r.copies.map(function(v){ return '<td style="' + th + '">' + show(v) + '</td>'; }).join('') + '</tr>'; });
     h += '</tbody></table></div>';
     el.innerHTML = h; el.__lsOffers = mine;
@@ -416,7 +420,8 @@ function onClick(ev){
     if (!ev.isTrusted || !isAdmin()) return;
     var cmp = b.closest('[data-ls-cmp]'), offs = cmp && cmp.__lsOffers, o = offs && offs[+b.getAttribute('data-i')]; if (!o) return;
     b.disabled = true; b.textContent = 'Restoring…';
-    restore(o, { trusted: true, admin: true, at: nowMs() }).then(function(r){ toast(r.ok ? '✅ Restored — the record is back and saved to the cloud.' : (r.error || 'Could not restore.'), !r.ok); b.textContent = r.ok ? 'Restored ✓' : 'Restore this copy'; b.disabled = !!r.ok; });
+    post({ op: 'restored', check: true, ask: o.ask, key: o.key, rid: o.rid }).then(function(j){   /* patch LSDEAD: a merged or archived sub has its own way back: asked before anything changes here */
+      return j && j.ok ? restore(o, { trusted: true, admin: true, at: nowMs() }) : { ok: false, error: (j && j.error) || 'Could not check this record. Nothing was changed, try again.' }; }, function(){ return { ok: false, error: 'Could not check this record. Nothing was changed, try again.' }; }).then(function(r){ toast(r.ok ? '✅ Restored — the record is back and saved to the cloud.' : (r.error || 'Could not restore.'), !r.ok); b.textContent = r.ok ? 'Restored ✓' : 'Restore this copy'; b.disabled = !!r.ok; });
   }
 }
 var SETTER = { projects: '_setProjects', invs: '_setInvoices', leads: '_setLeads', schedule: '_setSchedule', expenses: '_setExpenses', customers: '_setCustomers' };

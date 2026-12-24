@@ -143,11 +143,12 @@ async function sweep(opts){
     for (const r of invs) {
       if (!r.id || seen[r.id]) continue; seen[r.id] = 1;
       if (!C.isCustomerInvoice(r) || !invSent(r) || hist(r)) continue;
+      if (require('./invhold.js').workWait(data, r)) { tally({ skipped: 'change-order work not done yet' }); continue; }   /* patch COLOCK2 */
       const p = projOf(r.pid || r.projectId || r.jobId); if (!live(p)) continue;
       const num = C.invNumber(r), amt = C.invAmount(r), due = ymd(r.dueDate || r.due);
       if (on.ctext_invoice && C.invBalance(r) > 0) {
         const sd = sentDay(r);
-        if (sd && daysBetween(sd, today) <= 3 && sd >= sinceDay)   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
+        if (sd && !s(r.shownAt) && daysBetween(sd, today) <= 3 && sd >= sinceDay)   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
           tally(await textOne({ data, p, kind: 'ctext_invoice', key: 'inv|' + s(r.id), sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '🧾 Invoice ' + num,
             text: fill(WORDS.ctext_invoice, { num: num, amount: usd(amt), due: due ? ', due ' + when(due) : '' }) }));
       }
@@ -160,6 +161,7 @@ async function sweep(opts){
         const r2 = arr(fresh.invs).concat(arr(fresh.invoices)).find(function(x){ return s(x.id) === s(r.id); }) || r;
         const bal = C.invBalance(r2);
         if (!(bal > 0) || !invSent(r2)) { tally({ skipped: 'paid / void before the reminder' }); continue; }
+        if (require('./invhold.js').workWait(fresh, r2)) { tally({ skipped: 'change-order work not done yet' }); continue; }   /* patch COLOCK2 */
         { const pw = await require('./invhold.js').payWait(r2); if (pw) { tally({ skipped: pw }); continue; } }   /* patch PAYJOIN */
         tally(await textOne({ data, p, kind: 'ctext_due', key: 'due|' + s(r.id) + '|' + left, sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '📅 Due in ' + left + ' day' + (left === 1 ? '' : 's') + ': invoice ' + num,
           text: fill(WORDS.ctext_due, { num: num, balance: usd(bal), when: left === 1 ? 'tomorrow (' + when(due) + ')' : 'in 3 days (' + when(due) + ')' }) }));
