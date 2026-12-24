@@ -46,7 +46,7 @@ function priceOf(doc, B, c){
     o.why = m0.v == null ? m0.why : m1.v == null ? m1.why : l0 == null || l1 == null ? 'Needs labor' : C.mult(mg) == null ? 'Needs a margin' : ''; o.mat = [m0.v, m1.v]; o.link = !!(m0.link || m1.link || p0.link);
     if (!o.why) { const a = C.charge(m0.v, l0, mg, B.tax), b = C.charge(m1.v, l1, mg, B.tax); o.lo = Math.min(a, b); o.hi = r2(Math.max(a, b) * wide(doc)); if (!(o.lo > 0)) { o.lo = o.hi = null; o.why = 'Needs a price'; } } }
   else if (c.cost != null) { const m = C.mult(B.margin), v = num(c.cost); if (m == null) o.why = 'Needs a margin'; else { o.lo = r2(v * m); o.hi = r2(v * m * wide(doc)); } }
-  else if (c.ans) o.why = c.ans === 'sub' ? 'Sub needed' : 'Needs a price';
+  else if (c.ans) o.why = c.ans === 'sub' ? 'Sub needed' : 'Needs info';
   else { o.lo = num(c.lo); o.hi = num(c.hi); if (o.lo == null || o.hi == null) { o.why = o.lo == null && o.hi == null ? 'Needs a price' : o.lo == null ? 'Needs the low end' : 'Needs the high end'; } }
   o.priced = !o.why; return o;
 }
