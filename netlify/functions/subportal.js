@@ -611,7 +611,7 @@ async function apprHold(userId, jobId){
 async function papersMissing(userId, profile){
   let items = []; try { const r = await getRow('subdocs', userId); items = arr(r && r.data && r.data.items); } catch (e) { items = []; }
   if (profile) items = mergeCrm(items, await crmPapersOf(profile).catch(function(){ return []; }));   /* patch PAPERS1 */
-  const today = new Date().toISOString().slice(0, 10), bad = [];
+  const today = require('./_lib/memday.js').day(), bad = [];
   REQUIRED_PAPERS.forEach(function(p){
     const have = items.filter(function(d){ return d && d.type === p[0] && !d.rejected; });   /* patch SUBDOCDENY: a paper GrayCo denied is not on file */
     if (!have.length) bad.push(p[1] + ' is missing');
@@ -2469,6 +2469,18 @@ async function resetPassword(body){
    The owners' e-mail stays as it is. Kept: a SUPPLIER sign-up (approved automatically — no ✅ Approvals card, nothing else in the CRM). */
 function officeBox(e){ e = low(e); return !!e && (e === OFFICE || e === low(process.env.SUBPORTAL_NOTIFY)); }
 function notOffice(list){ return (Array.isArray(list) ? list : [list]).map(low).filter(function(e){ return e && !officeBox(e); }); }
+/* someone who no longer works here (the CRM's people list or the staff list says so) gets no bid news: their mail goes to the Senior PM, else to
+   the admins. An address nobody knows stays as it was; when the lists cannot be read, nothing changes. */
+async function stillHere(emails){
+  const list = Array.from(new Set((emails || []).map(low).filter(Boolean))); if (!list.length) return list;
+  const P = require('./_lib/people.js'); let d = {}, st = [];
+  try { d = await kvRead(['users', P.SENIOR_KEY]); } catch (e) { d = {}; } try { st = await staffList(); } catch (e) { st = []; }
+  const us = arr(d.users), rec = function(e){ return us.filter(function(u){ return low(u && u.email) === e; }); };
+  const left = list.filter(function(e){ const r = rec(e); return r.length > 0 && !r.some(P.isActive); }); if (!left.length) return list;
+  const h = P.seniorPm(us, d[P.SENIOR_KEY]), ok = function(e){ return okEmail(e) && left.indexOf(e) < 0 && !(rec(e).length && !rec(e).some(P.isActive)); };
+  const inst = h && ok(low(h.email)) ? [low(h.email)] : st.filter(function(x){ return x.role === 'admin'; }).map(function(x){ return x.email; }).concat(us.filter(function(u){ return P.isActive(u) && /^admin$/i.test(s(u.role)); }).map(function(u){ return low(u.email); })).filter(ok);
+  return Array.from(new Set(list.filter(function(e){ return left.indexOf(e) < 0; }).concat(inst)));
+}
 async function staffEmailsFor(job){
   const out = [];   /* patch OFFICEMAIL: was [SUBPORTAL_NOTIFY || office@] first */
   if (job) [job.postedBy, job.pmEmail].forEach(function(e){ if (okEmail(low(e))) out.push(low(e)); });   /* patch BIDPOST: the person who posted it and its PM hear too */
@@ -2684,20 +2696,9 @@ async function pushTo(emails, title, text){
   return sent;
 }
 /* a shared list in gc_kv (gc_office_tasks, gc_job_messages — JSON text, the CRM's format) changed without losing anybody's save:
-   read, change, read again just before writing (changed meanwhile: start over), write, read back (the same careful way portal.js does) */
-async function kvListUpd(key, mutate){
-  const read = async function(){ const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: H() }); if (!r.ok) return null; const rows = await r.json().catch(function(){ return null; }); if (!Array.isArray(rows)) return null; let v = rows[0] ? rows[0].value : ''; if (v == null || v === '') v = []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } } return Array.isArray(v) ? { list: v, at: s(rows[0] && rows[0].updated_at) } : null; };
-  for (let tries = 0; tries < 5; tries++) {
-    const cur = await read(); if (!cur) return { ok: false };
-    const m = mutate(clone(cur.list)); if (!m || !m.list) return { ok: true, unchanged: true };
-    const again = await read(); if (!again || again.at !== cur.at || JSON.stringify(again.list) !== JSON.stringify(cur.list)) { await new Promise(function(r){ setTimeout(r, 150 + 200 * tries); }); continue; }
-    const now = new Date().toISOString();
-    const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: key, value: JSON.stringify(m.list), updated_at: now }) });
-    if (!w.ok) return { ok: false };
-    const after = await read(); if (!after || !m.check || m.check(after.list)) return { ok: true };
-  }
-  return { ok: false };
-}
+   the server's one writer, _lib/kvlist.js (the same as portal.js kvListUpdate) */
+const KVL = require('./_lib/kvlist.js').make({ url: function(){ return sbUrl(); }, headers: function(x){ return H(x); } });
+async function kvListUpd(key, mutate, opts){ return KVL.update(key, mutate, opts); }
 /* the CRM's office to-do list (gc_kv gc_office_tasks, JSON text) — added once per id */
 async function officeTodo(id, label, note){
   const has = function(l){ return l.some(function(t){ return t && s(t.id) === id; }); }, now = new Date().toISOString();
@@ -3034,7 +3035,7 @@ async function sfDone(kind, id, by){
     return ch ? { list: l, check: function(l2){ return l2.every(function(t){ return !t || s(t.id) !== tid || t.done; }); } } : null; }); } catch (e) {}
 }
 /* the e-mail list for a sub → GrayCo item: the old list (office, poster, PM) + the job's PM and estimator */
-async function sfEmails(job, contacts){ const base = await staffEmailsFor(job); return notOffice(Array.from(new Set(base.concat((contacts || []).map(function(c){ return c.email; }))))); }   /* patch OFFICEMAIL: never the office mailbox (nobody else → the 🔔 post / To-Do / push only) */
+async function sfEmails(job, contacts){ const base = await staffEmailsFor(job); return notOffice(await stillHere(base.concat((contacts || []).map(function(c){ return c.email; })))); }   /* patch OFFICEMAIL: never the office mailbox (nobody else → the 🔔 post / To-Do / push only) */
 /* patch SUBFLOW: a job is past its sub due date (the bid due date + time, Central; no time = the end of that day) → no new bids or changes */
 function chiOff(d){ try { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', timeZoneName: 'shortOffset' }).formatToParts(new Date(d + 'T18:00:00Z')).find(function(x){ return x.type === 'timeZoneName'; }); const m = /GMT([+-])(\d{1,2})/.exec(p ? p.value : ''); return m ? m[1] + ('0' + m[2]).slice(-2) + ':00' : '-06:00'; } catch (e) { return '-06:00'; } }
 function dueAt(j){   /* patch LATEBID: the due moment (ms), 0 = no due date */

@@ -104,7 +104,9 @@ function cleanItem(i, trade){
   if (i.mark === '✅' || i.mark === '⚠') { o.mark = i.mark; o.markWhy = clip(i.markWhy, 120); }
   ['scope', 'template'].forEach(k => { if (i[k]) o[k] = clip(i[k], 30); });
   if (i.stated) o.stated = true; if (i.info) o.info = true;
-  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
+  if (i.proven) o.proven = true;
+  if (i.measure && o.qty == null) o.measure = true;   /* patch WALLSTOP: the walls were not read for sure — a person measures them */
+  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.confirmed) o.manual.confirmed = true; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
   return o;
 }
 function cleanTrade(t, trade){
@@ -121,7 +123,7 @@ function cleanTrade(t, trade){
     const st = x.state === 'material' ? 'material' : x.state === 'gc' ? 'gc' : 'sub';
     return { id: clip(x.id, 90), item: clip(x.item, 200), qty: x.qty == null ? null : num(x.qty), unit: clip(x.unit, 12), scope: clip(x.scope, 30), kind: clip(x.kind, 12), state: st, sellPrice: null, mark: '⚠',
       markWhy: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'GC line — scope only; staff price it' : 'material — priced from the material list', need: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'staff price' : '' }; }).filter(Boolean);
-  return { scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
+  return { ...(t.gate ? { gate: 1 } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
     laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
@@ -139,6 +141,7 @@ function cleanRecord(r, jobId){
     rulesUsed: r.rulesUsed && typeof r.rulesUsed === 'object' ? cleanRules(r.rulesUsed) : null,
     finishLegend: arr(r.finishLegend).slice(0, 200).map(f => ({ code: clip(f && f.code, 16), label: clip(f && f.label, 200), desc: clip(f && f.desc, 120), mfr: clip(f && f.mfr, 80), product: clip(f && f.product, 160), type: clip(f && f.type, 40), look: clip(f && f.look, 30), field: clip(f && f.field, 16), sheet: clip(f && f.sheet, 20) })),
     gaps: arr(r.gaps).slice(0, 300).map(cleanGap).filter(Boolean),
+    wallsRead: r.wallsRead && typeof r.wallsRead === 'object' ? { v: num(r.wallsRead.v) || 1, sure: r.wallsRead.sure !== false, levels: arr(r.wallsRead.levels).slice(0, 40).map(L => ({ level: clip(L && L.level, 60), sheet: clip(L && L.sheet, 30), sure: !(L && L.sure === false), why: arr(L && L.why).slice(0, 8).map(w => clip(w, 240)) })) } : null,   /* patch WALLSTOP */
     /* + ESTFIX5: what the plans state / which sheets could not be read / the review counts */
     facts: r.facts && typeof r.facts === 'object' ? { allUnreadable: !!r.facts.allUnreadable, unreadable: arr(r.facts.unreadable).slice(0, 200).map(u => ({ sheet: clip(u && u.sheet, 30), why: clip(u && u.why, 120) })), templates: arr(r.facts.templates).slice(0, 8).map(x => clip(x, 12)), gcAsk: !!r.facts.gcAsk, role: /^(prime|sub)$/.test(s(r.facts.role)) ? s(r.facts.role) : '',   /* + ESTFIX6 */
       walls: r.facts.walls && typeof r.facts.walls === 'object' ? { metal: !!r.facts.walls.metal, cmu: !!r.facts.walls.cmu, eifs: !!r.facts.walls.eifs, notStud: !!r.facts.walls.notStud } : null,
@@ -314,9 +317,15 @@ async function act(deps, who, body){
   }
   if (a === 'save') {
     if (!can.run) return deny('Running the auto takeoff is for admins, estimators, PMs and the office.');
-    const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null;
+    const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null, stale = false;
     const r = await write(deps, key, prev => {
-      const out = C.keepManual(prev, inc);
+      const out = C.keepManual(prev, inc); stale = false;
+      /* patch WALLSTOP2: a list must be made with the amounts that are kept: a typed amount the sent record did not have means it was made
+         from an older takeoff. The page reads again and sends again; a page from before this check gets the list without amounts. */
+      Object.keys(out.trades).forEach(k => { const L = arr(inc.trades && inc.trades[k] && inc.trades[k].items);
+        if (!arr(out.trades[k].items).some(i => i && i.method === 'manual' && !L.some(x => x && (x.id === i.id || s(x.item) === s(i.item)) && x.qty === i.qty))) return;
+        stale = true; const t = out.trades[k]; out.trades[k] = Object.assign({}, t, { materials: arr(t.materials).map(m => Object.assign({}, m, { qty: null })), total: null }); });
+      if (stale && body.lists) return null;
       Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryApprovedPrices(prev.trades[k], out.trades[k]); });   /* + ROUND 5: approved prices stay on a re-run */
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
@@ -328,6 +337,7 @@ async function act(deps, who, body){
       prevForArchive = prev;
       return out;
     });
+    if (!r.ok && stale && body.lists) return { ok: false, code: 409, stale: true, error: 'Someone changed an amount at the same moment. Try again.' };
     if (r.ok && prevForArchive && prevForArchive.trades && Object.keys(prevForArchive.trades).length && s(arr(prevForArchive.planFiles).join(',')) !== s(arr(r.value.planFiles).join(','))) {
       /* a newer plan set / addendum: the old run is kept (archived), never purged */
       await write(deps, ARCH + jobId, a0 => ({ runs: arr(a0 && a0.runs).concat([{ archivedAt: now, by: me, record: prevForArchive }]).slice(-12) })).catch(() => null);
@@ -351,6 +361,10 @@ async function act(deps, who, body){
       C.carryApprovedPrices(old, inc);   /* + ROUND 5: approved prices stay approved */
       inc.approved = null; inc.editedAt = now; inc.editedBy = me;
       out.trades = out.trades || {}; out.trades[trade] = inc;
+      if (Array.isArray(out.needsPricing)) {   /* patch WALLSTOP2: the list a confirmed amount makes now: its materials without a price are asked for too */
+        const have = new Set(out.needsPricing.filter(n => n && n.trade === trade).map(n => s(n.item)));
+        inc.materials.filter(m => m.unitPrice == null && !have.has(s(m.item))).forEach(m => { const n = cleanNP({ item: m.item, trade: trade, description: m.basis || m.item, qty: m.qty, unit: m.unit }); if (n && out.needsPricing.length < 600) out.needsPricing.push(n); });
+      }
       return out;
     });
     return r.ok ? { ok: true, record: can.prices ? view(r.value, secret, jobId) : C.stripPrices(view(r.value, secret, jobId)) } : r;
@@ -363,6 +377,8 @@ async function act(deps, who, body){
       const tr = prev && prev.trades && prev.trades[trade];
       if (!tr) { why = 'No list for that trade yet.'; return null; }
       if (a === 'approve' && !arr(tr.materials).length) { why = 'The list is empty — nothing to approve.'; return null; }
+      if (a === 'approve' && (C.wallsSafe(prev).trades[trade] || {}).measure) { why = 'Measure the walls first: this list was made before December 24. Run the takeoff again, then approve.'; return null; }   /* patch WALLSTOP */
+      if (a === 'approve' && (C.provenOnly(prev).trades[trade] || {}).measure) { why = 'Some amounts in this list are not proven. Measure or confirm them, save, then approve.'; return null; }   /* patch WALLSTOP2 */
       if (a === 'approve' && body.sig && s(body.sig) !== C.matSig(tr.materials)) { why = 'The list changed since you opened it — look again, then approve.'; return null; }
       const out = JSON.parse(JSON.stringify(prev));
       if (a === 'approve') out.trades[trade].approved = { by: me, at: now, sig: sigOf(secret, jobId, trade, me, now, tr.materials), priceNeeded: arr(tr.materials).filter(m => m.unitPrice == null).length, blank: arr(tr.items).filter(i => i.qty == null).length };

@@ -9,6 +9,7 @@
         • gc_cc_sync_health carries jobsLinked / ccJobs / ccDupes / waitingNew / newJobsOn, never the token.
      2. the CompanyCam status line (index.html, script gc-patch-ccs, run in a Node vm): "· N jobs linked", the waiting projects
         with "Make new jobs" OFF, the copies; a rejected key still says "❌ Token not accepted". */
+import { kvCond } from './lib/kvcond.mjs';
 import { createRequire } from 'module';
 import path from 'path';
 import fs from 'fs';
@@ -68,6 +69,7 @@ global.fetch = async function(url, init){
   if (u.startsWith('https://api.companycam.com/v2/users')) return J({}, 404);
   if (u.startsWith('https://api.companycam.com/')) throw new Error('unexpected CompanyCam call ' + u);
   if (u.startsWith('https://sb.test/rest/v1/gc_kv')) {
+    { const c = kvCond(KV, u, init, (k, v, b) => sent.push(String(b))); if (c) return c; }
     if (init && init.method === 'POST') { sent.push(String(init.body)); JSON.parse(init.body).forEach(r => { KV[r.key] = r.value; }); return J([], 201); }
     const m = /key=in\.\(([^)]*)\)/.exec(decodeURIComponent(u)), m1 = /key=eq\.([^&]*)/.exec(decodeURIComponent(u));
     const keys = m ? m[1].split(',').map(x => x.replace(/"/g, '')) : m1 ? [m1[1]] : [];

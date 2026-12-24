@@ -16,7 +16,7 @@ const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else 
 const PR = require(path.join(ROOT, 'netlify/functions/_lib/payreview.js'));
 const NOW = '2026-12-17T16:00:00Z';
 const job = (id, o) => Object.assign({ id, name: 'Job ' + id, status: 'active', pm: 'Pat Miller', pmEmail: 'pat@grayco-cs.com', contract: 10000, pct: 100 }, o || {});
-const PM = { name: 'Pat Miller', email: 'pat@grayco-cs.com', id: 'u-pat' }, ADM = { name: 'Avery Admin', email: 'admin@grayco-cs.com', id: 'u-adm', admin: true }, OFC = { name: 'Olive Office', email: 'o@grayco-cs.com', id: 'u-o', office: true };
+const PM = { role: 'project manager', name: 'Pat Miller', email: 'pat@grayco-cs.com', id: 'u-pat' }, ADM = { name: 'Avery Admin', email: 'admin@grayco-cs.com', id: 'u-adm', admin: true }, OFC = { name: 'Olive Office', email: 'o@grayco-cs.com', id: 'u-o', office: true };
 let INVS = [
   { id: 'I1', pid: 'J1', type: 'client', amt: 6000, status: 'Paid' },
   { id: 'I2', pid: 'J1', type: 'client', amt: 4000, status: 'Sent' },                       /* unpaid */

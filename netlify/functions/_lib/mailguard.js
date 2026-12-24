@@ -135,7 +135,7 @@ const D = {
   },
   /* the e-mail addresses the CRM's own lists hold (subs, vendors, suppliers, customers, claims) — scraped, never shown */
   async crmEmails(keys){
-    const out = new Set();
+    const out = new Set(); keys = [].concat.apply([], keys.map(require('./kvpieces.js').keysOf));   /* a long list is kept in pieces */
     try { const r = await D.sb('gc_kv?select=key,value&key=in.(' + keys.map(encodeURIComponent).join(',') + ')'); if (r.ok) { const rows = await r.json();
       (Array.isArray(rows) ? rows : []).forEach(row => { (JSON.stringify(row.value || '').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []).forEach(e => out.add(low(e))); }); } } catch (e) {}
     return out;
@@ -306,7 +306,7 @@ async function quarantine(src, data, mail, box, reason, code, v){
      shows it as failed with a re-run) — never a 200 "quarantined" for an e-mail that was not kept anywhere (it would be lost). */
   if (!stored && !dup) { try { console.log('[mailguard] hold not saved — asking for a retry'); } catch (e) {} return { status: 503, body: { ok: false, inbox: box, guard: code, error: 'could not save this held e-mail yet — retry' } }; }
   if (!dup) { const n = await D.hit('mq:all', 3600); if (n === 50) await incident('quarantine-burst', 'all', '50+ e-mails quarantined in one hour', 'high'); }
-  return { status: 200, body: { ok: true, inbox: box, quarantined: true, guard: code, why: reason } };
+  return { status: 200, body: { ok: true, inbox: box, quarantined: true, guard: code, why: reason, qid: id } };
 }
 
 /* ── inbound, before anything is downloaded ── */
@@ -325,6 +325,7 @@ async function pre(data, src){
     if (n1 > st.mail.senderHour) {
       const known = await isKnown(from, box).catch(() => false);
       if (!known || n1 > st.mail.senderHour * st.mail.knownMult) { await block('sender', from, n1 + ' e-mails in one hour', from); return await quarantine(src, d, null, box, 'Too many e-mails from this sender — blocked until an Admin reviews', 'flood'); }
+      if (box === 'claims') { await incident('mail-busy-claims', h(from), 'A known sender sent more than ' + st.mail.senderHour + ' claim e-mails in an hour (all kept)', 'info'); return null; }   /* patch CLAIMSMAIL: a busy adjuster or program is never held */
       await incident('mail-slow-known', h(from), 'A known sender passed ' + st.mail.senderHour + ' e-mails / hour — held for review', 'medium');
       return await quarantine(src, d, null, box, 'A known sender sent more than ' + st.mail.senderHour + ' e-mails this hour — held for review (not blocked)', 'slow');
     }

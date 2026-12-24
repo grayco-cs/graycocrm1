@@ -225,6 +225,7 @@ try {
   try { const el = B.page().locator('.gc-ls-alert').first(); await el.scrollIntoViewIfNeeded(); const bx = await el.boundingBox(); await B.page().screenshot({ path: path.join(SHOTS, 'admin-alert.png'), clip: { x: Math.max(0, bx.x - 20), y: Math.max(0, bx.y - 60), width: Math.min(1100, 1440 - Math.max(0, bx.x - 20)), height: 160 } }); } catch (e) { await B.page().screenshot({ path: path.join(SHOTS, 'admin-alert.png') }); }
   try { const el = B.page().locator('.gc-ls-cmp').first(); await el.scrollIntoViewIfNeeded(); const bx = await el.boundingBox(); await B.page().screenshot({ path: path.join(SHOTS, 'restore.png'), clip: { x: Math.max(0, bx.x - 20), y: Math.max(0, bx.y - 90), width: Math.min(1200, 1440 - Math.max(0, bx.x - 20)), height: Math.min(860, bx.height + 140) } }); } catch (e) { await B.page().screenshot({ path: path.join(SHOTS, 'restore.png') }); }
   if (!tbl) throw new Error('no compare table: ' + JSON.stringify(CALLS.filter(c => c.op === 'ask' || c.op === 'offer' || c.op === 'inbox').map(c => [c.who, c.method, c.op])));
+  { const say = await B.ev(() => (document.querySelector('.gc-ls-mark') || {}).textContent || ''); ok(/^Somebody deleted this one on purpose .*Restore brings it back for everyone\.$/.test(say), 'the admin reads that somebody deleted it on purpose', say); }
   await B.ev(() => document.querySelector('.gc-ls-cmp [data-ls="restore"]').click());   /* a script's click: not a person's tap */
   await sleep(5000);
   ok(!job('P5'), 'a script "click" restores nothing (an admin must tap)');
@@ -237,6 +238,15 @@ try {
   await sleep(10000);
   const onA = await waitFor(A, async () => ((await window.idbGet('projects')) || []).some(p => p && p.id === 'P5'), null, 90000);
   ok(!!job('P5') && !!onA, 'it stays back: still in the cloud after the PM\'s device pulls again, and on that device too', { cloud: !!job('P5'), cloudTomb: (cget('gc_tombstones') || {})['projects:P5'] || null, pm: await A.ev(async () => ({ disk: ((await window.idbGet('projects')) || []).map(p => p && p.id), tomb: !!(window._gcIsTombstoned && window._gcIsTombstoned('projects', 'P5')), ls: localStorage.getItem('gc_localsafe_restores'), log: window._gcLocalSafe._log().slice(-8) })) });
+  /* patch LSDEAD: a merged sub is not brought back from here */
+  cset('gc_sub_merges', { v: 1, merges: { S0: { dup: { id: 'S0', name: 'Sample Roof Co' }, mainId: 'S50', mainName: 'Sample Roofing', at: ago(1) } }, notSame: {} }); cset('gc_tombstones', Object.assign({}, cget('gc_tombstones') || {}, { 'vendors:S0': ago(1), 'subs:S0': ago(1) }));
+  await B.page().selectOption('#gc-ls-key', 'vendors'); await B.page().fill('#gc-ls-rid', 'S0'); await B.page().click('[data-ls="ask"]'); await sleep(2500);
+  const askS = (ADMKV.get('gc_ls_state').value.asks || []).find(x => x.rid === 'S0'); ok(!!askS, 'the admin asks for a sub that was merged');
+  if (askS) ADMKV.set('gc_ls_offer_' + askS.id + '_dtest', { value: { ask: askS.id, key: 'vendors', rid: 'S0', dk: 'dtest', role: 'Office', kind: 'computer', at: new Date().toISOString(), rec: { id: 'S0', name: 'Sample Roof Co', trade: 'Roofing' } }, at: new Date().toISOString() });
+  await B.page().click('[data-ls="refresh"]'); await waitFor(B, () => /was merged into/.test(document.body.innerText), null, 15000);
+  const mg = await B.ev(id => { const e = document.querySelector('[data-ls-cmp="' + id + '"]'); return e ? { say: (e.querySelector('.gc-ls-mark') || {}).textContent, button: !!e.querySelector('[data-ls="restore"]') } : null; }, askS && askS.id);
+  ok(mg && /^This one was merged into Sample Roofing\. .*tap Undo\.$/.test(mg.say) && !mg.button, 'it says whom it was merged into, and there is no Restore button', mg);
+  try { const el = B.page().locator('[data-ls-cmp="' + askS.id + '"]').first(); await el.scrollIntoViewIfNeeded(); await B.page().screenshot({ path: path.join(SHOTS, 'merged.png') }); } catch (e) {}
 
   console.log('7 · a whole-list save from an older copy (the last write used to win)');
   /* two copies of the documents list: copy B has the newer decision on D1; then a screen saves its older copy A (the whole list) */

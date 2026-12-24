@@ -73,7 +73,8 @@ export function installSend(app) {
 
   S.open = X.open = async (o = {}) => {
     if (!drawn()) { app.toast(P().attic ? 'First the size of the main attic.' : 'Draw or open a plan first.'); return; }
-    if (app.frame) app.frame.more(false); if (o.video) S.video = { ...o.video, plan: P().id }; if (S.video && S.video.plan !== P().id) S.video = null;
+    if (app.frame) app.frame.more(false); if (app.hasJob && !app.hasJob.need('send it')) return;   /* patch PLANHASJOB */
+    if (o.video) S.video = { ...o.video, plan: P().id }; if (S.video && S.video.plan !== P().id) S.video = null;
     const D = design(P(), app.catalog), { o: ov, body } = X.sheet('dp-sheet', 'Send to customer'), dp0 = P().designPage || {}, photos = P().refPhotos || [], miss = P().attic ? needs(P()) : [], rooms = (() => { try { return hasRooms(P()); } catch (e) { return false; } })();
     const st = { s: null, busy: false, pics: null, html: '', M: null, saved: '', place: 'portal', done: false, tick: { d3: true, pics: true, pdf: P().levels.some(l => (l.walls || []).length || (l.rooms || []).length), choose: rooms, video: !!S.video } }, T = st.tick, stale = dp0.text && dp0.base !== D.text;
     const row = (k, name, note, off) => `<label class="sd-k"${off ? ' aria-disabled="true"' : ''}><input type="checkbox" data-p="${k}"${T[k] && !off ? ' checked' : ''}${off ? ' disabled' : ''}><span><b>${name}</b>${note ? `<small data-n="${k}">${note}</small>` : ''}</span></label>`, extra = slots('send').filter(x => x.build), goes = slots('send').filter(x => !x.build && x.go); extra.forEach(x => { T['x:' + x.id] = x.on !== false; });

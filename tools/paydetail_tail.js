@@ -169,6 +169,7 @@ function save(id, f){
       if (full) { expPrev[e.id] = pv; expNew[e.id] = { status: 'paid', paidDate: date, statusWas: e.statusWas || (low(e.status) === 'paid' ? null : e.status) }; }
       else if (low(e.status) === 'paid') { expPrev[e.id] = pv; expNew[e.id] = { status: e.statusWas || 'approved', paidDate: null, statusWas: null }; }
     });
+    y = window._gcPayChanged(r, y);   /* patch PAYJOIN */
     var entry = { id: uid('PH'), at: at, by: by, kind: add ? 'record' : 'edit', changes: changes, prev: snap(r), regPrev: cur ? clone(cur) : null, expPrev: expPrev };
     y.payHistory = arr(r.payHistory).concat([entry]).slice(-30); y.updatedAt = at;
     var wasFull = isPaid(r);
@@ -190,7 +191,7 @@ function undo(id, hid){
   var back = get(y);
   y.payHistory = H.map(function(h){ return h.id === e.id ? Object.assign({}, h, { undone: true, undoneBy: by, undoneAt: at }) : h; })
     .concat([{ id: uid('PH'), at: at, by: by, kind: 'undo', undid: e.id, changes: diff(get(r), back) }]).slice(-30);
-  y.updatedAt = at;
+  y.updatedAt = at; y = window._gcPayChanged(r, y);   /* patch PAYJOIN */
   setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
   var ep = e.expPrev || {};
   if (Object.keys(ep).length) setExp(function(E){ return E.map(function(x){ return x && ep[x.id] ? putBack(x, ep[x.id]) : x; }); });

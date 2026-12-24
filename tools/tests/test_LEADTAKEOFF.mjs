@@ -18,18 +18,24 @@ async function go(who, email, opt) {
   const c = await H.computer('lt-' + who, Object.assign({ build }, opt || {}));
   await c.ctx.route(/\/\.netlify\/functions\/autotakeoff(\?|$)/, async r => { let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {} asked.push(who + ':' + b.action + ':' + b.jobId);
     const rec = b.jobId === 'LT1' ? REC : null; await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.action === 'get' ? { ok: true, record: rec, can: { prices: who === 'admin' } } : { ok: true, queue: [] }) }); });
-  await H.signIn(c, email, 9000); await H.waitFor(c, () => !!window._gcLeadsHub && !!window._gcAutoTakeoff && (window._crm && window._crm.projects || []).length > 0, null, 60000); await H.sleep(2500); return c;
+  await H.signIn(c, email, 9000); await H.waitFor(c, () => !!window._gcLeadsHub && !!window._gcAutoTakeoff && (window._crm && window._crm.projects || []).length > 0, null, 60000); await H.sleep(2500);
+  /* the CRM opens once more right after sign-in: wait until the page stands still */
+  for (let n = 0, still = 0; n < 60 && still < 4; n++) { await H.sleep(1500); still = await c.ev(() => typeof window._setView === 'function' && !!window._gcLeadsHub && !!window._gcAutoTakeoff && (window._crm && window._crm.projects || []).length > 0).catch(() => false) ? still + 1 : 0; }
+  return c;
 }
 const vis = c => c.ev(() => { const p = document.getElementById('gc-at-panel'); return p && p.innerText.replace(/\s+/g, ' ').slice(0, 1500); });
 async function fromLead(c, who) {
   await c.ev(() => window._setView('leads')); await H.sleep(1500); await c.ev(() => window._gcLeadsHub.open('LT1')); await H.sleep(900);
   const b = c.page().locator('#gcl-drawer [data-d="takeoff"]').first(); ok(await b.count() === 1, who + ': the lead has ⚡ Takeoff, scope & 3D');
-  await b.click({ timeout: 8000 }).catch(e => ok(false, who + ': it can be tapped', String(e).slice(0, 300))); await H.sleep(1500);
+  /* since 12/23 the parts of a lead are closed to one line: More ▾ first */
+  const more = c.page().locator('#gcl-drawer [data-lpn="at"]').first(); ok(await more.count() === 1, who + ': the lead has the Auto takeoff part');
+  if (await more.getAttribute('aria-expanded', { timeout: 30000 }).catch(() => '') !== 'true') await more.click({ timeout: 30000 }).catch(e => ok(false, who + ': More opens it', String(e).slice(0, 600))); await H.sleep(1200);
+  await b.click({ timeout: 30000 }).catch(e => ok(false, who + ': it can be tapped', String(e).slice(0, 300))); await H.sleep(1500);
   const t = await vis(c); ok(/Scope from the plans/.test(t || '') && /Wall paint/.test(t) && /2,?400/.test(t) && /Hollow metal door/.test(t), who + ': the written scope of THIS lead, trade by trade, with quantities', t);
   ok(/needs info/i.test(t || ''), who + ': a quantity that was not read says "needs info", never a guess', t);
   ok(!/\$\s?\d/.test(t || ''), who + ': no price in the scope');
   await c.page().screenshot({ path: path.join(process.env.GC_SHOTS || '/tmp', 'leadtakeoff_' + who + '.png') });
-  await c.page().locator('#gc-at-panel [data-p="3d"]').first().click({ timeout: 8000 }).catch(e => ok(false, who + ': 🧊 View 3D can be tapped', String(e).slice(0, 300))); await H.sleep(1200);
+  await c.page().locator('#gc-at-panel [data-p="3d"]').first().click({ timeout: 30000 }).catch(e => ok(false, who + ': 🧊 View 3D can be tapped', String(e).slice(0, 300))); await H.sleep(1200);
   const u = await c.ev(() => { const f = document.querySelector('#gc-at-3d iframe'); return f && f.getAttribute('src'); }); ok(/autotakeoff=LT1/.test(u || ''), who + ': 🧊 View 3D opens this lead\'s model', u);
   await c.ev(() => { ['gc-at-3d', 'gc-at-panel'].forEach(i => { const e = document.getElementById(i); if (e) e.remove(); }); });
 }
@@ -38,7 +44,7 @@ if (!process.env.WHO || process.env.WHO === 'pm') { const c = await go('pm', PM)
 if (!process.env.WHO || process.env.WHO === 'phone') { const c = await go('phone', PM, { mobile: true }); await c.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /^Later$/.test(x.textContent.trim())); if (b) b.click(); });
   ok(!(await c.ev(() => /phone links:/.test(document.body.innerText))), 'no stray code note printed on the page');
   await c.ev(() => window._setView('todo')); await H.sleep(2500); ok(await c.ev(() => /\b1 to-do\b/.test(document.body.innerText) && /📋 Review before we bid — Demo School Roof/.test(document.body.innerText)), 'PM phone: the review is on the To-Do list', await c.ev(() => document.body.innerText.slice(0, 500)));
-  const r = c.page().locator('button', { hasText: /^📋 Review$/ }).first(); await r.click({ timeout: 8000 }).catch(async e => { await c.page().screenshot({ path: path.join(process.env.GC_SHOTS || '/tmp', 'leadtakeoff_phone_fail.png') }); ok(false, 'PM phone: 📋 Review can be tapped', String(e).slice(0, 300)); }); await H.sleep(1500);
+  const r = c.page().locator('button', { hasText: /^📋 Review$/ }).first(); await r.click({ timeout: 30000 }).catch(async e => { await c.page().screenshot({ path: path.join(process.env.GC_SHOTS || '/tmp', 'leadtakeoff_phone_fail.png') }); ok(false, 'PM phone: 📋 Review can be tapped', String(e).slice(0, 600)); }); await H.sleep(1500);
   const t = await vis(c); ok(/Scope from the plans/.test(t || '') && /Wall paint/.test(t), 'PM phone: 📋 Review opens the scope', t); await c.page().screenshot({ path: path.join(process.env.GC_SHOTS || '/tmp', 'leadtakeoff_phone.png') }); }
 if (MK && (!process.env.WHO || process.env.WHO === 'mk')) { const c = await go('mk', MK); await c.ev(() => window._setView('leads')); await H.sleep(1500); await c.ev(() => window._gcLeadsHub.open('LT1')); await H.sleep(900);
   ok(await c.ev(() => !document.querySelector('#gcl-drawer [data-d="takeoff"]')), 'marketing: no takeoff button'); }

@@ -122,6 +122,25 @@ async function liftCloud(restores){
   return { ok: !!w.ok, lifted };
 }
 
+/* patch LSDEAD: a record that is not in the cloud on purpose. asks: [{ key, rid }] → { 'key:rid': { kind: 'merged' | 'archived' | 'deleted', at, into } }.
+   A merged or archived sub is kept whole in gc_sub_merges and has its own way back (Undo / Put back): "Restore" would make the duplicate again. */
+async function goneMarks(asks){
+  const want = arr(asks).filter(a => a && a.key && a.rid), out = {}; if (!want.length) return out;
+  const read = async k => { let v = (await kvRead(k, 'gc_kv')).value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return obj(v); };
+  const T0 = await read('gc_tombstones'), M = want.some(a => a.key === 'subs' || a.key === 'vendors') ? obj((await read('gc_sub_merges')).merges) : {};
+  want.forEach(a => {
+    const k = a.key + ':' + a.rid, m = a.key === 'subs' || a.key === 'vendors' ? M[a.rid] : null, t = T0[k];
+    if (m && !m.undone && (m.archived || m.mainId)) out[k] = m.archived ? { kind: 'archived', at: s(m.at).slice(0, 25) } : { kind: 'merged', at: s(m.at).slice(0, 25), into: clip(m.mainName, 80) };
+    else if (t != null) { const d = new Date(typeof t === 'number' ? t : Date.parse(s(t))); out[k] = { kind: 'deleted', at: isNaN(d) ? '' : d.toISOString() }; }
+  });
+  return out;
+}
+function goneWhy(m){
+  if (m && m.kind === 'merged') return 'This one was merged into ' + (m.into || 'another sub') + '. Restoring it would make the duplicate again. To take the merge back, open that sub and tap Undo.';
+  if (m && m.kind === 'archived') return 'This sub was archived. To bring it back, open Archived subs on the Subs page and tap Put back.';
+  return '';
+}
+
 /* ── the notice: 🔔 For you + a phone push by the quiet-hour rules (shared with localsafe-scheduled.js) ── */
 async function notify(text, opt){
   opt = opt || {}; const now = D.now(), out = { to: [] };
@@ -151,7 +170,64 @@ async function notify(text, opt){
 
 /* patch QUIETCRM: GET ?digest=1 — no sign-in, read-only, counts only (30 an hour per connection, cached 5 minutes): per device a short code,
    role, kind of device, page build, how many changes wait, for which reasons, since when; and last night's list check. No names, no records. */
-const DIG = new Map(); let DCACHE = null;
+/* patch LISTCHECK: this answer is open to anybody, so how many records a list has is never in it, only a step; and a list is named only when it is a plain CRM list
+   (some keys carry a person's name). The exact counts stay in gc_ls_state and in the signed-in inbox (?op=inbox). */
+function byStep(n){ n = Math.floor(+n); return !(n > 0) ? '0' : n <= 5 ? '1–5' : n <= 50 ? '6–50' : 'more than 50'; }
+const plainList = k => C.LIST_LABEL && Object.prototype.hasOwnProperty.call(C.LIST_LABEL, k) ? k : 'another list';
+/* patch LISTCHECK: "copies" in the same answer: a list above 3.5 MB lies in pieces (_lib/kvpieces.js); a one-row copy next to them that is newer and shorter hides
+   records from every server reader. Per list from this fixed set (never another key: some keys carry a person's name): in pieces or not, is the one-row copy newer,
+   is it shorter, by how much as a step, how old both are as a step. Only reads. No list is fetched: the database is asked for time stamps and whether row N is there;
+   only a one-row copy stored as text and newer than the pieces is read whole (the database cannot count in it). null = could not be looked at.
+   Only until the one-row copies are gone for good (the servers' own writers fixed and this answer healthy): then this part comes out again. */
+const COPY_LISTS = ['projects', 'estimates', 'invs', 'invoices', 'schedule', 'cos', 'changeOrders', 'expenses', 'subs', 'vendors', 'customers', 'leads', 'scopes', 'projectPayments', 'invoicePayments', 'gc_photos', 'projectDocs', 'tasks', 'punch'];
+const usOf = t => require('./_lib/kvlist.js').micros(t);
+function ageStep(t, now){ const d = now - Date.parse(t); return isNaN(d) ? '' : d < DAY ? 'today' : d < 3 * DAY ? '1–3 days' : 'older'; }
+const COPY_MS = 4000;   /* all of it together; what is not known by then is null, and the rest of the digest answers */
+async function copies(now){
+  const end = Date.now() + exports._test.LIMITS.COPY_MS;
+  const get = async q => { const left = end - Date.now(); if (left <= 0) throw new Error('late'); const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?' + q, { headers: H(), signal: AbortSignal.timeout(left) }); if (!r || !r.ok) throw new Error('read ' + (r && r.status)); return arr(await r.json()); };
+  const keyIn = ks => 'key=in.(' + encodeURIComponent(ks.map(k => '"' + k + '"').join(',')) + ')', at = {}, mans = {}, out = [];
+  (await get('select=key,updated_at&' + keyIn(COPY_LISTS.concat(COPY_LISTS.map(k => k + '__manifest'))))).forEach(x => { at[s(x.key)] = s(x.updated_at); });
+  const mk = COPY_LISTS.filter(k => at[k + '__manifest'] !== undefined).map(k => k + '__manifest');
+  if (mk.length) (await get('select=key,value&' + keyIn(mk))).forEach(x => { mans[s(x.key)] = obj(x.value); });
+  /* is there a row number i in the one-row copy? (answered with the key only) */
+  /* a list stored as text answers to row 0, and to row 0 of that again, with itself (PostgreSQL); a record in a real list does not */
+  const there = async (k, i) => (await get('select=key&key=eq.' + k + '&' + encodeURIComponent('value->' + i) + '=not.is.null')).length > 0;
+  for (const k of COPY_LISTS) {
+    const m = mans[k + '__manifest'] || {}, one = at[k], inPieces = !!(m.chunked && +m.count > 0), line = { list: k, inPieces: inPieces, oneRowNewer: false, oneRowShorter: false, by: '0' };
+    if (one === undefined && !inPieces) continue;
+    out.push(line); if (!inPieces) continue;
+    line.pieces = ageStep(at[k + '__manifest'], now); if (one === undefined) { line.oneRow = 'none'; continue; }
+    line.oneRow = ageStep(one, now); line.oneRowNewer = usOf(one) > usOf(at[k + '__manifest']);
+    const total = Math.floor(+m.total); if (!(total > 0)) { line.oneRowShorter = null; line.by = null; continue; }
+    let less = null;
+    try {
+      const isText = await there(k, '0->0');
+      if (!isText && await there(k, 0)) less = await there(k, total - 1) ? 0 : total < 6 || await there(k, total - 6) ? 1 : total < 51 || await there(k, total - 51) ? 6 : 51;
+      else if (line.oneRowNewer) { const row = (await get('select=value&key=eq.' + k))[0]; let v = row && row.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } if (Array.isArray(v)) less = Math.max(0, total - v.length); }
+    } catch (e) { less = null; }
+    line.oneRowShorter = less === null ? null : less > 0; line.by = less === null ? null : byStep(less);
+  }
+  return out;
+}
+/* "subs" in the same answer, for Subs and Vendors: was something found missing in the last 14 days (foundMissing), is it missing now by the nightly check's own rule, with what
+   was merged or deleted on purpose left out (missingNow), did the CRM merge duplicates by itself in the days before that finding (it does on an office load: gc_sub_merges
+   auto), did somebody merge or archive by hand. Yes / no only; null = could not be looked at. Only reads. Comes out together with "copies". */
+const SUBS_KEEP = 30 * 60e3;   /* looked at again after half an hour (it may read both lists whole) */
+async function subsWhy(st, now){
+  const out = {}, two = ['subs', 'vendors'], fl = arr(obj(st).flags).filter(f => f && two.indexOf(s(f.key)) > -1 && Date.parse(f.at) > now - 14 * DAY);
+  let F = null, M = null; const late = p => { let tm; return Promise.race([p, new Promise((a, b) => { tm = setTimeout(() => b(new Error('late')), exports._test.LIMITS.COPY_MS); })]).finally(() => clearTimeout(tm)); };
+  try { F = await late(require('./localsafe-scheduled.js')._test.find(now, two)); } catch (e) { F = null; }
+  if (fl.length) try { M = obj(obj((await late(kvRead('gc_sub_merges', 'gc_kv'))).value).merges); } catch (e) { M = null; }
+  two.forEach(k => {
+    const f = fl.filter(x => s(x.key) === k).slice(-1)[0], enough = F && F.marked && F.cloud[k] && F.reps.filter(r => obj(obj(r.lists)[k]).n != null).length > 1;
+    const x = out[k] = { foundMissing: !!f, missingNow: enough ? F.flags.some(y => y.key === k) : null }; if (!f) return;
+    const to = Date.parse(f.at), ms = M && Object.keys(M).map(i => obj(M[i])).filter(y => !y.undone && Date.parse(s(y.at)) > to - 3 * DAY && Date.parse(s(y.at)) <= to);   /* the check compares reports up to three days old */
+    x.crmMergedByItself = ms && ms.some(y => y.auto === true); x.mergedOrArchivedByHand = ms && ms.some(y => y.auto !== true);
+  });
+  return out;
+}
+const DIG = new Map(); let DCACHE = null, COPYC = null, SUBC = null;
 async function digest(event, headers, now){
   const h = event.headers || {}, ip = s(h['x-nf-client-connection-ip'] || s(h['x-forwarded-for']).split(',')[0] || 'unknown').trim().slice(0, 64), k = hash('lsd|' + ip).slice(0, 16);
   const plain = Object.assign({}, headers, { 'X-Robots-Tag': 'noindex, nofollow, noarchive' });
@@ -163,7 +239,10 @@ async function digest(event, headers, now){
     const devices = (await kvList(PRE_DEV, new Date(now - 14 * DAY).toISOString())).map(x => x.value).filter(x => x && x.status && x.status.n > 0).map(x => {
       const c = C.cleanStatus(x.status) || {}, r = {}; Object.keys(obj(c.reasons)).forEach(w => { r[w] = { n: +c.reasons[w].n || 0, since: s(c.reasons[w].since) }; });
       return { d: hash('lsd|' + s(x.dk)).slice(0, 8), role: s(c.role), kind: s(c.kind), build: s(x.build), n: +c.n || 0, reasons: r, since: s(x.since), at: s(x.at) }; });
-    DCACHE = { at: now, body: { ok: true, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: s(f.key), cloud: +f.cloud || 0, devices: +f.devices || 0, have: +f.have || 0 })), checkedAt: s(st.checkedAt) } };
+    if (!COPYC || now - COPYC.at >= 60e3) COPYC = { at: now, p: copies(now).catch(() => null) };   /* also when it failed, also when two ask at once: once a minute at most */
+    const cp = await COPYC.p, sc = SUBC && now - SUBC.at < SUBC.keep ? SUBC : (SUBC = { at: now, keep: SUBS_KEEP, p: subsWhy(st, now).catch(() => null) }), sw = await sc.p;
+    if (!sw || Object.keys(sw).some(k => Object.keys(sw[k]).some(x => sw[k][x] === null))) sc.keep = 60e3;   /* could not be looked at: again after a minute */
+    DCACHE = { at: now, body: { ok: true, copies: cp, subs: sw, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), uncounted: Object.keys(obj(st.unsure)).map(k => ({ key: plainList(k), nights: +obj(st.unsure[k]).n > 1 ? '2 or more' : '1' })), checkedAt: s(st.checkedAt) } };
   }
   return J(Object.assign({}, plain, { 'Cache-Control': 'public, max-age=300' }), 200, DCACHE.body);
 }
@@ -256,7 +335,8 @@ exports.handler = async function(event){
         const offers = (await kvList(PRE_OFF, since)).map(x => x.value).filter(x => x && x.ask);
         const devices = (await kvList(PRE_DEV, since)).map(x => x.value).filter(x => x && x.status && x.status.n > 0)
           .map(x => ({ dk: x.dk, at: x.at, since: x.since || '', status: x.status, text: Object.keys(obj(x.status.reasons)).map(w => C.alertText(x.status, w, now)) }));
-        return J(headers, 200, { ok: true, asks: arr(st.asks).slice(-30), offers, devices, flags: arr(st.flags).slice(-20), checkedAt: st.checkedAt || '' });
+        const asks = arr(st.asks).slice(-30); let gone = {}; try { gone = await goneMarks(asks.filter(x => x && !x.done)); } catch (e) { gone = {}; }   /* patch LSDEAD */
+        return J(headers, 200, { ok: true, asks: asks.map(x => { const m = x && gone[x.key + ':' + x.rid]; return m && !x.done ? Object.assign({}, x, { mark: Object.assign({ why: goneWhy(m) }, m) }) : x; }), offers, devices, flags: arr(st.flags).slice(-20), checkedAt: st.checkedAt || '' });
       }
       return J(headers, 400, { ok: false, error: 'Unknown request.' });
     }
@@ -309,6 +389,11 @@ exports.handler = async function(event){
     }
     if (b.op === 'restored') {
       const a = await admin(event); if (!a.who) return J(headers, a.code, a.body);
+      /* patch LSDEAD: a merged / archived sub is not brought back here; check: true = only asks, before the page changes anything */
+      { const v0 = obj((await kvRead(STATE)).value), a0 = arr(v0.asks).find(x => x && x.id === s(b.ask)), rid0 = s(b.rid || (a0 && a0.rid));
+        const why = a0 && okRid(rid0) ? goneWhy((await goneMarks([{ key: a0.key, rid: rid0 }]))[a0.key + ':' + rid0]) : '';
+        if (why) return J(headers, 409, { ok: false, error: why });
+        if (b.check === true) return J(headers, a0 ? 200 : 404, a0 ? { ok: true, check: true } : { ok: false, error: 'That request is closed.' }); }
       let rest = null;
       const w = await kvCas(STATE, cur => { const v = obj(cur); let hit = false; v.asks = arr(v.asks).map(x => { if (x && x.id === s(b.ask)) { hit = true; return Object.assign({}, x, { done: new Date(now).toISOString(), doneBy: low(a.who.email), restored: okRid(b.rid) ? s(b.rid) : '' }); } return x; });
         const ask = arr(v.asks).find(x => x && x.id === s(b.ask));
@@ -321,4 +406,4 @@ exports.handler = async function(event){
     return J(headers, 400, { ok: false, error: 'Unknown request.' });
   } catch (e) { return J(headers, 500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message, 100) }); }
 };
-exports._test = { D, MEM, notify, decide, devKey, originOk, kvRead, kvCas, kvList, kvPut, liftCloud, restoresOf, LIMITS: { MAX_BYTES, MAX_OFFER, DEV_DAY } };
+exports._test = { D, MEM, copies, COPY_LISTS, notify, decide, devKey, originOk, kvRead, kvCas, kvList, kvPut, liftCloud, goneMarks, restoresOf, LIMITS: { COPY_MS, MAX_BYTES, MAX_OFFER, DEV_DAY } };

@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { analyzeSystems, STEPS, RATE_LIST, rates, structureType } from './systems.js';
-import { computeTakeoff } from './takeoff.js';
+import { computeTakeoff, wallsNotSure } from './takeoff.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -29,6 +29,7 @@ export function installStudio(app) {
     s.includeStructure = false;
     let T; try { T = computeTakeoff(P, this.catalog, { book: this.activeBook() }); } finally { s.includeStructure = keep; }
     this._studioA = analyzeSystems(P, this.catalog, T);
+    this._studioA.notSure = (P.levels || []).some(wallsNotSure);   // patch WALLSTOP: no budget from walls that are not sure
     return this._studioA;
   };
 
@@ -54,7 +55,7 @@ export function installStudio(app) {
     const hit = sc.hit(e);
     if (!hit) { tip.hidden = true; return; }
     const m = hit.object.userData.member || {}, sys = (this._studioA.systems.find(x => x.id === hit.object.userData.sys) || { name: 'Existing', color: '#7a828c' });
-    tip.innerHTML = `<i style="background:${sys.color}"></i><b>${esc(m.label || sys.name)}</b>` + `<small>${esc(sys.name)}</small>` + (m.cost > 0 ? `<span class="price-only">${mK(m.cost * (this._studioA.markupFactor || 1))}</span>` : '');
+    tip.innerHTML = `<i style="background:${sys.color}"></i><b>${esc(m.label || sys.name)}</b>` + `<small>${esc(sys.name)}</small>` + (m.cost > 0 && !this._studioA.notSure ? `<span class="price-only">${mK(m.cost * (this._studioA.markupFactor || 1))}</span>` : '');
     const r = $('#stage').getBoundingClientRect();
     tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top - 12) + 'px';
     tip.hidden = false;
@@ -77,24 +78,24 @@ export function installStudio(app) {
     const A = app._studioA || app.studioAnalysis(), P = app.project, sc = S.scene;
     const root = $('#studio'); if (!root || !A) return;
     const steel = A.type === 'steel';
-    const rev = P.version || 1;
+    const rev = P.version || 1, V = x => (A.notSure ? '—' : x);
     // left: project, total, KPIs, systems
     const used = A.systems.filter(s => s.total > 0.5 || A.members.some(m => m.sys === s.id));
     $('#st-left').innerHTML = `
       <div class="st-prj"><b>${esc(P.name)}</b><small>${steel ? 'Steel frame' : 'Wood frame'} · Systems model · Rev ${rev}</small></div>
-      <div class="st-total price-only"><small>Total</small><b>${m0(A.total)}</b></div>
+      <div class="st-total price-only"><small>Total</small><b>${V(m0(A.total))}</b></div>
       <div class="st-kpis">
-        <div class="price-only"><small>$ / SF</small><b>${m0(A.perSF)}</b></div>
-        <div><small>Area</small><b>${Math.round(A.sf).toLocaleString()} SF</b></div>
-        <div><small>Concrete</small><b>${n1(A.stat.concreteCY)} CY</b></div>
-        ${steel ? `<div><small>Steel</small><b>${n1(A.stat.steelTons)} TN</b></div>` : `<div><small>Rebar slab</small><b>${Math.round(A.stat.rebarSF).toLocaleString()} SF</b></div>`}
-        <div><small>Studs</small><b>${Math.max(0, A.stat.studs).toLocaleString()}</b></div>
+        <div class="price-only"><small>$ / SF</small><b>${V(m0(A.perSF))}</b></div>
+        <div><small>Area</small><b>${V(Math.round(A.sf).toLocaleString() + ' SF')}</b></div>
+        <div><small>Concrete</small><b>${V(n1(A.stat.concreteCY) + ' CY')}</b></div>
+        ${steel ? `<div><small>Steel</small><b>${V(n1(A.stat.steelTons) + ' TN')}</b></div>` : `<div><small>Rebar slab</small><b>${V(Math.round(A.stat.rebarSF).toLocaleString() + ' SF')}</b></div>`}
+        <div><small>Studs</small><b>${V(Math.max(0, A.stat.studs).toLocaleString())}</b></div>
         <div><small>Systems</small><b>${used.length}</b></div>
       </div>
       <div class="st-sub">Systems</div>
       <ul id="st-sys" class="st-sys">${used.map(s => `
         <li data-sys="${s.id}" class="${sc && sc.st.sel === s.id ? 'on' : ''}${sc && sc.st.hidden.has(s.id) ? ' off' : ''}" title="Step ${s.step}: ${esc(STEPS[s.step - 1])}">
-          <i style="background:${s.color}"></i><span>${esc(s.name)}</span><em class="price-only">${mK(s.total)}</em>
+          <i style="background:${s.color}"></i><span>${esc(s.name)}</span><em class="price-only">${V(mK(s.total))}</em>
           <button class="st-eye" aria-label="Show or hide ${esc(s.name)}">${sc && sc.st.hidden.has(s.id) ? EYE_OFF : EYE}</button></li>`).join('')}
       </ul>
       <div class="st-opts">
@@ -125,6 +126,7 @@ export function installStudio(app) {
     d.hidden = !s;
     if (was !== d.hidden && app.view3d) requestAnimationFrame(() => app.view3d.resize());
     if (!s) return;
+    if (A.notSure) { d.innerHTML = `<header><div><b>${esc(s.name)}</b></div><button class="st-x" aria-label="Close">×</button></header>${app.customer ? '' : '<p style="padding:0 14px">Needs measuring: the walls on this plan could not be read for sure.</p>'}`; d.querySelector('.st-x').onclick = () => pick(null); return; }
     const k = A.markupFactor || 1;
     d.innerHTML = `
       <header><div><b>${esc(s.name)}</b><small>Step ${s.step} · ${esc(STEPS[s.step - 1])}</small></div><button class="st-x" aria-label="Close">×</button></header>

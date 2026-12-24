@@ -162,7 +162,7 @@ async function request(o, data){
   if (had && had.status !== 'no_email' && !o.again) return { ok: true, already: true, waiver: strip(had) };
   const token = newToken(), now = new Date().toISOString();
   const w = { id: id, kind: o.kind === 'final' ? 'final' : o.kind === 'unconditional' ? 'unconditional' : 'conditional', invId: s(o.invId), invNum: s(o.invNum), pid: s(o.pid), jobName: s(p && p.name), jobAddress: s(p && (p.address || p.jobAddress)),
-    sub: sc.name, subId: sc.id, subEmail: sc.email, amount: Math.round(num(o.amount) * 100) / 100, through: ymd(o.through) || now.slice(0, 10), tokenHash: hash(token),
+    sub: sc.name, subId: sc.id, subEmail: sc.email, amount: Math.round(num(o.amount) * 100) / 100, through: ymd(o.through) || require('./memday.js').day(0, now), tokenHash: hash(token),
     status: 'new', requestedBy: s(o.by) || 'CRM (automatic)', createdAt: now, updatedAt: now };
   if (o.auto) w.auto = s(o.auto);   /* patch SUBPAPERS: 'commercial' = made by the commercial default */
   /* patch SUBPAPERS (owner 12/10: "lien waivers show in the portal whatever the e-mail does"): no e-mail on file → the FULL waiver is saved

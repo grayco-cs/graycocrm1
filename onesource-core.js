@@ -112,7 +112,7 @@ function settle(r, rows, day){
 }
 function withPayment(r, p){
   if (!r || !p) return null; var id = s(p.id), all = arr(r.payments), day = ymd(p.date) || ymd(p.at);
-  if (id && (all.concat(arr(r.voidedPayments)).some(function(x){ return s(x.id) === id || s(x.paymentId) === id; }) || s(r.paymentId) === id)) return null;
+  if (id && (all.some(function(x){ return s(x.id) === id || s(x.paymentId) === id; }) || arr(r.voidedPayments).some(function(x){ return (s(x.id) === id || s(x.paymentId) === id) && isOff(x, p); }) || s(r.paymentId) === id)) return null;
   var rows = all.slice(), was = invGot(r), have = sumRows(payRows(r)), row0 = Object.assign({}, p, { amount: money(payAmt(p)) });
   if (invPaid(r) && payAmt(p) > 0) return { payments: rows.concat([row0]), amountPaid: Math.max(invAmount(r), money(have + payAmt(p))), lastPaidDate: day };   /* already marked paid: this row is the proof of it; only rows above the total are "too much" */
   if (was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.lastPaidDate || r.paidDate || r.date), method: 'earlier', note: 'Received before this list was kept' });
@@ -125,22 +125,127 @@ function withoutPayment(r, id, why){
   var was = invGot(r), have = sumRows(payRows(r)), rows = all.filter(function(x){ return x !== hit; });
   if (!invPaid(r) && was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' });
   var last = rows.reduce(function(m, x){ var d = ymd(x.date); return d > m ? d : m; }, '');
-  return Object.assign(settle(r, rows, last), { lastPaidDate: last, voidedPayments: arr(r.voidedPayments).concat([Object.assign({}, hit, { status: 'void', voidWhy: s(why) })]) });
+  return Object.assign(settle(r, rows, last), { lastPaidDate: last, voidedPayments: arr(r.voidedPayments).concat([Object.assign({}, hit, { status: 'void', voidWhy: s(why), voidedAt: offAt(hit) })]) });
+}
+/* a check number only when a field says nothing else ("1234", "#1234", "Check no. 1234"); "Regions 1234 dep 12/1", "1234-1", "1234 (2 of 3)" = not sure = '' */
+function cleanNo(v, word){ var m = /^(check|chk|ck)?\s*(?:no\.?|number|num\.?)?\s*#?\s*0*(\d{2,10})$/i.exec(s(v)); return m && (m[1] || !word) ? m[2] : ''; }
+function checkNoOf(x){
+  x = x || {}; var own = s(x.checkNo || x.checkNum || x.checkNumber || x.check); if (own) return cleanNo(own);
+  var ref = s(x.ref || x.reference), n = cleanNo(ref, !/check/i.test(s(x.method || x.type))); if (n) return n;
+  return cleanNo(x.memo, true) || cleanNo(x.note, true) || cleanNo(x.notes, true);
+}
+function otherCheck(a, b){ var x = checkNoOf(a), y = checkNoOf(b); return !!(x && y && x !== y); }
+/* ── patch PAYJOIN (12/24): two copies of an invoice are JOINED payment by payment, never one list instead of the other. Before, the copy with the newer
+   stamp won whole, so a payment only the other copy had was gone. One payment = its id; an old one without an id gets the same name on every
+   computer (invoice, day, amount, way, check number, and which one of two equal ones it is). Taken off by a person = a mark in voidedPayments
+   (voidedAt); it stays off, unless it is recorded again later. */
+function rowAt(x){ var m = ''; ['voidedAt', 'editedAt', 'updatedAt', 'depositedAt', 'recordedAt', 'at'].forEach(function(k){ var v = s(x[k]); if (/^\d{4}-\d\d-\d\dT/.test(v) && v > m) m = v; }); return m; }
+function hash36(v){ var a = 5381, b = 52711; for (var i = 0; i < v.length; i++) { var c = v.charCodeAt(i); a = ((a * 33) ^ c) >>> 0; b = ((b * 31) ^ c) >>> 0; } return a.toString(36) + b.toString(36); }
+function keyed(invId, rows){
+  var n = {}; return arr(rows).map(function(x){ var id = s(x.id) || s(x.paymentId); if (id) return { k: id, own: true, x: x };
+    var f = 'OLD-' + hash36([s(invId), ymd(x.date || x.at), Math.round(payAmt(x) * 100), low(x.methodKey || x.method || x.type).replace(/[^a-z]/g, ''), checkNoOf(x)].join('|')); n[f] = (n[f] || 0) + 1; return { k: f + (n[f] > 1 ? '-' + n[f] : ''), own: false, x: x }; });
+}
+function same(a, b){ if (a === b) return true; if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false; var ks = {}; Object.keys(a).concat(Object.keys(b)).forEach(function(k){ ks[k] = 1; });
+  return Object.keys(ks).every(function(k){ return a[k] === b[k] || (a[k] == null && b[k] == null) || (typeof a[k] === 'object' && typeof b[k] === 'object' && same(a[k], b[k])); }); }
+function marksOf(invId){ var m = {}; for (var i = 1; i < arguments.length; i++) keyed(invId, arguments[i]).forEach(function(e){ if (!m[e.k] || s(e.x.voidedAt) > s(m[e.k].voidedAt)) m[e.k] = e.x; }); return m; }
+/* a deposit date set by an old copy is no sign that somebody recorded the payment again */
+function isOff(mark, x){ return !!mark && !(s(mark.voidedAt) && rowAt(x.depositedAt ? Object.assign({}, x, { depositedAt: '' }) : x) > s(mark.voidedAt)); }
+/* the rows of two copies as one list; first = the copy that wins a tie; at2 = { key: when the second copy's row was written } */
+function joinRows(invId, first, second, marks, at2){
+  var A = keyed(invId, first), B = keyed(invId, second), by = {}, out = [], m = marks || {}; at2 = at2 || {};
+  A.forEach(function(e){ by[e.k] = e; out.push(e); });
+  var alone = A.filter(function(e){ return !B.some(function(f){ return f.k === e.k; }); });
+  B.forEach(function(e){
+    var h = by[e.k]; if (h) { var ta = rowAt(h.x), tb = rowAt(e.x); if (s(at2[e.k]) > tb) tb = s(at2[e.k]); if (tb > ta && !same(h.x, e.x)) h.x = e.x; return; }
+    for (var i = 0; i < alone.length; i++) { var o = alone[i]; if (!o || (o.own && e.own) || Math.abs(payAmt(o.x) - payAmt(e.x)) > 0.004 || ymd(o.x.date || o.x.at) !== ymd(e.x.date || e.x.at) || otherCheck(o.x, e.x)) continue;   /* one copy knows its id, the other does not */
+      alone[i] = null; if (e.own) { o.k = e.k; o.own = true; o.x = e.x; by[e.k] = o; } return; }
+    by[e.k] = e; out.push(e);
+  });
+  out = out.filter(function(e){ return !isOff(m[e.k], e.x); });
+  /* "received before" (one total) next to the very payments it stood for */
+  var inA = {}, inB = {}; A.forEach(function(e){ inA[e.k] = 1; }); B.forEach(function(e){ inB[e.k] = 1; });
+  out = out.filter(function(e){ if (!/^PRIOR[-_]/.test(e.k) || (inA[e.k] && inB[e.k])) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
+    var sum = sumRows(out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; })); return Math.abs(sum - payAmt(e.x)) > 0.004; });
+  return out.map(function(e){ return e.x; });
+}
+function stampOf(r){ return s(r.updatedAt || r.updated_at || r.savedAt || r.modified); }
+function stampAfter(a, b){ var t = Math.max(Date.parse(a) || 0, Date.parse(b) || 0); return t ? new Date(t + 1).toISOString() : ''; }
+/* win = the copy the rest of the record comes from, other = the copy it met → the record with every payment of both (win itself when nothing is missing) */
+/* patch PAYMARK (12/24): the online payments booked on an invoice: the "booked" marks (onlinePays, plain ids) of these copies and, as the proof, the payment
+   rows themselves (PMT-<id>), also the ones a person took off. Two copies meet: every mark stays, or the portal subtracts the same money twice. */
+function onlineIds(){
+  var o = [], add = function(v){ v = s(v); if (v && o.indexOf(v) < 0) o.push(v); };
+  for (var i = 0; i < arguments.length; i++) { var r = arguments[i]; if (!r) continue; (Array.isArray(r.onlinePays) ? r.onlinePays : []).forEach(function(v){ if (typeof v !== 'object') add(v); }); arr(r.payments).concat(arr(r.voidedPayments)).forEach(function(x){ add(x.portalPay); }); }
+  return o;
+}
+function onlineBooked(r, eid){
+  eid = s(eid); if (!r || !eid) return false; if (onlineIds(r).indexOf(eid) > -1) return true;
+  return arr(r.payments).concat(arr(r.voidedPayments)).some(function(x){ return s(x.id) === 'PMT-' + eid || s(x.paymentId) === 'PMT-' + eid; });
+}
+function joinInv(win, other){
+  if (!win || !other || win === other) return win;
+  var y = joinPays(win, other), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
+  return ids.length > have.length ? Object.assign({}, y, { onlinePays: ids }) : y;
+}
+function joinPays(win, other){
+  var oR = arr(other.payments), oV = arr(other.voidedPayments); if (!oR.length && !oV.length) return win;
+  var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), rows = joinRows(id, wR, oR, marks, other.__at);
+  var vHave = {}; keyed(id, wV).forEach(function(e){ vHave[e.k] = e.x; });
+  var vAll = Object.keys(marks).map(function(k){ return marks[k]; }), vNew = Object.keys(marks).some(function(k){ return !vHave[k] || s(marks[k].voidedAt) > s(vHave[k].voidedAt); });
+  var changed = rows.length !== wR.length || rows.some(function(x){ return wR.indexOf(x) < 0; });
+  if (!changed && !vNew) return win;
+  var o = Object.assign({}, win); if (vAll.length) o.voidedPayments = vNew ? vAll : wV;
+  if (changed) {
+    var live = rows.filter(function(x){ return !payDead(x); }), sum = sumRows(live), was = invGot(win), wLive = payRows(win), gone = keyed(id, wR).some(function(e){ return !payDead(e.x) && isOff(marks[e.k], e.x); });
+    if (!wLive.length && !invPaid(win) && was > sum + 0.004) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
+    var ord = function(e){ return (/^PRIOR[-_]/.test(e.k) ? '0' : '1') + '|' + (ymd(e.x.date || e.x.at) || '') + '|' + rowAt(e.x) + '|' + e.k; };
+    rows = keyed(id, rows).sort(function(a, b){ var x = ord(a), y = ord(b); return x < y ? -1 : x > y ? 1 : 0; }).map(function(e){ return e.x; });
+    var last = live.reduce(function(m, x){ var d = ymd(x.date || x.at); return d > m ? d : m; }, ''), st = low(win.status);
+    if (isDeadInv(win)) o.payments = rows;
+    else if (invPaid(win) && !gone) Object.assign(o, { payments: rows, amountPaid: Math.max(invAmount(win), sumRows(rows.filter(function(x){ return !payDead(x); }))) });
+    else { Object.assign(o, settle(win, rows, last)); if (o.status === 'sent' && !/paid|partial/.test(st) && st) o.status = win.status; }
+    if (last) o.lastPaidDate = last;
+  }
+  delete o.__at; var at = stampAfter(stampOf(win), stampOf(other)); if (at) o.updatedAt = at;
+  return o;
+}
+/* a person took a payment off or changed one: next = the invoice as they left it. What is missing gets its mark, what changed its time. */
+function changedBy(prev, next, at, why){
+  if (!prev || !next) return next; at = s(at) || new Date().toISOString(); var id = s(next.id || prev.id), A = keyed(id, prev.payments), B = keyed(id, next.payments), a = {}, b = {}, n = 0;
+  A.forEach(function(e){ a[e.k] = e; }); B.forEach(function(e){ b[e.k] = e; });
+  var gone = A.filter(function(e){ return !b[e.k]; }).map(function(e){ return Object.assign({}, e.x, { id: e.k, status: 'void', voidWhy: s(why) || 'Taken off', voidedAt: offAt(e.x, at) }); });
+  var rows = B.map(function(e){ var p = a[e.k]; if (!p) return e.own ? (rowAt(e.x) ? e.x : Object.assign({}, e.x, { at: at })) : Object.assign({}, e.x, { id: 'PMT-' + (Date.parse(at) || 0).toString(36) + '-' + (++n) + hash36(id + e.k).slice(0, 4), at: at }); return same(p.x, e.x) ? e.x : Object.assign({}, e.x, { editedAt: at }); });
+  var was = {}; arr(next.voidedPayments).forEach(function(x){ was[s(x.id)] = 1; });
+  gone = gone.filter(function(x){ return !was[x.id]; }); var o = Object.assign({}, next); if (arr(next.payments).length || next.payments) o.payments = rows; if (gone.length) o.voidedPayments = arr(next.voidedPayments).concat(gone);
+  return o;
+}
+/* the CRM's separate payment list { invoice id: [rows] }: two copies as one. A removed row stays in the list as void with amount 0. */
+function joinMap(mine, cloud){
+  var isM = function(v){ return !!v && typeof v === 'object' && !Array.isArray(v); }; if (!isM(cloud)) return mine; if (!isM(mine)) return cloud; var o = {};
+  Object.keys(mine).concat(Object.keys(cloud)).forEach(function(k){ if (k in o) return; var a = mine[k], b = cloud[k]; o[k] = Array.isArray(a) && Array.isArray(b) ? joinRows(k, a, b, {}) : (k in mine ? a : b); }); return o;
+}
+function offAt(x, at){ at = s(at) || new Date().toISOString(); var t = rowAt(x); return t >= at ? stampAfter(t, '') : at; }   /* never before the payment itself (a computer with a wrong clock) */
+function offRow(x, at, by){ at = offAt(x, at); return Object.assign({}, x, { amount: 0, amt: 0, amountWas: payAmt(x), status: 'void', voided: true, voidedAt: at, updatedAt: at, voidedBy: s(by) }); }
+/* the payments of that list that are not on the invoice (and were not taken off it): by id first, then the same money the same day under another id */
+function missingRows(r, list, like){   /* like = the ones that look like a payment already on the invoice: the same amount within 5 days under another id. Those are only shown, never counted as missing */
+  if (!r) return []; var L = keyed(r.id, list).filter(function(e){ return !payDead(e.x) && Math.abs(payAmt(e.x)) > 0.004; }), R = keyed(r.id, r.payments), marks = marksOf(r.id, r.voidedPayments, arr(r.payments).filter(payDead)), used = {};
+  L = L.filter(function(e){ if (marks[e.k] && isOff(marks[e.k], e.x)) return false; for (var i = 0; i < R.length; i++) if (!used[i] && R[i].k === e.k) { used[i] = 1; return false; } return true; });
+  L = L.filter(function(e){ for (var i = 0; i < R.length; i++) if (!used[i] && !payDead(R[i].x) && Math.abs(payAmt(R[i].x) - payAmt(e.x)) < 0.005 && ymd(R[i].x.date || R[i].x.at) === ymd(e.x.date || e.x.at) && !otherCheck(R[i].x, e.x)) { used[i] = 1; return false; } return true; });
+  var near = []; L = L.filter(function(e){ var a = Date.parse(ymd(e.x.date || e.x.at)); for (var i = 0; i < R.length; i++) if (!used[i] && !payDead(R[i].x) && Math.abs(payAmt(R[i].x) - payAmt(e.x)) < 0.005 && Math.abs(Date.parse(ymd(R[i].x.date || R[i].x.at)) - a) <= 5 * 864e5 && !otherCheck(R[i].x, e.x)) { used[i] = 1; near.push({ x: e.x, on: R[i].x }); return false; } return true; });
+  if (like) return near;
+  if (!L.length) return []; var rows = payRows(r);
+  if (!rows.length) { var g = invGot(r), sm = sumRows(L.map(function(e){ return e.x; })); if (g > 0.004 && g >= sm - 0.004) return []; if (invPaid(r)) return []; }   /* the invoice only keeps a total, and this money is in it */
+  return L.map(function(e){ return e.x; });
 }
 /* the CRM's payment list for an invoice (invoicePayments[id]) put on the invoice itself: rows the invoice does not have yet. The same money typed
    twice under two ids (same amount, same day) is one payment; when the invoice only has a total, the list becomes its rows. → the invoice as it
    should be, or the same record when nothing is missing */
 function withLedger(r, list){
   var L = arr(list).filter(function(x){ return !payDead(x) && Math.abs(payAmt(x)) > 0.004; }); if (!r || !L.length || invPaid(r)) return r;
-  var rows = payRows(r), dead = arr(r.voidedPayments).concat(arr(r.payments).filter(payDead)), used = {};
-  var miss = L.filter(function(x){
-    if (dead.concat(rows).some(function(y){ return s(y.id) && s(y.id) === s(x.id); })) return false;
-    for (var i = 0; i < rows.length; i++) if (!used[i] && Math.abs(payAmt(rows[i]) - payAmt(x)) < 0.005 && ymd(rows[i].date) === ymd(x.date)) { used[i] = 1; return false; }
-    return true;
-  });
+  var rows = payRows(r), dead = marksOf(r.id, r.voidedPayments), miss = rows.length ? missingRows(r, L) : keyed(r.id, L).filter(function(e){ return !isOff(dead[e.k], e.x); }).map(function(e){ return e.x; });
   if (!miss.length) return r;
   if (!rows.length && Math.abs(invGot(r) - sumRows(miss)) < 0.01) return Object.assign({}, r, { payments: arr(r.payments).concat(miss.map(function(x){ return Object.assign({}, x); })) });
-  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 < g) return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
+  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 >= g) return Object.assign({}, r, settle(r, miss.map(function(x){ return Object.assign({}, x); }), ''));   /* the total is part of the list, never on top of it */ return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
   return miss.reduce(function(a, x){ var f = withPayment(a, x); return f ? Object.assign({}, a, f) : a; }, r);
 }
 /* what a customer paid on a job: the payments kept on the invoices + the ones kept on the job itself (a deposit, an old payment list),
@@ -162,11 +267,13 @@ function invPayments(r){ return money(arr(r.invoicePayments).concat(arr(r.paymen
    them does not have yet */
 function mergeLive(a, b){
   var at = {}, out = [], T = function(x){ return Date.parse(s(x.updatedAt || x.savedAt)) || 0; };
-  arr(a).concat(arr(b)).forEach(function(x){ var id = s(x.id); if (!id) { out.push(x); return; } if (at[id] === undefined) { at[id] = out.length; out.push(x); } else if (T(x) > T(out[at[id]])) out[at[id]] = x; });
+  arr(a).concat(arr(b)).forEach(function(x){ var id = s(x.id); if (!id) { out.push(x); return; } if (at[id] === undefined) { at[id] = out.length; out.push(x); } else { var y = out[at[id]]; out[at[id]] = T(x) > T(y) ? joinInv(x, y) : joinInv(y, x); } });
   return out;
 }
 var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
-  got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts };
+  got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
+  onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
+  join: joinInv, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
 
 /* ── the data, from any shape (the CRM page's _crm, or the server's gc_kv read) ── */
 function norm(d){
@@ -194,6 +301,14 @@ function projById(D, pid){ return D.projects.filter(function(p){ return s(p.id) 
 function contractOf(p){ return money(num(p.contractAmount) || num(p.contract) || num(p.contractAmt)); }
 function coApproved(c){ return /approv|sign|accept/.test(low(c.status)) && !/unsign|pending|declin|reject/.test(low(c.status)); }
 function coAmount(c){ return money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))); }
+/* patch ACCTANS: what the customer agreed to pay on a job = the contract + the approved change orders (0 = the contract amount is not known);
+   waiting = change orders nobody approved yet (never counted) */
+function contractWith(p, cos){
+  var base = contractOf(p), seen = {}, ok = 0, wait = 0;
+  arr(cos).forEach(function(c){ var id = s(c.id), st = low(c.status), a = coAmount(c); if (pidOf(c) !== s(p.id) || (id && seen[id]) || c.deleted === true || c.archived === true || c._filed || /declin|reject|void|cancel|archiv|draft|deleted/.test(st)) return; if (id) seen[id] = 1;
+    if (coApproved(c) && !/unapprov|await|wait|need|review|for approval|not /.test(st)) ok += a; else wait += a; });
+  return { total: base > 0 ? money(base + ok) : 0, waiting: money(wait) };
+}
 function jobCos(D, p){ return D.cos.filter(function(c){ return pidOf(c) === s(p.id); }); }
 function jobInvs(D, p){ return D.invs.filter(function(r){ return !isSubBill(r) && invOfJob(r, p); }); }
 function custInvs(D, p){ return D.invs.filter(function(r){ return invOfJob(r, p) && isCustomerInvoice(r); }); }
@@ -309,7 +424,7 @@ function jobFlags(data, p, opts){
   });
   D.portalPays.filter(function(e){ return s(e.pid) === pid && e.status === 'paid'; }).forEach(function(e){
     var iv = D.invs.filter(function(r){ return s(r.id) === s(e.invId || e.invoiceId); })[0];
-    if (!(iv && arr(iv.onlinePays).map(String).indexOf(s(e.id)) > -1)) out.push(flag('high', 'ar', 'portal_pay_unbooked', 'A payment of ' + usd(e.amount) + ' was made in the customer portal but is not booked on ' + (iv ? 'invoice ' + invNumber(iv) : 'an invoice') + ' in the CRM yet.', jobWhere(p, { kind: 'payment', id: s(e.id) }), { label: 'Open payments', act: 'view', view: 'payments', pid: pid }, s(e.id)));
+    if (!onlineBooked(iv, e.id)) out.push(flag('high', 'ar', 'portal_pay_unbooked', 'A payment of ' + usd(e.amount) + ' was made in the customer portal but is not booked on ' + (iv ? 'invoice ' + invNumber(iv) : 'an invoice') + ' in the CRM yet.', jobWhere(p, { kind: 'payment', id: s(e.id) }), { label: 'Open payments', act: 'view', view: 'payments', pid: pid }, s(e.id)));
   });
   /* contract */
   if (contract > 0 && invoiced > contract + coOk + tol) out.push(flag('high', 'job', 'over_contract', 'Invoiced ' + usd(invoiced) + ' is more than the contract ' + usd(contract) + (coOk ? ' + approved change orders ' + usd(coOk) : '') + ' = ' + usd(contract + coOk) + '.', W, { label: 'Open the job', act: 'job', pid: pid }));
@@ -420,9 +535,22 @@ function companyFlags(data, opts){
     if (amt > 0 && (pays > amt + 1 || (refs.length > 1 && refs.length !== refs.filter(function(x, i){ return refs.indexOf(x) === i; }).length) || (refs.length > 1 && pays >= amt * 2 - 1))) out.push(flag('high', 'ap', 'paid_twice', clip(r.sub || r.vendor || 'Sub', 40) + ' bill ' + (s(r.invNum) ? '#' + clip(r.invNum, 20) + ' ' : '') + 'looks paid more than once: ' + usd(pays) + ' paid on a ' + usd(amt) + ' bill.', W0(r, 'bill'), { label: 'Open sub approvals', act: 'view', view: 'approvals', id: s(r.id) }, s(r.id)));
   });
   /* patch MONEYFLOW: a payment that is in the CRM's payment list but not on its invoice (the invoice, the portal and A/R still ask for it) */
-  D.invs.filter(function(r){ return isCustomerInvoice(r) && !isDeadInv(r) && !invPaid(r) && D.ledger[s(r.id)]; }).forEach(function(r){
-    var y = withLedger(r, D.ledger[s(r.id)]), miss = money(invGot(y) - invGot(r)); if (!(miss > 0.99)) return;
-    out.push(flag('high', 'ar', 'ledger_off', 'Invoice ' + invNumber(r) + ': ' + usd(miss) + ' in payments was recorded but is not on the invoice — it still says ' + usd(invBalance(r)) + ' is owed, it should be ' + usd(invBalance(y)) + '.', W0(r, 'invoice'), { label: 'Put it on the invoice', act: 'applyLedger', id: s(r.id), pid: pidOf(r) }, s(r.id)));
+  D.invs.filter(function(r){ return isCustomerInvoice(r) && !isDeadInv(r) && D.ledger[s(r.id)]; }).forEach(function(r){   /* patch PAYJOIN: each payment by its id (two equal ones, one missing = found); a paid invoice too when its own payments are listed */
+    var L = missingRows(r, D.ledger[s(r.id)]), miss = money(sumRows(L)); if (!L.length || !(Math.abs(miss) > 0.99)) return;
+    var y = joinInv(r, { id: r.id, payments: L }), day = L.map(function(x){ return ymd(x.date || x.at); }).filter(Boolean).sort()[0] || '', paid = invPaid(r), over = overpaidBy(y);
+    out.push(flag('high', 'ar', 'ledger_off', 'Invoice ' + invNumber(r) + ': ' + (L.length > 1 ? L.length + ' payments (' + usd(miss) + ')' : 'a payment of ' + usd(miss)) + (day ? ' from ' + day : '') + ' was recorded but is not on the invoice' +
+      (paid ? ', which is already marked paid — with it the customer paid ' + usd(over) + ' too much. Check it before you put it back.' : ' — it still says ' + usd(invBalance(r)) + ' is owed, it should be ' + usd(invBalance(y)) + '. No payment reminder goes out for it until this is settled.'), W0(r, 'invoice'), { label: 'Put it back', act: 'applyLedger', id: s(r.id), pid: pidOf(r) }, s(r.id)));
+  });
+  /* patch PAYOFF: an online payment that a person took off the invoice in the last 30 days, with no refund on it: the customer could be asked for that money again */
+  D.invs.filter(function(r){ return isCustomerInvoice(r) && !isDeadInv(r) && arr(r.voidedPayments).length; }).forEach(function(r){
+    var on = {}; arr(r.payments).forEach(function(x){ if (!payDead(x)) on[s(x.portalPay) || s(x.id)] = 1; });
+    var given = -sumRows(arr(r.payments).filter(function(x){ return !payDead(x) && payAmt(x) < 0; }));
+    var m = marksOf(r.id, r.voidedPayments); Object.keys(m).forEach(function(k){ var x = m[k], a = money(num(x.amount) || num(x.amountWas)), t = Date.parse(s(x.voidedAt)); if (!s(x.portalPay) || on[s(x.portalPay)] || !(a > 0) || !isFinite(t) || Date.now() - t > 30 * 864e5 ) return; var both = given > 0.005;   /* off AND refunded: the customer may be asked for it twice; the numbers cannot tell which payment the refund was for */
+      var l = arr(D.ledger[s(r.id)]).filter(function(q){ return s(q.id) === s(x.id); })[0];
+      out.push(flag('high', 'ar', 'card_off', both ? 'A card payment of ' + usd(a) + ' was taken off invoice ' + invNumber(r) + ', and a refund of ' + usd(given) + ' is also written down. If that refund was for this card payment, it counts twice: put the payment back, the refund stays. If the refund was for another payment, leave it.' : 'A card payment of ' + usd(a) + ' was taken off invoice ' + invNumber(r) + ' by ' + (s(x.voidedBy) || s(l && l.voidedBy) || 'someone') + '. Was it refunded? If not, put it back.', W0(r, 'invoice'), { label: 'Put it back', act: 'cardBack', both: both, id: s(r.id), pay: s(x.id), pid: pidOf(r) }, s(r.id) + '|' + s(x.id))); });
+  });
+  D.invs.filter(function(r){ return isCustomerInvoice(r) && !isDeadInv(r) && D.ledger[s(r.id)]; }).forEach(function(r){   /* patch PAYJOIN: perhaps the same money typed twice; a person looks */
+    missingRows(r, D.ledger[s(r.id)], true).forEach(function(n){ out.push(flag('med', 'ar', 'ledger_like', 'Invoice ' + invNumber(r) + ': the payment list has ' + usd(payAmt(n.x)) + ' from ' + ymd(n.x.date || n.x.at) + '. It looks like the payment of ' + ymd(n.on.date || n.on.at) + ' that is already on the invoice, so it is not counted. The same money? Take the extra one off with ✕. A second payment? Take it off and record it again.', W0(r, 'invoice'), { label: 'Open the payments', act: 'payments', id: s(r.id), pid: pidOf(r) }, s(r.id) + '|' + s(n.x.id))); });
   });
   /* patch MONEYFLOW: a customer invoice on no job · paid more than its total · lines that do not add up */
   D.invs.filter(function(r){ return isCustomerInvoice(r) && !isDeadInv(r); }).forEach(function(r){
@@ -481,5 +609,5 @@ function checkAll(data, opts){
 }
 
 return { STAGES: STAGES, CO_IDS: CO_IDS, inv: inv, norm: N, folderRows: folderRows, folderCount: folderCount, jobFlags: jobFlags, companyFlags: companyFlags, checkAll: checkAll,
-  contractOf: contractOf, impliedStage: impliedStage, addrKey: addrKey, _u: { usd: usd, ymd: ymd, money: money, h32: h32 } };
+  contractOf: contractOf, contractWith: contractWith, impliedStage: impliedStage, addrKey: addrKey, _u: { usd: usd, ymd: ymd, money: money, h32: h32 } };
 });

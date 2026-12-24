@@ -134,9 +134,11 @@ function estFinished(e){
 }
 function finishedWhen(e){ return Date.parse(s(e.finishedAt || e.sentAt || e.finalAt || e.savedAt || e.updatedAt || e.createdAt)) || 0; }
 function takeoffLines(rec){
+  const AT = require('../../../autotakeoff-core.js'), waits = AT.waitLines(rec); rec = AT.provenOnly(rec);   /* patch WALLSTOP2: an amount nobody proved or confirmed is not ordered (the line stays, no amount) */
   const out = [];
   Object.keys(obj(rec && rec.trades)).forEach(function(k){ arr(rec.trades[k].materials).forEach(function(m){
     const d = s(m.item || m.desc || m.name); if (d) out.push({ desc: d, qty: num(m.qty) > 0 ? num(m.qty) : null, unit: s(m.unit), cat: k, supplier: s(m.supplier || m.vendor) }); }); });
+  waits.forEach(function(w){ out.push({ desc: w.item, qty: null, unit: w.unit, cat: w.trade, supplier: '', staffNote: AT.NOT_PROVEN }); });
   return out;
 }
 async function jobPOs(ctx){
@@ -157,11 +159,11 @@ async function jobPOs(ctx){
     n++;
     if (!mats.length) { markDone(L, key, e.id, ctx.iso); continue; }
     const groups = {};
-    mats.forEach(function(l){ const v = vendorFor(l, vendors), k = slug(v.name); (groups[k] = groups[k] || { v: v, items: [] }).items.push({ desc: l.desc, qty: l.qty, unit: l.unit, cat: l.cat }); });
+    mats.forEach(function(l){ const v = vendorFor(l, vendors), k = slug(v.name); (groups[k] = groups[k] || { v: v, items: [] }).items.push({ desc: l.desc, qty: l.qty, unit: l.unit, cat: l.cat, ...(l.staffNote ? { staffNote: l.staffNote } : {}) });   /* staffNote: shown above the draft, never on the paper or the bid site */ });
     let i = have.filter(function(x){ return s(x.pid) === s(p.id); }).length;
     const list = Object.keys(groups).map(function(k){ const g = groups[k]; i++;
       return { id: 'PO_' + e.id + '_' + k, pid: p.id, estimateId: e.id, poNo: s(p.autoPO || 'PO') + '-' + i, supplier: g.v.name, supplierEmail: g.v.email, vendorId: g.v.id, items: g.items,
-        missingQty: g.items.filter(function(x){ return x.qty == null; }).length, status: 'draft', needsSupplier: !g.v.email || undefined, source: src, createdAt: ctx.iso, updatedAt: ctx.iso,
+        missingQty: g.items.filter(function(x){ return x.qty == null; }).length, status: 'draft', needsSupplier: !g.v.email || undefined, source: src, gate: src === 'takeoff' ? 1 : undefined, createdAt: ctx.iso, updatedAt: ctx.iso,
         by: 'CRM (server job, ' + (signed ? 'signed' : 'finished') + ' estimate' + (src === 'takeoff' ? ', takeoff materials' : '') + ')' }; });
     const hasAll = function(l){ return list.every(function(po){ return l.some(function(x){ return s(x.id) === po.id; }); }); };
     const w = await C.kvListUpdate('gc_supplier_pos', function(l){ const add = list.filter(function(po){ return !l.some(function(x){ return s(x.id) === po.id; }); }); return add.length ? { list: l.concat(add), check: hasAll } : null; });
@@ -386,7 +388,8 @@ async function jobMarkPaid(ctx){
   let n = 0;
   /* patch ACCTANS (owner 12/24: "when a payment is found without an invoice make it an invoice and match it to the correct job"): + the
      payments kept on the job itself; a payment no invoice has → its own invoice, already paid by it (acctans-core.js payinv, one fixed id) */
-  const PI = require('../../../acctans-core.js').payinv, jobs = {}, all = arr(data.projectPayments).slice(); arr(data.projects).forEach(function(p){ if (s(p.id)) jobs[s(p.id)] = p; });
+  const PI = require('../../../acctans-core.js').payinv, cos = arr(data.changeOrders).concat(arr(data.cos)); let now = invs.slice();   /* now = the invoices with this run's payments on them */
+  const jobs = {}, all = arr(data.projectPayments).slice(); arr(data.projects).forEach(function(p){ if (s(p.id)) jobs[s(p.id)] = p; });
   const histJob = function(p){ return !p || p.importedHistory === true || p.noSend === true || p.historyOnly === true; };
   arr(data.projects).forEach(function(p){ const own = arr(p.drawPayments).concat(arr(p.payments)); if (!own.length || histJob(p) || p.deleted === true) return;
     PI.loose(p, invs, own).forEach(function(x){ if (!arr(data.projectPayments).some(function(y){ return s(y.pid) === s(p.id) && PI.amount(y) === PI.amount(x) && Math.abs(Date.parse(s(y.date)) - Date.parse(s(x.date))) <= 3 * 864e5; })) all.push(Object.assign({}, x, { pid: s(p.id), _onJob: true })); }); });
@@ -409,7 +412,9 @@ async function jobMarkPaid(ctx){
       const draft = mine.filter(function(v){ return /draft|pm_review/i.test(s(v.status)) && !deadInv(v) && !/sub|vendor/i.test(s(v.type)) && Math.abs(num(v.amt != null ? v.amt : v.amount) - amt) < 0.005; });
       n++; let r = null;
       if (draft.length === 1) r = await D.sa().queueAuto({ id: 'apply_paymatch_' + pid, op: 'apply_payment', target: s(draft[0].id), pid: at.pid, data: { invoiceId: s(draft[0].id), paymentId: pid, amount: amt, paidDate: s(pay.date).slice(0, 10), how: at.how + ' + the draft invoice of that amount' }, why: 'payment ' + money(amt) + ' ' + at.how });
-      else { const v = PI.make(pay, job, { at: ctx.iso, by: 'server job' }); if (v) { r = await D.sa().queueAuto({ id: 'apply_payinv_' + v.id, op: 'create_invoice', target: v.id, pid: at.pid, data: { invoice: v, payment: { id: pid, onJob: !!pay._onJob } }, why: 'payment ' + money(amt) + ' had no invoice; ' + at.how }); if (r && r.ok && !r.already) out.made = (out.made || 0) + 1; } }
+      else { const pl = PI.plan(pay, job, now, cos, { at: ctx.iso, by: 'server job' }), v = pl && pl.invoice, put = pl && pl.act === 'put';   /* its own invoice, or (the contract is all billed) on the last paid one — the page decides again with what it has */
+        if (pl && pl.act !== 'have') { r = await D.sa().queueAuto({ id: 'apply_payinv_' + PI.id(pid), op: 'create_invoice', target: v.id, pid: at.pid, data: put ? { pid: at.pid, on: pl.on, payment: Object.assign({}, pl.row, { onJob: !!pay._onJob }), by: 'server job' } : { invoice: v, payment: { id: pid, onJob: !!pay._onJob } }, why: 'payment ' + money(amt) + ' had no invoice; ' + at.how });
+          now = put ? now.map(function(x){ return s(x.id) === pl.on ? v : x; }) : now.concat([v]); if (r && r.ok && !r.already) out.made = (out.made || 0) + 1; } }
       if (r && r.ok) markDone(L, key, 'pay_' + pid, ctx.iso);
       continue;
     }

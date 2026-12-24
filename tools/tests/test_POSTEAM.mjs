@@ -80,7 +80,7 @@ await O.ev(() => { const d = document.querySelector('#zz-pt-box details'); if (d
 await sleep(200);
 ok('1e. an extra power (Owners) shows in the preview', /Extra powers for this person/.test(await boxText(O)) && /margin/i.test(await O.ev(() => document.querySelector('#zz-pt-box [data-preview]').innerText)));
 await O.ev(() => { const set = (f, v) => { const i = document.querySelector('#zz-pt-box [data-f="' + f + '"]'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
-  set('name', 'New Estimator Demo'); set('email', 'new.est@grayco-cs.com'); set('cell', '(901) 555-0123'); set('start', '2026-12-15'); });
+  set('name', 'New Estimator Demo'); set('email', 'new.est@grayco-cs.com'); set('cell', '(901) 555-0123'); set('start', '2026-12-15'); set('pay', 'hourly'); });
 ok('1f. no sideways scroll at phone width', !(await wide(O)));
 await O.page().screenshot({ path: SHOTS + '/posteam_add_phone.png', fullPage: false }).catch(() => {});
 await O.ev(() => { const b = document.querySelector('#zz-pt-box [data-preview]'); if (b) b.scrollIntoView(); });

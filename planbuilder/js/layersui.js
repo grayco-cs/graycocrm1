@@ -77,7 +77,7 @@ export function installLayersUI(app) {
       const key = l.extraId ? 'x:' + l.extraId : l.category === 'structure' ? 'r:' + l.rateKey : l.productId ? 'p:' + l.productId : '';
       const val = l.missing ? '' : (Math.round(l.unitPrice * 100) / 100);
       const input = key ? `<input class="pr-in" type="number" min="0" step="0.01" inputmode="decimal" data-price="${esc(key)}" value="${val === '' ? '' : val}" placeholder="price" aria-label="Unit price: ${esc(l.name)}" title="${l.category === 'structure' && rateInfo[l.rateKey] ? esc('Studio rate: ' + rateInfo[l.rateKey].label + ' (every line at this rate)') : 'Installed unit price for this plan (material + labor). Blank = use the catalog / CRM price.'}">` : '';
-      return `<tr class="${l.missing ? 'miss' : ''}"><td class="pr-name">${esc(l.name)}<small>${esc(l.from || (l.missing ? 'no price yet' : ''))}</small></td><td class="num">${qtyTxt(l.qty, l.unit)}</td><td class="num pr-unit">${input}<span class="per">/${esc(l.unit || '')}</span></td><td class="num pr-ext">${l.missing ? '<span class="noprice">— no price</span>' : money(l.total)}</td></tr>`;
+      return `<tr class="${l.missing ? 'miss' : ''}"><td class="pr-name">${esc(l.name)}<small>${esc(l.from || (l.missing ? 'no price yet' : ''))}</small></td><td class="num">${l.measure ? '—' : qtyTxt(l.qty, l.unit)}</td><td class="num pr-unit">${input}<span class="per">/${esc(l.unit || '')}</span></td><td class="num pr-ext">${l.missing ? '<span class="noprice">— no price</span>' : money(l.total)}</td></tr>`;
     };
     const t = R.totals || {};
     dock.innerHTML = `<div class="fp-head"><b>💲 Pricing</b><span class="pr-total" data-grand>${money(t.grand || 0)}</span><button class="fp-x" data-x aria-label="Close pricing">×</button></div>

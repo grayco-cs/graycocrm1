@@ -72,7 +72,8 @@ async function addTo(key, pick){
     const val = l => cur.str ? JSON.stringify(l) : l;
     if (cur.chunked) {
       if (!(await _D.write(cur.last, val(cur.parts[cur.parts.length - 1].concat([p.rec])), cur.epoch))) return { ok: false };
-      const man = Object.assign({}, cur.man, { total: cur.list.length + 1, at: new Date().toISOString() }); delete man.sig;   /* the pieces' old fingerprints no longer fit: the reader then checks the count */
+      const n = cur.parts.length - 1, b = [], x = []; b[n] = cur.parts[n]; x[n] = b[n].concat([p.rec]);
+      const man = Object.assign({}, require('./kvpieces.js').refit(cur.man, b, x), { total: cur.list.length + 1, at: new Date().toISOString() });   /* its new fingerprint: the CRM page takes the list as whole */
       if (!(await _D.write(key + '__manifest', man, cur.epoch))) return { ok: false };
     } else if (!(await _D.write(key, val(cur.list.concat([p.rec])), cur.epoch))) return { ok: false };
     await sleep(40 + Math.floor(Math.random() * 60));

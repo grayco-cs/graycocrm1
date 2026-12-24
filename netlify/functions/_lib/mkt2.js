@@ -700,11 +700,11 @@ async function eventPublic(eid){
   if (!ev || ev.status !== 'open') return null;
   const su = arr((await eventSignups())[ev.id]);
   const slots = arr(ev.slots).map(function(x){ const taken = su.filter(function(y){ return y.slot === x.t; }).length; return { t: x.t, label: slotLabel(x.t), left: Math.max(0, (+x.cap || 1) - taken) }; });
-  return { ok: true, id: ev.id, kind: s(ev.kind) || 'roofcheck', audience: s(ev.audience), title: s(ev.title) || (ev.kind === 'lunch' ? 'Lunch & Learn' : 'Free Roof Check'), date: ev.date, day: dayLabel(ev.date), area: s(ev.area), place: s(ev.address), pm: s(ev.pm).split(/\s+/)[0], slots: slots, past: s(ev.date) < nowIso().slice(0, 10) };
+  return { ok: true, id: ev.id, kind: s(ev.kind) || 'roofcheck', audience: s(ev.audience), title: s(ev.title) || (ev.kind === 'lunch' ? 'Lunch & Learn' : 'Free Roof Check'), date: ev.date, day: dayLabel(ev.date), area: s(ev.area), place: s(ev.address), pm: s(ev.pm).split(/\s+/)[0], slots: slots, past: s(ev.date) < require('./memday.js').day(0, nowFn()) };
 }
 async function eventSignup(eid, b){
   const doc = await M().readDoc(), ev = rec(doc, 'roofevents', s(eid));
-  if (!ev || ev.status !== 'open' || s(ev.date) < nowIso().slice(0, 10)) return { ok: false, status: 404, error: 'Sign-ups for this event are closed. Call (901) 585-0944.' };
+  if (!ev || ev.status !== 'open' || s(ev.date) < require('./memday.js').day(0, nowFn())) return { ok: false, status: 404, error: 'Sign-ups for this event are closed. Call (901) 585-0944.' };
   const W = require('../website-intake.js')._lib;
   const name = s(b.name).slice(0, 100), email = low(b.email), phone = s(b.phone).slice(0, 30), address = s(b.address).slice(0, 200), slot = s(b.slot);
   if (!name) return { ok: false, status: 400, error: 'Please add your name.', field: 'name' };
@@ -737,7 +737,7 @@ async function eventSignup(eid, b){
 /* patch CUST95: an automatic customer message — 9 AM–5 PM, the one daily / weekly limit; "tomorrow" is only true today */
 function AUTOC(key, fn){ const CQ = require('./custquiet.js'), p = CQ.parts(Date.now()); return Promise.resolve(CQ.run('customer', fn, { auto: true, msgKey: key, expiresAt: new Date(CQ.atCentral(p.y, p.mo, p.d, CQ.START_H)).toISOString() })); }
 async function eventReminders(){
-  const doc = await M().readDoc(), today = nowIso().slice(0, 10), out = { sent: 0 };
+  const doc = await M().readDoc(), today = require('./memday.js').day(0, nowFn()), out = { sent: 0 };
   const tomorrow = new Date(Date.parse(today + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
   const evs = recs(doc, 'roofevents').filter(function(e){ return e.status === 'open' && e.date === tomorrow && s(e.remindApprovedAt); });
   if (!evs.length) return out;
