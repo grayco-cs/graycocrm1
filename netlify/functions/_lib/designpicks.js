@@ -97,7 +97,7 @@ async function act(C, p, x, ch, body, o){
     const m = /^data:image\/[a-z0-9.+-]+;base64,([A-Za-z0-9+/=]+)$/i.exec(s(body.data)), b = m && Buffer.from(m[1], 'base64'); if (!b || !b.length) throw new No(400, 'No picture was sent.');
     if (b.length > MAX.pic) throw new No(413, 'That picture is too big (4 MB at most).'); const k = kindOf(b), c = k && stripped(b, k.ext); if (!c) throw new No(415, 'Only pictures (JPEG, PNG or WebP) can be added.');
     const P = l.filter(function(q){ return q.t === 'pic'; }); if (P.filter(day).length >= MAX.picDay || P.length >= MAX.pics) throw new No(429, 'That is a lot of pictures. Please send the rest tomorrow.');
-    const st = await C.storeImage(c, k), hit = P.find(function(q){ return q.ref === st.ref && !q.archived && s(q.planId) === s(x.id); }), rec = hit || { t: 'pic', id: newId('dp'), ref: st.ref, use: body.use === 'room' ? 'room' : 'own', name: words(body.name, 60), planId: s(x.id), at: now };
+    const st = await C.storeImage(c, k), hit = P.find(function(q){ return q.ref === st.ref && !q.archived && q.use === (body.use === 'room' ? 'room' : 'own') && s(q.planId) === s(x.id); }), rec = hit || { t: 'pic', id: newId('dp'), ref: st.ref, use: body.use === 'room' ? 'room' : 'own', name: words(body.name, 60), planId: s(x.id), at: now };
     if (!hit) await change(C, key, function(q){ return { list: q.concat([rec]), check: function(a){ return a.some(function(z){ return z.id === rec.id; }); } }; });
     return { ok: true, pic: { id: rec.id, ref: rec.ref, use: rec.use, name: rec.name, at: rec.at }, url: (await C.signRefs([rec.ref]))[rec.ref] || '' };
   }
