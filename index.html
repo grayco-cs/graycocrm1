@@ -102864,7 +102864,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
         +'<input id="_ie_amt" type="number" step="0.01" value="'+(parseFloat(inv.amt)||0)+'" style="width:100%;padding:9px;margin:3px 0 10px;border:1px solid #ccd;border-radius:7px;font-size:13px"></div>'
         +'<div style="flex:1"><label style="font-size:11px;font-weight:700;color:#334">Status</label>'
         +'<select id="_ie_status" style="width:100%;padding:9px;margin:3px 0 10px;border:1px solid #ccd;border-radius:7px;font-size:13px">'
-          +['draft','sent','partial','paid','void'].map(function(s){ return '<option value="'+s+'"'+(String(inv.status||'draft')===s?' selected':'')+'>'+s.toUpperCase()+'</option>'; }).join('')
+          +(function(L,c){ return L.indexOf(c.toLowerCase())<0?[c].concat(L):L; })(['draft','sent','partial','paid','void'],String(inv.status||'draft')).map(function(s){ return '<option value="'+esc(s)+'"'+(String(inv.status||'draft').toLowerCase()===s.toLowerCase()?' selected':'')+'>'+esc(s==='pm_review'?'IN REVIEW':s.toUpperCase())+'</option>'; }).join('')
         +'</select></div>'
       +'</div>'
       +'<div style="display:flex;gap:10px">'
@@ -102886,7 +102886,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
 
     // auto Net 30 when the sent date changes and due is empty
     var sentEl=document.getElementById('_ie_sent'), dueEl=document.getElementById('_ie_due');
-    var _typed=false, _was=Object.assign({},inv);
+    var _typed=false, _was=Object.assign({},inv), _st0=document.getElementById('_ie_status').value;
     sentEl.onchange=function(){
       _typed=!!sentEl.value;
       if(sentEl.value){
@@ -102909,7 +102909,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
       var sent=sentEl.value||'';
       var due=dueEl.value||'';
       /* patch SENTPROOF: the box shows the invoice date when there is no sent date; a draft nobody dated does not get it, and one put back to draft loses it; its due date stays */
-      if(!_typed && (!_was.sentDate || !/^(draft|)$/i.test(String(_was.status||''))) && document.getElementById('_ie_status').value==='draft') sent='';
+      var _st1=document.getElementById('_ie_status').value; if(!_typed && ((!_was.sentDate && /^(draft|pending|pm_review)$/i.test(_st1)) || (_st1==='draft' && _st0!=='draft'))) sent='';
       if(sent && !due){
         var d2=new Date(sent+'T12:00:00'); d2.setDate(d2.getDate()+30); due=d2.toISOString().slice(0,10);
       }
