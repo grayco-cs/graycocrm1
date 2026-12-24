@@ -92,8 +92,9 @@ function contractOf(p){ var v = 0; ['contractAmount', 'contractAmt', 'contract',
 function invoices(data){ var a = arr(data && data.invoices); return a.length ? a : arr(data && data.invs); }
 function isClientInv(i){ return !!i && i.deleted !== true && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)) && !s(i.subId); }
 function invTotal(i){ return num(i.amount != null ? i.amount : (i.total != null ? i.total : i.amt)); }
-function invPaid(i){ return num(i.paid != null ? i.paid : i.amountPaid) + arr(i.payments).reduce(function(a, p){ return a + num(p.amount); }, 0); }
-function invBal(i){ if (/paid/i.test(s(i.status)) || i.paidInFull === true) return 0; if (i.balance != null && s(i.balance) !== '') return Math.max(0, num(i.balance)); return Math.max(0, invTotal(i) - invPaid(i)); }
+/* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
+function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
+function invBal(i){ return Math.max(0, MF().balance(i)); }
 function invDue(i){ return ymd(i.dueDate || i.due || i.dueOn); }
 function isDraft(i){ return /draft|not\s*sent|unsent/i.test(s(i.status)); }
 function invNo(i){ return s(i.number || i.invNumber || i.num || i.invoiceNumber || i.id); }

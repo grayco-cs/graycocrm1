@@ -106,7 +106,7 @@ function setInvs(list){
     ST.call(W, function(){ manual(false); }, 1500);
   });
 }
-function invList(){ return Promise.resolve(W.idbGet ? W.idbGet('invs') : null).then(function(v){ var L = Array.isArray(v) && v.length ? v : allInvs(); return L.map(function(x){ return x; }); }, function(){ return allInvs(); }); }
+function invList(){ return Promise.resolve(W.idbGet ? W.idbGet('invs') : null).then(function(v){ var L = Array.isArray(v) && v.length ? v : allInvs(), M = W.GCOneSrc && W.GCOneSrc.inv; if (M && M.mergeLive) L = M.mergeLive((W._crm && W._crm.invoices) || [], L);   /* patch MONEYFLOW: never drops what the disk does not have yet */ return L.map(function(x){ return x; }); }, function(){ return allInvs(); }); }
 /* one payment entry on one invoice (both copies), and the invoice's balance / status */
 function putPayment(invId, entry, upd){
   return Promise.all([loadPays(true), upd ? invList() : null]).then(function(got){
@@ -128,8 +128,11 @@ function putPayment(invId, entry, upd){
         arr(i.payments).forEach(function(p){ if (!(p.id && have[s(p.id)])) merged.push(p); });
         n.payments = merged;
         n.amountPaid = r2(merged.reduce(function(t, p){ return t + n2(p.amount != null ? p.amount : p.amt); }, 0));
-        var a = invAmt(i);
-        if (!upd) {
+        var a = invAmt(i), MFx = window.GCOneSrc && window.GCOneSrc.inv;
+        if (MFx && MFx.withLedger && !upd && !(PAID.test(s(i.status)))) {   /* patch MONEYFLOW: one writer — earlier money kept only as a total stays, the open balance follows */
+          var y = MFx.withLedger(i, L), g = MFx.got(y), b = MFx.balance(y);
+          n = Object.assign({}, n, { payments: arr(y.payments).length ? y.payments : n.payments, amountPaid: g, openBalance: b, partialPaid: b > 0 ? g : 0, status: b > 0.005 ? (g > 0 ? 'partial' : i.status) : 'paid', lastPaidDate: day }, b > 0.005 ? {} : { paid: true, paidDate: day });
+        } else if (!upd) {
           if (a > 0 && n.amountPaid >= a - 0.005) { n.status = 'paid'; n.paid = true; n.paidDate = day; n.partialPaid = undefined; }
           else if (n.amountPaid > 0 && !PAID.test(s(i.status))) { n.status = 'partial'; n.partialPaid = n.amountPaid; }
           n.lastPaidDate = day;
@@ -204,7 +207,8 @@ function open(pid, opts){
   css(); var old = D.getElementById('gc-chk-ov'); if (old) old.remove();
   var L = invsOf(pid), openL = L.filter(function(i){ return !PAID.test(s(i.status)); }), money2 = seesMoney();
   var first = (openL[0] || L[0] || {});
-  var opt = (openL.length ? openL : L).map(function(i){ var bal = Math.max(0, invAmt(i) - n2(i.amountPaid));
+  var opt = (openL.length ? openL : L).map(function(i){ var bal = window.GCOneSrc && window.GCOneSrc.inv.got ? window.GCOneSrc.inv.balance(i) : Math.max(0, invAmt(i) - n2(i.amountPaid));   /* patch MONEYFLOW */
+    
     return '<option value="' + esc(i.id) + '"' + (s(i.id) === s(first.id) ? ' selected' : '') + '>' + esc(invLabel(i) + (money2 ? ' · open ' + money(PAID.test(s(i.status)) ? 0 : bal) : '') + (PAID.test(s(i.status)) ? ' · paid' : '')) + '</option>'; }).join('');
   var ov = D.createElement('div'); ov.id = 'gc-chk-ov'; ov.setAttribute('data-chk-form', s(pid));
   ov.innerHTML = '<div class="bx" role="dialog" aria-label="Got a check">'

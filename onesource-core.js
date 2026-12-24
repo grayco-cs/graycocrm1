@@ -68,17 +68,105 @@ function invOfJob(r, p){
   return !!(nm && nm === low(p.name));
 }
 function invLinked(r, p){ return pidOf(r) === s(p.id); }
-function invPaid(r){ return /paid/.test(low(r.status)) && !/unpaid|partial/.test(low(r.status)) || r.paidInFull === true; }
-function invBalance(r){
-  if (invPaid(r)) return 0;
-  var amt = num(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total));
-  if (r.openBalance != null && r.openBalance !== '' && isFinite(num(r.openBalance))) return money(num(r.openBalance));
-  if (r.balance != null && r.balance !== '') return money(num(r.balance));
-  var paid = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount || r.partialPaid || r.paidAmt);
-  return money(Math.max(0, amt - paid));
+/* patch MONEYFLOW (owner 12/23: "all money data shared throughout company, portal, all employees"): THE one rule for what was received
+   on an invoice / bill and what is still owed. Every screen, the portal, the statement, reminders and the reports read this.
+     marked paid (status paid, "paid" ticked)  → nothing owed, whatever the rows say (the Data check explains a short one)
+     payment rows                              → their sum; a bounced / voided / reversed row does not count. Older records kept earlier
+                                                 money only in amountPaid beside a newer row: when amountPaid + openBalance = the amount, that total
+     no rows                                   → amountPaid / partialPaid (the payment ledger, online payments) / a number in paid,
+                                                 else the amount less the open balance */
+function invPaid(r){ if (!r) return false; var st = low(r.status); if (/unpaid|partial/.test(st)) return r.paidInFull === true; return /paid/.test(st) || r.paidInFull === true || r.paid === true || low(r.paid) === 'true'; }
+function payAmt(x){ return num(x.amount != null && x.amount !== '' ? x.amount : x.amt); }
+function payDead(x){ return x.deleted === true || x.voided === true || /void|bounced|reversed|failed|returned|declined/.test(low(x.status)); }
+function payRows(r){ var seen = {}; return arr(r && r.payments).concat(arr(r && r.invoicePayments)).filter(function(x){ if (payDead(x)) return false; var id = s(x.id); if (id && seen[id]) return false; if (id) seen[id] = 1; return true; }); }
+function sumRows(l){ return money(l.reduce(function(t, x){ return t + payAmt(x); }, 0)); }
+function invGot(r){
+  if (!r) return 0;
+  var amt = invAmount(r), rows = payRows(r), sum = sumRows(rows);
+  if (invPaid(r)) return rows.some(function(x){ return payAmt(x) < 0; }) ? sum : amt < 0 ? amt : Math.max(amt, sum);   /* a refund lowers what was received */
+  var hasOb = r.openBalance != null && r.openBalance !== '' && isFinite(num(r.openBalance)), ob = hasOb ? num(r.openBalance) : (r.balance != null && r.balance !== '' ? num(r.balance) : null);
+  if (arr(r.payments).length || arr(r.invoicePayments).length) {
+    var ap = money(num(r.amountPaid)); if (rows.length && ap > sum && ob != null && Math.abs(ap + ob - amt) < 0.01) return ap;
+    return sum;
+  }
+  var p = Math.max(typeof r.paid === 'number' ? r.paid : 0, num(r.amountPaid), num(r.paidAmount), num(r.partialPaid), num(r.paidAmt), num(r.received));
+  if (p > 0) return money(amt > 0 ? Math.min(p, amt) : p);
+  return ob != null && ob >= 0 && ob < amt ? money(amt - ob) : 0;
 }
-function invPayments(r){ return money(arr(r.invoicePayments).concat(arr(r.payments)).filter(function(x){ return x.deleted !== true && !/void|bounced|reversed/.test(low(x.status)); }).reduce(function(t, x){ return t + num(x.amt != null ? x.amt : x.amount); }, 0)); }
-var inv = { isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments };
+/* what is still owed: never below 0 on an invoice (overpaid = 0, see overpaidBy); a credit (an amount below 0) stays below 0 until it is used */
+function invBalance(r){ if (!r || invPaid(r)) return 0; var amt = invAmount(r), b = money(amt - invGot(r)); return amt < 0 ? Math.min(0, b) : Math.max(0, b); }
+function overpaidBy(r){ var amt = invAmount(r); return amt > 0 ? Math.max(0, money(invGot(r) - amt)) : 0; }
+/* the money received, each payment on its own date (always adds up to invGot) */
+function invReceipts(r){
+  var rows = payRows(r), got = invGot(r), d0 = ymd(r.lastPaidDate || r.lastPaymentDate || r.paidDate || r.payDate || r.date), out = rows.map(function(x){ return { id: s(x.id || x.paymentId), date: ymd(x.date || x.paidDate || x.at) || d0, amount: money(payAmt(x)), row: x }; });
+  var rest = money(got - sumRows(rows)); if (Math.abs(rest) > 0.004) out.push({ id: '', date: ymd(r.paidDate || r.lastPaidDate || r.lastPaymentDate || r.payDate || r.date), amount: rest, row: null });
+  return out;
+}
+/* the fields to write when a payment comes in (null = that payment is already on it) or is taken off. ONE writer, so every field agrees:
+   payments[] (earlier money kept only in a total gets its own row), amountPaid, partialPaid, openBalance, status, paid, paidDate. */
+function settle(r, rows, day){
+  var amt = invAmount(r), tot = sumRows(rows.filter(function(x){ return !payDead(x); })), full = amt > 0 && tot >= amt - 0.005, f = { payments: rows, amountPaid: tot, partialPaid: full ? 0 : tot, openBalance: Math.max(0, money(amt - tot)) };
+  if (full) { f.status = 'paid'; f.paid = true; f.paidDate = day || ymd(r.paidDate) || ''; }
+  else { f.status = tot > 0 ? 'partial' : (/paid|partial/.test(low(r.status)) ? 'sent' : r.status); f.paid = false; f.paidDate = ''; }
+  return f;
+}
+function withPayment(r, p){
+  if (!r || !p) return null; var id = s(p.id), all = arr(r.payments), day = ymd(p.date) || ymd(p.at);
+  if (id && (all.concat(arr(r.voidedPayments)).some(function(x){ return s(x.id) === id || s(x.paymentId) === id; }) || s(r.paymentId) === id)) return null;
+  var rows = all.slice(), was = invGot(r), have = sumRows(payRows(r)), row0 = Object.assign({}, p, { amount: money(payAmt(p)) });
+  if (invPaid(r) && payAmt(p) > 0) return { payments: rows.concat([row0]), amountPaid: Math.max(invAmount(r), money(have + payAmt(p))), lastPaidDate: day };   /* already marked paid: this row is the proof of it; only rows above the total are "too much" */
+  if (was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.lastPaidDate || r.paidDate || r.date), method: 'earlier', note: 'Received before this list was kept' });
+  rows.push(row0);
+  if (payAmt(p) < 0 && invPaid(r)) { var t = sumRows(rows); return { payments: rows, amountPaid: t }; }   /* money given back on a paid invoice: it stays closed, what was received goes down */
+  var f = settle(r, rows, day); f.lastPaidDate = day; return f;
+}
+function withoutPayment(r, id, why){
+  id = s(id); var all = arr(r && r.payments), hit = all.filter(function(x){ return s(x.id) === id || s(x.paymentId) === id; })[0]; if (!hit) return null;
+  var was = invGot(r), have = sumRows(payRows(r)), rows = all.filter(function(x){ return x !== hit; });
+  if (!invPaid(r) && was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' });
+  var last = rows.reduce(function(m, x){ var d = ymd(x.date); return d > m ? d : m; }, '');
+  return Object.assign(settle(r, rows, last), { lastPaidDate: last, voidedPayments: arr(r.voidedPayments).concat([Object.assign({}, hit, { status: 'void', voidWhy: s(why) })]) });
+}
+/* the CRM's payment list for an invoice (invoicePayments[id]) put on the invoice itself: rows the invoice does not have yet. The same money typed
+   twice under two ids (same amount, same day) is one payment; when the invoice only has a total, the list becomes its rows. → the invoice as it
+   should be, or the same record when nothing is missing */
+function withLedger(r, list){
+  var L = arr(list).filter(function(x){ return !payDead(x) && Math.abs(payAmt(x)) > 0.004; }); if (!r || !L.length || invPaid(r)) return r;
+  var rows = payRows(r), dead = arr(r.voidedPayments).concat(arr(r.payments).filter(payDead)), used = {};
+  var miss = L.filter(function(x){
+    if (dead.concat(rows).some(function(y){ return s(y.id) && s(y.id) === s(x.id); })) return false;
+    for (var i = 0; i < rows.length; i++) if (!used[i] && Math.abs(payAmt(rows[i]) - payAmt(x)) < 0.005 && ymd(rows[i].date) === ymd(x.date)) { used[i] = 1; return false; }
+    return true;
+  });
+  if (!miss.length) return r;
+  if (!rows.length && Math.abs(invGot(r) - sumRows(miss)) < 0.01) return Object.assign({}, r, { payments: arr(r.payments).concat(miss.map(function(x){ return Object.assign({}, x); })) });
+  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 < g) return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
+  return miss.reduce(function(a, x){ var f = withPayment(a, x); return f ? Object.assign({}, a, f) : a; }, r);
+}
+/* what a customer paid on a job: the payments kept on the invoices + the ones kept on the job itself (a deposit, an old payment list),
+   the same money once: the same id, else the same amount within 2 weeks, else rows that add up to one payment (one check over two invoices) */
+function jobReceipts(invs, jobRows){
+  var on = [], own = [];
+  arr(invs).forEach(function(r){ if (isDeadInv(r)) return; invReceipts(r).forEach(function(x){ if (Math.abs(x.amount) > 0.004) on.push(Object.assign({ invId: s(r.id), inv: r }, x)); }); });
+  var ids = {}; arr(jobRows).forEach(function(x){ if (payDead(x)) return; var a = money(payAmt(x)), id = s(x.id); if (!(Math.abs(a) > 0.004) || (id && ids[id])) return; if (id) ids[id] = 1; own.push({ id: id, date: ymd(x.date || x.at), amount: a, row: x }); });
+  var gap = function(a, b){ return a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 864e5 : 0; };
+  var left = own.filter(function(x){ for (var i = 0; i < on.length; i++) if (!on[i].used && x.id && on[i].id === x.id) { on[i].used = 1; return false; } return true; });
+  left = left.filter(function(x){ for (var i = 0; i < on.length; i++) if (!on[i].used && on[i].amount === x.amount && gap(on[i].date, x.date) <= 14) { on[i].used = 1; return false; } return true; });
+  function pick(target, l){ l = l.slice(0, 12); for (var m = 1; m < (1 << l.length); m++) { var t = 0, p = []; for (var i = 0; i < l.length; i++) if (m & (1 << i)) { t += l[i].amount; p.push(l[i]); } if (p.length > 1 && money(t) === target) return p; } return null; }
+  left = left.filter(function(x){ var p = pick(x.amount, on.filter(function(y){ return !y.used; })); if (!p) return true; p.forEach(function(y){ y.used = 1; }); return false; });
+  on.filter(function(y){ return !y.used; }).forEach(function(y){ var p = pick(y.amount, left); if (p) { y.used = 1; left = left.filter(function(x){ return p.indexOf(x) < 0; }); } });
+  return on.concat(left).map(function(x){ delete x.used; return x; }).sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+}
+function invPayments(r){ return money(arr(r.invoicePayments).concat(arr(r.payments)).filter(function(x){ return !payDead(x); }).reduce(function(t, x){ return t + payAmt(x); }, 0)); }
+/* two copies of the list (this device's disk, the screen): every record of both, the newer copy of each (same stamp: the first list's) — so a save never drops an invoice one of
+   them does not have yet */
+function mergeLive(a, b){
+  var at = {}, out = [], T = function(x){ return Date.parse(s(x.updatedAt || x.savedAt)) || 0; };
+  arr(a).concat(arr(b)).forEach(function(x){ var id = s(x.id); if (!id) { out.push(x); return; } if (at[id] === undefined) { at[id] = out.length; out.push(x); } else if (T(x) > T(out[at[id]])) out[at[id]] = x; });
+  return out;
+}
+var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
+  got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts };
 
 /* ── the data, from any shape (the CRM page's _crm, or the server's gc_kv read) ── */
 function norm(d){
@@ -97,7 +185,8 @@ function norm(d){
     payrollRuns: arr(d.payrollRuns),
     timesheets: arr(d.timesheets).filter(function(x){ return x.deleted !== true; }),
     portalPays: arr(d.gc_portal_payments),
-    customers: arr(d.customers)
+    customers: arr(d.customers),
+    ledger: (function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; })(d.invoicePayments)   /* patch MONEYFLOW: the CRM's payment list, by invoice id */
   };
 }
 function N(d){ return d && d.__os ? d : Object.assign(norm(d), { __os: true }); }
@@ -110,6 +199,13 @@ function jobInvs(D, p){ return D.invs.filter(function(r){ return !isSubBill(r) &
 function custInvs(D, p){ return D.invs.filter(function(r){ return invOfJob(r, p) && isCustomerInvoice(r); }); }
 function jobBills(D, p){ return D.invs.filter(function(r){ return isSubBill(r) && pidOf(r) === s(p.id) && !isDeadInv(r); }); }
 function jobExps(D, p){ return D.expenses.filter(function(x){ return pidOf(x) === s(p.id); }); }
+/* patch MONEYFLOW: one cost once — a voided / denied / waiting cost is not a cost, a customer payment is not a cost, and the cost row written
+   for a sub bill (subInvId) is that bill */
+function costCounts(x){ return x.archived !== true && x.rejected !== true && !/void|denied|declined|rejected|cancel|deleted|pending|excluded/.test(low(x.status)) && !/^(payment|income|deposit|mpo|bill|purchase|cardpayment)$/.test(low(x.type)) && x.isIncome !== true; }
+function jobCostTotal(D, p){
+  var bills = jobBills(D, p), ids = {}; bills.forEach(function(b){ ids[s(b.id)] = 1; });
+  return money(jobExps(D, p).filter(function(x){ return costCounts(x) && !(s(x.subInvId) && ids[s(x.subInvId)]); }).reduce(function(t, x){ return t + num(x.amt != null ? x.amt : x.amount); }, 0) + bills.reduce(function(t, r){ return t + invAmount(r); }, 0));
+}
 function payOff(p){ var sh = p && (p.portalShow || p.portalSections); return !!(sh && sh.pay === false); }
 function coOfJob(p){ var c = s(p && p.companyId); return CO_IDS[c] ? c : 'construction'; }
 function isClosed(p){ return CLOSED.test(s(p.status)) && !DEAD.test(s(p.status)); }
@@ -204,11 +300,12 @@ function jobFlags(data, p, opts){
   var paidInv = money(cust.reduce(function(t, r){ return t + Math.max(0, invAmount(r) - invBalance(r)); }, 0));
   var recs = arr(p.drawPayments).concat(arr(p.payments)).concat(D.payments.filter(function(x){ return pidOf(x) === pid; }));
   var recorded = money(recs.reduce(function(t, x){ return t + num(x.amt != null ? x.amt : x.amount); }, 0));
-  if (recs.length && Math.abs(recorded - paidInv) > tol) out.push(flag('high', 'ar', 'paid_vs_payments', 'Invoices show ' + usd(paidInv) + ' paid, but the payments recorded on the job add up to ' + usd(recorded) + '.', W, { label: 'Open payments', act: 'view', view: 'payments', pid: pid }));
+  var loose = money(jobReceipts(cust, recs).filter(function(x){ return !x.invId; }).reduce(function(t, x){ return t + x.amount; }, 0));   /* patch MONEYFLOW: job payments no invoice has */
+  if (recs.length && loose > tol) out.push(flag('high', 'ar', 'paid_vs_payments', 'Invoices show ' + usd(paidInv) + ' paid, but the payments recorded on the job add up to ' + usd(recorded) + ': ' + usd(loose) + ' is not on any invoice yet, so the invoices still ask for it.', W, { label: 'Open payments', act: 'view', view: 'payments', pid: pid }));
   cust.forEach(function(r){
     var pays = invPayments(r), amt = invAmount(r);
     if (pays > 0 && pays >= amt - 0.004 && !invPaid(r) && invBalance(r) > 0) out.push(flag('high', 'ar', 'pay_not_marked', 'Invoice ' + invNumber(r) + ': payments of ' + usd(pays) + ' cover it, but it is still marked ' + (s(r.status) || 'unpaid') + '.', jobWhere(p, { kind: 'invoice', id: s(r.id) }), { label: 'Open the invoice', act: 'invoicePdf', id: s(r.id), pid: pid }, s(r.id)));
-    else if (invPaid(r) && pays > 0 && pays < amt - tol) out.push(flag('high', 'ar', 'paid_short', 'Invoice ' + invNumber(r) + ' is marked paid but only ' + usd(pays) + ' of ' + usd(amt) + ' is recorded as received.', jobWhere(p, { kind: 'invoice', id: s(r.id) }), { label: 'Open the invoice', act: 'invoicePdf', id: s(r.id), pid: pid }, s(r.id)));
+    else if (invPaid(r) && pays > 0 && pays < amt - tol && !(sumRows(payRows(r).filter(function(x){ return payAmt(x) > 0; })) >= amt - tol)) out.push(flag('high', 'ar', 'paid_short', 'Invoice ' + invNumber(r) + ' is marked paid but only ' + usd(pays) + ' of ' + usd(amt) + ' is recorded as received.', jobWhere(p, { kind: 'invoice', id: s(r.id) }), { label: 'Open the invoice', act: 'invoicePdf', id: s(r.id), pid: pid }, s(r.id)));
   });
   D.portalPays.filter(function(e){ return s(e.pid) === pid && e.status === 'paid'; }).forEach(function(e){
     var iv = D.invs.filter(function(r){ return s(r.id) === s(e.invId || e.invoiceId); })[0];
@@ -218,8 +315,8 @@ function jobFlags(data, p, opts){
   if (contract > 0 && invoiced > contract + coOk + tol) out.push(flag('high', 'job', 'over_contract', 'Invoiced ' + usd(invoiced) + ' is more than the contract ' + usd(contract) + (coOk ? ' + approved change orders ' + usd(coOk) : '') + ' = ' + usd(contract + coOk) + '.', W, { label: 'Open the job', act: 'job', pid: pid }));
   if (!(contract > 0) && invoiced > 0) out.push(flag('med', 'job', 'no_contract_invoiced', 'No contract amount on the job, but ' + cust.length + ' invoice' + (cust.length === 1 ? '' : 's') + ' (' + usd(invoiced) + ') are billed.', W, { label: 'Add the contract amount', act: 'contract', pid: pid }));
   var sd = signedDoc(D, p);
-  if (!(contract > 0) && (sd || p.contractSignedAt)) out.push(flag('med', 'job', 'signed_no_amount', 'A signed contract is on file' + (sd ? ' (“' + clip(sd.name || sd.title, 50) + '”)' : '') + ' but the contract amount is blank.', W, { label: 'Add the contract amount', act: 'contract', pid: pid }));
-  var costs = money(jobExps(D, p).reduce(function(t, x){ return t + num(x.amt != null ? x.amt : x.amount); }, 0) + jobBills(D, p).reduce(function(t, r){ return t + invAmount(r); }, 0));
+  if (!(contract > 0) && (sd || p.contractSignedAt || low(p.contractStatus) === 'signed')) out.push(flag('med', 'job', 'signed_no_amount', (sd || p.contractSignedAt ? 'A signed contract is on file' : 'The contract is marked signed') + (sd ? ' (“' + clip(sd.name || sd.title, 50) + '”)' : '') + ' but the contract amount is blank.', W, { label: 'Add the contract amount', act: 'contract', pid: pid }));
+  var costs = jobCostTotal(D, p);   /* patch MONEYFLOW */
   if (contract > 0 && costs > contract + coOk + tol) out.push(flag('med', 'job', 'costs_over', 'Costs ' + usd(costs) + ' (expenses + sub bills) are more than the contract' + (coOk ? ' + change orders' : '') + ' ' + usd(contract + coOk) + '.', W, { label: 'Open the job', act: 'job', pid: pid }));
   /* portal stage vs CRM progress */
   var o = p.portalStage;
@@ -309,7 +406,7 @@ function companyFlags(data, opts){
     });
   });
   var seenX = {};
-  D.expenses.forEach(function(x){
+  D.expenses.filter(costCounts).forEach(function(x){   /* patch MONEYFLOW: a voided copy is already dealt with */
     var k = low(x.vendor || x.payee) + '|' + money(x.amt != null ? x.amt : x.amount) + '|' + ymd(x.date);
     if (!low(x.vendor || x.payee) || !(money(x.amt != null ? x.amt : x.amount) > 0) || !ymd(x.date)) return;
     if (seenX[k]) out.push(flag('med', 'costs', 'dup_expense', 'Possible duplicate expense: ' + clip(x.vendor || x.payee, 40) + ' ' + usd(x.amt != null ? x.amt : x.amount) + ' on ' + ymd(x.date) + ' (entered twice?).', W0(x, 'expense'), { label: 'Open expenses', act: 'view', view: 'expenses', id: s(x.id) }, s(x.id)));
@@ -321,6 +418,22 @@ function companyFlags(data, opts){
     var appr = ymd(r.approvedAt || r._approvedAt || r.ownerApprovedAt), approved = !!appr || /^(approved|ready)$/.test(low(r.status)) || r.approved === true;
     if (approved && !invPaid(r) && r.paid !== true && appr && (Date.parse(today) - Date.parse(appr)) / 864e5 > 21) out.push(flag('high', 'ap', 'approved_unpaid', clip(r.sub || r.vendor || 'Sub', 40) + ' bill ' + (s(r.invNum) ? '#' + clip(r.invNum, 20) + ' ' : '') + '(' + usd(amt) + ') was approved ' + appr + ' and is still not paid — it has not gone out on a check run / bank file.', W0(r, 'bill'), { label: 'Open the sub check run', act: 'view', view: 'payroll', id: s(r.id) }, s(r.id)));
     if (amt > 0 && (pays > amt + 1 || (refs.length > 1 && refs.length !== refs.filter(function(x, i){ return refs.indexOf(x) === i; }).length) || (refs.length > 1 && pays >= amt * 2 - 1))) out.push(flag('high', 'ap', 'paid_twice', clip(r.sub || r.vendor || 'Sub', 40) + ' bill ' + (s(r.invNum) ? '#' + clip(r.invNum, 20) + ' ' : '') + 'looks paid more than once: ' + usd(pays) + ' paid on a ' + usd(amt) + ' bill.', W0(r, 'bill'), { label: 'Open sub approvals', act: 'view', view: 'approvals', id: s(r.id) }, s(r.id)));
+  });
+  /* patch MONEYFLOW: a payment that is in the CRM's payment list but not on its invoice (the invoice, the portal and A/R still ask for it) */
+  D.invs.filter(function(r){ return isCustomerInvoice(r) && !isDeadInv(r) && !invPaid(r) && D.ledger[s(r.id)]; }).forEach(function(r){
+    var y = withLedger(r, D.ledger[s(r.id)]), miss = money(invGot(y) - invGot(r)); if (!(miss > 0.99)) return;
+    out.push(flag('high', 'ar', 'ledger_off', 'Invoice ' + invNumber(r) + ': ' + usd(miss) + ' in payments was recorded but is not on the invoice — it still says ' + usd(invBalance(r)) + ' is owed, it should be ' + usd(invBalance(y)) + '.', W0(r, 'invoice'), { label: 'Put it on the invoice', act: 'applyLedger', id: s(r.id), pid: pidOf(r) }, s(r.id)));
+  });
+  /* patch MONEYFLOW: a customer invoice on no job · paid more than its total · lines that do not add up */
+  D.invs.filter(function(r){ return isCustomerInvoice(r) && !isDeadInv(r); }).forEach(function(r){
+    var amt = invAmount(r), over = overpaidBy(r), W1 = W0(r, 'invoice');
+    if (!pidOf(r) && amt > 0 && !D.projects.some(function(p){ return invOfJob(r, p); })) out.push(flag('med', 'ar', 'inv_no_job', 'Invoice ' + invNumber(r) + ' (' + usd(amt) + (s(r.client || r.customer) ? ', ' + clip(r.client || r.customer, 40) : '') + ') is on no job, so no job’s money, P&L or portal shows it.', W1, { label: 'Open invoices', act: 'view', view: 'invoices', id: s(r.id) }, s(r.id)));
+    if (over > 0.99) out.push(flag('high', 'ar', 'overpaid', 'Invoice ' + invNumber(r) + ': ' + usd(invGot(r)) + ' was received on a ' + usd(amt) + ' invoice — ' + usd(over) + ' too much. Put it on another invoice of the same customer, or give it back.', W1, { label: 'Open the invoice', act: 'invoicePdf', id: s(r.id), pid: pidOf(r) }, s(r.id)));
+    var ls = arr(r.lines).concat(arr(r.lines).length ? [] : arr(r.items)), lv = ls.map(function(l){ return l.amt != null ? l.amt : (l.amount != null ? l.amount : l.total); });
+    if (amt > 0 && ls.length && lv.every(function(v){ return v != null && v !== '' && isFinite(parseFloat(String(v).replace(/[$,\s]/g, ''))); })) {
+      var sm = money(lv.reduce(function(t, v){ return t + num(v); }, 0)), adj = money(num(r.tax) + num(r.salesTax) - num(r.discount) - num(r.retainage) - num(r.depositCredit));
+      if (sm > 0 && Math.abs(sm - amt) > 1 && Math.abs(sm + adj - amt) > 1) out.push(flag('med', 'ar', 'lines_sum', 'Invoice ' + invNumber(r) + ' is ' + usd(amt) + ', but its lines add up to ' + usd(sm) + '.', W1, { label: 'Open the invoice', act: 'invoicePdf', id: s(r.id), pid: pidOf(r) }, s(r.id)));
+    }
   });
   /* A/R: each open invoice's balance vs its amount less its payments; the aging buckets vs the open total */
   var openTot = 0, buckets = [0, 0, 0, 0];
