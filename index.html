@@ -179066,7 +179066,19 @@ function rerender(){ try { var m = me(); if (m && typeof W._gcSetMeUser === 'fun
 /* ── a PM's own claims (patch BB2) ── */
 function vasClaimsPerson(){ var p = viewAs() && vasPerson(); if (!p && viewAs() === 'Assistant PM') p = arr(W._crm && W._crm.users).filter(function(u){ return u && u.active !== false && s(u.role) === 'Project Manager'; })[0] || null; return p; }   /* patch VAS4 */
 function samePM(p){ var m = vasClaimsPerson() || me() || {};   /* patch VAS */ try { if (typeof W._gcSamePM === 'function') return !!W._gcSamePM(p.pm, m, p); } catch (e) {} return !!p && low(p.pm) === low(m.name); }
+/* patch INSOWN: the senior sees every claim; the others their own, and what nobody has */
+function insSenior(){
+  var m = vasPerson() || me() || {}, st = null; if (/^senior_insurance_pm$/.test(s(m.position)) || /senior/i.test(s(m.role))) return true;
+  try { if (!viewAs()) st = W._gcPos && W._gcPos.state(); if (st && st.preset === 'senior_insurance_pm') return true; } catch (e) {}
+  try { var h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); return !!h && ((!!low(h.email) && low(h.email) === low(m.email)) || (!low(h.email) && !!low(h.name) && low(h.name) === low(m.name))); } catch (e) { return false; }
+}
+var INSS = { at: 0, v: false };
+function insAll(){ if (Date.now() - INSS.at > 3000) INSS = { at: Date.now(), v: insSenior() }; return INSS.v; }
 W._gcInsVisible = function(c, p){
+  if (effRole() === 'Insurance' && !(viewAs() && !vasPerson())) {
+    if (insAll()) return true; var own = low((vasPerson() || {}).name || myName()), jobs = p ? [p.pm, p.apm, p.insurancePm].map(low).filter(Boolean) : [];
+    return low(c.pm) === own || low(c.owner) === own || jobs.indexOf(own) >= 0 || (!!p && samePM(p)) || (!low(c.pm) && !jobs.length);
+  }
   if (effRole() !== 'Project Manager') return true;
   return (!!p && samePM(p)) || (!!s(c.pm) && low(c.pm) === low((vasClaimsPerson() || {}).name || myName()));   /* patch VAS4 */
 };
