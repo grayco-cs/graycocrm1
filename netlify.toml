@@ -1301,7 +1301,7 @@
   force = true
 
 # Referral program (patch REF, netlify/functions/_lib/referral.js): every hour at :37 — a referral whose job took its
-# first payment gets $100–$500 of GrayCo credit PROPOSED on the approvals list for the member (credits stack and never
+# first payment gets $100–$1,000 of GrayCo credit PROPOSED on the approvals list for the member (credits stack and never
 # expire). Nothing is added or sent until an admin approves it.
 # patch OFFICEFIX: the schedule is on referral-scheduled.js — referral.js answers the CRM (a scheduled function cannot
 # be called by its URL in production).
