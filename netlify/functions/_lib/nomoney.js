@@ -32,21 +32,23 @@ function noMoney(who, data){
 /* PM / APM: every job takes their posts */
 function postAll(r){ r = s(r); if (!r || adminish(r)) return false; return isApm(r) || (/project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(r) && !isSuper(r)); }
 
-const MONEY_G = /-?\$\s?-?[\d,]+(?:\.\d+)?\s?(?:[kKmM]\b)?/g;
+const MONEY_G = /-?[$€£]\s?-?[\d,]+(?:\.\d+)?\s?(?:[kKmM]\b)?/g;
 /* patch CARRIERMAIL: amounts without a dollar sign too ("18,450", "18450.22", "18.4k", "USD 900", "we paid 900"). Dates, times, phone numbers, sizes and
    counts with a unit, claim / PO / permit / invoice numbers stay readable. In doubt an amount word right before the number decides. */
-const NUM_G = /(\b(?:usd|us)\s?)?(?<![\w.,#\/])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?)(\s?(?:k|million|thousand|grand)\b)?(\s?(?:dollars?|usd|bucks)\b)?(?!\w)/gi;
-const UNIT = /^\s?-?(?:%|percent|°|['"′″’”]|[x×]\s?\d|(?:s\.?\s?f|l\.?\s?f|s\.?\s?y|sq|squares?|square|linear|lineal|ft|foot|feet|inch(?:es)?|yds?|yards?|c[yf]|cu|cubic|gals?|gallons?|lbs?|pounds?|tons?|btus?|cfm|psi|amps?|volts?|watts?|kw|gpp|rpm|mph|mi|miles?|h(?:ou)?rs?|days?|min(?:ute)?s?|weeks?|months?|years?|people|sheets?|pcs|pieces?|box(?:es)?|bundles?|rolls?|tiles?|bricks?|blocks?|screws?|nails?|windows?|doors?|rooms?|mm|cm)\b)/i;
-const ID_ANY = /\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial)\s*(?:#|no\.?|numbers?|num\.?|nr\.?)\s*:?\s*(?:is\s+)?$/i;
-const ID_LOOSE = /(?:\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|job|lot|unit|suite|ste|apt|room|gate|code|zip|invoice|estimate|check|order|ref|id|no\.?|number)|#)\s*:?\s*(?:is\s+)?$/i;
-const PAY = 'paid|pays?|owe[ds]?|costs?|priced?|deductible|balance|deposit|amount|payment|budget|charge[ds]?|billed|worth|rcv|acv|holdback|hold back', PAY_NEXT = new RegExp('\\b(?:' + PAY + ')\\s*:?\\s*(?:(?:is|was|of|for|about|only|us|you|them|him|her|the|a|an|be|will|now|just)\\s+){0,3}$', 'i'),
+const NUM_G = /(\b(?:usd|us)\s?)?(?<![\w.,#\/])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?)(\s?(?:k|million|thousand|grand)\b)?(\s?(?:(?:dollars?|usd|bucks)\b|\$(?!\s?\d)))?(?!\w)/gi;
+const UNIT = /^\s?-?(?:%|percent|°|['"′″’”]|[x×]\s?\d|(?:s\.?\s?f|l\.?\s?f|s\.?\s?y|sq|squares?|square|linear|lineal|ft|foot|feet|inch(?:es)?|yds?|yards?|c[yf]|cu|cubic|gals?|gallons?|lbs?|pounds?|tons?|btus?|cfm|psi|amps?|volts?|watts?|kw|gpp|rpm|mph|mi|miles?|h(?:ou)?rs?|days?|min(?:ute)?s?|weeks?|months?|years?|people|sheets?|pcs|pieces?|box(?:es)?|bundles?|rolls?|tiles?|bricks?|blocks?|screws?|nails?|windows?|doors?|rooms?|steps?|stairs?|lumens?|mm|cm)\b)/i;
+const ID_ANY = /\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|id)\s*(?:#|no\.?|numbers?|num\.?|nr\.?)\s*:?\s*(?:is\s+)?$/i;
+const ID_ID = /\bid\s*:?\s*$/i, ADDRESS = /^\s+(?:[NSEW]\.?\s+)?(?:[A-Z][\w.'-]{0,20}\s+){1,3}(?:St|Ave|Rd|Dr|Ln|Blvd|Ct|Cir|Cv|Cove|Pl|Way|Hwy|Pkwy|Street|Avenue|Road|Drive|Lane|Boulevard|Court|Circle|Place|Highway|Parkway)\b/;
+const ID_LOOSE = /(?:\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|job|lot|unit|suite|ste|apt|room|gate|code|zip|invoice|estimate|check|order|ref|slip|id|no\.?|number)|#)\s*:?\s*(?:is\s+)?$/i;
+const PAY = 'quotes?|quoted|bids?|contracts?|zelle[ds]?|venmo(?:ed)?|cash(?:app)?|paid|pays?|owe[ds]?|costs?|priced?|deductible|balance|deposit|amount|payment|budget|charge[ds]?|billed|worth|rcv|acv|holdback|hold back', PAY_NEXT = new RegExp('\\b(?:' + PAY + ')\\s*:?\\s*(?:(?:is|was|of|for|about|only|us|you|them|him|her|the|a|an|be|will|now|just)\\s+){0,3}$', 'i'),
   PAY_NEAR = new RegExp('\\b(?:' + PAY + '|totals?|supplements?|approved?s?|depreciation|settle\\w*|profit|margin|(?:invoice|check|estimate) (?:for|of|is))\\b[^.;\\n\\d]{0,25}$', 'i'), YEAR = /\b(?:in|since|by|until|from|jan\w*|feb\w*|mar\w*|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\.?\s$/i;
 function amount(all, pre, n, big, post, off, str){
   const after = str.slice(off + all.length, off + all.length + 14), before = str.slice(Math.max(0, off - 60), off), comma = n.indexOf(',') > 0;
-  if (pre || post) return true; if (UNIT.test((big || '') + after)) return false; if (ID_ANY.test(before)) return false; if (big) return true;
+  if (pre || post) return true; if (UNIT.test((big || '') + after)) return false; if (ID_ANY.test(before) || ID_ID.test(before)) return false; if (big) return true;
   if (comma) return true;
-  if (/^[\/\-:]\d/.test(after) || /[\w)]-$|\d:$|\)\s?$/.test(before)) return false;   /* a date, a time, a phone number, a part of a longer number */
-  if (/^\d{3,}\.\d{2}$/.test(n)) return true; if (ID_LOOSE.test(before) || n.length >= 9 || (/^(19|20)\d\d$/.test(n) && YEAR.test(before))) return false;
+  if (ADDRESS.test(str.slice(off + all.length, off + all.length + 70))) return false;
+  if ((/^[\/\-:]\d/.test(after) && !(after[0] === '/' && n.length > 4)) || /[\w)]-$|\d:$|\)\s?$/.test(before)) return false;   /* a date, a time, a phone number, a part of a longer number */
+  if (/^\d{3,}\.\d{2}$/.test(n) || /^\s?(?:(?:by|via|through|in)\s(?:zelle|cash|venmo|check)\b|(?:to|and|-)\s?[\d,.]+\s?(?:dollars|usd|bucks)\b)/i.test(str.slice(off + all.length, off + all.length + 30))) return true; if (ID_LOOSE.test(before) || n.length >= 9 || (/^(19|20)\d\d$/.test(n) && YEAR.test(before))) return false;
   const v = parseFloat(n); return (v >= 10 && PAY_NEXT.test(before)) || (v >= 100 && PAY_NEAR.test(before));
 }
 function scrub(t){ return s(t).replace(MONEY_G, '—').replace(NUM_G, function(all, pre, n, big, post, off, str){ return amount(all, pre, n, big, post, off, str) ? '—' : all; }); }
