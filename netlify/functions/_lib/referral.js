@@ -448,6 +448,15 @@ async function onApproved(item, nowStr){
     let pt = null; try { pt = await paidPartner(mem, true); } catch (e) { return { ok: false, error: 'Could not check the referral partners just now — nothing was added. Try again in a minute.' }; }
     if (pt) return { ok: false, error: mem.name + ' is ' + PARTNER_WHY + '. No credit was added — reject this card and pay the fee in Marketing → 🤝 Referral partners.' };
   }
+  if (m.referralId) {   /* patch REFACTIVE: the contract undone or the job gone while the card waited = no credit, and it says why */
+    const pid = s(m.pid) || s(((await referrals()).find(function(r){ return r.id === m.referralId; }) || {}).pid);
+    if (pid) {
+      let data = null; try { data = await core().crmData(true); } catch (e) {} if (!data || !arr(data.projects).length) return { ok: false, error: 'Could not check the job just now — nothing was added. Try again in a minute.' };
+      const p = projOf(data).find(function(x){ return s(x.id) === pid; }), nm = s(p && p.name) || 'That job', x = stOf(p);
+      const no = !p ? 'The job was deleted.' : /cancel|lost|dead|declined/.test(x) ? nm + ' is ' + (/lost/.test(x) ? 'lost' : 'cancelled') + ' now.' : !signedOf(p).signed ? 'The contract on ' + nm + ' is not signed (or was undone).' : '';
+      if (no) return { ok: false, error: no + ' Nothing was added. Reject this card, or approve it again when that is put right.' };
+    }
+  }
   const amount = clamp(m.amount);
   const e = await earn({ memberId: mem.id, memberName: mem.name, amount, by: by, note: m.manual ? (s(m.note) || 'Added by hand') : 'Referral: ' + s(m.referredName), referralId: m.referralId, referredName: m.referredName, approvalId: item.id, pid: m.referralId ? s(m.pid) : '' });
   if (e.already && m.referralId && e.entry.approvalId !== item.id) return { ok: false, error: 'This referral already has its credit (' + money(e.entry.amount) + ' for ' + s(e.entry.memberName || mem.name) + ', ' + day(e.entry.at) + '). Nothing was added.' };   /* patch REFAUTO */
@@ -642,7 +651,7 @@ async function restep(ledgerId, by){
     const last = list.filter(function(y){ return s(y.changes) === e0.id; }).slice(-1)[0]; want = cents(to - worth(list, e0));
     if (gone || !want || (last && num(last.to) === to)) { want = 0; return undefined; }   /* already changed to this step (two taps) */
     diff = want < 0 ? -Math.min(-want, Math.max(0, bal)) : want; bal = cents(bal + diff);
-    return list.concat([{ id: 'RL_' + hex(6), memberId: e0.memberId, memberName: s(e0.memberName), type: 'adjust', amount: diff, at: nowIso(), by: clip(by, 80), note: 'the size of the referred job changed', changes: e0.id, to: to, referralId: s(e0.referralId), referredName: s(e0.referredName), pid: s(e0.pid) }]);
+    return list.concat([{ id: 'RL_' + hex(6), memberId: e0.memberId, memberName: s(e0.memberName), type: 'adjust', amount: diff, at: nowIso(), by: clip(by, 80), note: 'corrected by the GrayCo office' /* the member reads this: nothing about somebody else's job */, changes: e0.id, to: to, referralId: s(e0.referralId), referredName: s(e0.referredName), pid: s(e0.pid) }]);
   });
   if (gone) return { ok: false, error: 'That credit was already taken back.' };
   if (s(e0.referralId)) await patchReferral(e0.referralId, function(z){ z.contract = c; z.credit = to; });
