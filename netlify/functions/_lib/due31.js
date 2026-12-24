@@ -51,6 +51,7 @@ async function run(opts){
     if (w && w.ok) rep.closed = done.length; }
   for (const r of invs) {
     const o = open(C, data, r, today); if (!o) continue;
+    if (require('./wassent.js').noRemind(r, cur.list)) { rep.byHand = (rep.byHand || 0) + 1; continue; }   /* patch WASSENT */
     if (await require('./invhold.js').held(data, r, now)) { rep.notApproved = (rep.notApproved || 0) + 1; continue; }   /* patch ACCTANS */
     if (await require('./invhold.js').payWait(r)) { rep.payWaiting = (rep.payWaiting || 0) + 1; continue; }   /* patch PAYJOIN */
     const id = PRE + s(r.id), card = cards[id], number = C.invNumber(r), client = s(o.p.client || o.p.customer || o.p.clientName);

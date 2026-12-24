@@ -95,13 +95,15 @@ async function run(opts){
     if (await require('./invhold.js').held(data, r, now)) { rep.notApproved = (rep.notApproved || 0) + 1; continue; }   /* patch ACCTANS: nobody approved this invoice yet — no reminder */
     if (await require('./invhold.js').payWait(r)) { rep.payWaiting = (rep.payWaiting || 0) + 1; continue; }   /* patch PAYJOIN: a recorded payment waits on Data check */
     const number = C.invNumber(r), amt = C.invAmount(r), pm = C.pmOf(data, p), client = s(p.client || p.customer || p.clientName);
+    const byHand = require('./wassent.js').noRemind(r, cur.list);   /* patch WASSENT */
     /* 45 days: the PM calls (once per invoice) */
     if (days >= CALL_DAYS) {
       const made = await A.todo('arcall_' + invId, '📞 Call ' + (client || 'the customer') + ' about invoice #' + number + ' — ' + days + ' days past due, ' + usd(bal) + ' open',
         { email: pm && pm.email, name: pm && pm.name, pid: p.id, due: today, by: 'CRM (past-due invoices)',
-          note: (p.name ? s(p.name) + ' · ' : '') + (days >= stages[stages.length - 1] ? 'Reminders went out at ' + stages.slice(0, -1).join(', ') + ' and ' + stages[stages.length - 1] + ' days. ' : 'Reminders go out at ' + stages.join(' / ') + ' days. ') + 'A call usually settles it.' });
+          note: (p.name ? s(p.name) + ' · ' : '') + (byHand ? 'No reminder went out by itself: it was put back as sent on Data check. ' : days >= stages[stages.length - 1] ? 'Reminders went out at ' + stages.slice(0, -1).join(', ') + ' and ' + stages[stages.length - 1] + ' days. ' : 'Reminders go out at ' + stages.join(' / ') + ' days. ') + 'A call usually settles it.' });
       if (made) rep.calls++;
     }
+    if (byHand) { rep.byHand = (rep.byHand || 0) + 1; continue; }
     /* patch GOLIVE2: an invoice made (or dated) before the go-live cutoff is never reminded by e-mail — the PM's call To-Do above stays */
     const srcAt = GL().earliest(r.createdAt, r.created, r.savedAt, r.date || r.invoiceDate || r.invDate);
     if (GL().isOld(srcAt, now)) { rep.beforeGoLive = (rep.beforeGoLive || 0) + 1; continue; }

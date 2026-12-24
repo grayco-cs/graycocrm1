@@ -2158,6 +2158,7 @@ async function queueInvoiceMail(invId, who, opts){
   const ij = invoiceAndJob(data, invId);
   if (!ij) return { status: 404, out: { ok: false, retry: true, error: 'The invoice (or its job) is not in the cloud yet.' } };
   const r = ij.r, p = ij.p;
+  if (r.wasSent) return { status: 200, out: { ok: true, queued: false, already: true, error: 'It was sent before.' } };   /* patch WASSENT: no second e-mail for it */
   if (!jaAllows(data, p, 'invoiceEmail')) return { status: 200, out: { ok: true, off: 'invoiceEmail', queued: false, error: 'Invoice e-mails are turned off for this job (⚙ Automations).' } };   /* patch JA */
   /* patch CARDSRC (owner 12/14): a change order's invoice is a draft until the CO work is done — no e-mail card; a card made before
      this rule gets the "CO work not done yet" snapshot (it leaves the send queue; nothing is deleted) */
@@ -3837,7 +3838,7 @@ async function runReminders(opts){
   const data = await crmData(true);
   const rows = await mailRows();
   if (!rows) return { ok: false, error: 'Run docs/portal-setup.sql first (gc_portal_mail is missing).' };
-  const report = { sent: 0, reminded: 0, todos: 0, skipped: 0, paused: 0, details: [] };
+  const report = { sent: 0, reminded: 0, todos: 0, skipped: 0, paused: 0, details: [] }; let wsCards = null;
   const projects = arr(data.projects).filter(function(p){ return !opts.projectId || s(p.id) === s(opts.projectId); });
   const invs = listOf(data, ['invs', 'invoices']);
   try { await GL().loadCutoff(); } catch (e) {}
@@ -3854,6 +3855,7 @@ async function runReminders(opts){
       const prev = rows[invId] || null;
       if ((prev && /approved without sending/.test(s(prev.last_result))) || (inv.apprNoSend && typeof inv.apprNoSend === 'object')) { report.skipped++; continue; }   /* APPRNOSEND: approved without sending — no e-mail, no reminders, ever */
       const first = !prev || !prev.first_sent_at;
+      if (inv.wasSent) { if (!wsCards) { const wl = await kvListRead(AQ_KEY); wsCards = wl ? wl.list : []; } if (first || require('./_lib/wassent.js').noRemind(inv, wsCards)) { report.skipped++; continue; } }   /* patch WASSENT: the customer had it before; no reminder by itself until a person sent one */
       if (!first && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < REMIND_EVERY) { report.skipped++; continue; }
       if (first && prev && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < DAY) { report.skipped++; continue; }   /* a try today already */
       if (require('./_lib/invhold.js').workWait(data, inv, now.getTime())) { report.skipped++; continue; }   /* patch COLOCK2: also the first e-mail */
@@ -4563,7 +4565,7 @@ exports.handler = async function (event) {
   const action = s(body.action || 'view');
 
   /* STAFF */
-  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs', 'share-notice', 'design-state'].indexOf(action) >= 0) {   /* patch DOCSHARE: share-notice */
+  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs', 'share-notice', 'design-state', 'wassent'].indexOf(action) >= 0) {   /* patch DOCSHARE: share-notice */
     const who = await gcStaffAuth(event);
     if (!who.ok && who.statusCode === 403 && !svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (without it the staff list cannot be read).' });
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
@@ -4628,6 +4630,10 @@ exports.handler = async function (event) {
     if (action === 'subshare') {   /* patch SUBCONTACT: the job page's "Share contact with customer" (op get | set) */
       try { const a = await subcLib().staff(exports._core, body, who); return reply(a.status, headers, a.out); }
       catch (e) { return reply(500, headers, { ok: false, error: 'The trade contacts hit a problem: ' + clip(e && e.message || e, 120) }); }
+    }
+    if (action === 'wassent') {   /* patch WASSENT: Data check's "draft, but it looks like it was sent before" (reads only) */
+      try { const a = await require('./_lib/wassent.js').staff(exports._core, body, who); return reply(a.status, headers, a.out); }
+      catch (e) { return reply(500, headers, { ok: false, error: 'The check hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'approval') {
       try { const a = await approvalAction(body, who); await apprAfter(body, a); return reply(a.status, headers, a.out); }
