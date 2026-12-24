@@ -216,7 +216,7 @@ async function queue(o){
     if (!w && !o.noReply) w = st.wait[pid] = { pid, since: at, base: new Date(base).toISOString(), step: 0, noAssign, noPm: known && !lead.length, msgs: [], cust: s(o.customer), job: s(o.job), po };   /* PORTALREPLY: a page with no message thread has no clock (its To-Do stays) */
     if (w) {
       if (!w.msgs.some(x => x.id === mk)) { w.msgs = w.msgs.concat([msg]).slice(-8); w.n = (+w.n || 0) + 1; }
-      w.cust = s(o.customer) || w.cust; w.job = s(o.job) || w.job; if (lead.length) w.pm = lead; if (o.jobPid) w.jobPid = s(o.jobPid);
+      w.cust = s(o.customer) || w.cust; w.job = s(o.job) || w.job; if (lead.length) { w.pm = lead; delete w.noRemind; } if (o.jobPid) w.jobPid = s(o.jobPid);
     }
     want.forEach(x => {
       const sk = x.email + '|' + pid + '|' + mk;
@@ -238,7 +238,7 @@ async function awake(email, t){
   return t;
 }
 function baseOf(w){ return Date.parse(s(w.base) || s(w.since)); }
-function remindStep(w, t){ if (!arr(w.pm).length) return ''; return !w.pm24At && t >= baseOf(w) + STEP_MS ? '24' : !w.pm3At && !w.pm24At && t >= baseOf(w) + REMIND_MS ? '3' : ''; }
+function remindStep(w, t){ if (!arr(w.pm).length || w.noRemind) return ''; return !w.pm24At && t >= baseOf(w) + STEP_MS ? '24' : !w.pm3At && !w.pm24At && t >= baseOf(w) + REMIND_MS ? '3' : ''; }
 function whenC(ms){ return new Date(ms).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }); }
 /* the PM's reminders: 3 hours, then 24 hours, each at most once per thread; by text, or by phone push when he has no text on, never both.
    In his quiet time nothing is marked: the run after 7 AM sends one (both due → one). */
@@ -248,8 +248,12 @@ async function remind(out, waits, t){
   let quiet = () => false; try { quiet = await _D.quietFn(); } catch (e) {}
   let texts = true; try { texts = await _D.autoOn(); } catch (e) {}
   let opt = {}; try { opt = (await _D.optouts()) || {}; } catch (e) {}
+  let ppl = {}; try { ppl = await _D.people(); } catch (e) {}
   for (const w0 of due) {
-    const who = arr(w0.pm).filter(x => { try { return !quiet(x.email, t); } catch (e) { return true; } }); if (!who.length) continue;
+    /* owner 12/24: an Insurance PM gets no 3 h / 24 h reminder; it is one line in his 7 AM list in the app. What he gets at once, and the office's 24 h step, stay */
+    const pms = arr(w0.pm).filter(x => !require('./inspos.js').isInsurance(x.email, ppl));
+    if (!pms.length) { await _D.kvCas(v => { const st = loadState(v), x = st.wait[w0.pid]; if (!x || x.since !== w0.since || x.noRemind) return undefined; x.noRemind = 'insurance'; return st; }); continue; }
+    const who = pms.filter(x => { try { return !quiet(x.email, t); } catch (e) { return true; } }); if (!who.length) continue;
     if (await _D.answeredSince(w0.pid, w0.since)) { await answered(w0.pid, 'answered'); out.answered.push(w0.pid); continue; }
     let w = null, step = '';
     await _D.kvCas(v => { const st = loadState(v), x = st.wait[w0.pid]; w = null; step = ''; if (!x || x.since !== w0.since) return undefined; step = remindStep(x, t); if (!step) return undefined;

@@ -159,4 +159,11 @@ clear(); await cmsg('Still there?'); W.TABLES.gc_portal_msg = rows(); await requ
 ok(reminders().length === 1, 'a weather note by itself → he is still reminded', reminders());
 ok(/auto: true/.test(src('_lib/schedreview.js')), 'the weather notes are marked automatic');
 ok(!/setInterval|setTimeout/.test(src('_lib/portaltext.js') + src('_lib/portalsaid.js')) && !/\b(alert|confirm|prompt)\(/.test(src('_lib/portaltext.js')), 'no timers of its own');
+console.log('10. an Insurance PM: no reminder after 3 and 24 hours (owner 12/24), at once and the office step stay');
+{ const e0 = JSON.stringify(W.get('users')), pmU = JSON.parse(e0).find(u => /project manager/i.test(String(u.role)) && String(u.phone || '').replace(/\D/g, '').slice(-10) === PM) || {}, set = (role, staff) => { const l = JSON.parse(e0); l.forEach(u => { if (u.email === pmU.email) u.role = role; }); W.put('users', l); W.resetCaches(); SA._D.people = async () => ({ users: l, staff }); };
+  ok(!!pmU.email, 'the made-up PM is there');
+  for (const [n, role, staff, want] of [['by his role', 'Insurance', [], 0], ['the senior position, whatever the list says', 'Project Manager', [{ email: pmU.email, active: true, position_id: 'senior_insurance_pm' }], 0], ['by position', 'Project Manager', [{ email: pmU.email, active: true, position_id: 'insurance_pm' }], 0], ['a normal PM position on the same day', 'Project Manager', [{ email: pmU.email, active: true, position_id: 'pm' }], 2]]) {
+    clear(); set(role, staff); await cmsg('Is the adjuster coming today?'); await run(TEN + 3 * H - MIN); const once = to(PM).length; pushes.length = 0; sent.length = 0; await run(TEN + 25 * H, 5 * MIN);
+    ok(reminders().length === want && (want || !to(PM).length && !pmPush().length) && todos.length === 1 && once === 1, n + ': ' + want + ' reminders, the first one and the office step as before', { rem: reminders().length, once, todos: todos.length, sent: sent.length }); }
+  W.put('users', JSON.parse(e0)); W.resetCaches(); }
 console.log('\nPORTALREPLY_fn: ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

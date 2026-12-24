@@ -14,7 +14,7 @@ once("""docs: docsTab, checklist: checklistTab, sync: syncTab }[A.S.tab] || over
 """, """docs: docsTab, checklist: checklistTab, sync: syncTab }[A.S.tab] || overviewTab);
     var page = body(c, m, p), cst = window._gcClaimSteps ? window._gcClaimSteps.wrap(A, c, tabs, page, steps) : '';   /* patch CLAIMSTEPS */
 """, 'claimView')
-once("""        slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">""", """        (cst ? '' : slaChips(c)) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">""", 'the due chips')
+once("""        slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span>""", """        (cst ? '' : slaChips(c)) + '<span class="gcbb-sp" style="flex:1"></span>""", 'the due chips')
 once("""      steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(""", """      (cst || steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(""", 'the tabs')
 once("""+ t[1] + '</button>'; }).join('') + '</div>' +
       body(c, m, p) + '</div>';""", """+ t[1] + '</button>'; }).join('') + '</div>' +
