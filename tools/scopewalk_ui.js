@@ -62,7 +62,7 @@ function startClip(kind){
   rec.ondataavailable = function(ev){
     var now = (Date.now() - new Date(w.startedAt).getTime()) / 1000; if (!ev.data || !ev.data.size) return;
     var asleep = now - c.end > 9 && i > 0;   /* the phone slept in between: what was heard ends where the last piece ended */
-    if (!asleep) c.end = now; c.bytes += ev.data.size; if (X) X.last[kind] = Date.now(); var nr = i++;
+    if (!asleep) c.end = now; c.bytes += ev.data.size; if (X) { X.last[kind] = Date.now(); if (kind === 'video' && X.recs.video === rec) X.slow = false; } var nr = i++;
     ev.data.arrayBuffer().then(function(b){ return tx('pieces', 'readwrite', function(o){ return o.put({ k: pieceKey(w, c.n) + '|' + ('00000' + nr).slice(-6), c: pieceKey(w, c.n), i: nr, b: b }); }); }).then(function(){ return keep(w); }).catch(function(e){ if (X && X.w === w) { X.full = true; X.fullWhy = s(e && e.message); paintBar(); } });
     if (X && X.w === w && X.live && X.recs[kind] === rec && (asleep || now - c.start >= ph().pieces)) { try { startClip(kind); } catch (e) { return halt('the recorder stopped'); } try { rec.stop(); } catch (e) {} }
   };
@@ -83,8 +83,10 @@ function resume(){ X.busy = true; paint(); return mic().then(function(st){ X.aud
 function camOn(){ stopTracks(X.video); return cam().then(function(st){ if (!X) return stopTracks(st); X.video = st; showCam(); }, function(){ if (X) X.video = null; }); }
 function camOff(){ return stopRec('video').then(function(){ if (X) { stopTracks(X.video); X.video = null; } }); }
 function onVis(){ if (!X || X.screen !== 'walk' || D.visibilityState !== 'visible') return; if (X.live) { awake(); later(function(){ if (!X || !X.live) return; var t = X.audio && X.audio.getAudioTracks()[0]; if (!t || t.readyState !== 'live' || t.muted || Date.now() - X.last.audio > 9000) halt('the screen was locked or another app was open'); else if (!X.pocket && (!X.video || X.video.getVideoTracks()[0].readyState !== 'live')) camOn().then(function(){ if (X && X.live && X.w.mode === 'video' && X.video && !X.recs.video) startClip('video'); }); }, 1200); } }
-function tick(){ if (!X || !root) return; var c = root.querySelector('[data-clock]'); if (c) c.textContent = C.clock(sec()); if (X.screen !== 'walk') return; if (X.live && Date.now() - X.last.audio > 12000) halt('the microphone went quiet'); else if (X.live && X.recs.video && Date.now() - X.last.video > 12000) { X.noVideo = true; stopRec('video'); paint(); }   /* nothing filmed for 12 seconds: said, never silent */ }
+function tick(){ if (!X || !root) return; var c = root.querySelector('[data-clock]'); if (c) c.textContent = C.clock(sec()); if (X.screen !== 'walk') return; if (X.live && Date.now() - X.last.audio > 12000) halt('the microphone went quiet'); else if (X.live && X.recs.video && Date.now() - X.last.video > 12000) filmAgain(); /* nothing filmed for 12 seconds */ }
 
+/* a slow phone hands the video over late: what it has is kept and it films on by itself; silent a second time: said */
+function filmAgain(){ var x = X, again = !x.slow; x.slow = true; return stopRec('video').then(function(){ if (X !== x || !x.live || x.recs.video || x.w.mode !== 'video' || x.pocket) return; if (again && x.video) try { startClip('video'); return; } catch (e) {} x.noVideo = true; x.slow = false; paint(); }); }
 function start(job, mode){
   var w = newWalk(job, mode); X = { w: w, screen: 'walk', live: false, recs: {}, last: { audio: Date.now(), video: Date.now() }, big: get('big', false), room: '', busy: true }; put(mine('mode'), mode); paint();
   try { var A = W.AudioContext || W.webkitAudioContext; X.ac = new A(); } catch (e) {}
@@ -96,7 +98,7 @@ function quietOff(w, at){ arr(w.quiet).forEach(function(q){ if (q.end == null) q
 function turn(v){
   var w = X.w, was = X.screen === 'one' ? 'photo' : w.mode; if (v === was || X.busy || X.pocket || (X.screen === 'walk' && !X.live)) return Promise.resolve(); X.busy = true;
   if (v === 'photo') { X.live = false; quietOn(w, sec()); return Promise.all([stopRec('audio'), stopRec('video')]).then(function(){ stopTracks(X.audio); X.audio = null; w.mode = 'photo'; X.job = X.job || H.job(w.jobId); X.screen = 'one'; X.one = null; X.busy = false; keep(w); paint(); return camOn(); }); }
-  X.noVideo = false; if (was !== 'photo') { w.mode = v; return (v === 'voice' ? stopRec('video') : Promise.resolve()).then(camOn).then(function(){ X.busy = false; if (X.live && v === 'video' && X.video && !X.recs.video) try { startClip('video'); } catch (e) {} keep(w); paint(); }); }
+  X.noVideo = X.slow = false; if (was !== 'photo') { w.mode = v; return (v === 'voice' ? stopRec('video') : Promise.resolve()).then(camOn).then(function(){ X.busy = false; if (X.live && v === 'video' && X.video && !X.recs.video) try { startClip('video'); } catch (e) {} keep(w); paint(); }); }
   if (!w.walked) quietOn(w, 0); return mic().then(function(st){ X.audio = st; w.mode = v; w.state = 'rec'; X.screen = 'walk'; X.last = { audio: Date.now(), video: Date.now() }; paint(); return camOn(); }).then(function(){ quietOff(w, sec()); X.busy = false; goLive(); }, function(){ X.busy = false; H.say('The phone did not allow the microphone.'); paint(); });
 }
 function ways(){ var m = X.screen === 'one' ? 'photo' : X.w.mode; return '<div class="ways" role="group" aria-label="What this phone records">' + [['photo', 'Just photos'], ['voice', 'Voice'], ['video', 'Video']].map(function(k){ return '<button data-a="turn" data-v="' + k[0] + '" class="' + (m === k[0] ? 'on' : '') + '" aria-pressed="' + (m === k[0]) + '">' + k[1] + '</button>'; }).join('') + '</div>'; }

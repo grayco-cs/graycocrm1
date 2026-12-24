@@ -33,5 +33,12 @@ const fresh=async()=>{st.walks.clear();st.pieces.clear();boot();await flush();aw
  /* another tab changed the walk after this one read it */
  const id=[...st.walks.keys()][0],o=st.walks.get(id);st.walks.set(id,Object.assign(structuredClone(o),{name:'Changed in tab two',ch:(o.ch||0)+5000}));
  await SW().kept();await flush();await SW().up();await go(3);t('two tabs: the older one does not write over the newer walk',st.walks.get(id).name==='Changed in tab two',st.walks.get(id).name);
+ /* the video: late once is filmed on, silent twice is said, the voice never stops */
+ const quiet=()=>recs.filter(r=>r.state==='recording'&&X().recs.video===r).forEach(r=>{r.ondataavailable=null;});
+ await fresh();await tap('go','video');await go(10);const v1=X().recs.video;quiet();await go(16);
+ t('late video: it films on by itself, nothing is said',!!X().recs.video&&X().recs.video!==v1&&!X().noVideo&&X().live,{no:X().noVideo,live:X().live});
+ await go(12);quiet();await go(16);t('late again after a good stretch: still films on',!!X().recs.video&&!X().noVideo,{no:X().noVideo});
+ quiet();await go(16);t('silent twice in a row: marked as stopped, voice goes on (the words on the screen: shots_SCOPEWALK)',X().noVideo===true&&X().live&&!!X().recs.audio,{no:X().noVideo,live:X().live});
+ await tap('turn','voice');await go(3);await tap('turn','video');await go(6);t('Voice, then Video: it films again',!!X().recs.video&&!X().noVideo,{no:X().noVideo});
  console.log('SCOPEHOLE_fn '+ok+'/'+(ok+bad));process.exit(bad?1:0);
 })().catch(e=>{console.log('THREW',e.stack.split('\n').slice(0,4).join(' | '));process.exit(1)});
