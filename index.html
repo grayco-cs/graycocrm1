@@ -142310,7 +142310,7 @@ window._gcApprPending = { has: obHas, list: function(){ return obGet().slice(); 
 window._gcApprovalAct = act;
 
 /* ── the list screen ── */
-var KIND = { pchoice_submit:'Customer submitted choices' /*PORTALCHOICES*/, portal_signup:'Portal sign-up: match a job', portal_publish:'Put in customer portal', invoice:'Invoice e-mail (PDF)', portal_link:'Portal link (new job)', portal_docs:'New papers notice', final_invoice:'Final invoice', final_reminder:'Final invoice reminder', lien_waiver:'Lien waiver', contract:'Contract', thank_you:'Thank-you e-mail', lead_first_contact:'First e-mail to a new lead' };
+var KIND = { design_style:'Design style for customers' /*ROOMDESIGN*/, pchoice_submit:'Customer submitted choices' /*PORTALCHOICES*/, portal_signup:'Portal sign-up: match a job', portal_publish:'Put in customer portal', invoice:'Invoice e-mail (PDF)', portal_link:'Portal link (new job)', portal_docs:'New papers notice', final_invoice:'Final invoice', final_reminder:'Final invoice reminder', lien_waiver:'Lien waiver', contract:'Contract', thank_you:'Thank-you e-mail', lead_first_contact:'First e-mail to a new lead' };
 function kindOf(x){ return KIND[x.kind] || s(x.kind).replace(/_/g, ' '); }
 function preview(x){ return esc(s(x.text)).split(esc(PH)).join('<span style="color:#2563eb;text-decoration:underline">[portal link]</span>'); }
 function stepLabel(x){
@@ -153065,8 +153065,8 @@ function post(body){
 window._gcAp2Items = function(){ return items().slice(); };
 
 /* ── the cards ── */
-var KIND = { pchoice_submit:'Customer submitted choices' /*PORTALCHOICES*/, portal_signup:'Portal sign-up: match a job', portal_publish:'Put in customer portal', portal_link:'Portal link', portal_docs:'New papers notice', final_invoice:'Final invoice e-mail', final_reminder:'Invoice reminder', lien_waiver:'Lien waiver', contract:'Contract', thank_you:'Thank-you e-mail', lead_first_contact:'First e-mail to a new lead', invoice:'Invoice e-mail', selection_sign:'Selections to sign', pay_app:'Pay application', offer_letter:'Offer letter', walkthrough_sign:'Final walkthrough to sign' };
-var ICON = { pchoice_submit:'🎨' /*PORTALCHOICES*/, bid_review:'📨' /*BIDPDF2*/, portal_publish:'📄', invoice:'🧾', final_invoice:'🧾', final_reminder:'⏰', thank_you:'🎉', portal_link:'🔗', portal_docs:'📄', lien_waiver:'📜', contract:'✍️', selection_sign:'🎨', pay_app:'🏗', offer_letter:'🤝', walkthrough_sign:'🏁' };
+var KIND = { design_style:'Design style for customers' /*ROOMDESIGN*/, pchoice_submit:'Customer submitted choices' /*PORTALCHOICES*/, portal_signup:'Portal sign-up: match a job', portal_publish:'Put in customer portal', portal_link:'Portal link', portal_docs:'New papers notice', final_invoice:'Final invoice e-mail', final_reminder:'Invoice reminder', lien_waiver:'Lien waiver', contract:'Contract', thank_you:'Thank-you e-mail', lead_first_contact:'First e-mail to a new lead', invoice:'Invoice e-mail', selection_sign:'Selections to sign', pay_app:'Pay application', offer_letter:'Offer letter', walkthrough_sign:'Final walkthrough to sign' };
+var ICON = { design_style:'🎨' /*ROOMDESIGN*/, pchoice_submit:'🎨' /*PORTALCHOICES*/, bid_review:'📨' /*BIDPDF2*/, portal_publish:'📄', invoice:'🧾', final_invoice:'🧾', final_reminder:'⏰', thank_you:'🎉', portal_link:'🔗', portal_docs:'📄', lien_waiver:'📜', contract:'✍️', selection_sign:'🎨', pay_app:'🏗', offer_letter:'🤝', walkthrough_sign:'🏁' };
 KIND.bid_review = 'Bid with no PDF — include it?';   /* patch BIDPDF2 */
 KIND.dup_review = 'Possible duplicate'; ICON.dup_review = '⧉';   /* patch NODUPES */
 /* patch HOLCARD (owner 12/23): a post for our pages — its picture, and when it posts */
@@ -186616,10 +186616,10 @@ function escalatedQ(x, now){ return !!(x && x.status === 'waiting' && x.step ===
 
 var KIND = { portal_publish: 'Put in customer portal', portal_link: 'Portal link', portal_docs: 'New papers notice', final_invoice: 'Final invoice e-mail', final_reminder: 'Invoice reminder',
   lien_waiver: 'Lien waiver', contract: 'Contract', thank_you: 'Thank-you e-mail', lead_first_contact: 'First e-mail to a new lead', invoice: 'Invoice e-mail',
-  selection_sign: 'Selections to sign', pchoice_submit: 'Customer submitted choices', co: 'Change order', change_order: 'Change order', portal_post: 'Portal post', announcement: 'Announcement',
+  selection_sign: 'Selections to sign', design_style: 'Design style for customers', pchoice_submit: 'Customer submitted choices', co: 'Change order', change_order: 'Change order', portal_post: 'Portal post', announcement: 'Announcement',
   weekly_update: 'Weekly update', receipt: 'Payment receipt', review_request: 'Review request', maintenance: 'Maintenance tips', msg_reply: '↩ Reply from 💬 Messages' };   /* patch MSGROUTE */
 var ICON = { portal_publish: '📄', invoice: '🧾', final_invoice: '🧾', final_reminder: '⏰', thank_you: '🎉', portal_link: '🔗', portal_docs: '📄', lien_waiver: '📜', contract: '✍️',
-  selection_sign: '🎨', pchoice_submit: '🎨', co: '📝', change_order: '📝', portal_post: '📸', announcement: '📣' };
+  selection_sign: '🎨', design_style: '🎨', pchoice_submit: '🎨', co: '📝', change_order: '📝', portal_post: '📸', announcement: '📣' };
 function kindLabel(k){ k = s(k); if (k === 'sub_autoinvite') return '👥 Auto-invite subs';   /* patch SUBGROUPS2 */ if (k === 'bp_notice') return '🏗 Bid portal e-mail';   /* patch BPAPPR */ return KIND[k] || (/^mkt|social|post/i.test(k) ? 'Marketing post' : k.replace(/_/g, ' ').replace(/^\w/, function(c){ return c.toUpperCase(); })) || 'Approval'; }
 
 /* ── one row per approval ─────────────────────────────────────────────────── */
@@ -271344,7 +271344,7 @@ function later(f, ms){ return ST.call(W, f, ms || 0); }
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 function warn(e){ try { console.warn('[GC APPRNOSEND]', e && e.message || e); } catch (x) {} }
-var LABEL = '✅ Approve — don’t send', NO = /^(portal_publish|dup_review|sub_contact|announcement|refcredit|refgift)$|^preq_|^mkt|social/;   /* the server's list (portal.js noSendOk) */
+var LABEL = '✅ Approve — don’t send', NO = /^(portal_publish|dup_review|sub_contact|announcement|refcredit|refgift|design_style)$|^preq_|^mkt|social/;   /* the server's list (portal.js noSendOk) */
 function all(){ try { var c = W._gcCustApprovals ? W._gcCustApprovals() : null; return arr(c && c.all); } catch (e) { return []; } }
 function itemOf(id){ id = s(id); return all().filter(function(x){ return x && s(x.id) === id; })[0] || null; }
 function ok(x){ return !!(x && x.status === 'waiting' && s(x.kind) && !NO.test(s(x.kind))); }

@@ -11,6 +11,7 @@ import { DOORS2, FRAMES, SPLASH, GROUTS, EDGES, LAYN, laysFor, glassOf, trimOf }
 import { installRoomCatalog } from './roomcatui.js';
 import { installRoomAuto } from './roomautoui.js';
 import { installRoomChoices } from './roomchoiceui.js';
+import { installStyles } from './styleedit.js';
 import { swatchUrl } from './tilelook.js';
 import { wallSvg, wallsToShow, pieceSvg } from './room-elev.js';
 import { installRoom3D, roomFit, wallFit, focusRoom, walkIn } from './room3d.js';
@@ -328,7 +329,7 @@ export function installRoomUI(app) {
   const pick1 = app.pickFrom3D.bind(app), pick0 = pk => { pick1(pk); tapOpen(pk); }, tapOpen = pk => { const v = app.view3d, it = pk && pk.kind === 'item' && P().levels.flatMap(l => l.items).find(i => i.id === pk.id); if (!v || !it || !isRd(it)) return; v.openItem(it.id); const b = pane.querySelector('[data-openit]'); if (b) b.textContent = v.openId ? 'Close it' : 'Open it in 3D'; }; app.pickFrom3D = pk => { if (app.tool !== 'rd') return pick0(pk); if (U.mode === 'cat' && U.catalog.from3D(pk)) return; const lv = P().levels.find(l => l.id === pk.levelId); if (lv && lv !== L()) { app.level = lv; app.refresh(true); } U.mode = ''; palette(); app.select({ kind: pk.kind, id: pk.id }); tapOpen(pk); };
 
   U.auto = installRoomAuto(app, U, { pal, palette, esc, prod, cat, L, P, small, roomFor, sizeRoom, phase: getDrawPhase });
-  installRoomChoices(app, U);
+  installRoomChoices(app, U); installStyles(app, U, { palette });
   U.catalog = installRoomCatalog(app, U, { pal, palette, pic, SRC, short, esc, find, sel, itemOf, runOf, partOf, prod, cat, L, P, choose, end, done, put, small, metalNow, bare, isRd, RD, roomFor, wet });
 
   /* ── "Design a room" ── */

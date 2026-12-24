@@ -63,7 +63,7 @@ async function themesNow(C){ const l = await approved(C), m = new Map(); DATA.st
 function staffRow(id, r){
   const t = BASE.get(id), d = r && r.draft ? r.draft : own(t), w = r ? differs(r) : false, L = liveOf(r, id);
   return { id: id, space: t ? t.space : r.space, builtin: !!t, name: d.name, words: d.words, tags: d.tags, picks: d.picks, shown: d.shown !== false, edited: !!t && !(same(d.name, t.name) && same(d.words, t.words) && same(d.tags, t.tags) && same(d.picks, t.picks)),
-    photos: arr(d.photos).map(function(p){ return { id: p.id, ref: p.ref, caption: s(p.caption), cover: p.cover === true, archived: p.archived === true, job: s(p.pid), at: p.at, by: s(p.by) }; }), status: w ? (r.back ? 'back' : 'waiting') : L && L.shown !== false ? 'live' : 'hidden', back: w && r.back ? r.back : null, by: r ? s(r.by) : '', at: r ? s(r.at) : '' };
+    photos: arr(d.photos).map(function(p){ return { id: p.id, ref: p.ref, caption: s(p.caption), cover: p.cover === true, archived: p.archived === true, job: s(p.pid), at: p.at, by: s(p.by) }; }), was: w && L ? { name: L.name, words: L.words, picks: L.picks, shown: L.shown !== false } : null, status: w ? (r.back ? 'back' : 'waiting') : L && L.shown !== false ? 'live' : 'hidden', back: w && r.back ? r.back : null, by: r ? s(r.by) : '', at: r ? s(r.at) : '' };
 }
 async function staffList(C, me){
   const l = await read(C), by = new Map(l.map(function(r){ return [r.id, r]; })), out = [], ord = {};
