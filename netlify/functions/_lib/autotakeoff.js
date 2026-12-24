@@ -106,7 +106,7 @@ function cleanItem(i, trade){
   if (i.stated) o.stated = true; if (i.info) o.info = true;
   if (i.proven) o.proven = true;
   if (i.measure && o.qty == null) o.measure = true;   /* patch WALLSTOP: the walls were not read for sure — a person measures them */
-  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.confirmed) o.manual.confirmed = true; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
+  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.confirmed) o.manual.confirmed = true; if (i.manual && i.manual.used) o.manual.used = true; if (i.newer && i.newer.qty != null && num(i.newer.qty) != null) o.newer = { qty: num(i.newer.qty), ref: clip(i.newer.ref, 60) }; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
   return o;
 }
 function cleanTrade(t, trade){

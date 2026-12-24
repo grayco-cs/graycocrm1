@@ -100,7 +100,7 @@ export function planRecord(app) {
     updatedAt: P.updated || new Date().toISOString(), base: P.cloudAt || '', by: app.who ? app.who() : '',
     pictures: n.k, data,
     est: { lines: eb.lines, mult: eb.mult, tax: eb.tax, overheadPct: +P.settings.overheadPct || 0, profitPct: +P.settings.profitPct || 0,
-      layout: t.byRoom ? 'room' : 'category', total: r2(t.held.length || t.wallsNotSure.length ? provenTotal(t, P.settings) : t.totals.grand), gate: 1, anyway: P.missLog || [], totals: t.totals, placeholdersExcluded: excludesPlaceholders(P) },
+      layout: t.byRoom ? 'room' : 'category', total: r2(t.held.length || t.opens.length || t.wallsNotSure.length ? provenTotal(t, P.settings) : t.totals.grand), gate: 1, anyway: P.missLog || [], totals: t.totals, placeholdersExcluded: excludesPlaceholders(P) },
   };
 }
 
@@ -309,9 +309,9 @@ export function installEB(app) {
       if (last && last.queued) html += `<div class="eb-note warn">Saved in this browser. It goes to the CRM (and its Estimate Builder) the next time the CRM is open here${outboxCount() ? ' · ' + outboxCount() + ' waiting' : ''}.</div>`;
       else if (app.eb.err) html += `<div class="eb-note bad">⚠ Not sent: ${esc(app.eb.err)}</div>`;
       if (est) {
-        const pbT = t.held.length || t.wallsNotSure.length ? r2(provenTotal(t, P.settings)) : t.totals.grand, same = Math.abs((+est.total || 0) - pbT) < 0.01;
+        const pbT = t.held.length || t.opens.length || t.wallsNotSure.length ? r2(provenTotal(t, P.settings)) : t.totals.grand, same = Math.abs((+est.total || 0) - pbT) < 0.01;
         html += `<div class="eb-note ${same ? 'ok' : 'warn'}">Estimate Builder: <b>${esc(est.name || '')}</b> · ${(est.lines || 0)} lines · <b>${money(est.total)}</b> ${same ? '— the same total as here ✓' : `— PlanBuilder says ${money(pbT)}${est.why ? ' (' + esc(est.why) + ')' : ''}`}</div>`;
-        if (est.waiting) html += `<div class="eb-note warn">${est.waiting} line${est.waiting === 1 ? '' : 's'} not proven: not in the estimate until the walls are checked.</div>`;
+        if (est.waiting) html += `<div class="eb-note warn">${est.waiting} line${est.waiting === 1 ? '' : 's'} not proven: not in the estimate until a person ${t.held.length ? 'checked the walls' : 'counted the doors and windows'}.</div>`;
         if (est.taxRate != null && Math.abs(est.taxRate - (+P.settings.taxRate || 0)) > 1e-9) html += `<div class="eb-note warn">The Estimate Builder figures sales tax at ${est.taxRate}%; this plan uses ${P.settings.taxRate}%. <button class="btn small" id="eb-tax">Use ${est.taxRate}%</button></div>`;
         if (est.kept && est.kept.length) html += `<div class="eb-note"><b>Changed in Estimate Builder, kept:</b><ul>${est.kept.slice(0, 30).map(k => `<li>${esc(k.desc)}: ${esc(k.fields.join(', '))}${k.by ? ' · ' + esc(k.by) : ''}</li>`).join('')}</ul></div>`;
         if (est.deleted && est.deleted.length) html += `<div class="eb-note">Deleted in the Estimate Builder, stays deleted: ${est.deleted.slice(0, 20).map(esc).join(' · ')}</div>`;

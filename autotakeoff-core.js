@@ -115,7 +115,10 @@ function keepManual(stored, incoming){
       var i = sameLine(tr.items, m, man);
       var cur = i > -1 ? tr.items[i] : null;
       if (cur && cur.method === 'manual' && cur.manual && m.manual && s(cur.manual.at) > s(m.manual.at)) return;   /* a newer edit wins */
-      if (cur && cur.method !== 'manual' && m.manual && m.manual.confirmed && cur.qty != null && +cur.qty !== +m.qty) return;   /* patch WALLSTOP2: it was confirmed for another number: the new one asks again */
+      /* patch TICKKEEP: a ticked number is a person's number: it stays, also when the plans are read again or an addendum says something else.
+         What the new plans say stands next to it (newer) until a person taps Keep mine or Use new. */
+      m = Object.assign({}, m); if (cur && cur.method === 'manual') { if (cur.newer) m.newer = cur.newer; }
+      else if (cur && cur.qty != null) { if (+cur.qty === +m.qty || (m.auto && m.auto.qty != null && +cur.qty === +m.auto.qty)) delete m.newer; else if (m.auto && m.auto.qty != null) m.newer = { qty: +cur.qty, ref: s(cur.ref) }; }
       if (i > -1) tr.items[i] = m; else tr.items.push(m);
     });
   });

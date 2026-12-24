@@ -963,6 +963,11 @@ const app = {
     this.project.levels.filter(L => ids.includes(L.id)).forEach(L => { L.wallsRead = Object.assign({ sheet: L.planSrc && L.planSrc.sheet || '', why: [] }, L.wallsRead, { ok: { at: new Date().toISOString(), by: this.who ? this.who() : '' } }); if (L.wallsRead.sure == null) L.wallsRead.sure = true; });
     this.commit(why);
   },
+  /* patch TICKKEEP: and the doors and windows, counted by a person */
+  okOpens(ids) {
+    this.project.levels.filter(L => ids.includes(L.id) && L.wallsRead && L.wallsRead.ok).forEach(L => { L.wallsRead.ok.opens = { at: new Date().toISOString(), by: this.who ? this.who() : '' }; });
+    this.commit('Doors and windows counted');
+  },
   renderEstimate() {
     if (this.customer) return this.renderScope();
     const pane = $('#est-pane'); const P = this.project, s = P.settings;
@@ -996,6 +1001,8 @@ const app = {
     const hd = t.held.filter(x => !(t.wallsNotSure || []).concat(t.wallsUnchecked || []).some(y => y.id === x.id));   // patch WALLSTOP2
     if (hd.length) wrap.append(h('div', { class: 'warn', 'data-walls': 'held' }, h('b', {}, '⚠ ' + NOT_PROVEN + '.'), ` The computer read the walls from ${[...new Set(hd.map(x => x.sheet || x.name))].join(', ')}. These amounts go to no estimate, bid scope or customer until a person checked them. `,
       h('button', { class: 'btn small', onclick: () => this.okWalls(hd.map(x => x.id), 'Walls checked against the sheet') }, '✓ I checked the walls against the sheet')));
+    if (t.opens.length) wrap.append(h('div', { class: 'warn', 'data-opens': 'held' }, h('b', {}, '⚠ Doors and windows: count them before you use this.'), ` The computer read them from ${[...new Set(t.opens.map(x => x.sheet || x.name))].join(', ')}. They go to no estimate or bid scope until a person counted them. `,
+      h('button', { class: 'btn small', onclick: () => this.okOpens(t.opens.map(x => x.id)) }, '✓ I counted the doors and windows')));   // patch TICKKEEP
     (t.wallsNotSure || []).forEach(x => { const L = P.levels.find(l => l.id === x.id); wrap.append(h('div', { class: 'warn', 'data-walls': 'notsure' }, h('b', {}, `⚠ Needs measuring: the walls on ${x.sheet || x.name} could not be read for sure.`), ` No amount that comes from these walls or their outline is given for ${x.name}: drywall, paint, base, framing, insulation, siding, floors, ceilings, slab, roof, doors and windows.`,
       x.why.length ? h('ul', {}, ...x.why.map(w => h('li', {}, w))) : null, h('button', { class: 'btn small', onclick: () => okWalls(L, 'Walls checked by hand') }, '✓ I fixed and measured the walls'))); });
     if ((t.wallsUnchecked || []).length) wrap.append(h('div', { class: 'warn', 'data-walls': 'old' }, h('b', {}, '⚠ ' + WALLS_OLD), ` The walls came from ${[...new Set(t.wallsUnchecked.map(x => x.sheet || x.name))].join(', ')}, read by the old reader. `,
