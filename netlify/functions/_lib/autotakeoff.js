@@ -259,7 +259,7 @@ function keepMoney(old, inc, notes, k, d){ d = d || 0; if (d > 40 || inc == null
   Object.keys(inc).forEach(x => { if (!C.PRICE_KEYS.test(x)) out[x] = keepMoney(o[x], inc[x], notes, x, d + 1); }); Object.keys(o).forEach(x => { if (C.PRICE_KEYS.test(x)) out[x] = o[x]; }); return out; }
 /* a trade: the same, and its own totals follow the amounts; a scope price goes only with the line it belongs to */
 function keepPrices(old, inc){
-  const out = keepMoney(old, inc, true); arr(out.materials).forEach(m => { if (m.unitPrice == null) { m.unitPrice = null; m.priceSource = null; } });
+  const out = keepMoney(old, inc, true); arr(out.materials).forEach(m => { if (m.unitPrice == null) { m.unitPrice = null; m.priceSource = null; } if (m.unitPrice != null && arr(old && old.materials).some(x => x.typed && x.item === m.item && x.unit === m.unit)) m.typed = true; else delete m.typed; });
   out.total = C.tradeTotal(out.materials); out.laborHours = out.laborHours || null; out.scopeTotal = out.scopeTotal == null ? null : out.scopeTotal;
   const gone = new Set(arr(old && old.items).map(i => s(i.id)).filter(id => id && !arr(inc.items).some(i => s(i.id) === id)));
   out.scopePrices = arr(out.scopePrices).filter(x => !gone.has(s(x && x.id).replace(/:[ml]$/, ''))); return out;
@@ -361,8 +361,10 @@ async function actAll(deps, who, body){
   if (a === 'save') {
     if (!can.run) return deny('Running the auto takeoff is for admins, estimators, PMs and the office.');
     const big = tooMany(body.record && body.record.trades, body.record && body.record.needsPricing); if (big) return big;
-    const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null, stale = false;
+    const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null, stale = false, older = false;
     const r = await write(deps, key, prev => {
+      /* patch MATONLY: a page from before this release would turn the takeoff back into the old list and lose the picks: nothing is written */
+      older = !!(prev && Object.keys(prev.trades || {}).some(k => prev.trades[k] && prev.trades[k].matOnly && inc.trades && inc.trades[k] && !inc.trades[k].matOnly)); if (older) return null;
       const out = C.keepManual(prev, inc); stale = false;
       /* patch WALLSTOP2: a list must be made with the amounts that are kept: a typed amount the sent record did not have means it was made
          from an older takeoff. The page reads again and sends again; a page from before this check gets the list without amounts. */
@@ -386,6 +388,7 @@ async function actAll(deps, who, body){
       prevForArchive = prev;
       return out;
     });
+    if (!r.ok && older) return { ok: false, code: 409, stale: true, error: 'Nothing was saved: this page is older than the takeoff. Reload the page, then read the plans again.' };
     if (!r.ok && stale && body.lists) return { ok: false, code: 409, stale: true, error: 'Someone changed an amount at the same moment. Try again.' };
     if (r.ok && prevForArchive && prevForArchive.trades && Object.keys(prevForArchive.trades).length && s(arr(prevForArchive.planFiles).join(',')) !== s(arr(r.value.planFiles).join(','))) {
       /* a newer plan set / addendum: the old run is kept (archived), never purged */
@@ -397,10 +400,12 @@ async function actAll(deps, who, body){
     if (!can.run) return deny('Changing the takeoff is for admins, estimators, PMs and the office.');
     const trade = s(body.trade); if (TRADE_IDS.indexOf(trade) < 0) return { ok: false, code: 400, error: 'Which trade?' };
     const big = tooMany({ [trade]: body.tradeRecord }); if (big) return big;
-    const inc = cleanTrade(body.tradeRecord, trade);
+    const inc = cleanTrade(body.tradeRecord, trade), base = body.base == null ? null : s(body.base), emptied = arr(body.emptied).map(s); let moved = false;
     const r = await write(deps, key, prev => {
       const out = prev && typeof prev === 'object' ? JSON.parse(JSON.stringify(prev)) : { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} };
       const old = (out.trades || {})[trade] || { items: [] };
+      /* patch MATONLY: two people in the same trade: the later save never takes the first one's work away. The page reads again, puts its own changes on top and sends again */
+      moved = base == null ? !!old.matOnly : base !== C.tradeVer(prev, trade); if (moved) return null;
       inc.items.forEach(i => {   /* the server stamps who changed what — a page cannot write someone else's name */
         if (i.method !== 'manual') return;
         const was = arr(old.items).find(x => x.id === i.id);
@@ -413,7 +418,7 @@ async function actAll(deps, who, body){
       if (old.matOnly && !inc.matOnly) { inc.matOnly = 1; inc.picks = arr(old.picks); inc.listOf = ''; inc.laborHours = null; inc.scopePrices = arr(inc.scopePrices).filter(x => x.state !== 'sub'); }
       arr(inc.picks).forEach(p => { const o = arr(old.picks).find(x => x.id === p.id); if (!p.material) return; if (o && s(o.material) === p.material) { if (o.by) { p.by = o.by; p.at = o.at; p.status = 'picked'; delete p.sheet; } else { delete p.by; delete p.at; if (o.sheet) { p.sheet = o.sheet; p.status = 'named'; } } } else { p.by = me; p.at = now; p.status = 'picked'; delete p.sheet; } });
       if (can.prices) inc.materials.filter(m => m.typed && m.unitPrice != null).forEach(m => { const o = arr(old.materials).find(x => x.typed && x.item === m.item && x.unit === m.unit && x.unitPrice === m.unitPrice); if (o) { m.priceSource = o.priceSource; m.priceApproved = o.priceApproved; } else { m.priceSource = 'typed by ' + me + ', ' + now.slice(0, 10); m.priceApproved = { by: me, at: now, from: 'typed' }; } });
-      C.carryApprovedPrices(old, inc);   /* + ROUND 5: approved prices stay approved */
+      C.carryApprovedPrices(can.prices && emptied.length ? Object.assign({}, old, { materials: arr(old.materials).filter(m => emptied.indexOf(m.item + '|' + m.unit) < 0) }) : old, inc);   /* + ROUND 5: approved prices stay approved (one a person emptied stays empty) */
       inc.approved = null; inc.editedAt = now; inc.editedBy = me;
       out.trades = out.trades || {}; out.trades[trade] = inc;
       if (Array.isArray(out.needsPricing)) {   /* patch WALLSTOP2: the list a confirmed amount makes now: its materials without a price are asked for too */
@@ -422,6 +427,7 @@ async function actAll(deps, who, body){
       }
       return out;
     });
+    if (!r.ok && moved) return { ok: false, code: 409, stale: true, error: base == null ? 'Not saved: this page is older than the takeoff. Reload the page, then type it again.' : 'Someone saved this trade a moment ago. Look again, then save.' };
     return r.ok ? { ok: true, record: can.prices ? view(r.value, secret, jobId) : C.stripPrices(view(r.value, secret, jobId)) } : r;
   }
   if (a === 'approve' || a === 'unapprove') {
