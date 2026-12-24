@@ -1151,7 +1151,7 @@ async function verDocs(data, p){
 }
 async function buildView(data, p, opts){
   opts = opts || {};
-  try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
+  try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); data = require('./_lib/invhold.js').safe(data); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
   const pid = s(p.id);
   let schedNow = data.schedule;   /* patch SCHEDPICK: the plan steps are checked against the real schedule */
   if (!Array.isArray(schedNow)) { try { schedNow = arr((await kvRead(['schedule'])).schedule); } catch (e) { schedNow = []; } }
@@ -3753,6 +3753,7 @@ async function runReminders(opts){
       const first = !prev || !prev.first_sent_at;
       if (!first && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < REMIND_EVERY) { report.skipped++; continue; }
       if (first && prev && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < DAY) { report.skipped++; continue; }   /* a try today already */
+      if (require('./_lib/invhold.js').workWait(data, inv, now.getTime())) { report.skipped++; continue; }   /* patch COLOCK2: also the first e-mail */
       if (!first) { try { if (await require('./_lib/invhold.js').held(data, inv, now.getTime())) { report.skipped++; continue; } } catch (e) {} }   /* patch ACCTANS */
       if (!first && await require('./_lib/invhold.js').payWait(inv)) { report.skipped++; report.payWaiting = (report.payWaiting || 0) + 1; continue; }   /* patch PAYJOIN: a recorded payment waits on Data check */
       const view = await buildView(data, p, { keepInv: invId });

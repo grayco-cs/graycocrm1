@@ -242,7 +242,7 @@ async function digest(event, headers, now){
     if (!COPYC || now - COPYC.at >= 60e3) COPYC = { at: now, p: copies(now).catch(() => null) };   /* also when it failed, also when two ask at once: once a minute at most */
     const cp = await COPYC.p, sc = SUBC && now - SUBC.at < SUBC.keep ? SUBC : (SUBC = { at: now, keep: SUBS_KEEP, p: subsWhy(st, now).catch(() => null) }), sw = await sc.p;
     if (!sw || Object.keys(sw).some(k => Object.keys(sw[k]).some(x => sw[k][x] === null))) sc.keep = 60e3;   /* could not be looked at: again after a minute */
-    DCACHE = { at: now, body: { ok: true, copies: cp, subs: sw, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), checkedAt: s(st.checkedAt) } };
+    DCACHE = { at: now, body: { ok: true, copies: cp, subs: sw, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), uncounted: Object.keys(obj(st.unsure)).map(k => ({ key: plainList(k), nights: +obj(st.unsure[k]).n > 1 ? '2 or more' : '1' })), checkedAt: s(st.checkedAt) } };
   }
   return J(Object.assign({}, plain, { 'Cache-Control': 'public, max-age=300' }), 200, DCACHE.body);
 }
