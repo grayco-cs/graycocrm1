@@ -245470,11 +245470,11 @@ function decorateField(ov){
   var dlg = ov.querySelector('[role="dialog"]'), err = ov.querySelector('#gc-cc2-err'); if (!dlg || !err) return;
   css();
   var nm = ov.querySelector('#gc-cc2-name'), ad = ov.querySelector('#gc-cc2-addr');
-  [nm, ad].forEach(function(x){ var l = x && x.closest('label'); if (l && l.firstChild && l.firstChild.nodeType === 3 && !/\*/.test(l.firstChild.nodeValue)) l.firstChild.nodeValue = l.firstChild.nodeValue + ' *'; });
+  [nm, ad, ov.querySelector('#gc-cc2-type')].forEach(function(x){ var l = x && x.closest('label'); if (l && l.firstChild && l.firstChild.nodeType === 3 && !/\*/.test(l.firstChild.nodeValue)) l.firstChild.nodeValue = l.firstChild.nodeValue + ' *'; });
   var box = D.createElement('div'); box.className = 'gc-df-more'; box.setAttribute('data-ctx', 'field'); box.setAttribute('data-df-collapsed', '1'); box.innerHTML = moreHtml('field'); box.__host = box;
   dlg.insertBefore(box, err);
   var x = box.querySelector('.gc-df-morex');
-  ['#gc-cc2-type'].forEach(function(sel){   /* JOBCONTACT: Phone stays on top (phone or e-mail is required) */ var el = ov.querySelector(sel), l = el && el.closest('label'); if (l) x.insertBefore(l, x.children[1] || null); });
+  /* JOBCONTACT: Phone stays on top (phone or e-mail is required). FIELDNEWJOB: the kind of work too, "Create project" asks for it */
   var ja = ov.querySelector('#gc-ja-box-field'); if (ja) x.appendChild(ja);
   wireMore(box);
 }
