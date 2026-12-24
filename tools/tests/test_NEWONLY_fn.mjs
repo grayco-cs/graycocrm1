@@ -81,8 +81,19 @@ if (on('5')) { console.log('5 the PM presses Send for a customer from before');
   world('2027-01-06T01:30:00Z'); W.put('invs', [inv()]); fresh(); const e = await call('pm', { op: 'invsend', invoiceId: 'N1' }); ok(e.ok && out() === 0, '5c pressed at 7:30 PM: it waits for the morning', [e, said()]); await run('2027-01-06T15:05:00Z'); await run('2027-01-06T15:15:00Z'); ok(out() === 1, '5d …and goes at 9 AM, once', said());
   world('2026-12-30T17:00:00Z', true); W.put('invs', [inv({ createdAt: '2026-12-30T16:00:00Z', date: '2026-12-30', sentDate: '2026-12-30', updatedAt: '2026-12-30T16:00:00Z' })]); fresh(); const h = await call('pm', { op: 'invsend', invoiceId: 'N1' });
   ok(!/Jan 1|goes to .* on Jan/.test(h.say || '') && /January 4/.test(h.say || ''), '5e pressed in December: he reads that it does not go by itself', h.say); await day('2027-01-04', 9, 6); ok(out() === 0, '5f January 4: it does not go by itself', said());
+  const td = id => tasks().find(x => x.id === 'inv_notsent_' + (id || 'N1')), t1 = td(), pmE = (W.get('users') || []).find(u => u.name === S.pm.name) || S.pm;
+  ok(t1 && !t1.done && /1042/.test(t1.label) && /was not sent\. Press Send again/.test(t1.label) && t1.pid === S.pid && (t1.assignees || []).join() === String(pmE.email).toLowerCase(), '5f2 January 4: the job\'s PM has one To-Do "was not sent, press Send again"', [t1, tasks().map(x => x.id)]);
   W.setAt('2027-01-05T17:00:00Z'); const h2 = await call('pm', { op: 'invsend', invoiceId: 'N1' }); ok(h2.ok && out() === 1, '5g he presses Send again on January 5: it goes, once', [h2, said(), q().map(x => [x.id, x.status])]);
+  ok(td() && td().done === true, '5g2 he sent it: the To-Do is done', td());
   await run('2027-01-05T17:20:00Z'); await day('2027-01-06', 9, 6); ok(out() === 1, '5h and never again by itself', said());
+  /* only the short text was held over the weekend, no e-mail went · an invoice paid meanwhile · one never approved by a person */
+  world('2027-01-04T14:00:00Z', true); const od = { createdAt: '2027-01-02T16:00:00Z', date: '2027-01-02', sentDate: '2027-01-02', updatedAt: '2027-01-02T16:00:00Z' };
+  W.put('invs', [inv(Object.assign({}, od, { id: 'N7', invNum: '1047' })), inv(Object.assign({}, od, { id: 'N8', invNum: '1048', status: 'paid', paid: 900, paidAmt: 900 })), inv(Object.assign({}, od, { id: 'N9', invNum: '1049' }))]);
+  const hd = id => ({ id: 'cq_' + id, kind: 'sms', to: S.customer.phone, body: 'GrayCo: your invoice', payload: {}, status: 'held', rule: 'cust', heldAt: '2027-01-03T23:30:00Z', releaseAt: NEWT, key: 'ctext_invoice:inv|' + id, who: [], meta: {} });
+  putHeld({ items: [hd('N7'), hd('N8')] }); W.put('gc_approval_queue', [{ id: 'appr_inv_N9', kind: 'invoice', status: 'waiting', byCrm: true, title: 'Invoice #1049', jobId: S.pid, meta: { invoiceId: 'N9' }, approvals: [], createdAt: '2027-01-02T16:00:00Z', to: S.customer.email }]);
+  await run('2027-01-04T15:10:00Z'); await run('2027-01-04T15:20:00Z');
+  ok(td('N7') && !td('N7').done && !td('N8') && !td('N9') && out() === 0, '5i the held invoice text brings the To-Do; a paid invoice none; one nobody approved stands on the office list', [tasks().map(x => [x.id, x.label]), said()]);
+  ok(/1049/.test(JSON.stringify(tasks().find(x => x.id === 'before_jan4_list') || '')) && tasks().filter(x => /^inv_notsent_/.test(x.id)).length === 1, '5j the office list has it, each To-Do once', tasks().map(x => [x.id, x.note]));
 }
 if (on('6')) { console.log('6 who is new');
   world('2027-01-06T17:00:00Z'); const D = '2027-01-05T16:00:00Z'; let r;

@@ -179,6 +179,7 @@ async function send(body, who, D){
     const q = await D.queueInvoiceMail(id, who, { data: data, press: press }); if (!q.out || !q.out.ok) return out(200, Object.assign({}, q.out, { ok: false, invoiceId: id }));
   }
   const o = await settle(D, cid);
+  if (o.sent || o.scheduled) await NC().invDone(D.kvListUpdate, id, press.by);   /* NEWONLY: "was not sent, press Send again" */
   return out(200, Object.assign({ ok: !(o.failed || o.card), id: cid, invoiceId: id, say: say(o.card ? { failed: true, error: 'it needs a decision' } : o, name) }, o));
 }
 /* what an approval on a "make this invoice" card does (staff text on the card) */

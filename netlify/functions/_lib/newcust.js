@@ -170,12 +170,32 @@ async function sweep(){
   const r = await C.kvListUpdate(C.AQ_KEY, l => { hit.length = 0; l.forEach(x => { if (!x || !old(x)) return; x.status = 'expired'; x.startOff = true; x.expiredAt = at; x.updatedAt = at; x.note = REASON; x.lastError = ''; ['releaseAt', 'pauseHeld', 'pauseHeld0', 'heldSay', 'cappedAt'].forEach(k => { delete x[k]; }); x.log = (Array.isArray(x.log) ? x.log : []).concat([{ at, by: 'GrayCo', what: REASON }]).slice(-30); hit.push(x); });
     return hit.length ? { list: l, check: l2 => !l2.some(old) } : null; });
   if (!r || r.ok === false) return { ok: false, error: 'the approvals list could not be written' };
-  hit.forEach(x => rows.push(line(x.madeAt || x.createdAt, x.jobName || x.to, x.subject || x.title)));
+  /* read again: a run that broke off after closing the cards still tells about them */
+  const cl = await C.kvListRead(C.AQ_KEY); if (!cl) return { ok: false, error: 'the approvals list could not be read' }; const shut = cl.list.filter(x => x && x.startOff && s(x.note) === REASON), texts = [];
+  shut.forEach(x => rows.push(line(x.madeAt || x.createdAt, x.jobName || x.to, x.subject || x.title)));
   /* 2 the waiting texts and e-mails · 3 the welcome list · 4 the weather-day notes */
-  for (const part of [() => CQ.dropBefore(START, REASON), () => require('./welcome.js').dropBefore(START, REASON), () => require('./schedreview.js').dropBefore(START, REASON)]) { try { (await part()).forEach(x => rows.push(line(x.at, x.who, x.what))); } catch (e) { ok = false; try { console.log('[newonly] start sweep: ' + s(e && e.message).slice(0, 120)); } catch (e2) {} } }
+  for (const part of [() => CQ.dropBefore(START, REASON), () => require('./welcome.js').dropBefore(START, REASON), () => require('./schedreview.js').dropBefore(START, REASON)]) { try { (await part()).forEach(x => { rows.push(line(x.at, x.who, x.what)); if (x.inv) texts.push(x.inv); }); } catch (e) { ok = false; try { console.log('[newonly] start sweep: ' + s(e && e.message).slice(0, 120)); } catch (e2) {} } }
   if (rows.length && !(await officeList(rows))) return { ok: false, error: 'the office list could not be saved' };
-  try { if (hit.length) await C.apprCloseCopies(hit); } catch (e) {}
+  try { if (shut.length) await C.apprCloseCopies(shut); } catch (e) {}
+  try { if (!(await invTodos(C, cl.list, shut, texts))) ok = false; } catch (e) { ok = false; try { console.log('[newonly] invoice To-Dos: ' + s(e && e.message).slice(0, 120)); } catch (e2) {} }
   if (ok) await D.cas(DONE, () => ({ done: true, at, n: rows.length })); return { ok, stopped: rows.length };
+}
+/* an invoice a person sent or approved, and the customer got nothing: ONE To-Do per invoice for the job's PM (nobody there: the office). Sending it closes the To-Do (_lib/invsend.js) */
+const INVTODO = 'inv_notsent_';
+async function invTodos(C, cards, shut, texts){
+  const isInv = x => /^(invoice|final_invoice)$/.test(s(x.kind)) && s((x.meta || {}).invoiceId), pressed = x => !!(x.byClick || (Array.isArray(x.approvals) && x.approvals.some(y => y && y.auto !== true && !/^auto$/i.test(s(y.role)))));
+  const ids = new Set(shut.filter(x => isInv(x) && pressed(x)).map(x => s(x.meta.invoiceId)).concat(texts.map(s)).filter(Boolean)); if (!ids.size) return true;
+  cards.forEach(x => { if (x && isInv(x) && /^(sent|recorded|sending|scheduled)$/.test(s(x.status))) ids.delete(s(x.meta.invoiceId)); });   /* it went another way */
+  const IS = require('./invsend.js'), data = await C.crmData(true), at = new Date(now()).toISOString(), l = [];
+  ids.forEach(id => { const ij = C.invoiceAndJob(data, id); if (!ij || IS.deleted(data, id) || ij.r.deleted === true || ij.r.archived || /void|cancel|delet|denied/i.test(s(ij.r.status)) || C.invPaid(ij.r) || C.invBalance(ij.r) <= 0) return;
+    const pm = C.pmOf(data, ij.p), who = pm && /@/.test(s(pm.email)) ? [low(pm.email)] : C.officeEmails(data), name = s(ij.p.client || ij.p.customer) || 'the customer';
+    l.push(Object.assign({ id: INVTODO + id, label: '🧾 Invoice #' + C.invNumber(ij.r) + ' to ' + name.slice(0, 60) + ' was not sent. Press Send again', note: 'It waited from before January 4, and nothing from before goes out by itself. ' + name + ' got no message about it. Open the invoice on the job and press Send.', kind: 'inv_notsent', invoiceId: id, pid: s(ij.p.id), link: '#job=' + encodeURIComponent(s(ij.p.id)), addedBy: 'GrayCo CRM', addedAt: at, updatedAt: at, done: false }, who.length ? { assignees: who } : {})); });
+  if (!l.length) return true; const r = await C.kvListUpdate('gc_office_tasks', t => { const add = l.filter(x => !t.some(y => y && s(y.id) === x.id)); return add.length ? { list: t.concat(add), check: t2 => add.every(x => t2.some(y => y && s(y.id) === x.id)) } : null; }); return !!(r && r.ok);
+}
+/* he pressed Send and it is on its way: the To-Do is done */
+async function invDone(kvListUpdate, id, by){
+  const tid = INVTODO + s(id), at = new Date(now()).toISOString(), open = x => x && s(x.id) === tid && !x.done;
+  try { await kvListUpdate('gc_office_tasks', l => { const x = l.find(open); if (!x) return null; x.done = true; x.doneAt = x.updatedAt = at; x.doneBy = s(by); return { list: l, check: l2 => !l2.some(open) }; }); } catch (e) {}
 }
 async function officeList(L){
   const id = 'before_jan4_list', C = core(), at = new Date(now()).toISOString(), head = 'These were held, waiting or approved before January 4. They were not sent and will not go by themselves. Still needed? Call, or send it yourself from the job.';
@@ -185,5 +205,5 @@ async function officeList(L){
   return !!(w && w.ok);
 }
 
-module.exports = { beforeAsNow, byCrm, custCard, cardToPortal, cardOld, sweep, plain, START, NEW_DAY, WELCOME_FROM, LABEL, REASON, SAY, SAY_WAIT, started, madeAt, firstOf, who, mayAuto, portalOnly, gate, stopped, remember,
+module.exports = { invDone, beforeAsNow, byCrm, custCard, cardToPortal, cardOld, sweep, plain, START, NEW_DAY, WELCOME_FROM, LABEL, REASON, SAY, SAY_WAIT, started, madeAt, firstOf, who, mayAuto, portalOnly, gate, stopped, remember,
   _t: { set: h => { hook = h || null; }, idTime, index, snap }, _reset: () => { IDX = new WeakMap(); SNAPC = null; } };

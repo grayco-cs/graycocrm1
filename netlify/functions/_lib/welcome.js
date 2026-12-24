@@ -1043,7 +1043,7 @@ async function jobWelcomePaused(t, D0){
 /* patch NEWONLY: January 4 — automatic ones still waiting from before never go. → the list for the office */
 async function dropBefore(ms, why){
   const old = i => i.status === 'held' && !(Date.parse(i.createdAt || 0) >= ms), l0 = (await readState()).st.items.some(old); let l = []; if (!l0) return l;
-  await change(st => { l = []; st.items.forEach(i => { if (!old(i)) return; l.push({ at: i.createdAt, who: s(i.name) || tidy(i.phone), what: SAY[i.kind] || i.kind }); i.status = 'skipped'; i.doneAt = iso(now()); i.result = { why }; const e = st.cust[i.custId]; if (e && e.welcome && e.welcome.itemId === i.id) e.welcome.status = 'skipped'; }); return l.length ? true : undefined; });
+  await change(st => { l = []; st.items.forEach(i => { if (!old(i)) return; const a = i.apptId && st.appts[i.apptId]; l.push({ at: i.createdAt, who: [s(i.name).slice(0, 50), phone10(i.phone) ? tidy(i.phone) : ''].filter(Boolean).join(' '), what: (SAY[i.kind] || i.kind) + (a && a.date ? ' · appointment ' + whenLabel(a.date, a.time) : '') }); i.status = 'skipped'; i.doneAt = iso(now()); i.result = { why }; const e = st.cust[i.custId]; if (e && e.welcome && e.welcome.itemId === i.id) e.welcome.status = 'skipped'; }); return l.length ? true : undefined; });
   return l;
 }
 /* data-entry mode: anything still waiting is dropped (never a backlog for later) */

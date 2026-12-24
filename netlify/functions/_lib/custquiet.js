@@ -460,7 +460,7 @@ async function massNew(id){ try { await massCas(st => { const c = arr(st.c).find
 /* patch NEWONLY: January 4 — what was held before it never goes. A person's own scheduled text (rule 'post') and subs stay. → the list for the office */
 async function dropBefore(ms, why){
   let l = []; const go = () => cas(st => { l = []; st.items.forEach(x => { if (!/^(held|mass)$/.test(x.status) || ruleIt(x) !== 'cust' || Date.parse(x.heldAt || 0) >= ms) return;
-    l.push({ at: x.heldAt, who: x.to, what: x.kind === 'sms' ? s(x.body) : s((x.payload || {}).subject) }); x.status = 'skipped'; x.error = why; x.doneAt = iso(now()); delete x.claim; }); return l.length > 0; });
+    l.push({ at: x.heldAt, who: x.to, what: x.kind === 'sms' ? s(x.body) : s((x.payload || {}).subject), inv: (/^ctext_invoice:inv\|(.+)$/.exec(s(x.key)) || [])[1] }); x.status = 'skipped'; x.error = why; x.doneAt = iso(now()); delete x.claim; }); return l.length > 0; });
   const had = (await list()).some(x => /^(held|mass)$/.test(x.status) && ruleIt(x) === 'cust' && Date.parse(x.heldAt || 0) < ms); if (had) { await go(); try { await massSweep(); } catch (e) {} } return l;
 }
 async function massReject(id){ let n = 0; await cas(st => { n = 0; st.items.forEach(x => { if (x.mass !== id || x.status !== 'mass') return; x.status = 'skipped'; x.error = 'not approved'; x.doneAt = iso(now()); n++; }); return n > 0; }); await massNew(id); return n; }
