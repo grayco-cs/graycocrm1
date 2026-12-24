@@ -340,7 +340,7 @@ export class Plan2D {
     if (dist(from, p) < 0.2) { this.finishTool(); return; }
     const ext = this.app.wallExterior;
     addWall(this.level, from, p, { exterior: ext, thickness: ext ? this.settings.extThick : this.settings.intThick });
-    this.chain.made++;
+    this.chain.made++; this.app.save();   // every wall is kept at once: a page that loads again in the middle of a run loses none (the run is still one step for Undo)
     if (dist(p, this.chain.pts[0]) < 0.05 && this.chain.pts.length > 1) { this.chain.pts.push(p); this.finishTool(); return; }
     this.chain.pts.push(p);
     this.app.refresh(false);
