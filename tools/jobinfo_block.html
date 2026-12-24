@@ -827,6 +827,7 @@ function css(){
 function install(){ try { wrapPct(); wrapGrid(); wrapDash(); wrapProfile(); wrapDocs(); } catch (e) { oops(e); }
   try { if (W._gcFP && !W._gcFP.__gcJI) { W._gcFP.__gcJI = true; W._gcFP.sched = function(pid){ return openSched(pid); }; } } catch (e) {} }
 install(); [1500, 6000, 20000].forEach(function(ms){ later(install, ms); });
+try { var openNow = D.getElementById('_gcJobDash'); if (openNow && !openNow.classList.contains('gcji-dash')) decorateDash(openNow.getAttribute('data-gcfp')); } catch (e) { oops(e); }   /* patch JOBTILESLATE: a job opened before this part had arrived */
 W._gcJobInfo = { open: openInfo, docs: openDocs, sched: openSched, canEdit: function(pid){ return canEdit(proj(pid)); }, custOf: custOf, setStatus: setStatus, decorate: decorateDash,
   state: function(){ return JSON.parse(JSON.stringify({ stats: STATS, wrapped: { pct: !!(W._gcSetProjectPct && W._gcSetProjectPct.__gcJI), dash: !!(W._gcJobDashboard && W._gcJobDashboard.__gcJI), profile: !!(W._gcOpenJobProfile && W._gcOpenJobProfile.__gcJI), docs: !!(W._gcJobDocsList && W._gcJobDocsList.__gcJI) }, pmSave: !!(PMF() && PMF().saveSched) })); } };
 try { console.log('[GC] ✏️ Field job info · progress means active · the job\'s documents and schedule pages (patch JOBINFO) — _gcJobInfo'); } catch (e) {}
