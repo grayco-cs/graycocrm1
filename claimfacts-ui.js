@@ -138,7 +138,7 @@ function wire(){
   X.cftext = function(A, v){ var c = G().get(v); if (c && W._gcMsgOne && W._gcMsgOne.claimOpen) W._gcMsgOne.claimOpen(c); };
   X.cfphotos = function(A){ if (A.S.easy) return X.ep(A, 'photos'); A.S.tab = 'photos'; return A.render(true); };
   X.cfstatus = function(A, v, t, ev, c){ if (!c || v === c.phase) return; return G().move(c.id, v).then(function(){ A.toast('Status: ' + v); A.render(true); }, function(e){ A.fail(e); }); };
-  X.cfappt = function(A, v, t, ev, c){ var id = v === 'off' ? '' : s(v) || s(c && c.id); FORM = FORM === id ? '' : id; return A.render(true); };
+  X.cfappt = function(A, v, t, ev, c){ var id = v === 'off' ? '' : s(v) || s(c && c.id); FORM = FORM === id && t && t.getAttribute && t.getAttribute('aria-expanded') ? '' : id; return A.render(true); };   /* only the button that opened it closes it: from the list the form is open already */
   X.cfapptsave = function(A, v){
     var c = G().get(v), g = function(n){ return s((A.root.querySelector('[name="' + n + '"]') || {}).value); }, d = g('cfDate'), t = g('cfTime'); if (!c) return; if (!/^\d{4}-\d\d-\d\d$/.test(d)) { A.S.err = 'Pick the day.'; return A.render(true); }
     return saveAppt(c, d, t).then(function(say){ FORM = ''; A.toast('Appointment: ' + say); A.render(true); }, A.fail);

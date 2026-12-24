@@ -52,7 +52,7 @@ try {
   ok('it waits for the admin’s OK, nothing left', /approval/.test(await waits('estimate')), await waits('estimate')); await out('estimate'); await sleep(500);
   ok('sent: now the adjuster', await A.ev(id => window._gcClaimSteps.of(window._gcClaims.get(id)).steps.find(x => x.k === 'est').state, ID) === 'done');
   await E('carrier', 2); await sleep(800); await at('appr', 'his estimate came in: compare'); await tap('.cst-go', 1500); ok('the comparison is open', /Compare the estimates/.test(await txt()) && /Theirs is/.test(await txt()), (await txt()).slice(0, 300)); await tap('[data-a="cmpsave"]', 1500);
-  await at('appr', 'seen: is it agreed?'); await tap('.cst-go');
+  await at('appr', 'seen: is it agreed?'); await tap('.cst-next .cst-alt');   /* he left lines out: the supplement is the first button, "It is agreed" the second */
   await at('build'); await tap('.cst-go'); await at('build', 'started; now the end of the work'); await A.page().setViewportSize({ width: 390, height: 844 }); console.log('    (from here on a phone)'); await sleep(500); await tap('.cst-go');
   await at('coc'); await tap('.cst-go', 3500); await paperIn('coc'); await upd("c => { c.docs.filter(d => d.kind === 'coc').forEach(d => { d.signedAt = d.updatedAt = new Date().toISOString(); }); }");
   await at('final', 'signed: the last look for a supplement comes first'); await tap('.cst-go', 1500); ok('the check is open, on the phone too', await has('[data-a="a7none"]') && await fits(), (await txt()).slice(0, 500));
