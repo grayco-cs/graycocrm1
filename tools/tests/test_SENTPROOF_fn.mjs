@@ -65,6 +65,8 @@ b('a draft the clean-up turned into Sent (status and sent date only)', { status:
 b('approved by a timer', { status: 'sent', sentDate: d3, _approvedBy: 'auto (1-day)', _approvedAt: d3 + 'T15:00:00Z' });
 b('its card was sent by the 24-hour rule', { status: 'sent', sentDate: d3 }, id => card(id, 'sent', { by: 'Automatic', role: 'auto', auto: true }));
 b('its approval card still waits', { status: 'sent', sentDate: d3, sentBy: S.pm.name }, id => card(id, 'waiting')); b('its card was refused', { status: 'sent', sentDate: d3 }, id => card(id, 'rejected'));
+W.put('users', W.get('users').concat([{ id: 'USUP', name: 'Sam Super', email: 'super.sample@grayco-cs.com', role: 'Superintendent', active: true }, { id: 'UAPM', name: 'Avery Apm', email: 'apm.sample@grayco-cs.com', role: 'APM', active: true }]));
+b('a superintendent’s name on it', { status: 'sent', sentDate: d3, sentBy: 'Sam Super' }); b('an APM’s name on it', { status: 'sent', sentDate: d3, sendLog: [{ by: 'Avery Apm', at: d3 }] });
 const rB = await sweep(); await workday('2026-12-03'); B.forEach(([l, j]) => ok(!j.got().length, l, [j.got().map(x => x.Body.slice(0, 60)), rB.skipped]));
 
 console.log('C. the approvals cannot be read');
@@ -79,4 +81,8 @@ const ST = require(path.join(FN, '_lib/custstale.js')), j3 = job(); put([mk('D3'
 const why = id => ST.why({ key: 'ctext_invoice:inv|' + id }, Date.now()); ok(/no record/.test(await why('D3')) && (await why('D4')) === '', 'a text waiting since the evening: dropped without proof, kept with it', [await why('D3'), await why('D4')]);
 blind = true; let thr = false; try { await why('D4'); } catch (e) { thr = true; } blind = false; ok(thr, 'and with the approvals not readable it stays waiting (not sent, not lost)');
 const pj = cut('window._gcSetProjectPct = function', h.lastIndexOf('window._gcSetProjectPct = function', h.indexOf("createdBy: 'auto-draw'\n"))); ok(!/sentDate: *today/.test(pj) && /createdBy: 'auto-draw'/.test(pj), 'the older slider draw is made without a sent date');
+{ const SP = require(path.join(W.ROOT, 'sentproof-core.js')); ok(SP.ofRecord({ sentBy: 'Cronin Automan' }) && !SP.ofRecord({ sentBy: 'cron' }) && !SP.ofRecord({ sentBy: 'auto (1-day)' }) && !SP.ofRecord({ sentBy: 'Automatic (Trust)' }), 'a person called Cronin is a person, a timer is not'); }
+{ const ln = (h.match(/if\(!_typed && [^\n]*/) || [''])[0], run = (typed, was, st, box) => { const f = new Function('_typed', '_was', 'document', 'sent', 'due', ln + ' return [sent, due];'); return f(typed, was, { getElementById: () => ({ value: st }) }, box, '2027-01-15').join('|'); };
+  ok(run(false, { status: 'draft' }, 'draft', '2026-12-31') === '|2027-01-15' && run(false, { status: 'sent', sentDate: '2026-12-20' }, 'draft', '2026-12-20') === '|2027-01-15' && run(true, { status: 'draft' }, 'draft', '2026-12-31') === '2026-12-31|2027-01-15' && run(false, { status: 'sent', sentDate: '2026-12-20' }, 'sent', '2026-12-20') === '2026-12-20|2027-01-15', 'the invoice editor: a draft keeps its own due date and gets no sent date; one put back to draft loses the sent date; a typed date and a sent one stay', ln); }
+ok(/if\(doEmail\) invRec=window\._gcSaidSent/.test(h), 'Preview / Save PDF is not a send');
 console.log(`${n - bad}/${n} passed`); process.exit(bad ? 1 : 0);

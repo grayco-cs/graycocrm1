@@ -29,11 +29,11 @@ rep("Oa(de=>de.map(Oe=>Oe.id===W.id?{...Oe,status:X}:Oe))", "Oa(de=>de.map(Oe=>O
 rep("Oa(X=>{var _u=X.map(de=>de.id===W.id?{...de,...Q,amt:parseFloat(Q.amt)||W.amt}:de);", "Oa(X=>{var _u=X.map(de=>de.id===W.id?window._gcSaidSent({...de,...Q,amt:parseFloat(Q.amt)||W.amt},de):de);")
 rep("      paidDate:status==='paid'?date:undefined, created:today()\n    });\n    try{ window._gcLastInvId = _newInvId; }catch(e){}\n",
     "      paidDate:status==='paid'?date:undefined, created:today()\n    });\n    invs[invs.length-1]=window._gcSaidSent(invs[invs.length-1],null);   /* patch SENTPROOF */\n    try{ window._gcLastInvId = _newInvId; }catch(e){}\n")
-rep("client:p.client||'',by:'Invoices'};\n    var freshInvs=", "client:p.client||'',by:'Invoices'};\n    invRec=window._gcSaidSent(invRec,null);   /* patch SENTPROOF */\n    var freshInvs=")
+rep("client:p.client||'',by:'Invoices'};\n    var freshInvs=", "client:p.client||'',by:'Invoices'};\n    if(doEmail) invRec=window._gcSaidSent(invRec,null);   /* patch SENTPROOF: a look at the PDF is no send */\n    var freshInvs=")
 rep("    sentEl.onchange=function(){\n      if(sentEl.value){\n        var d=new Date(sentEl.value+'T12:00:00');", "    var _typed=false, _was=Object.assign({},inv);\n    sentEl.onchange=function(){\n      _typed=!!sentEl.value;\n      if(sentEl.value){\n        var d=new Date(sentEl.value+'T12:00:00');")
 rep("      var sent=sentEl.value||'';\n      var due=dueEl.value||'';\n", "      var sent=sentEl.value||'';\n      var due=dueEl.value||'';\n"
-    "      /* patch SENTPROOF: the box shows the invoice date when there is no sent date; a draft nobody dated does not get it */\n"
-    "      if(!_typed && !_was.sentDate && document.getElementById('_ie_status').value==='draft'){ sent=''; due=''; }\n")
+    "      /* patch SENTPROOF: the box shows the invoice date when there is no sent date; a draft nobody dated does not get it, and one put back to draft loses it; its due date stays */\n"
+    "      if(!_typed && (!_was.sentDate || !/^(draft|)$/i.test(String(_was.status||''))) && document.getElementById('_ie_status').value==='draft') sent='';\n")
 rep("        type:inv.type||'client',\n        updatedAt:new Date().toISOString()\n      });\n\n      var list=await getInvs();",
     "        type:inv.type||'client',\n        updatedAt:new Date().toISOString()\n      });\n      Object.assign(inv, window._gcSaidSent(inv, _was, _typed));   /* patch SENTPROOF */\n\n      var list=await getInvs();")
 rep("/* ── make one invoice tell a consistent story ───────────────────────────── */\n", """/* patch SENTPROOF: a person says it is sent (status button, editor, "add invoice" form) → who and when on the invoice. x = the record as saved now,
