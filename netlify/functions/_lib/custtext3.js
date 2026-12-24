@@ -65,7 +65,7 @@ function sentDay(r){ return ymd(r.emailedAt || r.firstSentDate || r.sentAt || r.
 
 async function claim(k, extra){
   const C = core(); let got = false;
-  const r = await C.kvListUpdate(LOG_KEY, function(list){ if (list.some(function(x){ return x.k === k; })) return null; got = true; return { list: list.concat([Object.assign({ k: k, at: new Date(Date.now()).toISOString() }, extra || {})]).slice(-4000) }; });
+  const r = await C.kvListUpdate(LOG_KEY, function(list){ got = false; if (list.some(function(x){ return x.k === k; })) return null; got = true; return { list: list.concat([Object.assign({ k: k, at: new Date(Date.now()).toISOString() }, extra || {})]).slice(-4000) }; });
   return !!(r && r.ok && got);
 }
 /* the first run's stamp: nothing from before it ever texts (no backlog) */

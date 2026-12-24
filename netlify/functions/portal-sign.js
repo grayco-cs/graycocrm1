@@ -781,8 +781,8 @@ async function runFollowupsMail(opts){   /* disabled (GOLIVE2) — not called */
     if (!first || first.status !== 'sent') continue;
     const n = done + 1;
     let claimed = false;
-    await core().kvListUpdate(FU_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === c.key; }); if (!x || arr(x.sent).length !== done || x.stopped) return null; claimed = true; const rec = Object.assign({}, x, { sent: arr(x.sent).concat([{ n: n, at: nowIso, how: 'sending' }]) }); return { list: l.map(function(y){ return y === x ? rec : y; }), check: function(l2){ return l2.some(function(y){ return s(y.id) === c.key && arr(y.sent).length === n; }); } }; });
-    if (!claimed) continue;
+    const cw = await core().kvListUpdate(FU_KEY, function(l){ claimed = false; const x = l.find(function(y){ return s(y.id) === c.key; }); if (!x || arr(x.sent).length !== done || x.stopped) return null; claimed = true; const rec = Object.assign({}, x, { sent: arr(x.sent).concat([{ n: n, at: nowIso, how: 'sending' }]) }); return { list: l.map(function(y){ return y === x ? rec : y; }), check: function(l2){ return l2.some(function(y){ return s(y.id) === c.key && arr(y.sent).length === n; }); } }; });
+    if (!claimed || !cw.ok) continue;   /* not surely ours: nothing is sent */
     const pm = pmFull(data, p);
     const sent = await sendFromPm(first, p, pm);
     await core().kvListUpdate(FU_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === c.key; }); if (!x) return null;

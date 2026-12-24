@@ -2684,20 +2684,9 @@ async function pushTo(emails, title, text){
   return sent;
 }
 /* a shared list in gc_kv (gc_office_tasks, gc_job_messages — JSON text, the CRM's format) changed without losing anybody's save:
-   read, change, read again just before writing (changed meanwhile: start over), write, read back (the same careful way portal.js does) */
-async function kvListUpd(key, mutate){
-  const read = async function(){ const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: H() }); if (!r.ok) return null; const rows = await r.json().catch(function(){ return null; }); if (!Array.isArray(rows)) return null; let v = rows[0] ? rows[0].value : ''; if (v == null || v === '') v = []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } } return Array.isArray(v) ? { list: v, at: s(rows[0] && rows[0].updated_at) } : null; };
-  for (let tries = 0; tries < 5; tries++) {
-    const cur = await read(); if (!cur) return { ok: false };
-    const m = mutate(clone(cur.list)); if (!m || !m.list) return { ok: true, unchanged: true };
-    const again = await read(); if (!again || again.at !== cur.at || JSON.stringify(again.list) !== JSON.stringify(cur.list)) { await new Promise(function(r){ setTimeout(r, 150 + 200 * tries); }); continue; }
-    const now = new Date().toISOString();
-    const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: key, value: JSON.stringify(m.list), updated_at: now }) });
-    if (!w.ok) return { ok: false };
-    const after = await read(); if (!after || !m.check || m.check(after.list)) return { ok: true };
-  }
-  return { ok: false };
-}
+   the server's one writer, _lib/kvlist.js (the same as portal.js kvListUpdate) */
+const KVL = require('./_lib/kvlist.js').make({ url: function(){ return sbUrl(); }, headers: function(x){ return H(x); } });
+async function kvListUpd(key, mutate, opts){ return KVL.update(key, mutate, opts); }
 /* the CRM's office to-do list (gc_kv gc_office_tasks, JSON text) — added once per id */
 async function officeTodo(id, label, note){
   const has = function(l){ return l.some(function(t){ return t && s(t.id) === id; }); }, now = new Date().toISOString();
