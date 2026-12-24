@@ -130,7 +130,8 @@ async function markSent(id, rec){
 function refPath(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref)); return m ? m[1] : ''; }
 async function fileBytes(ref){
   const path = refPath(ref); if (!path || !svcKey()) return null;
-  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { headers: SH() }); if (!r.ok) return null; const b = Buffer.from(await r.arrayBuffer()); return b.length <= 20 * 1024 * 1024 ? b : null; } catch (e) { return null; }
+  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { headers: SH() }); if (!r.ok) return null; const b = Buffer.from(await r.arrayBuffer()); if (b.length > 20 * 1024 * 1024) return null;
+    return crypto.createHash('sha256').update(b).digest('hex') === path.slice(0, 64) ? b : null; }   /* the address is the file's fingerprint: other bytes there are not the file somebody OK'd */ catch (e) { return null; }
 }
 async function signedLink(ref){
   const path = refPath(ref); if (!path || !svcKey()) return '';
@@ -185,6 +186,7 @@ async function sendWebhook(item){
   const url = env('GC_WEBHOOK_URL'); if (!url) return { ok: false, needsAccess: true, error: 'GC_WEBHOOK_URL is not set on Netlify.' };
   if (!/^https:\/\//i.test(url)) return { ok: false, permanent: true, error: 'GC_WEBHOOK_URL must start with https://' };
   const ev = Object.assign({}, item.event || {});
+  for (const f of [ev.doc, ev.estimate]) if (f && f.ref && !(await fileBytes(f.ref))) return { ok: false, error: '"' + (s(f.name) || 'The file') + '" could not be read, so nothing was sent. It is tried again.' };
   if (ev.doc && ev.doc.ref) ev.doc = Object.assign({}, ev.doc, { url: await signedLink(ev.doc.ref) });
   if (ev.estimate && ev.estimate.ref) ev.estimate = Object.assign({}, ev.estimate, { url: await signedLink(ev.estimate.ref) });
   const body = JSON.stringify({ id: s(item.id), source: 'grayco-crm', type: 'claim.' + s(ev.kind || 'update'), sentAt: new Date().toISOString(), claim: item.claim || {}, event: ev, summary: describe(item) });

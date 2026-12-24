@@ -39,21 +39,23 @@ function addresses(c, job, settings, inbox){
   return out;
 }
 /* what goes with this item: [{ ref, name }] */
-function filesOf(item){ const ev = (item && item.event) || {}, one = f => f && s(f.ref) ? [{ ref: s(f.ref), name: s(f.name) || 'a file' }] : []; return ev.kind === 'reply' ? [].concat.apply([], arr((ev.reply || {}).files).map(one)) : one(ev.doc && ev.doc.ref ? ev.doc : ev.estimate); }
+function filesOf(item){ const ev = (item && item.event) || {}, seen = new Set(); return arr((ev.reply || {}).files).concat([ev.doc, ev.estimate]).filter(f => f && s(f.ref) && !seen.has(s(f.ref)) && seen.add(s(f.ref))).map(f => ({ ref: s(f.ref), name: s(f.name) || 'a file' })); }   /* every file in it, whatever kind it says it is */
+/* our own costs, sub bids and contracts are never an adjuster's business: such a paper needs an admin's OK too */
+const INNER = /\b(bids?|quotes?|quotation|subs?|subcontract\w*|labou?r|costs?|contracts?|bills?|payroll|margins?|profit|takeoffs?)\b/i, inner = d => INNER.test([d.name, d.fileName, d.title, d.kind, d.type, d.cat, d.category].map(s).join(' | ').replace(/[_\-.]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2'));
 const GUARDED = /^(estimate|invoice|package|final)$/, FP = /^sb:crm-files\/([0-9a-f]{64})\./;
 /* the files of the claim → { ref → needs an admin's OK } */
 function claimFiles(c){
   const m = new Map(), add = (ref, g) => { if (s(ref)) m.set(s(ref), m.get(s(ref)) || !!g); }, theirs = {}; arr(c.estimates).forEach(e => { if (e && !e.deleted) { if (e.side === 'carrier') theirs[s(e.fileRef)] = 1; add(e.fileRef, e.side !== 'carrier'); } });
-  arr(c.docs).forEach(d => { if (d && !d.deleted) add(d.ref, GUARDED.test(s(d.kind)) && !d.inbound && !theirs[s(d.ref)]); }); arr(c.supplements).forEach(x => { if (x && !x.deleted) add(x.ref, false); }); arr(c.photos).forEach(x => add(x && x.ref, false)); return m;
+  arr(c.docs).forEach(d => { if (d && !d.deleted) add(d.ref, !d.inbound && !theirs[s(d.ref)] && (GUARDED.test(s(d.kind)) || (s(d.kind) !== 'supplement' && inner(d)))); }); arr(c.supplements).forEach(x => { if (x && !x.deleted) add(x.ref, false); }); arr(c.photos).forEach(x => add(x && x.ref, false)); return m;
 }
 /* the marks one item needs OK'd: its guarded files, or the item itself when it carries numbers and no file */
-function marks(item, m){ const F = filesOf(item), k = s(item.event && item.event.kind); const g = F.filter(f => m.get(f.ref) || GUARDED.test(k)).map(f => { const x = FP.exec(f.ref); return x ? x[1] : f.ref; }); return g.length || F.length || !GUARDED.test(k) ? g : ['item:' + s(item.id) + ':' + require('crypto').createHash('sha256').update(JSON.stringify([s(item.event.text), (item.event.estimate || {}).totals || 0])).digest('hex').slice(0, 24)]; }
+function marks(item, m){ const F = filesOf(item), k = s(item.event && item.event.kind); const g = F.filter(f => m.get(f.ref) || GUARDED.test(k)).map(f => { const x = FP.exec(f.ref); return x ? x[1] : f.ref; }); return g.length || F.length || !GUARDED.test(k) ? g : ['item:' + s(item.id) + ':' + require('crypto').createHash('sha256').update(JSON.stringify([s(item.event.what), s(item.event.text), (e => [s(e.label), s(e.version), e.totals || 0])(item.event.estimate || {})])).digest('hex').slice(0, 24)]; }
 const okKey = id => 'claimok:' + s(id);
-/* the files this item takes along that are not on the claim but among the job's papers: also ref → needs an admin's OK (estimate, invoice, change order, pay app) */
+/* the files this item takes along that are not on the claim but among the job's papers: also ref → needs an admin's OK (estimate, invoice, change order, pay app, sub bid, cost, contract) */
 async function withJob(item, c){
   const m = claimFiles(c); if (!s(c.projectId)) return m;
   for (const f of filesOf(item).slice(0, 12)) { if (m.has(f.ref)) continue; const r = await MG.D.sb('gc_kv?select=key,value&key=like.doc:*&value->>ref=eq.' + encodeURIComponent(f.ref)); if (!r.ok) throw new Error('job papers'); const rows = await r.json();
-    const d = arr(rows).map(x => { let v = x && x.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; }).find(d => d && d.deleted !== true && s(d.pid || d.projectId) === s(c.projectId)); if (d) m.set(f.ref, !!require('./moneypaper.js').moneyPaper(d)); }
+    const d = arr(rows).map(x => { let v = x && x.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; }).find(d => d && d.deleted !== true && s(d.pid || d.projectId) === s(c.projectId)); if (d) m.set(f.ref, !!require('./moneypaper.js').moneyPaper(d) || inner(d)); }
   return m;
 }
 /* an admin's OK for the items of one approval: { claimId, items } */
