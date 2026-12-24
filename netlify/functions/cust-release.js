@@ -62,6 +62,8 @@ async function runRelease(opts){
   const CQ = require('./_lib/custquiet.js');
   CQ.setAfterSend(jobMsgReleased); CQ.setOnDrop(onDropped); CQ.setOnStopped(onStopped);
   const t = Date.now();
+  /* patch NEWONLY: until January 4 who is known now is kept as marks; on January 4, 9 AM, before anything goes, everything from before is closed (one list for the office) */
+  let start = null; try { const NC = require('./_lib/newcust.js'); start = NC.started(t) ? await NC.sweep() : await NC.remember(); } catch (e) { start = { error: s(e && e.message || e) }; try { console.log('[newonly] ' + start.error.slice(0, 160)); } catch (e2) {} }
   /* patch WELCOME: the customer welcome / appointment notices — new appointments, jobs in estimating / turned green, moved or
      cancelled appointments; what is due goes now, the rest waits for 7 AM / Monday 8 AM in its own list (_lib/welcome.js) */
   let welcome = null; try { welcome = await require('./_lib/welcome.js').tick({}); } catch (e) { welcome = { error: s(e && e.message || e) }; }
@@ -69,6 +71,7 @@ async function runRelease(opts){
   const AUTO = require('./_lib/automations.js');   /* patch AUTOPANEL: the 7 AM release (default ON — only what a person approved) */
   { const h = await AUTO.gate('cust_release'); if (h) return Object.assign({ ok: true }, h); }
   const out = { ok: true, welcome };
+  if (start && start.stopped) out.beforeStart = start.stopped;
   await customerTurn(out);
   if (CQ.quiet(t)) return out;
   /* patch SCHEDREVIEW: approved 🌧 weather-day notes for customers that waited for data-entry mode to end (only while their dates are still ahead) */

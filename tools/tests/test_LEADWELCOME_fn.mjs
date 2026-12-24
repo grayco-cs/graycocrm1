@@ -12,7 +12,7 @@ const SRC = path.join(WT, 'netlify/functions');
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok-w',
   TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com' });
 ['OWNER_EMAILS', 'ANTHROPIC_API_KEY', 'CUST_QUIET_OFF', 'PORTAL_BASE_URL', 'LOGO_BASE_URL', 'PORTAL_MAIL_OFF', 'TWILIO_LOCAL_NUMBERS', 'URL', 'DEPLOY_PRIME_URL', 'APPT_WELCOME_OFF', 'BID_SEND_FROM'].forEach(k => { delete process.env[k]; });
-let pass = 0, fail = 0;
+let pass = 0, fail = 0; const ONLY = process.argv[3] || '';   /* '7' = only the last two parts */
 const redact = v => JSON.stringify(v === undefined ? null : v).replace(/\+?1?\d{10}/g, '<phone>').replace(/[A-Za-z0-9._%+-]+@(?!grayco-cs\.com)[A-Za-z0-9.-]+\.[a-z]{2,}/gi, '<email>').slice(0, 1200);
 function ok(c, m, i){ if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (i !== undefined ? '  ' + redact(i) : '')); } }
 
@@ -101,6 +101,7 @@ const wipe = () => { const v = st(); delete v.leadArm; setKv('gc_welcome', v); }
 (async () => {
   for (const paused of [true, false]) {
     const D = d => new Date(Date.parse(paused ? '2026-12-28T12:00:00Z' : '2027-01-04T12:00:00Z') + d * 86400e3).toISOString().slice(0, 10), H = paused ? 'data-entry mode on' : 'after January 1';
+    if (!ONLY) {
     console.log('1. 200 leads that are there already (' + H + ')'); await world(paused); await until(D(0) + ' 09:30'); wipe();
     const olds = []; for (let i = 0; i < 200; i++) { const l = inb('OLD' + i, 'Old Person' + String.fromCharCode(65 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26)), '901555' + (4000 + i), Object.assign({ createdAt: iso(i % 2 ? T - 70 * 60e3 + i * 1000 : T - 3 * 3600e3 - i * 600e3) }, i % 3 === 1 ? LSA : i % 3 === 2 ? CALL : {})); olds.push(l); if (i % 5) olds[i].row = book(l, D(2 + i % 20), { addedAt: iso(i % 2 ? T - 60 * 60e3 + i * 1000 : T - 2 * 3600e3 - i * 300e3) }); }
     { const v = st(); olds.forEach(l => { if (l.row) v.pend['a:' + l.row.id] = { at: iso(T - 3600e3), pausePass: true, leadId: l.id, why: 'no customer on it yet', noContactSince: iso(T - 3600e3) }; }); setKv('gc_welcome', v); }
@@ -141,6 +142,30 @@ const wipe = () => { const v = st(); delete v.leadArm; setKv('gc_welcome', v); }
     await until(D(1) + ' 12:00'); one('9015551451', 'the lead picked in the form: one welcome, one job'); one('9015551452', '"Before you book" made the job on the page: one welcome, still one job');
 
     console.log('6. at once'); await world(paused); await until(D(0) + ' 09:00'); for (let i = 0; i < 40; i++) { book(inb('M' + i, 'Many Person' + String.fromCharCode(65 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26)), '90155520' + String(i).padStart(2, '0')), D(3)); T += 30e3; } await until(D(0) + ' 16:50'); ok(SMS.length > 0 && SMS.length <= 12 && Object.values(SMS.reduce((o, x) => { o[x.To] = (o[x.To] || 0) + 1; return o; }, {})).every(n => n === 1), '40 booked in one day: ' + SMS.length + ' go (the daily limit of 12 holds), nobody twice', SMS.length);
+    }
+    /* 12/24 (security check of this branch + the owner's own words): what happens BETWEEN the booking and 9 AM counts, and who is never a customer */
+    console.log('7. changed between the booking and 9 AM (' + H + ')'); await world(paused); await until(D(0) + ' 21:00'); const say7 = d => to(d).map(x => x.Body.slice(0, 70)).concat(MAIL.filter(m => JSON.stringify(m.to).includes(d)).map(m => 'mail ' + m.subject));
+    const ch = { 'marked Lost': { stage: 'Lost' }, 'marked Lost (status)': { status: 'lost' }, 'a Google lead marked bad': { lsaCheck: 'bad' }, 'marked a duplicate': { inboxState: 'duplicate' }, 'merged into another': { mergedInto: 'LEADIN-z' }, 'archived': { archived: true }, 'dismissed': { inboxState: 'dismissed' }, 'deleted': { deleted: true }, 'not bidding': { notBidding: true } };
+    let q = 0; const L7 = {}; for (const n in ch) { q++; const l = inb('Z' + q, 'Zed Person' + String.fromCharCode(64 + q), '901555160' + q, n.includes('Google') ? LSA : {}); L7[n] = l; book(l, D(3)); T += 61e3; }
+    const cxl = inb('ZC', 'Cora Cancel', '9015551621'), cxr = book(cxl, D(3)); T += 61e3; const del = inb('ZD', 'Dora Deleted', '9015551622'), delr = book(del, D(3)); T += 61e3; const stay = inb('ZS', 'Sue Stays', '9015551623'); book(stay, D(3));
+    await until(D(0) + ' 22:30'); const jobs7 = list('projects').length;
+    for (const n in ch) upd('leads', L7[n].id, Object.assign({ updatedAt: iso(T) }, ch[n])); upd('schedule', cxr.id, { status: 'cancelled', updatedAt: iso(T) }); setKv('schedule', list('schedule').filter(r => r.id !== delr.id));
+    await until(D(1) + ' 16:50'); const got7 = Object.keys(ch).filter(n => say7(L7[n].phone).length); ok(jobs7 > 5 && !got7.length, 'booked at 9 PM and before 9 AM the lead was ' + Object.keys(ch).join(', ') + ': no text, no e-mail', got7.map(n => [n, say7(L7[n].phone)]));
+    ok(!say7(cxl.phone).length && !say7(del.phone).length, 'the appointment was cancelled or taken off the schedule meanwhile: nothing', [say7(cxl.phone), say7(del.phone)]); one(stay.phone, 'the one nothing changed on: the welcome at 9 AM');
+
+    console.log('8. never a customer (' + H + ')'); await world(paused); await until(D(0) + ' 09:30');
+    setKv('subs', [{ id: 'S1', name: 'Sam Sheetrock', company: 'Sheetrock Pros', phone: '(901) 555-1701', email: 'sam@example.com' }]); setKv('vendors', [{ id: 'V1', name: 'Vera Vendor', company: 'Tile Depot', phone: '9015551702', email: 'vera@example.com' }]);
+    const nv = { 'a sub': inb('Q1', 'Samuel Rock', '9015551701'), 'a vendor (by e-mail)': inb('Q2', 'V Sells', '9015551792', { email: 'Vera@Example.com' }), 'staff (cell)': inb('Q3', 'Paddy Home', '9015559993'), 'a sub typed in by staff': lead('Rocky Sam', '901-555-1701') };
+    for (const n in nv) { book(nv[n], D(3)); T += 61e3; }
+    const pv = { 'private': { private: true, scope: 'personal' }, 'personal': { personal: true }, 'my own': { scope: 'mine' }, 'internal': { internal: true } }; const P8 = {}; let z = 0; for (const n in pv) { z++; P8[n] = inb('PV' + z, 'Priv Person' + String.fromCharCode(64 + z), '901555171' + z); book(P8[n], D(3), pv[n]); T += 61e3; }
+    /* the same on a job staff made themselves */
+    const pj = inb('PJ', 'Jo Private', '9015551721'); put('projects', { id: 'PRJPV', name: 'Jo Private', client: 'Jo Private', clientPhone: '9015551721', status: 'bidding', type: 'Residential Reno', leadId: pj.id, pm: 'Pat Miller', createdAt: iso(T), createdBy: 'Owen Admin' }); book(pj, D(3), { pid: 'PRJPV', private: true, scope: 'personal' });
+    /* claims@: the insured gets the ONE welcome when staff book the visit; not when the number on the lead is the adjuster's */
+    const CL = { source: 'Claims e-mail (claims@)', origin: 'claims', sourceKind: 'claims-email', websiteLead: false, websiteForm: '', type: 'insurance', leadKind: '', isInsurance: true, claimNumber: 'CLM-7', carrier: 'Example Mutual' };
+    const c1 = inb('CL1', 'Ina Insured', '9015551731', Object.assign({ notes: 'Adjuster: Al Adjuster · 901-555-1799 · al@example.com\nFrom: Al <al@example.com>' }, CL)); book(c1, D(3)); T += 61e3; const c2 = inb('CL2', 'Ivan Insured', '9015551732', Object.assign({ notes: 'New claim\nAdjuster: Ann Adjuster · (901) 555-1732' }, CL)); book(c2, D(3));
+    await until(D(2) + ' 16:50'); const g8 = Object.keys(nv).filter(n => welc(nv[n].phone.replace(/\D/g, '')).length || MAIL.some(m => /^Welcome/.test(m.subject) && JSON.stringify(m.to).toLowerCase().includes(String(nv[n].email || 'no-mail')))); ok(!g8.length, 'on our own sub, vendor or staff list: ' + Object.keys(nv).join(', '), g8);
+    const p8 = Object.keys(P8).filter(n => say7(P8[n].phone).length); ok(!p8.length && !say7('9015551721').length, 'an appointment marked private, personal, my own or internal: nothing', p8.concat(say7('9015551721')));
+    one('9015551731', 'an insurance lead from claims@, visit booked: the one welcome'); ok(!say7('9015551732').length, 'the number on it is the adjuster\'s: nothing to the adjuster', say7('9015551732'));
   }
   ok(!NIGHT.length, 'nothing left outside 9 AM-5 PM', NIGHT);
   console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
