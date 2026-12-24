@@ -125,7 +125,7 @@ function make(ctx){
     }
     if (a === 'invoice-paid') {   /* a payment collected → the seller's commission for that period is credited */
       if (!staffOk) return { status: 403, out: { ok: false, error: 'Only an admin or the office records payments.' } };
-      const r = await ctx.contractChange(s(body.contractId), function(c){ let n = 0; c.invoices = arr(c.invoices).map(function(v){ if (s(v.year) !== s(body.year) || v.status === 'paid') return v; n++; return Object.assign({}, v, { status: 'paid', paidAt: ymd(body.date) || nowIso().slice(0, 10), paidBy: who.email }); }); if (!n) return 'none'; });
+      const r = await ctx.contractChange(s(body.contractId), function(c){ let n = 0; c.invoices = arr(c.invoices).map(function(v){ if (s(v.year) !== s(body.year) || v.status === 'paid') return v; n++; return Object.assign({}, v, { status: 'paid', paidAt: ymd(body.date) || require('./memday.js').day(), paidBy: who.email }); }); if (!n) return 'none'; });
       return r.ok && r.result === 'ok' ? { status: 200, out: { ok: true, lines: M.commissionLines(r.c) } } : { status: 404, out: { ok: false, error: 'No such invoice.' } };
     }
     if (a === 'settings-set') {
@@ -260,7 +260,7 @@ function make(ctx){
       systems.forEach(function(x){ b.push({ t: 'h', text: x.name }); b.push({ t: 'row', left: 'Condition', right: x.condition || '—' }); b.push({ t: 'row', left: 'Age', right: x.age || '—' }); b.push({ t: 'row', left: 'Remaining life', right: x.life || '—' }); if (x.note) b.push({ t: 'p', text: x.note }); b.push({ t: 'gap', h: 3 }); });
       b.push({ t: 'h', text: '5-year budget forecast' });
       [0, 1, 2, 3, 4].forEach(function(k){ const tot = systems.reduce(function(t, x){ return t + x.budget[k]; }, 0); b.push({ t: 'row', left: String(yr + k) + ' — ' + systems.filter(function(x){ return x.budget[k] > 0; }).map(function(x){ return x.name; }).join(', '), right: usd(tot) }); });
-      b.push({ t: 'gap', h: 8 }); b.push({ t: 'p', text: 'Prepared by ' + (who.name || 'GrayCo') + ' · ' + new Date().toISOString().slice(0, 10) + ' · estimates for planning, not a bid.', size: 9, muted: true });
+      b.push({ t: 'gap', h: 8 }); b.push({ t: 'p', text: 'Prepared by ' + (who.name || 'GrayCo') + ' · ' + require('./memday.js').day() + ' · estimates for planning, not a bid.', size: 9, muted: true });
       let ref = ''; try { const pdf = S.buildPdf(b.filter(Boolean)); ref = await ctx.storePdf(pdf, 'Property Condition Report ' + yr + ' — ' + job + '.pdf'); } catch (e) { return { status: 500, out: { ok: false, error: 'Could not make the PDF.' } }; }
       const q = await C().autaiQueue({ kind: 'portal_post', projectId: pid, text: '📋 Your Property Condition Report for ' + yr + ' is ready: each system\'s condition and remaining life, and a 5-year budget forecast.' + (ref ? '' : ' (We will send the PDF separately.)'),
         photos: ref ? [{ ref: ref, name: 'Property Condition Report ' + yr + '.pdf', type: 'application/pdf' }] : [], by: who.name || who.email, source: 'condition-report' }, who);
@@ -294,7 +294,7 @@ function make(ctx){
       const pid = s(body.pid), p = ctx.findProject(A.data, pid); if (!p) return { status: 404, out: { ok: false, error: 'The job is not in the cloud yet.' } };
       const mine = A.list.filter(function(c){ return s(c.pid) === pid; }), visits = [].concat.apply([], mine.map(function(c){ return arr(c.visits); })).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; });
       const last = visits[0] || null, words = ctx.carrierWords(p), f = body.fields && typeof body.fields === 'object' ? body.fields : {};
-      const fields = { property: s(f.property) || s(p.address) || ctx.scrub(p.name, words), customer: s(f.customer) || s(p.client), date: new Date().toISOString().slice(0, 10),
+      const fields = { property: s(f.property) || s(p.address) || ctx.scrub(p.name, words), customer: s(f.customer) || s(p.client), date: require('./memday.js').day(),
         inspectedOn: s(f.inspectedOn) || (last ? s(last.at).slice(0, 10) : ''), inspector: s(f.inspector) || who.name || '', findings: ctx.scrub(s(f.findings) || (last ? s(last.note) : ''), words), years: s(f.years) || '5' };
       if (!fields.inspectedOn) return { status: 400, out: { ok: false, error: 'No inspection on file for this property yet — post a visit first, or type the inspection date.' } };
       const L = require('./maint-docs.js').letter(s(body.kind), fields, A.settings, ctx.sel()); if (!L) return { status: 400, out: { ok: false, error: 'Which letter?' } };
@@ -303,7 +303,7 @@ function make(ctx){
       return { status: 200, out: { ok: !!(q.out && q.out.ok), postId: q.out && q.out.id, ref: ref, pdf: body.preview ? L.pdf.toString('base64') : undefined } };
     }
     if (a === 'agreement') {   /* the blank Maintenance Agreement (DRAFT) for Forms & Docs / printing */
-      const T = A.settings.tiers.bronze; return { status: 200, out: { ok: true, name: 'GrayCo Maintenance Agreement (DRAFT).pdf', pdf: require('./maint-docs.js').agreement({ customer: '', property: '', plans: [], tierName: T.name, discount: T.discount, autoRenew: false, date: nowIso().slice(0, 10) }, ctx.sel()).toString('base64') } };
+      const T = A.settings.tiers.bronze; return { status: 200, out: { ok: true, name: 'GrayCo Maintenance Agreement (DRAFT).pdf', pdf: require('./maint-docs.js').agreement({ customer: '', property: '', plans: [], tierName: T.name, discount: T.discount, autoRenew: false, date: require('./memday.js').day() }, ctx.sel()).toString('base64') } };
     }
     if (a === 'pamphlet' || a === 'pamphlet-mail') {
       const D = require('./maint-docs.js'), aud = D.AUD[s(body.audience)] ? s(body.audience) : 'residential';

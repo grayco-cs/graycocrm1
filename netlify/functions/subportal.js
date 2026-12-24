@@ -611,7 +611,7 @@ async function apprHold(userId, jobId){
 async function papersMissing(userId, profile){
   let items = []; try { const r = await getRow('subdocs', userId); items = arr(r && r.data && r.data.items); } catch (e) { items = []; }
   if (profile) items = mergeCrm(items, await crmPapersOf(profile).catch(function(){ return []; }));   /* patch PAPERS1 */
-  const today = new Date().toISOString().slice(0, 10), bad = [];
+  const today = require('./_lib/memday.js').day(), bad = [];
   REQUIRED_PAPERS.forEach(function(p){
     const have = items.filter(function(d){ return d && d.type === p[0] && !d.rejected; });   /* patch SUBDOCDENY: a paper GrayCo denied is not on file */
     if (!have.length) bad.push(p[1] + ' is missing');

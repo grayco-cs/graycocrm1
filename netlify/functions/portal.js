@@ -454,7 +454,7 @@ function invCustStatus(r, bal, today){
   const st = low(r.status);
   if (bal <= 0 && (invPaid(r) || invAmount(r) > 0)) return 'Paid';
   const due = ymd(r.dueDate || r.due);
-  if (/overdue|late|past/.test(st) || (due && due < (today || new Date().toISOString().slice(0, 10)))) return 'Overdue';
+  if (/overdue|late|past/.test(st) || (due && due < (today || require('./_lib/memday.js').day()))) return 'Overdue';
   if (bal > 0 && bal < invAmount(r) - 0.004) return 'Partly paid';   /* patch PORTALQA: the CRM's "partial" — was shown as Sent with the full amount */
   if (/sent|emailed|mailed/.test(st) || r.emailedAt || r.firstSentDate) return 'Sent';
   if (/approv/.test(st) || r.approved === true || r._approvedAt) return 'Approved';

@@ -396,7 +396,7 @@ async function spSign(paths){
 }
 function spPapersOf(items, signed, claimed){
   claimed = claimed || {};
-  const today = new Date().toISOString().slice(0, 10), newest = function(type){ return arr(items).filter(function(d){ return d && d.type === type && !d.rejected; })   /* patch SUBDOCDENY: a denied paper is not on file */.sort(function(a, b){ return s(b.uploadedAt).localeCompare(s(a.uploadedAt)); }); };
+  const today = require('./_lib/memday.js').day(), newest = function(type){ return arr(items).filter(function(d){ return d && d.type === type && !d.rejected; })   /* patch SUBDOCDENY: a denied paper is not on file */.sort(function(a, b){ return s(b.uploadedAt).localeCompare(s(a.uploadedAt)); }); };
   const cur = function(d){ return !!d && (d.wcExempt === true || !s(d.expirationDate) || s(d.expirationDate).slice(0, 10) >= today); };
   const one = function(d){ return d ? { ok: cur(d), exp: s(d.expirationDate).slice(0, 10), exempt: d.wcExempt === true, name: clip(d.fileName || d.label, 160), url: s(signed[s(d.fileRef)]) } : null; };
   const w9 = newest('w9')[0], gl = newest('insurance_general')[0], wc = newest('insurance_workers_comp')[0];
@@ -1458,7 +1458,7 @@ function invState(iv){
   return 'submitted';
 }
 function payDateFor(recv){
-  const d = new Date((ymd(recv) || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z');
+  const d = new Date((ymd(recv) || require('./_lib/memday.js').day()) + 'T12:00:00Z');
   const day = d.getUTCDay(), cut = new Date(d);
   if (day <= 3) cut.setUTCDate(d.getUTCDate() + (3 - day)); else cut.setUTCDate(d.getUTCDate() + (7 - day) + 3);
   const pay = new Date(cut); pay.setUTCDate(cut.getUTCDate() + 9);   /* patch SUBREVIEW (owner 12/14): in by Wednesday → paid the NEXT week's Friday (was that Friday) — the same rule as _lib/subinv.js payRule */
@@ -2015,7 +2015,7 @@ async function partnerAction0(action, body, ctx){
     if (addr.replace(/[^A-Za-z0-9]/g, '').length < 6) throw Fail(400, 'Type the job’s street address.');
     const files = await uploadsOf(sub, [body.uploadId], null);
     if (!files.length) throw Fail(400, 'Attach your invoice (a PDF or a photo).');
-    const today = new Date().toISOString().slice(0, 10);
+    const today = require('./_lib/memday.js').day();
     const eid = newId('E');
     await dbPost('gc_sub_event', { id: eid, kind: 'invoice', project_id: null, sub_id: s(sub.id), data: { subName: s(sub.name || sub.company), invId: 'SPI_' + eid,
       amount: amount, po: clip(body.po, 40), invNum: clip(body.invNum, 40), note: clip(body.note, 500), notOnJob: true, jobAddr: addr, jobName: clip(body.jobName, 120),
@@ -2030,7 +2030,7 @@ async function partnerAction0(action, body, ctx){
     const files = await uploadsOf(sub, [body.uploadId], p.id);
     let scopeTitle = '';
     if (body.scopeId) { const sc = ctx.scopes.find(function(x){ return s(x.id) === s(body.scopeId) && s(x.project_id) === s(p.id); }); if (sc) scopeTitle = clip(sc.title, 120); }
-    const today = new Date().toISOString().slice(0, 10);
+    const today = require('./_lib/memday.js').day();
     const eid = newId('E');
     await dbPost('gc_sub_event', { id: eid, kind: 'invoice', project_id: s(p.id), sub_id: s(sub.id), data: { subName: s(sub.name || sub.company), invId: 'SPI_' + eid,
       amount: amount, po: clip(SW().poOf(p) || body.po, 40), invNum: clip(body.invNum, 40), note: clip(body.note, 500), scopeId: clip(body.scopeId, 80), scopeTitle: scopeTitle,
@@ -2308,7 +2308,7 @@ async function bidPapers(profileId, profile){
   const rows = await dbGet('sp_rows', 'select=id,data&key=' + eq('subdocs/' + profileId));
   let items = arr(rows[0] && rows[0].data && rows[0].data.items);
   if (profile) try { items = HUB().mergeCrm(items, await HUB().crmPapersOf(profile)); } catch (e) {}   /* patch PAPERS1: the CRM sub record counts */
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day();
   const out = { ok: true, missing: [], expired: [], have: [] };
   BID_PAPERS.forEach(function(k){
     const docs = items.filter(function(d){ return s(d.type) === k[0]; });

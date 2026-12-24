@@ -172,7 +172,7 @@ async function papersAll(){
   return by;
 }
 function papersOut(items){
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day();
   const one = function(type){ const have = arr(items).filter(function(d){ return d.type === type; }); if (!have.length) return null;
     const cur = have.some(function(d){ return !s(d.expirationDate) || s(d.expirationDate).slice(0, 10) >= today || d.wcExempt === true; });
     const exp = have.map(function(d){ return s(d.expirationDate).slice(0, 10); }).filter(Boolean).sort().pop() || '';
