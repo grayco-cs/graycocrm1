@@ -266881,16 +266881,20 @@ W._gcLeftCard = function(box, name){
   function end(email){
     sg.innerHTML = '<b>Ending their sign-in…</b>';
     endSign(u, email).then(function(r){
-      if (r.ok) { sg.innerHTML = '<b>✓ Their sign-in has ended.</b><div style="color:#374151">' + esc(first) + ' cannot sign in any more. A page they still have open gets nothing new and cannot save.</div>'; return; }
+      /* patch SECONDSIGN: "cannot sign in any more" only when the list, read again now, has no other sign-in with their name or cell */
+      if (r.ok) { LS.list = null; return pullList(true).then(function(){
+        var l = maybe(u); if (l.length) return other('', low(email) || mail(u));
+        sg.innerHTML = '<b>✓ Their sign-in has ended.</b><div style="color:#374151">' + (LS.list ? esc(first) + ' cannot sign in any more. ' : 'Whether they have another one could not be checked now; 🧮 Data check looks again. ') + 'A page they still have open gets nothing new and cannot save.</div>';
+      }); }
       if (r.none) return pullList(true).then(function(){ other(r.error); });
       box2('Their sign-in: not ended yet, try again.', esc(r.error) + ' A To-Do is with the admins.', '<div style="margin-top:8px">' + btn('data-left-end', 'End their sign-in') + '</div>');
       sg.querySelector('button').onclick = function(){ end(email); };
     });
   }
   /* another e-mail signs in: the ones that look like theirs, a person picks */
-  function other(why){
+  function other(why, ended){
     var l = maybe(u);
-    box2('Their sign-in is not ended.', esc(why) + (l.length ? ' Is it one of these? The same name or cell:' : ' No sign-in has the same name or cell.'),
+    box2(ended ? 'This sign-in has ended (' + esc(ended) + '). ' + (l.length > 1 ? 'Others are' : 'Another one is') + ' still on.' : 'Their sign-in is not ended.', ended ? 'The same name or cell. Is it theirs too?' : esc(why) + (l.length ? ' Is it one of these? The same name or cell:' : ' No sign-in has the same name or cell.'),
       l.map(function(x){ return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px"><span style="flex:1 1 160px;overflow-wrap:anywhere">' + esc(x.email) + '<br><span style="color:#374151">' + esc(x.name) + '</span></span>' + btn('data-left-pick="' + esc(low(x.email)) + '"', 'End this one') + '</div>'; }).join('') + '<div style="margin-top:8px">' + btn('data-left-list', 'Open the sign-in list') + '</div>');
     sg.querySelectorAll('[data-left-pick]').forEach(function(b){ b.onclick = function(){ end(b.getAttribute('data-left-pick')); }; });
     sg.querySelector('[data-left-list]').onclick = function(){ if (W._gcTeamAccess) W._gcTeamAccess(true); };

@@ -258,6 +258,16 @@ async function assign(actor, email, id, extras){
 /* ➕ Add a person: the sign-in (the same as 💎 Team access → Add: a temporary password shown once, "choose your own" at the
    first sign-in), the staff row with the position's fields, an Owner / Executive tier through exec.js. The people-list record
    (name, role, title, cell, start date, pay type) is written by the CRM page (the same way a hired candidate is added). */
+/* a switched-off row that comes back: nothing of the old position stays (payroll, office, marketing, executive, extra powers). Also used by the short
+   form "Sign-in only" (staff-admin add). Somebody who works here (isLive) is left as is. */
+function comeBack(had, row){
+  if (!had || isLive(had)) return row;
+  const old = k => Object.prototype.hasOwnProperty.call(had, k);
+  if (old('payroll')) row.payroll = row.payroll === true; if (old('profile')) row.profile = row.profile || null; if (old('mkt_active')) row.mkt_active = row.mkt_active === true;
+  ['admin_tier', 'exec_locked_at', 'position_id', 'start_date', 'pay_kind'].forEach(k => { if (old(k) && had[k] != null) row[k] = null; }); if (old('exec_grants')) row.exec_grants = {};
+  ['cap_add', 'cap_remove'].forEach(k => { if (old(k) && strs(had[k]).length) row[k] = []; });
+  return row;
+}
 async function addPerson(actor, body){
   body = obj(body);
   const email = low(body.email), name = s(body.name).slice(0, 80), title = s(body.title).slice(0, 60), extras = cleanExtras(body.extras);
@@ -273,11 +283,7 @@ async function addPerson(actor, body){
   if (L.restricted) Object.assign(row, { profile: 'marketing', mkt_active: true });
   else if (L.profile) row.profile = L.profile;
   if (L.payroll && L.role !== 'admin') row.payroll = true;
-  if (had) {   /* a switched-off row that comes back: nothing of the old position stays (payroll, office, marketing, executive) */
-    const old = k => Object.prototype.hasOwnProperty.call(had, k);
-    if (old('payroll')) row.payroll = row.payroll === true; if (old('profile')) row.profile = row.profile || null; if (old('mkt_active')) row.mkt_active = row.mkt_active === true;
-    ['admin_tier', 'exec_locked_at'].forEach(k => { if (old(k) && had[k] != null) row[k] = null; }); if (old('exec_grants')) row.exec_grants = {};
-  }
+  comeBack(had, row);
   if (st.ready) Object.assign(row, { position_id: pos.id, cap_add: extras.add, cap_remove: extras.remove, start_date: /^\d{4}-\d\d-\d\d$/.test(s(body.startDate)) ? s(body.startDate) : null, pay_kind: /^(hourly|salary|owner)$/.test(s(body.pay)) ? s(body.pay) : null });
   if (L.role === 'admin' && pos.tier === 'executive') row.role = 'staff';   /* made an Executive below — never an Owner for a moment */
   let up = await _D.sb('gc_staff?on_conflict=email', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(row) });
@@ -304,4 +310,4 @@ async function addPerson(actor, body){
     note: note.trim() || undefined };
 }
 
-module.exports = { load, forget, positionOf, holders, byEmail, actorOf, save, reset, create, archive, assign, addPerson, setRouting, history, legacyPatch, cleanRouting, NEED_SQL, _D };
+module.exports = { load, forget, positionOf, holders, byEmail, actorOf, save, reset, create, archive, assign, addPerson, comeBack, setRouting, history, legacyPatch, cleanRouting, NEED_SQL, _D };
