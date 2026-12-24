@@ -46,7 +46,7 @@ function canEditRules(who){ return canApprove(who); }
 /* + PBSHELL: dollars on the 3D screen — GrayCo staff with estimate work only (a role, never a name; never a sub, supplier or customer) */
 function canSeePrices(who){ return canRead(who) && !who.isSub && !who.isSupplier && !who.isCustomer && !who.customer; }
 /* + PBSHELL: anything shared out (sub 3D page, exports) leaves with NO prices — keys dropped, "$1,234" in text replaced. Server-side. */
-var PRICE_KEYS = /^(unitprice|price|prices|pricesource|suggested|priceapproved|pastprices|amount|amounts|total|totals|cost|costs|markup|markups|rate|rates|targetestimate|estimate|estimate3d|labor|laborhours|sell|margin|profit|overhead|budget|scopeprices|scopebook|scopetotal|sellprice|lump|unitsell|taxrate|laborrates?|overheadpct|profitpct|marginpct|markuppct|priceoverrides)$/i;   /* + ESTFIX5: the scope sell-price book */
+var PRICE_KEYS = /^(unitprice|price|prices|pricesource|suggested|priceapproved|pastprices|amount|amounts|total|totals|cost|costs|markup|markups|rate|rates|targetestimate|estimate|estimate3d|labor|laborhours|sell|margin|profit|overhead|budget|scopeprices|scopebook|scopetotal|sellprice|lump|unitsell|taxrate|laborrates?|overheadpct|profitpct|marginpct|markuppct|priceoverrides|seenprices)$/i;   /* + ESTFIX5: the scope sell-price book */
 function noPriceText(t){ return s(t).replace(/(?:US)?\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|mm|m|K|M)\b)?/g, '[price removed]').replace(/\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd)\b/gi, '[price removed]'); }
 function stripPrices(v, depth){
   depth = depth || 0; if (depth > 40 || v == null) return v;
@@ -110,6 +110,7 @@ function keepManual(stored, incoming){
     var old = stored.trades[k] || {}, man = arr(old.items).filter(function(i){ return i && i.method === 'manual'; });
     if (!man.length) return;
     var tr = out.trades[k] = out.trades[k] || { items: [], materials: [], laborHours: null, total: null, approved: null, flags: [] };
+    if (old.matOnly && !tr.matOnly && !arr(tr.items).length) { tr.matOnly = 1; tr.listOf = ''; tr.picks = arr(old.picks); tr.materials = arr(old.materials).filter(function(m){ return m && m.typed; }); }   /* patch MATONLY: the new plans have nothing of this trade: what a person did in it stays, in its kind; the list is made again */
     tr.items = arr(tr.items);
     man.forEach(function(m){
       var i = sameLine(tr.items, m, man);
@@ -117,8 +118,9 @@ function keepManual(stored, incoming){
       if (cur && cur.method === 'manual' && cur.manual && m.manual && s(cur.manual.at) > s(m.manual.at)) return;   /* a newer edit wins */
       /* patch TICKKEEP: a ticked number is a person's number: it stays, also when the plans are read again or an addendum says something else.
          What the new plans say stands next to it (newer) until a person taps Keep mine or Use new. */
-      m = Object.assign({}, m); if (cur && cur.method === 'manual') { if (cur.newer) m.newer = cur.newer; }
-      else if (cur && cur.qty != null) { if (+cur.qty === +m.qty || (m.auto && m.auto.qty != null && +cur.qty === +m.auto.qty)) delete m.newer; else if (m.auto && m.auto.qty != null) m.newer = { qty: +cur.qty, ref: s(cur.ref) }; }
+      m = Object.assign({}, m); if (cur && cur.method === 'manual') { if (cur.newer) m.newer = cur.newer; else if (tr.matOnly) delete m.newer; if (cur.gone) m.gone = 1; else if (tr.matOnly || cur.newer) delete m.gone; }   /* the page of today has compared with the newest plans already: what it took off is off */
+      else if (cur && cur.qty != null) { if (+cur.qty === +m.qty || (m.auto && m.auto.qty != null && +cur.qty === +m.auto.qty)) delete m.newer; else m.newer = { qty: +cur.qty, ref: s(cur.ref) }; }   /* patch MATONLY: also when the computer had no number before */
+      if (cur && cur.method !== 'manual') delete m.gone; else if (i < 0 && m.auto && s(m.auto.method) && !m.goneOk && arr(incoming && incoming.trades && incoming.trades[k] && incoming.trades[k].items).length) { m.gone = 1; delete m.newer; }   /* the new plans do not have this line any more: said next to it until a person taps Keep mine */
       if (i > -1) tr.items[i] = m; else tr.items.push(m);
     });
   });
@@ -271,6 +273,15 @@ var WAYS_OUT = { 'first estimate': 'line list', '3D estimate': 'line list', 'sup
   'sub scope': 'count words', 'estimate scope': 'count words', 'bid due notice': 'count', 'approved target': 'target', 'scopes page target': 'target', 'PlanBuilder tiles and total': 'line list target' };
 function listSig(items){ var L = arr(items).filter(function(i){ return i && i.qty != null && i.qty !== '' && !unproven(i); }).map(function(i){ return s(i.item).replace(/\s+/g, ' ').slice(0, 60) + '|' + s(i.unit) + '|' + Math.round(+i.qty * 1000) / 1000; }).sort().join('\n'), h = 5381;
   for (var n = 0; n < L.length; n++) h = ((h << 5) + h + L.charCodeAt(n)) | 0; return 'l' + (h >>> 0).toString(36); }
+/* patch MATONLY: which material was picked for which line: a list made before the last pick is not used */
+function pickSig(picks){ var L = arr(picks).filter(function(p){ return p && s(p.material); }).map(function(p){ return s(p.id) + '|' + low(p.material); }).sort().join('\n'), h = 5381; for (var n = 0; n < L.length; n++) h = ((h << 5) + h + L.charCodeAt(n)) | 0; return 'p' + (h >>> 0).toString(36); }
+/* which version of a trade somebody has open: read again or saved since then = another one */
+function tradeVer(rec, k){ var t = rec && rec.trades && rec.trades[k]; return s(rec && rec.at) + '|' + s(t && t.editedAt); }
+function openPicks(tr){ return tr && tr.matOnly ? arr(tr.picks).filter(function(p){ return p && !s(p.material) && !p.read; }) : []; }
+/* a person's pick stays when the plans are read again; what the new plans say stands next to it */
+function carryPicks(prevTr, tr){ var n = 0; arr(prevTr && prevTr.picks).forEach(function(p){ if (!p || !p.by || !s(p.material)) return;
+    var q = arr(tr && tr.picks).find(function(x){ return x.id === p.id; }) || arr(tr && tr.picks).find(function(x){ return s(x.part) === s(p.part) && arr(x.where).join('|') === arr(p.where).join('|'); }); if (!q || q.by) return;
+    if (s(q.material) && low(q.material) !== low(p.material)) q.seen = [{ material: s(q.material), sheet: s(q.sheet) }]; q.material = p.material; q.by = p.by; q.at = p.at; q.status = 'picked'; delete q.sheet; n++; }); return n; }
 /* A sentence of a plans draft: a count or a total area that we read goes out of it; a size, a rating, a gauge, a ratio, a spec or sheet number and
    a date are part of what is asked for and stay. So first everything that is not a count is put aside (HIDE); only a number that is left may go (CUT). */
 var N1 = '\\d+(?:,\\d{3})*(?:\\.\\d+)?', MEAS = '(?:SF|S\\.F\\.|SQ\\.? ?FT\\.?|SQUARE (?:FEET|FOOT|YARDS?)|SY|S\\.Y\\.|LF|L\\.F\\.|LIN(?:EAR|\\.) ?(?:FEET|FOOT|FT\\.?)|CY|C\\.Y\\.|CUBIC YARDS?|ACRES?|AC(?! ?(?:units?|condens|system))|SQUARES|SQ(?! ?in)|EA|EACH)(?![\\w])';
@@ -280,8 +291,8 @@ var NWORD = '(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirt
 var LIST = '(?:(?:,| and| to| thru| through| &|-) ?\\d+[A-Z]?(?![\\d]))', NOTM = '(?!\\d|,\\d{3}| ?' + MEAS + ')';
 var HIDE = [ '\\b\\d\\d[ .\\-]\\d\\d[ .\\-]\\d\\d(?:\\.\\d+)?\\b', '\\b\\d{1,4}[./\\-]\\d{1,2}[./\\-]\\d{2,4}\\b', '\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?\\b',
   '\\b(?:ASTM|ANSI|NFPA|IBC|IRC|IPC|IMC|IECC|NEC|UL|ADA|ICC|SMACNA|AWS|ACI|AISC|TCNA|NEMA|MERV|STC|IIC|SEER|SCH|SDR|R) ?-?[A-Z]?\\d[\\d.\\-]*', '\\b(?:RTU|AHU|VAV|FCU|EF|ERV|HP|CU|WH|LP|DP|MDP)[ \\-]?\\d+(?![\\d,])',
-  '\\b(?:[1-9][02468]|1[0-2]0)[2-9][02468](?= (?:[^\\s,.;:()]+ ){0,4}(?:doors?|windows?|openings?|frames?|slabs?|sidelites?|units?)\\b)', '\\b(?:12|16|18|24|30|32|36|42|48)(?= (?:[^\\s,.;:()]+ )?grab bars?\\b)', '(?:^|[^\\d,.])(?:162|250|350|362|400|600|800)(?= studs?\\b)', '\\b(?:colou?rs?|paint colou?r|SW|BM|PPG|Pella|Marvin|Andersen|Jeld-?wen|Milgard|Trane|Carrier|Lennox|Goodman|Rheem|Bradford White|A\\.?O\\.? Smith|Greenheck|Square D|Siemens|Eaton|American Standard|Zurn|Elkay|Bradley|Trex|Hardie|Daltile|Mohawk|Shaw|Wilsonart|Formica)(?: [a-z]+){0,2} \\d+',
-  '\\b\\d+(?:st|nd|rd|th)\\b', '\\b(?:U|U-value|U-factor|SHGC|Low-?E)[ \\-]?\\d+(?:\\.\\d+)?', '\\b\\d*\\.\\d+(?= )(?! ?' + MEAS + ')', '\\b(?:hardware|hdwr?\\.?|hw) sets? \\d+' + LIST + '*', '\\b(?:Von Duprin|LCN|Schlage|Hager|Armstrong|Sargent|Ives|Norton|Rixson|Corbin|Yale|McKinney|Kawneer|USG|Kohler|Sloan|Moen|Delta|Bobrick|Leviton|Hubbell|Lithonia|models?|cat(?:alog)?\\.?)(?: [a-z]+)? \\d+',
+  '\\b(?:[1-9][02468]|1[0-2]0)[2-9][02468](?= (?:[^\\s,.;:()]+ ){0,4}(?:doors?|windows?|openings?|frames?|slabs?|sidelites?|units?)\\b)', '\\b(?:12|16|18|24|30|32|36|42|48)(?= (?:[^\\s,.;:()]+ )?grab bars?\\b)', '(?:^|[^\\d,.])(?:162|250|350|362|400|600|800)(?= studs?\\b)', '\\b(?:colou?rs?|paint colou?r|SW|BM|PPG)(?: [a-z]+){0,2} \\d+', '\\b(?:Pella|Marvin|Andersen|Jeld-?wen|Milgard|Trane|Carrier|Lennox|Goodman|Rheem|Bradford White|A\\.?O\\.? Smith|Greenheck|Square D|Siemens|Eaton|American Standard|Zurn|Elkay|Bradley|Trex|Hardie|Daltile|Mohawk|Shaw|Wilsonart|Formica)(?: [a-z]+){0,2} (?:\\d{3,}|\\d+(?= series\\b))',
+  '\\b\\d+(?:st|nd|rd|th)\\b', '\\b(?:U|U-value|U-factor|SHGC|Low-?E)[ \\-]?\\d+(?:\\.\\d+)?', '\\b\\d*\\.\\d+(?= )(?! ?' + MEAS + ')', '\\b(?:hardware|hdwr?\\.?|hw) sets? \\d+' + LIST + '*', '\\b(?:Von Duprin|models?|cat(?:alog)?\\.?)(?: [a-z]+)? \\d+', '\\b(?:LCN|Schlage|Hager|Armstrong|Sargent|Ives|Norton|Rixson|Corbin|Yale|McKinney|Kawneer|USG|Kohler|Sloan|Moen|Delta|Bobrick|Leviton|Hubbell|Lithonia)(?: [a-z]+)? (?:\\d{3,}|\\d+(?= series\\b))',
   '(?:\\b(?:types?|levels?|phases?|class|nos?\\.?|marks?|group|floor|sheets?|sections?|divisions?|grade|schedule|rev\\.?|room|unit|building|bldg\\.?|door|window|suite|area|zone|package|item|note|detail|addendum|alternate|option|page|table|series|stair|elevator|column|lot|station)|#) ?\\d+[A-Z]?' + NOTM + LIST + '*', '\\b(?:doors|windows|rooms|units|floors|buildings|stairs|areas|columns) \\d+[A-Z]?' + NOTM + LIST + '+',
   '\\d[\\d/.\\-\'" ]* ?[x×] ?\\d[\\d/.\\-\'"]*(?: ?[x×] ?\\d[\\d/.\\-\'"]*)?', '\\d+-\\d+(?:/\\d+)?', '\\d+(?:[ \\-]\\d+/\\d+|/\\d+)?["\'”’]', '(?:\\d+[ \\-])?\\d+/\\d+', '\\d+(?:,\\d{3})*(?:\\.\\d+)?\\)?[ \\-]?' + SIZEW,
   '(?:^|[^\\d])\\(?[1-4]\\)? (?=[\\uE000-\\uE009]+ ?[x×])', '\\(?\\d+\\)? ?(?=#)', '\\(?\\d+\\)?(?= (?:at|for|in|on) (?:each|every)\\b)', '\\(?\\d+\\)?(?=(?: [^\\s,.;:]+){1,4} (?:per|at each|for each|in each|on each|at every)\\b)', '\\beach (?:[^\\s,.;:]+ ){1,5}\\(?\\d+',
@@ -301,7 +312,7 @@ function words(x){
 }
 function gate(kind, x){
   if (kind === 'line') return x && x.qty != null && x.qty !== '' && !unproven(x) ? +x.qty : null;
-  if (kind === 'list') return !!x && +x.gate >= 2 && s(x.madeFrom) === listSig(x.items);
+  if (kind === 'list') return !!x && +x.gate >= 2 && s(x.madeFrom) === listSig(x.items) && (!x.matOnly || s(x.listOf) === pickSig(x.picks));
   if (kind === 'count') return x && x.qty != null && x.by !== 'rules' && x.by !== 'ai' ? x.qty : null;
   if (kind === 'words') return words(x);
   if (kind === 'target') return x && typeof x === 'object' && !x.superseded && !(+x.gate >= 2) ? Object.assign({}, x, { superseded: { at: s(x.at), why: 'made from amounts nobody counted: approve it again' } }) : x;
@@ -364,6 +375,7 @@ function estimate3d(record){
       lines.push({ trade: t, item: s(m.item), qty: m.qty, unit: s(m.unit), unitPrice: up, priceSource: up == null ? null : s(m.priceSource), amount: amt, need: m.measure ? 'needs measuring' : amt == null ? 'price needed' : '' });
       if (amt == null) needed++; else { priced++; total += amt; }
     });
+    openPicks(record.trades[t]).forEach(function(p){ needed++; lines.push({ trade: t, item: s(p.label), qty: p.qty, unit: s(p.unit), unitPrice: null, priceSource: null, amount: null, need: 'pick the material' }); });   /* patch MATONLY: a blank is a line without a price, never 0 */
   });
   return { lines: lines, total: priced ? Math.round(total * 100) / 100 : null, priced: priced, priceNeeded: needed, labor: null };
 }
@@ -384,6 +396,7 @@ function prelimEstimate(record){
       if (a == null) { tr.need++; out.priceNeeded++; } else { tr.total += a; out.priced++; }
       tr.lines.push(Object.assign({ item: s(m.item), qty: q, unit: s(m.unit), unitPrice: up, amount: a, from: from }, m.measure ? { measure: true } : {}));
     });
+    openPicks(T[k]).forEach(function(p){ tr.need++; out.priceNeeded++; tr.lines.push({ item: s(p.label), qty: p.qty, unit: s(p.unit), unitPrice: null, amount: null, from: '', pick: true }); });   /* patch MATONLY */
     tr.total = Math.round(tr.total * 100) / 100; out.total += tr.total;
     if (tr.lines.length || arr(T[k].items).some(function(i){ return i && !i.info; })) out.trades.push(tr);
   });
@@ -564,7 +577,7 @@ function scopeOf(r){
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { PRICE_KEYS: PRICE_KEYS, tradeTotal: tradeTotal, WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, offWalls: offWalls, within1: within1, wallsState: wallsState, wallsTyped: wallsTyped, wallNote: wallNote, wallsSafe: wallsSafe, NOT_PROVEN: NOT_PROVEN, NOT_COUNTED: NOT_COUNTED, notProvenOf: notProvenOf, OLD_SRC: OLD_SRC, OLD_EST: OLD_EST, OLD_PO: OLD_PO, twoWays: twoWays, unproven: unproven, lineNote: lineNote, openLines: openLines, provenOnly: provenOnly, waitLines: waitLines, npNow: npNow, planRead: planRead, estOld: estOld, oldEstimates: oldEstimates, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { tradeVer: tradeVer, pickSig: pickSig, openPicks: openPicks, carryPicks: carryPicks, PRICE_KEYS: PRICE_KEYS, tradeTotal: tradeTotal, WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, offWalls: offWalls, within1: within1, wallsState: wallsState, wallsTyped: wallsTyped, wallNote: wallNote, wallsSafe: wallsSafe, NOT_PROVEN: NOT_PROVEN, NOT_COUNTED: NOT_COUNTED, notProvenOf: notProvenOf, OLD_SRC: OLD_SRC, OLD_EST: OLD_EST, OLD_PO: OLD_PO, twoWays: twoWays, unproven: unproven, lineNote: lineNote, openLines: openLines, provenOnly: provenOnly, waitLines: waitLines, npNow: npNow, planRead: planRead, estOld: estOld, oldEstimates: oldEstimates, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   serverMay: serverMay, pageMay: pageMay, prelimEstimate: prelimEstimate, estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,
