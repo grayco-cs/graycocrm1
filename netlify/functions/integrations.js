@@ -225,7 +225,7 @@ async function send(item, who){
   if (!item || !s(item.id) || !ADAPTERS[item.program]) return { ok: false, permanent: true, error: 'Bad outbox item.' };
   const sent = await sentMap();
   if (sent && sent[item.id]) return { ok: true, duplicate: true, remoteId: s(sent[item.id].remoteId) };
-  const G = require('./_lib/claimsend.js'), may = await G.check(who, item, mailTo(item)); if (!may.ok) return may;   /* patch CLAIMSEND: who, to whom, how many: decided here, not on the page */
+  const G = require('./_lib/claimsend.js'), may = await G.check(who, item, mailTo(item)); if (!may.ok) return may; item = Object.assign({}, item, { claim: Object.assign({}, item.claim, may.facts) });   /* number and names come from the claim itself */   /* patch CLAIMSEND: who, to whom, how many: decided here, not on the page */
   let res;
   try { res = await ADAPTERS[item.program](item); }
   catch (e) { res = { ok: false, error: s(item.program) + ': ' + s(e && e.message || e) }; }
