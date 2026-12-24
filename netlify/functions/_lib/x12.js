@@ -77,10 +77,19 @@ const FACT_KEYS = ['insured_name', 'insured_phone', 'insured_email', 'whose', 'o
   'inspection_at', 'date_of_loss', 'rcv', 'acv', 'depreciation', 'deductible', 'approved_amount', 'supplement_decision', 'supplement_amount', 'payment_amount', 'check_number', 'payment_is_depreciation', 'site_visit'];
 function mergeFacts(ai, rules){
   const out = Object.assign({}, ai && ai.ok !== false ? ai : {}), R = rules || {}, key = function(v){ return /@/.test(s(v)) ? low(v) : d10(v); };
-  /* patch CLAIMPHONE: what stands clearly under the insured's heading is never the adjuster's, and the other way round, whatever was read */
-  ['phone', 'email'].forEach(function(k){ [['insured_', ['adjuster_', 'desk_adjuster_']], ['adjuster_', ['insured_']], ['desk_adjuster_', ['insured_']]].forEach(function(x){ const mine = key(R[x[0] + k]); if (mine) x[1].forEach(function(o){ if (key(out[o + k]) === mine) out[o + k] = ''; }); }); });
-  FACT_KEYS.forEach(function(k){ const v = out[k]; if ((v == null || v === '') && rules && rules[k] != null && rules[k] !== '') out[k] = rules[k]; });
-  ['phone', 'email'].forEach(function(k){ const c = key(out['insured_' + k]); if (c) ['adjuster_', 'desk_adjuster_'].forEach(function(o){ if (key(out[o + k]) === c) out[o + k] = ''; }); });
+  /* patch CLAIMPHONE: the reader and the rule do not agree whose number it is → it is nobody's, a person says whose. The insured's number gets
+     our welcome text, so what stands with somebody else or with the sender is not his either, whatever was read (unless he wrote the mail himself). */
+  const F = Object.assign({}, R), ask = (R.whose || []).slice(), W = ['insured_', 'adjuster_', 'desk_adjuster_'], him = function(w){ return w === 'insured_' ? 'c' : 'a'; };
+  const self = low(R.signer) && low(R.signer) === low(out.insured_name);
+  ['phone', 'email'].forEach(function(k){
+    const nobody = function(v){ const n = key(v); W.forEach(function(w){ if (key(out[w + k]) === n) out[w + k] = ''; if (key(F[w + k]) === n) F[w + k] = ''; }); if (!ask.some(function(x){ return key(x.v) === n; })) ask.push({ k: k, v: s(v), hint: '' }); };
+    W.forEach(function(a){ W.forEach(function(b){ if (him(a) !== him(b) && key(R[a + k]) && key(R[a + k]) === key(out[b + k])) nobody(out[b + k]); }); });
+    const c = key(out['insured_' + k]); if (!c) return;
+    if (key(out['adjuster_' + k]) === c || key(out['desk_adjuster_' + k]) === c) return nobody(out['insured_' + k]);
+    if ((R.others || []).some(function(x){ return key(x.v) === c && !/^the customer/.test(x.who); }) || (!self && (R.whose || []).some(function(x){ return x.from && key(x.v) === c; }))) nobody(out['insured_' + k]);
+  });
+  if (ask.length) F.whose = ask;
+  FACT_KEYS.forEach(function(k){ const v = out[k]; if ((v == null || v === '') && F[k] != null && F[k] !== '') out[k] = F[k]; });
   if (!out.inspection_at && out.site_visit) out.inspection_at = out.site_visit;
   if (!out.site_visit && out.inspection_at) out.site_visit = out.inspection_at;
   out.rules = Object.keys(rules || {}).length;

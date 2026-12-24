@@ -47,12 +47,12 @@ function looksNew(mail, facts){
 /* ── 2. the insured's facts: the AI's, else plain labels in the e-mail ── */
 function labelled(t, re){ const m = re.exec(t); return m ? s(m[1]).replace(/[.,;]+$/, '') : ''; }
 function insuredFacts(mail, facts){
-  facts = facts || {}; const t = s(mail.subject) + '\n' + s(mail.text), w = CW.whose(mail.subject, mail.text);
+  facts = facts || {}; const t = s(mail.subject) + '\n' + s(mail.text), w = CW.whose(mail.subject, mail.text), asked = (facts.whose || []).map(x => /@/.test(s(x.v)) ? low(x.v) : CW.d10(x.v));
   const f = {
     name: s(facts.insured_name) || s(w.insured_name) || labelled(t, /\b(?:insured|policy\s*holder|policyholder|homeowner|claimant|customer)(?:'s)?(?:\s+name)?\s*[:\-]\s*([A-Z][A-Za-z.'\- ]{2,50}?)(?=\s*(?:\n|,|\||phone|tel|cell|e-?mail|address|$))/i),
-    phone: s(facts.insured_phone) || s(w.insured_phone),   /* patch CLAIMPHONE: the insured's own, never the nearest one */
+    phone: s(facts.insured_phone) || (asked.indexOf(CW.d10(w.insured_phone)) < 0 ? s(w.insured_phone) : ''),   /* patch CLAIMPHONE: the insured's own, never the nearest one */
     address: s(facts.loss_address) || labelled(t, /\b(?:loss\s+(?:location|address)|property\s+address|risk\s+(?:location|address)|address\s+of\s+loss|insured\s+address|service\s+address|job\s+address)\s*[:\-]\s*([^\n]{6,120})/i),
-    email: low(facts.insured_email) || low(w.insured_email),
+    email: low(facts.insured_email) || (asked.indexOf(low(w.insured_email)) < 0 ? low(w.insured_email) : ''),
     claimNumber: s(facts.claim_number), carrier: s(facts.carrier), tpa: s(facts.tpa),
     lossType: s(facts.loss_type), dateOfLoss: s(facts.date_of_loss)
   };
