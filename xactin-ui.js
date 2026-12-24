@@ -108,7 +108,7 @@ function take(files, ctx){
     var sure = items.filter(function(it){ return it.r.ok && it.found.claim && !it.look && it.side; }), rest = items.filter(function(it){ return sure.indexOf(it) < 0; }), out = [];
     return sure.reduce(function(p, it){ return p.then(function(){ return put(it.to, it, it.side).then(function(x){ it.done = x; out.push(it); return it.after ? it.after(it.to) : null; }); }); }, Promise.resolve()).then(function(){
       if (sure.length) { var one = sure[sure.length - 1], cc = G().get(one.to); say(A, sure.length === 1 ? said(one.done, cc) : sure.length + ' files added to their claims.'); if (A) { show(A, one); A.render(true); } }
-      if (rest.length) sheet(A, rest, c); return { done: out, asked: rest };
+      if (rest.length && !ctx.quiet) sheet(A, rest, c); return { done: out, asked: rest };
     });
   }).catch(function(e){ if (A && A.busy) A.busy(''); if (A && A.fail) A.fail(e); else warn(e); return null; });
 }
@@ -253,12 +253,55 @@ function lookAt(A){
 function bars(A){
   if (!A || !A.root || !A.S || !allowed()) return; var hd = A.root.querySelector('.gcbb-hd'); if (!hd) return; Array.prototype.forEach.call(A.root.querySelectorAll('.xin-bar'), function(n){ n.remove(); });
   var add = function(html){ css(); var d = D.createElement('div'); d.className = 'xin-bar'; d.innerHTML = html; hd.parentNode.insertBefore(d, hd.nextSibling); return d; }, u = A.S.undo;
+  if (A.S.screen === 'board' || A.S.screen === 'settings') try { folderBar(A, add); } catch (e) { warn(e); }
   if (u) { var b = add('<span><b>' + esc(u.name) + '</b> is archived. Nothing was deleted.</span><button class="xin-b">Undo</button><button class="xin-b">Close</button>'), bs = b.querySelectorAll('button'); bs[0].onclick = function(){ A.S.undo = null; G().update(u.id, function(c){ c.deleted = false; c.restoredAt = nowIso(); c.restoredBy = myName(); }).then(function(){ A.S.screen = 'claim'; A.S.claimId = u.id; A.render(true); }); }; bs[1].onclick = function(){ A.S.undo = null; b.remove(); }; }
   if (A.S.screen !== 'board' && A.S.screen !== 'claim') return; var w = waiting(A); if (!w.length) return;
   add('<span><b>' + (w.length === 1 ? 'An estimate came by e-mail' : w.length + ' estimates came by e-mail') + '</b> ' + esc(w.length === 1 ? 'for ' + w[0].claim + ': ' + w[0].name : 'and need a look') + '. Its numbers are not used yet.</span><button class="xin-b go">Look at ' + (w.length === 1 ? 'it' : 'them') + '</button>').querySelector('button').onclick = function(){ lookAt(A); };
 }
+
+/* ══ 8. MY XACTIMATE FOLDER ════════════════════════════════════════════════════════════════════════
+   Chrome / Edge on a computer: the person picks the folder Xactimate saves its PDFs to, once. While the CRM is open, this computer looks into that
+   folder (nothing goes to the cloud for that) and a new estimate goes to its claim by itself; one that is not clear waits in a bar on the Insurance
+   tab. Only PDF, Excel, CSV and ESX in that one folder, only reading, only for the person who picked it. */
+var FEXT = /\.(pdf|xlsx|csv|esx)$/i, FO = { rec: null, on: false, need: false, busy: false, wait: [], t: null }, NOFOLD = 'gc_xin_nofolder';
+function me(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function canFold(){ return typeof W.showDirectoryPicker === 'function' && !!W.indexedDB; }
+function idb(rec){ return new Promise(function(res){ try { var q = W.indexedDB.open('gc_xactfolder', 1); q.onupgradeneeded = function(){ q.result.createObjectStore('kv'); }; q.onerror = function(){ res(null); };
+  q.onsuccess = function(){ var d = q.result, tx = d.transaction('kv', rec === undefined ? 'readonly' : 'readwrite'), st = tx.objectStore('kv'), g = null; if (rec === undefined) g = st.get('dir'); else if (rec === null) st.delete('dir'); else st.put(rec, 'dir'); tx.oncomplete = function(){ d.close(); res(g ? g.result || null : true); }; tx.onerror = tx.onabort = function(){ d.close(); res(null); }; }; } catch (e) { res(null); } }); }
+function fkey(f){ return f.name + '|' + f.size + '|' + f.lastModified; }
+function filesIn(dir){ var out = [], it = dir.values(); return (function next(){ return it.next().then(function(x){ if (x.done || out.length >= 1500) return out; var h = x.value; if (h.kind !== 'file' || !FEXT.test(h.name) || /^[~.]/.test(h.name)) return next(); return h.getFile().then(function(f){ out.push(f); }, function(){}).then(next); }); })(); }
+function redraw(){ try { G()._test.apps().forEach(bars); } catch (e) {} }
+function pickFolder(){
+  return W.showDirectoryPicker({ id: 'xactimate', mode: 'read' }).then(function(dir){ return filesIn(dir).then(function(fs){
+    var seen = {}, day = Date.now() - 864e5, fresh = 0; fs.forEach(function(f){ if (f.lastModified < day) seen[fkey(f)] = 1; else fresh++; });   /* what lay there before stays there; what was saved since yesterday comes in */
+    FO.rec = { dir: dir, name: dir.name, by: me(), at: nowIso(), seen: seen }; FO.on = true; FO.need = false; try { W.localStorage.removeItem(NOFOLD); } catch (e) {}
+    return idb(FO.rec).then(function(){ say(app(), 'New estimates in "' + dir.name + '" come in by themselves now.'); redraw(); look(); });
+  }); }).catch(function(e){ if (e && e.name !== 'AbortError') { warn(e); say(app(), 'The folder could not be opened. Pick another one.'); } });
+}
+function app(){ try { var l = G()._test.apps().filter(function(a){ return a && !a.dead; }); return l[l.length - 1] || null; } catch (e) { return null; } }
+function allowFolder(){ return FO.rec.dir.requestPermission({ mode: 'read' }).then(function(p){ FO.on = p === 'granted'; FO.need = !FO.on; redraw(); if (FO.on) look(); }).catch(warn); }
+function stopFolder(){ FO.rec = null; FO.on = FO.need = false; FO.wait = []; return idb(null).then(redraw); }
+function look(){
+  if (!FO.on || !FO.rec || FO.busy || FO.rec.by !== me() || !allowed() || !G() || !RD() || !G().listAll().length && !projects().length) return Promise.resolve(); FO.busy = true;
+  return filesIn(FO.rec.dir).then(function(fs){
+    var n = fs.filter(function(f){ return !FO.rec.seen[fkey(f)] && Date.now() - f.lastModified > 4000; }).slice(0, 10); if (!n.length) return null;   /* four seconds: Xactimate may still be writing it */
+    return take(n, { quiet: true, A: null }).then(function(x){ if (!x) return; n.forEach(function(f){ FO.rec.seen[fkey(f)] = 1; });
+      x.asked.forEach(function(it){ if (it.r.ok || it.r.kind === 'scan' || /\.esx$/i.test(it.file.name)) FO.wait.push(it.file); });   /* a letter or a photo report in that folder is left alone */
+      return idb(FO.rec).then(function(){ if (x.done.length) { var A = app(); if (A && A.S.screen !== 'new') A.render(true); } redraw(); }); });
+  }).catch(function(e){ if (e && /NotAllowed|NotFound/.test(e.name)) { FO.on = false; FO.need = true; redraw(); } else warn(e); }).then(function(){ FO.busy = false; });
+}
+function startFolder(){ if (!canFold()) return; idb().then(function(rec){ if (!rec || !rec.dir || rec.by !== me()) return; FO.rec = rec; return rec.dir.queryPermission({ mode: 'read' }).then(function(p){ FO.on = p === 'granted'; FO.need = !FO.on; redraw(); }); }).catch(warn); if (!FO.t) FO.t = setInterval(function(){ if (!D.hidden) look(); }, 20000);   /* this computer's own folder, never the cloud */ }
+function folderBar(A, add){
+  if (!canFold() || (A.opts && A.opts.projectId)) return; var no = ''; try { no = W.localStorage.getItem(NOFOLD); } catch (e) {} var b, bs;
+  if (FO.wait.length) { b = add('<span><b>' + (FO.wait.length === 1 ? 'A new estimate' : FO.wait.length + ' new estimates') + '</b> in your folder ' + (FO.wait.length === 1 ? 'needs' : 'need') + ' one look: ' + esc(FO.wait.slice(0, 3).map(function(f){ return f.name; }).join(', ')) + '.</span><button class="xin-b go">Look at ' + (FO.wait.length === 1 ? 'it' : 'them') + '</button>'); b.querySelector('button').onclick = function(){ var l = FO.wait; FO.wait = []; take(l, { A: A }); }; }
+  if (FO.need && FO.rec) { b = add('<span>The browser asks again before the CRM may read your folder <b>' + esc(FO.rec.name) + '</b>.</span><button class="xin-b go">Allow</button>'); b.querySelector('button').onclick = allowFolder; }
+  else if (A.S.screen === 'settings') { b = add(FO.rec ? '<span>New estimates saved in your folder <b>' + esc(FO.rec.name) + '</b> come in by themselves while the CRM is open on this computer.</span><button class="xin-b">Pick another folder</button><button class="xin-b">Stop</button>' : '<span><b>My Xactimate folder.</b> Save your estimates to one folder and they come in by themselves while the CRM is open on this computer.</span><button class="xin-b go">Pick the folder</button>'); bs = b.querySelectorAll('button'); bs[0].onclick = pickFolder; if (bs[1]) bs[1].onclick = stopFolder; }
+  else if (!FO.rec && !no && A.S.screen === 'board') { b = add('<span><b>No more uploading:</b> save your Xactimate PDFs to one folder and they go to their claims by themselves.</span><button class="xin-b go">Pick the folder</button><button class="xin-b">Not now</button>'); bs = b.querySelectorAll('button'); bs[0].onclick = pickFolder; bs[1].onclick = function(){ try { W.localStorage.setItem(NOFOLD, '1'); } catch (e) {} b.remove(); say(A, 'You find it later under Integrations.'); }; }
+}
+setTimeout(startFolder, 6000);
+
 var AR0 = W._gcbbAfterRender; W._gcbbAfterRender = function(A){ if (AR0) AR0.apply(this, arguments); try { bars(A); } catch (e) { warn(e); } };
 try { G() && G()._test.apps().forEach(bars); } catch (e) {}
 
-W._gcXactIn = { read: read, toEst: toEst, take: take, find: find, known: known, clear: clear, learn: learn, layouts: layouts, ctxOf: ctxOf, undo: undoVersion, close: close, sameAddr: sameAddr, sameName: sameName, waiting: waiting, bytes: bytes, state: function(){ return OPEN; } };
+W._gcXactIn = { read: read, toEst: toEst, take: take, find: find, known: known, clear: clear, learn: learn, layouts: layouts, ctxOf: ctxOf, undo: undoVersion, close: close, sameAddr: sameAddr, sameName: sameName, waiting: waiting, bytes: bytes, state: function(){ return OPEN; }, folder: { state: FO, look: look, start: startFolder, stop: stopFolder } };
 })(window, document);
