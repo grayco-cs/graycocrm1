@@ -79,8 +79,14 @@ async function kindFor(C, data, p, ident){
   } catch (e) { unsure = true; }
   try {
     const r = await C.kvListRead('gc_portal_signups'), list = r ? arr(r.list) : []; if (!r) unsure = true;
-    const g = list.find(function(x){ return x && x.status === 'granted' && x.grant && arr(x.grant.keys).some(function(k){ return H(k) === String(ident); }) && arr(x.grant.pids).concat([x.grant.pid]).map(s).indexOf(s(p.id)) > -1; });
-    if (g) return { kind: low(g.kind) === 'customer' ? b.kind : 'guest', base: b.kind, why: 'a portal sign-up' };
+    const gs = list.filter(function(x){ return x && x.status === 'granted' && x.grant && arr(x.grant.keys).some(function(k){ return H(k) === String(ident); }) && arr(x.grant.pids).concat([x.grant.pid]).map(s).indexOf(s(p.id)) > -1; });
+    if (gs.length) {   /* patch REALTORREF: a realtor (they said so on "Other", staff said so, or an active realtor partner) → their OWN referral membership, only when they signed in with the e-mail they confirmed (the phone was only typed: signed in with it = closed) */
+      const mark = gs.find(function(x){ return low(x.who) === 'realtor'; }), g = mark || gs[0], cust = !mark && low(g.kind) === 'customer';
+      const out = { kind: cust ? b.kind : 'guest', base: b.kind, why: 'a portal sign-up' }; let rl = !!mark;
+      if (!rl && !(cust && require('./portalsignup.js').nameMatch(g.name, p.client || p.customerName || p.customer))) { try { rl = !!(await require('./mkt2.js').realtorPartner(g.email)); } catch (e) { out.unsure = true; } }
+      if (rl) { if (s(g.email) && is('e:' + low(g.email))) out.realtor = { email: low(g.email), name: s(g.name) }; else out.unsure = true; }
+      return out;
+    }
   } catch (e) { unsure = true; }
   return Object.assign({ kind: b.kind, base: b.kind, why: 'the customer’s account' }, unsure ? { unsure: true } : {});
 }
@@ -88,7 +94,7 @@ async function forRow(C, data, p, row){
   let k = null; try { k = await kindFor(C, data, p, row && row.ident); } catch (e) { k = null; }
   const kind = k ? k.kind : 'home';
   const table = await load(false);
-  return { kind: kind, why: k ? k.why : '', unsure: !k || k.unsure === true, a: PD.allows(table, p, kind) };
+  return { kind: kind, base: k ? k.base : '', why: k ? k.why : '', unsure: !k || k.unsure === true, realtor: (k && k.realtor) || null, a: PD.allows(table, p, kind) };
 }
 function header(event, name){ const h = (event && event.headers) || {}; const k = Object.keys(h).find(function(x){ return x.toLowerCase() === name; }); return k ? s(h[k]) : ''; }
 async function forEvent(C, event, data, p, body){

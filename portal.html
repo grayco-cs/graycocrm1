@@ -2550,30 +2550,54 @@ function goPapers(){
   hl(el || card); if (el) { var ln = card.querySelector('.es-row[data-id="' + m[1] + '"]'); hl(ln); }   /* patch PORTALFIX2: highlighted */
 }
 /* 🎁 Refer a friend — owner: "Contact your PM about our referral program" */
+/* patch REFTEXT (owner 12/24: "say if you put your referral into here we will text them"): ONE referral card. A friend's name and number, the
+   gold button (GrayCo sends one text) and "Text them from my phone instead". What may be promised comes from the server (D.refer): before
+   January 4, or switched off, it never says a text goes. The referral program part (patch REF) sits in the same card, below. */
+function fillText(name){
+  var w = String(name || '').normalize('NFC').split(/\s+/).filter(function(x){ return !/[\d@\/:_<>\\#$%^*={}\[\]|~]/.test(x) && !/\.[^\s.]{2,}/.test(x); }).map(function(x){ return x.replace(/[^\p{L}\p{M}'’&.-]/gu, ''); }).filter(function(x){ return /\p{L}/u.test(x); })[0] || '';
+  w = w.replace(/^[^\p{L}]+/u, ''); w = /^\p{L}[\p{L}\p{M}'’-]{0,19}$/u.test(w) ? w : '';
+  var tpl = String((D && D.refer && D.refer.tpl) || ''); return { first: w, text: w ? tpl.split('{first}').join(w) : tpl.replace('Hi {first},', 'Hi,') };
+}
+function ownText(name, link){ var w = fillText(name).first; return 'Hi' + (w ? ' ' + w : '') + ', if you need work done, talk to GrayCo Construction: 901-585-0944 or ' + link; }
 function paintRefer(){
-  var pm = (D && D.pm) || {};
-  var c = rcard || h('section', { class: 'card rf', id: 'gcrefer' }); c.innerHTML = '';
+  if (!D || !D.refer) { if (rcard && rcard.parentNode) rcard.parentNode.removeChild(rcard); rcard = null; return; }
+  var X = D.refer, on = X.on === true && !!X.tpl, inner = document.getElementById('gcRefCard');
+  var c = rcard || h('section', { class: 'card rf', id: 'gcrefer' }); if (inner && inner.parentNode === c) c.removeChild(inner); c.innerHTML = '';
   c.appendChild(h('h2', { text: '🎁 Refer a friend' }));
-  c.appendChild(h('div', { class: 'muted', text: 'Know someone who needs a roof, a remodel or storm repairs? Contact your Project Manager about our referral program' + (pm.name ? ' — ' + pm.name + (pm.phone ? ', ' + pm.phone : '') : '') + '.' }));
-  var tel = String(pm.phone || '').replace(/[^\d+]/g, '');
-  if (tel.length >= 7) c.appendChild(h('a', { class: 'btn', href: 'tel:' + tel, text: '📞 Call ' + (pm.name || 'your Project Manager') }));
-  var f = { name: h('input', { type: 'text', maxlength: '80', placeholder: 'Your friend’s name', 'aria-label': 'Your friend’s name', id: 'gcrefer-name' }), phone: h('input', { type: 'tel', maxlength: '30', placeholder: 'Their phone', 'aria-label': 'Their phone', id: 'gcrefer-phone' }),
-    email: h('input', { type: 'email', maxlength: '120', placeholder: 'Their e-mail (optional)', 'aria-label': 'Their e-mail', id: 'gcrefer-email' }), address: h('input', { type: 'text', maxlength: '200', placeholder: 'Their address (optional)', 'aria-label': 'Their address', id: 'gcrefer-address' }),
+  c.appendChild(h('div', { id: 'gcrefer-lead', style: 'font-weight:600', text: on ? 'Know someone who needs work done? Put their name and number in here and we will text them for you.' : 'Know someone who needs work done? Put their name and number in here and we will reach out to them.' }));
+  if (X.credit) c.appendChild(h('div', { class: 'muted', text: 'You earn $100 to $1,000 in GrayCo credit when they hire us.' }));
+  var f = { name: h('input', { type: 'text', maxlength: '80', placeholder: 'Their name', 'aria-label': 'Their name', autocomplete: 'off', id: 'gcrefer-name' }), phone: h('input', { type: 'tel', maxlength: '30', placeholder: 'Their mobile number', 'aria-label': 'Their mobile number', autocomplete: 'off', id: 'gcrefer-phone' }),
+    email: h('input', { type: 'email', maxlength: '120', placeholder: 'Their e-mail (optional)', 'aria-label': 'Their e-mail', autocomplete: 'off', id: 'gcrefer-email' }), address: h('input', { type: 'text', maxlength: '200', placeholder: 'Their address (optional)', 'aria-label': 'Their address', autocomplete: 'off', id: 'gcrefer-address' }),
     note: h('textarea', { maxlength: '1000', placeholder: 'What do they need? (optional)', 'aria-label': 'What do they need', id: 'gcrefer-note' }) };
-  Object.keys(f).forEach(function(k){ f[k].value = rkeep[k] || ''; f[k].addEventListener('input', function(){ rkeep[k] = f[k].value; }); });
+  var exact = on ? h('div', { id: 'gcrefer-text', 'data-i18n-skip': '1', translate: 'no', lang: 'en', dir: 'ltr', style: 'font-size:13px;color:#55626F', text: fillText(rkeep.name).text }) : null;
+  Object.keys(f).forEach(function(k){ f[k].value = rkeep[k] || ''; f[k].addEventListener('input', function(){ rkeep[k] = f[k].value; if (k === 'name' && exact) exact.textContent = fillText(rkeep.name).text; }); });
   var msg = h('div', { class: 'sel-msg', role: 'status', id: 'gcrefer-msg', text: rnote });
-  var go = h('button', { type: 'button', class: 'btn gold', id: 'gcrefer-send', text: 'Send to ' + (pm.name ? pm.name.split(' ')[0] : 'my Project Manager') });
-  go.disabled = PREVIEW;
-  c.appendChild(h('div', { class: 'es-sec' }, [h('h3', { text: 'Or send us their name' }), f.name, f.phone, f.email, f.address, f.note, go, msg]));
+  var okEl = on ? h('div', { id: 'gcrefer-ok', style: 'font-size:14px', text: X.ok }) : null;
+  var go = h('button', { type: 'button', class: 'btn gold', id: 'gcrefer-send', text: on ? 'Send. GrayCo will text them.' : 'Send to GrayCo' }); go.disabled = PREVIEW;
+  var own = h('button', { type: 'button', class: 'btn', id: 'gcrefer-own', text: 'Text them from my phone instead' }); own.disabled = PREVIEW;
+  var more = h('details', { class: 'rf-more' }, [h('summary', { style: 'cursor:pointer;min-height:32px;font-size:14px', text: 'E-mail, address or what they need (optional)' }), h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [f.email, f.address, f.note])]);
+  if (rkeep.email || rkeep.address || rkeep.note) more.open = true;
+  c.appendChild(h('div', { class: 'es-sec', style: 'border-top:0;padding-top:0' }, [f.name, f.phone, more, okEl, go, on ? h('div', { style: 'font-size:13px;color:#55626F' }, [h('b', { text: 'The text they get:' }), exact]) : null, own, msg]));
   go.addEventListener('click', function(){
     if (busy) return; if (!f.name.value.trim()) { msg.textContent = 'Please add your friend’s name.'; f.name.focus(); return; }
     if (!f.phone.value.trim() && !f.email.value.trim()) { msg.textContent = 'Please add their phone or e-mail.'; f.phone.focus(); return; }
     busy = true; go.disabled = true; msg.textContent = 'Sending…';
-    api({ action: 'refer', name: f.name.value, phone: f.phone.value, email: f.email.value, address: f.address.value, note: f.note.value }).then(function(r){
+    api({ action: 'refer', name: f.name.value, phone: f.phone.value, email: f.email.value, address: f.address.value, note: f.note.value, okToText: on, okShown: okEl ? okEl.textContent : '', lang: document.documentElement.lang || 'en' }).then(function(r){
       busy = false;
-      if (r.data && r.data.ok) { rkeep = {}; rnote = '✓ Thank you! ' + (pm.name ? pm.name.split(' ')[0] : 'Your Project Manager') + ' will reach out to them.'; paintRefer(); place(); return; }
+      if (r.data && r.data.ok) { var n = String(r.data.first || '') || 'them', w = r.data.text; rkeep = {};
+        rnote = !on ? 'Thank you! We will reach out to them.' : w === 'now' ? 'Thank you! We will text ' + n + ' once.' : w === 'today' ? 'Thank you! We will text ' + n + ' once, this morning.' : w === 'tomorrow' ? 'Thank you! We will text ' + n + ' once, tomorrow morning.' : 'Thank you! We have it from here.';
+        paintRefer(); place(); try { if (window._gcPortalRef) window._gcPortalRef.reload(); } catch (e) {} return; }
       msg.textContent = (r.data && r.data.error) || 'That did not work — please call ' + OFFICE + '.'; go.disabled = false;
     });
+  });
+  own.addEventListener('click', function(){   /* opens their own messages; GrayCo sends nothing and files nothing */
+    var open = function(link){
+      var body = ownText(f.name.value, link || 'https://grayco-cs.com'), d = f.phone.value.replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1);
+      var desk = false; try { desk = window.matchMedia('(hover:hover) and (pointer:fine)').matches; } catch (e) {}
+      if (desk) { var done = function(){ msg.textContent = 'Copied. Paste it into a message to your friend.'; }; try { navigator.clipboard.writeText(body).then(done, function(){ msg.textContent = body; }); } catch (e) { msg.textContent = body; } return; }
+      var a = document.createElement('a'); a.href = 'sms:' + (d.length === 10 ? '+1' + d : '') + '?&body=' + encodeURIComponent(body); a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove();
+    };
+    if (X.credit && window._gcPortalRef && window._gcPortalRef.link) window._gcPortalRef.link(open); else open('');
   });
   rcard = c;
 }
@@ -2593,7 +2617,7 @@ function place(){
     var first = host.firstElementChild; while (first && first.classList && first.classList.contains('jobbar')) first = first.nextElementSibling;
     host.insertBefore(card, after && after.parentNode === host ? after.nextSibling : first || null);
   }
-  if (rcard && (rcard.parentNode !== host || host.lastElementChild !== rcard)) host.appendChild(rcard);
+  if (rcard && (rcard.parentNode !== host || (host.lastElementChild !== rcard && !(host.lastElementChild && host.lastElementChild.id === 'gcRefCard')))) host.appendChild(rcard);
   /* patch PORTALFIX2: ✍️ Papers to sign sits above "➕ Request a change" (portal-req.js leaves its card where it is once placed) */
   var rq = document.getElementById('gcpr-card');
   if (card && card.parentNode === host && rq && rq.parentNode === host && (rq.compareDocumentPosition(card) & 4)) host.insertBefore(rq, card.nextSibling);
@@ -2804,21 +2828,22 @@ function toggle(k){ return function(){ open = open === k ? '' : k; paint(); }; }
 function paint(){
   if (!D) return;
   var mem = D.member;
-  var c = h('section', { class: 'card', id: 'gcRefCard', 'data-gc-referral-program': '1' }, [
-    h('div', { class: 'row' }, [h('h2', { text: '🎁 Referral program' }), mem ? h('span', { class: 'pill ok', text: 'You are a member' }) : null]),
-    h('div', { class: 'muted', text: 'Need a new kitchen or bathroom? Every friend you refer earns you $100–$1,000 in GrayCo credit when they hire us. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' })]);
+  var other = document.getElementById('gcrefer');   /* patch REFTEXT: one card — the program sits inside "🎁 Refer a friend" */
+  var c = h(other ? 'div' : 'section', { class: other ? '' : 'card', style: other ? 'display:flex;flex-direction:column;gap:10px;border-top:1px solid #E2DCCD;padding-top:12px' : null, id: 'gcRefCard', 'data-gc-referral-program': '1' }, [
+    h('div', { class: 'row' }, [h(other ? 'h3' : 'h2', { text: '🎁 Referral program' }), mem ? h('span', { class: 'pill ok', text: 'You are a member' }) : null]),
+    other ? h('div', { class: 'muted', text: D.realtor ? 'Every client or friend you refer counts. Credits stack and never expire. Use them on your own GrayCo project, or turn them into a gift code.' : 'Credits stack and never expire. Use them on your own GrayCo project, or turn them into a gift code for family.' }) : h('div', { class: 'muted', text: D.realtor ? D.program.text : 'Need a new kitchen or bathroom? Every friend you refer earns you $100–$1,000 in GrayCo credit when they hire us. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' })]);
   if (!mem) {
-    c.appendChild(h('button', { type: 'button', class: 'btn gold', disabled: busy || undefined, text: busy ? 'One moment…' : 'Join the referral program', on: { click: function(){ act({ op: 'join' }); } } }));
+    c.appendChild(h('button', { type: 'button', class: 'btn', id: 'gcRefJoin', disabled: busy || undefined, text: busy ? 'One moment…' : 'Get my own referral link', on: { click: function(){ act({ op: 'join' }); } } }));
   } else {
-    c.appendChild(h('div', { class: 'row', style: 'align-items:baseline' }, [h('span', { class: 'muted', text: 'Your GrayCo credit' }), h('b', { id: 'gcRefBal', style: 'font-size:26px;color:#1D5E2C', text: usd(D.balance) })]));
+    if (D.balance > 0) c.appendChild(h('div', { class: 'row', style: 'align-items:baseline' }, [h('span', { class: 'muted', text: 'Your GrayCo credit' }), h('b', { id: 'gcRefBal', style: 'font-size:26px;color:#1D5E2C', text: usd(D.balance) })]));
+    if (D.realtor) c.appendChild(h('div', { 'data-ref-slot': '1' }));   /* patch REALTORREF: their credit is used here, never beside the customer's own data */
     c.appendChild(h('div', { class: 'grow' }, [h('span', { class: 'muted', text: 'Your referral link — anyone who contacts us through it counts as your referral:' }), h('span', { class: 'sel', style: 'font-weight:600', text: mem.link })]));
     var cb = h('button', { type: 'button', class: 'btn', text: 'Copy my link' }); cb.addEventListener('click', function(){ copy(mem.link, cb, 'Copy my link'); });
-    var other = document.getElementById('gcrefer');   /* patch AUTO5's "Refer a friend" card: its referrals count here too */
-    c.appendChild(other ? h('div', { class: 'btns' }, [cb, h('button', { type: 'button', class: 'btn gold', text: 'Refer a friend ↓', on: { click: function(){ try { other.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} } } })])
-      : h('div', { class: 'btns' }, [cb, h('button', { type: 'button', class: 'btn gold', text: open === 'refer' ? 'Close' : 'Refer a friend', on: { click: toggle('refer') } })]));
+    c.appendChild(other ? h('div', { class: 'btns' }, [cb])
+      : h('div', { class: 'btns' }, [cb, h('button', { type: 'button', class: 'btn gold', text: open === 'refer' ? 'Close' : D.realtor ? 'Refer a client or friend' : 'Refer a friend', on: { click: toggle('refer') } })]));
     if (open === 'refer') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [inp('name', 'Their name'), inp('phone', 'Their phone', 'tel'), inp('email', 'Their e-mail (optional)', 'email'), inp('note', 'What do they need? (optional)'),
       h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Sending…' : 'Send to GrayCo', on: { click: function(){ act({ op: 'refer', referred: { name: keep.name, phone: keep.phone, email: keep.email, note: keep.note } }, function(){ keep.name = keep.phone = keep.email = keep.note = ''; open = ''; }); } } })]));
-    if (D.balance > 0 || fresh) c.appendChild(h('button', { type: 'button', class: 'btn', id: 'gcRefToInfo', text: 'Use your credit in “Your info”', on: { click: function(){ var b = document.getElementById('gcInfoCredit'); if (b) { try { b.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} } } } }));
+    if (!D.realtor && (D.balance > 0 || fresh)) c.appendChild(h('button', { type: 'button', class: 'btn', id: 'gcRefToInfo', text: 'Use your credit in “Your info”', on: { click: function(){ var b = document.getElementById('gcInfoCredit'); if (b) { try { b.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} } } } }));
     var hs = D.history || [];
     if (hs.length) {
       c.appendChild(h('h3', { text: 'Your credit history' }));
@@ -2836,7 +2861,7 @@ function paint(){
         h('span', { class: 'pill ' + (x.status === 'issued' ? 'ok' : 'now'), text: x.status === 'issued' ? 'Not used yet' : x.status === 'redeemed' ? 'Used ' + dt(x.usedAt) : x.status === 'void' ? 'Cancelled' : x.status })])); });
     }
   }
-  c.appendChild(h('button', { type: 'button', class: 'btn', text: open === 'code' ? 'Close' : 'Have a GrayCo gift code? Use it on this job', on: { click: toggle('code') } }));
+  if (!D.realtor) c.appendChild(h('button', { type: 'button', class: 'btn', text: open === 'code' ? 'Close' : 'Have a GrayCo gift code? Use it on this job', on: { click: toggle('code') } }));
   if (open === 'code') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [inp('code', 'GC-XXXX-XXXX-XXXX'),
     h('div', { class: 'muted', text: 'One-time use: the full value goes toward this job and the code stops working.' }),
     h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Checking…' : 'Use gift code', on: { click: function(){ act({ op: 'redeem', code: keep.code }, function(){ keep.code = ''; open = ''; }); } } })]));
@@ -2851,8 +2876,8 @@ var credit = null, inInfo = false;
 function paintCredit(){
   var c = null;
   if (D && D.member && (D.balance > 0 || fresh)) {
-    c = h('div', { id: 'gcInfoCredit', style: 'display:flex;flex-direction:column;gap:10px;border-top:1px solid #E2DCCD;margin-top:12px;padding-top:12px' }, [
-      h('div', { class: 'row', style: 'align-items:baseline' }, [h('b', { text: '🎁 Your GrayCo credit' }), h('b', { id: 'gcInfoBal', style: 'font-size:24px;color:#1D5E2C', text: usd(D.balance) })])]);
+    c = h('div', { id: D.realtor ? 'gcRefCredit' : 'gcInfoCredit', style: 'display:flex;flex-direction:column;gap:10px' + (D.realtor ? '' : ';border-top:1px solid #E2DCCD;margin-top:12px;padding-top:12px') }, [
+      D.realtor ? null : h('div', { class: 'row', style: 'align-items:baseline' }, [h('b', { text: '🎁 Your GrayCo credit' }), h('b', { id: 'gcInfoBal', style: 'font-size:24px;color:#1D5E2C', text: usd(D.balance) })])]);
     if (fresh) {
       var fb = h('button', { type: 'button', class: 'btn', text: 'Copy the code' }); fb.addEventListener('click', function(){ copy(fresh.code, fb, 'Copy the code'); });
       c.appendChild(h('div', { style: 'border:2px dashed #D4A017;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;text-align:center' }, [
@@ -2860,7 +2885,7 @@ function paintCredit(){
         h('b', { class: 'sel', style: 'font:700 20px Consolas,Menlo,monospace;letter-spacing:2px', text: fresh.code }), h('div', { class: 'btns' }, [fb, h('button', { type: 'button', class: 'btn', text: 'Done — I saved it', on: { click: function(){ fresh = null; paint(); } } })])]));
     }
     if (D.balance > 0) {
-      c.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', text: open === 'use' ? 'Close' : 'Use credit on this job', on: { click: toggle('use') } }), h('button', { type: 'button', class: 'btn', text: open === 'gift' ? 'Close' : 'Make a gift code', on: { click: toggle('gift') } })]));
+      c.appendChild(h('div', { class: 'btns' }, [D.realtor ? null /* somebody else's job */ : h('button', { type: 'button', class: 'btn', text: open === 'use' ? 'Close' : 'Use credit on this job', on: { click: toggle('use') } }), h('button', { type: 'button', class: 'btn', text: open === 'gift' ? 'Close' : 'Make a gift code', on: { click: toggle('gift') } })]));
       if (open === 'use') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'How much of your ' + usd(D.balance) + ' should go toward this job? The GrayCo office puts it on your invoice.' }), inp('use', 'Amount (blank = all of it)', 'number'),
         h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Sending…' : 'Ask to use my credit', on: { click: function(){ act({ op: 'use', amount: keep.use }, function(){ keep.use = ''; open = ''; }); } } })]));
       if (open === 'gift') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'Turn some or all of your ' + usd(D.balance) + ' into a one-time code for family or friends (at least ' + usd(D.program.giftMin || 10) + '). The rest stays in your account.' }), inp('gift', 'Gift code amount', 'number'),
@@ -2872,6 +2897,7 @@ function paintCredit(){
   credit = c; placeCredit();
 }
 function placeCredit(){
+  if (credit && D && D.realtor) { var sl = card && card.querySelector('[data-ref-slot]'); if (sl && credit.parentNode !== sl) sl.appendChild(credit); return; }
   var box = document.getElementById('gcInfo'); if (!credit || !box || credit.parentNode === box) return;
   box.insertBefore(credit, box.querySelector('#gcReach'));
 }
@@ -2883,6 +2909,8 @@ function place(){
   var host = main.querySelector('.col-r') || main;
   /* next to the "🎁 Refer a friend" card (patch AUTO5) when there is one, else at the bottom of Home */
   var ref = host.querySelector('#gcrefer, [data-gc-referral]:not([data-gc-referral-program])');
+  if (!ref && card.tagName === 'DIV') { card.parentNode && card.parentNode.removeChild(card); if (!document.getElementById('gcrefer')) { paint(); return; } }
+  if (ref && ref.id === 'gcrefer') { if (card.tagName !== 'DIV') { paint(); return; } if (card.parentNode !== ref) ref.appendChild(card); return; }   /* patch REFTEXT: inside it */
   if (ref) { if (card.nextElementSibling !== ref || card.parentNode !== ref.parentNode) ref.parentNode.insertBefore(card, ref); return; }   /* just above it: that card stays the last one (its own placing keeps it there) */
   if (card.parentNode !== host || host.lastElementChild !== card) host.appendChild(card);
 }
@@ -2897,7 +2925,12 @@ try {
   var tb = document.getElementById('tabs'); if (tb) new MutationObserver(function(){ start(); place(); }).observe(tb, { attributes: true, subtree: true, attributeFilter: ['hidden', 'aria-selected'] });
 } catch (e) {}
 start();
-window._gcPortalRef = { reload: load, data: function(){ return D; } };
+/* patch REFTEXT: "Text them from my phone": the member's own link; somebody who is not a member yet joins with that press */
+function linkFor(cb){
+  if (D && D.member) return cb(D.member.link); if (!D || busy) return cb('');
+  api({ op: 'join' }).then(function(r){ if (r.data && r.data.ok && r.data.program) { D = r.data; paint(); } cb(D && D.member ? D.member.link : ''); }, function(){ cb(''); });
+}
+window._gcPortalRef = { reload: load, link: linkFor, data: function(){ return D; } };
 })();
 </script>
 <script id="gc-portal-crew">
