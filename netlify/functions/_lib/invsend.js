@@ -60,6 +60,8 @@ function dropDeleted(data){
 }
 function savedOf(data, id){ return arr(data.invs).concat(arr(data.invoices)).find(function(x){ return s(x.id) === s(id); }) || null; }
 function lies(e, data, now){ if (!e.inv || !s(e.id) || s(e.inv.id) !== s(e.id) || now - ms(e.at) > LAY_MS || deleted(data, e.id)) return false; const c = savedOf(data, e.id); return c ? ms(c.updatedAt) <= ms(e.base) : !s(e.base); }
+/* a press whose own save never came: the list still has the invoice from before it, or none */
+function notSaved(data, id){ const e = arr(data.gc_inv_sent).filter(function(x){ return s(x.id) === s(id) && x.inv; }).slice(-1)[0]; if (!e || deleted(data, id)) return false; const c = savedOf(data, id); return !c || (ms(c.updatedAt) <= ms(e.base) && s((c.sendPress || {}).at) !== s((e.inv.sendPress || {}).at)); }
 function late(data, now){ now = now || Date.now(); arr(data.gc_inv_sent).forEach(function(e){ if (lies(e, data, now)) lay(data, e.inv); }); return data; }
 /* pressed more than an hour ago and that computer's save never came → the office gets one To-Do (portal-reminders.js, with the other checks) */
 async function unsaved(D, now){
@@ -162,7 +164,10 @@ async function send(body, who, D){
   const open = mine(cur.list)[0]; let cid = 'appr_inv_' + id;
   if (open) {   /* it already has a card (waiting, or sent back before): this person's Send is the decision on it */
     cid = s(open.id); const me = { step: s(open.step) || 'pm', by: press.by, email: em, role: role, at: at, click: true };
+    /* the card's words are from the day it was made: they are made new from the invoice he sends now (words a person typed stay while the amount is the same) */
+    let fr = null; if (s(open.kind) === 'invoice' && (!s(open.editedBy) || Math.abs(D.balance(r) - Number((open.meta || {}).balance)) > 0.004)) fr = await D.freshCard(open, data);
     const w = await D.kvListUpdate(D.AQ_KEY, function(l){ const x = l.find(function(y){ return y && s(y.id) === cid; }); if (!x || /^(sent|recorded|scheduled|sending)$/.test(s(x.status))) return { list: null, result: x };
+      if (fr) Object.keys(fr).forEach(function(k){ if (fr[k] === undefined) delete x[k]; else x[k] = fr[k]; });
       x.status = 'waiting'; delete x.autoFailed; x.byClick = { name: press.by, email: em, at: at }; x.meta = Object.assign({}, x.meta || {}, { sourceAt: at }); delete x.meta.goesAlone; x.updatedAt = at;
       if (Date.parse(s(x.createdAt)) < Date.parse(at)) { x.madeAt = x.madeAt || x.createdAt; x.createdAt = at; }   /* the message is this press, not the older card */
       return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === cid; }); return !!(z && z.byClick && z.byClick.at === at); }, result: x }; });
@@ -176,4 +181,4 @@ async function send(body, who, D){
 }
 /* what an approval on a "make this invoice" card does (staff text on the card) */
 function cardSay(amount){ return +amount > 0 ? 'Approve → the invoice is made and sent to the customer. One OK, no second card.' : 'Approve → the CRM makes the draft invoice. Type the amount on it, then press Send.'; }
-module.exports = { late: late, dropDeleted: dropDeleted, deleted: deleted, unsaved: unsaved, SENT: SENT, rule: rule, cardSay: cardSay, roleFor: roleFor, pressOf: pressOf, send: send };
+module.exports = { notSaved: notSaved, late: late, dropDeleted: dropDeleted, deleted: deleted, unsaved: unsaved, SENT: SENT, rule: rule, cardSay: cardSay, roleFor: roleFor, pressOf: pressOf, send: send };
