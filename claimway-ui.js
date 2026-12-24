@@ -101,6 +101,7 @@ function give(id, name){
 /* the button in the claim's head, and the list it opens there (no pop-up) */
 function leftLine(c){   /* patch INSEND: said on the claim itself until there is a supplement or a person said that none is needed */
   if (!seesMoney() || c.phase === 'Closed' || supps(c).length || s(((c.closeout || {}).supp || {}).state)) return ''; var t = ''; try { t = W._gcXactCmpUI.leftText(c); } catch (e) {} css();
+  try { if (W._gcClaimSteps.of(c).cur.k === 'appr') return ''; } catch (e) {}   /* the next step says it already */
   return t ? '<div class="gcw-fin gcw-left"><b>' + esc(t) + '</b><button type="button" class="gcbb-btn" data-a="cmpopen">Look at the supplement</button></div>' : '';
 }
 function giveHtml(A, c){ return leftLine(c) + giveIt(A, c); }
