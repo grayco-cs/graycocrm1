@@ -773,11 +773,17 @@ const ASKS_HOUR = 5, ASKS_DAY = 10;
 const CALL_US = 'Open the link we sent you, or call the office: ' + OFFICE_PHONE + '.';
 const NOT_SENT = { hour: { ok: true, step: 'code', sent: false, noMore: 'hour', help: '', error: 'No new code was sent: that is enough for one hour. Please wait an hour and ask again. Or: ' + CALL_US },
   day: { ok: true, step: 'code', sent: false, noMore: 'day', help: '', error: 'No more codes can be sent today. ' + CALL_US } };
-/* '' = a code goes out if it fits · 'hour' / 'day' = nothing goes out */
-async function askState(typed){ return !(await slotTake('ah', typed, ASKS_HOUR, 60)) ? 'hour' : !(await slotTake('ay', typed, ASKS_DAY, 1440)) ? 'day' : ''; }
+/* what was typed, only to choose the words: '' = a code goes out if it fits · 'hour' / 'day' = nothing goes out. noDay: "Forgot password" (subs have no daily limit) */
+async function askState(typed, noDay){ return !(await slotTake('ah', typed, ASKS_HOUR, 60)) ? 'hour' : !noDay && !(await slotTake('ay', typed, ASKS_DAY, 1440)) ? 'day' : ''; }
+/* one CUSTOMER, all ways of asking together (e-mail, mobile, first name, address): 5 codes an hour, 10 a day. The page cannot know this count
+   without telling a stranger that he guessed right, so its words are always "if what you typed matches". The office hears of a used-up day. */
+async function personOk(id, name, member){
+  const key = member ? 'm:' + (s(member.id) || low(member.email) || id.key) : s(name).trim() ? 'n:' + low(name) : id.key;
+  if (!(await slotTake('cd', key, ASKS_HOUR, 60))) return false;
+  if (await slotTake('dy', key, ASKS_DAY, 1440)) return true;
+  officeNoMore(id, name); return false;
+}
 const evenPace = require('./_lib/evenpace.js').pace;   /* patch EVENTIME: every way that sends a code answers after the same time */
-/* "Forgot password" is for subs too, and they have no daily limit (owner 12/16): one text that is true for both, so it does not tell which of the two a login is */
-const DAY_ASK = Object.assign({}, NOT_SENT.day, { subs: true, error: 'Customers: no more codes can be sent today. ' + CALL_US + ' Subcontractors: you have no daily limit. If your login is on file, your code is on its way.' });
 /* a customer's code goes out here. Did the last wall (mailguard CODE_DAY, many ways of asking together) stop it → the office gets the To-Do.
    The page is NOT told: only a real customer can reach that wall, so another answer would tell a stranger that what he typed fits. */
 async function codeOut(id, name, fn){ const out = {}, r = await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', fn), out); if (out.stopped) officeNoMore(id, name); return r; }
@@ -786,11 +792,10 @@ async function signinStart(body, ip){
   const id = identOf(body.who);
   if (!id) throw Fail(400, 'Enter your e-mail or mobile number.');
   const t0 = Date.now();
-  const st = await askState('f|' + id.key), say = st === 'day' ? DAY_ASK : st ? NOT_SENT.hour : SAME;   /* patch CODEDAY */
-  if (st === 'hour') { await evenPace(t0); return say; }
+  const st = await askState('f|' + id.key, true), say = st ? NOT_SENT[st] : SAME;   /* patch CODEDAY */
+  if (st) { await evenPace(t0); return say; }
   const data = await crmData(true);
   const m = (await partnerMatch(data, id)) || (await customerMatch(data, id));
-  if (st === 'day' && m && m.kind === 'customer') { officeNoMore(id, m.name); await evenPace(t0); return say; }   /* a sub has no daily limit (owner 12/16): goes on */
   if (!m && !(await bidSiteAccount(id))) codeBlocked(id, 'someone asked for a portal code with an e-mail / phone that is not on any sub or customer', 'If it is one of our subs, add this e-mail / phone to their record in Subs (then they ask for the code again).');   /* patch CODEFIX */
   if (m) await codeSend(id, m, ip, m.lang);
   if (id.kind === 'email' && !(m && m.kind === 'customer')) {   /* patch SELFRESET: every sub / supplier account (linked or not) also gets the reset link */
@@ -805,6 +810,7 @@ async function signinStart(body, ip){
 /* the 6-digit code to the person on file (who = m, found by the e-mail / mobile on their record) — "Forgot password" and, patch FIRSTCODE, the
    first sign-in with the starting password */
 async function codeSend(id, m, ip, lng){
+  if (m.kind !== 'partner' && !(await personOk(id, m.name, m.member))) return;   /* patch CODEDAY */
   {
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
     const rid = newId('C');
@@ -925,7 +931,7 @@ async function addrCodeStart(body, ip){
   const data = await crmData(true), jobs = A.jobsAt(liveProjects(data), k), c = A.contactOf(jobs, data.customers);
   const cid = c.phone ? { kind: 'phone', value: c.phone, key: 'p:' + c.phone } : { kind: 'email', value: c.email, key: 'e:' + c.email }; let sent = '';
   if (st) { if (jobs.length && (c.phone || c.email)) officeNoMore(cid, s(jobs[0].client)); }
-  else if (jobs.length && (c.phone || c.email)) {
+  else if (jobs.length && (c.phone || c.email) && await personOk(cid, s(jobs[0].client))) {
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'), rid = newId('C');
     await dbPost('gc_portal_code', { id: rid, purpose: 'signin', ident: ident, code_hash: hmac(rid + ':' + code), link_token: null, sub_id: null, expires_at: new Date(Date.now() + CODE_MIN * 60e3).toISOString(), tries: 0, ip: clip(ip, 60) });
     const L = MAIL.en;   /* a code the customer asked for this moment (custquiet 'reply' — like every sign-in code) */
