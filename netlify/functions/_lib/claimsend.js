@@ -80,7 +80,7 @@ async function check(who, item, to){
 /* one line on the claim (the claim's own time of change stays: the page's newer edits win as before) */
 async function log(ok, item, what, to, via, held){
   const l = split(to), id = 'N-SENT-' + s(item.id), text = (l.length ? held ? 'E-mail waiting, it goes out in the morning or after an OK, to ' : 'E-mail sent to ' + l.join(', ') : 'Sent to ' + s(via)) + ': ' + (s(what) || 'Update') + (ok.first.length && l.length ? '. First e-mail to this address on the claim.' : '');
-  try { return await CM.change('gc_kv', 'gc_claims', v => { const c = arr(v).find(x => x && s(x.id) === ok.claimId); if (!c || arr(c.notes).some(n => n && n.id === id)) return undefined;
-    c.notes = arr(c.notes).concat([{ id, at: new Date().toISOString(), by: ok.name, text, internal: true, sentTo: l, filedBy: 'server' }]); return v; }); } catch (e) { return { ok: false }; }
+  try { return await CM.change('gc_kv', 'gc_claims', v => { const c = arr(v).find(x => x && s(x.id) === ok.claimId); if (!c) return undefined;
+    c.notes = arr(c.notes).filter(n => !(n && n.id === id)).concat([{   /* patch HELDMAIL: sent again after data-entry mode kept it back: the line gets the day it really went */ id, at: new Date().toISOString(), by: ok.name, text, internal: true, sentTo: l, filedBy: 'server' }]); return v; }); } catch (e) { return { ok: false }; }
 }
 module.exports = { check, log, mayRole, addresses, HOUR_MAX };
