@@ -13,13 +13,15 @@ try {
   say('A. job address + last 4 digits');
   place(); { const r = await many(300, i => ad('10 Sample St', String(1000 + i), ip(i)));
     ok('A1 300 guesses at once from 300 places: at most 5 looked at, nobody in', looked <= 5 && !r.some(x => x.d.session), { looked, in: r.filter(x => x.d.session).length });
-    ok('A2 …all 300 get the same answer, and no code goes out', new Set(r.map(x => x.st + x.raw)).size === 1 && r[0].d.step === 'code' && MAIL.length === 0, [r[0].d, MAIL.length]);
+    /* patch CODEDAY: the 5 that may be looked at read "if it matches", all others "wait an hour" — by the count of tries at this address, never by what is right */
+    const kinds = r.reduce((a, x) => { const k = x.st + ' ' + x.d.step + ' ' + (x.d.noMore || 'if'); a[k] = (a[k] || 0) + 1; return a; }, {}); ok('A2 …5 read "if it matches", 295 "wait an hour", and no code goes out', JSON.stringify(Object.entries(kinds).sort()) === JSON.stringify([['200 code hour', 295], ['200 code if', 5]]) && new Set(r.map(x => x.raw)).size === 2 && MAIL.length === 0, [kinds, MAIL.length]);
     looked = 0; await ad('10 Sample St', '0142', ip(301)); ok('A3 …then even the right digits send nothing', MAIL.length === 0);
     await acc({ action: 'addr-code-start', address: '10 Sample St' }); const c = lastCode('pat@example.com'), v = await acc({ action: 'addr-code-verify', address: '10 Sample St', code: c });
     ok('A4 …the real customer still gets in: a code, their own link, "Forgot password"', !!v.d.session && (await view('P1', '', tk('L0'))).d.ok && await acc({ action: 'signin-start', who: 'pat@example.com' }).then(() => acc({ action: 'signin-verify', who: 'pat@example.com', code: lastCode('pat@example.com') })).then(x => !!x.d.session));
     MAIL.length = 0; await ad('40 Sample St', '0150', ip(302)); ok('A5 …another job\'s address is not affected', MAIL.length === 1);
     tick(31 * 60e3); MAIL.length = 0; await ad('10 Sample St', '0142', ip(303)); ok('A6 …after half an hour the address works again', MAIL.length === 1); }
 
+  { place(); const w = [], z = []; for (let i = 0; i < 7; i++) w.push((await ad('10 Sample St', '0142', ip(i))).raw); place(); for (let i = 0; i < 7; i++) z.push((await ad('990 Sample St', '0142', ip(i))).raw); ok('A2b …the right address and digits get word for word the answers of a wrong one, try by try', w.join() === z.join(), [w, z]); }
   place(); { await ad('10 Sample St', '0142'); looked = 0; const r = await many(60, i => acc({ action: 'addr-code-verify', address: '10 Sample St', last4: String(2000 + i), code: '123456' }, ip(i)));
     ok('A7 60 guesses of the digits at the code step from 60 places: at most 10 looked at, one answer', looked <= 10 && !r.some(x => x.d.session) && new Set(r.map(x => x.st + x.raw)).size === 1, { looked, a: r[0].d });
     place(); const t = async l => { const a = performance.now(); await acc({ action: 'addr-code-verify', address: '10 Sample St', last4: l, code: '123456' }); return performance.now() - a; }; const [a, b] = [await t('0142'), await t('9999')]; ok('A8 …right and wrong digits take the same time there', a > 2100 && b > 2100 && Math.abs(a - b) < 400, [a, b]); }

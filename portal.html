@@ -488,7 +488,8 @@ function relang(){
   if (window.GCPartner && window.GCPartner._state && window.GCPartner._state().home) { window.GCPartner.setLang(LANG, true); return; }
   if (V) { try { var hc = V.customer || {}, hm = $('hi').textContent || '';   /* patch PUBSWEEP: the greeting follows EN / ES too (it stayed "Hola …" in English) */
     if (/^(Hi|Hola) /.test(hm) || window.GCI18N) $('hi').textContent = (LANG === 'es' ? 'Hola ' : 'Hi ') + ((LANG === 'es' ? hc.greetEs : hc.greet) || hc.firstName || (hc.company && hc.name ? hc.name : (LANG === 'es' ? '' : 'there'))) + (LANG === 'es' ? ' — su proyecto' : ' — your project'); } catch (e) {} }
-  if ($('setPwStep')) setPwStep(); else if (V) draw(); else if (JOBS) picker(); else if ($('signinBox')) signin(); else if ($('signupBox')) signup(); else if ($('deviceBox')) deviceScreen(lastDevice); else if ($('pendBox')) startPending();   /* patch SUBPEND */
+  if ($('setPwStep')) setPwStep(); else if (V) draw(); else if (JOBS) picker(); else if ($('signinBox') || $('firstCodeBox')) { var ci = $('siCode') || $('siAddrCodeIn'), cv = ci ? ci.value : ''; signin.apply(null, SI_AT); ci = $('siCode') || $('siAddrCodeIn'); if (ci) ci.value = cv; }   /* patch CODEDAY: another language keeps the step (it threw people on the code screen back to the start) */
+  else if ($('signupBox')) signup(); else if ($('deviceBox')) deviceScreen(lastDevice); else if ($('pendBox')) startPending();   /* patch SUBPEND */
 }
 var LANGSRV = { got: false };
 function langSave(code){ if (PREVIEW || window.__GC_PREVIEW__ || !V) return; acc('c-lang', { op: 'set', lang: code }).catch(function(){}); }
@@ -530,7 +531,9 @@ function notActive(msg){
 /* ── SIGN IN (no password: a 6-digit code to the e-mail on file) ── */
 /* patch CODEDAY: the server said no code went out (this hour / today) → the text that says so; '' = the usual "if it fits, we sent it" */
 function notSent(d){ return !d || !d.noMore ? '' : d.noMore === 'hour' ? 'fcHour' : 'fcNoMore'; }
+var SI_AT = [];
 function signin(step, who, l4d, noMore){
+  SI_AT = [step, who, l4d, noMore];
   $('tabs').hidden = true; $('hello').hidden = true;
   var main = $('main'); main.innerHTML = '';
   var err = h('div', { class: 'err', role: 'alert', id: 'siErr' });
@@ -664,7 +667,7 @@ function signin(step, who, l4d, noMore){
   box.appendChild(sent);
   box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('code') }), code]));
   box.appendChild(ok); box.appendChild(err);
-  box.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', id: 'siResend', text: tr('resend'), on: { click: function(){ var b = this; b.disabled = true; setTimeout(function(){ b.disabled = false; }, 4000); post(ACC, a4 ? { action: 'addr-signin', address: who, last4: l4d, lang: LANG } : { action: 'signin-start', who: who }).then(function(r){ if (r.status >= 400) { err.textContent = r.status === 429 ? tr('wait') : r.data.error || tr('loadFail'); return; } err.textContent = ''; sent.textContent = tr(notSent(r.data) || (first ? 'fcNote' : 'codeSent')); }, function(){ err.textContent = tr('loadFail'); }); } } }),
+  box.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', id: 'siResend', text: tr('resend'), on: { click: function(){ var b = this; b.disabled = true; setTimeout(function(){ b.disabled = false; }, 4000); post(ACC, a4 ? { action: 'addr-signin', address: who, last4: l4d, lang: LANG } : { action: 'signin-start', who: who }).then(function(r){ if (r.status >= 400) { err.textContent = r.status === 429 ? tr('wait') : r.data.error || tr('loadFail'); return; } err.textContent = ''; SI_AT[3] = notSent(r.data); sent.textContent = tr(notSent(r.data) || (first ? 'fcNote' : 'codeSent')); }, function(){ err.textContent = tr('loadFail'); }); } } }),
     h('button', { type: 'button', class: 'btn', id: 'siOther', text: tr(first ? 'back2' : 'other'), on: { click: function(){ signin(a4 ? 'addr' : first ? 'pw' : 'who', who); } } })]));
   if (first) { if (!a4) box.appendChild(h('p', { class: 'muted', text: tr('fcOwn') })); box.appendChild(h('p', { class: 'muted', id: 'siHelp' }, [h('a', { href: 'tel:9015850944', text: tr('fcHelp', { name: '901-585-0944' }) })])); }
   function verify(){
