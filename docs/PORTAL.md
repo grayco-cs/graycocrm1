@@ -77,11 +77,13 @@ Open the job → **Customer portal → More → Turn link off**. The old link st
 
 ## Sign-in tries (patch PORTALLIMIT, 12/24)
 Tries are counted first, by the database (`slotTake` in portal-access.js, rows in gc_portal_lock), so many tries at the same moment do not slip through:
-- job address + last 4 digits: 5 wrong tries per address in 30 minutes; a good sign-in is not counted;
+- job address + last 4 digits: 5 tries per address in 30 minutes;
 - the starting password on a login with no password of its own: 5 tries in 15 minutes, then no code goes out (the answer stays the same); a login with its own password: no limit (owner 11/13);
 - 6-digit codes: 5 tries per code, 5 codes an hour per login or address.
 At the limit the customer still gets in with their own link or with "Forgot password?".
-A password set, or a person put on the household / team, after signing in with the job address puts a 🔔 in the CRM for the job's PM and the office (no text, no e-mail).
+"Sign in with your job address" keeps its two fields and then sends the 6-digit code to the e-mail or mobile on the job (patch FIRSTCODE 2). The page looks the same whether the address and digits were right or not. The device then stays signed in.
+Sign-ins from before that (address + last 4 only) stay signed in, but a password or team change from them asks for a sign-in with a code first.
+Owners see "Who else can open this job" on the job's Subs & portal sheet, with End for each: resetting the customer's login does not end the sign-ins of people added to the household / team.
 
 ## GrayCo Care (maintenance plans) in the portal
 

@@ -61,7 +61,7 @@ function paint(box){
    when asked for; the server answers owners / admins only */
 function loginsHtml(){
   var L = UI.logins, h = '<div data-pwlogins style="border-top:1px solid #e5e7eb;margin:16px 0 0;padding:12px 0 0"><div style="font:700 14px Inter,Arial,sans-serif;color:#111827">🔑 Customer sign-ins set up with only the starting password</div>'
-    + '<p style="color:#4b5563;margin:4px 0 8px;font:13px Inter,Arial,sans-serif">Before the 6-digit code was added, a first name was enough to set up a sign-in. If one of these was not the customer, open the job → 👷 Subs &amp; portal → Reset to first name: it signs everybody out of it.</p>';
+    + '<p style="color:#4b5563;margin:4px 0 8px;font:13px Inter,Arial,sans-serif">Before the 6-digit code was added, a first name was enough to set up a sign-in. If one of these was not the customer, open the job → 👷 Subs &amp; portal → Reset to starter password: it ends that sign-in everywhere. Then check "Who else can open this job" on the same page.</p>';
   if (!L) return h + '<button type="button" data-pwloginsgo style="' + BTN + '"' + (UI.loginsBusy ? ' disabled' : '') + '>' + (UI.loginsBusy ? 'Loading…' : 'Show the list') + '</button></div>';
   if (!L.ok) return h + '<div style="color:#b91c1c;font-weight:600">' + esc(L.error || 'Could not load.') + '</div></div>';
   var a = arr(L.rows).filter(function(r){ return r.how === 'starter'; }), c = arr(L.rows).length - a.length;

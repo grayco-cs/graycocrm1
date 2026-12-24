@@ -863,31 +863,48 @@ async function addrLinks(data, jobs){
   }
   return out;
 }
-async function addrSession(data, jobs, ident, app, how){
+async function addrSession(data, jobs, ident, app){
   const ok = await addrLinks(data, jobs); if (!ok.length) return null;
   const m = await customerMatch(data, ident, true); if (!m || !m.links.length) return null;
-  const tok = await sessionCreate('customer', hmac(ident.key), null, m.links, app === true ? APP_DAYS : 0); await addrMark([tok], how);
-  return { ok: true, kind: 'customer', session: tok };
+  return { ok: true, kind: 'customer', session: await sessionCreate('customer', hmac(ident.key), null, m.links, app === true ? APP_DAYS : 0) };
 }
-/* patch PORTALLIMIT: which sessions were opened with the job address (a row 'av:<session id>' in gc_portal_lock; fails 1 = the last 4 digits,
-   2 = a code) — so a password set from one is told to the job's PM and the office. The installed app's session keeps the mark. */
+/* patches PORTALLIMIT + FIRSTCODE 2: the sessions that were opened with only the job address + last 4 digits, before a code was asked (a row
+   'av:<session id>' in gc_portal_lock; older ones: a "last4 · ok" line in the address log at the very moment they were made). They stay signed in,
+   but a password or team change from them needs a sign-in with a code first. The installed app's session keeps the mark. */
 async function addrMark(toks, how){ if (how) await dbPost('gc_portal_lock?on_conflict=id', toks.map(function(x){ return { id: 'av:' + sha(x), fails: how, locked_until: null, updated_at: new Date().toISOString() }; }), 'resolution=merge-duplicates,return=minimal'); }
 async function addrHow(sid){ const r = (await dbGet('gc_portal_lock', 'select=fails&id=' + eq('av:' + sid)))[0]; return r ? Number(r.fails) || 1 : 0; }
+async function addrNeedsCode(sid){
+  let how = await addrHow(sid);
+  if (!how) {
+    const row = (await dbGet('gc_portal_session', 'select=created_at&id=' + eq(sid)))[0], at = row ? Date.parse(row.created_at) : 0, cur = (await dbGet('gc_lead_inbox_kv', 'select=value&key=eq.gc_portal_addr_log'))[0];
+    let l = cur ? cur.value : []; if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = []; } }
+    if (arr(l).some(function(x){ return x.ok === true && x.how === 'last4' && Date.parse(x.at) - at >= -1000 && Date.parse(x.at) - at < 5000; })) how = 1;
+  }
+  if (how === 1) throw Fail(403, 'To keep your project safe, sign in with a 6-digit code first: sign out, then tap "Forgot password?".', { needCode: true });
+}
 const ADDR_TRIES = 5, ADDR_MIN = 30;
+/* patch FIRSTCODE 2: the address + the last 4 digits open nothing by themselves (both can be known to a stranger): they send the same 6-digit
+   code to the mobile / e-mail on the job. Right or wrong, the answer is the same — also no half-hidden address: seeing one would tell that both
+   were right. At most 5 tries per address in 30 minutes. The code (addr-code-verify with the same two fields) signs this device in, as before. */
+const ADDR_SAY = { ok: true, step: 'code', help: 'No code after a few minutes? Open the link we sent you, or call the office: ' + OFFICE_PHONE + '.',
+  error: 'If that matches a job, we just sent a 6-digit code to the e-mail or mobile on that job. Open this page again to type a code, or open the link we sent you.' };   /* error: a page left open from before this change shows it */
+/* → { phone, jobs } when the address + digits are one customer's and their portal is on (or never made yet), else null */
+async function addrHit(data, k, last4){
+  const A = AS(), at = A.jobsAt(liveProjects(data), k), phone = at.length ? A.phoneByLast4(at, data.customers, last4) : ''; if (!phone) return null;
+  const jobs = at.filter(function(p){ return custKeys(data, [s(p.id)]).indexOf('p:' + phone) > -1; }); if (!jobs.length) return null;
+  const rows = await dbGet('gc_portal', 'select=project_id,revoked&project_id=' + inq(jobs.map(function(p){ return s(p.id); })));
+  const on = jobs.filter(function(p){ const r = rows.filter(function(x){ return s(x.project_id) === s(p.id); }); return !r.length || r.some(function(x){ return x.revoked === false; }); });
+  return on.length ? { phone: phone, jobs: on } : null;
+}
 async function addrSignin(body, ip){
-  const t0 = Date.now(), A = AS(), k = A.key(body.address), bad = Fail(401, A.SAY), log = function(ok, why){ return addrLog({ ok: ok, how: 'last4', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: why }); };
-  if (!k) { await log(false, 'not an address'); await padTo(t0); throw bad; }
-  /* patch PORTALLIMIT: the try is counted first, then the job is looked at: 5 wrong tries per address in 30 minutes, as before (it was counted in one
-     server's memory, after the look: 300 guesses at once were all looked at) */
-  const took = await slotTake('ad', k.id, ADDR_TRIES, ADDR_MIN);
-  if (!took) { await log(false, 'too many tries for this address'); await padTo(t0); throw Fail(429, 'Too many tries for that address. Wait a little, or ask for a code.'); }
-  const data = await crmData(true), at = A.jobsAt(liveProjects(data), k), phone = at.length ? A.phoneByLast4(at, data.customers, body.last4) : '';
-  const r = phone ? await addrSession(data, at.filter(function(p){ return A.phonesOf(p, data.customers).indexOf(phone) > -1; }), { kind: 'phone', value: phone, key: 'p:' + phone }, body.app, 1) : null;
-  if (r) await slotFree([took]);   /* a good sign-in is not a wrong try */
-  await log(!!r, r ? 'signed in' : !at.length ? 'no job at that address' : !phone ? 'last 4 did not match' : 'no portal link (turned off)');
-  await padTo(t0);
-  if (!r) throw bad;
-  return r;
+  const t0 = Date.now(), A = AS(), k = A.key(body.address);
+  if (!k || digits(body.last4).length !== 4) throw Fail(400, 'Type the street number and street name, e.g. 12 Sample St, and 4 digits.');
+  const go = await slotTake('ad', k.id, ADDR_TRIES, ADDR_MIN), data = await crmData(true), hit = go ? await addrHit(data, k, body.last4) : null;
+  if (go && hit && await slotTake('cd', 'p:' + hit.phone, 5, 60)) await codeSend({ kind: 'phone', value: hit.phone, key: 'p:' + hit.phone },
+    { kind: 'customer', name: s(hit.jobs[0].client), email: A.emailsOf(hit.jobs[0], data.customers)[0] || '', pids: hit.jobs.map(function(p){ return s(p.id); }) }, ip, body.lang);
+  await addrLog({ ok: !!(go && hit), how: 'last4, code asked', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: !go ? 'too many tries for this address' : hit ? 'code sent' : 'no match, or the portal link is off' });
+  await padTo(t0, 1500);
+  return Object.assign({}, ADDR_SAY);
 }
 async function addrCodeStart(body, ip){
   const t0 = Date.now(), A = AS(), k = A.key(body.address);
@@ -911,10 +928,17 @@ async function addrCodeStart(body, ip){
 async function addrCodeVerify(body, ip){
   const t0 = Date.now(), A = AS(), k = A.key(body.address), bad = Fail(401, 'That code is not right or has run out. Ask for a new one.');
   if (!k) { await padTo(t0); throw bad; }
+  if (body.last4 !== undefined) {   /* patch FIRSTCODE 2: the code sent after the address + last 4 digits */
+    const d2 = await crmData(true), hit = await addrHit(d2, k, body.last4), good = hit ? await codeCheck('p:' + hit.phone, body.code, 'signin') : null;
+    const r2 = good ? await addrSession(d2, hit.jobs, { kind: 'phone', value: hit.phone, key: 'p:' + hit.phone }, body.app) : null;
+    await addrLog({ ok: !!r2, how: 'last4 + code', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: r2 ? 'signed in' : 'wrong or old code' });
+    if (!r2) { await padTo(t0); throw bad; }
+    return r2;
+  }
   const row = await codeCheck('a:' + k.id, body.code, 'signin');
   const data = row ? await crmData(true) : null, jobs = row ? A.jobsAt(liveProjects(data), k) : [], c = row ? A.contactOf(jobs, data.customers) : {};
   const ident = c.phone ? { kind: 'phone', value: c.phone, key: 'p:' + c.phone } : c.email ? { kind: 'email', value: c.email, key: 'e:' + c.email } : null;
-  const r = ident ? await addrSession(data, jobs, ident, body.app, 2) : null;
+  const r = ident ? await addrSession(data, jobs, ident, body.app) : null;
   await addrLog({ ok: !!r, how: 'code', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: r ? 'signed in' : row ? 'no portal link (turned off)' : 'wrong or old code' });
   if (!r) { await padTo(t0); throw bad; }
   return r;
@@ -1145,6 +1169,7 @@ async function customerPassword(event, body){
   const st0 = gcHeader(event, 'x-portal-session');
   const sess = (await sessionOf(st0)) || (await pwChangeSession(st0));   /* patch PORTALREVIEW */
   if (!sess || sess.kind !== 'customer') return null;
+  if (!sess.pwchange) await addrNeedsCode(sess.id);   /* patch FIRSTCODE 2 */
   const pw = String(body.password || '');
   if (pw.length < 8) throw Fail(400, 'Use at least 8 characters.');
   const rows = await dbGet('gc_portal_session', 'select=ident&id=' + eq(sess.id));
@@ -1168,33 +1193,19 @@ async function customerPassword(event, body){
   await dbPost('gc_portal_login?on_conflict=login', set.map(function(k){ return { login: k, pw_hash: hash, changed: true, updated_at: now }; }), 'resolution=merge-duplicates,return=minimal');
   if (sess.pwchange) await dbPatch('gc_portal_session', 'id=' + eq(sess.id) + '&kind=eq.' + PWCHANGE, { kind: 'customer' });   /* patch PORTALREVIEW: now a normal sign-in */
   await endSessions(set, sess.id);
-  const told = await addrBell(data, sess, 'c-password'); if (!was) await firstSetUp(data, sess, mine, set, now, told);
+  if (!was) await firstSetUp(data, sess, mine, set, now);
   return { ok: true };
-}
-/* patch PORTALLIMIT: a password was set, or somebody was put on the customer's household / team, from a sign-in with the job address → a 🔔 in the
-   CRM for the job's PM and the office (never a text, an e-mail or a phone push). When the mark cannot be read it rings too. A notice that fails
-   never stops the customer. */
-async function addrBell(data, sess, act, who){
-  try {
-    let how = 0; try { how = await addrHow(sess.id); } catch (e) { how = 3; } if (!how) return false;
-    const C = require('./portal.js')._core, jobs = liveProjects(data).filter(function(p){ return sess.pids.indexOf(s(p.id)) > -1; }), p = jobs[0] || {}, to = C.officeEmails(data), pw = act === 'c-password', w = clip(who, 80);
-    jobs.forEach(function(j){ const pm = C.pmOf(data, j); if (pm && okEmail(low(pm.email))) to.push(low(pm.email)); });
-    await require('./_lib/stafftext.js').bell(to.filter(function(e, i, l){ return l.indexOf(e) === i; }), { kind: 'a_other', key: 'padpw:' + s(sess.id).slice(0, 24) + ':' + act + ':' + (w ? hmac(low(w)).slice(0, 10) : '') + ':' + new Date().toISOString().slice(0, 13),
-      title: '🔑 ' + (pw ? 'Portal password set' : 'Portal team changed') + ' after a job address sign-in: ' + (s(p.client) || 'a customer'),
-      body: (how === 3 ? 'We could not check how they signed in. They' : 'Signed in with the job address and ' + (how === 2 ? 'a code' : 'the last 4 digits of the phone') + ', then') + ' ' + (pw ? 'chose a password' : act === 'c-team-remove' ? 'removed somebody from the team' : act === 'c-team-restore' ? 'put somebody back on the team' : act === 'c-team-invite' ? 'sent a team invitation' : 'added ' + (w || 'somebody') + ' to the team') + (jobs.length > 1 ? ' · ' + jobs.length + ' jobs' : p.name ? ' · ' + s(p.name) : '') + '. Not them? Tell an owner.', link: '/#job=' + encodeURIComponent(s(p.id)) });
-    return true;
-  } catch (e) { try { console.warn('[portal-access] address sign-in notice', e.message); } catch (x) {} return false; }
 }
 
 /* patch FIRSTCODE: a customer login was set up for the first time → a 🔔 in the CRM for the job's PM and the office (never a text, an e-mail or a
    phone push), and a line in the admins' list */
 const FIRST_LOG = 'gc_portal_first_log';
-async function firstSetUp(data, sess, login, logins, at, told){
+async function firstSetUp(data, sess, login, logins, at){
   try {
     const C = require('./portal.js')._core, jobs = liveProjects(data).filter(function(p){ return sess.pids.indexOf(s(p.id)) > -1; }), p = jobs[0] || {}, to = C.officeEmails(data);
     jobs.forEach(function(j){ const pm = C.pmOf(data, j); if (pm && okEmail(low(pm.email))) to.push(low(pm.email)); });
     const ST = require('./_lib/stafftext.js');
-    if (!told) await ST.bell(to.filter(function(e, i, l){ return l.indexOf(e) === i; }), { kind: 'a_other', key: 'plogin:' + hmac(login).slice(0, 24) + ':' + at.slice(0, 10), title: '🔑 ' + (s(p.client) || 'A customer') + ' set up their portal sign-in',
+    await ST.bell(to.filter(function(e, i, l){ return l.indexOf(e) === i; }), { kind: 'a_other', key: 'plogin:' + hmac(login).slice(0, 24) + ':' + at.slice(0, 10), title: '🔑 ' + (s(p.client) || 'A customer') + ' set up their portal sign-in',
       body: 'With ' + login.slice(2) + (jobs.length > 1 ? ' · ' + jobs.length + ' jobs' : p.name ? ' · ' + s(p.name) : '') + '. Not them? Tell an owner: the job\'s portal card resets it.', link: '/#job=' + encodeURIComponent(s(p.id)) });
     await ST._D.kvCas(FIRST_LOG, function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return arr(v).concat([{ at: at, logins: logins, how: sess.pwchange ? 'code' : 'signed-in' }]).slice(-3000); });
   } catch (e) { try { console.warn('[portal-access] first set-up notice', e.message); } catch (x) {} }
@@ -3042,9 +3053,18 @@ async function staffAction(action, body, who){
       custKeys(data, [s(p.id)]).forEach(function(k){ if (keys.indexOf(k) < 0) keys.push(k); });   /* patch FIRSTCODE: every login of this job, and their open sign-ins end */
       if (keys.length) { await dbPatch('gc_portal_login', 'login=' + inq(keys), { pw_hash: null, changed: false, updated_at: new Date().toISOString() }); await lockClear(keys.map(function(k){ return 'e:' + hmac(k); })); await endSessions(keys); }
     }
+    /* patch FIRSTCODE 2: the other people who can open this job with their own sign-in (household / team, or a sign-up that was let in), for
+       admins: a reset does not end them. op 'end' takes one off (archived, with who / when) and ends their open sign-ins. */
+    const tKeys = TEAM().custKeys(p, TEAM().custOf(p, custs));
+    if (body.op === 'end') {
+      if (!isAdmin(who)) throw Fail(403, 'Only an owner ends a sign-in.');
+      if (body.kind === 'signup') await SUL().staff('s-su-remove', { id: body.id }, who, suDeps());
+      else { const r = await TEAM().setStatus(tKeys, s(body.id), 'remove', { email: low(who.email), name: s(who.name) || me, role: 'staff' }, { staff: true }); await teamRevoke(r.member); }
+    }
+    const others = isAdmin(who) ? await loginOthers(p, tKeys, keys) : [];
     const rows = keys.length ? await dbGet('gc_portal_login', 'select=login,changed,updated_at&login=' + inq(keys)) : [];
     const ch = rows.find(function(x){ return x.changed; });
-    const out = { ok: true, email: email, phone: phone, hasFirstName: !!first, starterCo: !!(first && sw.co), starterSays: first ? (sw.co ? 'first word of company name' : 'first name') : '', linkOn: !!linkRow, changed: !!ch, changedAt: ch ? ch.updated_at : null,
+    const out = { ok: true, others: others, email: email, phone: phone, hasFirstName: !!first, starterCo: !!(first && sw.co), starterSays: first ? (sw.co ? 'first word of company name' : 'first name') : '', linkOn: !!linkRow, changed: !!ch, changedAt: ch ? ch.updated_at : null,
       loginWorks: !!(keys.length && first && linkRow), text: textReady(), sentAt: linkRow ? linkRow.sent_at || null : null, sentVia: linkRow ? s(linkRow.sent_via) : '', viewedAt: linkRow ? linkRow.last_viewed_at || null : null,   /* patch SUBJOBS: sent / opened */
       why: !keys.length ? 'Add an e-mail or mobile number to give this customer a portal login.' : (!first ? 'No customer first name or company name on the job — only the link works.' : (!linkRow ? 'The portal link is off, so the login is off too.' : '')) };
     if (body.op === 'welcome' && linkRow) {
@@ -3132,6 +3152,11 @@ async function teamMemberBySession(sess, kind){
   if (!sess || !sess.ident) return null;
   try { return (await TEAM().all()).find(function(m){ return m.primary !== true && m.kind === kind && TEAM().active(m) && TEAM().identOfMember(m).some(function(k){ return hmac(k) === sess.ident; }); }) || null; } catch (e) { return null; }
 }
+async function loginOthers(p, tKeys, keys){
+  const TM = TEAM(), out = TM.members(await TM.ofCompany(tKeys)).filter(TM.active).map(function(m){ return { kind: 'team', id: s(m.id), name: s(m.name), email: low(m.email), phone: s(m.phone), at: s(m.restoredAt || m.addedAt), by: s(m.addedBy && (m.addedBy.name || m.addedBy.email)) }; });
+  (await SUL().grantedOn(suDeps(), s(p.id))).forEach(function(x){ if (!(x.keys || []).every(function(k){ return keys.indexOf(k) > -1; })) out.push({ kind: 'signup', id: x.id, name: x.name, email: x.email, phone: x.phone, at: x.at, by: x.by }); });
+  return out.sort(function(a, b){ return b.at.localeCompare(a.at); });
+}
 async function teamRevoke(m){
   const ids = TEAM().identOfMember(m).map(hmac); if (!ids.length) return;
   try { await dbPatch('gc_portal_session', 'revoked=eq.false&ident=' + inq(ids), { revoked: true }); } catch (e) {}
@@ -3217,9 +3242,8 @@ async function cTeam(event, action, body, pids){
   const me = teamActor(rows, primary, ident, keys.map(function(k){ return k.slice(3); }));
   const com = projects.some(function(p){ return TM.commercial(p, TM.custOf(p, custs)); });
   if (body.preview === true && action !== 'c-team') throw Fail(400, 'This is a preview — only the customer changes their team.');
-  const res = await teamAct({ keys: keys, primary: primary, me: me, canManage: com ? !!me.actor : me.meId === 'primary', kind: 'customer', household: !com, companyName: s(c0.company || c0.name || p0.client), es: low(body.lang) === 'es', crmSubId: '' }, action, body);
-  if (sess && /^c-team-(add|invite|restore|remove)$/.test(action)) await addrBell(data, sess, action, s(body.email || body.phone || body.name));   /* patch PORTALLIMIT */
-  return res;
+  if (sess && action !== 'c-team') await addrNeedsCode(sess.id);   /* patch FIRSTCODE 2 */
+  return teamAct({ keys: keys, primary: primary, me: me, canManage: com ? !!me.actor : me.meId === 'primary', kind: 'customer', household: !com, companyName: s(c0.company || c0.name || p0.client), es: low(body.lang) === 'es', crmSubId: '' }, action, body);
 }
 /* ═══ end patch PORTALTEAM (server) ═══ */
 /* ═══ patch PORTALSIGNUP — the public sign-up's helpers (the rules: _lib/portalsignup.js) ═══ */
@@ -3274,7 +3298,7 @@ exports.handler = async function (event) {
     }
     if (action === 'addr-signin') {   /* patch ESTFLOW: job address + the last 4 of the phone on file */
       if (limited(ip, 'addr')) { await sleep(MIN_FAIL_MS); return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes, or ask for a code.' }); }
-      try { return reply(200, await addrSignin(body, ip)); } catch (e) { noteBad(ip, 'addr'); throw e; }
+      noteBad(ip, 'addr'); return reply(200, await addrSignin(body, ip));   /* patch FIRSTCODE 2: every try counts, right or wrong */
     }
     if (action === 'addr-code-start') {   /* patch ESTFLOW: a code to the phone / e-mail on file for the job at that address (always the same answer) */
       if (limited(ip, 'addrcode')) return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes.' });

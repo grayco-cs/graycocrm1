@@ -132,7 +132,7 @@ console.log('B2 new-job portal link e-mail');
   const r = await C.sendLink(S.pid, {}, 'test');
   /* patch WELCOMEAPPR (owner 12/15): before Jan 1 the invite is an admin's ✅ Approvals card — still nothing is sent by itself */
   const aq0 = (function(){ const v = W.get('gc_approval_queue'); return Array.isArray(v) ? v : []; })().find(x => x.id === 'appr_link_' + S.pid);
-  ok(r && (r.skipped ? /go-live|switched off|already signs in|not a new job|no portal-link message on entry/.test(r.skipped) : (r.todo && (!aq0 || (aq0.status === 'waiting' && aq0.meta.welcomeAppr === true)))) && !W.RESEND.some(m => JSON.stringify(m.to || '').includes(S.customer.email)), 'B2a before Jan 1 nothing goes by itself (an admin approval card at most)', r);
+  ok(r && (r.skipped ? /go-live|switched off|already signs in|not a new job|no portal-link message on entry/.test(r.skipped) : (r.todo && (!aq0 || (aq0.status === 'waiting' && aq0.meta.welcomeAppr === true)))) && !W.RESEND.some(m => JSON.stringify(m.to || '').includes(S.customer.email) && !/>\s*\d{6}\s*</.test(String(m.html)) /* patch FIRSTCODE: the code they asked for is not an invitation */), 'B2a before Jan 1 nothing goes by itself (an admin approval card at most)', r);
   ok(C.approvalNeeded('portal_link') === true, 'B2b before Jan 1: would still need a person');
   W.setAt('2027-01-05T16:00:00Z');
   ok(C.approvalNeeded('portal_link') === false && C.approvalNeeded('portal_docs') === true, 'B2c from Jan 1 the link e-mail needs no approval (automatic); other e-mails unchanged');
