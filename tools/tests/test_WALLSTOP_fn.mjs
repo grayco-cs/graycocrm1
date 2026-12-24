@@ -56,6 +56,13 @@ ok(!/Wall board[^\n]*\d SF/.test(C.scopeOf(old).text) && /Wall board[^\n]*needs 
 { const SJ = require(ROOT + '/netlify/functions/_lib/srvjobs.js')._t.takeoffLines(old); ok(SJ.length && SJ.every(l => l.qty === null), 'a draft purchase order gets the line without an amount', SJ.slice(0, 3)); }
 { const t = JSON.parse(JSON.stringify(old)), i = it(t, 'drywall', /^Wall board/)[0]; Object.assign(i, { qty: 4090, method: 'manual', confidence: 'manual' }); const s = C.wallsSafe(t); ok(it(s, 'drywall', /^Wall board/)[0].qty === 4090 && s.trades.drywall.materials.every(m => m.qty === null), 'an amount a person typed stays; the old sheet count waits for the next run'); }
 
+{ // the owner's case: every wall amount of an old takeoff was typed by a person
+  const t = JSON.parse(JSON.stringify(old)); let q = 100; const typed = {}; Object.keys(t.trades).forEach(k => t.trades[k].items.forEach(i => { if (C.wallLine(k, i.item)) { q += 11; Object.assign(i, { qty: q, method: 'manual', confidence: 'manual', manual: { by: 'est@grayco.test', at: '2026-12-01T10:00:00Z' } }); typed[k + '|' + i.item] = q; } }));
+  const n = Object.keys(typed).length, same = r => Object.keys(typed).every(x => { const [k, item] = x.split('|'), i = r.trades[k].items.find(y => y.item === item); return i && i.qty === typed[x] && !i.measure && C.wallNote(r, k, i) === ''; });
+  ok(n >= 7 && same(t) && same(C.wallsSafe(t)) && C.wallsTyped(t) && !C.wallsTyped(old), n + ' typed wall amounts on an old takeoff: all stay, none marked');
+  const sc = C.scopeOf(t).trades.flatMap(x => x.lines); ok(sc.filter(l => /wall board/i.test(l.desc)).every(l => l.qty === typed['drywall|' + it(t, 'drywall', /^Wall board/)[0].item] && !l.measure), 'the written scope uses them');
+  ok(same(C.keepManual(t, JSON.parse(JSON.stringify(B)))), 'a new run on a sheet that is not sure does not blank them'); ok(same(C.keepManual(t, JSON.parse(JSON.stringify(g)))), 'nor a new run on a clear sheet'); }
+
 console.log('6. the server');
 { const LIB = require(ROOT + '/netlify/functions/_lib/autotakeoff.js'), kv = new Map(); let n = 0; const cp = v => JSON.parse(JSON.stringify(v));
   const D = { secret: () => 'k', now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, n++)).toISOString(), kvGet: async k => (kv.has(k) ? cp(kv.get(k)) : null), kvPut: async (k, v, at) => { const c = kv.get(k); if (c && at && c.at !== at) return false; kv.set(k, { value: cp(v), at: 't' + (++n) }); return true; }, kvList: async () => [] };
