@@ -156,6 +156,7 @@ async function sendEmail(item){
   const to = s(c.emailTo).split(/[,;\s]+/).map(s).filter(function(x){ return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x); });
   if (!to.length) return { ok: false, permanent: true, error: 'No e-mail address for this claim — add one in the claim’s Sync tab (DASH job e-mail, desk adjuster, TPA inbox).' };
   const d = describe(item), ev = item.event || {};
+  if (ev.kind === 'reply') return sendReply(item, to, key);   /* patch CLAIMBOX */
   const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#171A2B">' +
     '<p style="margin:0 0 6px;color:#5B5F75">' + escH(d.ref || 'GrayCo Construction Services') + '</p>' +
     '<p style="margin:0 0 6px"><b>' + escH(d.what) + '</b>' + (d.by ? ' by ' + escH(d.by) : '') + (d.at ? ' · ' + escH(d.at.replace('T', ' ').slice(0, 16)) + ' UTC' : '') + '</p>' +
@@ -168,6 +169,17 @@ async function sendEmail(item){
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok) return { ok: false, permanent: r.status === 422 || r.status === 400, error: 'E-mail: ' + (s(j.message) || ('HTTP ' + r.status)) };
   return { ok: true, remoteId: s(j.id) };
+}
+/* patch CLAIMBOX: an answer written on the claim: only the person's words and signature, "Re:" with the claim number, in the adjuster's own thread, the picked files */
+async function sendReply(item, to, key){
+  const c = item.claim || {}, ev = item.event || {}, R = ev.reply || {}, no = s(c.claimNumber), alnum = v => s(v).toLowerCase().replace(/[^a-z0-9]/g, '');
+  let subject = s(R.subject).replace(/[\r\n]+/g, ' ').replace(/^((re|fw|fwd)\s*:\s*)+/i, '') || 'Your message'; if (no && alnum(subject).indexOf(alnum(no)) < 0) subject = 'Claim #' + no + ' — ' + subject; subject = ('Re: ' + subject).slice(0, 200);
+  const h = { 'X-GrayCo-Item': s(item.id), 'X-GrayCo-CRM': 'claims' }, mid = s(R.mid).replace(/[\r\n<>\s]+/g, ''); if (/^[^@]+@[^@]+$/.test(mid)) { h['In-Reply-To'] = '<' + mid + '>'; h.References = '<' + mid + '>'; }
+  const attachments = []; let size = 0;
+  for (const f of (Array.isArray(R.files) ? R.files : []).slice(0, 12)) { const b = await fileBytes(f && f.ref); if (!b) return { ok: false, error: '"' + s(f && f.name) + '" could not be attached. Take it out or try again.' }; size += b.length; if (size > 20 * 1024 * 1024) return { ok: false, permanent: true, error: 'The files are over 20 MB together. Send them in two e-mails.' }; attachments.push({ filename: s(f.name) || 'document', content: b.toString('base64') }); }
+  const payload = { from: env('CLAIMS_FROM') || 'GrayCo Construction Services Claims <claims@grayco-cs.com>', reply_to: env('CLAIMS_REPLY_TO') || 'claims@grayco-cs.com', to: to, subject: subject, text: s(ev.text), html: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f1d1a;white-space:pre-wrap">' + escH(ev.text) + '</div>', headers: h }; if (attachments.length) payload.attachments = attachments;
+  const r = await fetch(RESEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': s(item.id).slice(0, 256) }, body: JSON.stringify(payload) }); let j = {}; try { j = await r.json(); } catch (e) {}
+  return r.ok ? { ok: true, remoteId: s(j.id) } : { ok: false, permanent: r.status === 422 || r.status === 400, error: 'E-mail: ' + (s(j.message) || ('HTTP ' + r.status)) };
 }
 async function sendWebhook(item){
   const url = env('GC_WEBHOOK_URL'); if (!url) return { ok: false, needsAccess: true, error: 'GC_WEBHOOK_URL is not set on Netlify.' };

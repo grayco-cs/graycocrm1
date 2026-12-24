@@ -78,7 +78,7 @@ function find(h){
 
 /* ══ 3. PUTTING IT ON THE CLAIM ══════════════════════════════════════════════════════════════════ */
 function put(claimId, it, side){
-  if (it.r.ok && it.q) it.r.est.id = it.q.id;
+  if (it.r.ok && (it.q || it.eid)) it.r.est.id = it.q ? it.q.id : it.eid;
   var r = { ok: it.r.ok, est: it.r.est, why: it.r.why, kind: it.r.R && it.r.R.source === 'pdf' ? 'pdf' : 'esx' };
   return B4().importRead(claimId, it.file, r, side || '').then(function(x){ return it.q ? G().update(it.q.claimId, function(c){ arr(c.estIn).forEach(function(q){ if (q.id === it.q.id) { q.status = it.r.ok ? 'done' : 'no'; q.updatedAt = nowIso(); q.doneBy = myName(); } }); }).then(function(){ return x; }) : x; });
 }
@@ -98,13 +98,15 @@ function take(files, ctx){
   return files.reduce(function(p, f){ return p.then(function(l){ return read(f).catch(function(e){ return { ok: false, kind: 'unreadable', why: s(e && e.message) || 'The file could not be read.' }; }).then(function(r){ l.push({ file: f, r: r }); return l; }); }); }, Promise.resolve([])).then(function(items){
     if (A && A.busy) A.busy('');
     var c = ctx.claimId ? G().get(ctx.claimId) : null;
-    items.forEach(function(it){
+    items.forEach(function(it, i){
+      it.eid = arr(ctx.ids)[i] || ''; it.after = ctx.after;   /* came by e-mail: the same id the server would give it, and the e-mail goes on that claim too */
       it.found = !it.r.ok ? {} : c ? (cn(it.r.est.header.claimNumber) && cn(c.claimNumber) && cn(it.r.est.header.claimNumber) !== cn(c.claimNumber) ? { here: c, clash: true, other: find(it.r.est.header).claim } : { claim: c, by: 'the open claim' }) : find(it.r.est.header);
       it.side = it.r.ok ? sideOfFile(it, it.found.claim || c) : ''; if (ctx.side) { it.side = it.side && it.side !== ctx.side ? '' : ctx.side; it.odd = !it.side; }   /* put in our slot but written by them: ask */
       it.to = it.found.claim ? it.found.claim.id : ''; it.look = it.r.ok && !clear(it.r.R);
     });
+    if (ctx.ask) items.forEach(function(it){ it.look = it.look || it.r.ok; it.side = ''; });   /* sent by someone who is not the adjuster: a person looks and says whose it is */
     var sure = items.filter(function(it){ return it.r.ok && it.found.claim && !it.look && it.side; }), rest = items.filter(function(it){ return sure.indexOf(it) < 0; }), out = [];
-    return sure.reduce(function(p, it){ return p.then(function(){ return put(it.to, it, it.side).then(function(x){ it.done = x; out.push(it); }); }); }, Promise.resolve()).then(function(){
+    return sure.reduce(function(p, it){ return p.then(function(){ return put(it.to, it, it.side).then(function(x){ it.done = x; out.push(it); return it.after ? it.after(it.to) : null; }); }); }, Promise.resolve()).then(function(){
       if (sure.length) { var one = sure[sure.length - 1], cc = G().get(one.to); say(A, sure.length === 1 ? said(one.done, cc) : sure.length + ' files added to their claims.'); if (A) { show(A, one); A.render(true); } }
       if (rest.length) sheet(A, rest, c); return { done: out, asked: rest };
     });
@@ -209,7 +211,7 @@ function onClick(e){
   if (a === 'keep') return keep(it); if (a === 'scan') return scan(it); if (a === 'save') return save(it);
 }
 function after(){ var S = OPEN; if (!S) return; draw(); var A = S.A; if (A && A.render && S.items.every(function(x){ return x.done; })) { var one = S.items.filter(function(x){ return x.done && !x.done.skipped; }); if (one.length === 1 && S.items.length === 1) { S.ov.remove(); OPEN = null; show(A, one[0]); say(A, one[0].said); } A.render(true); } }
-function finish(it, p){ it.busy = true; it.err = ''; draw(); return p.then(function(x){ it.busy = false; it.done = x; it.said = said(x, G().get(it.to)); after(); return x; }, function(e){ it.busy = false; it.err = s(e && e.message) || 'It could not be saved. Try again.'; draw(); }); }
+function finish(it, p){ it.busy = true; it.err = ''; draw(); return p.then(function(x){ it.busy = false; it.done = x; it.said = said(x, G().get(it.to)); if (it.after) Promise.resolve(it.after(it.to)).catch(warn); after(); return x; }, function(e){ it.busy = false; it.err = s(e && e.message) || 'It could not be saved. Try again.'; draw(); }); }
 function save(it){
   if (it.busy) return; if (!it.side) { it.err = 'Is it the adjuster’s estimate or ours?'; return draw(); }
   if (it.mode === 'claim' && (it.to || it.found.claim)) { it.to = it.to || it.found.claim.id; return finish(it, put(it.to, it, it.side)); }
