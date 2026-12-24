@@ -192,9 +192,9 @@ async function create(body, who, R, data){
   const src = s(body.source) === 'takeoff' ? 'takeoff' : 'estimate';
   let items = [], estId = s(body.estimateId);
   if (src === 'estimate') { const e = arr(data.estimates).find(function(x){ return s(x.id) === estId && s(x.pid || x.projectId || pid) === pid; }); if (!e) return { ok: false, error: 'Pick the estimate.' }; items = P.estimateItems(e); }
-  else { const rec = await D.kvRaw('gc_autotakeoff_' + pid.replace(/[^A-Za-z0-9_.-]/g, '')); if (!rec) return { ok: false, error: 'No takeoff material list on this job yet (⚡ Auto takeoff / PlanBuilder).' }; items = P.takeoffItems(require('../../autotakeoff-core.js').wallsSafe(rec)); }   /* patch WALLSTOP: an amount from walls that were never checked is not ordered */
+  else { const rec = await D.kvRaw('gc_autotakeoff_' + pid.replace(/[^A-Za-z0-9_.-]/g, '')); if (!rec) return { ok: false, error: 'No takeoff material list on this job yet (⚡ Auto takeoff / PlanBuilder).' }; items = P.takeoffItems(require('../../autotakeoff-core.js').provenOnly(rec)); }   /* patch WALLSTOP2: an amount nobody proved or confirmed is not ordered */
   if (Array.isArray(body.pick)) items = items.filter(function(x, i){ return body.pick.indexOf(i) >= 0; });
-  if (!items.length) return { ok: false, error: 'No material lines to order.' };
+  if (!items.length) return { ok: false, error: src === 'takeoff' && !Array.isArray(body.pick) ? 'Nothing to order yet: the amounts of this takeoff are not proven. Measure or confirm them on the takeoff first.' : 'No material lines to order.' };
   try { data = Object.assign({}, data, { gc_sign_requests: (await C.kvRead(['gc_sign_requests'])).gc_sign_requests }); } catch (e) {}
   if (!signedOk(data, p, estId)) return { ok: false, refused: true, error: 'Nothing is ordered before the contract is signed.' };
   let vend = []; try { vend = arr((await C.kvRead(['vendors'])).vendors); } catch (e) {}

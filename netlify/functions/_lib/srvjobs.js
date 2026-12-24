@@ -134,10 +134,11 @@ function estFinished(e){
 }
 function finishedWhen(e){ return Date.parse(s(e.finishedAt || e.sentAt || e.finalAt || e.savedAt || e.updatedAt || e.createdAt)) || 0; }
 function takeoffLines(rec){
-  rec = require('../../../autotakeoff-core.js').wallsSafe(rec);   /* patch WALLSTOP: an amount from walls that were never checked is not ordered (the line stays, no amount) */
+  const AT = require('../../../autotakeoff-core.js'), waits = AT.waitLines(rec); rec = AT.provenOnly(rec);   /* patch WALLSTOP2: an amount nobody proved or confirmed is not ordered (the line stays, no amount) */
   const out = [];
   Object.keys(obj(rec && rec.trades)).forEach(function(k){ arr(rec.trades[k].materials).forEach(function(m){
     const d = s(m.item || m.desc || m.name); if (d) out.push({ desc: d, qty: num(m.qty) > 0 ? num(m.qty) : null, unit: s(m.unit), cat: k, supplier: s(m.supplier || m.vendor) }); }); });
+  waits.forEach(function(w){ out.push({ desc: w.item + ' (not proven: measure first)', qty: null, unit: w.unit, cat: w.trade, supplier: '' }); });
   return out;
 }
 async function jobPOs(ctx){

@@ -109,6 +109,7 @@ function keepManual(stored, incoming){
       var i = tr.items.findIndex(function(x){ return x && (x.id === m.id || (x.item === m.item && x.unit === m.unit)); });
       var cur = i > -1 ? tr.items[i] : null;
       if (cur && cur.method === 'manual' && cur.manual && m.manual && s(cur.manual.at) > s(m.manual.at)) return;   /* a newer edit wins */
+      if (cur && cur.method !== 'manual' && m.manual && m.manual.confirmed && cur.qty != null && +cur.qty !== +m.qty) return;   /* patch WALLSTOP2: it was confirmed for another number: the new one asks again */
       if (i > -1) tr.items[i] = m; else tr.items.push(m);
     });
   });
@@ -226,17 +227,68 @@ function wallsSafe(rec){
   var out = Object.assign({}, rec, { trades: {} });
   Object.keys(rec.trades).forEach(function(k){
     var tr = rec.trades[k] || {}, hit = hasWall(k, tr);
-    out.trades[k] = !hit ? tr : Object.assign({}, tr, { measure: true, total: null, items: arr(tr.items).map(function(i){ return oldWall(k, i, tr) ? Object.assign({}, i, { qty: null, confidence: null, measure: true }) : i; }),
-      materials: arr(tr.materials).map(function(m){ return Object.assign({}, m, { qty: null, measure: true }); }) });
+    out.trades[k] = !hit ? tr : Object.assign({}, tr, { items: arr(tr.items).map(function(i){ return oldWall(k, i, tr) ? Object.assign({}, i, { qty: null, confidence: null, measure: true }) : i; }) },
+      tr.gate ? {} : { measure: true, total: null, materials: arr(tr.materials).map(function(m){ return Object.assign({}, m, { qty: null, measure: true }); }) });   /* patch WALLSTOP2: tr.gate = the list was made again from proven amounts only */
   });
   if (Array.isArray(rec.needsPricing)) out.needsPricing = rec.needsPricing.map(function(n){ return n && n.qty != null && offWalls(n.trade, n, rec.trades[n.trade]) ? Object.assign({}, n, { qty: null }) : n; });
   return out;
 }
 
+/* patch WALLSTOP2 (owner 12/24: "This takeoff software has to be exact"). An amount found one way only is shown, marked, and goes nowhere
+   by itself: no estimate, material list, purchase order, bid scope or supplier's list. It goes on when a person typed or confirmed it
+   (name and date kept), when the sheet prints it, or when two independent ways agree (counts the same, lengths and areas within 1 %). */
+var NOT_PROVEN = 'Not proven: measure before you use this', OLD_SRC = 'old, not proven';
+function twoWays(i){
+  if (!i) return false; if (i.proven) return true;
+  var a = arr(i.alt).filter(function(x){ return x && s(x.method) && x.qty != null; }), ea = s(i.unit) === 'EA', seen = {};
+  if (ea) return a.length > 1 && a.every(function(x){ seen[low(x.method)] = 1; return +x.qty === +i.qty; }) && Object.keys(seen).length > 1;
+  return a.some(function(x){ return /^printed/i.test(s(x.method)) && within1(i.qty, x.qty); });
+}
+/* i: a line with an amount nobody and nothing has proven (a lump-sum scope line, 1 LS, is not an amount) */
+function unproven(i){ return !!i && i.qty != null && i.qty !== '' && s(i.unit) !== 'LS' && !i.info && i.method !== 'manual' && i.confidence !== 'manual' && (i.confidence !== 'blue' || /printed on the plans, counted/.test(s(i.method))) && !twoWays(i); }   /* a tag counted on the plan is one way, even when a schedule names it */
+/* the words for one line: an old takeoff's walls first, then "needs measuring", then "not proven" */
+function lineNote(rec, trade, i){ return wallNote(rec, trade, i) || (unproven(i) ? NOT_PROVEN : ''); }
+function openLines(rec, trade){ return arr(((rec && rec.trades) || {})[trade] && rec.trades[trade].items).filter(function(i){ return !!lineNote(rec, trade, i); }); }
+/* the record as it may leave the takeoff page: only proven amounts. A material list made before this rule (no tr.gate) was counted from
+   everything: it waits too, unless a person approved it by name (never a list from unchecked walls: wallsSafe). */
+function provenOnly(rec){
+  if (!rec || typeof rec !== 'object' || !rec.trades) return rec;
+  var r = wallsSafe(rec), out = Object.assign({}, r, { trades: {} });
+  Object.keys(r.trades).forEach(function(k){
+    var tr = r.trades[k] || {}, hit = arr(tr.items).some(unproven); if (!hit) { out.trades[k] = tr; return; }
+    var list = !tr.gate && !tr.measure && !(tr.approved && s(tr.approved.by));
+    out.trades[k] = Object.assign({}, tr, { items: arr(tr.items).map(function(i){ return unproven(i) ? Object.assign({}, i, { qty: null, confidence: null, waits: true }) : i; }) },
+      list ? { measure: true, total: null, materials: arr(tr.materials).map(function(m){ return Object.assign({}, m, { qty: null, measure: true }); }) } : {});
+  });
+  if (Array.isArray(r.needsPricing)) out.needsPricing = r.needsPricing.map(function(n){ var t = n && r.trades[n.trade]; return n && n.qty != null && t && arr(t.items).some(function(i){ return unproven(i) && s(i.item) === s(n.item); }) ? Object.assign({}, n, { qty: null }) : n; });
+  return out;
+}
+/* the lines that wait for a person, with a name and no amount (a draft purchase order shows them, so nobody forgets them) */
+function waitLines(rec){
+  var r = rec && rec.trades ? wallsSafe(rec) : null, out = []; if (!r) return out;
+  Object.keys(r.trades).forEach(function(k){ var tr = r.trades[k] || {}; if (!tr.gate || /^(gc|site|metal|masonry|eifs)$/.test(k)) return; arr(tr.items).forEach(function(i){ if (unproven(i) && !/^wall height/i.test(s(i.item))) out.push({ trade: k, item: s(i.item), unit: s(i.unit) }); }); });
+  return out;
+}
+/* ── the estimate page: a line that came from a plan read by the computer before a person had to confirm it. Worked out when it is shown,
+   nothing is written; gone when a person changes the amount or taps "Measured". plans: { <plan id>: 1 } = plans with a floor read from a sheet. ── */
+var OLD_EST = 'From an old takeoff. Measure before you use this.';
+function planRead(p){ var d = p && (p.data || p); return arr(d && d.levels).some(function(L){ return L && L.planSrc && arr(L.walls).length > 0; }); }
+function estOld(l, plans){
+  if (!l || !(+l.qty > 0) || l.pbOk || (l.pbEdited && l.pbEdited.qty)) return false;
+  if (l.pb && l.pb.planId) return !l.pb.ok && !!plans[l.pb.planId];
+  var c = l.calc; return !!(c && c.from === 'planbuilder' && /^pbtrades:/.test(s(c.key)) && !c.ok && !l.laborNeeded && !/\bLS\b/.test(s(l.unit)) && plans[c.planId]);
+}
+var EST_CLOSED = /submitted|won|lost|sent|signed|accepted|approved|awarded|declin|archiv|void/i;
+/* the nightly check's one number: open estimates with such a line */
+function oldEstimates(ests, planList){
+  var P = {}; arr(planList).forEach(function(p){ if (p && planRead(p)) P[s(p.id)] = 1; });
+  return arr(ests).filter(function(e){ return e && !e.deleted && !e.archived && !e.isTemplate && !EST_CLOSED.test(s(e.status)) && arr(e.lines).some(function(l){ return estOld(l, P); }); }).length;
+}
+
 /* ── 🧊 3D estimate → the job's TENTATIVE ESTIMATE TARGET. Prices only from the takeoff's material lines (the pricing.js order:
    typed → Rate Book → Products → catalog → price list); a line with no price stays "price needed" and is NOT in the total. ── */
 function estimate3d(record){
-  record = wallsSafe(record);   /* patch WALLSTOP */
+  record = provenOnly(record);   /* patch WALLSTOP2 */
   var lines = [], total = 0, priced = 0, needed = 0;
   Object.keys((record && record.trades) || {}).forEach(function(t){
     arr(record.trades[t].materials).forEach(function(m){
@@ -252,7 +304,7 @@ function estimate3d(record){
    price: the approved / typed one, else the Rate Book / Products match (its source and date stay with it), else "price needed" — never
    invented. Labor is always "Sub needed". A draft to look at, not a number anyone uses until it is approved. */
 function prelimEstimate(record){
-  record = wallsSafe(record);   /* patch WALLSTOP */
+  record = provenOnly(record);   /* patch WALLSTOP2 */
   var out = { trades: [], total: 0, priced: 0, priceNeeded: 0 }, T = (record && record.trades) || {};
   Object.keys(T).forEach(function(k){
     var tr = { k: k, name: TRADE_NAME[k] || k.charAt(0).toUpperCase() + k.slice(1), lines: [], total: 0, need: 0, labor: 'Sub needed' };
@@ -278,7 +330,7 @@ var SUPPLIER_NOTICE = 'For reference only — please do your own takeoff from th
 var SUPPLIER_ACK = "I'll verify with my own takeoff";
 function num(v){ return v == null || v === '' || !isFinite(+v) ? null : +v; }
 function supplierView(record, share){
-  record = wallsSafe(record);   /* patch WALLSTOP: an amount from unchecked walls never leaves the office */
+  record = provenOnly(record);   /* patch WALLSTOP2: only a proven or confirmed amount leaves the office */
   var out = { notice: SUPPLIER_NOTICE, ack: SUPPLIER_ACK, ackRequired: true, trades: [] };
   var sh = (share && share.trades) || {};
   Object.keys((record && record.trades) || {}).forEach(function(t){
@@ -417,28 +469,34 @@ function finishPricing(marks){
 /* patch AUTOP8: the written scope of a takeoff — what the plans call for, trade by trade, with the quantities that were read (a blank stays
    "needs info") and what is still to be confirmed. Never a price, never labor. → { trades: [{ k, name, lines: [{ desc, qty, unit, ref }] }], ask, text } */
 function scopeOf(r){
-  r = wallsSafe(r);   /* patch WALLSTOP */
+  var full = wallsSafe(r); r = provenOnly(r);   /* patch WALLSTOP2: the text (copied, sent to Scopes) has proven amounts only; .show = the number a person sees on the page, marked */
   var T = (r && r.trades) || {}, out = { trades: [], ask: [], text: '' };
   Object.keys(T).forEach(function(k){
     var seen = {}, L = [];
-    arr(T[k] && T[k].items).forEach(function(i){
+    arr(T[k] && T[k].items).forEach(function(i, at){
       if (!i || i.info || !s(i.item)) return;
+      var see = i.waits ? +arr(full.trades[k].items)[at].qty : i.qty == null ? null : +i.qty;
       var ex = ['size', 'finishLabel', 'finish', 'brand', 'note'].map(function(f){ return s(i[f]); }).filter(function(v, x, a){ return v && a.indexOf(v) === x && low(s(i.item)).indexOf(low(v)) < 0; });
       var d = s(i.item) + (ex.length ? ' (' + ex.join(', ') + ')' : ''), q = i.qty == null || i.qty === '' ? null : +i.qty, id = low(d + '|' + s(i.unit));
-      if (seen[id]) { if (q != null && seen[id].qty != null) seen[id].qty = r1(seen[id].qty + q); else if (q == null) seen[id].qty = null; if (s(i.ref) && seen[id].ref.indexOf(s(i.ref)) < 0) seen[id].ref += (seen[id].ref ? ', ' : '') + s(i.ref); return; }
-      seen[id] = { desc: noPriceText(d), qty: q, unit: s(i.unit), ref: s(i.ref) }; if (i.measure && q == null) seen[id].measure = true; L.push(seen[id]);
+      if (seen[id]) { if (q != null && seen[id].qty != null) seen[id].qty = r1(seen[id].qty + q); else if (q == null) { seen[id].qty = null; }
+        if (i.waits || seen[id].waits) { seen[id].waits = true; seen[id].show = seen[id].see == null || see == null ? null : r1(seen[id].see + see); } seen[id].see = seen[id].see == null || see == null ? null : r1(seen[id].see + see);
+        if (s(i.ref) && seen[id].ref.indexOf(s(i.ref)) < 0) seen[id].ref += (seen[id].ref ? ', ' : '') + s(i.ref); return; }
+      seen[id] = { desc: noPriceText(d), qty: q, unit: s(i.unit), ref: s(i.ref) }; if (i.measure && q == null) seen[id].measure = true;
+      seen[id].see = see;
+      if (i.waits) { seen[id].waits = true; seen[id].show = see; } L.push(seen[id]);
     });
+    L.forEach(function(l){ delete l.see; });
     if (L.length) out.trades.push({ k: k, name: TRADE_NAME[k] || k.charAt(0).toUpperCase() + k.slice(1), lines: L });
   });
   var asked = {}; arr(r && r.questions).forEach(function(q){ var x = noPriceText(s(q && q.text)); if (x && !asked[low(x)]) { asked[low(x)] = 1; out.ask.push(x + (s(q.sheet) ? ' (' + s(q.sheet) + ')' : '')); } });
-  out.text = out.trades.map(function(t){ return t.name.toUpperCase() + '\n' + t.lines.map(function(l){ return '• ' + l.desc + ' — ' + (l.qty == null ? l.measure ? 'quantity: needs measuring (the walls are not sure)' : 'quantity: needs info' : l.qty.toLocaleString('en-US') + (l.unit ? ' ' + l.unit : '')) + (l.ref ? ' [' + l.ref + ']' : ''); }).join('\n'); }).join('\n\n')
+  out.text = out.trades.map(function(t){ return t.name.toUpperCase() + '\n' + t.lines.map(function(l){ return '• ' + l.desc + ' — ' + (l.qty == null ? l.waits ? 'quantity: not proven, measure first' : l.measure ? 'quantity: needs measuring (the walls are not sure)' : 'quantity: needs info' : l.qty.toLocaleString('en-US') + (l.unit ? ' ' + l.unit : '')) + (l.ref ? ' [' + l.ref + ']' : ''); }).join('\n'); }).join('\n\n')
     + (out.ask.length ? '\n\nTO CONFIRM\n' + out.ask.map(function(x){ return '• ' + x; }).join('\n') : '');
   return out;
 }
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, offWalls: offWalls, within1: within1, wallsState: wallsState, wallsTyped: wallsTyped, wallNote: wallNote, wallsSafe: wallsSafe, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, offWalls: offWalls, within1: within1, wallsState: wallsState, wallsTyped: wallsTyped, wallNote: wallNote, wallsSafe: wallsSafe, NOT_PROVEN: NOT_PROVEN, OLD_SRC: OLD_SRC, OLD_EST: OLD_EST, twoWays: twoWays, unproven: unproven, lineNote: lineNote, openLines: openLines, provenOnly: provenOnly, waitLines: waitLines, planRead: planRead, estOld: estOld, oldEstimates: oldEstimates, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   serverMay: serverMay, pageMay: pageMay, prelimEstimate: prelimEstimate, estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,

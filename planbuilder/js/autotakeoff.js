@@ -817,11 +817,11 @@ export function tradesFromSet(set, opts = {}) {
 // ---------------------------------------------------------------- materials from quantities + rules
 const ceilDiv = (a, b) => (b > 0 ? Math.ceil(a / b - 1e-9) : null);
 const mat = (item, qty, unit, basis, key) => ({ item, qty: qty == null ? null : (unit === 'EA' || unit === 'SHEET' || unit === 'BOX' || unit === 'ROLL' || unit === 'BAG' || unit === 'PC' || unit === 'GAL' ? Math.ceil(qty - 1e-9) : r1(qty)), unit, basis, key: key || '' });
-const usable = it => it && it.qty != null && it.confidence;   // blank or unsure items never feed materials
+const usable = it => it && it.qty != null && it.confidence && !AC.unproven(it);   // blank or unsure items never feed materials; patch WALLSTOP2: nor an amount found one way only, until a person confirms it
 
 /** items of one trade + rules → [{ item, qty, unit, basis, key, from:[item ids] }]; blank items are skipped (listed in skipped). */
 export function materialsFor(trade, items, rules = DEFAULT_RULES) {
-  const R = mergeRules(rules), out = [], skipped = items.filter(i => i.qty == null).map(i => i.item);
+  const R = mergeRules(rules), out = [], skipped = items.filter(i => i.qty == null).map(i => i.item), waits = items.filter(i => AC.unproven(i)).length;
   const sum = (re, unit) => items.filter(i => usable(i) && (!unit || i.unit === unit) && re.test(i.item)).reduce((a, i) => a + i.qty, 0);
   const push = (m, from) => { m.from = from; out.push(m); };
   if (trade === 'drywall') {
@@ -881,7 +881,7 @@ export function materialsFor(trade, items, rules = DEFAULT_RULES) {
     // counts (fixtures, units, lights, heads …) are the material list as they are: one each
     items.filter(i => usable(i) && i.unit === 'EA').forEach(i => push(mat(i.item, i.qty, 'EA', 'one each (counted)', low(i.item)), i.id));
   }
-  return { materials: out.filter(m => m.qty != null && m.qty > 0), skipped };
+  return { materials: out.filter(m => m.qty != null && m.qty > 0), skipped, waits };
 }
 
 // ---------------------------------------------------------------- prices (PlanBuilder's order; never invented)
@@ -928,17 +928,18 @@ export function laborFromRateBook(trade, items, rateBook) {
 
 // ---------------------------------------------------------------- the stored record (gc_kv gc_autotakeoff_<jobId>)
 export function tradeRecord(trade, part, rules, prices) {
-  const { materials, skipped } = materialsFor(trade, part.items, rules);
+  const { materials, skipped, waits } = materialsFor(trade, part.items, rules);
   const priced = materials.map(m => Object.assign({ item: m.item, qty: m.qty, unit: m.unit }, priceMaterial(m, prices), { basis: m.basis, key: m.key }));
   const need = priced.filter(m => m.unitPrice == null).length, sug = priced.filter(m => m.unitPrice == null && m.suggested).length;
   const flags = part.flags.slice();
   if (sug) flags.push(flag('priceDraft', `${sug} material price${sug > 1 ? 's are' : ' is'} suggested (Rate Book / Products / price list) — approve each line or “Approve all suggested”.`));
   if (need - sug > 0) flags.push(flag('price', `${need - sug} material${need - sug > 1 ? 's need' : ' needs'} a price (no match in the plan, the CRM Rate Book / Products, the catalog or a price list) — 🔍 find a material price.`));
   if (skipped.length) flags.push(flag('blank', `${skipped.length} quantit${skipped.length > 1 ? 'ies are' : 'y is'} blank and not in the material list until answered: ${skipped.join('; ')}.`));
+  if (waits) flags.push(flag('notProven', `${waits} amount${waits > 1 ? 's are' : ' is'} not proven and not in the material list until a person measured or confirmed ${waits > 1 ? 'them' : 'it'}.`));   /* patch WALLSTOP2 */
   const sp = scopePricesFor(trade, part.items, prices);   /* + ESTFIX5 */
   const subN = sp.filter(x => x.state === 'sub').length;   /* + ESTFIX6 */
   if (subN) flags.push(flag('subNeeded', `${subN} labor / install line${subN > 1 ? 's' : ''}: ${E6.SUB_NEEDED} — never priced here; request sub quotes (📢 Put on bid portal → ✉️ Invite subs).`));
-  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null };
+  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null, gate: 1 };   /* gate: this list holds proven amounts only (patch WALLSTOP2) */
 }
 /* + ESTFIX6 (owner 12/14, replaces ESTFIX5's sent-proposal price suggestions): each scope line says HOW it is priced —
    'material' (its materials come from the trade's material list: Rate Book / Products / price list, with source + date),
@@ -990,7 +991,7 @@ export function markRecord(rec) {
 }
 /** recompute a trade's materials after its items changed (manual edits): approvals drop (the numbers changed). */
 export function repriceTrade(trade, tr, rules, prices) {
-  const fresh = tradeRecord(trade, { items: tr.items, flags: (tr.flags || []).filter(f => f.kind !== 'price' && f.kind !== 'blank') }, rules, prices);
+  const fresh = tradeRecord(trade, { items: tr.items, flags: (tr.flags || []).filter(f => !/^(price|priceDraft|blank|notProven|subNeeded)$/.test(f.kind)) }, rules, prices);
   return Object.assign({}, tr, fresh, { approved: null });
 }
 

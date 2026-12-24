@@ -34529,7 +34529,7 @@ function renderLines(){try{
   wrap.innerHTML=(window._gcMathBannerHTML?window._gcMathBannerHTML():'')+lines.slice(0,_ebCap).map(l=>{try{   /* patch ESTMATH */
     if(!l||!l.id)return '';
     l.cost=parseFloat(l.cost)||0;
-    l.qty=parseFloat(l.qty)||1;
+    l.qty=parseFloat(l.qty)||((l.pb||(l.calc&&l.calc.from==='planbuilder'))&&+l.qty===0?0:1);   /* patch WALLSTOP2 */
     l.cat=l.cat||'General';
     l.type=l.type||'labor';
     l.desc=l.desc||'(no description)';
@@ -38377,6 +38377,7 @@ function parseGDocs(){parseGDocsPreview();}
 
 // ─── PRINT ───────────────────────────────────────────────────────────────────
 function printEst(){
+  if(window._gcEstWait&&window._gcEstWait.gate(window._gcEstWait.open(),printEst,'Print anyway'))return;   /* patch WALLSTOP2 */
   const name=qs('ej-name').value||'Estimate',gc=qs('ej-gc').value,num=qs('ej-num').value,date=qs('ej-date').value,est=qs('ej-est').value;
   const tc=lines.reduce((s,l)=>s+lineBaseCost(l),0),tch=lines.reduce((s,l)=>s+lineCharge(l),0);
   const gp=tch-tc,margin=tch?((gp/tch)*100).toFixed(1):0;
@@ -38501,6 +38502,7 @@ function _estPrintablePDF(){
 }
 function saveEstPDF(){
   try{ saveSlotState(); }catch(e){}
+  if(window._gcEstWait&&window._gcEstWait.gate(window._gcEstWait.open(),saveEstPDF,'Make the PDF anyway'))return;   /* patch WALLSTOP2 */
   var msg=qs('save-msg'); if(msg){ msg.textContent='Opening PDF...'; msg.style.color='var(--text2)'; }
   // ALWAYS use the print-to-PDF path — it works on every machine, no CDN, no jsPDF dependency.
   // (The browser's print dialog has "Save as PDF" built in.)
@@ -152907,6 +152909,7 @@ function currentDoc(est){
 window._gcEstPdfOpen = async function(est, o){
   if(!est) return null;
   if(window._gcEstSigned){ window._gcEstSigned.cur(est.id); if(window._gcEstSigned.is(est) && window._gcEstSigned.open(est.id)) return null; }   /* patch ESTSIGNED */
+  if(!(o && o.asked) && (o && o.current || !(await window._gcEstSentCopies(est)).length) && window._gcEstWait && window._gcEstWait.gate(est, function(){ window._gcEstPdfOpen(est, Object.assign({}, o, { asked: true })); }, 'Open anyway')) return null;   /* patch WALLSTOP2 */
   if(o && o.current) return viewer((est.name || 'Estimate') + (est.num ? ' · #' + est.num : ''), 'As it is now · ' + fmtDay(iso()), currentDoc(est), 'html', '');
   var copies = await window._gcEstSentCopies(est);
   var title = (est.name || 'Estimate') + (est.num ? ' · #' + est.num : '');
@@ -235023,6 +235026,7 @@ function openSend(estId, opts){   /* patch ESTSEND */
   if (!e) { toast('Estimate not found — open it once, then Send.', true); return; }
   if (W._gcEstSigned && W._gcEstSigned.is(e)) { toast('This estimate is signed. To add something, make a 🔁 change order.', true); return; }   /* patch ESTSIGNED */
   if (!/@grayco-cs\.com$/.test(myEmail())) { toast('Sign in with your @grayco-cs.com account to send from the CRM.', true); return; }
+  if (W._gcEstWait && W._gcEstWait.gate(e, function(){ openSend(estId, opts); })) return;   /* patch WALLSTOP2 */
   if (!profileOk(e, function(){ openSend(estId, opts); })) return;
   var v = profileOf(e), p = v.p, prof = (S.profile && S.profile[e.id]) || {};
   var to = s(prof.email || v.email), cust = s(prof.name || v.name || v.company);
@@ -235524,6 +235528,7 @@ function wrapESign(){
   var w = function(estId, opts){
     var e = estById(estId), self = this, args = arguments;
     if (!e) return f.apply(self, args);
+    if (W._gcEstWait && W._gcEstWait.gate(e, function(){ W._gcESignEstimate(estId, opts); })) return Promise.resolve({ ok: false, blocked: true, error: 'Some lines are not measured yet. Answer the question on the screen.' });   /* patch WALLSTOP2 */
     var have = docs().filter(function(d){ return d && d.deleted !== true && s(d.estimateId) === s(e.id) && isPdfRef(d.ref) && d.sentPdf === true; })[0];
     if (have) return f.apply(self, args);
     return makePdf(e).then(function(r){ if (!r || !r.blob) throw new Error('no pdf'); return storeConfirmed(r.blob, docName(e, { sentAt: nowIso() })); }).then(function(file){
@@ -245236,6 +245241,7 @@ function boardHtml(){
     (full() ? '<button type="button" class="gc-df-b" data-df="prefs" title="My morning alert">🔔 My morning alert</button>' : '') +
     '<button type="button" class="gc-df-x" data-df="close">✕</button></div>' +
     '<div class="gc-df-sub">' + sum + '. What a job needs follows its stage — a bidding job only its name and address.' + (rep && rep.at ? ' Nightly check: ' + esc(new Date(rep.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '.' : '') + ' Nothing here is filled in by itself.</div>' +
+    (full() && !UI.mine && rep && +rep.oldEst > 0 ? '<div class="gc-df-sub" data-df-oldest="1" style="color:#b45309;font-weight:700">' + (+rep.oldEst) + ' open estimate' + (+rep.oldEst === 1 ? ' has' : 's have') + ' lines from an old takeoff. Measure them before you use them.</div>' : '') +   /* patch WALLSTOP2 */
     (UI.prefs ? '<div class="gc-df-prefs"><b>🔔 My morning alert</b> (about 7 AM, Monday–Saturday, when jobs need info) ' +
       ['mail:📧 E-mail', 'push:📱 Phone push', 'app:🔔 In the CRM'].map(function(x){ var k = x.split(':')[0]; return '<label><input type="checkbox" data-pf="' + k + '"' + (pf[k] === false ? '' : ' checked') + '> ' + esc(x.split(':')[1]) + '</label>'; }).join('') + ' <span class="gc-df-note">Never a text.</span></div>' : '') +
     (top && full() && !UI.mine ? '<div class="gc-df-tops">' + top + '</div>' : '') +
@@ -306290,7 +306296,7 @@ function lineFrom(x, plan, mult){
 PB.mergeLines = function(est, plan, who){
   var at = nowIso(), inc = arr(plan.est && plan.est.lines), mult = (plan.est && +plan.est.mult) || 1;
   var lines = arr(est.lines).slice(), written = Object.assign({}, est.pbWritten || {}), deleted = arr(est.pbDeleted).slice(), archived = arr(est.pbArchived).slice();
-  var res = { kept: [], deleted: [], archived: [], added: 0, updated: 0 };
+  var res = { kept: [], deleted: [], archived: [], added: 0, updated: 0 }, wait = [], proven = !!(plan.est && plan.est.gate);   /* patch WALLSTOP2 */
   var mine = function(l){ return l && l.pb && l.pb.planId === plan.id; };
   var present = {}; lines.forEach(function(l){ if (mine(l)) present[l.pb.key] = l; });
   var isDel = function(k){ return deleted.some(function(d){ return d.key === k; }); };
@@ -306305,6 +306311,7 @@ PB.mergeLines = function(est, plan, who){
     var k = s(x.pbKey); if (!k || seen[k]) return; seen[k] = 1;
     if (isDel(k)) { var dd = deleted.filter(function(d){ return d.key === k; })[0]; res.deleted.push(x.desc || (dd && dd.desc) || k); return; }
     var want = lineFrom(x, plan, mult), l = present[k], kept = [];
+    if (x.hold) { if (l) delete l.pb.ok; else wait.push({ key: k, desc: x.desc, name: s(x.cat || x.trade || x.desc) }); return; }   /* patch WALLSTOP2: not proven: never put in; what is already there stays as it is, marked */
     if (l) {
       FIELDS.concat(['unit', 'notes']).forEach(function(f){
         if (l.pbEdited && l.pbEdited[f]) { if (String(l[f]) !== String(want[f])) kept.push(f); return; }
@@ -306317,6 +306324,7 @@ PB.mergeLines = function(est, plan, who){
       archived.forEach(function(a){ if (a.pb && a.pb.key === k && !a.restored) a.restored = at; });
       lines.push(l); res.added++;
     }
+    if (proven) l.pb.ok = 1;   /* patch WALLSTOP2 */
     written[k] = {}; FIELDS.forEach(function(f){ written[k][f] = want[f]; });
   });
   /* in the estimate but not in the plan any more: archived, never purged */
@@ -306325,7 +306333,8 @@ PB.mergeLines = function(est, plan, who){
     archived.push(Object.assign({}, l, { archivedAt: at, why: 'taken out of the plan' })); res.archived.push(l.desc); delete written[l.pb.key];
     return false;
   });
-  est.lines = lines; est.pbWritten = written; est.pbDeleted = deleted; est.pbArchived = archived;
+  est.lines = lines; est.pbWritten = written; est.pbDeleted = deleted; est.pbArchived = archived; if (wait.length || est.pbWait) est.pbWait = wait;   /* patch WALLSTOP2 */
+  try { if (W._gcEstWait) W._gcEstWait.seen(plan); } catch (e) {}
   return res;
 };
 
@@ -306429,8 +306438,9 @@ function summary(est, st, plan, res){
     else if (st.jobState === 'MS') why = 'Mississippi contractor tax';
     else if (res.kept.length || res.deleted.length) why = 'lines changed in the Estimate Builder';
     else if (res.locked) why = 'the estimate is ' + est.status + ': not changed';
+    else if (arr(plan.est && plan.est.lines).some(function(x){ return x && x.hold; })) why = 'lines that are not proven stay as they were';   /* patch WALLSTOP2 */
   }
-  var out = { id: est.id, name: est.name, total: tot, lines: arr(est.lines).length, kept: res.kept, deleted: res.deleted, archived: res.archived, taxRate: +st.tax || 0, why: why, locked: !!res.locked, pid: est.pid || est.leadId || '' };
+  var out = { id: est.id, name: est.name, total: tot, lines: arr(est.lines).length, kept: res.kept, deleted: res.deleted, archived: res.archived, taxRate: +st.tax || 0, why: why, locked: !!res.locked, waiting: arr(est.pbWait).length, pid: est.pid || est.leadId || '' };
   emit('estimate', { planId: plan.id, est: out });
   return out;
 }
@@ -306870,7 +306880,7 @@ try {
     var _ul0 = ul;
     ul = function(id, f, v){
       var r = _ul0.apply(this, arguments);
-      try { var l = lines.find(function(x){ return x.id === id; }); if (l && l.pb && FIELDS.indexOf(f) >= 0) { l.pbEdited = l.pbEdited || {}; l.pbEdited[f] = { at: nowIso(), by: meName() }; } } catch (e) {}
+      try { var l = lines.find(function(x){ return x.id === id; }); if (l && (l.pb || (f === 'qty' && l.calc && l.calc.from === 'planbuilder')) && FIELDS.indexOf(f) >= 0) { l.pbEdited = l.pbEdited || {}; l.pbEdited[f] = { at: nowIso(), by: meName() }; } } catch (e) {}
       return r;
     };
     ul.__pbest = true;
@@ -306886,7 +306896,7 @@ function banner(){
     if (!old) { old = D.createElement('div'); old.id = 'gc-pb-banner'; old.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px;padding:8px 10px;border:1px solid #0e7490;border-radius:8px;font-size:12.5px'; w.parentNode.insertBefore(old, w); }
     var T = e.pbTotals || {}, same = T.planBuilder != null && Math.abs((+e.totalCharge || 0) - T.planBuilder) < 0.01;
     var kept = arr(e.lines).filter(function(l){ return l.pb && l.pbEdited && Object.keys(l.pbEdited).length; }).length;
-    old.innerHTML = '<b>📐 From PlanBuilder: ' + esc(e.pbPlanName || '') + '</b><span>It follows the plan; what you change here is kept' + (kept ? ' (' + kept + ' line' + (kept > 1 ? 's' : '') + ' changed here)' : '') + '. PlanBuilder total ' + money(T.planBuilder) + (same ? ' ✓ same' : '') + '.' + (arr(e.pbArchived).length ? ' ' + arr(e.pbArchived).length + ' archived line(s).' : '') + '</span><span style="flex:1"></span><button type="button" class="btn" data-pb-openplan>📐 Open plan</button>';
+    old.innerHTML = '<b>📐 From PlanBuilder: ' + esc(e.pbPlanName || '') + '</b><span>It follows the plan; what you change here is kept' + (kept ? ' (' + kept + ' line' + (kept > 1 ? 's' : '') + ' changed here)' : '') + '. PlanBuilder total ' + money(T.planBuilder) + (same ? ' ✓ same' : '') + '.' + (arr(e.pbArchived).length ? ' ' + arr(e.pbArchived).length + ' archived line(s).' : '') + '</span>' + (arr(e.pbWait).length ? '<span data-pb-wait style="color:#b45309;font-weight:700">' + arr(e.pbWait).length + ' line' + (arr(e.pbWait).length > 1 ? 's' : '') + ' not proven, not in this estimate: measure or check the walls in the plan first.</span>' : '') + '<span style="flex:1"></span><button type="button" class="btn" data-pb-openplan>📐 Open plan</button>';
     old.querySelector('[data-pb-openplan]').onclick = function(){ PB.openPlan(e.fromPlan, e.pid || e.leadId); };
   } catch (x) {}
 }
@@ -307353,6 +307363,7 @@ M.addLines = function(estId, list, meta){
     add.forEach(function(l){
       var n = { id: rid('c'), desc: s(l.desc), cost: +l.cost || 0, qty: +l.qty || 0, cat: s(l.cat) || 'General', type: s(l.type) || 'labor', mult: s(l.mult) || 'type', calcNote: s(l.calcNote),
         calc: { key: s(meta.key), label: s(meta.label), from: 'planbuilder', planId: s(meta.planId), room: s(meta.room), at: at, by: who } };
+      if (l.ok) n.calc.ok = 1;   /* patch WALLSTOP2: drawn or confirmed by a person */
       if (l.unit) n.unit = /^per /.test(l.unit) ? l.unit : 'per ' + l.unit;
       if (l.notes) n.notes = s(l.notes);
       if (l.laborNeeded) n.laborNeeded = true;
@@ -343757,6 +343768,95 @@ W.__gcPbtradesInstall = function(){
 };
 W.__gcPbtradesInstall();   /* PlanBuilder calls it again before a send when the Estimate Builder bridge came later (no timers) */
 try { console.log('[GC] PlanBuilder → one draft estimate, a section per trade (patch PBTRADES) — _gcPBMANUAL.draftAll'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-wallstop2">
+/* patch WALLSTOP2 (owner 2026-12-24: "This takeoff software has to be exact"). The estimate page.
+   • A line that came from a plan the computer read, before a person had to confirm the walls, shows "From an old takeoff. Measure before you
+     use this." Worked out when the estimate is shown (autotakeoff-core.js estOld), nothing is written; gone when a person changes the amount
+     or taps "Measured" (l.pbOk: name and date). It is never on the customer's proposal or a sub's sheet: those are made from the lines' own fields.
+   • Before a customer copy is sent, printed or opened, the STAFF member sees which lines are not measured, with "Measure now" and "Send
+     anyway". The customer reads nothing about it. (tools/patch_WALLSTOP2.py puts the calls into the send, print and e-sign functions.)
+   No timers, no cloud calls: this device's copy of the plans (gc_pb_plans), read once per estimate that holds such a line. */
+(function(){
+'use strict';
+var W = window, D = document, C = W.GCAutoTakeoffCore;
+if (!C || !C.estOld || W._gcEstWait) return;
+function s(v){ return v == null ? '' : String(v); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function me(){ try { return s((W._gcMeNow && W._gcMeNow.name) || ((W._crm || {}).currentUser || {}).name || localStorage.getItem('grayco_user')); } catch (e) { return ''; } }
+var READ = {}, ASKED = {}, PASS = {}, API = W._gcEstWait = {};   /* READ: plan ids with a floor read from a sheet; ASKED: plans looked up already */
+function planOf(l){ return s(l && (l.pb && l.pb.planId || l.calc && l.calc.from === 'planbuilder' && l.calc.planId)); }
+/* the plans behind these lines, once each, from this device's copy */
+function learn(L){
+  var ids = {}; arr(L).forEach(function(l){ var k = planOf(l); if (k && !ASKED[k]) ids[k] = 1; });
+  if (!Object.keys(ids).length) return Promise.resolve(false);
+  Object.keys(ids).forEach(function(k){ ASKED[k] = 1; });
+  return Promise.resolve(W.idbGet ? W.idbGet('gc_pb_plans') : null).then(function(l){ if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = []; } } var hit = false; arr(l).forEach(function(p){ if (p && ids[s(p.id)] && C.planRead(p)) { READ[s(p.id)] = 1; hit = true; } }); return hit; }).catch(function(){ Object.keys(ids).forEach(function(k){ delete ASKED[k]; }); return false; });
+}
+API.seen = function(plan){ if (!plan || !plan.id) return; ASKED[s(plan.id)] = 1; if (C.planRead(plan)) READ[s(plan.id)] = 1; };
+API.old = function(l){ return C.estOld(l, READ); };
+function names(L){ var o = []; L.forEach(function(x){ var n = s(x).trim().toLowerCase(); if (n && o.indexOf(n) < 0) o.push(n); }); return o.length > 8 ? o.slice(0, 8).concat(['+' + (o.length - 8) + ' more']) : o; }
+/* what is not measured on this estimate: missing (never put in) and old (in it, from before the check) */
+API.of = function(e){
+  var miss = arr(e && e.pbWait), old = arr(e && e.lines).filter(API.old);
+  return { n: miss.length + old.length, miss: miss.length, old: old.length, missNames: names(miss.map(function(x){ return x.name; })), oldNames: names(old.map(function(l){ return l.cat || l.desc; })), planId: s(e && e.fromPlan) || planOf(old[0]), pid: s(e && (e.pid || e.leadId)) };
+};
+API.text = function(x){
+  var t = [];
+  if (x.miss) t.push(x.miss + ' line' + (x.miss === 1 ? ' is' : 's are') + ' not measured yet and ' + (x.miss === 1 ? 'is' : 'are') + ' missing here: ' + x.missNames.join(', '));
+  if (x.old) t.push(x.old + ' line' + (x.old === 1 ? ' is' : 's are') + ' from an old takeoff and not measured: ' + x.oldNames.join(', '));
+  return t;
+};
+/* gate(estimate, again, words) → true: the staff member is asked first and the caller stops; "Send anyway" runs again() */
+API.gate = function(e, again, go){
+  try {
+    if (!e || !e.id || Date.now() - (PASS[e.id] || 0) < 600000) return false;
+    var L = arr(e.lines), known = L.every(function(l){ var k = planOf(l); return !k || ASKED[k]; });
+    if (!known) { learn(L).then(function(){ if (!API.gate(e, again, go)) again(); }); return true; }
+    var x = API.of(e); if (!x.n) return false;
+    var old = D.getElementById('gc-estwait'); if (old) old.remove();
+    var ov = D.createElement('div'); ov.id = 'gc-estwait'; ov.setAttribute('data-gc-keep', '1');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,.55);z-index:1000030;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Lines that are not measured" style="background:#fff;color:#1f2328;border-radius:12px;max-width:460px;width:100%;padding:18px;box-sizing:border-box;font-size:15px;line-height:1.45">' +
+      API.text(x).map(function(t){ return '<p style="margin:0 0 10px;font-weight:700">' + esc(t) + '</p>'; }).join('') + '<p style="margin:0 0 14px;font-size:13px;color:#57606a">Only you see this. The customer reads nothing about it.</p>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" data-w="measure" style="flex:1 1 150px;min-height:44px;border:0;border-radius:9px;background:#b45309;color:#fff;font-weight:700;font-size:15px;cursor:pointer">Measure now</button>' +
+      '<button type="button" data-w="go" style="flex:1 1 150px;min-height:44px;border:1px solid #8c959f;border-radius:9px;background:#fff;color:#1f2328;font-weight:600;font-size:15px;cursor:pointer">' + esc(go || 'Send anyway') + '</button></div></div>';
+    D.body.appendChild(ov);
+    ov.addEventListener('click', function(ev){
+      var b = ev.target.closest && ev.target.closest('[data-w]'); if (!b) { if (ev.target === ov) ov.remove(); return; }
+      ov.remove();
+      if (b.getAttribute('data-w') === 'go') { PASS[e.id] = Date.now(); again(); return; }
+      if (x.planId && W._gcPBEST && W._gcPBEST.openPlan) W._gcPBEST.openPlan(x.planId, x.pid);
+    });
+    ov.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { ev.stopPropagation(); ov.remove(); } });
+    ov.querySelector('[data-w="measure"]').focus();
+    return true;
+  } catch (err) { console.warn('[wallstop2]', err); return false; }
+};
+API.open = function(){ try { var sl = openSlots[activeSlot], id = sl && sl._savedEstId, r = id && estimates.filter(function(x){ return x.id === id; })[0]; return r ? Object.assign({}, r, { lines: Array.isArray(lines) ? lines : r.lines }) : null; } catch (e) { return null; } };
+/* the mark under a line of the open estimate */
+function marks(){
+  try {
+    var L = typeof lines !== 'undefined' && Array.isArray(lines) ? lines : [];
+    if (!L.some(planOf)) return;
+    learn(L).then(function(hit){ if (hit) marks(); });
+    D.querySelectorAll('#est-lines .el[data-lineid]').forEach(function(row){
+      var id = row.getAttribute('data-lineid'), l = L.filter(function(x){ return x.id === id; })[0], n = row.nextElementSibling, has = n && n.classList.contains('gc-oldtk') ? n : null;
+      if (!l || !API.old(l)) { if (has) has.remove(); return; }
+      if (has) return;
+      var d = D.createElement('div'); d.className = 'gc-oldtk'; d.setAttribute('data-id', id);
+      d.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:-2px 0 6px;padding:5px 10px;border-left:4px solid #b45309;background:#fff7ed;color:#7c2d12;font-size:13px;font-weight:600';
+      d.innerHTML = '<span style="flex:1 1 200px">' + esc(C.OLD_EST) + '</span><button type="button" data-oldok style="min-height:36px;padding:4px 14px;border:1px solid #b45309;border-radius:8px;background:#fff;color:#7c2d12;font-weight:700;cursor:pointer">Measured</button>';
+      d.querySelector('[data-oldok]').onclick = function(){ ul(id, 'pbOk', { by: me(), at: new Date().toISOString() }); d.remove(); };
+      row.parentNode.insertBefore(d, row.nextSibling);
+    });
+  } catch (e) { console.warn('[wallstop2]', e); }
+}
+API.marks = marks;
+try { if (typeof renderLines === 'function' && !renderLines.__wall2) { var _r = renderLines; renderLines = function(){ var r = _r.apply(this, arguments); marks(); return r; }; Object.keys(_r).forEach(function(k){ renderLines[k] = _r[k]; }); renderLines.__wall2 = true; } } catch (e) { console.warn('[wallstop2]', e); }
+try { if (typeof ul === 'function' && !ul.__wall2) { var _u = ul; ul = function(id, f){ var r = _u.apply(this, arguments); if (f === 'qty') { var n = D.querySelector('.gc-oldtk[data-id="' + s(id).replace(/["\\]/g, '') + '"]'); if (n) n.remove(); } return r; }; Object.keys(_u).forEach(function(k){ ul[k] = _u[k]; }); ul.__wall2 = true; } } catch (e) { console.warn('[wallstop2]', e); }
 })();
 </script>
 <script id="gc-patch-subinvjob">
