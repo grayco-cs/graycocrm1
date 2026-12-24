@@ -42,6 +42,8 @@ if (/A/.test(ONLY)) {
     H.storage.set('crm-files/' + W.get('projectDocs').find(d => d.id === 'OLDHTML').ref.split('/')[1], { body: OLD, type: 'text/html', at: Date.now() }); }
   const sync = () => { for (const k of ['projects', 'projectDocs', 'estimates', 'gc_pb_plans']) { const v = H.cget(k); if (v) W.put(k, v); } W.resetCaches(); };
   const A = await H.computer('Admin', { build, viewport: { width: 1366, height: 900 } }); let ipn = 0; const called = [];
+  /* the live site says its scripts are UTF-8; the offline one does not, and a script with accents in it (greetname.js) then does not run */
+  await A.ctx.route(/^https?:\/\/app\.local\/[\w.-]+\.js(\?|$)/, r => { const q = path.join(build, path.basename(new URL(r.request().url()).pathname)); return fs.existsSync(q) ? r.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body: fs.readFileSync(q) }) : r.fallback(); });
   await A.ctx.route(u => /\/\.netlify\/functions\/portal(\?|$)/.test(String(u.href || u)), async route => { const rq = route.request(); sync(); let b = {}; try { b = JSON.parse(rq.postData() || '{}'); } catch (e) {} called.push(b.action);
     if (b.action !== 'design-state' && b.action !== 'status') return route.fallback();
     const out = await require(path.join(W.FNDIR, 'portal.js')).handler({ httpMethod: 'POST', headers: { origin: 'https://crm.grayco-cs.com', authorization: 'Bearer good-admin', 'x-forwarded-for': '10.8.' + (++ipn % 250) + '.1' }, body: rq.postData(), queryStringParameters: {} }); return route.fulfill({ status: out.statusCode, contentType: 'application/json', body: out.body }); });

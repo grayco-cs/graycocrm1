@@ -123,6 +123,7 @@ export class Plan2D {
   // ---------- hit testing ----------
   hit(w) {
     const L = this.level, px = 1 / this.view.scale;
+    const rd = this.app.rooms && this.app.rooms.hit(w, px); if (rd) return rd;   // patch ROOMDESIGN: the ends of a cabinet run, the corners of a shower
     const sel = this.app.selection;
     // handles of the selected thing first
     if (sel) {
@@ -137,7 +138,7 @@ export class Plan2D {
         if (rf) { const c = [{ x: rf.x, y: rf.y }, { x: rf.x + rf.w, y: rf.y }, { x: rf.x + rf.w, y: rf.y + rf.d }, { x: rf.x, y: rf.y + rf.d }]; for (let i = 0; i < 4; i++) if (dist(w, c[i]) < HANDLE_PX * px) return { kind: 'roof-corner', roof: rf, i }; }
       } else if (sel.kind === 'item') {
         const it = L.items.find(x => x.id === sel.id);
-        if (it) { const hp = this.itemRotHandle(it); if (dist(w, hp) < HANDLE_PX * px) return { kind: 'item-rot', item: it }; }
+        if (it && !it.run) { const hp = this.itemRotHandle(it); if (dist(w, hp) < HANDLE_PX * px) return { kind: 'item-rot', item: it }; }
       }
     }
     for (const o of L.openings) {
@@ -210,6 +211,7 @@ export class Plan2D {
     if (e.button === 2) { this.finishTool(); return; }
     const tool = this.app.tool;
     if (tool === 'wd' && this.app.waterDown) return this.app.waterDown(P, e);
+    if (tool === 'rd' && this.app.rooms) { if (this.app.rooms.down(P, e)) return; return this.selectDown(P, e); }   // patch ROOMDESIGN (roomui.js)
     if (tool === 'select' && this.app.waterPick && this.app.waterPick(P, e)) return;
     if (tool === 'select') return this.selectDown(P, e);
     if (tool === 'wall') return this.wallClick(P, e);
@@ -251,7 +253,7 @@ export class Plan2D {
     }
     if (this.dragRect) { this.dragRect.b = this.snapWorld(P.w, e); this.drawSoon(true); this.app.status(this.rectInfo()); return; }
     if (this.measure && !this.measure.done) { this.measure.b = this.snapWorld(P.w, e, this.measure.a); this.drawSoon(true); this.app.status('Distance: ' + fmtFtIn(dist(this.measure.a, this.measure.b))); return; }
-    if (this.app.tool === 'select') {
+    if (this.app.tool === 'select' || (this.app.tool === 'rd' && this.app.rooms && !this.app.rooms.mode)) {
       const h = this.hit(P.w), was = this.hover; this.hover = h;
       this.cv.style.cursor = this.spaceDown ? 'grab' : (h ? (h.kind.includes('end') || h.kind.includes('pt') || h.kind.includes('corner') ? 'crosshair' : 'move') : 'default');
       // with the select tool nothing on the plan follows the pointer but the hover highlight: draw only when that changes
@@ -419,7 +421,7 @@ export class Plan2D {
     if (!(real > 0)) { this.app.status('Scale not changed.'); return; }
     const k = real / drawn;
     // scale about point a, so a stays where it is
-    u.x = a.x + (u.x - a.x) * k; u.y = a.y + (u.y - a.y) * k; u.scale *= k;
+    u.x = a.x + (u.x - a.x) * k; u.y = a.y + (u.y - a.y) * k; u.scale *= k; u.set = true;
     this.app.setTool('select'); this.app.commit('Picture scaled'); this.fit();
   }
 
@@ -444,7 +446,8 @@ export class Plan2D {
         break;
       }
       case 'opening': this.app.select({ kind: 'opening', id: h.obj.id }); this.drag = { kind: 'opening', obj: h.obj, wall: h.wall, snapshot: true, label: 'Move door / window' }; break;
-      case 'item': this.app.select({ kind: 'item', id: h.obj.id }); this.drag = { kind: 'item', obj: h.obj, start, x0: h.obj.x, y0: h.obj.y, snapshot: true, label: 'Move item' }; break;
+      case 'rd-end': this.drag = this.app.rooms.stretch(h, P); break;
+      case 'item': { const again = this.app.selection && this.app.selection.id === h.obj.id; this.app.select({ kind: 'item', id: h.obj.id }); const g = this.app.rooms && this.app.rooms.grab(h.obj, P, again); if (g) { this.drag = g; break; } } this.drag = { kind: 'item', obj: h.obj, start, x0: h.obj.x, y0: h.obj.y, snapshot: true, label: 'Move item' }; break;
       case 'item-rot': this.drag = { kind: 'item-rot', obj: h.item, snapshot: true, label: 'Rotate item' }; break;
       case 'room': this.app.select({ kind: 'room', id: h.obj.id }); this.drag = { kind: 'room', obj: h.obj, start, pts0: h.obj.points.map(p => ({ ...p })), snapshot: true, label: 'Move room' }; break;
       case 'room-pt': this.drag = { kind: 'room-pt', obj: h.room, i: h.i, snapshot: true, label: 'Reshape room' }; break;
@@ -510,6 +513,7 @@ export class Plan2D {
     const L = this.level;
     if (s.kind === 'wall') removeWall(L, s.id);
     else if (s.kind === 'opening') L.openings = L.openings.filter(o => o.id !== s.id);
+    else if (s.kind === 'item' && this.app.rooms && this.app.rooms.remove(s.id)) return true;
     else if (s.kind === 'item') L.items = L.items.filter(o => o.id !== s.id);
     else if (s.kind === 'room') L.rooms = L.rooms.filter(o => o.id !== s.id);
     else if (s.kind === 'roof') this.project.roofs = this.project.roofs.filter(o => o.id !== s.id);
@@ -543,6 +547,7 @@ export class Plan2D {
     const li = this.project.levels.indexOf(this.level);
     if (li > 0) this.drawGhost(this.project.levels[li - 1]);
     const PLo = this.project.planLayers && this.project.planLayers.on, archOff = !!(PLo && PLo.A === false);   // plan-set layer "Architectural" off
+    if (this.app.drawAttic) this.app.drawAttic(this);   // patch ATTICPLAN: headroom colours (atticui.js)
     if (!archOff) this.drawRooms();
     // model layers (layers.js): a layer turned off is not drawn on the plan either (walls always are: they are edited here)
     const LS = layerState(this.project); this._ls = LS;
@@ -617,7 +622,7 @@ export class Plan2D {
   drawRoomLabels() {
     const c = this.ctx;
     this.level.rooms.forEach(r => {
-      const ct = centroid(r.points), s = this.toScreen(ct);
+      const ct = this.app.rooms ? this.app.rooms.nameAt(r, centroid(r.points)) : centroid(r.points), s = this.toScreen(ct), cl = this.app.rooms && this.app.rooms.clear(r);
       if (this.view.scale > 5) {
         c.fillStyle = this.colors.text; c.textAlign = 'center';
         c.font = `600 ${Math.min(14, Math.max(10, this.view.scale * 0.8))}px system-ui, sans-serif`;
@@ -626,8 +631,8 @@ export class Plan2D {
         c.font = `${Math.min(12, Math.max(9, this.view.scale * 0.65))}px system-ui, sans-serif`;
         c.fillStyle = this.colors.dim;
         const bb = bbox(r.points);
-        const dims = r.points.length === 4 ? `${fmtFtIn(bb.w)} × ${fmtFtIn(bb.h)} · ` : '';
-        c.strokeText(dims + Math.round(polyArea(r.points)) + ' SF', s.x, s.y + 13); c.fillText(dims + Math.round(polyArea(r.points)) + ' SF', s.x, s.y + 13);
+        const dims = cl ? `${fmtFtIn(cl.w)} × ${fmtFtIn(cl.d)} · ` : r.points.length === 4 ? `${fmtFtIn(bb.w)} × ${fmtFtIn(bb.h)} · ` : '';
+        const sf = Math.round(cl ? cl.w * cl.d : polyArea(r.points)) + ' SF'; c.strokeText(dims + sf, s.x, s.y + 13); c.fillText(dims + sf, s.x, s.y + 13);
         c.textAlign = 'start';
       }
     });
@@ -665,7 +670,7 @@ export class Plan2D {
       }
       // length label
       if (this.app.showDims && this.view.scale > 4) {
-        const L = wallLength(w); if (L < 1.5) return;
+        const L = this.app.rooms ? this.app.rooms.wallLen(w, wallLength(w)) : wallLength(w); if (L < 1.5) return;
         const m = lerp(w.a, w.b, 0.5), d = wallDir(w), off = (w.thickness / 2) + 10 / this.view.scale;
         const n = { x: -d.y, y: d.x };
         const s = this.toScreen({ x: m.x + n.x * off * (w.exterior ? -1 : 1), y: m.y + n.y * off * (w.exterior ? -1 : 1) });
@@ -724,6 +729,7 @@ export class Plan2D {
     const c = this.ctx, sel = this.app.selection, C = this.colors;
     this.level.items.forEach(it => {
       const p = findProduct(this.app.catalog, it.productId);
+      if (this.app.rooms && this.app.rooms.drawItem(this, it, p)) return;   // patch ROOMDESIGN: cabinets, fixtures and appliances as they look from above
       const s = this.toScreen(it), sc = this.view.scale;
       c.save(); c.translate(s.x, s.y); c.rotate(it.rot * Math.PI / 180);
       const w = it.w * sc, d = it.d * sc;
@@ -790,6 +796,7 @@ export class Plan2D {
   }
 
   drawSelectionDims() {
+    if (this.app.rooms) this.app.rooms.drawSel(this);
     const sel = this.app.selection; if (!sel || !this.app.showDims) return;
     if (sel.kind === 'room') {
       const r = this.level.rooms.find(x => x.id === sel.id); if (!r) return;
@@ -812,6 +819,7 @@ export class Plan2D {
     const c = this.ctx, C = this.colors, tool = this.app.tool;
     const m = this.mouse;
     if (tool === 'wd' && this.app.drawWaterTool) this.app.drawWaterTool(this);
+    if (tool === 'rd' && this.app.rooms) this.app.rooms.draw(this);
     if (this.snapMark) {
       const s = this.toScreen(this.snapMark);
       c.strokeStyle = this.snapMark.kind === 'close' ? '#27ae60' : '#e67e22'; c.lineWidth = 2;

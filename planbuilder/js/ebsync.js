@@ -176,6 +176,9 @@ export function installEB(app) {
     app.commit('Tied to ' + (job.name || job.id));
     app.ebSend(true);
   };
+  /* patch ATTICPLAN: a job and the lead it was are one place — a plan drawn on the lead opens on the job, and is the job's from then on */
+  app.jobIds = id => { try { const w = window.parent !== window && window.parent._gcDesign3D || window.opener && window.opener._gcDesign3D, l = w && w.pages && w.pages.ids ? w.pages.ids(id) : null; return l && l.length ? l.map(String) : [String(id)]; } catch (e) { return [String(id)]; } };
+  app.toJob = async id => { const P = app.project, J = P && P.crmJob; if (!J || J.pid === String(id) || !app.jobIds(id).includes(J.pid)) return; const j = (await app.ebJobs()).find(x => x.id === String(id)); if (!j || j.kind !== 'job' || app.project !== P) return; P.crmJob = { pid: j.id, name: j.name || '', kind: 'job' }; app.save(); };
   // plans the CRM has (this person's other devices, the team)
   app.ebPlans = async () => {
     const B = bridge();
@@ -331,11 +334,12 @@ export function installEB(app) {
       return;
     }
     if (!job) return;
-    if (app.project && app.project.crmJob && app.project.crmJob.pid === job) return;
-    const mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && p.crmJob.pid === job);
-    if (mine) { app.open(mine); return; }
-    const cloud = (await app.ebPlans()).filter(r => r && r.pid === job).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
-    if (cloud) { app.openCloudPlan(cloud); return; }
+    const ids = app.jobIds(job), of = pid => ids.includes(String(pid || ''));
+    if (app.project && app.project.crmJob && of(app.project.crmJob.pid)) { app.toJob(job); return; }
+    const mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && of(p.crmJob.pid));
+    if (mine) { app.open(mine); app.toJob(job); return; }
+    const cloud = (await app.ebPlans()).filter(r => r && of(r.pid)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+    if (cloud) { app.openCloudPlan(cloud); app.toJob(job); return; }
     const jobs = await app.ebJobs(); const j = jobs.find(x => x.id === job) || { id: job, name: q.get('name') || job, kind: q.get('kind') || 'job' };
     const P = newProject(j.name || 'Plan', 'custom'); P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = j.client || ''; P.address = j.address || '';
     app.open(P, true);

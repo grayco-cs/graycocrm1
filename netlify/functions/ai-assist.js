@@ -2,6 +2,7 @@
    GrayCo — AI ASSIST FOR THE CRM.   netlify/functions/ai-assist.js   (patch X12)
    POST { action: 'extract', text, kind: 'lead'|'job', jobType }  → the visit note's fields (staff)
    GET  ?usage=1                                                  → photo-tag usage today (staff)
+   POST { action: 'plan-words', text, plan }                      → a plan change said in plain words (_lib/planwords.js)
    POST { action: 'tag-now' }                                     → tag a batch of new photos now (admins)
    The AI key stays on the server (ANTHROPIC_API_KEY). Nothing is saved here: the CRM shows the fields for the
    person to check and edit, and saves them only when they press Save.
@@ -97,6 +98,10 @@ exports.handler = async function(event){
     const r = await X.aiTool(X.EXTRACT_TOOL, [{ type: 'text', text: PROMPT + (b.jobType ? '\nJob type on file: ' + String(b.jobType).slice(0, 40) : '') + '\n\nNOTES:\n' + text }], { max: 2000 });
     if (!r.ok) return J(event, 502, { ok: false, error: 'The AI could not read it (' + r.why + '). Your note is kept; try again in a minute.' });
     return J(event, 200, { ok: true, fields: X.normExtract(r.input), model: r.model });
+  }
+  if (b.action === 'plan-words') {   /* patch ATTICPLAN: a plan change said in plain words (PlanBuilder); who may: estimate-read's rule */
+    if (!(await require('./estimate-read.js')._t.allowed(who))) return J(event, 403, { ok: false, error: 'Plans are for the admins, the office, the PMs and the estimators.' });
+    const r = await require('./_lib/planwords.js').run(b); return J(event, r.code, r.body);
   }
   return J(event, 400, { ok: false, error: 'Unknown action.' });
 };

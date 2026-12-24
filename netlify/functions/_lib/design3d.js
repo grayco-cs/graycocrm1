@@ -11,8 +11,8 @@ function arr(v){ return Array.isArray(v) ? v : []; }
 const TTL = 60 * 1000; let cache = null;   /* the plans list is big: kept a minute */
 function idsOf(data, p){ let l = []; try { l = VP.leadIdsOf(data, p); } catch (e) {} return [s(p.id)].concat(l); }
 function docsOf(C, data, p){
-  return arr(data.projectDocs).filter(function(d){ return CORE.docOn(d) && s(d.pid || d.projectId || d.jobId) === s(p.id) && !C.reviewHides(d); })
-    .sort(function(a, b){ return s(a.design3d.at) < s(b.design3d.at) ? 1 : -1; }).slice(0, 12);
+  const mine = {}; idsOf(data, p).forEach(function(i){ if (i) mine[i] = 1; });   /* patch ATTICPLAN: a page saved while the job was still a lead is the job's too */
+  return CORE.onePerPlan(arr(data.projectDocs).filter(function(d){ if (!CORE.docOn(d) || C.reviewHides(d)) return false; const at = s(d.pid || d.projectId || d.jobId); return at === s(p.id) || (!!s(d.design3d.planId) && mine[at] === 1); })).slice(0, 12);
 }
 function hint(C, data, p){ return docsOf(C, data, p).length > 0 || CORE.mayHave(p, data.estimates, idsOf(data, p)); }
 async function plans(C){
@@ -22,7 +22,7 @@ async function plans(C){
 async function planOf(C, data, p){
   const ids = idsOf(data, p); if (!CORE.mayHave(p, data.estimates, ids)) return null;
   let gc = true; try { gc = C.portalStyle(data, p).gc === true; } catch (e) {}
-  return CORE.pick(p, await plans(C), ids, { gc: gc }).plan;
+  return CORE.pick(p, await plans(C), ids, { gc: gc, pages: CORE.pagesOn(docsOf(C, data, p)) }).plan;
 }
 async function portal(C, data, p, body){
   const op = s(body.op) || 'list', docs = docsOf(C, data, p);

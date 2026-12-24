@@ -113,6 +113,7 @@ export function installEasy(app) {
         <button type="button" class="pbe-c" data-go="recent"><span class="i">🕘</span><span><b>Open recent</b><small>Plans in this browser</small></span></button>
         <button type="button" class="pbe-c" data-go="pop3d" ${cur ? '' : 'disabled'}><span class="i">🧊</span><span><b>Pop out 3D</b><small>${cur ? 'See this plan in 3D and walk it' : 'Open or draw a plan first'}</small></span></button>
       </div></div>
+      <div class="pbe-sec"><button type="button" class="pbe-c" data-go="design"><span class="i">🏠</span><span><b>Design a room</b><small>Kitchen, bathroom, attic or any room, in 3D, with a page for the customer</small></span></button></div>
       <div class="pbe-sec" data-more-wrap><button type="button" class="pbe-lnk" data-go="more" aria-expanded="false">⋯ More tools</button><div data-more hidden></div></div>
       <div class="pbe-sec" data-recent hidden></div>
       <div class="pbe-sec" data-jobs hidden></div>
@@ -127,6 +128,7 @@ export function installEasy(app) {
     if (what === 'photo') { close('pbe-start'); openPhoto(); return; }
     if (what === 'draw') { close('pbe-start'); const p = fromTemplate('blank', app.catalog); p.name = 'New plan'; if (app.carryTie) app.carryTie(p); app.open(p, true); openSetup({ title: 'A few questions first', then: () => { app.setTool('wall'); app.toast('Draw the walls: click each corner. Type a length + Enter for exact walls.', 7000); } }); return; }
     if (what === 'pop3d') { close('pbe-start'); popOut3D(); return; }
+    if (what === 'design') { close('pbe-start'); if (app.rooms && app.rooms.openStart) app.rooms.openStart(); return; }   // patch ROOMDESIGN: kitchen, bath, attic, any room
     if (what === 'more') {
       const m = body.querySelector('[data-more]'); m.hidden = !m.hidden; btn.setAttribute('aria-expanded', String(!m.hidden));
       if (!m.hidden && !m.innerHTML) {
@@ -167,8 +169,8 @@ export function installEasy(app) {
   }
   function startFromJob(j) {
     close('pbe-start');
-    const mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && p.crmJob.pid === j.id);
-    if (mine) { app.open(mine); app.toast(`Opened the plan for ${j.name}.`); return; }
+    const ids = app.jobIds ? app.jobIds(j.id) : [j.id], mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && ids.includes(p.crmJob.pid));   // patch ATTICPLAN: a plan drawn on the lead is the job's plan
+    if (mine) { app.open(mine); if (app.toJob) app.toJob(j.id); app.toast(`Opened the plan for ${j.name}.`); return; }
     const p = newProject(j.name || 'Plan', 'newhome'); p.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; p.client = j.client || ''; p.address = j.address || '';
     E.job = j; app.open(p, true);
     openSetup({ title: 'Setup questions — ' + (j.name || 'the job'), then: () => openStart() });
@@ -674,6 +676,7 @@ export function installEasy(app) {
   // ---------------------------------------------------------------- the top bar button + the first screen
   const tb = document.querySelector('.tb-actions');
   if (tb && !document.getElementById('btn-pbe-start')) { const b = document.createElement('button'); b.id = 'btn-pbe-start'; b.className = 'btn'; b.title = 'Start page: upload plans, a photo, a job, draw, recent, 3D'; b.textContent = '🏠 Start'; b.onclick = openStart; tb.prepend(b); }
+  if (tb && app.designPage && !document.getElementById('btn-dpage')) { const b = document.createElement('button'); b.id = 'btn-dpage'; b.className = 'btn'; b.title = 'A page with this plan in 3D for the customer: no prices, no notes'; b.textContent = 'Customer page'; b.onclick = () => app.designPage.open(); const s = document.getElementById('btn-pbe-start'); s ? s.after(b) : tb.prepend(b); }   // patch ATTICPLAN
   const vb = document.querySelector('#view-pane .view-btns');
   if (vb && !document.getElementById('v-pbe-rec')) { const b = document.createElement('button'); b.id = 'v-pbe-rec'; b.title = 'Record a walk-through video along a path'; b.textContent = '🎥 Record'; b.onclick = () => pathSheet(); vb.append(b); }
   let q = null; try { q = new URLSearchParams(location.search); } catch (e) { /* ignore */ }

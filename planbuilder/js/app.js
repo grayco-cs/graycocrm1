@@ -27,6 +27,11 @@ import { ask, tell } from './ask.js';
 import { FEATURES } from './features.js';
 import { installLayersUI } from './layersui.js';
 import { installEasy } from './pbeasy.js';   // patch PBEASY: start page, setup questions, photo → remodel, pop out 3D, walk-through
+import { installRoomUI } from './roomui.js';
+import { installOutdoorUI } from './outdoorui.js';   // patch OUTDOOR
+import { installAttic3D } from './attic3d.js';
+import { installAtticUI } from './atticui.js';   // patch ATTICPLAN: attic build-outs from a few questions
+import { installDesignPage } from './designpage-ui.js';   // patch ATTICPLAN: the customer's design page of any plan
 import { installTrades } from './pbtrades.js';   // patch PBTRADES: all trades → Estimate Builder drafts, trades + choices in 3D
 // owner 12/7: water / fire damage (mitigation) is hidden until it is good (features.js); the code stays
 const mitOn = t => FEATURES.mitigation && isRestoration(t);
@@ -82,6 +87,9 @@ const app = {
     installEB(this);    // patch PBEST: the plan's estimate in the CRM's Estimate Builder, plans in the CRM's cloud
     installPlanSet(this);   // plan sets: sheets, layers, questions (after installEB: it wraps the estimate panel)
     installLayersUI(this);   // ▤ Layers (show / hide, opacity, X-ray) and 💲 Pricing by layer (layersui.js)
+    if (!LOOK) { try { installDesignPage(this); installAtticUI(this); } catch (e) { console.warn('ATTICPLAN', e); } } else installAttic3D(this);   // patch ATTICPLAN
+    if (!LOOK) { try { installRoomUI(this); } catch (e) { console.warn('ROOMDESIGN', e); } }   // patch ROOMDESIGN (roomui.js)
+    if (!LOOK) { try { installOutdoorUI(this); } catch (e) { console.warn('OUTDOOR', e); } }   // patch OUTDOOR (outdoorui.js)
     try { installEasy(this); } catch (e) { console.warn('PBEASY', e); }   // patch PBEASY (pbeasy.js)
     try { installTrades(this); } catch (e) { console.warn('PBTRADES', e); }   // patch PBTRADES (pbtrades.js)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
@@ -609,7 +617,7 @@ const app = {
     const bs = $('#pick-brand'); const keep = brands.includes(brand) ? brand : '';
     bs.innerHTML = '<option value="">All brands</option>' + brands.map(b => `<option>${esc(b)}</option>`).join(''); bs.value = keep;
     const list = $('#pick-list'); list.innerHTML = '';
-    const items = this.catalog.filter(p => !p.archived && (!cat || p.category === cat) && (!keep || p.brand === keep) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
+    const items = this.catalog.filter(p => !p.archived && !p.style && (!cat || p.category === cat) && (!keep || p.brand === keep) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
     if (!items.length) list.append(h('p', { class: 'hint' }, 'No products. Add some in 📦 Catalog.'));
     items.forEach(p => {
       list.append(h('div', { class: 'pcard' + (this.activeProduct && this.activeProduct.id === p.id ? ' on' : ''), title: p.notes || p.name, onclick: () => this.useProduct(p) },
