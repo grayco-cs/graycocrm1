@@ -244,13 +244,13 @@ export function sheetLines(sh) {
 export function setFacts(set, role) {
   const sheets = set.sheets || [], pages = sheets.map(sh => ({ sheet: s(sh.number) || 'page ' + ((sh.i ?? 0) + 1), text: sheetLines(sh), sh }));
   const unreadable = pages.map(p => { const r = EF.readability(p.text); return p.sh.scan && !r.ok ? { sheet: p.sheet, why: 'a scanned picture (no words in the PDF)' } : !r.ok && (/garbled/.test(r.why) || !s(p.text)) ? { sheet: p.sheet, why: r.why } : null; }).filter(Boolean);
-  const all = pages.map(p => p.text).join('\n'), stated = EF.statedQuantities(pages.filter(p => EF.readability(p.text).ok));
+  const est = new Set(EF.estimatePages(pages)), plan = pages.filter(p => !est.has(p)), all = plan.map(p => p.text).join('\n'), stated = EF.statedQuantities(plan.filter(p => EF.readability(p.text).ok));   /* patch COUNTSTOP: a printed estimate is not a plan */
   const walls = EF.wallSystems(all);
   /* + ESTFIX6: the GC block only when GrayCo is the PRIME (role); unknown → no GC lines + "⚠ Are we the prime? Add GC items" */
   const gc = E6.gcDecision(role), commercial = sheets.some(x => /^(C|S|M|E|P|FP)$/.test(s(x.disc))) || stated.some(q => q.kind === 'building');
-  return { pages, unreadable, allUnreadable: !pages.length || unreadable.length === pages.length, walls, stated, gyp: E6.statesGyp(all), all,
+  return { pages, estimate: est.size ? { pages: est.size, all: !plan.length } : null, unreadable, allUnreadable: !pages.length || unreadable.length === pages.length, walls, stated, gyp: E6.statesGyp(all), all,
     gcAsk: gc.ask && commercial && unreadable.length !== pages.length, role: gc.role,
-    templates: unreadable.length === pages.length ? [] : EF.templatesFor({ text: all, sheets: sheets.map(x => ({ number: x.number, disc: x.disc, title: x.title })), stated, role: gc.role }) };
+    templates: unreadable.length === pages.length || !plan.length ? [] : EF.templatesFor({ text: all, sheets: sheets.map(x => ({ number: x.number, disc: x.disc, title: x.title })), stated, role: gc.role }) };
 }
 
 /**
@@ -270,7 +270,8 @@ export function tradesFromSet(set, opts = {}) {
   const FX = setFacts(set, opts.role != null ? opts.role : set.role);
   if (FX.unreadable.length) fl(null, flag('unreadable', `${EF.UNREADABLE}: ${FX.allUnreadable ? 'no sheet of this set has readable words' : FX.unreadable.length + ' of ' + FX.pages.length + ' sheets have no readable words'} — ${FX.unreadable.slice(0, 12).map(u => u.sheet + ' (' + u.why + ')').join('; ')}${FX.unreadable.length > 12 ? ' …' : ''}. Nothing is taken off those sheets; OCR them (or upload a text PDF) and run it again.`, { sheets: FX.unreadable.map(u => u.sheet).slice(0, 200), all: FX.allUnreadable }));
   if (FX.gcAsk) fl(null, flag('gcAsk', `${E6.GC_ASK} — the bid role (prime / sub) is not set on the lead, so no precon / mobilization / demob lines were added.`));   /* + ESTFIX6 */
-  if (!levels.length && !FX.allUnreadable) fl(null, flag('noPlan', (set.cantRead && set.cantRead[0]) || 'No floor plan could be read from this set — nothing was measured.'));
+  if (FX.estimate) fl(null, flag('estimate', FX.estimate.all ? 'This is an estimate, not a plan: no amounts are taken from it. Upload it on the job as an estimate.' : `${FX.estimate.pages} pages of this file are an estimate, not a plan: no amounts are taken from them.`));
+  if (!levels.length && !FX.allUnreadable && !(FX.estimate && FX.estimate.all)) fl(null, flag('noPlan', (set.cantRead && set.cantRead[0]) || 'No floor plan could be read from this set — nothing was measured.'));
 
   // the schedules (blue when a row states a count)
   let doorRows = sp.doors.filter(r => r.mark), winRows = sp.windows.filter(r => r.mark);
@@ -939,7 +940,7 @@ export function tradeRecord(trade, part, rules, prices) {
   const sp = scopePricesFor(trade, part.items, prices);   /* + ESTFIX5 */
   const subN = sp.filter(x => x.state === 'sub').length;   /* + ESTFIX6 */
   if (subN) flags.push(flag('subNeeded', `${subN} labor / install line${subN > 1 ? 's' : ''}: ${E6.SUB_NEEDED} — never priced here; request sub quotes (📢 Put on bid portal → ✉️ Invite subs).`));
-  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null, gate: 1 };   /* gate: this list holds proven amounts only (patch WALLSTOP2) */
+  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null, gate: 2 };   /* gate 2: this list holds only amounts a person typed or ticked (patch COUNTSTOP); 1 = what r332 took for proven */
 }
 /* + ESTFIX6 (owner 12/14, replaces ESTFIX5's sent-proposal price suggestions): each scope line says HOW it is priced —
    'material' (its materials come from the trade's material list: Rate Book / Products / price list, with source + date),

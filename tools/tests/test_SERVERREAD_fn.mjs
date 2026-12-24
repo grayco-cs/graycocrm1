@@ -30,7 +30,7 @@ ok(rec && rec.plansAt === new Date(T).toISOString(), 'when the plans came is kep
 ok(rec && rec.model3d && rec.model3d.levels > 0 && v[C.key3d('L1')], 'with the 3D model', rec && rec.model3d);
 const sc = C.scopeOf(rec || {}); ok(sc.trades.length > 2 && !/\$\s?\d/.test(sc.text), 'and the written scope, no prices in it', sc.text.slice(0, 200));
 const pe = C.prelimEstimate(rec || {}); console.log('   estimate: ' + pe.priced + ' priced, ' + pe.priceNeeded + ' need a price, total ' + pe.total);
-ok(pe.trades.length > 2 && pe.trades.every(t => t.labor === 'Sub needed') && pe.priceNeeded > 0, 'a preliminary estimate: no price in our books = "price needed", labor = Sub needed', pe.trades.map(t => t.name));
+ok(pe.trades.length > 2 && pe.trades.every(t => t.labor === 'Sub needed') && (pe.priceNeeded > 0 || pe.held > 0) && pe.total === null, 'a preliminary estimate: amounts nobody counted wait, no price in our books = "price needed", labor = Sub needed', pe.trades.map(t => t.name));
 ok(pe.trades.every(t => t.lines.every(l => l.amount == null || /Rate Book|Products/.test(l.from))), 'every price says which of our books it came from');
 ok(!Object.values((rec || {}).trades || {}).some(t => (t.materials || []).some(m => m.unitPrice != null)), 'nothing is an approved price by itself');
 pg = await A.act(deps, EST, { action: 'queue-claim' }); ok(pg.item && pg.item.jobId === 'L2', 'an open page takes the big one', pg);

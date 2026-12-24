@@ -123,7 +123,7 @@ function cleanTrade(t, trade){
     const st = x.state === 'material' ? 'material' : x.state === 'gc' ? 'gc' : 'sub';
     return { id: clip(x.id, 90), item: clip(x.item, 200), qty: x.qty == null ? null : num(x.qty), unit: clip(x.unit, 12), scope: clip(x.scope, 30), kind: clip(x.kind, 12), state: st, sellPrice: null, mark: '⚠',
       markWhy: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'GC line — scope only; staff price it' : 'material — priced from the material list', need: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'staff price' : '' }; }).filter(Boolean);
-  return { ...(t.gate ? { gate: 1 } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
+  return { ...(t.gate ? { gate: +t.gate >= 2 ? 2 : 1 } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
     laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
@@ -331,6 +331,9 @@ async function act(deps, who, body){
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
       if (prev && Array.isArray(prev.needsPricing) && Array.isArray(out.needsPricing)) out.needsPricing = out.needsPricing.map(n => { const o = prev.needsPricing.find(x => x.trade === n.trade && x.item === n.item); return o ? Object.assign({}, n, { status: o.status, assignedTo: o.assignedTo, rateRef: o.rateRef || '' }) : n; });   /* a re-run keeps the review's statuses */
       if (prev && Array.isArray(prev.needsPricing)) { const fp = prev.needsPricing.filter(n => n && n.mark); if (fp.length) out.needsPricing = arr(out.needsPricing).filter(n => !n.mark).concat(fp); }   /* 🎨 staff-chosen finishes stay */
+      /* patch COUNTSTOP: a new file (an addendum, the second half of a set) does not quietly take the place of the takeoff before it */
+      if (prev && Object.keys(prev.trades || {}).length) { const same = s(arr(prev.planFiles).join(',')) === s(arr(inc.planFiles).join(',')), was = arr(prev.flags).find(f => f && f.kind === 'newPlans');
+        if (!same || was) out.flags = arr(out.flags).filter(f => f.kind !== 'newPlans').concat([same ? was : { kind: 'newPlans', text: 'New plans came in: this job has 2 takeoffs or more. The amounts below are from the newest file only' + (s(prev.at) ? ' (the one before was read ' + s(prev.at).slice(0, 10) + ' and is kept)' : '') + '. If the files belong together, put all sheets in one PDF and run again.' }]); }
       out.runs = arr(prev && prev.runs).concat([{ at: now, by: me, planFiles: inc.planFiles, source: s(body.source).slice(0, 40) || 'page' }]).slice(-20);
       out.status = { state: 'ready', at: now };
       const t3 = C.estimate3d(out); if (out.targetEstimate && !out.targetEstimate.superseded && t3.total !== out.targetEstimate.total) out.targetEstimate.stale = { at: now, newTotal: t3.total };

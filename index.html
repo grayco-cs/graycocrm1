@@ -343854,7 +343854,7 @@ var POS = {};
 function ests(){ return arr(W._gcEstimatesState).length ? W._gcEstimatesState : arr((W._crm || {}).estimates); }
 API.poOld = function(po){
   if (!po || !/^(draft|waiting|needs-supplier)?$/.test(s(po.statusNow || po.status))) return [];
-  if (s(po.source) === 'takeoff') return po.gate ? [] : arr(po.items).filter(function(i){ return +i.qty > 0; });
+  if (s(po.source) === 'takeoff') return +po.gate >= 2 ? [] : arr(po.items).filter(function(i){ return +i.qty > 0; });
   var e = ests().filter(function(x){ return x && s(x.id) === s(po.estimateId); })[0], L = arr(e && e.lines); if (!L.length) return [];
   learn(L).then(function(hit){ if (hit) D.querySelectorAll('[data-po-old]').forEach(function(n){ var p = POS[n.getAttribute('data-po-old')]; if (p) n.outerHTML = API.poHtml(p, n.hasAttribute('data-short')); }); });
   L = L.filter(API.old); return arr(po.items).filter(function(i){ return +i.qty > 0 && L.some(function(l){ return s(l.desc || l.name) === s(i.desc) && +l.qty === +i.qty; }); });

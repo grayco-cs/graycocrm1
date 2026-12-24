@@ -237,17 +237,20 @@ function wallsSafe(rec){
 /* patch WALLSTOP2 (owner 12/24: "This takeoff software has to be exact"). An amount found one way only is shown, marked, and goes nowhere
    by itself: no estimate, material list, purchase order, bid scope or supplier's list. It goes on when a person typed or confirmed it
    (name and date kept), when the sheet prints it, or when two independent ways agree (counts the same, lengths and areas within 1 %). */
-var NOT_PROVEN = 'Not proven: measure before you use this', OLD_SRC = 'old, not proven';
+var NOT_PROVEN = 'Not proven: measure before you use this', NOT_COUNTED = 'Not proven: count it before you use this', OLD_SRC = 'old, not proven';
 function twoWays(i){
   if (!i) return false; if (i.proven) return true;
   var a = arr(i.alt).filter(function(x){ return x && s(x.method) && x.qty != null; }), ea = s(i.unit) === 'EA', seen = {};
   if (ea) return a.length > 1 && a.every(function(x){ seen[low(x.method)] = 1; return +x.qty === +i.qty; }) && Object.keys(seen).length > 1;
   return a.some(function(x){ return /^printed/i.test(s(x.method)) && within1(i.qty, x.qty); });
 }
-/* i: a line with an amount nobody and nothing has proven (a lump-sum scope line, 1 LS, is not an amount) */
-function unproven(i){ return !!i && i.qty != null && i.qty !== '' && s(i.unit) !== 'LS' && !i.info && i.method !== 'manual' && i.confidence !== 'manual' && (i.confidence !== 'blue' || /printed on the plans, counted/.test(s(i.method))) && !twoWays(i); }   /* a tag counted on the plan is one way, even when a schedule names it */
+/* patch COUNTSTOP (12/24: on new sheets, and on a real set, counts that agree two ways were still wrong: one drawing for three floors, a height of
+   another floor, a schedule read in part). What the computer read is never proven by itself, whatever it is and however it was found: only a person who
+   typed the amount or ticked it. That needs no mark in the record: a takeoff made before, or saved by a page opened before, is held the same way. */
+function unproven(i){ return !!i && i.qty != null && i.qty !== '' && i.method !== 'manual'; }
+function notProvenOf(i){ return /^(EA|LS)$/i.test(s(i && i.unit)) ? NOT_COUNTED : NOT_PROVEN; }
 /* the words for one line: an old takeoff's walls first, then "needs measuring", then "not proven" */
-function lineNote(rec, trade, i){ return wallNote(rec, trade, i) || (unproven(i) ? NOT_PROVEN : ''); }
+function lineNote(rec, trade, i){ return wallNote(rec, trade, i) || (unproven(i) ? notProvenOf(i) : ''); }
 function openLines(rec, trade){ return arr(((rec && rec.trades) || {})[trade] && rec.trades[trade].items).filter(function(i){ return !!lineNote(rec, trade, i); }); }
 /* the "needs pricing" list with the amounts the takeoff has NOW: the list is made once at the run, a person corrects the takeoff later. Each
    amount is taken from its trade's item, else its material, of the same name; neither there: no amount. */
@@ -265,8 +268,8 @@ function provenOnly(rec){
   var r = wallsSafe(rec), out = Object.assign({}, r, { trades: {} });
   Object.keys(r.trades).forEach(function(k){
     var tr = r.trades[k] || {}, hit = arr(tr.items).some(unproven); if (!hit) { out.trades[k] = tr; return; }
-    var list = !tr.gate && !tr.measure && !(tr.approved && s(tr.approved.by));
-    out.trades[k] = Object.assign({}, tr, { items: arr(tr.items).map(function(i){ return unproven(i) ? Object.assign({}, i, { qty: null, confidence: null, waits: true }) : i; }) }, Array.isArray(tr.scopePrices) ? { scopePrices: tr.scopePrices.map(function(p){ return p && p.qty != null && arr(tr.items).some(function(i){ return unproven(i) && s(i.item) && s(p.item).indexOf(s(i.item)) === 0; }) ? Object.assign({}, p, { qty: null, amount: null }) : p; }) } : {},
+    var list = !(+tr.gate >= 2) && !tr.measure;   /* patch COUNTSTOP: a list made before, approved or not, was made from amounts nobody counted */
+    out.trades[k] = Object.assign({}, tr, { items: arr(tr.items).map(function(i){ return unproven(i) ? Object.assign({}, i, { qty: null, confidence: null, waits: true, alt: undefined }) : i; }) }, Array.isArray(tr.scopePrices) ? { scopePrices: tr.scopePrices.map(function(p){ return p && p.qty != null && arr(tr.items).some(function(i){ return unproven(i) && s(i.item) && s(p.item).indexOf(s(i.item)) === 0; }) ? Object.assign({}, p, { qty: null, amount: null }) : p; }) } : {},
       list ? { measure: true, total: null, materials: arr(tr.materials).map(function(m){ return Object.assign({}, m, { qty: null, measure: true }); }) } : {});
   });
   if (Array.isArray(r.needsPricing)) out.needsPricing = npNow(out, r.needsPricing);
@@ -313,8 +316,9 @@ function estimate3d(record){
    price: the approved / typed one, else the Rate Book / Products match (its source and date stay with it), else "price needed" — never
    invented. Labor is always "Sub needed". A draft to look at, not a number anyone uses until it is approved. */
 function prelimEstimate(record){
+  var held = 0; if (record && record.trades) Object.keys(record.trades).forEach(function(k){ arr((record.trades[k] || {}).items).forEach(function(i){ if (i && !i.info && unproven(i)) held++; }); });
   record = provenOnly(record);   /* patch WALLSTOP2 */
-  var out = { trades: [], total: 0, priced: 0, priceNeeded: 0 }, T = (record && record.trades) || {};
+  var out = { trades: [], total: 0, priced: 0, priceNeeded: 0, held: held }, T = (record && record.trades) || {};
   Object.keys(T).forEach(function(k){
     var tr = { k: k, name: TRADE_NAME[k] || k.charAt(0).toUpperCase() + k.slice(1), lines: [], total: 0, need: 0, labor: 'Sub needed' };
     arr(T[k].materials).forEach(function(m){
@@ -505,7 +509,7 @@ function scopeOf(r){
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, offWalls: offWalls, within1: within1, wallsState: wallsState, wallsTyped: wallsTyped, wallNote: wallNote, wallsSafe: wallsSafe, NOT_PROVEN: NOT_PROVEN, OLD_SRC: OLD_SRC, OLD_EST: OLD_EST, OLD_PO: OLD_PO, twoWays: twoWays, unproven: unproven, lineNote: lineNote, openLines: openLines, provenOnly: provenOnly, waitLines: waitLines, npNow: npNow, planRead: planRead, estOld: estOld, oldEstimates: oldEstimates, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, offWalls: offWalls, within1: within1, wallsState: wallsState, wallsTyped: wallsTyped, wallNote: wallNote, wallsSafe: wallsSafe, NOT_PROVEN: NOT_PROVEN, NOT_COUNTED: NOT_COUNTED, notProvenOf: notProvenOf, OLD_SRC: OLD_SRC, OLD_EST: OLD_EST, OLD_PO: OLD_PO, twoWays: twoWays, unproven: unproven, lineNote: lineNote, openLines: openLines, provenOnly: provenOnly, waitLines: waitLines, npNow: npNow, planRead: planRead, estOld: estOld, oldEstimates: oldEstimates, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   serverMay: serverMay, pageMay: pageMay, prelimEstimate: prelimEstimate, estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,

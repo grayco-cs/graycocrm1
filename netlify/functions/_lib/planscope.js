@@ -367,14 +367,19 @@ function applyRules(d, R){
 }
 /* the text a sub reads (published): inclusions, by others, the counts the plans state, the references, what the bid must cover.
    Never the 🏠 self-perform mark, never a price, never a material list. */
+/* patch COUNTSTOP: a count the computer read from the plans is not proven, so it is not in what a sub reads; the item stays, the sub counts on the
+   drawings. An amount staff typed stays. (Also for drafts made before: their lines already hold the words "Doors: 14 EA — stated".) */
+const readCount = c => c.by === 'rules' || c.by === 'ai';
+function noCount(t, cs){ t = s(t); if (/^Covers all [\d,.]+ /.test(t)) return t.replace(/^(Covers all) [\d,.]+ /, '$1 '); const m = /^(.*?): [\d,.]+ [A-Z.\/ ]{1,10} — stated$/.exec(t); return m ? m[1] : t; }
 function scopeText(d){
   const L = [];
-  if (arr(d.inclusions).length) { L.push('INCLUDES:'); d.inclusions.forEach(x => L.push('• ' + x.text + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
-  if (arr(d.exclusions).length) { L.push('', 'EXCLUDED / BY OTHERS:'); d.exclusions.forEach(x => L.push('• ' + x.text + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
-  const cs = arr(d.counts).filter(c => c.qty != null && (c.conf === 'stated' || c.conf === 'derived'));
+  if (arr(d.inclusions).length) { L.push('INCLUDES:'); d.inclusions.forEach(x => L.push('• ' + noCount(x.text) + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
+  if (arr(d.exclusions).length) { L.push('', 'EXCLUDED / BY OTHERS:'); d.exclusions.forEach(x => L.push('• ' + noCount(x.text) + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
+  const read = arr(d.counts).filter(c => c.qty != null && readCount(c)), cs = arr(d.counts).filter(c => c.qty != null && !readCount(c) && (c.conf === 'stated' || c.conf === 'derived'));
+  if (read.length) { L.push('', 'COUNT THESE ON THE DRAWINGS:'); Array.from(new Set(read.map(c => '• ' + c.item + (c.source ? ' — ' + c.source : '')))).forEach(x => L.push(x)); }
   if (cs.length) { L.push('', 'COUNTS STATED ON THE PLANS (verify on the drawings):'); cs.forEach(c => L.push('• ' + c.item + ': ' + c.qty + (c.unit ? ' ' + c.unit : '') + ' — ' + c.source + (c.conf === 'derived' ? ' (added up)' : ''))); }
   if (arr(d.refs).length) L.push('', 'REFERENCES: ' + d.refs.map(r => r.ref).slice(0, 20).join(' · '));
-  if (arr(d.checklist).length) { L.push('', 'YOUR BID MUST COVER / STATE:'); d.checklist.forEach(x => L.push('☐ ' + x.text)); }
+  if (arr(d.checklist).length) { L.push('', 'YOUR BID MUST COVER / STATE:'); d.checklist.forEach(x => L.push('☐ ' + noCount(x.text))); }
   return scrub(L.join('\n')).slice(0, 20000);
 }
 /* staff edits of the draft (the review screen) → a clean draft row */
