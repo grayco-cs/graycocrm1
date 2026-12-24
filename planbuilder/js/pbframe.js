@@ -141,7 +141,7 @@ export function installFrame(app) {
     photo.hidden = !F.slots('photo').length; blank(); side(); cad();
   }
   F.sync = sync;
-  const view0 = app.setView.bind(app); app.setView = async function (v) { const was = app.view; F.stop(); if (!going && was && v !== was) { if (trail[trail.length - 1] !== was) trail.push(was); if (trail.length > 12) trail.shift(); } const r = view0(v); sync(); if (!phone() || v === 'estimate' || v === 'studio') { if (!/^(3d|split)$/.test(v)) F.more(false); } const x = await r; sync(); guard(); return x; };
+  const view0 = app.setView.bind(app); app.setView = async function (v) { const was = app.view; F.stop(); if (!going && was && v !== was) { if (trail[trail.length - 1] !== was) trail.push(was); if (trail.length > 12) trail.shift(); } side(v); const r = view0(v);   /* the room for the 3D first, then the 3D: it is drawn once, at its size */ sync(); if (!phone() || v === 'estimate' || v === 'studio') { if (!/^(3d|split)$/.test(v)) F.more(false); } const x = await r; sync(); guard(); return x; };
   const open0 = app.open.bind(app); app.open = function (p, n) { const r = open0(p, n); trail.length = 0; sync(); return r; };
   const ref0 = app.refresh.bind(app); app.refresh = function (a, b) { const r = ref0(a, b); if (!b) { blank(); side(); } return r; };
   const cust0 = app.setCustomer.bind(app); app.setCustomer = function (a, b) { const r = cust0(a, b); sync(); arrange(); return r; };
@@ -155,20 +155,20 @@ export function installFrame(app) {
 
   /* a hint: one line over the plan, never on top of a button; the first tap or key takes it away */
   const hint = document.createElement('p'); hint.className = 'pbf-note'; hint.setAttribute('role', 'status'); hint.hidden = true; $('.center').prepend(hint);
-  const unhint = () => { if (hint.hidden) return; setTimeout(() => { hint.hidden = true; fit(); }, 60); };
-  F.note = t => { hint.textContent = t; hint.hidden = !t; fit(); };
-  document.addEventListener('pointerup', unhint, true); document.addEventListener('keydown', unhint, true);
+  const unhint = () => { if (hint.hidden) return; setTimeout(() => { hint.hidden = true; fit(); }, 60); };   /* its own button is a click: that comes right after the finger lifts */
+  F.note = (t, label, run) => { hint.textContent = t; if (label) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { hint.hidden = true; fit(); run(); }; hint.append(' ', b); } hint.hidden = !t; fit(); };
+  document.addEventListener('pointerup', e => { if (!hint.contains(e.target)) unhint(); }, true); document.addEventListener('keydown', unhint, true);
 
   // ───────────────────────────────────────── the two side panels: only what the next step needs
   { const tg = $('.left .toggles'), d = document.createElement('details'); d.className = 'pbf-set'; d.innerHTML = '<summary>Drawing settings</summary>'; if (tg) { d.append(...tg.children); tg.append(d); } }
   const picker = $('.left .picker'), tip = document.createElement('p'); tip.className = 'pbf-tip'; if (picker) picker.after(tip);
   const HAS = /^(wall|room|roof|opening|item)$/;
   /* the product list is there with Product or Door/Win in hand, or with a surface picked. Kitchen / Bath is the cabinet tool of a kitchen, bath or outdoor design; the way in is Design */
-  function side() {
+  function side(next) {
     const s = app.selection, pick = /^(item|opening)$/.test(app.tool) || !!(s && HAS.test(s.kind) && app.findSel(s)), p = P(), rd = app.tool === 'rd' || !!(p && (p.roomKind || p.outdoor || (p.levels || []).some(l => (l.runs || []).length || (l.items || []).some(i => i.look || i.od))));
     body.classList.toggle('pbf-pick', pick); body.classList.toggle('pbf-nord', !rd);
     /* in 3D with nothing picked there is nothing on the left: the 3D gets the room */
-    const wide = app.view === '3d' && !pick && app.tool !== 'rd'; if (body.classList.contains('pbf-wide') !== wide) { body.classList.toggle('pbf-wide', wide); fit(); } const t = p && !empty() ? 'Tap a wall, floor or roof to change what it is made of.' : ''; if (tip.textContent !== t) tip.textContent = t;
+    const wide = (next || app.view) === '3d' && !pick && app.tool !== 'rd'; if (body.classList.contains('pbf-wide') !== wide) { body.classList.toggle('pbf-wide', wide); fit(); } const t = p && !empty() ? 'Tap a wall, floor or roof to change what it is made of.' : ''; if (tip.textContent !== t) tip.textContent = t;
   }
   const sel0 = app.select.bind(app); app.select = function (s) { const r = sel0(s); side(); return r; };
   /* nothing picked: who it is for and the style; everything else is folded, and stays open once opened */

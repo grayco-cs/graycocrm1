@@ -13,7 +13,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const CSS = `
 #dp-sheet{color-scheme:light}#dp-sheet .pbe-in{max-width:1120px;display:flex;flex-direction:column;padding-bottom:0}#dp-sheet .pbe-body{flex:1;min-height:0}
 .sd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:22px;padding:16px 0 18px;height:100%}
-.sd-v{position:relative;border:1px solid #d1d5db;border-radius:14px;overflow:hidden;background:#f4f6fb;min-height:300px}.sd-v iframe{width:100%;height:100%;border:0;display:block}.sd-v .w{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#6b7280;font-size:14px}
+.sd-v{position:relative;border:1px solid #d1d5db;border-radius:14px;overflow:hidden;background:#f4f6fb;min-height:300px}.sd-v .sd-3{position:absolute;left:12px;right:12px;bottom:12px;min-height:44px;border:0;border-radius:10px;background:#111827;color:#fff;font:600 14px inherit;font-family:inherit;cursor:pointer}.sd-v iframe{width:100%;height:100%;border:0;display:block}.sd-v .w{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#6b7280;font-size:14px}
 .sd-f{overflow-y:auto;padding-right:2px;display:flex;flex-direction:column;gap:14px}.sd-f h4{margin:0 0 6px;font-size:15px}
 .sd-k{display:flex;gap:11px;align-items:flex-start;padding:9px 11px;border:1px solid #d1d5db;border-radius:11px;margin-bottom:6px;cursor:pointer;font-size:15px;line-height:1.3}.sd-k:has(input:checked){border-color:#b45309;background:#fffbeb}.sd-k input{accent-color:#b45309;margin-top:0}
 .pbe-ov .sd-k input[type=radio]{width:20px;min-height:20px;height:20px;flex:0 0 20px}.sd-k b{font-weight:700;display:block}.sd-k small{display:block;color:#4b5563;font-size:13px}.sd-go{width:100%;background:none;color:inherit;font:inherit;text-align:left;justify-content:space-between}.sd-go::after{content:"";width:8px;height:8px;border-right:2px solid #6b7280;border-top:2px solid #6b7280;transform:rotate(45deg);align-self:center;margin-right:4px}.sd-k[aria-disabled=true]{opacity:.6;cursor:default}
@@ -44,9 +44,12 @@ export function installSend(app) {
   /* the pictures: finished photo pictures when there are some, else stills from the 3D as it is */
   S.pictures = async () => {
     const out = []; for (const s of slots('photo')) { if (s.list) { try { for (const p of await s.list(app) || []) out.push({ src: await jpeg(p.src, 1600), cap: wordsOnly(p.cap || '', 100), real: true }); } catch (e) { /* the 3D ones do */ } } } if (out.length) return out.slice(0, 6);
-    const v = await app.load3D(); if (!v) return []; if (app.frame) app.frame.stop(); const pane = document.getElementById('view-pane'), hid = pane.hidden, vis = v.visible, walk = v.walk; if (walk) return [{ src: await jpeg(v.screenshot()), cap: '' }];
-    if (hid) { pane.hidden = false; v.visible = true; v.resize(); } const cam = v.camera.position.clone(), tg = v.controls.target.clone(), had = !!app._fitted3d; let L = [];
-    try { v.rebuild(); if (!had) v.fit(); const o = hasRooms(P()) ? ['iso', 'front', 'back'] : ['iso', 'front']; L = v.shots(o); if (had) { v.camera.position.copy(cam); v.controls.target.copy(tg); v.controls.update(); } else v.fit(); v.render(); } finally { if (hid) { pane.hidden = true; v.visible = vis; app.plan.resize(); } }
+    const v = await app.load3D(); if (!v) return []; if (app.frame) app.frame.stop(); const pane = document.getElementById('view-pane'); if (v.walk) return [{ src: await jpeg(v.screenshot()), cap: '' }];
+    /* one picture at a time, with a breath in between: the step is on the screen at once and its buttons answer */
+    const o = hasRooms(P()) ? ['iso', 'front', 'back'] : ['iso', 'front'], me = P(), L = [], breath = () => new Promise(r => setTimeout(r, 30)); await breath();
+    const take = (names, first) => { const cam = v.camera.position.clone(), tg = v.controls.target.clone(), had = !!app._fitted3d, off = pane.hidden, vis = v.visible; v.hold(); try { if (off) { pane.hidden = false; v.visible = true; v.resize(); } if (first) v.rebuild(); } finally { v.release(false); }
+      try { L.push(...v.shots(names)); v.hold(); try { if (had) { v.camera.position.copy(cam); v.controls.target.copy(tg); v.controls.update(); } else v.fit(); } finally { v.release(!off); } } finally { if (off) { pane.hidden = true; v.visible = vis; } } };
+    if (v.realLook) for (let i = 0; i < o.length; i++) { if (P() !== me || v.walk || v._anim) break; take([o[i]], !i); await breath(); } else take(o, true); app.plan.resize();
     const seen = new Set(); for (const src of L) { const k = hash(src); if (seen.has(k)) continue; seen.add(k); out.push({ src: await jpeg(src), cap: '' }); } return out;
   };
   /* the floor plan, a page a floor, with our name on it. The picture under a drawing (someone else's plan) stays off it. */
@@ -85,7 +88,9 @@ export function installSend(app) {
       <div class="sd-b"><p class="dp-st" data-st role="status"></p><div class="r" data-b></div></div></div></div>`;
     const $ = q => body.querySelector(q), $$ = q => [...body.querySelectorAll(q)], say = (t, k) => { const e = $('[data-st]'); if (!e) return; e.textContent = t || ''; e.classList.toggle('bad', k === 'bad'); e.classList.toggle('ok', k === 'ok'); };
     const alive = () => ov.isConnected, note = (k, t) => { const e = $(`[data-n="${k}"]`); if (e) e.textContent = t; };
-    let nth = 0; async function draw() { const me = ++nth; try { const b = await X.build({ pics: T.pics ? st.pics || [] : [], no3d: !T.d3 }); if (me !== nth) return b; st.html = b.html; st.M = b.M; if (alive()) X.preview($('[data-f]'), b.html); return b; } catch (e) { console.warn('page', e); say('The page could not be made just now. Check the internet and try again.', 'bad'); return null; } }
+    /* a phone or a weak computer would draw a second 3D next to its own: there the preview shows the pictures, and the 3D when they ask for it */
+    let nth = 0, full = false; const lite = () => !full && T.d3 && T.pics && (st.pics || []).length && ((app.view3d && app.view3d.quality === 'low') || matchMedia('(pointer: coarse)').matches);
+    async function draw() { const me = ++nth, l = lite(); try { const b = await X.build({ pics: T.pics ? st.pics || [] : [], no3d: !T.d3 || l }); if (me !== nth) return b; st.html = b.html; st.M = b.M; if (alive()) { const F = $('[data-f]'); X.preview(F, b.html); if (l) { const g = document.createElement('button'); g.type = 'button'; g.className = 'sd-3'; g.dataset.full = ''; g.textContent = 'Show the 3D they get too'; g.onclick = () => { full = true; draw(); }; F.append(g); } } return b; } catch (e) { console.warn('page', e); say('The page could not be made just now. Check the internet and try again.', 'bad'); return null; } }
     const taken = (async () => { try { st.pics = await S.pictures(); } catch (e) { console.warn('pictures', e); st.pics = []; } if (!alive()) return; note('pics', st.pics.length ? `${st.pics.length} picture${st.pics.length === 1 ? '' : 's'}${st.pics[0].real ? '' : ' from the 3D'}` : 'None yet: look at it in 3D first'); if (!st.pics.length) { T.pics = false; const i = $('[data-p=pics]'); i.checked = false; i.disabled = true; } })();
 
     /* the job, who may, where it goes and what is there already */
@@ -133,6 +138,6 @@ export function installSend(app) {
       try { msg = await act(a, B, J); } catch (er) { console.warn('send', er); msg = 'That did not work: ' + (er && er.message || er) + '. Try again.'; k = 'bad'; }
       st.busy = false; if (!alive()) { app.toast(msg); return; } lock(false); await state(msg, k); if (k === 'ok' && (a === 'on')) linkRow();
     };
-    await Promise.all([draw(), state(), taken.then(() => { if (alive() && T.pics && st.pics && st.pics.length) return draw(); })]);
+    await Promise.all([state(), taken.then(() => { if (alive()) return draw(); })]);
   };
 }

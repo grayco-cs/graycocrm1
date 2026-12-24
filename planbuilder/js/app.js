@@ -97,7 +97,7 @@ const app = {
     if (!LOOK) { try { installSend(this); installFrame(this); } catch (e) { console.warn('PBSIMPLE', e); } }   // patch PBSIMPLE: one way to send, the main buttons and More (last: it moves the buttons made above)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
-    if (!p && !(this.easy && document.getElementById('pbe-start'))) { const say = 'This is a sample plan. Tap More, Start page to begin your own.'; if (this.frame && this.frame.note) this.frame.note(say); else this.toast(say); }
+    if (!p && !(this.easy && document.getElementById('pbe-start'))) { if (this.frame && this.frame.note) this.frame.note('This is a sample plan.', 'Start my own', () => { const b = document.getElementById('btn-pbe-start'); if (b) b.click(); }); else this.toast('This is a sample plan.'); }
   },
 
   // A plan made by an import ("in a new plan") while the open plan is tied to a CRM job stays tied to that job: the
@@ -125,7 +125,7 @@ const app = {
     store.markOpened(this.project.id);
     $('#prj-name').value = this.project.name;
     this.refresh(true);
-    requestAnimationFrame(() => { this.plan.resize(); this.plan.fit(); if (this.view3d) { if (this.view3d.visible) { this.view3d.rebuild(); this.view3d.fit(); } else this._fitted3d = false; } });   // a hidden 3D is built (and fitted) when it opens
+    requestAnimationFrame(() => { this.plan.resize(); this.plan.fit(); if (this.view3d) { if (this.view3d.visible) { const v = this.view3d; v.hold(); try { v.rebuild(); v.fit(); } finally { v.release(); } } else this._fitted3d = false; } });   // a hidden 3D is built (and fitted) when it opens
   },
 
   // ---------- change tracking ----------
@@ -197,7 +197,7 @@ const app = {
   },
   schedule3D() {
     clearTimeout(this._t3);
-    this._t3 = setTimeout(() => { if (!this.view3d) return; this.view3d.rebuild(); if (this.view === 'studio') this.renderStudio(); }, 120);
+    this._t3 = setTimeout(() => { const v = this.view3d; if (!v) return; v.hold(); try { v.rebuild(); } finally { v.release(v.visible); }   /* patch PBSIMPLE: a change is drawn once, and not at all while the 3D is not on the screen */ if (this.view === 'studio') this.renderStudio(); }, 120);
   },
   /* no price yet is not a price of zero (patch PBSIMPLE): the total, or "price needed", or nothing */
   totalWord(f = money0) { const t = this.takeoff; return t.totals.grand > 0 ? f(t.totals.grand) : (t.lines || []).length ? 'price needed' : ''; },
@@ -453,9 +453,9 @@ const app = {
       const first = !this.view3d;
       const v3 = await this.load3D();
       if (v3) {
-        v3.visible = true; v3.resize();
+        v3.visible = true; v3.hold(); try { v3.resize();   /* patch PBSIMPLE: one drawing for all of this */
         if (v === 'studio') { if (v3.walk) { v3.toggleWalk(false); this.onWalk(false); } this.openStudio(); }
-        else { v3.rebuild(); if (first || !this._fitted3d) { v3.fit(); this._fitted3d = true; } this.renderLevelSelect(); }
+        else { v3.rebuild(); if (first || !this._fitted3d) { v3.fit(); this._fitted3d = true; } this.renderLevelSelect(); } } finally { v3.release(); }
       }
     } else if (this.view3d) this.view3d.visible = false;
     if (v === 'estimate') this.renderEstimate();

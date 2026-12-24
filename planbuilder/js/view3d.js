@@ -127,7 +127,11 @@ export class View3D {
   _ground() {
     const gt = new THREE.CanvasTexture(surfaceCanvas('grass', '#5f7d45', 'ground'));
     gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(2000 / 6, 2000 / 6); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 8;
-    const g = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: '#ffffff', map: gt, roughness: 1 }));
+    /* patch PBSIMPLE: a round lawn that fades into the sky (it was a square whose corner stood out against it) */
+    const gg = new THREE.RingGeometry(0.01, 1000, 48, 12), gp = gg.attributes.position, gu = gg.attributes.uv, gc = new Float32Array(gp.count * 4);
+    for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), y = gp.getY(i), d = Math.hypot(x, y); gu.setXY(i, x / 2000 + 0.5, y / 2000 + 0.5); gc.set([1, 1, 1, 1 - Math.min(1, Math.max(0, (d - 160) / 760))], i * 4); }
+    gg.setAttribute('color', new THREE.BufferAttribute(gc, 4));
+    const g = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: '#ffffff', map: gt, roughness: 1, vertexColors: true, transparent: true, fog: false })); g.renderOrder = -1;
     g.rotation.x = -Math.PI / 2; g.position.y = -FLOOR_DEPTH - 0.02; g.receiveShadow = true; g.userData.ground = true;
     this.ground = g; this.scene.add(g);
     const grid = new THREE.GridHelper(600, 120, 0x39e1ff, 0x1d5f8f); grid.position.y = -FLOOR_DEPTH - 0.01; grid.material.transparent = true; grid.material.opacity = 0.0;
@@ -167,6 +171,7 @@ export class View3D {
   resize() {
     const r = this.el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
+    const was = [Math.round(r.width * 4), Math.round(r.height * 4), this.renderer.getPixelRatio(), this.camera.uuid].join(); if (was === this._sized) return; this._sized = was;   /* patch PBSIMPLE: the same size: nothing to draw again */
     this.renderer.setSize(r.width, r.height, false);
     this.renderer.domElement.style.width = r.width + 'px'; this.renderer.domElement.style.height = r.height + 'px';
     if (this.camera.isOrthographicCamera) { const h = this.camera.userData.h || 40, a = r.width / r.height; Object.assign(this.camera, { left: -h * a, right: h * a, top: h, bottom: -h }); }
@@ -176,8 +181,12 @@ export class View3D {
     if (this._aoComposer) this._aoComposer.setSize(r.width, r.height);
     this.render();
   }
+  /* patch PBSIMPLE: several changes, one picture. Opening the 3D drew the whole house 8 times one after another */
+  hold() { this._hold = (this._hold || 0) + 1; }
+  release(draw = true) { this._hold = Math.max(0, (this._hold || 0) - 1); if (this._hold || !this._held) return; this._held = false; if (draw) this.render(); }
   render(cameraOnly) {
     if (!cameraOnly) this._shadowDirty = true;
+    if (this._hold) { this._held = true; return; }
     this.renderer.shadowMap.needsUpdate = this._shadowDirty; this._shadowDirty = false;
     if (this.opts.holo && this.composer) this.composer.render();
     else if (this._aoReady()) { this._aoPass.camera = this.camera; this._aoComposer.passes[0].camera = this.camera; this._aoComposer.render(); }
@@ -214,9 +223,9 @@ export class View3D {
     clearTimeout(this._sharpT); this._sharpT = setTimeout(() => this._sharpen(), 220);
     if (this.fullRatio > 1 && !this._lowRes) { this._lowRes = true; this._setRatio(1); this.render(true); return; }   // resizing clears the canvas, so draw now
     if (this._camRaf) return;
-    this._camRaf = requestAnimationFrame(() => { this._camRaf = 0; this.render(true); });
+    this._camRaf = requestAnimationFrame(() => { this._camRaf = 0; if (this.visible) this.render(true); });
   }
-  _sharpen() { clearTimeout(this._sharpT); if (!this._lowRes) return; this._lowRes = false; this._setRatio(this.fullRatio); this.render(true); }
+  _sharpen() { clearTimeout(this._sharpT); if (!this._lowRes) return; this._lowRes = false; this._setRatio(this.fullRatio); if (this.visible) this.render(true); }
   _setRatio(r) {
     this.renderer.setPixelRatio(r);
     if (this.composer) { const s = this.el.getBoundingClientRect(); this.composer.setPixelRatio(r); this.composer.setSize(s.width, s.height); }
@@ -382,7 +391,7 @@ export class View3D {
       }
       const pts0 = []; L0.walls.forEach(w => pts0.push(w.a, w.b));
       if (pts0.length) this.root.add(contactShadow(bbox(pts0), -FLOOR_DEPTH + 0.012));
-      if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) { site.userData.L3 = 'site'; this.root.add(site); } }
+      if (real && this.opts.phaseView !== 'before' && !(/^(kitchen|bath)$/.test(P.roomKind || '') && !P.roofs.length)) {   /* patch PBSIMPLE: a street and trees belong to a house, not to one room */ const site = buildSite(this, P); if (site) { site.userData.L3 = 'site'; this.root.add(site); } }
     }
     if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
     if (this.app.attic3d && !this.opts.holo) this.app.attic3d(this);   // patch ATTICPLAN: an attic plan (attic3d.js)
@@ -1024,17 +1033,29 @@ export class View3D {
   _modelBox() {
     const box = new THREE.Box3();
     if (this.opts.studio && this.studio && this.studio.groups.length) this.studio.groups.forEach(g => box.expandByObject(g));
-    else box.setFromObject(this.root);
+    else { this.root.updateMatrixWorld(true); this.root.children.forEach(o => { if (!o.userData.site && !o.userData.contact) box.expandByObject(o); }); }   /* patch PBSIMPLE: the house, not its street and trees */
     return box;
   }
   fit(smooth) {
     const box = this._modelBox();
     if (box.isEmpty()) { this.camera.position.set(40, 40, 60); this.controls.target.set(0, 0, 0); this.render(); return; }
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-    const r = (Math.max(size.x, size.z, size.y * 1.5) * 0.72 + 8) * Math.max(1, 0.85 / (this.camera.aspect || 1));   /* patch PBSIMPLE: on a tall phone screen the whole house fits across */ /* closer: the building fills the view (was ×0.9 + 10, the house looked tiny) */
     this._fitShadows(c, size);
-    const [ox, oz] = this._toFront(r * 0.75, r * 1.0);
-    this.flyTo(new THREE.Vector3(c.x + ox, c.y + r * 0.6, c.z + oz), c, smooth ? 900 : 0);
+    /* patch PBSIMPLE: the front corner of the house, from a little above a person's head; a room without a roof from higher up, to look in */
+    const roof = !this.opts.studio && this.opts.showRoof && !this.opts.cutaway && ((this.app.project || {}).roofs || []).length > 0, up = roof ? 0.3 : 0.8, [ox, oz] = this._toFront(0.62, 1.0);
+    const dir = new THREE.Vector3(ox, up, oz).normalize(), aspect = this.camera.aspect || 1;
+    this.flyTo(c.clone().addScaledVector(dir, this._fitDistance(box, c, dir, aspect < 1 ? 0.9 : 0.68, 0.72)), c, smooth ? 900 : 0);
+  }
+  /* how far back the camera stands so the box takes this share of the picture's width (and no more than that of its height) */
+  _fitDistance(box, c, dir, wide, tall) {
+    const cam = new THREE.PerspectiveCamera(this.camera.fov || 50, this.camera.aspect || 1, 0.1, 5000), q = new THREE.Vector3(), R = box.getSize(new THREE.Vector3()).length() / 2;
+    let a = R * 0.6 + 2, b = R * 12 + 20;
+    for (let i = 0; i < 24; i++) {
+      const d = (a + b) / 2; cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(true); let x0 = 9, x1 = -9, y0 = 9, y1 = -9, behind = false;
+      for (let k = 0; k < 8; k++) { q.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse); if (q.z > -0.5) { behind = true; break; } q.applyMatrix4(cam.projectionMatrix); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      if (behind || (x1 - x0) / 2 > wide || (y1 - y0) / 2 > tall || Math.max(x1, -x0) > 0.96) a = d; else b = d;
+    }
+    return b;
   }
   // Double-click a piece: the camera glides in to frame it.
   focusOn(pick) {
@@ -1218,7 +1239,7 @@ export class View3D {
     try { return fn(); } finally { if (need) { this._presentShot = false; this.rebuild(); } }
   }
   screenshot() { return this._withPresent(() => { this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }); }
-  shots(names) { return this._withPresent(() => { this._shot = true; const out = names.map(n => { this.setPreset(n); this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }); this._shot = false; return out; }); }
+  shots(names) { return this._withPresent(() => { this._shot = true; const out = names.map(n => { this.hold(); try { this.setPreset(n); this._sharpen(); } finally { this.release(false); } this.render(); return this.renderer.domElement.toDataURL('image/png'); }); this._shot = false; return out; }); }
 
   async exportGLB() {
     const { exportCleanGLB } = await import('./glbio.js'); return exportCleanGLB(this.root);   /* + PBSHELL: no userData (prices, notes) in a .glb */

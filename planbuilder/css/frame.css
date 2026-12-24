@@ -63,7 +63,7 @@ body.pbf #pbf-ebgo~.btn.primary{background:none;color:var(--text);border:1px sol
 
 /* ── side panels ── */
 body.pbf-wide .left{display:none}
-.pbf-note{margin:0;padding:8px 12px;font-size:13px;line-height:1.35;font-weight:600;color:var(--text);background:var(--accent-soft);border-bottom:1px solid var(--accent);flex:none}.pbf-note[hidden]{display:none}body.at-on .pbf-note,body.pbf-est .pbf-note{display:none}
+.pbf-note{margin:0;padding:8px 12px;font-size:13px;line-height:1.35;font-weight:600;color:var(--text);background:var(--accent-soft);border-bottom:1px solid var(--accent);flex:none}.pbf-note button{min-height:44px;margin:0 0 0 10px;padding:0 16px;border:1px solid var(--accent);border-radius:9px;background:transparent;color:var(--accent);font:inherit;font-weight:700;cursor:pointer}.pbf-note button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.pbf-note[hidden]{display:none}body.at-on .pbf-note,body.pbf-est .pbf-note{display:none}
 body.pbf-nord .left .tools [data-tool=rd]{display:none}
 body.pbf:not(.pbf-pick) .left .picker{display:none}.pbf-tip{margin:0;padding:12px 14px;color:var(--muted);font-size:13px;line-height:1.4}body.pbf-pick .pbf-tip,body.rd-on .pbf-tip,.pbf-tip:empty{display:none}
 .pbf-set summary,.pbf-deep summary{cursor:pointer;font-weight:600;color:var(--text);min-height:36px;display:flex;align-items:center;justify-content:space-between;list-style:none}.pbf-set summary::-webkit-details-marker,.pbf-deep summary::-webkit-details-marker{display:none}

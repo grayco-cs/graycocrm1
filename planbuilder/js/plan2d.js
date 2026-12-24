@@ -51,11 +51,13 @@ export class Plan2D {
     this.project.levels.forEach(l => { l.walls.forEach(w => pts.push(w.a, w.b)); l.rooms.forEach(r => pts.push(...r.points)); });
     if (!pts.length) { const u = this.level && this.level.underlay, im = this._uimg; if (u && u.src && u.photo && u.pw) { const w = u.pw * u.scale, h = im && im.src === u.src && im.width ? w * im.height / im.width : w * 0.7; pts.push({ x: u.x, y: u.y }, { x: u.x + w, y: u.y + h }); } }   // patch OUTDOOR2: only a picture so far: the whole picture
     if (!pts.length) { this.view = { scale: 14, ox: this.w / 2 - 20 * 14, oy: this.h / 2 - 15 * 14 }; this.draw(); return; }
-    const b = bbox(pts), pad = 60;
+    const b = bbox(pts); let pad = 60;
     // pbfix: keep the plan clear of the zoom buttons on its right edge (plus a finger's width): on a phone the building's
     // corner sat right beside them, and a tap there went to "Zoom out" (the browser moves a tap onto a button next to it)
     const zb = this.cv.parentElement && this.cv.parentElement.querySelector('.plan-btns');
-    const padR = zb && zb.offsetWidth ? Math.max(pad, zb.offsetWidth + 12 + 30) : pad;
+    let padR = zb && zb.offsetWidth ? Math.max(pad, zb.offsetWidth + 12 + 30) : pad;
+    /* patch PBSIMPLE: a phone: the plan uses the whole width when it lies clear of (below) the zoom buttons */
+    if (this.w < 520) { const m = 22, s1 = Math.min((this.w - m * 2) / Math.max(b.w, 5), (this.h - m * 2) / Math.max(b.h, 5)), low = zb && zb.offsetWidth ? zb.getBoundingClientRect().bottom - this.cv.getBoundingClientRect().top + 14 : 0; pad = m; if (this.h / 2 - b.h * s1 / 2 > low) padR = m; }
     const s = Math.min((this.w - pad - padR) / Math.max(b.w, 5), (this.h - pad * 2) / Math.max(b.h, 5));
     this.view.scale = Math.max(2, Math.min(80, s));
     this.view.ox = (pad + this.w - padR) / 2 - (b.x + b.w / 2) * this.view.scale;

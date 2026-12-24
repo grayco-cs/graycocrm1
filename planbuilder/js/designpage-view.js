@@ -92,7 +92,7 @@ export function start(M) {
   }
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-seg] button'); if (b) set(b.closest('[data-seg]').dataset.seg, b.dataset.v); });
   document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.tick) set(t.dataset.tick, t.checked); });
-  v.resize(); build(); fit(0); let moved = false; v.renderer.domElement.addEventListener('pointerdown', () => { moved = true; }); let tm = 0;
-  const again = () => { clearTimeout(tm); tm = setTimeout(() => { v.resize(); if (!moved) fit(0); labels(); }, 60); }; window.addEventListener('resize', again); if (window.ResizeObserver) new ResizeObserver(again).observe(el);
+  v.hold(); v.resize(); build(); fit(0); v.release(); /* patch PBSIMPLE: drawn once, not five times */ let moved = false; v.renderer.domElement.addEventListener('pointerdown', () => { moved = true; }); let tm = 0;
+  const again = () => { clearTimeout(tm); tm = setTimeout(() => { const was = v._sized; v.hold(); v.resize(); if (!moved && v._sized !== was) fit(0); v.release(); labels(); }, 60); }; window.addEventListener('resize', again); if (window.ResizeObserver) new ResizeObserver(again).observe(el);
   document.documentElement.setAttribute('data-3d', 'ready'); return { v, S, set, fit, labels: () => L.map(o => ({ n: o.d.firstChild ? o.d.firstChild.textContent : '', on: o.d.style.visibility !== 'hidden', r: o.d.getBoundingClientRect() })) };
 }
