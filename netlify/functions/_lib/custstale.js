@@ -28,7 +28,7 @@ async function why(item, nowMs){
     const C = _D.core(), data = await _D.data(), r = invoiceOf(data, s(p[1]));
     if (dead(r)) return 'the invoice was voided or removed';
     if (!(C.invBalance(r) > 0)) return 'the invoice is paid';
-    if (kind === 'ctext_due') { const d = Date.parse(s(r.dueDate || r.due).slice(0, 10) + 'T00:00:00Z') / 86400000; if (!isFinite(d) || d - day(nowMs) !== +p[2]) return 'the reminder\'s day passed'; }
+    if (kind === 'ctext_due') { const pw = await require('./invhold.js').payWait(r); if (pw) return pw;   /* patch PAYJOIN */ const d = Date.parse(s(r.dueDate || r.due).slice(0, 10) + 'T00:00:00Z') / 86400000; if (!isFinite(d) || d - day(nowMs) !== +p[2]) return 'the reminder\'s day passed'; }
     return '';
   }
   if (kind === 'ctext_sign7') { const q = (await _D.list('gc_sign_requests')).find(x => s(x.id) === s(p[1])); return !q || low(q.status) !== 'pending' || q.archived || q.deleted || q.cancelled ? 'it is signed or no longer waiting for a signature' : ''; }
@@ -46,7 +46,7 @@ async function why(item, nowMs){
     return '';
   }
   if (/^estimate_followup$/.test(kind)) { const id = ref.replace(/_\d+$/, ''), q = (await _D.list('gc_sign_requests')).find(x => s(x.id) === id || s(x.key) === id); return q && /signed|cancel/.test(low(q.status)) ? 'it was signed meanwhile' : ''; }
-  if (/^final_reminder$/.test(kind)) { const C = _D.core(), r = invoiceOf(await _D.data(), ref); return dead(r) || !(C.invBalance(r) > 0) ? 'the invoice is paid' : ''; }
+  if (/^final_reminder$/.test(kind)) { const C = _D.core(), r = invoiceOf(await _D.data(), ref); return dead(r) || !(C.invBalance(r) > 0) ? 'the invoice is paid' : await require('./invhold.js').payWait(r); }   /* patch PAYJOIN */
   return '';
 }
 module.exports = { why, _D };
