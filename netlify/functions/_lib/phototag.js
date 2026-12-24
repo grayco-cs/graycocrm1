@@ -7,11 +7,14 @@
    The tags live in their own store, gc_kv "gc_photo_ai" ({ map: { photoKey: tags }, day, count }), never inside the
    photo records (so the photo list's own sync is never touched). Photo keys: the GrayCo Photos record id, or
    "cc:<CompanyCam photo id>". A photo is tagged once. At most PHOTO_TAG_DAILY_MAX a day (default 300).
+   By itself only photos of the last 14 days (NEW_DAYS): an old backlog is never read (and paid) by itself. Older ones only when an admin
+   asks for one job (ai-assist 'tag-now' with its jobId), inside the same daily maximum.
    No ANTHROPIC_API_KEY → nothing happens (dormant).
    ========================================================================== */
 'use strict';
 const X = require('./x12.js');
-const KV = 'gc_photo_ai', BATCH = 12;
+const KV = 'gc_photo_ai', BATCH = 12, NEW_DAYS = 14;
+function isNew(at){ const n = typeof at === 'number' || /^\d{9,11}$/.test(s(at)) ? Number(at) * 1000 : Date.parse(s(at)); return isFinite(n) && n > 0 && Date.now() - n < NEW_DAYS * 864e5; }   /* a photo without a date is not new */
 const GC_SB = 'https://ieeonhpfahmwwecizdut.supabase.co';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v : []; }
@@ -39,15 +42,15 @@ async function imageB64(ref, f){
 }
 async function urlB64(url, f){ f = f || fetch; try { const r = await f(url); if (!r.ok) return null; const ct = s(r.headers.get('content-type')).split(';')[0] || 'image/jpeg'; if (!/^image\//.test(ct)) return null; const b = Buffer.from(await r.arrayBuffer()); if (!b.length || b.length > 4.5e6) return null; return { media: ct === 'image/jpg' ? 'image/jpeg' : ct, data: b.toString('base64') }; } catch (e) { return null; } }
 /* recent CompanyCam photos of the CRM's CompanyCam jobs (thumbnails) */
-async function ccPhotos(projects, f){
+async function ccPhotos(projects, f, jobId){
   const token = env('COMPANYCAM_TOKEN'); if (!token) return [];
   f = f || fetch; const out = [];
-  const jobs = arr(projects).filter(function(p){ return p && !p.deleted && (p.ccProjectId || p.ccamId) && !/complete|closed|archiv/i.test(s(p.status)); }).slice(0, 25);
+  const jobs = arr(projects).filter(function(p){ return p && !p.deleted && (p.ccProjectId || p.ccamId) && (jobId ? s(p.id) === jobId : !/complete|closed|archiv/i.test(s(p.status))); }).slice(0, 25);
   for (const p of jobs) {
     try {
       const r = await f('https://api.companycam.com/v2/projects/' + encodeURIComponent(s(p.ccProjectId || p.ccamId)) + '/photos?per_page=30', { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } });
       if (!r.ok) continue; const list = await r.json();
-      arr(list).forEach(function(ph){ if (!ph || ph.id == null || !Array.isArray(ph.uris)) return; const by = {}; ph.uris.forEach(function(u){ if (u && u.type) by[u.type] = s(u.uri || u.url); }); const t = by.thumbnail || by.web; if (t && /^https:\/\//.test(t)) out.push({ key: 'cc:' + ph.id, jobId: s(p.id), url: t, note: s(ph.description) }); });
+      arr(list).forEach(function(ph){ if (!ph || ph.id == null || !Array.isArray(ph.uris)) return; const by = {}; ph.uris.forEach(function(u){ if (u && u.type) by[u.type] = s(u.uri || u.url); }); const t = by.thumbnail || by.web; if (t && /^https:\/\//.test(t)) out.push({ key: 'cc:' + ph.id, at: ph.captured_at || ph.created_at, jobId: s(p.id), url: t, note: s(ph.description) }); });
     } catch (e) {}
   }
   return out;
@@ -64,10 +67,11 @@ async function run(opts){
   const cap = X.dailyMax(), room = Math.max(0, cap - st.count);
   if (!room) return { tagged: 0, why: 'daily limit reached (' + cap + ')', count: st.count, cap };
   let all; try { all = await photoRecords(f); } catch (e) { return { tagged: 0, why: 'the photo list could not be read; the next run reads it again' }; }
-  const recs = all.filter(function(r){ return !st.map[r.id]; }).sort(function(a, b){ return s(b.at || b.addedAt) < s(a.at || a.addedAt) ? -1 : 1; });
+  const one = s(opts.jobId), mine = function(jobId, at){ return one ? s(jobId) === one : isNew(at); };
+  const recs = all.filter(function(r){ return !st.map[r.id] && mine(r.jobId, r.at || r.addedAt); }).sort(function(a, b){ return s(b.at || b.addedAt) < s(a.at || a.addedAt) ? -1 : 1; });
   let todo = recs.map(function(r){ return { key: r.id, jobId: s(r.jobId), ref: r.thumbRef || r.ref, note: [r.note, r.caption, r.tag].map(s).join(' ') }; });
-  if (todo.length < BATCH) { const cc = await ccPhotos(await require('./kvpieces.js').list('projects', f).catch(() => []), f); todo = todo.concat(cc.filter(function(x){ return !st.map[x.key]; })); }
-  todo = todo.slice(0, Math.min(room, opts.limit || BATCH));
+  if (todo.length < BATCH) { const cc = await ccPhotos(await require('./kvpieces.js').list('projects', f).catch(() => []), f, one); todo = todo.concat(cc.filter(function(x){ return !st.map[x.key] && mine(x.jobId, x.at); })); }
+  const open = Math.max(recs.length, todo.length); todo = todo.slice(0, Math.min(room, opts.limit || BATCH));
   let tagged = 0, failed = 0;
   for (const it of todo) {
     const img = it.ref ? await imageB64(it.ref, f) : await urlB64(it.url, f);
@@ -81,7 +85,7 @@ async function run(opts){
   const keys = Object.keys(st.map); if (keys.length > 6000) keys.sort(function(a, b){ return s(st.map[a].at) < s(st.map[b].at) ? -1 : 1; }).slice(0, keys.length - 6000).forEach(function(k){ delete st.map[k]; });
   st.last = { at: new Date().toISOString(), tagged, failed };
   if (tagged || failed) await kvPut(KV, st, f);
-  return { tagged, failed, count: st.count, cap, left: Math.max(0, recs.length - tagged) };
+  return { tagged, failed, count: st.count, cap, left: Math.max(0, open - tagged - failed) };
 }
 async function usage(f){ const st = (await kvGet(KV, f)) || {}; return { day: st.day === day() ? st.day : day(), today: st.day === day() ? st.count || 0 : 0, cap: X.dailyMax(), total: st.total || Object.keys(st.map || {}).length, last: st.last || null, ai: !!env('ANTHROPIC_API_KEY') }; }
-module.exports = { run, usage, KV, photoRecords };
+module.exports = { NEW_DAYS, run, usage, KV, photoRecords };

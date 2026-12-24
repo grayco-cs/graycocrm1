@@ -89,7 +89,7 @@ exports.handler = async function(event){
   let b = {}; try { b = JSON.parse(event.body || '{}'); } catch (e) { return J(event, 400, { ok: false, error: 'Body must be JSON.' }); }
   if (b.action === 'tag-now') {
     if (!require('./_lib/staff-role.js').isAdmin(who)) return J(event, 403, { ok: false, error: 'Only an admin can do that.' });
-    return J(event, 200, Object.assign({ ok: true }, await PT.run({ limit: 8 })));
+    return J(event, 200, Object.assign({ ok: true }, await PT.run({ limit: 8, jobId: String(b.jobId || '').trim().slice(0, 80) })));
   }
   if (b.action === 'extract') {
     const text = String(b.text || '').trim().slice(0, 12000);
