@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """patch PARTPAID (12/24): a partly paid sub or supplier bill is listed and written with what is still owed, never with its whole amount again.
-   The block tools/partpaid_block.js (right after onesource-core.js, whose inv.balance is the one rule) and the lists, checks and files that ask it:
+   The block tools/partpaid_block.js (before the first list that asks it; the one rule is onesource-core.js inv.balance) and the lists, checks and files that ask it:
    Checks to write, Sub check run (index.html and its copy tools/adppay_block.js), Everyone we owe, Money Out, supplier bills, drafted checks, moneyreview.js bank file.
    Usage: patch_PARTPAID.py [repo]. A second run says "already patched"; it renews the block when its file changed."""
 import os, sys
@@ -20,7 +20,7 @@ def swap(fs, a, b, n=1):
         if files[f].count(a) != n: bad.append('PARTPAID: %s: %d places instead of %d: %s' % (f, files[f].count(a), n, a[:140]))
         files[f] = files[f].replace(a, b)
 PP = 'window._gcPartPaid'; NOTE = '   /* patch PARTPAID */'
-swap(I, '<script src="onesource-core.js"></script>\n', '<script src="onesource-core.js"></script>\n' + BLOCK)
+u = files[I].index('  window._gcDraftCheck = function(check){'); u = files[I].rindex('<script>\n', 0, u); files[I] = files[I][:u] + BLOCK + files[I][u:]   # before its first user: a slow phone may ask while the page still loads
 
 # 1. Checks to write
 swap(I, "    var row = { id:iv.id, sub:iv.sub||'(no sub)', amt:n2(iv.amt), po:iv.po||'', invNum:iv.invNum||'',\n",
@@ -45,13 +45,13 @@ swap(AD, "    if (!rd) { out.manual.push(row); return; }\n", "    if (ppOf() && 
 swap(AD, "    if (crs.requireApproval && low(iv.status) !== 'approved') { row.why = 'not approved yet'; out.held.push(row); return; }\n",
      "    if (crs.requireApproval && low(iv.status) !== 'approved' && !(ppOf() && ppOf().approved(iv))) { row.why = 'not approved yet'; out.held.push(row); return; }\n    if (ppOf() && ppOf()(iv).retOnly) { row.why = ppOf().RET; out.held.push(row); return; }" + NOTE + "\n")
 swap(AD, "'Sub invoice entered ' + l.entered]; }));", "'Sub invoice entered ' + l.entered + (l.part ? ' - ' + l.part : '')]; }));")
-swap(AD, "'text-align:right;font-weight:700;\">' + money(l.amt) + '</td>", "'text-align:right;font-weight:700;\">' + money(l.amt) + W._gcPartPaid.box(l.part) + '</td>")
-swap(AD, "'\">' + esc(l.entered) + '</td><td style=\"' + C.td + '\">' + money(l.amt) + '</td>", "'\">' + esc(l.entered) + '</td><td style=\"' + C.td + '\">' + money(l.amt) + W._gcPartPaid.box(l.part) + '</td>")
-swap(AD, "return iv && iv.type === 'sub' && !isPaid(iv); });\n", "return iv && iv.type === 'sub' && !isPaid(iv) && !W._gcPartPaid(iv).done; });\n")
-swap(AD, "return '<option value=\"' + esc(iv.id) + '\">' + esc((iv.sub || '(no sub)') + ' · ' + money(iv.amt) + (iv.invNum", "return '<option value=\"' + esc(iv.id) + '\" data-left=\"' + leftOf(iv) + '\">' + esc((iv.sub || '(no sub)') + ' · ' + money(leftOf(iv)) + (W._gcPartPaid(iv).part ? ' left' : '') + (iv.invNum")
+swap(AD, "'text-align:right;font-weight:700;\">' + money(l.amt) + '</td>", "'text-align:right;font-weight:700;\">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td>")
+swap(AD, "'\">' + esc(l.entered) + '</td><td style=\"' + C.td + '\">' + money(l.amt) + '</td>", "'\">' + esc(l.entered) + '</td><td style=\"' + C.td + '\">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td>")
+swap(AD, "return iv && iv.type === 'sub' && !isPaid(iv); });\n", "return iv && iv.type === 'sub' && !isPaid(iv) && !(ppOf() && ppOf()(iv).done); });\n")
+swap(AD, "return '<option value=\"' + esc(iv.id) + '\">' + esc((iv.sub || '(no sub)') + ' · ' + money(iv.amt) + (iv.invNum", "return '<option value=\"' + esc(iv.id) + '\" data-left=\"' + leftOf(iv) + '\">' + esc((iv.sub || '(no sub)') + ' · ' + money(leftOf(iv)) + (ppOf() && ppOf()(iv).part ? ' left' : '') + (iv.invNum")
 swap(AD, "    setInv(id, { status: 'paid', paid: true, paidDate: today(), checkNo: via === 'check' ? ref : '', payRef: ref, paidVia: via, paidBy: me(), paidRun: run.date });\n",
-     "    var b0 = W._gcPartPaid.find(id), old = W._gcPartPaid.stale(b0, (run.lines.filter(function(l){ return l.id === id; })[0] || {}).amt); if (old) { SR.msg = old; SR.bad = true; return renderSubs(body); }" + NOTE + "\n    setInv(id, Object.assign(W._gcPartPaid.close(b0, { date: today(), checkNo: ref, method: via, by: me() }), { status: 'paid', paid: true, paidDate: today(), checkNo: via === 'check' ? ref : '', payRef: ref, paidVia: via, paidBy: me(), paidRun: run.date, updatedAt: new Date().toISOString() }));\n")
-swap(AD, "[0] || {}, at = new Date().toISOString();\n    setInv(iid, { status: 'paid',", "[0] || {}, at = new Date().toISOString(), left = leftOf(iv);\n    var po = body.querySelector('#_pnInv').selectedOptions[0], od = W._gcPartPaid.stale(iv, po && po.getAttribute('data-left')); if (od) { SR.msg = od; SR.bad = true; return renderSubs(body); }" + NOTE + "\n    setInv(iid, Object.assign(W._gcPartPaid.close(iv, { date: today(), checkNo: rf, method: 'check', by: me() }), { status: 'paid',")
+     "    var pp = ppOf(), b0 = pp && pp.find(id), old = !pp ? '' : pp.stale(b0, (run.lines.filter(function(l){ return l.id === id; })[0] || {}).amt); if (old) { SR.msg = old; SR.bad = true; return renderSubs(body); }" + NOTE + "\n    setInv(id, Object.assign(pp ? pp.close(b0, { date: today(), checkNo: ref, method: via, by: me() }) : {}, { status: 'paid', paid: true, paidDate: today(), checkNo: via === 'check' ? ref : '', payRef: ref, paidVia: via, paidBy: me(), paidRun: run.date, updatedAt: new Date().toISOString() }));\n")
+swap(AD, "[0] || {}, at = new Date().toISOString();\n    setInv(iid, { status: 'paid',", "[0] || {}, at = new Date().toISOString(), left = leftOf(iv);\n    var pn = ppOf(), po = body.querySelector('#_pnInv').selectedOptions[0], od = !pn ? '' : pn.stale(iv, po && po.getAttribute('data-left')); if (od) { SR.msg = od; SR.bad = true; return renderSubs(body); }" + NOTE + "\n    setInv(iid, Object.assign(pn ? pn.close(iv, { date: today(), checkNo: rf, method: 'check', by: me() }) : {}, { status: 'paid',")
 swap(AD, "payNow: { at: at, by: me(), reason: why } });\n", "payNow: { at: at, by: me(), reason: why }, updatedAt: at }));\n")
 swap(AD, "invId: iid, sub: s(iv.sub), amt: r2(iv.amt), reason: why", "invId: iid, sub: s(iv.sub), amt: left, reason: why")
 swap('moneyreview.js', " : r2(gross - ret);\n    if (!(net > 0))", " : r2(gross - ret), pp = W && W._gcPartPaid ? W._gcPartPaid(iv) : null;\n    if (pp && pp.part) { net = r2(net - pp.paid); gross = pp.left; }   /* patch PARTPAID: what was paid before is not paid again */\n    if (!(net > 0))")
