@@ -187,7 +187,8 @@ export class View3D {
   /* patch PBSIMPLE: several changes, one picture. Opening the 3D drew the whole house 8 times one after another */
   hold() { this._hold = (this._hold || 0) + 1; }
   /* the first time, the graphics card has to prepare every material. Let it do that beside the page, not with the page standing still */
-  async ready(ms = 20000) { if (!this.renderer.compileAsync) return; this.scene.updateMatrixWorld(true); try { await Promise.race([this.renderer.compileAsync(this.scene, this.camera), new Promise(r => setTimeout(r, ms))]); } catch (e) { /* then the first drawing does it */ } }
+  async ready(ms = 20000) { if (!this.renderer.compileAsync) return; this.scene.updateMatrixWorld(true); const all = this.scene.children, done = (() => { this.scene.children = all.filter(o => o.visible); try { return this.renderer.compileAsync(this.scene, this.camera); } finally { this.scene.children = all; } })();   /* only what is in the view, not the grass or the grids kept for later */
+    try { await Promise.race([done, new Promise(r => setTimeout(r, ms))]); } catch (e) { /* then the first drawing does it */ } }
   release(draw = true) { this._hold = Math.max(0, (this._hold || 0) - 1); if (this._hold || !this._held) return; this._held = false; if (draw) this.render(); }
   render(cameraOnly) {
     if (!cameraOnly) this._shadowDirty = true;
