@@ -234,11 +234,13 @@ function fold(){
     if (have && (have.status === v.status || v.status !== 'sent')) return;
     var row = { id: s(v.id), ref: s(v.ref), sha256: s(v.sha256), size: v.size || 0, version: +v.version || 0, status: s(v.status), sentAt: s(v.sentAt), heldAt: s(v.heldAt), releaseAt: s(v.releaseAt),
       sentTo: s(v.sentTo), sentBy: s(v.sentBy), via: s(v.via), name: s(v.name), portalAt: s(v.portalAt) };
+    var share = v.cust === true && !(have && e.portalShare === false) && row.status === 'sent' && /^crm-(email|text)$/.test(row.via);   /* patch ESTSENTSHARE */
+    if (v.paper && s(v.paper.contentSig)) row.contentSig = s(v.paper.contentSig);
     setEst(e.id, function(x){ var l = arr(x.sentPdfs).filter(function(y){ return !(s(y.id) === row.id || (y.sha256 && y.sha256 === row.sha256)); }).concat([Object.assign({}, have || {}, row)]);
       l.sort(function(a, b){ return (+a.version || 0) - (+b.version || 0); }); var cur = l[l.length - 1];
-      return { sentPdfs: l, sentPdf: summary(cur), status: /^(won|signed|accepted|approved|lost|declined)/i.test(s(x.status)) ? x.status : 'Sent', sentDate: s(cur.sentAt || cur.heldAt).slice(0, 10) || x.sentDate }; });
+      return Object.assign({ sentPdfs: l, sentPdf: summary(cur), status: /^(won|signed|accepted|approved|lost|declined)/i.test(s(x.status)) ? x.status : 'Sent', sentDate: s(cur.sentAt || cur.heldAt).slice(0, 10) || x.sentDate }, share ? { portalShare: true, sentTo: row.sentTo || x.sentTo, sentMethod: row.via } : {}); });
     var p = proj(v.pid || e.pid);
-    if (p) fileDoc(e, p, row, v.via === 'portal');
+    if (p) fileDoc(e, p, row, v.via === 'portal' || share);
     touched++;
   });
   if (touched) note('folded ' + touched + ' send record(s) into the estimates');
@@ -758,8 +760,11 @@ function afterSent(e, p, l, row, o, line){
 }
 /* the same file into the customer portal: the estimate + its document are portal papers; the "Put in the customer portal"
    approval (PORTALGATE) decides when it shows, and the portal's e-sign paper points at the same file (no second e-mail) */
+function paperFor(e, p, ref, via, sig){   /* patch ESTSENTSHARE: title and amount of the paper she signs, for the server and for the page's own request */
+  return { title: ('Estimate' + (s(e.num) ? ' #' + s(e.num) : '') + ' — ' + scrub(s(e.name || p.name), wordsFor(e, p))).slice(0, 120), amount: (isUploadPdf(e) && s(ref) === s(e.sourceRef)) || /upload/i.test(s(via)) ? null : (num(e.totalCharge) || null), contentSig: s(sig) };
+}
 function portalPublish(e, p, row, docId){
-  var title = 'Estimate' + (s(e.num) ? ' #' + s(e.num) : '') + ' — ' + scrub(s(e.name || p.name), wordsFor(e, p));
+  var pp = paperFor(e, p, row.ref, row.via), title = pp.title;
   return call('portal-sign', { action: 'request', projectId: String(p.id), kind: 'estimate', refId: s(e.id), title: title.slice(0, 120), amount: num(e.totalCharge) || null, lines: [], docRef: row.ref, docName: row.name, mailed: true, again: true,
       sentAt: s(row.sentAt || row.releaseAt) || nowIso(), sentVia: s(row.method || row.via) })
     .then(function(j){ return call('portal', { action: 'gate', op: 'scan', projectId: String(p.id) }).then(function(){ return j; }, function(){ return j; }); });

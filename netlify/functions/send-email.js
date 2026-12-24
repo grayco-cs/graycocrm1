@@ -423,12 +423,14 @@ async function sendEstimate(body, who, key, headers){
   if (!resp.ok) return J(resp.status, { error: (data && (data.message || data.error)) || 'Send failed — not sent.' });
   const held = (CQ && CQ.heldOf(resp)) || (data && data.held && data.held.id ? data.held : null);
   const paused = !!(data && data.paused);
+  const back = held ? '' : EP().kept(data); if (back) return J(409, { ok: false, kept: true, error: back });   /* patch ESTSENTSHARE: no mail left → not recorded as sent, not on the portal, and he is told */
   const nowIso = new Date(Date.now()).toISOString();
   let rec = null;
   try {
     rec = await EP().record(portalCore(), { id: sentId, estId: estId, pid: String(body.pid || '').slice(0, 80), leadId: String(body.leadId || '').slice(0, 80), name: fname, ref: ref, sha256: got.sha256, size: got.size,
       status: held ? 'held' : (paused ? 'paused' : 'sent'), sentAt: held || paused ? '' : nowIso, heldAt: held ? nowIso : '', releaseAt: held ? String(held.releaseAt || '') : '',
-      sentTo: to.join(', '), cc: cc.join(', '), sentBy: name, sentByEmail: me, via: 'crm-email', resendId: data && data.id || '' });
+      sentTo: to.join(', '), cc: cc.join(', '), sentBy: name, sentByEmail: me, via: 'crm-email', resendId: data && data.id || '', paper: EP().paperOf(body), cust: await EP().toCust(portalCore(), { estId: estId, pid: body.pid, sentTo: to.join(', ') }) });
+    if (!held && !paused && data && data.id) await EP().toPortal(portalCore(), rec, { name: name, email: me });   /* patch ESTSENTSHARE */
   } catch (e) { rec = null; }
   const entry = { id: 'em_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: nowIso, kind: 'estimate',
     by: name, from: me, to: to, cc: cc, subject: subject, text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300),
