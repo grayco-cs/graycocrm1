@@ -18,6 +18,7 @@
    and says "Set the senior insurance PM in Lead settings".
    ========================================================================== */
 'use strict';
+const CW = require('./claimwho.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -46,12 +47,12 @@ function looksNew(mail, facts){
 /* ── 2. the insured's facts: the AI's, else plain labels in the e-mail ── */
 function labelled(t, re){ const m = re.exec(t); return m ? s(m[1]).replace(/[.,;]+$/, '') : ''; }
 function insuredFacts(mail, facts){
-  facts = facts || {}; const t = s(mail.subject) + '\n' + s(mail.text);
+  facts = facts || {}; const t = s(mail.subject) + '\n' + s(mail.text), w = CW.whose(mail.subject, mail.text);
   const f = {
-    name: s(facts.insured_name) || labelled(t, /\b(?:insured|policy\s*holder|policyholder|homeowner|claimant|customer)(?:'s)?(?:\s+name)?\s*[:\-]\s*([A-Z][A-Za-z.'\- ]{2,50}?)(?=\s*(?:\n|,|\||phone|tel|cell|e-?mail|address|$))/i),
-    phone: s(facts.insured_phone) || (function(){ const m = /\b(?:insured|policy\s*holder|policyholder|homeowner|claimant|customer)[^\n]{0,60}?\b(?:phone|tel|cell|mobile|contact)[^\d\n]{0,12}(\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4})/i.exec(t) || /\b(?:insured|policyholder|homeowner)\s*(?:phone|tel|cell|mobile)\s*(?:#|number)?\s*[:\-]?\s*(\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4})/i.exec(t); return m ? s(m[1]) : ''; })(),
+    name: s(facts.insured_name) || s(w.insured_name) || labelled(t, /\b(?:insured|policy\s*holder|policyholder|homeowner|claimant|customer)(?:'s)?(?:\s+name)?\s*[:\-]\s*([A-Z][A-Za-z.'\- ]{2,50}?)(?=\s*(?:\n|,|\||phone|tel|cell|e-?mail|address|$))/i),
+    phone: s(facts.insured_phone) || s(w.insured_phone),   /* patch CLAIMPHONE: the insured's own, never the nearest one */
     address: s(facts.loss_address) || labelled(t, /\b(?:loss\s+(?:location|address)|property\s+address|risk\s+(?:location|address)|address\s+of\s+loss|insured\s+address|service\s+address|job\s+address)\s*[:\-]\s*([^\n]{6,120})/i),
-    email: low(facts.insured_email),
+    email: low(facts.insured_email) || low(w.insured_email),
     claimNumber: s(facts.claim_number), carrier: s(facts.carrier), tpa: s(facts.tpa),
     lossType: s(facts.loss_type), dateOfLoss: s(facts.date_of_loss)
   };
@@ -178,6 +179,7 @@ async function newClaimLead(env, inp){
   if (c.lossType) notes.push('Loss type: ' + c.lossType);
   if (c.dateOfLoss) notes.push('Date of loss: ' + c.dateOfLoss);
   if (s(facts.adjuster_name) || s(facts.adjuster_phone) || s(facts.adjuster_email)) notes.push('Adjuster: ' + [facts.adjuster_name, facts.adjuster_phone, facts.adjuster_email].map(s).filter(Boolean).join(' · '));
+  CW.notes(facts, [c.phone, c.email, facts.adjuster_phone, facts.adjuster_email, facts.desk_adjuster_phone, facts.desk_adjuster_email, mail.from.email]).forEach(x => notes.push(x));   /* patch CLAIMPHONE */
   notes.push('From: ' + (mail.from.name ? mail.from.name + ' ' : '') + '<' + mail.from.email + '> — "' + clip(mail.subject, 120) + '"');
   if (files.length) notes.push(files.length + ' attachment' + (files.length > 1 ? 's' : '') + ' kept on the lead.');
   notes.push(who.email ? 'Suggested: ' + who.name + ' (' + who.why + ') — an Owner assigns it.' : NO_CLAIM_SET + ' — until then an admin assigns this lead.');
