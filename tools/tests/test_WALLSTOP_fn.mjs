@@ -38,7 +38,8 @@ ok(!JSON.stringify(B).match(/"qty":0[,}]/), 'never a zero that looks like an amo
 }
 
 console.log('2. a clear plan goes through as before');
-const good = await read(S.sheetSet({ thin: false })), g = good.record;
+const { withLists } = await import('./lib/confirmed.mjs'), AT = await import(PB + 'autotakeoff.js');
+const good = await read(S.sheetSet({ thin: false })), g = withLists(AT, C, good.record);   /* patch WALLSTOP2: the material lists a person's confirmation makes */
 ok(g.wallsRead.sure && !g.flags.some(f => f.kind === 'wallsNotSure'), 'the same house without the thin pen: sure', g.wallsRead);
 ok(it(g, 'framing', /^Exterior wall$/)[0].qty === T.ext && it(g, 'framing', /^Interior wall$/)[0].qty === T.int, 'its walls are the true feet', [T, it(g, 'framing', /wall$/).map(i => i.qty)]);
 ok(g.trades.drywall.materials.length && g.trades.framing.materials.length, 'and its materials are there');
@@ -58,12 +59,12 @@ ok(t1.totals.grand === 0 || !t1.lines.some(l => l.measure && l.total), 'and none
 if (ebLines) { const eb = ebLines(t1, P.settings).lines.filter(l => /needs measuring/.test(l.desc)); ok(eb.length >= 2 && eb.every(l => !l.cost && !l.qty && l.needPrice), 'the Estimate Builder gets the line without an amount', eb.slice(0, 2)); }
 const tt = tradeTakeoff(P, DEFAULT_CATALOG, { answers: { ['wallHeight_' + wl.id]: { value: "9'" } } }), L2 = tt.trades.flatMap(t => t.lines.map(l => [t.id, l]));
 ok(L2.filter(([, l]) => l.status === 'needs-info' && /^Needs measuring/.test(l.why)).length >= 5 && !L2.some(([, l]) => l.status === 'measured'), '"Send to Estimate Builder": every wall line needs measuring', L2.filter(([, l]) => l.status === 'measured').map(([k, l]) => k + ' ' + l.desc));
-{ const src = require('fs').readFileSync(PB + 'app.js', 'utf8'), f = new Function('return ' + /forCustomer = (groups => .*);/.exec(src)[1])(), g2 = f(t1.groups); ok(g2.every(x => x.lines.length && x.lines.every(l => !l.measure && !/needs measuring|not sure/i.test(l.name))) && /this\.customer \? '' : 'Walls not sure/.test(src) && (src.match(/forCustomer\(/g) || []).length === 2, 'a customer view and its print leave these lines out, with no word about them'); }
+{ const src = require('fs').readFileSync(PB + 'app.js', 'utf8'), f = new Function('waits', 'return ' + /forCustomer = (groups => .*);/.exec(src)[1])(TK.waits), g2 = f(t1.groups); ok(g2.every(x => x.lines.length && x.lines.every(l => !l.measure && !/needs measuring|not sure/i.test(l.name))) && /this\.customer \? '' : 'Walls not sure/.test(src) && (src.match(/forCustomer\(/g) || []).length === 2, 'a customer view and its print leave these lines out, with no word about them'); }
 wl.wallsRead.ok = { at: 'now', by: 'PM' }; ok(!TK.computeTakeoff(P, DEFAULT_CATALOG).lines.some(l => l.measure), 'after a person fixed and measured the walls the amounts come back');
 { const P2 = projectFromSet(good.set, g, { jobId: 'J2' }).project; ok(!TK.computeTakeoff(P2, DEFAULT_CATALOG).lines.some(l => l.measure), 'a clear plan has every amount'); delete P2.levels[0].wallsRead; const t3 = TK.computeTakeoff(P2, DEFAULT_CATALOG); ok(t3.wallsUnchecked.length === 1 && !t3.lines.some(l => l.measure), 'a plan read before the check is marked, its numbers are not changed'); }
 
 console.log('5. a takeoff saved before the check');
-const old = JSON.parse(JSON.stringify(g)); delete old.wallsRead; Object.values(old.trades).forEach(t => { t.total = 100; t.materials.forEach(m => { m.unitPrice = 2; m.priceSource = 'Rate Book'; }); }); old.trades.drywall.approved = { by: 'x' }; old.trades.framing.approved = { by: 'x' };
+const old = JSON.parse(JSON.stringify(g)); delete old.wallsRead; Object.values(old.trades).forEach(t => { delete t.gate; }); Object.values(old.trades).forEach(t => { t.total = 100; t.materials.forEach(m => { m.unitPrice = 2; m.priceSource = 'Rate Book'; }); }); old.trades.drywall.approved = { by: 'x' }; old.trades.framing.approved = { by: 'x' };
 ok(C.wallsState(old) === 'old' && C.wallNote(old, 'drywall', it(old, 'drywall', /^Wall board/)[0]) === 'Made before December 24. Measure the walls before you use this.', 'its wall lines carry the words');
 ok(C.wallNote(old, 'framing', it(old, 'framing', /^Wall height/)[0]) === '' && C.wallNote(old, 'roofing', { item: 'Roofing squares (surface ÷ 100, no waste)', qty: 40 }) === C.WALLS_OLD && C.wallNote(old, 'doors', it(old, 'doors', /total/)[0]) === '', 'the height and the doors do not');
 ok(C.wallsState(g) === 'ok' && C.wallsSafe(g) === g, 'a checked takeoff is left alone');

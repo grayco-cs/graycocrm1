@@ -62,6 +62,8 @@ export function saveProject(p) {
   put(K_LAST, p.id);
   return true;
 }
+/* patch PLANJOB: what the CRM answered about a plan that is not the open one any more: written on that plan, nothing else about it changes */
+export function noteOn(id, x) { const p = get(K_PRJ(id), null); return p ? put(K_PRJ(id), Object.assign(p, x)) : false; }
 export function deleteProject(id) {
   if (pend && pend.p.id === id) { pend = null; clearTimeout(pendT); pendT = 0; }
   try { localStorage.removeItem(K_PRJ(id)); } catch (e) { /* ignore */ }

@@ -1,0 +1,19 @@
+// test_FIELDNEWJOB.mjs [build] [picture folder] — 24 Dec: "+ New project" in GrayCo Field on a phone, the way a person does it: a name and a phone
+// number, "Create project" → the box it asks for (kind of work) is in sight; pick one, press again → the job is made. Made-up names only.
+import path from 'path'; import fs from 'fs'; import { fileURLToPath } from 'url';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), BUILD = path.resolve(process.argv[2] || path.join(HERE, '../..')), OUT = process.argv[3] || ''; if (OUT) fs.mkdirSync(OUT, { recursive: true });
+const H = await import('./lib/wN/harness_demo.mjs'); let n = 0, bad = 0; const ok = (m, c, i) => { n++; if (!c) bad++; console.log((c ? '  ok ' : '  FAIL ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 400))); };
+const PM = 'pat.pm@example.test'; H.ACCOUNTS[PM] = { id: 'u-pat', name: 'Pat Sample', role: 'staff', profile: 'pm' }; H.onFn('staff-admin', () => ({ email: PM, role: 'staff', name: 'Pat Sample', profile: 'pm' })); H.resetCloud();
+H.cset('users', [{ id: 'u-own', name: 'Olive Owner', email: 'olive.owner@example.test', role: 'Admin', payType: 'owner', active: true }, { id: 'u-pat', name: 'Pat Sample', email: PM, role: 'Project Manager', payType: 'salary', active: true }]);
+['projects', 'leads', 'subs', 'vendors', 'customers', 'estimates', 'invs', 'cos', 'punch', 'expenses', 'timesheets', 'projectDocs', 'schedule', 'gc_office_tasks'].forEach(k => H.cset(k, [])); H.cset('gc_automation_pause', { on: false });
+const A = await H.computer('fieldnew', { build: BUILD, mobile: true, init: [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(k => localStorage.setItem(k, '1')); } catch (e) {} }] }), pg = A.page();
+await H.signIn(A, PM, 60000); await H.waitFor(A, () => !!(window._gcSelfNewJob && window._gcSelfNewJob.__df && window._crm && window._gcField), null, 90000); await H.sleep(3000);
+/* the CRM loads itself once more right after sign-in: open the form when the page has settled */
+for (let i = 0; i < 40; i++) { const up = await A.ev(() => { if (!(window._gcSelfNewJob && window._gcSelfNewJob.__df && window._crm && window._gcField)) return 0; if (!document.getElementById('gc-cc2-new')) { window._gcSelfNewJob({ via: 'field' }); return 1; } return 2; }).catch(() => 0); if (up === 2) break; await H.sleep(2000); }
+const pic = async f => { if (!OUT) return; await A.ev(() => { for (const x of [...document.body.children]) if (x.tagName === 'DIV' && /WRONG SITE/.test(x.textContent || '')) x.remove(); }); await pg.screenshot({ path: path.join(OUT, f + '.png') }).catch(() => {}); };
+await pg.fill('#gc-cc2-name', 'Avery Demo'); await pg.fill('#gc-cc2-addr', '12 Demo St'); await pg.fill('#gc-cc2-phone', '9015550142'); await pg.tap('#gc-cc2-save'); await H.sleep(600);
+const s1 = await A.ev(() => { const e = document.getElementById('gc-cc2-type'), r = e.getBoundingClientRect(), p = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { err: document.getElementById('gc-cc2-err').textContent, seen: r.height > 20 && e.contains(p), jobs: window._crm.projects.length }; });
+await pic('1_asked'); ok('it asks for the kind of work', /kind of work/i.test(s1.err), s1); ok('and that box is in sight, a finger reaches it', s1.seen, s1); ok('no job was made yet', s1.jobs === 0, s1);
+const wrong = await pg.selectOption('#gc-cc2-type', 'Roofing', { timeout: 5000 }).then(() => 0, () => 1); await pic('2_picked'); if (!wrong) { await pg.tap('#gc-cc2-save'); await H.sleep(2500); }
+const j = await A.ev(() => window._crm.projects.map(p => [p.name, p.type, p.phone || p.clientPhone])); ok('one job, with its kind of work', j.length === 1 && j[0][1] === 'Roofing', j); await pic('3_made'); ok('no page errors', !A.errs.length, A.errs);
+console.log(`\nFIELDNEWJOB ${n - bad}/${n}`); process.exit(bad ? 1 : 0);

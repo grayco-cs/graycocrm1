@@ -19,6 +19,8 @@ const C = require(ROOT + '/autotakeoff-core.js');
 const AT = await import(PB + 'autotakeoff.js');
 const CM = await import(PB + 'commercial.js');
 const LIB = require(ROOT + '/netlify/functions/_lib/autotakeoff.js');
+const { withLists } = await import('./lib/confirmed.mjs');   /* patch WALLSTOP2: a material list is made from amounts a person confirmed */
+const LISTS = (r, p) => withLists(AT, C, r, AT.DEFAULT_RULES, p);
 
 // ---------------------------------------------------------------- 1. the pure takeoff on a small set
 const sq = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
@@ -29,7 +31,7 @@ const t0 = Date.now();
 const H1 = await runAutoTakeoff({ lib, data: G.houseOne().bytes, meta: { jobId: 'J1', planFiles: ['f1'] } });
 const CS = await runAutoTakeoff({ lib, data: G.commercialSet().bytes, meta: { jobId: 'JC', planFiles: ['c1'] } });
 ok(Date.now() - t0 < 60000, 'two fixture sets read in under a minute (' + (Date.now() - t0) + ' ms)');
-const rec = H1.record, set1 = H1.set;
+const rec = LISTS(H1.record), set1 = H1.set;
 const all1 = Object.values(rec.trades).flatMap(t => t.items), allC = Object.values(CS.record.trades).flatMap(t => t.items);
 ok(all1.some(i => i.confidence === 'yellow') && allC.some(i => i.confidence === 'blue') && all1.some(i => i.qty == null && i.confidence == null), '🔵 / 🟡 / blank all present');
 ok(all1.filter(i => i.qty == null).every(i => i.question), 'every blank is a question');
@@ -38,7 +40,7 @@ ok(lvp && lvp.qty > 0 && lvp.confidence === 'yellow' && /measured/.test(lvp.meth
 ok(Object.values(rec.trades).every(t => t.materials.every(m => m.unitPrice == null)), 'no price source → no price is made up');
 ok(rec.trades.flooring.flags.some(f => f.kind === 'price'), '"price needed" flagged');
 ok(Object.values(rec.trades).every(t => t.laborHours == null), 'no labor without a Rate Book labor line');
-const priced = AT.buildRecord(set1, { jobId: 'J1' }, AT.DEFAULT_RULES, { rateBook: [{ desc: 'LVP luxury vinyl plank', cost: 3.1, unit: 'SF', type: 'material' }] });
+const LVPB = { rateBook: [{ desc: 'LVP luxury vinyl plank', cost: 3.1, unit: 'SF', type: 'material' }] }, priced = LISTS(AT.buildRecord(set1, { jobId: 'J1' }, AT.DEFAULT_RULES, LVPB), LVPB);
 const pm = priced.trades.flooring.materials.find(m => /LVP/.test(m.item));
 ok(pm && pm.unitPrice == null && pm.suggested && pm.suggested.unitPrice === 3.1 && /^Rate Book LVP/.test(pm.suggested.source), 'ROUND 5: a Rate Book match is a suggestion (source named), never a price until approved');
 ok(priced.trades.flooring.total == null && priced.trades.flooring.flags.some(f => f.kind === 'priceDraft'), 'ROUND 5: a suggested price is not in the total; flagged "approve each line or Approve all suggested"');
@@ -632,7 +634,7 @@ globalThis.fetch = realFetch;
   const symRec = AT.tradesFromSet(Object.assign(JSON.parse(JSON.stringify(set1)), { symbols: [{ disc: 'FP', desc: 'RECESSED PENDENT', kind: 'dot', legendSheet: 'FP0.1', n: 4, per: ['floor 1: 4 (FP1.1)'], sheets: ['FP1.1'], skipped: [] }, { disc: 'FP', desc: 'BRASS UPRIGHT', kind: 'ring', legendSheet: 'FP0.1', n: 2, per: ['floor 1: 2 (FP1.1)'], sheets: ['FP1.1'], skipped: [] }] }), {}).trades.fire.items;
   ok(symRec.some(i => /pendent/i.test(i.item) && i.qty === 4 && i.confidence === 'yellow') && symRec.some(i => /upright/i.test(i.item) && i.qty == null && i.review && i.alt[0].qty === 2), 'a dot symbol is counted (🟡); a plain ring goes to review with its count shown, never filled in');
   // pricing draft on the server: suggestions approved per line / all (Admin / estimator), kept on a re-run, remembered for other jobs
-  const sug = AT.buildRecord(set1, { jobId: 'J11' }, AT.DEFAULT_RULES, { rateBook: [{ desc: 'LVP luxury vinyl plank', cost: 3.1, unit: 'SF', type: 'material' }] });
+  const sug = LISTS(AT.buildRecord(set1, { jobId: 'J11' }, AT.DEFAULT_RULES, LVPB), LVPB);
   const D11 = fakeDeps();
   await LIB.act(D11, PM, { action: 'save', jobId: 'J11', record: JSON.parse(JSON.stringify(sug)) });
   const s11 = (await LIB.act(D11, EST, { action: 'get', jobId: 'J11' })).record.trades.flooring, li = s11.materials.findIndex(m => m.suggested);

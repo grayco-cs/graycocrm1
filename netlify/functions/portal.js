@@ -711,7 +711,7 @@ function proposalShown(e, pid, p){
   if (!linked) return false;
   if (estinEstHidden(e)) return false;   /* patch ESTIN */
   if (e.portalShare === true) return true;
-  if (/sent|sign|approv|accept|final|won|contract/.test(low(e.status))) return true;
+  if (yesStatus(e.status, /sent|sign|approv|accept|final|won|contract/)) return true;
   return !!gdocInfo(e.gdocUrl);   /* a Google Doc proposal linked to the job (gdocs-sync) */
 }
 /* patch PORTALFIX: the CRM's "over 1 MB" flag (oversize → needsReview) was meant for files kept INSIDE the job file. A file kept in
@@ -801,7 +801,7 @@ function gateRawKeys(data, p){
   const pid = s(p.id), out = [];
   const ests = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p); });
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; out.push(gateKeyOf('e', e)); });
-  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));
+  const ins = insJobOf(data, p);
   arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst); }).forEach(function(d){ out.push(gateKeyOf('d', d)); });
   if (gdocInfo(p.gdocUrl)) out.push(gateKeyOf('g', null, p));
   arr(p.portalLinks).forEach(function(l){ if (l && l.hidden !== true && httpsUrl(l.url)) out.push(gateKeyOf('l', l)); });
@@ -896,7 +896,7 @@ function gateAllows(G, p, key, rec, pending, info){
     if (!e0 || !/rejected|recorded/.test(s(e0.st)) || s(e0.decidedAt || e0.at) < s(rec.portalLiveAt || '')) return true;
     return false;
   }
-  if (personUp(key, rec)) { const g2 = G || GATE_LAST, e2 = g2 && g2.ok ? g2.map[key] : null; if (!(e2 && /rejected|recorded/.test(s(e2.st)))) return true; }   /* patch DOCBATCH */
+  if (personUp(key, rec) && !offerOpen(p, rec)) { const g2 = G || GATE_LAST, e2 = g2 && g2.ok ? g2.map[key] : null; if (!(e2 && /rejected|recorded/.test(s(e2.st)))) return true; }   /* patch DOCBATCH */
   G = G || GATE_LAST;
   if (!G || !G.ok) return false;
   const e = G.map[key];
@@ -908,6 +908,13 @@ function gateAllows(G, p, key, rec, pending, info){
   return false;
 }
 function gateLabel(t){ return { e: 'Proposal / estimate', d: 'Document', l: 'Link', g: 'Google Doc' }[t] || 'Document'; }
+/* patch OFFERDRAFT: one press on a card with several papers must not show a draft: offers and bills start "left out" there; when the card has
+   nothing else, only the ones called a draft do */
+function offerSkip(p, rows, data){
+  const by = {}; arr(data && data.projectDocs).forEach(function(d){ by[s(d.id)] = d; });
+  const of = rows.map(function(r){ return by[s(r.refId)] || { name: r.title }; }), off = rows.filter(function(r, i){ return offerOpen(p, of[i]); });
+  return off.length < rows.length ? off.map(function(r){ return r.key; }) : rows.filter(function(r, i){ return DRAFT_WORD.test(paperWords(of[i])); }).map(function(r){ return r.key; });
+}
 /* a new thing → "pending" on the gate + one approval for the job's PM (idempotent by key) */
 async function gateQueue(data, p, pending){
   if (!pending || !pending.length) return 0;
@@ -936,11 +943,12 @@ async function gateQueue(data, p, pending){
     gs.forEach(function(g){ grouped[g.id] = 1; });
     await kvListUpdate(GATE_KEY, function(l){ let c = 0; l.forEach(function(y){ if (y && gs.some(function(g){ return g.id === y.id; }) && y.aq !== gid) { y.aq = gid; c++; } }); return c ? { list: l, check: function(){ return true; } } : null; });
     const rows = gs.map(function(g){ return { key: g.id, title: clip(g.title || 'Document', 120), refId: s(g.refId) }; });
+    const skip = offerSkip(p, rows, data);
     const okB = await queueApproval({ id: gid, kind: 'portal_publish', pid: pid, jobName: s(p.name), pm: pm, to: '', channel: 'portal',
       title: '📄 Put in the customer portal — ' + gs.length + ' documents on ' + clip(s(p.name), 60),
       subject: 'Show in ' + cust + '’s portal: ' + gs.length + ' documents',
-      html: '<p><b>' + gs.length + ' documents</b> on ' + esc(jobTag(p) || s(p.name)) + ':</p><ul>' + rows.map(function(r){ return '<li>' + esc(r.title) + '</li>'; }).join('') + '</ul><p>Approve to show them on ' + esc(cust) + '’s GrayCo Portal page (✕ leave out any one first). Nothing is e-mailed by this approval. Until then they stay in the CRM only.</p>', attachments: [],
-      meta: { gateKey: rows[0].key, gateKeys: rows.map(function(r){ return r.key; }), rows: rows, type: 'd', refId: rows[0].refId, urgency: 'soon', batch: true }, madeBy: { kind: 'automation', name: 'Customer portal check', auto: 'portal_publish' } });
+      html: '<p><b>' + gs.length + ' documents</b> on ' + esc(jobTag(p) || s(p.name)) + ':</p><ul>' + rows.map(function(r){ return '<li>' + esc(r.title) + '</li>'; }).join('') + '</ul><p>Approve to show them on ' + esc(cust) + '’s GrayCo Portal page (✕ leave out any one first). ' + (skip.length ? '<b>' + skip.length + (skip.length === 1 ? ' paper that looks like an offer or a bill is' : ' papers that look like an offer or a bill are') + ' left out</b> until you press Put back. ' : '') + 'Nothing is e-mailed by this approval. Until then they stay in the CRM only.</p>', attachments: [],
+      meta: { gateKey: rows[0].key, gateKeys: rows.map(function(r){ return r.key; }), rows: rows, type: 'd', refId: rows[0].refId, urgency: 'soon', batch: true, gateSkip: skip }, madeBy: { kind: 'automation', name: 'Customer portal check', auto: 'portal_publish' } });
     if (okB) n++;
   }
   for (const g of made) {
@@ -1081,7 +1089,7 @@ async function gateMerge(G){
       const head = xs[0], rowsOf = function(x){ const m = x.meta || {}; return Array.isArray(m.rows) && m.rows.length ? m.rows : [{ key: s(m.gateKey), title: clip(((G && G.map[s(m.gateKey)]) || {}).title || s(x.title).replace(/^📄 Put in the customer portal — Document: /, ''), 120), refId: s(m.refId) }]; };
       let rows = []; xs.forEach(function(x){ rows = rows.concat(rowsOf(x)); });
       rows = rows.filter(function(r, i, a){ return r.key && a.findIndex(function(z){ return z.key === r.key; }) === i; });
-      head.meta = Object.assign({}, head.meta, { gateKey: rows[0].key, gateKeys: rows.map(function(r){ return r.key; }), rows: rows, batch: true, gateSkip: strs(head.meta && head.meta.gateSkip) });
+      head.meta = Object.assign({}, head.meta, { gateKey: rows[0].key, gateKeys: rows.map(function(r){ return r.key; }), rows: rows, batch: true, gateSkip: strs(head.meta && head.meta.gateSkip).concat(offerSkip({}, rows, null)).filter(function(k, i, a){ return a.indexOf(k) === i; }) });
       head.title = '📄 Put in the customer portal — ' + rows.length + ' documents on ' + clip(s(head.jobName) || 'the job', 60);
       head.subject = 'Show in the customer’s portal: ' + rows.length + ' documents';
       head.log = arr(head.log).concat([{ at: at, by: 'GrayCo', what: 'One card for ' + rows.length + ' files posted together (was ' + xs.length + ' cards) — nothing approved' }]).slice(-30); head.updatedAt = at;
@@ -1103,7 +1111,7 @@ function gateCandidates(data, p){
   const pid = s(p.id), out = [];
   const ests = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p); });
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; out.push({ key: gateKeyOf('e', e), rec: e, info: { type: 'e', title: s(e.name) || 'Proposal', refId: s(e.id) } }); });
-  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));
+  const ins = insJobOf(data, p);
   arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst); }).forEach(function(d){ if (d.estimateId && shownEst[s(d.estimateId)]) return;   /* an estimate's own PDF follows the estimate's approval */
     out.push({ key: gateKeyOf('d', d), rec: d, info: { type: 'd', title: s(d.name) || 'Document', refId: s(d.id) } }); });
   if (gdocInfo(p.gdocUrl)) out.push({ key: gateKeyOf('g', null, p), rec: p, info: { type: 'g', title: 'Proposal (Google Doc)', refId: '' } });
@@ -1146,7 +1154,7 @@ async function verDocs(data, p){
   const pid = s(p.id), G = await gateGet(data);
   const rawEsts = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p); });
   const rawEst = {}; rawEsts.forEach(function(e){ rawEst[s(e.id)] = 1; });
-  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));
+  const ins = insJobOf(data, p);
   const docs = arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst); })
     .filter(function(d){ return !s(d.estimateId) && gateAllows(G, p, gateKeyOf('d', d), d, null, null); });
   return docVerOf(data, docs);
@@ -1160,18 +1168,18 @@ async function buildView(data, p, opts){
   const G = await gateGet(data), gatePend = [];   /* patch PORTALGATE */
   const users = arr(data.users), customers = arr(data.customers);
   const invoices = listOf(data, ['invs', 'invoices']).filter(function(r){ return invOfProject(r, p) && isCustomerInvoice(r); });   /* invoices: not gated (owner, 10/24) */
-  const cos = listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && /approv|sign|accept/.test(low(r.status)) && r.deleted !== true; });
+  const cos = listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && coShown(r); });
   const paperSel = PDL().PD.paperSel(p);   /* patch PORTALDEF add-on: the job's 📄 Paperwork "In portal" switches — a paper switched off is never sent (no link is made for it) */
   const rawEsts = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p) && !(paperSel.off.proposal && s(e.id) === paperSel.estId); });
   const rawEst = {}; rawEsts.forEach(function(e){ rawEst[s(e.id)] = 1; });
   const ests = rawEsts.filter(function(e){ return gateAllows(G, p, gateKeyOf('e', e), e, gatePend, { type: 'e', title: s(e.name) || 'Proposal', refId: s(e.id) }); });   /* patch PORTALGATE */
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
-  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));   /* patch INSP; patch BB2: a job with a claim (gc_claims) is an insurance job */
+  const ins = insJobOf(data, p);   /* patch INSP; patch BB2: a job with a claim (gc_claims) is an insurance job */
   const estPick = {}; rawEsts.forEach(function(e){ const c = chooseEstPdf(e, estPdfsOf(data, e, pid)); if (c) estPick[s(e.id)] = s(c.id); });   /* patch CUSTPORTAL */
   let vLeadIds = []; try { vLeadIds = VP().leadIdsOf(data, p); } catch (e) { vLeadIds = []; }   /* patch VISITPORTAL */
   const pdocs0 = arr(data.projectDocs).filter(function(d){ return !(s(d.paperId) && paperSel.off[s(d.paperId)]); }).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst) || (vLeadIds.length && VP().leadReport(d, vLeadIds)); })   /* patch VISITPORTAL: + the first visit's reports filed on the lead */
     .filter(function(d){ const ek = s(d.estimateId); return !(ek && rawEst[ek] && estPick[ek] && d.source !== 'portal-signature' && d.sentPdf !== true && /\.pdf$/i.test(s(d.ref)) && s(d.id) !== estPick[ek]); })   /* never both: only the chosen estimate PDF */
-    .filter(function(d){ const ek = s(d.estimateId); if (ek && rawEst[ek]) return !!shownEst[ek] || gateAllows(G, p, gateKeyOf('d', d), d, null, null);   /* an estimate's own PDF follows the estimate's approval */
+    .filter(function(d){ const ek = s(d.estimateId); if (ek && rawEst[ek]) return shownEst[ek] ? s(d.source) === 'portal-signature' || notDraftPdf(rawEst[ek], d) : gateAllows(G, p, gateKeyOf('d', d), d, null, null);   /* an estimate's own PDF follows the estimate's approval */
       return gateAllows(G, p, gateKeyOf('d', d), d, gatePend, { type: 'd', title: s(d.name) || 'Document', refId: s(d.id) }); });
   const dver = await docVerOf(data, pdocs0);   /* patch PORTALDOCS: a newer posted version replaces an unsigned one; a signed one stays beside it */
   let sreqs = []; try { sreqs = arr(await signReqsList(data)).filter(function(q){ return s(q.pid) === pid; }); } catch (e) { sreqs = []; }   /* patch PORTALFIX3 */
@@ -1224,7 +1232,7 @@ async function buildView(data, p, opts){
     const g = gdocInfo(e.gdocUrl);
     /* patch ESTPDF: the copy the customer was SENT (the newest version) — not the first file that happens to carry the estimate's id */
     const epds = arr(data.projectDocs).filter(function(d){ return s(d.estimateId) === s(e.id) && pidOf(d) === pid && d.deleted !== true && !notPaper(d) && (refPath(d.ref) || httpsUrl(d.url)); });
-    const pdf = chooseEstPdf(e, epds.filter(function(d){ return d.source !== 'portal-signature'; })) || epds[0];   /* patch CUSTPORTAL: the one chosen PDF */
+    const pdf = chooseEstPdf(e, epds.filter(function(d){ return d.source !== 'portal-signature'; })) || epds.filter(function(d){ return s(d.source) === 'portal-signature' || notDraftPdf(e, d); })[0];   /* patch CUSTPORTAL: the one chosen PDF */
     const total = num(e.totalCharge || e.quoteTotal || e.total || e.contract);
     addDoc({ kind: 'proposal', estId: clip(e.id, 90), title: clip(e.name || 'Your proposal', 90), date: ymd(e.sentDate || e.date || e.updatedAt),   /* patch ESTPDF2: estId — the portal shows this estimate once (its card) */
       total: total > 0 ? money(total) : null,
@@ -1442,7 +1450,9 @@ async function claimHelpAction(body, who){
 /* patch ESTKEEP: a staff file that carries an estimate's id (the material list, a sub's paper) is never that estimate's proposal */
 function notPaper(d){ return d.internal === true || d.materialList === true || !!s(d.scopeDoc) || !!s(d.subId) || d.subOnly === true; }
 function estPdfsOf(data, e, pid){ return arr(data.projectDocs).filter(function(d){ return s(d.estimateId) === s(e.id) && pidOf(d) === pid && d.deleted !== true && !notPaper(d) && d.source !== 'portal-signature' && refPath(d.ref) && /\.pdf$/i.test(s(d.ref)); }); }
+function notDraftPdf(e, d){ return d.sentPdf === true || d.portalShare === true || !!(e.sentPdf && s(e.sentPdf.ref) && s(e.sentPdf.ref) === s(d.ref)) || !DRAFT_WORD.test(paperWords(d)); }
 function chooseEstPdf(e, epds){
+  epds = epds.filter(function(d){ return notDraftPdf(e, d); });   /* patch OFFERDRAFT: never a file called a draft */
   const cur = e.sentPdf && s(e.sentPdf.ref) ? s(e.sentPdf.ref) : '';
   const hit = cur && epds.find(function(d){ return s(d.ref) === cur; }); if (hit) return hit;
   const sent = epds.filter(function(d){ return d.sentPdf === true && !d.supersededBy; }).sort(function(a, b){ return (+b.version || 0) - (+a.version || 0); })[0]; if (sent) return sent;
@@ -1621,6 +1631,46 @@ function insDocShown(d, pid, shownEst){
   if (/companycam/i.test(s(d.cat) + s(d.source))) return false;
   if (insGroupOf(d) || VP().visitReport(d)) return true;   /* patch VISITPORTAL */
   return docShown(d, pid, shownEst);
+}
+/* patch INSDRAFT (owner 12/24: "all estimates from adjuster and final ones from us show in the insurance customer portal"): on an insurance job
+   an estimate, scope, proposal or supplement somebody only put in the job's files is not the customer's yet, whatever its name says. It waits
+   for the PM on ✅ Approvals like any other paper (gateAllows) until it is approved there or switched on. Never held: a signed one, the PDF
+   exactly as it was sent, one that belongs to an estimate the customer already has, and one the system itself stored as the adjuster's. */
+const INS_KNOWN = new WeakSet();   /* jobs that are insurance only by their claim (gc_claims) */
+function insJobOf(data, p){ const y = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, s(p.id))); if (y) INS_KNOWN.add(p); return y; }
+const INS_EST_PAPER = /estimate|scope|proposal|quote|supplement|xactimate/i;
+/* patch OFFERDRAFT (owner 12/24: "no drafts should show to customers anywhere"): the same on every job for what a customer takes for an offer or a bill */
+const OFFER_PAPER = /estimate|proposal|quot(e|ation)|contract|change.?order|\binvoice|receipt/i, OFFER_NOT = /work.?auth|authorization|completion|warrant|\blien|waiver|inspection|sign.?off|closeout|letter|endorsement/i;
+const OFFER_FROM = '2026-12-24';   /* the day of the rule */
+/* called a draft. "rough", "preliminary" and "projected" are building words too ("Rough-in plumbing invoice"): they count only right next to the paper's own word */
+const DRAFT_SURE = /\b(draft|working copy|not final|(not|un)[ -]?(signed|approved|sent))\b/i, DW = '(?:rough|preliminary|projected)', DP = '(?:estimate|proposal|quote|quotation|invoice|contract|change ?order|scope|supplement|budget|pricing|prices?|numbers?)', DEND = '(?=\\s*(?:$|[|,;()]|\\.\\w{2,5}\\b|-(?!\\s*ins?\\b)|' + DP + '\\b|' + DW + '\\b))';
+const DRAFT_NEXT = new RegExp('\\b' + DW + '[ -]+(?:' + DW + '|' + DP + ')\\b|\\b(?:' + DP + '|v?\\d+)[ -]+' + DW + '\\b' + DEND, 'i');
+const DRAFT_WORD = { test: function(t){ return DRAFT_SURE.test(t) || DRAFT_NEXT.test(t); } };
+function paperWords(d){ return [d.cat, d.name, d.kind, d.insKind, d.title].filter(function(v){ return typeof v === 'string'; }).join(' | ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' '); }
+function paperDone(d, t){   /* sent, signed or switched on by a person (approved is the gate's own answer) */
+  if (d.portalShare === true || d.sentPdf === true || s(d.source) === 'estimate-sent' || VP().visitReport(d)) return true;
+  if (low(d.portalGroup || d.insKind) === 'carrier' || low(d.side) === 'carrier' || BB_KIND_GROUP[low(d.kind)] === 'carrier') return true;   /* stored as the adjuster's when it came in: not ours */
+  if (d.customerSigned === true || s(d.signedAt) || s(d.signedBy) || d.signedCopy === true || s(d.bsSigned) === 'signed') return true;   /* the customer signed it, or the CRM read it as signed */
+  if (/\b(not|un|to be|needs? to be|waiting to be|for)[ -]?(signed|executed|signature)\b/i.test(t)) return false;
+  if (/\bdraft\b/i.test(t)) return false;   /* "Contract signed DRAFT": only the real signature above counts */
+  let r = 0; try { r = PSEC().signRank(d); } catch (e) {} return r > 0 || /\b(signed|executed)\b/i.test(t);
+}
+function offerOpen(p, d){
+  if (!d) return false; if (insEstOpen(p, d)) return true;
+  const t = paperWords(d); if (!OFFER_PAPER.test(t) || paperDone(d, t)) return false;
+  if (s(d.uploadedAt || d.savedAt || d.uploaded).slice(0, 10) < OFFER_FROM && !DRAFT_WORD.test(t)) return false;   /* the customer may have used it already: only one that is called a draft goes; the rest is on the office's Keep / Hide list */
+  if (/\blien|waiver/i.test(t)) return false;
+  return !OFFER_NOT.test(t) || /estimate|proposal|quot(e|ation)|\binvoice|change.?order|contract letter/i.test(t);   /* "Invoice final inspection" is still an invoice; "Welcome letter with contract terms" is a letter */
+}
+/* a status that says yes: "sent", "approved", "signed" … — never "not signed", "unsigned", "needs-sign", "waiting for approval" */
+function yesStatus(st, re){ st = low(st); if (re.test(st) && require('./_lib/portalpapers.js').saidYes(st)) return true;   /* "Signed, deposit pending" */ return re.test(st) && !/\b(not|un|needs?|to be|waiting|awaiting|pending|for)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept|final|execut)|\bapproval\b|pending|declin|disapprov|reject|draft|void/.test(st); }
+function coShown(r, extra){ return r.deleted !== true && yesStatus(r.status, extra || /approv|sign|accept/); }
+function insEstOpen(p, d){
+  if (!p || !d || !(isInsJob(p) || INS_KNOWN.has(p))) return false;
+  const g = insGroupOf(d), t = paperWords(d);
+  if (!INS_EST_PAPER.test(t) && g !== 'grayco' && g !== 'supplement') return false;
+  if (g === 'auth' || g === 'coc') return false;   /* the work authorization, the contract, the certificate */
+  return !paperDone(d, t);
 }
 /* each paper in view.docs gets its group (the customer page shows them under these headings) */
 function insTagDocs(docs, pdocs, signed){
@@ -2267,7 +2317,7 @@ const LINK_PH = '{{PORTAL_LINK}}';
 const AQ_RANK = { waiting: 0, scheduled: 1, sending: 1, approved: 2, rejected: 3, sent: 4 };   /* patch CUSTQUIET: scheduled (approved, waits for 7 AM) */
 const MONEY_KIND = /final|invoice|lien|waiver|contract|thank_you|pay_app/;   /* patch AP2: 'invoice' = the invoice PDF e-mail */   /* PM, then an admin (owner: the thank-you e-mail too) */
 const AUTO_OK = { signed_copy: 1, receipt: 1 };   /* the exceptions: these still go out by themselves */
-/* patch PORTALREVIEW (owner 12/13, Review 4 decision 2: "automatic"): from the go-live (Jan 1, when data-entry mode ends) the new-job
+/* patch PORTALREVIEW (owner 12/13, Review 4 decision 2: "automatic"): from the go-live (January 4, when data-entry mode ends) the new-job
    portal link e-mail goes by itself — no approval card each time (also in January). Before the go-live it never goes (sendLink). Quiet
    hours still hold it for 7 AM (custquiet through pause.js), STOP / consent / the job's switches still apply. */
 function inviteAutoLive(){ try { return require('./_lib/golive.js').live(); } catch (e) { return false; } }
@@ -2555,17 +2605,17 @@ async function aqSend(item, now){
   if (isFinite(exp) && Date.parse(s(now) || new Date().toISOString()) >= exp) return { ok: false, expired: true, error: 'Expired — ' + (s(item.meta.expireWhy) || 'its time passed') + '. Not sent (never sent late).' };
   /* a send a person approved (or the Feb auto-approve) is never turned into a January card again */
   const go = function(){ return GL().approvedSend(function(){ return aqSend1(item, now); }); };
-  /* patch WELCOMEAPPR (owner 12/15): an approved "Welcome to GrayCo" / portal-invite card made before Jan 1 → exactly its own send passes
+  /* patch WELCOMEAPPR (owner 12/15): an approved "Welcome to GrayCo" / portal-invite card made before January 4 → exactly its own send passes
      data-entry mode (pause.js welcomeApprPass checks the date and WELCOME_APPR_OFF); quiet hours, STOP and 🔕 still apply */
   if (item && item.meta && item.meta.welcomeAppr === true) return CQ().run(CQ().tag() || 'customer', go, { welcomeAppr: s(item.id) });
   return go();
 }
 /* patch WELCOMEAPPR item 4 (owner 12/15): while ⏸ data-entry mode is on, an approved card whose customer e-mail / text pause.js skipped is
-   NOT "sent": it is kept as status 'scheduled' + pauseHeld ("✅ Approved — held until Jan 1 (data-entry mode)") and goes out by itself when
+   NOT "sent": it is kept as status 'scheduled' + pauseHeld ("✅ Approved — held until January 4 (data-entry mode)") and goes out by itself when
    the pause ends (releaseScheduled: the cust-release run, so 7 PM–7 AM still waits for 7 AM) — unless it is out of date by then
    (its deadline / appointment time passed → "expired, not sent"). A card that also posted in the portal is not held (the post is done;
    its e-mail / text part is not sent later). Only kinds are recorded, never an address or a phone number. */
-const PAUSE_HELD_SAY = '✅ Approved — held until Jan 1 (data-entry mode)';
+const PAUSE_HELD_SAY = '✅ Approved — held until January 4 (data-entry mode)';
 async function aqSendHold(item, now){
   let P = null; try { P = require('./_lib/pause.js'); } catch (e) { P = null; }
   if (!P || typeof P.trackSkips !== 'function') return aqSend(item, now);
@@ -2579,7 +2629,7 @@ async function aqSendHold(item, now){
 }
 function pauseHoldOn(x, me, at, seen){
   if (seen && (me || !x.seen)) x.seen = seen;   /* HELDCHECK: what was approved */
-  let ends = ''; try { ends = new Date(require('./_lib/pause.js').ENDS_AT).toISOString(); } catch (e) { ends = '2027-01-01T06:00:00.000Z'; }
+  let ends = ''; try { ends = new Date(require('./_lib/pause.js').ENDS_AT).toISOString(); } catch (e) { ends = '2027-01-04T15:00:00.000Z'; }
   x.status = 'scheduled'; x.pauseHeld = true; x.releaseAt = ends; x.heldSay = PAUSE_HELD_SAY;
   x.scheduledAt = x.scheduledAt && x.pauseHeld0 ? x.scheduledAt : at; x.pauseHeld0 = true;
   x.scheduledBy = s(me && me.by) || s(x.scheduledBy) || 'GrayCo'; if (me) x.scheduledMe = me;
@@ -2833,7 +2883,7 @@ function apprDecidedInfo(x){
 }
 function apprAlreadySay(d){
   if (!d) return '';
-  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)' : (d.cust ? 'approved (goes out from 9:00 AM)' : 'approved (goes out at 7:00 AM)')) : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
+  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.pauseHeld ? 'approved — held until January 4 (data-entry mode)' : (d.cust ? 'approved (goes out from 9:00 AM)' : 'approved (goes out at 7:00 AM)')) : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
   return 'Already handled' + (d.by ? ' by ' + d.by + (d.role && d.role !== 'auto' ? ' (' + d.role + ')' : '') : '') + (d.at ? ' at ' + nsWhen(d.at) : '') + ' — ' + what + '.';
 }
 /* the escalation's copies of decided items: the office To-Do done, the notices marked closed (one write each, only when something is open) */
@@ -3284,7 +3334,7 @@ async function approvalAction(body, who){
   const officePm = !admin && !office && !isPm && it0.step === 'pm' && !pmOwns && await isOffice(who);
   /* patch WELCOMEAPPR (owner 12/15: "as approvals to admin until January 1"; owner answer 12/15: the office may approve them too): the
      until-Jan-1 welcome / portal-invite card is decided by an admin or the office (by role) — never a PM, an APM or a superintendent */
-  if (it0.meta && it0.meta.welcomeAppr === true && !admin && !office && /^(approve|reject|record|edit)$/.test(op)) return { status: 403, out: { ok: false, adminOnly: true, error: 'Until Jan 1 an admin or the office approves the welcome / portal invite.' } };
+  if (it0.meta && it0.meta.welcomeAppr === true && !admin && !office && /^(approve|reject|record|edit)$/.test(op)) return { status: 403, out: { ok: false, adminOnly: true, error: 'Until January 4 an admin or the office approves the welcome / portal invite.' } };
   if (!admin && !office && !(it0.step === 'pm' && (isPm || officePm))) return { status: 403, out: { ok: false, error: it0.step === 'admin' ? 'This one needs Owner 1 or Owner 2 now (the office can take it after 24 hours).' : 'Only the job\'s PM (' + (it0.pm || 'none') + '), the office or an admin can approve this.' } };
   const now = new Date().toISOString(), me = { by: myName || who.email, email: low(who.email), role: admin ? 'admin' : mmOk ? 'marketing' : ((office || officePm) ? 'office' : (isApmStep ? (chainRole && chainRole !== 'pm' ? chainRole : 'apm') : 'pm')), at: now };
   if (/^(phone|tablet|computer)$/.test(low(body.device))) me.device = low(body.device);   /* AWAY: which device approved (the approval audit) */
@@ -3495,7 +3545,7 @@ async function freshInvoiceCard(item){
   if (rr && rr.route !== 'none') { try { CR().shapeItem(o, rr, CR().words('invoice', { job: s(ij.p.name), number: s(f.meta.invoiceNumber), amount: f.meta.balance }), textHtml); } catch (e) {} }
   return { title: o.title, subject: o.subject, html: o.html, text: o.text, to: o.to, channel: o.channel, meta: o.meta, toMore: o.toMore, cc: o.cc, apAuto: o.apAuto };
 }
-/* January 1 (owner: never a mass send): what was approved more than 7 days ago does not go by itself — it comes back as one list, one To-Do */
+/* January 4 (owner: never a mass send): what was approved more than 7 days ago does not go by itself — it comes back as one list, one To-Do */
 async function heldTooOld(due, nowMs){
   const data = await crmData(true), old = due.filter(function(x){ return cqCust(x) && HC().tooOld(x, nowMs) && !pauseStale(x, nowMs); }), ask = [];
   for (const x of old) { const v = await HC().check(x, nowMs, data); if (!v.drop && !v.later && !v.again) ask.push(s(x.id)); }
@@ -3503,12 +3553,12 @@ async function heldTooOld(due, nowMs){
   const at = new Date(nowMs).toISOString(), hit = [];
   const r = await kvListUpdate(AQ_KEY, function(l){ hit.length = 0;
     l.forEach(function(x){ if (!x || ask.indexOf(s(x.id)) < 0 || x.status !== 'scheduled') return; const a = HC().tooOld(x, nowMs); if (!a) return;
-      const say = 'Approved on ' + HC().dayL(a) + ' and held until January 1. Still send this?'; heldBack(x, say, at); x.stillSend = { at: at, approvedAt: new Date(a).toISOString() }; x.escalated = { at: at, why: 'Approved more than 7 days ago' }; x.updatedAt = at; hit.push(x);
+      const say = 'Approved on ' + HC().dayL(a) + ' and held until January 4. Still send this?'; heldBack(x, say, at); x.stillSend = { at: at, approvedAt: new Date(a).toISOString() }; x.escalated = { at: at, why: 'Approved more than 7 days ago' }; x.updatedAt = at; hit.push(x);
       x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: say }]).slice(-30); });
     return hit.length ? { list: l, check: function(l2){ return hit.every(function(h){ return l2.some(function(z){ return z && s(z.id) === s(h.id) && z.updatedAt === at; }); }); } } : null; });
   if (!r || !r.ok) return ask;
   if (hit.length) { let d = {}; try { d = await crmData(false); } catch (e) {} const who = officeEmails(d).concat(adminEmails(d)).filter(function(e, i, l){ return l.indexOf(e) === i; });
-    await officeTodo('held_still_' + at.slice(0, 10), 'Still send these? ' + hit.length + ' message' + (hit.length === 1 ? '' : 's') + ' approved in December', 'They were held until January 1 and are more than 7 days old, so nothing went out. Open Approvals: send or don’t send each one. ' + hit.slice(0, 12).map(function(x){ return '• ' + clip(s(x.title) || s(x.subject), 90); }).join(' '), { kind: 'appr', link: '#approvals', assignees: who }); }
+    await officeTodo('held_still_' + at.slice(0, 10), 'Still send these? ' + hit.length + ' message' + (hit.length === 1 ? '' : 's') + ' approved in December', 'They were held until January 4 and are more than 7 days old, so nothing went out. Open Approvals: send or don’t send each one. ' + hit.slice(0, 12).map(function(x){ return '• ' + clip(s(x.title) || s(x.subject), 90); }).join(' '), { kind: 'appr', link: '#approvals', assignees: who }); }
   return ask;
 }
 async function releaseScheduled(opts){
@@ -3517,7 +3567,7 @@ async function releaseScheduled(opts){
   if (CQ().postQuiet(nowMs) && !opts.force) return { ok: true, quiet: true, sent: 0 };
   const cur = await kvListRead(AQ_KEY);
   if (!cur) return { ok: false, error: 'Could not read the approvals list.' };
-  /* patch WELCOMEAPPR item 4: a card held for data-entry mode goes once the pause is over (Jan 1, or ▶ Resume sending earlier) */
+  /* patch WELCOMEAPPR item 4: a card held for data-entry mode goes once the pause is over (January 4, or ▶ Resume sending earlier) */
   let paused = true;
   if (cur.list.some(function(x){ return x && x.status === 'scheduled' && x.pauseHeld === true; })) { try { paused = !!(await require('./_lib/pause.js').isPaused({ fresh: true })); } catch (e) { paused = true; } }
   const due = cur.list.filter(function(x){ return x && x.status === 'scheduled' && (x.pauseHeld === true ? !paused : Date.parse(x.releaseAt || 0) <= nowMs); })
@@ -4010,7 +4060,7 @@ async function sendLink(pid, event, who){
   const wa = (function(){ try { return require('./_lib/golive.js').welcomeApprOn(); } catch (e) { return false; } })();
   /* patch AUTOPANEL: the new-job portal link e-mail is an ⚡ Automations switch (default OFF) */
   if (!wa && !(await require('./_lib/automations.js').isOn('portal_invite_email'))) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail is switched off in ⚡ Automations' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));
-  if (!wa && !inviteAutoLive()) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail waits for the go-live (data-entry mode ends Jan 1)' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));   /* patch PORTALREVIEW: OFF until data-entry mode ends, whatever the switch says */
+  if (!wa && !inviteAutoLive()) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail waits for the go-live (data-entry mode ends January 4)' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));   /* patch PORTALREVIEW: OFF until data-entry mode ends, whatever the switch says */
   const now = Date.now();
   const data = await crmData(true);
   const p = findProject(data, pid);
@@ -4051,8 +4101,8 @@ async function sendLink(pid, event, who){
     if (apprL) {
       const q = await queueApproval(Object.assign({ id: 'appr_link_' + pid, kind: 'portal_link', pid: pid, jobName: p.name, pm: pmOf(data, p), to: to,
         subject: 'Your GrayCo project page — ' + (view.job.name || 'your job'), html: linkMailHtml(view, LINK_PH, starterFirst(data, p)), attachments: [], meta: {} },
-        wa ? { title: '🏠 Customer portal invite (until Jan 1 — an admin or the office approves) — ' + s(view.job.name || p.name), steps: ['admin'], officeOk: true,
-          meta: { welcomeAppr: true, note: 'Owner 12/15: until Jan 1 the new-job portal invite waits for an admin or the office. Approve & send sends it even while data-entry mode is on (outside 9 AM–5 PM it waits for 9 AM). Don\'t send keeps it archived here.' } } : {}));   /* patch WELCOMEAPPR */
+        wa ? { title: '🏠 Customer portal invite (until January 4 — an admin or the office approves) — ' + s(view.job.name || p.name), steps: ['admin'], officeOk: true,
+          meta: { welcomeAppr: true, note: 'Until January 4 the new-job portal invite waits for an admin or the office. Approve & send sends it even while data-entry mode is on (outside 9 AM–5 PM it waits for 9 AM). Don\'t send keeps it archived here.' } } : {}));   /* patch WELCOMEAPPR */
       return { ok: true, todo: true, approval: true, queued: !!q };
     }
     await officeTodo('portal_link_' + pid, (apprL ? 'Approve & send portal link to ' : 'Send portal link to ') + name,
@@ -4098,7 +4148,7 @@ function noticeItems(data, p){
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
   ests.forEach(function(e){ if (e.noNotice === true) return;   /* patch GDOCS: brought in from Google Docs — no e-mail unless the admin turned it on */
     out.push({ key: 'est:' + s(e.id), title: s(e.name) || 'Your proposal', kind: 'proposal', at: ymd(e.sentDate || e.finalizedDate || e.date || e.updatedAt) }); });
-  const insJ = isInsJob(p);   /* patch INSP */
+  const insJ = insJobOf(data, p);   /* patch INSP */
   arr(data.projectDocs).filter(function(d){ return (insJ ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst)) && gateAllows(null, p, gateKeyOf('d', d), d); }).forEach(function(d){   /* patch PORTALGATE */
     if (d.estimateId && shownEst[s(d.estimateId)]) return;               /* the estimate already counts */
     if (d.noNotice === true) return;                                       /* patch GDOCS */
@@ -4110,7 +4160,7 @@ function noticeItems(data, p){
   });
   arr(p.portalLinks).forEach(function(l){ if (l.hidden !== true && httpsUrl(l.url) && gateAllows(null, p, gateKeyOf('l', l), l)) out.push({ key: 'link:' + s(l.id), title: s(l.title) || 'Document', kind: 'doc', at: ymd(l.at) }); });
   if (gdocInfo(p.gdocUrl) && gateAllows(null, p, gateKeyOf('g', null, p), p)) out.push({ key: 'pgdoc:' + s(p.gdocUrl).slice(-40), title: 'Your proposal', kind: 'proposal', at: ymd(p.updatedAt) });
-  listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && /approv|sign|accept/.test(low(r.status)) && r.deleted !== true; })
+  listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && coShown(r); })
     .forEach(function(c){ out.push({ key: 'co:' + s(c.id), title: 'Change order — ' + clip(c.desc || c.title || '', 60), kind: 'co', at: ymd(c.approvedDate || c.date || c.savedAt) }); });
   if (insJ) { const w = insWords(data, p); out.forEach(function(x){ x.title = scrub({ t: s(x.title) }, w).t; }); }   /* patch INSP */
   return out.filter(function(x){ return x.key.length > 4; });
@@ -4877,7 +4927,7 @@ async function payAppsView(data, p){
   /* ONE change order list (owner 12/11): the CRM job's approved change orders + the GC link's, each once — matched by the GC link
      CO's id (the CRM CO's gcpCoId, the link CO's importedAs) or by its number; the total counts every approved / signed one once */
   const pid = s(p.id), out = [];
-  listOf(data, ['cos', 'changeOrders']).filter(function(r){ return r && pidOf(r) === pid && r.deleted !== true && /approv|sign|accept|execut/.test(low(r.status)); }).forEach(function(c){
+  listOf(data, ['cos', 'changeOrders']).filter(function(r){ return r && pidOf(r) === pid && coShown(r, /approv|sign|accept|execut/); }).forEach(function(c){
     out.push({ id: s(c.id), gcpId: s(c.gcpCoId), number: s(c.coNum || c.number).replace(/^#/, ''), title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120),
       amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt), status: 'approved', counted: true });
   });
@@ -4893,7 +4943,7 @@ async function payAppsView(data, p){
 }
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
-exports._core = { invOfProject: invOfProject, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
+exports._core = { invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
   verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
   newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprTodo: apprTodo, aqOutcome: aqOutcome, mktTodoSweep: mktTodoSweep, isMktTodo: isMktTodo, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
