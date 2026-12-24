@@ -16,6 +16,8 @@ R = [
  ("  return ROLE_NAMES.pm;\n}\nfunction sigOf(m){", "  try { var gp = W.GC && W.GC.position && W.GC.position(); if (gp && gp.title && /(pm|roofing_manager)$/.test(s(gp.id))) return s(gp.title); } catch (e) {}   /* patch NEWPERSON3: the position that was picked */\n  return 'Project Manager';\n}\nfunction sigOf(m){"),
  ("(phone ? 'top:calc(3px + env(safe-area-inset-top,0px));right:62px'", "(phone ? 'top:calc(58px + env(safe-area-inset-top,0px));left:14px'"),
  ("stc.textContent = 'html._fieldmode:not(", "stc.textContent = 'html._fieldmode:has(#_gcHelpWelcome[data-gc-welcome-folded]) #_gcJobPick.gc-fh>.fh-top{padding-bottom:42px!important}html._fieldmode:has(#_gcHelpWelcome[data-gc-welcome-folded]) #_gcJobPick.gc-fh>.fh-top>#gc-rpb-q{bottom:44px!important}html._fieldmode:not("),   # NEWPERSON3: a row of its own
+ ("+ '<div class=\"gpt-row\"><div><label class=\"f\">Start date</label>", "+ '<div class=\"gpt-row\" style=\"align-items:flex-start\"><div><label class=\"f\">Start date</label>"),
+ ("+ '> Can estimate <span class=\"n\" style=\"margin:0\">", "+ '> <span style=\"flex:none\">Can estimate</span> <span class=\"n\" style=\"margin:0\">"),
 ]
 t = open(P, encoding='utf-8', newline='').read(); n = 0
 for a, b in R:
