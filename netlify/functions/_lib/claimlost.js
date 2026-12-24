@@ -18,11 +18,13 @@ async function list(o){
   const L = arr(log).filter(x => x && x.id && arr(x.to).some(t => CLAIMS.test(s(t)))), have = {}, meta = {};
   if (!Array.isArray(inbox) && inbox != null) throw new Error('the list could not be read');
   const k = (from, sub, at) => low(from) + '|' + low(sub).replace(/\s+/g, ' ') + '|' + s(at).slice(0, 10);
-  arr(inbox).forEach(x => { have[s(x.id).replace(/^IN-/, '')] = 1; meta[k((x.from || {}).email, x.subject, x.at)] = 1; if (x.date) try { meta[k((x.from || {}).email, x.subject, new Date(x.date).toISOString())] = 1; } catch (e) {} });
+  const ids = {}; L.forEach(x => { ids[s(x.id)] = 1; });
+  /* by its id; only an e-mail whose id is not in the log (forwarded by hand, a crm@ card) is met by sender, subject and day, and it hides ONE line, not every line like it */
+  arr(inbox).forEach(x => { const id = s(x.id).replace(/^IN-/, ''); have[id] = 1; if (ids[id]) return; let d = s(x.at); try { if (x.date) d = new Date(x.date).toISOString(); } catch (e) {} const m = k((x.from || {}).email, x.subject, d); meta[m] = (meta[m] || 0) + 1; });
   arr(claims).forEach(c => arr(c && c.notes).forEach(n => { const m = /^N-IN-(.+)$/.exec(s(n && n.id)); if (m) have[m[1]] = 1; }));
   arr(await read(o, 'gc_lead_inbox')).forEach(x => { arr(x && x.emailIds).concat(x && x.claimInboxId ? [s(x.claimInboxId).replace(/^IN-/, '')] : []).forEach(i => { have[s(i)] = 1; }); });
   try { (await CM.log(400)).rows.forEach(r => { if (r.id && !(r.open && !r.itemId)) have[r.id] = 1; }); } catch (e) { throw new Error('the receipts could not be read'); }   /* read before, a copy, our own, not for claims@ */
-  const rows = L.filter(x => !have[s(x.id)] && !meta[k(x.from, x.subject, x.at)] && !OURS.test(s(x.from)) && !AUTO.test(s(x.subject)));
+  const spare = x => { const m = k(x.from, x.subject, x.at); return meta[m] > 0 ? !!meta[m]-- : false; }, rows = L.filter(x => !have[s(x.id)] && !spare(x) && !OURS.test(s(x.from)) && !AUTO.test(s(x.subject)));
   return { ok: true, checked: L.length, since: L.length ? L.map(x => s(x.at)).sort()[0] : '', rows: rows.sort((a, b) => s(a.at) < s(b.at) ? 1 : -1).slice(0, 500).map(x => ({ id: s(x.id), at: s(x.at), from: s(x.from), subject: s(x.subject), why: /guard|quarantine|held/i.test(s(x.what)) ? 'Held by the mail guard then' : 'Never reached the claims mail list' })) };
 }
 /* one e-mail of that list, brought in like a new one. o also has run(evt) (claim-inbox processEvent or its background half) and get(id) (ask the mail service) */
