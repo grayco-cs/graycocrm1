@@ -77565,7 +77565,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     if(!iv || iv.type!=='client') return iv;
     var needClient = !(iv.client||iv.customer);
     var needPO = !(iv.po||iv.autoPO);
-    var needDates = !(iv.sentDate) || !(iv.due);
+    var needDates = (!(iv.sentDate) || !(iv.due)) && !iv.coWait && !/^draft$/i.test(String(iv.status||'').trim());   /* patch DRAFTDATE: not sent yet = no sent date, no due date */
     if(!needClient && !needPO && !needDates) return iv;
     var p = iv.pid ? byId[iv.pid] : null;
     if(!p && !needDates) return iv;
@@ -77574,7 +77574,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     if(needClient && (p.client||p.customer)){ out.client=p.client||p.customer; out.customer=out.client; ch=true; }
     if(needPO && (p.autoPO||p.po)){ out.po=p.autoPO||p.po; out.autoPO=out.po; ch=true; }
     if(!out.project && p.name){ out.project=p.name; }
-    var _base=out.sentDate||out.date||out.recvDate;
+    var _base=needDates?(out.sentDate||out.date||out.recvDate):'';
     if(!out.sentDate && _base){ out.sentDate=_base; ch=true; }
     if(!out.due && _base){ try{ var _d=new Date(_base); _d.setDate(_d.getDate()+30); out.due=_d.toISOString().slice(0,10); ch=true; }catch(e){} }
     return ch ? out : iv;
