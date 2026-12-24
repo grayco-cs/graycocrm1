@@ -24,7 +24,7 @@ globalThis.fetch = async (u, o) => { u = String(u); o = o || {};
 inject('missed-call.js', { _test: { ready: () => true, stateGet: async () => ST, stateCas: async f => { if (!DBOK) throw new Error('database down'); f(ST); return { ok: true }; }, sendSms: async (to, text, from, media) => { SMS.push({ to, text, media }); return SMSOK ? { ok: true } : { ok: false, status: 400 }; } } });
 inject('bid-inbox.js', { _lib: { kvGet: async () => null, kvCas: async () => ({}) }, _test: { staffAuth: async () => WHO } });
 const core = { kvRead: async ks => { const o = {}; ks.forEach(k => { o[k] = JSON.parse(JSON.stringify(KV[k] || [])); }); return o; }, kvListUpdate: async (k, f) => { const r = f((KV[k] || []).slice()); if (r && r.list) KV[k] = r.list; return { ok: true }; }, kvGet: async () => null };
-inject('portal.js', { _core: core });
+inject('portal.js', { _core: Object.assign(core, { isInsJob: () => false }) });
 const P = require(path.join(FN, '_lib/pause.js')); P.isPaused = async () => PAUSED;
 require(path.join(FN, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 const X = require(path.join(FN, 'texts.js')); X._now = () => Date.parse('2026-12-23T16:00:00Z');
