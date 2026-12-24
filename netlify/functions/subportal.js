@@ -4970,7 +4970,7 @@ async function spHandler(event) {
     }
     if (action === 'signup-resend') {   /* SIGNUPVERIFY: "Resend link" (the same answer whether or not the address is waiting) */
       if (limited(ipOf(event), 8)) return J(429, { error: 'Please wait a minute before asking for another e-mail.' });
-      return J(200, await svResend(body.email, { text: true }));   /* patch LATECODE: + a fresh text code to the cell on the sign-up */
+      return J(200, await require('./_lib/evenpace.js').even(function(){ return svResend(body.email, { text: true }); }));   /* patch EVENTIME */   /* patch LATECODE: + a fresh text code to the cell on the sign-up */
     }
     if (action === 'team-confirm') {   /* patch PORTALTEAM (security): the domain sign-up's e-mail confirm → access */
       if (limited(ipOf(event), 20)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
@@ -4985,7 +4985,7 @@ async function spHandler(event) {
     }
     if (action === 'reset-password') {   /* patch RESETMAIL */
       if (limited(ipOf(event), 20)) return J(429, { error: 'Please wait a minute before asking for another e-mail.' });
-      return J(200, await resetPassword(body));
+      return J(200, await require('./_lib/evenpace.js').even(function(){ return resetPassword(body); }));   /* patch EVENTIME */
     }
     if (action === 'reacct-request' || action === 'reacct-status') {   /* patch SUBREACCT: "Request a new account" (an owner approves) and its answer */
       if (limited(ipOf(event), action === 'reacct-request' ? 8 : 60)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });

@@ -2,6 +2,7 @@
 // never went out (the "3 automatic messages a day" count) while the page said it was sent. The real sign-in and the real send guard, made-up people.
 import { HITS, say, ok, R, tick, T, MAIL, TEXT, tk, world, acc, view, pw, kv } from './portalsec_world.mjs';
 import path from 'path'; import { createRequire } from 'module'; const require = createRequire(import.meta.url), MG = require(path.resolve(process.argv[2] || '.') + '/netlify/functions/_lib/mailguard.js');
+require(path.resolve(process.argv[2] || '.') + '/netlify/functions/_lib/evenpace.js').cfg.on = false;   /* the even answer time has its own test (EVENTIME) */
 HITS.on = true; const H = 3600e3, auto = (to, n) => MG.outGuard('email', { body: JSON.stringify({ to: [to], subject: 'Reminder ' + n, html: 'x' }) }, { auto: { kind: 'test_reminder' } });
 try {
   world(); for (let i = 0; i < 6; i++) { await (i % 2 ? pw('pat@example.com', 'pat') : acc({ action: 'signin-start', who: 'pat@example.com' })); tick(H / 2); }
@@ -15,11 +16,14 @@ try {
   // the 11th ask of a day: the page is told "no more today", in the same words for a real customer and for a stranger; the office gets one To-Do
   const todos = () => JSON.stringify(T).split('has used up the portal codes').length - 1, eleven = async f => { let last = null, tenth = null; for (let i = 0; i < 14; i++) { if (i === 10) tenth = last; last = await f(); tick(H / 3); } return { tenth: tenth.d, last: last.d }; };
   const ways = [['first word', () => pw('pat@example.com', 'pat'), () => pw('nobody@example.com', 'pat')], ['forgot password', () => acc({ action: 'signin-start', who: 'pat@example.com' }), () => acc({ action: 'signin-start', who: 'nobody@example.com' })]];
-  for (const [n, real, none] of ways) { world(); const a1 = await eleven(real), sent = MAIL.length, td = todos(); world(); const b1 = await eleven(none);
+  for (const [n, real, none] of ways) { world(); const a1 = await eleven(real), sent = MAIL.length; await new Promise(r => setTimeout(r, 400)); const td = todos(); world(); const b1 = await eleven(none); await new Promise(r => setTimeout(r, 400));   /* the To-Do is written a moment after the answer */
     ok('5 ' + n + ': 10 codes, then "no more today", never "sent"', sent === 10 && !a1.tenth.noMore && a1.last.noMore === true && a1.last.sent === false && /No more codes can be sent (to a customer )?today/.test(a1.last.error) && /901-585-0944/.test(a1.last.error), [sent, a1]);
     ok('6 ' + n + ': a stranger gets exactly the same answers and nothing is sent', JSON.stringify(a1) === JSON.stringify(b1) && !MAIL.some(m => /code/i.test(m.subject || '')), [a1.last, b1.last, MAIL.length]);
     ok('7 ' + n + ': one To-Do for the office, none for a stranger', td > 0 && todos() === 0, [td, todos()]); }
   world(); await eleven(ways[0][1]); ok('8 the link still opens when the codes are used up', (await view('P1', '', tk('L0'))).d.ok);
+  // someone impatient: 11 taps in 8 minutes = 5 codes (the hourly limit); that must not use up the day
+  for (const [n, real, none] of ways) { world(); const go = async f => { const w = []; for (let i = 0; i < 11; i++) { w.push(!!(await f()).d.noMore); tick(45e3); } return w.join(); }; const a1 = await go(real), n1 = MAIL.length; tick(3 * H); const l = (await real()).d, n2 = MAIL.length; world(); const b1 = await go(none);
+    ok('12 ' + n + ': 11 taps in 8 minutes → 5 codes, no "no more today"; three hours later a code comes', n1 === 5 && !/true/.test(a1) && !l.noMore && n2 === 6 && a1 === b1, [a1, b1, n1, n2, l]); }
   // a sub has no daily limit: the code still goes out at the 14th ask, and the page's words are true for him and the same as for a stranger
   { const f = 'sub@example.com'; world(); kv('subs', [{ id: 'SUBX', name: 'Sample Roofing Sub', email: f, phone: '9015550170', trade: 'Roofing' }]); T.gc_sub_link = [{ token: 'S'.repeat(43), sub_id: 'SUBX', sub_name: 'Sample Roofing Sub', revoked: false, created_at: '2026-10-02T00:00:00Z' }]; const sb = await eleven(() => acc({ action: 'signin-start', who: f })), n = MAIL.filter(m => [].concat(m.to).join() === f).length; world(); const no = await eleven(() => acc({ action: 'signin-start', who: 'nobody@example.com' }));
     ok('10 a sub: every one of the 14 codes goes out, the page says a sub\'s code is on its way', n === 14 && /Subcontractors have no daily limit/.test(sb.last.error), [n, sb.last]); ok('10 …word for word what a stranger gets', JSON.stringify(sb) === JSON.stringify(no), [sb.last, no.last]); }
