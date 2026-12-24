@@ -141,7 +141,8 @@ async function sendSms(to10, body, from, media){   /* patch SMSROUTE: from = one
       body: form.toString() });
     let held = null; try { held = require('./_lib/custquiet.js').heldOf(r); } catch (e) {}   /* patch CUSTQUIET: queued for 7 AM (customer quiet hours) */
     const cap = require('./_lib/personwall.js').capped(r); if (cap) return Object.assign({ status: r.status, why: cap.error }, cap);   /* patch PERSONWALL */
-    return held ? { ok: r.ok, status: r.status, held } : { ok: r.ok, status: r.status };
+    let kept = ''; if (!held && r.ok) { try { kept = require('./_lib/estpdf.js').kept(await r.clone().json()); } catch (e) {} }   /* patch ESTSENTSHARE: one of our own guards kept it back */
+    return held ? { ok: r.ok, status: r.status, held } : Object.assign({ ok: r.ok, status: r.status }, kept ? { kept } : {});
   } catch (e) { return { ok: false, why: 'Twilio unreachable' }; }
 }
 

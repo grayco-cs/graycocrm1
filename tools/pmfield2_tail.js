@@ -60,6 +60,8 @@ function live(x){ return x && x.deleted !== true && x._deleted !== true && x.arc
 function myJobs(){ var L = []; try { L = arr(PMF() && PMF().myJobs ? PMF().myJobs() : []); } catch (e) {} if (!L.length) try { L = arr(FLD() && FLD().jobs()); } catch (e) {} return L.filter(function(p){ return live(p) && !/(complete|closed|lost|cancel|archiv|dead|void)/i.test(s(p.status)); }); }
 function cosOf(pid){ var seen = {}; return arr(C().changeOrders).concat(arr(C().cos)).filter(function(c){ if (pidOf(c) !== pid || !live(c)) return false; var k = s(c.id) || JSON.stringify(c); if (seen[k]) return false; seen[k] = 1; return true; }); }
 var CO_DONE = /approv|signed|accept|void|declin|reject|cancel|done|complete/i;
+function noCo(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
+var usd0 = usd;
 function coWaiting(c){ return !CO_DONE.test(s(c.status)); }
 function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)); }); }
 var PLOAD = 0;
@@ -273,11 +275,13 @@ var SHEETS = {
   },
   /* 🔁 Change orders */
   co: function(p){
+    var usd = function(n){ return noCo() ? '' : usd0(n); };   /* patch COSEND: an APM sees no amounts */
     var pid = s(p.id), L = cosOf(pid).sort(function(a, b){ return s(b.date || b.createdAt) < s(a.date || a.createdAt) ? -1 : 1; }), wait = L.filter(coWaiting);
     var tot = L.filter(function(c){ return /approv|signed|accept/i.test(s(c.status)); }).reduce(function(a, c){ return a + num(c.amt != null ? c.amt : c.amount); }, 0);
-    var h = (L.length ? '<div class="gc-pj-big"><div><b>' + L.length + '</b><span>Change orders</span></div><div><b>' + wait.length + '</b><span>Waiting to sign</span></div><div><b>' + usd(tot) + '</b><span>Approved</span></div></div>' : '') +
-      (L.length ? L.map(function(c){ var st = s(c.status) || 'pending';
-        return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + (s(c.num || c.coNum || c.number) ? esc(c.num || c.coNum || c.number) + ' · ' : '') + esc(s(c.desc || c.description || c.title) || 'Change order') + '</b><div class="m">' + esc([dt(c.date || c.createdAt), s(c.by)].filter(Boolean).join(' · ')) + '</div></div><span class="gc-pj-amt">' + usd(c.amt != null ? c.amt : c.amount) + '</span></div><div style="margin-top:6px">' + chip(st, statTone(st)) + '</div>' +
+    var h = (L.length ? '<div class="gc-pj-big"><div><b>' + L.length + '</b><span>Change orders</span></div><div><b>' + wait.length + '</b><span>Waiting to sign</span></div>' + (noCo() ? '' : '<div><b>' + usd(tot) + '</b><span>Approved</span></div>') + '</div>' : '') +
+      (L.length ? L.map(function(c){ var st = s(c.status) || 'pending', ph = W._gcCoWaits && W._gcCoWaits(c);
+        return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + (s(c.num || c.coNum || c.number) ? esc(c.num || c.coNum || c.number) + ' · ' : '') + esc(s(c.desc || c.description || c.title) || 'Change order') + '</b><div class="m">' + esc([dt(c.date || c.createdAt), s(c.by)].filter(Boolean).join(' · ')) + '</div></div><span class="gc-pj-amt">' + usd(c.amt != null ? c.amt : c.amount) + '</span></div><div style="margin-top:6px">' + chip(st, statTone(st)) + (ph ? ' ' + chip('Not with the customer yet', 'o') : '') + '</div>' +
+          (ph ? '<button type="button" class="gc-pj-sm" data-pj="coproof:' + esc(c.id) + '" data-pid="' + esc(pid) + '">📷 ' + (s(c.proofReason) || s(c.reason) ? 'Add a photo' : 'Say why and add a photo') + ' to send it</button>' : '') +
           (coWaiting(c) ? '<button type="button" class="gc-pj-sm pri" data-pj="cosign" data-pid="' + esc(pid) + '">✍️ Sign it on the phone</button>' : '') + '</div>'; }).join('') : '<div class="gc-pj-empty">No change orders on this job yet.</div>') +
       '<div class="gc-pj-empty">A change order needs the customer\'s signature before the work — sign it with them on the phone, or it goes to their portal after ✅ Approvals.</div>';
     return frame('🔁 Change orders', p.name, h, btn('co', '＋ New change order', pid, 'pri full'));
@@ -472,6 +476,7 @@ function run(go, pid, el){
   if (k === 'rfiview') return rfiView(p, arg);
   if (k === 'draw') return drawSheet(p);
   if (k === 'rfimove') { if (el) { el.disabled = true; el.textContent = 'Moving…'; } moveLegacy(pid).then(function(n){ toast(n ? '❓ ' + n + ' old RFI' + (n === 1 ? '' : 's') + ' moved to the job.' : 'Nothing to move.'); var mv = D.getElementById('gc-pj-mv'); if (mv) mv.remove(); repaintSoon(); }, function(e){ warn(e); toast('Not moved — try again.'); }); return; }
+  if (k === 'coproof') { try { W._gcCoProof.open(arg, function(){ SHEETS.co(p); }); } catch (e) { warn(e); toast('Not on this phone yet.'); } return; }   /* patch COSEND */
   if (k === 'pdone') { var ok = false; try { ok = W._gcPunch2.done(arg, el && el.getAttribute('data-on') === '1'); } catch (e) { warn(e); } toast(ok ? (el && el.getAttribute('data-on') === '1' ? '✓ Marked done.' : '↺ Reopened.') : 'Not saved — try again.'); SHEETS.punch(p); repaintSoon(); return; }
   /* the rest open another screen of the CRM: this one closes first */
   closeSheet();
