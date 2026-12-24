@@ -49,7 +49,10 @@ function facts(c){
 function of(c){ var f = facts(c); return Object.assign(K.build(f, c.steps), { f: f }); }
 function whoGets(c, ref){ var l = []; try { arr(G().ext.outboxFor(c.id)).forEach(function(o){ if (o && s(o.refId) === s(ref) && o.program === 'email') l.push(s(G()._test.payloadFor(o).claim.emailTo)); }); } catch (e) {} l = l.filter(Boolean); return l.length ? ' It goes to ' + l.join(', ') + '.' : ''; }
 /* what waits for this person's OK comes before the next step (the same card the easy screen always had) */
-function first(c, r){ var n = null; try { n = G().p2.nextStep(c, { settings: G().settings() }); } catch (e) {} if (n && n.k === 'approve') return { k: 'approve', l: n.title, hint: n.hint + whoGets(c, n.v), missing: [], btn: { t: n.btn.replace(/^✓ /, ''), a: n.act, v: n.v } }; return r.cur; }
+function mine(c){ try { return arr(G().approvals.list(true)).filter(function(g){ return g.claimId === c.id; }); } catch (e) { return []; } }
+var WHAT = { note: 'the note', estimate: 'our estimate', doc: 'the document', photos: 'the photos', supplement: 'the supplement', final: 'the completion package', invoice: 'the invoice' };
+/* a status mail does not stand in front of the work: it waits in Approvals and is named in a line below the button */
+function first(c, r){ var g = mine(c).filter(function(x){ return x.kind !== 'phase'; })[0]; if (!g) return r.cur; var w = s(g.what) || WHAT[g.kind] || 'the update'; return { k: 'approve', l: 'Look over ' + w + ' and send it', hint: 'Nothing is sent until you approve.' + whoGets(c, g.refId), missing: [], btn: { t: 'Approve and send', a: 'apprgo', v: g.refId }, alt: { t: 'Open Approvals', a: 'approvals', v: '' } }; }
 
 /* ══ ON THE CLAIM ════════════════════════════════════════════════════════════════════════════════ */
 function dueText(d){ if (!d) return ''; if (d.today) return 'due today'; var a = Math.abs(d.left), h = a / 36e5, t = h < 1 ? Math.max(1, Math.round(a / 6e4)) + ' min' : h < 48 ? Math.round(h) + (Math.round(h) === 1 ? ' hour' : ' hours') : Math.round(h / 24) + ' days'; return d.late ? t + ' late' : 'due in ' + t; }
@@ -58,7 +61,8 @@ function nextCard(c, r){
   var n = first(c, r); if (!n) return '<div class="cst-next ok" data-next="done"><b>This claim is closed</b><p>Nothing is left to do.</p></div>';
   var own = n === r.cur, i = own ? r.steps.indexOf(n) + 1 : 0, d = own ? dueText(n.due) : '';
   return '<div class="cst-next' + (own && n.due && n.due.late ? ' late' : '') + '" data-next="' + esc(n.k) + '"><span class="cst-l">' + (own ? 'Next: step ' + i + ' of ' + r.steps.length : 'Before the next step') + (d ? '<i>' + esc(d) + '</i>' : '') + '</span><b>' + esc(n.t || n.l) + '</b>' + (n.hint ? '<p>' + esc(n.hint) + (n.tel ? ' <a href="tel:' + esc(n.tel.replace(/[^\d+]/g, '')) + '">Call now</a>' : '') + '</p>' : '') +
-    (n.missing && n.missing.length ? '<ul>' + n.missing.slice(0, 6).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + (n.missing.length > 6 ? '<li>and ' + (n.missing.length - 6) + ' more</li>' : '') + '</ul>' : '') + btn(n.btn, 'cst-go') + (own ? btn(n.alt, 'cst-alt') : '') +
+    (n.missing && n.missing.length ? '<ul>' + n.missing.slice(0, 6).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + (n.missing.length > 6 ? '<li>and ' + (n.missing.length - 6) + ' more</li>' : '') + '</ul>' : '') + btn(n.btn, 'cst-go') + btn(n.alt, 'cst-alt') +
+    (own && (n.btn || {}).a !== 'approvals' && (i = mine(c).length) ? '<p class="cst-w">' + (i === 1 ? '1 status mail waits' : i + ' status mails wait') + ' for your OK. <a href="#" role="button" data-a="approvals" data-v="">Open Approvals</a></p>' : '') +
     (r.waiting.length && own ? '<p class="cst-w">Waiting for others: ' + esc(r.waiting.map(function(o){ return first1(o.missing[0] || o.l); }).join('; ')) + '</p>' : '') + '</div>';
 }
 var ST = { done: 'Done', skip: 'Skipped', none: 'Not needed', open: 'To do' };
@@ -151,7 +155,7 @@ function wire(){
   };
   X.cstmail = function(A, v, t, ev, c){   /* only into Approvals: nothing leaves before somebody approves it there, where the address is shown */
     var r = of(c), x = K.note(r.f, r, s((c.steps || {}).notedAt), md), to = jobMail(c); if (!x || !to) return;
-    if (!G().ext.enqueue(c, 'note', 'PN' + Date.now().toString(36), x, null, { manual: true, only: ['email'], what: 'note for ' + program(c), item: { to: to } }).length) { A.S.err = 'It could not be prepared: e-mail is off in Settings. Copy the note instead.'; return A.render(true); }
+    if (!G().ext.enqueue(c, 'note', 'PN' + Date.now().toString(36), x, null, { manual: true, only: ['email'], what: 'note for ' + program(c), item: { to: to, what: 'the note for ' + program(c) } }).length) { A.S.err = 'It could not be prepared: e-mail is off in Settings. Copy the note instead.'; return A.render(true); }
     return X.cstposted(A, 'mail', t, ev, c);
   };
   /* the material of one estimate, to print or save as PDF: no prices, net quantities */
