@@ -144,10 +144,13 @@ function putPayment(invId, entry, upd){
     });
   });
 }
-/* patch ACCTANS: the check's own invoice (rules: /acctans-core.js payinv), saved the same way as every other one */
-function makeOwn(p, entry){
-  var v = W.GCAcctAns.payinv.make(entry, p, { by: entry.receivedBy }); if (!v) return Promise.reject(new Error('the invoice could not be made'));
-  v.payments = [Object.assign({}, entry, { paymentId: entry.id })]; v.updatedBy = me().name || 'CRM';
+/* patch ACCTANS: a check with no invoice — its own, or the last paid one when the contract is all billed (pl: /acctans-core.js payinv.plan), saved the
+   same way as every other one */
+function makeOwn(entry, pl){
+  var v = Object.assign({}, pl.invoice, { updatedBy: me().name || 'CRM' }), row = Object.assign({}, entry, { paymentId: entry.id });
+  if (pl.act === 'put') return loadPays(true).then(function(map){ map[v.id] = arr(map[v.id]).concat([Object.assign({}, entry)]); return savePays(map); }).then(invList).then(function(list){
+    return setInvs(list.map(function(i){ return i && s(i.id) === s(v.id) ? Object.assign({}, i, W.GCAcctAns.payinv.addTo(i, row) || {}, { updatedAt: v.updatedAt, updatedBy: v.updatedBy }) : i; })); }).then(function(){ return v; });
+  v.payments = [row];
   return loadPays(true).then(function(map){ map[v.id] = [Object.assign({}, entry)]; return savePays(map); }).then(invList).then(function(list){ if (!list.some(function(i){ return i && s(i.id) === v.id; })) list = list.concat([v]); return setInvs(list); }).then(function(){ return v; });
 }
 /* the job's timeline (project.activity — the 📰 Updates feed reads it) */
@@ -212,7 +215,7 @@ function open(pid, opts){
   if (!canLog(p)) { toast('🧾 Got a check is for the job’s PM / APM and admins.', true); return { ok: false, refused: true }; }
   css(); var old = D.getElementById('gc-chk-ov'); if (old) old.remove();
   var L = invsOf(pid), openL = L.filter(function(i){ return !PAID.test(s(i.status)); }), money2 = seesMoney();
-  var first = (openL[0] || L[0] || {});
+  var first = (openL[0] || L[0] || {}), full = !!(W._gcAcctAns && W._gcAcctAns.full && W._gcAcctAns.full(pid));
   var opt = openL.map(function(i){ var bal = window.GCOneSrc && window.GCOneSrc.inv.got ? window.GCOneSrc.inv.balance(i) : Math.max(0, invAmt(i) - n2(i.amountPaid));   /* patch MONEYFLOW */
     
     return '<option value="' + esc(i.id) + '"' + (s(i.id) === s(first.id) ? ' selected' : '') + '>' + esc(invLabel(i) + (money2 ? ' · open ' + money(PAID.test(s(i.status)) ? 0 : bal) : '') + (PAID.test(s(i.status)) ? ' · paid' : '')) + '</option>'; }).join('');
@@ -223,7 +226,7 @@ function open(pid, opts){
     + '<div><label for="gc-chk-no">Check number</label><input id="gc-chk-no" data-chk="no" inputmode="numeric" placeholder="e.g. 1042"></div></div>'
     + '<div class="row2"><div><label for="gc-chk-date">Check date</label><input id="gc-chk-date" data-chk="date" type="date" value="' + esc(today()) + '"></div>'
     + '<div><label for="gc-chk-payer">Payer</label><input id="gc-chk-payer" data-chk="payer" value="' + esc(p.client || p.customer || p.customerName || '') + '"></div></div>'
-    + '<label for="gc-chk-inv">Which invoice</label>' + (opt ? '<select id="gc-chk-inv" data-chk="inv">' + opt + '<option value="__own">None of these — make its own invoice</option></select>' : '<div class="muted" data-chk-noinv="1">No open invoice on this job — saving makes one for this check, already paid.</div>')   /* patch ACCTANS */
+    + '<label for="gc-chk-inv">Which invoice</label>' + (opt ? '<select id="gc-chk-inv" data-chk="inv">' + opt + '<option value="__own">None of these — ' + (full ? 'the contract is all billed' : 'make its own invoice') + '</option></select>' : '<div class="muted" data-chk-noinv="1">No open invoice on this job — ' + (full ? 'the contract is all billed, so the check goes on the last paid invoice.' : 'saving makes one for this check, already paid.') + '</div>')   /* patch ACCTANS */
     + '<label>Photo of the check (optional)</label><label class="ph" data-chk-ph="1"><input data-chk="photo" type="file" accept="image/*" capture="environment" style="display:none"><span data-chk-phtxt="1">📷 Take a photo of the check</span></label>'
     + '<label for="gc-chk-note">Note (optional)</label><textarea id="gc-chk-note" data-chk="note" rows="2" placeholder="e.g. handed to me at the walkthrough"></textarea>'
     + '<div class="act"><button type="button" class="no" data-chk-act="close">Cancel</button><button type="button" class="go" data-chk-act="save">Save check</button></div>'
@@ -252,13 +255,13 @@ function save(pid, ov, btn){
   var m = me(), entry = { id: uid(), type: 'Payment', amount: amt, date: day, method: 'check', checkNo: no, payer: payer, note: (note ? note + ' · ' : '') + 'check #' + no + (payer ? ' from ' + payer : ''),
     invId: invId, pid: s(pid), receivedBy: m.name || m.email, receivedByEmail: m.email, receivedById: m.id, receivedAt: nowIso(), receivedOn: today(),
     deposited: false, depositedAt: '', status: 'received by ' + (m.name || m.email) + ' — not deposited yet', recordedBy: m.name || m.email, recordedAt: nowIso() };
-  if (ownInv) { var dr = invId ? null : W._gcAcctAns.fits(pid, amt); ownInv = !(dr && dr.id); invId = entry.invId = ownInv ? W.GCAcctAns.payinv.id(entry.id) : s(dr.id); }   /* a draft of exactly this amount is used first */
+  var pl = null; if (ownInv) { var dr = invId ? null : W._gcAcctAns.fits(pid, amt); ownInv = !(dr && dr.id); pl = ownInv ? W._gcAcctAns.plan(entry, pid, { by: entry.receivedBy, own: invId === '__own' }) : null; if (ownInv && !pl) { btn.disabled = false; say('Not saved: the job is not on this device yet. Try again.', true); return; } invId = entry.invId = s(ownInv ? pl.invoice.id : dr.id); }   /* a draft of exactly this amount is used first */
   /* the photo is optional: with none, the check is saved from what was typed */
   Promise.resolve(!file ? null : W._gcStoreFile(file, { name: 'Check #' + no + (payer ? ' — ' + payer : '') + '.' + (/png/i.test(file.type) ? 'png' : 'jpg'), by: m.name }))
     .then(function(meta){ if (!file) return null; if (!meta || !meta.ref) throw new Error('the photo did not save'); entry.photoRef = meta.ref; return saveDoc(pid, meta, entry); })
-    .then(function(doc){ if (doc) entry.photoDocId = doc.id; return ownInv ? makeOwn(p, entry) : putPayment(invId, entry); })
+    .then(function(doc){ if (doc) entry.photoDocId = doc.id; return ownInv ? makeOwn(entry, pl) : putPayment(invId, entry); })
     .then(function(inv){
-      jobActivity(pid, '🧾 Check #' + no + ' received by ' + entry.receivedBy + ' on ' + entry.receivedOn + (payer ? ' (from ' + payer + ')' : '') + ' — ' + (ownInv ? 'there was no open invoice, so one was made for it,' : inv ? invLabel(inv) : 'invoice') + (inv && PAID.test(s(inv.status)) ? ' now paid' : '') + '; not deposited yet.');
+      jobActivity(pid, '🧾 Check #' + no + ' received by ' + entry.receivedBy + ' on ' + entry.receivedOn + (payer ? ' (from ' + payer + ')' : '') + ' — ' + (ownInv ? W.GCAcctAns.payinv.said(pl) : (inv ? invLabel(inv) : 'invoice') + (inv && PAID.test(s(inv.status)) ? ' now paid' : '')) + '; not deposited yet.');
       try { W.dispatchEvent(new CustomEvent('gc:check-received', { detail: { pid: s(pid), invId: invId, id: entry.id } })); } catch (e) {}
       var rule = W._gcAutoCompletePaidJobs; return Promise.resolve(rule && rule.__pmco ? rule() : null).then(function(r){ return { inv: inv, r: r }; });
     })

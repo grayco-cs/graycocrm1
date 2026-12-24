@@ -43,8 +43,8 @@ async function pick(payId, invoiceId, who){
   const mp = (card.meta && card.meta.payment) || {};
   if (s(invoiceId) === 'none' && s(mp.pid) && s(mp.id) && +mp.amount > 0) {   /* patch ACCTANS (owner 12/24): it is on this job and none of these → its own invoice, already paid by it (the CRM page makes it, one fixed id) */
     const id = require('../../../acctans-core.js').payinv.id(mp.id);
-    const q = await D.sa().queueAuto({ id: 'apply_payinv_' + id, op: 'create_invoice', target: id, pid: s(mp.pid), data: { pid: s(mp.pid), payment: Object.assign({}, mp, { note: s(mp.memo) }), by: by }, why: 'none of the open invoices — picked by ' + by });
-    if (q && q.ok) await IB.resolveCard(key, 'done', 'None of these — its own paid invoice', by);
+    const q = await D.sa().queueAuto({ id: 'apply_payinv_' + id, op: 'create_invoice', target: id, pid: s(mp.pid), data: { pid: s(mp.pid), payment: Object.assign({}, mp, { note: s(mp.memo) }), by: by, own: true }, why: 'none of the open invoices — picked by ' + by });
+    if (q && q.ok) await IB.resolveCard(key, 'done', 'None of these — recorded on the job', by);
     return Object.assign({ ok: !!(q && q.ok), made: !!(q && q.ok) }, q || {});
   }
   if (s(invoiceId) === 'none') { await IB.resolveCard(key, 'done', 'None of these — recorded by hand', by); return { ok: true, none: true }; }

@@ -35,7 +35,7 @@ const INVS = () => [
   { id: 'LK3', type: 'sub', pid: 'PJ1', sub: 'Demo Supply', invNum: '7002', amt: 92.19, date: '2026-11-05', status: 'paid', paid: true, source: 'quickbooks', updatedAt: OLD }];
 const QUEUE = () => [
   { id: 'invId:SB2', invId: 'SB2', pid: 'PJ1', sub: 'Demo Electric LLC', amt: 2200, status: 'pending_pm', matched: true, pmName: 'Demo PM', createdAt: 1793897358802 },
-  { id: 'invId:SB3', invId: 'SB3', pid: '', sub: 'Demo Drywall LLC', amt: 900, status: 'needs_office_match', matched: false, createdAt: 1793897358802 },
+  { id: 'invId:SB3', invId: 'SB3', pid: '', sub: 'Demo Drywall LLC', amt: 900, status: 'needs_office_match', matched: false, createdAt: 1793897358802, updatedAt: OLD },   /* the cloud's copy is stamped, as on the live site: the office's match must still win */
   { id: 'invId:QH1', invId: 'QH1', pid: '', sub: 'Demo Supply', amt: 75.5, status: 'needs_office_match', matched: false, createdAt: 1793897358802 }];
 const LOOK = () => ({ at: ago(1), done: {}, list: [
   { id: 'look:link:LK1', kind: 'jobpick', rule: 'INVJOBS-1', inv: 'LK1', ids: ['LK1'], cur: { pid: 'PJ2', name: 'Demo Bath' }, sug: { pid: 'PJ1', name: 'Demo Kitchen (T601)' }, alts: [], title: 'Invoice #1201 — Pat Demo ($5,000.00): on "Demo Bath" — not its job', amount: 5000, detail: 'Pat Demo\'s job is Demo Kitchen.' },
@@ -175,10 +175,13 @@ ok(v4.SI1 === '1002' && v4.SI1d === '1002', 'a background re-save on the office 
 /* the office assigns a sub bill to its job (Assign Sub to Job → Confirm) */
 await po.evaluate(() => window._gcOpenSubMatch('SB3')); await sleep(1200);
 const hasModal = await po.evaluate(() => !!document.getElementById('_smJob'));
-if (hasModal) { await po.selectOption('#_smJob', 'PJ2'); await po.click('#_smSave'); }
+if (hasModal) { await po.selectOption('#_smJob', 'PJ2');
+  /* …while the automatic accounting check is running on this computer (up to 3 minutes nothing counts as a person's change, AF run) */
+  await po.evaluate(() => { window.__gcNotPersonUntil = Date.now() + 180000; }); await po.click('#_smSave'); }
 else { await po.mouse.click(700, 20); await po.evaluate(() => { const q2 = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]').map(x => x.invId === 'SB3' ? Object.assign({}, x, { pid: 'PJ2', matched: true, certain: true, status: 'pending_pm' }) : x); localStorage.setItem('gc_sub_approvals', JSON.stringify(q2)); window._setInvoices(l => l.map(i => i.id === 'SB3' ? Object.assign({}, i, { pid: 'PJ2', _matchConfirmed: true }) : i)); }); }
 ok(hasModal, 'Assign Sub to Job opens for the office');
 ok(await until(() => q('SB3').status === 'pending_pm' && q('SB3').pid === 'PJ2', 30000, null), 'the office\'s match is in the cloud (pending the PM, on Demo Bath)', q('SB3'));
+await po.evaluate(() => { window.__gcNotPersonUntil = 0; });
 /* Payment details: the office CLEARS the check # (explicit clear) */
 await O.ev(() => window._setView('invoices')); await sleep(4000);
 await O.ev(() => { const b = Array.from(document.querySelectorAll('main button')).find(b => b.textContent.trim().startsWith('Sub Invoices')); if (b) b.click(); }); await sleep(2500);
