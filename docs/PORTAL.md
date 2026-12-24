@@ -75,6 +75,14 @@ Open the job → **Customer portal → More → Turn link off**. The old link st
 - CompanyCam photos come straight from CompanyCam. The "Open in CompanyCam" button may ask the customer to sign in, unless it is a CompanyCam share link.
 - Links are long random codes. Nobody can guess one. Too many wrong tries from one place are blocked for a while.
 
+## Sign-in tries (patch PORTALLIMIT, 12/24)
+Tries are counted first, by the database (`slotTake` in portal-access.js, rows in gc_portal_lock), so many tries at the same moment do not slip through:
+- job address + last 4 digits: 5 wrong tries per address in 30 minutes; a good sign-in is not counted;
+- passwords: no limit (owner 11/13);
+- 6-digit codes: 5 tries per code, 5 codes an hour per login or address.
+At the limit the customer still gets in with their own link or with "Forgot password?".
+A password set, or a person put on the household / team, after signing in with the job address puts a 🔔 in the CRM for the job's PM and the office (no text, no e-mail).
+
 ## GrayCo Care (maintenance plans) in the portal
 
 Home → **🛠 Your maintenance plans**: before signing — the plans GrayCo picked for the property, Bronze / Silver / Gold, a Monthly / Yearly switch, the à la carte list, the agreement in plain words with "View the full agreement", and one **Sign & start** (auto-renew is a separate, unticked box). After signing — **Your GrayCo Care**: the tier, the next visit and a countdown, the PM, a visit timeline with photos and notes (shown once the update is approved), repairs found with **Approve quote**, the 🔧 Handyman Day with **📅 Book my Handyman Day** (what to do + "Will materials be on site?"), reports and letters, the Emergency Ready file, invoices with **Pay**, and **Refer a neighbor**. Priority customers see **🚨 Emergency? Call GrayCo now**. Nothing the customer asks for is sent anywhere by itself: it becomes a To-Do for the PM / office.
