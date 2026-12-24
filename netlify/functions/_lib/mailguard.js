@@ -434,7 +434,7 @@ function isAsked(){ try { const b = askAls.getStore(); return !!(b && b.asked); 
    subject); a runaway of codes (50 to one address in a day) only rings the staff 🔔 — the code still goes. Texts: the loop guard only. */
 const SUB_CEIL = 50, SUB_DUP_SEC = 600;
 const codeAls = new (require('async_hooks').AsyncLocalStorage)();
-function codeSend(fn){ return codeAls.run({ code: true }, fn); }
+function codeSend(fn, out){ return codeAls.run({ code: true, out: out || {} }, fn); }   /* out.stopped = true when a day's limit stopped it (patch CODEDAY) */
 function inCodeSend(){ try { const b = codeAls.getStore(); return !!(b && b.code); } catch (e) { return false; } }
 const CODE_SUBJ = /\b(code|c[oó]digo)\b|confirm(e)?\s+(your|su)\s+(e-?mail|correo)|reset\s+(your\s+)?(grayco\s+)?password|restablecer|sign[- ]in\s+link|enlace\s+para\s+entrar/i;
 function mailOf(o){ let b = null; try { b = typeof o.body === 'string' ? JSON.parse(o.body) : null; } catch (e) { b = null; } return b && !Array.isArray(b) ? b : null; }
@@ -508,7 +508,7 @@ async function outGuard(lk, o, info){
     const askedCode = inCodeSend() && !autoKind;   /* patch CODEDAY */
     for (const a of addrs) {
       if (askedCode) {
-        if (await D.hit('ocode:' + h(a), 86400) > CODE_DAY) { await incident('out-cap', h(a), 'More than ' + CODE_DAY + ' sign-in codes to one address today: no more codes to it today', 'medium'); return { fake: fakeOut(lk, 'daily limit of sign-in codes to this address reached (🛡 guard)'), why: 'codes per address' }; }
+        if (await D.hit('ocode:' + h(a), 86400) > CODE_DAY) { codeAls.getStore().out.stopped = true; await incident('out-cap', h(a), 'More than ' + CODE_DAY + ' sign-in codes to one address today: no more codes to it today', 'medium'); return { fake: fakeOut(lk, 'daily limit of sign-in codes to this address reached (🛡 guard)'), why: 'codes per address' }; }
         continue;
       }
       const nAny = await D.hit('od:' + h(a), 86400), nAuto = triggered && !ask ? await D.hit('odt:' + h(a), 86400) : 0, nAsk = ask ? await D.hit('oask:' + h(a), 86400) : 0;

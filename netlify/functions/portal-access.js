@@ -771,12 +771,17 @@ const SAME = { ok: true, sent: true };
 const ASKS_DAY = 10;
 const NO_MORE = { ok: true, step: 'code', sent: false, noMore: true, help: '', error: 'No more codes can be sent today. Open the link we sent you, or call the office: ' + OFFICE_PHONE + '.' };
 async function askFull(typed){ return !(await slotTake('ay', typed, ASKS_DAY, 1440)); }
-function officeNoMore(id, name){ return codeBlocked(id, (name || 'A customer') + ' has used up the ' + ASKS_DAY + ' portal codes of today', 'Call them, or send them their portal link from the job. New codes can be sent again tomorrow.', 'nomore'); }
+/* "Forgot password" is for subs too, and they have no daily limit (owner 12/16): one text that is true for both, so it does not tell which of the two a login is */
+const NO_MORE_ASK = Object.assign({}, NO_MORE, { subs: true, error: 'No more codes can be sent to a customer today. Open the link we sent you, or call the office: ' + OFFICE_PHONE + '. Subcontractors have no daily limit: if your login is on file, your code is on its way.' });
+/* a customer's code goes out here. Did the last wall (mailguard CODE_DAY, many ways of asking together) stop it → the office gets the To-Do.
+   The page is NOT told: only a real customer can reach that wall, so another answer would tell a stranger that what he typed fits. */
+async function codeOut(id, name, fn){ const out = {}, r = await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', fn), out); if (out.stopped) officeNoMore(id, name); return r; }
+function officeNoMore(id, name){ return codeBlocked(id, (name || 'A customer') + ' has used up the portal codes of today', 'Call them, or send them their portal link from the job. New codes can be sent again tomorrow.', 'nomore'); }
 async function signinStart(body, ip){
   const id = identOf(body.who);
   if (!id) throw Fail(400, 'Enter your e-mail or mobile number.');
   const t0 = Date.now();
-  const full = await askFull('f|' + id.key), say = full ? NO_MORE : SAME;   /* patch CODEDAY */
+  const full = await askFull('f|' + id.key), say = full ? NO_MORE_ASK : SAME;   /* patch CODEDAY */
   if (full) { const d1 = await crmData(true); if (!(await partnerMatch(d1, id))) { const c1 = await customerMatch(d1, id); if (c1) { officeNoMore(id, c1.name); await padTo(t0); return say; } } }   /* a sub has no daily limit (owner 12/16): goes on */
   const recent = await dbGet('gc_portal_code', 'select=id&ident=' + eq(hmac(id.key)) + '&created_at=gt.' + encodeURIComponent(new Date(Date.now() - 3600e3).toISOString()));
   if (recent.length >= 5 || !(await slotTake('cd', id.key, 5, 60))) { await padTo(t0); return say; }            /* five codes an hour per address, then quiet */   /* patch PORTALLIMIT: + many at the same moment */
@@ -812,8 +817,8 @@ async function codeSend(id, m, ip, lng){
       if (cellTo) { try { texted = (await require('./_lib/codetext.js').sendCode(cellTo, code, { lang: m.lang, min: CODE_MIN })).ok; } catch (e) { texted = false; } }
     }
     if (texted && id.kind === 'phone') { /* typed their number: the text is the answer (as before) */ }
-    else if (id.kind === 'phone' && m.kind !== 'partner' && textReady() && (await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', () => sendText(id.value, 'GrayCo Portal code: ' + code + ' (10 min)')))).ok) { /* texted */ }   /* patch CUSTQUIET: a sign-in code they just asked for goes at once */   /* patch FIRSTCODE: the text was refused → the e-mail on file below */
-    else if (id.kind === 'email' || okEmail(m.email)) await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', () => sendMail(id.kind === 'email' ? id.value : m.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code), m.kind === 'partner' ? { kind: 'portal', subId: s(m.sub && m.sub.id) } : undefined)));   /* + BIDPATH SUB3: a code is never counted / held */   /* patch SUBREPLY: a sub's code → portal mail (customers unchanged) */   /* patch RESETMAIL: goes in data-entry mode too */
+    else if (id.kind === 'phone' && m.kind !== 'partner' && textReady() && (await codeOut(id, m.name, () => sendText(id.value, 'GrayCo Portal code: ' + code + ' (10 min)'))).ok) { /* texted */ }   /* patch CUSTQUIET: a sign-in code they just asked for goes at once */   /* patch FIRSTCODE: the text was refused → the e-mail on file below */
+    else if (id.kind === 'email' || okEmail(m.email)) await codeOut(id, m.name, () => sendMail(id.kind === 'email' ? id.value : m.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code), m.kind === 'partner' ? { kind: 'portal', subId: s(m.sub && m.sub.id) } : undefined));   /* + BIDPATH SUB3: a code is never counted / held */   /* patch SUBREPLY: a sub's code → portal mail (customers unchanged) */   /* patch RESETMAIL: goes in data-entry mode too */
     else {
       /* no texting yet and no e-mail on file: the code waits in the CRM for the PM to text it from their phone */
       await dbPatch('gc_portal_code', 'id=' + eq(rid), { relay: { phone: id.value, code: code, pids: m.pids || [], who: m.name || '' } });
@@ -915,14 +920,14 @@ async function addrCodeStart(body, ip){
   const recent = await dbGet('gc_portal_code', 'select=id&ident=' + eq(ident) + '&created_at=gt.' + encodeURIComponent(new Date(Date.now() - 3600e3).toISOString()));
   if (!full && (recent.length >= 5 || !(await slotTake('cd', 'a:' + k.id, 5, 60)))) { await addrLog({ ok: false, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: 'five codes this hour' }); await padTo(t0); return say; }
   const data = await crmData(true), jobs = A.jobsAt(liveProjects(data), k), c = A.contactOf(jobs, data.customers);
-  let sent = '';
-  if (full) { if (jobs.length && (c.phone || c.email)) officeNoMore(c.phone ? { kind: 'phone', value: c.phone, key: 'p:' + c.phone } : { kind: 'email', value: c.email, key: 'e:' + c.email }, s(jobs[0].client)); }
+  const cid = c.phone ? { kind: 'phone', value: c.phone, key: 'p:' + c.phone } : { kind: 'email', value: c.email, key: 'e:' + c.email }; let sent = '';
+  if (full) { if (jobs.length && (c.phone || c.email)) officeNoMore(cid, s(jobs[0].client)); }
   else if (jobs.length && (c.phone || c.email)) {
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'), rid = newId('C');
     await dbPost('gc_portal_code', { id: rid, purpose: 'signin', ident: ident, code_hash: hmac(rid + ':' + code), link_token: null, sub_id: null, expires_at: new Date(Date.now() + CODE_MIN * 60e3).toISOString(), tries: 0, ip: clip(ip, 60) });
     const L = MAIL.en;   /* a code the customer asked for this moment (custquiet 'reply' — like every sign-in code) */
-    if (c.phone && textReady()) { await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', () => sendText(c.phone, 'GrayCo Portal code: ' + code + ' (10 min)'))); sent = 'text'; }
-    else if (c.email) { await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', () => sendMail(c.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code)))); sent = 'e-mail'; }
+    if (c.phone && textReady()) { await codeOut(cid, s(jobs[0].client), () => sendText(c.phone, 'GrayCo Portal code: ' + code + ' (10 min)')); sent = 'text'; }
+    else if (c.email) { await codeOut(cid, s(jobs[0].client), () => sendMail(c.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code))); sent = 'e-mail'; }
   }
   await addrLog({ ok: !!sent, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: sent ? 'code sent by ' + sent : !jobs.length ? 'no job at that address' : 'no contact on file' });
   await padTo(t0);
