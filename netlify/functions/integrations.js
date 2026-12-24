@@ -124,10 +124,11 @@ const TAKE_MS = 2 * 60e3, SURE_MS = 23 * 36e5;   /* inside a day the mail servic
 const now = () => require('./_lib/mailguard.js').D.now();
 function change(fn){ return require('./_lib/claimmail.js').change('gc_kv', 'gc_integration_sent', v => fn(v && typeof v === 'object' && !Array.isArray(v) ? v : {})); }
 function trim(m){ const keys = Object.keys(m); if (keys.length > 5000) keys.sort(function(a, b){ return s(m[a].at) < s(m[b].at) ? -1 : 1; }).slice(0, keys.length - 5000).forEach(function(k){ delete m[k]; }); return m; }
+const never = x => !!x && !x.taking && /^(paused|golive|jan)-/.test(s(x.remoteId));   /* patch HELDMAIL: written down as sent, but data-entry mode kept it back: it never went out, a person may send it again */
 async function take(id){
   if (!svcKey()) return { down: true };
   const me = crypto.randomBytes(9).toString('hex'); let out = {};
-  const r = await change(m => { const x = m[id], age = x ? now() - Date.parse(x.first || x.at) : 0; out = { mine: me };
+  const r = await change(m => { const x = never(m[id]) ? null : m[id], age = x ? now() - Date.parse(x.first || x.at) : 0; out = { mine: me };
     if (x && !x.taking) { out = { done: x }; return undefined; }
     if (x && now() - Date.parse(x.at) < TAKE_MS) { out = { busy: true }; return undefined; }
     if (x && age > SURE_MS) { out = { unsure: true }; return undefined; }
@@ -141,8 +142,13 @@ async function giveBack(id, me, lost){ return change(m => { if (!m[id] || m[id].
 function refPath(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref)); return m ? m[1] : ''; }
 async function fileBytes(ref){
   const path = refPath(ref); if (!path || !svcKey()) return null;
-  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { headers: SH() }); if (!r.ok) return null; const b = Buffer.from(await r.arrayBuffer()); if (b.length > 20 * 1024 * 1024) return null;
+  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { headers: SH() }); if (!r.ok) return null; const b = Buffer.from(await r.arrayBuffer());
     return crypto.createHash('sha256').update(b).digest('hex') === path.slice(0, 64) ? b : null; }   /* the address is the file's fingerprint: other bytes there are not the file somebody OK'd */ catch (e) { return null; }
+}
+/* patch HELDMAIL: a file that cannot be read or is too big for an e-mail: nothing goes out, and it says so. Never the e-mail without its file. → { bytes } or the answer */
+async function mustHave(f){
+  const b = await fileBytes(f.ref), nm = '"' + (s(f.name) || 'The file') + '"'; if (!b || !b.length) return { no: { ok: false, error: nm + ' could not be read, so nothing was sent. It is tried again by itself.' } };
+  return b.length > 9 * 1024 * 1024 ? { no: { ok: false, permanent: true, error: nm + ' is over 9 MB, too big for an e-mail, so nothing was sent. Make it smaller and send it again.' } } : { bytes: b };
 }
 async function signedLink(ref){
   const path = refPath(ref); if (!path || !svcKey()) return '';
@@ -176,7 +182,7 @@ async function sendEmail(item){
     '<p style="margin:12px 0 0;color:#5B5F75;font-size:12px">' + escH([c.insured, c.address, c.dateOfLoss ? 'Loss ' + c.dateOfLoss : ''].filter(Boolean).join(' · ')) + '<br>GrayCo Construction Services · 901-585-0944</p></div>';
   const payload = { from: env('CLAIMS_FROM') || 'GrayCo Construction Services Claims <claims@grayco-cs.com>', reply_to: env('CLAIMS_REPLY_TO') || 'claims@grayco-cs.com', to: to, subject: d.subject, html: html, text: d.ref + '\n' + d.what + (d.by ? ' by ' + d.by : '') + '\n\n' + d.text, headers: { 'X-GrayCo-Item': s(item.id), 'X-GrayCo-CRM': 'claims' } };
   const att = ev.doc || ev.estimate;
-  if (att && att.ref) { const b = await fileBytes(att.ref); if (!b) return { ok: false, error: '"' + (s(att.name) || 'The file') + '" could not be attached, so nothing was sent. It is tried again.' }; payload.attachments = [{ filename: s(att.name) || 'document', content: b.toString('base64') }]; }
+  if (att && att.ref) { const f = await mustHave(att); if (f.no) return f.no; payload.attachments = [{ filename: s(att.name) || 'document', content: f.bytes.toString('base64') }]; }
   const r = await fetch(RESEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': s(item.id).slice(0, 256) }, body: JSON.stringify(payload) });
   if (require('./_lib/personwall.js').capped(r)) return { ok: false, wait: 60 * 60e3, error: 'Not sent yet: daily limit reached. It is tried again by itself.' };   /* patch PERSONWALL */
   let j = {}; try { j = await r.json(); } catch (e) {}
@@ -201,6 +207,7 @@ async function sendWebhook(item){
   for (const f of [ev.doc, ev.estimate]) if (f && f.ref && !(await fileBytes(f.ref))) return { ok: false, error: '"' + (s(f.name) || 'The file') + '" could not be read, so nothing was sent. It is tried again.' };
   if (ev.doc && ev.doc.ref) ev.doc = Object.assign({}, ev.doc, { url: await signedLink(ev.doc.ref) });
   if (ev.estimate && ev.estimate.ref) ev.estimate = Object.assign({}, ev.estimate, { url: await signedLink(ev.estimate.ref) });
+  for (const f of [ev.doc, ev.estimate]) if (f && f.ref && !f.url) return { ok: false, error: '"' + (s(f.name) || 'The file') + '" could not be read, so nothing was sent. It is tried again by itself.' };   /* patch HELDMAIL */
   const body = JSON.stringify({ id: s(item.id), source: 'grayco-crm', type: 'claim.' + s(ev.kind || 'update'), sentAt: new Date().toISOString(), claim: item.claim || {}, event: ev, summary: describe(item) });
   const h = { 'Content-Type': 'application/json', 'Idempotency-Key': s(item.id), 'User-Agent': 'GrayCo-CRM/1' };
   const sec = env('GC_WEBHOOK_SECRET'); if (sec) h['X-GrayCo-Signature'] = 'sha256=' + crypto.createHmac('sha256', sec).update(body).digest('hex');
@@ -250,7 +257,7 @@ function mailTo(item){ const c = item.claim || {}; return item.program === 'emai
 async function send(item, who){
   if (!item || !s(item.id) || !ADAPTERS[item.program]) return { ok: false, permanent: true, error: 'Bad outbox item.' };
   const sent = await sentMap();
-  if (sent && sent[item.id] && !sent[item.id].taking) return { ok: true, duplicate: true, remoteId: s(sent[item.id].remoteId) };
+  if (sent && sent[item.id] && !sent[item.id].taking && !never(sent[item.id])) return { ok: true, duplicate: true, remoteId: s(sent[item.id].remoteId) };
   const G = require('./_lib/claimsend.js'), may = await G.check(who, item, mailTo(item)); if (!may.ok) return may; item = Object.assign({}, item, { claim: Object.assign({}, item.claim, may.facts) });   /* number and names come from the claim itself */   /* patch CLAIMSEND: who, to whom, how many: decided here, not on the page */
   let T = await take(item.id);
   for (let i = 0; T.busy && i < 4; i++) { await new Promise(r => setTimeout(r, 1200)); T = await take(item.id); }   /* the other request is almost done: say what it says */

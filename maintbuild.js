@@ -340,6 +340,7 @@ W._gcPlanBuilder = { html: html, click: click, change: change, input: input, sta
 W._gcPlanBuilderFromJob = function(pid, force){
   try {
     if (!pid || !W._gcMaintTab || typeof W._gcMaintTab.build !== 'function' || !(W._gcMaintCanSee && W._gcMaintCanSee())) return false;
+    if ((W._gcMaintTab.see && W._gcMaintTab.see() === 'work') || (W._gcX9 && W._gcX9.maint && W._gcX9.maint.list && (W._gcX9.maint.list() || {}).see === 'work')) return false;   /* patch MAINTMONEY: no quoting, so no builder: the job's window shows the signed plan */
     if (!force) { var MT = W._gcX9 && W._gcX9.maint && W._gcX9.maint.list && W._gcX9.maint.list(); if (arr(MT && MT.contracts).some(function(c){ return s(c.pid) === s(pid) && c.status === 'signed'; })) return false; }
     try { D.querySelectorAll('.gcx9-ov').forEach(function(o){ o.remove(); }); } catch (e) {}
     try { if (typeof W._openJobDetail === 'function') W._openJobDetail(null); } catch (e) {}
