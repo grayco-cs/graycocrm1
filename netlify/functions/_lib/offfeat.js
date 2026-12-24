@@ -103,6 +103,7 @@ async function remind(body, who){
   if (!c.isCustomerInvoice(r)) return R(400, { ok: false, error: 'Only customer invoices get payment reminders.' });
   const bal = c.invBalance(r); if (!(bal > 0)) return R(200, { ok: false, paid: true, error: 'This invoice has nothing left to pay.' });
   if (await require('./invhold.js').held(data, r)) return R(200, { ok: false, notApproved: true, error: 'This invoice is not shown to the customer until it is approved. Approve & send it on ✅ Approvals first.' });   /* patch ACCTANS */
+  { const pw = await require('./invhold.js').payWait(r); if (pw) return R(200, { ok: false, payWaiting: true, error: /could not/.test(pw) ? 'Could not check the payments — try again.' : 'A recorded payment is not on this invoice yet. Open ⚠ Data check and put it back first.' }); }   /* patch PAYJOIN */
   const list = await aqList(); if (!list) return R(502, { ok: false, error: 'Could not read ✅ Approvals — try again.' });
   const waiting = list.find(function(x){ return x && x.kind === K.REM && open(x) && s((x.meta || {}).invoiceId) === invId; });
   if (waiting) return R(200, { ok: true, already: true, id: s(waiting.id), status: waiting.status, error: 'A reminder for this invoice is already waiting on ✅ Approvals.' });

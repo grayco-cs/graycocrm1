@@ -160,6 +160,7 @@ async function sweep(opts){
         const r2 = arr(fresh.invs).concat(arr(fresh.invoices)).find(function(x){ return s(x.id) === s(r.id); }) || r;
         const bal = C.invBalance(r2);
         if (!(bal > 0) || !invSent(r2)) { tally({ skipped: 'paid / void before the reminder' }); continue; }
+        { const pw = await require('./invhold.js').payWait(r2); if (pw) { tally({ skipped: pw }); continue; } }   /* patch PAYJOIN */
         tally(await textOne({ data, p, kind: 'ctext_due', key: 'due|' + s(r.id) + '|' + left, sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '📅 Due in ' + left + ' day' + (left === 1 ? '' : 's') + ': invoice ' + num,
           text: fill(WORDS.ctext_due, { num: num, balance: usd(bal), when: left === 1 ? 'tomorrow (' + when(due) + ')' : 'in 3 days (' + when(due) + ')' }) }));
       }
