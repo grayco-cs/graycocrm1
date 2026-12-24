@@ -64,7 +64,15 @@ try {
   await A.ev(t => { const q = n => document.querySelector('#xh .ins4-payform [name="' + n + '"]'); const a = q('i4amt') || [...document.querySelectorAll('#xh .ins4-payform input')].find(x => /amount|\$/i.test(x.placeholder)); a.value = String(t); a.dispatchEvent(new Event('input', { bubbles: true })); }, Math.round((owed.carrierOwes + (owed.ownerOwes || 0)) * 100) / 100); await tap('[data-a="ins4pay"]', 1800);
   await nav({ screen: 'claim', claimId: ID, tab: 'cc' }); console.log('    after the check: ' + await next() + ' | ' + (await txt('#xh .cst-next')).replace(/\n/g, ' | '));
   if (await next() === 'paid') { await upd("c => { const m = window._gcClaims.core.calc(c), l = c.payments[c.payments.length - 1]; c.payments.push({ id: 'YX', date: l.date, from: 'Carrier', kind: 'Recoverable depreciation', amount: Math.round((m.carrierOwes || 0) * 100) / 100, status: 'deposited' }); }"); }
-  await at('closed'); await tap('.cst-go', 2000); const c = await claim(ID); ok('closed', c.phase === 'Closed' && await next() === 'done', [c.phase, await next()]);
+  await at('closed');
+  /* a deductible nobody paid: the insurance company's check does not cover it, the claim is not fully paid */
+  await upd("c => { c.deductible = 500; }"); await nav({ screen: 'claim', claimId: ID, tab: 'cc' }); await sleep(600);
+  ok('a deductible that was never paid: not fully paid, the homeowner owes it, no Close button', await next() === 'paid' && /homeowner/i.test(await txt('#xh .cst-next')) && !/Close the claim/.test(await txt('#xh .cst-next')), [await next(), await txt('#xh .cst-next')]);
+  await upd("c => { c.payments.push({ id: 'YO1', date: c.payments[0].date, from: 'Homeowner', kind: 'Deductible', amount: 499, status: 'deposited' }); }"); await nav({ screen: 'claim', claimId: ID, tab: 'cc' }); await sleep(600);
+  ok('… one dollar short: still not', await next() === 'paid', [await next(), await txt('#xh .cst-next')]);
+  await upd("c => { c.payments.push({ id: 'YO2', date: c.payments[0].date, from: 'Homeowner', kind: 'Deductible', amount: 1, status: 'deposited' }); }"); await nav({ screen: 'claim', claimId: ID, tab: 'cc' }); await sleep(600);
+  ok('… all of it paid: now it can be closed', await next() === 'closed', [await next(), await txt('#xh .cst-next')]);
+  await tap('.cst-go', 2000); const c = await claim(ID); ok('closed', c.phase === 'Closed' && await next() === 'done', [c.phase, await next()]);
   ok('one claim, new loss to closed, in at most 20 taps', taps <= 20, taps); console.log('    taps: ' + taps + ' — ' + path_.join(', '));
   ok('no page errors, no pop-ups', errs.length === 0, errs);
 } catch (e) { ok('ran to the end', false, String(e && e.stack || e)); }
