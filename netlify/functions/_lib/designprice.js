@@ -9,7 +9,7 @@ const R = require('../../../designprice-rows.js'), C = require('../../../designp
 const START = '2027-01-04', OLD = 90 * 864e5, HIST = 120, TTL = 20000, BASE = 'gc_designprice';
 const s = v => v == null ? '' : String(v).trim(), obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, arr = v => Array.isArray(v) ? v : [], num = C.num, r2 = C.r2, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const L = () => require('../bid-inbox.js')._lib;
-async function key(base){ let T = 'gc_kv'; try { T = await require('../bid-inbox.js')._test.kvTable(); } catch (e) { throw e; } return T === 'gc_kv' ? 'users__' + base.replace(/^gc_/, '') : base; }
+async function key(base){ const T = await require('../bid-inbox.js')._test.kvTable(); return T === 'gc_kv' ? 'users__' + base.replace(/^gc_/, '') : base; }
 const _D = {
   now: () => Date.now(),
   read: async base => obj((await L().kvRead(await key(base))).v),
@@ -27,7 +27,7 @@ function bookFrom(d, base){
 }
 async function load(fresh){ if (!fresh && MEM && _D.now() - MEM.t < TTL) return MEM.v; const v = shape(await _D.read(BASE)); MEM = { t: _D.now(), v }; return v; }
 function shape(v){ v = obj(v); v.p = obj(v.p); v.items = obj(v.items); v.set = Object.assign({ cuts: [1.25, 1.75], margin: null, office: false }, obj(v.set)); v.hist = arr(v.hist); v.skip = obj(v.skip); v.todo = obj(v.todo); return v; }
-function linked(doc){ return Object.keys(doc.p).some(k => { const c = obj(doc.p[k].c); return arr(c.m).some(x => x && typeof x === 'object'); }); }
+function linked(doc){ return ['p', 'items'].some(b => Object.keys(doc[b]).some(k => doc[b][k] && doc[b][k].c)); }   /* a worked-out price needs today's costs and the tax */
 async function book(doc, force){ if (!force && !linked(doc)) return { rate: {}, prod: {}, tax: 9.75 }; if (BOOK && _D.now() - BOOK.t < 60000) return BOOK.v; const v = await _D.book(); BOOK = { t: _D.now(), v }; return v; }
 
 /* ── one cell → today's price: { lo, hi, ok, mk, how } or null with a reason ── */
@@ -99,14 +99,14 @@ function rough(doc, B, D, pub){
   const P = pricer(doc, B, pub), own1 = C.sum(D.lines, P), lv = {}; for (const [k] of R.LEVELS) { const z = C.sum(C.atLevel(D.lines.map(l => Object.assign({}, l, { ids: null })), k), P); lv[k] = { lo: z.lo, hi: z.hi, ok: z.ok, miss: z.miss.length }; }
   const name = l => { const r = R.get(l.row) || {}; return Object.assign({}, l, { ids: undefined, by: undefined, name: r.n, unit: r.unit, big: !!r.big, words: (r.lv || {})[l.lv] || '' }); };
   const lines = own1.lines.map(name).sort((a, b) => (b.big ? 1 : 0) - (a.big ? 1 : 0) || (b.hi || 0) - (a.hi || 0)), rows = {}; own1.miss.forEach(m => { const k = m.row + '|' + m.lv + '|' + m.why; rows[k] = Object.assign({ n: (R.get(m.row) || {}).n }, m); });
-  return { lo: C.soft(own1.lo), hi: C.soft(own1.hi, true), exact: [own1.lo, own1.hi], ok: own1.ok, n: own1.n, lines, miss: Object.values(rows), none: D.none, cabs: C.cabCount(D.lines), levels: Object.fromEntries(Object.entries(lv).map(([k, z]) => [k, { lo: C.soft(z.lo), hi: C.soft(z.hi, true), ok: z.ok, miss: z.miss }])), mark: markOf(P, own1.lines.filter(l => !l.no && !l.skip), doc), sized: D.sized !== false };
+  return { lo: C.soft(own1.lo), hi: C.soft(own1.hi, true), exact: [own1.lo, own1.hi], full: own1.ok, n: own1.n, lines, miss: Object.values(rows), none: D.none, cabs: C.cabCount(D.lines), levels: Object.fromEntries(Object.entries(lv).map(([k, z]) => [k, { lo: C.soft(z.lo), hi: C.soft(z.hi, true), ok: z.ok, miss: z.miss }])), mark: markOf(P, own1.lines.filter(l => !l.no && !l.skip), doc), sized: D.sized !== false };
 }
 async function sample(b){ const D = linesOf(b); if (!D) return { ok: false, error: 'This design could not be read.' }; const doc = await load(), B = await book(doc); return Object.assign({ ok: true }, rough(doc, B, D, false)); }
 
 /* ── what a customer's page gets: per choice a mark, a typical low and high to charge, its unit, and under / within / over. Nothing else. ── */
 const UNIT = { 'sq ft': 'per sq ft', 'lin ft': 'per foot', each: 'each', set: 'for the set' }, SAME = 'No change in price';
 function unitOf(row, l){ const r = R.get(row); return (UNIT[r.unit] || r.unit); }
-function setOf(P, doc, lines, opt){ const z = C.sum(lines, P, { opt }), rows = [...new Set(lines.map(l => l.row))]; if (!z.ok) return null; const cabs = C.cabCount(lines); if (rows.length === 1 && !cabs && new Set(lines.map(l => l.lv)).size === 1) { const p = P(lines[0].row, lines[0].lv, lines[0]); return { mark: markOf(P, lines, doc), low: p.lo, high: p.hi, unit: unitOf(lines[0].row) }; } return { mark: markOf(P, lines, doc), low: C.soft(z.lo), high: C.soft(z.hi, true), unit: cabs ? 'for ' + cabs + ' cabinet' + (cabs === 1 ? '' : 's') : 'for this design' }; }
+function setOf(P, doc, lines, opt){ const z = C.sum(lines, P, { opt }), rows = [...new Set(lines.map(l => l.row))]; if (!z.ok) return null; const cabs = C.cabCount(lines); if (rows.length === 1 && !cabs && new Set(lines.map(l => l.lv)).size === 1) { const p = P(lines[0].row, lines[0].lv, lines[0]); return { mark: markOf(P, lines, doc), low: p.how === 'worked' ? C.soft(p.lo) : p.lo, high: p.how === 'worked' ? C.soft(p.hi, true) : p.hi, unit: unitOf(lines[0].row) }; } return { mark: markOf(P, lines, doc), low: C.soft(z.lo), high: C.soft(z.hi, true), unit: cabs ? 'for ' + cabs + ' cabinet' + (cabs === 1 ? '' : 's') : 'for this design' }; }
 function sizeless(lines){ return lines.map(l => l.q == null ? Object.assign({}, l, { q: 1 }) : l); }
 function answer(doc, B, D, b, sure){
   const P = pricer(doc, B, true), bud = C.budget(b.budget), ib = obj(b.items), out = { ok: true, choices: {}, sets: {} }, base = C.sum(D.lines, P), wide = C.label(base, bud); if (wide) out.label = wide;

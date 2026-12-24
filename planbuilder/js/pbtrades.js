@@ -23,6 +23,7 @@ import { addItem } from './model.js';
 import { resolveLink } from './crm.js';
 import { crmM } from './calcbridge.js';
 import * as SU from './pbsetup.js';
+import { installBudget } from './designbudget.js';   // patch DESIGNPRICE
 import { tradeTakeoff, ebTradeLines, priceLine, nameMatch, TRADE_LIST } from './pbtrades-core.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -153,6 +154,7 @@ export function installTrades(app) {
     b.onclick = () => T.open();
     const eb = document.getElementById('btn-pbm-eb'); if (eb && eb.parentNode === tb) eb.after(b); else tb.append(b);
   }
+  try { installBudget(app); } catch (e) { console.warn('DESIGNPRICE', e); }
 
   // ---------------------------------------------------------------- 2. trade layers in 3D
   const stage = $('#stage') || document.body;
