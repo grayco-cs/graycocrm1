@@ -51,7 +51,7 @@ body.pbf-mo .main{margin-right:336px}body.pbf-mo .right{display:none!important}
 
 /* ── in 3D: camera, walk, play ── */
 body.pbf .view-btns{right:auto;max-width:calc(100% - 20px);flex-wrap:wrap}
-body.pbf .view-btns #rd-more{display:none!important}body.pbf .view-btns.rd-few>#pbf-play{display:inline-flex!important}
+body.pbf .view-btns #rd-more{display:none!important}
 body.pbf .view-btns button,body.pbf .view-btns select{height:40px;min-height:40px;border-radius:10px;font-weight:600;padding:0 13px}
 body.pbf-3d .left .tools,body.pbf-3d .left .phase-bar,body.pbf-3d .left .toggles,body.pbf-3d .left .import-btn,body.pbf-3d .status .cmd,body.pbf-3d .status .cad-tg,body.pbf-3d .status .len{display:none!important}
 /* PlanBuilder's own "3D" strip repeats Walk, Record and 2D plan: only what it assumed stays */

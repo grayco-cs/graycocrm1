@@ -188,7 +188,7 @@ const app = {
     if (fast) { this.plan.drawSoon(); if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.plan.draw();
     this.takeoff = this.takeoffNow();
-    $('#totals').textContent = `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` + (this.customer || this.noMoney || !this.totalWord() ? '' : ` · ${this.totalWord()}`);
+    $('#totals').textContent = `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF${this.takeoff.summary.roofSquares >= 0.05 ? ` · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` : ''}` + (this.customer || this.noMoney || !this.totalWord() ? '' : ` · ${this.totalWord()}`);
     this.renderLevels();
     this.renderProps();
     this.updateUndo();
