@@ -7,7 +7,7 @@
    (any case or spacing) are the same role. */
 'use strict';
 const LABEL = 'Assistant Project Manager', SHORT = 'APM';
-const APM_RE = /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)/i;
+const APM_RE = /(^|[^a-z])apm([^a-z]|$)|\bass(?:istant|ist|t)\b\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(\/-]*ass(istant|ist|t)\b/i;
 function s(v){ return v == null ? '' : String(v).trim(); }
 /* is this role text an APM's? (a role, a title, a gc_staff profile 'apm', or several joined) */
 function isApmRole(r){ return APM_RE.test(s(r)); }

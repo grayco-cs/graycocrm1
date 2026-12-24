@@ -13,6 +13,8 @@
 --
 -- Sketch (review with the store layout before use; test on a copy first):
 --
+-- Spellings it knows (the same as netlify/functions/_lib/apmrole.js and nomoney.js): APM, Assistant / Assist. / Asst. PM or Project Manager, PM or
+-- Project Manager Assistant; Superintendent, Super, Supt., Field Supervisor. Never an Admin, Owner or Office role.
 -- 1) a helper that answers "is the caller an APM or a super" from the staff list + the CRM people role:
 --
 -- create or replace function public.gc_no_cust_money() returns boolean
@@ -23,7 +25,8 @@
 --      where k.key = 'users'
 --        and lower(u->>'email') = lower(auth.jwt()->>'email')
 --        and coalesce(u->>'active', 'true') <> 'false'
---        and (u->>'role') ~* '(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m|project\s*manager)|^superintendent$|^field supervisor$'
+--        and ((u->>'role') ~* '(^|[^a-z])apm([^a-z]|$)|\y(assistant|assist|asst)\y\.?\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)|(project\s*manager|(^|[^a-z])pm)[\s,(/-]*(assistant|assist|asst)\y'
+--          or ((u->>'role') ~* 'super|\ysupt\y' and (u->>'role') !~* 'project\s*manager|assistant'))
 --        and (u->>'role') !~* 'admin|owner|office'
 --   );
 -- $$;

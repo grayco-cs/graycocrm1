@@ -29,7 +29,13 @@ const NOKEY = 'server reader not set up (ANTHROPIC_API_KEY is not set on Netlify
 
 /* ── who may ask: an admin, the office, a PM (by role — the gc_staff row / profile, or the people list) ── */
 const PM_RX = /project\s*manager|\bapm\b|assistant\s*p(m|roject)|(^|[^a-z])pm([^a-z]|$)/i;
-async function allowed(who){
+/* patch INSDOORS: the Insurance PM reads a contract of his own jobs, or one that is on no job yet (just added); never one of another PM's job */
+async function insMay(who, row, users, ref){
+  const JP = require('./_lib/jobpm.js'); if (!JP.insRole(who, users, s(row && row.profile))) return null;
+  const C = require('./portal.js')._core, data = await C.crmData(true), on = arr(data.projectDocs).filter(function(d){ return d && ref && [d.ref, d.url, d.fileUrl].some(function(x){ return s(x) === ref; }); });
+  return on.every(function(d){ const pid = s(d.pid || d.projectId || d.jobId); return !pid || JP.insOwnJob(who, data, arr(data.projects).find(function(p){ return p && s(p.id) === pid; }), s(row && row.profile)); });
+}
+async function allowed(who, ref){
   if (!who || who.ok === false) return false;
   if (who.marketing === true || low(who.role) === 'marketing') return false;
   const OA = require('./_lib/office-access.js');
@@ -37,6 +43,7 @@ async function allowed(who){
   if (row && (row.active === false || low(row.profile) === 'marketing' || row.mkt_active === true)) return false;
   if (SR.isAdmin(who)) return true;
   try { if (await OA.officeOrAdmin(who, { row: row })) return true; } catch (e) {}
+  let ppl = null; try { ppl = arr(await OA.people()); const im = await insMay(who, row, ppl, s(ref)); if (im !== null) return im; } catch (e) { if (ppl && require('./_lib/jobpm.js').insRole(who, ppl, s(row && row.profile))) return false; }
   if (PM_RX.test(s(who.role)) || (row && (PM_RX.test(s(row.role)) || PM_RX.test(s(row.profile))))) return true;
   if (row && s(row.profile)) return false;   /* a profile an admin set (estimator, crew …) decides */
   let users = []; try { users = arr(await OA.people()); } catch (e) { users = []; }
@@ -150,7 +157,8 @@ exports.handler = async function(event){
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: JH, body: '' };
   const who = await require('./portal.js')._core.gcStaffAuth(event);
   if (!who.ok) return J(who.statusCode || 401, { ok: false, error: who.error });
-  if (!(await allowed(who))) return J(403, { ok: false, error: 'Reading contract amounts is for the admins, the office and the PMs.' });
+  let ref = ''; try { ref = s((JSON.parse(event.body || '{}') || {}).ref); } catch (e) {}
+  if (!(await allowed(who, ref))) return J(403, { ok: false, error: 'Reading contract amounts is for the admins, the office and the PMs.' });
   const qs = event.queryStringParameters || {};
   if (event.httpMethod === 'GET' && qs.ping) return J(200, { ok: true, ready: AI().ready() });
   if (event.httpMethod !== 'POST') return J(405, { ok: false, error: 'POST only.' });

@@ -92,6 +92,7 @@ async function whoIs(auth){
   const ur = require('./_lib/roles.js').gateText(u && u.role, data);   /* patch ROLEADMIN: a created role reads as its base */
   who.office = !who.admin && (/office/.test(low(auth.role)) || !!(u && u.active !== false && /office/i.test(ur)));
   who.pm = !!(u && u.active !== false && /project manager|(^|\W)pm(\W|$)|estimat/i.test(require('./_lib/apmrole.js').gateText(ur) + ' ' + s(u.payType)));
+  if (!who.pm && data) { try { who.pm = require('./_lib/jobpm.js').insRole(who, data.users); } catch (e) {} }   /* patch INSDOORS: the Insurance PM; myJobs and pmOnly keep it to his own jobs */
   return { who: who, data: data };
 }
 function myJobs(data, who){

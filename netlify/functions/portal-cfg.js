@@ -26,6 +26,7 @@ async function rights(who, data, p){
   let office = false; try { office = await require('./_lib/office-access.js').officeOrAdmin(who, { users: data.users }); } catch (e) { office = false; }
   if (who.admin || office) return { see: true, all: true };
   const u = arr(data.users).find(function(x){ return x && x.active !== false && low(x.email) === low(who.email); });
+  if (u && require('./_lib/jobpm.js').insRole(who, data.users)) return { see: require('./_lib/jobpm.js').insOwnJob(who, data, p), all: false };   /* patch INSDOORS: the Insurance PM, his own jobs only */
   if (!u || !(PM_RX.test(s(u.role)) || PM_RX.test(s(u.profile)))) return { see: false, all: false };
   const mine = [p.pm, p.apm, p.assistantPm].map(low).filter(Boolean);
   return { see: mine.indexOf(low(u.name)) >= 0 || mine.indexOf(low(u.email)) >= 0, all: false };
