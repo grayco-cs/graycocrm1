@@ -84,7 +84,8 @@ export function installHasJob(app) {
   const save0 = app.save; app.save = function () { save0.apply(this, arguments); try { look(); } catch (e) { console.warn('PLANHASJOB', e); } };
   const open0 = app.open; app.open = function () { off(); return open0.apply(this, arguments); };
   /* sending, printing and the customer page need the job first */
-  H.need = what => { const P = app.project; if (tied(P) || !B() || !info().can) return true; const r = P.askJob || P.wasJob ? { list: find(facts(P)).list } : find(facts(P)); if (r.sure && !app.otherJob(P, r.sure)) { put(r.sure); return true; } if (r.list.length) ask(r.list); else form({}); app.toast(`Put the plan on a job first, then ${what}.`, 6000); const c = document.getElementById('pj-card'); if (c) c.scrollIntoView({ block: 'nearest' }); return false; };
+  H.need = what => { const P = app.project; if (tied(P) && app.tieHold && app.tieHold.id === P.id) { off(); app.tieHold = null; app.ebSend(true); }   /* he saw the job and goes on: it is right */
+    if (tied(P) || !B() || !info().can) return true; const r = P.askJob || P.wasJob ? { list: find(facts(P)).list } : find(facts(P)); if (r.sure && !app.otherJob(P, r.sure)) { put(r.sure); app.toast(`Look at the job first, then ${what}.`, 6000); return false; } if (r.list.length) ask(r.list); else form({}); app.toast(`Put the plan on a job first, then ${what}.`, 6000); const c = document.getElementById('pj-card'); if (c) c.scrollIntoView({ block: 'nearest' }); return false; };
 
   /* Projects: the plans that are on no job. Admins and the office see everybody's, a PM his own. Nothing happens by itself */
   H.box = () => {
