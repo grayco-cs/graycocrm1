@@ -109,7 +109,8 @@ async function saveSettings(v, by){
 /* the suggested credit for a referred job's contract value */
 function suggest(contract, st){
   st = st || cleanSettings(null); const c = num(contract);
-  for (const t of st.tiers) if (!t.upTo || c <= t.upTo) return t.amount;   /* "over 50k": a job of exactly $50,000 is still the second step */
+  const last = st.tiers.length - 2;   /* owner 12/24: "from 10-25k", "25-50k", "over 50k": $10,000 is already the second step, exactly $50,000 is not over $50,000 yet */
+  for (let i = 0; i < st.tiers.length; i++) { const t = st.tiers[i]; if (!t.upTo || c < t.upTo || (i === last && c === t.upTo)) return t.amount; }
   return st.tiers[st.tiers.length - 1].amount;
 }
 function memberLink(m, st){ return (st ? st.siteUrl : DEFAULTS.siteUrl) + '/?ref=' + encodeURIComponent(m.code) + '#referrals'; }
@@ -582,7 +583,8 @@ async function portal(data, p, body, ctx){
     if (op === 'state') return { code: 200, body: await portalState(p) };
     if (op === 'join' || op === 'refer') {
       const cu = custOf(p);
-      const j = await upsertMember({ name: s(body.name) || cu.name, email: s(body.email) || cu.email, phone: s(body.phone) || cu.phone, how: s(body.how) || 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal' });
+      /* only what is on the job, never what is typed: a typed e-mail opened somebody else's membership (security 12/24) */
+      const j = await upsertMember({ name: s(body.name) || cu.name, email: cu.email, phone: cu.phone, how: s(body.how) || 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal' });
       if (op === 'refer') await refer(j.member, body.referred || {}, { via: 'portal', by: 'customer portal', how: 'from the customer portal (referral program)' });
       else if (j.created) { try { await mailAdmins('🤝 New referral program member: ' + j.member.name, [j.member.name + ' joined the referral program from their customer portal (job ' + s(p.name) + ').', 'Member code ' + j.member.code + '.']); } catch (e) {} }
       return { code: 200, body: Object.assign(await portalState(p), { done: op === 'refer' ? 'Thank you! We will reach out to them — and you earn GrayCo credit when they hire us.' : 'You are in the GrayCo referral program.' }) };
