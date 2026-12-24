@@ -44,7 +44,7 @@ function dueOf(r){ return ymd(r.dueDate || r.due) || (ymd(r.date || r.sentDate) 
 /* data: { invs | invoices, projects, customers }; opts: { customer, pid, from, to, today } */
 function build(data, opts){
   opts = opts || {};
-  const today = ymd(opts.today) || new Date().toISOString().slice(0, 10);
+  const today = ymd(opts.today) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });   /* the day in Memphis: after 6 PM the world clock is already on tomorrow */
   const to = ymd(opts.to) || today, from = ymd(opts.from) || '';
   const P = arr(data.projects).filter(function(p){ return !p.deleted; });
   const job = opts.pid ? P.find(function(p){ return s(p.id) === s(opts.pid); }) : null;
