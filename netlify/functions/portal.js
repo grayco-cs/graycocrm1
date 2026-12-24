@@ -4684,6 +4684,7 @@ exports.handler = async function (event) {
       return reply(200, headers, { ok: true, url: await G.docSigned(pa.ref), name: pa.fileName || ('Pay app ' + pa.number + '.pdf') });
     }
     if (body.preview === true) return reply(403, headers, { ok: false, preview: true, error: 'This is a preview — only the customer can approve.' });
+    { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an approval with a name on it is a signature */
     const r = await G.gcApprovePay(data, p, body, ip);
     return reply(r.code, headers, r.out);
   }
