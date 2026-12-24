@@ -179822,7 +179822,7 @@ function unhideProfileTabs(role){
   try {
     var m = me(), H = W._gcNavHidden, l = ux()[role];
     if (m && H && hidSaved && hidSaved.id === m.id && (!TAILORED[role] || hidSaved.role !== role)) { H[m.id] = hidSaved.list; hidSaved = null; rerender(); }   /* patch VAS: put it back */
-    if (!m || !H || !TAILORED[role] || !Array.isArray(l)) return;
+    if (!m || !H || !TAILORED[role] || role === 'Insurance' /* patch CLAIMWAY: the same tabs are put away as for a PM */ || !Array.isArray(l)) return;
     var hid = arr(H[m.id]); var keep = hid.filter(function(id){ return l.indexOf(id) < 0 || (!viewAs() && typeof W._gcTabVisKeepOff === 'function' && W._gcTabVisKeepOff(m.id, id)); });   /* patch TABVIS */
     if (keep.length !== hid.length) { if (!hidSaved) hidSaved = { id: m.id, role: role, list: hid.slice() }; H[m.id] = keep; rerender(); }   /* this screen only — the person's saved nav settings are not changed */
   } catch (e) {}
@@ -232287,7 +232287,7 @@ function scoped(p){ try { return typeof W._gcProjScope === 'function' && arr(W._
 /* his jobs: the jobs where he is the superintendent, the PM or the APM (myJobsOf's rule) and the jobs the Projects list gives him */
 function hisJob(p){ return !!p && !p.deleted && (superOn(p) || teamOn(p) || scoped(p)); }
 function can(p){ return isSuper() && !seesAll() && hisJob(p); }
-function canTab(){ return seesAll() || ((isPm() || isSuper()) && !(W._gcNoCustMoney && W._gcNoCustMoney())); }   /*PMPOSTALL*/
+function canTab(){ return seesAll() || ((isPm() || isSuper() || role() === 'Insurance' /* patch CLAIMWAY */) && !(W._gcNoCustMoney && W._gcNoCustMoney())); }   /*PMPOSTALL*/
 
 /* ── the paperwork To-Dos: the job's superintendent (an active person on the team), else the PM ── */
 function activeUser(n){
@@ -233933,7 +233933,7 @@ W._gcMaintCanSee = function(){
     var r = role();
     if (isAdmin()) return !r || /^(admin|office|project manager|assistant pm)$/i.test(r);
     if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true;
-    return /^(project manager|office( admin| manager)?|assistant pm|apm)$/i.test(r);
+    return /^(project manager|insurance|office( admin| manager)?|assistant pm|apm)$/i.test(r);   /* patch CLAIMWAY */
   } catch (e) { return false; }
 };
 function toast(msg, bad){ try { var t = D.createElement('div'); t.setAttribute('role', 'status'); t.textContent = msg; t.className = 'gcmt-toast' + (bad ? ' bad' : ''); D.body.appendChild(t); (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ try { t.remove(); } catch (e) {} }, 4200); } catch (e) {} }
@@ -346243,7 +346243,7 @@ function wrapHelp(){
 }
 /* the PM role's day-one left menu (patch RP's W._gcRP.menu is wrapped once more, outermost) */
 var PM_HIDE = { marketing: 1, roofscout: 1, cordova: 1, gmail: 1, claude: 1, products: 1, mastercrm: 1 };
-function pmRole(){ try { return !!(W._gcRP && typeof W._gcRP.role === 'function' && W._gcRP.role() === 'Project Manager'); } catch (e) { return false; } }
+function pmRole(){ try { return !!(W._gcRP && typeof W._gcRP.role === 'function' && /^(Project Manager|Insurance)$/.test(W._gcRP.role()) /* patch CLAIMWAY */); } catch (e) { return false; } }
 function wrapMenu(){
   var R = W._gcRP; if (!R || typeof R.menu !== 'function' || R.menu.__rd) return;
   var o = R.menu;
@@ -351816,7 +351816,7 @@ function AJ(){ return A().AJ; }
 function L(){ return W._gcLumpSum; }
 function canSee(){ try { return !!A() && !!(W._gcMaintCanSee && W._gcMaintCanSee()) && (A().me().priv || isPM()); } catch (e) { return false; } }
 /* prices are on this page: a PM yes, an assistant PM or a super no (by role) */
-function isPM(){ try { return /^project manager$/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role())); } catch (e) { return false; } }
+function isPM(){ try { return /^(project manager|insurance)$/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role())); /* patch CLAIMWAY */ } catch (e) { return false; } }
 function canPay(){ try { return !!(L() && L().canUse()); } catch (e) { return false; } }
 var S = { el: null, pid: '', q: '', show: 'open', tick: {}, pay: null, adding: false, msg: null, sig: '' };
 
