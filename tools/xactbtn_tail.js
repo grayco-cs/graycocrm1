@@ -121,7 +121,8 @@ function paintRoot(root, A0){
   Array.prototype.forEach.call(old, function(n){ if (!have || !have.contains(n)) n.remove(); });
   if (have) have.remove();
   var w = D.createElement('span'); w.className = 'gcxb-wrap'; w.setAttribute('data-k', key); w.setAttribute('data-claim', pl.claimId);
-  w.innerHTML = pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');
+  w.innerHTML = '<button type="button" class="gcbb-btn sm gcxb-m" aria-expanded="false">' + pl.progs.map(function(k){ return PROG[k].name; }).join(', ') + ' ▾</button>' + pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');
+  var mb = w.querySelector('.gcxb-m'), fold = function(){ w.classList.toggle('open', !!A.S.gcxbOpen); mb.setAttribute('aria-expanded', String(!!A.S.gcxbOpen)); }; mb.onclick = function(e){ e.stopPropagation(); A.S.gcxbOpen = !A.S.gcxbOpen; fold(); }; fold();   /* patch INSPLAIN: one button on a phone */
   var before = hd.querySelector('[data-a="settings"]') || hd.querySelector('[data-a="mitall"]') || hd.querySelector('[data-a="close"]');
   if (before && before.parentNode === hd) hd.insertBefore(w, before); else hd.appendChild(w);
 }
@@ -142,7 +143,7 @@ W._gcbbAfterRender = function(A){ try { if (!A || !A.root || PAINTING) return; c
 function css(){
   if (D.getElementById('gcxb-css')) return;
   var st = D.createElement('style'); st.id = 'gcxb-css';
-  st.textContent = '.gcxb-wrap{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}.gcxb{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}' +
+  st.textContent = '.gcxb-m{display:none!important}@media (max-width:700px){.gcxb-m{display:inline-flex!important;min-height:44px}.gcxb-wrap:not(.open)>.gcxb{display:none}}.gcxb-wrap{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}.gcxb{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}' +
     '.gcxb a.gcbb-btn{text-decoration:none}.gcbb-hd .gcxb .gcxb-imp{background:#fff;color:var(--brand,#241968);border-color:#fff}' +
     '.gcxb-ov{position:fixed;inset:0;z-index:2147483200;background:rgba(15,12,40,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px;min-height:0}' +
     '.gcxb-ov .gcxb-sh{width:100%;max-width:560px;background:var(--card,#fff);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.3);padding:16px}' +
