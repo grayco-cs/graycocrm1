@@ -554,6 +554,21 @@ async function wallHit(k, win, n){
     return r && r.ok ? Math.max(v, out) : v; } catch (e) { return v; }
 }
 function wallKey(lk, o, a){ return h(a) + ':' + msgSig(lk, o); }
+/* 'code' | 'typed' (a person wrote it or sent it with a click) | 'auto': one answer for the limit per person (wall) and for "new customers only"
+   (_lib/newcust.js). A person's "Question about the code" is not a sign-in code. meta.self = the CRM sends it by itself, also when a staff member's
+   request is what woke it up; meta.backlog = a pile that goes by itself */
+function kindOf(lk, o, info){
+  info = info || {}; const meta = obj(info.meta), auto = !!info.auto; if (inCodeSend()) return 'code'; if (meta.backlog || (meta.self && info.tag !== 'manual')) return 'auto';
+  const words = lk === 'sms' ? s(new URLSearchParams(typeof o.body === 'string' ? o.body : '').get('Body')) : '', isC = isCode(lk, o, info) || (lk === 'sms' && info.tag === 'reply' && /\b\d{6}\b/.test(words));
+  let cls = 'strict'; try { cls = require('./custquiet.js').massClass(); } catch (e) {}
+  if (cls === 'strict' && !auto && !meta.mainFive && !meta.apptWelcome && !meta.auto && (meta.click || staffPressed())) cls = 'person';
+  return info.tag === 'manual' || cls === 'typed' || cls === 'person' ? 'typed' : isC ? 'code' : 'auto';
+}
+/* what a message is: 'staff' | 'emergency' | 'sub' | 'answer' (asked for with that word, like HELP) | the three above */
+function whatIs(lk, o, info){
+  info = info || {}; const meta = obj(info.meta); if (info.staffOnly || info.tag === 'staff') return 'staff'; if (info.tag === 'emergency' || meta.emergency || meta.oncall) return 'emergency';
+  if (isSubMail(lk, o, info) || /^(subdoc|insurer)$/.test(s(info.tag))) return 'sub'; if (meta.davisWeek) return 'typed'; const k = kindOf(lk, o, info); return k === 'auto' && info.tag === 'reply' ? 'answer' : k;
+}
 async function wall(lk, o, info){
   info = info || {}; const meta = obj(info.meta), addrs = outAddrs(lk, o); if (!lk || !addrs.length) return null;
   let out = DEF.out; try { out = Object.assign({}, DEF.out, (await settings()).out); } catch (e) {}
@@ -576,10 +591,7 @@ async function wall(lk, o, info){
   }
   /* patch PERSONWALL (owner 12/24): the limit per person — customers, subs and everybody else outside GrayCo. A text answered to a HELP / a notice
      tagged "reply" that holds no code counts as an automatic message; what a person typed or sent with a click is only counted. */
-  const sub = isSubMail(lk, o, info), isC = inCodeSend() || isCode(lk, o, info) || (lk === 'sms' && info.tag === 'reply' && /\b\d{6}\b/.test(words));
-  let cls = 'strict'; try { cls = require('./custquiet.js').massClass(); } catch (e) {}
-  if (cls === 'strict' && !auto && !meta.mainFive && !meta.apptWelcome && !meta.auto && (meta.click || staffPressed())) cls = 'person';
-  const kind = inCodeSend() ? 'code' : meta.backlog ? 'auto' : info.tag === 'manual' || cls === 'typed' || cls === 'person' ? 'typed' : isC ? 'code' : 'auto';   /* a person's "Question about the code" is not a sign-in code; backlog = a pile held by data-entry mode that goes by itself: at most 3 a day, like every automatic one */
+  const sub = isSubMail(lk, o, info), kind = kindOf(lk, o, info);
   const free = info.tag === 'manual' || code || sub, mine = addrs.filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a)); if (!mine.length) return null;
   const byItself = !!(auto || ctxKind() || meta.mainFive || meta.apptWelcome || meta.own);
   if (!free) for (const a of mine) {
@@ -770,5 +782,5 @@ async function unlockFinish(email, code, ip){
 }
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
-module.exports = { stoppedList, codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
+module.exports = { stoppedList, whatIs, limitOut, outAddrs, codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
   pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, asked, isAsked, ASK_DAY, sbKey, request, noteStaff, staffPressed, seen, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };

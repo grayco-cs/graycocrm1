@@ -19,7 +19,7 @@
      Autodesk, geocoding / solar, Turnstile, staff web-push (web-push only ever goes to staff phones).
    FAIL CLOSED: when the flag cannot be read (no service key, Supabase down, bad answer) the CRM counts as PAUSED.
    The flag is read only when something is about to be sent, and cached 30 s per function instance.
-   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF at 2027-01-01 00:00 America/Chicago — a date rule read here,
+   patch OWNERDEC (owner 12/4, 12/24): data-entry mode ENDS BY ITSELF on Monday 2027-01-04, 9 AM America/Chicago — a date rule read here,
    no timer: a flag turned on before that moment counts as OFF from that moment on (customer automations resume). Staff can
    turn it on again afterwards (a flag saved on / after the end date is obeyed as usual). */
 'use strict';
@@ -37,8 +37,8 @@ const ALLOW_WRITE_HOSTS = [
   /^localhost$/i, /^127\.0\.0\.1$/i
 ];
 let state = { at: 0, paused: null, why: '' };
-const ENDS_AT = Date.parse('2027-01-01T06:00:00Z');   /* = 2027-01-01 00:00 America/Chicago (CST, UTC-6) */
-const ENDS_LABEL = 'Jan 1';
+const ENDS_AT = Date.parse('2027-01-04T15:00:00Z');   /* = Monday 2027-01-04 9:00 AM America/Chicago (CST, UTC-6); owner 12/24, was January 1 */
+const ENDS_LABEL = 'Jan 4';
 const _clock = { now: function(){ return Date.now(); } };
 /* a flag turned on before the end date, read at / after it → ended (the flag's own `at` is when it was last saved) */
 function autoEnded(v, now){
@@ -64,7 +64,7 @@ function apptWelcomePass(){
 }
 /* patch WELCOMEAPPR (owner 12/15: "Let the welcome to Grayco texts and customer portals send out but keep all other auto texts and emails
    until January 1 … as approvals to admin"): an ADMIN-APPROVED "👋 Welcome to GrayCo" or customer-portal invite card (portal.js aqSend marks
-   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the Jan 1 end date (from then
+   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the January 4 end date (from then
    on the normal rules apply), never when WELCOME_APPR_OFF=1. Everything after this guard still applies (STOP, 🔕, quiet hours 7 PM–7 AM). */
 function welcomeApprOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.WELCOME_APPR_OFF).trim()); }
 function welcomeApprPass(){
@@ -249,6 +249,8 @@ async function logSend(kind, opts, status, res){
    installResend → a lazily required function file installs pause again), the outer guard's send ran through the inner guard too: every
    sign-in code counted twice against the per-address cap and the second code of the day was dropped. The final send now runs inside
    guardAls, and a guard reached from inside it passes the call straight through. */
+/* NEWONLY: the same stopped message is asked again by the next run: one line a day in "Sent by the CRM" is enough */
+async function onceADay(lk, o){ try { const M = require('./mailguard.js'); return (await M.D.hit('nb:' + M.chicago(M.D.now()).day + ':' + M.h(M.outAddrs(lk, o).join(',') + '|' + bodyText(o).slice(0, 400)), 86400)) === 1; } catch (e) { return true; } }
 const guardAls = new (require('async_hooks').AsyncLocalStorage)();
 async function guardedFetch(raw, url, opts){
   if (guardAls.getStore()) return raw.call(globalThis, url, opts);
@@ -298,6 +300,17 @@ async function guardedFetch(raw, url, opts){
     const fake = fakeResponse(c);
     if (lk) await logSend(lk, o, 'paused', fake);
     return fake;
+  }
+  /* patch NEWONLY (owner 12/24: "Start Jan 4 yes … only for all new customers"): automatic texts and e-mails go to customers first added on or
+     after January 4 only; everybody from before sees it on the portal page. One rule: _lib/newcust.js. It cannot run → not sent. */
+  if (lk) {
+    let meta = {}, wn = null; try { const cx = require('./custquiet.js').ctx(); meta = (cx && cx.meta) || {}; } catch (e) {} let GLn = null; try { GLn = require('./golive.js'); } catch (e) {}
+    const son = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
+    try { wn = await require('./newcust.js').gate(lk, o, { tag: safetyTag(), auto: GLn && GLn.autoOf ? GLn.autoOf() : null, staffOnly: son, meta: meta }); }
+    catch (e) { const say = 'Not sent: the check for new customers could not run'; wn = { why: say, fake: fakeResponse({ status: 503, fake: { error: say }, headers: { 'x-gc-guard': 'before', 'x-gc-say': say } }) }; }
+    if (wn && wn.wait) { const hw = await waitTurn(target, o, lk, wn); if (hw) return hw; }
+    if (wn) { try { console.log('[newonly] ' + (lk === 'sms' ? 'text' : 'e-mail') + ' not sent (' + wn.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push(wn.before ? 'before: ' + wn.why : 'guard: ' + wn.why); } catch (e) {}
+      if (await onceADay(lk, o)) await logSend(lk, o, 'not sent: ' + wn.why, wn.fake); return wn.fake; }
   }
   /* patch GOLIVE2 (owner 12/4: "nothing from past going out ever"): the last guard — an automatic customer e-mail / text whose
      source record (marked by golive.withSource) is dated before the go-live cutoff is refused here, answered like a success

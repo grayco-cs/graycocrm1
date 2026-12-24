@@ -56,8 +56,8 @@ function mapOf(data){
   maps.set(data, M); return M;
 }
 let CACHE = { at: 0, data: null };
-async function lists(){
-  if (CACHE.data && Date.now() - CACHE.at < 120000) return CACHE.data;
+async function lists(fresh){
+  if (!fresh && CACHE.data && Date.now() - CACHE.at < 120000) return CACHE.data;
   let d = {}; try { d = await require('./mailidx.js').crmData(['customers', 'projects', 'leads', 'subs', 'vendors']); } catch (e) { d = {}; }
   if (Object.keys(d || {}).length) CACHE = { at: Date.now(), data: d }; return d || {};
 }
@@ -133,4 +133,4 @@ async function onJob(pid, addrs){
   const d = await lists(), p = arr(d.projects).find(x => x && s(x.id) === s(pid)), mine = arr(addrs).map(clean); if (!s(pid) || !p || !mine.length) return false;
   const c = arr(d.customers).find(x => x && s(x.id) && s(x.id) === s(p.customerId)), has = contactsOf(p).concat(c ? contactsOf(c) : []); return mine.every(a => a && has.indexOf(a) > -1);
 }
-module.exports = { onJob, capped, retryAt, gate, codeTake, together, person, clean, contactsOf, mapOf, CODE_HOUR, CODE_DAY, AUTO_DAY, SUB_AUTO, WALL_DAY, SAY, _reset: () => { CACHE = { at: 0, data: null }; Object.keys(MEM).forEach(k => { delete MEM[k]; }); } };
+module.exports = { lists, LINK_MAX, onJob, capped, retryAt, gate, codeTake, together, person, clean, contactsOf, mapOf, CODE_HOUR, CODE_DAY, AUTO_DAY, SUB_AUTO, WALL_DAY, SAY, _reset: () => { CACHE = { at: 0, data: null }; Object.keys(MEM).forEach(k => { delete MEM[k]; }); } };
