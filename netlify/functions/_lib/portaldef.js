@@ -69,26 +69,26 @@ async function kindFor(C, data, p, ident){
   const hasE = function(list){ return list.map(low).filter(Boolean).some(function(e){ return is('e:' + e); }); };
   const hasP = function(list){ return list.map(phone10).filter(Boolean).some(function(x){ return is('p:' + x); }); };
   let c = null; try { c = require('./portalcfg.js').custRec(data, p); } catch (e) {}
-  c = c || {};
+  c = c || {}; let unsure = false;   /* patch REFWHO: a list could not be read — who this is, is not certain */
   if (hasE([p.clientEmail, p.customerEmail, p.email, c.email].concat(arr(p.moreClientEmails))) || hasP([p.clientPhone, p.customerPhone, p.phone, c.phone])) return { kind: b.kind, base: b.kind, why: 'the customer' };
   const cl = claimOf(data, p) || {}, adj = cl.adjuster || {};
   if (hasE([p.adjusterEmail, p.tpaEmail, adj.email, cl.adjusterEmail]) || hasP([p.adjusterPhone, p.tpaPhone, adj.phone, cl.adjusterPhone])) return { kind: 'ins', base: b.kind, why: 'the job’s adjuster' };
   try {
-    const mem = (await require('./greetname.js').members(data, p)).filter(function(m){ return m && m.status === 'active' && m.kind === 'customer'; });
+    const mem = (await require('./greetname.js').members(data, p, true)).filter(function(m){ return m && m.status === 'active' && m.kind === 'customer'; });
     if (mem.some(function(m){ return (s(m.email) && is('e:' + low(m.email))) || (phone10(m.phone) && is('p:' + phone10(m.phone))); })) return { kind: 'team', base: b.kind, why: 'the customer’s team' };
-  } catch (e) {}
+  } catch (e) { unsure = true; }
   try {
-    const r = await C.kvListRead('gc_portal_signups'), list = r ? arr(r.list) : [];
+    const r = await C.kvListRead('gc_portal_signups'), list = r ? arr(r.list) : []; if (!r) unsure = true;
     const g = list.find(function(x){ return x && x.status === 'granted' && x.grant && arr(x.grant.keys).some(function(k){ return H(k) === String(ident); }) && arr(x.grant.pids).concat([x.grant.pid]).map(s).indexOf(s(p.id)) > -1; });
     if (g) return { kind: low(g.kind) === 'customer' ? b.kind : 'guest', base: b.kind, why: 'a portal sign-up' };
-  } catch (e) {}
-  return { kind: b.kind, base: b.kind, why: 'the customer’s account' };
+  } catch (e) { unsure = true; }
+  return Object.assign({ kind: b.kind, base: b.kind, why: 'the customer’s account' }, unsure ? { unsure: true } : {});
 }
 async function forRow(C, data, p, row){
   let k = null; try { k = await kindFor(C, data, p, row && row.ident); } catch (e) { k = null; }
   const kind = k ? k.kind : 'home';
   const table = await load(false);
-  return { kind: kind, why: k ? k.why : '', a: PD.allows(table, p, kind) };
+  return { kind: kind, why: k ? k.why : '', unsure: !k || k.unsure === true, a: PD.allows(table, p, kind) };
 }
 function header(event, name){ const h = (event && event.headers) || {}; const k = Object.keys(h).find(function(x){ return x.toLowerCase() === name; }); return k ? s(h[k]) : ''; }
 async function forEvent(C, event, data, p, body){

@@ -47,7 +47,7 @@ function checks(v, label){
   const miss = Object.keys(want).filter(k => !want[k].test(T));
   ok(!miss.length, label + ': the Home sections show the job\'s own info (job, PM, papers to sign, change order, schedule, updates, warranty, payments)', miss);
   ok(v.photos >= 2, label + ': photos on the page', v.photos);
-  ok(!v.plans && !v.referral, label + ': Hidden features (maintenance plans, referral program) are not on the page', { plans: v.plans, referral: v.referral });
+  ok(!v.plans && v.referral, label + ': maintenance plans are not on the page; the referral program is (a homeowner)', { plans: v.plans, referral: v.referral });
   ok(!/margin 31%|INTERNAL|Ridgeline|8,765\.43/.test(T), label + ': nothing internal (sub, margin, internal notes)', (T.match(/margin 31%|INTERNAL|Ridgeline|8,765\.43/) || [])[0]);
 }
 console.log('A. desktop');
@@ -84,7 +84,7 @@ async function adminShot(admin){
   let after = null;
   if (admin) {
     await pg.screenshot({ path: path.join(SHOTS, 'admin_custhome.png'), fullPage: true });
-    await pg.click('[data-ch-row="referral"] [data-ch-set="on"]');
+    await pg.click('[data-ch-row="referral"] [data-ch-set="hidden"]');
     await pg.waitForSelector('[data-ch-msg]', { timeout: 5000 }).catch(() => {});
     after = await pg.evaluate(() => ({ st: (document.querySelector('[data-ch-row="referral"] [data-ch-state]') || {}).getAttribute('data-ch-state'), msg: (document.querySelector('[data-ch-msg]') || {}).textContent }));
   }
@@ -93,8 +93,8 @@ async function adminShot(admin){
   return { rows, after, saved, disabled, errs };
 }
 const A1 = await adminShot(true);
-ok(A1.rows.join() === 'plans:hidden,referral:hidden,review:on,heard:on,myhome:on,project:on,choices:on,needs:on,checklist:on,updates:on', 'defaults: maintenance plans + referral Hidden (not finished); the finished features On', A1.rows);
-ok(A1.after && A1.after.st === 'on' && /saved/.test(A1.after.msg || '') && A1.saved && A1.saved.home && A1.saved.home.referral === 'on', 'an admin switches the referral program On → saved (portal settings, set.home)', A1);
+ok(A1.rows.join() === 'plans:hidden,referral:on,review:on,heard:on,myhome:on,project:on,choices:on,needs:on,checklist:on,updates:on', 'defaults: maintenance plans Hidden (not finished); the finished features and the referral program On', A1.rows);
+ok(A1.after && A1.after.st === 'hidden' && /saved/.test(A1.after.msg || '') && A1.saved && A1.saved.home && A1.saved.home.referral === 'hidden', 'an admin switches the referral program Hidden → saved (portal settings, set.home)', A1);
 ok(!A1.errs.length, 'the admin control: zero page errors', A1.errs);
 const A2 = await adminShot(false);
 ok(A2.disabled && !A2.saved, 'not an owner / admin → read-only (every switch disabled)', A2);

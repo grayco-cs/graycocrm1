@@ -37,13 +37,15 @@ W.seedSample({ photos: 5, crmDocs: false });
 W.put('gc_automation_pause', { on: true, at: '2026-12-01T12:00:00Z', since: '2026-12-01T12:00:00Z', by: 'admin.sample@grayco-cs.com' });
 W.resetCaches();
 
-console.log('0 ⚙ Admin → 🏠 Customer portal home: the referral program starts Hidden (not finished until its reward is set)');
+console.log('0 ⚙ Admin → 🏠 Customer portal home: the referral program is On for a homeowner (owner 12/24)');
 let r = await portal({ op: 'state' });
-ok(r.data && r.data.off === true, 'by default the referral card is hidden (nothing sent to the page)', r.data);
+ok(r.data && r.data.ok === true && !r.data.off, 'by default the referral card shows', r.data);
+r = await W.handlerCall('portal', { action: 'settings', set: { home: { referral: 'hidden' } } }, { Authorization: 'Bearer good-admin' }); W.resetCaches();
+r = await portal({ op: 'state' }); ok(r.data && r.data.off === true, 'an admin can still hide it', r.data);
 r = await W.handlerCall('portal', { action: 'settings', set: { home: { referral: 'on' } } }, { Authorization: 'Bearer good-pm' });
 ok(r.status === 403, 'a PM cannot turn it on (owners / admins only, by role)', r.status);
 r = await W.handlerCall('portal', { action: 'settings', set: { home: { referral: 'on' } } }, { Authorization: 'Bearer good-admin' });
-ok(r.status === 200 && r.data.home && r.data.home.referral === 'on', 'an admin turns it On for customers', r.data && r.data.home);
+ok(r.status === 200 && r.data.home && r.data.home.referral !== 'hidden', 'an admin turns it On for customers', r.data && r.data.home);
 W.resetCaches();
 
 console.log('1 the portal\'s 🎁 Referral program: join, refer a friend → a lead');
@@ -99,7 +101,7 @@ ok(sw2.proposed === 0, 'the next sweep proposes nothing again (once per referral
 
 console.log('5 ⚙ Admin → 🏠 Customer portal home: referral Hidden');
 r = await W.handlerCall('portal', { action: 'settings', set: { home: { referral: 'hidden' } } }, { Authorization: 'Bearer good-admin' }); W.resetCaches();
-ok(r.status === 200 && !(r.data.home || {}).referral, 'an admin sets it back to Hidden (the default — nothing stored)', r.data && r.data.home);
+ok(r.status === 200 && (r.data.home || {}).referral === 'hidden', 'an admin hides it again (kept)', r.data && r.data.home);
 r = await portal({ op: 'state' });
 ok(r.data && r.data.off === true && !r.data.member, 'the referral card gets nothing (hidden)', r.data);
 const nRef = (await R.referrals()).length, nLead = (await inbox()).length;

@@ -11,7 +11,7 @@
          plans    🛠 Maintenance plans        auto = the company switch is ON and the job is residential (not commercial, not a GC job)
          heard    🙋 How did you hear about us auto = shown (residential and commercial), never on a GC job
          review   ⭐ Review / testimonial ask  auto = as before (never on a GC job)
-         referral 🎁 Referral program / Refer a friend   auto = as before (never on a GC job)
+         referral 🎁 Referral program / Refer a friend   auto = residential jobs, insurance jobs too — never a GC or commercial job (owner 12/24)
          project  🏗 Request a new project    auto = as before (never on a GC job)
          myhome   🏠 My home / My property    auto = residential jobs only — hidden on a commercial or GC job (patch PORTALJOB,
                                               owner 12/3: "This shouldn't show if it's a commercial job … default is off")
@@ -54,7 +54,7 @@ function commercial(p, cust){
 function resolve(p, o){
   o = o || {};
   const ps = norm(p && p.portalShow), gc = !!o.gc, com = !!o.commercial || gc;
-  const auto = { plans: o.plansOn === true && !com && !(p && p.maintOffer === false), heard: !gc, review: !gc, referral: !gc, project: !gc, myhome: !com /* patch PORTALJOB: residential only */, super: com, pay: true, photos: true, docs: true };
+  const auto = { plans: o.plansOn === true && !com && !(p && p.maintOffer === false), heard: !gc, review: !gc, referral: !com /* patch REFWHO (owner 12/24): residential + insurance, never GC / commercial */, project: !gc, myhome: !com /* patch PORTALJOB: residential only */, super: com, pay: true, photos: true, docs: true };
   const has = p && p._pcHas && typeof p._pcHas === 'object' ? p._pcHas : {};
   CONTENT.forEach(function(k){ auto[k] = has[k] !== false; });   /* patch PORTALJOB: nothing added → hidden */
   const out = { commercial: com, gc: gc, plansOn: o.plansOn === true, mode: {} };
@@ -75,5 +75,7 @@ function superOf(p, users){
   const em = clip(u.email, 120);
   return { name: clip(nm, 60), phone: clip(u.phone || u.cell || u.mobile || '', 40), email: /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(em) ? em : '' };
 }
+/* patch REFWHO: the program is the customer's own — never an adjuster / TPA or somebody the office let in (portaldef.js kinds) */
+function referralKind(kind){ return ['ins', 'guest', 'gc', 'pm'].indexOf(s(kind)) < 0; }
 function forPage(r){ const out = { commercial: !!r.commercial }; KEYS.forEach(function(k){ out[k] = r[k] !== false; }); return out; }
-module.exports = { KEYS: KEYS, CONTENT: CONTENT, norm: norm, commercial: commercial, resolve: resolve, forPage: forPage, superOf: superOf };
+module.exports = { KEYS: KEYS, CONTENT: CONTENT, norm: norm, commercial: commercial, resolve: resolve, referralKind: referralKind, forPage: forPage, superOf: superOf };
