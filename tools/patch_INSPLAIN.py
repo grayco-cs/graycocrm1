@@ -33,10 +33,11 @@ r("'.gcbb-brand{display:flex;align-items:center;gap:10px;min-width:0}',", "'[dat
 # ── the list ──
 r("if (L.view === 'mine' && low(r.pm) !== me) return false;", "if (L.view === 'mine' && (low(r.pm) !== me || r.stage === 'closed')) return false;")
 r("['loss', 'Loss', 1], ['lossDate', 'Loss date', 0], ['stageL', 'Stage', 1], ['days', 'Days', 1],", "['loss', 'Loss', 0], ['lossDate', 'Loss date', 0], ['stageL', 'Stage', 1], ['days', 'Days', 0],")
-r("['tpa', 'TPA', 1] /* patch CLAIMAUTO */", "['tpa', 'TPA', 0] /* patch CLAIMAUTO */")
+r("['job', 'Job (PO · street)', 1],", "['job', 'Job (PO · street)', 0],")   # its number and street stand under the customer's name; the TPA column stays (owner 12/23)
+r("if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>'", "if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>' + (r.job && colsOn().indexOf('job') < 0 ? '<small class=\"ins4b-sub\">' + esc(r.job) + '</small>' : '')")
 r("['rcv', 'RCV', 1, 'money']", "['rcv', 'RCV', 0, 'money']")
 r("['nextDue', 'Due', 1], ['docs', 'Docs', 1],", "['nextDue', 'Due', 1], ['docs', 'Docs', 0],")
-r(".ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:170px}.ins4b-tbl td[data-c=\"next\"]{white-space:normal;min-width:180px;", ".ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:150px}.ins4b-tbl td[data-c=\"job\"]{max-width:190px}.ins4b-tbl td[data-c=\"next\"]{white-space:normal;min-width:150px;")
+r(".ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:170px}.ins4b-tbl td[data-c=\"next\"]{white-space:normal;min-width:180px;", ".ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:150px}.ins4b-sub{display:block;color:#64748b;font-size:12px;max-width:210px;overflow:hidden;text-overflow:ellipsis}.ins4b-tbl td[data-c=\"tpa\"]{max-width:130px}.ins4b-tbl td[data-c=\"next\"]{white-space:normal;min-width:150px;")
 # ── a supplement that was only saved ──
 r("if (suppAddress(claim(claimId))) prepareSupplement(claimId, id, '', false);", "if (suppAddress(claim(claimId)) && settings().programs.email.on) return prepareSupplement(claimId, id, '', false).then(function(){ return sp; }, function(){ return sp; });")
 r("A.toast(suppAddress(c) ? 'Supplement request saved and prepared for the adjuster — waiting for approval (📋)' :", "A.toast(!settings().programs.email.on ? 'Supplement request saved. E-mail to the insurance company is switched off: download it and send it yourself' : suppAddress(c) ? 'Supplement request saved and prepared for the adjuster — waiting for approval (📋)' :")

@@ -214284,8 +214284,8 @@ function rows(){
 
 /* ══ LIST VIEW ═══════════════════════════════════════════════════════════════════════════════════════ */
 var COLS = [
-  ['customer', 'Customer', 1], ['job', 'Job (PO · street)', 1], ['loss', 'Loss', 0], ['lossDate', 'Loss date', 0], ['stageL', 'Stage', 1], ['days', 'Days', 0],
-  ['claimNo', 'Claim #', 1], ['tpa', 'TPA', 0] /* patch CLAIMAUTO */, ['carrier', 'Carrier', 0, 'money'], ['adjuster', 'Adjuster', 1], ['pm', 'PM', 1], ['rcv', 'RCV', 0, 'money'], ['acv', 'ACV', 0, 'money'],
+  ['customer', 'Customer', 1], ['job', 'Job (PO · street)', 0], ['loss', 'Loss', 0], ['lossDate', 'Loss date', 0], ['stageL', 'Stage', 1], ['days', 'Days', 0],
+  ['claimNo', 'Claim #', 1], ['tpa', 'TPA', 1] /* patch CLAIMAUTO */, ['carrier', 'Carrier', 0, 'money'], ['adjuster', 'Adjuster', 1], ['pm', 'PM', 1], ['rcv', 'RCV', 0, 'money'], ['acv', 'ACV', 0, 'money'],
   ['collected', 'Collected', 0, 'money'], ['owed', 'Owed', 1, 'money'], ['next', 'Next action', 1], ['nextDue', 'Due', 1], ['docs', 'Docs', 0], ['contact', 'Last contact', 0]
 ];
 var VIEWS = [['all', 'All'], ['mine', 'My claims'], ['needs', 'Needs action'], ['waiting', 'Waiting on carrier'], ['dep', 'Depreciation to recover'], ['mit', 'Mitigation active'], ['closed', 'Closed this month']];
@@ -214324,7 +214324,7 @@ function cell(r, k, M){
     return '<select data-a="ins4stage" data-id="' + esc(r.id) + '" aria-label="Stage">' + stagesK().map(function(x){ return '<option value="' + x.k + '"' + (x.k === r.stage ? ' selected' : '') + '>' + esc(x.l) + '</option>'; }).join('') + '</select>';
   }
   if (k === 'pm' && r.claim) return '<select data-a="ins4bpm" data-id="' + esc(r.id) + '" aria-label="PM"><option value="">—</option>' + pms().map(function(n){ return '<option value="' + esc(n) + '"' + (low(n) === low(v) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + (v && pms().map(low).indexOf(low(v)) < 0 ? '<option value="' + esc(v) + '" selected>' + esc(v) + '</option>' : '') + '</select>';
-  if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>' + (r.lead ? ' <span class="ins4-chip warn">📥 Lead</span>' : '');   /* patch CLAIMAUTO */
+  if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>' + (r.job && colsOn().indexOf('job') < 0 ? '<small class="ins4b-sub">' + esc(r.job) + '</small>' : '') + (r.lead ? ' <span class="ins4-chip warn">📥 Lead</span>' : '');   /* patch CLAIMAUTO */
   if (k === 'tpa') return v === 'No TPA' ? '<span style="color:#64748b">No TPA</span>' : esc(v);
   return esc(v);
 }
@@ -214766,7 +214766,7 @@ var CSS = '.ins4b-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;mar
   '.ins4b-bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:8px 10px;margin:0 0 8px;font-size:13px}.ins4b-bulk select{padding:5px 8px;border:1px solid #cbd5e1;border-radius:8px}' +
   '.ins4b-tblwrap{overflow-x:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.ins4b-tbl{width:100%;border-collapse:collapse;font-size:13px}.ins4b-tbl th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:0;border-bottom:1px solid #e2e8f0;white-space:nowrap}' +
   '.ins4b-sort{border:0;background:none;padding:8px 8px;font-size:11px;font-weight:800;text-transform:uppercase;color:#64748b;cursor:pointer;width:100%;text-align:left}.ins4b-sort.on{color:#1e293b}.ins4b-tbl td{padding:6px 8px;border-top:1px solid #f1f5f9;vertical-align:middle;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}' +
-  '.ins4b-tbl tr:hover td{background:#f8fafc}.ins4b-tbl tr:focus{outline:2px solid #2563eb;outline-offset:-2px}.ins4b-tbl tr.need td:first-child{box-shadow:inset 3px 0 0 #f59e0b}.ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:150px}.ins4b-tbl td[data-c="job"]{max-width:190px}.ins4b-tbl td[data-c="next"]{white-space:normal;min-width:150px;max-width:260px}' +
+  '.ins4b-tbl tr:hover td{background:#f8fafc}.ins4b-tbl tr:focus{outline:2px solid #2563eb;outline-offset:-2px}.ins4b-tbl tr.need td:first-child{box-shadow:inset 3px 0 0 #f59e0b}.ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:150px}.ins4b-sub{display:block;color:#64748b;font-size:12px;max-width:210px;overflow:hidden;text-overflow:ellipsis}.ins4b-tbl td[data-c="tpa"]{max-width:130px}.ins4b-tbl td[data-c="next"]{white-space:normal;min-width:150px;max-width:260px}' +
   '.ins4b-bad{color:#b91c1c;font-weight:800}.ins4b-pct{display:inline-block;width:40px;height:6px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle}.ins4b-pct i{display:block;height:100%;background:#16a34a}' +
   '.ins4b-cards{display:flex;flex-direction:column;gap:8px}.ins4b-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px;font-size:13px;display:flex;flex-direction:column;gap:4px}.ins4b-card .m{color:#475569}' +
   '.ins4b-form{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}.ins4b-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700;color:#334155}.ins4b-form .full{grid-column:1/-1}.ins4b-form input,.ins4b-form select{padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;font-weight:400}' +
