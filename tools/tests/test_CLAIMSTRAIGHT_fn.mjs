@@ -85,6 +85,10 @@ await crew(); L = await claimMail(5); ok('nobody has the position: never a norma
 await crew(Object.assign({}, P1, { active: false })); L = await claimMail(6); ok('the only one has left: the Admins assign', L.id && noAsg(L) && !to().includes(P1.email), [L.pm, to()]);
 await crew(Object.assign({}, P1, { active: false }), P2); L = await claimMail(7); ok('one has left, one is here: the one who is here', L.pm === P2.name, L.pm);
 
+await crew(SR); L = await claimMail(10); ok('the only insurance person has the Senior position: it is his at once', L.pm === SR.name && L.pmEmail === SR.email && /Given to the insurance PM/.test(S(L.notes)) && S(to()) === S([admin1, adminT, SR.email].sort()) && sentOut() === 0, [L.pm, L.notes, to()]);
+{ const team = { leadRoles: { insurance: { name: P1.name, email: P1.email } } }; put('gc_team_settings', team); await crew(P1); L = await claimMail(11); ok('the one insurance PM also sits in the Senior seat (Leads settings): his at once', L.pm === P1.name && sentOut() === 0, [L.pm, L.hold]); delete T.gc_kv.gc_team_settings; }
+await crew(SR, Object.assign({}, SR, { email: 'ins.senior2@grayco-cs.com', name: 'Holder Senior Two' })); L = await claimMail(12); ok('two Seniors and no insurance PM: the Admins assign', L.id && noAsg(L), L.pm);
+
 console.log('5. at night');
 await crew(P1); clock = '2026-12-24T05:00:00Z'; L = await claimMail(8, 'Hail marks seen last month'); ok('a quiet claim: kept for the morning notice (no "now")', L.pm === P1.name && pushes.length === 1 && !pushes[0].o.emergency && sentOut() === 0, [L.pm, pushes, out]);
 L = await claimMail(9, 'EMERGENCY: burst pipe, water is coming in now'); ok('an emergency: at once, in the app only', L.pm === P1.name && pushes.length === 1 && pushes[0].o.emergency === true && S(to()) === S([admin1, adminT, P1.email].sort()) && sentOut() === 0, [L.pm, pushes, out]); clock = '2026-12-23T18:00:00Z';

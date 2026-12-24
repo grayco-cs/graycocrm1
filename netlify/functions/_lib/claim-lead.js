@@ -127,11 +127,12 @@ function assigneeFor(settings, team, users, staff){
 }
 
 /* patch CLAIMSTRAIGHT (owner 12/24): a new claim from claims@ goes straight to the insurance PM — by position, never by name, never a normal PM.
-   One active person holds insurance_pm → theirs. Several → the one Senior Insurance PM has it and picks. Else null: the Admins assign, as before. */
+   One active person holds insurance_pm → theirs. None, but one Senior Insurance PM → his. Several → the one Senior Insurance PM has it and picks. Else null: the Admins assign, as before. */
 async function straightTo(){
   try {
     const PS = require('./positions-store.js'), P = await require('./mailguard.js').D.people(), st = await PS.load(), off = {}; arr(P.staff).forEach(r => { if (r && r.active === false) off[low(r.email)] = 1; });
     const by = id => PS.holders([id], st, P).filter(x => EMAIL.test(low(x.email)) && s(x.name) && !off[low(x.email)]), one = by('insurance_pm'), sr = by('senior_insurance_pm');
+    if (!one.length && sr.length === 1) one.push(sr[0]);   /* the only insurance person has the Senior position (or sits in its seat): he is the insurance PM */
     if (one.length === 1) return { name: one[0].name, email: low(one[0].email), source: 'position', label: 'insurance PM', note: 'Given to the insurance PM' };
     if (one.length > 1 && sr.length === 1) return { name: sr[0].name, email: low(sr[0].email), source: 'position', label: 'Senior Insurance PM', picks: true, note: 'Given to the Senior Insurance PM. The Senior Insurance PM picks who takes it' };
   } catch (e) {}
