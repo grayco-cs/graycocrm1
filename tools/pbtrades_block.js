@@ -84,14 +84,18 @@ W.__gcPbtradesInstall = function(){
     if (!s(o.planId)) return Promise.resolve({ ok: false, why: 'no plan' });
     if (!secs.length) return Promise.resolve({ ok: false, why: 'nothing to send' });
     var P = PB(); if (!P || typeof P._newestEst !== 'function' || typeof P._writeEst !== 'function') return Promise.resolve({ ok: false, why: 'the Estimate Builder is not ready yet' });
-    var archived = 0, fresh = false, sent = {}, at = new Date().toISOString(), info = { trade: '*', tradeName: 'All trades', planId: o.planId, planName: o.planName };
+    var archived = 0, fresh = false, stop = null, sent = {}, at = new Date().toISOString(), info = { trade: '*', tradeName: 'All trades', planId: o.planId, planName: o.planName };
     secs.forEach(function(x){ sent['pbtrades:' + x.trade] = 1; });
     var mark = function(est){ tag(est, info); est.pbTrade = ''; est.pbTradesAll = true; est.pbTradeSections = secs.map(function(x){ return { trade: x.trade, name: x.tradeName, lines: x.lines.length }; }); };
-    return findDraft(s(o.planId), '*', s(o.estId)).then(function(id){
+    /* patch ONEEST: no all-trades draft yet → the estimate the plan already has; a person's changes are never overwritten without asking (mode 'update' / 'keep') */
+    var mineEst = function(){ return Promise.resolve(m.estIdFor ? m.estIdFor({ id: s(o.planId) }) : '').catch(function(){ return ''; }).then(function(own){ own = own || 'est_pb_' + s(o.planId); try { if (W._gcIsTombstoned && W._gcIsTombstoned('estimates', own)) return ''; } catch (e) {} return Promise.resolve(P._newestEst(own)).then(function(e){ return e && !e.archived && !LOCKED.test(s(e.status)) ? own : ''; }, function(){ return ''; }); }); };
+    return findDraft(s(o.planId), '*', s(o.estId)).then(function(id){ return id || mineEst(); }).then(function(id){
       if (id) return P._newestEst(id).then(function(est){
         if (!est) return '';
+        if (P.touched && o.mode !== 'update' && (est.pbTradesAll !== true || est.pbSent) && P.touched(est, s(o.planId))) { stop = { ok: false, id: id, name: s(est.name), ask: true, kept: o.mode === 'keep', why: 'Somebody changed this estimate since the last send.' }; throw stop; }
         var keep = [], old = [];
-        arr(est.lines).forEach(function(l){ if (l.calc && sent[s(l.calc.key)] && s(l.calc.planId) === s(o.planId)) old.push(l); else keep.push(l); });
+        arr(est.lines).forEach(function(l){ if ((l.calc && sent[s(l.calc.key)] && s(l.calc.planId) === s(o.planId)) || (l.pb && l.pb.planId === s(o.planId))) old.push(l); else keep.push(l); });
+        if (est.pbTradesAll !== true) { est.pbWritten = {}; est.pbDeleted = []; }
         archived = old.length;
         if (old.length) est.pbTradeArchived = arr(est.pbTradeArchived).concat(old.map(function(l){ return Object.assign({}, l, { archivedAt: at, archivedWhy: 'replaced by a newer send from PlanBuilder' }); }));
         est.lines = keep; mark(est);
@@ -118,13 +122,13 @@ W.__gcPbtradesInstall = function(){
       return step.then(function(){
         return P._newestEst(id).then(function(est){
           if (!est) return null;
-          est.lines = sectionOrder(est.lines, secs); mark(est);
+          est.lines = sectionOrder(est.lines, secs); mark(est); if (P.sentOf) est.pbSent = P.sentOf(est.lines, s(o.planId));
           return P._writeEst(stamp(est)).then(function(){ return est; });
         });
       }).then(function(est){
         return { ok: true, id: id, name: (est && est.name) || (last && last.name), added: done.reduce(function(a, x){ return a + x.added; }, 0), archived: archived, fresh: fresh, sections: done, total: est ? Math.round((+est.totalCharge || 0) * 100) / 100 : (last && last.total) };
       }, function(e){ return { ok: false, id: id, why: s(e && e.message || e), sections: done }; });
-    }).catch(function(e){ return { ok: false, why: s(e && e.message || e) }; });
+    }).catch(function(e){ if (stop && e === stop) return stop; return { ok: false, why: s(e && e.message || e) }; });
   };
   if (m.draftTrade) return true;
   m.draftTrade = function(o){
