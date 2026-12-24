@@ -32,6 +32,7 @@ exports.handler = async function(event){
   try {
     const D = exports._deps || L.realDeps(); let users = null;   /* patch TKNOMONEY: prices by the role in the people list; the list cannot be read = no prices (admins and the office stay) */
     try { users = await (D.users ? D.users() : require('./portal.js')._core.kvRead(['users']).then(function(x){ return x && x.users; })); } catch (e) { users = null; }
+    if (Array.isArray(users) && require('./_lib/nomoney.js').switchedOff(who, { users: users })) return { statusCode: 403, headers, body: JSON.stringify({ ok: false, error: 'This account is switched off in the CRM.' }) };
     who.seesPrices = require('./_lib/nomoney.js').seesPrices(who, Array.isArray(users) ? { users: users } : null);
     const out = await L.act(D, who, body);
     return { statusCode: out.code || 200, headers, body: JSON.stringify(out) };
