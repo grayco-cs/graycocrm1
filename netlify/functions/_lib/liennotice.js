@@ -288,7 +288,7 @@ function realDeps(){
   const readOf = key => async () => { const r = await C().kvListRead(key); return r ? r.list : []; };
   return {
     now: () => Date.now(),
-    data: () => C().crmData(true),
+    data: async () => require('./invhold.js').forCustomer(await C().crmData(true)),   /* patch ACCTANS: no notice on an invoice nobody approved */
     listRead: readOf(KEY), listCas: casOf(KEY), tplRead: readOf(TPL_KEY), tplCas: casOf(TPL_KEY),
     company: async () => { const B = require('./brand.js'); try { await B.refreshAddress(); } catch (e) {} return { legalName: B.BRAND.legalName, address: B.BRAND.address, phone: B.BRAND.phone, licenses: B.BRAND.licenses, billingEmail: B.billingEmail() }; },
     pmOf: (d, p) => C().pmOf(d, p),

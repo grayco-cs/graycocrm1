@@ -65,7 +65,9 @@ function sigNow(){ var c = crm(); return [arr(c.projects).length, arr(c.invoices
 function cached(k, f){ var sg = sigNow(); if (CACHE[k] && CACHE[k].sg === sg) return CACHE[k].v; var v = f(); CACHE[k] = { sg: sg, v: v }; return v; }
 try { W.addEventListener('gc-sync-updated', function(){ CACHE = {}; }); } catch (e) {}
 function projOf(j){ var pid = s(j && (j.id || j)); return arr(crm().projects).filter(function(p){ return s(p.id) === pid; })[0] || (j && typeof j === 'object' ? j : null); }
-function rowsFor(j){ var p = projOf(j); if (!p || outsider()) return null; return cached('rows:' + s(p.id), function(){ return C.folderRows(data(), p, { staff: true }); }); }
+function rowsFor(j){ var p = projOf(j); if (!p || outsider()) return null; return cached('rows:' + s(p.id), function(){ var F = C.folderRows(data(), p, { staff: true });
+  var AA = W._gcAcctAns; if (AA) (F['Invoices'] || []).forEach(function(r){ var v = r.inPortal && arr(crm().invoices).filter(function(x){ return s(x.id) === r.id; })[0], h = v ? AA.held(v) : ''; if (h) { r.inPortal = false; r.notShown = h; } });   /* patch ACCTANS: waiting for "Approve & send" */
+  return F; }); }
 function flagsFor(j){ var p = projOf(j); if (!p || outsider() || noMoney()) return []; return cached('flags:' + s(p.id), function(){
   var mine = C.jobFlags(data(), p), have = {}; mine.forEach(function(f){ have[f.id] = 1; });
   arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (f.where && s(f.where.pid) === s(p.id) && !have[f.id]) { have[f.id] = 1; mine.push(f); } });   /* the server's flags for this job (e.g. payroll / bills it read) */
@@ -81,7 +83,7 @@ function count(j, cat){ var r = rowsFor(j); if (!r) return 0; if (cat) return (r
 var CHIP = 'display:inline-block;border-radius:6px;padding:0 6px;font-size:10px;font-weight:700;margin-left:4px;';
 function rowHtml(r){
   var st = r.status ? '<span style="' + CHIP + (r.paid || /signed|accepted|good|posted/i.test(r.status) ? 'background:#dcfce7;color:#166534' : /expired|no coi|unpaid/i.test(r.status) ? 'background:#fee2e2;color:#991b1b' : 'background:#fef3c7;color:#92400e') + '">' + esc(r.status) + '</span>' : '';
-  var pt = r.staffOnly ? '<span style="' + CHIP + 'background:#f3f4f6;color:#374151" title="Staff only — never in a customer portal">Staff only</span>' : r.inPortal ? '<span data-os-inportal="1" style="' + CHIP + 'background:#e0f2fe;color:#075985" title="The customer sees this in their portal">In portal</span>' : '<span style="' + CHIP + 'background:#f3f4f6;color:#6b7280">Not in portal</span>';
+  var pt = r.staffOnly ? '<span style="' + CHIP + 'background:#f3f4f6;color:#374151" title="Staff only — never in a customer portal">Staff only</span>' : r.notShown ? '<span data-os-held="1" style="' + CHIP + 'background:#fef3c7;color:#92400e" title="Waiting on ✅ Approvals — the customer sees it when it is approved">' + esc(r.notShown) + '</span>' : r.inPortal ? '<span data-os-inportal="1" style="' + CHIP + 'background:#e0f2fe;color:#075985" title="The customer sees this in their portal">In portal</span>' : '<span style="' + CHIP + 'background:#f3f4f6;color:#6b7280">Not in portal</span>';
   var link = r.kind === 'invoice' && r.linked === false ? '<span style="' + CHIP + 'background:#fee2e2;color:#991b1b" title="Matches this job only by name — see 🧮 Data check">not linked</span>' : '';
   return '<div data-os-row="' + esc(r.key) + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #eef0f3;font-size:12px">' +
     '<div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(r.title) + '"><b>' + esc(r.title) + '</b>' +

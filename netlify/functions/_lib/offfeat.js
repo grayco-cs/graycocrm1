@@ -102,6 +102,7 @@ async function remind(body, who){
   if (!r) return R(404, { ok: false, retry: true, error: 'That invoice is not in the cloud yet — try again in a minute.' });
   if (!c.isCustomerInvoice(r)) return R(400, { ok: false, error: 'Only customer invoices get payment reminders.' });
   const bal = c.invBalance(r); if (!(bal > 0)) return R(200, { ok: false, paid: true, error: 'This invoice has nothing left to pay.' });
+  if (await require('./invhold.js').held(data, r)) return R(200, { ok: false, notApproved: true, error: 'This invoice is not shown to the customer until it is approved. Approve & send it on ✅ Approvals first.' });   /* patch ACCTANS */
   const list = await aqList(); if (!list) return R(502, { ok: false, error: 'Could not read ✅ Approvals — try again.' });
   const waiting = list.find(function(x){ return x && x.kind === K.REM && open(x) && s((x.meta || {}).invoiceId) === invId; });
   if (waiting) return R(200, { ok: true, already: true, id: s(waiting.id), status: waiting.status, error: 'A reminder for this invoice is already waiting on ✅ Approvals.' });
@@ -129,7 +130,7 @@ async function remind(body, who){
 /* ═══════════ (2b) patch ACCTFIX2: the customer STATEMENT (preview for 🖨 / 📄, or ONE e-mail on ✅ Approvals) ═══════════ */
 async function statement(body, who){
   body = body || {};
-  const c = C(), data = await c.crmData(true), ST = require('./statement.js'), BR = require('./brand.js');
+  const c = C(), data = await require('./invhold.js').forCustomer(await c.crmData(true)) /* patch ACCTANS */, ST = require('./statement.js'), BR = require('./brand.js');
   const st = ST.build({ invs: c.listOf(data, ['invs', 'invoices']), projects: arr(data.projects), customers: arr(data.customers) }, { customer: s(body.customer), pid: s(body.pid), from: ymd(body.from), to: ymd(body.to), today: today() });
   if (!st.invoiceCount) return R(404, { ok: false, error: 'No invoices for ' + (s(body.customer) || 'this customer') + ' in the cloud yet.' });
   let addr = ''; try { addr = BR.companyAddress(); } catch (e) {}
