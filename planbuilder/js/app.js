@@ -186,7 +186,7 @@ const app = {
     if (fast) { this.plan.drawSoon(); if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.plan.draw();
     this.takeoff = this.takeoffNow();
-    $('#totals').textContent = ((this.takeoff.wallsNotSure || []).length ? 'Walls not sure: needs measuring' : `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof`) + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
+    $('#totals').textContent = ((this.takeoff.wallsNotSure || []).length ? (this.customer ? '' : 'Walls not sure: needs measuring') : `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof`) + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
     this.renderLevels();
     this.renderProps();
     this.updateUndo();
@@ -589,7 +589,7 @@ const app = {
     });
     bar.append(h('button', { title: 'Add a level above', onclick: () => this.addLevel() }, '＋ Level'));
     const lv = this.takeoff && this.takeoff.summary.levels.find(x => x.id === this.level.id);
-    if (lv) bar.append(h('span', { class: 'lv-meta' }, `${this.level.name}: ${Math.round(lv.floorArea).toLocaleString()} SF · walls ${fmtFtIn(this.level.height)} high · ${this.level.walls.length} walls · ${this.level.rooms.length} rooms`));
+    if (lv) bar.append(h('span', { class: 'lv-meta' }, `${this.level.name}: ${(this.takeoff.wallsNotSure || []).some(x => x.id === this.level.id) ? (this.customer ? '' : 'walls not sure, needs measuring · ') : Math.round(lv.floorArea).toLocaleString() + ' SF · '}walls ${fmtFtIn(this.level.height)} high · ${this.level.walls.length} walls · ${this.level.rooms.length} rooms`));
     if (this.view3d) this.renderLevelSelect();
   },
   addLevel() {
@@ -1024,7 +1024,7 @@ const app = {
     if (damaged.length) { wrap.append(h('h3', { class: 'scope-room' }, 'Damage found')); damaged.forEach(([l, r]) => wrap.append(h('div', { class: 'warn' }, h('b', {}, `${l.name}: ${r.name}. `), r.damage || 'Marked damaged.'))); }
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Quantity'), h('th', {}, 'Unit'))));
     const tb = h('tbody');
-    t.groups.forEach(g => { tb.append(h('tr', { class: 'grp' }, h('td', { colspan: 3 }, g.name))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))); });
+    forCustomer(t.groups).forEach(g => { tb.append(h('tr', { class: 'grp' }, h('td', { colspan: 3 }, g.name))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))); });
     tbl.append(tb); wrap.append(tbl);
     pane.innerHTML = ''; pane.append(wrap);
   },
@@ -1320,7 +1320,7 @@ const app = {
         h('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px' }, ...(r.photos || []).map(src => h('img', { src, style: 'aspect-ratio:4/3;object-fit:cover' }))))), pfoot()));
     if (this.customer) {   // customer copy: scope of work, no prices
       const keep = s.estimateLayout; s.estimateLayout = 'room'; const sc = this.takeoffNow(); s.estimateLayout = keep;
-      const st = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'))), h('tbody', {}, ...sc.groups.flatMap(g => [h('tr', {}, h('td', { colspan: 3 }, h('b', {}, g.name))), ...g.lines.map(l => h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))])));
+      const st = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'))), h('tbody', {}, ...forCustomer(sc.groups).flatMap(g => [h('tr', {}, h('td', { colspan: 3 }, h('b', {}, g.name))), ...g.lines.map(l => h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))])));
       out.append(h('div', {}, phead(), h('h2', {}, 'Scope of work'), st, pfoot()));
       return;
     }
@@ -1381,7 +1381,10 @@ function swatch(p) {
   if (p.texture) d.style.backgroundImage = `url(${p.texture})`;
   return d;
 }
+/* patch WALLSTOP: a line that waits for measuring is ours to finish — a customer never sees it, nor a word about it */
+export const forCustomer = groups => groups.map(g => Object.assign({}, g, { lines: g.lines.filter(l => !l.measure) })).filter(g => g.lines.length);
 function roomTable(L, t) {
+  if ((t.wallsNotSure || []).some(x => x.id === L.id)) return null;
   const lv = t.summary.levels.find(x => x.id === L.id); if (!lv || !lv.rooms.length) return null;
   return h('table', { style: 'margin-top:8px' }, h('thead', {}, h('tr', {}, h('th', {}, 'Room'), h('th', { class: 'n' }, 'Floor SF'), h('th', { class: 'n' }, 'Wall SF'), h('th', { class: 'n' }, 'Perimeter'), h('th', { class: 'n' }, 'Ceiling ht'), h('th', {}, 'Floor'))),
     h('tbody', {}, lv.rooms.map(r => { const room = L.rooms.find(x => x.id === r.id); const fp = findProduct(app.catalog, room && room.floorId); return h('tr', {}, h('td', {}, r.name), h('td', { class: 'n' }, Math.round(r.area)), h('td', { class: 'n' }, Math.round(r.wallArea)), h('td', { class: 'n' }, fmtFtIn(r.perim)), h('td', { class: 'n' }, fmtFtIn(r.height)), h('td', {}, fp ? fp.name : '')); }),
