@@ -169913,7 +169913,7 @@ function mitPm(){ var l = byRole(/mitigation/i), m = l.filter(function(u){ retur
 function envLead(){ var u = byRole(/environment/i)[0]; return u ? { name: nm(u), email: low(u.email) } : null; }
 /* patch BIDSITE3: by ROLE, never by name — the Insurance Restoration Manager role, and Owner 1 / Owner 2 (Admin settings → 👥 Team roles,
    the server's _lib/owners.js; not picked → an admin whose Employee title says Owner 1 / Owner 2; else not set — never guessed) */
-function irm(){ var u = byRole(/insurance\s+restoration\s+manager/i)[0]; return u ? { name: nm(u), email: low(u.email) } : null; }
+function irm(){ var u = users().filter(function(x){ return s(x.position) === 'insurance_pm' || /^insurance$/i.test(s(x.role)); })[0] || byRole(/insurance\s+(restoration|project)\s+manager/i)[0];   /* patch INSTITLE: whoever holds the position */ return u ? { name: nm(u), email: low(u.email) } : null; }
 var OWNC = { list: null, at: 0 };
 function owner(n){
   if (!OWNC.at || Date.now() - OWNC.at > 60000) { OWNC.at = Date.now(); try { if (W._gcLsaPm && W._gcLsaPm.owners && W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin())   /* FIELDALL: the server answers admins only */ W._gcLsaPm.owners().then(function(o){ if (o && arr(o.owners).length) OWNC.list = arr(o.owners); }, function(){}); } catch (e) {} }
@@ -169928,10 +169928,10 @@ function routes(){
   var o1 = owner(1), o2 = owner(2), ir = irm();
   return {
     emergency: { rule: 'on call = the Mitigation PM (after hours the main line forwards to them); backup Owner 1', who: mitPm() || o1 },
-    mit: { rule: 'the Insurance Restoration Manager (role); nobody has it yet → Owner 1', who: ir || o1 },
+    mit: { rule: 'the Insurance Project Manager (position); nobody has it yet → Owner 1', who: ir || o1 },
     env: { rule: 'the Environmental lead (the environmental role), else Owner 1', who: envLead() || o1 },
     res: { rule: 'the PM by the default rules (Senior PM)', who: seniorPm() },
-    ins: { rule: 'the Insurance Restoration Manager (role), else the Senior Insurance PM, else Owner 1', who: ir || holder('insurance') || o1 },
+    ins: { rule: 'the Insurance Project Manager (position), else the Senior Insurance PM, else Owner 1', who: ir || holder('insurance') || o1 },
     legal: { rule: 'Owner 2, then Owner 1', who: o2 || o1 },
     media: { rule: 'Owner 1', who: o1 },
     adjuster: { rule: 'the job\'s PM; no job or no PM → Owner 2', who: o2, pre: 'the job\'s PM, else ' },
@@ -170025,10 +170025,10 @@ var DEF_SCRIPT = {
   ],
   routing: [
     ['emergency', '🚨 Emergency now (water coming in, fire / smoke, tree on the house, sewage)', 'On call = the Mitigation PM — call them now (after hours the main line forwards to them); no answer: Owner 1. Then log the lead as Emergency'],
-    ['mit', '💧 Water, fire, smoke, storm or mold damage', 'The Insurance Restoration Manager — until someone has that role: Owner 1'],
+    ['mit', '💧 Water, fire, smoke, storm or mold damage', 'The Insurance Project Manager; until someone has that position: Owner 1'],
     ['env', '☢️ Asbestos, lead paint, air quality testing', 'The Environmental lead'],
     ['res', '🏠 Construction — residential (kitchens, baths, additions, whole-home, new homes)', 'The PM by the default rules'],
-    ['ins', '🛡 Insurance repair (rebuild after a claim)', 'The Insurance Restoration Manager (else the Senior Insurance PM)'],
+    ['ins', '🛡 Insurance repair (rebuild after a claim)', 'The Insurance Project Manager (else the Senior Insurance PM)'],
     ['roof', '🏠 Roofing', 'The Senior Roofing PM'],
     ['com', '🏢 Commercial / tenant build-outs (all sizes)', 'The PM by the default rules'],
     ['lsa', '📍 Called from the Google LSA ad', 'The Default PM for Google LSA leads (Owner 2 by default)'],
@@ -176278,7 +176278,7 @@ function parseEsx(buf, meta){
     var best = null, why = '';
     xmls.forEach(function(x){ try { var r = parseXactXml(x.text); r.part = x.name; if (!best || r.lines.length > best.lines.length) best = r; } catch (e) { why = e.message; } });
     if (!best || !best.lines.length) {
-      var e = esxErr('esx-unreadable', 'This ESX keeps its line items in a part Xactware does not publish' + (locked ? ' (encrypted)' : '') + '. Upload the estimate PDF instead (Xactimate → Print → PDF) — Claude reads it.');
+      var e = esxErr('esx-unreadable', 'This ESX keeps its line items in a part Xactware does not publish' + (locked ? ' (encrypted)' : '') + '. Upload the estimate PDF instead (Xactimate → Print → PDF).');
       e.detail = { parts: parts.length, xml: xmls.length, locked: locked, unreadable: unread, images: images, why: why };
       throw e;
     }
@@ -177825,7 +177825,7 @@ function App(root, opts){
       '<label class="gcbb-imp-side">Who wrote it?<select class="gcbb-in" name="impSide" aria-label="Who wrote this estimate">' + opt([{ k: 'auto', l: 'Detect from the PDF header' }, { k: 'carrier', l: 'Carrier (adjuster / desk)' }, { k: 'grayco', l: 'GrayCo (ours)' }], A.S.impSide || 'auto') + '</select></label>' +
       '<label class="gcbb-btn pri">⬆ Estimate PDF<input type="file" accept="application/pdf,.pdf" data-a="pdf" hidden></label>' +
       '<label class="gcbb-btn">⬆ ESX file<input type="file" accept=".esx,application/zip" data-a="esx" hidden></label>' +
-      '<span style="font-size:13px;color:var(--muted);flex:1;min-width:200px">The PDF always works (Claude reads it — lines, rooms, RCV / depreciation / ACV / O&amp;P / tax). An ESX is read here when its parts are readable; if not, we ask for the PDF. Each import is a new version (supplements).</span></div>' +
+      '<span style="font-size:13px;color:var(--muted);flex:1;min-width:200px">The PDF always works: lines, rooms, RCV, depreciation, ACV, O&amp;P and tax. An ESX is read here when its parts are readable; if not, we ask for the PDF. Each import is a new version (supplements).</span></div>' +
       '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">No file? Type the summary totals</summary><div class="gcbb-form gcbb-manualest" style="margin-top:8px">' +
       '<label>Label<input class="gcbb-in" name="label" placeholder="e.g. Adjuster estimate"></label><label>RCV<input class="gcbb-in" name="rcv" inputmode="decimal"></label><label>Depreciation<input class="gcbb-in" name="dep" inputmode="decimal"></label><label>Recoverable depreciation<input class="gcbb-in" name="recDep" inputmode="decimal" placeholder="= depreciation"></label><label>O&amp;P<input class="gcbb-in" name="op" inputmode="decimal"></label><label>Tax<input class="gcbb-in" name="tax" inputmode="decimal"></label><label>Deductible<input class="gcbb-in" name="deductible" inputmode="decimal" value="' + (num(c.deductible) ? r2(c.deductible) : '') + '"></label>' +
       '</div><button class="gcbb-btn" data-a="manualest" style="margin-top:8px">Save totals as a version</button></details></div>';
@@ -177833,7 +177833,7 @@ function App(root, opts){
     var vers = askSide(A, c) + '<div class="gcbb-chips">' + l.map(function(x){ return '<button class="gcbb-chip' + (x.id === e.id ? ' on' : '') + '" data-a="estv" data-v="' + esc(x.id) + '">v' + x.version + ' · ' + (sideOf(x) ? (sideOf(x) === 'carrier' ? '🏢 ' : '🟨 ') : '') + esc(x.label) + ' · ' + money0(x.totals.rcv) + '</button>'; }).join('') + '</div>';
     var T = e.totals;
     var head1 = '<div class="gcbb-panel"><h3>' + esc(e.label) + ' — v' + e.version + '<span class="gcbb-sp"></span><select class="gcbb-in" style="width:auto;min-height:34px" data-a="setside" data-id="' + esc(e.id) + '" aria-label="Who wrote this version">' + opt([{ k: '', l: 'Source: not set' }, { k: 'carrier', l: 'Source: Carrier' }, { k: 'grayco', l: 'Source: GrayCo' }], sideOf(e)) + '</select><select class="gcbb-in" style="width:auto;min-height:34px" data-a="eststatus" data-id="' + esc(e.id) + '" aria-label="Carrier status of this version">' + opt(EST_STATUS, e.status) + '</select></h3>' +
-      '<div style="font-size:13px;color:var(--muted);margin-bottom:8px">From ' + esc(e.source === 'pdf' ? 'the PDF (read by Claude)' : e.source === 'esx' ? 'the ESX' : 'typed totals') + (e.fileName ? ' · ' + esc(e.fileName) : '') + ' · ' + esc(when(e.importedAt)) + (e.by ? ' · ' + esc(e.by) : '') + (e.header && e.header.priceList ? ' · price list ' + esc(e.header.priceList) : '') + '</div>' +
+      '<div style="font-size:13px;color:var(--muted);margin-bottom:8px">From ' + esc(e.source === 'pdf' ? 'the PDF' : e.source === 'esx' ? 'the ESX' : 'typed totals') + (e.fileName ? ' · ' + esc(e.fileName) : '') + ' · ' + esc(when(e.importedAt)) + (e.by ? ' · ' + esc(e.by) : '') + (e.header && e.header.priceList ? ' · price list ' + esc(e.header.priceList) : '') + '</div>' +
       arr(e.warnings).map(function(w){ return '<div class="gcbb-warn" style="margin-bottom:6px">⚠ ' + esc(w) + '</div>'; }).join('') +
       '<div class="gcbb-grid3">' + [['Line items', T.lineItems], ['Tax', T.tax], ['O&P', T.op], ['RCV', T.rcv], ['Depreciation', T.dep], ['ACV', T.acv]].map(function(x){ return '<div class="gcbb-kpi"><span>' + esc(x[0]) + '</span><b>' + money(x[1]) + '</b></div>'; }).join('') + '</div></div>';
     var rs = rooms(e), tr = trades(e), lines = '';
@@ -213541,6 +213541,8 @@ function needs(c){
     var lc = lastAdjContact(c), dd = lc ? daysBetween(lc) : daysInStage(c);
     if (dd != null && dd >= C.nudgeDays) add('followup', 'med', 'Follow up with the adjuster — last contact ' + Math.floor(dd) + ' day(s) ago', '✉️ Nudge draft', 'ins4draft', c.id + '|nudge');
   }
+  /* patch INSTITLE: one estimate is here, the other one is missing */
+  (function(){ var e = arr(c.estimates).filter(function(q){ return q && !q.deleted && arr(q.lines).length; }), o = e.some(function(q){ return q.side === 'grayco'; }), a = e.some(function(q){ return q.side === 'carrier'; }); if (o !== a && /^(est|review|supp)$/.test(k)) add('oneside', 'med', o ? 'Add the adjuster’s estimate to compare the two' : 'Add our estimate to compare the two', 'Add it', 'ins4tab', c.id + '|estimate'); })();
   /* supplements waiting on an answer */
   L.supplements.forEach(function(sp){ var st = low(sp.status); if (/approv|paid|partial|den|reject/.test(st)) return; var since = s(sp.sentAt || sp.updatedAt || sp.at); var d = daysBetween(since); if (/sent|prepared/.test(st) && d != null && d >= C.suppDays) add('supp', 'high', 'Supplement ' + money0(sp.total) + ' unanswered for ' + Math.floor(d) + ' days', '📋 Open', 'ins4open', c.id); });
   /* checks */
@@ -214507,7 +214509,7 @@ function readPdf(buf, meta){
     if (!r.lines.length && !Object.keys(r.totals).length) return { ok: false, why: 'Stored — couldn’t read the details (no Xactimate totals or line items found in the text).', text: lines.length };
     var est = G().core.normEstimate({ header: r.header, lines: r.lines, totals: r.totals, source: 'pdf' }, Object.assign({ source: 'pdf' }, meta || {}));
     est.header.priceList = s(r.header.priceList); est.header.lossAddress = s(r.header.lossAddress) || est.header.lossAddress;
-    if (!r.lines.length) est.warnings.push('Only the totals could be read from this PDF. “Read with Claude” in the panel below reads every line.');
+    if (!r.lines.length) est.warnings.push('Only the totals could be read from this PDF. “Read the scan” in the panel below tries again.');
     return { ok: true, est: est };
   }, function(e){ return { ok: false, why: 'Stored — couldn’t read the details (' + s(e && e.message) + ').' }; });
 }
@@ -214679,7 +214681,7 @@ function xactTab(A, c){
   }
   if (ests.length && W._gcInsPriceBook) h += W._gcInsPriceBook.underpaidHtml(c);
   var ins3 = ''; try { var P2 = G().ext.P2TABS; if (P2 && P2.xact) ins3 = P2.xact(A, c); } catch (e) { warn(e); }
-  return h + '<div class="ins4-sec"><h3>🤖 Read with Claude · scope without prices · open Xactimate</h3>' + ins3 + '</div></div>';
+  return h + '<div class="ins4-sec"><h3>Read a scan, scope without prices, open Xactimate</h3>' + ins3 + '</div></div>';
 }
 
 /* ══ CSS ════════════════════════════════════════════════════════════════════════════════════════════ */
@@ -253653,7 +253655,7 @@ var PRESETS = {
     apm: { title: "Assistant PM", acts_as: "Project Manager", scope: {"leads":"own","jobs":"team","money":"own","people":"own"}, slots: [], caps: ["customers.edit","customers.view","estimates.build","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.create","jobs.edit","jobs.view","leads.create","leads.view","maint.sell","messages.customer","messages.route","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
     estimator: { title: "Estimator", acts_as: "Estimator", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["senior_estimator"], caps: ["bids.manage","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.photos","jobs.create","jobs.view","leads.create","leads.view","messages.customer","messages.route","money.commissions.own","money.expenses","payroll.own","subs.view","ui.desk","ui.field"] },
     senior_estimator: { title: "Senior Estimator", acts_as: "Estimator", scope: {"leads":"team","jobs":"own","money":"own","people":"own"}, slots: ["senior_estimator"], caps: ["bids.manage","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.photos","jobs.create","jobs.view","leads.create","leads.inbox.settings","leads.reassign.area","leads.view","messages.customer","messages.route","money.commissions.own","money.expenses","payroll.own","subs.view","ui.desk","ui.field"] },
-    insurance_pm: { title: "Insurance Restoration PM", acts_as: "Insurance", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["senior_insurance_pm"], caps: ["approvals.pmstep","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.close","jobs.create","jobs.edit","jobs.view","leads.create","leads.view","maint.sell","messages.customer","messages.route","mitigation.drying","money.commissions.own","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
+    insurance_pm: { title: "Insurance Project Manager", acts_as: "Insurance", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["senior_insurance_pm"], caps: ["approvals.pmstep","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.close","jobs.create","jobs.edit","jobs.view","leads.create","leads.view","maint.sell","messages.customer","messages.route","mitigation.drying","money.commissions.own","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
     senior_insurance_pm: { title: "Senior Insurance PM", acts_as: "Insurance", scope: {"leads":"team","jobs":"team","money":"own","people":"own"}, slots: ["senior_insurance_pm", "senior_roofing_pm"], caps: ["approvals.pmstep","customers.edit","customers.view","estimates.build","estimates.send","estimates.view","field.clock","field.dailylog","field.photos","insurance.claims","jobs.close","jobs.create","jobs.edit","jobs.view","leads.create","leads.reassign.area","leads.view","maint.sell","messages.customer","messages.route","mitigation.drying","money.commissions.own","money.expenses","money.jobcosts","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
     mitigation_manager: { title: "Mitigation Manager", acts_as: "Mitigation", scope: {"leads":"own","jobs":"company","money":"own","people":"team"}, slots: ["mitigation_manager", "oncall"], caps: ["customers.view","estimates.build","estimates.view","field.clock","field.dailylog","field.oncall","field.photos","insurance.claims","jobs.edit","jobs.view","leads.create","leads.view","messages.customer","messages.route","mitigation.drying","money.expenses","money.jobcosts","payroll.own","subs.view","ui.desk","ui.field"] },
     superintendent: { title: "Superintendent", acts_as: "Superintendent", scope: {"leads":"own","jobs":"own","money":"own","people":"own"}, slots: ["oncall"], caps: ["customers.view","field.clock","field.dailylog","field.photos","jobs.edit","jobs.view","leads.create","messages.customer","messages.route","money.expenses","payroll.own","portal.post","subs.view","ui.desk","ui.field"] },
@@ -253948,7 +253950,7 @@ var PICKER = [
   { id: 'roofing_manager', label: 'Roofing Manager' },
   { id: 'marketing_manager', label: 'Marketing Manager' },
   { id: 'sales_canvasser', label: 'Sales / Canvasser' },
-  { id: 'insurance_pm', label: 'Insurance Restoration Manager' },
+  { id: 'insurance_pm', label: 'Insurance Project Manager' },
   { id: 'bookkeeper', label: 'Bookkeeper' },
   { id: 'field_tech', label: 'Crew / hourly' },
   { id: 'office', label: 'Office' },
@@ -254048,7 +254050,7 @@ var ROUTING = {
              spread: 'Always the least-busy estimator (the seat is ignored)' } },
   insurance: { label: 'Insurance / restoration leads', seat: 'Senior Insurance PM', positions: ['insurance_pm', 'senior_insurance_pm'],
     modes: { seat: 'The Senior Insurance PM seat gets them; no seat → nobody (an Owner / the office assigns, as today)',
-             spread: 'No seat → the least-busy Insurance Restoration Manager / PM' } },
+             spread: 'No seat → the least-busy Insurance Project Manager' } },
   roofing: { label: 'Residential roofing leads', seat: 'Senior Roofing PM', positions: ['roofing_manager'],
     modes: { seat: 'The Senior Roofing PM seat gets them; no seat → nobody — the CRM suggests a Roofing Manager to an Owner, it never assigns one by itself' } }
 };
@@ -270796,7 +270798,7 @@ function signedIn(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.email && W._
 
 /* ── 2. the role ── */
 var ROLE = 'Insurance Restoration Manager';
-(function(){ var prev = W._gcRoles; W._gcRoles = function(){ var base = []; try { base = typeof prev === 'function' ? arr(prev()) : arr(prev); } catch (e) {} return base.indexOf(ROLE) < 0 ? base.concat([ROLE]) : base; }; })();
+(function(){ var prev = W._gcRoles; W._gcRoles = function(){ var base = []; try { base = typeof prev === 'function' ? arr(prev()) : arr(prev); } catch (e) {} return base; }; })();   /* patch INSTITLE: one title for the job. New people get the position Insurance Project Manager in Team; who still has the older role keeps it */
 
 /* ── 1. material requests ── */
 var MR = { list: [], at: 0, busy: null, err: '' };
