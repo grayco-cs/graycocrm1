@@ -317,9 +317,15 @@ async function act(deps, who, body){
   }
   if (a === 'save') {
     if (!can.run) return deny('Running the auto takeoff is for admins, estimators, PMs and the office.');
-    const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null;
+    const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null, stale = false;
     const r = await write(deps, key, prev => {
-      const out = C.keepManual(prev, inc);
+      const out = C.keepManual(prev, inc); stale = false;
+      /* patch WALLSTOP2: a list must be made with the amounts that are kept: a typed amount the sent record did not have means it was made
+         from an older takeoff. The page reads again and sends again; a page from before this check gets the list without amounts. */
+      Object.keys(out.trades).forEach(k => { const L = arr(inc.trades && inc.trades[k] && inc.trades[k].items);
+        if (!arr(out.trades[k].items).some(i => i && i.method === 'manual' && !L.some(x => x && (x.id === i.id || s(x.item) === s(i.item)) && x.qty === i.qty))) return;
+        stale = true; const t = out.trades[k]; out.trades[k] = Object.assign({}, t, { materials: arr(t.materials).map(m => Object.assign({}, m, { qty: null })), total: null }); });
+      if (stale && body.lists) return null;
       Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryApprovedPrices(prev.trades[k], out.trades[k]); });   /* + ROUND 5: approved prices stay on a re-run */
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
@@ -331,6 +337,7 @@ async function act(deps, who, body){
       prevForArchive = prev;
       return out;
     });
+    if (!r.ok && stale && body.lists) return { ok: false, code: 409, stale: true, error: 'Someone changed an amount at the same moment. Try again.' };
     if (r.ok && prevForArchive && prevForArchive.trades && Object.keys(prevForArchive.trades).length && s(arr(prevForArchive.planFiles).join(',')) !== s(arr(r.value.planFiles).join(','))) {
       /* a newer plan set / addendum: the old run is kept (archived), never purged */
       await write(deps, ARCH + jobId, a0 => ({ runs: arr(a0 && a0.runs).concat([{ archivedAt: now, by: me, record: prevForArchive }]).slice(-12) })).catch(() => null);

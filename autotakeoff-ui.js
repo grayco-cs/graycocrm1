@@ -88,7 +88,13 @@ function run(jobId, src, opts){
           if (scans.length) out.record.flags = arr(out.record.flags).concat([{ kind: 'scan', text: scans.length + ' scanned page' + (scans.length > 1 ? 's' : '') + ' — couldn\'t read lines: ' + scans.slice(0, 20).join(', ') + (scans.length > 20 ? ' …' : '') + ' (their text is read only where the PDF has text; no quantities are taken from a picture).' }]);
           out.record.needsPricing = arr(out.record.needsPricing).map(function(n){ return Object.assign({}, n, { whereToFind: whereToFind(n) }); });
           var gaps = arr(out.record.gaps);
-          return (S.rec[jobId] ? Promise.resolve() : load(jobId)).then(function(){ return fn({ action: 'save', jobId: jobId, record: M.at.keepLists(S.rec[jobId], out.record, pricesNow()), source: s(opts.source) || 'page' }); }).then(function(r){   /* patch WALLSTOP2: typed and confirmed amounts are in the new lists too */
+          /* patch WALLSTOP2: typed and confirmed amounts are in the new lists too: always with the takeoff as it is stored now (this page can be
+             open since the morning), and once more when somebody types an amount in between */
+          var saveRun = function(n){ return fn({ action: 'get', jobId: jobId }).then(function(g){
+            if (!g || !g.ok) throw new Error('Could not read the saved takeoff, try again.');
+            return fn({ action: 'save', jobId: jobId, record: M.at.keepLists(g.record, out.record, pricesNow()), source: s(opts.source) || 'page', lists: 1 });
+          }).then(function(r){ return r && r.stale && n < 3 ? saveRun(n + 1) : r; }); };
+          return saveRun(1).then(function(r){
             if (r.ok && gaps.length) fn({ action: 'gaps-merge', jobId: jobId, gaps: gaps, where: s(opts.jobName) || jobId });
             if (!r.ok) throw new Error(r.error || 'Could not save the takeoff.');
             S.rec[jobId] = r.record;
