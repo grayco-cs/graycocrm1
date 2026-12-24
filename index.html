@@ -185664,7 +185664,7 @@ var MT = { contracts: [], settings: null, heard: [], at: 0, busy: false };
 function pullMaint(force){
   if (MT.busy || (!force && Date.now() - MT.at < 5 * 60e3)) return Promise.resolve(MT);
   MT.busy = true;
-  return fn('portal-plus', { body: { action: 'list' } }).then(function(j){ MT.busy = false; if (j && j.ok) { MT.contracts = arr(j.contracts); MT.settings = j.settings; MT.heard = arr(j.heard); MT.heardOpts = arr(j.heardOpts); MT.at = Date.now(); applyHeard(); scheduleVisits(); } return MT; }, function(){ MT.busy = false; return MT; });
+  return fn('portal-plus', { body: { action: 'list' } }).then(function(j){ MT.busy = false; if (j && j.ok) { /* patch MAINTMONEY */ MT.see = j.see || 'all'; MT.contracts = arr(j.contracts); MT.settings = j.settings; MT.heard = arr(j.heard); MT.heardOpts = arr(j.heardOpts); MT.at = Date.now(); applyHeard(); scheduleVisits(); } return MT; }, function(){ MT.busy = false; return MT; });
 }
 function groupOf(p){ try { if (W._gcJA && typeof W._gcJA.groupOf === 'function') return W._gcJA.groupOf(p); } catch (e) {} var t = s(p.type) + ' ' + s(p.jobType); if (p.isInsurance === true || /insurance|claim|restoration|mitigation/i.test(t)) return 'insurance'; if (/program/i.test(t)) return 'program'; if (/commercial|industrial|church|school/i.test(t)) return 'commercial'; return 'residential'; }
 function workOf(p){ var t = low([p.type, p.jobType, p.name, p.scope, p.trade, p.workType].map(s).join(' ')), o = []; if (/roof|shingle|reroof|re-roof|tpo|metal roof/.test(t)) o.push('roof'); if (/gutter/.test(t)) o.push('gutter'); if (/siding|exterior|trim|paint/.test(t)) o.push('siding'); if (/deck|fence|pergola|porch/.test(t)) o.push('deck'); if (/water|moisture|mold|mitigation|crawl|plumb/.test(t)) o.push('water'); return o; }   /* patch MAINTPLANS: deck / water plans */
@@ -185674,7 +185674,7 @@ function mine(pid){ return MT.contracts.filter(function(c){ return s(c.pid) === 
 var DONE = /^(completed?|closed|paid|paid in full|finished|done|warranty|archived)$/i;
 function maintSummary(p){
   var cs = mine(p.id), sg = cs.filter(function(c){ return c.status === 'signed'; });
-  if (sg.length) return { cls: 'mt', text: '<b>🛠 Maintenance</b> · ' + esc(sg.map(function(c){ return c.planName + ' ' + usd(c.price) + '/yr'; }).join(', ')) + (sg[0].nextVisit ? ' · next visit ' + esc(day(sg[0].nextVisit)) : ''), btn: 'Open' };
+  if (sg.length) return { cls: 'mt', text: '<b>🛠 Maintenance</b> · ' + esc(sg.map(function(c){ return c.planName + (c.price != null ? ' ' + usd(c.price) + '/yr' : ''); }).join(', ')) + (sg[0].nextVisit ? ' · next visit ' + esc(day(sg[0].nextVisit)) : ''), btn: 'Open' };
   var q = cs.filter(function(c){ return c.status === 'quoted'; }), r = cs.filter(function(c){ return c.status === 'requested'; });
   if (r.length) return { cls: 'nudge', text: '<b>🛠 Maintenance</b> · the customer asked for a quote: ' + esc(r.map(function(c){ return c.planName; }).join(', ')) + ' — price it for this home', btn: 'Quote' };
   if (q.length) return { cls: 'mt', text: '<b>🛠 Maintenance</b> · quoted ' + esc(q.map(function(c){ return c.planName + ' ' + usd(c.price) + '/yr'; }).join(', ')) + ' — waiting for the customer to sign in the portal', btn: 'Open' };
@@ -185696,7 +185696,7 @@ function openMaint(pid){   /* patch MAINTPLANS: every plan in the catalog, pick 
     var cs = MT.contracts.filter(function(c){ return s(c.pid) === s(pid); });
     var plans = arr(MT.settings && MT.settings.plans).filter(function(x){ return x.on !== false && x.freq !== 'once' && (showAll || (x.market === 'commercial' ? 'commercial' : 'residential') === mk); }).slice();
     cs.forEach(function(c){ if (!plans.some(function(x){ return x.id === c.planId; }) && !/^(cancelled|declined)$/.test(s(c.status))) plans.push({ id: c.planId, name: c.planName, includes: s(c.includes), freq: s(c.freq) || 'yearly', price: 0 }); });
-    if (PBX()) plans = plans.filter(function(pl){ var c = active(cs, pl.id); return c && c.status === 'signed'; });   /* patch PLANBUILDERFIX: quoting is in the Plan builder */
+    if (PBX() || MT.see === 'work') plans = plans.filter(function(pl){ var c = active(cs, pl.id); return c && c.status === 'signed'; });   /* patch PLANBUILDERFIX: quoting is in the Plan builder */
     return { cs: cs, plans: plans };
   }
   function picked(){
@@ -185725,8 +185725,8 @@ function openMaint(pid){   /* patch MAINTPLANS: every plan in the catalog, pick 
           (pl.price ? '<span class="gcx9-mut">usual ' + esc(usd(pl.price)) + '</span>' : '') + (bills(f) > 1 ? '<span class="gcx9-mut">billed ' + bills(f) + ' times a year, every ' + (12 / bills(f)) + ' months</span>' : '') + '</div>';
       } else if (c.status === 'signed') {
         h += '<b style="font-size:15px">' + esc(pl.name) + '</b> <span class="gcx9-tag">' + esc(fq(f)) + '</span>' + (words ? '<div class="gcx9-mut" style="margin:4px 0">' + esc(words) + '</div>' : '') +
-          '<div style="margin:6px 0"><span class="gcx9-tag" style="background:#dcfce7;color:#166534">✓ Signed by ' + esc(c.signName) + ' on ' + esc(day(c.signedAt)) + ' · ' + esc(usd(c.price)) + ' / year</span>' + (c.docRef ? ' <a href="#" data-ref="' + esc(c.docRef) + '" data-name="' + esc(c.docName || 'Signed plan.pdf') + '">📄 Signed copy</a>' : '') + '</div>' +
-          '<div class="gcx9-row"><label>Next visit <input class="gcx9-in" type="date" data-next="' + esc(c.id) + '" value="' + esc(c.nextVisit) + '"></label><button type="button" class="gcx9-btn l" data-savenext="' + esc(c.id) + '">Save date</button><button type="button" class="gcx9-btn g" data-visit="' + esc(c.id) + '">✓ Visit done</button><button type="button" class="gcx9-btn l" data-cancel="' + esc(c.id) + '">End the plan</button></div>' +
+          '<div style="margin:6px 0"><span class="gcx9-tag" style="background:#dcfce7;color:#166534">✓ Signed by ' + esc(c.signName) + ' on ' + esc(day(c.signedAt)) + (c.price != null ? ' · ' + esc(usd(c.price)) + ' / year' : '') + '</span>' + (c.docRef ? ' <a href="#" data-ref="' + esc(c.docRef) + '" data-name="' + esc(c.docName || 'Signed plan.pdf') + '">📄 Signed copy</a>' : '') + '</div>' +
+          '<div class="gcx9-row"><label>Next visit <input class="gcx9-in" type="date" data-next="' + esc(c.id) + '" value="' + esc(c.nextVisit) + '"></label><button type="button" class="gcx9-btn l" data-savenext="' + esc(c.id) + '">Save date</button><button type="button" class="gcx9-btn g" data-visit="' + esc(c.id) + '">✓ Visit done</button>' + (MT.see === 'work' ? '' : '<button type="button" class="gcx9-btn l" data-cancel="' + esc(c.id) + '">End the plan</button>') + '</div>' +
           (arr(c.visits).length ? '<div class="gcx9-mut">Visits: ' + arr(c.visits).map(function(v){ return esc(day(v.at)) + (v.by ? ' (' + esc(v.by) + ')' : ''); }).join(' · ') + '</div>' : '') +
           (arr(c.invoices).length ? '<div class="gcx9-mut">Invoices: ' + arr(c.invoices).map(function(v){ return 'year ' + esc(v.year) + ' ' + esc(usd(v.amount)) + ' — ' + esc(v.status || 'waiting'); }).join(' · ') + '</div>' : '');
       }
@@ -185737,7 +185737,7 @@ function openMaint(pid){   /* patch MAINTPLANS: every plan in the catalog, pick 
       '<div class="gcx9-row" style="position:sticky;bottom:0;background:#fff;padding:10px 0;border-top:1px solid #e2e8f0"><button type="button" class="gcx9-btn g" data-sendq="1"' + (n ? '' : ' disabled') + '>Send quote' + (n ? ' (' + n + (n === 1 ? ' plan' : ' plans') + ')' : '') + '</button>' +
       '<span class="gcx9-mut">' + (n ? 'Total ' + esc(usd(picked().reduce(function(t, x){ return t + x.price; }, 0))) + ' / year. ' : 'Tick the plans for this home. ') + 'The customer sees every plan you picked in their portal and signs there.</span></div>';
   }
-  var paint0 = paint; paint = function(){ paint0(); if (!PBX()) return;   /* patch PLANBUILDERFIX */
+  var paint0 = paint; paint = function(){ paint0(); if (MT.see === 'work') { ['[data-allplans]', '[data-sendq]'].forEach(function(q){ var b = O.body.querySelector(q), r = b && b.closest('.gcx9-row'); if (r) r.remove(); }); if (O.body.parentNode && !O.body.querySelector('.gcx9-plan') && MT.settings) O.body.innerHTML = '<div class="gcx9-mut" style="margin:12px 0">No signed maintenance plan on this job.</div>'; return; } if (!PBX()) return;   /* patch PLANBUILDERFIX */
     try { var al = O.body.querySelector('[data-allplans]'), q = O.body.querySelector('[data-sendq]'), r = q && q.closest('.gcx9-row'); if (al && al.closest('.gcx9-row')) al.closest('.gcx9-row').remove();
       if (r) r.innerHTML = '<button type="button" class="gcx9-btn g" data-pbopen="1">🏗 Quote more plans in the Plan builder</button>'; } catch (e) {} };
   O.body.addEventListener('change', function(e){
@@ -234076,6 +234076,9 @@ function css(){
 var S = { el: null, sec: 'active', d: null, busy: false, f: { pm: '', plan: '', cust: '' }, stage: '', mkt: 'commercial', B: null };
 var SECS = [['active', '📋 Active plans'], ['sched', '🗓 Schedule'], ['build', '🏗 Plan builder'], ['pros', '👥 Prospects'], ['pri', '⭐ Priority list'], ['port', '🏢 Portfolios'], ['plans', '📦 Plans & prices'], ['docs', '📄 Pamphlets'], ['mready', '🏚 Make-ready']];
 function load(){ S.busy = true; return fn({ action: 'tab' }).then(function(j){ S.busy = false; if (j && j.ok) S.d = j; else S.err = (j && j.error) || 'Could not load.'; paint(); return S.d; }); }
+/* patch MAINTMONEY: the server says what this person sees */
+function work(){ return !!(S.d && S.d.see === 'work'); }
+function secs(){ return work() ? SECS.filter(function(x){ return /^(active|sched|pri)$/.test(x[0]); }) : SECS; }
 function settings(){ return (S.d && S.d.settings) || { plans: [], tiers: {}, products: [], unitPrices: [], addOns: [], templates: {} }; }
 function planById(id){ return arr(settings().plans).filter(function(x){ return x.id === id; })[0] || null; }
 function signed(){ return arr(S.d && S.d.contracts).filter(function(c){ return c.status === 'signed'; }); }
@@ -234091,8 +234094,9 @@ function paint(){
   var el = S.el; if (!el || !el.isConnected) return; css();
   var h = '<div id="gcmt"><h1>🛠 Maintenance</h1><div class="mut">Plans for homes and commercial buildings · outreach to facility and property managers · the Maintenance Schedule. Everything a customer sees waits on ✅ Approvals.</div>';
   if (!S.d) { el.innerHTML = h + '<div class="mut" style="margin:14px 0">' + (S.err ? esc(S.err) : 'Loading…') + '</div></div>'; return; }
-  h += '<div style="margin-top:8px"><span class="kpi" data-kpi="month">Due this month: ' + dueThisMonth() + '</span>' + (overdue() ? '<span class="kpi red">Overdue: ' + overdue() + '</span>' : '') + '<span class="kpi">Active plans: ' + signed().length + '</span><span class="kpi">Open prospects: ' + arr(S.d.prospects).filter(function(p){ return !/^(Won|Lost)$/.test(p.stage); }).length + '</span><span class="kpi">⭐ Priority: ' + arr(S.d.priority).length + '</span></div>';
-  h += '<div class="nav">' + SECS.map(function(x){ return '<button type="button" data-sec="' + x[0] + '"' + (S.sec === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>';
+  h += '<div style="margin-top:8px"><span class="kpi" data-kpi="month">Due this month: ' + dueThisMonth() + '</span>' + (overdue() ? '<span class="kpi red">Overdue: ' + overdue() + '</span>' : '') + '<span class="kpi">Active plans: ' + signed().length + '</span><span class="kpi"' + (work() ? ' style="display:none"' : '') + '>Open prospects: ' + arr(S.d.prospects).filter(function(p){ return !/^(Won|Lost)$/.test(p.stage); }).length + '</span><span class="kpi">⭐ Priority: ' + arr(S.d.priority).length + '</span></div>';
+  if (!secs().some(function(x){ return x[0] === S.sec; })) S.sec = 'active';
+  h += '<div class="nav">' + secs().map(function(x){ return '<button type="button" data-sec="' + x[0] + '"' + (S.sec === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>';
   try { h += ({ active: secActive, sched: secSched, build: secBuild, pros: secPros, pri: secPri, port: secPort, plans: secPlans, docs: secDocs, mready: secMready })[S.sec](); } catch (e) { h += '<div class="mut">This part could not draw (' + esc(e && e.message) + ').</div>'; }
   el.innerHTML = h + '</div>';
 }
@@ -234111,13 +234115,13 @@ function secActive(){
     var c = x.c, p = x.p, last = arr(c.visits).slice(-1)[0], inv = arr(c.invoices).slice(-1)[0], k = cls(x.next), pri = arr(S.d.priority).some(function(e){ return e.pid === String(c.pid) && e.emergency; });
     return '<div class="card ' + k + '" data-cid="' + esc(c.id) + '"><div class="row" style="justify-content:space-between"><span><b>' + esc(s(p.address) || s(p.name)) + '</b> · ' + esc(s(p.client) || '') + ' — ' + esc(c.planName) +
       ' <span class="tag">' + esc(fq(c.freq)) + '</span><span class="tag">🏅 ' + esc(tierName(c.tier)) + '</span>' + (pri ? '<span class="tag" style="background:#fef3c7">⭐ Priority: snow + emergency</span>' : '') + (c.autoRenew ? '<span class="tag">auto-renew ✓</span>' : '') + '</span>' +
-      '<span>' + esc(usd(c.price)) + ' / year</span></div>' +
-      '<div class="row mut"><span>Next: <b data-next="1">' + (x.next ? esc(day(x.next)) + (k === 'red' ? ' (overdue)' : '') : '—') + '</b></span><span>Last visit: ' + (last ? esc(day(last.at)) : '—') + '</span><span>Invoice: ' + (inv ? 'period ' + esc(inv.year) + ' ' + esc(usd(inv.amount)) + ' — ' + esc(inv.status) : '—') + '</span>' + (p.pm ? '<span>PM: ' + esc(p.pm) + '</span>' : '') + (c.soldBy ? '<span>Sold by: ' + esc(c.soldBy) + '</span>' : '') + '<span>' + (c.performer === 'sub' ? '🤝 Sub: ' + esc(c.sub || '—') : '👷 Self-performed') + '</span>' + (cm ? '<span data-pmc="1">PM commission: <b>' + esc(usd(cm.pm)) + '</b> (' + esc(cm.rule) + (cm.costsKnown ? '' : ', enter the ' + (c.performer === 'sub' ? 'sub\'s estimate' : 'costs')) + ')</span>' : '') + (ar && ar.known && !ar.inArea ? '<span class="tag" style="background:#fee2e2">outside the service area</span>' : '') + '</div>' +
+      '<span>' + (work() ? '' : esc(usd(c.price)) + ' / year') + '</span></div>' +
+      '<div class="row mut"><span>Next: <b data-next="1">' + (x.next ? esc(day(x.next)) + (k === 'red' ? ' (overdue)' : '') : '—') + '</b></span><span>Last visit: ' + (last ? esc(day(last.at)) : '—') + '</span>' + (work() ? '' : '<span>Invoice: ' + (inv ? 'period ' + esc(inv.year) + ' ' + esc(usd(inv.amount)) + ' — ' + esc(inv.status) : '—') + '</span>') + (p.pm ? '<span>PM: ' + esc(p.pm) + '</span>' : '') + (c.soldBy ? '<span>Sold by: ' + esc(c.soldBy) + '</span>' : '') + '<span>' + (c.performer === 'sub' ? '🤝 Sub: ' + esc(c.sub || '—') : '👷 Self-performed') + '</span>' + (cm ? '<span data-pmc="1">PM commission: <b>' + esc(usd(cm.pm)) + '</b> (' + esc(cm.rule) + (cm.costsKnown ? '' : ', enter the ' + (c.performer === 'sub' ? 'sub\'s estimate' : 'costs')) + ')</span>' : '') + (ar && ar.known && !ar.inArea ? '<span class="tag" style="background:#fee2e2">outside the service area</span>' : '') + '</div>' +
       (arr(c.invoices).some(function(v){ return v.status === 'sent'; }) && full() ? '<div class="row mut">Unpaid: ' + arr(c.invoices).filter(function(v){ return v.status === 'sent'; }).map(function(v){ return '<button class="btn" data-a="paid" data-year="' + esc(v.year) + '">✓ ' + esc(v.year) + ' paid (' + esc(usd(v.amount)) + ')</button>'; }).join('') + '</div>' : '') +
       (c.billing === 'monthly' ? '<div class="mut">Billed monthly: ' + esc(usd(c.monthly || c.price / 12)) + ' a month</div>' : '') + (c.handyman ? '<div class="mut">🔧 Handyman Day × ' + c.handyman.days + ': ' + esc(arr(c.handyman.tasks).concat(arr(c.handyman.other)).join(', ')) + '</div>' : '') +
       '<div class="row"><button class="btn" data-a="portal">👤 Portal</button><button class="btn g" data-a="post">📝 Post visit update</button><input type="date" data-date="1" value="' + esc(x.next) + '" aria-label="Visit date"><button class="btn" data-a="sched">🗓 Schedule visit</button>' +
       (full() ? '<select data-tier="1" aria-label="Tier">' + ['bronze', 'silver', 'gold'].map(function(t){ return '<option value="' + t + '"' + ((c.tier || 'bronze') === t ? ' selected' : '') + '>🏅 ' + tierName(t) + '</option>'; }).join('') + '</select>' : '') +
-      (full() ? '<button class="btn" data-a="cset">💵 Seller / sub / costs</button>' : '') + '<button class="btn" data-a="emready">🚨 Emergency Ready</button><button class="btn" data-a="pcr">📋 Condition report</button><button class="btn" data-a="letter">📄 Letter</button></div></div>';
+      (full() ? '<button class="btn" data-a="cset">💵 Seller / sub / costs</button>' : '') + '<button class="btn" data-a="emready">🚨 Emergency Ready</button>' + (work() ? '' : '<button class="btn" data-a="pcr">📋 Condition report</button><button class="btn" data-a="letter">📄 Letter</button>') + '</div></div>';
   }).join('');
 }
 /* ── 🗓 the Maintenance Schedule (its own list; not the job schedule) ── */
@@ -234285,6 +234289,7 @@ function readProspect(ov, id){ var o = { id: id || undefined }; Array.prototype.
 function fillTpl(t, pr){ var me = ''; try { me = s((W._gcMeNow || {}).name) || s(W.__GC_AUTH__.email()); } catch (e) {} var v = { first: s(pr.contact).split(/\s+/)[0] || 'there', property: s(pr.properties || pr.company) || 'your property', me: me, phone: '901-585-0944' }; return s(t).replace(/\{\{(\w+)\}\}/g, function(_, k){ return v[k] != null ? v[k] : ''; }); }
 function newProject(o){
   var at = new Date().toISOString(), p = Object.assign({ id: 'MT' + Date.now().toString(36), status: 'active' /* patch ACTIVELOW */, createdAt: at, updatedAt: at, savedAt: at, keepAsJob: true, source: 'Maintenance' }, o);
+  if (!s(p.pm) && S.d && S.d.see === 'own') { var me = W._gcMeNow || {}; if (s(me.name)) { p.pm = s(me.name); if (s(me.email)) p.pmEmail = low(me.email); } }   /* patch MAINTMONEY: his own job */
   try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('maintenance job'); } catch (e) {}
   try { if (typeof W._setProjects === 'function') W._setProjects(function(prev){ prev = arr(prev); return prev.some(function(x){ return x && x.id === p.id; }) ? prev : prev.concat([p]); }); } catch (e) {}
   try { if (W._crm && Array.isArray(W._crm.projects) && !W._crm.projects.some(function(x){ return x && x.id === p.id; })) W._crm.projects = W._crm.projects.concat([p]); } catch (e) {}
@@ -234437,7 +234442,7 @@ function postVisit(c, vid){
   var ov = modal('📝 Post visit update — ' + c.planName, '<div class="row"><label>Visit <select data-v="1">' + V.map(function(v){ return '<option value="' + esc(v.id) + '"' + (v.id === (cur.id || vid) ? ' selected' : '') + '>' + esc(day(v.date)) + (v.kind === 'handyman' ? ' · 🔧 Handyman Day' : '') + '</option>'; }).join('') + '<option value="">another day (today)</option></select></label><label><input type="checkbox" data-done="1" checked> Mark it done (plans the next one)</label></div>' +
     (tasks.length ? '<div class="card"><b>Checklist</b>' + tasks.map(function(t){ return '<label style="display:block;padding:8px 0;font-size:16px"><input type="checkbox" data-task="' + esc(t) + '" style="width:22px;height:22px"> ' + esc(t) + '</label>'; }).join('') + '</div>' : '') +
     '<textarea data-t="1" rows="5" style="width:100%;font-size:16px" placeholder="What we did, what we found (the customer sees this in their portal once approved)"></textarea><div class="row"><label class="btn b" style="font-size:17px;padding:14px 18px">📷 Add photos <input type="file" data-ph="1" accept="image/*" capture="environment" multiple style="display:none"></label></div>' +
-    '<div data-reps="1"></div><button class="btn" data-addrep="1" type="button">＋ Add repair found</button><div class="mut">Repairs become a quote to the customer (their ' + tierName(c.tier) + ' discount applied) on ✅ Approvals.</div>', function(ov){
+    (work() ? '<div class="mut">Found something to repair? Write it in the update: the PM prices it.</div>' : '<div data-reps="1"></div><button class="btn" data-addrep="1" type="button">＋ Add repair found</button><div class="mut">Repairs become a quote to the customer (their ' + tierName(c.tier) + ' discount applied) on ✅ Approvals.</div>'), function(ov){
     var files = Array.prototype.slice.call((ov.querySelector('[data-ph]') || {}).files || []), reps = Array.prototype.map.call(ov.querySelectorAll('[data-rep]'), function(r){ return { desc: s(r.querySelector('[data-rd]').value), price: num(r.querySelector('[data-rp]').value), file: (r.querySelector('[data-rf]').files || [])[0] }; }).filter(function(x){ return x.desc && x.price > 0; });
     return Promise.all(files.slice(0, 12).map(function(f){ return store(f, c.pid); })).then(function(ph){ return Promise.all(reps.map(function(r){ return store(r.file, c.pid); })).then(function(rp){
       return fn({ action: 'visit-post', contractId: c.id, visitId: val(ov, '[data-v]') || undefined, done: val(ov, '[data-done]') === true, tasksDone: Array.prototype.filter.call(ov.querySelectorAll('[data-task]'), function(x){ return x.checked; }).map(function(x){ return x.getAttribute('data-task'); }), text: val(ov, '[data-t]'), photos: ph.filter(Boolean), repairs: reps.map(function(r, i){ return { desc: r.desc, price: r.price, photo: rp[i] || undefined }; }) })
@@ -234490,6 +234495,7 @@ W._gcMaintBlurb = function(kind, j){
 W._gcMaintTab = {
   mount: function(el){ if (!el) return; if (S.el === el && el.firstChild) return; S.el = el; el.addEventListener('click', onClick); el.addEventListener('change', onChange); el.addEventListener('input', function(e){ if (S.sec === 'build' && W._gcPlanBuilder) W._gcPlanBuilder.input(e, PBK()); }); paint(); load(); },
   go: function(sec){ S.sec = sec; paint(); }, state: function(){ return S; }, reload: load,
+  see: function(){ return s(S.d && S.d.see); },   /* patch MAINTMONEY */
   build: function(pid, o){ if (W._gcPlanBuilder) W._gcPlanBuilder.start(PBK(), Object.assign({ pid: pid }, o || {})); else { S.B = null; S.sec = 'build'; paint(); } }   /* patch PLANBUILDERFIX */
 };
 })();
