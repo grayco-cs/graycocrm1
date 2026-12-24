@@ -940,7 +940,7 @@ export function tradeRecord(trade, part, rules, prices) {
   const sp = scopePricesFor(trade, part.items, prices);   /* + ESTFIX5 */
   const subN = sp.filter(x => x.state === 'sub').length;   /* + ESTFIX6 */
   if (subN) flags.push(flag('subNeeded', `${subN} labor / install line${subN > 1 ? 's' : ''}: ${E6.SUB_NEEDED} — never priced here; request sub quotes (📢 Put on bid portal → ✉️ Invite subs).`));
-  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null, gate: 2 };   /* gate 2: this list holds only amounts a person typed or ticked (patch COUNTSTOP); 1 = what r332 took for proven */
+  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null, gate: 2, madeFrom: AC.listSig(part.items) };   /* gate 2: this list holds only amounts a person typed or ticked (patch COUNTSTOP); 1 = what r332 took for proven */
 }
 /* + ESTFIX6 (owner 12/14, replaces ESTFIX5's sent-proposal price suggestions): each scope line says HOW it is priced —
    'material' (its materials come from the trade's material list: Rate Book / Products / price list, with source + date),
@@ -1030,7 +1030,7 @@ export function mergeRun(stored, fresh) {
     const manual = (old.items || []).filter(i => i.method === 'manual');
     if (!manual.length) { if (old.approved && out.trades[k] && sameMaterials(old.materials, out.trades[k].materials)) out.trades[k].approved = old.approved; return; }
     const tr = out.trades[k] = out.trades[k] || { items: [], materials: [], laborHours: null, total: null, approved: null, flags: [] };
-    manual.forEach(m => { const i = tr.items.findIndex(x => x.id === m.id || (x.item === m.item && x.unit === m.unit)); if (i > -1) tr.items[i] = Object.assign({}, m, { auto: { qty: tr.items[i].qty, method: tr.items[i].method, confidence: tr.items[i].confidence } }); else tr.items.push(m); });
+    manual.forEach(m => { const i = AC.sameLine(tr.items, m, manual); if (i > -1) tr.items[i] = Object.assign({}, m, { auto: { qty: tr.items[i].qty, method: tr.items[i].method, confidence: tr.items[i].confidence } }); else tr.items.push(m); });
     tr.manualKept = manual.length;
   });
   if (stored.accuracy) out.accuracy = stored.accuracy;

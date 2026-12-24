@@ -98,6 +98,12 @@ function addPriceHistory(list, approved, jobId, jobName, now){
 function matSig(L){ return JSON.stringify(arr(L).map(function(m){ return [s(m.item), m.qty, s(m.unit), m.unitPrice == null ? null : +m.unitPrice]; })); }
 
 /* ── manual wins: a save never loses a person's edit ── */
+/* patch COUNTSTOP: the line of a new run that a person's line stands for: the same id, else the same name and unit, but never another line of a
+   person (two typed lines "Mirror" stay two) */
+function sameLine(items, m, man){
+  var i = items.findIndex(function(x){ return x && x.id === m.id; }); if (i > -1) return i;
+  return items.findIndex(function(x){ return x && x.item === m.item && x.unit === m.unit && x.method !== 'manual' && !arr(man).some(function(o){ return o && o !== m && o.id === x.id; }); });
+}
 function keepManual(stored, incoming){
   var out = JSON.parse(JSON.stringify(incoming || {})); out.trades = out.trades || {};
   Object.keys((stored && stored.trades) || {}).forEach(function(k){
@@ -106,7 +112,7 @@ function keepManual(stored, incoming){
     var tr = out.trades[k] = out.trades[k] || { items: [], materials: [], laborHours: null, total: null, approved: null, flags: [] };
     tr.items = arr(tr.items);
     man.forEach(function(m){
-      var i = tr.items.findIndex(function(x){ return x && (x.id === m.id || (x.item === m.item && x.unit === m.unit)); });
+      var i = sameLine(tr.items, m, man);
       var cur = i > -1 ? tr.items[i] : null;
       if (cur && cur.method === 'manual' && cur.manual && m.manual && s(cur.manual.at) > s(m.manual.at)) return;   /* a newer edit wins */
       if (cur && cur.method !== 'manual' && m.manual && m.manual.confirmed && cur.qty != null && +cur.qty !== +m.qty) return;   /* patch WALLSTOP2: it was confirmed for another number: the new one asks again */
@@ -251,6 +257,38 @@ function unproven(i){ return !!i && i.qty != null && i.qty !== '' && i.method !=
 function notProvenOf(i){ return /^(EA|LS)$/i.test(s(i && i.unit)) ? NOT_COUNTED : NOT_PROVEN; }
 /* the words for one line: an old takeoff's walls first, then "needs measuring", then "not proven" */
 function lineNote(rec, trade, i){ return wallNote(rec, trade, i) || (unproven(i) ? notProvenOf(i) : ''); }
+/* ── THE GATE (patch COUNTSTOP). Every amount that leaves the takeoff page or the plans reading goes through gate(), so a new way out has one thing
+   to call and one place where the rule stands. WAYS_OUT names them all; tools/tests/test_COUNTSTOP_fn.mjs walks through every one.
+     line   a takeoff line            → its amount when a person typed or ticked it, else null
+     list   a trade's material list   → true when it was made from exactly the amounts that a person gave (listSig), else false
+     count  a count of a plans draft  → its amount when staff typed it, else null (by 'rules' / 'ai' = read)
+     words  a sentence of a draft     → the text for somebody else: what we counted is out; the plans' own sentence stays, as a quote
+     target an approved 3D target     → the target; one approved before this rule is marked "approve it again" */
+var WAYS_OUT = { 'first estimate': 'line list', '3D estimate': 'line list', 'supplier list': 'line list', 'needs pricing': 'line', 'purchase order': 'line list', 'list approval': 'list', 'written scope': 'line',
+  'sub scope': 'count words', 'estimate scope': 'count words', 'approved target': 'target', 'scopes page target': 'target', 'PlanBuilder tiles and total': 'line list target' };
+function listSig(items){ var L = arr(items).filter(function(i){ return i && i.qty != null && i.qty !== '' && !unproven(i); }).map(function(i){ return s(i.item).replace(/\s+/g, ' ').slice(0, 60) + '|' + s(i.unit) + '|' + Math.round(+i.qty * 1000) / 1000; }).sort().join('\n'), h = 5381;
+  for (var n = 0; n < L.length; n++) h = ((h << 5) + h + L.charCodeAt(n)) | 0; return 'l' + (h >>> 0).toString(36); }
+var MEAS = 'SF|S\\.F\\.|SQ\\.? ?FT\\.?|SQUARE (?:FEET|FOOT|YARDS?)|SY|S\\.Y\\.|LF|L\\.F\\.|LIN(?:EAR|\\.) ?(?:FEET|FOOT|FT\\.?)|CY|C\\.Y\\.|CUBIC YARDS?|ACRES?|AC|SQ|SQUARES|EA|EACH', THINGS = '(?:[A-Z\\-]+ ){0,2}(?:DOORS?|WINDOWS?|OPENINGS?|FRAMES?|FIXTURES?|ROOMS?|UNITS?|FANS?|LIGHTS?|TOILETS?|SINKS?|LAVATOR(?:Y|IES)|HEATERS?|OUTLETS?|RECEPTACLES?|DIFFUSERS?|HEADS?|COLUMNS?|BEAMS?|TREES?|SPACES?|STALLS?|ROWS?|PIECES|PCS)';
+var AMOUNT = new RegExp('(^|[^\\w./"\\-])\\d[\\d,]*(?:\\.\\d+)? ?(?:(' + MEAS + ')|(' + THINGS + '))(?![\\w])', 'i');
+/* a number that is a name (Type 2, Level 3, No. 4) is not an amount: put aside while we look, then put back */
+function words(x){ var t = s(x && x.text); if (x && x.typed) return t;
+  return words1(t.replace(/(\b(?:type|level|phase|class|no\.?|mark|group|floor|sheet|section|grade|schedule|rev\.?|room|unit|building|bldg\.?|door|window)|#) ?\d+/gi, function(m){ return m.replace(/\d/g, function(d){ return String.fromCharCode(0xE000 + +d); }); }), x).replace(/[\uE000-\uE009]/g, function(c){ return String(c.charCodeAt(0) - 0xE000); });
+}
+function words1(t, x){
+  var m; t = t.replace(/ \(\d+ rows\)/gi, '');
+  t = t.replace(/^(Covers all) [\d,.]+ /i, '$1 '); m = /^(.*?): [\d,.]+ [A-Z.\/ ]{1,20} — stated$/i.exec(t); if (m) return m[1];
+  if (!AMOUNT.test(t)) return t; if (x && x.quote) return 'The plans say: "' + t.replace(/"/g, '”') + '"';
+  for (var n = 0; n < 6 && AMOUNT.test(t); n++) t = t.replace(AMOUNT, function(a, b, u, th){ return b + (th || ''); });
+  return t.replace(/\s+/g, ' ').replace(/\s+([,.;:)])/g, '$1').trim() + ' (count on the drawings)';
+}
+function gate(kind, x){
+  if (kind === 'line') return x && x.qty != null && x.qty !== '' && !unproven(x) ? +x.qty : null;
+  if (kind === 'list') return !!x && +x.gate >= 2 && s(x.madeFrom) === listSig(x.items);
+  if (kind === 'count') return x && x.qty != null && x.by !== 'rules' && x.by !== 'ai' ? x.qty : null;
+  if (kind === 'words') return words(x);
+  if (kind === 'target') return x && typeof x === 'object' && !x.superseded && !(+x.gate >= 2) ? Object.assign({}, x, { superseded: { at: s(x.at), why: 'made from amounts nobody counted: approve it again' } }) : x;
+  return null;   /* an unknown way out gives nothing */
+}
 function openLines(rec, trade){ return arr(((rec && rec.trades) || {})[trade] && rec.trades[trade].items).filter(function(i){ return !!lineNote(rec, trade, i); }); }
 /* the "needs pricing" list with the amounts the takeoff has NOW: the list is made once at the run, a person corrects the takeoff later. Each
    amount is taken from its trade's item, else its material, of the same name; neither there: no amount. */
@@ -262,17 +300,16 @@ function npNow(rec, list){
   });
 }
 /* the record as it may leave the takeoff page: only proven amounts. A material list made before this rule (no tr.gate) was counted from
-   everything: it waits too, unless a person approved it by name (never a list from unchecked walls: wallsSafe). */
+   everything: it waits too, approved or not, and so does a list that was not made again after an amount changed (gate 'list'). */
 function provenOnly(rec){
   if (!rec || typeof rec !== 'object' || !rec.trades) return rec;
   var r = wallsSafe(rec), out = Object.assign({}, r, { trades: {} });
   Object.keys(r.trades).forEach(function(k){
-    var tr = r.trades[k] || {}, hit = arr(tr.items).some(unproven); if (!hit) { out.trades[k] = tr; return; }
-    var list = !(+tr.gate >= 2) && !tr.measure;   /* patch COUNTSTOP: a list made before, approved or not, was made from amounts nobody counted */
+    var tr = r.trades[k] || {}, hit = arr(tr.items).some(unproven), list = !tr.measure && arr(tr.materials).length > 0 && !gate('list', tr); if (!hit && !list) { out.trades[k] = tr; return; }
     out.trades[k] = Object.assign({}, tr, { items: arr(tr.items).map(function(i){ return unproven(i) ? Object.assign({}, i, { qty: null, confidence: null, waits: true, alt: undefined }) : i; }) }, Array.isArray(tr.scopePrices) ? { scopePrices: tr.scopePrices.map(function(p){ return p && p.qty != null && arr(tr.items).some(function(i){ return unproven(i) && s(i.item) && s(p.item).indexOf(s(i.item)) === 0; }) ? Object.assign({}, p, { qty: null, amount: null }) : p; }) } : {},
       list ? { measure: true, total: null, materials: arr(tr.materials).map(function(m){ return Object.assign({}, m, { qty: null, measure: true }); }) } : {});
   });
-  if (Array.isArray(r.needsPricing)) out.needsPricing = npNow(out, r.needsPricing);
+  if (Array.isArray(r.needsPricing)) out.needsPricing = npNow(out, r.needsPricing); if (r.targetEstimate) out.targetEstimate = gate('target', r.targetEstimate);
   return out;
 }
 /* the lines that wait for a person, with a name and no amount (a draft purchase order shows them, so nobody forgets them) */
@@ -335,7 +372,7 @@ function prelimEstimate(record){
   out.total = out.priced ? Math.round(out.total * 100) / 100 : null; return out;
 }
 /* approved (a number anyone may use) only with approvedBy, a total > 0 and not superseded — phase 1 reads it the same way */
-function targetOk(t){ return !!(t && typeof t === 'object' && s(t.approvedBy) && +t.total > 0 && !t.superseded); }
+function targetOk(t){ t = gate('target', t); return !!(t && typeof t === 'object' && s(t.approvedBy) && +t.total > 0 && !t.superseded); }
 
 /* ── supplier sharing (owner rule): an APPROVED list, per job / trade, only after staff click "Share with suppliers". Built from an
    explicit allow-list: items / qty / unit / sheet ref only — never a price, total, labor, rate book or the 3D estimate. ── */
@@ -514,6 +551,6 @@ return { WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,
   canSeePrices: canSeePrices, stripPrices: stripPrices, noPriceText: noPriceText, customerPricesOf: customerPricesOf,
-  canRead: canRead, canRun: canRun, canApprove: canApprove, canEditRules: canEditRules, isEstimator: isEstimator, matSig: matSig, keepManual: keepManual,
+  canRead: canRead, canRun: canRun, canApprove: canApprove, canEditRules: canEditRules, isEstimator: isEstimator, matSig: matSig, keepManual: keepManual, sameLine: sameLine, gate: gate, WAYS_OUT: WAYS_OUT, listSig: listSig,
   tradeOfLine: tradeOfLine, unit: unit, purchasesOf: purchasesOf, accuracyFor: accuracyFor, accuracyScore: accuracyScore, TRADE_NAME: TRADE_NAME };
 });

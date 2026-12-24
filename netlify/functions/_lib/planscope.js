@@ -186,7 +186,7 @@ function ruleRead(files, opt){
   const addT = (tr, ref, weak, kind, inc, at0) => { tr = master(tr); if (!tr) return; const k0 = Object.keys(tradeRefs).find(x => tmatch(x, tr)); if (k0) tr = k0;
     const l = tradeRefs[tr] || (tradeRefs[tr] = []); if (ref && l.indexOf(ref) < 0 && l.length < 20) l.push(ref); if (!weak) strong[tr] = true;
     (kinds[tr] || (kinds[tr] = {}))[kind || (weak ? 'prefix' : 'title')] = 1;
-    if (inc && s(inc.text)) { const L = incl[tr] || (incl[tr] = []); if (L.length < 25 && !L.some(x => squash(x.text) === squash(inc.text))) L.push({ text: clip(inc.text, 240), ref: clip(inc.ref, 80) }); }
+    if (inc && s(inc.text)) { const L = incl[tr] || (incl[tr] = []); if (L.length < 25 && !L.some(x => squash(x.text) === squash(inc.text))) L.push(Object.assign({ text: clip(inc.text, 240), ref: clip(inc.ref, 80) }, kind === 'callout' || kind === 'scope' ? { quote: true } : {})); }
     const at = at0; if (at) { const E = ev[tr] || (ev[tr] = []), q = clip(scrub(at.quote || (inc && inc.text) || ref), 160);
       if (q && E.length < 12 && !E.some(x => x.kind === (kind || 'prefix') && x.quote === q)) E.push({ kind: kind || (weak ? 'prefix' : 'title'), quote: q, sheet: clip(at.sheet, 40), file: clip(at.file, 120), page: at.page || 0, ocr: !!at.ocr }); } };
   arr(files).forEach(f => {
@@ -195,7 +195,7 @@ function ruleRead(files, opt){
       if (sh.no || sh.title) sheets.push(sh);
       const here = q => ({ quote: q, sheet: sh.no, file: f.name, page: i + 1, ocr: !!f.ocr });
       sheetIndex(pg).forEach(x => index.push(x));
-      schedules(pg, sh).forEach(sc => { scheds.push(sc); addT(sc.trade, sc.ref, false, 'schedule', { text: 'Per the ' + sc.ref + ' (' + sc.rows.length + ' rows)', ref: sc.ref }, here(sc.ref)); arr(sc.alsoTrades).forEach(t => addT(t, sc.ref, false, 'schedule', { text: 'Finishes per the ' + sc.ref, ref: sc.ref }, here(sc.ref))); });
+      schedules(pg, sh).forEach(sc => { scheds.push(sc); addT(sc.trade, sc.ref, false, 'schedule', { text: 'Per the ' + sc.ref, ref: sc.ref }, here(sc.ref)); arr(sc.alsoTrades).forEach(t => addT(t, sc.ref, false, 'schedule', { text: 'Finishes per the ' + sc.ref, ref: sc.ref }, here(sc.ref))); });
       /* patch ESTFIX6: explicit callouts and a SCOPE OF WORK block name the work in words — strong, each line cited to its sheet / page */
       const pref = sh.no || (f.name + ' p' + (i + 1));
       try { const E = E6(), sow = E.scopeOfWork(pg);
@@ -319,12 +319,12 @@ function mergeDrafts(rule, ai, jobTrades, set, corpus){
   arr(jobTrades).forEach(t => { const d = get(t); if (d) d.src.push('job'); });
   const strong = obj(rule && rule.strong), hasStrong = !!(rule && rule.strong);   /* patch ESTFIX6 */
   Object.keys(obj(rule && rule.tradeRefs)).forEach(t => { const d = get(t); if (!d) return; d.src.push(hasStrong && !strong[master(t)] && !strong[t] ? 'weak' : 'plans'); rule.tradeRefs[t].forEach(r => d.refs.push({ ref: r, what: 'named on the plans / specs' })); });
-  Object.keys(obj(rule && rule.inclusions)).forEach(t => { if (hasStrong && !strong[t]) return; const d = get(t); if (d) rule.inclusions[t].forEach(x => d.inclusions.push({ text: x.text, ref: x.ref, by: 'rules' })); });   /* patch ESTFIX6: cited rule lines */
+  Object.keys(obj(rule && rule.inclusions)).forEach(t => { if (hasStrong && !strong[t]) return; const d = get(t); if (d) rule.inclusions[t].forEach(x => d.inclusions.push(Object.assign({ text: x.text, ref: x.ref, by: 'rules' }, x.quote ? { quote: true } : {}))); });   /* patch ESTFIX6: cited rule lines */
   arr(rule && rule.counts).forEach(c => { const d = get(c.trade); if (d) d.counts.push({ item: c.item, qty: c.qty, unit: c.unit, source: c.source, conf: c.conf, quote: c.quote, by: 'rules' }); });
   arr(ai).forEach(t => {
     const d = get(t && t.trade); if (!d) return; d.src.push('ai');
-    arr(t.inclusions).forEach(x => { const l = cleanLine(x); if (l && !E6().negated(l.text)) d.inclusions.push(l); });   /* patch ESTFIX6: "by others" is never an inclusion */
-    arr(t.exclusions).forEach(x => { const l = cleanLine(x); if (l) d.exclusions.push(l); });
+    arr(t.inclusions).forEach(x => { const l = cleanLine(x); if (l && !E6().negated(l.text)) d.inclusions.push(Object.assign(l, { by: 'ai' })); });   /* patch ESTFIX6: "by others" is never an inclusion */
+    arr(t.exclusions).forEach(x => { const l = cleanLine(x); if (l) d.exclusions.push(Object.assign(l, { by: 'ai' })); });
     arr(t.refs).forEach(x => { const r = clip(scrub(x && x.ref), 80); if (r) d.refs.push({ ref: r, what: clip(scrub(x.what), 120) }); });
     arr(t.counts).forEach(c => { if (!c || !s(c.item) || hasPrice(c.item)) return; const v = verifyCount(c, corpus || ''); if (!d.counts.some(y => y.by === 'rules' && tmatch(y.item, v.item) && y.qty != null)) d.counts.push(Object.assign(v, { by: 'ai' })); });
     arr(t.checklist).forEach(x => { const l = scrub(x).replace(/\n/g, ' '); if (l) d.checklist.push(clip(l, 200)); });
@@ -369,30 +369,31 @@ function applyRules(d, R){
    Never the 🏠 self-perform mark, never a price, never a material list. */
 /* patch COUNTSTOP: a count the computer read from the plans is not proven, so it is not in what a sub reads; the item stays, the sub counts on the
    drawings. An amount staff typed stays. (Also for drafts made before: their lines already hold the words "Doors: 14 EA — stated".) */
-const readCount = c => c.by === 'rules' || c.by === 'ai';
-function noCount(t, cs){ t = s(t); if (/^Covers all [\d,.]+ /.test(t)) return t.replace(/^(Covers all) [\d,.]+ /, '$1 '); const m = /^(.*?): [\d,.]+ [A-Z.\/ ]{1,10} — stated$/.exec(t); return m ? m[1] : t; }
+const readCount = c => ATC().gate('count', c) == null, out1 = (x, d) => E6().outLine(x, d);
+function ATC(){ return require('../../../autotakeoff-core.js'); }
 function scopeText(d){
   const L = [];
-  if (arr(d.inclusions).length) { L.push('INCLUDES:'); d.inclusions.forEach(x => L.push('• ' + noCount(x.text) + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
-  if (arr(d.exclusions).length) { L.push('', 'EXCLUDED / BY OTHERS:'); d.exclusions.forEach(x => L.push('• ' + noCount(x.text) + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
+  if (arr(d.inclusions).length) { L.push('INCLUDES:'); d.inclusions.forEach(x => L.push('• ' + out1(x, d) + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
+  if (arr(d.exclusions).length) { L.push('', 'EXCLUDED / BY OTHERS:'); d.exclusions.forEach(x => L.push('• ' + out1(x, d) + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
   const read = arr(d.counts).filter(c => c.qty != null && readCount(c)), cs = arr(d.counts).filter(c => c.qty != null && !readCount(c) && (c.conf === 'stated' || c.conf === 'derived'));
   if (read.length) { L.push('', 'COUNT THESE ON THE DRAWINGS:'); Array.from(new Set(read.map(c => '• ' + c.item + (c.source ? ' — ' + c.source : '')))).forEach(x => L.push(x)); }
   if (cs.length) { L.push('', 'COUNTS STATED ON THE PLANS (verify on the drawings):'); cs.forEach(c => L.push('• ' + c.item + ': ' + c.qty + (c.unit ? ' ' + c.unit : '') + ' — ' + c.source + (c.conf === 'derived' ? ' (added up)' : ''))); }
   if (arr(d.refs).length) L.push('', 'REFERENCES: ' + d.refs.map(r => r.ref).slice(0, 20).join(' · '));
-  if (arr(d.checklist).length) { L.push('', 'YOUR BID MUST COVER / STATE:'); d.checklist.forEach(x => L.push('☐ ' + noCount(x.text))); }
+  if (arr(d.checklist).length) { L.push('', 'YOUR BID MUST COVER / STATE:'); d.checklist.forEach(x => L.push('☐ ' + out1(x, d))); }
   return scrub(L.join('\n')).slice(0, 20000);
 }
 /* staff edits of the draft (the review screen) → a clean draft row */
 function cleanDraft(x, old, who, at){
   x = obj(x); old = obj(old);
-  const lines = (l, n) => arr(l).map(cleanLine).filter(Boolean).slice(0, n);
+  /* patch COUNTSTOP: a line that is still as it was read keeps where it came from; any other line is staff's own words */
+  const lines = (l, n, was) => arr(l).map(cleanLine).filter(Boolean).slice(0, n).map(y => { const o = arr(was).find(z => squash(s(z && z.text)) === squash(y.text)); return Object.assign(y, !o ? { own: true } : { ...(o.by ? { by: s(o.by) } : {}), ...(o.quote ? { quote: true } : {}), ...(o.own ? { own: true } : {}) }); });
   const counts = arr(x.counts).map(c => { c = obj(c); const qty = c.qty === '' || c.qty == null ? null : Number(c.qty); const src = clip(scrub(c.source), 120);
     /* a number needs a source; a number staff typed with no source is dropped (never a guess) */
     const ok = qty != null && isFinite(qty) && qty > 0 && !!src;
-    return s(c.item) && !hasPrice(c.item) ? { item: clip(scrub(c.item), 120), qty: ok ? qty : null, unit: clip(scrub(c.unit), 30), source: src, conf: ok ? (c.conf === 'derived' ? 'derived' : 'stated') : '', quote: clip(c.quote, 200), by: c.by === 'rules' || c.by === 'ai' ? c.by : 'staff' } : null; }).filter(Boolean).slice(0, 40);
+    return s(c.item) && !hasPrice(c.item) ? { item: clip(scrub(c.item), 120), qty: ok ? qty : null, unit: clip(scrub(c.unit), 30), source: src, conf: ok ? (c.conf === 'derived' ? 'derived' : 'stated') : '', quote: clip(c.quote, 200), by: (c.by === 'rules' || c.by === 'ai') && !arr(old.counts).some(o => o.item === c.item && o.source === c.source && o.qty !== c.qty) ? c.by : 'staff' } : null; }).filter(Boolean).slice(0, 40);
   return { id: s(x.id) || s(old.id) || uid('psd'), trade: master(x.trade || old.trade), mode: 'claude', status: 'draft', selfPerform: !!old.selfPerform,
-    inclusions: lines(x.inclusions, 60), exclusions: lines(x.exclusions, 40), refs: arr(x.refs).map(r => ({ ref: clip(scrub(r && r.ref), 80), what: clip(scrub(r && r.what), 120) })).filter(r => r.ref).slice(0, 30),
-    counts, checklist: arr(x.checklist).map(c => ({ text: clip(scrub(typeof c === 'string' ? c : c && c.text), 200), rule: !!(c && c.rule) })).filter(c => c.text).slice(0, 40), from: arr(old.from),
+    inclusions: lines(x.inclusions, 60, old.inclusions), exclusions: lines(x.exclusions, 40, old.exclusions), refs: arr(x.refs).map(r => ({ ref: clip(scrub(r && r.ref), 80), what: clip(scrub(r && r.what), 120) })).filter(r => r.ref).slice(0, 30),
+    counts, checklist: arr(x.checklist).map(c => { const tx = clip(scrub(typeof c === 'string' ? c : c && c.text), 200), o = arr(old.checklist).find(z => squash(s(z && z.text)) === squash(tx)); return Object.assign({ text: tx, rule: !!(c && c.rule) }, !o || o.own ? { own: true } : {}); }).filter(c => c.text).slice(0, 40), from: arr(old.from),
     editedAt: at, editedBy: who, publishedAt: s(old.publishedAt), skip: x.skip === true, ...keepConf(x, old) };
 }
 /* patch SCOPEACC: a saved draft keeps the reader's %, tier, why and evidence (staff only — never published) and the reviewer's decision */
