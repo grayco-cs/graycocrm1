@@ -447,7 +447,7 @@ export class Plan2D {
       }
       case 'opening': this.app.select({ kind: 'opening', id: h.obj.id }); this.drag = { kind: 'opening', obj: h.obj, wall: h.wall, snapshot: true, label: 'Move door / window' }; break;
       case 'rd-end': this.drag = this.app.rooms.stretch(h, P); break;
-      case 'item': { this.app.select({ kind: 'item', id: h.obj.id }); const g = this.app.rooms && this.app.rooms.grab(h.obj, P); if (g) { this.drag = g; break; } } this.drag = { kind: 'item', obj: h.obj, start, x0: h.obj.x, y0: h.obj.y, snapshot: true, label: 'Move item' }; break;
+      case 'item': { const again = this.app.selection && this.app.selection.id === h.obj.id; this.app.select({ kind: 'item', id: h.obj.id }); const g = this.app.rooms && this.app.rooms.grab(h.obj, P, again); if (g) { this.drag = g; break; } } this.drag = { kind: 'item', obj: h.obj, start, x0: h.obj.x, y0: h.obj.y, snapshot: true, label: 'Move item' }; break;
       case 'item-rot': this.drag = { kind: 'item-rot', obj: h.item, snapshot: true, label: 'Rotate item' }; break;
       case 'room': this.app.select({ kind: 'room', id: h.obj.id }); this.drag = { kind: 'room', obj: h.obj, start, pts0: h.obj.points.map(p => ({ ...p })), snapshot: true, label: 'Move room' }; break;
       case 'room-pt': this.drag = { kind: 'room-pt', obj: h.room, i: h.i, snapshot: true, label: 'Reshape room' }; break;
