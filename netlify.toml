@@ -806,6 +806,18 @@
   force = true
 
 [[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomcat.js"
+  to = "/planbuilder/js/roomcat.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roommore.js"
+  to = "/planbuilder/js/roommore.js"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "https://portal.grayco-cs.com/planbuilder/js/room-core.js"
   to = "/planbuilder/js/room-core.js"
   status = 200

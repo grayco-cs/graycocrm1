@@ -475,7 +475,7 @@ export class View3D {
       // an outside area (yard, deck) leaves holes for the smaller areas drawn inside it (patio, pool, bed)
       if (r.outdoor) level.rooms.forEach(o => { if (o !== r && o.outdoor && polyArea(o.points) < polyArea(r.points) && o.points.every(q => pointInPoly(q, r.points))) shape.holes.push(new THREE.Path(o.points.map(q => new THREE.Vector2(q.x, -q.y)))); });
       const geo = new THREE.ShapeGeometry(shape); geo.rotateX(-Math.PI / 2);
-      const m = this.productMat(r.floorId, '#cccccc', 2);
+      const fl = r.floorLay ? findProduct(this.app.catalog, r.floorId) : null, m = fl && fl.tw ? roomTile(fl, r.floorLay) : this.productMat(r.floorId, '#cccccc', 2); if (fl && fl.tw) m.userData.repeatFt = 1;   /* patch ROOMDESIGN: how a tile floor is laid */
       if (m.map) this._uvPlanar(geo, m.userData.repeatFt || 2);
       const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true;
       // outside areas sit on the ground (first level only); rooms sit on the slab

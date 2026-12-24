@@ -74,12 +74,12 @@ function pt(p){ return { x: num(p && p.x) || 0, y: num(p && p.y) || 0 }; }
 var SHAPE = {
   walls: { id: ['id', 'finishIn', 'finishOut'], num: ['thickness', 'height'], flag: ['exterior'], pt: ['a', 'b'] },
   openings: { id: ['id', 'wallId', 'productId', 'type', 'hinge'], num: ['t', 'width', 'height', 'sill'], flag: ['flip'] },
-  rooms: { id: ['id', 'floorId', 'wallFinishId', 'ceilingId', 'borderId', 'copingId', 'poolTileId'], num: ['height', 'borderWidth', 'depth'], flag: ['baseboard', 'outdoor'], pts: ['points'] },
+  rooms: { id: ['id', 'floorId', 'floorLay', 'wallFinishId', 'ceilingId', 'borderId', 'copingId', 'poolTileId'], num: ['height', 'borderWidth', 'depth'], flag: ['baseboard', 'outdoor'], pts: ['points'] },
   items: { id: ['id', 'productId', 'type'], num: ['x', 'y', 'w', 'd', 'h', 'rot', 'elev'], color: ['color'] },
   roofs: { id: ['id', 'levelId', 'materialId', 'style', 'ridge'], num: ['x', 'y', 'w', 'd', 'pitch', 'overhang', 'parapet', 'layers'] }
 };
 /* the only words of a placed piece's look that go out, and each may only be an id (letters, digits, - . : _) */
-var LOOKS = /^(k|cab|counter|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade)$/;
+var LOOKS = /^(k|cab|counter|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade|fst|trim|fill|frame|edge|fall|pot|band|nich|sinks|bas|bs|bst|blay)$/;
 function take(o, S){
   var r = {};
   arr(S.id).forEach(function(k){ if (o[k] != null && o[k] !== '') { var v = id(o[k]); if (v) r[k] = v; } });

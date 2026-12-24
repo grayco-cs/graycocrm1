@@ -25,7 +25,7 @@ const lc = n => /^[A-Z][a-z]/.test(n) ? n[0].toLowerCase() + n.slice(1) : n;
 
 const FIX = [[/island/i, 'an island'], [/shower/i, 'a shower'], [/tub/i, 'a tub'], [/toilet/i, 'a toilet'], [/vanity/i, 'a vanity'], [/refrig|fridge/i, 'a refrigerator'], [/\brange\b|stove|cooktop/i, 'a range'], [/dishwasher/i, 'a dishwasher'], [/kitchen sink|\bsink\b/i, 'a sink'], [/fireplace/i, 'a fireplace']];
 /* patch ROOMDESIGN: kitchens and baths by what each piece is, not by its name */
-const RK = { range: 'a range', cook: 'a cooktop', sink: 'a sink', dw: 'a dishwasher', fridge: 'a refrigerator', hood: 'a range hood', micro: 'a microwave', shower: 'a shower', tub: 'a tub', van: 'a vanity', ped: 'a sink', wc: 'a toilet', mir: 'a mirror' };
+const RK = { range: 'a range', cook: 'a cooktop', sink: 'a sink', dw: 'a dishwasher', uc: 'an under-counter cooler', wash: 'a washer and dryer', util: 'a laundry sink', basin: 'a sink', small: 'a microwave', oven: 'a wall oven', fridge: 'a refrigerator', hood: 'a range hood', micro: 'a microwave', shower: 'a shower', tub: 'a tub', van: 'a vanity', ped: 'a sink', wc: 'a toilet', mir: 'a mirror' };
 const LAY_ROOMS = /^(kitchen|bath|kitchenbath)$/;
 /* the size a tape measure shows, wall to wall */
 const clearOf = (P, q) => { try { return R.hasRooms(P) || P.roomKind ? R.clearSize(P.levels[q.li], q.r) : null; } catch (e) { return null; } };
@@ -84,7 +84,7 @@ function roomPart(P, M, CORE, catalog) {
   const pieces = (l, r) => l.items.filter(i => inPoly(i.x, i.y, r.points) && (i.look || (catalog.find(p => p.id === i.productId) || {}).rk)).length, ids = arr(P.levels).flatMap((l, li) => l.rooms.filter(r => !r.outdoor && phaseOk(r)).map(r => ({ li, id: r.id, n: wordsOnly(r.name, 40) || 'Room', c: pieces(l, r) }))).filter(q => q.c).sort((a, b) => b.c - a.c).slice(0, 5); if (!ids.length) return;
   n.forEach((k, i) => {
     const Q = JSON.parse(JSON.stringify({ type: P.type, name: '', levels: P.levels, roofs: P.roofs || [], settings: P.settings || {} })); if (k) R.putLook(Q, k.L, catalog); const rooms = ids.map(q => Q.levels[q.li].rooms.find(r => r.id === q.id));
-    const mats = R.materials(Q, catalog, rooms).map(m => ({ part: m.part, id: m.id, kind: m.kind, lay: m.lay || '', n: matName(m.name) })).filter(m => m.n).slice(0, 14); R.metalsOf(Q).slice(0, 2).forEach(m => { const q = METALS.find(x => x[0] === m); if (q) mats.push({ part: 'Metal', id: m, kind: 'metal', n: q[1] }); });
+    const mats = R.materials(Q, catalog, rooms).map(m => ({ part: m.part, id: m.id, kind: m.kind, lay: m.lay || '', n: matName(m.name) })).filter(m => m.n).slice(0, 18); R.metalsOf(Q).slice(0, 2).forEach(m => { const q = METALS.find(x => x[0] === m); if (q) mats.push({ part: 'Metal', id: m, kind: 'metal', n: q[1] }); });
     const walls = ids.flatMap((q, j) => wallsToShow(Q, Q.levels[q.li], rooms[j], catalog).map(w => ({ r: q.id, i: w.v.i, t: w.title, svg: wallSvg(w.v, Q.levels[q.li], catalog, { sizes: false }) })));
     S.push({ n: k ? wordsOnly(k.name, 24) || 'Look ' + (i + 1) : '', model: CORE.forCustomer(Q), mats, walls });
   });

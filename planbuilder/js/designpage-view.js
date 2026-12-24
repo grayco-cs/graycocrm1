@@ -9,12 +9,13 @@ import { DEFAULT_CATALOG } from './catalog.js';
 import { installRoom3D, roomFit, wallFit, walkIn, focusRoom } from './room3d.js';
 import { clearSize } from './room-core.js';
 import { swatchUrl } from './tilelook.js';
+import { modelUrl } from './roomthumb.js';
 
 export function start(M) {
   const el = document.getElementById('m3d'), box = document.getElementById('lbs'), $$ = q => [...document.querySelectorAll(q)], none = () => {}, at = M.kind === 'attic';
   let P = M.model; const LK = (M.looks || []).map((k, i) => (i ? k.model : P));
   /* the pictures of the materials are drawn here, so the page stays small */
-  $$('.mats img[data-m]').forEach(im => { const k = im.dataset.kind; im.src = k === 'metal' ? swatchUrl(null, 'metal', { metal: im.dataset.m }) : swatchUrl(DEFAULT_CATALOG.find(p => p.id === im.dataset.m), k, { lay: im.dataset.lay || '' }); if (!im.getAttribute('src')) im.remove(); });
+  $$('.mats img[data-m]').forEach(im => { const k = im.dataset.kind; im.src = k === 'metal' ? swatchUrl(null, 'metal', { metal: im.dataset.m }) : k === 'model' ? modelUrl(DEFAULT_CATALOG.find(p => p.id === im.dataset.m), {}, DEFAULT_CATALOG) : swatchUrl(DEFAULT_CATALOG.find(p => p.id === im.dataset.m), k, { lay: im.dataset.lay || '' }); if (!im.getAttribute('src')) im.remove(); });
   const app = { project: P, catalog: DEFAULT_CATALOG, level: P.levels[0], selection: null, customer: true, plan: { drawSoon: none }, select: none, pickFrom3D: none, commit: none, atticShow: { roof: 'off', house: true, frame: false, rooms: true } };
   let v; try { v = new View3D(el, app); } catch (e) { const d = document.createElement('div'); d.className = 'no3d'; d.textContent = 'This phone or computer cannot show the 3D model. The plan is described below.'; el.append(d); return null; }
   v._aoWanted = false; v.lookDir = -1;   /* a finger pulls the room around, like a street picture */ v.visible = true; if (at) installAttic3D(app);
