@@ -50,6 +50,7 @@ var STEPS = [
       if (f.review || (f.theirs && f.ours && !f.compared)) return { missing: ['A look at the differences'], hint: f.diffText || 'The adjuster’s estimate is in.', btn: B('Compare the two', 'cmpopen') };
       if (f.suppOpen) return { missing: ['The answer on the supplement'], hint: s(f.suppOn) ? 'Sent on ' + s(f.suppOn) + '.' : 'It is with the adjuster.', wait: !(f.sla && f.sla.followup && f.sla.followup.late), btn: B('I asked the adjuster', 'easyfollow'), alt: B('It is agreed', 'csphase', 'Approved'), due: f.sla && f.sla.followup };
       if (!f.theirs) return { missing: ['The adjuster’s estimate or OK'], hint: 'When it comes to claims@ it is added here by itself.', wait: !(f.sla && f.sla.followup && f.sla.followup.late), btn: f.sla && f.sla.followup && f.sla.followup.late ? B('I asked the adjuster', 'easyfollow') : B('Add the adjuster’s estimate', 'csgo', 'est'), alt: B('It is agreed', 'csphase', 'Approved'), due: f.sla && f.sla.followup };
+      if (/^The adjuster (left out|has)/.test(s(f.diffText))) return { t: 'Look at the supplement', missing: ['The supplement or the agreement'], hint: s(f.diffText) + ' The supplement is drafted; look at it before it goes out.', btn: B('Look at the supplement', 'cmpopen'), alt: B('It is agreed', 'csphase', 'Approved') };   /* patch INSEND */
       return { missing: ['The agreement'], hint: 'Something missing in theirs? Ask for it from the comparison first.', btn: B('It is agreed', 'csphase', 'Approved'), alt: B('Open the comparison', 'cmpopen') }; } },
   { k: 'build', n: 'Rebuild', t: 'Do the rebuild', l: 'Rebuild', need: function(f){ return !f.mitOnly; }, off: 'Mitigation only',
     done: function(f){ return f.workDoneAt ? { why: 'Work finished', at: f.workDoneAt } : ph(f, 'Final invoice') ? { why: 'Work finished' } : null; },
@@ -65,7 +66,10 @@ var STEPS = [
     open: function(f){ var o = owes(f); return f.owes && f.owes.dep > 0 && !f.depReqAt ? { missing: ['The request for the held-back depreciation'], hint: 'The insurance company pays it after the work is done.', btn: B('I asked for the depreciation', 'depreq'), alt: B('Add a check', 'csgo', 'money') } : { missing: o.length ? o.map(function(x){ return 'A payment from ' + (x === 'the held-back depreciation' ? 'the insurance company (depreciation)' : x); }) : ['The payments'], hint: 'Add each check when it comes.', btn: B('Add a check', 'csgo', 'money') }; } },
   { k: 'closed', n: 'Closing the file', t: 'Close the claim', l: 'Closed',
     done: function(f){ return f.phase === 'Closed' ? { why: 'Closed', at: f.closedAt } : null; },
-    open: function(){ return { missing: [], hint: 'Everything is done.', btn: B('Close the claim', 'csphase', 'Closed') }; } }
+    open: function(f){   /* patch INSEND: never closed with a forgotten supplement */
+      if (f.closeNeed === 'answer') return { t: 'Get the answer on the supplement', missing: ['The answer on the supplement'], hint: 'The claim stays open until it is there.', btn: B('Put the answer on it', 'csgo', 'est') };
+      if (f.closeNeed === 'check') return { t: 'Check for a supplement', missing: ['A supplement, or that none is needed'], hint: 'One look for work the insurance company left out.', btn: B('Check what was left out', 'csgo', 'closeout') };
+      return { missing: [], hint: 'Everything is done.', btn: B('Close the claim', 'csphase', 'Closed') }; } }
 ];
 var KEYS = STEPS.map(function(x){ return x.k; });
 function miss(f){ return [[f.insured, 'Customer’s name'], [f.address, 'Address'], [f.carrier, 'Insurance company'], [f.claimNumber, 'Claim number']].filter(function(x){ return !s(x[0]); }).map(function(x){ return x[1]; }); }

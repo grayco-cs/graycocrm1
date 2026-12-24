@@ -40,7 +40,7 @@ const DAY = 864e5, T0 = Date.parse('2027-02-10T15:00:00Z');   /* 9 AM Central */
 let NOW = T0;
 const pkt = new Date(T0 - 8 * DAY).toISOString();
 const claimRec = () => ({ id: 'CLX', projectId: 'P1', claimNumber: 'D-9', insured: 'Demo Lane', address: '10 Demo Ln', phase: 'Supplement', phaseHistory: [{ id: 'h1', phase: 'Supplement', at: new Date(T0 - 20 * DAY).toISOString() }],
-  adjuster: { email: 'adj@carrier.test' }, closeout: { supp: { state: 'requested', requested: 1200, sentAt: pkt } } });
+  adjuster: { email: 'adj@carrier.test' }, closeout: { supp: { state: 'none' }, dep: { requestedAt: pkt, sentAt: pkt } } });   /* patch INSEND: the series is for the depreciation; a supplement has its own card (test_INSEND_fn) */
 let CLAIMS = [claimRec()], INBOX = [];
 C.crmData = async () => ({ gc_claims: CLAIMS, projects: [{ id: 'P1', name: 'Demo Lane', pm: 'Demo PM' }], users: [{ name: 'Demo PM', email: 'pm@grayco-cs.com' }] });
 C.kvRead = async keys => ({ gc_integration_outbox: [], gc_claim_inbox: INBOX });
@@ -60,14 +60,14 @@ ok('a second run while it waits: no second card, no e-mail', QUEUED.length === 1
 /* the PM approves; the approvals list sends it */
 AQ[0] = Object.assign({}, AQ[0], { status: 'sent', sentAt: new Date(T0).toISOString(), approvals: [{ step: 'pm', by: 'Demo PM', email: 'pm@grayco-cs.com', role: 'staff' }] });
 await T.runCloseout({ force: true });
-ok('once approved and sent it is logged as follow-up 1 (approved)', (lists.gc_ins_closeout.find(x => x.id === 'CLX') || {}).supp && lists.gc_ins_closeout.find(x => x.id === 'CLX').supp[0].how === 'approved' && MAILS.length === 0);
+ok('once approved and sent it is logged as follow-up 1 (approved)', (lists.gc_ins_closeout.find(x => x.id === 'CLX') || {}).dep && lists.gc_ins_closeout.find(x => x.id === 'CLX').dep[0].how === 'approved' && MAILS.length === 0);
 NOW = T0 + 3 * DAY; await T.runCloseout({ force: true });
 ok('3 days later: nothing (every 7 days)', MAILS.length === 0);
 NOW = T0 + 7 * DAY; r = await T.runCloseout({ force: true });
-ok('7 days later: follow-up 2 goes by itself (the approved series)', MAILS.length === 1 && /follow-up \(2\)/.test(MAILS[0].subject) && MAILS[0].to[0] === 'adj@carrier.test' && r.supp === 1, { r, s: MAILS.map(m => m.subject) });
+ok('7 days later: follow-up 2 goes by itself (the approved series)', MAILS.length === 1 && /follow-up \(2\)/.test(MAILS[0].subject) && MAILS[0].to[0] === 'adj@carrier.test' && r.dep === 1, { r, s: MAILS.map(m => m.subject) });
 INBOX = [{ id: 'IN-1', at: new Date(T0 + 8 * DAY).toISOString(), status: 'applied', match: { claimId: 'CLX' }, from: { email: 'adj@carrier.test' } }];
 NOW = T0 + 14 * DAY; r = await T.runCloseout({ force: true });
-ok('the adjuster replied → the series stops (no follow-up 3)', MAILS.length === 1 && r.stopped === 1 && /replied/.test(lists.gc_ins_closeout.find(x => x.id === 'CLX').stopped.supp.why), r);
+ok('the adjuster replied → the series stops (no follow-up 3)', MAILS.length === 1 && r.stopped === 1 && /replied/.test(lists.gc_ins_closeout.find(x => x.id === 'CLX').stopped.dep.why), r);
 /* a fresh claim: the claim moves → stops; an auto-approved first card never starts a series */
 lists.gc_ins_closeout = []; lists.gc_field_auto = []; AQ = []; QUEUED.length = 0; MAILS.length = 0; INBOX = []; NOW = T0;
 CLAIMS = [claimRec()]; CLAIMS[0].phaseHistory.push({ id: 'h2', phase: 'Work', at: new Date(T0 - 2 * DAY).toISOString() });

@@ -6466,7 +6466,7 @@ var ROWS = [
   ['mkt_dailyposts', 'staff', 'B', 0, 1, 'server', 'Daily posts (drafts)', 'Owner 12/23: a ready post with words and a picture for every day, two weeks ahead, in Marketing → Content calendar. Drafts only: a post goes out only after a person drops it on a day (an admin or the office) or approves it.'],   /* patch POSTCAL */
   ['mkt_monthplan', 'staff', 'B', 0, 1, 'server', 'Monthly post plan (drafts)', 'The 1st: next month\'s 30 days of Facebook post drafts (2–3 options a day, best finished photos only) for the Marketing Manager to pick and an admin to approve; marketing To-Dos go to the Marketing Manager, then admins after 3 days. Nothing posts until an admin approves.'],   /* patch MKTPLAN */
   ['mkt_ad_days', 'staff', 'B', 0, 1, 'server', 'Ad budget by weekday (suggestions)', 'Mondays: suggested daily budgets per weekday for Google LSA / Google Ads from lead and won-job data. Nothing changes until an admin taps ✅ Apply; an applied LSA plan then sets each morning\'s budget through Google Ads.'],   /* patch MKTPLAN */
-  ['adjuster_followups', 'cust', 'A', 0, 0, 'server', 'Adjuster closeout follow-ups', 'Follow-up to the adjuster every 7 days after the packet / supplement went out: the FIRST one per claim is an Approvals card for the PM; after a person approves it, the next ones go by themselves while the adjuster has not answered (they stop when the adjuster replies or the claim moves). Keep OFF until data-entry mode ends (January 4).'],
+  ['adjuster_followups', 'cust', 'A', 0, 0, 'server', 'Depreciation follow-ups to the adjuster', 'Follow-up to the adjuster every 7 days after the depreciation packet went out (a supplement is different: no answer in 14 days = a card for the PM, nothing by itself): the FIRST one per claim is an Approvals card for the PM; after a person approves it, the next ones go by themselves while the adjuster has not answered (they stop when the adjuster replies or the claim moves). Keep OFF until data-entry mode ends (January 4).'],
   ['one_year_note', 'cust', 'A', 0, 0, 'server', 'One-year notes', 'A note one year after completion (approved once, then by itself). Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['maint_plans', 'cust', 'C', 0, 0, 'server', 'Maintenance plan queueing', 'Visit To-Dos, the yearly plan invoice on ✅ Approvals, "Offer a plan" To-Dos.'],
   ['newsletter_drafts', 'cust', 'C', 0, 0, 'server', 'Newsletter drafts + thank-you To-Dos', 'Monthly newsletter draft; December and milestone thank-you To-Dos.'],
@@ -176594,6 +176594,7 @@ function movePhase(id, phase){
   if (PHASES.indexOf(phase) < 0) return Promise.reject(new Error('unknown phase ' + phase));
   var before = (claim(id) || {}).phase;
   if (before === phase) return Promise.resolve(claim(id));
+  var stop = phase === 'Closed' && window._gcClaimWay && window._gcClaimWay.closeStop ? window._gcClaimWay.closeStop(claim(id)) : ''; if (stop) return Promise.reject(new Error(stop));   /* patch INSEND */
   return mutate(id, function(c){ c.phase = phase; c.phaseHistory = arr(c.phaseHistory).concat([{ id: uid('PH'), phase: phase, from: before, at: nowIso(), by: myName() }]); }).then(function(c){
     var h = arr(c.phaseHistory).slice(-1)[0];
     enqueue(c, 'phase', h.id, 'Status: ' + (before || '—') + ' → ' + phase);
@@ -177625,7 +177626,7 @@ function App(root, opts){
   root.addEventListener('dragstart', function(ev){ var c = ev.target.closest && ev.target.closest('[data-claim]'); if (c) { ev.dataTransfer.setData('text/plain', c.getAttribute('data-claim')); ev.dataTransfer.effectAllowed = 'move'; } });
   root.addEventListener('dragover', function(ev){ var col = ev.target.closest && ev.target.closest('[data-col]'); if (col) { ev.preventDefault(); col.classList.add('over'); } });
   root.addEventListener('dragleave', function(ev){ var col = ev.target.closest && ev.target.closest('[data-col]'); if (col) col.classList.remove('over'); });
-  root.addEventListener('drop', function(ev){ var col = ev.target.closest && ev.target.closest('[data-col]'); if (!col) return; ev.preventDefault(); col.classList.remove('over'); var id = ev.dataTransfer.getData('text/plain'); if (id) movePhase(id, col.getAttribute('data-col')); });
+  root.addEventListener('drop', function(ev){ var col = ev.target.closest && ev.target.closest('[data-col]'); if (!col) return; ev.preventDefault(); col.classList.remove('over'); var id = ev.dataTransfer.getData('text/plain'); if (id) movePhase(id, col.getAttribute('data-col')).catch(fail); });
 
   function busy(msg){ A.S.msg = msg || ''; var b = document.getElementById('gcbb-busy'); if (!msg) { if (b) b.remove(); return; } if (!b) { b = document.createElement('div'); b.id = 'gcbb-busy'; b.className = 'gcbb-busy'; b.setAttribute('role', 'status'); document.body.appendChild(b); } b.textContent = msg; }
   function toast(msg, ms){ busy(msg); later(function(){ if (A.S.msg === msg) busy(''); }, ms || 2600); }
@@ -177642,8 +177643,8 @@ function App(root, opts){
       case 'board': A.S.screen = 'board'; A.S.claimId = ''; return A.render(true);
       case 'phase': A.S.phase = v; return A.render(true);
       case 'open': A.S.screen = 'claim'; A.S.claimId = v; A.S.tab = 'overview'; A.S.estV = ''; A.S.cmpA = A.S.cmpB = ''; root.scrollTop = 0; return A.render(true);
-      case 'move': if (ev) ev.stopPropagation(); return movePhase(t.getAttribute('data-id') || (c && c.id), v).then(function(){ toast('Moved to ' + v); });
-      case 'step': return c && movePhase(c.id, v).then(function(){ toast('Moved to ' + v); });
+      case 'move': if (ev) ev.stopPropagation(); return movePhase(t.getAttribute('data-id') || (c && c.id), v).then(function(){ toast('Moved to ' + v); }).catch(fail);
+      case 'step': return c && movePhase(c.id, v).then(function(){ toast('Moved to ' + v); }).catch(fail);
       case 'tab': A.S.tab = v; return A.render(true);
       case 'new': A.S.screen = 'new'; A.S.newFor = v || A.opts.projectId || ''; return A.render(true);
       case 'settings': A.S.screen = 'settings'; serverStatus(true); return A.render(true);
@@ -178198,7 +178199,7 @@ EXT_VIEW.compare = function(A, c){
       return '<div class="gcbb-panel gcbb-csec" data-sec="' + x[0] + '">' + h + inner + '</div>';
     }).join('');
   } else body = cmpGroups(R, by, sort).map(function(g){ return '<div class="gcbb-panel gcbb-csec" data-grp="' + esc(g.k) + '"><h3>' + esc(g.k) + ' <span class="gcbb-tag">' + g.items.length + '</span><span class="gcbb-sp"></span>' + deltaTag(g.delta) + '</h3>' + g.items.map(function(it){ return '<div class="gcbb-csl">' + esc((CMP_SECTIONS.find(function(z){ return z[0] === it.section; }) || [])[1]) + '</div>' + cmpItem(A, c, R, it); }).join('') + '</div>'; }).join('');
-  return hd + '<div class="gcbb-main gcbb-cmp">' + err + pick + summary + suppPanel(A, c, R) + ctl + body + (window._gcXactCmpUI ? window._gcXactCmpUI.panel(A, c, R) : '') + historyPanel(c, R) + '<p class="gcbb-csub" style="text-align:center">Internal to GrayCo — nothing on this screen is ever shown in the customer portal.</p></div>';
+  return hd + '<div class="gcbb-main gcbb-cmp">' + err + pick + summary + (window._gcXactCmpUI && window._gcXactCmpUI.draftHtml ? window._gcXactCmpUI.draftHtml(c, R) : '') /* patch INSEND */ + suppPanel(A, c, R) + ctl + body + (window._gcXactCmpUI ? window._gcXactCmpUI.panel(A, c, R) : '') + historyPanel(c, R) + '<p class="gcbb-csub" style="text-align:center">Internal to GrayCo — nothing on this screen is ever shown in the customer portal.</p></div>';
 };
 function suppPanel(A, c, R){
   var list = arr(c.supplements).filter(function(x){ return x && !x.deleted && x.compareId === cmpId(R.carrier.id, R.grayco.id); }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; });
@@ -182345,13 +182346,13 @@ function closeoutState(c, p, opts){
     text: dep.received ? 'Received ' + money0(dep.received.amount) + ' ' + ymd(dep.received.at) : dep.denied ? 'Denied ' + ymd(dep.deniedAt)
       : dep.requestedAt ? 'Requested ' + ymd(dep.requestedAt) + (dep.sentAt ? ' · sent ' + ymd(dep.sentAt) : ' · waiting for approval') : 'Not requested yet' });
   var suppOpen = supp.state === 'requested';
-  var nextFollow = function(sentAt, list){ var last = [s(sentAt)].concat(arr(list).map(function(x){ return s(x.at); })).filter(Boolean).sort().pop(); return last ? addDays(last, FOLLOW_DAYS) : ''; };
+  var nextFollow = function(sentAt, list, every){ var last = [s(sentAt)].concat(arr(list).map(function(x){ return s(x.at); })).filter(Boolean).sort().pop(); return last ? addDays(last, every || FOLLOW_DAYS) : ''; };
   var open = due && (!suppDone || depOpen || suppOpen);
   return {
     due: due, open: open, steps: steps, suppDone: suppDone, suppOpen: suppOpen, depOpen: depOpen,
     canRequestDep: suppDone, depRequested: !!dep.requestedAt,
     followDep: dep.sentAt && depOpen ? { next: nextFollow(dep.sentAt, f.dep), count: arr(f.dep).length } : null,
-    followSupp: supp.sentAt && suppOpen ? { next: nextFollow(supp.sentAt, f.supp), count: arr(f.supp).length } : null,
+    followSupp: supp.sentAt && suppOpen ? { next: nextFollow(supp.sentAt, f.supp, 14) /* patch INSEND */, count: arr(f.supp).length } : null,
     depOwed: depOpen ? r2(m.depOutstanding) : 0, suppPending: suppOpen ? r2(supp.requested) : 0
   };
 }
@@ -182639,7 +182640,7 @@ function chip(t, k){ return '<span class="gcbb-tag ' + (k || 'mut') + '">' + esc
 function closeoutTab(A, c){
   var p = proj(c.projectId) || {}, st = stateOf(c), co = c.closeout || {}, sp = co.supp || {}, dep = co.dep || {}, f = followFor(c.id), m = moneyOf(c), E = G().ext;
   var h = '<div class="gcbb-panel gc7-co"><h3>🏁 Final insurance closeout' + (st.due ? (st.open ? chip('open', 'warn') : chip('done', 'ok')) : chip('not at the end yet', 'mut')) + '</h3>' +
-    '<p class="gc7-muted">Supplement check first, every time — then the depreciation packet. Follow-ups go to the adjuster every 7 days until each is marked received / approved / denied.</p>' +
+    '<p class="gc7-muted">Supplement check first, every time — then the depreciation packet. A supplement with no answer comes back to the PM every 14 days with the mail ready. The depreciation is followed up every 7 days, the first time after the PM’s OK, until it is received or denied.</p>' +
     '<ol class="gc7-steps">' + st.steps.map(function(x){ return '<li class="' + (x.done ? 'ok' : '') + '"><b>' + (x.done ? '✅ ' : '⬜ ') + esc(x.l) + '</b> — ' + esc(x.text) + '</li>'; }).join('') + '</ol>';
   /* a. supplement */
   h += '<h4>1 · Supplement check</h4>';
@@ -182966,7 +182967,7 @@ function adminSection(){
   var L = W._gcAdmCustom; if (!Array.isArray(L) || L.some(function(x){ return x && x.id === 'auto7'; })) return;
   L.push({ id: 'auto7', after: 'leads', ic: '🧰', t: 'Field & insurance automations', d: '7 AM dispatch, insurance closeout follow-ups, mortgage checks, warranty tickets, supplier orders, the one-year note', render: function(box){
     var tips = obj(C.tips.types);
-    box.innerHTML = '<div class="gc7-adm"><p>Runs on the server every 15 minutes (field-auto.js). <b>7 AM</b> dispatch to the superintendents (workdays) · <b>9 AM</b> adjuster follow-ups (every 7 days after the packet / the supplement went out) and stuck mortgage checks (5 days) · warranty tickets unanswered for 48 hours → Owner 1 and Owner 2 · <b>10 AM</b> the one-year note from news@ (the first ones wait for approval).</p>' +
+    box.innerHTML = '<div class="gc7-adm"><p>Runs on the server every 15 minutes (field-auto.js). <b>7 AM</b> dispatch to the superintendents (workdays) · <b>9 AM</b> depreciation follow-ups (every 7 days after the packet went out), supplements with no answer after 14 days (a card for the PM, nothing sent by itself) and stuck mortgage checks (5 days) · warranty tickets unanswered for 48 hours → Owner 1 and Owner 2 · <b>10 AM</b> the one-year note from news@ (the first ones wait for approval).</p>' +
       '<p>Supplier orders: Google Admin → Gmail → Routing → mail to office@ from the suppliers ALSO goes to <b>orders@in.grayco-cs.com</b> (docs/ORDERS-SETUP.md). Anyone can forward an order confirmation there too.</p>' +
       '<h4>🎉 One-year note — the maintenance tip per job type</h4>' + Object.keys(FA.ANNIV_TIPS).map(function(k){ return '<label class="gc7-full"><b>' + esc(k) + '</b><textarea rows="2" data-a7tip="' + k + '">' + esc(tips[k] || FA.ANNIV_TIPS[k]) + '</textarea></label>'; }).join('') +
       '<div class="gc7-acts"><button type="button" class="gc7-b pri" data-a7save="1">Save the tips</button><button type="button" class="gc7-b" data-a7run="dispatch">Send today\'s 7 AM dispatch now</button></div></div>';
@@ -213691,7 +213692,7 @@ function timeline(c){
 }
 
 /* ══ NEEDS ACTION TODAY ═════════════════════════════════════════════════════════════════════════════ */
-function cfg(){ var o = {}; try { o = (G().settings() || {}).ins4 || {}; } catch (e) {} return { nudgeDays: num(o.nudgeDays) || 5, waitHours: num(o.waitHours) || 48, suppDays: num(o.suppDays) || 7 }; }
+function cfg(){ var o = {}; try { o = (G().settings() || {}).ins4 || {}; } catch (e) {} return { nudgeDays: num(o.nudgeDays) || 5, waitHours: num(o.waitHours) || 48, suppDays: num(o.suppDays) || 14 }; }
 function lastAdjContact(c){
   var x = c.ins4 || {}, l = [s(x.adjLast), G().mailTouch ? G().mailTouch(c) : '', phaseAt(c, 'Submitted to carrier')].concat(arr(c.followups).map(function(f){ return s(f && f.at); })).filter(Boolean).sort();
   return l.pop() || '';
@@ -213829,7 +213830,7 @@ function addPayment(id, f){
   return mutate(id, function(x){ x.payments = arr(x.payments).concat([p]); logOn(x, '💵', 'Recorded ' + money(p.amount) + ' ' + p.kind + ' from ' + p.from); });
 }
 function payStatus(id, pid, st){ return mutate(id, function(x){ var p = arr(x.payments).filter(function(y){ return y && y.id === pid; })[0]; if (p) { p.status = st; p.updatedAt = nowIso(); logOn(x, '💵', 'Check ' + (s(p.checkNo) ? '#' + s(p.checkNo) + ' ' : '') + money(p.amount) + ': ' + st); } }); }
-function suppStatus(id, sid, st, approved){ return mutate(id, function(x){ var y = arr(x.supplements).filter(function(z){ return z && z.id === sid; })[0]; if (y) { y.status = st; y.updatedAt = nowIso(); if (/sent/.test(st) && !y.sentAt) y.sentAt = nowIso(); if (approved != null) y.approved = r2(approved); logOn(x, '➕', 'Supplement ' + money(y.total) + ': ' + st); } }); }
+function suppStatus(id, sid, st, approved){ return mutate(id, function(x){ var y = arr(x.supplements).filter(function(z){ return z && z.id === sid; })[0]; if (y) { y.status = st; y.updatedAt = nowIso(); if (/sent/.test(st) && !y.sentAt) y.sentAt = nowIso(); if (approved != null) y.approved = r2(approved); if (x.closeout && x.closeout.supp && x.closeout.supp.suppId === sid && /^(approved|partial|denied)$/.test(st)) x.closeout.supp = Object.assign({}, x.closeout.supp, { state: st === 'denied' ? 'denied' : 'approved', approved: st === 'denied' ? null : r2(approved != null ? approved : y.total), decidedAt: nowIso(), decidedBy: myName() }); /* patch INSEND: one answer, both places */ logOn(x, '➕', 'Supplement ' + money(y.total) + ': ' + st); } }); }
 
 /* the supplement builder (kept per claim on this screen until saved) */
 var DRAFT = {};
@@ -213837,7 +213838,7 @@ function suppDraft(id){ return DRAFT[id] = DRAFT[id] || { items: [] }; }
 function suggestions(c){
   try {
     var ests = arr(c.estimates).filter(function(e){ return e && !e.deleted; });
-    var carrier = ests.filter(function(e){ return e.side !== 'grayco'; }).slice(-1)[0], ours = ests.filter(function(e){ return e.side === 'grayco'; }).slice(-1)[0];
+    var carrier = ests.filter(function(e){ return e.side !== 'grayco'; }).slice(-1)[0], ours = (W._gcClaimWay && W._gcClaimWay.ourFinal(c)) /* patch INSEND */ || ests.filter(function(e){ return e.side === 'grayco'; }).slice(-1)[0];
     if (!ours) { var be = arr(crm().estimates).filter(function(e){ return e && s(e.pid || e.projectId) === s(c.projectId); }).slice(-1)[0]; if (be && G().cmp && G().cmp.builderToEstimate) ours = G().cmp.builderToEstimate(be); }
     if (!carrier || !ours) return { ready: false, why: !carrier ? 'Import the carrier estimate (📐 Xactimate) first.' : 'Add GrayCo’s estimate (📐 Xactimate or the Estimate Builder) first.', items: [], cats: [] };
     var d = G().core.diffEstimates(carrier, ours), items = [];
@@ -272122,7 +272123,7 @@ W._gcAutoApBanner = banner;
 /* INSREVIEW-X — page copy of _lib/autoappr.js SERIES_AUTO / seriesMaySend: the ONE per-kind series exception (an explicit allowlist, not a
    general rule). adjuster_followup: after a PERSON approved the first follow-up of a claim, the later 7-day follow-ups of that claim go by
    themselves while the adjuster has not answered. A 24 h auto-approval or an auto-approve rule never starts a series. */
-var SERIES_AUTO = Object.freeze({ adjuster_followup: 'Adjuster follow-ups (every 7 days): only the first one per claim needs approval; the rest go by themselves while the adjuster has not answered', payment_reminder: 'Past-due invoice reminders: the office approves the FIRST reminder per invoice; the later steps of that invoice go by themselves (customer quiet hours; data-entry mode holds all of them until January 4)' });   /* patch MONEYREVIEW: + payment_reminder */
+var SERIES_AUTO = Object.freeze({ adjuster_followup: 'Depreciation follow-ups to the adjuster (every 7 days): only the first one per claim needs approval; the rest go by themselves while the adjuster has not answered', payment_reminder: 'Past-due invoice reminders: the office approves the FIRST reminder per invoice; the later steps of that invoice go by themselves (customer quiet hours; data-entry mode holds all of them until January 4)' });   /* patch MONEYREVIEW: + payment_reminder */
 function personApproved(x){ if (!x || typeof x !== 'object' || s(x.status) !== 'sent' || x.autoApproved) return false; var ap = arr(x.approvals); if (!ap.length) return false; return !ap.some(function(a){ return !a || a.auto === true || low(a.role) === 'auto' || /auto-?approved/i.test(s(a.by)); }); }
 function seriesMaySend(kind, firstCard){ var k = low(kind); if (!Object.prototype.hasOwnProperty.call(SERIES_AUTO, k)) return false; if (!firstCard || low(firstCard.kind) !== k) return false; return personApproved(firstCard); }
 W._gcAutoAp = { SERIES_AUTO: SERIES_AUTO, seriesMaySend: seriesMaySend, personApproved: personApproved, cfg: cfg, cfgOf: cfgOf, load: load, dueAt: dueAt, excluded: excluded, whenL: whenL, startMs: startMs, businessShift: businessShift, active: active, atCentral: atCentral,

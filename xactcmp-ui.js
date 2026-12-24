@@ -36,7 +36,7 @@ function slots(A, c){
       '<div class="b"><label class="gcbb-btn' + (e ? '' : ' pri') + '">' + (e ? 'Add a newer one' : 'Choose the file') + '<input type="file" accept="' + FILES + '" data-a="xcufile" data-side="' + side + '" hidden></label>' + (files.length ? '<select class="gcbb-in" style="width:auto" data-a="xcujob" data-side="' + side + '" aria-label="' + name + ': use a file already on this job"><option value="">Use a file on this job</option>' + files.map(function(d){ return '<option value="' + esc(d.ref) + '">' + esc(s(d.name).slice(0, 70)) + '</option>'; }).join('') + '</select>' : '') + '</div></section>';
   }
   var R = ce && ge ? G().compare.run(c, ce.id, ge.id) : null, u = R ? R.under : 0;
-  return '<div class="gcbb-panel xcu"><h3>Our estimate and the adjuster’s</h3><div class="xcu-two">' + one('grayco', 'Our estimate', ge, ch.grayco.length) + one('carrier', 'Adjuster’s estimate', ce, ch.carrier.length) + '</div>' +
+  return (W._gcClaimWay && W._gcClaimWay.threeLines ? W._gcClaimWay.threeLines(c) : '') + '<div class="gcbb-panel xcu"><h3>Our estimate and the adjuster’s</h3><div class="xcu-two">' + one('grayco', 'Our estimate', ge, ch.grayco.length) + one('carrier', 'Adjuster’s estimate', ce, ch.carrier.length) + '</div>' +
     (R ? '<div class="xcu-res"><b>' + (!$ ? 'Both are here.' : u > 0.004 ? 'Theirs is ' + m$(u) + ' lower' : u < -0.004 ? 'Theirs is ' + m$(-u) + ' higher' : 'Both come to the same total') + '</b><button class="gcbb-btn pri" data-a="xcuopen" data-c="' + esc(ce.id) + '" data-g="' + esc(ge.id) + '">See what is different</button></div>' : '') +
     (ch.untagged.length ? '<div class="xcu-res"><b>Whose is it?</b></div>' + ch.untagged.map(function(e){ return '<div class="gcbb-bar" style="margin-top:6px"><span style="flex:1;min-width:160px">Version ' + e.version + ', ' + esc(e.fileName || e.label) + '</span><button class="gcbb-btn" data-a="setside" data-id="' + esc(e.id) + '" data-v="grayco">Ours</button><button class="gcbb-btn" data-a="setside" data-id="' + esc(e.id) + '" data-v="carrier">The adjuster’s</button></div>'; }).join('') : '') + '</div>';
 }
@@ -44,8 +44,29 @@ function slots(A, c){
 function openIf(A, claimId, estId){
   var c = G().get(claimId); if (!c || !A || !A.S) return false; var e = arr(c.estimates).filter(function(x){ return x && x.id === estId && !x.deleted; })[0]; if (!e || !e.side) return false;
   var ch = G().compare.choices(c), up = ch.grayco.filter(function(x){ return x.source !== 'builder'; }), ce = e.side === 'carrier' ? e : ch.carrier[ch.carrier.length - 1], ge = e.side === 'grayco' ? e : (W._gcClaimWay && W._gcClaimWay.ourFinal(c)) || up[up.length - 1] || ch.grayco[0]; if (!ce || !ge) return false;
-  A.S.screen = 'compare'; A.S.claimId = claimId; A.S.cmpC = ce.id; A.S.cmpG = ge.id; A.S.err = ''; G().compare.update(claimId, ce.id, ge.id, null, true); return true;
+  A.S.screen = 'compare'; A.S.claimId = claimId; A.S.cmpC = ce.id; A.S.cmpG = ge.id; A.S.err = ''; G().compare.update(claimId, ce.id, ge.id, ticks(c, ce.id, ge.id), true); return true;
 }
+
+/* patch INSEND: the draft of the supplement. What is on ours and not on theirs, and where their quantity is short, is ticked once, before a person ticked anything.
+   A line that may be the same item is never ticked: it is told. Prices only from our own estimate. */
+function leftOut(c, R){ var o = { n: 0, short: 0, ask: 0, keys: [] }; if (!R) return o; R.items.forEach(function(x){ if (x.possible) { o.ask++; return; } if (!(num(x.delta) > 0.004) || x.summary) return; if (x.section === 'missing') { o.n++; o.keys.push(x.key); } else if (x.section === 'qty') { o.short++; o.keys.push(x.key); } }); return o; }
+function ticks(c, cId, gId){
+  var R = G().compare.run(c, cId, gId), l = leftOut(c, R).keys; if (!l.length || supOn(c)) return null;
+  return function(rec){ if (rec.drafted || Object.keys(rec.marks || {}).length) return; rec.drafted = new Date().toISOString(); l.forEach(function(k){ rec.marks[k] = { mark: 'request', auto: true, by: 'CRM', at: rec.drafted }; }); };
+}
+function supOn(c){ return arr(c.supplements).some(function(x){ return x && x.deleted !== true; }); }
+function words(o){ return [o.n ? 'left out ' + o.n + (o.n === 1 ? ' item' : ' items') : '', o.short ? (o.n ? 'has ' : 'has too little on ') + o.short + (o.n ? ' with too little' : '') : ''].filter(Boolean).join(' and '); }
+function leftText(c){
+  try { var ch = G().compare.choices(c), up = ch.grayco.filter(function(e){ return e.source !== 'builder'; }), ce = ch.carrier[ch.carrier.length - 1], ge = (W._gcClaimWay && W._gcClaimWay.ourFinal(c)) || up[up.length - 1] || ch.grayco[0]; if (!ce || !ge) return '';
+    var k = [c.id, ce.id, ge.id, c.updatedAt].join('|'); if (LT.k !== k) { var o = leftOut(c, G().compare.run(c, ce.id, ge.id)); LT = { k: k, t: words(o) ? 'The adjuster ' + words(o) + '.' : '' }; } return LT.t; } catch (e) { return ''; }
+}
+var LT = { k: '', t: '' };
+function draftHtml(c, R){
+  css(); var o = leftOut(c, R), rec = R.rec || {}, w = words(o); if (!w && !o.ask) return '';
+  return '<div class="gcbb-panel xcu xcu-left" role="status"><h3>' + (w ? 'The adjuster ' + w : 'Nothing is missing for sure') + '</h3><p class="gcbb-csub">' + (w && rec.drafted && !supOn(c) ? 'The CRM ticked ' + (o.n + o.short === 1 ? 'it' : 'them') + ' for the supplement. Take off what we did not do or do not need, then build the supplement. Nothing goes out without your OK. ' : '') + (o.ask ? o.ask + (o.ask === 1 ? ' line is' : ' lines are') + ' not clear: say below if it is the same item.' : '') + '</p></div>';
+}
+/* the comparison is open: tick the draft once */
+function prep(A, c){ c = c && G().get(c.id); var k = c && pair(A); if (!c || !k[0] || !k[1]) return; var f = ticks(c, k[0], k[1]), rec = arr(c.compares).filter(function(x){ return x && x.carrierId === k[0] && x.graycoId === k[1]; })[0]; if (!f || (rec && (rec.drafted || Object.keys(rec.marks || {}).length))) return; return G().compare.update(c.id, k[0], k[1], f, true).then(function(){ A.render(true); }); }
 
 /* ══ 2. WHAT WE CAN STILL ADD ═════════════════════════════════════════════════════════════════════ */
 function facts(c){ var T = {}; try { T = G().p2.equipTotals(c); } catch (e) {} var cat = num((/\d/.exec(s(c.waterCategory || c.category || (c.water || {}).category)) || [])[0]); return { drying: arr(c.equipment).length || arr(c.moisture).length ? { days: T.days, monitoringDays: T.monitoringDays } : null, category: cat }; }
@@ -79,7 +100,8 @@ function wire(){
   var X = G() && G().ext && G().ext.EXT_ACT; if (!X || X.xcuopen) return !!X;
   X.xcufile = function(A, v, t, ev, c){ var f = Array.prototype.slice.call(t.files || []); if (c && f.length) return W._gcXactIn.take(f, { A: A, claimId: c.id, side: t.getAttribute('data-side') }); };
   X.xcujob = function(A, v, t, ev, c){ if (!c || !v) return; var d = jobFiles(c).filter(function(x){ return s(x.ref) === v; })[0]; if (!d) return; A.busy('Opening ' + d.name + '…'); return W._gcXactIn.bytes(d.ref).then(function(b){ A.busy(''); return W._gcXactIn.take([new File([b], d.name, { type: d.type || b.type })], { A: A, claimId: c.id, side: t.getAttribute('data-side') }); }, function(){ A.fail(new Error('The file could not be opened just now. Try again in a minute.')); }); };
-  X.xcuopen = function(A, v, t, ev, c){ if (!c) return; A.S.screen = 'compare'; A.S.cmpC = t.getAttribute('data-c'); A.S.cmpG = t.getAttribute('data-g'); A.S.err = ''; return A.render(true); };
+  X.xcuopen = function(A, v, t, ev, c){ if (!c) return; A.S.screen = 'compare'; A.S.cmpC = t.getAttribute('data-c'); A.S.cmpG = t.getAttribute('data-g'); A.S.err = ''; A.render(true); return prep(A, c); };
+  var co = X.cmpopen; if (co) X.cmpopen = function(A, v, t, ev, c){ var r = co(A, v, t, ev, c); return Promise.resolve(r).then(function(){ return prep(A, c); }); };
   X.xcutick = function(A, v, t, ev, c){ var on = t.checked; return setAdd(A, c, t.getAttribute('data-v'), { on: on }); };
   X.xcuphoto = function(A, v, t, ev, c){ var f = t.files && t.files[0], key = t.getAttribute('data-key'); if (!f || !c) return; A.busy('Saving the photo…'); return W._gcStoreFile(f, { kind: 'photo', pid: c.projectId, name: f.name }).then(function(m){ A.busy(''); return setAdd(A, c, key, function(a){ return { photos: arr(a.photos).concat([{ ref: (m && m.ref) || '', name: f.name }]) }; }); }, function(){ A.busy(''); A.fail(new Error('The photo could not be saved. Try again.')); }); };
   return true;
@@ -90,5 +112,5 @@ D.addEventListener('change', function(e){
   var o = {}; o[f] = f === 'note' ? s(t.value) : s(t.value) === '' ? '' : num(t.value); setAdd(A, c, t.getAttribute('data-v'), o).catch(A.fail);
 }, true);
 if (!wire()) D.addEventListener('DOMContentLoaded', wire);
-W._gcXactCmpUI = { slots: slots, panel: panel, chosen: chosen, openIf: openIf, wire: wire, jobFiles: jobFiles };
+W._gcXactCmpUI = { slots: slots, panel: panel, chosen: chosen, openIf: openIf, leftText: leftText, leftOut: leftOut, draftHtml: draftHtml, wire: wire, jobFiles: jobFiles };
 })(window, document);

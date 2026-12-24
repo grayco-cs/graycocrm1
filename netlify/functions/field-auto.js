@@ -5,9 +5,11 @@
 //     Superintendent) gets ONE e-mail (+ a phone push when set up) with today's jobs — address + Google Maps link,
 //     the scheduled tasks, the customer's name and phone (never money), materials arriving today (supplier orders and
 //     Site Book deliveries) and open punch items. Nobody with nothing scheduled gets mail.
-//   • FINAL INSURANCE CLOSEOUT FOLLOW-UPS (9 AM Central): once the depreciation packet / the supplement request has gone
+//   • SUPPLEMENTS (patch INSEND, 9 AM Central): no answer after 14 days → ONE ✅ Approvals card for the claim's PM with the follow-up
+//     mail ready (one tap sends it), again every 14 days. Nothing goes to an adjuster by itself (_lib/suppfu.js).
+//   • FINAL INSURANCE CLOSEOUT FOLLOW-UPS (9 AM Central): once the depreciation packet has gone
 //     out, the FIRST follow-up is an ✅ Approvals card for the PM (patch INSREVIEW); after a person approved it, a polite
-//     follow-up goes to the adjuster every 7 days until the claim says received / approved / denied, the adjuster replies
+//     follow-up goes to the adjuster every 7 days until the claim says received / denied, the adjuster replies
 //     or the claim moves (claim.closeout, the CRM; the series exception lives in _lib/autoappr.js SERIES_AUTO). Each
 //     follow-up is logged in gc_kv "gc_ins_closeout" (the CRM shows "follow-up 2 sent Oct 30").
 //   • MORTGAGE CHECKS (9 AM Central): a check that has sat at one step 5 days or more → the job's PM gets one e-mail
@@ -29,6 +31,7 @@ const TZ = 'America/Chicago';
 const GC_SB_DEFAULT_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImllZW9uaHBmYWhtd3dlY2l6ZHV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyNTU2MDgsImV4cCI6MjA4ODgzMTYwOH0.imxBPB0xD4LKy40smBWSUq27iwpCy6fEOMtVx8Cu8ls';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
+function num(v){ const n = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
 function arr(v){ return FA.arr(v); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -134,17 +137,17 @@ async function followPut(id, fn){
   });
 }
 function followHtml(c, p, kind, n, pmName){
-  const m = c.closeout || {}, what = kind === 'dep' ? 'the release of the recoverable depreciation' : 'the supplement request';
+  const what = 'the release of the recoverable depreciation';
   return '<p>Hello,</p><p>Following up on ' + what + ' for claim #' + esc(c.claimNumber || '—') + ' — ' + esc(c.insured || p.client || '') + ', ' + esc(c.address || p.address || '') + '. ' +
-    (kind === 'dep' ? 'The work is complete; the certificate of completion and the final invoice were sent with our request.' : 'The supplement request (' + esc(FA.money0((m.supp || {}).requested)) + ') was sent with the supporting items and photos.') +
+    'The work is complete; the certificate of completion and the final invoice were sent with our request.' +
     '</p><p>Could you let us know the status, or anything else you need from us? Thank you.</p><p>' + esc(pmName || 'GrayCo Construction Services') + '<br>GrayCo Construction Services · 901-585-0944 · TN #85034 BCB · AR #0486990627 · MS #27769</p>' +
     (n > 1 ? '<p style="color:#777;font-size:12px">Follow-up ' + n + '.</p>' : '');
 }
-/* patch INSREVIEW (owner decision 12/13 #5): the FIRST follow-up per claim (per thing asked: supplement / depreciation) is an ✅ Approvals
+/* patch INSREVIEW (owner decision 12/13 #5; supplements have their own 14-day card since INSEND): the FIRST depreciation follow-up per claim is an ✅ Approvals
    card for the claim's PM (kind adjuster_followup). Once a person approved and sent it, the later ones go every 7 days by themselves
    while the claim stays unanswered — the ONE allowlisted series in _lib/autoappr.js (SERIES_AUTO / seriesMaySend). They stop when the
    adjuster replies (a claims@ e-mail filed on the claim after our last send) or the claim moves (a phase change after our last send;
-   the supplement / depreciation answered, which closeoutState already reads). Switch adjuster_followups: OFF until data-entry mode ends. */
+   the depreciation answered, which closeoutState already reads). Switch adjuster_followups: OFF until data-entry mode ends. */
 function firstCardId(kind, claimId){ return 'appr_insfu_' + kind + '_' + s(claimId); }
 function lastSendOf(sent, list){ return [s(sent)].concat(arr(list).map(function(x){ return s(x.at); })).filter(Boolean).sort().pop() || ''; }
 /* the adjuster answered after `since`: a claims@ e-mail matched to this claim, not from GrayCo */
@@ -158,22 +161,21 @@ async function runCloseout(o){
   if (!o.force && c0.hour !== 9) return { notNow: true };
   const AA = require('./_lib/autoappr.js');
   const data = await C.crmData(true), more = await C.kvRead(['gc_integration_outbox', 'gc_claim_inbox']), aq = await D.aqList();
-  const outbox = arr(more.gc_integration_outbox), inbox = arr(more.gc_claim_inbox), rep = { dep: 0, supp: 0, queued: 0, stopped: 0, waiting: 0, skipped: [] };
+  const outbox = arr(more.gc_integration_outbox), inbox = arr(more.gc_claim_inbox), rep = { dep: 0, queued: 0, stopped: 0, waiting: 0, skipped: [] };
   for (const c of arr(data.gc_claims)) {
     if (!c || c.deleted) continue;
     const p = C.findProject(data, c.projectId) || {}, co = c.closeout || {};
     if (c.importedHistory === true || c.noSend === true || c.historyOnly === true || p.importedHistory === true || p.noSend === true) { rep.skipped.push({ claim: c.id, why: 'history (back-entered) — never followed up' }); continue; }   /* patch LCLEAN */
     const depSent = sentAt(outbox, c.id, function(x){ return x.kind === 'final'; }) || s((co.dep || {}).sentAt);
-    const suppSent = sentAt(outbox, c.id, function(x){ return x.kind === 'supplement'; }) || s((co.supp || {}).sentAt);
     const fr = await followRec(c.id);
-    const st = FA.closeoutState(Object.assign({}, c, { closeout: Object.assign({}, co, { dep: Object.assign({}, co.dep || {}, { sentAt: depSent }), supp: Object.assign({}, co.supp || {}, { sentAt: suppSent }) }) }), p,
+    const st = FA.closeoutState(Object.assign({}, c, { closeout: Object.assign({}, co, { dep: Object.assign({}, co.dep || {}, { sentAt: depSent }) }) }), p,
       { now: now, follow: fr });
     const to = adjusterTo(c), pmU = C.pmOf(data, p);
-    for (const kind of ['supp', 'dep']) {
-      const f = kind === 'dep' ? st.followDep : st.followSupp;
+    for (const kind of ['dep']) {   /* patch INSEND: a supplement is never followed up by itself (runSupps) */
+      const f = st.followDep;
       if (!f || !f.next || f.next > c0.ymd) continue;
       if (fr.stopped && fr.stopped[kind]) continue;   /* this series ended (the adjuster replied / the claim moved / the first card was stopped) */
-      const since = lastSendOf(kind === 'dep' ? depSent : suppSent, fr[kind]);
+      const since = lastSendOf(depSent, fr[kind]);
       if (repliedSince(inbox, c.id, since) || movedSince(c, since)) {
         await followPut(c.id, function(x){ x.stopped = Object.assign({}, x.stopped || {}); x.stopped[kind] = { at: new Date(now).toISOString(), why: repliedSince(inbox, c.id, since) ? 'the adjuster replied' : 'the claim moved' }; });
         rep.stopped++; continue;
@@ -216,6 +218,38 @@ async function runCloseout(o){
   }
   return rep;
 }
+/* patch INSEND (owner 12/24): a supplement with no answer after 14 days → one card for the claim's PM, the mail to the adjuster ready; again every
+   14 days while the last card is decided. The tap sends it; nothing here does. */
+async function runSupps(o){
+  o = o || {}; const now = D.now(), c0 = central(new Date(now)); if (!o.force && c0.hour !== 9) return { notNow: true };
+  const SF = require('./_lib/suppfu.js'), data = await C.crmData(true), more = await C.kvRead(['gc_integration_outbox', 'gc_claim_inbox']), aq = await D.aqList(), rep = { queued: 0, waiting: 0, skipped: [] };
+  for (const c of arr(data.gc_claims)) {
+    if (!c || c.deleted) continue; const p = C.findProject(data, c.projectId) || {};
+    if (c.importedHistory === true || c.noSend === true || c.historyOnly === true || p.importedHistory === true || p.noSend === true) continue;
+    const l = SF.due(c, p, arr(more.gc_integration_outbox), arr(more.gc_claim_inbox), now); if (!l.length) continue;
+    const to = adjusterTo(c), nm = low(c.pm), pmU = C.pmOf(data, p) || arr(data.users).filter(function(u){ return u && nm && low(u.name) === nm && u.active !== false; })[0] || null;
+    for (const x of l) {
+      const cards = aq.filter(function(q){ return q && s(q.id).indexOf(SF.cardId(x.id, '')) === 0; }), sent = cards.filter(function(q){ return q.status === 'sent' && s(q.sentAt); });
+      if (sent.length) { const fr = await followRec(c.id), have = arr(fr.supp).map(function(y){ return s(y.card); }), more1 = sent.filter(function(q){ return have.indexOf(s(q.id)) < 0; }); if (more1.length) await followPut(c.id, function(y){ y.supp = arr(y.supp).concat(more1.map(function(q){ return { at: s(q.sentAt), to: s(q.to), card: s(q.id), how: 'approved' }; })); }); }
+      if (cards.some(function(q){ return /^(waiting|sending|approved|scheduled|held)$/.test(s(q.status)); })) { rep.waiting++; continue; }
+      if (cards.some(function(q){ return s(q.id) === SF.cardId(x.id, x.n); })) continue;
+      if (!okEmail(to)) { rep.skipped.push({ claim: c.id, why: 'no adjuster e-mail' }); continue; }
+      const subject = 'Claim #' + s(c.claimNumber || '—') + ' — supplement request follow-up — ' + clip(c.address || p.address || c.insured, 80);
+      let html = suppHtml(c, p, x, pmU && pmU.name); try { html = await require('./_lib/brand.js').shellFor(html, { email: pmU && pmU.email, name: pmU && pmU.name }); } catch (e) {}
+      if (await D.queue({ id: SF.cardId(x.id, x.n), kind: 'adjuster_followup', pid: s(c.projectId), jobName: s(p.name || c.insured), pm: pmU ? { name: pmU.name, email: pmU.email } : null, to: to, subject: subject, html: html,
+        title: 'Ask the adjuster about the supplement: no answer for ' + x.days + ' days — ' + clip(p.name || c.insured || c.claimNumber, 60),
+        meta: { audience: 'customer', claimId: s(c.id), followKind: 'supp', n: x.n, suppId: x.id, note: 'The mail is ready. It goes to the adjuster when you approve it, and only then. If the answer is already here, mark the supplement on the claim and reject this card.' } })) rep.queued++;
+    }
+  }
+  return rep;
+}
+function suppHtml(c, p, x, pmName){
+  const day = new Date(x.sentAt).toLocaleDateString('en-US', { timeZone: TZ, month: 'long', day: 'numeric', year: 'numeric' });
+  return '<p>Hello,</p><p>Following up on the supplement request for claim #' + esc(c.claimNumber || '—') + ', ' + esc(c.insured || p.client || '') + ', ' + esc(c.address || p.address || '') + '. We sent it on ' + esc(day) + (x.items ? ' with ' + x.items + ' item' + (x.items === 1 ? '' : 's') : '') + (num(x.total) ? ', ' + esc(FA.money0(x.total)) : '') + ', and have no answer yet.</p>' +
+    '<p>Could you let us know where it stands, or anything else you need from us? Thank you.</p><p>' + esc(pmName || 'GrayCo Construction Services') + '<br>GrayCo Construction Services · 901-585-0944 · TN #85034 BCB · AR #0486990627 · MS #27769</p>';
+}
+/* patch INSEND: an insurance project manager gets no e-mail about it; the claim's own list and his morning list have it */
+function insurancePm(u){ return !!u && (/^(senior_)?insurance_pm$/.test(s(u.position)) || require('./_lib/pickroles.js').insPm(u.role)); }
 async function runMortgage(o){
   o = o || {}; const now = D.now(), c0 = central(new Date(now));
   if (!o.force && c0.hour !== 9) return { notNow: true };
@@ -227,7 +261,7 @@ async function runMortgage(o){
       if (!k.stuck) return;
       const last = s((f.mtg || {})[k.id]); if (last && FA.days(last, c0.ymd) < FA.MTG_REMIND_DAYS) return;
       /* OWNWEEK (owner 12/9): no PM → an Office To-Do (in the CRM), never an Owner's e-mail */
-      const pmU = C.pmOf(data, p), to = pmU && okEmail(pmU.email) ? pmU.email : 'office';
+      const pmU = C.pmOf(data, p), to = pmU && okEmail(pmU.email) ? pmU.email : 'office'; if (insurancePm(arr(data.users).filter(function(u){ return u && pmU && low(u.email) === low(pmU.email); })[0])) return;
       (byPm[to] = byPm[to] || []).push({ c: c, p: p, k: k });
     });
   }
@@ -345,9 +379,9 @@ async function isAdmin(event){
     return !!(row && row.active !== false && require('./_lib/staff-role.js').isAdmin({ role: row.role, email: email }));   /* patch AUTHFIX */
   } catch (e) { return false; }
 }
-const RUNS = { dispatch: runDispatch, closeout: runCloseout, mortgage: runMortgage, tickets: runTickets, anniversary: runAnniversary };
+const RUNS = { dispatch: runDispatch, closeout: runCloseout, supps: runSupps, mortgage: runMortgage, tickets: runTickets, anniversary: runAnniversary };
 /* patch AUTOPANEL: the ⚡ Automations switch of each part (an admin's own "Run now" with force is a person's action) */
-const AUTO_KEY = { dispatch: 'field_dispatch', closeout: 'adjuster_followups', mortgage: 'field_staff_nudges', tickets: 'field_staff_nudges', anniversary: 'one_year_note' };
+const AUTO_KEY = { dispatch: 'field_dispatch', closeout: 'adjuster_followups', supps: 'field_staff_nudges', mortgage: 'field_staff_nudges', tickets: 'field_staff_nudges', anniversary: 'one_year_note' };
 async function runAll(o){
   const out = {};
   for (const k of Object.keys(RUNS)) { if (o.run && o.run !== k) continue; try { const h = o.force ? null : await require('./_lib/automations.js').gate(AUTO_KEY[k]); out[k] = h || await RUNS[k](o); } catch (e) { out[k] = { error: s(e && e.message || e) }; } }
@@ -364,4 +398,4 @@ exports.handler = async function(event){
   try { console.log('[field-auto]', JSON.stringify(rep).slice(0, 600)); } catch (e) {}
   return { statusCode: 200, headers, body: JSON.stringify({ ok: true, report: rep }) };
 };
-exports._test = { repliedSince: repliedSince, movedSince: movedSince, firstCardId: firstCardId, D: D, central: central, runDispatch: runDispatch, runCloseout: runCloseout, runMortgage: runMortgage, runTickets: runTickets, runAnniversary: runAnniversary, runAll: runAll, supers: supers, dispatchHtml: dispatchHtml, annivHtml: annivHtml, stateGet: stateGet, adjusterTo: adjusterTo };
+exports._test = { repliedSince: repliedSince, movedSince: movedSince, firstCardId: firstCardId, D: D, central: central, runDispatch: runDispatch, runCloseout: runCloseout, runSupps: runSupps, runMortgage: runMortgage, runTickets: runTickets, runAnniversary: runAnniversary, runAll: runAll, supers: supers, dispatchHtml: dispatchHtml, annivHtml: annivHtml, stateGet: stateGet, adjusterTo: adjusterTo };
