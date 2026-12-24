@@ -212070,7 +212070,10 @@ function isAdmin(){
 function who(){
   if (mode() === 'admins') return { name: 'the admins decide', from: 'admins' };
   var c = claimsTo(); if (c) return { name: c.name || c.email, from: 'setting' };
-  try { var h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); if (h && s(h.name)) return { name: s(h.name), from: 'role' }; } catch (e) {}
+  var h = null; try { h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); } catch (e) {}
+  var one = people().filter(function(u){ var x = s(u.role) + ' ' + s(u.title); return (/^insurance$/i.test(s(u.role)) || (/insur/i.test(x) && /(\bpm\b|project\s*manager)/i.test(x))) && !/\b(senior|sr\.?)\b/i.test(x) && low(u.email) !== low(h && h.email); });
+  if (one.length === 1) return { name: s(one[0].name), from: 'title' };   /* the one insurance PM gets it, as on the server; several: the Senior picks */
+  if (h && s(h.name)) return { name: s(h.name), from: 'role' };
   /* no lead-roles mapping: the one person whose role / title says insurance PM (the server does the same) */
   var c2 = people().filter(function(u){ var x = s(u.role) + ' ' + s(u.profile) + ' ' + s(u.title); return /insur/i.test(x) && /(\bpm\b|project\s*manager|manager)/i.test(x); });
   if (c2.length > 1) { var sr = c2.filter(function(u){ return /\b(senior|sr\.?)\b/i.test(s(u.role) + ' ' + s(u.title)); }); if (sr.length) c2 = sr; }

@@ -107,6 +107,10 @@ once("+ it.subs.map(function(x){ return '<label class=\"td2-si'", "+ it.subs.map
 once("what('It sets up the checklist, the papers and the photos you need.')", "what('It sets up the papers and the photos for this kind of job.')", 'the words on the kind of job')
 once("' % — INSREVIEW-M4) → cost budget '", "' %) → cost budget '", 'a code word on the money page')
 once(".ins4b-tbl select{", ".ins4b-tbl td:last-child,.ins4b-tbl th:last-child{position:sticky;right:0;background:#fff}.ins4b-tbl select{", 'the Open button is never cut off')
+
+# ── ⚙ who gets a claims@ claim: the page names the same person as the server (one insurance PM: he does) ──
+once("  try { var h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); if (h && s(h.name)) return { name: s(h.name), from: 'role' }; } catch (e) {}\n",
+"  var h = null; try { h = W._gcLeadRoles && W._gcLeadRoles.holder && W._gcLeadRoles.holder('insurance'); } catch (e) {}\n  var one = people().filter(function(u){ var x = s(u.role) + ' ' + s(u.title); return (/^insurance$/i.test(s(u.role)) || (/insur/i.test(x) && /(\\bpm\\b|project\\s*manager)/i.test(x))) && !/\\b(senior|sr\\.?)\\b/i.test(x) && low(u.email) !== low(h && h.email); });\n  if (one.length === 1) return { name: s(one[0].name), from: 'title' };   /* the one insurance PM gets it, as on the server; several: the Senior picks */\n  if (h && s(h.name)) return { name: s(h.name), from: 'role' };\n", 'who gets a new claim')
 if n:
     open(P, 'w', encoding='utf-8', newline='').write(t); print('CLAIMSWITCH patched (%d)' % n)
 else: print('CLAIMSWITCH already patched')
