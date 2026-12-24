@@ -102,7 +102,7 @@ const app = {
   // from the job) is filled in place, so the job keeps one plan. Without this the import made an untied plan, its
   // estimate never reached the job, and reopening the job showed the empty plan.
   carryTie(p) {
-    if (this.jobSoon && p) { this.tieLate = p.id; return p; }   /* patch PLANLATE: PlanBuilder was opened from a job that is still being looked up (ebsync.js): this new plan gets that job, never the job of the plan that happens to be showing */
+    if (this.jobSoon && p) { this.tieLate = p.id; (this.tieAll = this.tieAll || []).push(p.id); return p; }   /* patch PLANLATE: PlanBuilder was opened from a job that is still being looked up (ebsync.js): this new plan gets that job, never the job of the plan that happens to be showing */
     const C = this.project, J = C && C.crmJob;
     if (!J || !J.pid || !p) return p;
     p.crmJob = { ...J };
@@ -1131,7 +1131,7 @@ const app = {
     typeSel.id = 'new-type';
     body.append(h('div', { class: 'row new-type' }, h('label', {}, 'Kind of job ', typeSel), h('span', { class: 'hint' }, 'Residential types get wood framing, trusses and the house standards; commercial ones steel and the commercial standards' + (FEATURES.mitigation ? '; water and fire damage get the damage and Xactimate tools.' : '.'))));
     body.append(h('div', { class: 'grid-cards' }, TEMPLATES.filter(t => FEATURES.mitigation || !MIT_TEMPLATES.includes(t.id)).map(t => h('div', { class: 'card' }, h('h4', {}, t.name), h('p', {}, t.desc), h('button', { class: 'btn primary small', onclick: () => {
-      const p = fromTemplate(t.id, this.catalog); if (this.jobSoon) this.tieLate = p.id;   /* patch PLANLATE */
+      const p = fromTemplate(t.id, this.catalog); if (this.jobSoon) { this.tieLate = p.id; (this.tieAll = this.tieAll || []).push(p.id); }   /* patch PLANLATE */
       if (typeSel.value) p.type = typeSel.value;
       if (t.id === 'blank') applyStandards(p, this.catalog, this.standards(), { only: 'all' });
       this.open(p, true); this.closeModal(); this.toast(`New project: ${p.name} (${typeName(p.type)})`);

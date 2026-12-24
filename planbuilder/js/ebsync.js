@@ -345,7 +345,20 @@ export function installEB(app) {
     btn('No', () => { try { localStorage.setItem(NO, JSON.stringify(nos().concat([L.id]).slice(-200))); } catch (e) { /* storage blocked */ } lateOff(); });
     at.parentNode.insertBefore(b, at);
   };
-  { const open0 = app.open; app.open = function () { lateOff(); return open0.apply(this, arguments); }; }
+  /* he drew on the plan that was showing while the job was looked up: his drawing stays on the screen and the line asks. A new plan started meanwhile goes on the job */
+  let asking = null; const tieTo = (p, j) => { p.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; p.client = j.client || ''; p.address = j.address || ''; return p; };
+  /* he started two: the first one, with something drawn, goes on the job as well */
+  const tieFirst = j => { (app.tieAll || []).filter(id => !app.project || id !== app.project.id).forEach(id => { const p = store.loadProject(id); if (p && !(p.crmJob && p.crmJob.pid) && !bare(p)) store.saveProject(tieTo(p, j)); }); app.tieAll = []; };
+  const askDrew = (j, wasBare, show) => {
+    lateOff(); const at = document.getElementById('levels'), P = app.project, other = tied(); if (!at) { show(); return; } asking = j; app.jobSoon = true;
+    const b = document.createElement('div'); b.id = 'late-plan'; b.setAttribute('role', 'status'); b.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line,#8885)'; const s = document.createElement('span'); s.style.cssText = 'flex:1 1 220px;max-width:460px';
+    s.textContent = other ? 'What you just drew is on the plan of ' + (P.crmJob.name || 'another job') + (j.name ? ', not on ' + j.name : '') + '.' : 'What you just drew is not on a job yet.' + (j.name ? ' You opened ' + j.name + '.' : ''); b.append(mini(P), s);
+    const btn = (t, f) => { const q = document.createElement('button'); q.type = 'button'; q.className = 'btn'; q.style.minHeight = '40px'; q.textContent = t; q.onclick = f; b.append(q); }, end = () => { asking = null; app.jobSoon = false; lateOff(); };
+    if (!other) btn('Put it on this job', () => { end(); const N = app.project; N.client = N.client || j.client || ''; N.address = N.address || j.address || ''; app.tieJob(j); });
+    else if (wasBare) btn('Put a copy on this job', () => { app.save(); end(); const N = JSON.parse(JSON.stringify(app.project)), e = newProject(j.name || 'Plan', 'custom'); ['cloudAt', 'updated'].forEach(k => { delete N[k]; }); Object.assign(N, { id: e.id, created: e.created, name: j.name || 'Plan' }); app.open(tieTo(N, j)); app.save(); app.ebSend(true); });
+    btn('Open the job’s plan', () => { app.save(); end(); show(); }); btn('Stay on this one', end); at.parentNode.insertBefore(b, at);
+  };
+  { const open0 = app.open; app.open = function (p) { if (asking) { const j = asking; asking = null; app.jobSoon = false; if (p && p.id === app.tieLate && !(p.crmJob && p.crmJob.pid)) tieTo(p, j); } lateOff(); return open0.apply(this, arguments); }; }
 
   // ---- opened from the CRM: ?job=<id> (&kind=lead) or ?plan=<id> ----
   (async () => {
@@ -371,12 +384,12 @@ export function installEB(app) {
     if (!job) return;
     /* patch PLANLATE: on a slow signal the job's answer can come after somebody opened or started another plan. That one stays on the screen, and a new
        one gets the job (without it the plan would only be in this browser, never on the job or in the cloud). By id: Undo makes a new copy of the same plan */
-    const was = app.project && app.project.id;
+    const was = app.project && app.project.id, drawing = () => JSON.stringify([app.project.levels, app.project.roofs]), before = app.project ? drawing() : '', wasBare = !!app.project && bare(app.project);
     const moved = async () => {
       const N = app.project; if (!N || N.id === was) return false; app.jobSoon = false;
       if (!(N.crmJob && N.crmJob.pid)) {   /* a plan on another job stays there */
         const j = (await app.ebJobs()).find(x => String(x.id) === String(job)), P = app.project; if (!P || P.id !== N.id || (P.crmJob && P.crmJob.pid)) return true;
-        if (j && N.id === app.tieLate) { P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = P.client || j.client || ''; P.address = P.address || j.address || ''; app.save(); }
+        if (j) tieFirst(j); if (j && N.id === app.tieLate) { P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = P.client || j.client || ''; P.address = P.address || j.address || ''; app.save(); }
         else jobLine(j ? { ...j, id: String(j.id) } : { id: String(job), name: q.get('name') || '', kind: q.get('kind') || 'job' });   /* no list of jobs, or an older plan or a file he opened: he says where it goes */
       }
       return true;
@@ -386,10 +399,12 @@ export function installEB(app) {
     const mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && of(p.crmJob.pid));
     if (mine) { app.open(mine); app.toJob(job); app.lateOffer(); return; }
     app.jobSoon = true; const cloud = (await app.ebPlans()).filter(r => r && of(r.pid)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0]; if (await moved()) return;
-    if (cloud) { app.jobSoon = false; app.openCloudPlan(cloud); app.toJob(job); app.lateOffer(); return; }
-    const jobs = await app.ebJobs(); if (await moved()) return; app.jobSoon = false; const j = jobs.find(x => x.id === job) || { id: job, name: q.get('name') || job, kind: q.get('kind') || 'job' };
+    const show = () => { if (cloud) { app.openCloudPlan(cloud); app.toJob(job); app.lateOffer(); return; } app.open(P, true); };
+    if (cloud && drawing() === before) { app.jobSoon = false; show(); return; }
+    const jobs = await app.ebJobs().catch(() => []); if (await moved()) return; app.jobSoon = false; const j = jobs.find(x => x.id === job) || { id: job, name: q.get('name') || job, kind: q.get('kind') || 'job' };
     const P = newProject(j.name || 'Plan', 'custom'); P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = j.client || ''; P.address = j.address || '';
-    app.open(P, true);
+    if (drawing() !== before) { askDrew(j, wasBare, show); return; }
+    show();
     app.toast(`New plan for ${j.name || job}. Its estimate goes into the Estimate Builder on that job.`, 6000);
   })();
 
