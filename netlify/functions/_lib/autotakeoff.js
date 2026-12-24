@@ -105,8 +105,9 @@ function cleanItem(i, trade){
   ['scope', 'template'].forEach(k => { if (i[k]) o[k] = clip(i[k], 30); });
   if (i.stated) o.stated = true; if (i.info) o.info = true;
   if (i.proven) o.proven = true;
+  if (i.pick) o.pick = 1; if (Array.isArray(i.byRoom) && i.byRoom.length) o.byRoom = i.byRoom.slice(0, 1500).map(r => ({ room: clip(r && r.room, 60), qty: num(r && r.qty) })).filter(r => r.qty != null);   /* patch MATONLY */
   if (i.measure && o.qty == null) o.measure = true;   /* patch WALLSTOP: the walls were not read for sure — a person measures them */
-  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.confirmed) o.manual.confirmed = true; if (i.manual && i.manual.used) o.manual.used = true; if (i.newer && i.newer.qty != null && num(i.newer.qty) != null) o.newer = { qty: num(i.newer.qty), ref: clip(i.newer.ref, 60) }; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
+  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.confirmed) o.manual.confirmed = true; if (i.manual && i.manual.used) o.manual.used = true; if (i.gone) o.gone = 1; if (i.goneOk) o.goneOk = 1; if (i.newer && i.newer.qty != null && num(i.newer.qty) != null) o.newer = { qty: num(i.newer.qty), ref: clip(i.newer.ref, 60) }; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
   return o;
 }
 /* patch TICKKEEP: lines are never cut. A trade keeps every line it has; what is over the limit is refused whole, with words, before anything is written. */
@@ -118,20 +119,25 @@ function tooMany(trades, needs){
 }
 function cleanTrade(t, trade){
   t = t && typeof t === 'object' ? t : {};
-  const materials = arr(t.materials).map(m => ({ item: clip(m && m.item, 200), qty: num(m && m.qty), unit: clip(m && m.unit, 12), unitPrice: m && m.unitPrice != null && num(m.unitPrice) > 0 ? num(m.unitPrice) : null, priceSource: m && m.unitPrice != null && num(m.unitPrice) > 0 ? clip(m.priceSource, 160) || null : null, basis: clip(m && m.basis, 300),
+  const materials = arr(t.materials).map(m => ({ item: clip(m && m.item, 200), qty: num(m && m.qty), unit: clip(m && m.unit, 12), unitPrice: m && m.unitPrice != null && num(m.unitPrice) > 0 ? num(m.unitPrice) : null, priceSource: m && m.unitPrice != null && num(m.unitPrice) > 0 ? clip(m.priceSource, 160) || null : null, basis: clip(m && m.basis, 300), ...(m && m.mat ? { mat: clip(m.mat, 160) } : {}), ...(m && m.typed && num(m.unitPrice) > 0 ? { typed: true } : {}),
+    ...(m && m.unitPrice == null && Array.isArray(m.seenPrices) && m.seenPrices.length ? { seenPrices: m.seenPrices.slice(0, 6).map(x => ({ price: num(x && x.price), source: clip(x && x.source, 80) })) } : {}),
     /* + ROUND 5: a suggested price is kept as a suggestion (never counted until staff approve it here, server-side) */
     ...(m && (m.unitPrice == null || !(num(m.unitPrice) > 0)) && m.suggested && num(m.suggested.unitPrice) > 0 ? { suggested: { unitPrice: Math.round(num(m.suggested.unitPrice) * 100) / 100, source: clip(m.suggested.source, 160) } } : {}) })).filter(m => m.item && m.qty != null);
   const need = materials.filter(m => m.unitPrice == null).length;
-  const lh = t.laborHours && num(t.laborHours.hours) > 0 && /rate book/i.test(s(t.laborHours.from)) ? { hours: num(t.laborHours.hours), from: clip(t.laborHours.from, 160), per: clip(t.laborHours.per, 12) } : null;   /* labor only from the Rate Book */
+  /* patch MATONLY: a new takeoff: the lines and their materials; blank = nobody named it yet */
+  const mo = t.matOnly ? { matOnly: 1, listOf: clip(t.listOf, 20), picks: arr(t.picks).slice(0, 5000).map(p => { if (!p || typeof p !== 'object' || !s(p.part)) return null; const m = clip(p.material, 160), by = m ? clip(p.by, 120) : '', sheet = m && !by ? clip(p.sheet, 30) : '';
+    return { id: clip(p.id, 170), of: clip(p.of, 90), part: clip(p.part, 60), label: clip(p.label, 260), where: arr(p.where).slice(0, 300).map(w => clip(w, 60)), qty: num(p.qty), unit: clip(p.unit, 12), src: clip(p.src, 120), material: m, status: m ? (by || !sheet ? 'picked' : 'named') : 'pick-material', ...(sheet ? { sheet } : {}), ...(p.read ? { read: true } : {}), ...(by ? { by, at: clip(p.at, 30) } : {}), ...(Array.isArray(p.seen) && p.seen.length ? { seen: p.seen.slice(0, 6).map(x => ({ material: clip(x && x.material, 160), sheet: clip(x && x.sheet, 30) })) } : {}) }; }).filter(Boolean) } : {};
+  const open = mo.picks ? mo.picks.filter(p => !p.material && !p.read).length : 0;
+  const lh = !t.matOnly && t.laborHours && num(t.laborHours.hours) > 0 && /rate book/i.test(s(t.laborHours.from)) ? { hours: num(t.laborHours.hours), from: clip(t.laborHours.from, 160), per: clip(t.laborHours.per, 12) } : null;   /* labor only from the Rate Book */
   /* + ESTFIX6: scope lines say HOW each is priced — 'material' (from the trade's material list: Rate Book / Products / Price Log / the
      material price search, with source + date) or 'sub' (labor / install / sub-trade: "🔎 Sub needed", filled by a sub's quote). Never a
      suggested sell price, never a number the page made up. */
   const scopePrices = arr(t.scopePrices).map(x => { if (!x || typeof x !== 'object' || !s(x.item)) return null;
     const st = x.state === 'material' ? 'material' : x.state === 'gc' ? 'gc' : 'sub';
     return { id: clip(x.id, 90), item: clip(x.item, 200), qty: x.qty == null ? null : num(x.qty), unit: clip(x.unit, 12), scope: clip(x.scope, 30), kind: clip(x.kind, 12), state: st, sellPrice: null, mark: '⚠',
-      markWhy: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'GC line — scope only; staff price it' : 'material — priced from the material list', need: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'staff price' : '' }; }).filter(Boolean);
-  return { ...(t.gate ? { gate: +t.gate >= 2 ? 2 : 1 } : {}), ...(t.madeFrom ? { madeFrom: clip(t.madeFrom, 20) } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
-    laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
+      markWhy: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'GC line — scope only; staff price it' : 'material — priced from the material list', need: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'staff price' : '' }; }).filter(x => x && !(t.matOnly && x.state === 'sub'));
+  return { ...mo, ...(t.gate ? { gate: +t.gate >= 2 ? 2 : 1 } : {}), ...(t.madeFrom ? { madeFrom: clip(t.madeFrom, 20) } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
+    laborHours: lh, total: materials.length && !need && !open ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
 const KEEP = ['plansAt', 'priceApprovals', 'accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog', 'shareSettings'];
@@ -192,7 +198,7 @@ function view(rec, secret, jobId){
     if (tr.approved && !ok) { tr.flags = arr(tr.flags).concat([{ kind: 'approval', text: 'The approval does not match this list (changed after it was approved, or not approved through the CRM) — approve it again.' }]); tr.approved = null; }
     if (tr.approved) delete tr.approved.sig;
     tr.approvedForEstimate = !!tr.approved;
-    tr.priceNeeded = arr(tr.materials).filter(m => m.unitPrice == null).length;
+    tr.toPick = C.openPicks(tr).length; tr.priceNeeded = arr(tr.materials).filter(m => m.unitPrice == null).length + tr.toPick;   /* patch MATONLY: a blank material has no price either */
     tr.priceSuggested = arr(tr.materials).filter(m => m.unitPrice == null && m.suggested).length;   /* + ROUND 5 */
     tr.blank = arr(tr.items).filter(i => i.qty == null).length;
   });
@@ -363,6 +369,7 @@ async function actAll(deps, who, body){
       Object.keys(out.trades).forEach(k => { const L = arr(inc.trades && inc.trades[k] && inc.trades[k].items);
         if (!arr(out.trades[k].items).some(i => i && i.method === 'manual' && !L.some(x => x && (x.id === i.id || s(x.item) === s(i.item)) && x.qty === i.qty))) return;
         stale = true; const t = out.trades[k]; out.trades[k] = Object.assign({}, t, { materials: arr(t.materials).map(m => Object.assign({}, m, { qty: null })), total: null }); });
+      Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k] && out.trades[k].matOnly && C.carryPicks(prev.trades[k], out.trades[k])) stale = true; });   /* patch MATONLY: a pick made at the same moment stays; its list is made again */
       if (stale && body.lists) return null;
       if (!can.prices) Object.keys(out.trades).forEach(k => { out.trades[k] = keepPrices(prev && prev.trades && prev.trades[k], out.trades[k]); });
       Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryApprovedPrices(prev.trades[k], out.trades[k]); });   /* + ROUND 5: approved prices stay on a re-run */
@@ -402,6 +409,10 @@ async function actAll(deps, who, body){
         if (i.qty != null) i.confidence = 'manual';
       });
       if (!can.prices) Object.assign(inc, keepPrices(old, inc));
+      /* patch MATONLY: the server writes who picked a material or typed a price, and when; a saved takeoff keeps its kind */
+      if (old.matOnly && !inc.matOnly) { inc.matOnly = 1; inc.picks = arr(old.picks); inc.listOf = ''; inc.laborHours = null; inc.scopePrices = arr(inc.scopePrices).filter(x => x.state !== 'sub'); }
+      arr(inc.picks).forEach(p => { const o = arr(old.picks).find(x => x.id === p.id); if (!p.material) return; if (o && s(o.material) === p.material) { if (o.by) { p.by = o.by; p.at = o.at; p.status = 'picked'; delete p.sheet; } else { delete p.by; delete p.at; if (o.sheet) { p.sheet = o.sheet; p.status = 'named'; } } } else { p.by = me; p.at = now; p.status = 'picked'; delete p.sheet; } });
+      if (can.prices) inc.materials.filter(m => m.typed && m.unitPrice != null).forEach(m => { const o = arr(old.materials).find(x => x.typed && x.item === m.item && x.unit === m.unit && x.unitPrice === m.unitPrice); if (o) { m.priceSource = o.priceSource; m.priceApproved = o.priceApproved; } else { m.priceSource = 'typed by ' + me + ', ' + now.slice(0, 10); m.priceApproved = { by: me, at: now, from: 'typed' }; } });
       C.carryApprovedPrices(old, inc);   /* + ROUND 5: approved prices stay approved */
       inc.approved = null; inc.editedAt = now; inc.editedBy = me;
       out.trades = out.trades || {}; out.trades[trade] = inc;

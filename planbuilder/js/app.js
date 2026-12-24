@@ -976,7 +976,7 @@ const app = {
   },
   /* patch TICKKEEP: and the doors and windows, counted by a person */
   okOpens(ids) {
-    this.project.levels.filter(L => ids.includes(L.id) && L.wallsRead && L.wallsRead.ok).forEach(L => { L.wallsRead.ok.opens = { at: new Date().toISOString(), by: this.who ? this.who() : '' }; });
+    this.project.levels.filter(L => ids.includes(L.id)).forEach(L => { const v = { at: new Date().toISOString(), by: this.who ? this.who() : '' }; if (L.wallsRead && L.wallsRead.ok) L.wallsRead.ok.opens = v; else L.opensOk = v; });   // patch MATONLY: a level with doors and no walls has nothing else to check
     this.commit('Doors and windows counted');
   },
   renderEstimate() {
