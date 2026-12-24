@@ -169,8 +169,8 @@ export function installEasy(app) {
   }
   function startFromJob(j) {
     close('pbe-start');
-    const mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && p.crmJob.pid === j.id);
-    if (mine) { app.open(mine); app.toast(`Opened the plan for ${j.name}.`); return; }
+    const ids = app.jobIds ? app.jobIds(j.id) : [j.id], mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && ids.includes(p.crmJob.pid));   // patch ATTICPLAN: a plan drawn on the lead is the job's plan
+    if (mine) { app.open(mine); if (app.toJob) app.toJob(j.id); app.toast(`Opened the plan for ${j.name}.`); return; }
     const p = newProject(j.name || 'Plan', 'newhome'); p.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; p.client = j.client || ''; p.address = j.address || '';
     E.job = j; app.open(p, true);
     openSetup({ title: 'Setup questions — ' + (j.name || 'the job'), then: () => openStart() });

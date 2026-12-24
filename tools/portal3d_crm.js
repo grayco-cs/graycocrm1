@@ -144,7 +144,25 @@ function role(){ try { return s(W._gcPBEST && W._gcPBEST.walkRole && W._gcPBEST.
 function mayPortal(h){ return !!(h && h.place === 'job' && role() !== 'apm' && W._gcPortalEd && W._gcPortalEd.can(h.pid)); }
 function pagesOf(h, planId){ return docsAll(h.p, h.ids).then(function(l){ return l.filter(function(d){ return d.design3d && s(d.design3d.planId) === s(planId) && d.archived !== true; }).sort(function(a, b){ return s(a.design3d.at) < s(b.design3d.at) ? 1 : -1; }); }); }
 var NO = 'Only office staff, estimators, PMs and admins can save a page with a job.';
+var CCF = '/.netlify/functions/companycam-webhook';   /* the staff-only reader of CompanyCam pictures, as GrayCo Photos uses it */
+function img(b){ return !!b && b.size > 0 && /^image\//.test(b.type || ''); }
+function outside(u){   /* a CompanyCam picture GrayCo has no copy of yet: from its own address, else through the CRM's server */
+  function get(a, o){ return W.fetch(a, o).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(function(b){ if (!img(b)) throw new Error('not a picture'); return b; }); }
+  return get(u, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(function(){
+    var m = D.createElement('i'); m.hidden = true; m.setAttribute('data-gc-cc-screen', 'photo'); D.body.appendChild(m);   /* CompanyCam is asked only while a screen of it is open: a person is picking this photo */
+    var end = function(){ m.remove(); };
+    return Promise.resolve(W._gcCCCheckStatus ? W._gcCCCheckStatus() : null).catch(function(){}).then(function(){ return get(CCF + '?proxy=img&url=' + encodeURIComponent(u), { headers: { 'x-gc-cc': '1' } }); }).then(function(b){ end(); return b; }, function(e){ end(); throw e; });
+  });
+}
+function readPhotos(id){   /* GrayCo Photos and the CompanyCam list are read when that screen opens; here they are asked for (8 seconds at most) */
+  var G = W._gcPhotos, cc = []; if (!G) return Promise.resolve([]);
+  return new Promise(function(done){
+    var fin = function(){ var l = []; try { l = arr(G.psJobPhotos && G.psJobPhotos(id)); } catch (e) {} done(l.concat(cc)); }; setTimeout(fin, 8000);
+    Promise.all([G.pullPhotos ? Promise.resolve(G.pullPhotos()).catch(function(){}) : 0, G.ccPick ? Promise.resolve(G.ccPick(id)).then(function(l){ cc = arr(l); }, function(){}) : 0]).then(fin, fin);
+  });
+}
 var pages = {
+  ids: function(pid){ var h = home(pid); return h ? h.ids : [s(pid)]; },   /* a job and the lead it was */
   state: function(pid, planId){ var h = home(pid); if (!h) return Promise.resolve({ save: false, why: 'That job is not on this screen yet. Try again in a moment.' }); if (!role()) return Promise.resolve({ save: false, why: NO });
     return pagesOf(h, planId).then(function(l){ var on1 = l.some(on), d = l[0], ok = !on1 || mayPortal(h); return { place: h.place, pid: h.pid, name: h.name, save: ok, why: ok ? '' : 'This page is on the customer’s portal, so the job’s PM, the office or an admin changes it.', portal: mayPortal(h), doc: d ? { id: d.id, on: on1, at: s(d.design3d.at) } : null }; }); },
   save: function(o){ var h = home(o && o.pid), A = P(), C; if (!h || !role()) return Promise.resolve({ ok: false, error: h ? NO : 'the job was not found' }); if (typeof W._gcStoreFile !== 'function') return Promise.resolve({ ok: false, error: 'file storage is not ready, try again in a moment' });
@@ -163,10 +181,10 @@ var pages = {
     return pagesOf(h, planId).then(function(l){ if (!l[0]) return { ok: false, error: 'save the page first' }; return mark(h.pid, l[0], v).then(function(){ return { ok: true, on: v }; }); }).catch(function(e){ return { ok: false, error: s(e && e.message || e) }; }); },
   /* the job's own pictures: GrayCo Photos (with CompanyCam) and pictures among its documents */
   photos: function(pid){ var h = home(pid), out = [], seen = {}; if (!h || !role()) return Promise.resolve([]); function add(x){ var k = x.ref || x.url; if (k && !seen[k]) { seen[k] = 1; out.push(x); } }
-    try { arr(W._gcPhotos && W._gcPhotos.psJobPhotos && W._gcPhotos.psJobPhotos(h.pid)).forEach(function(r){ if (r && r.deleted !== true && r.archived !== true && !/\.(mp4|mov|webm)$/i.test(s(r.ref))) add({ name: s(r.note || r.tag) || 'Job photo', ref: s(r.gRef || r.ref), thumb: s(r.gThumb || r.thumbRef || r.gRef || r.ref), url: r.gRef || r.ref ? '' : s(r.fullUrl), turl: s(r.thumbUrl) }); }); } catch (e) {}
-    return docsAll(h.p, h.ids.slice(0, 1)).then(function(l){ l.forEach(function(d){ if (d.archived !== true && d.ref && !d.design3d && (/^image\/(jpe?g|png|webp)/i.test(s(d.type)) || /\.(jpe?g|png|webp)$/i.test(s(d.name)))) add({ name: s(d.name) || 'Picture', ref: s(d.ref), thumb: s(d.thumbRef || d.ref) }); }); return out.slice(0, 80); }); },
+    return readPhotos(h.pid).then(function(l0){ try { l0.forEach(function(r){ if (r && r.deleted !== true && r.archived !== true && !/\.(mp4|mov|webm)$/i.test(s(r.ref))) add({ name: s(r.note || r.tag) || 'Job photo', ref: s(r.gRef || r.ref), thumb: s(r.gThumb || r.thumbRef || r.gRef || r.ref), url: s(r.fullUrl), turl: s(r.thumbUrl) }); }); } catch (e) {}
+      return docsAll(h.p, h.ids.slice(0, 1)).then(function(l){ l.forEach(function(d){ if (d.archived !== true && d.ref && !d.design3d && (/^image\/(jpe?g|png|webp)/i.test(s(d.type)) || /\.(jpe?g|png|webp)$/i.test(s(d.name)))) add({ name: s(d.name) || 'Picture', ref: s(d.ref), thumb: s(d.thumbRef || d.ref) }); }); return out.slice(0, 80); }); }); },
   thumb: function(x){ return x.thumb && W._gcFileUrl ? Promise.resolve(W._gcFileUrl(x.thumb)) : Promise.resolve(x.turl || ''); },
-  photo: function(x){ return x.ref ? pages.file(x.ref) : W.fetch(x.url).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }); },
+  photo: function(x){ return x.ref ? pages.file(x.ref).catch(function(e){ if (!x.url) throw e; return outside(x.url); }) : outside(x.url); },
   file: function(ref){ return Promise.resolve(W._gcFileBlob(ref)); },
   store: function(pid, blob, name){ var h = home(pid); if (!h || !role()) return Promise.resolve(null); var f; try { f = new File([blob], name, { type: blob.type || 'image/jpeg' }); } catch (e) { blob.name = name; f = blob; } return W._gcStoreFile(f, { kind: 'photo', pid: h.pid, name: name }); }
 };

@@ -76,7 +76,7 @@ export function pageModel(P, CORE, o = {}) {
   return M;
 }
 
-const CSS = `:root{--bg:#f4f6fb;--ink:#0f1b3a;--muted:#4d5a78;--panel:#fff;--line:#d7ddea;--band:#0b1f4b;--acc:#c8960c;--ok:#4fae82;--mid:#e0a93b;--low:#9aa1ae}
+const CSS = `:root{--bg:#f4f6fb;--ink:#0f1b3a;--muted:#4d5a78;--panel:#fff;--line:#d7ddea;--band:#0b1f4b;--acc:#c8960c;--ok:#2fbf78;--mid:#f7b924;--low:#a6adbd}
 *{box-sizing:border-box;min-width:0}html,body{margin:0}body{background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%;overflow-x:hidden}
 .band{padding:clamp(16px,3vw,36px) max(16px,5vw)}.top{background:var(--band);color:#fff;padding-top:calc(env(safe-area-inset-top,0px) + 22px)}.wrap{max-width:1240px;margin:0 auto}
 .logo{display:block;height:clamp(56px,8vw,88px);width:auto;margin:0 0 12px}h1{font-size:clamp(28px,4.4vw,46px);line-height:1.08;font-weight:800;margin:0 0 8px;letter-spacing:-.01em;overflow-wrap:anywhere}.lede{margin:0;max-width:70ch;color:#c9d4f0;white-space:pre-line;overflow-wrap:anywhere}

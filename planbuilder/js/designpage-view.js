@@ -3,7 +3,7 @@
 // this file keeps the model filling the frame on a small base, and the labels from covering each other. Nothing is saved, sent or loaded.
 import * as THREE from 'three';
 import { View3D } from './view3d.js';
-import { installAttic3D, showAttic, frameBox } from './attic3d.js';
+import { installAttic3D, showAttic, frameBox, trueLook } from './attic3d.js';
 import * as C from './attic-core.js';
 import { DEFAULT_CATALOG } from './catalog.js';
 
@@ -13,9 +13,9 @@ export function start(M) {
   let v; try { v = new View3D(el, app); } catch (e) { const d = document.createElement('div'); d.className = 'no3d'; d.textContent = 'This phone or computer cannot show the 3D model. The plan is described below.'; el.append(d); return null; }
   v._aoWanted = false; v.visible = true; if (at) installAttic3D(app);
   /* a small round base under the model and a plain sky, not a field to the horizon */
-  const sky = document.createElement('canvas'); sky.width = 4; sky.height = 256; const x = sky.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#bcd3ea'); gr.addColorStop(1, '#eef3f8'); x.fillStyle = gr; x.fillRect(0, 0, 4, 256); const skyT = new THREE.CanvasTexture(sky); skyT.colorSpace = THREE.SRGBColorSpace;
-  const look0 = v._applyLook.bind(v); v._applyLook = () => { look0(); v.sky.visible = v.ground.visible = v.darkGround.visible = v.editGrid.visible = false; v.scene.background = skyT; v.scene.fog.near = 5000; v.scene.fog.far = 9000; return false; };
-  const disc = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#b4c49c', roughness: 1 })); disc.receiveShadow = true; v.scene.add(disc);
+  const sky = document.createElement('canvas'); sky.width = 4; sky.height = 256; const x = sky.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#bdd4ec'); gr.addColorStop(1, '#eef3f8'); x.fillStyle = gr; x.fillRect(0, 0, 4, 256); const skyT = new THREE.CanvasTexture(sky); skyT.colorSpace = THREE.SRGBColorSpace;
+  const look0 = v._applyLook.bind(v); v._applyLook = () => { look0(); v.sky.visible = v.ground.visible = v.darkGround.visible = v.editGrid.visible = false; v.scene.background = skyT; v.scene.fog.near = 5000; v.scene.fog.far = 9000; trueLook(v); return false; };
+  const disc = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#9cc47c', roughness: 1 })); disc.receiveShadow = true; v.scene.add(disc);
   const plate = (w, d) => { const s = new THREE.Shape(), r = Math.min(5, w / 4, d / 4), a = w / 2, b = d / 2; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b); return new THREE.ExtrudeGeometry(s, { depth: 0.5, bevelEnabled: false }).rotateX(-Math.PI / 2); };
   const S = { roof: 'off', cam: '3d', floor: P.levels.length - 1, names: true, dims: false }, dims = new THREE.Group(); v.scene.add(dims); let B = null;
   function build() {

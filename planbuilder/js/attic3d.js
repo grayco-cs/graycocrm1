@@ -4,11 +4,13 @@
 import * as THREE from 'three';
 import * as C from './attic-core.js';
 
-const COL = { 7: '#4fae82', 5: '#e0a93b', 0: '#9aa1ae' };
+const COL = { 7: '#2fbf78', 5: '#f7b924', 0: '#a6adbd' };
 const OV = 1;   // how far the roof hangs past the walls: looks only
 export const SHOW = { roof: 'off', house: true, frame: false, rooms: true, dims: false };
 
-export function installAttic3D(app) { app.attic3d = v => { if (app.project && app.project.attic) drawAttic(v, app.project, app.atticShow || (app.atticShow = { ...SHOW })); }; }
+/* the true colours: the film look of the house views made these floors and walls pale */
+export function trueLook(v) { v.renderer.toneMapping = THREE.NoToneMapping; v.renderer.toneMappingExposure = 1; v.sun.intensity = 2.1; v.hemi.intensity = 0.75; v.scene.environmentIntensity = 0.38; }
+export function installAttic3D(app) { app.attic3d = v => { if (!(app.project && app.project.attic)) return; trueLook(v); drawAttic(v, app.project, app.atticShow || (app.atticShow = { ...SHOW })); }; }
 
 export function drawAttic(v, P, show) {
   const W = C.wallsOf(P), G = W.G, A = C.clean(P.attic), L0 = P.levels.find(l => l.id === 'at-L0'), L1 = C.atticLevel(P); if (!L0 || !L1) return;
@@ -21,12 +23,12 @@ export function drawAttic(v, P, show) {
   ['house', 'floor', 'rooms', 'frame', 'roof', 'gable'].forEach(grp); if (g1) { g1.userData.attic = 'rooms'; }
   const mesh = (g, geo, m, pick, cast) => { const o = new THREE.Mesh(geo, m); o.castShadow = cast !== false; o.receiveShadow = true; if (pick) o.userData.pick = pick; g.add(o); return o; };
   const box = (g, x0, x1, y0, y1, z0, z1, m, pick) => { const o = mesh(g, new THREE.BoxGeometry(Math.max(0.01, x1 - x0), Math.max(0.01, y1 - y0), Math.max(0.01, z1 - z0)), m, pick); o.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); return o; };
-  const wallM = v.mat('#f3f0e9'), trimM = v.mat('#fbfaf6'), woodM = v.mat('#c79a63', { roughness: 0.7 }), sideM = v.productMat(P.settings.exteriorFinishId, '#dcd6c8', 4, { side: THREE.DoubleSide });
+  const wallM = v.mat('#f4efe2'), trimM = v.mat('#fbfaf6'), woodM = v.mat('#c79a63', { roughness: 0.7 }), sideM = v.productMat(P.settings.exteriorFinishId, '#dcd6c8', 4, { side: THREE.DoubleSide });
   const stairs = C.atticRooms(P).filter(r => C.kindOf(r) === 'stair'), holes = stairs.map(C.roomRect);
 
   /* the attic floor: a deck, and the headroom colours on it */
   C.floorPieces(G, holes).forEach(q => {
-    if (q.hole) return; box(H.floor, q.x, q.x + q.w, Y - 0.9, Y, q.y, q.y + q.d, v.mat('#cbb594'));
+    if (q.hole) return; box(H.floor, q.x + 0.04, q.x + q.w - 0.04, Y - 0.9, Y, q.y + 0.04, q.y + q.d - 0.04, v.mat('#cbb594'));
     const t = mesh(H.floor, new THREE.PlaneGeometry(q.w, q.d), v.mat(G.ready ? COL[q.z] : '#c9ccd2', { roughness: 0.95 }), null, false); t.rotation.x = -Math.PI / 2; t.position.set(q.x + q.w / 2, Y + 0.02, q.y + q.d / 2);
   });
   /* the house below, only when its wall height was given */
@@ -52,7 +54,7 @@ export function drawAttic(v, P, show) {
   const pickW = w => ({ kind: 'wall', id: w.id, levelId: L1.id }), og = new THREE.Group(); og.position.y = Y; og.userData.attic = 'rooms'; v.root.add(og); const gg = new THREE.Group(); gg.position.y = Y; H.gable.add(gg);
   W.walls.forEach(w => {
     const gable = w.kind === 'gable', t = gable ? 0.5 : w.kind === 'knee' ? 0.3 : 0.375, dst = gable ? gg : og, ang = Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x), dir = { x: Math.cos(ang), y: Math.sin(ang) };
-    if (!gable) wall3(H.rooms, w, t, w.kind === 'knee' ? v.mat('#e6e1d6') : wallM, pickW(w), v.mat('#d5cfc2'));
+    if (!gable) wall3(H.rooms, w, t, w.kind === 'knee' ? v.mat('#e4dac4') : wallM, pickW(w), v.mat('#b9ae98'));
     w.holes.forEach(h => {
       const nat = h.type === 'single' || h.type === 'window' || h.type === 'opening', o = { id: h.id, type: h.type === 'window' ? 'window' : h.type === 'single' ? 'door' : 'opening', productId: h.type === 'single' ? 'dr-int-2-4' : '', width: h.w, height: h.h, sill: h.sill, hinge: 'left', flip: false };
       const at = gable ? { ...w, a: { x: w.a.x - w.n.x * t / 2, y: w.a.y - w.n.y * t / 2 } } : w; v.buildOpening({ o, u0: h.c - h.w / 2, u1: h.c + h.w / 2 }, at, ang, dir, t, h.sill + h.h, dst, L1, null);
@@ -96,8 +98,8 @@ export function showAttic(v, show) {
   v.root.children.forEach(g => {
     const k = g.userData.attic; if (!k) return;
     if (k === 'roof' || k === 'gable') {
-      g.visible = k === 'gable' ? S.house || S.roof !== 'off' : S.roof !== 'off'; const see = k === 'gable' ? S.roof !== 'solid' : S.roof === 'ghost';
-      g.traverse(o => { if (!o.isMesh) return; if (o.userData._solid === undefined) { o.userData._solid = o.material; o.userData._cast = o.castShadow; } const m = o.userData._solid, one = x => ghost[x.uuid + k] = ghost[x.uuid + k] || Object.assign(x.clone(), { transparent: true, opacity: k === 'gable' ? 0.3 : 0.38, depthWrite: false }); o.material = !see || (m.transparent) ? m : Array.isArray(m) ? m.map(one) : one(m); o.castShadow = see ? false : o.userData._cast; o.renderOrder = see ? 5 : 0; });
+      g.visible = k === 'gable' ? S.house || S.roof !== 'off' : S.roof !== 'off'; const see = S.roof === 'ghost';
+      g.traverse(o => { if (!o.isMesh) return; if (o.userData._solid === undefined) { o.userData._solid = o.material; o.userData._cast = o.castShadow; } const m = o.userData._solid, one = x => ghost[x.uuid + k] = ghost[x.uuid + k] || Object.assign(x.clone(), { transparent: true, opacity: k === 'gable' ? 0.42 : 0.38, depthWrite: false }); o.material = !see || (m.transparent) ? m : Array.isArray(m) ? m.map(one) : one(m); o.castShadow = see ? false : o.userData._cast; o.renderOrder = see ? 5 : 0; });
     } else g.visible = k === 'house' ? S.house : k === 'frame' ? S.frame : k === 'rooms' ? S.rooms : true;
   });
   v._shadowDirty = true;

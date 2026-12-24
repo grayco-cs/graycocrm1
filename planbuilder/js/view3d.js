@@ -153,7 +153,7 @@ export class View3D {
     this.scene.fog.color.set(sky ? '#d9e4ee' : holo ? '#06101f' : '#0b0d10');
     this.scene.fog.near = sky ? 260 : 400; this.scene.fog.far = sky ? 1400 : 1600;
     this.hemi.color.set(sky ? 0xe4eefc : 0xe6ecf5); this.hemi.groundColor.set(sky ? 0x4f5a44 : 0x3a3f46); this.hemi.intensity = sky ? 0.62 : 0.85;
-    this.sun.intensity = sky ? 2.15 : 2.2; this.renderer.toneMappingExposure = sky ? 0.95 : 1.0;
+    this.sun.intensity = sky ? 2.15 : 2.2; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = sky ? 0.95 : 1.0;
     this.scene.environmentIntensity = studio ? 0.75 : sky ? 0.55 : 0.7;
     return sky;
   }
