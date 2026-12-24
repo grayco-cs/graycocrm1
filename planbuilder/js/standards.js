@@ -9,6 +9,7 @@
 
 import { buildingKind } from './model.js';
 import { findProduct } from './catalog.js';
+import { polyArea } from './geom.js';
 
 // slot: [label, which products fit, residential default, commercial default]
 export const SLOTS = [
@@ -94,6 +95,16 @@ function entryDoor(level) {
   return into || ext.slice().sort((a, b) => b.width - a.width)[0];
 }
 
+/* What model.js addRoom gives a new room. Anything else in a room was chosen by a person, a design or an estimate:
+ * the usual materials do not go over it. A room made out of others (split, joined) says so with r.own until its first save. */
+const AS_MADE = { floorId: 'flr-lvp-oak', wallFinishId: 'pnt-int-white' }, KEPT = Object.keys(AS_MADE);
+export function keepMaterials(room, from) { KEPT.forEach(k => { room[k] = from[k]; }); room.own = KEPT.slice(); return room; }
+/* two rooms made into one: the materials of the bigger one. Returns the line for the screen when the other one had different ones. */
+export function joinMaterials(room, r1, r2) {
+  const big = polyArea(r2.points) > polyArea(r1.points) ? r2 : r1; keepMaterials(room, big);
+  return KEPT.some(k => (r1[k] || '') !== (r2[k] || '')) ? 'Floor and walls are from the bigger room. Change them if needed.' : '';
+}
+
 /**
  * Put the standard materials on a project (or only on pieces that have none yet).
  * opts.only: 'new' (pieces without o.std, the default) or 'all' (every piece; what came from the plans stays
@@ -108,6 +119,7 @@ export function applyStandards(project, catalog, standards, opts = {}) {
     if (!o.std) o.std = {};
     const fromPlan = o.plan && o.plan[field];
     if (fromPlan && !opts.overPlans) { if (o[key] !== fromPlan) o[key] = fromPlan; count.plan++; return; }
+    if (!all && AS_MADE[key] !== undefined && ((o.own || []).includes(key) || (o[key] && o[key] !== AS_MADE[key]))) { if (o[key] === value) o.std[field] = value; return; }   // chosen before its first save
     if (!value) return;
     o[key] = value; o.std[field] = value; count.std++;
   };
@@ -132,6 +144,7 @@ export function applyStandards(project, catalog, standards, opts = {}) {
       if (kind === 'commercial' && ceilH && (level.height || 9) > ceilH && pick('ceiling') && !(r.plan && r.plan.height)) r.height = ceilH;   // a height from the plans (RCP) stays
       if (k === 'garage') { set(r, 'drywall', 'drywallId', pick('drywallFire')); r.baseboard = false; }
       if (r.plan && r.plan.base) set(r, 'base', 'baseboardId', r.plan.base);
+      delete r.own;
     });
     // garage-to-house walls get the fire-rated drywall
     const garages = level.rooms.filter(r => roomKind(r.name) === 'garage');

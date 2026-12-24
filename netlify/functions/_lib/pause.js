@@ -19,7 +19,7 @@
      Autodesk, geocoding / solar, Turnstile, staff web-push (web-push only ever goes to staff phones).
    FAIL CLOSED: when the flag cannot be read (no service key, Supabase down, bad answer) the CRM counts as PAUSED.
    The flag is read only when something is about to be sent, and cached 30 s per function instance.
-   patch OWNERDEC (owner 12/4, 12/24): data-entry mode ENDS BY ITSELF on Monday 2027-01-04, 9 AM America/Chicago — a date rule read here,
+   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF on Monday 2027-01-04 at 9:00 AM America/Chicago (owner 12/24, was January 1) — a date rule read here,
    no timer: a flag turned on before that moment counts as OFF from that moment on (customer automations resume). Staff can
    turn it on again afterwards (a flag saved on / after the end date is obeyed as usual). */
 'use strict';
@@ -37,7 +37,7 @@ const ALLOW_WRITE_HOSTS = [
   /^localhost$/i, /^127\.0\.0\.1$/i
 ];
 let state = { at: 0, paused: null, why: '' };
-const ENDS_AT = Date.parse('2027-01-04T15:00:00Z');   /* = Monday 2027-01-04 9:00 AM America/Chicago (CST, UTC-6); owner 12/24, was January 1 */
+const ENDS_AT = Date.parse('2027-01-04T15:00:00Z');   /* = Monday 2027-01-04 09:00 America/Chicago (CST, UTC-6); golive.js starts at the same moment */
 const ENDS_LABEL = 'Jan 4';
 const _clock = { now: function(){ return Date.now(); } };
 /* a flag turned on before the end date, read at / after it → ended (the flag's own `at` is when it was last saved) */

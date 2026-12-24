@@ -61,7 +61,7 @@ const AU = require(path.join(FN, '_lib/automations.js'));
 const def = AU.defaults ? AU.defaults() : {};
 const row = k => (AU.LIST || []).find(x => x.key === k) || {};
 ok(row('portal_gate_queue').defaultOn === true, 'A4a "New portal items → Approvals" ON by default (uploads get an Approvals card)');
-ok(row('portal_invite_email').defaultOn === false && /go-live|Jan 1/.test(row('portal_invite_email').desc), 'A4b the new-job link e-mail is registered, OFF until the go-live');
+ok(row('portal_invite_email').defaultOn === false && /go-live|January 4/.test(row('portal_invite_email').desc), 'A4b the new-job link e-mail is registered, OFF until the go-live');
 ok(row('weekly_update').defaultOn === false && row('portal_docs_notice').defaultOn === false, 'A4c weekly customer update and "something new in your portal" e-mails OFF');
 const GL = require(path.join(FN, '_lib/golive.js'));
 ok(!GL.SWITCH.includes('portal_invite_email') && GL.SWITCH_OFF.includes('portal_invite_email') && !GL.SWITCH.includes('weekly_update') && GL.SWITCH_OFF.includes('portal_docs_notice'), 'A4d go-live (GOLIVESCOPE 12/16) leaves the link e-mail OFF (the welcome carries the link), the weekly update OFF, the docs e-mail OFF');
@@ -133,9 +133,9 @@ console.log('B2 new-job portal link e-mail');
   /* patch WELCOMEAPPR (owner 12/15): before Jan 1 the invite is an admin's ✅ Approvals card — still nothing is sent by itself */
   const aq0 = (function(){ const v = W.get('gc_approval_queue'); return Array.isArray(v) ? v : []; })().find(x => x.id === 'appr_link_' + S.pid);
   ok(r && (r.skipped ? /go-live|switched off|already signs in|not a new job|no portal-link message on entry/.test(r.skipped) : (r.todo && (!aq0 || (aq0.status === 'waiting' && aq0.meta.welcomeAppr === true)))) && !W.RESEND.some(m => JSON.stringify(m.to || '').includes(S.customer.email) && !/>\s*\d{6}\s*</.test(String(m.html)) /* patch FIRSTCODE: the code they asked for is not an invitation */), 'B2a before Jan 1 nothing goes by itself (an admin approval card at most)', r);
-  ok(C.approvalNeeded('portal_link') === true, 'B2b before Jan 1: would still need a person');
+  ok(C.approvalNeeded('portal_link') === true, 'B2b before January 4: would still need a person');
   W.setAt('2027-01-05T16:00:00Z');
-  ok(C.approvalNeeded('portal_link') === false && C.approvalNeeded('portal_docs') === true, 'B2c from Jan 1 the link e-mail needs no approval (automatic); other e-mails unchanged');
+  ok(C.approvalNeeded('portal_link') === false && C.approvalNeeded('portal_docs') === true, 'B2c from January 4 the link e-mail needs no approval (automatic); other e-mails unchanged');
   W.setDay(); W.put('gc_automations', {});
 }
 console.log('B3 card fee + bank in the portal');

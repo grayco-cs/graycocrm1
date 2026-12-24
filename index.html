@@ -6477,7 +6477,7 @@ var ROWS = [
   ['mkt_report_external', 'cust', 'A', 0, 0, 'server', 'Marketing report to the agency', 'Monthly marketing report to the outside agency and the report list.'],
   ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job’s first payment puts a credit proposal on ✅ Approvals.'],
   ['past_due_31', 'cust', 'C', 0, 1, 'server', '💰 31 days unpaid: ask for payment', 'Owner 12/22: an invoice still unpaid on day 31 → ONE card for the office on ✅ Approvals: an e-mail with the invoice + a text with the portal link. Nothing goes until it is approved. No answer 3 hours later → ONE To-Do for the office to call. Only invoices made after the go-live.'],   /* patch DUE31 */
-  ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders. Owner 12/14 (MONEYREVIEW): OFF until data-entry mode ends January 4, 2027 (the go-live turns it on). Then the office approves the FIRST reminder of each invoice on ✅ Approvals; the later ones for that invoice go by themselves (customer quiet hours apply) while it stays unpaid. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders. Owner 12/14 (MONEYREVIEW): OFF until data-entry mode ends January 4 (the go-live turns it on). Then the office approves the FIRST reminder of each invoice on ✅ Approvals; the later ones for that invoice go by themselves (customer quiet hours apply) while it stays unpaid. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['text_auto_answers', 'cust', 'A', 0, 0, 'server', 'Text auto-answers', 'Automatic replies to customers’ texts (rules, hours). STOP / HELP always answer.'],
   /* patch CUSTTEXT3 (owner 12/17): THE complete list of automatic customer TEXTS — _lib/custtext3.js, run hourly by portal-reminders.js.
      OFF until automation is turned on (the go-live switches them on; in January each is an ✅ Approvals card first). */
@@ -12619,7 +12619,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.624-2026-12-24-r329 -->
+<!-- GrayCo CRM Build: 33.624-2026-12-24-r331 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13608,7 +13608,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.624-2026-12-24-r329");
+  console.log("[GC] Build 33.624-2026-12-24-r331");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13656,7 +13656,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.624-2026-12-24-r329"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.624-2026-12-24-r331"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -203749,7 +203749,7 @@ function goLive(el, adm, box){
     var head = done ? '🚀 Go-live ran ' + esc(glDate(pl.date)) + ' — these switched on' : pl.cancelled ? '🚀 Go-live: cancelled — nothing switches on by itself' : '🚀 Go-live: ' + esc(glDate(pl.date)) + ' — these switch on';
     var h = '<div class="gcap-note" data-gl="card" data-gl-date="' + esc(pl.date) + '" data-gl-state="' + esc(done ? 'done' : pl.cancelled ? 'cancelled' : 'planned') + '" style="background:#eff6ff;border-color:#bfdbfe;color:#0f172a">' +
       '<div style="font:800 15px Inter,sans-serif;margin-bottom:4px" data-gl="head">' + head + '</div>' +
-      '<div class="gcap-gd" style="margin:0 0 6px">At ' + (pl.date === '2027-01-04' ? '9:00' : '12:00') + ' AM Central on ' + esc(glDate(pl.date)) + ' the CRM does, by itself (once):</div><ol style="margin:0 0 6px 18px;padding:0;font-size:13px">' +
+      '<div class="gcap-gd" style="margin:0 0 6px">At 9:00 AM Central on ' + esc(glDate(pl.date)) + ' the CRM does, by itself (once):</div><ol style="margin:0 0 6px 18px;padding:0;font-size:13px">' +
       (o.steps || []).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ol>' +
       '<div class="gcap-gd" style="margin:0 0 4px">' + esc(o.replaces || '') + '</div>' +
       '<div style="font-weight:700;font-size:13px;margin:6px 0 2px">These switch on:</div><ul data-gl="keys" style="margin:0 0 6px 18px;padding:0;font-size:12.5px">' +
@@ -203782,7 +203782,7 @@ function goLive(el, adm, box){
         extra.date = s((el.querySelector('[data-gl="january-date"]') || {}).value);
         if (b.getAttribute('data-gl-armed') !== extra.date) { b.setAttribute('data-gl-armed', extra.date); b.textContent = 'Tap again: January ends ' + glDate(extra.date) + ' 12:00 AM'; return; }
       }
-      if (act === 'date') { extra.date = s((el.querySelector('[data-gl="date"]') || {}).value); if (!confirm('Move the go-live to ' + glDate(extra.date) + ' at 12:00 AM Central?')) return; }
+      if (act === 'date') { extra.date = s((el.querySelector('[data-gl="date"]') || {}).value); if (!confirm('Move the go-live to ' + glDate(extra.date) + ' at 9:00 AM Central?')) return; }
       if (act === 'cancel' && !confirm('Cancel the go-live?\n\nNothing switches on by itself: data-entry mode stays on and the customer automations stay off until someone turns them on here.')) return;
       if (act === 'resume' && !confirm('Plan the go-live again for ' + glDate(pl.date) + '?')) return;
       if (act === 'undo-backfill' && !confirm('Undo: turn off the ' + bf.n + ' portal link(s) made for the active jobs?\n\nOnly those links; nothing is sent.')) return;
@@ -341864,6 +341864,7 @@ function css(){
     '.gc-pj-empty{color:#6b7280;font-size:13.5px;padding:8px 2px;line-height:1.4}',
     '.gc-pj-sm{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #d1d5db;background:#fff;font:700 13.5px Inter,sans-serif;color:#111827;text-decoration:none;cursor:pointer;margin:8px 8px 0 0}',
     '.gc-pj-sm.pri{background:#2563eb;color:#fff;border-color:#2563eb}',
+    '.gc-pj-co [data-pmco-card],.gc-pj-co [data-pmco-card] div,.gc-pj-co [data-pmco-card] li{font-size:14px!important;line-height:1.45}.gc-pj-co [data-pmco-banner]{font-size:16px!important}.gc-pj-co [data-pmco-paidnote]{font-size:13px!important;color:#4b5563!important}.gc-pj-co [data-pmco-list],.gc-pj-co [data-pmco-papers]{columns:1!important}.gc-pj-co [data-pmco]{min-height:48px;flex:1 1 100%;font-size:16px!important}',   /* patch CLOSEPHONE */
     '.gc-pj-f label{display:block;font:700 13px Inter,sans-serif;margin:12px 2px 5px;color:#374151}.gc-pj-f input,.gc-pj-f textarea,.gc-pj-f select{width:100%;box-sizing:border-box;font:16px Inter,sans-serif;padding:11px 12px;border:1px solid #d1d5db;border-radius:12px;background:#fff;color:#111827}',
     '.gc-pj-f .note{color:#6b7280;font-size:12.5px;margin:8px 2px;line-height:1.4}.gc-pj-st{display:none;margin:10px 2px;font:600 13.5px Inter,sans-serif;color:#166534}.gc-pj-st.on{display:block}.gc-pj-st.warn{color:#b45309}',
     '@media (min-width:700px){.gc-pj-sh{left:auto;width:480px;box-shadow:-8px 0 30px rgba(15,23,42,.18)}}',
@@ -342014,6 +342015,9 @@ var SHEETS = {
   },
   /* ☐ Punch & closeout */
   punch: function(p){
+    /* patch CLOSEPHONE: the closeout card; only who may close the job out (its PM, an admin, the office) — it names money */
+    var CO = W._gcPmCloseout, mayCo = false; try { var cm = CO && CO.me(); mayCo = !!cm && (cm.admin || cm.office || CO.core.closerPm(cm, p)); } catch (e) {}
+    var co = mayCo ? '<div class="gc-pj-sec">Close out the job</div><span class="gc-pj-co" data-pmco-pid="' + esc(p.id) + '" style="display:block"></span>' : '', coUp = finished(p) || +p.pct >= 100;
     var pid = s(p.id), L = punchOf(pid), O = L.filter(punchOpen), Dn = L.filter(function(x){ return !punchOpen(x); });
     var item = function(x, open){ return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + esc(s(x.item || x.text || x.title) || 'Punch item') + '</b><div class="m">' + esc([s(x.assignee), dt(x.date)].filter(Boolean).join(' · ')) + '</div></div>' +
       (W._gcPunch2 && W._gcPunch2.done && s(x.id) ? '<button type="button" class="gc-pj-sm' + (open ? ' pri' : '') + '" style="margin:0" data-pj="pdone:' + esc(x.id) + '" data-on="' + (open ? '1' : '0') + '" data-pid="' + esc(pid) + '">' + (open ? '✓ Done' : '↺ Reopen') + '</button>' : chip(open ? 'Open' : 'Done', open ? 'o' : 'g')) + '</div></div>'; };
@@ -342021,7 +342025,7 @@ var SHEETS = {
       (Dn.length ? '<div class="gc-pj-sec">Done (' + Dn.length + ')</div>' + Dn.map(function(x){ return item(x, false); }).join('') : '') +
       '<div class="gc-pj-sec">Finish the job</div><div class="gc-pj-card"><button type="button" class="gc-pj-sm" data-pj="walk" data-pid="' + esc(pid) + '">🏁 Final walkthrough</button>' +
       (W._gcCloseout ? '<button type="button" class="gc-pj-sm" data-pj="closeout" data-pid="' + esc(pid) + '">📦 Closeout papers</button>' : '') + (W._gcWarranty && W._gcWarranty.open ? '<button type="button" class="gc-pj-sm" data-pj="warranty" data-pid="' + esc(pid) + '">🛡 Warranty</button>' : '') + '</div>';
-    return frame('☐ Punch & closeout', p.name, h, btn('punchadd', '＋ Punch item', pid, 'pri full'));
+    return frame('☐ Punch & closeout', p.name, coUp ? co + h : h + co, btn('punchadd', '＋ Punch item', pid, 'pri full'));
   },
   /* 📐 Estimate & plans (PlanBuilder's plans: read only) */
   est: function(p){
