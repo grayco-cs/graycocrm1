@@ -90,7 +90,7 @@ function pics(list){
 var NM = (function(){
 /* NOMONEY-RULE: netlify/functions/_lib/nomoney.js word for word, put here by tools/patch_UPDNOMONEY.py */
 /* the positions the CRM itself offers whose work is with prices. Any other title, also one typed in by hand, counts as one that sees no money */
-const SEES = /^(admin|administrator|owner|owner ?\/ ?admin|admin ?\/ ?owner|office( manager| admin)?|book ?keeper|accountant|accounting|((senior|sr\.?|lead|insurance( restoration)?|roofing|environmental|mitigation|residential|commercial) )*(project manager|p\.?m\.?|estimator)|roofing manager|insurance( restoration)?( manager)?|mitigation( manager)?|sales.*)$/i;
+const SEES = /^(admin|administrator|owner|owner ?\/ ?admin|admin ?\/ ?owner|office( manager| admin)?|book ?keeper|accountant|accounting|((senior|sr\.?|lead|insurance( restoration)?|roofing|environmental|mitigation|residential|commercial) )*(project manager|p\.?m\.?|estimator)|roofing manager|insurance( restoration)?( manager)?|mitigation( manager)?|sales.*|canvasser)$/i;
 function moneyRole(r){ return s(r).split(/\s*[\/,&+]\s*/).every(function(x){ return SEES.test(x.replace(/\s+/g, ' ')); }); }
 const MONEY_G = /[-−]?[$€£](?:\s?[-−]?\d(?:[\d,]*\d)?(?:\.\d+)?|\.\d\d?(?![\d,.]))(?:\s?(?:[km]|million|thousand|grand)\b)?/gi;
 /* patch CARRIERMAIL: amounts without a dollar sign too ("18,450", "18450.22", "18.4k", "USD 900", "we paid 900"). Dates, times, phone numbers, sizes and

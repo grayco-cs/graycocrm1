@@ -16,7 +16,7 @@ if (/R/.test(PART)) {
   ok('no look-behind in it (an older iPhone could not load the page part)', !/\(\?<[!=]/.test(rule));
   for (const t of AWAY) ok('away: ' + t, /—/.test(NM.scrub(t)) && !/\d/.test(NM.scrub(t)), NM.scrub(t));
   for (const t of STAYS) ok('stays: ' + t, NM.scrub(t) === t, NM.scrub(t));
-  const R = { no: ['Superintendent', 'Field Supervisor', 'Assistant PM', 'APM', 'Carpenter', 'Foreman', 'Mitigation Tech', 'Marketing Manager', 'Helper', ''], yes: ['Admin', 'Owner', 'Office Manager', 'Project Manager', 'Senior Insurance PM', 'Insurance PM', 'Estimator', 'Lead Estimator', 'Mitigation Manager', 'Accountant', 'Sales', 'Project Manager / Estimator'] };
+  const R = { no: ['Superintendent', 'Field Supervisor', 'Assistant PM', 'APM', 'Carpenter', 'Foreman', 'Mitigation Tech', 'Marketing Manager', 'Helper', ''], yes: ['Sales / Canvasser', 'Admin', 'Owner', 'Office Manager', 'Project Manager', 'Senior Insurance PM', 'Insurance PM', 'Estimator', 'Lead Estimator', 'Mitigation Manager', 'Accountant', 'Sales', 'Project Manager / Estimator'] };
   ok('titles: who counts as working with prices', R.no.every(x => !NM.moneyRole(x)) && R.yes.every(NM.moneyRole), [R.no.filter(NM.moneyRole), R.yes.filter(x => !NM.moneyRole(x))]);
 }
 if (/S/.test(PART)) {
@@ -36,17 +36,17 @@ if (/S/.test(PART)) {
 }
 if (/C/.test(PART)) {
   const H = await import(pathToFileURL(path.join(HERE, 'lib/wN/harness_demo.mjs')).href), at = d => new Date(Date.now() - d * 864e5).toISOString();
-  const P = { super: ['Demo Super', 'Superintendent'], tech: ['Demo Tech', 'Mitigation Tech'], apm: ['Demo Apm', 'Assistant PM'], field: ['Demo Field', 'Carpenter'], pm: ['Demo Pm', 'Project Manager'], office: ['Demo Office', 'Office Manager'], admin: ['Demo Admin', 'Admin'] };
+  const P = { super: ['Demo Super', 'Superintendent'], tech: ['Demo Tech', 'Mitigation Tech'], apm: ['Demo Apm', 'Assistant PM'], field: ['Demo Field', 'Carpenter'], pm: ['Demo Pm', 'Project Manager'], office: ['Demo Office', 'Office Manager'], admin: ['Demo Admin', 'Admin'], sales: ['Demo Sales', 'Sales / Canvasser'] };
   H.resetCloud(); for (const k in P) H.ACCOUNTS['demo.' + k + '@example.com'] = { id: 'u-' + k, name: P[k][0], role: k === 'admin' ? 'admin' : k === 'office' ? 'office' : 'staff' };
   H.cset('users', Object.keys(P).map(k => ({ id: 'n-' + k, name: P[k][0], email: 'demo.' + k + '@example.com', role: P[k][1], payType: k === 'admin' ? 'owner' : 'salary', active: true })));
-  const signed = '✍️ Pat Sample signed the contract “Sample Kitchen” in the customer portal ($21,507.00).', J = { id: 'J1', name: 'Sample Kitchen', client: 'Pat Sample', phone: '9015550100', address: '10 Sample St, Memphis, TN', status: 'active', phase: 'In Progress', pm: 'Demo Pm', pmEmail: 'demo.pm@example.com', apm: 'Demo Apm', apmEmail: 'demo.apm@example.com', superintendent: 'Demo Super', superEmail: 'demo.super@example.com', super: 'Demo Super', crew: ['Demo Field'], companyId: 'construction', contract: 21507, contractStatus: 'signed', createdAt: at(30), updatedAt: at(1),
+  const signed = '✍️ Pat Sample signed the contract “Sample Kitchen” in the customer portal ($21,507.00).', J = { id: 'J1', name: 'Sample Kitchen', client: 'Pat Sample', phone: '9015550100', address: '10 Sample St, Memphis, TN', status: 'active', phase: 'In Progress', pm: 'Demo Pm', pmEmail: 'demo.pm@example.com', apm: 'Demo Apm', apmEmail: 'demo.apm@example.com', superintendent: 'Demo Super', superEmail: 'demo.super@example.com', super: 'Demo Super', crew: ['Demo Field'], salesRep: 'Demo Sales', salesperson: 'Demo Sales', soldBy: 'Demo Sales', companyId: 'construction', contract: 21507, contractStatus: 'signed', createdAt: at(30), updatedAt: at(1),
     autoLog: [{ at: at(1), by: 'Automations', text: signed }, { at: at(400), by: 'Automations', text: '✍️ Pat Sample signed the change order “Pantry” in the customer portal ($1,350).' }],
     updates: [{ at: at(2), by: 'Demo Office', text: 'Deposit check $8,009.50 is here, start Monday at 8:00' }, { at: at(3), by: 'Demo Pm', text: 'The customer adds 900 dollars for paint, 12 sheets of plywood on site' }, { at: at(4), by: 'Demo Pm', text: AWAY.join(' / ') }, { at: at(5), by: 'Demo Pm', text: STAYS.join(' / ') }], notes: '2026-10-02 Contract is 21,507.00, code on file', customerNotes: 'Budget was $20k' };
   H.cset('projects', [J]); ['leads', 'vendors', 'subs', 'timesheets', 'punch', 'expenses', 'projectDocs', 'invoices', 'invs', 'cos', 'estimates', 'schedule'].forEach(k => H.cset(k, []));
   H.cset('gc_sign_requests', [{ id: 'SR1', pid: 'J1', kind: 'contract', title: 'Sample Kitchen, 21,507', amount: 21507, status: 'signed', signed: { name: 'Pat Sample', at: at(1) }, createdAt: at(2), updatedAt: at(1) }]);
   const MON = /\$\s?\.?\d|21,?507|21\.5k|USD 900|1,?350|8,?009|900 dollars|paid 900|deposit 8000|4,250|\$20k/, READS = x => STAYS.every(y => x.replace(/\s+/g, ' ').includes(y));
-  for (const who of (process.env.WHO || 'super,apm,field,tech,pm,office,admin').split(',')) {
-    const c = await H.computer('un-' + who, { build: BUILD, mobile: true, init: [H.fillNone || (() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(x => localStorage.setItem(x, '1')); } catch (e) {} })] }), sees = /pm$|office|admin/.test(who) && who !== 'apm';
+  for (const who of (process.env.WHO || 'super,apm,field,tech,pm,office,admin,sales').split(',')) {
+    const c = await H.computer('un-' + who, { build: BUILD, mobile: true, init: [H.fillNone || (() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(x => localStorage.setItem(x, '1')); } catch (e) {} })] }), sees = /pm$|office|admin|sales/.test(who) && who !== 'apm';
     try {
       await H.signIn(c, 'demo.' + who + '@example.com', 9000); await H.waitFor(c, () => !!(window._crm && (window._crm.projects || []).length && window._gcJobUpdates && window._gcNoCustMoney), null, 120000); await H.sleep(5000);
       const page = () => c.ev(() => { const o = document.querySelector('#_gcJobUpd'); return o ? o.innerText.replace(/\s+/g, ' ') : ''; });
