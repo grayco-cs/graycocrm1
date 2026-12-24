@@ -249,4 +249,5 @@ if __name__ == '__main__':
     for l in KIT(): v = calc(l, False); w.append([l['desc'], float(l['qty']), l['unit'], float(v['up']), float(v['tax']), float(v['rcv'])]); x += v['rcv']; tx += v['tax']; tt['lines'].append(dict(room='Kitchen', desc=l['desc'], qty=float(l['qty']), unit=l['unit'], unitPrice=float(v['up']), tax=float(v['tax']), rcv=float(v['rcv'])))
     for r in (['Line Item Total', float(x - tx)], ['Material Sales Tax', float(tx)], ['Replacement Cost Value', float(x)]): w.append(r)
     tt['totals'] = dict(lineItems=float(x - tx), tax=float(tx), rcv=float(x)); wb2.save(os.path.join(OUT, '18_excel_with_summary.xlsx')); TRUTH['18_excel_with_summary.xlsx'] = tt
+    keep = dict(TRUTH); estimate('other_claim_same_house.pdf', 'contractor', R3, dict(US, claim='SMP-26-009090', est='SAMPLE_DANA_B', loss='Fire Damage')); TRUTH.clear(); TRUTH.update(keep)   # for test_XACTFIRST: a second loss at the same address, another claim number
     json.dump(TRUTH, open(os.path.join(OUT, 'truth.json'), 'w'), indent=0); print(len(TRUTH), 'files →', OUT)
