@@ -29,6 +29,7 @@ async function why(item, nowMs){
     if (dead(r)) return 'the invoice was voided or removed';
     if (!(C.invBalance(r) > 0)) return 'the invoice is paid';
     { const ww = require('./invhold.js').workWait(data, r); if (ww) return ww; }   /* patch COLOCK2 */
+    { const pf = await require('./custtext3.js').sentProof(data, r, await _D.list('gc_approval_queue')); if (pf.unread) throw new Error(pf.skip); if (pf.skip) return pf.skip; }   /* patch SENTPROOF: not readable = kept, the next run asks again */
     if (kind === 'ctext_due') { const pw = await require('./invhold.js').payWait(r); if (pw) return pw;   /* patch PAYJOIN */ const d = Date.parse(s(r.dueDate || r.due).slice(0, 10) + 'T00:00:00Z') / 86400000; if (!isFinite(d) || d - day(nowMs) !== +p[2]) return 'the reminder\'s day passed'; }
     return '';
   }
