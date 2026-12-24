@@ -836,6 +836,18 @@
   force = true
 
 [[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/accent.js"
+  to = "/planbuilder/js/accent.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roommatch.js"
+  to = "/planbuilder/js/roommatch.js"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "https://portal.grayco-cs.com/planbuilder/js/roomchoices.js"
   to = "/planbuilder/js/roomchoices.js"
   status = 200
