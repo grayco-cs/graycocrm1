@@ -78,7 +78,7 @@ Open the job → **Customer portal → More → Turn link off**. The old link st
 ## Sign-in tries (patch PORTALLIMIT, 12/24)
 Tries are counted first, by the database (`slotTake` in portal-access.js, rows in gc_portal_lock), so many tries at the same moment do not slip through:
 - job address + last 4 digits: 5 wrong tries per address in 30 minutes; a good sign-in is not counted;
-- passwords: no limit (owner 11/13);
+- the starting password on a login with no password of its own: 5 wrong tries in 15 minutes, then the usual "don't match" (patch STARTLIMIT); a login with its own password: no limit (owner 11/13);
 - 6-digit codes: 5 tries per code, 5 codes an hour per login or address.
 At the limit the customer still gets in with their own link or with "Forgot password?".
 A password set, or a person put on the household / team, after signing in with the job address puts a 🔔 in the CRM for the job's PM and the office (no text, no e-mail).

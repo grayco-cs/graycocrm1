@@ -1,6 +1,6 @@
 // test_PORTALLIMIT_fn.mjs [repo] — patch PORTALLIMIT (12/24): the tries on the portal sign-ins are counted first and by the database, so 300 guesses
 // at the same moment from 300 places get 5 looks in all (on the code before this patch all 300 were looked at). Made-up people, nothing leaves here.
-//   A job address + last 4 digits    C guessing the 6-digit code / asking for codes    D honest customers: nothing changes
+//   A job address + last 4 digits    B guessing first names (patch STARTLIMIT)    C guessing the 6-digit code / asking for codes    D honest customers: nothing changes
 //   E a password set, or a person put on the team, after a job-address sign-in → a notice in the CRM for the PM and the office
 import { say, ok, R, tick, T, MAIL, TEXT, kv, tk, world, PA, acc, view, pw, lastCode } from './portalsec_world.mjs';
 import path from 'path'; import { createRequire } from 'module'; const require = createRequire(import.meta.url), AD = require(path.resolve(process.argv[2] || '.') + '/netlify/functions/_lib/addrsign.js');
@@ -20,6 +20,11 @@ try {
     ok('A5 …another job\'s address is not affected', !!(await ad('70 Sample St', '0160', ip(302))).d.session);
     tick(31 * 60e3); ok('A6 …after half an hour the address works again', !!(await ad('10 Sample St', '0142', ip(303))).d.session); }
 
+  say('B. guessing first names on a login with no password of its own');
+  world(); { const r = await many(300, i => pw('pat@example.com', 'name' + String.fromCharCode(97 + i % 26) + i, ip(i))); ok('B1 300 wrong names at once, then the right one: refused', !r.some(x => x.d.session) && !(await pw('pat@example.com', 'pat', ip(301))).d.session);
+    ok('B2 …the same words as any wrong password, never "locked"', new Set(r.map(x => x.st + x.d.error)).size === 1 && r[0].st === 401, r[0].d);
+    ok('B3 …the link and "Forgot password" work', (await view('P1', '', tk('L0'))).d.ok && await acc({ action: 'signin-start', who: 'pat@example.com' }).then(() => acc({ action: 'signin-verify', who: 'pat@example.com', code: lastCode('pat@example.com') })).then(x => !!x.d.session)); }
+
   say('C. the 6-digit code');
   world(); { await acc({ action: 'signin-start', who: 'pat@example.com' }); const code = lastCode('pat@example.com'); await many(300, i => acc({ action: 'signin-verify', who: 'pat@example.com', code: code === '999999' ? '000000' : '999999' }, ip(i)));
     ok('C1 300 guesses at once use up the code after 5', !(await acc({ action: 'signin-verify', who: 'pat@example.com', code }, ip(301))).d.session && T.gc_portal_code[0].tries === 5, T.gc_portal_code[0].tries);
@@ -29,8 +34,8 @@ try {
   say('D. honest customers notice nothing');
   place(); { const l = []; for (let i = 0; i < 8; i++) l.push(!!(await ad('10 Sample St', '0142', ip(i))).d.session); ok('D1 the right address + digits, eight times in a row: always in', l.every(Boolean), l);
     await many(4, i => ad('10 Sample St', String(1000 + i), ip(20 + i))); ok('D2 four typing mistakes, then right: in', !!(await ad('10 Sample St', '0142', ip(30))).d.session);
-    for (let i = 0; i < 12; i++) await pw('ap@harbor.example', 'wrong' + i, ip(70 + i));
-    const p = []; for (let i = 0; i < 8; i++) p.push(!!(await pw('ap@harbor.example', 'Harbor', ip(40 + i))).d.session); ok('D3 the starting password after twelve wrong ones, eight times in a row: always in (owner 11/13: as many tries as they want)', p.every(Boolean), p);
+    for (let i = 0; i < 4; i++) await pw('ap@harbor.example', 'wrong' + i, ip(70 + i));
+    const p = []; for (let i = 0; i < 8; i++) p.push(!!(await pw('ap@harbor.example', 'Harbor', ip(40 + i))).d.session); ok('D3 the starting password after four wrong ones, eight times in a row: always in', p.every(Boolean), p);
     const a = await pw('901-555-0142', 'Pat', ip(50)); await acc({ action: 'c-password', password: 'Blue-house-77' }, { s: a.d.session }); const n = bells().length; await many(30, i => pw('pat@example.com', 'wrongone' + i, ip(60 + i)));
     ok('D4 a login with its own password: as many wrong tries as they want, then right → in', !!(await pw('pat@example.com', 'Blue-house-77', ip(95))).d.session); ok('D5 a password picked the usual way makes no notice', n === 0, bells()); }
 

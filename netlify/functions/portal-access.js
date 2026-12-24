@@ -973,7 +973,7 @@ async function signinVerify(body){
    own password; until then the starter is checked against the job's customer name. Wrong tries never lock anyone out (patch PWNOLOCK, owner 11/13 — it
    was 5 wrong → 15 minutes locked); after many, the answer only slows a little. The login works only while the
    job's portal link is on. Subs: their bid-site account (Supabase sign-in), and only while their link is on. */
-const LOCK_TRIES = 5, LOCK_MIN = 15;
+const LOCK_TRIES = 5, LOCK_MIN = 15, STARTER_RE = /^[\sa-z0-9'-]{1,80}$/;   /* STARTER_RE: patch STARTLIMIT — could it be a starting password at all */
 function pwHash(pw, salt){ salt = salt || crypto.randomBytes(16).toString('hex'); return 'scrypt$' + salt + '$' + crypto.scryptSync(String(pw), salt, 32).toString('hex'); }
 function pwOk(pw, stored){
   const m = /^scrypt\$([0-9a-f]{32})\$([0-9a-f]{64})$/.exec(s(stored)); if (!m) return false;
@@ -1055,10 +1055,13 @@ async function passwordSignin(body, ip){
      while a password-guessing robot is slowed down. A robot hammering from one address still meets the 'pw' cap (300 tries / 10 min). */
   const data = await crmData(true);
   const cl = await customerLogin(data, id);
-  if (cl) {
+  /* patch STARTLIMIT: guessing first names: a login with no password of its own yet gets 5 wrong tries in 15 minutes, counted first; after that the
+     starting password is not looked at (the usual "don't match"). A login with its own password: as many tries as they want, as before. */
+  const open1 = !!cl && !(cl.row && cl.row.pw_hash), slot = open1 && STARTER_RE.test(low(password)) ? await slotTake('st', id.key, 5, LOCK_MIN) : null;
+  if (cl && (slot || !open1)) {
     const good = cl.row && cl.row.pw_hash ? pwOk(password, cl.row.pw_hash) : (cl.starters.indexOf(starterOf(password)) > -1 && starterOf(password).length > 0 && low(password).replace(/\s+/g, '') === starterOf(password));
     if (good) {
-      await lockClear(keys);
+      await lockClear(keys); await slotFree([slot]);
       /* patch OWNANS (owner 12/9): a password GrayCo gave (the starter — first name / first word of the company — or one staff reset
          back to it) must be changed at the first sign-in: mustChange → the portal shows "Set your own password" before anything else.
          A password the person made themselves (c-password: after a sign-up, a team invite, a sign-in code or this step) never is. */
