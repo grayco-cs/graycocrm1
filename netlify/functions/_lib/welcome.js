@@ -173,6 +173,7 @@ function load(v){
     appts: obj(v.appts), items: arr(v.items), hints: obj(v.hints), settings: Object.assign({ newProjText: true }, obj(v.settings)), seq: +v.seq || 0,
     apptArm: Object.assign({}, obj(v.apptArm), { at: s(obj(v.apptArm).at), seen: obj(obj(v.apptArm).seen) }),   /* patch APPTWELCOME */
     entryArm: Object.assign({}, obj(v.entryArm), { at: s(obj(v.entryArm).at), last: s(obj(v.entryArm).last), seen: obj(obj(v.entryArm).seen) }),   /* WELCOMEIN */
+    leadArm: { at: s(obj(v.leadArm).at), seen: obj(obj(v.leadArm).seen) },   /* patch LEADWELCOME */
     jobArm: { at: s(obj(v.jobArm).at), seen: obj(obj(v.jobArm).seen) } };   /* patch WELCOMEAPPR: job welcomes as cards in data-entry mode */
 }
 async function readState(){ const r = await _D.read(); return { st: load(r.v), at: r.at }; }
@@ -264,9 +265,11 @@ async function entryStep(t){
   data = data || {}; if (!(arr(data.projects).length || arr(data.customers).length)) return { data };
   data.projects = projects(data); data.leads = arr(data.leads); data.schedule = arr(data.schedule);
   const st = (await readState()).st, last = Date.parse(st.entryArm.last || '');
-  if (!st.entryArm.at || !(t - last < DAY)) { await change(x => { x.entryArm = Object.assign(EJ().armWith(data, t), { last: iso(t) }); return true; }); return { data, armed: true }; }   /* the first run, or it was switched off for a day: what is there now is known (never a backlog) */
+  if (!st.entryArm.at || !(t - last < DAY)) { await change(x => { x.entryArm = Object.assign(EJ().armWith(data, t), { last: iso(t) }); x.leadArm = armLeads(data, t); return true; }); return { data, armed: true }; }   /* the first run, or it was switched off for a day: what is there now is known (never a backlog) */
   if (t - last > 6 * HOUR) await change(x => { x.entryArm.last = iso(t); return true; });
-  const r = await EJ().step(data, st, t, { customerOf, custKind, importRec, isApptRow, startOf, user: userBy, isPm: u => !!u && PEOPLE().isPm(u), link: schedPatch,
+  if (!st.leadArm.at) { const c = await change(x => { if (x.leadArm.at) return undefined; x.leadArm = armLeads(data, t); return true; }); st.leadArm = c.st.leadArm; }   /* LEADWELCOME: the first run */
+  lateOf(data, st);
+  const r = await EJ().step(data, st, t, { stale, customerOf, custKind, importRec, isApptRow, startOf, user: userBy, isPm: u => !!u && PEOPLE().isPm(u), link: schedPatch,
     leadJob: (d, l, row) => leadJob(d, l, row || {}), known: (d, x, c, l, job, row) => !!apptNotNew(d, x, c, l || { id: '' }, job, row || {}) });
   return { data, made: r.made, waiting: r.waiting, error: r.error };
 }
@@ -300,9 +303,22 @@ function rowCancelled(r){ return r.cancelled === true || r.canceled === true || 
 function apptKey(r){ return [s(r.date), s(r.time), low(r.address)].join('|'); }
 
 /* who the customer is on a job / lead (custall's own rules): { id, name, phone, email, cust, cand } */
+/* ── patch LEADWELCOME: a homeowner's lead out of the Lead Inbox (entryjob.js bidWhy) is a customer once an appointment is booked on it AFTER this
+   rule came (gc_welcome .leadArm: the time of the first run and every appointment there was). No list from before: not when an old one is opened,
+   moved or saved again. Until the stamp is written nothing changes. ── */
+function armLeads(data, t){ const seen = {}; arr(data.schedule).forEach(r => { if (r && s(r.id) && s(r.leadId)) seen[s(r.id)] = 1; }); return { at: iso(t), seen }; }
+function lateOf(data, st){
+  const at = Date.parse(st && st.leadArm && st.leadArm.at || ''); if (!isFinite(at)) { delete data.__la; return data; }
+  const fresh = r => { const m = EJ().madeAt(r); return !!r && !st.leadArm.seen[s(r.id)] && isFinite(m) && m >= at; };
+  const booked = {}; arr(data.schedule).forEach(r => { if (r && s(r.leadId) && isApptRow(r) && !rowCancelled(r) && fresh(r)) booked[s(r.leadId)] = 1; });
+  Object.defineProperty(data, '__la', { configurable: true, enumerable: false, value: { fresh, open: l => !!booked[s(l && l.id)] && !importRec(l) && !EJ().bidWhy(l) } }); return data;
+}
+/* an appointment from before the rule on a lead only this rule makes a customer: nothing goes for it */
+function stale(data, lead, row){ return !!(lead && s(lead.id) && s(lead.bidStatus) && row && data.__la && !data.__la.fresh(row) && data.__la.open(lead) && !(CA().from.lead(lead, CA().ctxOf({ users: data.users, projects: data.projects })) || {}).cand); }
 function customerOf(data, kind, rec){
   const C = CA(), ctx = C.ctxOf({ users: data.users, projects: data.projects });
-  const r = (C.from[kind] || (() => ({ skip: 'unknown' })))(rec, ctx);
+  let r = (C.from[kind] || (() => ({ skip: 'unknown' })))(rec, ctx);
+  if (kind === 'lead' && !r.cand && s(rec && rec.bidStatus) && data.__la && data.__la.open(rec)) r = C.from.lead(Object.assign({}, rec, { bidStatus: '' }), ctx);   /* LEADWELCOME */
   if (!r.cand || r.skip) return null;   /* staff / a sub / a bid lead / junk: not a customer */
   const cand = r.cand, list = arr(data.customers);
   const m = C.match(list, cand);
@@ -594,6 +610,7 @@ async function tick0(opts){
   sched.forEach(r => {
     if (!isApptRow(r) || rowCancelled(r)) return;
     const id = s(r.id); if (st0.base.appts[id] || st0.appts[id]) return;
+    if (!jobsById[s(r.pid)] && stale(data, leadsById[s(r.leadId)], r)) return;   /* LEADWELCOME */
     const made = stamp(r.addedAt || r.createdAt || r.created); if (isFinite(made) && made < armedMs) return;
     const start = startOf(r.date, r.time), past = !(start > t); if (s(r.date) < today && !(isFinite(made) && start > made - HOUR && t - made < PEND_DAYS * DAY)) return;   /* WELCOMEIN: over by now, but ahead when it was put in */
     events.push({ kind: 'appt', past, key: 'a:' + id, row: r, job: jobsById[s(r.pid)] || null, lead: leadsById[s(r.leadId)] || null, made: isFinite(made) ? made : t });
@@ -768,7 +785,7 @@ async function apptNoticesPaused(t, D0){
     if (!LATER_WHY.test(s(st0.apptArm.seen[aid]))) continue;
     const made = stamp(r.addedAt || r.createdAt || r.created); if (!isFinite(made) || made < armMs) continue;
     if (!(startOf(r.date, r.time) > t)) continue;
-    const lead = s(r.leadId) ? leadsById[s(r.leadId)] || null : null;
+    const lead = s(r.leadId) ? leadsById[s(r.leadId)] || null : null; if (stale(data, lead, r)) continue;
     const job = projects(data).find(p => s(p.id) === s(r.pid) && !isDead(p)) || (lead ? leadJob(data, lead, r) : null);
     if ([r, lead, job].some(importRec)) continue;
     const c = (job ? customerOf(data, 'job', job) : null) || (lead ? customerOf(data, 'lead', lead) : null);
@@ -882,6 +899,7 @@ async function apptWelcomePaused(t, D0){
     if (!lead || lead.deleted || lead._deleted || lead.mergedInto) { skip('its lead is gone'); continue; }
     const job = s(lead.id) ? leadJob(data, lead, r) : (projects(data).find(p => s(p.id) === s(r.pid) && !isDead(p)) || null);
     if ([r, lead, job].some(importRec)) { skip('an imported / data-entry record'); continue; }
+    if (!job && stale(data, lead, r)) { skip('booked before the Lead Inbox rule'); continue; }   /* LEADWELCOME */
     const c0 = s(lead.id) && !tj ? customerOf(data, 'lead', lead) : null, c = has(c0) ? c0 : reach(data, job, lead, r) || c0;
     if (c && c.cust && importRec(c.cust)) { skip('an imported / data-entry customer'); continue; }
     const nc = stamp(pend && pend.noContactSince), base = Math.min(made, isFinite(nc) ? nc : t);
