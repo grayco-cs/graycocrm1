@@ -89,12 +89,14 @@ const ph = await H.computer('Phone', { build, mobile: true, init: "try{localStor
 try {
   ok(await H.signIn(ph, ADMIN, 25000), 'admin signs in (phone)');
   await H.waitFor(ph, () => !!window._gcAUTAI && !!window._gcCoiAppr && !!window._gcOpenPmApprovals, null, 30000);
+  await H.waitFor(ph, () => ['S1', 'S2', 'S3'].every(i => (window._crm.subs || []).some(x => x.id === i)), null, 60000);   /* a slow start: the subs list first, else the scan has nothing to look at */
   await ph.ev(() => window._gcAUTAI.scanSubDocs()); await H.sleep(2500);
   ok((await refsOn(ph)) === 'b', 'only the W-9 nobody confirmed is waiting on the phone', await refsOn(ph));
   await ph.ev(() => window._gcOpenPmApprovals()); await H.sleep(3500);
+  /* nobody is Owner 1 / Owner 2 in this made-up company: patch LAUNCHQUIET rightly shows an admin that notice too, some seconds after the start; it is not what is counted here */
   const card = await ph.ev(() => {
     const els = [...document.querySelectorAll('[data-gc-appr-other]')]; const vw = innerWidth;
-    return els.map(e => ({ t: e.textContent.slice(0, 80), b: [...e.querySelectorAll('button')].map(b => { const r = b.getBoundingClientRect(); return { l: b.textContent.trim(), in: r.left >= 0 && r.right <= vw && r.width > 30 && r.height > 30 }; }) }));
+    return els.filter(e => !/^👑 Owner 1 \/ Owner 2/.test(e.textContent.trim())).map(e => ({ t: e.textContent.slice(0, 80), b: [...e.querySelectorAll('button')].map(b => { const r = b.getBoundingClientRect(); return { l: b.textContent.trim(), in: r.left >= 0 && r.right <= vw && r.width > 30 && r.height > 30 }; }) }));
   });
   ok(card.length === 1 && /W-9 to confirm/.test(card[0].t), 'My Approvals lists the one W-9 card', card);
   const btn = card[0] && card[0].b;

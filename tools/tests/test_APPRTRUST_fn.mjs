@@ -199,7 +199,7 @@ const roles = p => p.chain.map(c => c.role).join('>');
   p = T.plan({ kind: 'proposal_send', pid: 'J5', clickBy: { name: 'Demo Estimator', email: 'est.demo' + DOM } }, ctx(BID));
   ok('I3 an estimator finishing the estimate himself → no card (a click)', p.direct === 'click' && !p.keep, p);
   p = T.plan({ kind: 'invoice', pid: 'J1', meta: { amount: 8000 } }, ctx(J1));
-  ok('I4 an automatic invoice → the job\'s PM side (APM → PM), not the office, not an admin', p.steps[0] === 'pm' && roles(p) === 'apm>pm' && !p.keep && !p.direct, p);
+  ok('I4 an automatic invoice → the job\'s PM (never the APM: no money, owner 12/24), not the office, not an admin', p.steps[0] === 'pm' && roles(p) === 'pm' && !p.keep && !p.direct, p);
   const c1 = T.cleanSet({ pm: { email: 'pm.demo' + DOM, mode: { invoice: 'auto' } } }, null, { name: 'Demo PM', email: 'pm.demo' + DOM }, NOW, JAN, { admin: false });
   ok('I5 a PM\'s own Automatic for invoices is refused in testing mode (customer kind, said why)', !(c1.cfg.pm['pm.demo' + DOM] || { mode: {} }).mode.invoice && /testing mode/.test(c1.errors[0] || ''), c1);
   const c2 = T.cleanSet({ pm: { email: 'pm.demo' + DOM, mode: { invoice: 'auto' } } }, null, { name: 'Demo PM', email: 'pm.demo' + DOM }, FEB, JAN, { admin: false });
@@ -345,7 +345,7 @@ const mail = (id, kind, pid, extra) => Object.assign({ id, kind, pid, jobName: '
   seed();
   await C.queueApproval(mail('in1', 'invoice', 'J1', { meta: { invoiceId: 'INV1', amount: 8000 } }));
   let x = qi('in1');
-  ok('J1 an automatic invoice card → waits on the job\'s people (APM → PM), not the office', x && x.status === 'waiting' && x.step === 'pm' && x.holder && x.holder.role === 'apm' && !x.officeMay, x);
+  ok('J1 an automatic invoice card → waits on the job\'s PM (never the APM, owner 12/24), not the office', x && x.status === 'waiting' && x.step === 'pm' && x.holder && x.holder.role === 'pm' && !x.officeMay, x);
   let r = await act(WHO.office, { op: 'approve', id: 'in1', noSend: true });
   ok('J2 the office cannot approve it (the PM has not let the office act)', r.status === 403 && qi('in1').status === 'waiting', r.out);
   r = await act(WHO.pm2, { op: 'trust_set', set: { pm: { email: 'pm.demo' + DOM, office: true } } });

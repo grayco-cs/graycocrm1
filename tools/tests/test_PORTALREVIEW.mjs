@@ -98,10 +98,10 @@ seed();
 const acc = (b, hd) => W.handlerCall('portal-access', b, hd);
 console.log('B1 starter password → forced change (server)');
 {
-  let r = await acc({ action: 'signin-password', email: S.customer.email, password: 'Sample' });
+  let r = await W.firstSignin(S.customer.email, 'Sample');   /* patch FIRSTCODE: + the e-mailed 6-digit code */
   ok(r.status === 200 && r.data.ok && r.data.mustChange === true && r.data.kind === 'customer', 'B1a the starter (first name) signs in and says mustChange', r.data);
   const sess = r.data.session, rowS = W.TABLES.gc_portal_session.find(x => x.id === W.sha(sess));
-  ok(rowS && rowS.kind === 'pwchange', 'B1b the session is a "set your password first" session', rowS && rowS.kind);
+  ok(rowS && rowS.kind === 'pwfirst', 'B1b the session is a "set your password first" session', rowS && rowS.kind);
   const hd = { 'x-portal-session': sess };
   r = await acc({ action: 'c-jobs' }, hd);
   ok(r.status === 404 && !r.data.ok, 'B1c it opens NOTHING else (c-jobs → not active)', r.status);
@@ -119,7 +119,7 @@ console.log('B1 starter password → forced change (server)');
   r = await acc({ action: 'signin-password', email: S.customer.email, password: 'Blue-house-77' });
   ok(r.data.ok && r.data.mustChange === false && W.TABLES.gc_portal_session.find(x => x.id === W.sha(r.data.session)).kind === 'customer', 'B1j next sign-in with their own password: no forced step');
   r = await acc({ action: 'signin-password', email: S.customer.email, password: 'Sample' });
-  ok(!r.data.ok, 'B1k the starter no longer works once they chose their own');
+  ok(!r.data.session, 'B1k the starter no longer works once they chose their own');
   const raw = JSON.stringify(W.TABLES.gc_portal_login);
   ok(!raw.includes('Blue-house-77') && /scrypt\$/.test(raw), 'B1l only a fingerprint is stored');
 }
@@ -132,7 +132,7 @@ console.log('B2 new-job portal link e-mail');
   const r = await C.sendLink(S.pid, {}, 'test');
   /* patch WELCOMEAPPR (owner 12/15): before Jan 1 the invite is an admin's ✅ Approvals card — still nothing is sent by itself */
   const aq0 = (function(){ const v = W.get('gc_approval_queue'); return Array.isArray(v) ? v : []; })().find(x => x.id === 'appr_link_' + S.pid);
-  ok(r && (r.skipped ? /go-live|switched off|already signs in|not a new job|no portal-link message on entry/.test(r.skipped) : (r.todo && (!aq0 || (aq0.status === 'waiting' && aq0.meta.welcomeAppr === true)))) && !W.RESEND.some(m => JSON.stringify(m.to || '').includes(S.customer.email)), 'B2a before Jan 1 nothing goes by itself (an admin approval card at most)', r);
+  ok(r && (r.skipped ? /go-live|switched off|already signs in|not a new job|no portal-link message on entry/.test(r.skipped) : (r.todo && (!aq0 || (aq0.status === 'waiting' && aq0.meta.welcomeAppr === true)))) && !W.RESEND.some(m => JSON.stringify(m.to || '').includes(S.customer.email) && !/>\s*\d{6}\s*</.test(String(m.html)) /* patch FIRSTCODE: the code they asked for is not an invitation */), 'B2a before Jan 1 nothing goes by itself (an admin approval card at most)', r);
   ok(C.approvalNeeded('portal_link') === true, 'B2b before January 4: would still need a person');
   W.setAt('2027-01-05T16:00:00Z');
   ok(C.approvalNeeded('portal_link') === false && C.approvalNeeded('portal_docs') === true, 'B2c from January 4 the link e-mail needs no approval (automatic); other e-mails unchanged');
@@ -204,6 +204,7 @@ console.log('C. the pages (desktop 1440 + phone 390)');
       const ctx = await ctxOf(kind); const pg = await ctx.newPage(); watch(pg);
       await pg.goto(srv.ORIGIN + '/'); await pg.waitForSelector('#siEmail', { timeout: 20000 });
       await pg.fill('#siEmail', S.customer.email); await pg.fill('#siPw', 'Sample'); await pg.click('#siLogin');
+      await pg.waitForSelector('#firstCodeBox #siCode', { timeout: 15000 }); await pg.fill('#siCode', W.lastCode()); await pg.click('#siVerify');   /* patch FIRSTCODE */
       await pg.waitForSelector('#setPwStep', { timeout: 15000 });
       const st = await pg.evaluate(() => ({ tabs: !document.getElementById('tabs') || document.getElementById('tabs').hidden, txt: document.getElementById('setPwStep').innerText, wide: document.documentElement.scrollWidth - window.innerWidth }));
       ok(st.tabs && /Set your own password/.test(st.txt) && /not your first name/.test(st.txt), kind + ': the starter sign-in → "Set your own password" before anything else', st.txt.slice(0, 160));

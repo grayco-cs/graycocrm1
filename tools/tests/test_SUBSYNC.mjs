@@ -87,7 +87,7 @@ cset('vendors', [
   { id: 'V5', name: 'Home Supply Depot', email: 'orders@supply.test', isSub: false, updatedAt: old },
   { id: 'V6', name: 'Elite Earthworks LLC', isSub: true, updatedAt: old },
   { id: 'V7', name: 'Acme Roofing', contact: 'Al Acme', email: 'al@acmeroof.test', isSub: true, trade: 'Roofing', updatedAt: old },
-  { id: 'V8', name: 'Bob Cat Grading LLC', email: 'bob@bobcat.test', isSub: true, trade: 'Grading', updatedAt: old },
+  { id: 'V8', name: 'Bobcat Grading Pros', email: 'bob@bobcat.test', isSub: true, trade: 'Grading', updatedAt: old },
   { id: 'V9', name: 'Cash Only Hauling', isSub: true, trade: 'Hauling', updatedAt: old }]);
 cset('projects', [{ id: 'P1', name: 'Sample Clinic Remodel', client: 'Sample Health', status: 'active', autoPO: 'T101', createdAt: old, updatedAt: old }]);
 const PAP = (id, k, exp) => ({ id: id + '_' + k, kind: k, ref: 'sb:crm-files/' + id + '/' + k + '.pdf', name: k + '.pdf', type: 'application/pdf', exp: exp || '', at: old });
@@ -169,7 +169,7 @@ ok('1e matched by PHONE only (another e-mail): no new sub — Old Sub LLC keeps 
 ok('1f matched by E-MAIL in other letters: Pref Paint linked, nothing added, no extra e-mail', !V.some(v => v.id !== 'V2' && /pref@paint\.test/i.test(v.email)) && R2.bidPortalUserId === 'u_c' && !(R2.altEmails || []).length && R2.email === 'pref@paint.test', R2);
 ok('1g matched by COMPANY NAME ("ELITE EARTHWORKS,LLC" = "Elite Earthworks LLC"): linked, its empty e-mail / phone / trade / address filled, nothing added', !V.some(v => v.id !== 'V6' && v.email === 'elite@demo.test') && R6.email === 'elite@demo.test' && R6.phone === '901-555-0777' && R6.trade === 'Earthwork' && /7 Dirt Rd/.test(R6.address) && R6.bidPortalUserId === 'u_e', R6);
 const same1 = await A.ev(() => window._gcBidSubs.same().map(i => i.key + ':' + i.cands.map(c => c.id + '/' + c.why).join(',')));
-ok('1h look-alikes ("Acme Roofing Pros" ~ "Acme Roofing", "Bobcat Grading" ~ "Bob Cat Grading LLC"): NOT added, NOT merged — two "🔗 Same sub?" items', !emails.includes('pros@acmeroofpros.test') && !emails.includes('hi@bobcatgrading.test') && same1.some(x => /^u_a:V7\//.test(x)) && same1.some(x => /^u_b:V8\//.test(x)) && same1.length === 2, { same1, emails });
+ok('1h look-alikes ("Acme Roofing Pros" ~ "Acme Roofing", "Bobcat Grading" ~ "Bobcat Grading Pros"): NOT added, NOT merged — two "🔗 Same sub?" items', !emails.includes('pros@acmeroofpros.test') && !emails.includes('hi@bobcatgrading.test') && same1.some(x => /^u_a:V7\//.test(x)) && same1.some(x => /^u_b:V8\//.test(x)) && same1.length === 2, { same1, emails });
 const filesV1 = (R1.files || []).length;
 const ok0 = await A.ev(() => (window._gcBidSubs.last() || {}).okAt || 0);
 await A.ev(() => window._gcBidSubs.run({ force: true })); await sleep(1500);

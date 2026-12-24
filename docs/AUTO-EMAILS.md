@@ -45,9 +45,9 @@ Open ✅ Approvals and tap **✉️ Auto e-mails**, then **＋ New auto e-mail**
 ## Safety rules
 
 - **No backfill.** An event dated before you made the auto e-mail never fires it. Events older than a week never fire.
-- **Go-live.** Nothing fires before the go-live cutoff (Jan 1). A draft about something dated before go-live is never e-mailed.
+- **Go-live.** Nothing fires before the go-live cutoff (January 4, 2027). A draft about something dated before go-live is never e-mailed.
 - **⏸ Data-entry mode.** Drafts are still made, but **Send is held**: nothing goes out and the draft keeps waiting with the note "Data-entry mode is on — not sent".
-  When the mode ends (it ends by itself Jan 1), press Send again. Turning the mode off never sends anything by itself.
+  When the mode ends (it ends by itself January 4, 2027), press Send again. Turning the mode off never sends anything by itself.
 - **From Feb 1,** a draft nobody answers goes out after 24 hours. This is the existing ✅ Approvals rule, and the e-mail still goes from the person's Gmail.
   Because nobody clicked Send, it **waits for the sender's quiet hours** to end: employees from 6 PM, Owners from 9 PM, until 7 AM, and weekends.
   **When a person presses Send, it goes out at once.**

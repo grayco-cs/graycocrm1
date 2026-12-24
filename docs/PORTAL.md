@@ -8,7 +8,7 @@ Every job has its own customer page. The customer opens it from a link (no passw
 2. Paste all of `docs/portal-setup.sql`. Click **Run**.
 3. The grid at the bottom must say **OK** on every line.
 
-Sign-in: e-mail (or mobile number) + password. The starter password is the customer's first name; every invite e-mail and text says so: "Your password is your first name: <First> (you will pick your own password the first time you sign in)". **The first sign-in with the starter password must set their own password** (8 or more characters, not their first name) before anything else opens — the server enforces it, and a customer who never changed it is asked at their next sign-in (owner 12/13). Emergency line on every customer page and text: (901) 582-8255 (the office (901) 585-0944 is for questions and scheduling).
+Sign-in: e-mail (or mobile number) + password. The starter password is the customer's first name; every invite e-mail and text says so: "Your password is your first name: <First> (the first time, we send you a 6-digit code and you pick your own password)". The public sign-in page does not say it. **The starter password opens nothing by itself** (patch FIRSTCODE, 12/24): it sends the "Forgot password" code to the e-mail or mobile on the job (never to another one, 5 tries per login in 15 minutes, a code lives 10 minutes, the answer never says what was right), and the code opens the step where they **set their own password** (8 or more characters, not their first name) before anything else opens — the server enforces it; the personal link needs no code; setting or resetting a password ends every other open sign-in of that login; the first set-up puts a 🔔 in the CRM for the job's PM and the office; ⚙ Admin settings → 🌐 Portal health lists the logins first set up with only the starter password. A customer who never changed it is asked at their next sign-in (owner 12/13). Emergency line on every customer page and text: (901) 582-8255 (the office (901) 585-0944 is for questions and scheduling).
 
 That's it. These are already set on Netlify and are used as they are:
 `SUPABASE_SERVICE_KEY`, `COMPANYCAM_TOKEN`, `RESEND_API_KEY`.
@@ -77,11 +77,16 @@ Open the job → **Customer portal → More → Turn link off**. The old link st
 
 ## Sign-in tries (patch PORTALLIMIT, 12/24)
 Tries are counted first, by the database (`slotTake` in portal-access.js, rows in gc_portal_lock), so many tries at the same moment do not slip through:
-- job address + last 4 digits: 5 wrong tries per address in 30 minutes; a good sign-in is not counted;
-- passwords: no limit (owner 11/13);
-- 6-digit codes: 5 tries per code, 5 codes an hour per login or address.
+- job address + last 4 digits: 5 tries per address in 30 minutes;
+- passwords, the starting one too: no limit on tries (owner 11/13); the starting password only sends a 6-digit code (limits below);
+- Answer time (`_lib/evenpace.js`): every public page that sends a code or a link (portal, bid site, CRM "Forgot password") answers after the same 3.5 seconds, whether or not the person is on file.
+- 6-digit codes: 5 tries per code. One person (the real mobile and e-mail, however spelled; both on one record count together; customers and subs alike) gets at most 3 codes in any hour and 5 in any 24 hours, all ways of asking together (`_lib/personwall.js`, rows `pw…` in gc_portal_lock). Then the office gets a To-Do, and the newest code, the portal link and their own password still work. The page never knows this count: its words are "If what you typed matches our records, a code is on its way". Apart from that, what was typed is counted the same way, whether it exists or not (`askState`), only to say "wait an hour" / "no more today".
+- Every text and e-mail to somebody outside GrayCo passes the same count before it leaves (`wall` in _lib/mailguard.js): at most 8 a day to one person, codes and automatic messages together (3 automatic; 1 more only for an appointment; a sub 5). When the count cannot be read, automatic messages and codes wait. What a person types or presses Send on, and emergencies, always go; they are counted, so automatic ones stop sooner. A stopped message is never marked sent: the answer is 429 with `capped: true` and `retryAt`, and the message list says "not sent, daily limit reached".
+- Automatic customer messages take turns: one a day, three a week. With `CUST_GROUP_MAIL=1` on Netlify the e-mails that wait for one address go together in one e-mail the next morning (off until the owner said yes). Without it they go one a day, and what waited 3 days and is still true goes on the job's portal page. An appointment notice that has to wait puts "Call <customer>" on the office To-Do at once.
 At the limit the customer still gets in with their own link or with "Forgot password?".
-A password set, or a person put on the household / team, after signing in with the job address puts a 🔔 in the CRM for the job's PM and the office (no text, no e-mail).
+"Sign in with your job address" keeps its two fields and then sends the 6-digit code to the e-mail or mobile on the job (patch FIRSTCODE 2). The page looks the same whether the address and digits were right or not. The device then stays signed in.
+Sign-ins from before that (address + last 4 only) stay signed in, but a password change, a team change and a signature (contract, change order, waiver, selections, walkthrough, care plan, pay app approval, or a "no" to a paper) from them ask for a sign-in with a code first (`_lib/addrmark.js`). There is no saved card in the portal; paying opens the card company's own page.
+Owners see "Who else can open this job" on the job's Subs & portal sheet, with End for each: resetting the customer's login does not end the sign-ins of people added to the household / team.
 
 ## GrayCo Care (maintenance plans) in the portal
 

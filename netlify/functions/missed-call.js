@@ -140,6 +140,7 @@ async function sendSms(to10, body, from, media){   /* patch SMSROUTE: from = one
       headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + env('TWILIO_AUTH_TOKEN')).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString() });
     let held = null; try { held = require('./_lib/custquiet.js').heldOf(r); } catch (e) {}   /* patch CUSTQUIET: queued for 7 AM (customer quiet hours) */
+    const cap = require('./_lib/personwall.js').capped(r); if (cap) return Object.assign({ status: r.status, why: cap.error }, cap);   /* patch PERSONWALL */
     return held ? { ok: r.ok, status: r.status, held } : { ok: r.ok, status: r.status };
   } catch (e) { return { ok: false, why: 'Twilio unreachable' }; }
 }

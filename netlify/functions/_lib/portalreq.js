@@ -560,7 +560,8 @@ async function staff(body, who){
     if (decline || req.kind === 'project') await closeCard(req.id, me, decline ? 'Declined with a note' : 'Replied');
     /* the writer approves it now when they may (the PM, the office, an admin): quiet hours hold it to 7:00 AM like any approval */
     let a = null; try { a = await C.approvalAction({ op: 'approve', id: aqId }, who); } catch (e) { a = null; }
-    const o = a && a.out ? a.out : {};
+    let o = a && a.out ? a.out : {};
+    if (!o.ok && o.item && s(o.item.id) === aqId && /^(sent|scheduled)$/.test(s(o.item.status))) o = { ok: true, sent: o.item.status === 'sent', scheduled: o.item.status === 'scheduled', releaseAt: s(o.item.releaseAt) };   /* the writer's own click already posted it: say so */
     if (o.ok && o.scheduled) await change(req.id, function(x){ const r = decline ? x.decline : arr(x.replies).find(function(y){ return y.id === rid; }); if (r && r.state === 'waiting') { r.state = 'scheduled'; r.releaseAt = s(o.releaseAt); } });
     const say = o.ok && o.sent ? '✅ In their portal now.' : o.ok && o.scheduled ? (o.say || '⏰ Scheduled — nothing is posted or sent to customers at night') : '⏳ On ✅ Approvals — it shows in their portal once approved.';
     return out(200, { ok: true, sent: !!o.sent, scheduled: !!o.scheduled, waiting: !(o.ok && (o.sent || o.scheduled)), say: say, approvalId: aqId });

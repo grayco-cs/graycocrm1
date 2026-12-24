@@ -475,7 +475,7 @@ async function maintInvoiceSend(item, now){
     attachments: [(function(){ const a = require('./_lib/invoice-view.js').attachment(require('./_lib/invoice-view.js').fromDoc(doc)); return { filename: a.filename, content: a.content }; })()], headers: { 'X-GrayCo-CRM': 'maint-invoice' } };   /* patch CUSTPORTAL: the ONE invoice look (the CRM's) */
   if (Array.isArray(item.cc) && item.cc.length) payload.cc = item.cc.slice(0, 5);
   let r; try { r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); } catch (e) { return { ok: false, error: 'The e-mail service did not answer.' }; }
-  if (!r.ok) return { ok: false, error: 'Resend answered ' + r.status };
+  if (!r.ok) return { ok: false, error: require('./_lib/newcust.js').stopped(r) || 'Resend answered ' + r.status };
   await contractChange(c.id, function(x){ x.invoices = arr(x.invoices).map(function(v){ return s(v.year) === year ? Object.assign({}, v, { status: 'sent', sentAt: nowIso(), number: number }) : v; }); });
   try { await core().officeTodo('maint_inv_' + c.id + '_' + year, '🧾 Record maintenance invoice ' + number + ' (' + usd(amount) + ') — ' + scrub(p.name, words), 'The yearly ' + s(c.planName) + ' invoice went to ' + to + ' after approval. Enter it in QuickBooks / the job\'s invoices so the payment can be matched.'); } catch (e) {}
   return { ok: true };
@@ -513,6 +513,7 @@ exports.handler = async function(event){
   if (action === 'heard' ? !SH.heard : !plansVis(A, p, SH).visible) return reply(403, headers, { ok: false, error: 'That is not on your portal — call GrayCo ' + OFFICE_PHONE + '.' });   /* patch PORTALSEE: a hidden section takes no answers */
   if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can do this.' });
   if (tooManyWrites(row.token || sess)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' });
+  if (action === 'maint-sign' || action === 'maint-decline' || action === 'repair-ok') { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an address + last 4 sign-in from before the code cannot sign */
   try {
     const fn = { heard: heard, 'maint-request': request, 'maint-sign': sign, 'maint-decline': decline, 'maint-ask': ask, 'handyman-book': hdBook, 'repair-ok': repairOk }[action];
     const r = await fn(event, row, body, A, p);
