@@ -288,7 +288,8 @@ function assignTo(id, to, asEst){
         .then(function(){ drawAll(); return false; });
     }
     var H = W._gcLeadsHub, first = H && typeof H.assign === 'function' ? Promise.resolve(H.assign(id, to)) : save(id, function(x){ if (asEst) x.estimator = to; else x.pm = to; x.assignedAt = new Date().toISOString(); x.assignedBy = a.name; return x; });
-    return first.then(function(){ return save(id, replaceWith(function(x){ return GO.assignLine(x, a, to); })); }).then(function(){ drawAll(); return true; });
+    return first.then(function(ok){ if (ok === false) { drawAll(); return false; }   /* patch EDITRACE: not saved = not done */
+      return save(id, replaceWith(function(x){ return GO.assignLine(x, a, to); })).then(function(){ drawAll(); return true; }); });
   });
 }
 function claimAsg(id, to, from){
