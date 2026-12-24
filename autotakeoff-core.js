@@ -196,28 +196,40 @@ function nextQueued(list, now, staleMs, from){
 var WALLS_MEASURE = 'Needs measuring: the walls on this sheet could not be read for sure', WALLS_OLD = 'Made before December 24. Measure the walls before you use this.';
 var WALL_RX = { framing: /^(exterior|interior) wall\b/i, drywall: /^wall board/i, insulation: /^exterior wall insulation/i, paint: /\bwalls?\b|wallcovering|veneer|panel/i, trim: /^base\b/i, flooring: /^wall\b/i,
   siding: /^(?!stone)/i, metal: /^exterior wall length/i, masonry: /^exterior wall length/i, concrete: /^perimeter footing/i };
+/* worked out from the outline of those walls: roof over them, slab, ceiling board, floors. Kept only when the sheet prints the area
+   itself and ours is within 1 % of it (item.proven), or when the printed area IS the amount. */
+var OUT_RX = { roofing: /^(roof plan area over|roof surface|roofing squares|roof covering|underlayment|roof sheathing|drip edge)/i, concrete: /^slab on grade/i, drywall: /^ceiling board/i, ceilings: /^act ceiling/i, flooring: /^floor\b/i };
 function wallLine(trade, item){ var r = WALL_RX[s(trade)]; return !!r && r.test(s(item)); }
+function within1(a, b){ a = +a; b = +b; return a > 0 && b > 0 && Math.abs(a - b) / b <= 0.01; }
+/* i: the line, tr: its trade (a roof measured on the roof plan itself does not hang on the walls) */
+function outLine(trade, i, tr){
+  var r = OUT_RX[s(trade)]; if (!i || !r || !r.test(s(i.item)) || i.proven) return false;
+  if (trade === 'roofing' && arr(tr && tr.items).some(function(x){ return x && /^roof plan area \(roof plan outline/i.test(s(x.item)); })) return false;
+  var pr = arr(i.alt).find(function(a){ return a && /^printed/i.test(s(a.method)); }); if (pr && within1(i.qty, pr.qty)) return false;
+  return true;
+}
+function offWalls(trade, i, tr){ return !!i && (wallLine(trade, i.item) || outLine(trade, i, tr)); }
 function wallsState(rec){
   var w = rec && rec.wallsRead; if (w && typeof w === 'object') return w.sure === false ? 'unsure' : 'ok';
   var T = (rec && rec.trades) || {};
   return Object.keys(T).some(function(k){ return hasWall(k, T[k]); }) ? 'old' : '';
 }
-function hasWall(k, tr){ return arr(tr && tr.items).some(function(i){ return i && i.qty != null && i.qty !== '' && wallLine(k, i.item); }); }   /* typed or not: the material list was made from the old walls until the next run */
-function oldWall(k, i){ return !!i && i.qty != null && i.qty !== '' && i.method !== 'manual' && wallLine(k, i.item); }
+function hasWall(k, tr){ return arr(tr && tr.items).some(function(i){ return i && i.qty != null && i.qty !== '' && offWalls(k, i, tr); }); }   /* typed or not: the material list was made from the old walls until the next run */
+function oldWall(k, i, tr){ return !!i && i.qty != null && i.qty !== '' && i.method !== 'manual' && i.confidence !== 'blue' && !/areas printed on the plan/.test(s(i.method)) && offWalls(k, i, tr); }
 /* an old takeoff where a person typed every wall amount: those stay; only its material list still comes from the old walls */
-function wallsTyped(rec){ var T = (rec && rec.trades) || {}; return wallsState(rec) === 'old' && !Object.keys(T).some(function(k){ return arr(T[k] && T[k].items).some(function(i){ return oldWall(k, i); }); }); }
+function wallsTyped(rec){ var T = (rec && rec.trades) || {}; return wallsState(rec) === 'old' && !Object.keys(T).some(function(k){ return arr(T[k] && T[k].items).some(function(i){ return oldWall(k, i, T[k]); }); }); }
 /* the words for one line ('' = nothing to say) */
-function wallNote(rec, trade, i){ var st = wallsState(rec); return st === 'old' && oldWall(trade, i) ? WALLS_OLD : i && i.measure && (i.qty == null || i.qty === '') ? WALLS_MEASURE : ''; }
+function wallNote(rec, trade, i){ var st = wallsState(rec); return st === 'old' && oldWall(trade, i, rec.trades && rec.trades[trade]) ? WALLS_OLD : i && i.measure && (i.qty == null || i.qty === '') ? WALLS_MEASURE : ''; }
 /* the record with the wall amounts of an unchecked takeoff taken out (the lines stay, without an amount) */
 function wallsSafe(rec){
   if (wallsState(rec) !== 'old') return rec;
   var out = Object.assign({}, rec, { trades: {} });
   Object.keys(rec.trades).forEach(function(k){
     var tr = rec.trades[k] || {}, hit = hasWall(k, tr);
-    out.trades[k] = !hit ? tr : Object.assign({}, tr, { measure: true, total: null, items: arr(tr.items).map(function(i){ return oldWall(k, i) ? Object.assign({}, i, { qty: null, confidence: null, measure: true }) : i; }),
-      materials: arr(tr.materials).map(function(m){ return k === 'flooring' ? m : Object.assign({}, m, { qty: null, measure: true }); }) });
+    out.trades[k] = !hit ? tr : Object.assign({}, tr, { measure: true, total: null, items: arr(tr.items).map(function(i){ return oldWall(k, i, tr) ? Object.assign({}, i, { qty: null, confidence: null, measure: true }) : i; }),
+      materials: arr(tr.materials).map(function(m){ return Object.assign({}, m, { qty: null, measure: true }); }) });
   });
-  if (Array.isArray(rec.needsPricing)) out.needsPricing = rec.needsPricing.map(function(n){ return n && n.qty != null && wallLine(n.trade, n.item) ? Object.assign({}, n, { qty: null }) : n; });
+  if (Array.isArray(rec.needsPricing)) out.needsPricing = rec.needsPricing.map(function(n){ return n && n.qty != null && offWalls(n.trade, n, rec.trades[n.trade]) ? Object.assign({}, n, { qty: null }) : n; });
   return out;
 }
 
@@ -426,7 +438,7 @@ function scopeOf(r){
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, wallsState: wallsState, wallsTyped: wallsTyped, wallNote: wallNote, wallsSafe: wallsSafe, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, offWalls: offWalls, within1: within1, wallsState: wallsState, wallsTyped: wallsTyped, wallNote: wallNote, wallsSafe: wallsSafe, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   serverMay: serverMay, pageMay: pageMay, prelimEstimate: prelimEstimate, estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,

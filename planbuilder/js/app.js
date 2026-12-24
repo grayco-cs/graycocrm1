@@ -185,7 +185,7 @@ const app = {
     if (fast) { this.plan.drawSoon(); if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.plan.draw();
     this.takeoff = this.takeoffNow();
-    $('#totals').textContent = `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
+    $('#totals').textContent = ((this.takeoff.wallsNotSure || []).length ? 'Walls not sure: needs measuring' : `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof`) + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
     this.renderLevels();
     this.renderProps();
     this.updateUndo();
@@ -958,16 +958,16 @@ const app = {
       h('label', {}, '\u00a0', h('button', { class: 'btn', onclick: () => this.showPriceLists() }, '📥 Price lists…'))));
     wrap.append(h('div', { class: 'est-set' }, pct('Tax % (material)', 'taxRate'), pct('Overhead %', 'overheadPct'), pct('Profit %', 'profitPct'), pct('Floor waste %', 'floorWaste'), pct('Wall waste %', 'wallWaste'), pct('Roof waste %', 'roofWaste')));
     wrap.append(h('div', { class: 'est-set', style: 'margin-top:8px' }, accSel('Tear-off', 'tearoff', 'tearoff'), accSel('Ridge cap', 'ridgecap', 'ridgecap'), accSel('Drip edge', 'drip', 'drip'), accSel('Starter', 'starter', 'starter'), accSel('Ice & water', 'ice', 'ice'), accSel('Gutters', 'gutter', 'gutter')));
-    const sm = t.summary;
+    const sm = t.summary, nsw = (t.wallsNotSure || []).length > 0;   // patch WALLSTOP
     wrap.append(h('div', { class: 'summary' },
-      h('div', {}, h('b', {}, Math.round(sm.floorArea).toLocaleString() + ' SF'), h('span', {}, 'Floor area')),
-      h('div', {}, h('b', {}, sm.roofSquares.toFixed(2)), h('span', {}, 'Roof squares (before waste)')),
-      h('div', {}, h('b', {}, fmtFtIn(sm.extWallLF)), h('span', {}, 'Outside walls')),
-      h('div', {}, h('b', {}, String(sm.openings)), h('span', {}, 'Doors & windows')),
+      h('div', {}, h('b', {}, nsw ? 'Needs measuring' : Math.round(sm.floorArea).toLocaleString() + ' SF'), h('span', {}, 'Floor area')),
+      h('div', {}, h('b', {}, nsw ? '—' : sm.roofSquares.toFixed(2)), h('span', {}, 'Roof squares (before waste)')),
+      h('div', {}, h('b', {}, nsw ? '—' : fmtFtIn(sm.extWallLF)), h('span', {}, 'Outside walls')),
+      h('div', {}, h('b', {}, nsw ? '—' : String(sm.openings)), h('span', {}, 'Doors & windows')),
       h('div', {}, h('b', {}, money0(t.totals.grand)), h('span', {}, 'Total'))));
     // patch WALLSTOP: a floor whose walls were not read for sure (no wall amounts), or one read before that check
     const okWalls = (L, why) => { L.wallsRead = Object.assign({ sheet: L.planSrc && L.planSrc.sheet || '', why: [] }, L.wallsRead, { ok: { at: new Date().toISOString(), by: this.who ? this.who() : '' } }); if (L.wallsRead.sure == null) L.wallsRead.sure = true; this.commit(why); };
-    (t.wallsNotSure || []).forEach(x => { const L = P.levels.find(l => l.id === x.id); wrap.append(h('div', { class: 'warn', 'data-walls': 'notsure' }, h('b', {}, `⚠ Needs measuring: the walls on ${x.sheet || x.name} could not be read for sure.`), ` No amount that comes from walls is given for ${x.name}: drywall, paint, base, framing, insulation, siding.`,
+    (t.wallsNotSure || []).forEach(x => { const L = P.levels.find(l => l.id === x.id); wrap.append(h('div', { class: 'warn', 'data-walls': 'notsure' }, h('b', {}, `⚠ Needs measuring: the walls on ${x.sheet || x.name} could not be read for sure.`), ` No amount that comes from these walls or their outline is given for ${x.name}: drywall, paint, base, framing, insulation, siding, floors, ceilings, slab, roof, doors and windows.`,
       x.why.length ? h('ul', {}, ...x.why.map(w => h('li', {}, w))) : null, h('button', { class: 'btn small', onclick: () => okWalls(L, 'Walls checked by hand') }, '✓ I fixed and measured the walls'))); });
     if ((t.wallsUnchecked || []).length) wrap.append(h('div', { class: 'warn', 'data-walls': 'old' }, h('b', {}, '⚠ ' + WALLS_OLD), ` The walls came from ${[...new Set(t.wallsUnchecked.map(x => x.sheet || x.name))].join(', ')}, read by the old reader. `,
       h('button', { class: 'btn small', onclick: () => t.wallsUnchecked.forEach(x => okWalls(P.levels.find(l => l.id === x.id), 'Walls checked by hand')) }, '✓ I measured the walls')));

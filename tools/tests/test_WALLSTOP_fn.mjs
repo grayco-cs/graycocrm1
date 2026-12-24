@@ -19,9 +19,23 @@ ok(W0.why.length >= 2, 'and it says why', W0.why);
 ok(wallItems(B).length >= 7 && wallItems(B).every(([, i]) => i.qty === null && i.measure && /^Needs measuring: the walls on this sheet could not be read for sure/.test(i.method)), 'drywall, primer, framing, insulation, siding, house wrap: the line stays, "Needs measuring", no amount', wallItems(B).map(([k, i]) => [k, i.item, i.qty]));
 ok(['framing', 'drywall', 'insulation', 'paint', 'siding'].every(k => wallItems(B).some(([t]) => t === k)), 'every wall trade has its line');
 ok(['framing', 'drywall', 'insulation', 'paint', 'siding'].every(k => !B.trades[k].materials.length), 'no studs, sheets, gallons or bags are ordered from it');
-ok(it(B, 'framing', /^Wall height/)[0].qty === 9 && it(B, 'doors', /total/).length && it(B, 'windows', /total/).length, 'the printed height, the doors and the windows stay');
+ok(it(B, 'framing', /^Wall height/)[0].qty === 9, 'the printed height stays');
+ok(it(B, 'doors', /total/)[0].qty === null && it(B, 'windows', /total/)[0].qty === null && it(B, 'framing', /^Doors/)[0].qty === null, 'doors and windows counted only from the lines (2 and 1 read, 8 and 8 true) stop too', [it(B, 'doors', /total/), it(B, 'framing', /^Doors/)]);
 ok(!JSON.stringify(B).match(/"qty":0[,}]/), 'never a zero that looks like an amount');
 { const sc = C.scopeOf(B); ok(/quantity: needs measuring/.test(sc.text) && !/Wall board[^\n]*\d{3} SF/.test(sc.text), 'the written scope says "needs measuring"'); }
+
+{ // the outline: a set with a finish schedule, tags, a roof pitch; its walls marked not sure by hand (the amounts are the reader's own)
+  const { buildRecord } = await import(PB + 'autotakeoff.js');
+  for (const [n, mk] of [['house', () => G.houseTwo().bytes], ['commercial', () => G.commercialSet().bytes]]) {
+    const r0 = await read(mk()); const a = r0.record; r0.set.levels.forEach(L => { L.wallsRead = Object.assign({}, L.wallsRead, { sure: false, why: ['test'] }); }); const b = buildRecord(r0.set, { jobId: 'J' });
+    const all = r => Object.keys(r.trades).flatMap(k => r.trades[k].items.filter(i => i.qty != null).map(i => [k, i.item, i.qty])), left = all(b), gone = all(a).filter(x => !left.some(y => y[0] === x[0] && y[1] === x[1]));
+    ok(gone.length > 5 && !left.some(([k, i]) => /^(slab on grade|ceiling board|act ceiling|roof plan area over|roof surface|roofing squares|drip edge|base —|wall)/i.test(i) && !/^Wall height/.test(i)), n + ': roof, slab, ceilings and walls stop with the outline', left.slice(0, 20));
+    ok(left.filter(([k]) => k === 'flooring').every(([, item]) => b.trades.flooring.items.find(i => i.item === item).proven), n + ': a floor stays only when the sheet prints its area and ours is within 1 %', left.filter(x => x[0] === 'flooring'));
+    const tagged = a.trades.doors.items.filter(i => i.mark && i.alt && i.alt.length > 1 && i.qty != null).length; ok(b.trades.doors.items.filter(i => i.alt && i.alt.length > 1 && i.qty != null).length >= Math.min(1, tagged), n + ': doors counted from their tags stay', b.trades.doors.items.map(i => [i.item, i.qty]));
+  }
+  ok(C.offWalls('concrete', { item: 'Slab on grade — First floor', qty: 3684, alt: [{ method: 'measured', qty: 3684 }, { method: 'printed on A2.1', qty: 4004 }] }) && !C.offWalls('concrete', { item: 'Slab on grade — First floor', qty: 3990, alt: [{ method: 'printed on A2.1', qty: 4004 }] }), 'a slab 8 % off the printed area stops, one within 1 % stays');
+  ok(C.offWalls('roofing', { item: 'Roof surface (plan area × slope factor)', qty: 9 }, { items: [{ item: 'Roof plan area over the First floor walls (no overhangs or porch roofs)' }] }) && !C.offWalls('roofing', { item: 'Roof surface (plan area × slope factor)', qty: 9 }, { items: [{ item: 'Roof plan area (roof plan outline, overhangs and porch roofs included)' }] }), 'a roof over the walls stops, a roof measured on the roof plan stays');
+}
 
 console.log('2. a clear plan goes through as before');
 const good = await read(S.sheetSet({ thin: false })), g = good.record;
@@ -38,17 +52,19 @@ const P = projectFromSet(bad.set, B, { jobId: 'J1' }).project, wl = P.levels[0];
 const t1 = TK.computeTakeoff(P, DEFAULT_CATALOG), m1 = t1.lines.filter(l => l.measure);
 ok(t1.wallsNotSure.length === 1 && t1.wallsNotSure[0].sheet === 'A1.0', 'the plan built from it knows its walls are not sure');
 ok(m1.length >= 2 && m1.every(l => l.qty === 0 && l.total === 0 && l.needPrice && /needs measuring/.test(l.name)), 'its wall lines wait for measuring and are never priced', m1.map(l => l.name));
-ok(!t1.lines.some(l => !l.measure && /: walls|exterior walls/.test(l.source || '')), 'no wall amount in the estimate');
+ok(!t1.lines.some(l => !l.measure && l.qty > 0 && !/placed items/.test((l.sources || []).join() + l.source)), 'no wall, floor, ceiling, roof, door or window amount in the estimate', t1.lines.filter(l => !l.measure).map(l => [l.name, l.qty]));
+ok(t1.totals.grand === 0 || !t1.lines.some(l => l.measure && l.total), 'and none in its total', t1.totals.grand);
+{ const Q = JSON.parse(JSON.stringify(P)); Q.settings.includeStructure = true; const x = TK.computeTakeoff(Q, DEFAULT_CATALOG).lines.filter(l => !l.measure && l.qty > 0); ok(!x.some(l => /slab|truss|framing|footing|sheath|HVAC system|Electrical rough/i.test(l.name)), 'structure lines the same', x.map(l => [l.name, l.qty])); }
 if (ebLines) { const eb = ebLines(t1, P.settings).lines.filter(l => /needs measuring/.test(l.desc)); ok(eb.length >= 2 && eb.every(l => !l.cost && !l.qty && l.needPrice), 'the Estimate Builder gets the line without an amount', eb.slice(0, 2)); }
 const tt = tradeTakeoff(P, DEFAULT_CATALOG, { answers: { ['wallHeight_' + wl.id]: { value: "9'" } } }), L2 = tt.trades.flatMap(t => t.lines.map(l => [t.id, l]));
-ok(L2.filter(([, l]) => l.status === 'needs-info' && /^Needs measuring/.test(l.why)).length >= 5 && !L2.some(([, l]) => l.status === 'measured' && /wall length|room perimeters|room wall area|outside wall/i.test(l.why)), '"Send to Estimate Builder": every wall line needs measuring', L2.filter(([, l]) => l.status === 'measured').map(([k, l]) => k + ' ' + l.desc));
+ok(L2.filter(([, l]) => l.status === 'needs-info' && /^Needs measuring/.test(l.why)).length >= 5 && !L2.some(([, l]) => l.status === 'measured'), '"Send to Estimate Builder": every wall line needs measuring', L2.filter(([, l]) => l.status === 'measured').map(([k, l]) => k + ' ' + l.desc));
 wl.wallsRead.ok = { at: 'now', by: 'PM' }; ok(!TK.computeTakeoff(P, DEFAULT_CATALOG).lines.some(l => l.measure), 'after a person fixed and measured the walls the amounts come back');
 { const P2 = projectFromSet(good.set, g, { jobId: 'J2' }).project; ok(!TK.computeTakeoff(P2, DEFAULT_CATALOG).lines.some(l => l.measure), 'a clear plan has every amount'); delete P2.levels[0].wallsRead; const t3 = TK.computeTakeoff(P2, DEFAULT_CATALOG); ok(t3.wallsUnchecked.length === 1 && !t3.lines.some(l => l.measure), 'a plan read before the check is marked, its numbers are not changed'); }
 
 console.log('5. a takeoff saved before the check');
 const old = JSON.parse(JSON.stringify(g)); delete old.wallsRead; Object.values(old.trades).forEach(t => { t.total = 100; t.materials.forEach(m => { m.unitPrice = 2; m.priceSource = 'Rate Book'; }); }); old.trades.drywall.approved = { by: 'x' }; old.trades.framing.approved = { by: 'x' };
 ok(C.wallsState(old) === 'old' && C.wallNote(old, 'drywall', it(old, 'drywall', /^Wall board/)[0]) === 'Made before December 24. Measure the walls before you use this.', 'its wall lines carry the words');
-ok(C.wallNote(old, 'framing', it(old, 'framing', /^Wall height/)[0]) === '' && C.wallNote(old, 'doors', it(old, 'doors', /total/)[0]) === '', 'the height and the doors do not');
+ok(C.wallNote(old, 'framing', it(old, 'framing', /^Wall height/)[0]) === '' && C.wallNote(old, 'roofing', { item: 'Roofing squares (surface ÷ 100, no waste)', qty: 40 }) === C.WALLS_OLD && C.wallNote(old, 'doors', it(old, 'doors', /total/)[0]) === '', 'the height and the doors do not');
 ok(C.wallsState(g) === 'ok' && C.wallsSafe(g) === g, 'a checked takeoff is left alone');
 { const e = C.estimate3d(old), p = C.prelimEstimate(old); ok(e.total == null && e.lines.length && e.lines.every(l => l.need === 'needs measuring'), 'the 3D estimate does not count it', e); ok(p.total == null && p.trades.some(t => t.lines.some(l => l.measure)), 'nor the first estimate on the lead'); }
 { const sv = C.supplierView(old, { trades: { drywall: {}, framing: {} } }); ok(sv.trades.length === 2 && sv.trades.every(t => !t.materials.length && !t.items.some(i => /wall board|(ex|in)terior wall/i.test(i.item))), 'a supplier never gets it', sv.trades); }

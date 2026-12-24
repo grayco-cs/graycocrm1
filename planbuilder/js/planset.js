@@ -625,7 +625,7 @@ async function build(S) {
       L.openings.forEach(o => { const q = o.type === 'window' ? qWin : qDoor; if (q && o.plan && o.plan.product) o.unverified = [...new Set([...(o.unverified || []), q.id])]; });
     });
     const top = P.levels[P.levels.length - 1];
-    const rf = autoRoof(P, top, { ...app.roofDefaults(), ...(P.type && /^commercial/.test(P.type) ? { style: 'flat' } : {}) }); void rf;
+    const rf = autoRoof(P, top, { ...app.roofDefaults(), ...(P.type && /^commercial/.test(P.type) ? { style: 'flat' } : {}) }); void rf; P.roofs.forEach(r => { r.fromWalls = true; });
     app.level = P.levels[0];
   }
   // ---- the layers

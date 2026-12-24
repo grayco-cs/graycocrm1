@@ -104,6 +104,8 @@ export function gableArea(sec) {
    says the walls are right (wallsRead.ok). A floor read before that check has no wallsRead: its amounts stay, marked. */
 export const MEASURE = 'needs measuring', WALLS_OLD = 'Made before December 24. Measure the walls before you use this.';
 export const wallsNotSure = L => !!(L && L.wallsRead && L.wallsRead.sure === false && !L.wallsRead.ok);
+/** the roofs of a plan read from a set lie over its top floor's walls → true when that floor's walls are not sure (a roof drawn by hand stays) */
+export const roofsFromWalls = P => { const L = (P.levels || [])[(P.levels || []).length - 1]; return !!L && wallsNotSure(L) && (P.roofs || []).some(r => r.fromWalls); };
 export const wallsUnchecked = L => !!(L && L.planSrc && !L.wallsRead && (L.walls || []).length);
 
 // opts.book: a price list ({ name, items: {CODE: {desc, unit, replace, remove, material}} }) to price from
@@ -129,9 +131,11 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const summary = { levels: [], floorArea: 0, outdoorArea: 0, extWallLF: 0, intWallLF: 0, roofSquares: 0, roofArea: 0, roofs: [], openings: 0 };
 
   const measure = new Map();   // patch WALLSTOP: product + group → the sheets whose walls a person has to measure
+  const stopped = [];
   const toMeasure = (level, id, group) => { const p = findProduct(catalog, id); if (!p) return; const k = id + '|' + group, m = measure.get(k) || { p, group, sheets: [] }; const sh = (level.wallsRead && level.wallsRead.sheet) || level.name; if (!m.sheets.includes(sh)) m.sheets.push(sh); measure.set(k, m); };
   project.levels.forEach(level => {
-    const stop = wallsNotSure(level), addW = stop ? (id, q, base, src, waste, group) => { if (id && q > 0) toMeasure(level, id, group || ''); } : add;   // patch WALLSTOP
+    const stop = wallsNotSure(level), addW = stop ? (id, q, base, src, waste, group) => { if (id && q > 0) toMeasure(level, id, group || ''); } : add;   // patch WALLSTOP: nothing from these walls, their outline or the gaps in them
+    if (stop) stopped.push(level.id);
     const lv = { id: level.id, name: level.name, floorArea: 0, rooms: [], extWallLF: 0, intWallLF: 0 };
     // Rooms: floor, wall finish, ceiling, baseboard, ceiling drywall
     level.rooms.forEach(r => {
@@ -139,7 +143,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
       lv.rooms.push({ id: r.id, name: r.name, outdoor: !!r.outdoor, phase: ph(r), ...st });
       const where = `${level.name}: ${r.name}`;
       if (ph(r) === 'existing') { if (!r.outdoor) { lv.floorArea += st.area; lv.existingArea = (lv.existingArea || 0) + st.area; } return; }
-      if (ph(r) === 'demo') { if (!r.outdoor) add('lb-demo', st.area, 'SF', where + ' (demolish)'); return; }
+      if (ph(r) === 'demo') { if (!r.outdoor) addW('lb-demo', st.area, 'SF', where + ' (demolish)'); return; }
       if (!r.outdoor) lv.newArea = (lv.newArea || 0) + st.area;
       if (r.outdoor) {   // yard, bed, patio, drive, deck: only the surface, no walls / ceiling / trim
         // a yard drawn around the house, a patio or a bed does not cover what sits inside it
@@ -168,19 +172,19 @@ export function computeTakeoff(project, catalog, opts = {}) {
         return;
       }
       lv.floorArea += st.area;
-      if (r.floorId) add(r.floorId, st.area, 'SF', where, s.floorWaste);
+      if (r.floorId) addW(r.floorId, st.area, 'SF', where, s.floorWaste);
       if (r.wallFinishId) addW(r.wallFinishId, st.wallArea, 'SF', where, s.wallWaste);
       const ceil = r.ceilingId || s.ceilingFinishId;
-      if (ceil) add(ceil, st.area, 'SF', where, s.wallWaste, r.ceilingId ? '' : 'ceilings');
+      if (ceil) addW(ceil, st.area, 'SF', where, s.wallWaste, r.ceilingId ? '' : 'ceilings');
       const base = r.baseboardId || s.baseboardId;
       if (r.baseboard !== false && base) addW(base, st.baseLF, 'LF', where, s.wallWaste);
-      if ((r.drywallId || s.drywallId) && !r.ceilingId) add(r.drywallId || s.drywallId, st.area, 'SF', where, s.wallWaste, 'ceilings');
+      if ((r.drywallId || s.drywallId) && !r.ceilingId) addW(r.drywallId || s.drywallId, st.area, 'SF', where, s.wallWaste, 'ceilings');
     });
     // Walls: drywall faces, exterior finish
     level.walls.forEach(w => {
       const L = wallLength(w), face = wallFaceArea(w, level);
       if (ph(w) === 'existing') { if (w.exterior) lv.extWallLF += L; else lv.intWallLF += L; return; }
-      if (ph(w) === 'demo') { add('lb-demo-wall', face, 'SF', `${level.name}: walls to demolish`); return; }
+      if (ph(w) === 'demo') { addW('lb-demo-wall', face, 'SF', `${level.name}: walls to demolish`); return; }
       if (w.exterior) {
         lv.extWallLF += L;
         addW(w.finishOut || s.exteriorFinishId, face, 'SF', `${level.name}: exterior walls`, s.wallWaste);
@@ -196,11 +200,11 @@ export function computeTakeoff(project, catalog, opts = {}) {
       if (ph(o) === 'existing') return;
       if (ph(o) === 'demo') { add('lb-demo-opening', 1, 'EA', `${level.name}: doors & windows to remove`); return; }
       summary.openings++;
-      if (o.productId) add(o.productId, 1, 'EA', `${level.name}: doors & windows`);
+      if (o.productId) addW(o.productId, 1, 'EA', `${level.name}: doors & windows`);
       // door casing: both faces of an inside door, the inside face of an outside one (not garage or storefront)
       if (s.casingId && o.type === 'door' && o.width < 7.5) {
         const w = level.walls.find(x => x.id === o.wallId), p = findProduct(catalog, o.productId);
-        if (w && !(p && (p.category === 'commercial' || /garage/i.test(p.name)))) add(s.casingId, (2 * (o.height || 6.67) + o.width) * (w.exterior ? 1 : 2), 'LF', `${level.name}: doors & windows`, s.wallWaste, 'casing');
+        if (w && !(p && (p.category === 'commercial' || /garage/i.test(p.name)))) addW(s.casingId, (2 * (o.height || 6.67) + o.width) * (w.exterior ? 1 : 2), 'LF', `${level.name}: doors & windows`, s.wallWaste, 'casing');
       }
     });
     level.items.forEach(it => {
@@ -224,7 +228,9 @@ export function computeTakeoff(project, catalog, opts = {}) {
 
   // Roofs
   const acc = s.roofAccessories || {};
+  const roofStop = roofsFromWalls(project) ? project.levels.find(wallsNotSure) : null, add0 = add;   // patch WALLSTOP: a roof laid over walls that are not sure
   project.roofs.forEach((sec, i) => {
+    const add = roofStop ? (id, q, base, src, waste, group) => { if (id && q > 0) toMeasure(roofStop, id, group || 'roof'); } : add0;
     const m = roofMeasure(sec);
     const name = `Roof ${i + 1} (${sec.style}${sec.style !== 'flat' ? ' ' + sec.pitch + '/12' : ''})`;
     summary.roofs.push({ id: sec.id, name, phase: ph(sec), ...m });
@@ -315,7 +321,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
     // patch PBEST: a Studio rate still at its starting value (not typed for the job, not linked) is a placeholder
     const typed = s.sysRates || {}, linked = new Set(crmRateKeys());
     const free = RATE_LIST.filter(([k]) => !(typed[k] != null && typed[k] !== '') && !linked.has(k));
-    const nsS = project.levels.filter(wallsNotSure).map(L => L.wallsRead.sheet || L.name), wallRate = /^(footing|woodExt|woodInt|metalExt|metalInt|header|sheathing|insulation|fcPanel|parapet)$/;   // patch WALLSTOP
+    const nsS = project.levels.filter(wallsNotSure).map(L => L.wallsRead.sheet || L.name), wallRate = /^(sitePrep|footing|vapor|rebar|slab|slabFinish|steel|joist|deck|woodExt|woodInt|metalExt|metalInt|header|truss|floorJoist|sheathing|insulation|hvacRes|hvacCom|elecRes|elecCom|sprinkler|fcPanel|parapet)$/;   // patch WALLSTOP
     structureEstimateLines(project, catalog).forEach(l => {
       if (nsS.length && wallRate.test(l.rateKey || '')) { out.push(Object.assign(l, { name: l.name + ': ' + MEASURE, qty: 0, raw: 0, material: 0, laborTotal: 0, total: 0, taxBase: 0, price: 0, needPrice: true, measure: true, source: 'The walls on ' + nsS.join(', ') + ' could not be read for sure' })); return; }
       const hit = free.find(([, , u, v]) => u === l.unit && Math.abs(v - l.price) < 1e-9);
