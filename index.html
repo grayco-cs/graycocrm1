@@ -51267,6 +51267,8 @@ function injectEditBtn(){
 
 // ── Invoices & Payments tab renderer ─────────────────────────────────────
 var DRAW_TYPES = ['Deductible','Draw 1','Draw 2','Draw 3','Draw 4','Deposit','Progress Payment','Retainage','Final Payment','Punch List Draw','Change Order Billing','Other'];
+function drawTypes(p){ var ins = false; try{ ins = !!(p && (window._gcIsInsuranceJob ? window._gcIsInsuranceJob(p) : p.isInsurance)); }catch(e){}   /* patch INVTYPE: "Deductible" first only on an insurance job */
+  return ins ? DRAW_TYPES : DRAW_TYPES.filter(function(t){ return t!=='Deductible' && t!=='Other'; }).concat(['Deductible','Other']); }
 
 async function renderInvPayTab(mount){
   var proj = null;
@@ -51326,7 +51328,7 @@ async function renderInvPayTab(mount){
       ) : ''),
       '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:10px;">',
         '<div><div style="font-size:10px;color:#888;margin-bottom:4px;">Type *</div>',
-          '<select id="gc-pi-type" class="gc-pi-inp" onchange="window.gcProjInvoices.onTypeChange()">'+DRAW_TYPES.map(function(t){return '<option>'+t+'</option>';}).join('')+'</select></div>',
+          '<select id="gc-pi-type" class="gc-pi-inp" onchange="window.gcProjInvoices.onTypeChange()">'+drawTypes(proj).map(function(t){return '<option>'+t+'</option>';}).join('')+'</select></div>',
         '<div><div style="font-size:10px;color:#888;margin-bottom:4px;">Amount *</div>',
           '<input id="gc-pi-amt" type="number" step="0.01" class="gc-pi-inp" placeholder="0.00"'+(remaining>0?' value="'+remaining.toFixed(2)+'"':'')+'></div>',
         '<div><div style="font-size:10px;color:#888;margin-bottom:4px;">Invoice Date *</div>',
