@@ -65,7 +65,7 @@ async function before(core, item){
   }
   const ctx = await ctxFor(core, po, all);
   const approver = (item.approvals || []).slice(-1)[0] || {};
-  const m = P.model(po, Object.assign({}, ctx, { approvedBy: s(approver.by || approver.name), approvedAt: new Date().toISOString() }), { copy: 'supplier', today: new Date().toISOString().slice(0, 10) });
+  const m = P.model(po, Object.assign({}, ctx, { approvedBy: s(approver.by || approver.name), approvedAt: new Date().toISOString() }), { copy: 'supplier', today: require('./memday.js').day() });
   let buf; try { buf = D.pdf(m); } catch (e) { return { ok: false, error: 'Could not make the PO PDF — not sent (' + s(e && e.message).slice(0, 80) + ').' }; }
   return { ok: true, poId: poId, no: no, buf: buf, model: m, att: { filename: P.filename(m), content: buf.toString('base64') },
     html: bodyEdited(item) ? null : P.emailHtml(m), subject: 'Purchase order ' + no + ' — ' + m.company.name };
