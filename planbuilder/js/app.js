@@ -453,9 +453,11 @@ const app = {
       const first = !this.view3d || !this.view3d.shown;
       const v3 = await this.load3D();
       if (v3) {
-        v3.shown = true; v3.visible = true; v3.hold(); try { v3.resize();   /* patch PBSIMPLE: one drawing for all of this */
+        v3.shown = true; v3.visible = true; let wait = null; v3.hold(); try {   /* patch PBSIMPLE: one drawing for all of this */
+        if (first && v !== 'studio') { wait = Object.assign(document.createElement('div'), { className: 'v3-wait', textContent: 'Getting the 3D ready…' }); wait.setAttribute('role', 'status'); $('#view-pane').append(wait); await new Promise(r => setTimeout(r, 30)); await v3.warm(); if (this.view !== v) return; }
+        v3.resize();
         if (v === 'studio') { if (v3.walk) { v3.toggleWalk(false); this.onWalk(false); } this.openStudio(); }
-        else { v3.rebuild(); if (first || !this._fitted3d) { v3.fit(); this._fitted3d = true; } this.renderLevelSelect(); } if (first && !v3.walk) { const n = Object.assign(document.createElement('div'), { className: 'v3-wait', textContent: 'Getting the 3D ready…' }); n.setAttribute('role', 'status'); $('#view-pane').append(n); try { await v3.ready(); } finally { n.remove(); } } } finally { v3.release(v3.visible); }
+        else { v3.rebuild(); if (first || !this._fitted3d) { v3.fit(); this._fitted3d = true; } this.renderLevelSelect(); } if (wait) await v3.ready(); } finally { if (wait) wait.remove(); v3.release(v3.visible); }
       }
     } else if (this.view3d) this.view3d.visible = false;
     if (v === 'estimate') this.renderEstimate();

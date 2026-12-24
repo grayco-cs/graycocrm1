@@ -50,7 +50,7 @@ export function installSend(app) {
     const take = names => { const cam = v.camera.position.clone(), tg = v.controls.target.clone(), had = !!app._fitted3d, off = pane.hidden, vis = v.visible; v.hold(); try { if (off) { pane.hidden = false; v.visible = true; v.resize(); } } finally { v.release(false); }
       try { L.push(...v.shots(names)); v.hold(); try { if (had) { v.camera.position.copy(cam); v.controls.target.copy(tg); v.controls.update(); } else v.fit(); } finally { v.release(!off); } } finally { if (off) { pane.hidden = true; v.visible = vis; } } };
     const yard = !v.realLook && !v.opts.studio && !v.opts.holo; v._presentShot = v._presentShot || yard;
-    try { v.hold(); try { v.rebuild(); await breath(); await v.ready(); } finally { v.release(false); }
+    try { v.hold(); try { await v.warm(); v.rebuild(); await breath(); await v.ready(); } finally { v.release(false); }
       for (const n of o) { if (P() !== me || v.walk || v._anim) break; take([n]); await breath(); } } finally { if (yard) { v._presentShot = false; if (v.visible) { v.hold(); try { v.rebuild(); } finally { v.release(); } } } } app.plan.resize();
     const seen = new Set(); for (const src of L) { const k = hash(src); if (seen.has(k)) continue; seen.add(k); out.push({ src: await jpeg(src), cap: '' }); } return out;
   };

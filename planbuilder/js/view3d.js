@@ -186,8 +186,19 @@ export class View3D {
   }
   /* patch PBSIMPLE: several changes, one picture. Opening the 3D drew the whole house 8 times one after another */
   hold() { this._hold = (this._hold || 0) + 1; }
+  /* The first 3D of a plan makes hundreds of shapes and pictures (cabinet fronts, tile, stone). They are kept and shared, so make them
+     here one at a time with the page free in between; putting the house together after that takes a moment. */
+  async _slices(jobs, ms = 40) { let t = performance.now(); for (const j of jobs) { try { j(); } catch (e) { /* the build itself says so */ } if (performance.now() - t > ms) { await new Promise(r => setTimeout(r, 0)); t = performance.now(); } } }
+  async warm() {
+    const P = this.app.project; if (!P || this.opts.holo || this.opts.studio) return; const s = P.settings || {}, g = new THREE.Group(), seen = new Set(), jobs = [];
+    const mat = (id, span, o) => { const k = id + '|' + (o && o.side || 0); if (id && !seen.has(k)) { seen.add(k); jobs.push(() => this.productMat(id, '#cccccc', span, o)); } };
+    mat(s.exteriorFinishId, 4); (P.roofs || []).forEach(r => mat(r.materialId, 3, { side: THREE.DoubleSide })); if ((P.roofs || []).length) mat(s.exteriorFinishId, 4, { side: THREE.DoubleSide });
+    P.levels.forEach(L => { L.rooms.forEach(r => mat(r.floorId, 2)); L.walls.forEach(w => mat(w.finishOut, 4)); L.items.forEach(it => jobs.push(() => this.buildItem(it, g, L))); });
+    await this._slices(jobs); this._odL = this._odG = null;   /* the lamps are counted again by the real build */
+  }
   /* the first time, the graphics card has to prepare every material. Let it do that beside the page, not with the page standing still */
-  async ready(ms = 20000) { if (!this.renderer.compileAsync) return; this.scene.updateMatrixWorld(true); const all = this.scene.children, done = (() => { this.scene.children = all.filter(o => o.visible); try { return this.renderer.compileAsync(this.scene, this.camera); } finally { this.scene.children = all; } })();   /* only what is in the view, not the grass or the grids kept for later */
+  async ready(ms = 20000) { const tx = new Set(); this.root.traverse(o => { if (o.isMesh && o.visible) [].concat(o.material).forEach(m => { if (m && m.map && m.map.image) tx.add(m.map); }); }); if (this.renderer.initTexture) await this._slices([...tx].map(t => () => this.renderer.initTexture(t)));
+    if (!this.renderer.compileAsync) return; this.scene.updateMatrixWorld(true); const all = this.scene.children, done = (() => { this.scene.children = all.filter(o => o.visible); try { return this.renderer.compileAsync(this.scene, this.camera); } finally { this.scene.children = all; } })();   /* only what is in the view, not the grass or the grids kept for later */
     try { await Promise.race([done, new Promise(r => setTimeout(r, ms))]); } catch (e) { /* then the first drawing does it */ } }
   release(draw = true) { this._hold = Math.max(0, (this._hold || 0) - 1); if (this._hold || !this._held) return; this._held = false; if (draw) this.render(); }
   render(cameraOnly) {
