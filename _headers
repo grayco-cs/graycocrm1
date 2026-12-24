@@ -1,7 +1,7 @@
+# patch CACHEFIX (12/24): no "Pragma: no-cache" and no "Expires: 0" here. Netlify adds the /* lines to every path, and Chrome reads that Pragma as "never keep":
+# the /gcb and /pascal3d/assets files (named by content hash, meant to stay a year) came down again, about 10 MB, at every opening of the CRM.
 /*
   Cache-Control: no-cache, must-revalidate
-  Pragma: no-cache
-  Expires: 0
   X-Frame-Options: SAMEORIGIN
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
