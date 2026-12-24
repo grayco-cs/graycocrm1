@@ -1,0 +1,101 @@
+/* ============================================================================
+   GrayCo — four accounting answers (patch ACCTANS, owner 12/24)   /acctans-core.js
+   The rules only (pure: no screen, no network). The page (window.GCAcctAns) and the server (_lib/invhold.js, srvjobs.js) read the same file.
+
+   hold    a customer invoice still waiting for "Approve & send" is not shown to the customer, not counted in what they owe and cannot be
+           paid — through February 1, 2027 (owner: "until Feb 1, yes"). From February 2 (Memphis time) it is as before, by itself.
+           Never held: one that was sent, that has money on it, that the customer already saw, or an old / history record.
+   refund  a customer paid more than was billed on a job → what is due back and why. "Keep as credit" stays until the amount grows.
+   payinv  a customer payment no invoice has → its own invoice, already paid by that payment. One fixed id per payment, so doing it twice
+           (two computers, the server and a person) is still one invoice.
+   ========================================================================== */
+(function(root, make){ var C = make(typeof module !== 'undefined' && module.exports ? function(){ return require('./onesource-core.js'); } : function(){ return root.GCOneSrc; }); if (typeof module !== 'undefined' && module.exports) module.exports = C; else root.GCAcctAns = C; })(typeof window !== 'undefined' ? window : this, function(OS){
+'use strict';
+var HOLD_THROUGH = '2027-02-01';   /* the last day (Memphis) a waiting invoice stays hidden */
+var MADE_MS = 24 * 3600e3;          /* a new invoice before the CRM has made its approval card */
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function r2(n){ return Math.round((+n || 0) * 100) / 100; }
+function num(v){ var n = parseFloat(s(v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+function usd(n){ n = r2(n); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function dayOf(ms){ return new Date(ms == null ? Date.now() : ms).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); }
+function I(){ return OS().inv; }
+function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId)); }
+
+/* ── hold ── */
+function holdOn(now){ return dayOf(now) <= HOLD_THROUGH; }
+/* it went out, a person approved it, or money came in on it */
+function issued(r){
+  if (s(r.sentAt) || s(r.emailedAt) || s(r.firstSentDate) || s(r.sentHow) || s(r._approvedAt) || r.approved === true || r._sentNow === true || (r.apprNoSend && typeof r.apprNoSend === 'object')) return true;
+  return arr(r.payments).length > 0 || (Array.isArray(r.onlinePays) && r.onlinePays.length > 0) || I().paid(r) || I().got(r) > 0;
+}
+function historyRec(r){ return r.importedHistory === true || r.noSend === true || r.historyOnly === true || r.recordOnly === true || !!s(r.fromPayment) || /quickbooks|^qb/i.test(s(r.source)) || !!r.qbId || !!r.qbKey || (s(r.source) === 'pay-app' && !!s(r.payAppId)); }
+/* could it be held at all? (looks at the invoice only — the lists are read just for these) */
+function candidate(r, now){ return holdOn(now) && !!r && !!s(r.id) && I().isCustomer(r) && !issued(r) && !historyRec(r) && I().balance(r) > 0; }
+var GONE = /^(sent|recorded|approved|scheduled|sending|failed)$/;
+/* '' = shown; else why it is not. c: { now, cards: the approvals list, seen: ids the customer already saw, wanted(r): the CRM makes an approval card for it } */
+function why(r, c){
+  c = c || {}; var now = c.now != null ? c.now : Date.now(), id = s(r && r.id);
+  if (!candidate(r, now)) return '';
+  if ((c.seen || []).some(function(x){ return s(x) === id; })) return '';
+  var mine = arr(c.cards).filter(function(x){ return s((x.meta || {}).invoiceId) === id || s(x.id) === 'appr_inv_' + id; });
+  if (mine.some(function(x){ return GONE.test(low(x.status)); })) return '';
+  if (/pending|ready_for_review/.test(low(r.status))) return 'waiting for approval';
+  var ask = mine.filter(function(x){ return /^(invoice|final_invoice)$/.test(s(x.kind)) || s(x.id) === 'appr_inv_' + id; });
+  if (ask.some(function(x){ return low(x.status) === 'waiting'; })) return 'waiting for approval';
+  if (ask.some(function(x){ return low(x.status) === 'rejected'; })) return 'not approved';
+  var made = [r.createdAt, r.created].map(s).filter(function(x){ return /T\d/.test(x); }).map(Date.parse).filter(isFinite)[0];
+  if (!ask.length && made && now - made < MADE_MS && now >= made - 6e5 && (!c.wanted || c.wanted(r))) return 'waiting for approval';
+  return '';
+}
+var HOLD_SAY = 'Not shown to the customer until approved';
+
+/* ── refund due ── */
+function name(p){ return s(p && p.name) || 'the job'; }
+function refundOf(p, invs){
+  var L = arr(invs).filter(function(r){ return I().ofJob(r, p) && I().isCustomer(r); }), billed = 0, got = 0, over = [];
+  L.forEach(function(r){ var a = I().amount(r), g = I().got(r); billed += a; got += g; if (g - a > 0.005 && a > 0) over.push({ id: s(r.id), number: I().number(r), by: r2(g - a), got: r2(g) }); });
+  var amount = r2(got - billed); if (!(amount > 0.005) || !(got > 0)) return null;
+  var bits = over.map(function(x){ return 'invoice ' + x.number + ' was paid ' + usd(x.by) + ' too much'; });
+  return { pid: s(p.id), job: name(p), amount: amount, billed: r2(billed), paid: r2(got), over: over,
+    why: 'The customer paid ' + usd(got) + ' and ' + usd(billed) + ' was billed' + (bits.length ? ' — ' + bits.slice(0, 3).join(', ') : '') + '.' };
+}
+function kept(p, amount){ var k = p && p.refundKeep; return !!(k && typeof k === 'object' && !k.undone && r2(amount) <= r2(k.amount) + 0.005); }
+function refundsDue(projects, invs){
+  var by = {}; arr(invs).forEach(function(r){ var k = pidOf(r); (by[k] = by[k] || []).push(r); });
+  return arr(projects).map(function(p){ if (!s(p.id) || p.deleted === true || p.archived || p.importedHistory === true || p.historyOnly === true) return null; var o = refundOf(p, (by[s(p.id)] || []).concat(by[''] || [])); return o && !kept(p, o.amount) ? o : null; }).filter(Boolean);
+}
+/* which invoices the money comes off: the overpaid ones first, then the ones with the most received */
+function splitRefund(p, invs, amount){
+  var left = r2(amount), out = [], L = arr(invs).filter(function(r){ return I().ofJob(r, p) && I().isCustomer(r) && I().got(r) > 0; }).map(function(r){ var g = I().got(r); return { id: s(r.id), got: r2(g), over: Math.max(0, r2(g - I().amount(r))) }; });
+  function take(k){ L.slice().sort(function(a, b){ return b[k] - a[k]; }).forEach(function(x){ var t = r2(Math.min(left, x[k])); if (t > 0.004) { out.push({ id: x.id, amount: t }); left = r2(left - t); x.got = r2(x.got - t); x.over = r2(Math.max(0, x.over - t)); } }); }
+  take('over'); if (left > 0.004) take('got');
+  var m = {}; out.forEach(function(x){ m[x.id] = r2((m[x.id] || 0) + x.amount); });
+  return { left: left, parts: Object.keys(m).map(function(k){ return { id: k, amount: m[k] }; }) };
+}
+
+/* ── a payment → its own invoice ── */
+function payAmt(x){ return r2(num(x && x.amount != null && x.amount !== '' ? x.amount : x && x.amt)); }
+/* a payment kept without an id (the old payment list on the job) gets a fixed one from what it says; n = 1, 2 … for exact copies */
+function payId(x, pid, n){ var id = s(x && x.id); if (id) return id; return 'JP-' + OS()._u.h32([pid, s(x.date || x.at).slice(0, 10), payAmt(x).toFixed(2), s(x.method), s(x.note || x.memo), n || 1].join('|')); }
+function invId(pay){ var id = s(pay), c = id.replace(/[^A-Za-z0-9_-]/g, ''); return 'INV-PAY-' + (c === id && c.length <= 60 ? c : c.slice(0, 40) + '-' + OS()._u.h32(id)); }
+function make(x, p, o){
+  o = o || {}; var at = o.at || new Date().toISOString(), id = payId(x, s(p.id), o.n), amt = payAmt(x), day = s(x.date || x.paidDate || x.at).slice(0, 10) || dayOf(Date.parse(at)); if (!(amt > 0) || !s(p && p.id)) return null;
+  var how = [s(x.method || x.payMethod), s(x.checkNo || x.check) ? '#' + s(x.checkNo || x.check) : ''].filter(Boolean).join(' '), cl = s(p.client || p.customer || p.clientName), po = s(p.autoPO || p.po);
+  var row = { id: id, paymentId: id, type: 'Payment', amount: amt, date: day, at: at, by: s(o.by) || 'CRM' };
+  if (s(x.method || x.payMethod)) row.method = s(x.method || x.payMethod); if (s(x.checkNo || x.check)) row.checkNo = s(x.checkNo || x.check); if (s(x.note || x.memo)) row.note = s(x.note || x.memo).slice(0, 200); if (s(x.payer)) row.payer = s(x.payer);
+  return { id: invId(id), pid: s(p.id), type: 'client', drawType: 'Payment received', client: cl, customer: cl, po: po, autoPO: po, project: s(p.name), desc: 'Payment received ' + day + (how ? ' (' + how + ')' : ''), amt: amt,
+    date: day, due: day, dueDate: day, status: 'paid', paid: true, paidDate: day, lastPaidDate: day, amountPaid: amt, partialPaid: 0, openBalance: 0, payments: [row], paymentId: id, fromPayment: id,
+    createdBy: 'CRM (a payment with no invoice)', created: dayOf(Date.parse(at)), createdAt: at, updatedAt: at, companyId: s(p.companyId) || undefined };
+}
+/* the payments on a job that no customer invoice has, each with its fixed id: rows = the payments kept on the job + the CRM's payment list for it */
+function loose(p, invs, rows){
+  var pid = s(p.id), n = {}, L = arr(rows).filter(function(x){ return x.deleted !== true && !x.void && payAmt(x) > 0; }).map(function(x){ if (s(x.id)) return x; var k = [s(x.date || x.at).slice(0, 10), payAmt(x), s(x.method), s(x.note || x.memo)].join('|'); n[k] = (n[k] || 0) + 1; return Object.assign({}, x, { id: payId(x, pid, n[k]) }); });
+  var mine = arr(invs).filter(function(r){ return I().ofJob(r, p) && !I().isSubBill(r); });
+  var have = {}; mine.forEach(function(r){ if (s(r.fromPayment)) have[s(r.fromPayment)] = 1; arr(r.payments).concat(arr(r.voidedPayments)).forEach(function(x){ if (s(x.id)) have[s(x.id)] = 1; }); });
+  return I().jobReceipts(mine.filter(function(r){ return I().isCustomer(r); }), L.filter(function(x){ return !have[s(x.id)]; })).filter(function(x){ return !x.invId && x.amount > 0 && x.row; }).map(function(x){ return x.row; });
+}
+return { hold: { THROUGH: HOLD_THROUGH, on: holdOn, issued: issued, candidate: candidate, why: why, SAY: HOLD_SAY }, refund: { of: refundOf, due: refundsDue, kept: kept, split: splitRefund },
+  payinv: { id: invId, payId: payId, make: make, loose: loose, amount: payAmt }, day: dayOf, usd: usd };
+});

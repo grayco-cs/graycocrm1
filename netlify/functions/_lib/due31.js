@@ -51,6 +51,7 @@ async function run(opts){
     if (w && w.ok) rep.closed = done.length; }
   for (const r of invs) {
     const o = open(C, data, r, today); if (!o) continue;
+    if (await require('./invhold.js').held(data, r, now)) { rep.notApproved = (rep.notApproved || 0) + 1; continue; }   /* patch ACCTANS */
     const id = PRE + s(r.id), card = cards[id], number = C.invNumber(r), client = s(o.p.client || o.p.customer || o.p.clientName);
     if (card) {   /* it went: later that day, no answer → call */
       const at = Date.parse(s(card.sentAt));
