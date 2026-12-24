@@ -102,6 +102,7 @@ const app = {
   // from the job) is filled in place, so the job keeps one plan. Without this the import made an untied plan, its
   // estimate never reached the job, and reopening the job showed the empty plan.
   carryTie(p) {
+    if (this.jobSoon && p) this.tieLate = p.id;   /* patch PLANLATE: the job is still being looked up (ebsync.js); this new plan gets it when it is known */
     const C = this.project, J = C && C.crmJob;
     if (!J || !J.pid || !p) return p;
     p.crmJob = { ...J };
