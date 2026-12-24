@@ -151,6 +151,10 @@ async function notify(text, opt){
 
 /* patch QUIETCRM: GET ?digest=1 — no sign-in, read-only, counts only (30 an hour per connection, cached 5 minutes): per device a short code,
    role, kind of device, page build, how many changes wait, for which reasons, since when; and last night's list check. No names, no records. */
+/* patch LISTCHECK: this answer is open to anybody, so how many records a list has is never in it, only a step; and a list is named only when it is a plain CRM list
+   (some keys carry a person's name). The exact counts stay in gc_ls_state and in the signed-in inbox (?op=inbox). */
+function byStep(n){ n = Math.floor(+n); return !(n > 0) ? '0' : n <= 5 ? '1–5' : n <= 50 ? '6–50' : 'more than 50'; }
+const plainList = k => C.LIST_LABEL && Object.prototype.hasOwnProperty.call(C.LIST_LABEL, k) ? k : 'another list';
 const DIG = new Map(); let DCACHE = null;
 async function digest(event, headers, now){
   const h = event.headers || {}, ip = s(h['x-nf-client-connection-ip'] || s(h['x-forwarded-for']).split(',')[0] || 'unknown').trim().slice(0, 64), k = hash('lsd|' + ip).slice(0, 16);
@@ -163,7 +167,7 @@ async function digest(event, headers, now){
     const devices = (await kvList(PRE_DEV, new Date(now - 14 * DAY).toISOString())).map(x => x.value).filter(x => x && x.status && x.status.n > 0).map(x => {
       const c = C.cleanStatus(x.status) || {}, r = {}; Object.keys(obj(c.reasons)).forEach(w => { r[w] = { n: +c.reasons[w].n || 0, since: s(c.reasons[w].since) }; });
       return { d: hash('lsd|' + s(x.dk)).slice(0, 8), role: s(c.role), kind: s(c.kind), build: s(x.build), n: +c.n || 0, reasons: r, since: s(x.since), at: s(x.at) }; });
-    DCACHE = { at: now, body: { ok: true, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: s(f.key), cloud: +f.cloud || 0, devices: +f.devices || 0, have: +f.have || 0 })), checkedAt: s(st.checkedAt) } };
+    DCACHE = { at: now, body: { ok: true, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), checkedAt: s(st.checkedAt) } };
   }
   return J(Object.assign({}, plain, { 'Cache-Control': 'public, max-age=300' }), 200, DCACHE.body);
 }
