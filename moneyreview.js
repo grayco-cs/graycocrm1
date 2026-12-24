@@ -112,7 +112,7 @@ function approvedInv(iv){
 }
 function bankFile(run, invs){
   var byId = {}; arr(invs).forEach(function(iv){ if (s(iv.id)) byId[s(iv.id)] = iv; });
-  var subs = {}, order = [], left = [];
+  var subs = {}, order = [], left = [], paid = {};
   arr(run && run.lines).forEach(function(l){
     var iv = byId[s(l.id)];
     if (!iv || !approvedInv(iv) || isPaid(iv)) { left.push({ sub: s(l.sub), amt: r2(l.amt), why: !iv ? 'bill not found' : isPaid(iv) ? 'already paid' : 'not approved yet' }); return; }
@@ -121,6 +121,7 @@ function bankFile(run, invs){
     if (!(net > 0)) { left.push({ sub: s(l.sub), amt: gross, why: 'nothing owed now (retainage)' }); return; }
     var key = low(l.sub) || s(iv.subId);   /* one payee per sub name (the bank's payee); the CRM sub id from any of its bills */
     if (!subs[key]) { subs[key] = { payee: s(l.sub), id: s(iv.subId), amount: 0, invs: [], ret: 0 }; order.push(key); }
+    paid[s(iv.id)] = net;   /* patch BILLONCE: what the file pays on each bill */
     var r = subs[key]; if (!r.id && s(iv.subId)) r.id = s(iv.subId); r.amount = r2(r.amount + net); r.ret = r2(r.ret + ret); r.invs.push(s(iv.invNum || l.invNum) || s(iv.id).slice(-6));
   });
   var rows = [['Payee name', 'Payee ID', 'Amount', 'Payment date', 'Memo', 'Reference']];
@@ -129,7 +130,7 @@ function bankFile(run, invs){
     var r = subs[k]; total = r2(total + r.amount);
     rows.push([r.payee, r.id, r.amount.toFixed(2), s(run.date), ('GrayCo inv ' + r.invs.join(', ') + (r.ret ? ' (retainage ' + r.ret.toFixed(2) + ' held)' : '')).slice(0, 80), 'GC' + s(run.date).replace(/-/g, '') + '-' + (i + 1)]);
   });
-  return { csv: rows.map(function(l){ return l.map(csvCell).join(','); }).join('\r\n') + '\r\n', payees: order.length, total: total, left: left };
+  return { csv: rows.map(function(l){ return l.map(csvCell).join(','); }).join('\r\n') + '\r\n', payees: order.length, total: total, left: left, paid: paid };
 }
 var core = { retainageOf: retainageOf, cardIdsOf: cardIdsOf, approvedCard: approvedCard, invIdFor: invIdFor, planFor: planFor, plans: plans, bankFile: bankFile, csvCell: csvCell };
 if (typeof module !== 'undefined' && module.exports) { module.exports = core; }

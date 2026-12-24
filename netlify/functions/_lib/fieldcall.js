@@ -65,4 +65,4 @@ function twiml(to, fromEnv){
   return '<Say voice="Polly.Joanna">GrayCo. Connecting you to the customer now.</Say><Dial callerId="+1' + xmlEsc(f) + '" timeout="30" answerOnBridge="true"><Number>+1' + xmlEsc(t) + '</Number></Dial>';
 }
 
-module.exports = { ready, status, start, twiml, canCall, custPhone, userPhone, phone10, tidy };
+module.exports = { ready, status, start, twiml, onJob, canCall, custPhone, userPhone, phone10, tidy };

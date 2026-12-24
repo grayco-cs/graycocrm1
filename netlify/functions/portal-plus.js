@@ -343,14 +343,21 @@ function tab(){ return TAB || (TAB = require('./_lib/maint-tab.js').make({ core:
   readFile: async function(ref){ const m = /^sb:crm-files\/(.+)$/.exec(s(ref)); if (!m) return null; const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + m[1], { headers: H() }); return r.ok ? Buffer.from(await r.arrayBuffer()) : null; } })); }
 
 /* ── staff ── */
-async function staff(event){ return require('./bid-inbox.js')._test.staffAuth(event); }
+/* patch MAINTMONEY: turned off in gc_staff = 401 (somebody who is not on the list at all: 403, as before); the sign-in row goes along so _lib/maint-tab.js can tell the role */
+async function staff(event){
+  const who = await require('./bid-inbox.js')._test.staffAuth(event);
+  if (who.ok ? (who.admin || who.office) : who.code !== 403) return who;
+  if (who.ok) { who.row = await require('./_lib/office-access.js').staffRow(who.email); return who; }
+  return who.off ? { ok: false, code: 401, error: 'This sign-in is turned off. Ask the office.' } : who;
+}
 async function staffAct(body, who){
   const act = s(body.action);
-  if (TAB_ACTIONS.indexOf(act) >= 0) { const T = await tab().act(body, who); if (T) return T; }
-  const A = await readAll();
-  if (act === 'list') return { status: 200, out: { ok: true, contracts: A.list, settings: A.settings, heard: A.heard, heardOpts: M.HEARD_OPTS } };
+  const A = await readAll(), Z = await tab().scope(who, A);   /* patch MAINTMONEY: who sees what */
+  if (TAB_ACTIONS.indexOf(act) >= 0) { const T = await tab().act(body, who, Z, A); if (T) return T; }
+  const stop = tab().gate(body, Z, A); if (stop) return stop;
+  if (act === 'list') return { status: 200, out: { ok: true, see: Z.level === 'all' ? undefined : Z.level === 'pm' ? 'own' : 'work', contracts: Z.list(A.list), settings: Z.settings(A.settings), heard: Z.level === 'all' ? A.heard : Z.level === 'pm' ? A.heard.filter(function(x){ return Z.own(x.pid); }) : [], heardOpts: M.HEARD_OPTS } };
   if (act === 'plans') {
-    if (!body.set) return { status: 200, out: { ok: true, settings: A.settings } };
+    if (!body.set) return { status: 200, out: { ok: true, settings: Z.settings(A.settings) } };
     if (!(who.admin || who.office)) return { status: 403, out: { ok: false, error: 'Only an admin or the office changes the maintenance plans.' } };   /* patch OFFICEFULL */
     const v = body.set; if (!v || !Array.isArray(v.plans) || !v.plans.length || v.plans.length > 30) return { status: 400, out: { ok: false, error: 'Add at least one plan.' } };
     const clean = M.settingsOf(Object.assign({}, A.settings, v, { catalog: M.CATALOG_V, known: A.settings.known }));   /* patch MAINTPLUS: tiers, kits, price list, templates kept unless sent */   /* patch MAINTPLANS: what they saved is the list */
@@ -362,6 +369,7 @@ async function staffAct(body, who){
     const items = act === 'quote' ? [{ planId: body.planId, contractId: body.contractId, price: body.price }] : (Array.isArray(body.items) ? body.items.slice(0, 30) : []);
     const tierQ = M.TIERS[s(body.tier).toLowerCase()] ? s(body.tier).toLowerCase() : 'bronze', portfolioId = s(body.portfolioId).slice(0, 60);   /* patch MAINTPLUS: the plan builder */
     if (!items.length) return { status: 400, out: { ok: false, error: 'Pick at least one plan.' } };
+    if (portfolioId && !(await tab().portfolioOk(portfolioId, Z))) return { status: 403, out: { ok: false, error: tab().NOT_YOURS } };   /* patch MAINTMONEY */
     for (const it of items) { const pr = money(it && it.price); if (!(pr > 0) || pr > 100000) return { status: 400, out: { ok: false, error: 'Enter the yearly price for this home' + (items.length > 1 ? ' for every plan you picked.' : '.') } }; }
     const c1 = items[0].contractId ? A.list.find(function(c){ return s(c.id) === s(items[0].contractId); }) : null;
     const pid = s(c1 ? c1.pid : body.pid), p = findProject(A.data, pid);
@@ -430,7 +438,7 @@ async function staffAct(body, who){
         attachments: [{ name: done.length > 1 ? 'The plans and their prices (in the customer portal)' : 'The plan and its price (in the customer portal)', kind: 'portal' }].concat(agRef ? [{ kind: 'file', ref: agRef, name: 'Maintenance Agreement (DRAFT).pdf' }] : []),
         meta: { kits: kits, tier: tierQ, portfolioId: portfolioId, contractId: done[0].id, contractIds: done.map(function(c){ return c.id; }), plans: done.map(function(c){ return { id: c.id, planName: c.planName, price: money(c.price), freq: c.freq }; }), price: total, by: who.email } });
     } else { try { await core().officeTodo('maint_quote_' + done.map(function(c){ return c.id; }).join('_').slice(0, 120), '🛠 Tell ' + (custName(p) || 'the customer') + ' their maintenance plan price' + (done.length > 1 ? 's' : '') + ' — ' + job, 'No customer e-mail on file. The quote (' + done.map(function(c){ return s(c.planName) + ' ' + usd(c.price) + ' / year'; }).join(', ') + ') is in their portal (Home → Maintenance plans): call or text them the portal link.'); } catch (e) {} }
-    return { status: 200, out: { ok: true, contract: done[0], contracts: done, queued: !!queued } };
+    return { status: 200, out: { ok: true, contract: Z.contract(done[0]), contracts: done.map(Z.contract), queued: !!queued } };
   }
   if (act === 'update') {
     const c0 = A.list.find(function(c){ return s(c.id) === s(body.contractId); }); if (!c0) return { status: 404, out: { ok: false, error: 'No such plan.' } };
@@ -441,7 +449,7 @@ async function staffAct(body, who){
       if (body.cancel) { c.status = 'cancelled'; c.cancelledAt = nowIso(); c.history = arr(c.history).concat([{ at: nowIso(), by: by, what: 'Cancelled' + (body.note ? ': ' + clip(body.note, 200) : '') }]); }
     });
     if (r.result === 'bad date') return { status: 400, out: { ok: false, error: 'The date must be YYYY-MM-DD.' } };
-    return r.ok && r.result === 'ok' ? { status: 200, out: { ok: true, contract: r.c } } : { status: 503, out: { ok: false, error: 'Could not save — try again.' } };
+    return r.ok && r.result === 'ok' ? { status: 200, out: { ok: true, contract: Z.contract(r.c) } } : { status: 503, out: { ok: false, error: 'Could not save — try again.' } };
   }
   return { status: 400, out: { ok: false, error: 'Bad request' } };
 }

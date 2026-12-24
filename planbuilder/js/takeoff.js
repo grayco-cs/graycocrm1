@@ -113,6 +113,8 @@ export const roofsFromWalls = P => { const L = (P.levels || [])[(P.levels || [])
    are shown, marked, and go to no estimate, bid scope or customer by themselves. A floor drawn by hand is a person's own. */
 export const NOT_PROVEN = 'Not proven: measure before you use this';
 export const floorRead = L => !!(L && L.planSrc && (L.walls || []).length && !(L.wallsRead && L.wallsRead.ok));
+/* patch TICKKEEP: "walls checked" says nothing about the doors and windows the computer read: they wait for their own check (wallsRead.ok.opens) */
+export const opensRead = L => !!(L && L.planSrc && (L.openings || []).some(o => o.phase !== 'demo') && !floorRead(L) && !(L.wallsRead && L.wallsRead.ok && L.wallsRead.ok.opens));
 export const waits = l => !!(l && (l.measure || l.held));
 /* patch PBSIMPLE: a floor nobody has checked against its sheet: no size and no area of it goes to anybody outside (page, PDF, picture) */
 export const noSizesOut = L => floorRead(L) || wallsNotSure(L);
@@ -156,7 +158,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const summary = { levels: [], floorArea: 0, outdoorArea: 0, extWallLF: 0, intWallLF: 0, roofSquares: 0, roofArea: 0, roofs: [], openings: 0 };
 
   const measure = new Map();   // patch WALLSTOP: product + group → the sheets whose walls a person has to measure
-  const stopped = [], noFloor = [];
+  const stopped = [], noFloor = [], opKeys = new Set();
   const toMeasure = (level, id, group) => { const p = findProduct(catalog, id); if (!p) return; const k = id + '|' + group, m = measure.get(k) || { p, group, sheets: [] }; const sh = (level.wallsRead && level.wallsRead.sheet) || level.name; if (!m.sheets.includes(sh)) m.sheets.push(sh); measure.set(k, m); };
   project.levels.forEach(level => {
     const stop = wallsNotSure(level), addW = stop ? (id, q, base, src, waste, group) => { if (id && q > 0) toMeasure(level, id, group || ''); } : add;   // patch WALLSTOP: nothing from these walls, their outline or the gaps in them
@@ -223,15 +225,16 @@ export function computeTakeoff(project, catalog, opts = {}) {
         if (s.framingId && !s.includeStructure) addW(s.framingId, face, 'SF', `${level.name}: walls`, 0, 'framing');
       }
     });
+    const opW = opensRead(level), addO = (id, q, base, src, waste, group) => { if (opW) opKeys.add(id + '|' + (group || '')); addW(id, q, base, src, waste, group); };   // patch TICKKEEP
     level.openings.forEach(o => {
       if (ph(o) === 'existing') return;
       if (ph(o) === 'demo') { add('lb-demo-opening', 1, 'EA', `${level.name}: doors & windows to remove`); return; }
       summary.openings++;
-      if (o.productId) addW(o.productId, 1, 'EA', `${level.name}: doors & windows`);
+      if (o.productId) addO(o.productId, 1, 'EA', `${level.name}: doors & windows`);
       // door casing: both faces of an inside door, the inside face of an outside one (not garage or storefront)
       if (s.casingId && o.type === 'door' && o.width < 7.5) {
         const w = level.walls.find(x => x.id === o.wallId), p = findProduct(catalog, o.productId);
-        if (w && !(p && (p.category === 'commercial' || /garage/i.test(p.name)))) addW(s.casingId, (2 * (o.height || 6.67) + o.width) * (w.exterior ? 1 : 2), 'LF', `${level.name}: doors & windows`, s.wallWaste, 'casing');
+        if (w && !(p && (p.category === 'commercial' || /garage/i.test(p.name)))) addO(s.casingId, (2 * (o.height || 6.67) + o.width) * (w.exterior ? 1 : 2), 'LF', `${level.name}: doors & windows`, s.wallWaste, 'casing');
       }
     });
     level.items.forEach(it => {
@@ -373,6 +376,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   });
   if (needs.length) warnings.push(`⚑ Labor price needed: ${needs.length} item${needs.length > 1 ? 's' : ''} on this estimate ha${needs.length > 1 ? 've' : 's'} no ${needs.some(n => n.price) ? 'price or labor' : 'labor'} entered yet (${needs.map(n => n.name).join('; ')}). Enter them in 📦 Catalog.`);
   const heldF = project.levels.filter(floorRead); if (heldF.length) out.forEach(l => { if (!l.extraId && !l.measure && l.qty > 0) l.held = true; });   // patch WALLSTOP2
+  const openF = project.levels.filter(opensRead); if (openF.length) out.forEach(l => { if (!l.extraId && !l.measure && l.qty > 0 && (l.rateKey === 'header' || opKeys.has(String(l.key || '').split('|').slice(0, 2).join('|')))) l.held = true; });   // patch TICKKEEP
   const material = out.reduce((t, l) => t + l.material, 0);
   const labor = out.reduce((t, l) => t + l.laborTotal, 0);
   const tax = out.reduce((t, l) => t + (l.taxBase || 0), 0) * (s.taxRate || 0) / 100;
@@ -386,7 +390,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   out.forEach(l => { const k = gkey(l); let g = groups.find(x => x.key === k); if (!g) { g = { key: k, category: l.category, name: byRoom ? k : categoryName(l.category), lines: [], total: 0 }; groups.push(g); } g.lines.push(l); g.total += l.total; });
   if (byRoom) groups.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   if (noFloor.length) warnings.push(`Needs info: the floor of ${[...new Set(noFloor)].join(', ')}. Nobody picked it, so it is not counted. Tap the room and pick its floor.`);   // patch NOFLOOR
-  return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom, noPlaceholders: noPh, held: heldF.map(L => ({ id: L.id, name: L.name, sheet: (L.planSrc && L.planSrc.sheet) || '' })),
+  return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom, noPlaceholders: noPh, opens: openF.map(L => ({ id: L.id, name: L.name, sheet: (L.planSrc && L.planSrc.sheet) || '' })), held: heldF.map(L => ({ id: L.id, name: L.name, sheet: (L.planSrc && L.planSrc.sheet) || '' })),
     wallsNotSure: project.levels.filter(wallsNotSure).map(L => ({ id: L.id, name: L.name, sheet: L.wallsRead.sheet || '', why: L.wallsRead.why || [] })), wallsUnchecked: project.levels.filter(wallsUnchecked).map(L => ({ id: L.id, name: L.name, sheet: L.planSrc.sheet || '' })) };   /* patch WALLSTOP */
 }
 
