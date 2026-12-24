@@ -402,12 +402,12 @@ async function fileLead(f, extra){
   return { id, rec, action, customer: cust };
 }
 /* patch LA's new-lead alert (admins, e-mail + push) — never holds up the visitor's answer */
-async function alertLead(rec){
+async function alertLead(rec, o){
   if (env('LEAD_INTAKE_ALERTS') === '0') return { off: true };
   try {
     const c = rec.contact || {};
     return await L().alertsApi().notifyNew([Object.assign({}, rec, { detail: [rec.websiteForm, c.phone, c.email, rec.leadExtra && rec.leadExtra.existingCustomer ? 'existing customer' : '',
-      rec.leadExtra && rec.leadExtra.roofQuote && rec.leadExtra.roofQuote.areaSqft ? 'roof ' + rec.leadExtra.roofQuote.areaSqft.toLocaleString('en-US') + ' sq ft' : '', clip(rec.scope, 140)].filter(Boolean).join(' · ') })], { source: rec.source || SOURCE });
+      rec.leadExtra && rec.leadExtra.roofQuote && rec.leadExtra.roofQuote.areaSqft ? 'roof ' + rec.leadExtra.roofQuote.areaSqft.toLocaleString('en-US') + ' sq ft' : '', clip(rec.scope, 140)].filter(Boolean).join(' · ') })], Object.assign({}, o, { source: rec.source || SOURCE }));
   } catch (e) { return { error: s(e && e.message) }; }
 }
 

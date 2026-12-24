@@ -15,7 +15,7 @@ function isApm(r){
   try { if (require('./apmrole.js').isApmRole(r)) return true; } catch (e) {}
   return /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\b|project\s*manager)/i.test(s(r));
 }
-function isSuper(r){ r = s(r); return /^(superintendent|field supervisor)$/i.test(r) || (/super/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
+function isSuper(r){ r = s(r); return /^(superintendent|field supervisor)$/i.test(r) || (/super|\bsupt\b/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
 function adminish(r){ return /admin|owner|office|book|account/i.test(s(r)); }
 /* the role text alone */
 function isNoMoneyRole(r){ r = s(r); if (!r || adminish(r)) return false; return isApm(r) || isSuper(r); }

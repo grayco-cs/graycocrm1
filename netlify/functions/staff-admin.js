@@ -291,11 +291,15 @@ exports.handler = async function (event) {
       const profile = cleanProfile(body.profile);
       if (profile === 'marketing' && role === 'admin') return J(400, { error: 'An admin cannot have the Marketing Manager profile.' });
       const name = String(body.name || '').trim().slice(0, 80);
+      /* patch SECONDSIGN: somebody let go comes back clean (no old payroll, office or extra powers); not known = nothing is changed */
+      const hr = await fetch(sbUrl() + '/rest/v1/gc_staff?select=*&email=eq.' + encodeURIComponent(email), { headers: svcHeaders() }).catch(function(){ return null; }), hl = hr && hr.ok ? await hr.json().catch(function(){ return null; }) : null;
+      if (!Array.isArray(hl)) return J(502, { error: 'The staff list could not be read. Nothing was changed; try again.' });
+      const clean = require('./_lib/positions-store.js').comeBack(hl[0], profile === 'marketing' ? { profile: 'marketing', mkt_active: true } : {});
       // 1. on the list (this is what RLS and the functions check)
       const up = await fetch(sbUrl() + '/rest/v1/gc_staff?on_conflict=email', {
         method: 'POST',
         headers: svcHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify(Object.assign({ email: email, name: name, role: role, active: profile !== 'marketing', added_by: who.email }, profile === 'marketing' ? { profile: 'marketing', mkt_active: true } : {}))   /* patch MM: never active staff */
+        body: JSON.stringify(Object.assign({ email: email, name: name, role: role, active: profile !== 'marketing', added_by: who.email }, clean, profile === 'marketing' ? { profile: 'marketing', mkt_active: true } : {}))   /* patch MM: never active staff */
       });
       if (!up.ok) { const ut = (await up.text()).slice(0, 300); if (profile === 'marketing' && /mkt_active|profile|check constraint|schema cache/i.test(ut)) return J(409, { error: 'Run docs/marketing-role.sql in Supabase first (it adds the Marketing Manager profile), then Add him again. Nothing was changed.' }); return J(502, { error: 'Could not add to gc_staff (' + up.status + '): ' + ut.slice(0, 200) }); }   /* patch MKTFIX */
       // 2. a sign-in for them

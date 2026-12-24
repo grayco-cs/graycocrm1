@@ -93,7 +93,7 @@ function emailsIn(obj, out){
 function buildIndex(d){
   const dead = {}; arr(d.gc_deleted_projects).forEach(function(x){ dead[s(x)] = 1; });
   const projects = arr(d.projects).filter(function(p){ return p && p.id && !dead[s(p.id)] && p.deleted !== true; });
-  const byPo = {}, byEmail = {}, byId = {};
+  const byPo = {}, byEmail = {}, byId = {}, byClaim = [], adjOf = {};   /* patch CLAIMMSGS */
   function add(e, pid){ e = low(e); if (!e || OURS.test(e)) return; (byEmail[e] = byEmail[e] || {})[pid] = 1; }
   projects.forEach(function(p){
     byId[s(p.id)] = p;
@@ -107,7 +107,7 @@ function buildIndex(d){
     projects.forEach(function(p){ if ((c.id && (s(p.customerId) === s(c.id) || s(p.clientId) === s(c.id))) || (nm && low(p.client || p.customer || p.clientName) === nm)) es.forEach(function(e){ add(e, s(p.id)); }); });
   });
   /* claims: the adjusters, the insured */
-  arr(d.gc_claims).forEach(function(c){ if (!c || c.deleted === true || !byId[s(c.projectId)]) return; Object.keys(emailsIn([c.adjuster, c.deskAdjuster, c.insured, c.insuredEmail, c.contacts, c.programContact], {})).forEach(function(e){ add(e, s(c.projectId)); }); });
+  arr(d.gc_claims).forEach(function(c){ if (!c || c.deleted === true || !byId[s(c.projectId)]) return; if (s(c.claimNumber)) byClaim.push({ no: s(c.claimNumber), pid: s(c.projectId) }); if (!/closed/i.test(s(c.phase))) Object.keys(emailsIn([c.adjuster, c.deskAdjuster, c.programContact], {})).forEach(function(e){ (adjOf[e] = adjOf[e] || {})[s(c.projectId)] = 1; }); Object.keys(emailsIn([c.adjuster, c.deskAdjuster, c.insured, c.insuredEmail, c.contacts, c.programContact], {})).forEach(function(e){ add(e, s(c.projectId)); }); });
   /* subs / vendors: their jobs (the job names them by id or by name) */
   arr(d.subs).concat(arr(d.vendors)).forEach(function(x){
     if (!x || typeof x !== 'object') return;
@@ -118,7 +118,7 @@ function buildIndex(d){
       if ((id && t.indexOf(low(id)) >= 0) || (nm && nm.length > 3 && t.indexOf(nm) >= 0)) es.forEach(function(e){ add(e, s(p.id)); });
     });
   });
-  return { byPo: byPo, byEmail: byEmail, byId: byId };
+  return { byPo: byPo, byEmail: byEmail, byId: byId, byClaim: byClaim, adjOf: adjOf };
 }
 function pickJob(I, ids){
   const ps = Object.keys(ids || {}).map(function(id){ return I.byId[id]; }).filter(Boolean);
@@ -130,9 +130,14 @@ function match(I, mail){
   const po = poOf(mail.subject);
   if (po && I.byPo[po]) return { pid: I.byPo[po], how: 'PO' };
   const ext = parties(mail).ext;
+  /* patch CLAIMMSGS: a claim number in the subject, else in the words, says which claim it is; it must be exactly one */
+  const NI = require('./claimmsgs.js').numIn, has = function(t){ const o = {}; arr(I.byClaim).forEach(function(c){ if (NI(c.no, t)) o[c.pid] = 1; }); return Object.keys(o); };
+  let on = has(mail.subject); if (!on.length) on = has(stripQuoted(mail.text)); if (on.length === 1 && ext.some(function(e){ return (I.byEmail[e] || {})[on[0]] || (I.adjOf || {})[e]; })) return { pid: on[0], how: 'claim number' };
   const ids = {}; ext.forEach(function(e){ Object.keys(I.byEmail[e] || {}).forEach(function(id){ ids[id] = 1; }); });
   const p = pickJob(I, ids);
-  return p ? { pid: s(p.id), how: 'contact' } : null;
+  if (!p) return null;
+  const many = {}; ext.forEach(function(e){ Object.keys((I.adjOf || {})[e] || {}).forEach(function(id){ many[id] = 1; }); });   /* an adjuster on several open claims: a person says which one */
+  return Object.keys(many).length > 1 ? { pid: s(p.id), how: 'contact', maybe: Object.keys(many).slice(0, 12) } : { pid: s(p.id), how: 'contact' };
 }
 function parties(mail){
   const from = low(mail.from && mail.from.email);
@@ -167,6 +172,14 @@ async function add(pid, entry){
   });
   return { ok: true, added: added };
 }
+/* patch CLAIMMSGS: "Which claim is this?" answered: on the picked job first, then off the old one (a stop in between leaves it on both, never on none) */
+async function place(from, to, id){
+  const l = await L().kvGet(PREFIX + s(from)), x = arr(l).find(function(z){ return z && z.id === id; }); if (!x) return { ok: false };
+  const n = Object.assign({}, x); delete n.doubt; delete n.maybe;
+  if (s(from) === s(to)) { await L().kvCas(PREFIX + s(from), function(v){ return arr(v).map(function(z){ return z && z.id === id ? n : z; }); }); return { ok: true }; }
+  await add(to, n); await L().kvCas(PREFIX + s(from), function(v){ return arr(v).filter(function(z){ return !(z && z.id === id); }); });
+  return { ok: true };
+}
 async function read(pid){ try { return arr(await L().kvGet(PREFIX + s(pid))); } catch (e) { return []; } }
 
 /* ── one routing copy ── */
@@ -195,6 +208,7 @@ async function fromJournal(mail, opts){
     from: { name: s(mail.from.name).slice(0, 80), email: low(mail.from.email) }, to: arr(mail.to).map(function(x){ return low(x.email); }).slice(0, 20), cc: arr(mail.cc).map(function(x){ return low(x.email); }).slice(0, 20),
     subject: s(mail.subject).slice(0, 250), text: stripQuoted(mail.text), files: files, how: hit.how, seenBy: staff ? [staff] : [], mid: s(mail.messageId).slice(0, 200) };
   if (isNaN(Date.parse(entry.at))) entry.at = nowIso();
+  if (hit.maybe) { entry.doubt = true; entry.maybe = hit.maybe; }   /* patch CLAIMMSGS */
   const r = await add(hit.pid, entry);
   await status(function(st){ st.matched++; const d = st.days[day] = st.days[day] || { m: 0, d: 0 }; d.m++; st.lastAt = nowIso(); st.lastJob = hit.pid; st.lastHow = hit.how; });
   return { ok: true, stored: true, added: r.added, pid: hit.pid, how: hit.how };
@@ -208,4 +222,4 @@ async function addMessage(pid, o){
   return add(pid, entry);
 }
 
-module.exports = { isJournal, envInbox, isBccCopy, fromJournal, addMessage, add, read, stripQuoted, buildIndex, match, parties, skip, poOf, journalAddrs, PREFIX, STATUS };
+module.exports = { isJournal, envInbox, isBccCopy, fromJournal, addMessage, add, read, place, stripQuoted, buildIndex, match, parties, skip, poOf, journalAddrs, PREFIX, STATUS };
