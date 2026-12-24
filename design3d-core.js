@@ -77,7 +77,7 @@ function pt(p){ return { x: num(p && p.x) || 0, y: num(p && p.y) || 0 }; }
 var SHAPE = {
   walls: { id: ['id', 'finishIn', 'finishOut'], num: ['thickness', 'height'], flag: ['exterior'], pt: ['a', 'b'] },
   openings: { id: ['id', 'wallId', 'productId', 'type', 'hinge', 'mhdl', 'mhng'], num: ['t', 'width', 'height', 'sill'], flag: ['flip'] },
-  rooms: { id: ['id', 'floorId', 'floorLay', 'wallFinishId', 'accentId', 'accentLay', 'accentGrout', 'ceilingId', 'borderId', 'copingId', 'poolTileId'], num: ['height', 'borderWidth', 'depth', 'accentWall'], flag: ['baseboard', 'outdoor'], pts: ['points'] },
+  rooms: { id: ['id', 'floorId', 'floorLay', 'wallFinishId', 'accentId', 'accentLay', 'accentGrout', 'themeId', 'ceilingId', 'borderId', 'copingId', 'poolTileId'], num: ['height', 'borderWidth', 'depth', 'accentWall'], flag: ['baseboard', 'outdoor'], pts: ['points'] },
   items: { id: ['id', 'productId', 'type'], num: ['x', 'y', 'w', 'd', 'h', 'rot', 'elev'], color: ['color'] },
   roofs: { id: ['id', 'levelId', 'materialId', 'style', 'ridge'], num: ['x', 'y', 'w', 'd', 'pitch', 'overhang', 'parapet', 'layers'] }
 };

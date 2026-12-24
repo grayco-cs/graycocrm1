@@ -10,6 +10,8 @@ import { applyTheme, themesFor, THEMES } from './roomthemes.js';
 import { cabName } from './themepic.js';
 import { PARTS, FINISHES, GROUTS, JOINTS, BANDS, TILE_TOP, TILE_EDGES, NICHES, LAYOUTS, BY_STYLE, TAP, METAL_OF, tileFor, shapeOf, splitGrout } from './roomparts.js';
 import { isTile } from './accent.js';
+import { LEVELS, LEVEL_SLOTS, gradeOf, orderOf, fits, woodish, modelGrade } from './roomlevels.js';
+export { LEVELS, LEVEL_SLOTS, gradeOf };
 export { PARTS, LAYOUTS, TAP, METAL_OF, tileFor, shapeOf, isTile };
 import { OWN } from './tilelook.js';
 import { pointInPoly } from './geom.js';
@@ -58,6 +60,31 @@ export function inStyle(slot, space, T, cat, list, n = 6) {
   [val(T), ...more, ...kin.map(q => val(q.t))].forEach(v => { if (v && ok.has(v) && !out.includes(v) && out.length < n) out.push(v); }); return out;
 }
 
+/* ── Good, better, best (roomlevels.js) ── for one part in one style: three pieces, one of each level. What staff chose for the style goes first (T.levels);
+   else the style's own pick when it is of that level, then what is "in this style", then the nearest in color and kind. → { good, better, best } ids */
+const lvSlot = s => (s.part ? 'metal' : { band: 'tile', nich: 'tile', acc: '' }[s.k] !== undefined ? { band: 'tile', nich: 'tile', acc: '' }[s.k] : s.k), far = (a, b) => { const n = c => { const v = parseInt(String(c || '#888888').slice(1), 16) || 0; return [v >> 16, v >> 8 & 255, v & 255]; }, A = n(a), B = n(b); return Math.hypot((A[0] - B[0]) * 0.8, A[1] - B[1], (A[2] - B[2]) * 1.1) / 255; }, kept = new Map();
+export const hasLevels = (space, s) => LEVEL_SLOTS[space].includes(lvSlot(s)) || (/^(band|nich)$/.test(s.k) && space === 'bath');
+export function trio(slot, space, T, cat, list) {
+  const k = lvSlot(slot); if (!T || !hasLevels(space, slot)) return null; const s = k === slot.k ? slot : slotOf(space, k), key = [cat.length, space, k, T.id, JSON.stringify(T.picks), JSON.stringify(T.levels || 0)].join('|'), had = kept.get(key); if (had) return had;
+  const code = s.list, id = p => (code ? p.id : idFor(s, p)), O = optionsOf(s, cat).filter(p => fits(space, k, id(p))), own = k === 'isl' ? T.picks.isl || T.picks.cab : T.picks[k], op = own && (O.find(p => id(p) === own) || (!code && prodOf(s, own, cat))), metal = k === 'metal', col = p => (metal ? (FINISHES.find(f => f[0] === p.id) || [])[3] : p.color), IN = inStyle(s, space, T, cat, list, 40), old = arr(T.tags).includes('Classic') && !arr(T.tags).includes('Modern'), by = !code && (s.pic !== 'model') || metal, out = {};
+  const door = d => (/raised|bead/.test(d) ? (old ? 0 : 0.5) : /reeded|slim/.test(d) ? (old ? 0.2 : 0) : 0), cost = p => { const i = id(p), at = IN.indexOf(i); if (i === own) return -9; let c = at >= 0 ? (by ? -0.1 : at * 0.4 - 6) : 0; if (by) c += op || metal ? far(col(p), col(op || {})) : 0; else c += orderOf(space, k, i) * 0.1; if (s.pic === 'door') c = far(col(p), col(op || {})) * 3 + door(i) + (op && op.finish === p.finish ? -0.05 : 0); if (k === 'floor' && own) c += woodish(own) === woodish(i) ? 0 : 0.6; if (/^(counter|splash|tile)$/.test(k)) c += /slab|sheet|stacked|tin|stainless|shiplap|beadboard/.test(i) ? 0.15 : 0; return c; };
+  const L0 = (T.levels || {})[k] || {}; LEVELS.forEach(([lv], g) => { const w = L0[lv]; if (w && O.some(p => id(p) === w)) { out[lv] = w; return; } const l = O.filter(p => gradeOf(space, k, id(p)) === g && !Object.values(L0).includes(id(p))).map(p => [cost(p), id(p)]).sort((a, b) => a[0] - b[0]); out[lv] = l.length ? l[0][1] : ''; });
+  if (kept.size > 900) kept.clear(); kept.set(key, out); return out;
+}
+/* the same for a list of models (a range, a refrigerator …): of the size that is there, close to what is there. → [level id, product] */
+export function modelTrio(list, now) { const p0 = list.find(p => p.id === now), end = (/-(ss|bk|bs|wh|pn|cream)$/.exec(now || '') || [])[1], kin = p => p.id.split('-').slice(0, 3).join('-'); return LEVELS.map(([lv], g) => { const l = list.filter(p => modelGrade(p) === g && (!p0 || Math.abs(p.w - p0.w) < 0.05 || (g === 2 && p.w > p0.w && p.w - p0.w < 0.55))).map(p => [(p.id === now ? -9 : 0) + (p0 ? Math.abs(p.w - p0.w) * 2 : 0) + (end && p.id.endsWith('-' + end) ? 0 : 0.3) + (p0 && kin(p) === kin(p0) ? -0.2 : 0), p]).sort((a, b) => a[0] - b[0]); return l.length ? [lv, l[0][1]] : null; }).filter(Boolean); }
+/* the whole room on one level: every part that is in the room and has a level, without the ones the person picked. skip = [slot] */
+export function levelPicks(q, T, lv, cat, o = {}) { const N = nowOf(q, cat), out = {}; if (!T || !LEVELS.some(l => l[0] === lv)) return out; LEVEL_SLOTS[q.space].forEach(k => { if (N[k] === undefined || arr(o.skip).includes(k) || (o.allow && !mayChoose(o.allow, k, q.space))) return; const t = trio(slotOf(q.space, k), q.space, T, cat, o.list); if (t && t[lv]) out[k] = t[lv]; }); return out; }
+/* the plan builder: a room remembers how the style or the level left it (room.lv = { id, base }); what is different now is the person's own pick and stays.
+   A room drawn by hand has no such memory: there, a look that is not the one we start with, and a piece that is not the usual one, are their own */
+const START = /^(rd-(tub-(soak|oval)|van-(cab|w\d+)|wc-skirted|mir-rect|van3|van2|pend-globe|sink-under|hood-chimney|fau-(kpull|bsingle)|acc-(tph|bar24|bar18|ring|tphpost)|glass-clear|trim-round|fill-floor|drain-square)|ss|slide|no|bar|chrome|nickel|)$/;
+export function markRoom(P, room, cat, id) { const q = roomsFor(P, cat).find(x => x.room === room); if (!q) return; const N = nowOf(q, cat); room.lv = { id: id == null ? (room.lv || {}).id || '' : id, base: Object.fromEntries(LEVEL_SLOTS[q.space].filter(k => N[k] !== undefined).map(k => [k, N[k]])) }; }
+export function ownParts(q, cat) { const N = nowOf(q, cat), b = (q.room.lv || {}).base, d0 = Object.values(R.LOOK); return LEVEL_SLOTS[q.space].filter(k => N[k] !== undefined && (b ? b[k] !== undefined && b[k] !== N[k] : !START.test(N[k]) && !d0.includes(N[k]) && !/^(floor|pan|tile)$/.test(k))); }
+/* lv = '' takes the level off again: back to the style itself. → the parts that stayed as the person picked them */
+export function levelRoom(P, q, T, lv, cat, o = {}) { const mine = o.all ? [] : ownParts(q, cat), picks = lv ? levelPicks(q, T, lv, cat, { skip: mine, list: o.list }) : Object.fromEntries(LEVEL_SLOTS[q.space].filter(k => !mine.includes(k) && T.picks[k] && nowOf(q, cat)[k] !== undefined).map(k => [k, T.picks[k]])), b0 = (q.room.lv || {}).base, N0 = nowOf(q, cat); if (!Object.keys(picks).length) return mine; applyTheme(P, q.level, { id: '', space: q.space, tags: [], picks }, cat, { room: q.room, only: Object.keys(picks), keep: true }); R.applyRooms(P, cat); markRoom(P, q.room, cat, lv); mine.forEach(k => { q.room.lv.base[k] = b0 ? b0[k] : 'x' + N0[k]; }); return mine; }
+/* which level a piece is for this style; '' = none */
+export function levelOf(slot, space, T, id, cat, list) { const t = trio(slot, space, T, cat, list), a = t && LEVELS.find(l => t[l[0]] === id); if (a) return a[0]; const g = hasLevels(space, slot) ? gradeOf(space, lvSlot(slot), id) : -1; return g >= 0 ? LEVELS[g][0] : ''; }
+
 /* ── the rooms a customer can work on ── */
 export function roomsFor(P, cat) {
   const out = [], n = {}; arr(P.levels).forEach(l => arr(l.rooms).filter(r => !r.outdoor).forEach(r => {
@@ -86,7 +113,9 @@ export const mayChoose = (allow, k, space) => { const s = slotOf(space, k); retu
 export function applyChoice(P, cat, q, ch, allow, find, own) {
   const T = open(allow, 'style') ? themeIn(ch, q.space, find) : null, th = T && T.space === q.space ? T : null, was = nowOf(q, cat), slots = SLOTS[q.space].map(s => s.k), picks = Object.fromEntries(Object.entries((ch && ch.picks) || {}).map(([k, v]) => [k, asBase(own, k, v)]).filter(([k, v]) => v && mayChoose(allow, k, q.space)));
   if (th) { const only = [...slots, 'fill', 'trim', 'frame'].filter(k => mayChoose(allow, /^(fill|trim)$/.test(k) ? 'metal' : k === 'frame' ? 'glass' : k, q.space)); applyTheme(P, q.level, th, cat, { room: q.room, only, keep: true, finish: false }); q.room.themeId = th.id; }
-  if (picks.cab && !picks.isl && !th && q.runs.length && (was.isl || was.cab) === was.cab) picks.isl = picks.cab;   /* one color all through stays one color */
+  /* the level of the whole room lies over the style, the person's own picks over the level (ch.lp was worked out when the level was tapped) */
+  const lp = Object.fromEntries(Object.entries((ch && ch.level && ch.lp) || {}).filter(([k, v]) => v && !picks[k] && mayChoose(allow, k, q.space))); if (Object.keys(lp).length) applyTheme(P, q.level, { id: '', space: q.space, tags: [], picks: lp }, cat, { room: q.room, only: Object.keys(lp), keep: true });
+  if (picks.cab && !picks.isl && !th && !lp.isl && q.runs.length && (was.isl || was.cab) === was.cab) picks.isl = picks.cab;   /* one color all through stays one color */
   if (Object.keys(picks).length) applyTheme(P, q.level, { id: '', space: q.space, tags: [], picks }, cat, { room: q.room, only: Object.keys(picks), keep: true });
   return P;
 }
@@ -95,8 +124,8 @@ export function applyAll(P, cat, C, o = {}) { addOwn(cat, C.own); roomsFor(P, ca
 /* the list staff read: what they picked, slot by slot, with its catalog id */
 export function listOf(P, cat, C, o = {}) {
   addOwn(cat, C.own); return roomsFor(P, cat).map(q => { const ch = (C.rooms || {})[q.id] || {}, th = themeIn(ch, q.space, o.find), allow = o.allow || C.allow, N = nowOf(q, cat), rows = [];
-    SLOTS[q.space].forEach(s => { if (N[s.k] === undefined || !open(allow, s.g)) return; const mine = (ch.picks || {})[s.k], id = mine || (th ? (th.picks[s.k] === '' && s.k === 'isl' ? th.picks.cab : th.picks[s.k]) : ''); if (!id || (s.sub && !mine)) return; if (/^(band|nich)$/.test(s.k) && /^(no|same)$/.test(id)) { rows.push({ slot: s, id, name: nameOf(s, id, cat), mine: true, own: null }); return; } if (s.k === 'acw') { if (id === 'no') rows.push({ slot: s, id, name: 'No accent wall', mine: true, own: null }); return; } rows.push({ slot: s, id: String(id), name: nameOf(s, String(id), cat) + (s.k === 'acc' ? ', on the ' + wallWord(q.room, (ch.picks || {}).acw) + ' wall' : ''), mine: !!mine, own: arr(C.own).find(w => w.id === id) || null }); });
-    return { id: q.id, space: q.space, name: (q.space === 'bath' ? 'Bathroom' : 'Kitchen') + (q.many ? ' ' + q.n : ''), theme: th, rows }; }).filter(r => r.theme || r.rows.length);
+    SLOTS[q.space].forEach(s => { if (N[s.k] === undefined || !open(allow, s.g)) return; const mine = (ch.picks || {})[s.k], lev = !mine && ch.level && (ch.lp || {})[s.k], id = mine || lev || (th ? (th.picks[s.k] === '' && s.k === 'isl' ? th.picks.cab : th.picks[s.k]) : ''); if (!id || (s.sub && !mine)) return; if (/^(band|nich)$/.test(s.k) && /^(no|same)$/.test(id)) { rows.push({ slot: s, id, name: nameOf(s, id, cat), mine: true, own: null }); return; } if (s.k === 'acw') { if (id === 'no') rows.push({ slot: s, id, name: 'No accent wall', mine: true, own: null }); return; } rows.push({ slot: s, id: String(id), name: nameOf(s, String(id), cat) + (s.k === 'acc' ? ', on the ' + wallWord(q.room, (ch.picks || {}).acw) + ' wall' : ''), mine: !!mine, own: arr(C.own).find(w => w.id === id) || null }); });
+    return { id: q.id, space: q.space, name: (q.space === 'bath' ? 'Bathroom' : 'Kitchen') + (q.many ? ' ' + q.n : ''), theme: th, level: ch.level ? (LEVELS.find(l => l[0] === ch.level) || [])[1] || '' : '', rows }; }).filter(r => r.theme || r.rows.length);
 }
 
 /* ── "Don't see it? Add your own" ── a color, or a picture of a material, becomes a look of its own kind in this page's list (never in the catalog by itself) */

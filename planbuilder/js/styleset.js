@@ -9,6 +9,7 @@ import { EXTRAS } from './roominside.js';
 import { WOODS, FACES, TOPS, CABS, FABRICS, FRAMES as FURN } from './outdoorlib.js';
 
 export { TAGS };
+export const LEVELS = C.LEVELS, levelsOf = (t, k, cat) => (t.space === 'outdoor' || !C.LEVEL_SLOTS[t.space].includes(k) ? null : C.trio(C.slotOf(t.space, k), t.space, t, cat));
 export const SPACES = [['kitchen', 'Kitchen'], ['bath', 'Bath'], ['outdoor', 'Outdoor']];
 /* outdoor: name | words | tags | wood | stone | counter | doors | floor | cushions | furniture */
 const OUT = `

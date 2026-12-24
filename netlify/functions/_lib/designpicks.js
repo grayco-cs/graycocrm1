@@ -48,8 +48,10 @@ function clean(b, ctx){
     r.space = sp;
     if (x.theme) { if (!may('style') || (ctx.themes.get(s(x.theme)) || {}).space !== sp) throw new No(400, 'That style is not one of ours.'); r.theme = s(x.theme); const was = obj(x.tp) && arr(ctx.had).find(function(q){ return q.theme === r.theme && JSON.stringify(q.tp) === JSON.stringify(x.tp); }), v = ctx.themes.get(r.theme); if (was) r.tp = was.tp; else if (v && v.space === sp) r.tp = { name: v.name, tags: v.tags, picks: v.picks }; }   /* the style as it is today goes with the choice: a later change of the style never changes it (styleset, design-styles.js) */
     if (x.picks != null && !obj(x.picks)) throw new No(400, 'Bad request');
-    Object.keys(x.picks || {}).forEach(function(k){ const v = s(x.picks[k]), S = IDS.slots[sp][k]; if (!v) return; if (!S || !Object.prototype.hasOwnProperty.call(IDS.slots[sp], k) || !may(S.g)) throw new No(400, 'That part is not open for changes.'); if (!has[sp][k].has(v) && !(mine[v] && sameSlot(mine[v].slot, k)) && !(ctx.extra.has(v) && sameSlot(ctx.extra.get(v), k))) throw new No(400, 'That choice is not one of ours.'); r.picks[k] = v; });
-    if (r.theme || Object.keys(r.picks).length) out.rooms[id] = r;
+    const put = function(from, to){ Object.keys(from || {}).forEach(function(k){ const v = s(from[k]), S = IDS.slots[sp][k]; if (!v) return; if (!S || !Object.prototype.hasOwnProperty.call(IDS.slots[sp], k) || !may(S.g)) throw new No(400, 'That part is not open for changes.'); if (!has[sp][k].has(v) && !(mine[v] && sameSlot(mine[v].slot, k)) && !(ctx.extra.has(v) && sameSlot(ctx.extra.get(v), k))) throw new No(400, 'That choice is not one of ours.'); to[k] = v; }); }; put(x.picks, r.picks);
+    /* the whole room on one level (roomlevels.js): the pieces it stood for that day, under the customer's own picks */
+    if (x.level) { if (['good', 'better', 'best'].indexOf(s(x.level)) < 0 || (x.lp != null && !obj(x.lp))) throw new No(400, 'Bad request'); r.level = s(x.level); r.lp = {}; put(x.lp, r.lp); }
+    if (r.theme || r.level || Object.keys(r.picks).length) out.rooms[id] = r;
   });
   return out;
 }

@@ -11,7 +11,7 @@
    role approves: one card per style in ✅ Approvals (kind design_style), however many photos. A photo keeps the job it came from for staff only; the
    public list never carries a job, a person or a photo that was not approved. Nothing is sent to anybody. */
 const crypto = require('crypto');
-const DATA = require('./design-styles.json'), DP = () => require('./designpicks.js');
+const DATA = require('./design-styles.json'), IDS = require('./design-ids.json'), DP = () => require('./designpicks.js');
 const KEY = 'gc_design_styles', KIND = 'design_style', SPACE = { kitchen: 'Kitchen', bath: 'Bath', outdoor: 'Outdoor' };
 const MAX = { photos: 40, pic: 6 * 1048576, custom: 120 };
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -26,7 +26,9 @@ const ID = /^st-[a-z0-9]{6,24}$/, PID = /^sp[a-z0-9]{8,30}$/;
 /* a price, a maker or a person has no place in the words customers read */
 const WORDS_NO = /\$\s?\d|\b\d{3}[-. ]\d{3}[-. ]\d{4}\b|@/;
 
-const asLive = d => ({ name: d.name, words: d.words, tags: d.tags, picks: d.picks, shown: d.shown !== false, photos: arr(d.photos).filter(p => !p.archived).map(p => ({ id: p.id, ref: p.ref, caption: s(p.caption), cover: p.cover === true })) });
+/* which piece is Good, Better and Best for this style, where staff chose it: { slot: { good, better, best } }; nothing chosen = our own order (roomlevels.js) */
+const lv = d => (obj(d.levels) && Object.keys(d.levels).length ? { levels: d.levels } : {});
+const asLive = d => Object.assign({ name: d.name, words: d.words, tags: d.tags, picks: d.picks, shown: d.shown !== false, photos: arr(d.photos).filter(p => !p.archived).map(p => ({ id: p.id, ref: p.ref, caption: s(p.caption), cover: p.cover === true })) }, lv(d));
 const own = t => ({ name: t.name, words: t.words, tags: t.tags, picks: t.picks, shown: true, photos: [] });
 function draftOf(r, id){ return clone((r && r.draft) || own(BASE.get(id))); }
 function liveOf(r, id){ return r && r.live ? r.live : BASE.has(id) ? asLive(own(BASE.get(id))) : null; }
@@ -44,7 +46,7 @@ function publicList(list, pic){
   Object.keys(SPACE).forEach(function(sp){
     const l = []; DATA.styles.filter(function(t){ return t.space === sp; }).map(function(t){ return t.id; }).concat(list.filter(function(r){ return r.custom && r.space === sp; }).map(function(r){ return r.id; })).forEach(function(id){
       const v = liveOf(by.get(id), id); if (!v || v.shown === false) return;
-      l.push({ id: id, space: sp, name: v.name, words: v.words, tags: v.tags, picks: v.picks, order: 0, shown: true, photos: arr(v.photos).slice().sort(function(a, b){ return (b.cover ? 1 : 0) - (a.cover ? 1 : 0); }).map(function(p){ return { id: p.id, url: pic(p), caption: s(p.caption), cover: p.cover === true }; }) }); });
+      l.push({ id: id, space: sp, name: v.name, words: v.words, tags: v.tags, picks: v.picks, levels: lv(v).levels, order: 0, shown: true, photos: arr(v.photos).slice().sort(function(a, b){ return (b.cover ? 1 : 0) - (a.cover ? 1 : 0); }).map(function(p){ return { id: p.id, url: pic(p), caption: s(p.caption), cover: p.cover === true }; }) }); });
     const o = by.get(orderId(sp)); sorted(l, o && o.live && o.live.ids).forEach(function(x){ out.push(x); }); });
   return out;
 }
@@ -62,8 +64,8 @@ async function themesNow(C){ const l = await approved(C), m = new Map(); DATA.st
 /* ── staff ── every style as it stands now, with what waits */
 function staffRow(id, r){
   const t = BASE.get(id), d = r && r.draft ? r.draft : own(t), w = r ? differs(r) : false, L = liveOf(r, id);
-  return { id: id, space: t ? t.space : r.space, builtin: !!t, name: d.name, words: d.words, tags: d.tags, picks: d.picks, shown: d.shown !== false, edited: !!t && !(same(d.name, t.name) && same(d.words, t.words) && same(d.tags, t.tags) && same(d.picks, t.picks)),
-    photos: arr(d.photos).map(function(p){ return { id: p.id, ref: p.ref, caption: s(p.caption), cover: p.cover === true, archived: p.archived === true, job: s(p.pid), at: p.at, by: s(p.by) }; }), was: w && L ? { name: L.name, words: L.words, picks: L.picks, shown: L.shown !== false } : null, status: w ? (r.back ? 'back' : 'waiting') : L && L.shown !== false ? 'live' : 'hidden', back: w && r.back ? r.back : null, by: r ? s(r.by) : '', at: r ? s(r.at) : '' };
+  return { id: id, space: t ? t.space : r.space, builtin: !!t, name: d.name, words: d.words, tags: d.tags, picks: d.picks, levels: d.levels || {}, shown: d.shown !== false, edited: !!t && !(!lv(d).levels && same(d.name, t.name) && same(d.words, t.words) && same(d.tags, t.tags) && same(d.picks, t.picks)),
+    photos: arr(d.photos).map(function(p){ return { id: p.id, ref: p.ref, caption: s(p.caption), cover: p.cover === true, archived: p.archived === true, job: s(p.pid), at: p.at, by: s(p.by) }; }), was: w && L ? { name: L.name, words: L.words, picks: L.picks, levels: L.levels || {}, shown: L.shown !== false } : null, status: w ? (r.back ? 'back' : 'waiting') : L && L.shown !== false ? 'live' : 'hidden', back: w && r.back ? r.back : null, by: r ? s(r.by) : '', at: r ? s(r.at) : '' };
 }
 async function staffList(C, me){
   const l = await read(C), by = new Map(l.map(function(r){ return [r.id, r]; })), out = [], ord = {};
@@ -77,6 +79,11 @@ function cleanPicks(sp, was, set){
     if (S.many) { if (!Array.isArray(v) || v.length > 12 || v.some(function(x){ return !OK[sp][k].has(x); })) throw new No(400, 'That choice is not in the catalog.'); p[k] = v.filter(function(x, i){ return v.indexOf(x) === i; }); return; }
     if (v === '' ? !S.blank : typeof v !== 'string' || !OK[sp][k].has(v)) throw new No(400, 'That choice is not in the catalog.'); p[k] = v; });
   return p;
+}
+function cleanLevels(sp, was, set){
+  const o = clone(was || {}); if (!obj(set) || !DATA.levels[sp]) throw new No(400, 'Bad request');
+  Object.keys(set).forEach(function(k){ if (DATA.levels[sp].indexOf(k) < 0 || !obj(set[k])) throw new No(400, 'That part is not one of ours.'); const q = o[k] = Object.assign({}, o[k]); Object.keys(set[k]).forEach(function(g){ const v = s(set[k][g]); if (['good', 'better', 'best'].indexOf(g) < 0) throw new No(400, 'Bad request'); if (!v) delete q[g]; else { if (IDS.slots[sp][k].ids.indexOf(v) < 0) throw new No(400, 'That choice is not in the catalog.'); q[g] = v; } }); const l = Object.values(q); if (new Set(l).size < l.length) throw new No(400, 'Good, Better and Best have to be three different pieces.'); if (!l.length) delete o[k]; });
+  return o;
 }
 function cleanText(set, d){
   if (set.name != null) { const n = words(set.name, 48); if (!n) throw new No(400, 'Give the style a name.'); d.name = n; } if (set.words != null) d.words = words(set.words, 90);
@@ -96,12 +103,13 @@ async function edit(C, me, id, space, f){
 }
 
 /* ── ✅ Approvals ── one card per style; it says what is new and carries the new photos. Changed back = the card closes by itself */
-const PN = { cab: 'cabinets', isl: 'island', hw: 'handles', counter: 'counter', splash: 'backsplash', tile: 'wall tile', lay: 'how the tile is laid', high: 'how high the tile goes', floor: 'floor', paint: 'wall color', metal: 'metal', fau: 'faucet', light: 'lights', sink: 'sink', app: 'appliances', range: 'range', hood: 'hood', ext: 'finishing pieces', van: 'vanity', pan: 'shower floor', mir: 'mirror', tub: 'tub', glass: 'shower glass', wc: 'toilet', bas: 'sink bowl', trim: 'shower trim', fill: 'tub filler', front: 'shower front', frame: 'frame', wood: 'wood', face: 'stone', fabric: 'cushions' };
+const PN = { cab: 'cabinets', isl: 'island', hw: 'handles', counter: 'counter', splash: 'backsplash', tile: 'wall tile', lay: 'how the tile is laid', high: 'how high the tile goes', floor: 'floor', paint: 'wall color', metal: 'metal', fau: 'faucet', light: 'lights', sink: 'sink', app: 'appliances', range: 'range', hood: 'hood', ext: 'finishing pieces', van: 'vanity', pan: 'shower floor', mir: 'mirror', tub: 'tub', glass: 'shower glass', wc: 'toilet', bas: 'sink bowl', drain: 'drain', twl: 'towel bar', tph: 'paper holder', grout: 'grout', trim: 'shower trim', fill: 'tub filler', front: 'shower front', frame: 'frame', wood: 'wood', face: 'stone', fabric: 'cushions' };
 function news(r){
   if (r.order) return ['A new order of the cards']; const L = liveOf(r, r.id), D = asLive(r.draft), o = []; if (!L) { o.push('A new style'); if (D.photos.length) o.push(D.photos.length + (D.photos.length === 1 ? ' photo' : ' photos')); return o; }
   if (D.shown !== (L.shown !== false)) o.push(D.shown ? 'Shown again' : 'Hidden'); if (D.name !== L.name) o.push('Name: ' + L.name + ' → ' + D.name); if (D.words !== L.words) o.push('Words: ' + D.words); if (!same(D.tags, L.tags)) o.push('Filters: ' + (D.tags.join(', ') || 'none'));
   const p = Object.keys(D.picks).filter(function(k){ return !same(D.picks[k], L.picks[k]); }); if (p.length) o.push('Changed: ' + p.map(function(k){ return PN[k] || k; }).join(', '));
   const was = new Map(arr(L.photos).map(function(q){ return [q.id, q]; })), add = D.photos.filter(function(q){ return !was.has(q.id); }).length, out = arr(L.photos).filter(function(q){ return !D.photos.some(function(z){ return z.id === q.id; }); }).length; if (add) o.push(add + (add === 1 ? ' new photo' : ' new photos')); if (out) o.push(out + (out === 1 ? ' photo' : ' photos') + ' taken out');
+  const G = Object.keys(Object.assign({}, D.levels, L.levels)).filter(function(k){ return !same((D.levels || {})[k], (L.levels || {})[k]); }); if (G.length) o.push('Good, better, best: ' + G.map(function(k){ return PN[k] || k; }).join(', '));
   if (!add && !out && !same(D.photos, asLive(L).photos)) o.push('Photos: order, cover or captions'); return o.length ? o : ['Small changes'];
 }
 const cardId = r => 'appr_dstyle_' + r.id + '_' + (r.n || 0);
@@ -134,12 +142,12 @@ async function act(C, me, body){
   const op = s(body.op) || 'list', id = s(body.id), now = new Date().toISOString();
   if (op === 'list') return Object.assign({ ok: true }, await staffList(C, me));
   if (JSON.stringify(body).length > (op === 'photo' ? MAX.pic * 1.4 : 20000)) throw new No(413, 'That is too much at once.');
-  if (op === 'save') { const set = obj(body.set) ? body.set : {}; const r = await edit(C, me, id, '', function(x){ if (!x.draft) throw new No(404, 'That style was not found.'); cleanText(set, x.draft); if (set.picks) x.draft.picks = cleanPicks(x.space, x.draft.picks, set.picks); }); return { ok: true, style: staffRow(id, r) }; }
+  if (op === 'save') { const set = obj(body.set) ? body.set : {}; const r = await edit(C, me, id, '', function(x){ if (!x.draft) throw new No(404, 'That style was not found.'); cleanText(set, x.draft); if (set.picks) x.draft.picks = cleanPicks(x.space, x.draft.picks, set.picks); if (set.levels) { x.draft.levels = cleanLevels(x.space, x.draft.levels, set.levels); if (!lv(x.draft).levels) delete x.draft.levels; } }); return { ok: true, style: staffRow(id, r) }; }
   if (op === 'copy') {   /* a new style from another one; its photos stay with the first (they show that style) */
     const to = s(body.to); if (!ID.test(to)) throw new No(400, 'Bad request'); const l = await read(C), from = l.find(function(q){ return q.id === id && !q.order; }), src = from ? from.draft : BASE.has(id) ? own(BASE.get(id)) : null, sp = from ? from.space : BASE.has(id) ? BASE.get(id).space : ''; if (!src) throw new No(404, 'That style was not found.');
-    const r = await edit(C, me, to, sp, function(x){ if (x.draft) return; x.draft = { name: words('Copy of ' + src.name, 48), words: src.words, tags: clone(src.tags), picks: clone(src.picks), shown: false, photos: [] }; }); return { ok: true, style: staffRow(to, r) };   /* hidden until staff turn it on: nothing to approve yet */
+    const r = await edit(C, me, to, sp, function(x){ if (x.draft) return; x.draft = Object.assign({ name: words('Copy of ' + src.name, 48), words: src.words, tags: clone(src.tags), picks: clone(src.picks), shown: false, photos: [] }, clone(lv(src))); }); return { ok: true, style: staffRow(to, r) };   /* hidden until staff turn it on: nothing to approve yet */
   }
-  if (op === 'original') { const t = BASE.get(id); if (!t) throw new No(400, 'This one is not one of our first styles.'); const r = await edit(C, me, id, '', function(x){ Object.assign(x.draft, { name: t.name, words: t.words, tags: clone(t.tags), picks: clone(t.picks) }); }); return { ok: true, style: staffRow(id, r) }; }
+  if (op === 'original') { const t = BASE.get(id); if (!t) throw new No(400, 'This one is not one of our first styles.'); const r = await edit(C, me, id, '', function(x){ Object.assign(x.draft, { name: t.name, words: t.words, tags: clone(t.tags), picks: clone(t.picks) }); delete x.draft.levels; }); return { ok: true, style: staffRow(id, r) }; }
   if (op === 'order') {
     const sp = s(body.space); if (!SPACE[sp]) throw new No(400, 'Bad request'); const ids = arr(body.ids).map(s).filter(function(x, i, a){ return (BASE.has(x) || ID.test(x)) && a.indexOf(x) === i; }).slice(0, 300); if (!ids.length) throw new No(400, 'Bad request');
     const r = await change(C, function(l){ let x = l.find(function(q){ return q.id === orderId(sp); }); if (!x) { x = { id: orderId(sp), space: sp, order: true, draft: { ids: [] }, live: { ids: DATA.styles.filter(function(t){ return t.space === sp; }).map(function(t){ return t.id; }) }, n: 0 }; l.push(x); } x.draft = { ids: ids }; x.at = now; x.by = me.name; delete x.back; return { list: l, check: function(a){ const z = a.find(function(q){ return q.id === orderId(sp); }); return !!z && z.at === now; }, result: clone(x) }; });
