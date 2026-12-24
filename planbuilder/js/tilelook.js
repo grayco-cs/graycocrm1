@@ -5,6 +5,8 @@ import { metal, WOODY } from './roomlib.js';
 import { STONES, groutHex } from './roomcat.js';
 
 const cache = new Map();
+/* pictures of a person's own material ("Don't see it? Add your own"): id → a square canvas. It covers four feet */
+export const OWN = new Map();
 function rng(seed) { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822519) ^ Math.imul(h ^ (h >>> 13), 3266489917)) >>> 0) / 4294967296; }
 const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 const VEIN = { gray: ['#8f9296', 0.55, 7], gold: ['#b08d55', 0.6, 6], white: ['#f2f2ef', 0.75, 8], fine: ['', 0, 0], speck: ['', 0, 0] };
@@ -18,7 +20,7 @@ function stone(x, W, H, color, kind, r, k = 1) {
   const V = VEIN[kind]; if (V && V[1]) for (let i = 0; i < V[2]; i++) { const pts = []; let px = r() * W, py = -20, a = 0.9 + (r() - 0.5) * 0.9; while (py < H + 40 && pts.length < 90) { pts.push([px, py]); a += (r() - 0.5) * 0.5; a = Math.max(0.35, Math.min(1.9, a)); px += Math.cos(a) * 16 * k; py += Math.sin(a) * 16 * k; } const main = i < V[2] / 2.4, w = (main ? 2.6 + r() * 2.4 : 0.8 + r()) * k;
     [[w * 4.5, 0.12], [w * 2, 0.2], [w * 0.7, 0.55]].forEach(([lw, al]) => { x.strokeStyle = V[0]; x.lineCap = x.lineJoin = 'round'; x.globalAlpha = al * V[1] * (main ? 1 : 0.6); x.lineWidth = lw; [-W, 0, W].forEach(dx => { x.beginPath(); pts.forEach(([a1, b1], j) => (j ? x.lineTo(a1 + dx, b1) : x.moveTo(a1 + dx, b1))); x.stroke(); }); }); x.globalAlpha = 1; }
 }
-export function slabCanvas(color, kind, seed) { const key = 'slab|' + color + kind + seed; let c = cache.get(key); if (!c) { c = cvs(1024, 1024); const S = STONES[kind]; if (S) mineral(c.getContext('2d'), 1024, 1024, color, S, rng(key)); else stone(c.getContext('2d'), 1024, 1024, color, kind || 'fine', rng(key), 1.35); cache.set(key, c); } const ft = (STONES[kind] || {}).ft || 8; return { c, w: ft, h: ft }; }
+export function slabCanvas(color, kind, seed) { if (OWN.has(seed)) return { c: OWN.get(seed), w: 4, h: 4 }; const key = 'slab|' + color + kind + seed; let c = cache.get(key); if (!c) { c = cvs(1024, 1024); const S = STONES[kind]; if (S) mineral(c.getContext('2d'), 1024, 1024, color, S, rng(key)); else stone(c.getContext('2d'), 1024, 1024, color, kind || 'fine', rng(key), 1.35); cache.set(key, c); } const ft = (STONES[kind] || {}).ft || 8; return { c, w: ft, h: ft }; }
 /* a stone made up by a recipe (roomcat.js STONES): clouds, broken grains, bands that flow, veins with branches. S = how many times 1024 px */
 const mix = (a, b, t) => { const q = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = q(a), B = q(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
 function mineral(x, W, H, color, S, r) {
@@ -74,6 +76,7 @@ export function tileShapes(p, lay, r = rng('t' + p.id)) {
   return { W, H, tiles, G, L, v };
 }
 export function tileCanvas(p, lay, grout) {
+  if (OWN.has(p.id)) return { c: OWN.get(p.id), b: cvs(4, 4), w: 4, h: 4 };
   const L = lay || p.lay || 'stack', key = 'tile|' + p.id + p.color + L + (grout || ''); let o = cache.get(key); if (o) return o;
   const r = rng(key), { W, H, tiles, G } = tileShapes(p, L, r), g = G / 2, dark = parseInt(p.color.slice(1, 3), 16) < 110, gc = groutHex(grout) || (p.rough === 'bead' ? shade(p.color, 0.66) : L === 'ledge' ? shade(p.color, 0.4) : p.rough === 'brick' ? '#b9b2a6' : L === 'pebble' ? '#cfc9bd' : dark ? shade(p.color, 0.62) : p.vein || !p.gloss ? shade(p.color, 0.8) : shade(p.color, 0.84));
   const px = Math.min((p.tw >= 60 ? 1536 : 1024) / Math.max(W, H), 420), c = cvs(W * px, H * px), hC = cvs(W * px, H * px), x = c.getContext('2d'), y = hC.getContext('2d'), SX = c.width / W, SY = c.height / H; x.fillStyle = gc; x.fillRect(0, 0, c.width, c.height); y.fillStyle = '#444'; y.fillRect(0, 0, c.width, c.height);
@@ -111,6 +114,7 @@ export function swatch(p, kind, o = {}) {
   const tiled = (src, w, h, ft, turn) => { const s = W / ft / (src.width / w); x.save(); if (turn) { x.translate(W / 2, -W * 0.7); x.rotate(Math.PI / 4); } x.scale(s, s * (src.width / w) / (src.height / h)); x.fillStyle = x.createPattern(src, 'repeat'); x.fillRect(0, 0, W / s * 2 + 4, W / s * 3); x.restore(); };
   if (kind === 'metal') { const m = metal(o.metal), g = x.createLinearGradient(0, 0, W, H); [[0, 0.72], [0.3, 1.22], [0.5, 0.95], [0.72, 1.3], [1, 0.7]].forEach(([a, b]) => g.addColorStop(a, shade(m[2], m[0] === 'black' ? 0.6 + b * 0.8 : b))); x.fillStyle = g; x.fillRect(0, 0, W, H); }
   else if (!p) { x.fillStyle = '#eee'; x.fillRect(0, 0, W, H); }
+  else if (OWN.has(p.id)) { const z = Math.max(W, H); x.drawImage(OWN.get(p.id), (W - z) / 2, (H - z) / 2, z, z); }
   else if (kind === 'door') { /* a real cabinet front: a drawer over two doors, in its door style, finish and hardware */
     const col = p.color, st = p.finish || 'Shaker', wood = WOODY.test(p.colorName || ''), K = W / 120, m0 = metal(o.metal || 'nickel'), hw = o.hw || 'bar', dkc = parseInt(col.slice(1, 3), 16) + parseInt(col.slice(3, 5), 16) + parseInt(col.slice(5, 7), 16) < 330, g = 1.3 * K; x.fillStyle = shade(col, dkc ? 0.35 : 0.5); x.fillRect(0, 0, W, H);
     const face = (a, b, w, h, sh = 1, turn) => { if (wood) { const q = grainCanvas(col, p.id).c; if (turn) { x.save(); x.beginPath(); x.rect(a, b, w, h); x.clip(); x.translate(a, b + h); x.rotate(-Math.PI / 2); x.drawImage(q, 0, 0, 160, 900, 0, 0, h, w); x.restore(); } else x.drawImage(q, (a * 3) % 200, 0, 260, 620, a, b, w, h); if (sh !== 1) { x.fillStyle = sh > 1 ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,' + (1 - sh) + ')'; x.fillRect(a, b, w, h); } } else { x.fillStyle = shade(col, sh); x.fillRect(a, b, w, h); } }, dk = `rgba(0,0,0,${dkc ? 0.55 : 0.3})`, lt = `rgba(255,255,255,${dkc ? 0.24 : 0.6})`, edge = (a, b, w, h, inn) => { x.lineWidth = 1.2 * K; x.strokeStyle = inn ? dk : lt; x.beginPath(); x.moveTo(a, b + h); x.lineTo(a, b); x.lineTo(a + w, b); x.stroke(); x.strokeStyle = inn ? lt : dk; x.beginPath(); x.moveTo(a + w, b); x.lineTo(a + w, b + h); x.lineTo(a, b + h); x.stroke(); };

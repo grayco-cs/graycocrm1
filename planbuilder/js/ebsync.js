@@ -331,6 +331,7 @@ export function installEB(app) {
       const cloud = (await app.ebPlans()).find(r => r && r.id === planId);
       if (cloud) app.openCloudPlan(cloud); else if (local) app.open(local);
       if (q.get('view') === 'estimate' && app.setView) app.setView('estimate');
+      const ch = q.get('choice'); if (ch && job && app.useCustomerChoice) { try { history.replaceState(null, '', location.pathname + '?plan=' + encodeURIComponent(planId) + '&job=' + encodeURIComponent(job)); } catch (e) { /* the address stays */ } await app.useCustomerChoice(planId, job, ch); }   /* patch ROOMDESIGN: "Use these choices"; a reload does not do it twice */
       return;
     }
     if (!job) return;

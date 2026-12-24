@@ -1548,10 +1548,10 @@ export const DEFAULT_CATALOG = [
 {"id":"rd-hw-ring","category":"cabinet","kind":"object","name":"Handle – ring pull","color":"#b9b5ad","objType":"box","w":0.5,"h":0.1,"d":0.1,"rk":"hw","v":"ring","style":1},
 {"id":"rd-hw-leather","category":"cabinet","kind":"object","name":"Handle – leather tab","color":"#b9b5ad","objType":"box","w":0.5,"h":0.1,"d":0.1,"rk":"hw","v":"leather","style":1},
 {"id":"rd-hw-edge","category":"cabinet","kind":"object","name":"Handle – edge pull","color":"#b9b5ad","objType":"box","w":0.5,"h":0.1,"d":0.1,"rk":"hw","v":"edge","style":1},
-{"id":"rd-set-wetbar","category":"cabinet","kind":"object","name":"Wet bar, 5 feet","color":"#e9e4da","objType":"box","w":5,"h":7.5,"d":2,"rk":"set","v":"wetbar","style":1,"grp":"set"},
+{"id":"rd-set-wetbar","category":"cabinet","kind":"object","name":"Wet bar, 6 feet","color":"#e9e4da","objType":"box","w":6,"h":7.5,"d":2,"rk":"set","v":"wetbar","style":1,"grp":"set"},
 {"id":"rd-set-drybar","category":"cabinet","kind":"object","name":"Dry bar, 5 feet","color":"#e9e4da","objType":"box","w":5,"h":7.5,"d":2,"rk":"set","v":"drybar","style":1,"grp":"set"},
 {"id":"rd-set-coffee","category":"cabinet","kind":"object","name":"Coffee station, 4 feet","color":"#e9e4da","objType":"box","w":4,"h":7.5,"d":2,"rk":"set","v":"coffee","style":1,"grp":"set"}
 ];
 const BY = new Map(DEFAULT_CATALOG.map(p => [p.id, p]));
-export function findProduct(catalog, id) { return id == null ? null : BY.get(id) || null; }
+export function findProduct(catalog, id) { return id == null ? null : BY.get(id) || (/^own-/.test(id) && catalog ? catalog.find(p => p.id === id) || null : null); }
 export function applyLayers() {}   // stands in for layers.js too: the customer's page has no layers (studs, pipes, wires)

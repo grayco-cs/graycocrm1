@@ -58,10 +58,13 @@ function pick(job, plans, ids, o){
   if (o && o.gc) return { plan: null, last: made, why: 'gc' };
   return { plan: made, last: made, why: 'auto' };
 }
+/* patch ROOMDESIGN: "Let the customer choose" — job.design3dPlan.choose { on, planId, allow [groups], locked, at, by }. Off until staff turn it on; a design
+   taken off the portal has no choosing either */
+function chooseOf(job){ var c = job && job.design3dPlan; if (!c || typeof c !== 'object' || c.mode === 'off') return null; var k = c.choose; if (!k || typeof k !== 'object' || k.on !== true || !s(k.planId)) return null; return { planId: s(k.planId), allow: arr(k.allow).map(s).filter(Boolean), locked: k.locked === true, at: s(k.at) }; }
 /* is it worth reading the (big) plans list for this job? A plan sent to the CRM always makes / keeps an estimate that names it, and a
    person's own pick names it too. A hint only: whose plan it is is decided by the plan's own job (plansOf). */
 function mayHave(job, estimates, ids){
-  var c = job && job.design3dPlan || {}; if (c.mode === 'off') return false; if (c.mode === 'on') return true;
+  var c = job && job.design3dPlan || {}; if (c.mode === 'off') return false; if (c.mode === 'on' || chooseOf(job)) return true;
   var w = {}; arr(ids).forEach(function(i){ if (s(i)) w[s(i)] = 1; });
   return arr(estimates).some(function(e){ return e && (s(e.fromPlan) || s(e.source) === 'planbuilder') && (w[s(e.pid)] || w[s(e.jobId)] || w[s(e.leadId)]); });
 }
@@ -79,7 +82,10 @@ var SHAPE = {
   roofs: { id: ['id', 'levelId', 'materialId', 'style', 'ridge'], num: ['x', 'y', 'w', 'd', 'pitch', 'overhang', 'parapet', 'layers'] }
 };
 /* the only words of a placed piece's look that go out, and each may only be an id (letters, digits, - . : _) */
-var LOOKS = /^(k|cab|counter|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade|fst|trim|fill|frame|edge|fall|pot|band|nich|sinks|bas|bs|bst|blay|in|at|hng)$/;
+var LOOKS = /^(k|cab|counter|splash|fau|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade|fst|trim|fill|frame|edge|fall|pot|band|nich|sinks|bas|bs|bst|blay|in|at|hng)$/;
+/* patch ROOMDESIGN: the cabinet runs, only for a design the customer may choose colors on (the page works the cabinets out again) */
+var RUN = { id: ['id', 'kind', 'wall', 'cin', 'ucin'], num: ['side', 'at', 'len', 'x', 'y', 'd', 'rot', 'seat'], flag: ['base', 'up'] }, PART = { id: ['id', 'k', 'product', 'type', 'in'], num: ['at', 'w'] };
+function runOf(o){ var r = take(o, RUN); ['upH', 'splash', 'base', 'up'].forEach(function(k){ var v = o[k]; if (v === true || v === false) r[k] = v; else if (typeof v === 'number') r[k] = num(v); else if (v != null && id(v)) r[k] = id(v); }); r.parts = list(o.parts, PART, 200); r.extras = arr(o.extras).map(id).filter(Boolean).slice(0, 40); if (!r.look) r.look = {}; return r; }
 function take(o, S){
   var r = {};
   arr(S.id).forEach(function(k){ if (o[k] != null && o[k] !== '') { var v = id(o[k]); if (v) r[k] = v; } });
@@ -102,7 +108,7 @@ function forCustomer(P, o){
     schema: 1, type: id(P.type), name: '', client: '',
     levels: arr(P.levels).slice(0, 12).map(function(l){
       l = l || {}; var r = { id: id(l.id), name: '', elevation: num(l.elevation) || 0, height: num(l.height) || 9 };
-      r.walls = list(l.walls, SHAPE.walls); r.openings = list(l.openings, SHAPE.openings); r.items = list(l.items, SHAPE.items);
+      r.walls = list(l.walls, SHAPE.walls); r.openings = list(l.openings, SHAPE.openings); r.items = list(l.items, o && o.runs ? Object.assign({}, SHAPE.items, { id: SHAPE.items.id.concat(['run', 'of', 'part']) }) : SHAPE.items); if (o && o.runs) r.runs = arr(l.runs).filter(Boolean).slice(0, 200).map(runOf);
       r.rooms = arr(l.rooms).filter(Boolean).slice(0, 1000).map(function(x){ var y = take(x, SHAPE.rooms); y.name = /deck/i.test(s(x.name)) ? 'Deck' : ''; return y; });
       return r;
     }),
@@ -111,5 +117,5 @@ function forCustomer(P, o){
   };
 }
 return { MAX_MB: MAX_MB, kindOf: kindOf, isDesign: isDesign, docOn: docOn, tooBig: tooBig, title: title, onePerPlan: onePerPlan, pagesOn: pagesOn, missingParts: missingParts, drawn: drawn, isAuto: isAuto, personMade: personMade,
-  plansOf: plansOf, pick: pick, mayHave: mayHave, forCustomer: forCustomer };
+  plansOf: plansOf, pick: pick, mayHave: mayHave, chooseOf: chooseOf, forCustomer: forCustomer };
 });

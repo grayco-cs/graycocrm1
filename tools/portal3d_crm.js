@@ -3,6 +3,8 @@
    to be able to attach the pdf or attach the html so they can use the rendering … If there isn't one don't show the button").
    One place on the job: the 🏠 Portal card → 🧊. Add a design (an .html page, a PDF, a picture), use one that is already in the job's documents,
    show or take off the plan builder's model, and 👁 See it exactly as the customer does. Taking off never deletes the file.
+   patch ROOMDESIGN: "Let the customer choose" (off until staff turn it on): which parts they may choose, lock it, what they sent (every version is
+   kept), "See what they picked" and "Use these choices" (opens the plan with them as a new look; ours stays).
    Rules and the customer's cut-down model: /design3d-core.js (the server uses the same file). An attached page runs only in the closed box of
    /design3d-view.js — never as the CRM. Nobody is texted, e-mailed or pushed by anything here. No timers.
    API: window._gcDesign3D = { open(pid), isOne(doc), on(doc), tick(pid, doc, on), pages } (pages: PlanBuilder's customer pages, patch ATTICPLAN) — copy of tools/portal3d_crm.js, word for word.
@@ -58,10 +60,16 @@ function row(icon, name, sub, isOn, btns){
 }
 var ICON = { html: '🧊', pdf: '📄', image: '🖼' }, KIND = { html: 'They can turn it and use it', pdf: 'PDF', image: 'Picture' };
 
+/* patch ROOMDESIGN: what a customer may choose, in plain words (the same groups as planbuilder/js/roomchoices.js) */
+var GR = [['style', 'Whole styles'], ['cab', 'Cabinets and handles'], ['counter', 'Counters'], ['tile', 'Backsplash and tile'], ['floor', 'Floor'], ['paint', 'Wall color'], ['metal', 'Metal, faucets and lights'], ['fix', 'Sink, vanity, tub, toilet, mirror, shower glass'], ['app', 'Appliances and hood'], ['own', 'Their own colors, pictures and products']];
+function hasRoom(x){ return !!x && arr(x.data && x.data.levels).some(function(l){ return arr(l && l.runs).length || arr(l && l.items).some(function(i){ return /^rd-(van|ped|tub|shower|wc)/.test(s(i && i.productId)); }); }); }
+function when(v){ var t = Date.parse(v); return t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; }
+function planUrl(x, pid, id){ return '/planbuilder/?plan=' + encodeURIComponent(s(x.id)) + '&job=' + encodeURIComponent(pid) + '&view=split&choice=' + encodeURIComponent(id); }
+
 function open(pid, note){
   pid = s(pid); var A = P(); if (!A) return; var p = A.proj(pid); if (!p) return;
   if (!(W._gcPortalEd && W._gcPortalEd.can(pid))) { A.toast('Only the job’s PM, the office or an admin changes what the customer sees.', '#92400e'); return; }
-  var sh = A.sheet(ID, '🧊 3D design'), C = null, S = { docs: [], pick: null, model: null, srv: null };
+  var sh = A.sheet(ID, '🧊 3D design'), C = null, S = { docs: [], pick: null, model: null, srv: null, plan: null, got: null };
   sh.ov.setAttribute('data-gc-keep', '1'); sh.body.innerHTML = '<div style="padding:16px 0;color:#5b5a56">Looking…</div>';
   function msg(t, bad){ var m = sh.body.querySelector('#gc-d3-msg'); if (m) { m.textContent = t || ''; m.style.color = bad ? '#b91c1c' : '#5b5a56'; } }
   function load(){
@@ -70,9 +78,26 @@ function open(pid, note){
       S.docs = r[0]; S.srv = r[2]; var ids = idsOf(p), gc = S.srv.off ? true : !!S.srv.gc, k = C.pick(p, r[1], ids, { gc: gc, pages: C.pagesOn(S.docs) });
       S.pick = k; S.model = k.plan;
       if (k.why === 'auto' && !S.srv.off && S.srv.plan !== s(k.plan.id)) S.model = null;   /* the customer's page has the last word */
+      var ch = p.design3dPlan && p.design3dPlan.choose; S.plan = (ch && C.plansOf(r[1], ids).filter(function(x){ return s(x.id) === s(ch.planId); })[0]) || k.last; if (!hasRoom(S.plan)) S.plan = null;
+      if (S.plan && ch && !S.got && !S.srv.off) A.api({ action: 'design-picks', projectId: pid, planId: s(S.plan.id) }).then(function(q){ S.got = q.ok ? q.data : { off: true }; choosing(); });
       paint();
     });
   }
+  /* patch ROOMDESIGN: "Let the customer choose" */
+  function choosing(){
+    var box = sh.body.querySelector('#gc-d3-ch'), x = S.plan; if (!box || !x) return; var ch = (p.design3dPlan && p.design3dPlan.choose) || {}, on1 = !!C.chooseOf(p), al = arr(ch.allow), chk = function(id, t, v, big){ return '<label style="display:flex;gap:10px;align-items:center;min-height:' + (big ? 48 : 40) + 'px;font-size:' + (big ? 16 : 14) + 'px;' + (big ? 'font-weight:700;' : '') + 'cursor:pointer"><input type="checkbox" data-d3c="' + id + '"' + (v ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:#D4A017;flex:none">' + esc(t) + '</label>'; };
+    var h = '<div style="font-weight:800;font-size:13px;color:#8A5A00;margin:14px 0 2px">CUSTOMER CHOICES</div>' + chk('on', 'Let the customer choose', on1, true) + '<div style="font-size:13px;color:#5b5a56;margin:0 0 6px">They open their room in 3D, pick styles and colors, and send you what they like. Walls and sizes stay as you drew them. No prices show.</div>';
+    if (on1) { h += '<details' + (S.dopen ? ' open' : '') + ' style="border-top:1px solid #EFEAE0;padding:6px 0"><summary style="min-height:40px;display:flex;align-items:center;cursor:pointer;font-weight:700;font-size:14px">What they may choose ▾</summary>' + GR.map(function(g){ return chk(g[0], g[1], !al.length || al.indexOf(g[0]) >= 0); }).join('') + '</details>' + chk('lock', 'Lock their choices (they can look, not change)', ch.locked === true); }
+    var G = S.got, L = G && !G.off ? arr(G.sent).slice().reverse() : []; if (L.length) h += L.map(function(q){ return row('🎨', (q.name || 'Their choices') + ' · version ' + q.v, 'Sent ' + when(q.at) + (q.used ? ' · On the plan since ' + when(q.used.at) + ' (' + s(q.used.by) + ')' : ''), null, btn('csee', q.id, '👁 See what they picked') + btn('cuse', q.id, 'Use these choices', !q.used)); }).join(''); else if (on1) h += '<div style="font-size:13px;color:#5b5a56;padding:8px 0">' + (G ? G.off ? 'What they sent could not load. Open this again in a minute.' : 'Nothing sent yet.' : 'Looking for what they sent…') + '</div>';
+    box.innerHTML = h; var dt = box.querySelector('details'); if (dt) dt.ontoggle = function(){ S.dopen = dt.open; };
+    box.querySelectorAll('[data-d3c]').forEach(function(i){ i.onchange = function(){ var k = i.getAttribute('data-d3c'), v = i.checked; box.querySelectorAll('input').forEach(function(z){ z.disabled = true; });
+      A.saveProject(pid, function(q){ var d = Object.assign({}, q.design3dPlan), c = Object.assign({ allow: [] }, d.choose, { planId: s(x.id), at: now(), by: A.me() }); if (k === 'on') { c.on = v; if (v && d.mode === 'off') { d.mode = 'on'; d.id = s(x.id); d.at = now(); d.by = A.me(); } } else if (k === 'lock') c.locked = v; else { var a = arr(c.allow).length ? arr(c.allow) : GR.map(function(g){ return g[0]; }); a = a.filter(function(g){ return g !== k; }); if (v) a.push(k); c.allow = a.length ? a : ['style']; } d.choose = c; q.design3dPlan = d; })
+        .then(function(){ p = A.proj(pid) || p; if (k === 'on') { note = { t: v ? 'The customer can pick colors and styles in their portal now.' : 'Choosing is off. What they sent is kept.' }; return load(); } choosing(); }, function(er){ msg('Could not save it (' + (er && er.message || er) + ').', true); choosing(); }); }; });
+  }
+  function seePicks(q){ var x = S.plan, G = S.got; viewer().then(function(V){ V.open({ kind: 'model', title: 'What the customer picked', id: s(x.id),
+    load: function(){ return Promise.resolve({ model: C.forCustomer(x.data, { runs: true }), choose: { allow: arr(q.allow), pics: arr(G.pics), extra: arr(G.extra), url: G.url || {} }, review: { sent: q, say: G.say || {}, title: (q.name || 'Their choices') + ', version ' + q.v, sub: 'Sent ' + when(q.at) + '. Nothing here is priced yet.', use: true, mayCatalog: /^(admin|office|estimator)$/.test(role()) } }); },
+    act: function(op, d){ if (op === 'use') { W.open(planUrl(x, pid, q.id), '_blank'); return Promise.resolve({ ok: true, say: 'The plan opened in a new tab with their choices as a new look. Yours is kept.' }); } if (op !== 'own') return Promise.resolve({ ok: false });
+      return A.api({ action: 'design-picks', projectId: pid, op: 'own', own: d.own, state: d.state, note: d.note }).then(function(r){ if (r.ok) (G.say = G.say || {})[d.own] = { state: d.state, note: d.note }; return r.ok ? { ok: true } : { ok: false, error: r.error || r.data && r.data.error }; }); } }); }).catch(function(){ msg('The 3D window could not load. Check the internet and try again.', true); }); }
   function paint(){
     var des = C.onePerPlan(S.docs.filter(function(d){ return d.design3d && d.archived !== true; })), any = des.some(on) || !!S.model;
     var cand = S.docs.filter(function(d){ return !d.design3d && d.archived !== true && !made(d) && (htmlFile(d) || (C.kindOf(d) && /\b3d\b|render/i.test(s(d.name) + ' ' + s(d.cat)))); }).slice(0, 12);
@@ -83,8 +108,9 @@ function open(pid, note){
     var x = S.pick && S.pick.why !== 'page' && S.pick.last; if (x) { var auto = !C.personMade(x);
       h += row('📐', 'Plan builder 3D model', (auto ? 'Automatic draft. Look at it before a customer does.' : 'Saved by ' + who(x.by) + (day(x.updatedAt || x.savedAt) ? ' · ' + day(x.updatedAt || x.savedAt) : '')) + ' · No prices or notes go with it.', S.srv.off && S.pick.why === 'gc' ? null : !!S.model,
         btn('mseen', x.id, '👁 See it') + (S.model ? btn('moff', x.id, 'Take off the portal') : btn('mon', x.id, 'Put on the portal', true))); }
+    if (S.plan) h += '<div id="gc-d3-ch"></div>';
     if (cand.length) h += '<div style="font-weight:800;font-size:13px;color:#8A5A00;margin:14px 0 2px">ALREADY IN THIS JOB’S DOCUMENTS</div>' + cand.map(function(d){ var k = C.kindOf(d); return row(ICON[k] || '📄', d.name || 'File', s(d.cat), null, btn('see', d.id, '👁 See it') + btn('on', d.id, 'Use as the 3D design', true)); }).join('');
-    sh.body.innerHTML = h; if (note) { msg(note.t, note.bad); note = null; }
+    sh.body.innerHTML = h; choosing(); if (note) { msg(note.t, note.bad); note = null; }
     sh.body.querySelector('#gc-d3-up').onchange = function(){ var f = this.files && this.files[0]; this.value = ''; if (f) add(f); };
   }
   function add(f){
@@ -111,9 +137,10 @@ function open(pid, note){
     var a = b.getAttribute('data-d3a'), id = b.getAttribute('data-id'), d = S.docs.filter(function(x){ return s(x.id) === id; })[0], x = S.pick && S.pick.last;
     if (a === 'see' && d) return see(d);
     if (a === 'mseen' && x) return seeModel(x);
+    var cq = /^c(see|use)$/.test(a) && S.got && arr(S.got.sent).filter(function(z){ return z.id === id; })[0]; if (cq) { if (a === 'csee') seePicks(cq); else { W.open(planUrl(S.plan, pid, cq.id), '_blank'); msg('The plan opened in a new tab with their choices as a new look. Yours is kept.'); } return; }
     b.disabled = true;
     var go = (a === 'on' || a === 'off') && d ? mark(pid, d, a === 'on')
-      : (a === 'mon' || a === 'moff') && x ? A.saveProject(pid, function(q){ q.design3dPlan = { mode: a === 'mon' ? 'on' : 'off', id: s(x.id), at: now(), by: A.me() }; }) : null;
+      : (a === 'mon' || a === 'moff') && x ? A.saveProject(pid, function(q){ q.design3dPlan = Object.assign({}, q.design3dPlan, { mode: a === 'mon' ? 'on' : 'off', id: s(x.id), at: now(), by: A.me() }); }) : null;
     if (!go) { b.disabled = false; return; }
     go.then(function(){ note = { t: /on$/.test(a) ? 'The customer has a 3D design button now.' : 'Taken off the portal. The file is kept.' }; return load(); }).catch(function(er){ b.disabled = false; msg('Could not save it (' + (er && er.message || er) + ').', true); });
   });
@@ -185,6 +212,9 @@ var pages = {
       return docsAll(h.p, h.ids.slice(0, 1)).then(function(l){ l.forEach(function(d){ if (d.archived !== true && d.ref && !d.design3d && (/^image\/(jpe?g|png|webp)/i.test(s(d.type)) || /\.(jpe?g|png|webp)$/i.test(s(d.name)))) add({ name: s(d.name) || 'Picture', ref: s(d.ref), thumb: s(d.thumbRef || d.ref) }); }); return out.slice(0, 80); }); }); },
   thumb: function(x){ return x.thumb && W._gcFileUrl ? Promise.resolve(W._gcFileUrl(x.thumb)) : Promise.resolve(x.turl || ''); },
   photo: function(x){ return x.ref ? pages.file(x.ref).catch(function(e){ if (!x.url) throw e; return outside(x.url); }) : outside(x.url); },
+  /* patch ROOMDESIGN: what the customer sent for a plan, and that it is on the plan now */
+  choices: function(pid, planId){ var h = home(pid), A = P(); if (!h || h.place !== 'job' || !role()) return Promise.resolve(null); return A.api({ action: 'design-picks', projectId: h.pid, planId: s(planId) }).then(function(r){ return r.ok ? r.data : null; }, function(){ return null; }); },
+  used: function(pid, id){ var h = home(pid), A = P(); if (!h || !role()) return Promise.resolve({ ok: false }); return A.api({ action: 'design-picks', projectId: h.pid, op: 'used', id: s(id) }); },
   file: function(ref){ return Promise.resolve(W._gcFileBlob(ref)); },
   store: function(pid, blob, name){ var h = home(pid); if (!h || !role()) return Promise.resolve(null); var f; try { f = new File([blob], name, { type: blob.type || 'image/jpeg' }); } catch (e) { blob.name = name; f = blob; } return W._gcStoreFile(f, { kind: 'photo', pid: h.pid, name: name }); }
 };
