@@ -269,9 +269,13 @@ function isJobPm(u, p){
   function is(v){ v = low(v); return !!v && (v === e || v === id); }
   return is(p.pmEmail) || is(p.pmId) || is(p.pmUserId) || (!!nm && (low(p.pm) === nm || low(p.pmName) === nm));
 }
-/* patch CLOSEPHONE: who may close out as the job's PM: never an Assistant PM or a superintendent, not even when typed in as the job's PM (then an
-   admin or the office closes the job). One rule for the press, the confirm and the card. isJobPm (pay, reminders) stays as it is. */
-function closerPm(u, p){ return isJobPm(u, p) && !/\bapm\b|assistant p|superintendent|^super\b/i.test(s(u && u.role)); }
+/* patch CLOSEPHONE: who may close out as the job's PM: only somebody whose role IS a project manager, by the CRM's own list (roles.js built-ins and
+   positions-core.js presets with "jobs.close": PM, Senior PM, Roofing Manager, Insurance PM). Any other role, an unknown one or none: no, also when
+   typed in as the job's PM; then an admin or the office closes the job. One rule for the press, the confirm and the card. A role an admin made
+   comes in as the role it works like (pmcloseout.js roleOf). isJobPm (pay, reminders) stays as it is. */
+var PM_ROLE = /^((senior|lead|residential|commercial|roofing|insurance|insurance restoration|senior (residential|commercial|roofing|insurance)) )?(project manager|pm)$|^(senior )?insurance( restoration manager| manager)?$|^roofing manager$/;
+function pmRole(r){ return PM_ROLE.test(low(r).replace(/\./g, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim()); }
+function closerPm(u, p){ return isJobPm(u, p) && u.noClose !== true && pmRole(u.role); }
 /* the PM's closeout date ('' = not closed out). Only a PM press / confirm, or an Admin's waiver, counts — never an automation. */
 function pmCloseoutAt(p){
   var c = p && p.pmCloseout; if (!c || typeof c !== 'object' || c.auto === true || c.undone) return '';
@@ -283,7 +287,9 @@ function pmCloseoutAt(p){
      lienOnFile: bool, closeoutDocs: bool, inspectionTracked: bool, inspectionClosed: bool, punchOpen: n } */
 /* patch CLOSEPHONE: no-charge work: no contract price, no invoice, no approved change order with an amount — and only when the invoice and
    change-order lists were really read (f.listsRead; an empty list on a slow phone is not "nothing to bill") */
-function looksFree(f){ var m = f && f.money; return !!m && m.ok === true && !(n2(m.contractTotal) > 0) && !(n2(m.billed) > 0) && !(n2(f.invoices) > 0); }
+function looksFree(f){ var m = f && f.money; return !!m && m.ok === true && !(n2(m.contractTotal) > 0) && !(n2(m.billed) > 0) && !(n2(f.invoices) > 0) && !signedWork(f); }
+/* signed (an estimate or a contract) is never no-charge, also with the contract price still empty */
+function signedWork(f){ return !!f && (f.signed === true || n2(f.signedAmt) > 0); }
 function noCharge(f){ return looksFree(f) && f.listsRead === true && !(n2(f.money.coTotal) > 0) && !(n2(f.coMoney) > 0); }
 function closeoutChecklist(f){
   f = f || {}; var un = arr(f.unpaid && f.unpaid.map ? f.unpaid.map(function(x){ return typeof x === 'object' ? x : { name: x }; }) : []).map(function(x){ return s(x.name); });
@@ -557,8 +563,8 @@ var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN:
   snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
   addDays: addDays, dow: dow, money: money,
   is1099: is1099, payFreqOf: payFreqOf, allowedFreqs: allowedFreqs, fixFreq: fixFreq, normalizeFreqs: normalizeFreqs, runPerYear: runPerYear,   /* PAYBIWEEKLY */
-  PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, closerPm: closerPm, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
-  jobStage: jobStage, pressComplete: pressComplete, confirmCloseout: confirmCloseout, waiveCloseout: waiveCloseout, guardSave: guardSave, gateJobs: gateJobs, moneyOpen: moneyOpen, looksFree: looksFree, noCharge: noCharge, paidCloseout: paidCloseout };
+  PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, closerPm: closerPm, pmRole: pmRole, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
+  jobStage: jobStage, pressComplete: pressComplete, confirmCloseout: confirmCloseout, waiveCloseout: waiveCloseout, guardSave: guardSave, gateJobs: gateJobs, moneyOpen: moneyOpen, looksFree: looksFree, signedWork: signedWork, noCharge: noCharge, paidCloseout: paidCloseout };
 if (root) root._gcPayReviewCore = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : null);

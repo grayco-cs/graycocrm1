@@ -154,7 +154,7 @@ process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
 
 console.log('F. PM closeout (node)');
 {
-  const PMU = { id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }, ADM = { id: 'u-a', name: 'Tess Owner', email: 'o@example.test', admin: true }, OFC = { id: 'u-o', name: 'Office Demo', email: 'off@example.test', office: true }, CREW = { id: 'u-c', name: 'Casey Crew', email: 'c@example.test' };
+  const PMU = { role: 'project manager', id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }, ADM = { id: 'u-a', name: 'Tess Owner', email: 'o@example.test', admin: true }, OFC = { id: 'u-o', name: 'Office Demo', email: 'off@example.test', office: true }, CREW = { id: 'u-c', name: 'Casey Crew', email: 'c@example.test' };
   const good = { invoices: 2, unpaid: [], retainageHeld: 0, billsUnpaid: [], contractSigned: true, cosUnsigned: [], lienNeeded: true, lienOnFile: true, closeoutDocs: true, inspectionTracked: true, inspectionClosed: true, punchOpen: 0 };
   const bad = Object.assign({}, good, { unpaid: ['INV-2'], retainageHeld: 500, billsUnpaid: ['Demo Plumbing'], cosUnsigned: ['CO 3'], lienOnFile: false, closeoutDocs: false, inspectionClosed: false, punchOpen: 2 });
   const jp = { id: 'JP', name: 'Demo PM job', status: 'active', pct: 100, pm: 'Demo PM', pmEmail: 'pm@example.test' };

@@ -52,6 +52,11 @@ function ymd(v){ return s(v).slice(0, 10); }
 
 /* ── who is signed in ── */
 function myEmail(){ try { var e = W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email(); if (e) return low(e); } catch (e) {} try { return low(localStorage.getItem('grayco_user')); } catch (e) { return ''; } }
+/* patch CLOSEPHONE: a person's role by the CRM's role list: a role an admin made counts as the role it works like; one known only by the profile (role "staff") by that */
+function roleOf(u){ var r = s(u && u.role); try { if (W.__GC_ROLES__ && W.__GC_ROLES__.gateText) r = W.__GC_ROLES__.gateText(r); } catch (e) {} r = low(r); return r && r !== 'staff' && r !== 'user' ? r : low(u && (u.profile || u.title)); }
+function posId(){ try { var d = W.GC && W.GC.position && W.GC.position(), id = s(d && d.id); return id === 'staff' ? '' : id; } catch (e) { return ''; } }
+/* the signed-in person's position is a known one that does not close jobs (Assistant PM, superintendent, field …) */
+function posNoClose(){ try { var id = posId(); return !!id && !/estimator$/.test(id) && !W.GC.can('jobs.close'); } catch (e) { return false; } }
 function me(){
   var e = myEmail(), u = arr(C().users).filter(function(x){ return e && low(x.email) === e; })[0] || {};
   var role = low(u.role), admin = false;
@@ -59,7 +64,7 @@ function me(){
   admin = admin || u.admin === true || /^(admin|administrator|owner)/.test(role);
   var mkt = u.marketing === true || role === 'marketing';
   var office = !mkt && (u.office === true || /^office/.test(role) || low(u.profile) === 'office' || e.indexOf('office@') === 0);
-  return { id: s(u.id), name: s(u.name) || e, email: e, admin: admin && !mkt, office: office, role: role && role !== 'staff' && role !== 'user' ? role : low(u.profile || u.title) || role /* patch CLOSEPHONE: an Assistant PM or superintendent known only by the profile */, active: u.active !== false };
+  return { id: s(u.id), name: s(u.name) || e, email: e, admin: admin && !mkt, office: office, role: roleOf(u) || posId(), noClose: posNoClose(), active: u.active !== false };
 }
 function userByName(nm){ nm = low(nm); return arr(C().users).filter(function(u){ return nm && low(u.name) === nm; })[0] || null; }
 function pmUser(p){
@@ -135,6 +140,12 @@ function facts(p){
   /* patch CLOSEPHONE: the approved change orders with an amount, from every place they are kept; and what the cloud's own lists say */
   out.coMoney = coSum(pid, arr(C().changeOrders).concat(arr(C().cos)).filter(mine).concat(arr(p.cos), arr(p.changeOrders), FR.at ? FR.cos.filter(mine) : []));
   if (FR.at) { out.late = FR.invs.some(function(i){ return i && s(i.pid || i.projectId || i.jobId) === pid && !gone(['invs', 'invoices'], i) && (i.type === 'client' || (!i.type && !i.vendor && !i.sub)); }) && !cl.length; out.listsRead = !out.late; }
+  /* a signed estimate or contract on the job, also with the contract price still empty: the amount the CRM already uses */
+  try { var AS = W._gcAutoStage, sg = AS && AS.signed ? AS.signed(p) : null, est = arr(C().estimates).filter(function(e){ return e && s(e.pid || e.projectId || e.jobId) === pid && !e.deleted && !e.archived && !VOID.test(s(e.status)) && (low(e.contractStatus) === 'signed' || e.customerSigned === true || !!s(e.signedAt) || !!s(e.contractSignedAt) || /^(signed|accepted)$/i.test(s(e.status))); });
+    var acct = 0; try { acct = n2(W._gcAcctContract && W._gcAcctContract(p)); } catch (e1) {}
+    out.signed = !!sg || est.length > 0 || (!AS && (/^(signed|executed)$/.test(low(p.contractStatus)) || !!s(p.contractSignedAt)));
+    out.signedAmt = Math.max(acct, n2(sg && sg.amount), est.reduce(function(m, e){ return Math.max(m, n2(e.totalCharge) || n2(e.quoteTotal) || n2(e.total)); }, 0));
+  } catch (e) { out.listsRead = false; }
   return out;
 }
 
@@ -256,6 +267,7 @@ function cardHtml(pid){
       : f.late ? 'There is an invoice or a change order on this job that this screen has not loaded yet. Reload the page, then look again.'
       : FR.err ? 'The invoices could not be loaded, so this job can’t be closed out yet. Check the signal and try again.' : 'Still loading the invoices. One moment.') + '</div>'
     + (FR.err && !f.late && !(f.coMoney > 0) ? '<div style="display:flex;margin:4px 0;">' + btn('reread', 'Try again') + '</div>' : '');
+  else if (!fin && mo && CORE.signedWork(f) && !(mo.contractTotal > 0) && !(f.invoices > 0)) top = '<div data-pmco-signed="1" style="font-size:12px;font-weight:700;margin:2px 0 4px;">The customer signed for this job' + (f.signedAmt > 0 ? ' (' + esc(CORE.money ? CORE.money(f.signedAmt) : '$' + f.signedAmt) + ')' : '') + ', but it has no contract price and no invoice. Put in the contract price and bill it. Once it is paid, this job closes out by itself.</div>';
   h += top;
   /* CLOSEOUT2: the money (needed) first, then the encouraged ticks (closeout papers + the rest of the list) */
   var li = function(x){ var need = x.req === true; return '<li data-pmco-item="' + x.k + '" data-ok="' + (x.ok ? 1 : 0) + '"' + (need ? ' data-pmco-req="1"' : ' data-pmco-enc="1"') + ' style="margin:2px 0;break-inside:avoid;">' + (x.ok ? '✓ ' : need ? '✗ ' : '○ ') + '<b>' + esc(x.l) + '</b>' + (x.why && (need || !x.ok) ? ' <span style="color:' + (need ? '#b45309' : '#6b7280') + ';">— ' + esc(x.why) + '</span>' : '') + '</li>'; };
