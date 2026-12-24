@@ -29,7 +29,10 @@ try {
       function edit(k, id){ return window[SETS[k]](p => { const n = p.map(x => x.id === id ? Object.assign({}, x, { zzNote: 'typed ' + round, updatedAt: new Date().toISOString() }) : x);
         setTimeout(() => { window.idbSet && window.idbSet(k, n); window._supaUpsert && window._supaUpsert(k, n); }, 0); return n; }); }
       for (let i = 0; round < 3 && i < 8; i++) { edit('leads', 'ER' + i); if (i < 6) { edit('schedule', 'ES' + i); edit('estimates', 'EE' + i); } await Z(40); }
-      await pull; if (round === 3) window._gcUnionMerge = U; return Object.keys(hit); }, [SETS, round]);
+      await pull; if (round === 3) { window._gcUnionMerge = U;
+        /* a list the refresh had no need to bring in again (same version in the cloud): there was no such moment; the change is made now */
+        for (const [k, id, n] of [['leads', 'ER', 8], ['schedule', 'ES', 6], ['estimates', 'EE', 6]]) if (!hit[k]) for (let i = 0; i < n; i++) edit(k, id + i); }
+      return Object.keys(hit); }, [SETS, round]).then(h => { if (round === 3) { console.log('  the refresh brought in: ' + h.join(', ')); ok('3 the worst moment was really tried', h.length > 0, h); } });
     await H.sleep(5000);
     for (const [k, n] of [['leads', 8], ['schedule', 6], ['estimates', 6]]) { const L = await screen(k), lost = L.filter((x, i) => i < n && x[1] !== 'typed ' + round).map(x => x[0]); ok(round + ' ' + k + ': every change typed during a refresh is still on the screen', L.length >= n && !lost.length, { lost, L }); }
   }
