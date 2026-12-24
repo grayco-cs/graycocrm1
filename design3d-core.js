@@ -79,7 +79,7 @@ var SHAPE = {
   roofs: { id: ['id', 'levelId', 'materialId', 'style', 'ridge'], num: ['x', 'y', 'w', 'd', 'pitch', 'overhang', 'parapet', 'layers'] }
 };
 /* the only words of a placed piece's look that go out, and each may only be an id (letters, digits, - . : _) */
-var LOOKS = /^(k|cab|counter|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade|fst|trim|fill|frame|edge|fall|pot|band|nich|sinks|bas|bs|bst|blay)$/;
+var LOOKS = /^(k|cab|counter|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade|fst|trim|fill|frame|edge|fall|pot|band|nich|sinks|bas|bs|bst|blay|in|at|hng)$/;
 function take(o, S){
   var r = {};
   arr(S.id).forEach(function(k){ if (o[k] != null && o[k] !== '') { var v = id(o[k]); if (v) r[k] = v; } });

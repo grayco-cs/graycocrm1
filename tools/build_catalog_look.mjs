@@ -4,7 +4,7 @@
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..'), OUT = path.join(ROOT, 'planbuilder/js/catalog-look.js');
 const { DEFAULT_CATALOG } = await import(pathToFileURL(path.join(ROOT, 'planbuilder/js/catalog.js')).href);
-const KEEP = ['id', 'category', 'kind', 'name', 'color', 'color2', 'finish', 'colorName', 'material', 'pattern', 'objType', 'openingType', 'w', 'h', 'd', 'elev', 'sill', 'depth', 'pool', 'poolPart', 'round', 'flowers', 'border', 'ceiling', 'rk', 'v', 'tw', 'th', 'lay', 'gloss', 'vary', 'vein', 'rough', 'metal', 'wood', 'bevel', 'style', 'sinks', 'size', 'panel'];
+const KEEP = ['id', 'category', 'kind', 'name', 'color', 'color2', 'finish', 'colorName', 'material', 'pattern', 'objType', 'openingType', 'w', 'h', 'd', 'elev', 'sill', 'depth', 'pool', 'poolPart', 'round', 'flowers', 'border', 'ceiling', 'rk', 'v', 'tw', 'th', 'lay', 'gloss', 'vary', 'vein', 'rough', 'metal', 'wood', 'bevel', 'style', 'sinks', 'size', 'panel', 'on', 'grp'];
 const rows = DEFAULT_CATALOG.filter(p => p.kind !== 'labor' && p.category !== 'labor').map(p => { const o = {}; KEEP.forEach(k => { if (p[k] !== undefined && p[k] !== '') o[k] = p[k]; }); return JSON.stringify(o); });
 const txt = `// catalog-look.js — made by tools/build_catalog_look.mjs from catalog.js (do not edit). Looks only: no price, no labor, no vendor.
 // The customer portal's 3D page uses this file where PlanBuilder uses catalog.js (design3d-model.html's import map).

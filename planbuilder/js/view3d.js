@@ -12,6 +12,7 @@ import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildRoomFix, mergeGroup, tileMat as roomTile } from './roomfix3d.js';   // patch ROOMDESIGN
+import { opensUp } from './room-core.js';
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
@@ -426,6 +427,13 @@ export class View3D {
       const m = this.opts.damage && r.damaged ? red : this.opts.highlightNew && r.phase === 'existing' ? grey : null;
       if (m) grp.traverse(o => { if (o.isMesh) o.material = m; });
     });
+  }
+
+  /* patch ROOMDESIGN: open one cabinet to see inside (again = shut). Only that piece is drawn again. */
+  openItem(id, on) {
+    const lv = this.app.project.levels.find(l => l.items.some(i => i.id === id)), it = lv && lv.items.find(i => i.id === id); const was = this.openId || '', next = it && opensUp(it, findProduct(this.app.catalog, it.productId)) && (on || (on !== false && was !== id)) ? id : ''; if (next === was) return false; this.openId = next;
+    [was, next].filter(Boolean).forEach(q => { const l = this.app.project.levels.find(x => x.items.some(i => i.id === q)), i = l && l.items.find(x => x.id === q); let g = null; this.root.traverse(o => { if (!g && o.isGroup && o.userData.pick && o.userData.pick.id === q && o.userData.pick.kind === 'item') g = o; }); if (!g || !i) return; const pa = g.parent, n0 = pa.children.length; this.buildItem(i, pa, l); pa.children.slice(n0).forEach(c => { if (g.userData.L3) c.userData.L3 = g.userData.L3; c.visible = g.visible; }); g.traverse(o => { if (o.geometry && !o.geometry.userData.keepGeo) o.geometry.dispose(); }); pa.remove(g); });
+    if (this._sel) this.setSelection(this._sel, true); if (this.renderer.shadowMap) this.renderer.shadowMap.needsUpdate = true; this.render(); return !!next;
   }
 
   // ---- selection highlight ----
@@ -1185,7 +1193,7 @@ export class View3D {
   }
 
   pick(e) {
-    if (LOOK) return;   // patch PHONELIGHT: view only
+    if (LOOK) { if (this.app.customer) { const q = this._hits(e)[0], k = q && q.object.userData.pick; if (k && k.kind === 'item') this.openItem(k.id); } return; }   // patch PHONELIGHT: view only (a cabinet opens at a tap)
     const h = this._hits(e)[0];
     if (h) this.app.pickFrom3D(h.object.userData.pick); else this.app.select(null);
   }
