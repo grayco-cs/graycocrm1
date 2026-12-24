@@ -213846,7 +213846,7 @@ function card(c, money_){
     '<b>' + esc(claimTitle(c)) + '</b><span class="m">' + esc([s(c.insured || p.client), s(c.address || p.address)].filter(Boolean).join(' · ')) + '</span>' +
     '<span class="m">' + esc([money_ ? s(c.carrier) : '', s(c.claimNumber) ? '#' + s(c.claimNumber) : '', pmOf(c) ? 'PM ' + pmOf(c) : ''].filter(Boolean).join(' · ')) + '</span>' +
     '<span>' + chips.join('') + '</span>' +
-    '<label class="m" data-a="noop">Stage <select data-a="ins4stage" data-id="' + esc(c.id) + '" aria-label="Stage of ' + esc(claimTitle(c)) + '">' + opts + '</select></label></div>';
+    '<label class="m" data-a="noop">Stage <select data-a="ins4stage" data-id="' + esc(c.id) + '" aria-label="Stage of ' + esc(claimTitle(c)) + '">' + opts + '</select></label>' + (window._gcMsgOne && window._gcMsgOne.claimBtn ? window._gcMsgOne.claimBtn(c, 'ins4-btn mo-lb') : '') + '</div>';   /* patch CLAIMMSGS */
 }
 function pipeInner(list, M){
   var by = {}; STAGES.forEach(function(x){ by[x.k] = []; }); list.forEach(function(c){ by[stageOf(c)].push(c); });
@@ -214288,7 +214288,7 @@ function cell(r, k, M){
     return '<select data-a="ins4stage" data-id="' + esc(r.id) + '" aria-label="Stage">' + stagesK().map(function(x){ return '<option value="' + x.k + '"' + (x.k === r.stage ? ' selected' : '') + '>' + esc(x.l) + '</option>'; }).join('') + '</select>';
   }
   if (k === 'pm' && r.claim) return '<select data-a="ins4bpm" data-id="' + esc(r.id) + '" aria-label="PM"><option value="">—</option>' + pms().map(function(n){ return '<option value="' + esc(n) + '"' + (low(n) === low(v) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + (v && pms().map(low).indexOf(low(v)) < 0 ? '<option value="' + esc(v) + '" selected>' + esc(v) + '</option>' : '') + '</select>';
-  if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>' + (r.lead ? ' <span class="ins4-chip warn">📥 Lead</span>' : '');   /* patch CLAIMAUTO */
+  if (k === 'customer') return '<b>' + esc(v || r.title) + '</b>' + (r.lead ? ' <span class="ins4-chip warn">📥 Lead</span>' : '') /* patch CLAIMAUTO */ + (r.claim && window._gcMsgOne && window._gcMsgOne.claimBtn ? '<div>' + window._gcMsgOne.claimBtn(r.claim, 'ins4-btn mo-lb') + '</div>' : '');   /* patch CLAIMMSGS */
   if (k === 'tpa') return v === 'No TPA' ? '<span style="color:#64748b">No TPA</span>' : esc(v);
   return esc(v);
 }
@@ -214329,7 +214329,7 @@ function phoneCard(r, M){
     '<div class="m">' + esc([r.job, (I().LOSSN || {})[r.loss], r.claimNo ? '#' + r.claimNo : '', r.tpa, r.pm ? 'PM ' + r.pm : ''].filter(Boolean).join(' · ')) + '</div>' +
     (r.claim && M ? '<div class="m">RCV ' + money0(r.rcv) + ' · collected ' + money0(r.collected) + ' · owed <b>' + money0(r.owed) + '</b></div>' : '') +
     (r.next ? '<div class="m">➜ ' + esc(r.next) + (r.nextDue ? ' · ' + esc(md(r.nextDue)) : '') + '</div>' : '') +
-    '<div class="ins4-row">' + (r.claim ? '<button class="ins4-btn pri" data-a="ins4open" data-v="' + esc(r.id) + '">Open</button>' : '<button class="ins4-btn gold" data-a="ins4bnew" data-v="' + esc(r.pid) + '">+ Open claim</button>') + '</div></div>';
+    '<div class="ins4-row">' + (r.claim ? '<button class="ins4-btn pri" data-a="ins4open" data-v="' + esc(r.id) + '">Open</button>' + (r.claim && window._gcMsgOne && window._gcMsgOne.claimBtn ? window._gcMsgOne.claimBtn(r.claim, 'ins4-btn') : '') : '<button class="ins4-btn gold" data-a="ins4bnew" data-v="' + esc(r.pid) + '">+ Open claim</button>') + '</div></div>';
 }
 function fsel(k, label, opts){ return '<select data-a="ins4bf" data-k="' + k + '" aria-label="' + esc(label) + '"><option value="">' + esc(label) + '</option>' + opts.map(function(o){ return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join('') + '</select>'; }
 function fixSelects(A){ var L = S4(A); Array.prototype.forEach.call(A.root.querySelectorAll('select[data-a="ins4bf"]'), function(el){ el.value = L[el.getAttribute('data-k')] || ''; }); }
@@ -297318,7 +297318,7 @@ function claimItems(o, have){
   var x = o.x, E = ext(x.key), OB = outNow(x), L = [];
   arr(E.list).forEach(function(c){ var id = s(c.id), b = OB[id]; if (!id || have[id]) return; have[id] = 1; have[key1(id)] = 1; delete OB[id]; var st = b && c.st !== 'sent' && c.st !== 'held' ? OBST[s(b.status)] || 'sending' : c.st; if (st === 'gone') return;
     L.push({ id: id, at: s(c.at), way: s(c.way), dir: s(c.dir), p: s(c.p), ps: arr(c.ps), who: s(c.who), to: arr(c.to), subj: s(c.subject), text: s(c.text), files: arr(c.files), cst: st, err: s(b && b.lastError) || s(c.err), label: s(c.label), ask: c.ask, maybe: arr(c.maybe), shared: c.shared, notSent: c.held === true && c.way === 'email', held: c.held === true && c.way === 'text' ? 'Goes out in the morning' : '', done: c.done, c1: true }); });
-  Object.keys(OB).forEach(function(id){ var b = OB[id], n, m = low(b.to), st = OBST[s(b.status)] || 'sending', c = x.claim || {}; if (s(b.kind) !== 'note' || st === 'gone' || have[id] || (st === 'sent' && E.list)) return; have[id] = 1; n = arr(c.notes).filter(function(z){ return z && z.id === b.refId; })[0]; var w = carriers(x).filter(function(z){ return low(z.mail) === m; })[0];
+  Object.keys(OB).forEach(function(id){ var b = OB[id], n, m = low(b.to), st = OBST[s(b.status)] || 'sending', c = x.claim || {}; if (s(b.kind) !== 'note' || st === 'gone' || have[id] || (st === 'sent' && E.list && E.lat > (Date.parse(b.sentAt) || 0))) return; have[id] = 1; n = arr(c.notes).filter(function(z){ return z && z.id === b.refId; })[0]; var w = carriers(x).filter(function(z){ return low(z.mail) === m; })[0];
     L.push({ id: id, at: s(b.createdAt), way: 'email', dir: 'out', p: w ? w.p : 'adj', ps: [w ? w.p : 'adj'], who: s(b.by), to: m ? [m] : [], subj: '', text: s(n && n.text) || s(b.text), files: [], cst: st, err: s(b.lastError), c1: true }); });
   return L;
 }
@@ -297355,6 +297355,7 @@ function status(i){
   if (i.held) return '⏰ ' + esc(i.held);
   if (i.dir !== 'out') return '';
   if (i.way === 'portal' && i.read !== null && i.read !== undefined) return i.read ? '✓✓ Read' : '✓ Sent';
+  if (i.way === 'team' && i.c1) return '';   /* a note on the claim: it went to nobody */
   if (i.way === 'team') return (W.__gcJmFailAt || !online()) && i.at > (s(W.__gcJmOkAt) || T0) ? '⏳ Waiting for signal. It sends by itself.' : '✓ Sent';
   return '✓ Sent';
 }
@@ -297363,7 +297364,7 @@ var CUT = 600;
 /* patch CLAIMMSGS: "Which claim is this?" for a person */
 function askHtml(i, x){
   if (i.shared) return '<div class="mo-which">This number is on ' + esc(i.shared) + ' open claims. The text has no claim number.</div>'; if (!i.ask || !i.maybe.length) return '';
-  return '<div class="mo-which"><b>Which claim is this?</b><div class="mo-r"><select data-mo-which="' + esc(i.id) + '" aria-label="Which claim is this?">' + i.maybe.map(function(m){ return '<option value="' + esc(m.pid) + '"' + (s(m.pid) === x.pid ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select><button type="button" data-mo="which" data-id="' + esc(i.id) + '">This one</button></div></div>';
+  return '<div class="mo-which"><b>Which claim is this?</b><div class="mo-r"><select data-mo-which="' + esc(i.id) + '" aria-label="Which claim is this?">' + i.maybe.map(function(m){ return '<option value="to:' + esc(m.pid) + '"' + (s(m.pid) === x.pid ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select><button type="button" data-mo="which" data-id="' + esc(i.id) + '">This one</button></div></div>';
 }
 function bubble(i, x, o){
   if (x.claim) { var full = o && o.open && o.open[i.id], tx = i.text.length > CUT + 80 && !full ? i.text.slice(0, CUT) + '…' : i.text, to = i.dir === 'out' && i.to && i.to.length ? ' → ' + i.to.join(', ') : i.dir === 'in' && i.to && i.to.length && i.way === 'email' ? ' → ' + i.to[0] : '';
@@ -297397,7 +297398,7 @@ function paintClaim(o, t){
   var F = el(o, '.mo-flt'), fh = [['', 'All'], ['adj', 'Adjuster'], ['tpa', 'TPA'], ['cust', 'Customer'], ['team', 'Our team']].map(function(f){ var z = f[0] ? arr(w && w.by).filter(function(b){ return b.p === f[0]; })[0] : w; return '<button type="button" data-mo-flt="' + f[0] + '" aria-pressed="' + (s(o.flt) === f[0]) + '">' + f[1] + (z && z.n ? ' <span class="mo-n" title="waiting for an answer">' + z.n + '</span>' : '') + '</button>'; }).join('');
   if (F && F.__h !== fh) { F.innerHTML = fh; F.__h = fh; }
   if (E.err) h += '<div class="mo-sys">' + esc(E.err) + '</div>'; else if (!E.list) h += '<div class="mo-sys">Loading the e-mails…</div>';
-  arr(w && w.by).forEach(function(b){ if (o.flt && o.flt !== b.p) return; h += '<div class="mo-sys mo-wait" data-mo-waits="' + b.p + '"><b>' + esc(SIDE[b.p]) + (b.name && b.p !== 'cust' ? ' ' + esc(b.name) : '') + ': ' + (+b.n > 1 ? b.n + ' messages wait' : 'a message waits') + ' for an answer</b> since ' + esc(when(b.since)) + '. <button type="button" class="mo-lk" data-mo="noreply" data-g="' + b.p + '">✓ No reply needed</button></div>'; });
+  arr(w && w.by).forEach(function(b){ if (o.flt && o.flt !== b.p) return; h += '<div class="mo-sys mo-wait" data-mo-waits="' + b.p + '"><span><b>' + esc(SIDE[b.p]) + (b.name && b.p !== 'cust' ? ' · ' + esc(b.name) : '') + '</b> ' + (+b.n > 1 ? b.n + ' not answered, first ' : 'not answered since ') + esc(when(b.since)) + '</span><button type="button" class="mo-lk" data-mo="noreply" data-g="' + b.p + '">✓ No reply needed</button></div>'; });
   h += L.length ? L.slice(0, n).map(function(i){ return bubble(i, x, o); }).join('') : E.list ? '<div class="mo-sys">' + (o.flt ? 'Nothing with ' + ({ adj: 'the adjuster', tpa: 'the TPA', cust: 'the customer', team: 'our team' }[o.flt]) + ' yet.' : 'No messages yet.') + '</div>' : '';
   if (L.length > n) h += '<button type="button" class="mo-more" data-mo="more">Show earlier messages (' + (L.length - n) + ')</button>';
   if (o.html === h) return; if (t.contains(D.activeElement) && /^(SELECT|TEXTAREA|INPUT)$/.test(D.activeElement.tagName)) return;
@@ -297424,9 +297425,9 @@ function loadComms(o){
 }
 /* patch CLAIMMSGS */
 function loadClaim(o){
-  var x = o.x, E = ext(x.key), c = x.claim, job = s(c.projectId); E.cat = Date.now();
+  var x = o.x, E = ext(x.key), c = x.claim, job = s(c.projectId), asked = Date.now(); E.cat = asked;
   return W.fetch('/.netlify/functions/comms?' + (job ? 'job=' + encodeURIComponent(job) + '&all=1' : 'claim=' + encodeURIComponent(c.id)), { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){
-    if (j && j.ok && s(j.claimId)) { E.err = ''; E.list = arr(j.items); E.waiting = j.waiting || null; setN(c.id, j.waiting); refresh(o); return; }
+    if (j && j.ok && s(j.claimId)) { E.err = ''; E.list = arr(j.items); E.lat = asked; E.waiting = j.waiting || null; setN(c.id, j.waiting); refresh(o); return; }
     if (j && (j.ok || j.notYou)) { x.claim = null; x.mine = !!x.own; o.flt = ''; if (j.ok) E.comms = arr(j.items); var F = el(o, '.mo-flt'); if (F) F.hidden = true; o.html = ''; refresh(o); return; }   /* the server: not this person's claim */
     E.err = s(j && j.error) || 'The messages did not load. They are tried again.'; repaint();
   }).catch(function(e){ warn(e); if (!E.list) { E.err = 'No signal: the e-mails show when it is back.'; repaint(); } });
@@ -297450,16 +297451,25 @@ function noReply(o, g, b){
     .then(function(){ if (g === 'cust') E.wait = null; var W1 = E.waiting; W1.by = arr(W1.by).filter(function(z){ return z.p !== g; }); W1.n = W1.by.reduce(function(t, z){ return t + (+z.n || 0); }, 0); if (!W1.n) E.waiting = null; setN(x.claim.id, E.waiting); repaint(); note(o, ''); }, function(e){ warn(e); b.disabled = false; note(o, 'That did not save. Try again.'); });
 }
 function which(o, id, b){
-  var sel = arr(Array.prototype.slice.call(o.ov.querySelectorAll('[data-mo-which]'))).filter(function(z){ return z.getAttribute('data-mo-which') === id; })[0], to = sel && sel.value; if (!to) return; b.disabled = true; sel.blur();
+  var sel = arr(Array.prototype.slice.call(o.ov.querySelectorAll('[data-mo-which]'))).filter(function(z){ return z.getAttribute('data-mo-which') === id; })[0], to = sel && s(sel.value).replace(/^to:/, ''); if (!to) return; b.disabled = true; sel.blur();
   W.fetch('/.netlify/functions/comms?move=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, from: o.x.pid, to: to }) }).then(function(r){ return r.json(); }).then(function(j){ if (!j || !j.ok) throw new Error(s(j && j.error)); note(o, ''); loadClaim(o); loadN(true); }).catch(function(e){ warn(e); b.disabled = false; note(o, s(e && e.message) || 'That did not save. Try again.'); });
 }
 /* an e-mail to the adjuster or the program: the claim's own way (a note to the carrier, its approval, from claims@) */
 function sendCarrier(o, t){
   var x = o.x, c = x.claim, to = carriers(x).filter(function(z){ return z.mail === o.side; })[0], C = W._gcClaims; if (!to) return;
-  o.sentAt = Date.now(); el(o, '#_jmSend').disabled = true; note(o, '');
-  C.note(c.id, t, { sendTo: null }).then(function(n){ var c2 = C.get(c.id), made = C.ext.enqueue(c2, 'note', n.id, t, null, { manual: true, selfApprove: true, only: ['email'], item: { to: to.mail } }); x.claim = c2; if (!made.length) { note(o, 'Your words are saved on the claim, but e-mail to carriers is switched off (Integrations).'); return; } done(o); note(o, ''); })
-    .catch(function(e){ warn(e); note(o, 'Not saved. Try again.'); paintBox(o); });
+  o.sentAt = Date.now(); done(o); note(o, '');   /* the box is empty at once: a second tap has nothing to send */
+  C.note(c.id, t, { sendTo: null }).then(function(n){
+    var c2 = C.get(c.id), id = 'OB-' + n.id + '-email'; x.claim = c2;
+    try { C.ext.enqueue(c2, 'note', n.id, t, null, { manual: true, selfApprove: true, only: ['email'], item: { to: to.mail } }); } catch (e) { warn(e); }
+    if (!arr(C.outbox()).some(function(b){ return b && b.id === id; })) { note(o, 'Your words are saved on the claim, but the e-mail did not go out.'); return; } watch(o, id, 0);
+  }, function(e){ warn(e); var ta = el(o, '#_jmText'); if (ta && !s(ta.value)) { ta.value = t; ta.dispatchEvent(new Event('input', { bubbles: true })); } note(o, 'Not saved. Try again.'); });   /* only words that are not saved come back: never twice to an adjuster */
 }
+/* the line follows its e-mail (this page's own list, no cloud call): Sending, then Sent; the list is loaded once when it is out */
+function watch(o, id, n){
+  if (!o.ov.isConnected || n > 60) return; var b = arr(W._gcClaims.outbox()).filter(function(z){ return z && z.id === id; })[0], st = s(b && b.status); repaint();
+  if (st === 'sent') { loadClaim(o); loadN(true); return; } if (!b || st === 'approval' || st === 'denied') return; later(function(){ watch(o, id, n + 1); }, 1000);
+}
+function carOff(x){ try { var st = W._gcClaims.settings(), sy = (x.claim || {}).sync || {}; return !((st.programs || {}).email || {}).on || sy.email === false; } catch (e) { return false; } }
 function sideList(o){ return o.x.claim ? carriers(o.x) : []; }
 function setSide(o, p){ var l = sideList(o).filter(function(z){ return z.p === p; }); if (p === 'cust') o.side = ''; else if (l.length) o.side = l[0].mail; else { l = sideList(o); o.side = l.length ? l[0].mail : ''; } }
 function load(o){ if (!o.x.mine || !runsJobs() || o.x.gone) return; loadPortal(o); loadComms(o); }
@@ -297487,7 +297497,7 @@ function why(o, way){
     if (x.kind === 'sub') return arr(x.jobs).length ? '' : ['No job yet', x.name + ' is not on one of your jobs yet.'];
     return ['No portal yet', x.kind === 'user' ? 'Employees have no portal.' : 'The portal starts when there is a job.'];
   }
-  if (x.claim && o.side) return '';   /* patch CLAIMMSGS: to the adjuster or the program, the claim's own way */
+  if (x.claim && o.side) return carOff(x) ? ['Switched off', 'E-mail from claims@ to carriers is switched off for this claim. An admin turns it on in the Insurance tab: More, Integrations.'] : '';   /* patch CLAIMMSGS: to the adjuster or the program, the claim's own way */
   if (!staffMail(myEmail())) return ['Not set up', 'Sign in with your GrayCo e-mail address to send e-mail.'];
   var to = s(o.to.email) || x.mail;
   if (st && st.paused && !staffMail(to)) return ['Paused', 'Data-entry mode is on: no e-mail goes out to customers until an admin turns it off.'];
@@ -297524,8 +297534,8 @@ function css(){
     '.mo .mo-box[data-way=team] #_jmSend{background:#b7791f}.mo #_jmSend[disabled]{background:#9ca3af;cursor:default}.mo .mo-note{font-size:14px;color:#b42318;font-weight:600}.mo .mo-note:not(:empty){margin-top:6px}.mo .mo-fl{display:flex;gap:6px;flex-wrap:wrap}.mo .mo-fl:not(:empty){margin-bottom:6px}.mo .mo-fl button{min-height:44px;border:1px solid #c7cbd1;border-radius:10px;background:#fff;font-size:14px;color:#111827;padding:0 10px;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
     '.mo .mo-flt{display:flex;gap:6px;overflow-x:auto;padding:8px 14px 0;scrollbar-width:none;flex:0 0 auto}.mo .mo-flt button{flex:0 0 auto;min-height:44px;border:1px solid #c7cbd1;border-radius:22px;background:#fff;color:#111827;font-weight:700;font-size:14px;padding:0 13px}.mo .mo-flt button[aria-pressed=true]{background:#166534;border-color:#166534;color:#fff}',
     '.mo-side{display:inline-block;border-radius:6px;padding:1px 7px;margin-right:4px;background:#e5e7eb;color:#1f2937}.mo-side.adj{background:#fde8d8;color:#7c2d12}.mo-side.tpa{background:#ece3fb;color:#4c1d95}.mo-side.cust{background:#d9f0e1;color:#14532d}.mo-side.team{background:#fbeec4;color:#713f12}',
-    '.mo-which{border:1px solid #d9a520;border-radius:10px;background:#fff7df;padding:8px 10px;margin-top:8px;font-size:14px}.mo-which .mo-r{margin-top:6px}.mo-which select,.mo [data-mo-side]{min-width:0;flex:1 1 180px;max-width:100%}.mo [data-mo-who]{margin:8px 0 6px;font-size:14px}.mo [data-mo-who] label{display:flex;gap:8px;align-items:center;flex:1 1 100%;min-width:0;font-weight:700}.mo [data-mo-who] small{color:#4b5563}.mo .mo-wait{text-align:left;background:#fff;border:1px solid #f0b8b0;border-left:4px solid #be123c;border-radius:10px;padding:6px 12px;margin:0 0 10px}',
-    '.mo-cb{min-height:44px!important}.mo-cn{display:inline-block;background:#be123c;color:#fff;border-radius:10px;padding:1px 8px;margin-left:6px;font-size:12px;font-weight:800}',
+    '.mo-which{border:1px solid #d9a520;border-radius:10px;background:#fff7df;padding:8px 10px;margin-top:8px;font-size:14px}.mo-which .mo-r{margin-top:6px}.mo-which select,.mo [data-mo-side]{min-width:0;flex:1 1 180px;max-width:100%}.mo [data-mo-who]{margin:8px 0 6px;font-size:14px}.mo [data-mo-who] label{display:flex;gap:8px;align-items:center;flex:1 1 100%;min-width:0;font-weight:700}.mo [data-mo-who] small{color:#4b5563}.mo .mo-wait[data-mo-waits]{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:0 4px 0 12px}.mo .mo-wait .mo-lk{flex:none;white-space:nowrap}.mo .mo-wait{text-align:left;background:#fff;border:1px solid #f0b8b0;border-left:4px solid #be123c;border-radius:10px;padding:6px 12px;margin:0 0 10px}',
+    '.mo-cb{min-height:44px!important}.mo-cb.mo-lb{min-height:32px!important;margin-top:4px;padding:3px 9px;font-size:12.5px}.mo-cn{display:inline-block;background:#be123c;color:#fff;border-radius:10px;padding:1px 8px;margin-left:6px;font-size:12px;font-weight:800}',
     '.mo .gcjp-none{display:none}.mo [hidden]{display:none!important}.mo .mo-box:not([data-way=team]) #_jmMn{display:none!important}',
     '@media (max-width:760px){#_gcJobMsgOv.mo{padding:0!important;align-items:flex-start!important}.mo .mo-card{box-sizing:border-box;max-width:none;height:100%;border-radius:0;padding-top:env(safe-area-inset-top,0px)}.mo .mo-hd,.mo .mo-box{padding-left:10px;padding-right:10px}.mo .mo-sw{padding:6px 10px 0}.mo .mo-write .mo-clip{flex-basis:44px}.mo #_jmSend{min-width:84px;max-width:96px}}',
     'html:has(#_gcJobMsgOv.mo) #gc-fs-tback,html:has(#_gcJobMsgOv.mo) #_gcHelpWelcome[data-gc-welcome-folded]{display:none!important}',   /* its own Close; the floating ‹ Back and the folded "👋 Start here" sat on the box / on Send */
