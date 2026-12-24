@@ -117,7 +117,7 @@ function CS(){ return require('../../cardsrc-core.js'); }   /* patch CARDSRC: Ma
 function CR(){ return require('./_lib/custreach.js'); }   /* patch CUSTREACH: how the customer hears from us — portal (active), text or e-mail */   /* patch GOLIVE2: the go-live cutoff — nothing dated before it is e-mailed / texted */
 function VP(){ return require('./_lib/visitportal.js'); }   /* patch VISITPORTAL: the first visit (the job's lead, every CompanyCam project, 🔒 staff only) */
 /* patch CUSTQUIET: an approved item that goes to a customer / sub / GC waits for 7 AM in the window; a staff-only one does not */
-const CQ_STAFF_KINDS = { announcement: 1, preq_change: 1, preq_project: 1, bid_review: 1 /* patch BIDPDF2: an in-CRM decision, nothing is sent */, pchoice_submit: 1 /* patch PORTALCHOICES: locks choices, nothing is sent */ };   /* patch PORTALREQ: a portal request's own card is staff-only (its reply / decline note is held) */
+const CQ_STAFF_KINDS = { announcement: 1, preq_change: 1, preq_project: 1, bid_review: 1 /* patch BIDPDF2: an in-CRM decision, nothing is sent */, pchoice_submit: 1 /* patch PORTALCHOICES: locks choices, nothing is sent */, design_style: 1 /* patch ROOMDESIGN: what customers see of our styles, nothing is sent */ };   /* patch PORTALREQ: a portal request's own card is staff-only (its reply / decline note is held) */
 /* patch CUST95 (owner 12/23: customers 9 AM–5 PM, never a burst): what goes to a CUSTOMER by text / e-mail follows the customer hours;
    a portal post by itself, a sub's / supplier's paper keeps 7 AM–7 PM */
 function cqCust(item){ return glCustomerKind(item) && !AUTAI_POST[s(item && item.kind)]; }
@@ -2696,6 +2696,7 @@ async function aqSend0(item, now){
   if (item && s(item.kind) === 'supplier_po') { poPaper = await require('./_lib/po-send.js').before(exports._core, item); if (!poPaper.ok) return poPaper; if (poPaper.skip) poPaper = null; else if (poPaper.html) { item.html = poPaper.html; item.subject = poPaper.subject; } }
   if (item && /^(draw_draft|record_fix|dup_review)$/.test(s(item.kind))) return require('./_lib/srvapply.js').onApproved(item, now);   /* patch NODUPES: 🔗 Merge on a possible-duplicate card — the CRM page merges it (op dup_merge) */
    /* patch SRVJOBS: an approved record change — the CRM page applies it, nothing is sent */
+  if (item && s(item.kind) === 'design_style') return require('./_lib/designstyles.js').onApproved(exports._core, item);   /* patch ROOMDESIGN: ✅ = customers see this style now — nothing is sent */
   if (item && s(item.kind) === 'pchoice_submit') return require('./_lib/portalchoices.js').onApproved(item, now);   /* patch PORTALCHOICES: ✅ = lock the customer's submitted choices — nothing is sent */
   if (item && /^code_watch/.test(s(item.kind))) return { ok: true, sent: false, recorded: true, note: 'Reviewed — nothing is sent; confirm new values in 📘 ⚙ Code profiles (calculators change only then).' };   /* patch ELECCALC: the monthly code-page watch card */
   if (item && s(item.kind) === 'bid_review') return require('./_lib/bidreview.js').onApproved(item, now);   /* patch BIDPDF2: ✅ Include a bid with no PDF — nothing is sent to anyone */
@@ -2898,7 +2899,7 @@ async function supplierPoQueue(body, who){
    the PM approves first): it goes on to the next approver like ✅ Approve, with the PM's "don't send" noted (noSendAsk); the last
    approver decides. Not offered where approving IS the action, not a message (put in portal, "Your crew" card, portal replies,
    marketing posts, staff announcements, referral credits). */
-const NOSEND_NO = /^(portal_publish|sub_contact|announcement|refcredit|refgift|bid_review)$|^preq_/;   /* patch BIDPDF2: + bid_review (Include / Don't include only) */
+const NOSEND_NO = /^(portal_publish|sub_contact|announcement|refcredit|refgift|bid_review|design_style)$|^preq_/;   /* patch BIDPDF2: + bid_review (Include / Don't include only) */
 function noSendOk(it){ const k = s(it && it.kind); return !!k && !NOSEND_NO.test(k) && !mktLib().isMktKind(k); }
 function nsWhen(iso){ try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return s(iso); } }
 /* patch APPRCLEAR (owner 12/9, Owner 2's screen: "I already cleared these this is in nicks"): ONE decision closes an approval for
@@ -3402,6 +3403,7 @@ async function approvalAction(body, who){
     if (mktLib().isMktKind(it0.kind)) { try { await mktLib().onRejected(r.result, me); } catch (e) {} }   /* patch MKT */
     if (s(it0.kind) === 'portal_publish' && (it0.meta || {}).gateKey) { try { const ks = Array.isArray(it0.meta.gateKeys) && it0.meta.gateKeys.length ? it0.meta.gateKeys : [it0.meta.gateKey]; for (const k of ks) await gateSet(k, 'rejected', me, clip(body.reason, 100)); } catch (e) {} }   /* + patch DOCBATCH: every file of a batch card */
     if (s(it0.kind) === 'sub_contact') { try { await subcLib().onRejected(exports._core, it0, me); } catch (e) {} }
+    if (s(it0.kind) === 'design_style') { try { await require('./_lib/designstyles.js').onRejected(exports._core, Object.assign({}, it0, { reason: clip(body.reason, 500) }), me); } catch (e) {} }   /* patch ROOMDESIGN: customers keep what they see now; staff read why */
     if (s(it0.kind) === 'bid_review') { try { await require('./_lib/bidreview.js').onRejected(Object.assign({}, it0, { reason: clip(body.reason, 500) }), me); } catch (e) {} }   /* patch BIDPDF2: ✖ Don't include → archived as excluded (never deleted) */
     if (s(it0.kind) === 'portal_signup') { try { await require('./portal-access.js')._signup.onRejected(it0, me); } catch (e) {} }   /* patch PORTALSIGNUP: no access, nothing sent */
     if (s(it0.kind) === 'dup_review') { try { await require('./_lib/dupes.js').onRejected(it0, me); } catch (e) {} }   /* patch NODUPES: ✋ Not a duplicate — remembered for the pair, never asked again */
@@ -4645,7 +4647,7 @@ exports.handler = async function (event) {
   const action = s(body.action || 'view');
 
   /* STAFF */
-  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs', 'share-notice', 'design-state', 'wassent'].indexOf(action) >= 0) {   /* patch DOCSHARE: share-notice */
+  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs', 'share-notice', 'design-state', 'design-picks', 'wassent'].indexOf(action) >= 0) {   /* patch DOCSHARE: share-notice */
     const who = await gcStaffAuth(event);
     if (!who.ok && who.statusCode === 403 && !svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (without it the staff list cannot be read).' });
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
@@ -4767,6 +4769,14 @@ exports.handler = async function (event) {
         const data = await crmData(false), p = findProject(data, pid); if (!p) return reply(404, headers, { ok: false, error: 'That job is not on the portal.' });
         return reply(200, headers, Object.assign({ ok: true, hidden: !(await pdOf(data, p, { preview: true }, {})).a.doc_plans }, await require('./_lib/design3d.js').state(exports._core, data, p)));
       }
+      if (action === 'design-picks') {   /* patch ROOMDESIGN: what the customer chose on their 3D design (list · 'used' = it is on the plan now · 'own' = an answer to their own pick) */
+        const DP = require('./_lib/designpicks.js'), data = await crmData(false), p = findProject(data, pid); if (!p) return reply(404, headers, { ok: false, error: 'That job is not on the portal.' });
+        try {
+          if (!s(body.op) || body.op === 'list') return reply(200, headers, Object.assign({ ok: true }, await DP.staffList(exports._core, pid, body.planId)));
+          const su = arr(data.users).find(function(u){ return low(u.email) === low(who.email); }) || {};
+          return reply(200, headers, await DP.staffAct(exports._core, pid, body, { by: s(su.name) || low(who.email), mayCatalog: require('./_lib/staff-role.js').isAdmin(who) || (await isOffice(who)) || /estimat/i.test(s(su.role) + ' ' + s(su.profile) + ' ' + s(who.role)) }));
+        } catch (e) { if (!(e instanceof DP.No)) throw e; return reply(e.code, headers, { ok: false, error: e.message }); }
+      }
       if (action === 'revoke' || action === 'regenerate') await revokeFor(pid);
       if (action === 'revoke') return reply(200, headers, { ok: true, active: false });
       if (action === 'final-now') {
@@ -4856,7 +4866,7 @@ exports.handler = async function (event) {
   }
   if (action === 'design') {   /* patch PORTAL3D (owner 12/23): the job's 3D design — an attached page / PDF / picture, or its plan builder model (_lib/design3d.js) */
     try { if (!(await pdOf(data, p, row, body)).a.doc_plans) return reply(200, headers, { ok: true, items: [] }); } catch (e) { return reply(200, headers, { ok: true, items: [] }); }
-    try { const d3 = await require('./_lib/design3d.js').portal(exports._core, data, p, body); return reply(d3.code, headers, d3.body); }
+    try { const d3 = await require('./_lib/design3d.js').portal(exports._core, data, p, body, { by: clip(p.client || p.clientName || p.customer, 80) }); return reply(d3.code, headers, d3.body); }
     catch (e) { return reply(503, headers, { ok: false, error: 'We could not open the design just now. Please try again in a minute.' }); }
   }
   if (action === 'crew') {   /* patch SUBCONTACT: the "Your crew" card (op state) / "Request your trade contacts" (op request) */
@@ -5031,6 +5041,7 @@ Object.assign(exports._core, { portalSteps: portalSteps, portalStyle: portalStyl
 const aqSendRaw = aqSend;
 aqSend = async function(item, now){ return require('./_lib/estpdf.js').aroundSend(exports._core, item, now, aqSendRaw); };   /* patch ESTPDF */
 Object.assign(exports._core, { receiptSweep: receiptSweep, approvalNeeded: approvalNeeded, janReplay: janReplay, jobPaidOffAt: jobPaidOffAt, glCustomerKind: glCustomerKind, aqSend: function(item, now){ return aqSend(item, now); }, aqSendHold: function(item, now){ return aqSendHold(item, now); }, pauseHoldOn: pauseHoldOn, PAUSE_HELD_SAY: PAUSE_HELD_SAY, buildView: function(data, p, opts){ return buildView(data, p, opts); }, estViewed: estViewed });   /* patch ESTPDF (tests: the portal's copy) */
+Object.assign(exports._core, { storeImage: storeImage, centralDay: centralDay, kvListUpdate: kvListUpdate, signRefs: signRefs });   /* patch ROOMDESIGN */
 Object.assign(exports._core, { releaseScheduled: releaseScheduled, sendScheduled: sendScheduled, cqHoldsKind: cqHoldsKind, kvListRead: kvListRead });   /* patch CUSTQUIET */
 Object.assign(exports._core, { claimHelpAction: claimHelpAction, chWords: chWords, chAttach: chAttach });   /* patch CLAIMHELP */
 Object.assign(exports._core, { commercialKind: commercialKind, payAppFormat: payAppFormat, payAppsView: payAppsView, PAYFMT: PAYFMT });   /* patch PORTALKIND2 */

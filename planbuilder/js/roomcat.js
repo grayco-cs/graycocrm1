@@ -4,14 +4,15 @@
 // NO PRICE AND NO LABOR (priceNeeded / laborNeeded). No maker is named; stones go by their common trade names. Colors are screen approximations.
 // rk = which piece the 3D draws (roomfix3d.js, roommore.js), v = which model of it, vein = how a slab is drawn (STONES, tilelook.js).
 
+import { LAYOUTS } from './roomparts.js';
+export { GROUTS, JOINTS, groutHex, jointFt, splitGrout, joinGrout, laysFor } from './roomparts.js';
+
 const slug = s => String(s).toLowerCase().replace(/&/g, 'and').replace(/½/g, '-half').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const out = [], add = (id, category, kind, name, unit, color, x = {}) => out.push({ id, category, kind, name, unit, price: 0, labor: 0, color, sku: '', vendor: '', notes: '', priceNeeded: true, laborNeeded: true, ...x });
 const O = (id, cat, name, color, w, d, h, rk, v, x = {}) => add(id, cat, 'object', name, 'EA', color, { w, d, h, objType: 'box', rk, v, ...x });
 const W0 = '#f8f8f6', SS = '#c7cbcf', BK = '#2f3134', BS = '#54575b', WT = '#f3f4f4', PN = '#e9e4da';
 
 /* ── choices that are not a product by themselves ── */
-export const GROUTS = [['', 'Close to the tile'], ['white', 'White', '#f4f3ef'], ['warm', 'Warm white', '#e6dfd1'], ['lightgray', 'Light gray', '#c9c9c5'], ['gray', 'Gray', '#8f908e'], ['charcoal', 'Charcoal', '#4a4b4c'], ['black', 'Black', '#1f2021'], ['sand', 'Sand', '#c6b18f'], ['brown', 'Brown', '#6f5843']];
-export const groutHex = g => { const q = GROUTS.find(x => x[0] === g); return q ? q[2] || '' : g || ''; };
 export const EDGES = [['eased', 'Square'], ['bull', 'Round'], ['bevel', 'Bevel'], ['ogee', 'Ogee'], ['thick', 'Thick, 2½″']];
 export const SPLASH = [['no', 'None'], ['low', '4″ strip'], ['full', 'Up to the wall cabinets'], ['ceil', 'Up to the ceiling'], ['range', 'Behind the range only']];
 export const GLASST = [['clear', 'Clear glass'], ['lowiron', 'Extra-clear glass'], ['frosted', 'Frosted glass'], ['rain', 'Rain glass'], ['reeded', 'Reeded glass'], ['gray', 'Gray tinted glass'], ['grid', 'Clear glass with a metal grid']];
@@ -109,6 +110,8 @@ F('Basketweave marble look, black dots', '#eceae5', 2, 1, 'dots', { vein: 'gray'
 many([['white marble look', '#eceae5', { vein: 'gray' }], ['concrete gray', '#a7a6a2', { vein: 'fine' }], ['black', '#2b2c2e'], ['terracotta', '#b26f4e', { vary: 1 }]], (c, h, x) => F(`8″ hexagon ${c}`, h, 8, 8, 'hex', x));
 F('Star and cross, terracotta and white', '#f0ebe0', 8, 8, 'star', { color2: '#b26f4e' }); F('Star and cross, gray and white', '#efeeea', 8, 8, 'star', { color2: '#8d9191' });
 F('Patterned 8×8 charcoal star', '#ebe8e0', 8, 8, 'pattern2', { color2: '#45484a' }); F('Patterned 8×8 sage lattice', '#eeebe2', 8, 8, 'pattern3', { color2: '#7f917a' }); F('Patterned 8×8 terracotta star', '#eee3d1', 8, 8, 'pattern2', { color2: '#ab6443' });
+/* rough wood: knots, saw marks and worn edges (drawn in tilelook.js, rough: 'wood') */
+[['Rough-sawn dark hickory', '#6b4a33', '#3f2a1d'], ['Reclaimed barn oak', '#83654a', '#5a4433']].forEach(([n, c, c2]) => add(`flr-solid-${slug(n)}`, 'flooring', 'floor', `Solid hardwood 3/4" – ${n.toLowerCase()}`, 'SF', c, { color2: c2, material: 'Solid hardwood', tw: 96, th: 7, lay: 'plank', gloss: 0, vary: 3, rough: 'wood' }));
 F('Wood-look plank 8×48 walnut', '#6d4d38', 48, 8, 'plank'); F('Wood-look plank 8×48 white oak', '#d6c19d', 48, 8, 'plank'); F('Wood-look herringbone 6×24 oak', '#bf9c70', 24, 6, 'herring', { wood: 1 }); F('Wood-look herringbone 6×24 gray', '#a29a8f', 24, 6, 'herring', { wood: 1 });
 F('Slate 12×24 multicolor', '#5e6362', 24, 12, 'brick', { vein: 'slate' }); F('Terrazzo 24×24', '#eae6dd', 24, 24, 'stack', { vein: 'terrazzo' }); F('24×48 white marble look', '#f4f4f3', 48, 24, 'stack', { vein: 'qstatuary' }); F('24×48 concrete look', '#a8a7a3', 48, 24, 'stack', { vein: 'qconcrete' }); F('36×36 warm concrete look', '#b9b1a5', 36, 36, 'stack', { vein: 'qconcrete' });
 F('Brick paver herringbone', '#9a5a45', 8, 4, 'herring', { vary: 2, rough: 'brick' }); F('River pebbles, gray and tan', '#a59c8e', 2, 2, 'pebble', { color2: '#6d6a64', vary: 3 }); F('River pebbles, white', '#e2dfd7', 2, 2, 'pebble', { color2: '#c3beb3', vary: 3 });
@@ -152,6 +155,9 @@ A('fr-col', 'Refrigerator column 30″, built-in', 'ss pn', 2.5, 2.05, 7, 'fridg
 A('uc-fr', 'Under-counter refrigerator 24″', 'ss pn', 2, 2, 2.85, 'uc', 'fridge'); A('uc-drawers', 'Refrigerator drawers 24″', 'ss pn', 2, 2, 2.85, 'uc', 'drawers'); A('uc-bev', 'Beverage cooler 24″', 'ss bk', 2, 2, 2.85, 'uc', 'bev'); A('uc-wine15', 'Wine cooler 15″', 'ss bk', 1.25, 2, 2.85, 'uc', 'wine'); A('uc-ice', 'Ice maker 15″', 'ss pn', 1.25, 2, 2.85, 'uc', 'ice');
 A('range-back', 'Range 30″ electric, controls on the back', 'ss bk wh', 2.5, 2.2, 3, 'range', 'back'); A('range-coil', 'Range 30″ electric coil', 'wh bk', 2.5, 2.2, 3, 'range', 'coil'); A('range-two', 'Range 30″ electric, two ovens', 'ss bs', 2.5, 2.2, 3, 'range', 'two'); A('range-ind', 'Range 30″ slide-in, induction', 'ss bs', 2.5, 2.2, 3, 'range', 'ind'); A('range-g30', 'Range 30″ slide-in, gas', 'bs', 2.5, 2.2, 3, 'range', 'gas'); A('range-30', 'Range 30″ slide-in, electric', 'bs', 2.5, 2.2, 3, 'range', 'elec'); A('range-dual', 'Range 30″ dual fuel, gas top and electric oven', 'ss bs', 2.5, 2.2, 3, 'range', 'gas'); A('range-p30', 'Range 30″ gas, pro style', 'ss bk', 2.5, 2.3, 3, 'range', 'pro'); A('range-p36d', 'Range 36″ dual fuel, pro style', 'ss', 3, 2.3, 3, 'range', 'pro'); A('range-p60', 'Range 60″ gas, pro style, two ovens', 'ss', 5, 2.3, 3, 'range', 'pro');
 [['cream', '#efe6d2'], ['forest', '#33493c'], ['blue', '#4a6378']].forEach(([c, h]) => O('rd-range-classic-' + c, 'appliance', `Range 36″ classic, brass trim – ${c === 'forest' ? 'forest green' : c === 'blue' ? 'dusty blue' : c}`, h, 3, 2.3, 3, 'range', 'classic'));
+/* patch LEVELS: the same in the usual width, a refrigerator behind cabinet fronts as wide as the usual one, and a shower between the panels and all tile */
+[['cream', '#efe6d2'], ['forest', '#33493c'], ['blue', '#4a6378']].forEach(([c, h]) => O('rd-range-classic30-' + c, 'appliance', `Range 30″ classic, brass trim – ${c === 'forest' ? 'forest green' : c === 'blue' ? 'dusty blue' : c}`, h, 2.5, 2.3, 3, 'range', 'classic'));
+O('rd-fr-36-pn', 'appliance', 'Refrigerator 36″ – cabinet fronts', '#e9e4da', 3, 2.1, 7, 'fridge', 'panel'); O('rd-shower-mid', 'plumbing', 'Shower – white base, tiled walls', '#f0f0ec', 4, 3, 8, 'shower', 'mid', { objType: 'shower' });
 A('ov-one', 'Wall oven 30″', 'bk bs wh', 2.75, 2, 7.5, 'oven', 'one'); A('ov-two', 'Double wall oven 30″', 'ss bk bs', 2.75, 2, 7.5, 'oven', 'two'); A('ov-micro', 'Wall oven with a microwave above 30″', 'ss bk bs', 2.75, 2, 7.5, 'oven', 'micro'); A('ov-steam', 'Wall oven with a steam oven above 30″', 'ss', 2.75, 2, 7.5, 'oven', 'steam'); A('ov-speed', 'Wall oven with a speed oven above 30″', 'ss bk', 2.75, 2, 7.5, 'oven', 'micro'); A('ov-coffee', 'Wall oven with a built-in coffee machine above 30″', 'ss bk', 2.75, 2, 7.5, 'oven', 'coffee');
 A('compactor', 'Trash compactor 15″', 'ss bk', 1.25, 2, 2.85, 'uc', 'comp'); A('uc-wine2', 'Wine cooler 24″, two temperature zones', 'ss bk', 2, 2, 2.85, 'uc', 'wine2');
 A('micro', 'Microwave over the range 30″', 'bs', 2.5, 1.3, 1.4, 'micro', '', { elev: 5 }); A('micro-built', 'Microwave built into the wall cabinets', 'ss bk', 2.5, 1.35, 1.6, 'micro', 'built', { elev: 4.5 }); A('micro-drawer', 'Microwave drawer 24″', 'ss bs', 2, 2, 2.85, 'uc', 'mdrawer'); A('micro-top', 'Microwave – on the counter', 'ss bk wh', 1.75, 1.3, 1, 'small', 'micro', { elev: 3 });
@@ -186,9 +192,9 @@ export const SECTIONS = [
   ['sink', 'Sinks', p => /^(sink|basin|ped|util)$/.test(p.rk || ''), [['Kitchen', p => p.rk === 'sink' && !/bar|round|laundry/.test(p.v)], ['Bath', rk(/^(basin|ped)$/)], ['Bar, laundry', p => p.rk === 'util' || /^(bar|round|laundry)$/.test(p.v || '')]]],
   ['door', 'Cabinet doors', p => p.category === 'cabinet' && !!p.colorName && /-base$/.test(p.id), ['Shaker', 'Slim shaker', 'Flat slab', 'Raised panel', 'Beadboard', 'Reeded'].map(s => [s, p => p.finish === s])],
   ['shower', 'Showers', rk(/^shower$/)],
-  ['mir', 'Mirrors', rk(/^mir$/)],
+  ['mir', 'Mirrors', rk(/^mir$/), [['Framed', p => !/bare|bevel|led|med/.test(p.v)], ['Lit', p => /led|lit/.test(p.v)], ['Medicine cabinet', p => /^med/.test(p.v)], ['Full height', p => /full/.test(p.v)], ['No frame', p => /bare|bevel|pebble/.test(p.v)]]],
+  ['acc', 'Towel bars, drains', p => /^(acc|drain)$/.test(p.rk || ''), [['Towels', p => /^(bar|ring|heat)/.test(p.v)], ['Paper holders', p => /^tph/.test(p.v)], ['Hooks', p => p.v === 'hook'], ['Drains', rk(/^drain$/)]]],
   ['light', 'Lights', rk(/^light$/), [['Hanging', p => !/van|sconce|flush/.test(p.v)], ['On the wall', p => /van|sconce/.test(p.v)]]]
 ];
-/* how a tile can be laid: only what makes sense for its shape */
-export const LAYN = { brick: 'Brick (offset)', third: 'One-third offset', stack: 'Straight stack', vstack: 'Vertical stack', vbrick: 'Vertical offset', herring: 'Herringbone', diag: 'Diagonal', basket: 'Basketweave' };
-export const laysFor = p => { if (!p || !p.tw) return []; if (/^(check|pattern\d?)$/.test(p.lay)) return [p.lay, 'diag']; if (!/^(brick|third|stack|vstack|vbrick|herring|diag|basket|plank)$/.test(p.lay) || p.tw >= 60 || p.rough || (p.color2 && p.lay === 'diag')) return []; const r = Math.max(p.tw, p.th) / Math.min(p.tw, p.th); return ['brick', ...(r >= 2 ? ['third'] : []), 'stack', ...(r > 1.2 ? ['vstack', 'vbrick'] : []), ...(r >= 2 && r <= 6.1 && Number.isInteger(r) ? ['herring'] : []), 'diag', ...(r >= 2 && r <= 4 && Number.isInteger(r) ? ['basket'] : [])]; };
+/* how a tile can be laid: roomparts.js has the list and which shape takes which */
+export const LAYN = Object.fromEntries(LAYOUTS.filter(l => l[3] === 'lay').map(l => [l[0], l[1]]));

@@ -12,7 +12,7 @@
 //      Builder; role gate; fits 390 px
 //   4. 3D: 🧱 Trades on / off (structure off hides the walls; an empty trade says "nothing drawn yet"); 🎨 Choices placed in a
 //      room; customers never see a price; no alert / confirm / prompt, no page errors
-import { createRequire } from 'module';
+import { press } from './pbframe_press.mjs'; import { createRequire } from 'module';
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath, pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -139,8 +139,8 @@ try {
   // ---------------------------------------------------------------- 3. desktop: the sheet, the send, the resend, the role gate
   { const { ctx, p, fr, errs } = await open('/__t/crm.html', { width: 1440, height: 900 });
     await DRAW(fr);
-    ok(await fr.$eval('#btn-pbt', b => b.classList.contains('price-only') && /All trades/.test(b.textContent)), 'top bar: 📤 All trades (staff-only, price-only)');
-    await fr.click('#btn-pbt'); await fr.waitForSelector('#pbt-sheet [data-send]', { timeout: 20000 });
+    ok(await fr.$eval('#btn-pbt', b => b.classList.contains('price-only') && /all trades/i.test(b.textContent) && !!b.closest('#pbf-panel [data-g=money]')), 'More, Money: Send all trades to the estimate (staff-only, price-only)');
+    await press(fr, '#btn-pbt'); await fr.waitForSelector('#pbt-sheet [data-send]', { timeout: 20000 });
     const sh = await fr.$$eval('#pbt-sheet [data-tr]', l => l.map(d => d.dataset.tr));
     const txt = await fr.$eval('#pbt-sheet', e => e.textContent);
     ok(sh.length === 14 && /Needs info/.test(txt) && /Sub needed/.test(txt) && /price needed/.test(txt), 'the sheet lists every trade with Needs info / Sub needed / price needed', sh);
@@ -185,7 +185,7 @@ try {
 
     // ---------------------------------------------------------------- 4. 3D: trades + choices
     await fr.evaluate(() => window.PlanBuilder.setView('3d')); await fr.waitForFunction(() => window.PlanBuilder.view3d && window.PlanBuilder.view3d.root.children.length > 0, null, { timeout: 30000 }); await sleep(800);
-    await fr.click('#v-pbt-trades');
+    await press(fr, '#v-pbt-trades');
     const rows = await fr.$$eval('#pbt-trades [data-trow]', l => l.map(r => r.dataset.trow + ':' + r.textContent));
     ok(rows.length === 5 && /hvac:.*nothing drawn yet/i.test(rows.join('|')) && /electrical:.*4 drawn/.test(rows.join('|')), 'trades: structure, electrical, plumbing, HVAC, finishes — HVAC says "nothing drawn yet"', rows);
     const vis = () => fr.evaluate(() => { let w = 0; window.PlanBuilder.view3d.root.traverse(o => { if (o.userData.pick && o.userData.pick.kind === 'wall') { let v = true, x = o; while (x) { if (!x.visible) v = false; x = x.parent; } if (v) w++; } }); return w; });
@@ -196,7 +196,7 @@ try {
     ok(w0 > 0 && w1 === 0 && (await vis()) === w0, 'structure off hides the walls in 3D, on shows them again', { w0, w1 });
     await fr.click('#pbt-trades [data-t="electrical"]'); await fr.click('#pbt-trades [data-t="electrical"]'); await sleep(200);
     ok(await fr.evaluate(() => { const s = window.PlanBuilder.project.settings; return s.trades3d.electrical === true && s.layers3d.mep.on === true; }), 'turning electrical on shows the MEP layer it lives in');
-    await fr.click('#v-pbt-choices'); await fr.click('#pbt-choices [data-cat="toilet"]'); await fr.click('#pbt-choices [data-opt="0"]');
+    await press(fr, '#v-pbt-choices'); await fr.click('#pbt-choices [data-cat="toilet"]'); await fr.click('#pbt-choices [data-opt="0"]');
     const cp = await fr.evaluate(() => { const t = document.querySelector('#pbt-choices [data-opt="0"] [data-price]').textContent, m = /\$([\d.]+) \/ EA/.exec(t); const crm = window.PlanBuilder.crm.sources.filter(x => /^(Rate Book|Products)$/.test(x.from) && /toilet/i.test(x.name)).map(x => x.cost); return { t, ok: !!m && crm.includes(+m[1]) }; });
     ok(cp.ok, 'choices show a price only from the CRM Rate Book / Products (else "price needed")', cp);
     const nItems = await fr.evaluate(() => window.PlanBuilder.level.items.length);

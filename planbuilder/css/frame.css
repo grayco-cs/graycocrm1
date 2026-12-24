@@ -1,0 +1,126 @@
+/* frame.css — patch PBSIMPLE: the frame around the plan (owner 12/24: "isn't too complicated … too many buttons I won't use put them in more and
+   have important ones and easy navigation"). One title row, seven main buttons, More at the right (computer) or the bottom (phone).
+   How drawing works is not here: css/app.css. The parts are made and moved by js/pbframe.js. */
+.pbf-gone{display:none!important}
+body.pbf .tb-actions,body.pbf .tb-sys .menu-wrap,body.pbf #plan-layers,body.pbf #plan-price{display:none!important}
+.topbar .pbf-back{flex:0 0 auto;width:auto;min-width:40px;padding:0 12px 0 9px;gap:4px;font-weight:600}.pbf-back svg{width:18px;height:18px}
+body.pbf .topbar .save-state{display:block;font-size:12px;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+body.pbf .tb-sys{border-left:0;padding-left:0}body.pbf .topbar .pbf-back,body.pbf .topbar .tb-sys .icon{height:40px;min-width:40px}body.pbf .topbar .prj-name{max-width:230px;text-overflow:ellipsis}
+body.pbf .topbar{overflow:visible}body.pbf .topbar .spacer{display:none}body.pbf .views{margin-left:auto}
+.pbf-ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+body.pbf .views{background:none;border:0;padding:0;gap:4px;border-radius:0}
+body.pbf .views button{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:40px;padding:0 13px;border-radius:10px;border:1px solid transparent;color:var(--text);font-weight:600;font-size:14px;white-space:nowrap}
+body.pbf .views button:hover{background:var(--panel2);border-color:var(--line2)}
+body.pbf .views button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);box-shadow:none}
+body.pbf .views #pbf-more.on{background:var(--panel2);border-color:var(--line2);color:var(--text)}
+body.pbf .views #pbf-send{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}body.pbf .views #pbf-send:hover{filter:brightness(1.08)}
+body.pbf .views button:focus-visible,.pbf-more button:focus-visible,.pbf-back:focus-visible,.pbf-blank button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body.pbf .views button::before{content:"";width:18px;height:18px;flex:none;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+.views [data-view=plan]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4L16 5l3 3L8 19z'/%3E%3Cpath d='M13.5 7.5l3 3'/%3E%3C/svg%3E")}
+#pbf-design{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 11l8-7 8 7v9H4z'/%3E%3Cpath d='M9 20v-6h6v6'/%3E%3C/svg%3E")}
+.views [data-view="3d"]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 4.5v9L12 21l-8-4.5v-9z'/%3E%3Cpath d='M4 7.5l8 4.5 8-4.5M12 12v9'/%3E%3C/svg%3E")}
+#pbf-photo{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h3l2-3h6l2 3h3v11H4z'/%3E%3Ccircle cx='12' cy='13' r='3.4'/%3E%3C/svg%3E")}
+#pbf-send{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 3L10 14M21 3l-7 18-4-7-7-4z'/%3E%3C/svg%3E")}
+.views [data-view=estimate],#pbf-est{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18H6z'/%3E%3Cpath d='M9 8h6M9 12h6M9 16h3'/%3E%3C/svg%3E")}
+#pbf-more{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M5 12h.01M12 12h.01M19 12h.01'/%3E%3C/svg%3E")}
+.pbf-short{display:none}
+
+/* ── More ── */
+.pbf-more{position:fixed;top:56px;right:0;bottom:0;width:336px;z-index:60;display:flex;flex-direction:column;background:var(--panel-solid);border-left:1px solid var(--line2);color:var(--text);font:14px/1.35 Inter,system-ui,sans-serif}
+body.pbf-mo .main{margin-right:336px}body.pbf-mo .right{display:none!important}
+.pbf-mh{display:flex;gap:8px;padding:12px 12px 10px;border-bottom:1px solid var(--line)}
+.pbf-mh input{flex:1;min-width:0;height:40px;border-radius:10px;padding:0 12px;background:var(--panel2);border:1px solid var(--line2);font-size:15px}
+.pbf-mh button{flex:0 0 40px;height:40px;border-radius:10px;border:1px solid var(--line2);background:none;font-size:18px;color:var(--text)}
+.pbf-mb{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:4px 12px 20px}
+.pbf-g{border-bottom:1px solid var(--line)}.pbf-g:last-child{border-bottom:0}
+.pbf-g>.pbf-gh{display:flex;width:100%;align-items:center;justify-content:space-between;min-height:48px;padding:0 4px;background:none;border:0;color:var(--text);font:700 15px Inter,system-ui,sans-serif;text-align:left}
+.pbf-gh::after{content:"";width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translate(-2px,-2px);margin-right:4px}
+.pbf-g.open>.pbf-gh::after{transform:rotate(225deg) translate(-3px,-3px)}
+.pbf-gl{display:none;padding:0 0 12px;gap:4px}.pbf-g.open>.pbf-gl{display:grid;grid-template-columns:minmax(0,1fr)}
+.pbf-g.open[data-g=look]>.pbf-gl{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+.pbf-more .pbf-gl>button,.pbf-more .pbf-gl>label,.pbf-more .pbf-gl>select{display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;min-height:40px;height:auto;margin:0;padding:7px 11px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:500 14px/1.25 Inter,system-ui,sans-serif;text-align:left;box-shadow:none;white-space:normal;cursor:pointer}
+.pbf-more .pbf-gl>select{display:block;background-color:var(--panel-solid)}
+.pbf-more .pbf-gl>button:hover,.pbf-more .pbf-gl>label:hover{border-color:var(--accent)}
+.pbf-more .pbf-gl>button.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.pbf-more .pbf-gl>button small{display:block;color:var(--muted);font-weight:400;font-size:12.5px}
+.pbf-more .pbf-gl>.x,.pbf-more .pbf-gl>[hidden]{display:none!important}
+.pbf-none{padding:14px 4px;color:var(--muted)}
+/* searching: every group open, only what fits shows */
+.pbf-more.q .pbf-g>.pbf-gl{display:grid;grid-template-columns:minmax(0,1fr)}.pbf-more.q .pbf-g>.pbf-gh{min-height:34px;font-size:13px;color:var(--muted);pointer-events:none}.pbf-more.q .pbf-gh::after{display:none}.pbf-more.q .pbf-g.x{display:none}
+#pbf-est{display:none!important}.pbf-gl.pbf-top{display:block;padding:8px 0 0}
+
+/* ── in 3D: camera, walk, play ── */
+body.pbf .view-btns{right:auto;max-width:calc(100% - 20px);flex-wrap:wrap}
+body.pbf .view-btns #rd-more{display:none!important}
+body.pbf .view-btns button,body.pbf .view-btns select{height:40px;min-height:40px;border-radius:10px;font-weight:600;padding:0 13px}
+body.pbf-3d .left .tools,body.pbf-3d .left .phase-bar,body.pbf-3d .left .toggles,body.pbf-3d .left .import-btn,body.pbf-3d .status .cmd,body.pbf-3d .status .cad-tg,body.pbf-3d .status .len{display:none!important}
+/* PlanBuilder's own "3D" strip repeats Walk, Record and 2D plan: only what it assumed stays */
+body.pbf #pbe-3dbar [data-w=walk],body.pbf #pbe-3dbar [data-w=rec],body.pbf #pbe-3dbar [data-w=plan]{display:none}
+body.pbf #pbe-3dbar:not(:has(.as,.msg)){display:none}
+
+/* the Estimate screen: one main button */
+body.pbf #pbf-ebgo~.btn.primary{background:none;color:var(--text);border:1px solid var(--line2);box-shadow:none}
+
+/* ── side panels ── */
+body.pbf-wide .left{display:none}
+.pbf-note{margin:0;padding:8px 12px;font-size:13px;line-height:1.35;font-weight:600;color:var(--text);background:var(--accent-soft);border-bottom:1px solid var(--accent);flex:none}.pbf-note button{min-height:44px;margin:0 0 0 10px;padding:0 16px;border:1px solid var(--accent);border-radius:9px;background:transparent;color:var(--accent);font:inherit;font-weight:700;cursor:pointer}.pbf-note button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.pbf-note[hidden]{display:none}body.at-on .pbf-note,body.pbf-est .pbf-note{display:none}
+body.pbf-nord .left .tools [data-tool=rd]{display:none}
+body.pbf:not(.pbf-pick) .left .picker{display:none}.pbf-tip{margin:0;padding:12px 14px;color:var(--muted);font-size:13px;line-height:1.4}body.pbf-pick .pbf-tip,body.rd-on .pbf-tip,.pbf-tip:empty{display:none}
+.pbf-set summary,.pbf-deep summary{cursor:pointer;font-weight:600;color:var(--text);min-height:36px;display:flex;align-items:center;justify-content:space-between;list-style:none}.pbf-set summary::-webkit-details-marker,.pbf-deep summary::-webkit-details-marker{display:none}
+.pbf-set summary::after,.pbf-deep summary::after{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:0 5px 3px 0}.pbf-set[open] summary::after,.pbf-deep[open] summary::after{transform:rotate(225deg);margin-bottom:-3px}
+.pbf-set{font-size:13px}.pbf-set label{min-height:30px}.pbf-deep{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}.pbf-deep summary{font-size:14px;min-height:44px}
+
+/* ── a blank plan: three ways to start ── */
+.pbf-blank{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;padding:16px 60px 16px 16px;pointer-events:none}
+.pbf-blank>div{pointer-events:auto;display:grid;grid-template-columns:repeat(3,minmax(0,190px));gap:12px;max-width:100%}
+.pbf-blank button{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-height:132px;padding:16px;border-radius:14px;border:1px solid var(--line2);background:var(--panel-solid);color:var(--text);text-align:left;font:400 13px/1.35 Inter,system-ui,sans-serif}
+.pbf-blank button b{display:block;font-size:16px;font-weight:700;margin-bottom:3px}.pbf-blank button span{color:var(--muted)}.pbf-blank button span b{color:var(--text)}.pbf-blank button:hover{border-color:var(--accent)}
+.pbf-blank .pbf-ic{width:28px;height:28px;color:var(--accent)}
+
+/* PlanBuilder's start page: three large choices, the rest in one quiet row */
+.pbe-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.pbe-3>.pbe-c{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:10px;min-height:168px;padding:18px 16px}.pbe-3 .pbe-c b{font-size:18px}
+.pbe-3 .pbf-ic{width:32px;height:32px;color:#b45309}div.pbe-c{cursor:default}div.pbe-c:hover{border-color:#d1d5db;background:#fff}.pbe-two{display:flex;gap:8px;width:100%;margin-top:auto}.pbe-two .pbe-chip{flex:1;text-align:center;padding:8px 6px;border-color:#b45309;color:#78350f}
+.pbe-row3{display:flex;flex-wrap:wrap;gap:8px}
+
+/* ── prices stay off for whoever may not see money (an APM) ── */
+body.pbf-nm .price-only,body.pbf-nm [data-g=money]{display:none!important}
+
+@media (max-width:1240px) and (min-width:821px){body.pbf .views button{padding:0 9px;gap:5px;font-size:13.5px}.topbar .brand{display:none}body.pbf .topbar .save-state{display:none}}
+@media (max-width:1000px) and (min-width:821px){.pbf-long{display:none}.pbf-short{display:inline}.topbar .pbf-back span{display:none}.pbf-back{padding:0 10px}}
+@media (max-width:820px){
+  .lv-meta .lv-hi{display:none}   /* the floor's button says its name; the rest would run off the side */
+  body.pbf{padding-bottom:calc(62px + env(safe-area-inset-bottom,0px))}
+  body.pbf .topbar{position:sticky;top:0;flex-wrap:nowrap;height:52px;padding:0 8px;gap:6px;z-index:40}
+  body.pbf .topbar .brand,body.pbf .topbar .spacer,.topbar .pbf-back span{display:none}
+  body.pbf .topbar .pbf-back{width:44px;padding:0;height:44px;border:0;background:none}
+  body.pbf .topbar .prj-name{flex:1 1 0;min-width:0;max-width:none;height:40px;padding:0 6px;font-size:16px}
+  body.pbf .topbar .save-state{flex:0 1 auto;max-width:92px;font-size:11.5px;white-space:normal;line-height:1.15;text-align:right}
+  body.pbf .tb-sys{gap:2px}body.pbf .topbar .tb-sys .icon{width:42px;min-width:42px;height:44px;border:0;background:none;font-size:19px}
+  body.pbf .views{position:fixed;left:0;right:0;bottom:0;z-index:70;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;order:0;background:var(--panel-solid);border-top:1px solid var(--line2);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))}
+  body.pbf .views button{flex-direction:column;gap:3px;height:54px;padding:0;font-size:12px;border-radius:10px;border:0}
+  body.pbf .views button::before{width:21px;height:21px}body.pbf .views #pbf-send{color:var(--accent);background:none}
+  body.pbf .views button.on{background:var(--accent-soft)}
+  body.pbf .views #pbf-photo,body.pbf .views [data-view=estimate]{display:none}.pbf-long{display:none}.pbf-short{display:inline}
+  body.pbf .main{padding:0 6px 6px}
+  body.pbf .center{height:calc(100dvh - 52px - 62px - 128px);min-height:330px}body.pbf-3d .center,body.pbf-est .center{height:calc(100dvh - 52px - 62px - 8px)}body.pbf-est .center{height:auto;min-height:0}
+  /* designing a room: its pieces come right under the plan, the drawing tools after them */
+  body.pbf.rd-on:not(.pbf-3d):not(.pbf-est) .center{height:calc(100dvh - 52px - 62px - 280px)}body.pbf.rd-on .left #od-side,body.pbf.rd-on .left #rd-pal,body.pbf.rd-on .left #od-pal{order:-1}body.pbf.rd-on .left .import-btn{display:none}
+  body.pbf .left .tools{padding:8px 6px 6px;gap:5px}body.pbf .left .tools button{min-height:50px;padding:4px 0}
+  body.pbf .left .tools [data-tool=rd]{grid-column:auto}
+  body.pbf .left{overflow:visible}.pbf-set summary{min-height:44px}
+  .pbf-cad{display:flex;flex-wrap:wrap;gap:6px;padding:0 8px 8px}.pbf-cad .cmd{flex:1 1 150px;min-width:0;min-height:44px}.pbf-cad .cmd input{width:100%;min-width:0;font-size:16px}
+  body.pbf .status{padding:5px 8px}
+  .pbf-more{top:auto;left:0;right:0;width:auto;bottom:calc(62px + env(safe-area-inset-bottom,0px));height:min(62dvh,560px);border:0;border-top:1px solid var(--line2);border-radius:16px 16px 0 0;box-shadow:0 -14px 40px rgba(0,0,0,.4)}
+  body.pbf-mo .main{margin-right:0}body.pbf-mo .right{display:block!important}
+  .pbf-mh button{flex-basis:44px;height:44px}.pbf-mh input{height:44px}
+  .pbf-more .pbf-gl>button,.pbf-more .pbf-gl>label,.pbf-more .pbf-gl>select{min-height:46px}
+  #pbf-est:not(.x){display:flex!important}.pbf-gl.pbf-top>#pbf-est{border-color:var(--accent);font-weight:700}
+  body.pbf .view-btns{flex-wrap:nowrap;left:8px;top:8px}body.pbf .view-btns button,body.pbf .view-btns select{height:44px;min-height:44px;padding:0 11px}.view-btns #v-preset{max-width:128px}
+  .pbf-blank{align-items:flex-start;padding:16px}.pbf-blank>div{grid-template-columns:minmax(0,1fr);width:100%;gap:10px}.pbf-blank button{flex-direction:row;align-items:center;min-height:76px;padding:12px 14px;gap:14px}
+  .pbe-3{grid-template-columns:minmax(0,1fr);gap:10px}.pbe-3>.pbe-c{min-height:84px;padding:14px;display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center}.pbe-two{grid-column:1/-1;margin-top:0}
+  body.pbf .float-panel{bottom:calc(68px + env(safe-area-inset-bottom,0px));max-height:52dvh}body.pbf.pbf-mo .toast{display:none}body.pbf .toast{width:max-content;bottom:calc(74px + env(safe-area-inset-bottom,0px))}
+  body.pbf .walk-pad{bottom:12px}body.pbf-blk .plan-btns{visibility:hidden}
+}
+@media (max-width:380px){body.pbf .topbar .save-state{display:none}}
+@media print{.pbf-more,.pbf-blank{display:none!important}}
+.v3-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 18px;border-radius:10px;background:var(--panel,#12161b);color:var(--text);font-size:14px;font-weight:600;pointer-events:none;z-index:2}
