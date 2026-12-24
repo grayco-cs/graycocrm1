@@ -801,7 +801,7 @@ function gateRawKeys(data, p){
   const pid = s(p.id), out = [];
   const ests = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p); });
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; out.push(gateKeyOf('e', e)); });
-  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));
+  const ins = insJobOf(data, p);
   arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst); }).forEach(function(d){ out.push(gateKeyOf('d', d)); });
   if (gdocInfo(p.gdocUrl)) out.push(gateKeyOf('g', null, p));
   arr(p.portalLinks).forEach(function(l){ if (l && l.hidden !== true && httpsUrl(l.url)) out.push(gateKeyOf('l', l)); });
@@ -896,7 +896,7 @@ function gateAllows(G, p, key, rec, pending, info){
     if (!e0 || !/rejected|recorded/.test(s(e0.st)) || s(e0.decidedAt || e0.at) < s(rec.portalLiveAt || '')) return true;
     return false;
   }
-  if (personUp(key, rec)) { const g2 = G || GATE_LAST, e2 = g2 && g2.ok ? g2.map[key] : null; if (!(e2 && /rejected|recorded/.test(s(e2.st)))) return true; }   /* patch DOCBATCH */
+  if (personUp(key, rec) && !insEstOpen(p, rec)) { const g2 = G || GATE_LAST, e2 = g2 && g2.ok ? g2.map[key] : null; if (!(e2 && /rejected|recorded/.test(s(e2.st)))) return true; }   /* patch DOCBATCH */
   G = G || GATE_LAST;
   if (!G || !G.ok) return false;
   const e = G.map[key];
@@ -1103,7 +1103,7 @@ function gateCandidates(data, p){
   const pid = s(p.id), out = [];
   const ests = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p); });
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; out.push({ key: gateKeyOf('e', e), rec: e, info: { type: 'e', title: s(e.name) || 'Proposal', refId: s(e.id) } }); });
-  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));
+  const ins = insJobOf(data, p);
   arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst); }).forEach(function(d){ if (d.estimateId && shownEst[s(d.estimateId)]) return;   /* an estimate's own PDF follows the estimate's approval */
     out.push({ key: gateKeyOf('d', d), rec: d, info: { type: 'd', title: s(d.name) || 'Document', refId: s(d.id) } }); });
   if (gdocInfo(p.gdocUrl)) out.push({ key: gateKeyOf('g', null, p), rec: p, info: { type: 'g', title: 'Proposal (Google Doc)', refId: '' } });
@@ -1146,7 +1146,7 @@ async function verDocs(data, p){
   const pid = s(p.id), G = await gateGet(data);
   const rawEsts = arr(data.estimates).filter(function(e){ return proposalShown(e, pid, p); });
   const rawEst = {}; rawEsts.forEach(function(e){ rawEst[s(e.id)] = 1; });
-  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));
+  const ins = insJobOf(data, p);
   const docs = arr(data.projectDocs).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst); })
     .filter(function(d){ return !s(d.estimateId) && gateAllows(G, p, gateKeyOf('d', d), d, null, null); });
   return docVerOf(data, docs);
@@ -1166,7 +1166,7 @@ async function buildView(data, p, opts){
   const rawEst = {}; rawEsts.forEach(function(e){ rawEst[s(e.id)] = 1; });
   const ests = rawEsts.filter(function(e){ return gateAllows(G, p, gateKeyOf('e', e), e, gatePend, { type: 'e', title: s(e.name) || 'Proposal', refId: s(e.id) }); });   /* patch PORTALGATE */
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
-  const ins = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, pid));   /* patch INSP; patch BB2: a job with a claim (gc_claims) is an insurance job */
+  const ins = insJobOf(data, p);   /* patch INSP; patch BB2: a job with a claim (gc_claims) is an insurance job */
   const estPick = {}; rawEsts.forEach(function(e){ const c = chooseEstPdf(e, estPdfsOf(data, e, pid)); if (c) estPick[s(e.id)] = s(c.id); });   /* patch CUSTPORTAL */
   let vLeadIds = []; try { vLeadIds = VP().leadIdsOf(data, p); } catch (e) { vLeadIds = []; }   /* patch VISITPORTAL */
   const pdocs0 = arr(data.projectDocs).filter(function(d){ return !(s(d.paperId) && paperSel.off[s(d.paperId)]); }).filter(function(d){ return ins ? insDocShown(d, pid, rawEst) : docShown(d, pid, rawEst) || (vLeadIds.length && VP().leadReport(d, vLeadIds)); })   /* patch VISITPORTAL: + the first visit's reports filed on the lead */
@@ -1621,6 +1621,23 @@ function insDocShown(d, pid, shownEst){
   if (/companycam/i.test(s(d.cat) + s(d.source))) return false;
   if (insGroupOf(d) || VP().visitReport(d)) return true;   /* patch VISITPORTAL */
   return docShown(d, pid, shownEst);
+}
+/* patch INSDRAFT (owner 12/24: "all estimates from adjuster and final ones from us show in the insurance customer portal"): on an insurance job
+   an estimate, scope, proposal or supplement somebody only put in the job's files is not the customer's yet, whatever its name says. It waits
+   for the PM on ✅ Approvals like any other paper (gateAllows) until it is approved there or switched on. Never held: a signed one, the PDF
+   exactly as it was sent, one that belongs to an estimate the customer already has, and one the system itself stored as the adjuster's. */
+const INS_KNOWN = new WeakSet();   /* jobs that are insurance only by their claim (gc_claims) */
+function insJobOf(data, p){ const y = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, s(p.id))); if (y) INS_KNOWN.add(p); return y; }
+const INS_EST_PAPER = /estimate|scope|proposal|quote|supplement|xactimate/i;
+function insEstOpen(p, d){
+  if (!p || !d || !(isInsJob(p) || INS_KNOWN.has(p))) return false;
+  const g = insGroupOf(d), t = [d.cat, d.name, d.kind, d.insKind, d.title].filter(function(v){ return typeof v === 'string'; }).join(' | ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ');
+  if (!INS_EST_PAPER.test(t) && g !== 'grayco' && g !== 'supplement') return false;
+  if (g === 'auth' || g === 'coc') return false;   /* the work authorization, the contract, the certificate */
+  if (low(d.portalGroup || d.insKind) === 'carrier' || low(d.side) === 'carrier' || BB_KIND_GROUP[low(d.kind)] === 'carrier') return false;   /* stored as the adjuster's when it came in, not read from its name */
+  if (d.portalShare === true || d.sentPdf === true || s(d.source) === 'estimate-sent' || VP().visitReport(d)) return false;
+  if (d.customerSigned === true || s(d.signedAt) || s(d.signedBy) || s(d.source) === 'portal-signature' || /\bsigned\b/i.test(t) && !/\b(not|un|to be|needs? to be|waiting to be)[ -]?signed\b/i.test(t)) return false;
+  return true;
 }
 /* each paper in view.docs gets its group (the customer page shows them under these headings) */
 function insTagDocs(docs, pdocs, signed){
