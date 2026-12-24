@@ -16,7 +16,7 @@ const crypto = require('crypto');
 /* patch PLANMEASURE: + wall / perimeter, area cut-outs (deducts), roof pitch, a color, a sheet's rotation / sheet number / where its scale
    came from; the math is the viewer's own planmeasure-core.js (one formula for the page, the CSV and these totals). */
 const PM = require('../../../planmeasure-core.js');
-const TYPES = ['line', 'wall', 'perimeter', 'rect', 'area', 'count', 'note', 'highlight'];   /* patch PLANTAKEOFF: + highlight (a marked box with a note) */
+const TYPES = ['line', 'wall', 'perimeter', 'rect', 'area', 'count', 'note', 'highlight', 'pen', 'marker', 'text', 'arrow', 'box', 'cloud'];   /* patch PLANMARK: + marks drawn on the sheet (no quantity) */   /* patch PLANTAKEOFF: + highlight (a marked box with a note) */
 const MAX_ITEMS = 1500, MAX_PTS = 400;
 function s(v){ return v == null ? '' : String(v); }
 function n(v){ const x = Number(v); return isFinite(x) ? x : 0; }
@@ -46,6 +46,8 @@ function clean(doc, file){
     if (n(m.height) > 0) o.height = Math.min(1000, n(m.height));
     if (n(m.depth) > 0) o.depth = Math.min(1000, n(m.depth));
     if (m.type === 'note' || m.type === 'highlight') o.text = clip(m.text, 1000);
+    if (m.type === 'text') { o.text = s(m.text).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').slice(0, 1000); if (!o.text.trim()) return null; }   /* patch PLANMARK: line breaks kept */
+    if (PM.isDrawn(m)) { if (n(m.w) > 0) o.w = Math.min(500, Math.round(n(m.w) * 100) / 100 || 0.1); if (n(m.size) > 0) o.size = Math.min(2000, Math.round(n(m.size) * 10) / 10 || 1); if (/^(arrow|box|cloud)$/.test(m.type)) { if (pts.length < 2) return null; o.pts = pts.slice(0, 2); } }
     if (/^#[0-9a-f]{6}$/i.test(s(m.color))) o.color = s(m.color);
     if (n(m.ppf) > 0 && n(m.ppf) < 1e6) { o.ppf = n(m.ppf); o.scale = clip(m.scale, 60); }   /* patch PLANTAKEOFF: the scale it was measured with */
     if ((m.type === 'area' || m.type === 'rect') && m.pitch != null) o.pitch = clip(m.pitch, 20);
@@ -66,7 +68,8 @@ function summaryText(rows){ return rows.map(function(r){ return '• ' + r.name 
 function key(){ return crypto.createHmac('sha256', 'measure-ticket|' + (process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || 'dev')).update('v1').digest(); }
 function b64(x){ return Buffer.from(x).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function mint(o, ms){
-  const body = b64(JSON.stringify({ s: s(o.sub), p: s(o.pid), r: s(o.ref), n: clip(o.name, 160), t: clip(o.type, 60), j: clip(o.job, 160), e: Date.now() + (ms || 12 * 3600e3) }));
+  /* patch PLANMARK: + a bid job's plan opened from 📋 Jobs to bid (b = the bid job, u = that sub's own bid account) → the same takeoff as on the bid site */
+  const body = b64(JSON.stringify({ s: s(o.sub), p: s(o.pid), b: s(o.bidJob) || undefined, u: s(o.bidUser) || undefined, r: s(o.ref), n: clip(o.name, 200), t: clip(o.type, 60), j: clip(o.job, 160), e: Date.now() + (ms || 12 * 3600e3) }));
   return body + '.' + crypto.createHmac('sha256', key()).update(body).digest('hex').slice(0, 40);
 }
 function read(t){
@@ -74,7 +77,7 @@ function read(t){
   const want = crypto.createHmac('sha256', key()).update(m[1]).digest('hex').slice(0, 40);
   if (!crypto.timingSafeEqual(Buffer.from(want), Buffer.from(m[2]))) return null;
   let o; try { o = JSON.parse(Buffer.from(m[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')); } catch (e) { return null; }
-  if (!o || !(o.e > Date.now()) || !o.s || !o.p || !o.r) return null;
+  if (!o || !(o.e > Date.now()) || !o.s || !(o.p || o.b && o.u) || !o.r) return null;
   return o;
 }
 /* patch PLANTAKEOFF (owner 12/15: "keep their own takeoffs of their materials … make a material list / notes"): the sub's own material list

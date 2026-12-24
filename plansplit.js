@@ -79,7 +79,8 @@ async function unzip(file, say){
     say('Unpacking ' + file.name + '… ' + (i + 1) + '/' + names.length);
     var blob = await e.async('blob');
     var t = /\.pdf$/i.test(b) ? 'application/pdf' : '';
-    out.push(mkFile([blob], b, t));
+    var g = mkFile([blob], b, t); g.gcFolder = nm.split('/').slice(0, -1).filter(Boolean).join(' / ').slice(0, 160); g.gcZip = file.name;   /* patch ONEPLAN: its folder is kept */
+    out.push(g);
   }
   return out;
 }

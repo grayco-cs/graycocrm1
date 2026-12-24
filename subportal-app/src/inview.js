@@ -20,16 +20,17 @@ export function viewInPage(link, name, o) {
     current = PM.open({ mode: 'view', file, lang: ln, readOnly: true,
       onDownload: () => o.dl && o.dl(),
       onMeasure: o.jobId ? () => measure(PM, file, o.jobId, ln) : null,
+      onMark: o.jobId ? () => measure(PM, file, o.jobId, ln, 'mark') : null,   /* patch PLANMARK: ✏️ Mark up, straight to the pen */
       onClose: () => { current = null; } });
   }, () => { if (o.dl) o.dl(); });   /* the viewer could not load (no signal) → the file is saved instead of nothing happening */
   return true;
 }
 
-function measure(PM, file, jobId, ln) {
+function measure(PM, file, jobId, ln, start) {
   if (current) { const c = current; current = null; try { c.close(); } catch (e) { /* gone */ } }
   const base = { jobId, file: { name: file.name, type: file.type } };
   const call = (op, extra) => api('takeoffs', { op, ...base, ...(extra || {}) });
-  current = PM.open({ file, lang: ln,
+  current = PM.open({ file, lang: ln, start,
     load: () => call('get').then(r => r.doc || null, () => null),
     save: doc => call('put', { doc }),
     onClose: () => { current = null; } });

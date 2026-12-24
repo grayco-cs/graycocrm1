@@ -335,9 +335,9 @@ ok(/cdnjs\.cloudflare\.com\/ajax\/libs\/pdf\.js\/4\.10\.38\//.test(src) && /\/pl
 const toml = fs.readFileSync(ROOT + '/netlify.toml', 'utf8');
 ok(toml.indexOf('bids.grayco-cs.com/planmeasure.js') > 0 && toml.indexOf('bids.grayco-cs.com/planmeasure.js') < toml.indexOf('from = "https://bids.grayco-cs.com/*"'), 'bid site serves the viewer before its catch-all');
 const html = fs.readFileSync(ROOT + '/subportal/index.html', 'utf8'), m = /assets\/(index-[\w-]+\.js)/.exec(html), bundle = fs.readFileSync(ROOT + '/subportal/assets/' + m[1], 'utf8');
-ok(bundle.includes('/planmeasure.js') && bundle.includes('Open & measure') && bundle.includes('data-bid-tkview'), 'bid site bundle: 📐 Open & measure loads the viewer; staff "View takeoff (read-only)"');
+ok(bundle.includes('/planmeasure.js') && bundle.includes('Measure & mark up') && bundle.includes('data-bid-tkview'), 'bid site bundle: 📐 Open & measure loads the viewer; staff "View takeoff (read-only)"');
 ok(/gc-hp\.js/.test(html) && /__gcBidUpd/.test(html), 'bid site page keeps its other scripts');
-ok(fs.readFileSync(ROOT + '/portal-app.js', 'utf8').includes("measureBtn: '📐 Open & measure'"), 'portal plan view: 📐 Open & measure');
+ok(fs.readFileSync(ROOT + '/portal-app.js', 'utf8').includes("measureBtn: '📐 Measure & mark up'"), 'portal plan view: 📐 Measure & mark up');
 ok(errors.length === 0, 'no page errors / dialogs: ' + errors.slice(0, 3).join(' | '));
 
 console.log(`calibration error ${calibErr.toFixed(3)}%`);
