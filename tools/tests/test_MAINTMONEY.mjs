@@ -21,7 +21,7 @@ cset('gc_maint', [C('c1', 'MM1', 4100), C('c2', 'MM2', 6300)]); cset('gc_maint_v
 cset('gc_maint_props', { MM1: { emready: { building: 'Flat roof', contacts: [{ name: 'Site Contact', phone: '9015550111' }], shutoffs: [{ what: 'Water', location: 'Basement door' }] } } });
 for (const [k, mobile] of [['pm', false], ['apm', true], ['super', false]]) {
   WHO = { ok: true, email: k + '@example.test', name: P[k][0], role: 'staff' }; const c = await H.computer('MM-' + k, { build, mobile });
-  await H.signIn(c, k + '@example.test', 20000); await H.waitFor(c, () => !!(window._setView && window._gcMaintTab && (window._crm.projects || []).length >= 2), null, 60000, 300); await H.sleep(3500); const dlg = []; c.page().on('dialog', d => { dlg.push(d.message()); d.dismiss(); });
+  await H.signIn(c, k + '@example.test', 20000); await H.waitFor(c, () => !!(window._setView && window._gcMaintTab && window._gcMaintCanSee && window._gcX9 && (window._crm.projects || []).length >= 2), null, 60000, 300); await H.sleep(3500); const dlg = []; c.page().on('dialog', d => { dlg.push(d.message()); d.dismiss(); });
   const see = await c.ev(() => window._gcMaintCanSee()); ok(k + ': the tab is ' + (k === 'super' ? 'not offered, as today' : 'offered'), see === (k !== 'super'), see);
   if (see) await c.ev(() => window._setView('maint')); else await c.ev(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;overflow:auto'; document.body.appendChild(d); window._gcMaintTab.mount(d); });
   await H.waitFor(c, () => !!document.querySelector('#gcmt [data-sec="active"]'), null, 30000, 200); await H.sleep(800);

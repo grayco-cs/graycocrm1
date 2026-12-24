@@ -234278,6 +234278,7 @@ W._gcMaintBlurb = function(kind, j){
 W._gcMaintTab = {
   mount: function(el){ if (!el) return; if (S.el === el && el.firstChild) return; S.el = el; el.addEventListener('click', onClick); el.addEventListener('change', onChange); el.addEventListener('input', function(e){ if (S.sec === 'build' && W._gcPlanBuilder) W._gcPlanBuilder.input(e, PBK()); }); paint(); load(); },
   go: function(sec){ S.sec = sec; paint(); }, state: function(){ return S; }, reload: load,
+  see: function(){ return s(S.d && S.d.see); },   /* patch MAINTMONEY */
   build: function(pid, o){ if (W._gcPlanBuilder) W._gcPlanBuilder.start(PBK(), Object.assign({ pid: pid }, o || {})); else { S.B = null; S.sec = 'build'; paint(); } }   /* patch PLANBUILDERFIX */
 };
 })();

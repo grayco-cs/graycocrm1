@@ -18,6 +18,7 @@ TAB = [
     ("source: 'Maintenance' }, o);\n", "source: 'Maintenance' }, o);\n  if (!s(p.pm) && S.d && S.d.see === 'own') { var me = W._gcMeNow || {}; if (s(me.name)) { p.pm = s(me.name); if (s(me.email)) p.pmEmail = low(me.email); } }   " + MARK + ": his own job */\n"),
 ]
 X9 = [
+    ("  build: function(pid, o){ if (W._gcPlanBuilder)", "  see: function(){ return s(S.d && S.d.see); },   " + MARK + " */\n  build: function(pid, o){ if (W._gcPlanBuilder)"),
     ("MT.contracts = arr(j.contracts); MT.settings = j.settings;", MARK + " */ MT.see = j.see || 'all'; MT.contracts = arr(j.contracts); MT.settings = j.settings;"),
     ("sg.map(function(c){ return c.planName + ' ' + usd(c.price) + '/yr'; })", "sg.map(function(c){ return c.planName + (c.price != null ? ' ' + usd(c.price) + '/yr' : ''); })"),
     ("    if (PBX()) plans = plans.filter(", "    if (PBX() || MT.see === 'work') plans = plans.filter("),
