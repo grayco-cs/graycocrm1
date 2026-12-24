@@ -269,13 +269,26 @@ function isJobPm(u, p){
   function is(v){ v = low(v); return !!v && (v === e || v === id); }
   return is(p.pmEmail) || is(p.pmId) || is(p.pmUserId) || (!!nm && (low(p.pm) === nm || low(p.pmName) === nm));
 }
-/* patch CLOSEPHONE: who may close out as the job's PM: only somebody whose role IS a project manager, by the CRM's own list (roles.js built-ins and
-   positions-core.js presets with "jobs.close": PM, Senior PM, Roofing Manager, Insurance PM). Any other role, an unknown one or none: no, also when
-   typed in as the job's PM; then an admin or the office closes the job. One rule for the press, the confirm and the card. A role an admin made
-   comes in as the role it works like (pmcloseout.js roleOf). isJobPm (pay, reminders) stays as it is. */
-var PM_ROLE = /^((senior|lead|residential|commercial|roofing|insurance|insurance restoration|senior (residential|commercial|roofing|insurance)) )?(project manager|pm)$|^(senior )?insurance( restoration manager| manager)?$|^roofing manager$/;
-function pmRole(r){ return PM_ROLE.test(low(r).replace(/\./g, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim()); }
-function closerPm(u, p){ return isJobPm(u, p) && u.noClose !== true && pmRole(u.role); }
+/* patch CLOSEPHONE: who may close out as the job's PM: the CRM's one rule for "is a PM" (pickroles.js kinds: role, profile or second role; the PM
+   pickers and the bid site use it too), plus the Insurance PM and the Roofing Manager (positions-core.js "jobs.close"). An assistant, a
+   superintendent, a foreman or a supervisor never, whatever else is written in the role. One rule for the press, the confirm and the card; anybody
+   else: an admin or the office closes the job. A role an admin made comes in as the role it works like (pmcloseout.js roleOf). */
+var CLOSE_NO = "Only the job's project manager, the office or an admin can close this job. Ask the office.";
+var NOT_PM = /\bassis|\basst\b|\bapm\b|super|foreman/, ALSO_PM = /^(senior )?insurance( restoration)?( manager)?$|^roofing manager$/;
+function pickRoles(){
+  if (root && root._gcPickRoles) return root._gcPickRoles;
+  if (typeof require !== 'function') return null;
+  try { return require('./pickroles.js'); } catch (e) {}
+  try { var up = './netlify/functions/_lib/pickroles.js'; return require(up); } catch (e) { return null; }
+}
+function roleWords(r){ return low(r).replace(/\./g, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function pmRole(u){
+  if (!u || typeof u !== 'object') u = { role: u };
+  var K = pickRoles(), main = roleWords(u.role), more = [u.role2, u.profile].map(roleWords).map(function(x){ return NOT_PM.test(x) ? '' : x; });
+  if (!K || NOT_PM.test(main)) return false;
+  return ALSO_PM.test(main) || K.kinds({ role: main, role2: more[0], profile: more[1] }).pm === true;
+}
+function closerPm(u, p){ return isJobPm(u, p) && u.noClose !== true && pmRole(u); }
 /* the PM's closeout date ('' = not closed out). Only a PM press / confirm, or an Admin's waiver, counts — never an automation. */
 function pmCloseoutAt(p){
   var c = p && p.pmCloseout; if (!c || typeof c !== 'object' || c.auto === true || c.undone) return '';
@@ -370,7 +383,7 @@ function logLine(p, line){ return arr(p && p.closeoutLog).concat([line]).slice(-
 function pressComplete(p, who, f, now, force){
   p = p || {}; who = who || {}; now = s(now) || new Date().toISOString();
   var pm = closerPm(who, p), may = pm || who.admin === true || who.office === true, by = s(who.name) || low(who.email);
-  if (!may) return { ok: false, refused: true, msg: 'Only the job’s PM, an admin or the office can press ✅ Complete.' };
+  if (!may) return { ok: false, refused: true, msg: CLOSE_NO };
   if (pmCloseoutAt(p) && isDone(p.status)) return { ok: true, final: true, already: true, patch: null, msg: 'Already Complete (final).' };
   if (f && f.money && f.money.ok === false && !isDone(p.status)) return { ok: false, money: f.money, msg: f.money.msg };   /* COMPLETE GATE: never while money is open — not even "Close out anyway" (a job already Completed keeps its status; its PM may still confirm the closeout) */
   /* patch CLOSEPHONE: no-charge work: one short reason, kept with the name and the day */
@@ -398,7 +411,7 @@ function pressComplete(p, who, f, now, force){
 }
 /* ✅ Confirm my closeout — the job's PM only (the same as his own ✅ Complete) */
 function confirmCloseout(p, who, f, now){
-  if (!closerPm(who, p)) return { ok: false, refused: true, msg: isJobPm(who, p) ? 'An admin or the office closes this job out.' : 'Only ' + (pmNameOf(p) || 'the job’s PM') + ' can confirm this closeout.' };
+  if (!closerPm(who, p)) return { ok: false, refused: true, msg: CLOSE_NO };
   return pressComplete(p, who, f, now);
 }
 /* Admin: "PM closeout waived" — only when the job's PM is no longer active; logged; the checklist must still pass */
