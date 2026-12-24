@@ -84,6 +84,7 @@ var INS = [['carrier', 'Insurance company', ['insCarrier', 'carrier', 'insurance
 function insKey(p, keys){ for (var i = 0; i < keys.length; i++) if (s(p && p[keys[i]])) return keys[i]; return keys[0]; }
 function insVal(p, keys){ var k = insKey(p, keys); var v = p && p[k]; return v && typeof v === 'object' ? s(v.name || v.company) : s(v); }
 function isIns(p){
+  try { var v0 = window._gcInsRule ? window._gcInsRule.verdict(p) : null; if (v0 !== null) return v0; } catch (e) {}   /* patch CLAIMAUTO: the one rule */ 
   try { if (W._gcJobIsInsurance && W._gcJobIsInsurance(p)) return true; } catch (e) {}
   return /insur|claim|restor|water|fire|storm|mitig/i.test(s(p && (p.type || p.jobType))) || INS.some(function(f){ return !!insVal(p, f[2]); });
 }
@@ -182,7 +183,7 @@ function css(){
 var KIT = null, HS = { more: false, nums: false, inH: '', outH: '', k: '' };
 var MAIN = [
   ['data-pmf-a="update"', '✏️', 'Update a job', 'Stage · note · photo · next step'],
-  ['data-pmf-a="photo"', '📸', 'Add photos', 'The camera — pick the job'],
+  ['data-pmf-a="photo"', '📸', 'GrayCo Photos', 'Take photos, then pick or add the job'],
   ['data-pmf-a="receipt"', '🧾', 'Snap a receipt', 'Expense + photo on a job'],
   ['data-gcne="home"', '📐', 'New estimate', 'Notes · screenshot · file → our template'],   /* patch ESTANY */
   ['data-fs-a="docs"', '📄', 'Add documents', 'Scan or pick files for a job'],
@@ -333,7 +334,7 @@ function jobHtml(p, c){
     bid ? ['est', '📐', 'Estimate'] : ['co', '🔁', 'Change order'], ['docs', '📄', 'Documents'], acct ? ['wo', '🧰', 'Work orders'] : ['punch', '☐', 'Punch / final']];
   h += '<div class="gc-fs-jm" data-fs-main="1">' + B.map(function(b){ return '<button type="button" data-fs-j="' + b[0] + '"><span class="e">' + b[1] + '</span><span>' + esc(b[2]) + '</span></button>'; }).join('') + '</div>' +
     '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button><button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
-    (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button></div>';
+    (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL: first under More */ + '</div>';
   return h;
 }
 function jobPaint(){
@@ -1162,7 +1163,7 @@ function msgSend(o, pid){
 function subPosts(pid){ try { return jmOf(pid).some(function(m){ return !!(m && ((m.sf && typeof m.sf === 'object') || s(m.planReqId) || (s(m.channel) === 'subportal' && s(m.dir) === 'in' && s(m.subId)))); }); } catch (e) { return false; } }
 function wrapMsgs(){
   var f = W._gcOpenJobMessages; if (typeof f !== 'function' || f === MSGW) return;
-  var w = function(pid){ if (!MSGFULL && W._gcOpenJobMessages === w && on() && pid && proj(pid) && !subPosts(s(pid))) { try { return msgSheet(s(pid)); } catch (e) { warn(e); } } return f.apply(this, arguments); };
+  var w = function(pid){ if (!MSGFULL && !(W._gcMsgOne && W._gcMsgOne.on()) && W._gcOpenJobMessages === w && on() && pid && proj(pid) && !subPosts(s(pid))) { try { return msgSheet(s(pid)); } catch (e) { warn(e); } } return f.apply(this, arguments); };
   try { Object.keys(f).forEach(function(k){ w[k] = f[k]; }); } catch (e) {}
   MSGW = w; W._gcOpenJobMessages = w;
 }

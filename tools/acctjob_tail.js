@@ -124,6 +124,7 @@ function add(pid, f){
   var m = me(), at = nowIso(), id = AJ.nextId(p);
   var w = AJ.clean(f, { id: id, requestedAt: today(), pm: s(p.pm), createdAt: at, createdBy: m.name, files: [] });
   if (f && f.from) w.from = f.from;
+  if (s(w.status) === 'done' && !w.doneAt) w.doneAt = today();   /* patch ACCTBOARD: typed in already done */
   logOf(w, 'added');
   saveJob(pid, function(q){ if (arr(q.workOrders).some(function(x){ return s(x.id) === id; })) return null; q.workOrders = arr(q.workOrders).concat([w]); return q; }, 'work order added');
   return { ok: true, id: id, wo: w };
@@ -176,6 +177,26 @@ function invoice(pid, woId, o){
   return { ok: true, invoice: inv };
 }
 
+/* patch ACCTBOARD: one invoice for several small jobs (a line each), and a draft they were already given marked sent */
+function invoiceMany(pid, ids){
+  var p = proj(pid), ws = (Array.isArray(ids) ? ids : []).map(function(id){ return p && AJ.get(p, id); }).filter(Boolean);
+  if (!ws.length) return { ok: false, error: 'Tick the small jobs first.' };
+  if (ws.length === 1) return invoice(pid, ws[0].id);
+  if (!can(p)) return { ok: false, error: 'Only the office, an admin or the job\'s PM invoices small jobs.' };
+  for (var k = 0; k < ws.length; k++) {
+    if (ws[k].movedTo) return { ok: false, error: s(ws[k].id) + ' is its own job now. Invoice it there.' };
+    if (AJ.invsOf(p, ws[k], invList()).length) return { ok: false, error: s(ws[k].id) + ' ' + s(ws[k].title) + ' already has an invoice.' };
+    if (!(Number(ws[k].price) > 0)) return { ok: false, error: 'Type a price for ' + s(ws[k].id) + ' ' + s(ws[k].title) + ' first.' };
+  }
+  var inv = AJ.invoiceForMany(p, ws, { at: nowIso(), by: me().name }), ok = false; RECENT[inv.id] = inv;
+  try { if (typeof W._gcMergeInvoices === 'function') { W._gcMergeInvoices([inv]); ok = true; } } catch (e) {}
+  if (!ok) ok = saveInvoices(function(l){ return l.some(function(i){ return i && s(i.id) === inv.id; }) ? l : l.concat([inv]); }); else push();
+  if (!ok) { delete RECENT[inv.id]; return { ok: false, error: 'The invoices list is not ready yet. Try again in a moment.' }; }
+  saveJob(pid, function(q){ q.workOrders = arr(q.workOrders).map(function(x){ if (inv.woIds.indexOf(s(x.id)) < 0) return x; x.invoiceIds = (Array.isArray(x.invoiceIds) ? x.invoiceIds : []).concat([inv.id]); if (s(x.status) !== 'done') { x.status = 'done'; x.doneAt = x.doneAt || today(); } return logOf(x, 'on one invoice with ' + (inv.woIds.length - 1) + ' more (' + inv.id + ', a draft)'); }); return q; }, 'one invoice for several small jobs');
+  return { ok: true, invoice: inv };
+}
+function markSent(ids){ ids = (ids || []).map(s); return saveInvoices(function(l){ return l.map(function(i){ if (!i || ids.indexOf(s(i.id)) < 0 || low(i.status) !== 'draft') return i; return Object.assign({}, i, { status: 'sent', sentDate: s(i.sentDate) || today(), sentHow: 'already had it', updatedAt: nowIso(), savedAt: nowIso() }); }); }); }
+
 /* ══ 4. ↗ Split into its own job ═══════════════════════════════════════ */
 function split(pid, woId, o){
   o = o || {};
@@ -183,6 +204,7 @@ function split(pid, woId, o){
   if (!can(p)) return { ok: false, error: 'Only the office, an admin or the job\'s PM splits a work order into its own job.' };
   if (w.movedTo) return { ok: false, error: 'It is already its own job (' + s(w.movedTo.name) + ').' };
   var m = me(), at = nowIso(), j = AJ.splitJob(p, w, { at: at, by: m.name });
+  if (o.moveInvoice && AJ.invsOf(p, w, invList()).some(function(i){ return AJ.shared(i) && !AJ.invPaid(i); })) return { ok: false, error: 'Its invoice also covers other small jobs, so it stays here. Untick it and try again.' };
   j._dupOk = true;   /* patch SPLITJOB: its own job on purpose */
   try { if (W._gcLeadSrc2) j.leadSrcChecked = true; } catch (e) {}
   if (!addJob(j)) return { ok: false, error: 'The jobs list is not ready yet — try again in a moment.' };
@@ -285,6 +307,7 @@ function formHtml(p, w, big){
   return '<div class="gcacct-form" data-acct-form="' + esc(w.id || 'new') + '">' +
     f('title', 'What is it (short)', inp('title', 'text', 'e.g. Leaky kitchen faucet'), true) +
     f('unit', 'Unit / location', inp('unit', 'text', 'e.g. Unit 4B, clubhouse')) +
+    f('custPo', 'Their PO / work order #', inp('custPo', 'text', 'if they gave one')) +
     f('requestedAt', 'Date requested', inp('requestedAt', 'date')) +
     f('requestedBy', 'Who asked', inp('requestedBy', 'text', 'name · phone')) +
     f('what', 'What to fix', '<textarea data-f="what" rows="' + (big ? 4 : 2) + '" placeholder="what they told us">' + esc(w.what) + '</textarea>', true) +
@@ -304,7 +327,7 @@ function woHtml(p, w, t, u, big){
     '<div><b>' + esc(w.id) + ' · ' + esc(w.title) + '</b><span class="gcacct-chip ' + st + '" data-acct-st="' + st + '">' + esc(AJ.LABEL[st] || st) + '</span>' + (w.archived && !moved ? '<span class="gcacct-chip">archived</span>' : '') + '</div>' +
     (sub ? '<div class="gcacct-mut">' + sub + '</div>' : '') + (s(w.what) ? '<div style="margin-top:3px;white-space:pre-wrap">' + esc(w.what) + '</div>' : '') +
     '<div class="gcacct-mut" style="margin-top:3px">' + (s(w.price) === '' ? 'Price: <i>not entered yet</i>' : 'Price ' + usd(w.price)) + (t && t.invoiced ? ' · invoiced ' + usd(t.invoiced) : '') + (t && t.paid ? ' · paid ' + usd(t.paid) : '') + (t && t.cost ? ' · costs ' + usd(t.cost) : '') + '</div>' +
-    invs.map(function(i){ return '<div class="gcacct-mut" data-acct-inv="' + esc(i.id) + '">🧾 ' + esc(s(i.invNum) ? '#' + s(i.invNum) : s(i.id)) + ' · ' + usd(i.amt || i.amount) + ' · ' + esc(AJ.invPaid(i) ? 'paid' : s(i.status) || 'draft') + '</div>'; }).join('') +
+    invs.map(function(i){ return '<div class="gcacct-mut" data-acct-inv="' + esc(i.id) + '">🧾 ' + esc(s(i.invNum) ? '#' + s(i.invNum) : s(i.id)) + ' · ' + usd(AJ.partOf(i, w)) + (AJ.shared(i) ? ' of ' + usd(i.amt || i.amount) : '') + ' · ' + esc(AJ.invPaid(i) ? 'paid' : s(i.status) || 'draft') + '</div>'; }).join('') +
     (s(w.notes) ? '<div class="gcacct-mut">📝 ' + esc(w.notes) + '</div>' : '') +
     (arr(w.files).length ? '<div class="gcacct-mut">' + arr(w.files).map(function(f, i){ return '<a href="#" data-acct-a="file" data-wo="' + esc(w.id) + '" data-i="' + i + '">📎 ' + esc(f.name) + '</a>'; }).join(' · ') + '</div>' : '') +
     (moved ? '<div class="gcacct-mut">↗ Moved to its own job <a href="#" data-acct-a="openjob" data-pid="' + esc(w.movedTo.pid) + '">' + esc(w.movedTo.name) + '</a> ' + day(w.movedTo.at) + ' (' + esc(w.movedTo.by) + ')</div>' : '');
@@ -515,7 +538,7 @@ try { (W.__gcJobPaint = W.__gcJobPaint || []).push(function(){ try { deskPaint()
 SI.call(W, tick, 2000);   /* the page's own lists only — nothing here reaches the cloud */
 ST.call(W, tick, 300);
 
-W._gcAcctJob = { AJ: AJ, isAcct: AJ.isAcct, can: can, setAcct: setAcct, add: add, edit: edit, setStatus: setStatus, archive: archive, attach: attach, invoice: invoice, split: split,
+W._gcAcctJob = { AJ: AJ, isAcct: AJ.isAcct, can: can, setAcct: setAcct, add: add, edit: edit, setStatus: setStatus, archive: archive, attach: attach, invoice: invoice, invoiceMany: invoiceMany, markSent: markSent, invList: invList, proj: proj, projects: projects, addJob: addJob, openJob: openJob, split: split,
   offerFor: offerFor, addFromIntake: addFromIntake, notPart: notPart, noticeNew: noticeNew, tagCost: tagCost, tagRecord: tagRecord, editToggle: editToggle,
   totals: function(pid){ var p = proj(pid); return p ? AJ.totals(p, invList(), expList()) : null; }, list: function(pid, all){ var p = proj(pid); return p ? AJ.list(p, all) : []; },
   paint: tick, deskPaint: deskPaint, fieldPaint: fieldPaint, me: me };

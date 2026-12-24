@@ -1,0 +1,84 @@
+/* netlify/functions/_lib/insrule.js — patch CLAIMAUTO (owner 12/23: "Insurance, TPA and word-of-mouth jobs that get into the system
+   automatically as insurance go into the Insurance tab too, as a lead and a claim, with TPA or not. If anything gets in the system with
+   a claim number it's automatically insurance."). Pure, no I/O. The SAME text is in index.html (window._gcInsRule, tools/patch_CLAIMAUTO.py).
+   ONE RULE, for leads and jobs, whatever door they came in:
+     1. a claim number in a field → insurance, always;
+     2. a person said "not insurance" (isInsurance / insuranceClaim false, insurance "no") → not insurance;
+     3. flagged insurance, insurance "yes", a claim record, a TPA / program, or a type / source that says insurance → insurance;
+     4. "Claim # …" in the words that came with it (message, notes) → insurance;
+     5. else null: the caller's own words decide (water damage, storm …).
+   verdict(r) → true | false | null · claimNoOf(r) · claimNoInText(t) · textClaimNo(r) · tpaOf(r) → name or '' · saidNo(r)
+   stamp(rec, f) → puts the claim number / TPA / flag on a new Lead Inbox record (server intake) */
+var GC_INSRULE = (function(){
+'use strict';
+function s(v){ return v == null ? '' : typeof v === 'object' ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function key(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
+var NO_KEYS = ['claimNumber', 'claimNo', 'claimNum', 'claim_number', 'insClaimNumber', 'insuranceClaimNumber', 'claim'];
+/* a typed claim number: something with a digit in it ("none", "n/a", "pending", "0" are not) */
+function okTyped(v){ v = s(v); var k = key(v); return k.length >= 3 && /\d/.test(k) && !/^0+$/.test(k) && !/^\d{4}-\d{2}-\d{2}T/.test(v) && !/^(none|na|tbd|pending|no|yes)$/.test(k) ? v.slice(0, 60) : ''; }
+function fieldNo(o){
+  for (var i = 0; i < NO_KEYS.length; i++) { var v = o[NO_KEYS[i]]; if (v && typeof v === 'object') v = v.number || v.claimNumber || v.claimNo; v = okTyped(v); if (v) return v; }
+  return '';
+}
+function claimNoOf(r){ r = obj(r); return fieldNo(r) || fieldNo(obj(r.leadExtra)); }
+/* "Claim #: 12-34B56", "claim number is 0012345678", "Claim No. AB-99812" — never a phone number, a date or a warranty / lien claim */
+var TX = /(^|[^a-z])((?:warranty|lien|small)\s+)?claims?\s*(?:(?:#|no\b\.?|num(?:ber)?\b\.?|id\b)(?:\s*(?:is\b|=|:|#|\u2013|\u2014|-))*\s*|:\s*)([a-z0-9][a-z0-9\-\/]{3,29})/ig;
+function claimNoInText(t){
+  t = s(t); if (!/claim/i.test(t)) return ''; t = t.slice(0, 20000); TX.lastIndex = 0; var m;
+  while ((m = TX.exec(t))) {
+    var v = m[3].replace(/[\-\/]+$/, ''), d = v.replace(/\D/g, ''), named = /#|no\b|num|id\b/i.test(m[0].slice(0, m[0].length - m[3].length).replace(/claims?/i, ''));
+    if (m[2] || d.length < (named ? 3 : 5) || key(v).length < (named ? 5 : 6) || /^0+$/.test(d)) continue;
+    if (/^\d{3}-\d{3}-\d{4}$/.test(v) || /^\d{1,2}[-\/]\d{1,2}[-\/]\d{2,4}$/.test(v) || /^\d{4}-\d{2}-\d{2}$/.test(v)) continue;
+    return v;
+  }
+  return '';
+}
+function words(r){
+  r = obj(r); var x = obj(r.leadExtra), out = [];
+  [r.message, r.subject, r.title, r.scope, r.desc, r.description, r.need, x.message, obj(x.said).message].forEach(function(v){ v = s(v); if (v) out.push(v); });
+  [r.notes, r.matchNotes].forEach(function(n){ if (Array.isArray(n)) n.slice(0, 12).forEach(function(y){ out.push(s(y) || s(obj(y).text) || s(obj(y).note)); }); else if (s(n)) out.push(s(n)); });
+  return out;
+}
+function textClaimNo(r){ var l = words(r); for (var i = 0; i < l.length; i++) { var v = claimNoInText(l[i]); if (v) return v; } return ''; }
+/* the TPA / program: its own field, else a program we know named as the source */
+var KNOWN = [['Contractor Connection', /contractor\s*connection/i], ['Alacrity', /\balacrity\b/i], ['Altimeter', /\baltimeter\b/i], ['Code Blue', /\bcode\s*blue\b/i], ['Accuserve', /\baccuserve\b/i], ['Sedgwick', /\bsedgwick\b/i], ['Westhill', /\bwesthill\b/i], ['Lionsbridge', /\blionsbridge\b/i]];
+function okName(v){ v = s(v); return v.length >= 2 && !/^(none|no|n\/?a|tbd|direct|not set|-+)\b/i.test(v) && !/^(yes|true)$/i.test(v) ? v.slice(0, 60) : ''; }
+function tpaOf(r){
+  r = obj(r); var x = obj(r.leadExtra), i, v;
+  var f = [r.tpa, r.tpaName, r.tpaProgram, r.insuranceProgram, x.tpa, x.tpaName, x.insuranceProgram]; for (i = 0; i < f.length; i++) { v = okName(f[i]); if (v) return v; }
+  var src = [r.program, r.source, r.leadSource, r.sourceRef, r.company, r.gc, r.partner, r.fromEmail, r.referredBy, x.program, x.leadSource, x.partner, x.company].map(s).join(' | ');
+  for (i = 0; i < KNOWN.length; i++) if (KNOWN[i][1].test(src)) return KNOWN[i][0];
+  v = okName(r.program); return v && /\btpa\b|insur/i.test(v) ? v : '';
+}
+function saidNo(r){
+  r = obj(r); var x = obj(r.leadExtra), no = /^(no|false|none)$/i;
+  return r.isInsurance === false || r.insuranceClaim === false || no.test(String(r.insurance == null ? '' : r.insurance).trim()) || no.test(String(x.insurance == null ? '' : x.insurance).trim());
+}
+var TYPE_INS = /\binsur(?:ance|ed)\b|\bclaims?\b|\btpa\b|third.party.admin|(?:insurance|carrier|tpa|managed.repair|restoration)\s+(?:program|network)/i;
+function verdict(r){
+  r = obj(r); if (claimNoOf(r)) return true;
+  if (saidNo(r)) return false;
+  var x = obj(r.leadExtra);
+  if (r.isInsurance === true || r.insuranceClaim === true || x.isInsurance === true || x.insuranceClaim === true || s(r.claimId) || low(r.leadRole) === 'insurance' || /^(yes|true|y)$/i.test(String(r.insurance == null ? '' : r.insurance).trim()) || /^(yes|true|y)$/i.test(String(x.insurance == null ? '' : x.insurance).trim())) return true;
+  if (tpaOf(r)) return true;
+  if (TYPE_INS.test([r.type, r.jobType, r.leadKind, r.projectType, r.category, r.source, r.leadSource, r.sourceRef, r.origin].map(s).join(' | '))) return true;
+  if (textClaimNo(r)) return true;
+  return null;
+}
+/* a new record from an intake (form, call, text, e-mail, partner): the number and the TPA found go in their fields */
+function stamp(rec, f){
+  if (!rec || typeof rec !== 'object') return rec; f = obj(f);
+  var x = rec.leadExtra = obj(rec.leadExtra), no = claimNoOf(rec) || okTyped(f.claimNumber) || claimNoInText(f.message) || textClaimNo(rec), tpa = okName(f.tpa) || tpaOf(rec);
+  var filed = /^(y|yes|true|filed|already)\b/i.test(s(f.claimFiled));
+  if (!no && saidNo(rec)) return rec;
+  if (!no && !tpa && !filed && verdict(rec) !== true) return rec;
+  rec.isInsurance = true; x.isInsurance = true; x.insurance = 'yes';
+  if (no) { rec.claimNumber = no; x.claimNumber = no; }
+  if (tpa) { rec.tpa = tpa; x.tpa = tpa; }
+  return rec;
+}
+return { verdict: verdict, claimNoOf: claimNoOf, claimNoInText: claimNoInText, textClaimNo: textClaimNo, tpaOf: tpaOf, saidNo: saidNo, key: key, stamp: stamp };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = GC_INSRULE;

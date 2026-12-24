@@ -68,7 +68,8 @@ function judge(out, sentText){
       return { desc: desc, qty: isFinite(qty) && qty > 0 ? r2(qty) : null, unit: unit, kind: KINDS[low(l && l.kind)] ? low(l.kind) : 'other',
         price: isFinite(price) && price > 0 ? r2(price) : null, per: isFinite(price) && low(l && l.price_basis) === 'unit' && isFinite(qty) ? 'unit' : (isFinite(price) ? 'line' : '') };
     }).filter(Boolean);
-    return { trade: clip(sec && sec.trade, 60) || 'Scope of work', room: clip(sec && sec.room, 60), lines: lines };
+    let sp = sec && sec.price != null ? num(sec.price) : NaN; if (isFinite(sp) && !written(sp, set)) { sp = NaN; drop.price++; }   /* patch ONEPRICE: the price the paper writes for the whole trade */
+    return { trade: clip(sec && sec.trade, 60) || 'Scope of work', room: clip(sec && sec.room, 60), lines: lines, price: isFinite(sp) && sp > 0 ? r2(sp) : null };
   }).filter(function(x){ return x.lines.length; });
   let tot = out.their_total != null ? num(out.their_total) : NaN; if (isFinite(tot) && !written(tot, set)) { tot = NaN; drop.price++; }
   const read = { state: sections.length ? 'ok' : 'none',
@@ -97,6 +98,7 @@ const TOOL = { name: 'estimate_read', description: 'What this estimate, quote, s
     sections: { type: 'array', description: 'the scope of work grouped by trade or room, in the paper\'s order', items: { type: 'object', properties: {
       trade: { type: 'string', description: 'the trade (Roofing, Drywall, Painting, Flooring, Plumbing …) or the heading the paper uses' },
       room: { type: 'string', description: 'the room or area when the paper groups by room ("Kitchen", "Master bath"); "" when not' },
+      price: { type: ['number', 'null'], description: 'only when the paper writes one price for this whole trade or heading; null when none (never the grand total, never a sum you worked out)' },
       lines: { type: 'array', items: LINE } }, required: ['trade', 'lines'] } },
     exclusions: { type: 'array', items: { type: 'string' }, description: 'what the paper says is NOT included' },
     their_total: { type: ['number', 'null'], description: 'the paper\'s own grand total when one is written; null when not' },
@@ -122,6 +124,38 @@ async function read(o){
   return judge(r.out, [text, (o.image || o.pdf) && r.out ? s(r.out.source_text) : ''].filter(Boolean).join('\n'));
 }
 
+/* ── patch QEQUOTE (owner 12/23: "when making a basic estimate I should be able to send in PDFs for the line items for quotes from the sub or
+   supplier … should read pdf and match the total price on this line"): ONE quote → its total. The total comes back only when that exact
+   number is written on the paper (in the words sent, or in the reader's own copy of the line it is on for a scan / picture). ── */
+const QTOOL = { name: 'quote_total', description: 'The total price a subcontractor or supplier wrote on a quote.', input_schema: { type: 'object', properties: {
+  total: { type: ['number', 'null'], description: 'the quote\'s final total for the base work (after tax and freight when the paper adds them); null when no total is written, or when there are only options / alternates to choose from' },
+  total_line: { type: 'string', description: 'the line of the paper the total is on, copied exactly' },
+  options: { type: 'array', description: 'when the paper gives two or more prices to choose from: each one', items: { type: 'object', properties: { label: { type: 'string' }, amount: { type: 'number' }, line: { type: 'string', description: 'the line it is on, copied exactly' } }, required: ['label', 'amount', 'line'] } },
+  from: { type: 'string', description: 'the company the quote is from; "" when not written' },
+  trade: { type: 'string', description: 'the trade, one or two words (Roofing, Plumbing, Lumber)' },
+  work: { type: 'string', description: 'the work or material in one short plain line, no company name, no price' },
+  good_for: { type: 'string', description: 'how long the price is good for, as written; "" when not written' } }, required: ['total', 'total_line', 'from', 'work'] } };
+const QPROMPT = 'This is a quote GrayCo Construction Services received from a subcontractor or a supplier. Call quote_total once. Copy only what is written; never add up lines ' +
+  'yourself and never guess: when no total is written, total is null.';
+function judgeQuote(out, text){
+  out = out || {}; const has = function(v, line){ return written(v, numbersIn(s(text) || s(line))); };
+  let total = out.total != null ? num(out.total) : NaN; if (!isFinite(total) || !has(total, out.total_line)) total = NaN;
+  const options = arr(out.options).filter(function(o){ return o && has(o.amount, o.line); }).slice(0, 8).map(function(o){ return { label: clip(o.label, 60), amount: r2(num(o.amount)) }; });
+  const from = clip(out.from, 80); let work = clip(out.work, 160).replace(/\$\s?\d[\d,.]*/g, '').trim();
+  if (from && work) work = work.split(from).join('').replace(/\s{2,}/g, ' ').replace(/\b(by|from)\s*$/i, '').trim();
+  return { state: isFinite(total) ? 'ok' : options.length ? 'pick' : 'none', total: isFinite(total) ? r2(total) : null, options: options, from: from, trade: clip(out.trade, 40), work: work, goodFor: clip(out.good_for, 80) };
+}
+async function readQuote(o){
+  const ai = AI(); if (!ai.ready()) return { state: 'nokey', why: NOKEY };
+  const text = s(o.text).slice(0, 40000), content = [];
+  if (o.image && o.image.data) content.push({ type: 'image', source: { type: 'base64', media_type: o.image.media, data: o.image.data } });
+  if (o.pdf && o.pdf.data) content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: o.pdf.data } });
+  content.push({ type: 'text', text: QPROMPT + (text ? '\n\nTHE WORDS:\n' + text : '') });
+  const r = await ai.ask({ tool: QTOOL, maxTokens: 1200, effort: 'low', timeoutMs: 20000, content: content });
+  if (!r || !r.ok) { const w = s(r && r.why); return /ANTHROPIC_API_KEY/.test(w) ? { state: 'nokey', why: NOKEY } : { state: 'err', why: clip(w || 'the server reader did not answer', 120) }; }
+  return judgeQuote(r.out, text);
+}
+
 const B64 = /^[A-Za-z0-9+/=\s]+$/, MEDIA = { 'image/jpeg': 1, 'image/png': 1, 'image/webp': 1, 'image/gif': 1 };
 exports.handler = async function(event){
   event = event || {};
@@ -140,7 +174,7 @@ exports.handler = async function(event){
   if (!s(b.text) && !img && !pdf) return J(400, { ok: false, error: 'Paste the words or attach a picture first.' });
   try {
     if (!AI().ready()) return J(200, { ok: true, read: { state: 'nokey', why: NOKEY } });   /* said, never a silent failure */
-    return J(200, { ok: true, read: await read({ text: b.text, image: img ? { media: s(img.media), data: String(img.data).replace(/\s+/g, '') } : null, pdf: pdf ? { data: String(pdf.data).replace(/\s+/g, '') } : null, name: s(b.name) }) });
+    return J(200, { ok: true, read: await (s(b.what) === 'quote' ? readQuote : read)({ text: b.text, image: img ? { media: s(img.media), data: String(img.data).replace(/\s+/g, '') } : null, pdf: pdf ? { data: String(pdf.data).replace(/\s+/g, '') } : null, name: s(b.name) }) });
   } catch (e) { return J(500, { ok: false, error: 'Could not read it: ' + clip(e && e.message || e, 120) }); }
 };
-exports._t = { judge: judge, numbersIn: numbersIn, allowed: allowed, read: read, TOOL: TOOL, NOKEY: NOKEY };
+exports._t = { judge: judge, numbersIn: numbersIn, allowed: allowed, read: read, readQuote: readQuote, judgeQuote: judgeQuote, TOOL: TOOL, NOKEY: NOKEY };

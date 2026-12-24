@@ -83,7 +83,7 @@ const fillForm = async (A, o) => {
   const p = A.page();
   await p.fill('[data-chk="amount"]', String(o.amount)); await p.fill('[data-chk="no"]', o.no);
   if (o.inv) await p.selectOption('[data-chk="inv"]', o.inv);
-  await p.setInputFiles('[data-chk="photo"]', { name: 'check.png', mimeType: 'image/png', buffer: PNG });
+  if (!o.noPhoto) await p.setInputFiles('[data-chk="photo"]', { name: 'check.png', mimeType: 'image/png', buffer: PNG });
   if (o.note) await p.fill('[data-chk="note"]', o.note);
 };
 /* the desktop job page: _navToJob, and if the list is still showing, the job's name in the Projects list (what a person clicks) */
@@ -155,11 +155,11 @@ try {
     await tap(PD, 'main [data-chk-open="P3"]'); await sleep(700);
     const inv0 = await PD.ev(() => (document.querySelector('[data-chk="inv"]') || {}).value);
     ok(inv0 === 'I3a', 'the oldest open invoice is picked first', inv0);
-    await fillForm(PD, { amount: 4000, no: '2201' });
+    await fillForm(PD, { amount: 4000, no: '2201', noPhoto: true });   /* owner 12/23: "its not required to send photo of the check when they write down a check" */
     const sC = await shot(PD, 'gotacheck_form_desktop_1280.png');
     await tap(PD, '[data-chk-act="save"]'); await waitFor(PD, () => !document.getElementById('gc-chk-ov'), null, 20000); for (let i = 0; i < 40 && (await invOf(PD, 'I3a')).status !== 'paid'; i++) await sleep(500);
     const a = await invOf(PD, 'I3a'), j3 = await projOf(PD, 'P3');
-    ok(a.status === 'paid' && !/^complet/i.test(j3.status), 'that invoice paid; the job stays open (the other invoice is still open) [' + sC + ']', { inv: a.status, job: j3.status });
+    ok(a.status === 'paid' && !/^complet/i.test(j3.status), 'that invoice paid; the job stays open (the other invoice is still open); saved with NO photo of the check [' + sC + ']', { inv: a.status, job: j3.status });
   }
 
   /* ── D. the office: Checks to deposit ── */

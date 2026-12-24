@@ -131,6 +131,11 @@
     "node_modules/bmp-js/**", "node_modules/is-url/**", "node_modules/regenerator-runtime/**", "node_modules/wasm-feature-detect/**"
   ]
 
+# patch SERVERREAD (owner 12/23): ⚡ the server reads a queued plan set with PlanBuilder's own reader (shipped as files with this one
+# function; loaded by path, so esbuild leaves it out of every bundle)
+[functions."autotakeoff-background"]
+  included_files = [ "planbuilder/package.json", "planbuilder/js/**", "planbuilder/vendor/pdfjs/**", "estfix-core.js", "estfix6-core.js", "autotakeoff-core.js" ]
+
 # patch OWNWEEK: the Owners' 📅 Friday update — Fridays 7:12 AM Central (the function acts only in the 7 AM Central hour)
 [functions."owner-weekly-scheduled"]
   schedule = "12 12,13 * * 5"
@@ -500,6 +505,19 @@
   status = 200
   force = true
 
+# patch DAVIS: certified payroll in the sub portal (loaded only when a week is open)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/davisbacon-core.js"
+  to = "/davisbacon-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/davisbacon-sub.js"
+  to = "/davisbacon-sub.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-logo.png"
   to = "/portal-logo.png"
@@ -624,6 +642,98 @@
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-pwa.js"
   to = "/portal-pwa.js"
+  status = 200
+  force = true
+
+# patch PORTAL3D: the customer's 3D design — its window, the closed box an attached page runs in, and PlanBuilder's 3D view (by name: the price
+# list, the systems and the takeoff files are not on this host; catalog-look.js is the looks-only product list)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/design3d-view.js"
+  to = "/design3d-view.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/design3d-frame.html"
+  to = "/design3d-frame.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/design3d-model.html"
+  to = "/design3d-model.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/view3d.js"
+  to = "/planbuilder/js/view3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/look.js"
+  to = "/planbuilder/js/look.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/geom.js"
+  to = "/planbuilder/js/geom.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/model.js"
+  to = "/planbuilder/js/model.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/water.js"
+  to = "/planbuilder/js/water.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/surfaces.js"
+  to = "/planbuilder/js/surfaces.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/studio3d.js"
+  to = "/planbuilder/js/studio3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/fixtures3d.js"
+  to = "/planbuilder/js/fixtures3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/dress.js"
+  to = "/planbuilder/js/dress.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/dress3d.js"
+  to = "/planbuilder/js/dress3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/catalog-look.js"
+  to = "/planbuilder/js/catalog-look.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/vendor/*"
+  to = "/planbuilder/vendor/:splat"
   status = 200
   force = true
 
@@ -1050,6 +1160,11 @@
 # first run out of quiet hours is 7:02 AM Central (CDT or CST: the run reads the Chicago clock); each held item goes once
 [functions."sub-notify-scheduled"]
   schedule = "2 * * * *"
+
+# patch DAVIS (owner 12/23): Saturday 9 AM Central — the week's certified payroll opens in the portal of each sub on each Davis-Bacon job (once; no
+# text, no e-mail). 14:00 UTC = 9 AM in summer, 15:00 UTC = 9 AM in winter; the function reads the Chicago clock and a second run opens nothing.
+[functions."davis-bacon-scheduled"]
+  schedule = "0 14,15 * * 6"
 
 # patch BIDNOTICE: 📣 notices to bidders — finishes a send whose page was closed, and sends quiet-hours notices at 7 AM (only notices a person pressed Send on)
 [functions."bid-notice-scheduled"]

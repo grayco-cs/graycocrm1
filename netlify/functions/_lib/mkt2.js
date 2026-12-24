@@ -734,6 +734,8 @@ async function eventSignup(eid, b){
   return { ok: true, id: mine.id, message: 'You are booked: ' + dayLabel(ev.date) + ' at ' + slotLabel(slot) + '. We will send a reminder the day before.' };
 }
 /* the day before, from 9 AM Central: one reminder per sign-up — only on events whose reminders an admin approved */
+/* patch CUST95: an automatic customer message — 9 AM–5 PM, the one daily / weekly limit; "tomorrow" is only true today */
+function AUTOC(key, fn){ const CQ = require('./custquiet.js'), p = CQ.parts(Date.now()); return Promise.resolve(CQ.run('customer', fn, { auto: true, msgKey: key, expiresAt: new Date(CQ.atCentral(p.y, p.mo, p.d, CQ.START_H)).toISOString() })); }
 async function eventReminders(){
   const doc = await M().readDoc(), today = nowIso().slice(0, 10), out = { sent: 0 };
   const tomorrow = new Date(Date.parse(today + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
@@ -746,15 +748,15 @@ async function eventReminders(){
       let ok = false;
       if (key && okEmail(su.email)) {
         const html = '<p>Hi ' + esc(s(su.name).split(/\s+/)[0]) + ',</p><p>This is your reminder: your <b>free GrayCo roof check</b> is tomorrow, <b>' + esc(dayLabel(ev.date)) + ' at ' + esc(slotLabel(su.slot)) + '</b>' + (su.address ? ' at ' + esc(su.address) : '') + '.</p><p>You do not need to be on the roof or in the attic — we will knock when we arrive. Questions or need a new time? Call (901) 585-0944.</p><p>GrayCo Construction Services · ' + require('./brand.js').companyAddress() + '</p>';
-        const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'GrayCo Construction Services <portal@grayco-cs.com>', reply_to: low(ev.pmEmail) || 'replies@grayco-cs.com', to: [su.email], subject: 'Reminder: your free roof check tomorrow at ' + slotLabel(su.slot), html: html }) }).catch(function(){ return { ok: false }; });
+        const r = await AUTOC('ev|' + ev.id + '|' + su.id, () => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'GrayCo Construction Services <portal@grayco-cs.com>', reply_to: low(ev.pmEmail) || 'replies@grayco-cs.com', to: [su.email], subject: 'Reminder: your free roof check tomorrow at ' + slotLabel(su.slot), html: html }) })).catch(function(){ return { ok: false }; });
         ok = !!(r && r.ok);
       }
       let smsNo = false; try { smsNo = (await require('./smsconsent.js').live(su.phone)) === 'no'; } catch (e) {}   /* patch SMSCONSENT: a declined number gets no text reminder */
       if (!smsNo && env('TWILIO_ACCOUNT_SID') && env('TWILIO_AUTH_TOKEN') && env('TWILIO_FROM') && require('../website-intake.js')._lib.phone10(su.phone).length === 10) {
         try {
           const to = '+1' + require('../website-intake.js')._lib.phone10(su.phone);
-          const r2 = await fetch('https://api.twilio.com/2010-04-01/Accounts/' + env('TWILIO_ACCOUNT_SID') + '/Messages.json', { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(env('TWILIO_ACCOUNT_SID') + ':' + env('TWILIO_AUTH_TOKEN')).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'To=' + encodeURIComponent(to) + '&From=' + encodeURIComponent(env('TWILIO_FROM')) + '&Body=' + encodeURIComponent('GrayCo reminder: your free roof check is tomorrow at ' + slotLabel(su.slot) + '. Questions: (901) 585-0944. Reply STOP to opt out.') });
+          const r2 = await AUTOC('ev|' + ev.id + '|' + su.id, () => fetch('https://api.twilio.com/2010-04-01/Accounts/' + env('TWILIO_ACCOUNT_SID') + '/Messages.json', { method: 'POST', headers: { Authorization: 'Basic ' + Buffer.from(env('TWILIO_ACCOUNT_SID') + ':' + env('TWILIO_AUTH_TOKEN')).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'To=' + encodeURIComponent(to) + '&From=' + encodeURIComponent(env('TWILIO_FROM')) + '&Body=' + encodeURIComponent('GrayCo reminder: your free roof check is tomorrow at ' + slotLabel(su.slot) + '. Questions: (901) 585-0944. Reply STOP to opt out.') }));
           ok = ok || r2.ok;
         } catch (e) {}
       }

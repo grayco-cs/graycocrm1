@@ -206,6 +206,7 @@ function plan(p){
     if (work.length) { to = 'active'; why = 'work is scheduled: ' + workLine(work[0]); }
     else if (pct > 0) { to = 'active'; why = 'progress is ' + pct + ' %'; }
     else if (sg && start && start <= today()) { to = 'active'; why = 'the start date ' + start + ' came on a signed job'; }
+    if (to === 'active' && W._gcContactGate && W._gcContactGate.need(p, 'active')) { to = null; why = ''; }   /* patch CONTACTGATE: no customer phone or e-mail */
     if (to === 'active' && hazBlocked(p)) { to = null; why = ''; }   /* DOCAUTO2: lead / asbestos / mold papers first */
   }
   if (!to && r < 2 && sg) { to = 'approved'; why = sg.why; }
@@ -305,7 +306,7 @@ async function run(reason){
   S.busy = true; S.runs++; PASS = null; var done = [];
   try {
     var L = projects().map(function(p){ return plan(p); }).filter(Boolean);
-    for (var i = 0; i < L.length; i++) { try { if (await apply(L[i])) done.push(L[i]); } catch (e) { S.errs++; warn(e); } PASS = null; }
+    for (var i = 0; i < L.length; i += 25) { var part = L.slice(i, i + 25), ok = await Promise.all(part.map(function(o){ return apply(o).catch(function(e){ S.errs++; warn(e); return false; }); })); part.forEach(function(o, k){ if (ok[k]) done.push(o); }); PASS = null; }   /* patch JOBCALM: 25 jobs, one write */
   } catch (e) { S.errs++; warn(e); }
   finally { S.busy = false; S.lastRun = nowIso(); S.reason = s(reason); if (S.again) { S.again = false; later(); } }
   return done;

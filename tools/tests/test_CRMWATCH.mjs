@@ -56,7 +56,7 @@ try { FN = require(path.join(build, 'netlify/functions/crm-errlog.js')); SCH = r
 catch (e) { ok(false, 'the CRMWATCH functions exist (crm-errlog.js, crm-errwatch-scheduled.js, _lib/crmwatch.js)', String(e && e.message).slice(0, 200)); done(); }
 const PUSHES = []; let NOW = Date.parse('2026-12-18T15:00:00Z');   /* 9:00 AM Central */
 Object.assign(FN._test.D, { fetch: sbFetch, now: () => NOW, owner1: async () => ['owner1.demo@grayco-cs.com'], push: async (to, p) => { PUSHES.push({ to, p }); return { sent: 1 }; } });
-Object.assign(SCH._test.D, { fetch: sbFetch, now: () => NOW, admins: async () => ['admin.one@grayco-cs.com', 'admin.two@grayco-cs.com'] });
+Object.assign(SCH._test.D, { fetch: sbFetch, now: () => NOW, to: async () => ['admin.one@grayco-cs.com'] });
 
 function world(){
   KV.clear(); PUSHES.length = 0; MAILS.length = 0; FN._test.MEM.clear();
@@ -171,7 +171,7 @@ console.log('2 · crm-errwatch-scheduled: the e-mail');
   r = await SCH.handler({});
   const m = MAILS[0];
   ok(m && m.subject === '[GrayCo app watch] 2 problems', 'the subject is exactly "[GrayCo app watch] 2 problems"', m && m.subject);
-  ok(m && m.to.join() === 'admin.one@grayco-cs.com,admin.two@grayco-cs.com' && /noreply@grayco-cs\.com/.test(m.from), 'to the admin addresses, from the CRM\'s noreply sender (Resend, as the staff mail)', m && [m.to, m.from]);
+  ok(m && m.to.join() === 'admin.one@grayco-cs.com' && /noreply@grayco-cs\.com/.test(m.from), 'to Owner 1 only, from the CRM\'s noreply sender (Resend, as the staff mail)', m && [m.to, m.from]);
   ok(m && /TypeError: x is undefined/.test(m.text) && /estimates save → 500/.test(m.text) && /desk my day ×9/.test(m.text) && /desk my day/.test(m.html), 'the body: the groups and the top PM views (text + html)', m && m.text);
   ok(m && !PRIVATE.test(m.text + m.html), 'the e-mail holds no private data');
   fs.writeFileSync(path.join(SHOTS, 'sample_email.html'), '<!doctype html><meta charset="utf-8"><body style="margin:16px;background:#fff">' + '<div style="font:12px Arial;color:#6b7280;margin-bottom:8px">Subject: ' + m.subject.replace(/</g, '&lt;') + '</div>' + m.html + '<pre style="margin-top:16px;font:12px monospace;white-space:pre-wrap;color:#374151">' + m.text.replace(/</g, '&lt;') + '</pre>');

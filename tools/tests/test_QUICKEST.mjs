@@ -104,7 +104,7 @@ try {
   ok(/Add a price first/.test(s3.st) && s3.proc === 0, 'Send with no price: "Add a price first", nothing sent', s3);
   ok(s3.prices.every(v => v === ''), 'the prices are still empty (nothing filled them)', s3.prices);
   const blankHtml = await M.ev(() => window._gcQuickEst.html(window._gcQuickEst.build()));
-  ok(/Roofing - \$__________/.test(blankHtml) && /The total amount of this Proposal is: \$__________/.test(blankHtml) && !/Roofing - \$\d/.test(blankHtml), 'the paper with no price: a blank line for the price and the total', (blankHtml.match(/Roofing - \$[^<]*/) || [])[0]);
+  ok(!/Roofing - \$_/.test(blankHtml) /* owner 12/23: no price line after a trade that has no price */ && /The total amount of this Proposal is: \$__________/.test(blankHtml) && !/Roofing - \$\d/.test(blankHtml), 'the paper with no price: no price line after the trade, a blank line for the total', (blankHtml.match(/Roofing - \$[^<]*/) || [])[0]);
 
   console.log('4. prices, terms → 💾 Save');
   await pg.fill('#gc-qe [data-qe-price="0"]', '15200'); await pg.fill('#gc-qe [data-qe-price="1"]', '2900');

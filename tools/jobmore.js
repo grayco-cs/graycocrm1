@@ -9,7 +9,7 @@
 if (W._gcJobMore) return;
 var D = W.document;
 function s(v){ return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
-var TABS = ['overview', 'schedule', 'projfiles', 'expenses', 'projectinvoices', 'projestimates', 'photos', 'projsubs', 'cos'];
+var TABS = ['overview', 'custnotes', 'schedule', 'projfiles', 'expenses', 'projectinvoices', 'projestimates', 'photos', 'projsubs', 'cos'];
 var HEAD = '.gc-jobhead .gc-toprow', KEEP = ':not([data-jmk]):not(#_gcCCLinkRow):not(#gcgs-head)';
 var LOOK = [HEAD + '>button[data-jmk]', HEAD + '>#_gcCCLinkRow>#_gcGPOpenBtn', HEAD + '>#_gcCCLinkRow>#gcCustPortalBtn', HEAD + '>#gcgs-head'];
 function css(){
@@ -48,8 +48,8 @@ function open(anchor, list){
 }
 /* every other button in the header row, by its own name */
 function headItems(row){
-  var out = [];
-  [].forEach.call(row.children, function(el){
+  var out = [], L = [].slice.call(row.children), g = D.getElementById('gctp-head'); if (g && L.indexOf(g) > 0) { L.splice(L.indexOf(g), 1); L.unshift(g); }   /* the GC's portal on top (patch THEIRPORTAL) */
+  L.forEach(function(el){
     if (el.hasAttribute('data-jmk') || el.id === '_gcCCLinkRow' || el.id === 'gcgs-head' || el.hasAttribute('hidden') || el.style.display === 'none') return;
     var bs = /^(BUTTON|A|LABEL)$/.test(el.tagName) ? [el] : [].slice.call(el.querySelectorAll('button,a,label'));
     bs.forEach(function(b){ var t = s(b.textContent) || s(b.getAttribute('aria-label')) || s(b.title); if (t) out.push({ name: t, title: s(b.title), off: !!b.disabled, run: function(){ b.click(); } }); });

@@ -73,7 +73,7 @@ function srcLinkOf(rec){ rec = obj(rec); const ex = obj(rec.leadExtra);
    roleassign.js: "🚨 Mitigation lead — it's yours" … in place of "<first name> assigned you a lead") } */
 function line(o){
   o = obj(o); const rec = obj(o.rec), ph = d10(o.phone).length === 10 ? d10(o.phone) : phoneOf(rec);
-  const lsa = isLsa(rec) ? lsaLinkOf(rec) : '', src = lsa ? '' : (https(o.src) || srcLinkOf(rec));
+  const lsa = '', src = isLsa(rec) ? '' : (https(o.src) || srcLinkOf(rec));   /* patch LSANUM (owner 12/23: "These lsa links our old can't get into them"): never a Google link in the PM's text — the number */
   const who = s(o.first) || (o.role === 'admin' ? 'An admin' : 'The office');   /* owner 12/18: the first name only — no "(Admin)" / "(Office)" */
   const crm = s(o.link) ? (/^https?:\/\//.test(s(o.link)) ? s(o.link) : 'https://' + s(o.link)) : 'https://' + crmLink(o.key || canon('', rec));
   return (s(o.head) ? 'GrayCo: ' + s(o.head) + ': ' : 'GrayCo: ' + who + ' assigned you a lead: ') + (s(o.name) ? clip(o.name, 50) : nameOf(rec)) + ' · '

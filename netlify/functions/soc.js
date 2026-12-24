@@ -155,6 +155,12 @@ async function mmOps(op, body, who, headers){
   if (op === 'mm_jobsfull') { const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']); return reply(200, headers, { ok: true, jobs: MM.jobsFull(data), photos: MM.photosAll(data) }); }   /* MMJOBS */
   if (op === 'mm_team') { const data = await M.crmData(['projects', 'schedule', 'gc_deleted_projects']); const f = String(body.from || '').slice(0, 10), t2 = String(body.to || '').slice(0, 10); return reply(200, headers, { ok: true, items: MM.teamSchedule(data, f, t2) }); }   /* MMJOBS */
   if (op === 'ba_picks') return reply(200, headers, Object.assign({ ok: true }, await require('./_lib/bapicks.js').load({ M: M })));   /* patch BAPICKS: built safe — city + job tail, no customer, address or money */
+  if (op === 'mm_files') {   /* patch MKTACTIVE: up to 60 picture links in one call */
+    const want = (Array.isArray(body.refs) ? body.refs : []).map(String).slice(0, 60); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), okRefs = MM.photoRefs(data), urls = {};
+    await Promise.all(want.filter(function(r){ return okRefs[r]; }).map(async function(r){ const u = await M.signRef(r, 3600); if (u) urls[r] = u; }));
+    return reply(200, headers, { ok: true, urls: urls });
+  }
+  if (op === 'mm_addphoto') { const a = await MM.addPhoto({ M: M, core: require('./portal.js')._core }, body, who); return reply(a.status, headers, a.out); }   /* patch MKTACTIVE: his photo goes on that job's GrayCo Photos */
   if (op === 'mm_file') {
     const ref = String(body.ref || ''); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc();
     let testi = []; try { testi = (await require('./bid-inbox.js')._lib.kvGet('gc_x10_testimonials')) || []; } catch (e) {}
@@ -180,7 +186,7 @@ async function mmOps(op, body, who, headers){
   if (op === 'mm_tasks') {
     const cur = await core().kvListRead('gc_office_tasks'), doc = await M.readDoc(), nowMs = Date.now();
     const posts = M._recs(doc, 'posts').filter(function(p){ return p.scheduleAt && Date.parse(p.scheduleAt) >= nowMs - 864e5 && Date.parse(p.scheduleAt) <= nowMs + 7 * 864e5; }).sort(function(a, b){ return a.scheduleAt < b.scheduleAt ? -1 : 1; });
-    const drafts = M._recs(doc, 'posts').filter(function(p){ return p.status === 'draft' || p.status === 'rejected'; }).length;
+    const drafts = M._recs(doc, 'posts').filter(function(p){ return (p.status === 'draft' && !p.daily) || p.status === 'rejected'; }).length;   /* patch POSTCAL: the ready daily posts are not a to-do */
     const q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [];
     return R(200, { ok: true, tasks: MM.myTasks(cur && cur.list, who.email, who.marketing === true), plan: { posts: posts.map(function(p){ return { id: p.id, title: p.title, when: p.scheduleAt, status: p.status }; }), drafts: drafts,
       approvals: q.filter(function(x){ return x && x.status === 'waiting' && x.mmOk === true; }).length, week: M._recs(doc, 'socweeks').filter(function(w){ return w.status === 'draft' || w.status === 'rejected'; }).map(function(w){ return w.id; }) } });
@@ -294,6 +300,7 @@ exports.handler = async function(event){
     if (op === 'rewrite') return reply(200, headers, await S.readapt(String(body.id || '')));
     if (op === 'listings_sync') return reply(200, headers, await S.listingsSync(who.email));
     if (!admin) return reply(403, headers, { ok: false, error: 'Only an admin does that.' });
+    if (op === 'meta_link') return reply(200, headers, await require('./_lib/fblink.js').link({ token: body.token, pageId: body.pageId }, who.name || who.email));   /* patch FBLINK: one key links Facebook + Instagram */
     if (op === 'connect') { const u = S.authUrl(String(body.platform || ''), who.email); return reply(u ? 200 : 400, headers, u ? { ok: true, url: u } : { ok: false, error: 'Not set up on Netlify yet — see the steps in 🔌 Connections.' }); }
     if (op === 'disconnect') { await S.forget(String(body.platform || '')); return reply(200, headers, { ok: true }); }
     if (op === 'set_stage') return reply(200, headers, await S.setStage(body.stage, { email: who.email, name: who.name }, body.note));

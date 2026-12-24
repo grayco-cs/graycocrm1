@@ -104,9 +104,12 @@ function run(jobId, src, opts){
       return load(jobId, true).then(function(){ paint(true); rpaint(); return r; });
     });
 }
+/* patch LEADPAGE: a refusal (a role that may not see takeoffs) is remembered as false: no box, no asking again */
 function load(jobId, force){
   if (!force && S.rec[jobId] !== undefined) return Promise.resolve(S.rec[jobId]);
-  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; S.score = r.score || S.score; } return S.rec[jobId]; });
+  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.code === 403) S.rec[jobId] = false; if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; S.score = r.score || S.score; }
+    if (S.rec[jobId] === undefined) { S.fail = S.fail || {}; S.fails = (S.fails || 0) + 1; S.fail[jobId] = Date.now() + Math.min(600e3, 60e3 * Math.pow(2, S.fails - 1)); } else S.fails = 0;   /* patch JOBCALM: no answer — not asked again at once */
+    return S.rec[jobId]; });
 }
 
 /* ── 🔎 where to find a priced-needed item: our own data first (Vendors with a matching category, past purchases naming the
@@ -236,7 +239,7 @@ function paint(force){
     css();
     var op = openProject(), pid = op ? C.cleanId(op.id) : '', el = D.getElementById('gc-at-card');
     if (!pid || !jobPage() || !staffish()) { if (el) el.remove(); return; }
-    if (S.rec[pid] === undefined && !S.busy['l' + pid]) { S.busy['l' + pid] = 1; load(pid).then(function(){ S.busy['l' + pid] = 0; paint(true); wantCheck(pid, op); }); }
+    if (S.rec[pid] === undefined && !S.busy['l' + pid] && Date.now() >= ((S.fail || {})[pid] || 0)) { S.busy['l' + pid] = 1; load(pid).then(function(){ S.busy['l' + pid] = 0; paint(true); wantCheck(pid, op); }); }
     var bp = D.getElementById('gc-bp-card');
     if (!el) { el = D.createElement('div'); el.id = 'gc-at-card'; el.setAttribute('data-gc-keep', '1'); }
     if (bp && bp.parentNode) { if (el.previousElementSibling !== bp) bp.parentNode.insertBefore(el, bp.nextSibling); }
@@ -494,10 +497,73 @@ function resumeNote(){ try { var x = JSON.parse(localStorage.getItem(RUNKEY) || 
 
 /* ── the loop: repaint on navigation, read the queue now and then ── */
 var timer = 0;
-function tick(){ paint(); queueTick(); }
+/* ── patch LEADPAGE (owner 12/23: "open up the leads … and have an entire 3d, material list and scope and preliminary estimate based off scope
+   as a section for that lead fairly high up"; "make sure those … are known as auto takeoff and we have to review heavy"; "ready within 4 hours").
+   One box on the lead page: what the computer read from the plans, marked as automatic until a person checked it. Staff only; money only for
+   the roles the server gives prices to. tools/leadpage_block.js places it. ── */
+var LTAB = {}, LAT = {};
+var LCSS = '.gclp-at{background:#fffdf5;border-top:3px solid #f0b400!important}.gclp-at h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px!important;font-size:16px!important}.gclp-at .tg{font:700 12px Arial;border-radius:99px;padding:4px 10px}.gclp-at .tg.dr{background:#fff0c2;color:#6b4a00}.gclp-at .tg.ok{background:#dcf3e6;color:#14532d}.gclp-at .sub{font-size:13px;color:#555;margin:0 0 8px;line-height:1.4}'
+ + '.gclp-3d{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:74px;border:0;border-radius:12px;background:linear-gradient(135deg,#23262b,#3d434b);color:#fff;font:700 16px Arial;cursor:pointer;margin:0 0 10px}.gclp-3d small{display:block;font:400 12px Arial;color:#d6dae0;margin-top:3px}.gclp-3d i{font-style:normal;font-size:28px}'
+ + '.gclp-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid #cfc8ea;border-radius:10px;overflow:hidden;margin:0 0 8px}.gclp-tabs button{border:0;border-right:1px solid #e3dff3;background:#fff;color:#241968;font:700 14px Arial;min-height:44px;padding:4px;cursor:pointer}.gclp-tabs button:last-child{border-right:0}.gclp-tabs button.on{background:#ede9fe;box-shadow:inset 0 -3px 0 #5b21b6}'
+ + '.gclp-body{border:1px solid #ebe8f5;border-radius:10px;background:#fff;max-height:250px;overflow:auto;-webkit-overflow-scrolling:touch;padding:2px 12px 10px}.gclp-body h5{margin:12px 0 2px;font:700 13px Arial;color:#241968;display:flex;justify-content:space-between;gap:8px}.gclp-l{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #f3f1fa;font-size:13.5px;line-height:1.35}.gclp-l b{white-space:nowrap;text-align:right}.gclp-l small{display:block;color:#767676;font-size:11.5px}.gclp-l .nd{color:#a3269a;font-weight:700;white-space:nowrap}'
+ + '.gclp-sum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0 4px;font-size:15px}.gclp-acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}@media (max-width:480px){.gclp-acts{grid-template-columns:repeat(2,minmax(0,1fr))}}';
+function when(t){ var d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+function leadPlanFile(l){ var L = arr(l && l.files).concat(arr(l && l.docs)).filter(function(f){ return f && s(f.ref) && !f.deleted && !f.archived && (/\.pdf$/i.test(s(f.name)) || /pdf/i.test(s(f.type))) && (/^plans?$/i.test(s(f.kind)) || /plan|drawing|sheet|\bset\b/i.test(s(f.name))) && !/spec|manual|addend|invit|proposal|estimate|w-?9|\bcoi\b/i.test(s(f.name)); }); return L.sort(function(a, b){ return (+b.size || 0) - (+a.size || 0); })[0] || null; }
+function leadHas(l){ return !!(leadPlanFile(l) || arr(l && l.plansLinks).length || planFilesOf(C.cleanId(l && l.id)).length); }
+function qtyHtml(q, u){ return q == null || q === '' ? '<span class="nd">Needs info</span>' : '<b>' + esc(n(q)) + ' ' + esc(u) + '</b>'; }
+function leadHtml(l, bid){
+  var id = C.cleanId(l && l.id), r = S.rec[id], st = statusOf(id), can = S.can || {}, has = leadHas(l), x = r && r.trades && Object.keys(r.trades).length ? r : null;
+  if (!id || !staffish() || r === undefined && !S.busy[id] || r === false) return '';
+  if (!x && !has && !bid && st.k === 'none') return '';
+  var came = s(r && r.plansAt), by = came ? new Date(Date.parse(came) + 4 * 3600e3) : null, h = '', w = C.autoRunWanted(l, function(y){ return W._gcPrimeSub && W._gcPrimeSub.of ? W._gcPrimeSub.of(y) : y.bidRole; });
+  if (st.k === 'reading' || st.k === 'queued') h = '<p class="sub"><b>⏳ The computer is reading the plans.</b> ' + (came ? 'Plans came ' + esc(when(came)) + '. ' : '') + (by && by > Date.now() ? 'Ready by ' + esc(when(by)) + ' or sooner.' : 'It shows here when it is ready.') + '</p>';
+  else if (st.k === 'failed') h = '<p class="sub"><b>⚠ The plans could not be read.</b> ' + esc(s(r.status && r.status.why)) + ' Add the plan set as a PDF, or try again.</p>';
+  if (!x) {
+    if (!h) h = has ? '<p class="sub">Plans are on this lead. ' + (w.run ? 'The takeoff is made by itself within 4 hours.' : 'Priority 8–10 is made by itself. For this one, press the button.') + '</p>' : '<p class="sub">No plans yet. Add the plan set and the scope, material list, estimate and 3D model are made from it.</p>';
+    return '<h4>⚡ Auto takeoff</h4>' + h + '<div class="gclp-acts">' + (st.k === 'reading' ? '' : has ? '<button type="button" class="b pri" data-lp="run">⚡ Make it now</button>' : '') + '<button type="button" class="b" data-lp="pick">⬆ Add plan PDF</button></div>';
+  }
+  var sc = C.scopeOf(x), money$ = !!can.prices, pe = money$ ? C.prelimEstimate(x) : null, tab = LTAB[id] || 'scope'; if (tab === 'est' && !pe) tab = 'scope';
+  var rv = x.reviewed && s(x.reviewed.run) === s(x.at) ? x.reviewed : null, chk = 0, mats = [], ask = sc.ask.length;
+  Object.keys(x.trades).forEach(function(k){ arr(x.trades[k].items).forEach(function(i){ if (i && !i.info && i.mark !== '✅') chk++; }); var m = arr(x.trades[k].materials).filter(function(y){ return y && s(y.item); }); if (m.length) mats.push({ name: C.TRADE_NAME[k] || k, l: m }); });
+  var body = tab === 'scope' ? sc.trades.map(function(t){ return '<h5>' + esc(t.name) + '</h5>' + t.lines.map(function(y){ return '<div class="gclp-l"><span>' + esc(y.desc) + (y.ref ? '<small>' + esc(y.ref) + '</small>' : '') + '</span>' + qtyHtml(y.qty, y.unit) + '</div>'; }).join(''); }).join('') + (ask ? '<h5>To confirm</h5>' + sc.ask.map(function(q){ return '<div class="gclp-l"><span>❓ ' + esc(q) + '</span></div>'; }).join('') : '')
+    : tab === 'mat' ? mats.map(function(t){ return '<h5>' + esc(t.name) + '</h5>' + t.l.map(function(m){ return '<div class="gclp-l"><span>' + esc(m.item) + '</span>' + qtyHtml(m.qty, m.unit) + '</div>'; }).join(''); }).join('')
+    : '<div class="gclp-sum"><span>Priced so far <b>' + (pe.total == null ? '—' : money(pe.total)) + '</b></span><span>' + (pe.priceNeeded ? '<span class="nd" style="color:#a3269a;font-weight:700">' + pe.priceNeeded + ' line' + (pe.priceNeeded === 1 ? '' : 's') + ' need a price</span>' : '✅ every material has a price') + '</span></div>'
+      + '<p class="sub">Materials only, at our own Rate Book and Products prices. Labor comes from a sub.</p>'
+      + pe.trades.map(function(t){ return '<h5><span>' + esc(t.name) + '</span><span>' + (t.total ? money(t.total) : '') + '</span></h5>' + t.lines.map(function(y){ return '<div class="gclp-l"><span>' + esc(y.item) + '<small>' + (y.qty == null ? '' : esc(n(y.qty)) + ' ' + esc(y.unit)) + (y.unitPrice != null ? ' × ' + money(y.unitPrice) + ' · ' + esc(y.from) : '') + '</small></span>' + (y.amount == null ? '<span class="nd">Price needed</span>' : '<b>' + money(y.amount) + '</b>') + '</div>'; }).join('') + '<div class="gclp-l"><span>Labor</span><span class="nd">Sub needed</span></div>'; }).join('');
+  function tb(k, t){ return '<button type="button" role="tab" data-lp="tab" data-k="' + k + '" class="' + (tab === k ? 'on' : '') + '" aria-selected="' + (tab === k) + '">' + t + '</button>'; }
+  return '<h4>⚡ Auto takeoff ' + (rv ? '<span class="tg ok">✅ Checked by ' + esc(s(rv.name) || 'staff') + ' · ' + esc(when(rv.at)) + '</span>' : '<span class="tg dr">⚠ Automatic: check every line before you use it</span>') + '</h4>'
+    + h + '<p class="sub">Read from the plans ' + esc(when(x.at)) + '. ' + (chk ? '<b>' + chk + '</b> line' + (chk === 1 ? '' : 's') + ' to check' : 'Every line has a source') + (ask ? ' · <b>' + ask + '</b> question' + (ask === 1 ? '' : 's') : '') + '.</p>'
+    + (x.model3d && x.model3d.ref ? '<button type="button" class="gclp-3d" data-lp="3d"><i>🧊</i><span>Open the 3D model<small>Turn it, walk through it, hide or show trades</small></span></button>' : '')
+    + '<div class="gclp-tabs" role="tablist">' + tb('scope', '📋 Scope') + tb('mat', '🧱 Materials') + (pe ? tb('est', '💲 Estimate') : '') + '</div><div class="gclp-body">' + (body || '<p class="sub">Nothing was read for this yet.</p>') + '</div>'
+    + '<div class="gclp-acts">' + (rv ? '' : '<button type="button" class="b pri" data-lp="ok">✅ I checked it</button>') + '<button type="button" class="b" data-d="takeoff">✏️ Open and fix</button><button type="button" class="b" data-lp="run">⚡ Run again</button></div>';
+}
+function leadRun(l){
+  var f = leadPlanFile(l), o = { source: 'by hand', jobName: s(l.name || l.title) };
+  if (f && W._gcFileUrl) return Promise.resolve(W._gcFileUrl(f.ref)).then(function(u){ return run(l.id, { url: u, id: s(f.ref).slice(0, 80), name: f.name }, o); }).catch(function(){ toast('The plan file could not be opened. Add the PDF again.'); });
+  return runNewest(C.cleanId(l.id), o);
+}
+/* draws the box (el = the section on the open lead) — asked again by the lead page block and by tick() */
+function leadPaint(el, l, bid){
+  if (!el || !l) return; var id = C.cleanId(l.id);
+  if (!D.getElementById('gclp-atcss')) { var c = D.createElement('style'); c.id = 'gclp-atcss'; c.textContent = LCSS; D.head.appendChild(c); }
+  var st = statusOf(id), old = Date.now() - (LAT[id] || 0) > (st.k === 'reading' || st.k === 'queued' ? 60000 : 600000);
+  if (staffish() && token() && id && old && !S.busy['l' + id] && !S.busy[id]) { LAT[id] = Date.now(); S.busy['l' + id] = 1; load(id, true).then(function(){ if (S.rec[id] === undefined) S.rec[id] = null; }, function(){}).then(function(){ S.busy['l' + id] = 0; leadPaint(el, l, bid); if (S.rec[id] !== false && leadHas(l)) wantCheck(id, l); }); }
+  var h = leadHtml(l, bid); if (el.__h === h) return; var b0 = el.querySelector('.gclp-body'), y = b0 ? b0.scrollTop : 0, k0 = el.__k; el.__h = h; el.__k = id + (LTAB[id] || ''); el.innerHTML = h; el.style.display = h ? '' : 'none';
+  if (k0 === el.__k) { b0 = el.querySelector('.gclp-body'); if (b0) b0.scrollTop = y; }
+  el.onclick = function(ev){
+    var b = ev.target.closest('[data-lp]'); if (!b) return; var a = b.getAttribute('data-lp');
+    if (a === 'tab') { LTAB[id] = b.getAttribute('data-k'); leadPaint(el, l, bid); }
+    if (a === '3d') open3d(id);
+    if (a === 'run') { leadRun(l); leadPaint(el, l, bid); }
+    if (a === 'pick') pick(id, { source: 'by hand', jobName: s(l.name || l.title) });
+    if (a === 'ok') { b.disabled = true; fn({ action: 'review', jobId: id }).then(function(r){ if (r && r.ok) { S.rec[id].reviewed = r.reviewed; toast('✅ Marked as checked'); } else { b.disabled = false; toast((r && r.error) || 'That did not save. Try again.'); } leadPaint(el, l, bid); }); }
+  };
+}
+function leadTick(){ var el = D.querySelector('#gcl-drawer .gclp-at'); if (el && el.__lead) leadPaint(el, el.__lead, el.__bid); }
+function tick(){ paint(); leadTick(); queueTick(); }
 function start(){ resumeNote(); W.setInterval(tick, 1500); NST(tick, 600); }
 if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', start); else start();
 
-W._gcAutoTakeoff = { paint: paint, open: open, run: run, runNewest: runNewest, open3d: open3d, view3d: open3d, testUpload: testUpload, load: load, state: S, _test: { cardHtml: cardHtml, statusOf: statusOf, pricesNow: pricesNow } };
+W._gcAutoTakeoff = { paint: paint, open: open, run: run, runNewest: runNewest, lead: leadPaint, open3d: open3d, view3d: open3d, testUpload: testUpload, load: load, state: S, _test: { cardHtml: cardHtml, statusOf: statusOf, pricesNow: pricesNow } };
 W._gcOpen3D = open3d;
 })(window, document);

@@ -282,17 +282,15 @@ try {
   /* FIELDSIMPLE2 7bea185 (owner 12/5): on the PM's phone Job messages opens the simple team thread first; its
      "📱 Text the customer…" opens the full Job messages with the 📱 Text them bar */
   await P.ev(() => window._gcOpenJobMessages('P1'));
-  const mf = await until(() => aim(P, '[data-fs-msg="P1"] [data-fs-msgfull]'), 8000);
-  ok(!!mf, '14 Job messages on the PM phone: the team thread with "📱 Text the customer…"', mf);
-  if (mf) await tap(P, '[data-fs-msg="P1"] [data-fs-msgfull]');
-  const sb = await until(() => aim(P, '.gctx-bar .gctx-send'), 8000);
+  /* patch MSGONE (owner 12/23): one box on every screen; 📱 Text is one of its four choices */
+  const mf = await until(() => aim(P, '#_gcJobMsgOv [data-mo-way="text"]'), 8000);
+  ok(!!mf, '14 Job messages on the PM phone: one box with 📱 Text over it', mf);
+  if (mf) await tap(P, '#_gcJobMsgOv [data-mo-way="text"]');
+  const sb = await until(() => aim(P, '#_gcJobMsgOv #_jmSend'), 8000);
   if (sb) {
-    /* the thread draws itself again just after it opens (and the bar is put back): tap once the bar has stayed the same for a moment */
-    await until(async () => { const k1 = await P.ev(() => { const b = document.querySelector('.gctx-bar'); if (!b) return 0; b.__k = b.__k || Math.random(); return b.__k; }); await sleep(1200); const k2 = await P.ev(() => (document.querySelector('.gctx-bar') || {}).__k || 0); return k1 && k1 === k2; }, 12000);
-    await P.ev(() => { const m = document.querySelector('.gctx-bar .gctx-msg'); m.value = ''; m.dispatchEvent(new Event('input', { bubbles: true })); });
-    const sbT = await tap(P, '.gctx-bar .gctx-send'); if (sbT) sb.hit = sbT.hit;
-    await until(() => P.ev(() => /Type a message first/.test((document.querySelector('.gctx-bar .gctx-err') || {}).textContent || '')), 3000);
-    const t14 = await P.ev(() => { const e = document.querySelector('.gctx-bar .gctx-err'); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.innerText, vis: r.height > 0, focus: document.activeElement && document.activeElement.classList.contains('gctx-msg') }; });
+    await sleep(1200); const sbT = await tap(P, '#_gcJobMsgOv #_jmSend'); if (sbT) sb.hit = sbT.hit;
+    await until(() => P.ev(() => /Type a message first/.test((document.querySelector('#_gcJobMsgOv .mo-note') || {}).textContent || '')), 3000);
+    const t14 = await P.ev(() => { const e = document.querySelector('#_gcJobMsgOv .mo-note'); if (!e) return null; const r = e.getBoundingClientRect(); return { t: e.innerText, vis: r.height > 0, focus: document.activeElement && document.activeElement.id === '_jmText' }; });
     ok(sb.hit && t14 && /Type a message first/.test(t14.t) && t14.vis, '14 Send text with an empty box: "Type a message first." in the bar', { sb, t14 });
   } else ok(false, '14 the 📱 Text them bar is on Job messages', await P.ev(() => { const b = document.querySelector('.gctx-bar'), x = document.querySelector('.gctx-bar .gctx-send'); const r = x && x.getBoundingClientRect(); return { bar: !!b, barHtml: b ? b.innerHTML.slice(0, 300) : '', send: !!x, rect: r && [r.width, r.height, r.top], st: x ? getComputedStyle(x).display + '/' + getComputedStyle(x).visibility : '' }; }));
   /* Job messages' own Close; on the phone (PHONEUI2 90c3e98) it steps aside for the page header's ‹ Back, which taps it */

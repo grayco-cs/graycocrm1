@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>3D design</title>
+<!-- patch PORTAL3D: a plan builder model for a customer: turn, walk, whole. design3d-view.js opens it as design3d-model.html?look=1 and hands it
+     the model (already cut down by design3d-core.js forCustomer: no price, quantity, note or name). It draws with PlanBuilder's own 3D view and a
+     looks-only product list (catalog-look.js in place of catalog.js, and of layers.js: no price list ever loads here). Nothing is saved or sent. -->
+<script type="importmap">{ "imports": { "three": "/planbuilder/vendor/three.module.min.js", "three/addons/": "/planbuilder/vendor/addons/",
+  "/planbuilder/js/catalog.js": "/planbuilder/js/catalog-look.js", "/planbuilder/js/layers.js": "/planbuilder/js/catalog-look.js" } }</script>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#f4f4f2;font-family:Inter,system-ui,sans-serif}#view-pane{position:fixed;inset:0}</style>
+</head><body class="pb-look"><div id="view-pane"></div>
+<script type="module">
+const up = window.parent, say = t => up.postMessage({ gc3d: t }, location.origin);
+if (up !== window) {
+  let on = false;
+  window.addEventListener('message', async e => {
+    if (on || e.source !== up || e.origin !== location.origin || !e.data || !e.data.gc3dModel) return; on = true;
+    try {
+      const [{ View3D }, { lookBar }, { DEFAULT_CATALOG }] = await Promise.all([import('/planbuilder/js/view3d.js'), import('/planbuilder/js/look.js'), import('/planbuilder/js/catalog.js')]);
+      const P = e.data.gc3dModel, none = () => {};
+      const app = { project: P, catalog: DEFAULT_CATALOG, level: P.levels[0], selection: null, customer: true, plan: { drawSoon: none }, select: none, pickFrom3D: none, commit: none };
+      const v = new View3D(document.getElementById('view-pane'), app);
+      v.opts.present = true; if (v._applyLook) v._applyLook(); v.resize(); v.rebuild(); v.fit();
+      window.addEventListener('resize', () => v.resize());
+      const L = lookBar({ walk: w => { if (!!v.walk !== w) v.toggleWalk(w); }, reset: () => v.setPreset('iso'), key: (k, d) => { if (d) v._keys.add(k); else v._keys.delete(k); } });
+      const es = e.data.lang === 'es';
+      if (es) [['turn', '🔄 Girar'], ['walk', '🚶 Caminar'], ['reset', '⤢ Completo']].forEach(([k, t]) => { const b = L.bar.querySelector('[data-look=' + k + ']'); if (b) b.textContent = t; });
+      window.__look = { v }; say('shown');
+    } catch (x) { console.warn(x); say('failed'); }
+  });
+  say('ready');
+}
+</script></body></html>

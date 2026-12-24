@@ -251,7 +251,7 @@ async function sendText(ph, body, pid){
   let no = false; try { no = await SA._D.consentNo(d); } catch (e) {}
   if (no) return { ok: false, why: 'declined texts' };
   const CQ = require('./custquiet.js'), go = () => SA.sendC(d, clip(body, 900), 'customer', { kind: 'customer', pid: s(pid) });
-  let r; try { r = await (CQ.tag() ? go() : CQ.run('customer', go)); }   /* patch TEXTWINDOW: a customer text is marked so the 7 AM–6 PM rule holds it */ catch (e) { r = { ok: false, why: s(e && e.message) }; }
+  let r; try { r = await (CQ.tag() ? go() : CQ.run('customer', go)); }   /* patch TEXTWINDOW: a customer text is marked so the 9 AM–5 PM rule holds it */ catch (e) { r = { ok: false, why: s(e && e.message) }; }
   return r && r.ok ? Object.assign({ via: 'text' }, r) : { ok: false, why: s(r && (r.why || r.status)) || 'not sent' };
 }
 async function linkFor(pid, why){ const C = core(); try { return C.linkFor(null, await C.createFor(pid, why || 'auto: customer message')); } catch (e) { return ''; } }

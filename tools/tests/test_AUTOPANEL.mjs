@@ -97,7 +97,7 @@ const MUST_OFF = ['price_index_monthly', /* CLOSEOUT2 (owner 12/17): companycam_
   'commission_sweep', 'mailed_invoice_booking', 'dup_invoice_delete', 'x10_code_wipe', 'weekly_update', 'maint_plans', 'referral_credits', 'monthly_statements',
   'final_invoice_reminders', 'estimate_followups', 'appt_confirmations', 'we_need_reminders', 'one_year_note', 'adjuster_followups', 'bid_result_emails', 'sub_firstday_text', 'coi_requests', 'lead_auto_assign', 'lead_auto48'];   /* PMJAN NOAUTOASSIGN (owner 12/17): no lead is auto-assigned by default */   /* STALE: lien_waiver_requests / sub_schedule_texts ON (owner 12/13–12/14); coi_requests replaced → OFF */
 ok(MUST_OFF.every(k => D[k] === false), 'OFF by default: every automation the owner listed (price update, auto-posts, draws, stages, closeout, commission, booking, deletes, wipes, tax, assign, escalation, queueing, reminders, sub texts …)', MUST_OFF.filter(k => D[k] !== false));
-const ON_AC = ['cust_release', 'scheduled_posts', /* lead_auto_assign: OFF (PMJAN NOAUTOASSIGN, owner 12/17) */ 'bid_watch', 'bid_portal_drafts', 'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'customer_welcome', 'sub_doc_expiry', 'auto_clockout', 'store_prices_monthly',
+const ON_AC = ['call_voicemail' /* VMCRM, owner 12/23 */, 'cust_release', 'scheduled_posts', /* lead_auto_assign: OFF (PMJAN NOAUTOASSIGN, owner 12/17) */ 'bid_watch', 'bid_portal_drafts', 'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'customer_welcome', 'sub_doc_expiry', 'auto_clockout', 'store_prices_monthly',
   /* STALE — owner decisions since (each in its registry note): INVONCE bid_intent_nudge (12/14), code_watch_monthly, lien_waiver_requests (12/14, per job),
      payroll_server_draft, PORTALREVIEW portal_gate_queue (12/13), sign_kickoff_cards (12/13), SCHEDREVIEW sub_schedule_texts (12/13); coi_requests replaced (12/14) */
   'bid_intent_nudge', 'code_watch_monthly', 'lien_waiver_requests', 'payroll_server_draft', 'portal_gate_queue', 'sign_kickoff_cards', 'sub_schedule_texts',
@@ -113,7 +113,7 @@ ok(L.filter(a => a.group === 'safety').every(a => a.critical && a.defaultOn), 's
 ok(/Bidding job/.test(AUTO.BY.companycam_new_jobs.desc) && /Approvals/.test(AUTO.BY.companycam_new_jobs.desc) && ['companycam_new_jobs', 'closeout_autopilot', 'ms_tax_add'].every(k => D[k] === true), 'CLOSEOUT2: new photo projects become PM Bidding jobs (reviewed in ✅ Approvals); the closeout notice and the MS tax are ON');
 ok(AUTO.valueOf({}, 'price_index_monthly') === false && AUTO.valueOf({ price_index_monthly: true }, 'price_index_monthly') === true && AUTO.valueOf({ backups: false }, 'backups') === false && AUTO.valueOf({}, 'nope') === false,
   'a missing key = its default; a stored key wins; an unknown key is OFF');
-ok(Object.entries(AUTO.before()).every(([k, v]) => v === !AUTO.BY[k].optIn) && AUTO.before().call_recording === false && AUTO.before().call_voicemail === false, '"Turn on everything I had before" = every automation ON (LSAREC: not call recording / voicemail — those only by hand)');
+ok(Object.entries(AUTO.before()).every(([k, v]) => v === !AUTO.BY[k].optIn) && AUTO.before().call_recording === false, '"Turn on everything I had before" = every automation ON (LSAREC: not call recording — only by hand)');
 const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const mm = /\/\* AUTOREG-BEGIN \*\/\n([\s\S]*?)\/\* AUTOREG-END \*\//.exec(html);
 ok(!!mm && mm[1] === fs.readFileSync(path.join(FN, '_lib', 'automations.js'), 'utf8'), 'the page carries _lib/automations.js word for word');
@@ -433,7 +433,7 @@ const sc2 = await ev(owner, async () => { const c0 = window.confirm; const asked
 bok(sc2.off && sc2.now === false && sc2.lock && sc2.asked.length === 2 && /Turn OFF/.test(sc2.asked[0]) && /Turn ON/.test(sc2.asked[1]) && /SAFETY/.test(sc2.asked[1]) && AUTO.valueOf(kv('gc_automations'), 'missed_call_textback') === false,
   'a safety switch that is OFF asks before it is turned back ON (said no → stays OFF)', sc2);
 await ev(owner, () => { const b = document.querySelector('#gcap-ov [data-gcap="before"]'); b.click(); }); await sleep(3000);
-bok(AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === !a.optIn) && AUTO.valueOf(kv('gc_automations'), 'call_voicemail') === false, '"↺ Turn on everything I had before" → every automation ON (LSAREC 6389089: not call recording / voicemail)');
+bok(AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === !a.optIn) && AUTO.valueOf(kv('gc_automations'), 'call_recording') === false, '"↺ Turn on everything I had before" → every automation ON (LSAREC 6389089: not call recording)');
 const r3 = await ev(owner, async () => { await window._gcAutomations.load(); return { a: window._gcAutoOn('invoice_autopost'), b: window._gcAutoOn('expense_autopost'), c: window._gcAutoSince('expense_autopost'), st: window._gcAutomations.state().err, log: (window._gcAutomations.state().log || []).length }; });
 /* STALE (owner 12/13): invoice_autopost is opt-in now — never part of "turn on everything" — so it stays OFF */
 bok(!r3.a && r3.b && r3.c > 0, 'the page sees them ON again (invoice auto-post stays OFF: opt-in); time-based ones count from now (no burst)', r3);

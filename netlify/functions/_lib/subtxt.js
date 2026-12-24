@@ -144,7 +144,7 @@ function due(data, set, st, nowMs){
 /* patch CUSTQUIET: the customer / sub clock (7 PM–7 AM Central, _lib/custquiet.js). An evening text waits (it is only due
    6–7 PM anyway); the morning check is handed to the send, which queues it for 7:00 AM when it is due before 7 */
 function subQuiet(nowMs){ const m = central(nowMs).min; return m >= 18 * 60 || m < 7 * 60; }   /* patch SCHEDPLUS: subs — no texts 6 PM–7 AM Central */
-function quietOk(kind, nowMs){ return kind === 'morning' || (!subQuiet(nowMs) && !require('./custquiet.js').quiet(nowMs)); }
+function quietOk(kind, nowMs){ return kind === 'morning' || (!subQuiet(nowMs) && !require('./custquiet.js').postQuiet(nowMs)); }
 function isYes(t){ return YES.test(s(t)); }
 /* the open confirmation this number is answering (a text sent in the last 36 hours), newest first */
 function openFor(st, ph, nowMs){

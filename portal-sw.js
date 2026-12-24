@@ -25,6 +25,7 @@ self.addEventListener('fetch', function(e){
   var url; try { url = new URL(req.url); } catch (x) { return; }
   if (url.origin !== self.location.origin) return;                       /* file links, CompanyCam: straight through */
   if (url.pathname.indexOf('/.netlify/') === 0) return;                    /* private data: never cached */
+  if (req.destination === 'iframe' || url.pathname.indexOf('/design3d-') === 0) return;   /* patch PORTAL3D: a 3D design's window is not the portal's page: never kept as it */
   if (req.mode === 'navigate') {                                           /* the page: newest first, offline copy last */
     e.respondWith(fetch(req).then(function(r){
       if (r && r.ok && r.type === 'basic') { var cp = r.clone(); caches.open(CACHE).then(function(c){ c.put('/__shell__', cp); }); }

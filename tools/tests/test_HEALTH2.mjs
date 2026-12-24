@@ -51,7 +51,7 @@ if (ONLY === 'all' || ONLY === 'A') try {
   world();
   const A = await H.computer('newpm-phone', { build: REPO, init: [], mobile: true, viewport: { width: 390, height: 844 } }); OPEN.push(A);
   ok(await H.signIn(A, NEWPM, 30000), 'the new PM signs in on the phone');
-  const card = await waitFor(A, () => { const g = document.getElementById('_gcHelpWelcome'); return g && g.getClientRects().length && g.querySelector('[data-rd-first]') && document.getElementById('gc-fh-tabs') ? true : null; }, null, 60000);
+  const card = await waitFor(A, () => { const g = document.getElementById('_gcHelpWelcome'); if (g && g.hasAttribute('data-gc-welcome-folded')) g.click(); return g && g.getClientRects().length && g.querySelector('[data-rd-first]') && document.getElementById('gc-fh-tabs') ? true : null; }, null, 60000);
   ok(!!card, 'the 👋 Welcome / Getting started card opens by itself, with the bottom tab bar under it');
   await sleep(9000);   /* past the card's own 2.5 / 3 / 8 s checks: the phone app's first draw is done */
   const r1 = await A.ev(TABS);

@@ -44,14 +44,16 @@ section('the checklist follows the job\'s stage and type');
     estimates: [{ id: 'E1', pid: 'E9', status: 'sent', sentPdf: { ref: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf' } }],
     gc_claims: [{ id: 'CL1', projectId: 'N2', claimNumber: 'CLM-1', dateOfLoss: '2026-10-01', carrier: CARRIER, adjuster: { name: 'Adj', phone: '9015550199' } }] });
   const base = { pm: 'Sample PM', type: 'Residential Reno', customerId: 'C1', clientPhone: '9015550101', address: '1 Demo St', contract: 12000 };
-  const bid = J.check({ id: 'B1', name: 'Quick bid', address: '9 Demo Rd', status: 'bidding', type: 'Roofing' }, ix);
-  ok(bid.stage === 'bidding' && bid.need.length === 0 && bid.score === 100, 'bidding job with a name and an address: complete (nothing else asked)', bid);
+  const bid = J.check({ id: 'B1', name: 'Quick bid', client: 'Demo Person', clientPhone: '9015550101', address: '9 Demo Rd', status: 'bidding', type: 'Roofing' }, ix);
+  ok(bid.stage === 'bidding' && bid.need.length === 0 && bid.score === 100, 'bidding job with a name, an address and a way to reach the customer: complete (nothing else asked)', bid);
   ok(J.chip(bid) === 'Data: bidding', 'its chip is the quiet "Data: bidding"', J.chip(bid));
-  const bid2 = J.check({ id: 'B2', name: 'No address yet', status: 'bidding', type: 'Roofing' }, ix);
+  const bare = J.check({ id: 'B0', name: 'Demo Person', address: '9 Demo Rd', status: 'bidding', type: 'Residential' }, ix);   /* patch DATACONTACT (owner 12/23): it read "Data 75% · 1 missing" */
+  ok(keys(bare) === 'contact,custName,type' && J.chip(bare) === 'Data 50% · 3 missing · no phone or e-mail', 'a new job with no customer, phone or e-mail says so', { k: keys(bare), c: J.chip(bare) });
+  const bid2 = J.check({ id: 'B2', name: 'No address yet', client: 'Demo Person', clientPhone: '9015550101', status: 'bidding', type: 'Roofing' }, ix);
   ok(keys(bid2) === 'address', 'bidding job with no address: only the address (no PM, contract, papers, schedule…)', keys(bid2));
-  const bid4 = J.check({ id: 'B4', name: 'No type yet', address: '4 Demo', status: 'bidding' }, ix);   /* patch DUPJOB (owner 11/02): every job has its type */
+  const bid4 = J.check({ id: 'B4', name: 'No type yet', client: 'Demo Person', clientPhone: '9015550101', address: '4 Demo', status: 'bidding' }, ix);   /* patch DUPJOB (owner 11/02): every job has its type */
   ok(keys(bid4) === 'type', 'bidding job with no job type: "Job type (pick one)"', keys(bid4));
-  const bid3 = J.check({ id: 'B3', name: 'Field job with photos', address: '3 Demo', status: 'bidding', type: 'Residential Reno', photos: [{ id: 'ph' }] }, ix);
+  const bid3 = J.check({ id: 'B3', name: 'Field job with photos', client: 'Demo Person', clientPhone: '9015550101', address: '3 Demo', status: 'bidding', type: 'Residential Reno', photos: [{ id: 'ph' }] }, ix);
   ok(bid3.need.length === 0, 'a bidding job made in the field with photos is complete');
   const est = J.check({ id: 'E9', name: 'Estimate going out', address: '5 Demo', status: 'bidding', client: 'Lee', type: 'Residential Reno' }, ix);
   ok(est.stage === 'estimate' && keys(est) === 'billing,custEmail,custMobile,custName,prefContact', 'estimate being sent: the customer-ready list (ESTPDF\'s fields)', keys(est));
@@ -111,7 +113,7 @@ console.log('    jobs checked ' + FULL.checked + ' · complete ' + FULL.complete
 console.log('    top missing: ' + FULL.top.slice(0, 8).map(t => t.label + ' ' + t.count).join(' | '));
 ok(FULL.checked > 300 && FULL.needInfo > 0 && FULL.complete > 0 && FULL.checked === FULL.complete + FULL.needInfo, 'every open job is checked: complete + need info = checked');
 ok(FULL.jobs.every((j, i, a) => i === 0 || a[i - 1].need.length >= j.need.length), 'most missing first');
-ok(FULL.jobs.filter(j => j.stage === 'bidding').every(j => j.need.every(m => m.key === 'name' || m.key === 'address' || m.key === 'type')), 'bidding jobs are asked only for their name / address / job type (patch DUPJOB)', FULL.jobs.filter(j => j.stage === 'bidding').slice(0, 2));
+ok(FULL.jobs.filter(j => j.stage === 'bidding').every(j => j.need.every(m => m.key === 'name' || m.key === 'address' || m.key === 'type' || m.key === 'custName' || m.key === 'contact')), 'bidding jobs are asked only for their name / address / job type and the customer (patches DUPJOB, DATACONTACT)', FULL.jobs.filter(j => j.stage === 'bidding').slice(0, 2));
 ok(FULL.jobs.every(j => j.score >= 0 && j.score < 100), 'scores 0–99 % for jobs that need something');
 const noSched = M.projects.filter(p => (M.schedule || []).some(e => e.pid === p.id) && (M.schedule || []).filter(e => e.pid === p.id).every(e => e.draft === true || e._autoBookend));
 const nsr = noSched.map(p => J.check(p, J.index(M))).filter(r => r.stage !== 'skip' && r.stage !== 'bidding' && r.stage !== 'estimate');
@@ -306,7 +308,7 @@ async function browser(){
     const jid = FULL.jobs.find(j => j.stage === 'active').pid;
     await c.ev(pid => { try { window._gcRA && window._gcRA.hide(); } catch (e) {} const p = window._crm.projects.find(x => x.id === pid); window._setView('projects'); window._openJobDetail(p); }, jid);
     const chip = await H.waitFor(c, () => { const x = document.querySelector('.gc-df-chipb'); return x ? x.textContent : null; }, null, 15000, 400);
-    ok(chip && /^🧾 Data \d+% · \d+ missing$/.test(chip), 'the job header shows "Data 80% · 3 missing"', chip);
+    ok(chip && /^🧾 Data \d+% · \d+ missing( · no phone or e-mail)?$/.test(chip), 'the job header shows "Data 80% · 3 missing"', chip);
     /* the new-job form: only name + address; More details folded */
     await c.ev(() => { try { window._gcSelfNewJob({ via: 'field' }); } catch (e) {} });
     await H.sleep(800);

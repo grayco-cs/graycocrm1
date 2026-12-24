@@ -306,7 +306,7 @@ function api(action, body, again){
           ENDED = true; H.ended(); throw new Error(j.error);
         });
       }
-      if (!r.ok || !j.ok) throw new Error(j.error || t('failed')); return j; }); });
+      if (!r.ok || !j.ok) { var er = new Error(j.error || t('failed')); er.data = j; throw er; } return j; }); });   /* patch DAVIS: + the server's answer on the error */
 }
 /* a picked file → base64 (photos are made small first: longest side 1600 px, JPEG) */
 function readFile(file){
@@ -901,6 +901,7 @@ function home(){
   ssCss();
   var v = HOME, out = [];
   var hb = holdCard(); if (hb) out.push(hb);   /* patch SUBREVIEW: ⛔ expired COI / 📝 lien waiver needed — first */
+  var dv = dvCard('card'); if (dv) out.push(dv);   /* patch DAVIS: 🏛 certified payroll to fill out */
   var sp = spCard(); if (sp) out.push(sp);   /* patch PORTALDOCS2: ✍️ Waiting for your signature — at the top */
   var ts = tsCard(); if (ts) out.push(ts);
   var today = v.today || [], tIds = today.map(function(x){ return x.id; }), jIds = (v.jobs || []).map(function(j){ return j.id; });
@@ -936,6 +937,15 @@ function holdCard(){
     h('b', { text: (es ? '📝 Exención de gravamen requerida — ' : '📝 Lien waiver required — ') + (j.job || '') }),
     h('div', { style: 'margin-top:4px', text: es ? 'En este trabajo cada pago espera su exención de gravamen firmada. Fírmela aquí en su portal (✍️ Para firmar) cuando aparezca.' : 'On this job each payment waits for your signed lien waiver. Sign it here in your portal (✍️ To sign) when it shows up.' })])); });
   return kids.length ? h('section', { class: 'card', 'data-holds': '1' }, kids) : null;
+}
+/* patch DAVIS (owner 12/23): 🏛 Davis-Bacon certified payroll — its own files, loaded only when GrayCo opened a week for this sub */
+var DV = null, dvLoad = null;
+function dvCard(what){
+  var d = HOME && HOME.davis; if (!d || !((d.open || []).length + (d.rest || []).length + (d.hold || []).length)) return null;
+  if (DV) return DV[what]();
+  if (!dvLoad) dvLoad = ['/davisbacon-core.js', '/davisbacon-sub.js'].reduce(function(p, src){ return p.then(function(){ return new Promise(function(ok, bad){ var x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = bad; document.head.appendChild(x); }); }); }, Promise.resolve())
+    .then(function(){ DV = window.GCDavisSub({ h: h, api: api, sheet: sheet, makePad: makePad, field: field, toast: toast, busy: busy, readFile: readFile, picker: picker, lang: function(){ return LANG; }, home: function(){ return HOME; }, reload: reloadHome }); if (!JOB) draw(); }, function(){ dvLoad = null; });
+  return what === 'card' ? card(LANG === 'es' ? 'Nómina certificada' : 'Certified payroll', [h('div', { class: 'muted', text: '…' })]) : null;
 }
 function bidSiteCard(){
   var es = LANG === 'es', msg = h('div', { class: 'muted', style: 'margin-top:6px' });
@@ -980,6 +990,7 @@ function payTab(){
       mkButton(null, 'payMakeInv')]) : h('section', { class: 'card ss-paybtns', 'data-paybtns': '1' }, [h('div', { class: 'empty', text: t('noJobs') }),
       h('button', { type: 'button', class: 'btn gold ss-big', id: 'payNewInv', text: t('ssUpload'), on: { click: function(){ invoiceSheet(null, { needFile: true }); } } }),
       h('div', { class: 'muted', text: t('invOtherHow') })]),   /* patch SUBINVJOB: no job listed yet → they can still send the invoice */
+    dvCard('hold'),   /* patch DAVIS: a bill that waits for a week's certified payroll */
     card(t('money'), [h('div', { class: 'money3' }, [
       h('div', null, [h('span', { class: 'muted', text: t('submitted') }), h('b', { text: usd(m.submitted) })]),
       h('div', null, [h('span', { class: 'muted', text: t('approvedM') }), h('b', { text: usd(m.approved) })]),
@@ -1558,13 +1569,13 @@ var TEAMW = {
     removed: 'Removed', removedBy: 'by {n} on {d}', asking: 'Asking to join', verifying: 'Confirming their e-mail', add: '＋ Add a coworker', name: 'Name', email: 'E-mail', mobile: 'Mobile (if no e-mail)',
     save: 'Add to my team', cancel: 'Cancel', invite: '✉️ Send invite', reinvite: '✉️ Invite again', invited: 'Invited {d}', remove: 'Remove', restore: 'Restore', confirmRm: 'Tap again to remove {n}',
     notifyOn: '🔔 Notify me too', notifyOff: '🔕 Stop notifying me', notifyHint: 'The main contact always gets GrayCo\'s e-mails. Turn this on to get them too.', notifyIsOn: 'You get GrayCo\'s notices.',
-    sent: 'Invite sent to {to}', held: 'Invite will go out at 7:00 AM', paused: 'Not sent — GrayCo has sending paused. They can already sign in at portal.grayco-cs.com with their e-mail.', textIt: '📱 Text the invite from my phone',
+    sent: 'Invite sent to {to}', held: 'Invite will go out from 9:00 AM', paused: 'Not sent — GrayCo has sending paused. They can already sign in at portal.grayco-cs.com with their e-mail.', textIt: '📱 Text the invite from my phone',
     added: '{n} is on your team now — send the invite so they know.', needName: 'Type their name.', needWay: 'Type their e-mail or mobile number.', load: 'Loading your team…' },
   es: { title: '👥 Mi equipo', intro: 'Todos aquí pueden entrar y ver los trabajos, licitaciones, papeles, pagos y mensajes de su compañía.', main: 'Contacto principal', you: 'Usted',
     removed: 'Quitado', removedBy: 'por {n} el {d}', asking: 'Pide unirse', verifying: 'Confirmando su correo', add: '＋ Agregar un compañero', name: 'Nombre', email: 'Correo', mobile: 'Celular (si no tiene correo)',
     save: 'Agregar a mi equipo', cancel: 'Cancelar', invite: '✉️ Enviar invitación', reinvite: '✉️ Invitar otra vez', invited: 'Invitado {d}', remove: 'Quitar', restore: 'Restaurar', confirmRm: 'Toque otra vez para quitar a {n}',
     notifyOn: '🔔 Avisarme también', notifyOff: '🔕 Dejar de avisarme', notifyHint: 'El contacto principal siempre recibe los correos de GrayCo. Actívelo para recibirlos también.', notifyIsOn: 'Usted recibe los avisos de GrayCo.',
-    sent: 'Invitación enviada a {to}', held: 'La invitación saldrá a las 7:00 AM', paused: 'No se envió — GrayCo tiene los envíos en pausa. Ya puede entrar en portal.grayco-cs.com con su correo.', textIt: '📱 Enviar la invitación por texto desde mi teléfono',
+    sent: 'Invitación enviada a {to}', held: 'La invitación saldrá a partir de las 9:00 AM', paused: 'No se envió — GrayCo tiene los envíos en pausa. Ya puede entrar en portal.grayco-cs.com con su correo.', textIt: '📱 Enviar la invitación por texto desde mi teléfono',
     added: '{n} ya está en su equipo — envíele la invitación para que sepa.', needName: 'Escriba su nombre.', needWay: 'Escriba su correo o celular.', load: 'Cargando su equipo…' }
 };
 function tw(k, v){ var s = (TEAMW[LANG] || TEAMW.en)[k] || TEAMW.en[k] || k; if (v) Object.keys(v).forEach(function(x){ s = s.split('{' + x + '}').join(v[x]); }); return s; }
@@ -2859,19 +2870,20 @@ function dTile(key, title, sub, onClick, hot, attrs){
 function dashTab(){
   s3Css(); ssCss();
   var me = (HOME && HOME.me) || {}, first = String(me.name || '').split(/\s+/)[0] || '';
-  var signN = ((HOME || {}).toSign || []).length + ((HOME || {}).signPapers || []).filter(function(x){ return x && !x.signed; }).length, weekN = ((HOME || {}).week || []).length;
+  var signN = ((HOME || {}).toSign || []).length + ((HOME || {}).signPapers || []).filter(function(x){ return x && !x.signed; }).length, dvN = (((HOME || {}).davis || {}).open || []).length, weekN = ((HOME || {}).week || []).length;
   var p = (HOME || {}).papers || {}, need = ['w9', 'coi'].filter(function(k){ var x = p[k] || {}; return !x.onFile && !x.sent; }).map(function(k){ return k === 'w9' ? 'W-9' : 'COI'; });
   var bids = (HOME || {}).bids && HOME.bids.state === 'approved', bidsN = BIDS && !BIDS.err ? (BIDS.jobs || []).filter(function(j){ return !(j.myBid || j.mine || j.bid); }).length : 0;
   if (bids && !BIDS) loadBids().then(function(){ if (!JOB && TAB === 'dash') draw(); }, function(){});   /* once, for the (N) */
   var tiles = [];
   if (need.length) tiles.push(dTile('need', t('dNeed', { p: need.join(' / ') }), t('dNeedSub'), function(){ goTab('papers'); }, true));
-  tiles.push(dTile('sign', t('dSign'), signN ? t('dSignN', { n: signN }) : t('dSignNone'), function(){ goTab('home'); }, signN > 0));
+  tiles.push(dTile('sign', t('dSign'), signN + dvN ? t('dSignN', { n: signN + dvN }) : t('dSignNone'), function(){ goTab('home'); }, signN + dvN > 0));
   tiles.push(dTile('week', t('dWeek'), weekN ? t('dWeekN', { n: weekN }) : t('dWeekNone'), function(){ goTab('sched'); }, false, { 'data-tab': 'sched' }));
   tiles.push(dTile('invoice', t('dInv'), t('dInvSub'), function(){ s3PickJob(function(pid){ quickInvoiceSheet(pid); }); }));
   tiles.push(dTile('photos', t('dPh'), t('dPhSub'), function(){ s3PickJob(function(pid){ addPhotos(pid); }); }));
   if (bids) tiles.push(dTile('bids', t('dBids') + (bidsN ? ' (' + bidsN + ')' : ''), t('dBidsSub'), function(){ goTab('bids'); }));
   var out = [];
   var hb = holdCard(); if (hb) out.push(hb);
+  var dv = dvN ? dvCard('card') : null; if (dv) out.push(dv);   /* patch DAVIS: 🏛 certified payroll to fill out — no pay without it */
   out.push(h('section', { class: 'card d-hello', id: 'dHello' }, [h('div', { class: 'big', text: t('dHi') + (first ? ', ' + first : '') + ' 👋' }), me.company ? h('div', { class: 'muted', text: me.company }) : null, h('div', { class: 'muted', style: 'margin-top:4px', text: t('dWhat') })]));
   out.push(h('section', { class: 'd-tiles', id: 'dTiles' }, tiles));
   var tmc = tomorrowCard(); if (tmc) out.push(tmc);   /* SCHEDREVIEW: the evening reminder is this notice — on Home too */

@@ -195,6 +195,7 @@ exports.handler = async function(event){
       const r = action === 'gc-approve-pay' ? await G.gcApprovePay(data, p, b, ip) : action === 'gc-co-request' ? await G.gcRequestCo(data, p, b) : action === 'gc-co-sign' ? await G.gcSignCo(data, p, b, ip)
         : await G.rfiAnswer(p, b, clip(s(b.name).replace(/[<>]/g, ''), 80) ? clip(s(b.name).replace(/[<>]/g, ''), 80) + ' (GC)' : 'The GC', 'portal');
       if (action === 'gc-rfi-answer' && r.code === 200) {
+        try { await require('./_lib/portalsaid.js').said(p, '💬 RFI #' + r.out.rfi.number + ' answered: ' + s(r.out.rfi.answer), { noReply: true, customer: s(r.out.rfi.answeredBy) }); } catch (e) {}   /* patch PORTALREPLY */
         try { const pm = C.pmOf(data, p); const to = pm && pm.email ? [pm.email] : await G.staffEmails(data, 'admins');
           const html = '<p><b>' + esc(r.out.rfi.answeredBy) + '</b> answered <b>RFI #' + esc(r.out.rfi.number) + ' — ' + esc(r.out.rfi.subject) + '</b> on ' + esc(p.name) + ':</p><p>' + esc(r.out.rfi.answer).replace(/\n/g, '<br>') + '</p>';
           const k = s(process.env.RESEND_API_KEY); if (k && process.env.PORTAL_MAIL_OFF !== '1') await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'GrayCo CRM <noreply@grayco-cs.com>', to: to, subject: require('./_lib/mailtag.js').tag('💬 RFI #' + r.out.rfi.number + ' answered — ' + (p.name || ''), to, 'gc portal'), html: html }) });

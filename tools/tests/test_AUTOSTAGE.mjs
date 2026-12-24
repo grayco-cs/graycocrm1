@@ -23,7 +23,7 @@ const day = d => ago(d).slice(0, 10);
 const OWNER = 'owner.autostage@grayco-cs.com';
 ACCOUNTS[OWNER] = { id: 'u-asown', name: 'Demo Owner AS', role: 'admin' };
 
-const J = (id, name, status, extra) => Object.assign({ id, name, client: name + ' Client', address: id + ' Demo St, Memphis TN', autoPO: 'S' + id.replace(/\D/g, '').padStart(3, '0'), status, type: 'Roofing', pm: 'Demo Owner AS', createdAt: ago(60), updatedAt: ago(5) }, extra || {});
+const J = (id, name, status, extra) => Object.assign({ id, name, client: name + ' Client', clientEmail: id.toLowerCase().replace(/[^a-z0-9]/g, '') + '@example.com' /* CONTACTGATE: its own contact */, address: id + ' Demo St, Memphis TN', autoPO: 'S' + id.replace(/\D/g, '').padStart(3, '0'), status, type: 'Roofing', pm: 'Demo Owner AS', createdAt: ago(60), updatedAt: ago(5) }, extra || {});
 const PROJECTS = [
   J('PRJAS1', 'Demo Estimate Only', 'bidding', { contract: 0 }),                                                                   // estimate → estimating
   J('PRJAS2', 'Demo Signed Estimate', 'estimating', { contract: 0 }),                                                              // signed → approved, contract filled

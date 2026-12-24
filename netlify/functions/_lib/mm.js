@@ -117,7 +117,7 @@ const APPR_COLLS = { posts: 1, campaigns: 1, neighbors: 1, socweeks: 1, addrafts
 const EXP_ORDER = { idea: 0, approved: 1, running: 2, results: 3, keep: 4, kill: 4 };
 function expStage(was, want){ was = was || 'idea'; if (!(want in EXP_ORDER) || want === was) return was; if (want === 'approved') return was; if (EXP_ORDER[was] === 0 && EXP_ORDER[want] > 0) return was; if (want === 'idea' && EXP_ORDER[was] > 0) return was; return want; }
 const PROTECTED_ST = /^(approved|posted|posting|sent|sending|waiting|active|paid|applied|live|published)$/;
-const LOCKED_FIELDS = ['apprId', 'approvedBy', 'approvedEmail', 'approvedAt', 'autoApproved', 'vetoUntil', 'claim', 'claimAt', 'postedAt', 'sentAt', 'stats', 'submits', 'submittedBy', 'weekApproved', 'apprStage', 'mm', 'approvedHtml', 'editedAfter'];   /* patch MKTFIX: + approvedHtml (what a campaign sends), editedAfter */
+const LOCKED_FIELDS = ['apprId', 'approvedBy', 'approvedEmail', 'approvedAt', 'autoApproved', 'vetoUntil', 'claim', 'claimAt', 'postedAt', 'sentAt', 'stats', 'submits', 'submittedBy', 'weekApproved', 'apprStage', 'mm', 'approvedHtml', 'editedAfter', 'cal', 'calPrev', 'netAt', 'whyAt', 'droppedBy', 'daily', 'forDay', 'lib', 'picJob'];   /* patch POSTCAL: the calendar's own fields */   /* patch MKTFIX: + approvedHtml (what a campaign sends), editedAfter */
 /* patch MKTFIX */ /* what goes out to customers / the public is only ever what was approved: a waiting / approved / paused record of these
    that he changes afterwards is a draft again (status, places, times — anything but the bookkeeping fields below) */
 const SEND_COLLS = { posts: 1, campaigns: 1, neighbors: 1, socweeks: 1, addrafts: 1, adchanges: 1, giveaways: 1, citypages: 1, outreach: 1, roofevents: 1 };
@@ -211,6 +211,25 @@ function photosAll(data){
   const ok = {}; jobsFull(data).forEach(function(j){ ok[j.id] = 1; });
   return arr(data.gc_photos).filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && ok[s(r.jobId)] && s(r.ref); })
     .map(function(r){ return { id: s(r.id), jobId: s(r.jobId), ref: s(r.ref), thumbRef: s(r.thumbRef), tag: s(r.tag), note: maskMoney(r.note || r.caption).slice(0, 200), at: s(r.at || r.takenAt), by: s(r.by || r.byName) }; });
+}
+/* patch MKTACTIVE: the files behind the job photos he may see */
+function photoRefs(data){ const set = {}; photosAll(data).forEach(function(p){ set[p.ref] = 1; if (p.thumbRef) set[p.thumbRef] = 1; }); return set; }
+/* patch MKTACTIVE: a photo he took on a job → the job's GrayCo Photos (not shared with the customer until someone shares it) */
+async function addPhoto(dep, body, who){
+  const bad = function(st, e){ return { status: st, out: { ok: false, error: e } }; };
+  const jid = s(body.jobId), data = await dep.M.crmData(['projects', 'gc_deleted_projects']);
+  if (!jobsFull(data).some(function(j){ return j.id === jid; })) return bad(404, 'That job is not here any more.');
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl || '')); if (!m) return bad(400, 'A picture, please.');
+  const buf = Buffer.from(m[2], 'base64'); if (!buf.length || buf.length > 4.5 * 1024 * 1024) return bad(413, 'That picture is too big.');
+  const hash = require('crypto').createHash('sha256').update(buf).digest('hex'), name = hash + '.' + m[1].split('/')[1].replace('jpeg', 'jpg');
+  const sb = s(process.env.SUPABASE_URL).replace(/\/$/, ''), k = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const r = await fetch(sb + '/storage/v1/object/crm-files/' + name, { method: 'POST', headers: { apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': m[1], 'x-upsert': 'true' }, body: buf });
+  if (!r.ok) return bad(502, 'Not saved, try again.');
+  const rec = { id: 'mkp_' + jid.replace(/[^A-Za-z0-9]/g, '').slice(-20) + '_' + hash.slice(0, 16), jobId: jid, ref: 'sb:crm-files/' + name, tag: '', shared: false, at: new Date().toISOString(), by: s(who.name || who.email), source: 'marketing' };
+  const has = function(l){ return arr(l).some(function(x){ return x && x.id === rec.id; }); };
+  const w = await dep.core.kvListUpdate('gc_photos', function(l){ return has(l) ? null : { list: arr(l).concat([rec]), check: has }; });
+  if (w && w.ok === false) return bad(502, 'Not saved, try again.');
+  return { status: 200, out: { ok: true, photo: photosAll({ projects: data.projects, gc_deleted_projects: data.gc_deleted_projects, gc_photos: [rec] })[0] } };
 }
 function teamSchedule(data, fromYmd, toYmd){
   const names = {}; jobsFull(data).forEach(function(j){ names[j.id] = { name: j.name, po: j.po, address: j.address, client: j.client }; });
@@ -364,5 +383,5 @@ function roleMine(t, role){ return (role === true || role === 'marketing') && t.
 function mine(t, email, role){ return !!t && !t.deleted && (roleMine(t, role) || arr(t.assignees).map(low).indexOf(email) >= 0 || low(t.assignee) === email || low(t.assigneeEmail) === email || low(t.owner) === email || low(t.addedByEmail) === email && t.personal); }   /* patch MMTABS: + assigneeEmail (voice / AI to-dos) */
 function myTasks(list, email, role){ return arr(list).filter(function(t){ return mine(t, email, role); }).map(function(t){ return { id: s(t.id), label: scrubText(s(t.label)), note: scrubText(s(t.note)).slice(0, 600), due: s(t.due), done: !!t.done, by: scrubText(s(t.addedBy)).slice(0, 60), self: low(t.addedByEmail) === email || !!t.self /* patch MMTABS */, priority: s(t.priority), plan: !!(t.plan || t.kind === 'plan' || /^plan_/.test(s(t.id))), items: arr(t.items).map(function(i){ return { id: s(i.id), label: scrubText(s(i.label)), done: !!i.done }; }) }; }); }
 
-module.exports = { jobsFull, photosAll, teamSchedule, maskMoney, expMatch, expResults, scorecard, expStage, auth, orStaff, isMarketingRow, settings, setSettings, settingsOf, ADMIN_KEY, redact, redactDoc, scrubText, mergeWrite, jobs, photos, allowedRefs, sourceOf, stageOf, myLeads, funnel, myTasks, mine, STAGES, PII_KEYS,
+module.exports = { photoRefs, addPhoto, jobsFull, photosAll, teamSchedule, maskMoney, expMatch, expResults, scorecard, expStage, auth, orStaff, isMarketingRow, settings, setSettings, settingsOf, ADMIN_KEY, redact, redactDoc, scrubText, mergeWrite, jobs, photos, allowedRefs, sourceOf, stageOf, myLeads, funnel, myTasks, mine, STAGES, PII_KEYS,
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

@@ -32,7 +32,19 @@ function mineRec(p, me, keys){ if (!p || !me) return false; for (var i = 0; i < 
 var JKEYS = ['pm', 'projectManager', 'estimator', 'super', 'superintendent', 'assignedTo', 'assignee', 'apm', 'salesRep'];
 function mineJob(p, me){ if (mineRec(p, me, JKEYS)) return true; try { if (p && W._gcMyScope && W._gcMyScope.on() && arr(W._gcMyScope.jobs([p])).length) return true; } catch (e) {} return false; }
 /* a robot / unfiled item: no CRM job, no lead, not a bid-site thread */
-function mcSys(m){ return !!m && !jobOf(m.pid) && !/^bidjob:/.test(s(m.pid)) && !s(m.onLead) && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); }
+function mcSys(m){ return !!m && !jobOf(m.pid) && !/^bidjob:/.test(s(m.pid)) && !s(m.onLead) && !(m.manual && s(m.dir) === 'out') && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); }
+/* patch NOTMINE (owner 12/23): it names an active person → it is theirs, not Owner 1's */
+function mcTaken(m){
+  if (s(m && m.authorId) === 'job-assign') { if (arr(m.notify).length) return arr(m.notify).some(function(x){ return !!mcLive(x); }); }
+  var r = null; try { r = recipients(m); } catch (e) {}
+  return arr(r).some(function(x){ return x && x.why === 'mention' && mcLive(x); });
+}
+function mcLive(x){ var u = userBy(low(x.e)) || userBy(x.n); return !!u && u.active !== false && !u.archived && !u.deleted; }
+/* an assignment notice about something I assigned (to someone else or to myself) */
+function mcMyAssign(m, me){
+  if (s(m && m.authorId) !== 'job-assign') return false; if (s(m.by)) return !!me.e && low(m.by) === me.e;
+  var w = /· assigned by (.+?)(?:\s*\((?:by )?text[^)]*\))?\. (?:They said|Open)/.exec(s(m.text)); return !!w && !!me.n && low(w[1]) === low(me.n);
+}
 function mcTagged(m, me){ var t = arr(m && m.tags); return (!!me.id && t.indexOf(me.id) >= 0) || (!!me.e && t.indexOf(me.e) >= 0); }
 /* a customer's text (no "who is told" list): the person tagged, Owner 1, or the job's own people — never everyone */
 function mcSmsOk(m, me){ return mcTagged(m, me) || mcOwner1() || mineJob(jobOf(m.pid), me); }

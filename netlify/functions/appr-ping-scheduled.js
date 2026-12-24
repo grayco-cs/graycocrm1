@@ -12,6 +12,9 @@ exports.handler = async function(){
     try { out.leadTexts = await require('./_lib/smsalert.js').flushHeld(); } catch (e) { out.leadTexts = { error: String(e && e.message || e).slice(0, 120) }; }
     /* patch WELCOMEPROFILE: a new hire's profile not done 3 days after the welcome text → ONE Office To-Do (in the CRM only) */
     try { out.hireProfile = await require('./_lib/hireprof.js').remindSweep(); } catch (e) { out.hireProfile = { error: String(e && e.message || e).slice(0, 120) }; }
+    /* patch CUST95: one held customer message, when it is its turn (9 AM–5 PM Central; the 10-minute cust-release run does the same — custquiet
+       keeps at least 4.5 minutes between two) */
+    try { const CQ = require('./_lib/custquiet.js'); if (!CQ.quiet() && !(await require('./_lib/automations.js').gate('cust_release'))) out.custTurn = await require('./cust-release.js')._t.customerTurn({}); } catch (e) { out.custTurn = { error: String(e && e.message || e).slice(0, 120) }; }
     /* patch PORTALPOL: the one-time portal links for the active jobs (nothing sent) and the Jan 1, 2027 go-live (00:00 Central) — _lib/golive.js */
     try { out.golive = await require('./_lib/golive.js').tick(); } catch (e) { out.golive = { error: String(e && e.message || e).slice(0, 120) }; }
     try { console.log('[appr-ping]', JSON.stringify({ sent: (out.sent || []).length, held: (out.held || []).length, unchanged: !!out.unchanged, golive: out.golive || null })); } catch (e) {}

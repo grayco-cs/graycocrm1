@@ -99,10 +99,13 @@ const held = async () => (await CQ.list()).filter(x => x.status === 'held');
   r = await call('tok-admin', 'POST', '');
   ok(r.code === 400 && SMS.length === 2, 'no body → 400');
 
-  console.log('3. 7 AM: the release sends the last one, once');
+  console.log('3. 9 AM: the release sends the last one, once');
   NOW = Date.parse('2026-12-09T13:00:00Z');   /* 7:00 AM Central */
   r = await call('tok-admin', 'POST', { op: 'release' });
-  ok(SMS.length === 3 && SMS[2].Body === 'third customer text' && (await held()).length === 0, '7 AM: the third goes; nothing sent twice', SMS.map(x => x.Body));
+  ok(SMS.length === 2 && (await held()).length === 1, 'CUST95: 7 AM: a customer text still waits (9 AM–5 PM)', SMS.length);
+  NOW = Date.parse('2026-12-09T15:00:00Z');   /* 9:00 AM Central */
+  r = await call('tok-admin', 'POST', { op: 'release' });
+  ok(SMS.length === 3 && SMS[2].Body === 'third customer text' && (await held()).length === 0, '9 AM: the third goes; nothing sent twice', SMS.map(x => x.Body));
   ok(MAIL.length === 0, 'no e-mail was sent by any of this');
 
   console.log('\nCUSTQUIET_ep: ' + pass + ' passed, ' + fail + ' failed');

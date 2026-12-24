@@ -143,6 +143,7 @@ function born(r){ return ms(r && (r.createdAt || r.receivedAt || r.created || r.
 /* ── locked = GrayCo for sure → '' | the reason ─────────────────────────── */
 function lockReason(l, ctx){
   ctx = ctx || {}; if (!l) return '';
+  if (obj(l.leadAuto).state === 'grayco' && s(l.leadAuto.why)) return s(l.leadAuto.why);   /* patch LEADAUTO: what the server found */
   if (validCh(l.intakeChannel) === 'admin_handoff') return 'an owner / admin sent it' + (s(obj(l.handoffBy).name) ? ' (' + s(obj(l.handoffBy).name) + ')' : '') + ' — a GrayCo lead';   /* patch LEADQUEUE */
   var k = knownChannel(l); if (LOCK_CH[k]) return 'it came in through ' + CH[k][2];
   var ib = obj(l.intakeBy); if (ib.kind === 'office' || ib.kind === 'admin') return 'the ' + kindWord(ib.kind) + ' took it in';
@@ -243,7 +244,8 @@ function claimOwn(lead, actor, reason, ctx){
 /* an Admin approves the PM's own lead, or sets it to GrayCo → { ok, lead } */
 function decideOwn(lead, admin, choice, now){
   if (!isAdminU(admin)) return { ok: false, error: 'Only an admin approves a PM’s own lead.' };
-  var o = clone(lead), at = iso(now || Date.now()), by = s(admin.name), pm = ownPm(o);
+  var o = clone(lead), at = iso(now || Date.now()), by = s(admin.name), pm = ownPm(o) || (staffK(s(obj(o.intakeBy).kind)) ? s(obj(o.intakeBy).name) : '');
+  if (o.leadAuto) o.leadAuto = Object.assign({}, o.leadAuto, { state: 'admin', was: s(o.leadAuto.state), by: by });   /* patch LEADAUTO: an admin's choice stands */
   if (choice === 'approve') {
     if (!pm) return { ok: false, error: 'No PM on this claim.' };
     o.originWas = arr(o.originWas).concat([{ at: at, by: by, why: 'approved PM’s own', fields: snapshot(o) }]).slice(-20);
@@ -256,6 +258,35 @@ function decideOwn(lead, admin, choice, now){
     if (o.pmOwn || pm) o.pmOwn = Object.assign({}, obj(o.pmOwn), { state: 'rejected', pm: pm, decidedBy: by, decidedAt: at });
     addTrail(o, tline('own', at, by, '🏢 GrayCo lead — set by ' + by, 'own:grayco:' + at));
   }
+  return { ok: true, lead: o };
+}
+/* patch LEADAUTO (owner 12/23): a lead a PM / estimator typed in is decided by itself. autoNeed: still open to decide (nobody decided it, made since
+   AUTO_FROM; older ones keep what they have). autoLook: a GrayCo channel on it or picked by the PM ('' = look in the records). autoDecide: writes the
+   server's answer { own, why, pm } on the lead — an admin's own choice always stands. */
+var AUTO_FROM = Date.parse('2026-12-22T06:00:00Z'), AUTO_BY = 'the CRM';
+function autoNeed(l){
+  if (!l || !s(l.id) || l.deleted || obj(l.leadAuto).state || /^(approved|rejected)$/.test(ownState(l)) || l.officeIntake || l.assignedByAdmin === true) return false;
+  if (!staffK(s(obj(l.intakeBy).kind)) || !(born(l) >= AUTO_FROM)) return false;
+  return s(obj(l.intakeConfirm).state) !== 'confirmed';
+}
+function autoLook(l){
+  var k = LOCK_CH[knownChannel(l)] ? knownChannel(l) : LOCK_CH[validCh(l && l.intakeChannel)] ? validCh(l.intakeChannel) : '';
+  return k === 'admin_handoff' ? 'an owner / admin sent it' : k ? 'it came in through ' + CH[k][2] : '';
+}
+function autoDecide(lead, res, now){
+  if (!autoNeed(lead) || !res || typeof res.own !== 'boolean') return { ok: false, error: 'Already decided.' };
+  var o = clone(lead), at = iso(now || Date.now()), pm = s(res.pm || obj(o.intakeBy).name), why = s(res.why).slice(0, 200);
+  if (res.own && pm) {
+    if (!validCh(o.intakeChannel)) { o.intakeChannel = 'pm_own'; o.intakeChannelBy = AUTO_BY; }
+    o = decideOwn(Object.assign(o, { pmOwn: Object.assign({ reason: 'first entry in our system' }, obj(o.pmOwn), { state: 'pending', pm: pm }) }), { name: AUTO_BY, kind: 'admin' }, 'approve', at).lead;
+    o.leadSourceWhy = pm + '’s own lead — first entry in our system'; o.leadSource = 'Self-generated (' + pm + ')';
+    o.trail = arr(o.trail).filter(function(e){ return e.ref !== 'own:approved'; }); addTrail(o, tline('own', at, AUTO_BY, pm + '’s own lead — nothing earlier in our system on this person or address', 'own:approved'));
+  } else {
+    toGrayCo(o, 'GrayCo lead — ' + why, AUTO_BY, at); delete o.pmOwn;
+    addTrail(o, tline('own', at, AUTO_BY, '🏢 GrayCo lead — ' + why, 'own:auto'));
+  }
+  o.leadAuto = { state: res.own && pm ? 'own' : 'grayco', why: res.own && pm ? 'first entry in our system' : why, at: at };
+  o.intakeConfirm = { state: 'confirmed', by: AUTO_BY, at: at };
   return { ok: true, lead: o };
 }
 /* an Admin confirms the channel / assignment of a new lead (one click), or changes them */
@@ -286,7 +317,7 @@ function check(data, now){
   function fix(id){ return fixes[id] || (fixes[id] = { trail: [] }); }
   function item(l, kind, text){ items.push({ id: s(l.id), name: s(l.name || l.title || l.company || l.id).slice(0, 100), pm: s(l.pm || l.estimator), kind: kind, text: text }); }
   leads.filter(openLead).forEach(function(l){
-    if (!validCh(l.intakeChannel)) { var k = knownChannel(l); if (k) fix(l.id).channel = k; else item(l, 'channel', 'How it came in is not set'); }
+    if (!validCh(l.intakeChannel)) { var k = knownChannel(l); if (k) fix(l.id).channel = k; else if (!l.leadAuto && !autoNeed(l)) item(l, 'channel', 'How it came in is not set'); }
     var st = ownState(l), lk = '';
     if (st === 'pending') { lk = lockReason(l, ctx); item(l, lk ? 'own_locked' : 'own_pending', lk ? 'Marked as ' + ownPm(l) + '’s own, but ' + lk + ' → GrayCo' : ownPm(l) + '’s own lead — waiting for an admin (' + s(obj(l.pmOwn).reason || obj(l.ownLeadClaim).why).slice(0, 80) + ')'); }
     else if (legacyOwn(l)) item(l, 'own_legacy', 'Shows as ' + (ownPm(l) || s(l.pm) || 'a PM') + '’s own lead without an admin’s OK → confirm PM-own or make GrayCo');
@@ -342,7 +373,7 @@ function withSide(l, side){
 
 var API = { VERSION: VERSION, SIDE_KEY: SIDE_KEY, CHANNELS: CHANNELS, LOCK_CH: LOCK_CH, knownChannel: knownChannel, channelOf: channelOf, chanWords: chanWords, chip: chip,
   kindOf: kindOf, staffK: staffK, kindWord: kindWord, isAdmin: isAdminU, isOffice: isOfficeU, ownState: ownState, ownPm: ownPm, originOf: originOf, legacyOwn: legacyOwn, lockReason: lockReason,
-  atCreate: atCreate, claimOwn: claimOwn, decideOwn: decideOwn, confirmIntake: confirmIntake, assignLine: assignLine, toGrayCo: toGrayCo,
+  autoNeed: autoNeed, autoLook: autoLook, autoDecide: autoDecide, atCreate: atCreate, claimOwn: claimOwn, decideOwn: decideOwn, confirmIntake: confirmIntake, assignLine: assignLine, toGrayCo: toGrayCo,
   trailOf: trailOf, check: check, applyNightly: applyNightly, nightly: nightly, withSide: withSide, keysOf: keysOf };
 if (typeof module === 'object' && module.exports) module.exports = API;
 if (root) root.GCLeadOrigin = API;

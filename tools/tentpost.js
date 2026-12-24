@@ -47,6 +47,7 @@ function markSeen(k){ SEEN[k] = Date.now(); var ks = Object.keys(SEEN); if (ks.l
 
 function ask(pid, why, info){
   var p = proj(pid); if (!p) return false;
+  if (W._gcPMNoCo && !W._gcPMNoCo.jobs([p]).length) return false;   /* patch PMNOCO: another PM's job asks its own PM */
   var n = tentOf(pid).length; if (!n) return false;
   OPEN[s(pid)] = { at: Date.now(), why: why || '', info: info || null }; STATS.asked++;   /* patch CONTRACTREAD2: info = { file, n, readId } — a tentative schedule read from a job document */
   paint(); return true;

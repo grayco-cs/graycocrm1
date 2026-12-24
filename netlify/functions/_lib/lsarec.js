@@ -74,6 +74,14 @@ const _D = {
   /* LSATEXT2: the admin-role people (by role) and the in-CRM 🔔 (stafftext.js) for a failing sync */
   admins: async () => { const P = await require('./smsalert.js')._D.people(); return require('./owners.js').admins(arr(P && P.users), arr(P && P.staff)).map(x => low(x.email)).filter(Boolean); },
   bell: (emails, o) => require('./stafftext.js').bell(emails, o),
+  /* patch VMCRM: who called (their job), the file kept in the CRM, and the note in Messages */
+  customer: async ph => WI()._lib.findCustomer({ phone: ph, email: '' }),
+  putAudio: async (buf, mime) => { const sha = require('crypto').createHash('sha256').update(buf).digest('hex'), url = s(process.env.SUPABASE_URL).replace(/\/$/, ''), key = s(process.env.SUPABASE_SERVICE_KEY);
+    const r = await globalThis.fetch(url + '/storage/v1/object/crm-files/' + sha + '.mp3', { method: 'POST', headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': mime, 'x-upsert': 'false' }, body: buf });
+    if (!r.ok && r.status !== 409) { let x = ''; try { x = await r.text(); } catch (e) {} if (!/exist|duplicate|409/i.test(x)) throw new Error('storage ' + r.status); }
+    return { ref: 'sb:crm-files/' + sha + '.mp3', sha }; },
+  postMsg: async msg => { const has = l => l.some(m => m && s(m.id) === msg.id); return require('../portal.js')._core.kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); },
+  pm: async name => require('../portal.js')._core.pmByName(name),
   followUp: async ids => { const out = []; for (const id of [].concat(ids || []).filter(Boolean).slice(0, 10)) { try { out.push(await require('./smsalert.js').lsaFollowUp(id)); } catch (e) { out.push({ error: s(e && e.message) }); } } return out; }
 };
 async function fu(ids){ try { const l = [].concat(ids || []).filter(Boolean); return l.length ? await _D.followUp(l) : []; } catch (e) { return []; } }
@@ -309,7 +317,30 @@ async function onRecording(p, qs){
   });
   const leads = await attachRow(row || { sid: callSid, from: phone10(p.From), at: rec.at, recs: [rec] });
   const followUp = await fu(leads);   /* LSADIRECT: "the call / voicemail is over" — the recording follows the text */
-  return { ok: true, rsid, kind, leads, followUp };
+  const out = { ok: true, rsid, kind, leads, followUp };
+  if (kind === 'voicemail' && !leads.length) out.note = await vmNote(row || { sid: callSid, from: phone10(p.From) }, rec);   /* patch VMCRM */
+  return out;
+}
+/* patch VMCRM (owner 12/23: "the voicemail made should go to crm from 582"): a voicemail that belongs to no new lead (a current customer,
+   a repeat caller) is never only in the phone company's box: on their job's Messages with the audio, else on their open lead, else 📥 Unsorted */
+async function vmNote(row, rec){
+  const ph = phone10(row.from), id = 'VM_' + rec.rsid;
+  try {
+    let c = null; try { c = ph.length === 10 ? await _D.customer(ph) : null; } catch (e) {}
+    if (!(c && c.pid) && ph.length === 10) {   /* a repeat caller: their newest open lead */
+      let lead = '';
+      await _D.kvCas(INBOX, v => { const l = arr(v); lead = ''; for (let i = l.length - 1; i >= 0; i--) { const x = l[i]; if (!x || x.deleted || x.mergedInto || leadPhone(x) !== ph) continue; lead = s(x.id); return applyCall(x, Object.assign({}, row, { recs: [rec] }), 'office call log') ? l : undefined; } return undefined; });
+      if (lead) return { ok: true, lead };
+    }
+    const files = []; let got = '';
+    try { const a = await twilioAudio(rec.rsid); if (a.ok) { const f = await _D.putAudio(a.buf, a.mime); files.push({ name: 'Voicemail ' + durLabel(rec.dur) + '.mp3', ref: f.ref, sha: f.sha, type: a.mime, size: a.buf.length }); } else got = a.error; } catch (e) { got = clip(e && e.message, 120); }
+    const who = s(c && c.client) || (ph.length === 10 ? tidy(ph) : 'No number'), what = s(row.what);
+    const msg = { id, pid: s(c && c.pid), authorId: 'call:' + ph, authorName: '📞 ' + who + ' (voicemail)', text: 'Voicemail from ' + who + (ph.length === 10 && who !== tidy(ph) ? ' ' + tidy(ph) : '') + ', ' + durLabel(rec.dur) + '.' + (what ? ' They said they need: “' + clip(what, 200) + '”.' : ''), tags: [], at: rec.at, source: 'call', channel: 'call', dir: 'in', files, rsid: rec.rsid };
+    const r = await _D.postMsg(msg);
+    let pm = null; try { pm = c && c.pm ? await _D.pm(c.pm) : null; } catch (e) {}
+    if (r && r.ok && pm && pm.email) { try { await _D.bell([pm.email], { kind: 'voicemail', key: id, title: '📞 Voicemail from ' + who, body: s(c && c.job), link: '' }); } catch (e) {} }
+    return { ok: !!(r && r.ok), pid: msg.pid, file: files.length > 0, why: got };
+  } catch (e) { return { ok: false, why: clip(e && e.message, 120) }; }
 }
 /* a call log row → its leads: the lead that names this call, else an LSA lead whose Google time matches this call */
 async function attachRow(row){
@@ -439,7 +470,8 @@ function cardInfo(x){
     recs: arr(ex.callRecs).filter(r => r && RSID.test(s(r.rsid))).map(r => ({ id: r.rsid, kind: s(r.kind) || 'call', dur: +r.dur || 0, durLabel: durLabel(r.dur), at: s(r.at) })),
     google: s(ex.lsaRecUrl) ? { url: s(ex.lsaRecUrl) } : null,
     transcript: ex.callTranscript ? { summary: s(ex.callTranscript.summary), text: s(ex.callTranscript.text), at: s(ex.callTranscript.at), by: s(ex.callTranscript.by), src: s(ex.callTranscript.src) } : null,
-    txError: s(ex.callTxError)
+    txError: s(ex.callTxError),
+    log: arr(ex.textLog).filter(e => e && s(e.text)).slice(-30).map(e => ({ at: s(e.at), dir: s(e.dir), who: s(e.who), text: clip(e.text, 1000) }))   /* patch CALLTEXTS: the texts with this caller */
   };
 }
 

@@ -298,6 +298,31 @@ async function handle(event){
   /* ── patch LEADORIGIN (owner 12/16): "PM's own lead" — the server refuses it on a lead that is GrayCo's for sure (a company channel,
      taken in / assigned by the office or an admin, or matching an earlier GrayCo lead / customer), and only the Admin role approves.
      The answer is archived on gc_kv "gc_lead_origin" (never purged); the CRM saves the lead itself. ── */
+  /* ── patch LEADAUTO (owner 12/23): leads a PM typed in, decided by the records — already in our system (any store, any age) or through GrayCo =
+     a GrayCo lead; the first entry, by a PM (role) = that PM's own. Only the answer and what kind of record matched goes back, never whose. ── */
+  if (b.action === 'origin-auto') {
+    const GO = require('./_lib/lead-origin.js'), ask = arr(b.leads).filter(l => l && s(l.id)).slice(0, 20); if (!ask.length) return J(event, 200, { ok: true, answers: {} });
+    const L = await lists(), em = s(who.email).toLowerCase(), me = L.users.find(u => u && s(u.email).toLowerCase() === em) || null;
+    const staffWide = isAdmin(who) || !!who.office, records = LC.collect(storesFrom(L)), mail = LC.collectMail(await mailRows(L.kv)), answers = {}, log = [];
+    for (const x of ask) {
+      const saved = L.leads.find(l => l && s(l.id) === s(x.id)), lead = Object.assign({}, x, saved || {});
+      const maker = staffWide ? s(obj(lead.intakeBy).name || x.by || lead.createdByPm || lead.createdBy) : s(me && me.name), mu = LC.userFor(L.users, maker);
+      let own = false, why = GO.autoLook(lead) || (x.intakeChannel ? GO.autoLook(Object.assign({}, lead, { intakeChannel: x.intakeChannel })) : '');
+      if (!why && !PT.isPmRole(mu)) why = 'it was not entered by a PM';
+      if (!why) {
+        const at = Math.min(Date.parse(lead.createdAt) || Date.now(), Date.now()), clean = Object.assign({}, lead, { source: /^self-generated/i.test(s(lead.source)) ? '' : lead.source, leadSource: '', commissionSource: '' });
+        const p = LC.propose(clean, { records: records, mail: mail, mailChecked: true, users: L.users, seats: L.seats, creator: maker, creatorUser: mu, at: at });
+        if (p.proposed === 'self') { const rs = (await rsNear(lead.address, lead)).filter(r => (Date.parse(r.created_at || r.at) || 0) < at - 60000); if (rs.length) why = 'already in our system (RoofScout)'; else own = true; }
+        else { const m = arr(p.matches)[0]; why = m ? 'already in our system — same ' + (arr(m.via)[0] || 'person') + (p.first && p.first.at ? ', since ' + new Date(p.first.at).toLocaleDateString('en-US', { timeZone: 'America/Chicago' }) : '') : s(p.why) || 'already in our system'; }
+      }
+      answers[s(x.id)] = { own: own, pm: own ? s(mu && mu.name || maker) : '', why: own ? 'first entry in our system' : why };
+      log.push({ id: s(x.id), maker: maker, own: own, why: why });
+    }
+    const kv = await kvRead([GO.SIDE_KEY]), list = arr(kv[GO.SIDE_KEY]).filter(y => y && typeof y === 'object'), t = new Date().toISOString();
+    log.forEach(z => { let row = list.find(y => s(y.id) === z.id); if (!row) { row = { id: z.id }; list.push(row); } row.own = arr(row.own).concat([{ at: t, by: 'the CRM', kind: 'auto', action: 'origin-auto', maker: z.maker, state: z.own ? 'approved' : 'grayco', reason: z.why }]).slice(-20); });
+    await kvWrite(GO.SIDE_KEY, list);
+    return J(event, 200, { ok: true, answers: answers });
+  }
   if (b.action === 'origin-own' || b.action === 'origin-decide') {
     const GO = require('./_lib/lead-origin.js');
     const kv = await kvRead(['leads', 'customers', 'users', GO.SIDE_KEY]);

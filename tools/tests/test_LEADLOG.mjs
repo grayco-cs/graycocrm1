@@ -35,7 +35,7 @@ async function run(A, label, phone){
   await A.ev(() => window._setView('leads')); await sleep(3000);
   const lead = id => A.ev(id => JSON.parse(JSON.stringify(window._crm.leads.find(l => l.id === id) || null)), id);
   const nc = () => A.ev(() => { const b = document.querySelector('[data-gclu-cnt="nc"] b'); return b ? +b.textContent : null; });
-  const drawer = () => A.ev(() => { const d = document.getElementById('gcl-drawer'); return d ? d.innerText : ''; });
+  const drawer = () => A.ev(() => { if (window._gcLeadPage) { [...document.querySelectorAll('#gcl-drawer [data-lpg]')].forEach(x => window._gcLeadPage.show(x.getAttribute('data-lpg'))); } const d = document.getElementById('gcl-drawer'); return d ? d.innerText : ''; });
   const open = async id => { await A.ev(id => window._gcLeadsHub.close && window._gcLeadsHub.close(), id); await A.ev(id => window._gcLeadsHub.open(id), id); await sleep(1500); };
 
   /* ✉️ E-mail */

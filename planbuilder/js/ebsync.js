@@ -19,6 +19,7 @@ import { newProject } from './model.js';
 import { readCrmIDB, writeBackOf, isPlaceholder, placeholderList, onlineFor, onlineLabel, loadOnline } from './crm.js';
 import { defaultsMap, excludesPlaceholders } from './takeoff.js';
 import * as store from './store.js';
+import { LOOK, lookApp, lookSay } from './look.js';
 
 const OUTBOX = 'gc_pbest_outbox_v1';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,6 +111,7 @@ export function installEB(app) {
 
   // send this plan to the CRM (a moment after the last edit; at once when asked)
   app.ebSend = async (now) => {
+    if (LOOK) return null;
     clearTimeout(tmr); tmr = null;
     if (!tied()) return null;
     const rec = planRecord(app);
@@ -313,6 +315,14 @@ export function installEB(app) {
     // ?plan=<address of a plan set> / bp:<id> (the CRM's 📐 Plan sets → Open in PlanBuilder) is a FILE, read by js/planurl.js:
     // it is not a plan id. The job it came from (&job=) still ties the plan: the set is read into that job's plan.
     const pArg = q.get('plan') || '', planId = /^(bp:|https?:|\/)/i.test(pArg) ? '' : pArg, job = q.get('job') || (() => { try { return window.frameElement && window.frameElement.getAttribute('data-pid'); } catch (e) { return ''; } })();
+    if (LOOK) {   // patch PHONELIGHT: the newest drawn plan of this job, 3D only; nothing is started, saved or sent
+      const drawn = p => !!p && (p.levels || []).some(L => (L.walls || []).length || (L.rooms || []).length);
+      const cloud = (await app.ebPlans()).filter(r => r && !r.archived && (planId ? r.id === planId : r.pid === job) && drawn(r.data)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+      const mine = cloud ? null : store.listProjects().map(x => store.loadProject(x.id)).find(p => p && (planId ? p.id === planId : p.crmJob && p.crmJob.pid === job) && drawn(p));
+      if (!cloud && !mine) { lookSay('No 3D is built for this one yet. It is built on the computer.'); return; }
+      app.open(cloud ? { ...cloud.data, updated: cloud.updatedAt, cloudAt: cloud.updatedAt } : mine);
+      await lookApp(app); return;
+    }
     if (planId) {
       const local = store.loadProject(planId);
       const cloud = (await app.ebPlans()).find(r => r && r.id === planId);

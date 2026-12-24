@@ -268,6 +268,7 @@ export function applyRedirects(rules, host, pathname){
 
 /* ═════════ the local web server: the site files + the REAL functions ═════════ */
 export const HOST = 'portal.grayco-cs.com';
+export const SERVE = {};   /* { '<file>': { text: fn, headers } } */
 export async function startServer(){
   const rules = tomlRedirects();
   const PORT = 19500 + Math.floor(Math.random() * 400), ORIGIN = 'http://' + HOST + ':' + PORT;
@@ -292,6 +293,8 @@ export async function startServer(){
       if (st === 404 || !f.startsWith(ROOT) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { LOG.push({ path: u.pathname, status: 404 }); rs.writeHead(404, { 'Content-Type': 'text/plain' }); return rs.end('Not found'); }
       const ct = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.pdf': 'application/pdf', '.svg': 'image/svg+xml' }[path.extname(f)] || 'application/octet-stream';
       LOG.push({ path: u.pathname, status: 200, served: path.relative(ROOT, f) });
+      const sv = SERVE[path.basename(f)];   /* patch PORTAL3D: a test may give one page its _headers lines / swap a host in it */
+      if (sv) { rs.writeHead(200, Object.assign({ 'Content-Type': ct + '; charset=utf-8' }, sv.headers || {})); return rs.end((sv.text || (x => x))(fs.readFileSync(f, 'utf8'))); }
       rs.writeHead(200, { 'Content-Type': ct + (/text|json|javascript/.test(ct) ? '; charset=utf-8' : '') }); fs.createReadStream(f).pipe(rs);
     });
   });
@@ -337,5 +340,6 @@ export async function handlerCall(fn, b, hd){
 export function resetCaches(){
   try { require(FNDIR + '/portal.js')._core._reset(); } catch (e) {}
   try { require(FNDIR + '/_lib/cc-vis.js')._reset(); } catch (e) {}
+  try { require(FNDIR + '/_lib/design3d.js')._reset(); } catch (e) {}   /* patch PORTAL3D */
   try { require(FNDIR + '/portal-sign.js')._ps._reset(); } catch (e) {}
 }

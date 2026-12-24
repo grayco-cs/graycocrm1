@@ -24,20 +24,37 @@ async function jobMsgReleased(item, how){
     return { list: l, check: function(l2){ const z = l2.find(function(x){ return x && s(x.id) === mid; }); return !!(z && !z.heldUntil); } };
   });
 }
+/* patch CUST95: one turn = at most one held customer message (custquiet's slot) — a held text or an approved card, taking turns so neither waits
+   behind the other. The 5-minute approvals run (appr-ping-scheduled.js) calls it too: up to 12 an hour, 96 a day, never together. */
+async function customerTurn(out){
+  const CQ = require('./_lib/custquiet.js'); CQ.setAfterSend(jobMsgReleased); CQ.setOnDrop(onDropped);
+  const q = async function(){ try { out.queue = await CQ.release({}); } catch (e) { out.queue = { error: s(e && e.message || e) }; } };
+  const a = async function(){ try { out.approvals = await core().releaseScheduled({}); } catch (e) { out.approvals = { error: s(e && e.message || e) }; } };
+  try { await CQ.massSweep(); } catch (e) {}   /* patch NOMASS */
+  if (Math.floor(Date.now() / 300000) % 2) { await a(); await q(); } else { await q(); await a(); }
+  return out;
+}
+/* patch CUST95: a waiting message that is not true any more was dropped — the job's 💬 says so; an appointment notice → the office calls */
+async function onDropped(item, why){
+  const m = (item && item.meta) || {}, pid = s(m.pid), appt = /^appt/.test(s(item && item.key)), at = new Date().toISOString();
+  if (pid) { const id = 'CQDROP_' + s(item.id), has = function(l){ return l.some(function(x){ return x && s(x.id) === id; }); };
+    try { await core().kvListUpdate('gc_job_messages', function(l){ return has(l) ? null : { list: l.concat([{ id: id, pid: pid, authorId: 'gc:custquiet', authorName: 'GrayCo (automatic)', text: 'An automatic customer message was not sent: ' + why + '.', at: at, source: 'custquiet', staffOnly: true, tags: [] }]), check: has }; }); } catch (e) {} }
+  if (appt) { try { await core().officeTodo('appt_call_' + s(item.id), '📞 Call the customer — an appointment notice did not go', 'The automatic appointment notice was not sent: ' + why + '.', { kind: 'appt_notice', pid: pid }); } catch (e) {} }
+}
 async function runRelease(opts){
   opts = opts || {};
   const CQ = require('./_lib/custquiet.js');
-  CQ.setAfterSend(jobMsgReleased);
+  CQ.setAfterSend(jobMsgReleased); CQ.setOnDrop(onDropped);
   const t = Date.now();
   /* patch WELCOME: the customer welcome / appointment notices — new appointments, jobs in estimating / turned green, moved or
      cancelled appointments; what is due goes now, the rest waits for 7 AM / Monday 8 AM in its own list (_lib/welcome.js) */
   let welcome = null; try { welcome = await require('./_lib/welcome.js').tick({}); } catch (e) { welcome = { error: s(e && e.message || e) }; }
-  if (CQ.quiet(t)) return { ok: true, quiet: true, releaseAt: new Date(CQ.nextRelease(t)).toISOString(), welcome };
+  if (CQ.postQuiet(t)) return { ok: true, quiet: true, releaseAt: new Date(CQ.nextRelease(t)).toISOString(), welcome };   /* patch CUST95: 7 AM–7 PM: subs + portal posts; customers inside it only 9 AM–5 PM (each release asks the one rule) */
   const AUTO = require('./_lib/automations.js');   /* patch AUTOPANEL: the 7 AM release (default ON — only what a person approved) */
   { const h = await AUTO.gate('cust_release'); if (h) return Object.assign({ ok: true }, h); }
   const out = { ok: true, welcome };
-  try { out.queue = await CQ.release({}); } catch (e) { out.queue = { error: s(e && e.message || e) }; }
-  try { out.approvals = await core().releaseScheduled({}); } catch (e) { out.approvals = { error: s(e && e.message || e) }; }
+  await customerTurn(out);
+  if (CQ.quiet(t)) return out;
   /* patch SCHEDREVIEW: approved 🌧 weather-day notes for customers that waited for data-entry mode to end (only while their dates are still ahead) */
   try { out.wxNotes = await require('./_lib/schedreview.js').releaseHeld(); } catch (e) { out.wxNotes = { error: s(e && e.message || e) }; }
   if (out.queue && out.queue.notices) { try { out.notices = (await AUTO.gate('portal_docs_notice')) || await core().notifyAll({}); } catch (e) { out.notices = { error: s(e && e.message || e) }; } }
@@ -54,4 +71,4 @@ exports.handler = async function(event){
   try { if (!report.quiet) console.log('[cust-release]', JSON.stringify(report).slice(0, 600)); } catch (e) {}
   return { statusCode: 200, headers, body: JSON.stringify(report) };
 };
-exports._t = { runRelease, jobMsgReleased };
+exports._t = { runRelease, jobMsgReleased, customerTurn, onDropped };

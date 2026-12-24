@@ -279,17 +279,18 @@ function fillLeads(out, a, b){
   return res || out;
 }
 /* ══ LAUNCHLINK: 🚀 Launch Job made from a lead links the two (job.leadId; the lead → Won, converted to that job) ══ */
-W._gcLaunchLink = function(job){
+W._gcLaunchLink = function(job, sure){   /* patch NOLAUNCH: sure = the New project form was opened from this very lead */
   try {
     var lid = s(W.__gcX12LaunchLead); if (!job || !lid) return false;
-    W.__gcX12LaunchLead = '';   /* used once: the next Launch Job is not tied to this lead */
+    W.__gcX12LaunchLead = '';   /* used once: the next project is not tied to this lead */
     var L = arr(W._crm && W._crm.leads).concat(arr(W._gcLeadsList)), l = null;
+    try { if (sure && W._gcLeadsHubKit && W._gcLeadsHubKit.all) L = arr(W._gcLeadsHubKit.all()).concat(L); } catch (e) {}
     for (var i = 0; i < L.length; i++) if (L[i] && s(L[i].id) === lid) { l = L[i]; break; }
     if (!l || l.deleted === true) return false;
-    if (s(l.convertedTo || l.projectId) && s(l.convertedTo || l.projectId) !== s(job.id)) return false;   /* already a job */
+    if (!sure && s(l.convertedTo || l.projectId) && s(l.convertedTo || l.projectId) !== s(job.id)) return false;   /* already a job */
     /* the same lead (name, address or client) — not a Launch Job that was later changed to another job */
     var same = function(a, b){ a = low(a).replace(/[^a-z0-9]/g, ''); b = low(b).replace(/[^a-z0-9]/g, ''); return !!a && !!b && (a.indexOf(b) >= 0 || b.indexOf(a) >= 0); };
-    if (!(same(job.name, l.name || l.title) || same(s(job.address).split(',')[0], s(l.address).split(',')[0]) || same(job.client, l.client || l.contactName))) return false;
+    if (!sure && !(same(job.name, l.name || l.title) || same(s(job.address).split(',')[0], s(l.address).split(',')[0]) || same(job.client, l.client || l.contactName))) return false;
     job.leadId = lid; job.fromLeadId = lid;
     var at = nowIso(), by = '';
     try { by = s((W._gcMe && W._gcMe().name) || (W._crm && W._crm.user && W._crm.user.name)); } catch (e) {}
@@ -321,7 +322,7 @@ var PMSTEPS = [
   { icon: '☀️', title: 'My day', body: 'Your home page (▣ Dashboard) is your day: 📅 My schedule (appointments and job visits), your To-Do, and the leads waiting on you. Start every morning here.' },
   { icon: '◈', title: 'Leads — call, text, set the appointment', body: 'Open ◈ Leads and tap a lead. 📞 Call or 💬 Text from the lead (it is logged with your name and the lead turns ✅ Contacted), then 📅 Set appointment — it goes on your schedule with the address filled in. 📝 Log a call / note keeps the history.' },
   { icon: '📐', title: 'Estimate', body: 'From the lead, 📐 Start estimate. The estimate stays on the lead while you price it and send it — no job is made until it is won.' },
-  { icon: '🚀', title: 'Launch the job', body: 'Won it? On the lead, 🚀 Convert to job opens Launch Job filled in from the lead. Check it, then 🚀 Launch Job — Create Everything. The job and the lead stay linked, and the lead moves to Won.' },
+  { icon: '🚀', title: 'Make it a project', body: 'Won it? On the lead, press ＋ Make it a project: the New project form opens filled in from the lead. Check it and save. The project and the lead stay linked, and the lead moves to Won.' },
   { icon: '◫', title: 'The job page', body: 'Projects → the job. The tabs: Overview, Schedule, Files & Docs (📎 Upload Files asks 👁 Show to customer or 🔒 Staff only), Estimates, Photos, Subs / Vendors, Change Orders and Logs.' },
   { icon: '📋', title: 'Approvals', body: 'Things that need your OK — change orders, sub bills, time — wait in 📋 Approvals and on your To-Do. Nothing is paid or sent to the customer until it is approved.' },
   { icon: '💬', title: 'Messages', body: '💬 Messages holds the team chat and customer texts. Texts to a customer come from the GrayCo number, so the office sees the whole conversation.' },
@@ -628,7 +629,7 @@ function welcome(force){
     + (phone ? 'left:0;right:0;bottom:0;border-radius:16px 16px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:85vh;overflow:auto' : 'right:24px;bottom:24px;width:380px;max-width:calc(100vw - 32px);border-radius:14px;padding:18px');
   var pm = tk === 'pm';
   var rows = pm && noMon() ? [['☀️', 'My day', 'your schedule, your jobs and To-Do'], ['📒', 'Daily log', 'what was done today, on each job'], ['📸', 'Photos', 'on the job, from your phone'], ['📅', 'Schedule', 'crews, subs and visits'], ['💬', 'Messages', 'the team and your jobs']]
-    : pm ? [['☀️', 'My day', 'your schedule and To-Do on ▣ Dashboard'], ['◈', 'Leads', 'call, text and set the appointment'], ['📐', 'Estimates', 'price it on the lead'], ['🚀', 'Launch Job', 'when it is won'], ['📋', 'Approvals', 'and 💬 Messages']]
+    : pm ? [['☀️', 'My day', 'your schedule and To-Do on ▣ Dashboard'], ['◈', 'Leads', 'call, text and set the appointment'], ['📐', 'Estimates', 'price it on the lead'], ['◫', 'Projects', 'a won lead → ＋ Make it a project'], ['📋', 'Approvals', 'and 💬 Messages']]
     : [['▣', 'Dashboard', 'what needs you today'], ['📋', 'Approvals', 'waiting on the office'], ['💬', 'Messages', 'the team and customers']];
   t.innerHTML = '<div style="font:800 17px Inter,Arial,sans-serif;margin:0 0 4px">👋 Welcome' + (first ? ', ' + first.replace(/[<>&"]/g, '') : '') + '!</div>'
     + '<div style="font-size:14px;color:' + SUB + ';line-height:1.45;margin:0 0 10px">Here is where your work lives. The tour takes about a minute.</div>'
@@ -637,7 +638,7 @@ function welcome(force){
     + (pm && W._gcRdStart ? W._gcRdStart.html(u) : '')   /* patch ROLEDAY2: your first days */
     + '<div style="display:flex;gap:8px"><button type="button" id="_hwTour" style="flex:1;padding:12px;border-radius:10px;border:0;background:' + GREEN + ';color:#fff;font:800 14px Inter,Arial,sans-serif;cursor:pointer">▶ Take the tour</button>'
     + '<button type="button" id="_hwDismiss" style="padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">Later</button></div>';
-  D.body.appendChild(t);
+  D.body.appendChild(t); if (!force) markSeen();   /* patch TAPAWAY (owner 12/23): a new hire sees it once, never again by itself; a tap anywhere closes it */
   var lift0 = function(){ if (!t.parentNode || t.hasAttribute('data-gc-welcome-folded')) return; try {   /* sit above a full-width bar fixed at the bottom (the Connect Google bar …), never under it (again once, 2.5 s in: such a bar can come later) */
     if (phone) {   /* patch HEALTH2: on a phone the sheet sits ABOVE the bottom tab bar (#gc-fh-tabs) — it never covers 🏠 Home or any other tab */
       var bar = D.getElementById('gc-fh-tabs'), up = 0, vh0 = W.innerHeight || 800;
@@ -677,7 +678,7 @@ function welcome(force){
     if (W._gcRdStart) W._gcRdStart.wire(t);   /* patch ROLEDAY2 */
     if (W._gcMyAuto && W._gcMyAuto.firstDay()) W._gcMyAuto.stepWire(t);
   }
-  wire();
+  wire(); if (!force) fold(true);   /* patch WELCOMEFOLD: never opens by itself (owner 12/23) */
   return true;
 }
 W._gcPmWelcome = function(){ return welcome(true); };

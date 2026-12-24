@@ -82,7 +82,7 @@ function local(text){
   var T = String(text == null ? '' : text).replace(/\r/g, ''), FP = W._gcFieldPaste, c = {};
   try { c = FP && FP.read ? FP.read(T) || {} : {}; } catch (e) { c = {}; }
   if (c.name && (tradeOf(c.name) || ROOM_RX.test(c.name) || /:$/.test(c.name))) c.name = '';
-  var dig = s(c.phone).replace(/\D/g, ''), secs = [], cur = null, heads = false, exc = [], inExc = false, total = null;
+  var dig = s(c.phone).replace(/\D/g, ''), secs = [], cur = null, heads = false, exc = [], inExc = false, stop = false, total = null;
   var bySec = function(name, auto){ var x = secs.filter(function(q){ return q.trade === name && !!q.auto === !!auto; })[0]; if (!x) { x = { trade: name, room: '', lines: [], auto: !!auto }; secs.push(x); } return x; };
   T.split('\n').forEach(function(raw){
     var L = s(raw).replace(/^(?:[-*•·▪◦‣–]|\d{1,2}[.)](?=\s))\s*/, '').trim(); if (!L) return;
@@ -92,9 +92,11 @@ function local(text){
     if (/^(name|customer|client|homeowner|owner|contact|phone|cell|mobile|tel|e-?mail|address|job address|property|location|date)\s*[:\-–]/i.test(L)) return;
     if (c.name && low(L).replace(/[^a-z ]/g, '') === low(c.name).replace(/[^a-z ]/g, '')) return;
     if (/^(hi|hey|hello|good (morning|afternoon|evening)|thanks|thank you|regards|sincerely|sent from|call me|text me|let me know)\b/i.test(L)) return;
-    var ex = /^(exclusions?|not included|excludes?|excluded)\b\s*[:\-–]?\s*(.*)$/i.exec(L);
-    if (ex) { inExc = true; if (s(ex[2])) exc.push(s(ex[2])); return; }
+    if (/^(notes|terms( (and|&) conditions)?|payment (terms|schedule)|acceptance|signatures?)\s*:?$/i.test(L)) { inExc = false; stop = true; return; }
+    var ex = /^(?:project\s+)?(exclusions?|not included|excludes?|excluded)\b\s*[:\-–]?\s*(.*)$/i.exec(L);
+    if (ex) { stop = false; inExc = true; if (s(ex[2])) exc.push(s(ex[2])); return; }
     if (/\b(grand\s+)?total\b/i.test(L) && PRICE_RX.test(L)) { total = r2(PRICE_RX.exec(L)[1]); return; }
+    if (stop) return;
     var hd = /^([A-Za-z][A-Za-z &\/'-]{1,38}):\s*$/.exec(L) || (!/\d/.test(L) && L.split(/\s+/).length <= 3 && (ROOM_RX.test(L) || (tradeOf(L) && !LABOR_RX.test(L) && !MAT_RX.test(L))) ? [L, L.replace(/:$/, '')] : null);
     if (hd) { inExc = false; heads = true; cur = bySec(s(hd[1]).replace(/\b[a-z]/g, function(x){ return x.toUpperCase(); }), false); if (ROOM_RX.test(cur.trade)) cur.room = cur.trade; return; }
     if (inExc) { exc.push(L); return; }
@@ -149,13 +151,14 @@ function read(o){
     if (!text && !img && !fw.pdf) return { state: 'none', why: 'Paste or type the words, or attach a screenshot, a photo or a file first.' };
     var body = { text: text, name: s(file && file.name) }; if (img) body.image = img; if (fw.pdf) body.pdf = { data: fw.pdf };
     return ask(body).then(function(r){
+      if (r) r.words = text;
       var lc = text ? local(text) : null;
       if (r && r.state === 'ok') {
         r.reader = 'server';
         if (lc) { ['name', 'phone', 'email'].forEach(function(k){ if (!s(r.customer && r.customer[k]) && s(lc.customer[k])) { r.customer = r.customer || {}; r.customer[k] = lc.customer[k]; } }); if (!s(r.address) && lc.address) r.address = lc.address; }
         return r;
       }
-      if (lc && lc.state === 'ok') { lc.serverWhy = s(r && r.why); return lc; }
+      if (lc && lc.state === 'ok') { lc.words = text; lc.serverWhy = s(r && r.why); return lc; }
       if (img || fw.pdf) return { state: 'none', why: (r && r.state === 'nokey' ? 'The CRM\'s picture reader is not set up yet' : 'The picture could not be read' + (r && r.why ? ' (' + r.why + ')' : '')) + ' — type what it says in the box and tap 🔎 Read it again.' };
       return lc || { state: 'none', why: 'No scope lines were found.' };
     });
@@ -214,10 +217,21 @@ function matches(rd){
   }
   return out.filter(function(m){ return m.kind !== 'customer' || !out.some(function(x){ return x.kind !== 'customer'; }); }).slice(0, 3);
 }
+/* our own proposal (its letterhead or its own words) — a quote written TO GrayCo is not one */
+function ownPaper(words, name){
+  var w = s(words); if (/total amount of this proposal is/i.test(w) || /grayco[^\n]{0,40}\bwill furnish\b/i.test(w) || /^grayco\b.*\bproposal/i.test(s(name))) return true;
+  var L = w.split('\n').map(s).filter(Boolean).slice(0, 5), i = -1; L.forEach(function(x, k){ if (i < 0 && /\bgrayco (construction|mitigation|environmental)/i.test(x)) i = k; });
+  var to = /\b(to|attn|attention|for|customer|client|sold|ship|prepared for|submitted to)\b\s*:?/i; return i >= 0 && !to.test(L[i].split(/grayco/i)[0]) && !(i > 0 && to.test(L[i - 1]));
+}
+function totalIn(rd){ var w = s(rd.words) || s(rd.sourceText); if (rd.theirTotal > 0) return r2(rd.theirTotal); var T = Q() && Q().totals ? Q().totals(w) : []; return T.length === 1 ? r2(T[0].v) : 0; }
+function useTotal(){ var QE = Q(), st = QE && QE.cur ? QE.cur() : null; if (!st || !st.review || !(st.review.theirTotal > 0)) return; st.total = String(st.review.theirTotal); st.review.own = true; st.dirty = true; QE.repaint(); QE.status('One price for the whole job: ' + money(st.review.theirTotal) + ' ✓', 'ok'); }
 function apply(rd, src){
   var QE = Q(), st = QE && QE.cur ? QE.cur() : null; if (!st || !rd || rd.state !== 'ok') return false;
   S.last = rd;
-  st.sections = rd.sections.map(function(sec){ return { trade: secName(sec), price: '', lines: sec.lines.map(function(l){ return { t: lineWords(l), v: [], x: price(l, st) }; }) }; });
+  var own = ownPaper(s(rd.words) || s(rd.sourceText), S.file && S.file.name), tot = totalIn(rd), pr = rd.sections.map(function(x){ return own && x.price > 0 ? r2(x.price) : 0; }), prSum = r2(pr.reduce(function(a, b){ return a + b; }, 0));
+  if (tot && prSum > tot + 0.01) { pr = pr.map(function(){ return 0; }); prSum = 0; }   /* the trade prices do not fit the total: the total is the price */
+  rd.theirTotal = tot || null; st.total = own && tot && !(pr.length && pr.every(Boolean) && Math.abs(prSum - tot) < 0.02) ? String(tot) : ''; if (st.total && pr.length && pr.every(Boolean)) pr = pr.map(function(){ return 0; });
+  st.sections = rd.sections.map(function(sec, si){ return { trade: secName(sec), price: pr[si] ? String(pr[si]) : '', own: !!pr[si], lines: sec.lines.map(function(l){ return { t: lineWords(l), v: [], x: price(l, st) }; }) }; });
   st.starter = ''; st.editing = {}; st.overview._scEdited = false; st.overview.scope = tradesLine(st.sections);
   var c = rd.customer || {};
   if (!st.pid && !st.leadId) {
@@ -225,13 +239,14 @@ function apply(rd, src){
     st.overview.to = s(c.name) || st.overview.to; st.overview.location = s(rd.address) || st.overview.location;
     st.overview.project = s(rd.project) || (s(c.name) ? s(c.name) + (st.overview.scope ? ' — ' + st.overview.scope.split(' / ')[0] : '') : st.overview.project);
   }
-  if (rd.exclusions && rd.exclusions.length) st.exc = [s(st.exc)].concat(rd.exclusions).filter(Boolean).join('\n');
+  if (rd.exclusions && rd.exclusions.length) st.exc = s(st.exc).split('\n').concat(rd.exclusions).map(s).filter(function(x, i, L){ return x && L.map(low).indexOf(low(x)) === i; }).join('\n');
   var flagged = 0, sub = 0; st.sections.forEach(function(x){ x.lines.forEach(function(l){ if (l.x && l.x.need) { flagged++; if (l.x.need === 'sub') sub++; } }); });
-  st.review = { v: 1, at: nowIso(), by: meName(), src: src || 'text', file: s(S.file && S.file.name), reader: rd.reader || 'server', theirTotal: rd.theirTotal || null,
+  st.review = { v: 1, at: nowIso(), by: meName(), src: src || 'text', file: s(S.file && S.file.name), reader: rd.reader || 'server', theirTotal: rd.theirTotal || null, own: own,
     customer: { name: s(c.name), phone: s(c.phone), email: s(c.email) }, address: s(rd.address), match: st.pid || st.leadId ? [] : matches(rd), lines: st.sections.reduce(function(a, x){ return a + x.lines.length; }, 0), flagged: flagged, sub: sub };
   st.dirty = true; S.open = false;
   QE.repaint();
-  QE.status('Read ✓ — a draft in our template. Check every line: prices only from our price list or their material prices; "Sub needed" lines need a sub\'s price. Nothing is saved or sent until you do it.', 'ok');
+  if (own && QE.total && QE.total() > 0) QE.status('Read ✓ — our proposal, total ' + money(QE.total()) + '. Check the lines, then 📄 Make proposal.', 'ok');
+  else QE.status('Read ✓ — a draft in our template. Check every line: prices only from our price list or their material prices; "Sub needed" lines need a sub\'s price. Nothing is sent until you send it.', 'ok');
   return true;
 }
 function useMatch(i){
@@ -269,8 +284,9 @@ function saveTpl(name){
 
 /* ═══ 6. the form's own pieces (patch QUICKEST asks for them while it paints) ═══ */
 var NEED = { sub: ['🔧', 'Sub needed', 'sub'], price: ['❓', 'Needs a price', 'q'], qty: ['📏', 'Quantity not given', 'q'] };
+function oneOn(){ var QE = Q(); return !!(QE && QE.lump && QE.lump() > 0); }
 function tag(si, li, l){
-  var x = l && l.x; if (!x) return '';
+  var x = l && l.x; if (!x || oneOn()) return '';
   var h = '';
   if (x.amt != null && !x.need) h += '<span class="ea-c ok" data-ea-tag="known">✓ ' + esc(money(x.amt)) + ' · ' + esc(x.src) + (x.rate ? ' (' + esc(x.rate) + ' × ' + esc(String(x.q)) + ')' : '') + '</span>';
   if (x.need && NEED[x.need]) h += '<span class="ea-c ' + NEED[x.need][2] + '" data-ea-tag="' + x.need + '">' + NEED[x.need][0] + ' ' + NEED[x.need][1] + '</span>';
@@ -279,7 +295,7 @@ function tag(si, li, l){
   return h ? '<div class="ea-tags" data-ea-line="' + si + ':' + li + '" title="Staff only — never on the paper">' + h + '</div>' : '';
 }
 function secTag(si, sec){
-  var k = known(sec); if (!k.any) return '';
+  var k = known(sec); if (!k.any || oneOn()) return '';
   var L = arr(sec.lines), n = { sub: 0, price: 0, qty: 0 }; L.forEach(function(l){ if (l.x && n[l.x.need] != null) n[l.x.need]++; });
   var bits = []; if (n.sub) bits.push(n.sub + ' Sub needed'); if (n.price) bits.push(n.price + ' need a price'); if (n.qty) bits.push(n.qty + ' need a quantity');
   return '<div class="ea-sum" data-ea-sec="' + si + '">' + (k.sum ? 'Known: ' + esc(money(k.sum)) + (k.srcs.length ? ' (' + esc(k.srcs.join(' + ')) + ')' : '') : 'No known prices yet') + (bits.length ? ' · ' + esc(bits.join(' · ')) : '') +
@@ -310,9 +326,9 @@ function boxHtml(){
 function reviewHtml(st){
   var r = st.review, c = r.customer || {};
   var src = r.src === 'picture' ? 'a picture' : r.src === 'file' ? 'a file' + (r.file ? ' (' + r.file + ')' : '') : 'the words pasted';
-  var h = '<div class="ea-rv" data-ea-review><b>📎 Read from ' + esc(src) + '</b> — ' + esc(r.lines + ' line' + (r.lines === 1 ? '' : 's')) + (r.flagged ? ', ' + esc(r.flagged + ' flagged for review') : ', every line has a known price') + (r.sub ? ' (' + esc(r.sub + ' Sub needed') + ')' : '') + '.' +
+  var h = '<div class="ea-rv" data-ea-review><b>📎 Read from ' + esc(src) + '</b> — ' + esc(r.lines + ' line' + (r.lines === 1 ? '' : 's')) + (oneOn() ? '' : r.flagged ? ', ' + esc(r.flagged + ' flagged for review') : ', every line has a known price') + (r.sub && !oneOn() ? ' (' + esc(r.sub + ' Sub needed') + ')' : '') + '.' +
     (r.reader === 'phone' ? '<div class="m">Laid out on this phone (the CRM\'s reader did not answer) — check the trades.</div>' : '') +
-    (r.theirTotal ? '<div class="m" data-ea-their>Their total: ' + esc(money(r.theirTotal)) + ' — reference only, never on our paper.</div>' : '') +
+    (r.theirTotal ? r.own ? '<div class="m" data-ea-own>Our price on it: <b>' + esc(money(r.theirTotal)) + '</b></div>' : '<div class="m" data-ea-their>Their total: ' + esc(money(r.theirTotal)) + ' — reference only, never on our paper. <button type="button" class="ea-use" data-ea="usetotal">Use it as our price</button></div>' : '') +
     arr(r.match).map(function(m, i){ return '<div class="mt" data-ea-match="' + i + '"><span>Looks like ' + (m.kind === 'job' ? 'the job' : m.kind === 'lead' ? 'the lead' : 'the customer') + ' <b>' + esc(m.name) + '</b>' + (m.sub ? ' · ' + esc(m.sub) : '') + ' <small>(same ' + esc((m.why || []).join(', ')) + ')</small></span><button type="button" data-ea="match" data-k="' + i + '">Use it</button></div>'; }).join('') +
     (!st.pid && !st.leadId && !arr(r.match).length && s(c.name) ? '<div class="m">New customer: ' + esc(c.name) + (r.address ? ' · ' + esc(r.address) : '') + ' (no job, lead or customer matched).</div>' : '');
   if (canTpl()) {
@@ -353,6 +369,7 @@ D.addEventListener('click', function(ev){
   if (a === 'again') { S.open = !S.open; repaint(); var x = D.querySelector('#gc-qe [data-ea-text]'); if (x && S.open) { try { x.focus(); } catch (e) {} } return; }
   if (a === 'match') { useMatch(k); return; }
   if (a === 'useprice') { usePrice(k); return; }
+  if (a === 'usetotal') { useTotal(); return; }
   if (a === 'tpl') { var c = st && st.review && st.review.customer || {}; S.tplName = (s(st && st.overview && st.overview.scope) || 'Estimate') + (s(c.name) ? ' (from ' + s(c.name) + ')' : ''); repaint(); var n = D.getElementById('gc-ea-tn'); try { n.focus(); n.select(); } catch (e) {} return; }
   if (a === 'tplno') { S.tplName = null; repaint(); return; }
   if (a === 'tplsave') { var nm = D.getElementById('gc-ea-tn'); saveTpl(nm ? nm.value : S.tplName).then(function(r){ repaint(); if (Q()) Q().status(r.ok ? 'Template saved ✓ — it is under Template now' + (r.cloud ? '' : ' (on this phone; the office copy did not answer — save it again later)') + '. Lines only, never prices.' : r.why, r.ok ? 'ok' : 'warn'); }); return; }
@@ -367,7 +384,7 @@ D.addEventListener('change', function(ev){
   S.file = t.files && t.files[0] || null; S.msg = ''; repaint();
 }, false);
 
-W._gcEstAny = { read: read, local: local, apply: apply, price: price, matches: matches, tag: tag, secTag: secTag, top: top, saveTpl: saveTpl, known: known, blankQty: blankQty,
+W._gcEstAny = { ask: ask, shrink: shrink, fileWords: fileWords, isPic: isPic, b64: function(f){ return f.arrayBuffer().then(b64); }, /* patch QEQUOTE */ read: read, local: local, apply: apply, price: price, ownPaper: ownPaper, useTotal: useTotal, matches: matches, tag: tag, secTag: secTag, top: top, saveTpl: saveTpl, known: known, blankQty: blankQty,
   setFile: function(f){ S.file = f || null; repaint(); }, setText: function(t){ S.text = s(t); repaint(); }, go: go,
   state: function(){ return { reads: S.reads, busy: S.busy, open: S.open, msg: S.msg, file: S.file && S.file.name, last: S.last && { reader: S.last.reader, sections: S.last.sections.length } }; } };
 try { console.log('[GC] 📐 New estimate from anything: paste / screenshot / file → our template, no invented prices (patch ESTANY) — _gcEstAny.state()'); } catch (e) {}

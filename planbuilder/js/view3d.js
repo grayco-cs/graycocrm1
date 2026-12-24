@@ -14,6 +14,7 @@ import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } f
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
+import { LOOK } from './look.js';
 
 // How much the device can draw: 'high' (desktop GPU) or 'low' (phones, tablets, software rendering).
 // localStorage pb.quality = 'high' / 'low' overrides.
@@ -1179,6 +1180,7 @@ export class View3D {
   }
 
   pick(e) {
+    if (LOOK) return;   // patch PHONELIGHT: view only
     const h = this._hits(e)[0];
     if (h) this.app.pickFrom3D(h.object.userData.pick); else this.app.select(null);
   }

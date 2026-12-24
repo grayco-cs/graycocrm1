@@ -28,7 +28,7 @@ Roofing Ignite and the other lead companies set up earlier with Netlify keys (`L
 |---|---|
 | **lead** | Leads → 📥 Lead Inbox, source = the partner, **nobody assigned**. You and Nick get the "🔌 New lead from …" e-mail at once. The 4-hour / 24-hour "assign / reach out" reminders apply, and the ✅ Contacted button shows on it. |
 | **bid** | Leads → 📥 Lead Inbox as a bid. **Bid due and due-to are required.** Commercial bids go to the Senior Estimator (Glenn). The new-lead e-mail and the "⏰ Bid due" reminders apply. |
-| **job** | **Not a live job** (a job carries money). It becomes **🚀 New job from …** under ✅ Needs approval on the To-Do of you and Nick; the office sees it as waiting on you. You also get an e-mail. **✅ Approve** opens **Launch Job** filled in (name, customer, address, phone, e-mail, scope, contract, start date). Check it, pick the PM, launch: the job gets its PO the normal way, and the approval clears itself. |
+| **job** | **Not a live job** (a job carries money). It becomes **🚀 New job from …** under ✅ Needs approval on the To-Do of you and Nick; the office sees it as waiting on you. You also get an e-mail. **✅ Approve** opens the **New project** form filled in (name, customer, address, phone, e-mail, scope, contract, start date). Check it, pick the PM, launch: the job gets its PO the normal way, and the approval clears itself. |
 | **note** | Matched to the job by its **PO number**. It goes on the job's message board (the PM tagged) and becomes a to-do for that PM. |
 
 Sending the same thing again with the same `external_id` makes no duplicate.
@@ -71,6 +71,6 @@ Answers:
 - **Rate limit:** 120 posts per code per hour; set `PARTNER_API_RATE` to change it.
 - **Off switch:** `PARTNER_API_OFF=1` refuses every post.
 - **Leads and bids:** the same Lead Inbox items as bids@ and the website form.
-- **Jobs:** written to the shared to-do list `gc_office_tasks` as `kind: 'partner_job'`. To-Do (TD2) shows it as an approval for admins. Launch Job is filled in through `window._gcLaunchPrefill`, and the approval is closed when a job whose notes carry `[API job <id>]` exists.
+- **Jobs:** written to the shared to-do list `gc_office_tasks` as `kind: 'partner_job'`. To-Do (TD2) shows it as an approval for admins. The New project form is filled in through `window._gcNewJobForm`, and the approval is closed when a job whose notes carry `[API job <id>]` exists.
 - **Notes:** written to `gc_job_messages` and `gc_office_tasks`.
 - **CRM side:** patch API (`<script id="gc-patch-api">`, wAPI/patch_API.py).

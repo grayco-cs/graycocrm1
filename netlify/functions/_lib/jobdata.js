@@ -158,13 +158,13 @@
   var ITEMS = [
     { key: 'name', label: 'Job name', group: 'Job', from: 'bidding', test: function(p){ return !!s(p.name); }, fix: { field: 'name', input: 'text' } },
     { key: 'address', label: 'Job address', group: 'Job', from: 'bidding', test: function(p){ return !!s(p.address || p.jobAddress); }, fix: { field: 'address', input: 'text' } },
-    { key: 'custName', label: 'Customer full name', group: 'Customer (for the estimate)', from: 'estimate', to: 'estimate', test: fullName, fix: { field: 'client', input: 'text' } },
+    { key: 'custName', label: 'Customer full name', group: 'Customer', from: 'bidding', to: 'estimate', test: fullName, fix: { field: 'client', input: 'text' } },
     { key: 'custMobile', label: 'Customer mobile', group: 'Customer (for the estimate)', from: 'estimate', to: 'estimate', test: mobile, fix: { field: 'clientPhone', input: 'tel' } },
     { key: 'custEmail', label: 'Customer e-mail', group: 'Customer (for the estimate)', from: 'estimate', to: 'estimate', test: email, fix: { field: 'clientEmail', input: 'email' } },
     { key: 'billing', label: 'Billing address (or "same")', group: 'Customer (for the estimate)', from: 'estimate', to: 'estimate', test: billing, fix: { field: 'billingAddress', input: 'billing' } },
     { key: 'prefContact', label: 'Preferred contact', group: 'Customer (for the estimate)', from: 'estimate', to: 'estimate', test: prefContact, fix: { field: 'preferredContact', input: 'pref' } },
     { key: 'customer', label: 'Customer linked', group: 'Customer', from: 'won', test: function(p, ix){ return !!custOf(p, ix) || (!!s(p.customerId) && !ix.haveCustomers); }, fix: { field: 'customerId', input: 'customer' } },
-    { key: 'contact', label: 'Customer phone or e-mail', group: 'Customer', from: 'won', test: phoneOrMail, fix: { field: 'clientPhone', input: 'contact' } },
+    { key: 'contact', label: 'Customer phone or e-mail', group: 'Customer', from: 'bidding', not: 'estimate', test: phoneOrMail, fix: { field: 'clientPhone', input: 'contact' } },
     { key: 'pm', label: 'PM', group: 'Job', from: 'won', test: function(p){ return !!s(p.pm || p.projectManager || p.pmName); }, fix: { field: 'pm', input: 'pm' } },
     { key: 'pmAssign', label: 'PM — an owner assigns it', group: 'Job', from: 'bidding', to: 'estimate', test: function(p){ return !(p.needsPm === true && !s(p.pm || p.projectManager || p.pmName)); }, fix: { field: 'pm', input: 'pm' } },
     { key: 'type', label: 'Job type (pick one)', group: 'Job', from: 'bidding', test: function(p){ var t = s(p.type || p.jobType); return !!t && !/^(residential|commercial|insurance|construction)$/i.test(t); }, fix: { field: 'type', input: 'type' } },
@@ -216,6 +216,7 @@
   function applies(it, stage, kind){
     if (RANK[stage] == null || RANK[stage] < RANK[it.from]) return false;
     if (it.to && RANK[stage] > RANK[it.to]) return false;
+    if (it.not === stage) return false;   /* patch DATACONTACT */
     if (it.only && !kind[it.only]) return false;
     return true;
   }
@@ -272,7 +273,8 @@
   function chip(r){
     if (!r || r.stage === 'skip') return '';
     if (r.stage === 'bidding' && !r.need.length) return 'Data: bidding';
-    return 'Data ' + r.score + '%' + (r.need.length ? ' · ' + r.need.length + ' missing' : ' · complete');
+    var k = r.need.map(function(m){ return m.key; }), none = k.indexOf('contact') >= 0 || (k.indexOf('custMobile') >= 0 && k.indexOf('custEmail') >= 0);   /* patch DATACONTACT */
+    return 'Data ' + r.score + '%' + (r.need.length ? ' · ' + r.need.length + ' missing' + (none ? ' · no phone or e-mail' : '') : ' · complete');
   }
 
   return { VERSION: VERSION, ITEMS: ITEMS, LEAD_ITEMS: LEAD_ITEMS, BY_KEY: BY_KEY, STAGE_LABEL: STAGE_LABEL, RANK: RANK,

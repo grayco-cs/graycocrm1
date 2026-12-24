@@ -103,7 +103,7 @@ try {
   ({ A, okIn, ready } = await boot('newpm', PM1, { fresh: true }));
   await A.ev(vis);
   ok('1.0', okIn && ready, 'the new PM signs in', J({ okIn, ready }));
-  const wel = await waitFor(A, () => { const w = document.getElementById('_gcHelpWelcome'); const b = w && w.querySelector('[data-ma="open"]'); return b ? { t: w.innerText.replace(/\s+/g, ' '), b: b.innerText.trim() } : null; }, null, 150000);
+  const wel = await waitFor(A, () => { const w = document.getElementById('_gcHelpWelcome'); if (w && w.hasAttribute('data-gc-welcome-folded')) w.click(); const b = w && w.querySelector('[data-ma="open"]'); return b ? { t: w.innerText.replace(/\s+/g, ' '), b: b.innerText.trim() } : null; }, null, 150000);
   await shot(A, 'myauto_desk_welcome.png');
   ok('1.1', !!wel && /My automations/.test(wel.b), 'the welcome carries the first-day step "⚙ My automations"', J(wel));
   await A.ev(() => { const b = document.querySelector('#_gcHelpWelcome [data-ma="open"]'); if (b) b.click(); });
@@ -170,7 +170,7 @@ try {
   console.log('\n3 · a new APM on the phone skips it');
   ({ A, okIn, ready } = await boot('newapm-phone', PM2, { fresh: true, phone: true }));
   await A.ev(vis);
-  const welP = await waitFor(A, () => !!document.querySelector('#_gcHelpWelcome [data-ma="open"]'), null, 150000);
+  const welP = await waitFor(A, () => { const w = document.getElementById('_gcHelpWelcome'); if (w && w.hasAttribute('data-gc-welcome-folded')) w.click(); return !!document.querySelector('#_gcHelpWelcome [data-ma="open"]'); }, null, 150000) || await waitFor(A, () => !!document.querySelector('#_gcHelpWelcome [data-ma="open"]'), null, 150000);
   await shot(A, 'myauto_phone_welcome.png');
   const why3 = welP ? null : await A.ev(() => { const w = document.querySelectorAll('#_gcHelpWelcome'); const ls = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/welcom|myauto|tour|help/i.test(k)) ls[k] = String(localStorage.getItem(k)).slice(0, 30); } } catch (e) {}
     return { n: w.length, t: w[0] ? w[0].innerText.slice(0, 120) : '', st: window._gcMyAuto ? window._gcMyAuto.state() : null, kind: window.GCLeadOriginUI && window.GCLeadOriginUI.actor ? window.GCLeadOriginUI.actor().kind : '', main: !!document.querySelector('#root main'), ls }; });

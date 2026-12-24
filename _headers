@@ -22,6 +22,11 @@
 /crm-push-sw.js
   Cache-Control: no-cache, no-store, must-revalidate
 
+# patch PORTAL3D: the closed box an attached 3D design runs in — sandboxed by the server too, so even opened by itself it has no address, no
+# sign-in, no storage and no cookie of ours (the site-wide lines are repeated: Netlify may add these to /* or use them in its place)
+/design3d-frame.html
+  Content-Security-Policy: sandbox allow-scripts allow-pointer-lock; frame-ancestors 'self'; object-src 'none'; base-uri 'self'
+
 # patch CUSTPORTAL: the portal app's manifest with its own type (it was application/octet-stream)
 /portal.webmanifest
   Content-Type: application/manifest+json

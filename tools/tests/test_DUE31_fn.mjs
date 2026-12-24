@@ -62,8 +62,8 @@ const item = { op: 'send', id: 'n1', title: 'Spring roof check', text: 'Free roo
 let h = await post(item, false); ok(h.code === 403 && !LIST.gc_app_news.length, 'not an admin → refused', h);
 h = await post(item, true); ok(h.code === 200 && h.b.held === 'quiet hours' && !OUT.length, '8 PM: it waits for the morning', h);
 ok(/Free roof check/.test((N.posts(LIST.gc_app_news)[0] || {}).text), 'it is on the portal at once');
-T = CT('2027-01-07 08:00'); PAUSED = true; ok((await N.flush(core)).held === 'data-entry mode' && !OUT.length, 'data-entry mode holds it'); PAUSED = false;
-let f = await N.flush(core); ok(OUT.length === 2 && new Set(OUT.map(x => x.ep)).size === 2 && /Spring roof check/.test(OUT[0].o.title) && LIST.gc_app_news[0].status === 'sent', '8 AM: once per phone, even with two jobs', { OUT, f });
+T = CT('2027-01-07 09:00'); PAUSED = true; ok((await N.flush(core)).held === 'data-entry mode' && !OUT.length, 'data-entry mode holds it'); PAUSED = false;
+let f = await N.flush(core); ok(OUT.length === 2 && new Set(OUT.map(x => x.ep)).size === 2 && /Spring roof check/.test(OUT[0].o.title) && LIST.gc_app_news[0].status === 'sent', '9 AM: once per phone, even with two jobs', { OUT, f });
 await N.flush(core); await post(item, true); ok(OUT.length === 2 && LIST.gc_app_news.length === 1, 'never twice');
 await post({ op: 'archive', id: 'n1' }, true); ok(!N.posts(LIST.gc_app_news).length && LIST.gc_app_news.length === 1, 'taken down: off the portals, kept in the list');
 T += 61 * 864e5; ok(!N.posts([{ id: 'z', title: 'a', text: 'b', at: new Date(T - 61 * 864e5).toISOString() }]).length, 'gone from the portal after 60 days');

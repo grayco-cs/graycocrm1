@@ -45,7 +45,7 @@ var MS = { signing: 'signing', mark: 'mark', final: 'finished', punch: 'punch', 
 function tplRec(key){ try { var T = W._gcEstTpl; return key && T && T.get ? T.get(key) : null; } catch (e) { return null; } }
 /* the template's default: an admin-saved template may carry its own paySched; otherwise the job type's default (owner 12/9) */
 function defaultRows(key, tplKey){
-  var fam = K.familyOf(key); if (!fam) return null;
+  var fam = K.familyOf(key); if (!fam) return null; if (fam === 'cus') return customRows(null);
   var t = tplRec(tplKey); if (t && Array.isArray(t.paySched) && t.paySched.length && K.familyOf(t.paySchedKey || key) === fam) return K.clean(t.paySched);
   var dep = 100; try { dep = P() && P().drawCfg ? P().drawCfg().deposit : 100; } catch (e) {}
   return K.defaults(fam, dep);
@@ -105,8 +105,16 @@ function midPlace(pid){ try { var d = D.getElementById('_gcJobDash'); if (!d) re
   var at = d.querySelector('.gc-fs-jm') || d.querySelector('.gcfp-grid'); if (at && at.parentNode) at.insertAdjacentHTML('beforebegin', h); else d.insertAdjacentHTML('beforeend', h); } catch (e) { warn(e); } }
 (function(){ var f = W._gcJobDashboard; if (typeof f !== 'function' || f.__gcPM2) return; var w = function(jobId){ var r = f.apply(this, arguments), id = s(jobId && jobId.id ? jobId.id : jobId); midPlace(id); later(function(){ midPlace(id); }, 700); return r; };
   try { Object.keys(f).forEach(function(k){ if (!(k in w)) w[k] = f[k]; }); } catch (e) {} w.__gcPM2 = true; W._gcJobDashboard = w; })();   /* one draw after the page settles; no repeating timer */
+/* a person's own schedule starts from what is on the paper now, as plain percents */
+function customRows(plan){
+  var L = arr(plan && plan.rows), D0 = arr(plan && plan.draws), out = [];
+  if (L.length && L.every(function(r){ return r.type === 'pct'; })) out = L.map(function(r){ return { id: r.id, name: r.site ? 'the start of work' : r.name, when: r.when, atPct: r.atPct, type: 'pct', v: r.v, dep: r.dep, net: r.net }; });
+  else if (!L.length && D0.length && D0.every(function(d){ return num(d.pct) > 0 && /^(signing|pct50|complete|finished|punch|ncdep)$/.test(s(d.ms)); })) out = D0.map(function(d, i){ var w = /signing|ncdep/.test(d.ms) ? 'signing' : d.ms === 'finished' ? 'final' : d.ms === 'punch' ? 'punch' : 'mark'; return { id: 'd' + (i + 1), name: w === 'signing' ? 'signing' : d.ms === 'pct50' ? '50% complete' : d.ms === 'complete' ? '100% complete' : 'completion', when: w, atPct: d.ms === 'pct50' ? 50 : d.ms === 'complete' ? 100 : 0, type: 'pct', v: d.pct, dep: w === 'signing' }; });
+  return K.clean(out.length ? out : [{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40 }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }]);
+}
 function startRows(key, tplKey, ctx){
   ctx = ctx || {}; var fam = K.familyOf(key); if (!fam) return null;
+  if (fam === 'cus') return customRows(null);
   var T = num(ctx.total), dep = depAmt();
   if (ctx.kind === 'ins') { var D0 = num(ctx.ded), ok = D0 >= dep;
     return K.clean([{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: dep, lab: true }, { id: 'd2', name: 'Insurance payment(s)', when: 'ins', type: 'rest', v: 0, lab: true },
@@ -118,7 +126,7 @@ function startRows(key, tplKey, ctx){
 }
 /* $10,000 or more (not an insurance job): a deposit of at least $100 AND a progress payment before completion — never $100 + the rest at the end */
 function bigWhy(rows, total, kind){
-  if (kind === 'ins' || kind === 'com' || !(num(total) >= BIG)) return '';
+  if (kind === 'ins' || kind === 'com' || kind === 'cus' || !(num(total) >= BIG)) return '';   /* cus: a person typed this schedule on purpose */
   var c = K.calc(rows, total), dep = c.rows.some(function(r){ return r.when === 'signing' && (r.credit ? r.base : r.amount) >= 99.995; }), mid = c.rows.some(function(r){ return !r.credit && (r.when === 'mark' || r.when === 'ins') && r.amount > 0.004; });
   return dep && mid ? '' : 'A job of ' + money(BIG) + ' or more needs a deposit (at least $100) and at least one progress payment before completion — not $100 with the rest at the end. ↺ Template default sets 10 / 40 / 50. 💾 Save works; 📤 Send waits until it is fixed.';
 }
@@ -135,7 +143,7 @@ function css(){
   var x = D.createElement('style'); x.id = 'gcps-pay-css';
   x.textContent = '.gcps{box-sizing:border-box;max-width:100%;margin:8px 0;padding:8px 10px;border:1px solid #e5e7eb;border-radius:10px;background:#fafaf9;color:#111827;font:13px Inter,-apple-system,Arial,sans-serif}' +
     '.gcps *{box-sizing:border-box}.gcps .gh{font-weight:800;font-size:13.5px;margin:0 0 4px}.gcps .gm{font-size:11.5px;color:#57534e}' +
-    '.gcps .psr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:7px 0;border-top:1px solid #e7e5e4}' +
+    '.gcps .psr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:10px 0!important;border-top:1px solid #e7e5e4}.gcps .psacts{padding:4px 0 10px!important}.gcps .psacts .bt{padding:8px 14px!important}.gcps [data-ps-sum]{padding:7px 10px!important}.gcps .pstx{padding-top:8px!important}' +
     '.gcps .psr .psf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}.gcps .psr .psf>*{min-width:0}' +
     '.gcps input[type=text],.gcps input[inputmode],.gcps select{height:40px!important;min-height:40px!important;margin:0!important;border:1px solid #d1d5db!important;border-radius:8px!important;padding:6px 8px!important;font:14px/1.2 Inter,Arial,sans-serif!important;color:#111827!important;background:#fff!important;max-width:100%!important;box-shadow:none!important}' +
     '.gcps input[data-ps-f=name]{flex:1 1 100%!important;width:100%!important}.gcps input[data-ps-f=v]{width:84px!important;flex:0 0 84px!important}.gcps select[data-ps-f=type]{width:76px!important;flex:0 0 76px!important}.gcps select[data-ps-f=when]{flex:1 1 100%!important;width:100%!important;min-width:0!important}' +
@@ -143,12 +151,14 @@ function css(){
     '.gcps .psamt{font-weight:800;white-space:nowrap;text-align:right}.gcps .psck{display:flex!important;gap:6px;align-items:center;font-size:12px;color:#44403c;margin:0!important;font-weight:500!important;flex:1 1 100%}.gcps .psck input{width:18px!important;min-height:18px!important;flex:0 0 18px}' +
     '.gcps .bt{min-height:44px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12.5px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer}.gcps .psx{min-width:44px}' +
     '.gcps .psacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.gcps .pssum{margin-top:6px;padding:6px 8px;border-radius:8px;font-weight:700;font-size:12.5px}.gcps .pssum.ok{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}.gcps .pssum.bad{background:#fffbeb;color:#92400e;border:1px solid #fde68a}.gcps .pssum.nt{display:none}.gcps .psfix{display:flex;flex-direction:column;gap:6px;margin-top:6px}.gcps .psfixh{font-size:12px;font-weight:700;color:#92400e}.gcps .psfix button{min-height:44px!important;width:100%!important;text-align:left!important;padding:8px 12px!important;border:1px solid #f59e0b!important;border-radius:10px!important;background:#fff!important;color:#78350f!important;font-weight:700!important;font-size:13.5px!important;cursor:pointer;touch-action:manipulation}' +
+    '.gcps .psat{display:flex!important;flex:1 1 100%;align-items:center;gap:6px;margin:0!important;font-size:13px;font-weight:600!important;color:#374151}.gcps .psat input{width:64px!important;flex:0 0 64px!important}' +
     '.gcps .pswarn{margin-top:6px;padding:6px 8px;border-radius:8px;font-weight:700;font-size:12.5px;background:#fffbeb;color:#92400e;border:1px solid #fde68a}.gcps .psneed{border-color:#d97706!important;background:#fffbeb!important}.gcps .psrest{flex:1 1 auto;font-weight:700}' +
     '.gcps .pstx{margin-top:6px;font-size:12px;color:#44403c;overflow-wrap:anywhere}.gcps .lock{font-size:12px;color:#57534e}';
   (D.head || D.documentElement).appendChild(x);
 }
 function opt(v, t, cur){ return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; }
-function sumHtml(c){ return c.ok ? (c.total > 0 ? '✓ Adds up to ' + money(c.total) : '') : c.why; }   /* patch ESTPAYFIX: dollars, no 100% rule */
+function allPct(c){ return c.rows.length > 0 && c.rows.every(function(r){ return r.type === 'pct'; }); }
+function sumHtml(c){ return c.ok ? (c.total > 0 ? '✓ Adds up to ' + money(c.total) + (allPct(c) ? ' (100%)' : '') : '') : c.why + (allPct(c) && Math.abs(c.pctSum - 100) > 0.004 ? ' ' + pTxt(c.pctSum) + ' so far — ' + pTxt(Math.abs(100 - c.pctSum)) + (c.pctSum < 100 ? ' to go.' : ' too much.') : ''); }   /* patch ESTPAYFIX: dollars, no 100% rule */
 function sumCls(c){ return 'pssum ' + (c.ok ? (c.total > 0 ? 'ok' : 'nt') : 'bad'); }
 function pTxt(v){ return (+r2(v).toFixed(2)) + '%'; }
 /* the one-tap fixes for a schedule that does not come to the contract total — each only if it really fixes it */
@@ -180,6 +190,7 @@ function editorHtml(name, plan, locked){
     h += '<div class="psr" data-ps-row="' + i + '"><div class="psf">' + (lk ? '<span class="lock">🔒 ' + esc(K.rowText(r, false)) + ' — invoiced, not changed here</span>' :
       '<input type="text" data-ps-f="name" data-i="' + i + '" aria-label="Milestone ' + (i + 1) + '" placeholder="milestone, e.g. drywall hung" value="' + esc(r.name) + '">' +
       '<select data-ps-f="when" data-i="' + i + '" aria-label="When payment ' + (i + 1) + ' is due">' + Object.keys(K.WHEN).map(function(k){ return opt(k, K.WHEN[k], r.when); }).join('') + '</select>' +
+      (r.when === 'mark' ? '<label class="psat">when the job is <input data-ps-f="at" data-i="' + i + '" inputmode="numeric" placeholder="—" aria-label="Job percent for payment ' + (i + 1) + '" value="' + esc(r.atPct || '') + '">% done</label>' : '') +
       (r.type === 'rest' ? '<span class="gm psrest" data-ps-rest="' + i + '">the rest of the contract</span>' : '<input data-ps-f="v" data-i="' + i + '" inputmode="decimal" aria-label="Amount of payment ' + (i + 1) + '"' + (r.need ? ' class="psneed" placeholder="enter amount"' : '') + ' value="' + esc(r.need ? '' : r.v) + '">') +   /* patch ESTPAYFIX */
       '<select data-ps-f="type" data-i="' + i + '" aria-label="Percent or dollars">' + opt('pct', '%', r.type) + opt('amt', '$', r.type) + opt('rest', 'Rest', r.type) + '</select>' +
       (r.type === 'amt' && r.when === 'signing' ? '<label class="psck"><input type="checkbox" data-ps-f="credit" data-i="' + i + '"' + (r.credit ? ' checked' : '') + '> deposit — credited toward the next % payment</label>' : '') +
@@ -202,6 +213,7 @@ function refresh(el, H){
 function editRow(H, i, f, v){
   var rows = K.clean(H.plan().rows), r = rows[i]; if (!r) return rows;
   if (f === 'name') r.name = s(v).slice(0, 120);
+  else if (f === 'at') { var at = Math.max(0, Math.min(100, Math.round(num(v)))); if (at) r.atPct = at; else delete r.atPct; if (!s(r.name) || /^\d+% complete$/i.test(r.name)) r.name = at ? at + '% complete' : ''; }
   else if (f === 'v') { r.v = r2(Math.max(0, num(v))); if (r.need && r.v > 0) { delete r.need; if (/enter amount/i.test(r.name)) r.name = 'Deductible (less ' + money(depAmt()) + ' deposit)'; } }   /* patch ESTPAYFIX: the deductible typed */
   else if (f === 'type') { r.type = v === 'amt' ? 'amt' : v === 'rest' ? 'rest' : 'pct'; if (r.type !== 'amt') delete r.credit; }   /* patch ESTPAYFIX: + the rest */
   else if (f === 'when') { r.when = K.WHEN[v] ? v : 'mark'; if (r.when !== 'signing') delete r.credit; }
@@ -210,9 +222,10 @@ function editRow(H, i, f, v){
 }
 D.addEventListener('input', function(ev){
   var t = ev.target, el = hostEl(t); if (!el || !t.hasAttribute('data-ps-f')) return;
-  var f = t.getAttribute('data-ps-f'); if (f !== 'name' && f !== 'v') return;
+  var f = t.getAttribute('data-ps-f'); if (f !== 'name' && f !== 'v' && f !== 'at') return;
   var H = host(el.getAttribute('data-ps-host')); if (!H) return;
   H.set(editRow(H, +t.getAttribute('data-i'), f, t.value), true); refresh(el, H);
+  if (f === 'at') { var ar = K.clean(H.plan().rows)[+t.getAttribute('data-i')], an = el.querySelector('[data-ps-f="name"][data-i="' + t.getAttribute('data-i') + '"]'); if (an && ar) an.value = ar.name; }
   if (f === 'v' && t.classList.contains('psneed') && num(t.value) > 0) { try { var ri = +t.getAttribute('data-i'), rr = K.clean(H.plan().rows)[ri], nm = el.querySelector('[data-ps-f="name"][data-i="' + ri + '"]'); t.classList.remove('psneed'); t.removeAttribute('placeholder'); if (nm && rr) nm.value = rr.name; } catch (x) {} }   /* patch ESTPAYFIX */
 }, true);
 D.addEventListener('change', function(ev){
@@ -220,15 +233,15 @@ D.addEventListener('change', function(ev){
   ev.stopPropagation();
   var H = host(el.getAttribute('data-ps-host')); if (!H) return;
   var f = t.getAttribute('data-ps-f');
-  H.set(editRow(H, +t.getAttribute('data-i'), f, f === 'credit' ? t.checked : t.value), f === 'name' || f === 'v');
-  if (f === 'name' || f === 'v') refresh(el, H); else H.repaint();
+  H.set(editRow(H, +t.getAttribute('data-i'), f, f === 'credit' ? t.checked : t.value), f === 'name' || f === 'v' || f === 'at');
+  if (f === 'name' || f === 'v' || f === 'at') refresh(el, H); else H.repaint();
 }, true);
 D.addEventListener('click', function(ev){
   var b = ev.target && ev.target.closest ? ev.target.closest('[data-ps-a]') : null, el = hostEl(b); if (!b || !el) return;
   ev.preventDefault(); ev.stopPropagation();
   var H = host(el.getAttribute('data-ps-host')); if (!H) return;
   var a = b.getAttribute('data-ps-a'), p = H.plan(), rows = K.clean(p.rows);
-  if (a === 'add') { var lastFinal = rows.length && /final|punch/.test(rows[rows.length - 1].when) ? rows.length - 1 : rows.length; rows.splice(lastFinal, 0, { id: '', name: '', when: 'mark', type: 'pct', v: 0 }); rows = K.clean(rows); }
+  if (a === 'add') { var lastFinal = rows.length && /final|punch/.test(rows[rows.length - 1].when) ? rows.length - 1 : rows.length; rows.splice(lastFinal, 0, { id: '', name: '', when: 'mark', type: 'pct', v: p.key === 'custom' && rows.every(function(x){ return x.type === 'pct'; }) ? r2(Math.max(0, 100 - rows.reduce(function(a, x){ return a + x.v; }, 0))) : 0 }); rows = K.clean(rows); }
   else if (a === 'del') rows.splice(+b.getAttribute('data-i'), 1);
   else if (a === 'fix') { var fx = fixes(p.rows, p.total).filter(function(x){ return x.k === b.getAttribute('data-fix'); })[0]; if (!fx) { H.repaint(); return; } rows = fx.rows; }   /* patch ESTPAYFIX: a one-tap fix */
   else if (a === 'reset') { if (typeof H.reset === 'function') { H.reset(); H.repaint(); return; } rows = (p.start ? K.clean(p.start) : defaultRows(p.key, p.tplKey)) || rows; }   /* patch ESTPAYFIX: the default for this total and job */
@@ -242,6 +255,15 @@ host('builder', {
   set: function(rows){ var X = P(), st = X.slotState(); if (!st) return; var k = X.state(X.builderEst()).plan.key; st.draw = { key: k, rows: K.clean(rows), _fe: true, by: 'person', at: nowIso() }; },
   repaint: function(){ var b = D.getElementById('ej-pt'); if (b) b.__h = ''; try { P().paint(); } catch (e) { warn(e); } }
 });
+/* patch ONEPRICE: a job made with its own schedule (+ New Project → Custom): the same plan a won estimate leaves on its job */
+function newRows(y){ return y && y._cdm === 'custom' ? K.clean((W.__gcNJ && W.__gcNJ.rows) || y._cds || customRows(null)) : null; }
+function newJobWhy(y){ var R = newRows(y); if (!R) return ''; var c = K.calc(R, num(y.contract) || 100); return c.ok ? '' : 'Draw schedule: ' + sumHtml(c); }
+function newJob(p){
+  var R = newRows(p); delete p._cdm; delete p._cds; if (!R) return p;
+  var T = num(p.contract), at = nowIso(); p.drawMode = 'plan'; p.drawSchedule = '';
+  p.drawPlan = { key: 'custom', label: 'Custom draw schedule', total: T, rows: R, v: 2, _fe: true, _jobFe: true, by: 'person', from: '', at: at, editedBy: myName(), editedAt: at };
+  p.drawPlan.draws = P().drawsOf('custom', T, p, R); return p;
+}
 /* Save in the builder: blocked (inline) until the schedule adds up */
 function builderBlock(){
   try {
@@ -401,7 +423,7 @@ function finalOnDone(rows, on, key, tplKey){
   return R;
 }
 W._gcPayTerms = Object.assign({}, K, { core: K, finalOnDone: finalOnDone, draws: draws, line: line, short: short, defaultRows: defaultRows, contractWins: contractWins, coNet: coNet, invoicedMap: invoicedMap,
-  editorHtml: editorHtml, host: host, builderBlock: builderBlock, markReached: markReached, saveJobRows: saveJobRows, jobEdit: JOBEDIT, scanDeposits: scanDeposits, paintJob: paintJob, cardHtml: cardHtml,
+  customRows: customRows, editorHtml: editorHtml, host: host, newJob: newJob, newJobWhy: newJobWhy, builderBlock: builderBlock, markReached: markReached, saveJobRows: saveJobRows, jobEdit: JOBEDIT, scanDeposits: scanDeposits, paintJob: paintJob, cardHtml: cardHtml,
   nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, startRows: startRows, walkNote: walkNote, midNote: midNote, COMROWS: COMROWS, bigWhy: bigWhy, dedWhy: dedWhy, sendWhy: sendWhy, BIG: BIG, open: function(pid){ JOB.pid = s(pid); JOB.sig = ''; paintJob(); } });
 try { console.log('[GC] 💵 Payment schedule on every proposal → job milestones, invoices, portal, cash forecast (patch PAYTERMS) — _gcPayTerms'); } catch (e) {}
 })();

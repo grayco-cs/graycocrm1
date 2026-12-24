@@ -3,8 +3,8 @@
 // and the TEXTRULES 1 rule (12/11) dropped an Owner from a new-lead text unless the lead was assigned to them — so nobody was texted.
 // Owner decision 12/16: a new Google LSA lead always texts everyone with the admin role (assigned or not), plus a 🔔; quiet hours (Owners
 // until 9 PM) hold it to 7 AM; a website lead keeps the TEXTRULES rule; a failing lsa_sync shows one admin 🔔 a day (never a text).
-// Owner decision 12/22 (ASGTEXT, replaces 12/16): "new google leads text assigned person after the admin or office assigns him to it" — a new
-// Google lead texts NOBODY (admins get the 🔔, the office its To-Do); the person it is given to gets the text. An emergency still texts at once.
+// Owner decision 12/23 (GOOGLEADM): "Google leads are supposed to text the admin we have to qualify them" — the admins are texted at arrival again
+// (also a website form that came from a Google ad); whoever it is then given to still gets the assignment text.
 // Node only; everything is mocked (in-memory gc_kv, Twilio recorded, never sent). Made-up people, numbers and links.
 import { createRequire } from 'module';
 import path from 'path';
@@ -87,25 +87,23 @@ async function arrive(L){ setKv('gc_lead_inbox', inbox().concat([L])); return SA
   world(); T = D141;
   const r1 = await arrive(lsaLead('LI-lt1', D141));
   const code = SA._lsaCode('LI-lt1');
-  ok(staffSms().length === 0, 'nobody is texted: not an admin, not the office, not a PM', { sms: SMS.map(x => [x.To, x.Body]), r1 });
-  ok((getKv('gc_office_tasks') || []).length >= 1 || JSON.stringify(r1).includes('intake'), 'the office has it to assign', r1);
-  await SA.pmAssignText({ name: 'Pat Miller', email: EM.pat }, { leadId: 'LI-lt1', by: 'Olive Office', byEmail: EM.off });
-  const b1 = (toPh(PAT)[0] || {}).Body || '';
-  ok(toPh(PAT).length === 1 && staffSms().length === 1, 'the office gives it to a PM → that PM gets one text, nobody else', SMS.map(x => [x.To, x.Body]));
-  ok(/\(901\) 555-7001/.test(b1) && /lt1/.test(b1), 'it has the number to call and the lead link', b1);
-  world(); T = D141; await arrive(lsaLead('LI-lt1', D141)); SMS.length = 0;
-  const g = await SA.staffInbound(O1, 'BAD ' + code + ' spam', 'SMT1');
-  ok(g && g.handled !== false && !/no alert|not found/i.test(JSON.stringify(g)), 'an admin can still text BAD <code> (read off the 🔔)', g);
+  ok(ADMINS.every(p => toPh(p).length === 1), 'exactly one text to each admin-role person (Owner 1, Owner 2 and the other admin)', { sms: SMS.map(x => [x.To, x.Body]), r1 });
+  ok(toPh(PAT).length === 0 && toPh(OFF).length === 0, 'the PM and the office get no text');
+  const b1 = (toPh(O1)[0] || {}).Body || '';
+  ok(/Roofing — roof repair/.test(b1) && /1:41 PM/.test(b1), 'the text has the job type and the call time', b1);
+  ok(/\(901\) 555-7001/.test(b1) && /missed/i.test(b1) && /#leads&lead=LI-lt1/.test(b1) && b1.includes('GOOD ' + code), 'who called, missed, the lead link and the GOOD / BAD reply', b1);
   ok([EM.o1, EM.o2, EM.ada].every(e => bells(/LI-lt1/).some(b => b.to === e)), 'a 🔔 for each admin too', bells());
+  const g = await SA.staffInbound(O1, 'BAD ' + code + ' spam', 'SMT1');
+  ok(g && g.handled !== false && !/no alert|not found/i.test(JSON.stringify(g)), 'the Owner can answer BAD <code> to it', g);
 
-  console.log('2. 9:30 PM on a weekday → nothing then, nothing at 7 AM (nobody has it yet)');
+  console.log('2. 9:30 PM on a weekday → held, sent at 7 AM');
   world(); T = D930;
   await arrive(lsaLead('LI-lt2', D930));
   ok(staffSms().length === 0, 'nothing at 9:30 PM (Owner quiet hours from 9 PM)', SMS.map(x => [x.To, x.Body]));
   T = Date.parse('2026-12-17T12:55:00Z'); await SA.flushHeld();
   ok(staffSms().length === 0, '6:55 AM: still nothing', SMS.map(x => [x.To, x.Body]));
   T = D700; await SA.flushHeld();
-  ok(staffSms().length === 0, '7:00 AM: still nobody', SMS.map(x => [x.To, x.Body]));
+  ok(ADMINS.every(p => toPh(p).length === 1) && /Roofing — roof repair/.test((toPh(O2)[0] || {}).Body || ''), '7:00 AM: one text to each admin', SMS.map(x => [x.To, x.Body]));
   SMS.length = 0; await SA.flushHeld();
   ok(staffSms().length === 0, 'a second run sends nothing');
 
@@ -119,6 +117,23 @@ async function arrive(L){ setKv('gc_lead_inbox', inbox().concat([L])); return SA
   await arrive(webLead('LI-web1', D141));
   ok(toPh(O1).length === 0 && toPh(O2).length === 0, 'no Owner text for an unassigned website lead', SMS.map(x => [x.To, x.Body]));
   ok([EM.o1, EM.o2].every(e => bells().some(b => b.to === e && /LI-web1/.test(String(b.link) + String(b.key)))), 'the Owners see it in the 🔔 instead (what TEXTRULES 1 promised)', bells());
+
+  console.log('4b. GOOGLEADM (owner 12/23): the website form filled in after clicking a Google ad → a Google lead: the admins are texted');
+  world(); T = D141; process.env.WEBSITE_ZAPIER_KEY = 'zap-test-key';
+  const WI = require(path.join(SRC, 'website-intake.js'));
+  const form = (b, ip) => WI.handler({ httpMethod: 'POST', path: '/.netlify/functions/website-intake', headers: { 'x-api-key': 'zap-test-key', 'content-type': 'application/json', 'x-nf-client-connection-ip': ip }, queryStringParameters: {}, body: JSON.stringify(b) });
+  const f1 = await form({ type: 'estimate', name: 'Gail Google', phone: '901-555-0133', email: 'gail@example.com', address: '12 Oak St', city: 'Bartlett', message: 'I want a price to replace the back fence.', gclid: 'Cj0KCQiA_demo_click' }, '198.51.100.7');
+  await new Promise(r => setTimeout(r, 300));
+  const gb = (toPh(O1)[0] || {}).Body || '';
+  ok(f1.statusCode === 200 && ADMINS.every(p => toPh(p).length === 1), 'every admin gets one text', { f1, sms: SMS.map(x => [x.To, x.Body]) });
+  ok(/Google Ads website lead/.test(gb) && /\(901\) 555-0133/.test(gb) && /replace the back fence/.test(gb) && /Reply GOOD [A-Z0-9]{4} \/ BAD/.test(gb) && /#leads&lead=/.test(gb), 'who, the number, what they said, the lead link and GOOD / BAD', gb);
+  ok(!toPh(PAT).length && !toPh(OFF).length, 'not a PM, not the office', SMS.map(x => x.To));
+  world(); T = D141; await form({ type: 'estimate', name: 'Walt Web', phone: '901-555-0134', email: 'walt@example.com', address: '14 Oak St', city: 'Bartlett', message: 'Fence is down.' }, '198.51.100.8'); await new Promise(r => setTimeout(r, 300));
+  ok(!ADMINS.some(p => toPh(p).length), 'the same form without an ad click → not a Google lead: the 🔔 only (TEXTRULES 12/11)', SMS.map(x => [x.To, x.Body]));
+  world(); T = Date.parse('2026-12-17T01:30:00Z'); await arrive(lsaLead('LI-lt8', T));
+  ok(ADMINS.every(p => toPh(p).length === 1), '7:30 PM, a Google call → the admins are texted now (their quiet hours start at 9 PM)', SMS.map(x => x.To));
+  world(); T = D141; for (let i = 0; i < 9; i++) { T += 60e3; await arrive(Object.assign(lsaLead('LI-m' + i, T), { contact: { name: 'Cus No' + i, phone: '90155501' + (40 + i) } })); }
+  ok(toPh(O1).length === 9, 'nine Google leads in a day → nine texts to an admin (none dropped by the day cap)', toPh(O1).length);
 
   console.log('5. lsa_sync failing → one admin 🔔 a day, with the reason; no text');
   world(); T = D141;

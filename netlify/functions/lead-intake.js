@@ -407,6 +407,8 @@ exports.handler = async function (event) {
     warnings,
     raw: lead.raw
   };
+  /* patch CLAIMAUTO: a claim number or a TPA in what came in = insurance */
+  try { const IR = require('./_lib/insrule.js'), rw = lead.raw && typeof lead.raw === 'object' ? lead.raw : {}, no = IR.claimNoOf(rw) || IR.claimNoInText([].concat(lead.notes || []).map(x => String(x && x.text || x || '')).join('\n')), tp = IR.tpaOf({ tpa: rw.tpa, source: source.name }); if (no) { record.claimNumber = no; record.isInsurance = true; } if (tp) { record.tpa = tp; record.isInsurance = true; } } catch (e) {}
   /* patch PRIMESUB: 🏛 prime / 🔧 sub when it is a bid (claims and homeowner leads never are: no badge) */
   try { const br = require('./_lib/bid-role.js').roleOf({ source: source.name, type: lead.jobType, isInsurance: record.isInsurance, name: lead.name, email: lead.email }); if (br.role) { record.bidRole = br.role; record.bidRoleWhy = br.why; } } catch (e) {}
 

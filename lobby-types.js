@@ -101,7 +101,7 @@ var T = [
   { k: 'hiring', name: 'We’re hiring + QR', ic: '📣', chk: 'type the open jobs', cat: 'Company', f: ['h', 'sub', 'items', 'url'],
     d: { h: 'We’re hiring', sub: 'Build a career with a growing local company.', items: ['Project managers', 'Carpenters & skilled trades', 'Restoration technicians', 'Office & customer care'], url: 'https://grayco-cs.com/careers', label: 'See open jobs' } },
   { k: 'social', name: 'Follow us + QR', ic: '📱', cat: 'Company', f: ['h', 'sub', 'url'],
-    d: { h: 'Follow our projects', sub: 'Before-and-afters, tips and local news.', url: 'https://www.facebook.com/GrayCoConstructionServices', label: 'Follow GrayCo on Facebook' } },
+    d: { h: 'Follow our projects', sub: 'Before-and-afters, tips and local news.', url: 'https://www.facebook.com/p/GrayCo-Construction-Services-LLC-100092932745320/', label: 'Follow GrayCo on Facebook' } },
   /* ── custom ── */
   { k: 'announce', name: 'Custom announcement', ic: '📢', chk: 'type the announcement', cat: 'Custom', f: ['h', 'sub', 't', 'photos'], max: 1,
     d: { h: 'Welcome!', sub: 'News from GrayCo', t: 'Type your announcement in ⚙ Admin → 📺 Lobby TV.' } },

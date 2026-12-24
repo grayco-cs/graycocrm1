@@ -117,10 +117,10 @@ async function queue(body, who, I){
   /* send it now, recorded on the list like an approval */
   const now = new Date().toISOString(), claim = 'auto' + Date.now().toString(36);
   /* patch CUSTQUIET: 7 PM–7 AM Central the automatic approval is recorded and the item is SCHEDULED for 7:00 AM (cust-release.js) */
-  const CQ = require('./custquiet.js'), nowMs = Date.parse(now), cqHold = !CQ.off() && CQ.quiet(nowMs);
+  const CQ = require('./custquiet.js'), nowMs = Date.parse(now), cqHold = !CQ.off();   /* patch CUST95: an automatic customer message always takes its turn (cust-release: 9 AM–5 PM, some minutes apart, the one daily limit) */
   const r = await I.kvListUpdate(I.AQ_KEY, function(l){
     const x = l.find(function(y){ return s(y.id) === qid; }); if (!x || x.status !== 'waiting') return null;
-    if (cqHold) { x.status = 'scheduled'; x.releaseAt = new Date(CQ.nextRelease(nowMs)).toISOString(); x.scheduledAt = now; x.scheduledBy = 'Automatic'; } else x.status = 'sending';
+    if (cqHold) { x.status = 'scheduled'; x.autoApproved = { at: now, note: 'automatic' }; x.releaseAt = CQ.quiet(nowMs) ? new Date(CQ.nextRelease(nowMs)).toISOString() : now; x.scheduledAt = now; x.scheduledBy = 'Automatic'; } else x.status = 'sending';
     x.claim = claim; x.updatedAt = now;
     x.approvals = (x.approvals || []).concat([{ step: x.step, by: 'Automatic (' + auto + ')', email: '', role: 'auto', at: now, auto: true }]);
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === qid; }); return !!(z && z.claim === claim); }, result: x };

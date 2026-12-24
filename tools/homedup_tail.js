@@ -164,7 +164,7 @@ function ready(){
     return mine || real.length > 1;
   } catch (e) { return false; }
 }
-function adminMe(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function adminMe(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) && !(W._gcPMNoCo && W._gcPMNoCo.on()); } catch (e) { return false; } }   /* patch PMNOCO: 👁 View as PM = the PM's page */
 /* the APM / superintendent of this job (the signed-in person): they run the day-to-day — add / move / delay on that job's schedule */
 function crewOnJob(p){ if (typeof p !== 'object') p = projById(p); var m = me(); return !!p && !!(m.name || m.email) && isCrew(p, m.name, m.email); }
 function crewJobs(name, email){ return projects().filter(function(p){ return isCrew(p, name, email) && !/(complete|closed|lost|cancel|archiv|dead|void)/i.test(s(p.status)); }); }

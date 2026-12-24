@@ -37,7 +37,7 @@ function ask(id, then){
     + '<label style="display:block;font-weight:600">Phone<input data-lc="ph" type="tel" inputmode="tel" style="' + I + '"></label>'
     + '<label style="display:block;font-weight:600;margin-top:8px">or e-mail<input data-lc="em" type="email" style="' + I + '"></label>'
     + '<div data-lc="err" role="alert" style="color:#b91c1c;font-size:12.5px;min-height:16px;margin-top:6px"></div>'
-    + '<div style="display:flex;gap:8px;margin-top:6px"><button type="button" data-lc="ok" style="flex:1;min-height:44px;border:0;border-radius:10px;background:#241968;color:#fff;font:700 15px Inter,Arial,sans-serif;cursor:pointer">Save and convert</button>'
+    + '<div style="display:flex;gap:8px;margin-top:6px"><button type="button" data-lc="ok" style="flex:1;min-height:44px;border:0;border-radius:10px;background:#15803d;color:#fff;font:700 15px Inter,Arial,sans-serif;cursor:pointer">Save and go on</button>'
     + '<button type="button" data-lc="x" style="min-height:44px;padding:0 14px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;cursor:pointer">Cancel</button></div></div>';
   D.body.appendChild(o);
   try { o.querySelector('[data-lc="ph"]').focus(); } catch (e) {}

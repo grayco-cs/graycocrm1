@@ -1,7 +1,7 @@
 // netlify/functions/crm-errwatch-scheduled.js — patch CRMWATCH: the twice-a-day app watch e-mail (netlify.toml).
 // Owner 12/18: the testing PM's problems "shown to us and fixed automatically". At 8:40 AM and 8:20 PM Central, when the 🩺 App problems
-// digest (gc_kv 'gc_crm_errdigest', written by crm-errlog.js) has groups that are NEW or GREW since the last run, ONE e-mail goes to the
-// admin addresses with the scrubbed digest (the groups + what PMs used most). The team's chat watcher searches for the subject, which is
+// digest (gc_kv 'gc_crm_errdigest', written by crm-errlog.js) has groups that are NEW or GREW since the last run, ONE e-mail goes to
+// Owner 1 (patch WATCHONE) with the scrubbed digest (the groups + what PMs used most). The team's chat watcher searches for the subject, which is
 // exactly "[GrayCo app watch] N problems", and starts the fix. Nothing new → no e-mail. CRM_ERRWATCH_OFF=1 stops it.
 // The cron is in UTC and covers both CST and CDT (01:20/02:20 and 13:40/14:40 UTC); only the run at 8:40 AM or 8:20 PM Central acts.
 // The e-mail is the CRM's own staff mail (Resend, noreply@ — as the 🩺 CRM health e-mail, _lib/health13.js); it holds only the
@@ -24,19 +24,9 @@ const WATCH_TIMES = [8 * 60 + 40, 20 * 60 + 20], SLACK_MIN = 5;
 const D = {
   fetch: (u, o) => globalThis.fetch(u, o),
   now: () => Date.now(),
-  /* the admin addresses, by ROLE: active gc_staff admins (staff-role.js) + the owners (owners.js: OWNER_EMAILS / Owner 1 / Owner 2) +
-     ADMIN_EMAILS when it is set on Netlify — never a name typed in here */
-  admins: async () => {
-    const out = [];
-    try {
-      const r = await D.fetch(sbUrl() + '/rest/v1/gc_staff?select=email,role,active', { headers: svcHeaders() });
-      const AR = require('./_lib/staff-role.js');
-      if (r && r.ok) (await r.json() || []).forEach(x => { if (x && x.active !== false && AR.isAdminRole(x.role) && okEmail(x.email)) out.push(low(x.email)); });
-    } catch (e) {}
-    try { (await require('./_lib/owners.js').emails()).forEach(e => { if (okEmail(e)) out.push(low(e)); }); } catch (e) {}
-    s(process.env.ADMIN_EMAILS).split(',').map(low).filter(okEmail).forEach(e => out.push(e));
-    return Array.from(new Set(out));
-  }
+  /* patch WATCHONE (owner 12/23: "These things need to not go to [Owner 2]'s email, just [Owner 1]'s"): who hears = ⚙ Settings → 🔔 Who gets
+     alerts → "Portal / bid site errors" — Owner 1 by default, by role slot, never a name; "In the CRM only" → no e-mail */
+  to: async () => { const rt = await require('./_lib/route.js').routeNow('portal_problem', {}); return Array.from(new Set((rt && Array.isArray(rt.to) ? rt.to : []).map(low).filter(okEmail))); }
 };
 async function kvGet(key){
   const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?select=value&key=eq.' + encodeURIComponent(key), { headers: svcHeaders() });
@@ -61,12 +51,12 @@ async function run(opts){
   const now = D.now();
   if (!opts.force && !watchTime(now)) return { skipped: 'not a watch time (8:40 AM / 8:20 PM Central)' };
   const dig = obj(await kvGet(CW.DIG)), st = obj(await kvGet(CW.STATE));
-  const list = CW.delta(dig, st.seen);
+  const list = CW.delta(dig, st.seen).filter(g => !CW.signalOnly(g));   /* patch WATCHONE: a phone that lost its signal for a moment is not a problem */
   const out = { groups: (dig.groups || []).length, changed: list.length };
   if (!list.length) { st.lastRun = new Date(now).toISOString(); st.last = out; await kvPut(CW.STATE, st); return Object.assign(out, { mailed: false, why: 'nothing new' }); }
   const key = s(process.env.RESEND_API_KEY); if (!key) return Object.assign(out, { mailed: false, error: 'RESEND_API_KEY is not set' });
-  const to = (await D.admins()).filter(okEmail);
-  if (!to.length) return Object.assign(out, { mailed: false, error: 'no admin e-mail' });
+  const to = (await D.to()).filter(okEmail);
+  if (!to.length) return Object.assign(out, { mailed: false, error: 'nobody gets this alert' });
   const m = CW.mail(list, dig);
   const r = await D.fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: 'GrayCo CRM <noreply@grayco-cs.com>', to, subject: m.subject, html: m.html, text: m.text, headers: { 'X-GrayCo-CRM': 'crm-errwatch' } }) });

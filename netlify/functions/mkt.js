@@ -75,6 +75,7 @@ async function gcStaffAuth(event){
 //   POST { op:'review_reply', id, text } office or admin → approve a Google review reply (posted when the Business Profile is connected)
 //   POST { op:'insights' }               admin   → likes / reach / clicks for recent posts
 //   POST { op:'sendlog', id }                    → the send log of one campaign (sent / unsubscribed-skipped / failed)
+//   POST { op:'cal_view' | 'cal_drop' | 'cal_off' | 'cal_undo' | 'cal_edit' | 'cal_pics' }  admin, office, Marketing Manager → the post calendar (_lib/postcal.js, patch POSTCAL)
 // Signed-in GrayCo staff only. Nothing customer-facing is sent from here without an approval on THE approvals list.
 'use strict';
 const L = require('./_lib/mkt.js');
@@ -93,7 +94,8 @@ exports.handler = async function(event){
   let data = {}; try { data = await L.crmData(['users']); } catch (e) {}
   const role = L.roleOf(who, data), admin = role === 'admin';
   try {
-    if (who.marketing && ['status', 'audience', 'sendlog', 'review_reply'].indexOf(op) < 0) return reply(403, headers, { ok: false, error: 'Not part of the Marketing Manager profile.' });
+    if (who.marketing && ['status', 'audience', 'sendlog', 'review_reply', 'cal_view', 'cal_drop', 'cal_off', 'cal_undo', 'cal_edit', 'cal_pics'].indexOf(op) < 0) return reply(403, headers, { ok: false, error: 'Not part of the Marketing Manager profile.' });
+    if (/^(status|run|insights|review_reply|cal_view)$/.test(op)) { try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {} }   /* patch FBLINK: the keys linked in the CRM */
     if (op === 'status') {
       const st = require('./_lib/social.js').status();
       const doc = await L.readDoc(); const a = (doc.cfg && doc.cfg.main && doc.cfg.main.autopilot) || {};
@@ -112,6 +114,7 @@ exports.handler = async function(event){
       const rows = Object.keys(one).map(function(e){ return { email: (admin || role === 'office') && !who.marketing ? e : e.replace(/^(.).*(@.*)$/, '$1…$2'), st: one[e].st, at: one[e].at, err: one[e].err || '' }; });
       return reply(200, headers, { ok: true, rows: rows });
     }
+    if (/^cal_/.test(op)) { const a = await require('./_lib/postcal.js').op(op, body, who, role); return reply(a.status, headers, a.out); }   /* patch POSTCAL */
     if (op === 'review_reply') { const a = await L.approveReply(String(body.id || ''), body.text, Object.assign({}, who, { role: role })); return reply(a.status, headers, a.out); }
     if (!admin) return reply(403, headers, { ok: false, error: 'Only Owner 1 or Owner 2 can do that.' });
     if (op === 'run') return reply(200, headers, Object.assign({ ok: true }, await L.runDue({ budgetMs: 16000 })));

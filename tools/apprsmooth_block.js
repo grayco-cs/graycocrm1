@@ -60,13 +60,15 @@ function leadName(x){
 function titleOf(x, kindL, old){
   var t;
   if (LEADK.test(s(x.kind)) || /^(website lead|new lead)\b/i.test(s(x.jobName))) t = kindL.replace(/\bto a new lead\b/i, 'to new lead') + ' — ' + (leadName(x) || s(x.to));
-  else if (s(x.title)) t = s(x.title);
+  else if (s(x.title)) t = postOf(x) ? s(x.title).replace(/^\u{1F4E3}\s*/u, '') : s(x.title);
   else t = kindL + (s(x.jobName || x.jobId) ? ' — ' + s(x.jobName || x.jobId) : '');
   if (s(x.to)) t = t.split(' to ' + s(x.to)).join('');
   return t || old;
 }
+function postOf(x){ return /^(social_post|soc_week)$/.test(s(x && x.kind)); }   /* patch HOLCARD: a post for our pages, not an e-mail */
 function whereOf(x){
   var m = (x && x.meta) || {}, out = [];
+  if (postOf(x)) return '📣 ' + (s(x.to) || 'our pages');   /* patch HOLCARD */
   out.push(x.channel === 'sms' ? '💬 ' + (s(x.to) || 'text') : x.channel === 'portal' ? '📄 customer portal — no e-mail' : '✉️ ' + (s(x.to) || 'e-mail'));
   if (s(m.address)) out.push(s(m.address));
   else if (!LEADK.test(s(x.kind)) && s(x.jobName) && s(x.title)) out.push(s(x.jobName));
@@ -120,13 +122,14 @@ function compact(c){
   if (title) { var t0 = txt(title), ic = (/^(\S+)\s/.exec(t0) || [])[1] || '✉️'; title.classList.add('gc-as-title'); title.title = t0; title.textContent = ic + ' ' + titleOf(x, kindL, t0.replace(/^\S+\s/, '')); }
   if (sub) { sub.classList.add('gc-as-meta'); sub.textContent = whereOf(x); }
   /* what it says: 2 lines, "More" for the rest */
-  var body = plain(x.text || x.html || ''), sj = s(x.subject), prev = (sj ? '“' + sj + '”' : '') + (body ? (sj ? ' — ' : '') + body : '');
+  var body = plain(x.text || x.html || ''), sj = postOf(x) ? '' : s(x.subject), prev = (sj ? '“' + sj + '”' : '') + (body ? (sj ? ' — ' : '') + body : '');
   if (say) {
     var why = el('div', 'gc-as-why', txt(say)); c.insertBefore(why, say.nextSibling);
     say.classList.add('gc-as-prev'); if (prev) say.textContent = prev.slice(0, 600);
   } else if (prev) {
     say = el('div', 'gc-as-prev', prev.slice(0, 600)); c.insertBefore(say, acts || foot || null);
   }
+  if (say && postOf(x)) say.classList.add('gc-as-full');   /* patch HOLCARD: a post is read whole */
   /* the buttons */
   if (acts) {
     acts.classList.add('gc-as-acts');
@@ -325,7 +328,7 @@ var CSS = (function(){
     P + ' .gc-as-title{font-size:15px!important;line-height:1.3!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     P + ' .gc-as-meta{font-size:12px!important;color:#64748b!important;margin-top:1px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     P + ' .gc-as-prev{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:13px!important;line-height:18px!important;max-height:36px;margin-top:6px!important;padding:0 8px!important;border-top:5px solid #f1f5f9;border-bottom:5px solid #f1f5f9;color:#334155!important}' +
-    P + ' .gc-as-open .gc-as-prev{display:block!important;-webkit-line-clamp:unset;line-clamp:none;max-height:none}' +
+    P + ' .gc-as-open .gc-as-prev,' + P + ' .gc-as-prev.gc-as-full{display:block!important;-webkit-line-clamp:unset;line-clamp:none;max-height:none}' +
     P + ' .gc-as-why{font-size:12.5px;color:#0f172a;margin-top:6px}' +
     P + ' .gc-as-acts{display:flex!important;gap:6px!important;margin-top:8px!important;flex-wrap:nowrap!important}' +
     P + ' .gc-as-acts > button{flex:1 1 0!important;min-width:0!important;height:46px;min-height:46px!important;padding:0 6px!important;font-size:14px!important;line-height:1.15!important;border-radius:10px!important;white-space:normal}' +
