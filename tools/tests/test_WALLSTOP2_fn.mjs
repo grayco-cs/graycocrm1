@@ -18,7 +18,7 @@ ok(C.unproven(Q({ qty: 1000, alt: [{ method: 'printed on A1', qty: 1009 }] })) &
 ok(C.NOT_PROVEN === 'Not proven: measure before you use this' && C.OLD_SRC === 'old, not proven', 'the words');
 
 console.log('2. a clear set, straight from the computer');
-const good = await runAutoTakeoff({ lib, data: S.sheetSet({ thin: false }), meta: { jobId: 'J1' } }), g = good.record, all = r => Object.keys(r.trades).flatMap(k => r.trades[k].items.map(i => [k, i])), wait = all(g).filter(([, i]) => C.unproven(i));
+const good = await runAutoTakeoff({ lib, data: S.sheetSet({ thin: false }), meta: { matOnly: false /* the list of takeoffs saved before MATONLY; the new one: test_MATONLY_fn */, jobId: 'J1' } }), g = good.record, all = r => Object.keys(r.trades).flatMap(k => r.trades[k].items.map(i => [k, i])), wait = all(g).filter(([, i]) => C.unproven(i));
 ok(wait.length > 8 && wait.every(([k, i]) => i.qty > 0 && C.lineNote(g, k, i) === C.notProvenOf(i)), wait.length + ' amounts stay visible with the mark');
 ok(!it(g, 'drywall', /^Wall board/).some(i => !C.unproven(i)) && !g.trades.drywall.materials.length && !g.trades.framing.materials.length, 'no sheets, studs or screws are listed from them');
 ok(g.trades.drywall.gate === 2 && g.trades.drywall.flags.some(f => f.kind === 'notProven' && /not in the material list until a person/.test(f.text)), 'the list says why it is empty');

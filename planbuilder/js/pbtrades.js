@@ -124,11 +124,12 @@ export function installTrades(app) {
       if (e.target.closest('[data-okopens]')) { app.okOpens(r.opens.map(x => x.id)); paint(body); return; }
       if (e.target.closest('[data-okwalls]')) { app.okWalls(r.held.map(x => x.id), 'Walls checked against the sheet'); paint(body); return; }
       if (e.target.closest('[data-send]')) { if (app.hasJob && !app.hasJob.need('send the estimate')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); return; } send(body); }   /* patch PLANHASJOB */
+      const md = e.target.closest('[data-estmode]'); if (md) send(body, md.dataset.estmode);   /* patch ONEEST: a person changed the estimate: update it or keep it */
     };
     body.onchange = e => { const c = e.target.closest('[data-pick]'); if (c) { pick[c.dataset.pick] = c.checked; const k = r.trades.filter(t => pick[t.id]).length, b = body.querySelector('[data-send]'); b.disabled = !k; b.textContent = sendLabel(k); } };
   }
   const sendLabel = n => `📤 Send ${n} trade${n === 1 ? '' : 's'} to the Estimate Builder — one draft`;
-  async function send(body) {
+  async function send(body, mode) {
     const M = crmM(), p = P(), r = T.last, box = body.querySelector('[data-msg]'), btn = body.querySelector('[data-send]');
     const say = (h, cls) => { box.innerHTML = `<div class="pbe-st ${cls || ''}">${h}</div>`; };
     if (!M) { say('Sending works when PlanBuilder is opened from the CRM (📐 on the job).', 'warn'); return { ok: false }; }
@@ -143,7 +144,12 @@ export function installTrades(app) {
     btn.disabled = true; say('Sending…');
     const J = p.crmJob || {}; let lastId = '';
     (p.tradeSends || []).forEach(s => { if (s.estId) lastId = s.estId; });
-    let x; try { x = await M.draftAll({ estId: lastId, planId: p.id, planName: p.name || 'Plan', pid: J.pid || '', kind: J.kind || 'job', jobName: J.name || '', client: p.client || '', sections: list.map(t => ({ trade: t.id, tradeName: t.name, lines: ebTradeLines(t) })) }); } catch (e) { x = { ok: false, why: e && e.message }; }
+    let x; try { x = await M.draftAll({ mode: mode || '', estId: lastId, planId: p.id, planName: p.name || 'Plan', pid: J.pid || '', kind: J.kind || 'job', jobName: J.name || '', client: p.client || '', sections: list.map(t => ({ trade: t.id, tradeName: t.name, lines: ebTradeLines(t) })) }); } catch (e) { x = { ok: false, why: e && e.message }; }
+    if (x && x.ask) {   /* patch ONEEST: one estimate per plan; what a person changed in it is never overwritten without asking */
+      box.innerHTML = x.kept ? `<div class="pbe-st" data-kept>Kept: ${esc(x.name || 'your estimate')} is as it was. Nothing was sent.</div>`
+        : `<div class="pbe-st warn" data-ask><b>Update your estimate or keep it?</b> Somebody changed ${esc(x.name || 'the estimate of this plan')} since the last send. Update: the trades from this plan replace the plan's lines, lines typed by hand stay, the old lines go to the estimate's archive.</div><div class="pbe-acts"><button type="button" class="pbe-b go" data-estmode="update">Update it</button><button type="button" class="pbe-b" data-estmode="keep">Keep it</button></div>`;
+      btn.disabled = false; return { ok: false, ask: !x.kept, out: x };
+    }
     const good = !!(x && x.ok), secs = (x && x.sections) || [];
     if (good) p.tradeSends = (p.tradeSends || []).concat([{ at: new Date().toISOString(), estId: x.id, trades: secs.map(o => ({ trade: o.trade, lines: o.added })), by: (app.who && app.who()) || '' }]).slice(-20);
     app.commit(good ? 'Sent to the Estimate Builder: one draft, ' + secs.length + ' trade sections' : 'Send to the Estimate Builder did not finish');
