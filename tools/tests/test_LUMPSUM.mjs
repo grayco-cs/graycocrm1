@@ -73,6 +73,7 @@ async function page(){
     window._setInvoices = fn => { window._crm.invoices = fn(window._crm.invoices); };
     window._setExpenses = fn => { window._crm.expenses = fn(window._crm.expenses); };
     window.REG = [];
+    window._gcPayChanged = (was, now) => now;   /* the page has it from its own script (patch PAYJOIN); here only the two blocks are loaded */
     window._gcAddToRegister = row => { const i = window.REG.findIndex(x => x.srcInvId === row.srcInvId); if (i >= 0) window.REG[i] = Object.assign({}, window.REG[i], row); else window.REG.push(Object.assign({ _id: 'R' + window.REG.length }, row)); return Promise.resolve(); };
     window._gcRemoveFromRegister = id => { window.REG = window.REG.filter(x => x.srcInvId !== id); return Promise.resolve(); };
   }, [JSON.parse(JSON.stringify(INV0)), JSON.parse(JSON.stringify(EXP0)), P, USERS]);
