@@ -8,6 +8,8 @@
    refund  a customer paid more than was billed on a job → what is due back and why. "Keep as credit" stays until the amount grows.
    payinv  a customer payment no invoice has → its own invoice, already paid by that payment. One fixed id per payment, so doing it twice
            (two computers, the server and a person) is still one invoice.
+           plan() is the ONE decision, for every way a payment comes in: room under the contract → its own invoice; the contract is all
+           billed → on the last paid invoice; a little left → its own invoice for only that. What is over shows on the Refund due card.
    ========================================================================== */
 (function(root, make){ var C = make(typeof module !== 'undefined' && module.exports ? function(){ return require('./onesource-core.js'); } : function(){ return root.GCOneSrc; }); if (typeof module !== 'undefined' && module.exports) module.exports = C; else root.GCAcctAns = C; })(typeof window !== 'undefined' ? window : this, function(OS){
 'use strict';
@@ -53,18 +55,19 @@ var HOLD_SAY = 'Not shown to the customer until approved';
 
 /* ── refund due ── */
 function name(p){ return s(p && p.name) || 'the job'; }
-function refundOf(p, invs){
+function refundOf(p, invs, cos){
   var L = arr(invs).filter(function(r){ return I().ofJob(r, p) && I().isCustomer(r); }), billed = 0, got = 0, over = [];
   L.forEach(function(r){ var a = I().amount(r), g = I().got(r); billed += a; got += g; if (g - a > 0.005 && a > 0) over.push({ id: s(r.id), number: I().number(r), by: r2(g - a), got: r2(g) }); });
   var amount = r2(got - billed); if (!(amount > 0.005) || !(got > 0)) return null;
   var bits = over.map(function(x){ return 'invoice ' + x.number + ' was paid ' + usd(x.by) + ' too much'; });
+  var w = OS().contractWith(p, cos).waiting;
   return { pid: s(p.id), job: name(p), amount: amount, billed: r2(billed), paid: r2(got), over: over,
-    why: 'The customer paid ' + usd(got) + ' and ' + usd(billed) + ' was billed' + (bits.length ? ' — ' + bits.slice(0, 3).join(', ') : '') + '.' };
+    why: 'The customer paid ' + usd(got) + ' and ' + usd(billed) + ' was billed' + (bits.length ? ' — ' + bits.slice(0, 3).join(', ') : '') + '.' + (w > 0.005 ? ' A change order for ' + usd(w) + ' still waits for approval.' : '') };
 }
 function kept(p, amount){ var k = p && p.refundKeep; return !!(k && typeof k === 'object' && !k.undone && r2(amount) <= r2(k.amount) + 0.005); }
-function refundsDue(projects, invs){
+function refundsDue(projects, invs, cos){
   var by = {}; arr(invs).forEach(function(r){ var k = pidOf(r); (by[k] = by[k] || []).push(r); });
-  return arr(projects).map(function(p){ if (!s(p.id) || p.deleted === true || p.archived || p.importedHistory === true || p.historyOnly === true) return null; var o = refundOf(p, (by[s(p.id)] || []).concat(by[''] || [])); return o && !kept(p, o.amount) ? o : null; }).filter(Boolean);
+  return arr(projects).map(function(p){ if (!s(p.id) || p.deleted === true || p.archived || p.importedHistory === true || p.historyOnly === true) return null; var o = refundOf(p, (by[s(p.id)] || []).concat(by[''] || []), cos); return o && !kept(p, o.amount) ? o : null; }).filter(Boolean);
 }
 /* which invoices the money comes off: the overpaid ones first, then the ones with the most received */
 function splitRefund(p, invs, amount){
@@ -89,6 +92,38 @@ function make(x, p, o){
     date: day, due: day, dueDate: day, status: 'paid', paid: true, paidDate: day, lastPaidDate: day, amountPaid: amt, partialPaid: 0, openBalance: 0, payments: [row], paymentId: id, fromPayment: id,
     createdBy: 'CRM (a payment with no invoice)', created: dayOf(Date.parse(at)), createdAt: at, updatedAt: at, companyId: s(p.companyId) || undefined };
 }
+/* what is left to bill under the contract; null = never a refund here (no contract amount, an archived or old imported job) */
+function room(p, invs, cos){
+  if (!p || p.deleted === true || p.archived || p.importedHistory === true || p.historyOnly === true || p.noSend === true) return null;
+  var t = OS().contractWith(p, cos).total; if (!(t > 0)) return null;
+  return r2(t - arr(invs).filter(function(r){ return I().ofJob(r, p) && I().isCustomer(r); }).reduce(function(a, r){ return a + I().amount(r); }, 0));
+}
+/* the fields of an invoice with this payment on it (null = it has it already). A paid invoice whose earlier money was never listed gets a line
+   for it first, so the new payment counts as money on top */
+function addTo(v, row){
+  var rest = I().paid(v) ? r2(I().receipts(v).filter(function(x){ return !x.row; }).reduce(function(t, x){ return t + x.amount; }, 0)) : 0;
+  var had = rest > 0.004 ? { payments: [{ id: 'PRIOR-' + s(v.id), amount: rest, date: s(v.paidDate || v.lastPaidDate || v.date).slice(0, 10), method: 'earlier', note: 'Received before this list was kept' }].concat(arr(v.payments)) } : {};
+  return I().withPayment(Object.assign({}, v, had), row);
+}
+/* THE decision for a payment with no invoice of its own → { act, invoice, … }
+     have  an invoice has this payment already          make  its own paid invoice (as before)
+     part  its own invoice for only what was left, the whole payment on it   put  on = the invoice it goes on (invoice = as it will be)
+   o: { by, at, row: the payment line to keep, own: a person said it is for none of the open invoices } */
+function plan(x, p, invs, cos, o){
+  o = o || {}; var v = make(x, p, o); if (!v) return null; var amt = v.amt, id = v.fromPayment, row = o.row || v.payments[0]; v.payments = [row];
+  var mine = arr(invs).filter(function(r){ return I().ofJob(r, p) && !I().isSubBill(r); });
+  var hit = mine.filter(function(r){ return s(r.fromPayment) === id || s(r.id) === v.id || arr(r.payments).concat(arr(r.voidedPayments)).some(function(y){ return s(y.id) === id || s(y.paymentId) === id; }); })[0]; if (hit) return { act: 'have', invoice: hit };
+  var left = room(p, mine, cos); if (left == null || left >= amt - 0.005) return { act: 'make', invoice: v };
+  if (left > 0.005) { v.amt = left; return { act: 'part', invoice: v, over: r2(amt - left) }; }
+  var L = mine.filter(function(r){ return I().isCustomer(r) && !r.archived && I().amount(r) > 0; }), last = function(a, b){ var d = function(r){ return s(r.paidDate || r.lastPaidDate || r.date).slice(0, 10); }; return d(b).localeCompare(d(a)) || s(b.id).localeCompare(s(a.id)); };
+  var open = L.filter(function(r){ return I().balance(r) > 0.005; }).sort(last), t = (o.own ? null : open.filter(function(r){ return I().balance(r) <= amt + 0.005; })[0]) || L.filter(function(r){ return I().paid(r); }).sort(last)[0] || open[0], g = t && addTo(t, row);
+  return g ? { act: 'put', on: s(t.id), row: row, invoice: Object.assign({}, t, g, { updatedAt: v.updatedAt }) } : { act: 'make', invoice: v };
+}
+/* …in words, for the job history */
+function said(pl){
+  return pl.act === 'put' ? 'the contract is all billed, so it is on invoice ' + I().number(pl.invoice) : pl.act === 'part' ? 'only ' + usd(pl.invoice.amt) + ' was left under the contract, so its invoice is for that (paid); ' + usd(pl.over) + ' is over'
+    : 'there was no open invoice, so one was made for it (paid)';
+}
 /* the payments on a job that no customer invoice has, each with its fixed id: rows = the payments kept on the job + the CRM's payment list for it */
 function loose(p, invs, rows){
   var pid = s(p.id), n = {}, L = arr(rows).filter(function(x){ return x.deleted !== true && !x.void && payAmt(x) > 0; }).map(function(x){ if (s(x.id)) return x; var k = [s(x.date || x.at).slice(0, 10), payAmt(x), s(x.method), s(x.note || x.memo)].join('|'); n[k] = (n[k] || 0) + 1; return Object.assign({}, x, { id: payId(x, pid, n[k]) }); });
@@ -97,5 +132,5 @@ function loose(p, invs, rows){
   return I().jobReceipts(mine.filter(function(r){ return I().isCustomer(r); }), L.filter(function(x){ return !have[s(x.id)]; })).filter(function(x){ return !x.invId && x.amount > 0 && x.row; }).map(function(x){ return x.row; });
 }
 return { hold: { THROUGH: HOLD_THROUGH, on: holdOn, issued: issued, candidate: candidate, why: why, SAY: HOLD_SAY }, refund: { of: refundOf, due: refundsDue, kept: kept, split: splitRefund },
-  payinv: { id: invId, payId: payId, make: make, loose: loose, amount: payAmt }, day: dayOf, usd: usd };
+  payinv: { id: invId, payId: payId, make: make, room: room, plan: plan, addTo: addTo, said: said, loose: loose, amount: payAmt }, day: dayOf, usd: usd };
 });

@@ -7,6 +7,7 @@
       keeps it away until the amount grows. It leaves by itself when the job is no longer overpaid.
    D  a customer payment no invoice has → its own invoice, already paid by it (GCAcctAns.payinv, one fixed id per payment): an online payment,
       a payment recorded on a job with no open invoice, a payment put on a job from 📥 Needs a job.
+      When the contract is all billed it goes on the last paid invoice instead, so the extra shows as Refund due (payinv.plan decides).
    No repeating timer; nothing here reads the cloud. Console: _gcAcctAns.state()
    ========================================================================== */
 (function (W, D) {
@@ -56,11 +57,12 @@ function wrapChip(){
 }
 
 /* ── B. refund due ── */
+function cosL(){ return crm().changeOrders || crm().cos || null; }
 var DUE = { a: null, b: null, at: 0, list: [] }, GONE = {};
 function due(){
   if (!books()) return [];
   var a = crm().projects, b = crm().invoices;
-  if (DUE.a !== a || DUE.b !== b || Date.now() - DUE.at > 20000) { try { DUE = { a: a, b: b, at: Date.now(), list: R.refund.due(a, invs()) }; } catch (e) { warn(e); } }
+  if (DUE.a !== a || DUE.b !== b || DUE.c !== cosL() || Date.now() - DUE.at > 20000) { try { DUE = { a: a, b: b, c: cosL(), at: Date.now(), list: R.refund.due(a, invs(), cosL()) }; } catch (e) { warn(e); } }
   return DUE.list.filter(function(x){ return !(GONE[x.pid] >= x.amount - 0.005); });
 }
 function fresh(){ DUE.at = 0; DUE.a = null; }
@@ -101,7 +103,7 @@ function fld(o, k){ var e = o.querySelector('[data-aa-f="' + k + '"]'); return e
 function methods(){ return ['Check', 'ACH / Transfer', 'Credit card', 'Cash', 'Other'].map(function(m){ return '<option>' + m + '</option>'; }).join(''); }
 function sheet(x, how){
   if (!books()) return;
-  var p = proj(x.pid); x = p && R.refund.of(p, invs()) || x;
+  var p = proj(x.pid); x = p && R.refund.of(p, invs(), cosL()) || x;
   var top = '<div style="font-size:13px;color:#475569;margin-top:2px">' + esc(x.job) + '</div><div style="font-size:14px;margin-top:8px">' + esc(x.why) + ' <b>' + esc(R.usd(x.amount)) + '</b> is due back.</div>', o;
   if (how === 'keep') {
     o = box('💳 Keep as credit', top + '<label style="' + LAB + '">Reason</label><input data-aa-f="why" placeholder="e.g. The customer wants it on the next job" style="' + INP + '"><div style="font-size:12.5px;color:#64748b;margin-top:6px">The card stays away unless the amount grows.</div>'
@@ -155,15 +157,23 @@ function addInv(v){
   W._setInvoices(function(l){ l = Array.isArray(l) ? l : []; return l.some(function(r){ return r && s(r.id) === s(v.id); }) ? l : l.concat([v]); });
   try { if (Array.isArray(crm().invoices) && !crm().invoices.some(function(x){ return x && s(x.id) === s(v.id); })) crm().invoices = crm().invoices.concat([v]); } catch (e) {} fresh(); return true;
 }
-function putOn(inv, row){
-  var g = I.withPayment(inv, row); if (!g) return true; g.updatedAt = nowIso(); if (typeof W._setInvoices !== 'function') return false;
-  W._setInvoices(function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && s(x.id) === s(inv.id) ? Object.assign({}, x, I.withPayment(x, row) || {}, { updatedAt: g.updatedAt }) : x; }); }); fresh(); return true;
+function putOn(inv, row, more){
+  var g = R.payinv.addTo(inv, row); if (!g) return true; g.updatedAt = nowIso(); if (typeof W._setInvoices !== 'function') return false;
+  W._setInvoices(function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && s(x.id) === s(inv.id) ? Object.assign({}, x, R.payinv.addTo(x, row) || {}, { updatedAt: g.updatedAt }, more ? more(x) : {}) : x; }); }); fresh(); return true;
 }
-function settle(pay, pid, by){   /* → { inv, made } | { ask } | null */
+/* a payment with no invoice: decided in one place (acctans-core.js payinv.plan), saved here. online = the portal payment's id */
+function plan(pay, pid, o){ var p = proj(pid); return p ? R.payinv.plan(pay, p, invs(), cosL(), o) : null; }
+function book(pay, pid, o, online){
+  var pl = plan(pay, pid, o), ons = function(v){ return online ? { onlinePays: (Array.isArray(v.onlinePays) ? v.onlinePays : []).concat([online]) } : {}; }; if (!pl || pl.act === 'have') return pl;
+  if (pl.act === 'put') return putOn(invs().filter(function(v){ return s(v.id) === pl.on; })[0], pl.row, ons) ? pl : null;
+  return addInv(Object.assign(pl.invoice, ons(pl.invoice))) ? pl : null;
+}
+function full(pid){ var p = proj(pid), n = p ? R.payinv.room(p, invs(), cosL()) : null; return n != null && n <= 0.005; }
+function settle(pay, pid, by){   /* → { inv, made, how } | { ask } | null */
   var p = proj(pid), amt = R.payinv.amount(pay); if (!p || !(amt > 0)) return null;
   var f = fits(pid, amt); if (f === 'ask') return { ask: true };
   if (f) return putOn(f, { id: s(pay.id), paymentId: s(pay.id), type: 'Payment', amount: amt, date: s(pay.date).slice(0, 10) || R.day(), method: s(pay.method), note: s(pay.note || pay.memo), by: by, at: nowIso() }) ? { inv: f } : null;
-  var v = R.payinv.make(pay, p, { by: by }); return v && addInv(v) ? { inv: v, made: true } : null;
+  var pl = book(pay, pid, { by: by }); return pl ? { inv: pl.invoice, made: true, how: R.payinv.said(pl) } : null;
 }
 function numOf(v){ return s(v.invNum || v.num || v.number) || (v.fromPayment ? '' : s(v.id)); }
 /* an online payment (gc_portal_payments) that names no invoice, or one that is gone. → the ones finished here; one that fits an open invoice only gets its invId */
@@ -175,9 +185,9 @@ function online(list, done){
     if (invs().some(function(v){ return arr(v.payments).some(function(x){ return s(x.id) === 'PMT-' + s(e.id); }) || (Array.isArray(v.onlinePays) && v.onlinePays.map(String).indexOf(s(e.id)) >= 0); })) { done[e.id] = nowIso(); return; }
     var amt = r2(e.amount), f = fits(e.pid, amt); if (f === 'ask') f = openInvs(e.pid).filter(function(r){ return Math.abs(I.balance(r) - amt) < 0.005; }).sort(function(a, b){ return s(a.date).localeCompare(s(b.date)); })[0] || null;
     if (f) { e.invId = s(f.id); e.invNum = numOf(f); return; }
-    var v = R.payinv.make({ id: 'PMT-' + s(e.id), amount: amt, date: R.day(Date.parse(s(e.paidAt)) || Date.now()), method: e.method === 'ach' ? 'Bank / ACH (online)' : e.method === 'card' ? 'Card (online)' : s(e.method) || 'Online', note: 'Paid in the customer portal' }, proj(e.pid), { by: 'Customer portal (online payment)' });
-    if (!v) return; v.onlinePays = [s(e.id)]; if (!addInv(v)) return; e.invId = v.id; done[e.id] = nowIso(); out.push(e);
-    note(e.pid, '💳 Paid online in the customer portal: ' + R.usd(amt) + ' — there was no invoice for it, so one was made (paid).');
+    var pl = book({ id: 'PMT-' + s(e.id), amount: amt, date: R.day(Date.parse(s(e.paidAt)) || Date.now()), method: e.method === 'ach' ? 'Bank / ACH (online)' : e.method === 'card' ? 'Card (online)' : s(e.method) || 'Online', note: 'Paid in the customer portal' }, e.pid, { by: 'Customer portal (online payment)' }, s(e.id));
+    if (!pl) return; e.invId = s(pl.invoice.id); done[e.id] = nowIso(); out.push(e);
+    note(e.pid, '💳 Paid online in the customer portal: ' + R.usd(amt) + ' — ' + R.payinv.said(pl) + '.');
   });
   return out;
 }
@@ -190,19 +200,19 @@ function needs(){
 function place(it, pid){
   if (!pid || !proj(pid)) return ''; var x = settle(it.pay, pid, meUser().name); if (!x) return '';
   patchPP(it.id, Object.assign({ pid: s(pid), matchedBy: meUser().name, matchedAt: nowIso() }, x.inv ? { invId: s(x.inv.id) } : {})).catch(warn);
-  note(pid, '💵 Payment ' + R.usd(it.amt) + ' put on this job by ' + meUser().name + (x.made ? ' — a paid invoice was made for it' : x.inv ? ' — on invoice ' + numOf(x.inv) : ' — the office picks which invoice')); return 'ok';
+  note(pid, '💵 Payment ' + R.usd(it.amt) + ' put on this job by ' + meUser().name + (x.made ? ' — ' + x.how : x.inv ? ' — on invoice ' + numOf(x.inv) : ' — the office picks which invoice')); return 'ok';
 }
 function notOurs(id){ patchPP(id, { notOurs: true, notOursBy: meUser().name, notOursAt: nowIso() }).catch(warn); PP.list = PP.list.filter(function(x){ return s(x.id) !== s(id); }); }
 /* 💵 Record a payment on a job with nothing open: the payment and its paid invoice */
 function recordOn(pid){
   var p = proj(pid); if (!p) { box('💵 Record a customer payment', '<div style="font-size:14px;margin-top:8px">No customer invoice has money open. Open the job the payment is for and tap 💵 Record a payment there — the CRM makes the paid invoice for it.</div><div style="display:flex;margin-top:14px"><button type="button" data-aa="x" style="' + BTN + 'background:#15803d;color:#fff">OK</button></div>'); return; }
-  var o = box('💵 Record a customer payment', '<div style="font-size:13px;color:#475569;margin-top:2px">' + esc(p.name) + '</div><div style="font-size:13px;margin-top:6px">No invoice is open on this job. Saving makes one for this payment, already paid.</div><label style="' + LAB + '">Amount received</label><input data-aa-f="amt" type="number" inputmode="decimal" step="0.01" min="0" style="' + INP + '">'
+  var o = box('💵 Record a customer payment', '<div style="font-size:13px;color:#475569;margin-top:2px">' + esc(p.name) + '</div><div style="font-size:13px;margin-top:6px">No invoice is open on this job. ' + (full(pid) ? 'The contract is all billed, so the payment goes on the last paid invoice.' : 'Saving makes one for this payment, already paid.') + '</div><label style="' + LAB + '">Amount received</label><input data-aa-f="amt" type="number" inputmode="decimal" step="0.01" min="0" style="' + INP + '">'
     + '<label style="' + LAB + '">Date</label><input data-aa-f="date" type="date" value="' + esc(R.day()) + '" style="' + INP + '"><label style="' + LAB + '">Method</label><select data-aa-f="method" style="' + INP + '">' + methods() + '</select><label style="' + LAB + '">Check / ref #</label><input data-aa-f="ref" style="' + INP + '">'
     + '<div style="display:flex;gap:8px;margin-top:14px"><button type="button" data-aa="x" style="' + BTN + 'background:#e2e8f0;color:#0f172a">Cancel</button><button type="button" data-aa="rec" style="' + BTN + 'background:#15803d;color:#fff">Record payment</button></div>');
   var id = 'PAY-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
   o.querySelector('[data-aa="rec"]').onclick = function(){ var a = r2(fld(o, 'amt')), msg = o.querySelector('[data-aa="msg"]'); if (!(a > 0)) { msg.textContent = 'Type the amount received.'; return; } if (o.__busy) return; o.__busy = 1;
-    var ref = fld(o, 'ref'), v = R.payinv.make({ id: id, amount: a, date: fld(o, 'date'), method: fld(o, 'method'), checkNo: ref, note: ref ? 'Ref ' + ref : '' }, p, { by: meUser().name }); if (!v || !addInv(v)) { o.__busy = 0; msg.textContent = 'Not saved — try again.'; return; }
-    note(pid, '💵 Payment ' + R.usd(a) + (ref ? ' (' + fld(o, 'method') + ' #' + ref + ')' : '') + ' received — there was no open invoice, so one was made for it (paid).'); o.remove(); toast('💵 Payment recorded: ' + R.usd(a)); };
+    var ref = fld(o, 'ref'), pl = book({ id: id, amount: a, date: fld(o, 'date'), method: fld(o, 'method'), checkNo: ref, note: ref ? 'Ref ' + ref : '' }, pid, { by: meUser().name }); if (!pl) { o.__busy = 0; msg.textContent = 'Not saved — try again.'; return; }
+    note(pid, '💵 Payment ' + R.usd(a) + (ref ? ' (' + fld(o, 'method') + ' #' + ref + ')' : '') + ' received — ' + R.payinv.said(pl) + '.'); o.remove(); toast('💵 Payment recorded: ' + R.usd(a)); };
 }
 /* 🧾 Record a check → money received on a job: on the open invoice it fits, else its own paid invoice; when more than one invoice could be it, it is kept on
    the payment list and the office is asked which one. → what was done, in words ('' = not saved) */
@@ -210,15 +220,15 @@ function received(pid, o){
   var p = proj(pid), a = r2(o && o.amount), by = meUser().name; if (!p || !(a > 0)) return '';
   var pay = { id: s(o.id) || 'PAY-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), pid: s(pid), amount: a, date: R.day(), method: 'Check', note: s(o.ref), createdAt: nowIso(), recordedBy: by }, x = settle(pay, pid, by); if (!x) return '';
   if (x.ask) loadPP().then(function(L){ L = L.concat([pay]); PP.list = L; try { if (Array.isArray(crm().projectPayments)) crm().projectPayments = L; } catch (e) {} return Promise.resolve(W.idbSet ? W.idbSet('projectPayments', L) : null).then(function(){ if (W._supaUpsert) W._supaUpsert('projectPayments', L); }); }).catch(warn);
-  var how = x.made ? 'there was no open invoice, so one was made for it (paid)' : x.ask ? 'more than one invoice is open — ✅ Approvals asks which one' : 'on invoice ' + numOf(x.inv);
+  var how = x.made ? x.how : x.ask ? 'more than one invoice is open — ✅ Approvals asks which one' : 'on invoice ' + numOf(x.inv);
   note(pid, '💵 Payment ' + R.usd(a) + (s(o.ref) ? ' (' + s(o.ref).slice(0, 60) + ')' : '') + ' received — ' + how + '.'); return how;
 }
 /* an approved server change (create_invoice) for a payment: the invoice made here when the server did not send one, the payment's own row told */
 function serverMade(d){
-  var pay = d.payment || {}, v = d.invoice, pid = s(v ? v.pid : d.pid || pay.pid), p = proj(pid); if (!p) return null; if (!v) v = R.payinv.make(pay, p, { by: s(d.by) || 'CRM' }); if (!v) return { ok: false, note: 'no amount on the payment' };
-  if (carried(v.fromPayment) || invs().some(function(x){ return s(x.id) === s(v.id); })) { link(v, pay); return { ok: true, note: 'already there' }; }
-  if (!addInv(Object.assign({}, v, { updatedAt: nowIso() }))) return null; link(v, pay);
-  note(pid, '💵 Payment ' + R.usd(v.amt) + ' had no invoice — one was made for it (paid).'); return { ok: true, note: 'paid invoice made from a payment' };
+  var pay = d.payment || {}, v = d.invoice, pid = s(v ? v.pid : d.pid || pay.pid), p = proj(pid); if (!p || (s(d.on) && !invs().some(function(x){ return s(x.id) === s(d.on); }))) return null;   /* waits until they are on this computer */
+  var row = v ? arr(v.payments)[0] || {} : pay, pl = book(row, pid, { by: s(v ? row.by : d.by) || 'CRM', own: d.own === true }); if (!pl) return R.payinv.amount(row) > 0 ? null : { ok: false, note: 'no amount on the payment' };
+  link({ id: pl.invoice.id, pid: pid, fromPayment: s(v ? v.fromPayment : R.payinv.payId(pay, pid)) }, pay); if (pl.act === 'have') return { ok: true, note: 'already there' };
+  note(pid, '💵 Payment ' + R.usd(R.payinv.amount(row)) + ' had no invoice — ' + R.payinv.said(pl) + '.'); return { ok: true, note: 'payment recorded: ' + pl.act };
 }
 function link(v, pay){
   if (!pay.onJob) { patchPP(v.fromPayment, { invId: s(v.id), pid: s(v.pid) }).catch(warn); return; }
@@ -228,6 +238,6 @@ function link(v, pay){
 }
 later(loadPP, 3000); try { W.addEventListener('gc-sync-updated', function(){ PP.at = 0; fresh(); }); } catch (e) {}
 
-W._gcAcctAns = { held: heldInv, due: due, sheet: sheet, sent: sent, say: toast, keep: keep, online: online, needs: needs, place: place, notOurs: notOurs, recordOn: recordOn, received: received, serverMade: serverMade, fits: fits, state: function(){ return { due: due(), needs: needs().length, holdOn: R.hold.on(), seen: Array.isArray(W._gcInvSeen) ? W._gcInvSeen.length : null }; } };
+W._gcAcctAns = { held: heldInv, due: due, sheet: sheet, sent: sent, say: toast, keep: keep, online: online, needs: needs, place: place, notOurs: notOurs, recordOn: recordOn, received: received, serverMade: serverMade, fits: fits, plan: plan, full: full, state: function(){ return { due: due(), needs: needs().length, holdOn: R.hold.on(), seen: Array.isArray(W._gcInvSeen) ? W._gcInvSeen.length : null }; } };
 try { console.log('[GC] Accounting answers ready: refund due, payments become paid invoices, waiting invoices stay hidden from the customer (patch ACCTANS)'); } catch (e) {}
 })(window, document);
