@@ -176099,6 +176099,14 @@ function jobPhotosOf(c){ try { var P = window._gcPhotos; if (!P || typeof P.reco
 
 /* ── SLA timers: contact, on site, estimate (per program), adjuster follow-up ── */
 function slaCfg(c, st){ var base = eqCfg(st).sla, per = ((st && st.slaByProgram) || {})[s(c.program)] || {}; return Object.assign({}, base, per); }
+function mailTouch(c, only){   /* patch CLAIMSTEPS: the last e-mail with the insurance side on this claim; only 'in' = theirs */
+  try {
+    var cu = low((proj(c.projectId) || {}).email) || '-', own = low(c.email) || '-', P = function(e){ e = low(e); return !!e && e !== cu && e !== own; }, l = [];
+    inboxItems().forEach(function(x){ if (x.match && s(x.match.claimId) === s(c.id) && /^(applied|applying|matched)$/.test(s(x.status)) && P((x.from || {}).email) && !/customer|homeowner/i.test(s((x.sender || {}).kind))) l.push(s(x.at)); });
+    if (only !== 'in') outboxFor(c.id).forEach(function(o){ if (o.program === 'email' && o.status === 'sent' && P(o.to)) l.push(s(o.sentAt)); });
+    return l.filter(Boolean).sort().pop() || '';
+  } catch (e) { return ''; }
+}
 function slas(c, st, now){
   now = now || Date.now(); var S = slaCfg(c, st), start = Date.parse(c.createdAt) || now, out = [];
   function add(k, l, dueMs, doneAt){ var due = start + dueMs, done = !!doneAt, left = due - (done ? Date.parse(doneAt) : now); out.push({ k: k, l: l, due: new Date(due).toISOString(), done: done, onTime: done ? Date.parse(doneAt) <= due : null, leftMs: left, overdue: !done && left < 0, color: done ? 'ok' : left < 0 ? 'bad' : left < dueMs * 0.25 ? 'warn' : 'ok' }); }
@@ -176106,7 +176114,7 @@ function slas(c, st, now){
   add('onsite', 'On site (' + S.onsiteH + ' h)', S.onsiteH * 36e5, c.onsiteAt || phaseAt(c, 'Inspection'));
   add('estimate', 'Estimate written (' + S.estimateH + ' h)', S.estimateH * 36e5, phaseAt(c, 'Estimate written'));
   if (phaseIdx(c.phase) >= phaseIdx('Submitted to carrier') && c.phase !== 'Closed') {
-    var last = [phaseAt(c, 'Submitted to carrier')].concat(arr(c.notes).filter(function(n){ return n && !n.internal; }).map(function(n){ return n.at; })).concat(arr(c.followups).map(function(f){ return f.at; })).filter(Boolean).sort().pop();
+    var last = [phaseAt(c, 'Submitted to carrier')].concat(arr(c.notes).filter(function(n){ return n && !n.internal; }).map(function(n){ return n.at; })).concat(arr(c.followups).map(function(f){ return f.at; })).concat([mailTouch(c)]).filter(Boolean).sort().pop();
     var d = S.followupD * 864e5, due = (isFinite(Date.parse(last)) ? Date.parse(last) : start) /* INS3-sla */ + d, left = due - now;
     out.push({ k: 'followup', l: 'Follow up with the adjuster (every ' + S.followupD + ' days)', due: new Date(due).toISOString(), done: false, leftMs: left, overdue: left < 0, color: left < 0 ? 'bad' : left < d * 0.25 ? 'warn' : 'ok', recurring: true });
   }
@@ -178892,6 +178900,7 @@ if (!DEMO) {
 }
 
 window._gcClaims = {
+  mailTouch: mailTouch,   /* patch CLAIMSTEPS */
   open: openOverlay, close: closeOverlay, mount: function(el, o){ ensureCss(); return App(el, o || {}); },
   listAll: function(){ return claims().concat(autoClaims()); } /* patch CLAIMAUTO */, list: claims, get: claim, forProject: claimForProject, create: createClaim, move: movePhase, note: addNote, doc: addDoc, del: deleteClaim, update: mutate,
   addEstimate: addEstimate, importPdf: importPdf, importEsx: importEsx, outbox: outbox, retry: retry, runOutbox: runOutbox, settings: settings,
@@ -213545,7 +213554,7 @@ function timeline(c){
 /* ══ NEEDS ACTION TODAY ═════════════════════════════════════════════════════════════════════════════ */
 function cfg(){ var o = {}; try { o = (G().settings() || {}).ins4 || {}; } catch (e) {} return { nudgeDays: num(o.nudgeDays) || 5, waitHours: num(o.waitHours) || 48, suppDays: num(o.suppDays) || 7 }; }
 function lastAdjContact(c){
-  var x = c.ins4 || {}, l = [s(x.adjLast), phaseAt(c, 'Submitted to carrier')].concat(arr(c.followups).map(function(f){ return s(f && f.at); })).filter(Boolean).sort();
+  var x = c.ins4 || {}, l = [s(x.adjLast), G().mailTouch ? G().mailTouch(c) : '', phaseAt(c, 'Submitted to carrier')].concat(arr(c.followups).map(function(f){ return s(f && f.at); })).filter(Boolean).sort();
   return l.pop() || '';
 }
 function needs(c){
@@ -213554,7 +213563,7 @@ function needs(c){
   var title = claimTitle(c);
   function add(kind, prio, text, btn, act, v){ out.push({ claimId: c.id, title: title, kind: kind, prio: prio, text: text, btn: btn, act: act, v: v || c.id }); }
   /* the adjuster */
-  if (x.waitAdj && x.waitAdj.since && daysBetween(x.waitAdj.since) * 24 >= C.waitHours) add('adjwait', 'high', 'Adjuster has not answered in ' + Math.floor(daysBetween(x.waitAdj.since) * 24) + ' h', '✉️ Nudge draft', 'ins4draft', c.id + '|nudge');
+  if (x.waitAdj && x.waitAdj.since && !(G().mailTouch && G().mailTouch(c, 'in') > s(x.waitAdj.since)) && daysBetween(x.waitAdj.since) * 24 >= C.waitHours) add('adjwait', 'high', 'Adjuster has not answered in ' + Math.floor(daysBetween(x.waitAdj.since) * 24) + ' h', '✉️ Nudge draft', 'ins4draft', c.id + '|nudge');
   else if (/^(est|review|supp)$/.test(k)) {
     var lc = lastAdjContact(c), dd = lc ? daysBetween(lc) : daysInStage(c);
     if (dd != null && dd >= C.nudgeDays) add('followup', 'med', 'Follow up with the adjuster — last contact ' + Math.floor(dd) + ' day(s) ago', '✉️ Nudge draft', 'ins4draft', c.id + '|nudge');

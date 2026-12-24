@@ -26,6 +26,25 @@ once("""  var ap = apprRowsFor(c);
 once("""+ '<div class="gcbb-etimers">' + slaChips(c) + '</div>' + strip + tiles;""", """+ (cst ? '' : '<div class="gcbb-etimers">' + slaChips(c) + '</div>') + strip + tiles;""", 'the easy due chips')
 once("""    '<div class="ins4b-views" role="tablist">' + VIEWS.map(""", """    (W._gcClaimSteps ? W._gcClaimSteps.todayHtml(A) : '') + /* patch CLAIMSTEPS */
     '<div class="ins4b-views" role="tablist">' + VIEWS.map(""", 'the list')
+# an e-mail from the adjuster, or an answer of ours to him, is contact: the "every 7 days" clock starts again from it
+once("""function slas(c, st, now){
+""", """function mailTouch(c, only){   /* patch CLAIMSTEPS: the last e-mail with the insurance side on this claim; only 'in' = theirs */
+  try {
+    var cu = low((proj(c.projectId) || {}).email) || '-', own = low(c.email) || '-', P = function(e){ e = low(e); return !!e && e !== cu && e !== own; }, l = [];
+    inboxItems().forEach(function(x){ if (x.match && s(x.match.claimId) === s(c.id) && /^(applied|applying|matched)$/.test(s(x.status)) && P((x.from || {}).email) && !/customer|homeowner/i.test(s((x.sender || {}).kind))) l.push(s(x.at)); });
+    if (only !== 'in') outboxFor(c.id).forEach(function(o){ if (o.program === 'email' && o.status === 'sent' && P(o.to)) l.push(s(o.sentAt)); });
+    return l.filter(Boolean).sort().pop() || '';
+  } catch (e) { return ''; }
+}
+function slas(c, st, now){
+""", 'mailTouch')
+once(""".concat(arr(c.followups).map(function(f){ return f.at; })).filter(Boolean).sort().pop();""", """.concat(arr(c.followups).map(function(f){ return f.at; })).concat([mailTouch(c)]).filter(Boolean).sort().pop();""", 'the 7 day clock')
+once("""window._gcClaims = {
+  open: openOverlay,""", """window._gcClaims = {
+  mailTouch: mailTouch,   /* patch CLAIMSTEPS */
+  open: openOverlay,""", 'the way to it')
+once("""var x = c.ins4 || {}, l = [s(x.adjLast), phaseAt(c, 'Submitted to carrier')]""", """var x = c.ins4 || {}, l = [s(x.adjLast), G().mailTouch ? G().mailTouch(c) : '', phaseAt(c, 'Submitted to carrier')]""", 'last contact')
+once("""  if (x.waitAdj && x.waitAdj.since && daysBetween(x.waitAdj.since) * 24 >= C.waitHours) add(""", """  if (x.waitAdj && x.waitAdj.since && !(G().mailTouch && G().mailTouch(c, 'in') > s(x.waitAdj.since)) && daysBetween(x.waitAdj.since) * 24 >= C.waitHours) add(""", 'waiting for him')
 once("""<script src="claimbox-ui.js" defer></script>""", """<script src="claimbox-ui.js" defer></script><script src="claimsteps-core.js" defer></script><script src="claimsteps-ui.js" defer></script>""", 'the script tag')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t)
 print('CLAIMSTEPS patched (%d)' % n if n else 'CLAIMSTEPS already patched')
