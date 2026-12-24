@@ -600,7 +600,7 @@ async function run(opts){
       const chunks = P2.chunks.map(c => c.map(fixN));
       chunks[chunks.length - 1] = chunks[chunks.length - 1].concat(add);
       const rows = chunks.map((c, i) => ({ key: 'projects__chunk' + i, value: c }));
-      rows.push({ key: 'projects__manifest', value: Object.assign({}, P2.manifest, { total: chunks.reduce((n, c) => n + c.length, 0), at: nowIso }) });
+      rows.push({ key: 'projects__manifest', value: Object.assign({}, require('./_lib/kvpieces.js').refit(P2.manifest, P2.chunks, chunks), { total: chunks.reduce((n, c) => n + c.length, 0), at: nowIso }) });
       if (!opts.dry) await kvWrite(rows, epoch);
     } else if (!opts.dry) await kvWrite([{ key: 'projects', value: P2.list.map(fixN).concat(add) }], epoch);
     R.written = add.length; if (nodup.merged.length) R.dupMerged = nodup.merged;

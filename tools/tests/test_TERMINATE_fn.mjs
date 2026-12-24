@@ -12,6 +12,7 @@
 //      names what could not be done
 //   G. missed-call.js: the text goes through the hook; a retried Twilio message is handled once
 import path from 'path';
+import fs from 'fs';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
@@ -72,6 +73,10 @@ global.fetch = async function(url, opts){
 };
 const kvSet = (key, value, tb) => { const t = T[tb || 'gc_kv']; const ex = t.find(x => x.key === key); const row = { key, value: JSON.parse(JSON.stringify(value)), updated_at: stamp() }; if (ex) Object.assign(ex, row); else t.push(row); };
 const kv = (key, tb) => { const r = T[tb || 'gc_kv'].find(x => x.key === key); if (!r) return null; return typeof r.value === 'string' ? JSON.parse(r.value) : r.value; };
+/* the page's own rule for a list in pieces (fingerprints and count from index.html): null = not whole, the page shows its old copy until somebody saves */
+const PAGE = fs.readFileSync(BUILD + '/index.html', 'utf8').split('\n'), SIG = (() => { const i = PAGE.findIndex(l => l.startsWith('window._gcChunkSig = function')), up = rx => { for (let k = i; k > i - 400; k--) if (rx.test(PAGE[k])) return PAGE[k]; throw new Error('page rule not found ' + rx); };
+  return new Function('const s = v => v == null ? "" : String(v), cv = v => JSON.stringify(v === undefined ? null : v), window = {};' + up(/^function h32\(/) + up(/^function stampOf\(/) + PAGE[i] + 'return window._gcChunkSig;')(); })();
+const pageReads = key => { const m = kv(key + '__manifest'); let out = []; for (let i = 0; i < m.count; i++) { const c = kv(key + '__chunk' + i); if (!Array.isArray(c) || (Array.isArray(m.sig) && m.sig[i] !== SIG(c))) return null; out = out.concat(c); } return typeof m.total === 'number' && m.total !== out.length ? null : out; };
 const recOf = (key, id) => { const out = []; ['', '__chunk0', '__chunk1'].forEach(sfx => { const l = kv(key + sfx); if (Array.isArray(l)) l.forEach(x => out.push(x)); }); return out.find(x => x && x.id === id); };
 
 const USERS = () => [
@@ -99,13 +104,13 @@ function world(){
   AUTHU.length = 0; T.gc_staff.forEach((r, i) => AUTHU.push({ id: 'auth-' + i, email: r.email })); for (const k in BANS) delete BANS[k]; RPC.length = 0; SMS.length = 0; TEXTS.length = 0;
   kvSet('users', USERS());
   /* the job list kept in pieces, as the CRM does with a big list */
-  kvSet('projects__manifest', { chunked: true, count: 2 });
   kvSet('projects__chunk0', [
     { id: 'P1', name: 'Sample Reroof', autoPO: 'S101', pm: 'Pat Builder', pmEmail: 'pm@grayco-cs.com', status: 'Active', updatedAt: '2026-12-01T00:00:00Z' },
     { id: 'P2', name: 'Old Job', autoPO: 'S102', pm: 'Pat Builder', status: 'Completed', updatedAt: '2026-10-01T00:00:00Z' }]);
   kvSet('projects__chunk1', [
     { id: 'P3', name: 'Sample Siding', autoPO: 'S103', pm: 'Demo Pmtwo', superintendent: 'Pat Builder', apm: 'Pat Builder, Office Desk', status: 'Signed' },
     { id: 'P4', name: 'Other Job', pm: 'Demo Pmtwo', status: 'Active' }]);
+  kvSet('projects__manifest', { chunked: true, count: 2, total: 4, at: '2026-12-01T00:00:00Z', gen: 'g1', sig: ['projects__chunk0', 'projects__chunk1'].map(k => SIG(kv(k))) });   /* as the page writes it: with fingerprints */
   kvSet('leads', JSON.stringify([{ id: 'L1', name: 'Lead One', pm: 'Pat Builder', stage: 'contacted' }, { id: 'L2', name: 'Lead Two', pm: 'Pat Builder', stage: 'won' }]));
   kvSet('estimates', JSON.stringify([{ id: 'E1', name: 'Roof est', estimator: 'Pat Builder', estimatorEmail: 'pm@grayco-cs.com', status: 'draft' }, { id: 'E2', name: 'Sent est', estimator: 'Pat Builder', status: 'sent' }]));
   kvSet('schedule', [{ id: 'S1', title: 'Tear-off', date: '2026-12-10', assignee: 'Pat Builder' }, { id: 'S2', title: 'Old', date: '2026-11-01', assignee: 'Pat Builder' }]);
@@ -209,6 +214,8 @@ let CODE = '';
 }
 
 /* ── D ── */
+ok(!!pageReads('projects') && pageReads('projects').length === 4, 'the job list in pieces is whole for the CRM page after TERMINATE', kv('projects__manifest'));
+
 section('D. exec-admin: To assign');
 {
   const H = require(FN + '/exec-admin.js').handler;
@@ -271,6 +278,8 @@ section('E. UNDO');
 }
 
 /* ── F ── */
+ok(!!pageReads('projects') && pageReads('projects').length === 4, 'the job list in pieces is whole for the CRM page after a new PM and UNDO', kv('projects__manifest'));
+
 section('F. before docs/executive-role.sql');
 {
   READY = false; NOW = Date.parse('2026-12-08T15:00:00Z'); world(); forget();
