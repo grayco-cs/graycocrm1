@@ -52,14 +52,9 @@ function learn(R){ if (!R.verified || known(R)) return Promise.resolve(); var o 
 
 /* ══ 2. WHOSE CLAIM IS IT ════════════════════════════════════════════════════════════════════════ */
 function cn(v){ return low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }
-var DIR = { north: 'n', south: 's', east: 'e', west: 'w' };
-/* "120 N. Demo Street, Memphis TN 38104" → { no: '120', st: 'demo', zip: '38104' } */
-function addr(a){ var t = low(a).replace(/[.,#]/g, ' ').replace(/\s+/g, ' ').trim(), m = /^(\d+[a-z]?)\s+(.*)$/.exec(t); if (!m) return null; var w = m[2].split(' ').filter(function(x){ return !DIR[x] && !/^[nsew]$/.test(x); }), z = /\b(\d{5})(?:-\d{4})?\b/.exec(m[2]); return { no: m[1], st: w[0] || '', zip: z ? z[1] : '' }; }
-function sameAddr(a, b){ a = addr(a); b = addr(b); return !!(a && b && a.st && a.no === b.no && a.st === b.st && (!a.zip || !b.zip || a.zip === b.zip)); }
-var CO = /\b(llc|inc|corp|company|church|apartments?|properties|hoa|association|school|management|trust)\b/;
-function names(n){ return low(n).replace(/\b(mr|mrs|ms|dr|and|jr|sr|the|estate of)\b/g, ' ').replace(/[^a-z ]/g, ' ').split(/\s+/).filter(function(x){ return x.length > 1; }); }
+function sameAddr(a, b){ return W.GCXactRead.sameAddr(a, b); }   /* xactread-core.js: one rule for the page and the server */
 /* "Person, Test" = "Test Person" = "Test & Ann Person" */
-function sameName(a, b){ var x = names(a), y = names(b); if (!x.length || !y.length) return false; if (CO.test(low(a)) || CO.test(low(b))) return x.join('') === y.join(''); var hit = x.filter(function(w){ return y.indexOf(w) >= 0; }).length; return hit >= Math.min(2, x.length, y.length) && hit >= 1 && (x.length > 1 && y.length > 1 ? hit >= 2 : hit === 1); }
+function sameName(a, b){ return W.GCXactRead.sameName(a, b); }
 /* → { claim, by } when sure · { ask: [ { claim, why } ] } when it might be · { job } / { lead } a job or lead of ours without a claim · {} new */
 function find(h){
   h = h || {}; var list = arr(G().listAll()), no = cn(h.claimNumber), maybe = [], other = [];

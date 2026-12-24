@@ -769,5 +769,22 @@ function filesDue(o){
 /* the same estimate again, whatever the file is called and however it came: every line, quantity and amount */
 function sameEst(a, b){ var x = a && a.lines, y = b && b.lines, n = function(v){ return Math.round((+v || 0) * 100); }; if (!x || !y || !x.length || x.length !== y.length || n((a.totals || {}).rcv) !== n((b.totals || {}).rcv)) return false; return x.every(function(l, i){ return low(l.desc) === low(y[i].desc) && n(l.qty) === n(y[i].qty) && n(l.rcv) === n(y[i].rcv); }); }
 
-return { filesDue: filesDue, refHash: refHash, sameEst: sameEst, VERSION: VERSION, read: read, sketch: sketch, sketchOf: sketchOf, unpack: unpack, SK_EXT: SK_EXT, LOCKED_SK: LOCKED_SK, toEstimate: toEstimate, sideFrom: sideFrom, layKey: layKey, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
+/* ══ whose paper is it: the same address, the same name (the page and the server use these) ══ */
+var DIR = { north: 'n', south: 's', east: 'e', west: 'w' };
+/* "120 N. Demo Street, Memphis TN 38104" → { no: '120', st: 'demo', zip: '38104' } */
+function addr(a){ var t = low(a).replace(/[.,#]/g, ' ').replace(/\s+/g, ' ').trim(), m = /^(\d+[a-z]?)\s+(.*)$/.exec(t); if (!m) return null; var w = m[2].split(' ').filter(function(x){ return !DIR[x] && !/^[nsew]$/.test(x); }), z = /\b(\d{5})(?:-\d{4})?\b/.exec(m[2]); return { no: m[1], st: w[0] || '', zip: z ? z[1] : '' }; }
+function sameAddr(a, b){ a = addr(a); b = addr(b); return !!(a && b && a.st && a.no === b.no && a.st === b.st && (!a.zip || !b.zip || a.zip === b.zip)); }
+var CO = /\b(llc|inc|corp|company|church|apartments?|properties|hoa|association|school|management|trust)\b/;
+function names(n){ return low(n).replace(/\b(mr|mrs|ms|dr|and|jr|sr|the|estate of)\b/g, ' ').replace(/[^a-z ]/g, ' ').split(/\s+/).filter(function(x){ return x.length > 1; }); }
+function sameName(a, b){ var x = names(a), y = names(b); if (!x.length || !y.length) return false; if (CO.test(low(a)) || CO.test(low(b))) return x.join('') === y.join(''); var hit = x.filter(function(w){ return y.indexOf(w) >= 0; }).length; return hit >= Math.min(2, x.length, y.length) && hit >= 1 && (x.length > 1 && y.length > 1 ? hit >= 2 : hit === 1); }
+/* patch CLAIMWAY (12/24): an estimate (H = what it prints) for a claim that has no claim number to compare it with: does it speak of somebody else? Both the insured and the
+   address differ; or, with an address on one side only, not one word of the name fits. → '' = no, else the line for the person who looks */
+function stranger(H, c, job){
+  H = H || {}; c = c || {}; job = job || {}; var n = function(v){ return low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }, a = n(H.claimNumber), b = n(c.claimNumber); if (a && b) return '';
+  var ours = s(c.insured) || s(job.client), addr1 = s(c.address) || s(job.address), x = names(H.insured), y = names(ours); if (!x.length || !y.length || sameAddr(H.lossAddress, addr1) || sameName(H.insured, ours)) return '';
+  if (!(addr(H.lossAddress) && addr(addr1)) && x.some(function(w){ return y.indexOf(w) >= 0; })) return '';
+  return 'It is for ' + s(H.insured) + (s(H.lossAddress) ? ', ' + s(H.lossAddress) : '') + '. This claim is for ' + ours + '. Is it the right one?';
+}
+
+return { stranger: stranger, sameAddr: sameAddr, sameName: sameName, filesDue: filesDue, refHash: refHash, sameEst: sameEst, VERSION: VERSION, read: read, sketch: sketch, sketchOf: sketchOf, unpack: unpack, SK_EXT: SK_EXT, LOCKED_SK: LOCKED_SK, toEstimate: toEstimate, sideFrom: sideFrom, layKey: layKey, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
 });

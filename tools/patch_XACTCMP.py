@@ -43,7 +43,8 @@ once("""return (marks[x.key] || {}).mark === 'request' && num(x.delta) > 0.004; 
 once("""  if (arr(c.estimates).some(function(e){ return e.id === estId; })) return Promise.resolve();
   var meta = {""", """  if (arr(c.estimates).some(function(e){ return e.id === estId; })) return settleInbound(claimId, estId);
   var meta = {""", 'importInbound')
-once("""/* patch XACTIN: read here; clear → the next version""", """/* patch XACTCMP: the server filed and compared it already (_lib/claimest.js): the page does its own part once — empty fields, the step, our own version to approve */
+if 'function settleInbound(' not in t:   # patch XACTSKETCH changed a word in it since: once is enough
+  once("""/* patch XACTIN: read here; clear → the next version""", """/* patch XACTCMP: the server filed and compared it already (_lib/claimest.js): the page does its own part once — empty fields, the step, our own version to approve */
 function settleInbound(claimId, estId){
   var e = arr((claim(claimId) || {}).estimates).find(function(x){ return x.id === estId; }); if (!e || !e.server || e.settled || e.deleted) return Promise.resolve();
   return mutate(claimId, function(c){ var x = arr(c.estimates).find(function(y){ return y.id === estId; }); x.settled = nowIso(); x.updatedAt = nowIso(); autoFillFrom(c, x); if (!c.inboxReview && sideOf(x) === 'carrier') { var r = arr(c.compares).find(function(y){ return y && y.carrierId === estId; }); if (!c.inboxReviewSeen || c.inboxReviewSeen.estId !== estId) c.inboxReview = { estId: estId, graycoId: r ? r.graycoId : '', at: nowIso(), text: 'The adjuster’s estimate came by e-mail.' + (r ? '' : ' Add our estimate to compare them.') }; } }).then(function(c){
