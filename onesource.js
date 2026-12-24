@@ -215,7 +215,7 @@ function wsSave(id, make, say){
 }
 /* sentHow and shownAt: the CRM makes no card and no "invoice is ready" message for it */
 function itWasSent(id, sd, du){ wsSave(id, function(r, who, now){ var n = Object.assign({}, r, { status: 'sent', sentDate: sd, due: du, dueDate: du, dueTyped: true, sentHow: 'sent before', shownBy: who, shownAt: now, wasSent: { by: who, at: now }, updatedAt: now }); delete n.draftOk; delete n.draftBy; delete n.draftAt; return n; }, 'It is marked sent again. No message went out.'); }
-function itsDraft(id){ wsSave(id, function(r, who, now){ return Object.assign({}, r, { draftOk: { by: who, at: now }, updatedAt: now }); }, 'It stays a draft.'); }
+function itsDraft(id){ wsSave(id, function(r, who, now){ var n = Object.assign({}, r, { draftOk: { by: who, at: now }, updatedAt: now }); if (n.wasSent) { delete n.wasSent; delete n.shownAt; delete n.shownBy; delete n.sentHow; } return n; }, 'It stays a draft.'); }
 function showCO(id){
   var setI = W._setInvoices, AH = W.GCAcctAns && W.GCAcctAns.hold; if (typeof setI !== 'function' || !AH || !AH.showCO) return toast('Reload the page and try again.');
   var now = new Date().toISOString(); setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && low(r.status) === 'pending' ? AH.showCO(r, (s(me().name) || 'CRM') + ' (Data check)', now) : r; }); });
