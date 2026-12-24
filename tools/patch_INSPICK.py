@@ -15,5 +15,10 @@ old = 'return (isPm(u) || isApm(u) || isAdminUser(u)) && !(W._gcPickRoles'
 new = 'return (isPm(u) || isApm(u) || isAdminUser(u) || !!(W._gcPickRoles && W._gcPickRoles.canPm(u))) && !(W._gcPickRoles'
 if new not in t:
     assert t.count(old) == 1; t = t.replace(old, new)
+# "Asst. Project Manager" (any spelling) is an Assistant PM, not a full PM: the same line as netlify/functions/_lib/positions-core.js
+new = [l for l in open(os.path.join(ROOT, 'netlify', 'functions', '_lib', 'positions-core.js'), encoding='utf-8').read().split('\n') if 'patch INSPICK' in l]
+assert len(new) == 1; old = "  if (/project\\s*manager/.test(r)) return 'pm';\n"
+if new[0] + '\n' not in t:
+    assert t.count(old) == 1, t.count(old); t = t.replace(old, new[0] + '\n')
 if t == t0: print('INSPICK: already patched'); sys.exit(0)
 open(p, 'w', encoding='utf-8').write(t); print('INSPICK: patched')

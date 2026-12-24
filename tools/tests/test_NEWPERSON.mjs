@@ -92,6 +92,8 @@ if (!ONLY || ONLY.test('twice')) {
   ok('TWICE on both already: nothing changes and it says so', l.length === 1 && l[0].role === 'Project Manager' && /already on the team and can sign in/.test(await answer()), { l, a: (await answer()).slice(0, 300) });
   ok('TWICE the cloud has each of them once', await wait(() => ['Dana Typed', 'Robin Twice', 'Sky Signed'].every(k => recs(u => u.name === k).length === 1)), recs(u => /Dana|Robin|Sky/.test(u.name)).map(u => [u.id, u.name, u.email]));
 }
+{ const l = await A.ev(() => (window._pmList(window._crm.users) || []).map(u => u.name)), want = NEW.filter(p => /^(pm|apm|ins)$/.test(p.k)).map(p => p.name), not = NEW.filter(p => /^(super|office)$/.test(p.k)).map(p => p.name);
+  ok('PICK the new PM, Assistant PM and Insurance PM can be picked as the PM of a job; the superintendent and the office cannot', want.every(x => l.includes(x)) && !not.some(x => l.includes(x)), l); }
 ok('ADMIN no page error, no pop-up', !A.errs.filter(e => !NOISE.test(e)).length && !A.dialogs.length, [A.errs, A.dialogs]);
 await A.close();
 
