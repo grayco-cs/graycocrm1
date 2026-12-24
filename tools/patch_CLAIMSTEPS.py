@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""patch CLAIMSTEPS (owner 12/24: everything in insurance has steps and is automatic): a claim shows its steps with one next button, at most six tabs and "More"
+(claimsteps-core.js, claimsteps-ui.js); the Insurance page starts with "Do these today". The ten status buttons are folded under the steps. Needs patch CLAIMBOX. Idempotent."""
+import os, sys
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); P = os.path.join(R, 'index.html'); n = 0
+t = open(P, encoding='utf-8', newline='').read()
+if 'patch CLAIMBOX' not in t: sys.exit('CLAIMSTEPS: run tools/patch_CLAIMBOX.py first')
+def once(a, b, what):
+    global t, n
+    if b in t: return
+    if t.count(a) != 1: sys.exit('CLAIMSTEPS: %s found %d times' % (what, t.count(a)))
+    t = t.replace(a, b); n += 1
+once("""docs: docsTab, checklist: checklistTab, sync: syncTab }[A.S.tab] || overviewTab);
+""", """docs: docsTab, checklist: checklistTab, sync: syncTab }[A.S.tab] || overviewTab);
+    var page = body(c, m, p), cst = window._gcClaimSteps ? window._gcClaimSteps.wrap(A, c, tabs, page, steps) : '';   /* patch CLAIMSTEPS */
+""", 'claimView')
+once("""        slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">""", """        (cst ? '' : slaChips(c)) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">""", 'the due chips')
+once("""      steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(""", """      (cst || steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(""", 'the tabs')
+once("""+ t[1] + '</button>'; }).join('') + '</div>' +
+      body(c, m, p) + '</div>';""", """+ t[1] + '</button>'; }).join('') + '</div>' +
+      page) + '</div>';""", 'the body')
+once("""  var ap = apprRowsFor(c);
+  return next + auto""", """  var ap = apprRowsFor(c);
+  { var cst = window._gcClaimSteps ? window._gcClaimSteps.easy(A, c) : null; if (cst) { next = cst.next; strip = cst.strip; } }   /* patch CLAIMSTEPS: the same next step here */
+  return next + auto""", 'the easy screen')
+once("""+ '<div class="gcbb-etimers">' + slaChips(c) + '</div>' + strip + tiles;""", """+ (cst ? '' : '<div class="gcbb-etimers">' + slaChips(c) + '</div>') + strip + tiles;""", 'the easy due chips')
+once("""    '<div class="ins4b-views" role="tablist">' + VIEWS.map(""", """    (W._gcClaimSteps ? W._gcClaimSteps.todayHtml(A) : '') + /* patch CLAIMSTEPS */
+    '<div class="ins4b-views" role="tablist">' + VIEWS.map(""", 'the list')
+once("""<script src="claimbox-ui.js" defer></script>""", """<script src="claimbox-ui.js" defer></script><script src="claimsteps-core.js" defer></script><script src="claimsteps-ui.js" defer></script>""", 'the script tag')
+if n: open(P, 'w', encoding='utf-8', newline='').write(t)
+print('CLAIMSTEPS patched (%d)' % n if n else 'CLAIMSTEPS already patched')

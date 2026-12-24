@@ -177764,12 +177764,13 @@ function App(root, opts){
     var i = phaseIdx(c.phase);
     var steps = '<div class="gcbb-steps" role="list" aria-label="Claim phase">' + PHASES.map(function(ph, k){ return '<button role="listitem" class="gcbb-step' + (k < i ? ' done' : k === i ? ' on' : '') + '" data-a="step" data-v="' + esc(ph) + '"' + (k === i ? ' aria-current="step"' : '') + '>' + (k + 1) + '. ' + esc(ph) + '</button>'; }).join('') + '</div>';
     var body = P2TABS[A.S.tab] ? function(c){ return P2TABS[A.S.tab](A, c); } : ({ overview: overviewTab, estimate: estimateTab, notes: notesTab, docs: docsTab, checklist: checklistTab, sync: syncTab }[A.S.tab] || overviewTab);
+    var page = body(c, m, p), cst = window._gcClaimSteps ? window._gcClaimSteps.wrap(A, c, tabs, page, steps) : '';   /* patch CLAIMSTEPS */
     return head(claimTitle(c), [c.claimNumber ? 'Claim #' + c.claimNumber : '', c.address || p.address].filter(Boolean).join(' · '), A.opts.projectId ? null : 'board') +
       '<div class="gcbb-main">' + errBox() +
       '<div class="gcbb-bar">' + phaseTag(c.phase) + '<span class="gcbb-tag mut">' + esc(SCOPES[c.scope] || 'Reconstruction') + '</span>' + (c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') +
-        slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">Easy view</button>' + cmpButton(c, 'hdr') + (c.projectId && !A.opts.projectId ? '<button class="gcbb-btn sm" data-a="project">Open project ›</button>' : '') + '</div>' +
-      steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(function(t){ return '<button role="tab" class="gcbb-tab' + (A.S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-v="' + t[0] + '" aria-selected="' + (A.S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-      body(c, m, p) + '</div>';
+        (cst ? '' : slaChips(c)) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">Easy view</button>' + cmpButton(c, 'hdr') + (c.projectId && !A.opts.projectId ? '<button class="gcbb-btn sm" data-a="project">Open project ›</button>' : '') + '</div>' +
+      (cst || steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(function(t){ return '<button role="tab" class="gcbb-tab' + (A.S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-v="' + t[0] + '" aria-selected="' + (A.S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+      page) + '</div>';
   }
   function syncTag(c){ var b = outboxBadge(outboxFor(c.id)); return b.failed ? '✕' + b.failed : (b.queued + b.sending ? '⟳' : ''); }
   function overviewTab(c, m, p){
@@ -178190,7 +178191,8 @@ function easyHome(A, c){
     (window._gcVoice && typeof window._gcVoice.open === 'function' ? '<button class="gcbb-tile" data-a="speak"><span class="ic">🎤</span><b>Speak update</b><span>talk to update the job</span></button>' : '') +
     '</div>';
   var ap = apprRowsFor(c);
-  return next + auto + suggPanel(c) + (ap.length ? '<div class="gcbb-panel"><h3>📋 Waiting for approval (' + ap.length + ')</h3>' + ap.map(function(g){ return apprRow(g, false); }).join('') + '</div>' : '') + '<div class="gcbb-etimers">' + slaChips(c) + '</div>' + strip + tiles;
+  { var cst = window._gcClaimSteps ? window._gcClaimSteps.easy(A, c) : null; if (cst) { next = cst.next; strip = cst.strip; } }   /* patch CLAIMSTEPS: the same next step here */
+  return next + auto + suggPanel(c) + (ap.length ? '<div class="gcbb-panel"><h3>📋 Waiting for approval (' + ap.length + ')</h3>' + ap.map(function(g){ return apprRow(g, false); }).join('') + '</div>' : '') + (cst ? '' : '<div class="gcbb-etimers">' + slaChips(c) + '</div>') + strip + tiles;
 }
 
 /* ── panels (easy mode; most also show as tabs in the full view) ── */
@@ -214287,6 +214289,7 @@ function listView(A){
     (function(){ var m = 0; try { m = W._gcClaims.inbox.toMatch().length; } catch (e) {} if (!m && W._gcClaimBox) { var u = W._gcClaimBox.count().unread; return '<button class="ins4-btn ins4b-big" data-a="mailmatch" data-ins4b="mail" style="width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px">Claims mail' + (u ? ' (' + u + ' new)' : '') + '</button>'; } /* patch CLAIMBOX */ return m ? '<button class="ins4-btn ins4b-big" data-a="mailmatch" data-ins4b="mail" style="width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px;border-color:#b45309;color:#92400e">📥 ' + m + ' claims e-mail' + (m === 1 ? '' : 's') + ' to look at</button>' : ''; })() +   /* patch CLAIMSMAIL: the list opens first, and it never said that e-mails wait */
     (leads.length ? '<div class="ins4-sec ins4b-leads" data-ins4b="leads"><h3>📥 New insurance leads <span class="ins4-chip warn">' + leads.length + '</span><span style="font-weight:400;font-size:12px;color:#64748b">one tap makes the job and the claim</span></h3>' +
       leads.slice(0, 5).map(function(l){ return '<div class="ins4-need"><i class="ins4-dot med"></i><div class="t"><b>' + esc(s(l.name || l.customer || l.title)) + '</b><span>' + esc([W._gcInsRule && (W._gcInsRule.claimNoOf(l) || W._gcInsRule.textClaimNo(l)) ? 'Claim #' + (W._gcInsRule.claimNoOf(l) || W._gcInsRule.textClaimNo(l)) : '', (W._gcInsRule && W._gcInsRule.tpaOf(l)) || 'No TPA' /* patch CLAIMAUTO */, s(l.address), s(l.phone), s(l.desc || l.notes || l.message).slice(0, 90)].filter(Boolean).join(' · ')) + '</span></div>' + (W._gcInsRule && W._gcInsRule.claimNoOf(l) ? '' : '<button class="ins4-btn" data-a="ins4bnot" data-v="' + esc(l.id) + '" title="Takes it off the Insurance tab; it stays a lead">Not insurance</button>') /* patch CLAIMAUTO */ + '<button class="ins4-btn pri" data-a="ins4blead" data-v="' + esc(l.id) + '">→ Open claim</button></div>'; }).join('') + '</div>' : '') +
+    (W._gcClaimSteps ? W._gcClaimSteps.todayHtml(A) : '') + /* patch CLAIMSTEPS */
     '<div class="ins4b-views" role="tablist">' + VIEWS.map(function(v){ return '<button class="ins4b-view' + (L.view === v[0] ? ' on' : '') + '" data-a="ins4bview" data-v="' + v[0] + '" role="tab" aria-selected="' + (L.view === v[0]) + '">' + esc(v[1]) + ' <span>' + counts[v[0]] + '</span></button>'; }).join('') + '</div>' +
     '<div class="ins4-filters">' + fsel('loss', 'Every loss type', I().LOSS || []) + fsel('stage', 'Every stage', stagesK().map(function(x){ return [x.k, x.l]; })) + fsel('pm', 'Every PM', pms().map(function(x){ return [x, x]; })) +
       '<details class="ins4b-colpick"><summary class="ins4-btn">☰ Columns</summary><div>' + COLS.filter(function(c){ return c[3] !== 'money' || M; }).map(function(c){ return '<label><input type="checkbox" data-a="ins4bcol" data-v="' + c[0] + '"' + (colsOn().indexOf(c[0]) >= 0 ? ' checked' : '') + '> ' + esc(c[1]) + '</label>'; }).join('') + '</div></details>' +
@@ -340334,7 +340337,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="eleccalc-core.js"></script>   <!-- patch ELECCALC: the electrical takeoff (pure; the plan builder can call it) -->
 <script src="eleccalc-ui.js"></script>   <!-- patch ELECCALC (__GC_PATCH_ELECCALC__): ⚡ Electrical takeoff in the Estimate Builder Calculators -->
 <script src="codeask-ui.js"></script>   <!-- patch ELECCALC: 📘 Ask a code question (search bar, job page, builder), ⚙ Code profiles -->
-<script src="xactread-core.js" defer></script><script src="xactcmp-core.js" defer></script><script src="xactin-ui.js" defer></script><script src="xactcmp-ui.js" defer></script><script src="claimbox-ui.js" defer></script>   <!-- patch XACTIN: Xactimate files (PDF, Excel, ESX) read without a key, one door into the claim -->
+<script src="xactread-core.js" defer></script><script src="xactcmp-core.js" defer></script><script src="xactin-ui.js" defer></script><script src="xactcmp-ui.js" defer></script><script src="claimbox-ui.js" defer></script><script src="claimsteps-core.js" defer></script><script src="claimsteps-ui.js" defer></script>   <!-- patch XACTIN: Xactimate files (PDF, Excel, ESX) read without a key, one door into the claim -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
