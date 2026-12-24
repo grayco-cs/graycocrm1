@@ -29,7 +29,7 @@ function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId)); }
 function holdOn(now){ return dayOf(now) <= HOLD_THROUGH; }
 /* it went out, a person approved it, or money came in on it */
 function issued(r){
-  if (s(r.sentAt) || s(r.emailedAt) || s(r.firstSentDate) || s(r.sentHow) || s(r._approvedAt) || r.approved === true || r._sentNow === true || (r.apprNoSend && typeof r.apprNoSend === 'object')) return true;
+  if (s(r.shownAt) || s(r.sentAt) || s(r.emailedAt) || s(r.firstSentDate) || s(r.sentHow) || s(r._approvedAt) || r.approved === true || r._sentNow === true || (r.apprNoSend && typeof r.apprNoSend === 'object')) return true;
   return arr(r.payments).length > 0 || (Array.isArray(r.onlinePays) && r.onlinePays.length > 0) || I().paid(r) || I().got(r) > 0;
 }
 function historyRec(r){ return r.importedHistory === true || r.noSend === true || r.historyOnly === true || r.recordOnly === true || !!s(r.fromPayment) || /quickbooks|^qb/i.test(s(r.source)) || !!r.qbId || !!r.qbKey || (s(r.source) === 'pay-app' && !!s(r.payAppId)); }
@@ -51,6 +51,15 @@ function why(r, c){
   if (!ask.length && made && now - made < MADE_MS && now >= made - 6e5 && (!c.wanted || c.wanted(r))) return 'waiting for approval';
   return '';
 }
+/* patch COSHOW (12/24): a change-order invoice that had been sent, whose work is done, left on "waiting for approval" with no approval anywhere: the
+   customer does not see it and nobody is asked. A line on Data check; only when the approvals (c.loaded) and what customers saw (c.seen) are read. */
+function stuckCO(r, c){
+  c = c || {}; var now = c.now != null ? c.now : Date.now(), rel = Date.parse(s(r && r.coWaitReleasedAt)), id = s(r && r.id);
+  if (!r || c.loaded !== true || !Array.isArray(c.seen) || !isFinite(rel) || now - rel < 6e5 || r.coWait || !r.coWorkDone || !s(r.coId) || !s(r.sentDate) || low(r.status) !== 'pending') return false;
+  return !arr(c.cards).some(function(x){ return s((x.meta || {}).invoiceId) === id || s(x.id) === 'appr_inv_' + id; }) && !!why(r, c);
+}
+/* a person showed it: sent, by whom and when. shownAt = no automatic "invoice ready" text for it (custtext3.js) */
+function showCO(r, who, at){ return Object.assign({}, r, { status: 'sent', shownBy: s(who) || 'CRM', shownAt: at, updatedAt: at }); }
 var HOLD_SAY = 'Not shown to the customer until approved';
 
 /* ── refund due ── */
@@ -131,6 +140,6 @@ function loose(p, invs, rows){
   var have = {}; mine.forEach(function(r){ if (s(r.fromPayment)) have[s(r.fromPayment)] = 1; arr(r.payments).concat(arr(r.voidedPayments)).forEach(function(x){ if (s(x.id)) have[s(x.id)] = 1; }); });
   return I().jobReceipts(mine.filter(function(r){ return I().isCustomer(r); }), L.filter(function(x){ return !have[s(x.id)]; })).filter(function(x){ return !x.invId && x.amount > 0 && x.row; }).map(function(x){ return x.row; });
 }
-return { hold: { THROUGH: HOLD_THROUGH, on: holdOn, issued: issued, candidate: candidate, why: why, SAY: HOLD_SAY }, refund: { of: refundOf, due: refundsDue, kept: kept, split: splitRefund },
+return { hold: { THROUGH: HOLD_THROUGH, on: holdOn, issued: issued, candidate: candidate, why: why, stuckCO: stuckCO, showCO: showCO, SAY: HOLD_SAY }, refund: { of: refundOf, due: refundsDue, kept: kept, split: splitRefund },
   payinv: { id: invId, payId: payId, make: make, room: room, plan: plan, addTo: addTo, said: said, loose: loose, amount: payAmt }, day: dayOf, usd: usd };
 });

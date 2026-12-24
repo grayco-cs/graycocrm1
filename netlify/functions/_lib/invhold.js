@@ -34,20 +34,30 @@ async function lists(data, now){
   const jobs = {}; out.wanted = function(r){ try { const pid = pidOf(r); if (!(pid in jobs)) jobs[pid] = c.findProject(data, pid); return !!(c.invMailWanted(r) && jobs[pid] && c.jaAllows(data, jobs[pid], 'invoiceEmail')); } catch (e) { return false; } };
   return out;
 }
+/* patch COLOCK2 (12/24): a change-order invoice whose work is not done (an open wait mark) is not the customer's, whatever its status says and also
+   after the approval rule ends: a sync had put one back to "sent" and the customer was asked to pay for it. Money on it, a person who showed it on
+   purpose, or the work marked done = no longer waiting (cardsrc-core.js coWaitOpen). '' = not waiting */
+const MARKS = new WeakMap();   /* both lists: the mark can be on the other copy of the same invoice (unless this copy says it was released after it) */
+function markOf(data, r){
+  if (r.coWait || !data) return r.coWait; let m = MARKS.get(data);
+  if (!m) { m = {}; ['invs', 'invoices'].forEach(function(k){ arr(data[k]).forEach(function(x){ if (x.coWait && s(x.id)) m[s(x.id)] = x.coWait; }); }); MARKS.set(data, m); }
+  const w = m[s(r.id)], rel = Date.parse(s(r.coWaitReleasedAt)); return w && !(isFinite(rel) && !(Date.parse(s(w.at)) > rel)) ? w : null;
+}
+function workWait(data, r, now){ const w = r && markOf(data, r); return w && require('../../../cardsrc-core.js').coWaitOpen(r.coWait ? r : Object.assign({}, r, { coWait: w }), C().listOf(data || {}, ['changeOrders', 'cos']), now) ? 'the change-order work is not done yet' : ''; }
 function whyOf(r, L){ if (L.none) return ''; if (L.seen === null) return /pending|ready_for_review/i.test(s(r.status)) ? HOLD.why(r, { now: L.now }) : ''; return HOLD.why(r, L); }
 /* the CRM's data as the customer may have it: the same record without the invoices that wait. o.keep = the invoice a letter is being written about */
 async function forCustomer(data, o){
   o = o || {}; const now = o.now != null ? o.now : Date.now();
-  if (!data || !HOLD.on(now)) return data;
-  const L = await lists(data, now); if (L.none) return data;
-  const held = {}; let n = 0;
-  C().listOf(data, ['invs', 'invoices']).forEach(function(r){ if (s(o.keep) !== s(r.id) && whyOf(r, L)) { held[s(r.id)] = 1; n++; } });
+  if (!data) return data;
+  const held = {}; let n = 0; C().listOf(data, ['invs', 'invoices']).forEach(function(r){ if (workWait(data, r, now)) { held[s(r.id)] = 1; n++; } });   /* patch COLOCK2 */
+  const L = HOLD.on(now) ? await lists(data, now) : { none: true }; if (L.none && !n) return data;
+  if (!L.none) C().listOf(data, ['invs', 'invoices']).forEach(function(r){ if (!held[s(r.id)] && s(o.keep) !== s(r.id) && whyOf(r, L)) { held[s(r.id)] = 1; n++; } });
   if (!n) return data;
   const cut = function(l){ return Array.isArray(l) ? l.filter(function(r){ return !(r && held[s(r.id)]); }) : l; };
   return Object.assign({}, data, { invs: cut(data.invs), invoices: cut(data.invoices) });
 }
 /* is this one held? '' = no */
-async function held(data, r, now){ now = now != null ? now : Date.now(); if (!HOLD.candidate(r, now)) return ''; return whyOf(r, await lists(data, now)); }
+async function held(data, r, now){ now = now != null ? now : Date.now(); const w = workWait(data, r, now); if (w) return w; if (!HOLD.candidate(r, now)) return ''; return whyOf(r, await lists(data, now)); }
 /* patch PAYJOIN (12/24): a payment somebody recorded is in the CRM's payment list but not on this invoice (⚠ Data check lists it, the office puts it
    back) → no reminder asks the customer for that money. '' = nothing waiting. The list cannot be read → no reminder this time. */
 let PAYL = { at: 0, map: null };
@@ -74,4 +84,6 @@ async function sawAll(data, ids){
   const w = await c.kvListUpdate(SEEN, function(l){ const h = {}; l.forEach(function(x){ h[s(x.id)] = 1; }); const n = need.filter(function(id){ return !h[id]; }); if (!n.length) return null; return { list: l.concat(n.map(function(id){ return { id: id, at: at, how: 'visit' }; })).slice(-MAX), check: function(l2){ const k = {}; l2.forEach(function(x){ k[s(x.id)] = 1; }); return n.every(function(id){ return k[id]; }); } }; });
   return w && w.ok ? need.length : 0;
 }
-module.exports = { payWait, _payReset: function(){ PAYL = { at: 0, map: null }; }, forCustomer, held, seenIds, sawAll, SEEN, SAY: HOLD.SAY };
+/* the rule itself could not run: nothing that may be waiting is shown */
+function safe(data){ const cut = function(l){ return Array.isArray(l) ? l.filter(function(r){ return !(r && (r.coWait || /pending|ready_for_review/i.test(s(r.status)))); }) : l; }; return Object.assign({}, data, { invs: cut(data && data.invs), invoices: cut(data && data.invoices) }); }
+module.exports = { workWait, safe, payWait, _payReset: function(){ PAYL = { at: 0, map: null }; }, forCustomer, held, seenIds, sawAll, SEEN, SAY: HOLD.SAY };

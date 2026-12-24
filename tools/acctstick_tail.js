@@ -394,9 +394,11 @@ function cloudGet(sel){
     .then(function(r){ return r && r.ok ? r.json() : undefined; }).then(function(rows){ if (!Array.isArray(rows)) return undefined; var row = rows[0] || null; if (!row) return { v: null, at: '' }; var v = row.value; if (typeof v === 'string') v = jparse(v, null); return { v: v, at: s(row.updated_at) }; }, function(){ return undefined; }),
     new Promise(function(res){ later(function(){ res(undefined); }, 25000); })]);
 }
-function cloudPut(value){
+/* patch PAYSEEN: does the shared copy lack something this page has decided? (it is not changed here) */
+function lacks(d){ try { return mergeInto(clone(isObj(d) ? d : {}), DL); } catch (e) { warn(e); return false; } }
+function cloudPut(value, stop){
   var k = s(lsGet('grayco_sb_key')); if (!k || !W.fetch) return Promise.resolve(false);
-  return W.fetch(sbBase() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: { apikey: k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+  return W.fetch(sbBase() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', signal: stop ? stop.signal : undefined, headers: { apikey: k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ key: KEY, value: value, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; });
 }
 var pushing = false, pushT = 0, pulling = false;
@@ -425,7 +427,10 @@ async function push(){
     LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     prune(false);
     /* patch PAYLINE: what is decided while this copy is on its way is not in it: DIRTY again, and it goes up next */
-    DIRTY = false; SENDING = true; var ok = false; try { ok = await Promise.race([cloudPut({ v: 1, at: nowIso(), d: DL }), new Promise(function(res){ later(function(){ res(false); }, 30000); })]); } catch (e) { warn(e); } SENDING = false;
+    DIRTY = false; SENDING = true; var ok = false, stop = typeof W.AbortController === 'function' ? new W.AbortController() : null, done = false;
+    try { ok = await Promise.race([cloudPut({ v: 1, at: nowIso(), d: DL }, stop), new Promise(function(res){ later(function(){ if (!done && stop) stop.abort(); res(false); }, 30000); })]); } catch (e) { warn(e); } done = true;
+    if (ok) { var seen = await cloudGet(); if (seen === undefined) ok = false; else if (lacks(seen.v && seen.v.d)) DIRTY = true; }   /* patch PAYSEEN: read back before it counts as saved */
+    SENDING = false;
     if (ok) { STATS.pushes++; saveLocal(); if (DIRTY) schedulePush(); } else { DIRTY = true; saveLocal(); STATS.pushFail++; later(schedulePush, 8000); }
     return ok;
   } finally { pushing = false; }
@@ -436,6 +441,7 @@ async function pull(force){
     if (!force) { var p = await cloudGet('updated_at'); if (p === undefined || (p.at && p.at === CLOUD_AT)) return false; }
     var c = await cloudGet(); if (c === undefined) return false;
     CLOUD_AT = c.at; STATS.pulls++;
+    if (!DIRTY && !SENDING && lacks(c.v && c.v.d)) { DIRTY = true; schedulePush(); }   /* patch PAYSEEN */
     if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { LEDGER_OK = true; saveLocal(); await applyAll(); return true; }
     LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     return false;
