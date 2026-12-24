@@ -402,7 +402,7 @@ function paintList(S) {
 }
 function paintSide(S) {
   const st = S.set, el = $('#ps-side');
-  const lv = st.levels.map(L => { const P = L.plan; return `<div class="ps-lv"><b>${esc(L.name)}</b> ← ${esc(L.sheet)} · ${Math.round(L.confidence * 100)}% sure<br>${P.walls.length} walls · ${P.openings.filter(o => o.type === 'door' && !o.cased).length} doors · ${P.openings.filter(o => o.type === 'window').length} windows · ${P.openings.filter(o => o.cased).length} openings · ${P.rooms.length} rooms (${Math.round(P.rooms.reduce((a, r) => a + r.area, 0)).toLocaleString()} SF)<br><span class="hint">Height ${fmtFtIn(L.height)} — ${esc(L.heightSrc)} · scale ${esc(L.scale.label)}${L.scale.dims && L.scale.dims.n ? ` (${L.scale.dims.agree}/${L.scale.dims.n} dimensions agree)` : ''} · lined up by ${esc(L.alignBy)}</span></div>`; }).join('');
+  const lv = st.levels.map(L => { const P = L.plan; return `<div class="ps-lv"><b>${esc(L.name)}</b> ← ${esc(L.sheet)} · ${Math.round(L.confidence * 100)}% sure<br>${P.walls.length} walls · ${P.openings.filter(o => o.type === 'door' && !o.cased).length} doors · ${P.openings.filter(o => o.type === 'window').length} windows · ${P.openings.filter(o => o.cased).length} openings · ${P.rooms.length} rooms (${Math.round(P.rooms.reduce((a, r) => a + r.area, 0)).toLocaleString()} SF)<br><span class="hint">Height ${fmtFtIn(L.height)} — ${esc(L.heightSrc)} · scale ${esc(L.scale.label)}${L.scale.dims && L.scale.dims.n ? ` (${L.scale.dims.agree}/${L.scale.dims.n} dimensions agree)` : ''} · lined up by ${esc(L.alignBy)}</span>${L.wallsRead && !L.wallsRead.sure ? `<div class="warn">⚠ <b>Walls not sure on ${esc(L.sheet)}.</b> ${esc(L.wallsRead.why.join('; '))}. Delete what is not a wall, or measure them. No wall amounts are given until then.</div>` : ''}</div>`; }).join('');
   const lay = Object.values(st.layers).map(L => `<div class="ps-lay"><i style="background:${DISC_COLOR[L.disc]}"></i><b>${esc(DISC_NAME[L.disc])}</b> ${L.items.length} items${L.grid ? ` · grid ${L.grid.xs.map(g => g.label).join('')} / ${L.grid.ys.map(g => g.label).join('')}` : ''} <small>${L.sheets.map(s => esc(s.number) + (s.aligned ? '' : ' ✗')).join(' ')}</small></div>`).join('');
   const sp = st.spec, nsp = sp.rooms.length + sp.doors.length + sp.windows.length;
   const open = st.questions.filter(q => q.answer == null);
@@ -596,6 +596,7 @@ async function build(S) {
       if (n === 0) { P.levels = [L]; L.walls = []; L.openings = []; L.rooms = []; L.items = []; delete L.underlay; } else P.levels.push(L);
       L.name = Ls.name; L.height = Math.round(Ls.height * 12) / 12; L.heightSrc = Ls.heightSrc;
       L.planSrc = { sheet: Ls.sheet, ftPerPt: Ls.scale.ftPerPt, page: Ls.page };
+      if (Ls.wallsRead) L.wallsRead = { sure: Ls.wallsRead.sure, sheet: Ls.sheet, why: Ls.wallsRead.why };   /* patch WALLSTOP */
       const plan = { ...Ls.plan, walls: Ls.plan.walls.filter(w => !w.deleted) };
       if (plan.walls.length !== Ls.plan.walls.length) { const map = new Map(); Ls.plan.walls.forEach((w, i) => { if (!w.deleted) map.set(i, map.size); }); plan.openings = Ls.plan.openings.filter(o => map.has(o.wall)).map(o => ({ ...o, wall: map.get(o.wall) })); }
       plan.openings = plan.openings.map(o => ({ ...o, type: o.type === 'window' ? 'window' : 'door' }));
@@ -624,7 +625,7 @@ async function build(S) {
       L.openings.forEach(o => { const q = o.type === 'window' ? qWin : qDoor; if (q && o.plan && o.plan.product) o.unverified = [...new Set([...(o.unverified || []), q.id])]; });
     });
     const top = P.levels[P.levels.length - 1];
-    const rf = autoRoof(P, top, { ...app.roofDefaults(), ...(P.type && /^commercial/.test(P.type) ? { style: 'flat' } : {}) }); void rf;
+    const rf = autoRoof(P, top, { ...app.roofDefaults(), ...(P.type && /^commercial/.test(P.type) ? { style: 'flat' } : {}) }); void rf; P.roofs.forEach(r => { r.fromWalls = true; });
     app.level = P.levels[0];
   }
   // ---- the layers

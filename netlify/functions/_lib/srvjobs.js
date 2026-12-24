@@ -134,6 +134,7 @@ function estFinished(e){
 }
 function finishedWhen(e){ return Date.parse(s(e.finishedAt || e.sentAt || e.finalAt || e.savedAt || e.updatedAt || e.createdAt)) || 0; }
 function takeoffLines(rec){
+  rec = require('../../../autotakeoff-core.js').wallsSafe(rec);   /* patch WALLSTOP: an amount from walls that were never checked is not ordered (the line stays, no amount) */
   const out = [];
   Object.keys(obj(rec && rec.trades)).forEach(function(k){ arr(rec.trades[k].materials).forEach(function(m){
     const d = s(m.item || m.desc || m.name); if (d) out.push({ desc: d, qty: num(m.qty) > 0 ? num(m.qty) : null, unit: s(m.unit), cat: k, supplier: s(m.supplier || m.vendor) }); }); });
