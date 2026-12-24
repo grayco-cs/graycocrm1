@@ -120,6 +120,8 @@ function act(a){
     if (a.act === 'dupMerge' || a.act === 'dupUnmerge') { if (!W._gcDupJob) return toast('Reload the page and try again.'); return a.act === 'dupMerge' ? W._gcDupJob.openMerge(a.pids || []) : W._gcDupJob.unmerge(a.pid); }   /* patch DUPJOB5 */
     if (a.act === 'linkInvoice') return confirmBox('Link this invoice to the job?', 'It stays exactly as it is (same amount, same status) — it just gets this job’s id, so the job’s money, folders and reports count it like the portal does.', function(){ linkInvoice(a.id, a.pid); });
     if (a.act === 'applyLedger') return confirmBox('Put the recorded payment on the invoice?', 'The payment is already in the payment list. This writes it on the invoice too, so the invoice, the customer portal and what is owed all agree. No message is sent.', function(){ applyLedger(a.id); });   /* patch MONEYFLOW */
+    if (a.act === 'cardBack') return confirmBox('Put the card payment back on the invoice?', a.both ? 'Only if the refund on this invoice was for this card payment. The refund stays written down. No message is sent.' : 'If the money was given back to the customer, write that down as a refund on the invoice too. No message is sent.', function(){ if (!W.gcPaymentLedger || !W.gcPaymentLedger.putBack) return toast('Reload the page and try again.'); W.gcPaymentLedger.putBack(a.id, a.pay).then(function(r){ CACHE = {}; toast(r && r.ok ? 'The payment is on the invoice again.' : (r && r.why) || 'Try again in a moment.'); later(repaint, 300); }); });   /* patch PAYOFF */
+    if (a.act === 'showCO') return confirmBox('Show this invoice to the customer?', 'It goes into the customer’s portal as a sent invoice, with its amount and due date. No text or e-mail is sent now.', function(){ showCO(a.id); });   /* patch COSHOW */
     if (a.act === 'payments') { if (!W.gcPaymentLedger) return toast('Reload the page and try again.'); closeAll(); return W.gcPaymentLedger.open(a.id); }   /* patch PAYJOIN */
     if (a.act === 'portalStageAuto') return confirmBox('Let the portal follow the job?', 'The customer’s progress tracker goes back to Auto: it follows the job’s status and % complete. No message is sent.', function(){ stageAuto(a.pid); });
   } catch (e) { warn(e); toast('Could not open that — ' + (e && e.message || e)); }
@@ -149,6 +151,18 @@ function applyLedger(id){   /* patch MONEYFLOW: a person tapped the fix */
   setI(function(l){ return (l || []).map(function(r){ if (!r || s(r.id) !== s(id)) return r; var M = C.inv.missing(r, L); if (!M.length) return r;   /* patch PAYJOIN: exactly the missing payments, by their id */
     return Object.assign({}, C.inv.join(r, { id: r.id, payments: M }), { ledgerFixedBy: who + ' (Data check)', updatedAt: now }); }); });
   S.acted.push({ op: 'ledger', id: id, at: now }); CACHE = {}; toast('The payment is on the invoice.'); later(repaint, 300);
+}
+/* patch COSHOW: change-order invoices that are done and were sent, but wait for an approval nobody was asked for */
+function coStuck(){
+  var AH = W.GCAcctAns && W.GCAcctAns.hold; if (!AH || !AH.stuckCO) return []; var a = null; try { a = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {}
+  var o = { loaded: !!(a && a.loadedAt), cards: arr(a && a.all), seen: W._gcInvSeen };
+  return arr(crm().invoices).filter(function(r){ return AH.stuckCO(r, o); }).map(function(r){ var no = C.inv.number(r); var pj = projOf(s(r.pid || r.projectId)) || {}; return { id: 'co_hidden:' + s(r.id), key: 'co_hidden:' + s(r.id), sev: 'high', area: 'ar', code: 'co_hidden', what: 'Invoice ' + no + ' for a finished change order (' + usd(C.inv.amount(r)) + ') is hidden from the customer. It is marked “waiting for approval”, but nobody was asked to approve it.',
+    where: { kind: 'invoice', id: s(r.id), pid: s(r.pid || r.projectId), name: s(pj.name), po: s(pj.autoPO || pj.po) }, fix: { label: 'Show it to the customer', act: 'showCO', id: s(r.id), pid: s(r.pid || r.projectId) } }; });
+}
+function showCO(id){
+  var setI = W._setInvoices, AH = W.GCAcctAns && W.GCAcctAns.hold; if (typeof setI !== 'function' || !AH || !AH.showCO) return toast('Reload the page and try again.');
+  var now = new Date().toISOString(); setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && low(r.status) === 'pending' ? AH.showCO(r, (s(me().name) || 'CRM') + ' (Data check)', now) : r; }); });
+  S.acted.push({ op: 'showCO', id: id, at: now }); CACHE = {}; toast('The customer sees it now. No message was sent.'); later(repaint, 300);
 }
 function stageAuto(pid){
   var setP = W._setProjects; if (typeof setP !== 'function') return toast('Reload the page and try again.');
@@ -242,7 +256,8 @@ function repaint(){
 var AREAS = { all: 'All', portal: 'Portal ↔ CRM', job: 'Jobs · duplicates', ar: 'Customers / A/R', ap: 'Sub bills / A/P', costs: 'Costs', company: 'Wrong company', payroll: 'Payroll', people: 'People' };
 var VIEW = { area: 'all' };
 function allFlags(){ return cached('all', function(){ var r = C.checkAll(data(), {}); var have = {}; r.flags.forEach(function(f){ have[f.id] = 1; });
-  arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (/^(ledger_off|ledger_like|inv_no_job|overpaid|lines_sum)$/.test(f.code)) return;   /* patch MONEYFLOW: this page works these out itself — a fixed one must not stay until tomorrow's check */ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
+  arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (/^(ledger_off|ledger_like|card_off|co_hidden|portal_pay_unbooked|inv_no_job|overpaid|lines_sum)$/.test(f.code)) return;   /* patch MONEYFLOW: this page works these out itself — a fixed one must not stay until tomorrow's check */ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
+  coStuck().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch COSHOW */
   try { arr(W._gcDupJob && W._gcDupJob.undoFlags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch DUPJOB5: merges of the last 7 days → ↩ Undo */
   try { arr(W._gcLeftCheck && W._gcLeftCheck.flags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch LEFTPERSON: left, sign-in still on */
   return r; }); }

@@ -17,7 +17,7 @@ function svcKey(){ return s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPA
 function H(){ const k = svcKey(); return { apikey: k, Authorization: 'Bearer ' + k }; }
 const D = L._test.D;
 
-/* how many records the cloud's copy of one shared list has; null = cannot be told */
+/* how many records the cloud's copy of one shared list has; null = cannot be told, undefined = the cloud has no such list */
 async function cloudCount(key, gone){
   /* patch QUIETCRM: photos and documents are kept one record each (gc_kv "doc:<id>"), not in the list — "cloud has 61, 4 devices have 2745"
      (12/18) was this count reading only the old list, nothing was missing */
@@ -33,12 +33,12 @@ async function cloudCount(key, gone){
   const get = async q => { const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?' + q, { headers: H() }); if (!r || !r.ok) throw new Error('read ' + (r && r.status)); return arr(await r.json())[0] || null; };
   const at = async k => { const x = await get('select=updated_at&key=eq.' + encodeURIComponent(k)); return x ? s(x.updated_at) : ''; }, us = require('./_lib/kvlist.js').micros;
   for (let t = 0; t < 2; t++) try {
-    const one = await at(key), man = await at(key + '__manifest'); if (!one && !man) return null;
+    const one = await at(key), man = await at(key + '__manifest'); if (!one && !man) return undefined;   /* no such list in the cloud */
     let l = null;
     if (man && !(one && us(one) > us(man)) && obj((await get('select=value&key=eq.' + encodeURIComponent(key + '__manifest')) || {}).value).chunked) l = await require('./_lib/kvpieces.js').list(key, D.fetch);
     else if (one) { l = (await get('select=value&key=eq.' + encodeURIComponent(key)) || {}).value; if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = null; } } }
     if (await at(key) !== one || await at(key + '__manifest') !== man) continue;   /* saved meanwhile: once more */
-    return Array.isArray(l) ? new Set(l.map(x => x && typeof x === 'object' && x.id != null ? s(x.id) : '').filter(id => id && !(gone && gone.has(id)))).size : null;
+    return Array.isArray(l) ? new Set(l.map(x => s(C.idOf(x))).filter(id => id && !(gone && gone.has(id)))).size : null;
   } catch (e) { return null; }
   return null;
 }
@@ -69,28 +69,38 @@ function lessDead(r, dead){
   return Object.assign({}, r, { lists });
 }
 
+const CORE = /^(projects|estimates|invs|schedule|cos|expenses|subs|vendors|customers|leads)$/;   /* lists the CRM always keeps in the cloud under this name */
 /* what the devices have and the cloud does not, now. only: just these lists. Only reads → { flags, reps, cloud, marked: were the delete marks readable } */
-async function find(now, only){
+async function find(now, only, first){
   const reps = (await L._test.kvList('gc_ls_dig_', new Date(now - 3 * 864e5).toISOString())).map(x => Object.assign({ dev: x.value.dk }, x.value));
   const keys = {}; reps.forEach(r => Object.keys(obj(r.lists)).forEach(k => { if (/^[A-Za-z0-9_]{1,40}$/.test(k) && (!only || only.indexOf(k) > -1)) keys[k] = 1; }));
   let dead = null; try { dead = await deadTimes(now); } catch (e) { dead = null; }   /* not readable: compared as it is (a flag too many) */
   const cloud = {}, gone = (dead && dead.gone) || {};
-  for (const k of Object.keys(keys)) { const n = await cloudCount(k, gone[k === 'invoices' ? 'invs' : k]); if (n != null) cloud[k] = { n }; }
-  return { flags: C.crossCheck(cloud, dead ? reps.map(r => lessDead(r, dead)) : reps, { now }), reps, cloud, marked: !!dead };
+  /* the lists are read whole, some in pieces: four at a time, and what is not known by the end is not known (a scheduled job is cut off at 30 s, and then it says nothing at all) */
+  const todo = Object.keys(keys).sort((a, b) => (arr(first).indexOf(b) > -1) - (arr(first).indexOf(a) > -1)), unsure = [], end = Date.now() + exports._test.LIMITS.MS;
+  await Promise.all([0, 1, 2, 3].map(async () => { for (let k; (k = todo.shift());) { let tm = 0, n = null; const left = end - Date.now();
+    if (left > 0) { try { n = await Promise.race([cloudCount(k, gone[k === 'invoices' ? 'invs' : k]), new Promise(r => { tm = setTimeout(r, left, null); })]); } catch (e) { n = null; } clearTimeout(tm); }
+    if (n === undefined && CORE.test(k)) n = 0;   /* the whole list is gone from the cloud: the biggest loss there is */
+    if (n != null) cloud[k] = { n }; else if (n === null) unsure.push(k); } }));
+  return { flags: C.crossCheck(cloud, dead ? reps.map(r => lessDead(r, dead)) : reps, { now }), reps, cloud, unsure, marked: !!dead };
 }
 async function run(){
-  const now = D.now(), today = new Date(now).toISOString().slice(0, 10), { flags, reps, cloud } = await find(now);
+  const now = D.now(), today = new Date(now).toISOString().slice(0, 10); let first = []; try { first = Object.keys(obj(obj((await L._test.kvRead('gc_ls_state', 'gc_admin_kv')).value).unsure)); } catch (e) { first = []; }   /* not counted last night: these first */
+  const { flags, reps, cloud, unsure } = await find(now, null, first);
   const send = [];
   await L._test.kvCas('gc_ls_state', cur => {
     const v = obj(cur); v.flagged = obj(v.flagged); send.length = 0;
     flags.forEach(f => { if (v.flagged[f.key] !== today) { v.flagged[f.key] = today; send.push(f); } });
     v.flags = arr(v.flags).concat(flags.map(f => Object.assign({ at: new Date(now).toISOString() }, f))).slice(-60);
+    /* a list that could not be counted (its pieces are not one set, a broken text): how many nights in a row. No message; it shows in the open answer (GET ?digest=1 uncounted) */
+    const was = obj(v.unsure), nx = {}; unsure.forEach(k => { const o = obj(was[k]); nx[k] = { n: o.day === today ? +o.n || 1 : (+o.n || 0) + 1, day: today }; });
+    v.unsure = nx;
     v.checkedAt = new Date(now).toISOString();
     return v;
   });
   const told = [];
   for (const f of send) { try { const r = await L._test.notify(f.msg, { id: 'xc|' + f.key + '|' + today, title: '🧩 List check' }); told.push({ key: f.key, to: arr(r.to).length }); } catch (e) {} }
-  return { devices: reps.length, lists: Object.keys(cloud).length, flags, told };
+  return { devices: reps.length, lists: Object.keys(cloud).length, unsure, flags, told };
 }
 
 exports.handler = async function(){
@@ -100,4 +110,4 @@ exports.handler = async function(){
     return { statusCode: 200, body: JSON.stringify(Object.assign({ ok: true }, out)) };
   } catch (e) { return { statusCode: 500, body: JSON.stringify({ ok: false, error: s(e && e.message).slice(0, 120) }) }; }
 };
-exports._test = { run, find, cloudCount, D };
+exports._test = { run, find, cloudCount, D, LIMITS: { MS: 20000 } };
