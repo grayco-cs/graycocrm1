@@ -12620,7 +12620,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.624-2026-12-24-r344 -->
+<!-- GrayCo CRM Build: 33.624-2026-12-24-r345 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13609,7 +13609,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.624-2026-12-24-r344");
+  console.log("[GC] Build 33.624-2026-12-24-r345");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13657,7 +13657,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.624-2026-12-24-r344"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.624-2026-12-24-r345"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -235466,7 +235466,7 @@ function send(estId, o, msg){
   if (wantText && ph.length !== 10) { msg('Add the customer\'s 10-digit mobile number for the text.', true); return Promise.resolve({ ok: false, error: 'phone' }); }
   if (S.busy) return Promise.resolve({ ok: false, error: 'busy' });
   S.busy = true;
-  var p = ensureJob(e), l = leadOf(e, p), file = null, pdfHow = '', mj = null, tj = null, csig = contentSig(e);
+  var p = ensureJob(e), l = leadOf(e, p), file = null, pdfHow = '', mj = null, tj = null, csig = contentSig(estById(estId) || e);   /* patch ESTSIGN */
   msg('Making the PDF…');
   return saveFeatures(p, o.features, e).then(function(){ return makePdf(e, o.design); }).then(function(r){
     if (!r || !r.blob) { var er = new Error('The PDF could not be made — not sent. Try again.'); er.block = true; throw er; }
@@ -235627,7 +235627,7 @@ function paintSlot(el, estId, pid){
       h += '<button type="button" class="gcep-pdf" data-ep="pdf">📄 Sent PDF</button><span class="m" data-ep-line>' + esc(verLine(c)) + (seen ? ' · 👁 Viewed in the portal ' + esc(fmtDay(seen)) : '') + '</span>';
       if (v.length > 1) h += '<button type="button" class="gcep-sm" data-ep="all">All versions (' + v.length + ')</button>';
       h += sendBtns(true);   /* ESTSEND2 · patch ESTSEND: the ways to send, right on the estimate */
-      if (c.contentSig && contentSig(e) !== c.contentSig) h += '<div class="w" data-ep-old style="flex-basis:100%">⚠ Changed since v' + esc(c.version) + ' went out (' + esc(fmtDay(c.sentAt || c.heldAt)) + ') — the customer has the older version. <button type="button" class="gcep-sm" data-ep="send" data-only="' + (Array.isArray(c.channels) && c.channels.indexOf('text') >= 0 && c.channels.indexOf('email') < 0 ? 'text' : Array.isArray(c.channels) && c.channels.length === 1 ? 'portal' : 'auto') + '">🔁 Re-send / re-post</button></div>';   /* never re-sent by itself */
+      if (c.contentSig && contentSig(e) !== c.contentSig) h += '<div class="w" data-ep-old style="flex-basis:100%">⚠ Changed since v' + esc(c.version) + ' went out (' + esc(fmtDay(c.sentAt || c.heldAt)) + ') — the customer has the older version and cannot sign until you send it again. <button type="button" class="gcep-sm" data-ep="send" data-only="' + (Array.isArray(c.channels) && c.channels.indexOf('text') >= 0 && c.channels.indexOf('email') < 0 ? 'text' : Array.isArray(c.channels) && c.channels.length === 1 ? 'portal' : 'auto') + '">🔁 Re-send / re-post</button></div>';   /* never re-sent by itself */
     } else if (wasSent(e)) {
       h += '<span class="w">Sent before PDF saving started — no copy on file</span><button type="button" class="gcep-sm" data-ep="attach">📎 Attach the sent PDF</button>';
     } else {
