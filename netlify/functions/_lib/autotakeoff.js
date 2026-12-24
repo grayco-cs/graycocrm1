@@ -123,7 +123,7 @@ function cleanTrade(t, trade){
     const st = x.state === 'material' ? 'material' : x.state === 'gc' ? 'gc' : 'sub';
     return { id: clip(x.id, 90), item: clip(x.item, 200), qty: x.qty == null ? null : num(x.qty), unit: clip(x.unit, 12), scope: clip(x.scope, 30), kind: clip(x.kind, 12), state: st, sellPrice: null, mark: '⚠',
       markWhy: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'GC line — scope only; staff price it' : 'material — priced from the material list', need: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'staff price' : '' }; }).filter(Boolean);
-  return { ...(t.gate ? { gate: 1 } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
+  return { ...(t.gate ? { gate: +t.gate >= 2 ? 2 : 1 } : {}), ...(t.madeFrom ? { madeFrom: clip(t.madeFrom, 20) } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
     laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
@@ -179,7 +179,7 @@ function cleanRules(x){
 /* ── the reader for phase 1 (and the panel) ── */
 function view(rec, secret, jobId){
   if (!rec || typeof rec !== 'object') return null;
-  const out = JSON.parse(JSON.stringify(rec)); out.trades = out.trades || {};
+  const out = JSON.parse(JSON.stringify(rec)); out.trades = out.trades || {}; if (out.targetEstimate) out.targetEstimate = C.gate('target', out.targetEstimate);
   Object.keys(out.trades).forEach(k => {
     const tr = out.trades[k]; const ok = verified(secret, jobId, k, tr);
     if (tr.approved && !ok) { tr.flags = arr(tr.flags).concat([{ kind: 'approval', text: 'The approval does not match this list (changed after it was approved, or not approved through the CRM) — approve it again.' }]); tr.approved = null; }
@@ -331,6 +331,9 @@ async function act(deps, who, body){
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
       if (prev && Array.isArray(prev.needsPricing) && Array.isArray(out.needsPricing)) out.needsPricing = out.needsPricing.map(n => { const o = prev.needsPricing.find(x => x.trade === n.trade && x.item === n.item); return o ? Object.assign({}, n, { status: o.status, assignedTo: o.assignedTo, rateRef: o.rateRef || '' }) : n; });   /* a re-run keeps the review's statuses */
       if (prev && Array.isArray(prev.needsPricing)) { const fp = prev.needsPricing.filter(n => n && n.mark); if (fp.length) out.needsPricing = arr(out.needsPricing).filter(n => !n.mark).concat(fp); }   /* 🎨 staff-chosen finishes stay */
+      /* patch COUNTSTOP: a new file (an addendum, the second half of a set) does not quietly take the place of the takeoff before it */
+      if (prev && Object.keys(prev.trades || {}).length) { const same = s(arr(prev.planFiles).join(',')) === s(arr(inc.planFiles).join(',')), was = arr(prev.flags).find(f => f && f.kind === 'newPlans');
+        if (!same || was) out.flags = arr(out.flags).filter(f => f.kind !== 'newPlans').concat([same ? was : { kind: 'newPlans', text: 'New plans came in: this job has 2 takeoffs or more. The amounts below are from the newest file only' + (s(prev.at) ? ' (the one before was read ' + s(prev.at).slice(0, 10) + ' and is kept)' : '') + '. If the files belong together, put all sheets in one PDF and run again.' }]); }
       out.runs = arr(prev && prev.runs).concat([{ at: now, by: me, planFiles: inc.planFiles, source: s(body.source).slice(0, 40) || 'page' }]).slice(-20);
       out.status = { state: 'ready', at: now };
       const t3 = C.estimate3d(out); if (out.targetEstimate && !out.targetEstimate.superseded && t3.total !== out.targetEstimate.total) out.targetEstimate.stale = { at: now, newTotal: t3.total };
@@ -378,7 +381,7 @@ async function act(deps, who, body){
       if (!tr) { why = 'No list for that trade yet.'; return null; }
       if (a === 'approve' && !arr(tr.materials).length) { why = 'The list is empty — nothing to approve.'; return null; }
       if (a === 'approve' && (C.wallsSafe(prev).trades[trade] || {}).measure) { why = 'Measure the walls first: this list was made before December 24. Run the takeoff again, then approve.'; return null; }   /* patch WALLSTOP */
-      if (a === 'approve' && (C.provenOnly(prev).trades[trade] || {}).measure) { why = 'Some amounts in this list are not proven. Measure or confirm them, save, then approve.'; return null; }   /* patch WALLSTOP2 */
+      if (a === 'approve' && (C.provenOnly(prev).trades[trade] || {}).measure) { why = 'This list is not made from amounts a person typed or ticked. Count or tick them, save this trade, then approve.'; return null; }   /* patch WALLSTOP2 */
       if (a === 'approve' && body.sig && s(body.sig) !== C.matSig(tr.materials)) { why = 'The list changed since you opened it — look again, then approve.'; return null; }
       const out = JSON.parse(JSON.stringify(prev));
       if (a === 'approve') out.trades[trade].approved = { by: me, at: now, sig: sigOf(secret, jobId, trade, me, now, tr.materials), priceNeeded: arr(tr.materials).filter(m => m.unitPrice == null).length, blank: arr(tr.items).filter(i => i.qty == null).length };
@@ -461,7 +464,7 @@ async function act(deps, who, body){
   }
   if (a === 'estimate3d') {   /* the 🧊 3D estimate: priced material lines (pricing.js order only), "price needed" never filled in */
     const row = await deps.kvGet(key); if (!row || !row.value) return { ok: false, code: 404, error: 'No auto takeoff for this job yet.' };
-    return { ok: true, estimate: C.estimate3d(row.value), target: row.value.targetEstimate || null, approved: C.targetOk(row.value.targetEstimate), can: can };
+    return { ok: true, estimate: C.estimate3d(row.value), target: C.gate('target', row.value.targetEstimate) || null, approved: C.targetOk(row.value.targetEstimate), can: can };
   }
   if (a === 'target-approve') {   /* "Approve as tentative target" — Admin / estimator; the number = the priced lines only */
     if (!can.approve) return deny('The tentative estimate target is approved by an Admin or an estimator.');
@@ -473,7 +476,7 @@ async function act(deps, who, body){
       if (body.total != null && Math.abs(num(body.total) - e.total) > 0.005) { why = 'The 3D estimate changed since you opened it — look again, then approve.'; return null; }
       const out = JSON.parse(JSON.stringify(prev));
       if (out.targetEstimate && !out.targetEstimate.superseded) out.targetLog = arr(out.targetLog).concat([Object.assign({ replacedAt: now }, out.targetEstimate)]).slice(-30);
-      out.targetEstimate = { total: e.total, approvedBy: me, at: now, source: '3d', priced: e.priced, priceNeeded: e.priceNeeded };
+      out.targetEstimate = { total: e.total, approvedBy: me, at: now, source: '3d', priced: e.priced, priceNeeded: e.priceNeeded, gate: 2 };
       return out;
     });
     if (!r.ok) return why ? { ok: false, code: 409, error: why } : r;
