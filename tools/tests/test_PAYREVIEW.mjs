@@ -154,7 +154,7 @@ process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
 
 console.log('F. PM closeout (node)');
 {
-  const PMU = { id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }, ADM = { id: 'u-a', name: 'Tess Owner', email: 'o@example.test', admin: true }, OFC = { id: 'u-o', name: 'Office Demo', email: 'off@example.test', office: true }, CREW = { id: 'u-c', name: 'Casey Crew', email: 'c@example.test' };
+  const PMU = { role: 'project manager', id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }, ADM = { id: 'u-a', name: 'Tess Owner', email: 'o@example.test', admin: true }, OFC = { id: 'u-o', name: 'Office Demo', email: 'off@example.test', office: true }, CREW = { id: 'u-c', name: 'Casey Crew', email: 'c@example.test' };
   const good = { invoices: 2, unpaid: [], retainageHeld: 0, billsUnpaid: [], contractSigned: true, cosUnsigned: [], lienNeeded: true, lienOnFile: true, closeoutDocs: true, inspectionTracked: true, inspectionClosed: true, punchOpen: 0 };
   const bad = Object.assign({}, good, { unpaid: ['INV-2'], retainageHeld: 500, billsUnpaid: ['Demo Plumbing'], cosUnsigned: ['CO 3'], lienOnFile: false, closeoutDocs: false, inspectionClosed: false, punchOpen: 2 });
   const jp = { id: 'JP', name: 'Demo PM job', status: 'active', pct: 100, pm: 'Demo PM', pmEmail: 'pm@example.test' };
@@ -342,12 +342,13 @@ if (SHOTS) { await OM.ev(() => { const e = document.getElementById('_gcPcMount')
 ok(/Contract on file — admin only/.test(omTxt), 'E8 phone, office: the same placeholder', omTxt);
 OFF = _offA;
 /* F. the page: PM closeout */
+for (const C of [A, M, _offA, OM]) await C.page().context().close().catch(() => {});   /* done with these windows: seven at once took all the memory */
 console.log('F. PM closeout (page)');
 const PMEM = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === 'u-pm'), PMID = ACCOUNTS[PMEM].id, PMNAME = ACCOUNTS[PMEM].name;
 const TD = TODAY;
 /* PAIDCHECKS (owner 12/19): a paid job is Completed by itself — these jobs had their status put back to "active" by a person AFTER the
    payment (statusPickedAt), so the paid-in-full rule leaves them and the manual closeout buttons below can still be checked */
-const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', client: 'Demo Customer', statusPickedAt: TD + 'T23:59:00.000Z', statusPickedBy: 'Tess Owner' });
+const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', client: 'Demo Customer', clientPhone: '9015550160', clientEmail: 'demo.customer@example.test', statusPickedAt: TD + 'T23:59:00.000Z', statusPickedBy: 'Tess Owner' });
 cset('users', [{ id: ACCOUNTS[ADMIN].id, name: 'Tess Owner', email: ADMIN, role: 'Admin', payType: 'owner', active: true },
   { id: 'u-office', name: 'Office Demo', email: OFFICE, role: 'Office', active: true },
   { id: PMID, name: PMNAME, email: PMEM, role: 'PM', active: true }, { id: 'u-gone', name: 'Gone PM', email: 'gone.pm@example.test', role: 'PM', active: false, departed: true }]);
@@ -406,7 +407,7 @@ ok(pW.status === 'completed' && pW.pmCloseout && pW.pmCloseout.how === 'waived' 
 await openJob(AD, 'JF'); const cAD = await card(AD, 'JF');
 ok(cAD && !cAD.btns.includes('confirm'), 'F31 admin never sees ✅ Confirm my closeout (the PM only)');
 /* the PM */
-const LD = TD < PR.PM_GATE_START ? PR.PM_GATE_START : TD;   /* on/after the day the rule starts (money paid before it keeps the old rule) */
+const LD = [PR.PM_GATE_START, CUR.start, TD > CUR.end ? CUR.end : TD].sort().pop();   /* on/after the day the rule starts (money paid before it keeps the old rule) */
 const LEDGER = { JF: { pm: PMNAME, amount: 700, payDate: LD, job: 'Demo Finished Job' }, JM: { pm: PMNAME, amount: 300, payDate: LD, job: 'Demo Money Job' } };
 cset('gc_commission_paid', LEDGER);
 const PMC = await computer('pm-co', { build: BUILD, init: [`try{localStorage.setItem('grayco_user','${PMEM}');}catch(e){}`] });
@@ -427,13 +428,14 @@ if (!(await waitFor(AD, () => (window._crm.projects || []).some(p => p.id === 'J
 const comm = await AD.ev(o => { localStorage.setItem('gc_commission_paid', JSON.stringify(o.L)); return window._gcCommissionForPM(o.pm, o.from, o.to); }, { pm: PMNAME, L: LEDGER, from: CUR.start, to: CUR.end });
 ok(comm && Math.abs(comm.total - 700) < 0.01 && comm.waiting && comm.waiting.length === 1 && comm.waiting[0].amount === 300 && /Waiting on PM closeout/.test(comm.note) && comm.detail.some(d => d.waitingPm && /Demo Money Job/.test(d.job)), 'F35 Run Payroll (payroll computer): 700 paid (closed out), 300 "⏳ Waiting on PM closeout" (not on the check)', comm);
 ok(await PMC.ev(() => !!(window._gcMyPayRow && window._gcMyPayRow.__pmco)), 'F36 the PM\'s own My Pay rows mark a job not closed out "Waiting on PM closeout" (amount still shown)');
+await PMC.page().context().close().catch(() => {});
 /* phone */
 const PMM = await computer('pm-phone', { build: BUILD, mobile: true, init: [`try{localStorage.setItem('grayco_user','${PMEM}');}catch(e){}`] });
 await signIn(PMM, PMEM, 30000);
 await waitFor(PMM, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JM')), null, 120000); await sleep(2500);
 await openJob(PMM, 'JM'); const cPM = await card(PMM, 'JM');
 if (SHOTS) { await PMM.page().screenshot({ path: SHOTS + '/phone_closeout_card.png', fullPage: false }); }
-ok(cPM && cPM.btns.includes('complete') && (await PMM.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 2)), 'F37 phone: the closeout card fits, ✅ Complete for the PM');
+ok(cPM && !cPM.btns.includes('complete') && /still unpaid on 1 invoice/.test(cPM.txt) && /What to do:/.test(cPM.txt) && (await PMM.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 2)), 'F37 phone: the closeout card fits; the job is not paid: it says why and what to do, no button that cannot work (the whole way on a phone: test_CLOSEPHONE)', cPM);
 const coErrs = AD.errs.concat(PMC.errs, PMM.errs).filter(e => /pmcloseout|_gcPmCloseout|PMCLOSEOUT/i.test(e));
 ok(!coErrs.length, 'F38 no page errors from the closeout part', coErrs);
 const errs = A.errs.concat(M.errs, _offA.errs, OM.errs).filter(e => /payreview|_gcPayReview|PAYREVIEW|contractadmin|_gcContractAdmin|_gcPayContract/i.test(e));

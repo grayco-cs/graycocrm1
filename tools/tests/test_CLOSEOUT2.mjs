@@ -199,7 +199,7 @@ ok(AUTO.BY.closeout_autopilot.where === 'server' && AUTO.BY.auto_mark_paid.where
 console.log('E. the closeout rules (payreview-core)');
 const PR = require(L('payreview-core.js'));
 ok(fs.readFileSync(L('payreview-core.js'), 'utf8') === fs.readFileSync(L('netlify/functions/_lib/payreview.js'), 'utf8'), 'E0 /payreview-core.js is the same text as _lib/payreview.js');
-const PMU = { id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }, OFC = { id: 'u-o', name: 'Office Demo', email: 'off@example.test', office: true };
+const PMU = { role: 'project manager', id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }, OFC = { id: 'u-o', name: 'Office Demo', email: 'off@example.test', office: true };
 const job = { id: 'JP', name: 'Demo job', status: 'active', pct: 100, pm: 'Demo PM', pmEmail: 'pm@example.test' };
 const paidNoPapers = { invoices: 1, unpaid: [], retainageHeld: 0, billsUnpaid: ['Demo Sub'], contractSigned: false, cosUnsigned: [], closeoutDocs: false, punchOpen: 1, papers: { photos: true } };
 ok(PR.closeoutBlocking(paidNoPapers).length === 0 && PR.closeoutMissing(paidNoPapers).length >= 4, 'E1 only the money stops a closeout — papers, sub bills, punch are listed but do not block');
