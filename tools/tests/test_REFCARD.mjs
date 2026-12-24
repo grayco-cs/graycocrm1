@@ -30,9 +30,8 @@ await x.pg.waitForFunction(() => /Sam F\./.test(document.getElementById('gcRefCa
 
 W.setAt('2027-01-13T00:30:00Z'); x = await open('desktop'); await x.pg.fill('#gcrefer-name', 'Nora Night'); await x.pg.fill('#gcrefer-phone', '901-555-0171'); await x.card.screenshot({ path: path.join(SHOTS, 'friend_desktop.png') });
 await x.pg.click('#gcrefer-send'); await x.pg.waitForFunction(() => /Thank you/.test(document.getElementById('gcrefer-msg').textContent), null, { timeout: 20000 }); ok(await x.pg.innerText('#gcrefer-msg') === 'Thank you! We will text Nora once, tomorrow morning.', 'computer, 6:30 PM: tomorrow morning', await x.pg.innerText('#gcrefer-msg')); ok(await wide(x.pg) && !x.errs.length, 'computer: no page errors', x.errs); await x.ctx.close();
-W.setAt('2027-01-12T18:00:00Z'); x = await open('phone', '', 'es'); t = await x.card.innerText(); ok(/le enviaremos un mensaje de texto por usted/.test(t) && /Agregue solo a amigos que dijeron/.test(t) && /Enviar\. GrayCo les enviará un mensaje/.test(t) && /your friend Sample Customer referred you/.test(await x.pg.innerText('#gcrefer-text')), 'Spanish; the text itself stays as it goes out', t); await x.ctx.close();
 
-W.setAt('2026-12-29T18:00:00Z'); W.put('gc_automation_pause', { on: true, at: '2026-12-01T12:00:00Z', since: '2026-12-01T12:00:00Z', by: 'x' }); x = await open('phone', '', 'en'); t = await x.card.innerText();
+W.setAt('2026-12-29T18:00:00Z'); W.put('gc_automation_pause', { on: true, at: '2026-12-01T12:00:00Z', since: '2026-12-01T12:00:00Z', by: 'x' }); x = await open('phone'); t = await x.card.innerText();
 ok(/Put their name and number in here and we will reach out to them\./.test(t) && !/we will text|will text them|Please only add/i.test(t) && await x.pg.locator('#gcrefer-own').isVisible() && !(await x.pg.locator('#gcrefer-text').count()), 'before January 4: no text is promised, the own-phone button is there', t); await x.ctx.close();
 
 /* a realtor on somebody else's job */
@@ -43,4 +42,6 @@ await KV.kvCas(R.K.members, v => (v || []).concat([{ id: 'MR', code: 'R-RRRRRR',
 for (const kind of ['phone', 'desktop']) { x = await open(kind, sess); await x.pg.waitForSelector('#gcRefCredit', { timeout: 10000 }); t = await x.card.innerText();
   ok(/400/.test(t) && /Make a gift code/.test(t) && !/Use credit on this job|gift code\? Use it/.test(t) && await x.pg.locator('#gcInfoCredit').count() === 0 && /your friend Rita Realtor/.test(await x.pg.innerText('#gcrefer-text')), kind + ': a realtor: her own credit, in this card only; the text says her name', t);
   await x.card.screenshot({ path: path.join(SHOTS, 'realtor_' + kind + '.png') }); ok(await wide(x.pg) && !x.errs.length, kind + ': no page errors', x.errs); await x.ctx.close(); }
+/* last: the portal keeps the chosen language on the customer's profile, so the pages after it would be Spanish too */
+W.setAt('2027-01-12T18:00:00Z'); x = await open('phone', '', 'es'); t = await x.card.innerText(); ok(/le enviaremos un mensaje de texto por usted/.test(t) && /Agregue solo a amigos que dijeron/.test(t) && /Enviar\. GrayCo les enviará un mensaje/.test(t) && /your friend Sample Customer referred you/.test(await x.pg.innerText('#gcrefer-text')), 'Spanish; the text itself stays as it goes out', t); await x.ctx.close();
 await b.close(); srv.close && srv.close(); console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

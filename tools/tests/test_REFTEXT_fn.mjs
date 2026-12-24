@@ -64,6 +64,8 @@ await part('A4 limits', async () => {
   ok(l.length === 5 && SMS.length <= 5 && r.data.ok && r.data.text === '' && (await inbox()).length === 7, '5 a day for one member; every friend is still a lead', { n: l.length, sms: SMS.length, d: r.data });
   world('2027-01-12T18:00:00Z'); await put('gc_ref_texts', Array.from({ length: 20 }, (q, i) => ({ ph: '90155501' + (40 + i), day: '2027-01-12', memberId: 'M' + i, refId: 'Z' + i }))); r = await refer({ name: 'Late Larry', phone: '901-555-0190' }); ok(r.data.text === '' && !SMS.length, '20 a day in all', r.data);
   world('2027-01-12T18:00:00Z'); await put('gc_ref_texts', []); fresh(); await Promise.all([1, 2, 3].map(() => W.handlerCall('portal-sign', { action: 'refer', name: 'Twin Tap', phone: '901-555-0191', okToText: true }, { 'x-portal-token': S.link }))); ok(SMS.length === 1, 'three taps at once: one text', SMS);
+  world('2027-01-12T18:00:00Z'); await put('gc_ref_texts', []); fresh(); const RX = require(path.join(W.FNDIR, '_lib', 'reftext.js')), two = await Promise.all(['Ann Example', 'Ben Example'].map((n, i) => RX.send({ pre: { go: true, ph: '9015550192' }, member: { id: 'MX' + i, name: n }, friend: { name: 'Shared Friend' }, leadId: 'LX' + i, referralId: 'RX' + i })));
+  ok(SMS.length === 1 && two.filter(x => x.sent).length === 1 && (await kv('gc_ref_texts')).length === 1, 'two customers enter the same friend at the same moment: one text', { two, n: SMS.length });
 });
 await part('A5 before January 4', async () => {
   world('2026-12-29T18:00:00Z', true); r = await sign({ action: 'view' }); ok(r.data.refer && r.data.refer.on === false && r.data.refer.from === 'January 4' && !r.data.refer.tpl, 'the card may not promise a text', r.data.refer);
