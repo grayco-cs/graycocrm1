@@ -97,7 +97,7 @@ const app = {
     if (!LOOK) { try { installSend(this); installFrame(this); } catch (e) { console.warn('PBSIMPLE', e); } }   // patch PBSIMPLE: one way to send, the main buttons and More (last: it moves the buttons made above)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
-    if (!p && !(this.easy && document.getElementById('pbe-start'))) this.toast('This is a sample plan. Tap More, Start page to begin your own.');
+    if (!p && !(this.easy && document.getElementById('pbe-start'))) { const say = 'This is a sample plan. Tap More, Start page to begin your own.'; if (this.frame && this.frame.note) this.frame.note(say); else this.toast(say); }
   },
 
   // A plan made by an import ("in a new plan") while the open plan is tied to a CRM job stays tied to that job: the
@@ -188,7 +188,7 @@ const app = {
     if (fast) { this.plan.drawSoon(); if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.plan.draw();
     this.takeoff = this.takeoffNow();
-    $('#totals').textContent = `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` + (this.customer || this.noMoney ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
+    $('#totals').textContent = `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` + (this.customer || this.noMoney || !this.totalWord() ? '' : ` · ${this.totalWord()}`);
     this.renderLevels();
     this.renderProps();
     this.updateUndo();
@@ -199,6 +199,8 @@ const app = {
     clearTimeout(this._t3);
     this._t3 = setTimeout(() => { if (!this.view3d) return; this.view3d.rebuild(); if (this.view === 'studio') this.renderStudio(); }, 120);
   },
+  /* no price yet is not a price of zero (patch PBSIMPLE): the total, or "price needed", or nothing */
+  totalWord(f = money0) { const t = this.takeoff; return t.totals.grand > 0 ? f(t.totals.grand) : (t.lines || []).length ? 'price needed' : ''; },
   updateUndo() { $('#btn-undo').disabled = !this.undo.length; $('#btn-redo').disabled = !this.redo.length; },
 
   status(msg) { $('#status').textContent = msg || this.toolHint(); },
@@ -336,7 +338,7 @@ const app = {
     $('#v-holo').addEventListener('click', async e => { const v = this.ensure3D(); const on = !v.opts.holo; e.currentTarget.classList.toggle('on', on); await v.setHolo(on); });
     $('#v-spin').addEventListener('click', e => { const v = this.ensure3D(); const on = !v.opts.spin; e.currentTarget.classList.toggle('on', on); v.setSpin(on); });
     $('#v-present').addEventListener('click', e => { const v = this.ensure3D(); if (!v.setPresent) return; const on = !v.opts.present; e.currentTarget.classList.toggle('on', on); v.setPresent(on); });
-    try { $('#v-present').classList.toggle('on', localStorage.getItem('pb.present') === '1'); } catch (e) { /* storage blocked */ }
+    try { $('#v-present').classList.toggle('on', localStorage.getItem('pb.present') !== '0'); } catch (e) { /* storage blocked */ }
     $$('#phase-seg button').forEach(b => b.addEventListener('click', () => this.setPhase(b.dataset.phase)));
     $('#btn-rend').addEventListener('click', () => this.showRenditions());
     $('#btn-customer').addEventListener('click', () => this.setCustomer(!this.customer));
@@ -895,7 +897,7 @@ const app = {
         h('span', {}, 'Inside walls'), h('b', {}, fmtFtIn(t.summary.intWallLF)),
         h('span', {}, 'Roof'), h('b', {}, t.summary.roofSquares.toFixed(2) + ' SQ'),
         h('span', {}, 'Doors & windows'), h('b', {}, String(t.summary.openings)),
-        h('span', {}, 'Estimate'), h('b', {}, money(t.totals.grand))));
+        h('span', {}, 'Estimate'), h('b', {}, this.totalWord(money) || '—')));
       el.append(h('button', { class: 'btn primary', onclick: () => this.setView('estimate') }, 'Open the estimate →'));
     }
   },
@@ -967,7 +969,7 @@ const app = {
       h('div', {}, h('b', {}, sm.roofSquares.toFixed(2)), h('span', {}, 'Roof squares (before waste)')),
       h('div', {}, h('b', {}, fmtFtIn(sm.extWallLF)), h('span', {}, 'Outside walls')),
       h('div', {}, h('b', {}, String(sm.openings)), h('span', {}, 'Doors & windows')),
-      h('div', {}, h('b', {}, money0(t.totals.grand)), h('span', {}, 'Total'))));
+      h('div', {}, h('b', {}, this.totalWord() || '—'), h('span', {}, 'Total'))));
     t.warnings.filter(w => !/^⚑/.test(w)).forEach(w => wrap.append(h('div', { class: 'warn' }, '⚠ ' + w)));
     if ((t.needsPrice || []).length) wrap.append(h('div', { class: 'warn needs-price' }, h('b', {}, `⚑ Labor price needed: ${t.needsPrice.length} item${t.needsPrice.length > 1 ? 's' : ''}`), ' — no labor (or price) entered yet, so they count $0 here. Enter them in 📦 Catalog.',
       h('ul', {}, ...t.needsPrice.map(n => h('li', {}, n.name, n.fromPlans ? h('span', { class: 'src-tag plan' }, 'from plans') : null, ` (${[n.price ? 'price' : '', n.labor ? 'labor' : ''].filter(Boolean).join(' + ')} needed)`))),

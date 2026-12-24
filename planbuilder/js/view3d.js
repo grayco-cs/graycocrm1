@@ -80,7 +80,7 @@ export class View3D {
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.texCache = new Map();
     this.matCache = new Map();
-    let present = false; try { present = localStorage.getItem('pb.present') === '1'; } catch (e) { /* storage blocked */ }
+    let present = true; try { present = localStorage.getItem('pb.present') !== '0'; } catch (e) { /* storage blocked */ }   /* sky and lawn unless a person turned them off (patch PBSIMPLE) */
     this.opts = { showRoof: true, upTo: -1, cutaway: false, ceilings: false, phaseView: 'after', highlightNew: false, damage: false, holo: false, spin: false, studio: false, present };
     this._lights();
     this._ground();

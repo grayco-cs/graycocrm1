@@ -153,6 +153,12 @@ export function installFrame(app) {
   function cad() { if (!cmd || !tg) return; const small = phone(); if (small && cmd.parentNode === foot) { $('.left .toggles').before(cadBox); cadBox.append(cmd, tg); } else if (!small && cmd.parentNode === cadBox) { foot.insertBefore(cmd, $('#coords') || spot); $('#totals').before(tg); cadBox.remove(); } }
   addEventListener('resize', () => { cad(); });
 
+  /* a hint: one line over the plan, never on top of a button; the first tap or key takes it away */
+  const hint = document.createElement('p'); hint.className = 'pbf-note'; hint.setAttribute('role', 'status'); hint.hidden = true; $('.center').prepend(hint);
+  const unhint = () => { if (hint.hidden) return; setTimeout(() => { hint.hidden = true; fit(); }, 60); };
+  F.note = t => { hint.textContent = t; hint.hidden = !t; fit(); };
+  document.addEventListener('pointerup', unhint, true); document.addEventListener('keydown', unhint, true);
+
   // ───────────────────────────────────────── the two side panels: only what the next step needs
   { const tg = $('.left .toggles'), d = document.createElement('details'); d.className = 'pbf-set'; d.innerHTML = '<summary>Drawing settings</summary>'; if (tg) { d.append(...tg.children); tg.append(d); } }
   const picker = $('.left .picker'), tip = document.createElement('p'); tip.className = 'pbf-tip'; if (picker) picker.after(tip);
@@ -160,7 +166,9 @@ export function installFrame(app) {
   /* the product list is there with Product or Door/Win in hand, or with a surface picked. Kitchen / Bath is the cabinet tool of a kitchen, bath or outdoor design; the way in is Design */
   function side() {
     const s = app.selection, pick = /^(item|opening)$/.test(app.tool) || !!(s && HAS.test(s.kind) && app.findSel(s)), p = P(), rd = app.tool === 'rd' || !!(p && (p.roomKind || p.outdoor || (p.levels || []).some(l => (l.runs || []).length || (l.items || []).some(i => i.look || i.od))));
-    body.classList.toggle('pbf-pick', pick); body.classList.toggle('pbf-nord', !rd); const t = p && !empty() ? 'Tap a wall, floor or roof to change what it is made of.' : ''; if (tip.textContent !== t) tip.textContent = t;
+    body.classList.toggle('pbf-pick', pick); body.classList.toggle('pbf-nord', !rd);
+    /* in 3D with nothing picked there is nothing on the left: the 3D gets the room */
+    const wide = app.view === '3d' && !pick && app.tool !== 'rd'; if (body.classList.contains('pbf-wide') !== wide) { body.classList.toggle('pbf-wide', wide); fit(); } const t = p && !empty() ? 'Tap a wall, floor or roof to change what it is made of.' : ''; if (tip.textContent !== t) tip.textContent = t;
   }
   const sel0 = app.select.bind(app); app.select = function (s) { const r = sel0(s); side(); return r; };
   /* nothing picked: who it is for and the style; everything else is folded, and stays open once opened */

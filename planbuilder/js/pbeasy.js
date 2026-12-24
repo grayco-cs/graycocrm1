@@ -123,7 +123,7 @@ export function installEasy(app) {
     if (what === 'keep') { close('pbe-start'); return; }
     if (what === 'upload') { close('pbe-start'); app.showImport(); return; }
     if (what === 'photo') { close('pbe-start'); openPhoto(); return; }
-    if (what === 'draw') { close('pbe-start'); const p = fromTemplate('blank', app.catalog); p.name = 'New plan'; if (app.carryTie) app.carryTie(p); app.open(p, true); openSetup({ title: 'A few questions first', then: () => { app.setTool('wall'); app.toast('Draw the walls: click each corner. Type a length + Enter for exact walls.', 7000); } }); return; }
+    if (what === 'draw') { close('pbe-start'); const p = fromTemplate('blank', app.catalog); p.name = 'New plan'; if (app.carryTie) app.carryTie(p); app.open(p, true); openSetup({ title: 'A few questions first', then: () => { app.setTool('wall'); const say = 'Draw the walls: click each corner. Type a length + Enter for exact walls.'; if (app.frame && app.frame.note) app.frame.note(say); else app.toast(say, 7000); } }); return; }
     if (what === 'pop3d') { close('pbe-start'); popOut3D(); return; }
     if (what === 'design') { close('pbe-start'); if (app.rooms && app.rooms.openStart) app.rooms.openStart(); return; }   // patch ROOMDESIGN: kitchen, bath, attic, any room
     if (what === 'all') { close('pbe-start'); app.showProjects(); return; }
@@ -214,7 +214,8 @@ export function installEasy(app) {
   app.setView = async function (v) {
     const r = await setView0(v);
     if (v === 'estimate' && !app.customer && !app.noMoney && hasPlan() && !(P().setup && (P().setup.done || P().setup.asked)) && !E.noAuto) {
-      P().setup = P().setup || { v: 1, answers: {}, changes: [] }; P().setup.asked = new Date().toISOString();    }
+      P().setup = P().setup || { v: 1, answers: {}, changes: [] }; P().setup.asked = new Date().toISOString();
+    }
     return r;
   };
 
@@ -359,7 +360,7 @@ export function installEasy(app) {
     body.innerHTML = `<div class="pbe-sec"><video src="${url}" controls playsinline style="width:100%;border-radius:12px;background:#000"></video>
       <div class="pbe-acts"><a class="pbe-b" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${url}" download="${esc(name)}" data-dl>⬇ Download</a><button type="button" class="pbe-b go" data-send>📤 Send to customer</button></div>
       <p class="pbe-note">Only the 3D walk-through — no prices, quantities or takeoff.</p></div>`;
-    body.querySelector('[data-send]').onclick = () => { if (!app.sendStep || myRole() === 'apm') return sendSheet(blob, type, name); close('pbe-vid'); app.sendStep.open({ video: { blob, type, name, poster: posterOf } }); };   // patch PBSIMPLE: the one Send step
+    body.querySelector('[data-send]').onclick = async () => { if (!app.sendStep || !(await app.sendStep.may(myRole()))) return sendSheet(blob, type, name); close('pbe-vid'); app.sendStep.open({ video: { blob, type, name, poster: posterOf } }); };   // patch PBSIMPLE: the one Send step for whoever may put a page on the portal; an estimator may post the video only, as before
   }
 
   // 📤 SEND — staff only (by role), a person's tap, through the CRM's own customer-portal post path

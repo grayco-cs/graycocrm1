@@ -126,7 +126,7 @@ try {
   { const { ctx, p, errs } = await open('/planbuilder/', { width: 1440, height: 900 });
     await ready(p); await p.waitForSelector('#pbe-start', { timeout: 20000 });
     const ch = await p.$$eval('#pbe-start .pbe-3 [data-go], #pbe-start .pbe-row3 [data-go]', l => l.map(b => b.dataset.go + ':' + b.textContent.trim()));   /* patch PBSIMPLE: three large choices, a quiet row under them; the tools are in More */
-    ok(ch.length === 6 && ['draw', 'upload', 'photo', 'design', 'job', 'recent'].every(k => ch.some(c => c.startsWith(k + ':'))) && await p.locator('#pbe-start .pbe-3 > *').count() === 3, 'start page: three large plain choices, and the job and recent plans under them', ch);
+    ok(ch.length === 7 && ['draw', 'upload', 'photo', 'design', 'job', 'recent', 'pop3d'].every(k => ch.some(c => c.startsWith(k + ':'))) && await p.locator('#pbe-start .pbe-3 > *').count() === 3, 'start page: three large plain choices, and the job, the recent plans and the 3D of this plan under them', ch);
     ok(await p.locator('#pbe-start [data-tool]').count() === 0, 'advanced tools are not on the start page');
     ok(await p.evaluate(() => ['#btn-projects', '#btn-pbm-eb', '#btn-catalog', '#btn-rend', '#btn-pbt', '#pbf-standards'].every(q => !!document.querySelector('#pbf-panel ' + q))), '…they are all in More (templates, estimate builder, catalog …)');
     await shot(p, 'start_desktop');
@@ -222,7 +222,7 @@ try {
     await fr.evaluate(r => window.PlanBuilder.easy.startWalk(r), rid); await sleep(500);
     const c0 = await fr.evaluate(() => { const c = window.PlanBuilder.view3d.camera.position; return { x: c.x, y: c.y, z: c.z }; });
     ok(Math.abs(c0.y - 5.4) < 0.01 && c0.x > 0 && c0.x < 14, 'walk mode starts in the picked room at eye height (5\'5" under an 8\' ceiling)', c0);
-    await fr.focus('body').catch(() => {}); await p.keyboard.down('KeyW'); await sleep(1500); await p.keyboard.up('KeyW');
+    await fr.focus('body').catch(() => {}); await p.keyboard.down('KeyW'); await fr.waitForFunction(c => { const q = window.PlanBuilder.view3d.camera.position; return Math.hypot(q.x - c.x, q.z - c.z) > 0.5; }, c0, { timeout: 8000 }).catch(() => {}); await p.keyboard.up('KeyW');   /* held until he has moved: a busy computer draws few steps a second */
     const c1 = await fr.evaluate(() => { const c = window.PlanBuilder.view3d.camera.position; return { x: c.x, y: c.y, z: c.z }; });
     ok(Math.hypot(c1.x - c0.x, c1.z - c0.z) > 0.5 && Math.abs(c1.y - 5.4) < 0.01, 'W walks forward at eye height', { c0, c1 });
     await shot(p, 'walk_desktop');

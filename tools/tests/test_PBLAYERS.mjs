@@ -36,7 +36,7 @@ async function open(opt) {
   A.downloads = []; p.on('download', async d => { const f = path.join(TMP, d.suggestedFilename()); await d.saveAs(f).catch(() => {}); A.downloads.push(f); });
   await p.goto('http://app.local/planbuilder/', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.PlanBuilder && PlanBuilder.project && PlanBuilder.plan, null, { timeout: 60000 });
-  await sleep(800);
+  await sleep(800); if (await p.locator('#pbe-start [data-x]').count()) await p.click('#pbe-start [data-x]');   // the start page, closed the way a person does
   return A;
 }
 const TMP = fs.mkdtempSync(path.join(process.env.TMPDIR || '/dev/shm', 'pblayers-'));

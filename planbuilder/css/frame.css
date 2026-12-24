@@ -62,6 +62,8 @@ body.pbf #pbe-3dbar:not(:has(.as,.msg)){display:none}
 body.pbf #pbf-ebgo~.btn.primary{background:none;color:var(--text);border:1px solid var(--line2);box-shadow:none}
 
 /* ── side panels ── */
+body.pbf-wide .left{display:none}
+.pbf-note{margin:0;padding:8px 12px;font-size:13px;line-height:1.35;font-weight:600;color:var(--text);background:var(--accent-soft);border-bottom:1px solid var(--accent);flex:none}.pbf-note[hidden]{display:none}body.at-on .pbf-note,body.pbf-est .pbf-note{display:none}
 body.pbf-nord .left .tools [data-tool=rd]{display:none}
 body.pbf:not(.pbf-pick) .left .picker{display:none}.pbf-tip{margin:0;padding:12px 14px;color:var(--muted);font-size:13px;line-height:1.4}body.pbf-pick .pbf-tip,body.rd-on .pbf-tip,.pbf-tip:empty{display:none}
 .pbf-set summary,.pbf-deep summary{cursor:pointer;font-weight:600;color:var(--text);min-height:36px;display:flex;align-items:center;justify-content:space-between;list-style:none}.pbf-set summary::-webkit-details-marker,.pbf-deep summary::-webkit-details-marker{display:none}
@@ -115,7 +117,7 @@ body.pbf-nm .price-only,body.pbf-nm [data-g=money]{display:none!important}
   body.pbf .view-btns{flex-wrap:nowrap;left:8px;top:8px}body.pbf .view-btns button,body.pbf .view-btns select{height:44px;min-height:44px;padding:0 11px}.view-btns #v-preset{max-width:128px}
   .pbf-blank{align-items:flex-start;padding:16px}.pbf-blank>div{grid-template-columns:minmax(0,1fr);width:100%;gap:10px}.pbf-blank button{flex-direction:row;align-items:center;min-height:76px;padding:12px 14px;gap:14px}
   .pbe-3{grid-template-columns:minmax(0,1fr);gap:10px}.pbe-3>.pbe-c{min-height:84px;padding:14px;display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center}.pbe-two{grid-column:1/-1;margin-top:0}
-  body.pbf .float-panel{bottom:calc(68px + env(safe-area-inset-bottom,0px));max-height:52dvh}body.pbf .toast{width:max-content;bottom:calc(74px + env(safe-area-inset-bottom,0px))}
+  body.pbf .float-panel{bottom:calc(68px + env(safe-area-inset-bottom,0px));max-height:52dvh}body.pbf.pbf-mo .toast{display:none}body.pbf .toast{width:max-content;bottom:calc(74px + env(safe-area-inset-bottom,0px))}
   body.pbf .walk-pad{bottom:12px}body.pbf-blk .plan-btns{visibility:hidden}
 }
 @media (max-width:380px){body.pbf .topbar .save-state{display:none}}

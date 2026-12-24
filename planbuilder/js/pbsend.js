@@ -63,6 +63,9 @@ export function installSend(app) {
   /* More → Downloads → Customer page: the same page as a file */
   S.download = async () => { if (!drawn()) { app.toast('Draw or open a plan first.'); return; } app.toast('Making the page…'); try { const pics = await S.pictures(), r = await X.build({ pics }), u = URL.createObjectURL(new Blob([r.html], { type: 'text/html' })), l = document.createElement('a'); l.href = u; l.download = X.slug(r.M.title) + '.html'; document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 20000); app.toast('Downloaded. Open it on any phone or computer.'); } catch (e) { app.toast('The page could not be made just now. Check the internet and try again.', 5000); } };
 
+  /* may this person put things on this job's portal? (no job yet: by role) */
+  S.may = async role => { const B = api(), J = P().crmJob; if (!B) return false; if (!J || !J.pid) return /^(admin|office|pm)$/.test(role || ''); try { const s = await B.state(J.pid, P().id); return !!(s && s.portal); } catch (e) { return false; } };
+
   S.open = X.open = async (o = {}) => {
     if (!drawn()) { app.toast(P().attic ? 'First the size of the main attic.' : 'Draw or open a plan first.'); return; }
     if (app.frame) app.frame.more(false); if (o.video) S.video = { ...o.video, plan: P().id }; if (S.video && S.video.plan !== P().id) S.video = null;
@@ -95,6 +98,7 @@ export function installSend(app) {
       else if (lead) w.innerHTML = fixed(name, 'A lead has no portal yet. It is saved with the lead');
       else if (!s.portal) w.innerHTML = fixed(name, 'It is saved with the job. The PM, the office or an admin sends it');
       else { w.innerHTML = `<label class="sd-k"><input type="radio" name="sd-w" value="portal"${st.place === 'portal' ? ' checked' : ''}><span><b>Their portal</b><small>${name}${s.link ? '' : '. Their portal is not set up yet: they see it once it is'}</small></span></label><label class="sd-k"${s.link ? '' : ' aria-disabled="true"'}><input type="radio" name="sd-w" value="link"${st.place === 'link' && s.link ? ' checked' : ''}${s.link ? '' : ' disabled'}><span><b>Copy a link</b><small>${s.link ? 'Also on their portal, and you get the link to paste in your own message' : 'There is a link once their portal is set up'}</small></span></label>`; $$('[name=sd-w]').forEach(r => { r.onchange = () => { st.place = r.value; }; }); }
+      if (S.video && !(s.portal && !lead)) { const i = $('[data-p=video]'); if (i) { T.video = i.checked = false; i.disabled = true; note('video', 'Not sent with this. Download it from the recorder'); } }
       b.innerHTML = web ? btn('web', 'Send', 1) + btn('save', 'Save, don’t send yet') : lead || !s.portal ? btn('save', lead ? 'Save to the lead' : 'Save for the PM to send', 1) : btn('on', live ? 'Send the new version' : 'Send', 1) + btn(live ? 'off' : 'save', live ? 'Take it off the portal' : 'Save, don’t send yet');
       say(msg || (web ? 'No text or e-mail goes out.' : live ? 'The customer sees this page now. Sending again changes what they see.' : d ? 'Saved with ' + s.name + '. Not on the portal yet.' : lead ? 'Saving does not show it to the customer.' : 'They see it the next time they open their portal. No text or e-mail goes out.'), k);
     }
