@@ -12,6 +12,7 @@ import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildRoomFix, mergeGroup, tileMat as roomTile } from './roomfix3d.js';   // patch ROOMDESIGN
+import { outdoorMat, buildOutdoor, buildOutdoorOpening, finishOutdoor } from './outdoor3d.js';   // patch OUTDOOR
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
@@ -303,6 +304,7 @@ export class View3D {
   productMat(productId, fallback, repeatFt = 2, opts = {}) {
     const p = findProduct(this.app.catalog, productId);
     const color = p ? p.color : fallback;
+    const om = outdoorMat(p, opts); if (om) return om;   /* patch OUTDOOR: stamped concrete, flagstone, tongue-and-groove … */
     const t = this.tex(p);
     if (t) {
       const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, side: opts.side ?? THREE.FrontSide });
@@ -380,6 +382,7 @@ export class View3D {
     }
     if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
     if (this.app.attic3d && !this.opts.holo) this.app.attic3d(this);   // patch ATTICPLAN: an attic plan (attic3d.js)
+    finishOutdoor(this, P);   // patch OUTDOOR: sky, lawn, pools, evening light
     if (this.app.planLayers3D && !this.opts.holo) { const lg = this.app.planLayers3D(); if (lg) this.root.add(lg); }   // plan-set layers (planset.js)
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
@@ -572,7 +575,8 @@ export class View3D {
         if (sill > 0) add(new THREE.BoxGeometry(width + cw * 2.4, 0.09, ct + 0.18), trimM, 0, -h / 2 - 0.05, z + sd * 0.06);
       });
     }
-    if (o.type === 'window') {
+    if (!this.opts.holo && buildOutdoorOpening(this, grp, p, o, width, h, t)) { /* patch OUTDOOR: garage, entry and patio doors */ }
+    else if (o.type === 'window') {
       add(new THREE.BoxGeometry(width - fr * 2, h - fr * 2, 0.04), glass, 0, 0, 0);
       add(new THREE.BoxGeometry(width - fr * 2, 0.12, 0.16), frameM, 0, 0, 0.02);   // meeting rail
       [-1, 1].forEach(sd => add(new THREE.BoxGeometry(width - fr * 2, 0.08, 0.1), frameM, 0, sd * (h / 2 - fr - 0.04), 0.04));
@@ -648,7 +652,8 @@ export class View3D {
     const fk = this.opts.holo ? null : fixtureKind(p, type);
     // is there a wall right behind this local point of the item? (tile surrounds only go where there is a wall)
     const near = (lx, lz) => { const a = -it.rot * Math.PI / 180, wx = it.x + lx * Math.cos(a) + lz * Math.sin(a), wz = it.y - lx * Math.sin(a) + lz * Math.cos(a); return level.walls.some(w => projectOnSeg({ x: wx, y: wz }, w.a, w.b).d < (w.thickness || 0.5) / 2 + 0.7); };
-    if (!this.opts.holo && p && (it.look || p.rk) && buildRoomFix(this, grp, add, it, p, level)) { mergeGroup(grp); }   /* patch ROOMDESIGN: kitchen and bath pieces */
+    if (!this.opts.holo && it.od && buildOutdoor(this, grp, it, level)) { /* patch OUTDOOR: roofs, outdoor kitchens, fireplaces, yard, furniture */ }
+    else if (!this.opts.holo && p && (it.look || p.rk) && buildRoomFix(this, grp, add, it, p, level)) { mergeGroup(grp); }   /* patch ROOMDESIGN: kitchen and bath pieces */
     else if (fk && buildFixture(fk, add, it, p, m, this.counterMat(it, level), level, near)) { /* detailed piece */ }
     else if (type === 'base') {
       add(RB(W, H - 0.15, D - 0.1), m, 0, (H - 0.15) / 2, 0.05);

@@ -20,7 +20,7 @@ export const CATEGORIES = [
   ['electrical', 'Electrical'], ['landscape', 'Landscape'], ['hardscape', 'Patios, walks & drives'], ['outdoor', 'Decks, fences & outdoor'],
   ['furniture', 'Furniture'], ['commercial', 'Commercial'], ['structure', 'Structure, MEP & site'], ['labor', 'Labor & fees'], ['mitigation', 'Water / fire mitigation'], ['other', 'Other'],
 ];
-export const UNITS = ['EA', 'SF', 'SY', 'LF', 'SQ', 'GAL', 'SHEET', 'CY', 'HR', 'LS'];
+export const UNITS = ['EA', 'SF', 'SY', 'LF', 'SQ', 'GAL', 'SHEET', 'CY', 'HR', 'LS', 'SET'];
 // Categories that finish the outside of a wall, and categories that make an area an outdoor one.
 export const EXTERIOR_CATS = ['siding', 'masonry'];
 export const OUTDOOR_CATS = ['landscape', 'hardscape', 'outdoor'];
