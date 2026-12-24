@@ -15,6 +15,10 @@ const inv = o => Object.assign({ id: 'N1', pid: S.pid, invNum: '1042', type: 'cl
 const queue = async o => { fresh(); await C.queueApproval(Object.assign({ pid: S.pid, jobName: 'Sample', pm: null, to: TO, attachments: [], meta: {} }, o)); }, at = (d, h, m) => new Date(Date.parse(d + 'T15:00:00Z') + (h - 9) * 3600e3 + m * 60e3).toISOString();
 const day = async (d, from) => { const b = mails().length; for (let i = 0; i < 48; i++) { const t = at(d, 9, (from || 5) + i * 10); W.setAt(t); fresh(); await C.releaseScheduled({}); } return mails().length - b; };
 const auto = id => W.put('gc_approval_queue', q().map(x => x.id === id ? Object.assign({}, x, { autoApproved: true }) : x));
+// one copy: the lines of the daily limit came in from two branches
+{ const src = (await import('fs')).readFileSync(new URL('../../netlify/functions/portal.js', import.meta.url), 'utf8'), cnt = rx => (src.match(rx) || []).length;
+  const c = ['CAP_SAY', 'capNext', 'capHoldOn', 'aqSendHold'].map(k => cnt(new RegExp('(?:const|let|var|function)\\s+' + k + '\\b', 'g')) + cnt(new RegExp('(?:^|[;{}]\\s*)' + k + '\\s*=(?!=)', 'gm')));
+  ok(c.every(x => x === 1), 'one copy of CAP_SAY, capNext, capHoldOn and aqSendHold in portal.js', c); }
 // a
 for (const change of [false, true]) {
   world('2027-01-13T02:30:00Z'); W.put('invoices', []); W.put('invs', [inv()]); fresh(); await C.queueInvoiceMail('N1', { email: 'admin.sample@grayco-cs.com' }); await appr('appr_inv_N1'); auto('appr_inv_N1');
