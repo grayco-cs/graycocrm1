@@ -67031,6 +67031,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
   function watchable(el){
     if(!el || el.nodeType!==1) return false;
     if(/password/i.test((el.getAttribute && el.getAttribute('autocomplete'))||'') || el.id==='gcSpPw' || (el.closest && el.closest('#gc-auth-gate,#gc-pw-screen'))) return false;   /* patch PWRESET */
+    if(el.matches && el.matches('._peChk,._caNo,[data-srref]')) return false;   /* patch BILLONCE */
     var t=el.tagName;
     if(t==='TEXTAREA') return true;
     if(t==='INPUT'){ var ty=(el.type||'text').toLowerCase(); return ['text','date','time','number','email','tel','search',''].indexOf(ty)>=0; }

@@ -98,6 +98,9 @@ swap(AD, "    var pn = ppOf(), po = body.querySelector('#_pnInv').selectedOption
     var pn = ppOf(), po = body.querySelector('#_pnInv').selectedOptions[0],""")
 swap(AD, "(iv.invNum ? ' · inv ' + iv.invNum : '')) + '</option>'; }).join('') + '</select>'\n    + '<input id=\"_pnReason\"", "(iv.invNum ? ' · inv ' + iv.invNum : '') + (ppOf() && ppOf().cleared && !ppOf().cleared(iv) ? ' · not approved yet' : '')) + '</option>'; }).join('') + '</select>'\n    + '<input id=\"_pnReason\"")
 
+# 5b. a check number typed for one bill never comes back in the box of the next one (the page puts typed text back by the place of the box)
+swap(I, "    var t=el.tagName;\n    if(t==='TEXTAREA') return true;\n    if(t==='INPUT'){ var ty=(el.type||'text')", "    if(el.matches && el.matches('._peChk,._caNo,[data-srref]')) return false;" + NOTE + "\n    var t=el.tagName;\n    if(t==='TEXTAREA') return true;\n    if(t==='INPUT'){ var ty=(el.type||'text')")
+
 # 6. payment details and lump-sum payments: the other computers are asked first
 pdnew = "  f = f || {};\n  if (isBill(r) && !isPaid(r) && !f.asked && W._gcPartPaid && W._gcPartPaid.look) return W._gcPartPaid.look(r.id, W._gcPartPaid(r).left).then(function(x){ return x.error ? { ok: false, error: x.error } : save(id, Object.assign({}, f, { asked: true })); });" + NOTE + "\n  var A = amtOf(r), before = get(r), pays = arr(r.payments).map(clone), amt = r2(f.amount)"
 swap((I, PD), "  f = f || {};\n  var A = amtOf(r), before = get(r), pays = arr(r.payments).map(clone), amt = r2(f.amount)", pdnew)
