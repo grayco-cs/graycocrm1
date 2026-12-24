@@ -14,7 +14,7 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { c ? pass++ : fail++; console.l
 Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok-test', TWILIO_FROM: '+19015550000' });
 const SMS = [], f0 = globalThis.fetch;   /* texts are recorded, never sent */
 globalThis.fetch = async (u, o) => /api\.twilio\.com/.test(String((u && u.url) || u)) ? (SMS.push(Object.fromEntries(new URLSearchParams(o.body))), new Response(JSON.stringify({ sid: 'SM' + SMS.length }), { status: 201 })) : f0(u, o);
-const S = W.S; W.setAt('2027-01-12T18:00:00Z'); W.fullClock();
+const S = W.S; W.setAt('2027-01-12T18:00:00Z'); W.fullClock(); W.newOnly(true);
 const L = f => require(path.join(W.FNDIR, f)), C = L('portal.js')._core, P = L('_lib/pause.js'), PW = L('_lib/personwall.js'), CQ = L('_lib/custquiet.js'), G = L('_lib/golive.js'), WEL = L('_lib/welcome.js'), REL = L('cust-release.js');
 const fresh = () => { C._reset(); if (W.resetCaches) W.resetCaches(); try { P.reset(); } catch (e) {} try { PW._reset(); } catch (e) {} try { G.resetCutoff(); } catch (e) {} try { L('_lib/newcust.js')._reset(); } catch (e) {} };
 W.seedSample({ photos: 0, crmDocs: false }); const cp = o => JSON.parse(JSON.stringify(o)), K0 = cp(W.KV), T0 = cp(W.TABLES), back = (o, z) => { Object.keys(o).forEach(k => { if (!(k in z)) delete o[k]; }); Object.assign(o, cp(z)); };

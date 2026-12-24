@@ -2647,6 +2647,7 @@ async function aqSend1(item, now){
   const src = glSourceAt(item);
   /* patch WELCOMEAPPR item 4: a card a person approved that only data-entry mode held is released as approved — the go-live "from the past"
      rule does not turn it down (its deadline / appointment time is checked instead: pauseStale) */
+  if ((item.pauseHeld === true && item._pauseRelease === true) || item.wasHeld === true) return aqSend0(item, now);   /* HELDCHECK: + one that came back from the hold and a person said yes to again */
   if (!NCU().byCrm(item, item)) return aqSend0(item, now);   /* patch NEWONLY: a person's own Send goes, whatever day its paper is from; what was approved before January 4 never does (aqSendHold) */
   if (G.isOld(src)) {
     try { console.log('[portal] skipped: before go-live — ' + s(item.kind) + ' ' + s(item.id)); } catch (e) {}
@@ -3484,7 +3485,7 @@ async function sendScheduled(id, how, me){
   /* HELDCHECK (12/24): voided, paid, changed … since it was approved → never the old message; not readable → the next run asks again */
   const hv = stale || NCU().cardOld(r.result) ? {} : await HC().check(r.result, Date.now());
   if (hv.later || hv.drop || hv.again) return heldOutcome(r.result, claim, hv);
-  const sent = stale ? { ok: false, expired: true, error: 'Expired, not sent — ' + stale + '.' } : await CQ().run(how, function(){ return aqSendHold(r.result, at0); }, wasHeld && how === 'release' ? { backlog: 1 } : undefined);
+  const sent = stale ? { ok: false, expired: true, error: 'Expired, not sent — ' + stale + '.' } : await CQ().run(how, function(){ return aqSendHold(wasHeld ? Object.assign({}, r.result, { _pauseRelease: true }) : r.result, at0); }, wasHeld && how === 'release' ? { backlog: 1 } : undefined);
   const who0 = me || r.result.scheduledMe || { by: r.result.scheduledBy || 'GrayCo' };
   const stOk = sent.ok ? 'sent' : sent.pauseHeld || sent.capped ? 'scheduled' : sent.expired ? 'expired' : 'waiting';
   r = await kvListUpdate(AQ_KEY, function(l){

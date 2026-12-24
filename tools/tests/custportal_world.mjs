@@ -349,3 +349,7 @@ export function resetCaches(){
   try { require(FNDIR + '/_lib/design3d.js')._reset(); } catch (e) {}   /* patch PORTAL3D */
   try { require(FNDIR + '/portal-sign.js')._ps._reset(); } catch (e) {}
 }
+/* patch NEWONLY (_lib/newcust.js: automatic messages go only to people added from January 4 on): this world's sample customer is from before, so the
+   tests of other things run with that rule switched off. newOnly(true) turns it on (test_NEWONLY_fn, test_LEADWELCOME_fn part 7-8). */
+export function newOnly(on){ require(FNDIR + '/_lib/newcust.js')._t.set(on ? null : { off: true }); }
+newOnly(false);

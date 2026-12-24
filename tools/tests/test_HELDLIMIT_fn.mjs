@@ -1,6 +1,6 @@
 /* HELDCHECK + PERSONWALL together (12/24): what waited and the limit per person.
    a: an approved message stopped by the 8-a-day limit stays held (never "waiting for a person", never "sent") and is looked at fresh the next day
-   b: a customer with 10 held messages on January 1: never more than 8 that day, nothing lost, nothing twice; old ones only as "Still send this?"
+   b: a customer with 10 held messages when data-entry mode (switched on again in January) ends: never more than 8 that day, nothing lost, nothing twice; old ones only as "Still send this?"
    Offline world, made-up people. Usage: node tools/tests/test_HELDLIMIT_fn.mjs */
 import { createRequire } from 'module'; import path from 'path';
 const require = createRequire(import.meta.url), W = await import('./custportal_world.mjs');
@@ -31,9 +31,10 @@ for (const change of [false, true]) {
 }
 // b
 for (const by of ['a person', 'the automatic rule']) {
-  world('2026-12-12T17:00:00Z', true); for (let i = 1; i <= 3; i++) { await queue({ id: 'OLD' + i, kind: 'document', subject: 'Old paper ' + i, html: '<p>Old paper number ' + i + '</p>', meta: { ref: 'O' + i } }); await appr('OLD' + i); }
-  W.setAt('2026-12-29T17:00:00Z'); for (let i = 1; i <= 10; i++) { await queue({ id: 'H' + i, kind: 'document', subject: 'Paper ' + i, html: '<p>Paper number ' + i + '</p>', meta: { ref: 'T' + i } }); await appr('H' + i); if (by !== 'a person') auto('H' + i); }
-  const n = []; for (const d of ['2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05', '2027-01-06']) n.push(await day(d));
+  world('2027-01-06T17:00:00Z', true); W.put('gc_automation_pause', { on: true, at: '2027-01-06T12:00:00Z', since: '2027-01-06T12:00:00Z', by: 'x' }); fresh(); for (let i = 1; i <= 3; i++) { await queue({ id: 'OLD' + i, kind: 'document', subject: 'Old paper ' + i, html: '<p>Old paper number ' + i + '</p>', meta: { ref: 'O' + i } }); await appr('OLD' + i); }
+  W.setAt('2027-01-19T17:00:00Z'); for (let i = 1; i <= 10; i++) { await queue({ id: 'H' + i, kind: 'document', subject: 'Paper ' + i, html: '<p>Paper number ' + i + '</p>', meta: { ref: 'T' + i } }); await appr('H' + i); if (by !== 'a person') auto('H' + i); }
+  W.setAt('2027-01-22T14:00:00Z'); W.put('gc_automation_pause', { on: false, at: '2027-01-22T14:00:00Z' });
+  const n = []; for (const d of ['2027-01-22', '2027-01-23', '2027-01-24', '2027-01-25', '2027-01-26', '2027-01-27']) n.push(await day(d));
   const subj = mails().map(m => m.subject), h = q().filter(x => /^H/.test(x.id)), old = q().filter(x => /^OLD/.test(x.id)), td = (W.get('gc_office_tasks') || []).filter(x => /still send/i.test(x.label || ''));
   console.log('INFO ' + by + ' approved them: per day ' + n.join(' ') + ' · cards ' + h.map(x => x.status).join(' '));
   if (by === 'a person') ok(Math.max(...n) === 3 && n.reduce((a, b) => a + b, 0) === 10 && n[5] === 0, 'b a person: at most 3 a day, all 10 have gone after 5 days', n);

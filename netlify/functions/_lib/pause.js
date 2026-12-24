@@ -116,7 +116,9 @@ function parseFlag(v){
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
   return v && typeof v === 'object' ? v : null;
 }
-/* the flag, read with the service key straight from gc_kv; null row = not paused; anything unreadable = paused */
+/* the flag, read with the service key straight from gc_kv; anything unreadable = paused. Until the end date a missing, empty or broken setting is
+   paused too (only a saved on:false opens it); after it a missing one is not paused */
+function flagOk(v){ return !!v && typeof v === 'object' && !Array.isArray(v) && typeof v.on === 'boolean'; }
 async function readFlag(){
   const e = sbEnv(), f = globalThis.fetch;   /* a GET to Supabase is never a "send", so the guard lets it through */
   if (!e.key) return { paused: true, why: 'the pause flag cannot be read (no SUPABASE_SERVICE_KEY) — failing closed' };
@@ -127,6 +129,7 @@ async function readFlag(){
     if (!Array.isArray(rows)) return { paused: true, why: 'the pause flag answer was not a list — failing closed' };
     const v = rows[0] ? parseFlag(rows[0].value) : null;
     if (autoEnded(v)) return { paused: false, why: '', flag: Object.assign({}, v, { on: false, autoEnded: true, endedAt: new Date(ENDS_AT).toISOString() }) };   /* OWNERDEC */
+    if (_clock.now() < ENDS_AT && !flagOk(v)) return { paused: true, why: 'the pause setting is missing — failing closed', flag: null };
     return { paused: !!(v && v.on), why: v && v.on ? 'data-entry mode is on' : '' , flag: v };
   } catch (err) { return { paused: true, why: 'the pause flag cannot be read (' + s(err && err.message) + ') — failing closed' }; }
 }

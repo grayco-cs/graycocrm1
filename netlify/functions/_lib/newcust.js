@@ -92,7 +92,7 @@ async function inSnap(f){ const S = await snap(); return !!(S.salt && S.set.size
 
 /* ── who is this ── → 'new' | 'before' | 'none' (on no record) | 'sub' | 'unreadable'; from = the first day that counts as new */
 async function who(addrs, o){
-  o = o || {}; const mine = Array.from(new Set((addrs || []).map(PW().clean).filter(Boolean))); if (hook && hook.who) return hook.who(mine, o);
+  o = o || {}; const mine = Array.from(new Set((addrs || []).map(PW().clean).filter(Boolean))); if (hook && hook.off) return 'new'; if (hook && hook.who) return hook.who(mine, o);
   try {
     const data = await PW().lists(!!o.fresh); if (!Object.keys(data || {}).length) return 'unreadable'; if (!mine.length) return 'none';
     const f = firstOf(data, mine), from = o.from || NEW_DAY;

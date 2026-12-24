@@ -27,5 +27,10 @@ ok(!(await P.isPaused({ fresh: true })) && GL.live() && GL.inJanuary() && /done|
 for (const m of ['00', '10', '20', '30']) { W.setAt('2027-01-04T15:' + m + ':00Z'); fresh(); await C.releaseScheduled({}); }
 ok(mails().length === 2 && ['N1', 'N2'].every(i => card('appr_inv_' + i).status === 'sent'), '3b what waited goes from then on, each once', { m: mails().map(x => x.subject), st: W.get('gc_approval_queue').map(c => [c.status, c.note, c.lastError]) });
 ok(GL.isOld('2027-01-03') === true && GL.isOld('2027-01-04') === false && GL.cutoffDay() === '2027-01-04', '4 a paper dated January 3 is old, one dated January 4 is not (whatever the hour); an earlier saved day does not count', GL.cutoffDay());
+{ /* the setting itself is missing or broken: until the start that counts as "data-entry mode on"; only a saved "off" opens it */
+  const at = async (iso, v) => { W.setAt(iso); W.put('gc_automation_pause', v); fresh(); return P.isPaused({ fresh: true }); }, bad = [null, {}, [], 'xyz', { at: 'x' }], before = [], after = [];
+  for (const v of bad) { before.push(await at('2027-01-04T14:59:00Z', v)); after.push(await at('2027-01-04T15:00:00Z', v)); }
+  ok(before.every(x => x === true) && after.every(x => x === false), '6 setting missing, empty, a list or rubbish: held until January 4, 9 AM, open from then on', { before, after });
+  ok(await at('2027-01-03T15:00:00Z', { on: false, at: '2027-01-02T15:00:00Z' }) === false && await at('2027-01-05T15:00:00Z', { on: true, at: '2027-01-05T14:00:00Z' }) === true, '6b a saved "off" stays off; switched on again after the start stays on'); }
 const d = await GL.admin('date', { date: '2027-01-02' }, { name: 'A' }); ok(d.ok === false && /January 4/.test(d.error), '5 an admin cannot set an earlier day', d);
 console.log('\nSTARTDATE ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);
