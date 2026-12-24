@@ -6,6 +6,7 @@
 //   B. the CRM: the GrayCo Photos review row has Phone / E-mail and "＋ Save and make the job" (posts act contact with the phone);
 //      ＋ Make it a project on a lead with no phone / e-mail stops with the box, saves it on the lead and goes on to the ➕ New project form; a lead
 //      with a phone goes straight on; the money-inbox ＋ New job (NEWPROJ's ➕ New project, a data-entry form) only notes a missing phone / e-mail — "Save without" goes on (owner 11/15).
+import { kvCond } from './lib/kvcond.mjs';
 import { createRequire } from 'module';
 import path from 'path'; import fs from 'fs';
 const require = createRequire(import.meta.url);
@@ -31,6 +32,7 @@ const FN = path.join(BUILD, 'netlify/functions');
     if (u.startsWith('https://api.companycam.com/v2/projects')) { const pg = +(new URL(u).searchParams.get('page') || 1); return J(pg === 1 ? CC : []); }
     if (u.startsWith('https://api.companycam.com/v2/users')) return J({}, 404);
     if (u.startsWith('https://sb.test/rest/v1/gc_kv')) {
+      { const c = kvCond(KV, u, init); if (c) return c; }
       if (init && init.method === 'POST') { JSON.parse(init.body).forEach(r => { KV[r.key] = r.value; }); return J([], 201); }
       const m = /key=in\.\(([^)]*)\)/.exec(decodeURIComponent(u)), m2 = /key=eq\.([^&]*)/.exec(decodeURIComponent(u)); const keys = m ? m[1].split(',').map(x => x.replace(/"/g, '')) : m2 ? [m2[1]] : [];
       return J(keys.filter(k => KV[k] !== undefined).map(k => ({ key: k, value: KV[k] })));

@@ -5,7 +5,7 @@
        PDF attached) + a text with the portal link. Nothing goes until a person approves it.
      3 hours or more after it went, 9 AM–5 PM Central on a weekday, still unpaid and no answer → ONE office To-Do: call them.
    No other reminder follows. Never for: a paid / draft / in-review / history / copied invoice, one dated before the go-live, a paused or
-   history job, a job whose payment reminders are off, or while data-entry mode is on (nothing before Jan 1). ⚡ Automations "past_due_31".
+   history job, a job whose payment reminders are off, or while data-entry mode is on (nothing before January 4). ⚡ Automations "past_due_31".
    Run hourly by auto-wins.js. */
 'use strict';
 const A = require('./auto-common.js'), AR = require('./auto-ar.js');
@@ -52,6 +52,7 @@ async function run(opts){
   for (const r of invs) {
     const o = open(C, data, r, today); if (!o) continue;
     if (await require('./invhold.js').held(data, r, now)) { rep.notApproved = (rep.notApproved || 0) + 1; continue; }   /* patch ACCTANS */
+    if (await require('./invhold.js').payWait(r)) { rep.payWaiting = (rep.payWaiting || 0) + 1; continue; }   /* patch PAYJOIN */
     const id = PRE + s(r.id), card = cards[id], number = C.invNumber(r), client = s(o.p.client || o.p.customer || o.p.clientName);
     if (card) {   /* it went: later that day, no answer → call */
       const at = Date.parse(s(card.sentAt));

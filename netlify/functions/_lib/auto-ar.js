@@ -9,7 +9,7 @@
    history, a QuickBooks copy, a draft / in-review invoice, a job whose customer e-mails are paused (Customer portal →
    More → Pause automatic e-mails), a history job, a job whose ⏰ Payment reminders switch is off (⚙ Automations), or
    while ⏸ Data-entry mode is on. One item per invoice per step (7 / 15 / 30); while one waits, the next is not added.
-   patch MONEYREVIEW (owner 12/14, Review 6 decision 5): OFF until data-entry mode ends Jan 1 2027 (the go-live turns ar_reminders on).
+   patch MONEYREVIEW (owner 12/14, Review 6 decision 5): OFF until data-entry mode ends January 4, 2027 (the go-live turns ar_reminders on).
    Then the office approves the FIRST reminder of each invoice (an ✅ Approvals card, as before); once a PERSON approved and sent it, the
    later steps of that same invoice go by themselves — the explicit per-kind allowlist entry payment_reminder in _lib/autoappr.js
    SERIES_AUTO / seriesMaySend (a 24 h auto-approval or an auto-approve rule never starts a series; a first card not approved → the
@@ -93,6 +93,7 @@ async function run(opts){
     try { if (require('./invlink.js').notCounted(r, p)) { rep.skipped++; continue; } } catch (e) {}   /* INVLINK: a past job's CRM-made draw is not money owed — no reminder */
     if (!C.jaAllows(data, p, 'paymentReminders')) { rep.off++; continue; }
     if (await require('./invhold.js').held(data, r, now)) { rep.notApproved = (rep.notApproved || 0) + 1; continue; }   /* patch ACCTANS: nobody approved this invoice yet — no reminder */
+    if (await require('./invhold.js').payWait(r)) { rep.payWaiting = (rep.payWaiting || 0) + 1; continue; }   /* patch PAYJOIN: a recorded payment waits on Data check */
     const number = C.invNumber(r), amt = C.invAmount(r), pm = C.pmOf(data, p), client = s(p.client || p.customer || p.clientName);
     /* 45 days: the PM calls (once per invoice) */
     if (days >= CALL_DAYS) {

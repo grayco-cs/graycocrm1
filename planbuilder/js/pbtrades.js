@@ -102,22 +102,24 @@ export function installTrades(app) {
     const p = P(), r = T.compute(), need = SU.needsInfo(p, null);
     const pick = T.pick || (T.pick = {});
     const hasRoom = p.levels.some(L => L.rooms.length);
-    r.trades.forEach(t => { if (pick[t.id] == null) pick[t.id] = t.measured > 0 || (t.id === 'demo' && r.remodel && t.lines.length > 1); });
+    r.trades.forEach(t => { if (pick[t.id] == null) pick[t.id] = t.measured > 0 || t.read > 0 || (t.id === 'demo' && r.remodel && t.lines.length > 1); });
     const J = p.crmJob, M = crmM();
-    const st = l => l.status === 'needs-info' ? '<span class="pbt-st need">Needs info</span>' : l.status === 'sub-needed' ? '<span class="pbt-st sub">Sub needed</span>' : l.price ? `<span class="pbt-st ok">${esc(money(l.price.cost))} / ${esc(l.unit)}</span>` : '<span class="pbt-st pn">price needed</span>';
+    const st = l => l.read != null ? '<span class="pbt-st need">Not proven</span>' : l.status === 'needs-info' ? '<span class="pbt-st need">Needs info</span>' : l.status === 'sub-needed' ? '<span class="pbt-st sub">Sub needed</span>' : l.price ? `<span class="pbt-st ok">${esc(money(l.price.cost))} / ${esc(l.unit)}</span>` : '<span class="pbt-st pn">price needed</span>';
     const n = r.trades.filter(t => pick[t.id]).length;
     body.innerHTML = `<div class="pbe-sec">
         ${need.length ? `<div class="pbe-need"><b>Setup questions open (${need.length})</b> — they come in as “Needs info” lines, never a guess.<ul>${need.slice(0, 6).map(x => `<li>${esc(x.label)}</li>`).join('')}${need.length > 6 ? `<li>… ${need.length - 6} more</li>` : ''}</ul></div><button type="button" class="pbe-lnk" data-setup>❓ Answer the setup questions</button>` : '<div class="pbe-st ok">✓ The setup questions are answered.</div>'}
+        ${r.held.length ? `<div class="pbe-need" data-held="1"><b>Not proven: measure before you use this.</b> The computer read the walls from ${esc([...new Set(r.held.map(x => x.sheet))].join(', '))}. Until a person checked them the draft gets these lines without an amount.</div><button type="button" class="pbe-lnk" data-okwalls>✓ I checked the walls against the sheet</button>` : ''}
         ${!hasRoom ? '<div class="pbe-st warn">No rooms drawn yet: floors, paint and ceilings need rooms (R).</div>' : ''}
       </div>
-      <div class="pbe-sec" data-trades>${r.trades.map(t => `<details class="pbt-tr" data-tr="${t.id}"><summary><input type="checkbox" data-pick="${t.id}" ${pick[t.id] ? 'checked' : ''} aria-label="Send ${esc(t.name)}"><span>${esc(t.name)}</span><span class="n">${t.measured ? t.measured + ' measured' : 'nothing drawn yet'}${t.needs ? ' · ' + t.needs + ' needs info' : ''}</span></summary>
-        <table class="pbt-tb"><tbody>${t.lines.map(l => `<tr><td>${esc(l.desc)}<small>${esc(l.why || '')}${l.price ? ' · ' + esc(l.price.from + ': ' + l.price.name) : ''}</small></td><td class="q">${l.status === 'measured' ? esc(num(l.qty) + ' ' + l.unit) : ''}</td><td class="q">${st(l)}</td></tr>`).join('')}</tbody></table></details>`).join('')}</div>
+      <div class="pbe-sec" data-trades>${r.trades.map(t => `<details class="pbt-tr" data-tr="${t.id}"><summary><input type="checkbox" data-pick="${t.id}" ${pick[t.id] ? 'checked' : ''} aria-label="Send ${esc(t.name)}"><span>${esc(t.name)}</span><span class="n">${t.measured ? t.measured + ' measured' : t.read ? t.read + ' not proven' : 'nothing drawn yet'}${t.needs ? ' · ' + t.needs + ' needs info' : ''}</span></summary>
+        <table class="pbt-tb"><tbody>${t.lines.map(l => `<tr><td>${esc(l.desc)}<small>${esc(l.why || '')}${l.price ? ' · ' + esc(l.price.from + ': ' + l.price.name) : ''}</small></td><td class="q">${l.read != null ? esc(num(l.read) + ' ' + l.unit) : l.status === 'measured' ? esc(num(l.qty) + ' ' + l.unit) : ''}</td><td class="q">${st(l)}</td></tr>`).join('')}</tbody></table></details>`).join('')}</div>
       <div class="pbe-acts"><button type="button" class="pbe-b go wide" data-send ${n ? '' : 'disabled'}>${sendLabel(n)}</button></div>
       <div data-msg>${msg || `<div class="pbe-st${M ? '' : ' warn'}">${M ? (J && J.pid ? `The draft goes on ${esc(J.name || J.pid)}: one estimate, a section per trade. Sending again updates the same draft (the earlier lines are archived on the estimate).` : 'This plan is not tied to a CRM job: the draft is saved in the Estimate Builder by the plan name. (🏠 Start → Start from a job ties it.)') : 'Sending works when PlanBuilder is opened from the CRM (📐 on the job). The quantities above are ready.'}</div>`}</div>
       <p class="pbe-note">Quantities only from what is drawn and the setup answers — no waste, labor or price is made up. Labor is “Sub needed”. Prices only from the CRM’s Rate Book / Products; anything else is “price needed”. Past job prices are not used.</p>`;
     body.onclick = e => {
       if (e.target.closest('[data-pick]')) return;
       if (e.target.closest('[data-setup]')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); if (app.easy && app.easy.openSetup) app.easy.openSetup({ then: () => T.open() }); return; }
+      if (e.target.closest('[data-okwalls]')) { app.okWalls(r.held.map(x => x.id), 'Walls checked against the sheet'); paint(body); return; }
       if (e.target.closest('[data-send]')) send(body);
     };
     body.onchange = e => { const c = e.target.closest('[data-pick]'); if (c) { pick[c.dataset.pick] = c.checked; const k = r.trades.filter(t => pick[t.id]).length, b = body.querySelector('[data-send]'); b.disabled = !k; b.textContent = sendLabel(k); } };

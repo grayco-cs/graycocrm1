@@ -32,7 +32,7 @@ function rig(data){
   DATA = data; KV = { gc_approval_queue: [], gc_office_tasks: [], gc_sign_requests: [], gc_lien_waivers: [] }; SVC = {}; PAUSED = false; FETCHES.length = 0;
   Object.assign(CORE, {
     crmData: async () => clone(DATA),
-    kvRead: async keys => { const o = {}; keys.forEach(k => { o[k] = k in KV ? clone(KV[k]) : clone(DATA[k]); }); return o; },
+    kvRead: async keys => { const o = {}; keys.forEach(k => { o[k] = k in KV ? clone(KV[k]) : DATA[k] === undefined ? null : clone(DATA[k]); }); return o; },
     kvListRead: async k => ({ list: clone(KV[k] || []) }),
     kvListUpdate: async (k, fn) => { const l = clone(KV[k] || []); const r = fn(l); if (!r || !r.list) return { ok: true, unchanged: true, result: r && r.result }; KV[k] = r.list; return { ok: true, result: r.result }; },
     queueApproval: async o => { const l = KV.gc_approval_queue; if (l.some(x => x.id === o.id)) return true; const steps = !o.pm ? ['admin'] : ['pm'];

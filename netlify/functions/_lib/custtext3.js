@@ -11,6 +11,7 @@
                      there) → one text each, only while it still has a balance (read again right before sending); never paid / void / archived
      thank_you_queue 🙏 the job became Completed (payreview.js: only possible once every customer invoice is paid and the contract is
                      fully billed) → ONE text: thank you + the Google review link. Once per job (a re-open + re-complete sends nothing).
+   patch HOLDREMIND (owner 12/24): sign7, due and thank-you start January 4, 9 AM Central; only what happens after that counts.
    Each is an ⚡ Automations switch, default ON (owner 12/17) — no wait for the go-live, no January / approval card, and they pass data-entry
    mode (custquiet meta mainFive → pause.js). Rules for every text: 7 AM–6 PM Central only (outside that this run sends nothing — the
    next hourly run in the window does), a mobile number, STOP / declined texts / the customer's 🔕 (custreach sendText), the customer
@@ -65,8 +66,19 @@ function sentDay(r){ return ymd(r.emailedAt || r.firstSentDate || r.sentAt || r.
 
 async function claim(k, extra){
   const C = core(); let got = false;
-  const r = await C.kvListUpdate(LOG_KEY, function(list){ if (list.some(function(x){ return x.k === k; })) return null; got = true; return { list: list.concat([Object.assign({ k: k, at: new Date(Date.now()).toISOString() }, extra || {})]).slice(-4000) }; });
+  const r = await C.kvListUpdate(LOG_KEY, function(list){ got = false; if (list.some(function(x){ return x.k === k; })) return null; got = true; return { list: list.concat([Object.assign({ k: k, at: new Date(Date.now()).toISOString() }, extra || {})]).slice(-4000) }; });
   return !!(r && r.ok && got);
+}
+/* patch SENTPROOF (12/24): an invoice text goes only when a person sent the invoice or approved it (/sentproof-core.js: a status or a sent date alone is no
+   proof), and never while its approval still waits (the portal does not show it then). ✅ Approvals cannot be read → no text now, the next run asks again.
+   → { ok } | { skip, unread } */
+async function sentProof(data, r, cards){
+  let l = null; try { l = cards ? { list: cards } : await core().kvListRead(core().AQ_KEY); } catch (e) { l = null; }
+  if (!l || !Array.isArray(l.list)) return { skip: 'the approvals could not be read', unread: true };
+  const field = function(name){ const u = arr(data && data.users).find(function(x){ return low(x.name) === low(name) || low(x.email) === low(name); }); return !!u && /\bapm\b|assistant p|superintendent|^super\b/i.test(s(u.role)); };   /* they never send invoices */
+  if (!require('../../../sentproof-core.js').proof(r, l.list, function(name){ return !field(name); })) return { skip: 'no record that a person sent it' };
+  let h = ''; try { h = await require('./invhold.js').held(data, r); } catch (e) { return { skip: 'the approvals could not be read', unread: true }; }
+  return h ? { skip: 'waits for its approval' } : { ok: true };
 }
 /* the first run's stamp: nothing from before it ever texts (no backlog) */
 async function sinceMs(){
@@ -109,11 +121,14 @@ async function sweep(opts){
      A kind whose company switch is off still runs when some job / PM turned it on; every text asks for its own job (CM.allows). */
   const CM = require('./custmsg.js');
   const on = {}, comp = {}; for (const k of KINDS) { comp[k] = await AUTO.isOn(k); on[k] = comp[k] || await CM.anyOn(k).catch(function(){ return false; }); out.kinds[k] = comp[k] ? 'on' : on[k] ? 'off (on for some jobs / PMs)' : 'off'; }
+  /* patch HOLDREMIND: the reminders nobody presses start with everything else (January 4, 9 AM Central); nothing from before it is caught up */
+  const PZ = require('./pause.js'); KINDS.forEach(function(k){ if (on[k] && PZ.reminderHeld(k)) { on[k] = false; out.kinds[k] = 'waits until ' + PZ.ENDS_LABEL; } });
   if (!KINDS.some(function(k){ return on[k]; })) return Object.assign(out, { off: true });
   const now = Date.now();
   if (!inWindow(now)) return Object.assign(out, { quiet: true });
   /* data-entry mode does NOT stop these (owner 12/17: "we can turn those on") — pause.js lets exactly these sends through (meta mainFive) */
   const since = await sinceMs(), sinceDay = centralParts(since).day;
+  const since2 = Math.max(since, PZ._hold.until), since2Day = centralParts(since2).day;   /* HOLDREMIND */
   const data = opts.data || await C.crmData(true);
   const hist = function(r){ return !!(r && (r.importedHistory || r.historyOnly || r.noSend || r.dataEntry === true || /^QB_/i.test(s(r.id)))); };
   const today = centralParts(now).day;
@@ -130,7 +145,7 @@ async function sweep(opts){
     for (const q of reqs) {
       if (low(q.status) !== 'pending' || q.archived || q.deleted || q.cancelled) continue;
       const sent = ymd(q.sentAt || q.mailedAt || q.createdAt); if (!sent || daysBetween(sent, today) < 7) continue;
-      if (daysBetween(sinceDay, sent) + 7 < 0) continue;   /* its 7th day came before this started (no backlog) */
+      if (daysBetween(since2Day, sent) + 7 < 0) continue;   /* its 7th day came before this started (no backlog) */
       const p = projOf(q.pid); if (!live(p)) continue;
       let pm = null; try { pm = C.pmOf(data, p); } catch (e) {}
       tally(await textOne({ data, p, kind: 'ctext_sign7', key: 'sign7|' + s(q.id), sourceAt: q.sentAt || q.createdAt, title: '✍️ Unsigned 7 days: ' + s(q.title),
@@ -143,23 +158,29 @@ async function sweep(opts){
     for (const r of invs) {
       if (!r.id || seen[r.id]) continue; seen[r.id] = 1;
       if (!C.isCustomerInvoice(r) || !invSent(r) || hist(r)) continue;
+      if (require('./invhold.js').workWait(data, r)) { tally({ skipped: 'change-order work not done yet' }); continue; }   /* patch COLOCK2 */
       const p = projOf(r.pid || r.projectId || r.jobId); if (!live(p)) continue;
       const num = C.invNumber(r), amt = C.invAmount(r), due = ymd(r.dueDate || r.due);
       if (on.ctext_invoice && C.invBalance(r) > 0) {
         const sd = sentDay(r);
-        if (sd && daysBetween(sd, today) <= 3 && sd >= sinceDay)   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
-          tally(await textOne({ data, p, kind: 'ctext_invoice', key: 'inv|' + s(r.id), sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '🧾 Invoice ' + num,
+        if (sd && !s(r.shownAt) && daysBetween(sd, today) <= 3 && sd >= sinceDay) {   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
+          const pf = await sentProof(data, r);   /* patch SENTPROOF */
+          if (pf.skip) tally({ skipped: pf.skip }); else tally(await textOne({ data, p, kind: 'ctext_invoice', key: 'inv|' + s(r.id), sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '🧾 Invoice ' + num,
             text: fill(WORDS.ctext_invoice, { num: num, amount: usd(amt), due: due ? ', due ' + when(due) : '' }) }));
+        }
       }
       if (on.ctext_due && due) {
         const left = daysBetween(today, due);
         if (left !== 3 && left !== 1) continue;
-        if (today < sinceDay) continue;
+        if (today < since2Day) continue;
         /* paid status checked again right before sending (the newest CRM copy) */
         const fresh = await C.crmData(true).catch(function(){ return data; });
         const r2 = arr(fresh.invs).concat(arr(fresh.invoices)).find(function(x){ return s(x.id) === s(r.id); }) || r;
         const bal = C.invBalance(r2);
         if (!(bal > 0) || !invSent(r2)) { tally({ skipped: 'paid / void before the reminder' }); continue; }
+        if (require('./invhold.js').workWait(fresh, r2)) { tally({ skipped: 'change-order work not done yet' }); continue; }   /* patch COLOCK2 */
+        { const pw = await require('./invhold.js').payWait(r2); if (pw) { tally({ skipped: pw }); continue; } }   /* patch PAYJOIN */
+        { const pf = await sentProof(fresh, r2); if (pf.skip) { tally({ skipped: pf.skip }); continue; } }   /* patch SENTPROOF */
         tally(await textOne({ data, p, kind: 'ctext_due', key: 'due|' + s(r.id) + '|' + left, sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '📅 Due in ' + left + ' day' + (left === 1 ? '' : 's') + ': invoice ' + num,
           text: fill(WORDS.ctext_due, { num: num, balance: usd(bal), when: left === 1 ? 'tomorrow (' + when(due) + ')' : 'in 3 days (' + when(due) + ')' }) }));
       }
@@ -174,7 +195,7 @@ async function sweep(opts){
       const closedAt = s(p.closedOutAt || (p.pmCloseout && typeof p.pmCloseout === 'object' ? (p.pmCloseout.at || p.pmCloseout.closedOutAt) : ''));
       if (!p || !p.id || p.deleted || hist(p) || p.noAutomations || (!closedAt && !PR.isDone(p.status)) || /archiv/.test(low(p.status))) continue;
       const doneMs = Date.parse(closedAt || s(p.completedAt || p.completionDate || p._completedAt || p.statusChangedAt));
-      if (!isFinite(doneMs) || doneMs < since - DAY || Date.now() - doneMs > 3 * DAY) continue;   /* a fresh completion, after this started */
+      if (!isFinite(doneMs) || doneMs < (since2 > since ? since2 : since - DAY) || Date.now() - doneMs > 3 * DAY) continue;   /* a fresh completion, after this started */
       const mo = PR.moneyOpen(p, arr(data.invs).concat(arr(data.invoices)), arr(data.cos).concat(arr(data.changeOrders)));
       if (!mo.ok) { tally({ skipped: 'not paid in full' }); continue; }
       if (/commercial|\bgc\b|tenant improvement/i.test(s(p.jobType) + ' ' + s(p.type) + ' ' + s(p.customerType) + ' ' + s(p.clientType))) { tally({ skipped: 'commercial / GC job' }); continue; }
@@ -191,4 +212,4 @@ async function sweep(opts){
   return out;
 }
 function CRfirst(data, p){ const c = arr(data.customers).find(function(x){ return s(x.id) && s(x.id) === s(p.customerId); }) || {}; return s(c.firstName) || s(c.name || p.client || p.clientName).split(/\s+/)[0]; }
-module.exports = { KINDS, WORDS, LOG_KEY, preview, sweep, inWindow, invSent, sinceMs, _t: { centralParts, daysBetween } };
+module.exports = { sentProof, KINDS, WORDS, LOG_KEY, preview, sweep, inWindow, invSent, sinceMs, _t: { centralParts, daysBetween } };

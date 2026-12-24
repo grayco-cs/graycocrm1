@@ -570,15 +570,8 @@ async function run(opts){
   back.forEach(cid => { const p = ccById[cid]; if (p.created_at >= CUT && (!p.status || p.status === 'active') && !dis['id:' + cid] && !(idx.id[cid] && idx.id[cid].id !== st.made[cid].id)) { jobFor.ctx = { users: kv.users, records: ptRecords }; jobs.push(jobFor(p, '', '', nowIso)); } });
 
   if (jobs.length || Object.keys(fixes).length || Object.keys(attach).length || unlinkAny) {
-    /* read the list again right before writing (the CRM may have pushed meanwhile) and add to THAT */
-    const P2 = await readProjects();
-    const has2 = {}; P2.list.forEach(r => { if (r && r.id) has2[r.id] = 1; });
-    const add0 = jobs.filter(j => !has2[j.id]);
-    /* patch NODUPES: a job made from a photo project that is an exact copy of a live job (same customer + address, same job — dupes-core.js)
-       is not added: its photo-project ids and details go onto that job */
-    let nodup = { add: add0, fold: {}, merged: [] };
-    try { nodup = require('./_lib/dupes.js').guardAdd('job', P2.list.filter(r => r && !r.deleted && !r.archived && !r.mergedInto), add0, { at: nowIso, by: 'Photo-project sync (duplicate guard)' }); } catch (e) { nodup = { add: add0, fold: {}, merged: [] }; }
-    const add = nodup.add;
+    /* the change is made on the list as it is when it is written, and written only while nobody else saved it since (_lib/listsave.js): else read again and made again on that */
+    let add = [], nodup = { add: [], fold: {}, merged: [] };
     /* patch PMTRACK: no PM from the photo-taker at write time either (the rule above already decided) */
     const fix00 = r => (r && fixes[r.id] && (!s(r.pm) || r.pmBy === 'senior-pm')) ? Object.assign({}, r, fixes[r.id], { pmBy: '' }) : r;
     const fix0 = r => fix00(unlinkRec(r));   /* patch CCMATCH: an Undo first */
@@ -596,13 +589,16 @@ async function run(opts){
       });
       return changed ? Object.assign(out, { ccLinkedBy: 'companycam-sync', ccLinkedAt: nowIso, updatedAt: nowIso, savedAt: nowIso }) : out; };
     const fixN = r => fix(r && nodup.fold[r.id] ? nodup.fold[r.id] : r);   /* patch NODUPES */
-    if (P2.chunked) {
-      const chunks = P2.chunks.map(c => c.map(fixN));
-      chunks[chunks.length - 1] = chunks[chunks.length - 1].concat(add);
-      const rows = chunks.map((c, i) => ({ key: 'projects__chunk' + i, value: c }));
-      rows.push({ key: 'projects__manifest', value: Object.assign({}, P2.manifest, { total: chunks.reduce((n, c) => n + c.length, 0), at: nowIso }) });
-      if (!opts.dry) await kvWrite(rows, epoch);
-    } else if (!opts.dry) await kvWrite([{ key: 'projects', value: P2.list.map(fixN).concat(add) }], epoch);
+    const change = list => {
+      const has2 = {}; list.forEach(r => { if (r && r.id) has2[r.id] = 1; });
+      const add0 = jobs.filter(j => !has2[j.id]);
+      /* patch NODUPES: a job made from a photo project that is an exact copy of a live job (same customer + address, same job — dupes-core.js)
+         is not added: its photo-project ids and details go onto that job */
+      try { nodup = require('./_lib/dupes.js').guardAdd('job', list.filter(r => r && !r.deleted && !r.archived && !r.mergedInto), add0, { at: nowIso, by: 'Photo-project sync (duplicate guard)' }); } catch (e) { nodup = { add: add0, fold: {}, merged: [] }; }
+      add = nodup.add; return { map: fixN, add };
+    };
+    if (opts.dry) change((await readProjects()).list);
+    else { const w = await require('./_lib/listsave.js').save('projects', change, { epoch }); if (!w.ok) throw new Error('jobs list not written: ' + w.error); }
     R.written = add.length; if (nodup.merged.length) R.dupMerged = nodup.merged;
     if (!opts.dry) Object.keys(unl).forEach(jid => unl[jid].forEach(cc => { st.unlinkDone[cc + '|' + jid] = nowIso; }));   /* patch CCMATCH */
   }

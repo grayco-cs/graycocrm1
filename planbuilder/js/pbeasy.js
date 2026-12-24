@@ -21,6 +21,7 @@ import * as SU from './pbsetup.js';
 import * as PH from './pbphoto.js';
 import { detectWallsInImage, planFromImage, applyImport } from './planimport.js';
 import { bridge } from './ebsync.js';
+import { keepMaterials, joinMaterials } from './standards.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -617,7 +618,7 @@ export function installEasy(app) {
     const b = document.getElementById('pbe-rm'); if (!b) return;
     const box = document.createElement('span'); box.className = 'msg'; box.innerHTML = `Join them as: ${['Master bedroom', 'Bedroom', 'Living', 'Office'].map(t => `<button type="button" data-join="${esc(t)}">${esc(t)}</button>`).join(' ')} <button type="button" data-join="">Keep two rooms</button>`;
     b.prepend(box);
-    box.onclick = e => { const t = e.target.closest('[data-join]'); if (!t) return; if (t.dataset.join) { const L = app.level; L.rooms = L.rooms.filter(r => r !== j.r1 && r !== j.r2); const r = addRoom(L, j.pts, { name: t.dataset.join, phase: 'new', floorId: j.r1.floorId, wallFinishId: j.r1.wallFinishId }); r.remodel = { from: j.names }; note('join', { id: r.id, to: t.dataset.join, names: j.names }); app.commit('Rooms joined: ' + t.dataset.join); } box.remove(); paintRemodel(); };
+    box.onclick = e => { const t = e.target.closest('[data-join]'); if (!t) return; let say = ''; if (t.dataset.join) { const L = app.level; L.rooms = L.rooms.filter(r => r !== j.r1 && r !== j.r2); const r = addRoom(L, j.pts, { name: t.dataset.join, phase: 'new' }); say = joinMaterials(r, j.r1, j.r2); r.remodel = { from: j.names }; note('join', { id: r.id, to: t.dataset.join, names: j.names }); app.commit('Rooms joined: ' + t.dataset.join); } box.remove(); paintRemodel(say); };
   }
   E.joinAcross = (w) => joinAcross(app.level, w);
   function splitRoomSheet(room) {
@@ -647,7 +648,7 @@ export function installEasy(app) {
       const parts = SU.splitRect(room.points, st.axis, st.at); if (!parts) return;
       const from = (room.remodel && room.remodel.from) || room.name;
       L.rooms = L.rooms.filter(r => r !== room);
-      parts.forEach((pp, i) => { const r = addRoom(L, pp, { name: st.names[i], phase: 'new', floorId: room.floorId, wallFinishId: room.wallFinishId }); r.remodel = { from, how: 'split' }; });
+      parts.forEach((pp, i) => { const r = addRoom(L, pp, { name: st.names[i], phase: 'new' }); keepMaterials(r, room); r.remodel = { from, how: 'split' }; });
       const a = st.axis === 'x' ? { x: st.at, y: b0.y } : { x: b0.x, y: st.at }, bb = st.axis === 'x' ? { x: st.at, y: b0.y + b0.h } : { x: b0.x + b0.w, y: st.at };
       addWall(L, a, bb, { phase: 'new', thickness: P().settings.intThick });
       SU.setAnswer(P(), 'splitLine', `${st.axis}@${fmtFtIn(st.at - (st.axis === 'x' ? b0.x : b0.y))}`, who());

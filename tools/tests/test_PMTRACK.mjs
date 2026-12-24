@@ -8,6 +8,7 @@
 //   C. the CRM page: the review list counts; Change PM / Company lead; Own lead? Confirm / Not theirs (pay reads GrayCo until confirmed);
 //      a person-typed PM is untouched; ✏️ Edit Project → 🕘 Assignment history records every change; a PM cannot reassign or claim an
 //      existing lead (inline note, no pop-up); a PM's own new project → own lead — confirm; an address variant of an existing lead → GrayCo.
+import { kvCond } from './lib/kvcond.mjs';
 import { createRequire } from 'module';
 import path from 'path'; import { pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
@@ -38,6 +39,7 @@ const ago = d => new Date(Date.now() - d * 864e5).toISOString();
     if (u.startsWith('https://api.companycam.com/v2/projects')) { const pg = +(new URL(u).searchParams.get('page') || 1); return J(pg === 1 ? CC : []); }
     if (u.startsWith('https://api.companycam.com/v2/users')) return J({}, 404);
     if (u.startsWith('https://sb.test/rest/v1/gc_kv')) {
+      { const c = kvCond(KV, u, init); if (c) return c; }
       if (init && init.method === 'POST') { JSON.parse(init.body).forEach(r => { KV[r.key] = r.value; }); return J([], 201); }
       const m = /key=in\.\(([^)]*)\)/.exec(decodeURIComponent(u)), m2 = /key=eq\.([^&]*)/.exec(decodeURIComponent(u)); const keys = m ? m[1].split(',').map(x => x.replace(/"/g, '')) : m2 ? [m2[1]] : [];
       return J(keys.filter(k => KV[k] !== undefined).map(k => ({ key: k, value: KV[k] })));

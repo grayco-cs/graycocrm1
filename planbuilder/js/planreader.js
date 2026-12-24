@@ -20,6 +20,7 @@ import { readCommercial } from './commercial.js';
 import { smallPrims, hasSymbolLegend, legendSymbols, countOnSheet } from './symbols.js';   /* + ROUND 5 */   /* + AUTOTAKEOFF: commercial schedules (opening / finish key / … SCHEDULE) */
 import { normalizePlan, findRooms } from './planimport.js';
 import { readCasework, readDecks, readStairs } from './casework.js';   /* + AUTOTAKEOFF round 4 */
+import { wallsSure } from './wallsure.js';   /* patch WALLSTOP */
 import * as EFNS from '../../estfix-core.js';   /* + ESTFIX5: readability (scans / garbled font text) */
 const EF = (typeof self !== 'undefined' && self.GCEstFix) || (EFNS && EFNS.default) || EFNS;
 
@@ -326,7 +327,7 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     try { out.symbols = symbolCounts(live); } catch (e) { out.symbols = []; }   /* + ROUND 5 */
     // + AUTOTAKEOFF round 3: walls cross-checked against the wall layers of the other sheets of the same level (lined up on the grid)
     levels.forEach(L => { if (L.plan.byLayers) return; L.wallCheck = confirmWalls(L, live.filter(s => s.ocWalls && s.m && s !== L.sheet && (s.level ?? (levels[0] && levels[0].n)) === L.n)); });
-    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, view: L.sheet.view ? L.sheet.view.n : null, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
+    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, view: L.sheet.view ? L.sheet.view.n : null, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, wallsRead: Object.assign({ level: L.name, sheet: L.sheet.number }, wallsSure(L.plan, L.sheet.texts, L.sheet.m, L.sheet.scale && L.sheet.scale.ftPerPt)), doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
   } else if (opts.frame) {
     // a discipline upload added to a job whose architectural plans were read before: line it up with them
     out.grid = opts.frame.grid; out.baseBox = opts.frame.baseBox;

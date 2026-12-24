@@ -22,6 +22,8 @@ import { placeTagged, applyCommercial, finishResolver, needsPricing, finishLegen
 import * as EFNS from '../../estfix-core.js';
 const EF = (typeof self !== 'undefined' && self.GCEstFix) || (EFNS && EFNS.default) || EFNS;
 /* + ESTFIX6: the owner's pricing + accuracy rules (/estfix6-core.js): labor → 🔎 Sub needed, GC block only when prime, cited scope lines */
+import * as ACNS from '../../autotakeoff-core.js';   /* patch WALLSTOP: which lines come from the walls (the CRM page and the server use the same list) */
+const AC = (typeof self !== 'undefined' && self.GCAutoTakeoffCore) || (ACNS && ACNS.default) || ACNS;
 import * as E6NS from '../../estfix6-core.js';
 const E6 = (typeof self !== 'undefined' && self.GCEstFix6) || (E6NS && E6NS.default) || E6NS;
 
@@ -545,7 +547,7 @@ export function tradesFromSet(set, opts = {}) {
     byF.forEach((rs, f) => {
       const per = rs.map(r => { const m = allRooms.find(a => a.level === r.level && normName(a.name) === normName(r.name) && a.area > 0); return { r, sf: r.sf != null ? r.sf : m ? Math.round(m.area) : null, src: r.sf != null ? 'printed' : m ? 'measured' : '' }; });
       const miss = per.filter(x => x.sf == null), names = rs.map(r => titleCase(r.name) + (r.no ? ' ' + r.no : ''));
-      add(item('flooring', `Floor — ${f}`, miss.length ? null : per.reduce((a, x) => a + x.sf, 0), 'SF', [...new Set(rs.map(r => r.sheet))].join(', '), `finish printed under the room name on the plan (no finish schedule): ${names.join(', ')}` + (miss.length ? ` — no area printed or measured for ${miss.map(x => titleCase(x.r.name)).join(', ')}: enter value` : ` — areas ${per.every(x => x.src === 'printed') ? 'printed on the plan' : 'printed / measured'}`), miss.length ? null : 'yellow', { finish: f, rooms: names, fromLabels: true }));
+      add(item('flooring', `Floor — ${f}`, miss.length ? null : per.reduce((a, x) => a + x.sf, 0), 'SF', [...new Set(rs.map(r => r.sheet))].join(', '), `finish printed under the room name on the plan (no finish schedule): ${names.join(', ')}` + (miss.length ? ` — no area printed or measured for ${miss.map(x => titleCase(x.r.name)).join(', ')}: enter value` : ` — areas ${per.every(x => x.src === 'printed') ? 'printed on the plan' : 'printed / measured'}`), miss.length ? null : 'yellow', { finish: f, rooms: names, fromLabels: true, proven: per.every(x => { const m = allRooms.find(a => a.level === x.r.level && normName(a.name) === normName(x.r.name) && a.area > 0); return x.src === 'printed' && !!m && AC.within1(m.area, x.sf); }) || undefined }));
     });
     if (byF.size) fl('flooring', flag('noSchedule', `No room finish schedule was read — floor finishes are read from the brackets under the room names (${[...byF.keys()].join(', ')}); base, wall and ceiling finishes are left blank.`));
     else if (allRooms.length) fl('flooring', flag('noSchedule', 'No room finish schedule was read — floor, base, wall and ceiling finishes are left blank.'));
@@ -553,6 +555,7 @@ export function tradesFromSet(set, opts = {}) {
     if (wallNotes.length) fl('paint', flag('wallFinish', `Wall finishes printed on the plan: ${wallNotes.join('; ')} — area to measure per room (not a paint wall).`));
   }
   // stated room area vs. measured: disagree → that room is blank
+  const printedOk = rs => rs.length > 0 && rs.every(r => { const row = roomRow.get(r), st = row ? qtyOf(row.sf) : null; return st != null && AC.within1(r.area, st); });   /* patch WALLSTOP: the sheet prints these areas and ours are within 1 % */
   const areaOf = r => { const row = roomRow.get(r), st = row ? qtyOf(row.sf) : null; if (st == null) return { v: r.area, c: 'yellow' }; if (Math.abs(st - r.area) / Math.max(1, st) <= 0.05) return { v: st, c: 'blue' }; return { v: null, c: null, alt: [{ method: 'room finish schedule SF', qty: st }, { method: 'measured on the plan', qty: r1(r.area) }] }; };
   const groups = (trade, field, unit, fn, filter) => {
     const by = new Map(), blank = [];
@@ -576,7 +579,7 @@ export function tradesFromSet(set, opts = {}) {
       if (g.bad.length) {
         add(item(trade, `${what} — ${txt}`, null, unit, g.sheet, 'cross-check failed', null, { alt: g.bad, finish: txt }));
         fl(trade, flag('mismatch', `${what} ${txt}: ${g.bad.map(b => b.room + ' (' + b.alt.map(a => a.method + (a.qty == null ? '' : ' ' + a.qty)).join(' vs. ') + ')').join('; ')} — left blank.`));
-      } else add(item(trade, `${what} — ${txt}`, g.qty, unit, g.sheet + ' / ' + [...new Set(allRooms.filter(r => g.rooms.includes(r.name)).map(roomRef))].join(', '), method, g.conf, { finish: txt, rooms: g.rooms }));
+      } else add(item(trade, `${what} — ${txt}`, g.qty, unit, g.sheet + ' / ' + [...new Set(allRooms.filter(r => g.rooms.includes(r.name)).map(roomRef))].join(', '), method, g.conf, { finish: txt, rooms: g.rooms, proven: (field === 'floor' && printedOk(allRooms.filter(r => g.rooms.includes(r.name)))) || undefined }));
     });
     if (blank.length && fin.length) add(item(trade, `${what} — rooms with no ${field} finish on the schedule`, null, unit, levelRef, 'not on the schedule', null, { rooms: blank.map(r => r.name) }));
   };
@@ -614,8 +617,8 @@ export function tradesFromSet(set, opts = {}) {
       if (v.v == null) g.bad.push({ room: r.name, alt: v.alt }); else { g.qty += v.v; g.rooms.push(r.name); if (v.c !== 'blue') g.conf = 'yellow'; }
       into.set(txt.toUpperCase(), g);
     });
-    gyp.forEach((g, txt) => add(item('drywall', `Ceiling board — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling finish', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
-    act.forEach((g, txt) => add(item('ceilings', `ACT ceiling — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling type', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
+    gyp.forEach((g, txt) => add(item('drywall', `Ceiling board — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling finish', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined, proven: printedOk(allRooms.filter(r => g.rooms.includes(r.name))) || undefined })));
+    act.forEach((g, txt) => add(item('ceilings', `ACT ceiling — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling type', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined, proven: printedOk(allRooms.filter(r => g.rooms.includes(r.name))) || undefined })));
     const rcDone = !finScopeOut && !gyp.size && !act.size ? ceilingsFromRcp(none) : false;
     if (none.length && finScopeOut) fl('drywall', flag('ceiling', `${none.length} rooms have no ceiling finish on a schedule or the RCP — finishes are out of scope per ${finScopeOut.sheet}; ceiling board, if any, is on the RCP / sections (check).`));
     else if (none.length && !rcDone) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
@@ -731,7 +734,7 @@ export function tradesFromSet(set, opts = {}) {
   if (Lr.S && Lr.S.slab && !slabSaid && FX.pages.some(p => /\bSLAB\b/i.test(p.text))) fl(null, flag('question', '⚠ Question: the only slab notes say by others / existing — no slab taken off. Is any slab in our scope?'));
   if (Lr.S && Lr.S.slab && (slabSaid || !FX.pages.some(p => /\bSLAB\b/i.test(p.text)))) {
     const area = allRooms.filter(r => r.level === (levels[0] && levels[0].n)).reduce((a, r) => a + r.area, 0);
-    add(item('concrete', `Slab on grade ${Lr.S.slab}" (first floor rooms)`, area || null, 'SF', refs('S'), 'thickness stated on the structural sheets × first floor room areas', 'yellow', { thicknessIn: Lr.S.slab }));
+    add(item('concrete', `Slab on grade ${Lr.S.slab}" (first floor rooms)`, area || null, 'SF', refs('S'), 'thickness stated on the structural sheets × first floor room areas', 'yellow', { thicknessIn: Lr.S.slab, proven: printedOk(allRooms.filter(r => r.level === (levels[0] && levels[0].n))) || undefined }));
   }
   /* + PBSWEEP: a foundation plan with no slab note on a structural sheet (the architect's foundation plan) — the slab is the
      ground floor's printed area ("GROUND FLOOR: 2800 SF"), else its measured wall outline; the perimeter footing runs along its
@@ -793,6 +796,18 @@ export function tradesFromSet(set, opts = {}) {
     if (FX.templates.length > 1) fl(null, flag('templates', `Scope templates added from what the plans show: ${FX.templates.map(k => EF.TEMPLATE_NAME[k]).join(', ')} — blank lines need a value; material lines are priced from your books, labor lines need a sub quote (🔎 Sub needed).`));
   } catch (e) { top.push(flag('templates', 'The scope templates could not be added: ' + s(e && e.message))); }
   try { applyCommercial(T, set, xt); if (set.layers) placeTagged(set, T); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
+  /* patch WALLSTOP: a floor whose walls were not read for sure gives no wall amount — drywall, primer, paint, framing, insulation, siding,
+     house wrap, sheathing, base, footing — nor anything worked out from their outline: roof over them, drip edge, slab, ceilings, floors
+     (kept only when the sheet prints the area and ours is within 1 %). The line stays: "Needs measuring". Doors and windows stay when
+     tags or the schedule count them; counted from the lines alone they stop too. */
+  const notSure = levels.filter(L => L.wallsRead && L.wallsRead.sure === false);
+  if (notSure.length) {
+    const where = [...new Set(notSure.map(L => L.sheet))].join(', '); let n = 0;
+    TRADES.forEach(([k]) => { let hit = 0; T[k].items.forEach(it => { const drawn = (k === 'doors' || k === 'windows') && !it.fromTags && it.qty != null && /^(door swings|glass lines) in the drawing/.test(s(it.method)) || k === 'framing' && /^Doors \+ windows/.test(it.item) && !/^counted: door \/ window size tags/.test(s(it.method));
+      if (it.stated || !(drawn || AC.offWalls(k, it, T[k])) || (it.qty == null && !AC.wallLine(k, it.item))) return; hit++; Object.assign(it, { qty: null, confidence: null, measure: true, method: AC.WALLS_MEASURE + ` (${where})` }); delete it.alt; delete it.perRoom; });
+      if (hit) { n += hit; fl(k, flag('wallsNotSure', `${AC.WALLS_MEASURE} (${where}). Measure them, then type the amounts here.`, { sheet: where })); } });
+    notSure.forEach(L => top.unshift(flag('wallsNotSure', `Walls not sure on ${L.sheet} (${L.name}): ${L.wallsRead.why.join('; ')}. ${n ? 'No amount from these walls or their outline is given.' : ''}`, { sheet: L.sheet })));
+  }
   // question ids for blank items (PlanBuilder shows them under ❓ Questions)
   TRADES.forEach(([k]) => T[k].items.forEach((it, i) => { it.id = k + ':' + i + ':' + low(it.item).replace(/[^a-z0-9]+/g, '-').slice(0, 40); if (it.qty == null) it.question = true; }));
   return { trades: T, flags: top, questions: (set.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, kind: q.kind, sheet: q.sheet, text: q.text })), rooms: allRooms.length, levels: levels.length,
@@ -802,11 +817,11 @@ export function tradesFromSet(set, opts = {}) {
 // ---------------------------------------------------------------- materials from quantities + rules
 const ceilDiv = (a, b) => (b > 0 ? Math.ceil(a / b - 1e-9) : null);
 const mat = (item, qty, unit, basis, key) => ({ item, qty: qty == null ? null : (unit === 'EA' || unit === 'SHEET' || unit === 'BOX' || unit === 'ROLL' || unit === 'BAG' || unit === 'PC' || unit === 'GAL' ? Math.ceil(qty - 1e-9) : r1(qty)), unit, basis, key: key || '' });
-const usable = it => it && it.qty != null && it.confidence;   // blank or unsure items never feed materials
+const usable = it => it && it.qty != null && it.confidence && !AC.unproven(it);   // blank or unsure items never feed materials; patch WALLSTOP2: nor an amount found one way only, until a person confirms it
 
 /** items of one trade + rules → [{ item, qty, unit, basis, key, from:[item ids] }]; blank items are skipped (listed in skipped). */
 export function materialsFor(trade, items, rules = DEFAULT_RULES) {
-  const R = mergeRules(rules), out = [], skipped = items.filter(i => i.qty == null).map(i => i.item);
+  const R = mergeRules(rules), out = [], skipped = items.filter(i => i.qty == null).map(i => i.item), waits = items.filter(i => AC.unproven(i)).length;
   const sum = (re, unit) => items.filter(i => usable(i) && (!unit || i.unit === unit) && re.test(i.item)).reduce((a, i) => a + i.qty, 0);
   const push = (m, from) => { m.from = from; out.push(m); };
   if (trade === 'drywall') {
@@ -866,7 +881,7 @@ export function materialsFor(trade, items, rules = DEFAULT_RULES) {
     // counts (fixtures, units, lights, heads …) are the material list as they are: one each
     items.filter(i => usable(i) && i.unit === 'EA').forEach(i => push(mat(i.item, i.qty, 'EA', 'one each (counted)', low(i.item)), i.id));
   }
-  return { materials: out.filter(m => m.qty != null && m.qty > 0), skipped };
+  return { materials: out.filter(m => m.qty != null && m.qty > 0), skipped, waits };
 }
 
 // ---------------------------------------------------------------- prices (PlanBuilder's order; never invented)
@@ -913,17 +928,18 @@ export function laborFromRateBook(trade, items, rateBook) {
 
 // ---------------------------------------------------------------- the stored record (gc_kv gc_autotakeoff_<jobId>)
 export function tradeRecord(trade, part, rules, prices) {
-  const { materials, skipped } = materialsFor(trade, part.items, rules);
+  const { materials, skipped, waits } = materialsFor(trade, part.items, rules);
   const priced = materials.map(m => Object.assign({ item: m.item, qty: m.qty, unit: m.unit }, priceMaterial(m, prices), { basis: m.basis, key: m.key }));
   const need = priced.filter(m => m.unitPrice == null).length, sug = priced.filter(m => m.unitPrice == null && m.suggested).length;
   const flags = part.flags.slice();
   if (sug) flags.push(flag('priceDraft', `${sug} material price${sug > 1 ? 's are' : ' is'} suggested (Rate Book / Products / price list) — approve each line or “Approve all suggested”.`));
   if (need - sug > 0) flags.push(flag('price', `${need - sug} material${need - sug > 1 ? 's need' : ' needs'} a price (no match in the plan, the CRM Rate Book / Products, the catalog or a price list) — 🔍 find a material price.`));
   if (skipped.length) flags.push(flag('blank', `${skipped.length} quantit${skipped.length > 1 ? 'ies are' : 'y is'} blank and not in the material list until answered: ${skipped.join('; ')}.`));
+  if (waits) flags.push(flag('notProven', `${waits} amount${waits > 1 ? 's are' : ' is'} not proven and not in the material list until a person measured or confirmed ${waits > 1 ? 'them' : 'it'}.`));   /* patch WALLSTOP2 */
   const sp = scopePricesFor(trade, part.items, prices);   /* + ESTFIX5 */
   const subN = sp.filter(x => x.state === 'sub').length;   /* + ESTFIX6 */
   if (subN) flags.push(flag('subNeeded', `${subN} labor / install line${subN > 1 ? 's' : ''}: ${E6.SUB_NEEDED} — never priced here; request sub quotes (📢 Put on bid portal → ✉️ Invite subs).`));
-  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null };
+  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null, gate: 1 };   /* gate: this list holds proven amounts only (patch WALLSTOP2) */
 }
 /* + ESTFIX6 (owner 12/14, replaces ESTFIX5's sent-proposal price suggestions): each scope line says HOW it is priced —
    'material' (its materials come from the trade's material list: Rate Book / Products / price list, with source + date),
@@ -949,9 +965,10 @@ export function buildRecord(set, meta = {}, rules = DEFAULT_RULES, prices = {}) 
   const trades = {};
   TRADES.forEach(([k]) => { const p = T.trades[k]; if (p.items.length || p.flags.length) trades[k] = tradeRecord(k, p, rules, prices); });
   const xt = meta.types || [];
+  const wr = (set.levels || []).map(L => L.wallsRead).filter(Boolean);   /* patch WALLSTOP */
   const rec = { v: VERSION, at: meta.at || new Date().toISOString(), jobId: s(meta.jobId), planFiles: (meta.planFiles || []).map(String), by: s(meta.by), trades, flags: T.flags, questions: T.questions,
     source: { sheets: (set.sheets || []).length, levels: T.levels, rooms: T.rooms, ms: meta.ms || null, scale: (set.levels || []).map(L => ({ sheet: L.sheet, label: L.scale && L.scale.label, source: L.scale && L.scale.source })) },
-    rulesUsed: mergeRules(rules) };
+    rulesUsed: mergeRules(rules), wallsRead: { v: 1, sure: !wr.some(w => w.sure === false), levels: wr.map(w => ({ level: s(w.level), sheet: s(w.sheet), sure: w.sure !== false, why: w.why || [] })) } };
   /* + AUTOTAKEOFF round 3: which PDF layers each sheet has, and where each level's walls came from (the 📑 PDF layers report) */
   rec.pdfLayers = { total: +set.pdfLayerCount || 0, sheets: (set.sheets || []).filter(x => x.pdfLayers).slice(0, 200).map(x => { const by = {}; Object.entries(x.pdfLayers).forEach(([n, c]) => { const b = String(n).split('|').pop().trim().toUpperCase(); by[b] = (by[b] || 0) + c; });
       return { sheet: s(x.number), title: s(x.title).slice(0, 80), layers: Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 60).map(([n, c]) => ({ name: n, lines: c })), wallLines: (x.ocWalls || []).length }; }),
@@ -974,8 +991,16 @@ export function markRecord(rec) {
 }
 /** recompute a trade's materials after its items changed (manual edits): approvals drop (the numbers changed). */
 export function repriceTrade(trade, tr, rules, prices) {
-  const fresh = tradeRecord(trade, { items: tr.items, flags: (tr.flags || []).filter(f => f.kind !== 'price' && f.kind !== 'blank') }, rules, prices);
+  const fresh = tradeRecord(trade, { items: tr.items, flags: (tr.flags || []).filter(f => !/^(price|priceDraft|blank|notProven|subNeeded)$/.test(f.kind)) }, rules, prices);
   return Object.assign({}, tr, fresh, { approved: null });
+}
+
+/** patch WALLSTOP2: a new run keeps what a person typed or confirmed, and the material lists of those trades are made with it. */
+export function keepLists(prev, rec, prices) {
+  if (!prev || !prev.trades) return rec;
+  const out = AC.keepManual(prev, rec);
+  Object.keys(out.trades).forEach(k => { if ((out.trades[k].items || []).some(i => i.method === 'manual')) out.trades[k] = Object.assign(repriceTrade(k, out.trades[k], out.rulesUsed || DEFAULT_RULES, prices || {}), { approved: rec.trades[k] && rec.trades[k].approved || null }); });
+  return out;
 }
 
 // ---------------------------------------------------------------- manual wins

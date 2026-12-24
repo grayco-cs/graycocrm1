@@ -113,7 +113,7 @@ async function customer(event, headers, body, action){
   try { data = await C.crmData(false); p = C.findProject(data, row.project_id); } catch (e) { return reply(503, headers, { ok: false, error: 'Please try again in a minute.' }); }
   if (!p) return reply(404, headers, { ok: false, error: C.NOT_ACTIVE });
   const pid = s(p.id), claim = claimOf(data, pid), w = FA.warranty(p, claim);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day();
   if (action === 'info') {
     const o = await C.kvListRead(ORD.KEY), t = await C.kvListRead(TICKETS);
     const materials = arr(o && o.list).filter(function(x){ return s(x.pid) === pid && !x.deleted && x.deliveryDate && x.deliveryDate >= today && x.status !== 'cancelled'; })

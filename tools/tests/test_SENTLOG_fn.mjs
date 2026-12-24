@@ -9,7 +9,7 @@
 //   B  answered → never chased: a reply (inbound e-mail) closes it; an out-of-office auto-reply does not; the CRM itself
 //      answering it (every "We need from you" item answered) closes it; a To-Do already up is ticked off by the reply
 //   C  data-entry mode (pause.js): a paused request is never tracked; a reminder while paused is not sent and not counted
-//   D  go-live: an automatic request whose source is dated before the Jan 1 cutoff is refused by the guard → never tracked
+//   D  go-live: an automatic request whose source is dated before the January 4 cutoff is refused by the guard → never tracked
 //   E  the ⚡ Automations switch 'mail_followup' OFF → the run holds (no To-Do); MAIL_FOLLOWUP_OFF=1; not Netlify's
 //      scheduled call → 403
 //   F  the office's reminder: a sub gets ONE "Following up:" e-mail (no new follow-up for it, the due date moves 3 work days,
@@ -182,15 +182,15 @@ const settle = () => new Promise(r => setTimeout(r, 30));
     setKv('gc_automation_pause', { on: false }); P.reset();
   }
 
-  console.log('D. go-live: a request from before the Jan 1 cutoff never goes, never waits');
+  console.log('D. go-live: a request from before the January 4 cutoff never goes, never waits');
   world();
   {
-    at('2027-01-04 10:00');
+    at('2027-01-05 10:00');
     const r = await G.withSource('2026-12-15T15:00:00Z', () => send(CUST, 'Documents needed from you — please upload the signed mortgage form', 'customer-needs', { tags: [{ name: 'pid', value: 'P1' }] }), 'customer needs');
     await settle();
     ok(r.headers.get('x-gc-golive') === 'skipped' && MAIL.length === 0, 'an automatic request whose source is dated Dec 15 → refused by the go-live guard (nothing reached Resend)', { h: r.headers.get('x-gc-golive'), mail: MAIL.length });
     ok((await fus()).length === 0, '… and it is never put on the follow-up list, so it is never chased');
-    await G.withSource('2027-01-03T15:00:00Z', () => send(CUST, 'Documents needed from you — please upload the signed mortgage form', 'customer-needs', { tags: [{ name: 'pid', value: 'P1' }] })); await settle();
+    await G.withSource('2027-01-04T15:00:00Z', () => send(CUST, 'Documents needed from you — please upload the signed mortgage form', 'customer-needs', { tags: [{ name: 'pid', value: 'P1' }] })); await settle();
     ok(MAIL.length === 1 && (await fus()).length === 1, 'the same request from a source dated after the cutoff goes and waits');
   }
 

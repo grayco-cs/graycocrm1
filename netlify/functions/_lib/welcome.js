@@ -1111,7 +1111,7 @@ async function deliver(it, data){
   const pz = await _D.pause();
   /* patch APPTWELCOME: in data-entry mode only the exempt first-appointment welcome goes (flag really on, not unreadable; not killed) */
   const pass = pz.paused && !!it.pausePass && (it.kind === 'welcome' || APPT_PASS[it.kind]) && !!pz.real && !apptWelcomeOff();   /* + patch CUSTMSG: the appointment notices (owner 12/17) */   /* CUSTTEXT3: the job-event welcome too (no card) */   /* WELCOMEAPPR: a job welcome (→ an approval card) */
-  if (pz.paused && !pass) return { ok: false, skip: true, why: it.waJob ? 'data-entry mode (the welcome card is off: WELCOME_APPR_OFF / Jan 1)' : apptWelcomeOff() && it.pausePass ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode' };
+  if (pz.paused && !pass) return { ok: false, skip: true, why: it.waJob ? 'data-entry mode (the welcome card is off: WELCOME_APPR_OFF / January 4)' : apptWelcomeOff() && it.pausePass ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode' };
   const st = (await readState()).st;
   let a = it.apptId ? st.appts[it.apptId] : null;
   if (it.pausePass && !it.waJob && !it.apptOver && it.kind !== 'appt_cancel') {   /* (CUSTMSG: a cancellation notice is about a cancelled row) the appointment as it is NOW on the schedule: gone / cancelled / past → nothing (no notice-less welcome) */
@@ -1507,7 +1507,7 @@ async function manual(b, who){
   const r = await sendDue({ data, passOnly: waMan || undefined });
   const mine = r.find(x => x.id === item.id) || {};
   const st2 = (await readState()).st, y = st2.items.find(i => i.id === item.id) || {};
-  if (mine.ok && mine.january) return { ok: true, sent: false, card: true, status: 'card', say: waMan ? 'Waiting on ✅ Approvals — until Jan 1 an admin or the office approves the welcome (data-entry mode).' : 'Waiting on ✅ Approvals — it goes once an admin or the office approves it.' };   /* WELCOMEAPPR — also after Jan 1: a card was answered "sent" though nothing had gone */
+  if (mine.ok && mine.january) return { ok: true, sent: false, card: true, status: 'card', say: waMan ? 'Waiting on ✅ Approvals — until January 4 an admin or the office approves the welcome (data-entry mode).' : 'Waiting on ✅ Approvals — it goes once an admin or the office approves it.' };   /* WELCOMEAPPR — also after Jan 1: a card was answered "sent" though nothing had gone */
   if (waMan && !mine.ok) return { ok: false, code: 409, paused: true, error: 'Data-entry mode is on — the welcome could not be put on ✅ Approvals' + (y.result && y.result.why ? ' (' + y.result.why + ')' : '') + '.' };
   return { ok: !!mine.ok, sent: !!mine.ok, text: mine.text, email: mine.email, why: s(y.result && y.result.why), status: y.status, held: !!(y.result && y.result.heldTo), error: mine.ok ? '' : 'Not sent' + (y.result && y.result.why ? ' — ' + y.result.why : '') };
 }

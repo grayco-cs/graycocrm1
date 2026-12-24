@@ -14,7 +14,7 @@
 // marked to come out.
 
 import { polyArea, wallLength, roofMeasure, bbox, pointInPoly, fmtFtIn, parseFtIn } from './geom.js';
-import { roomStats, wallFaceArea, gableArea } from './takeoff.js';
+import { roomStats, wallFaceArea, gableArea, wallsNotSure, roofsFromWalls, floorRead, NOT_PROVEN } from './takeoff.js';
 import { findProduct } from './catalog.js';
 import { changeList, isRemodel } from './pbsetup.js';
 
@@ -62,7 +62,9 @@ export function heightOf(L, answers) {
 export function tradeTakeoff(P, catalog, opts = {}) {
   const A = opts.answers || {};
   const T = {}; TRADE_LIST.forEach(([id, name]) => { T[id] = { id, name, lines: [] }; });
-  const m = (t, desc, qty, unit, why, match, room, pid) => { if (!(qty > 0)) return; T[t].lines.push({ desc, qty: unit === 'EA' ? Math.round(qty) : r1(qty), unit, status: 'measured', why: why || 'measured from the drawing', match: match || null, room: room || '', pid: pid || '' }); };
+  /* patch WALLSTOP: no amount from walls that were not read for sure — the line stays, "needs measuring" */
+  const nsW = (P.levels || []).filter(wallsNotSure).map(L => L.wallsRead.sheet || L.name), fromWalls = /wall length|room perimeters|room wall area|outside wall|room (floor )?areas|gable triangles|per new door|around each opening|sizes from the drawing|inside doors counted|marked to come out · length/i, roofW = roofsFromWalls(P);
+  const m = (t, desc, qty, unit, why, match, room, pid) => { if (!(qty > 0)) return; if ((nsW.length && fromWalls.test(why || '')) || (roofW && /roof (area from the )?(roof )?drawn/i.test(why || ''))) return need(t, desc, 'Needs measuring: the walls on ' + nsW.join(', ') + ' could not be read for sure'); T[t].lines.push({ desc, qty: unit === 'EA' ? Math.round(qty) : r1(qty), unit, status: 'measured', why: why || 'measured from the drawing', match: match || null, room: room || '', pid: pid || '' }); };
   const need = (t, desc, why) => { if (!T[t].lines.some(l => l.status === 'needs-info' && l.desc === desc)) T[t].lines.push({ desc, qty: 0, unit: '', status: 'needs-info', why: why || 'not on the drawing or the setup answers' }); };
   const prod = id => findProduct(catalog, id);
   const pname = id => { const p = prod(id); return p ? p.name : ''; };
@@ -268,15 +270,18 @@ export function tradeTakeoff(P, catalog, opts = {}) {
   if (T.demo.lines.length) need('demo', 'Haul-off / dumpster size', 'not figured from the drawing');
 
   // ---- every trade: labor is a sub's ----
+  /* patch WALLSTOP2: a plan read from a sheet that nobody checked yet: the number stays on the screen, marked; the draft gets the line without it */
+  const held = levels.filter(floorRead);
   const out = TRADE_LIST.map(([id]) => {
     const t = T[id];
+    if (held.length) t.lines.forEach(l => { if (l.status !== 'measured') return; l.read = l.qty; l.status = 'needs-info'; l.qty = 0; l.why = NOT_PROVEN + ' · ' + l.why; });
     t.lines.forEach(l => { if (l.status === 'measured' && !l.price) { const p = (l.pid && typeof opts.linked === 'function' && opts.linked(l.pid, l.unit)) || priceLine(l, opts.prices); if (p) l.price = p; } });
     t.measured = t.lines.filter(l => l.status === 'measured').length;
-    t.needs = t.lines.filter(l => l.status === 'needs-info').length;
+    t.needs = t.lines.filter(l => l.status === 'needs-info' && l.read == null).length; t.read = t.lines.filter(l => l.read != null).length;
     t.lines.push({ desc: `${t.name} labor`, qty: 1, unit: 'LS', status: 'sub-needed', why: 'Sub needed — labor stays with the sub; no labor price is made up' });
     return t;
   });
-  return { trades: out, remodel, heights: H };
+  return { trades: out, remodel, heights: H, held: held.map(L => ({ id: L.id, sheet: (L.planSrc && L.planSrc.sheet) || L.name })) };
 }
 
 // GElecCalc's input from the plan: rooms (size and place from the drawing), devices counted inside each room, appliances placed,
@@ -303,7 +308,7 @@ export function ebTradeLines(t) {
     if (l.status === 'needs-info') return { desc: 'Needs info: ' + l.desc, qty: 0, unit: '', cost: 0, type: 'material', cat: t.name, notes: 'Needs info — ' + l.why, calcNote: 'Needs info' };
     if (l.status === 'sub-needed') return { desc: `${t.name} labor — Sub needed`, qty: 1, unit: 'LS', cost: 0, type: 'sub', cat: t.name, laborNeeded: true, notes: 'Sub needed: labor stays with the sub (no labor price is guessed)', calcNote: 'Sub needed' };
     const p = l.price;
-    return { desc: l.desc + (l.room ? ' — ' + l.room : ''), qty: l.qty, unit: l.unit, cost: p ? p.cost : 0, type: 'material', cat: t.name,
+    return { ok: 1, desc: l.desc + (l.room ? ' — ' + l.room : ''), qty: l.qty, unit: l.unit, cost: p ? p.cost : 0, type: 'material', cat: t.name,
       notes: (p ? `${p.from}: ${p.name}${p.per ? ' (' + p.per + ')' : ''}` : 'price needed — not in the Rate Book / Products') + ' · ' + l.why, calcNote: p ? 'from the drawing · ' + p.from : 'price needed' };
   });
 }

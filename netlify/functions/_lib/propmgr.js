@@ -134,7 +134,7 @@ function propOfJob(profile, idx, p){
 }
 /* the plain words a property manager sees for where a job is (never a sales step, never money) */
 function jobState(p){
-  const st = low(p.status || p.stage), pct = Number(p.pct || p.progress) || 0, today = new Date(Date.now()).toISOString().slice(0, 10);
+  const st = low(p.status || p.stage), pct = Number(p.pct || p.progress) || 0, today = require('./memday.js').day();
   const start = ymd(p.startDate || p.start || p.schedStart), end = ymd(p.endDate || p.end || p.finishDate);
   let label = 'Getting started';
   if (/archiv|cancel/.test(st)) label = 'Closed';

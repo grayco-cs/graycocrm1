@@ -396,7 +396,7 @@ async function spSign(paths){
 }
 function spPapersOf(items, signed, claimed){
   claimed = claimed || {};
-  const today = new Date().toISOString().slice(0, 10), newest = function(type){ return arr(items).filter(function(d){ return d && d.type === type && !d.rejected; })   /* patch SUBDOCDENY: a denied paper is not on file */.sort(function(a, b){ return s(b.uploadedAt).localeCompare(s(a.uploadedAt)); }); };
+  const today = require('./_lib/memday.js').day(), newest = function(type){ return arr(items).filter(function(d){ return d && d.type === type && !d.rejected; })   /* patch SUBDOCDENY: a denied paper is not on file */.sort(function(a, b){ return s(b.uploadedAt).localeCompare(s(a.uploadedAt)); }); };
   const cur = function(d){ return !!d && (d.wcExempt === true || !s(d.expirationDate) || s(d.expirationDate).slice(0, 10) >= today); };
   const one = function(d){ return d ? { ok: cur(d), exp: s(d.expirationDate).slice(0, 10), exempt: d.wcExempt === true, name: clip(d.fileName || d.label, 160), url: s(signed[s(d.fileRef)]) } : null; };
   const w9 = newest('w9')[0], gl = newest('insurance_general')[0], wc = newest('insurance_workers_comp')[0];
@@ -623,11 +623,13 @@ async function custSource(event){
   if (!TOKEN_RE.test(st)) return null;
   const sess = await sessionOf(st); if (!sess || sess.kind !== 'customer') return null;
   const row = (await dbGet('gc_portal_session', 'select=ident,links&id=' + eq(sha(st))))[0];
-  return row ? { ident: row.ident || null, links: (Array.isArray(row.links) ? row.links : []).map(String).filter(function(x){ return TOKEN_RE.test(x); }) } : null;
+  return row ? { id: sha(st), ident: row.ident || null, links: (Array.isArray(row.links) ? row.links : []).map(String).filter(function(x){ return TOKEN_RE.test(x); }) } : null;
 }
 async function appStart(event){
   const src = await custSource(event); if (!src || !src.links.length) return null;
-  return { ok: true, session: await sessionCreate('customer', src.ident, null, src.links, APP_DAYS), handoff: await sessionCreate('handoff', src.ident, null, src.links, HANDOFF_DAYS), days: APP_DAYS };
+  const a = await sessionCreate('customer', src.ident, null, src.links, APP_DAYS), h = await sessionCreate('handoff', src.ident, null, src.links, HANDOFF_DAYS);
+  if (src.id) await addrMark([a, h], await addrHow(src.id));   /* patch PORTALLIMIT */
+  return { ok: true, session: a, handoff: h, days: APP_DAYS };
 }
 async function appClaim(body){
   const h = s(body.h); if (!TOKEN_RE.test(h)) return null;
@@ -639,7 +641,8 @@ async function appClaim(body){
   const used = await fetch(sbUrl() + '/rest/v1/gc_portal_session?revoked=eq.false&id=' + eq(row.id), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ revoked: true, last_seen_at: new Date().toISOString() }) });
   const got = used.ok ? await used.json().catch(function(){ return []; }) : [];
   if (!Array.isArray(got) || !got.length) return null;   /* one use only: a second open of the same code gets the sign-in */
-  return { ok: true, kind: 'customer', session: await sessionCreate('customer', row.ident, null, links, APP_DAYS), days: APP_DAYS };
+  const tok = await sessionCreate('customer', row.ident, null, links, APP_DAYS); await addrMark([tok], await addrHow(row.id));   /* patch PORTALLIMIT */
+  return { ok: true, kind: 'customer', session: tok, days: APP_DAYS };
 }
 /* → { kind, sub_id, pids (customer) } or null. A session ends when it runs out, is signed out, or its link is turned off. */
 async function sessionOf(token){
@@ -767,7 +770,7 @@ async function signinStart(body, ip){
   if (!id) throw Fail(400, 'Enter your e-mail or mobile number.');
   const t0 = Date.now();
   const recent = await dbGet('gc_portal_code', 'select=id&ident=' + eq(hmac(id.key)) + '&created_at=gt.' + encodeURIComponent(new Date(Date.now() - 3600e3).toISOString()));
-  if (recent.length >= 5) { await padTo(t0); return SAME; }            /* five codes an hour per address, then quiet */
+  if (recent.length >= 5 || !(await slotTake('cd', id.key, 5, 60))) { await padTo(t0); return SAME; }            /* five codes an hour per address, then quiet */   /* patch PORTALLIMIT: + many at the same moment */
   const data = await crmData(true);
   const m = (await partnerMatch(data, id)) || (await customerMatch(data, id));
   if (!m && !(await bidSiteAccount(id))) codeBlocked(id, 'someone asked for a portal code with an e-mail / phone that is not on any sub or customer', 'If it is one of our subs, add this e-mail / phone to their record in Subs (then they ask for the code again).');   /* patch CODEFIX */
@@ -832,9 +835,6 @@ async function subResetMail(email){
    try logged (service-only gc_lead_inbox_kv "gc_portal_addr_log"). On success: the job's portal link is made if it never had one
    (link only — nothing is sent; never when staff turned it off) and the person sees only their own jobs. ── */
 function AS(){ return require('./_lib/addrsign.js'); }
-const ADDR_BAD = new Map();
-function addrBlocked(k){ const h = ADDR_BAD.get(k ? k.id : '-'); return !!(h && Date.now() - h.start < 30 * 60e3 && h.n >= 5); }
-function addrBad(k){ const id = k ? k.id : '-', now = Date.now(); let h = ADDR_BAD.get(id); if (!h || now - h.start > 30 * 60e3) { h = { start: now, n: 0 }; ADDR_BAD.set(id, h); } h.n++; if (ADDR_BAD.size > 5000) ADDR_BAD.delete(ADDR_BAD.keys().next().value); }
 async function addrLog(row){
   row = Object.assign({ at: new Date().toISOString() }, row);
   try { console.log('[portal-access] address sign-in', JSON.stringify(row)); } catch (e) {}
@@ -858,20 +858,30 @@ async function addrLinks(data, jobs){
   }
   return out;
 }
-async function addrSession(data, jobs, ident, app){
+async function addrSession(data, jobs, ident, app, how){
   const ok = await addrLinks(data, jobs); if (!ok.length) return null;
   const m = await customerMatch(data, ident, true); if (!m || !m.links.length) return null;
-  return { ok: true, kind: 'customer', session: await sessionCreate('customer', hmac(ident.key), null, m.links, app === true ? APP_DAYS : 0) };
+  const tok = await sessionCreate('customer', hmac(ident.key), null, m.links, app === true ? APP_DAYS : 0); await addrMark([tok], how);
+  return { ok: true, kind: 'customer', session: tok };
 }
+/* patch PORTALLIMIT: which sessions were opened with the job address (a row 'av:<session id>' in gc_portal_lock; fails 1 = the last 4 digits,
+   2 = a code) — so a password set from one is told to the job's PM and the office. The installed app's session keeps the mark. */
+async function addrMark(toks, how){ if (how) await dbPost('gc_portal_lock?on_conflict=id', toks.map(function(x){ return { id: 'av:' + sha(x), fails: how, locked_until: null, updated_at: new Date().toISOString() }; }), 'resolution=merge-duplicates,return=minimal'); }
+async function addrHow(sid){ const r = (await dbGet('gc_portal_lock', 'select=fails&id=' + eq('av:' + sid)))[0]; return r ? Number(r.fails) || 1 : 0; }
+const ADDR_TRIES = 5, ADDR_MIN = 30;
 async function addrSignin(body, ip){
-  const t0 = Date.now(), A = AS(), k = A.key(body.address), bad = Fail(401, A.SAY);
-  if (addrBlocked(k)) { await addrLog({ ok: false, how: 'last4', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: 'too many tries for this address' }); await padTo(t0); throw Fail(429, 'Too many tries for that address. Wait a little, or ask for a code.'); }
-  const data = await crmData(true), jobs = A.jobsAt(liveProjects(data), k);
-  const phone = jobs.length ? A.phoneByLast4(jobs, data.customers, body.last4) : '';
-  const r = phone ? await addrSession(data, jobs.filter(function(p){ return A.phonesOf(p, data.customers).indexOf(phone) > -1; }), { kind: 'phone', value: phone, key: 'p:' + phone }, body.app) : null;
-  await addrLog({ ok: !!r, how: 'last4', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: r ? 'signed in' : !k ? 'not an address' : !jobs.length ? 'no job at that address' : !phone ? 'last 4 did not match' : 'no portal link (turned off)' });
-  if (!r) { addrBad(k); await padTo(t0); throw bad; }
+  const t0 = Date.now(), A = AS(), k = A.key(body.address), bad = Fail(401, A.SAY), log = function(ok, why){ return addrLog({ ok: ok, how: 'last4', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: why }); };
+  if (!k) { await log(false, 'not an address'); await padTo(t0); throw bad; }
+  /* patch PORTALLIMIT: the try is counted first, then the job is looked at: 5 wrong tries per address in 30 minutes, as before (it was counted in one
+     server's memory, after the look: 300 guesses at once were all looked at) */
+  const took = await slotTake('ad', k.id, ADDR_TRIES, ADDR_MIN);
+  if (!took) { await log(false, 'too many tries for this address'); await padTo(t0); throw Fail(429, 'Too many tries for that address. Wait a little, or ask for a code.'); }
+  const data = await crmData(true), at = A.jobsAt(liveProjects(data), k), phone = at.length ? A.phoneByLast4(at, data.customers, body.last4) : '';
+  const r = phone ? await addrSession(data, at.filter(function(p){ return A.phonesOf(p, data.customers).indexOf(phone) > -1; }), { kind: 'phone', value: phone, key: 'p:' + phone }, body.app, 1) : null;
+  if (r) await slotFree([took]);   /* a good sign-in is not a wrong try */
+  await log(!!r, r ? 'signed in' : !at.length ? 'no job at that address' : !phone ? 'last 4 did not match' : 'no portal link (turned off)');
   await padTo(t0);
+  if (!r) throw bad;
   return r;
 }
 async function addrCodeStart(body, ip){
@@ -879,7 +889,7 @@ async function addrCodeStart(body, ip){
   if (!k) throw Fail(400, 'Type the street number and street name, e.g. 12 Sample St.');
   const ident = hmac('a:' + k.id);
   const recent = await dbGet('gc_portal_code', 'select=id&ident=' + eq(ident) + '&created_at=gt.' + encodeURIComponent(new Date(Date.now() - 3600e3).toISOString()));
-  if (recent.length >= 5) { await addrLog({ ok: false, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: 'five codes this hour' }); await padTo(t0); return SAME; }
+  if (recent.length >= 5 || !(await slotTake('cd', 'a:' + k.id, 5, 60))) { await addrLog({ ok: false, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: 'five codes this hour' }); await padTo(t0); return SAME; }
   const data = await crmData(true), jobs = A.jobsAt(liveProjects(data), k), c = A.contactOf(jobs, data.customers);
   let sent = '';
   if (jobs.length && (c.phone || c.email)) {
@@ -899,21 +909,45 @@ async function addrCodeVerify(body, ip){
   const row = await codeCheck('a:' + k.id, body.code, 'signin');
   const data = row ? await crmData(true) : null, jobs = row ? A.jobsAt(liveProjects(data), k) : [], c = row ? A.contactOf(jobs, data.customers) : {};
   const ident = c.phone ? { kind: 'phone', value: c.phone, key: 'p:' + c.phone } : c.email ? { kind: 'email', value: c.email, key: 'e:' + c.email } : null;
-  const r = ident ? await addrSession(data, jobs, ident, body.app) : null;
+  const r = ident ? await addrSession(data, jobs, ident, body.app, 2) : null;
   await addrLog({ ok: !!r, how: 'code', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: r ? 'signed in' : row ? 'no portal link (turned off)' : 'wrong or old code' });
   if (!r) { await padTo(t0); throw bad; }
   return r;
 }
 async function padTo(t0, extra){ const w = 700 + (extra || 0) + Math.floor(Math.random() * 120) - (Date.now() - t0); if (w > 0) await sleep(w); }   /* extra: patch PWNOLOCK's short pause after many wrong passwords */
 async function codeCheck(identKey, code, purpose, extraQs){
-  const rows = await dbGet('gc_portal_code', 'select=*&purpose=eq.' + purpose + '&ident=' + eq(hmac(identKey)) + '&used_at=is.null' + (extraQs || '') + '&order=created_at.desc&limit=1');
-  const row = rows[0];
-  if (!row || Date.parse(row.expires_at) < Date.now() || row.tries >= CODE_TRIES) return null;
-  const good = /^\d{6}$/.test(s(code)) && crypto.timingSafeEqual(Buffer.from(hmac(row.id + ':' + s(code))), Buffer.from(row.code_hash));
-  if (!good) { await dbPatch('gc_portal_code', 'id=' + eq(row.id), { tries: row.tries + 1 }); return null; }
-  const used = await dbPatch('gc_portal_code', 'id=' + eq(row.id) + '&used_at=is.null', { used_at: new Date().toISOString() }, true);
-  return Array.isArray(used) && used.length === 1 ? row : null;
+  /* patch PORTALLIMIT: a try is taken from the code (tries n → n + 1, only if it is still n) BEFORE it is compared, so a hundred guesses at the
+     same moment still get CODE_TRIES looks in all */
+  for (let k = 0; k <= CODE_TRIES + 1; k++) {
+    const rows = await dbGet('gc_portal_code', 'select=*&purpose=eq.' + purpose + '&ident=' + eq(hmac(identKey)) + '&used_at=is.null' + (extraQs || '') + '&order=created_at.desc&limit=1');
+    const row = rows[0], n = row ? Number(row.tries) || 0 : 0;
+    if (!row || Date.parse(row.expires_at) < Date.now() || n >= CODE_TRIES) return null;
+    const mine = await dbPatch('gc_portal_code', 'id=' + eq(row.id) + '&used_at=is.null&tries=eq.' + n, { tries: n + 1 }, true);
+    if (!Array.isArray(mine) || mine.length !== 1) continue;
+    const good = /^\d{6}$/.test(s(code)) && crypto.timingSafeEqual(Buffer.from(hmac(row.id + ':' + s(code))), Buffer.from(row.code_hash));
+    if (!good) return null;
+    const used = await dbPatch('gc_portal_code', 'id=' + eq(row.id) + '&used_at=is.null', { used_at: new Date().toISOString() }, true);
+    return Array.isArray(used) && used.length === 1 ? row : null;
+  }
+  return null;
 }
+/* patch PORTALLIMIT: n tries per key in any `mins` minutes, counted by the database itself BEFORE anything is looked at: n rows per key, each good
+   for one try per window (a new row = its id is unique; an old one = taken only if still old) — tries at the same moment on many servers, from
+   many places, cannot slip through. → the row's id, or null (none left). A good sign-in gives its try back (slotFree). */
+async function slotTake(kind, key, n, mins){
+  const now = Date.now(), cut = new Date(now - mins * 60e3).toISOString(), at = new Date(now).toISOString(), ids = [];
+  for (let i = 0; i < n; i++) ids.push(kind + ':' + hmac(key) + ':' + i);
+  const rows = await dbGet('gc_portal_lock', 'select=id,updated_at&id=' + inq(ids));
+  for (const id of ids) {
+    const r = rows.find(function(x){ return x.id === id; });
+    if (!r) { try { await dbPost('gc_portal_lock', { id: id, fails: 1, locked_until: null, updated_at: at }); return id; } catch (e) { if (e.code !== 409) throw e; continue; } }
+    if (!(Date.parse(r.updated_at) < now - mins * 60e3)) continue;
+    const got = await dbPatch('gc_portal_lock', 'id=' + eq(id) + '&updated_at=lt.' + encodeURIComponent(cut), { updated_at: at }, true);
+    if (Array.isArray(got) && got.length === 1) return id;
+  }
+  return null;
+}
+async function slotFree(ids){ ids = ids.filter(Boolean); if (ids.length) { try { await dbPatch('gc_portal_lock', 'id=' + inq(ids), { updated_at: '2000-01-01T00:00:00.000Z' }); } catch (e) {} } }
 async function signinVerify(body){
   const id = identOf(body.who);
   const bad = Fail(401, 'That code is not right or has run out. Ask for a new one.');
@@ -1104,7 +1138,21 @@ async function customerPassword(event, body){
   const now = new Date().toISOString(), hash = pwHash(pw);
   await dbPost('gc_portal_login?on_conflict=login', keys.map(function(k){ return { login: k, pw_hash: hash, changed: true, updated_at: now }; }), 'resolution=merge-duplicates,return=minimal');
   if (sess.pwchange) await dbPatch('gc_portal_session', 'id=' + eq(sess.id) + '&kind=eq.' + PWCHANGE, { kind: 'customer' });   /* patch PORTALREVIEW: now a normal sign-in */
+  await addrBell(data, sess, 'c-password');
   return { ok: true };
+}
+/* patch PORTALLIMIT: a password was set, or somebody was put on the customer's household / team, from a sign-in with the job address → a 🔔 in the
+   CRM for the job's PM and the office (never a text, an e-mail or a phone push). When the mark cannot be read it rings too. A notice that fails
+   never stops the customer. */
+async function addrBell(data, sess, act, who){
+  try {
+    let how = 0; try { how = await addrHow(sess.id); } catch (e) { how = 3; } if (!how) return;
+    const C = require('./portal.js')._core, jobs = liveProjects(data).filter(function(p){ return sess.pids.indexOf(s(p.id)) > -1; }), p = jobs[0] || {}, to = C.officeEmails(data), pw = act === 'c-password', w = clip(who, 80);
+    jobs.forEach(function(j){ const pm = C.pmOf(data, j); if (pm && okEmail(low(pm.email))) to.push(low(pm.email)); });
+    await require('./_lib/stafftext.js').bell(to.filter(function(e, i, l){ return l.indexOf(e) === i; }), { kind: 'a_other', key: 'padpw:' + s(sess.id).slice(0, 24) + ':' + act + ':' + (w ? hmac(low(w)).slice(0, 10) : '') + ':' + new Date().toISOString().slice(0, 13),
+      title: '🔑 ' + (pw ? 'Portal password set' : 'Portal team changed') + ' after a job address sign-in: ' + (s(p.client) || 'a customer'),
+      body: (how === 3 ? 'We could not check how they signed in. They' : 'Signed in with the job address and ' + (how === 2 ? 'a code' : 'the last 4 digits of the phone') + ', then') + ' ' + (pw ? 'chose a password' : act === 'c-team-remove' ? 'removed somebody from the team' : act === 'c-team-restore' ? 'put somebody back on the team' : act === 'c-team-invite' ? 'sent a team invitation' : 'added ' + (w || 'somebody') + ' to the team') + (jobs.length > 1 ? ' · ' + jobs.length + ' jobs' : p.name ? ' · ' + s(p.name) : '') + '. Not them? Tell an owner: the job\'s portal card resets the sign-in; people on the team stay until you remove them there.', link: '/#job=' + encodeURIComponent(s(p.id)) });
+  } catch (e) { try { console.warn('[portal-access] address sign-in notice', e.message); } catch (x) {} }
 }
 
 /* ═══ patch SUBPEND (owner 11/13: "John signed up and then it wouldn't let him enter with the password he just made — make sure that
@@ -1410,7 +1458,7 @@ function invState(iv){
   return 'submitted';
 }
 function payDateFor(recv){
-  const d = new Date((ymd(recv) || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z');
+  const d = new Date((ymd(recv) || require('./_lib/memday.js').day()) + 'T12:00:00Z');
   const day = d.getUTCDay(), cut = new Date(d);
   if (day <= 3) cut.setUTCDate(d.getUTCDate() + (3 - day)); else cut.setUTCDate(d.getUTCDate() + (7 - day) + 3);
   const pay = new Date(cut); pay.setUTCDate(cut.getUTCDate() + 9);   /* patch SUBREVIEW (owner 12/14): in by Wednesday → paid the NEXT week's Friday (was that Friday) — the same rule as _lib/subinv.js payRule */
@@ -1550,7 +1598,7 @@ async function pHome(ctx){
   const pmGate = await subPmGate();   /* patch SUBPLANS */
   const events = await dbGet('gc_sub_event', 'select=id,kind,project_id,data,applied_at,created_at&sub_id=' + eq(sub.id) + '&kind=in.(paper,punch)&order=created_at.desc&limit=200');
   const unread = await unreadFor(pids, 's:' + sub.id);
-  const today = new Date().toISOString().slice(0, 10), week = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day(), week = require('./_lib/memday.js').day(7);
   const punchDone = new Set(events.filter(function(e){ return e.kind === 'punch'; }).map(function(e){ return s((e.data || {}).punchId); }));
   const punch = arr(data.punch).filter(function(x){ return pids.indexOf(s(x.pid)) > -1 && punchIsSub(x, sub) && !/complete|done|closed/.test(low(x.status)) && !punchDone.has(s(x.id)); });
   const sched = schedFor(data, ctx.jobs, sub).filter(function(x){ return x.date >= today && x.date <= week; });
@@ -1612,7 +1660,7 @@ async function pAvail(ctx, body, action){
       Object.keys(r.days).forEach(function(d){ if (d < today) delete r.days[d]; }); r.name = s(ctx.sub.company || ctx.sub.name); r.updatedAt = new Date().toISOString(); return v; });
   }
   const all = (await L.kvGet(K)) || {}, mine = (all[id] && all[id].days) || {};
-  const end = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
+  const end = require('./_lib/memday.js').day(60);
   const sched = schedFor(ctx.data, ctx.jobs, ctx.sub).filter(function(x){ return x.date >= today && x.date <= end; });
   return { ok: true, today: today, busy: Object.keys(mine).filter(function(d){ return d >= today; }).sort().map(function(d){ return { date: d, note: s(mine[d].note) }; }), sched: sched };
 }
@@ -1967,7 +2015,7 @@ async function partnerAction0(action, body, ctx){
     if (addr.replace(/[^A-Za-z0-9]/g, '').length < 6) throw Fail(400, 'Type the job’s street address.');
     const files = await uploadsOf(sub, [body.uploadId], null);
     if (!files.length) throw Fail(400, 'Attach your invoice (a PDF or a photo).');
-    const today = new Date().toISOString().slice(0, 10);
+    const today = require('./_lib/memday.js').day();
     const eid = newId('E');
     await dbPost('gc_sub_event', { id: eid, kind: 'invoice', project_id: null, sub_id: s(sub.id), data: { subName: s(sub.name || sub.company), invId: 'SPI_' + eid,
       amount: amount, po: clip(body.po, 40), invNum: clip(body.invNum, 40), note: clip(body.note, 500), notOnJob: true, jobAddr: addr, jobName: clip(body.jobName, 120),
@@ -1982,7 +2030,7 @@ async function partnerAction0(action, body, ctx){
     const files = await uploadsOf(sub, [body.uploadId], p.id);
     let scopeTitle = '';
     if (body.scopeId) { const sc = ctx.scopes.find(function(x){ return s(x.id) === s(body.scopeId) && s(x.project_id) === s(p.id); }); if (sc) scopeTitle = clip(sc.title, 120); }
-    const today = new Date().toISOString().slice(0, 10);
+    const today = require('./_lib/memday.js').day();
     const eid = newId('E');
     await dbPost('gc_sub_event', { id: eid, kind: 'invoice', project_id: s(p.id), sub_id: s(sub.id), data: { subName: s(sub.name || sub.company), invId: 'SPI_' + eid,
       amount: amount, po: clip(SW().poOf(p) || body.po, 40), invNum: clip(body.invNum, 40), note: clip(body.note, 500), scopeId: clip(body.scopeId, 80), scopeTitle: scopeTitle,
@@ -2260,7 +2308,7 @@ async function bidPapers(profileId, profile){
   const rows = await dbGet('sp_rows', 'select=id,data&key=' + eq('subdocs/' + profileId));
   let items = arr(rows[0] && rows[0].data && rows[0].data.items);
   if (profile) try { items = HUB().mergeCrm(items, await HUB().crmPapersOf(profile)); } catch (e) {}   /* patch PAPERS1: the CRM sub record counts */
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day();
   const out = { ok: true, missing: [], expired: [], have: [] };
   BID_PAPERS.forEach(function(k){
     const docs = items.filter(function(d){ return s(d.type) === k[0]; });
@@ -3102,12 +3150,14 @@ async function cTeam(event, action, body, pids){
   const primary = { name: s(p0.client) || s(c0.name), email: low(p0.clientEmail || p0.email || c0.email), phone: s(p0.clientPhone || p0.phone || c0.phone) };
   const rows = await TM.ofCompany(keys);
   const tok = s(gcHeader(event, 'x-portal-token'));
-  let ident = null;
-  if (!TOKEN_RE.test(tok)) { const sess = await sessionOf(gcHeader(event, 'x-portal-session')); ident = sess && sess.ident || null; }
+  let ident = null, sess = null;
+  if (!TOKEN_RE.test(tok)) { sess = await sessionOf(gcHeader(event, 'x-portal-session')); ident = sess && sess.ident || null; }
   const me = teamActor(rows, primary, ident, keys.map(function(k){ return k.slice(3); }));
   const com = projects.some(function(p){ return TM.commercial(p, TM.custOf(p, custs)); });
   if (body.preview === true && action !== 'c-team') throw Fail(400, 'This is a preview — only the customer changes their team.');
-  return teamAct({ keys: keys, primary: primary, me: me, canManage: com ? !!me.actor : me.meId === 'primary', kind: 'customer', household: !com, companyName: s(c0.company || c0.name || p0.client), es: low(body.lang) === 'es', crmSubId: '' }, action, body);
+  const res = await teamAct({ keys: keys, primary: primary, me: me, canManage: com ? !!me.actor : me.meId === 'primary', kind: 'customer', household: !com, companyName: s(c0.company || c0.name || p0.client), es: low(body.lang) === 'es', crmSubId: '' }, action, body);
+  if (sess && /^c-team-(add|invite|restore|remove)$/.test(action)) await addrBell(data, sess, action, s(body.email || body.phone || body.name));   /* patch PORTALLIMIT */
+  return res;
 }
 /* ═══ end patch PORTALTEAM (server) ═══ */
 /* ═══ patch PORTALSIGNUP — the public sign-up's helpers (the rules: _lib/portalsignup.js) ═══ */
@@ -3354,7 +3404,7 @@ exports._portalpol = { CMN: CMN, questionsFor: questionsFor, custMsgNotify: cust
 exports._docver = { subDocPick: subDocPick };
 /* patch SUBREPLY: a sub's e-mail reply to subs@in.grayco-cs.com goes on its job when the sub has exactly one (the jobs its portal shows) */
 exports._subreply = { sendMail: function(){ return sendMail.apply(null, arguments); }, subJobs: function(data, sub){ const sp = schedSubPids(data, sub); return liveProjects(data).filter(function(p){ return subOnJob(p, sub, null) || schedOnJob(p, sub, sp); }); } };
-exports._addr = { reset: function(){ ADDR_BAD.clear(); hits.clear(); kvCache = null; }, signin: function(b, ip){ return addrSignin(b, ip || 'test'); } };   /* patch ESTFLOW: tests */
+exports._addr = { reset: function(){ hits.clear(); kvCache = null; }, signin: function(b, ip){ return addrSignin(b, ip || 'test'); } };   /* patch ESTFLOW: tests */
 exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, schedSubPids: schedSubPids, schedOnJob: schedOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
 exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor, tomorrowFor: function(){ return tomorrowFor.apply(null, arguments); } };
 /* patch SCHEDREVIEW: the sub portal's 📅 Tomorrow notice (their own rows only) */
