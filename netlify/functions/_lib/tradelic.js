@@ -26,7 +26,7 @@ function arr(v){ return Array.isArray(v) ? v : []; }
 function clip(v, n){ return s(v).slice(0, n); }
 function Fail(status, message, extra){ const e = new Error(message); e.status = status; if (extra) e.extra = extra; return e; }
 function TC(){ return require('./trades.js'); }
-function today(){ return new Date().toISOString().slice(0, 10); }
+function today(){ return require('./memday.js').day(); }
 function ymd(v){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(v)); return m ? m[0] : ''; }
 
 const PRE = /^pre\/lic\/\d{4}-\d{2}\/[0-9a-f]{16}-[A-Za-z0-9._-]{1,80}$/;

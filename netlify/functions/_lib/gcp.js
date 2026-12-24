@@ -176,7 +176,7 @@ function logLine(st, who, what){ st.log = arr(st.log).concat([{ at: nowIso(), wh
 
 /* ── company documents ──────────────────────────────────────────────────────── */
 function docLive(d){ return d && !d.removed && d.current !== false; }
-function docExpired(d, t){ return !!(d.expires && ymd(d.expires) < new Date(t || now()).toISOString().slice(0, 10)); }
+function docExpired(d, t){ return !!(d.expires && ymd(d.expires) < require('./memday.js').day(0, t || now())); }
 async function companyDocs(all){ const l = arr(await get(K_DOCS, [])); return all ? l : l.filter(docLive); }
 function docOut(d){ return { id: s(d.id), kind: s(d.kind), kindLabel: DOC_KINDS[d.kind] || 'Document', title: clip(d.title || DOC_KINDS[d.kind] || 'Document', 120), expires: ymd(d.expires), expired: docExpired(d), at: s(d.at) }; }
 
@@ -715,7 +715,7 @@ async function registryPdf(data, p){
     { t: 'GrayCo workmanship warranty', size: 13, bold: true }, { t: (w.title || '') + '.' }, { t: 'Starts: ' + (w.start || 'on completion') + '     Ends: ' + (w.end || '—'), gap: 6 },
     { t: 'GrayCo warrants its workmanship on this project for the period above: 5 years on all roofing and on insurance / restoration work, 1 year on all other work. If something we did is not right, call us at ' + BR.phone + ' or use "Report an issue" in your GrayCo portal.', size: 10, gap: 12 }];
   if (mfr) L2.push({ t: 'Manufacturer warranty', size: 13, bold: true }, { t: 'Manufacturer: ' + mfr.name + (mfr.product ? ' — ' + mfr.product : '') }, { t: 'Registration: ' + (mfr.status === 'registered' ? 'registered' + (mfr.number ? ' #' + mfr.number : '') : 'being registered by GrayCo') + (mfr.years ? '   ·   Term: ' + mfr.years : ''), gap: 12 });
-  L2.push({ t: 'Keep this page with your home records. A future buyer of the home: call GrayCo to transfer what can be transferred.', size: 9, gap: 4 }, { t: 'Issued ' + new Date(now()).toISOString().slice(0, 10), size: 8 });
+  L2.push({ t: 'Keep this page with your home records. A future buyer of the home: call GrayCo to transfer what can be transferred.', size: 9, gap: 4 }, { t: 'Issued ' + require('./memday.js').day(0, now()), size: 8 });
   return simplePdf(L2);
 }
 

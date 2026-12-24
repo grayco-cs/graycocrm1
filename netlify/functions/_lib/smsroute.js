@@ -101,7 +101,7 @@ function person(users, nameOrEmail, fallbackEmail){
 function subJob(data, sub){
   const name = low(sub && (sub.company || sub.name)), id = s(sub && (sub.id || sub.subId));
   if (!name && !id) return '';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./memday.js').day();
   const mine = arr(data && data.schedule).filter(x => x.deleted !== true && !/cancel/i.test(s(x.status)) && s(x.pid || x.projectId || x.jobId) &&
     ((id && (s(x.subId) === id || s(x.vendorId) === id)) || (name && (low(x.vendor) === name || low(x.sub) === name || low(x.subName) === name))));
   const next = mine.filter(x => s(x.date) >= today).sort((a, b) => s(a.date).localeCompare(s(b.date)))[0];

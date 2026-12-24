@@ -206,6 +206,10 @@ console.log('7a · QUIETCRM (owner 12/22: "i dont want error messages in my CRM"
   const g = await call('GET', null, { q: { digest: '1' } });
   ok(g.status === 200 && g.j.devices.length === 1 && g.j.devices[0].n === 376 && g.j.devices[0].reasons.held.n === 376, 'the count is on the digest that gets read and fixed', g);
   ok(!/Pquiet01|owner1|@|Sample|9015550/.test(JSON.stringify(g.j)), 'the digest has no device id, name, e-mail or record', g.j);
+  /* the same answer is open to anybody: a list the nightly check flagged says how much is missing as a step, never how many leads or jobs there are */
+  { const n0 = NOW; NOW += 6 * 60e3; await L._test.kvCas('gc_ls_state', v => Object.assign({}, v || {}, { flags: [['leads', 1234, 1298], ['projects', 700, 720], ['invs', 700, 704], ['gc_timeclock_jane_doe', 10, 99]].map(([key, cloud, have]) => ({ at: at(-60), key, cloud, have, devices: 3 })) }));
+    const o = await call('GET', null, { q: { digest: '1' } }), l = o.j.lists; ok(JSON.stringify(l.map(x => [x.key, x.less, x.devices])) === JSON.stringify([['leads', 'more than 50', '1–5'], ['projects', '6–50', '1–5'], ['invs', '1–5', '1–5'], ['another list', 'more than 50', '1–5']]) && !/1234|1298|700|720|704|jane/.test(JSON.stringify(l)), 'flagged lists: how much is missing as a step, no number of records, no name in a key', l);
+    const i = await call('GET', null, { q: { op: 'inbox' }, tok: 'tok-admin' }); ok(i.status === 200 && i.j.flags.some(f => f.key === 'leads' && f.cloud === 1234 && f.have === 1298), 'a signed-in admin still sees the exact counts in the inbox', i.j.flags); await L._test.kvCas('gc_ls_state', v => { delete v.flags; return v; }); NOW = n0; }
   await call('POST', { op: 'status', dev: 'Pquiet01', status: stat(0, {}) });
   ok(POSTS.length === 0, 'caught up: no message either');
   const f0 = D.fetch; D.fetch = async (u, o) => /like\.doc%3A/.test(u) ? { ok: true, status: 206, headers: { get: () => '0-0/2745' }, json: async () => [] } : f0(u, o);

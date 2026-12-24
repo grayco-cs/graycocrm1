@@ -36,6 +36,7 @@ function r2(v){ return Math.round((n2(v) + 1e-9) * 100) / 100; }
 function pad(n){ return (n < 10 ? '0' : '') + n; }
 function d10(v){ var t = s(v).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : ''; }
 function ms(d){ return Date.parse(d + 'T12:00:00Z'); }
+function memDay(v){ try { var o = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(v)).forEach(function(p){ o[p.type] = p.value; }); return o.year + '-' + o.month + '-' + o.day; } catch (e) { return s(v).slice(0, 10); } }   /* a time stamp's day in Memphis (this file also runs in the page) */
 function addDays(d, n){ var x = new Date(ms(d) + n * 864e5); return x.getUTCFullYear() + '-' + pad(x.getUTCMonth() + 1) + '-' + pad(x.getUTCDate()); }
 function dow(d){ return new Date(ms(d)).getUTCDay(); }
 function between(a, b){ return Math.round((ms(b) - ms(a)) / 864e5); }
@@ -362,7 +363,7 @@ function pressComplete(p, who, f, now, force){
   /* STAFFCLOSE (owner 12/15: "admin can closeout anything they want … office can closeout too"): an admin / the office closes out any
      job — the checklist passing, or "Close out anyway" (force) with what was still open logged; the PM closes out their own */
   if (staff && (!blk.length || force === true)) {
-    var dayS = now.slice(0, 10), roleS = who.admin ? 'admin' : 'office', openS = miss.map(function(x){ return x.l; });
+    var dayS = memDay(now), roleS = who.admin ? 'admin' : 'office', openS = miss.map(function(x){ return x.l; });
     return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || dayS, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: roleS,
       pmCloseout: { how: 'staff', role: roleS, at: now, by: by, byId: s(who.id), byEmail: low(who.email), forced: blk.length ? true : undefined, open: miss.length ? openS : undefined }, closeoutWaiting: null, closeoutAsk: null,
       closeoutLog: logLine(p, { at: now, by: by, what: 'closed out by ' + roleS + ' — ✅ Complete (final)' + (miss.length ? '; still open: ' + openS.join(', ') : '') }) },
@@ -371,7 +372,7 @@ function pressComplete(p, who, f, now, force){
   if (blk.length) return { ok: false, missing: miss, blocking: blk, patch: { closeoutWaiting: { at: now, by: by, missing: miss.map(function(x){ return x.l; }) }, closeoutLog: logLine(p, { at: now, by: by, what: 'pressed ✅ Close out job — waiting on: ' + blk.map(function(x){ return x.l; }).join(', ') }) },
     msg: 'Not complete yet — waiting on: ' + blk.map(function(x){ return x.l + (x.why ? ' (' + x.why + ')' : ''); }).join('; ') };
   if (pm) {
-    var day = now.slice(0, 10);
+    var day = memDay(now);
     return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: 'pm',
       pmCloseout: { how: 'pm', at: now, by: by, byId: s(who.id), byEmail: low(who.email), open: miss.length ? miss.map(function(x){ return x.l; }) : undefined }, closeoutWaiting: null, closeoutLog: logLine(p, { at: now, by: by, what: 'PM closed out the job — ✅ Complete (final)' + (miss.length ? '; not on file (encouraged): ' + miss.map(function(x){ return x.l; }).join(', ') : '') }) }, msg: '✅ Complete — closed out by ' + by + '.' };
   }
@@ -392,7 +393,7 @@ function waiveCloseout(p, who, f, pmActive, reason, now){
   if (!s(reason)) return { ok: false, msg: 'Say why the PM closeout is waived (for the log).' };
   if (f && f.money && f.money.ok === false && !isDone(p.status)) return { ok: false, money: f.money, msg: f.money.msg };   /* COMPLETE GATE */
   var miss = closeoutBlocking(f); if (miss.length) return { ok: false, missing: miss, msg: 'Not complete yet — waiting on: ' + miss.map(function(x){ return x.l; }).join('; ') };   /* CLOSEOUT2: the money only */
-  var by = s(who.name) || low(who.email), day = now.slice(0, 10);
+  var by = s(who.name) || low(who.email), day = memDay(now);
   return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: 'admin',
     pmCloseout: { how: 'waived', at: now, by: by, byId: s(who.id), pm: pmNameOf(p), reason: s(reason).slice(0, 300) }, closeoutLog: logLine(p, { at: now, by: by, what: 'PM closeout waived (' + (pmNameOf(p) || 'PM') + ' no longer active): ' + s(reason).slice(0, 300) }) },
     msg: 'PM closeout waived by ' + by + ' — the job is Complete (final).' };
