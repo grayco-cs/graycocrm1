@@ -41,7 +41,7 @@ let tick = 0;
 export function put(key, v){ KV[key] = { value: typeof v === 'string' ? v : JSON.stringify(v), at: new Date(Date.now() + (++tick)).toISOString() }; }
 export function get(key){ const r = KV[key]; if (!r) return undefined; let v = r.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; }
 function T(name){ return TABLES[name] || (TABLES[name] = []); }
-function res(status, body, hd){ return { ok: status < 400, status, json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), headers: { get: k => (hd || {})[String(k).toLowerCase()] || null }, arrayBuffer: async () => Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) }; }
+function res(status, body, hd){ return { ok: status < 400, status, clone: () => res(status, body, hd), json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), headers: { get: k => (hd || {})[String(k).toLowerCase()] || null }, arrayBuffer: async () => Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) }; }
 function unq(x){ return x.replace(/^"|"$/g, ''); }
 function match(row, k, cond){
   const v = row[k]; const c = decodeURIComponent(cond);
