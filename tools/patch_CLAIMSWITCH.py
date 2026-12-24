@@ -105,6 +105,8 @@ once("subs: arr(t.items).map(function(x){ return { id: s(x.id), label: s(x.label
 once("+ it.subs.map(function(x){ return '<label class=\"td2-si'", "+ it.subs.map(function(x){ return x.info ? '<div class=\"td2-si\" data-td2-info=\"' + esc(x.id) + '\"><span style=\"flex:1\">' + esc(x.label) + '</span><button type=\"button\" class=\"gcpl-go\" data-gcplan-go=\"' + esc(s(it.rec && it.rec.id) + '|' + x.id) + '\" title=\"Open it in the CRM\">↗ Open</button></div>' /* patch CLAIMSWITCH */ : '<label class=\"td2-si'", 'a line without a box')
 
 once("what('It sets up the checklist, the papers and the photos you need.')", "what('It sets up the papers and the photos for this kind of job.')", 'the words on the kind of job')
+once("' % — INSREVIEW-M4) → cost budget '", "' %) → cost budget '", 'a code word on the money page')
+once(".ins4b-tbl select{", ".ins4b-tbl td:last-child,.ins4b-tbl th:last-child{position:sticky;right:0;background:#fff}.ins4b-tbl select{", 'the Open button is never cut off')
 if n:
     open(P, 'w', encoding='utf-8', newline='').write(t); print('CLAIMSWITCH patched (%d)' % n)
 else: print('CLAIMSWITCH already patched')
