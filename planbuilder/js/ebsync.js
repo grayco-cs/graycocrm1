@@ -173,14 +173,19 @@ export function installEB(app) {
   };
   /* patch PLANJOB: a plan belongs to one job. The estimate goes by the plan (est_pb_<plan>), so the same plan on another job rewrote the first job's
      estimate and took that customer's name, notes and photo along. Another job gets a new plan with the drawing only; the old one stays as it is */
-  const same = (a, b) => String(a) === String(b) || app.jobIds(b).includes(String(a)), flat = v => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), house = v => (/^\s*(\d+)/.exec(String(v || '')) || [])[1];
+  const same = (a, b) => String(a) === String(b) || app.jobIds(b).includes(String(a)), flat = v => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  /* the same place: house number and street name ("12 N Main St" = "12 Main Street"); the same person: every word of the shorter name is a word of the longer one */
+  const street = v => { const w = flat(String(v || '').split(',')[0]).split(' '); return /^\d+[a-z]?$/.test(w[0]) ? [w[0], w.slice(1).find(x => !/^([nsew]|north|south|east|west)$/.test(x)) || ''].join(' ') : ''; }, words = v => flat(v).split(' ').filter(x => x && !/^(mr|mrs|ms|dr|and|the)$/.test(x));
+  const samePerson = (a, b) => { const x = words(a), y = words(b), [s, l] = x.length < y.length ? [x, y] : [y, x]; return s.length && s.every(w => l.includes(w)) ? s.length === l.length ? 2 : 1 : 0; };
   const others = (P, j) => { const J = P.crmJob && P.crmJob.pid ? P.crmJob : P.wasJob; if (J && J.pid) return !same(J.pid, j.id); if (P.ebEstId === 'est_pb_' + P.id) return true;
-    const a = flat(P.client), b = flat(j.client); if (a && b && !a.includes(b) && !b.includes(a)) return true; const c = house(P.address), d = house(j.address); return !!(c && d && c !== d); };
+    const c = street(P.address), d = street(j.address); if (c && d && c !== d) return true; if (!flat(P.client)) return false; const p = samePerson(P.client, j.client || j.name); return !p || p < 2 && !(c && c === d); };   /* a name that fits only in part, and no address: a new plan (nothing is lost, the old one stays) */
   const mark = P => { const t = JSON.stringify([P.levels, P.roofs]); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return t.length + '.' + h; };
   const PRICE = /^(taxRate|overheadPct|profitPct|pricing|xmActivity|estimateLayout|sysRates)$/, NOT = /^(notes?|underlay|notPlaced|cover|photos?|pics?|pictures?|by)$|damage/i;
+  const ROOMS = /^(hall|bath|room|kitchen|bedroom|living|dining|family|great|master|primary|guest|closet|pantry|laundry|utility|garage|porch|deck|patio|office|study|entry|foyer|stair|stairs|attic|storage|shop|demo)$/;
   app.planFor = (O, j) => {
-    const N = newProject(j.name || 'Plan', O.type), who = [O.client, O.address].map(flat).filter(x => x.length > 3);
-    const only = (v, k) => { if (typeof v === 'string') return /^data:/.test(v) ? '' : /^(name|label|text|title)$/.test(k) && who.some(w => flat(v).includes(w)) ? (k === 'name' ? 'Room' : '') : v; if (Array.isArray(v)) return v.map(x => only(x, k)); if (!v || typeof v !== 'object') return v; const o = {}; Object.keys(v).forEach(q => { if (!NOT.test(q)) o[q] = only(v[q], q); }); return o; };
+    const N = newProject(j.name || 'Plan', O.type), who = [O.client, O.address].map(flat).filter(x => x.length > 3), last = words(O.client).filter(x => x.length > 3 && !ROOMS.test(x));
+    const his = v => { const f = flat(v), w = f.split(' '); return who.some(x => f.includes(x)) || last.some(x => w.includes(x) || w.includes(x + 's')) || /\b(gate|code|alarm|lock ?box|key|password|pin|phone|call)\b.*\d|\d{3}[-. ]?\d{4}|@/i.test(v); };
+    const only = (v, k) => { if (typeof v === 'string') return /^data:/.test(v) ? '' : /^(name|label|text|title|file)$/.test(k) && his(v) ? (k === 'name' ? 'Room' : k === 'file' ? 'plan.pdf' : '') : v; if (Array.isArray(v)) return v.map(x => only(x, k)); if (!v || typeof v !== 'object') return v; const o = {}; Object.keys(v).forEach(q => { if (!NOT.test(q)) o[q] = only(v[q], q); }); return o; };
     ['levels', 'roofs', 'attic', 'roomKind', 'outdoor', 'looks'].forEach(k => { if (O[k]) N[k] = only(O[k], k); }); Object.keys(O.settings || {}).forEach(k => { if (!PRICE.test(k)) N.settings[k] = only(O.settings[k], k); }); if (O.setup && O.setup.remodel) N.setup = { v: 1, answers: {}, changes: [], remodel: O.setup.remodel };
     N.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; N.client = j.client || ''; N.address = j.address || ''; return N;
   };
@@ -365,18 +370,18 @@ export function installEB(app) {
   };
   app.lateOffer = from => {   /* one at a time, the newest first; from: there were more than one, this is the next */
     lateOff(); const P = app.project; if (LOOK || !tied() || !from && !bare(P)) return; const t0 = from || Date.parse(P.created), skip = nos();
-    const L = store.listProjects().filter(x => !x.pid && x.id !== P.id && !skip.includes(x.id)).map(x => store.loadProject(x.id)).filter(p => p && !(p.crmJob && p.crmJob.pid) && !bare(p) && t0 - Date.parse(p.created) >= 0 && t0 - Date.parse(p.created) < 6e5).sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0], at = document.getElementById('levels'); if (!L || !at) return;
+    const L = store.listProjects().filter(x => !x.pid && x.id !== P.id && !skip.includes(x.id)).map(x => store.loadProject(x.id)).filter(p => p && !(p.crmJob && p.crmJob.pid) && !(p.wasJob && !same(p.wasJob.pid, P.crmJob.pid)) && !bare(p) && t0 - Date.parse(p.created) >= 0 && t0 - Date.parse(p.created) < 6e5).sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0], at = document.getElementById('levels'); if (!L || !at) return;
     const b = document.createElement('div'); b.id = 'late-plan'; b.setAttribute('role', 'status'); b.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line,#8885)';
     b.append(mini(L)); const s = document.createElement('span'); s.style.cssText = 'flex:1 1 220px;max-width:460px'; s.textContent = 'A drawing from ' + new Date(L.updated).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) + ' on this device is not on a job yet. Put it on this job?'; b.append(s);
     const btn = (t, f) => { const q = document.createElement('button'); q.type = 'button'; q.className = 'btn'; q.style.minHeight = '40px'; q.textContent = t; q.onclick = f; b.append(q); };
-    btn('Put it on this job', () => { const D = store.loadProject(L.id), J = app.project.crmJob; lateOff(); if (!D || !J) return; D.crmJob = { ...J }; D.client = D.client || app.project.client || ''; D.address = D.address || app.project.address || ''; if (D.name === 'New plan') D.name = app.project.name || D.name; app.open(D); app.save(); app.ebSend(true); app.lateOffer(t0); });
+    btn('Put it on this job', () => { const D = store.loadProject(L.id), J = app.project.crmJob, j = J && { id: J.pid, name: J.name, kind: J.kind, client: app.project.client, address: app.project.address }; lateOff(); if (!D || !J) return; if (D.name === 'New plan') D.name = app.project.name || D.name; app.open(D); app.tieJob(j); app.lateOffer(t0); });   /* tieJob: another customer's drawing makes a new plan */
     btn('No', () => { try { localStorage.setItem(NO, JSON.stringify(nos().concat([L.id]).slice(-200))); } catch (e) { /* storage blocked */ lateOff(); return; } app.lateOffer(from); });   /* the drawing itself stays in Projects */
     at.parentNode.insertBefore(b, at);
   };
   /* he drew on the plan that was showing while the job was looked up: his drawing stays on the screen and the line asks. A new plan started meanwhile goes on the job */
   let asking = null; const tieTo = (p, j) => { p.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; p.client = j.client || ''; p.address = j.address || ''; return p; };
   /* he started two: the first one, with something drawn, goes on the job as well */
-  const tieFirst = j => { (app.tieAll || []).filter(id => !app.project || id !== app.project.id).forEach(id => { const p = store.loadProject(id); if (p && !(p.crmJob && p.crmJob.pid) && !bare(p)) store.saveProject(tieTo(p, j)); }); app.tieAll = []; };
+  const tieFirst = j => { (app.tieAll || []).filter(id => !app.project || id !== app.project.id).forEach(id => { const p = store.loadProject(id); if (p && !(p.crmJob && p.crmJob.pid) && !bare(p)) store.saveProject(others(p, j) ? app.planFor(p, j) : tieTo(p, j)); }); app.tieAll = []; };
   const askDrew = (j, wasBare, show) => {
     lateOff(); const at = document.getElementById('levels'), P = app.project, other = tied(); if (!at) { show(); return; } asking = j; app.jobSoon = true;
     const b = document.createElement('div'); b.id = 'late-plan'; b.setAttribute('role', 'status'); b.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line,#8885)'; const s = document.createElement('span'); s.style.cssText = 'flex:1 1 220px;max-width:460px';
