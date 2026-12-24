@@ -176810,7 +176810,7 @@ function denyGroup(refId, why){
 function approvalsList(mine){
   var by = {}, order = [];
   outbox().filter(function(x){ return x.status === 'approval'; }).forEach(function(x){ var k = s(x.refId); if (!by[k]) { by[k] = { refId: k, items: [], claimId: x.claimId, kind: x.kind, text: x.text, needs: x.needs, approvals: x.approvals || {}, createdAt: x.createdAt, by: x.by, what: x.what, to: x.to }; order.push(k); } by[k].items.push(x); });
-  return order.map(function(k){ var g = by[k], c = CL.map[g.claimId]; g.claim = c; g.can = !!c && c.deleted !== true && canApprove(g.items[0], c); g.step = nextStepFor(g.items[0]); return g; }).filter(function(g){ return g.claim && g.claim.deleted !== true && (!mine || g.can); }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; });
+  return order.map(function(k){ var g = by[k], c = CL.map[g.claimId]; g.claim = c; g.can = !!c && c.deleted !== true && canApprove(g.items[0], c); g.step = nextStepFor(g.items[0]); return g; }).filter(function(g){ return g.claim && g.claim.deleted !== true && (!mine || g.can) && (g.can || mayClaim(g.claim, proj(g.claim.projectId))); }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; });
 }
 function gtoast(msg){ try { if (DEMO && !document.body) return; var b = document.getElementById('gcbb-busy'); if (!b) { b = document.createElement('div'); b.id = 'gcbb-busy'; b.className = 'gcbb-busy'; b.setAttribute('role', 'status'); document.body.appendChild(b); } b.textContent = msg; later(function(){ if (b.textContent === msg) b.remove(); }, 3200); } catch (e) {} }
 /* what the server needs to send one item: the claim's identifiers + the event itself */
@@ -177251,7 +177251,7 @@ function autoFillFrom(c, est){
    id, so two computers doing it at once make the same records (merged, never doubled). */
 var K_INBOX = 'gc_claim_inbox', IB = Synced(K_INBOX, 'list');
 function inboxItems(){ return IB.all().filter(function(x){ return x && x.deleted !== true; }); }
-function toMatch(){ return inboxItems().filter(function(x){ return (x.status === 'to-match' || x.status === 'loading') && !MAIL_LET[x.id]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); }
+function toMatch(){ if (claimRole() !== 'all') return [];   /* patch CARRIERMAIL */ return inboxItems().filter(function(x){ return (x.status === 'to-match' || x.status === 'loading') && !MAIL_LET[x.id]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; }); }
 function markInbox(x, patch){ return IB.put(Object.assign({}, IB.map[x.id] || x, patch), true).then(function(){ emit(); }); }
 var MAIL_LET = {};   /* patch CLAIMSMAIL: let in or put away on this computer a moment ago; the server's copy follows */
 function mailAdmin(){ try { if (window.__GC_AUTH__ && window.__GC_AUTH__.isAdmin && window.__GC_AUTH__.isAdmin()) return true; } catch (e) {} return isOwnerUser(); }
@@ -177807,7 +177807,9 @@ function App(root, opts){
 
   /* ── views ── */
   function view(){
-    var c = cur(), sc = A.S.screen;
+    var c = cur(), sc = A.S.screen, pj = proj(A.opts.projectId || (c && c.projectId)); A.S.work = false;
+    if (!mayClaim(c, pj)) return workView(A, c, pj);   /* patch CARRIERMAIL */
+    if (sc === 'mailmatch' && claimRole() !== 'all') sc = A.S.screen = 'board';   /* mail nobody has put on a claim yet may be about anybody's claim */
     if (A.opts.projectId && !c && sc !== 'new') return projectEmpty();
     if (sc === 'claim' && !c) sc = A.S.screen = 'board';
     if (sc === 'claim' && A.S.easy && c) return EXT_VIEW.easy(A, c);
@@ -178407,13 +178409,13 @@ P2PANELS.drying = function(A, c){
   var eql = liveEquip(c), eqp = '<div class="gcbb-panel gcbb-eqform"><h3>🌀 Equipment on site</h3>' + (eql.length ? '<table class="gcbb-tbl"><thead><tr><th>Equipment</th><th>Room</th><th class="n">Qty</th><th>Placed</th><th>Removed</th><th class="n">Days</th><th></th></tr></thead><tbody>' + eql.map(function(e){ return '<tr data-eq="' + esc(e.id) + '"><td>' + esc(s(e.model) || EQ_NAMES[e.kind]) + '</td><td>' + esc(e.room) + '</td><td class="n">' + (num(e.qty) || 1) + '</td><td>' + esc(md(e.placedAt)) + '</td><td>' + (e.removedAt ? esc(md(e.removedAt)) : '<span class="gcbb-tag info">on site</span>') + '</td><td class="n">' + equipDays(e) + '</td><td>' + (e.removedAt ? '' : '<button class="gcbb-btn sm" data-a="eqrm" data-v="' + esc(e.id) + '">Remove</button>') + '</td></tr>'; }).join('') + '</tbody></table>' : (plan.rooms.length ? '<button class="gcbb-big pri" data-a="eqplace">✓ Place the planned equipment (today)</button>' : '<p class="gcbb-csub">Add the wet rooms first (Rooms) — the equipment is figured from them.</p>')) +
     '<div class="gcbb-form" style="margin-top:8px">' + selN('Add', 'kind', [{ k: 'airmover', l: 'Air mover' }, { k: 'dehu', l: 'Dehumidifier' }, { k: 'scrubber', l: 'Air scrubber' }, { k: 'negair', l: 'Negative air machine' }, { k: 'desiccant', l: 'Desiccant' }, { k: 'heater', l: 'Heater' }], 'airmover') /* AUTO13-eq4 */ + '<label>Room<input class="gcbb-in" name="eroom" list="gcbb-rooms"></label>' + fieldN('How many', 'qty', '1') + '</div><button class="gcbb-btn" data-a="eqadd">+ Add equipment</button>' +
     '<div class="gcbb-info" style="margin-top:10px"><b>Equipment days:</b> ' + ['dehu', 'airmover', 'scrubber', 'negair', 'desiccant', 'heater'].filter(function(k){ return k !== 'negair' && k !== 'heater' || T.days[k]; }).map(function(k){ return EQ_NAMES[k] + 's ' + T.days[k]; }).join(' · ') /* AUTO13-eq5 */ + ' · monitoring days ' + T.monitoringDays + '</div>' +
-    (mitigationLines(c, eqCfg(settings())).length ? '<p style="margin:10px 0 4px;font-weight:700">Suggested mitigation invoice lines</p><table class="gcbb-tbl"><tbody>' + mitigationLines(c, eqCfg(settings())).map(function(l){ return '<tr><td>' + esc(l.desc) + '</td><td class="n">' + l.qty + ' ' + l.unit + '</td><td class="n">' + money(l.unitPrice) + '</td><td class="n">' + money(l.rcv) + '</td></tr>'; }).join('') + '</tbody></table><p class="gcbb-csub">These also feed ⚖ Compare (“GrayCo mitigation”), e.g. carrier allowed 3 dehu days vs our ' + T.days.dehu + '.</p><button class="gcbb-btn" data-a13="eqsupp" data-claim="' + esc(c.id) + '">➕ Add these equipment days to the supplement</button>' : '') + '</div>'; /* AUTO13-eq6 */
-  var rep = '<div class="gcbb-panel"><h3>📄 Drying report</h3><div class="gcbb-bar">' + (c.drying && c.drying.reportDocId ? '<button class="gcbb-big sm" data-a="opendocid" data-v="' + esc(c.drying.reportDocId) + '">Open the report</button>' + (dryOutState(c) ? '<span class="gcbb-tag ' + (dryOutState(c) === 'sent' ? 'ok' : 'warn') + '">' + (dryOutState(c) === 'sent' ? '✓ sent' : '⏳ waiting for approval (📋)') + '</span>' : '<button class="gcbb-big sm pri" data-a="drysend">✉ Send report + mitigation invoice to the carrier (for approval)</button>') : '') + '<button class="gcbb-big sm" data-a="dryreport">Make the drying report now</button></div></div>';
+    (!A.S.work && mitigationLines(c, eqCfg(settings())).length ? '<p style="margin:10px 0 4px;font-weight:700">Suggested mitigation invoice lines</p><table class="gcbb-tbl"><tbody>' + mitigationLines(c, eqCfg(settings())).map(function(l){ return '<tr><td>' + esc(l.desc) + '</td><td class="n">' + l.qty + ' ' + l.unit + '</td><td class="n">' + money(l.unitPrice) + '</td><td class="n">' + money(l.rcv) + '</td></tr>'; }).join('') + '</tbody></table><p class="gcbb-csub">These also feed ⚖ Compare (“GrayCo mitigation”), e.g. carrier allowed 3 dehu days vs our ' + T.days.dehu + '.</p><button class="gcbb-btn" data-a13="eqsupp" data-claim="' + esc(c.id) + '">➕ Add these equipment days to the supplement</button>' : '') + '</div>'; /* AUTO13-eq6 */
+  var rep = '<div class="gcbb-panel"><h3>📄 Drying report</h3><div class="gcbb-bar">' + (c.drying && c.drying.reportDocId ? '<button class="gcbb-big sm" data-a="opendocid" data-v="' + esc(c.drying.reportDocId) + '">Open the report</button>' + (A.S.work ? '' : dryOutState(c) ? '<span class="gcbb-tag ' + (dryOutState(c) === 'sent' ? 'ok' : 'warn') + '">' + (dryOutState(c) === 'sent' ? '✓ sent' : '⏳ waiting for approval (📋)') + '</span>' : '<button class="gcbb-big sm pri" data-a="drysend">✉ Send report + mitigation invoice to the carrier (for approval)</button>') : '') + '<button class="gcbb-big sm" data-a="dryreport">Make the drying report now</button></div></div>';
   return alerts + mform + aform + gtab + pts + eqp + rep;
 };
 P2PANELS.photos = function(A, c){
   var ps = photoStatus(c, jobPhotosOf(c)), U = window._gcPhotos && typeof window._gcPhotos.open === 'function', nNew = photoNames(c).length;   /* INSREVIEW-P2 */
-  return '<div class="gcbb-panel"><h3>📷 Required photos — ' + ps.done + ' of ' + ps.list.length + '</h3>' + what('The photos the carrier expects for this kind of job. Missing ones are in red. Photos go to the carrier only when you tap ✉ Send.') + (U ? '<button class="gcbb-big" data-a="openphotos">Open GrayCo Photos for this job</button>' : '') + (nNew ? '<button class="gcbb-big pri" data-a="photosend">✉ Send ' + nNew + ' new photo' + (nNew === 1 ? '' : 's') + ' to the carrier</button>' : '') /* INSREVIEW-P3 */ +
+  return '<div class="gcbb-panel"><h3>📷 Required photos — ' + ps.done + ' of ' + ps.list.length + '</h3>' + what(A.S.work ? 'The photos this kind of job needs. Missing ones are in red.' : 'The photos the carrier expects for this kind of job. Missing ones are in red. Photos go to the carrier only when you tap ✉ Send.') + (U ? '<button class="gcbb-big" data-a="openphotos">Open GrayCo Photos for this job</button>' : '') + (nNew && !A.S.work ? '<button class="gcbb-big pri" data-a="photosend">✉ Send ' + nNew + ' new photo' + (nNew === 1 ? '' : 's') + ' to the carrier</button>' : '') /* INSREVIEW-P3 */ +
     ps.list.map(function(q){ return '<div class="gcbb-preq ' + (q.done ? 'done' : q.due ? 'miss' : 'later') + '" data-preq="' + q.k + '"><span class="st">' + (q.done ? '✓' : q.due ? '✕' : '·') + '</span><span class="t"><b>' + esc(q.l) + '</b><small>' + (q.done ? q.n + ' photo(s)' : q.due ? 'missing' : 'needed at “' + esc(q.phase) + '”') + '</small></span><label class="gcbb-big sm' + (q.done ? '' : ' pri') + '">📷 Add<input type="file" accept="image/*" capture="environment" data-a="phreq" data-v="' + q.k + '" hidden></label></div>'; }).join('') + '</div>';
 };
 P2PANELS.money = function(A, c){
@@ -178919,13 +178921,39 @@ window._gcInsAllowed = function(yi, n){
   if (/field|crew|labor|sub\b|subcontract|helper|install/.test(r)) return false;
   return true;
 };
+/* patch CARRIERMAIL: who sees a claim's papers, mail and numbers. claimRole: 'all' (admin, office, insurance, mitigation) · 'pm' (his own jobs) · '' (the work only) */
+function claimRole(){
+  try { if (window._gcNoCustMoney && window._gcNoCustMoney()) return ''; } catch (e) { return ''; }
+  if (!window._gcRP || !window._gcRP.role) return 'all';   /* the preview of this block on its own */
+  var r = s(window._gcRP.role()); if (/admin|owner|office|book|account|insurance|mitigation|environmental/i.test(r) && !/tech|field|crew/i.test(r)) return 'all';
+  try { if (window._gcIsOfficeFull && window._gcIsOfficeFull()) return 'all'; } catch (e) {}
+  try { if (window._gcLeadRoles && window._gcLeadRoles.mine({ isInsurance: true })) return 'all'; } catch (e) {}   /* holds the insurance seat of the team roles */
+  return /project\s*manager|\bpm\b/i.test(r) ? 'pm' : '';
+}
+function mayClaim(c, p){
+  var r = claimRole(); if (r !== 'pm') return r === 'all'; if (!c && !p) return true;
+  if (!s(c && c.pm) && !s(p && (p.pm || p.projectManager))) return true;   /* nobody has it yet */
+  try { return typeof window._gcInsVisible !== 'function' || !!window._gcInsVisible(c || {}, p); } catch (e) { return false; }
+}
+window._gcClaimRole = claimRole;
+/* the claim for the people who do the work: no carrier, no mail, no numbers */
+function workView(A, c, p){
+  A.S.work = true; var ap = [], day = today(), when1 = s(c && c.adjusterMeetingAt || p && p.adjusterMeetingAt), kind = c && (JOB_TYPES.find(function(x){ return x.k === c.jobType; }) || {}).l || s(c && c.causeOfLoss);
+  if (when1.slice(0, 10) >= day) ap.push([when1, when(when1) + ' · the adjuster comes to the job']);
+  arr(crm().schedule).filter(function(x){ return x && !x.deleted && p && (s(x.pid) === s(p.id) || s(x.projectId) === s(p.id)) && (s(x.endDate) || s(x.date)).slice(0, 10) >= day; }).forEach(function(x){ var d = s(x.date).slice(0, 10); ap.push([d + 'T' + s(x.time), [md(d + 'T12:00'), s(x.time), s(x.title || x.task || x.name || x.trade || x.type)].filter(Boolean).join(' · ')]); });
+  ap = ap.sort(function(a, b){ return a[0] < b[0] ? -1 : 1; }).slice(0, 6).map(function(x){ return x[1]; });
+  var h = '<div class="gcbb-hd in"><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>' + esc(s(p && p.name) || 'Insurance job') + '</b><span>The work on this job</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div><div class="gcbb-main gcbb-easy" data-claim-work="1">' + (A.S.err ? '<div class="gcbb-err" role="alert">' + esc(A.S.err) + '</div>' : '');
+  if (!p && !c) return h + '<div class="gcbb-empty"><b>Claims are with the insurance team.</b><br>Open the job: its 🛡 Claim tab shows the kind of claim, the appointment, the rooms, the drying and the photos.</div></div>';
+  h += '<div class="gcbb-panel"><h3>🛡 ' + esc(kind || 'Kind of claim not set yet') + '</h3><p style="margin:0 0 4px;font-weight:700">📅 Appointments</p>' + (ap.length ? ap.map(function(x){ return '<div class="gcbb-ap">' + esc(x) + '</div>'; }).join('') : '<p class="gcbb-csub">Nothing on the schedule.</p>') + '</div>';
+  return h + (c ? P2PANELS.rooms(A, c) + (c.jobType === 'water' || arr(c.moisture).length || liveEquip(c).length ? P2PANELS.drying(A, c) : '') + P2PANELS.photos(A, c) : '') + '</div>';
+}
 /* the 🛡 badge (React element) next to a job's name */
 window._gcInsBadge = function(p, e){
   try {
     if (!p || !e || !e.jsx) return null;
     var c = claimForProject(p.id);
     if (!c && !isInsJob(p)) return null;
-    return e.jsx('span', { className: 'gcbb-badge', title: c ? 'Insurance claim · ' + c.phase + (c.claimNumber ? ' · #' + c.claimNumber : '') : 'Insurance job — no claim opened yet', 'data-gcbb-badge': p.id, children: c ? '🛡 ' + c.phase : '🛡' });
+    return e.jsx('span', { className: 'gcbb-badge', title: c ? 'Insurance claim · ' + c.phase + (c.claimNumber && mayClaim(c, p) ? ' · #' + c.claimNumber : '') : 'Insurance job — no claim opened yet', 'data-gcbb-badge': p.id, children: c ? '🛡 ' + c.phase : '🛡' });
   } catch (x) { return null; }
 };
 /* the "🛡 Claim" tab button on the job page (shown for insurance jobs and jobs with a claim) */
@@ -179013,7 +179041,7 @@ function dashAfter(jobId){
   b.style.cssText = 'display:flex;align-items:center;gap:10px;width:100%;min-height:52px;margin:0 0 12px;padding:10px 14px;border-radius:14px;border:1px solid #4A3FA0;background:' + INDIGO + ';color:#fff;font:700 15px Inter,sans-serif;cursor:pointer;text-align:left';
   b.innerHTML = '<span style="font-size:20px">🛡</span><span style="flex:1">Insurance claim' + (c ? ' · ' + esc(c.phase) : ' — open one') + '</span><span aria-hidden="true">›</span>';
   b.addEventListener('click', function(){ openOverlay({ projectId: jobId }); });
-  if (c && liveEstimates(c).length) { var b2 = b.cloneNode(false); b2.className = 'gcbb-dash gcbb-dash-cmp'; b2.style.background = '#fff'; b2.style.color = INDIGO; b2.innerHTML = '<span style="font-size:20px">⚖</span><span style="flex:1">Compare: Carrier vs GrayCo' + (compareBadge(c) ? ' · ' + esc(compareBadge(c).text.replace(/^⚖ /, '')) : '') + '</span><span aria-hidden="true">›</span>'; b2.addEventListener('click', function(){ openOverlay({ projectId: jobId, screen: 'compare' }); }); body.insertBefore(b2, body.firstChild); }
+  if (c && liveEstimates(c).length && mayClaim(c, p)) { var b2 = b.cloneNode(false); b2.className = 'gcbb-dash gcbb-dash-cmp'; b2.style.background = '#fff'; b2.style.color = INDIGO; b2.innerHTML = '<span style="font-size:20px">⚖</span><span style="flex:1">Compare: Carrier vs GrayCo' + (compareBadge(c) ? ' · ' + esc(compareBadge(c).text.replace(/^⚖ /, '')) : '') + '</span><span aria-hidden="true">›</span>'; b2.addEventListener('click', function(){ openOverlay({ projectId: jobId, screen: 'compare' }); }); body.insertBefore(b2, body.firstChild); }
   body.insertBefore(b, body.firstChild);
 }
 
@@ -179212,7 +179240,8 @@ function rerender(){ try { var m = me(); if (m && typeof W._gcSetMeUser === 'fun
 function vasClaimsPerson(){ var p = viewAs() && vasPerson(); if (!p && viewAs() === 'Assistant PM') p = arr(W._crm && W._crm.users).filter(function(u){ return u && u.active !== false && s(u.role) === 'Project Manager'; })[0] || null; return p; }   /* patch VAS4 */
 function samePM(p){ var m = vasClaimsPerson() || me() || {};   /* patch VAS */ try { if (typeof W._gcSamePM === 'function') return !!W._gcSamePM(p.pm, m, p); } catch (e) {} return !!p && low(p.pm) === low(m.name); }
 W._gcInsVisible = function(c, p){
-  if (effRole() !== 'Project Manager') return true;
+  if (typeof W._gcClaimRole === 'function') { var cr = W._gcClaimRole(); if (cr !== 'pm' && effRole() !== 'Project Manager') return cr === 'all'; if (!cr) return false; }   /* patch CARRIERMAIL */
+  else if (effRole() !== 'Project Manager') return true;
   return (!!p && samePM(p)) || (!!s(c.pm) && low(c.pm) === low((vasClaimsPerson() || {}).name || myName()));   /* patch VAS4 */
 };
 function claimsVisible(){ try { return W._gcClaims && W._gcClaims.visible ? W._gcClaims.visible() : []; } catch (e) { return []; } }
@@ -179276,7 +179305,7 @@ function menu0(Uf, list){
     if (TAILORED[role] && Array.isArray(order)) {
       var by = {}; arr(Uf).forEach(function(g){ by[g.id] = g; });
       if (role === 'Marketing Manager') arr(W._gcMMTabs).forEach(function(g){ if (!by[g.id]) by[g.id] = { id: g.id, l: g.l, ic: g.ic }; });   /* patch MMTABS */
-      return order.map(function(id){ return by[id]; }).filter(Boolean);   /* exactly the profile's tabs, in its order */
+      return order.filter(function(id){ return id !== 'insurance' || typeof W._gcClaimRole !== 'function' || !!W._gcClaimRole(); }).map(function(id){ return by[id]; }).filter(Boolean);   /* exactly the profile's tabs, in its order; patch CARRIERMAIL: no Insurance tab without a claim to show */
     }
     if (role === 'Project Manager') return list.filter(function(g){ return (g.id !== 'insurance' || pmHas('ins')) && (g.id !== 'mitigation' || pmHas('mit')); });
     return list;
@@ -179288,6 +179317,7 @@ W._gcInsAllowed = function(yi, n){
     if (yi) return origInsAllowed ? origInsAllowed(yi, n) : true;     /* an admin's "View App" of a person */
     var role = effRole(n), l = ux()[role];
     if (role === 'Project Manager') return pmHas('ins');
+    if (typeof W._gcClaimRole === 'function' && W._gcClaimRole() === '') return false;   /* patch CARRIERMAIL: no Insurance tab without a claim to show */
     if (Array.isArray(l)) return l.indexOf('insurance') >= 0;
   } catch (e) {}
   return origInsAllowed ? origInsAllowed(yi, n) : true;

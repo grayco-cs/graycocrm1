@@ -51,6 +51,6 @@ async function forPerson(who, pid, items, read){
   let lead = null; if (!claims.length && !job) { lead = arr((await read(['leads'])).leads).find(l => s(l.id) === s(pid)) || null; if (lead && !insLead(lead)) return items; }   /* no longer on the job list: nobody can tell any more, so it stays closed */
   const S = require('./claimsend.js'), P = await require('./mailguard.js').D.people(); if (!arr(P.staff).length) throw new Error('staff list');
   const c = claims.filter(x => x.deleted !== true).sort((a, b) => s(a.createdAt) < s(b.createdAt) ? 1 : -1)[0] || claims[0] || null, d = await read(['customers', 'subs', 'vendors', 'gc_team_settings']); let team = d.gc_team_settings; if (typeof team === 'string') { try { team = JSON.parse(team); } catch (e) { team = null; } }
-  return await S.mayRole(who, job, P, c, team, projects) ? items : keep(d, job || lead, claims, items);
+  return await S.mayRole(who, job, P, c || {}, team, projects) ? items : keep(d, job || lead, claims, items);
 }
 module.exports = { forPerson, keep };
