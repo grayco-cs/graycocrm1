@@ -110,6 +110,7 @@ function keepManual(stored, incoming){
     var old = stored.trades[k] || {}, man = arr(old.items).filter(function(i){ return i && i.method === 'manual'; });
     if (!man.length) return;
     var tr = out.trades[k] = out.trades[k] || { items: [], materials: [], laborHours: null, total: null, approved: null, flags: [] };
+    if (old.matOnly && !tr.matOnly && !arr(tr.items).length) { tr.matOnly = 1; tr.listOf = ''; tr.picks = arr(old.picks); tr.materials = arr(old.materials).filter(function(m){ return m && m.typed; }); }   /* patch MATONLY: the new plans have nothing of this trade: what a person did in it stays, in its kind; the list is made again */
     tr.items = arr(tr.items);
     man.forEach(function(m){
       var i = sameLine(tr.items, m, man);
