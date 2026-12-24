@@ -290,7 +290,8 @@ async function addPerson(actor, body){
   let note = '';
   if (!up.ok) {
     /* an older database: without the new columns / the profile / the payroll flag, then say what was not kept */
-    const slim = { email, name, role: row.role, active: row.active, added_by: row.added_by };
+    if (up.status !== 400) return { ok: false, status: 502, error: 'Could not put them on the staff list (' + up.status + '). Nothing was changed; try again.' };   /* only a missing column is worth a second, shorter try */
+    const slim = comeBack(had, { email, name, role: row.role, active: row.active, added_by: row.added_by });
     if (L.restricted) return { ok: false, status: 409, error: 'Run docs/marketing-role.sql in Supabase first (it adds the Marketing Manager profile).' };
     up = await _D.sb('gc_staff?on_conflict=email', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(slim) });
     if (!up.ok) return { ok: false, status: 502, error: 'Could not put them on the staff list (' + up.status + ').' };
