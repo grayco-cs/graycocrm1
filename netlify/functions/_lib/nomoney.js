@@ -32,7 +32,7 @@ function noMoney(who, data){
 /* PM / APM: every job takes their posts */
 function postAll(r){ r = s(r); if (!r || adminish(r)) return false; return isApm(r) || (/project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(r) && !isSuper(r)); }
 
-const MONEY_G = /-?\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?/g;
+const MONEY_G = /-?\$\s?-?[\d,]+(?:\.\d+)?[kKmM]?|(?<![\d.,])\d{1,3}(?:,\d{3})+\.\d{2}(?![\d%])|(?<![\d.,])\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd|bucks)\b/gi;   /* patch CARRIERMAIL: also 1,250.00 and "900 dollars" */
 function scrub(t){ return s(t).replace(MONEY_G, '—'); }
 const DOC_PRICED = /estimate|proposal|invoice|contract|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
 const DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|lien waiver|plan|spec|permit|photo|scope of work|drawing|w-?9|coi\b/i;
