@@ -1,14 +1,18 @@
 /* designprice-known.js — patch DESIGNPRICE (owner 12/24, "ask 105 questions? Idk about that"): what the CRM already knows, and the few questions that are left.
      cover(row, lv, products, rates)   which Products items are this row and what its labor is, or null. Only where NOTHING is known to be missing: tile without
                                        thinset and grout, one coat of paint, a faucet without its hookup are not covered, they are asked.
-     plan(S, room, appl)               one room: { cabs: cells we can work out, ask: [{ id, cells, q, u, n }] }     rooms(S, open, appl)   what every room still needs
+     plan(S, room, appl)               one room: { cabs: cells we can work out, ask: [{ id, row, cells this room needs, also, q, u, n }] }, one item each     rooms(S, open, appl)   what every room still needs
      sheet(rows)                       a supplier's list or any spreadsheet → [{ n, sku, price, unit, row }]; a person confirms every line
    Pure: no page, no network, and NO PRICE is in this file (it is public). The contract: docs/DESIGN-PRICING.md.                                          */
 (function (root, make) { var node = typeof module === 'object' && module.exports, m = make(node ? require('./designprice-rows.js') : root.GCDesignRows, node ? require('./designprice-core.js') : root.GCDesignCore); if (node) module.exports = m; if (root) root.GCDesignKnown = m; })(typeof window !== 'undefined' ? window : null, function (R, C) {
 'use strict';
 function s(v) { return v == null ? '' : String(v).trim(); }
-/* appliances stay outside the range until an Admin says we supply them */
-var APPL = { 'k.dw': 1, 'k.range': 1, 'k.fridge': 1, 'k.oven': 1, 'k.cook': 1, 'k.micro': 1, 'k.wine': 1, 'k.wash': 1, 'k.extra': 1 };
+/* customers buy these themselves (owner 12/24: "Customers buy appliances usually … We usually buy vent hoods"): typical store prices in a box of their own, never in
+   our range, unless staff switch "We supply the appliances" on for a job. The range hood is ours. The word a customer reads */
+var APPL = { 'k.fridge': 'refrigerator', 'k.range': 'range', 'k.cook': 'cooktop', 'k.oven': 'wall oven', 'k.micro': 'microwave', 'k.dw': 'dishwasher', 'k.wash': 'washer and dryer', 'k.wine': 'under-counter cooler', 'k.extra': 'warming drawer or built-in coffee maker' };
+/* connecting them is our work: one price each, 'Sub needed' until there is one */
+var HOOK = { 'k.fridge': ['water'], 'k.dw': ['water', 'circuit'], 'k.range': ['cook'], 'k.cook': ['cook'], 'k.oven': ['circuit'], 'k.micro': ['circuit'], 'k.wash': ['water', 'circuit', 'vent'], 'k.wine': ['circuit'], 'k.extra': ['circuit'] }, HOOKID = { water: 'x.hook-up-water-line', cook: 'x.hook-up-gas-or-electric-line-for-cooking', circuit: 'x.hook-up-electric-circuit', vent: 'x.hook-up-dryer-vent' };
+function hooks(lines) { var o = {}; (lines || []).forEach(function (l) { (HOOK[l.row] || []).forEach(function (h) { o[h] = (o[h] || 0) + (l.q || 1); }); }); return Object.keys(HOOKID).filter(function (h) { return o[h]; }).map(function (h) { return { row: HOOKID[h], n: R.get(HOOKID[h]).say, q: o[h], hook: 1 }; }); }
 /* the room to begin with, and how many questions a room may have before it is offered */
 var FIRST = { space: 'kitchen', n: 'Modern Minimal' }, MOST = 10;
 /* the same thing put in two places: one number */
@@ -28,12 +32,12 @@ function cover(row, lv, prods, rates) {
   if (!can(row, lv)) return null; var re = names(row), rate = install(rates), L = Object.keys(prods || {}).filter(function (id) { return prods[id].c > 0 && re.test(s(prods[id].n)); }).sort(function (a, b) { return prods[a].c - prods[b].c || (a < b ? -1 : 1); });
   return L.length && rate ? { lo: L[0], hi: L[L.length - 1], ids: L, rate: rate, x: feet(row) } : null;
 }
-/* the question: one number, material and labor together, the way it is thought of on a job */
+/* the question: what we charge, low and high, material and labor together, the way it is thought of on a job */
 var ONE = { each: 'one', 'sq ft': 'a square foot', 'lin ft': 'a foot', set: 'the set' };
-function ask(k, both) { var r = R.get(k.split('|')[0]), l = k.split('|')[1], two = Object.keys(SAME).some(function (z) { return SAME[z] === k; }), y = two && !both ? null : SAY[k], n = y ? y[0] : r.n; return { id: k, cells: [k].concat(both ? Object.keys(SAME).filter(function (z) { return SAME[z] === k; }) : []), n: n, w: y ? y[1] : r.lv[l], u: r.unit, q: n + (/^f\.paint/.test(k) ? '' : ', put in') + ': about how much does ' + ONE[r.unit] + ' cost us?' }; }
+function ask(k, both) { var r = R.get(k.split('|')[0]), l = k.split('|')[1], two = Object.keys(SAME).some(function (z) { return SAME[z] === k; }), y = two && !both ? null : SAY[k], n = y ? y[0] : r.n; return { id: k, cells: [k].concat(both ? Object.keys(SAME).filter(function (z) { return SAME[z] === k; }) : []), n: n, w: y ? y[1] : r.lv[l], u: r.unit, q: APPL[k.split('|')[0]] ? n + ': what does ' + ONE[r.unit] + ' cost in the store?' : n + (/^f\.paint/.test(k) ? '' : ', put in') + ': what do we charge for ' + ONE[r.unit] + '?' }; }
 function plan(S, room, appl) {
   var z = C.needs(S).filter(function (n) { return n.space === room.space && (n.id === room.id || n.n === room.n); })[0], got = {}, out = { cabs: [], ask: [], space: room.space, id: z && z.id, n: z && z.n }; if (!z) return out;
-  z.cells.forEach(function (k) { var row = k.split('|')[0]; if (APPL[row] && !appl) return; if (can(row, k.split('|')[1])) { out.cabs.push(k); return; } var h = SAME[k] && z.cells.indexOf(SAME[k]) > -1 ? SAME[k] : k; if (!got[h]) { got[h] = 1; out.ask.push(ask(h, Object.keys(SAME).some(function (y) { return SAME[y] === h && z.cells.indexOf(y) > -1; }))); } });
+  z.cells.forEach(function (k) { var row = k.split('|')[0]; if (APPL[row] && !appl) return; if (can(row, k.split('|')[1])) { out.cabs.push(k); return; } var h = SAME[k] && z.cells.indexOf(SAME[k]) > -1 ? SAME[k] : k, hr = h.split('|')[0], r = R.get(hr), a = got[hr]; if (!a) { a = got[hr] = { id: h, row: hr, cells: [], also: [], n: r.n, u: r.unit, q: r.n + (/^f\.paint/.test(hr) ? '' : ', put in') + ': what do we charge for ' + ONE[r.unit] + '?' }; out.ask.push(a); } [h, k].forEach(function (x) { if (a.cells.indexOf(x) < 0) a.cells.push(x); }); if (h !== k) a.also.push(k); });
   /* the big ones first */
   out.ask.sort(function (a, b) { return (R.get(b.id.split('|')[0]).big ? 1 : 0) - (R.get(a.id.split('|')[0]).big ? 1 : 0); }); return out;
 }
@@ -63,5 +67,5 @@ function sheet(rows) {
   rows.slice(h + 1).forEach(function (r) { var nm = N > -1 ? s(r[N]) : '', sk = K > -1 ? s(r[K]) : '', v = price(r[P]); if (!nm && !sk) return; if (v == null) { if (s(r[P])) bad++; return; } var c = cabOf(sk) || cabOf(nm), w = c ? null : wordOf(nm || sk); out.push({ n: nm || sk, sku: nm ? sk : '', price: v, unit: U > -1 ? s(r[U]) : '', row: c || (w ? w[0] : ''), lv: c ? '' : w ? w[1] : '', cab: !!c }); });
   return { items: out.slice(0, 3000), bad: bad, head: s(rows[h][P]), retail: HP[3].test(s(rows[h][P])) };
 }
-return { APPL: APPL, FIRST: FIRST, MOST: MOST, SAME: SAME, can: can, cover: cover, install: install, feet: feet, ask: ask, plan: plan, rooms: rooms, sheet: sheet, cabOf: cabOf };
+return { APPL: APPL, HOOKID: HOOKID, hooks: hooks, FIRST: FIRST, MOST: MOST, SAME: SAME, can: can, cover: cover, install: install, feet: feet, ask: ask, plan: plan, rooms: rooms, sheet: sheet, cabOf: cabOf };
 });

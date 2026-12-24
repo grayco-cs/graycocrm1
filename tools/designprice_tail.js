@@ -32,7 +32,7 @@ W._gcTodoExt = arr(W._gcTodoExt); W._gcTodoExt.push(function(){
     var day = dayNow(); if (day < '2027-01-04' || !isAdmin()) return [];
     /* a page left open over night: yesterday's "not yet" is asked again, with the next look at the To-Do list */
     if ((!TD || !TD.on && TDAY !== day) && Date.now() - ASK > 600000) { ASK = Date.now(); call({ op: 'todo' }).then(function(j){ if (j && j.ok) W._gcDesignTodo(j.todo); }); } if (!TD || !TD.on) return [];
-    return [{ key: 'designprice:go', thing: 'designprice|go', cat: 'money', prio: 'med', vis: 'company', due: '2027-01-04', title: 'Go over design prices (about 10 minutes)', sub: TD.first && TD.first.n ? TD.first.n + ' of ' + TD.first.of + ' short questions answered. Skip any.' : TD.first ? TD.first.of + ' short questions, one number each. Skip any.' : '', act: { l: 'Go', f: function(){ open('start'); } } }];
+    return [{ key: 'designprice:go', thing: 'designprice|go', cat: 'money', prio: 'med', vis: 'company', due: '2027-01-04', title: 'Go over design prices (about 10 minutes)', sub: TD.first && TD.first.n ? TD.first.n + ' of ' + TD.first.of + ' short questions answered. Skip any.' : TD.first ? TD.first.of + ' short questions, low and high for Good, Better and Best. Skip any.' : '', act: { l: 'Go', f: function(){ open('start'); } } }];
   } catch (e) { return []; }
 });
 /* 3. a design somewhere in the CRM → its rough budget */

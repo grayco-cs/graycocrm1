@@ -1,9 +1,13 @@
 /* designprice-client.js — patch DESIGNPRICE: the small part a customer's design page loads (the website Design Studio; later the plan builder's customer page).
    window.GCDesignPrice — the plug-in the page asks while it draws its choices. It holds what the server answered last, so a choice shows its label at once and
    nothing waits; when the design or the budget changes it asks again, quietly, a moment later. No price is in this file. Contract: docs/DESIGN-PRICING.md
-     label(choiceId, budget)   'under' | 'within' | 'over' | null          range(choiceId)   { low, high, unit, mark } or null (say "We'll price this for you")
-     total([choiceIds])        { low, high, left } or null (null until the name and number are confirmed)      set(part)   { low, high, mark, label, count }
-     text(choiceId)            the line to show: the range with its unit, "No change in price" or "We'll price this for you"      textTotal()   the same for the whole design
+     label(choiceId, budget)   'under' | 'within' | 'over' | null          mark(choiceId)   '$', '$$', '$$$' or ''          set(part)   { mark, label, count }
+     text(choiceId)            the line to show for a choice: its $ mark, "No change in price" or "We'll price this for you". A choice or a part NEVER has dollars (owner 12/24)
+     total([choiceIds])        { low, high, left } or null (null until the name and number are confirmed)      textTotal()   the same as a line
+     range(choiceId)           { mark } or null, for a page that asks this way
+     appliances()              { title, names, mark, text, note } or null: what the customer buys, never in total(). text ('About … to …'), low, high, checked and
+                               levels { g, b, x: { low, high } } only once confirmed
+     card()                    a ready element: the whole range with its note, and the box "Appliances you buy" beside it. Put it where the page shows the total
      fits(choiceId)            true / false / null (not known)             swaps()   [{ from, to }] one level down, the largest saving first
      design({ space, style, picks, layout, sizes, plan })   budget({ low, high })   item(part, { low, high })   pass(text)   on(fn) → called when something new is known */
 (function (W) {
@@ -24,15 +28,24 @@ function ask() {
 }
 var SAME = 'No change in price', LATER = "We'll price this for you"; function usd(n) { return '$' + Number(n).toLocaleString('en-US'); }
 function ch(id) { return A && own(A.choices, id) ? A.choices[id] : null; }
+/* the whole range, and beside it what they buy themselves. Before the number is confirmed: only the names and the $ mark */
+function card() {
+  var D1 = W.document, el = function (n, t, c) { var e = D1.createElement(n); if (t) e.textContent = t; if (c) e.style.cssText = c; return e; }, q = 'margin:4px 0 0;font-size:14px;line-height:1.45;opacity:.78', big = 'display:block;font-size:26px;line-height:1.2;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums', bx = 'flex:1 1 280px;min-width:0;box-sizing:border-box;border:1px solid rgba(60,55,45,.22);border-radius:12px;padding:16px 18px', o = el('div', '', 'display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;text-align:left'), t = X.total(), a = X.appliances(), cap = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); }, list = a && a.names.length > 1 ? a.names.slice(0, -1).join(', ') + ' and ' + a.names[a.names.length - 1] : a && a.names[0] || '', m; o.className = 'gc-price-card';
+  if (t || D.pass && A) { m = el('div', '', bx); m.className = 'gc-price-whole'; m.appendChild(el('div', 'Your whole design', 'font-weight:600')); m.appendChild(el('strong', t ? 'About ' + usd(t.low) + ' to ' + usd(t.high) : LATER, big)); if (X.without()) m.appendChild(el('p', X.without() + '.', q)); m.appendChild(el('p', NOTE, q)); o.appendChild(m); }
+  if (a) { m = el('div', '', bx + ';background:rgba(120,105,70,.07)'); m.className = 'gc-price-appliances'; m.appendChild(el('div', a.title + (a.low ? '' : a.mark ? ': ' + a.mark : ''), 'font-weight:600')); if (a.low) { m.appendChild(el('strong', a.text, big)); m.appendChild(el('p', cap(list) + '. ' + a.note, q));
+      var g = el('dl', '', 'display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:12px 0 0;font-size:14px;font-variant-numeric:tabular-nums'), L = a.levels || {}; [['g', 'Good'], ['b', 'Better'], ['x', 'Best']].forEach(function (z) { var y = L[z[0]]; if (!y) return; g.appendChild(el('dt', z[1], 'margin:0;font-weight:600')); g.appendChild(el('dd', usd(y.low) + ' to ' + usd(y.high), 'margin:0')); }); if (g.children.length > 2) m.appendChild(g); }
+    else m.appendChild(el('p', cap(list) + '. ' + a.note, q)); o.appendChild(m); }
+  return o;
+}
 var X = W.GCDesignPrice = {
   note: NOTE, words: { under: 'Under budget', within: 'Within budget', over: 'Over budget' },
   design: function (d) { d = d || {}; if (d.space !== D.space) A = null; ['space', 'style', 'picks', 'layout', 'sizes', 'plan'].forEach(function (k) { if (own(d, k)) D[k] = d[k]; }); soon(); return X; },
   budget: function (b) { D.budget = bud(b); soon(); return D.budget; }, item: function (part, b) { b = bud(b); if (b) D.items[part] = b; else delete D.items[part]; soon(); return b; }, pass: function (p) { D.pass = String(p || ''); soon(); return X; },
   label: function (id, b) { if (b !== undefined && JSON.stringify(bud(b)) !== JSON.stringify(D.budget || null)) { D.budget = bud(b); soon(); return null; } var c = ch(id); return c && c.label || null; },
-  range: function (id) { var c = ch(id); return c && c.low != null ? { low: c.low, high: c.high, unit: c.unit, mark: c.mark || '' } : null; },
-  unit: function (id) { var c = ch(id); return c && c.low == null ? c.unit || '' : ''; }, mark: function (id) { var c = ch(id); return c && c.mark || ''; },
+  range: function (id) { var c = ch(id); return c && c.mark ? { mark: c.mark } : null; } /* only the mark: a part has no dollars */, unit: function (id) { var c = ch(id); return c && c.say || ''; }, mark: function (id) { var c = ch(id); return c && c.mark || ''; },
   total: function () { return A && A.total ? { low: A.total.low, high: A.total.high, left: A.left || 0 } : null; }, left: function () { return A ? A.left : null; }, /* the words themselves, so every page says the same */
-  text: function (id) { var c = ch(id); if (!A) return ''; if (c && c.low != null) return usd(c.low) + ' to ' + usd(c.high) + (c.unit ? ' ' + c.unit : ''); return c && c.unit ? c.unit : LATER; },
+  text: function (id) { var c = ch(id); if (!A) return ''; return c && c.mark ? c.mark + (c.say ? ', ' + c.say.charAt(0).toLowerCase() + c.say.slice(1) : '') : c && c.say || LATER; },
+  appliances: function () { var a = A && A.appliances; return a ? Object.assign({ title: 'Appliances you buy', text: a.low ? 'About ' + usd(a.low) + ' to ' + usd(a.high) : '', note: a.low ? 'Typical store prices' + (a.checked ? ', checked ' + a.checked : '') + '. Not in our range.' : 'You choose and buy these yourself. We connect them.' }, a) : null; }, card: card,
   /* the range comes only when every part of the design has a confirmed price; what is outside it (the appliances) is said next to it */
   textTotal: function () { var t = X.total(); if (!A) return ''; if (!t) return D.pass ? LATER : ''; return usd(t.low) + ' to ' + usd(t.high) + (A.note ? '. ' + A.note + '.' : ''); }, without: function () { return A && A.note || ''; },
   whole: function () { return A && A.label || null; }, set: function (p) { return A && own(A.sets, p) ? A.sets[p] : null; },

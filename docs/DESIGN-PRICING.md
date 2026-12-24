@@ -14,10 +14,11 @@ There are no prices in this file or in any public file.
 | Admins (by role) | everything: CRM → Admin → Design pricing; on a phone More → Design pricing |
 | Office | nothing, until an Admin turns it on under Settings on that page |
 | PM, super, APM, marketing, subs | nothing |
-| Customers and visitors | per choice: $ mark, low, high, unit, under / within / over. Only prices an Admin marked "OK to show" |
+| Customers and visitors | per choice and part: **only** $, $$ or $$$ and under / within / over. No dollar number at all |
+| after name and number are confirmed | the low and high of the whole design, and of the appliances they buy. Still no dollars per part. Only prices an Admin marked "OK to show" |
 
-A visitor's whole-design range is sent only after the number is confirmed. That is a courtesy step, **not a lock**: the approved ranges are public and
-anyone can add them up. Never put something private behind it.
+The server itself sends no dollar number to anybody whose number is not confirmed (owner 12/24: "yes only the 3 $"), so parts cannot be added up. A budget
+typed before that is taken in steps, so trying numbers finds no price either. `test_DESIGNPRICE_fn.mjs` H5b to H5e hold this.
 
 ## For a customer page
 
@@ -34,10 +35,12 @@ It makes `window.GCDesignPrice`. It asks the server a moment after a change and 
 | `item(part, x)` | a budget for one thing: `counter`, `cabinets`, `floor`… That thing is then judged by its own budget |
 | `pass(text)` | the pass from the design-lead page after the number is confirmed |
 | `on(fn)` | `fn` runs when there is something new to show |
-| `text(choiceId)` | the line to show: the range with its unit, "No change in price", or "We'll price this for you" |
+| `text(choiceId)` | the line to show: the $ mark, "No change in price", or "We'll price this for you" |
 | `label(choiceId)`, `words[label]` | `under`, `within`, `over` or null (not known: show no label) |
-| `range(choiceId)` | `{ low, high, unit, mark }` or null |
-| `set(part)` | the whole set: `set('cabinets')` → `{ count, low, high, mark, label }` |
+| `mark(choiceId)`, `range(choiceId)` | the mark; the same as `{ mark }` or null. Never a number |
+| `set(part)` | the whole set: `set('cabinets')` → `{ count, mark, label }` |
+| `appliances()` | the box "Appliances you buy": `{ title, names, mark, text, note }` or null. `text` ("About … to …"), `low`, `high`, `levels` only once confirmed |
+| `card()` | a ready element with the whole range and that box beside it |
 | `total()`, `textTotal()` | the whole design, or null / '' until the number is confirmed. Only when **every** part has a price that is OK to show; else "We'll price this for you" |
 | `without()` | what is outside the range: "Appliances not included", "Not in this range: hot tub, putting green", both, or ''. **Always** show it next to the total (`textTotal()` has it already) |
 | `swaps()` | `[{ from, to }]`: one level down, the largest saving first, when it is over budget |
@@ -74,12 +77,25 @@ One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` make
 
 ## What a customer range needs
 
-1. A margin saved in the Estimate Builder. None saved = no range anywhere.
-2. The width picked by the owner: 10, 20 or 30%. Nothing is picked for him; until then no range anywhere. The low end is the calculated price, the high end is that much above it. Low is never below the calculated price, also after rounding.
-3. For each thing: a price, and "OK to show customers" ticked by a person.
-4. For a whole room: 3 for every part of it. One part unknown = no range for the room.
+1. For each thing: a low **and** a high, low not above high, and "OK to show customers" ticked by a person.
+2. For a whole room: 1 for every part of it. One part unknown or with one end only = no range for the room.
 
-Appliances are left out and the page says so, unless an Admin switches "We supply them" on in Settings.
+Every product has six price points: low and high for Good, for Better and for Best (owner 12/24). A typed low and high are what we **charge**: they are shown and added up exactly as typed, no margin and no width on top. The range of a part is the low to high of the level that was picked; the whole design is the sum of the lows to the sum of the highs.
+
+Only prices worked out from our cost (cabinets from Products and the Rate Book, or "Work it out from what it costs us") need the margin saved in the Estimate Builder. When such a price gives one number, its high end is 10, 20 or 30% above it, picked by an Admin; nothing is picked for him, and until then that price says "Needs the high end". For a typed low, "Fill the high for me" puts a number in the high box that he sees and can change.
+
+## Appliances
+
+Customers usually buy refrigerator, range, cooktop, wall oven, microwave, dishwasher, washer and dryer, under-counter cooler and warming drawer themselves
+(`APPL` in `designprice-known.js`). The range hood is **ours**: a normal line, asked and counted like the rest.
+
+- They are never in our range. Next to it stands "Appliances you buy": low to high for the picked level and for Good, Better and Best, "typical store prices, checked <month>" (the oldest price in it). Never a store name, a link or a model.
+- Prices: Design pricing → Whole list → Appliances. A Home Depot or Lowe's product page per level goes into the monthly price check (`gc_store_prices`, items `ap:<row>:<level>:…`; a change over 10% waits in Approvals). The lowest page is the low, the highest the high; one page alone still needs the high end. Or low and high are typed. Empty = "Price needed". "OK to show" as everywhere.
+- "We supply the appliances" is a switch per job in its rough budget (op `supply`). Then the store price is our cost: sales tax and the margin of the Estimate Builder go on it and it is in our range. That customer's own page follows.
+- Connecting them is ours: water line, gas or electric line, circuit, dryer vent (`HOOK`). "Sub needed" until an Admin gives one a price under "Things without a price line"; until then the range names "appliance hook-ups" as not in it.
+- Washer and dryer: the plan builder has them, the website studio has no laundry room.
+
+## Things without a line
 
 **Things without a line** (hot tub, putting green, golf simulator, crown molding: `MORE` in `designprice-rows.js`) are never priced and never guessed, and nobody is asked about them.
 The range stands and names them next to it: "Not in this range: hot tub, putting green". A range never leaves something out silently:
@@ -88,20 +104,21 @@ The range stands and names them next to it: "Not in this range: hot tub, putting
 - furniture and games are named, because they are only counted when we buy them;
 - a product nobody has looked at yet (a new item of a design tool) stops the range until it is on a line or in `MORE`.
 
-An Admin can give one of them a price: Design pricing → Whole list → "Things without a price line". One price, no levels; customers get it only after "OK to show".
+An Admin can give one of them a price: Design pricing → Whole list → "Things without a price line". One low and high, no levels; customers get it only after "OK to show".
 
 ## Start here (the first tab)
 
 One room, at most ten short questions; nothing else is pushed. The first room is the "Modern Minimal" kitchen (`FIRST` in `designprice-known.js`), 10 questions.
 
-- Each question asks one number: what it costs us, material and labor together. The server adds the margin. "Sub needed", "I don't know" and Skip are always there; the first two count as answers and never as a price.
+- One product per screen with six boxes and the picture of each level; the level this room has is marked. What we charge, material and labor together. Any box may stay empty: Next on an empty level this room needs says "Needs info". "Sub needed" and Skip are always there. "One at a time" has the same screen for every product.
+- A box filled from Products or the Rate Book says so and cannot be typed over by accident ("Type my own" opens it).
 - Then the cabinets that can be worked out: the box from Products, "Cabinet install labor" per foot from the Rate Book, tax and margin. Each line shows the item, the list and its date ("Built-in list, no date"). A person ticks them; none turns itself on.
 - Covered this way: 25 of the 153 prices the ready kitchens and baths need, all stock cabinets. Tile (no thinset or grout), paint (one coat) and fixtures (no hookup labor) are not covered, so they stay questions. `K.cover()` decides; add nothing there that leaves a known part out.
 - Past job prices are never used.
 
 **Upload a price sheet** (Start here and Settings): Excel or CSV. Our own list comes back as before. A supplier's list is read by `K.sheet()`: a person picks the level of the cabinet line and ticks the lines. Anything but a cabinet stays a question, with the item's price shown beside it.
 
-**On a lead:** "Price needed: 3 items" on the lead of a website design, the same one-number questions there. What is typed is kept for every next design. The lead's count is asked from the cloud once, when somebody who may see prices opens that lead.
+**On a lead:** "Price needed: 3 items" on the lead of a website design, the same questions there, a low and a high each. What is typed is kept for every next design. The lead's count is asked from the cloud once, when somebody who may see prices opens that lead.
 
 **The To-Do** "Go over design prices (about 10 minutes)": Admins, from January 4, 2027, until the first room is answered or an Admin closes it.
 

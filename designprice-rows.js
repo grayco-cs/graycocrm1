@@ -269,6 +269,10 @@ commercial fixtures||^cm-
 block and masonry||^msn-
 framing||^fr-|^lb-|^oe-post
 drywall||^dw-
+hook-up, water line|each|^hk-water
+hook-up, gas or electric line for cooking|each|^hk-cook
+hook-up, electric circuit|each|^hk-circuit
+hook-up, dryer vent|each|^hk-vent
 insulation||^ins-
 siding||^sid-
 roofing||^rf-`;
