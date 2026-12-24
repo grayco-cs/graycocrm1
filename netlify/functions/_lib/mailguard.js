@@ -414,7 +414,7 @@ function fakeOut(lk, why){
 const ASK_DAY = 5;
 /* patch CODEDAY (12/24): a sign-in code a customer just asked for (codeSend(fn)) is not a notice: it has its own count, CODE_DAY a day to one address,
    and never uses up, or is stopped by, the automatic messages' counts. Before, the 4th code of a day never came while the page said it was sent. */
-const CODE_DAY = 20;   /* the last wall behind portal-access.js, which stops at 10 a day for each way to ask and says so on the page */
+const CODE_DAY = 60;   /* = all six ways of asking used up (10 each), so nobody is told "sent" at this wall */   /* the last wall behind portal-access.js, which stops at 10 a day for each way to ask and says so on the page */
 const askAls = new (require('async_hooks').AsyncLocalStorage)();
 function asked(fn){ return askAls.run({ asked: true }, fn); }
 function isAsked(){ try { const b = askAls.getStore(); return !!(b && b.asked); } catch (e) { return false; } }

@@ -765,20 +765,19 @@ function codeBlocked(id, what, how, uniq){
   } catch (e) { return null; }
 }
 const SAME = { ok: true, sent: true };
-/* patch CODEDAY (12/24): a customer gets at most ASKS_DAY codes a day this way. What is counted is what was TYPED (the e-mail / mobile, the
-   e-mail + first word, the address + digits), whether it exists and fits or not, so "no more codes today" tells a stranger nothing. The office
-   gets a To-Do when it is a real customer. The last code sent still works, so the page keeps its box. */
-const ASKS_DAY = 10;
-const NO_MORE = { ok: true, step: 'code', sent: false, noMore: true, help: '', error: 'No more codes can be sent today. Open the link we sent you, or call the office: ' + OFFICE_PHONE + '.' };
-/* An ask past five in an hour sends nothing, so it must not use up the day either (someone impatient taps "send a new code" 11 times). */
-async function askFull(typed){
-  if (await slotTake('ah', typed, 5, 60)) return !(await slotTake('ay', typed, ASKS_DAY, 1440));
-  const ids = []; for (let i = 0; i < ASKS_DAY; i++) ids.push('ay:' + hmac(typed) + ':' + i);
-  return (await dbGet('gc_portal_lock', 'select=id,updated_at&id=' + inq(ids))).filter(function(x){ return !(Date.parse(x.updated_at) < Date.now() - 1440 * 60e3); }).length >= ASKS_DAY;
-}
+/* patch CODEDAY (12/24): five codes an hour and ASKS_DAY a day for one way of asking. What is counted is what was TYPED (the e-mail / mobile, the
+   e-mail + first word, the address + digits), whether it exists and fits or not. So the page can say the truth (sent if it fits / wait an hour /
+   no more today) in the same words to a customer and to a stranger. The last code sent still works, so the page keeps its box.
+   An ask the hourly count refused does not use up the day. The office gets a To-Do when a real customer has used up the day. */
+const ASKS_HOUR = 5, ASKS_DAY = 10;
+const CALL_US = 'Open the link we sent you, or call the office: ' + OFFICE_PHONE + '.';
+const NOT_SENT = { hour: { ok: true, step: 'code', sent: false, noMore: 'hour', help: '', error: 'No new code was sent: that is enough for one hour. Please wait an hour and ask again. Or: ' + CALL_US },
+  day: { ok: true, step: 'code', sent: false, noMore: 'day', help: '', error: 'No more codes can be sent today. ' + CALL_US } };
+/* '' = a code goes out if it fits · 'hour' / 'day' = nothing goes out */
+async function askState(typed){ return !(await slotTake('ah', typed, ASKS_HOUR, 60)) ? 'hour' : !(await slotTake('ay', typed, ASKS_DAY, 1440)) ? 'day' : ''; }
 const evenPace = require('./_lib/evenpace.js').pace;   /* patch EVENTIME: every way that sends a code answers after the same time */
 /* "Forgot password" is for subs too, and they have no daily limit (owner 12/16): one text that is true for both, so it does not tell which of the two a login is */
-const NO_MORE_ASK = Object.assign({}, NO_MORE, { subs: true, error: 'No more codes can be sent to a customer today. Open the link we sent you, or call the office: ' + OFFICE_PHONE + '. Subcontractors have no daily limit: if your login is on file, your code is on its way.' });
+const DAY_ASK = Object.assign({}, NOT_SENT.day, { subs: true, error: 'Customers: no more codes can be sent today. ' + CALL_US + ' Subcontractors: you have no daily limit. If your login is on file, your code is on its way.' });
 /* a customer's code goes out here. Did the last wall (mailguard CODE_DAY, many ways of asking together) stop it → the office gets the To-Do.
    The page is NOT told: only a real customer can reach that wall, so another answer would tell a stranger that what he typed fits. */
 async function codeOut(id, name, fn){ const out = {}, r = await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', fn), out); if (out.stopped) officeNoMore(id, name); return r; }
@@ -787,12 +786,11 @@ async function signinStart(body, ip){
   const id = identOf(body.who);
   if (!id) throw Fail(400, 'Enter your e-mail or mobile number.');
   const t0 = Date.now();
-  const full = await askFull('f|' + id.key), say = full ? NO_MORE_ASK : SAME;   /* patch CODEDAY */
-  if (full) { const d1 = await crmData(true); if (!(await partnerMatch(d1, id))) { const c1 = await customerMatch(d1, id); if (c1) { officeNoMore(id, c1.name); await evenPace(t0); return say; } } }   /* a sub has no daily limit (owner 12/16): goes on */
-  const recent = await dbGet('gc_portal_code', 'select=id&ident=' + eq(hmac(id.key)) + '&created_at=gt.' + encodeURIComponent(new Date(Date.now() - 3600e3).toISOString()));
-  if (recent.length >= 5 || !(await slotTake('cd', id.key, 5, 60))) { await evenPace(t0); return say; }            /* five codes an hour per address, then quiet */   /* patch PORTALLIMIT: + many at the same moment */
+  const st = await askState('f|' + id.key), say = st === 'day' ? DAY_ASK : st ? NOT_SENT.hour : SAME;   /* patch CODEDAY */
+  if (st === 'hour') { await evenPace(t0); return say; }
   const data = await crmData(true);
   const m = (await partnerMatch(data, id)) || (await customerMatch(data, id));
+  if (st === 'day' && m && m.kind === 'customer') { officeNoMore(id, m.name); await evenPace(t0); return say; }   /* a sub has no daily limit (owner 12/16): goes on */
   if (!m && !(await bidSiteAccount(id))) codeBlocked(id, 'someone asked for a portal code with an e-mail / phone that is not on any sub or customer', 'If it is one of our subs, add this e-mail / phone to their record in Subs (then they ask for the code again).');   /* patch CODEFIX */
   if (m) await codeSend(id, m, ip, m.lang);
   if (id.kind === 'email' && !(m && m.kind === 'customer')) {   /* patch SELFRESET: every sub / supplier account (linked or not) also gets the reset link */
@@ -911,23 +909,22 @@ async function addrHit(data, k, last4){
 async function addrSignin(body, ip){
   const t0 = Date.now(), A = AS(), k = A.key(body.address);
   if (!k || digits(body.last4).length !== 4) throw Fail(400, 'Type the street number and street name, e.g. 12 Sample St, and 4 digits.');
-  const go = await slotTake('ad', k.id, ADDR_TRIES, ADDR_MIN), full = await askFull('a|' + k.id + '|' + digits(body.last4)), data = await crmData(true), hit = go ? await addrHit(data, k, body.last4) : null;   /* full: patch CODEDAY */
-  if (go && hit && full) officeNoMore({ kind: 'phone', value: hit.phone, key: 'p:' + hit.phone }, s(hit.jobs[0].client));
-  else if (go && hit && await slotTake('cd', 'p:' + hit.phone, 5, 60)) await codeSend({ kind: 'phone', value: hit.phone, key: 'p:' + hit.phone },
+  const go = await slotTake('ad', k.id, ADDR_TRIES, ADDR_MIN), st = go ? await askState('a|' + k.id + '|' + digits(body.last4)) : 'hour', data = await crmData(true), hit = go ? await addrHit(data, k, body.last4) : null;   /* st: patch CODEDAY */
+  if (hit && st === 'day') officeNoMore({ kind: 'phone', value: hit.phone, key: 'p:' + hit.phone }, s(hit.jobs[0].client));
+  else if (hit && !st) await codeSend({ kind: 'phone', value: hit.phone, key: 'p:' + hit.phone },
     { kind: 'customer', name: s(hit.jobs[0].client), email: A.emailsOf(hit.jobs[0], data.customers)[0] || '', pids: hit.jobs.map(function(p){ return s(p.id); }) }, ip, body.lang);
-  await addrLog({ ok: !!(go && hit), how: 'last4, code asked', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: !go ? 'too many tries for this address' : hit ? (full ? 'no more codes today' : 'code sent') : 'no match, or the portal link is off' });
+  await addrLog({ ok: !!(hit && !st), how: 'last4, code asked', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: !go ? 'too many tries for this address' : hit ? (st ? 'no more codes this ' + st : 'code sent') : 'no match, or the portal link is off' });
   await evenPace(t0);
-  return Object.assign({}, full ? NO_MORE : ADDR_SAY);
+  return Object.assign({}, st ? NOT_SENT[st] : ADDR_SAY);
 }
 async function addrCodeStart(body, ip){
   const t0 = Date.now(), A = AS(), k = A.key(body.address);
   if (!k) throw Fail(400, 'Type the street number and street name, e.g. 12 Sample St.');
-  const ident = hmac('a:' + k.id), full = await askFull('c|' + k.id), say = full ? NO_MORE : SAME;   /* patch CODEDAY */
-  const recent = await dbGet('gc_portal_code', 'select=id&ident=' + eq(ident) + '&created_at=gt.' + encodeURIComponent(new Date(Date.now() - 3600e3).toISOString()));
-  if (!full && (recent.length >= 5 || !(await slotTake('cd', 'a:' + k.id, 5, 60)))) { await addrLog({ ok: false, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: 'five codes this hour' }); await evenPace(t0); return say; }
+  const ident = hmac('a:' + k.id), st = await askState('c|' + k.id), say = st ? NOT_SENT[st] : SAME;   /* patch CODEDAY */
+  if (st === 'hour') { await addrLog({ ok: false, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: 'five codes this hour' }); await evenPace(t0); return say; }
   const data = await crmData(true), jobs = A.jobsAt(liveProjects(data), k), c = A.contactOf(jobs, data.customers);
   const cid = c.phone ? { kind: 'phone', value: c.phone, key: 'p:' + c.phone } : { kind: 'email', value: c.email, key: 'e:' + c.email }; let sent = '';
-  if (full) { if (jobs.length && (c.phone || c.email)) officeNoMore(cid, s(jobs[0].client)); }
+  if (st) { if (jobs.length && (c.phone || c.email)) officeNoMore(cid, s(jobs[0].client)); }
   else if (jobs.length && (c.phone || c.email)) {
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'), rid = newId('C');
     await dbPost('gc_portal_code', { id: rid, purpose: 'signin', ident: ident, code_hash: hmac(rid + ':' + code), link_token: null, sub_id: null, expires_at: new Date(Date.now() + CODE_MIN * 60e3).toISOString(), tries: 0, ip: clip(ip, 60) });
@@ -1130,13 +1127,13 @@ async function passwordSignin(body, ip){
      e-mail / mobile on the job, at most 5 codes an hour (until they have their own password). As many tries as they want (owner 11/13). Whatever was typed —
      right, wrong, unknown, or an account with its own password — a word that looks like a starting password gets the same answer. */
   const word = starterOf(password), looks = !!word && low(password).replace(/\s+/g, '') === word && (word.length < 8 || !/\d/.test(word));
-  const full = looks && await askFull('s|' + id.key + '|' + word);   /* patch CODEDAY: the same word 10 times a day; another word starts its own count */
+  const st = looks ? await askState('s|' + id.key + '|' + word) : '';   /* patch CODEDAY: counted for this word; another word starts its own count */
   if (looks && cl && !cl.member && !(cl.row && cl.row.pw_hash) && cl.starters.indexOf(word) > -1) {
-    if (full) officeNoMore(id, cl.m && cl.m.name); else if (await slotTake('cd', id.key, 5, 60)) await codeSend(id, cl.m, ip, body.lang);
+    if (st === 'day') officeNoMore(id, cl.m && cl.m.name); else if (!st) await codeSend(id, cl.m, ip, body.lang);
   }
   const fails = await failCount(keys);
   if (looks) { await evenPace(t0); await sleep(Math.min(1700, Math.max(0, fails - 5) * 250)); } else await padTo(t0, Math.min(3000, Math.max(0, fails - 5) * 250));
-  if (looks) return Object.assign({}, full ? NO_MORE : FIRST_SAY);
+  if (looks) return Object.assign({}, st ? NOT_SENT[st] : FIRST_SAY);
   throw Fail(401, BADLOGIN);
 }
 const FIRST_SAY = { ok: true, step: 'code', help: 'No code after a few minutes? Open the link we sent you, or call the office: ' + OFFICE_PHONE + '.',
