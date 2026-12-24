@@ -9,7 +9,7 @@ import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
 import { normCode, parseEstimateText } from './pricebook.js';
 import { DEFAULT_CATALOG, CATEGORIES, UNITS, KINDS, findProduct, categoryName, CSV_COLUMNS, toCSV, catalogFromCSV, EXTERIOR_CATS, OUTDOOR_CATS } from './catalog.js';
-import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD } from './takeoff.js';
+import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD, NOT_PROVEN, waits, waitNames } from './takeoff.js';
 import { isPlaceholder } from './crm.js';
 import { priceBookFromCSV } from './pricebook.js';
 import * as store from './store.js';
@@ -169,7 +169,8 @@ const app = {
   restore(json) {
     const lvId = this.level && this.level.id;
     const keepLayers = this.project && this.project.settings ? this.project.settings.layers3d : undefined;   // the layer view is not undone
-    this.project = normalize(JSON.parse(json));
+    const keepLog = this.project && this.project.missLog;
+    this.project = normalize(JSON.parse(json)); if (keepLog) this.project.missLog = keepLog;   // who went on with lines missing: never undone (patch WALLSTOP2)
     if (keepLayers) this.project.settings.layers3d = keepLayers; else delete this.project.settings.layers3d;
     this.lastSaved = JSON.stringify(this.project);
     this.level = this.project.levels.find(l => l.id === lvId) || this.project.levels[0];
@@ -186,7 +187,7 @@ const app = {
     if (fast) { this.plan.drawSoon(); if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.plan.draw();
     this.takeoff = this.takeoffNow();
-    $('#totals').textContent = ((this.takeoff.wallsNotSure || []).length ? (this.customer ? '' : 'Walls not sure: needs measuring') : `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof`) + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
+    $('#totals').textContent = ((this.takeoff.wallsNotSure || []).length || (this.customer && this.takeoff.held.length) ? (this.customer ? '' : 'Walls not sure: needs measuring') : `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof`) + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
     this.renderLevels();
     this.renderProps();
     this.updateUndo();
@@ -207,7 +208,25 @@ const app = {
   },
   // After printing or exporting: if the job is sent off, save it and take it out of the browser.
   offerSent() {
-    setTimeout(() => this.toast('Sent this job off?', 10000, { label: '✅ Done – save & remove', run: () => this.saveAndClose() }), 800);
+    setTimeout(() => $('#modal').hidden && this.toast('Sent this job off?', 10000, { label: '✅ Done – save & remove', run: () => this.saveAndClose() }), 800);
+  },
+  /* patch WALLSTOP2: before a customer's page, a print or a bid scope leaves, the staff member hears which lines are not measured. Always on the
+     staff screen: in a meeting the customer looks at the customer view, so there it is never asked and not a word is said.
+     how: 'open' (the customer view) | 'print' (from the staff screen: the lines are on it, marked) | 'send' (a bid scope). true = go on. */
+  async missingOk(t, how) {
+    if (LOOK) return true;
+    const w = waitNames(t), P = this.project, key = P.id + '|' + w.n + '|' + w.names.join(); if (!w.n) return true;
+    if (this.customer) { if (this._missOk === key) return true; this.toast('Please do this from the staff view.'); return false; }
+    const none = how !== 'print' && !t.groups.some(g => g.lines.some(l => !waits(l)));
+    let y;
+    if (none) y = !(await ask(`Nothing is measured yet, so this ${how === 'send' ? 'scope' : 'page'} would be empty.`, { ok: 'Measure now', cancel: 'Close' })) ? null : false;
+    else y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} ${how === 'print' ? 'marked "not proven" on this print' : 'missing here'}: ${w.names.join(', ')}`, { ok: { open: 'Open anyway', print: 'Print anyway' }[how] || 'Send anyway', cancel: 'Measure now', danger: true });
+    if (y === null) return false;
+    if (!y) { await this.setView('estimate'); const e = $('[data-walls]'); if (e) e.scrollIntoView({ block: 'center' }); return false; }
+    if (how === 'open') this._missOk = key;
+    P.missLog = (P.missLog || []).concat({ at: new Date().toISOString(), by: this.who ? this.who() : '', how: { open: 'opened the customer view', print: 'printed' }[how] || 'sent the bid scope', n: w.n, names: w.names }).slice(-40);   // staff only: also kept on the job's estimate (ebsync.js)
+    this.lastSaved = JSON.stringify(P); P.dirty = true; this.save();
+    return true;
   },
   // Offered after a save / print / export: take this job out of the browser.
   offerRemove(msg) {
@@ -337,7 +356,7 @@ const app = {
     try { $('#v-present').classList.toggle('on', localStorage.getItem('pb.present') === '1'); } catch (e) { /* storage blocked */ }
     $$('#phase-seg button').forEach(b => b.addEventListener('click', () => this.setPhase(b.dataset.phase)));
     $('#btn-rend').addEventListener('click', () => this.showRenditions());
-    $('#btn-customer').addEventListener('click', () => this.setCustomer(!this.customer));
+    $('#btn-customer').addEventListener('click', async () => { if (this.customer || await this.missingOk(this.takeoffNow(), 'open')) this.setCustomer(!this.customer); });
     $('#v-phase').addEventListener('change', e => { const v = this.ensure3D(); v.opts.phaseView = e.target.value; v.rebuild(); });
     $('#v-new').addEventListener('change', e => { const v = this.ensure3D(); v.opts.highlightNew = e.target.checked; v.rebuild(); });
     $('#v-dmg').addEventListener('change', e => { const v = this.ensure3D(); v.opts.damage = e.target.checked; v.rebuild(); });
@@ -589,7 +608,7 @@ const app = {
     });
     bar.append(h('button', { title: 'Add a level above', onclick: () => this.addLevel() }, '＋ Level'));
     const lv = this.takeoff && this.takeoff.summary.levels.find(x => x.id === this.level.id);
-    if (lv) bar.append(h('span', { class: 'lv-meta' }, `${this.level.name}: ${(this.takeoff.wallsNotSure || []).some(x => x.id === this.level.id) ? (this.customer ? '' : 'walls not sure, needs measuring · ') : Math.round(lv.floorArea).toLocaleString() + ' SF · '}walls ${fmtFtIn(this.level.height)} high · ${this.level.walls.length} walls · ${this.level.rooms.length} rooms`));
+    if (lv) bar.append(h('span', { class: 'lv-meta' }, `${this.level.name}: ${(this.takeoff.wallsNotSure || []).some(x => x.id === this.level.id) || (this.customer && this.takeoff.held.some(x => x.id === this.level.id)) ? (this.customer ? '' : 'walls not sure, needs measuring · ') : Math.round(lv.floorArea).toLocaleString() + ' SF · '}walls ${fmtFtIn(this.level.height)} high · ${this.level.walls.length} walls · ${this.level.rooms.length} rooms`));
     if (this.view3d) this.renderLevelSelect();
   },
   addLevel() {
@@ -939,6 +958,11 @@ const app = {
   },
 
   // ---------- estimate ----------
+  /* a person checked the walls of these floors: name and date are kept on the floor (patch WALLSTOP + WALLSTOP2) */
+  okWalls(ids, why) {
+    this.project.levels.filter(L => ids.includes(L.id)).forEach(L => { L.wallsRead = Object.assign({ sheet: L.planSrc && L.planSrc.sheet || '', why: [] }, L.wallsRead, { ok: { at: new Date().toISOString(), by: this.who ? this.who() : '' } }); if (L.wallsRead.sure == null) L.wallsRead.sure = true; });
+    this.commit(why);
+  },
   renderEstimate() {
     if (this.customer) return this.renderScope();
     const pane = $('#est-pane'); const P = this.project, s = P.settings;
@@ -966,8 +990,12 @@ const app = {
       h('div', {}, h('b', {}, nsw ? '—' : fmtFtIn(sm.extWallLF)), h('span', {}, 'Outside walls')),
       h('div', {}, h('b', {}, nsw ? '—' : String(sm.openings)), h('span', {}, 'Doors & windows')),
       h('div', {}, h('b', {}, money0(t.totals.grand)), h('span', {}, 'Total'))));
+    if ((P.missLog || []).length) wrap.append(h('div', { class: 'sub', 'data-misslog': '1', style: 'color:var(--muted);margin-top:8px' }, 'Staff note: ' + P.missLog.slice(-3).reverse().map(x => `${x.by || 'Someone'} ${x.how} on ${new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} with ${x.n} line${x.n === 1 ? '' : 's'} not measured: ${(x.names || []).join(', ')}`).join('. ') + '.'));   // patch WALLSTOP2
     // patch WALLSTOP: a floor whose walls were not read for sure (no wall amounts), or one read before that check
-    const okWalls = (L, why) => { L.wallsRead = Object.assign({ sheet: L.planSrc && L.planSrc.sheet || '', why: [] }, L.wallsRead, { ok: { at: new Date().toISOString(), by: this.who ? this.who() : '' } }); if (L.wallsRead.sure == null) L.wallsRead.sure = true; this.commit(why); };
+    const okWalls = (L, why) => this.okWalls([L.id], why);
+    const hd = t.held.filter(x => !(t.wallsNotSure || []).concat(t.wallsUnchecked || []).some(y => y.id === x.id));   // patch WALLSTOP2
+    if (hd.length) wrap.append(h('div', { class: 'warn', 'data-walls': 'held' }, h('b', {}, '⚠ ' + NOT_PROVEN + '.'), ` The computer read the walls from ${[...new Set(hd.map(x => x.sheet || x.name))].join(', ')}. These amounts go to no estimate, bid scope or customer until a person checked them. `,
+      h('button', { class: 'btn small', onclick: () => this.okWalls(hd.map(x => x.id), 'Walls checked against the sheet') }, '✓ I checked the walls against the sheet')));
     (t.wallsNotSure || []).forEach(x => { const L = P.levels.find(l => l.id === x.id); wrap.append(h('div', { class: 'warn', 'data-walls': 'notsure' }, h('b', {}, `⚠ Needs measuring: the walls on ${x.sheet || x.name} could not be read for sure.`), ` No amount that comes from these walls or their outline is given for ${x.name}: drywall, paint, base, framing, insulation, siding, floors, ceilings, slab, roof, doors and windows.`,
       x.why.length ? h('ul', {}, ...x.why.map(w => h('li', {}, w))) : null, h('button', { class: 'btn small', onclick: () => okWalls(L, 'Walls checked by hand') }, '✓ I fixed and measured the walls'))); });
     if ((t.wallsUnchecked || []).length) wrap.append(h('div', { class: 'warn', 'data-walls': 'old' }, h('b', {}, '⚠ ' + WALLS_OLD), ` The walls came from ${[...new Set(t.wallsUnchecked.map(x => x.sheet || x.name))].join(', ')}, read by the old reader. `,
@@ -1036,7 +1064,7 @@ const app = {
   },
 
   // ---------- modal ----------
-  modal(content) { const b = $('#modal-body'); b.innerHTML = ''; b.append(content); $('#modal').hidden = false; },
+  modal(content) { const b = $('#modal-body'); b.innerHTML = ''; b.append(content); $('#modal').hidden = false; if ($('#toast button')) $('#toast').hidden = true; },
   closeModal() { $('#modal').hidden = true; $('#modal-body').innerHTML = ''; },
 
   // ---------- jobs on the computer ----------
@@ -1278,6 +1306,7 @@ const app = {
       if (kind === 'png') { const a = document.createElement('a'); a.href = await brandStamp(v.screenshot()); a.download = base + '-3d.png'; a.click(); }
       else { const blob = await v.exportGLB(); store.download(base + '.glb', blob); }
     } else if (kind === 'print') {
+      if (!(await this.missingOk(this.takeoffNow(), 'print'))) return;   // patch WALLSTOP2
       this._printing = true;
       await this.buildPrint(true);
       setTimeout(() => { window.print(); this._printing = false; this.offerSent(); }, 300);
@@ -1289,7 +1318,7 @@ const app = {
     const phead = (title) => h('div', { class: 'print-head' }, h('div', {}, h('h1', {}, title || P.name), h('div', { style: 'color:#555' }, [P.address, P.client].filter(Boolean).join(' · '))), h('img', { class: 'print-logo', src: 'img/grayco-logo-navy.png', alt: 'GrayCo Construction Services' }));
     const pfoot = () => h('div', { class: 'print-foot' }, `GrayCo Construction Services · Prepared ${new Date().toLocaleDateString()} with GrayCo PlanBuilder 3D · Drawings are for estimating; verify all dimensions in the field.`);
     const head = h('div', {}, phead(), h('div', { class: 'meta' },
-      ...[['Client', P.client], ['Address', P.address], ['Claim #', P.claimNo], ['Carrier', P.carrier], ['Adjuster', P.adjuster], ['Date of loss', P.dateOfLoss], ['Prepared', new Date().toLocaleDateString()], ['Floor area', Math.round(t.summary.floorArea).toLocaleString() + ' SF']].filter(x => x[1]).map(([k, v]) => h('div', {}, h('b', {}, k + ': '), String(v)))));
+      ...[['Client', P.client], ['Address', P.address], ['Claim #', P.claimNo], ['Carrier', P.carrier], ['Adjuster', P.adjuster], ['Date of loss', P.dateOfLoss], ['Prepared', new Date().toLocaleDateString()], ['Floor area', (t.wallsNotSure || []).length || (this.customer && t.held.length) ? '' : Math.round(t.summary.floorArea).toLocaleString() + ' SF']].filter(x => x[1]).map(([k, v]) => h('div', {}, h('b', {}, k + ': '), String(v)))));
     // one page per level
     const curLevel = this.level;
     this.project.levels.forEach((L, i) => {
@@ -1327,7 +1356,7 @@ const app = {
     // estimate
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Code'), h('th', {}, 'Item'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'), h('th', { class: 'n' }, 'Unit price'), h('th', { class: 'n' }, 'Total'))));
     const tb = h('tbody');
-    t.groups.forEach(g => { tb.append(h('tr', {}, h('td', { colspan: 5 }, h('b', {}, g.name)), h('td', { class: 'n' }, h('b', {}, money(g.total))))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.code || ''), h('td', {}, l.name), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit), h('td', { class: 'n' }, money(l.price + l.labor)), h('td', { class: 'n' }, money(l.total))))); });
+    t.groups.forEach(g => { tb.append(h('tr', {}, h('td', { colspan: 5 }, h('b', {}, g.name)), h('td', { class: 'n' }, h('b', {}, money(g.total))))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.code || ''), h('td', {}, l.name + (l.held ? ' (not proven)' : '')), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit), h('td', { class: 'n' }, money(l.price + l.labor)), h('td', { class: 'n' }, money(l.total))))); });
     tbl.append(tb);
     const T = t.totals;
     const tot = h('table', { style: 'width:50%;margin:10px 0 0 auto' }, h('tbody', {}, ...[...(t.book ? [['Line items', T.material + T.labor]] : [['Material', T.material], ['Labor', T.labor]]), [`Tax ${s.taxRate}%`, T.tax], ['Subtotal', T.subtotal], [`Overhead ${s.overheadPct}%`, T.overhead], [`Profit ${s.profitPct}%`, T.profit], ['Total', T.grand]].map(([k, v]) => h('tr', {}, h('td', {}, k === 'Total' ? h('b', {}, k) : k), h('td', { class: 'n' }, k === 'Total' ? h('b', {}, money(v)) : money(v))))));
@@ -1382,9 +1411,9 @@ function swatch(p) {
   return d;
 }
 /* patch WALLSTOP: a line that waits for measuring is ours to finish — a customer never sees it, nor a word about it */
-export const forCustomer = groups => groups.map(g => Object.assign({}, g, { lines: g.lines.filter(l => !l.measure) })).filter(g => g.lines.length);
+export const forCustomer = groups => groups.map(g => Object.assign({}, g, { lines: g.lines.filter(l => !waits(l)) })).filter(g => g.lines.length);
 function roomTable(L, t) {
-  if ((t.wallsNotSure || []).some(x => x.id === L.id)) return null;
+  if ((t.wallsNotSure || []).some(x => x.id === L.id) || (app.customer && t.held.some(x => x.id === L.id))) return null;
   const lv = t.summary.levels.find(x => x.id === L.id); if (!lv || !lv.rooms.length) return null;
   return h('table', { style: 'margin-top:8px' }, h('thead', {}, h('tr', {}, h('th', {}, 'Room'), h('th', { class: 'n' }, 'Floor SF'), h('th', { class: 'n' }, 'Wall SF'), h('th', { class: 'n' }, 'Perimeter'), h('th', { class: 'n' }, 'Ceiling ht'), h('th', {}, 'Floor'))),
     h('tbody', {}, lv.rooms.map(r => { const room = L.rooms.find(x => x.id === r.id); const fp = findProduct(app.catalog, room && room.floorId); return h('tr', {}, h('td', {}, r.name), h('td', { class: 'n' }, Math.round(r.area)), h('td', { class: 'n' }, Math.round(r.wallArea)), h('td', { class: 'n' }, fmtFtIn(r.perim)), h('td', { class: 'n' }, fmtFtIn(r.height)), h('td', {}, fp ? fp.name : '')); }),

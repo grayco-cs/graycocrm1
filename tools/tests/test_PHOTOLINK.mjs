@@ -5,6 +5,7 @@
                                                      shows a linked 2026 job's photos, the "Link these photo projects" list,
                                                      and ZERO photo / CompanyCam requests on Dashboard / To-Do (2 min) and
                                                      after leaving GrayCo Photos. One headless browser; waits while another runs. */
+import { kvCond } from './lib/kvcond.mjs';
 import { createRequire } from 'module';
 import assert from 'assert';
 import path from 'path';
@@ -71,6 +72,7 @@ global.fetch = async function(url, init){
   if (u.startsWith('https://api.companycam.com/v2/projects')) { const pg = +(new URL(u).searchParams.get('page') || 1); return J(pg === 1 ? CC : []); }
   if (u.startsWith('https://api.companycam.com/v2/users')) return J({}, 404);
   if (u.startsWith('https://sb.test/rest/v1/gc_kv')) {
+    { const c = kvCond(KV, u, init, (k, v) => writes.push([{ key: k, value: v }])); if (c) return c; }
     if (init && init.method === 'POST') { const rows = JSON.parse(init.body); writes.push(rows); rows.forEach(r => { KV[r.key] = r.value; }); return J([], 201); }
     const m = /key=in\.\(([^)]*)\)/.exec(decodeURIComponent(u)); const keys = m ? m[1].split(',').map(x => x.replace(/"/g, '')) : [];
     return J(keys.filter(k => KV[k] !== undefined).map(k => ({ key: k, value: KV[k] })));

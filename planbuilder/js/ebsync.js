@@ -17,7 +17,7 @@
 import { categoryName } from './catalog.js';
 import { newProject } from './model.js';
 import { readCrmIDB, writeBackOf, isPlaceholder, placeholderList, onlineFor, onlineLabel, loadOnline } from './crm.js';
-import { defaultsMap, excludesPlaceholders } from './takeoff.js';
+import { defaultsMap, excludesPlaceholders, waits, provenTotal } from './takeoff.js';
 import * as store from './store.js';
 import { LOOK, lookApp, lookSay } from './look.js';
 
@@ -40,7 +40,8 @@ export function subScopeApi() {
 }
 // What is to be built, from the plan: description, trade, room, quantity and unit — never a price.
 export function scopeLines(t) {
-  return (t.lines || []).filter(l => (+l.qty || 0) > 0).map(l => ({ desc: l.name, cat: categoryName(l.category) || 'Other', room: (l.sources && l.sources.length === 1) ? l.sources[0] : '', qty: r2(l.qty), unit: l.unit || '' }));
+  return (t.lines || []).filter(l => (+l.qty || 0) > 0 && !l.held)   /* patch WALLSTOP2: only what a person drew or confirmed */
+    .map(l => ({ desc: l.name, cat: categoryName(l.category) || 'Other', room: (l.sources && l.sources.length === 1) ? l.sources[0] : '', qty: r2(l.qty), unit: l.unit || '' }));
 }
 export function scopeText(title, lines) {
   const by = {}; lines.forEach(l => { (by[l.cat] = by[l.cat] || []).push(l); });
@@ -72,7 +73,7 @@ export function ebLines(t, settings) {
   t.lines.forEach(l => {
     const room = byRoom ? (l.sources && l.sources[0]) || l.source || '' : ((l.sources && l.sources.length === 1) ? l.sources[0] : '');
     const trade = categoryName(l.category) || 'Other';
-    const base = { room, trade, cat: byRoom ? (room || trade) : trade, unit: l.unit, qty: +l.qty || 0, waste: l.waste || 0, code: l.code || '', name: l.name, source: l.source || '' };
+    const base = { room, trade, cat: byRoom ? (room || trade) : trade, unit: l.unit, qty: +l.qty || 0, ...(waits(l) ? { hold: true } : {}), waste: l.waste || 0, code: l.code || '', name: l.name, source: l.source || '' };
     const push = (part, type, cost, extra = {}) => out.push({ ...base, ...extra, pbKey: l.key + '#' + part, part, type, cost: +cost || 0, desc: l.name + (room ? ' — ' + room : '') + (part === 'lab' ? ' (labor)' : '') });
     const ph = l.placeholder || {};
     if (l.priced === 'list') {
@@ -99,7 +100,7 @@ export function planRecord(app) {
     updatedAt: P.updated || new Date().toISOString(), base: P.cloudAt || '', by: app.who ? app.who() : '',
     pictures: n.k, data,
     est: { lines: eb.lines, mult: eb.mult, tax: eb.tax, overheadPct: +P.settings.overheadPct || 0, profitPct: +P.settings.profitPct || 0,
-      layout: t.byRoom ? 'room' : 'category', total: r2(t.totals.grand), totals: t.totals, placeholdersExcluded: excludesPlaceholders(P) },
+      layout: t.byRoom ? 'room' : 'category', total: r2(t.held.length || t.wallsNotSure.length ? provenTotal(t, P.settings) : t.totals.grand), gate: 1, anyway: P.missLog || [], totals: t.totals, placeholdersExcluded: excludesPlaceholders(P) },
   };
 }
 
@@ -142,8 +143,9 @@ export function installEB(app) {
     if (!tied()) { app.toast('Pick the CRM job first: the scope goes on that job\'s sub bid portal.'); return { ok: false, why: 'not tied' }; }
     const W = subScopeApi();
     if (!W) { app.toast('Open PlanBuilder from the CRM (its 📐 PlanBuilder tab, or the job) to put the scope on the sub bid portal.', 6000); return { ok: false, why: 'no CRM' }; }
-    const lines = scopeLines(app.takeoffNow());
-    if (!lines.length) { app.toast('Nothing on the plan to put in a scope yet.'); return { ok: false, why: 'empty' }; }
+    const tk = app.takeoffNow(), lines = scopeLines(tk);
+    if (!(await app.missingOk(tk, 'send'))) return { ok: false, why: 'measure first' };   /* patch WALLSTOP2 */
+    if (!lines.length) { app.toast(tk.held.length ? 'Nothing measured yet: check the walls against the sheet first.' : 'Nothing on the plan to put in a scope yet.'); return { ok: false, why: 'empty' }; }
     const title = 'Scope from the PlanBuilder plan "' + P.name + '"';
     let text = '';
     try { if (typeof W._gcScopeFromLines === 'function') text = W._gcScopeFromLines(lines, { stripPrices: true, title }); } catch (e) { text = ''; }
@@ -271,6 +273,7 @@ export function installEB(app) {
     const tags = [];
     const ph = l.placeholder || {};
     if (ph.price != null || ph.labor != null) tags.push(['ph', `placeholder — enter your price (${[ph.price != null ? 'material' : '', ph.labor != null ? 'labor' : ''].filter(Boolean).join(' and ')}${excludesPlaceholders(app.project) ? ': not priced' : `: starting price ${[ph.price != null ? money(ph.price) : '', ph.labor != null ? money(ph.labor) : ''].filter(Boolean).join(' + ')} counted`})`]);
+    if (l.held) tags.push(['need', 'not proven: measure first']);   /* patch WALLSTOP2 */
     if (l.needPrice && !l.measure) tags.push(['need', 'price needed']);
     const span = document.createElement('div'); span.className = 'src';
     tags.forEach(([c, t]) => { const b = document.createElement('span'); b.className = 'pb-tag ' + c; b.textContent = t; span.append(b, ' '); });
@@ -301,8 +304,9 @@ export function installEB(app) {
       if (last && last.queued) html += `<div class="eb-note warn">Saved in this browser. It goes to the CRM (and its Estimate Builder) the next time the CRM is open here${outboxCount() ? ' · ' + outboxCount() + ' waiting' : ''}.</div>`;
       else if (app.eb.err) html += `<div class="eb-note bad">⚠ Not sent: ${esc(app.eb.err)}</div>`;
       if (est) {
-        const same = Math.abs((+est.total || 0) - t.totals.grand) < 0.01;
-        html += `<div class="eb-note ${same ? 'ok' : 'warn'}">Estimate Builder: <b>${esc(est.name || '')}</b> · ${(est.lines || 0)} lines · <b>${money(est.total)}</b> ${same ? '— the same total as here ✓' : `— PlanBuilder says ${money(t.totals.grand)}${est.why ? ' (' + esc(est.why) + ')' : ''}`}</div>`;
+        const pbT = t.held.length || t.wallsNotSure.length ? r2(provenTotal(t, P.settings)) : t.totals.grand, same = Math.abs((+est.total || 0) - pbT) < 0.01;
+        html += `<div class="eb-note ${same ? 'ok' : 'warn'}">Estimate Builder: <b>${esc(est.name || '')}</b> · ${(est.lines || 0)} lines · <b>${money(est.total)}</b> ${same ? '— the same total as here ✓' : `— PlanBuilder says ${money(pbT)}${est.why ? ' (' + esc(est.why) + ')' : ''}`}</div>`;
+        if (est.waiting) html += `<div class="eb-note warn">${est.waiting} line${est.waiting === 1 ? '' : 's'} not proven: not in the estimate until the walls are checked.</div>`;
         if (est.taxRate != null && Math.abs(est.taxRate - (+P.settings.taxRate || 0)) > 1e-9) html += `<div class="eb-note warn">The Estimate Builder figures sales tax at ${est.taxRate}%; this plan uses ${P.settings.taxRate}%. <button class="btn small" id="eb-tax">Use ${est.taxRate}%</button></div>`;
         if (est.kept && est.kept.length) html += `<div class="eb-note"><b>Changed in Estimate Builder, kept:</b><ul>${est.kept.slice(0, 30).map(k => `<li>${esc(k.desc)}: ${esc(k.fields.join(', '))}${k.by ? ' · ' + esc(k.by) : ''}</li>`).join('')}</ul></div>`;
         if (est.deleted && est.deleted.length) html += `<div class="eb-note">Deleted in the Estimate Builder, stays deleted: ${est.deleted.slice(0, 20).map(esc).join(' · ')}</div>`;
