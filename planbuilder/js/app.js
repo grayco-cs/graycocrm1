@@ -32,6 +32,8 @@ import { installOutdoorUI } from './outdoorui.js';   // patch OUTDOOR
 import { installAttic3D } from './attic3d.js';
 import { installAtticUI } from './atticui.js';   // patch ATTICPLAN: attic build-outs from a few questions
 import { installDesignPage } from './designpage-ui.js';   // patch ATTICPLAN: the customer's design page of any plan
+import { installFrame } from './pbframe.js';
+import { installSend } from './pbsend.js';
 import { installTrades } from './pbtrades.js';   // patch PBTRADES: all trades → Estimate Builder drafts, trades + choices in 3D
 // owner 12/7: water / fire damage (mitigation) is hidden until it is good (features.js); the code stays
 const mitOn = t => FEATURES.mitigation && isRestoration(t);
@@ -92,9 +94,10 @@ const app = {
     if (!LOOK) { try { installOutdoorUI(this); } catch (e) { console.warn('OUTDOOR', e); } }   // patch OUTDOOR (outdoorui.js)
     try { installEasy(this); } catch (e) { console.warn('PBEASY', e); }   // patch PBEASY (pbeasy.js)
     try { installTrades(this); } catch (e) { console.warn('PBTRADES', e); }   // patch PBTRADES (pbtrades.js)
+    if (!LOOK) { try { installSend(this); installFrame(this); } catch (e) { console.warn('PBSIMPLE', e); } }   // patch PBSIMPLE: one way to send, the main buttons and More (last: it moves the buttons made above)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
-    if (!p && !(this.easy && document.getElementById('pbe-start'))) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
+    if (!p && !(this.easy && document.getElementById('pbe-start'))) this.toast('This is a sample plan. Tap More, Start page to begin your own.');
   },
 
   // A plan made by an import ("in a new plan") while the open plan is tied to a CRM job stays tied to that job: the
@@ -185,7 +188,7 @@ const app = {
     if (fast) { this.plan.drawSoon(); if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.plan.draw();
     this.takeoff = this.takeoffNow();
-    $('#totals').textContent = `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
+    $('#totals').textContent = `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` + (this.customer || this.noMoney ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
     this.renderLevels();
     this.renderProps();
     this.updateUndo();
@@ -432,7 +435,7 @@ const app = {
   },
   async setView(v) {
     this.view = v;
-    $$('.views button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+    $$('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
     const stage = $('#stage');
     stage.classList.toggle('split', v === 'split');
     $('#plan-pane').hidden = !(v === 'plan' || v === 'split');
@@ -618,7 +621,7 @@ const app = {
     bs.innerHTML = '<option value="">All brands</option>' + brands.map(b => `<option>${esc(b)}</option>`).join(''); bs.value = keep;
     const list = $('#pick-list'); list.innerHTML = '';
     const items = this.catalog.filter(p => !p.archived && !p.style && (!cat || p.category === cat) && (!keep || p.brand === keep) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
-    if (!items.length) list.append(h('p', { class: 'hint' }, 'No products. Add some in 📦 Catalog.'));
+    if (!items.length) list.append(h('p', { class: 'hint' }, 'No products. Add some in More, Catalog and prices.'));
     items.forEach(p => {
       list.append(h('div', { class: 'pcard' + (this.activeProduct && this.activeProduct.id === p.id ? ' on' : ''), title: p.notes || p.name, onclick: () => this.useProduct(p) },
         swatch(p), h('div', {}, h('div', { class: 'nm' }, p.name), (p.brand || p.colorName || p.finish || p.material) ? h('div', { class: 'pr' }, [p.brand && !p.name.includes(p.brand) ? p.brand : '', p.colorName && !p.name.includes(p.colorName) ? p.colorName : '', p.material && !p.name.includes(p.material) ? p.material : '', p.finish].filter(Boolean).join(' · ')) : null, h('div', { class: 'pr' }, h('span', { class: 'price-only' }, this.pickPrice(p)), (p.w ? ` · ${fmtFtIn(p.w)}${p.d ? ' × ' + fmtFtIn(p.d) : ''}${p.h ? ' × ' + fmtFtIn(p.h) : ''}` : '')))));
@@ -939,7 +942,7 @@ const app = {
 
   // ---------- estimate ----------
   renderEstimate() {
-    if (this.customer) return this.renderScope();
+    if (this.customer || this.noMoney) return this.renderScope();
     const pane = $('#est-pane'); const P = this.project, s = P.settings;
     const t = this.takeoff = this.takeoffNow();
     const pct = (label, key) => h('label', {}, label, h('input', { type: 'number', step: '0.25', value: s[key], onchange: e => { s[key] = num(e.target.value); this.commit(label); } }));
@@ -1311,7 +1314,7 @@ const app = {
       P.cover ? h('img', { src: P.cover, style: 'max-height:3in;object-fit:contain;margin-bottom:8px' }) : null,
       ...photoRooms.map(([l, r]) => h('div', { style: 'margin:8px 0;page-break-inside:avoid' }, h('b', {}, `${l.name}: ${r.name}`), damageOn() && r.damaged ? h('div', { style: 'color:#b03020' }, 'Damage: ' + (r.damage || 'marked damaged')) : null,
         h('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px' }, ...(r.photos || []).map(src => h('img', { src, style: 'aspect-ratio:4/3;object-fit:cover' }))))), pfoot()));
-    if (this.customer) {   // customer copy: scope of work, no prices
+    if (this.customer || this.noMoney) {   // customer copy: scope of work, no prices
       const keep = s.estimateLayout; s.estimateLayout = 'room'; const sc = this.takeoffNow(); s.estimateLayout = keep;
       const st = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'))), h('tbody', {}, ...sc.groups.flatMap(g => [h('tr', {}, h('td', { colspan: 3 }, h('b', {}, g.name))), ...g.lines.map(l => h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))])));
       out.append(h('div', {}, phead(), h('h2', {}, 'Scope of work'), st, pfoot()));

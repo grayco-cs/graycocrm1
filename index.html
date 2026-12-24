@@ -268927,7 +268927,7 @@ function planbuilder(el){
   if (!el || el.__pb) return; el.__pb = 1; css();
   var pid = ''; try { pid = s(sessionStorage.getItem('grayco_openpid')); } catch (e) {}
   var url = '/planbuilder/' + (pid ? '?job=' + encodeURIComponent(pid) : '');   /* patch PBEST: the open job's plan (or a new plan tied to it); none → PlanBuilder's own 📁 Projects */
-  var head = '<div class="mws-pb"><div class="mws-pbh"><b>📐 PlanBuilder</b><span class="mws-sub">Floor plans, 3D and a priced estimate from the drawing — the same sign-in as the CRM.</span><span class="mws-sp"></span>' + (pid && W._gcP3D ? W._gcP3D.btn(pid) : '') + (pid && W._gcP3DE ? W._gcP3DE.btn(pid) : '') + (pid && W._gcP3DS ? W._gcP3DS.btn(pid) : '') + '<a class="mws-btn" href="' + url + '" target="_blank" rel="noopener" data-mws-pbx>Open in a new window ↗</a></div>' + (pid && W._gcPhoneLight ? W._gcPhoneLight.headHtml(pid) : '');   /* patch PHONELIGHT */
+  var head = '<div class="mws-pb"><div class="mws-pbh"><b>📐 PlanBuilder</b><span class="mws-sp"></span><details class="mws-pbmore"><summary class="mws-btn">More</summary><div>' + (pid && W._gcP3D ? W._gcP3D.btn(pid) : '') + (pid && W._gcP3DE ? W._gcP3DE.btn(pid) : '') + (pid && W._gcP3DS ? W._gcP3DS.btn(pid) : '') + '<a class="mws-btn" href="' + url + '" target="_blank" rel="noopener" data-mws-pbx>Open in a new window ↗</a></div></details></div>' + (pid && W._gcPhoneLight ? W._gcPhoneLight.headHtml(pid) : '');   /* patch PHONELIGHT */
   var mount = function(){ el.innerHTML = head + '<iframe src="' + url + '" title="PlanBuilder" allow="clipboard-write; fullscreen" data-pid="' + esc(pid) + '"></iframe></div>'; };
   if (!pbPrepNeeded()) return mount();   /* JOBBTNS */
   el.innerHTML = head + '<div class="mws-empty" data-pb-prep>Getting PlanBuilder ready in this browser (the first time only: its products are matched to the CRM prices)…</div></div>';
@@ -269023,7 +269023,7 @@ function css(){
     '@media(min-width:700px){.mws-sheet{align-items:center}.mws-sheet .in{border-radius:18px}}.mws-sheet .hd{position:sticky;top:0;display:flex;align-items:center;gap:8px;padding:14px 16px;background:var(--mws-card);border-bottom:1px solid var(--mws-line);z-index:1}.mws-sheet .hd b{flex:1;font-size:16px}',
     '.mws-sheet .hd button{border:none;background:none;font-size:20px;cursor:pointer;color:var(--mws-ink);min-width:40px;min-height:40px}.mws-sheet .bd{padding:12px 16px}.mws-sheet .gcmws{padding:0}.mws-pick{margin-top:10px}',
     '#gc-mws-toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;z-index:2147483600;display:none;max-width:90vw}#gc-mws-toast.bad{background:#991b1b}',
-    '.mws-pb{display:flex;flex-direction:column;height:100%;min-height:calc(100vh - 60px)}.mws-pbh{display:flex;align-items:center;gap:10px;padding:8px 12px;flex-wrap:wrap;font:14px Inter,Arial,sans-serif;color:var(--mws-ink)}.mws-pb iframe{flex:1;width:100%;min-height:600px;border:none;border-radius:8px;background:#0b1220}',
+    '.mws-pb{display:flex;flex-direction:column;height:100%;min-height:calc(100vh - 60px)}.mws-pbh{display:flex;align-items:center;gap:10px;padding:8px 12px;flex-wrap:wrap;font:14px Inter,Arial,sans-serif;color:var(--mws-ink)}.mws-pbmore{position:relative}.mws-pbmore>summary{list-style:none;cursor:pointer;min-height:36px;display:inline-flex;align-items:center}.mws-pbmore>summary::-webkit-details-marker{display:none}.mws-pbmore>div{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;gap:6px;min-width:250px;max-width:calc(100vw - 24px);padding:10px;border:1px solid #d6d0c2;border-radius:12px;background:#fff;box-shadow:0 14px 34px rgba(0,0,0,.18)}.mws-pbmore>div>*{width:100%;min-height:44px;justify-content:flex-start;text-align:left}.mws-pb iframe{flex:1;width:100%;min-height:600px;border:none;border-radius:8px;background:#0b1220}',
     '@media(max-width:600px){.gcmws{padding:12px 12px 32px}.mws-t th:nth-child(n+5),.mws-t td:nth-child(n+5):not(:last-child){display:none}.mws-dg{grid-template-columns:1fr 1fr}}'
   ].join('');
   D.head.appendChild(st);
@@ -351508,7 +351508,7 @@ function open(pid, note){
     h += des.map(function(d){ var k = C.kindOf(d); return row(ICON[k] || '📄', C.title(d), KIND[k] || '', on(d), btn('see', d.id, '👁 See it') + (on(d) ? btn('off', d.id, 'Take off the portal') : btn('on', d.id, 'Put on the portal', true))); }).join('');
     var x = S.pick && S.pick.why !== 'page' && S.pick.last; if (x) { var auto = !C.personMade(x);
       h += row('📐', 'Plan builder 3D model', (auto ? 'Automatic draft. Look at it before a customer does.' : 'Saved by ' + who(x.by) + (day(x.updatedAt || x.savedAt) ? ' · ' + day(x.updatedAt || x.savedAt) : '')) + ' · No prices or notes go with it.', S.srv.off && S.pick.why === 'gc' ? null : !!S.model,
-        btn('mseen', x.id, '👁 See it') + (S.model ? btn('moff', x.id, 'Take off the portal') : btn('mon', x.id, 'Put on the portal', true))); }
+        (role() ? '<a data-d3send href="/planbuilder/?plan=' + encodeURIComponent(s(x.id)) + '&amp;job=' + encodeURIComponent(pid) + '&amp;send=1" target="_blank" rel="opener" style="' + GOLDB + ';text-decoration:none">Send to customer</a>' : '') + btn('mseen', x.id, '👁 See it') + (S.model ? btn('moff', x.id, 'Take off the portal') : btn('mon', x.id, 'Put on the portal'))); }
     if (S.plan) h += '<div id="gc-d3-ch"></div>';
     if (cand.length) h += '<div style="font-weight:800;font-size:13px;color:#8A5A00;margin:14px 0 2px">ALREADY IN THIS JOB’S DOCUMENTS</div>' + cand.map(function(d){ var k = C.kindOf(d); return row(ICON[k] || '📄', d.name || 'File', s(d.cat), null, btn('see', d.id, '👁 See it') + btn('on', d.id, 'Use as the 3D design', true)); }).join('');
     sh.body.innerHTML = h; choosing(); if (note) { msg(note.t, note.bad); note = null; }
@@ -351571,6 +351571,9 @@ function docsAll(p, ids){ return Promise.all((ids || idsOf(p)).map(function(i, n
 function role(){ try { return s(W._gcPBEST && W._gcPBEST.walkRole && W._gcPBEST.walkRole()); } catch (e) { return ''; } }
 function mayPortal(h){ return !!(h && h.place === 'job' && role() !== 'apm' && W._gcPortalEd && W._gcPortalEd.can(h.pid)); }
 function pagesOf(h, planId){ return docsAll(h.p, h.ids).then(function(l){ return l.filter(function(d){ return d.design3d && s(d.design3d.planId) === s(planId) && d.archived !== true; }).sort(function(a, b){ return s(a.design3d.at) < s(b.design3d.at) ? 1 : -1; }); }); }
+/* patch PBSIMPLE */
+function linkFor(p){ var u = p && !p.portalOff ? s(p.portalUrl) : ''; if (!/^https:\/\/[^\s]+\/(?:portal\.html)?#t=[A-Za-z0-9_-]{43}$/.test(u)) return ''; try { return W._gcCustLink ? W._gcCustLink(u) : u; } catch (e) { return u; } }
+function webLead(id){ var G = W._gcDesignLead, l = G && arr(W._crm && W._crm.leads).filter(function(x){ return x && s(x.id) === s(id); })[0]; try { return !!(l && G.of(l) && !(G.hidden && G.hidden(l))); } catch (e) { return false; } }
 var NO = 'Only office staff, estimators, PMs and admins can save a page with a job.';
 var CCF = '/.netlify/functions/companycam-webhook';   /* the staff-only reader of CompanyCam pictures, as GrayCo Photos uses it */
 function img(b){ return !!b && b.size > 0 && /^image\//.test(b.type || ''); }
@@ -351592,21 +351595,30 @@ function readPhotos(id){   /* GrayCo Photos and the CompanyCam list are read whe
 var pages = {
   ids: function(pid){ var h = home(pid); return h ? h.ids : [s(pid)]; },   /* a job and the lead it was */
   state: function(pid, planId){ var h = home(pid); if (!h) return Promise.resolve({ save: false, why: 'That job is not on this screen yet. Try again in a moment.' }); if (!role()) return Promise.resolve({ save: false, why: NO });
-    return pagesOf(h, planId).then(function(l){ var on1 = l.some(on), d = l[0], ok = !on1 || mayPortal(h); return { place: h.place, pid: h.pid, name: h.name, save: ok, why: ok ? '' : 'This page is on the customer’s portal, so the job’s PM, the office or an admin changes it.', portal: mayPortal(h), doc: d ? { id: d.id, on: on1, at: s(d.design3d.at) } : null }; }); },
+    return pagesOf(h, planId).then(function(l){ var on1 = l.some(on), d = l[0], ok = !on1 || mayPortal(h); return { place: h.place, pid: h.pid, name: h.name, save: ok, why: ok ? '' : 'This page is on the customer’s portal, so the job’s PM, the office or an admin changes it.', portal: mayPortal(h), doc: d ? { id: d.id, on: on1, at: s(d.design3d.at) } : null }; }).then(function(o){ var w = h.place === 'lead' && webLead(h.pid), ch = h.p && h.p.design3dPlan && h.p.design3dPlan.choose; o.link = !!linkFor(h.p); o.web = !!w && role() !== 'apm'; o.choose = !!(ch && ch.on && s(ch.planId) === s(planId)); o.can = { pdf: true, choose: true, link: true, web: true };   /* patch PBSIMPLE: what the one Send step asks */
+        return pagesOf(h, s(planId) + ':pdf').then(function(l){ o.pdf = l.some(on); return o; }); }); },
   save: function(o){ var h = home(o && o.pid), A = P(), C; if (!h || !role()) return Promise.resolve({ ok: false, error: h ? NO : 'the job was not found' }); if (typeof W._gcStoreFile !== 'function') return Promise.resolve({ ok: false, error: 'file storage is not ready, try again in a moment' });
     return core().then(function(c){ C = c; return pagesOf(h, o.planId); }).then(function(old){
-      var was = old.some(on), t = s(o.title).slice(0, 80) || '3D design', nm = t.replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim() + '.html', b = new Blob([s(o.html)], { type: 'text/html' }), big = C.tooBig(b.size), f;
-      if (was && !mayPortal(h)) return { ok: false, error: 'this page is on the customer’s portal, so the job’s PM, the office or an admin changes it' }; if (big) return { ok: false, error: big }; if (!/^<!doctype html>/i.test(s(o.html))) return { ok: false, error: 'the page came out empty' };
-      try { f = new File([b], nm, { type: 'text/html' }); } catch (e) { b.name = nm; f = b; }
+      var was = old.some(on), t = s(o.title).slice(0, 80) || '3D design', ty = s(o.file && o.type) || 'text/html', html = ty === 'text/html' && !o.file, nm = t.replace(/[^A-Za-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim() + (ty === 'application/pdf' ? '.pdf' : '.html'), b = new Blob([o.file || s(o.html)], { type: ty }), big = C.tooBig(b.size), f;
+      if (was && !mayPortal(h)) return { ok: false, error: 'this page is on the customer’s portal, so the job’s PM, the office or an admin changes it' }; if (big) return { ok: false, error: big }; if (!/^(text\/html|application\/pdf)$/.test(ty) || !b.size) return { ok: false, error: 'that kind of file cannot go on the portal' }; if (html && !/^<!doctype html>/i.test(s(o.html))) return { ok: false, error: 'the page came out empty' };
+      try { f = new File([b], nm, { type: ty }); } catch (e) { b.name = nm; f = b; }
       return W._gcStoreFile(f, { kind: 'doc', pid: h.pid, name: nm }).then(function(m){
         if (!m || !m.ref) throw new Error('the file was not stored'); var t0 = now(), id = 'd3_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        return A.addJobDoc({ id: id, pid: h.pid, name: nm, cat: '3D design', type: 'text/html', size: b.size, ref: m.ref, hash: m.hash || '', uploaded: t0.slice(0, 10), uploadedAt: t0, by: A.me(), design3d: { on: was, at: t0, by: A.me(), title: t, planId: s(o.planId) }, portalShare: false, hideFromSubs: true, source: '3d-design-planbuilder', savedAt: t0, updatedAt: t0 })
+        return A.addJobDoc({ id: id, pid: h.pid, name: nm, cat: '3D design', type: ty, size: b.size, ref: m.ref, hash: m.hash || '', uploaded: t0.slice(0, 10), uploadedAt: t0, by: A.me(), design3d: { on: was, at: t0, by: A.me(), title: t, planId: s(o.planId) }, portalShare: false, hideFromSubs: true, source: '3d-design-planbuilder', savedAt: t0, updatedAt: t0 })
           .then(function(){ return old.reduce(function(pr, d){ return pr.then(function(){ return A.saveDoc(d.id, function(q){ q.design3d = Object.assign({}, q.design3d, { on: false }); q.archived = true; q.archivedAt = t0; q.archivedBy = A.me(); q.replacedBy = id; q.portalShare = false; q.portalLive = false; }); }); }, Promise.resolve()); })
           .then(function(){ return { ok: true, id: id, on: was, place: h.place, archived: old.length }; });
       });
     }).catch(function(e){ return { ok: false, error: s(e && e.message || e) }; }); },
   put: function(pid, planId, v){ var h = home(pid); if (!mayPortal(h)) return Promise.resolve({ ok: false, error: 'only the job’s PM, the office or an admin changes what the customer sees' });
     return pagesOf(h, planId).then(function(l){ if (!l[0]) return { ok: false, error: 'save the page first' }; return mark(h.pid, l[0], v).then(function(){ return { ok: true, on: v }; }); }).catch(function(e){ return { ok: false, error: s(e && e.message || e) }; }); },
+  /* patch PBSIMPLE: the rest of the Send step. The customer's own portal link (never made here: a portal and its welcome text have their own rules) */
+  link: function(pid){ var h = home(pid); return mayPortal(h) ? linkFor(h.p) : ''; },
+  /* the 3D choices they can pick (design3dPlan.choose, the same switch as in the 3D design sheet) */
+  choose: function(pid, planId, v){ var h = home(pid), A = P(); if (!mayPortal(h)) return Promise.resolve({ ok: false, error: 'only the job’s PM, the office or an admin changes what the customer sees' }); var was = h.p.design3dPlan && h.p.design3dPlan.choose; if (!v && !(was && was.on)) return Promise.resolve({ ok: true, on: false });
+    return A.saveProject(h.pid, function(q){ var d = Object.assign({}, q.design3dPlan), c = Object.assign({ allow: [] }, d.choose, { planId: s(planId), at: now(), by: A.me(), on: !!v }); if (v && d.mode === 'off') { d.mode = 'on'; d.id = s(planId); d.at = now(); d.by = A.me(); } d.choose = c; q.design3dPlan = d; }).then(function(){ return { ok: true, on: !!v }; }, function(e){ return { ok: false, error: s(e && e.message || e) }; }); },
+  /* someone from the website design tool has no portal until an appointment is booked: finished pictures go to their own design page (design-lead.js) */
+  web: function(o){ var h = home(o && o.pid); if (!h || h.place !== 'lead' || !webLead(h.pid) || !role() || role() === 'apm') return Promise.resolve({ ok: false, error: 'this person has no design page' }); var F = typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch;
+    return Promise.resolve(F.call(W, '/.netlify/functions/design-lead?share=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lead: h.pid, pictures: arr(o.pictures).slice(0, 4), title: s(o.title).slice(0, 80), id: s(o.id).slice(0, 40) }) })).then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) {} return r.ok && j.ok !== false ? { ok: true } : { ok: false, error: s(j.error) || 'the CRM server answered ' + r.status }; }); }, function(){ return { ok: false, error: 'no internet' }; }); },
   /* the job's own pictures: GrayCo Photos (with CompanyCam) and pictures among its documents */
   photos: function(pid){ var h = home(pid), out = [], seen = {}; if (!h || !role()) return Promise.resolve([]); function add(x){ var k = x.ref || x.url; if (k && !seen[k]) { seen[k] = 1; out.push(x); } }
     return readPhotos(h.pid).then(function(l0){ try { l0.forEach(function(r){ if (r && r.deleted !== true && r.archived !== true && !/\.(mp4|mov|webm)$/i.test(s(r.ref))) add({ name: s(r.note || r.tag) || 'Job photo', ref: s(r.gRef || r.ref), thumb: s(r.gThumb || r.thumbRef || r.gRef || r.ref), url: s(r.fullUrl), turl: s(r.thumbUrl) }); }); } catch (e) {}
@@ -351623,3 +351635,32 @@ W._gcDesign3D = { open: open, isOne: isOne, on: on, tick: tick, pages: pages };
 })(window);
 </script>
 <script src="oneplan.js"></script>   <!-- patch ONEPLAN: plans added once show on the bid job, the lead and the project -->
+<script id="gc-patch-pbsimple">
+/* ============================================================================
+   GrayCo — PLANBUILDER'S FRAME, the CRM's side (patch PBSIMPLE, owner 12/24: "too many buttons … put them in more … easy navigation").
+   · Back in PlanBuilder, with nothing left to go back to in it, goes where the plan belongs: its job, its lead, or the home screen.
+   · The line over PlanBuilder shows its name and one "More" (the 3D model from the plan set, electrical and finishes to the estimate, own window).
+     It opens at a tap and shuts at the next one. The buttons in it are the same ones, with the same rules about who sees them.
+   Nothing here sends anything, reads the cloud or runs by itself.   tools/pbsimple_crm.js = index.html #gc-patch-pbsimple, word for word.
+   ========================================================================== */
+(function(W, D){
+'use strict';
+if (W.__GC_PATCH_PBSIMPLE__) return; W.__GC_PATCH_PBSIMPLE__ = 1;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+var PB = W._gcPBEST = W._gcPBEST || {};
+PB.leave = function(pid){
+  pid = s(pid); var C = W._crm || {};
+  try {
+    if (pid && arr(C.projects).some(function(p){ return p && s(p.id) === pid && p.deleted !== true; }) && typeof W._gcGoToTaskJob === 'function') { W._gcGoToTaskJob(pid, ''); return true; }
+    if (pid && arr(C.leads).some(function(l){ return l && s(l.id) === pid && l.deleted !== true; }) && typeof W._gcOpenLead === 'function') { W._gcOpenLead(pid); return true; }
+    if (typeof W._setView === 'function') { W._setView('dashboard'); return true; }
+  } catch (e) { try { console.warn('[GC PBSIMPLE]', e && e.message || e); } catch (x) {} }
+  return false;
+};
+D.addEventListener('click', function(ev){
+  var t = ev.target; if (!t || !t.closest) return; var open = D.querySelector('details.mws-pbmore[open]'); if (!open) return;
+  if (t.closest('details.mws-pbmore') === open && t.closest('summary')) return; setTimeout(function(){ open.removeAttribute('open'); }, 0);
+});
+})(window, document);
+</script>

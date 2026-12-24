@@ -21,6 +21,7 @@ import * as SU from './pbsetup.js';
 import * as PH from './pbphoto.js';
 import { detectWallsInImage, planFromImage, applyImport } from './planimport.js';
 import { bridge } from './ebsync.js';
+import { icon } from './pbframe.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -105,16 +106,12 @@ export function installEasy(app) {
     const cur = hasPlan() ? P() : null, sample = cur && !store.listProjects().some(x => x.id === cur.id);
     body.innerHTML = `
       ${cur ? `<div class="pbe-sec"><button type="button" class="pbe-c pri" data-go="keep"><span class="i">↩</span><span><b>${sample ? 'Look at the sample plan' : 'Keep working on'} “${esc(cur.name)}”</b><small>${esc(summary(cur))}</small></span></button></div>` : ''}
-      <div class="pbe-sec"><div class="pbe-big">
-        <button type="button" class="pbe-c" data-go="upload"><span class="i">📄</span><span><b>Upload plans</b><small>PDF plan set, CAD (DXF) or IFC</small></span></button>
-        <button type="button" class="pbe-c" data-go="photo"><span class="i">📷</span><span><b>Photo of a plan</b><small>A phone picture of a printed plan</small></span></button>
-        <button type="button" class="pbe-c" data-go="job"><span class="i">🏗</span><span><b>Start from a job</b><small>Pick a CRM job or lead</small></span></button>
-        <button type="button" class="pbe-c" data-go="draw"><span class="i">✏️</span><span><b>Draw by hand</b><small>A blank plan — walls, rooms, doors</small></span></button>
-        <button type="button" class="pbe-c" data-go="recent"><span class="i">🕘</span><span><b>Open recent</b><small>Plans in this browser</small></span></button>
-        <button type="button" class="pbe-c" data-go="pop3d" ${cur ? '' : 'disabled'}><span class="i">🧊</span><span><b>Pop out 3D</b><small>${cur ? 'See this plan in 3D and walk it' : 'Open or draw a plan first'}</small></span></button>
+      <div class="pbe-sec"><div class="pbe-3">
+        <button type="button" class="pbe-c" data-go="draw">${icon('draw')}<span><b>Draw it</b><small>A blank plan: walls, rooms, doors</small></span></button>
+        <div class="pbe-c" role="group" aria-label="Start from a plan or photo">${icon('plan')}<span><b>Start from a plan or photo</b></span><span class="pbe-two"><button type="button" class="pbe-chip" data-go="upload">PDF or CAD</button><button type="button" class="pbe-chip" data-go="photo">Photo</button></span></div>
+        <button type="button" class="pbe-c" data-go="design">${icon('design')}<span><b>Design</b><small>Kitchen, bath, attic, outdoor or a whole house, in 3D</small></span></button>
       </div></div>
-      <div class="pbe-sec"><button type="button" class="pbe-c" data-go="design"><span class="i">🏠</span><span><b>Design a room</b><small>Kitchen, bathroom, attic or any room, in 3D, with a page for the customer</small></span></button></div>
-      <div class="pbe-sec" data-more-wrap><button type="button" class="pbe-lnk" data-go="more" aria-expanded="false">⋯ More tools</button><div data-more hidden></div></div>
+      <div class="pbe-sec"><div class="pbe-row3"><button type="button" class="pbe-chip" data-go="job">From a job</button><button type="button" class="pbe-chip" data-go="recent">Open recent</button>${cur ? '<button type="button" class="pbe-chip" data-go="pop3d">See this plan in 3D</button>' : ''}</div></div>
       <div class="pbe-sec" data-recent hidden></div>
       <div class="pbe-sec" data-jobs hidden></div>
       <p class="pbe-note">Everything stays inside GrayCo. Prices come only from the CRM’s Rate Book, products, price log and supplier quotes; labor shows “Sub needed” until it is set. PlanBuilder asks when the plans don’t say.</p>`;
@@ -129,19 +126,11 @@ export function installEasy(app) {
     if (what === 'draw') { close('pbe-start'); const p = fromTemplate('blank', app.catalog); p.name = 'New plan'; if (app.carryTie) app.carryTie(p); app.open(p, true); openSetup({ title: 'A few questions first', then: () => { app.setTool('wall'); app.toast('Draw the walls: click each corner. Type a length + Enter for exact walls.', 7000); } }); return; }
     if (what === 'pop3d') { close('pbe-start'); popOut3D(); return; }
     if (what === 'design') { close('pbe-start'); if (app.rooms && app.rooms.openStart) app.rooms.openStart(); return; }   // patch ROOMDESIGN: kitchen, bath, attic, any room
-    if (what === 'more') {
-      const m = body.querySelector('[data-more]'); m.hidden = !m.hidden; btn.setAttribute('aria-expanded', String(!m.hidden));
-      if (!m.hidden && !m.innerHTML) {
-        const tools = [['templates', '📁 Templates & all projects'], ['file', '📂 Open a job from computer'], ['setup', '❓ Setup questions'], ['remodel', '🔨 Remodel mode (mark changes)'], ['eb', '📋 Estimate Builder'], ['trades', '📤 Send to Estimate Builder — all trades'], ['catalog', '📦 Catalog & prices'], ['standards', '📐 Build standards'], ['studio', '🏢 Studio (systems & budget)']];
-        m.innerHTML = `<div class="pbe-chips">${tools.map(([k, l]) => `<button type="button" class="pbe-chip" data-tool="${k}">${l}</button>`).join('')}</div>`;
-        m.onclick = e => { const t = e.target.closest('[data-tool]'); if (!t) return; close('pbe-start'); moreTool(t.dataset.tool); };
-      }
-      return;
-    }
+    if (what === 'all') { close('pbe-start'); app.showProjects(); return; }
     if (what === 'recent') {
       const box = body.querySelector('[data-recent]'); box.hidden = false;
       const list = store.listProjects().slice(0, 8);
-      box.innerHTML = `<div class="pbe-h">Open recent</div>` + (list.length ? `<div class="pbe-recent">${list.map(x => `<button type="button" data-open="${esc(x.id)}">${esc(x.name)}<small>${esc([x.client, x.address].filter(Boolean).join(' · ') || 'Updated ' + new Date(x.updated).toLocaleDateString())}</small></button>`).join('')}</div>` : '<p class="pbe-note">No plans in this browser yet.</p>') + '<button type="button" class="pbe-lnk" data-go="more">More: templates, a job file from your computer…</button>';
+      box.innerHTML = `<div class="pbe-h">Open recent</div>` + (list.length ? `<div class="pbe-recent">${list.map(x => `<button type="button" data-open="${esc(x.id)}">${esc(x.name)}<small>${esc([x.client, x.address].filter(Boolean).join(' · ') || 'Updated ' + new Date(x.updated).toLocaleDateString())}</small></button>`).join('')}</div>` : '<p class="pbe-note">No plans in this browser yet.</p>') + '<button type="button" class="pbe-lnk" data-go="all">All projects and templates</button>';
       box.onclick = e => { const b = e.target.closest('[data-open]'); if (!b) return; const p = store.loadProject(b.dataset.open); if (p) { app.open(p); close('pbe-start'); } };
       box.scrollIntoView({ block: 'nearest' });
       return;
@@ -155,17 +144,6 @@ export function installEasy(app) {
       box.querySelector('[data-jl]').onclick = e => { const b = e.target.closest('[data-job]'); if (!b) return; const j = jobs.find(x => x.id === b.dataset.job); if (j) startFromJob(j); };
       box.scrollIntoView({ block: 'nearest' });
     }
-  }
-  function moreTool(k) {
-    if (k === 'templates') app.showProjects();
-    else if (k === 'file') app.openFromComputer && app.openFromComputer();
-    else if (k === 'setup') openSetup({});
-    else if (k === 'remodel') remodelOn(true);
-    else if (k === 'eb') { const b = document.getElementById('btn-pbm-eb'); if (b) b.click(); else app.toast('The Estimate Builder opens when PlanBuilder runs from the CRM.'); }
-    else if (k === 'trades') { if (app.trades) app.trades.open(); }   // patch PBTRADES
-    else if (k === 'catalog') app.showCatalog();
-    else if (k === 'standards') app.showStandards();
-    else if (k === 'studio') app.setView('studio');
   }
   function startFromJob(j) {
     close('pbe-start');
@@ -234,7 +212,7 @@ export function installEasy(app) {
   const setView0 = app.setView.bind(app);
   app.setView = async function (v) {
     const r = await setView0(v);
-    if (v === 'estimate' && !app.customer && hasPlan() && !(P().setup && (P().setup.done || P().setup.asked)) && !E.noAuto) {
+    if (v === 'estimate' && !app.customer && !app.noMoney && hasPlan() && !(P().setup && (P().setup.done || P().setup.asked)) && !E.noAuto) {
       P().setup = P().setup || { v: 1, answers: {}, changes: [] }; P().setup.asked = new Date().toISOString();
       openSetup({ title: 'Before the estimate: a few questions', then: () => app.renderEstimate && app.renderEstimate() });
     }
@@ -249,7 +227,7 @@ export function installEasy(app) {
     return r;
   };
   function inlineAsk() {
-    const pane = document.getElementById('est-pane'); if (!pane || app.customer || !P()) return;
+    const pane = document.getElementById('est-pane'); if (!pane || app.customer || app.noMoney || !P()) return;
     const old = document.getElementById('pbe-ask'); if (old) old.remove();
     const qs = SU.inlineQuestions(P(), jobOf()), need = SU.needsInfo(P(), jobOf());
     if (!qs.length && !need.length) return;
@@ -275,7 +253,7 @@ export function installEasy(app) {
   // ---------------------------------------------------------------- 6. POP OUT 3D (+ walk, record, send)
   const NEED3D = p => { const a = SU.answersFor(p, jobOf()); const miss = []; p.levels.forEach(L => { if (L.walls.length && !(a['wallHeight_' + L.id] && parseFtIn(String(a['wallHeight_' + L.id].value)) > 3)) miss.push('wallHeight_' + L.id); }); if (!a.roof) miss.push('roof'); else if (!/none|flat/.test(a.roof.value) && !(a.roofPitch && +a.roofPitch.value > 0)) miss.push('roofPitch'); return miss; };
   async function popOut3D() {
-    const p = P(); if (!hasPlan()) { app.toast('Draw or open a plan first — then 🧊 Pop out 3D.'); openStart(); return; }
+    const p = P(); if (!hasPlan()) { app.toast('Draw or open a plan first.'); openStart(); return; }
     const miss = NEED3D(p);
     if (miss.length) { openSetup({ title: '🧊 For the 3D: what the plans don’t say', only: miss.map(k => k.replace(/_.*$/, '_')).concat(miss), saveLabel: '🧊 Pop out 3D', must: true, then: () => { if (NEED3D(P()).length) { app.toast('The 3D needs the wall height and the roof — PlanBuilder won’t guess them.'); return; } build3D(); } }); return; }
     build3D();
@@ -380,9 +358,9 @@ export function installEasy(app) {
     const url = URL.createObjectURL(blob), ext = /mp4/.test(type) ? 'mp4' : 'webm', name = `${(P().name || 'plan').replace(/[^\w -]+/g, '').trim() || 'plan'} walk-through.${ext}`;
     const { body } = sheet('pbe-vid', '🎥 Walk-through ready', `${Math.round(blob.size / 1024)} KB · ${ext.toUpperCase()}`);
     body.innerHTML = `<div class="pbe-sec"><video src="${url}" controls playsinline style="width:100%;border-radius:12px;background:#000"></video>
-      <div class="pbe-acts"><a class="pbe-b" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${url}" download="${esc(name)}" data-dl>⬇ Download</a><button type="button" class="pbe-b go" data-send>📤 Send walk-through</button></div>
+      <div class="pbe-acts"><a class="pbe-b" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${url}" download="${esc(name)}" data-dl>⬇ Download</a><button type="button" class="pbe-b go" data-send>📤 Send to customer</button></div>
       <p class="pbe-note">Only the 3D walk-through — no prices, quantities or takeoff.</p></div>`;
-    body.querySelector('[data-send]').onclick = () => sendSheet(blob, type, name);
+    body.querySelector('[data-send]').onclick = () => { if (!app.sendStep || myRole() === 'apm') return sendSheet(blob, type, name); close('pbe-vid'); app.sendStep.open({ video: { blob, type, name, poster: posterOf } }); };   // patch PBSIMPLE: the one Send step
   }
 
   // 📤 SEND — staff only (by role), a person's tap, through the CRM's own customer-portal post path
@@ -664,7 +642,7 @@ export function installEasy(app) {
     body.innerHTML = `<div class="pbe-sec">${list.length ? `<ol class="pbe-ch">${list.map(c => `<li>${esc(c.text)}${c.note ? ` <span class="lab">· ${esc(c.note)}</span>` : ''} <span class="lab">· labor: ${esc(c.labor)} · price: from the Rate Book only</span></li>`).join('')}</ol>` : '<p class="pbe-note">No changes marked yet. Tap a wall, room or door on the plan.</p>'}</div>
       ${need.length ? `<div class="pbe-sec"><div class="pbe-need"><b>Needs info (${need.length})</b><ul>${need.map(n => `<li>${esc(n.label)}</li>`).join('')}</ul></div><button type="button" class="pbe-lnk" data-rq>❓ Answer the remodel questions</button></div>` : ''}`;
     const rq = body.querySelector('[data-rq]'); if (rq) rq.onclick = () => { close('pbe-changes'); remodelAct('qs'); };
-    if (app.trades && !app.customer) {   // patch PBTRADES: the remodel → a draft per trade (demolition included)
+    if (app.trades && !app.customer && !app.noMoney) {   // patch PBTRADES: the remodel → a draft per trade (demolition included)
       const sec = document.createElement('div'); sec.className = 'pbe-sec price-only';
       sec.innerHTML = '<button type="button" class="pbe-b go" style="width:100%" data-trades>📤 Send to Estimate Builder — all trades</button>';
       sec.querySelector('[data-trades]').onclick = () => { close('pbe-changes'); app.trades.open(); };

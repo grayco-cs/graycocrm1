@@ -125,14 +125,13 @@ try {
   // ---------------------------------------------------------------- 1. start page (desktop + 390 px)
   { const { ctx, p, errs } = await open('/planbuilder/', { width: 1440, height: 900 });
     await ready(p); await p.waitForSelector('#pbe-start', { timeout: 20000 });
-    const ch = await p.$$eval('#pbe-start .pbe-big [data-go]', l => l.map(b => b.dataset.go + ':' + b.querySelector('b').textContent));
-    ok(ch.length === 6 && ['upload', 'photo', 'job', 'draw', 'recent', 'pop3d'].every(k => ch.some(c => c.startsWith(k + ':'))), 'start page: six big plain choices', ch);
-    ok(await p.$eval('#pbe-start [data-more]', e => e.hidden), 'advanced tools are tucked behind one "More tools"');
-    await p.click('#pbe-start [data-go="more"]'); ok((await p.$$('#pbe-start [data-more] [data-tool]')).length >= 6 && !(await p.$eval('#pbe-start [data-more]', e => e.hidden)), '"More tools" opens the rest (templates, estimate builder, catalog …)');
-    await p.click('#pbe-start [data-go="more"]');
+    const ch = await p.$$eval('#pbe-start .pbe-3 [data-go], #pbe-start .pbe-row3 [data-go]', l => l.map(b => b.dataset.go + ':' + b.textContent.trim()));   /* patch PBSIMPLE: three large choices, a quiet row under them; the tools are in More */
+    ok(ch.length === 6 && ['draw', 'upload', 'photo', 'design', 'job', 'recent'].every(k => ch.some(c => c.startsWith(k + ':'))) && await p.locator('#pbe-start .pbe-3 > *').count() === 3, 'start page: three large plain choices, and the job and recent plans under them', ch);
+    ok(await p.locator('#pbe-start [data-tool]').count() === 0, 'advanced tools are not on the start page');
+    ok(await p.evaluate(() => ['#btn-projects', '#btn-pbm-eb', '#btn-catalog', '#btn-rend', '#btn-pbt', '#pbf-standards'].every(q => !!document.querySelector('#pbf-panel ' + q))), '…they are all in More (templates, estimate builder, catalog …)');
     await shot(p, 'start_desktop');
     await p.click('#pbe-start [data-go="recent"]'); ok(!(await p.$eval('#pbe-start [data-recent]', e => e.hidden)), 'Open recent lists the plans in this browser');
-    ok(!!(await p.$('#btn-pbe-start')), 'a 🏠 Start button brings the start page back');
+    ok(!!(await p.$('#pbf-panel #btn-pbe-start')), '“Start page” in More brings it back');
     // Draw by hand → the setup questions first
     await p.click('#pbe-start [data-go="draw"]'); await p.waitForSelector('#pbe-setup', { timeout: 5000 });
     ok(!(await p.$('#pbe-start')) && !!(await p.$('#pbe-setup')), 'Draw by hand → a blank plan and the setup questions first');
@@ -144,7 +143,7 @@ try {
   { const { ctx, p, errs } = await open('/planbuilder/', { width: 390, height: 844 });
     await ready(p); await p.waitForSelector('#pbe-start', { timeout: 20000 });
     ok(await fits(p, '#pbe-start .pbe-c'), 'start page fits a 390 px phone (no sideways scroll, every choice on screen width)');
-    const big = await p.$$eval('#pbe-start .pbe-big .pbe-c', l => l.map(b => b.getBoundingClientRect().height));
+    const big = await p.$$eval('#pbe-start .pbe-3 > .pbe-c', l => l.map(b => b.getBoundingClientRect().height));
     ok(big.every(hh => hh >= 48), 'the choices are big enough to tap (≥ 48 px)', big);
     await shot(p, 'start_phone');
     await p.click('#pbe-start [data-go="draw"]'); await p.waitForSelector('#pbe-setup');

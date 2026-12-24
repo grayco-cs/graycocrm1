@@ -74,7 +74,7 @@ export function installTrades(app) {
     const r = resolveLink(l, app.crm, p.unit); if (!r || !r.ok || !r.src || !/^(Rate Book|Products)$/.test(r.src.from) || r.src.kind !== 'material' || !(r.value > 0)) return null;
     return { cost: r.value, name: r.src.name, from: r.src.from + ' (linked)' };
   };
-  const staff = () => !app.customer;
+  const staff = () => !app.customer && !app.noMoney;
 
   // ---------------------------------------------------------------- 1. all trades → the Estimate Builder
   T.compute = () => {
@@ -92,7 +92,7 @@ export function installTrades(app) {
   }
   T.open = async () => {
     if (!staff()) { app.toast('Prices and the takeoff are for staff.'); return null; }
-    const p = P(); if (!p || !p.levels.some(L => L.walls.length || L.rooms.length)) { app.toast('Draw or open a plan first (🏠 Start → Draw by hand, Photo of a plan, or Upload plans).', 6000); return null; }
+    const p = P(); if (!p || !p.levels.some(L => L.walls.length || L.rooms.length)) { app.toast('Draw or open a plan first.', 6000); return null; }
     const body = sheet(); body.innerHTML = '<div class="pbe-st">Measuring every trade…</div>';
     if (!app.crm && app.crmSync) { try { await app.crmSync(true); } catch (e) { /* prices stay "price needed" */ } }
     paint(body);

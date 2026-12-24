@@ -151,7 +151,7 @@ try {
   ok(await A.ev(() => !document.querySelector('script[src*="pascal3d/assets"]') && !window.THREE && !window.__p3d), 'nothing of the 3D editor is loaded on the CRM page');
   /* the CRM's own once-a-day pop-ups (daily digest, welcome) can sit over the page at this hour: out of the way first */
   await A.ev(() => { document.querySelectorAll('#_dailyDig,#_gcHelpWelcome').forEach(o => o.remove()); });
-  await H.mclick(A.page(), '.mws-pbh [data-p3d-open]');
+  await H.mclick(A.page(), '.mws-pbmore > summary'); /* patch PBSIMPLE */ await H.mclick(A.page(), '.mws-pbh [data-p3d-open]');
   const sheet = await H.waitFor(A, () => { const s = document.getElementById('gc-p3d-sheet'); const f = s && s.querySelector('iframe'); return f ? { src: f.getAttribute('src'), full: s.getBoundingClientRect().width >= innerWidth - 1 && s.getBoundingClientRect().height >= innerHeight - 1 } : null; }, null, 10000);
   ok(sheet && /^\/pascal3d\/\?id=P1&name=Demo%20Kitchen%20Remodel$/.test(sheet.src) && sheet.full, 'clicking it opens /pascal3d/?id=P1 in a full-screen sheet', sheet);
   for (let i = 0; i < 120 && !p3d; i++) { await sleep(500); p3d = A.page().frames().find(f => /\/pascal3d\//.test(f.url())); }
