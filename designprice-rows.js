@@ -34,6 +34,7 @@ f.panel||Wall panels and wallpaper|sq ft|Beadboard|Shiplap or board and batten|W
 f.ceil||Feature ceiling|sq ft|Beadboard or painted planks|Tongue and groove wood|Wood beams or a coffered ceiling|A plain smooth ceiling is not a line.
 f.base||Baseboard and door trim|lin ft|Simple painted, 3 inches|Tall painted, 5 inches or more|Stained wood or detailed craftsman trim|
 f.window||Window, up to 3 by 6 feet|each|White vinyl|Black or bronze vinyl, or a crank-out window|Wood inside, a bay, or an escape window for a bedroom|
+f.shade||Window shades and drapes|each|Roller shades or wood blinds|Linen, velvet or blackout drapes|Shutters|One window.
 f.door||Inside doors|each|Hollow painted panel door|Solid door|Real wood, French or barn door|`,
 bath: `
 b.top|*|Vanity top|sq ft|White quartz, basic granite or a molded top|Veined quartz, most granite, concrete or terrazzo|Marble, quartzite, soapstone or travertine|
@@ -112,9 +113,13 @@ g.game||Games|each|Darts, cornhole or hoop|Foosball, poker table or arcade|Pool 
 g.wall||Finish walls and ceiling|sq ft|Drywall, taped and painted|Insulated drywall, painted|Insulated, with wood or metal panels|`,
 attic: `
 a.room|*|Finish an attic room|sq ft|Insulation, drywall and paint|Plus knee-wall storage and better trim|Plus wood ceiling and built-ins|Per square foot of floor. Flooring, lights and doors are their own rows.
-a.stair|*|Stairs to the attic|each|Pull-down ladder|Closed staircase, carpeted|Open staircase, wood treads and iron rail|
+a.stair|*|Stairs to the attic|each|Pull-down ladder|Closed staircase, carpeted or painted|Open staircase, wood treads|The railing is its own row.
 a.bath|*|Water and drain lines for a new attic bath|each|Right above a bath or kitchen|Short run across the floor|Long run, or with a pump|Fixtures and tile are in Bath.
 a.joist||Strengthen the attic floor|sq ft|Subfloor over good joists|Double up the joists|New floor joists or a beam|
+a.eave|*|Built-in storage under the eaves|lin ft|Small doors or open cubbies|Bookshelves or drawers|Window seat, or a whole wall of drawers and doors|Per foot along the low wall.
+a.kit|*|Small kitchen, about 5 feet|each|Sink, small refrigerator and a shelf|Plus a two-burner cooktop and a microwave drawer|Stone splash, hidden refrigerator and wine cooler|Cabinets, top and appliances together.
+a.rail||Stair and loft railing|lin ft|Painted or stained wood|Iron between wood or metal rails|Cables, glass or oak slats|Inside the house.
+a.beam||Wood beams on the ceiling|lin ft|One boxed beam along the ridge|Beams across the room|Timber trusses with king posts|
 a.light||Attic window|each|New end-wall window|Roof skylight|Dormer with a window|
 a.hvac||Heat and air|each|Extend the ducts|One-zone mini split|Two or more zones, or a new unit|Also for garages and porches made into rooms.
 a.store||Closets and storage|each|Knee-wall door|Closet with shelves|Built-in drawers and shelves|`,

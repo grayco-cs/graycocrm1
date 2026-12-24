@@ -5,7 +5,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), req 
 let bad = 0; const say = (t, l) => { if (l.length) { bad += l.length; console.log(t + ' (' + l.length + '): ' + l.slice(0, 60).join('  ')); } };
 for (const d of process.argv.slice(2).length ? process.argv.slice(2) : [root + '/planbuilder']) {
   const { DEFAULT_CATALOG: K } = await import(pathToFileURL(path.resolve(d, 'js/catalog.js')).href), none = [], wrong = [];
-  for (const p of K) { const m = C.productRow(p.id); if (!m) none.push(p.id + ' [' + p.name + ']'); else if (!/^(in|no|look|cab|tile|van|string)$/.test(m.row) && !R.get(m.row)) wrong.push(p.id + ' → ' + m.row); }
+  for (const p of K) { const m = C.productRow(p.id); if (!m) none.push(p.id + ' [' + p.name + ']'); else if (!/^(in|no|look|ask|cab|tile|van|string)$/.test(m.row) && !R.get(m.row)) wrong.push(p.id + ' → ' + m.row); }
   console.log(path.resolve(d) + ': ' + K.length + ' items'); say('  no row', none); say('  row does not exist', wrong);
 }
 /* the Design Studio: every choice that changes a price must change the list, and every line must have a row */

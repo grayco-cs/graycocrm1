@@ -98,9 +98,9 @@ One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` make
 ## The rows
 
 <!-- ROWS -->
-**228 rows** (118 big-ticket, marked ★ and listed first), three levels each.
+**233 rows** (120 big-ticket, marked ★ and listed first), three levels each.
 
-Cabinets are priced one by one: **119 cabinet products** (every kind and width its own), and a design adds up the ones it has. The other 109 rows are surfaces, assemblies and counted fixtures.
+Cabinets are priced one by one: **119 cabinet products** (every kind and width its own), and a design adds up the ones it has. The other 114 rows are surfaces, assemblies and counted fixtures.
 
 ### Kitchen (17 rows and 110 cabinets)
 
@@ -157,7 +157,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Washer and dryer | set | Side by side, white | Front loading on drawers, or stacked | Large, steel or black finish |  | `k.wash` |
 |  | Under-counter cooler | each | 15-inch wine or drink fridge | 24-inch wine or drink fridge | Tall wine column, or panel-front drawers |  | `k.wine` |
 
-### Floors, walls and ceilings (10 rows)
+### Floors, walls and ceilings (11 rows)
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
@@ -170,6 +170,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Feature ceiling | sq ft | Beadboard or painted planks | Tongue and groove wood | Wood beams or a coffered ceiling | A plain smooth ceiling is not a line. | `f.ceil` |
 |  | Baseboard and door trim | lin ft | Simple painted, 3 inches | Tall painted, 5 inches or more | Stained wood or detailed craftsman trim |  | `f.base` |
 |  | Window, up to 3 by 6 feet | each | White vinyl | Black or bronze vinyl, or a crank-out window | Wood inside, a bay, or an escape window for a bedroom |  | `f.window` |
+|  | Window shades and drapes | each | Roller shades or wood blinds | Linen, velvet or blackout drapes | Shutters | One window. | `f.shade` |
 |  | Inside doors | each | Hollow painted panel door | Solid door | Real wood, French or barn door |  | `f.door` |
 
 ### Bath (14 rows and 9 cabinets)
@@ -270,14 +271,18 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Games | each | Darts, cornhole or hoop | Foosball, poker table or arcade | Pool table or shuffleboard | Only when we are buying it for them. | `g.game` |
 |  | Finish walls and ceiling | sq ft | Drywall, taped and painted | Insulated drywall, painted | Insulated, with wood or metal panels |  | `g.wall` |
 
-### Attic (7 rows)
+### Attic (11 rows)
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
 | ★ | Finish an attic room | sq ft | Insulation, drywall and paint | Plus knee-wall storage and better trim | Plus wood ceiling and built-ins | Per square foot of floor. Flooring, lights and doors are their own rows. | `a.room` |
-| ★ | Stairs to the attic | each | Pull-down ladder | Closed staircase, carpeted | Open staircase, wood treads and iron rail |  | `a.stair` |
+| ★ | Stairs to the attic | each | Pull-down ladder | Closed staircase, carpeted or painted | Open staircase, wood treads | The railing is its own row. | `a.stair` |
 | ★ | Water and drain lines for a new attic bath | each | Right above a bath or kitchen | Short run across the floor | Long run, or with a pump | Fixtures and tile are in Bath. | `a.bath` |
 |  | Strengthen the attic floor | sq ft | Subfloor over good joists | Double up the joists | New floor joists or a beam |  | `a.joist` |
+| ★ | Built-in storage under the eaves | lin ft | Small doors or open cubbies | Bookshelves or drawers | Window seat, or a whole wall of drawers and doors | Per foot along the low wall. | `a.eave` |
+| ★ | Small kitchen, about 5 feet | each | Sink, small refrigerator and a shelf | Plus a two-burner cooktop and a microwave drawer | Stone splash, hidden refrigerator and wine cooler | Cabinets, top and appliances together. | `a.kit` |
+|  | Stair and loft railing | lin ft | Painted or stained wood | Iron between wood or metal rails | Cables, glass or oak slats | Inside the house. | `a.rail` |
+|  | Wood beams on the ceiling | lin ft | One boxed beam along the ridge | Beams across the room | Timber trusses with king posts |  | `a.beam` |
 |  | Attic window | each | New end-wall window | Roof skylight | Dormer with a window |  | `a.light` |
 |  | Heat and air | each | Extend the ducts | One-zone mini split | Two or more zones, or a new unit | Also for garages and porches made into rooms. | `a.hvac` |
 |  | Closets and storage | each | Knee-wall door | Closet with shelves | Built-in drawers and shelves |  | `a.store` |
