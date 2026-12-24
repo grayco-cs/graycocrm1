@@ -118,7 +118,7 @@ function keepManual(stored, incoming){
       if (cur && cur.method === 'manual' && cur.manual && m.manual && s(cur.manual.at) > s(m.manual.at)) return;   /* a newer edit wins */
       /* patch TICKKEEP: a ticked number is a person's number: it stays, also when the plans are read again or an addendum says something else.
          What the new plans say stands next to it (newer) until a person taps Keep mine or Use new. */
-      m = Object.assign({}, m); if (cur && cur.method === 'manual') { if (cur.newer) m.newer = cur.newer; if (cur.gone) m.gone = 1; }
+      m = Object.assign({}, m); if (cur && cur.method === 'manual') { if (cur.newer) m.newer = cur.newer; else if (tr.matOnly) delete m.newer; if (cur.gone) m.gone = 1; else if (tr.matOnly || cur.newer) delete m.gone; }   /* the page of today has compared with the newest plans already: what it took off is off */
       else if (cur && cur.qty != null) { if (+cur.qty === +m.qty || (m.auto && m.auto.qty != null && +cur.qty === +m.auto.qty)) delete m.newer; else m.newer = { qty: +cur.qty, ref: s(cur.ref) }; }   /* patch MATONLY: also when the computer had no number before */
       if (cur && cur.method !== 'manual') delete m.gone; else if (i < 0 && m.auto && s(m.auto.method) && !m.goneOk && arr(incoming && incoming.trades && incoming.trades[k] && incoming.trades[k].items).length) m.gone = 1;   /* the new plans do not have this line any more: said next to it until a person taps Keep mine */
       if (i > -1) tr.items[i] = m; else tr.items.push(m);
