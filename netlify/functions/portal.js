@@ -134,7 +134,7 @@ const STAGES = ['Lead', 'Contacted', 'Appointment booked', 'Estimate sent', 'Con
 const REVIEW_URL = 'https://share.google/quDuhdlL0ckxPLLY3';
 const FACEBOOK_URL = 'https://www.facebook.com/p/GrayCo-Construction-Services-LLC-100092932745320/';
 const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimates', 'projectDocs', 'users',
-                 'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_tombstones' /* patch DELCASCADE */, 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
+                 'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_tombstones' /* patch DELCASCADE */, 'gc_tombstones_cleared' /* patch INVRULE: brought back */, 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
                  'gc_app_news',   /* patch APPNEWS: news and offers on every customer's portal */
                  'gc_inv_sent',   /* patch INVRULE: an invoice a person just sent, until that computer's own save is in the list (_lib/invsend.js late) */
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
@@ -232,7 +232,7 @@ async function crmData(force){
   if (!force && kvCache && Date.now() - kvCache.at < KV_TTL) return kvCache.data;
   const data = await kvRead(KV_KEYS);
   try { const sv = await kvRead(['subs', 'vendors']); SUBN = DSC().subNameList(sv); } catch (e) {}   /* patch SCOPERULE: only the names are kept */
-  require('./_lib/invsend.js').late(data);   /* patch INVRULE */
+  { const IS0 = require('./_lib/invsend.js'); IS0.dropDeleted(data); IS0.late(data); }   /* patch INVRULE: a deleted invoice is not the customer's; one just sent shows as it was sent */
   kvCache = { at: Date.now(), data: data };
   return data;
 }
@@ -455,6 +455,7 @@ function invAmount(r){ return OS1().inv.amount(r); }   /* patch ONESOURCE */
 function invCustStatus(r, bal, today){
   const st = low(r.status);
   if (bal <= 0 && (invPaid(r) || invAmount(r) > 0)) return 'Paid';
+  if (require('../../sentproof-core.js').unsent(r)) return 'Not due yet';   /* patch SENTPROOF: waiting for approval and nobody sent it: not late, not owed */
   const due = ymd(r.dueDate || r.due);
   if (/overdue|late|past/.test(st) || (due && due < (today || require('./_lib/memday.js').day()))) return 'Overdue';
   if (bal > 0 && bal < invAmount(r) - 0.004) return 'Partly paid';   /* patch PORTALQA: the CRM's "partial" — was shown as Sent with the full amount */
@@ -1271,7 +1272,7 @@ async function buildView(data, p, opts){
      rule as the CRM); two equal payments on one day are two payments */
   payments = OS1().inv.jobReceipts(invoices.filter(function(r){ return !(invAmount(r) < 0); }), jobPays).map(function(x){ return { date: x.date, amount: x.amount, method: methodOf(x.row || x.inv || {}) }; });
   const paid = money(payments.reduce(function(t, x){ return t + x.amount; }, 0));
-  const due = Math.max(0, money(invOut.reduce(function(t, x){ return t + x.balance; }, 0)));   /* patch MONEYFLOW: a credit (below 0) comes off what is due */
+  const due = Math.max(0, money(invOut.reduce(function(t, x){ return t + (x.status === 'Not due yet' ? 0 : x.balance); }, 0)));   /* patch MONEYFLOW: a credit (below 0) comes off what is due */
   const paySched = paySchedView(p, invoices, cos);   /* patch PAYTERMS */
 
   const stage = stageOf(p, { invoices: invoices, openPunch: openPunch, proposals: ests.length + (pgOk ? 1 : 0), leadStage: lead && (lead.stage || lead.status) });
@@ -2164,7 +2165,7 @@ async function queueInvoiceMail(invId, who, opts){
   try { await GL().loadCutoff(); } catch (e) {}
   if (!opts.press && !require('./_lib/invsend.js').rule().press(r) && GL().isOld(invSourceAt(r))) return { status: 200, out: { ok: true, queued: false, beforeGoLive: true, error: 'This invoice is dated before the go-live cutoff — it is never e-mailed automatically (it is in the customer portal).' } };   /* patch GOLIVE2 */
   /* patch INVRULE (owner 12/24): a person's own Send (stamped on the invoice) needs no card; one a person already sent another way gets none either */
-  const IS = require('./_lib/invsend.js'), SR = IS.rule(), pressed = opts.press || await IS.pressOf(r, p, data, { pmOf: pmOf });
+  const IS = require('./_lib/invsend.js'), SR = IS.rule(), pressed = opts.press || await IS.pressOf(r, p, data, { pmOf: pmOf, kvListRead: kvListRead, AQ_KEY: AQ_KEY });
   if (!pressed && SR.byHand(r)) return { status: 200, out: { ok: true, queued: false, byHand: true, error: 'A person already sent this one.' } };
   const qid = 'appr_inv_' + s(r.id);
   const cur = await kvListRead(AQ_KEY);

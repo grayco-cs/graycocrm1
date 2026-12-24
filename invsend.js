@@ -81,10 +81,10 @@ async function go(id, o){
     if (c.offline) return { ok: false, offline: true, error: 'No internet. Nothing was sent. Press Send again when you are back online.' };
     if (c.already) { if (!/sent|paid/.test(low(iv.status))) { stamp(id, null); after(iv); } return { ok: true, already: true, say: c.say || 'Already sent.' }; }
     if (!c.ok && !c.retry) return { ok: false, error: c.error || 'It could not be sent. Try again.' };
-    var u = me(), press = { by: u.name, email: u.email, at: new Date().toISOString() }, was = stamp(id, press), j = null, T = [1200, 4000];
+    var u = me(), press = { by: u.name, email: u.email, at: new Date().toISOString() }, base = s(iv.updatedAt), was = stamp(id, press), j = null, T = [1200, 4000];
     for (var i = 0; i <= T.length; i++) {   /* the invoice goes with the press (this computer's own save can take half a minute); a dropped line: twice more */
       if (i) await wait(T[i - 1]);
-      j = await post({ op: 'invsend', invoiceId: id, inv: invOf(id) });
+      j = await post({ op: 'invsend', invoiceId: id, inv: invOf(id), was: base });   /* base: the invoice's own time before the stamp */
       if (j.ok || !(j.retry || j.offline || j.__status >= 500)) break;
     }
     LOG.push({ id: id, at: press.at, n: i + 1, ok: !!j.ok, why: s(j.error) }); if (LOG.length > 30) LOG.shift();

@@ -68,6 +68,16 @@ async function claim(k, extra){
   const r = await C.kvListUpdate(LOG_KEY, function(list){ got = false; if (list.some(function(x){ return x.k === k; })) return null; got = true; return { list: list.concat([Object.assign({ k: k, at: new Date(Date.now()).toISOString() }, extra || {})]).slice(-4000) }; });
   return !!(r && r.ok && got);
 }
+/* patch SENTPROOF (12/24): an invoice text goes only when a person sent the invoice or approved it (/sentproof-core.js: a status or a sent date alone is no
+   proof), and never while its approval still waits (the portal does not show it then). ✅ Approvals cannot be read → no text now, the next run asks again.
+   → { ok } | { skip, unread } */
+async function sentProof(data, r, cards){
+  let l = null; try { l = cards ? { list: cards } : await core().kvListRead(core().AQ_KEY); } catch (e) { l = null; }
+  if (!l || !Array.isArray(l.list)) return { skip: 'the approvals could not be read', unread: true };
+  if (!require('../../../sentproof-core.js').proof(r, l.list)) return { skip: 'no record that a person sent it' };
+  let h = ''; try { h = await require('./invhold.js').held(data, r); } catch (e) { return { skip: 'the approvals could not be read', unread: true }; }
+  return h ? { skip: 'waits for its approval' } : { ok: true };
+}
 /* the first run's stamp: nothing from before it ever texts (no backlog) */
 async function sinceMs(){
   const C = core(); let at = '';
@@ -144,14 +154,15 @@ async function sweep(opts){
       if (!r.id || seen[r.id]) continue; seen[r.id] = 1;
       if (!C.isCustomerInvoice(r) || !invSent(r) || hist(r)) continue;
       if (require('./invhold.js').workWait(data, r)) { tally({ skipped: 'change-order work not done yet' }); continue; }   /* patch COLOCK2 */
-      try { if (await require('./invhold.js').held(data, r)) { tally({ skipped: 'waits for its approval' }); continue; } } catch (e) { tally({ skipped: 'the approval could not be read' }); continue; }   /* patch INVRULE */
       const p = projOf(r.pid || r.projectId || r.jobId); if (!live(p)) continue;
       const num = C.invNumber(r), amt = C.invAmount(r), due = ymd(r.dueDate || r.due);
       if (on.ctext_invoice && C.invBalance(r) > 0) {
         const sd = sentDay(r);
-        if (sd && !s(r.shownAt) && daysBetween(sd, today) <= 3 && sd >= sinceDay)   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
-          tally(await textOne({ data, p, kind: 'ctext_invoice', key: 'inv|' + s(r.id), sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '🧾 Invoice ' + num,
+        if (sd && !s(r.shownAt) && daysBetween(sd, today) <= 3 && sd >= sinceDay) {   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
+          const pf = await sentProof(data, r);   /* patch SENTPROOF */
+          if (pf.skip) tally({ skipped: pf.skip }); else tally(await textOne({ data, p, kind: 'ctext_invoice', key: 'inv|' + s(r.id), sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '🧾 Invoice ' + num,
             text: fill(WORDS.ctext_invoice, { num: num, amount: usd(amt), due: due ? ', due ' + when(due) : '' }) }));
+        }
       }
       if (on.ctext_due && due) {
         const left = daysBetween(today, due);
@@ -164,6 +175,7 @@ async function sweep(opts){
         if (!(bal > 0) || !invSent(r2)) { tally({ skipped: 'paid / void before the reminder' }); continue; }
         if (require('./invhold.js').workWait(fresh, r2)) { tally({ skipped: 'change-order work not done yet' }); continue; }   /* patch COLOCK2 */
         { const pw = await require('./invhold.js').payWait(r2); if (pw) { tally({ skipped: pw }); continue; } }   /* patch PAYJOIN */
+        { const pf = await sentProof(fresh, r2); if (pf.skip) { tally({ skipped: pf.skip }); continue; } }   /* patch SENTPROOF */
         tally(await textOne({ data, p, kind: 'ctext_due', key: 'due|' + s(r.id) + '|' + left, sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '📅 Due in ' + left + ' day' + (left === 1 ? '' : 's') + ': invoice ' + num,
           text: fill(WORDS.ctext_due, { num: num, balance: usd(bal), when: left === 1 ? 'tomorrow (' + when(due) + ')' : 'in 3 days (' + when(due) + ')' }) }));
       }
@@ -195,4 +207,4 @@ async function sweep(opts){
   return out;
 }
 function CRfirst(data, p){ const c = arr(data.customers).find(function(x){ return s(x.id) && s(x.id) === s(p.customerId); }) || {}; return s(c.firstName) || s(c.name || p.client || p.clientName).split(/\s+/)[0]; }
-module.exports = { KINDS, WORDS, LOG_KEY, preview, sweep, inWindow, invSent, sinceMs, _t: { centralParts, daysBetween } };
+module.exports = { sentProof, KINDS, WORDS, LOG_KEY, preview, sweep, inWindow, invSent, sinceMs, _t: { centralParts, daysBetween } };

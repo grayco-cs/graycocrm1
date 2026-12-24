@@ -76,7 +76,8 @@ function press(r){ var p = r && r.sendPress; return p && typeof p === 'object' &
 /* a person sent it another way (own e-mail, a text with the PDF, handed over): no card and no second message */
 function byHand(r){ return !!r && !press(r) && (r._sentFromField === true || !!s(r.sentHow) || (Array.isArray(r.sendLog) && r.sendLog.length > 0)); }
 /* when it was ready: made, or its change-order work marked done */
-function readyAt(r){ var l = [r && r.createdAt, r && r.created, r && r.savedAt, r && r.date, r && r.coWaitReleasedAt].map(s).filter(Boolean).map(function(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T12:00:00Z') : Date.parse(v); }).filter(isFinite); return l.length ? Math.max.apply(null, l) : NaN; }
+function readyAt(r){ if (!r) return NaN; var made = s(r.createdAt) || s(r.created), l = (made ? [made] : [r.savedAt, r.date]).concat([r.coWaitReleasedAt]);   /* a later save or a new date does not make an old draft new */
+  l = l.map(s).filter(Boolean).map(function(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v + 'T12:00:00Z') : Date.parse(v); }).filter(isFinite); return l.length ? Math.max.apply(null, l) : NaN; }
 /* may it go out by itself? only one the CRM made, ready on or after the date (what waited before stays with a person) */
 function goesAlone(r, now){ return autoOn(now) && crmMade(r) && readyAt(r) >= sendFromMs() && I().amount(r) > 0 && r.needsAmount !== true; }
 

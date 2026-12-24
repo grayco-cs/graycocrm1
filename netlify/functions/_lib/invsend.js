@@ -22,34 +22,88 @@ function roleFor(data, p, em, pmOf){
   if (/\bapm\b|assistant p|superintendent|^super\b/i.test(s(u.role))) return '';
   const pm = pmOf(data, p); return pm && ((pm.email && low(pm.email) === low(em)) || (pm.name && low(pm.name) === low(u.name))) ? 'pm' : '';
 }
-/* the press stamped on the invoice counts only when that person may send this job's invoices, for 3 days (an old stamp → a card) */
+/* The press stamped on the saved invoice ("the page closed right after Send") counts only when that person may send this job's invoices, for 3 days,
+   AND the server itself saw it: his question before the press (send, check), or his OK on the "make this invoice" card. The saved list alone proves
+   nothing: any signed-in computer can write it. Otherwise: a card, as for every other invoice. */
 async function pressOf(r, p, data, D){
   const x = rule().press(r); if (!x || Date.now() - Date.parse(x.at) > 3 * 86400000 || Date.parse(x.at) - Date.now() > 3600e3) return null;
-  return roleFor(data, p, x.email, D.pmOf) ? x : null;
+  if (!roleFor(data, p, x.email, D.pmOf)) return null;
+  const id = s(r.id), l = await D.kvListRead(SENT); if (!l) return null;
+  if (arr(l.list).some(function(e){ return s(e.id) === id && low(e.by) === x.email && Date.now() - ms(e.at) < 3 * 86400000; })) return x;
+  const q = await D.kvListRead(D.AQ_KEY); if (!q) return null;
+  return arr(q.list).some(function(c){ const a = ((c.meta || {}).apply || {}).data; return a && a.invoice && s(a.invoice.id) === id && arr(c.approvals).some(function(y){ return y.auto !== true && low(y.role) !== 'auto' && low(y.email) === x.email; }); }) ? x : null;
 }
-/* The press brings the invoice as it is on his screen: the page's own save reaches the list up to half a minute later, and the customer must get
-   the amount he pressed Send on. It is kept in gc_inv_sent ({ id, at, by, inv }) and laid over the list everywhere the portal reads it, until the
-   saved one is as new. A record in the list that was voided, deleted, archived or paid meanwhile wins. */
-const SENT = 'gc_inv_sent';
+/* gc_inv_sent = what the server saw of a person's Send: { id, at, by, ask } his question, { id, at, by, base, inv } his press with the invoice as it
+   is on his screen (the page's own save reaches the list up to half a minute later, and the customer must get the amount he pressed Send on). That
+   copy is laid over the list where the portal reads it only while
+     · the saved invoice is still the one the press was made on (base = its time then): any newer save, void or payment wins;
+     · nobody deleted it (the delete mark);
+     · the press is less than an hour old. A save that never came: the office is told (unsaved). */
+const SENT = 'gc_inv_sent', LAY_MS = 3600e3;
+const MONEY = ['payments', 'onlinePays', 'paid', 'paidInFull', 'paidAt', 'paidDate', 'paidAmt', 'amtPaid', 'amountPaid', 'partialPaid', 'openBalance'];   /* never from a press */
 function ms(v){ const t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
-function newer(rec, r){ return !r || (ms(rec.updatedAt) > ms(r.updatedAt) && !(r.deleted === true || r.archived || r.paid === true || /void|cancel|delet|denied|paid/.test(low(r.status)))); }
+function over(r, rec){ const o = Object.assign({}, r || {}, rec); MONEY.forEach(function(k){ if (r && r[k] !== undefined) o[k] = r[k]; else delete o[k]; }); return o; }
 function lay(data, rec){
-  let hit = false; ['invs', 'invoices'].forEach(function(k){ if (!Array.isArray(data[k])) return; data[k] = data[k].map(function(r){ if (!r || s(r.id) !== s(rec.id)) return r; hit = true; return newer(rec, r) ? Object.assign({}, r, rec) : r; }); });
-  if (!hit) data.invs = arr(data.invs).concat([rec]); return data;
+  let hit = false; ['invs', 'invoices'].forEach(function(k){ if (!Array.isArray(data[k])) return; data[k] = data[k].map(function(r){ if (!r || s(r.id) !== s(rec.id)) return r; hit = true; return over(r, rec); }); });
+  if (!hit) data.invs = arr(data.invs).concat([over(null, rec)]); return data;
 }
-function late(data){ const on = {}; arr(data.gc_inv_sent).forEach(function(e){ if (!e.inv || !s(e.id) || s(e.inv.id) !== s(e.id)) return;
-  const c = arr(data.invs).concat(arr(data.invoices)).find(function(x){ return s(x.id) === s(e.id); }); if (newer(e.inv, c)) { on[s(e.id)] = 1; lay(data, e.inv); } });
-  data.gc_inv_late = on; return data; }
-/* the record that came with the press → { inv } | { error } — of a job this person may bill, not older than the saved one */
+/* deleted in the CRM: the shared delete mark, unless somebody brought it back later. "Not in the list" is never a delete. */
+function deleted(data, id){
+  const m = data && data.gc_tombstones, c = data && data.gc_tombstones_cleared, o = function(x){ return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; }, t = function(v){ return typeof v === 'number' ? v : ms(v) || 1; };
+  return ['invs:', 'invoices:'].some(function(k){ const d = o(m)[k + s(id)]; if (!d) return false; return !['invs:', 'invoices:'].some(function(q){ const b = o(c)[q + s(id)]; return b && t(b) >= t(d); }); });
+}
+/* a deleted invoice still lying in the cloud's list (an old computer put it back) is not the customer's: portal, card payment, reminders and past due
+   all read this list. One with money on it stays: the customer keeps seeing what he paid. */
+function dropDeleted(data){
+  const OS = require('../../../onesource-core.js').inv;
+  ['invs', 'invoices'].forEach(function(k){ if (Array.isArray(data[k])) data[k] = data[k].filter(function(r){ return !r || !s(r.id) || !deleted(data, r.id) || OS.paid(r) || OS.got(r) > 0 || arr(r.onlinePays).length > 0; }); });
+  return data;
+}
+function savedOf(data, id){ return arr(data.invs).concat(arr(data.invoices)).find(function(x){ return s(x.id) === s(id); }) || null; }
+function lies(e, data, now){ if (!e.inv || !s(e.id) || s(e.inv.id) !== s(e.id) || now - ms(e.at) > LAY_MS || deleted(data, e.id)) return false; const c = savedOf(data, e.id); return c ? ms(c.updatedAt) <= ms(e.base) : !s(e.base); }
+function late(data, now){ now = now || Date.now(); arr(data.gc_inv_sent).forEach(function(e){ if (lies(e, data, now)) lay(data, e.inv); }); return data; }
+/* pressed more than an hour ago and that computer's save never came → the office gets one To-Do (portal-reminders.js, with the other checks) */
+async function unsaved(D, now){
+  now = now || Date.now(); const rep = { told: 0 }, l = await D.kvListRead(SENT); if (!l) return rep;
+  const L = arr(l.list).filter(function(e){ return e.inv && !e.told && now - ms(e.at) > LAY_MS && now - ms(e.at) < 7 * 86400000; }); if (!L.length) return rep;
+  const data = await D.kvRead(['invs', 'invoices', 'gc_tombstones', 'gc_tombstones_cleared']), done = {};
+  if (!arr(data.invs).length) return rep;   /* the list could not be read or is empty: nothing is concluded from that */
+  for (const e of L) { const id = s(e.id), c = savedOf(data, id); done[id] = s(e.at);
+    if (deleted(data, id) || (c && ms(c.updatedAt) > ms(e.base))) continue;
+    const n = s(e.inv.invNum || e.inv.number || e.inv.invoiceNumber) || id.slice(-6);
+    if (await D.todo('invunsaved_' + id, '🧾 Invoice #' + n + ' went to the customer but is not saved', { pid: s(e.inv.pid), by: 'CRM', note: 'Sent by ' + s(e.by) + ' for $' + D.amount(e.inv).toLocaleString('en-US', { minimumFractionDigits: 2 }) + '. That computer never saved it. Ask them to open the CRM there, or make the invoice again with the same number and amount.' })) rep.told++; else delete done[id]; }
+  await D.kvListUpdate(SENT, function(x){ let ch = false; const y = arr(x).map(function(e){ if (done[s(e.id)] === s(e.at) && !e.told) { ch = true; return Object.assign({}, e, { told: true }); } return e; }); return ch ? { list: y, check: function(){ return true; } } : { list: null }; });
+  return rep;
+}
+/* one entry written: the same invoice's older one goes, and what is older than 8 days; never another person's */
+async function note(D, e){
+  let other = null;
+  const k = await D.kvListUpdate(SENT, function(l){ const now = Date.now();
+    other = e.inv ? arr(l).find(function(x){ return s(x.id) === s(e.id) && x.inv && low(x.by) !== low(e.by) && now - ms(x.at) < 60000; }) || null : null; if (other) return { list: null };   /* two people at the same moment: the first press counts */
+    return { list: arr(l).filter(function(x){ return !(s(x.id) === s(e.id) && (e.inv || !x.inv)) && now - ms(x.at) < 8 * 86400000; }).slice(-400).concat([e]), check: function(l2){ return arr(l2).some(function(x){ return s(x.id) === s(e.id) && s(x.at) === s(e.at) && s(x.by) === s(e.by); }); } }; });
+  return other ? { other: s(other.by) } : !!(k && k.ok);
+}
+/* what counts as a change by somebody else: anything but the stamps the CRM puts on by itself */
+const STAMPS = { updatedAt: 1, savedAt: 1, sendPress: 1, sentBy: 1, sentDate: 1, sendLog: 1, status: 1, autoSentAt: 1 };
+function same(a, b){ const k = {}; Object.keys(a).concat(Object.keys(b)).forEach(function(x){ if (!STAMPS[x] && x.charAt(0) !== '_') k[x] = 1; });
+  const v = function(o, x){ const y = o[x]; return y == null || y === '' || y === false || (Array.isArray(y) && !y.length) ? '' : JSON.stringify(y); };
+  return Object.keys(k).every(function(x){ return v(a, x) === v(b, x); }) && /^(draft|pending|pm_review|sent|)$/.test(low(b.status)); }
+const NOT_YET = { retry: true, notSaved: true, error: 'The invoice is not saved in the cloud yet.' }, CHANGED = 'This invoice was changed on another computer. Close it, open it again, then press Send.';
+/* the record that came with the press → { inv, base } | { error } | null (none came) */
 function brought(body, data, D, who, em){
-  const v = body && body.inv; if (!v || typeof v !== 'object' || Array.isArray(v) || s(v.id) !== s(body.invoiceId)) return null;
-  if (JSON.stringify(v).length > 300000 || v.type !== 'client' || !s(v.pid)) return null;
-  const old = D.listOf(data, ['invs', 'invoices']).find(function(x){ return s(x.id) === s(v.id); });
-  if (old && !newer(v, old)) return ms(v.updatedAt) < ms(old.updatedAt) && Math.abs(D.amount(v) - D.amount(old)) > 0.004 ? { error: 'This invoice was changed on another computer. Close it, open it again, then press Send.' } : null;
-  if (old && s(old.pid || old.projectId) && s(old.pid || old.projectId) !== s(v.pid)) { const p0 = D.invoiceAndJob(data, s(v.id)); if (p0 && !(D.admin || D.office || roleFor(data, p0.p, em, D.pmOf))) return { error: 'Only the job’s PM, the office or an admin sends this invoice.' }; }
-  const w = old && old.coWait && !v.coWaitReleasedAt ? { coWait: old.coWait } : {};   /* the wait for unfinished work is never dropped by a press */
-  return { inv: Object.assign({}, v, w) };
+  const v = body && body.inv; if (v == null) return null;
+  const old = D.listOf(data, ['invs', 'invoices']).find(function(x){ return s(x.id) === s(body.invoiceId); }) || null;
+  if (deleted(data, body.invoiceId)) return { gone: true, error: 'This invoice was deleted.' };
+  if (typeof v !== 'object' || Array.isArray(v) || s(v.id) !== s(body.invoiceId)) return NOT_YET;
+  if (JSON.stringify(v).length > 300000 || v.type !== 'client' || !s(v.pid)) return old && s(old.pid || old.projectId) === s(v.pid) && Math.abs(D.amount(v) - D.amount(old)) < 0.005 ? null : NOT_YET;   /* too big to send along: the saved one only when it is the same money */
+  const was = ms(typeof body.was === 'string' ? body.was : v.updatedAt), mine = old && old.sendPress && v.sendPress && s(old.sendPress.at) === s(v.sendPress.at) && low(old.sendPress.email) === low(v.sendPress.email);
+  if (old && ms(old.updatedAt) > was && !mine && !same(v, old)) return { changed: true, error: CHANGED };
+  if (old && s(old.pid || old.projectId) && s(old.pid || old.projectId) !== s(v.pid)) { const p0 = D.invoiceAndJob(data, s(v.id)); if (p0 && !(D.admin || D.office || roleFor(data, p0.p, em, D.pmOf))) return { error: NOTMINE }; }
+  const w = old && old.coWait && !v.coWaitReleasedAt ? { coWait: old.coWait } : {}, co = old && s(old.coId) && !s(v.coId) ? { coId: old.coId } : {};   /* the wait for unfinished work is never dropped by a press */
+  const now = Date.now(), at = ms(v.updatedAt) > now ? { updatedAt: new Date(now).toISOString() } : {};   /* a computer whose clock is ahead */
+  return { inv: Object.assign({}, v, w, co, at), base: old ? s(old.updatedAt) || new Date(0).toISOString() : '' };
 }
+const NOTMINE = 'Only the job’s PM, the office or an admin sends this invoice.';
 /* why it cannot go now → { error, … } | null */
 async function stop(D, data, p, r){
   const st = low(r.status), no = '#' + D.invNumber(r);
@@ -87,22 +141,23 @@ async function settle(D, cid){
 async function send(body, who, D){
   const id = s(body && body.invoiceId), em = low(who && who.email); if (!id || !em) return out(400, { ok: false, error: 'Which invoice?' });
   const data = await D.crmData(true), got = brought(body, data, D, who, em);
-  if (got && got.error) return out(200, { ok: false, invoiceId: id, changed: true, error: got.error });
+  if (got && got.error) return out(200, Object.assign({ ok: false, invoiceId: id }, got));
   if (got) lay(data, got.inv);
   const ij = D.invoiceAndJob(data, id);
   if (!ij) return out(404, { ok: false, retry: true, error: 'The invoice (or its job) is not saved in the cloud yet.' });
   const r = ij.r, p = ij.p, role = D.admin ? 'admin' : D.office ? 'office' : roleFor(data, p, em, D.pmOf), name = s(p.client || p.customer);
-  if (!role) return out(403, { ok: false, notYours: true, error: 'Only the job’s PM, the office or an admin sends this invoice.' });
+  if (!role) return out(403, { ok: false, notYours: true, error: NOTMINE });
   const mine = function(l){ return arr(l).filter(function(x){ return s(x.id) === 'appr_inv_' + id || (s((x.meta || {}).invoiceId) === id && /^(invoice|final_invoice)$/.test(s(x.kind))); }); };
   const cur = await D.kvListRead(D.AQ_KEY); if (!cur) return out(502, { ok: false, retry: true, error: 'Could not read the approvals list.' });
   const went = mine(cur.list).find(function(x){ return /^(sent|recorded|scheduled|sending)$/.test(s(x.status)); });
   if (went) { const o = await settle(D, s(went.id)); return out(200, Object.assign({ ok: true, already: true, id: s(went.id), invoiceId: id, say: o.held || o.scheduled ? say(o, name) : 'Already sent to ' + (name || 'the customer') + '.' }, o)); }
   const no = await stop(D, data, p, r); if (no) return out(200, Object.assign({ ok: false, invoiceId: id }, no));
-  if (body.check === true) return out(200, { ok: true, ready: true, invoiceId: id, to: name });
+  if (body.check === true) { if (!(await note(D, { id: id, at: new Date().toISOString(), by: em, ask: true }))) return out(502, { ok: false, retry: true, error: 'Could not save it. Press Send again.' }); return out(200, { ok: true, ready: true, invoiceId: id, to: name }); }
   if (!D.isCustomerInvoice(r)) return out(200, { ok: false, retry: true, notSaved: true, error: 'The invoice is not saved in the cloud yet.' });
   if (got) {   /* kept before anything goes out: the portal shows it as soon as the message is there */
-    const k = await D.kvListUpdate(SENT, function(l){ return { list: arr(l).filter(function(e){ return s(e.id) !== id && (data.gc_inv_late || {})[s(e.id)]; }).slice(-300).concat([{ id: id, at: new Date().toISOString(), by: em, inv: got.inv }]), check: function(l2){ return arr(l2).some(function(e){ return s(e.id) === id && e.inv && s(e.inv.updatedAt) === s(got.inv.updatedAt); }); } }; });
-    if (!k || !k.ok) return out(502, { ok: false, retry: true, error: 'Could not save it. Press Send again.' });
+    const k = await note(D, { id: id, at: new Date().toISOString(), by: em, base: got.base, inv: got.inv });
+    if (k && k.other) { const u2 = userOf(data, k.other); await new Promise(function(z){ setTimeout(z, 900); }); return out(200, Object.assign({ ok: true, already: true, invoiceId: id, say: (s(u2 && u2.name) || 'Somebody') + ' is sending it right now.' })); }
+    if (!k) return out(502, { ok: false, retry: true, error: 'Could not save it. Press Send again.' });
   }
   const u = userOf(data, em), at = new Date().toISOString(), press = { by: s(u && u.name) || s(who.name) || em, email: em, at: at };
   const open = mine(cur.list)[0]; let cid = 'appr_inv_' + id;
@@ -122,4 +177,4 @@ async function send(body, who, D){
 }
 /* what an approval on a "make this invoice" card does (staff text on the card) */
 function cardSay(amount){ return +amount > 0 ? 'Approve → the invoice is made and sent to the customer. One OK, no second card.' : 'Approve → the CRM makes the draft invoice. Type the amount on it, then press Send.'; }
-module.exports = { late: late, rule: rule, cardSay: cardSay, roleFor: roleFor, pressOf: pressOf, send: send };
+module.exports = { late: late, dropDeleted: dropDeleted, deleted: deleted, unsaved: unsaved, SENT: SENT, rule: rule, cardSay: cardSay, roleFor: roleFor, pressOf: pressOf, send: send };
