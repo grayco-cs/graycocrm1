@@ -57,7 +57,7 @@ async function business(l, c, job, st){
   if (!l.length) return false; const L = c.links || {}, set = v => new Set([].concat.apply([], v.map(split))), home = set([job && job.clientEmail, job && job.customerEmail, c.insuredEmail, c.clientEmail, c.email]);
   const firm = set([c.adjuster, c.deskAdjuster, c.ia, L.dash, L.xa].map(p => p && p.email).concat((L.email || {}).to, (((st || {}).programs || {}).email || {}).to));
   const near = set(arr(job && job.contacts).map(x => x && x.email));   /* a spouse on the job's own contacts */
-  for (const x of l) { if (home.has(x) || (!firm.has(x) && near.has(x))) return false; const w = await require('./newcust.js').who([x]); if (w === 'before' || w === 'new' || (!firm.has(x) && w !== 'none' && w !== 'sub')) return false; }
+  for (const x of l) { if (home.has(x) || (!firm.has(x) && near.has(x))) return false; const w = await require('./newcust.js').who([x], { fresh: true }); if (w === 'unreadable') return null; if (w !== 'none' && w !== 'sub') return false; }
   return true;
 }
 const no = (error, x) => Object.assign({ ok: false, error }, x);
@@ -73,8 +73,8 @@ async function check(who, item, to){
     const l = split(to); if (l.length) { const okA = addresses(c, job, settings, inbox), bad = l.filter(x => !okA.has(x)); if (bad.length) return no('Not sent: ' + bad.join(', ') + ' is not on this claim. Save the address on the claim first.'); }
     const u = arr(P.users).find(x => x && low(x.email) === low(who.email)), n = await MG.D.hit('csend:' + low(who.email), 3600);
     if (n > HOUR_MAX) return no('30 e-mails in one hour is the limit for one person. It goes out a little later.', { wait: 20 * 60e3 });
-    let firm = false; try { firm = await business(l, c, job, settings); } catch (e) {}
-    return { ok: true, claimId: s(c.id), firmTo: firm ? l : [], facts: { claimNumber: s(c.claimNumber), insured: s(c.insured || (job && job.client)), projectName: s(job && job.name), address: s(c.address || (job && (job.address || job.jobAddress))) }, role, name: s(u && u.name) || s(who.name) || low(who.email), first: l.filter(x => !arr(c.notes).some(y => y && arr(y.sentTo).indexOf(x) >= 0)) };
+    let firm = false; try { firm = await business(l, c, job, settings); } catch (e) { firm = null; }
+    return { ok: true, claimId: s(c.id), firmTo: firm ? l : [], unsure: firm === null, facts: { claimNumber: s(c.claimNumber), insured: s(c.insured || (job && job.client)), projectName: s(job && job.name), address: s(c.address || (job && (job.address || job.jobAddress))) }, role, name: s(u && u.name) || s(who.name) || low(who.email), first: l.filter(x => !arr(c.notes).some(y => y && arr(y.sentTo).indexOf(x) >= 0)) };
   } catch (e) { return no('The CRM database did not answer. Nothing was sent; it is tried again.'); }
 }
 /* one line on the claim (the claim's own time of change stays: the page's newer edits win as before) */
