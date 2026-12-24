@@ -338,7 +338,7 @@ const app = {
     $('#v-holo').addEventListener('click', async e => { const v = this.ensure3D(); const on = !v.opts.holo; e.currentTarget.classList.toggle('on', on); await v.setHolo(on); });
     $('#v-spin').addEventListener('click', e => { const v = this.ensure3D(); const on = !v.opts.spin; e.currentTarget.classList.toggle('on', on); v.setSpin(on); });
     $('#v-present').addEventListener('click', e => { const v = this.ensure3D(); if (!v.setPresent) return; const on = !v.opts.present; e.currentTarget.classList.toggle('on', on); v.setPresent(on); });
-    try { $('#v-present').classList.toggle('on', localStorage.getItem('pb.present') !== '0'); } catch (e) { /* storage blocked */ }
+    try { $('#v-present').classList.toggle('on', localStorage.getItem('pb.present') === '1'); } catch (e) { /* storage blocked */ }
     $$('#phase-seg button').forEach(b => b.addEventListener('click', () => this.setPhase(b.dataset.phase)));
     $('#btn-rend').addEventListener('click', () => this.showRenditions());
     $('#btn-customer').addEventListener('click', () => this.setCustomer(!this.customer));
@@ -450,12 +450,12 @@ const app = {
     this.plan.resize();
     if (v !== 'studio' && this.closeStudio) this.closeStudio();
     if (v === '3d' || v === 'split' || v === 'studio') {
-      const first = !this.view3d;
+      const first = !this.view3d || !this.view3d.shown;
       const v3 = await this.load3D();
       if (v3) {
-        v3.visible = true; v3.hold(); try { v3.resize();   /* patch PBSIMPLE: one drawing for all of this */
+        v3.shown = true; v3.visible = true; v3.hold(); try { v3.resize();   /* patch PBSIMPLE: one drawing for all of this */
         if (v === 'studio') { if (v3.walk) { v3.toggleWalk(false); this.onWalk(false); } this.openStudio(); }
-        else { v3.rebuild(); if (first || !this._fitted3d) { v3.fit(); this._fitted3d = true; } this.renderLevelSelect(); } } finally { v3.release(); }
+        else { v3.rebuild(); if (first || !this._fitted3d) { v3.fit(); this._fitted3d = true; } this.renderLevelSelect(); } if (first && !v3.walk) { const n = Object.assign(document.createElement('div'), { className: 'v3-wait', textContent: 'Getting the 3D ready…' }); n.setAttribute('role', 'status'); $('#view-pane').append(n); try { await v3.ready(); } finally { n.remove(); } } } finally { v3.release(v3.visible); }
       }
     } else if (this.view3d) this.view3d.visible = false;
     if (v === 'estimate') this.renderEstimate();

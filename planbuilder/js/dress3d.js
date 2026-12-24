@@ -213,7 +213,7 @@ export function buildSite(v, P) {
     }
     const p = findProduct(v.app.catalog, q.productId), color = p ? p.color : '#3e6b35';
     let o;
-    if (q.kind === 'tree') o = tree(v, i % 3 === 1 ? shadeHex(color, 1.15) : color, q.size, i);
+    if (q.kind === 'tree') { o = tree(v, i % 3 === 1 ? shadeHex(color, 1.15) : color, q.size, i); o.userData.tree = true; }
     else o = shrub(v, color, q.size, i);
     o.position.set(q.x, y0 + (q.kind === 'planterShrub' ? 2 : 0), q.y); o.rotation.y = i * 1.7; o.traverse(noPick);
     g.add(o);

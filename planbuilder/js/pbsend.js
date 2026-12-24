@@ -47,9 +47,11 @@ export function installSend(app) {
     const v = await app.load3D(); if (!v) return []; if (app.frame) app.frame.stop(); const pane = document.getElementById('view-pane'); if (v.walk) return [{ src: await jpeg(v.screenshot()), cap: '' }];
     /* one picture at a time, with a breath in between: the step is on the screen at once and its buttons answer */
     const o = hasRooms(P()) ? ['iso', 'front', 'back'] : ['iso', 'front'], me = P(), L = [], breath = () => new Promise(r => setTimeout(r, 30)); await breath();
-    const take = (names, first) => { const cam = v.camera.position.clone(), tg = v.controls.target.clone(), had = !!app._fitted3d, off = pane.hidden, vis = v.visible; v.hold(); try { if (off) { pane.hidden = false; v.visible = true; v.resize(); } if (first) v.rebuild(); } finally { v.release(false); }
+    const take = names => { const cam = v.camera.position.clone(), tg = v.controls.target.clone(), had = !!app._fitted3d, off = pane.hidden, vis = v.visible; v.hold(); try { if (off) { pane.hidden = false; v.visible = true; v.resize(); } } finally { v.release(false); }
       try { L.push(...v.shots(names)); v.hold(); try { if (had) { v.camera.position.copy(cam); v.controls.target.copy(tg); v.controls.update(); } else v.fit(); } finally { v.release(!off); } } finally { if (off) { pane.hidden = true; v.visible = vis; } } };
-    if (v.realLook) for (let i = 0; i < o.length; i++) { if (P() !== me || v.walk || v._anim) break; take([o[i]], !i); await breath(); } else take(o, true); app.plan.resize();
+    const yard = !v.realLook && !v.opts.studio && !v.opts.holo; v._presentShot = v._presentShot || yard;
+    try { v.hold(); try { v.rebuild(); await breath(); await v.ready(); } finally { v.release(false); }
+      for (const n of o) { if (P() !== me || v.walk || v._anim) break; take([n]); await breath(); } } finally { if (yard) { v._presentShot = false; if (v.visible) { v.hold(); try { v.rebuild(); } finally { v.release(); } } } } app.plan.resize();
     const seen = new Set(); for (const src of L) { const k = hash(src); if (seen.has(k)) continue; seen.add(k); out.push({ src: await jpeg(src), cap: '' }); } return out;
   };
   /* the floor plan, a page a floor, with our name on it. The picture under a drawing (someone else's plan) stays off it. */

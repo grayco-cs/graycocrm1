@@ -65,7 +65,7 @@ export function installFrame(app) {
     money: ['#btn-pbm-eb', '#btn-pbt', '#v-price', '#btn-catalog', '[data-exp=csv]', '[data-exp=lines]', '#btn-customer']
   };
   const NAME = { '#btn-pbe-start': 'Start page', '#btn-projects': 'Projects and templates', '[data-file=save]': 'Save a copy to this computer', '[data-file=open]': 'Open a saved copy', '[data-file=close]': 'Save a copy, then clear it from this browser', '#btn-rend': 'Versions of this house', '#btn-dry': 'Drying and repairs', '#btn-theme': 'Light or dark',
-    '#v-layers': 'Layers and X-ray', '#v-pbt-trades': 'Trades', '#v-pbt-choices': 'Fixtures', '#v-present': 'Sky and yard', '#v-holo': 'Glowing view', '#v-spin': 'Turn slowly', '#btn-make3d': 'Watch it build', '#v-pbe-rec': 'Record a video',
+    '#v-layers': 'Layers and X-ray', '#v-pbt-trades': 'Trades', '#v-pbt-choices': 'Fixtures', '#v-present': 'Yard and street', '#v-holo': 'Glowing view', '#v-spin': 'Turn slowly', '#btn-make3d': 'Watch it build', '#v-pbe-rec': 'Record a video',
     '[data-exp=print]': 'Print or PDF', '[data-exp=planpng]': 'Floor plan picture', '[data-exp=png]': '3D picture', '[data-exp=glb]': '3D model file', '#btn-pbm-eb': 'Estimate Builder', '#btn-pbt': 'Send all trades to the estimate', '#v-price': 'Pricing by layer', '#btn-catalog': 'Catalog and prices', '[data-exp=csv]': 'Estimate spreadsheet', '[data-exp=lines]': 'Line items spreadsheet' };
   split.textContent = 'Plan and 3D side by side'; studio.textContent = 'Studio';
   /* the same work twice: one stays. (Build = Watch it build · X-ray = in Layers · Projects in the Save menu · Job file = Save to this computer · Customer page = Send) */

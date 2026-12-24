@@ -80,7 +80,7 @@ export class View3D {
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.texCache = new Map();
     this.matCache = new Map();
-    let present = true; try { present = localStorage.getItem('pb.present') !== '0'; } catch (e) { /* storage blocked */ }   /* sky and lawn unless a person turned them off (patch PBSIMPLE) */
+    let present = false; try { present = localStorage.getItem('pb.present') === '1'; } catch (e) { /* storage blocked */ }
     this.opts = { showRoof: true, upTo: -1, cutaway: false, ceilings: false, phaseView: 'after', highlightNew: false, damage: false, holo: false, spin: false, studio: false, present };
     this._lights();
     this._ground();
@@ -137,7 +137,9 @@ export class View3D {
     const grid = new THREE.GridHelper(600, 120, 0x39e1ff, 0x1d5f8f); grid.position.y = -FLOOR_DEPTH - 0.01; grid.material.transparent = true; grid.material.opacity = 0.0;
     this.grid = grid; this.scene.add(grid);
     // the editing stage: dark floor with a fine blueprint grid
-    const dg = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: '#07080a', roughness: 0.95, metalness: 0 }));
+    const dg = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: '#07080a', roughness: 0.95, metalness: 0 })); dg.renderOrder = -1;
+    /* patch PBSIMPLE: the everyday 3D: a plain green ground and the sky. No grass picture, no shadows on it, no street or trees: those doubled the time to open. They are in the pictures and behind "Yard and street" */
+    this._groundDark = dg.material; this._groundPlain = new THREE.MeshBasicMaterial({ color: '#93b068', vertexColors: true, transparent: true, fog: false, toneMapped: false });
     dg.rotation.x = -Math.PI / 2; dg.position.y = -FLOOR_DEPTH - 0.02; dg.receiveShadow = true; dg.userData.ground = true;
     this.darkGround = dg; this.scene.add(dg);
     const eg = new THREE.GridHelper(400, 80, 0x19e6c1, 0x3a4652); eg.position.y = -FLOOR_DEPTH - 0.012; eg.material.transparent = true; eg.material.opacity = 0.55; eg.material.depthWrite = false;
@@ -155,16 +157,17 @@ export class View3D {
   _applyLook() {
     const studio = this.opts.studio, holo = this.opts.holo, real = this.realLook;
     const sky = !holo && (studio ? real && this.studio && this.studio.st.finished : real);
-    this.sky.visible = sky || holo;
+    const plain = !sky && !holo && !studio, out = sky || plain;
+    this.sky.visible = out || holo;
     this.ground.visible = sky;
-    this.darkGround.visible = !sky && !holo && !studio;   // Studio's Finished look turns it on (studio3d)
-    this.editGrid.visible = !sky && !holo && !studio;
-    this.scene.background = sky || holo ? null : new THREE.Color('#0b0d10');
-    this.scene.fog.color.set(sky ? '#d9e4ee' : holo ? '#06101f' : '#0b0d10');
-    this.scene.fog.near = sky ? 260 : 400; this.scene.fog.far = sky ? 1400 : 1600;
-    this.hemi.color.set(sky ? 0xe4eefc : 0xe6ecf5); this.hemi.groundColor.set(sky ? 0x4f5a44 : 0x3a3f46); this.hemi.intensity = sky ? 0.62 : 0.85;
-    this.sun.intensity = sky ? 2.15 : 2.2; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = sky ? 0.95 : 1.0;
-    this.scene.environmentIntensity = studio ? 0.75 : sky ? 0.55 : 0.7;
+    this.darkGround.material = plain ? this._groundPlain : this._groundDark; this.darkGround.visible = plain;   // Studio's Finished look turns it on (studio3d)
+    this.editGrid.visible = false;
+    this.scene.background = out || holo ? null : new THREE.Color('#0b0d10');
+    this.scene.fog.color.set(out ? '#d9e4ee' : holo ? '#06101f' : '#0b0d10');
+    this.scene.fog.near = out ? 260 : 400; this.scene.fog.far = out ? 1400 : 1600;
+    this.hemi.color.set(out ? 0xe4eefc : 0xe6ecf5); this.hemi.groundColor.set(out ? 0x4f5a44 : 0x3a3f46); this.hemi.intensity = out ? 0.62 : 0.85;
+    this.sun.intensity = out ? 2.15 : 2.2; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = out ? 0.95 : 1.0;
+    this.scene.environmentIntensity = studio ? 0.75 : out ? 0.55 : 0.7;
     return sky;
   }
 
@@ -183,10 +186,13 @@ export class View3D {
   }
   /* patch PBSIMPLE: several changes, one picture. Opening the 3D drew the whole house 8 times one after another */
   hold() { this._hold = (this._hold || 0) + 1; }
+  /* the first time, the graphics card has to prepare every material. Let it do that beside the page, not with the page standing still */
+  async ready(ms = 20000) { if (!this.renderer.compileAsync) return; this.scene.updateMatrixWorld(true); try { await Promise.race([this.renderer.compileAsync(this.scene, this.camera), new Promise(r => setTimeout(r, ms))]); } catch (e) { /* then the first drawing does it */ } }
   release(draw = true) { this._hold = Math.max(0, (this._hold || 0) - 1); if (this._hold || !this._held) return; this._held = false; if (draw) this.render(); }
   render(cameraOnly) {
     if (!cameraOnly) this._shadowDirty = true;
     if (this._hold) { this._held = true; return; }
+    if (this._camRaf) { cancelAnimationFrame(this._camRaf); this._camRaf = 0; }
     this.renderer.shadowMap.needsUpdate = this._shadowDirty; this._shadowDirty = false;
     if (this.opts.holo && this.composer) this.composer.render();
     else if (this._aoReady()) { this._aoPass.camera = this.camera; this._aoComposer.passes[0].camera = this.camera; this._aoComposer.render(); }
@@ -220,6 +226,7 @@ export class View3D {
   }
   // Orbit / zoom / pan: one draw per screen frame, at a lower resolution while moving, sharp again when it stops.
   _cameraMoved() {
+    if (this._hold) { this._held = true; return; }
     clearTimeout(this._sharpT); this._sharpT = setTimeout(() => this._sharpen(), 220);
     if (this.fullRatio > 1 && !this._lowRes) { this._lowRes = true; this._setRatio(1); this.render(true); return; }   // resizing clears the canvas, so draw now
     if (this._camRaf) return;
@@ -1044,7 +1051,14 @@ export class View3D {
     /* patch PBSIMPLE: the front corner of the house, from a little above a person's head; a room without a roof from higher up, to look in */
     const roof = !this.opts.studio && this.opts.showRoof && !this.opts.cutaway && ((this.app.project || {}).roofs || []).length > 0, up = roof ? 0.3 : 0.8, [ox, oz] = this._toFront(0.62, 1.0);
     const dir = new THREE.Vector3(ox, up, oz).normalize(), aspect = this.camera.aspect || 1;
-    this.flyTo(c.clone().addScaledVector(dir, this._fitDistance(box, c, dir, aspect < 1 ? 0.9 : 0.68, 0.72)), c, smooth ? 900 : 0);
+    this.flyTo(c.clone().addScaledVector(dir, this._fitDistance(box, c, dir, aspect < 1 ? 0.9 : 0.68, 0.72)), c, smooth ? 900 : 0); if (!smooth) this._clearTrees();
+  }
+  /* a tree between the camera and the house stays out of the picture */
+  _clearTrees(all) {
+    const trees = []; this.root.traverse(o => { if (o.userData.tree) trees.push(o); }); if (!trees.length) return; if (all) { trees.forEach(o => { o.visible = true; }); return; }
+    const box = this._modelBox(); if (box.isEmpty()) return; const cam = this.camera; cam.updateMatrixWorld(true); const q = new THREE.Vector3(), c = box.getCenter(new THREE.Vector3()), far = cam.position.distanceTo(c); let x0 = 9, x1 = -9;
+    for (let k = 0; k < 8; k++) { q.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).project(cam); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); }
+    trees.forEach(o => { o.getWorldPosition(q); const near = cam.position.distanceTo(q) < far, behind = q.clone().applyMatrix4(cam.matrixWorldInverse).z > 0; q.project(cam); o.visible = !near || behind || q.x < x0 - 0.12 || q.x > x1 + 0.12; });
   }
   /* how far back the camera stands so the box takes this share of the picture's width (and no more than that of its height) */
   _fitDistance(box, c, dir, wide, tall) {
@@ -1238,8 +1252,10 @@ export class View3D {
     if (need) { this._presentShot = true; this.rebuild(); }
     try { return fn(); } finally { if (need) { this._presentShot = false; this.rebuild(); } }
   }
-  screenshot() { return this._withPresent(() => { this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }); }
-  shots(names) { return this._withPresent(() => { this._shot = true; const out = names.map(n => { this.hold(); try { this.setPreset(n); this._sharpen(); } finally { this.release(false); } this.render(); return this.renderer.domElement.toDataURL('image/png'); }); this._shot = false; return out; }); }
+  /* a picture is drawn at once, also while the view itself waits */
+  _now(fn) { const h = this._hold; this._hold = 0; try { return fn(); } finally { this._hold = h; if (h) this._held = true; } }
+  screenshot() { return this._now(() => this._withPresent(() => { this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); })); }
+  shots(names) { return this._now(() => this._withPresent(() => { this._shot = true; const out = names.map(n => { this.hold(); try { this.setPreset(n); this._sharpen(); this._clearTrees(); } finally { this.release(false); } this.render(); return this.renderer.domElement.toDataURL('image/png'); }); this._shot = false; this._clearTrees(true); return out; })); }
 
   async exportGLB() {
     const { exportCleanGLB } = await import('./glbio.js'); return exportCleanGLB(this.root);   /* + PBSHELL: no userData (prices, notes) in a .glb */

@@ -122,3 +122,4 @@ body.pbf-nm .price-only,body.pbf-nm [data-g=money]{display:none!important}
 }
 @media (max-width:380px){body.pbf .topbar .save-state{display:none}}
 @media print{.pbf-more,.pbf-blank{display:none!important}}
+.v3-wait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 18px;border-radius:10px;background:var(--panel,#12161b);color:var(--text);font-size:14px;font-weight:600;pointer-events:none;z-index:2}
