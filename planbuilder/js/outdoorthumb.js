@@ -26,3 +26,9 @@ export function pieceUrl(p, od, catalog) {
   urls.set(key, u); return u;
 }
 const mats = new Map(); export const matUrl = (p, ft) => { if (!p) return ''; const k = p.id + ft; if (!mats.has(k)) { let u = ''; try { u = T.swatch(p, 120, ft); } catch (e) { u = ''; } mats.set(k, u); } return mats.get(k); };
+
+/* what is picked gets a line around it in the 3D instead of a color over it: the wood and stone he is choosing stay as they are */
+export function selLine(v, P, o) {
+  if (v._odSel) { v.scene.remove(v._odSel); v._odSel.geometry.dispose(); v._odSel = null; } if (!o || !P) return; const L = P.levels.find(l => l.items.includes(o) || l.rooms.includes(o)); if (!L) return; const pts = [], y0 = o.points ? (L.elevation || 0) - 0.88 : C.baseOf(P, o) + (o.elev || 0), y1 = y0 + (o.points ? 0 : o.od.k === 'cover' ? o.h : Math.max(0.3, o.h)), q = o.points || C.box(o);
+  q.forEach((a, i) => { const b = q[(i + 1) % q.length]; pts.push(a.x, y0, a.y, b.x, y0, b.y); if (y1 > y0) pts.push(a.x, y1, a.y, b.x, y1, b.y, a.x, y0, a.y, a.x, y1, a.y); }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); v._odSel = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#2ee6b8', depthTest: false, transparent: true, opacity: 0.95, toneMapped: false })); v._odSel.renderOrder = 999; v.scene.add(v._odSel);
+}
