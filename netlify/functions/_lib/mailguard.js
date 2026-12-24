@@ -135,7 +135,7 @@ const D = {
   },
   /* the e-mail addresses the CRM's own lists hold (subs, vendors, suppliers, customers, claims) — scraped, never shown */
   async crmEmails(keys){
-    const out = new Set();
+    const out = new Set(); keys = [].concat.apply([], keys.map(require('./kvpieces.js').keysOf));   /* a long list is kept in pieces */
     try { const r = await D.sb('gc_kv?select=key,value&key=in.(' + keys.map(encodeURIComponent).join(',') + ')'); if (r.ok) { const rows = await r.json();
       (Array.isArray(rows) ? rows : []).forEach(row => { (JSON.stringify(row.value || '').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []).forEach(e => out.add(low(e))); }); } } catch (e) {}
     return out;

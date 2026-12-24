@@ -17,11 +17,6 @@ function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 const HOUR_MAX = 30, INS = /^(senior_)?insurance_pm$/, NEVER = /^(superintendent|field_supervisor|field_tech|env_tech|apm|estimator|senior_estimator|sales_canvasser|marketing_manager)$/, ADDR = /^[^@\s,;<>"']+@[^@\s,;<>"']+\.[^@\s,;<>"']+$/;
 const split = v => s(v).split(/[,;\s]+/).map(low).filter(Boolean), kv = async key => (await CM.readKv('gc_kv', key)).v;
-/* a big list may be kept in pieces: <key>__manifest + <key>__chunkN; the newer of the two is the list (the same rule as the other server readers) */
-async function kvList(key){
-  const one = await CM.readKv('gc_kv', key), man = await CM.readKv('gc_kv', key + '__manifest'), m = man.v; if (m && m.chunked && +m.count > 0 && (!one.exists || man.at >= one.at)) { const out = []; for (let i = 0; i < Math.min(+m.count, 200); i++) { const v = await kv(key + '__chunk' + i); if (!Array.isArray(v)) throw new Error('piece ' + i); v.forEach(x => out.push(x)); } return out; }
-  return arr(one.v);
-}
 
 /* 'admin' · 'office' · 'insurance' · 'pm' (of this job) · '' = may not */
 async function mayRole(who, job, P){
@@ -44,7 +39,7 @@ const no = (error, x) => Object.assign({ ok: false, error }, x);
 /* before an item goes out → { ok, who, claim, to } or the answer for the page. Nobody learns anything about a claim he may not work on. */
 async function check(who, item, to){
   let claims, projects, settings, inbox, P;
-  try { const id = s(item && item.claim && item.claim.id); claims = arr(await kv('gc_claims')); projects = await kvList('projects'); P = await MG.D.people(); if (!arr(P.staff).length) throw new Error('staff list');
+  try { const id = s(item && item.claim && item.claim.id); claims = arr(await kv('gc_claims')); projects = await require('./kvpieces.js').list('projects'); P = await MG.D.people(); if (!arr(P.staff).length) throw new Error('staff list');
     const c = claims.find(x => x && id && s(x.id) === id && x.deleted !== true), job = c ? projects.find(x => x && s(x.id) === s(c.projectId)) || null : null, role = await mayRole(who, job, P);
     if (!role) return no('Only an admin, the office, the Insurance Project Manager or this job’s own project manager can send from claims@.', { notYou: true, status: 403 });
     if (!c) return no('This claim is not saved yet. It is tried again by itself.');
