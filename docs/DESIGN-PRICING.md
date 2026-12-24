@@ -30,7 +30,7 @@ It makes `window.GCDesignPrice`. It asks the server a moment after a change and 
 |---|---|
 | `design({ space, style, picks, layout, sizes })` | call after every change. `space`: kitchen, bath or outdoor. `picks`: ids like `kitchen.counter.material.s_quartz` |
 | `design({ plan: [...] })` | instead, for a tool with its own counted list (below) |
-| `budget(x)` | the whole project: `{ low, high }`, "20k" or "$15,000 to 25,000" |
+| `budget(x)` | the whole project: `{ low, high }`, or what the visitor typed ("20k", a range with a dash or "to") |
 | `item(part, x)` | a budget for one thing: `counter`, `cabinets`, `floor`… That thing is then judged by its own budget |
 | `pass(text)` | the pass from the design-lead page after the number is confirmed |
 | `on(fn)` | `fn` runs when there is something new to show |
@@ -46,7 +46,7 @@ Rules for the page: no price or no label means say so, never guess. Show `note` 
 
 **The layout must be sent.** Without it cabinets are counted for the style's standard room. Send `layout: { shape, island, size, sinks, pool, cave }` with
 the page's own option ids, and save it with the design as picks (`kitchen.layout.shape.L`) so the lead in the CRM counts the same cabinets.
-**Outdoors, real sizes too:** `sizes: { cover, kitchen, pool, coping, screens, patio }` in feet and square feet. A missing size shows staff "Needs a size" and gives no label.
+**Outdoors, real sizes too:** `sizes: { cover, kitchen, pool, coping, screens, patio }` with `cover`, `pool`, `screens` and `patio` in square feet, `kitchen` and `coping` in feet. A missing size shows staff "Needs a size" and gives no label.
 
 ## For a tool that counts (the plan builder)
 
@@ -74,6 +74,7 @@ One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` make
 
 1. `node tools/check_designprice_rows.mjs <planbuilder folder>` lists every design item that has no row. It must say "Every design item has a row."
 2. New styles or options on the website: `node tools/build_designprice_styles.mjs <webdesigner folder>`.
+   Then `node tools/check_designprice_studio.cjs <webdesigner folder>`: the budget must count what the studio draws.
 3. A new row: add it to `designprice-rows.js`, then `node tools/build_designprice_doc.mjs`. Never reuse or rename an id: saved prices hang on it.
 4. A new row starts blank, and the To-Do for the Admins comes back by itself.
 
