@@ -2,6 +2,27 @@
 <html lang="en">
   <head>
 <meta charset="utf-8"><!-- patch CHARSET: first, within the first 1 KB -->
+<script id="gc-patch-dayhere">
+/* __GC_PATCH_DAYHERE__ — today's date on the clock in Memphis (America/Chicago), one function for the whole CRM.
+   new Date().toISOString().slice(0, 10) is the day in London: after 6 PM here (7 PM in summer) it is tomorrow, and on the last day of a
+   month or a year it is the next one.
+     _gcDay()                  today, "2026-12-31"
+     _gcDay(30)                30 days from today
+     _gcDay(30, '2026-02-20')  30 days after that day (whole days on the calendar: daylight saving never moves it)
+     _gcDay(0, stamp)          the day here of a Date, a number or a time stamp; a plain day stays that day; '' when it is no date */
+(function(W){
+if (W._gcDay) return;
+var F = null; try { F = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }); } catch (e) {}
+function p2(n){ return ('0' + n).slice(-2); }
+W._gcDay = function(add, from){
+  var m, d, k = { month: 0, day: 0, year: 0 }, t = from == null ? '' : String(from).trim();
+  if (from != null && !t) return '';
+  if (typeof from === 'string' && (m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00(?::00(?:\.0+)?)?Z?$)/.exec(t))) k = { year: +m[1], month: +m[2], day: +m[3] };
+  else { d = from == null ? new Date() : new Date(from); if (isNaN(d)) return ''; if (F && !(typeof from === 'string' && !/\d:\d\d/.test(t))) F.formatToParts(d).forEach(function(x){ if (x.type in k) k[x.type] = +x.value; }); else k = { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() }; }
+  d = new Date(Date.UTC(k.year, k.month - 1, k.day + (+add || 0))); return d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate());
+};
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script id="gc-patch-fieldwatch">
 /* __GC_PATCH_FIELDWATCH__ — 📡 Field watch (owner 12/16: "Are we testing everyone's computers apps every employee while they use it so
    we see what breaks for them and fixes it"). One file for every app: the staff CRM (index.html carries a word-for-word copy, put there
@@ -16482,7 +16503,7 @@ Est Value: `+(M.estValue?"$"+parseFloat(M.estValue).toLocaleString():"TBD")+`
 
 Return ONLY a JSON array of transactions: {date, vendor, description, amount, category}. JSON only.`}],ke=(((z=(await(await fetch("/.netlify/functions/claude-proxy",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:4e3,messages:[{role:"user",content:Z}]})})).json()).content)==null?void 0:z.map(De=>De.text||"").join(""))||"").match(/\[[\s\S]*?\]/);if(ke){const De=JSON.parse(ke[0]);let Ve=0,_sk=0;const _n=v=>{if(typeof v==="number")return v;var s=String(v==null?"":v).trim(),ng=/^\(.*\)$/.test(s)||/^-/.test(s.replace(/^\$/,"")),x=parseFloat(s.replace(/[^0-9.]/g,""));return isFinite(x)?(ng?-x:x):NaN},_dt=v=>{var s=String(v||"").trim(),m=s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);if(m)return(m[3].length===2?"20"+m[3]:m[3])+"-"+m[1].padStart(2,"0")+"-"+m[2].padStart(2,"0");return/^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):Lt()},_neg=De.length>0&&De.every(x=>!(_n(x.amount)>0)),_kk=(d,a,v)=>d+"|"+Math.round(a*100)+"|"+String(v||"").toLowerCase().trim(),_ex=new Set(Ea.map(x=>_kk(x.date||"",parseFloat(x.amt)||0,x.vendor)));De.forEach(xt=>{var _a=_n(xt.amount);_neg&&(_a=-_a);const _d=_dt(xt.date);if(!(_a>0)||_ex.has(_kk(_d,_a,xt.vendor))){_sk++;return}Nn(M=>[...M,{id:$t("EXP"),pid:"",type:"expense",vendor:xt.vendor||"",desc:xt.description||xt.vendor||"CC charge",amt:_a,category:xt.category||"Misc",payMethod:"Credit Card",status:"pending",date:_d,by:"CC Import"}]),Ve++}),se(`📊 ${Ve} transactions imported from statement${_sk?` (${_sk} credits/duplicates skipped)`:""} — assign projects and approve`)}else se("Could not parse transactions — try a clearer image")}catch(_er){se("Error parsing statement")}_(!1),te(!1)},T.type.startsWith("text/")||T.name.endsWith(".csv")?L.readAsText(T):L.readAsDataURL(T)}catch{_(!1),se("Error parsing statement")}};return e.jsxs("div",{children:[g&&e.jsxs("div",{style:{...Ke,marginBottom:12,borderLeft:"3px solid #7c3aed"},children:[e.jsx("b",{style:{fontSize:14},children:"📊 Upload Credit Card Statement"}),e.jsx("p",{style:{fontSize:11,color:u.tx2,margin:"4px 0 8px"},children:"Upload your monthly CC statement. A PDF or CSV opens 💳 Import card statement (every line shown first, jobs suggested, duplicates caught); a photo of a statement is read by AI."}),e.jsx("input",{ref:Q,type:"file",accept:".pdf,.csv,.jpg,.jpeg,.png,.xlsx,.xls",style:{display:"none"},onChange:T=>{var Y;const L=(Y=T.target.files)==null?void 0:Y[0];L&&(window._gcStmtTakeFile&&window._gcStmtTakeFile(L,"card")||y(L)),Q.current&&(Q.current.value="")}}),e.jsxs("div",{style:{display:"flex",gap:6},children:[e.jsx("button",{style:{...ht,background:"#7c3aed",color:"#fff",flex:1},onClick:()=>{var T;return(T=Q.current)==null?void 0:T.click()},disabled:H,children:H?"⏳ Parsing...":"📁 Upload Statement"}),e.jsx("button",{style:ot,onClick:()=>te(!1),children:"Cancel"})]})]}),e.jsx("div",{style:{display:"flex",justifyContent:"flex-end",marginBottom:8,gap:6},children:e.jsx("button",{"data-pgh":"exp",style:{...ht,background:"#7c3aed",color:"#fff",fontSize:11},onClick:()=>te(!g),children:"📊 CC Statement"})}),e.jsx("button",{"data-pgh":"exp",onClick:()=>window._openExpenseImport&&window._openExpenseImport(),style:{padding:"6px 12px",borderRadius:8,border:"none",background:"#b45309",color:"#fff",fontSize:11,fontWeight:700,cursor:"pointer",marginBottom:8},children:"\u2B07 Import Expenses"}),e.jsx("button",{"data-pgh":"exp",onClick:()=>window._openPriceUpdate&&window._openPriceUpdate(),style:{padding:"6px 12px",borderRadius:8,border:"none",background:"#7c3aed",color:"#fff",fontSize:11,fontWeight:700,cursor:"pointer",marginBottom:8,marginLeft:6},children:"\u2B06 Update Prices"}),e.jsx(__gcStable("To",To),{title:"Expenses",desc:"Track every dollar · Office expenses don't need a project · PM + Admin approval required",items:Ea.filter(T=>T.type!=="mpo"&&(!window._gcCo||window._gcCo.pass(T,"inv"))&&(((String(sr.payType||"").toLowerCase()==="owner"||sr.role==="Admin"||/office/i.test(sr.role||""))&&!yi)||!T.pid||Wt.some(function(_p){return _p.id===T.pid&&(window._gcSamePM?window._gcSamePM(_p.pm,vo,_p):_p.pm===vo.name)}))),setItems:T=>Nn(T),fid:"EXP",onAdd:T=>{T.amt=parseFloat(T.amt)||0,T.status="pending",T.approvedBy="",Nn(L=>[...L,T])},fields:[{k:"pid",l:"Project",type:"select",opts:[{v:"",l:"Office/General"},...ec()]},{k:"vendor",l:"Vendor",type:"vendor"},{k:"category",l:"Category",type:"select",opts:["Materials","Labor","Subcontractor","Equipment Rental","Rent","Insurance","Utilities","Donations","Cash Expense","Office Supplies","Fuel/Gas","Permits/Fees","Misc"],def:"Materials"},{k:"desc",l:"Description",span:2},{k:"amt",l:"Amount",type:"number",step:"0.01",req:1},{k:"date",l:"Date",type:"date",def:Lt()},{k:"payMethod",l:"Pay Method",type:"select",opts:["","Credit Card","Check","Cash","ACH","Zelle"],def:""},{k:"po",l:"PO #"}],cols:[{k:"date",l:"Date",r:T=>Ut(T.date)},Dr,xr,{k:"vendor",l:"Vendor"},{k:"desc",l:"Desc"},{k:"category",l:"Cat"},{k:"amt",l:"Amount",r:T=>e.jsx("b",{children:ue(T.amt)})},{k:"status",l:"Status",r:T=>{const L=T.status||"pending";return L==="pending"?e.jsxs("div",{children:[e.jsx(Wa,{s:"pending"}),e.jsxs("div",{style:{marginTop:2},children:[e.jsx("button",{style:{...ht,padding:"1px 6px",fontSize:9,background:u.grn,marginRight:2},onClick:Y=>{Y.stopPropagation(),Nn(We=>We.map(B=>B.id===T.id?{...B,status:"approved",approvedBy:n.name,approvedDate:Lt()}:B)),se("Approved")},children:"✅"}),e.jsx("button",{style:{...ot,padding:"1px 6px",fontSize:9,color:u.red},onClick:Y=>{Y.stopPropagation(),Nn(We=>We.map(B=>B.id===T.id?{...B,status:"denied"}:B)),se("Denied")},children:"✕"})]})]}):e.jsx(Wa,{s:L})}}]})]})},sh=()=>{const _shA=(String(sr.payType||"").toLowerCase()==="owner"||sr.role==="Admin"||/office/i.test(sr.role||""))&&!yi,_shP=_shA?null:new Set(Wt.filter(_x=>(window._gcSamePM?window._gcSamePM(_x.pm,vo,_x):_x.pm===vo.name)).map(_x=>_x.id)),[g,te]=ce.useState(!1),[H,_]=ce.useState((window.__GC_INV_TAB__||{}).tab||"client"),[Q,y]=ce.useState(null),T={pid:"",sub:"",po:"",amt:"",desc:"",recvDate:"",status:"received",type:"sub",client:"",due:"",files:[]},[L,Y]=ce.useState(T),We=()=>{const W=new Date,F=W.getDay(),xe=F<=3?3-F:10-F;return W.setDate(W.getDate()+xe),(_d=>_d.getFullYear()+"-"+String(_d.getMonth()+1).padStart(2,"0")+"-"+String(_d.getDate()).padStart(2,"0"))(W)},B=()=>{const W=new Date,F=W.getDay(),xe=F<=5?5-F:12-F;return W.setDate(W.getDate()+xe),(_d=>_d.getFullYear()+"-"+String(_d.getMonth()+1).padStart(2,"0")+"-"+String(_d.getDate()).padStart(2,"0"))(W)},U=W=>W.type!=="sub"?!1:W.recvDate?new Date(W.recvDate+"T12:00:00").getDay()>3:!0,Z=We(),w=B(),q=new Date().getDay(),ke=q>=3,z=Ba.filter(W=>W.type==="sub"&&(!window._gcCo||window._gcCo.pass(W,"inv"))&&(_shA||_shP.has(W.pid))&&((window._gcInvTab==="suppliers")===!!(window._gcIsSupplierInv&&window._gcIsSupplierInv(W)))).slice().sort((a,b)=>(window._gcRecvTs?window._gcRecvTs(b)-window._gcRecvTs(a):0)),De=Ba.filter(W=>W.type==="client"&&(!window._gcCo||window._gcCo.pass(W,"inv"))&&(_shA||_shP.has(W.pid))).slice().sort((a,b)=>{var _da=new Date(a.date||a.recvDate||0).getTime()||0,_db=new Date(b.date||b.recvDate||0).getTime()||0;return _db-_da;}),Ve=z.filter(W=>["received","approved"].includes(W.status)&&W.status!=="paid"),xt=z.filter(W=>U(W)&&W.status!=="paid"),M=kn.filter(W=>W.isSub),N=W=>{if(W){const F=Wt.find(xe=>xe.id===W);if(F&&F.autoPO)return F.autoPO}return""},Ee=W=>{const F=$t("EXP");Nn(xe=>{var _t=xe.filter(_e=>_e&&_e.subInvId===W.id);if(!_t.length){var _l=xe.find(_e=>_e&&!_e.subInvId&&_e.status==="pending"&&_e.pid===W.pid&&_e.vendor===W.sub&&Math.abs((parseFloat(_e.amt)||0)-(parseFloat(W.amt)||0))<.005&&/^Sub Invoice/.test(_e.desc||""));if(_l)_t=[_l]}if(!_t.length&&window._gcCostRowFor){var _l2=window._gcCostRowFor(xe,W);if(_l2)_t=[_l2]}if(_t.length)return xe.map(_e=>_t.indexOf(_e)>=0&&(_e.status!=="approved"||_e.subInvId!==W.id)?{..._e,status:_e.status==="paid"?"paid":"approved",subInvId:W.id,_fromSub:!0,subType:"sub-invoice",approvedBy:n.name}:_e);return[...xe,{id:F,pid:W.pid,type:"expense",subType:"sub-invoice",_fromSub:!0,subInvId:W.id,vendor:W.sub,desc:`Sub Invoice ${W.po} — ${W.desc}`,amt:parseFloat(W.amt)||0,category:"Subcontractor",payMethod:"",status:"approved",date:Lt(),by:n.name,poRef:W.po}]}),Oa(xe=>xe.map(X=>X.id===W.id?{...X,status:"approved",approvedDate:Lt(),approvedBy:n.name}:X)),se(`${W.po} approved — ${ue(W.amt)} expense auto-created → P&L updated`)},Je=W=>{Oa(F=>F.map(xe=>xe.id===W.id?{...xe,status:"paid",paidDate:Lt()}:xe));W.type!=="client"&&Nn(F=>F.map(xe=>xe&&xe.subInvId===W.id&&xe.status!=="rejected"?{...xe,status:"paid",paidDate:Lt()}:xe));try{if(window._gcAddToRegister&&W.pid){var _cl=W.type==="client";window._gcAddToRegister({srcInvId:W.id,pid:W.pid,payee:_cl?(W.client||"Client"):W.sub,desc:(_cl?"Client Payment":"Sub Paid")+": "+(W.desc||W.po||"—"),po:W.po,amount:parseFloat(W.amt)||0,amt:parseFloat(W.amt)||0,category:_cl?"Client Invoice":"Subcontractor",date:Lt(),source:_cl?"clientinvoice":"subinvoice",method:"payment",direction:_cl?"in":"out",isIncome:_cl,status:"paid"});}}catch(_pe){}se(`${W.po} marked paid`)};return e.jsxs("div",{children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10,flexWrap:"wrap",gap:8},children:[e.jsxs("div",{children:[e.jsx("h1",{style:{fontSize:18,fontWeight:700,margin:0},children:"Invoices"}),e.jsx("p",{style:{color:u.tx2,fontSize:12,margin:0},children:"PO# required · Sub invoices due by the 25th of each month · Pay on Friday"})]}),e.jsxs("div",{style:{display:"flex",gap:6},children:[e.jsx("button",{"data-pgk":"main",style:ht,onClick:()=>{Y({...T,po:"",type:H,recvDate:Lt()}),te(!0)},children:"+ New Invoice"}),e.jsx("button",{"data-pgk":"1",style:{...ht,background:"#1a73e8",color:"#fff"},onClick:()=>{const W=document.createElement("input");W.type="file",W.accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.csv,.xlsx",W.multiple=!0,W.onchange=async F=>{const xe=Array.from(F.target.files);if(!xe.length)return;let X=0;for(const de of xe){const Oe=new FileReader;Oe.onload=Re=>{const K=de.name.replace(/\.[^.]+$/,"");let $e="",ze="";const et=Wt.filter(ye=>ye.autoPO).map(ye=>({pid:ye.id,po:ye.autoPO}));for(const ye of et)if(K.includes(ye.po)){$e=ye.pid,ze=ye.po;break}const ve={id:$t("INV"),type:"sub",pid:$e,sub:K,po:ze,amt:"",desc:"Uploaded: "+de.name,recvDate:Lt(),status:"received",source:"upload",fileName:de.name,fileData:Re.target.result,by:n.name};Oa(ye=>[...ye,ve]),X++,X===xe.length&&se(`${X} invoice(s) uploaded — review and approve`)},Oe.readAsDataURL(de)}},W.click()},children:"📎 Upload Invoice"}),e.jsx("button",{"data-pgh":"inv",style:{...ht,background:"#ea4335",color:"#fff"},onClick:async()=>{var W,F;se("Checking office\x40grayco-cs.com for sub invoices...");try{const X=await(await fetch("/.netlify/functions/claude-proxy",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-6",max_tokens:3e3,messages:[{role:"user",content:'Search my Gmail (office\x40grayco-cs.com) for recent emails that contain invoices from subcontractors or vendors. Look for emails from the last 7 days with subjects containing "invoice", "payment", "bill", "PO", or with PDF/image attachments that look like invoices. For each invoice email found, extract: senderName, senderEmail, subject, date, amount (if visible), description, hasAttachment. Return ONLY a JSON array. If no invoice emails found, return []. JSON only, no markdown.'}],mcp_servers:[{type:"url",url:"https://gmail.mcp.claude.com/mcp",name:"gmail-mcp"}]})})).json(),de=((W=X.content)==null?void 0:W.filter($e=>$e.type==="mcp_tool_result").map($e=>{var ze,et;return((et=(ze=$e.content)==null?void 0:ze[0])==null?void 0:et.text)||""}).join(`
 `))||"",Oe=((F=X.content)==null?void 0:F.filter($e=>$e.type==="text").map($e=>$e.text).join(""))||"",Re=de+`
-`+Oe,K=Re.match(/\[[\s\S]*?\]/);if(K)try{const $e=JSON.parse(K[0]);if($e.length===0){se("No new invoice emails found in last 7 days");return}let ze=0;$e.forEach(et=>{var ye;if(!Ba.find(Te=>Te.gmailSubject===et.subject&&Te.gmailFrom===et.senderEmail)){let Te="",J="";const Ne=(et.senderName||et.senderEmail||"").toLowerCase(),j=Wt.filter(Pt=>Pt.autoPO).map(Pt=>({pid:Pt.id,po:Pt.autoPO})),kt=(et.subject||"")+" "+(et.description||"")+" "+(et.senderName||"");for(const Pt of j)if(kt.includes(Pt.po)){Te=Pt.pid,J=Pt.po;break}/* BILLMATCH: the sub being on a job is not the bill's job — no PO on it: the office picks */const qe={id:$t("INV"),type:"sub",pid:Te,sub:et.senderName||et.senderEmail||"Unknown",po:J||"",amt:et.amount?String(parseFloat(String(et.amount).replace(/[^0-9.\-]/g,""))||""):"",desc:et.subject||et.description||"Gmail import",recvDate:((ye=et.date)==null?void 0:ye.slice(0,10))||Lt(),status:"received",source:"gmail",gmailSubject:et.subject,gmailFrom:et.senderEmail,by:"Gmail Auto-Import",autoMatched:!!Te};Oa(Pt=>[...Pt,qe]),ze++}}),se(ze>0?`📧 ${ze} new invoice(s) imported from Gmail — review amounts and approve`:"All Gmail invoices already imported")}catch{se("Found emails but couldn't parse — check Gmail manually")}else Re.includes("no invoice")||Re.includes("No invoice")||Re.includes("didn't find")?se("No new invoice emails found"):se("Gmail connected — check manually for invoices or try again")}catch{se("Gmail connection requires setup — upload invoices manually for now")}},children:"📧 Check Gmail"}),e.jsx("button",{type:"button","data-pgm":"inv","aria-haspopup":"menu",title:"More for invoices",children:"⋯ More"})]})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:12},children:[e.jsxs("div",{style:{...Ke,borderLeft:`3px solid ${u.red}`,padding:"8px 12px"},children:[e.jsx("div",{style:{fontSize:10,fontWeight:700,color:u.red,textTransform:"uppercase"},children:"Sub Invoice Deadline"}),e.jsx("div",{style:{fontSize:14,fontWeight:700},children:"Every Wednesday"}),e.jsxs("div",{style:{fontSize:11,color:u.tx2},children:["Next: ",Ut(Z),ke&&q<5?" — PAST DUE":""]})]}),e.jsxs("div",{style:{...Ke,borderLeft:`3px solid ${u.grn}`,padding:"8px 12px"},children:[e.jsx("div",{style:{fontSize:10,fontWeight:700,color:u.grn,textTransform:"uppercase"},children:"Pay Day"}),e.jsx("div",{style:{fontSize:14,fontWeight:700},children:"Every Friday"}),e.jsxs("div",{style:{fontSize:11,color:u.tx2},children:["Next: ",Ut(w)," · ",ue(Ve.reduce((W,F)=>W+(parseFloat(F.amt)||0),0))," pending"]})]}),e.jsxs("div",{style:{...Ke,borderLeft:`3px solid ${xt.length?u.red:u.tx3}`,padding:"8px 12px"},children:[e.jsx("div",{style:{fontSize:10,fontWeight:700,color:xt.length?u.red:u.tx3,textTransform:"uppercase"},children:"Late Invoices"}),e.jsx("div",{style:{fontSize:14,fontWeight:700,color:xt.length?u.red:u.grn},children:xt.length}),e.jsx("div",{style:{fontSize:11,color:u.tx2},children:xt.length?"Received after Wednesday":"All on time"})]})]}),null,e.jsx("div",{style:{display:"flex",gap:0,marginBottom:12,borderBottom:`2px solid ${u.bdr}`},children:(window._gcInvLink&&window._gcInvLink.tabs?window._gcInvLink.tabs(De.length,Ba,W=>(_shA||_shP.has(W.pid)),H):[{id:"client",l:`Client Invoices (${De.length})`},{id:"sub",l:`Sub Invoices (${z.length})`}])/* INVLINK-B2: Client · Sub · Supplier */.map(W=>e.jsx("button",{onClick:()=>{document.activeElement&&document.activeElement.blur&&document.activeElement.blur();window.__GC_INV_TAB__={tab:W.tab||W.id};if(W.sup){window._gcInvTab=W.sup;window._gcInvLink&&window._gcInvLink.retab&&window._gcInvLink.retab();}_(W.tab||W.id)},style:{padding:"7px 18px",border:"none",background:"none",borderBottom:(W.on!=null?W.on:H===W.id)?`2px solid ${u.acc}`:"2px solid transparent",color:(W.on!=null?W.on:H===W.id)?u.acc:u.tx2,fontWeight:(W.on!=null?W.on:H===W.id)?700:400,fontSize:12,cursor:"pointer",fontFamily:"inherit",marginBottom:-2},children:W.l},W.id))}),e.jsxs(If,{open:g,close:()=>te(!1),title:L.type==="sub"?"New Sub Invoice":"New Client Invoice",children:[e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8},children:[e.jsx(re,{l:"PO # (Auto from Project)",children:e.jsx("input",{style:{...R,fontWeight:700,fontFamily:"monospace",background:L.po?"#f0fff4":"#fff5f5"},value:L.po,onChange:W=>Y({...L,po:W.target.value}),placeholder:"Select project to auto-fill"})}),e.jsx(re,{l:"Project",children:e.jsxs("select",{style:R,value:L.pid,onChange:W=>{const F=W.target.value,xe=F?N(F):L.po,_proj=F?Wt.find(function(p){return p.id===F}):null;Y({...L,pid:F,po:xe,client:_proj?_proj.client||"":"",sub:"",amt:L.type==="client"&&_proj?String(Math.max(0,(_proj.contract||0)-(_proj.drawPayments||[]).reduce(function(a,p){return a+(parseFloat(p.amt)||0)},0))):""})},children:[e.jsx("option",{value:"",children:"Select..."}),(window._gcJOPick?window._gcJOPick(Wt):Wt).map(W=>e.jsxs("option",{value:W.id,children:[W.name,W.autoPO?` (${W.autoPO})`:""]},W.id))]})}),e.jsx(re,{l:"Amount",children:e.jsx("input",{style:R,type:"number",step:"0.01",value:L.amt,onChange:W=>Y({...L,amt:W.target.value})})}),L.type==="sub"&&e.jsx(re,{l:"Subcontractor",children:e.jsxs("select",{style:R,value:L.sub,onChange:W=>{var _sn=W.target.value,_bidAmt="";if(L.pid&&_sn){var _p=Wt.find(function(p){return p.id===L.pid});if(_p&&_p.subs){var _s=_p.subs.find(function(s){return s.name===_sn});if(_s&&_s.bidAmt)_bidAmt=String(parseFloat(_s.bidAmt))}};Y({...L,sub:_sn,amt:L.amt||_bidAmt})},children:[e.jsx("option",{value:"",children:"Select sub..."}),M.map(W=>e.jsxs("option",{value:W.name,children:[W.name," (",W.trade,")"]},W.id))]})}),L.type==="sub"&&e.jsx(re,{l:"Date Received",children:e.jsx("input",{style:R,type:"date",value:L.recvDate,onChange:W=>Y({...L,recvDate:W.target.value})})}),L.type==="client"&&e.jsx(re,{l:"Bill To",children:e.jsx("input",{style:R,value:L.client,onChange:W=>Y({...L,client:W.target.value})})}),L.type==="client"&&e.jsx(re,{l:"Due Date",children:e.jsx("input",{style:R,type:"date",value:L.due,onChange:W=>Y({...L,due:W.target.value})})}),e.jsx(re,{l:"Description",s:(L.type==="sub",1),children:e.jsx("input",{style:R,value:L.desc,onChange:W=>Y({...L,desc:W.target.value})})})]}),L.type==="sub"&&L.recvDate&&new Date(L.recvDate+"T12:00:00").getDay()>3&&e.jsx("div",{style:{marginTop:8,padding:6,background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:4,fontSize:11,color:u.red,fontWeight:600},children:"⚠️ LATE — This invoice was received after the 25th deadline"}),!L.po&&e.jsx("div",{style:{marginTop:8,padding:6,background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:4,fontSize:11,color:u.red,fontWeight:600},children:"PO number is required on all invoices"}),e.jsxs("div",{style:{display:"flex",gap:6,marginTop:12},children:[e.jsx("button",{style:ht,onClick:()=>{if(!L.po){se("PO number required");return}if(!L.pid){se("Project required");return}if(!L.amt){se("Amount required");return}if(L.type==="sub"&&!L.sub){se("Subcontractor required");return}if(window._gcDupGuardNew&&!window._gcDupGuardNew(L)){se("Not saved — that invoice is already in the CRM");return}var _pidFix=L.pid;if(!_pidFix&&L.po){var _mp=Wt.find(function(p){return p.autoPO&&p.autoPO.toLowerCase()===String(L.po).toLowerCase()});if(_mp)_pidFix=_mp.id;}const W={...L,pid:_pidFix||L.pid,id:$t("INV"),status:L.type==="client"&&(!L.status||L.status==="received")?"draft":L.status,amt:parseFloat(L.amt)||0,date:Lt(),by:n.name,late:L.type==="sub"&&L.recvDate&&new Date(L.recvDate+"T12:00:00").getDay()>3};Oa(F=>[...F,W]);if(W.pid&&W.type!=="client"){Nn(F=>{var _jx=window._gcCostRowFor?window._gcCostRowFor(F,W):null;if(_jx)return F.map(function(x){return x===_jx?{...x,subInvId:W.id,_fromSub:!0,updatedAt:new Date().toISOString()}:x});return[...F,{id:$t("EXP"),pid:W.pid,subInvId:W.id,_fromSub:!0,type:W.type==="client"?"invoice":"expense",vendor:W.type==="sub"?W.sub:(W.client||"Client"),desc:(W.type==="sub"?"Sub Invoice":"Client Invoice")+": "+(W.desc||W.po||"—"),po:W.po,amt:W.amt,category:W.type==="sub"?"Subcontractor":"Client Invoice",status:W.type==="client"?"invoiced":"pending",date:W.date,by:W.by}]});}try{if(window._gcAddToRegister&&W.pid){var _isClient=W.type==="client";var _paid=(W.status==="paid");if(!_isClient||_paid){window._gcAddToRegister({srcInvId:W.id,pid:W.pid,payee:_isClient?(W.client||"Client"):W.sub,desc:(_isClient?"Client Payment":"Sub Invoice")+": "+(W.desc||W.po||"—"),po:W.po,amount:parseFloat(W.amt)||0,amt:parseFloat(W.amt)||0,category:_isClient?"Client Invoice":"Subcontractor",date:W.date,source:_isClient?"clientinvoice":"subinvoice",method:"invoice",direction:_isClient?"in":"out",isIncome:_isClient,status:W.status||(_isClient?"invoiced":"pending")});}}}catch(_re){}te(!1),Y(T),se(`Invoice ${L.po} created — added to expenses`)},children:"Save"}),e.jsx("button",{style:ot,onClick:()=>te(!1),children:"Cancel"})]})]}),H==="sub"&&e.jsxs("div",{children:[z.length===0?e.jsx(Zn,{t:"No sub invoices",d:"Add sub invoices — PO# auto-fills from project, due by the 25th of each month, pay Friday",onA:()=>{Y({...T,po:"",type:"sub",recvDate:Lt()}),te(!0)},al:"+ New Sub Invoice"}):e.jsx("div",{style:{border:`1px solid ${u.bdr}`,borderRadius:6,overflow:"hidden"},children:e.jsx("div",{style:{overflowX:"auto"},children:e.jsxs("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12},children:[e.jsx("thead",{children:e.jsx("tr",{style:{background:"#f3f5f9"},children:["PO#","Project","Sub","Description","Amount","Received","Source","On Time?","Status","Actions"].map(W=>e.jsx("th",{style:{padding:"7px 10px",textAlign:"left",fontWeight:600,fontSize:10,color:u.tx2,textTransform:"uppercase",borderBottom:`1px solid ${u.bdr}`,whiteSpace:"nowrap"},children:W},W))})}),e.jsx("tbody",{children:z.map(W=>{const F=U(W),xe=kn.find(Re=>Re.name===W.sub&&Re.isSub),X=xe&&xe.insExp&&oa(xe.insExp)>0&&(xe.wcExempt||xe.wcExp&&oa(xe.wcExp)>0)&&xe.w9,de=W.source==="gmail"?{bg:"#ea4335",ic:"📧",l:"Gmail"}:W.source==="upload"?{bg:"#1a73e8",ic:"📎",l:"Upload"}:{bg:u.tx3,ic:"✏️",l:"Manual"};return Q&&Q.id===W.id?e.jsxs("tr",{style:{borderBottom:`1px solid ${u.bdr}`,background:"#eff6ff"},children:[e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:11,width:80,fontFamily:"monospace"},value:Q.po||"",onChange:Re=>y({...Q,po:Re.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsxs("select",{style:{...R,padding:"2px 4px",fontSize:10,width:130},value:Q.pid||"",onChange:Re=>{const K=Re.target.value,$e=K?yo(K):Q.po;y({...Q,pid:K,po:$e})},children:[e.jsx("option",{value:"",children:"Assign..."}),(window._gcJOPick?window._gcJOPick(Wt):Wt).map(Re=>e.jsxs("option",{value:Re.id,children:[Re.name,Re.autoPO?" ["+Re.autoPO+"]":""]},Re.id))]})}),e.jsxs("td",{style:{padding:"4px 6px"},children:[e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:100},list:"inv_subs",value:Q.sub||"",onChange:Re=>y({...Q,sub:Re.target.value})}),e.jsx("datalist",{id:"inv_subs",children:M.map(Re=>e.jsx("option",{value:Re.name},Re.id))})]}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:"100%"},value:Q.desc||"",onChange:Re=>y({...Q,desc:Re.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:11,width:80,fontWeight:700},type:"number",step:"0.01",value:Q.amt||"",onChange:Re=>y({...Q,amt:Re.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:100},type:"date",value:Q.recvDate||"",onChange:Re=>y({...Q,recvDate:Re.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsxs("span",{style:{padding:"2px 6px",borderRadius:8,fontSize:9,fontWeight:600,color:"#fff",background:de.bg},children:[de.ic," ",de.l]})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("select",{style:{...R,padding:"2px 4px",fontSize:10,width:80},value:Q.status||"received",onChange:Re=>y({...Q,status:Re.target.value}),children:["received","approved","paid","rejected"].map(Re=>e.jsx("option",{children:Re},Re))})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx(Wa,{s:Q.status})}),e.jsxs("td",{style:{padding:"4px 6px",whiteSpace:"nowrap"},children:[e.jsx("button",{style:{background:u.grn,color:"#fff",border:"none",borderRadius:3,padding:"2px 8px",fontSize:10,cursor:"pointer",marginRight:3},onClick:()=>{Oa(Re=>Re.map(K=>K.id===W.id?{...K,...Q,amt:parseFloat(Q.amt)||W.amt}:K)),y(null),se("Invoice updated")},children:"Save"}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:11},onClick:()=>y(null),children:"Cancel"})]})]},W.id):e.jsxs("tr",{style:{borderBottom:`1px solid ${u.bdr}`,background:W.status==="received"?"#fffbeb":F&&W.status!=="paid"?"#fef2f2":""},children:[e.jsx("td",{style:{padding:"6px 10px"},children:(()=>{const Re=yo(W.pid),K=!Re||!W.po||W.po===Re;return e.jsxs("div",{children:[e.jsx("b",{style:{fontFamily:"monospace",fontSize:13,color:K?"#2563eb":"#dc2626",background:K?"#2563eb10":"#dc262610",padding:"2px 8px",borderRadius:4,border:`1px solid ${K?"#2563eb25":"#dc262640"}`},children:W.po||"—"}),!K&&e.jsxs("div",{style:{fontSize:10,color:"#dc2626",fontWeight:700,marginTop:2,padding:"2px 6px",background:"#fef2f2",borderRadius:3},children:["⚠️ Mismatch! Project PO: ",Re," ",e.jsx("button",{style:{background:"#dc2626",color:"#fff",border:"none",borderRadius:3,padding:"1px 6px",fontSize:9,cursor:"pointer",marginLeft:4},onClick:$e=>{$e.stopPropagation(),Oa(ze=>ze.map(et=>et.id===W.id?{...et,po:Re}:et)),se(`PO fixed → ${Re}`)},children:"Fix →"})]})]})})()}),e.jsx("td",{style:{padding:"6px 10px"},children:(()=>{const Re=Wt.find(K=>K.id===W.pid);return Re?e.jsxs("span",{children:[/* patch JOBLINK */e.jsx("span",{className:"gc-joblink",role:"link",title:"Open the job","data-gc-joblink":W.pid,onClick:function(_jl){window._gcJobLink&&window._gcJobLink(W.pid,_jl)},children:Re.name})," ",e.jsx(__gcStable("or",or),{pid:W.pid})]}):e.jsxs("select",{style:{...R,padding:"2px 4px",fontSize:10,width:120},value:W.pid||"",onChange:K=>{const $e=K.target.value,ze=Wt.find(et=>et.id===$e);Oa(et=>et.map(ve=>ve.id===W.id?{...ve,pid:$e,po:(ze==null?void 0:ze.autoPO)||ve.po}:ve))},children:[e.jsx("option",{value:"",children:"Assign..."}),(window._gcInvLink&&window._gcInvLink.pickJobs?window._gcInvLink.pickJobs(W,(window._gcJOPick?window._gcJOPick(Wt):Wt)):(window._gcJOPick?window._gcJOPick(Wt):Wt))/* INVLINK-B3: the guesses first */.map(K=>e.jsxs("option",{value:K.id,children:[K.name,K.autoPO?" ["+K.autoPO+"]":""]},K.id))]})})()}),e.jsx("td",{style:{padding:"6px 10px"},children:(function(){var _list=(M||[]).filter(function(_s){return _s&&_s.name;});var _subD=window._gcDecodeEnt?window._gcDecodeEnt(W.sub):W.sub;var _hit=_list.find(function(_s){return _s.name===W.sub||(window._gcSameName&&window._gcSameName(_s.name,W.sub));})||(window._gcSubFind&&window._gcSubFind(_list,W.sub))/* patch SUBKNOWN */;if(_hit&&_list.indexOf(_hit)<0)_list=_list.concat([_hit]);var _known=!!_hit;/* QAFIX-ENT: matched and shown decoded */var _setSub=function(_v){Oa(function(_l){var _u=_l.map(function(_x){return _x.id===W.id?{..._x,sub:_v,updatedAt:new Date().toISOString(),savedAt:new Date().toISOString()}:_x;});try{if(window.idbSet)window.idbSet("invs",_u);}catch(_e){}try{if(window._gcRecIDBput)window._gcRecIDBput("invs",_u);}catch(_e){}try{if(window._gcApplySync)window._gcApplySync("invs",_u);}catch(_e){}try{if(window._supaUpsert)window._supaUpsert("invs",_u);}catch(_e){}return _u;});try{if(_v){var _L=JSON.parse(localStorage.getItem("gc_invoice_learn")||"{}");_L.vendors=_L.vendors||{};var _k=String(W.fileName||W.desc||"").toLowerCase().replace(/[^a-z0-9 ]+/g," ").replace(/\s+/g," ").trim();if(_k.length>=4)_L.vendors[_k]=_v;localStorage.setItem("gc_invoice_learn",JSON.stringify(_L));}}catch(_e){}se(_v?("Sub set to "+_v):"Sub cleared");};return e.jsxs("div",{children:[(W.sub&&!_known&&!(window._gcIsSupplierInv&&window._gcIsSupplierInv(W)))?e.jsxs("div",{style:{fontSize:9,color:"#dc2626",fontWeight:700,marginBottom:2},children:["\u26A0 \u201C",_subD,"\u201D is not in your sub list \u2014 pick the right one"]}):null,e.jsxs("select",{style:{...R,padding:"2px 4px",fontSize:10,width:140,borderColor:(W.sub&&!_known&&!(window._gcIsSupplierInv&&window._gcIsSupplierInv(W)))?"#dc2626":undefined},value:_known?_hit.name:"",onChange:function(_ev){_setSub(_ev.target.value);},children:[e.jsx("option",{value:"",children:W.sub?"\u2014 fix sub \u2014":"Select sub..."}),_list.map(function(_s){return e.jsx("option",{value:_s.name,children:_s.name+(_s.trade?(" ("+_s.trade+")"):"")},_s.id||_s.name);})]})]});})()}),e.jsx("td",{style:{padding:"6px 10px",color:u.tx2,maxWidth:200,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"},children:W.desc||"—"}),e.jsx("td",{style:{padding:"6px 10px"},children:W.amt?e.jsx("b",{children:ue(W.amt)}):"—"}),e.jsx("td",{style:{padding:"6px 10px"},children:Ut(W.recvDate)}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsxs("span",{style:{padding:"2px 6px",borderRadius:8,fontSize:9,fontWeight:600,color:"#fff",background:de.bg},children:[de.ic," ",de.l]})}),e.jsx("td",{style:{padding:"6px 10px"},children:[F?e.jsx("span",{style:{color:u.red,fontWeight:700},children:"⚠️ LATE"}):e.jsx("span",{style:{color:u.grn,fontWeight:600},children:"✓ On Time"}),window._gcPayOverCell?e.jsx("div",{"data-gcpo-cell":W.id,dangerouslySetInnerHTML:{__html:window._gcPayOverCell(W)}}):null/* patch PAYOVER */]}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsx(Wa,{s:W.status})}),e.jsxs("td",{style:{padding:"6px 10px",whiteSpace:"nowrap"},children:[e.jsx("button",{style:{background:u.acc+"15",border:`1px solid ${u.acc}`,color:u.acc,cursor:"pointer",fontSize:10,padding:"2px 8px",borderRadius:3,marginRight:3,fontWeight:600},onClick:()=>y({...W,amt:String(W.amt||"")}),title:"Edit all fields",children:"EDIT"}),W.status==="received"&&e.jsxs(e.Fragment,{children:[e.jsx("button",{style:{...ht,padding:"2px 8px",fontSize:10,background:u.grn,marginRight:3},onClick:()=>{if(!W.pid){se("Assign a project first");return}if(!W.amt){se("Enter amount first");return}Ee(W)},children:"✅ Approve"}),e.jsx("button",{style:{...ot,padding:"2px 8px",fontSize:10,color:u.red},onClick:()=>{window._gcFoAsk("Reject "+W.po+"?","Yes").then(_y=>{_y&&(Oa(Re=>Re.map(K=>K.id===W.id?{...K,status:"rejected"}:K)),Nn(Re=>Re.map(K=>K&&K.subInvId===W.id&&K.status!=="rejected"?{...K,status:"rejected"}:K)))})},children:"✕"})]}),W.status==="approved"&&X&&e.jsx("button",{style:{...ht,padding:"2px 8px",fontSize:10,background:u.acc2},onClick:()=>Je(W),children:"💰 Pay"}),W.status==="approved"&&!X&&e.jsx("span",{style:{fontSize:10,color:u.red,fontWeight:600},children:"⛔ Docs missing"}),W.status==="paid"&&e.jsxs(e.Fragment,{children:[e.jsxs("span",{style:{fontSize:10,color:u.grn},children:["✓ Paid ",W.paidDate?Ut(W.paidDate):""]}),e.jsx("button",{style:{...ot,padding:"1px 6px",fontSize:9,marginLeft:3},onClick:()=>{window._gcFoAsk("Unmark paid? This will revert to approved.","Yes").then(_y=>{_y&&(Oa(Re=>Re.map(K=>K.id===W.id?{...K,status:"approved",paidDate:""}:K)),se("Reverted to approved"))})},children:"Undo"})]}),W.status==="rejected"&&e.jsx("span",{style:{fontSize:10,color:u.red},children:"✕ Rejected"}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:11,marginLeft:4},onClick:()=>{window._gcFoAsk("Delete "+W.po+"?","🗑 Delete").then(_y=>{_y&&(window._gcTombstoneInv&&window._gcTombstoneInv(W.id),(window._gcxDel&&window._gcxDel("invs",W.id),Oa(Re=>Re.filter(K=>K.id!==W.id))))})},title:"Delete",children:"🗑"})]})]},W.id)})})]})})}),e.jsxs("div",{style:{...Ke,marginTop:10,padding:"8px 12px",fontSize:11},children:[e.jsx("b",{children:"Rules:"})," All sub invoices require a PO#. Due by ",e.jsx("b",{children:"Wednesday"})," each week. Approved invoices auto-create expenses → P&L updates immediately. Payment on ",e.jsx("b",{children:"Friday"})," only if sub has GL insurance + WC + W-9 on file. ",e.jsx("b",{children:"📧 Check Gmail"})," pulls invoices from office\x40grayco-cs.com automatically — review, assign project, and approve before payment."]})]}),H==="client"&&e.jsx("div",{children:De.length===0?e.jsx(Zn,{t:"No client invoices",d:"Bill clients — PO# auto-fills from project",onA:()=>{Y({...T,po:"",type:"client"}),te(!0)},al:"+ New Client Invoice"}):e.jsx("div",{style:{border:`1px solid ${u.bdr}`,borderRadius:6,overflow:"hidden"},children:e.jsx("div",{style:{overflowX:"auto"},children:e.jsxs("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12},children:[e.jsx("thead",{children:e.jsx("tr",{style:{background:"#f3f5f9"},children:["PO#","Project","Client","Description","Amount","Status","Sent","Due","Actions"].map(W=>e.jsx("th",{style:{padding:"7px 10px",textAlign:"left",fontWeight:600,fontSize:10,color:u.tx2,textTransform:"uppercase",borderBottom:`1px solid ${u.bdr}`,whiteSpace:"nowrap"},children:W},W))})}),e.jsx("tbody",{children:De.map(W=>{var xe;return Q&&Q.id===W.id?e.jsxs("tr",{style:{borderBottom:`1px solid ${u.bdr}`,background:"#eff6ff"},children:[e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:11,width:80,fontFamily:"monospace"},value:Q.po||"",onChange:X=>y({...Q,po:X.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsxs("select",{style:{...R,padding:"2px 4px",fontSize:10,width:130},value:Q.pid||"",onChange:X=>{const de=X.target.value,Oe=de?yo(de):Q.po;y({...Q,pid:de,po:Oe})},children:[e.jsx("option",{value:"",children:"—"}),(window._gcJOPick?window._gcJOPick(Wt):Wt).map(X=>e.jsxs("option",{value:X.id,children:[X.name,X.autoPO?" ["+X.autoPO+"]":""]},X.id))]})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:100},value:Q.client||"",onChange:X=>y({...Q,client:X.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:"100%"},value:Q.desc||"",onChange:X=>y({...Q,desc:X.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:11,width:80,fontWeight:700},type:"number",step:"0.01",value:Q.amt||"",onChange:X=>y({...Q,amt:X.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("select",{style:{...R,padding:"2px 4px",fontSize:10,width:80},value:Q.status||"draft",onChange:X=>y({...Q,status:X.target.value}),children:["paid","not paid","draw","sent","overdue"].map(X=>e.jsx("option",{children:X},X))})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:100},type:"date",value:Q.due||"",onChange:X=>y({...Q,due:X.target.value})})}),e.jsxs("td",{style:{padding:"4px 6px",whiteSpace:"nowrap"},children:[e.jsx("button",{style:{background:u.grn,color:"#fff",border:"none",borderRadius:3,padding:"2px 8px",fontSize:10,cursor:"pointer",marginRight:3},onClick:()=>{Oa(X=>{var _u=X.map(de=>de.id===W.id?{...de,...Q,amt:parseFloat(Q.amt)||W.amt}:de);try{if(window.idbSet)window.idbSet("invs",_u);}catch(e){}try{if(window._gcApplySync)window._gcApplySync("invs",_u);}catch(e){}try{if(window._supaUpsert)window._supaUpsert("invs",_u);}catch(e){}try{if(window._gcPushAll)window._gcPushAll();}catch(e){}return _u;}),y(null),se("Invoice updated & saved")},children:"Save"}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:11},onClick:()=>y(null),children:"Cancel"})]})]},W.id):e.jsxs("tr",{style:{borderBottom:`1px solid ${u.bdr}`},children:[e.jsx("td",{style:{padding:"6px 10px",fontWeight:700,fontFamily:"monospace"},children:e.jsxs("a",{href:"#",onClick:function(ev){ev.preventDefault();ev.stopPropagation();window._gcViewInvoicePDF&&window._gcViewInvoicePDF(W.id,W.pid)},style:{color:u.acc||"#3498db",textDecoration:"underline",cursor:"pointer"},title:"Open invoice document",children:[(window._gcInvPoCell?window._gcInvPoCell(W):(W.po||"—"))/* INVLINK-B1: the job's PO, never "view"; the invoice # under it (two invoices on one job no longer look doubled) */," 📄",(window._gcInvNumCell&&window._gcInvNumCell(W))?e.jsx("span",{style:{display:"block",fontSize:10,fontWeight:600,color:"#64748b",textDecoration:"none"},children:"#"+window._gcInvNumCell(W)}):null]})}),e.jsx("td",{style:{padding:"6px 10px"},children:((xe=Wt.find(X=>X.id===W.pid))==null?void 0:xe.name)||W.project||"—"}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsx("b",{children:W.client||"—"})}),e.jsx("td",{style:{padding:"6px 10px",color:u.tx2},children:W.desc||"—"}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsx("b",{children:ue(W.amt)})}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsx(Wa,{s:window._invStatus?window._invStatus(W,window._crm||{}):W.status})}),e.jsx("td",{style:{padding:"6px 10px",whiteSpace:"nowrap"},children:(W.sentDate||W.date||W.recvDate)?Ut(W.sentDate||W.date||W.recvDate):"—"}),e.jsx("td",{style:{padding:"6px 10px",whiteSpace:"nowrap"},children:(function(){var _d=W.due||W.dueDate;if(!_d){var _b=W.sentDate||W.date||W.recvDate;if(_b){var _dt=new Date(_b);if(!isNaN(_dt)){_dt.setDate(_dt.getDate()+30);_d=_dt.toISOString().slice(0,10);}}}if(!_d)return "—";var _st=String(W.status||"").toLowerCase();var _isDraft=(_st==="draft"||_st==="open"||_st===""||!W.sentDate);var _ov=(!_isDraft&&_st!=="paid"&&new Date(_d+"T23:59:59")<new Date());return e.jsx("span",{style:{color:_ov?"#e11d48":"inherit",fontWeight:_ov?700:400},children:Ut(_d)+(_ov?" (past due)":"")});})()}),e.jsxs("td",{style:{padding:"6px 10px",whiteSpace:"nowrap"},children:[e.jsx("button",{style:{background:u.acc+"15",border:`1px solid ${u.acc}`,color:u.acc,cursor:"pointer",fontSize:10,padding:"2px 8px",borderRadius:3,marginRight:3,fontWeight:600},onClick:()=>y({...W,amt:String(W.amt||"")}),title:"Edit all fields",children:"EDIT"}),W.status!=="paid"&&e.jsx("div",{style:{display:"inline-flex",gap:3},children:["paid","not paid","draw","sent","overdue"].filter(X=>X!==W.status).map(X=>e.jsx("button",{style:{...ot,padding:"2px 6px",fontSize:9},onClick:()=>Oa(de=>de.map(Oe=>Oe.id===W.id?{...Oe,status:X}:Oe)),children:X},X))}),W.status==="paid"&&e.jsx("span",{style:{fontSize:10,color:u.grn},children:"✓ Paid"}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:11,marginLeft:4},onClick:()=>{window._gcFoAsk("Delete "+W.po+"?","🗑 Delete").then(_y=>{_y&&(window._gcTombstoneInv&&window._gcTombstoneInv(W.id),(window._gcxDel&&window._gcxDel("invs",W.id),Oa(X=>X.filter(de=>de.id!==W.id))))})},title:"Delete",children:"🗑"})]})]},W.id)})})]})})})}),(function(){var _poN=Wt.filter(W=>W.autoPO&&["active","approved","estimating","bidding"].includes(W.status)).length,_poMiss=z.filter(W=>!W.po&&W.status==="received").length,_poOpen=!1;try{_poOpen=localStorage.getItem("gc_inv_po_open")==="1"}catch(_e){}return e.jsxs("details",{id:"gc-inv-po","data-gc-keep":"1",open:_poOpen,onToggle:function(ev){var d=ev.currentTarget,o=!!d.open;try{localStorage.setItem("gc_inv_po_open",o?"1":"0")}catch(_e){}try{var a=d.querySelector(".gc-inv-po-arrow");if(a&&a.firstChild)a.firstChild.nodeValue=o?"▾":"▸"}catch(_e){}},style:{...Ke,marginTop:16,marginBottom:12,padding:"8px 12px",borderLeft:`3px solid ${u.acc}`},children:[e.jsxs("summary",{title:"Show or hide the PO numbers of the active projects",style:{display:"flex",alignItems:"center",gap:8,fontSize:12},children:[e.jsxs("b",{style:{fontSize:12},children:["📋 Active Project POs (",_poN,")"]}),e.jsx("span",{className:"gc-inv-po-arrow",style:{fontSize:12,color:u.tx2},children:_poOpen?"▾":"▸"}),_poMiss>0&&e.jsxs("span",{style:{fontSize:11,color:u.red,fontWeight:600},children:["⚠️ ",_poMiss," missing PO#"]})]}),e.jsxs("div",{style:{marginTop:8},children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6},children:[e.jsx("b",{style:{fontSize:12},children:"📋 Active Project POs — Subs must include PO# on all invoices"}),e.jsxs("span",{style:{fontSize:10,color:u.tx2},children:[Wt.filter(W=>W.autoPO&&W.status==="active").length," active"]})]}),e.jsx("div",{style:{display:"flex",gap:6,flexWrap:"wrap"},children:Wt.filter(W=>W.autoPO&&["active","approved","estimating","bidding"].includes(W.status)).map(W=>e.jsxs("span",{onClick:()=>{navigator.clipboard.writeText(W.autoPO).then(()=>se("PO "+W.autoPO+" copied")).catch(()=>{})},style:{display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:6,background:"linear-gradient(135deg,#2563eb08,#1d4ed812)",border:"1px solid #2563eb30",cursor:"pointer",fontSize:11},title:"Click to copy PO "+W.autoPO,children:[e.jsx("b",{style:{fontFamily:"monospace",color:"#2563eb",fontSize:13,letterSpacing:.5},children:W.autoPO}),e.jsx("span",{style:{color:u.tx2},children:W.name}),W.pm&&e.jsxs("span",{style:{fontSize:9,color:u.tx3},children:["(",W.pm,")"]}),e.jsx("span",{style:{fontSize:9,color:u.tx3},children:"📋"})]},W.id))}),z.filter(W=>!W.po&&W.status==="received").length>0&&e.jsxs("div",{style:{marginTop:6,padding:"4px 8px",background:"#fef2f2",borderRadius:4,fontSize:11,color:u.red,fontWeight:600},children:["⚠️ ",z.filter(W=>!W.po&&W.status==="received").length," invoice(s) missing PO# — assign a project below to auto-fill"]})]})]})})()]})},od=()=>e.jsx(__gcStable("To",To),{title:"Warranties",desc:"Track per project for callbacks",items:Ts,setItems:rs,fid:"WAR",fields:[{k:"pid",l:"Project",type:"select",opts:[{v:"",l:"Select..."},...Wt.map(g=>({v:g.id,l:g.name}))],req:1},{k:"item",l:"Item",req:1},{k:"wtype",l:"Type",type:"select",opts:["Material","Labor","Both"],def:"Material"},{k:"start",l:"Start",type:"date",def:Lt()},{k:"end",l:"Expires",type:"date"},{k:"vendor",l:"Vendor"}],cols:[{k:"proj",l:"Project",r:g=>{var te;return((te=Wt.find(H=>H.id===g.pid))==null?void 0:te.name)||"—"}},{k:"item",l:"Item",r:g=>e.jsx("b",{children:g.item})},{k:"wtype",l:"Type"},{k:"end",l:"Expires",r:g=>{if(!g.end)return"—";const te=oa(g.end)<0;return e.jsxs("span",{style:{color:te?u.red:u.grn,fontWeight:600},children:[Ut(g.end),te&&" EXPIRED"]})}},{k:"vendor",l:"Vendor"}]}),Vo=["#3b82f6","#10b981","#f59e0b","#ef4444","#8b5cf6","#ec4899","#06b6d4","#f97316","#14b8a6","#6366f1","#84cc16","#e11d48","#0ea5e9","#a855f7","#d946ef","#22d3ee"],vl=g=>{if(!g)return"#94a3b8";const te=Wt.findIndex(H=>H.id===g);return te>=0?Vo[te%Vo.length]:"#94a3b8"},_schedNav={m:new Date().getMonth(),y:new Date().getFullYear()},Su=()=>{const[g,te]=ce.useState(!1),[H,_]=ce.useState(null),[_pidF,_setPidF]=ce.useState(function(){try{var h=window.__gcSchedOpen;return h&&Date.now()-h.at<15000&&h.pid||null}catch(_e){return null}})/* patch TENTPOST */,Q={title:"",pid:"",date:Lt(),endDateSch:"",time:"08:00",endTime:"17:00",assignee:(be&&Wt.find(function(p){return p.id===be.id;})||{}).pm||sr.name||"",vendor:"",type:"work",address:"",notes:"",scope:"company",schedFor:""},[y,T]=ce.useState(Q),[L,Y]=ce.useState((Date.now()-(_schedNav.at||0)>6e5&&(_schedNav.m=new Date().getMonth(),_schedNav.y=new Date().getFullYear()),_schedNav.m))/*SCHEDMONTH: 10 min untouched → the current month*/,[We,B]=ce.useState(_schedNav.y),_ncS=!!(window._gcPMNoCo&&window._gcPMNoCo.on()),[U0,Z]=ce.useState(function(){try{var h=window.__gcSchedOpen;return h&&Date.now()-h.at<15000&&h.scope||"mine"}catch(_e){return"mine"}}),U=_ncS&&(U0==="company"||U0==="all")?"mine":U0/* patch PMNOCO: a PM has no company tab */,_gcTPset=(window._gcSchedSet=function(o){try{if(o&&o.pid!==undefined)_setPidF(o.pid);if(o&&o.scope)Z(o.scope)}catch(_e){}}),/* patch TENTPOST */[w,E]=ce.useState(""),q=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],ke=!_ncS&&(String(sr.payType||"").toLowerCase()==="owner"||sr.role==="Admin"||/office/i.test(sr.role||"")),De=w||(yi||n).name,Ve=/*PREBIDSCHED*/(window._gcPrebidSched?window._gcPrebidSched.years(la.concat(window._gcPrebidSched.rows(la))):[...new Set(la.map(F=>{const xe=F.date||"";return xe?parseInt(xe.slice(0,4)):new Date().getFullYear()}))]);Ve.includes(new Date().getFullYear())||Ve.push(new Date().getFullYear()),Ve.sort((F,xe)=>xe-F);const xt=(function(){
+`+Oe,K=Re.match(/\[[\s\S]*?\]/);if(K)try{const $e=JSON.parse(K[0]);if($e.length===0){se("No new invoice emails found in last 7 days");return}let ze=0;$e.forEach(et=>{var ye;if(!Ba.find(Te=>Te.gmailSubject===et.subject&&Te.gmailFrom===et.senderEmail)){let Te="",J="";const Ne=(et.senderName||et.senderEmail||"").toLowerCase(),j=Wt.filter(Pt=>Pt.autoPO).map(Pt=>({pid:Pt.id,po:Pt.autoPO})),kt=(et.subject||"")+" "+(et.description||"")+" "+(et.senderName||"");for(const Pt of j)if(kt.includes(Pt.po)){Te=Pt.pid,J=Pt.po;break}/* BILLMATCH: the sub being on a job is not the bill's job — no PO on it: the office picks */const qe={id:$t("INV"),type:"sub",pid:Te,sub:et.senderName||et.senderEmail||"Unknown",po:J||"",amt:et.amount?String(parseFloat(String(et.amount).replace(/[^0-9.\-]/g,""))||""):"",desc:et.subject||et.description||"Gmail import",recvDate:((ye=et.date)==null?void 0:ye.slice(0,10))||Lt(),status:"received",source:"gmail",gmailSubject:et.subject,gmailFrom:et.senderEmail,by:"Gmail Auto-Import",autoMatched:!!Te};Oa(Pt=>[...Pt,qe]),ze++}}),se(ze>0?`📧 ${ze} new invoice(s) imported from Gmail — review amounts and approve`:"All Gmail invoices already imported")}catch{se("Found emails but couldn't parse — check Gmail manually")}else Re.includes("no invoice")||Re.includes("No invoice")||Re.includes("didn't find")?se("No new invoice emails found"):se("Gmail connected — check manually for invoices or try again")}catch{se("Gmail connection requires setup — upload invoices manually for now")}},children:"📧 Check Gmail"}),e.jsx("button",{type:"button","data-pgm":"inv","aria-haspopup":"menu",title:"More for invoices",children:"⋯ More"})]})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:12},children:[e.jsxs("div",{style:{...Ke,borderLeft:`3px solid ${u.red}`,padding:"8px 12px"},children:[e.jsx("div",{style:{fontSize:10,fontWeight:700,color:u.red,textTransform:"uppercase"},children:"Sub Invoice Deadline"}),e.jsx("div",{style:{fontSize:14,fontWeight:700},children:"Every Wednesday"}),e.jsxs("div",{style:{fontSize:11,color:u.tx2},children:["Next: ",Ut(Z),ke&&q<5?" — PAST DUE":""]})]}),e.jsxs("div",{style:{...Ke,borderLeft:`3px solid ${u.grn}`,padding:"8px 12px"},children:[e.jsx("div",{style:{fontSize:10,fontWeight:700,color:u.grn,textTransform:"uppercase"},children:"Pay Day"}),e.jsx("div",{style:{fontSize:14,fontWeight:700},children:"Every Friday"}),e.jsxs("div",{style:{fontSize:11,color:u.tx2},children:["Next: ",Ut(w)," · ",ue(Ve.reduce((W,F)=>W+(parseFloat(F.amt)||0),0))," pending"]})]}),e.jsxs("div",{style:{...Ke,borderLeft:`3px solid ${xt.length?u.red:u.tx3}`,padding:"8px 12px"},children:[e.jsx("div",{style:{fontSize:10,fontWeight:700,color:xt.length?u.red:u.tx3,textTransform:"uppercase"},children:"Late Invoices"}),e.jsx("div",{style:{fontSize:14,fontWeight:700,color:xt.length?u.red:u.grn},children:xt.length}),e.jsx("div",{style:{fontSize:11,color:u.tx2},children:xt.length?"Received after Wednesday":"All on time"})]})]}),null,e.jsx("div",{style:{display:"flex",gap:0,marginBottom:12,borderBottom:`2px solid ${u.bdr}`},children:(window._gcInvLink&&window._gcInvLink.tabs?window._gcInvLink.tabs(De.length,Ba,W=>(_shA||_shP.has(W.pid)),H):[{id:"client",l:`Client Invoices (${De.length})`},{id:"sub",l:`Sub Invoices (${z.length})`}])/* INVLINK-B2: Client · Sub · Supplier */.map(W=>e.jsx("button",{onClick:()=>{document.activeElement&&document.activeElement.blur&&document.activeElement.blur();window.__GC_INV_TAB__={tab:W.tab||W.id};if(W.sup){window._gcInvTab=W.sup;window._gcInvLink&&window._gcInvLink.retab&&window._gcInvLink.retab();}_(W.tab||W.id)},style:{padding:"7px 18px",border:"none",background:"none",borderBottom:(W.on!=null?W.on:H===W.id)?`2px solid ${u.acc}`:"2px solid transparent",color:(W.on!=null?W.on:H===W.id)?u.acc:u.tx2,fontWeight:(W.on!=null?W.on:H===W.id)?700:400,fontSize:12,cursor:"pointer",fontFamily:"inherit",marginBottom:-2},children:W.l},W.id))}),e.jsxs(If,{open:g,close:()=>te(!1),title:L.type==="sub"?"New Sub Invoice":"New Client Invoice",children:[e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8},children:[e.jsx(re,{l:"PO # (Auto from Project)",children:e.jsx("input",{style:{...R,fontWeight:700,fontFamily:"monospace",background:L.po?"#f0fff4":"#fff5f5"},value:L.po,onChange:W=>Y({...L,po:W.target.value}),placeholder:"Select project to auto-fill"})}),e.jsx(re,{l:"Project",children:e.jsxs("select",{style:R,value:L.pid,onChange:W=>{const F=W.target.value,xe=F?N(F):L.po,_proj=F?Wt.find(function(p){return p.id===F}):null;Y({...L,pid:F,po:xe,client:_proj?_proj.client||"":"",sub:"",amt:L.type==="client"&&_proj?String(Math.max(0,(_proj.contract||0)-(_proj.drawPayments||[]).reduce(function(a,p){return a+(parseFloat(p.amt)||0)},0))):""})},children:[e.jsx("option",{value:"",children:"Select..."}),(window._gcJOPick?window._gcJOPick(Wt):Wt).map(W=>e.jsxs("option",{value:W.id,children:[W.name,W.autoPO?` (${W.autoPO})`:""]},W.id))]})}),e.jsx(re,{l:"Amount",children:e.jsx("input",{style:R,type:"number",step:"0.01",value:L.amt,onChange:W=>Y({...L,amt:W.target.value})})}),L.type==="sub"&&e.jsx(re,{l:"Subcontractor",children:e.jsxs("select",{style:R,value:L.sub,onChange:W=>{var _sn=W.target.value,_bidAmt="";if(L.pid&&_sn){var _p=Wt.find(function(p){return p.id===L.pid});if(_p&&_p.subs){var _s=_p.subs.find(function(s){return s.name===_sn});if(_s&&_s.bidAmt)_bidAmt=String(parseFloat(_s.bidAmt))}};Y({...L,sub:_sn,amt:L.amt||_bidAmt})},children:[e.jsx("option",{value:"",children:"Select sub..."}),M.map(W=>e.jsxs("option",{value:W.name,children:[W.name," (",W.trade,")"]},W.id))]})}),L.type==="sub"&&e.jsx(re,{l:"Date Received",children:e.jsx("input",{style:R,type:"date",value:L.recvDate,onChange:W=>Y({...L,recvDate:W.target.value})})}),L.type==="client"&&e.jsx(re,{l:"Bill To",children:e.jsx("input",{style:R,value:L.client,onChange:W=>Y({...L,client:W.target.value})})}),L.type==="client"&&e.jsx(re,{l:"Due Date",children:e.jsx("input",{style:R,type:"date",value:L.due,onChange:W=>Y({...L,due:W.target.value})})}),e.jsx(re,{l:"Description",s:(L.type==="sub",1),children:e.jsx("input",{style:R,value:L.desc,onChange:W=>Y({...L,desc:W.target.value})})})]}),L.type==="sub"&&L.recvDate&&new Date(L.recvDate+"T12:00:00").getDay()>3&&e.jsx("div",{style:{marginTop:8,padding:6,background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:4,fontSize:11,color:u.red,fontWeight:600},children:"⚠️ LATE — This invoice was received after the 25th deadline"}),!L.po&&e.jsx("div",{style:{marginTop:8,padding:6,background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:4,fontSize:11,color:u.red,fontWeight:600},children:"PO number is required on all invoices"}),e.jsxs("div",{style:{display:"flex",gap:6,marginTop:12},children:[e.jsx("button",{style:ht,onClick:()=>{if(!L.po){se("PO number required");return}if(!L.pid){se("Project required");return}if(!L.amt){se("Amount required");return}if(L.type==="sub"&&!L.sub){se("Subcontractor required");return}if(window._gcDupGuardNew&&!window._gcDupGuardNew(L)){se("Not saved — that invoice is already in the CRM");return}var _pidFix=L.pid;if(!_pidFix&&L.po){var _mp=Wt.find(function(p){return p.autoPO&&p.autoPO.toLowerCase()===String(L.po).toLowerCase()});if(_mp)_pidFix=_mp.id;}const W={...L,pid:_pidFix||L.pid,id:$t("INV"),status:L.type==="client"&&(!L.status||L.status==="received")?"draft":L.status,amt:parseFloat(L.amt)||0,date:Lt(),by:n.name,late:L.type==="sub"&&L.recvDate&&new Date(L.recvDate+"T12:00:00").getDay()>3};Oa(F=>[...F,W]);if(W.pid&&W.type!=="client"){Nn(F=>{var _jx=window._gcCostRowFor?window._gcCostRowFor(F,W):null;if(_jx)return F.map(function(x){return x===_jx?{...x,subInvId:W.id,_fromSub:!0,updatedAt:new Date().toISOString()}:x});return[...F,{id:$t("EXP"),pid:W.pid,subInvId:W.id,_fromSub:!0,type:W.type==="client"?"invoice":"expense",vendor:W.type==="sub"?W.sub:(W.client||"Client"),desc:(W.type==="sub"?"Sub Invoice":"Client Invoice")+": "+(W.desc||W.po||"—"),po:W.po,amt:W.amt,category:W.type==="sub"?"Subcontractor":"Client Invoice",status:W.type==="client"?"invoiced":"pending",date:W.date,by:W.by}]});}try{if(window._gcAddToRegister&&W.pid){var _isClient=W.type==="client";var _paid=(W.status==="paid");if(!_isClient||_paid){window._gcAddToRegister({srcInvId:W.id,pid:W.pid,payee:_isClient?(W.client||"Client"):W.sub,desc:(_isClient?"Client Payment":"Sub Invoice")+": "+(W.desc||W.po||"—"),po:W.po,amount:parseFloat(W.amt)||0,amt:parseFloat(W.amt)||0,category:_isClient?"Client Invoice":"Subcontractor",date:W.date,source:_isClient?"clientinvoice":"subinvoice",method:"invoice",direction:_isClient?"in":"out",isIncome:_isClient,status:W.status||(_isClient?"invoiced":"pending")});}}}catch(_re){}te(!1),Y(T),se(`Invoice ${L.po} created — added to expenses`)},children:"Save"}),e.jsx("button",{style:ot,onClick:()=>te(!1),children:"Cancel"})]})]}),H==="sub"&&e.jsxs("div",{children:[z.length===0?e.jsx(Zn,{t:"No sub invoices",d:"Add sub invoices — PO# auto-fills from project, due by the 25th of each month, pay Friday",onA:()=>{Y({...T,po:"",type:"sub",recvDate:Lt()}),te(!0)},al:"+ New Sub Invoice"}):e.jsx("div",{style:{border:`1px solid ${u.bdr}`,borderRadius:6,overflow:"hidden"},children:e.jsx("div",{style:{overflowX:"auto"},children:e.jsxs("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12},children:[e.jsx("thead",{children:e.jsx("tr",{style:{background:"#f3f5f9"},children:["PO#","Project","Sub","Description","Amount","Received","Source","On Time?","Status","Actions"].map(W=>e.jsx("th",{style:{padding:"7px 10px",textAlign:"left",fontWeight:600,fontSize:10,color:u.tx2,textTransform:"uppercase",borderBottom:`1px solid ${u.bdr}`,whiteSpace:"nowrap"},children:W},W))})}),e.jsx("tbody",{children:z.map(W=>{const F=U(W),xe=kn.find(Re=>Re.name===W.sub&&Re.isSub),X=xe&&xe.insExp&&oa(xe.insExp)>0&&(xe.wcExempt||xe.wcExp&&oa(xe.wcExp)>0)&&xe.w9,de=W.source==="gmail"?{bg:"#ea4335",ic:"📧",l:"Gmail"}:W.source==="upload"?{bg:"#1a73e8",ic:"📎",l:"Upload"}:{bg:u.tx3,ic:"✏️",l:"Manual"};return Q&&Q.id===W.id?e.jsxs("tr",{style:{borderBottom:`1px solid ${u.bdr}`,background:"#eff6ff"},children:[e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:11,width:80,fontFamily:"monospace"},value:Q.po||"",onChange:Re=>y({...Q,po:Re.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsxs("select",{style:{...R,padding:"2px 4px",fontSize:10,width:130},value:Q.pid||"",onChange:Re=>{const K=Re.target.value,$e=K?yo(K):Q.po;y({...Q,pid:K,po:$e})},children:[e.jsx("option",{value:"",children:"Assign..."}),(window._gcJOPick?window._gcJOPick(Wt):Wt).map(Re=>e.jsxs("option",{value:Re.id,children:[Re.name,Re.autoPO?" ["+Re.autoPO+"]":""]},Re.id))]})}),e.jsxs("td",{style:{padding:"4px 6px"},children:[e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:100},list:"inv_subs",value:Q.sub||"",onChange:Re=>y({...Q,sub:Re.target.value})}),e.jsx("datalist",{id:"inv_subs",children:M.map(Re=>e.jsx("option",{value:Re.name},Re.id))})]}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:"100%"},value:Q.desc||"",onChange:Re=>y({...Q,desc:Re.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:11,width:80,fontWeight:700},type:"number",step:"0.01",value:Q.amt||"",onChange:Re=>y({...Q,amt:Re.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:100},type:"date",value:Q.recvDate||"",onChange:Re=>y({...Q,recvDate:Re.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsxs("span",{style:{padding:"2px 6px",borderRadius:8,fontSize:9,fontWeight:600,color:"#fff",background:de.bg},children:[de.ic," ",de.l]})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("select",{style:{...R,padding:"2px 4px",fontSize:10,width:80},value:Q.status||"received",onChange:Re=>y({...Q,status:Re.target.value}),children:["received","approved","paid","rejected"].map(Re=>e.jsx("option",{children:Re},Re))})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx(Wa,{s:Q.status})}),e.jsxs("td",{style:{padding:"4px 6px",whiteSpace:"nowrap"},children:[e.jsx("button",{style:{background:u.grn,color:"#fff",border:"none",borderRadius:3,padding:"2px 8px",fontSize:10,cursor:"pointer",marginRight:3},onClick:()=>{Oa(Re=>Re.map(K=>K.id===W.id?{...K,...Q,amt:parseFloat(Q.amt)||W.amt}:K)),y(null),se("Invoice updated")},children:"Save"}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:11},onClick:()=>y(null),children:"Cancel"})]})]},W.id):e.jsxs("tr",{style:{borderBottom:`1px solid ${u.bdr}`,background:W.status==="received"?"#fffbeb":F&&W.status!=="paid"?"#fef2f2":""},children:[e.jsx("td",{style:{padding:"6px 10px"},children:(()=>{const Re=yo(W.pid),K=!Re||!W.po||W.po===Re;return e.jsxs("div",{children:[e.jsx("b",{style:{fontFamily:"monospace",fontSize:13,color:K?"#2563eb":"#dc2626",background:K?"#2563eb10":"#dc262610",padding:"2px 8px",borderRadius:4,border:`1px solid ${K?"#2563eb25":"#dc262640"}`},children:W.po||"—"}),!K&&e.jsxs("div",{style:{fontSize:10,color:"#dc2626",fontWeight:700,marginTop:2,padding:"2px 6px",background:"#fef2f2",borderRadius:3},children:["⚠️ Mismatch! Project PO: ",Re," ",e.jsx("button",{style:{background:"#dc2626",color:"#fff",border:"none",borderRadius:3,padding:"1px 6px",fontSize:9,cursor:"pointer",marginLeft:4},onClick:$e=>{$e.stopPropagation(),Oa(ze=>ze.map(et=>et.id===W.id?{...et,po:Re}:et)),se(`PO fixed → ${Re}`)},children:"Fix →"})]})]})})()}),e.jsx("td",{style:{padding:"6px 10px"},children:(()=>{const Re=Wt.find(K=>K.id===W.pid);return Re?e.jsxs("span",{children:[/* patch JOBLINK */e.jsx("span",{className:"gc-joblink",role:"link",title:"Open the job","data-gc-joblink":W.pid,onClick:function(_jl){window._gcJobLink&&window._gcJobLink(W.pid,_jl)},children:Re.name})," ",e.jsx(__gcStable("or",or),{pid:W.pid})]}):e.jsxs("select",{style:{...R,padding:"2px 4px",fontSize:10,width:120},value:W.pid||"",onChange:K=>{const $e=K.target.value,ze=Wt.find(et=>et.id===$e);Oa(et=>et.map(ve=>ve.id===W.id?{...ve,pid:$e,po:(ze==null?void 0:ze.autoPO)||ve.po}:ve))},children:[e.jsx("option",{value:"",children:"Assign..."}),(window._gcInvLink&&window._gcInvLink.pickJobs?window._gcInvLink.pickJobs(W,(window._gcJOPick?window._gcJOPick(Wt):Wt)):(window._gcJOPick?window._gcJOPick(Wt):Wt))/* INVLINK-B3: the guesses first */.map(K=>e.jsxs("option",{value:K.id,children:[K.name,K.autoPO?" ["+K.autoPO+"]":""]},K.id))]})})()}),e.jsx("td",{style:{padding:"6px 10px"},children:(function(){var _list=(M||[]).filter(function(_s){return _s&&_s.name;});var _subD=window._gcDecodeEnt?window._gcDecodeEnt(W.sub):W.sub;var _hit=_list.find(function(_s){return _s.name===W.sub||(window._gcSameName&&window._gcSameName(_s.name,W.sub));})||(window._gcSubFind&&window._gcSubFind(_list,W.sub))/* patch SUBKNOWN */;if(_hit&&_list.indexOf(_hit)<0)_list=_list.concat([_hit]);var _known=!!_hit;/* QAFIX-ENT: matched and shown decoded */var _setSub=function(_v){Oa(function(_l){var _u=_l.map(function(_x){return _x.id===W.id?{..._x,sub:_v,updatedAt:new Date().toISOString(),savedAt:new Date().toISOString()}:_x;});try{if(window.idbSet)window.idbSet("invs",_u);}catch(_e){}try{if(window._gcRecIDBput)window._gcRecIDBput("invs",_u);}catch(_e){}try{if(window._gcApplySync)window._gcApplySync("invs",_u);}catch(_e){}try{if(window._supaUpsert)window._supaUpsert("invs",_u);}catch(_e){}return _u;});try{if(_v){var _L=JSON.parse(localStorage.getItem("gc_invoice_learn")||"{}");_L.vendors=_L.vendors||{};var _k=String(W.fileName||W.desc||"").toLowerCase().replace(/[^a-z0-9 ]+/g," ").replace(/\s+/g," ").trim();if(_k.length>=4)_L.vendors[_k]=_v;localStorage.setItem("gc_invoice_learn",JSON.stringify(_L));}}catch(_e){}se(_v?("Sub set to "+_v):"Sub cleared");};return e.jsxs("div",{children:[(W.sub&&!_known&&!(window._gcIsSupplierInv&&window._gcIsSupplierInv(W)))?e.jsxs("div",{style:{fontSize:9,color:"#dc2626",fontWeight:700,marginBottom:2},children:["\u26A0 \u201C",_subD,"\u201D is not in your sub list \u2014 pick the right one"]}):null,e.jsxs("select",{style:{...R,padding:"2px 4px",fontSize:10,width:140,borderColor:(W.sub&&!_known&&!(window._gcIsSupplierInv&&window._gcIsSupplierInv(W)))?"#dc2626":undefined},value:_known?_hit.name:"",onChange:function(_ev){_setSub(_ev.target.value);},children:[e.jsx("option",{value:"",children:W.sub?"\u2014 fix sub \u2014":"Select sub..."}),_list.map(function(_s){return e.jsx("option",{value:_s.name,children:_s.name+(_s.trade?(" ("+_s.trade+")"):"")},_s.id||_s.name);})]})]});})()}),e.jsx("td",{style:{padding:"6px 10px",color:u.tx2,maxWidth:200,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"},children:W.desc||"—"}),e.jsx("td",{style:{padding:"6px 10px"},children:W.amt?e.jsx("b",{children:ue(W.amt)}):"—"}),e.jsx("td",{style:{padding:"6px 10px"},children:Ut(W.recvDate)}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsxs("span",{style:{padding:"2px 6px",borderRadius:8,fontSize:9,fontWeight:600,color:"#fff",background:de.bg},children:[de.ic," ",de.l]})}),e.jsx("td",{style:{padding:"6px 10px"},children:[F?e.jsx("span",{style:{color:u.red,fontWeight:700},children:"⚠️ LATE"}):e.jsx("span",{style:{color:u.grn,fontWeight:600},children:"✓ On Time"}),window._gcPayOverCell?e.jsx("div",{"data-gcpo-cell":W.id,dangerouslySetInnerHTML:{__html:window._gcPayOverCell(W)}}):null/* patch PAYOVER */]}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsx(Wa,{s:W.status})}),e.jsxs("td",{style:{padding:"6px 10px",whiteSpace:"nowrap"},children:[e.jsx("button",{style:{background:u.acc+"15",border:`1px solid ${u.acc}`,color:u.acc,cursor:"pointer",fontSize:10,padding:"2px 8px",borderRadius:3,marginRight:3,fontWeight:600},onClick:()=>y({...W,amt:String(W.amt||"")}),title:"Edit all fields",children:"EDIT"}),W.status==="received"&&e.jsxs(e.Fragment,{children:[e.jsx("button",{style:{...ht,padding:"2px 8px",fontSize:10,background:u.grn,marginRight:3},onClick:()=>{if(!W.pid){se("Assign a project first");return}if(!W.amt){se("Enter amount first");return}Ee(W)},children:"✅ Approve"}),e.jsx("button",{style:{...ot,padding:"2px 8px",fontSize:10,color:u.red},onClick:()=>{window._gcFoAsk("Reject "+W.po+"?","Yes").then(_y=>{_y&&(Oa(Re=>Re.map(K=>K.id===W.id?{...K,status:"rejected"}:K)),Nn(Re=>Re.map(K=>K&&K.subInvId===W.id&&K.status!=="rejected"?{...K,status:"rejected"}:K)))})},children:"✕"})]}),W.status==="approved"&&X&&e.jsx("button",{style:{...ht,padding:"2px 8px",fontSize:10,background:u.acc2},onClick:()=>Je(W),children:"💰 Pay"}),W.status==="approved"&&!X&&e.jsx("span",{style:{fontSize:10,color:u.red,fontWeight:600},children:"⛔ Docs missing"}),W.status==="paid"&&e.jsxs(e.Fragment,{children:[e.jsxs("span",{style:{fontSize:10,color:u.grn},children:["✓ Paid ",W.paidDate?Ut(W.paidDate):""]}),e.jsx("button",{style:{...ot,padding:"1px 6px",fontSize:9,marginLeft:3},onClick:()=>{window._gcFoAsk("Unmark paid? This will revert to approved.","Yes").then(_y=>{_y&&(Oa(Re=>Re.map(K=>K.id===W.id?{...K,status:"approved",paidDate:""}:K)),se("Reverted to approved"))})},children:"Undo"})]}),W.status==="rejected"&&e.jsx("span",{style:{fontSize:10,color:u.red},children:"✕ Rejected"}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:11,marginLeft:4},onClick:()=>{window._gcFoAsk("Delete "+W.po+"?","🗑 Delete").then(_y=>{_y&&(window._gcTombstoneInv&&window._gcTombstoneInv(W.id),(window._gcxDel&&window._gcxDel("invs",W.id),Oa(Re=>Re.filter(K=>K.id!==W.id))))})},title:"Delete",children:"🗑"})]})]},W.id)})})]})})}),e.jsxs("div",{style:{...Ke,marginTop:10,padding:"8px 12px",fontSize:11},children:[e.jsx("b",{children:"Rules:"})," All sub invoices require a PO#. Due by ",e.jsx("b",{children:"Wednesday"})," each week. Approved invoices auto-create expenses → P&L updates immediately. Payment on ",e.jsx("b",{children:"Friday"})," only if sub has GL insurance + WC + W-9 on file. ",e.jsx("b",{children:"📧 Check Gmail"})," pulls invoices from office\x40grayco-cs.com automatically — review, assign project, and approve before payment."]})]}),H==="client"&&e.jsx("div",{children:De.length===0?e.jsx(Zn,{t:"No client invoices",d:"Bill clients — PO# auto-fills from project",onA:()=>{Y({...T,po:"",type:"client"}),te(!0)},al:"+ New Client Invoice"}):e.jsx("div",{style:{border:`1px solid ${u.bdr}`,borderRadius:6,overflow:"hidden"},children:e.jsx("div",{style:{overflowX:"auto"},children:e.jsxs("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12},children:[e.jsx("thead",{children:e.jsx("tr",{style:{background:"#f3f5f9"},children:["PO#","Project","Client","Description","Amount","Status","Sent","Due","Actions"].map(W=>e.jsx("th",{style:{padding:"7px 10px",textAlign:"left",fontWeight:600,fontSize:10,color:u.tx2,textTransform:"uppercase",borderBottom:`1px solid ${u.bdr}`,whiteSpace:"nowrap"},children:W},W))})}),e.jsx("tbody",{children:De.map(W=>{var xe;return Q&&Q.id===W.id?e.jsxs("tr",{style:{borderBottom:`1px solid ${u.bdr}`,background:"#eff6ff"},children:[e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:11,width:80,fontFamily:"monospace"},value:Q.po||"",onChange:X=>y({...Q,po:X.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsxs("select",{style:{...R,padding:"2px 4px",fontSize:10,width:130},value:Q.pid||"",onChange:X=>{const de=X.target.value,Oe=de?yo(de):Q.po;y({...Q,pid:de,po:Oe})},children:[e.jsx("option",{value:"",children:"—"}),(window._gcJOPick?window._gcJOPick(Wt):Wt).map(X=>e.jsxs("option",{value:X.id,children:[X.name,X.autoPO?" ["+X.autoPO+"]":""]},X.id))]})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:100},value:Q.client||"",onChange:X=>y({...Q,client:X.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:"100%"},value:Q.desc||"",onChange:X=>y({...Q,desc:X.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:11,width:80,fontWeight:700},type:"number",step:"0.01",value:Q.amt||"",onChange:X=>y({...Q,amt:X.target.value})})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("select",{style:{...R,padding:"2px 4px",fontSize:10,width:80},value:Q.status||"draft",onChange:X=>y({...Q,status:X.target.value}),children:["paid","not paid","draw","sent","overdue"].map(X=>e.jsx("option",{children:X},X))})}),e.jsx("td",{style:{padding:"4px 6px"},children:e.jsx("input",{style:{...R,padding:"2px 4px",fontSize:10,width:100},type:"date",value:Q.due||"",onChange:X=>y({...Q,due:X.target.value})})}),e.jsxs("td",{style:{padding:"4px 6px",whiteSpace:"nowrap"},children:[e.jsx("button",{style:{background:u.grn,color:"#fff",border:"none",borderRadius:3,padding:"2px 8px",fontSize:10,cursor:"pointer",marginRight:3},onClick:()=>{Oa(X=>{var _u=X.map(de=>de.id===W.id?{...de,...Q,amt:parseFloat(Q.amt)||W.amt}:de);try{if(window.idbSet)window.idbSet("invs",_u);}catch(e){}try{if(window._gcApplySync)window._gcApplySync("invs",_u);}catch(e){}try{if(window._supaUpsert)window._supaUpsert("invs",_u);}catch(e){}try{if(window._gcPushAll)window._gcPushAll();}catch(e){}return _u;}),y(null),se("Invoice updated & saved")},children:"Save"}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:11},onClick:()=>y(null),children:"Cancel"})]})]},W.id):e.jsxs("tr",{style:{borderBottom:`1px solid ${u.bdr}`},children:[e.jsx("td",{style:{padding:"6px 10px",fontWeight:700,fontFamily:"monospace"},children:e.jsxs("a",{href:"#",onClick:function(ev){ev.preventDefault();ev.stopPropagation();window._gcViewInvoicePDF&&window._gcViewInvoicePDF(W.id,W.pid)},style:{color:u.acc||"#3498db",textDecoration:"underline",cursor:"pointer"},title:"Open invoice document",children:[(window._gcInvPoCell?window._gcInvPoCell(W):(W.po||"—"))/* INVLINK-B1: the job's PO, never "view"; the invoice # under it (two invoices on one job no longer look doubled) */," 📄",(window._gcInvNumCell&&window._gcInvNumCell(W))?e.jsx("span",{style:{display:"block",fontSize:10,fontWeight:600,color:"#64748b",textDecoration:"none"},children:"#"+window._gcInvNumCell(W)}):null]})}),e.jsx("td",{style:{padding:"6px 10px"},children:((xe=Wt.find(X=>X.id===W.pid))==null?void 0:xe.name)||W.project||"—"}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsx("b",{children:W.client||"—"})}),e.jsx("td",{style:{padding:"6px 10px",color:u.tx2},children:W.desc||"—"}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsx("b",{children:ue(W.amt)})}),e.jsx("td",{style:{padding:"6px 10px"},children:e.jsx(Wa,{s:window._invStatus?window._invStatus(W,window._crm||{}):W.status})}),e.jsx("td",{style:{padding:"6px 10px",whiteSpace:"nowrap"},children:(W.sentDate||W.date||W.recvDate)?Ut(W.sentDate||W.date||W.recvDate):"—"}),e.jsx("td",{style:{padding:"6px 10px",whiteSpace:"nowrap"},children:(function(){var _d=W.due||W.dueDate;if(!_d){var _b=W.sentDate||W.date||W.recvDate;if(_b)_d=window._gcDay(30,_b);}if(!_d)return "—";var _st=String(W.status||"").toLowerCase();var _isDraft=(_st==="draft"||_st==="open"||_st===""||!W.sentDate);var _ov=(!_isDraft&&_st!=="paid"&&new Date(_d+"T23:59:59")<new Date());return e.jsx("span",{style:{color:_ov?"#e11d48":"inherit",fontWeight:_ov?700:400},children:Ut(_d)+(_ov?" (past due)":"")});})()}),e.jsxs("td",{style:{padding:"6px 10px",whiteSpace:"nowrap"},children:[e.jsx("button",{style:{background:u.acc+"15",border:`1px solid ${u.acc}`,color:u.acc,cursor:"pointer",fontSize:10,padding:"2px 8px",borderRadius:3,marginRight:3,fontWeight:600},onClick:()=>y({...W,amt:String(W.amt||"")}),title:"Edit all fields",children:"EDIT"}),W.status!=="paid"&&e.jsx("div",{style:{display:"inline-flex",gap:3},children:["paid","not paid","draw","sent","overdue"].filter(X=>X!==W.status).map(X=>e.jsx("button",{style:{...ot,padding:"2px 6px",fontSize:9},onClick:()=>Oa(de=>de.map(Oe=>Oe.id===W.id?{...Oe,status:X}:Oe)),children:X},X))}),W.status==="paid"&&e.jsx("span",{style:{fontSize:10,color:u.grn},children:"✓ Paid"}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:11,marginLeft:4},onClick:()=>{window._gcFoAsk("Delete "+W.po+"?","🗑 Delete").then(_y=>{_y&&(window._gcTombstoneInv&&window._gcTombstoneInv(W.id),(window._gcxDel&&window._gcxDel("invs",W.id),Oa(X=>X.filter(de=>de.id!==W.id))))})},title:"Delete",children:"🗑"})]})]},W.id)})})]})})})}),(function(){var _poN=Wt.filter(W=>W.autoPO&&["active","approved","estimating","bidding"].includes(W.status)).length,_poMiss=z.filter(W=>!W.po&&W.status==="received").length,_poOpen=!1;try{_poOpen=localStorage.getItem("gc_inv_po_open")==="1"}catch(_e){}return e.jsxs("details",{id:"gc-inv-po","data-gc-keep":"1",open:_poOpen,onToggle:function(ev){var d=ev.currentTarget,o=!!d.open;try{localStorage.setItem("gc_inv_po_open",o?"1":"0")}catch(_e){}try{var a=d.querySelector(".gc-inv-po-arrow");if(a&&a.firstChild)a.firstChild.nodeValue=o?"▾":"▸"}catch(_e){}},style:{...Ke,marginTop:16,marginBottom:12,padding:"8px 12px",borderLeft:`3px solid ${u.acc}`},children:[e.jsxs("summary",{title:"Show or hide the PO numbers of the active projects",style:{display:"flex",alignItems:"center",gap:8,fontSize:12},children:[e.jsxs("b",{style:{fontSize:12},children:["📋 Active Project POs (",_poN,")"]}),e.jsx("span",{className:"gc-inv-po-arrow",style:{fontSize:12,color:u.tx2},children:_poOpen?"▾":"▸"}),_poMiss>0&&e.jsxs("span",{style:{fontSize:11,color:u.red,fontWeight:600},children:["⚠️ ",_poMiss," missing PO#"]})]}),e.jsxs("div",{style:{marginTop:8},children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6},children:[e.jsx("b",{style:{fontSize:12},children:"📋 Active Project POs — Subs must include PO# on all invoices"}),e.jsxs("span",{style:{fontSize:10,color:u.tx2},children:[Wt.filter(W=>W.autoPO&&W.status==="active").length," active"]})]}),e.jsx("div",{style:{display:"flex",gap:6,flexWrap:"wrap"},children:Wt.filter(W=>W.autoPO&&["active","approved","estimating","bidding"].includes(W.status)).map(W=>e.jsxs("span",{onClick:()=>{navigator.clipboard.writeText(W.autoPO).then(()=>se("PO "+W.autoPO+" copied")).catch(()=>{})},style:{display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:6,background:"linear-gradient(135deg,#2563eb08,#1d4ed812)",border:"1px solid #2563eb30",cursor:"pointer",fontSize:11},title:"Click to copy PO "+W.autoPO,children:[e.jsx("b",{style:{fontFamily:"monospace",color:"#2563eb",fontSize:13,letterSpacing:.5},children:W.autoPO}),e.jsx("span",{style:{color:u.tx2},children:W.name}),W.pm&&e.jsxs("span",{style:{fontSize:9,color:u.tx3},children:["(",W.pm,")"]}),e.jsx("span",{style:{fontSize:9,color:u.tx3},children:"📋"})]},W.id))}),z.filter(W=>!W.po&&W.status==="received").length>0&&e.jsxs("div",{style:{marginTop:6,padding:"4px 8px",background:"#fef2f2",borderRadius:4,fontSize:11,color:u.red,fontWeight:600},children:["⚠️ ",z.filter(W=>!W.po&&W.status==="received").length," invoice(s) missing PO# — assign a project below to auto-fill"]})]})]})})()]})},od=()=>e.jsx(__gcStable("To",To),{title:"Warranties",desc:"Track per project for callbacks",items:Ts,setItems:rs,fid:"WAR",fields:[{k:"pid",l:"Project",type:"select",opts:[{v:"",l:"Select..."},...Wt.map(g=>({v:g.id,l:g.name}))],req:1},{k:"item",l:"Item",req:1},{k:"wtype",l:"Type",type:"select",opts:["Material","Labor","Both"],def:"Material"},{k:"start",l:"Start",type:"date",def:Lt()},{k:"end",l:"Expires",type:"date"},{k:"vendor",l:"Vendor"}],cols:[{k:"proj",l:"Project",r:g=>{var te;return((te=Wt.find(H=>H.id===g.pid))==null?void 0:te.name)||"—"}},{k:"item",l:"Item",r:g=>e.jsx("b",{children:g.item})},{k:"wtype",l:"Type"},{k:"end",l:"Expires",r:g=>{if(!g.end)return"—";const te=oa(g.end)<0;return e.jsxs("span",{style:{color:te?u.red:u.grn,fontWeight:600},children:[Ut(g.end),te&&" EXPIRED"]})}},{k:"vendor",l:"Vendor"}]}),Vo=["#3b82f6","#10b981","#f59e0b","#ef4444","#8b5cf6","#ec4899","#06b6d4","#f97316","#14b8a6","#6366f1","#84cc16","#e11d48","#0ea5e9","#a855f7","#d946ef","#22d3ee"],vl=g=>{if(!g)return"#94a3b8";const te=Wt.findIndex(H=>H.id===g);return te>=0?Vo[te%Vo.length]:"#94a3b8"},_schedNav={m:new Date().getMonth(),y:new Date().getFullYear()},Su=()=>{const[g,te]=ce.useState(!1),[H,_]=ce.useState(null),[_pidF,_setPidF]=ce.useState(function(){try{var h=window.__gcSchedOpen;return h&&Date.now()-h.at<15000&&h.pid||null}catch(_e){return null}})/* patch TENTPOST */,Q={title:"",pid:"",date:Lt(),endDateSch:"",time:"08:00",endTime:"17:00",assignee:(be&&Wt.find(function(p){return p.id===be.id;})||{}).pm||sr.name||"",vendor:"",type:"work",address:"",notes:"",scope:"company",schedFor:""},[y,T]=ce.useState(Q),[L,Y]=ce.useState((Date.now()-(_schedNav.at||0)>6e5&&(_schedNav.m=new Date().getMonth(),_schedNav.y=new Date().getFullYear()),_schedNav.m))/*SCHEDMONTH: 10 min untouched → the current month*/,[We,B]=ce.useState(_schedNav.y),_ncS=!!(window._gcPMNoCo&&window._gcPMNoCo.on()),[U0,Z]=ce.useState(function(){try{var h=window.__gcSchedOpen;return h&&Date.now()-h.at<15000&&h.scope||"mine"}catch(_e){return"mine"}}),U=_ncS&&(U0==="company"||U0==="all")?"mine":U0/* patch PMNOCO: a PM has no company tab */,_gcTPset=(window._gcSchedSet=function(o){try{if(o&&o.pid!==undefined)_setPidF(o.pid);if(o&&o.scope)Z(o.scope)}catch(_e){}}),/* patch TENTPOST */[w,E]=ce.useState(""),q=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],ke=!_ncS&&(String(sr.payType||"").toLowerCase()==="owner"||sr.role==="Admin"||/office/i.test(sr.role||"")),De=w||(yi||n).name,Ve=/*PREBIDSCHED*/(window._gcPrebidSched?window._gcPrebidSched.years(la.concat(window._gcPrebidSched.rows(la))):[...new Set(la.map(F=>{const xe=F.date||"";return xe?parseInt(xe.slice(0,4)):new Date().getFullYear()}))]);Ve.includes(new Date().getFullYear())||Ve.push(new Date().getFullYear()),Ve.sort((F,xe)=>xe-F);const xt=(function(){
   var _pbv=/*PREBIDSCHED*/(window._gcPrebidSched?window._gcPrebidSched.ver(la):0);var _ck=la.length+"|"+Wt.length+"|"+U+"|"+De,_ncL=_ncS?new Set(window._gcPMNoCo.sched(la)):null;
   if(window._gcSchedCache&&window._gcSchedCache.ref===la&&window._gcSchedCache.wt===Wt&&window._gcSchedCache.U===U&&window._gcSchedCache.De===De&&window._gcSchedCache.pv===_pbv&&window._gcSchedCache.nc===_ncS)return window._gcSchedCache.val;
   var _pmIds=Wt.filter(de=>de.pm===De||_ncS&&window._gcPMNoCo.own(de)).map(de=>de.id);
@@ -19882,7 +19903,7 @@ function BidManagerTab({ bidTrades, setBidTrades, matBids: matBidsProp, setMatBi
       if (el("_mb_ph") && !el("_mb_ph").value) el("_mb_ph").value = match.p || "";
       if (el("_mb_em") && !el("_mb_em").value) el("_mb_em").value = match.e || "";
     }
-    const bid = { id: uid(), cat: matAddCat, supplier, contact: el("_mb_con")?.value || "", phone: el("_mb_ph")?.value || "", email: el("_mb_em")?.value || "", amount: parseFloat(el("_mb_amt")?.value) || 0, unit: el("_mb_unit")?.value || "", qty: el("_mb_qty")?.value || "", leadTime: el("_mb_lead")?.value || "", notes: el("_mb_notes")?.value || "", status: "Quoted", date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), files: [] };
+    const bid = { id: uid(), cat: matAddCat, supplier, contact: el("_mb_con")?.value || "", phone: el("_mb_ph")?.value || "", email: el("_mb_em")?.value || "", amount: parseFloat(el("_mb_amt")?.value) || 0, unit: el("_mb_unit")?.value || "", qty: el("_mb_qty")?.value || "", leadTime: el("_mb_lead")?.value || "", notes: el("_mb_notes")?.value || "", status: "Quoted", date: window._gcDay(), files: [] };
     setMatBids((p) => [bid, ...p]);
     if (window._ccAddSupplier && !match) {
       window._ccAddSupplier({ t: matAddCat, n: supplier, p: bid.phone, e: bid.email, type: "Local", notes: "" });
@@ -20723,12 +20744,7 @@ const INV_STATUS = ["Pending Review", "Approved", "Scheduled", "Paid", "Disputed
 const INV_STATUS_CLR = { "Pending Review": T.orange, "Approved": T.azure, "Scheduled": T.gold, "Paid": T.green, "Disputed": T.red };
 const INC_CATS = ["Draw Payment", "Owner Payment", "Change Order", "Retainage Release", "Other Income"];
 const EXP_CATS = ["Subcontractor Invoice", "Material Purchase", "Equipment Rental", "Payroll", "Permit/Fee", "Overhead", "Loan Payment", "Other Expense"];
-function addDays(dateStr, days) {
-  if (!dateStr) return "";
-  const d = new Date(dateStr);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().split("T")[0];
-}
+function addDays(dateStr, days) { return window._gcDay(days, dateStr || ""); }
 function fmtDate(s) {
   if (!s) return "\u2014";
   const [y, m, d] = s.split("-");
@@ -20762,7 +20778,7 @@ function PnLTab() {
   React.useEffect(() => {
     ccTrack("pnlEntries", entries);
   }, [entries]);
-  const [qe, setQe] = useState({ type: "expense", category: EXP_CATS[0], description: "", amount: "", date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0], note: "" });
+  const [qe, setQe] = useState({ type: "expense", category: EXP_CATS[0], description: "", amount: "", date: window._gcDay(), note: "" });
   const [showEntForm, setShowEntForm] = useState(false);
   const [newEnt, setNewEnt] = useState({ type: "income", category: INC_CATS[0], description: "", amount: "", date: "", note: "" });
   const calcMonthly = (loan) => {
@@ -20793,7 +20809,7 @@ function PnLTab() {
   const postLoanPayment = (loan) => {
     const mo = calcMonthly(loan);
     if (!mo) return;
-    const today = (/* @__PURE__ */ new Date()).toISOString().split("T")[0];
+    const today = window._gcDay();
     setEntries((p) => [...p, {
       id: uid(),
       type: "expense",
@@ -20823,7 +20839,7 @@ function PnLTab() {
       ...newInv,
       payDate,
       status: "Pending Review",
-      receivedDate: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+      receivedDate: window._gcDay(),
       approvedBy: "",
       approvedDate: "",
       paidDate: ""
@@ -20831,17 +20847,17 @@ function PnLTab() {
     setNewInv({ from: "", trade: "", amount: "", submitDate: "", description: "", category: "Subcontractor Invoice", attachments: [] });
     setShowInvForm(false);
   };
-  const approveInv = (id) => setInvoices((p) => p.map((i) => i.id === id ? { ...i, status: "Scheduled", approvedBy: (window._gcMeNow && window._gcMeNow.name) || ""/* DUPJOB3: the person approving */, approvedDate: (/* @__PURE__ */ new Date()).toISOString().split("T")[0] } : i));
+  const approveInv = (id) => setInvoices((p) => p.map((i) => i.id === id ? { ...i, status: "Scheduled", approvedBy: (window._gcMeNow && window._gcMeNow.name) || ""/* DUPJOB3: the person approving */, approvedDate: window._gcDay() } : i));
   const markPaid = (id) => {
     const inv = invoices.find((i) => i.id === id);
-    setInvoices((p) => p.map((i) => i.id === id ? { ...i, status: "Paid", paidDate: (/* @__PURE__ */ new Date()).toISOString().split("T")[0] } : i));
+    setInvoices((p) => p.map((i) => i.id === id ? { ...i, status: "Paid", paidDate: window._gcDay() } : i));
     if (inv) setEntries((p) => [...p, {
       id: uid(),
       type: "expense",
       category: inv.category,
       description: `Invoice Paid: ${inv.from} \u2014 ${inv.description || inv.trade}`,
       amount: inv.amount,
-      date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0],
+      date: window._gcDay(),
       note: `Submit: ${fmtDate(inv.submitDate)} \xB7 Due: ${fmtDate(inv.payDate)}`
     }]);
   };
@@ -20849,7 +20865,7 @@ function PnLTab() {
   const submitQE = () => {
     if (!qe.amount || !qe.date) return;
     setEntries((p) => [...p, { id: uid(), ...qe }]);
-    setQe({ type: "expense", category: EXP_CATS[0], description: "", amount: "", date: (/* @__PURE__ */ new Date()).toISOString().split("T")[0], note: "" });
+    setQe({ type: "expense", category: EXP_CATS[0], description: "", amount: "", date: window._gcDay(), note: "" });
   };
   const addEntry = () => {
     if (!newEnt.amount || !newEnt.date) return;
@@ -22645,7 +22661,7 @@ window._openExpenseImport=function(){
     fetchKey("expenses").then(function(arr){
       arr=arr||[];var now=Date.now();
       toAdd.forEach(function(p,i){var tx=p.tx;
-        arr.push({id:"EXP"+now.toString(36)+i+Math.floor(Math.random()*999).toString(36),by:tx.buyer||"Import",amt:tx.amount,pid:p.pid||"",date:tx.date||new Date().toISOString().slice(0,10),
+        arr.push({id:"EXP"+now.toString(36)+i+Math.floor(Math.random()*999).toString(36),by:tx.buyer||"Import",amt:tx.amount,pid:p.pid||"",date:tx.date||window._gcDay(),
           desc:"Expense \u2014 "+((tx.vendor||tx.desc||"receipt").slice(0,50))+(tx.jobRaw&&tx.jobRaw!==tx.desc?(" ("+tx.jobRaw.slice(0,40)+")"):"")+(p.pid?"":" [UNMATCHED \u2014 assign job]"),
           vendor:tx.vendor||"",category:"Materials",status:"pending",confirmed:false,needsReview:true,source:"import",_impOrder:tx.order||"",_impCard:tx.card||"",preTax:tx.preTax||0});});
       window._supaUpsert("expenses",arr);
@@ -23640,7 +23656,7 @@ window.addEventListener("_crm_voice_off_33145",function(ev){
   try{
     var d=ev&&ev.detail; if(!d)return;
     var by="Voice";try{by=localStorage.getItem("grayco_user")||"Voice";}catch(e){}
-    var today=new Date().toISOString().slice(0,10);
+    var today=window._gcDay();
     var crm=window._crm||{};
     var projects=(crm.projects||[]).filter(Boolean);
     function matchPid(txt){var pid="";var lt=(txt||"").toLowerCase();projects.forEach(function(p){var pn=(p.name||"").toLowerCase();if(pn.length>3&&lt.indexOf(pn)>=0)pid=p.id;});return pid;}
@@ -24557,7 +24573,7 @@ window._docLibrary=function(){
 };
 
 window._ajBy=function(){try{return localStorage.getItem("grayco_user")||"Office";}catch(e){return "Office";}};
-window._ajToday=function(){return new Date().toISOString().slice(0,10);};
+window._ajToday=function(){return window._gcDay();};
 window._ajId=function(p){return p+Date.now().toString(36)+Math.floor(Math.random()*999).toString(36);};
 window._ajEsc=function(x){return String(x==null?"":x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");};
 window._AJ_SECTIONS={
@@ -31461,7 +31477,7 @@ function openRestoreTool(){
       var bd = document.createElement("div");
       bd.className = "gc-modal-bd";
 
-      var today = new Date().toISOString().slice(0, 10);
+      var today = window._gcDay();
       var form = document.createElement("div");
       form.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:10px";
       form.innerHTML =
@@ -32126,7 +32142,7 @@ function openRestoreTool(){
     return Promise.all([readIdbKey("projectDocs"), readIdbKey("estimates")]).then(function(results){
       var docs = Array.isArray(results[0]) ? results[0] : [];
       var estimates = Array.isArray(results[1]) ? results[1] : [];
-      var today = new Date().toISOString().slice(0, 10);
+      var today = window._gcDay();
       var userName = currentUserName || "GrayCo";
 
       var addedDoc = null, addedEstimate = null;
@@ -33286,13 +33302,13 @@ window._gcQuickAddMaterial = function(prefillName){
   var existing = rates.find(function(r){ return (r.desc||'').toLowerCase() === name.toLowerCase(); });
   if(existing){
     existing.cost = cost; existing.unit = unit; existing.cat = cat;
-    existing.date = (typeof today==='function'?today():new Date().toISOString().slice(0,10));
+    existing.date = (typeof today==='function'?today():window._gcDay());
   } else {
     rates.push({
       id: uid(),
       desc: name, cost: cost, unit: unit, cat: cat,
       type: 'material',
-      date: (typeof today==='function'?today():new Date().toISOString().slice(0,10)),
+      date: (typeof today==='function'?today():window._gcDay()),
       supplier: ''
     });
   }
@@ -33316,9 +33332,9 @@ window._gcSetRatePrice = function(name, cost, unit, cat){
     if(ex){
       if(ex.cost===_c && (!unit||String(ex.unit||'').replace(/^per\s+/i,'').toLowerCase()===String(unit).replace(/^per\s+/i,'').toLowerCase())) return; // no change ("per unit" is "unit")  /* __GC_PATCH_EB_PERF__ */
       ex.cost=_c; if(unit) ex.unit=unit; if(cat) ex.cat=cat;
-      ex.date=(typeof today==='function'?today():new Date().toISOString().slice(0,10));
+      ex.date=(typeof today==='function'?today():window._gcDay());
     } else {
-      rates.push({ id:(typeof uid==='function'?uid():'r'+Date.now()), desc:String(name).trim(), cost:_c, unit:unit||'per unit', cat:cat||'general', type:'material', date:(typeof today==='function'?today():new Date().toISOString().slice(0,10)), supplier:'estimate builder' });
+      rates.push({ id:(typeof uid==='function'?uid():'r'+Date.now()), desc:String(name).trim(), cost:_c, unit:unit||'per unit', cat:cat||'general', type:'material', date:(typeof today==='function'?today():window._gcDay()), supplier:'estimate builder' });
     }
     /* patch EB_PERF: one save + one redraw for a burst of price changes (it was one per item: 658 full Rate Book redraws) */
     if(!window.__gcRateFlushT){
@@ -33417,7 +33433,7 @@ async function runReceiptImport(){
   const raw = qs('di-txt')?.value?.trim();
   if(!raw){ const m=qs('di-msg');if(m){m.textContent='Paste receipt text first.';m.style.color='var(--red)';setTimeout(()=>{m.textContent='';m.style.color=''},3000);}return; }
   const supplier = qs('di-supplier')?.value?.trim() || 'Supplier';
-  const invoiceDate = qs('di-date')?.value || new Date().toISOString().split('T')[0];
+  const invoiceDate = qs('di-date')?.value || window._gcDay();
   const statusEl = qs('di-status');
   const runBtn = qs('di-run-btn');
   const prevEl = qs('di-preview');
@@ -33891,7 +33907,7 @@ async function init(){
     if(fixedLumber){await saveML();await saveRatesDB();}
   }
 
-  try{var _ejd=qs('ej-date');if(_ejd)_ejd.value=new Date().toISOString().split('T')[0];}catch(_e){}
+  try{var _ejd=qs('ej-date');if(_ejd)_ejd.value=window._gcDay();}catch(_e){}
   try{loadSettingsUI();}catch(_e){}
   try{updPricingInfo();}catch(_e){}
   try{seedShelbyFarms();}catch(_e){}
@@ -35005,7 +35021,7 @@ function ptBrandRate(bk,typeKey){ const b=PT_BRANDS[bk]; if(!b)return null; cons
 function ptBrandPick(zid,bk){ const z=ptZones.find(x=>x.id===zid); if(!z)return; z.brand=bk||''; const r=ptBrandRate(bk,z.type); if(r){ z.matRate=r.cost; z.matDesc=r.desc; } renderPtZones(); }
 function ptBrandSave(zid){ const z=ptZones.find(x=>x.id===zid); if(!z||!PT_BRANDS[z.brand])return; const t=PT_TYPES[z.type]||PT_TYPES.interior; const b=PT_BRANDS[z.brand];
   const cost=z.matRate!=null?z.matRate:t.matRate; if(!(cost>0)){ alert('Type the $/gal first.'); return; }
-  let r=ptBrandRate(z.brand,z.type); const d=new Date().toISOString().slice(0,10);
+  let r=ptBrandRate(z.brand,z.type); const d=window._gcDay();
   if(r){ r.cost=cost; r.date=d; } else { r={id:uid(),desc:b+' — '+t.matLabel,cost:cost,unit:'per gal',cat:'Paint',type:'material',supplier:b,ptType:z.type,date:d,notes:'saved from the paint calculator'}; rates.push(r); }
   z.matDesc=r.desc; try{ saveRatesDB(); }catch(e){} const m=qs('save-msg'); if(m){ m.textContent=b+' '+t.matLabel+' saved at $'+cost+'/gal'; m.style.color='var(--green)'; setTimeout(()=>{m.textContent='';m.style.color='';},3000); } renderPtZones(); }
 function ptTypeChange(zid,typeKey){
@@ -36041,7 +36057,7 @@ window._gcAddCalcProduct = function(cat, unit, onDone){
       logMat(name, cost, u, cat || 'General', 'material', 'Added from calculator', true, '', '');
     } else {
       matLog.unshift({ id: uid(), desc: name, cost: cost, unit: u, cat: cat || 'General',
-        type: 'material', date: (typeof today==='function'?today():new Date().toISOString().slice(0,10)),
+        type: 'material', date: (typeof today==='function'?today():window._gcDay()),
         supplier: '' });
     }
   }catch(e){}
@@ -36050,7 +36066,7 @@ window._gcAddCalcProduct = function(cat, unit, onDone){
     var ex = rates.find(function(r){ return (r.desc||'').toLowerCase() === name.toLowerCase(); });
     if(ex){ ex.cost = cost; ex.unit = u; ex.cat = cat || 'General'; }
     else { rates.push({ id: uid(), desc: name, cost: cost, unit: u, cat: cat || 'General',
-      type: 'material', date: (typeof today==='function'?today():new Date().toISOString().slice(0,10)),
+      type: 'material', date: (typeof today==='function'?today():window._gcDay()),
       supplier: '' }); }
   }catch(e){}
   try{ if(typeof saveML === 'function') saveML(); }catch(e){}
@@ -36710,7 +36726,7 @@ function addCalcToSlot(key, slotIdx){
   try{ if(window._gcTkLink) window._gcTkLink(newLines); }catch(_tk){}   /* patch ESTMATH */
   if(slotIdx===null||slotIdx===undefined||slotIdx>=(openSlots.length)){
     // Create new slot
-    const d=new Date().toISOString().split('T')[0];
+    const d=window._gcDay();
     openSlots.push({slotId:uid(),label:'New Estimate',lines:newLines,scope:{text:'',inc:'',exc:'',notes:''},jobMult:'mat',ovrMult:1.5,useOvr:false,fields:{name:'',gc:'',num:'',estimator:(window._gcDefEstName?window._gcDefEstName():''),date:d,status:'Draft',notes:''}});
     activeSlot=openSlots.length-1;
   } else {
@@ -36790,7 +36806,7 @@ function confirmAddToSlot(){
     const num=qs('ats-job-num')?.value?.trim()||'';
     const gc=qs('ats-job-gc')?.value?.trim()||'';
     const estimator=qs('ats-job-est')?.value?.trim()||((window._gcLeadEstimator&&window._gcLeadEstimator()||{}).name||(window._gcMeNow&&window._gcMeNow.name)||'');
-    const d=new Date().toISOString().split('T')[0];
+    const d=window._gcDay();
     openSlots.push({slotId:uid(),label:name,lines:[],scope:{text:'',inc:'',exc:'',notes:''},jobMult:'mat',ovrMult:1.5,useOvr:false,fields:{name,gc,num,estimator,date:d,status:'Draft',notes:''}});
     activeSlot=openSlots.length-1;
     closeModal('add-to-slot-modal');
@@ -36880,7 +36896,7 @@ window._gcGenerateMyProposal = function(){
       state:(qs('ej-state')?qs('ej-state').value:'')||settings.jobState||'',
       jobState:settings.jobState||((qs('ej-state')?qs('ej-state').value:'')||''),   /* patch STATELIC: no silent TN */
       estimator:(qs('ej-est')?qs('ej-est').value:'')||'',
-      date:(qs('ej-date')?qs('ej-date').value:'')||new Date().toISOString().slice(0,10),
+      date:(qs('ej-date')?qs('ej-date').value:'')||window._gcDay(),
       client:(qs('ej-subto-company')?qs('ej-subto-company').value:'')||'',
       scope:Object.assign({}, scope),
       msInLines:settings.jobState==='MS'&&!settings.msTaxWaived, settings:{jobState:settings.jobState, msContractorTax:settings.msContractorTax, msTaxWaived:!!settings.msTaxWaived},   /* patch ESTMATH4 */
@@ -37057,7 +37073,7 @@ function loadEst(id){
   const s=openSlots[activeSlot];
   s.lines=(window._gcNormalizeEstLines||function(x){return (x&&x.lines)?x.lines.slice():[];})(e);s.scope=e.scope||{};s.jobMult=e.jobMult||'mat';s._pinned=false;if(s.jobMult==='mat'&&!e.useOvr){var _pm=_gcSavedMult(e,s.lines);if(_pm){s.jobMult=_pm;s._pinned=true;}}s.ovrMult=e.ovrMult||1.5;s.useOvr=e.useOvr||false;
   s.label=e.name||e.num||('Estimate '+(activeSlot+1));
-  s.fields={jobType:e.jobType||'',name:e.name,gc:e.gc||'',num:e.num||'',estimator:e.estimator||(window._gcDefEstName?window._gcDefEstName():''),date:e.date||new Date().toISOString().split('T')[0],due:e.dueDate||'',subToCompany:e.subToCompany||'',subToContact:e.subToContact||'',subToEmail:e.subToEmail||'',status:e.status||'Draft',notes:e.notes||'',address:e.address||'',po:e.po||''};
+  s.fields={jobType:e.jobType||'',name:e.name,gc:e.gc||'',num:e.num||'',estimator:e.estimator||(window._gcDefEstName?window._gcDefEstName():''),date:e.date||window._gcDay(),due:e.dueDate||'',subToCompany:e.subToCompany||'',subToContact:e.subToContact||'',subToEmail:e.subToEmail||'',status:e.status||'Draft',notes:e.notes||'',address:e.address||'',po:e.po||''};
   _gcHandClear(s);   /* patch ESTMATH2: opened from the record, nothing changed by hand yet */
   s._savedEstId=e.id;   // link this slot to the saved record so edits persist back to it
   loadSlotState();renderSlotTabs();
@@ -37178,7 +37194,7 @@ function editRB(id){
   var cost=parseFloat(String(cs).replace(/[^0-9.]/g,'')); if(isNaN(cost)) cost=r.cost;
   var un=prompt('Unit (per SF, per LF, per box, each, etc.):', r.unit||'per unit'); if(un===null) un=r.unit;
   r.desc=nm; r.cost=cost; if(un) r.unit=un;
-  r.date=(typeof today==='function'?today():new Date().toISOString().slice(0,10));
+  r.date=(typeof today==='function'?today():window._gcDay());
   try{ if(typeof saveRatesDB==='function') saveRatesDB(); }catch(e){}
   try{ if(typeof renderRB==='function') renderRB(); }catch(e){}
   try{ if(typeof refreshCalcDropdowns==='function') refreshCalcDropdowns(); }catch(e){}
@@ -37399,7 +37415,7 @@ function openPriceReview(level){
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:.875rem;flex-wrap:wrap">
       <p style="font-size:12px;color:var(--text2);margin:0;flex:1">Confirm each price is still current or enter the new price. Use <strong>Invoice Date</strong> if entering prices from old quotes.</p>
       <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
-        <div class="f" style="margin:0"><label style="font-size:10px;white-space:nowrap">Invoice date (applies to all)</label><input type="date" id="pr-invoice-date" value="${new Date().toISOString().split('T')[0]}" style="padding:4px 7px;border:.5px solid var(--bdr2);border-radius:var(--r);font-size:11px;background:var(--bg);color:var(--text)"></div>
+        <div class="f" style="margin:0"><label style="font-size:10px;white-space:nowrap">Invoice date (applies to all)</label><input type="date" id="pr-invoice-date" value="${window._gcDay()}" style="padding:4px 7px;border:.5px solid var(--bdr2);border-radius:var(--r);font-size:11px;background:var(--bg);color:var(--text)"></div>
         <button class="btn pri" onclick="confirmAllPrices()" style="white-space:nowrap;margin-top:14px">[OK] Confirm All</button>
       </div>
     </div>
@@ -37474,7 +37490,7 @@ function openSinglePriceReview(id) {
     + '<input type="number" id="pr-inline-cost" value="' + m.cost + '" step="0.01" min="0"'
     + ' style="width:120px;padding:6px 8px;border:.5px solid var(--bdr2);border-radius:var(--r);font-size:15px;font-weight:700;background:var(--bg);color:var(--text)"></div>'
     + '<div><label style="font-size:10px;display:block">Date</label>'
-    + '<input type="date" id="pr-inline-date" value="' + new Date().toISOString().split('T')[0] + '"'
+    + '<input type="date" id="pr-inline-date" value="' + window._gcDay() + '"'
     + ' style="padding:5px 7px;border:.5px solid var(--bdr2);border-radius:var(--r);font-size:11px;background:var(--bg);color:var(--text)"></div>'
     + '<button class="btn pri" onclick="doConfirmPrice(false)" style="padding:7px 14px">[OK] Same price</button>'
     + '<button class="btn" onclick="doConfirmPrice(true)" style="padding:7px 14px">Update price</button>'
@@ -37908,7 +37924,7 @@ function addPriceToLog(){
     if(cost<=0){showMsg('Enter a cost.','var(--red)');return;}
   }
 
-  const today=new Date().toISOString().slice(0,10);
+  const today=window._gcDay();
   // Add to price log (logMat also syncs to rate book)
   logMat(desc, cost, unit, cat, 'material', extraNote, true, today, supplier);
   // Also add to rates so calculators pick it up immediately
@@ -38639,7 +38655,7 @@ async function pushEstimateToCRM(est){
   const notes=qs('ej-notes').value.trim()||est.notes||'';
   const estimator=qs('ej-est').value.trim()||est.estimator||'';
   const status=qs('ej-status').value||est.status||'Draft';
-  const estDate=qs('ej-date').value||est.date||new Date().toISOString().split('T')[0];
+  const estDate=qs('ej-date').value||est.date||window._gcDay();
   try{
     // ── 1. Push to project_estimates ─────────────────────────────────────────
     const payload={
@@ -40196,7 +40212,7 @@ function loadSlotState(){
   jobMult=s.jobMult||'mat';ovrMult=s.ovrMult||1.5;useOvr=s.useOvr||false;
   const f=s.fields||{};
   qs('ej-name').value=f.name||'';qs('ej-gc').value=f.gc||'';qs('ej-num').value=f.num||'';
-  if(window._gcSetEstPick) window._gcSetEstPick(qs('ej-est'), f.estimator); else qs('ej-est').value=f.estimator||((window._gcLeadEstimator&&window._gcLeadEstimator()||{}).name||(window._gcMeNow&&window._gcMeNow.name)||'');qs('ej-date').value=f.date||new Date().toISOString().split('T')[0];
+  if(window._gcSetEstPick) window._gcSetEstPick(qs('ej-est'), f.estimator); else qs('ej-est').value=f.estimator||((window._gcLeadEstimator&&window._gcLeadEstimator()||{}).name||(window._gcMeNow&&window._gcMeNow.name)||'');qs('ej-date').value=f.date||window._gcDay();
   try{ if(qs('ej-due'))qs('ej-due').value=f.due||''; if(qs('ej-subto-company'))qs('ej-subto-company').value=f.subToCompany||''; if(qs('ej-subto-contact'))qs('ej-subto-contact').value=f.subToContact||''; if(qs('ej-subto-email'))qs('ej-subto-email').value=f.subToEmail||''; }catch(e){}
   (function(b,v){ if(!Array.prototype.some.call(b.options||[],function(o){return o.value===v||o.text===v;})){ var o=document.createElement('option');o.value=v;o.textContent=v;b.appendChild(o); } b.value=v; })(qs('ej-status'),f.status||'Draft');qs('ej-notes').value=f.notes||'';
   if(qs('ej-address'))qs('ej-address').value=f.address||'';
@@ -42133,7 +42149,7 @@ window.gcEstBuilder={
 var _gcE = window._gcIDB || function(k){return new Promise(function(r){var q=indexedDB.open('grayco_crm',3);q.onsuccess=function(e){var db=e.target.result,tx=db.transaction('kv','readonly'),s=tx.objectStore('kv'),g=s.get(k);g.onsuccess=function(){r(g.result!==undefined?g.result:null)};g.onerror=function(){r(null)}};q.onerror=function(){r(null)}});};
 var _gcEW = window._gcIDBSet || function(k,v){return new Promise(function(r){var q=indexedDB.open('grayco_crm',3);q.onsuccess=function(e){var db=e.target.result,tx=db.transaction('kv','readwrite'),s=tx.objectStore('kv'),p=s.put(v,k);p.onsuccess=function(){r(true)};p.onerror=function(){r(false)}};q.onerror=function(){r(false)}});};
 function _gcEUid(p){return(p||'X')+'-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase();}
-function _gcEToday(){return new Date().toISOString().slice(0,10);}
+function _gcEToday(){return window._gcDay();}
 function _gcEFmt$(n){return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
 
 (function(){
@@ -42994,7 +43010,7 @@ function _gcAcctToExp(r){
     cat: r.category||r.cat||'Other',
     desc: r.desc||'',
     amt: (parseFloat(r.amount!=null?r.amount:r.amt)||0),
-    date: r.date||new Date().toISOString().slice(0,10),
+    date: r.date||window._gcDay(),
     vendor: r.payee||r.vendor||'',
     from: r.payee||r.from||'',
     ref: r.ref||'',
@@ -43007,7 +43023,7 @@ function _gcAcctToExp(r){
 function _gcExpToAcct(e){
   return {
     _id: e.id || ('EXP-'+Date.now()+'-'+Math.random().toString(36).slice(2,6).toUpperCase()),
-    date: e.date||new Date().toISOString().slice(0,10),
+    date: e.date||window._gcDay(),
     amount: (parseFloat(e.amt!=null?e.amt:e.amount)||0),
     desc: e.desc||'',
     category: e.cat||e.category||'Other',
@@ -44161,7 +44177,7 @@ document.addEventListener('click', function(e){
 var _gcCk = window._gcIDB || function(k){return new Promise(function(r){var q=indexedDB.open('grayco_crm',3);q.onsuccess=function(e){var db=e.target.result,tx=db.transaction('kv','readonly'),s=tx.objectStore('kv'),g=s.get(k);g.onsuccess=function(){r(g.result!==undefined?g.result:null)};g.onerror=function(){r(null)}};q.onerror=function(){r(null)}});};
 var _gcCkW = window._gcIDBSet || function(k,v){return new Promise(function(r){var q=indexedDB.open('grayco_crm',3);q.onsuccess=function(e){var db=e.target.result,tx=db.transaction('kv','readwrite'),s=tx.objectStore('kv'),p=s.put(v,k);p.onsuccess=function(){r(true)};p.onerror=function(){r(false)}};q.onerror=function(){r(false)}});};
 function _gcCkUid(p){return(p||'CHK')+'-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase();}
-function _gcCkToday(){return new Date().toISOString().slice(0,10);}
+function _gcCkToday(){return window._gcDay();}
 function _gcCkFmt$(n){return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
 
 var CHECK_CATEGORIES = ['Subcontractor Payment','Vendor Payment','Payroll','Equipment Purchase','Insurance','Loan Payment','Rent/Lease','Utilities','Office/Admin','Misc'];
@@ -44522,7 +44538,7 @@ setTimeout(hookExpCenterChecks, 1000);
 
 var _gcDA = window._gcIDB || function(k){return new Promise(function(r){var q=indexedDB.open('grayco_crm',3);q.onsuccess=function(e){var db=e.target.result,tx=db.transaction('kv','readonly'),s=tx.objectStore('kv'),g=s.get(k);g.onsuccess=function(){r(g.result!==undefined?g.result:null)};g.onerror=function(){r(null)}};q.onerror=function(){r(null)}});};
 function _gcDAFmt$(n){return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
-function _gcDAToday(){return new Date().toISOString().slice(0,10);}
+function _gcDAToday(){return window._gcDay();}
 
 (function(){
 'use strict';
@@ -45598,7 +45614,7 @@ async function migrateNativeExpenses(){
     var amt = Math.abs(parseFloat(e.amt)||0);
     if(!amt) return;
     var desc = e.desc || e.vendor || 'Expense';
-    var date = e.date || new Date().toISOString().slice(0,10);
+    var date = e.date || window._gcDay();
     var key = date+'|'+desc+'|'+amt.toFixed(2);
     if(existingKeys.has(key)) return;
 
@@ -51534,7 +51550,7 @@ window._gcCreateFinalInvoice = function(proj){
   var already = window._gcClientInvoiced(proj.id);
   var remaining = Math.round((contract - already) * 100) / 100;
   if(remaining <= 0) return null;               // already fully billed
-  var today = new Date().toISOString().slice(0,10);
+  var today = window._gcDay();
   var inv = {
     id: 'INV' + Date.now() + 'F',
     pid: proj.id,
@@ -51567,7 +51583,7 @@ window._gcCreateDrawInvoice = function(proj, m){
   if(!contract) return null;
   if(window._gcDrawInvoiced(proj.id, m.n)) return null;
   var amt = Math.round(contract * m.pctOfContract * 100) / 100;
-  var today = new Date().toISOString().slice(0,10);
+  var today = window._gcDay();
   var inv = {
     id: 'INV' + Date.now() + m.n,
     pid: proj.id,
@@ -51692,7 +51708,7 @@ window._gcSetProjectPct = function(pid, val){
   // Build the single consolidated draw invoice
   var draws = surpassed.filter(function(m){ return !window._gcDrawInvoiced(pid, m.n); });
   var label = (targetCum >= 100) ? 'Final' : ('Draw to ' + targetCum + '%');
-  var today = new Date().toISOString().slice(0,10);
+  var today = window._gcDay();
   var inv = {
     id: 'INV' + Date.now(),
     pid: proj.id,
@@ -51708,7 +51724,7 @@ window._gcSetProjectPct = function(pid, val){
     amt: newAmount,
     date: today,
     sentDate: today,
-    due: (function(){ var d=new Date(today); d.setDate(d.getDate()+30); return d.toISOString().slice(0,10); })(),
+    due: window._gcDay(30, today),
     status: 'draft',
     createdBy: 'auto-draw'
   };
@@ -51941,7 +51957,7 @@ window.gcProjInvoices = {
       var _docs = await idb('projectDocs') || [];
       _docs.unshift({ id:'DOC_'+Date.now(), pid:proj?proj.id:'', cat:'Invoices',
         name:'Invoice — '+type+' — '+(proj?proj.name:'Project')+' ($'+amt.toLocaleString()+').pdf',
-        type:'invoice', amount:amt, uploaded:new Date().toISOString().slice(0,10), by:'Invoices', note:desc });
+        type:'invoice', amount:amt, uploaded:window._gcDay(), by:'Invoices', note:desc });
       await idbSet('projectDocs', _docs);
     }catch(e){}
     // reflect live for dashboard/P&L
@@ -65293,7 +65309,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
   window._gcCommitReconcile = function(){
     var P=window.__srPending; if(!P) return;
     var ex=(crm().expenses)||[];
-    var today=new Date().toISOString().slice(0,10);
+    var today=window._gcDay();
     P.created.forEach(function(c){
       ex.push({
         id:'EXP'+Date.now().toString(36)+Math.floor(Math.random()*999).toString(36),
@@ -67577,7 +67593,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
               log.push({ by:by, at:stamp.toISOString() });
               return Object.assign({}, iv, {
                 status:(String(iv.status||'').toLowerCase()==='paid')?iv.status:'sent',
-                sentDate: stamp.toISOString().slice(0,10),
+                sentDate: window._gcDay(0,stamp),
                 sentBy: by,
                 sendLog: log
               });
@@ -67688,7 +67704,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
         var next=(list||[]).map(function(iv){
           if(iv && iv.id===invId){
             var log=(iv.sendLog||[]).slice(); log.push({by:by,at:stamp.toISOString()});
-            return Object.assign({},iv,{ status:(String(iv.status||'').toLowerCase()==='paid')?iv.status:'sent', sentDate:stamp.toISOString().slice(0,10), sentBy:by, sendLog:log });
+            return Object.assign({},iv,{ status:(String(iv.status||'').toLowerCase()==='paid')?iv.status:'sent', sentDate:window._gcDay(0,stamp), sentBy:by, sendLog:log });
           }
           return iv;
         });
@@ -67882,7 +67898,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
     if(window._setInvoices){
       window._setInvoices(function(list){
         var next=(list||[]).map(function(iv){
-          if(iv&&iv.id===invId){ var log=(iv.remindLog||[]).slice(); log.push({at:stamp.toISOString(), tone:tone}); return Object.assign({},iv,{remindLog:log, lastReminded:stamp.toISOString().slice(0,10)}); }
+          if(iv&&iv.id===invId){ var log=(iv.remindLog||[]).slice(); log.push({at:stamp.toISOString(), tone:tone}); return Object.assign({},iv,{remindLog:log, lastReminded:window._gcDay(0,stamp)}); }
           return iv;
         });
         try{ if(window._gcApplySync) window._gcApplySync('invs', next); }catch(e){}
@@ -75025,7 +75041,7 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     var jobOpts = window._gcLeJobs ? '<option value="">-- pick a job --</option>'+window._gcLeJobs.options(job&&job.id) : ['<option value="">-- pick a job --</option>'].concat(projects.map(function(p){   /* patch LEJOBS */
       return '<option value="'+p.id+'"'+(job&&job.id===p.id?' selected':'')+'>'+String(p.name||'').replace(/</g,'&lt;')+'</option>';
     })).join('');
-    var today=new Date().toISOString().slice(0,10);
+    var today=window._gcDay();
     ov.innerHTML='<div style="background:#0f2440;color:#e8eefb;border-radius:16px;max-width:460px;width:100%;padding:20px;margin:auto">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><div style="font-size:19px;font-weight:800">\uD83E\uDDFE Log Expense</div><button id="_leX" style="background:#334155;border:none;color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer">Close</button></div>'
       +'<label style="font-size:12px;color:#9fb3c8">Job</label>'
@@ -77552,7 +77568,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     if(!out.project && p.name){ out.project=p.name; }
     var _base=out.sentDate||out.date||out.recvDate;
     if(!out.sentDate && _base){ out.sentDate=_base; ch=true; }
-    if(!out.due && _base){ try{ var _d=new Date(_base); _d.setDate(_d.getDate()+30); out.due=_d.toISOString().slice(0,10); ch=true; }catch(e){} }
+    if(!out.due && _base){ try{ var _d=window._gcDay(30, _base); if(_d){ out.due=_d; ch=true; } }catch(e){} }
     return ch ? out : iv;
   }
   /* THIS FROZE THE WHOLE CRM, ON EVERY SCREEN, EVERY TWENTY SECONDS.
@@ -82522,7 +82538,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       doc.text('INVOICE', W-m, hy+8, {align:'right'});
       doc.setFontSize(9); doc.setFont('helvetica','normal'); doc.setTextColor(80,80,80);
       doc.text('Invoice #: '+(inv.id||''), W-m, hy+26, {align:'right'});
-      doc.text('Date: '+(inv.sentDate||inv.date||new Date().toISOString().slice(0,10)), W-m, hy+39, {align:'right'});
+      doc.text('Date: '+(inv.sentDate||inv.date||window._gcDay()), W-m, hy+39, {align:'right'});
       if(inv.due) doc.text('Due: '+inv.due, W-m, hy+52, {align:'right'});
       // Bill to
       y=window._gcPdfHeaderCentered?hy+8:140; doc.setFontSize(10); doc.setFont('helvetica','bold'); doc.setTextColor(15,36,64);
@@ -82856,7 +82872,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           pid: iv.pid, type:'income', category:(iv.drawType==='change_order'?'Change Order':'Invoice'),
           desc: iv.desc||('Invoice '+iv.id),
           amt: parseFloat(iv.amt||iv.amount)||0,
-          date: iv.sentDate||iv.date||new Date().toISOString().slice(0,10),
+          date: iv.sentDate||iv.date||window._gcDay(),
           paidDate: st==='paid'?(iv.paidDate||iv.recvDate||new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'})):'',
           status: st==='paid'?'paid':'invoiced'
         });
@@ -82877,7 +82893,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           pid: iv.pid, type:'expense', category:'Subcontractor',
           desc: (iv.sub||'Sub')+' \u2014 '+(iv.desc||'work'),
           amt: _amt,
-          date: iv.recvDate||iv.date||new Date().toISOString().slice(0,10),
+          date: iv.recvDate||iv.date||window._gcDay(),
           paidDate: st==='paid'?(iv.paidDate||''):'',
           status: st==='paid'?'paid':'owed'
         });
@@ -82894,7 +82910,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           pid: co.pid, type:'income', category:'Change Order',
           desc: co.desc||'Change order',
           amt: parseFloat(co.amt)||0,
-          date: co.date||new Date().toISOString().slice(0,10),
+          date: co.date||window._gcDay(),
           status: (co.status==='paid'?'paid':'invoiced')
         });
       });
@@ -82928,7 +82944,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           pid: ex.pid, type:'expense', category: ex.category||ex.cat||'Expense',
           desc: ex.desc||ex.vendor||'Expense',
           amt: parseFloat(ex.amt||ex.amount)||0,
-          date: ex.date||new Date().toISOString().slice(0,10),
+          date: ex.date||window._gcDay(),
           status: (ex.status==='paid'?'paid':'owed')
         });
       });
@@ -83412,7 +83428,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   // Mark a job fully paid: mark all its client invoices paid + trigger the complete chain
   window._gcMarkJobPaid = function(jobId, isFinal){
     var invoices=(window._crm&&window._crm.invoices)||[];
-    var today=new Date().toISOString().slice(0,10);
+    var today=window._gcDay();
     if(window._setInvoices){
       window._setInvoices(function(list){ return (list||[]).map(function(iv){
         if(iv&&iv.pid===jobId&&iv.type==='client'&&(iv.status||'').toLowerCase()!=='paid'){
@@ -87025,7 +87041,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       field('_ifAmount','Amount ($)','','0.00','number')+
       field('_ifNum','Invoice # (optional)','','')+
       '<div style="margin-bottom:14px;"><label style="color:#8fa8c4;font-size:12px;font-weight:700;display:block;margin-bottom:5px;">Description / Work Done</label><textarea id="_ifDesc" style="width:100%;min-height:70px;padding:14px;border-radius:12px;border:1px solid #1e3a5f;background:#0f2440;color:#fff;font-size:16px;box-sizing:border-box;" placeholder="What was this for?"></textarea></div>'+
-      field('_ifDate','Date',new Date().toISOString().slice(0,10),'','date')+
+      field('_ifDate','Date',window._gcDay(),'','date')+
       '<div style="margin-bottom:14px;"><label style="color:#8fa8c4;font-size:12px;font-weight:700;display:block;margin-bottom:5px;">Attach a photo of the invoice (optional)</label><input type="file" id="_ifPhoto" accept="image/*" capture="environment" style="width:100%;padding:12px;border-radius:12px;border:1px solid #1e3a5f;background:#0f2440;color:#8fa8c4;font-size:14px;box-sizing:border-box;"></div>'+
       (kind==='cash'?'':'<div style="background:rgba(37,99,235,0.1);border:1px solid rgba(37,99,235,0.3);border-radius:12px;padding:12px;color:#93c5fd;font-size:12px;margin-bottom:8px;">This will go to the approval queue \u2014 a PM approves it before any check is drafted.</div>');
 
@@ -90057,7 +90073,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         } else {
           reg.push({
             _id:'CC-'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),
-            date:t.date||new Date().toISOString().slice(0,10),
+            date:t.date||window._gcDay(),
             amount:Math.abs(t.amount||0),
             desc:t.desc||'', category:'Credit Card', pid:t.pid||'',
             payee:t.desc||'', source:'creditcard', method:'Credit Card'
@@ -92438,7 +92454,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         if(v===null) return;
         var amt=parseFloat(String(v).replace(/[$,\s]/g,''));
         if(!isFinite(amt)){ alert('Please enter a number.'); return; }
-        window._gcSetCashAnchor(amt, new Date().toISOString().slice(0,10));
+        window._gcSetCashAnchor(amt, window._gcDay());
         render();
       };
       card.querySelector('#_cfImpQB').onclick=function(){ importCSV('quickbooks','QuickBooks'); };
@@ -92450,7 +92466,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         if(nm===null) return;
         var amt=await window._gcAskOne('How much did you pay? (dollar amount)');
         if(amt===null) return;
-        var dt=await window._gcAskOne('Payment date (YYYY-MM-DD)?', new Date().toISOString().slice(0,10));
+        var dt=await window._gcAskOne('Payment date (YYYY-MM-DD)?', window._gcDay());
         if(dt===null) return;
         window._gcRecordCardPayment(nm||'Credit Card', amt, dt).then(function(){
           alert('Card payment recorded for cash flow.\n\nThis is NOT counted as a P&L expense \u2014 your individual charges are already counted.');
@@ -93011,7 +93027,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
     pct=Math.max(0,Math.min(100,parseFloat(pct)||0));
     var toPayroll=Math.round(total*(pct/100)*100)/100;
     var toCash=Math.round((total-toPayroll)*100)/100;
-    var when=opts.date||new Date().toISOString().slice(0,10);
+    var when=opts.date||window._gcDay();
     var note=opts.note||opts.job||'Job payment';
     addMovement({ account:'payroll', amount:toPayroll, kind:'deposit', date:when, note:note+' (payroll '+pct+'%)', pid:opts.pid||'' });
     addMovement({ account:'cash',    amount:toCash,    kind:'deposit', date:when, note:note+' (cash '+(100-pct)+'%)', pid:opts.pid||'' });
@@ -93543,7 +93559,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
           pm: est.by||est.pm||'', contract: Math.round(total*100)/100||0,
           scope: est.scopeNotes||est.description||'',
           estimateId: est.id, source: 'Estimate Builder',
-          created: new Date().toISOString().slice(0,10),
+          created: window._gcDay(),
           startDate: '', endDate: '', clientPhone: est.clientPhone||'', clientEmail: est.clientEmail||'',
           // Insurance-claim jobs carry their deductible/RCV/ACV/claim# onto the project so
           // billing (the "Deductible" first-draw invoice) can pull the right number automatically.
@@ -93571,7 +93587,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             id: uid('LGN'), company: client||nm, contact: client||'', name: nm,
             address: addr, projectType: est.type||'', estValue: Math.round(total)||0,
             priority: 'Medium', source: 'Estimate Builder', status: 'bidding',
-            estimateId: est.id, pid: pid, created: new Date().toISOString().slice(0,10)
+            estimateId: est.id, pid: pid, created: window._gcDay()
           };
           if(window._setLeads) window._setLeads(function(prev){ var a=Array.isArray(prev)?prev:[]; return [lead].concat(a); });
           var _gcAllL = leads().length ? [lead].concat(leads().filter(function(x){ return x && x.id !== lead.id; })) : null;   /* patch R17FIX2: the live list + the new lead (window._crm.leads is read-only); nothing saved from an empty read */
@@ -94799,7 +94815,7 @@ window._gcForceFixSchedule = async function(silent){
     else { // followingFriday if collected by cutoff (Wed=3)
       pay=nextFriday(d);
     }
-    return pay.toISOString().slice(0,10);
+    return window._gcDay(0,pay);
   };
 
   // Save / read a PM's schedule.
@@ -116547,7 +116563,7 @@ window._gcSettleAccounting = async function(){
         await window._gcAddToRegister({
           srcInvId:m.id, pid:m.pid, payee:m.who, desc:'Sub Paid: '+(m.desc||m.po||'—'),
           po:m.po, amount:m.amt, amt:m.amt, category:'Subcontractor',
-          date:m.date||new Date().toISOString().slice(0,10),
+          date:m.date||window._gcDay(),
           source:'subinvoice', method:'payment', direction:'out', status:'paid'
         });
         added++;
@@ -215269,7 +215285,7 @@ function cents(v){ return Math.round(Math.abs(num(v)) * 100); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function money(n){ n = num(n); return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function nowIso(){ return new Date().toISOString(); }
-function today(){ return nowIso().slice(0, 10); }
+function today(){ return window._gcDay(); }
 function crm(){ return W._crm || {}; }
 /* the CRM's lists, read once per pass from this computer's own copy (IndexedDB), the page's lists as a fallback */
 var DATA = { at: 0 };
