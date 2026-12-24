@@ -36,6 +36,7 @@ at('2026-12-01 10:00');
 W.seedSample({ photos: 5 });
 const day = '2026-12-01';
 W.put('invs', [
+  { id: 'INV-SHOWN', pid: S.pid, invNum: '3009', type: 'client', amt: 1500, status: 'sent', date: day, sentDate: day, shownAt: day + 'T15:00:00.000Z', dueDate: '2027-01-15' },
   { id: 'INV-A', pid: S.pid, invNum: '3001', type: 'client', amt: 1000, status: 'Sent', date: day, emailedAt: day + 'T16:00:00.000Z', dueDate: '2026-12-16', terms: 'net 15' },
   { id: 'INV-B', pid: S.pid, invNum: '3002', type: 'client', amt: 2000, status: 'Sent', date: day, emailedAt: day + 'T16:00:00.000Z', dueDate: '2026-12-31', terms: 'net 30' },
   { id: 'INV-OLD', pid: S.pid, invNum: '1001', type: 'client', amt: 45250, status: 'Paid', date: '2026-10-07', paidDate: '2026-10-09' }]);
@@ -58,6 +59,8 @@ at('2026-12-01 11:00'); await sweep();
 ok(mine().length === 1, 'the next run the same day: nothing (not again, still capped)', mine().length);
 at('2026-12-02 10:00'); await sweep();
 ok(mine().length === 2 && /3002/.test(mine()[1].Body), 'the next day → the second invoice text (once)', mine().map(x => x.Body.slice(0, 40)));
+ok(!mine().some(x => /3009/.test(x.Body)), 'an invoice shown by a person from Data check → no text for it', mine().map(x => x.Body.slice(0, 40)));
+W.put('invs', W.get('invs').filter(x => x.id !== 'INV-SHOWN'));   /* out of the way for the paid-in-full steps */
 const nB = mine().length;
 
 console.log('C. the paper unsigned: day 6 → nothing; day 7 → one text; then never again');

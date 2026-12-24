@@ -147,7 +147,7 @@ async function sweep(opts){
       const num = C.invNumber(r), amt = C.invAmount(r), due = ymd(r.dueDate || r.due);
       if (on.ctext_invoice && C.invBalance(r) > 0) {
         const sd = sentDay(r);
-        if (sd && daysBetween(sd, today) <= 3 && sd >= sinceDay)   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
+        if (sd && !s(r.shownAt) && daysBetween(sd, today) <= 3 && sd >= sinceDay)   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
           tally(await textOne({ data, p, kind: 'ctext_invoice', key: 'inv|' + s(r.id), sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '🧾 Invoice ' + num,
             text: fill(WORDS.ctext_invoice, { num: num, amount: usd(amt), due: due ? ', due ' + when(due) : '' }) }));
       }
