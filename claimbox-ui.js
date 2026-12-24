@@ -86,7 +86,7 @@ function reading(A){
   var r = rows().filter(function(x){ return x.id === A.S.boxId; })[0]; if (!r) return '<div class="cbx-none">Pick an e-mail to read it here.</div>'; var t = tag(r), S = (r.x || {}).sender || {};
   return '<article class="cbx-m" data-mail="' + esc(r.id) + '"><button class="gcbb-btn cbx-back" data-a="cbxopen" data-v="">Back to the list</button><h2>' + esc(r.subject) + '</h2><div class="meta">' + (r.dir === 'in' ? 'From ' + esc(r.who) + (r.addr && r.addr !== low(r.who) ? ', ' + esc(r.addr) : '') : esc(r.who)) + '<br>' + esc(when(r.at)) + '</div><div class="ft" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + (t ? '<span class="gcbb-tag ' + t[0] + '">' + esc(t[1]) + '</span>' : '') + '</div>' + words(r.text) + files(r) +
     '<div class="gcbb-bar">' + (r.claim ? '<button class="gcbb-btn pri" data-a="cbxclaim" data-v="' + esc(r.claim.id) + '">' + (r.dir === 'in' ? 'Open the claim and answer' : 'Open the claim') + '</button><span class="meta">' + esc(titleOf(r.claim)) + (r.claim.claimNumber ? ', claim ' + esc(r.claim.claimNumber) : '') + '</span>' : '') +
-      (r.st === 'lead' ? (hasEst(r) ? '<button class="gcbb-btn pri" data-a="cbxmake" data-v="' + esc(r.id) + '">Make the claim from this estimate</button>' : '') + (r.x.lead && r.x.lead.id && typeof W._gcOpenLead === 'function' ? '<button class="gcbb-btn" data-a="cbxlead" data-v="' + esc(r.x.lead.id) + '">Open the new lead</button>' : '') : '') +
+      (r.st === 'lead' ? (hasEst(r) ? '<button class="gcbb-btn pri" data-a="cbxmake" data-v="' + esc(r.id) + '">Make the claim from this estimate</button>' : '') + (r.x.lead && r.x.lead.id && typeof W._gcOpenLead === 'function' ? '<button class="gcbb-btn" data-a="cbxlead" data-v="' + esc(r.x.lead.id) + '">Open the new lead</button>' : '') + (mineLead(r.x) ? r.x.lead.back ? '<span class="meta">Given back. An admin gives it to somebody else.</span>' : '<button class="gcbb-btn" data-a="cbxback" data-v="' + esc(r.id) + '">Not mine, give it back</button>' : '') : '') +
       (r.dir === 'out' && r.st === 'failed' ? '<button class="gcbb-btn pri" data-a="retry" data-v="' + esc(r.id) + '">Send it again</button><span class="meta">' + esc(r.o.lastError) + '</span>' : '') +
       (r.st === 'held' && S.qid && admin() ? '<button class="gcbb-btn" data-a="mailin" data-v="' + esc(r.id) + '">Let it in</button>' : r.st === 'ignored' && !S.hold ? '<button class="gcbb-btn" data-a="mailback" data-v="' + esc(r.id) + '">Put back</button>' : '') +
       (/^(to-match|loading)$/.test(r.st) ? '<button class="gcbb-btn pri" data-a="cbxf" data-v="need">Say where it goes</button>' : '') + '</div></article>';
@@ -138,14 +138,24 @@ function send(A, c){
   if (A.S.drafts) delete A.S.drafts[key]; A.S.cbx[c.id] = { att: {} }; A.S.err = ''; A.render(true);
 }
 
+/* ══ A NEW CLAIM GIVEN TO ME (patch CLAIMGIVE) ═══════════════════════════════════════════════════ */
+function meMail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function leadOf(id){ return arr(G().inbox.list()).filter(function(x){ return x && x.lead && (x.id === id || s(x.lead.id) === s(id)); })[0] || null; }
+function mineLead(x){ return !!(x && x.lead && x.lead.assignedTo && x.lead.assignedTo.now && low(x.lead.assignedTo.email) === meMail()); }
+function mark(id, op){ return W.fetch('/.netlify/functions/claim-inbox?lead=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, op: op }) }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok || j.ok === false) throw new Error(s(j.error) || 'That did not work. Try again in a minute.'); return j; }); }, function(){ throw new Error('No connection. Try again.'); }); }
+/* he looked at it: the "nobody has opened it" notice is not needed. Once per claim */
+function opened(id){ try { var x = leadOf(id); if (!mineLead(x) || x.lead.openedAt) return; x.lead.openedAt = new Date().toISOString(); mark(x.id, 'open').catch(function(){ x.lead.openedAt = ''; }); } catch (e) {} }
+(function(){ var t = 0, go = function(){ var f = W._gcOpenLead; if (typeof f !== 'function') return ++t < 60 ? setTimeout(go, 1000) : 0; if (f.__cbx) return; var g = function(id){ opened(s(id).replace(/^LEADIN-/, 'LI-')); return f.apply(this, arguments); }; g.__cbx = true; Object.keys(f).forEach(function(k){ g[k] = f[k]; }); W._gcOpenLead = g; }; go(); })();
+
 /* ══ ACTIONS ═════════════════════════════════════════════════════════════════════════════════════ */
 function wire(){
   var X = G() && G().ext && G().ext.EXT_ACT; if (!X || X.cbxopen) return !!X;
   X.cbxf = function(A, v){ A.S.boxF = v; A.S.boxId = ''; A.S.boxN = 60; return A.render(true); };
   X.cbxmore = function(A){ A.S.boxN = (A.S.boxN || 60) + 60; return A.render(true); };
-  X.cbxopen = function(A, v){ A.S.boxId = v || ''; if (v) seen(v); A.render(true); if (v && W.innerWidth < 821) { try { A.root.scrollTop = 0; W.scrollTo(0, 0); } catch (e) {} } };
+  X.cbxopen = function(A, v){ A.S.boxId = v || ''; if (v) { seen(v); opened(v); } A.render(true); if (v && W.innerWidth < 821) { try { A.root.scrollTop = 0; W.scrollTo(0, 0); } catch (e) {} } };
   X.cbxclaim = function(A, v){ A.S.screen = 'claim'; A.S.claimId = v; A.S.easy = false; A.S.tab = 'mail'; return A.render(true); };
   X.cbxlead = function(A, v){ if (A.opts && A.opts.onClose) A.opts.onClose(); W._gcOpenLead(v); };
+  X.cbxback = function(A, v){ var x = leadOf(v); if (!x) return; A.busy('Telling the admins…'); return mark(v, 'back').then(function(){ A.busy(''); x.lead.back = { at: new Date().toISOString() }; if (A.toast) A.toast('The admins know. It stays in your list until one of them moves it.'); A.render(true); }, function(e){ A.busy(''); if (A.fail) A.fail(e); }); };
   X.cbxmake = function(A, v){
     var x = arr(G().inbox.list()).filter(function(y){ return y.id === v; })[0]; if (!x) return; var fs = arr(x.files).map(function(f, i){ return { f: f, i: i }; }).filter(function(y){ return y.f.ref && EST.test(y.f.kind); }); if (!fs.length) return; A.busy('Opening ' + fs[0].f.name + '…');
     return Promise.all(fs.map(function(y){ return W._gcXactIn.bytes(y.f.ref).then(function(b){ return new File([b], y.f.name, { type: y.f.type || b.type }); }); })).then(function(l){ A.busy(''); return W._gcXactIn.take(l, { A: A, ask: !!(x.sender && x.sender.label), ids: fs.map(function(y){ return 'EST-' + v + '-' + y.i; }), after: function(claimId){ return G().inbox.match(v, claimId); } }); }, function(){ A.busy(''); A.fail(new Error('The file could not be opened just now. Try again in a minute.')); });

@@ -322,7 +322,7 @@ async function fromMail(mail, o){
   if (ask && match.claimId) Object.assign(match, { suggested: match.claimId, claimId: '' });   /* patch CLAIMSMAIL: not by itself, a person puts it on the claim */
   if (!show && !match.claimId && !noJobs && env('CLAIM_LEAD_OFF') !== '1') {
     for (let i = 0; i < 8; i++) try {
-      leadRes = null; leadRes = await require('./_lib/claim-lead.js').newClaimLead({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: k => k === 'users' ? KP.list(k).catch(() => kvGet(k)) : kvGet(k), staff: staffRows },
+      leadRes = null; leadRes = await require('./_lib/claim-lead.js').newClaimLead({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: k => k === 'users' ? KP.list(k).catch(() => kvGet(k)) : kvGet(k), staff: staffRows, holders: CM.pmHolders },
         { mail, facts, match, files, claims, projects, inboxId: id, quiet: !!(o && o.quiet) });
       break;
     } catch (e) { leadRes = { made: false, error: s(e && e.message).slice(0, 200) }; if (!/busy|\(5\d\d\)|unavailable/i.test(leadRes.error)) break; await CM.D.wait(200 + Math.floor(Math.random() * 900)); }   /* many at once: again */
@@ -372,6 +372,11 @@ async function kvStrict(key){ return (await CM.readKv('gc_kv', key)).v; }   /* a
 exports.handler = async function(event){
   const qs = event.queryStringParameters || {};
   if (event.httpMethod === 'GET' && qs.ping) return J(200, { ok: true, service: 'GrayCo claim inbox', signed: !!env('RESEND_INBOUND_SECRET'), resendApi: !!env('RESEND_API_KEY'), ai: !!env('ANTHROPIC_API_KEY'), database: !!sbKey(), to: inboxAddrs() });
+  if (event.httpMethod === 'POST' && qs.lead) {   /* patch CLAIMGIVE: { id, op: 'open' | 'back' } — the person a new claim was given to opened it, or gives it back to the admins */
+    const who = await require('./bid-inbox.js')._test.staffAuth(event); if (!who.ok) return J(who.code || 401, { error: who.error });
+    let b = {}; try { b = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }); }
+    try { const r = await CM.leadMark(s(b.id).slice(0, 140), s(b.op), { email: low(who.email), name: s(who.name), admin: !!who.admin }); return J(r.ok ? 200 : r.code || 400, r); } catch (e) { return J(503, { error: 'Busy. Try again in a minute.' }); }
+  }
   if (event.httpMethod === 'GET' && qs.log) {   /* patch CLAIMSMAIL: every e-mail id received and what happened to it (no names, no text) — admins and the office */
     const who = await require('./bid-inbox.js')._test.staffAuth(event); if (!who.ok) return J(who.code || 401, { error: who.error }); if (!who.admin && !who.office) return J(403, { error: 'Admins and the office only.' });
     try { return J(200, await CM.log(Math.min(60, Math.max(1, parseInt(qs.log, 10) || 7)))); } catch (e) { return J(503, { error: 'Busy — try again.' }); }
@@ -400,7 +405,7 @@ exports.backgroundHandler = async function(event){
   let evt; try { evt = JSON.parse(raw || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }); }
   const r = await processEvent(evt); return J(r.status, r.body);
 };
-exports.sweep = () => CM.sweep({ run: evt => handOff(JSON.stringify(evt)), refile: fileOnClaim });   /* patch CLAIMSMAIL */
+exports.sweep = async () => { const out = await CM.sweep({ run: evt => handOff(JSON.stringify(evt)), refile: fileOnClaim }); try { out.late = await CM.late(); } catch (e) { out.late = 'failed'; } return out; };   /* patch CLAIMSMAIL */
 exports._test = { fileOnClaim, viaSender, svixOk, matchClaim, forClaims, ownOrAuto, classify, readMail, processEvent, TOOL };
 exports.fromMail = fromMail;   /* patch CRMINBOX */
 exports._handOff = handOff;   /* patch MAILGUARD: a released e-mail goes to the background half */

@@ -181,11 +181,14 @@ function urgent(o){
   const x = o.item || {}, all = [s(x.subject), s(x.text)].concat(arr(x.files).map(f => s(f && f.name).replace(/[_-]+/g, ' '))).join(' \n');
   /* patch XACTIN: a new loss with one of these words goes out at once, at night too; also when a sender we have not met writes it like an assignment */
   if (o.kind === 'claim' || (o.kind === 'look' && s(x.sender && x.sender.kind) === 'new')) { let fresh = o.kind === 'claim'; if (!fresh) try { fresh = require('./claim-lead.js').looksNew({ subject: s(x.subject), text: s(x.text) }, {}).yes; } catch (e) {} if (!fresh) return false; if (LOSS.test(all)) return true; try { return !!require('./emergency.js').isEmergency({ title: s(x.subject), detail: s(x.text) }); } catch (e) { return false; } }
+  if (o.kind === 'late') { try { return !!require('./emergency.js').isEmergency({ title: s(x.subject), detail: s(x.text) }); } catch (e) { return false; } }
   if (o.kind !== 'reply') return false; const v = Date.parse(s((x.facts || {}).site_visit)); return (isFinite(v) && v > D.now() && v - D.now() < 864e5) || SOON.test(s(x.subject) + ' ' + s(x.text));
 }
+async function pmHolders(P){ const PS = require('./positions-store.js'); return arr(PS.holders(PM_POS, await PS.load(), P || await MG.D.people())); }
 async function people(o){
   const P = await MG.D.people(), adm = (await MG.adminEmails()).map(low), users = arr(P.users), out = new Set();
-  let pos = []; try { const PS = require('./positions-store.js'); pos = arr(PS.holders(PM_POS, await PS.load(), P)).map(x => low(x && x.email || x)).filter(Boolean); } catch (e) {}
+  let pos = []; try { pos = (await pmHolders(P)).map(x => low(x && x.email || x)).filter(Boolean); } catch (e) {}
+  if (o.kind === 'late') { [low(o.email)].concat(adm).forEach(e => { if (e) out.add(e); }); return Array.from(out); } if (o.kind === 'back') return adm;
   if (o.kind === 'hold') return adm;
   if (o.kind === 'claim') { const had = o.alerts && o.alerts.pushed > 0 ? arr(o.alerts.to).map(low) : []; pos.forEach(e => out.add(e)); adm.forEach(e => { if (had.indexOf(e) < 0) out.add(e); }); return Array.from(out); }
   if (o.kind === 'reply' && o.claim) { const p = arr(o.projects).find(x => x && s(x.id) === s(o.claim.projectId)) || {}, nm = low(p.pm || p.projectManager);
@@ -196,20 +199,48 @@ async function people(o){
 async function notice(o){
   try {
     const x = o.item || {}, job = s(o.claim && (o.claim.title || o.claim.insured)), to = await people(o); if (!to.length) return { skipped: 'nobody' };
-    const group = o.kind === 'reply' ? 'c-' + s(o.claim && o.claim.id) : o.kind === 'claim' ? 'n-' + s(x.id) : o.kind === 'again' ? 'l-' + s(o.lead) : o.kind + '-' + s(x.sender && x.sender.kind);
+    const group = o.kind === 'reply' ? 'c-' + s(o.claim && o.claim.id) : o.kind === 'claim' ? 'n-' + s(x.id) : /^(again|late|back)$/.test(o.kind) ? o.kind[0] + '-' + s(o.lead) : o.kind + '-' + s(x.sender && x.sender.kind);
     const n = await MG.D.hit('cmn:' + group, o.kind === 'hold' ? 3600 : 600); if (o.kind === 'hold' && n > 1) return { skipped: 'told this hour' };
     const what = s(x.sender && x.sender.kind), one = o.kind === 'hold' ? ['Claims mail is on hold', 'Too many e-mails came at once. All are kept in the Insurance tab. An admin can resume it in Security.']
       : o.kind === 'claim' ? ['New claim' + (s(o.name) ? ': ' + s(o.name) : ''), 'It came by e-mail to claims@ and waits in Leads.']
+      : o.kind === 'late' ? ['Nobody has opened this new claim yet' + (s(o.name) ? ': ' + s(o.name) : ''), 'It has been waiting for ' + Math.round(+o.min || 15) + ' minutes. Please call the customer.'] : o.kind === 'back' ? ['A new claim was given back' + (s(o.name) ? ': ' + s(o.name) : ''), 'It needs a new project manager. Open it to give it to somebody.']
       : o.kind === 'again' ? ['More mail on a new claim' + (s(o.name) ? ': ' + s(o.name) : ''), 'It is on the lead.']
       : o.kind === 'reply' ? [(o.adjuster ? 'The adjuster wrote' : 'New mail on the claim') + (job ? ': ' + job : ''), 'It is on the claim.']
       : what === 'new' ? ['Claims mail from a new sender', 'Look at it and let the sender in.'] : what === 'unconfirmed' ? ['Claims mail, sender not confirmed' + (job ? ': ' + job : ''), 'Look at it before it goes on the claim.'] : ['Claims mail to match' + (job ? ': ' + job : ''), 'Put it on its claim.'];
     const many = n > 1 && o.kind !== 'hold' ? [o.kind === 'reply' ? n + ' new e-mails on ' + (job || 'this claim') : what === 'new' ? n + ' claims e-mails from new senders' : what === 'unconfirmed' ? n + ' claims e-mails, sender not confirmed' : n + ' claims e-mails to look at', 'All of them are in the list.'] : one;
-    const url = o.kind === 'reply' ? '/?app=claims&claim=' + enc(s(o.claim && o.claim.id)) + '&mail=' + enc(x.id) : (o.kind === 'claim' || o.kind === 'again') && s(o.lead) ? '/#leads&lead=' + enc(o.lead) : '/?app=claims&mail=' + enc(s(x.id)), tag = ('gc-cm-' + group).slice(0, 60);
+    const url = o.kind === 'reply' ? '/?app=claims&claim=' + enc(s(o.claim && o.claim.id)) + '&mail=' + enc(x.id) : /^(claim|again|late|back)$/.test(o.kind) && s(o.lead) ? '/#leads&lead=' + enc(o.lead) : '/?app=claims&mail=' + enc(s(x.id)), tag = ('gc-cm-' + group).slice(0, 60);
     if (urgent(o)) return await D.push(to, { title: '🚨 ' + one[0], body: one[1], url, tag }, { emergency: true });
     let sp = { quiet: [], go: to }; try { sp = await require('./staffquiet.js').split(to); } catch (e) {}
     const out = {}; if (sp.quiet.length) out.night = await D.push(sp.quiet, { title: one[0], body: one[1], url, tag }, {});   /* each is one line of the morning notice */
     if (sp.go.length) out.now = await D.push(sp.go, { title: many[0], body: many[1], url, tag }, {}); return out;
   } catch (e) { try { console.log('[claim-mail] notice not sent: ' + s(e && e.message).slice(0, 80)); } catch (x) {} return { error: s(e && e.message).slice(0, 80) }; }
+}
+
+/* ── 5b. a new claim given to the position (roleassign.js rule 'clm') ──
+   leadMark: he opened it / he gives it back to the admins (it stays with him until an admin moves it). late: 15 minutes, not opened, nobody called:
+   one more notice to him and the admins, then never again. In his quiet hours nothing runs; a claim from the night counts from 7:15, an emergency at once. */
+const LATE_MS = 15 * 60e3;
+async function leadMark(id, op, who){
+  if (op !== 'open' && op !== 'back') return { ok: false, code: 400, error: 'Unknown.' }; let r = { ok: false, code: 404, error: 'This new claim is not in the list any more.' }, tell = null;
+  const w = await change('gc_kv', K_LIST, v => { tell = null; const x = arr(v).find(y => y && (y.id === id || s(y.lead && y.lead.id) === id)); if (!x || !x.lead) return undefined; const L = x.lead, to = low((L.assignedTo || {}).email);
+    if (to !== who.email && !(op === 'open' && who.admin)) { r = { ok: false, code: 403, error: 'It was given to somebody else.' }; return undefined; } r = { ok: true };
+    if (op === 'open') { if (L.openedAt || to !== who.email) return undefined; L.openedAt = iso(); L.openedBy = who.email; }
+    else { if (L.back) return undefined; L.back = { at: iso(), by: who.email, name: who.name }; tell = { kind: 'back', item: x, lead: s(L.id), name: s((x.facts || {}).insured_name) }; }
+    x.updatedAt = iso(Math.max(D.now(), (Date.parse(x.updatedAt) || 0) + 1)); return v; });
+  if (!w.ok && r.ok) return { ok: false, code: 503, error: 'Busy. Try again in a minute.' }; if (tell) await notice(tell); return r;
+}
+const TOUCH = ['contactedAt', 'lastContact', 'lastContacted', 'lastContactAt', 'firstContactAt'];
+async function late(){
+  const now = D.now(), old = x => x && x.status === 'lead' && x.lead && x.lead.made && x.lead.assignedTo && x.lead.assignedTo.now && !x.lead.openedAt && !x.lead.back && !x.lead.lateAt && now - Date.parse(x.at) >= LATE_MS && now - Date.parse(x.at) < 864e5;
+  const l = arr((await readKv('gc_kv', K_LIST)).v).filter(old); if (!l.length) return 0; const leads = await require('./kvpieces.js').list('leads'), box = arr((await readKv('gc_lead_inbox_kv', 'gc_lead_inbox').catch(() => readKv('gc_kv', 'gc_lead_inbox'))).v); let n = 0;
+  for (const x of l) {
+    const id = s(x.lead.id), c = leads.find(y => y && (s(y.inboxId) === id || s(y.id) === id)) || {}, i = box.find(y => y && s(y.id) === id) || {}, to = low(x.lead.assignedTo.email), em = urgent({ kind: 'late', item: x });
+    const moved = [c.pmEmail, i.pmEmail].map(low).some(e => e && e !== to), done = [c, i].some(y => TOUCH.some(k => s(y[k])) || y.deleted || /^(dismissed|merged|closed|lost|won|converted|archived)$/i.test(s(y.status)));
+    if (!done && !moved && !em) { let q = { quiet: [] }; try { q = await require('./staffquiet.js').split([to]); } catch (e) {} if (q.quiet.length) continue; const t = new Date(now).toLocaleTimeString('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit' }); if (t >= '07:00' && t < '07:15') continue; }
+    let mine = false; const w = await change('gc_kv', K_LIST, v => { mine = false; const y = arr(v).find(z => z && z.id === x.id); if (!old(y)) return undefined; y.lead.lateAt = iso(); y.updatedAt = iso(Math.max(now, (Date.parse(y.updatedAt) || 0) + 1)); mine = true; return v; });
+    if (w.ok && mine && !done && !moved) { await notice({ kind: 'late', item: x, lead: id, name: s((x.facts || {}).insured_name), email: to, min: (now - Date.parse(x.at)) / 60e3 }); n++; }
+  }
+  return n;
 }
 
 /* ── 6. the sweep: run = (evt) → hand the e-mail to the background half again ; refile = (item) → put it on its claim ── */
@@ -237,4 +268,4 @@ async function log(days){
   c.agree = c.in === c.shown + c.copies + c.own + c.notClaims + c.working;
   return { ok: true, days: days || 7, count: c, rows: rows.map(r => ({ id: s(r.id), at: r.at, st: r.st, what: s(r.what), claimId: s(r.claimId), itemId: s(r.itemId), tries: r.tries || 0, verdict: s(r.verdict), open: !!r.open })).sort((a, b) => a.at < b.at ? 1 : -1).slice(0, 2000) };
 }
-module.exports = { D, K_LIST, PRE, receive, lock, close, release, setRow, row, firstOf, messageKey, eventKey, putItem, merge, addItems, trim, change, readKv, writeKv, pendingItems, openRows, loading, senderOf, verified, noMoney, notice, sweep, log };
+module.exports = { D, K_LIST, PRE, receive, lock, close, release, setRow, row, firstOf, messageKey, eventKey, putItem, merge, addItems, trim, change, readKv, writeKv, pmHolders, leadMark, late, pendingItems, openRows, loading, senderOf, verified, noMoney, notice, sweep, log };
