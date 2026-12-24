@@ -222,6 +222,7 @@ async function home(ctx){
   const C = core(), data = ctx.data, profile = ctx.pmProfile || seed(data, ctx.cid, ctx.jobs, ctx.portfolio);
   const idx = propIndex(profile), myPids = ctx.who.pids;
   const clean = PR().cleaner(ctx, ctx.jobs);
+  let shown = data; try { shown = await require('./invhold.js').forCustomer(data); } catch (e) {}   /* patch ACCTANS */
   const all = (await PR().readAll()) || [];
   const reqs = all.filter(function(r){ return PR().inScope(r, ctx.who); }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; }).slice(0, 60);
   const empty = { sign: [], aq: [], gcp: {}, cos: [] };
@@ -238,7 +239,7 @@ async function home(ctx){
     const st = jobState(p), pid = s(p.id), propId = propOfJob(profile, idx, p);
     const open = rOut.filter(function(r){ return r.open && r.jobId === pid; }).length;
     let site = s(p.address); try { site = s(require('./jobloc.js').siteOf(p)) || s(p.address); } catch (e) {}   /* patch JOBLOC: the job's own site */
-    return { id: pid, name: clean(clip(p.name, 120)), address: clean(clip(site, 160)), unit: clean(line(p.unit || p.unitNo, 30)), propId: propId, status: st.status, next: st.next, nextWhat: st.nextWhat, done: st.done, openReq: open, small: smallJobs(data, p, clean) };
+    return { id: pid, name: clean(clip(p.name, 120)), address: clean(clip(site, 160)), unit: clean(line(p.unit || p.unitNo, 30)), propId: propId, status: st.status, next: st.next, nextWhat: st.nextWhat, done: st.done, openReq: open, small: smallJobs(shown, p, clean) };
   });
   /* the board: how many of OUR posts they have not read, per thread */
   const care = await PC().all(); rOut.forEach(function(o){ const r = reqs.find(function(x){ return s(x.id) === o.id; }); if (r && r.pmx && r.pmx.type === 'emergency') { o.emergency = true; o.trade = s(r.pmx.trade); o.emState = PC().stateFor(care, o.id) || (r.pmx.asap ? 'alerted' : s(r.pmx.when) ? 'service' : 'urgent'); o.asap = r.pmx.asap === true; } });   /* patch PMCARE */

@@ -384,13 +384,35 @@ async function jobMarkPaid(ctx){
   const PM = require('./paymatch.js'), invs = invList(data), used = {};
   invs.forEach(function(iv){ arr(iv.payments).forEach(function(x){ if (s(x.id || x.paymentId)) used[s(x.id || x.paymentId)] = 1; }); if (s(iv.paymentId)) used[s(iv.paymentId)] = 1; });
   let n = 0;
-  for (const pay of arr(data.projectPayments)) {
+  /* patch ACCTANS (owner 12/24: "when a payment is found without an invoice make it an invoice and match it to the correct job"): + the
+     payments kept on the job itself; a payment no invoice has → its own invoice, already paid by it (acctans-core.js payinv, one fixed id) */
+  const PI = require('../../../acctans-core.js').payinv, jobs = {}, all = arr(data.projectPayments).slice(); arr(data.projects).forEach(function(p){ if (s(p.id)) jobs[s(p.id)] = p; });
+  const histJob = function(p){ return !p || p.importedHistory === true || p.noSend === true || p.historyOnly === true; };
+  arr(data.projects).forEach(function(p){ const own = arr(p.drawPayments).concat(arr(p.payments)); if (!own.length || histJob(p) || p.deleted === true) return;
+    PI.loose(p, invs, own).forEach(function(x){ if (!arr(data.projectPayments).some(function(y){ return s(y.pid) === s(p.id) && PI.amount(y) === PI.amount(x) && Math.abs(Date.parse(s(y.date)) - Date.parse(s(x.date))) <= 3 * 864e5; })) all.push(Object.assign({}, x, { pid: s(p.id), _onJob: true })); }); });
+  for (const pay of all) {
     if (n >= CAP) break;
-    const pid = s(pay.id); if (!pid || used[pid] || pay._linkedInv || pay.invoiceId || pay.invId || pay.deleted || pay.void) continue;
+    const pid = s(pay.id); if (!pid || used[pid] || pay._linkedInv || pay.invoiceId || pay.invId || pay.deleted || pay.void || /void|bounced|reversed|failed|returned|declined/i.test(s(pay.status))) continue;
     if (isDone(L, key, 'pay_' + pid)) continue;
-    const when = Date.parse(s(pay.createdAt || pay.at || pay.recordedAt)) || Date.parse(s(pay.date).slice(0, 10) + 'T23:59:59Z') || 0;
+    const typed = Date.parse(s(pay.createdAt || pay.at || pay.recordedAt)) || 0, when = typed || Date.parse(s(pay.date).slice(0, 10) + 'T23:59:59Z') || 0;
     if (when < since) continue;
-    const m = PM.match(pay, { invoices: invs, projects: data.projects });
+    const at = PM.jobOf(pay, data.projects), job = at ? jobs[at.pid] : null;
+    let m = PM.match(pay, { invoices: invs, projects: data.projects });
+    if (m.decision !== 'auto' && job) m = PM.match(Object.assign({}, pay, { pid: at.pid }), { invoices: invs.filter(function(v){ return s(v.pid) === at.pid; }), projects: data.projects });   /* only that job's invoices */
+    else if (m.decision === 'ask' && !job && !m.top.some(function(c){ return c.keys.strong.length || c.keys.amountOk; })) continue;   /* nothing to go by: 📥 Needs a job (the CRM's list) */
+    if (m.decision === 'none' && !job) continue;
+    if (m.decision === 'none') {
+      if (typed && ctx.now - typed < 10 * 60e3) continue;   /* somebody may be typing its invoice right now */
+      if (histJob(job)) { markDone(L, key, 'pay_' + pid, ctx.iso); continue; }
+      const amt = PI.amount(pay), mine = invs.filter(function(v){ return s(v.pid) === at.pid; });
+      if (!PI.loose(job, invs, [Object.assign({}, pay, { invId: '' })]).length) { out.none++; markDone(L, key, 'pay_' + pid, ctx.iso); continue; }   /* an invoice already has this money */
+      const draft = mine.filter(function(v){ return /draft|pm_review/i.test(s(v.status)) && !deadInv(v) && !/sub|vendor/i.test(s(v.type)) && Math.abs(num(v.amt != null ? v.amt : v.amount) - amt) < 0.005; });
+      n++; let r = null;
+      if (draft.length === 1) r = await D.sa().queueAuto({ id: 'apply_paymatch_' + pid, op: 'apply_payment', target: s(draft[0].id), pid: at.pid, data: { invoiceId: s(draft[0].id), paymentId: pid, amount: amt, paidDate: s(pay.date).slice(0, 10), how: at.how + ' + the draft invoice of that amount' }, why: 'payment ' + money(amt) + ' ' + at.how });
+      else { const v = PI.make(pay, job, { at: ctx.iso, by: 'server job' }); if (v) { r = await D.sa().queueAuto({ id: 'apply_payinv_' + v.id, op: 'create_invoice', target: v.id, pid: at.pid, data: { invoice: v, payment: { id: pid, onJob: !!pay._onJob } }, why: 'payment ' + money(amt) + ' had no invoice; ' + at.how }); if (r && r.ok && !r.already) out.made = (out.made || 0) + 1; } }
+      if (r && r.ok) markDone(L, key, 'pay_' + pid, ctx.iso);
+      continue;
+    }
     n++;
     if (m.decision === 'auto') {
       const c = m.pick, amt = Math.round(num(pay.amount != null ? pay.amount : pay.amt) * 100) / 100;
@@ -399,13 +421,12 @@ async function jobMarkPaid(ctx){
       if (r && r.ok) { out.auto++; markDone(L, key, 'pay_' + pid, ctx.iso); }
       continue;
     }
-    if (m.decision === 'none') { out.none++; markDone(L, key, 'pay_' + pid, ctx.iso); continue; }
     const amt = Math.round(num(pay.amount != null ? pay.amount : pay.amt) * 100) / 100, who = s(pay.payer || pay.customer || pay.client || pay.from || pay.method);
     const r = await D.ib().addCard({ key: 'paymatch_' + pid.replace(/[^A-Za-z0-9_.:|@-]/g, ''), kind: 'payment_match', roles: ['office', 'admin'], risk: 'medium', handler: 'closeout2.js',
       title: '💵 Which invoice is this payment for? ' + money(amt) + (who ? ' — ' + who : ''), sub: m.top.map(function(c, i){ return (i + 1) + '. ' + c.label; }).join(' · ').slice(0, 120),
       onApprove: 'Records the payment on choice 1 (open it to pick another, or None of these)', where: 'Which invoice? (the payment)', link: '#paymatch=' + pid.replace(/[^A-Za-z0-9_.:-]/g, ''),
-      jobId: s(pay.pid), amount: amt,
-      meta: { payment: { id: pid, amount: amt, date: s(pay.date).slice(0, 10), payer: who, memo: s(pay.memo || pay.ref || pay.reference || pay.note).slice(0, 160), pid: s(pay.pid), method: s(pay.method) },
+      jobId: s(pay.pid) || (at ? at.pid : ''), amount: amt,
+      meta: { payment: { id: pid, amount: amt, date: s(pay.date).slice(0, 10), payer: who, memo: s(pay.memo || pay.ref || pay.reference || pay.note).slice(0, 160), pid: s(pay.pid) || (at ? at.pid : ''), onJob: !!pay._onJob, checkNo: s(pay.checkNo), method: s(pay.method) },
         choices: m.top.map(function(c){ return { invoiceId: c.invoiceId, pid: c.pid, label: c.label, amount: c.amount, balance: c.balance, why: c.why }; }), why: s(m.why) } });
     if (r && r.ok) { out.cards++; markDone(L, key, 'pay_' + pid, ctx.iso); }
   }

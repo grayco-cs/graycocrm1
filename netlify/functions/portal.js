@@ -1151,6 +1151,7 @@ async function verDocs(data, p){
 }
 async function buildView(data, p, opts){
   opts = opts || {};
+  try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
   const pid = s(p.id);
   let schedNow = data.schedule;   /* patch SCHEDPICK: the plan steps are checked against the real schedule */
   if (!Array.isArray(schedNow)) { try { schedNow = arr((await kvRead(['schedule'])).schedule); } catch (e) { schedNow = []; } }
@@ -2996,7 +2997,7 @@ async function approvalAction(body, who){
   if (op === 'escalate') { const AUTO = require('./_lib/automations.js'); if (!(await AUTO.isOn('approval_escalation'))) return { status: 200, out: Object.assign({ ok: true, escalated: 0 }, await AUTO.held('approval_escalation', null, [])) }; const e = await escalateDue({}); return { status: e.ok ? 200 : 502, out: e }; }   /* patch AUTOPANEL */   /* patch AP4: the page asks when a list is shown */
   const cur = await kvListRead(AQ_KEY);
   if (!cur) return { status: 502, out: { ok: false, error: 'Could not read the approvals list.' } };
-  if (op === 'list') return { status: 200, out: { ok: true, items: cur.list } };
+  if (op === 'list') return { status: 200, out: { ok: true, items: cur.list, invSeen: await require('./_lib/invhold.js').seenIds(function(){ return crmData(); }) } };   /* patch ACCTANS: the invoices a customer already saw */
   /* patch AUTOAPPROVE: the auto-send settings (Admin settings → ✅ Approvals) — anyone on staff may read them, only an admin may change them */
   if (op === 'auto_cfg') return { status: 200, out: Object.assign({ ok: true, now: new Date().toISOString() }, await autoCfgState()) };
   if (op === 'auto_cfg_set') {
@@ -3779,7 +3780,8 @@ async function runReminders(opts){
       const first = !prev || !prev.first_sent_at;
       if (!first && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < REMIND_EVERY) { report.skipped++; continue; }
       if (first && prev && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < DAY) { report.skipped++; continue; }   /* a try today already */
-      const view = await buildView(data, p);
+      if (!first) { try { if (await require('./_lib/invhold.js').held(data, inv, now.getTime())) { report.skipped++; continue; } } catch (e) {} }   /* patch ACCTANS */
+      const view = await buildView(data, p, { keepInv: invId });
       const to = s(view.customer.email) || AM().firstTo(data, p, '');   /* patch APEMAILS */
       const okEmail = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to);
       /* patch CUSTREACH: active on the portal → a portal post + push; else their setting (text / e-mail / both) */
@@ -4427,7 +4429,7 @@ async function receiptSweep(opts){
   const since = t - RCPT_DAYS * DAY, aq = await kvListRead(AQ_KEY), sentIds = {};
   ((aq && aq.list) || []).forEach(function(x){ if (x && x.kind === 'receipt' && (x.status === 'sent' || (x.meta && x.meta.january))) sentIds[s(x.id)] = 1; });   /* GOLIVE2 JANUARY: a January card (waiting or dismissed) counts */
   for (const r of listOf(data, ['invs', 'invoices'])) {
-    if (!isCustomerInvoice(r) || isHistoryInvoice(r)) continue;
+    if (!isCustomerInvoice(r) || isHistoryInvoice(r) || s(r.fromPayment)) continue;   /* patch ACCTANS: an invoice the CRM made from a payment is a record — nobody is messaged */
     const p = findProject(data, pidOf(r)); if (!p || p.importedHistory === true || p.noSend === true || p.historyOnly === true) continue;
     for (const x of rcptPayments(r)) {
       const at = G.whenMs(x.date);
@@ -4715,7 +4717,7 @@ exports.handler = async function (event) {
     try { if ((await portalShowFor(data, p)).pay === false) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' }); } catch (e) {}   /* patch PORTALSEE: Payments hidden */
     try { if (!(await pdOf(data, p, row, body)).a.doc_invoice) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' }); } catch (e) {}   /* patch PORTALDEF */
     const r = listOf(data, ['invs', 'invoices']).find(function(x){ return s(x.id) === s(body.id) && invOfProject(x, p) && isCustomerInvoice(x); });
-    if (!r) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' });
+    if (!r || await require('./_lib/invhold.js').held(data, r)) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' });   /* patch ACCTANS: + one still waiting for its approval */
     /* patch CUSTPORTAL (owner 11/02: "I want 1 invoice … the blue animated screen should be my invoice"): the CRM's own invoice
        (_lib/invoice-view.js) — View invoice and Download PDF (its print) both; the plain PDF is never sent to the page */
     const v = require('./_lib/invoice-view.js').build(invoiceView(data, p, r));
@@ -4745,6 +4747,7 @@ exports.handler = async function (event) {
     }
   } catch (e) { try { console.log('[portal] pay apps skipped: ' + clip(e && e.message || e, 120)); } catch (x) {} }
   try { if ((await pdOf(data, p, row, body)).a.doc_plans && require('./_lib/design3d.js').hint(exports._core, data, p)) view.design3d = true; } catch (e) {}   /* patch PORTAL3D: the page asks for the design only then */
+  if (body.preview !== true) { try { await require('./_lib/invhold.js').sawAll(data, view.money && view.money.invoices); } catch (e) {} }   /* patch ACCTANS: what the customer saw is never taken away */
   /* when was it last opened (at most once every 10 minutes per link) */
   const last = row.last_viewed_at ? Date.parse(row.last_viewed_at) : 0;
   if (row.token && body.preview !== true && (!last || Date.now() - last > 10 * 60e3)) {   /* patch INSP: a staff preview is not a visit */

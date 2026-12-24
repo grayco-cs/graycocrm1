@@ -312,11 +312,11 @@ function invPaidAmt(i){
   return has && ob >= 0 && ob < a ? a - ob : 0;
 }
 function moneyOpen(p, invs, cos){
-  p = p || {}; var pid = s(p.id), unpaidAmt = 0, unpaidCount = 0, billed = 0;
+  p = p || {}; var pid = s(p.id), unpaidAmt = 0, unpaidCount = 0, billed = 0, real = 0;
   arr(invs).forEach(function(i){
     if (s(i.pid || i.projectId || i.jobId) !== pid || !custInv(i) || i.archived || i.deleted || i._deleted || M_VOID.test(s(i.status))) return;
     if (M_DRAFT.test(s(i.status))) return;
-    var a = invAmt(i); billed += a;
+    var a = invAmt(i); billed += a; if (!s(i.fromPayment)) real++;   /* patch ACCTANS: not an invoice made from a payment */
     if (M_PAID.test(s(i.status))) return;
     var bal = a - invPaidAmt(i); if (bal > 0.005) { unpaidAmt += bal; unpaidCount++; }
   });
@@ -328,7 +328,7 @@ function moneyOpen(p, invs, cos){
   var parts = [];
   if (unpaidCount) parts.push(money(unpaidAmt) + ' still unpaid on ' + unpaidCount + ' invoice' + (unpaidCount === 1 ? '' : 's'));
   if (unbilled) parts.push(money(unbilled) + ' of the contract not billed yet');
-  return { ok: !parts.length, unpaidAmt: unpaidAmt, unpaidCount: unpaidCount, unbilled: unbilled, contractTotal: r2(total), billed: r2(billed), msg: parts.length ? 'Can\u2019t complete yet \u2014 ' + parts.join(' and ') : '' };
+  return { ok: !parts.length, unpaidAmt: unpaidAmt, unpaidCount: unpaidCount, unbilled: unbilled, contractTotal: r2(total), billed: r2(billed), onlyDeposits: billed > 0 && !real && !(total > 0), msg: parts.length ? 'Can\u2019t complete yet \u2014 ' + parts.join(' and ') : '' };
 }
 function closeoutMissing(f){ return closeoutChecklist(f).filter(function(x){ return !x.ok; }); }
 /* CLOSEOUT2 (owner 12/17): only the money stops a closeout — every customer invoice paid and retainage collected (req). Everything
@@ -410,6 +410,7 @@ function paidCloseout(p, mo, f, lastPay, picked, now){
   if (!p.id || p.archived || p.deleted || p.importedHistory || p.historyOnly || PAID_SKIP.test(s(p.status))) return { ok: false, why: 'not a job this rule touches' };
   if (isDone(p.status)) return { ok: false, why: 'already complete' };
   if (!mo || mo.ok !== true || !(n2(mo.billed) > 0.005)) return { ok: false, why: mo && mo.msg ? mo.msg : 'nothing billed yet' };
+  if (mo.onlyDeposits) return { ok: false, why: 'only payments so far and no contract amount — add the contract amount' };   /* patch ACCTANS */
   if (f && n2(f.retainageHeld) > 0.005) return { ok: false, why: money(f.retainageHeld) + ' retainage still held' };
   var lp = s(lastPay), pk = s(picked);
   if (pk && !(lp && lp > pk)) return { ok: false, why: 'a person picked the status after the last payment', picked: pk };
