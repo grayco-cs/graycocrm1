@@ -177016,7 +177016,7 @@ function sendOne(it0){
 }
 function sentLastHour(cid){ var t = Date.now() - 36e5; return outbox().filter(function(x){ return x.claimId === cid && x.status === 'sent' && Date.parse(x.sentAt) > t; }).length; }
 function retry(ids){
-  arr(ids).forEach(function(id){ var x = OB.map[id]; if (!x || (x.status === 'sent' && !neverWent(x)) || x.status === 'approval' || x.status === 'denied') return; delete OB_NOTYOU[id]; OB.put(Object.assign({}, x, neverWent(x) ? { sentAt: '', remoteId: '' } : {}, { status: 'queued', nextAt: 0, tries: x.status === 'needs-access' ? num(x.tries) : 0, lastError: x.lastError }), true); });
+  arr(ids).forEach(function(id){ var x = OB.map[id]; if (!x || (x.status === 'sent' && !neverWent(x)) || x.status === 'approval' || x.status === 'denied') return; delete OB_NOTYOU[id]; OB.put(Object.assign({}, x, neverWent(x) ? { sentAt: '', remoteId: '', again: nowIso() } : {}, { status: 'queued', nextAt: 0, tries: x.status === 'needs-access' ? num(x.tries) : 0, lastError: x.lastError }), true); });
   emit(); return runOutbox();
 }
 function outboxBadge(list){
