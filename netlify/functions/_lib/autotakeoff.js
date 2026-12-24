@@ -221,11 +221,26 @@ async function withNames(deps, items){
   const names = need.length && deps.staffNames ? await deps.staffNames(need).catch(() => ({})) : {};
   return arr(items).map(x => Object.assign({}, x, { byName: s(x.byName) || names[s(x.by).toLowerCase()] || 'GrayCo staff' }));
 }
+/* patch TKNOMONEY: who sees prices (decided at the door with the people list; a caller without it: by the role alone) */
+function seesPrices(who){ return C.canSeePrices(who) && (who.seesPrices != null ? who.seesPrices === true : require('./nomoney.js').seesPrices(who, { users: [] })); }
+/* everything that goes back to somebody without prices leaves without them, whatever the action: no price, cost or total key, no "$" amount in a text */
 async function act(deps, who, body){
+  const r = await actAll(deps, who, body); if (!r || !C.canRead(who) || seesPrices(who)) return r;
+  const out = C.stripPrices(r); if (r.can) out.can = Object.assign({}, r.can, { prices: false }); if (r.settings) out.settings = r.settings;
+  if (r.estimate && r.estimate.lines) out.estimate = { noPrices: true, total: null, lines: r.estimate.lines.map(l => ({ trade: l.trade, item: C.stripPrices(l.item), qty: l.qty, unit: l.unit, need: l.need === 'needs measuring' ? l.need : '' })) };
+  return out;
+}
+/* somebody without prices saves a trade: his page never had them, so the ones we keep stay (same material and unit), and none is taken from him */
+function keepPrices(old, inc){
+  arr(inc.materials).forEach(m => { m.unitPrice = null; m.priceSource = null; delete m.suggested; delete m.priceApproved; const o = arr(old && old.materials).find(x => x && s(x.item) === s(m.item) && s(x.unit) === s(m.unit)); if (!o) return;
+    if (o.unitPrice != null) { m.unitPrice = o.unitPrice; m.priceSource = o.priceSource || null; if (o.priceApproved) m.priceApproved = o.priceApproved; } else if (o.suggested) m.suggested = o.suggested; });
+  if (!inc.laborHours && old && old.laborHours) inc.laborHours = old.laborHours; inc.total = C.tradeTotal ? C.tradeTotal(inc.materials) : inc.materials.length && inc.materials.every(m => m.unitPrice != null) ? Math.round(inc.materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null;
+}
+async function actAll(deps, who, body){
   body = body || {}; const a = s(body.action);
   if (!C.canRead(who)) return deny('The auto takeoff and material lists are for GrayCo admins, estimators, PMs and the office.');
   const secret = deps.secret(), now = deps.now(), me = s(who.email).toLowerCase();
-  const can = { run: C.canRun(who), approve: C.canApprove(who), rules: C.canEditRules(who), prices: C.canSeePrices(who) };   /* + PBSHELL: prices = a role */
+  const can = { run: C.canRun(who), approve: C.canApprove(who), rules: C.canEditRules(who), prices: seesPrices(who) };   /* + PBSHELL: prices = a role */
   if (a === 'rules-get' || a === 'rules-save') {
     if (a === 'rules-save') {
       if (!can.rules) return deny('Assembly rules are changed by an Admin or an estimator.');
@@ -326,6 +341,7 @@ async function act(deps, who, body){
         if (!arr(out.trades[k].items).some(i => i && i.method === 'manual' && !L.some(x => x && (x.id === i.id || s(x.item) === s(i.item)) && x.qty === i.qty))) return;
         stale = true; const t = out.trades[k]; out.trades[k] = Object.assign({}, t, { materials: arr(t.materials).map(m => Object.assign({}, m, { qty: null })), total: null }); });
       if (stale && body.lists) return null;
+      if (!can.prices) Object.keys(out.trades).forEach(k => keepPrices(prev && prev.trades && prev.trades[k], out.trades[k]));
       Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryApprovedPrices(prev.trades[k], out.trades[k]); });   /* + ROUND 5: approved prices stay on a re-run */
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
@@ -361,6 +377,7 @@ async function act(deps, who, body){
         else i.manual = was.manual;
         if (i.qty != null) i.confidence = 'manual';
       });
+      if (!can.prices) keepPrices(old, inc);
       C.carryApprovedPrices(old, inc);   /* + ROUND 5: approved prices stay approved */
       inc.approved = null; inc.editedAt = now; inc.editedBy = me;
       out.trades = out.trades || {}; out.trades[trade] = inc;

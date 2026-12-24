@@ -46,7 +46,7 @@ function canEditRules(who){ return canApprove(who); }
 /* + PBSHELL: dollars on the 3D screen — GrayCo staff with estimate work only (a role, never a name; never a sub, supplier or customer) */
 function canSeePrices(who){ return canRead(who) && !who.isSub && !who.isSupplier && !who.isCustomer && !who.customer; }
 /* + PBSHELL: anything shared out (sub 3D page, exports) leaves with NO prices — keys dropped, "$1,234" in text replaced. Server-side. */
-var PRICE_KEYS = /^(unitprice|price|prices|pricesource|suggested|priceapproved|pastprices|amount|amounts|total|totals|cost|costs|markup|markups|rate|rates|targetestimate|estimate|estimate3d|labor|laborhours|sell|margin|profit|overhead|budget|scopeprices|scopebook|scopetotal|sellprice|lump|unitsell)$/i;   /* + ESTFIX5: the scope sell-price book */
+var PRICE_KEYS = /^(unitprice|price|prices|pricesource|suggested|priceapproved|pastprices|amount|amounts|total|totals|cost|costs|markup|markups|rate|rates|targetestimate|estimate|estimate3d|labor|laborhours|sell|margin|profit|overhead|budget|scopeprices|scopebook|scopetotal|sellprice|lump|unitsell|taxrate|laborrates?|overheadpct|profitpct|marginpct|markuppct|priceoverrides)$/i;   /* + ESTFIX5: the scope sell-price book */
 function noPriceText(t){ return s(t).replace(/(?:US)?\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|mm|m|K|M)\b)?/g, '[price removed]').replace(/\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd)\b/gi, '[price removed]'); }
 function stripPrices(v, depth){
   depth = depth || 0; if (depth > 40 || v == null) return v;
