@@ -118,8 +118,10 @@ async function queue(body, who, I){
   const now = new Date().toISOString(), claim = 'auto' + Date.now().toString(36);
   /* patch CUSTQUIET: 7 PM–7 AM Central the automatic approval is recorded and the item is SCHEDULED for 7:00 AM (cust-release.js) */
   const CQ = require('./custquiet.js'), nowMs = Date.parse(now), cqHold = !CQ.off();   /* patch CUST95: an automatic customer message always takes its turn (cust-release: 9 AM–5 PM, some minutes apart, the one daily limit) */
+  let seen; try { seen = require('./heldcheck.js').snap({ kind: kind, jobId: pid, meta: { ref: ref } }, data); } catch (e) { seen = undefined; }   /* HELDCHECK: what it was about when it was approved */
   const r = await I.kvListUpdate(I.AQ_KEY, function(l){
     const x = l.find(function(y){ return s(y.id) === qid; }); if (!x || x.status !== 'waiting') return null;
+    x.seen = seen;
     if (cqHold) { x.status = 'scheduled'; x.autoApproved = { at: now, note: 'automatic' }; x.releaseAt = CQ.quiet(nowMs) ? new Date(CQ.nextRelease(nowMs)).toISOString() : now; x.scheduledAt = now; x.scheduledBy = 'Automatic'; } else x.status = 'sending';
     x.claim = claim; x.updatedAt = now;
     x.approvals = (x.approvals || []).concat([{ step: x.step, by: 'Automatic (' + auto + ')', email: '', role: 'auto', at: now, auto: true }]);
@@ -130,7 +132,7 @@ async function queue(body, who, I){
   const sent = I.aqSendHold ? await I.aqSendHold(r.result, now) : await I.aqSend(r.result, now);   /* patch WELCOMEAPPR item 4: skipped by data-entry mode → held, never "sent" */
   await I.kvListUpdate(I.AQ_KEY, function(l){
     const x = l.find(function(y){ return s(y.id) === qid; }); if (!x || x.claim !== claim) return null;
-    if (sent.pauseHeld && I.pauseHoldOn) { I.pauseHoldOn(x, { by: 'Automatic (' + auto + ')', email: '', role: 'auto', at: new Date().toISOString(), auto: true }, new Date().toISOString()); return { list: l, check: function(){ return true; } }; }
+    if (sent.pauseHeld && I.pauseHoldOn) { I.pauseHoldOn(x, { by: 'Automatic (' + auto + ')', email: '', role: 'auto', at: new Date().toISOString(), auto: true }, new Date().toISOString(), sent.seen); return { list: l, check: function(){ return true; } }; }
     if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = 'Automatic'; x.lastError = ''; }
     else { x.status = 'waiting'; x.lastError = sent.error; x.approvals = (x.approvals || []).filter(function(a){ return !a.auto; }); }
     x.updatedAt = new Date().toISOString();
