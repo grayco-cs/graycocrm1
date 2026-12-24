@@ -1212,6 +1212,8 @@ export class View3D {
   _blocked(x, z) { return (this._solid || []).some(s => projectOnSeg({ x, y: z }, s.a, s.b).d < s.r); }
   _walkStep() {
     const w = this.walk, k = this._keys, cam = this.camera;
+    /* patch PBSIMPLE: steps run out and the room light comes up by time, not by drawings: a slow computer drew on for 25 seconds after he stood still. f = 1 at 60 a second */
+    const nowT = performance.now(), f = Math.min(60, Math.max(0, (nowT - (w.stepT || nowT - 16.7)) / 16.7)), ease = q => 1 - Math.pow(1 - q, f); w.stepT = nowT;
     const run = k.has('ShiftLeft') || k.has('ShiftRight') ? 2.2 : 1;
     const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const str = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
@@ -1231,7 +1233,7 @@ export class View3D {
       if (gd < 0.3 || fwd || str) w.glide = null;
       else { const sp = Math.min(0.32, gd * 0.08 + 0.05); tx = gx / gd * sp; tz = gz / gd * sp; const want = Math.atan2(-gx, -gz); let da = want - w.yaw; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; w.yaw += da * 0.08; }
     }
-    w.vx += (tx - w.vx) * 0.25; w.vz += (tz - w.vz) * 0.25;   // ease in and out
+    w.vx += (tx - w.vx) * ease(0.25); w.vz += (tz - w.vz) * ease(0.25);   // ease in and out
     const x = cam.position.x, z = cam.position.z;
     if (!this._blocked(x + w.vx, z + w.vz)) { cam.position.x += w.vx; cam.position.z += w.vz; }
     else if (!this._blocked(x + w.vx, z)) { cam.position.x += w.vx; w.vz = 0; }
@@ -1249,7 +1251,7 @@ export class View3D {
       else this._lightTo = 0;
       this.app.onEnterRoom && this.app.onEnterRoom(room);
     }
-    if (this._lightTo != null) { const d = this._lightTo - this.roomLight.intensity; this.roomLight.intensity = Math.abs(d) < 0.2 ? this._lightTo : this.roomLight.intensity + d * 0.1; }
+    if (this._lightTo != null) { const d = this._lightTo - this.roomLight.intensity; this.roomLight.intensity = Math.abs(d) < 0.2 ? this._lightTo : this.roomLight.intensity + d * ease(0.1); }
     /* patch PBSIMPLE: standing still draws nothing (it drew everything with its shadows 60 times a second, and on a slow computer Back could not get in) */
     const at = [cam.position.x, cam.position.y, cam.position.z, w.yaw, w.pitch, this.roomLight.intensity], was = w.drawn; if (was && at.every((v, i) => Math.abs(v - was[i]) < 0.0005)) return;
     w.drawn = at; this.render(true);
