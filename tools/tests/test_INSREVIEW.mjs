@@ -98,7 +98,8 @@ ok('… a deleted claim / an unmatched mail is skipped', CF.fileMail(cl0, Object
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only';
   const rows = { gc_claims: { value: cl0, updated_at: '2027-01-01T00:00:00Z' } }; let puts = 0;
   const realFetch = global.fetch;
-  global.fetch = async (u, o) => { const url = new URL(u); const key = decodeURIComponent((url.searchParams.get('key') || '').replace(/^eq\./, ''));
+  const FILE = (await import('fs')).readFileSync(new URL('./fixtures/xactin/files/15_photo_report.pdf', import.meta.url));   /* patch XACTIN: the server opens the mail's files, so the storage answers */
+  global.fetch = async (u, o) => { const url = new URL(u); if (/\/storage\//.test(url.pathname)) return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => new Uint8Array(FILE).buffer }; const key = decodeURIComponent((url.searchParams.get('key') || '').replace(/^eq\./, ''));
     if (!o || !o.method || o.method === 'GET') { const r0 = rows[key]; return { ok: true, json: async () => r0 ? [{ value: r0.value, updated_at: r0.updated_at }] : [] }; }
     const b = JSON.parse(o.body), k = b.key || key, at = url.searchParams.get('updated_at'); if (at && at !== 'eq.' + (rows[k] || {}).updated_at) return { ok: true, status: 200, json: async () => [] };   /* patch CLAIMSMAIL: the write is a compare-and-set now */
     rows[k] = { value: b.value, updated_at: b.updated_at || new Date().toISOString() + (puts + 1) }; puts++; return { ok: true, status: 200, json: async () => [rows[k]] }; };
