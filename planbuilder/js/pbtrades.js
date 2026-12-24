@@ -23,6 +23,7 @@ import { addItem } from './model.js';
 import { resolveLink } from './crm.js';
 import { crmM } from './calcbridge.js';
 import * as SU from './pbsetup.js';
+import { OUT_TRADES } from './outdoor-core.js';   // patch OUTDOOR2
 import { installBudget } from './designbudget.js';   // patch DESIGNPRICE
 import { tradeTakeoff, ebTradeLines, priceLine, nameMatch, TRADE_LIST } from './pbtrades-core.js';
 
@@ -74,7 +75,7 @@ export function installTrades(app) {
     const r = resolveLink(l, app.crm, p.unit); if (!r || !r.ok || !r.src || !/^(Rate Book|Products)$/.test(r.src.from) || r.src.kind !== 'material' || !(r.value > 0)) return null;
     return { cost: r.value, name: r.src.name, from: r.src.from + ' (linked)' };
   };
-  const staff = () => !app.customer;
+  const staff = () => !app.customer && !app.noMoney;
 
   // ---------------------------------------------------------------- 1. all trades → the Estimate Builder
   T.compute = () => {
@@ -92,7 +93,7 @@ export function installTrades(app) {
   }
   T.open = async () => {
     if (!staff()) { app.toast('Prices and the takeoff are for staff.'); return null; }
-    const p = P(); if (!p || !p.levels.some(L => L.walls.length || L.rooms.length)) { app.toast('Draw or open a plan first (🏠 Start → Draw by hand, Photo of a plan, or Upload plans).', 6000); return null; }
+    const p = P(); if (!p || !p.levels.some(L => L.walls.length || L.rooms.length)) { app.toast('Draw or open a plan first.', 6000); return null; }
     const body = sheet(); body.innerHTML = '<div class="pbe-st">Measuring every trade…</div>';
     if (!app.crm && app.crmSync) { try { await app.crmSync(true); } catch (e) { /* prices stay "price needed" */ } }
     paint(body);
@@ -109,6 +110,7 @@ export function installTrades(app) {
     body.innerHTML = `<div class="pbe-sec">
         ${need.length ? `<div class="pbe-need"><b>Setup questions open (${need.length})</b> — they come in as “Needs info” lines, never a guess.<ul>${need.slice(0, 6).map(x => `<li>${esc(x.label)}</li>`).join('')}${need.length > 6 ? `<li>… ${need.length - 6} more</li>` : ''}</ul></div><button type="button" class="pbe-lnk" data-setup>❓ Answer the setup questions</button>` : '<div class="pbe-st ok">✓ The setup questions are answered.</div>'}
         ${r.held.length ? `<div class="pbe-need" data-held="1"><b>Not proven: measure before you use this.</b> The computer read the walls from ${esc([...new Set(r.held.map(x => x.sheet))].join(', '))}. Until a person checked them the draft gets these lines without an amount.</div><button type="button" class="pbe-lnk" data-okwalls>✓ I checked the walls against the sheet</button>` : ''}
+        ${r.opens.length ? `<div class="pbe-need" data-opens="1"><b>Doors and windows: count them before you use this.</b> The computer read them from ${esc([...new Set(r.opens.map(x => x.sheet))].join(', '))}.</div><button type="button" class="pbe-lnk" data-okopens>✓ I counted the doors and windows</button>` : ''}
         ${!hasRoom ? '<div class="pbe-st warn">No rooms drawn yet: floors, paint and ceilings need rooms (R).</div>' : ''}
       </div>
       <div class="pbe-sec" data-trades>${r.trades.map(t => `<details class="pbt-tr" data-tr="${t.id}"><summary><input type="checkbox" data-pick="${t.id}" ${pick[t.id] ? 'checked' : ''} aria-label="Send ${esc(t.name)}"><span>${esc(t.name)}</span><span class="n">${t.measured ? t.measured + ' measured' : t.read ? t.read + ' not proven' : 'nothing drawn yet'}${t.needs ? ' · ' + t.needs + ' needs info' : ''}</span></summary>
@@ -119,6 +121,7 @@ export function installTrades(app) {
     body.onclick = e => {
       if (e.target.closest('[data-pick]')) return;
       if (e.target.closest('[data-setup]')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); if (app.easy && app.easy.openSetup) app.easy.openSetup({ then: () => T.open() }); return; }
+      if (e.target.closest('[data-okopens]')) { app.okOpens(r.opens.map(x => x.id)); paint(body); return; }
       if (e.target.closest('[data-okwalls]')) { app.okWalls(r.held.map(x => x.id), 'Walls checked against the sheet'); paint(body); return; }
       if (e.target.closest('[data-send]')) { if (app.hasJob && !app.hasJob.need('send the estimate')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); return; } send(body); }   /* patch PLANHASJOB */
     };
@@ -133,7 +136,10 @@ export function installTrades(app) {
     if (typeof M.draftAll !== 'function') { try { const w = window.parent !== window ? window.parent : window.opener; if (w && w.__gcPbtradesInstall) w.__gcPbtradesInstall(); } catch (e) { /* ignore */ } }
     if (typeof M.draftAll !== 'function') { say('The Estimate Builder on the CRM page is an older version — reload the CRM, then send again.', 'warn'); return { ok: false }; }
     // the picked trades in the 14 trades' order; a trade with nothing but its labor line is empty and skipped
-    const list = r.trades.filter(t => T.pick[t.id] && t.lines.some(l => l.status !== 'sub-needed')); if (!list.length) { say('Nothing to send: the picked trades have nothing drawn or asked yet.', 'warn'); return { ok: false }; }
+    const list = r.trades.filter(t => T.pick[t.id] && t.lines.some(l => l.status !== 'sub-needed'));
+    // patch OUTDOOR2: a section sent before with nothing drawn in it any more (the pool was taken out): one "nothing drawn now" line takes the place of its old lines
+    { const last = (p.tradeSends || [])[(p.tradeSends || []).length - 1]; ((last && last.trades) || []).forEach(o => { const t = r.trades.find(q => q.id === o.trade); if (list.length && (!t || !t.lines.some(l => l.status !== 'sub-needed'))) list.push({ id: o.trade, name: (t && t.name) || (OUT_TRADES.find(q => q[0] === o.trade) || [])[1] || o.trade, lines: [{ desc: 'nothing drawn for this now', status: 'needs-info', why: 'taken out of the plan since the last send' }] }); }); }
+    if (!list.length) { say('Nothing to send: the picked trades have nothing drawn or asked yet.', 'warn'); return { ok: false }; }
     btn.disabled = true; say('Sending…');
     const J = p.crmJob || {}; let lastId = '';
     (p.tradeSends || []).forEach(s => { if (s.estId) lastId = s.estId; });

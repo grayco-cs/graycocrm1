@@ -106,12 +106,19 @@ function cleanItem(i, trade){
   if (i.stated) o.stated = true; if (i.info) o.info = true;
   if (i.proven) o.proven = true;
   if (i.measure && o.qty == null) o.measure = true;   /* patch WALLSTOP: the walls were not read for sure — a person measures them */
-  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.confirmed) o.manual.confirmed = true; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
+  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.confirmed) o.manual.confirmed = true; if (i.manual && i.manual.used) o.manual.used = true; if (i.newer && i.newer.qty != null && num(i.newer.qty) != null) o.newer = { qty: num(i.newer.qty), ref: clip(i.newer.ref, 60) }; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
   return o;
+}
+/* patch TICKKEEP: lines are never cut. A trade keeps every line it has; what is over the limit is refused whole, with words, before anything is written. */
+const LINES = 5000;
+function tooMany(trades, needs){
+  const bad = Object.keys(trades || {}).map(k => { const t = trades[k] || {}, n = Math.max(arr(t.items).length, arr(t.materials).length, arr(t.scopePrices).length); return n > LINES ? k + ' has ' + n.toLocaleString('en-US') + ' lines' : ''; }).filter(Boolean);
+  if (arr(needs).length > LINES) bad.push('the price list has ' + needs.length.toLocaleString('en-US') + ' lines');
+  return bad.length ? { ok: false, code: 413, tooMany: true, error: 'Not saved: ' + bad.join(', ') + ', and the limit is ' + LINES.toLocaleString('en-US') + '. Nothing was cut and what was saved before is still there. Read the plans in smaller parts.' } : null;
 }
 function cleanTrade(t, trade){
   t = t && typeof t === 'object' ? t : {};
-  const materials = arr(t.materials).slice(0, 300).map(m => ({ item: clip(m && m.item, 200), qty: num(m && m.qty), unit: clip(m && m.unit, 12), unitPrice: m && m.unitPrice != null && num(m.unitPrice) > 0 ? num(m.unitPrice) : null, priceSource: m && m.unitPrice != null && num(m.unitPrice) > 0 ? clip(m.priceSource, 160) || null : null, basis: clip(m && m.basis, 300),
+  const materials = arr(t.materials).map(m => ({ item: clip(m && m.item, 200), qty: num(m && m.qty), unit: clip(m && m.unit, 12), unitPrice: m && m.unitPrice != null && num(m.unitPrice) > 0 ? num(m.unitPrice) : null, priceSource: m && m.unitPrice != null && num(m.unitPrice) > 0 ? clip(m.priceSource, 160) || null : null, basis: clip(m && m.basis, 300),
     /* + ROUND 5: a suggested price is kept as a suggestion (never counted until staff approve it here, server-side) */
     ...(m && (m.unitPrice == null || !(num(m.unitPrice) > 0)) && m.suggested && num(m.suggested.unitPrice) > 0 ? { suggested: { unitPrice: Math.round(num(m.suggested.unitPrice) * 100) / 100, source: clip(m.suggested.source, 160) } } : {}) })).filter(m => m.item && m.qty != null);
   const need = materials.filter(m => m.unitPrice == null).length;
@@ -119,11 +126,11 @@ function cleanTrade(t, trade){
   /* + ESTFIX6: scope lines say HOW each is priced — 'material' (from the trade's material list: Rate Book / Products / Price Log / the
      material price search, with source + date) or 'sub' (labor / install / sub-trade: "🔎 Sub needed", filled by a sub's quote). Never a
      suggested sell price, never a number the page made up. */
-  const scopePrices = arr(t.scopePrices).slice(0, 120).map(x => { if (!x || typeof x !== 'object' || !s(x.item)) return null;
+  const scopePrices = arr(t.scopePrices).map(x => { if (!x || typeof x !== 'object' || !s(x.item)) return null;
     const st = x.state === 'material' ? 'material' : x.state === 'gc' ? 'gc' : 'sub';
     return { id: clip(x.id, 90), item: clip(x.item, 200), qty: x.qty == null ? null : num(x.qty), unit: clip(x.unit, 12), scope: clip(x.scope, 30), kind: clip(x.kind, 12), state: st, sellPrice: null, mark: '⚠',
       markWhy: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'GC line — scope only; staff price it' : 'material — priced from the material list', need: st === 'sub' ? '🔎 Sub needed' : st === 'gc' ? 'staff price' : '' }; }).filter(Boolean);
-  return { ...(t.gate ? { gate: +t.gate >= 2 ? 2 : 1 } : {}), ...(t.madeFrom ? { madeFrom: clip(t.madeFrom, 20) } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
+  return { ...(t.gate ? { gate: +t.gate >= 2 ? 2 : 1 } : {}), ...(t.madeFrom ? { madeFrom: clip(t.madeFrom, 20) } : {}), scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
     laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
@@ -140,14 +147,14 @@ function cleanRecord(r, jobId){
     source: r.source && typeof r.source === 'object' ? { sheets: num(r.source.sheets), levels: num(r.source.levels), rooms: num(r.source.rooms), ms: num(r.source.ms) } : null,
     rulesUsed: r.rulesUsed && typeof r.rulesUsed === 'object' ? cleanRules(r.rulesUsed) : null,
     finishLegend: arr(r.finishLegend).slice(0, 200).map(f => ({ code: clip(f && f.code, 16), label: clip(f && f.label, 200), desc: clip(f && f.desc, 120), mfr: clip(f && f.mfr, 80), product: clip(f && f.product, 160), type: clip(f && f.type, 40), look: clip(f && f.look, 30), field: clip(f && f.field, 16), sheet: clip(f && f.sheet, 20) })),
-    gaps: arr(r.gaps).slice(0, 300).map(cleanGap).filter(Boolean),
+    gaps: arr(r.gaps).slice(0, 5000).map(cleanGap).filter(Boolean),
     wallsRead: r.wallsRead && typeof r.wallsRead === 'object' ? { v: num(r.wallsRead.v) || 1, sure: r.wallsRead.sure !== false, levels: arr(r.wallsRead.levels).slice(0, 40).map(L => ({ level: clip(L && L.level, 60), sheet: clip(L && L.sheet, 30), sure: !(L && L.sure === false), why: arr(L && L.why).slice(0, 8).map(w => clip(w, 240)) })) } : null,   /* patch WALLSTOP */
     /* + ESTFIX5: what the plans state / which sheets could not be read / the review counts */
     facts: r.facts && typeof r.facts === 'object' ? { allUnreadable: !!r.facts.allUnreadable, unreadable: arr(r.facts.unreadable).slice(0, 200).map(u => ({ sheet: clip(u && u.sheet, 30), why: clip(u && u.why, 120) })), templates: arr(r.facts.templates).slice(0, 8).map(x => clip(x, 12)), gcAsk: !!r.facts.gcAsk, role: /^(prime|sub)$/.test(s(r.facts.role)) ? s(r.facts.role) : '',   /* + ESTFIX6 */
       walls: r.facts.walls && typeof r.facts.walls === 'object' ? { metal: !!r.facts.walls.metal, cmu: !!r.facts.walls.cmu, eifs: !!r.facts.walls.eifs, notStud: !!r.facts.walls.notStud } : null,
       stated: arr(r.facts.stated).slice(0, 60).map(q => ({ kind: clip(q && q.kind, 12), item: clip(q && q.item, 120), qty: num(q && q.qty), unit: clip(q && q.unit, 8), ref: clip(q && q.ref, 80), quote: clip(q && q.quote, 160) })) } : null,
     review: r.review && typeof r.review === 'object' ? { sure: num(r.review.sure) || 0, check: num(r.review.check) || 0 } : null,
-    needsPricing: arr(r.needsPricing).slice(0, 600).map(cleanNP).filter(Boolean),
+    needsPricing: arr(r.needsPricing).map(cleanNP).filter(Boolean),
     pdfLayers: r.pdfLayers && typeof r.pdfLayers === 'object' ? { total: num(r.pdfLayers.total) || 0,
       sheets: arr(r.pdfLayers.sheets).slice(0, 200).map(x => ({ sheet: clip(x && x.sheet, 20), title: clip(x && x.title, 80), layers: arr(x && x.layers).slice(0, 60).map(l => ({ name: clip(l && l.name, 60), lines: num(l && l.lines) || 0 })), wallLines: num(x && x.wallLines) || 0 })),
       levels: arr(r.pdfLayers.levels).slice(0, 40).map(L => ({ level: clip(L && L.level, 60), sheet: clip(L && L.sheet, 20), wallsFrom: clip(L && L.wallsFrom, 120), check: L && L.check && typeof L.check === 'object' ? { from: clip(L.check.from, 20), walls: num(L.check.walls), planWalls: num(L.check.planWalls), doubtful: num(L.check.doubtful), confirmed: num(L.check.confirmed), skipped: clip(L.check.skipped, 120) } : null })) } : null };
@@ -221,11 +228,41 @@ async function withNames(deps, items){
   const names = need.length && deps.staffNames ? await deps.staffNames(need).catch(() => ({})) : {};
   return arr(items).map(x => Object.assign({}, x, { byName: s(x.byName) || names[s(x.by).toLowerCase()] || 'GrayCo staff' }));
 }
+/* patch TKNOMONEY: who sees prices (decided at the door with the people list; a caller without it: by the role alone) */
+function seesPrices(who){ return C.canSeePrices(who) && (who.seesPrices != null ? who.seesPrices === true : require('./nomoney.js').seesPrices(who, { users: [] })); }
+/* everything that goes back to somebody without prices leaves without them, whatever the action: no price, cost or total key, no "$" amount in a text */
 async function act(deps, who, body){
+  const r = await actAll(deps, who, body); if (!r || !C.canRead(who) || seesPrices(who)) return r;
+  const out = hide(r, !r.plan); if (r.can) out.can = Object.assign({}, r.can, { prices: false }); if (r.settings) out.settings = r.settings;
+  if (r.estimate && r.estimate.lines) out.estimate = { noPrices: true, total: null, lines: r.estimate.lines.map(l => ({ trade: l.trade, item: C.stripPrices(l.item), qty: l.qty, unit: l.unit, need: l.need === 'needs measuring' ? l.need : '' })) };
+  return out;
+}
+/* what somebody without prices is sent: no price field, no "$" amount; in our own notes also an amount written without "$" (nomoney.js scrub) */
+function hide(v, notes, k, d){ d = d || 0; if (d > 40 || v == null) return v;
+  if (typeof v === 'string') { const t = C.stripPrices(v); return notes && /^(text|note|notes)$/.test(k || '') ? require('./nomoney.js').scrub(t) : t; }
+  if (Array.isArray(v)) return v.map(x => hide(x, notes, k, d + 1)); if (typeof v !== 'object') return v;
+  const o = {}; Object.keys(v).forEach(x => { if (!C.PRICE_KEYS.test(x)) o[x] = hide(v[x], notes, x, d + 1); }); return o; }
+/* and what he sends back: every price field we hold stays as it was, whatever the page sent; a price he sends is dropped; a text he got without its amount gets it back.
+   Lines are matched by id, else by name and unit, else by their place in a list of the same length */
+function keepMoney(old, inc, notes, k, d){ d = d || 0; if (d > 40 || inc == null) return inc;
+  if (typeof inc === 'string') return typeof old === 'string' && old !== inc && hide(old, notes, k) === inc ? old : inc;
+  if (typeof inc !== 'object') return inc;
+  if (Array.isArray(inc)) { const O = arr(old), by = new Map(), key = x => x && typeof x === 'object' ? (x.id != null ? 'i' + x.id : x.item != null || x.name != null ? 'n' + s(x.item != null ? x.item : x.name) + '|' + s(x.unit) : '') : ''; O.forEach(x => { const q = key(x); if (q && !by.has(q)) by.set(q, x); });
+    return inc.map((x, n) => { const q = key(x); return keepMoney(q ? by.get(q) : O.length === inc.length ? O[n] : undefined, x, notes, k, d + 1); }); }
+  const o = old && typeof old === 'object' && !Array.isArray(old) ? old : {}, out = {};
+  Object.keys(inc).forEach(x => { if (!C.PRICE_KEYS.test(x)) out[x] = keepMoney(o[x], inc[x], notes, x, d + 1); }); Object.keys(o).forEach(x => { if (C.PRICE_KEYS.test(x)) out[x] = o[x]; }); return out; }
+/* a trade: the same, and its own totals follow the amounts; a scope price goes only with the line it belongs to */
+function keepPrices(old, inc){
+  const out = keepMoney(old, inc, true); arr(out.materials).forEach(m => { if (m.unitPrice == null) { m.unitPrice = null; m.priceSource = null; } });
+  out.total = C.tradeTotal(out.materials); out.laborHours = out.laborHours || null; out.scopeTotal = out.scopeTotal == null ? null : out.scopeTotal;
+  const gone = new Set(arr(old && old.items).map(i => s(i.id)).filter(id => id && !arr(inc.items).some(i => s(i.id) === id)));
+  out.scopePrices = arr(out.scopePrices).filter(x => !gone.has(s(x && x.id).replace(/:[ml]$/, ''))); return out;
+}
+async function actAll(deps, who, body){
   body = body || {}; const a = s(body.action);
   if (!C.canRead(who)) return deny('The auto takeoff and material lists are for GrayCo admins, estimators, PMs and the office.');
   const secret = deps.secret(), now = deps.now(), me = s(who.email).toLowerCase();
-  const can = { run: C.canRun(who), approve: C.canApprove(who), rules: C.canEditRules(who), prices: C.canSeePrices(who) };   /* + PBSHELL: prices = a role */
+  const can = { run: C.canRun(who), approve: C.canApprove(who), rules: C.canEditRules(who), prices: seesPrices(who) };   /* + PBSHELL: prices = a role */
   if (a === 'rules-get' || a === 'rules-save') {
     if (a === 'rules-save') {
       if (!can.rules) return deny('Assembly rules are changed by an Admin or an estimator.');
@@ -317,6 +354,7 @@ async function act(deps, who, body){
   }
   if (a === 'save') {
     if (!can.run) return deny('Running the auto takeoff is for admins, estimators, PMs and the office.');
+    const big = tooMany(body.record && body.record.trades, body.record && body.record.needsPricing); if (big) return big;
     const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null, stale = false;
     const r = await write(deps, key, prev => {
       const out = C.keepManual(prev, inc); stale = false;
@@ -326,6 +364,7 @@ async function act(deps, who, body){
         if (!arr(out.trades[k].items).some(i => i && i.method === 'manual' && !L.some(x => x && (x.id === i.id || s(x.item) === s(i.item)) && x.qty === i.qty))) return;
         stale = true; const t = out.trades[k]; out.trades[k] = Object.assign({}, t, { materials: arr(t.materials).map(m => Object.assign({}, m, { qty: null })), total: null }); });
       if (stale && body.lists) return null;
+      if (!can.prices) Object.keys(out.trades).forEach(k => { out.trades[k] = keepPrices(prev && prev.trades && prev.trades[k], out.trades[k]); });
       Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryApprovedPrices(prev.trades[k], out.trades[k]); });   /* + ROUND 5: approved prices stay on a re-run */
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
@@ -350,6 +389,7 @@ async function act(deps, who, body){
   if (a === 'manual') {
     if (!can.run) return deny('Changing the takeoff is for admins, estimators, PMs and the office.');
     const trade = s(body.trade); if (TRADE_IDS.indexOf(trade) < 0) return { ok: false, code: 400, error: 'Which trade?' };
+    const big = tooMany({ [trade]: body.tradeRecord }); if (big) return big;
     const inc = cleanTrade(body.tradeRecord, trade);
     const r = await write(deps, key, prev => {
       const out = prev && typeof prev === 'object' ? JSON.parse(JSON.stringify(prev)) : { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} };
@@ -361,12 +401,13 @@ async function act(deps, who, body){
         else i.manual = was.manual;
         if (i.qty != null) i.confidence = 'manual';
       });
+      if (!can.prices) Object.assign(inc, keepPrices(old, inc));
       C.carryApprovedPrices(old, inc);   /* + ROUND 5: approved prices stay approved */
       inc.approved = null; inc.editedAt = now; inc.editedBy = me;
       out.trades = out.trades || {}; out.trades[trade] = inc;
       if (Array.isArray(out.needsPricing)) {   /* patch WALLSTOP2: the list a confirmed amount makes now: its materials without a price are asked for too */
         const have = new Set(out.needsPricing.filter(n => n && n.trade === trade).map(n => s(n.item)));
-        inc.materials.filter(m => m.unitPrice == null && !have.has(s(m.item))).forEach(m => { const n = cleanNP({ item: m.item, trade: trade, description: m.basis || m.item, qty: m.qty, unit: m.unit }); if (n && out.needsPricing.length < 600) out.needsPricing.push(n); });
+        inc.materials.filter(m => m.unitPrice == null && !have.has(s(m.item))).forEach(m => { const n = cleanNP({ item: m.item, trade: trade, description: m.basis || m.item, qty: m.qty, unit: m.unit }); if (n) out.needsPricing.push(n); });
       }
       return out;
     });
@@ -425,7 +466,7 @@ async function act(deps, who, body){
     const k3 = C.key3d(jobId), sum = body.model3d && typeof body.model3d === 'object' ? body.model3d : {};
     /* the same record shape as a PlanBuilder plan in the cloud (gc_pb_plans) — in its own staff-only key, so the CRM's plan
        sync and the Estimate Builder are never touched; saving it from PlanBuilder makes it an ordinary plan of the job */
-    const w1 = await write(deps, k3, () => ({ id: s(P.id) || 'auto_' + jobId, name: clip(P.name, 120), pid: jobId, kind: 'job', auto: true, updatedAt: now, by: me, data: P }));
+    const w1 = await write(deps, k3, old3 => ({ id: s(P.id) || 'auto_' + jobId, name: clip(P.name, 120), pid: jobId, kind: 'job', auto: true, updatedAt: now, by: me, data: can.prices ? P : keepMoney(old3 && old3.data, P) }));
     if (!w1.ok) return w1;
     const m3 = { ref: k3, at: now, levels: P.levels.length, rooms: num(sum.rooms), openings: num(sum.openings), blankMarked: num(sum.blankMarked) || 0, flags: arr(sum.flags).slice(0, 20).map(f => clip(f, 300)) };
     const r = await write(deps, key, prev => Object.assign({}, prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} }, { model3d: m3 }));
@@ -717,4 +758,4 @@ async function subModel(deps, who, crmJobId, invitedOrBidding){
   return { ok: true, note: v.note, viewOnly: true, project: v.project, details: v.details, marks: v.marks };
 }
 
-module.exports = { startNow, onPlansArrived, sweepLeads, leadPlan, withPrio, onBidJob, supplierTakeoff, subModel, leadOf, autotakeoffFor, model3dFor, act, realDeps, view, verified, sigOf, cleanRecord, cleanTrade, cleanRules, KEY: C.key, stripInternal: C.stripInternal, isInternalKey: C.isInternalKey };
+module.exports = { tooMany: tooMany, startNow, onPlansArrived, sweepLeads, leadPlan, withPrio, onBidJob, supplierTakeoff, subModel, leadOf, autotakeoffFor, model3dFor, act, realDeps, view, verified, sigOf, cleanRecord, cleanTrade, cleanRules, KEY: C.key, stripInternal: C.stripInternal, isInternalKey: C.isInternalKey };

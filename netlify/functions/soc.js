@@ -112,8 +112,8 @@ async function mediaReply(tok){
   return { statusCode: 200, headers: { 'Content-Type': ct, 'Cache-Control': 'private, max-age=600' }, body: b.toString('base64'), isBase64Encoded: true };
 }
 /* ── patch MM: the Marketing Manager's calls (who.marketing). Every answer is redacted except the two that already are. ── */
-const MKT_APPR = { mkt_experiment: 1, mkt_feature: 1, social_post: 1, soc_week: 1, mkt_campaign: 1, mkt_neighbor: 1, mkt_addraft: 1, mkt_event: 1, mkt_page: 1, mkt_outreach: 1, mkt_ad: 1, mkt_giveaway: 1, mkt_payout: 1, winback: 1 };   /* patch MKTFEAT: + the lost-lead win-back (no name in it: {{FIRST_NAME}}) */
-const HTML_OK = { social_post: 1, soc_week: 1, mkt_addraft: 1, mkt_page: 1, winback: 1 };
+const MKT_APPR = { mkt_experiment: 1, mkt_feature: 1, social_post: 1, soc_week: 1, mkt_campaign: 1, mkt_neighbor: 1, mkt_addraft: 1, mkt_event: 1, mkt_page: 1, mkt_outreach: 1, mkt_ad: 1, mkt_giveaway: 1, mkt_payout: 1, winback: 1, design_style: 1 /* ROOMDESIGN: our kitchen / bath styles */ };   /* patch MKTFEAT: + the lost-lead win-back (no name in it: {{FIRST_NAME}}) */
+const HTML_OK = { social_post: 1, soc_week: 1, mkt_addraft: 1, mkt_page: 1, winback: 1, design_style: 1 };
 function core(){ return require('./portal.js')._core; }
 /* patch MKTFIX2: his approvals list never names a person — a giveaway winner's name, or the first customer's name filled into an e-mail's subject */
 function mmTitle(x){ const t = String(x.title || ''); return x.kind === 'mkt_giveaway' ? t.replace(/(winner e-mail):[^(]*\(/, '$1 (') : t; }

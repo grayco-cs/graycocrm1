@@ -173,6 +173,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .print-area .pg { page-break-after: always; }
   .print-area img { width: 100%; border: 1px solid #ccc; }
   .print-area img.print-logo { width: auto; height: 0.7in; border: 0; flex: none; }
+  .print-wait { font-weight: 700; border: 1px solid #111; padding: 2px 8px; }
   .print-area table { width: 100%; border-collapse: collapse; }
   .print-area th, .print-area td { border-bottom: 1px solid #ccc; padding: 3px 5px; text-align: left; }
   .print-area td.n, .print-area th.n { text-align: right; }

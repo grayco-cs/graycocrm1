@@ -14,9 +14,11 @@
 // marked to come out.
 
 import { polyArea, wallLength, roofMeasure, bbox, pointInPoly, fmtFtIn, parseFtIn } from './geom.js';
-import { roomStats, wallFaceArea, gableArea, wallsNotSure, roofsFromWalls, floorRead, NOT_PROVEN } from './takeoff.js';
+import { roomStats, wallFaceArea, gableArea, wallsNotSure, roofsFromWalls, floorRead, opensRead, NOT_PROVEN, floorGuess } from './takeoff.js';
+import { accentArea } from './accent.js';
 import { findProduct } from './catalog.js';
 import { changeList, isRemodel } from './pbsetup.js';
+import { estimateRows, OUT_TRADES, hasOutdoor } from './outdoor-core.js';   // patch OUTDOOR2
 
 export const TRADE_LIST = [
   ['framing', 'Framing'], ['drywall', 'Drywall'], ['paint', 'Paint'], ['flooring', 'Flooring'], ['tile', 'Tile'], ['roofing', 'Roofing'],
@@ -39,6 +41,8 @@ export function nameMatch(name) {
   const w = s(name).toLowerCase().replace(/[–—(),]/g, ' ').split(/\s+/).filter(x => x.length > 2 && !STOP.has(x) && !/\d/.test(x) && /^[a-z/-]+$/.test(x));
   return w.slice(0, 4).map(x => new RegExp('(^|[^a-z])' + x.replace(/[/-]/g, '.') + '([^a-z]|$)'));
 }
+/** The sizes in a name (8×8, 16×7, 36″) as words a price line must have too: a 6×6 price is not an 8×8 price. */
+export function sizeMatch(name) { return (s(name).match(/\d+(?:\/\d+)?(?:\s*[×x]\s*\d+(?:\/\d+)?)?/g) || []).map(z => new RegExp('(^|[^0-9])' + z.replace(/\s*[×x]\s*/, '\\s*[×x]\\s*') + '([^0-9]|$)', 'i')); }
 const U = u => { const x = s(u).toLowerCase().replace(/^per\s+/, '').replace(/\.$/, ''); return ({ sf: 'SF', 'sq ft': 'SF', sqft: 'SF', lf: 'LF', 'lin ft': 'LF', ft: 'LF', sq: 'SQ', square: 'SQ', squares: 'SQ', ea: 'EA', each: 'EA', unit: 'EA', pc: 'EA', piece: 'EA', fixture: 'EA', job: 'LS', ls: 'LS', 'lump sum': 'LS', sy: 'SY', cy: 'CY', yard: 'CY', gal: 'GAL', gallon: 'GAL', sheet: 'SHEET' })[x] || x.toUpperCase(); };
 
 /** A price for a line, only from the CRM's own Rate Book / Products list, same unit, every asked word in the name. → { cost, name, from } | null */
@@ -61,7 +65,8 @@ export function heightOf(L, answers) {
 
 export function tradeTakeoff(P, catalog, opts = {}) {
   const A = opts.answers || {};
-  const T = {}; TRADE_LIST.forEach(([id, name]) => { T[id] = { id, name, lines: [] }; });
+  const OD = hasOutdoor(P) ? estimateRows(P, catalog) : null, LIST = OD ? TRADE_LIST.concat(OUT_TRADES.filter(([id]) => OD.rows.some(r => r.trade === id))) : TRADE_LIST;   // patch OUTDOOR2: an outdoor design adds its own sections
+  const T = {}; LIST.forEach(([id, name]) => { T[id] = { id, name, lines: [] }; });
   /* patch WALLSTOP: no amount from walls that were not read for sure — the line stays, "needs measuring" */
   const nsW = (P.levels || []).filter(wallsNotSure).map(L => L.wallsRead.sheet || L.name), fromWalls = /wall length|room perimeters|room wall area|outside wall|room (floor )?areas|gable triangles|per new door|around each opening|sizes from the drawing|inside doors counted|marked to come out · length/i, roofW = roofsFromWalls(P);
   const m = (t, desc, qty, unit, why, match, room, pid) => { if (!(qty > 0)) return; if ((nsW.length && fromWalls.test(why || '')) || (roofW && /roof (area from the )?(roof )?drawn/i.test(why || ''))) return need(t, desc, 'Needs measuring: the walls on ' + nsW.join(', ') + ' could not be read for sure'); T[t].lines.push({ desc, qty: unit === 'EA' ? Math.round(qty) : r1(qty), unit, status: 'measured', why: why || 'measured from the drawing', match: match || null, room: room || '', pid: pid || '' }); };
@@ -109,8 +114,10 @@ export function tradeTakeoff(P, catalog, opts = {}) {
     baseLF += r.baseboard === false ? 0 : st.baseLF;
     if (H[L.id] != null || r.height > 0) {
       wallSF += st.wallArea;
+      const acc = Math.min(st.wallArea, accentArea({ ...L, height: H[L.id] || L.height }, r));   // patch ROOMDESIGN: one wall in its own color
       const pn = pname(r.wallFinishId) || 'Interior paint (color not picked)';
-      (paintBy[pn] = paintBy[pn] || { sf: 0, rooms: [], id: r.wallFinishId }).sf += st.wallArea; paintBy[pn].rooms.push(r.name);
+      (paintBy[pn] = paintBy[pn] || { sf: 0, rooms: [], id: r.wallFinishId }).sf += st.wallArea - acc; paintBy[pn].rooms.push(r.name);
+      if (acc > 0) { const an = pname(r.accentId) || 'Interior paint (color not picked)'; (paintBy[an] = paintBy[an] || { sf: 0, rooms: [], id: r.accentId }).sf += acc; if (!paintBy[an].rooms.includes(r.name)) paintBy[an].rooms.push(r.name); }
     }
     ceilSF += st.area;
   });
@@ -128,20 +135,20 @@ export function tradeTakeoff(P, catalog, opts = {}) {
   const flAns = ansv('flooring');
   const flBy = {}, tileBy = {};
   newRooms.forEach(({ r }) => {
-    const p = prod(r.floorId), a = polyArea(r.points);
+    const p = floorGuess(r) ? null : prod(r.floorId), a = polyArea(r.points);   /* patch NOFLOOR: our usual floor in the picture is not a picked one */
     if (p && /tile|porcelain|ceramic/i.test(p.name)) { (tileBy[p.name] = tileBy[p.name] || { sf: 0, rooms: [], id: p.id }).sf += a; tileBy[p.name].rooms.push(r.name); return; }
     if (p) { (flBy[p.name] = flBy[p.name] || { sf: 0, rooms: [], id: p.id }).sf += a; flBy[p.name].rooms.push(r.name); return; }
     if (flAns === 'existing') return;
     if (flAns === 'tile') { (tileBy['Floor tile'] = tileBy['Floor tile'] || { sf: 0, rooms: [] }).sf += a; tileBy['Floor tile'].rooms.push(r.name); return; }
     if (flAns) { const k = { lvp: 'LVP', carpet: 'Carpet', wood: 'Hardwood', vct: 'VCT / LVT', concrete: 'Sealed concrete' }[flAns] || flAns; (flBy[k] = flBy[k] || { sf: 0, rooms: [] }).sf += a; flBy[k].rooms.push(r.name); return; }
-    need('flooring', `Floor for ${r.name}`, 'no floor on the plan and the flooring question is not answered');
+    need('flooring', `Floor for ${r.name}`, 'nobody picked a floor and the flooring question is not answered');
   });
   Object.keys(flBy).forEach(n => m('flooring', `${n} (${flBy[n].rooms.slice(0, 4).join(', ')}${flBy[n].rooms.length > 4 ? '…' : ''})`, flBy[n].sf, 'SF', 'room floor areas measured · no waste added', nameMatch(n), '', flBy[n].id));
   Object.keys(tileBy).forEach(n => m('tile', `Floor — ${n} (${tileBy[n].rooms.join(', ')})`, tileBy[n].sf, 'SF', 'room floor areas measured · no waste added', nameMatch(n), '', tileBy[n].id));
   if (Object.keys(flBy).length || Object.keys(tileBy).length) need('flooring', 'Waste / pattern allowance', 'not added — set it in the Estimate Builder');
 
   // ---- items on the plan ----
-  const items = []; levels.forEach(L => (L.items || []).filter(isNew).forEach(it => { const p = prod(it.productId); if (p) items.push({ it, p, L }); }));
+  const items = []; levels.forEach(L => (L.items || []).filter(it => isNew(it) && !it.od).forEach(it => { const p = prod(it.productId); if (p) items.push({ it, p, L }); }));
   const count = (t, list, why) => { const by = {}, ids = {}; list.forEach(x => { by[x.p.name] = (by[x.p.name] || 0) + 1; ids[x.p.name] = x.p.id; }); Object.keys(by).forEach(n => m(t, n, by[n], 'EA', why || 'counted on the plan', nameMatch(n), '', ids[n])); };
   const wet = items.filter(x => /shower|tub/i.test(x.p.id + ' ' + x.p.name) && x.p.category === 'plumbing');
   if (wet.length) need('tile', `Shower / tub wall tile area (${wet.length} placed)`, 'the tile height is not on the plan — type it in the Estimate Builder');
@@ -176,7 +183,7 @@ export function tradeTakeoff(P, catalog, opts = {}) {
   // ---- DOORS, WINDOWS & TRIM ----
   const opBy = {};
   levels.forEach(L => (L.openings || []).filter(isNew).forEach(o => { const p = prod(o.productId); const k = (p ? p.name : (o.type === 'window' ? 'Window' : 'Door')) + ` (${fmtFtIn(o.width || 0)} × ${fmtFtIn(o.height || 0)})`; (opBy[k] = opBy[k] || { n: 0, name: p ? p.name : (o.type === 'window' ? 'window' : 'door'), id: p ? p.id : '' }).n++; }));
-  Object.keys(opBy).forEach(k => m('doors', k, opBy[k].n, 'EA', 'counted on the plan, sizes from the drawing', nameMatch(opBy[k].name), '', opBy[k].id));
+  Object.keys(opBy).forEach(k => m('doors', k, opBy[k].n, 'EA', 'counted on the plan, sizes from the drawing', nameMatch(opBy[k].name).concat(/^dr-(gar|ext|pat)-/.test(opBy[k].id) ? sizeMatch(opBy[k].name) : []), '', opBy[k].id));   // patch OUTDOOR2: a door price only for that size
   let casing = 0; levels.forEach(L => (L.openings || []).filter(isNew).forEach(o => { const w = (L.walls || []).find(x => x.id === o.wallId), ext = !!(w && w.exterior), h = +o.height || 0, wd = +o.width || 0; casing += o.type === 'window' ? 2 * (h + wd) : (2 * h + wd) * (ext ? 1 : 2); }));
   m('doors', 'Door & window casing', casing, 'LF', 'around each opening from its size (inside doors both faces)', [/casing/]);
   m('doors', 'Baseboard', baseLF, 'LF', 'room perimeters less door widths', [/base/]);
@@ -213,7 +220,7 @@ export function tradeTakeoff(P, catalog, opts = {}) {
       if (foot > 0) need('concrete', 'Foundation type and slab / footing thickness', 'not on the drawing and not answered — slab, crawl space, basement or piers? (❓ Setup questions)');
     }
   }
-  levels.forEach(L => (L.rooms || []).filter(r => r.outdoor && isNew(r)).forEach(r => { const p = prod(r.floorId); if (p && /concrete/i.test(p.name)) m('concrete', `${r.name || 'Outside area'} — ${p.name}`, polyArea(r.points), 'SF', 'area drawn on the plan', nameMatch(p.name)); }));
+  levels.forEach(L => (L.rooms || []).filter(r => r.outdoor && !r.od && isNew(r)).forEach(r => { const p = prod(r.floorId); if (p && /concrete/i.test(p.name)) m('concrete', `${r.name || 'Outside area'} — ${p.name}`, polyArea(r.points), 'SF', 'area drawn on the plan', nameMatch(p.name)); }));
 
   // ---- ELECTRICAL (GElecCalc, devices counted on the plan) ----
   const elecItems = items.filter(x => ELEC_DEVICES[x.p.id] || x.p.category === 'electrical'), appl = items.filter(x => ELEC_APPL[x.p.id]);
@@ -269,19 +276,26 @@ export function tradeTakeoff(P, catalog, opts = {}) {
   (P.roofs || []).filter(r => r.phase === 'demo').forEach(sec => m('demo', `Roof tear-off (${sec.layers || 1} layer)`, roofMeasure(sec).area / 100, 'SQ', 'roof marked to come out'));
   if (T.demo.lines.length) need('demo', 'Haul-off / dumpster size', 'not figured from the drawing');
 
+  // ---- OUTDOOR LIVING (patch OUTDOOR2): every part as drawn, in its trade ----
+  if (OD) {
+    OD.rows.forEach(r => T[r.trade] && T[r.trade].lines.push({ desc: r.name, qty: r.unit === 'EA' || r.unit === 'SET' ? Math.round(r.qty) : Math.round(r.qty * 100) / 100, unit: r.unit, status: 'measured', why: r.why ? 'drawn: ' + r.why : 'measured from the drawing', match: nameMatch(r.name).concat(sizeMatch(r.name)), room: '', pid: r.id }));
+    OD.need.forEach(([t, d, w]) => { if (T[t] && T[t].lines.some(l => l.status === 'measured')) need(t, d, w); });
+    if (T.electrical.lines.some(l => /^ol-/.test(l.pid || ''))) { T.electrical.lines = T.electrical.lines.filter(l => l.desc !== 'Electrical devices'); need('electrical', 'Outdoor circuits and switches', 'not on the drawing: the electrician figures them'); }
+  }
+
   // ---- every trade: labor is a sub's ----
   /* patch WALLSTOP2: a plan read from a sheet that nobody checked yet: the number stays on the screen, marked; the draft gets the line without it */
-  const held = levels.filter(floorRead);
-  const out = TRADE_LIST.map(([id]) => {
+  const held = levels.filter(floorRead), opens = levels.filter(opensRead), ofOpen = (id, l) => (id === 'doors' && l.desc !== 'Baseboard') || /^Headers over |^Doors \(paint\)/.test(l.desc);   /* patch TICKKEEP */
+  const out = LIST.map(([id]) => {
     const t = T[id];
-    if (held.length) t.lines.forEach(l => { if (l.status !== 'measured') return; l.read = l.qty; l.status = 'needs-info'; l.qty = 0; l.why = NOT_PROVEN + ' · ' + l.why; });
+    if (held.length || opens.length) t.lines.forEach(l => { if (l.status !== 'measured' || (!held.length && !ofOpen(id, l))) return; l.read = l.qty; l.status = 'needs-info'; l.qty = 0; l.why = NOT_PROVEN + ' · ' + l.why; });
     t.lines.forEach(l => { if (l.status === 'measured' && !l.price) { const p = (l.pid && typeof opts.linked === 'function' && opts.linked(l.pid, l.unit)) || priceLine(l, opts.prices); if (p) l.price = p; } });
     t.measured = t.lines.filter(l => l.status === 'measured').length;
     t.needs = t.lines.filter(l => l.status === 'needs-info' && l.read == null).length; t.read = t.lines.filter(l => l.read != null).length;
     t.lines.push({ desc: `${t.name} labor`, qty: 1, unit: 'LS', status: 'sub-needed', why: 'Sub needed — labor stays with the sub; no labor price is made up' });
     return t;
   });
-  return { trades: out, remodel, heights: H, held: held.map(L => ({ id: L.id, sheet: (L.planSrc && L.planSrc.sheet) || L.name })) };
+  return { trades: out, remodel, heights: H, opens: opens.map(L => ({ id: L.id, sheet: (L.planSrc && L.planSrc.sheet) || L.name })), held: held.map(L => ({ id: L.id, sheet: (L.planSrc && L.planSrc.sheet) || L.name })) };
 }
 
 // GElecCalc's input from the plan: rooms (size and place from the drawing), devices counted inside each room, appliances placed,

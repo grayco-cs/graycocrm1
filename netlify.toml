@@ -834,6 +834,78 @@
   force = true
 
 [[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roompick.js"
+  to = "/planbuilder/js/roompick.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/accent.js"
+  to = "/planbuilder/js/accent.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomparts.js"
+  to = "/planbuilder/js/roomparts.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomlevels.js"
+  to = "/planbuilder/js/roomlevels.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roommatch.js"
+  to = "/planbuilder/js/roommatch.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomchoices.js"
+  to = "/planbuilder/js/roomchoices.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomthemes.js"
+  to = "/planbuilder/js/roomthemes.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/themepic.js"
+  to = "/planbuilder/js/themepic.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/room3d.js"
+  to = "/planbuilder/js/room3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/attic3d.js"
+  to = "/planbuilder/js/attic3d.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/attic-core.js"
+  to = "/planbuilder/js/attic-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomthumb.js"
+  to = "/planbuilder/js/roomthumb.js"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "https://portal.grayco-cs.com/planbuilder/js/room-core.js"
   to = "/planbuilder/js/room-core.js"
   status = 200

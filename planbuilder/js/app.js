@@ -3,19 +3,19 @@
 import { LOOK, lookSay } from './look.js';   // patch PHONELIGHT
 import { Plan2D } from './plan2d.js';
 import { fmtFtIn, parseFtIn, wallLength, wallDir, roofMeasure, bbox } from './geom.js';
-import { newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, isRestoration, isCommercial, typeName, buildingKind, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase, addRoom, addItem, addOpening } from './model.js';
+import { floorGuess, newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, isRestoration, isCommercial, typeName, buildingKind, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase, addRoom, addItem, addOpening } from './model.js';
 import { dressSettings, siteToDrawing, frontOf } from './dress.js';
 import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
 import { normCode, parseEstimateText } from './pricebook.js';
 import { DEFAULT_CATALOG, CATEGORIES, UNITS, KINDS, findProduct, categoryName, CSV_COLUMNS, toCSV, catalogFromCSV, EXTERIOR_CATS, OUTDOOR_CATS } from './catalog.js';
-import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD, NOT_PROVEN, waits, waitNames } from './takeoff.js';
+import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD, NOT_PROVEN, waits, waitNames, noSizesOut, sheetsOpen, bareName, paperQty, provenTotal } from './takeoff.js';
 import { isPlaceholder } from './crm.js';
 import { priceBookFromCSV } from './pricebook.js';
 import * as store from './store.js';
 import { installStudio } from './studio.js';
 import { installImport, IMPORT_EXT } from './importui.js';
-import { applyStandards, mergeStandards, defaultStandards, SLOTS, sourceOf, SOURCE_TAG, missingProducts } from './standards.js';
+import { applyStandards, mergeStandards, defaultStandards, SLOTS, sourceOf, SOURCE_TAG, missingProducts, pickedFloor } from './standards.js';
 import { attachRefs, refPanel, exportFiles, importFiles } from './refmodel.js';
 import { installCmd } from './cmdline.js';
 import { installCRM } from './crmui.js';
@@ -32,6 +32,8 @@ import { installOutdoorUI } from './outdoorui.js';   // patch OUTDOOR
 import { installAttic3D } from './attic3d.js';
 import { installAtticUI } from './atticui.js';   // patch ATTICPLAN: attic build-outs from a few questions
 import { installDesignPage } from './designpage-ui.js';   // patch ATTICPLAN: the customer's design page of any plan
+import { installFrame } from './pbframe.js';
+import { installSend } from './pbsend.js';
 import { installHasJob } from './hasjob.js';   // patch PLANHASJOB: every plan has its job
 import { installTrades } from './pbtrades.js';   // patch PBTRADES: all trades → Estimate Builder drafts, trades + choices in 3D
 // owner 12/7: water / fire damage (mitigation) is hidden until it is good (features.js); the code stays
@@ -93,10 +95,11 @@ const app = {
     if (!LOOK) { try { installOutdoorUI(this); } catch (e) { console.warn('OUTDOOR', e); } }   // patch OUTDOOR (outdoorui.js)
     try { installEasy(this); } catch (e) { console.warn('PBEASY', e); }   // patch PBEASY (pbeasy.js)
     try { installTrades(this); } catch (e) { console.warn('PBTRADES', e); }   // patch PBTRADES (pbtrades.js)
-    try { installHasJob(this); } catch (e) { console.warn('PLANHASJOB', e); }   // patch PLANHASJOB (hasjob.js; last: it looks after every save)
+    if (!LOOK) { try { installHasJob(this); } catch (e) { console.warn('PLANHASJOB', e); } }   // patch PLANHASJOB (hasjob.js: it looks after every save)
+    if (!LOOK) { try { installSend(this); installFrame(this); } catch (e) { console.warn('PBSIMPLE', e); } }   // patch PBSIMPLE: one way to send, the main buttons and More (last: it moves the buttons made above)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
-    if (!p && !(this.easy && document.getElementById('pbe-start'))) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
+    if (!p && !(this.easy && document.getElementById('pbe-start'))) { if (this.frame && this.frame.note) this.frame.note('This is a sample plan.', 'Start my own', () => { const b = document.getElementById('btn-pbe-start'); if (b) b.click(); }); else this.toast('This is a sample plan.'); }
   },
 
   // A plan made by an import ("in a new plan") while the open plan is tied to a CRM job stays tied to that job: the
@@ -125,7 +128,7 @@ const app = {
     store.markOpened(this.project.id);
     $('#prj-name').value = this.project.name;
     this.refresh(true);
-    requestAnimationFrame(() => { this.plan.resize(); this.plan.fit(); if (this.view3d) { if (this.view3d.visible) { this.view3d.rebuild(); this.view3d.fit(); } else this._fitted3d = false; } });   // a hidden 3D is built (and fitted) when it opens
+    requestAnimationFrame(() => { this.plan.resize(); this.plan.fit(); if (this.view3d) { if (this.view3d.visible) { const v = this.view3d; v.hold(); try { v.rebuild(); v.fit(); } finally { v.release(); } } else this._fitted3d = false; } });   // a hidden 3D is built (and fitted) when it opens
   },
 
   // ---------- change tracking ----------
@@ -189,7 +192,7 @@ const app = {
     if (fast) { this.plan.drawSoon(); if (this.view === '3d' || this.view === 'split' || this.view === 'studio') this.schedule3D(); return; }
     this.plan.draw();
     this.takeoff = this.takeoffNow();
-    $('#totals').textContent = ((this.takeoff.wallsNotSure || []).length || (this.customer && this.takeoff.held.length) ? (this.customer ? '' : 'Walls not sure: needs measuring') : `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof`) + (this.customer ? '' : ` · ${money0(this.takeoff.totals.grand)}`);
+    $('#totals').textContent = ((this.takeoff.wallsNotSure || []).length || (this.customer && this.takeoff.held.length) ? (this.customer ? '' : 'Walls not sure: needs measuring') : `${Math.round(this.takeoff.summary.floorArea).toLocaleString()} SF${this.takeoff.summary.roofSquares >= 0.05 ? ` · ${this.takeoff.summary.roofSquares.toFixed(1)} SQ roof` : ''}`) + (this.customer || this.noMoney || !this.totalWord() ? '' : ` · ${this.totalWord()}`);
     this.renderLevels();
     this.renderProps();
     this.updateUndo();
@@ -198,8 +201,10 @@ const app = {
   },
   schedule3D() {
     clearTimeout(this._t3);
-    this._t3 = setTimeout(() => { if (!this.view3d) return; this.view3d.rebuild(); if (this.view === 'studio') this.renderStudio(); }, 120);
+    this._t3 = setTimeout(() => { const v = this.view3d; if (!v) return; v.hold(); try { v.rebuild(); } finally { v.release(v.visible); }   /* patch PBSIMPLE: a change is drawn once, and not at all while the 3D is not on the screen */ if (this.view === 'studio') this.renderStudio(); }, 120);
   },
+  /* no price yet is not a price of zero (patch PBSIMPLE): the total, or "price needed", or nothing */
+  totalWord(f = money0) { const t = this.takeoff; return t.totals.grand > 0 ? f(t.totals.grand) : (t.lines || []).length ? 'price needed' : ''; },
   updateUndo() { $('#btn-undo').disabled = !this.undo.length; $('#btn-redo').disabled = !this.redo.length; },
 
   status(msg) { $('#status').textContent = msg || this.toolHint(); },
@@ -214,19 +219,20 @@ const app = {
   },
   /* patch WALLSTOP2: before a customer's page, a print or a bid scope leaves, the staff member hears which lines are not measured. Always on the
      staff screen: in a meeting the customer looks at the customer view, so there it is never asked and not a word is said.
-     how: 'open' (the customer view) | 'print' (from the staff screen: the lines are on it, marked) | 'send' (a bid scope). true = go on. */
+     how: 'open' (the customer view) | 'print' (from the staff screen: goes on, the paper says it) | 'send' (a bid scope). true = go on. */
   async missingOk(t, how) {
     if (LOOK) return true;
     const w = waitNames(t), P = this.project, key = P.id + '|' + w.n + '|' + w.names.join(); if (!w.n) return true;
     if (this.customer) { if (this._missOk === key) return true; this.toast('Please do this from the staff view.'); return false; }
-    const none = how !== 'print' && !t.groups.some(g => g.lines.some(l => !waits(l)));
+    if (how === 'print') return true;   /* patch PBSIMPLE: the paper itself leaves those sizes blank and says so on every page: nothing to ask */
+    const none = !t.groups.some(g => g.lines.some(l => !waits(l)));
     let y;
     if (none) y = !(await ask(`Nothing is measured yet, so this ${how === 'send' ? 'scope' : 'page'} would be empty.`, { ok: 'Measure now', cancel: 'Close' })) ? null : false;
-    else y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} ${how === 'print' ? 'marked "not proven" on this print' : 'missing here'}: ${w.names.join(', ')}`, { ok: { open: 'Open anyway', print: 'Print anyway' }[how] || 'Send anyway', cancel: 'Measure now', danger: true });
+    else y = await ask(`${w.n} line${w.n === 1 ? ' is' : 's are'} not measured yet and ${w.n === 1 ? 'is' : 'are'} missing here: ${w.names.join(', ')}`, { ok: how === 'open' ? 'Open anyway' : 'Send anyway', cancel: 'Measure now', danger: true });
     if (y === null) return false;
     if (!y) { await this.setView('estimate'); const e = $('[data-walls]'); if (e) e.scrollIntoView({ block: 'center' }); return false; }
     if (how === 'open') this._missOk = key;
-    P.missLog = (P.missLog || []).concat({ at: new Date().toISOString(), by: this.who ? this.who() : '', how: { open: 'opened the customer view', print: 'printed' }[how] || 'sent the bid scope', n: w.n, names: w.names }).slice(-40);   // staff only: also kept on the job's estimate (ebsync.js)
+    P.missLog = (P.missLog || []).concat({ at: new Date().toISOString(), by: this.who ? this.who() : '', how: how === 'open' ? 'opened the customer view' : 'sent the bid scope', n: w.n, names: w.names }).slice(-40);   // staff only: also kept on the job's estimate (ebsync.js)
     this.lastSaved = JSON.stringify(P); P.dirty = true; this.save();
     return true;
   },
@@ -309,7 +315,7 @@ const app = {
     } else if (p.kind === 'floor') {
       if (obj && sel.kind === 'room') {
         if (p.ceiling) obj.ceilingId = p.id;
-        else { obj.floorId = p.id; if (OUTDOOR_CATS.includes(p.category)) obj.outdoor = true; }
+        else { obj.floorId = p.id; pickedFloor(obj); if (OUTDOOR_CATS.includes(p.category)) obj.outdoor = true; }
         this.commit(`${p.ceiling ? 'Ceiling' : (obj.outdoor ? 'Surface' : 'Floor')}: ${p.name}`);
       } else this.toast(OUTDOOR_CATS.includes(p.category) ? 'Draw the yard, bed, patio or drive with the Room or Shape tool, then click this to cover it.' : 'Select a room first, then click a floor to apply it.');
     } else if (p.kind === 'wall') {
@@ -454,7 +460,7 @@ const app = {
   },
   async setView(v) {
     this.view = v;
-    $$('.views button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+    $$('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
     const stage = $('#stage');
     stage.classList.toggle('split', v === 'split');
     $('#plan-pane').hidden = !(v === 'plan' || v === 'split');
@@ -467,12 +473,14 @@ const app = {
     this.plan.resize();
     if (v !== 'studio' && this.closeStudio) this.closeStudio();
     if (v === '3d' || v === 'split' || v === 'studio') {
-      const first = !this.view3d;
+      const first = !this.view3d || !this.view3d.shown;
       const v3 = await this.load3D();
       if (v3) {
-        v3.visible = true; v3.resize();
+        v3.shown = true; v3.visible = true; let wait = null; v3.hold(); try {   /* patch PBSIMPLE: one drawing for all of this */
+        if (first && v !== 'studio') { wait = Object.assign(document.createElement('div'), { className: 'v3-wait', textContent: 'Getting the 3D ready…' }); wait.setAttribute('role', 'status'); $('#view-pane').append(wait); await new Promise(r => setTimeout(r, 30)); await v3.warm(); if (this.view !== v) return; }
+        v3.resize();
         if (v === 'studio') { if (v3.walk) { v3.toggleWalk(false); this.onWalk(false); } this.openStudio(); }
-        else { v3.rebuild(); if (first || !this._fitted3d) { v3.fit(); this._fitted3d = true; } this.renderLevelSelect(); }
+        else { v3.rebuild(); if (first || !this._fitted3d) { v3.fit(); this._fitted3d = true; } this.renderLevelSelect(); } if (wait) await v3.ready(); } finally { if (wait) wait.remove(); v3.release(v3.visible); }
       }
     } else if (this.view3d) this.view3d.visible = false;
     if (v === 'estimate') this.renderEstimate();
@@ -610,7 +618,7 @@ const app = {
     });
     bar.append(h('button', { title: 'Add a level above', onclick: () => this.addLevel() }, '＋ Level'));
     const lv = this.takeoff && this.takeoff.summary.levels.find(x => x.id === this.level.id);
-    if (lv) bar.append(h('span', { class: 'lv-meta' }, `${this.level.name}: ${(this.takeoff.wallsNotSure || []).some(x => x.id === this.level.id) || (this.customer && this.takeoff.held.some(x => x.id === this.level.id)) ? (this.customer ? '' : 'walls not sure, needs measuring · ') : Math.round(lv.floorArea).toLocaleString() + ' SF · '}walls ${fmtFtIn(this.level.height)} high · ${this.level.walls.length} walls · ${this.level.rooms.length} rooms`));
+    if (lv) bar.append(h('span', { class: 'lv-meta' }, h('span', { class: 'lv-hi' }, this.level.name + ': '), (this.takeoff.wallsNotSure || []).some(x => x.id === this.level.id) || (this.customer && this.takeoff.held.some(x => x.id === this.level.id)) ? (this.customer ? '' : 'walls not sure, needs measuring') : `${Math.round(lv.floorArea).toLocaleString()} SF`, h('span', { class: 'lv-hi' }, (this.customer && noSizesOut(this.level) ? '' : ` · walls ${fmtFtIn(this.level.height)} high`) + ` · ${this.level.walls.length} walls`), ` · ${this.level.rooms.length} rooms`));
     if (this.view3d) this.renderLevelSelect();
   },
   addLevel() {
@@ -640,7 +648,7 @@ const app = {
     bs.innerHTML = '<option value="">All brands</option>' + brands.map(b => `<option>${esc(b)}</option>`).join(''); bs.value = keep;
     const list = $('#pick-list'); list.innerHTML = '';
     const items = this.catalog.filter(p => !p.archived && !p.style && (!cat || p.category === cat) && (!keep || p.brand === keep) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
-    if (!items.length) list.append(h('p', { class: 'hint' }, 'No products. Add some in 📦 Catalog.'));
+    if (!items.length) list.append(h('p', { class: 'hint' }, 'No products. Add some in More, Catalog and prices.'));
     items.forEach(p => {
       list.append(h('div', { class: 'pcard' + (this.activeProduct && this.activeProduct.id === p.id ? ' on' : ''), title: p.notes || p.name, onclick: () => this.useProduct(p) },
         swatch(p), h('div', {}, h('div', { class: 'nm' }, p.name), (p.brand || p.colorName || p.finish || p.material) ? h('div', { class: 'pr' }, [p.brand && !p.name.includes(p.brand) ? p.brand : '', p.colorName && !p.name.includes(p.colorName) ? p.colorName : '', p.material && !p.name.includes(p.material) ? p.material : '', p.finish].filter(Boolean).join(' · ')) : null, h('div', { class: 'pr' }, h('span', { class: 'price-only' }, this.pickPrice(p)), (p.w ? ` · ${fmtFtIn(p.w)}${p.d ? ' × ' + fmtFtIn(p.d) : ''}${p.h ? ' × ' + fmtFtIn(p.h) : ''}` : '')))));
@@ -717,7 +725,8 @@ const app = {
       } else {
         const tags = [['floor', 'Floor', r.floorId], ['wall', 'Walls', r.wallFinishId], ['ceiling', 'Ceiling', r.ceilingId], ['base', 'Base', r.baseboardId]].map(([k, n, v]) => [n, sourceOf(r, k, v)]).filter(x => x[1]);
         if (tags.length) el.append(h('div', { class: 'src-tags' }, ...tags.map(([n, sv]) => h('span', { class: 'src-tag ' + sv, title: sv === 'plan' ? 'Read from the plans' : sv === 'std' ? 'The build standard' : 'Picked by hand' }, `${n}: ${SOURCE_TAG[sv]}`))));
-        el.append(field('Floor', productSelect(this.catalog, p => p.kind === 'floor' && !p.ceiling, r.floorId, v => { r.floorId = v; this.commit('Floor'); }, 'None')));
+        el.append(field('Floor', productSelect(this.catalog, p => p.kind === 'floor' && !p.ceiling, r.floorId, v => { r.floorId = v; pickedFloor(r); this.commit('Floor'); }, 'None')));
+        if (floorGuess(r)) el.append(h('div', { class: 'warn', 'data-floorguess': '1' }, 'Nobody picked this floor. It is only a look, not counted.'), r.floorId ? h('button', { class: 'btn small', 'data-floorok': '1', onclick: () => { pickedFloor(r); this.commit('Floor picked'); this.renderProps(); } }, 'This floor is right') : '');   // patch NOFLOOR
         el.append(field('Walls', productSelect(this.catalog, p => p.kind === 'wall' && !['drywall', 'trim', 'siding', 'masonry'].includes(p.category), r.wallFinishId, v => { r.wallFinishId = v; this.commit('Wall finish'); }, 'None')));
         el.append(field('Ceiling', productSelect(this.catalog, p => (p.kind === 'wall' && p.category === 'paint') || p.ceiling, r.ceilingId, v => { r.ceilingId = v; this.commit('Ceiling'); }, 'Project default')));
         el.append(lengthField('Ceiling height', r.height || 0, v => { r.height = v > 0 ? v : 0; this.commit('Ceiling height'); }, '', `Blank = level height (${fmtFtIn(this.level.height)})`));
@@ -914,7 +923,7 @@ const app = {
         h('span', {}, 'Inside walls'), h('b', {}, fmtFtIn(t.summary.intWallLF)),
         h('span', {}, 'Roof'), h('b', {}, t.summary.roofSquares.toFixed(2) + ' SQ'),
         h('span', {}, 'Doors & windows'), h('b', {}, String(t.summary.openings)),
-        h('span', {}, 'Estimate'), h('b', {}, money(t.totals.grand))));
+        h('span', {}, 'Estimate'), h('b', {}, this.totalWord(money) || '—')));
       el.append(h('button', { class: 'btn primary', onclick: () => this.setView('estimate') }, 'Open the estimate →'));
     }
   },
@@ -965,8 +974,13 @@ const app = {
     this.project.levels.filter(L => ids.includes(L.id)).forEach(L => { L.wallsRead = Object.assign({ sheet: L.planSrc && L.planSrc.sheet || '', why: [] }, L.wallsRead, { ok: { at: new Date().toISOString(), by: this.who ? this.who() : '' } }); if (L.wallsRead.sure == null) L.wallsRead.sure = true; });
     this.commit(why);
   },
+  /* patch TICKKEEP: and the doors and windows, counted by a person */
+  okOpens(ids) {
+    this.project.levels.filter(L => ids.includes(L.id) && L.wallsRead && L.wallsRead.ok).forEach(L => { L.wallsRead.ok.opens = { at: new Date().toISOString(), by: this.who ? this.who() : '' }; });
+    this.commit('Doors and windows counted');
+  },
   renderEstimate() {
-    if (this.customer) return this.renderScope();
+    if (this.customer || this.noMoney) return this.renderScope();
     const pane = $('#est-pane'); const P = this.project, s = P.settings;
     const t = this.takeoff = this.takeoffNow();
     const pct = (label, key) => h('label', {}, label, h('input', { type: 'number', step: '0.25', value: s[key], onchange: e => { s[key] = num(e.target.value); this.commit(label); } }));
@@ -991,13 +1005,15 @@ const app = {
       h('div', {}, h('b', {}, nsw ? '—' : sm.roofSquares.toFixed(2)), h('span', {}, 'Roof squares (before waste)')),
       h('div', {}, h('b', {}, nsw ? '—' : fmtFtIn(sm.extWallLF)), h('span', {}, 'Outside walls')),
       h('div', {}, h('b', {}, nsw ? '—' : String(sm.openings)), h('span', {}, 'Doors & windows')),
-      h('div', {}, h('b', {}, money0(t.totals.grand)), h('span', {}, 'Total'))));
+      h('div', {}, h('b', {}, this.totalWord() || '—'), h('span', {}, 'Total'))));
     if ((P.missLog || []).length) wrap.append(h('div', { class: 'sub', 'data-misslog': '1', style: 'color:var(--muted);margin-top:8px' }, 'Staff note: ' + P.missLog.slice(-3).reverse().map(x => `${x.by || 'Someone'} ${x.how} on ${new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} with ${x.n} line${x.n === 1 ? '' : 's'} not measured: ${(x.names || []).join(', ')}`).join('. ') + '.'));   // patch WALLSTOP2
     // patch WALLSTOP: a floor whose walls were not read for sure (no wall amounts), or one read before that check
     const okWalls = (L, why) => this.okWalls([L.id], why);
     const hd = t.held.filter(x => !(t.wallsNotSure || []).concat(t.wallsUnchecked || []).some(y => y.id === x.id));   // patch WALLSTOP2
     if (hd.length) wrap.append(h('div', { class: 'warn', 'data-walls': 'held' }, h('b', {}, '⚠ ' + NOT_PROVEN + '.'), ` The computer read the walls from ${[...new Set(hd.map(x => x.sheet || x.name))].join(', ')}. These amounts go to no estimate, bid scope or customer until a person checked them. `,
       h('button', { class: 'btn small', onclick: () => this.okWalls(hd.map(x => x.id), 'Walls checked against the sheet') }, '✓ I checked the walls against the sheet')));
+    if (t.opens.length) wrap.append(h('div', { class: 'warn', 'data-opens': 'held' }, h('b', {}, '⚠ Doors and windows: count them before you use this.'), ` The computer read them from ${[...new Set(t.opens.map(x => x.sheet || x.name))].join(', ')}. They go to no estimate or bid scope until a person counted them. `,
+      h('button', { class: 'btn small', onclick: () => this.okOpens(t.opens.map(x => x.id)) }, '✓ I counted the doors and windows')));   // patch TICKKEEP
     (t.wallsNotSure || []).forEach(x => { const L = P.levels.find(l => l.id === x.id); wrap.append(h('div', { class: 'warn', 'data-walls': 'notsure' }, h('b', {}, `⚠ Needs measuring: the walls on ${x.sheet || x.name} could not be read for sure.`), ` No amount that comes from these walls or their outline is given for ${x.name}: drywall, paint, base, framing, insulation, siding, floors, ceilings, slab, roof, doors and windows.`,
       x.why.length ? h('ul', {}, ...x.why.map(w => h('li', {}, w))) : null, h('button', { class: 'btn small', onclick: () => okWalls(L, 'Walls checked by hand') }, '✓ I fixed and measured the walls'))); });
     if ((t.wallsUnchecked || []).length) wrap.append(h('div', { class: 'warn', 'data-walls': 'old' }, h('b', {}, '⚠ ' + WALLS_OLD), ` The walls came from ${[...new Set(t.wallsUnchecked.map(x => x.sheet || x.name))].join(', ')}, read by the old reader. `,
@@ -1161,6 +1177,7 @@ const app = {
     const list = store.listProjects();
     const body = h('div', {});
     body.append(h('h2', {}, 'Projects'));
+    if (this.hasJob) body.append(this.hasJob.box());   // patch PLANHASJOB
     body.append(h('h4', {}, 'Start a new one'));
     body.append(h('div', { class: 'import-card' }, h('h4', {}, '📐 Start from a plan you have'), h('p', {}, 'Picture, scan, PDF, AutoCAD DXF or IFC (Revit, ArchiCAD …): the walls, doors, windows and rooms are drawn for you and built in 3D. SketchUp and other 3D models show as a reference.'), h('button', { class: 'btn primary small', onclick: () => this.showImport() }, 'Import a plan')));
     const typeSel = select([['', 'Job type: from the template'], ...jobTypes('')], '', () => {});
@@ -1194,7 +1211,6 @@ const app = {
     tbl.append(tb); body.append(tbl);
     const arch = store.listProjects({ archived: true });
     if (arch.length) body.append(h('details', { class: 'prj-arch' }, h('summary', {}, `Archived jobs (${arch.length})`), h('table', { class: 'cat-table' }, h('tbody', {}, arch.map(x => h('tr', {}, h('td', {}, h('b', {}, x.name)), h('td', {}, x.archivedAt ? 'archived ' + new Date(x.archivedAt).toLocaleDateString() : ''), h('td', {}, h('button', { class: 'btn small', onclick: () => { store.archiveProject(x.id, false); const p = store.loadProject(x.id); if (p) { this.open(p); this.closeModal(); } } }, 'Restore & open'))))))));
-    if (this.hasJob) body.append(this.hasJob.box());   // patch PLANHASJOB
     if (this.ebPlansBox) body.append(this.ebPlansBox());   // patch PBEST: plans saved in the CRM (other computers, the team)
     body.append(h('p', { class: 'hint', style: 'margin:12px 0 0' }, 'Jobs are kept in this browser only while you work on them. 💾 Save to computer keeps a file (a new version each time); Save & close job, or Clear all jobs, takes them out of the browser. 📂 Open a job from computer brings one back.'));
     this.modal(body);
@@ -1219,7 +1235,7 @@ const app = {
     this.modal(body);
   },
   applyStandardsToPlan() {
-    const n = applyStandards(this.project, this.catalog, this.standards(), { only: 'all' });
+    const n = applyStandards(this.project, this.catalog, this.standards(), { only: 'all', said: true });
     this.commit(`Build standards applied: ${n.std} from the standards, ${n.plan} kept from the plans`);
     this.toast(`Standards applied (${buildingKind(this.project.type)}): ${n.std} set from the standards · ${n.plan} kept from the plans.`, 6000);
   },
@@ -1300,7 +1316,7 @@ const app = {
     if (kind === 'json') { await this.saveToComputer(); return; }
     else if (kind === 'csv') { store.download(base + '-estimate.csv', estimateCSV(P, this.takeoffNow()), 'text/csv'); this.offerSent(); }
     else if (kind === 'lines') store.download(base + '-line-items.csv', lineItemsCSV(P, this.takeoffNow()), 'text/csv');
-    else if (kind === 'planpng') { const a = document.createElement('a'); a.href = await brandStamp(this.plan.snapshot()); a.download = base + '-' + this.level.name.replace(/\s+/g, '-') + '.png'; a.click(); }
+    else if (kind === 'planpng') { const a = document.createElement('a'); a.href = await brandStamp(this.plan.snapshot(1600, 1100, 'file')); if (noSizesOut(this.level)) this.toast('The sizes are left off: the walls are not checked against the sheet yet.'); a.download = base + '-' + this.level.name.replace(/\s+/g, '-') + '.png'; a.click(); }
     else if (kind === 'png' || kind === 'glb') {
       const v = await this.load3D(); if (!v) return;
       const wasHidden = $('#view-pane').hidden;
@@ -1319,15 +1335,17 @@ const app = {
   async buildPrint(with3D) {
     const P = this.project, t = this.takeoffNow(), s = P.settings;
     const out = $('#print'); out.innerHTML = '';
-    const phead = (title) => h('div', { class: 'print-head' }, h('div', {}, h('h1', {}, title || P.name), h('div', { style: 'color:#555' }, [P.address, P.client].filter(Boolean).join(' · '))), h('img', { class: 'print-logo', src: 'img/grayco-logo-navy.png', alt: 'GrayCo Construction Services' }));
+    /* patch PBSIMPLE: sizes of a floor nobody checked are blank on paper, by the Print button and by Ctrl+P. Ours names the sheet on every page; a customer's copy says nothing */
+    const open = sheetsOpen(P), waitNote = () => open.length && !this.customer ? h('div', { class: 'print-wait' }, `Sizes not checked: sheet ${open.join(', ')}`) : null;
+    const phead = (title) => h('div', { class: 'print-head' }, h('div', {}, h('h1', {}, title || P.name), h('div', { style: 'color:#555' }, [P.address, P.client].filter(Boolean).join(' · '))), waitNote(), h('img', { class: 'print-logo', src: 'img/grayco-logo-navy.png', alt: 'GrayCo Construction Services' }));
     const pfoot = () => h('div', { class: 'print-foot' }, `GrayCo Construction Services · Prepared ${new Date().toLocaleDateString()} with GrayCo PlanBuilder 3D · Drawings are for estimating; verify all dimensions in the field.`);
     const head = h('div', {}, phead(), h('div', { class: 'meta' },
-      ...[['Client', P.client], ['Address', P.address], ['Claim #', P.claimNo], ['Carrier', P.carrier], ['Adjuster', P.adjuster], ['Date of loss', P.dateOfLoss], ['Prepared', new Date().toLocaleDateString()], ['Floor area', (t.wallsNotSure || []).length || (this.customer && t.held.length) ? '' : Math.round(t.summary.floorArea).toLocaleString() + ' SF']].filter(x => x[1]).map(([k, v]) => h('div', {}, h('b', {}, k + ': '), String(v)))));
+      ...[['Client', P.client], ['Address', P.address], ['Claim #', P.claimNo], ['Carrier', P.carrier], ['Adjuster', P.adjuster], ['Date of loss', P.dateOfLoss], ['Prepared', new Date().toLocaleDateString()], ['Floor area', open.length ? '' : Math.round(t.summary.floorArea).toLocaleString() + ' SF']].filter(x => x[1]).map(([k, v]) => h('div', {}, h('b', {}, k + ': '), String(v)))));
     // one page per level
     const curLevel = this.level;
     this.project.levels.forEach((L, i) => {
       this.level = L;
-      const img = this.plan.snapshot(1600, 1150);
+      const img = this.plan.snapshot(1600, 1150, 'paper');
       out.append(h('div', { class: 'pg' }, i === 0 ? head : phead(), h('h2', {}, `${L.name} plan`), h('img', { src: img, alt: L.name + ' plan' }),
         roomTable(L, t), pfoot()));
     });
@@ -1349,9 +1367,9 @@ const app = {
     const photoRooms = []; P.levels.forEach(l => l.rooms.forEach(r => { if ((r.photos || []).length || (damageOn() && r.damaged)) photoRooms.push([l, r]); }));
     if (P.cover || photoRooms.length) out.append(h('div', { class: 'pg' }, phead(), h('h2', {}, 'Photos & damage'),
       P.cover ? h('img', { src: P.cover, style: 'max-height:3in;object-fit:contain;margin-bottom:8px' }) : null,
-      ...photoRooms.map(([l, r]) => h('div', { style: 'margin:8px 0;page-break-inside:avoid' }, h('b', {}, `${l.name}: ${r.name}`), damageOn() && r.damaged ? h('div', { style: 'color:#b03020' }, 'Damage: ' + (r.damage || 'marked damaged')) : null,
+      ...photoRooms.map(([l, r]) => h('div', { style: 'margin:8px 0;page-break-inside:avoid' }, h('b', {}, `${l.name}: ${noSizesOut(l) ? bareName(r.name) : r.name}`), damageOn() && r.damaged ? h('div', { style: 'color:#b03020' }, 'Damage: ' + (r.damage || 'marked damaged')) : null,
         h('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px' }, ...(r.photos || []).map(src => h('img', { src, style: 'aspect-ratio:4/3;object-fit:cover' }))))), pfoot()));
-    if (this.customer) {   // customer copy: scope of work, no prices
+    if (this.customer || this.noMoney) {   // customer copy: scope of work, no prices
       const keep = s.estimateLayout; s.estimateLayout = 'room'; const sc = this.takeoffNow(); s.estimateLayout = keep;
       const st = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'))), h('tbody', {}, ...forCustomer(sc.groups).flatMap(g => [h('tr', {}, h('td', { colspan: 3 }, h('b', {}, g.name))), ...g.lines.map(l => h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))])));
       out.append(h('div', {}, phead(), h('h2', {}, 'Scope of work'), st, pfoot()));
@@ -1360,10 +1378,10 @@ const app = {
     // estimate
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Code'), h('th', {}, 'Item'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'), h('th', { class: 'n' }, 'Unit price'), h('th', { class: 'n' }, 'Total'))));
     const tb = h('tbody');
-    t.groups.forEach(g => { tb.append(h('tr', {}, h('td', { colspan: 5 }, h('b', {}, g.name)), h('td', { class: 'n' }, h('b', {}, money(g.total))))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.code || ''), h('td', {}, l.name + (l.held ? ' (not proven)' : '')), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit), h('td', { class: 'n' }, money(l.price + l.labor)), h('td', { class: 'n' }, money(l.total))))); });
+    t.groups.forEach(g => { tb.append(h('tr', {}, h('td', { colspan: 5 }, h('b', {}, g.name)), h('td', { class: 'n' }, h('b', {}, g.lines.some(waits) ? '' : money(g.total))))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.code || ''), h('td', {}, l.name + (l.held ? ' (not checked)' : l.measure ? ' (not measured yet)' : '')), h('td', { class: 'n' }, paperQty(l)), h('td', {}, l.unit), h('td', { class: 'n' }, money(l.price + l.labor)), h('td', { class: 'n' }, waits(l) ? '' : money(l.total))))); });
     tbl.append(tb);
     const T = t.totals;
-    const tot = h('table', { style: 'width:50%;margin:10px 0 0 auto' }, h('tbody', {}, ...[...(t.book ? [['Line items', T.material + T.labor]] : [['Material', T.material], ['Labor', T.labor]]), [`Tax ${s.taxRate}%`, T.tax], ['Subtotal', T.subtotal], [`Overhead ${s.overheadPct}%`, T.overhead], [`Profit ${s.profitPct}%`, T.profit], ['Total', T.grand]].map(([k, v]) => h('tr', {}, h('td', {}, k === 'Total' ? h('b', {}, k) : k), h('td', { class: 'n' }, k === 'Total' ? h('b', {}, money(v)) : money(v))))));
+    const tot = h('table', { style: 'width:50%;margin:10px 0 0 auto' }, h('tbody', {}, ...(t.lines.some(l => l.held) ? [['Total without the lines not checked', provenTotal(t, s)]] : [...(t.book ? [['Line items', T.material + T.labor]] : [['Material', T.material], ['Labor', T.labor]]), [`Tax ${s.taxRate}%`, T.tax], ['Subtotal', T.subtotal], [`Overhead ${s.overheadPct}%`, T.overhead], [`Profit ${s.profitPct}%`, T.profit], ['Total', T.grand]]).map(([k, v]) => h('tr', {}, h('td', {}, k === 'Total' ? h('b', {}, k) : k), h('td', { class: 'n' }, k === 'Total' ? h('b', {}, money(v)) : money(v))))));
     out.append(h('div', {}, phead(), h('h2', {}, 'Estimate'), h('div', { style: 'color:#555;margin-bottom:4px' }, 'Prices from: ' + t.pricedFrom), tbl, tot, P.notes ? h('p', {}, h('b', {}, 'Notes: '), P.notes) : null, pfoot()));
   },
 };
@@ -1417,7 +1435,7 @@ function swatch(p) {
 /* patch WALLSTOP: a line that waits for measuring is ours to finish — a customer never sees it, nor a word about it */
 export const forCustomer = groups => groups.map(g => Object.assign({}, g, { lines: g.lines.filter(l => !waits(l)) })).filter(g => g.lines.length);
 function roomTable(L, t) {
-  if ((t.wallsNotSure || []).some(x => x.id === L.id) || (app.customer && t.held.some(x => x.id === L.id))) return null;
+  if (noSizesOut(L)) return null;
   const lv = t.summary.levels.find(x => x.id === L.id); if (!lv || !lv.rooms.length) return null;
   return h('table', { style: 'margin-top:8px' }, h('thead', {}, h('tr', {}, h('th', {}, 'Room'), h('th', { class: 'n' }, 'Floor SF'), h('th', { class: 'n' }, 'Wall SF'), h('th', { class: 'n' }, 'Perimeter'), h('th', { class: 'n' }, 'Ceiling ht'), h('th', {}, 'Floor'))),
     h('tbody', {}, lv.rooms.map(r => { const room = L.rooms.find(x => x.id === r.id); const fp = findProduct(app.catalog, room && room.floorId); return h('tr', {}, h('td', {}, r.name), h('td', { class: 'n' }, Math.round(r.area)), h('td', { class: 'n' }, Math.round(r.wallArea)), h('td', { class: 'n' }, fmtFtIn(r.perim)), h('td', { class: 'n' }, fmtFtIn(r.height)), h('td', {}, fp ? fp.name : '')); }),

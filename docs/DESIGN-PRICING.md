@@ -190,9 +190,9 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 | ★ | Countertops | sq ft | Laminate, butcher block, plain white quartz or basic granite | Veined quartz, most granite, concrete or terrazzo | Marble, quartzite, soapstone, travertine or bold-veined slabs | Template, cutouts and setting. Waterfall ends count as more square feet. | `k.top` |
 | ★ | Backsplash tile | sq ft | White or solid ceramic subway, plain porcelain | Handmade look, glass, terracotta, slate, patterns or mosaics | Marble or stone, or one slab matching the countertop |  | `k.splash` |
 | ★ | Range, stove and oven in one | each | Electric or gas, 30 inches | Two ovens, induction or black stainless, 30 inches | Pro style, 36 inches or wider |  | `k.range` |
-| ★ | Cooktop | each | Smooth electric, 30 inches | Gas or induction, 30 to 36 inches | Pro style, or one with its own downdraft vent | Goes with a wall oven. | `k.cook` |
+| ★ | Cooktop | each | Coil or smooth electric, 30 inches | Gas or induction, 30 to 36 inches | Pro style, or one with its own downdraft vent | Goes with a wall oven. | `k.cook` |
 | ★ | Wall oven | each | One oven | Two ovens, or an oven with a microwave | Steam or speed oven, or a second specialty oven |  | `k.oven` |
-| ★ | Refrigerator | each | French door, side by side or top freezer | Counter-depth French door | Built-in behind cabinet panels, or tall columns |  | `k.fridge` |
+| ★ | Refrigerator | each | French door, side by side or top freezer | Four-door or counter-depth French door | Built-in behind cabinet panels, or tall columns |  | `k.fridge` |
 |  | Open shelves | lin ft | Painted shelves | Solid wood shelves | Thick hardwood shelves with hidden brackets | Per foot of shelf. | `k.shelf` |
 |  | Cabinet handle | each | Round knobs or slim bar pulls | Cup pulls or edge pulls | Solid brass, leather or oversized pulls | One knob or pull, set. The design counts them. | `k.hw` |
 |  | Countertop edge upgrade | lin ft | Rounded or beveled edge | Thick, built-up mitered edge | Ogee or a full thick edge all around | The plain square edge is already in Countertops. | `k.edge` |
@@ -203,7 +203,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Microwave | each | Over the range | Built-in with trim | Drawer under the counter |  | `k.micro` |
 |  | Warming drawer, compactor or coffee maker | each | Trash compactor | Warming drawer | Built-in coffee maker |  | `k.extra` |
 |  | Washer and dryer | set | Side by side, white | Front loading on drawers, or stacked | Large, steel or black finish |  | `k.wash` |
-|  | Under-counter cooler | each | 15-inch wine or drink fridge | 24-inch wine or drink fridge | Tall wine column, or panel-front drawers |  | `k.wine` |
+|  | Under-counter cooler | each | 15-inch wine or drink fridge | 24-inch wine or drink fridge | Cooler behind a cabinet panel, drawers, or a tall wine column |  | `k.wine` |
 
 ### Floors, walls and ceilings (12 rows)
 
@@ -234,12 +234,12 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
 | ★ | Vanity top | sq ft | White quartz, basic granite or a molded top | Veined quartz, most granite, concrete or terrazzo | Marble, quartzite, soapstone or travertine |  | `b.top` |
-| ★ | Bathtub | each | Built-in tub, 60 inches, white | Freestanding oval or rectangle | Clawfoot, stone, black or copper tub, or a jetted tub | Drain and setting. Tile is in Wall and shower tile. | `b.tub` |
+| ★ | Bathtub | each | Built-in tub, 60 inches, white | Freestanding oval or rectangle | Slipper, clawfoot, stone, black or copper tub, or a jetted tub | Drain and setting. Tile is in Wall and shower tile. | `b.tub` |
 | ★ | Shower base and waterproofing | each | Ready-made white base | Tiled floor with a waterproof pan | Curbless tiled floor with a long drain | About 3 by 5 feet. | `b.base` |
 | ★ | Wall and shower tile | sq ft | Ceramic subway or plain porcelain | Handmade look, glass, terracotta, slate or patterns | Marble, travertine or large slabs | Backer, waterproofing and grout. | `b.wtile` |
 | ★ | Shower glass | set | Slim framed door, or a curtain rod | Semi-frameless, black grid or frosted glass | Frameless, reeded or extra-clear glass |  | `b.glass` |
-|  | Shower head and valve | set | Wall head | Slide bar with hand shower | Ceiling rain head plus hand shower | With the valve in the wall. | `b.trim` |
-|  | Tub faucet | each | Wall or deck spout | Deck-mounted with hand shower | Floor-standing or vintage style | Freestanding tubs only. | `b.fill` |
+|  | Shower head and valve | set | Wall head | Slide bar with hand shower | Ceiling rain head | With the valve in the wall. | `b.trim` |
+|  | Tub faucet | each | Wall or deck spout | Deck-mounted with two handles | Floor-standing or vintage style | Freestanding tubs only. | `b.fill` |
 |  | Shower niche or bench | each | One tiled niche | Wide niche with a stone shelf | Built-in tiled bench |  | `b.niche` |
 |  | Bath sink | each | Oval undermount or drop-in | Vessel bowl, pedestal or wall-mounted | Long trough or stone bowl |  | `b.sink` |
 |  | Bath faucet | each | Single lever | Widespread or tall modern | Wall-mounted |  | `b.faucet` |
@@ -252,7 +252,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
-| ★ | Hanging lights and pendants | each | Metal dome, glass globe or a flush ceiling light | Woven shade or drum | Lantern, long linear bar or chandelier |  | `l.pend` |
+| ★ | Hanging lights and pendants | each | Metal dome, glass globe or a flush ceiling light | Metal cone, woven shade or drum | Lantern, long linear bar or chandelier |  | `l.pend` |
 | ★ | Yard lighting set | set | About 6 path lights | About 10: path lights plus uplights on trees and the house | About 16 or more: path, up, step and post lights with a controller | One yard, with power supply and wire. Use this or count the lights one by one, not both. | `l.land` |
 | ★ | Pavilion light set | set | Recessed or beam spots, about 4 | Lanterns or a long hanging bar, with spots | Chandelier, beam uplights and dimmers | One covered porch or pavilion. | `l.pav` |
 | ★ | Fire bowl | each | Steel or concrete, gas, hand lit | Concrete or copper, with a hidden gas line | Fire and water bowl, lit by a switch | The gas line to the yard is priced by hand. | `l.fire` |
@@ -268,12 +268,12 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Torch or gas lantern | each | Flame-look electric torch | Gas torch on a post | Copper gas lantern with a hidden gas line |  | `l.torch` |
 |  | Color-changing roofline lights | lin ft | White only, along the front | Color-changing, run by phone | Color-changing in a hidden metal channel, all around |  | `l.roof` |
 |  | Pool or fountain light | each | White | Color-changing | Color-changing with scenes that match the yard |  | `l.pool` |
-|  | Bar and counter glow | lin ft | Strip under the counter edge | Strip in a channel, dimmable | Color-changing under the counter, shelves and toe-kick |  | `l.glow` |
+|  | Bar and counter glow | lin ft | Strip under the counter edge | Strip in a channel, dimmable | Color-changing under the counter and at the toe-kick |  | `l.glow` |
 |  | Light controller | each | Timer with a light sensor | Phone control, a few zones | Scenes for the whole yard, music and fire |  | `l.ctrl` |
 |  | Yard power supply and wire run | each | Small, plugs into an outlet nearby | Medium, wire buried up to about 100 feet | Large or two supplies, with a new outlet or circuit | Already in the yard lighting set. | `l.power` |
 |  | Bath vanity lights | each | Bar light over the mirror | Glass or tube sconces | Small pendants beside the mirror |  | `l.van` |
 |  | Recessed lights | each | Basic, 6 inches | Slim, 4 inches, dimmable | Smart or color-changing | Inside or on a porch. | `l.can` |
-|  | Under-cabinet lights | lin ft | Plug-in strips | Wired strips with a dimmer | Built-in channel, toe-kick and in-cabinet lights |  | `l.under` |
+|  | Under-cabinet lights | lin ft | Plug-in strips | Wired strips with a dimmer | Built-in channel with toe-kick lights |  | `l.under` |
 |  | Ceiling fan | each | White or black, about 52 inches | Wood blades with a light, about 60 inches | Large outdoor fan, 72 inches or more |  | `l.fan` |
 
 ### Outdoor (27 rows)
@@ -286,13 +286,13 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 | ★ | Deck | sq ft | Treated wood | Cedar or composite | Premium composite or ipe hardwood | Framing and footings. Rails and steps are their own rows. | `o.deck` |
 | ★ | Outdoor kitchen base | lin ft | Stucco or painted brick | Stacked stone or red brick | Natural stone, with steel or teak doors | No top and no appliances. | `o.kit` |
 | ★ | Grill or main cooker | each | 30-inch gas, charcoal or a griddle | 36-inch gas, kamado or smoker | 42-inch gas, pizza oven or hibachi |  | `o.grill` |
-| ★ | Outdoor fireplace | each | Small fireplace, about 5 feet tall | Classic hearth with wood boxes, or a long modern gas flame | Full-height stone with a chimney |  | `o.fire` |
+| ★ | Outdoor fireplace | each | Small fireplace, about 5 feet tall | Tapered stone chimney with a hearth, or a long modern gas flame | Full-height stone with a chimney |  | `o.fire` |
 | ★ | Fire pit | each | Round block or stone, wood burning, about 4 feet | Square stone with gas | Gas fire table |  | `o.pit` |
 | ★ | Pool | sq ft | White plaster, plain rectangle | Colored or pebble finish, sun shelf and steps | Pebble finish, raised walls or a natural shape | Per square foot of water, with equipment. | `o.pool` |
 |  | Spa or water feature | each | Pair of water bowls | Falling-water wall or a tiered fountain | Raised spa or rock waterfall |  | `o.spa` |
 |  | Pool edge | lin ft | Concrete | Travertine or brick | Bluestone or limestone |  | `o.cop` |
 |  | Porch ceiling boards | sq ft | White or painted boards | Pine or fir, stained | Cedar, oak or walnut |  | `o.ceil` |
-|  | Screens and glass sides | sq ft | Screens | Screens over a low wall, with a door | Glass panels |  | `o.screen` |
+|  | Screens and glass sides | sq ft | Screens | Screens over a low wall | Glass panels |  | `o.screen` |
 |  | Outdoor countertop | sq ft | Concrete | Granite or porcelain slab | Soapstone, limestone or leathered granite |  | `o.ktop` |
 |  | Side burner, sink, drawers | each | Steel doors, drawers or trash pull-out | Side burner or sink | Power burner, warming drawer or ice maker |  | `o.kx` |
 |  | Outdoor fridge | each | Steel-door fridge, 24 inches | Glass-door or drawer fridge | Beer tap or wine cooler |  | `o.cold` |
