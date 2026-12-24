@@ -19,6 +19,7 @@ const ITEMS = [item('LI-cs1', 'Given Gail', 'ins', 'Given to the insurance PM'),
 H.onFn('texts', () => ({ ok: true })); H.onFn('bid-inbox', () => ({ ok: true, items: ITEMS, takers: [] }));
 const OPEN = [];
 async function boot(k, mobile){
+  while (OPEN.length) { try { await OPEN.pop().close(); } catch (e) {} }   /* one browser window at a time: four open at once ran out of memory */
   const c = await H.computer(k, { build: BUILD, mobile: !!mobile, init: [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(x => localStorage.setItem(x, '1')); } catch (e) {} }] }); OPEN.push(c); await H.signIn(c, E[k], 9000);
   await H.waitFor(c, () => !!(window._setView && window._crm && window._gcLeadScope && window._gcMyScope && window._gcRP && window._gcRP.role() && window._gcLeadsHub && (window._crm.leads || []).length >= 1), null, 60000); await H.sleep(3500); return c;
 }
