@@ -6,12 +6,12 @@
       link is only a row in gc_portal; the customer gets it when someone sends it. Each link is made with created_by
       BACKFILL_TAG, so ⚡ Automations → "Undo" turns exactly those links off again (and nothing else). Logged.
    2. "Jan 1 automatically make a portal for everything; everything will be active by January 1, including auto texts, e-mails
-      etc." — the go-live, at 00:00 America/Chicago on the plan's date (default 2027-01-01; an admin changes the date or cancels
+      etc." — the go-live, at 9:00 AM America/Chicago on the plan's date (default 2027-01-04; an admin changes the date or cancels
       it in Admin → ⚡ Automations, automations.js op golive):
         · a portal link for every OPEN job that has none (not closed / complete / lost / cancelled / archived / deleted /
           history-only), created_by GOLIVE_TAG — nothing is sent by this;
         · ⏸ data-entry mode OFF (gc_kv gc_automation_pause, logged in gc_automation_pause_log as "go-live") — this replaces the
-          earlier "data-entry mode ends Jan 3, 2027" plan: the owner now says Jan 1;
+          earlier "data-entry mode ends Jan 3, 2027" plan: the owner now says January 4, 9 AM (12/24);
         · the automations in SWITCH below ON (patch GOLIVESCOPE: staff / internal, subs, portal, the customer welcome only) (gc_kv gc_automations, each logged "go-live");
         · the day before (from 00:00 the previous day) ONE in-CRM announcement to every active staff member (gc_adm_msgs, the
           "📣 Message from" box; channel crm only — no e-mail, no text).
@@ -20,7 +20,7 @@
 'use strict';
 const KEY = 'gc_golive';
 const TZ = 'America/Chicago';
-const DEFAULT_DATE = '2027-01-01';
+const DEFAULT_DATE = '2027-01-04', START_HOUR = '09:00';   /* owner 12/24 (patch STARTDATE): Monday January 4, 9:00 AM Central, the same moment data-entry mode ends (pause.js ENDS_AT); was January 1, 00:00. A date saved before that is earlier counts as this one */
 const BACKFILL_TAG = 'auto: portal for active jobs (PORTALPOL)';
 const GOLIVE_TAG = 'auto: go-live portals (PORTALPOL)';
 const BATCH = 100;
@@ -94,13 +94,13 @@ function groupOf(k){ return SWITCH_CUST.indexOf(k) >= 0 ? 'customer' : SWITCH_SU
 const GROUP_SAY = { customer: '🏠 Customer', sub: '👷 Subs', staff: '🏢 Staff / internal' };
 
 /* ── patch GOLIVE2: THE go-live cutoff (owner 12/4: "i dont want anything from past going out ever … only from then on") ──
-   GOLIVE_AT = 2027-01-01 00:00 America/Chicago. An admin may move it (Admin → ⚡ Automations → Go-live, op 'cutoff', logged in
+   GOLIVE_AT = 2027-01-04 09:00 America/Chicago: from then on it is live. What is dated before that DAY (00:00) is old. An admin may move it (Admin → ⚡ Automations → Go-live, op 'cutoff', logged in
    gc_kv gc_golive .cutoff + .log). Once the clock reaches the cutoff, nothing whose triggering record (an invoice, an estimate, a
    completed job, a request, a paper, a payment, an approval card or a held send) is dated before it ever goes to a customer by
    e-mail or text. Before the cutoff ⏸ data-entry mode is the gate (pause.js), so these checks only bite from the cutoff on.
    One helper for everything: isOld(recordDate[, nowMs]); the last guard (withSource + pause.js guardedFetch) refuses a send whose
    source predates it and logs "skipped: before go-live". */
-const GOLIVE_AT = '2027-01-01T00:00';   /* America/Chicago */
+const GOLIVE_AT = DEFAULT_DATE + 'T' + START_HOUR;   /* America/Chicago */
 const CUTOFF_CACHE_MS = 5 * 60 * 1000;
 let cutCache = { at: 0, ms: 0, date: '', janMs: 0, janDate: '' };
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -131,11 +131,14 @@ function nice(ymd){ try { return new Date(ymd + 'T12:00:00Z').toLocaleDateString
 
 /* ── patch GOLIVE2: the cutoff ── */
 function defaultCutoffDate(){ return GOLIVE_AT.slice(0, 10); }
-function cutoffDateOf(st){ const c = obj(obj(st).cutoff); return /^\d{4}-\d{2}-\d{2}$/.test(s(c.date)) && midnightUtc(s(c.date)) ? s(c.date) : defaultCutoffDate(); }
+function cutoffDateOf(st){ const c = obj(obj(st).cutoff); return /^\d{4}-\d{2}-\d{2}$/.test(s(c.date)) && midnightUtc(s(c.date)) && s(c.date) > defaultCutoffDate() ? s(c.date) : defaultCutoffDate(); }   /* an earlier saved day starts nothing sooner */
 /* the cutoff in ms, right now (cached value, else the default) — for code that cannot wait */
 function cutoffMs(){ return cutCache.ms || Date.parse(midnightUtc(cutCache.date || defaultCutoffDate())); }
+/* the moment it starts: 9 AM on that day (the records' cutoff above stays the start of the day: a paper dated January 4 is not old) */
+function startUtc(ymd){ const m = Date.parse(midnightUtc(ymd)); return isFinite(m) ? new Date(m + 9 * 3600e3 + (tzOffsetMin(m) - tzOffsetMin(m + 9 * 3600e3)) * 60000).toISOString() : ''; }
+function startMs(){ return Date.parse(startUtc(cutCache.date || defaultCutoffDate())); }
 function cutoffDay(){ return cutCache.date || defaultCutoffDate(); }
-/* read the admin's cutoff (gc_kv gc_golive .cutoff), cached 5 min; unreadable → the default (Jan 1) */
+/* read the admin's cutoff (gc_kv gc_golive .cutoff), cached 5 min; unreadable → the default (January 4) */
 async function loadCutoff(force){
   if (!force && cutCache.ms && Date.now() - cutCache.at < CUTOFF_CACHE_MS) return cutCache.ms;
   let date = defaultCutoffDate(), jan = JANUARY_END;
@@ -157,7 +160,7 @@ function whenMs(v){
 function earliest(){ let best = NaN; for (let i = 0; i < arguments.length; i++) { const m = whenMs(arguments[i]); if (isFinite(m) && !(m >= best)) best = m; } return best; }
 function nowMs(){ return _D.now(); }
 /* has the cutoff come? */
-function live(now){ return (now == null ? nowMs() : now) >= cutoffMs(); }
+function live(now){ return (now == null ? nowMs() : now) >= startMs(); }
 /* THE rule: from the cutoff on, a record dated before it is "old" — never e-mailed / texted. Unknown date → not old. */
 function isOld(v, now){ const m = whenMs(v); return live(now) && isFinite(m) && m < cutoffMs(); }
 
@@ -174,7 +177,7 @@ async function refuseSend(){
 }
 
 /* ── patch GOLIVE2 JANUARY (owner 12/4: "first month january i want everything automatic to go to approvals and then february
-   lets roll"). From the cutoff (Jan 1 2027 00:00 Central) to the January end (Feb 1 2027 00:00 Central — stored with the cutoff,
+   lets roll"). From the go-live (Jan 4 2027 9:00 AM Central) to the January end (Feb 1 2027 00:00 Central — stored with the cutoff,
    gc_kv gc_golive .cutoff.januaryEnd, admin-viewable / admin-changeable, logged) every AUTOMATIC customer text or e-mail becomes a
    ✅ Approvals card instead of going out; a person approves (then it is sent exactly as it would have been) or dismisses it.
    How: the automatic senders run inside auto(kind, fn, info) (welcome / appointment notices, estimate follow-up texts, signed-doc
@@ -190,7 +193,7 @@ function januaryEndOf(st){ const c = obj(obj(st).cutoff), d = s(c.januaryEnd); r
 function januaryEndMs(){ return cutCache.janMs || Date.parse(midnightUtc(cutCache.janDate || JANUARY_END)); }
 function januaryEndDay(){ return cutCache.janDate || JANUARY_END; }
 /* is it "January" (cutoff ≤ now < January end)? */
-function inJanuary(now){ const t = now == null ? nowMs() : now; return t >= cutoffMs() && t < januaryEndMs(); }
+function inJanuary(now){ const t = now == null ? nowMs() : now; return t >= startMs() && t < januaryEndMs(); }
 /* a local Central date + time ("2027-01-05", "9:30 AM" / "14:00") → ms; no / bad time → 00:00 that day */
 function centralAt(ymd, hm){
   const d = s(ymd).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return NaN;
@@ -226,7 +229,7 @@ const JAN_SAY = { welcome: '👋 Welcome', appt: '📅 Appointment notice', remi
                       data-entry mode for exactly that message (meta.apptWelcome → portal.js janReplay).
    The missed-call text-back and the lead qualify text stay automatic (owner 12/13, no change). */
 function alwaysCardOf(kind){ const k = s(kind); if (k === 'lead_good_text') return 'lead_good_text'; if (/^welcome_/.test(k)) return 'customer_welcome'; if (k === 'estimate_followup') return 'estimate_followup'; return ''; }   /* patch ESTREVIEW (owner decision 7): estimate follow-up texts — ALWAYS a card, never the 24 h rule */
-/* patch WELCOMEAPPR (owner 12/15): until the go-live (Jan 1) the "Welcome to GrayCo" message and the new-job portal invite are ✅ Approvals cards
+/* patch WELCOMEAPPR (owner 12/15): until the go-live (January 4) the "Welcome to GrayCo" message and the new-job portal invite are ✅ Approvals cards
    for an admin; approving one sends it even while data-entry mode is on (pause.js welcomeApprPass). WELCOME_APPR_OFF=1 turns it off. */
 function welcomeApprOn(now){ if (/^(1|true|yes|on)$/i.test(s(process.env.WELCOME_APPR_OFF).trim())) return false; return !live(now); }
 function janLabel(kind){ const k = s(kind).replace(/^welcome_/, ''); return JAN_SAY[k] || JAN_SAY[s(kind)] || ('Automatic message (' + s(kind) + ')'); }
@@ -250,13 +253,13 @@ async function januaryCard(lk, body, ctx){
     const id = 'appr_jan_' + require('crypto').createHash('sha1').update([ctx.kind, s(ctx.key), m.channel, m.to, m.subject, m.text, m.html].join('|')).digest('hex').slice(0, 20);
     const label = janLabel(ctx.kind) + (m.channel === 'sms' ? ' (text)' : ' (e-mail)');
     const ac0 = alwaysCardOf(ctx.kind), jan = inJanuary();
-    const wa = s(ctx.kind) === 'welcome_welcome' && welcomeApprOn();   /* patch WELCOMEAPPR: before Jan 1 the "Welcome to GrayCo" card is an admin's / the office's (its approval passes data-entry mode) */
+    const wa = s(ctx.kind) === 'welcome_welcome' && welcomeApprOn();   /* patch WELCOMEAPPR: before January 4 the "Welcome to GrayCo" card is an admin's / the office's (its approval passes data-entry mode) */
     let awPass = ''; if (ac0 === 'customer_welcome') { try { const cq = require('./custquiet.js').ctx(); awPass = s(cq && cq.meta && cq.meta.apptWelcome); } catch (e) { awPass = ''; } }
     const item = { id: ac0 ? 'appr_card_' + id.slice(9) : id, kind: ac0 || ('jan_' + s(ctx.kind).replace(/[^a-z0-9_]/gi, '').slice(0, 40)), title: (ac0 ? (jan ? '🗓 January — ' : '') : '🗓 January — ') + label + (ctx.jobName ? ' — ' + ctx.jobName : '') + (isFinite(exp) ? ' · ⏰ approve before ' + whenSay(exp) : ''),
       jobId: s(ctx.pid), jobName: s(ctx.jobName), pm: '', pmEmail: '', channel: m.channel, to: m.to, subject: m.subject || (m.channel === 'sms' ? label : ''), html: m.html || ('<p>' + escH(m.text) + '</p>'), text: m.text,
       attachments: [], steps: ['admin'], step: 'admin', approvals: [], officeOk: true, status: 'waiting', createdAt: now, updatedAt: now, priority: isFinite(exp) ? 'high' : 'normal', urgency: isFinite(exp) ? 'high' : 'normal', adminSince: now,
       meta: { january: ac0 ? jan : true, autoCard: ac0 || undefined, preselect: ac0 === 'customer_welcome' ? true : undefined, welcomeAppr: wa || undefined, risk: ac0 ? 'low' : undefined, apptWelcome: awPass || undefined, auto: s(ctx.kind), replay: m.replay, sourceAt: ctx.sourceAt || undefined, expiresAt: isFinite(exp) ? new Date(exp).toISOString() : undefined, expireWhy: ctx.expireWhy || undefined,
-        note: (wa ? 'Owner 12/15: until Jan 1 the "Welcome to GrayCo" message waits for an admin or the office — Approve & send sends it even while data-entry mode is on (outside 9 AM–5 PM it waits for 9 AM). Don\'t send keeps it archived here. ' : '') + (ac0 && !jan ? (ac0 === 'estimate_followup' ? 'Owner 12/13: every estimate follow-up text (day 3 / day 7) waits for a person — it never goes by itself, not even after Feb 1.' : ac0 === 'lead_good_text' ? 'Owner 12/13: the lead "a project manager will reach out" text waits for the office / an admin. Not answered in 24 h (from Feb 1, 2027) → it goes by itself.' : 'Owner 12/13: every new-customer welcome / appointment notice waits for one tap (pre-selected in "Approve all low-risk"). Untick it to skip this customer.') + ' Approve & send to send it exactly as written, or dismiss it.' : 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send it exactly as written, or dismiss it.') + (isFinite(exp) ? ' Not approved before ' + whenSay(exp) + ' → it expires and is never sent late.' : '') + (m.note || '') } };
+        note: (wa ? 'Until January 4 the "Welcome to GrayCo" message waits for an admin or the office — Approve & send sends it even while data-entry mode is on (outside 9 AM–5 PM it waits for 9 AM). Don\'t send keeps it archived here. ' : '') + (ac0 && !jan ? (ac0 === 'estimate_followup' ? 'Owner 12/13: every estimate follow-up text (day 3 / day 7) waits for a person — it never goes by itself, not even after Feb 1.' : ac0 === 'lead_good_text' ? 'Owner 12/13: the lead "a project manager will reach out" text waits for the office / an admin. Not answered in 24 h (from Feb 1, 2027) → it goes by itself.' : 'Owner 12/13: every new-customer welcome / appointment notice waits for one tap (pre-selected in "Approve all low-risk"). Untick it to skip this customer.') + ' Approve & send to send it exactly as written, or dismiss it.' : 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send it exactly as written, or dismiss it.') + (isFinite(exp) ? ' Not approved before ' + whenSay(exp) + ' → it expires and is never sent late.' : '') + (m.note || '') } };
     const iid = item.id, has = function(l){ return l.some(function(x){ return s(x && x.id) === iid; }); };
     const r = await core().kvListUpdate(core().AQ_KEY, function(l){ return has(l) ? null : { list: l.concat([item]), check: has }; });
     if (!r || r.ok === false) throw new Error('the approvals list could not be written');
@@ -290,7 +293,7 @@ function isActive(p){
   if (p.deleted === true || historyJob(p) || /complete|closed|cancel|lost|dead|bidding|estimate|lead|hold|archiv|warranty/.test(st)) return false;
   return /active|progress|started|underway|production|approved|scheduled/.test(st) || (num(p.pct) > 0 && num(p.pct) < 100);
 }
-/* OPEN (the Jan 1 go-live, "a portal for everything") — every job that is not finished, lost or archived */
+/* OPEN (the go-live, "a portal for everything") — every job that is not finished, lost or archived */
 function isOpen(p){
   const st = low(p.status);
   if (p.deleted === true || historyJob(p)) return false;
@@ -306,13 +309,13 @@ function jobsWanted(data, test, have){
 
 /* ── the plan ── */
 function planOf(st){
-  const pl = obj(st.plan), date = /^\d{4}-\d{2}-\d{2}$/.test(s(pl.date)) ? s(pl.date) : DEFAULT_DATE;
-  return { date: date, at: midnightUtc(date), tz: TZ, cancelled: pl.cancelled === true, by: s(pl.by), setAt: s(pl.setAt), isDefault: !s(pl.date) };
+  const pl = obj(st.plan), date = /^\d{4}-\d{2}-\d{2}$/.test(s(pl.date)) && s(pl.date) > DEFAULT_DATE ? s(pl.date) : DEFAULT_DATE;
+  return { date: date, at: startUtc(date), tz: TZ, cancelled: pl.cancelled === true, by: s(pl.by), setAt: s(pl.setAt), isDefault: !s(pl.date) };
 }
 function logAdd(st, what, by, at){ st.log = arr(st.log); st.log.unshift({ at: at, what: s(what).slice(0, 300), by: s(by) || 'CRM (scheduled)' }); st.log = st.log.slice(0, 100); }
 function nameOf(k){ const a = AUTO().BY[k]; return a ? a.name : k; }
 function announceText(pl){
-  return 'Go-live tomorrow, ' + nice(pl.date) + ' at 12:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF; and turn ON customer portal publishing (' + nameOf('portal_gate_queue') + ') and, for customers, ONLY the 👋 welcome text with the portal link (a trial). Every other automatic customer e-mail or text stays OFF — customer updates go in the portal, or you send them by hand: ' + SWITCH_OFF.map(nameOf).join(', ')
+  return 'Go-live tomorrow, ' + nice(pl.date) + ' at 9:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF; and turn ON customer portal publishing (' + nameOf('portal_gate_queue') + ') and, for customers, ONLY the 👋 welcome text with the portal link (a trial). Every other automatic customer e-mail or text stays OFF — customer updates go in the portal, or you send them by hand: ' + SWITCH_OFF.map(nameOf).join(', ')
     + '. Nothing dated before the go-live cutoff (' + cutoffDay() + ', 12:00 AM Central) is ever e-mailed or texted to a customer. Until ' + januaryEndDay() + ' every automatic customer text / e-mail waits on ✅ Approvals for a person (STOP / HELP replies, sign-in codes, emergency texts, the missed-call text-back and text auto-answers still go at once). Admins can change the date or cancel it in Admin → ⚡ Automations → Go-live.';
 }
 
@@ -449,12 +452,12 @@ async function view(){
   const cd = cutoffDateOf(st), cut = obj(st.cutoff);
   return { ok: true, plan: pl, keys: SWITCH.map(function(k){ const a = A.BY[k] || {}; return { key: k, group: groupOf(k), name: (GROUP_SAY[groupOf(k)] ? GROUP_SAY[groupOf(k)] + ' — ' : '') + (s(a.name) || k), desc: k === 'customer_welcome' ? 'Trial (owner 12/16): ONLY the welcome text (+ e-mail) with the portal link goes by itself. Its appointment notices, new-time / cancelled texts, the 1-hour reminder and the "new project" text stay held — staff send them by hand.' : s(a.desc), on: !!settings[k] }; }),
     off: SWITCH_OFF.map(function(k){ const a = A.BY[k] || {}; return { key: k, name: s(a.name) || k, desc: s(a.desc), on: !!settings[k] }; }),
-    january: { from: cd, until: januaryEndOf(st), fromAt: midnightUtc(cd), untilAt: midnightUtc(januaryEndOf(st)), isDefault: !s(cut.januaryEnd),
-      say: 'From ' + nice(cd) + ' to ' + nice(januaryEndOf(st)) + ' (12:00 AM Central) every automatic customer text or e-mail waits on ✅ Approvals for a person. Still at once: STOP / HELP replies, sign-in codes / password resets / sign-up confirmations, emergency texts, the missed-call text-back and text auto-answers. An appointment notice not approved before the appointment expires. From then on they go by themselves; a January card never does.' },
+    january: { from: cd, until: januaryEndOf(st), fromAt: startUtc(cd), untilAt: midnightUtc(januaryEndOf(st)), isDefault: !s(cut.januaryEnd),
+      say: 'From ' + nice(cd) + ', 9:00 AM, to ' + nice(januaryEndOf(st)) + ' (12:00 AM Central) every automatic customer text or e-mail waits on ✅ Approvals for a person. Still at once: STOP / HELP replies, sign-in codes / password resets / sign-up confirmations, emergency texts, the missed-call text-back and text auto-answers. An appointment notice not approved before the appointment expires. From then on they go by themselves; a January card never does.' },
     cutoff: { date: cd, at: midnightUtc(cd), tz: TZ, isDefault: !s(cut.date), by: s(cut.by), setAt: s(cut.setAt),
       say: 'Nothing dated before ' + nice(cd) + ', 12:00 AM Central (an invoice, a payment, an estimate or contract sent, a finished job, a request, a paper, an approval card) is ever e-mailed or texted to a customer. It stays in the portal and in the CRM.' },
     steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'Staff and sub automations stay as they are set (nothing new turns on)', 'ON: customer portal publishing, and for customers ONLY the 👋 welcome text with the portal link (a trial). OFF: every other automatic customer e-mail or text (listed below) — updates go in the portal, or staff send them by hand', 'The day before: one 📣 announcement to every staff member in the CRM', 'January (to ' + januaryEndOf(st) + '): every automatic customer text / e-mail waits on ✅ Approvals for a person; then they go by themselves'],
-    replaces: 'Data-entry mode ends with the go-live (the earlier plan said Jan 3, 2027 — the owner now says Jan 1). Owner 12/16: customers get only the welcome text by itself; everything else for customers lives in the portal or is sent by hand.',
+    replaces: 'Data-entry mode ends with the go-live (the earlier plan said Jan 3, 2027 — the owner now says January 4, 9 AM). Owner 12/16: customers get only the welcome text by itself; everything else for customers lives in the portal or is sent by hand.',
     backfill: { state: s(bf.state) || 'waiting', n: +bf.n || 0, at: s(bf.at), undoneAt: s(bf.undoneAt), undoneBy: s(bf.undoneBy), undone: +bf.undone || 0 },
     golive: { state: s(gl.state) || 'planned', n: +gl.n || 0, doneAt: s(gl.doneAt), switched: Array.isArray(gl.switched) ? gl.switched : [] },
     announce: obj(st.announce), log: arr(st.log).slice(0, 30) };
@@ -463,7 +466,7 @@ async function admin(op, body, who){
   const at = new Date(_D.now()).toISOString(), by = s(who && (who.name || who.email)) || 'admin';
   const st = await readState();
   if (op === 'date') {
-    const d = s(body && body.date);
+    const d = s(body && body.date); if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d < DEFAULT_DATE) return { ok: false, code: 400, error: 'Messages to customers start January 4, 2027, 9 AM. Pick that day or a later one.' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !midnightUtc(d)) return { ok: false, code: 400, error: 'Pick a date (YYYY-MM-DD).' };
     if (Date.parse(midnightUtc(d)) <= _D.now()) return { ok: false, code: 400, error: 'Pick a date in the future.' };
     if (obj(st.golive).state === 'done') return { ok: false, code: 409, error: 'The go-live already ran.' };
@@ -497,4 +500,4 @@ async function admin(op, body, who){
   return view();
 }
 module.exports = { SWITCH_CUST, SWITCH_SUB, SWITCH_STAFF, TRIAL_KINDS, trialBlocks, TRIAL_SAY, groupOf, welcomeApprOn, alwaysCardOf, JANUARY_END, januaryEndOf, januaryEndMs, januaryEndDay, inJanuary, centralAt, auto, approvedSend, autoOf, januaryCard, expireCards, janLabel,
-  KEY, TZ, DEFAULT_DATE, SWITCH, SWITCH_OFF, GOLIVE_AT, cutoffMs, cutoffDay, loadCutoff, resetCutoff, whenMs, earliest, isOld, live, withSource, sourceOf, refuseSend, cutoffDateOf, BACKFILL_TAG, GOLIVE_TAG, BATCH, _D, midnightUtc, localDay, isActive, isOpen, jobsWanted, planOf, announceText, staffRecipients, tick, view, admin };
+  KEY, TZ, DEFAULT_DATE, SWITCH, SWITCH_OFF, GOLIVE_AT, cutoffMs, startMs, cutoffDay, loadCutoff, resetCutoff, whenMs, earliest, isOld, live, withSource, sourceOf, refuseSend, cutoffDateOf, BACKFILL_TAG, GOLIVE_TAG, BATCH, _D, midnightUtc, localDay, isActive, isOpen, jobsWanted, planOf, announceText, staffRecipients, tick, view, admin };
