@@ -90,6 +90,14 @@ function mergeFacts(ai, rules){
   });
   if (ask.length) F.whose = ask;
   FACT_KEYS.forEach(function(k){ const v = out[k]; if ((v == null || v === '') && F[k] != null && F[k] !== '') out[k] = F[k]; });
+  /* the customer's phone only from an unmistakable form line, and only when the reader says the same; else the lead asks which number it is */
+  { const ai1 = ai && ai.ok !== false ? key(ai.insured_phone) : '', sure = (R.insured_sure || []).filter(function(v){ return key(v) === ai1; })[0], was = out.insured_phone;
+    if (sure && key(was) === ai1) out.phone_ask = []; else {
+      const adj = [out.adjuster_phone, out.desk_adjuster_phone].map(key).filter(Boolean), c = [];
+      const add = function(v, hint){ if (s(v) && adj.indexOf(key(v)) < 0) c.push({ v: s(v), hint: s(hint) }); };
+      (R.insured_sure || []).forEach(function(v){ add(v, 'the form says customer'); }); add(was, 'maybe the customer'); add(R.insured_phone, 'near the customer’s name'); if (ai1) add(ai.insured_phone, 'maybe the customer');
+      (R.others || []).concat(out.whose || []).forEach(function(x){ if (x.k === 'phone') add(x.v, x.who ? (/^the customer/.test(x.who) ? 'near the customer’s name' : 'with ' + x.who) : x.hint); });
+      out.insured_phone = ''; out.phone_ask = c; } }
   if (!out.inspection_at && out.site_visit) out.inspection_at = out.site_visit;
   if (!out.site_visit && out.inspection_at) out.site_visit = out.inspection_at;
   out.rules = Object.keys(rules || {}).length;

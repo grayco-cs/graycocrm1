@@ -1,6 +1,7 @@
 // test_CLAIMPHONE_forms_fn.mjs [root] — whose phone and e-mail is it? The usual ways a claim e-mail is written (one line, columns, a table, forwarded,
 // several phones, a signature …) through the REAL rules, the real lead (claim-lead.js) and the claim's own "Review & apply" facts. The insured's number
-// must never be written down as the adjuster's or the other way round; an unclear one is a question on the lead. Made-up people, no network.
+// must never be written down as the adjuster's or the other way round. The customer's phone is filled in only from a form line that says so ("Insured
+// phone:") and only when the reader says the same; else the lead asks "Which number is the customer's?" with the numbers. Made-up people, no network.
 import path from 'path'; import { createRequire } from 'module';
 const ROOT = path.resolve(process.argv[2] || '.'), req = createRequire(path.join(ROOT, 'x.js')), FN = ROOT + '/netlify/functions/_lib/';
 globalThis.fetch = async u => { throw new Error('no network in this test: ' + u); };
@@ -11,7 +12,7 @@ async function lead(subject, text, ai){
   const rules = X.ruleClaimFacts(subject, text), facts = Object.assign(X.mergeFacts(ai || {}, rules), { ok: true, ai: !!ai }); let f = null, o = null;
   const mail = { id: 'm1', from: { name: 'Intake Desk', email: 'intake@example.net' }, subject, text, date: '2026-12-24T15:00:00Z', headers: {}, files: [] };
   const r = await CL.newClaimLead({ kv: async () => null, L: { kvGet: async () => null, KV: 'a', KV_SET: 'b', kvCas: async () => {} }, WI: { fileLead: async (a, b) => { f = a; o = b; return { action: 'added', id: 'L1', rec: {} }; }, alertLead: async () => null } }, { mail, facts, match: {}, files: [], claims: [], projects: [], inboxId: 'IN-1' });
-  return { r, facts, phone: d(f && f.phone), email: f ? f.email : '', name: f ? f.name : '', notes: o ? o.notes : [], adj: (o ? o.notes : []).filter(x => /^Adjuster:/.test(x)).join(' ') };
+  return { r, facts, phone: d(f && f.phone), email: f ? f.email : '', name: f ? f.name : '', ask: ((o && o.leadExtra.phoneAsk) || []).map(x => d(x.v)), notes: o ? o.notes : [], adj: (o ? o.notes : []).filter(x => /^Adjuster:/.test(x)).join(' ') };
 }
 /* want: c / cm = the customer's phone and e-mail, a / am = the adjuster's, dk = the desk adjuster's phone, ask = asked on the lead */
 const FORMS = [
@@ -49,19 +50,23 @@ const FORMS = [
 ];
 for (const [name, body, w] of FORMS) {
   const L = await lead('New assignment', 'New claim assignment.\n' + body), all = L.notes.join('\n'), bad = [];
-  if (L.phone !== d(w.c)) bad.push('customer phone ' + L.phone); if ((L.email || '') !== (w.cm || '')) bad.push('customer e-mail ' + L.email);
+  if (L.phone) bad.push('a phone without the reader ' + L.phone); if (w.c && L.ask[0] !== d(w.c)) bad.push('her number is not the first button ' + L.ask); if (w.a && w.a !== w.c && L.ask.includes(d(w.a))) bad.push('the adjuster offered'); if ((L.email || '') !== (w.cm || '')) bad.push('customer e-mail ' + L.email);
   if (d(L.facts.adjuster_phone) !== d(w.a)) bad.push('adjuster phone ' + L.facts.adjuster_phone); if ((L.facts.adjuster_email || '') !== (w.am || '')) bad.push('adjuster e-mail ' + L.facts.adjuster_email); if (d(L.facts.desk_adjuster_phone) !== d(w.dk)) bad.push('desk ' + L.facts.desk_adjuster_phone);
   if (w.c && w.a !== w.c && L.adj.includes(w.c)) bad.push('the insured\'s phone in the adjuster note'); if (w.name && L.name !== 'Cora Claimwell') bad.push('name ' + L.name);
-  const asked = L.notes.filter(x => /whose\?/.test(x)); if (w.askor && all.includes(w.ask)) {} else if (w.ask ? !(asked.length === 1 && asked[0].startsWith('Phone in the mail, whose? ' + w.ask)) : asked.length) bad.push('asked: ' + asked.join(' / ')); if (w.other && !all.includes(w.other)) bad.push('the other phone is not said');
-  ok(name, L.r.made || !(w.c || w.ask) ? !bad.length : /insured name, phone/.test(L.r.why) ? !bad.filter(b => !/^asked|not said/.test(b)).length : false, [bad, L.r.why, L.notes]);
+  if (w.ask && !L.ask.includes(d(w.ask)) && !(w.askor && all.includes(w.ask))) bad.push('not asked: ' + w.ask); if (L.ask.length && !all.includes('Which number is the customer’s?')) bad.push('no question in the note'); if (w.other && !all.includes(w.other)) bad.push('the other phone is not said');
+  ok(name, L.r.made || !(w.c || w.ask) ? !bad.length : /insured name, phone/.test(L.r.why) ? !bad.filter(b => !/asked|not said|first button/.test(b)).length : false, [bad, L.r.why, L.notes]);
 }
 console.log('with the reader\'s answer');
 { const t = 'New claim assignment. Insured: Cora Claimwell\nPhone: ' + C + '\nEmail: ' + CM, L = await lead('New assignment', t, { mail_kind: 'new_assignment', insured_name: 'Cora Claimwell', insured_phone: C, insured_email: CM });
-  ok('the rules do not fill the adjuster with her phone', L.phone === d(C) && !L.facts.adjuster_phone && !L.adj, L);
+  ok('the rules do not fill the adjuster with her phone; a number under her name is a button', !L.phone && L.ask.join() === d(C) && !L.facts.adjuster_phone && !L.adj, L);
   const M = await lead('New assignment', t + '\nAdjuster: Al Adjust\nPhone: ' + A, { mail_kind: 'new_assignment', insured_name: 'Cora Claimwell', insured_phone: A, adjuster_phone: C });
-  ok('the reader and the headings do not agree: the number is nobody\'s, a person is asked about both', !M.phone && !M.facts.adjuster_phone && [C, A].every(v => M.notes.some(x => /whose\?/.test(x) && x.includes(v))), [M.phone, M.notes]);
-  const U = await lead('New assignment', 'New claim assignment for 48 Sample Ct.\nCora Claimwell\nPhone: ' + C, { mail_kind: 'new_assignment', insured_name: 'Cora Claimwell', insured_phone: C });
-  ok('the reader knows whose it is: no question', U.phone === d(C) && !U.notes.some(x => /whose/.test(x)), U.notes); }
+  ok('the reader and the headings do not agree: the number is nobody\'s, a person is asked about both', !M.phone && !M.facts.adjuster_phone && [C, A].every(v => M.ask.includes(d(v))), [M.phone, M.notes]);
+  const say = (b, p, x) => lead('New assignment', 'New claim assignment.\n' + b, Object.assign({ mail_kind: 'new_assignment', insured_name: 'Cora Claimwell', insured_phone: p }, x));
+  const SURE = ['Insured: Cora Claimwell\nInsured Phone: ' + C, "Insured's cell: " + C + '\nAdjuster phone: ' + A, 'POLICYHOLDER PHONE #: (901) 555-0251', 'Homeowner mobile phone: ' + C + ' (cell)', '| Insured phone | ' + C + ' |', 'Name: Cora | Insured phone: ' + C + ' | Loss: fire', 'Customer contact number: ' + C], off = [];
+  for (const b of SURE) { const L = await say(b, C); if (L.phone !== d(C) || L.ask.length) off.push([b, L.phone, L.ask]); const N = await say(b, ''); if (N.phone || !N.ask.includes(d(C))) off.push(['reader silent', b, N.phone, N.ask]); const O = await say(b, A); if (O.phone || !O.ask.includes(d(C))) off.push(['reader says another', b, O.phone, O.ask]); }
+  ok('a form line that says so and the reader says the same: filled in; else asked', !off.length, off);
+  const NOT = ['Insured phone: ' + C + ' ext 2204', 'Insured phone: ' + C + ' / ' + A, 'Insured phone: ' + C + '\n(this is my number, not hers)', 'Insured office phone: ' + C, 'Insured direct phone: ' + C, 'Insured phone: ' + C + '\n\nThanks,\nAl Adjust\n' + C, 'Insured phone: ' + C + '\nCarrier phone: ' + C, 'Insured phone: ' + C + ' - Al at Sample Mutual', 'Insured phone: TBD (' + C + ' desk)', 'I have the insured phone: ' + C, 'Insured: Cora Claimwell\nPhone: ' + C], no = [];
+  for (const b of NOT) { const L = await say(b, C); if (L.phone || !L.ask.includes(d(C))) no.push([b, L.phone, L.ask]); } ok(NOT.length + ' lines that only look like it: asked, although the reader is sure', !no.length, no); }
 /* the other way round: the adjuster's (a tenant's, a rep's) phone after the insured's name. It must never become the customer's: his number gets the welcome text */
 console.log('never somebody else\'s number as the customer\'s');
 { const F=[
@@ -123,14 +128,57 @@ console.log('never somebody else\'s number as the customer\'s');
 ['Owner heading','Owner: Cora Claimwell\nAdjuster: Al Adjust\nPhone: '+A+'\nOwner phone: '+C],
 ['adj phone first, insured after w/o label','Adjuster: Al Adjust\nPhone: '+A+'\nCora Claimwell\nPhone: '+C],
 ['Contact below adjuster','Adjuster: Al Adjust\nContact: Cora Claimwell\nPhone: '+C],
+['bracket note on next line','Insured: Cora Claimwell\nPhone: '+A+'\n(this is my number, not hers)'],
+['Phone (adjuster)','Insured: Cora Claimwell\nPhone (adjuster): '+A],
+['Phone # for questions','Insured: Cora Claimwell\nQuestions? '+A],
+['Office phone','Insured: Cora Claimwell\nOffice: '+A],
+['Office phone 2','Insured: Cora Claimwell\nOffice Phone: '+A],
+['Direct','Insured: Cora Claimwell\nDirect: '+A],
+['Claim office','Insured: Cora Claimwell\nClaims Phone: '+A],
+['Fax','Insured: Cora Claimwell\nFax: '+A],
+['Text me','Insured: Cora Claimwell\nText: '+A],
+['policy lines then phone','Insured: Cora Claimwell\nPolicy: HO-3\nCarrier: State Sample\nPhone: '+A],
+['company then phone','Insured: Cora Claimwell\nState Sample Insurance\nPhone: '+A],
+['company Co. ','Insured: Cora Claimwell\nSample Mutual\n'+A],
+['Reported by','Insured: Cora Claimwell\nReported by: Al Adjust\nPhone: '+A],
+['Caller','Insured: Cora Claimwell\nCaller: Al Adjust '+A],
+['24h line','Insured: Cora Claimwell\n24 hour line: '+A],
+['after claim no','Insured: Cora Claimwell\nClaim: 44-1234\n'+A],
+['ext','Insured: Cora Claimwell\nPhone: '+A+' ext 2204'],
+['ext x','Insured: Cora Claimwell\nPhone: '+A+' x2204'],
+['before number: adj on same line','Insured: Cora Claimwell / Al '+A],
+['comma','Insured: Cora Claimwell, adjuster Al, '+A],
+['dash','Insured - Cora Claimwell - Al Adjust - '+A],
+['same first name adjuster','Insured: Cora Claimwell\nCora Adjust\nPhone: '+A],
+['same last name adjuster','Insured: Cora Claimwell\nJim Claimwell, State Sample\nPhone: '+A],
+['lower case mail','insured cora claimwell\nal adjust state sample\n'+A],
+['caps','INSURED: CORA CLAIMWELL\nAL ADJUST\n'+A],
+['insured contact #','Insured contact number is not known, use mine '+A],
+['no phone for insured','Insured phone: unknown, call '+A],
+['none','Insured Phone: N/A\n'+A],
+['tba','Insured Phone: TBD ('+A+' desk)'],
+['two numbers in one cell','Insured Phone: '+C+' / '+A],
+['two numbers second adj','Insured: Cora Claimwell\nPhone: '+C+'\nPhone: '+A],
+['Owner word in address','Owner occupied, call '+A],
+['Homeowners policy','Homeowners policy HO-3\nPhone: '+A],
+['customer care','Customer care '+A],
+['client = carrier','Client: State Sample\nPhone: '+A],
+['forward header','From: Al Adjust\nTo: claims\nInsured: Cora Claimwell\nCell: '+A],
+['p: style','Insured: Cora Claimwell\nAl Adjust | P: '+A+' | F: '+Z],
+['address then adjuster','Insured: Cora Claimwell\n48 Sample Ct, Memphis, TN 38104\nAl\n'+A],
+['OK1','Insured: Cora Claimwell\nPhone: '+C],
+['OK2','Insured Phone: '+C+' (cell)'],
+['OK3','Insured: Cora Claimwell '+C],
+['OK4','Homeowner: Cora Claimwell\n48 Sample Ct\nMemphis, TN 38104\nCell: '+C],
+['OK5','Insured: Cora Claimwell\nHome: '+C+'\nEmail: '+CM+'\n\nAl Adjust\nAdjuster\n'+A],
 ];
   const MORE = [['the next sentence says whose', 'Insured: Cora Claimwell\nPhone: ' + A + '. That is my cell.'], ['company under his name', 'Insured: Cora Claimwell\nSample Mutual\nPhone: ' + A], ['the number of a person by name', 'Insured: Cora Claimwell, call Al on ' + A], ['the husband', 'Insured: Cora Claimwell (husband Joe ' + Z + ')'], ['adjuster in the same line without a colon', 'Insured: Cora Claimwell, adjuster Al Adjust ' + A]];
-  for (const half of ['no reader', 'the reader is right']) { const bad = [], lost = []; for (const [n, b] of F.concat(MORE)) { const L = await lead('New assignment', 'New claim assignment.\n' + b, half === 'no reader' ? undefined : { mail_kind: 'new_assignment', insured_name: 'Cora Claimwell', insured_phone: b.includes(C) ? C : '', adjuster_name: 'Al Adjust', adjuster_phone: b.includes(A) ? A : '' });
-      if ((b.includes(A) && L.phone === d(A)) || L.phone === d(Z) || [L.facts.adjuster_phone, L.facts.desk_adjuster_phone].some(x => d(x) === d(C))) bad.push(n); if (L.notes.length && ![A, C, Z].filter(v => b.includes(v)).every(v => JSON.stringify([L.phone, L.notes]).replace(/[^\d]/g, '').includes(d(v)))) lost.push(n); }
+  for (const half of ['no reader', 'the reader is right', 'the reader is wrong']) { const bad = [], lost = []; for (const [n, b] of F.concat(MORE)) { const L = await lead('New assignment', 'New claim assignment.\n' + b, half === 'no reader' ? undefined : { mail_kind: 'new_assignment', insured_name: 'Cora Claimwell', insured_phone: half === 'the reader is wrong' ? (b.includes(A) ? A : Z) : b.includes(C) ? C : '', adjuster_name: 'Al Adjust', adjuster_phone: half === 'the reader is wrong' ? '' : b.includes(A) ? A : '' });
+      if ((b.includes(A) && L.phone === d(A)) || L.phone === d(Z) || (half === 'no reader' && L.phone) || [L.facts.adjuster_phone, L.facts.desk_adjuster_phone].some(x => d(x) === d(C))) bad.push(n); if (L.notes.length && n !== 'Fax' && ![A, C, Z].filter(v => b.includes(v)).every(v => JSON.stringify([L.phone, L.ask, L.notes]).replace(/[^\d]/g, '').includes(d(v)))) lost.push(n); }
     ok((F.length + MORE.length) + ' mails, ' + half + ': none', !bad.length, bad); ok('and no number is lost, ' + half + ': it is on the lead or in its note', !lost.length, lost); }
   const near = [['Insured: Cora Claimwell, ' + C + ', 48 Sample Ct, Memphis, TN 38104'], ['Insured: Cora Claimwell, 48 Sample Ct, Memphis, TN 38104, ' + C + '. Loss: kitchen fire.'], ['Insured\nCora Claimwell\n48 Sample Ct\nMemphis, TN 38104\n' + C], ['Insured: Cora Claimwell\nCell: ' + C + ' (best after 5 pm)'], ['Policyholder: Cora Claimwell | Phone: ' + C + ' | Loss: fire'], ['The insured, Cora Claimwell, can be reached at ' + C + '.'], ['Insured Phone: ' + C + ' Email: ' + CM], ['Insured: Cora Claimwell - ' + C + ', adjuster: Al Adjust ' + A], ['Insured: Cora Claimwell\nLoss: kitchen fire\nDate of loss: 12/20/2026\nPhone: ' + C]], off = [];
-  for (const [b] of near) { const L = await lead('New assignment', 'New claim assignment.\n' + b); if (L.phone !== d(C)) off.push([b, L.phone, L.notes]); } ok('the customer\'s own number is still found in the usual ways', !off.length, off);
-  const H = await lead('Fire at my house', 'Hi, we had a kitchen fire and need help. This is a new claim. Please call me at ' + C + '.\n\nThanks,\nCora Claimwell\n' + C, { mail_kind: 'new_assignment', insured_name: 'Cora Claimwell', insured_phone: C }); ok('the customer writes himself: his number stays his', H.phone === d(C), H.notes); }
+  for (const [b] of near) { const L = await lead('New assignment', 'New claim assignment.\n' + b); if (L.phone || L.ask[0] !== d(C)) off.push([b, L.phone, L.ask]); } ok('the customer\'s own number is the first button in the usual ways', !off.length, off);
+  const H = await lead('Fire at my house', 'Hi, we had a kitchen fire and need help. This is a new claim. Please call me at ' + C + '.\n\nThanks,\nCora Claimwell\n' + C, { mail_kind: 'new_assignment', insured_name: 'Cora Claimwell', insured_phone: C }); ok('the customer writes himself: his number is a button', !H.phone && H.ask.join() === d(C), H.notes); }
 console.log('an e-mail about a claim we already have (its adjuster box)');
 { const r = X.ruleClaimFacts('Claim WPTH77001 update', 'Hello,\nthe homeowner Cora Claimwell can be reached at ' + C + '. The estimate is approved.\n\nThanks,\nAl Adjust\nField Adjuster\nPhone: ' + A + '\n' + AM);
   ok('only the adjuster\'s own number is offered for his box', d(r.adjuster_phone) === d(A) && r.adjuster_email === AM && d(r.insured_phone) === d(C), r);

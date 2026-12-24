@@ -6,7 +6,11 @@
    or whose column or table row it is in. When that is not clear it is NOBODY's: it comes back in "whose" and the lead asks a person.
    Never the first phone in the e-mail, never a guess: the insured's number gets the welcome text, the adjuster's number gets the claim.
 
-   whose(subject, text) → { insured_name, insured_phone, insured_email, adjuster_*, desk_adjuster_*, whose: [{ k, v, hint }], others: [{ k, v, who }] }
+   The customer's PHONE is stricter still: it is filled in only when it stands on a form line that says so ("Insured phone:", "Insured's
+   cell:"), nowhere else in the mail, and the mail reader says the same (mergeFacts in x12.js). Else the lead asks "Which number is the
+   customer's?" with the numbers as buttons. An empty phone costs one tap, a wrong one texts an adjuster.
+
+   whose(subject, text) → { insured_sure: [phones on such a form line], insured_name, insured_phone, insured_email, adjuster_*, desk_adjuster_*, whose: [{ k, v, hint }], others: [{ k, v, who }] }
    ========================================================================== */
 'use strict';
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -66,6 +70,10 @@ const STREET = /\b\d{1,6}\s+(?:[NSEW]\.?\s+)?(?:[A-Z0-9][\w.'’\-]*\s+){1,4}(?:
 const rx = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function own(t, name, after){ let x = s(t); if (!x) return true; if (name) [name].concat(name.split(' ').filter(p => p.length > 1)).forEach(p => { x = x.replace(new RegExp('\\b' + rx(p) + '\\b', 'gi'), ' '); });
   x = x.replace(MAIL, ' ').replace(PHONE, ' ').replace(STREET, ' ').replace(CITY, ' ').replace(OWNLAB, ' '); if (after) x = x.replace(AFTERLAB, ' '); return !/[A-Za-z]/.test(x); }
+const NOTHIS = /\b(?:this|that|it|number)(?:['’]s|\s+is)?\s+(?:my|mine|our|ours)\b|^\W*(?:my|mine|our|ours)\b|\bnot\s+(?:hers|his|theirs|the\s+(?:insured|customer|homeowner|policy\s?holder))\b/i;
+/* "Insured phone: 901…", "Insured's cell: 901…" at the start of its line or cell, and nothing after it but the end of the cell */
+const FORMLINE = /(?:^|[|\t]|\s{3,})[\s*•\-]*(?:(?:named|primary)\s+)?(?:insured|policy[\s\-]?holder|home[\s\-]?owner|claimant|customer)(?:['’]?s)?\s+(?:(?:contact|home|cell|cellular|mobile|primary|main)\s+){0,2}(?:phone|telephone|tel|cell|mobile|home|number)(?:\s*(?:#|no\.?|number))?\s*[:|\t]?\s*[:|\t]\s*\(?\+?1?[\s.\-]*$/i;
+const formLine = (l, t, next) => FORMLINE.test(l.slice(0, t.i)) && /^\s*(?:\(\s*(?:cell|home|mobile)\s*\)\s*)?[.;]?\s*(?:$|[|\t]|\s{3})/i.test(l.slice(t.end)) && !/(?:x|ext\.?|extension)\s*\d{1,6}$/i.test(l.slice(t.i, t.end)) && !NOTHIS.test(s(next)) && !/^\W*(?:ext|x|office|direct)\b/i.test(s(next));
 const mineOf = t => /\b(?:my|mine|our|ours|me|us)\b/i.test(t);
 const cellAt = (line, i) => (line.slice(0, i).match(/\t|\||\s{3,}/g) || []).length;
 
@@ -82,7 +90,7 @@ function whose(subject, text){
   const names = ['cust', 'adj', 'exam', 'desk'].filter(k => N[k]).map(k => [k, N[k]]), nm = names.map(x => x[1]);
   let signer = '', sec = '', cols = null, hits = 0, drift = false, loose = 0, blank = false;
   const start = w => { sec = w; cols = null; hits = 0; drift = false; loose = 0; blank = false; };
-  const give = (t, who, why) => { if (!t.skip) got.push({ k: t.k, v: t.v, cell: !!t.cell, who, why: why || '' }); };
+  let N0 = 0; const give = (t, who, why) => { if (!t.skip) got.push({ k: t.k, v: t.v, cell: !!t.cell, who, why: why || '', form: !why && who === 'cust' && t.k === 'phone' && formLine(lines[N0], t, lines[N0 + 1]) }); };
   /* is this number really his? (l = the line, a = where the text since his word starts, t = the number) */
   const his = (l, a, t) => {
     let e = l.length; const nx = thingsIn(l).find(x => x.i >= t.end); if (nx) e = nx.i;
@@ -90,7 +98,7 @@ function whose(subject, text){
     const o = nx && rolesIn(aft, names).find(r => /[,;.\-–—]\s*(?:the\s+)?$/.test(aft.slice(0, r.i))); if (o) aft = aft.slice(0, o.i);
     return own(l.slice(a, t.i), N.cust) && own(aft, N.cust, true) && (nx || !mineOf(rest));
   };
-  for (let n = 0; n < lines.length; n++) { const l = lines[n];
+  for (let n = 0; n < lines.length; n++) { const l = lines[n]; N0 = n;
     if (!s(l)) { blank = true; continue; }
     if (FORWARD.test(l) || HEADER.test(l)) { start(''); continue; }              /* who wrote to whom is not a contact of the claim */
     if (SIGNOFF.test(s(l))) {   /* the signature: the person who wrote it. An adjuster's title or name makes it his; otherwise a person says whose it is */
@@ -139,6 +147,7 @@ function whose(subject, text){
   const f = {}, ask = [], others = [], P = { cust: [], adj: [], exam: [], desk: [] };
   by.forEach(list => { if (list.some(g => g.who === 'ours')) return; const clear = list.filter(g => P[g.who]), set = new Set(clear.map(g => g.who)), g = clear[0] || list.find(x => x.who === 'firm' || x.who === 'else') || list[0];
     if (set.size === 1) P[g.who].push(Object.assign({}, g, { cell: list.some(x => x.cell) })); else if (!set.size && (g.who === 'firm' || g.who === 'else')) others.push({ k: g.k, v: g.v, who: s(hint[g.who]) || 'somebody else' }); else ask.push({ k: g.k, v: g.v, hint: s((list.find(x => x.why) || {}).why), from: list.some(x => x.who === 'sender' || x.why) ? 'sender' : '' }); });
+  const sure = []; by.forEach(L => { if (L.every(g => g.form)) sure.push(L[0].v); }); if (sure.length) f.insured_sure = sure;
   if (P.exam.length || N.exam) { const to = P.adj.length || N.adj ? 'desk' : 'adj'; if (!P[to].length && !N[to]) { P[to] = P.exam; N[to] = N.exam; } else P.exam.forEach(g => others.push({ k: g.k, v: g.v, who: 'Examiner' })); }
   [['cust', 'insured'], ['adj', 'adjuster'], ['desk', 'desk_adjuster']].forEach(([w, key]) => {
     if (N[w]) f[key + '_name'] = N[w];
@@ -151,8 +160,14 @@ function whose(subject, text){
   return f;
 }
 /* the lines for a lead: what a person still has to place (skip = what already has its owner) */
+/* the customer's phone: sure, or the numbers a person picks from. facts = the reader's answer with the rules (mergeFacts) */
+function customerPhone(facts){
+  facts = facts || {}; if (s(facts.insured_phone)) return { phone: s(facts.insured_phone), ask: [] };
+  const seen = {}, ask = []; (facts.phone_ask || []).forEach(x => { const n = d10(x.v); if (n.length === 10 && !seen[n]) { seen[n] = 1; ask.push({ v: s(x.v), hint: s(x.hint).slice(0, 80) }); } });
+  return { phone: '', ask: ask.slice(0, 6) };
+}
 function notes(f, skip){
   const key = v => /@/.test(s(v)) ? low(v) : d10(v), gone = (skip || []).map(key).filter(Boolean), keep = x => gone.indexOf(key(x.v)) < 0, W = k => k === 'phone' ? 'Phone' : 'E-mail';
   return (f && f.whose || []).filter(keep).map(x => W(x.k) + ' in the mail, whose? ' + x.v + (x.hint ? ' (' + x.hint + ')' : '')).concat((f && f.others || []).filter(keep).map(x => W(x.k) + ' of ' + x.who + ': ' + x.v));
 }
-module.exports = { whose, notes, d10 };
+module.exports = { whose, notes, customerPhone, d10 };

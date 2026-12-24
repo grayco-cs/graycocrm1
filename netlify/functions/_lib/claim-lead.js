@@ -50,7 +50,8 @@ function insuredFacts(mail, facts){
   facts = facts || {}; const t = s(mail.subject) + '\n' + s(mail.text), w = CW.whose(mail.subject, mail.text), asked = (facts.whose || []).map(x => /@/.test(s(x.v)) ? low(x.v) : CW.d10(x.v));
   const f = {
     name: s(facts.insured_name) || s(w.insured_name) || labelled(t, /\b(?:insured|policy\s*holder|policyholder|homeowner|claimant|customer)(?:'s)?(?:\s+name)?\s*[:\-]\s*([A-Z][A-Za-z.'\- ]{2,50}?)(?=\s*(?:\n|,|\||phone|tel|cell|e-?mail|address|$))/i),
-    phone: s(facts.insured_phone) || (asked.indexOf(CW.d10(w.insured_phone)) < 0 ? s(w.insured_phone) : ''),   /* patch CLAIMPHONE: the insured's own, never the nearest one */
+phone: CW.customerPhone(facts).phone,   /* patch CLAIMPHONE: only a sure one; else phoneAsk */
+    phoneAsk: CW.customerPhone(facts).ask,
     address: s(facts.loss_address) || labelled(t, /\b(?:loss\s+(?:location|address)|property\s+address|risk\s+(?:location|address)|address\s+of\s+loss|insured\s+address|service\s+address|job\s+address)\s*[:\-]\s*([^\n]{6,120})/i),
     email: low(facts.insured_email) || (asked.indexOf(low(w.insured_email)) < 0 ? low(w.insured_email) : ''),
     claimNumber: s(facts.claim_number), carrier: s(facts.carrier), tpa: s(facts.tpa),
@@ -157,7 +158,7 @@ async function newClaimLead(env, inp){
   const nw = looksNew(mail, facts);
   if (!nw.yes) return { made: false, why: nw.why };
   const c = insuredFacts(mail, facts), loc = splitAddress(c.address);
-  if (!c.name && !c.phone && !c.address && !c.email) return { made: false, why: 'new claim, but no insured name, phone or address could be read' };
+  if (!c.name && !c.phone && !c.phoneAsk.length && !c.address && !c.email) return { made: false, why: 'new claim, but no insured name, phone or address could be read' };
   const L = env.L, WI = env.WI;
   const items = arr(await L.kvGet(L.KV));
   const dup = findDup(items, { claimNumber: c.claimNumber, phone: c.phone, address: loc.address });
@@ -179,7 +180,8 @@ async function newClaimLead(env, inp){
   if (c.lossType) notes.push('Loss type: ' + c.lossType);
   if (c.dateOfLoss) notes.push('Date of loss: ' + c.dateOfLoss);
   if (s(facts.adjuster_name) || s(facts.adjuster_phone) || s(facts.adjuster_email)) notes.push('Adjuster: ' + [facts.adjuster_name, facts.adjuster_phone, facts.adjuster_email].map(s).filter(Boolean).join(' · '));
-  CW.notes(facts, [c.phone, c.email, facts.adjuster_phone, facts.adjuster_email, facts.desk_adjuster_phone, facts.desk_adjuster_email, mail.from.email]).forEach(x => notes.push(x));   /* patch CLAIMPHONE */
+  if (c.phoneAsk.length) notes.push('Which number is the customer’s? ' + c.phoneAsk.map(x => x.v + (x.hint ? ' (' + x.hint + ')' : '')).join(', '));
+  CW.notes(facts, c.phoneAsk.map(x => x.v).concat([c.phone, c.email, facts.adjuster_phone, facts.adjuster_email, facts.desk_adjuster_phone, facts.desk_adjuster_email, mail.from.email])).forEach(x => notes.push(x));   /* patch CLAIMPHONE */
   notes.push('From: ' + (mail.from.name ? mail.from.name + ' ' : '') + '<' + mail.from.email + '> — "' + clip(mail.subject, 120) + '"');
   if (files.length) notes.push(files.length + ' attachment' + (files.length > 1 ? 's' : '') + ' kept on the lead.');
   notes.push(who.email ? 'Suggested: ' + who.name + ' (' + who.why + ') — an Owner assigns it.' : NO_CLAIM_SET + ' — until then an admin assigns this lead.');
@@ -192,7 +194,7 @@ async function newClaimLead(env, inp){
   if (who.email) Object.assign(patch, { hold: require('./leadsadm.js').suggestion({ field: 'pm', name: who.name, email: who.email, label: 'Insurance claims', k: 'insurance' }, Date.now(), s(who.why) || 'claims@ e-mail'), leadRole: 'insurance' });   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
   const r = await WI.fileLead(f, { sid, source: 'Claims e-mail (claims@)', how: 'from an e-mail to claims@grayco-cs.com', formLabel: 'Insurance claim', notes: notes.slice(1).concat([]),
     title: ['Insurance claim', c.name, where, c.claimNumber ? '#' + c.claimNumber : ''].filter(Boolean).join(' — '), patch,
-    leadExtra: { unassigned: true, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '' }, customer: null });
+    leadExtra: { unassigned: true, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '', phoneAsk: c.phoneAsk.length ? c.phoneAsk : undefined }, customer: null });
   let alerts = null;
   if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await WI.alertLead(r.rec); } catch (e) { alerts = { error: s(e && e.message) }; } }
   return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts };
