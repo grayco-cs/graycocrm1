@@ -107,6 +107,7 @@ once("""  if (fid && !CL.map[fid]) c.id = fid; if (s(f.leadId)) c.leadId = s(f.l
 once("""todo: 'Call the insured and set the inspection' },""", """todo: 'Call the customer and set the appointment' },""", 'the same words everywhere')
 once("""    next: n[0] ? n[0].text : (st.todo || ''), nextDue""", """    next: n[0] ? n[0].text : ((k === 'fnol' && W._gcClaimWay && W._gcClaimWay.rowNext(c)) || st.todo || ''), /* patch CLAIMWAY */ nextDue""", 'the list says the same next step')
 once("""two = function(ks){ return first(r, ks) || first(le, ks) || first(x, ks); };""", """two = function(ks){ return first(r, ks) || first(le, ks) || first(x, ks) || first(x && x.leadExtra, ks) /* patch CLAIMWAY */; };""", "the adjuster from the lead")
+once("""<span>' + (sideOf(e) ? SIDES[sideOf(e)] + ' · ' : '') + 'RCV ' + money(e.totals.rcv) + '</span></div>'; }).join('') + '</div>';""", """<span>' + (window._gcClaimWay ? esc(window._gcClaimWay.tag(c, e)) + ' · ' : sideOf(e) ? SIDES[sideOf(e)] + ' · ' : '') + 'RCV ' + money(e.totals.rcv) + '</span></div>' + (window._gcClaimWay ? window._gcClaimWay.finalHtml(A, c, e) : '') /* patch CLAIMWAY */; }).join('') + '</div>';""", "our final one on the simple page")
 once("""<script src="claimsteps-ui.js" defer></script>""", """<script src="claimsteps-ui.js" defer></script><script src="claimway-ui.js" defer></script>""", 'the script tag')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t)
 print('CLAIMWAY patched (%d)' % n if n else 'CLAIMWAY already patched')

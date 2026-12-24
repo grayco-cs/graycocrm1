@@ -178414,7 +178414,7 @@ P2PANELS.note = function(A, c){
 };
 P2PANELS.upload = function(A, c){
   return '<div class="gcbb-panel"><h3>⬆ Estimate PDF</h3>' + what('The Xactimate estimate as a PDF. We read it, fill the claim and keep each one as a version.') + '<label class="gcbb-imp-side">Who wrote it?<select class="gcbb-in" name="impSide"><option value="auto">Find out from the PDF</option><option value="carrier">The carrier (adjuster)</option><option value="grayco">GrayCo (ours)</option></select></label><label class="gcbb-big pri" style="margin-top:10px">⬆ Choose the PDF<input type="file" accept="application/pdf,.pdf" data-a="pdf" hidden></label>' +
-    liveEstimates(c).map(function(e){ return '<div class="gcbb-note"><b>v' + e.version + ' · ' + esc(e.label) + '</b><span>' + (sideOf(e) ? SIDES[sideOf(e)] + ' · ' : '') + 'RCV ' + money(e.totals.rcv) + '</span></div>'; }).join('') + '</div>';
+    liveEstimates(c).map(function(e){ return '<div class="gcbb-note"><b>v' + e.version + ' · ' + esc(e.label) + '</b><span>' + (window._gcClaimWay ? esc(window._gcClaimWay.tag(c, e)) + ' · ' : sideOf(e) ? SIDES[sideOf(e)] + ' · ' : '') + 'RCV ' + money(e.totals.rcv) + '</span></div>' + (window._gcClaimWay ? window._gcClaimWay.finalHtml(A, c, e) : '') /* patch CLAIMWAY */; }).join('') + '</div>';
 };
 P2PANELS.package = function(A, c){
   var pk = arr(c.docs).filter(function(d){ return d && !d.deleted && d.kind === 'package'; });
