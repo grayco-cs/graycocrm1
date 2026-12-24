@@ -83,6 +83,28 @@ function punchOf(pid){
   return L.filter(function(x){ return s(x.pid || x.projectId || x.jobId) === s(pid) && x.deleted !== true && x.archived !== true && !x.removed; });
 }
 function punchOpen(x){ return !x.done && !/^(done|complete|completed|closed|fixed)$/i.test(s(x.status)); }
+/* patch CLOSEPHONE: before a job counts as no-charge, the cloud's invoice and change-order lists are read once, now (a press reads them again). Any part that can't be read = not read. One read per look, no timer. */
+var FR = { at: 0, busy: null, err: false, invs: [], cos: [] };
+function kvArr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } } return Array.isArray(v) ? v : null; }
+function freshRead(force){
+  if (FR.busy) return FR.busy; if (!force && FR.at && Date.now() - FR.at < 60000) return Promise.resolve(true);
+  var u = '', k = ''; try { u = (W.localStorage.getItem('grayco_sb_url') || '').replace(/\/$/, ''); k = W.localStorage.getItem('grayco_sb_key') || ''; } catch (e) {}
+  var get = function(sel, keys){ return W.fetch(u + '/rest/v1/gc_kv?select=' + sel + '&key=in.(' + keys.map(function(x){ return '%22' + x + '%22'; }).join(',') + ')', { headers: { apikey: k, Authorization: 'Bearer ' + k }, cache: 'no-store' }).then(function(r){ if (!r || !r.ok) throw new Error('read'); return r.json(); }).then(function(a){ if (!Array.isArray(a)) throw new Error('read'); return a; }); };
+  var L = ['invs', 'invoices', 'cos', 'changeOrders'], all = L.concat(L.map(function(x){ return x + '__manifest'; }));
+  var job = (!u || !k ? Promise.reject(new Error('no address')) : get('key', all)).then(function(h){
+    var have = h.map(function(x){ return s(x.key); }); if (have.indexOf('invs') < 0 && have.indexOf('invs__manifest') < 0) throw new Error('no invoice list');   /* a list that isn't there is not an empty one */
+    return get('key,value', have).then(function(rows){
+      if (rows.length !== have.length) throw new Error('read'); var out = { invs: [], cos: [] }, put = function(n, a){ if (!a) throw new Error('read'); var to = /^inv/.test(n) ? 'invs' : 'cos'; out[to] = out[to].concat(a); }, ch = [];
+      rows.forEach(function(x){ var n = s(x.key); if (!/__manifest$/.test(n)) { put(n, x.value == null ? [] : kvArr(x.value)); return; }
+        var m = x.value; if (typeof m === 'string') m = JSON.parse(m); if (m && m.chunked) { n = n.replace('__manifest', ''); ch.push(Promise.resolve(W._gcSbReadChunked(n)).then(function(a){ put(n, a); })); } });
+      return Promise.all(ch).then(function(){ return out; }); }); });
+  var late = new Promise(function(res, rej){ ST.call(W, function(){ rej(new Error('slow')); }, 25000); });
+  FR.busy = Promise.race([job, late]).then(function(o){ FR.busy = null; FR.err = false; FR.at = Date.now(); FR.invs = o.invs; FR.cos = o.cos; return true; }, function(){ FR.busy = null; FR.err = true; FR.at = 0; return false; }).then(function(ok){ paint(true); return ok; });
+  return FR.busy;
+}
+function gone(ty, x){ if (!x || x.deleted || x._deleted || x.archived || VOID.test(s(x.status))) return true; try { return !!(W._gcxDead && ty.some(function(t){ return W._gcxDead(t, x.id); })); } catch (e) { return false; } }
+function coOk(c){ return /^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) || !!c.signedAt || c.signed === true; }
+function coSum(pid, list){ var seen = {}; return Math.round(list.reduce(function(t, c){ var k = s(c && c.id); if (gone(['cos', 'changeOrders'], c) || (k && seen[k]) || !coOk(c)) return t; if (k) seen[k] = 1; return t + Math.max(0, n2(c.amt != null ? c.amt : c.amount)); }, 0) * 100) / 100; }
 function facts(p){
   var pid = s(p.id), L = invs().filter(function(i){ return s(i.pid) === pid && !VOID.test(s(i.status)) && !i.archived; });
   var cl = L.filter(function(i){ return i.type === 'client' || (!i.type && !i.vendor && !i.sub); });
@@ -92,8 +114,8 @@ function facts(p){
   var hasK = function(rx){ return kinds.some(function(k){ return rx.test(k); }); };
   var cos = arr(C().changeOrders).filter(function(c){ return s(c.pid || c.projectId) === pid; }).concat(arr(p.cos)).concat(arr(p.changeOrders));
   var seen = {}; cos = cos.filter(function(c){ var k = s(c.id) || s(c.name); if (seen[k]) return false; seen[k] = 1; return !VOID.test(s(c.status)); });
-  var permits = arr(p.permits);
-  return {
+  var permits = arr(p.permits), mine = function(c){ return !!c && s(c.pid || c.projectId) === pid; };
+  var out = {
     money: CORE.moneyOpen ? CORE.moneyOpen(p, invs(), arr(C().changeOrders).concat(arr(C().cos))) : null,   /* patch CUSTTEXT3 COMPLETE GATE */
     invoices: cl.length, unpaid: cl.filter(function(i){ return !PAID.test(s(i.status)); }).map(function(i){ return s(i.num || i.number || i.name || i.id); }),
     retainageHeld: Math.round(ret * 100) / 100,
@@ -108,6 +130,10 @@ function facts(p){
     papers: { warranty: hasK(/warranty/), completion: hasK(/completion|substantial/), photos: hasK(/photo/) || !!(p.finalPhotosAt || p.finalPhotos),
       lien: hasK(/lien|waiver/), permit: (permits.length > 0 && permits.every(function(x){ return /closed|final|passed|approved|complete/i.test(s(x.status)); })) || hasK(/permit.*final|final.*(inspection|permit)/) }
   };
+  /* patch CLOSEPHONE: the approved change orders with an amount, from every place they are kept; and what the cloud's own lists say */
+  out.coMoney = coSum(pid, arr(C().changeOrders).concat(arr(C().cos)).filter(mine).concat(arr(p.cos), arr(p.changeOrders), FR.at ? FR.cos.filter(mine) : []));
+  if (FR.at) { out.late = FR.invs.some(function(i){ return i && s(i.pid || i.projectId || i.jobId) === pid && !gone(['invs', 'invoices'], i) && (i.type === 'client' || (!i.type && !i.vendor && !i.sub)); }) && !cl.length; out.listsRead = !out.late; }
+  return out;
 }
 
 /* ── saving the job (the same path as the other job fields; the guard lets a real closeout through) ── */
@@ -221,8 +247,13 @@ function cardHtml(pid){
   if (!fin && mo && mo.ok === false) top = '<div data-pmco-moneymsg="1" style="font-size:12px;font-weight:700;color:#92400e;margin:2px 0 4px;">' + esc(mo.msg) + '.</div>'
     /* patch CLOSEPHONE: and what to do about it */
     + '<div data-pmco-todo="1" style="font-size:12px;margin:0 0 4px;"><b>What to do:</b> ' + [mo.unbilled ? 'Bill the rest of the contract.' : '', mo.unpaidCount ? 'Get the open invoice' + (mo.unpaidCount === 1 ? '' : 's') + ' paid and record the payment.' : ''].filter(Boolean).join(' ') + ' Once everything is billed and paid, this job closes out by itself.</div>';
-  else if (!fin && may && !f.invoices && mo && !(mo.contractTotal > 0)) top = '<div data-pmco-nocharge="1" style="font-size:12px;margin:2px 0 4px;">This job has no contract price and no invoice. Close it out only if the work was no-charge (warranty). Otherwise bill it first.</div>'
+  else if (!fin && may && mo && CORE.noCharge(f)) top = '<div data-pmco-nocharge="1" style="font-size:12px;margin:2px 0 4px;">This job has no contract price and no invoice. Close it out only if the work was no-charge (warranty). Otherwise bill it first.</div>'
     + '<label data-pmco-whybox="1" style="display:block;width:100%;font-size:12px;font-weight:700;">Why no charge?<input data-pmco-why="1" type="text" maxlength="60" placeholder="for example: warranty" style="display:block;box-sizing:border-box;width:min(420px,100%);min-height:44px;margin:4px 0;padding:6px 10px;border:1px solid #9ca3af;border-radius:8px;font-size:16px;font-weight:400;"></label>' + '<div style="display:flex;margin:4px 0;">' + btn('complete', '✅ Close out job', 'go') + '</div><div data-pmco-msg="1" style="font-size:12px;margin:2px 0 4px;"></div>';
+  else if (!fin && may && mo && CORE.looksFree(f)) top = '<div data-pmco-wait="1" style="font-size:12px;font-weight:700;margin:2px 0 4px;">' + (
+      f.coMoney > 0 ? 'This job has an approved change order (' + esc(CORE.money ? CORE.money(f.coMoney) : '$' + f.coMoney) + ') and no contract price. Bill it first. Once it is paid, this job closes out by itself.'
+      : f.late ? 'There is an invoice or a change order on this job that this screen has not loaded yet. Reload the page, then look again.'
+      : FR.err ? 'The invoices could not be loaded, so this job can’t be closed out yet. Check the signal and try again.' : 'Still loading the invoices. One moment.') + '</div>'
+    + (FR.err && !f.late && !(f.coMoney > 0) ? '<div style="display:flex;margin:4px 0;">' + btn('reread', 'Try again') + '</div>' : '');
   h += top;
   /* CLOSEOUT2: the money (needed) first, then the encouraged ticks (closeout papers + the rest of the list) */
   var li = function(x){ var need = x.req === true; return '<li data-pmco-item="' + x.k + '" data-ok="' + (x.ok ? 1 : 0) + '"' + (need ? ' data-pmco-req="1"' : ' data-pmco-enc="1"') + ' style="margin:2px 0;break-inside:avoid;">' + (x.ok ? '✓ ' : need ? '✗ ' : '○ ') + '<b>' + esc(x.l) + '</b>' + (x.why && (need || !x.ok) ? ' <span style="color:' + (need ? '#b45309' : '#6b7280') + ';">— ' + esc(x.why) + '</span>' : '') + '</li>'; };
@@ -240,10 +271,16 @@ function cardHtml(pid){
     + '</div>';
   return h;
 }
-var DONE1 = {};
+var DONE1 = {}, READING = {};
 function act(box, pid, a){
   if (DONE1[pid] && Date.now() - DONE1[pid] < 5000) return;   /* patch CLOSEPHONE: two quick taps close it once */
-  var p = proj(pid); if (!p) return; var m = me(), f = facts(p), r = null, msg = box.querySelector('[data-pmco-msg]'); f.whyFree = s((box.querySelector('[data-pmco-why]') || {}).value).slice(0, 60);
+  if (a === 'reread') { FR.err = false; paint(true); freshRead(true); return; }
+  var p = proj(pid); if (!p) return;
+  if (/^(complete|force|confirm|waiveok)$/.test(a) && !CORE.isDone(p.status) && CORE.looksFree(facts(p)) && !(FR.at && Date.now() - FR.at < 8000)) {   /* patch CLOSEPHONE: no-charge: only on lists read now */
+    if (READING[pid]) return; READING[pid] = 1; var w1 = box.querySelector('[data-pmco-msg]'); if (w1) w1.textContent = 'Checking the invoices…';
+    freshRead(true).then(function(ok){ delete READING[pid]; if (ok) act(box, pid, a); }); return;
+  }
+  var m = me(), f = facts(p), r = null, msg = box.querySelector('[data-pmco-msg]'); f.whyFree = s((box.querySelector('[data-pmco-why]') || {}).value).slice(0, 60);
   if (a === 'complete') r = CORE.pressComplete(p, m, f);
   else if (a === 'force') r = CORE.pressComplete(p, m, f, undefined, true);   /* STAFFCLOSE: admin / office only (the core checks) */
   else if (a === 'confirm') r = CORE.confirmCloseout(p, m, f);
@@ -277,6 +314,7 @@ function fill(sp, force){
   sp.style.display = 'block'; sp.style.width = '100%';
   var w0 = sp.querySelector('[data-pmco-why]'), v0 = w0 ? w0.value : '', on0 = !!w0 && D.activeElement === w0;   /* what is being typed stays */
   sp.innerHTML = cardHtml(pid);
+  if (sp.querySelector('[data-pmco-wait]') && !FR.at && !FR.busy && !FR.err) freshRead();   /* patch CLOSEPHONE */
   if (v0) { var w1 = sp.querySelector('[data-pmco-why]'); if (w1) { w1.value = v0; if (on0) w1.focus(); } }
   Array.prototype.forEach.call(sp.querySelectorAll('[data-pmco]'), function(b){ b.onclick = function(ev){ ev.preventDefault(); ev.stopPropagation(); act(sp, pid, b.getAttribute('data-pmco')); }; });
 }
