@@ -11,7 +11,7 @@ const ok = (n, c, i) => { R.push(!!c); say((c ? 'PASS ' : 'FAIL ') + n + (!c && 
 const RD = Date; let off = RD.parse('2026-12-29T05:40:00Z') - RD.now(); const tick = ms => { off += ms; };
 globalThis.Date = class extends RD { constructor(...a){ if (a.length) super(...a); else super(RD.now() + off); } static now(){ return RD.now() + off; } };
 /* the database */
-const T = {}, MAIL = [], TEXT = [], PK = { gc_kv: 'key', gc_guard_kv: 'key', gc_lead_inbox_kv: 'key', gc_portal_login: 'login', gc_portal: 'token' };
+const HITS = { on: false, n: {} }, T = {}, MAIL = [], TEXT = [], PK = { gc_kv: 'key', gc_guard_kv: 'key', gc_lead_inbox_kv: 'key', gc_portal_login: 'login', gc_portal: 'token' };
 const hit = (r, k, c) => { const v = r[k] == null ? null : r[k]; let m; if (c === 'is.null') return v === null; if (c === 'not.is.null') return v !== null; if ((m = /^(eq|neq|gt|gte|lt|lte)\.(.*)$/s.exec(c))) { const a = String(v), b = m[2]; return m[1] === 'eq' ? a === b : m[1] === 'neq' ? a !== b : v === null ? false : m[1] === 'gt' ? a > b : m[1] === 'gte' ? a >= b : m[1] === 'lt' ? a < b : a <= b; }
   if ((m = /^in\.\((.*)\)$/s.exec(c))) return m[1].split(',').map(x => x.replace(/^"|"$/g, '')).includes(String(v)); if ((m = /^cs\.(.*)$/s.exec(c))) return JSON.parse(m[1]).every(x => (v || []).includes(x)); if ((m = /^like\.(.*?)[*%]?$/s.exec(c))) return String(v).startsWith(m[1]); return true; };
 const J = (b, st = 200) => new Response(JSON.stringify(b), { status: st, headers: { 'content-type': 'application/json' } });
@@ -21,7 +21,7 @@ globalThis.fetch = async (url, o = {}) => {
   if (u.host === 'api.twilio.com') { TEXT.push(String(o.body)); return J({ sid: 'S1' }); }
   if (u.host !== 'db.test') return J({}, 404);
   if (u.pathname === '/auth/v1/user') { const a = String((o.headers || {}).Authorization || ''); return /good-admin/.test(a) ? J({ id: 'ua', email: 'owner@grayco-cs.com' }) : /good-pm/.test(a) ? J({ id: 'up', email: 'pam@grayco-cs.com' }) : J({}, 401); }
-  if (u.pathname.startsWith('/auth/')) return J({ error: 'no' }, 400); if (u.pathname.startsWith('/storage/')) return J([]); if (u.pathname.includes('/rpc/')) return J(1);
+  if (u.pathname.startsWith('/auth/')) return J({ error: 'no' }, 400); if (u.pathname.startsWith('/storage/')) return J([]); if (u.pathname.includes('/rpc/')) { if (!HITS.on || !/gc_guard_hit/.test(u.pathname)) return J(1); const b = JSON.parse(o.body), k = b.p_k + '|' + Math.floor(Date.now() / 1000 / b.p_win); return J(HITS.n[k] = (HITS.n[k] || 0) + (b.p_n == null ? 1 : b.p_n)); }   /* HITS.on: the send counts for real (the 3 a day to one person) */
   const t = u.pathname.split('/').pop(), L = T[t] = T[t] || [], pk = PK[t] || 'id', q = [...u.searchParams].filter(([k]) => !['select', 'order', 'limit', 'on_conflict', 'offset', 'or'].includes(k)), rows = L.filter(r => q.every(([k, c]) => hit(r, k, c)));
   const at = new Date().toISOString(), pref = String((o.headers || {}).Prefer || '');
   if (me === 'GET') { let l = rows.slice(); const [c, d] = (u.searchParams.get('order') || '').split('.'); if (c) l.sort((a, b) => (String(a[c]) < String(b[c]) ? -1 : 1) * (d === 'desc' ? -1 : 1)); return J(l.slice(0, +u.searchParams.get('limit') || 1e6)); }
@@ -31,6 +31,7 @@ globalThis.fetch = async (url, o = {}) => {
 const kv = (k, v) => { T.gc_kv = (T.gc_kv || []).filter(r => r.key !== k); T.gc_kv.push({ key: k, value: v, updated_at: new Date().toISOString() }); };
 const tk = c => (c + 'k'.repeat(43)).slice(0, 43);
 function world(){
+  HITS.n = {}; try { require(F + '_lib/personwall.js')._reset(); } catch (e) {}
   for (const k of Object.keys(T)) T[k] = []; MAIL.length = TEXT.length = 0;
   kv('gc_automation_pause', { on: true }); kv('invs', []);
   kv('users', [{ id: 'ua', name: 'Owner One', email: 'owner@grayco-cs.com', role: 'Admin', active: true }, { id: 'up', name: 'Pam Pm', email: 'pam@grayco-cs.com', role: 'Project Manager', active: true }, { id: 'uo', name: 'Olive Office', email: 'olive@grayco-cs.com', role: 'Office', active: true }]);
@@ -49,4 +50,4 @@ const acc = (b, h) => call(PA.handler, b, h), view = (pid, s, t) => call(PO.hand
 const codeOf = m => (/>\s*(\d{6})\s*</.exec(m && m.html || '') || [])[1]; const lastCode = to => codeOf(MAIL.filter(m => [].concat(m.to).includes(to)).pop());
 const verify = (who, code, x, h) => acc({ action: 'signin-verify', who, code, first: true, ...x }, h);
 async function firstTime(who, word, own, to){ await pw(who, word); const v = await verify(who, lastCode(to || who)); const c = await acc({ action: 'c-password', password: own }, { s: v.d.session }); return { v, c, s: v.d.session }; }
-export { say, ok, R, tick, T, MAIL, TEXT, kv, tk, world, PA, PO, call, acc, view, pw, codeOf, lastCode, verify, firstTime };
+export { HITS, RD, say, ok, R, tick, T, MAIL, TEXT, kv, tk, world, PA, PO, call, acc, view, pw, codeOf, lastCode, verify, firstTime };

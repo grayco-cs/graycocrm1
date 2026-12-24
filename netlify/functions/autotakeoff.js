@@ -30,7 +30,10 @@ exports.handler = async function(event){
   if (!exports._auth) who.name = staffNameOf[s(who.email).toLowerCase()] || s(who.name);
   if (!(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY) && !exports._deps) return { statusCode: 500, headers, body: JSON.stringify({ ok: false, error: 'SUPABASE_SERVICE_KEY not set.' }) };
   try {
-    const out = await L.act(exports._deps || L.realDeps(), who, body);
+    const D = exports._deps || L.realDeps(); let users = null;   /* patch TKNOMONEY: prices by the role in the people list; the list cannot be read = no prices (admins and the office stay) */
+    try { users = await (D.users ? D.users() : require('./portal.js')._core.kvRead(['users']).then(function(x){ return x && x.users; })); } catch (e) { users = null; }
+    who.seesPrices = require('./_lib/nomoney.js').seesPrices(who, Array.isArray(users) ? { users: users } : null);
+    const out = await L.act(D, who, body);
     return { statusCode: out.code || 200, headers, body: JSON.stringify(out) };
   } catch (e) {
     return { statusCode: 500, headers, body: JSON.stringify({ ok: false, error: 'The auto takeoff could not be saved just now. Try again.' }) };

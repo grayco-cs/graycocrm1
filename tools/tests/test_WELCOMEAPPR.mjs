@@ -8,7 +8,7 @@
 //      it (an admin or the office may — owner answer 12/15); from Jan 1 the normal rules again.
 //   A9 a new customer's job reaching estimating / a staff "Send welcome" → a welcome card too (not for keyed-in jobs or known customers).
 //   A10 item 4: another customer card approved in data-entry mode is "✅ Approved — held until Jan 1 (data-entry mode)", never "sent";
-//      it goes when the pause ends (7 AM Jan 1 — quiet hours kept), once; an out-of-date one → "expired, not sent".
+//      it never goes (owner 12/24: nothing from before January 4 is sent): kept with the reason, one list for the office.
 //   B  page (desktop 1440 + phone 390): the 👷 PM panel on a portal job (not on a job whose customer never signed in, not for a
 //      superintendent), its quick actions open the existing tools, the To-Do nudge, the ✅ Approvals row shows the job + message, fits 390.
 // Failure details never print a customer's phone or e-mail.
@@ -92,10 +92,10 @@ C.queueApproval && await C.queueApproval({ id: 'appr_other_1', kind: 'payment_re
 r = await appr('good-admin', 'approve', 'appr_other_1');
 ok(mailsTo(NORA).length === 0, 'an admin approving another customer card (payment reminder) still reaches nobody in data-entry mode (skipped by the pause)', r.data && (r.data.error || r.status));
 const o1 = card('appr_other_1');
-ok(r.status === 200 && r.data.held === true && r.data.sent === false && o1.status === 'scheduled' && o1.pauseHeld === true && o1.heldSay === '✅ Approved — held until Jan 1 (data-entry mode)' && !o1.sentAt, 'item 4: it is NOT marked sent — "✅ Approved — held until Jan 1 (data-entry mode)"', o1 && { st: o1.status, held: o1.pauseHeld, say: o1.heldSay, data: r.data });
-ok(o1 && o1.releaseAt === new Date(P.ENDS_AT).toISOString() && /held until Jan 1/.test(JSON.stringify(o1.log || [])), 'it waits for the end of data-entry mode (logged on the card)', o1 && o1.releaseAt);
+ok(r.status === 200 && r.data.held === true && r.data.sent === false && o1.status === 'scheduled' && o1.pauseHeld === true && o1.heldSay === '✅ Approved, but not sent: messages to customers start January 4 and nothing from before goes out. Send it again then if it is still needed' && !o1.sentAt, 'item 4: it is NOT marked sent, and the words say so', o1 && { st: o1.status, held: o1.pauseHeld, say: o1.heldSay, data: r.data });
+ok(o1 && o1.releaseAt === new Date(P.ENDS_AT).toISOString() && /but not sent: messages to customers start January 4/.test(JSON.stringify(o1.log || [])), 'it waits for the end of data-entry mode (logged on the card)', o1 && o1.releaseAt);
 r = await appr('good-admin', 'approve', 'appr_other_1');
-ok(r.status === 409 && /held until Jan 1/.test(r.data.error || r.data.already || JSON.stringify(r.data)), 'a second tap says it is already approved and held', r.data);
+ok(r.status === 409 && /but not sent: messages to customers start January 4/.test(JSON.stringify(r.data)), 'a second tap says it is already approved and held', r.data);
 let rel = await C.releaseScheduled({});
 ok(rel.sent === 0 && card('appr_other_1').status === 'scheduled' && mailsTo(NORA).length === 0, 'a release run while data-entry mode is still on sends nothing', rel);
 
@@ -115,21 +115,21 @@ ok(im.length === 1 && /GrayCo Portal|project page/i.test(im[0].subject) && /port
 ok(await P.isPaused({ fresh: true }), 'data-entry mode is still on');
 
 console.log('A6 approved at night → waits for 7 AM, then goes once');
-W.setAt('2026-12-16T03:30:00Z');   /* Tue 9:30 PM Central */
+W.setAt('2026-12-17T03:30:00Z');   /* Wed 9:30 PM Central: a day after the invite (one automatic message a day) */
 r = await appr('good-admin', 'approve', wc.id);
 const wc2 = card(wc.id);
-ok(r.status === 200 && r.data.scheduled === true && wc2.status === 'scheduled' && wc2.releaseAt === '2026-12-16T13:00:00.000Z', 'approved at 9:30 PM → scheduled for 7:00 AM', { st: wc2 && wc2.status, at: wc2 && wc2.releaseAt });
+ok(r.status === 200 && r.data.scheduled === true && wc2.status === 'scheduled' && wc2.releaseAt === '2026-12-17T15:00:00.000Z', 'approved at 9:30 PM → scheduled for 9:00 AM', { st: wc2 && wc2.status, at: wc2 && wc2.releaseAt });
 ok(mailsTo(NORA).length === 1, 'nothing more went out at night');
 rel = await C.releaseScheduled({});
 ok(rel.quiet === true && mailsTo(NORA).length === 1, 'a release run at night sends nothing');
-W.setAt('2026-12-16T13:05:00Z');   /* Wed 7:05 AM Central */
+W.setAt('2026-12-17T16:05:00Z');   /* Thu 10:05 AM Central, more than a day after the invite */
 rel = await C.releaseScheduled({});
-ok(rel.sent === 1 && card(wc.id).status === 'sent' && mailsTo(NORA).some(m => /Welcome to GrayCo/.test(m.subject)), 'at 7 AM the welcome goes (once)', rel);
+ok(rel.sent === 1 && card(wc.id).status === 'sent' && mailsTo(NORA).some(m => /Welcome to GrayCo/.test(m.subject)), 'at 9 AM the welcome goes (once)', rel);
 rel = await C.releaseScheduled({});
 ok(rel.sent === 0 && mailsTo(NORA).length === 2, 'a second run sends nothing again');
 
 console.log('A7 Don\'t send → archived (kept as rejected), never sent');
-W.setAt('2026-12-16T16:00:00Z');
+W.setAt('2026-12-17T17:00:00Z');
 await C.sendLink('PNEW2', {}, 'auto: new job');
 ok(card('appr_link_PNEW2') && card('appr_link_PNEW2').status === 'waiting', 'a second job → its own card');
 ok(card('appr_link_PNEW2').officeOk === true, 'the invite card is the office\'s too (owner answer 12/15)');
@@ -160,33 +160,33 @@ const man = await WL.manual({ pid: 'PMAN1' }, { admin: true, email: 'admin.sampl
 const mc = AQ().find(x => x.kind === 'customer_welcome' && x.jobId === 'PMAN1');
 ok(mc && mc.status === 'waiting' && mc.meta.welcomeAppr === true && mailsTo(MIA).length === 0, 'a staff "Send welcome" in data-entry mode → a card, not sent', { man: man && { ok: man.ok, status: man.status, why: man.why }, mc: !!mc });
 
-console.log('A10 item 4: held cards go out when data-entry mode ends (quiet hours kept), unless out of date');
+console.log('A10 item 4: held cards stay unsent when data-entry mode ends');
 await C.queueApproval({ id: 'appr_other_2', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Appointment Dec 20', html: '<p>See you Dec 20</p>', attachments: [], meta: { expiresAt: '2026-12-31T23:00:00Z', expireWhy: 'the appointment time passed' } });
 r = await appr('good-admin', 'approve', 'appr_other_2');
 ok(r.data.held === true && card('appr_other_2').status === 'scheduled' && card('appr_other_2').pauseHeld === true, 'a time-sensitive card approved now → held too');
 await C.queueApproval({ id: 'appr_other_3', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Night reminder', html: '<p>Night</p>', attachments: [], meta: {} });
-W.setAt('2026-12-17T03:30:00Z');   /* 9:30 PM Central */
+W.setAt('2026-12-18T03:30:00Z');   /* 9:30 PM Central */
 r = await appr('good-admin', 'approve', 'appr_other_3');
 ok(r.data.scheduled === true && card('appr_other_3').status === 'scheduled' && !card('appr_other_3').pauseHeld, 'approved at night → scheduled for 7 AM first');
-W.setAt('2026-12-17T13:05:00Z');
+W.setAt('2026-12-18T15:05:00Z');
 rel = await C.releaseScheduled({});
-ok(rel.held === 1 && rel.sent === 0 && card('appr_other_3').status === 'scheduled' && card('appr_other_3').pauseHeld === true && mailsTo(NORA).length === 2, 'at 7 AM, still in data-entry mode → held until Jan 1 (not "sent")', rel);
-W.setAt('2027-01-01T06:30:00Z'); P.reset();   /* 12:30 AM Central, Jan 1: data-entry mode has ended by itself */
-ok(!(await P.isPaused({ fresh: true })), 'data-entry mode ended by itself on Jan 1');
-rel = await C.releaseScheduled({});
-ok(rel.quiet === true && mailsTo(NORA).length === 2, '12:30 AM is quiet hours — nothing goes');
-W.setAt('2027-01-01T13:05:00Z'); P.reset();   /* 7:05 AM Central */
-rel = await C.releaseScheduled({});
-const subj = mailsTo(NORA).map(m => m.subject).join(' | ');
-ok(card('appr_other_1').status === 'sent' && card('appr_other_3').status === 'sent' && /Payment reminder/.test(subj) && /Night reminder/.test(subj), 'at 7 AM on Jan 1 the held cards go out (once each)', { rel, subj });
-ok(card('appr_other_2').status === 'expired' && !/Appointment Dec 20/.test(subj) && /Expired, not sent/.test(card('appr_other_2').note), 'the out-of-date one (its appointment passed) → "expired, not sent", kept on the list', card('appr_other_2') && { st: card('appr_other_2').status, note: card('appr_other_2').note });
-const n2 = mailsTo(NORA).length; rel = await C.releaseScheduled({});
-ok(mailsTo(NORA).length === n2 && rel.sent === 0, 'a second run sends nothing again');
+ok(rel.held === 1 && rel.sent === 0 && card('appr_other_3').status === 'scheduled' && card('appr_other_3').pauseHeld === true && mailsTo(NORA).length === 2, 'at 7 AM, still in data-entry mode → kept, not "sent"', rel);
+/* owner 12/24: nothing that waited before January 4 ever goes; it is kept with the reason, the office gets one list */
+W.newOnly(true); const before4 = W.RESEND.filter(m => !/@grayco-cs\.com/.test(JSON.stringify(m.to))).length, KEEP = JSON.stringify([W.KV, W.TABLES]);
+W.setAt('2027-01-04T14:30:00Z'); P.reset();   /* 8:30 AM Central, Monday January 4 */
+ok(await P.isPaused({ fresh: true }), 'data-entry mode is still on at 8:30 AM on January 4');
+await C.releaseScheduled({}); ok(mailsTo(NORA).length === 2, 'nothing goes at 8:30 AM');
+for (const at of ['2027-01-04T15:05:00Z', '2027-01-04T15:20:00Z', '2027-01-04T18:00:00Z', '2027-01-05T15:05:00Z', '2027-01-06T15:05:00Z']) { W.setAt(at); W.resetCaches(); P.reset(); rel = await C.releaseScheduled({}); }
+ok(!(await P.isPaused({ fresh: true })), 'data-entry mode ended by itself on January 4, 9 AM');
+ok(W.RESEND.filter(m => !/@grayco-cs\.com/.test(JSON.stringify(m.to))).length === before4, 'what was approved and waiting goes to nobody: 0 e-mails on January 4, 5 and 6', mailsTo(NORA).map(m => m.subject));
+ok(['appr_other_1', 'appr_other_2', 'appr_other_3'].every(id => card(id) && card(id).status === 'expired') && /from before January 4/.test(card('appr_other_1').note) && /from before January 4/.test(card('appr_other_3').note), 'the cards are kept with the reason (never deleted)', ['appr_other_1', 'appr_other_2', 'appr_other_3'].map(id => card(id) && [card(id).status, card(id).note]));
+{ const l = (W.get('gc_office_tasks') || []).filter(x => /before_jan4/.test(x.id)); ok(l.length === 1 && /Payment reminder|Newman Kitchen/.test(JSON.stringify(l[0])), 'the office gets ONE list', l); }
+{ const b = JSON.parse(KEEP); Object.assign(W.KV, b[0]); Object.assign(W.TABLES, b[1]); } W.resetCaches(); W.newOnly(false);
 W.setAt('2026-12-16T16:00:00Z'); P.reset();
 
-console.log('A8 from Jan 1: the normal rules');
+console.log('A8 from January 4: the normal rules');
 W.setAt('2027-01-05T16:00:00Z'); P.reset();
-ok(GL.welcomeApprOn() === false, 'the exception is off from Jan 1');
+ok(GL.welcomeApprOn() === false, 'the exception is off from January 4');
 const late = await CQ.run('customer', () => P.shouldSkip('https://api.resend.com/emails', { method: 'POST', body: JSON.stringify({ to: [NORA] }) }), { welcomeAppr: 'x' });
 ok(P.welcomeApprPass() === false, 'the data-entry-mode pass never applies from Jan 1');
 void late;
@@ -278,7 +278,7 @@ window.__draw = function(){
 
 /* the patch */
 const IDX = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-ok(IDX.includes('__GC_PATCH_WELCOMEAPPR__') && IDX.includes('<script src="welcomeappr-ui.js"></script>') && IDX.includes('window._gcWelcomeAppr.seen(pid, v, el)') && IDX.includes('W._gcWelcomeAppr.rowHtml(r)') && IDX.includes("x.pauseHeld === true ? '✅ Approved — held until Jan 1 (data-entry mode)'") && IDX.includes("d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)'") && !IDX.includes('x.meta.welcomeAppr === true) return false;'), 'index.html carries the patch (held label; the office is not shut out)');
+ok(IDX.includes('__GC_PATCH_WELCOMEAPPR__') && IDX.includes('<script src="welcomeappr-ui.js"></script>') && IDX.includes('window._gcWelcomeAppr.seen(pid, v, el)') && IDX.includes('W._gcWelcomeAppr.rowHtml(r)') && IDX.includes('x.pauseHeld === true ? ') && IDX.includes('d.pauseHeld ? ') && !IDX.includes('x.meta.welcomeAppr === true) return false;'), 'index.html carries the patch (held label; the office is not shut out)');
 const t2 = path.join(os.tmpdir(), 'wa_idx_' + process.pid + '.html'); fs.writeFileSync(t2, IDX);
 const again = require('child_process').execFileSync('python3', [path.join(ROOT, 'tools/patch_WELCOMEAPPR.py'), t2]).toString(); fs.unlinkSync(t2);
 ok(/already patched/.test(again), 'the patch is idempotent');

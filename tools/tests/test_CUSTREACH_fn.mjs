@@ -55,6 +55,7 @@ global.fetch = async function(url, init = {}){
   return J(404, {});
 };
 const P = require(path.join(SRC, '_lib/pause.js')); P.install(); if (P._hold) P._hold.until = 0;   /* HOLDREMIND has its own test; this one checks the texts themselves */
+require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 
 const G = require(path.join(SRC, '_lib/golive.js'));
 const ET = require(path.join(SRC, '_lib/estfollow.js'));

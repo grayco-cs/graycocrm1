@@ -284,6 +284,11 @@ async function grant(D, data, id, ps, keys, by, via){
   return { links: links, pids: pids };
 }
 function grantList(g){ return g ? (Array.isArray(g.pids) && g.pids.length ? g.pids : [g.pid]).map(s).filter(Boolean) : []; }
+/* patch FIRSTCODE 2: the people a sign-up let into this job, for the admins' "who else can open this job" */
+async function grantedOn(D, pid){
+  return (await rows(D)).filter(function(x){ return x.status === 'granted' && x.grant && grantList(x.grant).indexOf(s(pid)) > -1; })
+    .map(function(x){ return { id: s(x.id), name: s(x.name), email: low(x.email), phone: s(x.phone), at: s(x.grant.at || x.updatedAt), by: x.grant.by ? s(x.grant.by.name || x.grant.by.email) : 'the exact e-mail or name on the job', keys: x.grant.keys || [] }; });
+}
 /* for customerMatch: the jobs granted to this e-mail / phone (the jobs a person picked; archived grants never count) */
 async function grantPids(D, id){
   let list = []; try { list = await rows(D); } catch (e) { return { pids: [], email: '' }; }
@@ -429,4 +434,4 @@ async function staff(action, body, who, D){
   throw Fail(400, 'Bad request');
 }
 
-module.exports = { connectedMail, KEY, KIND, MSG, start, confirm, staff, grantPids, grantKeysForIdent, onApproved, onRejected, linkMakeToken, linkRead, nameMatch, addrMatch, evidenceFor };
+module.exports = { connectedMail, KEY, KIND, MSG, start, confirm, staff, grantPids, grantedOn, grantKeysForIdent, onApproved, onRejected, linkMakeToken, linkRead, nameMatch, addrMatch, evidenceFor };

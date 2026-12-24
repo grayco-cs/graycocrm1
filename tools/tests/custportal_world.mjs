@@ -41,7 +41,7 @@ let tick = 0;
 export function put(key, v){ KV[key] = { value: typeof v === 'string' ? v : JSON.stringify(v), at: new Date(Date.now() + (++tick)).toISOString() }; }
 export function get(key){ const r = KV[key]; if (!r) return undefined; let v = r.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; }
 function T(name){ return TABLES[name] || (TABLES[name] = []); }
-function res(status, body, hd){ return { ok: status < 400, status, json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), headers: { get: k => (hd || {})[String(k).toLowerCase()] || null }, arrayBuffer: async () => Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) }; }
+function res(status, body, hd){ return { ok: status < 400, status, clone: () => res(status, body, hd), json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), headers: { get: k => (hd || {})[String(k).toLowerCase()] || null }, arrayBuffer: async () => Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)) }; }
 function unq(x){ return x.replace(/^"|"$/g, ''); }
 function match(row, k, cond){
   const v = row[k]; const c = decodeURIComponent(cond);
@@ -73,6 +73,7 @@ globalThis.fetch = async (url, o) => {
   const hd = o.headers || {};
   if (u.pathname === '/auth/v1/user') { const a = hd.Authorization || hd.authorization || ''; const e = STAFF_TOKENS[a]; return e ? res(200, { id: 'u', email: e }) : res(401, {}); }
   if (u.pathname.startsWith('/auth/v1/')) return res(400, { error: 'invalid_grant' });
+  if (u.pathname.startsWith('/storage/v1/object/sign/crm-files/') && method === 'GET') { const f = FILES[u.pathname.slice('/storage/v1/object/sign/crm-files/'.length)]; return f ? new Response(f.bytes, { status: 200, headers: { 'Content-Type': f.type || 'application/octet-stream' } }) : res(404, {}); }   /* a signed link opened by the server */
   if (u.pathname.startsWith('/storage/v1/object/sign/')) { const b = body(o) || {}; return res(200, (b.paths || []).map(p => ({ path: p, signedURL: '/object/sign/crm-files/' + p + '?token=t' + sha(p).slice(0, 8) }))); }
   if (u.pathname.startsWith('/storage/v1/object/crm-files/')) {
     const name = u.pathname.slice('/storage/v1/object/crm-files/'.length);
@@ -337,9 +338,20 @@ export async function handlerCall(fn, b, hd){
   let data = {}; try { data = JSON.parse(r.body || '{}'); } catch (e) { data = { raw: r.body }; }
   return { status: r.statusCode, data, raw: r.body };
 }
+/* patch FIRSTCODE: a first sign-in with the starting password = the e-mailed 6-digit code, then the "set your own password" session */
+export const lastCode = () => { for (let i = RESEND.length - 1; i >= 0; i--) { const m = />\s*(\d{6})\s*</.exec(String((RESEND[i] || {}).html || '')); if (m) return m[1]; } return ''; };
+export async function firstSignin(who, word){
+  const a = await handlerCall('portal-access', { action: 'signin-password', email: who, password: word }); if (a.data.step !== 'code') return a;
+  return handlerCall('portal-access', { action: 'signin-verify', who: who, code: lastCode(), first: true });
+}
 export function resetCaches(){
   try { require(FNDIR + '/portal.js')._core._reset(); } catch (e) {}
   try { require(FNDIR + '/_lib/cc-vis.js')._reset(); } catch (e) {}
   try { require(FNDIR + '/_lib/design3d.js')._reset(); } catch (e) {}   /* patch PORTAL3D */
+  try { require(FNDIR + '/_lib/portaldef.js')._reset(); } catch (e) {}   /* the "what customers see" table is kept 20 s: without this a quick computer still had the table of the step before (test_PORTAL3D_fn) */
   try { require(FNDIR + '/portal-sign.js')._ps._reset(); } catch (e) {}
 }
+/* patch NEWONLY (_lib/newcust.js: automatic messages go only to people added from January 4 on): this world's sample customer is from before, so the
+   tests of other things run with that rule switched off. newOnly(true) turns it on (test_NEWONLY_fn, test_LEADWELCOME_fn part 7-8). */
+export function newOnly(on){ require(FNDIR + '/_lib/newcust.js')._t.set(on ? null : { off: true }); }
+newOnly(false);

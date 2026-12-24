@@ -1,4 +1,4 @@
-/* netlify/functions/_lib/golive.js — patch PORTALPOL: the customer-portal roll-out and the Jan 1 go-live (owner 11/19).
+/* netlify/functions/_lib/golive.js — patch PORTALPOL: the customer-portal roll-out and the go-live (owner 11/19).
 
    1. "We will make portal for active jobs right now" — ONE time, on the first run of this build (the 5-minute appr-ping-scheduled
       run calls tick()): a portal link for every ACTIVE job that has none (weekly-update's "active": in progress / scheduled /
@@ -188,7 +188,7 @@ async function refuseSend(){
    A time-sensitive card (an appointment notice, the 1-hour reminder) carries its deadline (meta.expiresAt): not approved by then
    → it expires and is never sent late. From the January end on everything runs as designed; a card made in January never goes
    by itself (autoappr.js: meta.january → a person). ── */
-const JANUARY_END = '2027-02-01';
+const JANUARY_END = require('../../../acctans-core.js').send.FROM;   /* patch INVRULE: the one date (2027-02-01) */
 function januaryEndOf(st){ const c = obj(obj(st).cutoff), d = s(c.januaryEnd); return /^\d{4}-\d{2}-\d{2}$/.test(d) && midnightUtc(d) ? d : JANUARY_END; }
 function januaryEndMs(){ return cutCache.janMs || Date.parse(midnightUtc(cutCache.janDate || JANUARY_END)); }
 function januaryEndDay(){ return cutCache.janDate || JANUARY_END; }
@@ -210,7 +210,7 @@ let autoAls = null; try { autoAls = new (require('async_hooks').AsyncLocalStorag
    when n of its sends became January cards (so the caller can log "approval card" instead of "sent"). */
 function auto(kind, fn, info){
   if (!autoAls) return fn();
-  const i = info || {}, st = { kind: s(kind) || 'automatic', expiresAt: whenMs(i.expiresAt), expireWhy: s(i.expireWhy), title: s(i.title), pid: s(i.pid), jobName: s(i.jobName), sourceAt: i.sourceAt, key: s(i.key), carded: 0 };
+  const i = info || {}, st = { kind: s(kind) || 'automatic', expiresAt: whenMs(i.expiresAt), expireWhy: s(i.expireWhy), title: s(i.title), pid: s(i.pid), jobName: s(i.jobName), sourceAt: i.sourceAt, key: s(i.key), hand: s(i.hand), carded: 0 };
   return Promise.resolve(autoAls.run(st, fn)).then(function(r){ if (st.carded && r && typeof r === 'object') { try { r.january = st.carded; } catch (e) {} } return r; });
 }
 /* a send a person approved (✅ Approvals): never turned into a card, whatever runs around it */
@@ -256,7 +256,7 @@ async function januaryCard(lk, body, ctx){
     const wa = s(ctx.kind) === 'welcome_welcome' && welcomeApprOn();   /* patch WELCOMEAPPR: before January 4 the "Welcome to GrayCo" card is an admin's / the office's (its approval passes data-entry mode) */
     let awPass = ''; if (ac0 === 'customer_welcome') { try { const cq = require('./custquiet.js').ctx(); awPass = s(cq && cq.meta && cq.meta.apptWelcome); } catch (e) { awPass = ''; } }
     const item = { id: ac0 ? 'appr_card_' + id.slice(9) : id, kind: ac0 || ('jan_' + s(ctx.kind).replace(/[^a-z0-9_]/gi, '').slice(0, 40)), title: (ac0 ? (jan ? '🗓 January — ' : '') : '🗓 January — ') + label + (ctx.jobName ? ' — ' + ctx.jobName : '') + (isFinite(exp) ? ' · ⏰ approve before ' + whenSay(exp) : ''),
-      jobId: s(ctx.pid), jobName: s(ctx.jobName), pm: '', pmEmail: '', channel: m.channel, to: m.to, subject: m.subject || (m.channel === 'sms' ? label : ''), html: m.html || ('<p>' + escH(m.text) + '</p>'), text: m.text,
+      jobId: s(ctx.pid), jobName: s(ctx.jobName), byCrm: s(ctx.hand) ? false : undefined, madeBy: s(ctx.hand) ? { kind: 'person', name: s(ctx.hand) } : undefined, pm: '', pmEmail: '', channel: m.channel, to: m.to, subject: m.subject || (m.channel === 'sms' ? label : ''), html: m.html || ('<p>' + escH(m.text) + '</p>'), text: m.text,
       attachments: [], steps: ['admin'], step: 'admin', approvals: [], officeOk: true, status: 'waiting', createdAt: now, updatedAt: now, priority: isFinite(exp) ? 'high' : 'normal', urgency: isFinite(exp) ? 'high' : 'normal', adminSince: now,
       meta: { january: ac0 ? jan : true, autoCard: ac0 || undefined, preselect: ac0 === 'customer_welcome' ? true : undefined, welcomeAppr: wa || undefined, risk: ac0 ? 'low' : undefined, apptWelcome: awPass || undefined, auto: s(ctx.kind), replay: m.replay, sourceAt: ctx.sourceAt || undefined, expiresAt: isFinite(exp) ? new Date(exp).toISOString() : undefined, expireWhy: ctx.expireWhy || undefined,
         note: (wa ? 'Until January 4 the "Welcome to GrayCo" message waits for an admin or the office — Approve & send sends it even while data-entry mode is on (outside 9 AM–5 PM it waits for 9 AM). Don\'t send keeps it archived here. ' : '') + (ac0 && !jan ? (ac0 === 'estimate_followup' ? 'Owner 12/13: every estimate follow-up text (day 3 / day 7) waits for a person — it never goes by itself, not even after Feb 1.' : ac0 === 'lead_good_text' ? 'Owner 12/13: the lead "a project manager will reach out" text waits for the office / an admin. Not answered in 24 h (from Feb 1, 2027) → it goes by itself.' : 'Owner 12/13: every new-customer welcome / appointment notice waits for one tap (pre-selected in "Approve all low-risk"). Untick it to skip this customer.') + ' Approve & send to send it exactly as written, or dismiss it.' : 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send it exactly as written, or dismiss it.') + (isFinite(exp) ? ' Not approved before ' + whenSay(exp) + ' → it expires and is never sent late.' : '') + (m.note || '') } };
@@ -315,7 +315,7 @@ function planOf(st){
 function logAdd(st, what, by, at){ st.log = arr(st.log); st.log.unshift({ at: at, what: s(what).slice(0, 300), by: s(by) || 'CRM (scheduled)' }); st.log = st.log.slice(0, 100); }
 function nameOf(k){ const a = AUTO().BY[k]; return a ? a.name : k; }
 function announceText(pl){
-  return 'Go-live tomorrow, ' + nice(pl.date) + ' at 9:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF; and turn ON customer portal publishing (' + nameOf('portal_gate_queue') + ') and, for customers, ONLY the 👋 welcome text with the portal link (a trial). Every other automatic customer e-mail or text stays OFF — customer updates go in the portal, or you send them by hand: ' + SWITCH_OFF.map(nameOf).join(', ')
+  return 'Go-live tomorrow, ' + nice(pl.date) + ' at 9:00 AM (Central). Automatic texts and e-mails go only to customers who are new from January 4 on; customers from before see things in their portal only, and nothing that waited goes out. The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF; and turn ON customer portal publishing (' + nameOf('portal_gate_queue') + ') and, for customers, ONLY the 👋 welcome text with the portal link (a trial). Every other automatic customer e-mail or text stays OFF — customer updates go in the portal, or you send them by hand: ' + SWITCH_OFF.map(nameOf).join(', ')
     + '. Nothing dated before the go-live cutoff (' + cutoffDay() + ', 12:00 AM Central) is ever e-mailed or texted to a customer. Until ' + januaryEndDay() + ' every automatic customer text / e-mail waits on ✅ Approvals for a person (STOP / HELP replies, sign-in codes, emergency texts, the missed-call text-back and text auto-answers still go at once). Admins can change the date or cancel it in Admin → ⚡ Automations → Go-live.';
 }
 

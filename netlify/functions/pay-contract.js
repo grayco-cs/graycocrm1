@@ -256,3 +256,4 @@ exports.handler = async function(event){
   } catch (e) { return J(503, { ok: false, error: 'Could not reach the pay store just now — try again.' }); }   /* never the pay, never the file, in an error */
 };
 exports._t = { allowed: allowed, read: read, act: act, tba: tba, fileBuf: fileBuf, TOOL: TOOL, PROMPT: PROMPT, NOKEY: NOKEY, KEY: KEY };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

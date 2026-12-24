@@ -1,5 +1,6 @@
 /* planmake.js — patch PLANHASJOB: PlanBuilder's "Not sold yet" / "Already our job" (rules in _lib/planmake.js). Signed-in GrayCo staff only. */
 'use strict';
+require('./_lib/pause.js').install();   /* every function file: the send guard first */
 const L = require('./_lib/planmake.js');
 const s = v => v == null ? '' : String(v).trim();
 exports.handler = async function(event){

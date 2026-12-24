@@ -115,3 +115,4 @@ exports.handler = async function(event){
     return CP.gate(event, _handler, { auth: function(ev){ return (exports._auth || T().staffAuth)(ev); }, headers: cors,
       collect: function(b){ return { emails: s(b.op) === 'send' ? [b.to] : [] }; } });
   }; }
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

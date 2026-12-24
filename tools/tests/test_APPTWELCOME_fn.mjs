@@ -59,6 +59,7 @@ global.fetch = async function(url, init = {}){
   return J(404, {});
 };
 require(path.join(SRC, '_lib/pause.js')).install();
+require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* owner 12/24: the new-customers-only rule has its own test (test_NEWONLY_fn) */
 const W = require(path.join(SRC, '_lib/welcome.js'));
 const SA = require(path.join(SRC, '_lib/smsalert.js'));
 const CQ = require(path.join(SRC, '_lib/custquiet.js'));

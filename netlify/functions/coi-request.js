@@ -60,3 +60,4 @@ exports.handler = async function(event){
     return J(503, headers, { ok: false, error: 'The COI requests could not be reached just now — try again.' });
   }
 };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

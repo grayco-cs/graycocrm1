@@ -217,3 +217,4 @@ exports.handler = async function (event) {
   }
 };
 exports._test = { run: run, isRunTime: isRunTime, central: central, factsFor: factsFor, hasNews: hasNews, writeUp: writeUp, isActive: isActive, sw: sw };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

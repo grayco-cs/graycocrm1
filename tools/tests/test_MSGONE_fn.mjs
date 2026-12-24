@@ -9,7 +9,7 @@ import { createRequire } from 'module'; import path from 'path'; import { fileUR
 const require = createRequire(import.meta.url), ROOT = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')), FN = path.join(ROOT, 'netlify/functions');
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 'test', TWILIO_FROM: '+19015550199' });
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 600) : '')); } };
-const KV = { gc_job_messages: [], users: [{ id: 'u1', name: 'Sample Manager', email: 'pm@grayco-cs.com', role: 'Project Manager', active: true }, { id: 'u2', name: 'Sample Assistant', email: 'apm@grayco-cs.com', role: 'APM', active: true }], projects: [{ id: 'P1', name: 'Sample Remodel', clientPhone: '9015550100' }], customers: [], leads: [], subs: [], vendors: [],
+const KV = { gc_automation_pause: { on: false }, gc_job_messages: [], users: [{ id: 'u1', name: 'Sample Manager', email: 'pm@grayco-cs.com', role: 'Project Manager', active: true }, { id: 'u2', name: 'Sample Assistant', email: 'apm@grayco-cs.com', role: 'APM', active: true }], projects: [{ id: 'P1', name: 'Sample Remodel', clientPhone: '9015550100' }], customers: [], leads: [], subs: [], vendors: [],
   gc_email_log: [{ id: 'em_1', pid: 'P1', at: '2026-12-20T15:00:00Z', by: 'Sample Manager', from: 'pm@grayco-cs.com', to: ['a@example.com'], subject: 'Your $4,500 deposit', text: 'We got $4,500.00', attachments: ['Invoice 12.pdf', 'photo.jpg'] }] };
 const ST = { optout: {}, consent: {}, marketing: {}, lastOut: {} }, SMS = [], MAIL = [], ROWS = []; let SMSOK = true, DBOK = true, PAUSED = false;
 let WHO = { ok: true, email: 'pm@grayco-cs.com', name: 'Sample Manager', role: 'staff' };
@@ -26,6 +26,7 @@ inject('bid-inbox.js', { _lib: { kvGet: async () => null, kvCas: async () => ({}
 const core = { kvRead: async ks => { const o = {}; ks.forEach(k => { o[k] = JSON.parse(JSON.stringify(KV[k] || [])); }); return o; }, kvListUpdate: async (k, f) => { const r = f((KV[k] || []).slice()); if (r && r.list) KV[k] = r.list; return { ok: true }; }, kvGet: async () => null };
 inject('portal.js', { _core: Object.assign(core, { isInsJob: () => false }) });
 const P = require(path.join(FN, '_lib/pause.js')); P.isPaused = async () => PAUSED;
+require(path.join(FN, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 const X = require(path.join(FN, 'texts.js')); X._now = () => Date.parse('2026-12-23T16:00:00Z');
 console.log('texts.js');
 const T = b => X._t.send(WHO, Object.assign({ to: '9015550100', text: 'Friday at 9 works', pid: 'P1', checkQuiet: true }, b));

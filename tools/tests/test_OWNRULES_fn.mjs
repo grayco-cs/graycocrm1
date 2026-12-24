@@ -81,6 +81,7 @@ ok(fl.assigned.length === 1 && fl.assigned[0].text === nt.label && fl.needsOwner
 
 console.log('2. portal.js: who a change order waits on');
 const P = require(path.join(SRC, 'portal.js')), C = P._core;
+require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 function world(){
   KV.clear(); SENT.length = 0;
   setKv('users', USERS); setKv('gc_office_tasks', []); setKv('gc_approval_queue', []);

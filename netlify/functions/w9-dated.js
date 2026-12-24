@@ -77,3 +77,4 @@ exports.handler = async function(event){
     return J(500, headers, { ok: false, error: 'Something went wrong — try again.' });   /* OWNERDEC: never echo an error that could carry a detail */
   }
 };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */
