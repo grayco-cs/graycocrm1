@@ -161,7 +161,8 @@ const COD = d => { const l = [{ id: 'COD', pid: 'PCO', desc: 'Extra deck', amt: 
 COD(); W.put('invs', W.get('invs').concat([{ id: 'INV-CO', pid: 'PCO', coId: 'COD', invNum: '6201', type: 'client', amt: 900, status: 'sent', date: '2026-12-29', dueDate: '2027-01-02', coWaitWas: 'sent', coWait: { at: '2026-12-29T15:00:00.000Z' } }]));
 r = await sweep(); ok(!to('9015550321').length && r.skipped && r.skipped['change-order work not done yet'] === 1, 'the wait mark is on it, the status says "sent": no invoice text', { r, b: to('9015550321').map(x => x.Body) });
 at('2026-12-30 10:00'); r = await sweep(); ok(!to('9015550321').length, '3 days before the due date: no reminder text either', to('9015550321').map(x => x.Body));
-COD(true); at('2026-12-30 11:00'); r = await sweep(); ok(to('9015550321').length === 1, 'the work is marked done: the text goes', { r, n: to('9015550321').length });
+COD(true); at('2026-12-30 11:00'); r = await sweep(); ok(!to('9015550321').length, 'the work is marked done, nobody approved the invoice yet: no text (patch SENTPROOF)', { r, n: to('9015550321').length });
+W.put('invs', W.get('invs').map(i => i.id === 'INV-CO' ? Object.assign({}, i, { emailedAt: '2026-12-30T17:30:00.000Z' }) : i)); at('2026-12-30 12:00'); r = await sweep(); ok(to('9015550321').length === 1, 'approved and e-mailed: the text goes', { r, n: to('9015550321').length });
 
 console.log('I. no other customer text fired');
 const bad = SMS.filter(x => !/^GrayCo: your invoice|still waiting for your signature|^GrayCo: a friendly reminder|thank you for choosing GrayCo/.test(x.Body));
