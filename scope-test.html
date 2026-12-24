@@ -137,8 +137,10 @@ function db(){ if (!dbp) dbp = new Promise(function(res, rej){ var q = indexedDB
 function tx(st, mode, f){ return db().then(function(d){ return new Promise(function(res, rej){ var t = d.transaction(st, mode), q = f(t.objectStore(st)); t.oncomplete = function(){ res(q && q.result); }; t.onerror = t.onabort = function(){ rej(t.error || new Error('no room on this phone')); }; }); }); }
 /* one object per walk in this page: what goes up behind the screen and what is on the screen are the same walk */
 var LIVE = {};
-function keep(w){ LIVE[w.id] = LIVE[w.id] || w; return tx('walks', 'readwrite', function(o){ return o.put(JSON.parse(JSON.stringify(w))); }); }
-function kept(){ return tx('walks', 'readonly', function(o){ return o.getAll(); }).then(function(l){ return arr(l).map(function(w){ return LIVE[w.id] || (LIVE[w.id] = w); }); }, function(){ return []; }); }
+function keep(w){ LIVE[w.id] = LIVE[w.id] || w; w.ch = Math.max((w.ch || 0) + 1, Date.now()); return tx('walks', 'readwrite', function(o){ return o.put(JSON.parse(JSON.stringify(w))); }); }
+function kept(){ return tx('walks', 'readonly', function(o){ return o.getAll(); }).then(function(l){ return arr(l).map(function(w){ var o = LIVE[w.id]; if (!o) return (LIVE[w.id] = w);
+  if ((w.ch || 0) > (o.ch || 0) && !(X && X.w === o && X.live)) { Object.keys(o).forEach(function(k){ delete o[k]; }); Object.assign(o, w); }   /* changed in another tab: the newer one counts */
+  return o; }); }, function(){ return []; }); }
 function pieceKey(w, n){ return w.id + '|' + n; }
 function piecesOf(w, n){ return tx('pieces', 'readonly', function(o){ return o.index('c').getAll(pieceKey(w, n)); }).then(function(l){ return arr(l).sort(function(a, b){ return a.i - b.i; }); }); }
 function clipBlob(w, c){ return piecesOf(w, c.n).then(function(l){ return new Blob(l.map(function(x){ return x.b; }), { type: c.mime.split(';')[0] }); }); }
@@ -182,7 +184,7 @@ function halt(why){
 function alarm(){ try { navigator.vibrate && navigator.vibrate([500, 200, 500, 200, 900]); } catch (e) {} try { var A = W.AudioContext || W.webkitAudioContext, a = X.ac || (X.ac = new A()); a.resume && a.resume(); [0, .35, .7].forEach(function(t){ var o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = .25; o.connect(g); g.connect(a.destination); o.start(a.currentTime + t); o.stop(a.currentTime + t + .22); }); } catch (e) {} }
 function hear(){ var t = X.audio.getAudioTracks()[0], me = X.audio; if (!t) throw new Error('no microphone'); t.onended = function(){ if (X && X.audio === me) halt('a call or another app took the microphone'); }; t.onmute = function(){ later(function(){ if (X && X.audio === me && t.muted) halt('a call or another app took the microphone'); }, 1500); }; }
 function awake(){ if (!('wakeLock' in navigator) || !X || D.visibilityState !== 'visible') return; navigator.wakeLock.request('screen').then(function(l){ if (!X) return l.release(); X.lock = l; if (X.noLock) { X.noLock = false; if (X.live && !X.pocket) paint(); } }, function(){ if (X && !X.noLock) { X.noLock = true; if (X.live && !X.pocket) paint(); } }); }
-function goLive(){ X.live = true; X.w.walked = true; X.why = ''; startClip('audio'); hear(); if (X.w.mode === 'video' && X.video && !X.pocket) try { startClip('video'); } catch (e) { X.noVideo = true; } awake(); keep(X.w); paint(); }
+function goLive(){ quietOff(X.w, sec()); X.live = true; X.w.walked = true; X.why = ''; startClip('audio'); hear(); if (X.w.mode === 'video' && X.video && !X.pocket) try { startClip('video'); } catch (e) { X.noVideo = true; } awake(); keep(X.w); paint(); }
 function resume(){ X.busy = true; paint(); return mic().then(function(st){ X.audio = st; var v = X.video && X.video.getVideoTracks()[0]; return v && v.readyState === 'live' && !v.muted ? null : camOn(); }).then(function(){ X.busy = false; goLive(); }, function(e){ X.busy = false; X.why = 'the phone did not give the microphone back. End the call, then tap again'; paint(); }); }
 function camOn(){ stopTracks(X.video); return cam().then(function(st){ if (!X) return stopTracks(st); X.video = st; showCam(); }, function(){ if (X) X.video = null; }); }
 function camOff(){ return stopRec('video').then(function(){ if (X) { stopTracks(X.video); X.video = null; } }); }
@@ -205,7 +207,8 @@ function turn(v){
 }
 function ways(){ var m = X.screen === 'one' ? 'photo' : X.w.mode; return '<div class="ways" role="group" aria-label="What this phone records">' + [['photo', 'Just photos'], ['voice', 'Voice'], ['video', 'Video']].map(function(k){ return '<button data-a="turn" data-v="' + k[0] + '" class="' + (m === k[0] ? 'on' : '') + '" aria-pressed="' + (m === k[0]) + '">' + k[1] + '</button>'; }).join('') + '</div>'; }
 /* go on with a walk that was cut off (app closed, phone dead): the same walk, the time between shows as not recorded */
-function goOn(w){ X = { w: w, screen: 'walk', live: false, recs: {}, last: { audio: Date.now(), video: Date.now() }, big: get('big', false), room: (w.taps[w.taps.length - 1] || {}).room || '', why: 'the app was closed', stopAt: lastEnd(w) }; w.whys.push({ sec: lastEnd(w), why: 'the app was closed' }); w.state = 'rec'; w.endedAt = ''; paint(); }
+function goOn(w){ if (w.walked) quietOff(w, lastEnd(w)); else quietOn(w, 0);   /* the just-photos time ends where the app was closed, it never covers what comes after */
+  if (w.mode === 'photo') w.mode = 'voice'; X = { w: w, screen: 'walk', live: false, recs: {}, last: { audio: Date.now(), video: Date.now() }, big: get('big', false), room: (w.taps[w.taps.length - 1] || {}).room || '', why: 'the app was closed', stopAt: lastEnd(w) }; w.whys.push({ sec: lastEnd(w), why: 'the app was closed' }); w.state = 'rec'; w.endedAt = ''; paint(); }
 function lastEnd(w){ return arr(w.clips).reduce(function(a, c){ return Math.max(a, c.end || 0); }, arr(w.photos).reduce(function(a, p){ return Math.max(a, p.sec); }, 0)); }
 
 /* ── a photo: the real camera photo first, the video picture if the phone has none to give ── */
@@ -247,7 +250,7 @@ function wordState(w){ var a = arr(w.clips).filter(function(c){ return c.kind ==
 /* ── up: voice first, then the words, video only when the person says so (or on Wi-Fi where the phone tells us) ── */
 var going = {};
 function wifi(){ var c = navigator.connection; return !!(c && c.type === 'wifi'); }
-function sig(w){ var t = JSON.stringify(Object.assign(slim(w), { sent: 0, up: 0 })), h = 5381; for (var i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h + '.' + t.length; }
+function sig(w){ var t = JSON.stringify(Object.assign(slim(w), { sent: 0, up: 0, ch: 0 })), h = 5381; for (var i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h + '.' + t.length; }
 function send(w){
   if (going[w.id] || navigator.onLine === false) return Promise.resolve();
   if (w.sent && w.sent === sig(w) && !w.clips.some(function(c){ return c.kind === 'audio' && (!c.ref || !c.words); }) && !(w.sendVideo && w.clips.some(function(c){ return !c.ref; }))) return Promise.resolve();   /* all there already */
@@ -393,7 +396,7 @@ function act(a, v, b){
     case 'room1': keepWords(); X.one.room = v; X.one.how = 'person'; X.one.sure = true; X.room = v; remember(v); keep(w); return paint();
     case 'say': keepWords(); return X.live ? sayOff() : sayOn(X.one);
     case 'nextone': keepWords(); return sayOff().then(function(){ X.one = null; paint(); return camOn(); });
-    case 'oneend': keepWords(); return sayOff().then(function(){ stopTracks(X.video); w.endedAt = new Date().toISOString(); var j3 = X.job; if (!w.photos.length) return openJob(j3); return review(w).then(function(){ if (X) X.job = j3; }); });
+    case 'oneend': keepWords(); return sayOff().then(function(){ stopTracks(X.video); w.endedAt = new Date().toISOString(); var j3 = X.job; if (!w.photos.length && !w.walked) return openJob(j3); return review(w).then(function(){ if (X) X.job = j3; }); });
     case 'video': w.sendVideo = true; paint(); return send(w); case 'again': w.err = ''; paint(); return send(w); case 'save': return save();
   }
 }
