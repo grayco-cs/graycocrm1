@@ -191,6 +191,7 @@ function fixRec0(L, r, pay){
   Object.keys(M).forEach(function(f){
     var E = M[f]; if (!E) return;
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
+    if (f === 'onlinePays' && L === 'invs') return;   /* patch PAYMARK: marks are only added (the join in payFix), never set back to an older list */
     if (s(E.at) > top) top = s(E.at);
     if (E.del) { if (r[f] !== undefined && r[f] !== null && r[f] !== '' && !(Array.isArray(r[f]) && !r[f].length)) { o = o || Object.assign({}, r); delete o[f]; } return; }
     if (canon(r[f]) !== canon(E.v)) { o = o || Object.assign({}, r); o[f] = clone(E.v); }

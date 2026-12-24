@@ -171,8 +171,23 @@ function joinRows(invId, first, second, marks, at2){
 function stampOf(r){ return s(r.updatedAt || r.updated_at || r.savedAt || r.modified); }
 function stampAfter(a, b){ var t = Math.max(Date.parse(a) || 0, Date.parse(b) || 0); return t ? new Date(t + 1).toISOString() : ''; }
 /* win = the copy the rest of the record comes from, other = the copy it met → the record with every payment of both (win itself when nothing is missing) */
+/* patch PAYMARK (12/24): the online payments booked on an invoice: the "booked" marks (onlinePays, plain ids) of these copies and, as the proof, the payment
+   rows themselves (PMT-<id>), also the ones a person took off. Two copies meet: every mark stays, or the portal subtracts the same money twice. */
+function onlineIds(){
+  var o = [], add = function(v){ v = s(v); if (v && o.indexOf(v) < 0) o.push(v); };
+  for (var i = 0; i < arguments.length; i++) { var r = arguments[i]; if (!r) continue; (Array.isArray(r.onlinePays) ? r.onlinePays : []).forEach(function(v){ if (typeof v !== 'object') add(v); }); arr(r.payments).concat(arr(r.voidedPayments)).forEach(function(x){ add(x.portalPay); }); }
+  return o;
+}
+function onlineBooked(r, eid){
+  eid = s(eid); if (!r || !eid) return false; if (onlineIds(r).indexOf(eid) > -1) return true;
+  return arr(r.payments).concat(arr(r.voidedPayments)).some(function(x){ return s(x.id) === 'PMT-' + eid || s(x.paymentId) === 'PMT-' + eid; });
+}
 function joinInv(win, other){
   if (!win || !other || win === other) return win;
+  var y = joinPays(win, other), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
+  return ids.length > have.length ? Object.assign({}, y, { onlinePays: ids }) : y;
+}
+function joinPays(win, other){
   var oR = arr(other.payments), oV = arr(other.voidedPayments); if (!oR.length && !oV.length) return win;
   var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), rows = joinRows(id, wR, oR, marks, other.__at);
   var vHave = {}; keyed(id, wV).forEach(function(e){ vHave[e.k] = e.x; });
@@ -257,6 +272,7 @@ function mergeLive(a, b){
 }
 var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
   got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
+  onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
   join: joinInv, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
 
 /* ── the data, from any shape (the CRM page's _crm, or the server's gc_kv read) ── */
@@ -408,7 +424,7 @@ function jobFlags(data, p, opts){
   });
   D.portalPays.filter(function(e){ return s(e.pid) === pid && e.status === 'paid'; }).forEach(function(e){
     var iv = D.invs.filter(function(r){ return s(r.id) === s(e.invId || e.invoiceId); })[0];
-    if (!(iv && arr(iv.onlinePays).map(String).indexOf(s(e.id)) > -1)) out.push(flag('high', 'ar', 'portal_pay_unbooked', 'A payment of ' + usd(e.amount) + ' was made in the customer portal but is not booked on ' + (iv ? 'invoice ' + invNumber(iv) : 'an invoice') + ' in the CRM yet.', jobWhere(p, { kind: 'payment', id: s(e.id) }), { label: 'Open payments', act: 'view', view: 'payments', pid: pid }, s(e.id)));
+    if (!onlineBooked(iv, e.id)) out.push(flag('high', 'ar', 'portal_pay_unbooked', 'A payment of ' + usd(e.amount) + ' was made in the customer portal but is not booked on ' + (iv ? 'invoice ' + invNumber(iv) : 'an invoice') + ' in the CRM yet.', jobWhere(p, { kind: 'payment', id: s(e.id) }), { label: 'Open payments', act: 'view', view: 'payments', pid: pid }, s(e.id)));
   });
   /* contract */
   if (contract > 0 && invoiced > contract + coOk + tol) out.push(flag('high', 'job', 'over_contract', 'Invoiced ' + usd(invoiced) + ' is more than the contract ' + usd(contract) + (coOk ? ' + approved change orders ' + usd(coOk) : '') + ' = ' + usd(contract + coOk) + '.', W, { label: 'Open the job', act: 'job', pid: pid }));

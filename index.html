@@ -183078,13 +183078,13 @@ function bookPays(list){
     work.forEach(function(e){
       var inv = invsNow().filter(function(x){ return x && String(x.id) === String(e.invId); })[0];
       if (!inv || String(inv.pid || inv.projectId || '') !== String(e.pid)) return;   /* not on this computer yet (or not that job's): next pull */
-      if (arr(inv.onlinePays).map(String).indexOf(String(e.id)) > -1) { done[e.id] = nowIso(); return; }   /* another computer booked it */
+      if ((Array.isArray(inv.onlinePays) ? inv.onlinePays : []).map(String).indexOf(String(e.id)) > -1 || (window.GCOneSrc && window.GCOneSrc.inv && window.GCOneSrc.inv.onlineBooked && window.GCOneSrc.inv.onlineBooked(inv, e.id))) { done[e.id] = nowIso(); return; }   /* another computer booked it · patch PAYMARK: its row on the invoice is the proof too */
       var pmId = 'PMT-' + String(e.id), l = arr(all[e.invId]), day = (function(v){ if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v; try { var c = new Date(v).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); if (/^\d{4}-\d{2}-\d{2}$/.test(c)) return c; } catch (x) {} return v.slice(0, 10); })(s(e.paidAt)) || today();   /* patch YEARROLL: the Central day (8 PM Dec 31 is 2026 money) */
       if (!l.some(function(x){ return x && x.id === pmId; })) { l.push({ id: pmId, type: 'Payment', amount: Math.round(num(e.amount) * 100) / 100, date: day, method: PAY_LABEL[e.method] || 'Online', note: (/^pr_/.test(s(e.id)) ? 'Customer reported it in the portal' + (e.reported && e.reported.ref ? (e.method === 'venmo' ? ' (Venmo ID …' : ' (check #') + s(e.reported.ref) + ')' : '') + '; confirmed received by ' + (s(e.confirmedBy) || 'the office') : 'Paid in the customer portal' + (e.pi ? ' — processor ref ' + s(e.pi) : '')), portalPay: String(e.id), by: 'Customer portal', at: s(e.paidAt) || nowIso() }); all[e.invId] = l; ledgerChanged = true; }
       var paid = l.reduce(function(t, x){ return t + num(x && x.amount); }, 0), amt = num(inv.amt != null ? inv.amt : (inv.amount != null ? inv.amount : inv.total)), wasPaid = /^paid$/i.test(s(inv.status));
       W._setInvoices(function(L){ return (Array.isArray(L) ? L : []).map(function(x){
         if (!x || String(x.id) !== String(e.invId)) return x;
-        var n = Object.assign({}, x); n.onlinePays = arr(x.onlinePays).map(String).concat([String(e.id)]);
+        var n = Object.assign({}, x); n.onlinePays = (Array.isArray(x.onlinePays) ? x.onlinePays : []).map(String).concat([String(e.id)]);
         var MFx = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null), row = l.filter(function(q){ return q && q.id === pmId; })[0];
         if (MFx && MFx.withPayment && row) { var y0 = MFx.withLedger(n, l.filter(function(q){ return q !== row; })), g = MFx.withPayment(y0, row); if (y0 !== n) n = Object.assign({}, y0); if (g) Object.assign(n, g); }   /* patch MONEYFLOW: on top of every payment already on the invoice (a check first, then online) — the portal, A/R and the invoice agree */
         else if (!wasPaid) { if (paid >= amt - 0.01) { n.status = 'paid'; n.paidDate = day; n.partialPaid = undefined; } else { n.status = 'partial'; n.partialPaid = Math.round(paid * 100) / 100; } }
@@ -294504,6 +294504,7 @@ function fixRec0(L, r, pay){
   Object.keys(M).forEach(function(f){
     var E = M[f]; if (!E) return;
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
+    if (f === 'onlinePays' && L === 'invs') return;   /* patch PAYMARK: marks are only added (the join in payFix), never set back to an older list */
     if (s(E.at) > top) top = s(E.at);
     if (E.del) { if (r[f] !== undefined && r[f] !== null && r[f] !== '' && !(Array.isArray(r[f]) && !r[f].length)) { o = o || Object.assign({}, r); delete o[f]; } return; }
     if (canon(r[f]) !== canon(E.v)) { o = o || Object.assign({}, r); o[f] = clone(E.v); }
