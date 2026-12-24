@@ -138,6 +138,7 @@ const msg = (only, o) => SA.notify(Object.assign({ type: 'jobmsg', only, hold: t
   let taken = null;
   const HL = [{ email: OWN, title: 'a' }, { email: EMP, title: 'b' }];
   const portal = require(path.join(FN, 'portal.js'));
+  require(path.join(FN, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
   const kvl0 = portal._core.kvListUpdate; portal._core.kvListUpdate = async (k, fn) => { const r2 = fn(HL.slice()); taken = r2 && r2.list; return { ok: true }; };
   const dl0 = SQ.deliver; const got = [];
   NOW = C('08', '20:00'); const fl = await SQ.flush({ now: NOW });

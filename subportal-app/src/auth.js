@@ -347,7 +347,7 @@ export async function changePassword(newPassword) {
 }
 
 /**
- * "Forgot password": Supabase e-mails a link back to this page.
+ * "Forgot password": GrayCo's server e-mails a link back to this page.
  * (The page address must be in Supabase → Authentication → URL Configuration → Redirect URLs.)
  */
 export async function requestPasswordReset(email) {
@@ -358,12 +358,9 @@ export async function requestPasswordReset(email) {
     let gj = {}; try { gj = await g.json(); } catch (e) { /* not JSON */ }
     if (g.ok && gj && gj.ok) return { ok: true };
     if (g.status === 400 || g.status === 429 || g.status === 502) return { error: gj.error || 'The reset e-mail could not be sent.' };
-  } catch (e) { /* our server not reachable: fall back to Supabase's own e-mail below */ }
-  const r = await authPost('recover?redirect_to=' + encodeURIComponent(back), { email: low(email) });
-  if (r.net) return { error: 'Could not reach the GrayCo sign-in service.' };
-  if (!r.ok && r.status !== 429) return { error: r.json.msg || r.json.message || 'The reset e-mail could not be sent.' };
-  if (r.status === 429) return { error: 'Please wait a minute before asking for another e-mail.' };
-  return { ok: true };
+  } catch (e) { /* no answer: the same words below */ }
+  /* patch PERSONWALL (owner 12/24): no second way out. The sign-in service's own mailer never passed our limit of messages per person */
+  return { error: 'No e-mail was sent: our server did not answer. Try again in a few minutes, or call GrayCo 901-585-0944.' };
 }
 
 /**

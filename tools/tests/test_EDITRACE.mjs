@@ -20,7 +20,7 @@ const SETS = { leads: '_setLeads', schedule: '_setSchedule', estimates: '_gcSetE
 const screen = k => o.ev(n => new Promise(r => { let L = null; window[n](p => { L = p; return p; }); setTimeout(() => r((L || []).map(x => [x.id, x.zzNote || '', x.stage || ''])), 300); }), SETS[k]);
 try {
   await H.signIn(o, E.office, 9000);
-  await H.waitFor(o, () => !!(window._setLeads && window._gcSetEstimates && window._setSchedule && window._gcCrossBrowserPull && window._crm && (window._crm.leads || []).length), 60000, 'ready'); await H.sleep(9000);
+  await H.waitFor(o, () => !!(window._setLeads && window._gcSetEstimates && window._setSchedule && window._gcCrossBrowserPull && window._crm && (window._crm.leads || []).length), null, 60000); await H.sleep(9000);
   for (let round = 1; round <= 3; round++) {
     await o.ev(async ([SETS, round]) => { try { localStorage.removeItem('gc_lastPullTs'); } catch (e) {}
       /* round 3: the worst moment — right after the refresh worked out its list and before it is put on the screen (a slow phone with long lists stays there for a second or more) */

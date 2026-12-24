@@ -648,6 +648,7 @@ exports.handler = async function(event){
     try { const r = action === 'pc-submit' ? await PCH().submit(event, J, body) : await PCH().change(event, J, body); return reply(r.status, headers, r.out); }
     catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
   }
+  { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an address + last 4 sign-in from before the code cannot sign */
   try { const r = await record(event, row, body, J, action); return reply(r.status, headers, r.out); }
   catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
 };

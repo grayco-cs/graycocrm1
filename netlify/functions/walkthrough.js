@@ -187,6 +187,7 @@ exports.handler = async function(event){
   if (action === 'view') return reply(200, headers, await view(J));
   if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can sign.' });
   if (SEL.tooManyWrites(row.token)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + SEL.OFFICE_PHONE + '.' });
+  { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an address + last 4 sign-in from before the code cannot sign */
   try { const r = await sign(event, body, J); return reply(r.status, headers, r.out); }
   catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + SEL.OFFICE_PHONE + '.' }); }
 };

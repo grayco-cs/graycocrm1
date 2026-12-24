@@ -4,14 +4,18 @@
 import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url), build = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '../..')), L = f => require(path.join(build, 'netlify/functions/_lib', f));
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); } };
+L('newcust.js')._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 ['SUPABASE_SERVICE_ROLE_KEY'].forEach(k => delete process.env[k]); process.env.SUPABASE_SERVICE_KEY = 'made-up'; process.env.SUPABASE_URL = 'https://db.example.test'; process.env.CUSTQUIET_OFF = '1';
-const KV = {}, OUT = []; let refuse = false, RPC = false;   /* RPC false = the counter table was never made: the shared row is used */
+const KV = {}, LOCK = {}, OUT = []; let refuse = false, RPC = false;   /* RPC false = the counter table was never made: the shared row is used */
 const hits = {}; const J = (b, st) => new Response(JSON.stringify(b), { status: st || 200, headers: { 'Content-Type': 'application/json' } });
 globalThis.fetch = async (url, o) => { const u = new URL(String(url)); o = o || {}; const m = (o.method || 'GET').toUpperCase();
   if (u.hostname === 'api.twilio.com') { if (refuse) return J({ message: 'busy' }, 500); const p = new URLSearchParams(o.body); OUT.push({ to: p.get('To'), b: p.get('Body') }); return J({ sid: 'SM' + OUT.length }, 201); }
   if (u.hostname === 'api.resend.com') { const b = JSON.parse(o.body); OUT.push({ to: [].concat(b.to).join(), b: b.subject }); return J({ id: 'e' + OUT.length }); }
   if (u.pathname.endsWith('/rpc/gc_guard_hit')) { if (!RPC) return J({}, 404); const b = JSON.parse(o.body), k = b.p_k + b.p_win + '|' + Math.floor(T / 1000 / b.p_win); hits[k] = (hits[k] || 0) + b.p_n; return J(hits[k]); }
   if (u.pathname.endsWith('/gc_guard_kv')) return J({}, 404);
+  if (u.pathname.endsWith('/gc_portal_lock')) { const f = u.searchParams.get('id') || '', ids = f.replace(/^(in\.\(|eq\.)|\)$/g, '').split(','), lt = Date.parse((u.searchParams.get('updated_at') || '').slice(3)), row = i => ({ id: i, updated_at: LOCK[i] });   /* PERSONWALL: the places of the limit per person */
+    if (m === 'GET') return J(ids.filter(i => LOCK[i]).map(row)); const b = JSON.parse(o.body); if (m === 'POST') { if (LOCK[b.id]) return J({}, 409); LOCK[b.id] = b.updated_at; return J([b], 201); }
+    const l = ids.filter(i => LOCK[i] && (!lt || Date.parse(LOCK[i]) < lt)); l.forEach(i => { LOCK[i] = b.updated_at; }); return J(l.map(row)); }
   if (u.pathname.endsWith('/gc_kv')) { const key = (u.searchParams.get('key') || '').replace(/^eq\./, '');
     if (m === 'GET') return J(key in KV ? [{ key, value: KV[key].v, updated_at: KV[key].at }] : []);
     const b = JSON.parse(o.body), k = key || b.key; if (m === 'POST' && k in KV) return J({}, 409); KV[k] = { v: b.value, at: b.updated_at || String(Math.random()) }; return J([b]); }

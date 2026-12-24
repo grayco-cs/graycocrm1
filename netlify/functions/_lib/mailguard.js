@@ -33,7 +33,7 @@
                     being handled counts against reader.pagesHour / pagesDay (pages estimated from the documents sent). Over budget →
                     the call is refused with 429 (the callers fall back to their plain rules) and the incident is noted.
      outbound       pause.js: an outside e-mail / text: at most out.perAddrDay automatic (or public-triggered) messages to one address a
-                    day, out.perAddrDayAll of any kind; no limit on everyone together (NOTOTAL, owner 12/22: only noted); one automation kind tripping the per-address cap 3× in an hour → THAT automation paused until
+                    day, at most 8 of any kind (_lib/personwall.js); no limit on everyone together (NOTOTAL, owner 12/22: only noted); one automation kind tripping the per-address cap 3× in an hour → THAT automation paused until
                     reviewed; a bounce storm (> out.bounceHour bounces / complaints an hour, mail-events.js) → automatic sends paused.
      public pages   _lib/pubguard.js (wraps the public functions): blocked IPs / fingerprints refused, oversized / malformed bodies
                     refused early, honeypot → bot blocked, disposable e-mail domains refused on sign-ups, per-IP limits → block,
@@ -56,7 +56,7 @@ const DEF = {
           boxes: { crm: 'team', estimates: 'team', invoices: 'known', receipts: 'known', orders: 'known', claims: 'known', bids: 'known', leads: 'open', other: 'open' },
           knownDomains: PLAN_ROOMS.slice() },
   reader: { pagesHour: 150, pagesDay: 600 },
-  out: { perAddrDay: 3, perAddrDayAll: 12, allHour: 300, bounceHour: 25, custHour: 40, staffTextHour: 10, staffTextDay: 15, staffMailHour: 40, staffMailDay: 150 },   /* patch SENDWALL: the last five · owner 12/22 (NOTOTAL): allHour / custHour stop nothing any more — the limit is per customer */
+  out: { perAddrDay: 3, allHour: 300, bounceHour: 25, custHour: 40, staffTextHour: 10, staffTextDay: 15, staffMailHour: 40, staffMailDay: 150 },   /* patch SENDWALL: the last five · owner 12/22 (NOTOTAL): allHour / custHour stop nothing any more — the limit is per customer */
   pub: { perIpMin: 20, perIpHour: 200, loginFails: 20, ipLoginFails: 50, bodyKB: 512, uploadMB: 15, errSpike: 25 },
   alerts: { digestHour: 7, weekly: true, breakQuiet: false }
 };
@@ -85,7 +85,15 @@ function chicago(ms){
 
 /* ── the request context (an inbound e-mail / a public request) — pause.js reads it for the reader budget and the outbound caps ── */
 let ALS = null; try { ALS = new (require('async_hooks').AsyncLocalStorage)(); } catch (e) { ALS = null; }
-function within(kind, fn){ return ALS ? ALS.run({ kind: kind }, fn) : fn(); }
+function bearerOf(event){ const hs = (event && event.headers) || {}, k = Object.keys(hs).find(x => x.toLowerCase() === 'authorization'), m = /^Bearer\s+(\S+)$/i.exec(s(k && hs[k])); return m ? h(m[1]) : ''; }
+function within(kind, fn, event){ if (!ALS) return fn(); const up = ALS.getStore(); return ALS.run({ kind: kind, bearer: event ? bearerOf(event) : (up && up.bearer) || '' }, fn); }
+/* patch PERSONWALL: what a staff member types or presses Send on is never stopped by a limit. Who pressed is known by the sign-in that the function
+   itself had checked: pause.js sees the sign-in service say "this is <staff e-mail>" and notes that token here (its hash, an hour). A made-up
+   token is never noted. seen(handler): for functions that are not behind the public guard. */
+const STAFF_SEEN = new Map();
+function noteStaff(token){ if (STAFF_SEEN.size > 500) STAFF_SEEN.clear(); if (s(token)) STAFF_SEEN.set(h(s(token)), Date.now() + 3600e3); }
+function staffPressed(){ const c = ALS && ALS.getStore(); return !!(c && c.bearer && STAFF_SEEN.get(c.bearer) > Date.now()); }
+function seen(handler){ return (event, context) => within('', () => handler(event, context), event); }
 function ctxKind(){ const c = ALS && ALS.getStore(); return c ? c.kind : ''; }
 
 /* ── the store (tests swap D) ── */
@@ -157,6 +165,9 @@ const D = {
   }
 };
 
+function PW(){ return require('./personwall.js'); }
+function request(){ return ALS ? ALS.getStore() || null : null; }
+
 function notifyOn(){ return s(process.env.MAILGUARD_NOTIFY).trim() === '1'; }   /* patch WATCHQUIET */
 /* ── settings ── */
 function clean(v){
@@ -170,7 +181,7 @@ function clean(v){
       maxFiles: num(m.maxFiles, DEF.mail.maxFiles, 1, 40), maxFileMB: num(m.maxFileMB, DEF.mail.maxFileMB, 1, 40), maxTotalMB: num(m.maxTotalMB, DEF.mail.maxTotalMB, 1, 200), dedupeDays: num(m.dedupeDays, DEF.mail.dedupeDays, 1, 365),
       noVerdict: m.noVerdict === 'allow' ? 'allow' : 'quarantine', boxes: boxes, knownDomains: kd },
     reader: { pagesHour: num(r.pagesHour, DEF.reader.pagesHour, 5, 100000), pagesDay: num(r.pagesDay, DEF.reader.pagesDay, 10, 1000000) },
-    out: { perAddrDay: num(ou.perAddrDay, DEF.out.perAddrDay, 1, 100), perAddrDayAll: num(ou.perAddrDayAll, DEF.out.perAddrDayAll, 1, 500), allHour: num(ou.allHour, DEF.out.allHour, 10, 100000), bounceHour: num(ou.bounceHour, DEF.out.bounceHour, 3, 10000),
+    out: { perAddrDay: num(ou.perAddrDay, DEF.out.perAddrDay, 1, 100), allHour: num(ou.allHour, DEF.out.allHour, 10, 100000), bounceHour: num(ou.bounceHour, DEF.out.bounceHour, 3, 10000),
       custHour: num(ou.custHour, DEF.out.custHour, 5, 300), staffTextHour: num(ou.staffTextHour, DEF.out.staffTextHour, 2, 60), staffTextDay: num(ou.staffTextDay, DEF.out.staffTextDay, 3, 200), staffMailHour: num(ou.staffMailHour, DEF.out.staffMailHour, 3, 200), staffMailDay: num(ou.staffMailDay, DEF.out.staffMailDay, 5, 500) },
     pub: { perIpMin: num(p.perIpMin, DEF.pub.perIpMin, 3, 1000), perIpHour: num(p.perIpHour, DEF.pub.perIpHour, 10, 100000), loginFails: num(p.loginFails, DEF.pub.loginFails, 3, 500), ipLoginFails: num(p.ipLoginFails, DEF.pub.ipLoginFails, 5, 5000),
       bodyKB: num(p.bodyKB, DEF.pub.bodyKB, 16, 8192), uploadMB: num(p.uploadMB, DEF.pub.uploadMB, 1, 50), errSpike: num(p.errSpike, DEF.pub.errSpike, 3, 10000) },
@@ -402,6 +413,15 @@ function outAddrs(lk, o){
   const one = m => [].concat(m && m.to || [], m && m.cc || [], m && m.bcc || []).map(emailOf).filter(Boolean);
   return lk === 'batch' && Array.isArray(b) ? [].concat.apply([], b.map(one)) : one(b);
 }
+/* patch PERSONWALL: a limit stopped it → an answer that is NOT ok, so no caller can say "sent" */
+function limitOut(lk, why, say){   /* never answered like a send */
+  say = say || PW().SAY; const at = PW().retryAt(), body = { error: say, message: say, skipped: why, capped: true, retryAt: at }, headers = { 'Content-Type': 'application/json', 'x-gc-guard': 'limit', 'x-gc-retry-at': at, 'x-gc-say': say };
+  if (typeof Response === 'function') return new Response(JSON.stringify(body), { status: 429, headers: headers });
+  return { ok: false, status: 429, headers: { get: k => headers[k] || null }, json: async () => body, text: async () => JSON.stringify(body) };
+}
+/* paused by the guard: not sent, said so, and an automatic one waits (pause.js) until an Admin resumes */
+function stopped(lk, why, short){ return { fake: limitOut(lk, why, 'Not sent: automatic messages are stopped in Security'), why: short, wait: true }; }
+function ownHeld(){ try { const c = require('./custquiet.js').ctx(); return !!(c && c.meta && c.meta.own); } catch (e) { return false; } }   /* an automatic message that waited in the queue and goes now */
 function fakeOut(lk, why){
   const body = lk === 'sms' ? { sid: 'SMguard' + Date.now().toString(36), status: 'skipped', skipped: why } : lk === 'batch' ? { data: [{ id: 'guard-' + Date.now().toString(36) }], skipped: why } : { id: 'guard-' + Date.now().toString(36), skipped: why };
   const headers = { 'Content-Type': 'application/json', 'x-gc-guard': '1' };
@@ -410,28 +430,29 @@ function fakeOut(lk, why){
 }
 /* patch SVRESEND: a link the person just asked for themselves (a sub's "Resend link" for their sign-up confirm) — run inside asked(fn).
    It is not counted against the automatic per-address cap (their sign-up mails already use it up); it has its own small daily cap
-   (ASK_DAY, on top of the caller's one-a-minute limit) and still counts toward perAddrDayAll. */
+   (ASK_DAY, on top of the caller's one-a-minute limit) and still counts toward the 8 a day. */
 const ASK_DAY = 5;
+/* patch PERSONWALL (owner 12/24): codes are counted per person in _lib/personwall.js (3 an hour, 5 a day), at the last wall below. */
 const askAls = new (require('async_hooks').AsyncLocalStorage)();
 function asked(fn){ return askAls.run({ asked: true }, fn); }
 function isAsked(){ try { const b = askAls.getStore(); return !!(b && b.asked); } catch (e) { return false; } }
 /* patch BIDPATH SUBNOCAP (owner 12/16: "Subs don't have a daily limit"): an e-mail / text to a SUB or supplier is never held by the
-   per-address caps (perAddrDay, the "asked" bucket, perAddrDayAll). A sub send = tagged 'trade' (invites / sign-up links), or an e-mail whose
+   per-address caps (perAddrDay, the "asked" bucket). A sub send = tagged 'trade' (invites / sign-up links), or an e-mail whose
    Reply-To is the sub reply address (_lib/subreply.js: sub+…@in.grayco-cs.com / subs@in.grayco-cs.com — every bid-site / sub-portal mail),
    or a send run inside subSend(fn) (a sub's sign-in / reset code text). Only a runaway-loop guard is kept:
      · the IDENTICAL message (same subject + body + address — the same template for the same job / bid) within 10 minutes counts as one
        send: the repeat is skipped (a sign-in code differs each time, so codes are never merged);
-     · a safety ceiling of SUB_CEIL (50) e-mails / texts to one sub address a day — the 51st is skipped and staff get a 🔔 (once a day per
-       address). A code the person asked for (tag 'reply') is never stopped by the ceiling (its own 1-a-minute limit is in the caller).
+     · (before PERSONWALL: a ceiling of 50 a day to one sub address — the 51st was skipped and staff got a 🔔 (once a day per
+       address). patch PERSONWALL (owner 12/24): codes to subs have the customers' limit too, 3 an hour and 5 a day (_lib/personwall.js).
    Customers keep their caps exactly as before.
    patch BIDPATH SUB3 (owner 12/16, later: "Emails to subs only go 3 a day — if I have to group notifications together then do that, but max
    3 a day"): every sub e-mail that is not a CODE goes through _lib/subnotify.js gateMail — at most 3 a sub address a Central day, the
    first 2 at once, the rest in ONE grouped e-mail (4 PM, or tomorrow 7 AM); held = answered as queued (never "sent", never lost).
    Sign-in / reset / verify codes are not notices: never counted toward the 3, never held (codeSend(fn), or a code / confirm / reset
-   subject); a runaway of codes (50 to one address in a day) only rings the staff 🔔 — the code still goes. Texts: the loop guard only. */
-const SUB_CEIL = 50, SUB_DUP_SEC = 600;
+   subject). patch PERSONWALL (owner 12/24): 3 codes an hour, 5 a day, and everything automatic together 8 a day (_lib/personwall.js). */
+const SUB_DUP_SEC = 600;
 const codeAls = new (require('async_hooks').AsyncLocalStorage)();
-function codeSend(fn){ return codeAls.run({ code: true }, fn); }
+function codeSend(fn, out){ return codeAls.run({ code: true, out: out || {} }, fn); }   /* out.stopped = why, when the limit per person stopped it */
 function inCodeSend(){ try { const b = codeAls.getStore(); return !!(b && b.code); } catch (e) { return false; } }
 const CODE_SUBJ = /\b(code|c[oó]digo)\b|confirm(e)?\s+(your|su)\s+(e-?mail|correo)|reset\s+(your\s+)?(grayco\s+)?password|restablecer|sign[- ]in\s+link|enlace\s+para\s+entrar/i;
 function mailOf(o){ let b = null; try { b = typeof o.body === 'string' ? JSON.parse(o.body) : null; } catch (e) { b = null; } return b && !Array.isArray(b) ? b : null; }
@@ -462,17 +483,9 @@ function queuedOut(why, sendsAt){
 async function subGuard(lk, o, info, addrs){
   const code = isCode(lk, o, info), sig = msgSig(lk, o), S3g = sub3(), grouped = !!(S3g && S3g.inGroup && S3g.inGroup());
   for (const a of addrs) {
-    if (!code && !grouped) {
-      const dup = await D.hit('sdup:' + h(a) + ':' + sig, SUB_DUP_SEC);
-      if (dup > 1) return { fake: fakeOut(lk, 'the same message to this sub a moment ago — sent once'), why: 'sub repeat (same message within 10 min)' };
-    } else {
-      /* a code always goes; a runaway of codes only rings the 🔔 (once a day per address) */
-      const n = await D.hit('sday:' + h(a), 86400);
-      if (n === SUB_CEIL + 1) {
-        await incident('sub-ceiling', h(a), SUB_CEIL + ' sign-in codes to one sub address today — a loop? (they still go)', 'high');
-        try { const ad = await adminEmails(); if (ad.length) await D.deliver(ad, { key: 'sec:subceil:' + chicago(D.now()).day + ':' + h(a).slice(0, 10), kind: 'security_alert', title: '🔔 ' + SUB_CEIL + ' sign-in codes to one sub today — check for a loop', sub: 'Open ⚙ Admin → 🛡 Security (incidents). The codes still go — a sub can always sign in.', noQuiet: true, watch: true }); } catch (e) {}
-      }
-    }
+    if (code || grouped) continue;
+    const dup = await D.hit('sdup:' + h(a) + ':' + sig, SUB_DUP_SEC);
+    if (dup > 1) return { fake: fakeOut(lk, 'the same message to this sub a moment ago — sent once'), why: 'sub repeat (same message within 10 min)' };
   }
   /* patch BIDPATH SUB3: 3 e-mails a sub a day — the rest grouped */
   if (!code && lk === 'email' && addrs.length === 1 && !/^tel:/.test(addrs[0])) {
@@ -491,24 +504,29 @@ async function outGuard(lk, o, info){
   if (!lk || info.staffOnly || info.tag === 'emergency' || info.tag === 'staff') return null;
   let st; try { st = await settings(); } catch (e) { return null; }
   if (!st.on) return null;
-  const autoKind = info.auto ? s(info.auto.kind) || 'automatic' : '', triggered = !!(autoKind || info.tag === 'reply' || ctxKind());
+  const autoKind = info.auto ? s(info.auto.kind) || 'automatic' : ''; if (!autoKind && staffPressed()) return null;   /* PERSONWALL: a staff member's own click */
+  const triggered = !!(autoKind || info.tag === 'reply' || ctxKind());
   try {
     const S = await state();
-    if (triggered && S.outPaused) return { fake: fakeOut(lk, 'automatic sends paused by the guard (🛡 Security)'), why: 'out paused' };
-    if (autoKind && S.autoPaused && S.autoPaused[autoKind]) return { fake: fakeOut(lk, 'this automation is paused by the guard'), why: 'automation paused' };
+    if ((triggered || ownHeld()) && S.outPaused) return stopped(lk, 'automatic sends paused by the guard (🛡 Security)', 'out paused');
+    if (autoKind && S.autoPaused && S.autoPaused[autoKind] && !/per-address cap/.test(s(S.autoPaused[autoKind].why))) return stopped(lk, 'this automation is paused by the guard', 'automation paused');   /* PERSONWALL: a limit never switches an automation off for everybody (r328 and before did; such a mark is ignored) */
     const addrs = outAddrs(lk, o).filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a));
     if (!addrs.length) return null;
     const nAll = await D.hit('oa', 3600, 1);
     if (nAll === st.out.allHour + 1 && triggered) await incident('busy-hour', 'all', 'More than ' + st.out.allHour + ' messages to outside people in one hour (nothing was stopped: the limit is per customer)', 'info');   /* NOTOTAL (owner 12/22) */
     if (isSubMail(lk, o, info)) return await subGuard(lk, o, info, addrs);   /* patch BIDPATH SUBNOCAP: subs have no daily limit */
     const ask = isAsked() && !autoKind;   /* patch SVRESEND */
+    if (isCode(lk, o, info)) return null;   /* PERSONWALL: codes are counted at the last wall */
+    let queued = false; if (autoKind) try { const CQ = require('./custquiet.js'); queued = !CQ.off() && (CQ.isAuto() || !!require('./golive.js').autoOf()); } catch (e) {}
     for (const a of addrs) {
-      const nAny = await D.hit('od:' + h(a), 86400), nAuto = triggered && !ask ? await D.hit('odt:' + h(a), 86400) : 0, nAsk = ask ? await D.hit('oask:' + h(a), 86400) : 0;
-      if ((triggered && !ask && nAuto > st.out.perAddrDay) || (ask && nAsk > ASK_DAY) || nAny > st.out.perAddrDayAll) {
+      const nAuto = triggered && !ask ? await D.hit('odt:' + h(a), 86400) : 0, nAsk = ask ? await D.hit('oask:' + h(a), 86400) : 0;   /* everything together: 8 a day at the last wall (PERSONWALL) */
+      /* PERSONWALL: an automatic customer message waits for its turn (one a day, the rest in one e-mail: custquiet.js), and the limit per person is counted at the last wall,
+         so it is not refused here; more than 20 a day to one address is a loop: those are refused, the automation goes on for everybody else, the office gets a To-Do */
+      if ((triggered && !ask && nAuto > (queued ? 20 : st.out.perAddrDay)) || (ask && nAsk > ASK_DAY)) {
         await incident('out-cap', h(a), 'Too many messages to one address today — further sends to it skipped', 'medium');
-        if (autoKind) { const t = await D.hit('otrip:' + autoKind, 3600); if (t >= 3) { await setState(x => { x.autoPaused = obj(x.autoPaused); if (x.autoPaused[autoKind]) return undefined; x.autoPaused[autoKind] = { at: new Date(D.now()).toISOString(), why: 'hit the per-address cap 3 times in an hour (a loop?)' }; });
-          await incident('auto-loop', autoKind, 'Automation "' + autoKind + '" paused — it kept messaging the same people (a loop?)', 'critical'); } }
-        return { fake: fakeOut(lk, 'daily limit to this address reached (🛡 guard)'), why: 'per-address cap' };
+        if (queued && nAuto === 21) { await incident('auto-loop', autoKind, 'Automation "' + autoKind + '" kept messaging one person (a loop?) — only that person\'s messages were stopped', 'high');
+          try { await require('../portal.js')._core.officeTodo('auto_loop_' + h(a) + '_' + chicago(D.now()).day, '📵 One person was about to get more than 20 automatic messages today', 'They were stopped. Kind: ' + autoKind + '. Look at ⚙ Admin → 🛡 Security, and call the customer if something is still needed.', { kind: 'cust_missed' }); } catch (e) {} }
+        return { fake: limitOut(lk, 'daily limit to this address reached (🛡 guard)'), why: 'per-address cap', limit: true, later: queued && /appt/i.test(autoKind) };   /* an appointment waits for the next day, with the To-Do above */
       }
     }
   } catch (e) {}
@@ -525,7 +543,8 @@ async function outGuard(lk, o, info){
      employee              the same message at most twice in 10 minutes; at most staffTextHour / staffTextDay texts and staffMailHour /
                            staffMailDay e-mails to one person (the thing itself is still in the CRM). An answer to their own text: 40 an hour
      emergencies / on-call never held by a count; only a loop (the same words to one phone more than 5 times in 10 minutes) stops
-     sign-in codes, a text a person typed, subs (their own rules above): not touched
+     sign-in codes, automatic messages to customers and subs: the limit per person (_lib/personwall.js, patch PERSONWALL)
+     a text a person typed: counted, never stopped
    → null (send) or { fake, why } (not sent). failed(): the provider refused it → a retry may go. */
 async function wallHit(k, win, n){
   const v = await D.hit(k, win, n);
@@ -535,6 +554,21 @@ async function wallHit(k, win, n){
     return r && r.ok ? Math.max(v, out) : v; } catch (e) { return v; }
 }
 function wallKey(lk, o, a){ return h(a) + ':' + msgSig(lk, o); }
+/* 'code' | 'typed' (a person wrote it or sent it with a click) | 'auto': one answer for the limit per person (wall) and for "new customers only"
+   (_lib/newcust.js). A person's "Question about the code" is not a sign-in code. meta.self = the CRM sends it by itself, also when a staff member's
+   request is what woke it up; meta.backlog = a pile that goes by itself */
+function kindOf(lk, o, info){
+  info = info || {}; const meta = obj(info.meta), auto = !!info.auto; if (inCodeSend()) return 'code'; if (meta.byHand && !meta.self) return 'typed'; if (meta.backlog || (meta.self && info.tag !== 'manual')) return 'auto';
+  const words = lk === 'sms' ? s(new URLSearchParams(typeof o.body === 'string' ? o.body : '').get('Body')) : '', isC = isCode(lk, o, info) || (lk === 'sms' && info.tag === 'reply' && /\b\d{6}\b/.test(words));
+  let cls = 'strict'; try { cls = require('./custquiet.js').massClass(); } catch (e) {}
+  if (cls === 'strict' && !auto && !meta.mainFive && !meta.apptWelcome && !meta.auto && (meta.click || staffPressed())) cls = 'person';
+  return info.tag === 'manual' || cls === 'typed' || cls === 'person' ? 'typed' : isC ? 'code' : 'auto';
+}
+/* what a message is: 'staff' | 'emergency' | 'sub' | 'answer' (asked for with that word, like HELP) | the three above */
+function whatIs(lk, o, info){
+  info = info || {}; const meta = obj(info.meta); if (info.staffOnly || info.tag === 'staff') return 'staff'; if (info.tag === 'emergency' || meta.emergency || meta.oncall) return 'emergency';
+  if (isSubMail(lk, o, info) || /^(subdoc|insurer)$/.test(s(info.tag))) return 'sub'; if (meta.davisWeek) return 'typed'; const k = kindOf(lk, o, info); return k === 'auto' && info.tag === 'reply' ? 'answer' : k;
+}
 async function wall(lk, o, info){
   info = info || {}; const meta = obj(info.meta), addrs = outAddrs(lk, o); if (!lk || !addrs.length) return null;
   let out = DEF.out; try { out = Object.assign({}, DEF.out, (await settings()).out); } catch (e) {}
@@ -545,8 +579,8 @@ async function wall(lk, o, info){
     for (const a of addrs) if (await wallHit('w:e:' + wallKey(lk, o, a), 600) > 5) return stop('the same emergency message 5 times in 10 minutes', h(a), 'An emergency message was repeating to one phone — the repeats were stopped');
     return null;
   }
-  if (info.tag === 'manual' || code) return null;
   if (staff) {
+    if (info.tag === 'manual' || code) return null;
     for (const a of addrs) {
       if (meta.answer) { if (await wallHit('w:a:' + h(a), 3600) > 40) return stop('too many answers to one phone this hour', h(a), 'The text assistant was answering one phone in a loop — stopped for the hour'); continue; }
       if (await wallHit('w:s2:' + wallKey(lk, o, a), 600) > 2) return stop('the same message to this person a moment ago', h(a), 'The same staff message was repeating — the repeats were stopped');
@@ -555,29 +589,50 @@ async function wall(lk, o, info){
     }
     return null;
   }
-  if (isSubMail(lk, o, info)) return null;
-  const mine = addrs.filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a)); if (!mine.length) return null;
-  const byItself = !!(auto || ctxKind() || meta.mainFive || meta.apptWelcome);
-  for (const a of mine) {
+  /* patch PERSONWALL (owner 12/24): the limit per person — customers, subs and everybody else outside GrayCo. A text answered to a HELP / a notice
+     tagged "reply" that holds no code counts as an automatic message; what a person typed or sent with a click is only counted. */
+  const sub = isSubMail(lk, o, info), kind = kindOf(lk, o, info);
+  const free = info.tag === 'manual' || code || sub, mine = addrs.filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a)); if (!mine.length) return null;
+  const byItself = !!(auto || ctxKind() || meta.mainFive || meta.apptWelcome || meta.own);
+  if (!free) for (const a of mine) {
     const k = wallKey(lk, o, a), win = byItself ? 86400 : 120, n = await wallHit('w:c:' + win + k, win), f = await wallHit('w:cf:' + win + k, win, 0);
     if (n - f > 1) return stop('this customer already got this exact message', h(a), 'The same message was about to go to one customer twice — the second was stopped', 'medium');
   }
-  if (byItself) {
+  const no = await PW().gate(kind, addrs, { sub: sub, triggered: !!(auto || ctxKind() || meta.own || meta.backlog), appt: !!meta.apptWelcome || /appt/i.test(auto + ' ' + s(meta.mainFive)) });
+  if (no) { try { const b = codeAls.getStore(); if (b && b.out) b.out.stopped = no; } catch (e) {} await stop('', h(addrs[0]), no === 'unreadable' ? 'A message was not sent: the count per person could not be read' : 'One person reached the daily limit of messages: the rest was not sent', 'medium'); return { fake: limitOut(lk, 'limit per person (' + no + ')'), why: 'limit per person (' + no + ')', limit: true }; }
+  if (byItself && !free) {
     let S = {}; try { S = await state(); } catch (e) {}
-    if (S.outPaused) return { fake: fakeOut(lk, 'automatic sends paused by the guard (🛡 Security)'), why: 'out paused' };
+    if (S.outPaused) return stopped(lk, 'automatic sends paused by the guard (🛡 Security)', 'out paused');
     const n = await wallHit('w:ch', 3600);   /* NOTOTAL: counted, never stopped */
     if (n === out.custHour + 1) { try { await incident('busy-hour', 'cust', 'More than ' + out.custHour + ' automatic customer messages in one hour (nothing was stopped: the limit is per customer)', 'info'); } catch (e) {} }
   }
   return null;
 }
 async function wallFailed(lk, o, info){ try { for (const a of outAddrs(lk, o)) { const k = wallKey(lk, o, a); await wallHit('w:cf:86400' + k, 86400); await wallHit('w:cf:120' + k, 120); } } catch (e) {} }
+/* PERSONWALL: who got nothing while automatic messages were stopped → ONE office To-Do per day with who, when and the first words (no push, no e-mail) */
+async function stoppedList(day, rows){
+  const L = list(rows).map(x => '• ' + new Date(Date.parse(x.at)).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' · ' + (list(x.to).join(', ') || s(x.to)).slice(0, 80) + ' · ' + s(x.words).split('\n')[0].slice(0, 70)); if (!L.length) return true;
+  const id = 'cust_stopped_' + day, now = new Date().toISOString(), C = require('../portal.js')._core, head = 'Automatic messages were stopped, so these did not go and will not go late by themselves. Look at each one: call, or send it yourself if it is still needed.';
+  const w = await C.kvListUpdate('gc_office_tasks', l => { const i = l.findIndex(x => s(x && x.id) === id), was = i > -1 && !l[i].done ? l[i] : null, had = was ? s(was.note).split('\n').slice(1) : [], all = had.concat(L.filter(x => had.indexOf(x) < 0)), note = [head].concat(all.slice(0, 150)).join('\n') + (all.length > 150 ? '\n… and ' + (all.length - 150) + ' more: Sent by the CRM' : '');
+    const it = Object.assign({ addedBy: 'Customer portal', addedAt: now, kind: 'cust_missed' }, was || {}, { id: was || i < 0 ? id : id + '_' + D.now().toString(36), label: '📨 ' + all.length + ' customer message' + (all.length === 1 ? '' : 's') + ' did not go: please look', note: note, updatedAt: now, done: false });
+    return { list: was ? l.map(x => x === was ? it : x) : l.concat([it]), check: l2 => l2.some(x => s(x && x.id) === it.id && s(x.note) === note) }; });
+  return !!(w && w.ok);
+}
+/* r328 and before switched an automation off when the limit per person was met: those marks go, and what they swallowed ("skipped: guard") is listed once */
+async function oldMarks(S){
+  const A = obj(S.autoPaused), ks = Object.keys(A).filter(k => /per-address cap/.test(s(A[k].why))); if (!ks.length) return 0;
+  const from = ks.map(k => s(A[k].at)).sort()[0], rows = (await require('./mailidx.js').crmRows()).filter(x => x && s(x.at) >= from && /^skipped: guard \((automation paused|per-address cap)\)/.test(s(x.status)));
+  if (!(await stoppedList(chicago(D.now()).day, rows.map(x => ({ at: x.at, to: list(x.to).length ? x.to : s(x.subject).replace(/^Text to /, ''), words: list(x.to).length ? x.subject : x.snippet }))))) return 0;   /* not saved: next hour */
+  await setState(o => { o.autoPaused = obj(o.autoPaused); ks.forEach(k => { delete o.autoPaused[k]; }); }); return rows.length;
+}
 /* mail-events.js: a bounce / complaint storm pauses automatic sends */
 async function onDelivery(evt){
   const t = low(evt && evt.type); if (!/bounced|complained/.test(t)) return null;
   let st; try { st = await settings(); } catch (e) { return null; }
   const n = await D.hit('ob', 3600);
   if (n > st.out.bounceHour) {
-    await setState(x => { if (x.outPaused) return undefined; x.outPaused = { at: new Date(D.now()).toISOString(), why: n + ' bounces / complaints in one hour' }; });
+    let first = false; await setState(x => { first = false; if (x.outPaused) return undefined; first = true; x.outPaused = { at: new Date(D.now()).toISOString(), why: n + ' bounces / complaints in one hour' }; });
+    if (first) { try { await require('../portal.js')._core.officeTodo('auto_stopped_' + chicago(D.now()).day, '⏸ Automatic messages to customers and subs are stopped', 'Too many e-mails came back in one hour. Customer messages wait one day; older ones come here as a list and never go late. An Admin looks at ⚙ Admin → 🛡 Security and presses Resume.', { kind: 'cust_missed' }); } catch (e) {} }   /* PERSONWALL: seen the same hour, not only in the 7 AM summary (no push, no e-mail) */
     await incident('bounce-storm', 'all', 'Bounce storm — automatic sends paused until an Admin resumes them', 'critical');
     return { paused: true };
   }
@@ -594,6 +649,7 @@ function digestHtml(incs, blk, held){
 async function tick(opts){
   opts = opts || {};
   const now = opts.now == null ? D.now() : opts.now, c = chicago(now), st = await settings(true), S = await state(true), out = { ok: true };
+  try { const om = await oldMarks(S); if (om) out.oldMarks = om; } catch (e) { out.oldMarksError = s(e && e.message).slice(0, 120); }
   const incs = list((await D.read(KEYS.inc)).v), b = obj((await D.read(KEYS.blocks)).v), q = list((await D.read(KEYS.q)).v);
   const nBlk = Object.keys(b).filter(k => !/^_lifted_/.test(k)).length, held = q.filter(x => x.status === 'held').length;
   if (c.hour === st.alerts.digestHour && S.lastDigest !== c.day) {
@@ -726,5 +782,5 @@ async function unlockFinish(email, code, ip){
 }
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
-module.exports = { codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };
+module.exports = { stoppedList, whatIs, limitOut, outAddrs, codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, asked, isAsked, ASK_DAY, sbKey, request, noteStaff, staffPressed, seen, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };

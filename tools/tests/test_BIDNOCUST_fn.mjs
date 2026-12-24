@@ -29,6 +29,7 @@ globalThis.fetch = async (url, init) => {
 };
 Object.assign(process.env, { RESEND_API_KEY: 'test-mail-key', CUST_QUIET_OFF: '1', TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tw-test', TWILIO_FROM: '+19015550100' }); delete process.env.PORTAL_MAIL_OFF;
 const F = W.fns(BUILD);
+require(path.join(FN, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 let PSF = null; try { PSF = require(path.join(FN, 'photo-share.js')); } catch (e) { PSF = null; }
 const DAY = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 

@@ -327,14 +327,14 @@ async function sendCampaign(rec, deadline){
     if (nowFn() > deadline) { more = true; break; }
     const b = campaignBodyFor(mine, c);
     const res = await news().sendNews({ to: c.email, subject: b.subject, html: b.html });
-    L[c.email] = { st: res.skipped ? 'unsubscribed' : (res.ok ? 'sent' : 'failed'), at: nowIso(), err: res.ok ? '' : s(res.error || res.status) };
+    L[c.email] = { st: res.skipped ? (/before January/.test(s(res.skipped)) ? 'portal only (customer from before January 4)' : 'unsubscribed') : (res.ok ? 'sent' : 'failed'), at: nowIso(), err: res.ok ? '' : s(res.error || res.status) };
     n++;
     if (n % 10 === 0) { try { await kvPut(LOG_KEY, log); } catch (e) {} }
     await sleep(+process.env.MKT_SEND_GAP_MS || 250);
   }
   try { await kvPut(LOG_KEY, log); } catch (e) {}
   const vals = Object.keys(L).map(function(k){ return L[k]; });
-  const stats = { total: aud.send.length + aud.skipped.length, sent: vals.filter(function(x){ return x.st === 'sent'; }).length, skipped: vals.filter(function(x){ return x.st === 'unsubscribed'; }).length, failed: vals.filter(function(x){ return x.st === 'failed'; }).length };
+  const stats = { total: aud.send.length + aud.skipped.length, sent: vals.filter(function(x){ return x.st === 'sent'; }).length, skipped: vals.filter(function(x){ return x.st === 'unsubscribed' || /^portal only/.test(x.st); }).length, failed: vals.filter(function(x){ return x.st === 'failed'; }).length };
   await update(function(d){ const r = get(d, 'campaigns', rec.id); if (!r || r.claim !== claim) return null; r.stats = stats; if (more) { r.status = 'approved'; r.claim = ''; } else { r.status = 'sent'; r.sentAt = nowIso(); } return [['campaigns', r.id]]; });
   return { sent: n, more: more, stats: stats };
 }

@@ -128,6 +128,7 @@ const req = require(FNDIR + '/portal-req.js');
 const portal = require(FNDIR + '/portal.js');
 const gcp = require(FNDIR + '/gc-portal.js');
 const C = portal._core;
+const B4 = await import(new URL('./lib/before4.mjs', import.meta.url)); B4.off(require, FNDIR);
 const EM = require(FNDIR + '/_lib/emergency.js');
 let ipn = 0;
 const ev = (b, hd) => ({ httpMethod: 'POST', headers: Object.assign({ origin: 'https://portal.grayco-cs.com', 'x-forwarded-for': '10.9.' + (++ipn % 250) + '.' + (ipn % 200) }, hd || {}), body: JSON.stringify(b) });
@@ -378,6 +379,10 @@ await t('function hygiene: pause installed, node --check, CORS for the portal', 
 Date.now = realNow;
 
 /* ═════════ the browser ═════════ */
+await t('customers from before January 4 get nothing by itself, a new one does (owner 12/24)', async () => {
+  world(); const b = await B4.check({ req: require, FN: FNDIR, C, admin: { email: 'wes.test@grayco-cs.com', role: 'admin', name: 'Wes Admin', admin: true }, pid: 'P1', oldTo: 'dana@example.test', sent: () => RESEND, addLead: async l => put('leads', [l]) });
+  assert.deepStrictEqual([b.old, b.fresh], [0, 1], JSON.stringify(b)); world();
+});
 if (!process.argv.includes('--no-browser')) {
   console.log('BROWSER');
   const { chromium } = require(PW);
