@@ -1,5 +1,6 @@
 /* ============================================================================
    GrayCo CRM — THE STEPS OF A CLAIM, on the page.   /claimsteps-ui.js   (patch CLAIMSTEPS)
+   · only for a person an Admin turned them on for (patch CLAIMSWITCH); everybody else sees the claim itself (claimfacts-ui.js);
    · on a claim: the steps on the left (a computer) or folded under the next step (a phone), one next button, at most six tabs and "More";
    · on the Insurance page: "Do these today", one line per claim;
    · for a claim from a program with its own system: the note, written from the finished steps, to copy.
@@ -16,6 +17,7 @@ function arr(v){ return Array.isArray(v) ? v : []; }
 function num(v){ var n = parseFloat(v); return isFinite(n) ? n : 0; }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function G(){ return W._gcClaims; }
+function stepsOn(){ var F = W._gcClaimFacts; return !F || F.on(); }   /* patch CLAIMSWITCH */
 function live(l){ return arr(l).filter(function(x){ return x && x.deleted !== true; }); }
 function iso(){ return new Date().toISOString(); }
 function dayKey(v){ var d = v ? new Date(v) : new Date(); return isNaN(d) ? '' : d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -62,8 +64,8 @@ function btn(b, cls){ return b ? '<button type="button" class="' + cls + '" data
 function nextCard(c, r){
   var n = first(c, r); if (!n) return '<div class="cst-next ok" data-next="done"><b>This claim is closed</b><p>Nothing is left to do.</p></div>';
   var own = n === r.cur, i = own ? r.steps.indexOf(n) + 1 : 0, d = own ? dueText(n.due) : '';
-  return '<div class="cst-next' + (own && n.due && n.due.late ? ' late' : '') + '" data-next="' + esc(n.k) + '"><span class="cst-l">' + (own ? 'Next: step ' + i + ' of ' + r.steps.length : 'Before the next step') + (d ? '<i>' + esc(d) + '</i>' : '') + '</span><b>' + esc(n.t || n.l) + '</b>' + (n.hint ? '<p>' + esc(n.hint) + (n.tel ? ' <a href="tel:' + esc(n.tel.replace(/[^\d+]/g, '')) + '">Call now</a>' : '') + '</p>' : '') +
-    (n.missing && n.missing.length ? '<ul>' + n.missing.slice(0, 6).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + (n.missing.length > 6 ? '<li>and ' + (n.missing.length - 6) + ' more</li>' : '') + '</ul>' : '') + btn(n.btn, 'cst-go') + btn(n.alt, 'cst-alt') +
+  return '<div class="cst-next' + (own && n.due && n.due.late ? ' late' : '') + '" data-next="' + esc(n.k) + '"><span class="cst-l">' + (own ? 'Next: step ' + i + ' of ' + r.steps.length : 'Before the next step') + (d ? '<i>' + esc(d) + '</i>' : '') + '</span><b>' + esc(n.t || n.l) + '</b>' + (n.hint ? '<p>' + esc(n.hint) + (n.tel ? ' <button type="button" class="cst-tel" data-cf-call="home|' + esc(c.id) + '" data-href="tel:' + esc(n.tel.replace(/[^\d+]/g, '')) + '">Call now</button>' : '') + '</p>' : '') +
+    (n.missing && n.missing.length ? '<ul>' + n.missing.slice(0, 6).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + (n.missing.length > 6 ? '<li>and ' + (n.missing.length - 6) + ' more</li>' : '') + '</ul>' : '') + btn(n.btn, 'cst-go') + btn(n.alt, 'cst-alt') + (W._gcClaimFacts && W._gcClaimFacts.form ? W._gcClaimFacts.form(c) : '') +
     (own && (n.btn || {}).a !== 'approvals' && (i = mine(c).length) ? '<p class="cst-w">' + (i === 1 ? '1 status mail waits' : i + ' status mails wait') + ' for your OK. <a href="#" role="button" data-a="approvals" data-v="">Open Approvals</a></p>' : '') +
     (r.waiting.length && own ? '<p class="cst-w">Waiting for others: ' + esc(r.waiting.map(function(o){ return first1(o.missing[0] || o.l); }).join('; ')) + '</p>' : '') + '</div>';
 }
@@ -87,7 +89,7 @@ function jobMail(c){ var a = s(((c.links || {}).dash || {}).email); return /^[^@
 function mailOn(){ try { return !!G().settings().programs.email.on; } catch (e) { return false; } }   /* e-mail to carriers and programs is switched off: only copying is offered */   /* the program's own address for this job (Sync page); nothing else is offered */
 function noteHtml(A, c, r){
   var p = program(c); if (!p) return ''; var since = s((c.steps || {}).notedAt), t = K.note(r.f, r, since, md);
-  return '<div class="cst-note" data-cstnote><b>Note for ' + esc(p) + '</b>' + (t ? '<pre>' + esc(t) + '</pre><div class="cst-b"><button type="button" class="cst-alt" data-a="cstcopy">Copy the note</button><button type="button" class="cst-alt" data-a="cstposted">It is posted</button>' + (jobMail(c) ? '<button type="button" class="cst-alt" data-a="cstmail">Put it in Approvals for ' + esc(jobMail(c)) + '</button>' : '') + '</div>' : '<p>Nothing new since ' + esc(md(since) || 'the start') + '.</p>') + '</div>';
+  return '<div class="cst-note" data-cstnote><b>Note for ' + esc(p) + '</b>' + (t ? '<pre>' + esc(t) + '</pre><div class="cst-b"><button type="button" class="cst-alt" data-a="cstcopy">Copy the note</button>' + (jobMail(c) ? '<button type="button" class="cst-alt" data-a="cstmail">Put it in Approvals for ' + esc(jobMail(c)) + '</button>' : '') + '</div>' : '<p>Nothing new since ' + esc(md(since) || 'the start') + '.</p>' + (s((c.steps || {}).noteText) ? '<div class="cst-b"><button type="button" class="cst-alt" data-a="cstcopy" data-v="last">Copy the last note again</button></div>' : '')) + '</div>';
 }
 /* the claim page puts these where the ten status buttons and the seventeen tabs were */
 var MAIN = [['cc', 'Overview'], ['mail', 'E-mail'], ['xa4', 'Estimates'], ['gallery', 'Photos'], ['docs', 'Papers'], ['mn4', 'Money']], MIT = [['cc', 'Overview'], ['drying', 'Drying'], ['rooms', 'Rooms'], ['gallery', 'Photos'], ['docs', 'Papers'], ['mail', 'E-mail']];
@@ -100,12 +102,20 @@ function tabs(A, list){
 function wide(A){ try { return A.root.clientWidth >= 900; } catch (e) { return true; } }
 function later(f){ return Promise.resolve().then(f); }
 function stepsBox(A, c, r, open, extra){ return '<details class="cst-all"' + (open ? ' open' : '') + '><summary data-a="cstall">' + r.done + ' of ' + r.total + ' steps done</summary>' + listHtml(A, c, r) + (extra || '') + '</details>'; }
+/* without steps: the claim itself on the left, the same tabs */
+function wrapPlain(A, c, list, body){
+  css(); var t = tabs(A, list), r, n = 0; if (!t) return ''; try { r = of(c); n = mine(c).length; } catch (e) { return ''; } later(function(){ run(c, r); });
+  return '<div class="cst"><aside class="cst-left" aria-label="The claim">' + W._gcClaimFacts.panel(A, c) + (n ? '<div class="cst-note"><p>' + (n === 1 ? '1 paper waits' : n + ' papers wait') + ' for the OK. <a href="#" role="button" data-a="approvals" data-v="">Open Approvals</a></p></div>' : '') + noteHtml(A, c, r) + '</aside><section class="cst-right">' + t + body + '</section></div>';
+}
 function wrap(A, c, list, body, phases){
+  if (!stepsOn()) return wrapPlain(A, c, list, body);
   css(); var r, t; try { r = of(c); t = tabs(A, list); } catch (e) { try { console.warn('[GC] claim steps', e); } catch (x) {} return ''; } if (!t) return '';
   later(function(){ run(c, r); });
   return '<div class="cst"><aside class="cst-left" aria-label="Steps of this claim">' + nextCard(c, r) + stepsBox(A, c, r, A.S.cstAll == null ? wide(A) : A.S.cstAll, '<details class="cst-hand"><summary>Status: ' + esc(c.phase) + '. Change it by hand</summary>' + phases + '</details>') + noteHtml(A, c, r) + '</aside><section class="cst-right">' + t + body + '</section></div>';
 }
-function easy(A, c){ css(); var r; try { r = of(c); } catch (e) { return null; } later(function(){ run(c, r); }); return { next: nextCard(c, r), strip: stepsBox(A, c, r, !!A.S.cstAll) }; }
+function easy(A, c){
+  if (!stepsOn()) { try { var r0 = of(c); later(function(){ run(c, r0); }); } catch (e) {} return { next: W._gcClaimFacts.panel(A, c), strip: '' }; }
+  css(); var r; try { r = of(c); } catch (e) { return null; } later(function(){ run(c, r); }); return { next: nextCard(c, r), strip: stepsBox(A, c, r, !!A.S.cstAll) }; }
 
 /* the status follows newer proof, forward only, once per claim and status */
 var RAN = {};
@@ -116,6 +126,7 @@ function today(claims){
   return arr(claims).filter(function(c){ return c && !c.auto && !c.deleted && c.phase !== 'Closed'; }).map(function(c){ var r; try { r = of(c); } catch (e) { return null; } var n = first(c, r); if (!n || (n.wait && !(n.due && n.due.late))) return null; return { c: c, n: n, late: !!(n.due && n.due.late), p: n.due && n.due.late ? 0 : n.k === 'approve' ? 1 : n.due ? 2 : 3 }; }).filter(Boolean).sort(function(a, b){ return a.p - b.p || (a.late ? num(a.n.due.left) - num(b.n.due.left) : 0) || (s(a.c.createdAt) < s(b.c.createdAt) ? -1 : 1); });
 }
 function todayHtml(A){
+  if (!stepsOn()) return W._gcClaimFacts.listHtml();
   css(); var l = today(G().visible()), show = A.S.cstToday ? l : l.slice(0, 6); if (!l.length) return '';
   return '<section class="cst-today" data-cst="today"><h3>Do these today <span>' + l.length + '</span></h3>' + show.map(function(x){ var d = dueText(x.n.due); return '<div class="cst-t' + (x.late ? ' late' : '') + '" data-claimrow="' + esc(x.c.id) + '"><button type="button" class="cst-tn" data-a="ins4open" data-v="' + esc(x.c.id) + '"><b>' + esc(G().ext.claimTitle(x.c)) + '</b><span>' + esc(x.n.t || x.n.l) + (x.n.missing && x.n.missing[0] ? ': ' + esc(first1(x.n.missing[0])) : '') + '</span></button>' + (d ? '<i>' + esc(d) + '</i>' : '<i></i>') + '<button type="button" class="cst-alt" data-a="cstrow" data-v="' + esc(x.c.id) + '">' + esc(x.n.btn.t) + '</button></div>'; }).join('') +
     (l.length > show.length ? '<button type="button" class="cst-alt" data-a="csttoday">Show all ' + l.length + '</button>' : '') + '</section>';
@@ -145,7 +156,7 @@ function wire(){
   X.cstmore = function(A){ A.S.cstMore = !A.S.cstMore; return A.render(true); };
   X.csttoday = function(A){ A.S.cstToday = true; return A.render(true); };
   /* from the list: the claim opens at the place of the button. One that changes or sends something is pressed on the claim itself, where one sees it */
-  X.cstrow = function(A, v){ var c = G().get(v), n; if (!c) return; n = first(c, of(c)); A.S.screen = 'claim'; A.S.claimId = v; A.S.tab = 'cc'; A.S.ep = ''; A.S.cstMore = false; try { A.root.scrollTop = 0; } catch (e) {} A.render(true); if (n && /^(csgo|cmpopen|approvals)$/.test(n.btn.a) && X[n.btn.a]) return X[n.btn.a](A, n.btn.v, null, null, c); };
+  X.cstrow = function(A, v){ var c = G().get(v), n; if (!c) return; n = first(c, of(c)); A.S.screen = 'claim'; A.S.claimId = v; A.S.tab = 'cc'; A.S.ep = ''; A.S.cstMore = false; try { A.root.scrollTop = 0; } catch (e) {} A.render(true); if (n && /^(csgo|cmpopen|approvals|cfappt)$/.test(n.btn.a) && X[n.btn.a]) return X[n.btn.a](A, n.btn.v, null, null, c); };
   X.cstmark = function(A, v, t, ev, c){
     var q = s(v).split('|'), k = q[0], st = q[1], key = 'cst-' + c.id + '-' + k, why = ''; if (K.KEYS.indexOf(k) < 0 || k === 'closed') return;
     if (st === 'skip') { why = s((A.S.drafts || {})[key]); if (why.length < 3) { A.S.cstWhy = k; A.S.err = 'Write in a few words why this step is skipped.'; return A.render(true); } delete A.S.drafts[key]; }
@@ -153,8 +164,9 @@ function wire(){
     return done(A, G().update(c.id, function(x){ x.steps = Object.assign({}, x.steps || {}); x.steps[k] = { state: st, why: why, by: me(), at: iso() }; }).then(function(){ return G().note(c.id, 'Step “' + l + '”: ' + (st === 'done' ? 'marked done.' : st === 'skip' ? 'skipped. ' + why : 'opened again.'), { internal: true }); }), st === 'open' ? 'Opened again' : st === 'skip' ? 'Skipped' : 'Done');
   };
   X.cstcopy = function(A, v, t, ev, c){
-    var r = of(c), x = K.note(r.f, r, s((c.steps || {}).notedAt), md), cb = W.navigator.clipboard;
-    return (cb && cb.writeText ? cb.writeText(x) : Promise.reject(new Error('no clipboard'))).then(function(){ A.toast('Copied. Paste it in ' + program(c) + ', then tap “It is posted”.', 5000); }, function(){ var p = A.root.querySelector('[data-cstnote] pre'); if (p) { var g = D.createRange(), z = W.getSelection(); g.selectNodeContents(p); z.removeAllRanges(); z.addRange(g); } A.toast('The note is marked: copy it.', 5000); });
+    var r = of(c), last = v === 'last', x = last ? s((c.steps || {}).noteText) : K.note(r.f, r, s((c.steps || {}).notedAt), md), cb = W.navigator.clipboard; if (!x) return;
+    /* copied = noted; nobody presses "posted" (patch CLAIMSWITCH). The words stay on the claim, to copy again */
+    return (cb && cb.writeText ? cb.writeText(x) : Promise.reject(new Error('no clipboard'))).then(function(){ A.toast('Copied. Paste it in ' + program(c) + '.', 5000); if (!last) return X.cstposted(A, 'copy', t, ev, c, x); }, function(){ var p = A.root.querySelector('[data-cstnote] pre'); if (p) { var g = D.createRange(), z = W.getSelection(); g.selectNodeContents(p); z.removeAllRanges(); z.addRange(g); } A.toast('The note is marked: copy it.', 5000); });
   };
   X.cstmail = function(A, v, t, ev, c){   /* only into Approvals: nothing leaves before somebody approves it there, where the address is shown */
     var r = of(c), x = K.note(r.f, r, s((c.steps || {}).notedAt), md), to = jobMail(c); if (!x || !to) return;
@@ -170,7 +182,7 @@ function wire(){
     var w = W.open('', '_blank'); if (!w) { A.S.err = 'The browser blocked the new window. Allow it for this page and tap again.'; return A.render(true); }
     w.document.write(W._gcBrandPrintHtml ? W._gcBrandPrintHtml(h) : h); w.document.close(); W.setTimeout(function(){ try { w.focus(); w.print(); } catch (x) {} }, 400);
   };
-  X.cstposted = function(A, v, t, ev, c){ return done(A, G().update(c.id, function(x){ x.steps = Object.assign({}, x.steps || {}, { notedAt: iso(), notedBy: me() }); }).then(function(){ return G().note(c.id, (v === 'mail' ? 'Note for ' + program(c) + ' is in Approvals, for ' + jobMail(c) + '.' : 'Note posted in ' + program(c) + '.'), { internal: true }); }), v === 'mail' ? 'In Approvals. Nothing is sent until it is approved.' : 'Marked as posted'); };
+  X.cstposted = function(A, v, t, ev, c, text){ return done(A, G().update(c.id, function(x){ x.steps = Object.assign({}, x.steps || {}, { notedAt: iso(), notedBy: me(), noteText: s(text) }); }).then(function(){ return G().note(c.id, (v === 'mail' ? 'Note for ' + program(c) + ' is in Approvals, for ' + jobMail(c) + '.' : 'Note for ' + program(c) + ' copied.'), { internal: true }); }), v === 'mail' ? 'In Approvals. Nothing is sent until it is approved.' : ''); };
   return true;
 }
 if (!wire()) D.addEventListener('DOMContentLoaded', wire);
@@ -178,7 +190,7 @@ if (!wire()) D.addEventListener('DOMContentLoaded', wire);
 var CSS = '@media (max-width:700px){.gcbb .gcbb-bar:has(+.cst) .gcbb-cmpbtn{display:none}}.cst .ins4-sec[data-ins4="next"]{display:none}.gcbb .gcbb-bar:has(+.cst) .gcbb-cmpbtn{background:#fff;color:var(--ink);border:1px solid #c9ccd9}.cst{display:block}.cst-left,.cst-right{min-width:0}' +
   '@container gcbb (min-width:900px){.cst{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}}' +
   '.cst-next{background:#fff;border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:10px;padding:14px 16px;margin:0 0 12px;display:flex;flex-direction:column;gap:6px;color:var(--ink)}.cst-next.late{border-left-color:var(--bad)}.cst-next.ok{border-left-color:var(--ok)}' +
-  '.cst-next>b{font-size:20px;line-height:1.2}.cst-next p{margin:0;font-size:14.5px;color:#475569}.cst-next p a{font-weight:700;color:var(--info);white-space:nowrap}.cst-next ul{margin:2px 0 4px;padding-left:18px;font-size:14.5px}.cst-l{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}.cst-l i,.cst-t i{font-style:normal;font-weight:700;color:var(--warn)}.cst-next.late .cst-l i,.cst-t.late i{color:var(--bad)}.cst-w{border-top:1px solid var(--line);padding-top:8px}' +
+  '.cst-next>b{font-size:20px;line-height:1.2}.cst-next p{margin:0;font-size:14.5px;color:#475569}.cst-next p a{font-weight:700;color:var(--info);white-space:nowrap}.gcbb .cst-tel{background:none;border:0;padding:0 4px;min-height:36px;font:700 14.5px Inter,Arial,sans-serif;color:#166534;text-decoration:underline;cursor:pointer}.cst-next ul{margin:2px 0 4px;padding-left:18px;font-size:14.5px}.cst-l{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}.cst-l i,.cst-t i{font-style:normal;font-weight:700;color:var(--warn)}.cst-next.late .cst-l i,.cst-t.late i{color:var(--bad)}.cst-w{border-top:1px solid var(--line);padding-top:8px}' +
   '.gcbb .cst-go{background:var(--gold);color:#1e293b;border:0;border-radius:8px;min-height:48px;padding:10px 16px;font-weight:700;font-size:16px;width:100%;margin-top:4px}.gcbb .cst-go:hover{filter:brightness(.96)}.gcbb .cst-alt{background:#fff;color:var(--ink);border:1px solid #c9ccd9;border-radius:8px;min-height:44px;padding:8px 14px;font-weight:600;font-size:14.5px}.gcbb .cst-alt:hover{border-color:#8b90a8}.cst button:focus-visible,.cst summary:focus-visible,.cst-today button:focus-visible{outline:3px solid #2563eb;outline-offset:2px}' +
   '.cst-all{background:#fff;border:1px solid var(--line);border-radius:10px;margin:0 0 12px;color:var(--ink)}.cst-all>summary{padding:12px 14px;font-weight:700;cursor:pointer;min-height:44px}.cst-list{list-style:none;margin:0;padding:0 6px 6px}.cst-s>button{width:100%;display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;background:none;border:0;border-radius:8px;min-height:44px;padding:4px 8px;text-align:left;font-size:15px}.cst-s>button:hover{background:#f4f5f9}' +
   '.cst-s em{font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;border:1.5px solid #b9bdcc;color:#5B5F75}.cst-s.done em{background:var(--ok);border-color:var(--ok);color:#fff}.cst-s.now em{background:var(--gold);border-color:var(--gold);color:#1e293b}.cst-s.now span{font-weight:700}.cst-s small{font-size:13px;color:var(--muted)}.cst-s.none span,.cst-s.skip span{color:#5B5F75}' +

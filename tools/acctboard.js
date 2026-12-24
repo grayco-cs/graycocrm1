@@ -22,7 +22,7 @@ function AJ(){ return A().AJ; }
 function L(){ return W._gcLumpSum; }
 function canSee(){ try { return !!A() && !!(W._gcMaintCanSee && W._gcMaintCanSee()) && (A().me().priv || isPM()); } catch (e) { return false; } }
 /* prices are on this page: a PM yes, an assistant PM or a super no (by role) */
-function isPM(){ try { return /^project manager$/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role())); } catch (e) { return false; } }
+function isPM(){ try { return /^(project manager|insurance)$/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role())); /* patch CLAIMWAY */ } catch (e) { return false; } }
 function canPay(){ try { return !!(L() && L().canUse()); } catch (e) { return false; } }
 var S = { el: null, pid: '', q: '', show: 'open', tick: {}, pay: null, adding: false, msg: null, sig: '' };
 

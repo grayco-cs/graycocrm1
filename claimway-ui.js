@@ -34,8 +34,10 @@ function leadNext(l){
   if (digits(l.phone || l.clientPhone || (l.leadExtra || {}).phone).length < 10) return 'Needs a phone number';
   return s(l.contactedAt) ? 'Set the appointment' : 'Call the customer and set the appointment';
 }
-function leadRow(l){ var t = ''; try { t = leadNext(l); } catch (e) {} return t ? '<div class="gcw-n" data-gcw-next="' + esc(l.id) + '">Next: ' + esc(t) + '</div>' : ''; }
-function leadBox(l){ var t = ''; try { t = leadNext(l); } catch (e) {} css(); return t ? '<div class="gcw-box" data-gcw-box="1"><small>Next step</small><b>' + esc(t) + '</b></div>' : ''; }
+/* patch CLAIMSWITCH: without steps only the fact that nobody can call yet */
+function noSteps(){ return !!(W._gcNoSteps && W._gcNoSteps()); }
+function leadRow(l){ var t = ''; try { t = leadNext(l); } catch (e) {} if (noSteps()) return /phone/.test(t) ? '<div class="gcw-n">No phone number yet</div>' : ''; return t ? '<div class="gcw-n" data-gcw-next="' + esc(l.id) + '">Next: ' + esc(t) + '</div>' : ''; }
+function leadBox(l){ var t = ''; try { t = leadNext(l); } catch (e) {} css(); if (noSteps()) return /phone/.test(t) ? '<div class="gcw-box" data-gcw-box="1"><b>No phone number yet</b></div>' : ''; return t ? '<div class="gcw-box" data-gcw-box="1"><small>Next step</small><b>' + esc(t) + '</b></div>' : ''; }
 
 /* ══ THE CLAIM BLOCK ON THE JOB ══════════════════════════════════════════════════════════════════ */
 function claimOf(pid){
@@ -63,7 +65,7 @@ function ofClaim(c){
 function msgBtn(c){ var m = W._gcMsgOne, h = ''; if (!m || !m.claimBtn || !m.claimOpen) return ''; try { h = m.claimBtn(c, 'gcw-msg').replace('data-a="msgs"', 'data-gcw-mail="' + esc(c.id) + '"'); } catch (e) { warn(e); } return h; }
 function inner(c, btn){
   var f = facts(c), a = f.adj, all = ofClaim(c); if (!all) { f.rows = f.rows.filter(function(r){ return r[0] === 'Loss'; }); a = {}; }
-  return '<div class="gcw-h"><b>Insurance claim</b>' + (f.next && c.phase !== 'Closed' ? '<span>Next: ' + esc(f.next) + '</span>' : '') + (all ? msgBtn(c) : '') + (btn ? '<button type="button" class="gcw-open" data-gcw-open="' + esc(c.id) + '">Open claim</button>' : '') + '</div><dl>'
+  return '<div class="gcw-h"><b>Insurance claim</b>' + (f.next && c.phase !== 'Closed' && !noSteps() ? '<span>Next: ' + esc(f.next) + '</span>' : '') + (all ? msgBtn(c) : '') + (btn ? '<button type="button" class="gcw-open" data-gcw-open="' + esc(c.id) + '">Open claim</button>' : '') + '</div><dl>'
     + f.rows.map(function(r){ return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>'; }).join('')
     + (a.name || a.tel || a.mail ? '<div><dt>Adjuster</dt><dd>' + esc(a.name || 'No name yet') + (a.tel ? ' <a href="tel:' + esc(a.tel) + '">Call</a>' : '') + '</dd></div>' : '') + '</dl>';
 }
@@ -108,7 +110,7 @@ function give(id, name){
 /* the button in the claim's head, and the list it opens there (no pop-up) */
 function leftLine(c){   /* patch INSEND: said on the claim itself until there is a supplement or a person said that none is needed */
   if (!seesMoney() || c.phase === 'Closed' || supps(c).length || s(((c.closeout || {}).supp || {}).state)) return ''; var t = ''; try { t = W._gcXactCmpUI.leftText(c); } catch (e) {} css();
-  try { if (W._gcClaimSteps.of(c).cur.k === 'appr') return ''; } catch (e) {}   /* the next step says it already */
+  if (!noSteps()) try { if (W._gcClaimSteps.of(c).cur.k === 'appr') return ''; } catch (e) {}   /* the next step says it already */
   return t ? '<div class="gcw-fin gcw-left"><b>' + esc(t) + '</b><button type="button" class="gcbb-btn" data-a="cmpopen">Look at the supplement</button></div>' : '';
 }
 function giveHtml(A, c){ return leftLine(c) + giveIt(A, c); }

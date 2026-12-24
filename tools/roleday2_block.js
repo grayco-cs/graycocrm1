@@ -130,7 +130,7 @@ function wrapHelp(){
 }
 /* the PM role's day-one left menu (patch RP's W._gcRP.menu is wrapped once more, outermost) */
 var PM_HIDE = { marketing: 1, roofscout: 1, cordova: 1, gmail: 1, claude: 1, products: 1, mastercrm: 1 };
-function pmRole(){ try { return !!(W._gcRP && typeof W._gcRP.role === 'function' && W._gcRP.role() === 'Project Manager'); } catch (e) { return false; } }
+function pmRole(){ try { return !!(W._gcRP && typeof W._gcRP.role === 'function' && /^(Project Manager|Insurance)$/.test(W._gcRP.role()) /* patch CLAIMWAY */); } catch (e) { return false; } }
 function wrapMenu(){
   var R = W._gcRP; if (!R || typeof R.menu !== 'function' || R.menu.__rd) return;
   var o = R.menu;

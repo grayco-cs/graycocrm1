@@ -120,6 +120,7 @@ function go(i, how){
     function(e){ delete BUSY[i.cid]; warn(e); set(i, { st: 'fail', err: 'Not sent. ' + (s(e && e.message) || 'Try again.') }); });
 }
 function after(i){
+  if (W._gcClaimFacts) try { W._gcClaimFacts.sent(i); } catch (e) { warn(e); }   /* patch CLAIMSWITCH: a message to the customer is the first contact */
   if (i.way === 'text' && i.rec && i.rec.kind) { try { W.dispatchEvent(new CustomEvent('gc-phonetext-sent', { detail: { id: 'SMSO_' + i.cid, pid: i.pid, rec: i.rec, held: !!i.held, text: i.text } })); } catch (e) {} }
   if (OV && OV.isConnected && OV.__mo && OV.__mo.x.key === i.key && i.way === 'portal') loadPortal(OV.__mo);
 }
@@ -610,6 +611,6 @@ function pick(){
 }
 var NEWBTN = '<button type="button" class="mo-newbtn" data-mo-new="1" style="background:#166534!important;color:#fff!important">＋ New message</button>';
 D.addEventListener('click', function(e){ var t = e.target && e.target.closest && e.target.closest('[data-mo-new],[data-mo-lead]'); if (!t) return; e.preventDefault(); e.stopPropagation(); if (t.hasAttribute('data-mo-lead')) open('lead', t.getAttribute('data-mo-lead')); else { var o = t.closest('[data-mo-pick]'); if (o) o.remove(); pick(); } }, true);
-W._gcMsgOne = { on: function(){ return !off(); }, render: render, open: open, pick: pick, tick: tick, find: find, claimBtn: claimBtn, claimOpen: openClaim, claimCount: function(id){ var w = CN.by[s(id)]; return w ? +w.n || 0 : 0; }, claimLoad: loadN, unread: unread, asked: askN, newBtn: function(){ if (off()) return ''; css(); return NEWBTN; }, queue: function(){ return JSON.parse(JSON.stringify(q())); }, saved: function(){ return SAVED.slice(); } };
+W._gcMsgOne = { on: function(){ return !off(); }, render: render, open: open, pick: pick, tick: tick, find: find, claimBtn: claimBtn, claimOpen: openClaim, claimCount: function(id){ var w = CN.by[s(id)]; return w ? +w.n || 0 : 0; }, claimLoad: loadN, claimWaits: function(){ return Object.keys(CN.by).map(function(k){ return CN.by[k]; }); } /* patch CLAIMSWITCH */, unread: unread, asked: askN, newBtn: function(){ if (off()) return ''; css(); return NEWBTN; }, queue: function(){ return JSON.parse(JSON.stringify(q())); }, saved: function(){ return SAVED.slice(); } };
 try { console.log('[GC] 💬 One message box: team, text, portal, e-mail (patch MSGONE) — _gcMsgOne'); } catch (e) {}
 })();

@@ -7,7 +7,7 @@ const { crmReady } = await import(pathToFileURL(path.join(HERE, 'lib/crmready.mj
 let pass = 0, fail = 0; const ok = (m, c, i) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 700))); };
 resetCloud(); const now = new Date().toISOString(), ago = h => new Date(Date.now() - h * 36e5).toISOString(), day = d => ago(d * 24).slice(0, 10);
 ACCOUNTS['holder.demo@grayco-cs.com'] = { id: 'u2', name: 'Demo Holder', role: 'staff' };
-cset('users', [{ id: 'u1', name: 'Demo Admin', email: 'admin.demo@grayco-cs.com', role: 'Admin', active: true }, { id: 'u2', name: 'Demo Holder', email: 'holder.demo@grayco-cs.com', role: 'Insurance', active: true, phone: '(901) 555-0122' }]);
+cset('users', [{ id: 'u1', name: 'Demo Admin', email: 'admin.demo@grayco-cs.com', role: 'Admin', active: true }, { id: 'u2', name: 'Demo Holder', email: 'holder.demo@grayco-cs.com', role: 'Insurance', active: true, phone: '(901) 555-0122' }]); /* patch CLAIMSWITCH: the steps are for a person an Admin turned them on for */ cset('gc_team_settings', { claimSteps: Object.fromEntries([{ email: 'admin.demo@grayco-cs.com' }, { email: 'holder.demo@grayco-cs.com' }].map(u => [u.email, true])) });
 const P = (id, client, n) => ({ id, name: client, client, phone: '(901) 555-01' + n, status: 'active', type: 'Insurance Claim', isInsurance: true, pm: 'Demo Holder', address: n + ' Example Oak Dr, Memphis, TN 38104', updatedAt: now });
 cset('projects', [P('P1', 'Dana Sample', 31), P('P2', 'Rowan Example', 32), P('P3', 'Avery Demo', 33), P('P4', 'Kim Placeholder', 34)]);
 const est = (id, side, rcv, h) => ({ id, version: 1, label: side === 'grayco' ? 'Our estimate' : 'Adjuster estimate', side, importedAt: ago(h), lines: [{ id: id + 'l', room: 'Kitchen', desc: 'Base cabinetry', cat: 'CAB', sel: 'LOW', qty: 10, unit: 'LF', price: rcv / 10, rcv, acv: rcv * 0.8, dep: rcv * 0.2 }], totals: { lineItems: rcv, rcv, dep: rcv * 0.2, recDep: rcv * 0.2, acv: rcv * 0.8 }, header: {} });
@@ -39,7 +39,7 @@ try {
   const out = kind => A.ev(([id, kind]) => { window._gcClaims.outbox().filter(o => o.claimId === id && o.kind === kind && o.status === 'approval').forEach(o => { o.status = 'sent'; o.sentAt = new Date().toISOString(); o.approvals = { pm: { by: 'x' }, owner: { by: 'y' } }; }); window.__xa.render(true); }, [ID, kind]);
   const waits = kind => A.ev(([id, kind]) => window._gcClaims.outbox().filter(o => o.claimId === id && o.kind === kind).map(o => o.status).join(), [ID, kind]);
   const at = async (k, more) => { await nav({ screen: 'claim', claimId: ID, tab: 'cc' }); for (let i = 0; i < 8 && await next() !== k; i++) await sleep(400); const n = await next(); path_.push(k + ' ' + taps); ok(more || ('next step: ' + k), n === k, [n, await txt('#xh .cst-next')]); return n === k; };
-  await at('contact'); await tap('.cst-go');
+  await at('contact'); await tap('.cst-go', 900); await tap('[data-a="cfapptsave"]', 2500);
   await at('inspect'); await tap('[data-a="cstopen"][data-v="inspect"]', 500); await tap('[data-a="cstmark"][data-v="inspect|done"]');
   await at('auth'); await tap('.cst-go', 3500); ok('the authorization waits, the next step is free', await next() !== 'auth', [await next(), await txt('#xh .cst-next'), (await claim(ID)).docs]);
   const paperIn = async k => { for (let i = 0; i < 40; i++) { if (((await claim(ID)).docs || []).some(d => d.kind === k)) return true; await sleep(500); } return false; }; ok('the paper is on the claim', await paperIn('workauth'), (await claim(ID)).docs);
