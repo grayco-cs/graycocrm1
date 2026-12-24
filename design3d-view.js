@@ -1,4 +1,6 @@
 /* design3d-view.js — patch PORTAL3D: one full-screen window that shows a 3D design, used by the customer portal and by the CRM ("See it").
+     patch ROOMDESIGN: load may also give { choose, review }: the page then lets the customer pick (roompick.js) and asks for a save or a send with
+     act(op, data) → Promise<{ ok, … }>; a rejected promise = no signal.
      GCDesign3D.open({ kind: 'html'|'image'|'pdf'|'model', title, lang, load: function → Promise<{ html | blob | url | model }> })
    An attached .html is somebody else's code: it runs only in /design3d-frame.html, in an iframe with sandbox="allow-scripts allow-pointer-lock"
    and never allow-same-origin — it cannot read a sign-in, a cookie, storage or the page around it, and what it "says" to this page is dropped.
@@ -39,6 +41,7 @@ function open(o){
     if (e.origin === 'null' || mine) e.stopImmediatePropagation();
     if (!mine || !d || typeof d !== 'object' || typeof d.gc3d !== 'string') return;
     if (d.gc3d === 'ready' && me.send) { var f = me.send; me.send = null; f(me.frame.contentWindow); }
+    else if (d.gc3d === 'act' && o.act && !me.sandboxed && +d.n > 0) { var wn = me.frame.contentWindow, back = function(r){ if (CUR === me) wn.postMessage({ gc3dDid: +d.n, r: r || { ok: false } }, location.origin); }; Promise.resolve().then(function(){ return o.act(String(d.op), d.data || {}); }).then(back, function(){ back({ ok: false, offline: true }); }); }
     else if (d.gc3d === 'shown') done(); else if (d.gc3d === 'failed' && !me.sandboxed) fail(t.no3d);
   };
   me.key = function(e){ if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
@@ -52,7 +55,7 @@ function open(o){
   }
   Promise.resolve().then(function(){ return o.load(); }).then(function(r){
     if (CUR !== me) return; if (!r) throw new Error('nothing');
-    if (o.kind === 'model') { if (!r.model) throw new Error('no model'); frame('/design3d-model.html?look=1', false, function(w){ w.postMessage({ gc3dModel: r.model, lang: o.lang || 'en' }, location.origin); }); return; }
+    if (o.kind === 'model') { if (!r.model) throw new Error('no model'); frame('/design3d-model.html?look=1', false, function(w){ w.postMessage({ gc3dModel: r.model, lang: o.lang || 'en', choose: r.choose || null, review: r.review || null, id: o.id || '' }, location.origin); }); return; }
     if (o.kind === 'html') return htmlOf(r).then(function(h){ if (CUR !== me) return; frame('/design3d-frame.html', true, function(w){ w.postMessage({ gc3dHtml: h }, '*'); }); });   /* '*': a closed box has no address to name; the frame is our own page */
     var u = r.url; if (r.blob) { u = URL.createObjectURL(r.blob); me.urls.push(u); }
     if (o.kind === 'pdf') { var a = el('a', 'min-height:48px;display:inline-flex;align-items:center;padding:0 20px;border-radius:12px;background:#1d1d1f;color:#fff;font-weight:700;text-decoration:none', '📄 ' + t.pdf); a.href = u; a.target = '_blank'; a.rel = 'noopener'; msg.textContent = ''; msg.appendChild(a); me.shown = true; ov.setAttribute('data-shown', '1');

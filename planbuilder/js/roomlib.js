@@ -5,6 +5,7 @@
 // Colors are screen approximations. A maker is named only with a color that maker is known to sell; everything else is described plainly.
 // rk = which piece the 3D draws (roomfix3d.js), v = which model of it. Pure data: no page, no 3D. The rest of the list is in roomcat.js.
 import { ROOMCAT, DOORS2, LAYN } from './roomcat.js';
+import { FINISHES, ROOMPARTS } from './roomparts.js';
 import { ROOMINSIDE, HARDWARE } from './roominside.js';
 
 const slug = s => String(s).toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -12,7 +13,7 @@ const out = [];
 const add = (id, category, kind, name, unit, color, x = {}) => out.push({ id, category, kind, name, unit, price: 0, labor: 0, color, sku: '', vendor: '', notes: '', priceNeeded: true, laborNeeded: true, ...x });
 
 /* metal finishes: faucets, shower trim, pulls, lights, glass hardware */
-export const METALS = [['chrome', 'Polished chrome', '#eef0f2', 0.08], ['nickel', 'Brushed nickel', '#b9b5ad', 0.32], ['stainless', 'Stainless', '#c3c6c9', 0.3], ['black', 'Matte black', '#1d1d1f', 0.55], ['brass', 'Brushed brass', '#b8935a', 0.3], ['gold', 'Champagne bronze', '#c2a27a', 0.28], ['bronze', 'Oil-rubbed bronze', '#3d2f26', 0.45], ['copper', 'Copper', '#a9643f', 0.3]];
+export const METALS = FINISHES.map(([id, name, , color, rough]) => [id, name, color, rough]);
 export const metal = id => METALS.find(m => m[0] === id) || METALS[0];
 /* cabinet pulls */
 export const PULLS = HARDWARE;
@@ -105,4 +106,4 @@ O('rd-sconce', 'electrical', 'Wall light – glass and metal', '#b8935a', 0.45, 
 [['GAF', 'Timberline HDZ', 'gaf-hdz', [['Oyster Gray', '#8b8a86'], ['Fox Hollow Gray', '#6d6a66'], ['Birchwood', '#9a8d7a'], ['Copper Canyon', '#7f5139']]], ['Owens Corning', 'Duration', 'oc-duration', [['Colonial Slate', '#5f6467'], ['Harbor Blue', '#4f6070'], ['Chateau Green', '#4a5a4b'], ['Terra Cotta', '#8b5238']]], ['CertainTeed', 'Landmark', 'ct-landmark', [['Pewter', '#77797a'], ['Driftwood', '#7a6c5b'], ['Resawn Shake', '#80634a'], ['Cobblestone Gray', '#8f8f8b'], ['Hunter Green', '#3e4c40']]]].forEach(([brand, line, k, L]) => L.forEach(([cn, c]) => add(`rf-${k}-${slug(cn)}`, 'roofing', 'roof', `${brand} ${line} – ${cn}`, 'SQ', c, { brand, colorName: cn, material: 'Architectural shingle' })));
 [['light gray', '#a5a6a4'], ['blue gray', '#5c6873'], ['dark brown', '#46362c'], ['tan', '#a69377'], ['black', '#29292a'], ['red brown', '#6d4237']].forEach(([n, c]) => add(`rf-arch-plain-${slug(n)}`, 'roofing', 'roof', `Architectural shingle – ${n}`, 'SQ', c, { material: 'Architectural shingle' }));
 
-export const ROOMLIB = [...out, ...ROOMCAT, ...ROOMINSIDE];
+export const ROOMLIB = [...out, ...ROOMCAT, ...ROOMINSIDE, ...ROOMPARTS];

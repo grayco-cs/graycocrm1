@@ -429,6 +429,8 @@ export function installEB(app) {
       const cloud = (await app.ebPlans()).find(r => r && r.id === planId);
       if (cloud) app.openCloudPlan(cloud); else if (local) app.open(local);
       if (q.get('view') === 'estimate' && app.setView) app.setView('estimate');
+      if (q.get('send') && app.sendStep) { try { history.replaceState(null, '', location.pathname + '?plan=' + encodeURIComponent(planId) + (job ? '&job=' + encodeURIComponent(job) : '')); } catch (e) { /* the address stays */ } app.sendStep.open(); }   /* patch PBSIMPLE: “Send to customer” on the job's 3D design */
+      const ch = q.get('choice'); if (ch && job && app.useCustomerChoice) { try { history.replaceState(null, '', location.pathname + '?plan=' + encodeURIComponent(planId) + '&job=' + encodeURIComponent(job)); } catch (e) { /* the address stays */ } await app.useCustomerChoice(planId, job, ch); }   /* patch ROOMDESIGN: "Use these choices"; a reload does not do it twice */
       return;
     }
     if (!job) return;

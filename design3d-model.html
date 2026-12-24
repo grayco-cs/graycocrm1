@@ -3,18 +3,23 @@
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>3D design</title>
 <!-- patch PORTAL3D: a plan builder model for a customer: turn, walk, whole. design3d-view.js opens it as design3d-model.html?look=1 and hands it
      the model (already cut down by design3d-core.js forCustomer: no price, quantity, note or name). It draws with PlanBuilder's own 3D view and a
-     looks-only product list (catalog-look.js in place of catalog.js, and of layers.js: no price list ever loads here). Nothing is saved or sent. -->
+     looks-only product list (catalog-look.js in place of catalog.js, and of layers.js: no price list ever loads here). Nothing is saved or sent.
+     patch ROOMDESIGN: with "choose" (staff turned on "Let the customer choose") roompick.js draws the page instead: styles, colors, "Send my choices".
+     It saves nothing by itself: it asks the page around it (say 'act' → gc3dDid), which knows who is signed in. -->
 <script type="importmap">{ "imports": { "three": "/planbuilder/vendor/three.module.min.js", "three/addons/": "/planbuilder/vendor/addons/",
   "/planbuilder/js/catalog.js": "/planbuilder/js/catalog-look.js", "/planbuilder/js/layers.js": "/planbuilder/js/catalog-look.js" } }</script>
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#f4f4f2;font-family:Inter,system-ui,sans-serif}#view-pane{position:fixed;inset:0}</style>
 </head><body class="pb-look"><div id="view-pane"></div>
 <script type="module">
-const up = window.parent, say = t => up.postMessage({ gc3d: t }, location.origin);
+const up = window.parent, say = t => up.postMessage({ gc3d: t }, location.origin), wait = {}; let n = 0;
+const act = (op, data) => new Promise(res => { wait[++n] = res; up.postMessage({ gc3d: 'act', n, op, data }, location.origin); });
+window.addEventListener('message', e => { if (e.source !== up || e.origin !== location.origin || !e.data || !e.data.gc3dDid) return; const f = wait[e.data.gc3dDid]; delete wait[e.data.gc3dDid]; if (f) f(e.data.r || { ok: false }); });
 if (up !== window) {
   let on = false;
   window.addEventListener('message', async e => {
     if (on || e.source !== up || e.origin !== location.origin || !e.data || !e.data.gc3dModel) return; on = true;
     try {
+      if (e.data.choose) { document.body.className = ''; const { start } = await import('/planbuilder/js/roompick.js'); window.__pick = await start({ model: e.data.gc3dModel, choose: e.data.choose, review: e.data.review || null, id: e.data.id, lang: e.data.lang, act }); say('shown'); return; }
       const [{ View3D }, { lookBar }, { DEFAULT_CATALOG }] = await Promise.all([import('/planbuilder/js/view3d.js'), import('/planbuilder/js/look.js'), import('/planbuilder/js/catalog.js')]);
       const P = e.data.gc3dModel, none = () => {};
       const app = { project: P, catalog: DEFAULT_CATALOG, level: P.levels[0], selection: null, customer: true, plan: { drawSoon: none }, select: none, pickFrom3D: none, commit: none };

@@ -26,7 +26,7 @@
 //      is on screen and answers a tap; the measure tool answers taps; customer view turns on and off; the job survives a
 //      reload.
 //   E. on every page: no page errors, no blocking pop-ups (alert / confirm / prompt).
-import { pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs';
+import { press, reveal } from './pbframe_press.mjs'; import { pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = path.resolve(process.argv[2] || '.'), shots = process.argv[3] || '';
@@ -184,7 +184,7 @@ try {
   const floor = await A.ev(() => { const l = PlanBuilder.takeoffNow().lines.find(l => l.category === 'flooring' && l.unit === 'SF' && l.qty > 0); return l && { id: l.productId, name: (PlanBuilder.catalog.find(p => p.id === l.productId) || {}).name, qty: l.qty }; });
   ok(!!floor, 'A5. a floor line is taken off', floor);
   await A.ev(() => { const b = document.querySelector('#pbe-setup [data-later]'); if (b) b.click(); });   /* the setup questions sheet (owner 12/15, 44e21d27) pops up after a build: 'Answer later' */
-  ok((await tap(A, '#btn-catalog')).hit, 'A5. 📦 Catalog answers');
+  await reveal(p, '#btn-catalog'); ok((await tap(A, '#btn-catalog')).hit, 'A5. 📦 Catalog answers');
   await p.waitForSelector('.cat-table tbody tr', { timeout: 20000 });
   await p.fill('#modal input[type="search"]', floor.name);
   await sleep(500);
@@ -204,16 +204,14 @@ try {
   // 6. the menus
   await A.ev(() => document.querySelector('[data-view="plan"]').click());
   for (const [sel, h] of [['#btn-projects', /Jobs|Projects/i], ['#btn-rend', /Rendition/i]]) {
-    const t = await tap(A, sel); await sleep(1200);
+    await reveal(p, sel); const t = await tap(A, sel); await sleep(1200);   /* patch PBSIMPLE: from More */
     const head = await A.ev(() => !document.querySelector('#modal').hidden && (document.querySelector('#modal h2') || {}).textContent || '');
     ok(t.hit && h.test(head), 'A6. ' + sel + ' opens its window', head);
     await A.ev(() => PlanBuilder.closeModal());
   }
-  await tap(A, '#btn-export'); await sleep(300);
-  await A.ev(() => document.querySelector('[data-exp="csv"]').click()); await sleep(1500);
+  await press(p, '[data-exp="csv"]'); await sleep(1500);
   ok(A.downloads.some(f => /\.csv$/.test(f)), 'A6. Export → estimate CSV downloads', A.downloads);
-  await tap(A, '#btn-file'); await sleep(300);
-  await A.ev(() => document.querySelector('[data-file="save"]').click()); await sleep(1500);
+  await press(p, '[data-file="save"]'); await sleep(1500);
   ok(A.downloads.some(f => /\.json$/.test(f)), 'A6. File → Save to computer downloads the job', A.downloads);
   const before = await A.ev(() => ({ id: PlanBuilder.project.id, walls: PlanBuilder.level.walls.length, grand: Math.round(PlanBuilder.takeoffNow().totals.grand) }));
   await sleep(1200);
@@ -288,7 +286,7 @@ try {
   await shot(A, 'e2e-B8-estimate-builder');
 
   // 9. the scope → the private sub bid job
-  ok((await tap(A, '#btn-pbm-eb', fr)).hit, 'B8. PlanBuilder\'s 📋 Estimate Builder button closes the builder again');
+  await reveal(fr, '#btn-pbm-eb'); ok((await tap(A, '#btn-pbm-eb', fr)).hit, 'B8. PlanBuilder\'s 📋 Estimate Builder button closes the builder again');
   await sleep(1500);
   ok(await A.ev(() => { const o = document.getElementById('gc-est-overlay'); return !(o && o.classList.contains('gc-pbm-over')); }), 'B8. …and PlanBuilder is back on top, as it was');
   await fr.evaluate(() => PlanBuilder.setView('estimate')); await sleep(1500);
@@ -363,29 +361,29 @@ try {
   await A.ev(() => { const b = document.querySelector('#pbe-setup [data-later]'); if (b) b.click(); });   /* the setup questions sheet after a build: 'Answer later' */
   const tb = await A.ev(() => [...document.querySelectorAll('.topbar button, .topbar [data-view]')].filter(b => !b.hidden && b.offsetParent && !b.closest('.menu')).map(b => { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { id: b.id || b.dataset.view || b.textContent.trim().slice(0, 12), out: r.right > innerWidth + 1 || r.left < -1 || r.width < 1 || !(hit === b || b.contains(hit)) }; }));
   await A.ev(() => scrollTo(0, 0));
-  ok(tb.length >= 8 && tb.every(b => !b.out), 'D. every top-bar button can be reached (on screen, or by swiping its row) and is not covered', tb.filter(b => b.out));
-  if (await A.ev(() => !document.querySelector('#btn-projects').offsetParent)) {
-    const t0 = await tap(A, '#btn-file'); await sleep(400);
-    const t1 = await tap(A, '[data-file="projects"]'); await sleep(1000);
-    ok(t0.hit && t1.hit && await A.ev(() => !document.querySelector('#modal').hidden), 'D. File → Projects opens (Projects lives in the File menu on a phone)', [t0, t1]);
+  ok(tb.length >= 7 && tb.every(b => !b.out), 'D. every top-bar and bottom-bar button is on screen and is not covered', [tb.length, tb.filter(b => b.out)]);
+  {
+    const t0 = await reveal(p, '#btn-projects'); await sleep(400);
+    const t1 = await tap(A, '#btn-projects'); await sleep(1000);
+    ok(t0 && t1.hit && await A.ev(() => !document.querySelector('#modal').hidden), 'D. More → Projects opens on a phone', [t0, t1]);
     await A.ev(() => PlanBuilder.closeModal());
   }
   for (const sel of ['#btn-catalog', '#btn-rend']) {
-    const t = await tap(A, sel); await sleep(1000);
+    await reveal(p, sel); await sleep(300); const t = await tap(A, sel); await sleep(1000);
     ok(t.hit && await A.ev(() => !document.querySelector('#modal').hidden), 'D. ' + sel + ' takes a tap and opens', t);
     ok(await docOver(p) <= 1, 'D. ' + sel + ': no sideways page scroll', await docOver(p));
     await A.ev(() => PlanBuilder.closeModal());
   }
   for (const v of ['estimate', 'plan']) {
-    const t = await tap(A, `[data-view="${v}"]`); await sleep(1200);
+    const vs = v === 'estimate' ? '#pbf-est' : `[data-view="${v}"]`; await reveal(p, vs); await sleep(300); const t = await tap(A, vs); await sleep(1200);   /* patch PBSIMPLE: on a phone the estimate is in More */
     ok(t.hit && await A.ev(() => PlanBuilder.view) === v && await docOver(p) <= 1, 'D. the ' + v + ' view takes a tap, no sideways scroll', { t, over: await docOver(p) });    await A.ev(() => { const b = document.querySelector('#pbe-setup [data-later]'); if (b) b.click(); });   /* the first estimate asks the setup questions once (pbeasy.js): 'Answer later' */
   }
   const X2 = await extent(p);
   const m2 = await measure(A, p, X2.x0, X2.x1, X2.y0, true);
   ok(Math.abs(ft(m2) - (X2.x1 - X2.x0)) < 0.2, 'D. 📏 measure answers two taps with the length', m2);
-  let t = await tap(A, '#btn-customer'); await sleep(600);
+  await reveal(p, '#btn-customer'); await sleep(300); let t = await tap(A, '#btn-customer'); await sleep(600);
   ok(t.hit && await A.ev(() => PlanBuilder.customer === true), 'D. 👁 Customer view turns on with a tap');
-  t = await tap(A, '#btn-customer'); await sleep(600);
+  await reveal(p, '#btn-customer'); await sleep(300); t = await tap(A, '#btn-customer'); await sleep(600);
   const q = await A.ev(() => (document.querySelector('#pb-ask .pa-msg') || {}).textContent || '');
   ok(/Leave customer view/.test(q) && await A.ev(() => PlanBuilder.customer === true), 'D. turning it off asks first, in the page (the customer may be looking)', q);
   const t2 = await tap(A, '#pb-ask-ok'); await sleep(600);

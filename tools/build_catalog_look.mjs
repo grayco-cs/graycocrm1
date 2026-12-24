@@ -12,7 +12,7 @@ export const DEFAULT_CATALOG = [
 ${rows.join(',\n')}
 ];
 const BY = new Map(DEFAULT_CATALOG.map(p => [p.id, p]));
-export function findProduct(catalog, id) { return id == null ? null : BY.get(id) || null; }
+export function findProduct(catalog, id) { return id == null ? null : BY.get(id) || (/^own-/.test(id) && catalog ? catalog.find(p => p.id === id) || null : null); }
 export function applyLayers() {}   // stands in for layers.js too: the customer's page has no layers (studs, pipes, wires)
 `;
 if (process.argv.includes('--check')) { const ok = fs.existsSync(OUT) && fs.readFileSync(OUT, 'utf8') === txt; console.log(ok ? 'catalog-look.js is in step' : 'catalog-look.js is NOT in step: run node tools/build_catalog_look.mjs'); process.exit(ok ? 0 : 1); }

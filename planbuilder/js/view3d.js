@@ -12,12 +12,15 @@ import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildRoomFix, mergeGroup, tileMat as roomTile } from './roomfix3d.js';   // patch ROOMDESIGN
-import { outdoorMat, buildOutdoor, buildOutdoorOpening, finishOutdoor } from './outdoor3d.js';   // patch OUTDOOR
+import { paintOn } from './accent.js';   // patch ROOMDESIGN: one wall in its own color
+import { outdoorMat, buildOutdoor, buildOutdoorOpening, finishOutdoor, doorGround } from './outdoor3d.js';
+import { garagesOf, stepsOf, garageDrop, slabBoxes, lowerHeads } from './outdoor-core.js';   // patch OUTDOOR
 import { opensUp } from './room-core.js';
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
 import { LOOK } from './look.js';
+import { FINISHES } from './roomparts.js';
 
 // How much the device can draw: 'high' (desktop GPU) or 'low' (phones, tablets, software rendering).
 // localStorage pb.quality = 'high' / 'low' overrides.
@@ -124,13 +127,19 @@ export class View3D {
   _ground() {
     const gt = new THREE.CanvasTexture(surfaceCanvas('grass', '#5f7d45', 'ground'));
     gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(2000 / 6, 2000 / 6); gt.colorSpace = THREE.SRGBColorSpace; gt.anisotropy = 8;
-    const g = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: '#ffffff', map: gt, roughness: 1 }));
+    /* patch PBSIMPLE: a round lawn that fades into the sky (it was a square whose corner stood out against it) */
+    const gg = new THREE.RingGeometry(0.01, 1000, 48, 12), gp = gg.attributes.position, gu = gg.attributes.uv, gc = new Float32Array(gp.count * 4);
+    for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), y = gp.getY(i), d = Math.hypot(x, y); gu.setXY(i, x / 2000 + 0.5, y / 2000 + 0.5); gc.set([1, 1, 1, 1 - Math.min(1, Math.max(0, (d - 160) / 760))], i * 4); }
+    gg.setAttribute('color', new THREE.BufferAttribute(gc, 4));
+    const g = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: '#ffffff', map: gt, roughness: 1, vertexColors: true, transparent: true, fog: false })); g.renderOrder = -1;
     g.rotation.x = -Math.PI / 2; g.position.y = -FLOOR_DEPTH - 0.02; g.receiveShadow = true; g.userData.ground = true;
     this.ground = g; this.scene.add(g);
     const grid = new THREE.GridHelper(600, 120, 0x39e1ff, 0x1d5f8f); grid.position.y = -FLOOR_DEPTH - 0.01; grid.material.transparent = true; grid.material.opacity = 0.0;
     this.grid = grid; this.scene.add(grid);
     // the editing stage: dark floor with a fine blueprint grid
-    const dg = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: '#07080a', roughness: 0.95, metalness: 0 }));
+    const dg = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: '#07080a', roughness: 0.95, metalness: 0 })); dg.renderOrder = -1;
+    /* patch PBSIMPLE: the everyday 3D: a plain green ground and the sky. No grass picture, no shadows on it, no street or trees: those doubled the time to open. They are in the pictures and behind "Yard and street" */
+    this._groundDark = dg.material; this._groundPlain = new THREE.MeshBasicMaterial({ color: '#93b068', vertexColors: true, transparent: true, fog: false, toneMapped: false });
     dg.rotation.x = -Math.PI / 2; dg.position.y = -FLOOR_DEPTH - 0.02; dg.receiveShadow = true; dg.userData.ground = true;
     this.darkGround = dg; this.scene.add(dg);
     const eg = new THREE.GridHelper(400, 80, 0x19e6c1, 0x3a4652); eg.position.y = -FLOOR_DEPTH - 0.012; eg.material.transparent = true; eg.material.opacity = 0.55; eg.material.depthWrite = false;
@@ -148,22 +157,24 @@ export class View3D {
   _applyLook() {
     const studio = this.opts.studio, holo = this.opts.holo, real = this.realLook;
     const sky = !holo && (studio ? real && this.studio && this.studio.st.finished : real);
-    this.sky.visible = sky || holo;
+    const plain = !sky && !holo && !studio, out = sky || plain;
+    this.sky.visible = out || holo;
     this.ground.visible = sky;
-    this.darkGround.visible = !sky && !holo && !studio;   // Studio's Finished look turns it on (studio3d)
-    this.editGrid.visible = !sky && !holo && !studio;
-    this.scene.background = sky || holo ? null : new THREE.Color('#0b0d10');
-    this.scene.fog.color.set(sky ? '#d9e4ee' : holo ? '#06101f' : '#0b0d10');
-    this.scene.fog.near = sky ? 260 : 400; this.scene.fog.far = sky ? 1400 : 1600;
-    this.hemi.color.set(sky ? 0xe4eefc : 0xe6ecf5); this.hemi.groundColor.set(sky ? 0x4f5a44 : 0x3a3f46); this.hemi.intensity = sky ? 0.62 : 0.85;
-    this.sun.intensity = sky ? 2.15 : 2.2; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = sky ? 0.95 : 1.0;
-    this.scene.environmentIntensity = studio ? 0.75 : sky ? 0.55 : 0.7;
+    this.darkGround.material = plain ? this._groundPlain : this._groundDark; this.darkGround.visible = plain;   // Studio's Finished look turns it on (studio3d)
+    this.editGrid.visible = false;
+    this.scene.background = out || holo ? null : new THREE.Color('#0b0d10');
+    this.scene.fog.color.set(out ? '#d9e4ee' : holo ? '#06101f' : '#0b0d10');
+    this.scene.fog.near = out ? 260 : 400; this.scene.fog.far = out ? 1400 : 1600;
+    this.hemi.color.set(out ? 0xe4eefc : 0xe6ecf5); this.hemi.groundColor.set(out ? 0x4f5a44 : 0x3a3f46); this.hemi.intensity = out ? 0.62 : 0.85;
+    this.sun.intensity = out ? 2.15 : 2.2; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = out ? 0.95 : 1.0;
+    this.scene.environmentIntensity = studio ? 0.75 : out ? 0.55 : 0.7;
     return sky;
   }
 
   resize() {
     const r = this.el.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
+    const was = [Math.round(r.width * 4), Math.round(r.height * 4), this.renderer.getPixelRatio(), this.camera.uuid].join(); if (was === this._sized) return; this._sized = was;   /* patch PBSIMPLE: the same size: nothing to draw again */
     this.renderer.setSize(r.width, r.height, false);
     this.renderer.domElement.style.width = r.width + 'px'; this.renderer.domElement.style.height = r.height + 'px';
     if (this.camera.isOrthographicCamera) { const h = this.camera.userData.h || 40, a = r.width / r.height; Object.assign(this.camera, { left: -h * a, right: h * a, top: h, bottom: -h }); }
@@ -173,8 +184,27 @@ export class View3D {
     if (this._aoComposer) this._aoComposer.setSize(r.width, r.height);
     this.render();
   }
+  /* patch PBSIMPLE: several changes, one picture. Opening the 3D drew the whole house 8 times one after another */
+  hold() { this._hold = (this._hold || 0) + 1; }
+  /* The first 3D of a plan makes hundreds of shapes and pictures (cabinet fronts, tile, stone). They are kept and shared, so make them
+     here one at a time with the page free in between; putting the house together after that takes a moment. */
+  async _slices(jobs, ms = 40) { let t = performance.now(); for (const j of jobs) { try { j(); } catch (e) { /* the build itself says so */ } if (performance.now() - t > ms) { await new Promise(r => setTimeout(r, 0)); t = performance.now(); } } }
+  async warm() {
+    const P = this.app.project; if (!P || this.opts.holo || this.opts.studio) return; const s = P.settings || {}, g = new THREE.Group(), seen = new Set(), jobs = [];
+    const mat = (id, span, o) => { const k = id + '|' + (o && o.side || 0); if (id && !seen.has(k)) { seen.add(k); jobs.push(() => this.productMat(id, '#cccccc', span, o)); } };
+    mat(s.exteriorFinishId, 4); (P.roofs || []).forEach(r => mat(r.materialId, 3, { side: THREE.DoubleSide })); if ((P.roofs || []).length) mat(s.exteriorFinishId, 4, { side: THREE.DoubleSide });
+    P.levels.forEach(L => { L.rooms.forEach(r => mat(r.floorId, 2)); L.walls.forEach(w => mat(w.finishOut, 4)); L.items.forEach(it => jobs.push(() => this.buildItem(it, g, L))); });
+    await this._slices(jobs); this._odL = this._odG = null;   /* the lamps are counted again by the real build */
+  }
+  /* the first time, the graphics card has to prepare every material. Let it do that beside the page, not with the page standing still */
+  async ready(ms = 20000) { const tx = new Set(); this.root.traverse(o => { if (o.isMesh && o.visible) [].concat(o.material).forEach(m => { if (m && m.map && m.map.image) tx.add(m.map); }); }); if (this.renderer.initTexture) await this._slices([...tx].map(t => () => this.renderer.initTexture(t)));
+    if (!this.renderer.compileAsync) return; this.scene.updateMatrixWorld(true); const all = this.scene.children, done = (() => { this.scene.children = all.filter(o => o.visible); try { return this.renderer.compileAsync(this.scene, this.camera); } finally { this.scene.children = all; } })();   /* only what is in the view, not the grass or the grids kept for later */
+    try { await Promise.race([done, new Promise(r => setTimeout(r, ms))]); } catch (e) { /* then the first drawing does it */ } }
+  release(draw = true) { this._hold = Math.max(0, (this._hold || 0) - 1); if (this._hold || !this._held) return; this._held = false; if (draw) this.render(); }
   render(cameraOnly) {
     if (!cameraOnly) this._shadowDirty = true;
+    if (this._hold) { this._held = true; return; }
+    if (this._camRaf) { cancelAnimationFrame(this._camRaf); this._camRaf = 0; }
     this.renderer.shadowMap.needsUpdate = this._shadowDirty; this._shadowDirty = false;
     if (this.opts.holo && this.composer) this.composer.render();
     else if (this._aoReady()) { this._aoPass.camera = this.camera; this._aoComposer.passes[0].camera = this.camera; this._aoComposer.render(); }
@@ -208,12 +238,13 @@ export class View3D {
   }
   // Orbit / zoom / pan: one draw per screen frame, at a lower resolution while moving, sharp again when it stops.
   _cameraMoved() {
+    if (this._hold) { this._held = true; return; }
     clearTimeout(this._sharpT); this._sharpT = setTimeout(() => this._sharpen(), 220);
     if (this.fullRatio > 1 && !this._lowRes) { this._lowRes = true; this._setRatio(1); this.render(true); return; }   // resizing clears the canvas, so draw now
     if (this._camRaf) return;
-    this._camRaf = requestAnimationFrame(() => { this._camRaf = 0; this.render(true); });
+    this._camRaf = requestAnimationFrame(() => { this._camRaf = 0; if (this.visible) this.render(true); });
   }
-  _sharpen() { clearTimeout(this._sharpT); if (!this._lowRes) return; this._lowRes = false; this._setRatio(this.fullRatio); this.render(true); }
+  _sharpen() { clearTimeout(this._sharpT); if (!this._lowRes) return; this._lowRes = false; this._setRatio(this.fullRatio); if (this.visible) this.render(true); }
   _setRatio(r) {
     this.renderer.setPixelRatio(r);
     if (this.composer) { const s = this.el.getBoundingClientRect(); this.composer.setPixelRatio(r); this.composer.setSize(s.width, s.height); }
@@ -379,7 +410,7 @@ export class View3D {
       }
       const pts0 = []; L0.walls.forEach(w => pts0.push(w.a, w.b));
       if (pts0.length) this.root.add(contactShadow(bbox(pts0), -FLOOR_DEPTH + 0.012));
-      if (real && this.opts.phaseView !== 'before') { const site = buildSite(this, P); if (site) { site.userData.L3 = 'site'; this.root.add(site); } }
+      if (real && this.opts.phaseView !== 'before' && !(/^(kitchen|bath)$/.test(P.roomKind || '') && !P.roofs.length)) {   /* patch PBSIMPLE: a street and trees belong to a house, not to one room */ const site = buildSite(this, P); if (site) { site.userData.L3 = 'site'; this.root.add(site); } }
     }
     if (this.app.water3d && !this.opts.holo) this.app.water3d(this);   // water / fire damage marking and the drying log
     if (this.app.attic3d && !this.opts.holo) this.app.attic3d(this);   // patch ATTICPLAN: an attic plan (attic3d.js)
@@ -471,14 +502,17 @@ export class View3D {
   buildLevel(level, g, cut) {
     const P = this.app.project, s = P.settings;
     const tag = (o, step, kind) => { o.userData.build = { stage: (this._stage || 0) + step, kind }; return o; };
+    const gar = this._gar = this.opts.holo || this.opts.studio ? null : garagesOf(P, level); this._steps = this.opts.holo || this.opts.studio ? [] : stepsOf(P, level);   // patch OUTDOOR2: a garage slab is lower
     // subfloor / slab under the walls and inside rooms (not under yards, patios and drives)
     const pts = []; level.walls.forEach(w => pts.push(w.a, w.b)); level.rooms.filter(r => !r.outdoor).forEach(r => pts.push(...r.points));
     if (pts.length) {
       const b = bbox(pts), pad = 0.35;
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(b.w + pad * 2, FLOOR_DEPTH, b.h + pad * 2), this.mat('#b9b5ab'));
-      slab.position.set(b.x + b.w / 2, -FLOOR_DEPTH / 2, b.y + b.h / 2); slab.receiveShadow = true; slab.castShadow = true;
-      slab.userData.L3 = 'found'; slab.userData.xshell = true;
-      g.add(tag(slab, 0, 'grow'));
+      slabBoxes({ x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }, gar).forEach(q => {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(q.w, FLOOR_DEPTH, q.h), this.mat('#b9b5ab'));
+        slab.position.set(q.x + q.w / 2, -FLOOR_DEPTH / 2, q.y + q.h / 2); slab.receiveShadow = true; slab.castShadow = true;
+        slab.userData.L3 = 'found'; slab.userData.xshell = true;
+        g.add(tag(slab, 0, 'grow'));
+      });
     }
     // floors
     level.rooms.forEach(r => {
@@ -490,12 +524,12 @@ export class View3D {
       if (m.map) this._uvPlanar(geo, m.userData.repeatFt || 2);
       const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true;
       // outside areas sit on the ground (first level only); rooms sit on the slab
-      mesh.position.y = r.outdoor ? (level.elevation > 0 ? 0.02 : -FLOOR_DEPTH + 0.03 + (/deck/i.test(r.name) ? 0.5 : 0)) : 0.02;
+      mesh.position.y = r.outdoor ? (level.elevation > 0 ? 0.02 : -FLOOR_DEPTH + 0.03 + (/deck/i.test(r.name) ? 0.5 : 0)) : 0.02 - (gar && gar.rooms.includes(r) ? gar.drop : 0);
       mesh.userData.pick = { kind: 'room', id: r.id, levelId: level.id };
       if (r.outdoor) mesh.userData.L3 = 'site';
       g.add(tag(mesh, r.outdoor ? 0 : 1, 'rise'));
       if (r.outdoor) { const n0 = g.children.length; this._outdoorExtras(r, mesh, g, level); g.children.slice(n0).forEach(c => { c.userData.L3 = 'site'; }); }
-      else { const fa = floorAO(r.points, 0.035); fa.userData.fao = 1; g.add(fa); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
+      else { const fa = floorAO(r.points, 0.035); fa.userData.fao = 1; const low = gar && gar.rooms.includes(r); if (low) fa.position.y -= gar.drop; g.add(fa); if (r.baseboard !== false && !this.opts.holo && !low) this._baseboards(r, level, g, cut); }
       if (this.opts.ceilings && !cut && !r.outdoor) {
         const cg = geo.clone(); const cm = new THREE.Mesh(cg, this.productMat(r.ceilingId || s.ceilingFinishId, '#fafafa', 2, { side: THREE.BackSide }));
         cm.position.y = (r.height || level.height) - 0.01; g.add(cm);
@@ -515,7 +549,7 @@ export class View3D {
       const m = lerp(w.a, w.b, 0.5);
       const side = (sg) => ({ x: m.x + right.x * sg * (t / 2 + 0.5), y: m.y + right.y * sg * (t / 2 + 0.5) });
       let matR, matL;
-      const roomColor = (pt) => { const r = this.roomAt(pt, level); return r && r.wallFinishId ? this.productMat(r.wallFinishId, '#f1efe9') : this.mat('#efede7'); };
+      const roomColor = (pt) => { const r = this.roomAt(pt, level), id = paintOn(r, w); return id ? this.productMat(id, '#f1efe9') : this.mat('#efede7'); };
       if (w.exterior) {
         const sg = this.outsideSign(w, level);   // +1: right side (local +z) is inside
         const outM = this.productMat(w.finishOut || s.exteriorFinishId, '#d9d4c5', 4);
@@ -524,7 +558,7 @@ export class View3D {
       } else { matR = roomColor(side(1)); matL = roomColor(side(-1)); }
       const edgeM = this.mat('#d8d4cc');
       const mats = [edgeM, edgeM, edgeM, edgeM, matR, matL];
-      const pieces = wallPieces(w, level.openings, H);
+      const pieces = lowerHeads(gar, w, level, wallPieces(w, level.openings, H), H);
       pieces.forEach(pc => {
         let z0 = pc.z0, z1 = pc.z1;
         if (cutH != null) { if (z0 >= cutH) return; z1 = Math.min(z1, cutH); }
@@ -583,6 +617,7 @@ export class View3D {
         if (sill > 0) add(new THREE.BoxGeometry(width + cw * 2.4, 0.09, ct + 0.18), trimM, 0, -h / 2 - 0.05, z + sd * 0.06);
       });
     }
+    doorGround(this, grp, o, w, level, width, t, g);   // patch OUTDOOR2: a garage door comes down to its apron, other outside doors get a step
     if (!this.opts.holo && buildOutdoorOpening(this, grp, p, o, width, h, t)) { /* patch OUTDOOR: garage, entry and patio doors */ }
     else if (o.type === 'window') {
       add(new THREE.BoxGeometry(width - fr * 2, h - fr * 2, 0.04), glass, 0, 0, 0);
@@ -601,11 +636,12 @@ export class View3D {
       const hingeX = (o.hinge === 'right' ? 1 : -1) * (width / 2 - fr);
       const pivot = new THREE.Group(); pivot.position.set(hingeX, 0, 0); grp.add(pivot);
       grp.remove(leaf); leaf.position.set(-hingeX, -fr / 2, 0); pivot.add(leaf);
-      pivot.rotation.y = -(o.flip ? -1 : 1) * (o.hinge === 'right' ? -1 : 1) * 0.35;   // same side as the swing arc on the plan
-      const hw = this.mat('#b9b5ad', { metalness: 0.9, roughness: 0.3 });
+      pivot.rotation.y = -(o.flip ? -1 : 1) * (o.hinge === 'right' ? -1 : 1) * (w.exterior ? 0 : 0.35);   // same side as the swing arc on the plan; the front door is closed (patch PBSIMPLE)
+      const fin = k => { const f = FINISHES.find(x => x[0] === k) || FINISHES[1]; return this.mat(f[3], { metalness: f[0] === 'white' ? 0 : f[0] === 'black' ? 0.35 : 0.9, roughness: f[4] }); }, hw = o.mhdl ? fin(o.mhdl) : this.mat('#b9b5ad', { metalness: 0.9, roughness: 0.3 });   /* patch ROOMDESIGN: the handle and the hinges in the finish that was picked */
+      if (o.mhng) [-1, 0, 1].forEach(q => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.32, 12), fin(o.mhng)); m.position.set(0, q * (h / 2 - 0.75), (o.flip ? -1 : 1) * 0.1); m.userData.pick = grp.userData.pick; m.userData.pt = 'hng'; pivot.add(m); });
       [1, -1].forEach(sz => {
-        const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 16), hw); rose.rotation.x = Math.PI / 2; rose.position.set(-hingeX * 1.8, -0.55, sz * 0.1); pivot.add(rose);
-        const lever = new THREE.Mesh(RB(0.42, 0.06, 0.06, 0.025), hw); lever.position.set(-hingeX * 1.8 + Math.sign(hingeX || 1) * 0.17, -0.55, sz * 0.16); pivot.add(lever);
+        const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 16), hw); rose.rotation.x = Math.PI / 2; rose.position.set(-hingeX * 1.8, -0.55, sz * 0.1); rose.userData.pt = 'hdl'; rose.userData.pick = grp.userData.pick; pivot.add(rose);
+        const lever = new THREE.Mesh(RB(0.42, 0.06, 0.06, 0.025), hw); lever.position.set(-hingeX * 1.8 + Math.sign(hingeX || 1) * 0.17, -0.55, sz * 0.16); lever.userData.pt = 'hdl'; lever.userData.pick = grp.userData.pick; pivot.add(lever);
       });
     } else if (o.type === 'garage') {
       const panel = add(new THREE.BoxGeometry(width - fr * 2, h - fr, 0.2), this.mat(color, { roughness: 0.5 }), 0, -fr / 2, 0);
@@ -764,7 +800,7 @@ export class View3D {
     } else {
       add(RB(W, H, D), m, 0, H / 2, 0);
     }
-    if (p && ['landscape', 'hardscape', 'outdoor'].includes(p.category) && level.elevation === 0) grp.position.y -= FLOOR_DEPTH * (this._onSlab(it, level) ? 0 : 1);
+    if (p && ['landscape', 'hardscape', 'outdoor'].includes(p.category) && level.elevation === 0) grp.position.y -= this._onSlab(it, level) ? garageDrop(this._gar, it) : FLOOR_DEPTH; else if (this._gar) grp.position.y -= garageDrop(this._gar, it);
     g.add(this._tag(grp, 4, type === 'tree' || type === 'shrub' ? 'pop' : 'drop'));
   }
   // Is a placed item inside a (non-outdoor) room, i.e. standing on the slab rather than the ground?
@@ -791,6 +827,9 @@ export class View3D {
       }
     } else {
       const { faces, gables } = roofTriangles(sec, base);
+      /* patch PBSIMPLE: the outer half of the wall under it came through the shingles as a white line. The rafters sit on the plate: the roof is lifted by what the slope loses over half a wall, and the gable wall goes up with it */
+      const half = Math.max(0.25, ...level.walls.filter(w => w.exterior).map(w => (w.thickness || 0.5) / 2)), lift = sec.style === 'gable' || sec.style === 'hip' || sec.style === 'shed' ? Math.max(0, +sec.pitch || 0) / 12 * half + 0.03 : 0, up = p => ({ ...p, z: p.z + lift });
+      if (lift) { const low = p => Math.abs(p.z - base) < 1e-6, strip = []; gables.forEach(T => T.forEach((a, i) => { const b = T[(i + 1) % 3]; if (low(a) && low(b)) strip.push([a, b, up(b)], [a, up(b), up(a)]); })); [faces, gables].forEach(L => L.forEach((T, i) => { L[i] = T.map(up); })); gables.push(...strip); }
       const mk = (tris, m) => {
         const pos = []; tris.forEach(tri => tri.forEach(p => pos.push(p.x, p.z, p.y)));
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
@@ -1016,17 +1055,36 @@ export class View3D {
   _modelBox() {
     const box = new THREE.Box3();
     if (this.opts.studio && this.studio && this.studio.groups.length) this.studio.groups.forEach(g => box.expandByObject(g));
-    else box.setFromObject(this.root);
+    else { this.root.updateMatrixWorld(true); this.root.children.forEach(o => { if (!o.userData.site && !o.userData.contact) box.expandByObject(o); }); }   /* patch PBSIMPLE: the house, not its street and trees */
     return box;
   }
   fit(smooth) {
     const box = this._modelBox();
     if (box.isEmpty()) { this.camera.position.set(40, 40, 60); this.controls.target.set(0, 0, 0); this.render(); return; }
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-    const r = Math.max(size.x, size.z, size.y * 1.5) * 0.72 + 8;   /* closer: the building fills the view (was ×0.9 + 10, the house looked tiny) */
     this._fitShadows(c, size);
-    const [ox, oz] = this._toFront(r * 0.75, r * 1.0);
-    this.flyTo(new THREE.Vector3(c.x + ox, c.y + r * 0.6, c.z + oz), c, smooth ? 900 : 0);
+    /* patch PBSIMPLE: the front corner of the house, from a little above a person's head; a room without a roof from higher up, to look in, but low enough to see (and tap) the backsplash under the wall cabinets */
+    const roof = !this.opts.studio && this.opts.showRoof && !this.opts.cutaway && ((this.app.project || {}).roofs || []).length > 0, up = roof ? 0.3 : 0.56, [ox, oz] = this._toFront(0.62, 1.0);
+    const dir = new THREE.Vector3(ox, up, oz).normalize(), aspect = this.camera.aspect || 1;
+    this.flyTo(c.clone().addScaledVector(dir, this._fitDistance(box, c, dir, aspect < 1 ? 0.9 : 0.68, 0.72)), c, smooth ? 900 : 0); if (!smooth) this._clearTrees();
+  }
+  /* a tree between the camera and the house stays out of the picture */
+  _clearTrees(all) {
+    const trees = []; this.root.traverse(o => { if (o.userData.tree) trees.push(o); }); if (!trees.length) return; if (all) { trees.forEach(o => { o.visible = true; }); return; }
+    const box = this._modelBox(); if (box.isEmpty()) return; const cam = this.camera; cam.updateMatrixWorld(true); const q = new THREE.Vector3(), c = box.getCenter(new THREE.Vector3()), far = cam.position.distanceTo(c); let x0 = 9, x1 = -9;
+    for (let k = 0; k < 8; k++) { q.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).project(cam); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); }
+    trees.forEach(o => { o.getWorldPosition(q); const near = cam.position.distanceTo(q) < far, behind = q.clone().applyMatrix4(cam.matrixWorldInverse).z > 0; q.project(cam); o.visible = !near || behind || q.x < x0 - 0.12 || q.x > x1 + 0.12; });
+  }
+  /* how far back the camera stands so the box takes this share of the picture's width (and no more than that of its height) */
+  _fitDistance(box, c, dir, wide, tall) {
+    const cam = new THREE.PerspectiveCamera(this.camera.fov || 50, this.camera.aspect || 1, 0.1, 5000), q = new THREE.Vector3(), R = box.getSize(new THREE.Vector3()).length() / 2;
+    let a = R * 0.6 + 2, b = R * 12 + 20;
+    for (let i = 0; i < 24; i++) {
+      const d = (a + b) / 2; cam.position.copy(c).addScaledVector(dir, d); cam.lookAt(c); cam.updateMatrixWorld(true); let x0 = 9, x1 = -9, y0 = 9, y1 = -9, behind = false;
+      for (let k = 0; k < 8; k++) { q.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse); if (q.z > -0.5) { behind = true; break; } q.applyMatrix4(cam.projectionMatrix); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      if (behind || (x1 - x0) / 2 > wide || (y1 - y0) / 2 > tall || Math.max(x1, -x0) > 0.96) a = d; else b = d;
+    }
+    return b;
   }
   // Double-click a piece: the camera glides in to frame it.
   focusOn(pick) {
@@ -1134,13 +1192,11 @@ export class View3D {
       this._look = e => { const q = this._lk; this._lk = { x: e.clientX, y: e.clientY }; if (e.buttons !== 1 || this._drag || !q) return; const s = (this.lookDir || 1) * 0.004; this.walk.yaw -= (e.clientX - q.x) * s; this.walk.pitch = Math.max(-1.2, Math.min(1.2, this.walk.pitch - (e.clientY - q.y) * s)); };   /* patch ROOMDESIGN: from where the finger is (movementX is empty on some phones) */
       this._lk = null; this._lkDown = e => { this._lk = { x: e.clientX, y: e.clientY }; }; el.addEventListener('pointerdown', this._lkDown);
       el.addEventListener('pointermove', this._look);
-      this.rebuild();
-      this.app.onWalk && this.app.onWalk(true);
-      this._walkStep();
+      this.hold(); try { this.rebuild(); this.app.onWalk && this.app.onWalk(true); this._walkStep(); } finally { this.release(); }   /* one drawing */
     } else if (!on && this.walk) {
       this.renderer.domElement.removeEventListener('pointermove', this._look); this.renderer.domElement.removeEventListener('pointerdown', this._lkDown);
       this.walk = null; this.opts.ceilings = this._ceilBefore; this.roomLight.intensity = 0;
-      this.controls.enabled = true; this.rebuild(); this.fit();
+      this.controls.enabled = true; this.hold(); try { this.rebuild(); this.fit(); } finally { this.release(); }
       this.app.onWalk && this.app.onWalk(false);
     }
   }
@@ -1156,6 +1212,8 @@ export class View3D {
   _blocked(x, z) { return (this._solid || []).some(s => projectOnSeg({ x, y: z }, s.a, s.b).d < s.r); }
   _walkStep() {
     const w = this.walk, k = this._keys, cam = this.camera;
+    /* patch PBSIMPLE: steps run out and the room light comes up by time, not by drawings: a slow computer drew on for 25 seconds after he stood still. f = 1 at 60 a second */
+    const nowT = performance.now(), f = Math.min(60, Math.max(0, (nowT - (w.stepT || nowT - 16.7)) / 16.7)), ease = q => 1 - Math.pow(1 - q, f); w.stepT = nowT;
     const run = k.has('ShiftLeft') || k.has('ShiftRight') ? 2.2 : 1;
     const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const str = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
@@ -1168,14 +1226,14 @@ export class View3D {
       const now = performance.now(), dt = Math.min(0.1, Math.max(0.005, (now - (w.lastT || now - 16)) / 1000)); w.lastT = now;
       const sp = Math.min(3.5 * dt, gd); if (gd > 1e-3) { cam.position.x += gx / gd * sp; cam.position.z += gz / gd * sp; }
       if (gd < 0.08) { w.pathI++; if (w.pathI >= w.path.length) { const f = w.onPathDone; w.path = null; if (f) setTimeout(f, 0); } }
-      cam.position.y = w.eye; cam.rotation.set(w.pitch, w.yaw, 0, 'YXZ'); this.render(); return;
+      cam.position.y = w.eye; cam.rotation.set(w.pitch, w.yaw, 0, 'YXZ'); this.render(true); return;
     }
     if (w.glide) {
       const gx = w.glide.x - cam.position.x, gz = w.glide.z - cam.position.z, gd = Math.hypot(gx, gz);
       if (gd < 0.3 || fwd || str) w.glide = null;
       else { const sp = Math.min(0.32, gd * 0.08 + 0.05); tx = gx / gd * sp; tz = gz / gd * sp; const want = Math.atan2(-gx, -gz); let da = want - w.yaw; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; w.yaw += da * 0.08; }
     }
-    w.vx += (tx - w.vx) * 0.25; w.vz += (tz - w.vz) * 0.25;   // ease in and out
+    w.vx += (tx - w.vx) * ease(0.25); w.vz += (tz - w.vz) * ease(0.25);   // ease in and out
     const x = cam.position.x, z = cam.position.z;
     if (!this._blocked(x + w.vx, z + w.vz)) { cam.position.x += w.vx; cam.position.z += w.vz; }
     else if (!this._blocked(x + w.vx, z)) { cam.position.x += w.vx; w.vz = 0; }
@@ -1193,14 +1251,16 @@ export class View3D {
       else this._lightTo = 0;
       this.app.onEnterRoom && this.app.onEnterRoom(room);
     }
-    if (this._lightTo != null) this.roomLight.intensity += (this._lightTo - this.roomLight.intensity) * 0.1;
-    this.render();
+    if (this._lightTo != null) { const d = this._lightTo - this.roomLight.intensity; this.roomLight.intensity = Math.abs(d) < 0.2 ? this._lightTo : this.roomLight.intensity + d * ease(0.1); }
+    /* patch PBSIMPLE: standing still draws nothing (it drew everything with its shadows 60 times a second, and on a slow computer Back could not get in) */
+    const at = [cam.position.x, cam.position.y, cam.position.z, w.yaw, w.pitch, this.roomLight.intensity], was = w.drawn; if (was && at.every((v, i) => Math.abs(v - was[i]) < 0.0005)) return;
+    w.drawn = at; this.render(true);
   }
 
   pick(e) {
     if (LOOK) { if (this.app.customer) { const q = this._hits(e)[0], k = q && q.object.userData.pick; if (k && k.kind === 'item') this.openItem(k.id); } return; }   // patch PHONELIGHT: view only (a cabinet opens at a tap)
     const h = this._hits(e)[0];
-    if (h) this.app.pickFrom3D(h.object.userData.pick); else this.app.select(null);
+    if (h) this.app.pickFrom3D(h.object.userData.pt ? { ...h.object.userData.pick, part: h.object.userData.pt } : h.object.userData.pick); else this.app.select(null);
   }
 
   // Pictures (renditions, print, PNG export) use the realistic look.
@@ -1209,8 +1269,10 @@ export class View3D {
     if (need) { this._presentShot = true; this.rebuild(); }
     try { return fn(); } finally { if (need) { this._presentShot = false; this.rebuild(); } }
   }
-  screenshot() { return this._withPresent(() => { this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }); }
-  shots(names) { return this._withPresent(() => { this._shot = true; const out = names.map(n => { this.setPreset(n); this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }); this._shot = false; return out; }); }
+  /* a picture is drawn at once, also while the view itself waits */
+  _now(fn) { const h = this._hold; this._hold = 0; try { return fn(); } finally { this._hold = h; if (h) this._held = true; } }
+  screenshot() { return this._now(() => this._withPresent(() => { this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); })); }
+  shots(names) { return this._now(() => this._withPresent(() => { this._shot = true; const out = names.map(n => { this.hold(); try { this.setPreset(n); this._sharpen(); this._clearTrees(); } finally { this.release(false); } this.render(); return this.renderer.domElement.toDataURL('image/png'); }); this._shot = false; this._clearTrees(true); return out; })); }
 
   async exportGLB() {
     const { exportCleanGLB } = await import('./glbio.js'); return exportCleanGLB(this.root);   /* + PBSHELL: no userData (prices, notes) in a .glb */

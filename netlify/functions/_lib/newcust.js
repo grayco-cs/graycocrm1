@@ -139,7 +139,7 @@ function stopped(r){ try { return r && r.headers && s(r.headers.get('x-gc-guard'
 /* ── cards on ✅ Approvals ──
    byCrm: the CRM made this message by itself (a person only OKs it). A person's own = he pressed Send on it, or he made it with a click. */
 const ALWAYS = /^(invoice|final_invoice|final_reminder|payment_reminder|thank_you|cneeds_remind|portal_link|portal_docs|estimate_followup|anniversary|warranty_check|winback|gcp_inspect|invoice_statement|maint_reminder|maint_invoice|lead_first_contact|weekly_update|receipt|lead_good_text|customer_welcome|welcome_text)$|^jan_/;
-const NOT_A_MESSAGE = /^(portal_publish|portal_signup|preq_\w*|weekly_update|portal_post|draw_draft|record_fix|dup_review|bid_review|pchoice_submit|code_watch\w*|pay_draft|clockout_review|mass_hold|announcement|leadsrc\w*)$/;
+const NOT_A_MESSAGE = /^(portal_publish|portal_signup|preq_\w*|weekly_update|portal_post|draw_draft|record_fix|dup_review|bid_review|pchoice_submit|design_style|code_watch\w*|pay_draft|clockout_review|mass_hold|announcement|leadsrc\w*)$/;
 const OWN_WAY = /^(autoemail|refcredit|refgift|warranty_check|winback|maint_invoice|gcp_\w*|walkthrough_sign|lead_first_contact|welcome_text|customer_welcome)$|^jan_/;   /* these have their own way out, never made into a portal post */
 function byCrm(o, item){
   if (item && item.byCrm != null && !(item.byClick && !item.byClick.entered)) return item.byCrm === true; if (o.clickBy || (item && item.byClick && !item.byClick.entered)) return false;

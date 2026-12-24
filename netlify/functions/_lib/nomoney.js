@@ -29,24 +29,48 @@ function noMoney(who, data){
   if (u && adminish(s(u.role) + ' ' + s(u.payType))) return false;
   return isNoMoneyRole(u ? u.role : who.role);
 }
+/* patch TKNOMONEY: may this person see our prices and costs (the takeoff)? Admins and the office yes; else the role in the people list decides (a PM, an
+   estimator, a position that may see estimates in positions-core, sales); a superintendent, an APM, the field, marketing and a role nobody knows: no.
+   data = the CRM lists (users); null = they could not be read: then only admins and the office */
+const isOff = function(u){ return u.active === false || !!(u.offboarded || u.deactivated || u.deleted || u.archived) || /^(inactive|deactivated|disabled|offboarded|terminated)$/i.test(s(u.status)); };
+const rowsOf = function(who, data){ const em = low(who && who.email); return arr(data && data.users).filter(function(x){ return x && em && low(x.email) === em; }); };
+/* switched off in the people list (on every row with this e-mail): nothing, also when the sign-in still works */
+function switchedOff(who, data){ const R = rowsOf(who, data); return R.length > 0 && R.every(isOff); }
+function seesPrices(who, data){
+  if (!who || who.ok === false || who.active === false || switchedOff(who, data)) return false;
+  try { if (who.admin || require('./staff-role.js').isAdmin(who)) return true; } catch (e) {}
+  if (who.office === true) return true;
+  if (!data || noMoney(who, data)) return false;
+  const P = require('./positions-core.js'), R = rowsOf(who, data).filter(function(x){ return !isOff(x) && s(x.role || x.title); });
+  const ofRole = function(r){ r = s(r); if (!r) return null; if (isNoMoneyRole(r)) return false; if (/^(owner|admin|administrator|office|office manager|bookkeeper|accounting|accountant)$/i.test(r) || /^sales\b/i.test(r)) return true;
+    const id = P.fromPeopleRole(r), p = P.PRESETS[id] || Object.keys(P.PRESETS).map(function(k){ return P.PRESETS[k]; }).find(function(x){ return low(x.title) === low(r); });
+    if (p) return p.caps.indexOf('estimates.view') > -1;
+    return /estimat/i.test(r) || postAll(r) ? true : null; };
+  if (R.length) return R.every(function(u){ return ofRole(u.role || u.title) === true; });   /* two rows for one e-mail: the one with fewer rights decides */
+  const a = P.derive({ role: 'staff', profile: who.profile }), byProfile = s(who.profile) ? a.ok && a.caps.indexOf('estimates.view') > -1 && a.preset !== 'apm' : null, byRole = ofRole(who.role);
+  if (byProfile === false || byRole === false) return false;
+  return byRole === true || byProfile === true || who.estimator === true;
+}
 /* PM / APM: every job takes their posts */
 function postAll(r){ r = s(r); if (!r || adminish(r)) return false; return isApm(r) || (/project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(r) && !isSuper(r)); }
 
-const MONEY_G = /-?\$\s?-?[\d,]+(?:\.\d+)?\s?(?:[kKmM]\b)?/g;
+const MONEY_G = /-?[$€£]\s?-?[\d,]+(?:\.\d+)?\s?(?:[kKmM]\b)?/g;
 /* patch CARRIERMAIL: amounts without a dollar sign too ("18,450", "18450.22", "18.4k", "USD 900", "we paid 900"). Dates, times, phone numbers, sizes and
    counts with a unit, claim / PO / permit / invoice numbers stay readable. In doubt an amount word right before the number decides. */
-const NUM_G = /(\b(?:usd|us)\s?)?(?<![\w.,#\/])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?)(\s?(?:k|million|thousand|grand)\b)?(\s?(?:dollars?|usd|bucks)\b)?(?!\w)/gi;
-const UNIT = /^\s?-?(?:%|percent|°|['"′″’”]|[x×]\s?\d|(?:s\.?\s?f|l\.?\s?f|s\.?\s?y|sq|squares?|square|linear|lineal|ft|foot|feet|inch(?:es)?|yds?|yards?|c[yf]|cu|cubic|gals?|gallons?|lbs?|pounds?|tons?|btus?|cfm|psi|amps?|volts?|watts?|kw|gpp|rpm|mph|mi|miles?|h(?:ou)?rs?|days?|min(?:ute)?s?|weeks?|months?|years?|people|sheets?|pcs|pieces?|box(?:es)?|bundles?|rolls?|tiles?|bricks?|blocks?|screws?|nails?|windows?|doors?|rooms?|mm|cm)\b)/i;
-const ID_ANY = /\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial)\s*(?:#|no\.?|numbers?|num\.?|nr\.?)\s*:?\s*(?:is\s+)?$/i;
-const ID_LOOSE = /(?:\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|job|lot|unit|suite|ste|apt|room|gate|code|zip|invoice|estimate|check|order|ref|id|no\.?|number)|#)\s*:?\s*(?:is\s+)?$/i;
-const PAY = 'paid|pays?|owe[ds]?|costs?|priced?|deductible|balance|deposit|amount|payment|budget|charge[ds]?|billed|worth|rcv|acv|holdback|hold back', PAY_NEXT = new RegExp('\\b(?:' + PAY + ')\\s*:?\\s*(?:(?:is|was|of|for|about|only|us|you|them|him|her|the|a|an|be|will|now|just)\\s+){0,3}$', 'i'),
+const NUM_G = /(\b(?:usd|us)\s?)?(?<![\w.,#\/])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?)(\s?(?:k|million|thousand|grand)\b)?(\s?(?:(?:dollars?|usd|bucks)\b|\$(?!\s?\d)))?(?!\w)/gi;
+const UNIT = /^\s?-?(?:%|percent|°|['"′″’”]|[x×]\s?\d|(?:s\.?\s?f|l\.?\s?f|s\.?\s?y|sq|squares?|square|linear|lineal|ft|foot|feet|inch(?:es)?|yds?|yards?|c[yf]|cu|cubic|gals?|gallons?|lbs?|pounds?|tons?|btus?|cfm|psi|amps?|volts?|watts?|kw|gpp|rpm|mph|mi|miles?|h(?:ou)?rs?|days?|min(?:ute)?s?|weeks?|months?|years?|people|sheets?|pcs|pieces?|box(?:es)?|bundles?|rolls?|tiles?|bricks?|blocks?|screws?|nails?|windows?|doors?|rooms?|steps?|stairs?|lumens?|mm|cm)\b)/i;
+const ID_ANY = /\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|id)\s*(?:#|no\.?|numbers?|num\.?|nr\.?)\s*:?\s*(?:is\s+)?$/i;
+const ID_ID = /\bid\s*:?\s*$/i, ADDRESS = /^\s+(?:[NSEW]\.?\s+)?(?:[A-Z][\w.'-]{0,20}\s+){1,3}(?:St|Ave|Rd|Dr|Ln|Blvd|Ct|Cir|Cv|Cove|Pl|Way|Hwy|Pkwy|Street|Avenue|Road|Drive|Lane|Boulevard|Court|Circle|Place|Highway|Parkway)\b/;
+const ID_LOOSE = /(?:\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|job|lot|unit|suite|ste|apt|room|gate|code|zip|invoice|estimate|check|order|ref|slip|id|no\.?|number)|#)\s*:?\s*(?:is\s+)?$/i;
+const PAY = 'quotes?|quoted|bids?|contracts?|zelle[ds]?|venmo(?:ed)?|cash(?:app)?|paid|pays?|owe[ds]?|costs?|priced?|deductible|balance|deposit|amount|payment|budget|charge[ds]?|billed|worth|rcv|acv|holdback|hold back', PAY_NEXT = new RegExp('\\b(?:' + PAY + ')\\s*:?\\s*(?:(?:is|was|of|for|about|only|us|you|them|him|her|the|a|an|be|will|now|just)\\s+){0,3}$', 'i'),
   PAY_NEAR = new RegExp('\\b(?:' + PAY + '|totals?|supplements?|approved?s?|depreciation|settle\\w*|profit|margin|(?:invoice|check|estimate) (?:for|of|is))\\b[^.;\\n\\d]{0,25}$', 'i'), YEAR = /\b(?:in|since|by|until|from|jan\w*|feb\w*|mar\w*|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\.?\s$/i;
 function amount(all, pre, n, big, post, off, str){
   const after = str.slice(off + all.length, off + all.length + 14), before = str.slice(Math.max(0, off - 60), off), comma = n.indexOf(',') > 0;
-  if (pre || post) return true; if (UNIT.test((big || '') + after)) return false; if (ID_ANY.test(before)) return false; if (big) return true;
+  if (pre || post) return true; if (UNIT.test((big || '') + after)) return false; if (ID_ANY.test(before) || ID_ID.test(before)) return false; if (big) return true;
   if (comma) return true;
-  if (/^[\/\-:]\d/.test(after) || /[\w)]-$|\d:$|\)\s?$/.test(before)) return false;   /* a date, a time, a phone number, a part of a longer number */
-  if (/^\d{3,}\.\d{2}$/.test(n)) return true; if (ID_LOOSE.test(before) || n.length >= 9 || (/^(19|20)\d\d$/.test(n) && YEAR.test(before))) return false;
+  if (ADDRESS.test(str.slice(off + all.length, off + all.length + 70))) return false;
+  if ((/^[\/\-:]\d/.test(after) && !(after[0] === '/' && n.length > 4)) || /[\w)]-$|\d:$|\)\s?$/.test(before)) return false;   /* a date, a time, a phone number, a part of a longer number */
+  if (/^\d{3,}\.\d{2}$/.test(n) || /^\s?(?:(?:by|via|through|in)\s(?:zelle|cash|venmo|check)\b|(?:to|and|-)\s?[\d,.]+\s?(?:dollars|usd|bucks)\b)/i.test(str.slice(off + all.length, off + all.length + 30))) return true; if (ID_LOOSE.test(before) || n.length >= 9 || (/^(19|20)\d\d$/.test(n) && YEAR.test(before))) return false;
   const v = parseFloat(n); return (v >= 10 && PAY_NEXT.test(before)) || (v >= 100 && PAY_NEAR.test(before));
 }
 function scrub(t){ return s(t).replace(MONEY_G, '—').replace(NUM_G, function(all, pre, n, big, post, off, str){ return amount(all, pre, n, big, post, off, str) ? '—' : all; }); }
@@ -77,4 +101,4 @@ function thread(out){
   return o;
 }
 const REFUSE = 'That is customer portal / pricing information — it is for PMs, the office and admins. Reply to the customer from 💬 Messages.';
-module.exports = { isApm: isApm, isSuper: isSuper, isNoMoneyRole: isNoMoneyRole, noMoney: noMoney, postAll: postAll, scrub: scrub, docPriced: docPriced, thread: thread, REFUSE: REFUSE };
+module.exports = { isApm: isApm, isSuper: isSuper, isNoMoneyRole: isNoMoneyRole, noMoney: noMoney, seesPrices: seesPrices, switchedOff: switchedOff, postAll: postAll, scrub: scrub, docPriced: docPriced, thread: thread, REFUSE: REFUSE };
