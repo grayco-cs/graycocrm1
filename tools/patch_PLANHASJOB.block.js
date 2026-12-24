@@ -1,7 +1,8 @@
 <script id="gc-patch-planhasjob">
 /* __GC_PLANHASJOB__ patch PLANHASJOB: every plan drawn in PlanBuilder has its job (tools/patch_PLANHASJOB.py; the card is planbuilder/js/hasjob.js).
-   findJob(facts)  the jobs and leads a plan may belong to, by the CRM's own customer keys (dupjob-core.js keysOf): the same claim number, PO or site
-                   address of ONE of them is sure; more than one, another customer or another town at that address, or only a name / phone: a person picks.
+   findJob(facts)  the jobs and leads a plan may belong to, by the CRM's own customer keys (dupjob-core.js keysOf): ONE of them with the
+                   same site address (house number and street) is sure, when the customer, claim number and PO do not say otherwise. Everything else (more than
+                   one, only a claim number, PO, name or phone, no address on one side): a person picks. “Pending”, under 4 digits: no claim number.
    makeJob(form)   the lead or the job made from a plan: netlify/functions/planmake.js makes it once per plan, this page shows it at once. Nothing is sent.
    makeInfo()      who may, and whether this person picks the PM (office and admins). No timer, no cloud read. */
 (function(W){
@@ -20,11 +21,11 @@ PB.findJob = function(f, P, L){
   f = f || {}; var K = W.GCDupJob; if (!K) return { sure: null, list: [] }; P = arr(P || W._crm && W._crm.projects).filter(live); L = arr(L || W._crm && W._crm.leads).filter(live);
   var on = {}; P.forEach(function(p){ [p.leadId, p.fromLeadId, p.fromLead, p.convertedFrom].forEach(function(x){ if (typeof x !== 'object' && s(x)) on[s(x)] = 1; }); });   /* a lead that became a job is that job */
   L = L.filter(function(l){ return !on[s(l.id)] && ![l.pid, l.projectId, l.convertedTo, l.jobId].some(function(x){ return s(x) && P.some(function(p){ return s(p.id) === s(x); }); }); });
-  var addr = K.addrKey(f.address), me = K.keysOf({ client: f.client, clientPhone: f.phone, clientEmail: f.email }), claim = ref(f.claim), names = flat(f.name).length > 4 && !/^(new|first|untitled)? ?plan( \d+)?$/.test(flat(f.name)) ? flat(f.name) : '', po = (/\bpo\s*[#:-]?\s*([a-z]{0,4}-?\d{3,})/i.exec(s(f.name)) || [])[1] || '', hits = [];
+  var addr = K.addrKey(f.address), me = K.keysOf({ client: f.client, clientPhone: f.phone, clientEmail: f.email }), num = function(v){ var x = typeof v === 'object' ? '' : ref(v); return x.replace(/\D/g, '').length > 3 ? x : ''; }, claim = num(f.claim), names = flat(f.name).length > 4 && !/^(new|first|untitled)? ?plan( \d+)?$/.test(flat(f.name)) ? flat(f.name) : '', po = (/\bpo\s*[#:-]?\s*([a-z]{0,4}-?\d{3,})/i.exec(s(f.name)) || [])[1] || '', hits = [];
   function look(r, kind){
-    var k = K.keysOf(r), a = s(r.jobAddress || r.siteAddress || r.address), by = [], sure = false, key = false, no = DONE.test(s(r.status));
-    if (claim.length > 3 && [r.claimNumber, r.claimNo, r.claim].some(function(x){ return typeof x !== 'object' && ref(x) === claim; })) { by.push('claim number'); sure = key = true; }
-    if (po && [r.autoPO, r.po, r.poNumber].some(function(x){ return ref(x) === ref(po) || ref(x) === 'po' + ref(po); })) { by.push('PO'); sure = key = true; }
+    var k = K.keysOf(r), a = s(r.jobAddress || r.siteAddress || r.address), by = [], sure = false, key = false, no = DONE.test(s(r.status)), cl = [r.claimNumber, r.claimNo, r.claim].map(num).filter(Boolean), ps = [r.autoPO, r.po, r.poNumber].map(ref).filter(Boolean), same = function(x){ return x === ref(po) || x === 'po' + ref(po); };
+    if (claim && cl.length) { if (cl.indexOf(claim) >= 0) { by.push('claim number'); key = true; } else no = true; }   /* the claim number or the PO alone is never sure; another one says no */
+    if (po && ps.length) { if (ps.some(same)) { by.push('PO'); key = true; } else no = true; }
     if (addr && k.addr === addr) { if (elsewhere(f.address, a)) return; by.push('address'); key = true; if (me.last && k.last && me.last !== k.last) no = true; else sure = true; }
     if (me.phones.concat(me.emails).some(function(x){ return k.phones.concat(k.emails).indexOf(x) >= 0; })) by.push('phone or e-mail');
     if (me.last && me.last === k.last) by.push('customer'); if (names && (flat(r.name) === names || flat(r.name) === flat(f.name))) by.push('job name');
@@ -43,13 +44,14 @@ PB.makeJob = function(f){
   var tok = ''; try { tok = (JSON.parse(W.localStorage.getItem('gc_auth_v1') || 'null') || {}).access_token || ''; } catch (e) {}
   return W.fetch('/.netlify/functions/planmake', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify(f) }).then(function(r){ return r.json(); }).then(function(r){
     if (!r || !r.ok) return { ok: false, error: s(r && r.error) || 'It could not be saved just now. Your plan is safe. Try again.' };
-    var rec = r.rec, lead = r.kind === 'lead', set = lead ? '_setLeads' : '_setProjects', key = lead ? 'leads' : 'projects';
+    var rec = r.rec, lead = r.kind === 'lead', out = { ok: true, made: !!r.made, id: s(r.id), kind: r.kind, name: s(r.name), client: s(r.client), address: s(r.address), pm: s(r.pm) }; if (!rec) return out;   /* made before, maybe by somebody else: this page has it, or gets it the normal way */
+    var set = lead ? '_setLeads' : '_setProjects', key = lead ? 'leads' : 'projects';
     try { if (r.made && rec.createdByKind === 'pm' && W._gcSelfStamp) rec = W._gcSelfStamp(rec, lead ? 'lead' : 'job', 'planbuilder'); } catch (e) {}   /* a PM's own: the same credit rules as when he types it in */
     /* it is in the cloud already: this page only shows it now instead of at the next look */
     try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('made from a plan'); if (typeof W[set] === 'function') W[set](function(prev){ prev = Array.isArray(prev) ? prev : []; return prev.some(function(x){ return x && s(x.id) === s(rec.id); }) ? prev : prev.concat([rec]); }); } catch (e) {}
     (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500);
     try { if (W._crm && Array.isArray(W._crm[key]) && !W._crm[key].some(function(x){ return x && s(x.id) === s(rec.id); })) W._crm[key] = W._crm[key].concat([rec]); } catch (e) {}
-    return { ok: true, made: !!r.made, id: s(rec.id), kind: r.kind, name: s(rec.name), client: s(rec.client), address: s(rec.address), pm: s(rec.pm) };
+    return out;
   }, function(){ return { ok: false, error: 'No connection. Your plan is safe. Try again when the internet is back.' }; });
 };
 })(window);
