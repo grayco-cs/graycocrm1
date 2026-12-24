@@ -27,7 +27,7 @@ async function jobMsgReleased(item, how){
 /* patch CUST95: one turn = at most one held customer message (custquiet's slot) — a held text or an approved card, taking turns so neither waits
    behind the other. The 5-minute approvals run (appr-ping-scheduled.js) calls it too: up to 12 an hour, 96 a day, never together. */
 async function customerTurn(out){
-  const CQ = require('./_lib/custquiet.js'); CQ.setAfterSend(jobMsgReleased); CQ.setOnDrop(onDropped);
+  const CQ = require('./_lib/custquiet.js'); CQ.setAfterSend(jobMsgReleased); CQ.setOnDrop(onDropped); CQ.setOnStopped(onStopped);
   const q = async function(){ try { out.queue = await CQ.release({}); } catch (e) { out.queue = { error: s(e && e.message || e) }; } };
   const a = async function(){ try { out.approvals = await core().releaseScheduled({}); } catch (e) { out.approvals = { error: s(e && e.message || e) }; } };
   try { await CQ.massSweep(); } catch (e) {}   /* patch NOMASS */
@@ -37,14 +37,30 @@ async function customerTurn(out){
 /* patch CUST95: a waiting message that is not true any more was dropped — the job's 💬 says so; an appointment notice → the office calls */
 async function onDropped(item, why){
   const m = (item && item.meta) || {}, pid = s(m.pid), appt = /^appt/.test(s(item && item.key)), at = new Date().toISOString();
+  /* patch PERSONWALL: it only waited too long (one automatic message a day) and is still true → its words go on the job's portal page, no text, no e-mail, no push */
+  let posted = false; if (/more than 3 days/.test(why) && item.auto && !appt) { try {
+    if (pid && await require('./_lib/personwall.js').onJob(pid, s(item.to).split(/[,;]/).filter(s)) && !(await require('./_lib/pause.js').isPaused()) && !(await require('./_lib/custstale.js').why(item, Date.now()))) { const w = wordsOf(item); posted = !!(w && (await require('./_lib/custreach.js').postPortal(pid, w, 'waited', item.id, true)).ok); } } catch (e) { posted = false; }
+    if (!posted) { try { await core().officeTodo('cust_missed_' + s(item.id), '📨 A customer message did not go: ' + (wordsOf(item).split('\n')[0].slice(0, 80) || 'see the job'), 'It waited more than 3 days (customers get one automatic message a day). Send it yourself if it is still needed. To: ' + s(item.to).slice(0, 120) + '.', { kind: 'cust_missed', pid: pid }); } catch (e) {} } }
   if (pid) { const id = 'CQDROP_' + s(item.id), has = function(l){ return l.some(function(x){ return x && s(x.id) === id; }); };
-    try { await core().kvListUpdate('gc_job_messages', function(l){ return has(l) ? null : { list: l.concat([{ id: id, pid: pid, authorId: 'gc:custquiet', authorName: 'GrayCo (automatic)', text: 'An automatic customer message was not sent: ' + why + '.', at: at, source: 'custquiet', staffOnly: true, tags: [] }]), check: has }; }); } catch (e) {} }
+    try { await core().kvListUpdate('gc_job_messages', function(l){ return has(l) ? null : { list: l.concat([{ id: id, pid: pid, authorId: 'gc:custquiet', authorName: 'GrayCo (automatic)', text: 'An automatic customer message was not sent: ' + why + (posted ? ' — it is on their portal page instead' : '') + '.', at: at, source: 'custquiet', staffOnly: true, tags: [] }]), check: has }; }); } catch (e) {} }
   if (appt) { try { await core().officeTodo('appt_call_' + s(item.id), '📞 Call the customer — an appointment notice did not go', 'The automatic appointment notice was not sent: ' + why + '.', { kind: 'appt_notice', pid: pid }); } catch (e) {} }
+}
+/* patch PERSONWALL: automatic messages were stopped for more than a day → the old ones never go late; the office gets them as one list */
+async function onStopped(l){
+  const day = new Date().toISOString().slice(0, 10), rows = l.map(function(x){ return { at: x.heldAt, to: x.to, words: wordsOf(x) }; });
+  await require('./_lib/mailguard.js').stoppedList(day, rows);
+  for (const x of l) if (/^appt/.test(s(x.key))) await onDropped(x, x.error);   /* an appointment: its own "call the customer" */
+}
+/* the words of a waiting text / e-mail, as plain text without links */
+function wordsOf(x){
+  const p = (x && x.payload) || {}, html = require('./_lib/custquiet.js')._t.innerOf(p.html || '');
+  const t = x && x.kind === 'sms' ? s(x.body) : s(p.subject) + '\n' + s(html ? html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<a\b[\s\S]*?<\/a>/gi, '').replace(/<(br|\/p|\/div|\/li|\/tr)[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') : p.text);
+  return t.replace(/https?:\/\/\S+/g, '').replace(/\s*(Reply STOP[^.\n]*\.?)/gi, '').replace(/[ \t]+/g, ' ').replace(/ *\n[\s]*/g, '\n').trim().slice(0, 900);
 }
 async function runRelease(opts){
   opts = opts || {};
   const CQ = require('./_lib/custquiet.js');
-  CQ.setAfterSend(jobMsgReleased); CQ.setOnDrop(onDropped);
+  CQ.setAfterSend(jobMsgReleased); CQ.setOnDrop(onDropped); CQ.setOnStopped(onStopped);
   const t = Date.now();
   /* patch WELCOME: the customer welcome / appointment notices — new appointments, jobs in estimating / turned green, moved or
      cancelled appointments; what is due goes now, the rest waits for 7 AM / Monday 8 AM in its own list (_lib/welcome.js) */
@@ -71,4 +87,4 @@ exports.handler = async function(event){
   try { if (!report.quiet) console.log('[cust-release]', JSON.stringify(report).slice(0, 600)); } catch (e) {}
   return { statusCode: 200, headers, body: JSON.stringify(report) };
 };
-exports._t = { runRelease, jobMsgReleased, customerTurn, onDropped };
+exports._t = { runRelease, jobMsgReleased, customerTurn, onDropped, onStopped };

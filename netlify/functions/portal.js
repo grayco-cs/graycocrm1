@@ -2506,17 +2506,18 @@ async function janReplay(item, now){
     const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
       headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); }, janPass(item));
     if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
-    return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: 'The text did not go out (' + s(r && r.status) + ').' };
+    return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: limitSay(r) || 'The text did not go out (' + s(r && r.status) + ').' };
   }
   const key = s(process.env.RESEND_API_KEY); if (!key || mailOff()) return { ok: false, error: 'E-mail is not set up on Netlify (RESEND_API_KEY).' };
   let m = {}; try { m = JSON.parse(s(rp.body)); } catch (e) { return { ok: false, error: 'The saved message could not be read.' }; }
   if (s(item.editedBy)) { if (s(item.subject)) m.subject = s(item.subject); if (s(item.html)) m.html = s(item.html); }
   const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(m) }); }, janPass(item));
   if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
-  return r && r.ok ? { ok: true, via: 'email' } : { ok: false, error: 'The e-mail did not go out (' + s(r && r.status) + ').' };
+  return r && r.ok ? { ok: true, via: 'email' } : { ok: false, error: limitSay(r) || 'The e-mail did not go out (' + s(r && r.status) + ').' };
 }
 /* APPRINBOX: an approved first-appointment welcome card (made while data-entry mode is on) passes data-entry mode for exactly that message, as the welcome itself did */
 function janPass(item){ const id = s(item && item.meta && item.meta.apptWelcome); return id && s(item.meta.autoCard) === 'customer_welcome' ? { apptWelcome: id } : undefined; }
+function limitSay(r){ const c = require('./_lib/personwall.js').capped(r); return c ? c.error : ''; }   /* patch PERSONWALL: "Not sent: daily limit reached" on the card */
 function pzHeld(r){ try { return require('./_lib/pause.js').heldAnswer(r) || !!(r && r.headers && r.headers.get && s(r.headers.get('x-gc-golive')) === 'skipped'); } catch (e) { return false; } }
 /* patch GOLIVE2: an approved customer text through the one Twilio path (smsalert.sendC, tag customer): STOP, declined texts and
    🔕 are checked here; quiet hours hold it to 7 AM (pause.js / custquiet). */
@@ -3451,7 +3452,7 @@ async function sendScheduled(id, how, me){
   /* HELDCHECK (12/24): voided, paid, changed … since it was approved → never the old message; not readable → the next run asks again */
   const hv = stale ? {} : await HC().check(r.result, Date.now());
   if (hv.later || hv.drop || hv.again) return heldOutcome(r.result, claim, hv);
-  const sent = stale ? { ok: false, expired: true, error: 'Expired, not sent — ' + stale + '.' } : await CQ().run(how, function(){ return aqSendHold(wasHeld ? Object.assign({}, r.result, { _pauseRelease: true }) : r.result, at0); });
+  const sent = stale ? { ok: false, expired: true, error: 'Expired, not sent — ' + stale + '.' } : await CQ().run(how, function(){ return aqSendHold(wasHeld ? Object.assign({}, r.result, { _pauseRelease: true }) : r.result, at0); }, wasHeld && how === 'release' ? { backlog: 1 } : undefined);
   const who0 = me || r.result.scheduledMe || { by: r.result.scheduledBy || 'GrayCo' };
   const stOk = sent.ok ? 'sent' : sent.pauseHeld || sent.capped ? 'scheduled' : sent.expired ? 'expired' : 'waiting';
   r = await kvListUpdate(AQ_KEY, function(l){
@@ -3549,7 +3550,7 @@ async function releaseScheduled(opts){
   /* patch WELCOMEAPPR item 4: a card held for data-entry mode goes once the pause is over (Jan 1, or ▶ Resume sending earlier) */
   let paused = true;
   if (cur.list.some(function(x){ return x && x.status === 'scheduled' && x.pauseHeld === true; })) { try { paused = !!(await require('./_lib/pause.js').isPaused({ fresh: true })); } catch (e) { paused = true; } }
-  const due = cur.list.filter(function(x){ return x && x.status === 'scheduled' && (x.pauseHeld === true ? !paused : Date.parse(x.releaseAt || 0) <= nowMs); })
+  const due = cur.list.filter(function(x){ return x && x.status === 'scheduled' && (x.pauseHeld === true ? !paused && !(x.cappedAt && Date.parse(x.releaseAt || 0) > nowMs) : Date.parse(x.releaseAt || 0) <= nowMs); })
     .sort(function(a, b){ return s(a.scheduledAt).localeCompare(s(b.scheduledAt)) || s(a.id).localeCompare(s(b.id)); });
   const out = { ok: true, sent: 0, failed: 0, items: [] };
   /* HELDCHECK: old held messages come back as a question; the records are read once for this run */
@@ -4001,7 +4002,7 @@ function starterFirst(data, p){
   return st.word ? { word: st.word, co: st.co, toString: function(){ return st.word; } } : '';
 }
 const PW_SAID = /Your password is (your first name|the first word of your company name)/;
-function pwSentence(first){ return first ? (first.co ? 'Your password is the first word of your company name: ' : 'Your password is your first name: ') + s(first) + ' (you will pick your own password the first time you sign in).' : ''; }
+function pwSentence(first){ return first ? (first.co ? 'Your password is the first word of your company name: ' : 'Your password is your first name: ') + s(first) + ' (the first time, we send you a 6-digit code and you pick your own password).' : ''; }
 function withPwLine(html, first){
   html = s(html);
   if (!first || PW_SAID.test(html)) return html;
@@ -4022,7 +4023,7 @@ function linkMailHtml(v, link, first){
     '<p style="font-size:15px;line-height:1.5">Thank you for choosing GrayCo! This is your <b>GrayCo Portal</b>, your own private project page. See your project\u2019s progress and updates from ' + esc(v.pm.name || 'your Project Manager') + ', job photos, every document (proposal, contract, change orders, invoices, warranty) and your payments, all in one place, on your phone or computer. Nothing to download: the button opens it, and your phone remembers you after that (you can also add it to your home screen like an app).</p>'   /* patch CUSTPORTAL: it said "No app or password needed" next to the password line below */ +
     '<p style="text-align:center;margin:22px 0"><a href="' + esc(link) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Open my GrayCo Portal</a></p>' +
     /* 33.151: the login too (owner rule): user name = this e-mail, starter password = the first name */
-    '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Or sign in at <b>' + esc(PORTAL_HOST) + '</b> · E-mail: <b>' + esc(v.customer.email) + '</b> · ' + (first ? (first.co ? 'Your password is the first word of your company name: <b>' : 'Your password is your first name: <b>') + esc(first) + '</b> (you will pick your own password the first time you sign in).' : 'Password: <b>your first name</b> (you will pick your own password the first time you sign in).') + '</p>' +   /* patch CUSTPORTAL */
+    '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Or sign in at <b>' + esc(PORTAL_HOST) + '</b> · E-mail: <b>' + esc(v.customer.email) + '</b> · ' + (first ? (first.co ? 'Your password is the first word of your company name: <b>' : 'Your password is your first name: <b>') + esc(first) + '</b> (the first time, we send you a 6-digit code and you pick your own password).' : 'Password: <b>your first name</b> (the first time, we send you a 6-digit code and you pick your own password).') + '</p>' +   /* patch CUSTPORTAL */
     '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">📲 Tip: add it to your phone\'s home screen and it works like an app — iPhone: Share → Add to Home Screen; Android: ⋮ → Install app.</p>' +   /* patch A2HS: the home-screen tip */
     '<p style="font-size:13px;color:#55626F">Keep this e-mail — the button is your personal link and always opens your portal (' + PORTAL_HOST + '). Questions? Call us at ' + OFFICE_PHONE + '.</p></div></div>';
 }
@@ -4472,7 +4473,7 @@ async function autaiReceipt0(body, who, invId, amt){
   }
   const r = await CQ().run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
     body: JSON.stringify(payload) }); }, { auto: true, msgKey: rid, pid: s(ij.p.id) });   /* patch CUST95: 9 AM–5 PM, the one limit */
-  if (!r.ok) return { status: 502, out: { ok: false, error: 'The receipt did not go out (' + r.status + ').' } };
+  if (!r.ok) return { status: 502, out: { ok: false, error: limitSay(r) || 'The receipt did not go out (' + r.status + ').' } };
   const now = new Date().toISOString();
   const item = { id: rid, kind: 'receipt', title: '🧾 Payment receipt — ' + clip(doc.job, 80), jobId: s(ij.p.id), jobName: s(ij.p.name), pm: '', pmEmail: '', channel: 'email', to: to, subject: subject,
     html: html, text: htmlText(html), attachments: [], steps: [], step: '', approvals: [], status: 'sent', createdAt: now, updatedAt: now, sentAt: now, sentBy: s(who.name) || who.email,
@@ -4537,7 +4538,7 @@ async function signOutDevices(pid){
   const toks = (await r.json()).map(function(x){ return s(x.token); }).filter(function(x){ return TOKEN_RE.test(x); });
   let n = 0;
   for (const tk of toks) {
-    const w = await fetch(sbUrl() + '/rest/v1/gc_portal_session?revoked=eq.false&kind=in.(customer,handoff,pwchange)&links=cs.' + encodeURIComponent(JSON.stringify([tk])), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ revoked: true }) });
+    const w = await fetch(sbUrl() + '/rest/v1/gc_portal_session?revoked=eq.false&kind=in.(customer,handoff,pwfirst,pwchange)&links=cs.' + encodeURIComponent(JSON.stringify([tk])), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ revoked: true }) });
     if (!w.ok) throw new Error('gc_portal_session write ' + w.status);
     try { n += (await w.json()).length || 0; } catch (e) {}
   }
@@ -4799,6 +4800,7 @@ exports.handler = async function (event) {
       return reply(200, headers, { ok: true, url: await G.docSigned(pa.ref), name: pa.fileName || ('Pay app ' + pa.number + '.pdf') });
     }
     if (body.preview === true) return reply(403, headers, { ok: false, preview: true, error: 'This is a preview — only the customer can approve.' });
+    { const st = await require('./_lib/addrmark.js').signStop(event); if (st) return reply(st.status, headers, st.out); }   /* patch ADDRSIGN: an approval with a name on it is a signature */
     const r = await G.gcApprovePay(data, p, body, ip);
     return reply(r.code, headers, r.out);
   }

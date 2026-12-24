@@ -25,5 +25,5 @@ t('each wrong try gets the normal "don\'t match" answer', msgs.every(m => /don't
 t('no lock row is ever written with locked_until', T.gc_portal_lock.every(r => !r.locked_until), T.gc_portal_lock);
 t('the count is kept (for the short pause only)', T.gc_portal_lock.some(r => /^e:/.test(r.id) && r.fails >= 9), T.gc_portal_lock.map(r => r.fails));
 
-t('took ' + Math.round((Date.now() - t0) / 1000) + ' s for 9 tries (short pauses, no lock-out)', Date.now() - t0 < 30000);
+t('took ' + Math.round((Date.now() - t0) / 1000) + ' s for 9 tries (short pauses, no lock-out)', Date.now() - t0 < 40000);   /* patch EVENTIME: was 30 s; a try with a name-like word now always takes 3.5 s, so the time does not tell who is on file */
 const n = R.filter(Boolean).length; console.log('PWNOLOCK ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1);

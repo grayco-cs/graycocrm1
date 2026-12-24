@@ -117,3 +117,4 @@ exports.handler = async function(event){
   } catch (e) { return J(500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message || e, 120) }); }
 };
 exports._t = { canPost: canPost, textOf: textOf, readOne: readOne, coRoute: coRoute };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

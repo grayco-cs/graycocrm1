@@ -3621,3 +3621,4 @@ exports._test.pdfOpenOf = pdfOpenOf;   /* patch PDFOPEN */
 exports._test.planPickRun = planPickRun; exports._test.planPickNightly = planPickNightly; exports._test.planPickMail = planPickMail; exports._test.KV_PP = KV_PP; exports._test.ppKey = ppKey;   /* patch PLANPICK */
 exports._lib.planPickNightly = planPickNightly; exports._lib.planRoomLeads = planRoomLeads; exports._lib.planRoomLeadsDaily = planRoomLeadsDaily;   /* patch PPLOGIN */
 exports._test.planRoomLeads = planRoomLeads; exports._test.planRoomLeadsDaily = planRoomLeadsDaily; exports._test.ppListRecord = ppListRecord; exports._test.KV_PPLIST = KV_PPLIST;
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

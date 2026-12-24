@@ -266,7 +266,10 @@ const runs = async n => { let r; for (let i = 0; i < n; i++) { r = await run(); 
   ok(smsTo('9015557100').length === 1 && /^GrayCo: your appointment is set for Tue 1\/26 at 10:00 AM at 1 Oldham St\. Eddie Est \(Senior Estimator\), \(901\) 555-2005 is coming\. Reply C to confirm\./.test(t12) && !/Welcome/.test(t12), 'an existing customer: the appointment notice (who is coming: name, title, work phone) — no welcome', t12);
   ok(mailTo('ellen@example.com').length === 1 && /appointment/i.test(mailTo('ellen@example.com')[0].subject), '… and its e-mail', MAIL.map(x => x.subject));
   SMS.length = 0; T += 3600e3; Object.assign(schedule.find(x => x.id === 'S-12'), { date: '2027-01-27', time: '13:00' }); r = await run();
-  ok(!SMS.length, 'CUST95: one automatic message a day → the change waits for tomorrow 9 AM', SMS); T = CT('2027-01-26 09:05'); r = await run();
+  ok(!SMS.length, 'CUST95: one automatic message a day → the change waits for tomorrow 9 AM', SMS);
+  { const l = (getKv('gc_office_tasks') || []).filter(x => /^appt_call_/.test(x.id) && x.pid === 'P-old'); ok(l.length === 1 && !l[0].done && /^📞 Call .+: the appointment changed to Wed 1\/27 at 1:00 PM\. They did not get a message\.$/.test(l[0].label) && /goes by itself Tue 1\/26/.test(l[0].note), 'PERSONWALL: … and the office has the To-Do at once: call, the new time, no message yet', l); }
+  T = CT('2027-01-26 09:05'); r = await run();
+  ok((getKv('gc_office_tasks') || []).filter(x => /^appt_call_/.test(x.id) && x.pid === 'P-old').every(x => x.done), 'PERSONWALL: … the message went the next morning → that To-Do is done');
   ok(smsTo('9015557100').length === 1 && /updated time — your appointment is now Wed 1\/27 at 1:00 PM/.test(smsTo('9015557100')[0].Body), 'rescheduled → the "updated time" notice', SMS);
   SMS.length = 0; T = CT('2027-01-27 12:00'); P.reset(); r = await W.reminders();
   ok(!SMS.length && !cards().length && r.off, 'the 1-hour reminder is OFF unless a job / PM turned it on (CUSTMSG)', r);

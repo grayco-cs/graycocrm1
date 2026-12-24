@@ -18,3 +18,4 @@ exports.handler = async function(event){
   try { const r = await DB.staff(b, who, { admin: admin, office: office, pm: await isPm(who) }); return r ? J(r.status, r.out) : J(400, { ok: false, error: 'Bad request.' }); }
   catch (e) { return J(e && e.statusCode || 500, { ok: false, error: e && e.statusCode ? e.message : 'That did not work just now — try again.' }); }
 };
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

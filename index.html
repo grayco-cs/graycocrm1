@@ -136043,7 +136043,7 @@ function copy(text){
 function custPhone(p){ return s(p.clientPhone || p.customerPhone || p.phone || custRec(p).phone); }
 function custEmail(p){ return s(p.clientEmail || p.customerEmail || p.email || custRec(p).email); }
 function custRec(p){ var n = low(p.client || p.customer); return (crm().customers || window._graycoCustomers || []).find(function(c){ return c && n && low(c.name || c.company) === n; }) || {}; }
-function message(p, url){ return 'Hi ' + window.gcGreetName.hi(p) + ', this is ' + (first(me()) || 'your Project Manager') + ' with GrayCo. Here is your GrayCo Portal, your own project page: progress and updates, job photos, every document and your payments, all in one place. Open it here: ' + url + ' — or sign in at portal.grayco-cs.com with your e-mail or mobile number. Your password is your first name: ' + (pwStart(p).word || 'your first name') + ' (you will pick your own password the first time you sign in).'; }   /* patch CUSTPORTAL */
+function message(p, url){ return 'Hi ' + window.gcGreetName.hi(p) + ', this is ' + (first(me()) || 'your Project Manager') + ' with GrayCo. Here is your GrayCo Portal, your own project page: progress and updates, job photos, every document and your payments, all in one place. Open it here: ' + url + ' — or sign in at portal.grayco-cs.com with your e-mail or mobile number. Your password is your first name: ' + (pwStart(p).word || 'your first name') + ' (the first time, we send you a 6-digit code and you pick your own password).' /* patch FIRSTCODE */; }   /* patch CUSTPORTAL */
 function pwStart(p){ var st = { word: s(p.client).split(/\s+/)[0].replace(/[^A-Za-z0-9'-]/g, ''), co: false }; try { st = window.gcGreetName.starter(p, crm().customers || window._graycoCustomers || []); } catch (e) {} return st; }   /* patch PORTALDEF (COSTARTER): a company → the first word of its name */
 var message0 = message; message = function(p, url){ var m = message0(p, url); return pwStart(p).co ? m.replace('Your password is your first name: ', 'Your password is the first word of your company name: ') : m; };
 function smsHref(p, url){ var ph = custPhone(p).replace(/[^0-9+]/g, ''); return 'sms:' + ph + '?&body=' + encodeURIComponent(message(p, url)); }
@@ -155784,6 +155784,7 @@ function hub(pid, back){
     if (loginInfo) {
       h += '<div class="gcsub-note" data-act="login-card">' + (loginInfo.loginWorks ? 'Login: <b>' + esc(loginInfo.email || loginInfo.phone) + '</b>' + (loginInfo.email && loginInfo.phone ? ' or <b>' + esc(loginInfo.phone) + '</b>' : '') + ' · starter password = ' + esc(loginInfo.starterSays || 'first name') + ' · changed: <b>' + (loginInfo.changed ? 'yes' : 'no') + '</b>' : '⚠ ' + esc(loginInfo.why)) + '</div>';
       h += '<div class="gcsub-cta">' + (loginInfo.loginWorks ? '<button type="button" class="gcsub-btn" data-act="welcome">📨 Welcome note (link + login)</button>' : '') + (ST.admin && loginInfo.changed ? '<button type="button" class="gcsub-btn" data-act="reset-pw">Reset to starter password</button>' : '') + '</div>';
+      h += othersCard();   /* patch ADDRCODE */
     }
     h += '</section>';
     /* scopes waiting for approval */
@@ -155815,6 +155816,14 @@ function hub(pid, back){
     /*HUBBIDS*/ var bj = bidJob(); if (bj) h += '<section class="gcsub-card"><div class="gcsub-row2"><b>🏗 Sub bids — ' + esc(bj.title || '') + '</b><span class="gcsub-muted">' + esc(bj.visibility === 'public' ? 'Public' : 'Private') + ' · ' + (bj.invited || 0) + ' invited · ' + (bj.bids || 0) + ' bid' + (bj.bids === 1 ? '' : 's') + '</span></div><div class="gcsub-cta"><button type="button" class="gcsub-btn g" data-act="bid-invite" data-id="' + esc(bj.id) + '">🏗 Invite subs to bid</button><button type="button" class="gcsub-btn" data-act="bid-see" data-id="' + esc(bj.id) + '">See bids (' + (bj.bids || 0) + ') · award</button></div></section>';
     if (h === lastH && sh.body.firstChild) return;   /*PORTLAG*/ /* nothing changed: keep the sheet (and what other patches added to it) */
     lastH = h; sh.body.innerHTML = h;
+  }
+  /* patch ADDRCODE: who else can open this job with their own sign-in (admins) */
+  function othersCard(){
+    var L = ST.admin && loginInfo && loginInfo.others || []; if (!L.length) return '';
+    return '<section class="gcsub-card" data-act="others"><b>Who else can open this job</b><div class="gcsub-muted">Their own sign-ins. A reset of the customer\'s login does not end them.</div>' + L.map(function(x){
+      var d = x.at ? new Date(x.at) : null;
+      return '<div class="gcsub-row2" style="margin-top:10px;gap:10px;align-items:center;flex-wrap:nowrap" data-other="' + esc(x.id) + '"><div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>' + esc(x.name || x.email || x.phone) + '</b><div class="gcsub-muted">' + esc([x.email, x.phone].filter(Boolean).join(' · ')) + '</div><div class="gcsub-muted">Added' + (d && !isNaN(d) ? ' ' + esc(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })) : '') + (x.by ? ' by ' + esc(x.by) : '') + '</div></div>'
+        + '<button type="button" class="gcsub-btn" style="flex:none;min-height:44px" data-act="end-other" data-kind="' + esc(x.kind) + '" data-id="' + esc(x.id) + '">End</button></div>'; }).join('') + '</section>';
   }
   var lastH = null;
   function bidJob(){ try {
@@ -155848,7 +155857,11 @@ function hub(pid, back){
     if (act === 'bid-invite' || act === 'bid-see') { sh.close(); return act === 'bid-invite' ? window._gcSys.bp.invite(b.getAttribute('data-id')) : window._gcSys.bp.bids(b.getAttribute('data-id')); }
     if (act === 'scope-files') { sh.close(); return window._gcScopeFiles.open(pid, reopen); }
     if (act === 'welcome') return welcomeSheet(pid, reopen);
-    if (act === 'reset-pw') { if (!window.confirm('Reset this customer\'s password to their first name?')) return; return api({ action: 's-login', projectId: pid, op: 'reset' }).then(function(r){ if (r.ok) { loginInfo = r.data; paint(); toast('Reset — their first name works again'); } else toast(r.data.error, true); }); }
+    if (act === 'reset-pw') {   /* patch ADDRCODE: asks once more in the button */
+      if (!b.getAttribute('data-sure')) { b.setAttribute('data-sure', '1'); b.textContent = 'Tap again to reset'; return; }
+      b.disabled = true; return api({ action: 's-login', projectId: pid, op: 'reset' }).then(function(r){ if (r.ok) { loginInfo = r.data; paint(); toast('Reset. ' + ((loginInfo.others || []).length ? 'Check below who else can open this job.' : 'They get a 6-digit code at the next sign-in.')); } else { b.disabled = false; toast(r.data.error, true); } });
+    }
+    if (act === 'end-other') { b.disabled = true; return api({ action: 's-login', projectId: pid, op: 'end', kind: b.getAttribute('data-kind'), id: b.getAttribute('data-id') }).then(function(r){ if (r.ok) { loginInfo = r.data; paint(); toast('Ended. They can no longer open this job.'); } else { b.disabled = false; toast(r.data.error, true); } }); }
   });
   sh.body.addEventListener('change', function(e){
     if (e.target.getAttribute('data-act') !== 'custok') return;
@@ -224343,7 +224356,8 @@ function css(){
 function statusChip(r){
   if (r.dlv === 'bounced' || r.dlv === 'complained') return '<span class="gc-sl-c bad">' + (r.dlv === 'bounced' ? 'Bounced' : 'Marked spam') + '</span>';
   if (r.status === 'paused') return '<span class="gc-sl-c warn">⏸ Paused</span>';
-  if (r.status === 'failed') return '<span class="gc-sl-c bad">Failed</span>';
+  if (/^not sent/.test(r.status)) return '<span class="gc-sl-c bad">Not sent, daily limit reached</span>';   /* patch PERSONWALL */
+  if (/^failed/.test(r.status)) return '<span class="gc-sl-c bad">Failed</span>';
   if (r.dlv === 'delivered') return '<span class="gc-sl-c ok">Delivered</span>';
   if (r.dlv === 'delayed') return '<span class="gc-sl-c warn">Delayed</span>';
   return '<span class="gc-sl-c ok">Sent</span>';
@@ -224412,7 +224426,7 @@ function waitingHtml(){
 function sentHtml(){
   var L = S.list, f = L.f;
   var h = '<div class="gc-sl-f"><select data-sl-f="type" aria-label="Type">' + typeOptions(f.type) + '</select>'
-    + '<select data-sl-f="status" aria-label="Status">' + [['', 'Any status'], ['sent', 'Sent'], ['delivered', 'Delivered'], ['bounced', 'Bounced'], ['paused', '⏸ Paused'], ['failed', 'Failed']].map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === f.status ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>'
+    + '<select data-sl-f="status" aria-label="Status">' + [['', 'Any status'], ['sent', 'Sent'], ['delivered', 'Delivered'], ['bounced', 'Bounced'], ['paused', '⏸ Paused'], ['not sent, daily limit reached', 'Not sent, daily limit reached'], ['failed', 'Failed']].map(function(x){ return '<option value="' + x[0] + '"' + (x[0] === f.status ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select>'
     + '<select data-sl-f="pid" aria-label="Job" style="max-width:220px">' + jobOptions(f.pid) + '</select>'
     + (wide() ? '<label style="display:flex;gap:4px;align-items:center;font-size:13px"><input type="checkbox" data-sl-f="waiting"' + (f.waiting ? ' checked' : '') + '> Waiting on a reply</label>' : '')
     + '<form data-sl-q style="display:inline-flex;gap:4px"><input type="search" name="q" value="' + esc(f.q) + '" placeholder="To, subject, job…"><button class="gc-sl-b" type="submit">Search</button></form></div>';
