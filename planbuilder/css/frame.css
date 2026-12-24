@@ -88,6 +88,7 @@ body.pbf-nm .price-only,body.pbf-nm [data-g=money]{display:none!important}
 @media (max-width:1240px) and (min-width:821px){body.pbf .views button{padding:0 9px;gap:5px;font-size:13.5px}.topbar .brand{display:none}body.pbf .topbar .save-state{display:none}}
 @media (max-width:1000px) and (min-width:821px){.pbf-long{display:none}.pbf-short{display:inline}.topbar .pbf-back span{display:none}.pbf-back{padding:0 10px}}
 @media (max-width:820px){
+  .lv-meta .lv-hi{display:none}   /* the floor's button says its name; the rest would run off the side */
   body.pbf{padding-bottom:calc(62px + env(safe-area-inset-bottom,0px))}
   body.pbf .topbar{position:sticky;top:0;flex-wrap:nowrap;height:52px;padding:0 8px;gap:6px;z-index:40}
   body.pbf .topbar .brand,body.pbf .topbar .spacer,.topbar .pbf-back span{display:none}

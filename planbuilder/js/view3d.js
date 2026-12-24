@@ -636,7 +636,7 @@ export class View3D {
       const hingeX = (o.hinge === 'right' ? 1 : -1) * (width / 2 - fr);
       const pivot = new THREE.Group(); pivot.position.set(hingeX, 0, 0); grp.add(pivot);
       grp.remove(leaf); leaf.position.set(-hingeX, -fr / 2, 0); pivot.add(leaf);
-      pivot.rotation.y = -(o.flip ? -1 : 1) * (o.hinge === 'right' ? -1 : 1) * 0.35;   // same side as the swing arc on the plan
+      pivot.rotation.y = -(o.flip ? -1 : 1) * (o.hinge === 'right' ? -1 : 1) * (w.exterior ? 0 : 0.35);   // same side as the swing arc on the plan; the front door is closed (patch PBSIMPLE)
       const fin = k => { const f = FINISHES.find(x => x[0] === k) || FINISHES[1]; return this.mat(f[3], { metalness: f[0] === 'white' ? 0 : f[0] === 'black' ? 0.35 : 0.9, roughness: f[4] }); }, hw = o.mhdl ? fin(o.mhdl) : this.mat('#b9b5ad', { metalness: 0.9, roughness: 0.3 });   /* patch ROOMDESIGN: the handle and the hinges in the finish that was picked */
       if (o.mhng) [-1, 0, 1].forEach(q => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.32, 12), fin(o.mhng)); m.position.set(0, q * (h / 2 - 0.75), (o.flip ? -1 : 1) * 0.1); m.userData.pick = grp.userData.pick; m.userData.pt = 'hng'; pivot.add(m); });
       [1, -1].forEach(sz => {
@@ -827,6 +827,9 @@ export class View3D {
       }
     } else {
       const { faces, gables } = roofTriangles(sec, base);
+      /* patch PBSIMPLE: the outer half of the wall under it came through the shingles as a white line. The rafters sit on the plate: the roof is lifted by what the slope loses over half a wall, and the gable wall goes up with it */
+      const half = Math.max(0.25, ...level.walls.filter(w => w.exterior).map(w => (w.thickness || 0.5) / 2)), lift = sec.style === 'gable' || sec.style === 'hip' || sec.style === 'shed' ? Math.max(0, +sec.pitch || 0) / 12 * half + 0.03 : 0, up = p => ({ ...p, z: p.z + lift });
+      if (lift) { const low = p => Math.abs(p.z - base) < 1e-6, strip = []; gables.forEach(T => T.forEach((a, i) => { const b = T[(i + 1) % 3]; if (low(a) && low(b)) strip.push([a, b, up(b)], [a, up(b), up(a)]); })); [faces, gables].forEach(L => L.forEach((T, i) => { L[i] = T.map(up); })); gables.push(...strip); }
       const mk = (tris, m) => {
         const pos = []; tris.forEach(tri => tri.forEach(p => pos.push(p.x, p.z, p.y)));
         const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
