@@ -76,7 +76,8 @@ function detail(A, c, o){
 function listHtml(A, c, r){ return '<ol class="cst-list">' + r.steps.map(function(o, i){ return row(A, c, o, i); }).join('') + '</ol>'; }
 /* a program with its own system: the note writes itself from the finished steps; a person copies it over and says so */
 function program(c){ var p = s(c.program); return /^(none|no\b|direct|—|-)|^$/i.test(p) ? '' : p; }
-function jobMail(c){ var a = s(((c.links || {}).dash || {}).email); return /^[^@\s,;]+@[^@\s,;]+$/.test(a) ? a : ''; }   /* the program's own address for this job (Sync page); nothing else is offered */
+function jobMail(c){ var a = s(((c.links || {}).dash || {}).email); return /^[^@\s,;]+@[^@\s,;]+$/.test(a) && mailOn() ? a : ''; }
+function mailOn(){ try { return !!G().settings().programs.email.on; } catch (e) { return false; } }   /* e-mail to carriers and programs is switched off: only copying is offered */   /* the program's own address for this job (Sync page); nothing else is offered */
 function noteHtml(A, c, r){
   var p = program(c); if (!p) return ''; var since = s((c.steps || {}).notedAt), t = K.note(r.f, r, since, md);
   return '<div class="cst-note" data-cstnote><b>Note for ' + esc(p) + '</b>' + (t ? '<pre>' + esc(t) + '</pre><div class="cst-b"><button type="button" class="cst-alt" data-a="cstcopy">Copy the note</button><button type="button" class="cst-alt" data-a="cstposted">It is posted</button>' + (jobMail(c) ? '<button type="button" class="cst-alt" data-a="cstmail">Put it in Approvals for ' + esc(jobMail(c)) + '</button>' : '') + '</div>' : '<p>Nothing new since ' + esc(md(since) || 'the start') + '.</p>') + '</div>';
