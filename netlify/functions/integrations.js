@@ -130,7 +130,7 @@ async function markSent(id, rec){
 function refPath(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref)); return m ? m[1] : ''; }
 async function fileBytes(ref){
   const path = refPath(ref); if (!path || !svcKey()) return null;
-  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { headers: SH() }); if (!r.ok) return null; const b = Buffer.from(await r.arrayBuffer()); return b.length <= 9 * 1024 * 1024 ? b : null; } catch (e) { return null; }
+  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { headers: SH() }); if (!r.ok) return null; const b = Buffer.from(await r.arrayBuffer()); return b.length <= 20 * 1024 * 1024 ? b : null; } catch (e) { return null; }
 }
 async function signedLink(ref){
   const path = refPath(ref); if (!path || !svcKey()) return '';

@@ -265,7 +265,7 @@ async function core(data, rel, rc, MG){
     if (!rel && await CM.firstOf(mail, key)) { await CM.close(key, 'duplicate', 'the same e-mail came twice'); return { status: 200, body: { ok: true, ignored: 'the same e-mail came twice', duplicate: true } }; }
     const own = ownOrAuto(mail); if (/^sent by the CRM/.test(own)) { await CM.close(key, 'own', 'our own copy'); return { status: 200, body: { ok: true, ignored: own } }; }
     if (own) return kept(await fromMail(mail, { key, quiet: true, show: 'auto' }), key, { ignored: own });
-    const claims = await kvGet('gc_claims'), sender = await CM.senderOf(mail, claims, { released: rel }); let qid = '', g = null;
+    const claims = await require('./_lib/kvpieces.js').list('gc_claims'), sender = await CM.senderOf(mail, claims, { released: rel }); let qid = '', g = null;
     await CM.setRow(key, { verdict: sender.auth && sender.auth.any ? 'yes' : 'no' });
     if (!rel && !(sender.ok && /^(team|adjuster|approved)$/.test(sender.kind))) g = await MG.pre(data, 'claims');   /* a sender we know AND the mail check proved is never blocked or paused, and does not count towards it */
     if (g && g.status >= 500) return Object.assign(g, { key });
@@ -308,7 +308,7 @@ async function fromMail(mail, o){
   const printed = show ? {} : CE.facts(looks);
   const facts = Object.keys(rules).length || ai.ok || Object.keys(printed).length ? Object.assign({}, printed, Object.fromEntries(Object.entries(require('./_lib/x12.js').mergeFacts(ai.ok ? ai : {}, rules)).filter(x => x[1] != null && x[1] !== '')), { ok: true, ai: !!ai.ok }) : ai;
   files.forEach((f, i) => { f.kind = classify(mail.files[i], i, facts); });
-  const [claims, projects] = [await kvGet('gc_claims'), await kvGet('projects')];
+  const KP = require('./_lib/kvpieces.js'), [claims, projects] = [await KP.list('gc_claims'), await KP.list('projects')];   /* in pieces or not; a list that cannot be read = the mail is read again later, never a guess */
   const est = CE.words(looks), match = matchClaim(est ? Object.assign({}, mail, { text: mail.text + '\n' + est }) : mail, claims, projects);
   /* patch XACTIN: the estimate carries another claim number than the claim the e-mail only seems to be about (same adjuster, same name): a person says where it goes */
   if (match.claimId && match.conf < 0.95) { const on = (claims || []).find(c => c && c.id === match.claimId) || {}, a = alnum(on.claimNumber); if (a && looks.some(l => l && l.ok && alnum(l.claimNumber).length >= 4 && alnum(l.claimNumber) !== a)) Object.assign(match, { claimId: '', conf: 0.5, why: match.why + '; the estimate carries another claim number' }); }
@@ -319,7 +319,7 @@ async function fromMail(mail, o){
   if (ask && match.claimId) Object.assign(match, { suggested: match.claimId, claimId: '' });   /* patch CLAIMSMAIL: not by itself, a person puts it on the claim */
   if (!show && !match.claimId && env('CLAIM_LEAD_OFF') !== '1') {
     for (let i = 0; i < 8; i++) try {
-      leadRes = null; leadRes = await require('./_lib/claim-lead.js').newClaimLead({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: kvGet, staff: staffRows },
+      leadRes = null; leadRes = await require('./_lib/claim-lead.js').newClaimLead({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: k => k === 'users' ? KP.list(k) : kvGet(k), staff: staffRows },
         { mail, facts, match, files, claims, projects, inboxId: id, quiet: !!(o && o.quiet) });
       break;
     } catch (e) { leadRes = { made: false, error: s(e && e.message).slice(0, 200) }; if (!/busy|\(5\d\d\)|unavailable/i.test(leadRes.error)) break; await CM.D.wait(200 + Math.floor(Math.random() * 900)); }   /* many at once: again */

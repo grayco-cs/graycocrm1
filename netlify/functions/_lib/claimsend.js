@@ -21,11 +21,6 @@ function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 const HOUR_MAX = 30, INS = /^(senior_)?insurance_pm$/, NEVER = /^(superintendent|field_supervisor|field_tech|env_tech|apm|estimator|senior_estimator|sales_canvasser|marketing_manager)$/, ADDR = /^[^@\s,;<>"']+@[^@\s,;<>"']+\.[^@\s,;<>"']+$/;
 const split = v => s(v).split(/[,;\s]+/).map(low).filter(Boolean), kv = async key => (await CM.readKv('gc_kv', key)).v;
-/* a big list may be kept in pieces: <key>__manifest + <key>__chunkN; the newer of the two is the list (the same rule as the other server readers) */
-async function kvList(key){
-  const one = await CM.readKv('gc_kv', key), man = await CM.readKv('gc_kv', key + '__manifest'), m = man.v; if (m && m.chunked && +m.count > 0 && (!one.exists || man.at >= one.at)) { const out = []; for (let i = 0; i < Math.min(+m.count, 200); i++) { const v = await kv(key + '__chunk' + i); if (!Array.isArray(v)) throw new Error('piece ' + i); v.forEach(x => out.push(x)); } return out; }
-  return arr(one.v);
-}
 
 /* 'admin' · 'office' · 'insurance' · 'pm' (of this job) · '' = may not */
 async function mayRole(who, job, P){
@@ -52,14 +47,20 @@ function claimFiles(c){
   arr(c.docs).forEach(d => { if (d && !d.deleted) add(d.ref, GUARDED.test(s(d.kind)) && !d.inbound && !theirs[s(d.ref)]); }); arr(c.supplements).forEach(x => { if (x && !x.deleted) add(x.ref, false); }); arr(c.photos).forEach(x => add(x && x.ref, false)); return m;
 }
 /* the marks one item needs OK'd: its guarded files, or the item itself when it carries numbers and no file */
-function marks(item, c){ const m = claimFiles(c), F = filesOf(item), k = s(item.event && item.event.kind); const g = F.filter(f => m.get(f.ref) || GUARDED.test(k)).map(f => { const x = FP.exec(f.ref); return x ? x[1] : f.ref; }); return g.length || F.length || !GUARDED.test(k) ? g : ['item:' + s(item.id)]; }
+function marks(item, m){ const F = filesOf(item), k = s(item.event && item.event.kind); const g = F.filter(f => m.get(f.ref) || GUARDED.test(k)).map(f => { const x = FP.exec(f.ref); return x ? x[1] : f.ref; }); return g.length || F.length || !GUARDED.test(k) ? g : ['item:' + s(item.id) + ':' + require('crypto').createHash('sha256').update(JSON.stringify([s(item.event.text), (item.event.estimate || {}).totals || 0])).digest('hex').slice(0, 24)]; }
 const okKey = id => 'claimok:' + s(id);
-async function jobFile(pid, ref){ return !!pid && (await kvList('projectDocs')).some(d => d && d.deleted !== true && s(d.pid || d.projectId) === s(pid) && [d.ref, d.fileRef, d.file].map(s).indexOf(ref) >= 0); }
+/* the files this item takes along that are not on the claim but among the job's papers: also ref → needs an admin's OK (estimate, invoice, change order, pay app) */
+async function withJob(item, c){
+  const m = claimFiles(c); if (!s(c.projectId)) return m;
+  for (const f of filesOf(item).slice(0, 12)) { if (m.has(f.ref)) continue; const r = await MG.D.sb('gc_kv?select=key,value&key=like.doc:*&value->>ref=eq.' + encodeURIComponent(f.ref)); if (!r.ok) throw new Error('job papers'); const rows = await r.json();
+    const d = arr(rows).map(x => { let v = x && x.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; }).find(d => d && d.deleted !== true && s(d.pid || d.projectId) === s(c.projectId)); if (d) m.set(f.ref, !!require('./moneypaper.js').moneyPaper(d)); }
+  return m;
+}
 /* an admin's OK for the items of one approval: { claimId, items } */
 async function approve(who, o){
   try { const P = await MG.D.people(), row = arr(P.staff).find(r => r && low(r.email) === low(who && who.email)); if (!row || row.active === false || !require('./staff-role.js').isAdmin(Object.assign({}, row, { ok: true }))) return { ok: false, status: 403, error: 'Only an admin can approve this.' };
     const c = arr(await kv('gc_claims')).find(x => x && s(x.id) === s(o && o.claimId) && x.deleted !== true); if (!c) return { ok: false, error: 'This claim is not saved yet. Try again in a minute.' };
-    const l = [].concat.apply([], arr(o.items).slice(0, 40).map(i => i ? marks(i, c) : [])); if (!l.length) return { ok: true, n: 0 };
+    const l = []; for (const i of arr(o.items).slice(0, 40)) if (i) l.push(...marks(i, await withJob(i, c))); if (!l.length) return { ok: true, n: 0 };
     const T = await MG.D.table(), r = await CM.change(T, okKey(c.id), v => { const m = v && typeof v === 'object' ? v : {}; l.forEach(k => { m[k] = { by: low(who.email), at: new Date().toISOString() }; }); return m; }); return r.ok ? { ok: true, n: l.length } : { ok: false, error: 'The OK could not be saved. Try again.' };
   } catch (e) { return { ok: false, error: 'The CRM database did not answer. Try again in a minute.' }; }
 }
@@ -68,15 +69,15 @@ const no = (error, x) => Object.assign({ ok: false, error }, x);
 /* before an item goes out → { ok, who, claim, to } or the answer for the page. Nobody learns anything about a claim he may not work on. */
 async function check(who, item, to){
   let claims, projects, settings, inbox, P;
-  try { const id = s(item && item.claim && item.claim.id); claims = arr(await kv('gc_claims')); projects = await kvList('projects'); P = await MG.D.people(); if (!arr(P.staff).length) throw new Error('staff list');
+  try { const id = s(item && item.claim && item.claim.id); claims = arr(await kv('gc_claims')); projects = await require('./kvpieces.js').list('projects'); P = await MG.D.people(); if (!arr(P.staff).length) throw new Error('staff list');
     const c = claims.find(x => x && id && s(x.id) === id && x.deleted !== true), job = c ? projects.find(x => x && s(x.id) === s(c.projectId)) || null : null, role = await mayRole(who, job, P);
     if (!role) return no('Only an admin, the office, the Insurance Project Manager or this job’s own project manager can send from claims@.', { notYou: true, status: 403 });
     if (!c) return no('This claim is not saved yet. It is tried again by itself.');
     settings = await kv('gc_integration_settings'); inbox = await kv('gc_claim_inbox');
     const l = split(to); if (l.length) { const okA = addresses(c, job, settings, inbox), bad = l.filter(x => !okA.has(x)); if (bad.length) return no('Not sent: ' + bad.join(', ') + ' is not on this claim. Save the address on the claim first.'); }
-    const F = filesOf(item), own = claimFiles(c); if (F.length > 12) return no('12 files are the most for one e-mail. Send the others in a second one.', { permanent: true });
-    for (const f of F) if (!own.has(f.ref) && !(await jobFile(c.projectId, f.ref))) return no('Not sent: "' + f.name + '" is not a file of this claim or its job.');
-    const need = marks(item, c); if (need.length) { const have = (await MG.D.read(okKey(c.id))).v || {}; if (need.some(k => !have[k])) return no('It waits for an admin’s OK of exactly this file.', { needsOk: true }); }
+    const F = filesOf(item); if (F.length > 12) return no('12 files are the most for one e-mail. Send the others in a second one.', { permanent: true });
+    const own = await withJob(item, c); for (const f of F) if (!own.has(f.ref)) return no('Not sent: "' + f.name + '" is not a file of this claim or its job.');
+    const need = marks(item, own); if (need.length) { const have = (await MG.D.read(okKey(c.id))).v || {}; if (need.some(k => !have[k])) return no('It waits for an admin’s OK of exactly this file.', { needsOk: true }); }
     const u = arr(P.users).find(x => x && low(x.email) === low(who.email)), n = await MG.D.hit('csend:' + low(who.email), 3600);
     if (n > HOUR_MAX) return no('30 e-mails in one hour is the limit for one person. It goes out a little later.', { wait: 20 * 60e3 });
     return { ok: true, claimId: s(c.id), facts: { claimNumber: s(c.claimNumber), insured: s(c.insured || (job && job.client)), projectName: s(job && job.name), address: s(c.address || (job && (job.address || job.jobAddress))) }, role, name: s(u && u.name) || s(who.name) || low(who.email), first: l.filter(x => !arr(c.notes).some(y => y && arr(y.sentTo).indexOf(x) >= 0)) };

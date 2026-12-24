@@ -12610,7 +12610,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.612-2026-12-24-r317 -->
+<!-- GrayCo CRM Build: 33.613-2026-12-24-r318 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13599,7 +13599,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.612-2026-12-24-r317");
+  console.log("[GC] Build 33.613-2026-12-24-r318");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13647,7 +13647,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.612-2026-12-24-r317"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.613-2026-12-24-r318"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -176445,9 +176445,11 @@ function newClaim(f){
   return c;
 }
 function saveClaim(c, quiet){ return CL.put(c, quiet); }
+function mailsOn(c){ var m = {}, L = c.links || {}; [(c.adjuster || {}).email, (c.deskAdjuster || {}).email, (c.ia || {}).email, (L.email || {}).to, (L.dash || {}).email, (L.xa || {}).email].concat(arr(c.recipients)).forEach(function(v){ s(v).toLowerCase().split(/[,;\s]+/).forEach(function(e){ if (/@/.test(e)) m[e] = 1; }); }); return m; }   /* patch CLAIMBOX */
 function mutate(id, fn, quiet){
   var c = CL.map[s(id)], au = c ? null : autoClaim(id); if (!c && !au) return Promise.resolve(null);
-  var copy = au ? window._gcInsAuto.real(au, myName()) : JSON.parse(JSON.stringify(onJob(c))); var r = fn(copy);   /* patch CLAIMAUTO: the first change saves an automatic claim */
+  var copy = au ? window._gcInsAuto.real(au, myName()) : JSON.parse(JSON.stringify(onJob(c))), had = mailsOn(copy); var r = fn(copy);
+  Object.keys(mailsOn(copy)).filter(function(e){ return !had[e]; }).forEach(function(e){ copy.notes = arr(copy.notes).concat([{ id: uid('N'), at: nowIso(), by: myName(), text: 'Address saved on the claim: ' + e, internal: true, auto: true }]); });   /* patch CLAIMBOX: mail may go there from now on */   /* patch CLAIMAUTO: the first change saves an automatic claim */
   return saveClaim(copy, quiet).then(function(){ if (au && copy.projectId) flagJob(copy.projectId); return r === undefined ? copy : r; });
 }
 function flagJob(pid){ try { if (typeof window._gcSetInsuranceJob === 'function' && !(proj(pid) || {}).isInsurance) window._gcSetInsuranceJob(pid, true); } catch (e) {} }
@@ -176575,8 +176577,11 @@ function canApprove(it, c){
 }
 /* the person who prepared it counts for the steps they hold (a PM pressing "Send" is the PM's OK) */
 function selfApprove(c, refId){ var g = approvalGroup(refId); if (g.length && canApprove(g[0], c) && nextStepFor(g[0]) === 'pm' && myRoles(c).pm) approveGroup(refId, true); }
-function approveGroup(refId, quiet){
+/* patch CLAIMBOX: an estimate, an invoice or a package leaves only with an admin's OK of exactly that file; the server keeps the OK */
+function needsFileOk(it){ var ev = payloadFor(it).event; return /^(estimate|invoice|package|final)$/.test(s(it.kind)) || !!(ev.doc || ev.estimate || (ev.reply && ev.reply.files.length)); }
+function approveGroup(refId, quiet, kept){
   var g = approvalGroup(refId); if (!g.length) return Promise.resolve({ done: false });
+  if (!kept && !DEMO && !SENDER && isOwnerUser() && canApprove(g[0], CL.map[g[0].claimId] || {}) && g.some(needsFileOk)) return fnPost(FN_INT, { action: 'approve', claimId: g[0].claimId, items: g.map(payloadFor) }).then(function(j){ if (!j || !j.ok) throw new Error(s(j && j.error) || 'The OK could not be saved. Try again.'); return approveGroup(refId, quiet, true); });
   var c = CL.map[g[0].claimId] || {}; if (!canApprove(g[0], c)) return Promise.reject(new Error(nextStepFor(g[0]) === 'owner' ? 'Waiting for an owner (Owner 1 or Owner 2) to approve.' : 'Waiting for the claim’s PM (' + (claimPm(c) || 'PM') + ') to approve.'));
   var me = myName(), at = nowIso(), r = myRoles(c), done = false;
   var ps = g.map(function(it){
@@ -176646,6 +176651,7 @@ function sendOne(it0){
   return go.then(function(j){
     var x = Object.assign({}, OB.map[it.id] || it); delete x.lock;
     if (j && (j.notYou || j.wait)) { if (j.notYou) OB_NOTYOU[x.id] = 1; x.status = 'failed'; x.lastError = s(j.error); x.lastTry = nowIso(); x.nextAt = j.wait ? Date.now() + num(j.wait) : 0; return OB.put(x, true); }   /* patch CLAIMSEND: not a failed try */
+    if (j && j.needsOk) { x.status = 'approval'; x.needs = ['pm', 'owner']; x.approvals = (x.approvals || {}).pm ? { pm: x.approvals.pm } : {}; x.lastError = s(j.error); x.lastTry = nowIso(); return OB.put(x, true); }   /* patch CLAIMBOX: it goes to the admins' approvals */
     x.tries = num(x.tries) + 1; x.lastTry = nowIso();
     if (j && j.ok) { x.status = 'sent'; x.sentAt = nowIso(); x.remoteId = s(j.remoteId || j.id); x.lastError = ''; x.duplicate = !!j.duplicate; }
     else if (j && j.needsAccess) { x.status = 'needs-access'; x.lastError = s(j.error) || 'needs API access'; }
