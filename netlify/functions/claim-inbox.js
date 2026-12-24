@@ -275,7 +275,7 @@ async function core(data, rel, rc, MG){
     }
     if (sender.code === 'spoof') try { await MG.incident('spoof', 'claims', 'claims@: the mail check failed for this sender (shown as not confirmed, nothing filed)', 'medium'); } catch (e) {}
     if (!sender.hold) {
-      const r = Object.assign(await fromMail(mail, { key, sender, show: sender.kind === 'unconfirmed' && sender.ask ? 'ask' : '' }), { key });
+      const r = Object.assign(await fromMail(mail, { key, tries, sender, show: sender.kind === 'unconfirmed' && sender.ask ? 'ask' : '' }), { key });
       if (r.tell && !(sender.kind === 'team' && !r.body.ask)) await CM.notice(r.tell); delete r.tell;
       return r;
     }
@@ -308,18 +308,21 @@ async function fromMail(mail, o){
   const printed = show ? {} : CE.facts(looks);
   const facts = Object.keys(rules).length || ai.ok || Object.keys(printed).length ? Object.assign({}, printed, Object.fromEntries(Object.entries(require('./_lib/x12.js').mergeFacts(ai.ok ? ai : {}, rules)).filter(x => x[1] != null && x[1] !== '')), { ok: true, ai: !!ai.ok }) : ai;
   files.forEach((f, i) => { f.kind = classify(mail.files[i], i, facts); });
-  const KP = require('./_lib/kvpieces.js'), [claims, projects] = [await KP.list('gc_claims'), await KP.list('projects')];   /* in pieces or not; a list that cannot be read = the mail is read again later, never a guess */
+  const KP = require('./_lib/kvpieces.js'), claims = await KP.list('gc_claims'); let projects = [], noJobs = false; try { projects = await KP.list('projects'); } catch (e) { noJobs = true; }   /* in pieces or not */
   const est = CE.words(looks), match = matchClaim(est ? Object.assign({}, mail, { text: mail.text + '\n' + est }) : mail, claims, projects);
   /* patch XACTIN: the estimate carries another claim number than the claim the e-mail only seems to be about (same adjuster, same name): a person says where it goes */
   if (match.claimId && match.conf < 0.95) { const on = (claims || []).find(c => c && c.id === match.claimId) || {}, a = alnum(on.claimNumber); if (a && looks.some(l => l && l.ok && alnum(l.claimNumber).length >= 4 && alnum(l.claimNumber) !== a)) Object.assign(match, { claimId: '', conf: 0.5, why: match.why + '; the estimate carries another claim number' }); }
+  /* the job list is not whole: a claim number is enough; else the mail is read again twice, then it shows with its text, without a lead made by itself */
+  if (noJobs && !show && !(match.claimId && match.conf >= 0.95) && o.tries < 2) throw new Error('the job list is being saved');
+  if (noJobs && !match.claimId) match.why = [match.why, 'the job list could not be read, so no lead was made by itself: please check if we have this job'].filter(Boolean).join('; ');
   /* patch CLAIMLEAD: a claims@ e-mail that is a NEW claim (not any claim or job we have) is also a lead in the Lead Inbox. Never sends mail. */
   let leadRes = null;
   const ownClaim = () => { const c = (claims || []).find(x => x && x.id === match.claimId) || {}, p = (projects || []).find(x => x && s(x.id) === s(c.projectId)) || {}; return [c.email, c.contactEmail, c.insuredEmail, p.clientEmail, p.email].map(low).indexOf(mail.from.email) >= 0; };
   const ask = !!(show || (snd && snd.kind === 'contact' && snd.ask && match.claimId && !ownClaim()));
   if (ask && match.claimId) Object.assign(match, { suggested: match.claimId, claimId: '' });   /* patch CLAIMSMAIL: not by itself, a person puts it on the claim */
-  if (!show && !match.claimId && env('CLAIM_LEAD_OFF') !== '1') {
+  if (!show && !match.claimId && !noJobs && env('CLAIM_LEAD_OFF') !== '1') {
     for (let i = 0; i < 8; i++) try {
-      leadRes = null; leadRes = await require('./_lib/claim-lead.js').newClaimLead({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: k => k === 'users' ? KP.list(k) : kvGet(k), staff: staffRows },
+      leadRes = null; leadRes = await require('./_lib/claim-lead.js').newClaimLead({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: k => k === 'users' ? KP.list(k).catch(() => kvGet(k)) : kvGet(k), staff: staffRows },
         { mail, facts, match, files, claims, projects, inboxId: id, quiet: !!(o && o.quiet) });
       break;
     } catch (e) { leadRes = { made: false, error: s(e && e.message).slice(0, 200) }; if (!/busy|\(5\d\d\)|unavailable/i.test(leadRes.error)) break; await CM.D.wait(200 + Math.floor(Math.random() * 900)); }   /* many at once: again */
