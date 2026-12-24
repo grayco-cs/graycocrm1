@@ -12610,7 +12610,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.610-2026-12-24-r315 -->
+<!-- GrayCo CRM Build: 33.611-2026-12-24-r316 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13599,7 +13599,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.610-2026-12-24-r315");
+  console.log("[GC] Build 33.611-2026-12-24-r316");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13647,7 +13647,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.610-2026-12-24-r315"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.611-2026-12-24-r316"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -83662,7 +83662,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           denyNote: (!approve ? (note||a.denyNote||'') : a.denyNote),
           approveNote: (approve ? (note||a.approveNote||'') : a.approveNote),
           deniedBy: (!approve ? who : a.deniedBy),
-          decidedBy: who,
+          decidedBy: who, updatedAt: new Date().toISOString(),
           kickedBackToPm: (!approve && amAdmin) ? true : false
         });
       }
@@ -84486,7 +84486,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var job=projects.find(function(p){return p.id===jobId;});
       // update the approval item -> now certain, goes to PM
       var q2=JSON.parse(localStorage.getItem('gc_sub_approvals')||'[]');
-      q2=q2.map(function(x){ return x.invId===invId ? Object.assign({},x,{ pid:jobId, matched:true, certain:true, pmName:(job?job.pm:''), status:'pending_pm', _officeMatchedBy:(localStorage.getItem('grayco_user')||'office') }) : x; });
+      q2=q2.map(function(x){ return x.invId===invId ? Object.assign({},x,{ pid:jobId, matched:true, certain:true, pmName:(job?job.pm:''), status:'pending_pm', _officeMatchedBy:(localStorage.getItem('grayco_user')||'office'), updatedAt: new Date().toISOString() }) : x; });   /* patch QSTAMP */
       localStorage.setItem('gc_sub_approvals', JSON.stringify(q2));
       // set the pid on the invoice too
       if(window._setInvoices){ window._setInvoices(function(list){ return (list||[]).map(function(iv){ return iv&&iv.id===invId ? Object.assign({},iv,{pid:jobId,_matchConfirmed:true}) : iv; }); }); }
@@ -187450,7 +187450,7 @@ function setJob(r, pid){
   }
   else if (r.src === 'sub') {
     var p = proj(pid);
-    try { var q = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]'); q = q.map(function(a){ return a && (s(a.invId) === r.id || s(a.id) === r.id) ? Object.assign({}, a, { pid: pid, pmName: s(a.pmName) || s(p && p.pm) }) : a; }); localStorage.setItem('gc_sub_approvals', JSON.stringify(q)); } catch (e) { warn(e); }
+    try { var q = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]'); q = q.map(function(a){ return a && (s(a.invId) === r.id || s(a.id) === r.id) ? Object.assign({}, a, { pid: pid, pmName: s(a.pmName) || s(p && p.pm), updatedAt: new Date().toISOString() }) : a; }); localStorage.setItem('gc_sub_approvals', JSON.stringify(q)); } catch (e) { warn(e); }
     try { if (W._setInvoices) W._setInvoices(function(list){ return (list || []).map(function(iv){ return iv && s(iv.id) === r.id ? Object.assign({}, iv, { pid: pid }) : iv; }); }); } catch (e) { warn(e); }
     try { if (pid && W._gcJobMatchUI) W._gcJobMatchUI.stamp(r.id, pid, 'approvals list'); } catch (e) { warn(e); }   /* patch JOBMATCH: a person's pick, who / when */
   }
@@ -187539,7 +187539,7 @@ function saveEdit(r, box){
     if (amt !== undefined) { ip.amt = amt; ip.amount = amt; }
     if (v.invNum !== undefined) ip.invNum = v.invNum; if (v.sub !== undefined) ip.sub = v.sub;
     try { if (W._setInvoices) W._setInvoices(function(list){ return (list || []).map(function(iv){ return iv && s(iv.id) === iid ? Object.assign({}, iv, ip) : iv; }); }); } catch (e) { warn(e); }
-    if (r.src === 'sub') { try { var sq = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]').map(function(a){ return a && (s(a.invId) === iid || s(a.id) === iid) ? Object.assign({}, a, { amt: amt !== undefined ? amt : a.amt, desc: v.desc || a.desc, sub: v.sub || a.sub }) : a; }); localStorage.setItem('gc_sub_approvals', JSON.stringify(sq)); } catch (e) { warn(e); } }
+    if (r.src === 'sub') { try { var sq = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]').map(function(a){ return a && (s(a.invId) === iid || s(a.id) === iid) ? Object.assign({}, a, { amt: amt !== undefined ? amt : a.amt, desc: v.desc || a.desc, sub: v.sub || a.sub, updatedAt: new Date().toISOString() }) : a; }); localStorage.setItem('gc_sub_approvals', JSON.stringify(sq)); } catch (e) { warn(e); } }
   }
   var ij2m = ''; try { ij2m = ij2Save(r, v); } catch (e) { warn(e); }   /* patch INVJOB2: the job field */
   EDIT = { key: '' }; toast(ij2m ? '💾 Saved — ' + ij2m + '.' : '💾 Saved — check it, then approve.'); fresh(); paintSoon();
@@ -275905,7 +275905,7 @@ function assignKey(key, pid){
   var m = /^(sub|exp):(.+)$/.exec(key); if (!m) return false; var id = m[2];
   if (m[1] === 'exp' && typeof W._setExpenses === 'function') { W._setExpenses(function(l){ return (l || []).map(function(e){ return e && s(e.id) === id ? Object.assign({}, e, { pid: pid, _jobSetBy: 'approval' }) : e; }); }); return true; }
   if (m[1] === 'sub') { var p = proj(pid);
-    try { var q = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]'); localStorage.setItem('gc_sub_approvals', JSON.stringify(q.map(function(a){ return a && (s(a.invId) === id || s(a.id) === id) ? Object.assign({}, a, { pid: pid, pmName: s(a.pmName) || s(p && p.pm) }) : a; }))); } catch (e) {}
+    try { var q = JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]'); localStorage.setItem('gc_sub_approvals', JSON.stringify(q.map(function(a){ return a && (s(a.invId) === id || s(a.id) === id) ? Object.assign({}, a, { pid: pid, pmName: s(a.pmName) || s(p && p.pm), updatedAt: new Date().toISOString() }) : a; }))); } catch (e) {}
     if (typeof W._setInvoices === 'function') W._setInvoices(function(l){ return (l || []).map(function(iv){ return iv && s(iv.id) === id ? Object.assign({}, iv, { pid: pid }) : iv; }); }); return true; }
   return false;
 }
