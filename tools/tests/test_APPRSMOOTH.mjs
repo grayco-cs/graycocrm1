@@ -23,7 +23,7 @@ const SHOTS = process.env.SHOTS || '';
 const build = path.resolve(process.argv[2] || '.');
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 1200) : '')); } };
-function baseRef(){ try { const c = execFileSync('git', ['-C', ROOT, 'log', '-n1', '--diff-filter=A', '--format=%H', '--', 'tools/patch_APPRSMOOTH.py'], { encoding: 'utf8' }).trim(); if (c) return c + '^'; } catch (e) {} return 'HEAD'; }
+function baseRef(){ if (process.env.GC_BASE_REF) return process.env.GC_BASE_REF; /* a named version to compare with (a repository without the old history) */ try { const c = execFileSync('git', ['-C', ROOT, 'log', '-n1', '--diff-filter=A', '--format=%H', '--', 'tools/patch_APPRSMOOTH.py'], { encoding: 'utf8' }).trim(); if (c) return c + '^'; } catch (e) {} return 'HEAD'; }
 
 /* ── A. node ── */
 console.log('A. node');
@@ -135,7 +135,7 @@ const PAGE = `[...document.body.children].filter(k => k.getAttribute && k.getAtt
 function baseBuild(){
   const ref = baseRef();
   const html = execFileSync('git', ['-C', ROOT, 'show', ref + ':index.html'], { encoding: 'utf8', maxBuffer: 256 << 20 });
-  if (/__GC_PATCH_APPRSMOOTH__/.test(html)) return null;
+  if (!process.env.GC_BASE_REF && /__GC_PATCH_APPRSMOOTH__/.test(html)) return null;
   const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'apprsmooth-base-'));
   for (const n of fs.readdirSync(build)) { if (n === 'index.html' || n === '.git') continue; fs.symlinkSync(path.join(build, n), path.join(dir, n)); }
   fs.writeFileSync(path.join(dir, 'index.html'), html);
@@ -170,6 +170,8 @@ async function openAppr(c){
 
   return c.ev(() => window.__fr.filter(f => f[1]));
 }
+/* the groups by type (tools/patch_APPRPHONESEC.py): which ones are open — the person's own taps, kept by the page */
+const groups = (c, types, on) => c.ev(([types, on]) => { const A = window._gcApprPhoneSec; if (A) for (const t of types || window._gcApprSlimCore.TYPES.map(x => x[0])) for (const s of ['only:', 'shared:']) A.open(s + t, on); }, [types, on]);
 async function geo(c){
   return c.ev(() => {
     const p = [...document.body.children].filter(k => k.getAttribute && k.getAttribute('data-gc-ap2') === 'green').pop(); if (!p) return null;
@@ -191,6 +193,7 @@ const SUM = {};
 async function measure(dir, label, vp, mine){
   const c = await phone(dir, label, vp); OPEN.push(c);
   const tag = (mine ? 'after' : 'before') + '_' + vp.width;
+  await groups(c, null, false); await groups(c, ['leads'], true);
   const fr = await openAppr(c);
 
 
@@ -233,9 +236,10 @@ try {
       ok(ex.open && ex.why && !ex2, '"More" shows what Approve does (and the rest); "Less" folds it back', { ex, ex2 });
 
       /* C. refresh */
+      await groups(c, null, true); await sleep(1500);
       console.log('C. refresh');
       const r0 = await c.ev(async (sel) => { const p = eval(sel); p.scrollTop = 240; await new Promise(r => setTimeout(r, 300));
-        const sec = p.querySelector('._gcAp2Sec'); let rem = 0; const MOc = Object.getPrototypeOf(new window.MutationObserver(() => {})._n || {}).constructor; const mo = new (MOc && /native/.test(Function.prototype.toString.call(MOc)) ? MOc : window.MutationObserver)(l => { for (const m of l) rem += m.removedNodes.length; }); mo.observe(sec, { childList: true, subtree: true });
+        const sec = p.querySelector('._gcAp2Sec') || p.querySelector('.aps-secs'); let rem = 0; const MOc = Object.getPrototypeOf(new window.MutationObserver(() => {})._n || {}).constructor; const mo = new (MOc && /native/.test(Function.prototype.toString.call(MOc)) ? MOc : window.MutationObserver)(l => { for (const m of l) rem += m.removedNodes.length; }); mo.observe(sec, { childList: true, subtree: true });
         await window._gcAp2Refresh(); window.dispatchEvent(new Event('gc-approvals-changed')); await new Promise(r => setTimeout(r, 2500)); mo.disconnect(); return { st: p.scrollTop, rem }; }, PAGE);
       ok(r0.st === 240 && r0.rem === 0, 'a refresh with nothing new redraws nothing (removed nodes: ' + r0.rem + ') and the scroll stays', r0);
       const l = H.cget('gc_approval_queue'); l.find(x => x.id === 'appr_t5').updatedAt = new Date().toISOString(); l.find(x => x.id === 'appr_t5').subject = 'Made-up subject, edited'; H.cset('gc_approval_queue', l);
@@ -247,6 +251,7 @@ try {
       console.log('D. answer in place');
       const d0 = c.dialogs.length;
       await c.ev(() => { window.__asEmpty = []; const f = () => { const pg = document.querySelector('body > [data-gc-ap2="green"]'); if (pg && !pg.querySelector('._ap2Card')) window.__asEmpty.push(Math.round(performance.now())); if (!window.__asStop) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+      await c.page().locator('._ap2Card[data-id="appr_web_A1"] ._ap2Yes').first().scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);   /* where the person is when they tap (the card can be further down in its group) */
       const y0 = await c.ev(sel => { const p = eval(sel); return { st: p.scrollTop, next: Math.round(p.querySelector('._ap2Card[data-id="appr_t4"], ._ap2Card:nth-of-type(2)').getBoundingClientRect().top) }; }, PAGE);
       await tap(c, '._ap2Card[data-id="appr_web_A1"] ._ap2Yes');
       await sleep(250);

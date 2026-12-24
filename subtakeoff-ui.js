@@ -15,6 +15,7 @@ function arr(v){ return Array.isArray(v) ? v : []; }
 function low(v){ return s(v).toLowerCase(); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function warn(e){ try { console.warn('[GC SUBTKVIEW]', e && e.message || e); } catch (x) {} }
+function isMk(m){ var C = W.GCPMCore; return C && C.isMark ? C.isMark(m) : m.type === 'note' || m.type === 'highlight'; }   /* patch PLANMARK */
 function core(){ return W.GCPMCore || null; }
 function fn(path){
   var S = W._gcSys; if (S && S.fn) return S.fn(path);
@@ -94,15 +95,34 @@ function open(jobId, subId){
     function(e){ UI.err = s(e && e.message) || 'Could not load this takeoff.'; draw(); return null; });
 }
 function close(){ var o = D.getElementById('gc-subtk'); if (o) o.remove(); D.removeEventListener('keydown', onKey); }
-function onKey(e){ if (e.key === 'Escape') close(); }
+function onKey(e){ if (e.key === 'Escape' && !D.querySelector('.gcpm')) close(); }
 function shell(){
   var o = D.getElementById('gc-subtk');
   if (!o) { o = D.createElement('div'); o.id = 'gc-subtk'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'Their takeoff'); D.body.appendChild(o);
     o.addEventListener('click', onClick); D.addEventListener('keydown', onKey); }
   return o;
 }
+/* patch PLANMARK (owner 12/23): the plan viewer in the CRM — a sub's marks and measurements on the plan (read only), and GrayCo's own mark-up
+   (saved apart from every sub's, never shown to them). The viewer file loads on the first tap. */
+var PMP = null;
+function viewer(){ if (W.GCPlanMeasure) return Promise.resolve(W.GCPlanMeasure); if (!PMP) { PMP = new Promise(function(ok, no){ var x = D.createElement('script'); x.src = 'planmeasure.js'; x.onload = function(){ W.GCPlanMeasure ? ok(W.GCPlanMeasure) : no(new Error('The plan viewer did not load.')); }; x.onerror = function(){ no(new Error('The plan viewer did not load. Check the connection and try again.')); }; D.head.appendChild(x); }); PMP.catch(function(){ PMP = null; }); } return PMP; }
+function openIn(o){ return viewer().then(function(PM){ var v = PM.open(Object.assign({ staff: true }, o)); v.root.style.zIndex = '100600'; v.root.classList.add('gcpm-staff'); v.root.setAttribute('data-gc-keep', '1'); return v; }); }
+function say(m){ if (typeof W.showToast === 'function') W.showToast(m, 'error'); else warn(m); }
+function openMarks(i){ var d = UI.data && arr(UI.data.docs)[i]; if (!d) return; if (!d.url) { say('This plan is not on the job any more, so their marks can only be read in the list.'); return; }
+  openIn({ readOnly: true, ownerLabel: subName(UI.data.sub), jobName: jobTitle(UI.jobId), file: { name: d.file.name, type: d.file.type, url: d.url }, doc: { pages: d.pages, items: d.items } }).catch(function(e){ say(s(e && e.message)); }); }
+/* ✏️ Mark up on a bid job's plan (📂 Manage, the job's / lead's plans): GrayCo's own notes on it */
+function mark(o){ var S = W._gcSys, f = { name: s(o.name), type: s(o.type) || (/\.pdf$/i.test(s(o.name)) ? 'application/pdf' : '') };
+  var api = function(b){ return S && S.fn ? S.fn('subportal', Object.assign({ jobId: s(o.jobId) }, b)) : Promise.reject(new Error('Sign in first.')); };
+  var tk = function(op, x){ return api(Object.assign({ action: 'takeoffs', op: op, file: f }, x || {})); };
+  return api({ action: 'file-url', fileRef: s(o.ref) }).then(function(r){ var u = s(r && r.file && r.file.url); if (!u) throw new Error('This plan could not be opened.');
+    return openIn({ start: 'mark', file: { name: f.name, type: f.type, url: u }, jobName: jobTitle(o.jobId), load: function(){ return tk('get').then(function(x){ return x.doc || null; }); }, save: function(doc){ return tk('put', { doc: doc }); } }); })
+    .catch(function(e){ say(s(e && e.message) || 'This plan could not be opened.'); }); }
+var canMark = function(f){ return /\.(pdf|png|jpe?g|webp|gif)$/i.test(s(f && f.name)) || /pdf|image\//i.test(s(f && f.type)); };
+function markBtn(jobId, f, cls){ return !f || !jobId || !(f.fileRef || f.ref) || !canMark(f) ? '' : '<button type="button" class="' + (cls || 'b') + '" data-gc-planmark="' + esc(jobId) + '" data-ref="' + esc(f.fileRef || f.ref) + '" data-name="' + esc(f.name) + '" data-type="' + esc(f.type) + '" title="Draw and write on this plan. Subs do not see it; the file stays as it is.">✏️ Mark up</button>'; }
+D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('[data-gc-planmark]') : null; if (!b || b.disabled) return; ev.preventDefault(); ev.stopPropagation(); b.disabled = true;
+  mark({ jobId: b.getAttribute('data-gc-planmark'), ref: b.getAttribute('data-ref'), name: b.getAttribute('data-name'), type: b.getAttribute('data-type') }).then(function(){ b.disabled = false; }); }, true);
 function kindOf(m){ var C = core(); return (C && C.TOOL_NAMES[m.type]) || m.type || ''; }
-function scaleOf(m, pg){ if (m.type === 'note' || m.type === 'highlight' || m.type === 'count') return ''; return s(m.scale) || s(pg && pg.label) || (pg && pg.ppf ? 'set' : 'no scale'); }
+function scaleOf(m, pg){ if (isMk(m) || m.type === 'count') return ''; return s(m.scale) || s(pg && pg.label) || (pg && pg.ppf ? 'set' : 'no scale'); }
 function draw(){
   var o = shell(), C = core(), d = UI.data, sub = d && d.sub, job = jobTitle(UI.jobId);
   var h = '<div class="tk-in"><div class="tk-top"><div><h2>📐 Their takeoff — ' + esc(sub ? subName(sub) : 'Sub') + '<span class="ro" data-subtk-ro>🔒 Read only</span></h2>'
@@ -112,22 +132,24 @@ function draw(){
   if (UI.err) h += '<div style="color:#b91c1c" data-subtk-err>' + esc(UI.err) + '</div>';
   else if (!d) h += '<div class="mut">Loading…</div>';
   else {
-    var docs = arr(d.docs), L = d.matList || { rows: [], notes: '' }, rows = arr(L.rows), nItems = docs.reduce(function(n, x){ return n + arr(x.items).length; }, 0);
+    var docs = arr(d.docs), its0 = function(x){ return arr(x.items).filter(C && C.listed ? C.listed : function(){ return true; }); }, L = d.matList || { rows: [], notes: '' }, rows = arr(L.rows), nItems = docs.reduce(function(n, x){ return n + its0(x).length; }, 0);
     h += '<div class="acts" data-subtk-dl style="margin:4px 0 6px">'
       + '<button type="button" data-subtk-x="notes">⬇ Notes (PDF)</button><button type="button" data-subtk-x="notescsv">⬇ Notes (CSV)</button>'
       + '<button type="button" data-subtk-x="list">⬇ Material list (PDF)</button><button type="button" data-subtk-x="listcsv">⬇ Material list (CSV)</button></div>';
     h += '<h3>Measurements, highlights and notes <span class="mut">(' + nItems + ')</span></h3>';
     if (!nItems) h += '<div class="mut">None on the plans.</div>';
-    docs.forEach(function(doc){
-      var its = arr(doc.items).slice().sort(function(a, b){ return (a.page || 0) - (b.page || 0); }); if (!its.length) return;
-      h += '<h4>📄 ' + esc(doc.file && doc.file.name) + (doc.updatedAt ? ' <span class="mut">· saved ' + esc(when(doc.updatedAt)) + '</span>' : '') + '</h4><div class="wrap"><table data-subtk-items="' + esc(doc.file && doc.file.name) + '"><thead><tr><th>Sheet</th><th>Kind</th><th>Label</th><th>Quantity</th><th>Scale</th><th>Text / notes</th></tr></thead><tbody>'
-        + its.map(function(m){ var pg = (doc.pages || {})[m.page] || {}, isN = m.type === 'note' || m.type === 'highlight';
+    docs.forEach(function(doc, di){
+      var its = its0(doc).sort(function(a, b){ return (a.page || 0) - (b.page || 0); }), drawn = arr(doc.items).length - its.length; if (!its.length && !drawn) return;
+      h += '<h4>📄 ' + esc(doc.file && doc.file.name) + (doc.updatedAt ? ' <span class="mut">· saved ' + esc(when(doc.updatedAt)) + '</span>' : '') + '</h4>'
+        + (doc.url ? '<div class="acts" style="margin:2px 0 6px"><button type="button" data-subtk-plan="' + di + '">🖍 See it on the plan</button></div>' : '') + (drawn ? '<div class="mut" data-subtk-drawn>+ ' + drawn + ' drawn mark' + (drawn === 1 ? '' : 's') + (doc.url ? '' : ' (the plan is not on the job any more)') + '</div>' : '')
+        + (its.length ? '<div class="wrap"><table data-subtk-items="' + esc(doc.file && doc.file.name) + '"><thead><tr><th>Sheet</th><th>Kind</th><th>Label</th><th>Quantity</th><th>Scale</th><th>Text / notes</th></tr></thead><tbody>'
+        + its.map(function(m){ var pg = (doc.pages || {})[m.page] || {}, isN = isMk(m);
           var q = !C || isN ? '' : C.mainText(m, pg.ppf);
           return '<tr data-subtk-item="' + esc(m.id) + '"><td data-l="Sheet">' + esc(pg.sheet || ('Sheet ' + m.page)) + ' <span class="mut">p.' + esc(m.page) + '</span></td>'
             + '<td data-l="Kind"><span class="kind' + (m.type === 'highlight' ? ' hl' : m.type === 'note' ? ' nt' : '') + '">' + esc(kindOf(m)) + '</span></td>'
             + '<td data-l="Label">' + esc(m.name) + '</td><td data-l="Quantity" class="n">' + esc(q) + '</td><td data-l="Scale">' + esc(scaleOf(m, pg)) + '</td>'
             + '<td data-l="Notes">' + esc([isN ? s(m.text) : '', s(m.note)].filter(Boolean).join(' — ')) + '</td></tr>'; }).join('')
-        + '</tbody></table></div>';
+        + '</tbody></table></div>' : '');
     });
     h += '<h3>Job notes</h3>' + (s(L.notes) ? '<div class="notes" data-subtk-jobnotes>' + esc(L.notes) + '</div>' : '<div class="mut">None.</div>');
     h += '<h3>Material list <span class="mut">(' + rows.length + ')</span></h3>';
@@ -150,7 +172,8 @@ function save(text, name, type){
   var T = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout; T.call(W, function(){ URL.revokeObjectURL(url); }, 4000);
 }
 function onClick(ev){
-  var t = ev.target && ev.target.closest ? ev.target.closest('[data-subtk],[data-subtk-x]') : null; if (!t) return;
+  var t = ev.target && ev.target.closest ? ev.target.closest('[data-subtk],[data-subtk-x],[data-subtk-plan]') : null; if (!t) return;
+  if (t.hasAttribute('data-subtk-plan')) return openMarks(+t.getAttribute('data-subtk-plan'));
   if (t.getAttribute('data-subtk') === 'close') return close();
   var x = t.getAttribute('data-subtk-x'), C = core(), d = UI.data; if (!x || !d) return;
   if (!C) { UI.err = 'The download helper did not load. Reload the page and try again.'; draw(); return; }
@@ -163,5 +186,6 @@ function onClick(ev){
   } catch (e) { warn(e); }
 }
 
+W._gcPlanMark = { open: mark, btn: markBtn };   /* patch PLANMARK */
 W._gcSubTk = { paint: paint, open: open, close: close, _ui: UI, _list: LIST, reset: function(jobId){ if (jobId) delete LIST[s(jobId)]; else LIST = W._gcSubTk._list = {}; } };
 })(window);

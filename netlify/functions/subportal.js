@@ -1930,6 +1930,7 @@ async function saveKeyed(who, key, value, ctx){
     try { const jr = await getRow('jobs', parts[1]); if (jr && !(await staffSeesForms(who, jr.data, ctx))) items = keepStaffItems(items, arr(((await getRow('plans', parts[1])) || { data: {} }).data.items), 'plan', jr.data); } catch (e) {}   /* patch BIDFORM: never dropped by someone who could not see them */
     try { const oldI = arr(((await getRow('plans', parts[1])) || { data: {} }).data.items), have = {}; items.forEach(function(f){ if (f && f.drive) have[s(f.drive.id)] = 1; });
       const back = oldI.filter(function(f){ return f && f.drive && !have[s(f.drive.id)]; }); if (back.length) { items = items.concat(back); if (value == null) value = items; } } catch (e) {}   /* patch PLANTAKEOFF: a Drive copy made while this list was open is never dropped by its save (bid-hub 📂 Manage 🗑 archives one) */
+    try { await require('./_lib/oneplan.js').listChanged(parts[1], arr(((await getRow('plans', parts[1])) || { data: {} }).data.items), items, who.email); } catch (e) {}   /* patch ONEPLAN: a plan taken off here never comes back by itself */
     row = { collection: 'plans', id: parts[1], job_id: parts[1], data: { items: items } };
     ctx.afterSave = function(){ return notifyPlanRequests(parts[1]); };   /* plans saved in the bid site: whoever asked hears */
   } else if (head === 'subdocs' && parts.length === 2 && okId(parts[1])) {
@@ -2579,6 +2580,32 @@ async function plansGuess(who, body){   /* staff: what each file (or each file i
   const g = sortOf({}, name, name, buf);
   return { ok: true, zip: false, files: [{ key: name, name: name, folder: '', size: Number(body.size) || 0, kind: g.kind, trades: g.trades, why: g.why }] };
 }
+/* the files (already in the store) go on the job: its plans, its record, a scope on its trade; whoever asked for plans hears (as before) */
+async function planItemsAdd(who, jobId, added, toScope){
+  const jr = await getRow('jobs', jobId); if (!jr) throw Fail(404, 'That bid job is not in the bid site.');
+  const have = await plansOf(jobId), jd = Object.assign({}, jr.data); jd.tradeScopes = arr(jd.tradeScopes).map(function(x){ return Object.assign({}, x, { files: arr(x.files).slice() }); });
+  if (added.length) {
+    /* the same name twice (A1.pdf in two folders): the folder goes in front, so each one is its own download */
+    const names = {}; have.forEach(function(x){ names[low(x.name)] = 1; });
+    added.forEach(function(x){ if (names[low(x.name)] && x.category && x.category !== 'Plans') x.name = x.category.split(' / ').pop() + ' — ' + x.name; names[low(x.name)] = 1; });
+    await upsertRows([{ collection: 'plans', id: jobId, job_id: jobId, data: { items: have.concat(added) } }], who.email);
+    /* the job record lists the plans too (name / size / type / category / trades — what the bid site shows) */
+    jd.plans = arr(jd.plans).concat(added.map(function(x){ return Object.assign({ name: x.name, size: x.size, type: x.type, category: x.category, trades: x.trades || [] }, x.planSet ? { planSet: x.planSet } : {}); }));   /* patch PLANSPLIT: + the plan-set tag */
+  }
+  toScope.forEach(function(x){   /* a scope file → each trade it is for (a new trade box when the job has none yet) */
+    x.trades.forEach(function(tr){
+      let ts = jd.tradeScopes.find(function(y){ return low(y.trade) === low(tr); });
+      if (!ts) { ts = { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: tr, scope: '', mode: 'manual', files: [] }; jd.tradeScopes.push(ts); }
+      if (!ts.files.some(function(f){ return f.fileRef === x.fileRef || (x.sha && f.sha === x.sha && low(f.name) === low(x.name)); })) ts.files.push(Object.assign({ name: x.name, size: x.size, type: x.type, fileRef: x.fileRef, at: x.at, by: x.by }, x.sha ? { sha: x.sha, folder: x.category || '' } : {}));
+    });
+  });
+  if (added.length || toScope.length) {
+    if (toScope.length) { const want = arr([]).concat(tradeSplitTop(s(jd.tradesSought), ',')); jd.tradeScopes.forEach(function(ts){ if (s(ts.trade) && !want.some(function(w){ return low(w) === low(ts.trade); })) want.push(s(ts.trade)); }); jd.tradesSought = want.join(', '); }
+    jd.updatedAt = new Date().toISOString();
+    await upsertRows([{ collection: 'jobs', id: jobId, job_id: jobId, data: jd }], who.email);
+  }
+  return added.length ? await notifyPlanRequests(jobId) : 0;
+}
 async function plansImport(who, body){
   const jobId = s(body.jobId), ref = s(body.fileRef);
   if (!okId(jobId)) throw Fail(400, 'Pick a bid job first.');
@@ -2590,7 +2617,7 @@ async function plansImport(who, body){
   if (ext !== 'zip' && addendumNum(name) !== null && body.asPlan !== true) return { ok: true, added: [], scoped: [], skipped: [], total: (await plansOf(jobId)).length, notified: 0,
     addenda: [{ name: name, fileRef: ref, size: Number(body.size) || 0, type: PLAN_EXT[ext] || 'application/octet-stream', num: addendumNum(name) }] };
   const have = await plansOf(jobId), known = {}; have.forEach(function(x){ if (x && x.sha) known[x.sha] = 1; });
-  const jd = Object.assign({}, job.data); jd.tradeScopes = arr(jd.tradeScopes).map(function(x){ return Object.assign({}, x, { files: arr(x.files).slice() }); });
+  const OP = require('./_lib/oneplan.js'), onJob = OP.onJobTest(job.data, have);   /* patch ONEPLAN: the same file (its fingerprint) is never on a job twice, whichever way it came */
   const added = [], skipped = [], toScope = [];
   const place = function(item, srt){
     item.kind = srt.kind; item.trades = srt.trades;
@@ -2605,38 +2632,23 @@ async function plansImport(who, body){
     skipped.push.apply(skipped, z.skipped);
     for (const f of z.files) {
       const sha = crypto.createHash('sha256').update(f.data).digest('hex'), key = (f.folder ? f.folder + '/' : '') + f.name;
-      if (known[sha]) { skipped.push({ name: key, why: 'already on the job' }); continue; }
+      if (known[sha] || onJob(sha)) { skipped.push({ name: key, why: 'already on the job' }); continue; }
       const path = 'staff/plans/' + jobId + '/' + sha.slice(0, 16) + '-' + safeName(f.name);
       await storagePut(path, f.data, PLAN_EXT[f.ext]);
       known[sha] = 1;
       place({ name: f.name, size: f.data.length, type: PLAN_EXT[f.ext], fileRef: path, category: f.folder || 'Plans', sha: sha, from: name, at: new Date().toISOString(), by: who.email }, sortOf(body, key, f.name, f.data));
     }
   } else if (PLAN_EXT[ext] || bigZip) {
-    let buf = null; if ((Number(body.size) || 0) <= 20 * 1024 * 1024 && !body.sort && !body.kind && /^(pdf|docx|xlsx|xlsm|pptx|txt|csv|rtf)$/.test(ext)) { try { buf = await storageGet(ref); } catch (e) { buf = null; } }
+    let all = null, buf = null; if ((Number(body.size) || 0) <= MAX_FILE) { try { all = await storageGet(ref); } catch (e) { all = null; } }   /* patch ONEPLAN: read once for its fingerprint */
+    if (all && (Number(body.size) || 0) <= 20 * 1024 * 1024 && !body.sort && !body.kind && /^(pdf|docx|xlsx|xlsm|pptx|txt|csv|rtf)$/.test(ext)) buf = all;
+    const sha1 = all && all.length ? crypto.createHash('sha256').update(all).digest('hex') : '';
+    const dup = sha1 && s(body.kind) !== 'scope' ? onJob(sha1) : null;   /* the same file again (its name, or put there from the project / lead); a scope still goes on its trade */
+    if (dup && (dup.src || low(dup.name) === low(name))) { skipped.push({ name: name, why: 'already on the job' }); return { ok: true, added: [], scoped: [], skipped: skipped, total: have.length, notified: 0 }; }
     const ps = body.planSet && typeof body.planSet === 'object' && /^ps_[a-z0-9]{4,30}$/.test(s(body.planSet.id)) ? { id: s(body.planSet.id), name: s(body.planSet.name).slice(0, 160), part: Math.max(1, Number(body.planSet.part) || 1), of: Math.max(1, Number(body.planSet.of) || 1), sheets: arr(body.planSet.sheets).slice(0, 2).map(Number) } : null;   /* patch PLANSPLIT: a part of a split plan set (kept together, in order) */
-    place(Object.assign({ name: name, size: Number(body.size) || 0, type: PLAN_EXT[ext] || 'application/zip', fileRef: ref, category: s(body.category).slice(0, 80) || 'Plans', at: new Date().toISOString(), by: who.email }, ps ? { planSet: ps } : {}), sortOf(body, name, name, buf));
+    place(Object.assign({ name: name, size: Number(body.size) || 0, type: PLAN_EXT[ext] || 'application/zip', fileRef: ref, category: s(body.folder || body.category).slice(0, 160) || 'Plans', at: new Date().toISOString(), by: who.email }, sha1 ? { sha: sha1 } : {}, ps ? { planSet: ps } : {}), sortOf(body, name, name, buf));
   } else throw Fail(400, 'That kind of file can not go on a bid job (' + (ext || 'no extension') + '). PDF, pictures, Word, Excel, PowerPoint, text, DWG / DXF or a ZIP.');
-  if (added.length) {
-    /* the same name twice (A1.pdf in two folders): the folder goes in front, so each one is its own download */
-    const names = {}; have.forEach(function(x){ names[low(x.name)] = 1; });
-    added.forEach(function(x){ if (names[low(x.name)] && x.category && x.category !== 'Plans') x.name = x.category.split(' / ').pop() + ' — ' + x.name; names[low(x.name)] = 1; });
-    await upsertRows([{ collection: 'plans', id: jobId, job_id: jobId, data: { items: have.concat(added) } }], who.email);
-    /* the job record lists the plans too (name / size / type / category / trades — what the bid site shows) */
-    jd.plans = arr(jd.plans).concat(added.map(function(x){ return Object.assign({ name: x.name, size: x.size, type: x.type, category: x.category, trades: x.trades || [] }, x.planSet ? { planSet: x.planSet } : {}); }));   /* patch PLANSPLIT: + the plan-set tag */
-  }
-  toScope.forEach(function(x){   /* a scope file → each trade it is for (a new trade box when the job has none yet) */
-    x.trades.forEach(function(tr){
-      let ts = jd.tradeScopes.find(function(y){ return low(y.trade) === low(tr); });
-      if (!ts) { ts = { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: tr, scope: '', mode: 'manual', files: [] }; jd.tradeScopes.push(ts); }
-      if (!ts.files.some(function(f){ return f.fileRef === x.fileRef; })) ts.files.push({ name: x.name, size: x.size, type: x.type, fileRef: x.fileRef, at: x.at, by: x.by });
-    });
-  });
-  if (added.length || toScope.length) {
-    if (toScope.length) { const want = arr([]).concat(tradeSplitTop(s(jd.tradesSought), ',')); jd.tradeScopes.forEach(function(ts){ if (s(ts.trade) && !want.some(function(w){ return low(w) === low(ts.trade); })) want.push(s(ts.trade)); }); jd.tradesSought = want.join(', '); }
-    jd.updatedAt = new Date().toISOString();
-    await upsertRows([{ collection: 'jobs', id: jobId, job_id: jobId, data: jd }], who.email);
-  }
-  const told = added.length ? await notifyPlanRequests(jobId) : 0;
+  const told = await planItemsAdd(who, jobId, added, toScope);
+  try { await OP.clearOff(jobId, added.concat(toScope)); } catch (e) {}   /* patch ONEPLAN: a person put it on again → it is not "taken off" any more */
   const out = function(x){ return { name: x.name, category: x.category, size: x.size, type: x.type, kind: x.kind, trades: x.trades || [] }; };
   return { ok: true, added: added.map(out), scoped: toScope.map(out), skipped: skipped, total: have.length + added.length, notified: told };
 }
@@ -4271,6 +4283,13 @@ async function takeoffsAct(who, body){
   if (body.mt) {
     tk = T.read(body.mt); if (!tk) throw Fail(403, 'This measure link has expired. Open the plan again from your portal.');
     owner = 'crm.' + tk.s; job = 'crm.' + tk.p; file = { name: tk.n, type: tk.t };
+    if (tk.b) {   /* patch PLANMARK: a bid job's plan opened from the portal — the sub's own takeoff on the bid site; the plan must still be on the job and theirs to see */
+      if (!okId(tk.b) || !okId(tk.u) || /^(gc|crm\.)/.test(tk.u)) throw Fail(403, 'This measure link has expired. Open the plan again from your portal.');
+      owner = tk.u; job = tk.b; const jr = await getRow('jobs', job);
+      if (!jr || !subPlans(await plansOf(job), jr.data).some(function(f){ return s(f.fileRef) === tk.r; })) throw Fail(403, 'That plan file is not open to you any more. Open the job again from your portal.');
+      if (op === 'open') { const one = { name: tk.n, type: tk.t, fileRef: tk.r }; await signAll(one); if (!/^https:\/\//.test(s(one.dataUrl))) throw Fail(404, 'The plan file could not be opened. Try again from your portal.');
+        return { ok: true, file: { name: file.name, type: file.type, url: one.dataUrl }, job: s(tk.j) }; }
+    }
   } else {
     needSub(who, true);
     if (who.isSupplier) throw Fail(403, 'Subcontractors only.');
@@ -4332,6 +4351,10 @@ async function tkStaffView(jobId, subId){
   jobId = s(jobId); subId = s(subId); const T = TK();
   if (!okId(jobId)) throw Fail(400, 'Which bid job?');
   const isSubId = function(u){ return okId(u) && !/^(gc|crm\.)/.test(u); };
+  /* patch PLANMARK: + what the same subs marked on the linked CRM job's plans from portal.grayco-cs.com (rows crm.<sub> on crm.<project>) */
+  const jr0 = await getRow('jobs', jobId).catch(function(){ return null; }), cpid = s(jr0 && jr0.data && jr0.data.crmProjectId), cjob = cpid ? 'crm.' + cpid : '';
+  const isPortalId = function(u){ return !!cjob && /^crm\.[^:]+$/.test(u) && u.length < 160; };
+  const portalSub = async function(u){ let x = null; try { const A = PAX()._acct, d = await A.crmData(); x = A.subById(d, u.slice(4)); } catch (e) {} return { id: u, name: s(x && (x.contact || x.contactName)), company: s(x && (x.company || x.name)), email: s(x && x.email), trades: [], portal: true }; };
   const who1 = async function(u){ const r = await getRow('users', u).catch(function(){ return null; }); const d = (r && r.data) || {};
     return { id: u, name: s(d.name), company: s(d.company), email: s(d.email), trades: Array.isArray(d.trades) ? d.trades.map(s).slice(0, 12) : [] }; };
   if (!subId) {
@@ -4343,13 +4366,21 @@ async function tkStaffView(jobId, subId){
       b.rows = Array.isArray(d.rows) ? d.rows.length : 0; b.notes = !!s(d.notes); if (s(d.updatedAt) > b.updatedAt) b.updatedAt = s(d.updatedAt); });
     const ids = Object.keys(by).filter(function(u){ const b = by[u]; return b.items || b.rows || b.notes; }).slice(0, 200);
     const subs = await Promise.all(ids.map(async function(u){ return Object.assign(await who1(u), by[u]); }));
+    if (cjob) { const pr = (await listRows([eq('collection', 'takeoffs'), eq('job_id', cjob)]).catch(function(){ return []; })).filter(function(r){ return isPortalId(s(r.user_id)) && arr(r.data && r.data.items).length; }), pb = {};
+      pr.forEach(function(r){ const u = s(r.user_id), b = pb[u] = pb[u] || { files: 0, items: 0, rows: 0, notes: false, updatedAt: '' }; b.files++; b.items += r.data.items.length; if (s(r.data.updatedAt) > b.updatedAt) b.updatedAt = s(r.data.updatedAt); });
+      for (const u of Object.keys(pb).slice(0, 60)) subs.push(Object.assign(await portalSub(u), pb[u])); }
     return { ok: true, jobId: jobId, subs: subs.sort(function(a, b){ return s(b.updatedAt).localeCompare(s(a.updatedAt)); }) };
   }
-  if (!isSubId(subId)) throw Fail(400, 'Pick a sub.');
-  const got = await Promise.all([listRows([eq('collection', 'takeoffs'), eq('user_id', subId), eq('job_id', jobId)]), getRow('matlists', T.listId(subId, jobId)).catch(function(){ return null; }), who1(subId)]);
+  const pt = isPortalId(subId), tjob = pt ? cjob : jobId; if (!isSubId(subId) && !pt) throw Fail(400, 'Pick a sub.');
+  const got = await Promise.all([listRows([eq('collection', 'takeoffs'), eq('user_id', subId), eq('job_id', tjob)]), getRow('matlists', T.listId(subId, tjob)).catch(function(){ return null; }), pt ? portalSub(subId) : who1(subId)]);
   const docs = got[0].map(function(r){ return r.data || {}; }).filter(function(d){ return d.file && Array.isArray(d.items); })
     .map(function(d){ return { file: { name: s(d.file.name), type: s(d.file.type) }, pages: d.pages || {}, items: d.items, updatedAt: s(d.updatedAt) }; })
     .sort(function(a, b){ return a.file.name.localeCompare(b.file.name); });
+  /* patch PLANMARK: the plan itself, to look at their marks on it (a short-lived link; read only) */
+  try { const pl = pt ? await require('./portal-access.js')._planRefs(cpid, subId.slice(4)) : (await plansOf(jobId)).map(function(f){ return { name: s(f.name), ref: s(f.fileRef), f: f }; });
+    for (const d of docs) { const hit = pl.find(function(f){ return low(f.name) === low(d.file.name); }); if (!hit) continue;
+      if (hit.f) { const one = { name: hit.name, type: s(hit.f.type), fileRef: hit.ref }; await signAll(one); if (/^https:\/\//.test(s(one.dataUrl))) { d.url = one.dataUrl; if (!d.file.type) d.file.type = s(hit.f.type); } }
+      else if (hit.url) d.url = hit.url; } } catch (e) {}
   const L = got[1] && got[1].data ? got[1].data : { v: 1, rows: [], notes: '' };
   return { ok: true, jobId: jobId, sub: got[2], docs: docs, matList: { rows: Array.isArray(L.rows) ? L.rows : [], notes: s(L.notes), updatedAt: s(L.updatedAt) }, readOnly: true };
 }
@@ -5299,7 +5330,7 @@ async function bidesJobs(who, ids, ctx){
   return rows.map(function(r){ const id = s(r.id || r.data.id); return { id: id, full: r.data, view: who.isSupplier ? supplierJobView(r.data, pi[id]) : subJobView(r.data, tr, pi[id]) }; });
 }
 exports._hub = { storagePut: function(){ return storagePut.apply(null, arguments); }, storageGet: function(){ return storageGet.apply(null, arguments); },   /* patch BIDPATH BIDPRICE */ phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred, favStripJob: favStripJob, favStripUsers: favStripUsers, viewerOf: viewerOf,   /* patch FAVPHONE */   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
-  appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
+  appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, planItemsAdd: planItemsAdd, unzip: unzip, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.tkStaffView = tkStaffView;   /* patch SUBTKVIEW */

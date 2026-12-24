@@ -245,6 +245,11 @@ async function act(deps, who, body){
     });
     return r.ok ? { ok: true, items: await withNames(deps, r.value.items.filter(x => !x.archived)) } : r;
   }
+  if (a === 'lead-start') {   /* patch GCINVITE: a priority was just set on this lead (setPriority on the page) → its plans now; the server reads the priority itself */
+    if (!can.run) return deny('Not allowed.');
+    const id = C.cleanId(body.jobId); if (!id) return { ok: false, code: 400, error: 'Which lead?' };
+    return await startNow(deps, { id: s(body.jobId).slice(0, 120), prio: can.approve ? Math.round(+body.priority) || 0 : 0 });   /* an Admin / estimator just picked it: the save may still be on its way */
+  }
   if (a === 'queue-claim' || a === 'queue-done') {   /* the page's background runner: take the next queued plan set / report back */
     if (!can.run) return deny('Not allowed.');
     let got = null;
@@ -594,8 +599,10 @@ async function sweepLeads(deps, src, opts){
   let keep = src.keep; if (!keep) { const k = await deps.kvGet('gc_lead_keep').catch(() => null); keep = (k && k.value) || {}; }
   const items = {}; arr(src.items).forEach(i => { if (i && s(i.id)) items[s(i.id)] = i; });
   const q = await deps.kvGet(C.QUEUE_KEY).catch(() => null), had = {}; arr(q && q.value && q.value.list).forEach(x => arr(x && x.planFiles).forEach(f => { had[s(x.jobId) + '|' + s(f)] = 1; }));
+  /* patch GCINVITE: + a new Lead Inbox item that no page collected yet but an Admin already gave 8–10 by text */
+  const PX = require('./prio10.js'), extra = src.only ? [] : arr(src.items).filter(i => i && s(i.status) === 'new' && PX.prioOf(null, keep, s(i.id)).v >= 8 && !PX.findLead(arr(src.leads), s(i.id))).map(itemLead).filter(Boolean);
   const want = [];
-  for (const l of arr(src.leads)) {
+  for (const l of arr(src.leads).concat(extra)) {
     if (!l || !s(l.id) || BR.closed(l)) continue; const d = BR.daysTo(l.bidDue, now); if (d != null && d < 0) continue;
     const lead = await withPrio(deps, l, keep); if (C.priorityOf(lead) < 8) continue; out.looked++;
     const it = items[s(l.inboxId)] || items[s(l.inboxLinked)] || items['LI-' + s(l.id).replace(/^LEADIN-/, '')] || null, f = leadPlan(l, it); if (!f || had[C.cleanId(l.id) + '|' + f.ref]) continue;
@@ -608,6 +615,24 @@ async function sweepLeads(deps, src, opts){
   }
   return out;
 }
+/* patch GCINVITE (owner 12/23: "plans should already be being read and made scopes as soon as we put the lead to a priority"): a lead just got its
+   priority, or its plans → the same rule as the 10-minute run (8–10, open, once per plan set), now, and the server's reader is started.
+   o = { id | ids (CRM lead or Lead Inbox item) } → { queued, noPlans, had, low } */
+async function startNow(deps, o, opts){
+  deps = deps || realDeps(); opts = opts || {}; const P = require('./prio10.js'), BIL = require('../bid-inbox.js')._lib, out = { ok: true, queued: 0 };
+  const ids = (Array.isArray(o.ids) ? o.ids : [o.id]).map(s).filter(Boolean), k = await deps.kvGet('gc_lead_keep').catch(() => null), keep = (k && k.value) || {};
+  const items = arr(await BIL.kvGet(BIL.KV).catch(() => [])), itemOf = id => items.find(i => i && (s(i.id) === id || 'LEADIN-' + s(i.id).replace(/^LI-/, '') === id)) || null;
+  if (!ids.some(id => id && (P.prioOf(null, keep, id).v >= 8 || !/^LI-/.test(id) || (itemOf(id) || {}).leadId))) return Object.assign(out, { low: true });
+  const leads = await deps.kvList('leads').catch(() => []), L = [], I = [];
+  ids.forEach(id => { const l = P.findLead(leads, id), it = itemOf(id) || (l && itemOf(s(l.inboxId))) || null; let x = l || itemLead(it); if (x && o.prio >= 8 && o.prio <= 10) x = Object.assign({}, x, { priority: o.prio, prioritySetAt: deps.now() }); if (x) { L.push(x); if (it) I.push(it); } });
+  const hi = []; for (const l of L) if (C.priorityOf(await withPrio(deps, l, keep)) >= 8) hi.push(l); if (!hi.length) return Object.assign(out, { low: true });
+  const r = await sweepLeads(deps, { leads: hi, items: I, keep, only: true }, opts); out.queued = r.queued;
+  if (r.queued) out.started = await (opts.kick || require('./autoread.js').kick)();
+  else if (!hi.some(l => leadPlan(l, I.find(i => s(l.inboxId) === s(i.id)) || I[0]))) out.noPlans = true; else out.had = true;
+  return out;
+}
+/* a Lead Inbox item no CRM page has collected yet, as the lead it will be */
+function itemLead(it){ return it && /^(new|imported)$/.test(s(it.status) || 'new') && !it.stub ? { id: 'LEADIN-' + s(it.id).replace(/^LI-/, ''), inboxId: s(it.id), name: s(it.title), bidDue: s(it.bidDue), bidRole: s(it.bidRole), gc: s(it.gc), source: s(it.source), files: arr(it.files) } : null; }
 async function onPlansArrived(deps, o, opts){
   try {
     deps = deps || realDeps(); o = o || {}; opts = opts || {};
@@ -673,4 +698,4 @@ async function subModel(deps, who, crmJobId, invitedOrBidding){
   return { ok: true, note: v.note, viewOnly: true, project: v.project, details: v.details, marks: v.marks };
 }
 
-module.exports = { onPlansArrived, sweepLeads, leadPlan, withPrio, onBidJob, supplierTakeoff, subModel, leadOf, autotakeoffFor, model3dFor, act, realDeps, view, verified, sigOf, cleanRecord, cleanTrade, cleanRules, KEY: C.key, stripInternal: C.stripInternal, isInternalKey: C.isInternalKey };
+module.exports = { startNow, onPlansArrived, sweepLeads, leadPlan, withPrio, onBidJob, supplierTakeoff, subModel, leadOf, autotakeoffFor, model3dFor, act, realDeps, view, verified, sigOf, cleanRecord, cleanTrade, cleanRules, KEY: C.key, stripInternal: C.stripInternal, isInternalKey: C.isInternalKey };

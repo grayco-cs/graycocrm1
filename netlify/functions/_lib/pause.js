@@ -397,7 +397,7 @@ function install(){
   if (globalThis.fetch && globalThis.fetch.__gcPause) return module.exports;
   /* patch BIDPATH (CODEFIX:130): another wrapper (brand.js __orig) on top of our own → already installed below it */
   for (let f = globalThis.fetch, n = 0; f && n < 12; n++) { if (f.__gcPause) return module.exports; f = f.__orig || f.__gcRaw || null; }
-  const raw = globalThis.fetch;
+  let raw = globalThis.fetch; try { raw = require('./kvsame.js').wrap(raw); } catch (e) {}   /* patch KVSAME: an unchanged big list is not downloaded again */
   const g = function(url, opts){ return guardedFetch(raw, url, opts); };
   g.__gcPause = true; g.__gcRaw = raw;
   globalThis.fetch = g;

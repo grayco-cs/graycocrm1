@@ -55,9 +55,10 @@ const TKDOC = { pages: { 1: { ppf: 18, label: '1/4"=1\'-0"', sheet: 'A-101', src
   { id: 'a1', page: 1, type: 'area', pts: [[400, 400], [1120, 400], [1120, 760], [400, 760]], name: 'LVP — unit 2 living', ppf: 18, scale: '1/4"=1\'-0"' },
   { id: 'l1', page: 1, type: 'line', pts: [[400, 400], [1120, 400]], name: 'Base — north wall', ppf: 18, scale: '1/4"=1\'-0"' },
   { id: 'h1', page: 1, type: 'highlight', pts: [[1200, 400], [1400, 500]], text: 'Floor prep by others?' },
-  { id: 'n1', page: 1, type: 'note', pts: [[600, 600]], text: 'Transition at the door', note: 'match sample' }] };
+  { id: 'n1', page: 1, type: 'note', pts: [[600, 600]], text: 'Transition at the door', note: 'match sample' },
+  { id: 'p1', page: 1, type: 'pen', pts: [[1300, 900], [1500, 1000], [1700, 900]], color: '#DC2626', w: 5 }, { id: 'c1', page: 1, type: 'cloud', pts: [[1300, 1100], [1800, 1300]], color: '#2563EB', w: 3 }] };   /* patch PLANMARK: + two drawn marks */
 const TKVIEW = { ok: true, jobId: 'J1', readOnly: true, sub: { id: 'subA', company: 'Sample Flooring Co.', name: 'Pat Example', email: 'pat@flooring.example' },
-  docs: [{ file: { name: 'A-101 Floor plan.pdf', type: 'application/pdf' }, pages: TKDOC.pages, items: TKDOC.items, updatedAt: '2026-12-15T15:00:00Z' }],
+  docs: [{ file: { name: 'A-101 Floor plan.pdf', type: 'application/pdf' }, url: '/plan-q.pdf', pages: TKDOC.pages, items: TKDOC.items, updatedAt: '2026-12-15T15:00:00Z' }],
   matList: { rows: [{ id: 'r1', item: 'LVP — unit 2 living', qty: 800, unit: 'SF', waste: 10, notes: 'match sample', src: { file: 'A-101 Floor plan.pdf', page: 1, label: 'A-101' } }, { id: 'r2', item: 'Transition strips', qty: 6, unit: 'EA', waste: 0, notes: '' }],
     notes: 'Ask GC about the floor prep.\nUnits 2 and 4 first.', updatedAt: '2026-12-15T15:05:00Z' } };
 const BHASK = [];
@@ -178,7 +179,7 @@ let n0 = await dlCount(page); await page.click('[data-pm-dlx="plans"]'); let d =
 ok(d.name === 'Plan q.pdf' && Buffer.from(d.b64, 'base64').equals(PLANS.q), 'Download plans → the clean original PDF, byte for byte');
 n0 = await dlCount(page); await page.click('[data-pm-dlx="marked"]'); d = await lastDownload(page, n0);
 const marked = Buffer.from(d.b64, 'base64'), md = await PL.PDFDocument.load(marked);
-ok(/with my notes\.pdf$/.test(d.name) && md.getPageCount() >= 3, 'Plans with my notes → a PDF: the sheet + the takeoff summary + the material list (' + md.getPageCount() + ' pages)');
+ok(/with my marks\.pdf$/.test(d.name) && md.getPageCount() >= 3, 'Plans with my notes → a PDF: the sheet + the takeoff summary + the material list (' + md.getPageCount() + ' pages)');
 ok(Math.abs(md.getPage(0).getWidth() - 2592) < 1 && marked.length > PLANS.q.length + 1000, 'the plan sheet keeps its true size, with the markups drawn on');
 fs.writeFileSync(SHOTS + '/plan_with_my_notes.pdf', marked);
 n0 = await dlCount(page); await page.click('[data-pm-dlx="notes"]'); d = await lastDownload(page, n0);
@@ -270,6 +271,13 @@ for (const vp of [{ name: 'desktop', v: { width: 1366, height: 860 } }, { name: 
   ok(/Floor prep by others\?/.test(txt) && /Transition at the door/.test(txt) && /Highlight/.test(txt) && /Note/.test(txt), vp.name + ': highlights and text notes');
   ok(/Ask GC about the floor prep\./.test(txt) && /880 SF/.test(txt) && /10%/.test(txt) && /Transition strips/.test(txt), vp.name + ': job notes + material list (10 % waste → 880 SF)');
   ok(await cp.locator('#gc-subtk input, #gc-subtk textarea, #gc-subtk select, #gc-subtk [contenteditable]').count() === 0, vp.name + ': nothing to edit (read only)');
+  /* patch PLANMARK: 🖍 See it on the plan → the plan with their marks, read only, over the sheet; Esc / ✕ closes only the plan */
+  ok(/2 drawn marks/.test(txt), vp.name + ': "+ 2 drawn marks" is said, not listed as measurements', txt.slice(0, 300));
+  if (vp.mobile) await cp.tap('[data-subtk-plan="0"]'); else await cp.click('[data-subtk-plan="0"]');
+  await cp.waitForFunction(() => { const c = document.querySelector('.gcpm [data-pm-viewport] canvas'); return c && c.width > 100 && document.querySelectorAll('.gcpm-svg [data-pm-item]').length >= 6; }, null, { timeout: 30000 }).catch(() => {});
+  const pv = await cp.evaluate(() => { const g = document.querySelector('.gcpm'), q = g && document.elementFromPoint(innerWidth / 2, innerHeight / 2); return { top: !!(q && g.contains(q)), marks: document.querySelectorAll('.gcpm-svg [data-pm-item]').length, tools: [...document.querySelectorAll('.gcpm [data-pm-tool]')].filter(b => b.getClientRects().length && !/^(pan|select)$/.test(b.getAttribute('data-pm-tool'))).length, t: g ? g.innerText : '' }; });
+  ok(pv.top && pv.marks >= 6 && pv.tools === 0 && /Sample Flooring Co\./.test(pv.t), vp.name + ': 🖍 See it on the plan → their marks on the sheet, nothing to draw with', pv);
+  await cp.screenshot({ path: SHOTS + '/' + vp.name + '_crm_marks_on_plan.png' }); await cp.click('.gcpm [data-pm-close]'); await cp.waitForTimeout(300); ok(!(await cp.locator('.gcpm').count()) && await cp.locator('#gc-subtk').count() === 1, vp.name + ': ✕ goes back to their takeoff');
   for (const x of ['notes', 'notescsv', 'list', 'listcsv']) { if (vp.mobile) await cp.tap('[data-subtk-x="' + x + '"]'); else await cp.click('[data-subtk-x="' + x + '"]'); }
   const lastDl = await cp.evaluate(() => window.__gcSubTkLast);
   ok(lastDl && /Sample Flooring Co\. - Made-up Clinic - material list\.csv|Sample Flooring Co\. - bid job - material list\.csv/.test(lastDl.name) && /"880"/.test(lastDl.text), vp.name + ': ⬇ notes PDF / CSV and material list PDF / CSV', lastDl && lastDl.name);

@@ -147,7 +147,7 @@ function sweep(list){
       if (not.indexOf(N[i].id) >= 0 || not.indexOf(N[j].id) >= 0) continue;
       var r = same(N[i], N[j]);
       if (r.level === 'sure') { gone[N[j].id] = 1; out.archive.push({ id: N[j].id, keep: N[i].id, why: r.why }); }
-      else if (r.level === 'maybe' && !flagged[N[j].id] && s(L[j].maybeDupOf) !== N[i].id) { flagged[N[j].id] = 1; out.flag.push({ id: N[j].id, other: N[i].id, why: r.why }); }
+      else if (r.level === 'maybe' && !flagged[N[j].id]) { flagged[N[j].id] = 1; if (s(L[j].maybeDupOf) !== N[i].id) out.flag.push({ id: N[j].id, other: N[i].id, why: r.why }); }   /* patch SAMEBUY3: the first look-alike, and it stays (three of a kind were re-saved for ever) */
     }
   }
   return out;
