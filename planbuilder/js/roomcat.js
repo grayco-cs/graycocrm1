@@ -4,14 +4,15 @@
 // NO PRICE AND NO LABOR (priceNeeded / laborNeeded). No maker is named; stones go by their common trade names. Colors are screen approximations.
 // rk = which piece the 3D draws (roomfix3d.js, roommore.js), v = which model of it, vein = how a slab is drawn (STONES, tilelook.js).
 
+import { LAYOUTS } from './roomparts.js';
+export { GROUTS, JOINTS, groutHex, jointFt, splitGrout, joinGrout, laysFor } from './roomparts.js';
+
 const slug = s => String(s).toLowerCase().replace(/&/g, 'and').replace(/½/g, '-half').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const out = [], add = (id, category, kind, name, unit, color, x = {}) => out.push({ id, category, kind, name, unit, price: 0, labor: 0, color, sku: '', vendor: '', notes: '', priceNeeded: true, laborNeeded: true, ...x });
 const O = (id, cat, name, color, w, d, h, rk, v, x = {}) => add(id, cat, 'object', name, 'EA', color, { w, d, h, objType: 'box', rk, v, ...x });
 const W0 = '#f8f8f6', SS = '#c7cbcf', BK = '#2f3134', BS = '#54575b', WT = '#f3f4f4', PN = '#e9e4da';
 
 /* ── choices that are not a product by themselves ── */
-export const GROUTS = [['', 'Close to the tile'], ['white', 'White', '#f4f3ef'], ['warm', 'Warm white', '#e6dfd1'], ['lightgray', 'Light gray', '#c9c9c5'], ['gray', 'Gray', '#8f908e'], ['charcoal', 'Charcoal', '#4a4b4c'], ['black', 'Black', '#1f2021'], ['sand', 'Sand', '#c6b18f'], ['brown', 'Brown', '#6f5843']];
-export const groutHex = g => { const q = GROUTS.find(x => x[0] === g); return q ? q[2] || '' : g || ''; };
 export const EDGES = [['eased', 'Square'], ['bull', 'Round'], ['bevel', 'Bevel'], ['ogee', 'Ogee'], ['thick', 'Thick, 2½″']];
 export const SPLASH = [['no', 'None'], ['low', '4″ strip'], ['full', 'Up to the wall cabinets'], ['ceil', 'Up to the ceiling'], ['range', 'Behind the range only']];
 export const GLASST = [['clear', 'Clear glass'], ['lowiron', 'Extra-clear glass'], ['frosted', 'Frosted glass'], ['rain', 'Rain glass'], ['reeded', 'Reeded glass'], ['gray', 'Gray tinted glass'], ['grid', 'Clear glass with a metal grid']];
@@ -188,9 +189,9 @@ export const SECTIONS = [
   ['sink', 'Sinks', p => /^(sink|basin|ped|util)$/.test(p.rk || ''), [['Kitchen', p => p.rk === 'sink' && !/bar|round|laundry/.test(p.v)], ['Bath', rk(/^(basin|ped)$/)], ['Bar, laundry', p => p.rk === 'util' || /^(bar|round|laundry)$/.test(p.v || '')]]],
   ['door', 'Cabinet doors', p => p.category === 'cabinet' && !!p.colorName && /-base$/.test(p.id), ['Shaker', 'Slim shaker', 'Flat slab', 'Raised panel', 'Beadboard', 'Reeded'].map(s => [s, p => p.finish === s])],
   ['shower', 'Showers', rk(/^shower$/)],
-  ['mir', 'Mirrors', rk(/^mir$/)],
+  ['mir', 'Mirrors', rk(/^mir$/), [['Framed', p => !/bare|bevel|led|med/.test(p.v)], ['Lit', p => /led|lit/.test(p.v)], ['Medicine cabinet', p => /^med/.test(p.v)], ['Full height', p => /full/.test(p.v)], ['No frame', p => /bare|bevel|pebble/.test(p.v)]]],
+  ['acc', 'Towel bars, drains', p => /^(acc|drain)$/.test(p.rk || ''), [['Towels', p => /^(bar|ring|heat)/.test(p.v)], ['Paper holders', p => /^tph/.test(p.v)], ['Hooks', p => p.v === 'hook'], ['Drains', rk(/^drain$/)]]],
   ['light', 'Lights', rk(/^light$/), [['Hanging', p => !/van|sconce|flush/.test(p.v)], ['On the wall', p => /van|sconce/.test(p.v)]]]
 ];
-/* how a tile can be laid: only what makes sense for its shape */
-export const LAYN = { brick: 'Brick (offset)', third: 'One-third offset', stack: 'Straight stack', vstack: 'Vertical stack', vbrick: 'Vertical offset', herring: 'Herringbone', diag: 'Diagonal', basket: 'Basketweave' };
-export const laysFor = p => { if (!p || !p.tw) return []; if (/^(check|pattern\d?)$/.test(p.lay)) return [p.lay, 'diag']; if (!/^(brick|third|stack|vstack|vbrick|herring|diag|basket|plank)$/.test(p.lay) || p.tw >= 60 || p.rough || (p.color2 && p.lay === 'diag')) return []; const r = Math.max(p.tw, p.th) / Math.min(p.tw, p.th); return ['brick', ...(r >= 2 ? ['third'] : []), 'stack', ...(r > 1.2 ? ['vstack', 'vbrick'] : []), ...(r >= 2 && r <= 6.1 && Number.isInteger(r) ? ['herring'] : []), 'diag', ...(r >= 2 && r <= 4 && Number.isInteger(r) ? ['basket'] : [])]; };
+/* how a tile can be laid: roomparts.js has the list and which shape takes which */
+export const LAYN = Object.fromEntries(LAYOUTS.filter(l => l[3] === 'lay').map(l => [l[0], l[1]]));

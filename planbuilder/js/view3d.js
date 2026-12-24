@@ -19,6 +19,7 @@ import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBal
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
 import { LOOK } from './look.js';
+import { FINISHES } from './roomparts.js';
 
 // How much the device can draw: 'high' (desktop GPU) or 'low' (phones, tablets, software rendering).
 // localStorage pb.quality = 'high' / 'low' overrides.
@@ -603,10 +604,11 @@ export class View3D {
       const pivot = new THREE.Group(); pivot.position.set(hingeX, 0, 0); grp.add(pivot);
       grp.remove(leaf); leaf.position.set(-hingeX, -fr / 2, 0); pivot.add(leaf);
       pivot.rotation.y = -(o.flip ? -1 : 1) * (o.hinge === 'right' ? -1 : 1) * 0.35;   // same side as the swing arc on the plan
-      const hw = this.mat('#b9b5ad', { metalness: 0.9, roughness: 0.3 });
+      const fin = k => { const f = FINISHES.find(x => x[0] === k) || FINISHES[1]; return this.mat(f[3], { metalness: f[0] === 'white' ? 0 : f[0] === 'black' ? 0.35 : 0.9, roughness: f[4] }); }, hw = o.mhdl ? fin(o.mhdl) : this.mat('#b9b5ad', { metalness: 0.9, roughness: 0.3 });   /* patch ROOMDESIGN: the handle and the hinges in the finish that was picked */
+      if (o.mhng) [-1, 0, 1].forEach(q => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.32, 12), fin(o.mhng)); m.position.set(0, q * (h / 2 - 0.75), (o.flip ? -1 : 1) * 0.1); m.userData.pick = grp.userData.pick; m.userData.pt = 'hng'; pivot.add(m); });
       [1, -1].forEach(sz => {
-        const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 16), hw); rose.rotation.x = Math.PI / 2; rose.position.set(-hingeX * 1.8, -0.55, sz * 0.1); pivot.add(rose);
-        const lever = new THREE.Mesh(RB(0.42, 0.06, 0.06, 0.025), hw); lever.position.set(-hingeX * 1.8 + Math.sign(hingeX || 1) * 0.17, -0.55, sz * 0.16); pivot.add(lever);
+        const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 16), hw); rose.rotation.x = Math.PI / 2; rose.position.set(-hingeX * 1.8, -0.55, sz * 0.1); rose.userData.pt = 'hdl'; rose.userData.pick = grp.userData.pick; pivot.add(rose);
+        const lever = new THREE.Mesh(RB(0.42, 0.06, 0.06, 0.025), hw); lever.position.set(-hingeX * 1.8 + Math.sign(hingeX || 1) * 0.17, -0.55, sz * 0.16); lever.userData.pt = 'hdl'; lever.userData.pick = grp.userData.pick; pivot.add(lever);
       });
     } else if (o.type === 'garage') {
       const panel = add(new THREE.BoxGeometry(width - fr * 2, h - fr, 0.2), this.mat(color, { roughness: 0.5 }), 0, -fr / 2, 0);
@@ -1201,7 +1203,7 @@ export class View3D {
   pick(e) {
     if (LOOK) { if (this.app.customer) { const q = this._hits(e)[0], k = q && q.object.userData.pick; if (k && k.kind === 'item') this.openItem(k.id); } return; }   // patch PHONELIGHT: view only (a cabinet opens at a tap)
     const h = this._hits(e)[0];
-    if (h) this.app.pickFrom3D(h.object.userData.pick); else this.app.select(null);
+    if (h) this.app.pickFrom3D(h.object.userData.pt ? { ...h.object.userData.pick, part: h.object.userData.pt } : h.object.userData.pick); else this.app.select(null);
   }
 
   // Pictures (renditions, print, PNG export) use the realistic look.

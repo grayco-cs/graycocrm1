@@ -842,6 +842,12 @@
   force = true
 
 [[redirects]]
+  from = "https://portal.grayco-cs.com/planbuilder/js/roomparts.js"
+  to = "/planbuilder/js/roomparts.js"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "https://portal.grayco-cs.com/planbuilder/js/roommatch.js"
   to = "/planbuilder/js/roommatch.js"
   status = 200

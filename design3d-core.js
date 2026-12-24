@@ -76,13 +76,13 @@ function num(v){ v = +v; return isFinite(v) ? Math.round(v * 1e4) / 1e4 : undefi
 function pt(p){ return { x: num(p && p.x) || 0, y: num(p && p.y) || 0 }; }
 var SHAPE = {
   walls: { id: ['id', 'finishIn', 'finishOut'], num: ['thickness', 'height'], flag: ['exterior'], pt: ['a', 'b'] },
-  openings: { id: ['id', 'wallId', 'productId', 'type', 'hinge'], num: ['t', 'width', 'height', 'sill'], flag: ['flip'] },
-  rooms: { id: ['id', 'floorId', 'floorLay', 'wallFinishId', 'accentId', 'ceilingId', 'borderId', 'copingId', 'poolTileId'], num: ['height', 'borderWidth', 'depth', 'accentWall'], flag: ['baseboard', 'outdoor'], pts: ['points'] },
+  openings: { id: ['id', 'wallId', 'productId', 'type', 'hinge', 'mhdl', 'mhng'], num: ['t', 'width', 'height', 'sill'], flag: ['flip'] },
+  rooms: { id: ['id', 'floorId', 'floorLay', 'wallFinishId', 'accentId', 'accentLay', 'accentGrout', 'ceilingId', 'borderId', 'copingId', 'poolTileId'], num: ['height', 'borderWidth', 'depth', 'accentWall'], flag: ['baseboard', 'outdoor'], pts: ['points'] },
   items: { id: ['id', 'productId', 'type'], num: ['x', 'y', 'w', 'd', 'h', 'rot', 'elev'], color: ['color'] },
   roofs: { id: ['id', 'levelId', 'materialId', 'style', 'ridge'], num: ['x', 'y', 'w', 'd', 'pitch', 'overhang', 'parapet', 'layers'] }
 };
 /* the only words of a placed piece's look that go out, and each may only be an id (letters, digits, - . : _) */
-var LOOKS = /^(k|cab|counter|splash|fau|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade|fst|trim|fill|frame|edge|fall|pot|band|nich|sinks|bas|bs|bst|blay|in|at|hng)$/;
+var LOOKS = /^(k|cab|counter|splash|fau|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade|fst|trim|fill|frame|edge|fall|pot|band|nich|sinks|bas|bs|bst|blay|in|at|hng|m(hng|hdl|shf|fau|fil|shd|mir|lit|pul|drn|twl|tph)|th|bandat|nichk|drain)$/;
 /* patch ROOMDESIGN: the cabinet runs, only for a design the customer may choose colors on (the page works the cabinets out again) */
 var RUN = { id: ['id', 'kind', 'wall', 'cin', 'ucin'], num: ['side', 'at', 'len', 'x', 'y', 'd', 'rot', 'seat'], flag: ['base', 'up'] }, PART = { id: ['id', 'k', 'product', 'type', 'in'], num: ['at', 'w'] };
 function runOf(o){ var r = take(o, RUN); ['upH', 'splash', 'base', 'up'].forEach(function(k){ var v = o[k]; if (v === true || v === false) r[k] = v; else if (typeof v === 'number') r[k] = num(v); else if (v != null && id(v)) r[k] = id(v); }); r.parts = list(o.parts, PART, 200); r.extras = arr(o.extras).map(id).filter(Boolean).slice(0, 40); if (!r.look) r.look = {}; return r; }
