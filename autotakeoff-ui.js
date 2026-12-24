@@ -456,7 +456,12 @@ function rpaint(){
   var head = '<div class="box"><div class="row"><span class="muted">Read ' + esc(s(r.at).slice(0, 16).replace('T', ' ')) + ' · ' + esc(r.source && r.source.sheets) + ' sheets · ' + esc(r.source && r.source.levels) + ' levels · ' + esc(arr(r.questions).length) + ' questions</span>'
     + (r.model3d && r.model3d.ref ? '<button class="gc-at-btn" data-p="3d">🧊 View 3D</button><button class="gc-at-btn" data-p="pb">✎ Open in PlanBuilder</button>' : '') + '<button class="gc-at-btn" data-p="rerun">⚡ Run again</button></div>'
     + '<div class="muted" style="margin-top:6px">🟡 read by the computer, wait for a person · ✎ entered by hand · <b style="color:#b0279f">blank</b> = not known → a question in PlanBuilder (never guessed)</div>' + banner + (flags ? '<ul class="fl" style="margin-top:6px">' + flags + '</ul>' : '') + '</div>';
+  /* patch TICKKEEP: what somebody typed or ticked and has not saved yet stays when the page is painted again (a slow answer came in), as long as the number under it is still the same */
+  var here = jobId + '|' + S.tab, kept = {}; if (body.getAttribute('data-of') === here) { body.querySelectorAll('[data-qty]').forEach(function(q){ if (q.value !== q.defaultValue) kept['q' + q.getAttribute('data-qty')] = [q.defaultValue, q.value]; }); body.querySelectorAll('[data-okq]').forEach(function(q){ if (q.checked) kept['o' + q.getAttribute('data-okq')] = 1; }); }
+  var on = D.activeElement, at = on && body.contains(on) && on.getAttribute('data-qty'); body.setAttribute('data-of', here);
   body.innerHTML = head + (S.tab === ':scope' ? scopeHtml(jobId) : S.tab === ':np' ? npHtml(jobId) : S.tab === ':gaps' ? gapsHtml() : S.tab === ':lay' ? layersHtml(jobId) : S.tab === ':est' ? estimateHtml(jobId) : S.tab === ':share' ? shareHtml(jobId) : S.tab === ':rules' ? rulesHtml() : S.tab === ':acc' ? accHtml(jobId) : tradeHtml(jobId, S.tab));
+  if (Object.keys(kept).length) body.querySelectorAll('[data-qty]').forEach(function(q){ var id = q.getAttribute('data-qty'), k = kept['q' + id], o = kept['o' + id] && q.closest('tr') && q.closest('tr').querySelector('[data-okq]'); if (k && k[0] === q.defaultValue) q.value = k[1]; if (o) o.checked = true; });
+  if (at) body.querySelectorAll('[data-qty]').forEach(function(q){ if (q.getAttribute('data-qty') === at) q.focus({ preventScroll: true }); });
 }
 function open(jobId, opts){
   opts = opts || {}; jobId = C.cleanId(jobId); if (!jobId) return null; css();
