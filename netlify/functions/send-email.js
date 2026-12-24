@@ -423,6 +423,7 @@ async function sendEstimate(body, who, key, headers){
   if (!resp.ok) return J(resp.status, { error: (data && (data.message || data.error)) || 'Send failed — not sent.' });
   const held = (CQ && CQ.heldOf(resp)) || (data && data.held && data.held.id ? data.held : null);
   const paused = !!(data && data.paused);
+  const back = held ? '' : EP().kept(data); if (back) return J(409, { ok: false, kept: true, error: back });   /* patch ESTSENTSHARE: no mail left → not recorded as sent, not on the portal, and he is told */
   const nowIso = new Date(Date.now()).toISOString();
   let rec = null;
   try {

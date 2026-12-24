@@ -88,6 +88,14 @@ const LATE = 'gc_est_late', LATE_MS = 14 * 86400000;
 function ms(v){ const t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
 function paperOf(b){ const x = b && b.paper && typeof b.paper === 'object' ? b.paper : null; if (!x || !s(x.title)) return undefined;
   const a = Number(x.amount); return { title: s(x.title).slice(0, 120), amount: x.amount == null || !(a > 0) ? null : a, contentSig: /^c[a-z0-9]+\.\d+$/.test(s(x.contentSig)) ? s(x.contentSig) : '' }; }
+/* one of the CRM's own guards kept it back (blocked sub, contact switched off, before go-live, the same mail again, a January card). They answer like a success so
+   nothing tries again; for a person's Send that is "not sent", in plain words. '' = it really went (or is held, or paused: said as before) */
+function kept(d){
+  if (!d || d.paused || d.held) return '';
+  if (d.january) return 'it waits for an OK in ✅ Approvals';
+  const w = s(d.skipped); if (!w) return '';
+  return /blocked sub/i.test(w) ? 'this address or number belongs to a blocked sub' : /switched off/i.test(w) ? 'messages to this contact are switched off in the CRM' : /go-live/i.test(w) ? 'this is from before the go-live date' : 'the CRM kept it back (' + w.replace(/[<>]/g, '').slice(0, 140) + ')';
+}
 /* did it go to the customer? Not to one of us only (a look at it, a test), and not under another job than the estimate's own */
 async function toCust(core, o){
   try {
@@ -180,4 +188,4 @@ async function noteAttached(core, refs, o){
   return n;
 }
 
-module.exports = { KEY, BLOCK, REF_RE, isPdfRef, readPdf, record, markSent, list, LATE, paperOf, toCust, toPortal, late, estimateOf, aroundSend, noteAttached, sha256, newId };
+module.exports = { KEY, BLOCK, REF_RE, isPdfRef, readPdf, record, markSent, list, LATE, paperOf, kept, toCust, toPortal, late, estimateOf, aroundSend, noteAttached, sha256, newId };

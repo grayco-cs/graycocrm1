@@ -99,6 +99,7 @@ async function send(who, b){
   const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : (b.auto === true ? 'customer' : 'manual'), () => MC().sendSms(to, text, from, media), cqMeta);
   if (!r.ok && cid) { try { await MC().stateCas(x => { if (!x.sentOnce || !x.sentOnce[cid]) return undefined; delete x.sentOnce[cid]; return true; }); } catch (e) {} }   /* patch MSGONE: it did not go — "Try again" may send it */
   if (!r.ok) return { code: 502, body: { ok: false, error: 'Twilio did not send it' + (r.status ? ' (' + r.status + ')' : r.why ? ' (' + r.why + ')' : '') + '.' } };
+  if (b.estin === true && r.kept) return { code: 409, body: { ok: false, kept: true, error: r.kept } };   /* patch ESTSENTSHARE: an estimate that no text carried is not "sent" */
   try { await LNS().afterSend(to, pk); } catch (e) {}   /* patch LOCALNUMS: this customer stays on this number */
   const held = r.held || null;
   let heldSay = b.auto === true ? ' · ⏰ Scheduled 9 AM–5 PM' : ' · ⏰ Scheduled 7:00 AM';
@@ -255,7 +256,7 @@ async function estSend(who, b, deps){
   if (portal && /#t=/.test(portal) && !/go=papers/.test(portal)) portal += '&go=papers';
   const text = EL.smsText({ text: b.text, job: s(p.name), pdfUrl: lk.url, portal: portal });
   const auto = b.auto === true, sendFn = deps.send || send;
-  const base0 = { to: to, pid: pid, text: text, purpose: 'customers', manual: !auto, auto: auto, anyway: true, rec: { kind: 'job', id: pid, name: s(p.name) } };
+  const base0 = { to: to, pid: pid, text: text, purpose: 'customers', manual: !auto, auto: auto, anyway: true, estin: true, rec: { kind: 'job', id: pid, name: s(p.name) } };
   let r = await sendFn(who, Object.assign({ media: b.mms === false ? [] : [lk.url] }, base0)), mms = b.mms !== false;
   if (!(r && r.code === 200 && r.body && r.body.ok) && mms && r && r.code === 502) { r = await sendFn(who, Object.assign({ media: [] }, base0)); mms = false; }   /* the number cannot send MMS: the link alone */
   if (!(r && r.code === 200 && r.body && r.body.ok)) return r;
