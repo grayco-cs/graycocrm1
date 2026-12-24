@@ -606,13 +606,14 @@ async function sign(event, pid, body){
   try { await core().officeTodo('portal_signed_' + sigId, '✍️ ' + name + ' signed the ' + label.toLowerCase() + ' — ' + jobName,
     '“' + T(r.title) + '”' + (r.amount != null ? ' (' + usd(r.amount) + ')' : '') + ' — signed in the customer portal ' + central(at) + (pm ? '. PM: ' + pm.name : '') + '. The signed copy is in the job\'s documents.' + (r.kind === 'estimate' || r.kind === 'contract' ? ' The job moves to Signed: the schedule and the deposit invoice are drafted for approval.' : '') + pickLine); } catch (e) {}
   let pmMail = { ok: false }, custMail = { ok: false };
+  const pmNM = !!pm && require('./_lib/nomoney.js').noMoney({ email: pm.email }, data);   /* patch UPDNOMONEY: an Assistant PM who runs the job reads who signed what, no amount (by role) */
   if (pm && okEmail(pm.email)) pmMail = await resend({ to: pm.email, from: 'GrayCo CRM <office@grayco-cs.com>', subject: 'Signed: ' + label + ' — ' + jobTag(p, T), area: 'area:Portal',
-    html: shell(jobName, '<p>' + esc(name) + ' signed the ' + esc(label.toLowerCase()) + ' <b>' + esc(T(r.title)) + '</b>' + (r.amount != null ? ' (' + esc(usd(r.amount)) + ')' : '') + ' in the customer portal (' + esc(central(at)) + ').</p>' + (pickLine ? '<p><b>' + esc(pickLine.trim()) + '</b></p>' : '') + '<p>The signed copy is in the job\'s documents in the CRM.</p>') });
+    html: shell(jobName, '<p>' + esc(name) + ' signed the ' + esc(label.toLowerCase()) + ' <b>' + esc(T(r.title)) + '</b>' + (r.amount != null && !pmNM ? ' (' + esc(usd(r.amount)) + ')' : '') + ' in the customer portal (' + esc(central(at)) + ').</p>' + (pickLine ? '<p><b>' + esc(pickLine.trim()) + '</b></p>' : '') + '<p>The signed copy is in the job\'s documents in the CRM.</p>') });
   /* patch BULKSIGN: the PM's GrayCo text — weekdays; a weekend / Monday before 8 AM waits to Monday 8 AM Central (_lib/signtext.js) */
   let pmText = null;
   if (pm && okEmail(pm.email)) { try { const base = r.kind === 'contract' || r.kind === 'estimate'; const c0 = num(p.contract != null && p.contract !== '' ? p.contract : p.contractAmount);
-    pmText = await require('./_lib/signtext.js').pmSigned({ id: sigId, pid: pid, job: T(p.name), customer: name, kind: r.kind, label: label, title: T(r.title), amount: r.amount,
-      contract: base && r.amount != null && r.amount > 0 ? r.amount : (c0 > 0 ? c0 : 0), pm: { name: pm.name, email: pm.email } }); } catch (e) { pmText = { error: true }; } }
+    pmText = await require('./_lib/signtext.js').pmSigned({ id: sigId, pid: pid, job: T(p.name), customer: name, kind: r.kind, label: label, title: T(r.title), amount: pmNM ? null : r.amount,
+      contract: pmNM ? 0 : base && r.amount != null && r.amount > 0 ? r.amount : (c0 > 0 ? c0 : 0), pm: { name: pm.name, email: pm.email } }); } catch (e) { pmText = { error: true }; } }
   const to = custEmail(p);
   if (okEmail(to)) custMail = await require('./_lib/golive.js').auto('signed_copy', () => resend({ to: to, replyTo: pm && /@grayco-cs\.com$/i.test(pm.email) ? pm.email : '', subject: 'Your signed ' + label.toLowerCase() + ' — ' + jobTag(p, T),
     html: shell(jobName, '<p>Hi ' + esc(GN().hi(p)) + ',</p><p>Thank you! You signed <b>' + esc(T(r.title)) + '</b> in your GrayCo Portal. Your copy is attached and is always in your portal.</p><p>Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '.</p>'),

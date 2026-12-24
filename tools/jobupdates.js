@@ -84,6 +84,20 @@ function pics(list){
   }).filter(Boolean);
 }
 
+/* patch UPDNOMONEY: a superintendent, an Assistant PM and field people read the same lines without the amounts (contract, change order …),
+   old lines too: nothing saved is changed, the amount is left out when it is shown. By role: the shared rule window._gcNoCustMoney
+   (tools/pmpostall.js, server _lib/nomoney.js), and everybody who is not a PM, estimator, insurance / mitigation, marketing or office person. */
+function hideMoney(){
+  try { if (typeof W._gcProjSeesAll === 'function' && W._gcProjSeesAll()) return false; } catch (e) {}
+  try { if (W._gcNoCustMoney && W._gcNoCustMoney()) return true; } catch (e) {}
+  var r = ''; try { r = s(W._gcRP && W._gcRP.role && W._gcRP.role()); } catch (e) {}
+  return !/admin|owner|office|book|account|project\s*manager|\bpm\b|estimator|insurance|mitigation|marketing|sales/i.test(r);
+}
+function words(t){
+  t = s(t); if (!t || !hideMoney()) return t;
+  return t.replace(/[-−]?\$\s?[-−]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:\s?[kKmM]\b)?/g, '—').replace(/(^|[^\d.,])\d{1,3}(?:,\d{3})+\.\d{2}(?![\d%])/g, '$1—').replace(/(^|[^\d.,])\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd|bucks)\b/gi, '$1—').replace(/\s*\(\s*—\s*\)/g, '');
+}
+
 /* ── the sources (read only) ── */
 function siteLogs(pid){
   var logs = null;
@@ -115,7 +129,7 @@ function pmScope(){
 function items(pid, sync){
   var p = proj(pid); if (!p) return sync ? [] : Promise.resolve([]);
   var out = [], seq = 0;
-  function add(o){ var w = o.w || { t: 0, day: false }; o.t = w.t; o.day = w.day; o.n = seq++; out.push(o); }
+  function add(o){ o.text = words(o.text); var w = o.w || { t: 0, day: false }; o.t = w.t; o.day = w.day; o.n = seq++; out.push(o); }
   arr(p.updates).forEach(function(u){ if (u && s(u.text || u.note)) add({ src: 'updates', kind: 'update', label: 'Job update', by: nameOf(u.by || u.author), text: s(u.text || u.note), w: stamp(u.at || u.date), photos: pics(u.photos || u.files) }); });
   var logIds = {};
   siteLogs(pid).forEach(function(x){
@@ -262,7 +276,7 @@ function load(ov, pid){
 function sig(pid){
   var p = proj(pid) || {};
   var sl = siteLogs(pid);
-  return [arr(p.updates).length, arr(p.updates)[0] && arr(p.updates)[0].at, arr(p.portalPosts).length, s(p.notes).length, s(p.customerNotes).length, arr(p.autoLog).length, arr(p.activity).length, arr(p.dailyLogs).length, sl.length, sl.map(function(x){ return s(x.updatedAt); }).join()].join('|');
+  return [hideMoney() ? 1 : 0, arr(p.updates).length, arr(p.updates)[0] && arr(p.updates)[0].at, arr(p.portalPosts).length, s(p.notes).length, s(p.customerNotes).length, arr(p.autoLog).length, arr(p.activity).length, arr(p.dailyLogs).length, sl.length, sl.map(function(x){ return s(x.updatedAt); }).join()].join('|');
 }
 function close(){
   var ov = D.getElementById('_gcJobUpd'); if (!ov) return false;
@@ -362,6 +376,6 @@ function wrapDash(){
 wrapDash(); later(wrapDash, 800); later(wrapDash, 3000);
 every(function(){ wrapDash(); if (D.getElementById('_gcJobDash')) retile(); }, 1500);
 
-W._gcJobUpdates = { open: open, close: close, items: function(pid, sync){ return items(pid, sync === true); }, post: post };
+W._gcJobUpdates = { open: open, close: close, items: function(pid, sync){ return items(pid, sync === true); }, post: post, words: words, noMoney: hideMoney };
 try { console.log('[GC] JOBUPDATES: 📝 Updates & notes — the job\'s own page (updates, notes, daily logs, portal posts)'); } catch (e) {}
 })();
