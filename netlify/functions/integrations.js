@@ -167,7 +167,7 @@ async function sendEmail(item){
   const r = await fetch(RESEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': s(item.id).slice(0, 256) }, body: JSON.stringify(payload) });
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok) return { ok: false, permanent: r.status === 422 || r.status === 400, error: 'E-mail: ' + (s(j.message) || ('HTTP ' + r.status)) };
-  return { ok: true, remoteId: s(j.id) };
+  return { ok: true, remoteId: s(j.id), skipped: s(j.skipped) };
 }
 async function sendWebhook(item){
   const url = env('GC_WEBHOOK_URL'); if (!url) return { ok: false, needsAccess: true, error: 'GC_WEBHOOK_URL is not set on Netlify.' };
@@ -219,13 +219,18 @@ async function sendXa(item){
 }
 const ADAPTERS = { email: sendEmail, webhook: sendWebhook, dash: sendDash, xa: sendXa };
 
-async function send(item){
+/* patch CLAIMSEND: the address an item really goes to ('' = no e-mail) */
+function mailTo(item){ const c = item.claim || {}; return item.program === 'email' ? s(c.emailTo) : item.program === 'dash' && !(env('DASH_API_BASE') && env('DASH_API_KEY')) ? s(c.dashEmail) : ''; }
+async function send(item, who){
   if (!item || !s(item.id) || !ADAPTERS[item.program]) return { ok: false, permanent: true, error: 'Bad outbox item.' };
   const sent = await sentMap();
   if (sent && sent[item.id]) return { ok: true, duplicate: true, remoteId: s(sent[item.id].remoteId) };
+  const G = require('./_lib/claimsend.js'), may = await G.check(who, item, mailTo(item)); if (!may.ok) return may;   /* patch CLAIMSEND: who, to whom, how many: decided here, not on the page */
   let res;
   try { res = await ADAPTERS[item.program](item); }
   catch (e) { res = { ok: false, error: s(item.program) + ': ' + s(e && e.message || e) }; }
+  const kept = res.ok && /^guard-/.test(s(res.remoteId)), held = res.ok && /^held-/.test(s(res.remoteId)); if (kept && !/exact message/.test(s(res.skipped))) return { ok: false, wait: 60 * 60e3, error: 'Not sent yet: too many e-mails went to this address today. It is tried again by itself.' };   /* the mail guard kept it: never say "sent" */
+  if (res.ok && !kept) await G.log(may, item, describe(item).what, mailTo(item), item.program, held);
   if (res.ok) await markSent(item.id, { at: new Date().toISOString(), program: item.program, remoteId: s(res.remoteId) });
   return res;
 }
@@ -238,7 +243,7 @@ exports.handler = async function(event){
   if (!who.ok) return { statusCode: who.statusCode, headers, body: JSON.stringify({ error: who.error }) };
   let body; try { body = JSON.parse(event.body || '{}'); } catch (e) { return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
   if (body.action === 'status') return { statusCode: 200, headers, body: JSON.stringify({ ok: true, programs: status() }) };
-  if (body.action === 'send') { const r = await send(body.item); return { statusCode: 200, headers, body: JSON.stringify(r) }; }
+  if (body.action === 'send') { const r = await send(body.item, who); return { statusCode: r.status || 200, headers, body: JSON.stringify(r) }; }
   return { statusCode: 400, headers, body: JSON.stringify({ error: 'Unknown action' }) };
 };
 exports._core = { status: status, send: send, describe: describe, adapters: ADAPTERS };
