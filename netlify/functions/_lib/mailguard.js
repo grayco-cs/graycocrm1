@@ -558,7 +558,7 @@ function wallKey(lk, o, a){ return h(a) + ':' + msgSig(lk, o); }
    (_lib/newcust.js). A person's "Question about the code" is not a sign-in code. meta.self = the CRM sends it by itself, also when a staff member's
    request is what woke it up; meta.backlog = a pile that goes by itself */
 function kindOf(lk, o, info){
-  info = info || {}; const meta = obj(info.meta), auto = !!info.auto; if (inCodeSend()) return 'code'; if (meta.backlog || (meta.self && info.tag !== 'manual')) return 'auto';
+  info = info || {}; const meta = obj(info.meta), auto = !!info.auto; if (inCodeSend()) return 'code'; if (meta.byHand && !meta.self) return 'typed'; if (meta.backlog || (meta.self && info.tag !== 'manual')) return 'auto';
   const words = lk === 'sms' ? s(new URLSearchParams(typeof o.body === 'string' ? o.body : '').get('Body')) : '', isC = isCode(lk, o, info) || (lk === 'sms' && info.tag === 'reply' && /\b\d{6}\b/.test(words));
   let cls = 'strict'; try { cls = require('./custquiet.js').massClass(); } catch (e) {}
   if (cls === 'strict' && !auto && !meta.mainFive && !meta.apptWelcome && !meta.auto && (meta.click || staffPressed())) cls = 'person';

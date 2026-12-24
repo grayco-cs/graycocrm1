@@ -1100,7 +1100,8 @@ async function sendDue(o){
     /* patch GOLIVE2 JANUARY: in January the text / e-mail becomes a ✅ Approvals card; an appointment notice and the 1-hour reminder
        carry the appointment time as their deadline (not approved by then → expired, never sent late) */
     const ap = it.apptId ? apS[it.apptId] : null, apMs = ap && ap.startMs ? +ap.startMs : NaN;
-    const jinfo = { pid: it.pid, jobName: it.jobName || it.name, sourceAt: it.createdAt, key: it.id,
+    const byHand = it.auto === false && !!s(it.by || it.byName), dl = () => byHand ? CQ().run(CQ().tag() || 'customer', () => deliver(it, data), { byHand: 1 }) : deliver(it, data);   /* patch NEWONLY: a person pressed Send → it goes to customers from before too */
+    const jinfo = { hand: byHand ? s(it.byName || it.by) : undefined, pid: it.pid, jobName: it.jobName || it.name, sourceAt: it.createdAt, key: it.id,
       expiresAt: isFinite(apMs) && it.kind !== 'welcome' && it.kind !== 'newproj' ? apMs : undefined, expireWhy: isFinite(apMs) ? 'the appointment time passed' : '' };
     /* patch WELCOMEAUTO (owner 12/21): the automatic welcome with the portal link goes only while the customer portal answers (else it is
        held and tried again on the next run, a "Welcome texts" card meanwhile); a card someone already sent / dismissed wins */
@@ -1111,7 +1112,7 @@ async function sendDue(o){
       else if (cs === 'done') r = { ok: false, skip: true, why: 'already sent from ✅ Approvals (Welcome texts)' };
       else { const pl = await portalLive(); if (!pl.up) r = { ok: false, hold: true, why: 'the customer portal is not answering (' + s(pl.why || 'no answer') + ') — held, tried again on the next run' }; }
     }
-    if (!r) { try { r = await require('./golive.js').auto('welcome_' + it.kind, () => require('./golive.js').withSource(it.createdAt, () => deliver(it, data), 'welcome item'), jinfo); } catch (e) { r = { ok: false, why: s(e && e.message) }; } }   /* patch GOLIVE2: an item queued before the go-live cutoff never goes */
+    if (!r) { try { r = await require('./golive.js').auto('welcome_' + it.kind, () => require('./golive.js').withSource(it.createdAt, dl, 'welcome item'), jinfo); } catch (e) { r = { ok: false, why: s(e && e.message) }; } }   /* patch GOLIVE2: an item queued before the go-live cutoff never goes */
     res.push({ id: it.id, kind: it.kind, ok: !!r.ok, text: r.text, email: r.email, january: r.january || undefined, held: r.hold || undefined });
     await finishItem(it, claim, r);
     if (r.ok || r.skip) await logJob(it, r).catch(() => {});
