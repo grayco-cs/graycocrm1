@@ -130,8 +130,10 @@ function ask(id){
   });
   b.focus();
 }
-/* handed over or sent from his own phone: recorded, nothing is sent by the CRM */
-function hand(id){ try { if (W._gcMarkInvoiceSentFromField) W._gcMarkInvoiceSentFromField(id); toast('Marked sent. The CRM sends nothing for this one.'); redraw(); } catch (e) { warn(e); } }
+/* handed over or sent from his own phone: recorded with who and when; no "your invoice is ready" text for it (custtext3.js reads handedAt) */
+function hand(id){ try { var iv = invOf(id); if (!iv || !may(iv)) return toast(NOTMINE, true); if (W._gcMarkInvoiceSentFromField) W._gcMarkInvoiceSentFromField(id); var at = new Date().toISOString();
+  put(id, function(x){ return { handedAt: at, handedBy: me().name, sentHow: 'already had it', sentBy: s(x.sentBy) || me().name, sentDate: s(x.sentDate) || today(), updatedAt: at, savedAt: at }; });
+  toast('Noted: they already have it. No “invoice is ready” text goes out.'); redraw(); } catch (e) { warn(e); } }
 
 /* ── from the one date on: the drafts the CRM made (called by the page's own invoice check) ── */
 function sweep(now){
@@ -139,6 +141,7 @@ function sweep(now){
   try { if (W._gcStaleGate && W._gcStaleGate.holdSweeps()) return 0; } catch (e) {}
   var n = 0; arr(crm().invoices).forEach(function(r){
     if (n >= 3 || r.type !== 'client' || low(r.status) !== 'draft' || r.deleted === true || r.archived || r.coWait || r._pmDenied === true || r.needsReview === true || BUSY[s(r.id)]) return;
+    if (r.autoSentAt || s(r.draftBy) || (W.GCSentProof && W.GCSentProof.ofRecord(r))) return;   /* it went out before and somebody put it back to draft: a person decides now */
     if (!R.goesAlone(r, now) || !jobOf(r) || !may(r) || papers(r).length) return;
     n++; stamp(s(r.id), null, true); });
   return n;

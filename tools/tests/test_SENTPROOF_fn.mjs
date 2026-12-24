@@ -76,6 +76,7 @@ console.log('A2. the due date in the page’s own invoice check (patch INVRULE)'
 console.log('B. nobody sent it: no text');
 at('2026-12-03 10:00'); const d3 = '2026-12-03', B = [], b = (l, o, c) => { const j = job(), id = 'N' + k; B.push([l, j]); put([mk(id, Object.assign({ pid: j.id }, o))]); if (c) W.put('gc_approval_queue', W.get('gc_approval_queue').concat([c(id)])); };
 b('a draft the clean-up turned into Sent (status and sent date only)', { status: 'sent', sentDate: d3, due: '2027-01-02' }); b('the same, now called Overdue', { status: 'overdue', sentDate: d3, due: d3 });
+b('a person gave it to them himself: no "is ready" text', { status: 'sent', sentDate: d3, sentBy: S.pm.name, handedAt: d3 + 'T15:00:00Z' });
 b('approved by a timer', { status: 'sent', sentDate: d3, _approvedBy: 'auto (1-day)', _approvedAt: d3 + 'T15:00:00Z' });
 b('its card was sent by the 24-hour rule', { status: 'sent', sentDate: d3 }, id => card(id, 'sent', { by: 'Automatic', role: 'auto', auto: true }));
 b('its approval card still waits', { status: 'sent', sentDate: d3, sentBy: S.pm.name }, id => card(id, 'waiting')); b('its card was refused', { status: 'sent', sentDate: d3 }, id => card(id, 'rejected'));
