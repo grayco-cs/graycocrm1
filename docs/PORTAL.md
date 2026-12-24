@@ -8,7 +8,7 @@ Every job has its own customer page. The customer opens it from a link (no passw
 2. Paste all of `docs/portal-setup.sql`. Click **Run**.
 3. The grid at the bottom must say **OK** on every line.
 
-Sign-in: e-mail (or mobile number) + password. The starter password is the customer's first name; every invite e-mail and text says so: "Your password is your first name: <First> (you will pick your own password the first time you sign in)". **The first sign-in with the starter password must set their own password** (8 or more characters, not their first name) before anything else opens — the server enforces it, and a customer who never changed it is asked at their next sign-in (owner 12/13). Emergency line on every customer page and text: (901) 582-8255 (the office (901) 585-0944 is for questions and scheduling).
+Sign-in: e-mail (or mobile number) + password. The starter password is the customer's first name; every invite e-mail and text says so: "Your password is your first name: <First> (the first time, we send you a 6-digit code and you pick your own password)". The public sign-in page does not say it. **The starter password opens nothing by itself** (patch FIRSTCODE, 12/24): it sends the "Forgot password" code to the e-mail or mobile on the job (never to another one, 5 tries per login in 15 minutes, a code lives 10 minutes, the answer never says what was right), and the code opens the step where they **set their own password** (8 or more characters, not their first name) before anything else opens — the server enforces it; the personal link needs no code; setting or resetting a password ends every other open sign-in of that login; the first set-up puts a 🔔 in the CRM for the job's PM and the office; ⚙ Admin settings → 🌐 Portal health lists the logins first set up with only the starter password. A customer who never changed it is asked at their next sign-in (owner 12/13). Emergency line on every customer page and text: (901) 582-8255 (the office (901) 585-0944 is for questions and scheduling).
 
 That's it. These are already set on Netlify and are used as they are:
 `SUPABASE_SERVICE_KEY`, `COMPANYCAM_TOKEN`, `RESEND_API_KEY`.
@@ -78,7 +78,7 @@ Open the job → **Customer portal → More → Turn link off**. The old link st
 ## Sign-in tries (patch PORTALLIMIT, 12/24)
 Tries are counted first, by the database (`slotTake` in portal-access.js, rows in gc_portal_lock), so many tries at the same moment do not slip through:
 - job address + last 4 digits: 5 wrong tries per address in 30 minutes; a good sign-in is not counted;
-- the starting password on a login with no password of its own: 5 wrong tries in 15 minutes, then the usual "don't match" (patch STARTLIMIT); a login with its own password: no limit (owner 11/13);
+- the starting password on a login with no password of its own: 5 tries in 15 minutes, then no code goes out (the answer stays the same); a login with its own password: no limit (owner 11/13);
 - 6-digit codes: 5 tries per code, 5 codes an hour per login or address.
 At the limit the customer still gets in with their own link or with "Forgot password?".
 A password set, or a person put on the household / team, after signing in with the job address puts a 🔔 in the CRM for the job's PM and the office (no text, no e-mail).

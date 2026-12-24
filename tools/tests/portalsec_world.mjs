@@ -49,4 +49,4 @@ const acc = (b, h) => call(PA.handler, b, h), view = (pid, s, t) => call(PO.hand
 const codeOf = m => (/>\s*(\d{6})\s*</.exec(m && m.html || '') || [])[1]; const lastCode = to => codeOf(MAIL.filter(m => [].concat(m.to).includes(to)).pop());
 const verify = (who, code, x, h) => acc({ action: 'signin-verify', who, code, first: true, ...x }, h);
 async function firstTime(who, word, own, to){ await pw(who, word); const v = await verify(who, lastCode(to || who)); const c = await acc({ action: 'c-password', password: own }, { s: v.d.session }); return { v, c, s: v.d.session }; }
-export { say, ok, R, tick, T, MAIL, TEXT, kv, tk, world, PA, PO, call, acc, view, pw, codeOf, lastCode, verify, firstTime };
+export { RD, say, ok, R, tick, T, MAIL, TEXT, kv, tk, world, PA, PO, call, acc, view, pw, codeOf, lastCode, verify, firstTime };

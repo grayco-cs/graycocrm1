@@ -352,7 +352,7 @@ var S = {
     device: 'Confirm this phone', deviceNote: 'The first time this link opens on a new phone or computer, we send a 6-digit code to {to}.', deviceSend: 'Send the code', remember: 'This phone is remembered after that.',
     notActive: 'This link is not active — call GrayCo ' + OFFICE, msgPh: 'Write a message to your GrayCo team', send: 'Send', noMsgs: 'No messages yet. Write to your Project Manager here.', you: 'You', read: 'Read', sentM: 'Sent',
     yourTeam: 'your GrayCo team', loadFail: 'We could not load your job just now. Check your signal and try again, or call GrayCo ' + OFFICE + '.', photosAll: 'Every photo of your job', seeAll: 'See your job photos',
-    allProjects: '‹ All projects', emailL: 'E-mail or mobile number', pwL: 'Password', pwHint: 'New here? Your password is your first name — for a company, the first word of the company name.', forgot: 'Forgot password? E-mail me a code', sendReset: '📧 E-mail me a reset link', back2: '‹ Back to sign in',
+    allProjects: '‹ All projects', emailL: 'E-mail or mobile number', pwL: 'Password', fcT: 'One more step', fcNote: 'First time here? If what you typed is right, we just sent a 6-digit code to the e-mail or mobile on your job. Type it here, then pick your own password.', fcOwn: 'Already have your own password? Go back and type that one.', fcHelp: 'No code after a few minutes? Open the link we sent you, or call the office: {name}', fcAgain: 'If what you typed is right, a new code is on its way.', /* patch FIRSTCODE: the starting password is told in the invitation only, never on this public page */ forgot: 'Forgot password? E-mail me a code', sendReset: '📧 E-mail me a reset link', back2: '‹ Back to sign in',
     ownPw: 'Make your own password', ownPwNote: 'You signed in with your starter password. You can pick your own password (8 or more characters) — or keep using the starter one.', newPw: 'New password', savePw: 'Save password', later: 'Not now', pwSaved: 'Your password is saved.', setPwT: 'Set your own password', setPwNote: 'You signed in with the starting password GrayCo gave you. Before you go on, pick your own password — 8 or more characters, not your first name. You will use it from now on.', setPw2: 'Type it again', setPwGo: 'Save and continue', setPwShort: 'Use at least 8 characters.', setPwSame: 'The two passwords do not match.', setPwStarter: 'Pick a password that is not the starting one (not your first name).', signupBtn: 'New subcontractor? Create your account' },
   es: { title: 'Portal GrayCo', welcome: 'Bienvenido a su Portal GrayCo', openLink: 'Entre con su correo (o número de celular) y contraseña — o abra el enlace que le enviamos.', who: 'Correo o número de celular', sendCode: 'Enviarme un código',
     codeNote: 'Enviamos un código de 6 dígitos al correo que tenemos de usted (los mensajes de texto llegarán pronto). Sirve por 10 minutos.', codeSent: 'Si eso está en el archivo de GrayCo, le llega un código de 6 dígitos (o, para una cuenta nueva de subcontratista, un enlace para elegir una contraseña nueva). Revise su correo.',
@@ -361,7 +361,7 @@ var S = {
     device: 'Confirme este teléfono', deviceNote: 'La primera vez que este enlace se abre en un teléfono o computadora nueva, enviamos un código de 6 dígitos a {to}.', deviceSend: 'Enviar el código', remember: 'Después, este teléfono queda recordado.',
     notActive: 'Este enlace no está activo — llame a GrayCo ' + OFFICE, msgPh: 'Escriba un mensaje a su equipo de GrayCo', send: 'Enviar', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', you: 'Usted', read: 'Leído', sentM: 'Enviado',
     yourTeam: 'su equipo de GrayCo', loadFail: 'No pudimos cargar su trabajo. Revise su señal e intente otra vez, o llame a GrayCo ' + OFFICE + '.', photosAll: 'Todas las fotos de su trabajo', seeAll: 'Ver las fotos de su trabajo',
-    allProjects: '‹ Todos los proyectos', emailL: 'Correo o número de celular', pwL: 'Contraseña', pwHint: '¿Primera vez? Su contraseña es su primer nombre — para una empresa, la primera palabra del nombre de la empresa.', forgot: '¿Olvidó la contraseña? Envíenme un código', sendReset: '📧 Envíenme un enlace para cambiarla', back2: '‹ Volver a entrar',
+    allProjects: '‹ Todos los proyectos', emailL: 'Correo o número de celular', pwL: 'Contraseña', fcT: 'Un paso más', fcNote: '¿Primera vez aquí? Si lo que escribió es correcto, acabamos de enviar un código de 6 dígitos al correo o celular de su proyecto. Escríbalo aquí y luego escoja su propia contraseña.', fcOwn: '¿Ya tiene su propia contraseña? Regrese y escriba esa.', fcHelp: '¿No llega el código en unos minutos? Abra el enlace que le enviamos o llame a la oficina: {name}', fcAgain: 'Si lo que escribió es correcto, va un código nuevo en camino.', forgot: '¿Olvidó la contraseña? Envíenme un código', sendReset: '📧 Envíenme un enlace para cambiarla', back2: '‹ Volver a entrar',
     ownPw: 'Cree su propia contraseña', ownPwNote: 'Entró con su contraseña inicial. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando la inicial.', newPw: 'Contraseña nueva', savePw: 'Guardar contraseña', later: 'Ahora no', pwSaved: 'Su contraseña quedó guardada.', setPwT: 'Cree su propia contraseña', setPwNote: 'Entró con la contraseña inicial que GrayCo le dio. Antes de seguir, escoja su propia contraseña — 8 caracteres o más, que no sea su nombre. La usará de ahora en adelante.', setPw2: 'Escríbala otra vez', setPwGo: 'Guardar y seguir', setPwShort: 'Use 8 caracteres o más.', setPwSame: 'Las dos contraseñas no son iguales.', setPwStarter: 'Escoja una contraseña distinta a la inicial.', signupBtn: '¿Subcontratista nuevo? Cree su cuenta' }
 };
 var LANG = 'en';
@@ -542,7 +542,6 @@ function signin(step, who){
     box.appendChild(h('p', { class: 'muted', text: tr('openLink') }));
     box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('emailL') }), em]));
     box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('pwL') }), pw]));
-    box.appendChild(h('p', { class: 'muted', text: tr('pwHint') }));
     box.appendChild(enter); box.appendChild(err);
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siForgot', text: tr('forgot'), on: { click: function(){ signin('who', em.value.trim()); } } }));
     box.appendChild(h('button', { type: 'button', class: 'btn gold', id: 'siAddr', text: LANG === 'es' ? '🏠 Entrar con la dirección de su obra' : '🏠 Sign in with your job address', on: { click: function(){ signin('addr'); } } }));   /* patch ESTFLOW */
@@ -550,8 +549,9 @@ function signin(step, who){
     function login(){
       if (!em.value.trim() || !pw.value) { err.textContent = tr('needWho'); return; }
       enter.disabled = true;
-      post(ACC, { action: 'signin-password', email: em.value.trim(), password: pw.value, app: APPMODE || undefined }).then(function(r){
+      post(ACC, { action: 'signin-password', email: em.value.trim(), password: pw.value, lang: LANG, app: APPMODE || undefined }).then(function(r){
         enter.disabled = false;
+        if (r.data.ok && r.data.step === 'code') { GAVE_PW = pw.value; return signin('first', em.value.trim()); }   /* patch FIRSTCODE: a starting password opens nothing by itself — the code sent to the e-mail / mobile on the job does */
         if (!r.data.ok || !r.data.session) { err.textContent = r.data.error || tr('badCode');
           if (r.data.supplier) { if (!$('siBidsGo')) err.parentNode.insertBefore(h('a', { id: 'siBidsGo', class: 'btn gold', href: 'https://bids.grayco-cs.com', text: '🏗 ' + (document.documentElement.lang === 'es' ? 'Abrir bids.grayco-cs.com' : 'Open bids.grayco-cs.com') }), err.nextSibling); return; }   /* patch SUPPORTAL: a supplier → the bid site */
           if (r.data.unconfirmed) svOffer(); else resetOffer(); return; }   /* SIGNUPVERIFY: not confirmed → "Resend link" */
@@ -632,7 +632,7 @@ function signin(step, who){
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siAddrBack', text: tr('back2'), on: { click: function(){ signin('pw'); } } }));
     return;
   }
-  if (step !== 'code') {
+  if (step !== 'code' && step !== 'first') {
     var inp = h('input', { class: 'inp', id: 'siWho', type: 'text', inputmode: 'email', autocomplete: 'email', value: who || '' });
     var go = h('button', { type: 'button', class: 'btn gold', id: 'siSend', text: tr('sendCode') });
     box.appendChild(h('p', { class: 'muted', text: tr('openLink') }));
@@ -656,19 +656,23 @@ function signin(step, who){
   }
   var code = h('input', { class: 'inp code', id: 'siCode', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6' });
   var ok = h('button', { type: 'button', class: 'btn gold', id: 'siVerify', text: tr('signIn') });
-  box.appendChild(h('p', { class: 'muted', id: 'siSent', text: tr('codeSent') }));
+  var first = step === 'first', sent = h('p', { class: first ? '' : 'muted', id: 'siSent', role: 'status', text: tr(first ? 'fcNote' : 'codeSent') });   /* patch FIRSTCODE */
+  if (first) { box.id = 'firstCodeBox'; box.querySelector('h2').textContent = tr('fcT'); box.appendChild(h('p', { class: 'muted', 'data-i18n-skip': '1', text: who })); }
+  box.appendChild(sent);
   box.appendChild(h('label', { class: 'fld' }, [h('span', { text: tr('code') }), code]));
   box.appendChild(ok); box.appendChild(err);
-  box.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', text: tr('resend'), on: { click: function(){ post(ACC, { action: 'signin-start', who: who }); err.textContent = ''; } } }),
-    h('button', { type: 'button', class: 'btn', text: tr('other'), on: { click: function(){ signin('who', who); } } })]));
+  box.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', id: 'siResend', text: tr('resend'), on: { click: function(){ post(ACC, { action: 'signin-start', who: who }); err.textContent = ''; if (first) sent.textContent = tr('fcAgain'); } } }),
+    h('button', { type: 'button', class: 'btn', id: 'siOther', text: tr(first ? 'back2' : 'other'), on: { click: function(){ signin(first ? 'pw' : 'who', who); } } })]));
+  if (first) { box.appendChild(h('p', { class: 'muted', text: tr('fcOwn') })); box.appendChild(h('p', { class: 'muted', id: 'siHelp' }, [h('a', { href: 'tel:9015850944', text: tr('fcHelp', { name: '901-585-0944' }) })])); }
   function verify(){
     ok.disabled = true;
-    post(ACC, { action: 'signin-verify', who: who, code: code.value.trim(), app: APPMODE || undefined }).then(function(r){
+    post(ACC, { action: 'signin-verify', who: who, code: code.value.trim(), first: first || undefined, app: APPMODE || undefined }).then(function(r){
       ok.disabled = false;
       if (r.status === 429) { err.textContent = tr('wait'); return; }
       if (!r.data.ok || !r.data.session) { err.textContent = tr('badCode'); return; }
       session = r.data.session; store('gc_portal_s', session); store('gc_portal_t', ''); token = '';
       if (APPMODE && r.data.kind === 'customer') store('gc_portal_app', session);   /* patch PORTALAPP */
+      store('gc_portal_must', r.data.kind === 'customer' && r.data.mustChange ? '1' : ''); if (!r.data.mustChange) GAVE_PW = '';   /* patch FIRSTCODE: the code was right → "Set your own password" */
       route(r.data.kind);
     }, function(){ ok.disabled = false; err.textContent = tr('loadFail'); });
   }

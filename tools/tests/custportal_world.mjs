@@ -337,6 +337,12 @@ export async function handlerCall(fn, b, hd){
   let data = {}; try { data = JSON.parse(r.body || '{}'); } catch (e) { data = { raw: r.body }; }
   return { status: r.statusCode, data, raw: r.body };
 }
+/* patch FIRSTCODE: a first sign-in with the starting password = the e-mailed 6-digit code, then the "set your own password" session */
+export const lastCode = () => { for (let i = RESEND.length - 1; i >= 0; i--) { const m = />\s*(\d{6})\s*</.exec(String((RESEND[i] || {}).html || '')); if (m) return m[1]; } return ''; };
+export async function firstSignin(who, word){
+  const a = await handlerCall('portal-access', { action: 'signin-password', email: who, password: word }); if (a.data.step !== 'code') return a;
+  return handlerCall('portal-access', { action: 'signin-verify', who: who, code: lastCode(), first: true });
+}
 export function resetCaches(){
   try { require(FNDIR + '/portal.js')._core._reset(); } catch (e) {}
   try { require(FNDIR + '/_lib/cc-vis.js')._reset(); } catch (e) {}

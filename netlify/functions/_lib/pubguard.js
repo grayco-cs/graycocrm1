@@ -56,7 +56,7 @@ function honey(event, body){
 function failed(res, action){
   if (!res) return false;
   if (res.statusCode === 401 || res.statusCode === 403) return true;
-  if (res.statusCode === 200 && LOGIN_ACTIONS.test(action)) { try { const b = JSON.parse(res.body || '{}'); return b && b.ok === false && !b.locked && !/wait|too many/i.test(s(b.error)); } catch (e) { return false; } }
+  if (res.statusCode === 200 && LOGIN_ACTIONS.test(action)) { try { const b = JSON.parse(res.body || '{}'); return b && (b.ok === false || b.step === 'code' /* patch FIRSTCODE: a starting password that signs nobody in counts as a try */) && !b.locked && !/wait|too many/i.test(s(b.error)); } catch (e) { return false; } }
   return false;
 }
 

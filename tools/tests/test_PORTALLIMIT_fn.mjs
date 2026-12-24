@@ -2,7 +2,7 @@
 // at the same moment from 300 places get 5 looks in all (on the code before this patch all 300 were looked at). Made-up people, nothing leaves here.
 //   A job address + last 4 digits    B guessing first names (patch STARTLIMIT)    C guessing the 6-digit code / asking for codes    D honest customers: nothing changes
 //   E a password set, or a person put on the team, after a job-address sign-in → a notice in the CRM for the PM and the office
-import { say, ok, R, tick, T, MAIL, TEXT, kv, tk, world, PA, acc, view, pw, lastCode } from './portalsec_world.mjs';
+import { say, ok, R, tick, T, MAIL, TEXT, kv, tk, world, PA, acc, view, pw, lastCode, firstTime } from './portalsec_world.mjs';
 import path from 'path'; import { createRequire } from 'module'; const require = createRequire(import.meta.url), AD = require(path.resolve(process.argv[2] || '.') + '/netlify/functions/_lib/addrsign.js');
 let looked = 0; const p4 = AD.phoneByLast4; AD.phoneByLast4 = (...a) => { looked++; return p4(...a); };
 const ip = i => ({ ip: '198.51.' + (i >> 8) + '.' + (i & 255) }), many = (n, f) => Promise.all(Array.from({ length: n }, (_, i) => f(i)));
@@ -21,8 +21,8 @@ try {
     tick(31 * 60e3); ok('A6 …after half an hour the address works again', !!(await ad('10 Sample St', '0142', ip(303))).d.session); }
 
   say('B. guessing first names on a login with no password of its own');
-  world(); { const r = await many(300, i => pw('pat@example.com', 'name' + String.fromCharCode(97 + i % 26) + i, ip(i))); ok('B1 300 wrong names at once, then the right one: refused', !r.some(x => x.d.session) && !(await pw('pat@example.com', 'pat', ip(301))).d.session);
-    ok('B2 …the same words as any wrong password, never "locked"', new Set(r.map(x => x.st + x.d.error)).size === 1 && r[0].st === 401, r[0].d);
+  world(); { const r = await many(300, i => pw('pat@example.com', 'n' + String.fromCharCode(97 + i % 26) + i, ip(i))); ok('B1 300 wrong names at once, then the right one: no code goes out', !r.some(x => x.d.session) && !(await pw('pat@example.com', 'pat', ip(301))).d.session && MAIL.length === 0, MAIL.length);
+    ok('B2 …always the same answer, never "locked"', new Set(r.map(x => x.st + x.d.error)).size === 1, r[0].d);
     ok('B3 …the link and "Forgot password" work', (await view('P1', '', tk('L0'))).d.ok && await acc({ action: 'signin-start', who: 'pat@example.com' }).then(() => acc({ action: 'signin-verify', who: 'pat@example.com', code: lastCode('pat@example.com') })).then(x => !!x.d.session)); }
 
   say('C. the 6-digit code');
@@ -35,19 +35,19 @@ try {
   place(); { const l = []; for (let i = 0; i < 8; i++) l.push(!!(await ad('10 Sample St', '0142', ip(i))).d.session); ok('D1 the right address + digits, eight times in a row: always in', l.every(Boolean), l);
     await many(4, i => ad('10 Sample St', String(1000 + i), ip(20 + i))); ok('D2 four typing mistakes, then right: in', !!(await ad('10 Sample St', '0142', ip(30))).d.session);
     for (let i = 0; i < 4; i++) await pw('ap@harbor.example', 'wrong' + i, ip(70 + i));
-    const p = []; for (let i = 0; i < 8; i++) p.push(!!(await pw('ap@harbor.example', 'Harbor', ip(40 + i))).d.session); ok('D3 the starting password after four wrong ones, eight times in a row: always in', p.every(Boolean), p);
-    const a = await pw('901-555-0142', 'Pat', ip(50)); await acc({ action: 'c-password', password: 'Blue-house-77' }, { s: a.d.session }); const n = bells().length; await many(30, i => pw('pat@example.com', 'wrongone' + i, ip(60 + i)));
-    ok('D4 a login with its own password: as many wrong tries as they want, then right → in', !!(await pw('pat@example.com', 'Blue-house-77', ip(95))).d.session); ok('D5 a password picked the usual way makes no notice', n === 0, bells()); }
+await pw('ap@harbor.example', 'Harbor', ip(40)); ok('D3 the starting password after four wrong ones: the code goes out', MAIL.some(m => [].concat(m.to).includes('ap@harbor.example')));
+    await firstTime('901-555-0142', 'Pat', 'Blue-house-77', 'pat@example.com'); const n = bells().filter(b => /job address/.test(b.title)).length; await many(30, i => pw('pat@example.com', 'wrongone' + i, ip(60 + i)));
+    ok('D4 a login with its own password: as many wrong tries as they want, then right → in', !!(await pw('pat@example.com', 'Blue-house-77', ip(95))).d.session); ok('D5 a password picked the usual way makes no job-address notice', n === 0, bells()); }
 
   say('E. a password set after signing in with the job address');
-  place(); { const s1 = (await ad('10 Sample St', '0142')).d.session, own = (await pw('pat@example.com', 'pat')).d.session; await acc({ action: 'c-password', password: 'Blue-house-77' }, { s: own });
+  place(); { const own = await firstTime('pat@example.com', 'pat', 'Blue-house-77'), cl0 = own.c.d.ok, s1 = (await ad('10 Sample St', '0142')).d.session; T.gc_lead_inbox_kv = [];
     const st = await acc({ action: 'c-app' }, { s: s1 }), app = st.d.session || s1, cl = st.d.handoff ? (await acc({ action: 'app-claim', h: st.d.handoff })).d.session : app;
     const m0 = MAIL.length, c = await acc({ action: 'c-password', password: 'Other-house-88' }, { s: cl }), b = bells();
-    ok('E1 a notice in the CRM for the job\'s PM and the office, also when it was done from the installed app; no e-mail, no text', c.d.ok && cl !== s1 && b.map(x => x.to).sort().join() === 'olive@grayco-cs.com,pam@grayco-cs.com' && /job address/.test(b[0].title) && /Pat Sample/.test(b[0].title) && /#job=P1$/.test(b[0].link) && MAIL.length === m0 && !TEXT.length, [st.d, c.d, b]);
+    ok('E1 a notice in the CRM for the job\'s PM and the office, also when it was done from the installed app; no e-mail, no text', cl0 && c.d.ok && cl !== s1 && b.map(x => x.to).sort().join() === 'olive@grayco-cs.com,pam@grayco-cs.com' && /job address/.test(b[0].title) && /Pat Sample/.test(b[0].title) && /#job=P1$/.test(b[0].link) && MAIL.length === m0 && !TEXT.length, [st.d, c.d, b]);
     ok('E2 …it says how they got in, and never shows the password', /last 4 digits/.test(b[0] && b[0].body) && !JSON.stringify(b).includes('Other-house'), b[0]); }
   place(); { const s1 = (await ad('10 Sample St', '0142')).d.session, m0 = MAIL.length, r = await acc({ action: 'c-team-add', name: 'New Person', email: 'new@example.com' }, { s: s1 }), b = bells();
     ok('E3 no password, but a person added to the customer\'s team instead: the same notice, with who', r.d.ok && b.map(x => x.to).sort().join() === 'olive@grayco-cs.com,pam@grayco-cs.com' && /team changed/.test(b[0].title) && /new@example\.com/.test(b[0].body), [r.st, r.d, b]);
     await acc({ action: 'c-team' }, { s: s1 }); ok('E4 …looking at the team rings nothing', bells().length === 2);
-    const own = (await pw('ap@harbor.example', 'Harbor')).d.session; await acc({ action: 'c-password', password: 'Blue-house-77' }, { s: own }); await acc({ action: 'c-team-add', name: 'Second', email: 'second@harbor.example' }, { s: own }); ok('E5 a customer who signed in the usual way: no notice', bells().length === 2, bells()); }
+    const own = await firstTime('ap@harbor.example', 'Harbor', 'Blue-house-77'); await acc({ action: 'c-team-add', name: 'Second', email: 'second@harbor.example' }, { s: own.s }); ok('E5 a customer who signed in the usual way: no job-address notice', bells().filter(b => /job address/.test(b.title)).length === 2, bells()); }
 } catch (e) { ok('threw ' + (e && e.stack || e), false); }
 const f = R.filter(x => !x).length; say('PORTALLIMIT ' + (R.length - f) + '/' + R.length); process.exit(f ? 1 : 0);

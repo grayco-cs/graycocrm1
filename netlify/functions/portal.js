@@ -3890,7 +3890,7 @@ function starterFirst(data, p){
   return st.word ? { word: st.word, co: st.co, toString: function(){ return st.word; } } : '';
 }
 const PW_SAID = /Your password is (your first name|the first word of your company name)/;
-function pwSentence(first){ return first ? (first.co ? 'Your password is the first word of your company name: ' : 'Your password is your first name: ') + s(first) + ' (you will pick your own password the first time you sign in).' : ''; }
+function pwSentence(first){ return first ? (first.co ? 'Your password is the first word of your company name: ' : 'Your password is your first name: ') + s(first) + ' (the first time, we send you a 6-digit code and you pick your own password).' : ''; }
 function withPwLine(html, first){
   html = s(html);
   if (!first || PW_SAID.test(html)) return html;
@@ -3911,7 +3911,7 @@ function linkMailHtml(v, link, first){
     '<p style="font-size:15px;line-height:1.5">Thank you for choosing GrayCo! This is your <b>GrayCo Portal</b>, your own private project page. See your project\u2019s progress and updates from ' + esc(v.pm.name || 'your Project Manager') + ', job photos, every document (proposal, contract, change orders, invoices, warranty) and your payments, all in one place, on your phone or computer. Nothing to download: the button opens it, and your phone remembers you after that (you can also add it to your home screen like an app).</p>'   /* patch CUSTPORTAL: it said "No app or password needed" next to the password line below */ +
     '<p style="text-align:center;margin:22px 0"><a href="' + esc(link) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Open my GrayCo Portal</a></p>' +
     /* 33.151: the login too (owner rule): user name = this e-mail, starter password = the first name */
-    '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Or sign in at <b>' + esc(PORTAL_HOST) + '</b> · E-mail: <b>' + esc(v.customer.email) + '</b> · ' + (first ? (first.co ? 'Your password is the first word of your company name: <b>' : 'Your password is your first name: <b>') + esc(first) + '</b> (you will pick your own password the first time you sign in).' : 'Password: <b>your first name</b> (you will pick your own password the first time you sign in).') + '</p>' +   /* patch CUSTPORTAL */
+    '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Or sign in at <b>' + esc(PORTAL_HOST) + '</b> · E-mail: <b>' + esc(v.customer.email) + '</b> · ' + (first ? (first.co ? 'Your password is the first word of your company name: <b>' : 'Your password is your first name: <b>') + esc(first) + '</b> (the first time, we send you a 6-digit code and you pick your own password).' : 'Password: <b>your first name</b> (the first time, we send you a 6-digit code and you pick your own password).') + '</p>' +   /* patch CUSTPORTAL */
     '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">📲 Tip: add it to your phone\'s home screen and it works like an app — iPhone: Share → Add to Home Screen; Android: ⋮ → Install app.</p>' +   /* patch A2HS: the home-screen tip */
     '<p style="font-size:13px;color:#55626F">Keep this e-mail — the button is your personal link and always opens your portal (' + PORTAL_HOST + '). Questions? Call us at ' + OFFICE_PHONE + '.</p></div></div>';
 }
@@ -4426,7 +4426,7 @@ async function signOutDevices(pid){
   const toks = (await r.json()).map(function(x){ return s(x.token); }).filter(function(x){ return TOKEN_RE.test(x); });
   let n = 0;
   for (const tk of toks) {
-    const w = await fetch(sbUrl() + '/rest/v1/gc_portal_session?revoked=eq.false&kind=in.(customer,handoff,pwchange)&links=cs.' + encodeURIComponent(JSON.stringify([tk])), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ revoked: true }) });
+    const w = await fetch(sbUrl() + '/rest/v1/gc_portal_session?revoked=eq.false&kind=in.(customer,handoff,pwfirst,pwchange)&links=cs.' + encodeURIComponent(JSON.stringify([tk])), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ revoked: true }) });
     if (!w.ok) throw new Error('gc_portal_session write ' + w.status);
     try { n += (await w.json()).length || 0; } catch (e) {}
   }
