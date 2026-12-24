@@ -491,7 +491,7 @@ function invFinal(r){ return r.isFinal === true || r.final === true || /^final/i
    step marked draft is never shown. */
 function portalSteps(p, sched){
   const pl = p && p.schedPlan; if (!pl || !Array.isArray(pl.steps)) return [];
-  const t = new Date().toISOString().slice(0, 10);
+  const t = require('./_lib/memday.js').day();
   let live = null;
   if (Array.isArray(sched)) { live = {}; SCHEDVIS.visible(sched).forEach(function(r){ if (r && s(r.pid || r.projectId) === s(p.id) && s(r.tplTask) && r.customerVisible !== false) live[s(r.tplTask)] = 1; }); }
   const l = pl.steps.filter(function(x){ return x && x.portal === true && s(x.name) && x.draft !== true && (!live || live[s(x.id)]); }).slice(0, 40).map(function(x){ const e = ymd(x.end) || ymd(x.date); return { name: clip(x.name, 90), date: ymd(x.date), end: ymd(x.end), done: !!x.done || (!!e && e < t) }; });
@@ -538,13 +538,13 @@ function rowShown(r, p){
    progress), "Tentative" only on a Relaxed job, one "Estimated completion" past the window; the job's name is taken off a row's title */
 function custTimeline(p, sched, users, today){
   const all = custStepsAll(p, sched, users, true), Y = SYN();
-  return Y.custWindow(all, today || new Date().toISOString().slice(0, 10), { relaxed: Y.modeOf(p) === 'relaxed' });
+  return Y.custWindow(all, today || require('./_lib/memday.js').day(), { relaxed: Y.modeOf(p) === 'relaxed' });
 }
 function custSteps(p, sched, users){ return custTimeline(p, sched, users).steps; }
 function custStepsAll(p, sched, users, rich){
   const plan = portalSteps(p, sched).map(function(x){ return { name: x.name, date: x.date, end: x.end, done: x.done }; });
   if (!Array.isArray(sched) || !p) { const k0 = plan.findIndex(function(x){ return !x.done; }); if (k0 >= 0) plan[k0].now = true; return plan; }
-  const t = new Date().toISOString().slice(0, 10), planIds = {}, planDays = {}, seen = {};
+  const t = require('./_lib/memday.js').day(), planIds = {}, planDays = {}, seen = {};
   const pl = p.schedPlan && Array.isArray(p.schedPlan.steps) ? p.schedPlan.steps : [];
   pl.forEach(function(x){ if (x && x.id) planIds[s(x.id)] = 1; });
   plan.forEach(function(x){ if (x.date) planDays[x.date] = 1; seen[low(x.name) + '|' + x.date] = 1; });
@@ -1665,7 +1665,7 @@ function claimTotals(c){
 }
 function claimRecDep(c){ return claimTotals(c).recDep; }
 function insMoney(p, c, ctx){
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day();
   const deductible = money(num(c.deductible) || num(p.deductible));   /* patch BB2: the claim first */
   /* what the customer pays on top of the deductible: upgrades / items the insurance does not cover.
      An approved change order counts unless it is a supplement (the insurance pays those). */
@@ -1734,7 +1734,7 @@ function insMoney(p, c, ctx){
 }
 function insTimeline(p, c, stage, f, m, groups, cos, invoices){
   /* the step the claim is IN = the furthest step reached; everything before it is done */
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day();
   const st = low(p.status);
   const complete = stage >= 7 || !!ymd(p.completionDate || p.completedAt);
   const supps = arr(p.supplements).concat(arr(c.supplements)).filter(function(x){ return x.deleted !== true; });

@@ -1598,7 +1598,7 @@ async function pHome(ctx){
   const pmGate = await subPmGate();   /* patch SUBPLANS */
   const events = await dbGet('gc_sub_event', 'select=id,kind,project_id,data,applied_at,created_at&sub_id=' + eq(sub.id) + '&kind=in.(paper,punch)&order=created_at.desc&limit=200');
   const unread = await unreadFor(pids, 's:' + sub.id);
-  const today = new Date().toISOString().slice(0, 10), week = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day(), week = require('./_lib/memday.js').day(7);
   const punchDone = new Set(events.filter(function(e){ return e.kind === 'punch'; }).map(function(e){ return s((e.data || {}).punchId); }));
   const punch = arr(data.punch).filter(function(x){ return pids.indexOf(s(x.pid)) > -1 && punchIsSub(x, sub) && !/complete|done|closed/.test(low(x.status)) && !punchDone.has(s(x.id)); });
   const sched = schedFor(data, ctx.jobs, sub).filter(function(x){ return x.date >= today && x.date <= week; });
@@ -1660,7 +1660,7 @@ async function pAvail(ctx, body, action){
       Object.keys(r.days).forEach(function(d){ if (d < today) delete r.days[d]; }); r.name = s(ctx.sub.company || ctx.sub.name); r.updatedAt = new Date().toISOString(); return v; });
   }
   const all = (await L.kvGet(K)) || {}, mine = (all[id] && all[id].days) || {};
-  const end = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
+  const end = require('./_lib/memday.js').day(60);
   const sched = schedFor(ctx.data, ctx.jobs, ctx.sub).filter(function(x){ return x.date >= today && x.date <= end; });
   return { ok: true, today: today, busy: Object.keys(mine).filter(function(d){ return d >= today; }).sort().map(function(d){ return { date: d, note: s(mine[d].note) }; }), sched: sched };
 }
