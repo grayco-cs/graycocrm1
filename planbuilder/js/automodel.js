@@ -54,6 +54,7 @@ export function projectFromSet(set, record, meta = {}) {
     PL.levelMap[Ls.n] = L.id;
     if (Ls.doubtful && Ls.doubtful.length) L.doubtfulWalls = Ls.doubtful.slice(0, 3000).map(w => ({ a: { x: +w.a.x.toFixed(2), y: +w.a.y.toFixed(2) }, b: { x: +w.b.x.toFixed(2), y: +w.b.y.toFixed(2) } }));   /* + AUTOTAKEOFF: drawn faint, never counted */
     if (Ls.wallCheck) L.wallCheck = Ls.wallCheck;
+    if (Ls.wallsRead) L.wallsRead = { sure: Ls.wallsRead.sure, sheet: Ls.sheet, why: Ls.wallsRead.why };   /* patch WALLSTOP: takeoff.js gives no wall amount from a floor that is not sure */
     return { L, Ls };
   });
   restack(P);

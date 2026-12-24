@@ -188,15 +188,47 @@ function nextQueued(list, now, staleMs, from){
     .sort(function(a, b){ return (b.first - a.first) || (a.rank - b.rank) || s(a.at).localeCompare(s(b.at)); })[0] || null;
 }
 
+/* patch WALLSTOP (12/24: on a real plan set grid dots, tags and dimension lines were read as walls: 2.7 times too much drywall).
+   Every amount that comes from the walls of a floor plan is known here, in one place. A takeoff whose walls were not read for sure
+   (record.wallsRead.sure === false, planbuilder/js/wallsure.js) has no such amounts. One made before the check (no wallsRead) keeps
+   what it says, marked, and those amounts never go on: not into an estimate, a bid scope, a purchase order or a supplier's list.
+   An amount a person typed is theirs and always stays. */
+var WALLS_MEASURE = 'Needs measuring: the walls on this sheet could not be read for sure', WALLS_OLD = 'Made before December 24. Measure the walls before you use this.';
+var WALL_RX = { framing: /^(exterior|interior) wall\b/i, drywall: /^wall board/i, insulation: /^exterior wall insulation/i, paint: /\bwalls?\b|wallcovering|veneer|panel/i, trim: /^base\b/i, flooring: /^wall\b/i,
+  siding: /^(?!stone)/i, metal: /^exterior wall length/i, masonry: /^exterior wall length/i, concrete: /^perimeter footing/i };
+function wallLine(trade, item){ var r = WALL_RX[s(trade)]; return !!r && r.test(s(item)); }
+function wallsState(rec){
+  var w = rec && rec.wallsRead; if (w && typeof w === 'object') return w.sure === false ? 'unsure' : 'ok';
+  var T = (rec && rec.trades) || {};
+  return Object.keys(T).some(function(k){ return hasWall(k, T[k]); }) ? 'old' : '';
+}
+function hasWall(k, tr){ return arr(tr && tr.items).some(function(i){ return i && i.qty != null && i.qty !== '' && wallLine(k, i.item); }); }   /* typed or not: the material list was made from the old walls until the next run */
+function oldWall(k, i){ return !!i && i.qty != null && i.qty !== '' && i.method !== 'manual' && wallLine(k, i.item); }
+/* the words for one line ('' = nothing to say) */
+function wallNote(rec, trade, i){ var st = wallsState(rec); return st === 'old' && oldWall(trade, i) ? WALLS_OLD : i && i.measure && (i.qty == null || i.qty === '') ? WALLS_MEASURE : ''; }
+/* the record with the wall amounts of an unchecked takeoff taken out (the lines stay, without an amount) */
+function wallsSafe(rec){
+  if (wallsState(rec) !== 'old') return rec;
+  var out = Object.assign({}, rec, { trades: {} });
+  Object.keys(rec.trades).forEach(function(k){
+    var tr = rec.trades[k] || {}, hit = hasWall(k, tr);
+    out.trades[k] = !hit ? tr : Object.assign({}, tr, { measure: true, total: null, items: arr(tr.items).map(function(i){ return oldWall(k, i) ? Object.assign({}, i, { qty: null, confidence: null, measure: true }) : i; }),
+      materials: arr(tr.materials).map(function(m){ return k === 'flooring' ? m : Object.assign({}, m, { qty: null, measure: true }); }) });
+  });
+  if (Array.isArray(rec.needsPricing)) out.needsPricing = rec.needsPricing.map(function(n){ return n && n.qty != null && wallLine(n.trade, n.item) ? Object.assign({}, n, { qty: null }) : n; });
+  return out;
+}
+
 /* ── 🧊 3D estimate → the job's TENTATIVE ESTIMATE TARGET. Prices only from the takeoff's material lines (the pricing.js order:
    typed → Rate Book → Products → catalog → price list); a line with no price stays "price needed" and is NOT in the total. ── */
 function estimate3d(record){
+  record = wallsSafe(record);   /* patch WALLSTOP */
   var lines = [], total = 0, priced = 0, needed = 0;
   Object.keys((record && record.trades) || {}).forEach(function(t){
     arr(record.trades[t].materials).forEach(function(m){
-      var up = m.unitPrice == null || m.unitPrice === '' || !isFinite(+m.unitPrice) ? null : +m.unitPrice, q = +m.qty;
+      var up = m.unitPrice == null || m.unitPrice === '' || !isFinite(+m.unitPrice) ? null : +m.unitPrice, q = m.qty == null || m.qty === '' ? NaN : +m.qty;
       var amt = up == null || !isFinite(q) ? null : Math.round(up * q * 100) / 100;
-      lines.push({ trade: t, item: s(m.item), qty: m.qty, unit: s(m.unit), unitPrice: up, priceSource: up == null ? null : s(m.priceSource), amount: amt, need: amt == null ? 'price needed' : '' });
+      lines.push({ trade: t, item: s(m.item), qty: m.qty, unit: s(m.unit), unitPrice: up, priceSource: up == null ? null : s(m.priceSource), amount: amt, need: m.measure ? 'needs measuring' : amt == null ? 'price needed' : '' });
       if (amt == null) needed++; else { priced++; total += amt; }
     });
   });
@@ -206,6 +238,7 @@ function estimate3d(record){
    price: the approved / typed one, else the Rate Book / Products match (its source and date stay with it), else "price needed" — never
    invented. Labor is always "Sub needed". A draft to look at, not a number anyone uses until it is approved. */
 function prelimEstimate(record){
+  record = wallsSafe(record);   /* patch WALLSTOP */
   var out = { trades: [], total: 0, priced: 0, priceNeeded: 0 }, T = (record && record.trades) || {};
   Object.keys(T).forEach(function(k){
     var tr = { k: k, name: TRADE_NAME[k] || k.charAt(0).toUpperCase() + k.slice(1), lines: [], total: 0, need: 0, labor: 'Sub needed' };
@@ -215,7 +248,7 @@ function prelimEstimate(record){
       if (up == null && sg) up = +sg.unitPrice;
       var q = m.qty == null || m.qty === '' || !isFinite(+m.qty) ? null : +m.qty, a = up == null || q == null ? null : Math.round(up * q * 100) / 100;
       if (a == null) { tr.need++; out.priceNeeded++; } else { tr.total += a; out.priced++; }
-      tr.lines.push({ item: s(m.item), qty: q, unit: s(m.unit), unitPrice: up, amount: a, from: from });
+      tr.lines.push(Object.assign({ item: s(m.item), qty: q, unit: s(m.unit), unitPrice: up, amount: a, from: from }, m.measure ? { measure: true } : {}));
     });
     tr.total = Math.round(tr.total * 100) / 100; out.total += tr.total;
     if (tr.lines.length || arr(T[k].items).some(function(i){ return i && !i.info; })) out.trades.push(tr);
@@ -231,6 +264,7 @@ var SUPPLIER_NOTICE = 'For reference only — please do your own takeoff from th
 var SUPPLIER_ACK = "I'll verify with my own takeoff";
 function num(v){ return v == null || v === '' || !isFinite(+v) ? null : +v; }
 function supplierView(record, share){
+  record = wallsSafe(record);   /* patch WALLSTOP: an amount from unchecked walls never leaves the office */
   var out = { notice: SUPPLIER_NOTICE, ack: SUPPLIER_ACK, ackRequired: true, trades: [] };
   var sh = (share && share.trades) || {};
   Object.keys((record && record.trades) || {}).forEach(function(t){
@@ -238,7 +272,7 @@ function supplierView(record, share){
     if (!x || x.revoked || !tr || !tr.approved || !s(tr.approved.by)) return;
     out.trades.push({ trade: t, name: TRADE_NAME[t] || t,
       items: arr(tr.items).filter(function(i){ return num(i.qty) != null; }).map(function(i){ return { item: s(i.item).slice(0, 160), qty: num(i.qty), unit: s(i.unit).slice(0, 12), ref: s(i.ref).slice(0, 80) }; }),
-      materials: arr(tr.materials).map(function(m){ return { item: s(m.item).slice(0, 160), qty: num(m.qty), unit: s(m.unit).slice(0, 12) }; }),
+      materials: arr(tr.materials).filter(function(m){ return !m.measure; }).map(function(m){ return { item: s(m.item).slice(0, 160), qty: num(m.qty), unit: s(m.unit).slice(0, 12) }; }),
       /* 🔎 the items that need a price, for a supplier to quote: what it is + brand / model AS THE PLANS STATE THEM — never a price */
       needsPricing: arr(record.needsPricing).filter(function(n){ return n && n.trade === t && n.status !== 'priced'; }).slice(0, 200).map(function(n){ return { item: s(n.item).slice(0, 160), brand: s(n.brand).slice(0, 120), model: s(n.model).slice(0, 160), description: s(n.description).slice(0, 200), qty: num(n.qty), unit: s(n.unit).slice(0, 12), refs: s(n.refs).slice(0, 120) }; }) });
   });
@@ -369,6 +403,7 @@ function finishPricing(marks){
 /* patch AUTOP8: the written scope of a takeoff — what the plans call for, trade by trade, with the quantities that were read (a blank stays
    "needs info") and what is still to be confirmed. Never a price, never labor. → { trades: [{ k, name, lines: [{ desc, qty, unit, ref }] }], ask, text } */
 function scopeOf(r){
+  r = wallsSafe(r);   /* patch WALLSTOP */
   var T = (r && r.trades) || {}, out = { trades: [], ask: [], text: '' };
   Object.keys(T).forEach(function(k){
     var seen = {}, L = [];
@@ -377,19 +412,19 @@ function scopeOf(r){
       var ex = ['size', 'finishLabel', 'finish', 'brand', 'note'].map(function(f){ return s(i[f]); }).filter(function(v, x, a){ return v && a.indexOf(v) === x && low(s(i.item)).indexOf(low(v)) < 0; });
       var d = s(i.item) + (ex.length ? ' (' + ex.join(', ') + ')' : ''), q = i.qty == null || i.qty === '' ? null : +i.qty, id = low(d + '|' + s(i.unit));
       if (seen[id]) { if (q != null && seen[id].qty != null) seen[id].qty = r1(seen[id].qty + q); else if (q == null) seen[id].qty = null; if (s(i.ref) && seen[id].ref.indexOf(s(i.ref)) < 0) seen[id].ref += (seen[id].ref ? ', ' : '') + s(i.ref); return; }
-      seen[id] = { desc: noPriceText(d), qty: q, unit: s(i.unit), ref: s(i.ref) }; L.push(seen[id]);
+      seen[id] = { desc: noPriceText(d), qty: q, unit: s(i.unit), ref: s(i.ref) }; if (i.measure && q == null) seen[id].measure = true; L.push(seen[id]);
     });
     if (L.length) out.trades.push({ k: k, name: TRADE_NAME[k] || k.charAt(0).toUpperCase() + k.slice(1), lines: L });
   });
   var asked = {}; arr(r && r.questions).forEach(function(q){ var x = noPriceText(s(q && q.text)); if (x && !asked[low(x)]) { asked[low(x)] = 1; out.ask.push(x + (s(q.sheet) ? ' (' + s(q.sheet) + ')' : '')); } });
-  out.text = out.trades.map(function(t){ return t.name.toUpperCase() + '\n' + t.lines.map(function(l){ return '• ' + l.desc + ' — ' + (l.qty == null ? 'quantity: needs info' : l.qty.toLocaleString('en-US') + (l.unit ? ' ' + l.unit : '')) + (l.ref ? ' [' + l.ref + ']' : ''); }).join('\n'); }).join('\n\n')
+  out.text = out.trades.map(function(t){ return t.name.toUpperCase() + '\n' + t.lines.map(function(l){ return '• ' + l.desc + ' — ' + (l.qty == null ? l.measure ? 'quantity: needs measuring (the walls are not sure)' : 'quantity: needs info' : l.qty.toLocaleString('en-US') + (l.unit ? ' ' + l.unit : '')) + (l.ref ? ' [' + l.ref + ']' : ''); }).join('\n'); }).join('\n\n')
     + (out.ask.length ? '\n\nTO CONFIRM\n' + out.ask.map(function(x){ return '• ' + x; }).join('\n') : '');
   return out;
 }
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { WALLS_MEASURE: WALLS_MEASURE, WALLS_OLD: WALLS_OLD, wallLine: wallLine, wallsState: wallsState, wallNote: wallNote, wallsSafe: wallsSafe, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, scopeOf: scopeOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   serverMay: serverMay, pageMay: pageMay, prelimEstimate: prelimEstimate, estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,

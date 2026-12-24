@@ -9,7 +9,7 @@ import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
 import { normCode, parseEstimateText } from './pricebook.js';
 import { DEFAULT_CATALOG, CATEGORIES, UNITS, KINDS, findProduct, categoryName, CSV_COLUMNS, toCSV, catalogFromCSV, EXTERIOR_CATS, OUTDOOR_CATS } from './catalog.js';
-import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders } from './takeoff.js';
+import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD } from './takeoff.js';
 import { isPlaceholder } from './crm.js';
 import { priceBookFromCSV } from './pricebook.js';
 import * as store from './store.js';
@@ -965,6 +965,12 @@ const app = {
       h('div', {}, h('b', {}, fmtFtIn(sm.extWallLF)), h('span', {}, 'Outside walls')),
       h('div', {}, h('b', {}, String(sm.openings)), h('span', {}, 'Doors & windows')),
       h('div', {}, h('b', {}, money0(t.totals.grand)), h('span', {}, 'Total'))));
+    // patch WALLSTOP: a floor whose walls were not read for sure (no wall amounts), or one read before that check
+    const okWalls = (L, why) => { L.wallsRead = Object.assign({ sheet: L.planSrc && L.planSrc.sheet || '', why: [] }, L.wallsRead, { ok: { at: new Date().toISOString(), by: this.who ? this.who() : '' } }); if (L.wallsRead.sure == null) L.wallsRead.sure = true; this.commit(why); };
+    (t.wallsNotSure || []).forEach(x => { const L = P.levels.find(l => l.id === x.id); wrap.append(h('div', { class: 'warn', 'data-walls': 'notsure' }, h('b', {}, `⚠ Needs measuring: the walls on ${x.sheet || x.name} could not be read for sure.`), ` No amount that comes from walls is given for ${x.name}: drywall, paint, base, framing, insulation, siding.`,
+      x.why.length ? h('ul', {}, ...x.why.map(w => h('li', {}, w))) : null, h('button', { class: 'btn small', onclick: () => okWalls(L, 'Walls checked by hand') }, '✓ I fixed and measured the walls'))); });
+    if ((t.wallsUnchecked || []).length) wrap.append(h('div', { class: 'warn', 'data-walls': 'old' }, h('b', {}, '⚠ ' + WALLS_OLD), ` The walls came from ${[...new Set(t.wallsUnchecked.map(x => x.sheet || x.name))].join(', ')}, read by the old reader. `,
+      h('button', { class: 'btn small', onclick: () => t.wallsUnchecked.forEach(x => okWalls(P.levels.find(l => l.id === x.id), 'Walls checked by hand')) }, '✓ I measured the walls')));
     t.warnings.filter(w => !/^⚑/.test(w)).forEach(w => wrap.append(h('div', { class: 'warn' }, '⚠ ' + w)));
     if ((t.needsPrice || []).length) wrap.append(h('div', { class: 'warn needs-price' }, h('b', {}, `⚑ Labor price needed: ${t.needsPrice.length} item${t.needsPrice.length > 1 ? 's' : ''}`), ' — no labor (or price) entered yet, so they count $0 here. Enter them in 📦 Catalog.',
       h('ul', {}, ...t.needsPrice.map(n => h('li', {}, n.name, n.fromPlans ? h('span', { class: 'src-tag plan' }, 'from plans') : null, ` (${[n.price ? 'price' : '', n.labor ? 'labor' : ''].filter(Boolean).join(' + ')} needed)`))),
@@ -976,7 +982,7 @@ const app = {
       tb.append(h('tr', { class: 'grp' }, h('td', { colspan: 6 }, g.name), h('td', { class: 'n' }, money(g.total)), h('td')));
       g.lines.forEach(l => {
         const x = l.extraId ? P.extraLines.find(e => e.id === l.extraId) : null;
-        const qtyCell = x ? h('input', { type: 'number', step: '0.01', value: x.qty, onchange: e => { x.qty = num(e.target.value); this.commit('Quantity'); } }) : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 });
+        const qtyCell = x ? h('input', { type: 'number', step: '0.01', value: x.qty, onchange: e => { x.qty = num(e.target.value); this.commit('Quantity'); } }) : l.measure ? h('b', { style: 'color:#a3269a' }, 'Needs measuring') : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 });
         tb.append(h('tr', {},
           h('td', { class: 'code' }, l.code || '', l.priced === 'own' ? h('div', { class: 'src', title: 'Priced from your catalog: no code, or the code is not in the price list' }, '⚑ own price') : null),
           h('td', {}, l.name, h('div', { class: 'src' }, (t.byRoom ? '' : l.source) + (l.waste ? `${t.byRoom ? '' : ' · '}+${l.waste}% waste` : '')), this.lineTags ? this.lineTags(l) : null),
@@ -1017,7 +1023,7 @@ const app = {
     if (damaged.length) { wrap.append(h('h3', { class: 'scope-room' }, 'Damage found')); damaged.forEach(([l, r]) => wrap.append(h('div', { class: 'warn' }, h('b', {}, `${l.name}: ${r.name}. `), r.damage || 'Marked damaged.'))); }
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Quantity'), h('th', {}, 'Unit'))));
     const tb = h('tbody');
-    t.groups.forEach(g => { tb.append(h('tr', { class: 'grp' }, h('td', { colspan: 3 }, g.name))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))); });
+    t.groups.forEach(g => { tb.append(h('tr', { class: 'grp' }, h('td', { colspan: 3 }, g.name))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))); });
     tbl.append(tb); wrap.append(tbl);
     pane.innerHTML = ''; pane.append(wrap);
   },
@@ -1313,14 +1319,14 @@ const app = {
         h('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px' }, ...(r.photos || []).map(src => h('img', { src, style: 'aspect-ratio:4/3;object-fit:cover' }))))), pfoot()));
     if (this.customer) {   // customer copy: scope of work, no prices
       const keep = s.estimateLayout; s.estimateLayout = 'room'; const sc = this.takeoffNow(); s.estimateLayout = keep;
-      const st = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'))), h('tbody', {}, ...sc.groups.flatMap(g => [h('tr', {}, h('td', { colspan: 3 }, h('b', {}, g.name))), ...g.lines.map(l => h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))])));
+      const st = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'What we will do'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'))), h('tbody', {}, ...sc.groups.flatMap(g => [h('tr', {}, h('td', { colspan: 3 }, h('b', {}, g.name))), ...g.lines.map(l => h('tr', {}, h('td', {}, l.name), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit)))])));
       out.append(h('div', {}, phead(), h('h2', {}, 'Scope of work'), st, pfoot()));
       return;
     }
     // estimate
     const tbl = h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Code'), h('th', {}, 'Item'), h('th', { class: 'n' }, 'Qty'), h('th', {}, 'Unit'), h('th', { class: 'n' }, 'Unit price'), h('th', { class: 'n' }, 'Total'))));
     const tb = h('tbody');
-    t.groups.forEach(g => { tb.append(h('tr', {}, h('td', { colspan: 5 }, h('b', {}, g.name)), h('td', { class: 'n' }, h('b', {}, money(g.total))))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.code || ''), h('td', {}, l.name), h('td', { class: 'n' }, l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit), h('td', { class: 'n' }, money(l.price + l.labor)), h('td', { class: 'n' }, money(l.total))))); });
+    t.groups.forEach(g => { tb.append(h('tr', {}, h('td', { colspan: 5 }, h('b', {}, g.name)), h('td', { class: 'n' }, h('b', {}, money(g.total))))); g.lines.forEach(l => tb.append(h('tr', {}, h('td', {}, l.code || ''), h('td', {}, l.name), h('td', { class: 'n' }, l.measure ? '—' : l.qty.toLocaleString('en-US', { maximumFractionDigits: 2 })), h('td', {}, l.unit), h('td', { class: 'n' }, money(l.price + l.labor)), h('td', { class: 'n' }, money(l.total))))); });
     tbl.append(tb);
     const T = t.totals;
     const tot = h('table', { style: 'width:50%;margin:10px 0 0 auto' }, h('tbody', {}, ...[...(t.book ? [['Line items', T.material + T.labor]] : [['Material', T.material], ['Labor', T.labor]]), [`Tax ${s.taxRate}%`, T.tax], ['Subtotal', T.subtotal], [`Overhead ${s.overheadPct}%`, T.overhead], [`Profit ${s.profitPct}%`, T.profit], ['Total', T.grand]].map(([k, v]) => h('tr', {}, h('td', {}, k === 'Total' ? h('b', {}, k) : k), h('td', { class: 'n' }, k === 'Total' ? h('b', {}, money(v)) : money(v))))));

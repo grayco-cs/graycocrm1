@@ -22,6 +22,8 @@ import { placeTagged, applyCommercial, finishResolver, needsPricing, finishLegen
 import * as EFNS from '../../estfix-core.js';
 const EF = (typeof self !== 'undefined' && self.GCEstFix) || (EFNS && EFNS.default) || EFNS;
 /* + ESTFIX6: the owner's pricing + accuracy rules (/estfix6-core.js): labor → 🔎 Sub needed, GC block only when prime, cited scope lines */
+import * as ACNS from '../../autotakeoff-core.js';   /* patch WALLSTOP: which lines come from the walls (the CRM page and the server use the same list) */
+const AC = (typeof self !== 'undefined' && self.GCAutoTakeoffCore) || (ACNS && ACNS.default) || ACNS;
 import * as E6NS from '../../estfix6-core.js';
 const E6 = (typeof self !== 'undefined' && self.GCEstFix6) || (E6NS && E6NS.default) || E6NS;
 
@@ -793,6 +795,15 @@ export function tradesFromSet(set, opts = {}) {
     if (FX.templates.length > 1) fl(null, flag('templates', `Scope templates added from what the plans show: ${FX.templates.map(k => EF.TEMPLATE_NAME[k]).join(', ')} — blank lines need a value; material lines are priced from your books, labor lines need a sub quote (🔎 Sub needed).`));
   } catch (e) { top.push(flag('templates', 'The scope templates could not be added: ' + s(e && e.message))); }
   try { applyCommercial(T, set, xt); if (set.layers) placeTagged(set, T); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
+  /* patch WALLSTOP: a floor whose walls were not read for sure gives no wall amount — drywall, primer, paint, framing, insulation, siding,
+     house wrap, sheathing, base, footing. The line stays: "Needs measuring". Floor area, doors, windows and roof keep their own mark. */
+  const notSure = levels.filter(L => L.wallsRead && L.wallsRead.sure === false);
+  if (notSure.length) {
+    const where = [...new Set(notSure.map(L => L.sheet))].join(', '); let n = 0;
+    TRADES.forEach(([k]) => { let hit = 0; T[k].items.forEach(it => { if (it.stated || !AC.wallLine(k, it.item)) return; hit++; Object.assign(it, { qty: null, confidence: null, measure: true, method: AC.WALLS_MEASURE + ` (${where})` }); delete it.alt; delete it.perRoom; });
+      if (hit) { n += hit; fl(k, flag('wallsNotSure', `${AC.WALLS_MEASURE} (${where}). Measure them, then type the amounts here.`, { sheet: where })); } });
+    notSure.forEach(L => top.unshift(flag('wallsNotSure', `Walls not sure on ${L.sheet} (${L.name}): ${L.wallsRead.why.join('; ')}. ${n ? 'No wall amounts are given. ' : ''}Check the floor area on this sheet too.`, { sheet: L.sheet })));
+  }
   // question ids for blank items (PlanBuilder shows them under ❓ Questions)
   TRADES.forEach(([k]) => T[k].items.forEach((it, i) => { it.id = k + ':' + i + ':' + low(it.item).replace(/[^a-z0-9]+/g, '-').slice(0, 40); if (it.qty == null) it.question = true; }));
   return { trades: T, flags: top, questions: (set.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, kind: q.kind, sheet: q.sheet, text: q.text })), rooms: allRooms.length, levels: levels.length,
@@ -949,9 +960,10 @@ export function buildRecord(set, meta = {}, rules = DEFAULT_RULES, prices = {}) 
   const trades = {};
   TRADES.forEach(([k]) => { const p = T.trades[k]; if (p.items.length || p.flags.length) trades[k] = tradeRecord(k, p, rules, prices); });
   const xt = meta.types || [];
+  const wr = (set.levels || []).map(L => L.wallsRead).filter(Boolean);   /* patch WALLSTOP */
   const rec = { v: VERSION, at: meta.at || new Date().toISOString(), jobId: s(meta.jobId), planFiles: (meta.planFiles || []).map(String), by: s(meta.by), trades, flags: T.flags, questions: T.questions,
     source: { sheets: (set.sheets || []).length, levels: T.levels, rooms: T.rooms, ms: meta.ms || null, scale: (set.levels || []).map(L => ({ sheet: L.sheet, label: L.scale && L.scale.label, source: L.scale && L.scale.source })) },
-    rulesUsed: mergeRules(rules) };
+    rulesUsed: mergeRules(rules), wallsRead: { v: 1, sure: !wr.some(w => w.sure === false), levels: wr.map(w => ({ level: s(w.level), sheet: s(w.sheet), sure: w.sure !== false, why: w.why || [] })) } };
   /* + AUTOTAKEOFF round 3: which PDF layers each sheet has, and where each level's walls came from (the 📑 PDF layers report) */
   rec.pdfLayers = { total: +set.pdfLayerCount || 0, sheets: (set.sheets || []).filter(x => x.pdfLayers).slice(0, 200).map(x => { const by = {}; Object.entries(x.pdfLayers).forEach(([n, c]) => { const b = String(n).split('|').pop().trim().toUpperCase(); by[b] = (by[b] || 0) + c; });
       return { sheet: s(x.number), title: s(x.title).slice(0, 80), layers: Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 60).map(([n, c]) => ({ name: n, lines: c })), wallLines: (x.ocWalls || []).length }; }),
