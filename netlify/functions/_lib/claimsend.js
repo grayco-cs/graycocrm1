@@ -26,19 +26,20 @@ function senior(id, row, u, P, team){
   try { const h = require('./lead-roles.js').holder('insurance', team, P.users); return !!h && !!h.email && low(h.email) === low(row.email); } catch (e) { return false; }
 }
 /* his own claim, or nobody's: the job's PM counts; without a job (or a job without a PM) the PM written on the claim. A job that is not on the list: refused */
-function ownOrFree(e, u, c, job, P){
+function ownOrFree(e, u, c, job, P, projects){
   if (!c) return true;   /* not saved yet: check() says so and it is tried again */
   if (s(c.projectId) && !job) return false;
-  if (job && [job.pm, job.projectManager, job.pmName, job.pmEmail, job.projectManagerEmail].some(x => s(x))) return require('./jobpm.js').assigned({ email: e }, job, P.users);
-  const on = [c.pm, c.owner].map(low).filter(Boolean); return !on.length || on.some(x => x === e || (!!u && !!s(u.name) && x === low(u.name)));
+  if (job && (s(job.pm) || s(job.projectManager) || s(job.pmName))) { const pm = require('../portal.js')._core.pmOf({ users: P.users, projects }, job); return !!pm && low(pm.email) === e; }   /* the PM it has now; an old e-mail or name left on the job does not count */
+  const by = job ? low(job.pmEmail) || low(job.projectManagerEmail) : ''; if (by) return by === e;
+  const on = low(c.pm) || low(c.owner); return !on || on === e || (!!u && !!s(u.name) && on === low(u.name));
 }
 /* 'admin' · 'office' · 'insurance' · 'pm' (of this job) · '' = may not */
-async function mayRole(who, job, P, c, team){
+async function mayRole(who, job, P, c, team, projects){
   const e = low(who && who.email); if (!e) return ''; const row = arr(P.staff).find(r => r && low(r.email) === e); if (!row || row.active === false) return '';
   if (require('./staff-role.js').isAdmin(Object.assign({}, row, { ok: true }))) return 'admin';
   const PS = require('./positions-store.js'); let id = ''; try { const p = PS.positionOf(row, P.users, await PS.load()); id = s(p && p.id); } catch (x) {}
   if (low(row.role) === 'marketing' || low(row.profile) === 'marketing' || row.mkt_active === true || NEVER.test(id)) return '';
-  if (INS.test(id)) { const u = arr(P.users).find(x => x && low(x.email) === e && x.active !== false); return senior(id, row, u, P, team) || ownOrFree(e, u, c, job, P) ? 'insurance' : ''; }
+  if (INS.test(id)) { const u = arr(P.users).find(x => x && low(x.email) === e && x.active !== false); return senior(id, row, u, P, team) || ownOrFree(e, u, c, job, P, projects) ? 'insurance' : ''; }
   if (require('./office-access.js').isOfficeRow(row, P.users, e)) return 'office';
   return require('./jobpm.js').assigned({ email: e }, job, P.users) ? 'pm' : '';
 }
@@ -55,7 +56,7 @@ const no = (error, x) => Object.assign({ ok: false, error }, x);
 async function check(who, item, to){
   let claims, projects, settings, inbox, P;
   try { const id = s(item && item.claim && item.claim.id); claims = arr(await kv('gc_claims')); projects = await require('./kvpieces.js').list('projects'); P = await MG.D.people(); if (!arr(P.staff).length) throw new Error('staff list');
-    const c = claims.find(x => x && id && s(x.id) === id && x.deleted !== true), job = c ? projects.find(x => x && s(x.id) === s(c.projectId)) || null : null, role = await mayRole(who, job, P, c, await kv('gc_team_settings'));
+    const c = claims.find(x => x && id && s(x.id) === id && x.deleted !== true), job = c ? projects.find(x => x && s(x.id) === s(c.projectId)) || null : null, role = await mayRole(who, job, P, c, await kv('gc_team_settings'), projects);
     if (!role) return no('Only this claim\'s project manager can send this. Ask the office.', { notYou: true, status: 403 });
     if (!c) return no('This claim is not saved yet. It is tried again by itself.');
     settings = await kv('gc_integration_settings'); inbox = await kv('gc_claim_inbox');
