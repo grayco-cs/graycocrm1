@@ -268,21 +268,35 @@ function lineNote(rec, trade, i){ return wallNote(rec, trade, i) || (unproven(i)
      words  a sentence of a draft     → the text for somebody else: what we counted is out; the plans' own sentence stays, as a quote
      target an approved 3D target     → the target; one approved before this rule is marked "approve it again" */
 var WAYS_OUT = { 'first estimate': 'line list', '3D estimate': 'line list', 'supplier list': 'line list', 'needs pricing': 'line', 'purchase order': 'line list', 'list approval': 'list', 'written scope': 'line',
-  'sub scope': 'count words', 'estimate scope': 'count words', 'approved target': 'target', 'scopes page target': 'target', 'PlanBuilder tiles and total': 'line list target' };
+  'sub scope': 'count words', 'estimate scope': 'count words', 'bid due notice': 'count', 'approved target': 'target', 'scopes page target': 'target', 'PlanBuilder tiles and total': 'line list target' };
 function listSig(items){ var L = arr(items).filter(function(i){ return i && i.qty != null && i.qty !== '' && !unproven(i); }).map(function(i){ return s(i.item).replace(/\s+/g, ' ').slice(0, 60) + '|' + s(i.unit) + '|' + Math.round(+i.qty * 1000) / 1000; }).sort().join('\n'), h = 5381;
   for (var n = 0; n < L.length; n++) h = ((h << 5) + h + L.charCodeAt(n)) | 0; return 'l' + (h >>> 0).toString(36); }
-var MEAS = 'SF|S\\.F\\.|SQ\\.? ?FT\\.?|SQUARE (?:FEET|FOOT|YARDS?)|SY|S\\.Y\\.|LF|L\\.F\\.|LIN(?:EAR|\\.) ?(?:FEET|FOOT|FT\\.?)|CY|C\\.Y\\.|CUBIC YARDS?|ACRES?|AC|SQ|SQUARES|EA|EACH', THINGS = '(?:[A-Z\\-]+ ){0,2}(?:DOORS?|WINDOWS?|OPENINGS?|FRAMES?|FIXTURES?|ROOMS?|UNITS?|FANS?|LIGHTS?|TOILETS?|SINKS?|LAVATOR(?:Y|IES)|HEATERS?|OUTLETS?|RECEPTACLES?|DIFFUSERS?|HEADS?|COLUMNS?|BEAMS?|TREES?|SPACES?|STALLS?|ROWS?|PIECES|PCS)';
-var AMOUNT = new RegExp('(^|[^\\w./"\\-])\\d[\\d,]*(?:\\.\\d+)? ?(?:(' + MEAS + ')|(' + THINGS + '))(?![\\w])', 'i');
-/* a number that is a name (Type 2, Level 3, No. 4) is not an amount: put aside while we look, then put back */
-function words(x){ var t = s(x && x.text); if (x && x.typed) return t;
-  return words1(t.replace(/(\b(?:type|level|phase|class|no\.?|mark|group|floor|sheet|section|grade|schedule|rev\.?|room|unit|building|bldg\.?|door|window)|#) ?\d+/gi, function(m){ return m.replace(/\d/g, function(d){ return String.fromCharCode(0xE000 + +d); }); }), x).replace(/[\uE000-\uE009]/g, function(c){ return String(c.charCodeAt(0) - 0xE000); });
-}
-function words1(t, x){
-  var m; t = t.replace(/ \(\d+ rows\)/gi, '');
-  t = t.replace(/^(Covers all) [\d,.]+ /i, '$1 '); m = /^(.*?): [\d,.]+ [A-Z.\/ ]{1,20} — stated$/i.exec(t); if (m) return m[1];
-  if (!AMOUNT.test(t)) return t; if (x && x.quote) return 'The plans say: "' + t.replace(/"/g, '”') + '"';
-  for (var n = 0; n < 6 && AMOUNT.test(t); n++) t = t.replace(AMOUNT, function(a, b, u, th){ return b + (th || ''); });
-  return t.replace(/\s+/g, ' ').replace(/\s+([,.;:)])/g, '$1').trim() + ' (count on the drawings)';
+/* A sentence of a plans draft: a count or a total area that we read goes out of it; a size, a rating, a gauge, a ratio, a spec or sheet number and
+   a date are part of what is asked for and stay. So first everything that is not a count is put aside (HIDE); only a number that is left may go (CUT). */
+var N1 = '\\d+(?:,\\d{3})*(?:\\.\\d+)?', MEAS = '(?:SF|S\\.F\\.|SQ\\.? ?FT\\.?|SQUARE (?:FEET|FOOT|YARDS?)|SY|S\\.Y\\.|LF|L\\.F\\.|LIN(?:EAR|\\.) ?(?:FEET|FOOT|FT\\.?)|CY|C\\.Y\\.|CUBIC YARDS?|ACRES?|AC(?! ?(?:units?|condens|system))|SQUARES|SQ(?! ?in)|EA|EACH)(?![\\w])';
+var THING = '(?:DOORS?|WINDOWS?|OPENINGS?|FRAMES?|FIXTURES?|ROOMS?|UNITS?|FANS?|LIGHTS?|LUMINAIRES?|TROFFERS?|TOILETS?|CLOSETS?|URINALS?|SINKS?|LAVATOR(?:Y|IES)|LAVS?|HEATERS?|OUTLETS?|RECEPTACLES?|SWITCHES|SWITCH|CIRCUITS?|DETECTORS?|DEVICES?|PANELS|DIFFUSERS?|GRILLES?|REGISTERS?|RTUS?|AHUS?|VAVS?|FCUS?|SPRINKLERS?|HEADS?|VALVES?|DRAINS?|CLEANOUTS?|HYDRANTS?|MANHOLES?|INLETS?|OFFICES?|(?:GRAB )?BARS|COLUMNS?|BEAMS?|JOISTS?|TRUSS(?:ES)?|FOOTINGS?|PIERS?|PILES?|WALLS?|STAIRS?|ELEVATORS?|CABINETS?|MIRRORS?|DISPENSERS?|SIGNS?|HINGES?|LOCKSETS?|CLOSERS?|GATES?|POLES|TREES?|SHRUBS?|SPACES?|STALLS?|PIECES|PCS|APARTMENTS?|BUILDINGS?|LOCATIONS?)(?![\\w])';
+var SIZEW = '(?:inch(?:es)?|in\\.|in(?= ?(?:wide|high|deep|thick|dia|x|o\\.?c|columns?|pipes?|insulation|studs?|slab|doors?|windows?)\\b)|feet(?! of\\b)|foot|ft\\.?(?! of\\b)|yd|mm|cm|m|minutes?|mins?\\.?|hours?|hrs?\\.?|days?|weeks?|months?|years?|yrs?|amps?|a|volts?|v|kva|kv|kw|hp|watts?|w|btuh?|mbh|cfm|gpm|gpf|ga\\.?|gauge|mils?|tons?|gal(?:lons?)?\\.?|psi|psf|pcf|ksi|lbs?\\.?|pounds?|oz|db|k|degrees?|percent|%|pole|phase|wires?|gang|way|lites?|panel|leaf|bay|tier|ply|piece|story|stories|stage|speed|series|edition|sides?|o\\.?c\\.?|per|times|(?:\\S+ )?(?:coats?|layers?|copies|sets|samples?|mock-?ups?))(?![\\w])';
+var NWORD = '(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|eighteen|twenty|thirty|forty|fifty|sixty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?', MID = '(?:(?!(?:and|or|at|in|on|to|of|for|with|per|from|by|the|is|are|be|x|through)\\b)[^\\s,.;:()]+ ){0,6}', B4 = '(^|[^\\w./"\\-])';
+var LIST = '(?:(?:,| and| to| thru| through| &|-) ?\\d+[A-Z]?(?![\\d]))', NOTM = '(?!\\d|,\\d{3}| ?' + MEAS + ')';
+var HIDE = [ '\\b\\d\\d[ .\\-]\\d\\d[ .\\-]\\d\\d(?:\\.\\d+)?\\b', '\\b\\d{1,4}[./\\-]\\d{1,2}[./\\-]\\d{2,4}\\b', '\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?\\b',
+  '\\b(?:ASTM|ANSI|NFPA|IBC|IRC|IPC|IMC|IECC|NEC|UL|ADA|ICC|SMACNA|AWS|ACI|AISC|TCNA|NEMA|MERV|STC|IIC|SEER|SCH|SDR|R) ?-?[A-Z]?\\d[\\d.\\-]*', '\\b(?:RTU|AHU|VAV|FCU|EF|ERV|HP|CU|WH|LP|DP|MDP)[ \\-]?\\d+(?![\\d,])',
+  '\\b\\d+(?:st|nd|rd|th)\\b', '\\b(?:U|U-value|U-factor|SHGC|Low-?E)[ \\-]?\\d+(?:\\.\\d+)?', '\\b\\d*\\.\\d+(?= )(?! ?' + MEAS + ')', '\\b(?:hardware|hdwr?\\.?|hw) sets? \\d+' + LIST + '*', '\\b(?:Von Duprin|LCN|Schlage|Hager|Armstrong|Sargent|Ives|Norton|Rixson|Corbin|Yale|McKinney|Kawneer|USG|Kohler|Sloan|Moen|Delta|Bobrick|Leviton|Hubbell|Lithonia|models?|cat(?:alog)?\\.?)(?: [a-z]+)? \\d+',
+  '(?:\\b(?:types?|levels?|phases?|class|nos?\\.?|marks?|group|floor|sheets?|sections?|divisions?|grade|schedule|rev\\.?|room|unit|building|bldg\\.?|door|window|suite|area|zone|package|item|note|detail|addendum|alternate|option|page|table|series|stair|elevator|column|lot|station)|#) ?\\d+[A-Z]?' + NOTM + LIST + '*', '\\b(?:doors|windows|rooms|units|floors|buildings|stairs|areas|columns) \\d+[A-Z]?' + NOTM + LIST + '+',
+  '\\d[\\d/.\\-\'" ]* ?[x×] ?\\d[\\d/.\\-\'"]*(?: ?[x×] ?\\d[\\d/.\\-\'"]*)?', '\\d+-\\d+(?:/\\d+)?', '\\d+(?:[ \\-]\\d+/\\d+|/\\d+)?["\'”’]', '(?:\\d+[ \\-])?\\d+/\\d+', '\\d+(?:,\\d{3})*(?:\\.\\d+)?\\)?[ \\-]?' + SIZEW,
+  '(?:^|[^\\d])\\(?[1-4]\\)? (?=[\\uE000-\\uE009]+ ?[x×])', '\\(?\\d+\\)? ?(?=#)', '\\(?\\d+\\)?(?= (?:at|for|in|on) (?:each|every)\\b)', '\\(?\\d+\\)?(?=(?: [^\\s,.;:]+){1,4} (?:per|at each|for each|in each|on each|at every)\\b)', '\\beach (?:[^\\s,.;:]+ ){1,5}\\(?\\d+',
+  '\\b(?:per|every|each|minimum|min\\.?|maximum|max\\.?|at least|less than|more than|greater than|up to|exceed(?:s|ing)?|under|within) ' + N1 + ' ?' + MEAS, N1 + ' ?' + MEAS + '(?=(?: [^\\s,.;:]+){0,2} (?:min|max|minimum|maximum|or (?:less|more|larger|smaller))\\b)' ].map(function(x, i){ return new RegExp(x, i === 3 || i === 4 ? 'g' : 'gi'); });
+var CUT = [ [B4 + '(?:qty|quantity|count)\\.?:? \\(?' + N1 + '\\)? ?', '$1'], [B4 + 'total(?: of|:)? \\(?' + N1 + '\\)? ', '$1'], [B4 + '\\(\\s*' + N1 + ' ?' + MEAS + '\\s*\\)', '$1'], [B4 + '\\(?' + N1 + '\\)? ?' + MEAS + '(?: of\\b)?', '$1'], [B4 + '\\(' + N1 + '\\) ?(?=\\S)', '$1'],
+  [B4 + 'x ?' + N1 + ' (?=' + MID + THING + ')', '$1'], [B4 + N1 + '(?:- ?| |(?=' + THING + '))(?=' + MID + THING + ')', '$1'], ['([a-z]{2,}s): ' + N1 + ' (?=[a-z])', '$1: '], ['(\\b(?:provide|install|furnish|supply|hang|set|paint|replace|remove|demolish|relocate|add)) ' + N1 + ' (?=[^\\s\\d])', '$1 '], ['([a-z]{2,}s)(?:: ?| ?- ?| )\\(?' + N1 + '\\)?(?=$|[,;])', '$1'], ['^([^:]{2,60}): ?' + N1 + '$', '$1'], [B4 + '\\d+(?:,\\d{3})+ (?:ft\\.?|feet) of ', '$1'],
+  [B4 + NWORD + ' (?!' + SIZEW + ')(?=' + MID + THING + ')', '$1'] ].map(function(c){ return [new RegExp(c[0], 'gi'), c[1]]; });
+var ROWS = /,? \(?\d+ rows\)?/gi;
+function words(x){
+  var t = s(x && x.text); if (x && x.typed) return t; t = t.replace(/\u00a0/g, ' ').replace(ROWS, ''); if (x && x.ref) return t;
+  var m = /^(Covers all) [\d,.]+ (.*)$/i.exec(t); if (m) return m[1] + ' ' + m[2]; m = /^(.*?): [\d,.]+ [A-Z.\/ ]{1,20} — stated$/i.exec(t); if (m) return m[1];
+  var y = t; HIDE.forEach(function(r){ y = y.replace(r, function(z){ return z.replace(/\d/g, function(d){ return String.fromCharCode(0xE000 + +d); }); }); });
+  var c = y; CUT.forEach(function(r){ c = c.replace(r[0], r[1]); }); if (c === y) return t;
+  if (x && x.quote) return 'The plans say: "' + t.replace(/"/g, '”') + '"';
+  c = c.replace(/[\uE000-\uE009]/g, function(d){ return String(d.charCodeAt(0) - 0xE000); }).replace(/\(\s*\)/g, '').replace(/\s+/g, ' ').replace(/\s+([,.;:)])/g, '$1').trim();
+  return x && x.name ? c : c + ' (count on the drawings)';
 }
 function gate(kind, x){
   if (kind === 'line') return x && x.qty != null && x.qty !== '' && !unproven(x) ? +x.qty : null;
