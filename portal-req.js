@@ -8,7 +8,7 @@
 'use strict';
 if (window.__GC_PREQ__) return; window.__GC_PREQ__ = true;
 var FN = '/.netlify/functions/portal-req', OFFICE = '901-585-0944', EMERGENCY = '(901) 582-8255', EMERGENCY_TEL = 'tel:9015828255', MAX = 4 * 1024 * 1024, MAXF = 4;
-var D = null, card = null, loading = '', lastKey = '', need = false, tries = 0, again = 0, showAll = false, busy = false;
+var D = null, card = null, loading = '', lastKey = '', need = false, tries = 0, again = 0, asks = 0, got = 0, showAll = false, busy = false;
 
 /* ── English / Spanish (the portal's own EN / ES: portal.html sets <html lang> and gc_lang) ── */
 var S = {
@@ -96,16 +96,17 @@ function api(body){
 var PAUSE = [2000, 6000, 15000], WAIT = 20000;
 function load(){ need = true; tries = 0; return ask(); }
 function ask(once){
-  var k = key(); clearTimeout(again); again = 0; if (!k || loading === k) return Promise.resolve(); loading = k;
+  var k = key(); clearTimeout(again); again = 0; if (!k || loading === k) return Promise.resolve(); loading = k; var n = ++asks;
   return new Promise(function(done){
     var slow = setTimeout(function(){ slow = 0; lost(); }, WAIT);   /* no answer at all for a long time: the same as a lost one; if it still comes it counts */
-    function lost(){ if (loading === k) loading = ''; if (key() === k && need && !once && tries < PAUSE.length) { clearTimeout(again); again = setTimeout(ask, PAUSE[tries++]); } done(); }
+    function lost(){ if (n !== asks) return done(); if (loading === k) loading = ''; if (key() === k && need && !once && tries < PAUSE.length) { clearTimeout(again); again = setTimeout(ask, PAUSE[tries++]); } done(); }
     api({ action: 'mine' }).then(function(r){
       var late = !slow; clearTimeout(slow); if (key() !== k) { if (loading === k) loading = ''; return done(); }
       var st = r.status, good = !!(r.data && r.data.ok);
-      if (good) { if (late && !need) return done(); if (loading === k) loading = ''; clearTimeout(again); again = 0; need = false; D = r.data; paint(); return done(); }
-      if (late) return done();
-      if (st >= 400 && st < 500 && st !== 408 && st !== 429 || (st === 200 && r.data && r.data.error)) need = false;   /* a real answer: no */
+      if (good) { if (n < got) return done(); got = n;   /* an older answer never writes over a newer one */
+        if (loading === k) loading = ''; clearTimeout(again); again = 0; need = false; D = r.data; paint(); return done(); }
+      if (late || n !== asks) return done();
+      if (st >= 400 && st < 500 && st !== 408 && st !== 429 || (st === 200 && r.data && r.data.error)) { need = false; if (st === 401 || st === 403) { D = null; paint(); card = null; } }   /* a real answer: no; access taken away: the card goes too */
       lost();
     });
   });
