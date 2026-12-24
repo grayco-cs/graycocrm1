@@ -302521,6 +302521,7 @@ function isOffice(u){
 function role(){
   if (W.__GC_DV_ROLE__) return W.__GC_DV_ROLE__;
   var u = meUser();
+  try { if ((W._gcNoCustMoney && W._gcNoCustMoney()) || (W._gcIsMM && W._gcIsMM())) return ''; } catch (e) {}   /* NOMONEYDASH: an APM, a superintendent, marketing: never drawn */
   try { if (W._gcDashScope && W._gcDashScope.kind() === 'staff') return u ? 'pm' : ''; } catch (e) {}   /* DASHSCOPE: staff → their own jobs */
   if (isExec(u)) return 'exec';
   if (isOwner(u)) return 'owner';
@@ -349797,7 +349798,7 @@ function paint(){
     navHide();
     var m = mainEl(); if (!m) return;
     var v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {}
-    if (VIEW_HIDE[v] && W._setView) { try { W._setView('projects'); } catch (e) {} return; }
+    if (VIEW_HIDE[v] && W._setView) { try { scrubText(m); } catch (e) {} try { W._setView('projects'); } catch (e) {} return; }
     if (deskJobPage(m)) {
       var tabs = [].slice.call(m.querySelectorAll('button'));
       tabs.forEach(function(b){ var t = bare(txt(b)); if (!t || t.length > 40) return; if (TAB_HIDE.test(t) && !TAB_SUB.test(t)) hide(b, 'tab'); else if (BTN_HIDE.test(t) && !/sub/i.test(t)) hide(b, 'btn'); });
